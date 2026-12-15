@@ -7,7 +7,6 @@ import type {
   WorldCompiledCave,
   WorldProduct,
 } from '../../../../compiler/world/contract';
-import type { WorldCaveProfile } from '../../../../project/world/contract';
 
 import { subterraneanIndex, type IndexedBasement } from './worldSubIndex';
 
@@ -38,7 +37,7 @@ const segDistSq2d = (
 };
 
 const vaultProfileHeights = (
-  profile: WorldCaveProfile,
+  { shape, spring: springRatio, roughness }: WorldCompiledCave['section'],
   wx: number,
   wz: number,
   baseFloor: number,
@@ -46,21 +45,20 @@ const vaultProfileHeights = (
   normD: number,
 ): readonly [number, number] => {
   const rawH = Math.max(2.6, baseCeil - baseFloor);
-  if (profile === 'karst_cavern') {
+  const relief = roughness ? Math.sin(wx * 0.65) * Math.cos(wz * 0.72) * roughness : 0;
+  if (shape === 'bank') {
     const bank = normD > 0.85 ? 0.35 * ((normD - 0.85) / 0.15) ** 2 : 0;
-    const relief = Math.sin(wx * 0.65) * Math.cos(wz * 0.72) * 0.3;
     const ceil = Math.max(baseFloor + bank + 2.55, baseCeil - rawH * 0.42 * normD * normD + relief);
     return [snapStep(baseFloor + bank), snapStep(ceil)];
   }
-  if (profile === 'timbered_mine') {
+  if (shape === 'haunch') {
     const haunch = normD > 0.75 ? rawH * 0.28 * ((normD - 0.75) / 0.25) : 0;
-    return [snapStep(baseFloor), snapStep(Math.max(baseFloor + 2.55, baseCeil - haunch))];
+    return [snapStep(baseFloor), snapStep(Math.max(baseFloor + 2.55, baseCeil - haunch + relief))];
   }
-  const springRatio = profile === 'masonry_vault' ? 0.48 : 0.35;
   const arch = Math.sqrt(Math.max(0, 1 - normD * normD));
   const ceil = Math.max(
     baseFloor + 2.55,
-    baseFloor + rawH * (springRatio + (1 - springRatio) * arch),
+    baseFloor + rawH * (springRatio + (1 - springRatio) * arch) + relief,
   );
   return [snapStep(baseFloor), snapStep(ceil)];
 };
@@ -94,7 +92,7 @@ const sampleSegmentCutAt = (
   if (dSq > r * r) return null;
   const normD = clamp01(Math.sqrt(dSq) / r);
   const [floorY, ceilingY] = vaultProfileHeights(
-    cave.profile,
+    cave.section,
     wx,
     wz,
     Math.min(a.floorY, b.floorY),

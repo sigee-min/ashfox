@@ -1,5 +1,5 @@
 import { tagMatcher } from '../../assets/tagQuery';
-import type { CivilRegime, WorldCompiledParcel, WorldStructureCatalog } from '../contract';
+import type { SettlementTheme, WorldCompiledParcel, WorldStructureCatalog } from '../contract';
 import type {
   WorldSettlementPalette,
   WorldSettlementSpec,
@@ -22,7 +22,7 @@ import {
   type VillageTerrainEnv,
   type Xz,
 } from './contract';
-import { fallbackBuildingDistrict } from './districts';
+import { districtSelector, fallbackBuildingDistrict } from './districts';
 import { farmPlotParcel, planFarmPlots } from '../dressing/farmland';
 import { compileSettlementInfrastructure } from './infrastructure';
 import { infillStreetFronts } from './lots';
@@ -34,13 +34,8 @@ import {
   type LaneStage,
   type UnplacedRequest,
 } from './planRequests';
-import {
-  inferSettlementTier,
-  SETTLEMENT_TIER_PROFILES,
-  villageProfile,
-  isExpandedVillage,
-} from './profiles';
-import { CIVIL_REGIME_PROFILES, resolveEffectivePalette } from './regime';
+import { inferSettlementTier, villageProfile, isExpandedVillage } from './profiles';
+
 import { resolvePlazaCenter, type ExplicitBuildingDisc } from './streetContext';
 import { solveStreetGraph } from './streetGraph';
 import { detourGraphEdgesAroundEntries } from './streetDetour';
@@ -50,8 +45,8 @@ import { planningContext, type IncomingRoadRef } from './planningContext';
 
 const resolveDistrictPalette = (
   spec: WorldSettlementSpec,
-  regime: CivilRegime,
-): WorldSettlementPalette => resolveEffectivePalette(regime, spec.village?.palette);
+  theme: SettlementTheme,
+): WorldSettlementPalette => spec.village?.palette ?? theme.palette;
 
 /** Settlement reach: the authored radius, widened only by explicitly positioned buildings. */
 const settlementReach = (
@@ -76,7 +71,7 @@ interface PlannedVillageBundle {
   readonly effectiveVillage: WorldVillageSpec;
   readonly structures: WorldStructureCatalog;
   readonly tier: ReturnType<typeof inferSettlementTier>;
-  readonly regime: CivilRegime;
+  readonly theme: SettlementTheme;
   readonly fortified: boolean;
   readonly gradeArea: PlazaGradeArea;
   readonly plazaElevation: number;
@@ -135,12 +130,12 @@ const buildPlannedVillage = (b: PlannedVillageBundle): PlannedVillage => {
     ...b.gradeArea,
     radius,
     safeZone,
-    regime: b.regime,
+    theme: b.theme,
     center: v.center,
     ...densityPlan(v.dressing, b.spec.village ? b.propDensity : 0),
     tier: b.tier,
     fortified: b.fortified,
-    palette: resolveDistrictPalette(b.spec, b.regime),
+    palette: resolveDistrictPalette(b.spec, b.theme),
     infill: v.infill ?? true,
     plazaElevation: b.plazaElevation,
     mainAxisDeg: b.graph.vistaAxisDeg,
@@ -179,7 +174,7 @@ interface PlanStageInput {
   readonly env: VillageTerrainEnv;
   readonly structures: WorldStructureCatalog;
   readonly tier: ReturnType<typeof inferSettlementTier>;
-  readonly regime: CivilRegime;
+  readonly theme: SettlementTheme;
   readonly fortified: boolean;
   readonly plazaCenter: Xz;
   readonly plazaRadius: number;
@@ -205,7 +200,7 @@ const gradePlan = (
   area: PlazaGradeArea,
 ): SitePlanCtx['gradeAt'] => {
   const natural = ([x, z]: Xz): number => sampleBaseHeight(p.env, x, z);
-  if (!isExpandedVillage(p.spec) || p.regime === 'castle_citadel') return natural;
+  if (!isExpandedVillage(p.spec) || p.theme?.features.terraces) return natural;
   return (at) => {
     const w = plazaGradeWeight(area, at);
     return natural(at) * (1 - w) + plazaElevation * w;
@@ -221,8 +216,9 @@ const siteContext = (
 ): SitePlanCtx => ({
   spec: p.spec,
   env: p.env,
-  regime: p.regime,
+  theme: p.theme,
   zoning: {
+    select: districtSelector(p.theme, p.plazaCenter, p.spec.radius),
     env: p.env,
     center: p.plazaCenter,
     plazaRadius: p.plazaRadius,
@@ -230,7 +226,7 @@ const siteContext = (
     radius: p.spec.radius,
     tier: p.tier,
     plan: p.effectiveVillage.plan,
-    regime: p.regime,
+    theme: p.theme,
     waterEdges: graph.waterEdgePoints,
     ...(p.effectiveVillage.districts ? { allowed: p.effectiveVillage.districts } : {}),
   },
@@ -266,7 +262,7 @@ const planSites = (
     p.spec,
     p.env,
     p.tier,
-    p.regime,
+    p.theme,
     p.plazaCenter,
     p.plazaRadius,
     p.incoming,
@@ -331,7 +327,7 @@ const buildVillagePlacementsAndInfra = (p: PlanStageInput): PlannedVillage => {
     p.plazaCenter,
     plazaElevation,
     p.fortified,
-    p.regime,
+    p.theme,
     graph,
     parcels,
     entries,
@@ -342,7 +338,7 @@ const buildVillagePlacementsAndInfra = (p: PlanStageInput): PlannedVillage => {
     effectiveVillage: p.effectiveVillage,
     structures: p.structures,
     tier: p.tier,
-    regime: p.regime,
+    theme: p.theme,
     fortified: p.fortified,
     gradeArea,
     plazaElevation,
@@ -419,15 +415,9 @@ export const planVillageLayout = (
   priorPlacements: SitePlanCtx['prior'],
 ): PlannedVillage => {
   spec = selectPlots(spec, structures, file);
-  const { v, tier, regime, plazaRadius } = villageProfile(spec);
-  const regProf = CIVIL_REGIME_PROFILES[regime];
-  const fortified =
-    v.fortified ??
-    (regime === 'modern_urban'
-      ? false
-      : regime === 'castle_citadel'
-        ? true
-        : SETTLEMENT_TIER_PROFILES[tier].defaultFortified || regProf.defaultFortified);
+  const { v, tier, plazaRadius } = villageProfile(spec);
+  const theme = spec.theme!;
+  const fortified = v.fortified ?? theme.fortified ?? theme.scale[tier].fortified;
   const rawPlaza = resolvePlazaCenter(spec, env, file);
   const plazaCenter = nudgePlazaClearOfAuthored(rawPlaza, spec, structures, env);
   const world = planningContext(source);
@@ -438,7 +428,7 @@ export const planVillageLayout = (
     env,
     structures,
     tier,
-    regime,
+    theme,
     fortified,
     plazaCenter,
     plazaRadius,

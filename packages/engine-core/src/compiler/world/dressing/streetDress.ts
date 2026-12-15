@@ -1,8 +1,8 @@
 import { sampleLanePoints, dirDeg } from '../village/modernLane';
 import type { Request } from './kits';
-import { MODERN_REGIME } from '../village/regime';
+
 import { streetZone } from '../../../../../library/sdk/language/world';
-import { ground, zoneItems, slotItem } from './selection';
+import { ground, zoneItems, street } from './selection';
 import { groundGeometry } from '../placementFacts';
 import { TREE_SCALE_TIERS } from '../treeCatalog';
 import { snapCardinalDeg, hash2d, type StreetEdge, type Xz } from '../village/contract';
@@ -51,7 +51,10 @@ const fillRing = (
 
   const radii = offsets.map((d) => plazaRadius + d);
   const tags = slot === 'row' ? parcels.map((p) => p.districtRole) : [];
-  const items = slot === 'pole' ? [slotItem(ctx, streetZone, slot)] : plaza(ctx, slot, tags);
+  const items =
+    slot === 'pole'
+      ? zoneItems(ctx, streetZone).filter((item) => item.at === slot)
+      : plaza(ctx, slot, tags);
   const places = items.map((item) =>
     ground(ctx, item, { zone: 'paved', optional: slot === 'edge' ? true : undefined }),
   );
@@ -71,8 +74,8 @@ const fillRing = (
 };
 
 export const dressPlaza = (ctx: DressingCtx, trees: readonly VillageTreeSite[]) => {
-  const { dressing, regime, propDensity, plazaRadius } = ctx.village;
-  const modern = regime === MODERN_REGIME;
+  const { dressing, theme, propDensity, plazaRadius } = ctx.village;
+  const modern = theme.features.street_furniture;
   const { maxSpreadM, pitWidthM } = TREE_SCALE_TIERS.street;
   // Give street crowns priority over lamps on compact rims.
   const defer = modern && dressing !== 'low' && plazaRadius <= 2 * maxSpreadM + pitWidthM;
@@ -118,9 +121,10 @@ export const dressGates = (ctx: DressingCtx) => {
   streetGraph.gates.forEach(({ pos, dir, roadWidth }, i) => {
     const cells = (side: number) =>
       beside(pos, dir, roadWidth / 2, side, towardDeg(plazaCenter, pos));
-    const place = (at: Request['at']) => ground(ctx, slotItem(ctx, streetZone, at));
-    place('gate')('signpost_' + (i + 1), cells(1));
-    if (dressing === 'high') place('pole')('lantern_gate_' + (i + 1), cells(-1));
+    const gate = street(ctx, 'gate');
+    if (gate) ground(ctx, gate)('signpost_' + (i + 1), cells(1));
+    const lamp = street(ctx, 'pole');
+    if (dressing === 'high' && lamp) ground(ctx, lamp)('lantern_gate_' + (i + 1), cells(-1));
   });
 };
 /** Ring poses around a street end, each looking back at the corner it lights. */
@@ -139,7 +143,8 @@ const junctionLampPoses = (edge: StreetEdge, at: Xz): readonly PropPose[] => {
 export const lightJunctions = (ctx: DressingCtx): void => {
   const { dressing, streetGraph } = ctx.village;
   if (dressing === 'low') return;
-  const lamp = slotItem(ctx, streetZone, 'pole');
+  const lamp = street(ctx, 'pole');
+  if (!lamp) return;
   const place = ground(ctx, lamp);
   let seq = 0;
   const geometry = groundGeometry(ctx.clearance.fixtures, lamp.asset, 1);
@@ -155,7 +160,8 @@ export const lightJunctions = (ctx: DressingCtx): void => {
 };
 
 export const lightStreets = (ctx: DressingCtx): void => {
-  const lamp = slotItem(ctx, streetZone, 'pole');
+  const lamp = street(ctx, 'pole');
+  if (!lamp) return;
   const place = ground(ctx, lamp, { optional: true });
   let seq = 0;
   for (const edge of ctx.village.streetGraph.edges) {

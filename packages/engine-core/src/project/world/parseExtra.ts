@@ -7,8 +7,6 @@ import type {
   WorldBridgeSpec,
   WorldCaveBranchSpec,
   WorldCaveChamberSpec,
-  WorldCaveLighting,
-  WorldCaveProfile,
   WorldCaveSpec,
   WorldPoiSpec,
   WorldScatterClusterSpec,
@@ -17,9 +15,7 @@ import {
   readWorldBlock,
   failWorld,
   readBool,
-  readBridgeStyle,
   readCaveLighting,
-  readCaveProfile,
   readChamberPillars,
   readCoord2Or3,
   readFacingDeg,
@@ -81,13 +77,6 @@ export const splitBlockSubBlocks = (
     }
   });
   return { exprs, subs };
-};
-
-const DEFAULT_CAVE_LIGHTING: Readonly<Record<WorldCaveProfile, WorldCaveLighting>> = {
-  karst_cavern: 'crystal',
-  timbered_mine: 'lantern',
-  masonry_vault: 'torch',
-  bored_tunnel: 'strip',
 };
 
 const readCaveY = (expr: AshfoxExpr, file: string): number =>
@@ -169,11 +158,7 @@ const splitCaveBody = (block: AshfoxBlock, file: string) => {
   return { exprs, chambers, branches };
 };
 
-const readCaveOptions = (
-  exprs: ReadonlyMap<string, AshfoxExpr>,
-  profile: WorldCaveProfile,
-  file: string,
-) => {
+const readCaveOptions = (exprs: ReadonlyMap<string, AshfoxExpr>, file: string) => {
   const heightExpr = exprs.get('height');
   const waterExpr = exprs.get('water_level');
   const lightExpr = exprs.get('lighting');
@@ -182,16 +167,16 @@ const readCaveOptions = (
     ...(heightExpr ? { height: readPositiveNum(heightExpr, file, 'cave height') } : {}),
     connectRoads: exprs.has('connect_roads') ? readBool(exprs.get('connect_roads')!, file) : false,
     ...(waterExpr ? { waterLevel: readNum(waterExpr, file) } : {}),
-    lighting: lightExpr ? readCaveLighting(lightExpr, file) : DEFAULT_CAVE_LIGHTING[profile],
+    ...(lightExpr ? { lighting: readCaveLighting(lightExpr, file) } : {}),
+    ...(exprs.has('profile')
+      ? { profile: readIdent(exprs.get('profile')!, file, 'cave profile') }
+      : {}),
   };
 };
 
 export const parseCaveBlock = (stmt: AshfoxNamedBlock, file: string): WorldCaveSpec => {
   const name = stmt.name ?? failWorld(file, stmt.span, 'cave <name>', 'anonymous');
   const { exprs, chambers, branches } = splitCaveBody(stmt.block, file);
-  const profile: WorldCaveProfile = exprs.has('profile')
-    ? readCaveProfile(exprs.get('profile')!, file)
-    : 'karst_cavern';
   const entrance = readCaveCoord(
     exprs.get('entrance') ?? failWorld(file, stmt.span, 'cave entrance', 'missing'),
     file,
@@ -206,13 +191,12 @@ export const parseCaveBlock = (stmt: AshfoxNamedBlock, file: string): WorldCaveS
     name,
     file,
     span: stmt.span,
-    profile,
     entrance: entrance.pos,
     hasExplicitY: entrance.hasY,
     ...(exit ? { exit: exit.pos } : {}),
     exitHasY: exit?.hasY ?? false,
     path: pathItems.map((el) => readCaveCoord(el, file)),
-    ...readCaveOptions(exprs, profile, file),
+    ...readCaveOptions(exprs, file),
     chambers,
     branches,
   };
@@ -234,7 +218,9 @@ export const parseBridgeBlock = (stmt: AshfoxNamedBlock, file: string): WorldBri
       : failWorld(file, stmt.span, 'bridge at = (x, z);', 'missing'),
     span: exprs.has('span') ? readBridgeDimension(exprs.get('span')!, file, 'bridge span') : 12,
     ...(width !== undefined ? { width } : {}),
-    style: exprs.has('style') ? readBridgeStyle(exprs.get('style')!, file) : 'arch',
+    ...(exprs.has('style')
+      ? { style: readIdent(exprs.get('style')!, file, 'bridge profile') }
+      : {}),
   };
 };
 

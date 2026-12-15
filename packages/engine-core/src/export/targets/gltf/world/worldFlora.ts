@@ -1,7 +1,7 @@
 import { FOLIAGE_CUTOFF } from '../../../../../../library/sdk/spec/foliage';
 import { fullLandUse, type LandUseView } from '../../../../compiler/world/landUseView';
 import type { WorldBiomeId, WorldLandUse, WorldProduct } from '../../../../compiler/world/contract';
-import { WORLD_BIOME_IDS } from '../../../../compiler/world/contract';
+
 import { srgb, toLinear } from '../../../../textures/colorSpace';
 import { createVertexColorWriter } from '../../../../textures/vertexColor';
 import type { GltfMaterial, GltfPrimitive } from '../contract';
@@ -167,12 +167,15 @@ const canEmitFloraColumn = (
 ): boolean => {
   const { scratch } = ctx;
   const hf = ctx.product.heightfield;
-  const biome = WORLD_BIOME_IDS[scratch.biomes[cellIdx]!]!;
+  const biome = ctx.product.heightfield.biomeProfiles[scratch.biomes[cellIdx]!]!;
   if (
     isWetColumn(h, scratch.waterTops[cellIdx]!) ||
     h <= hf.seaLevel ||
     (scratch.flags[cellIdx]! & 9) !== 0 ||
-    !sourceTable(ctx.product).traits[scratch.tiles[cellIdx]!]!.hosts.includes(biome)
+    (!biome.plants &&
+      !sourceTable(ctx.product).traits[scratch.tiles[cellIdx]!]!.hosts.some(
+        (host) => host === biome.id,
+      ))
   ) {
     return false;
   }
@@ -207,10 +210,10 @@ const emitColumnFlora = (ctx: ChunkFloraCtx, lx: number, lz: number): void => {
     h,
   );
   if (steep) return;
-  const biome = WORLD_BIOME_IDS[scratch.biomes[cellIdx]!]!;
+  const biome = ctx.product.heightfield.biomeProfiles[scratch.biomes[cellIdx]!]!;
   const { profile, patchMeadow, patchClump, isYard } = resolveColumnProfile(
     ctx.product.flora.habitats,
-    biome,
+    biome.id,
     wx,
     wz,
     scratch.seed,

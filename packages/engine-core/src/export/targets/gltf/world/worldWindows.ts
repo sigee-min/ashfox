@@ -1,6 +1,5 @@
-import type { CivilRegime } from '../../../../compiler/world/contract';
+import type { WindowStyle } from '../../../../compiler/world/contract';
 import type { Vec3 } from '../../../../model/identity';
-import type { WorldSettlementPalette } from '../../../../project/world/contract';
 import { emitChunkArchFace } from './worldArchTrims';
 
 import type { TerrainMeshBuffers } from './worldBuffer';
@@ -11,15 +10,10 @@ import { getWindowToneBuffer, type WindowToneBufferMap } from './worldWindowLod'
 const GLASS_INSET = 1 / 16;
 const BAR_HALF = 1 / 32;
 
-/** Resolves window mullion frame layer from the owning settlement regime and palette. */
-export const resolveWindowFrameLayerForRegime = (
+export const resolveWindowFrameLayer = (
   surface: ChunkVoxelVolume['surface'],
-  regime?: CivilRegime,
-  palette?: WorldSettlementPalette,
-): number =>
-  regime === 'modern_urban' || palette === 'concrete_glass' || palette === 'modular_alloy'
-    ? surface.index('arch_anodized_metal')
-    : surface.index('timber_trim');
+  style?: Pick<WindowStyle, 'frame'>,
+) => surface.index(style?.frame ?? 'timber_trim');
 
 const paneRunsAlongX = (vol: ChunkVoxelVolume, pane: SubVoxelEntry): boolean => {
   const { x, y, z } = pane;
@@ -57,13 +51,18 @@ const emitPane = (
   const glassTarget =
     tone !== 'amber' && windowTones ? getWindowToneBuffer(windowTones, tone) : windows;
   emitChunkArchFace(glassTarget, pane.layer, point(0, 0, 0.5), point(1, 1, 0.5), front, bounds);
-  for (const [u0, v0, u1, v1] of [
+  const bars = [
     [0, 0, BAR_HALF, 1],
     [1 - BAR_HALF, 0, 1, 1],
     [BAR_HALF, 0, 1 - BAR_HALF, BAR_HALF],
     [BAR_HALF, 1 - BAR_HALF, 1 - BAR_HALF, 1],
-    [0.5 - BAR_HALF, BAR_HALF, 0.5 + BAR_HALF, 1 - BAR_HALF],
-  ]) {
+  ];
+  const [columns, rows] = pane.paneGrid ?? [2, 1];
+  for (let i = 1; i < columns; i++)
+    bars.push([i / columns - BAR_HALF, BAR_HALF, i / columns + BAR_HALF, 1 - BAR_HALF]);
+  for (let i = 1; i < rows; i++)
+    bars.push([BAR_HALF, i / rows - BAR_HALF, 1 - BAR_HALF, i / rows + BAR_HALF]);
+  for (const [u0, v0, u1, v1] of bars) {
     const low = point(u0!, v0!, 0.5 - GLASS_INSET);
     const high = point(u1!, v1!, 0.5 + GLASS_INSET);
     emitChunkArchFace(opaque, frameLayer, low, high, front, bounds, exposure);

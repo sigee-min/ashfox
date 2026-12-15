@@ -159,7 +159,7 @@ const neonLighting = createWorldLighting(neonOnlyRoot, {
       flicker: neonHoriz.flicker,
     },
   ],
-  atmosphereProfile: 'modern_urban',
+  urbanStageLighting: true,
   maxPointLights: 16,
 });
 const steadyCam = new THREE.PerspectiveCamera();
@@ -191,7 +191,7 @@ const urbanLighting = createWorldLighting(urbanRoot, {
   timeStages: [],
   weatherPresets: [],
   nightLights: syntheticLights,
-  atmosphereProfile: 'modern_urban',
+  urbanStageLighting: true,
   maxPointLights: 16,
 });
 const cam = new THREE.PerspectiveCamera();

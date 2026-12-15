@@ -1,5 +1,5 @@
 import { sourceTable } from './surfaceRegistry';
-import { isWetColumn } from './worldColumns';
+import { columnGridIndex, isWetColumn } from './worldColumns';
 import { oceanSurface } from '../../../../compiler/world/waterSurface';
 import { fbm2d } from '../../../../compiler/world/noise';
 import type { WorldProduct } from '../../../../compiler/world/contract';
@@ -91,10 +91,11 @@ const pickOuterAlpineSlot = (
   slope: number,
   patch: number,
   snowLine: number,
+  exposed: string,
 ): string => {
   if (alt >= snowLine && slope < 0.65) return 'snow_top';
   if (slope >= 0.48 || alt >= snowLine - 14) {
-    return patch > 0.28 ? CLIFF : 'alpine_rock';
+    return patch > 0.28 ? CLIFF : exposed;
   }
   if (alt >= 34) {
     if (patch > 0.28) return 'dirt';
@@ -112,13 +113,20 @@ const pickOuterTopSlot = (
   wx: number,
   wz: number,
   seed: number,
+  hf: WorldProduct['heightfield'],
 ): string => {
   const alt = h - seaLevel;
   if (alt <= -1) return 'riverbed_pebble';
   if (alt <= 2.5) return 'beach_sand';
   const slope = maxDrop / Math.max(1, step);
   const patch = fbm2d(wx * 0.008, wz * 0.008, seed + 3001, 2);
-  return pickOuterAlpineSlot(alt, slope, patch, 74 + patch * 14);
+  return pickOuterAlpineSlot(
+    alt,
+    slope,
+    patch,
+    74 + patch * 14,
+    hf.biomeProfiles[hf.climateProfiles[hf.primaryClimate]!.exposed]!.base,
+  );
 };
 
 const pushOuterQuad = (
@@ -240,7 +248,11 @@ const emitOuterColumn = (
   const maxDrop = Math.max(0, h - minNeighbor);
   const sea = product.heightfield.seaLevel;
   const seed = product.source.terrain.seed;
-  const topSlot = pickOuterTopSlot(h, maxDrop, step, sea, wx, wz, seed);
+  const hf = product.heightfield;
+  const biome = hf.biomeProfiles[hf.biomes[columnGridIndex(hf, wx, wz)]!]!;
+  const topSlot = biome.climate
+    ? biome.base
+    : pickOuterTopSlot(h, maxDrop, step, sea, wx, wz, seed, hf);
   pushOuterQuad(
     dst,
     [x0, h, z0, x0, h, z1, x1, h, z1, x1, h, z0],
@@ -248,7 +260,8 @@ const emitOuterColumn = (
     sourceTable(product).index(topSlot),
   );
   const wallSlot =
-    topSlot === 'terracotta' ? 'terracotta' : maxDrop > 12 || h - sea > 28 ? CLIFF : 'dirt';
+    biome.strata?.[0] ??
+    (topSlot === 'terracotta' ? 'terracotta' : maxDrop > 12 || h - sea > 28 ? CLIFF : 'dirt');
   for (const seg of segs) emitStitchedWall(dst, seg, h, sourceTable(product).index(wallSlot));
   if (waterY !== null && isWetColumn(h, waterY)) {
     appendOceanTile(product, dst.water, x0, z0, step);

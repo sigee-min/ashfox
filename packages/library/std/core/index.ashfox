@@ -11,6 +11,9 @@ module index {
   import "std/world/tree/species" as trees;
   import "std/world/natural/families" as natural;
   import "std/world/kit/civil" as civil;
+  import "std/world/biome/terrain" as habitats;
+  import "std/world/cave/profiles" as vaults;
+  import "std/world/theme/settlements" as themes;
   import "std/world/dressing/kits" as dressing;
   import "std/world/dressing/fixtures" as fixtures;
   import "std/world/surface/terrain" as terrain_surfaces;

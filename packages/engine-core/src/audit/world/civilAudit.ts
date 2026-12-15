@@ -3,7 +3,6 @@ import type { WorldCompiledSettlement, WorldProduct } from '../../compiler/world
 import { distToPolyline2d } from '../../compiler/world/landUse';
 import { getRoadTunnelFloorSampler } from '../../compiler/world/tunnelRoute';
 import {
-  VILLAGE_TREE_DENSITY,
   alleyAreaM2,
   plazaAreaM2,
   settlementYardAreaM2,
@@ -32,7 +31,7 @@ interface CivilAuditGateResult {
   readonly targets: readonly string[];
 }
 
-/** A fountain, street trees, and `modern` catalog props suit `modern_urban` settlements. */
+/** A fountain, street trees, and `modern` catalog props suit `paved` settlements. */
 const suitsModernEra = (
   product: WorldProduct,
   p: { readonly asset: string; readonly kind: string },
@@ -199,9 +198,9 @@ const checkEraPurity = (product: WorldProduct): CivilAuditGateResult => {
   for (const s of product.settlements) {
     const v = s.village;
     if (!v) continue;
-    if (s.regime === 'modern_urban') {
+    if (s.theme?.features.dense_sites) {
       checkModernEraVillage(product, s, bad);
-    } else if (s.regime === 'castle_citadel') {
+    } else if (s.theme?.features.terraces) {
       const hasFort = (v.fortification?.wallSegments.length ?? 0) > 0;
       if (!hasFort) bad.push(`${s.name}:unfortified_citadel`);
     }
@@ -211,7 +210,7 @@ const checkEraPurity = (product: WorldProduct): CivilAuditGateResult => {
     passed: bad.length === 0,
     message:
       bad.length === 0
-        ? 'All settlements strictly obey their CivilRegime architectural & prop rules.'
+        ? 'All settlements strictly obey their SettlementTheme architectural & prop rules.'
         : `Detected ${bad.length} era contamination violation(s): ${bad.join(', ')}.`,
     targets: bad,
   };
@@ -245,7 +244,7 @@ const checkSettlementTreeDensity = (
 ): void => {
   const v = s.village;
   if (!v || v.dressing === 'low') return;
-  const rules = VILLAGE_TREE_DENSITY[s.regime ?? v.regime ?? 'medieval_town'];
+  const rules = s.theme ?? v.theme!;
   const { counts, canopies } = tallySettlementTrees(growth, v.props);
   const areas: Record<VillageTreeSpaceKind, number> = {
     plaza: plazaAreaM2(v.plazaRadius),
@@ -253,18 +252,18 @@ const checkSettlementTreeDensity = (
     yard: settlementYardAreaM2(s),
   };
   for (const space of TREE_SPACES) {
-    const rule = rules[space];
+    const rule = rules[`${space}_trees`];
     const area = areas[space];
     const coverage = area > 0 ? Math.min(1, canopies[space] / area) : 0;
-    if (counts[space] > rule.maxCount) bad.push(`${s.name}:${space}_count_high`);
-    if (area > 0 && counts[space] < rule.minCount) bad.push(`${s.name}:${space}_count_low`);
-    if (area > 0 && (coverage < rule.canopyCoverage[0] || coverage > rule.canopyCoverage[1])) {
+    if (counts[space] > rule.counts[1]) bad.push(`${s.name}:${space}_count_high`);
+    if (area > 0 && counts[space] < rule.counts[0]) bad.push(`${s.name}:${space}_count_low`);
+    if (area > 0 && (coverage < rule.coverage[0] || coverage > rule.coverage[1])) {
       bad.push(`${s.name}:${space}_coverage`);
     }
   }
 };
 
-/** Hard gate: dressed settlements must satisfy `VILLAGE_TREE_DENSITY` counts and canopy bounds. */
+/** Hard gate: dressed settlements must satisfy `theme tree density` counts and canopy bounds. */
 const checkVillageTreeDensity = (product: WorldProduct): CivilAuditGateResult => {
   const bad: string[] = [];
   for (const s of product.settlements) checkSettlementTreeDensity(product.growth, s, bad);
@@ -273,7 +272,7 @@ const checkVillageTreeDensity = (product: WorldProduct): CivilAuditGateResult =>
     passed: bad.length === 0,
     message:
       bad.length === 0
-        ? 'All dressed settlements satisfy VILLAGE_TREE_DENSITY counts and canopy coverage.'
+        ? 'All dressed settlements satisfy theme tree density counts and canopy coverage.'
         : `Detected ${bad.length} village tree density violation(s): ${bad.join(', ')}.`,
     targets: bad,
   };

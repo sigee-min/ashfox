@@ -1,4 +1,3 @@
-import { MODERN_REGIME } from './regime';
 import { streetZone } from '../../../../../library/sdk/language/world';
 import type {
   WorldCompiledLane,
@@ -182,7 +181,7 @@ const isGroundSuitable = (
   levelY: number,
 ): boolean => {
   if (!isBoxInBounds(ctx.env, box, 2)) return false;
-  const checkUrban = ctx.village.regime === MODERN_REGIME && zone !== 'center';
+  const checkUrban = ctx.village.theme.features.dense_sites && zone !== 'center';
   if (!hasSuitableCells(ctx.env, box, (c) => isCellSuitable(ctx, c, zone, levelY, checkUrban))) {
     return false;
   }

@@ -1,6 +1,6 @@
-import { fixturePath, fixtureSource } from '../support/fixtures';
+import { testWorldAmbience } from '../support/look';
 import { checkAliasSuggestions } from '../support/aliases';
-import { ambienceSpec, INDEX_SOURCE, INDEX_PATH } from '../support/defaults';
+import { ambienceSpec } from '../support/defaults';
 import { decodeUnitNumber } from '../../src/project/program/syntax/blockLowering';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -14,7 +14,7 @@ import {
 import { parseAssetSource } from '../../src/project/program/asset/parse';
 import { parseAshfoxProgram } from '../../src/project/program/syntax/blockParser';
 import { parseFailureError, SourceFailureError } from '../../src/project/source/failure';
-import { resolveWorldAmbience } from '../../src/compiler/world/ambienceDesign';
+import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { compileDirectoryWorkspace } from '../support/camera';
 import type { DirectoryFile } from '../../src/project/directory/contract';
 const baseSrc = `ashfox 1
@@ -252,9 +252,9 @@ if (!badSoundUnevalRes.ok) {
 
 // Schema-bound designs share both parser entry points.
 const source = loadStdLibsCached().get(ambienceSpec)!;
-const readPreset = (source: string) => (lookup: string) =>
-  lookup === fixturePath ? fixtureSource : lookup === INDEX_PATH ? INDEX_SOURCE : source;
-const { ambience } = resolveWorldAmbience('test', readPreset(source));
+const readPreset = (input: string) =>
+  testWorldAmbience('test', new Map([[virtualLibraryLogicalPath(ambienceSpec), input]]));
+const ambience = readPreset(source);
 assert.deepEqual(
   ambience.layout.buildings.filter((r) => r.exclusive).flatMap((r) => r.query.any),
   ['forge'],
@@ -264,15 +264,12 @@ assert.equal(digest, 'dd6e99ba8a9974785117fd1982d110a25a987b7d245a4870891a64f535
 
 const withCheck = (check: string) =>
   source.replace(' : ambience_preset {', ` : ambience_preset { ${check}`);
-assert.deepEqual(
-  resolveWorldAmbience('test', readPreset(withCheck('check good = true;'))).ambience,
-  ambience,
-);
+assert.deepEqual(readPreset(withCheck('check good = true;')), ambience);
 for (const value of ['1', 'missing', 'false']) {
   const check = `check good = ${value};`;
   const input = withCheck(check);
   assert.throws(
-    () => resolveWorldAmbience('test', readPreset(input)),
+    () => readPreset(input),
     (error: unknown) => {
       assert.ok(error instanceof SourceFailureError);
       const diagnostic = error.diagnostics[0]!;
@@ -380,9 +377,7 @@ const layer = design.typedDesign.value.layers[0]!;
 assert.deepEqual(layer.interval, [0.25, 2]);
 assert.deepEqual(layer.weather, [0, 0]);
 assert.ok(Object.isFrozen(layer) && Object.isFrozen(layer.interval));
-assert.throws(() =>
-  resolveWorldAmbience('test', readPreset(source.replace(' : ambience_preset', ''))),
-);
+assert.throws(() => readPreset(source.replace(' : ambience_preset', '')), SourceFailureError);
 
 const schema: DeclSchema = {
   id: 'example',

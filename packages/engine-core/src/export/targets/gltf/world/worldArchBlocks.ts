@@ -1,4 +1,6 @@
-import { doorPanelTile } from '../../../../compiler/structure/mesh/subvoxel';
+import { gateAssembly } from '../../../../../../library/sdk/language/world';
+import { hangingEmissions } from '../../../../../../library/sdk/language/interior';
+import { exteriorTile } from '../../../../compiler/world/silhouette';
 import { structureFrameOffset } from '../../../../compiler/structure/meta/frame';
 import {
   cacheBlockState,
@@ -16,6 +18,7 @@ import type {
 } from '../../../../compiler/world/contract';
 import type { WorldKitStamp } from '../../../../compiler/world/contractCivil';
 import {
+  distantBuilding,
   placementBounds,
   placementWorldPoint,
   type PlacementBox,
@@ -35,7 +38,12 @@ import {
   type SubVoxelKind,
 } from './worldChunkVolume';
 import { architectureRegion, chunkRegion, squareBounds } from './worldRegion';
-import { resolveWindowFrameLayerForRegime } from './worldWindows';
+interface Glazing {
+  frameLayer: number;
+  paneGrid?: readonly [number, number];
+  glass?: number;
+}
+import { resolveWindowFrameLayer } from './worldWindows';
 import { buildPlacementWindowToneGrid, type WorldWindowTone } from './worldWindowLod';
 
 const SUB_SHAPE_SET = new Set<string>([
@@ -64,11 +72,6 @@ const rotateCardinalDeg = (deg: CardinalDeg, rotSteps: number): CardinalDeg => {
   return step === 1 ? 90 : step === 2 ? 180 : step === 3 ? 270 : 0;
 };
 
-const descriptorTile = (desc: BlockDescriptor): string => {
-  if (desc.shape === 'door') return doorPanelTile(desc);
-  if (desc.shape === 'trapdoor') return desc.top;
-  return desc.side;
-};
 interface CachedStateLayer {
   readonly desc: BlockDescriptor;
   readonly parsed: CachedBlockState;
@@ -93,7 +96,7 @@ const getStructureStateCache = (ref: WorldStructureRef): readonly CachedStateLay
     out[i] = {
       desc,
       parsed,
-      tile: desc.shape === 'air' || isInteriorVoxelDescriptor(desc) ? null : descriptorTile(desc),
+      tile: exteriorTile(desc),
       half,
       facing: FACING_TO_DEG[parsed.facing] ?? 0,
     };
@@ -104,7 +107,7 @@ const getStructureStateCache = (ref: WorldStructureRef): readonly CachedStateLay
 
 const structureKind = (d: BlockDescriptor, glaze: boolean): SubVoxelKind => {
   if (glaze) return 'pane';
-  if (d.hanging) return 'lantern';
+  if (d.hanging) return hangingEmissions.lantern;
   if (d.shape === 'sheet') return d.clinging ? 'vine' : 'carpet';
   return d.shape as SubVoxelKind;
 };
@@ -116,7 +119,7 @@ const makeStructureSubVoxel = (
   layer: number,
   glaze: boolean,
   steps: number,
-  frameLayer?: number,
+  glazing?: Glazing,
   windowTone?: WorldWindowTone,
 ) => ({
   x: cx,
@@ -128,9 +131,20 @@ const makeStructureSubVoxel = (
   facing: rotateCardinalDeg(st.facing, steps),
   half: st.half,
   connMask: 0,
-  ...(glaze && frameLayer !== undefined ? { frameLayer } : {}),
+  ...(glaze && glazing ? { frameLayer: glazing.frameLayer, paneGrid: glazing.paneGrid } : {}),
   ...(glaze && windowTone !== undefined ? { windowTone } : {}),
 });
+
+const structureLayer = (
+  vol: ChunkVoxelVolume,
+  source: number,
+  pane: boolean,
+  glazing: Glazing | undefined,
+  promote: boolean,
+) => {
+  const material = pane ? (glazing?.glass ?? source) : source;
+  return promote ? (vol.surface.traits[material]!.paneLod ?? material) : material;
+};
 
 const stampStructureCell = (
   vol: ChunkVoxelVolume,
@@ -141,7 +155,7 @@ const stampStructureCell = (
   cz: number,
   steps: number,
   promoteSubToFull: boolean,
-  frameLayer?: number,
+  glazing?: Glazing,
   windowTone?: WorldWindowTone,
 ): void => {
   const coarse = vol.stepM > 1 || vol.stepY > 1;
@@ -151,20 +165,19 @@ const stampStructureCell = (
     return;
   }
   const sourceLayer = vol.surface.index(st.tile);
-  const { paneLod } = vol.surface.traits[sourceLayer]!;
-  const glaze = paneLod !== undefined;
+  const glaze = vol.surface.traits[sourceLayer]!.paneLod !== undefined;
   const isFull = !glaze && !SUB_SHAPE_SET.has(st.desc.shape);
   const structureAlreadyStamped =
     coarse && vol.surfaceFlags[getLayerLocal(vol, cx, ly, cz)]?.architecture;
   if (structureAlreadyStamped && !isFull && !glaze) return;
-  const layer = glaze && promoteSubToFull ? paneLod : sourceLayer;
+  const layer = structureLayer(vol, sourceLayer, glaze, glazing, promoteSubToFull);
   if (isFull || promoteSubToFull) {
     setVoxelLocal(vol, cx, ly, cz, layer, true, st.desc.light);
     return;
   }
   addSubVoxelLocal(
     vol,
-    makeStructureSubVoxel(cx, ly, cz, st, layer, glaze, steps, frameLayer, windowTone),
+    makeStructureSubVoxel(cx, ly, cz, st, layer, glaze, steps, glazing, windowTone),
   );
 };
 
@@ -178,7 +191,7 @@ const stampStructureLayer = (
   ly: number,
   steps: number,
   promoteSubToFull: boolean,
-  frameLayer?: number,
+  glazing?: Glazing,
   toneMap?: ReadonlyMap<number, WorldWindowTone>,
 ): void => {
   const [w, _h, d] = grid.size;
@@ -198,7 +211,7 @@ const stampStructureLayer = (
         cz,
         steps,
         promoteSubToFull,
-        frameLayer,
+        glazing,
         toneMap?.get(idx),
       );
     }
@@ -210,7 +223,7 @@ const stampStructurePlacement = (
   p: PlacementBox,
   ref: WorldStructureRef,
   promoteSubToFull: boolean,
-  frameLayer?: number,
+  glazing?: Glazing,
   toneMap?: ReadonlyMap<number, WorldWindowTone>,
 ): void => {
   const grid = ref.grid;
@@ -242,7 +255,7 @@ const stampStructurePlacement = (
         ly,
         steps,
         promoteSubToFull,
-        frameLayer,
+        glazing,
         toneMap,
       );
   }
@@ -273,7 +286,7 @@ const stampCivilBlocks = (
         b.z,
         layer,
         true,
-        b.shape === 'lantern' || vol.surface.traits[layer]!.emitsLight,
+        b.shape === hangingEmissions.lantern || vol.surface.traits[layer]!.emitsLight,
       );
     } else if (
       vol.stepM === 1 ||
@@ -289,10 +302,7 @@ const stampBounds = (vol: ChunkVoxelVolume, pad = vol.stepM): WorldXzBounds =>
 
 type ArchStamp = (vol: ChunkVoxelVolume, promoteSubToFull: boolean) => void;
 
-interface SkylineBox {
-  readonly bounds: WorldXzBounds;
-  readonly topY: number;
-}
+type SkylineBox = ReturnType<typeof distantBuilding>;
 
 interface ArchIndex {
   readonly civil: WorldSpatialBins<WorldZ3VoxelBlock>;
@@ -339,7 +349,7 @@ const indexKitStamp = (index: ArchIndex, product: WorldProduct, stamp: WorldKitS
   if (!ref?.grid) return;
   const bounds = placementBounds(stamp);
   const baseY = stamp.position[1] + (ref.grid.originY ?? 0);
-  index.skylines.add(bounds, { bounds, topY: baseY + ref.grid.size[1] });
+  index.skylines.add(bounds, { bounds, topY: baseY + ref.grid.size[1], surface: 'stone_bricks' });
   indexStructureStamp(index, ref, bounds, (vol, promote) => {
     stampStructurePlacement(vol, stamp, ref, promote);
   });
@@ -353,26 +363,28 @@ const indexSettlement = (
   for (const stamp of settlement.village?.fortification?.kit ?? []) {
     indexKitStamp(index, product, stamp);
   }
-  const frameLayer = resolveWindowFrameLayerForRegime(
-    sourceTable(product),
-    settlement.regime,
-    settlement.village?.palette,
-  );
-  const modernUrban = settlement.regime === 'modern_urban';
+  const { windowStyle } = settlement;
+  const surface = sourceTable(product);
+  const glazing: Glazing = {
+    frameLayer: resolveWindowFrameLayer(surface, windowStyle),
+    paneGrid: windowStyle?.grid,
+    ...(windowStyle && windowStyle.glass !== 'source'
+      ? { glass: surface.index(windowStyle.glass) }
+      : {}),
+  };
   // Stacked towers (host and modules) read in the horizon as the tower proxy draw only.
   for (const p of settlement.placements) {
     if (p.stack) continue;
-    const bounds = placementBounds(p);
-    const topY = p.position[1] + (product.structures?.[p.structure]?.size[1] ?? 10);
-    index.skylines.add(bounds, { bounds, topY });
+    const box = distantBuilding(p, product.structures?.[p.structure]);
+    index.skylines.add(box.bounds, box);
   }
   for (const p of stackedPlacements(settlement.placements)) {
     const ref = product.structures?.[p.structure];
     const bounds = placementBounds(p);
     if (ref?.grid) {
-      const toneMap = buildPlacementWindowToneGrid(p, ref.grid, modernUrban);
+      const toneMap = buildPlacementWindowToneGrid(p, ref.grid, windowStyle);
       indexStructureStamp(index, ref, bounds, (vol, promote) =>
-        stampStructurePlacement(vol, p, ref, promote, frameLayer, toneMap),
+        stampStructurePlacement(vol, p, ref, promote, glazing, toneMap),
       );
     }
   }
@@ -392,7 +404,7 @@ const getArchIndex = (product: WorldProduct): ArchIndex => {
     const bounds = squareBounds(b.x, b.z, 0);
     index.civil.add(bounds, b);
     if (
-      b.shape === 'lantern' ||
+      b.shape === hangingEmissions.lantern ||
       sourceTable(product).traits[sourceTable(product).index(b.tile)]!.emitsLight
     ) {
       const cell = { minX: b.x, maxX: b.x + 1, minZ: b.z, maxZ: b.z + 1 };
@@ -435,7 +447,7 @@ const paintVolumeTopBox = (
 export const stampHorizonVolumeSkylines = (vol: ChunkVoxelVolume, product: WorldProduct): void => {
   const index = getArchIndex(product);
   for (const b of index.civil.query(stampBounds(vol, vol.stepM * 0.5 + 0.5))) {
-    if (b.kind !== 'gatehouse') continue;
+    if (b.kind !== gateAssembly) continue;
     paintVolumeTopBox(
       vol,
       squareBounds(b.x + 0.5, b.z + 0.5, vol.stepM * 0.5),
@@ -443,9 +455,8 @@ export const stampHorizonVolumeSkylines = (vol: ChunkVoxelVolume, product: World
       sourceTable(product).index(b.tile),
     );
   }
-  const stoneLayer = vol.surface.index('stone_bricks');
-  for (const { bounds, topY } of index.skylines.query(stampBounds(vol, 0))) {
-    paintVolumeTopBox(vol, bounds, topY, stoneLayer);
+  for (const { bounds, topY, surface } of index.skylines.query(stampBounds(vol, 0))) {
+    paintVolumeTopBox(vol, bounds, topY, vol.surface.index(surface ?? 'stone_bricks'));
   }
 };
 

@@ -1,5 +1,5 @@
 import { testKits } from '../support/fixtures';
-import { testStructureCatalog } from '../support/look';
+import { testBridgeProfiles, testStructureCatalog } from '../support/look';
 import { PriorPlacements } from '../../src/compiler/world/village/siteCheck';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -79,7 +79,8 @@ const planSettlement = (
     opts.elevation !== undefined
       ? `flatten { elevation = ${opts.elevation}; blend = 6; }`
       : 'flatten { blend = 6; }';
-  const source = parseWorldSource(
+  const file = 'grade_probe.ashfox';
+  const parsed = parseWorldSource(
     `ashfox 1
 world grade_probe {
   import "../structures/cottage.ashfox" as cottage;
@@ -96,15 +97,16 @@ world grade_probe {
     buildings { cottage as c1 {${opts.plot ?? ''}} }
   }
 }`,
-    'grade_probe.ashfox',
+    file,
   );
+  const source = testBridgeProfiles.themes.resolve(parsed, file);
   const env = buildSlopedEnv();
   const planned = planVillageLayout(
     source,
     source.settlements[0]!,
     { ...env, kits: testKits, propDensity: 0 },
     structures,
-    'grade_probe.ashfox',
+    file,
     new PriorPlacements(),
   );
   return { planned, env, source };
@@ -235,7 +237,7 @@ for (const cfg of [
   }
 }
 
-// Exhaustive placement at 8daaf6b05 includes shared street junctions.
+// Pin the full plan, including its resolved theme and shared street junctions.
 const infill: WorldStructureCatalog = new Map([
   [
     'cottage',
@@ -243,9 +245,9 @@ const infill: WorldStructureCatalog = new Map([
   ],
 ]);
 for (const [plan, digest] of [
-  ['grid', '31f145775d2edb2c0119ef6fab1f7248509bb580f6c5be955162e26d8fb4ab7b'],
-  ['hillside', '7e9981f28821c472cf94b0d3151dc66f7c8986174f3c5a0197800f49c12ee07e'],
-  ['crossroads', 'c0cd2370484e02bf5720a3e99a424be7069e4b0ceccb38c4cbdad51bd6fa4a26'],
+  ['grid', '7698ecc0ee60fa8ca0f2d685299f3faa7f58cdeb49e0af04a859a3b48b91e772'],
+  ['hillside', 'f131011ae2e4f9540f225d41c6421e1b726eced15024445c7bfdad6dc0e94442'],
+  ['crossroads', '9624c11ccbf31de2d77aced8e28c8aa63a83916fdcf3ea624afc3157e6c328c4'],
 ] as const) {
   const { planned } = planSettlement({ plan, radius: 42 }, infill);
   assert.equal(planned.entries.length, 13);

@@ -1,3 +1,4 @@
+import { testBiomes } from '../support/look';
 import { dressingSource } from '../support/fixtures';
 import { ambientSpec, INDEX_SOURCE, INDEX_PATH } from '../support/defaults';
 import assert from 'node:assert/strict';
@@ -13,7 +14,6 @@ import { createWorldLifeController } from '../../../../packages/library/sdk/thre
 import type { WorldCompileInputs } from '../../src/compiler/world/compileCatalogs';
 import { resolveWorldAmbient } from '../../src/compiler/world/ambientDesign';
 import {
-  WORLD_BIOME_IDS,
   type WorldCompiledSettlement,
   type WorldHeightfield,
 } from '../../src/compiler/world/contract';
@@ -154,7 +154,7 @@ const testChunkCoordinates = (hf: ReturnType<typeof testTerrainOnly>): void => {
   const biomes = new Uint8Array(hf.gridSize ** 2);
   for (let z = 0; z < hf.gridSize; z++) {
     for (let x = 0; x < hf.gridSize; x++) {
-      biomes[z * hf.gridSize + x] = WORLD_BIOME_IDS.indexOf(
+      biomes[z * hf.gridSize + x] = testBiomes.indexOf(
         x < (hf.gridSize - 1) / 2 ? 'temperate_grass' : 'temperate_forest',
       );
     }
@@ -311,7 +311,7 @@ const testSmokeRenderValues = (heightfield: WorldHeightfield): void => {
     {
       ambientPresets: pickWorldAmbientPresets(ambient, emitters),
       ambientEmitters: emitters,
-      archetypes: [],
+      residentModels: [],
       residents: [],
       animals: [],
       flocks: [],
@@ -406,7 +406,7 @@ const testAreaMasks = (hf: WorldHeightfield) => {
   const bank = { kind: 'riverbank', preset: 'firefly', stageMask: night } as const;
   const collect = (split: number, areaRules: typeof ambient.areaRules) => {
     const biomes = new Uint8Array(65 ** 2).map((_, i) =>
-      WORLD_BIOME_IDS.indexOf(i % 65 < split ? 'temperate_grass' : 'riverbed'),
+      testBiomes.indexOf(i % 65 < split ? 'temperate_grass' : 'riverbed'),
     );
     const heightfield = {
       ...hf,

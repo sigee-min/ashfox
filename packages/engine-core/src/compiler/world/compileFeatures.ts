@@ -2,7 +2,8 @@ import { checkBridgeDimensions } from './bridgeKit';
 import type { WorldSourceUnit } from '../../project/world/contract';
 import { quantizeVoxelHeights } from './biome';
 import { gradeBridgeApproaches } from './bridgeApproach';
-import { type compileCaves, detectWaterfalls } from './carve';
+import type { compileSubterraneanCaves } from './subterranean';
+import { detectWaterfalls } from './carve';
 import type { WorldCompiledCave, WorldCompiledSettlement } from './contract';
 import { attachRoadSurfacesToCaves, enforceCaveOverburden } from './subExtras';
 import { buildCaveTunnelShortcuts, isInsideTunnelOverburden } from './tunnelRoute';
@@ -78,7 +79,7 @@ const prepareTerrainForQuantize = (
   settlements: readonly WorldCompiledSettlement[],
   lockedPads: Uint8Array,
   roadMask: Float32Array,
-  { caves, cavePortalMask }: ReturnType<typeof compileCaves>,
+  { caves, cavePortalMask }: ReturnType<typeof compileSubterraneanCaves>,
 ) => {
   applyProtectedCragFracture(
     heights,
@@ -157,7 +158,7 @@ type WorldFeaturesLayout = {
   readonly lockedPads: Uint8Array;
   readonly roadMask: Float32Array;
   readonly floodFloor?: Float32Array;
-  readonly cavePass: ReturnType<typeof compileCaves>;
+  readonly cavePass: ReturnType<typeof compileSubterraneanCaves>;
 };
 
 export const compileWorldFeatures = (

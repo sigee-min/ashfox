@@ -35,15 +35,20 @@ export interface AshfoxWorldLifeMeta {
   readonly residents: readonly {
     readonly id: string;
     readonly trade: string;
-    /** Showcase humanoid archetype, listed in `archetypes`. */
-    readonly archetype: string;
+    readonly carry: 'none' | 'night' | 'dusk';
+    readonly speedMps: number;
+    /** Resolved humanoid model, listed in `residentModels`. */
+    readonly model: string;
     readonly loops: readonly AshfoxWorldLifeLoop[];
   }[];
   /** Sorted unique archetypes the residents use; each ships `npcs/<archetype>.*` sidecars. */
-  readonly archetypes: readonly string[];
+  readonly residentModels: readonly string[];
   readonly animals: readonly {
     readonly id: string;
     readonly species: string;
+    readonly scale: number;
+    readonly feed: string;
+    readonly speedMps: number;
     readonly loops: readonly AshfoxWorldLifeLoop[];
   }[];
   readonly flocks: readonly AshfoxWorldBirdFlock[];
@@ -92,6 +97,7 @@ function createLifeNpcs(
   residents: readonly {
     readonly walker: LifeWalker;
     readonly archetype: string;
+    readonly carry: 'none' | 'night' | 'dusk';
   }[],
   kit: AshfoxWorldNpcKit | undefined,
 ): LifeNpcs | undefined {
@@ -130,10 +136,13 @@ export function createWorldLifeController(
   };
   try {
     const residents = (life?.residents ?? []).map((r) => ({
-      walker: new LifeWalker(r.id, r.trade, r.loops),
-      archetype: r.archetype,
+      walker: new LifeWalker(r.id, r.trade, r.loops, r.speedMps),
+      archetype: r.model,
+      carry: r.carry,
     }));
-    const animals = (life?.animals ?? []).map((a) => new LifeWalker(a.id, a.species, a.loops));
+    const animals = (life?.animals ?? []).map(
+      (a) => new LifeWalker(a.id, a.species, a.loops, a.speedMps),
+    );
     agents = [...residents.map((r) => r.walker), ...animals];
     npcs = proxies ? createLifeNpcs(residents, kit) : undefined;
     if (!proxies) {
@@ -149,8 +158,7 @@ export function createWorldLifeController(
       });
     }
     if (proxies && life) {
-      if (animals.length || life.flocks.length)
-        cast = new LifeCast(animals, life.flocks, kit, group);
+      if (animals.length || life.flocks.length) cast = new LifeCast(animals, life, kit, group);
       if (life.vehicles?.length) vehicles = new LifeVehicles(life.vehicles, kit);
       for (const mesh of vehicles?.meshes ?? []) group.add(mesh);
     }

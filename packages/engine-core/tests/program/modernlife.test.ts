@@ -4,11 +4,9 @@ import type { WorldCompiledLane, WorldCompiledSettlement } from '../../src/compi
 import { laneLength } from '../../src/compiler/world/village/laneLength';
 import { planVehicles } from '../../src/compiler/world/village/vehicles';
 import { alleyAreaM2 } from '../../src/compiler/world/village/villageTrees';
-
 import { worldLifeModels } from '../../../../packages/library/sdk/spec/lifeModels';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-
 import {
   createWorldLifeController,
   type AshfoxWorldLifeMeta,
@@ -30,14 +28,15 @@ import { testModelWorkspace } from '../support/propbundle';
 import { compileDirectoryWorkspace } from '../support/camera';
 import { loadStdLibsCached } from '../support/stdlibs';
 import { transitGrid } from '../support/district';
-
 const MODERN_LIFE: AshfoxWorldLifeMeta = {
   ambientEmitters: [],
   residents: [
     {
       id: 'commuter_1',
       trade: 'commuter',
-      archetype: 'npc_commuter_suit',
+      carry: 'none' as const,
+      speedMps: 1.2,
+      model: 'npc_commuter_suit',
       loops: [
         {
           stages: ['dawn', 'noon', 'golden_hour', 'night'],
@@ -53,10 +52,11 @@ const MODERN_LIFE: AshfoxWorldLifeMeta = {
   ],
   animals: [],
   flocks: [],
-  archetypes: ['npc_commuter_suit'],
+  residentModels: ['npc_commuter_suit'],
   vehicles: [
     {
       id: 'veh_1',
+      model: 'parked_sedan',
       kind: 'sedan',
       color: 0xc4cad2,
       speedMps: 6.5,
@@ -69,6 +69,7 @@ const MODERN_LIFE: AshfoxWorldLifeMeta = {
     },
     {
       id: 'veh_2',
+      model: 'urban_taxi',
       kind: 'taxi',
       color: 0xe6b422,
       speedMps: 7.0,
@@ -81,6 +82,7 @@ const MODERN_LIFE: AshfoxWorldLifeMeta = {
     },
     {
       id: 'veh_3',
+      model: 'parked_van',
       kind: 'van',
       color: 0xe4e6e8,
       speedMps: 5.2,
@@ -93,7 +95,6 @@ const MODERN_LIFE: AshfoxWorldLifeMeta = {
     },
   ],
 };
-
 const testVehicleAnimationAndHeadlights = (): void => {
   const root = new THREE.Group();
   const life = createWorldLifeController(root, MODERN_LIFE, {
@@ -105,7 +106,6 @@ const testVehicleAnimationAndHeadlights = (): void => {
   assert.ok(sedanMesh instanceof THREE.InstancedMesh, 'sedan fleet mesh created');
   assert.ok(taxiMesh instanceof THREE.InstancedMesh, 'taxi fleet mesh created');
   assert.ok(vanMesh instanceof THREE.InstancedMesh, 'van fleet mesh created');
-
   life.update(0.1, 'noon');
   const m0 = new THREE.Matrix4();
   const m1 = new THREE.Matrix4();
@@ -245,7 +245,7 @@ const testLaneLength = (station: WorldCompiledSettlement): void => {
 const product = transitGrid();
 const testTransitGridCompilation = (): void => {
   const crossing = product.settlements.find((s) => s.name === 'station');
-  assert.equal(crossing?.regime, 'modern_urban');
+  assert.equal(crossing?.theme?.tag, 'modern_urban');
   assert.ok(crossing?.village);
   testLaneLength(crossing);
   testVehicleLanes(crossing);
@@ -256,7 +256,7 @@ const testTransitGridCompilation = (): void => {
     'all modern_urban residents have commuter trade',
   );
   assert.deepEqual(
-    life.archetypes,
+    life.residentModels,
     ['npc_commuter_casual', 'npc_commuter_coat', 'npc_commuter_suit'],
     'commuters render as the imported commuter archetypes',
   );
@@ -282,12 +282,13 @@ const decomposeInstance = (
 const OPEN_AND_CLOSED_LIFE: AshfoxWorldLifeMeta = {
   ambientEmitters: [],
   residents: [],
-  archetypes: [],
+  residentModels: [],
   animals: [],
   flocks: [],
   vehicles: [
     {
       id: 'open_lane_1',
+      model: 'parked_sedan',
       kind: 'sedan',
       color: 0xc4cad2,
       speedMps: 10,
@@ -300,6 +301,7 @@ const OPEN_AND_CLOSED_LIFE: AshfoxWorldLifeMeta = {
     },
     {
       id: 'closed_loop_1',
+      model: 'urban_taxi',
       kind: 'taxi',
       color: 0xe6b422,
       speedMps: 10,

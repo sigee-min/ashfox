@@ -6,6 +6,7 @@ import { disposeGlbTree } from '../../../../../packages/render-core/src/glbLoad'
 import {
   createWorldLifeController,
   loadWorldNpcKit,
+  worldModelBindings,
   prepareAshfoxTemplate,
   resolveRelUrl,
   type AshfoxWorldManifest,
@@ -30,17 +31,21 @@ const readSilhouette = (
   );
 };
 
-function animalShadowFixture(species: string, bird: boolean): AshfoxWorldLifeMeta {
+type Animal = AshfoxWorldLifeMeta['animals'][number];
+function animalShadowFixture(animal: Animal | undefined): AshfoxWorldLifeMeta {
   return {
-    archetypes: [],
+    residentModels: [],
     residents: [],
     ambientEmitters: [],
-    animals: bird
+    animals: !animal
       ? []
       : [
           {
             id: 'capture_animal',
-            species,
+            species: animal.species,
+            scale: animal.scale,
+            feed: animal.feed,
+            speedMps: 0.6,
             loops: [
               {
                 stages: ['noon'],
@@ -54,19 +59,24 @@ function animalShadowFixture(species: string, bird: boolean): AshfoxWorldLifeMet
             ],
           },
         ],
-    flocks: bird
+    flocks: !animal
       ? [{ id: 'capture_flock', center: [0, 0, 0], radius: 10, count: 1, stages: ['noon'] }]
       : [],
   };
 }
 
 /** Compare the actual rasterized animal silhouette with its directional shadow caster. */
-const auditAnimalShadow = async (manifestUrl: string, species: string): Promise<void> => {
-  const kit = await loadResidentKit(manifestUrl, [species]);
+const auditAnimalShadow = async (
+  manifestUrl: string,
+  animal: Animal | undefined,
+): Promise<void> => {
+  const species = animal?.species;
+  const fixture = animalShadowFixture(animal);
+  const kit = await loadResidentKit(manifestUrl, fixture);
   const scene = new THREE.Scene();
   scene.add(new THREE.AmbientLight(0xffffff, 1));
-  const bird = species === 'flock_bird';
-  const life = createWorldLifeController(scene, animalShadowFixture(species, bird), { npcs: kit });
+  const bird = !animal;
+  const life = createWorldLifeController(scene, fixture, { npcs: kit });
   const body = life.group.getObjectByName(bird ? 'ashfoxWorldBirds' : 'ashfoxWorldLife_' + species);
   if (!(body instanceof THREE.InstancedMesh) || !body.customDepthMaterial) {
     life.dispose();
@@ -131,7 +141,7 @@ const readNpcShadow = (
   }
 };
 
-const loadResidentKit = (manifestUrl: string, archetypes: readonly string[]) => {
+const loadResidentKit = (manifestUrl: string, life: unknown) => {
   const decoder = (
     MeshoptModule as { MeshoptDecoder?: Parameters<GLTFLoader['setMeshoptDecoder']>[0] }
   ).MeshoptDecoder;
@@ -140,7 +150,7 @@ const loadResidentKit = (manifestUrl: string, archetypes: readonly string[]) => 
     parser.textureLoader = new THREE.TextureLoader(parser.options.manager);
     return { name: 'life_shadow_textures' };
   });
-  return loadWorldNpcKit(archetypes, {
+  return loadWorldNpcKit(worldModelBindings(life), {
     resolve: (rel) => resolveRelUrl(rel, manifestUrl),
     fetchFn: fetch,
     acquire: async (url) => {
@@ -158,7 +168,9 @@ const residentShadowFixture = (archetypes: readonly string[]): AshfoxWorldLifeMe
     return {
       id: `shadow_${i}`,
       trade: 'farmer',
-      archetype: archetypes[i % archetypes.length]!,
+      carry: 'night' as const,
+      speedMps: 1.1,
+      model: archetypes[i % archetypes.length]!,
       loops: [
         {
           stages: ['noon'],
@@ -172,17 +184,17 @@ const residentShadowFixture = (archetypes: readonly string[]): AshfoxWorldLifeMe
 
 const auditResidentShadows = async (manifestUrl: string): Promise<void> => {
   const manifest = (await (await fetch(manifestUrl)).json()) as AshfoxWorldManifest;
-  const archetypes = manifest.worldState?.life?.archetypes ?? [];
+  const archetypes = manifest.worldState?.life?.residentModels ?? [];
   if (archetypes.length < 2) throw new Error('Expected multiple real resident archetypes');
-  const species = manifest.worldState?.life?.animals[0]?.species ?? 'flock_bird';
-  await auditAnimalShadow(manifestUrl, species);
-  const kit = await loadResidentKit(manifestUrl, archetypes);
+  const animal = manifest.worldState?.life?.animals[0];
+  await auditAnimalShadow(manifestUrl, animal);
+  const kit = await loadResidentKit(manifestUrl, { residentModels: archetypes });
   const residents = residentShadowFixture(archetypes);
   const scene = new THREE.Scene();
   scene.add(new THREE.AmbientLight(0xffffff, 1));
   const life = createWorldLifeController(
     scene,
-    { archetypes, residents, ambientEmitters: [], flocks: [], animals: [] },
+    { residentModels: archetypes, residents, ambientEmitters: [], flocks: [], animals: [] },
     { npcs: kit },
   );
   const renderer = new THREE.WebGLRenderer({ alpha: true });

@@ -2,7 +2,7 @@ import {
   readWorldManifest,
   worldChunkFile,
   worldNpcFile,
-  worldLifeModels,
+  worldModelBindings,
   worldModelFiles,
   type WorldManifestWire,
 } from '@ashfox/engine-core/exports/nonWorld';
@@ -26,8 +26,8 @@ const chunkArtifactPaths = (chunk: WorldManifestWire['chunks'][number]): string[
 const npcArtifactPaths = (manifest: WorldManifestWire): string[] => {
   const state = 'worldState' in manifest ? manifest.worldState : undefined;
   if (!isClosedContractRecord(state) || !isClosedContractRecord(state.life)) return [];
-  return worldLifeModels(state.life).flatMap((id) =>
-    worldModelFiles(id).map((kind) => worldNpcFile(id, kind)),
+  return worldModelBindings(state.life).flatMap((model) =>
+    worldModelFiles(model).map((kind) => worldNpcFile(model.id, kind)),
   );
 };
 

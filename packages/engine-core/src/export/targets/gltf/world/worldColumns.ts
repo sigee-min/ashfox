@@ -1,4 +1,3 @@
-import { WORLD_BIOME_IDS } from '../../../../compiler/world/contract';
 import { sourceTable } from './surfaceRegistry';
 import { WATER_FLUSH_OFFSET, waterSurface } from '../../../../compiler/world/waterSurface';
 import { columnTopHeight, columnGridIndex } from '../../../../compiler/world/columnTop';
@@ -9,7 +8,6 @@ export { WATER_FLUSH_OFFSET } from '../../../../compiler/world/waterSurface';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { classifyWaterBand, worldWaterBands } from './worldSurfaceTable';
 import { resolveColumnSurface } from './columnSurface';
-import { DEFAULT_BIOME_IDX } from './worldSurfaceTable';
 
 export interface ChunkColumnScratch {
   capacity: number;
@@ -147,7 +145,7 @@ const writeSingleColumnScratch = (
   const hf = product.heightfield;
   const h = columnTopHeight(hf, idx, wx, wz);
   const rawBiome = hf.biomes[idx]!;
-  const biomeIdx = rawBiome < WORLD_BIOME_IDS.length ? rawBiome : DEFAULT_BIOME_IDX;
+
   const { tile, slot, topRot90 } = resolveColumnSurface(hf, idx, {
     wx,
     wz,
@@ -155,7 +153,7 @@ const writeSingleColumnScratch = (
     seed,
   });
   scratch.heights[cellIdx] = h;
-  scratch.biomes[cellIdx] = biomeIdx;
+  scratch.biomes[cellIdx] = rawBiome;
   const { index } = sourceTable(product);
   const slotIdx = index(slot);
   scratch.tiles[cellIdx] = tile === slot ? slotIdx : index(tile);

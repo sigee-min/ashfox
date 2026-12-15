@@ -2,7 +2,6 @@ import { forestTier } from '../../../../library/sdk/language/world';
 import type { Growth } from './growth';
 import type { SourceSpan } from '../../project/source/contract';
 import {
-  WORLD_BIOME_IDS,
   type WorldScatterBiome,
   type WorldScatterAvoid,
   type WorldSourceUnit,
@@ -72,10 +71,11 @@ const paletteSpecies = (
   biomes: readonly WorldScatterBiome[],
   available: readonly TreeSpeciesId[],
 ): readonly TreeSpeciesId[] => {
-  const listed = biomes.includes('any') ? WORLD_BIOME_IDS : biomes;
-  return available.filter((id) =>
-    listed.some((biome) => biome !== 'any' && (growth.species[id]!.biomeWeights[biome] ?? 0) > 0),
-  );
+  const any = biomes.includes('any');
+  return available.filter((id) => {
+    const weights = growth.species[id]!.biomeWeights;
+    return (any ? Object.keys(weights) : biomes).some((b) => (weights[b] ?? 0) > 0);
+  });
 };
 
 /**

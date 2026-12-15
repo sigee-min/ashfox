@@ -1,10 +1,15 @@
+import type { TerrainDimensions, SettlementSite } from '../../../../library/sdk/language/world';
+import type { LocalTrim } from './facade';
+import type { Silhouette } from './silhouette';
+import type { BiomeProfiles } from './biomeProfiles';
+export type BridgeProfile =
+  import('../../project/stdlib/records').RecordEntry<'bridge_profile'>['value'];
 import type { CameraViews } from '../camera/views';
 import type { WorldAmbienceWire } from '../../../../../packages/library/sdk/spec/ambience';
 import type { ResolvedLook } from '../../../../../packages/library/sdk/spec/look';
 import type { ResolvedWater } from '../../../../../packages/library/sdk/spec/worldManifest';
 import type {
   WorldBiomeId,
-  WorldBridgeStyle,
   WorldClimate,
   WorldDistrictRole,
   WorldRoadSurface,
@@ -88,17 +93,15 @@ export type {
   WorldZ3VoxelStep,
 } from './contractWorldEnv';
 
-export { WORLD_BIOME_IDS, type WorldBiomeId } from '../../project/world/contract';
+export { type WorldBiomeId } from '../../project/world/contract';
 
-export interface WorldHeightfield {
-  readonly size: number;
-  readonly chunkSize: number;
+export interface WorldHeightfield extends TerrainDimensions {
+  readonly climateProfiles: import('./biomeProfiles').TerrainProfiles['climates'];
+  readonly primaryClimate: number;
+  readonly biomeProfiles: BiomeProfiles;
   readonly chunksPerAxis: number;
-  readonly chunkQuads: number;
   readonly gridSize: number;
   readonly cellSize: number;
-  readonly seaLevel: number;
-  readonly oceanFloor: number;
   readonly heightMin: number;
   readonly heightMax: number;
   readonly heights: Float32Array;
@@ -110,6 +113,10 @@ export interface WorldHeightfield {
   /** 4-channel normalized splatmap (R=rock cliff, G=snow, B=grass, A=sand). */
   readonly splatmap: Uint8Array;
   readonly roadMask: Float32Array;
+  readonly roadTiles?: Record<
+    number,
+    { code: number; tile: string; verge?: 'curb' | 'drain' | 'none' }
+  >;
   readonly roadSurface: Uint8Array;
   readonly riverMask: Float32Array;
   readonly waterLevel: Float32Array;
@@ -164,7 +171,7 @@ export interface WorldCompiledBridge {
   readonly direction: readonly [number, number];
   readonly span: number;
   readonly width: number;
-  readonly style: WorldBridgeStyle;
+  readonly profile: BridgeProfile;
   readonly auto?: boolean;
   readonly cardinalDeg?: 0 | 90 | 180 | 270;
   readonly deckY?: number;
@@ -185,6 +192,8 @@ export interface WorldCompiledPoi {
 
 /** A structure a world imports: its compiled id, declared block size, and evaluated StructureGrid. */
 export type WorldStructureRef = {
+  readonly distantProxy?: Silhouette;
+  readonly facadeTrim?: readonly LocalTrim[];
   readonly id: string;
   readonly size: readonly [number, number, number];
   readonly building?: BuildingTraits;
@@ -299,8 +308,8 @@ export interface WorldCompiledParcel {
   readonly occupiedBy?: string;
 }
 
-export const CIVIL_REGIMES = ['rural', 'medieval_town', 'castle_citadel', 'modern_urban'] as const;
-export type CivilRegime = (typeof CIVIL_REGIMES)[number];
+export type { SettlementTheme } from '../../project/program/syntax/schemas';
+import type { SettlementTheme } from '../../project/program/syntax/schemas';
 
 /** Axis-aligned physics box in world metres, emitted with each intersecting chunk. */
 export interface WorldBoxCollider {
@@ -320,6 +329,7 @@ export interface WorldBoxCollider {
 
 /** Why a lot stayed empty or an auto-placed building was refused a site. */
 export type WorldSiteRejection =
+  | 'district'
   | 'outside_radius'
   | 'terrain'
   | 'plaza'
@@ -343,7 +353,7 @@ export interface WorldVillagePlacementReport {
 }
 
 interface WorldCompiledVillage {
-  readonly regime?: CivilRegime;
+  readonly theme?: SettlementTheme;
   readonly plan: WorldVillagePlan;
   readonly center: WorldVillageCenter;
   readonly dressing: WorldVillageDressing;
@@ -369,15 +379,17 @@ interface WorldCompiledVillage {
   readonly placementReport?: WorldVillagePlacementReport;
 }
 
-export interface SettlementSite {
-  readonly name: string;
-  readonly at: readonly [number, number];
-  readonly radius: number;
-  readonly safeZone: number;
-}
+export type { SettlementSite } from '../../../../library/sdk/language/world';
+export type WindowTone = SettlementTheme['windowStyle']['upper'][number]['tone'] | 'unlit';
+export type WindowStyle = Pick<SettlementTheme['windowStyle'], 'grid' | 'frame' | 'glass'> & {
+  readonly ground: readonly WindowTone[];
+  readonly upper: readonly WindowTone[];
+};
+
 export interface WorldCompiledSettlement extends SettlementSite {
+  readonly windowStyle?: WindowStyle;
   readonly padElevation: number;
-  readonly regime?: CivilRegime;
+  readonly theme?: SettlementTheme;
   readonly gates?: readonly WorldGatePortal[];
   readonly placements: readonly WorldCompiledPlacement[];
   readonly village?: WorldCompiledVillage;
@@ -404,6 +416,10 @@ export interface WorldScatterInstance {
 }
 
 export interface WorldProduct extends WorldFloraProduct {
+  readonly curbProfile: {
+    readonly height: number;
+    readonly cells: Readonly<Record<number, number>>;
+  };
   readonly growth: import('./growth').Growth;
   readonly stampKits: import('./stampKits').StampKits;
   readonly fixtures: FixtureCatalog;

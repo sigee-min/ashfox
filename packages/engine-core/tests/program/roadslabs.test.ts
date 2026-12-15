@@ -1,3 +1,4 @@
+import { testBridgeProfiles } from '../support/look';
 import assert from 'node:assert/strict';
 import type {
   WorldCompiledBridge,
@@ -61,7 +62,7 @@ const emit = (
 const deck: WorldCompiledBridge = {
   name: 'span',
   roadName: 'hill',
-  style: 'arch',
+  profile: testBridgeProfiles.authored('test.ashfox', 'arch'),
   span: 8,
   width: 4,
   position: [-5.1, 52, 0],

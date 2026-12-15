@@ -1,6 +1,7 @@
+import { resolveCivilProfiles } from '../world/civilProfiles';
 import { resolveStampKits, stampAliases } from '../world/stampKits';
 import { kitReferences } from '../world/dressing/kits';
-import { WORLD_BIOME_IDS } from '../../project/world/contract';
+
 import { leafBindings } from '../surface/surfaceLookup';
 import { resolveWorldPreviews, type WorldPreviewRequest } from '../camera/observation';
 import {
@@ -165,8 +166,10 @@ const readStamp = <Id extends string>(
   ];
 };
 
-const validateSurfaceBindings = ({ surfaces, blocks }: StructureCatalog) => {
-  const biomes = new Set<string>(WORLD_BIOME_IDS);
+const validateSurfaceBindings = (
+  { surfaces, blocks }: StructureCatalog,
+  biomes: ReadonlySet<string>,
+) => {
   for (const { value, id, file } of surfaces) {
     const invalid = value.hosts.find((name) => !biomes.has(name));
     if (invalid)
@@ -193,7 +196,7 @@ const validateSurfaceBindings = ({ surfaces, blocks }: StructureCatalog) => {
 };
 
 export const resolveWorldStructures = (
-  catalog: StructureCatalog & { growth: Growth },
+  catalog: StructureCatalog & { growth: Growth; biomeIds: ReadonlySet<string> },
   unit: WorldSourceUnit,
   entryPath: string,
   readSource: (path: string) => string | undefined,
@@ -220,7 +223,7 @@ export const resolveWorldStructures = (
     entries: catalog.growth.families,
     compile: compileWorldPropVariant,
   };
-  const leafBlocks = validateSurfaceBindings(catalog);
+  const leafBlocks = validateSurfaceBindings(catalog, catalog.biomeIds);
   const paths = new Set<string>();
   const sources = {
     paths,
@@ -293,7 +296,11 @@ const readWorldEntry = (
       request,
       { unit, ...viewContext },
     );
-  const catalog = { ...resolveStructureCatalog(scope.records), growth };
+  const catalog = {
+    ...resolveStructureCatalog(scope.records),
+    growth,
+    biomeIds: new Set(scope.records.all('biome').map((b) => b.id)),
+  };
   const stampKits = resolveStampKits(scope.records);
   const resolved = resolveWorldStructures(
     catalog,
@@ -312,7 +319,15 @@ const readWorldEntry = (
   for (const path of lookPaths) paths.add(path);
   const { surfaces } = catalog;
   for (const path of resolved.paths) paths.add(path);
-  const inputs = { stampKits, surfaces, ...viewContext, ambient, water, ambience };
+  const inputs = {
+    civilProfiles: resolveCivilProfiles(scope.records),
+    stampKits,
+    surfaces,
+    ...viewContext,
+    ambient,
+    water,
+    ambience,
+  };
   return { unit, readSource, previews, resolved, paths, inputs };
 };
 
@@ -328,15 +343,17 @@ export const planDirectoryWorld = (
   const entry = readWorldEntry(filesByPath, entryPath, packages, cache, cameraFor, request);
   const { unit, readSource, previews, resolved, paths } = entry;
   const { fixtures, kits } = entry.inputs.ambient;
-  const { fixtures: dressingAssets, stamps } = kitReferences(
-    unit.settlements.length || unit.boulevards.length ? kits : new Map(),
-  );
+  const { themes } = entry.inputs.civilProfiles;
+  const active = new Set(unit.settlements.flatMap((s) => themes.choose(s, entryPath).dressing));
+  if (unit.boulevards.length) for (const id of themes.boulevard.dressing) active.add(id);
+  const { fixtures: dressingAssets, stamps } = kitReferences(kits, active);
   const modelImports = resolveWorldModelImports(
     unit,
     entryPath,
     readSource,
     (source, path) => inspectCachedSource(source, path, cache),
     dressingAssets,
+    themes.lifeModels,
   );
   const flora = resolveWorldFloraSprites(filesByPath, cache);
   for (const path of flora.paths) paths.add(path);

@@ -1,4 +1,4 @@
-import { CIVIL_REGIME_PROFILES } from '../../../../compiler/world/village/regime';
+import { hangingEmissions } from '../../../../../../library/sdk/language/interior';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { pushTerrainQuad, type TerrainMeshBuffers } from './worldBuffer';
 import { getLayerLocal, type ChunkVoxelVolume, type SubVoxelEntry } from './worldChunkVolume';
@@ -436,7 +436,7 @@ const emitSimpleSubVoxel = (
     return;
   }
   if (sv.kind === 'curb') {
-    const h = CIVIL_REGIME_PROFILES.modern_urban.curbHeightM;
+    const h = sv.curbHeightM!;
     pushBoxMeters(buf, x0, y0, z0, x0 + 1, y0 + h, z0 + 1, sv.layer, ao, sky);
     return;
   }
@@ -446,7 +446,7 @@ const emitSimpleSubVoxel = (
   }
   if (sv.kind === 'carpet')
     pushBoxMeters(buf, x0, y0, z0, x0 + 1, y0 + 0.0625, z0 + 1, sv.layer, ao, sky);
-  else if (sv.kind === 'lantern') {
+  else if (sv.kind === hangingEmissions.lantern) {
     pushBoxMeters(
       buf,
       x0 + 0.3125,

@@ -32,7 +32,7 @@ export interface GreedyMeshBuffers extends TerrainMeshBuffers {
   readonly cascade?: number[];
 }
 
-/** Packs water depth (m) and estuarine regime `marine ∈ [0, 1]` into one scalar float (`0` = dry base). */
+/** Packs water depth (m) and estuarine theme `marine ∈ [0, 1]` into one scalar float (`0` = dry base). */
 export const packWaterDepth = (depth: number, marine: number): number =>
   depth <= 0 ? 0 : Math.round(Math.min(depth, 127) * 64) + Math.min(0.999, Math.max(0.001, marine));
 

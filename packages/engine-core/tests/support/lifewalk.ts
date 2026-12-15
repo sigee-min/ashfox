@@ -61,3 +61,35 @@ export const assertEveryoneWalks = (
     }
   }
 };
+
+const speeds: Record<string, number> = {
+  chicken: 0.6,
+  cow: 0.4,
+  sheep: 0.45,
+  guard: 1.05,
+  farmer: 1.1,
+};
+
+// Check the new gait independently so the original route fingerprints stay pinned.
+export const checkedRoutes = (agents: WorldLifeState['animals'] | WorldLifeState['residents']) =>
+  agents.map(({ speedMps, ...agent }) => {
+    assert.equal(
+      speedMps,
+      'species' in agent ? speeds[agent.species] : (speeds[agent.trade] ?? 1.2),
+    );
+    if ('model' in agent) {
+      const { model, loops, carry, ...home } = agent;
+      assert.equal(
+        carry,
+        agent.trade === 'guard' ? 'dusk' : agent.trade === 'commuter' ? 'none' : 'night',
+      );
+      return { ...home, archetype: model, loops };
+    }
+    const { feed, scale, ...animal } = agent;
+    assert.equal(feed, animal.species === 'chicken' ? 'peck' : 'graze');
+    assert.equal(
+      scale,
+      ({ chicken: 0.44, cow: 1.22, sheep: 0.84 } as Record<string, number>)[animal.species],
+    );
+    return animal;
+  });

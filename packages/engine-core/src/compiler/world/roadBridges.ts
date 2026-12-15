@@ -1,3 +1,5 @@
+import type { BridgeProfile } from './contract';
+import type { CivilProfiles } from './civilProfiles';
 import { bridgeStampLimit, WORLD_BRIDGE_MAX_STAMPS } from '../../project/world/limits';
 import { failWorldBounds } from '../../project/world/parseSpec';
 import { deckBounds, deckGrid, type DeckGrid } from './bridgeColumns';
@@ -8,7 +10,8 @@ import type { RoadBridgeZone } from './roadGrade';
 import { WorldReachTieredBins } from './spatialBins';
 
 export const deckWidth = (width: number) => Math.max(1, Math.round(width));
-export type RoadBridge = RoadBridgeZone & Pick<WorldBridgeSpec, 'name' | 'onRoad' | 'style'>;
+export type RoadBridge = RoadBridgeZone &
+  Pick<WorldBridgeSpec, 'name' | 'onRoad'> & { readonly profile: BridgeProfile };
 
 const guardRadius = (b: RoadBridge, margin: number) => b.span * 0.5 + b.width * 0.5 + margin;
 
@@ -51,7 +54,12 @@ const createDeckBudget = (columns: DeckGrid) => {
 };
 
 /** Resolve dimensions once for routing and synthesis. The larger detour disk covers both guard queries. */
-export const indexRoadBridges = (source: WorldSourceUnit, gridSize: number) => {
+export const indexRoadBridges = (
+  source: WorldSourceUnit,
+  gridSize: number,
+  profiles: CivilProfiles,
+  file: string,
+) => {
   const owners = new Map<string, number>();
   if (source.bridges.length) {
     for (const road of source.roads) owners.set(road.name, road.width);
@@ -74,7 +82,7 @@ export const indexRoadBridges = (source: WorldSourceUnit, gridSize: number) => {
       z,
       span: snapEvenBridgeSpan(span),
       width: deckWidth(width ?? owners.get(onRoad)!),
-      style,
+      profile: profiles.authored(file, style),
     };
     const group = byRoad.get(onRoad);
     if (group) group.push(bridge);

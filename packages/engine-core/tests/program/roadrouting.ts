@@ -1,3 +1,4 @@
+import { testBridgeProfiles as profiles } from '../support/look';
 import { verifyRoadGuards } from './roadguards';
 import { indexRoadBridges, indexBridgeReach } from '../../src/compiler/world/roadBridges';
 import { findWorldPath } from '../support/navpath';
@@ -6,7 +7,6 @@ import { compileTestWorld } from '../support/world';
 import { worldGridIndex } from '../../src/compiler/world/walkability';
 import { compileNavGraph } from '../../src/compiler/world/navGraph';
 import type { WorldHeightfield, WorldCompiledSettlement } from '../../src/compiler/world/contract';
-
 import { resolveTerrainOrRoadCell } from '../../src/export/targets/gltf/world/worldSurfaceTable';
 import assert from 'node:assert/strict';
 import { createRoadRouter } from '../../src/compiler/world/astar';
@@ -32,7 +32,6 @@ import {
 } from '../../src/compiler/world/tunnelRoute';
 import { parseWorldSource } from '../../src/project/world';
 import { WorldInputError, WORLD_ROAD_SURFACES } from '../../src/project/world/contract';
-
 const file = 'roads.ashfox';
 const source = parseWorldSource(
   `ashfox 1
@@ -49,7 +48,8 @@ const n = 65,
 const at = (x: number, z: number) => (z + 32) * n + x + 32;
 const context = (): RoadCompileCtx => ({
   source,
-  bridges: indexRoadBridges(source, n),
+  profiles,
+  bridges: indexRoadBridges(source, n, profiles, 'test.ashfox'),
   regions: new Map(),
   settlements: new Map(),
   buildings: new Uint8Array(count),
@@ -64,7 +64,6 @@ const context = (): RoadCompileCtx => ({
   file,
   caveTunnels: [],
 });
-
 const verifyExemptions = (height: number) => {
   for (const order of [
     [0, 1],
@@ -91,7 +90,7 @@ const verifyExemptions = (height: number) => {
         item,
         blocked,
         repelled: () => false,
-        regime: undefined,
+        theme: undefined,
         pts2d,
         waypoints: pts2d,
       };
@@ -146,6 +145,7 @@ const verifyObstacles = () => {
         n,
         1,
         file,
+        profiles,
       ),
     (e) =>
       e instanceof WorldInputError &&
@@ -248,6 +248,7 @@ const verifySurfaces = () => {
     n,
     1,
     file,
+    profiles,
   );
   assert.equal(roads[0]!.surface, 'clay');
   const center = at(0, 0);
@@ -255,10 +256,11 @@ const verifySurfaces = () => {
   assert.equal(id, 20);
   assert.equal(roadSurfaceAt(id).slope.profile, 'trail');
   assert.deepEqual(roadSurfaceAt(id).mapColor, [178, 105, 78]);
-  assert.equal(resolveTerrainOrRoadCell(0, ctx.roadMask[center]!, id).tile, 'terracotta');
+  const road = resolveTerrainOrRoadCell(profiles.biomes[0]!, ctx.roadMask[center]!, id);
+  assert.equal(road.tile, 'terracotta');
   assert.equal(resolveRoadSlopeTile(id, 1), 'terracotta');
   assert.equal(resolveRoadSlopeTile(id, 0.45), 'dirt');
-  assert.equal(resolveTerrainOrRoadCell(0, 1, 7).tile, 'asphalt_lane_dashed');
+  assert.equal(resolveTerrainOrRoadCell(profiles.biomes[0]!, 1, 7).tile, 'asphalt_lane_dashed');
   assert.deepEqual(roadSurfaceAt(7).mapColor, [68, 72, 78]);
   assert.equal(resolveRoadSlopeTile(7, 1), 'asphalt_road');
   assert.throws(
@@ -267,7 +269,6 @@ const verifySurfaces = () => {
   );
   assert.throws(() => roadSurfaceAt(255), RangeError);
 };
-
 type Point = readonly [number, number];
 const start: Point = [-12, 0],
   goal: Point = [12, 0];
@@ -426,7 +427,6 @@ const verifyTunnelNavigation = () => {
     );
   }
 };
-
 const verifyEntryLinks = (hf: WorldHeightfield, base: WorldCompiledSettlement) => {
   const gate = [-7, 10, 0] as const;
   const road = {
@@ -486,7 +486,6 @@ const verifyEntryLinks = (hf: WorldHeightfield, base: WorldCompiledSettlement) =
       water.edges.some((e) => e.from === `road:boat:${i}` && e.to === `road:boat:${i + 1}`),
     );
 };
-
 export const verifyRoadRouting = (hf: WorldHeightfield, settlement: WorldCompiledSettlement) => {
   verifyEntryLinks(hf, settlement);
   verifyTunnelNavigation();

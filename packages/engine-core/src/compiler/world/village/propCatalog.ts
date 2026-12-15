@@ -1,5 +1,5 @@
 import type { PlacementGeometry } from '../placementShape';
-import { isLifeActivity, type ResidentPursuit } from './lifeTypes';
+import { type ResidentPursuit } from './lifeTypes';
 import { TREE_SCALE_TIERS } from '../treeCatalog';
 import type { RecordRegistry, RecordEntry } from '../../../project/stdlib/records';
 import { SourceFailureError } from '../../../project/source/failure';
@@ -31,18 +31,14 @@ export interface PropSpec {
   readonly mountHeightM?: readonly [number, number];
   /** Low enough to step over or grown flat against a wall; it never blocks a walker. */
   readonly underfoot?: true;
-  /** True when the prop belongs in `modern_urban` settlements without era contamination. */
+  /** True when the prop belongs in `street-furnished` settlements without era contamination. */
   readonly modern?: true;
 }
 
 export const BENCH_SEAT = { voxelM: 0.1, layer: 4 } as const;
 export type FixtureCatalog = Readonly<Record<string, PropSpec>>;
 
-const pursuitOf = (stop: RecordEntry<'fixture_stop'>['value'], file: string): ResidentPursuit => {
-  if (!isLifeActivity(stop.activity))
-    throw new SourceFailureError([
-      { file, code: 'world.fixture', message: 'Unknown stop activity ' + stop.activity },
-    ]);
+const pursuitOf = (stop: RecordEntry<'fixture_stop'>['value']): ResidentPursuit => {
   return {
     groups: stop.groups,
     activity: stop.activity,
@@ -81,7 +77,7 @@ const readFixture = ({ id, file, value }: RecordEntry<'world_fixture'>): PropSpe
     ...(value.crown && { blocksCrown: true }),
     ...((value.glow || light) && { emitsLight: true }),
     light,
-    ...(stop && { pursuit: pursuitOf(stop, file) }),
+    ...(stop && { pursuit: pursuitOf(stop) }),
   };
 };
 

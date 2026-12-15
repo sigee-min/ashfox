@@ -2,9 +2,8 @@ import { sampleLanePoints } from './village/modernLane';
 import { type FixtureCatalog } from './village/propCatalog';
 import { createMulberry32 } from '../../math/rng';
 import type { WorldScatterSpec, WorldSourceUnit } from '../../project/world/contract';
-import { climateAt } from './biome';
+
 import {
-  WORLD_BIOME_IDS,
   type WorldBiomeId,
   type WorldCompiledCave,
   type WorldCompiledPoi,
@@ -53,10 +52,10 @@ const resolvePlacedAsset = (
 const matchesBiomeOrClimate = (
   rule: WorldScatterSpec,
   biome: WorldBiomeId,
-  climateIdx: number,
+  climate: string,
 ): boolean => {
   const biomeOk = rule.biomes.includes('any') || rule.biomes.includes(biome);
-  const climate = climateAt(climateIdx);
+
   return biomeOk && (rule.climates.length === 0 || rule.climates.includes(climate));
 };
 
@@ -93,6 +92,7 @@ interface ScatterCtx extends ScatterEnvironment {
   readonly palette?: readonly TreeSpeciesId[];
   readonly streetObstacles: StreetTreeObstacleIndex;
   readonly source: WorldSourceUnit;
+  readonly profiles: import('./biomeProfiles').TerrainProfiles;
   readonly biomes: Uint8Array;
   readonly climates: Uint8Array;
 }
@@ -208,8 +208,9 @@ const tryPlaceCandidate = (
   const spacing = Math.max(1e-3, parent ? ctx.rule.cluster!.spacing : ctx.rule.minSpacing);
   if (hasTooCloseNeighbor(buckets, placed, gr, gc, sx, sz, spacing, cell)) return null;
   const hIdx = worldGridIndex(ctx.heightfield, sx, sz);
-  const biome = WORLD_BIOME_IDS[ctx.biomes[hIdx]!]!;
-  if (!matchesBiomeOrClimate(ctx.rule, biome, ctx.climates[hIdx]!)) return null;
+  const biome = ctx.profiles.biomes[ctx.biomes[hIdx]!]!.id;
+  if (!matchesBiomeOrClimate(ctx.rule, biome, ctx.profiles.labels[ctx.climates[hIdx]!]!))
+    return null;
   const asset = resolvePlacedAsset(ctx, sx, sz, biome);
   if (asset === null || ctx.policy.exclusionAt(sx, sz, asset) !== null) return null;
   if (ctx.streetObstacles.hits({ asset, position: [sx, 0, sz], scale: ctx.policy.maxScale })) {
@@ -310,6 +311,7 @@ const scatterSingleRule = (ctx: ScatterCtx): WorldScatterInstance[] => {
 
 /** Generates deterministic, avoidance-aware Poisson-disk scatter instances across biomes. */
 export const generateWorldScatter = (
+  profiles: import('./biomeProfiles').TerrainProfiles,
   source: WorldSourceUnit,
   settlements: readonly WorldCompiledSettlement[],
   roads: readonly WorldCompiledRoad[],
@@ -365,6 +367,7 @@ export const generateWorldScatter = (
       ...(classifyTreeAsset(growth, rule.asset).kind === 'palette' ? { palette: treeSpecies } : {}),
       streetObstacles,
       source,
+      profiles,
       biomes,
       climates,
     }),

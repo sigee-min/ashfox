@@ -1,3 +1,4 @@
+import { paintPaving } from './urbanCurb';
 import type { WorldCompiledLane } from '../contract';
 import { distToPolyline2d } from '../landUse';
 import { gridCellIndex, type BuildingMask, type VillageTerrainEnv } from './contract';
@@ -57,7 +58,13 @@ const collectRepaveCells = (
     for (let dz = -reach; dz <= reach; dz += env.cellSize) {
       for (let dx = -reach; dx <= reach; dx += env.cellSize) {
         const idx = gridCellIndex(env, px + dx, pz + dz);
-        if (buildingsMask[idx] || env.roadMask[idx]! < 0.9 || env.roadSurface[idx] === surface) {
+        if (
+          buildingsMask[idx] ||
+          env.roadMask[idx]! < 0.9 ||
+          (env.roadSurface[idx] === surface &&
+            !env.roadTiles?.[idx] &&
+            env.curbProfile?.cells[idx] === undefined)
+        ) {
           continue;
         }
         addRepaveSample(cells, idx, px + dx, pz + dz);
@@ -158,7 +165,7 @@ const repaveSpan = (
       const idx = row + x;
       const samples = cells.get(idx);
       if (!samples || !spanCoversSample(samples, span, segment, radius, halfWidth)) continue;
-      env.roadSurface[idx] = surface;
+      paintPaving(env, idx, surface);
       cells.delete(idx);
     }
   }

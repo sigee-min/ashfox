@@ -1,7 +1,7 @@
 import type { PlacementResolver } from './placement';
 import { markStreetTreeGrateCell } from './village/streetTreeSite';
 import type { WorldSourceUnit } from '../../project/world/contract';
-import type { WorldCompiledSettlement, WorldStructureCatalog } from './contract';
+import type { WorldCompiledSettlement } from './contract';
 import { compileStreetwalls } from './streetwallStage';
 import type { VillageTerrainEnv } from './village';
 import { furnishSection, planBoulevard, type BoulevardSection } from './village/boulevard/plan';
@@ -17,7 +17,10 @@ export const compileBoulevards = (
   source: WorldSourceUnit,
   env: VillageTerrainEnv,
   planned: ReadonlyMap<string, PlannedVillage>,
-  inputs: { readonly structures: WorldStructureCatalog; readonly file: string },
+  inputs: Pick<
+    import('./compileCatalogs').WorldCompileInputs,
+    'structures' | 'file' | 'civilProfiles'
+  >,
 ): {
   readonly boulevards: readonly BoulevardSection[];
   readonly streetwalls: readonly WorldCompiledSettlement[];
@@ -25,12 +28,19 @@ export const compileBoulevards = (
   if (source.boulevards.length === 0) return { boulevards: [], streetwalls: [] };
   const buildingsMask = buildBuildingMask(planned.values(), env);
   const boulevards = source.boulevards.map((spec, idx) => {
-    const section = planBoulevard(spec, env, source.terrain.seed + idx, inputs.file);
+    const section = planBoulevard(
+      spec,
+      env,
+      source.terrain.seed + idx,
+      inputs.file,
+      inputs.civilProfiles.themes.boulevard,
+    );
     stampBoulevardPaving(section, env, buildingsMask);
     return section;
   });
   const streetwalls = compileStreetwalls(source.boulevards, boulevards, {
     env,
+    theme: inputs.civilProfiles.themes.boulevard,
     structures: inputs.structures,
     seed: source.terrain.seed,
     file: inputs.file,

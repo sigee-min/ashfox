@@ -1,11 +1,13 @@
 [Serializable] public sealed class AshfoxWorldLife
     {
-        [Serializable] public sealed class Animal { public string species; }
-        [Serializable] public sealed class Vehicle { public string kind; }
+        [Serializable] public sealed class Animal { public string species, feed; public float scale; }
+        [Serializable] public sealed class Vehicle { public string kind, model; }
         [Serializable] public sealed class Flock { public int count; }
         public WorldAmbientEmitter[] ambientEmitters;
         public WorldAmbientPresets ambientPresets;
-        public string[] archetypes;
+        [Serializable] public sealed class Resident { public string model, carry; public float speedMps; }
+        public Resident[] residents;
+        public string[] residentModels;
         public Animal[] animals;
         public Vehicle[] vehicles;
         public Flock[] flocks;
@@ -13,14 +15,6 @@
 
     public sealed class AshfoxLifeModel
     {
-        private static readonly Dictionary<string, string[]> Files = new Dictionary<string, string[]>
-        {
-// @ashfox:life-paths
-        };
-        private static readonly Dictionary<string, string> Vehicles = new Dictionary<string, string>
-        {
-// @ashfox:vehicle-models
-        };
         public byte[] Glb { get; }
         public byte[] Bat { get; }
         public AshfoxCrowdMeta Meta { get; }
@@ -40,15 +34,51 @@
                 throw new InvalidDataException(paths[1]);
         }
 
+        private static bool Valid(string id) =>
+            id != null && System.Text.RegularExpressions.Regex.IsMatch(id, @"^[A-Za-z_][A-Za-z0-9_]*\z");
+
+        private static void Bind(Dictionary<string, string> roles, string id, string role)
+        {
+            if (!Valid(id) || (roles.TryGetValue(id, out var previous) && previous != role))
+                throw new InvalidDataException("Invalid life model");
+            roles[id] = role;
+        }
+
         internal static Dictionary<string, AshfoxLifeModel> Load(AshfoxWorldLife life, string baseDir)
         {
             var models = new Dictionary<string, AshfoxLifeModel>();
             if (life == null) return models;
-            var ids = new HashSet<string>(life.archetypes ?? Array.Empty<string>());
-            if (life.animals != null) foreach (var animal in life.animals) ids.Add(animal.species);
-            if (life.vehicles != null) foreach (var vehicle in life.vehicles) ids.Add(Vehicles[vehicle.kind]);
-            if (life.flocks != null && life.flocks.Length > 0) ids.Add("@ashfox:life-flock");
-            foreach (var id in ids) models.Add(id, new AshfoxLifeModel(baseDir, Files[id]));
+            if (life.residentModels == null) throw new InvalidDataException("Missing resident models");
+            var roles = new Dictionary<string, string>();
+            foreach (var id in life.residentModels)
+            {
+                if (!Valid(id)) throw new InvalidDataException("Invalid resident model");
+                if (roles.ContainsKey(id)) throw new InvalidDataException("Duplicate resident model");
+                roles.Add(id, "resident");
+            }
+            if (life.residents != null) foreach (var resident in life.residents)
+                if (!Valid(resident.model) || !roles.ContainsKey(resident.model) || !(resident.speedMps > 0) ||
+                    (resident.carry != "none" && resident.carry != "night" && resident.carry != "dusk"))
+                    throw new InvalidDataException("Invalid resident");
+            if (life.animals != null) foreach (var animal in life.animals)
+            {
+                if (!Valid(animal.feed) || !(animal.scale > 0) || animal.species == "@ashfox:life-flock")
+                    throw new InvalidDataException("Invalid livestock");
+                Bind(roles, animal.species, "animal:" + animal.feed + ":" + animal.scale);
+            }
+            if (life.vehicles != null) foreach (var vehicle in life.vehicles)
+            {
+                if (!Valid(vehicle.kind)) throw new InvalidDataException("Invalid vehicle");
+                Bind(roles, vehicle.model, "vehicle");
+            }
+            if (life.flocks != null && life.flocks.Length > 0) Bind(roles, "@ashfox:life-flock", "flock");
+            foreach (var pair in roles)
+            {
+                var prefix = "npcs/" + pair.Key;
+                var files = pair.Value == "vehicle" ? new[] { prefix + ".glb" }
+                    : new[] { prefix + ".glb", prefix + ".bat.bin", prefix + ".bat.json" };
+                models.Add(pair.Key, new AshfoxLifeModel(baseDir, files));
+            }
             return models;
         }
     }

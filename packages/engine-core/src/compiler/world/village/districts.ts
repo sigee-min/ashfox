@@ -1,6 +1,7 @@
+import { tagMatcher } from '../../assets/tagQuery';
 import { hasSeaShore } from './streetContext';
 import { villageProfile, urbanRadius, isExpandedVillage } from './profiles';
-import { WORLD_DISTRICTS } from '../../../../../library/sdk/language/world';
+import { WORLD_DISTRICTS, districtRoles } from '../../../../../library/sdk/language/world';
 import type {
   WorldDistrictRole,
   WorldDistrictNames,
@@ -8,7 +9,7 @@ import type {
   WorldSettlementSpec,
   WorldVillagePlan,
 } from '../../../project/world/contract';
-import type { CivilRegime } from '../contract';
+import type { SettlementTheme } from '../contract';
 import { sampleBaseHeight, type StreetEdge, type VillageTerrainEnv, type Xz } from './contract';
 
 type BuildingDistrict = (typeof FALLBACK_DISTRICTS)[number];
@@ -16,7 +17,26 @@ type BuildingDistrict = (typeof FALLBACK_DISTRICTS)[number];
 const SHORE_WARD_M = 16;
 const HIGH_GROUND_M = 4;
 
+export const districtSelector = (theme: SettlementTheme, [cx, cz]: Xz, radius: number) => {
+  if (!theme.districts.length) return undefined;
+  const bands = theme.districts.map(({ id, radius: [lo, hi], buildings, height }) => {
+    const match = tagMatcher(buildings);
+    return {
+      id,
+      lo: lo * radius,
+      hi: hi * radius,
+      accepts: (tags: readonly string[], size: number) =>
+        (!height || (size >= height[0] && size <= height[1])) && match(tags),
+    };
+  });
+  return ([x, , z]: readonly [number, number, number]) => {
+    const distance = Math.hypot(x - cx, z - cz);
+    return bands.find((b) => distance >= b.lo && distance <= b.hi);
+  };
+};
+
 export interface DistrictZoning {
+  readonly select?: ReturnType<typeof districtSelector>;
   readonly env: VillageTerrainEnv;
   readonly center: Xz;
   readonly plazaRadius: number;
@@ -24,12 +44,12 @@ export interface DistrictZoning {
   readonly radius: number;
   readonly tier: WorldSettlementTier;
   readonly plan: WorldVillagePlan;
-  readonly regime: CivilRegime;
+  readonly theme: SettlementTheme;
   readonly waterEdges: readonly (readonly [Xz, Xz])[];
   readonly allowed?: WorldDistrictNames;
 }
 
-const infersShoreline = (regime: CivilRegime) => regime !== 'modern_urban';
+const infersShoreline = (theme: SettlementTheme) => theme.features.shoreline;
 
 /** Before hydrology only the original sea boundary is known. */
 export const usesShorelineSite = (
@@ -40,9 +60,10 @@ export const usesShorelineSite = (
   if (declared) return declared.shoreline !== undefined;
   // Authored-only pads reserve the full building area unless explicitly zoned.
   if (!isExpandedVillage(spec)) return false;
-  const { tier, regime, plazaRadius } = villageProfile(spec);
+  const { tier, plazaRadius } = villageProfile(spec);
+  const theme = spec.theme!;
   return (
-    infersShoreline(regime) &&
+    infersShoreline(theme) &&
     hasSeaShore(
       env,
       [Math.round(spec.at[0]), Math.round(spec.at[1])],
@@ -64,20 +85,31 @@ const isHighWard = (z: DistrictZoning, at: Xz, dist: number): boolean => {
 };
 
 /** Stepped urban skyline zoning: plaza anchor -> arterial/core high-rise -> alley commercial -> mid-rise fabric. */
-const modernUrbanDistricts = (
+const skylineDistricts = (
   z: DistrictZoning,
   dist: number,
   onPlaza: boolean,
   rank: StreetEdge['rank'],
 ): readonly BuildingDistrict[] => {
-  if (onPlaza) return ['civic_plaza', 'citadel_acropolis', 'market_ward', 'artisan_residential'];
+  if (onPlaza)
+    return [
+      districtRoles.plaza,
+      districtRoles.high,
+      districtRoles.market,
+      districtRoles.residential,
+    ];
   if (rank === 'avenue' || dist <= z.radius * 0.45) {
-    return ['citadel_acropolis', 'market_ward', 'civic_plaza', 'artisan_residential'];
+    return [
+      districtRoles.high,
+      districtRoles.market,
+      districtRoles.plaza,
+      districtRoles.residential,
+    ];
   }
   if (rank === 'alley' || rank === 'stepped_alley') {
-    return ['market_ward', 'artisan_residential', 'civic_plaza'];
+    return [districtRoles.market, districtRoles.residential, districtRoles.plaza];
   }
-  return ['artisan_residential', 'market_ward', 'citadel_acropolis'];
+  return [districtRoles.residential, districtRoles.market, districtRoles.high];
 };
 
 /** Districts a spot qualifies for, most specific first, before the authored list filters them. */
@@ -89,26 +121,26 @@ const candidateDistricts = (
   const dist = Math.hypot(at[0] - z.center[0], at[1] - z.center[1]);
   const onPlaza = dist <= z.plazaRadius + 14;
   const busy = rank === 'avenue' || dist <= z.radius * 0.5;
-  if (!infersShoreline(z.regime)) return modernUrbanDistricts(z, dist, onPlaza, rank);
+  if (z.theme.features.skyline) return skylineDistricts(z, dist, onPlaza, rank);
   const rural = z.tier === 'hamlet' || z.tier === 'village' || dist >= z.radius * 0.7;
   return [
-    ...(isNearWater(z, at) ? (['shoreline'] as const) : []),
-    ...(z.plan === 'citadel' && isHighWard(z, at, dist) ? (['citadel_acropolis'] as const) : []),
-    ...(onPlaza ? (['civic_plaza'] as const) : []),
-    ...(isHighWard(z, at, dist) ? (['citadel_acropolis'] as const) : []),
-    ...(busy && !rural ? (['market_ward'] as const) : []),
-    ...(rural ? (['rural_homestead'] as const) : []),
-    'artisan_residential',
+    ...(isNearWater(z, at) ? ([districtRoles.shore] as const) : []),
+    ...(z.plan === 'citadel' && isHighWard(z, at, dist) ? ([districtRoles.high] as const) : []),
+    ...(onPlaza ? ([districtRoles.plaza] as const) : []),
+    ...(isHighWard(z, at, dist) ? ([districtRoles.high] as const) : []),
+    ...(busy && !rural ? ([districtRoles.market] as const) : []),
+    ...(rural ? ([districtRoles.homestead] as const) : []),
+    districtRoles.residential,
   ];
 };
 
 const FALLBACK_DISTRICTS = [
-  'artisan_residential',
-  'rural_homestead',
-  'market_ward',
-  'civic_plaza',
-  'shoreline',
-  'citadel_acropolis',
+  districtRoles.residential,
+  districtRoles.homestead,
+  districtRoles.market,
+  districtRoles.plaza,
+  districtRoles.shore,
+  districtRoles.high,
 ] as const satisfies readonly WorldDistrictRole[];
 
 const defaults = new Map(WORLD_DISTRICTS.map(({ name, role }) => [role, name]));

@@ -424,7 +424,7 @@ for (const [binding, expected, draws] of [
         residents: [],
         animals: [],
         flocks: [],
-        archetypes: [],
+        residentModels: [],
       },
     },
   });

@@ -1,4 +1,4 @@
-import * as carve from '../../src/compiler/world/carve';
+import * as carve from '../../src/compiler/world/subterranean';
 import type { compileWorldFeatures } from '../../src/compiler/world/compileFeatures';
 import { compileTestWorld } from '../support/world';
 
@@ -9,7 +9,7 @@ import {
   indexCaveOpenings,
 } from '../../src/compiler/world/subExtras';
 import assert from 'node:assert/strict';
-import { compileSubterraneanCaves } from '../../src/compiler/world/subterranean';
+import { compileTestCaves } from '../support/look';
 import { parseWorldSource, WorldInputError } from '../../src/project/world';
 import {
   WORLD_GRID_MAX_SAMPLES,
@@ -30,7 +30,7 @@ ${caves}
 }`;
 
 const compile = (source: string, heights = new Float32Array(gridSize ** 2)) =>
-  compileSubterraneanCaves(parseWorldSource(source, file), heights, gridSize, size, 1);
+  compileTestCaves(parseWorldSource(source, file), heights, gridSize, size, 1);
 
 const testCoordinateBounds = (): void => {
   const invalid = '1000000';
@@ -131,7 +131,7 @@ const testWorldSampleBudget = (): void => {
   };
   assertBudgetFailure(
     () =>
-      compileSubterraneanCaves(
+      compileTestCaves(
         { ...parsed, caves: [observed, parsed.caves[1]!] },
         heights,
         gridSize,
@@ -170,7 +170,7 @@ const testStagedAprons = (): void => {
   const n = 1025;
   const expected = new Float32Array(n * n).fill(10);
   const run = (source: string, h: Float32Array) =>
-    compileSubterraneanCaves(parseWorldSource(world(source), file), h, n, 1024, 1);
+    compileTestCaves(parseWorldSource(world(source), file), h, n, 1024, 1);
   const firstCave = run(a, expected);
   const secondCave = run(b, expected);
   const actual = new Float32Array(n * n).fill(10);
@@ -263,7 +263,7 @@ const testRasterBudget = (): void => {
     },
   });
   const run = (body: string, grid: Float32Array) =>
-    compileSubterraneanCaves(parseWorldSource(world(body), file), grid, n, side, 1);
+    compileTestCaves(parseWorldSource(world(body), file), grid, n, side, 1);
   const main = 'entrance = (0,0,0); radius = 1024; path = (1,0,0);';
   const branch = 'branch spur { from = (1,0,0); exit = (2,0,0); radius = 1024; }';
   const passage = (extra: string) => `cave passage { ${main} ${branch} ${extra} }`;
@@ -346,8 +346,12 @@ const rejectsPartial: [
 assert.ok(rejectsPartial.every(Boolean));
 
 const testSingleCarve = () => {
-  const spy = mock.fn(carve.compileCaves);
-  const getter = mock.getter(require('../../src/compiler/world/carve'), 'compileCaves', () => spy);
+  const spy = mock.fn(carve.compileSubterraneanCaves);
+  const getter = mock.getter(
+    require('../../src/compiler/world/subterranean'),
+    'compileSubterraneanCaves',
+    () => spy,
+  );
   try {
     const product = compileTestWorld(
       parseWorldSource(world('cave tunnel { entrance = (0,0); path = (4,0); }'), file),

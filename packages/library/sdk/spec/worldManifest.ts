@@ -13,7 +13,7 @@
  */
 
 import { isWorldTimeStage } from './timeStages.ts';
-import { worldLifeModels } from './lifeModels.ts';
+import { isLifeName, worldLifeModels } from './lifeModels.ts';
 import type { AmbientPresetId } from './ambient.ts';
 import { checkWorldWeather, checkLifeAmbientEmitters } from './ambientWire.ts';
 import { type WorldAmbienceWire } from './ambience.ts';
@@ -45,19 +45,6 @@ export const worldChunkFile = (
   cz: number,
   file: keyof typeof WORLD_CHUNK_FILES,
 ): string => `chunks/c_${cx}_${cz}${WORLD_CHUNK_FILES[file]}`;
-
-/** Humanoid resident archetype ids, sorted; every `worldState.life.residents[].archetype` names one. */
-export const WORLD_NPC_ARCHETYPES = [
-  'npc_commuter_casual',
-  'npc_commuter_coat',
-  'npc_commuter_suit',
-  'npc_farmer',
-  'npc_guard',
-  'npc_merchant',
-  'npc_smith',
-  'npc_villager',
-] as const;
-export type WorldNpcArchetype = (typeof WORLD_NPC_ARCHETYPES)[number];
 
 /** Per-archetype NPC sidecars, each stored at `npcs/<archetype><suffix>` beside the manifest. */
 const WORLD_NPC_FILES = {
@@ -354,16 +341,13 @@ const checkWorldStages = (state: unknown): void => {
   });
 };
 
-const isNpcArchetype = (value: unknown): value is WorldNpcArchetype =>
-  (WORLD_NPC_ARCHETYPES as readonly unknown[]).includes(value);
-
-const checkLifeArchetypeList = (listed: unknown): readonly string[] => {
-  if (!Array.isArray(listed)) failWorldWire('worldState.life.archetypes must be a list');
+const checkResidentModels = (listed: unknown): readonly string[] => {
+  if (!Array.isArray(listed)) failWorldWire('worldState.life.residentModels must be a list');
   const ids = listed as readonly unknown[];
   ids.forEach((id, i) => {
-    if (!isNpcArchetype(id)) failWorldWire(`worldState.life.archetypes[${i}] is not an archetype`);
+    if (!isLifeName(id)) failWorldWire(`worldState.life.residentModels[${i}] is not a model`);
     if (i > 0 && String(ids[i - 1]) >= String(id))
-      failWorldWire('worldState.life.archetypes must be sorted and unique');
+      failWorldWire('worldState.life.residentModels must be sorted and unique');
   });
   return ids as readonly string[];
 };
@@ -372,32 +356,40 @@ const checkLifeArchetypeList = (listed: unknown): readonly string[] => {
 export const WORLD_LIFE_WIRE = {
   ambientPresets: wireOptional('record'),
   ambientEmitters: wireRequired('list'),
-  archetypes: wireRequired('list'),
+  residentModels: wireRequired('list'),
   residents: wireOptional('list'),
   animals: wireOptional('list'),
   flocks: wireOptional('list'),
   vehicles: wireOptional('list'),
 } as const satisfies WireTable;
 
-/** `worldState.life`: every resident names a listed archetype and every listed one is used. */
+/** `worldState.life`: every resident names a listed model and every listed one is used. */
 const checkWorldLife = (state: unknown): void => {
   if (!isWireRecord(state) || !('life' in state)) return;
   const life = state.life;
   if (!isWireRecord(life)) return failWorldWire('worldState.life must be an object');
   checkLifeAmbientEmitters(life);
   checkWireRecord(life, WORLD_LIFE_WIRE, 'worldState.life', true);
-  const listed = checkLifeArchetypeList(life.archetypes);
+  const listed = checkResidentModels(life.residentModels);
   worldLifeModels(life);
   const residents: readonly unknown[] = Array.isArray(life.residents) ? life.residents : [];
   const used = new Set<string>();
   residents.forEach((resident, i) => {
-    const archetype = isWireRecord(resident) ? resident.archetype : undefined;
-    if (!isNpcArchetype(archetype) || !listed.includes(archetype))
-      failWorldWire(`worldState.life.residents[${i}].archetype is not a listed archetype`);
-    used.add(String(archetype));
+    const model = isWireRecord(resident) ? resident.model : undefined;
+    if (
+      !isLifeName(model) ||
+      !listed.includes(model) ||
+      !isWireRecord(resident) ||
+      (resident.carry !== 'none' && resident.carry !== 'night' && resident.carry !== 'dusk') ||
+      typeof resident.speedMps !== 'number' ||
+      !Number.isFinite(resident.speedMps) ||
+      resident.speedMps <= 0
+    )
+      failWorldWire(`worldState.life.residents[${i}].model is not a listed model`);
+    used.add(String(model));
   });
   if (used.size !== listed.length)
-    failWorldWire('worldState.life.archetypes lists an archetype no resident uses');
+    failWorldWire('worldState.life.residentModels lists a model no resident uses');
 };
 
 export const WORLD_SPAWN_WIRE = {

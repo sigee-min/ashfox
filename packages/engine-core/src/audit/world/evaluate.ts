@@ -1,10 +1,6 @@
 import { WORLD_HEIGHT_LIMIT } from '../../project/world/limits';
 import { gradeForAudit, round2, type AuditQualityGrade } from '@ashfox/internal-contracts';
-import {
-  WORLD_BIOME_IDS,
-  type WorldHeightfield,
-  type WorldProduct,
-} from '../../compiler/world/contract';
+import { type WorldHeightfield, type WorldProduct } from '../../compiler/world/contract';
 import { findBridgeDeckAt } from '../../compiler/world/bridgeDeck';
 import { padClearanceDelta } from '../../compiler/world/placement';
 import { measureRoadTerrainSlope } from '../../compiler/world/noise';
@@ -309,9 +305,9 @@ const checkSlopeMaterialContrast = (product: WorldProduct) => {
   let [rockCount, capCount] = [0, 0];
   for (let i = 0; i < hf.biomes.length; i += 1) {
     if (hf.heights[i]! <= hf.seaLevel) continue;
-    const b = WORLD_BIOME_IDS[hf.biomes[i]!];
+    const b = hf.biomeProfiles[hf.biomes[i]!]!;
     const ny = hf.normals[i * 3 + 1]!;
-    if ((b === 'alpine_rock' || b === 'volcanic_basalt') && ny < 0.85) rockCount += 1;
+    if (b.splat === 'rock' && ny < 0.85) rockCount += 1;
     else if (ny >= 0.72) capCount += 1;
   }
   const passed = capCount > 0 && (rockCount > 0 || hf.heightMax - hf.seaLevel < 30);

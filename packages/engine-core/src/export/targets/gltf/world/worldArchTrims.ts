@@ -1,12 +1,9 @@
+import { mapTrimQuad, type OrientedTrim } from '../../../../compiler/world/facade';
+import { windowToneAt } from '../../../../compiler/world/windowStyle';
+import type { WindowTone } from '../../../../compiler/world/contract';
 import { DIRS6 } from '../../../../compiler/structure/gridQuery';
-import { structureFrameOffset } from '../../../../compiler/structure/meta/frame';
-import { cacheBlockState } from '../../../../compiler/structure/mesh/faceTexture';
-import type { TrimOrientedQuad } from '../../../../compiler/structure/trim/trimEaves';
-import { writeSpecBoxBounds } from '../../../../compiler/structure/mesh/batch';
 import { FACE_BASIS, FACE_CORNER_TABLE } from '../../../../compiler/structure/mesh/lighting';
-import { describeBlockState } from '../../../../compiler/structure/tiles/blocks';
-import { emitTrimBoxes } from '../../../../compiler/structure/trim/trim';
-import type { WorldProduct, WorldStructureRef } from '../../../../compiler/world/contract';
+import type { WorldProduct } from '../../../../compiler/world/contract';
 import { placementWorldDirection, placementWorldPoint } from '../../../../compiler/world/footprint';
 import { WorldSpatialBins, type WorldXzBounds } from '../../../../compiler/world/spatialBins';
 import { stackedPlacements } from '../../../../compiler/world/village/towerStack';
@@ -27,22 +24,6 @@ const REVERSED_FACE: Readonly<Record<CubeFaceDirection, CubeFaceDirection>> = {
   down: 'up',
 };
 
-interface LocalBoxTrim {
-  readonly kind: 'box';
-  readonly low: Vec3;
-  readonly high: Vec3;
-  readonly tile: string;
-  readonly skip: number;
-}
-
-interface OrientedTrim {
-  readonly kind: 'oriented';
-  readonly tile: string;
-  readonly quad: TrimOrientedQuad;
-}
-
-type LocalTrim = LocalBoxTrim | OrientedTrim;
-
 interface WorldBoxTrim {
   readonly kind: 'box';
   readonly low: Vec3;
@@ -50,70 +31,15 @@ interface WorldBoxTrim {
   readonly faces: readonly CubeFaceDirection[];
   readonly layer: number;
   readonly glass: boolean;
-  readonly modernUrban: boolean;
+  readonly tone: WindowTone;
 }
 
 type WorldTrim = WorldBoxTrim | OrientedTrim;
 
-const LOCAL_TRIMS = new WeakMap<WorldStructureRef, readonly LocalTrim[]>();
 const TRIM_INDEX = new WeakMap<WorldProduct, WorldSpatialBins<WorldTrim>>();
-
-const collectLocalTrims = (ref: WorldStructureRef): readonly LocalTrim[] => {
-  const cached = LOCAL_TRIMS.get(ref);
-  if (cached) return cached;
-  const grid = ref.grid;
-  if (!grid) return [];
-  const result: LocalTrim[] = [];
-  const descriptors = ref.blockDescriptors ?? grid.states.map(describeBlockState);
-  const [, dy] = structureFrameOffset(grid);
-  const ctx = {
-    grid,
-    descriptors,
-    parsedStates: grid.states.map(cacheBlockState),
-    maxY: grid.size[1],
-  };
-  emitTrimBoxes(
-    ctx,
-    (pos, _sample, spec, tile, skip) => {
-      const low: DraftVec = [0, 0, 0];
-      const high: DraftVec = [0, 0, 0];
-      writeSpecBoxBounds(low, high, pos, spec, grid.size[0] / 2, grid.size[2] / 2);
-      low[1] += dy;
-      high[1] += dy;
-      result.push({ kind: 'box', low, high, tile, skip });
-      return 1;
-    },
-    (tile, quads) => {
-      const shift = ([x, y, z]: Vec3): Vec3 => [x, y + dy, z];
-      for (const quad of quads) {
-        result.push({
-          kind: 'oriented',
-          tile,
-          quad: mapTrimQuad(quad, shift, quad.normal),
-        });
-      }
-      return quads.length;
-    },
-  );
-  LOCAL_TRIMS.set(ref, result);
-  return result;
-};
 
 export const faceForNormal = ([x, y, z]: Vec3): CubeFaceDirection =>
   y ? (y > 0 ? 'up' : 'down') : x ? (x > 0 ? 'east' : 'west') : z > 0 ? 'south' : 'north';
-
-const mapTrimQuad = (
-  quad: TrimOrientedQuad,
-  map: (point: Vec3) => Vec3,
-  normal: Vec3,
-): TrimOrientedQuad => ({
-  v0: map(quad.v0),
-  v1: map(quad.v1),
-  v2: map(quad.v2),
-  v3: map(quad.v3),
-  normal,
-  uvs: quad.uvs,
-});
 
 const addOrientedTrim = (
   index: WorldSpatialBins<WorldTrim>,
@@ -135,14 +61,13 @@ const indexWorldTrims = (product: WorldProduct): WorldSpatialBins<WorldTrim> => 
   if (cached) return cached;
   const index = new WorldSpatialBins<WorldTrim>(product.heightfield.chunkSize);
   for (const settlement of product.settlements) {
-    const modernUrban = settlement.regime === 'modern_urban';
     for (const placement of stackedPlacements(settlement.placements)) {
       const ref = product.structures?.[placement.structure];
       if (!ref) continue;
       const directions = DIRS6.map((dir) =>
         faceForNormal(placementWorldDirection(placement, FACE_BASIS[dir].normal)),
       );
-      for (const trim of collectLocalTrims(ref)) {
+      for (const trim of ref.facadeTrim ?? []) {
         if (trim.kind === 'oriented') {
           addOrientedTrim(index, trim, placement);
           continue;
@@ -160,7 +85,13 @@ const indexWorldTrims = (product: WorldProduct): WorldSpatialBins<WorldTrim> => 
             faces: directions.filter((_, bit) => (trim.skip & (1 << bit)) === 0),
             layer: trimSurfaceLayer(product, trim.tile),
             glass: trim.tile === 'window_glow',
-            modernUrban,
+            tone: windowToneAt(
+              settlement.windowStyle,
+              (low[0] + high[0]) * 0.5,
+              (low[1] + high[1]) * 0.5,
+              (low[2] + high[2]) * 0.5,
+              true,
+            ),
           },
         );
       }
@@ -254,7 +185,7 @@ export const emitChunkArchTrims = (
   terrain: TerrainMeshBuffers,
   windows: TerrainMeshBuffers,
   bounds: WorldXzBounds,
-  resolveGlassTarget?: (low: Vec3, high: Vec3, modernUrban: boolean) => TerrainMeshBuffers,
+  resolveGlassTarget?: (tone: WindowTone) => TerrainMeshBuffers,
   exposure?: FaceExposureSampler,
 ): number => {
   let count = 0;
@@ -263,9 +194,7 @@ export const emitChunkArchTrims = (
       count += Number(emitOrientedTrim(product, terrain, trim, bounds, exposure));
       continue;
     }
-    const target = trim.glass
-      ? (resolveGlassTarget?.(trim.low, trim.high, trim.modernUrban) ?? windows)
-      : terrain;
+    const target = trim.glass ? (resolveGlassTarget?.(trim.tone) ?? windows) : terrain;
     const wet = trim.glass ? undefined : exposure;
     for (const dir of trim.faces) {
       count += Number(emitChunkArchFace(target, trim.layer, trim.low, trim.high, dir, bounds, wet));

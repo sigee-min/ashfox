@@ -1,3 +1,5 @@
+import { gateAssembly } from '../../../../library/sdk/language/world';
+import { hangingEmissions } from '../../../../library/sdk/language/interior';
 import type {
   WorldLightFixture,
   WorldLightEnclosure,
@@ -10,7 +12,6 @@ import type { WorldTimeStage } from '../../../../../packages/library/sdk/spec/wo
 import type { CardinalFacing } from '../../project/structure/contract';
 import type {
   WorldCaveLighting,
-  WorldCaveProfile,
   WorldChamberPillars,
   WorldClimate,
   WorldLandmarkKind,
@@ -64,7 +65,6 @@ export interface WorldLivingState extends WorldStagePolicy {
   readonly nightLights: readonly WorldNightLight[];
   readonly subterraneanLights?: readonly WorldNightLight[];
   /** Atmospheric perspective profile; omitted for rural/medieval worlds. */
-  readonly atmosphereProfile?: 'modern_urban';
   /** Default active dynamic point-light budget; omitted for default 8-light rural/medieval worlds. */
   readonly maxPointLights?: number;
   /** Smoke, sounds, residents and animals of the settlements; absent in an empty world. */
@@ -167,7 +167,7 @@ export interface WorldCaveSegment {
   readonly height: number;
   readonly floorY: number;
   readonly ceilingY: number;
-  readonly profile: WorldCaveProfile;
+  readonly profile: string;
   readonly breakBefore?: boolean;
   readonly branchId?: string;
   readonly roadSurface?: WorldRoadSurface;
@@ -176,7 +176,8 @@ export interface WorldCaveSegment {
 
 export interface WorldCompiledCave {
   readonly name: string;
-  readonly profile: WorldCaveProfile;
+  readonly profile: string;
+  readonly section: import('../../project/stdlib/records').RecordEntry<'cave_profile'>['value'];
   readonly lighting: WorldCaveLighting;
   readonly connectRoads: boolean;
   readonly entrance: readonly [number, number, number];
@@ -232,7 +233,8 @@ export interface WorldStructureInteriorProp {
   readonly facing: CardinalFacing;
 }
 
-export type WorldZ3BlockShape = 'full' | 'stair' | 'slab' | 'wall' | 'fence' | 'lantern';
+export type WorldZ3BlockShape =
+  'full' | 'stair' | 'slab' | 'wall' | 'fence' | typeof hangingEmissions.lantern;
 
 export const ROAD_TILES = {
   ...ROAD_TILE_ROLES,
@@ -250,7 +252,7 @@ export type WorldZ3TileRole =
   | 'spruce_planks'
   | 'oak_planks'
   | 'alpine_cliff'
-  | 'lantern';
+  | typeof hangingEmissions.lantern;
 
 export type WorldZ3AssemblyKind =
   | 'foundation'
@@ -258,7 +260,7 @@ export type WorldZ3AssemblyKind =
   | 'staircase'
   | 'quay'
   | 'plaza'
-  | 'gatehouse'
+  | typeof gateAssembly
   | 'road_shoulder'
   | 'road_slope';
 

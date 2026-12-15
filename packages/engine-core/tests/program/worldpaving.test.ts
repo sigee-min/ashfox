@@ -1,3 +1,4 @@
+import { testThemes } from '../support/look';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import {
@@ -17,7 +18,7 @@ import {
   COBBLE_SURFACE,
   keepRoadway,
 } from '../../src/compiler/world/village/paving';
-import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/village/regime';
+import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/roadSurface';
 import {
   compileStreetFixture,
   cloneEnv,
@@ -25,7 +26,6 @@ import {
   makeFixtureVillage,
   paintRoadLine,
 } from '../support/worldpaving';
-
 const trackPavementAccess = (
   env: VillageTerrainEnv,
 ): {
@@ -70,7 +70,6 @@ const trackPavementAccess = (
     stats,
   };
 };
-
 // Bounded local access & zero full-grid slice() on a large world (257x257 = 66,049 cells).
 for (const regime of ['medieval_town', 'modern_urban'] as const) {
   const baseEnv = makeEnv(257, 256);
@@ -80,8 +79,16 @@ for (const regime of ['medieval_town', 'modern_urban'] as const) {
   paintRoadLine(baseEnv, 96, 96, 120, 120, 2, 0.96, roadSurf);
   const { village, lanes, roads } = makeFixtureVillage(regime, 0, 0);
   const lock = buildRoadCoreLock(roads, baseEnv);
-
-  const { tracked, stats } = trackPavementAccess(cloneEnv(baseEnv));
+  const centerIdx = gridCellIndex(baseEnv, 0, 2);
+  const next = centerIdx + 1;
+  const tile = { code: roadSurf, tile: 'moss' };
+  const roadTiles: NonNullable<VillageTerrainEnv['roadTiles']> = { [centerIdx]: tile };
+  const cells: Record<number, number> = { [centerIdx]: 0 };
+  const { tracked, stats } = trackPavementAccess({
+    ...cloneEnv(baseEnv),
+    roadTiles,
+    curbProfile: { height: 0.2, cells },
+  });
   const saved = keepRoadway(tracked, village, lanes);
   const captureReads = stats.reads;
   assert.ok(
@@ -93,14 +100,18 @@ for (const regime of ['medieval_town', 'modern_urban'] as const) {
     Math.sqrt(stats.maxDistSq) < 40,
     `${regime}: capture touched cells too far from settlement (dist=${Math.sqrt(stats.maxDistSq).toFixed(1)})`,
   );
-
   // Overwrite cells locally and restore both without lock and with lock.
   stats.reads = 0;
   stats.writes = 0;
-  const centerIdx = gridCellIndex(tracked, 0, 2);
+  delete roadTiles[centerIdx];
+  delete cells[centerIdx];
+  roadTiles[next] = tile;
+  cells[next] = 0.31;
   tracked.roadSurface[centerIdx] = URBAN_ROAD_SURFACE_CODES.sidewalkPaver;
   tracked.roadMask[centerIdx] = 0.5;
   saved.restore();
+  assert.deepEqual(roadTiles, { [centerIdx]: tile });
+  assert.deepEqual(cells, { [centerIdx]: 0 });
   assert.equal(tracked.roadSurface[centerIdx], roadSurf);
   assert.equal(tracked.roadMask[centerIdx], 0.5, 'unlocked restore preserves roadMask');
   const unlockedWrites = stats.writes;
@@ -108,7 +119,6 @@ for (const regime of ['medieval_town', 'modern_urban'] as const) {
     unlockedWrites < 400,
     `${regime}: unlocked restore writes (${unlockedWrites}) must scale with local paved cells`,
   );
-
   stats.writes = 0;
   saved.restore(lock);
   assert.equal(tracked.roadSurface[centerIdx], roadSurf);
@@ -121,13 +131,11 @@ for (const regime of ['medieval_town', 'modern_urban'] as const) {
     stats.writes < 400,
     `${regime}: locked restore writes (${stats.writes}) must scale with local locked paved cells`,
   );
-
   // Distant road cells must remain untouched and intact.
   const distantIdx = gridCellIndex(tracked, 110, 110);
   assert.equal(tracked.roadMask[distantIdx], Math.fround(0.96));
   assert.equal(tracked.roadSurface[distantIdx], roadSurf);
 }
-
 // Empty-grid boundary safety: zero gridSize returns a safe no-op restore.
 {
   const emptyEnv = makeEnv(0, 0);
@@ -136,14 +144,12 @@ for (const regime of ['medieval_town', 'modern_urban'] as const) {
   saved.restore();
   saved.restore(new Uint8Array(0));
 }
-
 const pavingDigest = ({ roadMask, roadSurface }: VillageTerrainEnv): string => {
   // Encode Float32 masks in a fixed byte order so the fixture is portable.
   const masks = Buffer.alloc(roadMask.byteLength);
   for (let i = 0; i < roadMask.length; i += 1) masks.writeFloatLE(roadMask[i]!, i * 4);
   return createHash('sha256').update(masks).update(roadSurface).digest('hex');
 };
-
 // Digests of every mask and surface cell from the three original paving passes.
 const segmentFixtures = [
   {
@@ -217,7 +223,6 @@ const segmentFixtures = [
     urban: '1ad8be8c632e25a36a38c2aeb6400fc88249e705ff0b0965bcf498879631eca7',
   },
 ] as const;
-
 const makeSegmentEnv = (): VillageTerrainEnv => {
   const env = makeEnv(33, 32);
   env.waterLevel[gridCellIndex(env, 0, 0)] = 13;
@@ -226,7 +231,6 @@ const makeSegmentEnv = (): VillageTerrainEnv => {
   env.roadSurface[paved] = COBBLE_SURFACE;
   return env;
 };
-
 const paintCurbFixture = (
   points: readonly Xz[],
   width: number,
@@ -236,7 +240,7 @@ const paintCurbFixture = (
   const buildingsMask = new Uint8Array(env.roadMask.length);
   buildingsMask[gridCellIndex(env, -2, 1)] = 1;
   bakeLaneCurbBorders(
-    { regime: 'modern_urban', entries: [] },
+    { theme: testThemes.modern_urban, entries: [] },
     {
       id: 'segment_fixture',
       rank: 'alley',
@@ -249,7 +253,6 @@ const paintCurbFixture = (
   );
   return env;
 };
-
 const invalidLane = (err: unknown) =>
   err instanceof WorldInputError &&
   err.detail.code === 'world.layout' &&

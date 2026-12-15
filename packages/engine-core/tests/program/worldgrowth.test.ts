@@ -1,3 +1,4 @@
+import { testBiomes } from '../support/look';
 import { collectEntryClosure } from '../../src/project/directory/closure';
 import { inspectNativeSource } from '../../src/project/directory/source';
 import assert from 'node:assert/strict';
@@ -6,7 +7,6 @@ import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { treeSource, naturalSource } from '../support/stamps';
 import { loadStdLibsCached } from '../support/stdlibs';
 import { pickTreePaletteSpecies } from '../../src/compiler/world/treeCatalog';
-import { WORLD_BIOME_IDS } from '../../src/project/world/contract';
 import { testGrowth, speciesIds } from '../support/fixtures';
 const files = new Map<string, { path: string; source: string }>();
 const put = (path: string, source: string) => files.set(path, { path, source });
@@ -65,7 +65,7 @@ assert.deepEqual(compile(species('unused', 'distant', 90)).scatters, base.scatte
 assert.throws(() => compile('', 'absent'), /matching trees record/);
 
 // 2. Biome palette: seeded, weight-proportional, and empty for unhosted biomes or no species.
-for (const biome of WORLD_BIOME_IDS) {
+for (const biome of testBiomes) {
   for (const u of [0, 0.25, 0.5, 0.999999]) {
     assert.equal(
       pickTreePaletteSpecies(testGrowth, biome, [], u, false),

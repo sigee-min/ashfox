@@ -13,6 +13,7 @@ export const fixtureProfile = (
     { kind: 'model', parts: measureModelParts(model.scene), file, budget: new FootprintBudget() },
     undefined,
   );
+import { resolveCivilProfiles } from '../../src/compiler/world/civilProfiles';
 import { resolveStampKits } from '../../src/compiler/world/stampKits';
 import { resolveStructureCatalog } from '../../src/compiler/structure/tiles/catalog';
 import { createRecordScope } from '../../src/project/stdlib/records';
@@ -122,7 +123,22 @@ const scope = createRecordScope(
 );
 const { records } = scope;
 const testGrowth = resolveGrowth(scope);
-export const testStructureCatalog = { ...resolveStructureCatalog(records), growth: testGrowth };
+export const testBridgeProfiles = resolveCivilProfiles(records);
+export const testBiomes = testBridgeProfiles.biomes.map((b) => b.id);
+export const testClimates = testBridgeProfiles.labels;
+export const testStructureCatalog = {
+  ...resolveStructureCatalog(records),
+  growth: testGrowth,
+  biomeIds: new Set(testBiomes),
+};
+import { compileSubterraneanCaves } from '../../src/compiler/world/subterranean';
+export const compileTestCaves = compileSubterraneanCaves.bind(null, testBridgeProfiles.cave);
+export const testThemes = Object.freeze({
+  rural: testBridgeProfiles.themes.get('VillageTheme'),
+  medieval_town: testBridgeProfiles.themes.get('TownTheme'),
+  castle_citadel: testBridgeProfiles.themes.get('CitadelTheme'),
+  modern_urban: testBridgeProfiles.themes.get('CityTheme'),
+});
 export const testStampKits = resolveStampKits(records);
 
 export const testSurfaces = testStructureCatalog.surfaces;
@@ -143,15 +159,18 @@ export const compileWithStdLook = (
     | 'cameraResolver'
     | 'water'
     | 'surfaces'
+    | 'civilProfiles'
     | 'stampKits'
   > = {
     structures: new Map(),
     file: `${unit.id}.ashfox`,
   },
   ambient = testWorldAmbient(inputs.file),
+  civilProfiles = testBridgeProfiles,
 ): WorldProduct =>
   compileWorld(unit, {
     ...inputs,
+    civilProfiles,
     stampKits: testStampKits,
     surfaces: testSurfaces,
     models: inputs.models ?? testPropModels(),

@@ -11,7 +11,7 @@ import type {
 import { isInsideWorldSquare } from '../../../project/world/validate';
 import type {
   SettlementSite,
-  CivilRegime,
+  SettlementTheme,
   WorldCompiledParcel,
   WorldCompiledPlacement,
   WorldStreetRank,
@@ -54,6 +54,10 @@ export type StreetObstacleShape =
     };
 
 export interface VillageTerrainEnv {
+  readonly curbProfile?: { readonly height: number; readonly cells: Record<number, number> };
+  readonly curbHeightM?: number;
+  readonly hasSidewalks?: boolean;
+  readonly roadEdge?: SettlementTheme['road']['edge'];
   readonly chunkSize: number;
   readonly growth?: import('../growth').Growth;
   readonly fixtures?: FixtureCatalog;
@@ -66,6 +70,7 @@ export interface VillageTerrainEnv {
   readonly floodFloor?: Float32Array;
   readonly lockedPads: Uint8Array;
   readonly roadMask: Float32Array;
+  readonly roadTiles?: import('../contract').WorldHeightfield['roadTiles'];
   readonly roadSurface: Uint8Array;
   readonly cavePortalMask?: Uint8Array;
   readonly gridSize: number;
@@ -140,7 +145,7 @@ export interface PlannedVillage extends SettlementSite {
   /** The authored `settlement` block, where dressing failures point. */
   readonly span: SourceSpan;
 
-  readonly regime: CivilRegime;
+  readonly theme: SettlementTheme;
   readonly plan: WorldVillagePlan;
   readonly center: WorldVillageCenter;
   readonly dressing: WorldVillageDressing;

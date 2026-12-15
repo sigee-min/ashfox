@@ -1,5 +1,6 @@
 export type DesignUnit =
   | 'plain'
+  | 'hour'
   | 'second'
   | 'millisecond'
   | 'degree'

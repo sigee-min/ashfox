@@ -4,7 +4,7 @@ import { LifeVehicles } from '../../../../packages/library/sdk/three/adapters/v1
 import type { WorldCompiledLane, WorldCompiledSettlement } from '../../src/compiler/world/contract';
 import { laneLength } from '../../src/compiler/world/village/laneLength';
 import { isArterialLane, sampleLanePoints } from '../../src/compiler/world/village/modernLane';
-import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/village/regime';
+import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/roadSurface';
 import { bakeModernUrbanCurbBorders } from '../../src/compiler/world/village/urbanCurb';
 import { planVehicles } from '../../src/compiler/world/village/vehicles';
 import { syntheticNpcKit } from './npckit';
@@ -99,6 +99,7 @@ const corner = 4096;
 const createVehicles = () => {
   const loops = [0, 10000].map((z) => ({
     id: String(z),
+    model: 'parked_sedan',
     kind: 'sedan' as const,
     color: 0xffffff,
     speedMps: 1,

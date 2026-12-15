@@ -1,17 +1,14 @@
 import { registerTest } from '../support/pending';
 import { stateKey } from '../../src/project/structure/block';
-import { testStructureCatalog } from '../support/look';
+import { resolveWindowStyle } from '../../src/compiler/world/windowStyle';
 import { fixture } from '../support/trimprobe';
-
 import { collectStructureLighting } from '../../src/compiler/world/worldState';
-
 import { compileWorldLife } from '../../src/compiler/world/village/life';
 import { placementWorldPoint } from '../../src/compiler/world/footprint';
 import { roomFrameBox, placedBox } from '../../src/compiler/world/lightEnclosure';
 import { STUB_SIZES } from '../support/towerproxy';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-
 import { checkWorldChunkByteBudget } from '../../src/audit/world/chunkPerf';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import { stackedPlacements } from '../../src/compiler/world/village/towerStack';
@@ -22,7 +19,12 @@ import { buildPlacementWindowToneGrid } from '../../src/export/targets/gltf/worl
 import { waitForMeshoptEncoder } from '../../src/index';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
-import { compileWithStdLook, testWorldAmbient } from '../support/look';
+import {
+  compileWithStdLook,
+  testWorldAmbient,
+  testThemes,
+  testStructureCatalog,
+} from '../support/look';
 import { compileBlock, readBlock as readAsset, withBasement } from '../support/highrise';
 import type {
   WorldCompiledPlacement,
@@ -115,7 +117,6 @@ const testStubComposition = (): void => {
   const noDesign = parseWorldSource(world(tower(2, 'storey.mauve')), 'w.ashfox');
   assert.throws(() => compileTestWorld(noDesign, STUB_SIZES), failsWith('world.import'), 'design');
 };
-
 const testStackLights = () => {
   const product = compileTestWorld(parseWorldSource(world(tower(2)), 'w.ashfox'), STUB_SIZES);
   const base = towerPlacement(product);
@@ -145,7 +146,6 @@ const testStackLights = () => {
   const life = compileWorldLife(product, buildings, ambient, [], [], rooms);
   assert.deepEqual(life!.residents, product.worldState.life!.residents);
 };
-
 const testAuthoredModules = (): void => {
   for (const name of MODULES) {
     const product = (name === 'storey' ? storey : compileBlock(name)).structure;
@@ -209,7 +209,6 @@ module trim {
   ]);
   return { probe, file, sources, root, middle, leaf, shaft };
 };
-
 const testDesignModuleReads = (): void => {
   const { probe, file, sources, root, middle, leaf, shaft } = designModuleProbe();
   const reads: string[] = [];
@@ -240,7 +239,6 @@ const testDesignModuleReads = (): void => {
   );
   assert.deepEqual(reads, [root, middle, leaf]);
 };
-
 const testDesignCatalog = (): void => {
   const src = world(tower(20, 'storey.center'));
   const unit = parseWorldSource(src, 'worlds/tower_probe.ashfox');
@@ -457,7 +455,8 @@ const testUpperShaftWindowTone = (): void => {
     padElevation: 24,
     maxClearanceDelta: 0,
   };
-  const groundTones = new Set(buildPlacementWindowToneGrid(base, shaftGrid, true)!.values());
+  const style = resolveWindowStyle(testThemes.modern_urban.windowStyle, 'night');
+  const groundTones = new Set(buildPlacementWindowToneGrid(base, shaftGrid, style)!.values());
   assert.ok(!groundTones.has('cool'), 'ground-floor windows use storefront palette (no cool)');
 
   const upperTones = new Set<string>();
@@ -467,7 +466,7 @@ const testUpperShaftWindowTone = (): void => {
       alias: `spire_one/${floor + 1}`,
       position: [0, 24 + 9 + floor * 5, 0],
     };
-    for (const tone of buildPlacementWindowToneGrid(upper, shaftGrid, true)!.values()) {
+    for (const tone of buildPlacementWindowToneGrid(upper, shaftGrid, style)!.values()) {
       upperTones.add(tone);
     }
   }

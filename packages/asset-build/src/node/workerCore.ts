@@ -1,6 +1,7 @@
 import { parentPort } from 'node:worker_threads';
 import { compileSoundRecipe, type SoundProduct } from '@ashfox/audio-core';
 import type {
+  WorldModelBinding,
   AshfoxSettingsOverride,
   DirectoryFile,
   DirectoryWorkspace,
@@ -103,7 +104,7 @@ export type BuildEntryReply = {
 
 export interface BuildWorldReply {
   readonly kind: 'build-world';
-  readonly archetypes: readonly string[];
+  readonly models: readonly WorldModelBinding[];
   readonly productKind: 'world';
   readonly metadata: MetadataByKind['world'];
   readonly targets: readonly { readonly targetName: string; readonly files: readonly Artifact[] }[];
@@ -129,7 +130,7 @@ export type EntryWorkerTaskResult = NonWorldWorkerTaskResult | BuildWorldReply;
 
 export type WorldNpcCompilerFactory = (signal?: AbortSignal) => (
   world: { readonly source: Pick<ReturnType<typeof parseWorldSource>, 'id' | 'entryImports'> },
-  archetypes: readonly string[],
+  models: readonly WorldModelBinding[],
   sources: {
     readonly sourcePath: string;
     readonly files: readonly DirectoryFile[];

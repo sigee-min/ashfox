@@ -1,4 +1,3 @@
-import type { WorldBridgeStyle } from '../../project/world/contract';
 import { gridWorldCoord, sampleGridBilinear } from './noise';
 import { isWaterCell, worldGridIndex } from './walkability';
 import { floodFloorAt } from './waterSurface';
@@ -8,7 +7,7 @@ interface BankPlanSpec {
   readonly direction: readonly [number, number];
   readonly span: number;
   readonly width: number;
-  readonly style: WorldBridgeStyle;
+  readonly profile: import('./contract').BridgeProfile;
 }
 
 interface BankTerrainEnv {
@@ -114,9 +113,7 @@ const sampleBankMinY = (
   const floorA = floodFloorAt(water.floodFloor, idxA, water.seaLevel);
   const floorB = floodFloorAt(water.floodFloor, idxB, water.seaLevel);
   const bedH = sampleGridBilinear(water.heights, water.gridSize, water.size, b.at[0], b.at[1]);
-  const minBank = isMidWet
-    ? bedH + (b.style === 'ford' ? 0.35 : 1.5) - Math.min(1.5, b.span * 0.08)
-    : -1e6;
+  const minBank = isMidWet ? bedH + b.profile.clearance - Math.min(1.5, b.span * 0.08) : -1e6;
   const samp = (pt: readonly [number, number], fl: number) =>
     Math.round(
       Math.max(

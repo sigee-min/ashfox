@@ -1,6 +1,4 @@
-import { MODERN_REGIME } from './village/regime';
 import { createRoadBudget, roadTraits, type RoadPath } from './roadRaster';
-import { ROAD_SURFACES } from './roadSurface';
 import type { WorldSourceUnit, WorldWaypointRef } from '../../project/world/contract';
 import { failWorldBounds, failWorldLayout } from '../../project/world/parseSpec';
 import { isInsideWorldSquare } from '../../project/world/validate';
@@ -10,7 +8,7 @@ import { indexRoadBridges, indexBridgeReach } from './roadBridges';
 import { createRoadRouter } from './astar';
 import type { ResolvedBridgePlan } from './bridgeSynth';
 import type {
-  CivilRegime,
+  SettlementTheme,
   WorldCompiledCave,
   WorldCompiledPlacement,
   WorldCompiledRoad,
@@ -95,15 +93,13 @@ export const assertPlacementLayout = (
   }
 };
 
-const inferRoadRegime = (
-  item: RoadItem,
+const anchorTheme = (
   refs: readonly WorldWaypointRef[],
   settlements: ReadonlyMap<string, WorldCompiledSettlement>,
-): CivilRegime | undefined => {
-  if (ROAD_SURFACES[item.surface].profile === 'modern') return MODERN_REGIME;
+): SettlementTheme | undefined => {
   for (const r of refs) {
     if (r.kind !== 'anchor') continue;
-    const reg = settlements.get(r.name)?.regime;
+    const reg = settlements.get(r.name)?.theme;
     if (reg) return reg;
   }
   return undefined;
@@ -153,13 +149,13 @@ type PreparationContext = Omit<RoutingContext, 'bridges'>;
 
 const prepareEntry = (ctx: PreparationContext, item: RoadItem) => {
   const refs = [item.from, ...item.through, item.to];
-  const regime = inferRoadRegime(item, refs, ctx.settlements);
-  const { grade } = roadTraits({ item, regime });
+  const theme = ctx.profiles.themes.road(item.surface) ?? anchorTheme(refs, ctx.settlements);
+  const { grade } = roadTraits({ item, theme });
   const initWaypoints = resolveRoadWaypoints(refs, item.name, ctx.regions, ctx.settlements, !grade);
   assertWaypointsClearOfBuildings(item, initWaypoints, ctx.buildingAt, ctx.file);
   return {
     item,
-    regime,
+    theme,
     waypoints: initWaypoints,
     width: item.width,
     grade,
@@ -190,7 +186,7 @@ const routeNetwork = (base: PreparationContext) => {
   const estimate = createRoadBudget(grid, file);
   const resolved = createRoadBudget(grid, file);
   const entries = prepareNetwork(base, estimate);
-  const ctx = { ...base, bridges: indexRoadBridges(source, gridSize) };
+  const ctx = { ...base, bridges: indexRoadBridges(source, gridSize, base.profiles, base.file) };
   for (const { item } of entries)
     ctx.bridges.reserveEstimate(item, file, ctx.bridges.owned(item.name));
   const routed = entries.map((entry) => {
@@ -212,8 +208,10 @@ const buildRoadCompileCtx = (
   gridSize: number,
   cellSize: number,
   file: string,
+  profiles: RoadCompileCtx['profiles'],
   caves: readonly WorldCompiledCave[],
 ): PreparationContext => ({
+  profiles,
   buildingAt: indexRoadBuildings(settlements),
   route: createRoadRouter(gridSize),
   repulsion: createRoadRepulsion(source, gridSize),
@@ -247,6 +245,7 @@ export const compileRoadNetwork = (
   gridSize: number,
   cellSize: number,
   file: string,
+  profiles: RoadCompileCtx['profiles'],
   caves: readonly WorldCompiledCave[] = [],
 ): {
   readonly roads: readonly WorldCompiledRoad[];
@@ -266,6 +265,7 @@ export const compileRoadNetwork = (
     gridSize,
     cellSize,
     file,
+    profiles,
     caves,
   );
   const { ctx, routed } = routeNetwork(base);

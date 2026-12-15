@@ -164,7 +164,7 @@ const placeStructureLights = (
   placement: WorldCompiledPlacement,
   descriptors: ReturnType<typeof localStructureLights>,
   out: WorldNightLight[],
-  regime: WorldCompiledSettlement['regime'],
+  theme: WorldCompiledSettlement['theme'],
 ): void => {
   for (const light of descriptors) {
     const enclosure = light.box && placedLightEnclosure(placement, light.box);
@@ -176,7 +176,7 @@ const placeStructureLights = (
       color: light.color,
       intensity: light.intensity,
       radius: light.radius,
-      ...buildingLightEffects(light.kind, regime),
+      ...buildingLightEffects(light.kind, theme),
       ...(enclosure ? { enclosure } : {}),
     });
   }
@@ -184,7 +184,7 @@ const placeStructureLights = (
 
 /** Stamp every rendered module, but keep one life and ambience record per building. */
 export const collectStructureLighting = (
-  settlements: readonly Pick<WorldCompiledSettlement, 'name' | 'regime' | 'placements'>[],
+  settlements: readonly Pick<WorldCompiledSettlement, 'name' | 'theme' | 'placements'>[],
   structures: Readonly<Record<string, WorldStructureRef>> | undefined,
 ) => {
   const cache = new Map<WorldStructureRef, ReturnType<typeof localStructureLights>>();
@@ -208,7 +208,7 @@ export const collectStructureLighting = (
       if (bases.has(placement))
         buildings.push({ placement, grid, lights, roofY: placementRoofY(placement, structures) });
       const prefix = `${settlement.name}/${placement.alias}`;
-      placeStructureLights(prefix, placement, lights, interiorLights, settlement.regime);
+      placeStructureLights(prefix, placement, lights, interiorLights, settlement.theme);
       appendSunlitRooms(sunlitRooms, placement, grid);
     }
   }
@@ -281,7 +281,7 @@ export const compileLivingWorldState = (
     weatherPresets,
   });
   const subterraneanLights = collectCaveSubterraneanLights(caves);
-  const isModernUrban = settlements.some((s) => s.regime === 'modern_urban');
+  const isModernUrban = settlements.some((s) => s.theme?.features.steady_lights);
   const policy = { urbanStageLighting: isModernUrban };
   const worldState: WorldLivingState = {
     ...policy,
@@ -291,7 +291,7 @@ export const compileLivingWorldState = (
     nightLights: collectDeclaredNightLights(walk.fixtures, scatters, settlements, pois, landmarks),
     ...(interiorLights.length ? { interiorLights } : {}),
     ...(subterraneanLights.length > 0 ? { subterraneanLights } : {}),
-    ...(isModernUrban ? { atmosphereProfile: 'modern_urban' as const, maxPointLights: 24 } : {}),
+    ...(isModernUrban ? { maxPointLights: 24 } : {}),
     ...(life ? { life } : {}),
   };
   return { worldState, ambience };

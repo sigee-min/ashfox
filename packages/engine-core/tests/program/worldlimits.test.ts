@@ -1,3 +1,4 @@
+import { testBridgeProfiles, testThemes } from '../support/look';
 import { sealAndMeasureRoads } from '../../src/compiler/world/village/padSeal';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
 import { slopedTunnel, verifyRoadQueries } from './roadqueries';
@@ -22,7 +23,6 @@ import {
 } from '../../src/project/world/limits';
 import assert from 'node:assert/strict';
 import type { VillageTerrainEnv } from '../../src/compiler/world/village/contract';
-import { SETTLEMENT_TIER_PROFILES } from '../../src/compiler/world/village/profiles';
 import { solveStreetGraph } from '../../src/compiler/world/village/streetGraph';
 import { chunkLodBlockSizes } from '../../src/export/targets/gltf/world/worldBorder';
 import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
@@ -214,7 +214,7 @@ const solvePerimeterRadius = (extra: string, tier: WorldSettlementTier): number 
     spec,
     probeEnv,
     tier,
-    'medieval_town',
+    testThemes.medieval_town,
     [0, 0],
     8,
     [],
@@ -228,7 +228,7 @@ const solvePerimeterRadius = (extra: string, tier: WorldSettlementTier): number 
 for (const tier of WORLD_SETTLEMENT_TIERS) {
   const expected = EXPECTED_TIER_RADII[tier];
   assert.equal(WORLD_SETTLEMENT_TIER_DEFAULT_RADIUS[tier], expected);
-  assert.equal('defaultRadius' in SETTLEMENT_TIER_PROFILES[tier], false);
+  assert.equal('defaultRadius' in testThemes.medieval_town.scale[tier], false);
   const parsed = parseWorldSource(
     world('size = 512u; chunk_size = 64u;', `settlement probe { at = (0, 0); tier = ${tier}; }`),
     'tier.ashfox',
@@ -284,7 +284,7 @@ const deck: WorldCompiledBridge = {
   direction: [1, 0],
   span: 12,
   width: 4,
-  style: 'ford',
+  profile: testBridgeProfiles.authored('test.ashfox', 'ford'),
 };
 for (const field of ['width', 'span']) {
   rejects(

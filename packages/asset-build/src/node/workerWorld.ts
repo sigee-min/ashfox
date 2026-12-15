@@ -1,6 +1,7 @@
 import { markAsUntransferable } from 'node:worker_threads';
 import {
-  worldLifeModels,
+  worldModelBindings,
+  type WorldModelBinding,
   type AshfoxSettingsOverride,
   type DirectoryFile,
 } from '@ashfox/engine-core/exports/nonWorld';
@@ -57,7 +58,7 @@ export const runBuildWorldTask = async (task: {
   readonly chunkWorkers?: number;
 }): Promise<{
   readonly kind: 'build-world';
-  readonly archetypes: readonly string[];
+  readonly models: readonly WorldModelBinding[];
   readonly productKind: 'world';
   readonly metadata: MetadataByKind['world'];
   readonly targets: readonly { readonly targetName: string; readonly files: readonly Artifact[] }[];
@@ -82,7 +83,7 @@ export const runBuildWorldTask = async (task: {
   );
   return {
     kind: 'build-world',
-    archetypes: worldLifeModels(product.world.worldState.life),
+    models: worldModelBindings(product.world.worldState.life),
     productKind: 'world',
     metadata: PRODUCT_DELIVERY_REGISTRY.world.buildMetadata(product),
     targets,

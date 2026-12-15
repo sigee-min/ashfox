@@ -15,7 +15,7 @@ export const fixtureSchemas = {
   fixture_light: {
     ...base,
     id: 'fixture_light',
-    doc: 'Local lamp head and light output in metres.',
+    doc: 'Lamp origin in metres and output',
     example: example(
       'fixture_light',
       'colors = [#ffdd99]; radius = 8; intensity = 20; height = 2; fixture = accent;',
@@ -41,7 +41,7 @@ export const fixtureSchemas = {
   fixture_stop: {
     ...base,
     id: 'fixture_stop',
-    doc: 'Resident activity at a prop.',
+    doc: 'Prop activity',
     example: example(
       'fixture_stop',
       'groups = [rest]; activity = sit; dwell = 20; sides = [front];',
@@ -74,7 +74,7 @@ export const fixtureSchemas = {
   world_fixture: {
     ...base,
     id: 'world_fixture',
-    doc: 'Dressing role and spacing, independent of mesh contact geometry.',
+    doc: 'Placement rules',
     example: example('world_fixture', 'asset = bench; role = seat; half = (0.7, 0.35);'),
     fields: {
       pole: {

@@ -26,7 +26,7 @@ const assertSingleBridgeValid = (prod: WorldProduct, b: WorldProduct['bridges'][
     const step = Math.abs(bridgeDeckHeightAt(b, ex, ez) - navSurfaceY(prod, ox, oz));
     assert.ok(step <= 1.05, `bridge ${b.name} end step ${step}m > 1.05m`);
   }
-  if (b.style === 'ford') return;
+  if (b.profile.kit === 'ford') return;
   for (let t = 0; t <= 1; t += 0.05) {
     const along = (t - 0.5) * b.span;
     const [wx, wz] = [

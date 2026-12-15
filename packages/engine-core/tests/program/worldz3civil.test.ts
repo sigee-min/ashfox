@@ -82,8 +82,8 @@ const assertSingleBridgeZ3 = (prod: WorldProduct, b: WorldCompiledBridge, label:
   assert.ok(b.kit && b.kit.length > 0, `${label}:${b.name} missing bridge kit stamps`);
   for (const stamp of b.kit) {
     assert.ok(
-      stamp.structure.startsWith(`bridge_${b.style}.`),
-      `${label}:${b.name} stamp ${stamp.structure} is not a bridge_${b.style} slice`,
+      stamp.structure.startsWith(`bridge_${b.profile.kit}.`),
+      `${label}:${b.name} stamp ${stamp.structure} is not a bridge_${b.profile.kit} slice`,
     );
   }
   assertBridgeWaterClearance(prod, b, label);
@@ -100,7 +100,7 @@ const assertBridgeWaterClearance = (
     const oz = b.position[2] + sign * b.direction[1] * (b.span * 0.5 + 1);
     assert.equal(navSurfaceY(prod, ox, oz), b.deckY, `${label}:${b.name} approach step != 0`);
   }
-  if (b.style === 'ford') return;
+  if (b.profile.kit === 'ford') return;
   for (let t = 0; t <= 1; t += 0.05) {
     const along = (t - 0.5) * b.span;
     const idx = worldGridIndex(

@@ -3,12 +3,9 @@ import { pickAsset, tagMatcher, type AssetCandidate } from '../assets/tagQuery';
 import { floraKey, type RecordScope } from '../../project/stdlib/records';
 import { isStdAssetPath, virtualLibrarySpecifierFromPath } from '../../project/stdlib/resolve';
 import {
-  WORLD_FAUNA_CLIPS,
   WORLD_FLOCK_MODEL,
-  WORLD_VEHICLE_MODELS,
   worldLifeModels,
 } from '../../../../../packages/library/sdk/spec/lifeModels';
-import { WORLD_NPC_ARCHETYPES } from '../../../../../packages/library/sdk/spec/worldManifest';
 import { entryBucketViolation } from '../../project/directory/canonicalLayout';
 import { inspectNativeSource, type NativeSourceMetadata } from '../../project/directory/source';
 import { growthPath } from '../../project/world/contract';
@@ -64,15 +61,29 @@ const withGrowthImports = (
 ) => {
   const selected = selectGrowth(unit, file, growth);
   const used = new Set([...selected.keys(), ...unit.entryImports.map((i) => i.alias)]);
+  const civilModules = new Set(
+    [
+      ...unit.caves.map((c) => c.profile),
+      ...unit.bridges.map((b) => b.style),
+      ...unit.settlements.map((s) => s.themeRef),
+    ].map((ref) => ref?.split('.')[0]),
+  );
   const selectors = unit.floraQueries?.map(plantSelector) ?? [];
   const imports = unit.entryImports.filter((imp) => {
     const path = resolveImportPath(file, imp.path);
     const mod = path && scope.module(path);
     if (!mod || mod.kind !== 'module') return true;
-    return ![...mod.typedDesigns].some(([id, d]) => {
-      if (d.schema === 'flora') return selectors.some((match) => match(path, id, d.value.tags));
-      return (d.schema === 'tree_species' || d.schema === 'natural_family') && used.has(id);
-    });
+
+    return (
+      !civilModules.has(imp.alias) &&
+      ![...mod.typedDesigns].some(([id, d]) => {
+        return (
+          (d.schema === 'biome' && !!d.value.climate) ||
+          (d.schema === 'flora' && selectors.some((match) => match(path, id, d.value.tags))) ||
+          ((d.schema === 'tree_species' || d.schema === 'natural_family') && used.has(id))
+        );
+      })
+    );
   });
   for (const imp of imports) {
     if (imp.kind !== 'structure' && selected.has(imp.alias))
@@ -125,12 +136,6 @@ export const classifyWorldAssets = (
   return { ...unit, entryImports };
 };
 
-const ARCHETYPE_IDS: ReadonlySet<string> = new Set([
-  ...WORLD_NPC_ARCHETYPES,
-  ...Object.keys(WORLD_FAUNA_CLIPS),
-  ...Object.values(WORLD_VEHICLE_MODELS),
-]);
-
 /** Resolved model source paths keyed by catalog prop or life archetype. */
 interface WorldModelImports {
   readonly queryOnly: readonly AssetImport[];
@@ -138,6 +143,18 @@ interface WorldModelImports {
   readonly byArchetype: ReadonlyMap<string, string>;
   readonly paths: readonly string[];
 }
+
+const bindLifeModel = (
+  entryPath: string,
+  imp: AssetImport,
+  models: Map<string, string>,
+  id: string,
+  path: string,
+) => {
+  if (models.has(id))
+    return failWorldImport(entryPath, imp.span, 'one model import per archetype', id);
+  models.set(id, path);
+};
 
 const bindModelSource = (
   meta: NativeSourceMetadata,
@@ -147,23 +164,21 @@ const bindModelSource = (
   used: ReadonlySet<string>,
   byProp: Map<string, string>,
   byArchetype: Map<string, string>,
+  lifeModels: ReadonlySet<string>,
 ): boolean => {
   if (meta.kind !== 'model') return false;
   const { span, alias } = imp;
   let bound = false;
   for (const id of [meta.id, ...(meta.variantIds ?? [])]) {
     const ref = alias + '.' + id;
+    if (lifeModels.has(id) || lifeModels.has(ref)) {
+      bindLifeModel(entryPath, imp, byArchetype, id, path);
+      bound = true;
+    }
     if (used.has(ref)) {
       byProp.set(ref, path);
       bound = true;
       continue;
-    }
-    if (ARCHETYPE_IDS.has(id)) {
-      if (byArchetype.has(id)) {
-        return failWorldImport(entryPath, span, 'one model import per archetype', id);
-      }
-      byArchetype.set(id, path);
-      bound = true;
     }
     if (!used.has(id)) continue;
     const existing = byProp.get(id);
@@ -207,6 +222,7 @@ export const resolveWorldModelImports = (
   readSource: (path: string) => string | undefined,
   inspect: typeof inspectNativeSource = inspectNativeSource,
   dressing: ReadonlySet<string> = new Set(),
+  lifeModels: ReadonlySet<string> = new Set(),
 ): WorldModelImports => {
   const byProp = new Map<string, string>();
   const byArchetype = new Map<string, string>();
@@ -224,7 +240,16 @@ export const resolveWorldModelImports = (
     const { path, source } = readModelImport(entryPath, imp, readSource);
     const meta = inspect(source, path);
     paths.add(path);
-    const bound = bindModelSource(meta, path, entryPath, imp, used, byProp, byArchetype);
+    const bound = bindModelSource(
+      meta,
+      path,
+      entryPath,
+      imp,
+      used,
+      byProp,
+      byArchetype,
+      lifeModels,
+    );
     if (queries) {
       [meta.id, ...(meta.variantIds ?? [])].forEach((id) => byProp.set(imp.alias + '.' + id, path));
     }
@@ -236,7 +261,7 @@ export const resolveWorldModelImports = (
         imp.span,
         'model providing a life archetype or a referenced prop',
         imp.path,
-        [...ARCHETYPE_IDS],
+        [...lifeModels],
       );
     }
   }
@@ -261,11 +286,11 @@ export const assertWorldResidentModels = (
   const missing = worldLifeModels(life).filter((a) => !models.byArchetype.has(a));
   if (missing.length === 0) return;
   const settlement =
-    life.residents.find((r) => r.archetype === missing[0])?.settlement ??
+    life.residents.find((r) => r.model === missing[0])?.settlement ??
     life.animals.find((a) => a.species === missing[0])?.settlement ??
     (missing[0] === WORLD_FLOCK_MODEL
       ? life.flocks[0]?.settlement
-      : life.vehicles?.find((v) => WORLD_VEHICLE_MODELS[v.kind] === missing[0])?.settlement);
+      : life.vehicles?.find((v) => v.model === missing[0])?.settlement);
   failWorldImport(
     entryPath,
     unit.settlements.find((s) => s.name === settlement)?.span ??

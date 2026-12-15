@@ -13,13 +13,14 @@ export type Kit = RecordKit['value'];
 type Item = Kit['items'][number];
 export type Request = Item & { readonly family?: string; readonly asset: string };
 interface Rule {
+  readonly zone: Kit['zone'];
   readonly crop?: string;
   readonly match: (tags: readonly string[]) => boolean;
   readonly tier: NonNullable<Kit['when']>['tier'];
   readonly items: readonly Request[];
   readonly budget: number;
 }
-export type DressingKits = ReadonlyMap<Kit['zone'], readonly Rule[]>;
+export type DressingKits = ReadonlyMap<string, Rule>;
 
 const invalid = (file: string, message: string): never => {
   throw new SourceFailureError([{ code: 'world.dressing', file, message }]);
@@ -66,28 +67,58 @@ const requests = (row: RecordKit, fixtures: FixtureCatalog, growth: Growth): Req
   });
 };
 
-const validateRoles = (row: RecordKit, items: Request[], rules: Rule[], reserved: Set<string>) => {
-  const { crop, zone } = row.value;
-  const taken = (role: string | undefined) => rules.some((r) => r.crop === role);
-  if (crop && (zone !== 'field' || reserved.has(crop) || taken(crop) || !validCrop(items)))
-    invalid(row.file, 'Invalid or repeated field role ' + crop);
-  for (const item of items) {
-    if (item.at !== 'hedgerow') continue;
-    if (zone !== 'field' || !item.spacing || taken(item.role))
-      invalid(row.file, 'Invalid field border');
-    reserved.add(item.role!);
+const key = ({ file, id }: RecordKit) => file + '#' + id;
+const bundle = (records: RecordRegistry, theme: RecordEntry<'dressing_theme'>) =>
+  theme.value.kits.map((id) => records.get('dressing_kit', { file: theme.file, id }));
+
+const validateRoles = (rows: readonly RecordKit[]) => {
+  const seen = new Set<string>();
+  const crops = new Set<string>();
+  const borders = new Set(['boundary']);
+  for (const row of rows) {
+    if (seen.has(key(row))) invalid(row.file, 'Repeated dressing kit ' + row.id);
+    seen.add(key(row));
+    const { crop, items } = row.value;
+    if (crop) {
+      if (crops.has(crop) || borders.has(crop)) invalid(row.file, 'Repeated field role ' + crop);
+      crops.add(crop);
+    }
+    for (const item of items.filter((i) => i.at === 'hedgerow')) {
+      if (crops.has(item.role!)) invalid(row.file, 'Invalid field border');
+      borders.add(item.role!);
+    }
   }
+  return [...seen];
 };
-export const kitReferences = (kits: DressingKits) => {
+
+export const themeKits = (
+  records: RecordRegistry,
+  { file, value: { kit_set, dressing } }: RecordEntry<'settlement_theme'>,
+) =>
+  validateRoles([
+    ...(kit_set ? bundle(records, records.get('dressing_theme', { file, id: kit_set })) : []),
+    ...dressing.map((id) => records.get('dressing_kit', { file, id })),
+  ]);
+
+export const zoneRules = (
+  kits: DressingKits | undefined,
+  ids: readonly string[],
+  zone: Kit['zone'],
+) =>
+  ids.flatMap((id) => {
+    const rule = kits?.get(id);
+    return rule?.zone === zone ? [rule] : [];
+  });
+
+export const kitReferences = (kits: DressingKits, ids: Iterable<string> = kits.keys()) => {
   const fixtures = new Set<string>();
   const stamps = new Set<string>();
-  for (const rules of kits.values())
-    for (const { items } of rules)
-      for (const { asset, at, family } of items) {
-        if (at === 'grove') stamps.add(asset);
-        else if (at === 'shrub' || at === 'hedgerow') stamps.add(family!);
-        else fixtures.add(asset);
-      }
+  for (const id of ids)
+    for (const { asset, at, family } of kits.get(id)!.items) {
+      if (at === 'grove') stamps.add(asset);
+      else if (at === 'shrub' || at === 'hedgerow') stamps.add(family!);
+      else fixtures.add(asset);
+    }
   return { fixtures, stamps };
 };
 export const resolveDressingKits = (
@@ -95,23 +126,25 @@ export const resolveDressingKits = (
   fixtures: FixtureCatalog,
   growth: Growth,
 ): DressingKits => {
-  const reserved = new Set(['boundary']);
-  const zones = new Map<Kit['zone'], Rule[]>();
-  for (const theme of records.all('dressing_theme')) {
-    const seen = new Set<string>();
-    for (const id of theme.value.kits) {
-      const row = records.get('dressing_kit', { file: theme.file, id });
-      if (seen.has(row.id)) invalid(theme.file, 'Repeated dressing kit ' + id);
-      seen.add(row.id);
-      const { zone, when, budget, crop } = row.value;
-      range(row.file, when?.tier, 1, WORLD_SETTLEMENT_TIERS.length);
-      const items = requests(row, fixtures, growth);
-      const rules = zones.get(zone) ?? [];
-      validateRoles(row, items, rules, reserved);
-      const match = tagMatcher(when?.tags ?? {});
-      rules.push({ crop, match, tier: when?.tier, items, budget: budget?.per_site ?? Infinity });
-      zones.set(zone, rules);
-    }
+  for (const theme of records.all('dressing_theme')) validateRoles(bundle(records, theme));
+  const kits = new Map<string, Rule>();
+  for (const row of records.all('dressing_kit')) {
+    const { zone, when, budget, crop } = row.value;
+    range(row.file, when?.tier, 1, WORLD_SETTLEMENT_TIERS.length);
+    const items = requests(row, fixtures, growth);
+    if (crop && (zone !== 'field' || !validCrop(items)))
+      invalid(row.file, 'Invalid field role ' + crop);
+    if (items.some((i) => i.at === 'hedgerow' && (zone !== 'field' || !i.spacing)))
+      invalid(row.file, 'Invalid field border');
+    const match = tagMatcher(when?.tags ?? {});
+    kits.set(key(row), {
+      zone,
+      crop,
+      match,
+      tier: when?.tier,
+      items,
+      budget: budget?.per_site ?? Infinity,
+    });
   }
-  return zones;
+  return kits;
 };

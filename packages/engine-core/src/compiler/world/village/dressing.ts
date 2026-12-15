@@ -1,4 +1,3 @@
-import { MODERN_REGIME } from './regime';
 import type {
   WorldCompiledLane,
   WorldCompiledRoad,
@@ -165,7 +164,7 @@ export const compileVillageDressing = (
   placeCenterpiece(ctx);
   dressPlaza(ctx, treeSites);
   dressGates(ctx);
-  if (village.regime === MODERN_REGIME) {
+  if (village.theme.features.street_furniture) {
     dressModernUrban(ctx, yards);
   } else {
     // Cultivated plots own their growing space before discretionary yard dressing.
@@ -174,7 +173,7 @@ export const compileVillageDressing = (
   }
   stampVillageTrees(ctx, 'alley', treeSites);
   lightJunctions(ctx);
-  if (village.regime !== MODERN_REGIME) {
+  if (!village.theme.features.street_furniture) {
     lightStreets(ctx);
     finishStreets(ctx, yards);
   }

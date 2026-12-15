@@ -1,3 +1,4 @@
+import { testThemes } from '../support/look';
 import './pointpolicy';
 import './mountlights';
 import './lightbounds';
@@ -305,7 +306,7 @@ const testPoolsAndFade = (): void => {
         timeStages: [],
         weatherPresets: [],
         nightLights: many,
-        ...(urban ? { atmosphereProfile: 'modern_urban' as const } : {}),
+        ...(urban ? { urbanStageLighting: true as const } : {}),
       },
       { quality },
     );
@@ -442,7 +443,7 @@ const testRuntimeMountedEnclosure = async (): Promise<void> => {
       structure: 'shop',
       settlement: 'town',
       alias: 'shop_a',
-      regime: 'medieval_town',
+      theme: testThemes.medieval_town,
       position: [10, 0, 0],
       facingDeg: 90,
     };

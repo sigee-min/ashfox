@@ -1,3 +1,4 @@
+import { testBridgeProfiles } from '../support/look';
 import assert from 'node:assert/strict';
 import type { VillageTerrainEnv, Xz } from '../../src/compiler/world/village/contract';
 import {
@@ -12,18 +13,21 @@ import { applyPreHydrologySiteEnvelopes } from '../../src/compiler/world/hydroSi
 import { parseWorldSource, WorldInputError } from '../../src/project/world';
 
 const site = (options: string) =>
-  parseWorldSource(`ashfox 1
+  testBridgeProfiles.themes.resolve(
+    parseWorldSource(`ashfox 1
 world shoreline_probe {
   terrain { size = 192u; chunk_size = 64u; seed = 1; sea_level = 0; }
   region plain { landform = continent; at = (0, 0); radius = 90; elevation = 12; climate = temperate; }
   settlement harbor { at = (0, 0); radius = 40; tier = town; flatten { elevation = 9; } ${options} }
-}`);
+}`),
+    'shoreline.ashfox',
+  );
 const source = site('');
 const spec = source.settlements[0]!;
 const center = spec.at;
 const elevation = 12;
 const plazaRadius = 8;
-const regime = 'medieval_town';
+const theme = spec.theme!;
 
 const makeShoreTerrain = (axis: 0 | 1, sign: number, waterFrom = 24): VillageTerrainEnv => {
   const size = 192;
@@ -84,7 +88,7 @@ for (const [axis, sign, orientation] of [
     spec,
     env,
     'town',
-    regime,
+    theme,
     center,
     plazaRadius,
     [],
@@ -107,7 +111,7 @@ for (const [axis, sign, orientation] of [
     radius: spec.radius,
     tier: 'town',
     plan: 'main_street',
-    regime,
+    theme,
     waterEdges: graph.waterEdgePoints,
   };
   assert.equal(districtAt(zoning, point(15, 0), 'avenue'), 'shoreline', orientation);
@@ -120,7 +124,7 @@ for (const [axis, sign, orientation] of [
     center,
     elevation,
     false,
-    regime,
+    theme,
     graph,
     [],
   );

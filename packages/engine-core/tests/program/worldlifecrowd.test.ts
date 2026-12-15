@@ -5,10 +5,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from 'three';
-import { WORLD_NPC_ARCHETYPES } from '../../../../packages/library/sdk/spec/worldManifest';
+import { testThemes } from '../support/look';
 import {
   createWorldLifeController,
-  worldLifeModels,
+  worldModelBindings,
   loadWorldNpcKit,
 } from '../../../../packages/library/sdk/three/adapters/v185';
 import { realNpcKit, syntheticNpcLoader } from '../support/npckit';
@@ -31,7 +31,13 @@ const drawCallsOf = (group: THREE.Object3D): number => {
 const testNpcSidecarsFailClosed = async (): Promise<void> => {
   const broken = syntheticNpcLoader(new Set(['npcs/npc_guard.bat.json']));
   await assert.rejects(
-    loadWorldNpcKit(['npc_farmer', 'parked_sedan', 'npc_guard'], broken.loader),
+    loadWorldNpcKit(
+      worldModelBindings({
+        residentModels: ['npc_farmer', 'npc_guard'],
+        vehicles: [{ kind: 'sedan', model: 'parked_sedan' }],
+      }),
+      broken.loader,
+    ),
     /npcs\/npc_guard\.bat\.json is missing/,
   );
   assert.equal(broken.held(), 0, 'templates loaded before the failure are released');
@@ -39,7 +45,7 @@ const testNpcSidecarsFailClosed = async (): Promise<void> => {
   let buffers = 0;
   const { fetchFn } = served.loader;
   await assert.rejects(
-    loadWorldNpcKit(['npc_guard'], {
+    loadWorldNpcKit(worldModelBindings({ residentModels: ['npc_guard'] }), {
       ...served.loader,
       fetchFn: async (input) => {
         const result = await fetchFn(input);
@@ -59,7 +65,10 @@ const testNpcSidecarsFailClosed = async (): Promise<void> => {
   );
   assert.equal(buffers, 0);
   assert.equal(served.held(), 0);
-  const kit = await loadWorldNpcKit(['npc_farmer', 'npc_guard'], served.loader);
+  const kit = await loadWorldNpcKit(
+    worldModelBindings({ residentModels: ['npc_farmer', 'npc_guard'] }),
+    served.loader,
+  );
   assert.deepEqual([...kit.archetypes.keys()], ['npc_farmer', 'npc_guard']);
   assert.equal(served.held(), 2);
   const { crowd } = kit.archetypes.get('npc_guard')!;
@@ -89,7 +98,7 @@ const testNpcSidecarFetchIsUnbound = async (): Promise<void> => {
     if (this !== undefined && this !== globalThis) throw new TypeError('Illegal invocation');
     return serve(input, init);
   } as typeof fetch;
-  const kit = await loadWorldNpcKit(['npc_farmer'], {
+  const kit = await loadWorldNpcKit(worldModelBindings({ residentModels: ['npc_farmer'] }), {
     ...served.loader,
     fetchFn: hostFetch,
   });
@@ -101,11 +110,19 @@ const testNpcSidecarFetchIsUnbound = async (): Promise<void> => {
 /** Both actual archetype families exercise multi-material visible draw ranges and disposal. */
 const testCrowdIsAFewDrawCalls = async (): Promise<void> => {
   for (const modern of [false, true]) {
-    const archetypes = WORLD_NPC_ARCHETYPES.filter((a) => a.startsWith('npc_commuter') === modern);
+    const archetypes = [
+      ...new Set(
+        (modern ? testThemes.modern_urban : testThemes.medieval_town).population.map(
+          (p) => p.model,
+        ),
+      ),
+    ].sort();
     const residents = Array.from({ length: 30 }, (_, i) => ({
       id: `r${i}`,
       trade: 'villager',
-      archetype: archetypes[i % archetypes.length]!,
+      carry: 'night' as const,
+      speedMps: 1.2,
+      model: archetypes[i % archetypes.length]!,
       loops: [
         {
           stages: ['noon'],
@@ -119,10 +136,10 @@ const testCrowdIsAFewDrawCalls = async (): Promise<void> => {
       ],
     }));
     const root = new THREE.Group();
-    const kit = await realNpcKit(archetypes);
+    const kit = await realNpcKit(worldModelBindings({ residentModels: archetypes }));
     const life = createWorldLifeController(
       root,
-      { ambientEmitters: [], flocks: [], animals: [], residents, archetypes },
+      { ambientEmitters: [], flocks: [], animals: [], residents, residentModels: archetypes },
       { npcs: kit },
     );
     run(life, 2, 'noon');
@@ -195,7 +212,7 @@ const testNoBoxManResidue = (): void => {
 /** The compiled contract drives the runtime as it is, with no adapter between them. */
 const testCompiledVillageMoves = async (): Promise<void> => {
   const { life: compiled, timeStages } = district().worldState;
-  const kit = await realNpcKit(worldLifeModels(compiled));
+  const kit = await realNpcKit(worldModelBindings(compiled));
   const life = createWorldLifeController(new THREE.Group(), compiled, {
     npcs: kit,
   });

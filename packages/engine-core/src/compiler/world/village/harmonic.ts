@@ -8,7 +8,6 @@ import {
   type VillageTerrainEnv,
 } from './contract';
 import { streetLevels, type StreetLevel } from './plazaGrade';
-import { CIVIL_REGIME_PROFILES } from './regime';
 
 interface HarmonicPatch {
   readonly minX: number;
@@ -170,9 +169,9 @@ const commitHarmonicField = (
   env: VillageTerrainEnv,
 ): void => {
   const yardSlope =
-    village.explicitElevation !== undefined || village.regime === 'modern_urban'
+    village.explicitElevation !== undefined || village.theme.features.fixed_grade
       ? 0.04
-      : Math.max(0.12, CIVIL_REGIME_PROFILES[village.regime].maxGradeSlope);
+      : Math.max(0.12, village.theme.grade);
   for (let pass = 0; pass < 36; pass += 1) relaxPatchPass(patch, village, env, yardSlope);
   for (let lz = 1; lz < patch.h - 1; lz += 1) {
     const gz = patch.minZ + lz;

@@ -1,3 +1,4 @@
+import { hangingEmissions } from '../../../../../../library/sdk/language/interior';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { columnGridIndex, PORTAL_OR_SKYLIGHT_FLAG, type ChunkColumnScratch } from './worldColumns';
 import {
@@ -246,7 +247,7 @@ const poolLightEmitters = (vol0: ChunkVoxelVolume, out: ChunkVoxelVolume, factor
     markLightEmitterLocal(out, cx, Math.floor(ly / factor), cz);
   }
   for (const sv of vol0.subVoxels) {
-    if (sv.kind !== 'lantern') continue;
+    if (sv.kind !== hangingEmissions.lantern) continue;
     markLightEmitterLocal(
       out,
       Math.floor(sv.x / factor),

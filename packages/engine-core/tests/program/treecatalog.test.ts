@@ -1,3 +1,4 @@
+import { testBiomes } from '../support/look';
 import { speciesIds, speciesProfiles } from '../support/fixtures';
 import { registerTest } from '../support/pending';
 import { literal } from '../support/blocks';
@@ -16,7 +17,6 @@ import { evaluateGlbPerformance } from '../../src/audit/model/performance';
 import { assertSourceBudget } from '../../src/compiler/directory/checks';
 import { barkBlocks as TREE_BARK_BLOCKS } from '../support/blocks';
 import { TREE_SCALE_TIERS, type TreeSpeciesId } from '../../src/compiler/world/treeCatalog';
-import { WORLD_BIOME_IDS } from '../../src/project/world/contract';
 import { LEAF_SPECIES_IDS } from '../support/species';
 import { loadShowcaseWorkspaceCached, loadStdLibsCached } from '../support/showcasecache';
 import { testStructureSource } from '../support/structuresource';
@@ -66,7 +66,7 @@ for (const id of speciesIds) {
   const weights = Object.entries(meta.biomeWeights);
   assert.ok(weights.length > 0, `${id} has biome defaults`);
   for (const [biome, weight] of weights) {
-    assert.ok((WORLD_BIOME_IDS as readonly string[]).includes(biome), `${id} biome ${biome}`);
+    assert.ok((testBiomes as readonly string[]).includes(biome), `${id} biome ${biome}`);
     assert.ok(weight! > 0 && weight! <= 1, `${id} ${biome} weight in (0, 1]`);
   }
 }

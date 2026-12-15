@@ -1,3 +1,4 @@
+import { testBridgeProfiles } from '../support/look';
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 import { round2 } from '@ashfox/internal-contracts';
@@ -31,6 +32,9 @@ const makeFlatHeightfield = (size: number, gridSize: number): WorldHeightfield =
     temperature: new Float32Array(count),
     moisture: new Float32Array(count),
     climates: new Uint8Array(count),
+    biomeProfiles: testBridgeProfiles.biomes,
+    climateProfiles: testBridgeProfiles.climates,
+    primaryClimate: testBridgeProfiles.primary,
     biomes: new Uint8Array(count),
     splatmap: new Uint8Array(count * 4),
     roadMask: new Float32Array(count),
@@ -59,7 +63,7 @@ const makeBridge = (name: string, x: number, z: number): WorldCompiledBridge => 
   direction: [1, 0],
   span: 16,
   width: 6,
-  style: 'arch',
+  profile: testBridgeProfiles.authored('test.ashfox', 'arch'),
 });
 
 const makeCave = (
@@ -69,6 +73,7 @@ const makeCave = (
 ): WorldCompiledCave => ({
   name,
   profile: 'bored_tunnel',
+  section: testBridgeProfiles.cave('test.ashfox', 'bored_tunnel').value,
   lighting: 'none',
   connectRoads: false,
   entrance: segments[0]!,

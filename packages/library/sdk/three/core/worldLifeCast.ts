@@ -1,18 +1,14 @@
 import * as THREE from 'three';
-import { WORLD_FAUNA_CLIPS, WORLD_FLOCK_MODEL, WORLD_LIVESTOCK } from '../../spec/lifeModels';
+import {
+  worldModelBindings,
+  WORLD_FLOCK_MODEL,
+  type WorldModelBinding,
+} from '../../spec/lifeModels';
 import { createCrowdGroup } from './crowd';
 import type { AshfoxCrowdHandle } from './types';
-import type { AshfoxWorldBirdFlock } from './worldLife';
+import type { AshfoxWorldBirdFlock, AshfoxWorldLifeMeta } from './worldLife';
 import type { AshfoxWorldNpcKit } from './worldLifeNpcs';
 import { lifeHash, lifeWithinReach, type LifeGroundPoint, type LifeWalker } from './worldLifeWalk';
-
-type Species = keyof typeof WORLD_FAUNA_CLIPS;
-const FAUNA_SCALE: Record<Species, number> = {
-  [WORLD_LIVESTOCK.poultry]: 0.44,
-  [WORLD_LIVESTOCK.largeGrazer]: 1.22,
-  [WORLD_LIVESTOCK.smallGrazer]: 0.84,
-  [WORLD_FLOCK_MODEL]: 0.42,
-};
 
 function flight(flock: AshfoxWorldBirdFlock, i: number) {
   const phase = lifeHash(flock.id, i * 3);
@@ -43,12 +39,13 @@ class FaunaCrowd {
   private snap = true;
 
   constructor(
-    private readonly species: Species,
+    private readonly model: WorldModelBinding,
     private readonly walkers: readonly LifeWalker[],
     private readonly birds: readonly Flight[],
     kit: AshfoxWorldNpcKit | undefined,
     parent: THREE.Group,
   ) {
+    const species = model.id;
     const asset = kit?.archetypes.get(species);
     if (!asset) throw new Error('Missing world life model ' + species);
     const count = walkers.length + birds.length;
@@ -59,7 +56,7 @@ class FaunaCrowd {
       asset.batWords,
       count,
       parent,
-      { defaultClip: WORLD_FAUNA_CLIPS[species][0] },
+      { defaultClip: model.clips[0]! },
     );
     if (
       this.handle.meshes.length !== 1 ||
@@ -96,11 +93,11 @@ class FaunaCrowd {
     phase: number,
   ) {
     this.turn.setFromAxisAngle(this.up, yaw + Math.PI);
-    this.scale.setScalar(size * FAUNA_SCALE[this.species]);
+    this.scale.setScalar(size * this.model.scale);
     this.handle.setMatrix(i, this.matrix.compose(position, this.turn, this.scale));
     if (this.clips[i] === clip) return;
     this.clips[i] = clip;
-    this.handle.play(i, WORLD_FAUNA_CLIPS[this.species][clip]!, { phase });
+    this.handle.play(i, this.model.clips[clip]!, { phase });
   }
 
   private fly(b: Flight, i: number, stage: string, wind: LifeGroundPoint, blend: number) {
@@ -167,27 +164,19 @@ export class LifeCast {
   private readonly groups: FaunaCrowd[] = [];
   constructor(
     animals: readonly LifeWalker[],
-    flocks: readonly AshfoxWorldBirdFlock[],
+    life: AshfoxWorldLifeMeta,
     kit: AshfoxWorldNpcKit | undefined,
     parent: THREE.Group,
   ) {
     try {
-      const species = new Set(animals.map((w) => w.role));
-      for (const id of species) {
-        if (!Object.hasOwn(WORLD_FAUNA_CLIPS, id) || id === WORLD_FLOCK_MODEL)
-          throw new Error('Invalid livestock ' + id);
-        this.groups.push(
-          new FaunaCrowd(
-            id as Species,
-            animals.filter((w) => w.role === id),
-            [],
-            kit,
-            parent,
-          ),
-        );
+      for (const model of worldModelBindings({ animals: life.animals, flocks: life.flocks })) {
+        const walkers = animals.filter((w) => w.role === model.id);
+        const birds =
+          model.id === WORLD_FLOCK_MODEL
+            ? life.flocks.flatMap((f) => Array.from({ length: f.count }, (_, i) => flight(f, i)))
+            : [];
+        this.groups.push(new FaunaCrowd(model, walkers, birds, kit, parent));
       }
-      const birds = flocks.flatMap((f) => Array.from({ length: f.count }, (_, i) => flight(f, i)));
-      if (birds.length) this.groups.push(new FaunaCrowd(WORLD_FLOCK_MODEL, [], birds, kit, parent));
     } catch (error) {
       this.dispose();
       throw error;

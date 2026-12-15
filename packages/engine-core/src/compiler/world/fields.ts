@@ -1,3 +1,4 @@
+import type { TerrainProfiles } from './biomeProfiles';
 import { smoothstep } from '@ashfox/internal-contracts';
 import type { WorldSourceUnit, WorldTerrainEdge } from '../../project/world/contract';
 import {
@@ -241,10 +242,14 @@ const evalCellFields = (
 };
 
 /** A sampler owns its scratch storage. Consume each cell before sampling the next. */
-export const createPhysicalSampler = (source: WorldSourceUnit, highRelief: boolean) => {
+export const createPhysicalSampler = (
+  profiles: TerrainProfiles,
+  source: WorldSourceUnit,
+  highRelief: boolean,
+) => {
   const { size, seaLevel, seed, edge } = source.terrain;
   const regions = source.regions.map((r, ri) =>
-    compileRegionField(r, seaLevel, seed, ri, highRelief),
+    compileRegionField(profiles, r, seaLevel, seed, ri, highRelief),
   );
   const scratch = new Float64Array(6);
   const acc = new Float64Array(7);

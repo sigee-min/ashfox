@@ -1,4 +1,3 @@
-import { WORLD_VEHICLE_MODELS } from '../../spec/lifeModels';
 import { isSecondaryLod, type AshfoxTemplate } from './assets';
 import type { AshfoxWorldNpcKit } from './worldLifeNpcs';
 import { ensureInstancedWetExposureAttr } from './worldWetExposure';
@@ -9,7 +8,8 @@ import { lifeHash, type LifeGroundPoint, type LifeVector } from './worldLifeWalk
 
 export interface AshfoxWorldVehicleLoop {
   readonly id: string;
-  readonly kind: 'sedan' | 'taxi' | 'van';
+  readonly kind: string;
+  readonly model: string;
   readonly color: number;
   readonly speedMps: number;
   readonly points: readonly LifeVector[];
@@ -212,12 +212,12 @@ class VehicleFleet {
   private readonly scale = new THREE.Vector3();
 
   constructor(
-    kind: AshfoxWorldVehicleLoop['kind'],
     kit: AshfoxWorldNpcKit | undefined,
     lights: { value: number },
     loops: readonly AshfoxWorldVehicleLoop[],
   ) {
-    const template = kit?.vehicles.get(WORLD_VEHICLE_MODELS[kind]);
+    const { kind, model } = loops[0]!;
+    const template = kit?.vehicles.get(model);
     if (!template) throw new Error('Missing compiled vehicle ' + kind);
     const { frame, lamps } = vehicleSurfaces(template);
     const geom = vehicleGeometry(frame, lamps);
@@ -279,13 +279,16 @@ export class LifeVehicles {
 
   constructor(loops: readonly AshfoxWorldVehicleLoop[], kit: AshfoxWorldNpcKit | undefined) {
     const valid = loops.filter((v) => v.points.length >= 2);
-    const kinds: readonly AshfoxWorldVehicleLoop['kind'][] = ['sedan', 'taxi', 'van'];
+    const groups = new Map<string, AshfoxWorldVehicleLoop[]>();
+    for (const loop of valid) {
+      const group = groups.get(loop.model);
+      if (group) group.push(loop);
+      else groups.set(loop.model, [loop]);
+    }
     const fleets: VehicleFleet[] = [];
     try {
-      for (const kind of kinds) {
-        const members = valid.filter((v) => v.kind === kind);
-        if (members.length) fleets.push(new VehicleFleet(kind, kit, this.lights, members));
-      }
+      for (const members of groups.values())
+        fleets.push(new VehicleFleet(kit, this.lights, members));
     } catch (error) {
       for (const fleet of fleets) fleet.dispose();
       throw error;

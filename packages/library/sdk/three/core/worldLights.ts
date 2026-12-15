@@ -1,3 +1,4 @@
+import { windowNightLevel } from '../../spec/timeStages';
 import { WORLD_POINT_LIGHT } from '../../spec/lightFixtures';
 import * as THREE from 'three';
 import { WORLD_ATMO_TUNING } from '../../spec/atmo';
@@ -47,17 +48,12 @@ const POINT_LIGHT_DECAY = 1.25;
 const INTERIOR_INTENSITY_SCALE = 0.85;
 const worldLights = new WeakMap<THREE.Object3D, ReturnType<typeof createWorldLighting>>();
 
-function windowNightLevel(stage: string): number {
-  return stage === 'night' ? 1 : stage === 'golden_hour' ? 0.45 : 0;
-}
-
 function outdoorLightLevel(
   stage: string,
-  profile: AshfoxWorldStateMeta['atmosphereProfile'],
+  profile: AshfoxWorldStateMeta['urbanStageLighting'],
 ): number {
   const tuning = WORLD_ATMO_TUNING;
-  if (stage === 'night')
-    return profile === 'modern_urban' ? tuning.outdoorUrbanNightLevel : tuning.outdoorNightLevel;
+  if (stage === 'night') return profile ? tuning.outdoorUrbanNightLevel : tuning.outdoorNightLevel;
   if (stage === 'golden_hour') return tuning.outdoorGoldenHourLevel;
   if (stage === 'dawn') return tuning.outdoorDawnLevel;
   return 0;
@@ -302,7 +298,7 @@ export function createWorldLighting(
       camera.getWorldDirection(ahead).add(location);
       root.worldToLocal(location);
       root.worldToLocal(ahead).sub(location);
-      const outdoor = outdoorLightLevel(stage, state?.atmosphereProfile);
+      const outdoor = outdoorLightLevel(stage, state?.urbanStageLighting);
       const nearby = rankNearbyLights(index, location, ahead, count, outdoor, selection);
       if (!nearby) return clearSlots();
       let shadowCount = 0;

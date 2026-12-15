@@ -1,4 +1,5 @@
 import { registerTest } from '../support/pending';
+import { testThemes } from '../support/look';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { STD_LOOK_LIBRARY, testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
@@ -143,14 +144,17 @@ const testBuildingEffects = () => {
   }: Pick<AshfoxWorldNightLight, 'id' | 'shadow' | 'flicker'>) => ({ id, shadow, flicker });
   try {
     for (const regime of ['modern_urban', 'medieval_town'] as const) {
-      const { interiorLights } = collectStructureLighting([{ name: 'town', regime, placements }], {
-        hall: { id: 'hall', size: grid.size, grid, emissiveAliases },
-      });
+      const { interiorLights } = collectStructureLighting(
+        [{ name: 'town', theme: testThemes[regime], placements }],
+        {
+          hall: { id: 'hall', size: grid.size, grid, emissiveAliases },
+        },
+      );
       mounted.length = 0;
       for (const placement of placements) {
         const holder = new THREE.Group();
         holder.rotation.y = THREE.MathUtils.degToRad(placement.facingDeg);
-        mountLights(holder, { ...placement, regime }, fixtures, root);
+        mountLights(holder, { ...placement, theme: testThemes[regime] }, fixtures, root);
       }
       assert.deepEqual(mounted.map(effects), interiorLights.map(effects), regime);
       assert.deepEqual(

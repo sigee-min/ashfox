@@ -1,10 +1,11 @@
+import { streetZone } from '../../../../../library/sdk/language/world';
 import { solveSite } from './solveSite';
 import { hash2d, type Xz, type PlannedPlacementEntry } from '../village/contract';
 import * as site from '../village/propSite';
 import type { DressingCtx, PropPose } from '../village/propSite';
 import { siteProfile } from '../village/roles';
 import { WORLD_SETTLEMENT_TIERS } from '../../../project/world/contract';
-import type { Kit, Request } from './kits';
+import { zoneRules, type Kit, type Request } from './kits';
 type Site = Pick<DressingCtx, 'env' | 'village'>;
 const allocate = (items: readonly Request[], budget: number, site: Xz) => {
   if (!Number.isFinite(budget) && items.every((item) => !item.count)) return [...items];
@@ -26,8 +27,8 @@ export const zoneItems = (
   site: Xz = ctx.village.at,
 ) => {
   const tier = WORLD_SETTLEMENT_TIERS.indexOf(ctx.village.tier) + 1;
-  const siteTags = [...tags, ctx.village.palette, ctx.village.regime];
-  return (ctx.env.kits?.get(zone) ?? []).flatMap((rule) => {
+  const siteTags = [...tags, ctx.village.palette, ctx.village.theme.tag];
+  return zoneRules(ctx.env.kits, ctx.village.theme.dressing, zone).flatMap((rule) => {
     if (rule.crop && !siteTags.some((tag) => tag === rule.crop)) return [];
     if (rule.tier && (tier < rule.tier[0] || tier > rule.tier[1])) return [];
     if (!rule.match(siteTags)) return [];
@@ -40,11 +41,8 @@ export const yardTags = ({ building }: PlannedPlacementEntry['placement']) => {
   return [...(building?.tags ?? []), yard];
 };
 
-export const slotItem = (ctx: Site, zone: Kit['zone'], at: Request['at']) => {
-  const item = zoneItems(ctx, zone).find((it) => it.at === at);
-  if (!item) throw new Error('Missing dressing slot ' + zone + '.' + at);
-  return item;
-};
+export const street = (ctx: Site, at: Request['at']) =>
+  zoneItems(ctx, streetZone).find((it) => it.at === at);
 type Options = Omit<Parameters<typeof site.placeProp>[1], 'asset' | 'id'>;
 type Mount = Omit<Parameters<typeof site.tryMountProp>[1], 'asset' | 'id'>;
 type Cells = Iterable<PropPose>;

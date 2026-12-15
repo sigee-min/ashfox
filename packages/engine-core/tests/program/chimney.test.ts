@@ -1,6 +1,6 @@
 import { dressingSource } from '../support/fixtures';
 import { literal } from '../support/blocks';
-import { testStructureCatalog } from '../support/look';
+import { testStructureCatalog, testBridgeProfiles } from '../support/look';
 import { ambientSpec, INDEX_PATH, INDEX_SOURCE } from '../support/defaults';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -94,6 +94,9 @@ const smokePosition = (grid: StructureGrid) => {
       temperature: samples(),
       moisture: samples(),
       climates: new Uint8Array(9),
+      biomeProfiles: testBridgeProfiles.biomes,
+      climateProfiles: testBridgeProfiles.climates,
+      primaryClimate: testBridgeProfiles.primary,
       biomes: new Uint8Array(9),
       splatmap: new Uint8Array(36),
       roadMask: samples(),

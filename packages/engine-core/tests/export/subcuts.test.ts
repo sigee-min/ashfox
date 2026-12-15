@@ -1,9 +1,10 @@
+import { testBridgeProfiles } from '../support/look';
 import { checkCaveColumns } from './cavecolumns';
 import { checkSubSampling } from './subsampling';
 import { encodeChunkSubBin } from '../../src/export/targets/gltf/world/worldSubSidecar';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
 import { detectCenoteWaterfalls } from '../../src/compiler/world/subExtras';
-import { compileSubterraneanCaves } from '../../src/compiler/world/subterranean';
+import { compileTestCaves } from '../support/look';
 import { createWaterMeshBuffers } from '../../src/export/targets/gltf/world/worldSkyExposure';
 import { emitSubterraneanWater } from '../../src/export/targets/gltf/world/worldSubWater';
 import {
@@ -51,6 +52,7 @@ const segment = (x: number, y: number, z: number, radius: number): WorldCaveSegm
 const cave: WorldCompiledCave = {
   name: 'vault',
   profile: 'masonry_vault',
+  section: testBridgeProfiles.cave('test.ashfox', 'masonry_vault').value,
   lighting: 'lantern',
   connectRoads: true,
   entrance: [-5, 0, -4],
@@ -407,7 +409,7 @@ const testLocalPools = (): void => {
  }`,
     'local_pools.ashfox',
   );
-  const { caves } = compileSubterraneanCaves(source, new Float32Array(65 ** 2).fill(20), 65, 64, 1);
+  const { caves } = compileTestCaves(source, new Float32Array(65 ** 2).fill(20), 65, 64, 1);
   const waterfalls = detectCenoteWaterfalls(
     caves,
     [{ id: 'rim', points: [[2, 7.5, 0]], maxFlow: 1, width: 2 }],
@@ -465,7 +467,7 @@ world wide {
 }`,
     'wide.ashfox',
   );
-  const { caves } = compileSubterraneanCaves(parsed, new Float32Array(65 ** 2).fill(20), 65, 64, 1);
+  const { caves } = compileTestCaves(parsed, new Float32Array(65 ** 2).fill(20), 65, 64, 1);
   const actual = { ...base, caves };
   const reference = {
     ...base,

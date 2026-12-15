@@ -1,3 +1,4 @@
+import { testBridgeProfiles } from '../support/look';
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 import type {
@@ -46,7 +47,7 @@ const bridge = (x: number, z: number): WorldCompiledBridge => ({
   deckEnds: [14, 14],
   span: 8,
   width: 4,
-  style: 'timber',
+  profile: testBridgeProfiles.authored('test.ashfox', 'timber'),
 });
 
 const opening = (x: number, z: number, radius: number): WorldCaveOpening => ({
@@ -58,6 +59,7 @@ const opening = (x: number, z: number, radius: number): WorldCaveOpening => ({
 const cave = (openings: readonly WorldCaveOpening[]): WorldProduct['caves'][number] => ({
   name: 'probe',
   profile: 'karst_cavern',
+  section: testBridgeProfiles.cave('test.ashfox', 'karst_cavern').value,
   lighting: 'none',
   connectRoads: false,
   entrance: [0, 14, 0],

@@ -1,20 +1,15 @@
-import { WORLD_DISTRICTS } from '../../../../library/sdk/language/world';
+import { WORLD_CAVE_LIGHTINGS, WORLD_DISTRICTS } from '../../../../library/sdk/language/world';
 import type { DeclSchema } from '@ashfox/internal-contracts';
 import { enumField, bindFields } from '../program/syntax/domainFields';
 import type { AshfoxBlock, AshfoxExpr, AshfoxUnit } from '../program/syntax/blockAst';
 import { createDomainFail, decodeSignedNumber } from '../program/syntax/blockLowering';
 import type { SourceSpan } from '../source/contract';
 import {
-  WORLD_BRIDGE_STYLES,
-  WORLD_CAVE_LIGHTINGS,
-  WORLD_CAVE_PROFILES,
   WORLD_CHAMBER_PILLARS,
-  WORLD_CLIMATES,
   WORLD_LANDFORMS,
   WORLD_ROAD_SURFACES,
   WORLD_ROUTE_KINDS,
   WORLD_SCATTER_AVOIDS,
-  WORLD_SCATTER_BIOMES,
   WORLD_SETTLEMENT_PALETTES,
   WORLD_SETTLEMENT_TIERS,
   WORLD_TERRAIN_EDGES,
@@ -22,9 +17,7 @@ import {
   WORLD_VILLAGE_DRESSINGS,
   WORLD_VILLAGE_PLANS,
   WorldInputError,
-  type WorldBridgeStyle,
   type WorldCaveLighting,
-  type WorldCaveProfile,
   type WorldChamberPillars,
   type WorldClimate,
   type WorldDistrictRole,
@@ -217,14 +210,7 @@ export const readTerrainEdge = (expr: AshfoxExpr, file: string): WorldTerrainEdg
   );
 
 export const readClimate = (expr: AshfoxExpr, file: string): WorldClimate =>
-  enumField(
-    readIdent(expr, file, 'climate kind'),
-    WORLD_CLIMATES,
-    file,
-    expr.span,
-    'world climate',
-    failWorld,
-  );
+  readIdent(expr, file, 'climate kind');
 
 export const readSurface = (expr: AshfoxExpr, file: string): WorldRoadSurface =>
   enumField(
@@ -261,18 +247,8 @@ export const readWaypointList = (expr: AshfoxExpr, file: string): readonly World
 
 export const readBiomeList = (expr: AshfoxExpr, file: string): readonly WorldScatterBiome[] => {
   const items = expr.kind === 'list' ? expr.elements : [expr];
-  return items.map((el) =>
-    enumField(
-      readIdent(el, file, 'scatter biome'),
-      WORLD_SCATTER_BIOMES,
-      file,
-      el.span,
-      `scatter biome (one of ${WORLD_SCATTER_BIOMES.join(', ')})`,
-      failWorld,
-    ),
-  );
+  return items.map((el) => readIdent(el, file, 'scatter biome'));
 };
-
 export const readClimateList = (expr: AshfoxExpr, file: string): readonly WorldClimate[] => {
   if (expr.kind === 'list') return expr.elements.map((el) => readClimate(el, file));
   return [readClimate(expr, file)];
@@ -291,16 +267,6 @@ export const readAvoidList = (expr: AshfoxExpr, file: string): readonly WorldSca
     ),
   );
 };
-
-export const readCaveProfile = (expr: AshfoxExpr, file: string): WorldCaveProfile =>
-  enumField(
-    readIdent(expr, file, 'cave profile'),
-    WORLD_CAVE_PROFILES,
-    file,
-    expr.span,
-    'cave profile',
-    failWorld,
-  );
 
 export const readCaveLighting = (expr: AshfoxExpr, file: string): WorldCaveLighting =>
   enumField(
@@ -336,16 +302,6 @@ export const readPositiveVec3 = (
     readPositiveNum(expr.elements[2]!, file, `${label}.z`),
   ];
 };
-
-export const readBridgeStyle = (expr: AshfoxExpr, file: string): WorldBridgeStyle =>
-  enumField(
-    readIdent(expr, file, 'bridge style'),
-    WORLD_BRIDGE_STYLES,
-    file,
-    expr.span,
-    'bridge style',
-    failWorld,
-  );
 
 export const readVillagePlan = (expr: AshfoxExpr, file: string): WorldVillagePlan =>
   enumField(

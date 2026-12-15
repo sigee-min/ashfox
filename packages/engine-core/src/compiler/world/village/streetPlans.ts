@@ -1,4 +1,4 @@
-import type { CivilRegime } from '../contract';
+import type { SettlementTheme } from '../contract';
 import { isPointInPlacement } from '../footprint';
 import {
   hash2d,
@@ -9,7 +9,7 @@ import {
   type VillageTerrainEnv,
   type Xz,
 } from './contract';
-import { CIVIL_REGIME_PROFILES, surfaceIndexOf } from './regime';
+
 import { streetLevels } from './plazaGrade';
 import { makeNode, makeStreetEdge, type ExplicitBuildingDisc } from './streetContext';
 import { findGateDetourElbow } from './streetDetour';
@@ -20,7 +20,7 @@ export interface StreetPlanCtx {
   readonly center: Xz;
   readonly plazaRadius: number;
   readonly baseElev: number;
-  readonly regime: CivilRegime;
+  readonly theme: SettlementTheme;
   readonly gradeAt: (at: Xz) => number;
   /** Reach of the built streets: the authored radius less a verge. */
   readonly reach: number;
@@ -51,14 +51,12 @@ const isGroundTaken =
 const sameDir = (a: Xz, b: Xz): boolean => a[0] === b[0] && a[1] === b[1];
 const flip = (d: Xz): Xz => [-d[0], -d[1]];
 
-export const avenueSurface = (ctx: StreetPlanCtx): number =>
-  surfaceIndexOf(CIVIL_REGIME_PROFILES[ctx.regime].avenueSurface);
-export const laneSurface = (ctx: StreetPlanCtx): number =>
-  surfaceIndexOf(CIVIL_REGIME_PROFILES[ctx.regime].streetSurface);
+export const avenue = (ctx: StreetPlanCtx): number => ctx.theme.avenue.code;
+export const laneSurface = (ctx: StreetPlanCtx): number => ctx.theme.road.code;
 
 /** Seeded bow of a street leaving `at` toward `dir`: which way it bends and how far. */
 const bowOf = (ctx: StreetPlanCtx, at: Xz, dir: Xz, length: number): number => {
-  if (ctx.regime === 'modern_urban') return 0;
+  if (ctx.theme.features.straight_streets) return 0;
   const h = hash2d(at[0] + dir[0] * 7, at[1] + dir[1] * 7, 811);
   const size = Math.min(6, length * (0.08 + h * 0.08));
   return hash2d(at[0] - dir[1] * 5, at[1] + dir[0] * 5, 977) < 0.5 ? -size : size;
@@ -97,7 +95,7 @@ const pushStreet = (
     makeStreetEdge(ctx.env, id, start.id, end.id, rank, width, path, surface, {
       startElev: start.elevation,
       endElev: end.elevation,
-      allowStepped: CIVIL_REGIME_PROFILES[ctx.regime].allowStaircasesOnMainStreets,
+      allowStepped: ctx.theme.features.steps,
     }),
   );
 };
@@ -131,7 +129,7 @@ const gatePath = (ctx: StreetPlanCtx, gate: GateAnchor, bend: boolean): readonly
 
 const mainStreetWidth = (ctx: StreetPlanCtx, gate: GateAnchor): number => {
   const width = Math.max(AVENUE_W, gate.roadWidth);
-  return ctx.regime === 'modern_urban' ? width : Math.min(MAX_MAIN_STREET_W, width);
+  return ctx.theme.features.straight_streets ? width : Math.min(MAX_MAIN_STREET_W, width);
 };
 
 /** Connects the plaza to each gate along an avenue that bends with the ground. */
@@ -152,9 +150,9 @@ export const addGateAvenues = (
         'avenue',
         mainStreetWidth(ctx, gate),
         path,
-        avenueSurface(ctx),
+        avenue(ctx),
         {
-          allowStepped: CIVIL_REGIME_PROFILES[ctx.regime].allowStaircasesOnMainStreets,
+          allowStepped: ctx.theme.features.steps,
           startElev: ctx.baseElev,
           endElev: gate.y,
         },
@@ -180,7 +178,7 @@ const addPlazaArm = (ctx: StreetPlanCtx, gates: readonly GateAnchor[], dir: Xz):
   });
   if (!path) return;
   const id = `arm_${dir[0]}_${dir[1]}`;
-  pushStreet(ctx, id, path, 'avenue', AVENUE_W, avenueSurface(ctx), ctx.nodes[0]!);
+  pushStreet(ctx, id, path, 'avenue', AVENUE_W, avenue(ctx), ctx.nodes[0]!);
 };
 
 const chordLength = (ctx: StreetPlanCtx, from: Xz, dir: Xz): number => {

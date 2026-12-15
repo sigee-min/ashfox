@@ -382,7 +382,7 @@ structure hall {
   import "../models/props/urban_taxi.ashfox" as urban_taxi;
   look { preset = mylook.Dusk; fog_color = #123456; fog_density = 0.0007; }
   settlement metro {
-    at = (0, 0); radius = 14; palette = concrete_glass; dressing = low;
+    at = (0, 0); radius = 14; theme = CityTheme; palette = concrete_glass; dressing = low;
     buildings { hall as a { offset = (0, 0, 0); } }
   }`,
       'dusk_vale',
@@ -404,7 +404,7 @@ structure hall {
       fogDensity: 0.0007,
       ambientRgb: [0.82, 0.72, 0.62],
     };
-    assert.equal(product.worldState.atmosphereProfile, 'modern_urban');
+    assert.equal(product.worldState.urbanStageLighting, true);
     assert.equal(product.worldState.defaultStage, stage);
     assert.deepEqual(
       product.worldState.timeStages.find((s) => s.stage === stage),

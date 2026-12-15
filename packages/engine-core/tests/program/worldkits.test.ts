@@ -1,3 +1,4 @@
+import { testBridgeProfiles } from '../support/look';
 import { cell } from '../support/blocks';
 import assert from 'node:assert/strict';
 import { indexAuthoredCrossings, fitBridgeBends } from '../../src/compiler/world/bridgeColumns';
@@ -15,7 +16,7 @@ import {
   fillChunkColumnScratch,
 } from '../../src/export/targets/gltf/world/worldColumns';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
-import { WORLD_BRIDGE_STYLES, type WorldBridgeStyle } from '../../src/project/world/contract';
+const styles = ['arch', 'timber', 'girder', 'ford'] as const;
 import { WALLED_CITY_WORLD } from '../support/towns';
 import { compileTestWorld, testWorldTrees } from '../support/world';
 import { compileWithStdLook } from '../support/look';
@@ -36,7 +37,7 @@ for (const sign of [-1, 1]) {
     direction: [sign, 0],
     span: 16,
     width: 5,
-    style: 'arch',
+    profile: testBridgeProfiles.authored('test.ashfox', 'arch'),
     auto: false,
   };
   const crossing: ResolvedBridgePlan = {
@@ -62,7 +63,7 @@ for (const sign of [-1, 1]) {
   assert.deepEqual(plans[1]!.at, [0, 9 * sign]);
 }
 
-const straitSource = (style: WorldBridgeStyle, span: number): string => `ashfox 1
+const straitSource = (style: string, span: number): string => `ashfox 1
 world strait_kits {
   terrain { size = 64u; chunk_size = 32u; sea_level = 0; ocean_floor = -12; seed = 3; hydrology { rivers = 0; lakes = false; } }
   region west_shore { landform = continent; at = (-30, 0); radius = 20; elevation = 10; climate = temperate; blend = 4; }
@@ -71,7 +72,7 @@ world strait_kits {
   bridge strait_span { on = strait_road; at = (-3.2, 8.5); span = ${span}; width = 6; style = ${style}; }
 }`;
 
-const compileStrait = (style: WorldBridgeStyle, span: number): WorldProduct =>
+const compileStrait = (style: string, span: number): WorldProduct =>
   compileTestWorld(parseWorldSource(straitSource(style, span), `strait_${style}_${span}.ashfox`));
 
 const designOf = (stamp: WorldKitStamp): string => stamp.structure.split('.')[1] ?? '';
@@ -83,7 +84,7 @@ const assertBridgeKit = (b: WorldCompiledBridge, label: string): void => {
   const deckY = b.deckY!;
   const designs = new Set(kit.map(designOf));
   for (const s of kit) {
-    assert.ok(s.structure.startsWith(`bridge_${b.style}.`), `${label}: ${s.structure}`);
+    assert.ok(s.structure.startsWith(`bridge_${b.profile.kit}.`), `${label}: ${s.structure}`);
   }
   const deck = kit.filter((s) => designOf(s) === 'deck_slice');
   const span = Math.max(2, Math.round(b.span));
@@ -92,14 +93,14 @@ const assertBridgeKit = (b: WorldCompiledBridge, label: string): void => {
     deck.every((s) => s.position[1] === deckY - 1),
     `${label}: flat deck`,
   );
-  assert.equal(designs.has('railing'), b.style !== 'ford', `${label}: railings`);
-  assert.equal(designs.has('arch_haunch'), b.style === 'arch', `${label}: arch haunches`);
+  assert.equal(designs.has('railing'), b.profile.kit !== 'ford', `${label}: railings`);
+  assert.equal(designs.has('arch_haunch'), b.profile.kit === 'arch', `${label}: arch haunches`);
   assert.ok(designs.has('abutment'), `${label}: bank abutments`);
 };
 
 // 1. Every style across variable spans stamps only its own kit slices, one deck slice per cell.
-const deckCounts = new Map<WorldBridgeStyle, number[]>();
-for (const style of WORLD_BRIDGE_STYLES) {
+const deckCounts = new Map<string, number[]>();
+for (const style of styles) {
   for (const span of [22, 27, 32]) {
     const prod = compileStrait(style, span);
     assert.equal(prod.bridges.length, 1, `${style}:${span} compiles one bridge`);

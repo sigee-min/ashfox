@@ -8,7 +8,7 @@ const pair = { kind: 'vec2', unit: 'none' } as const;
 const base = { since: 1, kinds: ['module'] } as const;
 const example = (id: string, text: string) =>
   'ashfox 1 module grove { export design Sample : ' + id + ' { ' + text + ' } }';
-const habitat = 'biome = temperate_forest; weight = 1;';
+const habitat = 'biome = wooded; weight = 1;';
 const seed_offset = {
   type: { kind: 'number', unit: 'none', integer: true, min: -2147483648, max: 2147483647 },
   optional: true,
@@ -23,7 +23,7 @@ export const growthSchemas = {
   flora: {
     ...base,
     id: 'flora',
-    doc: 'Ground cover with a registered sprite.',
+    doc: 'Ground sprite',
     example: example('flora', 'tags = [wet]; form = cross; texture = plume;'),
     fields: {
       tags,
@@ -45,7 +45,7 @@ export const growthSchemas = {
   flora_share: {
     ...base,
     id: 'flora_share',
-    doc: 'Relative abundance.',
+    doc: 'Relative weight',
     example: example('flora_share', 'plant = Plume; weight = 1;'),
     fields: {
       plant: field({ kind: 'asset' }, 'Plant design.'),
@@ -55,7 +55,7 @@ export const growthSchemas = {
   flora_patch: {
     ...base,
     id: 'flora_patch',
-    doc: 'First matching habitat rule in declaration order.',
+    doc: 'First matching habitat',
     example: example(
       'flora_patch',
       'habitats = [yard]; density = 1; species = [{ plant = Plume; weight = 1; }];',
@@ -78,7 +78,7 @@ export const growthSchemas = {
   tree_habitat: {
     ...base,
     id: 'tree_habitat',
-    doc: 'Relative abundance in a biome.',
+    doc: 'Relative weight',
     example: example('tree_habitat', habitat),
     fields: {
       biome: field(tag, 'Biome identifier.'),
@@ -88,7 +88,7 @@ export const growthSchemas = {
   tree_species: {
     ...base,
     id: 'tree_species',
-    doc: 'Measured growth limits and authored branching designs for an imported tree.',
+    doc: 'Growth and form',
     example: example(
       'tree_species',
       'tags = [tree]; tier = forest; branches = [high]; height = (10,16); crown = (4,8); trunk = (1,4); clearance = 3; bark = arch_oak_log; block = oak_log; leaves = oak; habitats = [{ ' +
@@ -119,7 +119,7 @@ export const growthSchemas = {
   natural_family: {
     ...base,
     id: 'natural_family',
-    doc: 'Designs and collision class of an imported natural structure.',
+    doc: 'Collision group',
     example: example('natural_family', 'tags = [natural]; form = rock; variants = [stone];'),
     fields: {
       tags,

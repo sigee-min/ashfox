@@ -18,10 +18,11 @@ const vfx = virtualLibraryLogicalPath(ambientSpec);
 const water = virtualLibraryLogicalPath(waterSpec);
 const fixtures = standardPath(read, 'fixtures');
 const assets = [
+  standardPath(read, 'habitats'),
   fixtures,
   ...['dressing', 'flora', 'natural', 'trees'].map((ns) => standardPath(read, ns)),
 ];
-const paths = [audio, vfx, water, ...assets];
+const paths = [audio, vfx, water, standardPath(read, 'themes'), ...assets];
 const scope = createRecordScope(paths, read);
 const json = (value: unknown) => JSON.stringify(value);
 const standalone = () => {
@@ -38,11 +39,11 @@ const standalone = () => {
       .all('dressing_kit')
       .flatMap(({ value }) => Object.values(value.when?.tags ?? {}).flat());
     const sites = [[], ...[...new Set(tags)].map((tag) => [tag])];
-    const zones = [...kits].map(([zone, rules]) => [
-      zone,
-      rules.map(({ match, ...rule }) => ({ ...rule, matches: sites.map(match) })),
+    const selectors = [...kits].map(([id, { match, ...rule }]) => [
+      id,
+      { ...rule, matches: sites.map(match) },
     ]);
-    return { modulePath, ambient, zones };
+    return { modulePath, ambient, selectors };
   };
   assert.deepEqual(snapshot(effects), snapshot(resolveWorldAmbient(entry, read, scope)));
   const sound = resolveWorldAmbience(entry, read);

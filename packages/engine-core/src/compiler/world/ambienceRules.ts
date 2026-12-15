@@ -2,7 +2,7 @@ import type { RecordScope, RecordEntry } from '../../project/stdlib/records';
 import { failWorld } from '../../project/world/parseSpec';
 import { tagMatcher } from '../assets/tagQuery';
 import { presetLabel } from '../presetDesignName';
-import { WORLD_BIOME_IDS, CIVIL_REGIMES, type WorldProduct } from './contract';
+import { type WorldProduct } from './contract';
 
 import { AMBIENT_STAGE_BITS } from '../../../../library/sdk/spec/ambient';
 
@@ -14,8 +14,15 @@ const subjects = ['biome', 'settlement', 'weather'] as const;
 const targets = (scope: RecordScope, kind: Kind, rule: Rule) => {
   const query = rule.when[kind]!;
   const match = tagMatcher(query);
-  if (kind === 'biome') return WORLD_BIOME_IDS.filter((id) => match([id]));
-  if (kind === 'settlement') return CIVIL_REGIMES.filter((id) => match([id]));
+  if (kind === 'biome')
+    return scope.records
+      .all('biome')
+      .filter(({ id, value }) => match([id, ...(value.tags ?? [])]))
+      .map((row) => row.id);
+  if (kind === 'settlement')
+    return [...new Set(scope.records.all('settlement_theme').map((row) => row.value.tag))].filter(
+      (id) => match([id]),
+    );
   const weather = scope.records.all('weather_preset');
   const tags = new Map(weather.map(({ value }) => [value.label, value.tags]));
   if (!weather.length) for (const id of [...query.any, ...query.all]) tags.set(id, []);
@@ -85,8 +92,10 @@ export const unmatchedAmbienceRules = (
   world: WorldProduct,
 ) => {
   const present = {
-    biome: new Set<string>([...new Set(world.heightfield.biomes)].map((i) => WORLD_BIOME_IDS[i]!)),
-    settlement: new Set<string>(world.settlements.map((s) => s.regime ?? CIVIL_REGIMES[0])),
+    biome: new Set<string>(
+      [...new Set(world.heightfield.biomes)].map((i) => world.heightfield.biomeProfiles[i]!.id),
+    ),
+    settlement: new Set<string>(world.settlements.flatMap((s) => s.theme?.tag ?? [])),
     weather: new Set(
       world.worldState.weatherPresets.filter((w) => w.precipIntensity > 0).map((w) => w.preset),
     ),

@@ -9,6 +9,7 @@ import type { BlockId } from '../../../project/structure/block';
 export type BlockRecord = RecordEntry<'block'>;
 export type BlockCatalog = ReadonlyMap<BlockId, BlockRecord>;
 export type BuildingTraits = {
+  readonly activities?: readonly string[];
   readonly tags: readonly string[];
   readonly policy?: RecordEntry<'structure_audit'>['value'];
 };

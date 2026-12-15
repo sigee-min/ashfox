@@ -1,6 +1,6 @@
 import type { PlacementGeometry, PlacementPart } from './placementShape';
 import type { WorldXzBounds } from './spatialBins';
-import type { WorldCompiledPlacement, WorldPlacementFacing } from './contract';
+import type { WorldCompiledPlacement, WorldStructureRef, WorldPlacementFacing } from './contract';
 
 export type PlacementBox = Pick<WorldCompiledPlacement, 'position' | 'footprint'> & {
   readonly facingDeg: number;
@@ -218,3 +218,19 @@ export const placementPartBox = (
   footprint: part.footprint,
   facingDeg: pose.facingDeg,
 });
+
+export const distantBuilding = (p: WorldCompiledPlacement, ref?: WorldStructureRef) => {
+  const proxy = ref?.distantProxy;
+  const [x, z] = proxy?.offset ?? [0, 0];
+  const position = placementWorldPoint(p, [x, 0, z]);
+  const bounds = placementBounds({
+    position,
+    facingDeg: p.facingDeg,
+    footprint: proxy?.footprint ?? p.footprint,
+  });
+  return {
+    bounds,
+    topY: p.position[1] + (proxy?.height ?? ref?.size[1] ?? 10),
+    surface: proxy?.surface,
+  };
+};

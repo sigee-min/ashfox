@@ -98,9 +98,19 @@ Ashfox DSL은 모델·픽셀 스프라이트·사운드·VFX·구조물·월드�
 
 <!-- ashfox:schema:start -->
 
+### `activity_period`
+
+Activity hours
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `from` | `{"kind":"number","integer":true,"unit":"hour","min":0,"max":23}` | false | — | First active hour. |
+| `to` | `{"kind":"number","integer":true,"unit":"hour","min":0,"max":24}` | false | — | Exclusive end hour. |
+| `activity` | `{"kind":"tag"}` | false | — | Activity offered by the destination. |
+
 ### `ambience_layer`
 
-One imported ambient voice with spatial and temporal controls.
+Spatial sound
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -113,7 +123,7 @@ One imported ambient voice with spatial and temporal controls.
 
 ### `ambience_preset`
 
-Layers mixed for one world ambience preset.
+Layer mix
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -121,7 +131,7 @@ Layers mixed for one world ambience preset.
 
 ### `ambience_query`
 
-Match a set of environment tags.
+Environment tags
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -131,7 +141,7 @@ Match a set of environment tags.
 
 ### `ambience_rule`
 
-Attach one preset under a condition.
+Preset trigger
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -141,7 +151,7 @@ Attach one preset under a condition.
 
 ### `ambience_rules`
 
-Ordered environment rules.
+Rule priority
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -149,7 +159,7 @@ Ordered environment rules.
 
 ### `ambience_when`
 
-Select one kind of sound bed.
+Sound bed filter
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -159,7 +169,7 @@ Select one kind of sound bed.
 
 ### `ambient_effect`
 
-Ambient particle effect and its active time stages.
+Timed particles
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -189,9 +199,25 @@ Ambient particle effect and its active time stages.
 | `requires_radius` | `{"kind":"bool"}` | true | `false` | Use a point source with a radius. |
 | `attach_light` | `{"kind":"bool"}` | true | `false` | Use the light at the attachment. |
 
+### `animal`
+
+Herd distribution and movement
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `model` | `{"kind":"asset"}` | false | — | Animated model. |
+| `habitat` | `{"kind":"tag"}` | false | — | Yard class or crop. |
+| `feed` | `{"kind":"tag"}` | true | `"graze"` | Feeding animation clip. |
+| `scale` | `{"kind":"number","unit":"none","min":0.01,"max":100}` | true | `1` | Model scale. |
+| `herd` | `{"kind":"number","integer":true,"unit":"none","min":1,"max":256}` | false | — | Animals per group. |
+| `dwell` | `{"kind":"number","integer":true,"unit":"none","min":1,"max":256}` | false | — | Minimum feeding time in seconds. |
+| `speed` | `{"kind":"number","unit":"none","min":0.01,"max":50}` | false | — | Walking metres per second. |
+| `daylight` | `{"kind":"bool"}` | true | `false` | Active only during daylight. |
+| `share` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | `1` | Fraction of matching sites. |
+
 ### `arrangement`
 
-A group of assets placed together.
+Grouped assets
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -200,7 +226,7 @@ A group of assets placed together.
 
 ### `arrangement_anchor`
 
-Select the central furniture instance.
+Center furniture
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -208,7 +234,7 @@ Select the central furniture instance.
 
 ### `arrangement_item`
 
-Place furniture relative to the anchor.
+Relative placement
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -230,7 +256,7 @@ Match imported assets.
 
 ### `asset_ref`
 
-A named model or structure imported by a standard asset module.
+Imported asset
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -252,9 +278,45 @@ Placement facts declared on a model or structure.
 | `join` | `{"kind":"enum","values":["none","run","corner"]}` | true | `"none"` | Permitted joining mode. |
 | `activities` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | true | `[]` | Open activity tags. |
 
+### `biome`
+
+Terrain cover
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `yard` | `{"kind":"record","schema":"yard_band"}` | true | — | Include tree weights in yards within this elevation band. |
+| `tags` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | true | — | Biome traits. |
+| `strata` | `{"kind":"list","of":{"kind":"asset"},"minItems":1,"maxItems":2}` | true | — | Rock surfaces from shallow to deep. |
+| `flora` | `{"kind":"list","of":{"kind":"record","schema":"biome_flora"},"maxItems":64}` | true | — | Plant selections. |
+| `climate` | `{"kind":"record","schema":"biome_range"}` | true | — | Select land in this temperature and humidity range. |
+| `splat` | `{"kind":"enum","values":["rock","frozen","vegetated","sand"]}` | true | — | Terrain blend channel. |
+| `overlay` | `{"kind":"asset"}` | true | — | Shared priority rules. |
+| `surfaces` | `{"kind":"list","of":{"kind":"record","schema":"terrain_rule"},"minItems":1,"maxItems":64}` | false | — | End with an unconditional surface. |
+| `base` | `{"kind":"asset"}` | true | — | Coarse terrain surface. |
+| `slot` | `{"kind":"asset"}` | true | — | Variant atlas slot for the base material. |
+| `horizon` | `{"kind":"color"}` | false | — | Far terrain colour. |
+
+### `biome_flora`
+
+Dry ground cover
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `query` | `{"kind":"record","schema":"asset_query"}` | false | — | Plant tags. |
+| `density` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Coverage fraction. |
+
+### `biome_range`
+
+Inclusive climate bounds
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `temperature` | `{"kind":"vec2","unit":"none"}` | false | — | Temperature interval. |
+| `humidity` | `{"kind":"vec2","unit":"none"}` | false | — | Moisture interval. |
+
 ### `block`
 
-Structure block with a surface and optional Java Edition binding.
+Surface and Java ID
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -288,7 +350,7 @@ Structure block with a surface and optional Java Edition binding.
 
 ### `block_box`
 
-A prism in sixteenths of a block.
+Box in 1/16 blocks
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -300,9 +362,42 @@ A prism in sixteenths of a block.
 | `layer` | `{"kind":"enum","values":["opaque","cutout","emissive"]}` | true | — | Render pass. |
 | `skip_mask` | `{"kind":"number","unit":"none","integer":true,"min":0,"max":63}` | true | `0` | Hidden faces. |
 
+### `bridge_profile`
+
+Deck and supports
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `kit` | `{"kind":"asset"}` | false | — | Stamp kit for deck, rails and support pieces. |
+| `clearance` | `{"kind":"number","unit":"metre","min":0}` | false | — | Minimum crossing height above water. |
+| `rounding` | `{"kind":"number","unit":"metre","min":0}` | true | `0` | Allowance before rounding the deck height up. |
+| `thickness` | `{"kind":"number","unit":"metre","min":0.01}` | false | — | Deck collider thickness. |
+| `bed_support` | `{"kind":"bool"}` | true | `false` | Extend supports to the river bed. |
+| `supports` | `{"kind":"list","of":{"kind":"number","unit":"metre","min":0},"maxItems":32}` | false | — | Increasing span thresholds for adding a bay. |
+
+### `bridge_rule`
+
+Span match
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `profile` | `{"kind":"asset"}` | false | — | Crossing profile reference. |
+| `min_span` | `{"kind":"number","unit":"metre","min":0}` | true | — | Inclusive minimum span. |
+| `max_span` | `{"kind":"number","unit":"metre","min":0}` | true | — | Inclusive maximum span. |
+| `below_clearance` | `{"kind":"number","unit":"metre","min":0}` | true | — | Exclusive channel clearance limit. |
+
+### `bridge_rules`
+
+Crossing order
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `authored` | `{"kind":"asset"}` | true | — | Default for manually specified crossings. |
+| `automatic` | `{"kind":"list","of":{"kind":"record","schema":"bridge_rule"},"maxItems":64}` | false | — | First matching rule wins. End with an unconditional profile. |
+
 ### `building_site`
 
-Placement and lot preferences.
+Lot preferences
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -317,7 +412,7 @@ Placement and lot preferences.
 
 ### `building_sound`
 
-Attach a sound to matching buildings.
+Building audio
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -327,7 +422,7 @@ Attach a sound to matching buildings.
 
 ### `camera_preset`
 
-Resolved camera preset inputs.
+View settings
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -344,9 +439,55 @@ Resolved camera preset inputs.
 | `darken_ev_per_sec` | `{"kind":"number","unit":"ratio"}` | false | — | Darken ev per sec. |
 | `metering` | `{"kind":"enum","values":["center_weighted","average"]}` | false | — | Metering. |
 
+### `cave_profile`
+
+Vault and lights
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `primary` | `{"kind":"bool"}` | true | `false` | Use for caves without a profile. |
+| `height` | `{"kind":"number","unit":"metre","min":0.01}` | false | — | Default crown height. |
+| `height_range` | `{"kind":"vec2","unit":"metre"}` | true | — | Inclusive permitted crown heights for passages and branches. |
+| `radius_range` | `{"kind":"vec2","unit":"metre"}` | true | — | Inclusive permitted radii for passages and branches. |
+| `lining` | `{"kind":"asset"}` | false | — | Vault ceiling detail surface. |
+| `light_surface` | `{"kind":"asset"}` | false | — | Suspended light surface. |
+| `shape` | `{"kind":"enum","values":["bank","haunch","arch"]}` | false | — | Vault contour. |
+| `roughness` | `{"kind":"number","unit":"metre","min":0}` | true | `0` | Ceiling relief amplitude. |
+| `spring` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | `0.35` | Arch spring height fraction. |
+| `lighting` | `{"kind":"enum","values":["torch","lantern","crystal","strip","none"]}` | false | — | Default light source. |
+
+### `climate_profile`
+
+Terrain choices
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `label` | `{"kind":"tag"}` | false | — | Region climate name. |
+| `temperature` | `{"kind":"number","unit":"none"}` | false | — | Base temperature. |
+| `humidity` | `{"kind":"number","unit":"none"}` | false | — | Base humidity. |
+| `submerged` | `{"kind":"asset"}` | false | — | Submerged ground. |
+| `channel` | `{"kind":"asset"}` | false | — | River channels. |
+| `exposed` | `{"kind":"asset"}` | false | — | Exposed substrate. |
+| `shore` | `{"kind":"asset"}` | true | — | Low shoreline. |
+| `frozen_cover` | `{"kind":"asset"}` | true | — | Frozen high ground. |
+| `snow_line` | `{"kind":"vec2","unit":"none"}` | true | — | Normal and cold snow lines. |
+| `cover` | `{"kind":"list","of":{"kind":"record","schema":"climate_rule"},"minItems":1,"maxItems":64}` | false | — | Ordered choices ending with an unconditional biome. |
+
+### `climate_rule`
+
+First matching ground cover
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `biome` | `{"kind":"asset"}` | false | — | Biome reference. |
+| `temperature_below` | `{"kind":"number","unit":"none"}` | true | — | Exclusive upper temperature bound. |
+| `sediment_max` | `{"kind":"number","unit":"none"}` | true | — | Maximum sediment. |
+| `sediment_above` | `{"kind":"number","unit":"none"}` | true | — | Exclusive lower sediment bound. |
+| `fertility_above` | `{"kind":"number","unit":"none"}` | true | — | Exclusive lower moisture bound after sediment enrichment. |
+
 ### `dressing_budget`
 
-Placement limit per site.
+Site limits
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -354,7 +495,7 @@ Placement limit per site.
 
 ### `dressing_item`
 
-One fixture request within a measured zone.
+Fixture request
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -373,7 +514,7 @@ One fixture request within a measured zone.
 
 ### `dressing_kit`
 
-Items and budget for one dressing zone.
+Items and limits
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -385,7 +526,7 @@ Items and budget for one dressing zone.
 
 ### `dressing_theme`
 
-Ordered kit references for settlement dressing.
+Ordered kits
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -393,7 +534,7 @@ Ordered kit references for settlement dressing.
 
 ### `dressing_when`
 
-Filter sites by their tags and settlement tier.
+Site filters
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -402,7 +543,7 @@ Filter sites by their tags and settlement tier.
 
 ### `fixture_light`
 
-Local lamp head and light output in metres.
+Lamp origin in metres and output
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -416,7 +557,7 @@ Local lamp head and light output in metres.
 
 ### `fixture_stop`
 
-Resident activity at a prop.
+Prop activity
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -428,7 +569,7 @@ Resident activity at a prop.
 
 ### `flora`
 
-Ground cover with a registered sprite.
+Ground sprite
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -446,7 +587,7 @@ Ground cover with a registered sprite.
 
 ### `flora_patch`
 
-First matching habitat rule in declaration order.
+First matching habitat
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -461,7 +602,7 @@ First matching habitat rule in declaration order.
 
 ### `flora_share`
 
-Relative abundance.
+Relative weight
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -470,7 +611,7 @@ Relative abundance.
 
 ### `furniture_palette`
 
-Furniture and wall surfaces.
+Interior surfaces
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -487,7 +628,7 @@ Furniture and wall surfaces.
 
 ### `interior_mood`
 
-Indoor light palette, sunlight and contact shadows.
+Indoor lighting
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -502,7 +643,7 @@ Indoor light palette, sunlight and contact shadows.
 
 ### `leaf_texture`
 
-A stamped leaf mask and periodic cluster layout.
+Canopy mask
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -517,7 +658,7 @@ A stamped leaf mask and periodic cluster layout.
 
 ### `look_preset`
 
-Resolved look preset inputs.
+Look settings
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -559,7 +700,7 @@ Resolved look preset inputs.
 
 ### `natural_family`
 
-Designs and collision class of an imported natural structure.
+Collision group
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -570,7 +711,7 @@ Designs and collision class of an imported natural structure.
 
 ### `opening_style`
 
-Opening trim and window dressing.
+Window dressing
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -579,7 +720,7 @@ Opening trim and window dressing.
 
 ### `particle_layout`
 
-Emitter attachment sources, terrain regions and structures.
+Emitter anchors
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -593,9 +734,58 @@ Emitter attachment sources, terrain regions and structures.
 | `boosted` | `{"kind":"record","schema":"asset_query"}` | false | — | Building tag query. |
 | `rate` | `{"kind":"number","unit":"none","min":5e-324}` | false | — | Multiplier for increased smoke. |
 
+### `resident`
+
+Occupation, model and routes
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `model` | `{"kind":"asset"}` | false | — | Model reference. |
+| `speed` | `{"kind":"number","unit":"none","min":0.01,"max":50}` | true | `1.2` | Walking metres per second. |
+| `carry` | `{"kind":"enum","values":["none","night","dusk"]}` | true | `"none"` | Handheld light timing. |
+| `trade` | `{"kind":"tag"}` | true | — | Occupation. |
+| `tags` | `{"kind":"list","of":{"kind":"tag"},"maxItems":32}` | true | `[]` | Occupational tags. |
+| `schedule` | `{"kind":"list","of":{"kind":"record","schema":"activity_period"},"minItems":1,"maxItems":24}` | true | `[]` | Daily destinations. |
+| `yard` | `{"kind":"tag"}` | true | — | Home yard class. |
+| `route` | `{"kind":"enum","values":["household","patrol","commute"]}` | true | `"household"` | Daily route. |
+| `work` | `{"kind":"list","of":{"kind":"tag"},"maxItems":32}` | true | `[]` | Work fixtures in order. |
+| `fields` | `{"kind":"bool"}` | true | `false` | Visit nearby fields. |
+| `host` | `{"kind":"bool"}` | true | `false` | Stay at the gathering place. |
+| `share` | `{"kind":"number","unit":"none","min":0.000001,"max":1}` | true | `1` | Relative model weight. |
+
+### `road_edge`
+
+Road boundary
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `kind` | `{"kind":"enum","values":["none","curb","shoulder","gutter"]}` | false | — | Boundary shape. |
+| `height` | `{"kind":"number","unit":"metre","min":0}` | false | — | Rise at the boundary. |
+| `surface` | `{"kind":"asset"}` | true | — | Boundary surface. |
+
+### `road_lane`
+
+Cross-section strip
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `use` | `{"kind":"enum","values":["walk","drive","cycle","rail","median","verge"]}` | false | — | Permitted use. |
+| `width` | `{"kind":"number","unit":"metre","min":0.01,"max":64}` | false | — | Strip width. |
+| `surface` | `{"kind":"asset"}` | false | — | Surface design. |
+
+### `road_profile`
+
+Lanes from left to right
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `lanes` | `{"kind":"list","of":{"kind":"record","schema":"road_lane"},"minItems":1,"maxItems":32}` | false | — | Ordered strips. |
+| `edge` | `{"kind":"record","schema":"road_edge"}` | false | — | Outer boundary. |
+| `wear` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Surface wear fraction. |
+
 ### `room_finish`
 
-Surface selectors.
+Surface selectors
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -611,7 +801,7 @@ Surface selectors.
 
 ### `room_light`
 
-Room lighting targets.
+Lighting targets
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -620,7 +810,7 @@ Room lighting targets.
 
 ### `room_program`
 
-Room activities and finishes.
+Room activities
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -631,7 +821,7 @@ Room activities and finishes.
 
 ### `room_slot`
 
-Activity provided by matching furniture.
+Furniture use
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -650,9 +840,109 @@ Related search words for the exported term.
 | --- | --- | --- | --- | --- |
 | `groups` | `{"kind":"list","of":{"kind":"list","of":{"kind":"tag"},"maxItems":128},"maxItems":1024}` | false | — | Each group starts with the query followed by its related terms. |
 
+### `settlement_defaults`
+
+Plan selection
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `grid_palettes` | `{"kind":"list","of":{"kind":"enum","values":["timber_stone","masonry_slate","stucco_tile","concrete_glass","modular_alloy"]},"maxItems":32}` | false | — | Explicit palettes selecting the grid theme on any plan. |
+| `fortified_palettes` | `{"kind":"list","of":{"kind":"enum","values":["timber_stone","masonry_slate","stucco_tile","concrete_glass","modular_alloy"]},"maxItems":32}` | false | — | Palettes selecting the citadel theme when fortified. |
+| `compact` | `{"kind":"asset"}` | false | — | Small settlement. |
+| `general` | `{"kind":"asset"}` | false | — | General settlement. |
+| `fortified` | `{"kind":"asset"}` | false | — | Citadel plan. |
+| `grid` | `{"kind":"asset"}` | false | — | Open grid plan. |
+| `boulevard` | `{"kind":"asset"}` | false | — | Boulevard construction. |
+| `boulevards` | `{"kind":"list","of":{"kind":"enum","values":["cobble","dirt","stone","gravel","sand","asphalt","concrete","clay"]},"maxItems":32}` | false | — | Surfaces using the boulevard approach. |
+
+### `settlement_district`
+
+Radial zoning
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `id` | `{"kind":"tag"}` | false | — | Display name for lots in this district. |
+| `radius` | `{"kind":"vec2","unit":"none"}` | false | — | Inclusive distance range relative to the settlement radius. |
+| `buildings` | `{"kind":"record","schema":"asset_query"}` | false | — | Eligible structure tags. |
+| `height` | `{"kind":"vec2","unit":"none"}` | true | — | Inclusive height range in blocks. |
+
+### `settlement_features`
+
+Plan capabilities
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `sidewalks` | `{"kind":"bool"}` | true | `false` | Enable sidewalks. |
+| `steady_lights` | `{"kind":"bool"}` | true | `false` | Enable steady lights. |
+| `markings` | `{"kind":"bool"}` | true | `false` | Enable markings. |
+| `fixed_grade` | `{"kind":"bool"}` | true | `false` | Enable fixed grade. |
+| `straight_streets` | `{"kind":"bool"}` | true | `false` | Enable straight streets. |
+| `dense_sites` | `{"kind":"bool"}` | true | `false` | Enable dense sites. |
+| `skyline` | `{"kind":"bool"}` | true | `false` | Enable skyline. |
+| `paved_approaches` | `{"kind":"bool"}` | true | `false` | Enable paved approaches. |
+| `street_furniture` | `{"kind":"bool"}` | true | `false` | Enable street furniture. |
+| `terraces` | `{"kind":"bool"}` | true | `false` | Enable terraces. |
+| `gate_towers` | `{"kind":"bool"}` | true | `false` | Enable gate towers. |
+| `farmland` | `{"kind":"bool"}` | true | `false` | Enable farmland. |
+| `steps` | `{"kind":"bool"}` | true | `false` | Enable steps. |
+| `shoreline` | `{"kind":"bool"}` | true | `false` | Enable shoreline. |
+
+### `settlement_scale`
+
+Tier settings
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `hamlet` | `{"kind":"record","schema":"settlement_tier"}` | false | — | Scale and density at this tier. |
+| `village` | `{"kind":"record","schema":"settlement_tier"}` | false | — | Scale and density at this tier. |
+| `town` | `{"kind":"record","schema":"settlement_tier"}` | false | — | Scale and density at this tier. |
+| `walled_city` | `{"kind":"record","schema":"settlement_tier"}` | false | — | Scale and density at this tier. |
+| `metropolis` | `{"kind":"record","schema":"settlement_tier"}` | false | — | Scale and density at this tier. |
+
+### `settlement_theme`
+
+Planning inputs
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `tag` | `{"kind":"tag"}` | false | — | Dressing and ambience query tag. |
+| `palette` | `{"kind":"enum","values":["timber_stone","masonry_slate","stucco_tile","concrete_glass","modular_alloy"]}` | false | — | Default building palette. |
+| `vehicles` | `{"kind":"list","of":{"kind":"asset"},"maxItems":128}` | true | `[]` | Vehicle designs in lane order. |
+| `animals` | `{"kind":"list","of":{"kind":"asset"},"maxItems":128}` | true | `[]` | Animal designs in selection order. |
+| `population` | `{"kind":"list","of":{"kind":"asset"},"maxItems":128}` | true | `[]` | Resident designs in selection order. |
+| `crossings` | `{"kind":"asset"}` | false | — | Ordered automatic bridge rules. |
+| `windows` | `{"kind":"asset"}` | false | — | Window materials, grid and lighting. |
+| `scale` | `{"kind":"asset"}` | false | — | Settlement tier limits. |
+| `districts` | `{"kind":"list","of":{"kind":"record","schema":"settlement_district"},"maxItems":32}` | true | `[]` | Ordered districts for automatic buildings. |
+| `kit_set` | `{"kind":"asset"}` | true | — | Shared dressing theme. |
+| `dressing` | `{"kind":"list","of":{"kind":"asset"},"maxItems":256}` | true | `[]` | Additional dressing kits in placement order. |
+| `fortified` | `{"kind":"bool"}` | true | — | Override tier fortification. |
+| `road` | `{"kind":"asset"}` | false | — | Street profile. |
+| `avenue` | `{"kind":"asset"}` | true | — | Main street profile, defaulting to road. |
+| `avenue_min` | `{"kind":"number","unit":"metre","min":0}` | true | — | Select the avenue section by actual paved width instead of rank. |
+| `plaza` | `{"kind":"enum","values":["cobble","dirt","stone","gravel","sand","asphalt","concrete","clay"]}` | false | — | Plaza surface below pavers. |
+| `grade` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Maximum plot grade. |
+| `slope` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Maximum road slope. |
+| `features` | `{"kind":"record","schema":"settlement_features"}` | false | — | Enabled capabilities. |
+| `plaza_trees` | `{"kind":"record","schema":"tree_density"}` | false | — | Counts and target canopy coverage. |
+| `alley_trees` | `{"kind":"record","schema":"tree_density"}` | false | — | Counts and target canopy coverage. |
+| `yard_trees` | `{"kind":"record","schema":"tree_density"}` | false | — | Counts and target canopy coverage. |
+
+### `settlement_tier`
+
+Growth limits
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `branches` | `{"kind":"number","integer":true,"unit":"none","min":0,"max":256}` | false | — | Side lanes. |
+| `infill` | `{"kind":"number","integer":true,"unit":"none","min":0,"max":256}` | false | — | Additional houses. |
+| `gap` | `{"kind":"number","integer":true,"unit":"none","min":0,"max":256}` | false | — | Open frontage in metres. |
+| `fields` | `{"kind":"number","integer":true,"unit":"none","min":0,"max":256}` | false | — | Maximum agricultural plots. |
+| `fortified` | `{"kind":"bool"}` | false | — | Enclose this tier by default. |
+
 ### `sound_layout`
 
-Sound attachment sources and settlement geometry.
+Audio anchors
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -666,16 +956,16 @@ Sound attachment sources and settlement geometry.
 
 ### `stamp_kit`
 
-Named pieces for a bridge style or fortification.
+Bridge or fort
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
-| `style` | `{"kind":"enum","values":["arch","timber","girder","ford","fort"]}` | false | — | Civil layout. |
+| `style` | `{"kind":"tag"}` | false | — | Civil layout. |
 | `slots` | `{"kind":"list","of":{"kind":"record","schema":"stamp_slot"},"maxItems":9}` | false | — | Structure pieces. |
 
 ### `stamp_slot`
 
-Structure piece and repetition within a measured span or fort.
+Repeated piece
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -686,7 +976,7 @@ Structure piece and repetition within a measured span or fort.
 
 ### `structure_audit`
 
-Select audit and village behavior by building traits.
+Building checks
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -701,7 +991,7 @@ Select audit and village behavior by building traits.
 
 ### `structure_style`
 
-Architecture, materials and default interior treatment.
+Design defaults
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -736,7 +1026,7 @@ Architecture, materials and default interior treatment.
 
 ### `surface`
 
-A named world material and its texture and contact properties.
+World material
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -758,6 +1048,7 @@ A named world material and its texture and contact properties.
 | `material` | `{"kind":"enum","values":["stone","brick","cobble","plaster","wood","metal","glass","ceramic_tile","soil","foliage"]}` | true | `"stone"` | Optical class. |
 | `variation` | `{"kind":"enum","values":["rot4","mirror","offset","none"]}` | true | `"none"` | Per-face variation. |
 | `connect` | `{"kind":"number","unit":"none","min":0,"max":5,"integer":true}` | true | `0` | Connected edge class. |
+| `strata` | `{"kind":"list","of":{"kind":"tag"},"maxItems":2}` | true | — | Shallow and deep layers under this cap. A single tile fills both depths. |
 | `side` | `{"kind":"tag"}` | true | — | Surface on vertical faces. |
 | `opaque` | `{"kind":"tag"}` | true | — | Opaque replacement on full voxel faces. |
 | `pane_lod` | `{"kind":"tag"}` | true | — | Treat as glazing and use this surface at coarse resolution. |
@@ -785,7 +1076,7 @@ Surface behaviour independent of texture array order.
 
 ### `surface_texture`
 
-Seamless height, albedo and roughness recipe.
+Seamless maps
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -798,9 +1089,60 @@ Seamless height, albedo and roughness recipe.
 | `relief` | `{"kind":"number","unit":"none","min":0.0001,"max":0.05,"integer":false}` | true | `0.02` | Relief in metres. |
 | `metallic` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | true | `0` | Metal fraction. |
 
+### `terrain_catalog`
+
+Grid order, then remaining IDs sorted
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `biomes` | `{"kind":"list","of":{"kind":"asset"},"minItems":1,"maxItems":256}` | false | — | Biome grid order. |
+| `climates` | `{"kind":"list","of":{"kind":"asset"},"minItems":1,"maxItems":256}` | false | — | Climate grid order. |
+| `primary` | `{"kind":"asset"}` | false | — | Default region climate. |
+
+### `terrain_condition`
+
+Match all ranges
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `altitude_above` | `{"kind":"number","unit":"none"}` | true | — | Height above sea level strictly above this threshold. |
+| `altitude_below` | `{"kind":"number","unit":"none"}` | true | — | Height above sea level strictly below this threshold. |
+| `altitude_max` | `{"kind":"number","unit":"none"}` | true | — | Height above sea level at most this threshold. |
+| `detail_above` | `{"kind":"number","unit":"none"}` | true | — | Fine noise strictly above this threshold. |
+| `noise_above` | `{"kind":"number","unit":"none"}` | true | — | Broad noise strictly above this threshold. |
+| `noise_below` | `{"kind":"number","unit":"none"}` | true | — | Broad noise strictly below this threshold. |
+| `normal_below` | `{"kind":"number","unit":"none"}` | true | — | Vertical component of the surface normal strictly below this threshold. |
+| `normal_min` | `{"kind":"number","unit":"none"}` | true | — | Vertical component of the surface normal at least this threshold. |
+| `river_min` | `{"kind":"number","unit":"none"}` | true | — | River influence at least this threshold. |
+| `strata_above` | `{"kind":"number","unit":"none"}` | true | — | Rock band signal strictly above this threshold. |
+| `strata_below` | `{"kind":"number","unit":"none"}` | true | — | Rock band signal strictly below this threshold. |
+| `slope` | `{"kind":"vec2","unit":"degree"}` | true | — | Slope in degrees. |
+| `height` | `{"kind":"vec2","unit":"metre"}` | true | — | Height above sea level. |
+| `moisture` | `{"kind":"vec2","unit":"none"}` | true | — | Soil moisture. |
+| `distance_to_water` | `{"kind":"vec2","unit":"metre"}` | true | — | Distance to a wet cell. |
+| `noise` | `{"kind":"vec2","unit":"none"}` | true | — | Broad terrain noise. |
+
+### `terrain_overlay`
+
+Shared rules
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `river` | `{"kind":"vec2","unit":"none"}` | false | — | Open interval of river influence for the overlay. |
+| `surfaces` | `{"kind":"list","of":{"kind":"record","schema":"terrain_rule"},"minItems":1,"maxItems":64}` | false | — | Rules evaluated first. |
+
+### `terrain_rule`
+
+First match wins
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `surface` | `{"kind":"asset"}` | false | — | Surface reference. |
+| `when` | `{"kind":"record","schema":"terrain_condition"}` | true | — | Selection ranges. |
+
 ### `texture_layer`
 
-One periodic height operation.
+Height operation
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -815,16 +1157,25 @@ One periodic height operation.
 
 ### `texture_roughness`
 
-Linear roughness response to normalized height.
+Height response
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
 | `base` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | false | — | Roughness at zero elevation. |
 | `from_height` | `{"kind":"number","unit":"none","min":-1,"max":1,"integer":false}` | true | `0` | Change across the height interval. |
 
+### `tree_density`
+
+Tree counts
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `counts` | `{"kind":"vec2","unit":"none"}` | false | — | Minimum and maximum trees. |
+| `coverage` | `{"kind":"vec2","unit":"none"}` | false | — | Fraction of space covered by canopy. |
+
 ### `tree_habitat`
 
-Relative abundance in a biome.
+Relative weight
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -833,7 +1184,7 @@ Relative abundance in a biome.
 
 ### `tree_species`
 
-Measured growth limits and authored branching designs for an imported tree.
+Growth and form
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -852,7 +1203,7 @@ Measured growth limits and authored branching designs for an imported tree.
 
 ### `trim_accent`
 
-Facade trim accent.
+Facade detail
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -865,7 +1216,7 @@ Facade trim accent.
 
 ### `trim_canopy`
 
-Facade trim canopy.
+Eave treatment
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -879,7 +1230,7 @@ Facade trim canopy.
 
 ### `trim_crown`
 
-Facade trim crown.
+Roofline
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -894,7 +1245,7 @@ Facade trim crown.
 
 ### `trim_frame`
 
-Facade trim frame.
+Facade frame
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -912,7 +1263,7 @@ Facade trim frame.
 
 ### `trim_opening`
 
-Facade trim opening.
+Window border
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -935,7 +1286,7 @@ Facade trim opening.
 
 ### `trim_plinth`
 
-Facade trim plinth.
+Wall base
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -949,7 +1300,7 @@ Facade trim plinth.
 
 ### `trim_profile`
 
-Facade trim profile.
+Facade details
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -973,9 +1324,23 @@ Facade trim profile.
 | `crown` | `{"kind":"record","schema":"trim_crown"}` | false | — | Facade crown. |
 | `details` | `{"kind":"record","schema":"trim_accent"}` | false | — | Facade accent. |
 
+### `vehicle`
+
+Model and lane movement
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `model` | `{"kind":"asset"}` | false | — | Model reference. |
+| `kind` | `{"kind":"tag"}` | false | — | Vehicle class. |
+| `lane` | `{"kind":"tag"}` | false | — | Permitted road strip use. |
+| `speed` | `{"kind":"number","unit":"none","min":0.01,"max":100}` | false | — | Metres per second. |
+| `increment` | `{"kind":"number","unit":"none","min":0,"max":10}` | true | `0` | Speed step across three successive lanes. |
+| `colors` | `{"kind":"list","of":{"kind":"color"},"maxItems":64}` | false | — | Paint cycle. |
+| `share` | `{"kind":"number","integer":true,"unit":"none","min":1,"max":256}` | true | `1` | Consecutive slots in the lane cycle. |
+
 ### `vfx_palette`
 
-An effect palette with four opaque colour stops.
+Four color stops
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -986,7 +1351,7 @@ An effect palette with four opaque colour stops.
 
 ### `vignette`
 
-Surface arrangement with a station anchor at its center.
+Station setting
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -996,7 +1361,7 @@ Surface arrangement with a station anchor at its center.
 
 ### `vignette_audio`
 
-Sound at a station.
+Station sound
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1006,7 +1371,7 @@ Sound at a station.
 
 ### `vignette_part`
 
-A local detail in sixteenths of a block. Choose one surface or palette role.
+Local detail
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1021,7 +1386,7 @@ A local detail in sixteenths of a block. Choose one surface or palette role.
 
 ### `wall_decor`
 
-Wall fixtures and focal ornaments.
+Wall fixtures
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1034,7 +1399,7 @@ Wall fixtures and focal ornaments.
 
 ### `water_preset`
 
-Resolved water preset inputs.
+Water settings
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1067,7 +1432,7 @@ Resolved water preset inputs.
 
 ### `weather_preset`
 
-Weather and precipitation response for matching climates.
+Climate response
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1083,9 +1448,31 @@ Weather and precipitation response for matching climates.
 | `effect` | `{"kind":"tag"}` | true | — | Precipitation effect. |
 | `impact` | `{"kind":"tag"}` | true | — | Impact effect. |
 
+### `window_light`
+
+Weighted window colour
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `tone` | `{"kind":"enum","values":["amber","warm","cool","cyan"]}` | false | — | Emissive colour. |
+| `weight` | `{"kind":"number","unit":"none","min":1,"max":100,"integer":true}` | false | — | Relative share among lit openings. |
+
+### `window_style`
+
+Glazing and occupancy
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `grid` | `{"kind":"vec2","unit":"none"}` | false | — | Pane columns and rows, each between 1 and 16. |
+| `frame` | `{"kind":"tag"}` | false | — | Frame surface. |
+| `glass` | `{"kind":"enum","values":["source","glass","stained_glass"]}` | false | — | Glazing surface or source block. |
+| `lit_share` | `{"kind":"list","of":{"kind":"number","unit":"none","min":0,"max":1},"minItems":1,"maxItems":24}` | false | — | Uniform lit fraction or hourly fractions from midnight. |
+| `ground` | `{"kind":"list","of":{"kind":"record","schema":"window_light"},"minItems":1,"maxItems":16}` | false | — | Ground floor light colours. |
+| `upper` | `{"kind":"list","of":{"kind":"record","schema":"window_light"},"minItems":1,"maxItems":16}` | false | — | Upper floor light colours. |
+
 ### `world_fixture`
 
-Dressing role and spacing, independent of mesh contact geometry.
+Placement rules
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1103,5 +1490,14 @@ Dressing role and spacing, independent of mesh contact geometry.
 | `glow` | `{"kind":"bool"}` | true | `false` | Emits local glow. |
 | `light` | `{"kind":"record","schema":"fixture_light"}` | true | — | Point light. |
 | `stop` | `{"kind":"record","schema":"fixture_stop"}` | true | — | Resident stop. |
+
+### `yard_band`
+
+Yard planting elevations
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `min` | `{"kind":"number","unit":"none"}` | true | — | Inclusive lower bound. |
+| `below` | `{"kind":"number","unit":"none"}` | true | — | Exclusive upper bound. |
 
 <!-- ashfox:schema:end -->

@@ -13,7 +13,7 @@ import { dressModernUrban } from '../../src/compiler/world/dressing/modernDress'
 import { mountUtilityWireSpan } from '../../src/compiler/world/dressing/overhead';
 
 import { placeProp, tryMountProp } from '../../src/compiler/world/village/propSite';
-import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/village/regime';
+import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/roadSurface';
 import type { GltfMesh, GltfNode } from '../../src/export/targets/gltf/contract';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import { collectStandingProps } from '../../src/export/targets/gltf/world/worldScatterBatch';

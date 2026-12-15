@@ -10,7 +10,7 @@ export const surface = {
   id: 'surface',
   kinds: ['module', 'world'],
   since: 1,
-  doc: 'A named world material and its texture and contact properties.',
+  doc: 'World material',
   example:
     'ashfox 1 module example { export design Basalt : surface { tags = [rock, dark]; texture = textures.basalt; roughness = 0.9; metallic = 0; emissive = 0; height = 0.4; variants = 4; tiling = world; flags = { wet = true; snow = true; triplanar = true; }; } }',
   fields: {
@@ -111,6 +111,11 @@ export const surface = {
       optional: true,
       default: 0,
       doc: 'Connected edge class.',
+    },
+    strata: {
+      type: { kind: 'list', of: tag, maxItems: 2 },
+      optional: true,
+      doc: 'Shallow and deep layers under this cap. A single tile fills both depths.',
     },
     side: { type: tag, optional: true, doc: 'Surface on vertical faces.' },
     opaque: { type: tag, optional: true, doc: 'Opaque replacement on full voxel faces.' },

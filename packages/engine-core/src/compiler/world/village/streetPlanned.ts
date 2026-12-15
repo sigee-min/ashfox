@@ -1,10 +1,10 @@
 import { isPointDryAndInBounds, type GateAnchor, type StreetNode, type Xz } from './contract';
-import { CIVIL_REGIME_PROFILES, surfaceIndexOf } from './regime';
+import { surfaceIndexOf } from '../roadSurface';
 import { clampPt, makeNode, makeStreetEdge } from './streetContext';
 import {
   addGateAvenues,
   addJunction,
-  avenueSurface,
+  avenue,
   laneSurface,
   RING_CORNER,
   RING_SIDES,
@@ -40,12 +40,11 @@ const connectGrid = (
 ): void => {
   if (!b || !isSegmentDry(ctx.env, a.pos, b.pos)) return;
   const rank = main ? 'avenue' : 'secondary';
-  const [wide, narrow] = ctx.regime === 'modern_urban' ? [6, 4.5] : [5.5, 4];
-  const width = main ? wide : narrow;
-  const surface = main ? avenueSurface(ctx) : laneSurface(ctx);
+  const width = main ? ctx.theme.avenue.width : ctx.theme.road.width;
+  const surface = main ? avenue(ctx) : laneSurface(ctx);
   ctx.edges.push(
     makeStreetEdge(ctx.env, id, a.id, b.id, rank, width, [a.pos, b.pos], surface, {
-      allowStepped: CIVIL_REGIME_PROFILES[ctx.regime].allowStaircasesOnMainStreets,
+      allowStepped: ctx.theme.features.steps,
       startElev: a.elevation,
       endElev: b.elevation,
     }),

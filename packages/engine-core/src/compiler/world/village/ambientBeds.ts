@@ -6,7 +6,7 @@ import {
 } from '../../../../../../packages/library/sdk/spec/ambience';
 import type { Vec3 } from '../../../model/identity';
 import type { ResolvedWorldAmbience } from '../ambienceDesign';
-import { WORLD_BIOME_IDS, type WorldCompiledSettlement, type WorldHeightfield } from '../contract';
+import { type WorldCompiledSettlement, type WorldHeightfield } from '../contract';
 import type { WorldWeatherPresetSpec } from '../contractWorldEnv';
 import { worldChunkOrigin, worldGridIndex } from '../walkability';
 import { environment } from '../weather';
@@ -89,7 +89,7 @@ const sampleChunkAudioBiomes = (
     for (let ix = 0; ix < SAMPLES_PER_AXIS; ix += 1) {
       const wx = x0 + (ix + 0.5) * step;
       const idx = row + worldGridIndex(hf, wx, origin);
-      const biome = WORLD_BIOME_IDS[hf.biomes[idx]!]!;
+      const biome = hf.biomeProfiles[hf.biomes[idx]!]!.id;
       const h = hf.heights[idx]!;
       if (ambience.biomeRules[biome]) addBoundsPoint(drafts, biome, wx, h, wz);
       if (hasHighland && h >= hf.seaLevel + HIGHLAND_DELTA_M) {
@@ -184,9 +184,9 @@ const emitOneSettlementBeds = (
   enclosures: EnclosureIndex,
   out: WorldAmbienceBed[],
 ): void => {
-  const regime = s.regime ?? 'rural';
+  const tag = s.theme?.tag ?? '';
   const v = s.village;
-  const isModern = ambience.layout.broad.includes(regime);
+  const isModern = ambience.layout.broad.some((candidate) => candidate === tag);
   const hasPlaza = Boolean(v?.props.some((p) => ambience.layout.plazas.includes(p.kind)));
   const [cx, cz] = v ? v.plazaCenter : s.at;
   const y0 = v ? v.plazaElevation : s.padElevation;
@@ -203,7 +203,7 @@ const emitOneSettlementBeds = (
       out,
     );
   }
-  const entries = ambience.settlementKindRules[regime] ?? [];
+  const entries = ambience.settlementKindRules[tag] ?? [];
   if (entries.length === 0 || (!isModern && !hasPlaza)) return;
   const r = isModern ? Math.max(12, s.radius * 0.75) : Math.max(8, (v?.plazaRadius ?? 6) + 10);
   emitSquareAreaBeds(

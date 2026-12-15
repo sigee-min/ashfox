@@ -15,6 +15,7 @@ const sources = new Map(
     'std/world/flora/plants',
     'std/world/tree/species',
     'std/world/natural/families',
+    'std/world/biome/terrain',
   ].map((id) => [virtualLibraryLogicalPath(id), loadStdLibsCached().get(id)!]),
 );
 export const dressingSource = (path: string) => sources.get(path);

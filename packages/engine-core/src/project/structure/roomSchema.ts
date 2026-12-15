@@ -44,7 +44,7 @@ export const roomSchemas = {
   structure_style: {
     ...base,
     id: 'structure_style',
-    doc: 'Architecture, materials and default interior treatment.',
+    doc: 'Design defaults',
     example: example(
       'structure_style',
       'architecture = example; trim_profile = example; floor_pattern = plank; baseboard = trim; wainscot = paneled; molding = timber_cornice; ceiling = open_truss; primary_floor = birch_planks; alternate_floor = spruce_planks; edge_tile = timber_trim; wall_tile = birch_planks; plinth_tile = stone_bricks; ceiling_tile = birch_planks; timber = spruce_planks; truss = a_frame; mood = minimal_bright; organic = 0.25; furnishings = { wood = birch_planks; dark_wood = oak_planks; trim = plaster_white; metal = iron_flue; stone = stone_bricks; fabric = carpet_blue; highlight_tile = plaster_cream; art = carpet_red; utility_tag = wall_shelf; display_tile = terracotta; };',
@@ -95,7 +95,7 @@ export const roomSchemas = {
   vignette_audio: {
     ...base,
     id: 'vignette_audio',
-    doc: 'Sound at a station.',
+    doc: 'Station sound',
     example: example('vignette_audio', 'cue = clock_tick; radius = 6; gain_db = -15;'),
     fields: {
       cue: mechanism(
@@ -113,7 +113,7 @@ export const roomSchemas = {
   interior_mood: {
     ...base,
     id: 'interior_mood',
-    doc: 'Indoor light palette, sunlight and contact shadows.',
+    doc: 'Indoor lighting',
     example: example(
       'interior_mood',
       'fixture_tint = #ffaa77; strip = #ffffff; fire_tint = #ff8800; ember_core = #ffdd00; sun_dir = (0.3,-0.7,0.5); intensity = 0.4; shaft_length_b = 6; contact_ao = 0.4;',
@@ -136,7 +136,7 @@ export const roomSchemas = {
   furniture_palette: {
     ...base,
     id: 'furniture_palette',
-    doc: 'Furniture and wall surfaces.',
+    doc: 'Interior surfaces',
     example: example(
       'furniture_palette',
       'wood = birch_planks; dark_wood = oak_planks; trim = plaster_white; metal = iron_flue; stone = stone_bricks; fabric = carpet_blue; highlight_tile = plaster_cream; art = carpet_red; utility_tag = wall_shelf; display_tile = terracotta;',
@@ -157,7 +157,7 @@ export const roomSchemas = {
   building_site: {
     ...base,
     id: 'building_site',
-    doc: 'Placement and lot preferences.',
+    doc: 'Lot preferences',
     example: example(
       'building_site',
       'districts = []; side_yard_m = 1; back_yard_m = 1; setback_m = 1; yard = none;',
@@ -195,7 +195,7 @@ export const roomSchemas = {
   structure_audit: {
     ...base,
     id: 'structure_audit',
-    doc: 'Select audit and village behavior by building traits.',
+    doc: 'Building checks',
     example: example(
       'structure_audit',
       'query = { all = [spire]; }; site = { districts = []; side_yard_m = 1; back_yard_m = 1; setback_m = 1; yard = none; };',
@@ -228,7 +228,7 @@ export const roomSchemas = {
   vignette_part: {
     ...base,
     id: 'vignette_part',
-    doc: 'A local detail in sixteenths of a block. Choose one surface or palette role.',
+    doc: 'Local detail',
     example: example('vignette_part', 'name = page; from = (1,0,2); to = (4,1,6); role = fabric;'),
     fields: {
       name: { type: tag, optional: false, doc: 'Detail name.' },
@@ -247,7 +247,7 @@ export const roomSchemas = {
   vignette: {
     ...base,
     id: 'vignette',
-    doc: 'Surface arrangement with a station anchor at its center.',
+    doc: 'Station setting',
     example: example(
       'vignette',
       'parts = [{name = board; from = (2,0,3); to = (12,1,10); role = wood;}];',
@@ -269,14 +269,14 @@ export const roomSchemas = {
   arrangement_anchor: {
     ...base,
     id: 'arrangement_anchor',
-    doc: 'Select the central furniture instance.',
+    doc: 'Center furniture',
     example: example('arrangement_anchor', 'query = { all = [table]; };'),
     fields: { query: selection.query },
   },
   arrangement_item: {
     ...base,
     id: 'arrangement_item',
-    doc: 'Place furniture relative to the anchor.',
+    doc: 'Relative placement',
     example: example('arrangement_item', 'query = { all = [cup]; }; at = on_top;'),
     fields: {
       ...selection,
@@ -297,7 +297,7 @@ export const roomSchemas = {
   arrangement: {
     ...base,
     id: 'arrangement',
-    doc: 'A group of assets placed together.',
+    doc: 'Grouped assets',
     example: example('arrangement', 'anchor = { query = { all = [table]; }; }; items = [];'),
     fields: {
       anchor: {
@@ -315,7 +315,7 @@ export const roomSchemas = {
   room_slot: {
     ...base,
     id: 'room_slot',
-    doc: 'Activity provided by matching furniture.',
+    doc: 'Furniture use',
     example: example('room_slot', 'activity = sit; query = { all = [seat]; };'),
     fields: {
       activity: { type: tag, optional: false, doc: 'Activity tag.' },
@@ -332,7 +332,7 @@ export const roomSchemas = {
   opening_style: {
     ...base,
     id: 'opening_style',
-    doc: 'Opening trim and window dressing.',
+    doc: 'Window dressing',
     example: example('opening_style', 'sill_detail = true;'),
     fields: {
       plinth_trim: flag('Use the plinth surface for opening trim.'),
@@ -342,7 +342,7 @@ export const roomSchemas = {
   wall_decor: {
     ...base,
     id: 'wall_decor',
-    doc: 'Wall fixtures and focal ornaments.',
+    doc: 'Wall fixtures',
     example: example('wall_decor', 'wall_hooks = true;'),
     fields: {
       bellows: flag('Fit bellows and a fuel bunker in the hearth recess.'),
@@ -356,7 +356,7 @@ export const roomSchemas = {
   room_finish: {
     ...base,
     id: 'room_finish',
-    doc: 'Surface selectors.',
+    doc: 'Surface selectors',
     example: example('room_finish', 'floor = plank;'),
     fields: {
       floor: { type: tag, optional: true, doc: 'Floor surface tag.' },
@@ -373,7 +373,7 @@ export const roomSchemas = {
   room_light: {
     ...base,
     id: 'room_light',
-    doc: 'Room lighting targets.',
+    doc: 'Lighting targets',
     example: example('room_light', 'level = 120; warmth = 0.7;'),
     fields: {
       level: {
@@ -387,7 +387,7 @@ export const roomSchemas = {
   room_program: {
     ...base,
     id: 'room_program',
-    doc: 'Room activities and finishes.',
+    doc: 'Room activities',
     example: example('room_program', 'tags = [public]; slots = [];'),
     fields: {
       tags: { ...tagQueryFields.all, doc: 'Room tags.' },

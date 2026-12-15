@@ -1,10 +1,7 @@
+import { testBiomes } from '../support/look';
 import { testLayer } from '../support/atlas';
 import assert from 'node:assert/strict';
-import {
-  WORLD_BIOME_IDS,
-  type WorldProduct,
-  type WorldZ3VoxelBlock,
-} from '../../src/compiler/world/contract';
+import { type WorldProduct, type WorldZ3VoxelBlock } from '../../src/compiler/world/contract';
 
 import type { TerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
 import {
@@ -33,7 +30,7 @@ const makeWorld = (step: number, mixed: boolean): WorldProduct => {
   const heightfield = {
     ...world.heightfield,
     heights: new Float32Array(count).fill(3),
-    biomes: new Uint8Array(count).fill(WORLD_BIOME_IDS.indexOf('tropical_rainforest')),
+    biomes: new Uint8Array(count).fill(testBiomes.indexOf('tropical_rainforest')),
     roadMask: new Float32Array(count),
     roadSurface: new Uint8Array(count),
     riverMask: new Float32Array(count),
@@ -48,7 +45,7 @@ const makeWorld = (step: number, mixed: boolean): WorldProduct => {
         heightfield.cavePortalMask[portal] = 1;
         heightfield.cavePortalMask[skylight] = 2;
         heightfield.riverMask[portal] = 0.2;
-        heightfield.biomes[skylight] = WORLD_BIOME_IDS.indexOf('snow_peak');
+        heightfield.biomes[skylight] = testBiomes.indexOf('snow_peak');
       } else if (mixed) {
         heightfield.roadMask[portal] = 1;
         heightfield.roadMask[skylight] = 1;

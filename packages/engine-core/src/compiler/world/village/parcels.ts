@@ -1,3 +1,4 @@
+import { districtRoles } from '../../../../../library/sdk/language/world';
 import { boxHitsStreet } from './siteClearance';
 import { parcelBox } from './localSites';
 import type { WorldCompiledParcel } from '../contract';
@@ -11,7 +12,7 @@ import {
 } from './contract';
 import { districtAt, districtName } from './districts';
 import { DISTRICT_PARCEL_KIND } from './profiles';
-import { CIVIL_REGIME_PROFILES } from './regime';
+
 import { siteProfile } from './roles';
 import { siteBoxAt, type BuildingRequest, type SiteBox, type SitePlanCtx } from './siteCheck';
 
@@ -71,7 +72,7 @@ export const siteOnFrontage = (
   const off =
     st.edge.width * 0.5 +
     1 +
-    siteProfile(req.building, ctx.zoning.regime).setback_m +
+    siteProfile(req.building, ctx.zoning.theme).setback_m +
     jog +
     req.footprint[1] * 0.5;
   return siteBoxAt(
@@ -101,7 +102,7 @@ type LotShape = ReturnType<typeof lotShape>;
 
 /** Largest yard the neighbours and streets leave room for; the footprint alone always fits. */
 const fitLotShape = (ctx: SitePlanCtx, site: SiteBox): LotShape => {
-  const prof = siteProfile(site.building, ctx.zoning.regime);
+  const prof = siteProfile(site.building, ctx.zoning.theme);
   const isFree = (shape: LotShape): boolean => {
     const box = parcelBox(shape);
     return !ctx.local.hitsParcel(box) && !boxHitsStreet(box, ctx.edges, 0);
@@ -138,11 +139,11 @@ const lotElevation = (
     shape.depth,
   ]);
   const rise = Math.round(ground.meanH) - ctx.plazaElevation;
-  if (ctx.regime === 'castle_citadel') {
+  if (ctx.theme?.features.terraces) {
     const step =
-      district === 'citadel_acropolis'
+      district === districtRoles.high
         ? 8
-        : district === 'civic_plaza'
+        : district === districtRoles.plaza
           ? 4
           : Math.max(0, Math.min(4, rise));
     return clampAboveNeighborWater(ctx.env, idx, ctx.plazaElevation + step);
@@ -153,10 +154,7 @@ const lotElevation = (
     Math.min(frontElev + 2, Math.round(Math.max(ctx.env.seaLevel + 2, ctx.gradeAt(shape.center)))),
   );
   const distPlaza = Math.hypot(cx - ctx.plazaCenter[0], cz - ctx.plazaCenter[1]);
-  const maxDelta = Math.max(
-    1,
-    Math.round(distPlaza * CIVIL_REGIME_PROFILES[ctx.regime].maxGradeSlope),
-  );
+  const maxDelta = Math.max(1, Math.round(distPlaza * ctx.theme.grade));
   const bounded = Math.max(
     ctx.plazaElevation - maxDelta,
     Math.min(ctx.plazaElevation + maxDelta, tilted),
@@ -188,7 +186,7 @@ export const cutLot = (
     frontageEdge,
     elevation: lotElevation(ctx, shape, front, districtRole),
     districtRole,
-    districtName: districtName(ctx.zoning, districtRole),
+    districtName: ctx.zoning.select?.(site.position)?.id ?? districtName(ctx.zoning, districtRole),
     parcelKind: DISTRICT_PARCEL_KIND[districtRole],
     ...(occupiedBy ? { occupiedBy } : {}),
   };

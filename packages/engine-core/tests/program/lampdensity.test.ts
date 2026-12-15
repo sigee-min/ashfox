@@ -17,7 +17,7 @@ import {
 } from '../../src/compiler/world/village/lanes';
 import { buildVillageFootprintMask } from '../../src/compiler/world/village/padSeal';
 import { stampModernUrbanRoadMarkings } from '../../src/compiler/world/village/paving';
-import { URBAN_ROAD_SURFACE_CODES as codes } from '../../src/compiler/world/village/regime';
+import { URBAN_ROAD_SURFACE_CODES as codes } from '../../src/compiler/world/roadSurface';
 import { makeEnv, makeFixtureVillage } from '../support/worldpaving';
 import { curbPoses } from '../../src/compiler/world/village/modernLane';
 

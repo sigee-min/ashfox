@@ -25,7 +25,7 @@ export const environmentSchemas = {
     id: 'building_sound',
     since: 1,
     kinds: ['module'],
-    doc: 'Attach a sound to matching buildings.',
+    doc: 'Building audio',
     example:
       'ashfox 1 module layout { export design Bell : building_sound { query = { all = [tower]; }; preset = bells; } }',
     fields: {
@@ -38,7 +38,7 @@ export const environmentSchemas = {
     id: 'sound_layout',
     since: 1,
     kinds: ['module'],
-    doc: 'Sound attachment sources and settlement geometry.',
+    doc: 'Audio anchors',
     example:
       'ashfox 1 module layout { export design Sound : sound_layout { props = Objects; structures = Buildings; areas = Regions; water = Streams; plazas = [stall]; broad = [urban]; buildings = []; } }',
     fields: {
@@ -56,7 +56,7 @@ export const environmentSchemas = {
     id: 'particle_layout',
     since: 1,
     kinds: ['module'],
-    doc: 'Emitter attachment sources, terrain regions and structures.',
+    doc: 'Emitter anchors',
     example:
       'ashfox 1 module layout { export design Particles : particle_layout { props = Objects; structures = Buildings; areas = Regions; terrain = [[plain,grass]]; dry = [grass]; flowers = [tree]; light = flame; boosted = { any = [mill]; }; rate = 1.2; } }',
     fields: {
@@ -76,7 +76,7 @@ export const environmentSchemas = {
     id: 'ambient_effect',
     since: 1,
     kinds: ['module'],
-    doc: 'Ambient particle effect and its active time stages.',
+    doc: 'Timed particles',
     example: `ashfox 1 module example { export design Example : ambient_effect {
     height = 1;
     spawn_rate = 14;
@@ -143,9 +143,9 @@ export const environmentSchemas = {
     id: 'weather_preset',
     kinds: ['module'],
     since: 1,
-    doc: 'Weather and precipitation response for matching climates.',
+    doc: 'Climate response',
     example:
-      'ashfox 1 module example { export design Example : weather_preset { label = still; climates = [temperate]; fog = 1; wind = 0; cloud = 0; precipitation = none; intensity = 0; wetness = 0; } }',
+      'ashfox 1 module example { export design Example : weather_preset { label = still; climates = [mild]; fog = 1; wind = 0; cloud = 0; precipitation = none; intensity = 0; wetness = 0; } }',
     fields: {
       tags: {
         type: { kind: 'list', of: { kind: 'tag' }, maxItems: 128 },

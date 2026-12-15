@@ -1,6 +1,8 @@
 import { registerTest } from '../support/pending';
 import { roomSeries } from '../support/roomseries';
 import { withNodeBytes } from '../export/hashguard';
+import { windowToneAt, resolveWindowStyle } from '../../src/compiler/world/windowStyle';
+import { testThemes } from '../support/look';
 import { testStructureCatalog } from '../support/look';
 import { records } from '../support/atlas';
 import assert from 'node:assert/strict';
@@ -38,7 +40,6 @@ import { stampWorldArchBlocks } from '../../src/export/targets/gltf/world/worldA
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { emitWorldGlass } from '../../src/export/targets/gltf/world/worldWindows';
 import {
-  classifyModernWindowTone,
   emitDistantWindows,
   MODERN_WINDOW_TONES,
   type WindowToneBufferMap,
@@ -159,7 +160,7 @@ const checkZoning = () => {
     radius: 80,
     tier: 'town',
     plan: 'grid',
-    regime: 'modern_urban',
+    theme: testThemes.modern_urban,
     waterEdges: [],
   };
   assert.equal(districtAt(urbanZoning, [8, 0], 'avenue'), 'civic_plaza');
@@ -178,41 +179,56 @@ const checkZoning = () => {
   );
 
   assert.equal(
-    districtPenalty(testStructureCatalog.building(['hall']), 'citadel_acropolis', 'modern_urban'),
+    districtPenalty(
+      testStructureCatalog.building(['hall']),
+      'citadel_acropolis',
+      testThemes.modern_urban,
+    ),
     0,
   );
   assert.equal(
     districtPenalty(
       testStructureCatalog.building(['row_house']),
       'artisan_residential',
-      'modern_urban',
+      testThemes.modern_urban,
     ),
     0,
   );
   assert.equal(
-    districtPenalty(testStructureCatalog.building(['shop']), 'market_ward', 'modern_urban'),
+    districtPenalty(
+      testStructureCatalog.building(['shop']),
+      'market_ward',
+      testThemes.modern_urban,
+    ),
     0,
   );
-  assert.equal(siteProfile(testStructureCatalog.building(['hall']), 'modern_urban').plaza_rank, 0);
+  assert.equal(
+    siteProfile(testStructureCatalog.building(['hall']), testThemes.modern_urban).plaza_rank,
+    0,
+  );
   assert.equal(
     requiredWallGap(
       { building: testStructureCatalog.building(['row_house']), facingDeg: 0 },
       { building: testStructureCatalog.building(['row_house']), facingDeg: 0 },
-      'modern_urban',
+      testThemes.modern_urban,
     ),
     0,
   );
   // Medieval baseline remains unchanged.
-  assert.equal(siteProfile(testStructureCatalog.building(['hall']), 'medieval_town').plaza_rank, 2);
+  assert.equal(
+    siteProfile(testStructureCatalog.building(['hall']), testThemes.medieval_town).plaza_rank,
+    2,
+  );
 };
 const checkWindowTones = () => {
   // 3. Deterministic mixed night window occupancy (~35% unlit + cool/warm/cyan).
+  const style = resolveWindowStyle(testThemes.modern_urban.windowStyle, 'night');
   const counts: Record<string, number> = { unlit: 0, cool: 0, warm: 0, cyan: 0 };
   for (let x = 0; x < 30; x += 3) {
     for (let y = 0; y < 30; y += 3) {
       for (let z = 0; z < 12; z += 3) {
-        const tone = classifyModernWindowTone(x, y, z, y < 3);
-        assert.equal(tone, classifyModernWindowTone(x, y, z, y < 3), 'tone must be deterministic');
+        const tone = windowToneAt(style, x, y, z, y < 3);
+        assert.equal(tone, windowToneAt(style, x, y, z, y < 3), 'tone must be deterministic');
         counts[tone]! += 1;
       }
     }
@@ -278,7 +294,7 @@ ${VILLAGE_TREE_IMPORTS}
       ]),
     ),
   };
-  assert.equal(hydrated.worldState.atmosphereProfile, 'modern_urban');
+  assert.equal(hydrated.worldState.urbanStageLighting, true);
   assert.equal(hydrated.worldState.maxPointLights, 24);
 
   return { hydrated, urbanWorldSrc };
@@ -380,16 +396,8 @@ const checkAtmosphere = ({ hydrated, urbanWorldSrc }: Probe) => {
   assert.equal(urbanNight.horizonColor, '#262f59', 'urban night deep-indigo city-glow horizon');
 
   const ruralAerial = resolveAerialPerspectiveProfile(WORLD_ATMO_TUNING, 'night');
-  const urbanAerialNight = resolveAerialPerspectiveProfile(
-    WORLD_ATMO_TUNING,
-    'night',
-    'modern_urban',
-  );
-  const urbanAerialNoon = resolveAerialPerspectiveProfile(
-    WORLD_ATMO_TUNING,
-    'noon',
-    'modern_urban',
-  );
+  const urbanAerialNight = resolveAerialPerspectiveProfile(WORLD_ATMO_TUNING, 'night', true);
+  const urbanAerialNoon = resolveAerialPerspectiveProfile(WORLD_ATMO_TUNING, 'noon', true);
   assert.ok(
     urbanAerialNight.aerialMidMeters < ruralAerial.aerialMidMeters,
     'urban night softens coarse LOD',

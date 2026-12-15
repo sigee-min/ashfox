@@ -10,7 +10,7 @@ import {
   computeWorldFrustumPlanes,
   createAshfoxWorldAtmosphere,
   createWorldLifeController,
-  worldLifeModels,
+  worldModelBindings,
   loadWorldNpcKit,
   prepareAshfoxTemplate,
   resolveRelUrl,
@@ -45,7 +45,7 @@ const loadObservationNpcs = async (
   life: AshfoxWorldLifeMeta | undefined,
 ): Promise<AshfoxWorldNpcKit | undefined> =>
   life
-    ? loadWorldNpcKit(worldLifeModels(life), {
+    ? loadWorldNpcKit(worldModelBindings(life), {
         resolve: (path) => resolveRelUrl(path, manifestUrl),
         fetchFn: fetch,
         acquire: async (url) => ({

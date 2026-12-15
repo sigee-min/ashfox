@@ -1,7 +1,7 @@
 import { fnv1a32 } from '@ashfox/internal-contracts';
 import type { RecordScope, RecordEntry } from '../../project/stdlib/records';
 import { SourceFailureError } from '../../project/source/failure';
-import { WORLD_BIOME_IDS } from '../../project/world/contract';
+
 import { orderedRecords } from './weather';
 import { type TreeProfiles, type TreeSpeciesMeta } from './treeCatalog';
 import type { NaturalProfiles, NaturalPropMeta } from './naturalCatalog';
@@ -20,8 +20,11 @@ const checkVariants = (file: string, id: string, names: readonly string[]) => {
   if (!names.length || new Set(names).size !== names.length)
     reject(file, 'Expected unique designs for ' + id);
 };
-const biomes: ReadonlySet<string> = new Set(WORLD_BIOME_IDS);
-const speciesOf = ({ file, id, value: v }: RecordEntry<'tree_species'>): TreeSpeciesMeta => {
+
+const speciesOf = (
+  biomes: ReadonlyMap<string, RecordEntry<'biome'>['value']>,
+  { file, id, value: v }: RecordEntry<'tree_species'>,
+): TreeSpeciesMeta => {
   checkVariants(file, id, v.branches);
 
   for (const [lo, hi] of [v.height, v.crown, v.trunk]) {
@@ -33,7 +36,12 @@ const speciesOf = ({ file, id, value: v }: RecordEntry<'tree_species'>): TreeSpe
       reject(file, 'Invalid or duplicate biome ' + biome);
     weights.set(biome, weight);
   }
+  const yardWeights = v.habitats.flatMap(({ biome, weight }) => {
+    const { yard } = biomes.get(biome)!;
+    return yard ? [{ ...yard, weight }] : [];
+  });
   return Object.freeze({
+    yardWeights,
     speciesId: id,
     ...stampIdentity(`trees/${id}` as const, v.seed_offset),
     variants: v.branches,
@@ -53,11 +61,12 @@ const speciesOf = ({ file, id, value: v }: RecordEntry<'tree_species'>): TreeSpe
   });
 };
 export const resolveGrowth = (scope: RecordScope): Growth => {
+  const biomes = new Map(scope.records.all('biome').map((b) => [b.id, b.value]));
   const species: Record<string, TreeSpeciesMeta> = Object.create(null);
   const families: Record<string, NaturalPropMeta> = Object.create(null);
   const designs: Record<string, string> = Object.create(null);
   for (const row of orderedRecords(scope, scope.records.all('tree_species'), ''))
-    species[row.id] = speciesOf(row);
+    species[row.id] = speciesOf(biomes, row);
   for (const { id, file, value } of orderedRecords(
     scope,
     scope.records.all('natural_family'),

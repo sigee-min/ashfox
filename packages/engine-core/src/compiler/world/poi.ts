@@ -10,8 +10,6 @@ import type { WorldCompiledBridge, WorldCompiledPoi, WorldCompiledRoad } from '.
 import { sampleGridBilinear, sampleVoxelColumnElevation } from './noise';
 import { worldGridIndex } from './walkability';
 
-const FORD_BED_CLEARANCE = 0.35;
-
 const balanceBankEnds = (
   bankA: number,
   bankB: number,
@@ -49,7 +47,7 @@ const sampleSpanWaterFloor = (
     const wet = waterLevel[idx]! > heights[idx]! + 0.05 || (riverMask?.[idx] ?? 0) >= 0.15;
     if (wet && waterLevel[idx]! > -1e5) maxWater = Math.max(maxWater, waterLevel[idx]!);
   }
-  return maxWater > -1e5 ? maxWater + (plan.style === 'ford' ? FORD_BED_CLEARANCE : 1.5) : -1e6;
+  return maxWater > -1e5 ? maxWater + plan.profile.clearance : -1e6;
 };
 
 const resolveBridgeBankEnds = (
@@ -67,8 +65,7 @@ const resolveBridgeBankEnds = (
     [plan.at[0] - plan.direction[0] * half, plan.at[1] - plan.direction[1] * half] as const,
     [plan.at[0] + plan.direction[0] * half, plan.at[1] + plan.direction[1] * half] as const,
   ];
-  const endFloor =
-    waterFloor > -1e5 ? Math.ceil(waterFloor - (plan.style === 'arch' ? 0.5 : 0)) : -1e6;
+  const endFloor = waterFloor > -1e5 ? Math.ceil(waterFloor - plan.profile.rounding) : -1e6;
   const cellSize = size / (gridSize - 1);
   const bankMin = (x: number, z: number): number => {
     const ff = floodFloor?.[worldGridIndex({ gridSize, size, cellSize }, x, z)] ?? -1e6;
@@ -127,7 +124,7 @@ const compileSingleBridge = (
   );
   const bedH = sampleGridBilinear(heights, gridSize, size, cx, cz);
   const minWaterY = waterFloor > -1e5 ? Math.ceil(waterFloor) : -1e6;
-  const bedTarget = plan.style === 'girder' || minWaterY <= -1e5 ? Math.round(bedH) : minWaterY;
+  const bedTarget = plan.profile.bed_support || minWaterY <= -1e5 ? Math.round(bedH) : minWaterY;
   const deckY = Math.max(minWaterY, bankA, bankB, bedTarget);
   const endA: readonly [number, number] = [
     cx - cardinal.dir[0] * halfSpan,
@@ -145,13 +142,13 @@ const compileSingleBridge = (
     direction: cardinal.dir,
     span,
     width: widthBlocks,
-    style: plan.style,
+    profile: plan.profile,
     ...(plan.auto ? { auto: true } : {}),
     cardinalDeg: cardinal.deg,
     deckY,
     widthBlocks,
     spanEndpoints: [endA, endB],
-    pierCoords: buildBridgePierCoords([cx, cz], cardinal.dir, span, plan.style),
+    pierCoords: buildBridgePierCoords([cx, cz], cardinal.dir, span, plan.profile.supports),
   };
 };
 

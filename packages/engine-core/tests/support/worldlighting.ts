@@ -1,3 +1,4 @@
+import { facadeTrim } from '../../src/compiler/world/facade';
 import { testGrowth } from './fixtures';
 import { testLayer } from '../support/atlas';
 import { chimneyFixture } from './trimdetails';
@@ -115,7 +116,15 @@ const testPlacementAlignment = (product: WorldProduct): void => {
     const placement = { ...template, position: [0, 0, 0] as const, facingDeg: 90 as const };
     const world = {
       ...product,
-      structures: { lodge: { id: 'lodge', emissiveAliases: {}, grid, size: grid.size } },
+      structures: {
+        lodge: {
+          id: 'lodge',
+          emissiveAliases: {},
+          grid,
+          facadeTrim: facadeTrim(grid),
+          size: grid.size,
+        },
+      },
       settlements: [{ ...settlement, placements: [placement] }],
     };
     const mesh = createTerrainMeshBuffers();
@@ -416,6 +425,14 @@ export const assertDistrictLighting = async (id: string): Promise<void> => {
     `${id} stamps catalog trees`,
   );
   if (id === 'plaza_ring') {
+    const lodge = product.structures!.lodge!;
+    assert.ok(lodge.facadeTrim?.length);
+    assert.deepEqual(lodge.distantProxy, {
+      offset: [0, 0],
+      footprint: [9, 10],
+      height: 13,
+      surface: 'spruce_planks',
+    });
     testPoiLights(product);
     testExpandedAtlasLayers(product);
     testPlacementAlignment(product);

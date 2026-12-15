@@ -1,3 +1,5 @@
+import { testBiomes } from '../support/look';
+import { testBridgeProfiles } from '../support/look';
 import { loadTestTreeCatalog } from '../support/trees';
 import assert from 'node:assert/strict';
 import { collectCivilAuditGates, createCivilPathQueries } from '../../src/audit/world/civilAudit';
@@ -16,15 +18,11 @@ import { generateWorldScatter } from '../../src/compiler/world/scatter';
 import { createScatterPolicies } from '../../src/compiler/world/scatterPolicy';
 import { worldGridIndex } from '../../src/compiler/world/walkability';
 import { parseWorldSource } from '../../src/project/world';
-import {
-  WORLD_BIOME_IDS,
-  WORLD_SCATTER_AVOIDS,
-  type WorldScatterSpec,
-} from '../../src/project/world/contract';
+import { WORLD_SCATTER_AVOIDS, type WorldScatterSpec } from '../../src/project/world/contract';
 import { compileWithStdLook } from '../support/look';
-
 const generate = ({ heightfield: hf, ...product }: WorldProduct, rule: WorldScatterSpec) => {
   return generateWorldScatter(
+    testBridgeProfiles,
     { ...product.source, scatters: [rule] },
     product.settlements,
     product.roads,
@@ -44,9 +42,7 @@ const generate = ({ heightfield: hf, ...product }: WorldProduct, rule: WorldScat
     product.fixtures,
   );
 };
-
 type Fixture = ReturnType<typeof probeFor>;
-
 const fixture = (seed: number, chunkQuads: number): Fixture => {
   const source = parseWorldSource(
     `ashfox 1
@@ -72,7 +68,7 @@ world scatter_audit {
       ...hf,
       heights: new Float32Array(count).fill(10),
       normals,
-      biomes: new Uint8Array(count).fill(WORLD_BIOME_IDS.indexOf('tundra')),
+      biomes: new Uint8Array(count).fill(testBiomes.indexOf('tundra')),
       riverMask: new Float32Array(count),
       waterLevel: new Float32Array(count).fill(-10),
       cavePortalMask: new Uint8Array(count),
@@ -88,7 +84,6 @@ const probeFor = (product: WorldProduct, rule: WorldScatterSpec) => {
   const [x, , z] = probe.position;
   return { product, rule, probe, x, z, idx: worldGridIndex(product.heightfield, x, z) };
 };
-
 const assertAudit = (
   product: WorldProduct,
   rule: WorldScatterSpec,
@@ -106,7 +101,6 @@ const assertAudit = (
   assert.deepEqual(gate.targets, reason === null ? [] : [rule.name]);
   if (reason !== null) assert.ok(gate.message.includes(`${rule.name} (${reason})`), gate.message);
 };
-
 // The unobstructed seed's first candidate is replayed against each modified input.
 // The audit receives that same candidate even when generation now refuses to place it.
 const assertParity = (
@@ -288,6 +282,7 @@ const withCaveOpening = (
     {
       name: 'cave',
       profile: 'karst_cavern',
+      section: testBridgeProfiles.cave('test.ashfox', 'karst_cavern').value,
       lighting: 'none',
       connectRoads: false,
       entrance: [f.x + offset, 10, f.z],
@@ -373,7 +368,7 @@ const assertBridgeCenterline = (f: Fixture): void => {
     direction: [0, 1],
     span: 4,
     width: 4,
-    style: 'timber',
+    profile: testBridgeProfiles.authored('test.ashfox', 'timber'),
   };
   // Both the minimum tolerance and width-dependent tolerance include their exact boundary.
   for (const width of [4, 10]) {

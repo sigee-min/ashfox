@@ -265,7 +265,7 @@ export const buildWorldManifestJson = (
     water,
     waterFlowSpeed: (waterSettings ?? DEFAULT_ASHFOX_SETTINGS.water).flowSpeed,
     crossings: product.crossings,
-    bridges: product.bridges,
+    bridges: product.bridges.map(({ profile, ...bridge }) => ({ ...bridge, style: profile.kit })),
     pois: product.pois,
     landmarks: product.landmarks,
     zones: product.zones,

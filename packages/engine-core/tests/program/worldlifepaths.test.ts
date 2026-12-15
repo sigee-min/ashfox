@@ -1,3 +1,4 @@
+import { testThemes } from '../support/look';
 import { testStructureCatalog } from '../support/look';
 import { testFixtures } from '../support/fixtures';
 import { createHash } from 'node:crypto';
@@ -15,7 +16,7 @@ import {
   type VillageWalk,
 } from '../../src/compiler/world/village/walkGrid';
 import { parseWorldSource } from '../../src/project/world';
-import { assertEveryoneWalks } from '../support/lifewalk';
+import { assertEveryoneWalks, checkedRoutes } from '../support/lifewalk';
 import { WALLED_CITY_WORLD } from '../support/towns';
 import { compileTestWorld } from '../support/world';
 
@@ -119,9 +120,11 @@ const residentDigests = new Map([
 
 const testOnlyChosenWalksAreSearched = (world: WorldProduct, s: WorldCompiledSettlement): void => {
   const { residents, animals, paths, steps, patches } = planLife(world, s);
-  const label = `${s.name} ${s.regime ?? ''}`;
+  const label = `${s.name} ${s.theme?.tag ?? ''}`;
   assert.equal(
-    createHash('sha256').update(JSON.stringify(residents)).digest('hex'),
+    createHash('sha256')
+      .update(JSON.stringify(checkedRoutes(residents)))
+      .digest('hex'),
     residentDigests.get(label),
   );
   assert.ok(residents.length > 0, `${label} is lived in`);
@@ -216,7 +219,7 @@ const isolatedDoors = (s: WorldCompiledSettlement, size: number) => {
     doorThreshold: [cell, 0] as const,
   }));
   const residents = planResidents(
-    { ...s, placements, regime: 'modern_urban', village: { ...s.village!, props: [] } },
+    { ...s, placements, theme: testThemes.modern_urban, village: { ...s.village!, props: [] } },
     () => walk,
     testFixtures,
   );
@@ -315,7 +318,7 @@ const testResidentProps = (s: WorldCompiledSettlement): void => {
       {
         ...s,
         placements: homes,
-        regime: 'medieval_town',
+        theme: testThemes.medieval_town,
         village: { ...s.village!, props: [...sources, ...plots] },
       },
       () => walk,
@@ -372,14 +375,15 @@ for (const n of [64, 128]) {
 }
 for (const s of crowded) {
   testOnlyChosenWalksAreSearched(city, s);
-  testOnlyChosenWalksAreSearched(city, { ...s, regime: 'modern_urban' });
+  testOnlyChosenWalksAreSearched(city, { ...s, theme: testThemes.modern_urban });
   testSearchesAreIndependent(city, s);
   testInvalidSeedsAndEndpoints(city, s);
 }
 
 // Exact cell obstacles change routes while retaining all homes, animals and market stalls.
-assert.equal(city.worldState.life?.residents.length, 13);
-assert.equal(city.worldState.life?.animals.length, 20);
+const { animals, residents } = city.worldState.life!;
+assert.equal(residents.length, 13);
+assert.equal(animals.length, 20);
 assert.equal(
   city.settlements.flatMap((s) => s.village?.props ?? []).filter((p) => p.kind === 'market_stall')
     .length,
@@ -387,14 +391,14 @@ assert.equal(
 );
 assert.equal(
   createHash('sha256')
-    .update(JSON.stringify([city.worldState.life?.animals, city.worldState.life?.residents]))
+    .update(JSON.stringify([checkedRoutes(animals), checkedRoutes(residents)]))
     .digest('hex'),
   'ff8dc5f9b227772ac1f0362e8bddb04d70c426aacb60dfaab3fdecb9efb447ff',
 );
 
 // Inactive streetwalls have no village, but can still have tower placements.
 const { village: omitted, ...wall } = crowded[0]!;
-const inactive = { ...wall, regime: 'modern_urban' as const };
+const inactive = { ...wall, theme: testThemes.modern_urban };
 const unexpectedGrid = (): never => assert.fail('inactive settlement requested a walk');
 assert.deepEqual(planAnimals(inactive, unexpectedGrid), []);
 assert.deepEqual(planResidents(inactive, unexpectedGrid, city.fixtures), []);

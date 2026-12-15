@@ -9,3 +9,7 @@ export interface WorldStagePolicy {
 
 export const isWorldTimeStage = (value: unknown): value is WorldTimeStage =>
   WORLD_TIME_STAGES.some((stage) => stage === value);
+
+export function windowNightLevel(stage: string | undefined): number {
+  return stage === WORLD_TIME_STAGES[3] ? 1 : stage === WORLD_TIME_STAGES[2] ? 0.45 : 0;
+}

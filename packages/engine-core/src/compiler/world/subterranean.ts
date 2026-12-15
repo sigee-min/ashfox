@@ -2,11 +2,7 @@ import { WORLD_HEIGHT_LIMIT, withinWorldHeight } from '../../project/world/limit
 import { failWorldBounds } from '../../project/world/parseSpec';
 import { reserveCutCoverage } from './subCoverage';
 import { clamp } from '@ashfox/internal-contracts';
-import type {
-  WorldCaveProfile,
-  WorldCaveSpec,
-  WorldSourceUnit,
-} from '../../project/world/contract';
+import type { WorldCaveSpec, WorldSourceUnit } from '../../project/world/contract';
 import type {
   WorldCaveChamber,
   WorldCaveOpening,
@@ -27,12 +23,7 @@ import {
 } from './subPortals';
 import { APRON_INSET, APRON_BLEND, type CaveRaster, reserveCaveRaster } from './subRaster';
 
-const DEFAULT_CROWN_HEIGHT: Readonly<Record<WorldCaveProfile, number>> = {
-  karst_cavern: 4.5,
-  timbered_mine: 3.6,
-  masonry_vault: 4.2,
-  bored_tunnel: 4.8,
-};
+type Profile = import('../../project/stdlib/records').RecordEntry<'cave_profile'>;
 
 function* subSockets(
   settlements: readonly WorldCompiledSettlement[],
@@ -206,6 +197,7 @@ interface CaveSpan {
 
 const emitSegments = (
   spec: WorldCaveSpec,
+  profile: Profile,
   spans: readonly CaveSpan[],
   heights: HeightGrid,
   gridSize: number,
@@ -234,7 +226,7 @@ const emitSegments = (
         height: cl - fl,
         floorY: fl,
         ceilingY: cl,
-        profile: spec.profile,
+        profile: profile.id,
         ...(branchId !== undefined ? { branchId, breakBefore } : {}),
         ...resolveCaveWater(spec.waterLevel, cl),
       });
@@ -246,6 +238,7 @@ const emitSegments = (
 
 const formatCompiledCave = (
   spec: WorldCaveSpec,
+  profile: Profile,
   crownH: number,
   entPos: readonly [number, number, number],
   exitPos: readonly [number, number, number] | undefined,
@@ -256,8 +249,9 @@ const formatCompiledCave = (
   segments: readonly WorldCaveSegment[],
 ): WorldCompiledCave => ({
   name: spec.name,
-  profile: spec.profile,
-  lighting: spec.lighting,
+  profile: profile.id,
+  section: profile.value,
+  lighting: spec.lighting ?? profile.value.lighting,
   connectRoads: spec.connectRoads,
   entrance: entPos,
   ...(exitPos ? { exit: exitPos } : {}),
@@ -287,8 +281,28 @@ const carveCaveOpenings = (
     carveSkylightShaft(chambers[index]!, edits, cavePortalMask, gridSize, size, bounds);
 };
 
+const checkPassage = (
+  spec: WorldCaveSpec,
+  { id, value }: Profile,
+  radius: number,
+  height: number,
+) => {
+  const check = (name: string, size: number, range: readonly number[] | undefined) => {
+    if (range && (size < range[0]! || size > range[1]!))
+      failWorldBounds(
+        spec.file,
+        spec.span,
+        id + ' ' + name + ' in ' + range.join('..'),
+        String(size),
+      );
+  };
+  check('height', height, value.height_range);
+  check('radius', radius, value.radius_range);
+};
+
 const planCave = (
   spec: WorldCaveSpec,
+  profile: Profile,
   heights: HeightGrid,
   edits: TerrainEdits,
   cavePortalMask: Uint8Array,
@@ -299,7 +313,8 @@ const planCave = (
 ): (() => WorldCompiledCave) => {
   const label = `cave ${spec.name}`;
   planSpline.check(1 + spec.path.length + Number(!!spec.exit), spec.file, spec.span, label);
-  const crownH = spec.height ?? DEFAULT_CROWN_HEIGHT[spec.profile];
+  const crownH = spec.height ?? profile.value.height;
+  checkPassage(spec, profile, spec.radius, crownH);
   const dock = (
     point: WorldCaveSpec['entrance'],
     hasY: boolean,
@@ -324,7 +339,10 @@ const planCave = (
     planBranchSegments(spec, br, crownH, heights, gridSize, size, raster.branches[i], planSpline),
   );
   const mainCount = portals.length;
-  for (const br of branches) if (br.portal) portals.push(br.portal);
+  for (const br of branches) {
+    checkPassage(spec, profile, br.radius, br.height);
+    if (br.portal) portals.push(br.portal);
+  }
   const chambers = compileChambers(spec, entDock.pos, heights, gridSize, size, portals);
   // Preserve the published main portals, skylights, branch exits ordering.
   const openings = buildCaveOpenings(portals.slice(0, mainCount), chambers);
@@ -334,6 +352,7 @@ const planCave = (
   return () =>
     formatCompiledCave(
       spec,
+      profile,
       crownH,
       entDock.pos,
       exitDock?.pos,
@@ -341,11 +360,12 @@ const planCave = (
       portals,
       chambers,
       openings,
-      emitSegments(spec, spans, heights, gridSize, size, openings),
+      emitSegments(spec, profile, spans, heights, gridSize, size, openings),
     );
 };
 
 export const compileSubterraneanCaves = (
+  resolve: import('./civilProfiles').CivilProfiles['cave'],
   source: WorldSourceUnit,
   heights: Float32Array,
   gridSize: number,
@@ -375,6 +395,7 @@ export const compileSubterraneanCaves = (
     const edits = { read, write };
     const emit = planCave(
       spec,
+      resolve(spec.file, spec.profile),
       read,
       edits,
       cavePortalMask,

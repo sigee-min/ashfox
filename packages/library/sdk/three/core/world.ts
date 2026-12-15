@@ -18,7 +18,7 @@ import {
   resolveWaterBody,
   unregisterWaterPostEntries,
 } from './worldFlora';
-import { worldLifeModels } from '../../spec/lifeModels';
+import { worldModelBindings } from '../../spec/lifeModels';
 import { createWorldLifeController } from './worldLife';
 import { createWorldParticleBudget } from './worldParticles';
 import { WorldFrameClock } from './worldFrame';
@@ -792,7 +792,7 @@ async function loadWorldNpcs(
   fetchFn: typeof fetch | undefined,
 ): Promise<AshfoxWorldNpcKit | undefined> {
   const life = manifest.worldState?.life;
-  const ids = worldLifeModels(life);
+  const ids = worldModelBindings(life);
   if (!ids.length) return undefined;
   if (!fetchFn) throw new Error('Missing fetchFn to load world NPC sidecars');
   return loadWorldNpcKit(ids, {

@@ -8,17 +8,9 @@ import {
   type WaterPresetId,
 } from '../../../../../packages/library/sdk/spec/water';
 import type { ResolvedWater } from '../../../../../packages/library/sdk/spec/worldManifest';
-import {
-  BIOME_RIVERBED,
-  BIOME_TEMPERATE_GRASS,
-  BIOME_BEACH_SAND,
-  BIOME_OCEAN_FLOOR,
-} from './biome';
 import { type RecordEntry, type RecordScope } from '../../project/stdlib/records';
 import { presetLabel } from '../presetDesignName';
 import {
-  WORLD_BIOME_IDS,
-  WORLD_CLIMATES,
   type WorldBiomeId,
   type WorldClimate,
   type WorldSourceUnit,
@@ -74,7 +66,6 @@ interface WaterResolveEnv {
 }
 
 const VALID_SETTINGS = new Set<string>(['settlement', 'wild', 'any']);
-const VALID_BIOME_MATCHES = new Set<string>(['any', ...WORLD_BIOME_IDS, ...WORLD_CLIMATES]);
 
 const isBodyKind = (v: string): v is WaterBodyKind =>
   (WATER_BODY_KINDS as readonly string[]).includes(v);
@@ -118,6 +109,7 @@ const projectWater = ({ id: design, value: v }: RecordEntry<'water_preset'>): Wa
 };
 
 const bindWaterRules = (
+  valid: ReadonlySet<string>,
   rules: Map<string, WaterPresetId>,
   entry: RecordEntry<'water_preset'>,
   preset: WaterPresetId,
@@ -128,7 +120,7 @@ const bindWaterRules = (
       !kind ||
       !isBodyKind(kind) ||
       !biome ||
-      !VALID_BIOME_MATCHES.has(biome) ||
+      !valid.has(biome) ||
       !setting ||
       !VALID_SETTINGS.has(setting) ||
       extra !== undefined
@@ -142,12 +134,17 @@ const bindWaterRules = (
 
 const parseWaterModule = (scope: RecordScope, modulePath: string): ResolvedWorldWaterLibrary => {
   const entries = scope.records;
+  const valid = new Set([
+    'any',
+    ...entries.all('biome').map((b) => b.id),
+    ...entries.all('climate_profile').map((c) => c.value.label),
+  ]);
   const rules = new Map<string, WaterPresetId>();
   const presets = Object.create(null) as Record<string, WaterPresetFields>;
   for (const entry of entries.all('water_preset')) {
     const row = projectWater(entry);
     presets[row.preset] = row;
-    if (entry.file === modulePath) bindWaterRules(rules, entry, row.preset);
+    if (entry.file === modulePath) bindWaterRules(valid, rules, entry, row.preset);
   }
   if (!rules.size)
     return failWorld(modulePath, ZERO_SPAN, 'exported water derivation rules', 'missing');
@@ -185,8 +182,9 @@ const sampleGridEnv = (
   const gx = Math.max(0, Math.min(hf.gridSize - 1, Math.round((x + half) / hf.cellSize)));
   const gz = Math.max(0, Math.min(hf.gridSize - 1, Math.round((z + half) / hf.cellSize)));
   const idx = gz * hf.gridSize + gx;
-  let index = hf.biomes[idx] ?? BIOME_TEMPERATE_GRASS;
-  if (index === BIOME_RIVERBED) {
+  const climate = hf.climateProfiles[hf.climates[idx]!]!;
+  let index = hf.biomes[idx]!;
+  if (index === climate.channel) {
     for (const [dx, dz] of [
       [2, 0],
       [-2, 0],
@@ -195,15 +193,14 @@ const sampleGridEnv = (
     ] as const) {
       const nx = Math.max(0, Math.min(hf.gridSize - 1, gx + dx));
       const nz = Math.max(0, Math.min(hf.gridSize - 1, gz + dz));
-      const candidate = hf.biomes[nz * hf.gridSize + nx] ?? BIOME_TEMPERATE_GRASS;
-      if (candidate !== BIOME_RIVERBED && WORLD_BIOME_IDS[candidate]) {
+      const candidate = hf.biomes[nz * hf.gridSize + nx]!;
+      if (candidate !== climate.channel) {
         index = candidate;
         break;
       }
     }
   }
-  const climate = WORLD_CLIMATES[hf.climates[idx] ?? 1] ?? 'temperate';
-  return { biome: WORLD_BIOME_IDS[index] ?? WORLD_BIOME_IDS[BIOME_TEMPERATE_GRASS]!, climate };
+  return { biome: hf.biomeProfiles[index]!.id, climate: climate.label };
 };
 
 const nearSettlement = (settlements: readonly WorldCompiledSettlement[], x: number, z: number) =>
@@ -305,12 +302,15 @@ const collectOceanCandidate = (
     }
   }
   if (!hasOceanCell) return null;
-  const climate = source.regions[0]?.climate ?? 'temperate';
+  const primary = hf.climateProfiles[hf.primaryClimate]!;
+  const climate = source.regions[0]?.climate ?? primary.label;
   const coastalSettle = settlements.some((s) => s.padElevation <= hf.seaLevel + 6);
   return {
     id: 'sea',
     kind: 'ocean',
-    biome: WORLD_BIOME_IDS[coastalSettle ? BIOME_BEACH_SAND : BIOME_OCEAN_FLOOR]!,
+    biome:
+      hf.biomeProfiles[coastalSettle ? (primary.shore ?? primary.submerged) : primary.submerged]!
+        .id,
     climate,
     setting: coastalSettle ? 'settlement' : 'wild',
   };

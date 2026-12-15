@@ -345,7 +345,6 @@ const resolveWorldRegions = (draft: WorldDraft, terrainSize: number): WorldRegio
           at: [0, 0],
           radius: terrainSize * 0.42,
           elevation: Math.round(Math.max(64, Math.min(90, terrainSize * 0.5))),
-          climate: 'temperate',
           blend: terrainSize * 0.1,
           coastalPlain: 0.45,
           coastWarp: 0.3,

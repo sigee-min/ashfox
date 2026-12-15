@@ -411,7 +411,7 @@ const testLegacyV2ManifestAndSharedBudget = async (): Promise<void> => {
         ambientPresets: TEST_PRESETS,
         ambientEmitters: legacyEmitters,
         residents: [],
-        archetypes: [],
+        residentModels: [],
         animals: [],
         flocks: [],
       },

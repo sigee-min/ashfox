@@ -10,6 +10,7 @@ const {
 } = require('./designBuiltins');
 
 const DECLARED_DESIGN_UNITS = Object.freeze({
+  hour: 'hour',
   second: 'second',
   millisecond: 'millisecond',
   degree: 'degree',
@@ -29,6 +30,7 @@ const DECLARED_DESIGN_UNITS = Object.freeze({
 
 const DESIGN_UNIT_TO_SHORT = Object.freeze({
   plain: '',
+  hour: 'h',
   second: 's',
   millisecond: 'ms',
   degree: 'deg',
@@ -46,6 +48,7 @@ const DESIGN_UNIT_TO_SHORT = Object.freeze({
 
 const SHORT_TO_DESIGN_UNIT = Object.freeze({
   '': 'plain',
+  h: 'hour',
   s: 'second',
   ms: 'millisecond',
   deg: 'degree',

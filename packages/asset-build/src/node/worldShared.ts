@@ -85,6 +85,10 @@ type WorldScalarMeta = Omit<WorldProduct, 'heightfield' | 'structures' | 'landUs
     | 'gridSize'
     | 'cellSize'
     | 'seaLevel'
+    | 'roadTiles'
+    | 'biomeProfiles'
+    | 'climateProfiles'
+    | 'primaryClimate'
     | 'oceanFloor'
     | 'heightMin'
     | 'heightMax'
@@ -243,6 +247,7 @@ const serializeWorldMeta = (product: WorldProduct, alloc: AllocateSlice): Uint8A
     kind: product.kind,
     growth: product.growth,
     flora: product.flora,
+    curbProfile: product.curbProfile,
     stampKits: product.stampKits,
     fixtures: product.fixtures,
     id: product.id,
@@ -258,6 +263,10 @@ const serializeWorldMeta = (product: WorldProduct, alloc: AllocateSlice): Uint8A
       gridSize: hf.gridSize,
       cellSize: hf.cellSize,
       seaLevel: hf.seaLevel,
+      roadTiles: hf.roadTiles,
+      biomeProfiles: hf.biomeProfiles,
+      climateProfiles: hf.climateProfiles,
+      primaryClimate: hf.primaryClimate,
       oceanFloor: hf.oceanFloor,
       heightMin: hf.heightMin,
       heightMax: hf.heightMax,

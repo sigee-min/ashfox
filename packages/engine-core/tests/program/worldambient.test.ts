@@ -188,7 +188,7 @@ const wild = parseWorldSource(
 const wildProduct = compileTerrain(wild);
 const wildLife = lifeOf(wildProduct);
 assert.deepEqual(wildLife.residents, [], 'no settlement residents in the wilderness');
-assert.deepEqual(wildLife.archetypes, []);
+assert.deepEqual(wildLife.residentModels, []);
 assert.deepEqual(wildLife.animals, []);
 assert.deepEqual(wildLife.flocks, []);
 assert.deepEqual(wildProduct.ambience.enclosures, [], 'wilderness has no indoor enclosures');

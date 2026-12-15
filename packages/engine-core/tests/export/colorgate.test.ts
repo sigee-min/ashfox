@@ -1,5 +1,5 @@
 import { cell } from '../support/blocks';
-import { testSurfaceCatalog, testStructureCatalog } from '../support/look';
+import { testBridgeProfiles, testSurfaceCatalog, testStructureCatalog } from '../support/look';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
 import { compileStructureUnits, parseStructureSource, rasterizeCanonicalTexture } from '../../src';
@@ -160,6 +160,7 @@ const mkWorld = (sky: Float32Array) =>
       roadMask: field(0),
       roadSurface: new Uint8Array(n * n),
       biomes: new Uint8Array(n * n),
+      biomeProfiles: testBridgeProfiles.biomes,
       moisture: field(0.5),
       cavePortalMask: new Uint8Array(n * n),
       skylight: sky,

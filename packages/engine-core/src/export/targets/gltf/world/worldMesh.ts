@@ -6,7 +6,7 @@ import {
 } from '../../../../settings';
 import { emitChunkArchTrims } from './worldArchTrims';
 import {
-  classifyModernWindowTone,
+  type WorldWindowTone,
   emitDistantWindows,
   getWindowToneBuffer,
   type WindowToneBufferMap,
@@ -227,22 +227,8 @@ const emitLodVolumeMesh = (
 
 const makeTrimGlassResolver =
   (windows: TerrainMeshBuffers, windowTones: WindowToneBufferMap) =>
-  (
-    low: readonly [number, number, number],
-    high: readonly [number, number, number],
-    modernUrban: boolean,
-  ): TerrainMeshBuffers =>
-    modernUrban
-      ? getWindowToneBuffer(
-          windowTones,
-          classifyModernWindowTone(
-            (low[0] + high[0]) * 0.5,
-            (low[1] + high[1]) * 0.5,
-            (low[2] + high[2]) * 0.5,
-            true,
-          ),
-        )
-      : windows;
+  (tone: WorldWindowTone): TerrainMeshBuffers =>
+    tone === 'amber' ? windows : getWindowToneBuffer(windowTones, tone);
 
 /** Builds and stamps one LOD0 volume: terrain, details, architecture, curbs, and trees. */
 const stampFineVolume = (
@@ -257,7 +243,7 @@ const stampFineVolume = (
   const vol = buildChunkVoxelVolume(product, scratch, originX, originZ, n, step, 1, forcedRange, 1);
   stampVolumeTerrainDetails(vol, product, scratch);
   stampWorldArchBlocks(vol, product);
-  stampUrbanCurbProfile(vol, scratch);
+  stampUrbanCurbProfile(vol, scratch, product);
   const leafVol = stampWorldTrees(vol, product, scratch);
   return { vol, leafVol };
 };

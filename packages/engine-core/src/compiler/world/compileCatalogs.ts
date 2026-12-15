@@ -1,3 +1,8 @@
+import { measureSilhouette } from './silhouette';
+import { describeBlockState } from '../structure/tiles/blocks';
+import { facadeTrim } from './facade';
+import { stackedPlacements } from './village/towerStack';
+import type { WorldCompiledSettlement } from './contract';
 import type { AssetProfile } from '../assets/contract';
 import { projectCardinalBasis } from '../../model/identity';
 import { fixtureVector, modelFrame } from './modelFrame';
@@ -19,19 +24,38 @@ import type { ResolvedWorldWaterLibrary } from './waterLook';
 
 const serializeWorldStructures = (
   catalog: WorldStructureCatalog,
+  placed: ReadonlySet<string>,
 ): Record<string, WorldStructureRef> | undefined => {
   if (catalog.size === 0) return undefined;
-  const out: Record<string, WorldStructureRef> = {};
+  const out: Record<string, WorldStructureRef> = Object.create(null);
   for (const key of [...catalog.keys()].sort()) {
     const ref = catalog.get(key)!;
-    out[ref.id] = ref;
+    if (out[ref.id]) continue;
+    const { grid } = ref;
+    if (!grid || !placed.has(ref.id)) {
+      out[ref.id] = ref;
+      continue;
+    }
+    const descriptors = ref.blockDescriptors ?? grid.states.map(describeBlockState);
+    out[ref.id] = {
+      ...ref,
+      blockDescriptors: descriptors,
+      facadeTrim: facadeTrim(grid, descriptors),
+      distantProxy: measureSilhouette(grid, descriptors),
+    };
   }
   return out;
 };
 
 /** Serialize layout catalogs once for placement and the final world product. */
-export const serializeLayoutCatalogs = (inputs: WorldCompileInputs) => {
-  const structures = serializeWorldStructures(inputs.structures);
+export const serializeLayoutCatalogs = (
+  inputs: WorldCompileInputs,
+  settlements: readonly WorldCompiledSettlement[],
+) => {
+  const placed = new Set(
+    settlements.flatMap((s) => stackedPlacements(s.placements).map((p) => p.structure)),
+  );
+  const structures = serializeWorldStructures(inputs.structures, placed);
   const trees = inputs.trees && Object.keys(inputs.trees).length > 0 ? inputs.trees : undefined;
   const naturalProps =
     inputs.naturalProps && Object.keys(inputs.naturalProps).length > 0
@@ -50,6 +74,7 @@ export const serializeLayoutCatalogs = (inputs: WorldCompileInputs) => {
 };
 
 export interface WorldCompileInputs extends WorldViewContext {
+  readonly civilProfiles: import('./civilProfiles').CivilProfiles;
   readonly stampKits: import('./stampKits').StampKits;
   readonly structures: WorldStructureCatalog;
   /** Compiled tree-tagged species imports; world tree stamping places nothing else. */

@@ -1,3 +1,4 @@
+import { streetSection } from '../roadSurface';
 import { fieldMask } from '../contract';
 import { failWorldLayout } from '../../../project/world/parseSpec';
 import type { WorldCompiledLane, WorldVillageExclusionMask } from '../contract';
@@ -30,7 +31,7 @@ import {
   stampModernUrbanRoadMarkings,
 } from './paving';
 import { detourDoorPath } from './streetDetour';
-import { rasterizePavingSegment } from './urbanCurb';
+import { applyRoadLayer, rasterizePavingSegment } from './urbanCurb';
 
 /** One step on the metre raster used to sample and grade village lanes. */
 const LANE_MIN_VERTEX_SPACING = 1;
@@ -131,10 +132,7 @@ const paintStripIdx = (
     bestDist.set(idx, dist);
     env.heights[idx] = clampAboveNeighborWater(env, idx, sy);
   }
-  if (env.roadMask[idx]! < 0.94) {
-    env.roadMask[idx] = 0.94;
-    env.roadSurface[idx] = surface;
-  }
+  applyRoadLayer(env, idx, 0.94, surface);
 };
 
 const paintStripSegment = (
@@ -229,13 +227,15 @@ const buildStreetLane = (
 ): WorldCompiledLane => {
   const pts = stampStreetStrip(edge.points, edge.width, edge.surface, env, buildingsMask);
   prepareLaneGrade(pts, env, buildingsMask)();
-  const isModern = village.regime === 'modern_urban';
+  const sidewalks = village.theme.features.sidewalks;
+  const boundary = streetSection(village.theme, edge).edge;
   const compiled: WorldCompiledLane = {
     id: edge.id,
     rank: edge.rank,
-    isStepped: isModern ? false : edge.isStepped,
+    isStepped: sidewalks ? false : edge.isStepped,
     width: edge.width,
-    ...(isModern ? { sidewalkWidthM: 1.5, curbHeightM: 0.18 } : {}),
+    ...(sidewalks ? { sidewalkWidthM: 1.5 } : {}),
+    ...(boundary.kind === 'curb' ? { curbHeightM: boundary.height } : {}),
     points: pts,
   };
   bakeLaneCurbBorders(village, compiled, env, buildingsMask);
@@ -403,9 +403,11 @@ export const reassertVillagePlazaSurface = (
   env: VillageTerrainEnv,
   roadCoreLock: RoadCoreLock,
 ): void => {
+  env = { ...env, curbHeightM: village.theme.curb };
   const mask = buildVillageFootprintMask(village, env);
-  const authoredRoadway =
-    village.regime === 'modern_urban' ? undefined : keepRoadway(env, village, lanes);
+  const authoredRoadway = village.theme.features.sidewalks
+    ? undefined
+    : keepRoadway(env, village, lanes);
   bakePlazaSurface(village, env, mask, roadCoreLock);
   const roadway = authoredRoadway ?? keepRoadway(env, village, lanes);
   const byAlias = firstEntries(village.entries);
@@ -428,7 +430,7 @@ export const reassertVillagePlazaSurface = (
   repavePlaza(village, env, mask);
   stampModernUrbanRoadMarkings(village, lanes, env, mask);
   for (const lane of lanes) bakeLaneCurbBorders(village, lane, env, mask);
-  for (const entry of village.entries) bakeEntryForecourt(entry, env, mask, village.regime);
+  for (const entry of village.entries) bakeEntryForecourt(entry, env, mask, village.theme);
   authoredRoadway?.restore(roadCoreLock);
 };
 
@@ -441,6 +443,7 @@ export const compileVillageLanes = (
   readonly lanes: readonly WorldCompiledLane[];
   readonly masks: readonly WorldVillageExclusionMask[];
 } => {
+  env = { ...env, curbHeightM: village.theme.curb };
   const edges = village.streetGraph.edges.map((edge) => {
     const points = lanePoints(edge.points, edge.id, village, file);
     return points === edge.points ? edge : { ...edge, points };

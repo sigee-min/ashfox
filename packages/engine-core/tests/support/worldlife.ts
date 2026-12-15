@@ -56,7 +56,9 @@ export const LIFE: AshfoxWorldLifeMeta = {
     {
       id: 'miller',
       trade: 'farmer',
-      archetype: 'npc_farmer',
+      carry: 'night' as const,
+      speedMps: 1.1,
+      model: 'npc_farmer',
       loops: [
         {
           stages: ['noon'],
@@ -87,6 +89,9 @@ export const LIFE: AshfoxWorldLifeMeta = {
     {
       id: 'hen',
       species: 'chicken',
+      feed: 'peck',
+      scale: 0.44,
+      speedMps: 0.6,
       loops: [
         {
           stages: ['dawn', 'noon', 'golden_hour'],
@@ -101,7 +106,7 @@ export const LIFE: AshfoxWorldLifeMeta = {
     },
   ],
   flocks: [{ id: 'crows', center: [0, 40, 0], radius: 12, count: 7, stages: ['noon'] }],
-  archetypes: ['npc_farmer'],
+  residentModels: ['npc_farmer'],
 };
 
 export const meshOf = (group: THREE.Group, name: string): THREE.Mesh => {

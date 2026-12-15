@@ -1,3 +1,4 @@
+import { testBridgeProfiles, testThemes } from '../support/look';
 import assert from 'node:assert/strict';
 import { applyPreHydrologySiteEnvelopes } from '../../src/compiler/world/hydroSite';
 import { indexSiteExclusions } from '../../src/compiler/world/siteExclusions';
@@ -13,7 +14,7 @@ world sites {
 }`,
   'sites.ashfox',
 );
-const site = source.settlements[0]!;
+const site = { ...source.settlements[0]!, theme: testThemes.rural };
 const terrain = { ...source.terrain, seaLevel: 0 };
 const bridge = { name: 'crossing', onRoad: 'road', at: [-20, 0], span: 8, style: 'arch' } as const;
 const cave = {
@@ -27,6 +28,7 @@ const cave = {
   path: [],
   radius: 2,
   connectRoads: false,
+  section: testBridgeProfiles.cave('test.ashfox', 'karst_cavern').value,
   lighting: 'none',
   chambers: [],
   branches: [],

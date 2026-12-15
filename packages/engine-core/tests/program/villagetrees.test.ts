@@ -1,3 +1,4 @@
+import { testThemes } from '../support/look';
 import { testGrowth, speciesIds, speciesProfiles, testFixtures } from '../support/fixtures';
 import { registerTest } from '../support/pending';
 import assert from 'node:assert/strict';
@@ -12,10 +13,7 @@ import { TREE_SCALE_TIERS, isVillageTree } from '../../src/compiler/world/treeCa
 import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
 
 import { streetTreeSiteViolation } from '../../src/compiler/world/village/streetTreeSite';
-import {
-  VILLAGE_TREE_DENSITY,
-  villageTreeSpaceOf,
-} from '../../src/compiler/world/village/villageTrees';
+import { villageTreeSpaceOf } from '../../src/compiler/world/village/villageTrees';
 import { getChunkBlockProps } from '../../src/export/targets/gltf/world/worldTreeIndex';
 
 import { planTreeStamp } from '../../src/compiler/world/treeStamp';
@@ -154,17 +152,15 @@ for (const { p } of townTrees.filter(({ p }) => p.id.startsWith('tree_alley_')))
 }
 
 // 2b. #506: density SSOT is frozen, deterministic across compiles, clears roofs/roads, and fails closed.
-assert.ok(Object.isFrozen(VILLAGE_TREE_DENSITY), 'VILLAGE_TREE_DENSITY is frozen');
+assert.ok(Object.isFrozen(testThemes), 'testThemes is frozen');
 for (const regime of ['rural', 'medieval_town', 'castle_citadel', 'modern_urban'] as const) {
-  assert.ok(Object.isFrozen(VILLAGE_TREE_DENSITY[regime]), `${regime} row is frozen`);
+  assert.ok(Object.isFrozen(testThemes[regime]), `${regime} row is frozen`);
   for (const space of ['plaza', 'alley', 'yard'] as const) {
-    const r = VILLAGE_TREE_DENSITY[regime][space];
-    assert.ok(Object.isFrozen(r) && Object.isFrozen(r.canopyCoverage), `${regime}.${space} frozen`);
-    assert.ok(r.minCount >= 0 && r.minCount <= r.maxCount, `${regime}.${space} count range`);
+    const r = testThemes[regime][`${space}_trees`];
+    assert.ok(Object.isFrozen(r) && Object.isFrozen(r.coverage), `${regime}.${space} frozen`);
+    assert.ok(r.counts[0] >= 0 && r.counts[0] <= r.counts[1], `${regime}.${space} count range`);
     assert.ok(
-      r.canopyCoverage[0] >= 0 &&
-        r.canopyCoverage[0] <= r.canopyCoverage[1] &&
-        r.canopyCoverage[1] <= 1,
+      r.coverage[0] >= 0 && r.coverage[0] <= r.coverage[1] && r.coverage[1] <= 1,
       `${regime}.${space} canopy range`,
     );
   }
@@ -227,7 +223,7 @@ assert.ok(
 
 const overPlaza = withSettlementProps(town, (props) => [
   ...props,
-  ...Array.from({ length: VILLAGE_TREE_DENSITY.medieval_town.plaza.maxCount + 1 }, (_, i) => ({
+  ...Array.from({ length: testThemes.medieval_town.plaza_trees.counts[1] + 1 }, (_, i) => ({
     id: `tree_plaza_extra_${i}`,
     kind: 'tree',
     asset: 'blossom_maple',

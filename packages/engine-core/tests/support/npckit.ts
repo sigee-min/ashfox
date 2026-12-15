@@ -17,7 +17,10 @@ import {
   type AshfoxWorldNpcKit,
   type AshfoxWorldNpcLoader,
 } from '../../../../packages/library/sdk/three/adapters/v185';
-import { isWorldVehicleModel } from '../../../../packages/library/sdk/spec/lifeModels';
+import type { WorldModelBinding } from '../../../../packages/library/sdk/spec/lifeModels';
+import { WORLD_VEHICLE_MODELS } from './propmodel';
+const isWorldVehicleModel = (id: string) =>
+  Object.values(WORLD_VEHICLE_MODELS).some((m) => m === id);
 import { worldNpcFile } from '../../../../packages/library/sdk/spec/worldManifest';
 
 /** BAT rows per clip in the synthetic kit; clip `startRow` is its index times this. */
@@ -185,5 +188,7 @@ export const realNpcLoader = async (
   };
 };
 
-export const realNpcKit = async (archetypes: readonly string[]): Promise<AshfoxWorldNpcKit> =>
-  loadWorldNpcKit(archetypes, await realNpcLoader(archetypes));
+export const realNpcKit = async (
+  models: readonly WorldModelBinding[],
+): Promise<AshfoxWorldNpcKit> =>
+  loadWorldNpcKit(models, await realNpcLoader(models.map((m) => m.id)));

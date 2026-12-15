@@ -1,8 +1,9 @@
+import { hangingEmissions } from '../../../../../../library/sdk/language/interior';
 import type { sourceTable } from './surfaceRegistry';
 import type { OverhangColliderBox } from './worldColliders';
 import { noteHaloSubVoxel } from './worldShelter';
 
-export type WorldWindowTone = 'amber' | 'cool' | 'warm' | 'cyan' | 'unlit';
+export type WorldWindowTone = import('../../../../compiler/world/contract').WindowTone;
 
 export type SubVoxelKind =
   | 'slab'
@@ -13,13 +14,14 @@ export type SubVoxelKind =
   | 'door'
   | 'trapdoor'
   | 'boxes'
-  | 'lantern'
+  | typeof hangingEmissions.lantern
   | 'carpet'
   | 'vine'
   | 'curb'
   | 'drain';
 
 export interface SubVoxelEntry {
+  readonly curbHeightM?: number;
   readonly x: number;
   readonly y: number;
   readonly z: number;
@@ -30,6 +32,7 @@ export interface SubVoxelEntry {
   readonly half: 'bottom' | 'top';
   readonly connMask: number;
   readonly frameLayer?: number;
+  readonly paneGrid?: readonly [number, number];
   readonly windowTone?: WorldWindowTone;
 }
 
