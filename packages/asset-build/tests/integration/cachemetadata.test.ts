@@ -129,8 +129,6 @@ const family = (entry: CacheRecord): string => {
   if ('productKind' in entry.meta) return 'build-check';
   if ('kind' in entry.meta && 'entry' in entry.meta) return 'check';
   if ('entryId' in entry.meta) return 'sound-prep';
-  if ('interfaceHash' in entry.meta) return 'package-interface';
-  if ('hash' in entry.meta) return 'model-workspace';
   if ('sourceHash' in entry.meta) return 'identity';
   if ('ok' in entry.meta) return 'mod-success';
   return entry.key.split(/-[a-f0-9]{64}$/u)[0]!;
@@ -346,8 +344,6 @@ const assertBuildRecovery = async (
     'ogg',
     'build-check',
     'sound-prep',
-    'package-interface',
-    'model-workspace',
     'identity',
     'mod-success',
     'mod-files-v3',

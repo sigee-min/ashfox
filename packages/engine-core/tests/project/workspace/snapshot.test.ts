@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {
   prepareCompilationSnapshot,
   resolveWorkspaceEntryCompilationFromSnapshot,
-  validateCompilationSnapshot,
+  resolveCompilationEntries,
 } from '../../../src/project/workspace/graph';
 import { moduleSource, workspaceFixture } from './fixtures';
 
@@ -29,7 +29,9 @@ const workspace = workspaceFixture(
 const prepared = prepareCompilationSnapshot(workspace, {});
 assert.ok(prepared.ok);
 if (!prepared.ok) throw new Error('Fixture must prepare');
-assert.deepEqual(validateCompilationSnapshot(prepared.value), []);
+const entries = resolveCompilationEntries(prepared.value);
+assert.ok(entries.ok);
+assert.equal(entries.value.length, 2);
 const main = resolveWorkspaceEntryCompilationFromSnapshot(prepared.value, {
   packageName: 'dragon',
   entryName: 'main',

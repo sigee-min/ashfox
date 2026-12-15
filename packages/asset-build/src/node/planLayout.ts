@@ -11,7 +11,7 @@ import {
   readDirectoryWorkspace,
   resolveSettings,
   sliceWorkspace,
-  validateDirectoryModelGraph,
+  prepareDirectoryModelGraph,
   validateWorkspaceLayout,
   type AshfoxSettings,
   type DeclaredAssetKind,
@@ -240,7 +240,11 @@ export const validateModelEntryGraph = (
         },
       ];
   for (const slice of slices) {
-    validateDirectoryModelGraph(readDirectoryWorkspace(slice.subConfigJson), slice.files);
+    prepareDirectoryModelGraph(
+      readDirectoryWorkspace(slice.subConfigJson),
+      slice.files,
+      new Set(slice.files.map((f) => f.path)),
+    ).validate();
   }
 };
 

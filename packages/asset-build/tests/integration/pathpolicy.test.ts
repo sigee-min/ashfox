@@ -27,7 +27,7 @@ import {
   contained,
   noLinks,
 } from '../../../../packages/asset-build/src/node/paths';
-import { readAuthoredAssetWorkspace } from '../../../../packages/engine-core/src/project/workspace/reader';
+import { prepareCompilationSnapshot } from '../../../../packages/engine-core/src/project/workspace/graph';
 import {
   assetSource,
   workspaceFixture,
@@ -73,13 +73,13 @@ const assertSourceReaders = (candidate: string, valid: boolean): void => {
       root: packageRoot,
       entries: [{ name: 'main', path: candidate.slice(packageRoot.length + 1) }],
     });
-    assert.equal(readAuthoredAssetWorkspace(workspace).ok, true, candidate);
+    assert.equal(prepareCompilationSnapshot(workspace).ok, true, candidate);
     assert.ok(readDirectoryWorkspace(configuration));
     assert.equal(declaredFiles(candidateConfig, [file]).get(candidate), file);
     assert.equal(makeTransientSnapshot(configuration, [file]).files[0], file);
   } else {
     // Even when the source text is malformed, the path diagnostic comes first.
-    const read = readAuthoredAssetWorkspace({
+    const read = prepareCompilationSnapshot({
       ...baseline,
       files: [{ ...file, source: '' }],
     });
@@ -163,7 +163,7 @@ for (const length of [240, 241]) {
 // Oversized text is rejected at the length ceiling before Unicode scanning or
 // normalization; the reader must not allocate a normalized oversized path.
 const overLengthNfd = lengthPath(241).replace('aa', 'e\u0301');
-const overLengthRead = readAuthoredAssetWorkspace({
+const overLengthRead = prepareCompilationSnapshot({
   ...baseline,
   files: [{ path: overLengthNfd, source }],
 });

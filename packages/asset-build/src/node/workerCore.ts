@@ -32,11 +32,6 @@ export interface TargetOutput {
   readonly diagnostics?: readonly FailureDiagnostic[];
 }
 
-export interface PackageInterfaceDigest {
-  readonly name: string;
-  readonly interfaceHash: string;
-}
-
 export type BuildSoundTaskInput = {
   readonly kind: 'build-sound';
   readonly entryPath: string;
@@ -100,7 +95,6 @@ export type BuildEntryReply = {
     readonly productKind: K;
     readonly metadata: MetadataByKind[K];
     readonly audit?: StructureAuditReport;
-    readonly pkgInterfaces?: readonly PackageInterfaceDigest[];
     readonly cueSummary?: WorkspaceCueModelTarget;
     readonly warnings?: readonly FailureDiagnostic[];
     readonly targets: readonly TargetOutput[];
@@ -126,7 +120,6 @@ export type NonWorldWorkerTaskResult =
       readonly productKind: ProductKind;
       readonly entry: WorkspaceEntrySelector;
       readonly audit?: StructureAuditReport;
-      readonly pkgInterfaces?: readonly PackageInterfaceDigest[];
       readonly cueSummary?: WorkspaceCueModelTarget;
       readonly warnings?: readonly FailureDiagnostic[];
     }

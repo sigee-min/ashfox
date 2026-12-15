@@ -6,25 +6,15 @@ export {
   MAX_WORKSPACE_FILES,
   MAX_WORKSPACE_SOURCE_BYTES,
 } from '../compiler/directory/checks';
-export { validateDirectoryModelGraph } from '../compiler/directory/models';
+export { prepareDirectoryModelGraph } from '../compiler/directory/models';
 export {
-  ASHFOX_LOCK_FORMAT,
-  ASHFOX_LOCK_VERSION,
   ASHFOX_PACKAGE_FORMAT,
   ASHFOX_PACKAGE_VERSION,
   ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
   ASHFOX_WORKSPACE_FORMAT,
   ASHFOX_WORKSPACE_VERSION,
-  computePackageContentHash,
-  computePackageInterfaceHash,
-  computePackageManifestHash,
-  computeSourceContentHash,
-  computeWorkspaceHash,
-  readWorkspaceLock,
-  readWorkspaceManifest,
   resolveWorkspaceEntry,
   type AuthoredAssetWorkspace,
-  type LockedPackage,
   type Sha256Digest,
   type WorkspaceDiagnostic,
   type WorkspaceEntrySelector,
@@ -37,7 +27,6 @@ export {
   validateDirectoryCueLinks,
   type WorkspaceCueModelTarget,
 } from '../project/workspace';
-export { projectLocalWorkspaceLock } from '../project/workspace/seal';
 export { compileAssetWorkspaceEntry } from '../compiler/program/asset/compile';
 export {
   elaborateModelVariants,

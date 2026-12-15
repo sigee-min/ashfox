@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {
   ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
   resolveWorkspaceEntry,
-  type AuthoredAssetWorkspace,
 } from '../../../src/project/workspace';
 import {
   assetSource,
@@ -111,23 +110,6 @@ assert.deepEqual(declaredCycle?.importChain, moduleCycle);
 assert.deepEqual(cycleResult.diagnostics[0]?.importChain, [endpoint('main'), ...moduleCycle]);
 assert.deepEqual(declaredCycle?.source, cycleResult.diagnostics[0]?.source);
 assert.deepEqual(declaredCycle?.source?.start, { offset: 27, line: 2, column: 19 });
-
-const staleCompilerCopy = structuredClone(graphWorkspace);
-const staleCompiler: AuthoredAssetWorkspace = {
-  ...staleCompilerCopy,
-  lock: { ...staleCompilerCopy.lock, compilerFingerprint: 'not-current' },
-};
-const staleCompilerResult = resolveWorkspaceEntry(staleCompiler, {
-  packageName: 'dragon',
-  entryName: 'main',
-});
-assert.equal(staleCompilerResult.ok, false);
-assert.ok(
-  !staleCompilerResult.ok &&
-    staleCompilerResult.diagnostics.some(
-      (item) => item.code === 'workspace.lock.compiler_fingerprint',
-    ),
-);
 
 const deepWorkspace = workspaceFixture(
   [

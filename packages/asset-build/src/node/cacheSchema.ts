@@ -10,10 +10,10 @@ import type { ProductKind } from '../bundle/delivery/contract';
 import { verifyAssetMetadata } from './verifyMeta';
 import { SPRITE_ARTIFACT_SUFFIXES, type SpriteArtifactSuffix } from '../bundle/delivery/sprite';
 import { cacheShape, type Guard } from './cacheShape';
-import type { PackageInterfaceDigest, TargetExportSpec, TargetOutput } from './workerCore';
+import type { TargetExportSpec, TargetOutput } from './workerCore';
 
 /** Version of the derived metadata families, part of every disk-cache fingerprint. */
-export const CACHE_SCHEMA_VERSION = 'ashfox-disk-cache:v4';
+export const CACHE_SCHEMA_VERSION = 'ashfox-disk-cache:v5';
 
 export interface BlobLayout {
   readonly count: number;
@@ -67,8 +67,6 @@ const validSourceMetadata = (value: unknown): value is NativeSourceMetadata => {
 export const cacheJson = {
   sourceMetadata: dictionary(validSourceMetadata),
   modularityIndex: dictionary(record({ inlineSchema: cacheShape.boolean, blocks: array(text) })),
-  packageInterface: record({ interfaceHash: sha256Digest }),
-  modelWorkspace: record({ hash: sha256Digest }),
   buildIdentity: record({ sourceHash: sha256Digest, buildKey: sha256Digest }),
 };
 
@@ -220,13 +218,11 @@ export interface CachedSoundEntry {
 
 export interface CachedCheckBuildEntry {
   readonly productKind: ProductKind;
-  readonly pkgInterfaces?: readonly PackageInterfaceDigest[];
   readonly cueSummary?: WorkspaceCueModelTarget;
   readonly warnings?: readonly FailureDiagnostic[];
 }
 
 const entryExtras = {
-  pkgInterfaces: optional(array(record({ name: text, interfaceHash: sha256Digest }))),
   cueSummary: optional(cueSummary),
   warnings: optional(cacheMetadata.diagnostics),
 };
@@ -314,10 +310,7 @@ const hasSpriteArtifacts = (
 };
 
 const validEntryExtras = (value: CachedCheckBuildEntry): boolean =>
-  value.productKind !== 'model' ||
-  (value.pkgInterfaces !== undefined &&
-    value.pkgInterfaces.length > 0 &&
-    value.cueSummary !== undefined);
+  value.productKind !== 'model' || value.cueSummary !== undefined;
 const validBuildEntry = <K extends ProductKind>(
   value: unknown,
   kind: K,

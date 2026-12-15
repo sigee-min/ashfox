@@ -1,26 +1,25 @@
+import { computeWorkspaceHash } from './hash';
+import {
+  localWorkspace,
+  inputDiagnostic,
+  isEntryIdentifier,
+  type AuthoredAssetWorkspace,
+} from './contract';
 import { hasExactContractKeys, isClosedContractRecord } from '@ashfox/internal-contracts';
 
 import {
-  ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
-  type AuthoredAssetWorkspace,
-  type WorkspaceModuleAbi,
-} from './contract';
-import {
   errorDiagnostic,
+  errorMessage,
   sortWorkspaceDiagnostics,
   type WorkspaceDiagnostic,
   type WorkspaceReadResult,
 } from './diagnostic';
-import { resolveWorkspaceLimits, type WorkspaceLimitsOverride } from './limits';
-import { computePackageInterfaceHash } from './hash';
-import { readAuthoredAssetWorkspace } from './reader';
+import { withWorkspaceLimits, type WorkspaceLimits, type WorkspaceLimitsOverride } from './limits';
 import {
-  addDiagnostic,
   createWorkspaceSourceParseCache,
   makeIndexes,
   parseWorkspaceSource,
   parseWorkspaceSources,
-  type ParsedState,
   validateDeclaredModuleImports,
 } from './graphSource';
 import {
@@ -30,12 +29,7 @@ import {
   type WorkspaceCompilationSnapshot,
   type WorkspaceEntryCompilation,
 } from './graph/visit';
-import type {
-  NodeRef,
-  PackageIndex,
-  WorkspaceEntrySelector,
-  WorkspaceGraphNode,
-} from './graph/contract';
+import type { NodeRef, WorkspaceEntrySelector, WorkspaceGraphNode } from './graph/contract';
 
 export interface ResolveWorkspaceEntryOptions {
   readonly limits?: WorkspaceLimitsOverride;
@@ -46,54 +40,30 @@ const failure = <T>(diagnostics: readonly WorkspaceDiagnostic[]): WorkspaceReadR
   diagnostics: Object.freeze(sortWorkspaceDiagnostics([...diagnostics])),
 });
 
-const sliceDiagnostics = (
-  diagnostics: readonly WorkspaceDiagnostic[],
-  limit: number,
-): readonly WorkspaceDiagnostic[] =>
-  Object.freeze(sortWorkspaceDiagnostics(diagnostics.slice(0, limit)));
-
 export const prepareCompilationSnapshot = (
-  input: AuthoredAssetWorkspace,
-  options: ResolveWorkspaceEntryOptions,
+  input: unknown,
+  options: ResolveWorkspaceEntryOptions = {},
 ): WorkspaceReadResult<WorkspaceCompilationSnapshot> => {
-  const resolved = resolveWorkspaceLimits(options.limits);
-  if (!resolved.ok) {
-    return failure([errorDiagnostic('workspace.budget.invalid', resolved.message)]);
-  }
-  const { limits } = resolved;
-  const opened = readAuthoredAssetWorkspace(input, { limits });
-  if (!opened.ok) return opened;
-  const workspace = opened.value;
-  if (workspace.lock.compilerFingerprint !== ASHFOX_WORKSPACE_COMPILER_FINGERPRINT) {
+  let limits: WorkspaceLimits;
+  try {
+    limits = withWorkspaceLimits(options.limits);
+  } catch (error) {
     return failure([
       errorDiagnostic(
-        'workspace.lock.compiler_fingerprint',
-        `Lock compilerFingerprint must equal ${ASHFOX_WORKSPACE_COMPILER_FINGERPRINT}.`,
+        'workspace.budget.invalid',
+        errorMessage(error, 'Workspace limits are invalid.'),
       ),
     ]);
   }
-  const indexes = makeIndexes(workspace);
-  const cache = createWorkspaceSourceParseCache();
-  return { ok: true, value: Object.freeze({ workspace, limits, indexes, cache }) };
-};
-
-const interfaceHashesByPackage = (
-  states: ReadonlyMap<string, ParsedState>,
-  indexes: ReadonlyMap<string, PackageIndex>,
-): ReadonlyMap<string, readonly WorkspaceModuleAbi[]> => {
-  const output = new Map<string, WorkspaceModuleAbi[]>();
-  for (const [key, state] of states) {
-    if (state.abi === undefined) continue;
-    const separator = key.indexOf('\u0000');
-    const packageName = key.slice(0, separator);
-    const path = key.slice(separator + 1);
-    const subpath = indexes.get(packageName)?.modulesByPath.get(path)?.subpath;
-    if (subpath === undefined) continue;
-    const list = output.get(packageName) ?? [];
-    list.push({ ...state.abi, subpath });
-    output.set(packageName, list);
+  try {
+    const workspace = localWorkspace(input, limits);
+    const indexes = makeIndexes(workspace);
+    const cache = createWorkspaceSourceParseCache();
+    const workspaceHash = computeWorkspaceHash(workspace);
+    return { ok: true, value: Object.freeze({ workspace, workspaceHash, limits, indexes, cache }) };
+  } catch (error) {
+    return failure([inputDiagnostic(error)]);
   }
-  return output;
 };
 
 const diagnosticKey = (item: WorkspaceDiagnostic): string =>
@@ -111,8 +81,7 @@ const isValidSelector = (selector: WorkspaceEntrySelector): boolean =>
   isClosedContractRecord(selector) &&
   hasExactContractKeys(selector, new Set(['packageName', 'entryName'])) &&
   typeof selector.packageName === 'string' &&
-  typeof selector.entryName === 'string' &&
-  /^[A-Za-z_][A-Za-z0-9_]*$/u.test(selector.entryName) &&
+  isEntryIdentifier(selector.entryName) &&
   selector.packageName.length > 0 &&
   selector.packageName.trim() === selector.packageName;
 
@@ -125,14 +94,6 @@ const resolveEntryRoot = (
       errorDiagnostic(
         'workspace.entry.selector',
         'Entry selection must contain a packageName and ASCII entryName.',
-      ),
-    ]);
-  }
-  if (snapshot.workspace.lock.compilerFingerprint !== ASHFOX_WORKSPACE_COMPILER_FINGERPRINT) {
-    return failure([
-      errorDiagnostic(
-        'workspace.lock.compiler_fingerprint',
-        `Lock compilerFingerprint must equal ${ASHFOX_WORKSPACE_COMPILER_FINGERPRINT}.`,
       ),
     ]);
   }
@@ -225,79 +186,33 @@ export const resolveWorkspaceEntryCompilation = (
   return resolveWorkspaceEntryCompilationFromSnapshot(prepared.value, selector);
 };
 
-const checkPackageInterfaces = (
+// Preserve declaration order from ingress and reuse each resolved closure during lowering.
+export const resolveCompilationEntries = (
   snapshot: WorkspaceCompilationSnapshot,
-  diagnostics: WorkspaceDiagnostic[],
-): boolean => {
+): WorkspaceReadResult<readonly WorkspaceEntryCompilation[]> => {
   const { limits, indexes, cache } = snapshot;
-  const abis = interfaceHashesByPackage(cache.states, indexes);
-  for (const pkg of indexes.values()) {
-    const expected = computePackageInterfaceHash(
-      { name: pkg.view.name, root: pkg.view.root, manifest: pkg.view.manifest },
-      abis.get(pkg.view.name) ?? [],
-    );
-    if (pkg.lock.interfaceHash === expected) continue;
-    const ok = addDiagnostic(
-      diagnostics,
-      limits,
-      errorDiagnostic(
-        'workspace.lock.stale_interface',
-        `Exported ABI digest for ${pkg.view.name} is stale or not compiler-derived.`,
-      ),
-    );
-    if (!ok) return false;
-  }
-  return true;
-};
-
-const appendEntryDiagnostics = (
-  snapshot: WorkspaceCompilationSnapshot,
-  selector: WorkspaceEntrySelector,
-  emitted: Set<string>,
-  diagnostics: WorkspaceDiagnostic[],
-): boolean => {
-  const result = resolveWorkspaceEntryCompilationFromSnapshot(snapshot, selector);
-  if (result.ok) return diagnostics.length < snapshot.limits.maxDiagnostics;
-  for (const diagnostic of result.diagnostics) {
-    const key = diagnosticKey(diagnostic);
-    if (emitted.has(key)) continue;
-    emitted.add(key);
-    if (!addDiagnostic(diagnostics, snapshot.limits, diagnostic)) return false;
-  }
-  return diagnostics.length < snapshot.limits.maxDiagnostics;
-};
-
-const collectEntryDiagnostics = (
-  snapshot: WorkspaceCompilationSnapshot,
-  diagnostics: WorkspaceDiagnostic[],
-): boolean => {
+  const diagnostics: WorkspaceDiagnostic[] = [];
+  if (!parseWorkspaceSources(indexes, diagnostics, limits, cache)) return failure(diagnostics);
+  validateDeclaredModuleImports(indexes, cache, diagnostics, limits);
+  if (diagnostics.length >= limits.maxDiagnostics) return failure(diagnostics);
   const emitted = new Set(diagnostics.map(diagnosticKey));
-  for (const pkg of snapshot.indexes.values()) {
-    for (const entry of pkg.view.manifest.entries) {
-      const ok = appendEntryDiagnostics(
-        snapshot,
-        { packageName: pkg.view.name, entryName: entry.name },
-        emitted,
-        diagnostics,
-      );
-      if (!ok) return false;
+  const entries: WorkspaceEntryCompilation[] = [];
+  const selectors = snapshot.workspace.manifest.packages.flatMap((pkg) =>
+    pkg.manifest.entries.map((entry) => ({ packageName: pkg.name, entryName: entry.name })),
+  );
+  for (const selector of selectors) {
+    const result = resolveWorkspaceEntryCompilationFromSnapshot(snapshot, selector);
+    if (result.ok) {
+      entries.push(result.value);
+      continue;
+    }
+    for (const diagnostic of result.diagnostics) {
+      const key = diagnosticKey(diagnostic);
+      if (emitted.has(key)) continue;
+      emitted.add(key);
+      diagnostics.push(diagnostic);
+      if (diagnostics.length >= limits.maxDiagnostics) return failure(diagnostics);
     }
   }
-  return true;
-};
-
-export const validateCompilationSnapshot = (
-  snapshot: WorkspaceCompilationSnapshot,
-): readonly WorkspaceDiagnostic[] => {
-  const { limits, indexes, cache } = snapshot;
-  const limit = limits.maxDiagnostics;
-  const diagnostics: WorkspaceDiagnostic[] = [];
-  if (parseWorkspaceSources(indexes, diagnostics, limits, cache) === undefined) {
-    return sliceDiagnostics(diagnostics, limit);
-  }
-  validateDeclaredModuleImports(indexes, cache, diagnostics, limits);
-  if (diagnostics.length >= limit) return sliceDiagnostics(diagnostics, limit);
-  if (!checkPackageInterfaces(snapshot, diagnostics)) return sliceDiagnostics(diagnostics, limit);
-  if (!collectEntryDiagnostics(snapshot, diagnostics)) return sliceDiagnostics(diagnostics, limit);
-  return Object.freeze(sortWorkspaceDiagnostics(diagnostics));
+  return diagnostics.length ? failure(diagnostics) : { ok: true, value: entries };
 };

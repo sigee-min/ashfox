@@ -156,10 +156,6 @@ const runBuildModelTask = async (
     kind: 'build-entry',
     productKind: 'model',
     metadata: NON_WORLD_DELIVERY_REGISTRY.model.buildMetadata(product),
-    pkgInterfaces: product.workspace.lock.packages.map((p) => ({
-      name: p.name,
-      interfaceHash: p.interfaceHash,
-    })),
     cueSummary: collectModelCueTarget(
       product.entry.entryName,
       product.sourcePath,

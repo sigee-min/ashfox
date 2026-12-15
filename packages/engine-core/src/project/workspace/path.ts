@@ -179,9 +179,6 @@ export const normalizeLogicalPath = (value: string, maxCodeUnits = MAX_PATH_CODE
 export const normalizePackageRoot = (value: string, maxCodeUnits = MAX_PATH_CODE_UNITS): string =>
   validatePath(value, { allowEmpty: true, maxCodeUnits, policy: 'source' });
 
-export const normalizeRelativePath = (value: string, maxCodeUnits = MAX_PATH_CODE_UNITS): string =>
-  normalizeLogicalPath(value, maxCodeUnits);
-
 const acceptsPath = (value: unknown, policy: PathPolicy): value is string => {
   try {
     validatePath(value, { allowEmpty: false, maxCodeUnits: MAX_PATH_CODE_UNITS, policy });

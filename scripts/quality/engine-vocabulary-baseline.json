@@ -98,8 +98,6 @@
   "packages/engine-core/src/project/directory/read.ts": {"rule 3 test":3,"rule 3 startsWith":1},
   "packages/engine-core/src/project/structure/feature.ts": {"rule 3 includes":1},
   "packages/engine-core/src/project/structure/interiorItems.ts": {"rule 1 railing":4,"rule 1 fireplace":1,"rule 1 curtains":1},
-  "packages/engine-core/src/project/workspace/graph.ts": {"rule 3 test":1},
-  "packages/engine-core/src/project/workspace/lockCheck.ts": {"rule 3 includes":1},
   "packages/engine-core/src/project/world/contract.ts": {"rule 1 tundra":2,"rule 1 arid":1,"rule 1 tropical":1,"rule 1 volcanic":1,"rule 1 ocean_floor":1,"rule 1 beach_sand":1,"rule 1 temperate_grass":1,"rule 1 temperate_forest":1,"rule 1 snow_peak":1,"rule 1 desert_sand":1,"rule 1 savanna":1,"rule 1 tropical_rainforest":1,"rule 1 volcanic_basalt":1,"rule 1 riverbed":1,"rule 1 lantern":1,"rule 1 well":1,"rule 1 fountain":1,"rule 1 hearth":1,"rule 1 oceanFloor":1,"rule 1 safeZone":1},
   "packages/engine-core/src/project/world/parse.ts": {"rule 1 oceanFloor":1},
   "packages/engine-core/src/project/world/parseBlocks.ts": {"rule 1 ocean_floor":3,"rule 1 oceanFloor":1},

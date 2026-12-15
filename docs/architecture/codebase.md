@@ -87,7 +87,7 @@ readers cannot import the compiler, validators, or commands. The former
 ## Canonical build path
 
 ```text
-closed workspace + exact lock + virtual stdlib + selected package entry
+local files + package manifest + virtual stdlib + selected package entry
   -> workspace/path/package validation
   -> shared ashfox 1 lexing/parsing and nominal module resolution
   -> bounded exact design dependency evaluation and named checks
@@ -105,28 +105,23 @@ candidate phase; no partial model or partially updated workspace is returned.
 The compiler receives bytes and records in memory and performs no filesystem,
 registry, or network access.
 
-## Identities and atomic change
+## Build identities and cache reuse
 
-- The workspace hash is the compare-and-swap authority for a multi-file edit.
-- The entry closure hash covers the selected entry and every reachable source
-  and locked package byte.
-- The build key also covers compiler and policy fingerprints.
-- The product hash identifies the resulting concrete asset.
+The model workspace hash covers canonical `{ files, manifest }`. Graph ingress orders
+files by logical path, packages and entries by name, modules by subpath and dependencies
+by name. All entries in the same graph share that hash. Local overrides replace bundled
+standard modules before graph construction. An edit to a file or declaration changes
+workspace identity even if a selected entry does not use it.
 
-An edit supplies one expected workspace hash and one complete change set. The
-change contains source writes/deletes and an optional full manifest, never a
-caller-authored lock. After structural validation, the engine computes local
-package hashes, parser-derived interface hashes, and dependency pins. Embedded
-CAS records remain immutable. Strict saved-file opening still validates the
-supplied lock; edit resealing is not a compatibility or repair reader.
+The entry closure hash covers reachable package-qualified sources, interfaces and
+import edges. Its build key adds the grammar and compiler fingerprint. The product
+hash identifies the compiled asset. The directory source hash also accounts for
+directory configuration, including export settings.
 
-The candidate package graph and every declared entry must compile before the
-workspace head advances; every declared module must be reachable from at least
-one entry. Per-file hashes may improve diagnostics but never replace workspace
-authority. An unrelated entry may leave another entry's closure and product
-hashes unchanged, but the new workspace head and revision invalidate every
-accepted review. Review evidence is deliberately bound to the complete build
-identity, not only to the selected closure.
+Removing package pins changes workspace and closure digests. Disk cache v5 drops
+the package-interface and model-workspace records. Model deliveries reuse cached
+entry artifacts across unrelated edits and bind lineage to the current workspace
+hash and directory revision during bundle assembly.
 
 ## Source-language ownership
 

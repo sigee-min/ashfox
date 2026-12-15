@@ -13,10 +13,6 @@ export const projectCheckReply = (
     ...(product.kind === 'vfx' ? { warnings: vfxExportWarnings(product) } : {}),
     ...(product.kind === 'model'
       ? {
-          pkgInterfaces: product.workspace.lock.packages.map((p) => ({
-            name: p.name,
-            interfaceHash: p.interfaceHash,
-          })),
           cueSummary: collectModelCueTarget(
             product.entry.entryName,
             product.sourcePath,

@@ -3,13 +3,7 @@ import assert from 'node:assert/strict';
 import { buildAssetHir } from '../../../src/compiler/program/asset/hir';
 import type { AssetHirResult } from '../../../src/compiler/program/asset/contract';
 import { parseAssetSource } from '../../../src/project/program/asset/parse';
-import {
-  computePackageInterfaceHash,
-  type AuthoredAssetWorkspace,
-} from '../../../src/project/workspace';
-import { type WorkspaceModuleAbi } from '../../../src/project/workspace/contract';
-import { withWorkspaceLimits } from '../../../src/project/workspace/limits';
-import { makeIndexes, parseWorkspaceSources } from '../../../src/project/workspace/graphSource';
+import { type AuthoredAssetWorkspace } from '../../../src/project/workspace';
 import { resolveWorkspaceEntryCompilation } from '../../../src/project/workspace/graph';
 import { workspaceFixture } from '../../project/workspace/fixtures';
 
@@ -99,7 +93,7 @@ const workspaceFor = (
   rootSource: string,
   overrides: Readonly<Record<string, string>> = {},
 ): AuthoredAssetWorkspace => {
-  const workspace = workspaceFixture(
+  return workspaceFixture(
     [
       { path: 'dragon/main.ashfox', source: rootSource.replace('model package {', 'model boss {') },
       { path: 'dragon/rig.ashfox', source: overrides.rig ?? rig },
@@ -114,22 +108,6 @@ const workspaceFor = (
       modules: modulePaths,
     },
   );
-  const indexes = makeIndexes(workspace);
-  const states = parseWorkspaceSources(indexes, [], withWorkspaceLimits(undefined));
-  const pkg = workspace.manifest.packages[0]!;
-  const abis: WorkspaceModuleAbi[] = [];
-  for (const module of pkg.manifest.modules) {
-    const parsed = states?.get(`${pkg.name}\u0000${pkg.root}/${module.path}`)?.abi;
-    if (parsed !== undefined) abis.push({ ...parsed, subpath: module.subpath });
-  }
-  const locked = workspace.lock.packages[0]!;
-  return {
-    ...workspace,
-    lock: {
-      ...workspace.lock,
-      packages: [{ ...locked, interfaceHash: computePackageInterfaceHash(pkg, abis) }],
-    },
-  };
 };
 
 const compileWorkspace = (workspace: AuthoredAssetWorkspace): AssetHirResult => {

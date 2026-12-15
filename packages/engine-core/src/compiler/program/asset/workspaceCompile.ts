@@ -1,5 +1,4 @@
 import { DEFAULT_TRAITS, type AssetTraits } from '../../../project/program/syntax/schemas';
-import { compareText } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../../immutable';
 import type { RawDeclaredOutput } from '../../../project/directory/declarations';
 import { defaultLookBlock, type LookBlockSpec } from '../../../project/directory/lookDecl';
@@ -12,15 +11,14 @@ import {
 } from '../../../project/workspace/diagnostic';
 import {
   prepareCompilationSnapshot,
-  resolveWorkspaceEntryCompilationFromSnapshot,
-  validateCompilationSnapshot,
-  type ResolveWorkspaceEntryOptions,
+  resolveCompilationEntries,
 } from '../../../project/workspace/graph';
-import type { WorkspaceEntryCompilation } from '../../../project/workspace/graph/visit';
+import type {
+  WorkspaceEntryCompilation,
+  WorkspaceCompilationSnapshot,
+} from '../../../project/workspace/graph/visit';
 import type { WorkspaceEntrySelector } from '../../../project/workspace/graph/contract';
-import { withWorkspaceLimits } from '../../../project/workspace/limits';
 import { joinLogicalPath } from '../../../project/workspace/path';
-import { computeWorkspaceHash } from '../../../project/workspace/hash';
 import {
   compileResolvedAssetWorkspaceEntryDetailed,
   type CompileAssetWorkspaceDetailedResult,
@@ -59,8 +57,6 @@ const failure = (diagnostics: readonly WorkspaceDiagnostic[]): CompileWorkspaceC
     diagnostics: sortWorkspaceDiagnostics(diagnostics),
   });
 
-type CompilationSnapshot = Parameters<typeof resolveWorkspaceEntryCompilationFromSnapshot>[0];
-
 /** Deduplicating diagnostic collector bounded by the workspace diagnostic budget. */
 interface DiagnosticSink {
   readonly diagnostics: WorkspaceDiagnostic[];
@@ -83,17 +79,6 @@ const createSink = (maxDiagnostics: number): DiagnosticSink => {
   };
   return { diagnostics, push };
 };
-
-const sortedEntries = (workspace: AuthoredAssetWorkspace): WorkspaceEntrySelector[] =>
-  workspace.manifest.packages
-    .flatMap((pkg) =>
-      pkg.manifest.entries.map((entry) => ({ packageName: pkg.name, entryName: entry.name })),
-    )
-    .sort(
-      (left, right) =>
-        compareText(left.packageName, right.packageName) ||
-        compareText(left.entryName, right.entryName),
-    );
 
 const recordReachableModules = (
   resolved: WorkspaceEntryCompilation,
@@ -127,24 +112,19 @@ const compiledProduct = (
 
 /** Compiles every entry in stable order, stopping once the diagnostic budget is reached. */
 const compileEntries = (
-  snapshot: CompilationSnapshot,
-  workspaceHash: Sha256Digest,
+  entries: readonly WorkspaceEntryCompilation[],
+  snapshot: WorkspaceCompilationSnapshot,
   sink: DiagnosticSink,
-  collectProducts: boolean,
 ): EntryRun => {
   const products: CandidateProduct[] = [];
   const reachableModules = new Set<string>();
-  for (const selector of sortedEntries(snapshot.workspace)) {
-    const resolved = resolveWorkspaceEntryCompilationFromSnapshot(snapshot, selector);
-    if (!resolved.ok) {
-      if (!sink.push(resolved.diagnostics)) break;
-      continue;
-    }
-    recordReachableModules(resolved.value, reachableModules);
-    const compiled = compileResolvedAssetWorkspaceEntryDetailed(workspaceHash, resolved.value);
+  for (const resolved of entries) {
+    const { packageName, entryName } = resolved.build;
+    recordReachableModules(resolved, reachableModules);
+    const compiled = compileResolvedAssetWorkspaceEntryDetailed(snapshot.workspaceHash, resolved);
     if (!compiled.ok && !sink.push(compiled.diagnostics)) break;
-    if (compiled.ok && collectProducts) {
-      products.push(compiledProduct(selector, resolved.value, compiled));
+    if (compiled.ok) {
+      products.push(compiledProduct({ packageName, entryName }, resolved, compiled));
     }
   }
   return { reachableModules, products };
@@ -171,16 +151,17 @@ const reportOrphanModules = (
 };
 
 const compileSnapshot = (
-  snapshot: CompilationSnapshot,
-  maxDiagnostics: number,
-  collectProducts: boolean,
+  snapshot: WorkspaceCompilationSnapshot,
 ): CompileWorkspaceCandidateResult => {
-  const workspace = snapshot.workspace;
-  const workspaceHash = computeWorkspaceHash(workspace);
+  const {
+    workspace,
+    workspaceHash,
+    limits: { maxDiagnostics },
+  } = snapshot;
   const sink = createSink(maxDiagnostics);
-  if (!sink.push(validateCompilationSnapshot(snapshot)) || sink.diagnostics.length > 0)
-    return failure(sink.diagnostics);
-  const run = compileEntries(snapshot, workspaceHash, sink, collectProducts);
+  const entries = resolveCompilationEntries(snapshot);
+  if (!entries.ok) return failure(entries.diagnostics);
+  const run = compileEntries(entries.value, snapshot, sink);
   if (sink.diagnostics.length < maxDiagnostics)
     reportOrphanModules(workspace, run.reachableModules, sink);
   if (sink.diagnostics.length > 0) return failure(sink.diagnostics);
@@ -190,19 +171,11 @@ const compileSnapshot = (
 /** Validate every entry and module using one invocation-owned parser snapshot. */
 export const compileWorkspaceCandidate = (
   input: AuthoredAssetWorkspace,
-  options: ResolveWorkspaceEntryOptions = {},
-  collectProducts = false,
 ): CompileWorkspaceCandidateResult => {
-  let maxDiagnostics: number;
   try {
-    maxDiagnostics = withWorkspaceLimits(options.limits).maxDiagnostics;
-  } catch {
-    return failure([errorDiagnostic('workspace.budget.invalid', 'Workspace limits are invalid.')]);
-  }
-  try {
-    const prepared = prepareCompilationSnapshot(input, options);
-    if (!prepared.ok) return failure(prepared.diagnostics.slice(0, maxDiagnostics));
-    return compileSnapshot(prepared.value, maxDiagnostics, collectProducts);
+    const prepared = prepareCompilationSnapshot(input);
+    if (!prepared.ok) return failure(prepared.diagnostics);
+    return compileSnapshot(prepared.value);
   } catch {
     return failure([
       errorDiagnostic('workspace.change.failure', 'Workspace change validation failed closed.'),

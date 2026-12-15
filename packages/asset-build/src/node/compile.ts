@@ -1,3 +1,4 @@
+import { prepareDirectoryModelGraph } from '@ashfox/engine-core/exports/nonWorld';
 import type {
   HookSchemaDecl,
   SdkTarget,
@@ -23,7 +24,6 @@ import {
   type NodeBuildOptions,
 } from './diskCache';
 import {
-  resolveModelWorkspaceHashIfNeeded,
   resolveUncachedCheckOthers,
   resolvePlannedEntryBuilds,
   runByWorkerKind,
@@ -273,7 +273,7 @@ export const compileNodeBundle = async (
     plan,
     plan.entries.map((entry) => resolved.get(entrySelectorKey(entry.entry))!),
   );
-  const modelWorkspaceHash = resolveModelWorkspaceHashIfNeeded(plan, plan.files, resolved, cache);
+  const modelWorkspaceHash = modelLineage(plan);
   const bundle = await finalizeNodeBundle(
     snapshot,
     plan,
@@ -289,4 +289,18 @@ export const compileNodeBundle = async (
   pruneDiskCache(cache);
   const allWarnings = [...warnings, ...collectExportWarnings(plan.entries, resolved)];
   return allWarnings.length > 0 ? { ...finalized, warnings: allWarnings } : finalized;
+};
+
+// Worker artifacts are entry-scoped. Bind their lineage to the complete model graph.
+const modelLineage = (plan: WorkspaceExecutionPlan): string => {
+  const models = plan.entries.filter((e) => e.kind === 'model');
+  const targets = new Set(plan.config.exports.map((e) => entrySelectorKey(e.entry)));
+  if (!models.some((m) => targets.has(entrySelectorKey(m.entry)))) return '';
+  const keepEntryPaths = new Set(models.map((e) => e.sourcePath));
+  const keepModulePaths = new Set(models.flatMap((e) => e.closurePaths));
+  return prepareDirectoryModelGraph(
+    plan.config,
+    plan.files.filter((f) => keepModulePaths.has(f.path)),
+    keepEntryPaths,
+  ).workspaceHash;
 };

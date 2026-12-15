@@ -119,10 +119,7 @@ const invalidWorkspace = {
   ),
 };
 const invalid = openAssetProject({
-  workspace: {
-    ...invalidWorkspace,
-    lock: undefined as never,
-  },
+  workspace: invalidWorkspace,
   entry,
   identity,
 });
@@ -146,16 +143,16 @@ const multipleEntries = workspaceFixture(
 );
 const expectedMultiple = compileAssetWorkspaceEntry(multipleEntries, entry);
 assert.ok(expectedMultiple.ok);
-const workspaceReader: typeof import('../../src/project/workspace/reader') = require('../../src/project/workspace/reader');
-const readSpy = mock.fn(workspaceReader.readAuthoredAssetWorkspace);
-const readerGetter = mock.getter(workspaceReader, 'readAuthoredAssetWorkspace', () => readSpy);
+const workspaceReader: typeof import('../../src/project/workspace/graph') = require('../../src/project/workspace/graph');
+const readSpy = mock.fn(workspaceReader.prepareCompilationSnapshot);
+const readerGetter = mock.getter(workspaceReader, 'prepareCompilationSnapshot', () => readSpy);
 try {
   const opened = openAssetProject({ workspace: multipleEntries, entry, identity });
   assert.ok(opened.ok);
   assert.equal(readSpy.mock.callCount(), 1, 'opening must validate the complete workspace once');
   const validated = readSpy.mock.calls[0]?.result;
   assert.ok(validated?.ok);
-  assert.equal(opened.project.workspace, validated.value);
+  assert.equal(opened.project.workspace, validated.value.workspace);
   assert.notEqual(opened.project.workspace, multipleEntries);
   assert.deepEqual(
     opened.project.workspace.files.map((file) => file.path),
@@ -170,20 +167,15 @@ try {
     }),
   );
 
-  // Changing an unselected source without resealing the lock still fails the
-  // full workspace read, even when the selected entry itself is valid.
-  const staleWorkspace = {
+  const invalidContract = { ...multipleEntries, extra: true };
+  const missingFile = {
     ...multipleEntries,
-    files: multipleEntries.files.map((file) =>
-      file.path === 'wolf/other.ashfox' ? { ...file, source: file.source + '\n' } : file,
-    ),
+    files: multipleEntries.files.filter((f) => f.path !== 'wolf/other.ashfox'),
   };
-  const unexpectedLock = { ...multipleEntries.lock, extra: true };
-  const invalidContract = { ...multipleEntries, lock: unexpectedLock };
   const badSource = validAssetWorkspace('ashfox 1\nmodel wolf {');
   const missingEntry = { packageName: 'wolf', entryName: 'missing' };
   for (const [candidate, selector] of [
-    [staleWorkspace, entry],
+    [missingFile, entry],
     [invalidContract, entry],
     [badSource, entry],
     [multipleEntries, missingEntry],
@@ -206,9 +198,9 @@ try {
       assert.equal(failure.diagnostics[0]?.source?.packageName, 'wolf');
       assert.equal(failure.diagnostics[0]?.source?.path, 'wolf/main.ashfox');
     }
-    if (candidate === staleWorkspace)
-      assert.ok(!read.ok, 'stale unselected bytes fail strict read');
-    if (candidate === invalidContract) assert.ok(!read.ok, 'unknown lock keys fail strict read');
+    if (candidate === missingFile) assert.ok(!read.ok, 'missing unselected bytes fail strict read');
+    if (candidate === invalidContract)
+      assert.ok(!read.ok, 'unknown workspace keys fail strict read');
     if (selector === missingEntry) {
       assert.ok(read.ok);
       assert.equal(failure.diagnostics[0]?.code, 'workspace.entry.missing');

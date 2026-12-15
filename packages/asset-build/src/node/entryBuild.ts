@@ -7,7 +7,7 @@ import {
   type WorkspaceEntrySelector,
 } from '@ashfox/engine-core/exports/nonWorld';
 import { compareText } from '@ashfox/internal-contracts';
-import { BuildFailure, type FailureDiagnostic, type Snapshot } from '../bundle/contract';
+import { BuildFailure, type FailureDiagnostic } from '../bundle/contract';
 import {
   readCachedBuildEntry,
   writeCachedBuildEntry,
@@ -16,8 +16,7 @@ import {
 import { writeCacheJson, type DiskCacheContext, type NodeBuildOptions } from './diskCache';
 import { loadDomainBuildExecutor } from './domainEntries';
 import type { PlannedEntry, WorkspaceExecutionPlan } from './entryPlan';
-import { entrySelectorKey, joinPackagePath } from './planLayout';
-import { collectExactModelPackageInterfaces, computeModelWorkspaceHash } from './modelHash';
+import { entrySelectorKey } from './planLayout';
 import { resolveUncachedSoundBuilds } from './soundCompile';
 import {
   assertNotAborted,
@@ -193,7 +192,6 @@ type CompleteEntryReply =
   | Extract<BuildReply, { kind: 'build-entry' }>
   | (Omit<Extract<BuildReply, { kind: 'build-world' }>, 'kind' | 'archetypes'> & {
       readonly kind: 'build-entry';
-      readonly pkgInterfaces?: never;
       readonly cueSummary?: never;
       readonly warnings?: never;
       readonly audit?: never;
@@ -232,16 +230,9 @@ const attachWorldNpcArtifacts = async (
 const buildResolvedDelivery = (
   entry: PlannedEntry,
   reply: CompleteEntryReply,
-  extras: Pick<ResolvedBuildEntry, 'pkgInterfaces' | 'cueSummary' | 'warnings'>,
+  extras: Pick<ResolvedBuildEntry, 'cueSummary' | 'warnings'>,
 ): ResolvedBuildEntry => {
-  const {
-    kind: _kind,
-    audit: _audit,
-    pkgInterfaces: _pkg,
-    cueSummary: _cue,
-    warnings: _warnings,
-    ...delivery
-  } = reply;
+  const { kind: _kind, audit: _audit, cueSummary: _cue, warnings: _warnings, ...delivery } = reply;
   return { ...delivery, entry, state: 'built', ...extras };
 };
 
@@ -262,7 +253,6 @@ const storeBuildReply = (
     throw new BuildFailure('build.worker', 'Unexpected entry reply kind', 3);
   }
   const extras = {
-    pkgInterfaces: reply.pkgInterfaces,
     ...(reply.cueSummary
       ? { cueSummary: { ...reply.cueSummary, filePath: entry.sourcePath } }
       : {}),
@@ -353,100 +343,4 @@ export const resolvePlannedEntryBuilds = async (
         ),
   );
   return resolved;
-};
-
-const variantHashFileFor = (entry: PlannedEntry) =>
-  entry.files.find(
-    (f) =>
-      f.path.endsWith(`/__variant_${entry.entry.entryName}.ashfox`) ||
-      f.path === `__variant_${entry.entry.entryName}.ashfox`,
-  );
-
-interface VariantFileEntry {
-  readonly entry: PlannedEntry;
-  readonly file: Snapshot['files'][number];
-}
-
-const collectVariantsByOrigin = (modelEntries: readonly PlannedEntry[]) => {
-  const byOrigin = new Map<string, VariantFileEntry[]>();
-  for (const e of modelEntries) {
-    const vf = variantHashFileFor(e);
-    if (!vf) continue;
-    const list = byOrigin.get(e.sourcePath) ?? [];
-    list.push({ entry: e, file: vf });
-    byOrigin.set(e.sourcePath, list);
-  }
-  return byOrigin;
-};
-
-const mapPkgVariantEntries = (
-  pkg: WorkspaceExecutionPlan['config']['packages'][number],
-  variantByOrigin: ReadonlyMap<string, readonly VariantFileEntry[]>,
-) => {
-  const prefix = pkg.root ? `${pkg.root}/` : '';
-  return pkg.manifest.entries.flatMap((decl) => {
-    const variants = variantByOrigin.get(joinPackagePath(pkg.root, decl.path));
-    if (!variants) return [decl];
-    return variants.map((v) => ({
-      name: v.entry.entry.entryName,
-      path:
-        prefix && v.file.path.startsWith(prefix) ? v.file.path.slice(prefix.length) : v.file.path,
-    }));
-  });
-};
-
-const expandVariantHashInputs = (
-  plan: WorkspaceExecutionPlan,
-  snapshotFiles: Snapshot['files'],
-  modelEntries: readonly PlannedEntry[],
-) => {
-  const variantByOrigin = collectVariantsByOrigin(modelEntries);
-  if (variantByOrigin.size === 0) {
-    return { config: plan.config, files: snapshotFiles, entries: modelEntries };
-  }
-  const filesMap = new Map(snapshotFiles.map((f) => [f.path, f]));
-  for (const [origin, list] of variantByOrigin) {
-    filesMap.delete(origin);
-    for (const item of list) filesMap.set(item.file.path, item.file);
-  }
-  const entries = modelEntries.map((e) => {
-    const vf = variantHashFileFor(e);
-    return vf ? { ...e, sourcePath: vf.path, closurePaths: e.files.map((f) => f.path) } : e;
-  });
-  const config: WorkspaceExecutionPlan['config'] = {
-    ...plan.config,
-    packages: plan.config.packages.map((p) => ({
-      ...p,
-      manifest: { ...p.manifest, entries: mapPkgVariantEntries(p, variantByOrigin) },
-    })),
-  };
-  return { config, files: [...filesMap.values()], entries };
-};
-
-export const resolveModelWorkspaceHashIfNeeded = (
-  plan: WorkspaceExecutionPlan,
-  snapshotFiles: Snapshot['files'],
-  resolved: ReadonlyMap<string, ResolvedBuildEntry>,
-  cache: DiskCacheContext,
-): string => {
-  const rawModelEntries = plan.entries.filter((e) => e.kind === 'model');
-  const hasExportedModel = plan.config.exports.some((e) =>
-    rawModelEntries.some((m) => entrySelectorKey(m.entry) === entrySelectorKey(e.entry)),
-  );
-  if (rawModelEntries.length === 0 || !hasExportedModel) return '';
-  const { config, files, entries } = expandVariantHashInputs(plan, snapshotFiles, rawModelEntries);
-  const filesByPath = new Map(files.map((f) => [f.path, f]));
-  const pkgInterfacesByEntry = new Map(
-    [...resolved.entries()]
-      .filter(([, item]) => Boolean(item.pkgInterfaces))
-      .map(([k, item]) => [k, item.pkgInterfaces!] as const),
-  );
-  const known = collectExactModelPackageInterfaces(
-    entries,
-    config,
-    pkgInterfacesByEntry,
-    cache,
-    filesByPath,
-  );
-  return computeModelWorkspaceHash(config, files, entries, known, cache);
 };

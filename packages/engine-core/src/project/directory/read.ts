@@ -1,10 +1,11 @@
+import { workspacePackages, inputDiagnostic } from '../workspace/contract';
+import { DEFAULT_WORKSPACE_LIMITS } from '../workspace/limits';
 import { readResourcePacks } from './packRead';
 import { readExportAdapterInput } from '../exportInput';
 import { MAX_DIRECTORY_CONFIG_BYTES, parseDirectoryJson } from './json';
 import {
   ASHFOX_WORKSPACE_FORMAT,
   ASHFOX_WORKSPACE_VERSION,
-  readWorkspaceManifest,
   type WorkspacePackage,
 } from '../workspace';
 import { isStdLibraryLogicalPath } from '../stdlib/resolve';
@@ -19,7 +20,7 @@ import {
   type AshfoxSettingsOverride,
 } from '../../settings';
 import { failWorkspaceConfig, readClosedRecord } from './validate';
-import { isDeliveryPath, isSourceGlob, isSourcePath } from '../workspace/path';
+import { isDeliveryPath, isSourceGlob } from '../workspace/path';
 
 const RESERVED_OUTPUT_ROOTS = ['.git', 'node_modules', '.ashfox', '.ashfoxworkspace'] as const;
 
@@ -128,29 +129,23 @@ const readDirectoryExport = (
   return directory.toLowerCase();
 };
 
-const readWorkspacePackages = (rawPackages: unknown): readonly WorkspacePackage[] => {
+const readWorkspacePackages = (rawPackages: unknown) => {
   // The byte cap bounds declarations before slicing into authored workspaces.
-  const manifest = readWorkspaceManifest(
-    {
-      format: ASHFOX_WORKSPACE_FORMAT,
-      version: ASHFOX_WORKSPACE_VERSION,
-      packages: rawPackages,
-    },
-    {
+  try {
+    return workspacePackages(rawPackages, {
+      ...DEFAULT_WORKSPACE_LIMITS,
       maxPackages: MAX_DIRECTORY_CONFIG_BYTES,
       maxEntries: MAX_DIRECTORY_CONFIG_BYTES,
       maxModules: MAX_DIRECTORY_CONFIG_BYTES,
       maxDependencies: MAX_DIRECTORY_CONFIG_BYTES,
-    },
-  );
-  if (!manifest.ok) {
+    });
+  } catch (error) {
     return failWorkspaceConfig(
       '/packages',
       'valid package declarations',
-      JSON.stringify(manifest.diagnostics),
+      inputDiagnostic(error).message,
     );
   }
-  return manifest.value.packages;
 };
 
 const readGlobs = (record: Record<string, unknown>, field: 'include' | 'ignore'): string[] => {
@@ -195,26 +190,10 @@ const validateOutputDirectories = (directories: readonly string[]): void => {
 
 const validateDeclaredSources = (
   result: DirectoryWorkspace,
-  packages: readonly WorkspacePackage[],
+  declared: ReadonlySet<string>,
 ): void => {
-  const roots = packages.filter((pkg) => pkg.name !== 'std').map((pkg) => pkg.root.toLowerCase());
-  const nestedRoot = roots.some((a, i) =>
-    roots.some((b, j) => i !== j && (a === b || a === '' || b.startsWith(`${a}/`))),
-  );
-  if (nestedRoot) failWorkspaceConfig('/packages', 'disjoint package roots', roots);
-  const declared = packages.flatMap((pkg) =>
-    [...pkg.manifest.entries, ...pkg.manifest.modules].map((entry) =>
-      [pkg.root, entry.path].filter(Boolean).join('/'),
-    ),
-  );
-  if (new Set(declared.map((path) => path.toLowerCase())).size !== declared.length) {
-    failWorkspaceConfig('/packages', 'unique source paths', declared);
-  }
-  if (!declared.length) failWorkspaceConfig('/packages', 'at least one entry', 'empty');
+  if (!declared.size) failWorkspaceConfig('/packages', 'at least one entry', 'empty');
   for (const path of declared) {
-    if (!isSourcePath(path)) {
-      failWorkspaceConfig('/packages', 'valid logical source path', path);
-    }
     if (!isStdLibraryLogicalPath(path) && !isDirectorySource(result, path)) {
       failWorkspaceConfig(
         '/include',
@@ -307,7 +286,7 @@ export const readDirectoryWorkspace = (source: string): DirectoryWorkspace => {
   if (typeof record.name !== 'string' || !/^[a-z][a-z0-9_-]{0,47}$/.test(record.name)) {
     failWorkspaceConfig('/name', 'project name', record.name);
   }
-  const packages = readWorkspacePackages(record.packages);
+  const { packages, paths } = readWorkspacePackages(record.packages);
   const include = readGlobs(record, 'include');
   const ignore = readGlobs(record, 'ignore');
   if (include.length === 0) failWorkspaceConfig('/include', 'at least one pattern', 'empty');
@@ -331,6 +310,6 @@ export const readDirectoryWorkspace = (source: string): DirectoryWorkspace => {
     ...(optKeys.has('strictCues') ? { strictCues: record.strictCues as boolean } : {}),
     ...(settings ? { settings } : {}),
   });
-  validateDeclaredSources(result, packages);
+  validateDeclaredSources(result, paths);
   return result;
 };

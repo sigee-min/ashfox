@@ -8,7 +8,6 @@ import {
   body,
   codes,
   compileWorkspace,
-  deriveInterfaceHashes,
   frame,
   localSocketFrame,
   moduleDefinitions,
@@ -298,34 +297,26 @@ if (!rootResult.ok)
     ),
   );
 
-const duplicatePathWorkspace = deriveInterfaceHashes(
-  workspaceFixture(
-    [
-      {
-        path: 'dragon/main.ashfox',
-        source: root.replace(/^(model|module) boss \{/m, '$1 boss {'),
-      },
-      ...moduleSources(),
-      { path: 'dragon/rig.ashfox', source: rig },
-    ],
+const duplicatePathWorkspace = workspaceFixture(
+  [
     {
-      root: 'dragon',
-      packageName: 'dragon',
-      entries: [{ name: 'boss', path: 'main.ashfox' }],
-      modules: moduleDefinitions,
+      path: 'dragon/main.ashfox',
+      source: root.replace(/^(model|module) boss \{/m, '$1 boss {'),
     },
-  ),
+    ...moduleSources(),
+    { path: 'dragon/rig.ashfox', source: rig },
+  ],
+  {
+    root: 'dragon',
+    packageName: 'dragon',
+    entries: [{ name: 'boss', path: 'main.ashfox' }],
+    modules: moduleDefinitions,
+  },
 );
 const duplicatePath = workspaceFailure(duplicatePathWorkspace);
 assert.equal(duplicatePath.ok, false);
 if (!duplicatePath.ok)
-  assert.ok(
-    duplicatePath.diagnostics.some(
-      (entry) =>
-        entry.code === 'workspace.file.duplicate' ||
-        entry.code === 'workspace.contract.duplicate_lock_file',
-    ),
-  );
+  assert.ok(duplicatePath.diagnostics.some((entry) => entry.code === 'workspace.file.duplicate'));
 
 const duplicateParameter = root.replace('length = 4u;', 'length = 4u;\n      length = 5u;');
 const duplicateParameterResult = compileWorkspace(duplicateParameter);
