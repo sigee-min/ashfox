@@ -1,3 +1,4 @@
+import { testBridgeProfiles } from '../support/look';
 import { testGrowth, testFixtures, testKits } from '../support/fixtures';
 type RoadRouteOptions = Parameters<
   ReturnType<typeof import('../../src/compiler/world/astar').createRoadRouter>
@@ -21,7 +22,7 @@ import {
 import { urbanJunctions, JUNCTION_PAD } from '../../src/compiler/world/village/junctions';
 import { dressModernUrban } from '../../src/compiler/world/dressing/modernDress';
 import { keepRoadway, stampModernUrbanRoadMarkings } from '../../src/compiler/world/village/paving';
-import { URBAN_ROAD_SURFACE_CODES as codes } from '../../src/compiler/world/village/regime';
+import { URBAN_ROAD_SURFACE_CODES as codes } from '../../src/compiler/world/roadSurface';
 import { addBranchLanes, type StreetPlanCtx } from '../../src/compiler/world/village/streetPlans';
 import { streetBasis } from '../../src/compiler/world/village/streetTrace';
 import { makeEnv, makeFixtureVillage } from '../support/worldpaving';
@@ -34,7 +35,7 @@ for (const limit of [1, 2]) {
     center: [0, 0],
     plazaRadius: 14,
     baseElev: 12,
-    regime: base.regime,
+    theme: base.theme,
     gradeAt: () => 12,
     reach: 40,
     basis: streetBasis(0),
@@ -275,18 +276,30 @@ ${paths.join('\n')}
     (e.diagnostics[0]?.location?.line ?? 0) > 3;
   assert.throws(
     () =>
-      compileRoadNetwork(source, [], locked, heights, mask, new Uint8Array(n), water, 129, 1, file),
+      compileRoadNetwork(
+        source,
+        [],
+        locked,
+        heights,
+        mask,
+        new Uint8Array(n),
+        water,
+        129,
+        1,
+        file,
+        testBridgeProfiles,
+      ),
     overBudget,
   );
   assert.ok(locked.every((v) => !v) && mask.every((v) => !v) && heights.every((v) => v === 10));
   const charge = createRoadBudget({ gridSize: 129, cellSize: 1, size: 128 }, file);
-  const road = { item: source.roads[0]!, regime: undefined } as const;
+  const road = { item: source.roads[0]!, theme: undefined } as const;
   const preflight = createRoadBudget({ gridSize: 129, cellSize: 1, size: 128 }, file);
   // The first clipped step underestimates the interior steps. Reject before any route is resolved.
   assert.throws(() => {
     for (const item of source.roads.slice(0, 36)) {
       preflight(
-        { item, regime: undefined },
+        { item, theme: undefined },
         [
           [-60, 0],
           [60, 0],
@@ -296,7 +309,7 @@ ${paths.join('\n')}
     }
   }, overBudget);
   const detour = Array.from({ length: 1501 }, (_, i): Xz => [i % 2, 0]);
-  const ferry = { item: { ...source.routes[0]!, kind: 'ferry' as const }, regime: undefined };
+  const ferry = { item: { ...source.routes[0]!, kind: 'ferry' as const }, theme: undefined };
   for (const stage of ['waypoints', 'resolved'] as const) charge(ferry, detour, stage);
   charge(road, detour, 'resolved');
   assert.throws(() => charge(road, detour, 'resolved'), overBudget);
@@ -325,6 +338,7 @@ const compilePaths = (source: ReturnType<typeof budgetSource>, gridSize = 1025) 
     gridSize,
     64 / (gridSize - 1),
     budgetFile,
+    testBridgeProfiles,
   );
 };
 const overflowAt = (item: ReturnType<typeof budgetSource>['roads'][number]) => (e: unknown) =>
@@ -407,7 +421,7 @@ const verifyAdjustment = () => {
 
 const verifyReservation = (source: ReturnType<typeof budgetSource>) => {
   const estimate = createRoadBudget({ gridSize: 1025, cellSize: 1 / 16, size: 64 }, budgetFile);
-  const entry = { item: source.roads[0]!, regime: undefined };
+  const entry = { item: source.roads[0]!, theme: undefined };
   // Each reservation fits on its own. Adding both would overflow.
   estimate(
     entry,

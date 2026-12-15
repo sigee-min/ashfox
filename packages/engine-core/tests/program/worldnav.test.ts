@@ -1,3 +1,4 @@
+import { testBridgeProfiles } from '../support/look';
 type RoutedEntry = Parameters<typeof gradeSingleRoutedEntry>[1];
 import { indexRoadBridges, indexBridgeReach } from '../../src/compiler/world/roadBridges';
 import { verifyRoadRouting } from './roadrouting';
@@ -268,7 +269,8 @@ world grade_scratch {
 
   const makeContext = (): RoadCompileCtx => ({
     source,
-    bridges: indexRoadBridges(source, gridSize),
+    profiles: testBridgeProfiles,
+    bridges: indexRoadBridges(source, gridSize, testBridgeProfiles, 'test.ashfox'),
     regions: new Map(),
     settlements: new Map(),
     buildings: new Uint8Array(count),
@@ -297,7 +299,7 @@ world grade_scratch {
       item,
       blocked: () => false,
       repelled: () => false,
-      regime: undefined,
+      theme: undefined,
       waypoints: [pts2d[0]!, pts2d.at(-1)!],
       pts2d,
     };
@@ -355,6 +357,9 @@ const makeRetryBarrierHeightfield = (): WorldHeightfield => {
     temperature: new Float32Array(count).fill(0.5),
     moisture: new Float32Array(count).fill(0.5),
     climates: new Uint8Array(count),
+    biomeProfiles: testBridgeProfiles.biomes,
+    climateProfiles: testBridgeProfiles.climates,
+    primaryClimate: testBridgeProfiles.primary,
     biomes: new Uint8Array(count),
     splatmap: new Uint8Array(count * 4),
     roadMask: new Float32Array(count),

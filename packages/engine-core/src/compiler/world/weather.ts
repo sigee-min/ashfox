@@ -1,4 +1,3 @@
-import { WORLD_CLIMATES } from '../../project/world/contract';
 import type { WorldWeatherPresetSpec } from './contractWorldEnv';
 
 import type { RecordScope, RecordEntry } from '../../project/stdlib/records';
@@ -44,12 +43,13 @@ const response = (scope: RecordScope, row: RecordEntry<'weather_preset'>, effect
       name,
     );
   };
+  const climates = scope.records.all('climate_profile').map((r) => r.value.label);
   const profile = {
     preset: v.label,
     climates: v.climates.map(
       (name) =>
-        WORLD_CLIMATES.find((c) => c === name) ??
-        failWorld(file, unit.spans.get(id)!, 'known climate', name, WORLD_CLIMATES),
+        climates.find((c) => c === name) ??
+        failWorld(file, unit.spans.get(id)!, 'known climate', name, climates),
     ),
     fogMultiplier: v.fog,
     windSpeed: v.wind,

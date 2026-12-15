@@ -1,5 +1,6 @@
 import { blockSchema } from '@ashfox/internal-contracts';
 const placement = ['at', 'offset', 'facing'];
+export const WORLD_CAVE_LIGHTINGS = ['torch', 'lantern', 'crystal', 'strip', 'none'] as const;
 export const towerModules = ['podium', 'shaft', 'crown'] as const;
 export const groundCoverForm = 'pad';
 export const floraForms = ['cross', 'blades', 'card_cluster', 'rosette', groundCoverForm] as const;
@@ -88,6 +89,7 @@ export const worldFields = {
         'dressing',
         'tier',
         'fortified',
+        'theme',
         'palette',
         'districts',
         'infill',
@@ -156,18 +158,20 @@ export const worldFields = {
   ),
 };
 
-const district = <T extends string>(name: T) => ({ name, role: name }) as const;
-
-export const WORLD_DISTRICTS = [
-  district('citadel_acropolis'),
-  district('civic_plaza'),
-  district('market_ward'),
-  district('artisan_residential'),
-  { name: 'harbor_quay', role: 'shoreline' },
-  district('rural_homestead'),
-  district('outskirts_farmland'),
-] as const;
-
+export const districtRoles = {
+  high: 'citadel_acropolis',
+  plaza: 'civic_plaza',
+  market: 'market_ward',
+  residential: 'artisan_residential',
+  shore: 'shoreline',
+  homestead: 'rural_homestead',
+  fields: 'outskirts_farmland',
+} as const;
+export const WORLD_DISTRICTS = Object.values(districtRoles).map((role) => ({
+  name: role === districtRoles.shore ? ('harbor_quay' as const) : role,
+  role,
+}));
+export const gateAssembly = 'gatehouse';
 export const plantedYards: ReadonlySet<string> = new Set(['cottage', 'farm', 'civic']);
 export const YARD_KITS = ['cottage', 'shopfront', 'forge', 'inn', 'farm', 'civic', 'none'] as const;
 export const streetZone = 'street';
@@ -175,7 +179,6 @@ export const forestTier = 'forest';
 export const treeTiers = [forestTier, 'courtyard', streetZone] as const;
 // Unqualified *_tree references are reserved for tree imports.
 export const isTreeReference = (asset: string) => asset.endsWith('_tree');
-export const WORLD_BRIDGE_STYLES = ['arch', 'timber', 'girder', 'ford'] as const;
 export const dressingZones = [
   'yard',
   'wall_base',
@@ -187,3 +190,33 @@ export const dressingZones = [
   'roof',
   'plaza',
 ] as const;
+
+export const WORLD_SETTLEMENT_PALETTES = [
+  'timber_stone',
+  'masonry_slate',
+  'stucco_tile',
+  'concrete_glass',
+  'modular_alloy',
+] as const;
+export const WORLD_VILLAGE_CENTERS = [
+  'well',
+  'fountain',
+  'hearth',
+  'market_square',
+  'none',
+] as const;
+
+export interface TerrainDimensions {
+  readonly size: number;
+  readonly chunkSize: number;
+  readonly chunkQuads: number;
+  readonly seaLevel: number;
+  readonly oceanFloor: number;
+}
+
+export interface SettlementSite {
+  readonly name: string;
+  readonly at: readonly [number, number];
+  readonly radius: number;
+  readonly safeZone: number;
+}

@@ -1,4 +1,4 @@
-import { WORLD_BRIDGE_STYLES, dressingZones } from '../../../../library/sdk/language/world';
+import { WORLD_CAVE_LIGHTINGS, dressingZones } from '../../../../library/sdk/language/world';
 import type { FieldType, RegisteredSchema } from '@ashfox/internal-contracts';
 
 const anchors = {
@@ -45,7 +45,96 @@ const sample = (id: string, body: string) =>
   'ashfox 1 module example { export design Example : ' + id + ' { ' + body + ' } }';
 const item = 'asset = bench; at = wall;';
 const piece = 'name = deck; asset = crossing; design = span; repeat = cell;';
+const metres = { kind: 'number', unit: 'metre', min: 0 } as const;
+const profile = field({ kind: 'asset' }, 'Crossing profile reference.');
 export const dressingSchemas = {
+  cave_profile: {
+    ...base,
+    id: 'cave_profile',
+    doc: 'Vault cross section and lighting defaults.',
+    example: sample(
+      'cave_profile',
+      'height = 4m; shape = arch; lighting = torch; lining = Brick; light_surface = Glow;',
+    ),
+    fields: {
+      primary: {
+        ...optional({ kind: 'bool' }, 'Use for caves without a profile.'),
+        default: false,
+      },
+      height: field({ ...metres, min: 0.01 }, 'Default crown height.'),
+      height_range: optional(
+        { kind: 'vec2', unit: 'metre' },
+        'Inclusive permitted crown heights for passages and branches.',
+      ),
+      radius_range: optional(
+        { kind: 'vec2', unit: 'metre' },
+        'Inclusive permitted radii for passages and branches.',
+      ),
+      lining: field({ kind: 'asset' }, 'Vault ceiling detail surface.'),
+      light_surface: field({ kind: 'asset' }, 'Suspended light surface.'),
+      shape: field({ kind: 'enum', values: ['bank', 'haunch', 'arch'] }, 'Vault contour.'),
+      roughness: { ...optional(metres, 'Ceiling relief amplitude.'), default: 0 },
+      spring: {
+        ...optional(
+          { kind: 'number', unit: 'none', min: 0, max: 1 },
+          'Arch spring height fraction.',
+        ),
+        default: 0.35,
+      },
+      lighting: field({ kind: 'enum', values: WORLD_CAVE_LIGHTINGS }, 'Default light source.'),
+    },
+  },
+  bridge_profile: {
+    ...base,
+    id: 'bridge_profile',
+    doc: 'Deck dimensions and support placement.',
+    example: sample(
+      'bridge_profile',
+      'kit = Deck; clearance = 1m; thickness = 0.5m; supports = [10m];',
+    ),
+    fields: {
+      kit: field({ kind: 'asset' }, 'Stamp kit for deck, rails and support pieces.'),
+      clearance: field(metres, 'Minimum crossing height above water.'),
+      rounding: {
+        ...optional(metres, 'Allowance before rounding the deck height up.'),
+        default: 0,
+      },
+      thickness: field({ ...metres, min: 0.01 }, 'Deck collider thickness.'),
+      bed_support: {
+        ...optional({ kind: 'bool' }, 'Extend supports to the river bed.'),
+        default: false,
+      },
+      supports: field(
+        { kind: 'list', of: metres, maxItems: 32 },
+        'Increasing span thresholds for adding a bay.',
+      ),
+    },
+  },
+  bridge_rule: {
+    ...base,
+    id: 'bridge_rule',
+    doc: 'A candidate for automatic crossings.',
+    example: sample('bridge_rule', 'profile = Deck; max_span = 8m;'),
+    fields: {
+      profile,
+      min_span: optional(metres, 'Inclusive minimum span.'),
+      max_span: optional(metres, 'Inclusive maximum span.'),
+      below_clearance: optional(metres, 'Exclusive channel clearance limit.'),
+    },
+  },
+  bridge_rules: {
+    ...base,
+    id: 'bridge_rules',
+    doc: 'Crossing defaults and selection order.',
+    example: sample('bridge_rules', 'authored = Deck; automatic = [{ profile = Deck; }];'),
+    fields: {
+      authored: optional({ kind: 'asset' }, 'Default for manually specified crossings.'),
+      automatic: field(
+        { kind: 'list', of: { kind: 'record', schema: 'bridge_rule' }, maxItems: 64 },
+        'First matching rule wins. End with an unconditional profile.',
+      ),
+    },
+  },
   stamp_slot: {
     ...base,
     id: 'stamp_slot',
@@ -85,7 +174,7 @@ export const dressingSchemas = {
     doc: 'Named pieces for a bridge style or fortification.',
     example: sample('stamp_kit', 'style = arch; slots = [{ ' + piece + ' }];'),
     fields: {
-      style: field({ kind: 'enum', values: [...WORLD_BRIDGE_STYLES, 'fort'] }, 'Civil layout.'),
+      style: field({ kind: 'tag' }, 'Civil layout.'),
       slots: field(
         { kind: 'list', of: { kind: 'record', schema: 'stamp_slot' }, maxItems: 9 },
         'Structure pieces.',

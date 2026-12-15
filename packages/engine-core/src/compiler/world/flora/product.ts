@@ -11,6 +11,11 @@ import { FLORA_CELL_IDS, assertFloraCapacity } from '../../../project/directory/
 
 export const resolvePlants = (scope: RecordScope) => ({
   plants: scope.records.all('flora'),
+  cover: scope.records
+    .all('biome')
+    .flatMap(
+      ({ id, value }) => value.flora?.map((rule) => ({ ...rule, habitat: id, asset: '' })) ?? [],
+    ),
   patches: orderedRecords(scope, scope.records.all('flora_patch'), '').map(({ file, value }) => ({
     ...value,
     species: value.species.map(({ plant, weight }) => ({
@@ -56,12 +61,15 @@ const resolveCells = (selected: readonly Share[], sprites?: ReadonlyMap<string, 
 };
 export const compileWorldFloraFields = (
   floraSprites: ReadonlyMap<FloraCellId, SpriteProduct> | undefined,
-  { plants, patches }: Plants,
+  { plants, patches, cover }: Plants,
   queries: readonly FloraQuery[] = [],
 ): WorldFloraProduct => {
   for (const [id, { raster }] of floraSprites ?? [])
     assertFloraCanvas(id, raster.width, raster.height);
-  const rules = queries.length ? queries.map((q) => select(plants, q)) : patches;
+  const rules = [
+    ...(queries.length ? queries.map((q) => select(plants, q)) : patches),
+    ...cover.map((q) => select(plants, q)),
+  ];
   const cells = resolveCells(
     rules.flatMap((r) => r.species),
     floraSprites,

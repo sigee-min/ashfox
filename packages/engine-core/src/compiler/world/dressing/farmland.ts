@@ -1,3 +1,4 @@
+import { zoneRules } from './kits';
 import { boxHitsStreet } from '../village/siteClearance';
 import { parcelBox } from '../village/localSites';
 import { growPlacementBox } from '../siteGeometry';
@@ -12,8 +13,8 @@ import {
   hash2d,
   measureSiteTerrain,
 } from '../village/contract';
-import { FIELD_DISTRICT, SETTLEMENT_TIER_PROFILES } from '../village/profiles';
-import { CIVIL_REGIME_PROFILES } from '../village/regime';
+import { FIELD_DISTRICT } from '../village/profiles';
+
 import type { SitePlanCtx as Plan } from '../village/siteCheck';
 
 const isFieldFree = (ctx: Plan, box: PlacementBox, outfield: readonly PlacementBox[]) => {
@@ -51,15 +52,17 @@ function* fieldCandidates(ctx: Plan, fortified: boolean): Iterable<PlacementBox>
 /** Works the open ground between and behind the outer lots as crop, orchard and pasture plots. */
 export const planFarmPlots = (ctx: Plan, fortified: boolean): readonly Plot[] => {
   if (!allowsDistrict(ctx.zoning, FIELD_DISTRICT)) return [];
-  const tier = SETTLEMENT_TIER_PROFILES[ctx.zoning.tier];
-  if (!CIVIL_REGIME_PROFILES[ctx.regime].hasFarmland || !tier.hasFarmland) return [];
-  const roles = ctx.env.kits?.get('field')?.flatMap((rule) => rule.crop ?? []) ?? [];
+  const tier = ctx.theme.scale[ctx.zoning.tier];
+  if (!ctx.theme.features.farmland || !tier.fields) return [];
+  const roles = zoneRules(ctx.env.kits, ctx.theme.dressing, 'field').flatMap(
+    (rule) => rule.crop ?? [],
+  );
   if (!roles.length) return [];
   const taken: PlacementBox[] = [];
   const plots: Plot[] = [];
   const first = Math.floor(hash2d(...ctx.plazaCenter, 331) * roles.length);
   for (const box of fieldCandidates(ctx, fortified)) {
-    if (plots.length >= tier.farmPlots) break;
+    if (plots.length >= tier.fields) break;
     if (!isFieldFree(ctx, box, taken)) continue;
     const [x, , z] = box.position;
     const ground = measureSiteTerrain(ctx.env, x, z, box.facingDeg, box.footprint);

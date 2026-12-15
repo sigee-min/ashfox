@@ -66,6 +66,11 @@ export interface TreeSpeciesMeta {
   readonly barkLayer: string;
   readonly barkBlock: string;
   /** Relative scatter weight per biome in `0..1`; absent biomes never host the species. */
+  readonly yardWeights: readonly {
+    readonly min?: number;
+    readonly below?: number;
+    readonly weight: number;
+  }[];
   readonly biomeWeights: Readonly<Partial<Record<WorldBiomeId, number>>>;
 }
 

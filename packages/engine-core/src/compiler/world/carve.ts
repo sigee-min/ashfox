@@ -1,26 +1,5 @@
-import type { WorldSourceUnit } from '../../project/world/contract';
-import type {
-  WorldCompiledCave,
-  WorldCompiledSettlement,
-  WorldRiver,
-  WorldWaterfall,
-} from './contract';
-import { compileSubterraneanCaves } from './subterranean';
+import type { WorldCompiledCave, WorldRiver, WorldWaterfall } from './contract';
 import { detectCenoteWaterfalls } from './subExtras';
-
-/** Carves explicit 3D vaulted caves, skylight shafts, and portal aprons in the surface grid. */
-export const compileCaves = (
-  source: WorldSourceUnit,
-  heights: Float32Array,
-  gridSize: number,
-  size: number,
-  cellSize: number,
-  settlements: readonly WorldCompiledSettlement[] = [],
-  file = source.id,
-): {
-  readonly caves: readonly WorldCompiledCave[];
-  readonly cavePortalMask: Uint8Array;
-} => compileSubterraneanCaves(source, heights, gridSize, size, cellSize, settlements, file);
 
 /** Detects pure geometric waterfalls plus coupled cenote skylight waterfall plunges. */
 export const detectWaterfalls = (

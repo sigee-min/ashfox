@@ -1,0 +1,46 @@
+ashfox 1
+module profiles {
+  import "std/world/kit/civil" as civil;
+  export design ArchSpan : bridge_profile {
+    kit = civil.ArchKit;
+    clearance = 1.5m;
+    rounding = 0.5m;
+    thickness = 0.65m;
+    supports = [16m, 28m];
+  }
+  export design FordSpan : bridge_profile {
+    kit = civil.FordKit;
+    clearance = 0.35m;
+    thickness = 0.35m;
+    supports = [];
+  }
+  export design GirderSpan : bridge_profile {
+    kit = civil.GirderKit;
+    clearance = 1.5m;
+    thickness = 0.65m;
+    bed_support = true;
+    supports = [9m, 18m];
+  }
+  export design TimberSpan : bridge_profile {
+    kit = civil.TimberKit;
+    clearance = 1.5m;
+    thickness = 0.45m;
+    supports = [9m, 18m];
+  }
+  export design PavedCrossings : bridge_rules {
+    automatic = [{ profile = GirderSpan; }];
+  }
+  export design ShallowCrossings : bridge_rules {
+    automatic = [
+      { max_span = 10m; below_clearance = 2.2m; profile = FordSpan; },
+      { profile = TimberSpan; },
+    ];
+  }
+  export design SpanCrossings : bridge_rules {
+    authored = ArchSpan;
+    automatic = [
+      { min_span = 11m; profile = ArchSpan; },
+      { profile = TimberSpan; },
+    ];
+  }
+}

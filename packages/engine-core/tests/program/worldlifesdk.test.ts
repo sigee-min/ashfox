@@ -235,12 +235,14 @@ const testSeatedResidentPlaysSit = (): void => {
     ambientEmitters: [],
     animals: [],
     flocks: [],
-    archetypes: ['npc_guard'],
+    residentModels: ['npc_guard'],
     residents: [
       {
         id: 'bench_guard',
         trade: 'guard',
-        archetype: 'npc_guard',
+        carry: 'dusk' as const,
+        speedMps: 1.05,
+        model: 'npc_guard',
         loops: [
           {
             stages: ['noon', 'night'],
@@ -264,7 +266,7 @@ const testResetRestoresInitialState = (): void => {
   const staticLife = lifeOf({
     ...LIFE,
     animals: [],
-    archetypes: [],
+    residentModels: [],
     residents: [],
   });
   staticLife.update(1, 'noon', { x: 1, z: 0 }, { x: 0, z: 0 }, undefined, undefined, 'clear');

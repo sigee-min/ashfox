@@ -1,5 +1,6 @@
 import { compareText } from '@ashfox/internal-contracts';
-import type { WorldBridgeStyle } from '../../project/world/contract';
+import type { BridgeProfile } from './contract';
+type SelectBridge = (span: number, clearance: number) => BridgeProfile;
 import { deckWidth, type RoadBridge } from './roadBridges';
 import { indexAuthoredCrossings, fitBridgeBends } from './bridgeColumns';
 import { gradeBridgeBankPairs } from './bridgeBanks';
@@ -15,7 +16,7 @@ import {
   type Pt2,
   type ResolvedBridgePlan,
 } from './bridgeWiden';
-import type { CivilRegime, WorldLake } from './contract';
+import type { WorldLake } from './contract';
 import { indexNearestPoint2d } from './nearestPoint';
 import { sampleGridBilinear } from './noise';
 import { isWaterCell, worldGridIndex } from './walkability';
@@ -26,12 +27,11 @@ export type { ResolvedBridgePlan };
 /** Integer cell indices (`0..span-1`) of a bridge's abutments and river piers. */
 export const computeBridgePierIndices = (
   span: number,
-  style: WorldBridgeStyle,
+  supports: readonly number[],
 ): readonly number[] => {
   const last = Math.max(1, span - 1);
-  if (style === 'ford') return [0, last];
-  const bays =
-    style === 'arch' ? (span >= 28 ? 3 : span >= 16 ? 2 : 1) : span >= 18 ? 3 : span >= 9 ? 2 : 1;
+  let bays = 1;
+  for (const threshold of supports) if (span >= threshold) bays++;
   const set = new Set<number>([0, last]);
   for (let b = 1; b < bays; b += 1) {
     set.add(Math.round((b / bays) * last));
@@ -44,10 +44,10 @@ export const buildBridgePierCoords = (
   center: readonly [number, number],
   dir: readonly [number, number],
   span: number,
-  style: WorldBridgeStyle,
+  supports: readonly number[],
 ): readonly (readonly [number, number])[] => {
   const halfSpan = Math.floor(span * 0.5);
-  return computeBridgePierIndices(span, style).map((k) => {
+  return computeBridgePierIndices(span, supports).map((k) => {
     const along = k - halfSpan;
     return [Math.round(center[0] + dir[0] * along), Math.round(center[1] + dir[1] * along)];
   });
@@ -66,17 +66,6 @@ interface WetCluster {
 const RIVER_MIN_MASK = 0.12;
 const GRAVEL_BAR_GAP_M = 6.0;
 const DRY_BANK_EXTEND_M = 2.6;
-
-/** Picks bridge deck style from civil regime, span length, and channel clearance. */
-const resolveBridgeStyle = (
-  regime: CivilRegime | undefined,
-  span: number,
-  clearance: number,
-): WorldBridgeStyle => {
-  if (regime === 'modern_urban') return 'girder';
-  if (regime === 'rural') return span <= 10 && clearance < 2.2 ? 'ford' : 'timber';
-  return span >= 11 ? 'arch' : 'timber';
-};
 
 const isNearAnyLake = (lakes: readonly WorldLake[], x: number, z: number, pad: number): boolean =>
   lakes.some((lk) => Math.hypot(lk.center[0] - x, lk.center[1] - z) <= lk.radius + pad);
@@ -241,7 +230,7 @@ const buildAuthoredPlans = (
         direction: bridgeAxisNear(pts, nearest(snappedAt), b.span),
         span: b.span,
         width: b.width,
-        style: b.style,
+        profile: b.profile,
         auto: false,
       },
       water,
@@ -256,7 +245,7 @@ const buildClusterAutoPlan = (
   pts: readonly Pt2[],
   cluster: WetCluster,
   water: BridgeSynthWater,
-  regime: CivilRegime | undefined,
+  select: SelectBridge,
 ): ResolvedBridgePlan | null => {
   const ia = cluster.pinStart
     ? cluster.startIdx
@@ -286,7 +275,7 @@ const buildClusterAutoPlan = (
     direction: dir,
     span,
     width: deckWidth(roadWidth),
-    style: resolveBridgeStyle(regime, span, clearance),
+    profile: select(span, clearance),
     auto: true,
   };
 };
@@ -347,7 +336,7 @@ const appendClusterBridgePlan = (
   roadWidth: number,
   pts2d: readonly Pt2[],
   water: BridgeSynthWater,
-  regime: CivilRegime | undefined,
+  select: SelectBridge,
   out: ResolvedBridgePlan[],
 ): void => {
   const crossings = indexAuthoredCrossings(water, authored);
@@ -362,7 +351,7 @@ const appendClusterBridgePlan = (
       pts2d,
       cluster,
       water,
-      regime,
+      select,
     );
     if (!rawPlan) continue;
     const plan = widenPlanToDryBanks(rawPlan, water);
@@ -398,7 +387,7 @@ export const prepareRoadBridgesAndBanks = (
   gradeTerrain: boolean,
   pts2d: readonly Pt2[],
   water: BridgeSynthWater,
-  regime: CivilRegime | undefined,
+  select: SelectBridge,
 ): readonly ResolvedBridgePlan[] => {
   if (!gradeTerrain && !bridges.length) return [];
   const finePts = densifyPts2d(pts2d);
@@ -434,7 +423,7 @@ export const prepareRoadBridgesAndBanks = (
     roadWidth,
     finePts,
     water,
-    regime,
+    select,
     out,
   );
   fitBridgeBends(water, out);

@@ -3,7 +3,7 @@ import {
   ROAD_SURFACES,
   type WorldRoadSurface,
 } from '../../../../library/sdk/spec/roadSurfaces';
-import type { WorldZ3TileRole } from './contract';
+import type { SettlementTheme, WorldCompiledLane, WorldZ3TileRole } from './contract';
 import { type Markings, createSurfaceLookup } from './surfaceLookup';
 
 export { ROAD_SURFACES };
@@ -17,4 +17,13 @@ export const roadSurfaceAt: ReturnType<typeof createSurfaceLookup> =
 export const resolveRoadSlopeTile = (id: number, mask: number): WorldZ3TileRole => {
   const slope = roadSurfaceAt(id).slope;
   return mask >= slope.coreMin ? slope.coreTile : slope.edgeTile;
+};
+
+export const streetSection = (
+  theme: SettlementTheme,
+  lane: Pick<WorldCompiledLane, 'rank' | 'width'>,
+) => {
+  const wide =
+    theme.avenue_min === undefined ? lane.rank === 'avenue' : lane.width >= theme.avenue_min;
+  return wide ? theme.avenue : theme.road;
 };

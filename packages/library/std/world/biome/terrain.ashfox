@@ -1,0 +1,201 @@
+ashfox 1
+module terrain {
+  import "std/world/surface/terrain" as ground;
+  export design WaterlineOverlay : terrain_overlay {
+    river = (0.08, 0.35);
+    surfaces = [
+      { surface = ground.RiverbedPebbleSurface; when = { river_min = 0.15; }; },
+      { surface = ground.RiverbedPebbleSurface; when = { altitude_max = 22; detail_above = 0.52; }; },
+      { surface = ground.BeachSandSurface; when = { altitude_max = 22; detail_above = 0.24; }; },
+      { surface = ground.DirtSurface; when = { altitude_max = 22; }; }
+    ];
+  }
+  export design ocean_floor : biome {
+    splat = sand;
+    horizon = #204a76;
+    overlay = WaterlineOverlay;
+    surfaces = [
+      { surface = ground.RiverbedPebbleSurface; }
+    ];
+  }
+  export design beach_sand : biome {
+    splat = sand;
+    horizon = #dac691;
+    overlay = WaterlineOverlay;
+    surfaces = [
+      { surface = ground.BeachSandSurface; }
+    ];
+  }
+  export design temperate_grass : biome {
+    yard = { below = 45; };
+    splat = vegetated;
+    horizon = #589442;
+    overlay = WaterlineOverlay;
+    surfaces = [
+      { surface = ground.AlpineCliffSurface; when = { normal_below = 0.64; noise_above = 0.34; detail_above = 0.52; }; },
+      { surface = ground.AlpineRockSurface; when = { normal_below = 0.64; }; },
+      { surface = ground.AlpineRockSurface; when = { normal_below = 0.8; noise_below = -0.25; }; },
+      { surface = ground.TundraLichenSurface; when = { normal_below = 0.8; altitude_above = 24; noise_above = 0.1; }; },
+      { surface = ground.DirtSurface; when = { normal_below = 0.8; noise_above = 0.45; detail_above = 0.58; }; },
+      { surface = ground.MossSurface; when = { normal_below = 0.8; noise_above = 0.15; }; },
+      { surface = ground.GrassTopSurface; when = { normal_below = 0.8; }; },
+      { surface = ground.MossSurface; when = { noise_above = 0.56; detail_above = 0.56; }; },
+      { surface = ground.GrassTopSurface; }
+    ];
+  }
+  export design temperate_forest : biome {
+    yard = {};
+    splat = vegetated;
+    horizon = #346c30;
+    overlay = WaterlineOverlay;
+    base = ground.MossSurface;
+    surfaces = [
+      { surface = ground.AlpineCliffSurface; when = { normal_below = 0.64; noise_above = 0.34; detail_above = 0.52; }; },
+      { surface = ground.AlpineRockSurface; when = { normal_below = 0.64; }; },
+      { surface = ground.AlpineRockSurface; when = { normal_below = 0.8; noise_below = -0.25; }; },
+      { surface = ground.TundraLichenSurface; when = { normal_below = 0.8; altitude_above = 24; noise_above = 0.1; }; },
+      { surface = ground.DirtSurface; when = { normal_below = 0.8; noise_above = 0.45; detail_above = 0.58; }; },
+      { surface = ground.MossSurface; when = { normal_below = 0.8; noise_above = 0.15; }; },
+      { surface = ground.GrassTopSurface; when = { normal_below = 0.8; }; },
+      { surface = ground.MossSurface; when = { noise_above = 0.42; detail_above = 0.52; }; },
+      { surface = ground.GrassTopSurface; }
+    ];
+  }
+  export design alpine_rock : biome {
+    yard = { min = 45; };
+    splat = rock;
+    horizon = #6c7078;
+    overlay = WaterlineOverlay;
+    surfaces = [
+      { surface = ground.DarkBasaltSurface; when = { normal_below = 0.36; strata_below = -0.78; detail_above = 0.32; }; },
+      { surface = ground.AlpineCliffSurface; when = { strata_above = 0.64; noise_above = 0.04; detail_above = 0.36; }; },
+      { surface = ground.DirtSurface; when = { altitude_below = 52; strata_above = 0.95; noise_above = 0.3; detail_above = 0.65; }; },
+      { surface = ground.TundraLichenSurface; when = { normal_min = 0.85; altitude_below = 64; noise_below = -0.22; }; },
+      { surface = ground.AlpineRockSurface; }
+    ];
+  }
+  export design snow_peak : biome {
+    splat = frozen;
+    horizon = #f2f6fc;
+    base = ground.SnowTopSurface;
+    surfaces = [
+      { surface = ground.SnowTopSurface; when = { normal_min = 0.7; }; },
+      { surface = ground.DarkBasaltSurface; when = { strata_below = -0.78; detail_above = 0.45; }; },
+      { surface = ground.AlpineCliffSurface; when = { strata_above = 0.78; detail_above = 0.45; }; },
+      { surface = ground.AlpineRockSurface; }
+    ];
+  }
+  export design tundra : biome {
+    splat = vegetated;
+    horizon = #889076;
+    overlay = WaterlineOverlay;
+    surfaces = [
+      { surface = ground.AlpineCliffSurface; when = { normal_below = 0.74; strata_above = 0.62; noise_above = 0.05; detail_above = 0.38; }; },
+      { surface = ground.AlpineRockSurface; when = { normal_below = 0.74; }; },
+      { surface = ground.DirtSurface; when = { noise_above = 0.36; detail_above = 0.35; }; },
+      { surface = ground.MossSurface; when = { noise_below = -0.26; }; },
+      { surface = ground.TundraLichenSurface; }
+    ];
+  }
+  export design desert_sand : biome {
+    splat = sand;
+    horizon = #d8b270;
+    overlay = WaterlineOverlay;
+    base = ground.TerracottaSurface;
+    surfaces = [
+      { surface = ground.TerracottaSurface; when = { normal_below = 0.84; strata_above = 0.18; detail_above = 0.25; }; },
+      { surface = ground.AlpineRockSurface; when = { normal_below = 0.84; strata_below = -0.58; }; },
+      { surface = ground.DirtSurface; when = { normal_below = 0.84; }; },
+      { surface = ground.TerracottaSurface; when = { noise_above = 0.1; }; },
+      { surface = ground.BeachSandSurface; }
+    ];
+  }
+  export design savanna : biome {
+    splat = vegetated;
+    horizon = #ac9c52;
+    overlay = WaterlineOverlay;
+    surfaces = [
+      { surface = ground.TerracottaSurface; when = { normal_below = 0.84; strata_above = 0.18; detail_above = 0.25; }; },
+      { surface = ground.AlpineRockSurface; when = { normal_below = 0.84; strata_below = -0.58; }; },
+      { surface = ground.DirtSurface; when = { normal_below = 0.84; }; },
+      { surface = ground.TundraLichenSurface; }
+    ];
+  }
+  export design tropical_rainforest : biome {
+    splat = vegetated;
+    horizon = #2a702e;
+    overlay = WaterlineOverlay;
+    slot = ground.GrassTopTropicalSurface;
+    surfaces = [
+      { surface = ground.GrassTopSurface; }
+    ];
+  }
+  export design volcanic_basalt : biome {
+    splat = rock;
+    horizon = #38363c;
+    surfaces = [
+      { surface = ground.VolcanicAshSurface; }
+    ];
+  }
+  export design riverbed : biome {
+    splat = sand;
+    horizon = #4c5e62;
+    overlay = WaterlineOverlay;
+    surfaces = [
+      { surface = ground.RiverbedPebbleSurface; }
+    ];
+  }
+  export design TundraClimate : climate_profile {
+    label = tundra; temperature = 0.18; humidity = 0.42;
+    submerged = ocean_floor; channel = riverbed;
+    exposed = alpine_rock; shore = beach_sand;
+    frozen_cover = snow_peak; snow_line = (40, 40);
+    cover = [
+      { biome = temperate_grass; sediment_above = 0.55; },
+      { biome = tundra; }
+    ];
+  }
+  export design TemperateClimate : climate_profile {
+    label = temperate; temperature = 0.52; humidity = 0.58;
+    submerged = ocean_floor; channel = riverbed;
+    exposed = alpine_rock; shore = beach_sand;
+    frozen_cover = snow_peak; snow_line = (86, 52);
+    cover = [
+      { biome = tundra; temperature_below = 0.32; sediment_max = 0.35; },
+      { biome = temperate_forest; fertility_above = 0.5; },
+      { biome = temperate_grass; }
+    ];
+  }
+  export design AridClimate : climate_profile {
+    label = arid; temperature = 0.85; humidity = 0.16;
+    submerged = ocean_floor; channel = riverbed;
+    exposed = alpine_rock; shore = beach_sand;
+    cover = [
+      { biome = savanna; fertility_above = 0.35; },
+      { biome = desert_sand; }
+    ];
+  }
+  export design TropicalClimate : climate_profile {
+    label = tropical; temperature = 0.88; humidity = 0.88;
+    submerged = ocean_floor; channel = riverbed;
+    exposed = alpine_rock; shore = beach_sand;
+    frozen_cover = snow_peak; snow_line = (86, 52);
+    cover = [
+      { biome = tropical_rainforest; fertility_above = 0.44; },
+      { biome = savanna; }
+    ];
+  }
+  export design VolcanicClimate : climate_profile {
+    label = volcanic; temperature = 0.72; humidity = 0.28;
+    submerged = ocean_floor; channel = riverbed;
+    exposed = volcanic_basalt;
+    cover = [
+      { biome = volcanic_basalt; }
+    ];
+  }
+  export design StandardTerrainOrder : terrain_catalog {
+    biomes = [ocean_floor, beach_sand, temperate_grass, temperate_forest, alpine_rock, snow_peak, tundra, desert_sand, savanna, tropical_rainforest, volcanic_basalt, riverbed];
+    climates = [TundraClimate, TemperateClimate, AridClimate, TropicalClimate, VolcanicClimate];
+    primary = TemperateClimate;
+  }
+}

@@ -1,34 +1,16 @@
-import type { WORLD_LIVESTOCK } from '../../../../../../packages/library/sdk/spec/lifeModels';
 import type { Vec3 } from '../../../model/identity';
 import type { WorldAmbientPresetMap } from '../../../../../../packages/library/sdk/spec/ambient';
 import type {
   WorldAmbientEmitter,
-  WorldNpcArchetype,
   WorldTimeStage,
 } from '../../../../../../packages/library/sdk/spec/worldManifest';
-
-const activities = [
-  'door',
-  'sit',
-  'browse',
-  'draw_water',
-  'read_notices',
-  'smith',
-  'chores',
-  'tend_field',
-  'watch',
-  'forage',
-] as const;
-export type WorldLifeActivity = (typeof activities)[number];
-export const isLifeActivity = (value: string): value is WorldLifeActivity =>
-  activities.some((a) => a === value);
 
 export type Destination = 'water' | 'notices' | 'shopping' | 'rest' | 'morning' | 'midday';
 export type PropSide = 'front' | 'left' | 'right' | 'back';
 
 export interface ResidentPursuit {
   readonly groups: readonly Destination[];
-  readonly activity: WorldLifeActivity;
+  readonly activity: string;
   readonly dwellS: number;
   readonly sides: readonly PropSide[];
   readonly outward?: true;
@@ -37,7 +19,7 @@ export interface ResidentPursuit {
 export interface WorldLifeStop {
   /** Index into the loop's points. */
   readonly at: number;
-  readonly activity: WorldLifeActivity;
+  readonly activity: string;
   readonly facingDeg: number;
   readonly dwellS: number;
   /** World-space contact point on the bench seat, separate from the walkable stop. */
@@ -51,17 +33,16 @@ export interface WorldLifeLoop {
   readonly stops: readonly WorldLifeStop[];
 }
 
-export type WorldTrade =
-  'villager' | 'farmer' | 'smith' | 'shopkeeper' | 'innkeeper' | 'guard' | 'commuter';
-
 /** Someone who lives behind a real door; outside their loops' stages they are indoors. */
 export interface WorldResident {
   readonly id: string;
   readonly settlement: string;
   readonly home: string;
-  readonly trade: WorldTrade;
+  readonly trade: string;
+  readonly carry: 'none' | 'night' | 'dusk';
+  readonly speedMps: number;
   /** Showcase humanoid model this resident renders as. */
-  readonly archetype: WorldNpcArchetype;
+  readonly model: string;
   readonly loops: readonly WorldLifeLoop[];
 }
 
@@ -70,7 +51,10 @@ export interface WorldAnimal {
   readonly settlement: string;
   /** Building or farm plot whose ground the animal never leaves. */
   readonly yard: string;
-  readonly species: (typeof WORLD_LIVESTOCK)[keyof typeof WORLD_LIVESTOCK];
+  readonly species: string;
+  readonly scale: number;
+  readonly feed: string;
+  readonly speedMps: number;
   readonly loops: readonly WorldLifeLoop[];
 }
 
@@ -84,13 +68,12 @@ export interface WorldBirdFlock {
   readonly stages: readonly WorldTimeStage[];
 }
 
-export type WorldVehicleKind = 'sedan' | 'taxi' | 'van';
-
 /** A voxel vehicle travelling smoothly along a modern urban arterial lane. */
 export interface WorldVehicleLoop {
   readonly id: string;
   readonly settlement: string;
-  readonly kind: WorldVehicleKind;
+  readonly kind: string;
+  readonly model: string;
   readonly color: number;
   readonly speedMps: number;
   readonly points: readonly Vec3[];
@@ -102,8 +85,8 @@ export interface WorldLifeState {
   readonly ambientPresets?: WorldAmbientPresetMap;
   readonly ambientEmitters: readonly WorldAmbientEmitter[];
   readonly residents: readonly WorldResident[];
-  /** Sorted unique archetypes the residents reference; each ships `npcs/<archetype>.*` sidecars. */
-  readonly archetypes: readonly WorldNpcArchetype[];
+  /** Sorted unique residentModels the residents reference; each ships `npcs/<model>.*` sidecars. */
+  readonly residentModels: readonly string[];
   readonly animals: readonly WorldAnimal[];
   readonly flocks: readonly WorldBirdFlock[];
   readonly vehicles?: readonly WorldVehicleLoop[];

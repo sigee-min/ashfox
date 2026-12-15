@@ -1,3 +1,4 @@
+import { districtRoles } from '../../../../../library/sdk/language/world';
 import type { WorldCompiledPlacement, WorldCompiledParcel, WorldStructureRef } from '../contract';
 import { placementHeight } from './towerStack';
 import type { WorldDistrictRole } from '../../../project/world/contract';
@@ -29,9 +30,9 @@ export const standingSkyline = (
 };
 
 const SKYLINE_TIERS: readonly (readonly [string, ReadonlySet<WorldDistrictRole>])[] = [
-  ['core', new Set(['citadel_acropolis', 'civic_plaza'])],
-  ['ward', new Set(['market_ward', 'artisan_residential'])],
-  ['outer', new Set(['rural_homestead', 'outskirts_farmland'])],
+  ['core', new Set([districtRoles.high, districtRoles.plaza])],
+  ['ward', new Set([districtRoles.market, districtRoles.residential])],
+  ['outer', new Set([districtRoles.homestead, districtRoles.fields])],
 ];
 
 const SLACK_M = 0.1;

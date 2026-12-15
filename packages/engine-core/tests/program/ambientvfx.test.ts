@@ -1,3 +1,4 @@
+import { testClimates } from '../support/look';
 import { dressingSource } from '../support/fixtures';
 import {
   cameraSpec,
@@ -10,15 +11,13 @@ import {
   STD_INDEX,
 } from '../support/defaults';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
+import { STD_LOOK_LIBRARY } from '../support/look';
 import { effectRules, WORLD_AMBIENT_TUNING } from '../../../../packages/library/sdk/spec/ambient';
 import type { WorldAmbientEmitter } from '../../../../packages/library/sdk/spec/worldManifest';
 import { resolveWorldAmbient } from '../../src/compiler/world/ambientDesign';
 import { compileBiomesAndSplatmap } from '../../src/compiler/world/biome';
 import { compileLivingWorldState } from '../../src/compiler/world/worldState';
-import { WORLD_CLIMATES } from '../../src/project/world/contract';
-import { testWorldAmbience, testWorldAmbient } from '../support/look';
+import { testBridgeProfiles, testWorldAmbience, testWorldAmbient } from '../support/look';
 import { pickWorldAmbientPresets } from '../../src/compiler/world/village/ambient';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
 import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
@@ -29,12 +28,8 @@ import { showcaseEntryNames } from '../support/showcasecache';
 import { district } from '../support/district';
 import { linkedRooms, streamProbe } from '../support/acoustic';
 import { extractSourceImports, virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
-const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const STD_AMBIENT_PATH = virtualLibraryLogicalPath(ambientSpec);
-const STD_AMBIENT_SOURCE = fs.readFileSync(
-  path.join(REPO_ROOT, 'packages', STD_AMBIENT_PATH),
-  'utf8',
-);
+const STD_AMBIENT_SOURCE = STD_LOOK_LIBRARY.get(ambientSpec)!;
 const countByPreset = (
   emitters: readonly WorldAmbientEmitter[],
 ): Readonly<Record<string, number>> => {
@@ -78,6 +73,9 @@ const testAmbientModuleResolution = (): void => {
     'std/world/tree/species',
     'std/world/natural/families',
     'std/world/kit/civil',
+    'std/world/biome/terrain',
+    'std/world/cave/profiles',
+    'std/world/theme/settlements',
     'std/world/dressing/kits',
     'std/world/dressing/fixtures',
     'std/world/surface/terrain',
@@ -106,7 +104,6 @@ const testAmbientModuleResolution = (): void => {
   assert.ok(ambient.propRules.village_hearth?.some((r) => r.preset === 'ember'));
   assert.ok(ambient.propRules.village_fountain?.some((r) => r.preset === 'fountain_mist'));
   assert.ok(ambient.propRules.village_fountain?.some((r) => r.preset === 'splash'));
-
   // Fail-closed error paths: missing module, bad prop id, bad stage token.
   assert.throws(
     () =>
@@ -136,7 +133,6 @@ const testAmbientModuleResolution = (): void => {
     WorldInputError,
   );
 };
-
 // 2. Closed wire schema validation for WorldAmbientEmitter in worldManifest.ts.
 const testWorldManifestClosedSchema = (): void => {
   const baseManifest = (life: Record<string, unknown>) => ({
@@ -191,7 +187,7 @@ const testWorldManifestClosedSchema = (): void => {
   ];
   const validPresets = pickWorldAmbientPresets(ambient, validEmitters);
   const valid = baseManifest({
-    archetypes: [],
+    residentModels: [],
     residents: [],
     ambientPresets: validPresets,
     ambientEmitters: validEmitters,
@@ -199,12 +195,15 @@ const testWorldManifestClosedSchema = (): void => {
   assert.equal(readWorldManifest(valid).id, 'wire_ambient');
 
   const badCases: readonly [string, Record<string, unknown>][] = [
-    ['missing ambient list', { archetypes: [], residents: [] }],
-    ['missing ambientPresets', { archetypes: [], residents: [], ambientEmitters: validEmitters }],
+    ['missing ambient list', { residentModels: [], residents: [] }],
+    [
+      'missing ambientPresets',
+      { residentModels: [], residents: [], ambientEmitters: validEmitters },
+    ],
     [
       'missing used preset',
       {
-        archetypes: [],
+        residentModels: [],
         residents: [],
         ambientPresets: { firefly: validPresets.firefly },
         ambientEmitters: validEmitters,
@@ -213,7 +212,7 @@ const testWorldManifestClosedSchema = (): void => {
     [
       'unknown preset key',
       {
-        archetypes: [],
+        residentModels: [],
         residents: [],
         ambientPresets: { ...validPresets, unknown_fx: validPresets.firefly },
         ambientEmitters: validEmitters,
@@ -222,7 +221,7 @@ const testWorldManifestClosedSchema = (): void => {
     [
       'unknown preset field',
       {
-        archetypes: [],
+        residentModels: [],
         residents: [],
         ambientPresets: {
           ...validPresets,
@@ -231,11 +230,11 @@ const testWorldManifestClosedSchema = (): void => {
         ambientEmitters: validEmitters,
       },
     ],
-    ['legacy smoke field', { archetypes: [], residents: [], smoke: [], ambientEmitters: [] }],
+    ['legacy smoke field', { residentModels: [], residents: [], smoke: [], ambientEmitters: [] }],
     [
       'unknown key',
       {
-        archetypes: [],
+        residentModels: [],
         residents: [],
         ambientEmitters: [
           {
@@ -253,7 +252,7 @@ const testWorldManifestClosedSchema = (): void => {
     [
       'invalid preset',
       {
-        archetypes: [],
+        residentModels: [],
         residents: [],
         ambientEmitters: [
           {
@@ -270,7 +269,7 @@ const testWorldManifestClosedSchema = (): void => {
     [
       'stageMask out of range',
       {
-        archetypes: [],
+        residentModels: [],
         residents: [],
         ambientEmitters: [
           {
@@ -287,7 +286,7 @@ const testWorldManifestClosedSchema = (): void => {
     [
       'point missing position',
       {
-        archetypes: [],
+        residentModels: [],
         residents: [],
         ambientEmitters: [
           {
@@ -315,7 +314,7 @@ const testWorldManifestClosedSchema = (): void => {
     ].map((e): [string, Record<string, unknown>] => [
       'invalid geometry',
       {
-        archetypes: [],
+        residentModels: [],
         residents: [],
         ambientEmitters: [{ ...e, rateScale: 1, seed: 'invalid', stageMask: 15 }],
       },
@@ -323,7 +322,7 @@ const testWorldManifestClosedSchema = (): void => {
     [
       'box inverted bounds',
       {
-        archetypes: [],
+        residentModels: [],
         residents: [],
         ambientEmitters: [
           {
@@ -347,7 +346,7 @@ const testWorldManifestClosedSchema = (): void => {
 type World = ReturnType<typeof compileShowcaseWorld>;
 const testClimatePresence = (world: World) => {
   const flat = new Float32Array(4);
-  const climates = new Uint8Array(4).fill(WORLD_CLIMATES.indexOf('volcanic'));
+  const climates = new Uint8Array(4).fill(testClimates.indexOf('volcanic'));
   const heightfield = {
     ...world.heightfield,
     climates: new Proxy(world.heightfield.climates, {
@@ -358,8 +357,9 @@ const testClimatePresence = (world: World) => {
   };
   const shoreMasks = { lakeMask: new Uint8Array(), oceanMask: new Uint8Array() };
   const features = { rivers: [], waterfalls: [], shoreMasks, boulevards: [] };
+  const grid = [testBridgeProfiles, flat, flat, flat, climates, flat, flat, flat, 2, 1, 0] as const;
   const presets = () => {
-    const bio = compileBiomesAndSplatmap(flat, flat, flat, climates, flat, flat, flat, 2, 1, 0);
+    const bio = compileBiomesAndSplatmap(...grid);
     const { worldState } = compileLivingWorldState(
       world.look,
       testWorldAmbient('probe.ashfox'),
@@ -373,7 +373,7 @@ const testClimatePresence = (world: World) => {
     return worldState.weatherPresets.map((row) => row.preset);
   };
   assert.deepEqual(presets(), ['clear', 'ashfall']);
-  climates[3] = WORLD_CLIMATES.indexOf('tropical');
+  climates[3] = testClimates.indexOf('tropical');
   assert.deepEqual(presets(), ['clear', 'rain', 'ashfall']);
   climates.reverse();
   assert.deepEqual(presets(), ['clear', 'rain', 'ashfall']);

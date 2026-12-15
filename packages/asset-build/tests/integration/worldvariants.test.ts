@@ -38,18 +38,18 @@ async function run() {
     workspace: snapshot.config,
     files: [...snapshot.files, { path: 'assets/models/props/parked.ashfox', source }],
   };
-  const sedan = 'parked_sedan';
-  const van = 'parked_van';
+  const sedan = { id: 'parked_sedan', clips: [], scale: 1 };
+  const van = { id: 'parked_van', clips: [], scale: 1 };
   const compile = createWorldNpcCompiler();
   const first = await compile(world('first'), [sedan], sources);
   const second = await compile(world('second'), [van], sources);
   assert.deepEqual(
     first.map((f) => f.path),
-    [worldNpcFile(sedan, 'glb')],
+    [worldNpcFile(sedan.id, 'glb')],
   );
   assert.deepEqual(
     second.map((f) => f.path),
-    [worldNpcFile(van, 'glb')],
+    [worldNpcFile(van.id, 'glb')],
   );
   for (const file of [...first, ...second]) {
     assert.equal(Buffer.from(file.bytes.subarray(0, 4)).toString('ascii'), 'glTF');
@@ -59,10 +59,13 @@ async function run() {
   assert.deepEqual(second, isolatedVan);
   const both = await createWorldNpcCompiler()(world('both'), [van, sedan, sedan], sources);
   assert.deepEqual(both, [...first, ...isolatedVan]);
-  await assert.rejects(compile(world('missing'), [sedan, 'urban_taxi'], sources), {
-    code: 'source.import',
-    message: /urban_taxi/,
-  });
+  await assert.rejects(
+    compile(world('missing'), [sedan, { ...sedan, id: 'urban_taxi' }], sources),
+    {
+      code: 'source.import',
+      message: /urban_taxi/,
+    },
+  );
 }
 
 run().catch((error) => {

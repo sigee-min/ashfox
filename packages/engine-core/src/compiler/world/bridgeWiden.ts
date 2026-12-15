@@ -1,4 +1,3 @@
-import type { WorldBridgeStyle } from '../../project/world/contract';
 import type { ColumnGrid } from './columnGrid';
 import { snapBridgeDirection } from './bridgeDeck';
 import type { WorldLake } from './contract';
@@ -20,7 +19,7 @@ export interface ResolvedBridgePlan {
   readonly direction: readonly [number, number];
   readonly span: number;
   readonly width: number;
-  readonly style: WorldBridgeStyle;
+  readonly profile: import('./contract').BridgeProfile;
   readonly auto: boolean;
 }
 

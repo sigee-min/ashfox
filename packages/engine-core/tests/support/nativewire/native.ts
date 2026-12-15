@@ -1,3 +1,6 @@
+import { readWorldManifest } from '../../../../../packages/library/sdk/spec/worldManifest';
+import { GAME_WIRE_LIMITS } from '../../../../../packages/library/sdk/spec/gameManifest';
+import { worldModelBindings } from '../../../../../packages/library/sdk/spec/lifeModels';
 import { encodeGlbContainer } from '../../../src/export/targets/gltf/mesh/glb';
 import { testCamera } from '../worldatmo';
 import assert from 'node:assert/strict';
@@ -320,6 +323,48 @@ function writeView(dir: string) {
   );
 }
 
+function writeLifeFixture(dir: string, { manifest, glb }: ReturnType<typeof wetFixture>) {
+  const life = {
+    residentModels: ['miner'],
+    residents: [{ model: 'miner', carry: 'dusk', speedMps: 1.3 }],
+    animals: [{ species: 'elk', scale: 1.5, feed: 'browse' }],
+    vehicles: [{ kind: 'utility', model: 'wagon' }],
+    ambientEmitters: [],
+  };
+  const read = (value: unknown) =>
+    readWorldManifest({ ...manifest, worldState: { ...manifest.worldState, life: value } });
+  read(life);
+  assert.throws(() =>
+    read({ archetypes: ['miner'], residents: [{ archetype: 'miner' }], ambientEmitters: [] }),
+  );
+  assert.throws(() => read({ ...life, vehicles: [{ kind: 'utility' }] }));
+  assert.throws(() => read({ ...life, animals: [{ species: 'elk' }] }));
+  fs.writeFileSync(path.join(dir, 'population.json'), JSON.stringify(life));
+  fs.mkdirSync(path.join(dir, 'npcs'));
+  // Sidecars are read as bytes by the SDK, outside Godot's scene importer.
+  fs.writeFileSync(path.join(dir, 'npcs/.gdignore'), '');
+  for (const { id, clips } of worldModelBindings(life)) {
+    const base = path.join(dir, 'npcs', id);
+    fs.writeFileSync(base + '.glb', glb);
+    if (!clips.length) continue;
+    const meta = {
+      schemaVersion: GAME_WIRE_LIMITS.crowdBatVersion,
+      width: 3,
+      height: clips.length,
+      boneCount: 1,
+      fps: 15,
+      clips: Object.fromEntries(
+        clips.map((name, i) => [
+          name,
+          { id: i, startRow: i, frameCount: 1, durationSeconds: 1 / 15, loop: 'loop' },
+        ]),
+      ),
+    };
+    fs.writeFileSync(base + '.bat.json', JSON.stringify(meta));
+    fs.writeFileSync(base + '.bat.bin', Buffer.alloc(meta.width * meta.height * 8));
+  }
+}
+
 /** Executed adapter path in the existing gamewire CI unit. */
 export const checkNativeWetBinding = ({
   command: godot,
@@ -329,6 +374,7 @@ export const checkNativeWetBinding = ({
   const fixtureDir = path.join(__dirname, '../../export/fixtures/gamewire');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-native-wet-'));
   try {
+    writeLifeFixture(dir, fixture);
     checkThreeWaterCompile(dir);
     if (godot) {
       for (const file of generateRuntimeSdk('godot'))
@@ -390,7 +436,7 @@ export const checkNativeWetBinding = ({
       fs.writeFileSync(
         path.join(dir, 'ambient.json'),
         JSON.stringify({
-          archetypes: [],
+          residentModels: [],
           ambientPresets: ALL_STD_PRESETS,
           ambientEmitters: Array.from({ length: 320 }, (_, i) => ({
             shape: 'point',

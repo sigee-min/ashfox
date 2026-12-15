@@ -10,7 +10,7 @@ import {
 
 type Settlement = WorldProduct['settlements'][number];
 export type LightPlacement = Pick<Settlement['placements'][number], 'settlement' | 'alias'> & {
-  readonly regime: Settlement['regime'];
+  readonly theme: Settlement['theme'];
 };
 
 type Fixture = Pick<AshfoxWorldNightLight, 'id' | 'position' | 'color' | 'intensity' | 'radius'> & {
@@ -134,7 +134,7 @@ function* worldFixtures(
   fixtures: readonly LocalFixture[],
   matrix: THREE.Matrix4,
   prefix: string,
-  regime: LightPlacement['regime'],
+  theme: LightPlacement['theme'],
   has: (id: string) => boolean,
 ): Generator<AshfoxWorldNightLight> {
   for (const { fixture, enclosure } of fixtures) {
@@ -150,7 +150,7 @@ function* worldFixtures(
       color: fixture.color,
       intensity: fixture.intensity,
       radius: fixture.radius,
-      ...buildingLightEffects(fixture.kind, regime),
+      ...buildingLightEffects(fixture.kind, theme),
       ...(box ? { enclosure: { min: box.min.toArray(), max: box.max.toArray() } } : {}),
     };
   }
@@ -170,7 +170,7 @@ export const mountLights = (
       fixtures,
       holder.matrix,
       `${placement.settlement}/${placement.alias}/`,
-      placement.regime,
+      placement.theme,
       lighting.hasBuildingLight,
     ),
   );

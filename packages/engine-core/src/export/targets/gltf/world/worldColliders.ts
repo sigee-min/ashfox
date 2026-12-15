@@ -131,7 +131,7 @@ const collectBridgeBoxes = (
     const segs = Math.max(2, Math.ceil(b.span / 3));
     const segLen = b.span / segs;
     const hw = b.width * 0.5;
-    const thick = b.style === 'timber' ? 0.45 : b.style === 'ford' ? 0.35 : 0.65;
+    const thick = b.profile.thickness;
     for (let i = 0; i < segs; i += 1) {
       const t0 = i / segs;
       const t1 = (i + 1) / segs;

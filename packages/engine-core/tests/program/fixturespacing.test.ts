@@ -1,3 +1,4 @@
+import { testThemes, testBridgeProfiles } from '../support/look';
 import { testGrowth, testFixtures, testKits } from '../support/fixtures';
 import { yardLandUse } from '../support/dressing';
 import { PlacementResolver } from '../../src/compiler/world/placement';
@@ -28,13 +29,13 @@ import {
 import { crowdsFixture } from '../../src/compiler/world/village/fixtureSpacing';
 
 import { placeProp, placeTree, type DressingCtx } from '../../src/compiler/world/village/propSite';
-import { surfaceIndexOf, URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/village/regime';
+import { surfaceIndexOf, URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/roadSurface';
 import { markStreetTreeGrateCell } from '../../src/compiler/world/village/streetTreeSite';
 import { dressGates, lightJunctions } from '../../src/compiler/world/dressing/streetDress';
 import { assertVillageTree } from '../../src/compiler/world/village/treeUse';
 
 import { resolveColumnSurface } from '../../src/export/targets/gltf/world/columnSurface';
-import { DEFAULT_BIOME_IDX } from '../../src/export/targets/gltf/world/worldSurfaceTable';
+
 import { district, transitGrid } from '../support/district';
 
 /** #542 fixture-spacing table, as the issue specifies it (signal to signal is 2 m). */
@@ -85,7 +86,7 @@ const makeVillage = (streetGraph: Partial<PlannedVillage['streetGraph']>): Plann
   at: [0, 0],
   radius: 40,
   safeZone: 40,
-  regime: 'modern_urban',
+  theme: testThemes.modern_urban,
   plan: 'grid',
   center: 'none',
   dressing: 'high',
@@ -270,7 +271,12 @@ const envAsHeightfield = (env: VillageTerrainEnv): WorldHeightfield => {
     temperature: new Float32Array(n),
     moisture: new Float32Array(n),
     climates: new Uint8Array(n),
-    biomes: new Uint8Array(n).fill(DEFAULT_BIOME_IDX),
+    biomeProfiles: testBridgeProfiles.biomes,
+    climateProfiles: testBridgeProfiles.climates,
+    primaryClimate: testBridgeProfiles.primary,
+    biomes: new Uint8Array(n).fill(
+      testBridgeProfiles.climates[testBridgeProfiles.primary]!.fallback,
+    ),
     splatmap: new Uint8Array(n * 4),
     roadMask: env.roadMask,
     roadSurface: env.roadSurface,

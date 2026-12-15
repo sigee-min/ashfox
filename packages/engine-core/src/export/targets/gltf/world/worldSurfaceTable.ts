@@ -1,35 +1,5 @@
 import { roadSurfaceAt } from '../../../../compiler/world/roadSurface';
-import {
-  WORLD_BIOME_IDS,
-  type WorldBiomeId,
-  type WorldHeightfield,
-} from '../../../../compiler/world/contract';
-import { fbm2d } from '../../../../compiler/world/noise';
-
-type TerrainAtlasTile = keyof typeof TERRAIN_SURFACE_STRATA;
-type TerrainAtlasSlot = TerrainAtlasTile | 'grass_top_tropical';
-
-const BIOME_TILES: Readonly<Record<WorldBiomeId, TerrainAtlasTile>> = {
-  ocean_floor: 'riverbed_pebble',
-  beach_sand: 'beach_sand',
-  temperate_grass: 'grass_top',
-  temperate_forest: 'moss',
-  alpine_rock: 'alpine_rock',
-  snow_peak: 'snow_top',
-  tundra: 'tundra_lichen',
-  desert_sand: 'terracotta',
-  savanna: 'tundra_lichen',
-  tropical_rainforest: 'grass_top',
-  volcanic_basalt: 'volcanic_ash',
-  riverbed: 'riverbed_pebble',
-};
-
-// Biomes whose albedo differs from their tile's base slot render a variant slot instead.
-const BIOME_SLOT_OVERRIDES: Readonly<Partial<Record<WorldBiomeId, TerrainAtlasSlot>>> = {
-  tropical_rainforest: 'grass_top_tropical',
-};
-
-export const DEFAULT_BIOME_IDX = WORLD_BIOME_IDS.indexOf('temperate_grass');
+import type { WorldHeightfield } from '../../../../compiler/world/contract';
 
 /**
  * Water surface colour bands (shore foam, shallow, mid, deep) of the QA map renders. The GLB water
@@ -96,7 +66,7 @@ export const ROAD_CROSS_SECTION_MIN_MASK = 0.36;
 const classifyRoadCrossSection = (
   roadMaskVal: number,
   roadSurfaceIdx: number,
-): { readonly tile: TerrainAtlasTile; readonly topRot90: boolean } | null => {
+): { readonly tile: string; readonly topRot90: boolean } | null => {
   const profile = roadSurfaceAt(roadSurfaceIdx).section;
   if (roadMaskVal >= profile.coreMin) {
     return { tile: profile.coreTile, topRot90: profile.topRot90 === true };
@@ -114,213 +84,28 @@ export interface SurfaceBlock {
 }
 
 export interface CellSurfaceResult {
-  readonly tile: TerrainAtlasTile;
-  readonly slot: TerrainAtlasSlot;
+  readonly tile: string;
+  readonly slot: string;
   readonly isRoad: boolean;
   /** True when the top-face texture UV should rotate 90° (E-W oriented road paint). */
   readonly topRot90?: boolean;
 }
 
-/** Vertical strata layers beneath a column's top tile: 1 m cap, mid-depth transition, and deep bedrock. */
-interface SurfaceStrata {
-  readonly topCap: string;
-  readonly midLayer: string;
-  readonly deepLayer: string;
-}
-
 /** Maximum depth (blocks below top layer) that risers display `midLayer` before switching to `deepLayer`. */
 export const STRATA_MID_DEPTH = 3;
 
-const strata = (
-  topCap: string,
-  midLayer: string,
-  deepLayer: string = 'alpine_cliff',
-): SurfaceStrata => ({ topCap, midLayer, deepLayer });
-
-/** Exhaustive side-strata mapping covering every `TerrainAtlasTile` entry (top 1m block has 6 identical faces). */
-export const TERRAIN_SURFACE_STRATA = {
-  grass_top: strata('grass_top', 'dirt'),
-  grass_side: strata('grass_side', 'dirt'),
-  moss: strata('moss', 'dirt'),
-  snow_top: strata('snow_top', 'dirt'),
-  alpine_rock: strata('alpine_rock', 'alpine_cliff'),
-  dark_basalt: strata('dark_basalt', 'dark_basalt', 'dark_basalt'),
-  terracotta: strata('terracotta', 'terracotta', 'terracotta'),
-  beach_sand: strata('beach_sand', 'beach_sand'),
-  cobble_road: strata('cobble_road', 'alpine_cliff'),
-  asphalt_road: strata('asphalt_road', 'alpine_cliff'),
-  asphalt_lane_dashed: strata('asphalt_lane_dashed', 'alpine_cliff'),
-  asphalt_crosswalk: strata('asphalt_crosswalk', 'alpine_cliff'),
-  concrete_slab: strata('concrete_slab', 'alpine_cliff'),
-  sidewalk_paver: strata('sidewalk_paver', 'alpine_cliff'),
-  curb_stone: strata('curb_stone', 'alpine_cliff'),
-  storm_drain_grate: strata('storm_drain_grate', 'alpine_cliff'),
-  manhole_cover: strata('manhole_cover', 'alpine_cliff'),
-  tree_grate: strata('tree_grate', 'alpine_cliff'),
-  riverbed_pebble: strata('riverbed_pebble', 'alpine_cliff'),
-  tundra_lichen: strata('tundra_lichen', 'dirt'),
-  volcanic_ash: strata('volcanic_ash', 'dark_basalt', 'dark_basalt'),
-  cave_stone: strata('cave_stone', 'cave_stone'),
-  bridge_timber: strata('bridge_timber', 'dirt'),
-  bridge_arch: strata('bridge_arch', 'alpine_cliff'),
-  dirt: strata('dirt', 'dirt'),
-  dirt_path: strata('dirt_path', 'dirt'),
-  alpine_cliff: strata('alpine_cliff', 'alpine_cliff'),
-  alpine_cliff_b: strata('alpine_cliff_b', 'alpine_cliff'),
-  alpine_cliff_c: strata('alpine_cliff_c', 'alpine_cliff'),
-  alpine_cliff_d: strata('alpine_cliff_d', 'alpine_cliff'),
-  dark_basalt_b: strata('dark_basalt_b', 'dark_basalt', 'dark_basalt'),
-  dark_basalt_c: strata('dark_basalt_c', 'dark_basalt', 'dark_basalt'),
-  dark_basalt_d: strata('dark_basalt_d', 'dark_basalt', 'dark_basalt'),
-  cave_stone_b: strata('cave_stone_b', 'cave_stone'),
-  cave_stone_c: strata('cave_stone_c', 'cave_stone'),
-  cave_stone_d: strata('cave_stone_d', 'cave_stone'),
-} as const;
-
-export const tileResult = (
-  tile: TerrainAtlasTile,
-  isRoad = false,
-  topRot90 = false,
-): CellSurfaceResult => {
+export const tileResult = (tile: string, isRoad = false, topRot90 = false): CellSurfaceResult => {
   return { tile, slot: tile, isRoad, ...(topRot90 ? { topRot90 } : {}) };
 };
 
-const MOUNTAIN_SURFACE_BIOMES = new Set<WorldBiomeId>([
-  'alpine_rock',
-  'snow_peak',
-  'tundra',
-  'desert_sand',
-  'savanna',
-]);
-
-const pickMidSlopeSurface = (alt: number, patch: number, detail: number): TerrainAtlasTile => {
-  if (patch < -0.25) return 'alpine_rock';
-  if (alt > 24 && patch > 0.1) return 'tundra_lichen';
-  if (patch > 0.45 && detail > 0.58) return 'dirt';
-  return patch > 0.15 ? 'moss' : 'grass_top';
-};
-
-const pickGentleFoothillSurface = (
-  isForest: boolean,
-  patch: number,
-  detail: number,
-): TerrainAtlasTile => {
-  if (isForest) return patch > 0.42 && detail > 0.52 ? 'moss' : 'grass_top';
-  return patch > 0.56 && detail > 0.56 ? 'moss' : 'grass_top';
-};
-
-const pickFoothillSurface = (
-  isForest: boolean,
-  ny: number,
-  alt: number,
-  patch: number,
-  detail: number,
-): TerrainAtlasTile => {
-  if (ny < 0.64) return patch > 0.34 && detail > 0.52 ? 'alpine_cliff' : 'alpine_rock';
-  if (ny < 0.8) return pickMidSlopeSurface(alt, patch, detail);
-  return pickGentleFoothillSurface(isForest, patch, detail);
-};
-
-const pickTundraSurface = (
-  ny: number,
-  strata: number,
-  patch: number,
-  grain: number,
-): TerrainAtlasTile => {
-  if (ny < 0.74)
-    return strata > 0.62 && patch > 0.05 && grain > 0.38 ? 'alpine_cliff' : 'alpine_rock';
-  if (patch > 0.36 && grain > 0.35) return 'dirt';
-  return patch < -0.26 ? 'moss' : 'tundra_lichen';
-};
-
-const pickAridOrTundraSurface = (
-  biome: WorldBiomeId,
-  ny: number,
-  strata: number,
-  patch: number,
-  grain: number,
-): TerrainAtlasTile => {
-  if (biome === 'tundra') return pickTundraSurface(ny, strata, patch, grain);
-  if (ny < 0.84) {
-    if (strata > 0.18 && grain > 0.25) return 'terracotta';
-    return strata < -0.58 ? 'alpine_rock' : 'dirt';
-  }
-  return biome === 'savanna' ? 'tundra_lichen' : patch > 0.1 ? 'terracotta' : 'beach_sand';
-};
-
-const pickSnowPeakSurface = (ny: number, strata: number, grain: number): TerrainAtlasTile => {
-  if (ny >= 0.7) return 'snow_top';
-  if (strata < -0.78 && grain > 0.45) return 'dark_basalt';
-  return strata > 0.78 && grain > 0.45 ? 'alpine_cliff' : 'alpine_rock';
-};
-
-const pickMountainSurface = (
-  biome: WorldBiomeId,
-  ny: number,
-  alt: number,
-  y: number,
-  patch: number,
-  grain: number,
-): TerrainAtlasTile => {
-  const strata = Math.sin((y + patch * 5.5) * 0.42) + 0.45 * Math.cos((y - grain * 3.0) * 0.19);
-  if (biome === 'snow_peak') return pickSnowPeakSurface(ny, strata, grain);
-  if (biome !== 'alpine_rock') return pickAridOrTundraSurface(biome, ny, strata, patch, grain);
-  if (ny < 0.36 && strata < -0.78 && grain > 0.32) return 'dark_basalt';
-  if (strata > 0.64 && patch > 0.04 && grain > 0.36) return 'alpine_cliff';
-  if (alt < 52 && strata > 0.95 && patch > 0.3 && grain > 0.65) return 'dirt';
-  if (ny >= 0.85 && alt < 64 && patch < -0.22) return 'tundra_lichen';
-  return 'alpine_rock';
-};
-
-const pickShoreSurface = (
-  riverVal: number,
-  alt: number,
-  grain: number,
-): TerrainAtlasTile | null => {
-  if (riverVal >= 0.15) return 'riverbed_pebble';
-  if (alt > 22) return null;
-  return grain > 0.52 ? 'riverbed_pebble' : grain > 0.24 ? 'beach_sand' : 'dirt';
-};
-
-export const pickShoreOrGeologyTile = (
-  biome: WorldBiomeId,
-  riverVal: number,
-  ny: number,
-  alt: number,
-  block: SurfaceBlock,
-): TerrainAtlasTile | null => {
-  const detail = Math.min(
-    1,
-    Math.max(0, fbm2d(block.wx * 0.08, block.wz * 0.08, block.seed + 719, 2) * 0.5 + 0.5),
-  );
-  if (riverVal > 0.08 && riverVal < 0.35 && biome !== 'snow_peak' && biome !== 'volcanic_basalt') {
-    const shore = pickShoreSurface(riverVal, alt, detail);
-    if (shore) return shore;
-  }
-  const isFoothill = biome === 'temperate_grass' || biome === 'temperate_forest';
-  if (!isFoothill && !MOUNTAIN_SURFACE_BIOMES.has(biome)) return null;
-  const patch = fbm2d(block.wx * 0.03, block.wz * 0.03, block.seed + 311, 2);
-  return isFoothill
-    ? pickFoothillSurface(biome === 'temperate_forest', ny, alt, patch, detail)
-    : pickMountainSurface(biome, ny, alt, block.y, patch, detail);
-};
-
-/** Single authoritative surface resolver shared by glTF chunk meshing and QA sampling. */
 export const resolveTerrainOrRoadCell = (
-  biomeIdx: number,
+  profile: WorldHeightfield['biomeProfiles'][number],
   roadMaskVal: number,
   roadSurfaceIdx: number,
-  _block?: SurfaceBlock,
 ): CellSurfaceResult => {
   if (roadMaskVal >= ROAD_CROSS_SECTION_MIN_MASK) {
     const classified = classifyRoadCrossSection(roadMaskVal, roadSurfaceIdx);
     if (classified) return tileResult(classified.tile, true, classified.topRot90);
   }
-  const safeBiome = biomeIdx < WORLD_BIOME_IDS.length ? biomeIdx : DEFAULT_BIOME_IDX;
-  return {
-    tile: BIOME_TILES[WORLD_BIOME_IDS[safeBiome]!],
-    slot:
-      BIOME_SLOT_OVERRIDES[WORLD_BIOME_IDS[safeBiome]!] ?? BIOME_TILES[WORLD_BIOME_IDS[safeBiome]!],
-    isRoad: false,
-  };
+  return { tile: profile.base, slot: profile.slot, isRoad: false };
 };

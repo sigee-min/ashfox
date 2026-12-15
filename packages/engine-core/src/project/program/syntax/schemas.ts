@@ -1,3 +1,5 @@
+import { biomeSchemas } from '../../world/biomeSchema';
+import { themeSchemas } from '../../world/themeSchema';
 import { growthSchemas } from '../../world/growthSchema';
 import { dressingSchemas } from '../../world/dressingSchema';
 import { fixtureSchemas } from '../../world/fixtureSchema';
@@ -113,6 +115,8 @@ export const LANGUAGE_SCHEMAS = deepFreeze({
   ...environmentSchemas,
   ...fixtureSchemas,
   ...growthSchemas,
+  ...biomeSchemas,
+  ...themeSchemas,
   ...dressingSchemas,
   ...ambienceSelectionSchemas,
   ...textureSchemas,
@@ -165,6 +169,30 @@ export type TypedDesign = {
   };
 }[keyof Registry];
 
+type RoadSection = {
+  readonly width: number;
+  readonly code: number;
+  readonly lanes: readonly (Fields<typeof themeSchemas.road_lane.fields> & {
+    readonly offset: number;
+  })[];
+  readonly edge: Fields<typeof themeSchemas.road_edge.fields>;
+  readonly wear: number;
+};
+export type SettlementTheme = Omit<
+  Fields<typeof themeSchemas.settlement_theme.fields>,
+  'scale' | 'kit_set' | 'windows' | 'road' | 'avenue' | 'population' | 'animals' | 'vehicles'
+> & {
+  readonly vehicles: readonly Fields<typeof themeSchemas.vehicle.fields>[];
+  readonly animals: readonly Fields<typeof themeSchemas.animal.fields>[];
+  readonly population: readonly (Fields<typeof themeSchemas.resident.fields> & {
+    readonly trade: string;
+  })[];
+  readonly road: RoadSection;
+  readonly avenue: RoadSection;
+  readonly curb: number;
+  readonly windowStyle: Fields<typeof themeSchemas.window_style.fields>;
+  readonly scale: Fields<typeof themeSchemas.settlement_scale.fields>;
+};
 type ProgramFields = Fields<typeof roomSchemas.room_program.fields>;
 export type RoomProgram = Pick<ProgramFields, 'slots' | 'tags'> & {
   readonly finish?:

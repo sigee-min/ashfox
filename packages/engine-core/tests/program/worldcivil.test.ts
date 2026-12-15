@@ -1,3 +1,4 @@
+import { testBridgeProfiles } from '../support/look';
 import { PlacementResolver } from '../../src/compiler/world/placement';
 import { contactBox } from '../../src/compiler/world/footprint';
 import { scaleGeometry } from '../../src/compiler/world/placementShape';
@@ -44,7 +45,7 @@ ${VILLAGE_TREE_IMPORTS}
 const testRuralHamlet = (): void => {
   const prod = compileAndAudit(RURAL_SRC, 'rural_hamlet.ashfox');
   const s = prod.settlements.find((it) => it.name === 'oakford')!;
-  assert.equal(s.regime, 'rural');
+  assert.equal(s.theme?.tag, 'rural');
   assert.ok((s.gates?.length ?? 0) >= 1, 'rural hamlet exports Gate Portals');
   assert.ok(prod.roads[0]!.surface === 'dirt');
 };
@@ -52,7 +53,7 @@ const testRuralHamlet = (): void => {
 const testMedievalTown = (): void => {
   const prod = compileAndAudit(TOWN_SRC, 'medieval_town.ashfox');
   const s = prod.settlements.find((it) => it.name === 'aldwick')!;
-  assert.equal(s.regime, 'medieval_town');
+  assert.equal(s.theme?.tag, 'medieval_town');
   const parcels = s.village?.parcels ?? [];
   const occupied = parcels.filter((p) => p.occupiedBy === 'market_inn');
   assert.equal(occupied.length, 1, 'authored building preserves occupiedBy on returned parcel');
@@ -70,13 +71,13 @@ const testMedievalTown = (): void => {
   const laneIds = (s.village?.lanes ?? []).map((l) => l.id);
   assert.equal(new Set(laneIds).size, laneIds.length, 'lanes off one junction keep their own ids');
   const b = prod.bridges.find((br) => br.name === 'river_arch')!;
-  assert.equal(b.style, 'arch');
+  assert.equal(b.profile.kit, 'arch');
 };
 
 const testCastleCitadel = (): void => {
   const prod = compileAndAudit(CITADEL_SRC, 'stone_citadel.ashfox');
   const s = prod.settlements.find((it) => it.name === 'high_keep')!;
-  assert.equal(s.regime, 'castle_citadel');
+  assert.equal(s.theme?.tag, 'castle_citadel');
   const fort = s.village?.fortification;
   assert.ok(fort && fort.towers.length >= 4 && fort.wallSegments.length >= 4);
   assert.ok(s.placements.length >= 2, 'citadel populates parcels with real Structure placements');
@@ -326,7 +327,7 @@ const deckFixture = () => {
       direction: [-1, 0],
       span: 8,
       width: 4,
-      style: 'timber',
+      profile: testBridgeProfiles.authored('test.ashfox', 'timber'),
       auto: false,
     }) as const;
   const a = plan('east', 32);

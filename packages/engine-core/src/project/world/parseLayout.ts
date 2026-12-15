@@ -73,7 +73,7 @@ export const parseRegionBlock = (stmt: AshfoxNamedBlock, file: string): WorldReg
     elevation: exprs.has('elevation')
       ? readWorldHeight(exprs.get('elevation')!, file, 'region elevation')
       : 85,
-    climate: exprs.has('climate') ? readClimate(exprs.get('climate')!, file) : 'temperate',
+    ...(exprs.has('climate') && { climate: readClimate(exprs.get('climate')!, file) }),
     blend,
     coastalPlain,
     coastWarp,
@@ -93,6 +93,7 @@ const parseSettlementVillage = (
   file: string,
 ): WorldVillageSpec | undefined => {
   const hasVillageKey =
+    exprs.has('theme') ||
     exprs.has('plan') ||
     exprs.has('center') ||
     exprs.has('dressing') ||
@@ -148,6 +149,9 @@ export const parseSettlementBlock = (stmt: AshfoxNamedBlock, file: string): Worl
     name,
     at,
     radius,
+    ...(exprs.has('theme')
+      ? { themeRef: readIdent(exprs.get('theme')!, file, 'settlement theme') }
+      : {}),
     safeZone: exprs.has('safe_zone')
       ? readPositiveNum(exprs.get('safe_zone')!, file, 'safe_zone')
       : radius * 1.25,

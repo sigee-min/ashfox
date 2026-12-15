@@ -9,7 +9,8 @@ import {
   sliceWorkspace,
   withStandardAssets,
   worldNpcFile,
-  worldLifeModels,
+  worldModelBindings,
+  type WorldModelBinding,
   worldModelFiles,
   type DirectoryFile,
   type DirectoryWorkspace,
@@ -250,14 +251,15 @@ const NPC_FILE_SUFFIXES: Readonly<Record<WorldNpcFileKind, string>> = {
 };
 
 const deliverNpcSidecars = async (
-  archetype: string,
+  model: WorldModelBinding,
   product: CompiledProduct,
   buildKey: string,
 ): Promise<readonly Artifact[]> => {
+  const archetype = model.id;
   const delivered = await deliverProductTarget({ name: archetype, format: 'glb' }, product, {
     buildKey,
   });
-  return worldModelFiles(archetype).map((kind) => {
+  return worldModelFiles(model).map((kind) => {
     const file = delivered.files.find((f) => f.path === `${archetype}${NPC_FILE_SUFFIXES[kind]}`);
     if (!file) {
       throw new BuildFailure('export.world-npc', `Archetype "${archetype}" has no ${kind} output`);
@@ -279,14 +281,15 @@ const compileNpcSource = async (
   if (!compiled.ok) throw new Error(compiled.diagnostics.map((d) => d.message).join('; '));
   const products = new Map(compiled.products.map((product) => [product.entry.entryName, product]));
   const deliveries = new Map<string, Promise<readonly Artifact[]>>();
-  return (name: string, path: string) => {
-    const cached = deliveries.get(name);
+  return (model: WorldModelBinding, path: string) => {
+    const name = model.id;
+    const cacheKey = name + ':' + model.clips.length;
+    const cached = deliveries.get(cacheKey);
     if (cached) return cached;
     const product = products.get(name);
     if (product?.kind !== 'model') throw new BuildFailure('export.world-npc', path);
-    const result = deliverNpcSidecars(name, product, `sha256:${key}`);
-    products.delete(name);
-    deliveries.set(name, result);
+    const result = deliverNpcSidecars(model, product, `sha256:${key}`);
+    deliveries.set(cacheKey, result);
     return result;
   };
 };
@@ -296,11 +299,12 @@ export const createWorldNpcCompiler = (signal?: AbortSignal) => {
   const pending = new Map<string, ReturnType<typeof compileNpcSource>>();
   return async (
     world: WorldImportOwner,
-    archetypes: readonly string[],
+    models: readonly WorldModelBinding[],
     sources: WorldImportSources,
   ): Promise<readonly Artifact[]> => {
     assertNotAborted(signal);
-    const needed = new Set(archetypes);
+    const byId = new Map(models.map((model) => [model.id, model]));
+    const needed = new Set(byId.keys());
     if (needed.size === 0) return [];
     const filesByPath = effectiveImportFiles(sources);
     const entries = collectWorldImportEntries(
@@ -324,7 +328,7 @@ export const createWorldNpcCompiler = (signal?: AbortSignal) => {
         return Promise.all(
           entry.names.map(async (name) => ({
             name,
-            files: await deliver(name, entry.path),
+            files: await deliver(byId.get(name)!, entry.path),
           })),
         );
       }),
@@ -342,4 +346,4 @@ export const compileWorldLifeModels = (
   world: WorldImportOwner & Pick<WorldProduct, 'worldState'>,
   sources: WorldImportSources,
 ): Promise<readonly Artifact[]> =>
-  createWorldNpcCompiler()(world, worldLifeModels(world.worldState.life), sources);
+  createWorldNpcCompiler()(world, worldModelBindings(world.worldState.life), sources);

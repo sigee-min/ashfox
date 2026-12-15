@@ -1,6 +1,6 @@
+import { testBiomes } from '../support/look';
 import assert from 'node:assert/strict';
 import zlib from 'node:zlib';
-import { WORLD_BIOME_IDS } from '../../src/compiler/world/contract';
 import { compileTestWorld } from '../support/world';
 import { computeSoilDepth } from '../../src/compiler/world/soilDepth';
 import {
@@ -214,8 +214,8 @@ world alpine_probe {
   );
   const prod = compileTestWorld(unit);
   const { biomes, splatmap } = prod.heightfield;
-  const snowIdx = WORLD_BIOME_IDS.indexOf('snow_peak');
-  const rockIdx = WORLD_BIOME_IDS.indexOf('alpine_rock');
+  const snowIdx = testBiomes.indexOf('snow_peak');
+  const rockIdx = testBiomes.indexOf('alpine_rock');
   let snowCells = 0;
   let rockCells = 0;
   let snowHighSplat = 0;

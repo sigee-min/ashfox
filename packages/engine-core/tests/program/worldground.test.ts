@@ -1,3 +1,4 @@
+import { testThemes } from '../support/look';
 import { testStructureCatalog } from '../support/look';
 import { testGrowth, testKits } from '../support/fixtures';
 import { planVillageLayout } from '../../src/compiler/world/village/plan';
@@ -69,7 +70,7 @@ assert.deepEqual([...openGroundPoints(at, 20.5, plaza, 64)], reference);
 
 const flatContext = (radius: number, x: number) => {
   const source = parseWorldSource(world(radius, x), file);
-  const spec = source.settlements[0]!;
+  const spec = { ...source.settlements[0]!, theme: testThemes.rural };
   const size = source.terrain.size;
   const gridSize = size + 1;
   const count = gridSize ** 2;
@@ -94,7 +95,7 @@ const flatContext = (radius: number, x: number) => {
   const ctx: SitePlanCtx = {
     spec,
     env,
-    regime: 'rural',
+    theme: testThemes.rural,
     plazaCenter: center,
     plazaRadius: 5,
     plazaElevation: 20,
@@ -106,7 +107,7 @@ const flatContext = (radius: number, x: number) => {
       radius,
       tier: 'hamlet',
       plan: 'crossroads',
-      regime: 'rural',
+      theme: testThemes.rural,
       waterEdges: [],
     },
     gradeAt: () => 20,

@@ -1,48 +1,22 @@
 import type {
+  SettlementTheme,
   WorldCompiledPlacement,
   WorldCompiledSettlement,
   WorldVillageProp,
 } from '../contract';
 import { hash2d, type Xz } from './contract';
-import type {
-  ResidentPursuit,
-  Destination,
-  WorldLifeLoop,
-  WorldResident,
-  WorldTrade,
-} from './lifeTypes';
+import type { ResidentPursuit, Destination, WorldLifeLoop, WorldResident } from './lifeTypes';
 import { cellsBeside, headingDeg, traceLoop, type LifeSpot } from './lifeLoop';
 import { BENCH_SEAT, fixtureSpecOf, type FixtureCatalog } from './propCatalog';
-import { siteProfile, type YardKit } from './roles';
+import { siteProfile } from './roles';
 import type { VillageWalk } from './walkGrid';
-import {
-  WORLD_TIME_STAGES,
-  type WorldNpcArchetype,
-} from '../../../../../../packages/library/sdk/spec/worldManifest';
+import { WORLD_TIME_STAGES } from '../../../../../../packages/library/sdk/spec/worldManifest';
 
 /** Enough people to fill a market street without one behind every window. */
 const MAX_RESIDENTS = 24;
 const DOOR_DWELL_S = 20;
 
-const TRADES: Readonly<Record<YardKit, WorldTrade | null>> = {
-  cottage: 'villager',
-  shopfront: 'shopkeeper',
-  forge: 'smith',
-  inn: 'innkeeper',
-  farm: 'farmer',
-  civic: null,
-  none: null,
-};
-
-const YARD_WORK: Readonly<Record<WorldTrade, readonly string[]>> = {
-  villager: ['garden', 'laundry', 'woodpile'],
-  farmer: ['hay', 'garden', 'woodpile'],
-  smith: ['anvil', 'coal_pile', 'trough'],
-  shopkeeper: ['crates', 'barrels'],
-  innkeeper: ['barrels', 'trough'],
-  guard: [],
-  commuter: [],
-};
+type Profile = SettlementTheme['population'][number];
 
 const seatContact = ({ position: [x, y, z], scale }: WorldVillageProp) =>
   [x, y + (BENCH_SEAT.layer + 1) * BENCH_SEAT.voxelM * scale, z] as const;
@@ -193,9 +167,36 @@ const fieldSpots = (
 interface Household {
   readonly home: LifeSpot;
   readonly alias: string;
-  readonly trade: WorldTrade;
+  readonly profile: Profile;
   readonly turn: number;
 }
+
+const scheduledLoops = (
+  s: WorldCompiledSettlement,
+  walk: VillageWalk,
+  life: SettlementLife,
+  home: LifeSpot,
+  profile: Profile,
+) =>
+  profile.schedule.flatMap(({ from, to, activity }) => {
+    const stages = WORLD_TIME_STAGES.filter((_, i) => {
+      const hour = ((i + 1) * 6) % 24;
+      return from < to ? hour >= from && hour < to : hour >= from || hour < to;
+    });
+    if (!stages.length) return [];
+    const [x, , z] = walk.pointOf(home.cell);
+    const distance = (spot: LifeSpot) => {
+      const [dx, , dz] = walk.pointOf(spot.cell);
+      return (dx - x) ** 2 + (dz - z) ** 2;
+    };
+    const stops = s.placements
+      .filter((p) => p.building?.activities?.includes(activity))
+      .map((p) => doorSpot(life, walk, p))
+      .filter(isNotNull)
+      .filter((p) => p.cell !== home.cell);
+    const goal = stops.sort((a, b) => distance(a) - distance(b))[0];
+    return goal ? (traceLoop(walk, stages, home, [{ ...goal, activity }]) ?? []) : [];
+  });
 
 /** Morning chores and water, a day's work with errands, then an evening out; nights are indoors. */
 const dailyLoops = (
@@ -203,18 +204,19 @@ const dailyLoops = (
   walk: VillageWalk,
   life: SettlementLife,
   tavern: LifeSpot | null,
-  { home, alias, trade, turn }: Household,
+  { home, alias, profile, turn }: Household,
 ): readonly WorldLifeLoop[] => {
-  const work = life.own(alias, YARD_WORK[trade]);
-  const fields = trade === 'farmer' ? fieldSpots(s, walk, life, turn) : [];
+  if (profile.schedule.length) return scheduledLoops(s, walk, life, home, profile);
+  const work = life.own(alias, profile.work);
+  const fields = profile.fields ? fieldSpots(s, walk, life, turn) : [];
   const water = life.public('water', turn);
   const errands = life.public(turn % 3 === 2 ? 'notices' : 'shopping', turn);
   const rest = life.public('rest', turn);
-  const evening = tavern && trade !== 'innkeeper' && turn % 3 !== 1 ? [tavern, ...rest] : rest;
+  const evening = tavern && !profile.host && turn % 3 !== 1 ? [tavern, ...rest] : rest;
   return [
     traceLoop(walk, ['dawn'], home, [...water, ...work.slice(0, 1)]),
     traceLoop(walk, ['noon'], home, [...work, ...fields, ...errands, ...rest.slice(turn % 2)]),
-    traceLoop(walk, ['golden_hour'], home, [...work.slice(0, 1), ...evening]),
+    traceLoop(walk, [WORLD_TIME_STAGES[2]], home, [...work.slice(0, 1), ...evening]),
   ].filter(isNotNull);
 };
 
@@ -252,9 +254,12 @@ const watchRound = (
     .filter(isNotNull);
 };
 
+const household = (r: Profile, p: WorldCompiledPlacement) =>
+  r.route === 'household' && (!r.yard || r.yard === siteProfile(p.building).yard);
+
 const homesOf = (s: WorldCompiledSettlement): readonly WorldCompiledPlacement[] => {
   const homes = s.placements.filter(
-    (p) => !p.building?.policy?.nonresident && TRADES[siteProfile(p.building).yard],
+    (p) => !p.building?.policy?.nonresident && s.theme!.population.some((r) => household(r, p)),
   );
   // Trades first; beyond the limit, chance picks which cottages stay quiet.
   const rank = (p: WorldCompiledPlacement): number =>
@@ -278,13 +283,14 @@ const commuterLoops = (
   const loops = [
     traceLoop(walk, ['dawn'], home, morning),
     traceLoop(walk, ['noon'], home, midday),
-    traceLoop(walk, ['golden_hour'], home, evening),
+    traceLoop(walk, [WORLD_TIME_STAGES[2]], home, evening),
   ];
   if (turn % 2 === 0) loops.push(traceLoop(walk, ['night'], home, [...stopB, ...peer]));
   return loops.filter(isNotNull);
 };
 
-const planModernCommuters = (
+const planCommuters = (
+  choices: readonly Profile[],
   s: WorldCompiledSettlement,
   walk: VillageWalk,
   life: SettlementLife,
@@ -295,35 +301,25 @@ const planModernCommuters = (
     .slice(0, MAX_RESIDENTS);
   const doorSpots = candidates.map((c) => c.home);
   return candidates.flatMap(({ p, home }, turn) => {
+    const id = `resident_${s.name}_${p.alias}`;
+    const profile = chooseResident(choices, id);
     const loops = commuterLoops(walk, life, doorSpots, home, turn);
     return loops.length === 0
       ? []
       : [
           {
-            id: `resident_${s.name}_${p.alias}`,
+            id,
             settlement: s.name,
             home: p.alias,
-            trade: 'commuter' as const,
-            archetype: archetypeOf('commuter', `resident_${s.name}_${p.alias}`),
+            trade: profile.trade,
+            carry: profile.carry,
+            speedMps: profile.speed,
+            model: profile.model,
             loops,
           },
         ];
   });
 };
-
-const TRADE_ARCHETYPES: Readonly<Record<Exclude<WorldTrade, 'commuter'>, WorldNpcArchetype>> = {
-  villager: 'npc_villager',
-  farmer: 'npc_farmer',
-  smith: 'npc_smith',
-  shopkeeper: 'npc_merchant',
-  innkeeper: 'npc_merchant',
-  guard: 'npc_guard',
-};
-const COMMUTER_ARCHETYPES: readonly WorldNpcArchetype[] = [
-  'npc_commuter_suit',
-  'npc_commuter_casual',
-  'npc_commuter_coat',
-];
 
 /** FNV-1a of a resident id: the same id always wears the same commuter outfit. */
 const residentHash = (id: string): number => {
@@ -332,11 +328,12 @@ const residentHash = (id: string): number => {
   return h >>> 0;
 };
 
-/** The showcase humanoid a resident renders as: by trade, or by id hash for modern commuters. */
-const archetypeOf = (trade: WorldTrade, id: string): WorldNpcArchetype =>
-  trade === 'commuter'
-    ? COMMUTER_ARCHETYPES[residentHash(id) % COMMUTER_ARCHETYPES.length]!
-    : TRADE_ARCHETYPES[trade];
+const chooseResident = (choices: readonly Profile[], id: string) => {
+  const hash = residentHash(id);
+  if (choices.every((r) => r.share === choices[0]!.share)) return choices[hash % choices.length]!;
+  let target = (hash / 2 ** 32) * choices.reduce((sum, r) => sum + r.share, 0);
+  return choices.find((r) => (target -= r.share) < 0) ?? choices[choices.length - 1]!;
+};
 
 /** Gives each home someone whose day runs between real doors, wells, stalls, benches and work. */
 export const planResidents = (
@@ -344,12 +341,14 @@ export const planResidents = (
   getWalk: () => VillageWalk,
   fixtures: FixtureCatalog,
 ): readonly WorldResident[] => {
-  if (!s.village || !s.placements.some((p) => p.doorThreshold)) return [];
+  if (!s.theme?.population.length || !s.village || !s.placements.some((p) => p.doorThreshold))
+    return [];
   const walk = getWalk();
   const doors = s.placements.map((p) => doorCell(walk, p)).filter((c) => walk.isOpen(c));
   if (doors.length === 0) return [];
   const life = new SettlementLife(walk, s.village.props, doors, fixtures);
-  if (s.regime === 'modern_urban') return planModernCommuters(s, walk, life);
+  const commuters = s.theme.population.filter((r) => r.route === 'commute');
+  if (commuters.length) return planCommuters(commuters, s, walk, life);
   return planVillageResidents(s, walk, life);
 };
 
@@ -362,7 +361,7 @@ const planVillageResidents = (
   const tavern = inn ? doorSpot(life, walk, inn) : null;
   const person = (
     p: WorldCompiledPlacement,
-    trade: WorldTrade,
+    profile: Profile,
     loops: readonly WorldLifeLoop[],
   ): readonly WorldResident[] =>
     loops.length === 0
@@ -372,21 +371,26 @@ const planVillageResidents = (
             id: `resident_${s.name}_${p.alias}`,
             settlement: s.name,
             home: p.alias,
-            trade,
-            archetype: archetypeOf(trade, `resident_${s.name}_${p.alias}`),
+            trade: profile.trade,
+            carry: profile.carry,
+            speedMps: profile.speed,
+            model: profile.model,
             loops,
           },
         ];
   const folk = homesOf(s).flatMap((p, turn) => {
     const home = doorSpot(life, walk, p);
     if (!home) return [];
-    const trade = TRADES[siteProfile(p.building).yard]!;
+    const choices = s.theme!.population.filter((r) => household(r, p));
+    const profile = chooseResident(choices, `resident_${s.name}_${p.alias}`);
     return person(
       p,
-      trade,
-      dailyLoops(s, walk, life, tavern, { home, alias: p.alias, trade, turn }),
+      profile,
+      dailyLoops(s, walk, life, tavern, { home, alias: p.alias, profile, turn }),
     );
   });
+  const patrol = s.theme!.population.filter((r) => r.route === 'patrol');
+  if (!patrol.length) return folk;
   const posts = s.placements.filter((p) => p.building?.policy?.guard_post);
   const guards = posts.slice(0, 2).flatMap((p, i) => {
     const home = doorSpot(life, walk, p);
@@ -394,7 +398,7 @@ const planVillageResidents = (
     const round = watchRound(s, walk, life);
     const rounds = i === 0 ? round : [...round].reverse();
     const loop = traceLoop(walk, WORLD_TIME_STAGES, home, rounds);
-    return person(p, 'guard', loop ? [loop] : []);
+    return person(p, chooseResident(patrol, `resident_${s.name}_${p.alias}`), loop ? [loop] : []);
   });
   return [...folk, ...guards];
 };

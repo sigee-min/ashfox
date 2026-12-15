@@ -1,8 +1,8 @@
-import type { CivilRegime, WorldCompiledLane, WorldCompiledRoad } from '../contract';
+import type { SettlementTheme, WorldCompiledLane, WorldCompiledRoad } from '../contract';
 import { gridWorldCoord } from '../noise';
 import { prepareVoxelSteps } from './padSeal';
-import { URBAN_ROAD_SURFACE_CODES } from './regime';
-import { bakeModernUrbanCurbBorders, rasterizePavingSegment } from './urbanCurb';
+import { streetSection, URBAN_ROAD_SURFACE_CODES } from '../roadSurface';
+import { applyRoadLayer, bakeModernUrbanCurbBorders, rasterizePavingSegment } from './urbanCurb';
 import {
   COBBLE_SURFACE,
   GRAVEL_SURFACE,
@@ -21,18 +21,6 @@ import {
   type RoadCoreLock,
   type VillageTerrainEnv,
 } from './contract';
-
-const applyRoadLayer = (
-  env: VillageTerrainEnv,
-  idx: number,
-  mask: number,
-  surface: number,
-): void => {
-  if (env.roadMask[idx]! < mask) {
-    env.roadMask[idx] = mask;
-    env.roadSurface[idx] = surface;
-  }
-};
 
 /** Stamps the plaza: patterned core, a contrasting kerb ring, and a yard verge. */
 const stampPlazaCell = (
@@ -64,7 +52,7 @@ const stampPlazaCell = (
       env,
       idx,
       0.18 + 0.14 * (1 - t),
-      village.regime === 'modern_urban' ? border : GRAVEL_SURFACE,
+      village.theme?.features.sidewalks ? border : GRAVEL_SURFACE,
     );
   }
 };
@@ -79,10 +67,7 @@ const stampForecourtCell = (
 ): void => {
   const idx = gridCellIndex(env, wx, wz);
   if (buildingsMask[idx] || isWetCell(env, idx)) return;
-  if (env.roadMask[idx]! < maskVal) {
-    env.roadMask[idx] = maskVal;
-    env.roadSurface[idx] = surface;
-  }
+  applyRoadLayer(env, idx, maskVal, surface);
 };
 
 const resolveForecourtSample = (
@@ -91,10 +76,10 @@ const resolveForecourtSample = (
   depthStart: number,
   depthEnd: number,
   halfLat: number,
-  regime?: CivilRegime,
+  theme?: SettlementTheme,
 ): { readonly maskVal: number; readonly surface: number } => {
   const inCore = d <= depthEnd && Math.abs(l) <= halfLat;
-  if (regime === 'modern_urban') {
+  if (theme?.features.sidewalks) {
     if (inCore) return { maskVal: 0.88, surface: URBAN_ROAD_SURFACE_CODES.sidewalkPaver };
     if (Math.abs(l) <= halfLat + 0.35) {
       return { maskVal: 0.48, surface: URBAN_ROAD_SURFACE_CODES.curbStone };
@@ -112,7 +97,7 @@ export const bakeEntryForecourt = (
   entry: PlannedVillage['entries'][number],
   env: VillageTerrainEnv,
   buildingsMask: BuildingMask,
-  regime?: CivilRegime,
+  theme?: SettlementTheme,
 ): void => {
   const p = entry.placement;
   const rad = (p.facingDeg * Math.PI) / 180;
@@ -130,7 +115,7 @@ export const bakeEntryForecourt = (
         depthStart,
         depthEnd,
         halfLat,
-        regime,
+        theme,
       );
       stampForecourtCell(
         env,
@@ -401,9 +386,7 @@ const applyLaneCurbIdx = (
 ): void => {
   if (buildingsMask[idx] || isWetCell(env, idx)) return;
   const targetMask = isCurb ? 0.72 : 0.24;
-  if (env.roadMask[idx]! >= targetMask) return;
-  env.roadMask[idx] = targetMask;
-  env.roadSurface[idx] = URBAN_ROAD_SURFACE_CODES.sidewalkPaver;
+  applyRoadLayer(env, idx, targetMask, URBAN_ROAD_SURFACE_CODES.sidewalkPaver);
 };
 
 const stampLaneCurbSegment = (
@@ -426,16 +409,28 @@ const stampLaneCurbSegment = (
 
 /** Lays the kerb or gutter course and the verge along a village lane, cardinal or diagonal. */
 export const bakeLaneCurbBorders = (
-  village: Pick<PlannedVillage, 'regime' | 'entries'>,
+  village: Pick<PlannedVillage, 'theme' | 'entries'>,
   lane: WorldCompiledLane,
   env: VillageTerrainEnv,
   buildingsMask: BuildingMask,
 ): void => {
-  if (village.regime !== 'modern_urban') return;
+  const { theme } = village;
   if (!lane.targetAlias) {
-    bakeModernUrbanCurbBorders(lane, env, (idx) => Boolean(buildingsMask[idx]));
+    const edge = streetSection(theme, lane).edge;
+    if (edge.kind !== 'none' || theme.features.sidewalks)
+      bakeModernUrbanCurbBorders(
+        lane,
+        {
+          ...env,
+          roadEdge: edge,
+          hasSidewalks: theme.features.sidewalks,
+          curbHeightM: edge.height,
+        },
+        (idx) => Boolean(buildingsMask[idx]),
+      );
     return;
   }
+  if (!theme.features.sidewalks) return;
   const halfW = lane.width * 0.5;
   const sidewalkW = lane.sidewalkWidthM ?? 0;
   for (let i = 1; i < lane.points.length; i += 1) {

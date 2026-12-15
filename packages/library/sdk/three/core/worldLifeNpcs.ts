@@ -1,5 +1,5 @@
 import { crowdClipError, GAME_WIRE_LIMITS } from '../../spec/gameManifest';
-import { WORLD_FAUNA_CLIPS, isWorldVehicleModel } from '../../spec/lifeModels';
+import { NPC_CLIPS, type WorldModelBinding } from '../../spec/lifeModels';
 import * as THREE from 'three';
 import { worldNpcFile, type WorldNpcFileKind } from '../../spec/worldManifest';
 import type { AshfoxTemplate } from './assets';
@@ -7,8 +7,6 @@ import { createCrowdGroup } from './crowd';
 import type { AshfoxCrowdHandle, AshfoxCrowdMeta } from './types';
 import { lifeHash, lifeWithinReach, type LifeGroundPoint, type LifeWalker } from './worldLifeWalk';
 
-/** Canonical clip set every showcase humanoid archetype bakes; index order is the clip code. */
-const NPC_CLIPS = ['idle', 'walk', 'sit', 'work'] as const;
 const NPC_WORK = new Set(['browse', 'chores', 'draw_water', 'forage', 'smith', 'tend_field']);
 /** Lantern held in the right hand, in the resident's local frame. */
 const NPC_LANTERN_OFFSET = new THREE.Vector3(0.3, 0.92, 0.18);
@@ -52,6 +50,7 @@ async function fetchNpcSidecar(
 async function loadNpcAsset(
   loader: AshfoxWorldNpcLoader,
   archetype: string,
+  clips: readonly string[],
 ): Promise<AshfoxWorldNpcAsset & { readonly url: string }> {
   const [metaRes, batRes] = await Promise.all([
     fetchNpcSidecar(loader, archetype, 'batMeta'),
@@ -62,9 +61,6 @@ async function loadNpcAsset(
     throw new Error(`Unsupported BAT schemaVersion for ${archetype}`);
   const error = crowdClipError(meta.clips, meta.height, archetype);
   if (error !== null) throw new Error(error);
-  const clips = Object.hasOwn(WORLD_FAUNA_CLIPS, archetype)
-    ? WORLD_FAUNA_CLIPS[archetype as keyof typeof WORLD_FAUNA_CLIPS]
-    : NPC_CLIPS;
   const missing = clips.find((clip) => !meta.clips?.[clip]);
   if (missing) throw new Error(`Ashfox world NPC ${archetype} BAT has no "${missing}" clip`);
   const crowd: AshfoxCrowdMeta = {
@@ -78,16 +74,16 @@ async function loadNpcAsset(
 }
 
 /**
- * Loads animated models and vehicle templates selected by `worldLifeModels`. A missing sidecar or clip
+ * Loads animated models and vehicle templates selected by `worldModelBindings`. A missing sidecar or clip
  * fails the whole load closed, after returning whatever templates were already acquired.
  */
 export async function loadWorldNpcKit(
-  archetypes: readonly string[],
+  models: readonly WorldModelBinding[],
   loader: AshfoxWorldNpcLoader,
 ): Promise<AshfoxWorldNpcKit> {
   const settled = await Promise.allSettled(
-    archetypes.map(async (id) => {
-      if (!isWorldVehicleModel(id)) return { id, ...(await loadNpcAsset(loader, id)) };
+    models.map(async ({ id, clips }) => {
+      if (clips.length) return { id, ...(await loadNpcAsset(loader, id, clips)) };
       const url = loader.resolve(worldNpcFile(id, 'glb'));
       return { id, template: await loader.acquire(url), url };
     }),
@@ -207,11 +203,18 @@ export class LifeNpcs {
   readonly group = new THREE.Group();
   private readonly troupes: readonly NpcTroupe[];
   private readonly lanterns: THREE.InstancedMesh;
-  private readonly lanternCarriers: readonly LifeWalker[];
+  private readonly lanternCarriers: readonly {
+    readonly walker: LifeWalker;
+    readonly carry: string;
+  }[];
   private readonly lanternPos = new THREE.Vector3();
 
   constructor(
-    residents: readonly { readonly walker: LifeWalker; readonly archetype: string }[],
+    residents: readonly {
+      readonly walker: LifeWalker;
+      readonly archetype: string;
+      readonly carry: string;
+    }[],
     kit: AshfoxWorldNpcKit,
   ) {
     this.group.name = 'ashfoxWorldLife_npcs';
@@ -229,9 +232,7 @@ export class LifeNpcs {
       throw err;
     }
     this.troupes = troupes;
-    this.lanternCarriers = residents
-      .filter((r) => !r.archetype.startsWith('npc_commuter'))
-      .map((r) => r.walker);
+    this.lanternCarriers = residents.filter((r) => r.carry !== 'none');
     this.lanterns = createNpcLanterns(this.lanternCarriers.length);
     this.group.add(this.lanterns);
   }
@@ -245,8 +246,8 @@ export class LifeNpcs {
     const s = NPC_SCRATCH;
     let lit = 0;
     for (let i = 0; level > 0.5 && i < this.lanternCarriers.length; i += 1) {
-      const w = this.lanternCarriers[i]!;
-      const isCarried = w.role === 'guard' || level > 0.85 || (i & 1) === 0;
+      const { walker: w, carry } = this.lanternCarriers[i]!;
+      const isCarried = carry === 'dusk' || level > 0.85 || (i & 1) === 0;
       if (!isCarried || w.shown <= 0 || w.sit > 0.5 || !lifeWithinReach(w, viewer, reach)) continue;
       s.turn.setFromAxisAngle(s.up, w.heading);
       this.lanternPos.copy(NPC_LANTERN_OFFSET).applyQuaternion(s.turn).add(w.visualPosition);

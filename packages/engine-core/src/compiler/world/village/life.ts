@@ -86,7 +86,7 @@ export const compileWorldLife = (
     ...(Object.keys(ambientPresets).length > 0 ? { ambientPresets } : {}),
     ambientEmitters,
     residents,
-    archetypes: [...new Set(residents.map((r) => r.archetype))].sort(),
+    residentModels: [...new Set(residents.map((r) => r.model))].sort(),
     animals: parts.flatMap((p) => p.animals),
     flocks: parts.flatMap((p) => p.flocks),
     ...(vehicles.length > 0 ? { vehicles } : {}),

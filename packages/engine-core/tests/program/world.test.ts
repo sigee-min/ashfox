@@ -1,3 +1,4 @@
+import { testBridgeProfiles } from '../support/look';
 import { kitReferences } from '../../src/compiler/world/dressing/kits';
 import { testKits } from '../support/fixtures';
 import { verifyBridgeGrading } from './bridgegrading';
@@ -22,10 +23,29 @@ import { compileTestWorld } from '../support/world';
 const assertResidentImports = (): void => {
   const files = new Map(hamletFiles().map((f) => [f.path, f.source]));
   const unit = parseWorldSource(files.get(HAMLET_WORLD_PATH)!, HAMLET_WORLD_PATH);
-  const models = resolveWorldModelImports(unit, HAMLET_WORLD_PATH, (p) => files.get(p));
+  const models = resolveWorldModelImports(
+    unit,
+    HAMLET_WORLD_PATH,
+    (p) => files.get(p),
+    undefined,
+    undefined,
+    testBridgeProfiles.themes.lifeModels,
+  );
   assert.ok(models.byArchetype.size > 0, 'resident model imports recognized');
+  const people = unit.entryImports.find((imp) => imp.alias === 'npc_villager')!;
+  const resolve = (alias: string) =>
+    resolveWorldModelImports(
+      { ...unit, entryImports: [{ ...people, alias }] },
+      HAMLET_WORLD_PATH,
+      (path) => files.get(path)?.replaceAll('npc_villager', 'miner'),
+      undefined,
+      undefined,
+      new Set(['people.miner']),
+    );
+  assert.equal(resolve('people').byArchetype.get('miner'), models.byArchetype.get('npc_villager'));
+  assert.throws(() => resolve('others'), /model providing/);
   const world = compileTestWorld(unit, { cottage: [7, 5, 7] }, { cottage: 'dwelling' });
-  assert.ok(world.worldState.life?.archetypes.length, 'residents consume model imports');
+  assert.ok(world.worldState.life?.residentModels.length, 'residents consume model imports');
   const { stamps } = kitReferences(testKits);
   assertWorldResidentModels(unit, world, HAMLET_WORLD_PATH, models, stamps);
   const unused = parseWorldSource(
@@ -98,7 +118,7 @@ const assertBridgeIntegrity = (prod: WorldProduct, label: string, b: WorldCompil
     const step = Math.abs(bridgeDeckHeightAt(b, ex, ez) - navSurfaceY(prod, ox, oz));
     assert.equal(step, 0, `${label}: bridge ${b.name} end discontinuity ${step}m`);
   }
-  if (b.style === 'ford') return;
+  if (b.profile.kit === 'ford') return;
   const hf = prod.heightfield;
   for (let t = 0; t <= 1; t += 0.05) {
     const along = (t - 0.5) * b.span;
@@ -196,7 +216,7 @@ for (const id of showcaseEntryNames('worlds')) verifyWorld(compileShowcaseWorld(
         span: 4,
         width: 2,
         deckEnds: [5, 5],
-        style: 'arch',
+        profile: testBridgeProfiles.authored('test.ashfox', 'arch'),
       },
     ],
     new Map([['loop', { locked: points.map(() => false), floors: points.map(() => -1e6) }]]),

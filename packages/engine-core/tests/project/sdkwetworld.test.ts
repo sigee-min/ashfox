@@ -47,6 +47,7 @@ import { samplePropSkyExposure } from '../../src/export/targets/gltf/world/world
     [
       {
         id: 'v1',
+        model: 'parked_sedan',
         kind: 'sedan',
         color: 0xcc3322,
         speedMps: 6,

@@ -1,3 +1,4 @@
+import { testThemes } from '../support/look';
 import { LocalSites } from '../../src/compiler/world/village/localSites';
 import { SettlementKeepouts } from '../../src/compiler/world/village/planningContext';
 import { ClearanceIndex } from '../../src/compiler/world/village/siteClearance';
@@ -218,7 +219,7 @@ const snapshotIdentity = (prod: WorldProduct, settlementName: string) => {
   const ctx: SitePlanCtx = {
     spec,
     env,
-    regime: 'medieval_town',
+    theme: testThemes.medieval_town,
     plazaCenter: [0, 0],
     plazaRadius: 5,
     plazaElevation: 24,
@@ -230,7 +231,7 @@ const snapshotIdentity = (prod: WorldProduct, settlementName: string) => {
       radius: spec.radius,
       tier: 'town',
       plan: 'main_street',
-      regime: 'medieval_town',
+      theme: testThemes.medieval_town,
       waterEdges: [],
     },
     gradeAt: () => 24,

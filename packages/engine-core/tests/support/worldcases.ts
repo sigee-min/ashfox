@@ -92,7 +92,7 @@ const mistWorld = (response: Doc, effect: Doc = mist) =>
         response,
       },
     ],
-    life: { ambientEmitters: [], archetypes: [], ambientPresets: { mist: effect } },
+    life: { ambientEmitters: [], residentModels: [], ambientPresets: { mist: effect } },
   });
 const response = { wetness: 0.8, cloud: 0.7, impact: 'mist' };
 export const ambienceManifestCases: readonly ManifestCase[] = [
@@ -128,8 +128,23 @@ export const ambienceManifestCases: readonly ManifestCase[] = [
     /ambience.presets.*unknown field/,
   ),
   asCase(
+    'workspace resident model',
+    withState({
+      life: {
+        ambientEmitters: [],
+        residentModels: ['miner'],
+        residents: [{ model: 'miner', speedMps: 1.25 }],
+      },
+    }),
+  ),
+  asCase(
+    'legacy resident list',
+    withState({ life: { ambientEmitters: [], archetypes: [] } }),
+    /worldState.life/,
+  ),
+  asCase(
     'retired life field',
-    withState({ life: { ambientEmitters: [], archetypes: [], [legacyField]: [] } }),
+    withState({ life: { ambientEmitters: [], residentModels: [], [legacyField]: [] } }),
     /worldState.life.*unknown field/,
   ),
   asCase(

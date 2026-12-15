@@ -77,6 +77,7 @@ const runTests = async (): Promise<void> => {
   assert.equal(canopyRep.issues.numErrors, 0, JSON.stringify(canopyRep.issues.messages));
   assert.equal(canopyRep.issues.numWarnings, 0, JSON.stringify(canopyRep.issues.messages));
   const manifestObj = JSON.parse(frostBundleA.manifestJson) as {
+    bridges: readonly { style: string }[];
     edge?: string;
     vista?: { edge: string; azimuth?: number; elevation?: number; zoom?: number };
     textureFiles: string[];
@@ -88,6 +89,8 @@ const runTests = async (): Promise<void> => {
     };
   };
   assert.equal(manifestObj.edge, 'landlocked');
+  assert.equal(manifestObj.bridges[0]!.style, frostProd.bridges[0]!.profile.kit);
+  assert.ok(!('profile' in manifestObj.bridges[0]!));
   assert.equal(manifestObj.vista, undefined);
   assert.deepEqual(
     manifestObj.textureFiles,

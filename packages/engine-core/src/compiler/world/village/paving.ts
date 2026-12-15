@@ -1,4 +1,5 @@
-import { roadSurfaceAt } from '../roadSurface';
+import { paintPaving, rasterizePavingSegment } from './urbanCurb';
+import { roadSurfaceAt, streetSection } from '../roadSurface';
 import {
   urbanJunctions,
   JUNCTION_PAD,
@@ -14,7 +15,7 @@ import {
   type VillageTerrainEnv,
 } from './contract';
 import { repaveLane } from './pavingIndex';
-import { CIVIL_REGIME_PROFILES, URBAN_ROAD_SURFACE_CODES, surfaceIndexOf } from './regime';
+import { URBAN_ROAD_SURFACE_CODES, surfaceIndexOf } from '../roadSurface';
 import { siteProfile } from './roles';
 
 export const STONE_SURFACE = surfaceIndexOf('stone');
@@ -37,26 +38,25 @@ export const borderSurfaceOf = (surface: number): number => {
 
 /** What the square itself is paved with. */
 export const plazaSurface = (village: PlannedVillage): number => {
-  if (village.regime === 'modern_urban') return URBAN_ROAD_SURFACE_CODES.sidewalkPaver;
-  return village.regime === 'rural' ? GRAVEL_SURFACE : STONE_SURFACE;
+  if (village.theme.features.sidewalks) return URBAN_ROAD_SURFACE_CODES.sidewalkPaver;
+  return surfaceIndexOf(village.theme.plaza);
 };
 
 /** Yards that live off a worn path rather than a paved approach. */
 const PATH_YARDS: ReadonlySet<string> = new Set(['cottage', 'farm']);
 
 export const laneSurfaceOf = (
-  village: Pick<PlannedVillage, 'regime'>,
-  lane: Pick<WorldCompiledLane, 'rank'>,
+  village: Pick<PlannedVillage, 'theme'>,
+  lane: Pick<WorldCompiledLane, 'rank' | 'width'>,
 ): number => {
-  const prof = CIVIL_REGIME_PROFILES[village.regime];
-  return surfaceIndexOf(lane.rank === 'avenue' ? prof.avenueSurface : prof.streetSurface);
+  return streetSection(village.theme, lane).code;
 };
 
 export const doorSurfaceOf = (
-  village: Pick<PlannedVillage, 'regime'>,
+  village: Pick<PlannedVillage, 'theme'>,
   entry: PlannedVillage['entries'][number] | undefined,
 ): number => {
-  if (village.regime === 'modern_urban') return URBAN_ROAD_SURFACE_CODES.sidewalkPaver;
+  if (village.theme.features.sidewalks) return URBAN_ROAD_SURFACE_CODES.sidewalkPaver;
   return PATH_YARDS.has(siteProfile(entry?.placement.building).yard)
     ? GRAVEL_SURFACE
     : STONE_SURFACE;
@@ -71,7 +71,7 @@ const DRAIN_HALF_M = 0.55;
 /** True where a paved square changes course: around its centerpiece and along its drains. */
 export const isPlazaCobble = (village: PlannedVillage, dx: number, dz: number): boolean => {
   const dist = Math.hypot(dx, dz);
-  if (village.center === 'none' || village.regime === 'modern_urban') return false;
+  if (village.center === 'none' || village.theme.features.sidewalks) return false;
   if (dist <= CENTER_APRON_M) return true;
   const turn = Math.atan2(dx, dz) - (village.mainAxisDeg * Math.PI) / 180;
   const eighth = Math.PI / 4;
@@ -93,7 +93,7 @@ export const repavePlaza = (
     for (let dx = -reach; dx <= reach; dx += env.cellSize) {
       const idx = gridCellIndex(env, cx + dx, cz + dz);
       if (Math.hypot(dx, dz) > reach || buildingsMask[idx] || env.roadMask[idx]! < 0.9) continue;
-      env.roadSurface[idx] = isPlazaCobble(village, dx, dz) ? borderSurfaceOf(surface) : surface;
+      paintPaving(env, idx, isPlazaCobble(village, dx, dz) ? borderSurfaceOf(surface) : surface);
     }
   }
 };
@@ -109,11 +109,16 @@ interface PavingGridBounds {
 
 type WorldBox = [minX: number, maxX: number, minZ: number, maxZ: number];
 
-interface RoadwaySnapshot {
-  readonly indices: readonly number[];
-  readonly masks: readonly number[];
-  readonly surfaces: readonly number[];
-}
+const copyOverride = <T>(
+  from: Record<number, T> | undefined,
+  to: Record<number, T> | undefined,
+  idx: number,
+) => {
+  if (!to) return;
+  const value = from?.[idx];
+  if (value !== undefined) to[idx] = value;
+  else if (to[idx] !== undefined) delete to[idx];
+};
 
 const expandWorldBox = (box: WorldBox, x: number, z: number, radius: number): void => {
   const r = Math.max(0, radius);
@@ -124,7 +129,7 @@ const expandWorldBox = (box: WorldBox, x: number, z: number, radius: number): vo
 };
 
 const expandUrbanCrosswalkBounds = (box: WorldBox, village: PlannedVillage): void => {
-  if (village.regime !== 'modern_urban') return;
+  if (!village.theme.features.markings) return;
   for (const ix of urbanJunctions(village.streetGraph).ordered) {
     expandWorldBox(box, ix.node.pos[0], ix.node.pos[1], ix.crossingRadius);
   }
@@ -159,7 +164,9 @@ const settlementPavingBounds = (
   };
 };
 
-const captureRoadwayCells = (env: VillageTerrainEnv, bounds: PavingGridBounds): RoadwaySnapshot => {
+const captureRoadwayCells = (env: VillageTerrainEnv, bounds: PavingGridBounds) => {
+  const tiles: NonNullable<VillageTerrainEnv['roadTiles']> = {};
+  const curbs: Record<number, number> = {};
   const indices: number[] = [];
   const masks: number[] = [];
   const surfaces: number[] = [];
@@ -169,17 +176,19 @@ const captureRoadwayCells = (env: VillageTerrainEnv, bounds: PavingGridBounds): 
       const idx = row + gx;
       const maskVal = env.roadMask[idx]!;
       if (maskVal < ROADWAY_MASK) continue;
+      copyOverride(env.roadTiles, tiles, idx);
+      copyOverride(env.curbProfile?.cells, curbs, idx);
       indices.push(idx);
       masks.push(maskVal);
       surfaces.push(env.roadSurface[idx]!);
     }
   }
-  return { indices, masks, surfaces };
+  return { indices, masks, surfaces, tiles, curbs };
 };
 
 const restoreRoadwayCells = (
   env: VillageTerrainEnv,
-  snapshot: RoadwaySnapshot,
+  snapshot: ReturnType<typeof captureRoadwayCells>,
   lock?: RoadCoreLock,
 ): void => {
   const { indices, masks, surfaces } = snapshot;
@@ -187,6 +196,8 @@ const restoreRoadwayCells = (
     const idx = indices[i]!;
     if (lock && !lock[idx]) continue;
     env.roadSurface[idx] = surfaces[i]!;
+    copyOverride(snapshot.tiles, env.roadTiles, idx);
+    copyOverride(snapshot.curbs, env.curbProfile?.cells, idx);
     if (lock) env.roadMask[idx] = masks[i]!;
   }
 };
@@ -230,8 +241,11 @@ const stampUrbanLaneCenter = (
       if (intersections.near(wx, wz, JUNCTION_PAD.secondary)) continue;
       const idx = gridCellIndex(env, wx, wz);
       if (buildingsMask[idx] || env.roadMask[idx]! < 0.9) continue;
-      env.roadSurface[idx] =
-        Math.floor(dist) % 14 === 7 ? URBAN_ROAD_SURFACE_CODES.manholeCover : dashedCode;
+      paintPaving(
+        env,
+        idx,
+        Math.floor(dist) % 14 === 7 ? URBAN_ROAD_SURFACE_CODES.manholeCover : dashedCode,
+      );
     }
     arcLen += segLen;
   }
@@ -255,7 +269,7 @@ const stampCrosswalkBranch = (
       const wz = ix.node.pos[1] + uz * along + pz * across;
       const idx = gridCellIndex(env, wx, wz);
       if (buildingsMask[idx] || env.roadMask[idx]! < 0.9) continue;
-      env.roadSurface[idx] = crosswalkCode;
+      paintPaving(env, idx, crosswalkCode);
     }
   }
 };
@@ -272,17 +286,20 @@ const stampUrbanCrosswalks = (
   }
 };
 
-/** Stamps dashed lane markings, manholes, and intersection crosswalks for `modern_urban` streets. */
+/** Stamps dashed lane markings, manholes, and intersection crosswalks for `paved` streets. */
 export const stampModernUrbanRoadMarkings = (
   village: PlannedVillage,
   lanes: readonly WorldCompiledLane[],
   env: VillageTerrainEnv,
   buildingsMask: BuildingMask,
 ): void => {
-  if (village.regime !== 'modern_urban') return;
+  if (!village.theme.features.markings) return;
   const streets = lanes.filter((l) => l.targetAlias === undefined);
   const intersections = urbanJunctions(village.streetGraph);
-  for (const lane of streets) stampUrbanLaneCenter(lane, intersections, env, buildingsMask);
+  for (const lane of streets) {
+    if (streetSection(village.theme, lane).lanes.some((strip) => strip.use === 'drive'))
+      stampUrbanLaneCenter(lane, intersections, env, buildingsMask);
+  }
   stampUrbanCrosswalks(intersections.ordered, env, buildingsMask);
 };
 
@@ -297,5 +314,37 @@ export const repaveStreetOrder = (
 ): void => {
   const streets = lanes.filter((l) => l.targetAlias === undefined);
   const order = streets.sort((a, b) => Number(a.rank === 'avenue') - Number(b.rank === 'avenue'));
-  for (const lane of order) repaveLane(lane, laneSurfaceOf(village, lane), env, buildingsMask);
+  for (const lane of order) {
+    const section = streetSection(village.theme, lane);
+    repaveLane(lane, section.code, env, buildingsMask);
+    paintSection(section, lane, env, buildingsMask);
+  }
+};
+
+const paintSection = (
+  section: ReturnType<typeof streetSection>,
+  lane: WorldCompiledLane,
+  env: VillageTerrainEnv,
+  mask: BuildingMask,
+) => {
+  const { roadTiles } = env;
+  if (!roadTiles) return;
+  const { code, lanes, width } = section;
+  const core = roadSurfaceAt(code).section.coreTile;
+  if (lanes.every((strip) => strip.surface === core)) return;
+  const paint = (idx: number, _distance: number, _t: number, lateral: number) => {
+    if (mask[idx] || env.roadMask[idx]! < 0.9 || env.roadSurface[idx] !== code) return;
+    const pos = (lateral * width) / lane.width;
+    const strip = lanes.find((s) => pos < s.offset + s.width / 2) ?? lanes.at(-1)!;
+    roadTiles[idx] = { code, tile: strip.surface };
+  };
+  for (let i = 1; i < lane.points.length; i++) {
+    const [ax, , az] = lane.points[i - 1]!;
+    const [bx, , bz] = lane.points[i]!;
+    rasterizePavingSegment(env, ax, az, bx, bz, lane.width / 2, (maxDistance) => ({
+      minDistance: 0,
+      maxDistance,
+      paint,
+    }));
+  }
 };

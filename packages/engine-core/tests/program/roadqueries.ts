@@ -1,3 +1,4 @@
+import { testBridgeProfiles } from '../support/look';
 import assert from 'node:assert/strict';
 import { straightenBridgeDeckPoints } from '../../src/compiler/world/bridgeAlign';
 import { isPointInPlacement } from '../../src/compiler/world/footprint';
@@ -33,6 +34,7 @@ const verifyExclusion = (source: WorldSourceUnit) => {
     129,
     1,
     'probe.ashfox',
+    testBridgeProfiles,
   );
   assert.deepEqual(result, { roads: [], bridgePlans: [], approaches: new Map() });
   for (const facingDeg of [0, 45, 90, 135, 180, 270]) {
@@ -450,6 +452,7 @@ export const verifyRoadQueries = (source: WorldSourceUnit) => {
 export const slopedTunnel = (xs: readonly number[]): WorldCompiledCave => ({
   name: 'cut',
   profile: 'bored_tunnel',
+  section: testBridgeProfiles.cave('test.ashfox', 'bored_tunnel').value,
   lighting: 'none',
   connectRoads: true,
   entrance: [-8, 10, -10],

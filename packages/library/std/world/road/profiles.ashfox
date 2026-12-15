@@ -1,0 +1,57 @@
+ashfox 1
+module roads {
+  import "std/world/surface/terrain" as ground;
+  export design DirtRoad : road_profile {
+    lanes = [
+      { use = walk; width = 4m; surface = ground.DirtPathSurface; }
+    ];
+    edge = { kind = none; height = 0m; };
+    wear = 1;
+  }
+  export design GravelWide : road_profile {
+    lanes = [
+      { use = walk; width = 5.5m; surface = ground.RiverbedPebbleSurface; }
+    ];
+    edge = { kind = none; height = 0m; };
+    wear = 1;
+  }
+  export design CobbleSection : road_profile {
+    lanes = [
+      { use = walk; width = 4m; surface = ground.CobbleRoadSurface; }
+    ];
+    edge = { kind = none; height = 0m; };
+    wear = 1;
+  }
+  export design StoneRoad : road_profile {
+    lanes = [
+      { use = walk; width = 4m; surface = ground.BridgeArchSurface; }
+    ];
+    edge = { kind = none; height = 0m; };
+    wear = 1;
+  }
+  export design StoneWide : road_profile {
+    lanes = [
+      { use = walk; width = 5.5m; surface = ground.BridgeArchSurface; }
+    ];
+    edge = { kind = none; height = 0m; };
+    wear = 1;
+  }
+  export design AsphaltSection : road_profile {
+    lanes = [
+      { use = walk; width = 2.16m; surface = ground.AsphaltRoadSurface; },
+      { use = drive; width = 2.34m; surface = ground.AsphaltRoadSurface; }
+    ];
+    edge = { kind = curb; height = 0.18m; surface = ground.CurbStoneSurface; };
+    wear = 0;
+  }
+  export design AsphaltWide : road_profile {
+    lanes = [
+      { use = verge; width = 0.12m; surface = ground.AsphaltRoadSurface; },
+      { use = drive; width = 2.88m; surface = ground.AsphaltRoadSurface; },
+      { use = drive; width = 2.88m; surface = ground.AsphaltRoadSurface; },
+      { use = verge; width = 0.12m; surface = ground.AsphaltRoadSurface; }
+    ];
+    edge = { kind = curb; height = 0.18m; surface = ground.CurbStoneSurface; };
+    wear = 0;
+  }
+}

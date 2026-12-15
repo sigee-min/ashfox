@@ -1,10 +1,9 @@
-import { MODERN_REGIME } from './regime';
 import type { Growth } from '../growth';
 import { zoneItems } from '../dressing/selection';
 
 import { streetZone } from '../../../../../../packages/library/sdk/language/world';
 import type {
-  CivilRegime,
+  SettlementTheme,
   WorldCompiledLane,
   WorldCompiledParcel,
   WorldCompiledPlacement,
@@ -27,48 +26,7 @@ import { villageYards, parcelMapFor, treeSpots, type BuildingYard } from './yard
 /** The three settlement space kinds governed by the village tree density contract. */
 export type VillageTreeSpaceKind = 'plaza' | 'alley' | 'yard';
 
-interface VillageTreeDensityRule {
-  readonly minCount: number;
-  readonly maxCount: number;
-  /** Target canopy coverage ratio `[min, max]` of the space area, in `0..1`. */
-  readonly canopyCoverage: readonly [number, number];
-}
-
-const rule = (
-  minCount: number,
-  maxCount: number,
-  minCov: number,
-  maxCov: number,
-): VillageTreeDensityRule =>
-  Object.freeze({ minCount, maxCount, canopyCoverage: Object.freeze([minCov, maxCov] as const) });
-
-/** Single frozen authority for village tree counts and canopy coverage per regime and space. */
-export const VILLAGE_TREE_DENSITY: Readonly<
-  Record<CivilRegime, Readonly<Record<VillageTreeSpaceKind, VillageTreeDensityRule>>>
-> = Object.freeze({
-  rural: Object.freeze({
-    plaza: rule(1, 3, 0.05, 0.65),
-    alley: rule(0, 2, 0, 0.35),
-    yard: rule(0, 18, 0, 0.65),
-  }),
-  medieval_town: Object.freeze({
-    plaza: rule(1, 3, 0.05, 0.6),
-    alley: rule(0, 2, 0, 0.3),
-    yard: rule(1, 24, 0.02, 0.65),
-  }),
-  castle_citadel: Object.freeze({
-    plaza: rule(1, 2, 0.05, 0.6),
-    alley: rule(0, 2, 0, 0.3),
-    yard: rule(0, 12, 0, 0.55),
-  }),
-  [MODERN_REGIME]: Object.freeze({
-    plaza: rule(1, 4, 0.04, 0.65),
-    alley: rule(0, 4, 0, 0.35),
-    yard: rule(0, 0, 0, 0),
-  }),
-});
-
-/** Minimum clear width (metres) an alley must have before hosting a widened-bay tree. */
+type VillageTreeDensityRule = SettlementTheme['yard_trees'];
 const ALLEY_MIN_CLEAR_WIDTH_M = 2.5;
 const ALLEY_RANKS: ReadonlySet<string> = new Set(['alley', 'stepped_alley', 'secondary']);
 
@@ -147,9 +105,11 @@ const yardTreeCountForArea = (openAreaM2: number): number => {
 };
 
 const biomeWeightForElevation = (id: TreeSpeciesMeta, elevation: number): number => {
-  const w = id.biomeWeights;
-  if (elevation >= 45) return (w.alpine_rock ?? 0) + (w.temperate_forest ?? 0) + 0.25;
-  return (w.temperate_grass ?? 0) + (w.temperate_forest ?? 0) + 0.25;
+  let total = 0;
+  for (const { min, below, weight } of id.yardWeights) {
+    if (elevation >= (min ?? -Infinity) && elevation < (below ?? Infinity)) total += weight;
+  }
+  return total + 0.25;
 };
 
 const pickSpecies = (
@@ -202,7 +162,7 @@ const planPlazaSites = (
   seed: number,
   available?: readonly TreeSpeciesId[],
 ): readonly VillageTreeSite[] => {
-  const max = VILLAGE_TREE_DENSITY[plan.regime].plaza.maxCount;
+  const max = plan.theme.plaza_trees.counts[1];
   return Array.from({ length: max }, (_, i) => buildPlazaSite(plan, pool, seed, i, available));
 };
 
@@ -258,13 +218,13 @@ const planAlleySites = (
   seed: number,
   available?: readonly TreeSpeciesId[],
 ): readonly VillageTreeSite[] => {
-  const density = VILLAGE_TREE_DENSITY[plan.regime].alley;
-  if (density.maxCount <= 0) return [];
+  const density = plan.theme.alley_trees;
+  if (density.counts[1] <= 0) return [];
   const eligible = plan.streetGraph.edges.filter(
     (e) => ALLEY_RANKS.has(e.rank) && e.width >= ALLEY_MIN_CLEAR_WIDTH_M,
   );
   const sites: VillageTreeSite[] = [];
-  eligible.slice(0, density.maxCount).forEach((edge, i) => {
+  eligible.slice(0, density.counts[1]).forEach((edge, i) => {
     const spots = alleyBaySpots(edge, seed + i);
     if (spots.length === 0) return;
     const [x0, z0] = edge.points[0]!;
@@ -317,7 +277,7 @@ const planYardSites = (
   available: readonly TreeSpeciesId[] | undefined,
   yards: readonly BuildingYard[],
 ): readonly VillageTreeSite[] => {
-  if (VILLAGE_TREE_DENSITY[plan.regime].yard.maxCount <= 0) return [];
+  if (plan.theme.yard_trees.counts[1] <= 0) return [];
 
   const measured = yards.map((yard, idx) => ({
     yard,
@@ -335,7 +295,7 @@ const planYardSites = (
 
 /**
  * Pure deterministic planner: emits candidate village tree sites for plazas, widened alley bays,
- * and yards according to `VILLAGE_TREE_DENSITY` and regime/biome-appropriate `species records`.
+ * and yards according to `theme tree density` and theme/biome-appropriate `species records`.
  */
 export const planVillageTrees = (
   plan: PlannedVillage,
@@ -386,15 +346,15 @@ const densityStep = (
   density: VillageTreeDensityRule,
   targetCov: number,
 ): 'stop' | 'skip' | 'stamp' => {
-  if (placed >= density.maxCount) return 'stop';
-  if (placed < density.minCount || area <= 0) return 'stamp';
+  if (placed >= density.counts[1]) return 'stop';
+  if (placed < density.counts[0] || area <= 0) return 'stamp';
   const cov = canopyArea / area;
-  if (cov < density.canopyCoverage[0]) return 'stamp';
+  if (cov < density.coverage[0]) return 'stamp';
   if (cov >= targetCov) return 'stop';
-  return (canopyArea + extra) / area > density.canopyCoverage[1] ? 'skip' : 'stamp';
+  return (canopyArea + extra) / area > density.coverage[1] ? 'skip' : 'stamp';
 };
 
-/** Stamps planned sites for one space kind through `propSite.placeTree` within `VILLAGE_TREE_DENSITY`. */
+/** Stamps planned sites for one space kind through `propSite.placeTree` within `theme tree density`. */
 export const stampVillageTrees = (
   ctx: DressingCtx,
   space: VillageTreeSpaceKind,
@@ -402,9 +362,9 @@ export const stampVillageTrees = (
   yards?: readonly BuildingYard[],
 ): void => {
   if (ctx.village.dressing === 'low') return;
-  const density = VILLAGE_TREE_DENSITY[ctx.village.regime][space];
+  const density = ctx.village.theme[`${space}_trees`];
   const area = spaceAreaFor(ctx, space, yards);
-  const [minCov, maxCov] = density.canopyCoverage;
+  const [minCov, maxCov] = density.coverage;
   const targetCov = minCov + (maxCov - minCov) * 0.3;
   let placed = 0;
   let canopyArea = 0;

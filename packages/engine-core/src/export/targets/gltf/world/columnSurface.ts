@@ -1,11 +1,10 @@
-import { WORLD_BIOME_IDS, type WorldHeightfield } from '../../../../compiler/world/contract';
+import { terrainTile } from './terrainTile';
+import type { WorldHeightfield } from '../../../../compiler/world/contract';
 import {
   type SurfaceBlock,
   type CellSurfaceResult,
   ROAD_CROSS_SECTION_MIN_MASK,
-  DEFAULT_BIOME_IDX,
   resolveTerrainOrRoadCell,
-  pickShoreOrGeologyTile,
   tileResult,
 } from './worldSurfaceTable';
 
@@ -59,20 +58,17 @@ export const resolveColumnSurface = (
   const rawBiome = hf.biomes[idx]!;
   const roadVal = hf.roadMask[idx]!;
   if (roadVal >= ROAD_CROSS_SECTION_MIN_MASK) {
-    const safeRoad = rawBiome < WORLD_BIOME_IDS.length ? rawBiome : DEFAULT_BIOME_IDX;
-    const resolved = resolveTerrainOrRoadCell(safeRoad, roadVal, hf.roadSurface[idx]!, block);
+    const strip = hf.roadTiles?.[idx];
+    if (strip && strip.code === hf.roadSurface[idx]) return tileResult(strip.tile, true);
+    const resolved = resolveTerrainOrRoadCell(
+      hf.biomeProfiles[rawBiome]!,
+      roadVal,
+      hf.roadSurface[idx]!,
+    );
     if (resolved.isRoad) return resolved;
   }
   const dithered = ditherNeighborBiome(hf, idx, rawBiome, block);
-  const safeBiome = dithered < WORLD_BIOME_IDS.length ? dithered : DEFAULT_BIOME_IDX;
-  const ny = hf.normals ? Math.max(0.01, hf.normals[idx * 3 + 1]!) : 1;
-  const alt = block.y + 1 - (hf.seaLevel ?? 0);
-  const geoTile = pickShoreOrGeologyTile(
-    WORLD_BIOME_IDS[safeBiome]!,
-    hf.riverMask[idx]!,
-    ny,
-    alt,
-    block,
-  );
-  return geoTile ? tileResult(geoTile, false) : resolveTerrainOrRoadCell(safeBiome, 0, 0, block);
+  const profile = hf.biomeProfiles[dithered]!;
+  const tile = terrainTile(profile, hf, idx, block);
+  return tile === profile.base ? { tile, slot: profile.slot, isRoad: false } : tileResult(tile);
 };

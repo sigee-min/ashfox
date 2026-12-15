@@ -1,3 +1,4 @@
+import { hangingEmissions } from '../../../../../../library/sdk/language/interior';
 /**
  * Block light of `_LIGHT_ST` (`a`): a 15-level occlusion-aware flood from emissive cells,
  * lanterns and world light descriptors, on a chunk-local typed-array window over the cells the
@@ -86,7 +87,7 @@ const ownerSeeds = (f: BlockSources, t: number, o: ChunkVoxelVolume, push: SeedS
   }
   for (const sv of o.subVoxels) {
     const core = sv.x >= 0 && sv.x < n && sv.z >= 0 && sv.z < n;
-    if (sv.kind === 'lantern' && core) push(ox + sv.x, sv.y - dy, oz + sv.z);
+    if (sv.kind === hangingEmissions.lantern && core) push(ox + sv.x, sv.y - dy, oz + sv.z);
   }
 };
 

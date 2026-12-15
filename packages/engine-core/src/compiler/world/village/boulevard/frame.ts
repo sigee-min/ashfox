@@ -1,6 +1,5 @@
 import { sampleGridBilinear } from '../../noise';
 import type { BoulevardGradeSample, BoulevardTerrainInput } from './contract';
-import { CIVIL_REGIME_PROFILES } from '../regime';
 
 /** Station frame of a straight boulevard: origin, unit axis, right-hand normal and length. */
 export interface AxisFrame {
@@ -48,8 +47,8 @@ export const buildAxisFrame = (
 export const buildGradeProfile = (
   frame: AxisFrame,
   terrain: BoulevardTerrainInput,
+  maxSlope: number,
 ): readonly BoulevardGradeSample[] => {
-  const maxSlope = CIVIL_REGIME_PROFILES.modern_urban.maxRoadSlope;
   const minY = terrain.seaLevel + 0.5;
   const steps = Math.max(1, Math.ceil(frame.length / GRADE_SAMPLE_STEP));
   const raw: { station: number; y: number }[] = [];

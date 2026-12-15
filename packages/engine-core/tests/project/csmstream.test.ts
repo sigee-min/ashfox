@@ -65,7 +65,7 @@ const manifest: AshfoxWorldManifest = {
     timeStages: [noon, golden, night],
     weatherPresets: [],
     nightLights: lamps,
-    atmosphereProfile: 'modern_urban',
+    urbanStageLighting: true,
     maxPointLights: 32,
   },
   atmosphere: {

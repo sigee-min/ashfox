@@ -22,14 +22,17 @@ const read = (text: string) =>
   testWorldAmbient('local.ashfox', new Map([['library/std/world/dressing/kits.ashfox', text]]));
 const { kits } = read(source);
 const { env, village } = makeCtx();
-const site = { env: { ...env, kits }, village };
+const site = {
+  env: { ...env, kits },
+  village: { ...village, theme: { ...village.theme, dressing: [...kits.keys()] } },
+};
 const items = zoneItems(site, 'yard', ['dwelling']);
 assert.equal(items.length, 1);
 assert.equal(items[0]!.asset, 'village_crates');
 assert.equal(items[0]!.spacing, 2.5);
 assert.deepEqual(zoneItems(site, 'yard', ['workshop']), []);
 assert.deepEqual(
-  zoneItems({ ...site, village: { ...village, tier: 'metropolis' } }, 'yard', ['dwelling']),
+  zoneItems({ ...site, village: { ...site.village, tier: 'metropolis' } }, 'yard', ['dwelling']),
   [],
 );
 assert.deepEqual([...kitReferences(kits).fixtures], ['village_crates', 'village_woodpile']);

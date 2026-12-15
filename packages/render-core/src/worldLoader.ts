@@ -42,8 +42,8 @@ interface WorldManifestDoc extends WorldManifestWire {
     readonly max: readonly [number, number, number];
   };
   readonly settlements?: readonly {
-    readonly regime?: SettlementPlacement['regime'];
-    readonly placements?: readonly Omit<SettlementPlacement, 'regime'>[];
+    readonly theme?: SettlementPlacement['theme'];
+    readonly placements?: readonly Omit<SettlementPlacement, 'theme'>[];
   }[];
   readonly worldState?: AshfoxWorldStateMeta;
 }
@@ -312,7 +312,7 @@ const loadWorldManifestParts = async (
   if (horizonTiles) root.userData.__ashfoxHorizonTiles = horizonTiles;
   if (baseParts.length > 0) opts.onPartialMount?.(root);
   const placements = (manifest.settlements ?? []).flatMap(
-    ({ placements, regime }) => placements?.map((placement) => ({ ...placement, regime })) ?? [],
+    ({ placements, theme }) => placements?.map((placement) => ({ ...placement, theme })) ?? [],
   );
   const [heightBins, structures, chunkParts] = await Promise.all([
     loadWorldHeightBins(manifest, manifestUrl, opts.signal),

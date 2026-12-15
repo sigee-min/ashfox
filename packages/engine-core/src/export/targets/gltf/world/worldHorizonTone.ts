@@ -1,3 +1,5 @@
+import { columnGridIndex } from '../../../../compiler/world/columnTop';
+import { parseHexRgbBytes } from '../../../../textures/color';
 import { sourceTable } from './surfaceRegistry';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { fbm2d } from '../../../../compiler/world/noise';
@@ -220,6 +222,8 @@ const faceCentroid = (
 
 const shadeHorizonFace = (
   natural: ReadonlySet<number>,
+  hf: WorldProduct['heightfield'],
+  horizon: readonly (number | undefined)[],
   mesh: HorizonToneMesh,
   t: number,
   quad: boolean,
@@ -240,10 +244,11 @@ const shadeHorizonFace = (
   const nx = normals[i0 * 3]!;
   const ny = normals[i0 * 3 + 1]!;
   const nz = normals[i0 * 3 + 2]!;
-  if (quad && isOuter && Math.abs(ny) < 0.55) {
+  const tint = horizon[hf.biomes[columnGridIndex(hf, cx, cz)]!];
+  if (tint === undefined && quad && isOuter && Math.abs(ny) < 0.55) {
     if (subdivideTallCliffQuad(mesh, t, seaLevel, seed, tones)) return;
   }
-  const tone = pickMountainEntry(cx, cy, cz, nx, ny, nz, seaLevel, seed, tones);
+  const tone = tint ?? pickMountainEntry(cx, cy, cz, nx, ny, nz, seaLevel, seed, tones);
   entries[i0] = tone;
   entries[i1] = tone;
   entries[i2] = tone;
@@ -266,11 +271,15 @@ export const applyHorizonMountainTones = (
   const seed = product.source.terrain.seed;
   const natural = sourceTable(product).horizon;
   const tones = registerAlpinePalette(palette);
+  const hf = product.heightfield;
+  const horizon = hf.biomeProfiles.map((b) =>
+    b.climate ? palette.addColor(parseHexRgbBytes(b.horizon)!) : undefined,
+  );
   const origIndexCount = mesh.indices.length;
 
   for (let t = 0; t + 2 < origIndexCount; t += 3) {
     const quad = isIsolatedQuad(mesh.indices, t);
-    shadeHorizonFace(natural, mesh, t, quad, half, seaLevel, seed, tones);
+    shadeHorizonFace(natural, hf, horizon, mesh, t, quad, half, seaLevel, seed, tones);
     if (quad) t += 3;
   }
 };

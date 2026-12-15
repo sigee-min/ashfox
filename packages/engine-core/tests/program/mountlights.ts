@@ -1,3 +1,4 @@
+import { testThemes } from '../support/look';
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 import * as THREE from 'three';
@@ -61,7 +62,7 @@ const sparse = (size: number) => {
   const holder = new THREE.Group();
   try {
     const mount = (alias: string) =>
-      mountLights(holder, { settlement: 'town', alias, regime: 'rural' }, fixtures, root);
+      mountLights(holder, { settlement: 'town', alias, theme: testThemes.rural }, fixtures, root);
     mount('a');
     assert.equal(transform.mock.callCount(), size - 1);
     mount('b');

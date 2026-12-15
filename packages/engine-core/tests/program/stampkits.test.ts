@@ -1,7 +1,8 @@
+import { testThemes } from '../support/look';
 import assert from 'node:assert/strict';
 import { resolveStampKits, stampAliases } from '../../src/compiler/world/stampKits';
 import { createRecordScope } from '../../src/project/stdlib/records';
-import { STD_LOOK_LIBRARY } from '../support/look';
+import { testBridgeProfiles, STD_LOOK_LIBRARY } from '../support/look';
 
 const source = STD_LOOK_LIBRARY.get('std/world/kit/civil')!;
 const read = (text: string) =>
@@ -21,3 +22,17 @@ assert.throws(() => read(source.replace('repeat = cell', 'repeat = edge')), /Inv
 assert.throws(() => read(source.replace('style = ford', 'style = arch')), /Duplicate stamp kit/);
 assert.throws(() => read(source.replace(/.*name = tower;.*/, '')), /Missing fort slot/);
 assert.throws(() => read(source.replace(/.*name = pier;.*/, '')), /Incomplete bridge/);
+
+const rural = testBridgeProfiles.forRoad(testThemes.rural);
+const paved = testBridgeProfiles.forRoad(testThemes.modern_urban);
+const other = testBridgeProfiles.forRoad();
+for (const span of [9, 10, 11]) {
+  for (const clearance of [2.19, 2.2, 2.21]) {
+    assert.equal(rural(span, clearance).kit, span <= 10 && clearance < 2.2 ? 'ford' : 'timber');
+    assert.equal(paved(span, clearance).kit, 'girder');
+    assert.equal(other(span, clearance).kit, span >= 11 ? 'arch' : 'timber');
+  }
+}
+assert.equal(testBridgeProfiles.authored('local.ashfox').kit, 'arch');
+assert.equal(testBridgeProfiles.authored('local.ashfox', 'timber').kit, 'timber');
+assert.throws(() => testBridgeProfiles.authored('local.ashfox', 'unknown'), /Unknown bridge style/);

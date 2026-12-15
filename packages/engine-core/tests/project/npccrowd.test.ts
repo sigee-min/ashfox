@@ -1,3 +1,4 @@
+import { worldModelBindings } from '../../../../packages/library/sdk/spec/lifeModels';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -113,7 +114,7 @@ const hamletSidecars = (files: readonly DirectoryFile[]) =>
 const testHamletCompilesItsNpcs = async (): Promise<void> => {
   const files = hamletFiles();
   const world = compileHamlet(files);
-  assert.deepEqual(world.worldState.life?.archetypes, ['npc_villager']);
+  assert.deepEqual(world.worldState.life?.residentModels, ['npc_villager']);
   const sidecars = await hamletSidecars(files);
   assert.deepEqual(
     sidecars.map((f) => f.path),
@@ -195,7 +196,7 @@ const testResolvedModelBucket = (): void => {
         ? { ...f, source: f.source.replace('../models/npc/npc_villager.ashfox', spelling) }
         : f,
     );
-    assert.deepEqual(compileHamlet(changed).worldState.life?.archetypes, ['npc_villager']);
+    assert.deepEqual(compileHamlet(changed).worldState.life?.residentModels, ['npc_villager']);
   }
   const misplaced = files.map((f) =>
     f.path === HAMLET_WORLD_PATH
@@ -326,19 +327,27 @@ const testConcurrentNpcCompiler = async (): Promise<void> => {
   const compile = createWorldNpcCompiler();
   const sources = { sourcePath: HAMLET_WORLD_PATH, files, workspace: HAMLET_WORKSPACE };
   await assert.rejects(
-    createWorldNpcCompiler(AbortSignal.abort())(world, ['npc_villager'], sources),
+    createWorldNpcCompiler(AbortSignal.abort())(
+      world,
+      worldModelBindings({ residentModels: ['npc_villager'] }),
+      sources,
+    ),
     /Compilation cancelled/,
   );
   const [a, b] = await Promise.all([
-    compile(world, ['npc_villager'], sources),
-    compile(world, ['npc_villager'], sources),
+    compile(world, worldModelBindings({ residentModels: ['npc_villager'] }), sources),
+    compile(world, worldModelBindings({ residentModels: ['npc_villager'] }), sources),
   ]);
   assert.ok(a.length > 0 && a.every((f, i) => f.bytes === b[i]?.bytes));
   const edited = hamletFiles(true, '#8a5d3f, #b4835e, #d6a982');
-  const different = await compile(compileHamlet(edited), ['npc_villager'], {
-    ...sources,
-    files: edited,
-  });
+  const different = await compile(
+    compileHamlet(edited),
+    worldModelBindings({ residentModels: ['npc_villager'] }),
+    {
+      ...sources,
+      files: edited,
+    },
+  );
   assert.notEqual(
     Buffer.compare(Buffer.from(a[0]!.bytes), Buffer.from(different[0]!.bytes)),
     0,
@@ -419,7 +428,11 @@ const testStandardSidecars = async () => {
   const sources = { sourcePath: HAMLET_WORLD_PATH, files, workspace: HAMLET_WORKSPACE };
   const buildings = compileWorldSettlementStructures(world, sources);
   assert.ok(buildings.get('cottage')?.length);
-  const npcs = await createWorldNpcCompiler()(world, ['npc_villager'], sources);
+  const npcs = await createWorldNpcCompiler()(
+    world,
+    worldModelBindings({ residentModels: ['npc_villager'] }),
+    sources,
+  );
   assert.equal(npcs.length, 3);
   assert.ok(npcs.every((f) => f.bytes.length > 0));
 };

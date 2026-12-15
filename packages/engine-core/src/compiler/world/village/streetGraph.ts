@@ -5,7 +5,7 @@ import type {
   WorldSourceUnit,
   WorldVillagePlan,
 } from '../../../project/world/contract';
-import type { CivilRegime } from '../contract';
+import type { SettlementTheme } from '../contract';
 import type {
   GateAnchor,
   PlannedPlacementEntry,
@@ -13,7 +13,7 @@ import type {
   VillageTerrainEnv,
   Xz,
 } from './contract';
-import { SETTLEMENT_TIER_PROFILES, urbanRadius, isExpandedVillage } from './profiles';
+import { urbanRadius, isExpandedVillage } from './profiles';
 import {
   buildPerimeterAndGates,
   detectWaterShoreEdges,
@@ -77,7 +77,7 @@ const laySideStreets = (
   const shape = PLAN_SHAPES[spec.village?.plan ?? 'main_street'];
   if (!isExpandedVillage(spec) || !shape.organic) return;
   shape.side?.(ctx);
-  addBranchLanes(ctx, SETTLEMENT_TIER_PROFILES[tier].branchLanes);
+  addBranchLanes(ctx, ctx.theme.scale[tier].branches);
 };
 
 /**
@@ -89,7 +89,7 @@ export const solveStreetGraph = (
   spec: WorldSettlementSpec,
   env: VillageTerrainEnv,
   tier: WorldSettlementTier,
-  regime: CivilRegime,
+  theme: SettlementTheme,
   plazaCenter: Xz,
   plazaRadius: number,
   incoming: readonly IncomingRoadRef[],
@@ -118,7 +118,7 @@ export const solveStreetGraph = (
     center: plazaCenter,
     plazaRadius,
     baseElev: plazaElevation,
-    regime,
+    theme,
     gradeAt,
     reach: urbanR * 0.92,
     basis: streetBasis(axisRad),

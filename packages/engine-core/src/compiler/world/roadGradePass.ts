@@ -28,6 +28,7 @@ interface RoutedEntry extends RoadPath {
 
 export interface RoadCompileCtx {
   readonly source: WorldSourceUnit;
+  readonly profiles: import('./civilProfiles').CivilProfiles;
   readonly bridges: ReturnType<typeof indexRoadBridges>;
   readonly regions: ReadonlyMap<string, Xz>;
   readonly settlements: ReadonlyMap<string, WorldCompiledSettlement>;
@@ -127,9 +128,10 @@ const alignEntryBridgesAndSwitchbacks = (
   entry: RoutedEntry,
   allBridges: ResolvedBridgePlan[],
 ) => {
-  const { item, regime, pts2d } = entry;
+  const { item, theme, pts2d } = entry;
   const { grade } = roadTraits(entry);
   const waterEnv = buildBridgeWaterEnv(ctx);
+  const select = ctx.profiles.forRoad(theme);
   const owned = ctx.bridges.owned(item.name);
   const plans = prepareRoadBridgesAndBanks(
     owned,
@@ -138,7 +140,7 @@ const alignEntryBridgesAndSwitchbacks = (
     grade,
     pts2d,
     waterEnv,
-    regime,
+    select,
   );
   ctx.bridges.reserveAligned(item, ctx.file, plans);
   const guard = {
@@ -160,7 +162,7 @@ const alignEntryBridgesAndSwitchbacks = (
         grade,
         alignedPts2d,
         waterEnv,
-        regime,
+        select,
       );
   if (grade) ctx.bridges.reserveAligned(item, ctx.file, finalPlans);
   const deckReady =

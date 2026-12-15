@@ -13,7 +13,7 @@ import {
   indexCaveOpenings,
 } from '../../src/compiler/world/subExtras';
 import { WorldReachTieredBins, WorldSpatialBins } from '../../src/compiler/world/spatialBins';
-import { compileSubterraneanCaves } from '../../src/compiler/world/subterranean';
+import { compileTestCaves } from '../support/look';
 import { reserveCaveRaster } from '../../src/compiler/world/subRaster';
 import { parseWorldSource, WorldInputError } from '../../src/project/world';
 import { WORLD_CAVE_MAX_SAMPLES, WORLD_MAX_CUT_CELLS } from '../../src/project/world/limits';
@@ -61,7 +61,7 @@ const socket = (id: string, x: number): WorldSubterraneanSocket => ({
   outwardDir: [1, 0],
 });
 const cave = {
-  ...compileSubterraneanCaves(source, grid(), 129, 128, 1).caves[0]!,
+  ...compileTestCaves(source, grid(), 129, 128, 1).caves[0]!,
   connectRoads: true,
 };
 
@@ -81,7 +81,7 @@ const testDocks = () => {
   const lookups = mock.method(WorldSpatialBins.prototype, 'findFirst');
   const run = () => {
     try {
-      return compileSubterraneanCaves(mixed, grid(), 129, 128, 1, [settlement(sockets)]);
+      return compileTestCaves(mixed, grid(), 129, 128, 1, [settlement(sockets)]);
     } finally {
       coords.mock.restore();
       lookups.mock.restore();
@@ -144,7 +144,7 @@ const testRemoteSockets = (n: number, reject: boolean) => {
   }));
   const branches = Array.from({ length: n }, (_, i) => ({ ...branch, id: String(i) }));
   const action = () =>
-    compileSubterraneanCaves(
+    compileTestCaves(
       {
         ...source,
         caves: [
@@ -188,12 +188,12 @@ const testPaths = () => {
     { ...spec, branches: [{ ...branch, fromHasY: false, path: blocked }] },
   ]) {
     assert.throws(
-      () => compileSubterraneanCaves({ ...source, caves: [c] }, heights, 129, 128, 1),
+      () => compileTestCaves({ ...source, caves: [c] }, heights, 129, 128, 1),
       WorldInputError,
     );
   }
   const path = Array.from({ length: WORLD_CAVE_MAX_SAMPLES - 1 }, () => spec.path[0]!);
-  const exact = compileSubterraneanCaves(
+  const exact = compileTestCaves(
     { ...source, caves: [{ ...spec, path, branches: [] }] },
     grid(),
     129,
@@ -339,7 +339,7 @@ const testRemoteNetworks = (n: number) => {
 const testCuts = () => {
   const run = (body: string, heights: Float32Array) => {
     const parsed = parse(body, 1024);
-    return compileSubterraneanCaves(parsed, heights, 1025, 1024, 1);
+    return compileTestCaves(parsed, heights, 1025, 1024, 1);
   };
   const legs = Array.from({ length: 10 }, (_, i) => `(${i % 2 ? -500 : 500},0,0)`).join(',');
   const rooms = Array.from(

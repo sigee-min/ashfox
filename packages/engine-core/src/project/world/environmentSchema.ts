@@ -145,7 +145,7 @@ export const environmentSchemas = {
     since: 1,
     doc: 'Weather and precipitation response for matching climates.',
     example:
-      'ashfox 1 module example { export design Example : weather_preset { label = still; climates = [temperate]; fog = 1; wind = 0; cloud = 0; precipitation = none; intensity = 0; wetness = 0; } }',
+      'ashfox 1 module example { export design Example : weather_preset { label = still; climates = [mild]; fog = 1; wind = 0; cloud = 0; precipitation = none; intensity = 0; wetness = 0; } }',
     fields: {
       tags: {
         type: { kind: 'list', of: { kind: 'tag' }, maxItems: 128 },

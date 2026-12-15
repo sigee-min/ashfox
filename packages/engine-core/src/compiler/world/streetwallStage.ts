@@ -124,7 +124,13 @@ export const streetwallSettlementName = (name: string): string => `${name}_stree
 const compileStreetwall = (
   spec: WorldBoulevardSpec & { readonly streetwall: WorldStreetwallSpec },
   section: BoulevardSection,
-  ctx: { env: VillageTerrainEnv; structures: WorldStructureCatalog; seed: number; file: string },
+  ctx: {
+    theme: import('./contract').SettlementTheme;
+    env: VillageTerrainEnv;
+    structures: WorldStructureCatalog;
+    seed: number;
+    file: string;
+  },
 ): WorldCompiledSettlement => {
   const wall = spec.streetwall;
   assertAxisAligned(section, wall, ctx.file);
@@ -143,7 +149,7 @@ const compileStreetwall = (
     at,
     radius: section.length / 2 + section.totalWidth,
     safeZone: 0,
-    regime: 'modern_urban',
+    theme: ctx.theme,
     padElevation: placements[0]?.padElevation ?? sampleBoulevardGradeY(section.gradeProfile, 0),
     placements,
   };
@@ -153,7 +159,13 @@ const compileStreetwall = (
 export const compileStreetwalls = (
   boulevards: readonly WorldBoulevardSpec[],
   sections: readonly BoulevardSection[],
-  ctx: { env: VillageTerrainEnv; structures: WorldStructureCatalog; seed: number; file: string },
+  ctx: {
+    theme: import('./contract').SettlementTheme;
+    env: VillageTerrainEnv;
+    structures: WorldStructureCatalog;
+    seed: number;
+    file: string;
+  },
 ): readonly WorldCompiledSettlement[] =>
   boulevards.flatMap((spec, idx) =>
     spec.streetwall

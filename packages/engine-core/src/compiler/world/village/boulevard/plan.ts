@@ -16,7 +16,6 @@ import type {
 } from './contract';
 import { buildAxisFrame, buildGradeProfile, stripQuad, worldPoint, type AxisFrame } from './frame';
 import { placeBoulevardFurniture, type CrossingSignals } from './furniture';
-import { CIVIL_REGIME_PROFILES } from '../regime';
 
 export type {
   BoulevardCrossing,
@@ -83,6 +82,7 @@ const buildSidewalk = (
   curbOffset: number,
   sidewalkWidth: number,
   frontageSetback: number,
+  curbHeightM: number,
 ): BoulevardSidewalk => {
   const sign = side === 'right' ? 1 : -1;
   const curb = sign * curbOffset;
@@ -94,7 +94,7 @@ const buildSidewalk = (
   return {
     side,
     width: sidewalkWidth,
-    curbHeightM: CIVIL_REGIME_PROFILES.modern_urban.curbHeightM,
+    curbHeightM,
     curbOffset,
     outerOffset: curbOffset + sidewalkWidth,
     curbLine: [worldPoint(frame, 0, curb), worldPoint(frame, frame.length, curb)],
@@ -122,9 +122,10 @@ const buildSidewalks = (
   frame: AxisFrame,
   curbOffset: number,
   spec: WorldBoulevardSpec,
+  curb: number,
 ): readonly [BoulevardSidewalk, BoulevardSidewalk] => [
-  buildSidewalk(frame, 'left', curbOffset, spec.sidewalkWidth, spec.frontageSetback),
-  buildSidewalk(frame, 'right', curbOffset, spec.sidewalkWidth, spec.frontageSetback),
+  buildSidewalk(frame, 'left', curbOffset, spec.sidewalkWidth, spec.frontageSetback, curb),
+  buildSidewalk(frame, 'right', curbOffset, spec.sidewalkWidth, spec.frontageSetback, curb),
 ];
 
 const buildCrossings = (
@@ -179,12 +180,13 @@ export const planBoulevard = (
   terrain: BoulevardTerrainInput,
   seed: number,
   file: string,
+  theme: import('../../contract').SettlementTheme,
 ): BoulevardSection => {
   const frame = buildAxisFrame(spec.from, spec.to);
   const medianHalf = spec.medianWidth * 0.5;
   const curbOffset = medianHalf + (spec.lanes / 2) * spec.laneWidth;
-  const gradeProfile = buildGradeProfile(frame, terrain);
-  const sidewalks = buildSidewalks(frame, curbOffset, spec);
+  const gradeProfile = buildGradeProfile(frame, terrain, theme.slope);
+  const sidewalks = buildSidewalks(frame, curbOffset, spec, theme.curb);
   const { treePits, slots, crossingSignals } = placeBoulevardFurniture(
     frame,
     new PlacementResolver(terrain),

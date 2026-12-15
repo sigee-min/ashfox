@@ -1,11 +1,8 @@
+import { testThemes } from './look';
 import { compileVillageLanes } from '../../src/compiler/world/village/lanes';
 import { testStructureCatalog } from './look';
 import type { SourceSpan } from '../../src/project/source/contract';
-import type {
-  CivilRegime,
-  WorldCompiledLane,
-  WorldCompiledRoad,
-} from '../../src/compiler/world/contract';
+import type { WorldCompiledLane, WorldCompiledRoad } from '../../src/compiler/world/contract';
 import {
   gridCellIndex,
   type PlannedVillage,
@@ -118,7 +115,7 @@ const makeStreetGraph = (
 };
 
 const makeFixtureLanes = (
-  regime: CivilRegime,
+  regime: keyof typeof testThemes,
   cx: number,
   cz: number,
   edges: readonly StreetEdge[],
@@ -145,7 +142,7 @@ const makeFixtureLanes = (
 ];
 
 export const makeFixtureVillage = (
-  regime: CivilRegime,
+  regime: keyof typeof testThemes,
   cx: number,
   cz: number,
 ): {
@@ -161,7 +158,7 @@ export const makeFixtureVillage = (
     at: [cx, cz],
     radius: 22,
     safeZone: 26,
-    regime,
+    theme: testThemes[regime],
     plan: regime === 'modern_urban' ? 'grid' : 'crossroads',
     center: regime === 'modern_urban' ? 'none' : 'well',
     dressing: 'low',

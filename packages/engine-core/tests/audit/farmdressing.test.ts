@@ -1,3 +1,4 @@
+import { testThemes } from '../support/look';
 import { testWorldAmbient } from '../support/look';
 import { testGrowth, testFixtures, testKits } from '../support/fixtures';
 import { yardLandUse } from '../support/dressing';
@@ -59,7 +60,7 @@ const makeVillage = (): PlannedVillage => ({
   at: [0, 0],
   radius: 30,
   safeZone: 30,
-  regime: 'rural',
+  theme: testThemes.rural,
   plan: 'plaza_ring',
   center: 'none',
   dressing: 'high',
@@ -274,7 +275,7 @@ assert.deepEqual(
 const invalid = makeContext(probeVillage, false);
 assert.throws(
   () => withCrop(source.replace('asset = crop_grain; at = row;', 'asset = crop_grain; at = door;')),
-  /Invalid or repeated field role/,
+  /Invalid field role grain/,
 );
 assert.deepEqual(invalid.props, [], 'An unknown strategy cannot leave a fence or hedge');
 dressFields(invalid);

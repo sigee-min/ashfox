@@ -9,7 +9,6 @@ import { voxelAt } from '../../structure/gridQuery';
 import { structureFrameOffset } from '../../structure/meta/frame';
 import type { AmbientAreaKind, AmbientAreaRule, ResolvedWorldAmbient } from '../ambientDesign';
 import {
-  WORLD_BIOME_IDS,
   type WorldCompiledPoi,
   type WorldCompiledSettlement,
   type WorldHeightfield,
@@ -175,11 +174,12 @@ interface BiomeGroup {
 }
 
 const biomeGroups = (
+  hf: WorldHeightfield,
   layout: ResolvedWorldAmbient['layout'],
   byKind: ReadonlyMap<AmbientAreaKind, AmbientAreaRule>,
 ) => {
   const groups = new Map<AmbientAreaRule['preset'], Map<number, BiomeGroup>>();
-  const rules = WORLD_BIOME_IDS.map((id) => {
+  const rules = hf.biomeProfiles.map(({ id }) => {
     const kind = layout.terrain.find(([biome]) => biome === id)?.[1];
     const rule = kind && byKind.get(kind);
     if (!rule) return undefined;
@@ -250,7 +250,7 @@ const collectBiomeAreaEmitters = (
   out: WorldAmbientEmitter[],
 ): void => {
   const { presets } = ambient;
-  const rules = biomeGroups(ambient.layout, ruleByKind);
+  const rules = biomeGroups(hf, ambient.layout, ruleByKind);
   const origin = worldChunkOrigin(hf, 0);
   const step = hf.chunkSize / SAMPLES_PER_AXIS;
   const samples = Array.from({ length: hf.chunksPerAxis }, (_, chunk) =>

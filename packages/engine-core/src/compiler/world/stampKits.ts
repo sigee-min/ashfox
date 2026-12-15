@@ -1,11 +1,10 @@
 import type { RecordEntry, RecordRegistry } from '../../project/stdlib/records';
 import { SourceFailureError } from '../../project/source/failure';
-import { WORLD_BRIDGE_STYLES } from '../../project/world/contract';
 
 type Kit = RecordEntry<'stamp_kit'>['value'];
 type Slot = Kit['slots'][number];
 type Pieces = Partial<Record<Slot['name'], { ref: string; repeat: Slot['repeat'] }>>;
-export type StampKits = Readonly<Record<Kit['style'], Pieces>>;
+export type StampKits = Readonly<Record<string, Pieces> & { fort: Pieces }>;
 const rules: Record<Slot['name'], readonly Slot['repeat'][]> = {
   deck: ['cell'],
   end: ['column', 'edge_column'],
@@ -47,8 +46,7 @@ export const resolveStampKits = (records: RecordRegistry): StampKits => {
     if (Object.hasOwn(kits, style)) invalid(row.file, 'Duplicate stamp kit ' + style);
     Object.assign(kits, { [style]: piecesFor(row) });
   }
-  for (const style of [...WORLD_BRIDGE_STYLES, 'fort'])
-    if (!Object.hasOwn(kits, style)) invalid(entries[0]?.file ?? '', 'Missing stamp kit ' + style);
+  if (!Object.hasOwn(kits, 'fort')) invalid(entries[0]?.file ?? '', 'Missing fort kit');
   return kits as StampKits;
 };
 export const stampAliases = (kits: StampKits) =>

@@ -2,7 +2,7 @@ import { testDressingIds } from '../../../../../packages/engine-core/tests/suppo
 import {
   WORLD_FAUNA_CLIPS,
   WORLD_VEHICLE_MODELS,
-} from '../../../../../packages/library/sdk/spec/lifeModels';
+} from '../../../../../packages/engine-core/tests/support/propmodel';
 import {
   districtFiles,
   districtSource,
@@ -219,7 +219,7 @@ const verifyCloseupStop = (world: WorldProduct, shot: WorldShot, id: string): vo
   assert.ok(life);
   const resident = life.residents.find((r) => r.id === id);
   assert.ok(resident, `${id} must be a compiled resident with a BAT archetype`);
-  const walker = new LifeWalker(id, resident.trade, resident.loops);
+  const walker = new LifeWalker(id, resident.trade, resident.loops, resident.speedMps);
   walker.step({ dt: 1, stage: 'noon', snap: true });
   assert.ok(
     walker.present && !['walk', 'sit'].includes(walker.activity),

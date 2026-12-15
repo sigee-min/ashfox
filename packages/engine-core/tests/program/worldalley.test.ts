@@ -1,3 +1,4 @@
+import { testThemes } from '../support/look';
 import { testFixtures, testFixture } from '../support/fixtures';
 import { verifyDoors } from './doorconnections';
 import { district } from '../support/district';
@@ -235,7 +236,7 @@ const testAuthoredHairpin = (): void => {
       center: 'none',
       plazaCenter: [0, 0],
       plazaRadius: 4,
-      regime: 'medieval_town',
+      theme: testThemes.medieval_town,
     },
     [],
     [road],
@@ -262,9 +263,9 @@ const testAuthoredHairpin = (): void => {
   } as const;
   const buildings = new Uint8Array(data);
   const edge = 39 * gridSize + 32;
-  bakeLaneCurbBorders({ regime: 'medieval_town', entries: [] }, lane, env, buildings);
+  bakeLaneCurbBorders({ theme: testThemes.medieval_town, entries: [] }, lane, env, buildings);
   assert.equal(env.roadMask[edge], 0, 'an exposed medieval edge has no painted kerb');
-  bakeLaneCurbBorders({ regime: 'modern_urban', entries: [] }, lane, env, buildings);
+  bakeLaneCurbBorders({ theme: testThemes.modern_urban, entries: [] }, lane, env, buildings);
   assert.ok(env.roadMask[edge]! > 0, 'modern streets still paint the edge');
 };
 

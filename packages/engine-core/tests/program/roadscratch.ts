@@ -1,3 +1,4 @@
+import { testBridgeProfiles } from '../support/look';
 type RoutedEntry = Parameters<typeof gradeSingleRoutedEntry>[1];
 type RoadRouteOptions = Parameters<
   ReturnType<typeof import('../../src/compiler/world/astar').createRoadRouter>
@@ -136,6 +137,7 @@ world junction {
     65,
     1,
     'junction.ashfox',
+    testBridgeProfiles,
   );
   assert.equal(
     digest([{ roads: result.roads, bridgePlans: result.bridgePlans }, locked, heights]),

@@ -186,7 +186,7 @@ const loadIntegratedWorld = (runtime: Runtime, densest: Fixture) =>
         life: {
           ambientPresets: densest.presets,
           ambientEmitters: densest.emitters,
-          archetypes: [],
+          residentModels: [],
           residents: [],
           animals: [],
           flocks: [],

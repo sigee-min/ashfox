@@ -1,3 +1,4 @@
+import { testBridgeProfiles } from '../support/look';
 type RoadRouteOptions = Parameters<
   ReturnType<typeof import('../../src/compiler/world/astar').createRoadRouter>
 >[0];
@@ -60,7 +61,10 @@ const verifyFerries = (ctx: RoadCompileCtx) => {
     routes: [second],
     bridges: [deck, { ...deck, onRoad: second.name, name: 'other' }],
   };
-  const shared = { ...fine, bridges: indexRoadBridges(overlap, gridSize) };
+  const shared = {
+    ...fine,
+    bridges: indexRoadBridges(overlap, gridSize, testBridgeProfiles, 'test.ashfox'),
+  };
   for (const owner of [ferry, second]) {
     const guarded = routeBlocker(shared, owner, [[28, 0]]);
     const free = routeBlocker(shared, owner, [[0, 0]]);
@@ -86,7 +90,11 @@ const verifyOwner = (context: Context) => {
   ]) {
     const run = (bridge: typeof deck & { readonly width?: number }) => {
       const input = { ...source, roads, bridges: [bridge] };
-      const ctx = { ...context(), source: input, bridges: indexRoadBridges(input, gridSize) };
+      const ctx = {
+        ...context(),
+        source: input,
+        bridges: indexRoadBridges(input, gridSize, testBridgeProfiles, 'test.ashfox'),
+      };
       const blocked = routeBlocker(ctx, neighbor, []);
       const cell = (z: number) => (32 + z) * 65 + 32;
       assert.equal(routeBlocker(ctx, owner, [])(cell(0)), false);
@@ -105,6 +113,7 @@ const verifyOwner = (context: Context) => {
         65,
         1,
         ctx.file,
+        testBridgeProfiles,
       );
       const footprint = toDeckFootprints(result.bridgePlans)[0]!;
       assert.equal(footprint.width, 32);
@@ -225,6 +234,8 @@ const verifySpans = (ctx: RoadCompileCtx) => {
       const index = indexRoadBridges(
         { ...ctx.source, bridges: [{ ...deck, span, ...override }] },
         ctx.gridSize,
+        testBridgeProfiles,
+        'test.ashfox',
       );
       const owned = index.owned(deck.onRoad);
       const reach = indexBridgeReach(owned);
@@ -238,7 +249,7 @@ const verifySpans = (ctx: RoadCompileCtx) => {
           [24, 0],
         ],
         waterFor(ctx),
-        undefined,
+        testBridgeProfiles.forRoad(),
       );
       assert.equal(plan!.span, effective);
       assert.equal(plan!.width, width);
@@ -266,7 +277,15 @@ const verifyFerrySamples = (ctx: RoadCompileCtx) => {
       },
     });
     assert.deepEqual(
-      prepareRoadBridgesAndBanks([], 'boat', 4, false, observed, waterFor(ctx), undefined),
+      prepareRoadBridgesAndBanks(
+        [],
+        'boat',
+        4,
+        false,
+        observed,
+        waterFor(ctx),
+        testBridgeProfiles.forRoad(),
+      ),
       [],
     );
     assert.equal(reads, 0);
@@ -285,7 +304,12 @@ const verifyCosts = (ctx: RoadCompileCtx) => {
     [1536, 128, 513, 6, 8, 6],
   ] as const) {
     const terrain = { ...ctx.source.terrain, size, chunkSize };
-    const ledger = indexRoadBridges({ ...ctx.source, terrain, bridges }, gridSize);
+    const ledger = indexRoadBridges(
+      { ...ctx.source, terrain, bridges },
+      gridSize,
+      testBridgeProfiles,
+      'test.ashfox',
+    );
     const estimate = ledger.owned(item.name)[0]!;
     assert.equal(estimate.span, 8);
     const incidental = { ...estimate, direction: [1, 0] as const };
@@ -309,8 +333,20 @@ const verifyReplacement = (ctx: RoadCompileCtx) => {
   const first = ctx.source.roads[0]!;
   const second = { ...first, name: 'competing' };
   const terrain = { ...ctx.source.terrain, size: 2048, chunkSize: 128 };
-  const ledger = indexRoadBridges({ ...ctx.source, terrain }, 1025);
-  const plan = { ...deck, span: 64, width: 32, direction: [1, 0] as const, auto: false };
+  const ledger = indexRoadBridges(
+    { ...ctx.source, terrain },
+    1025,
+    testBridgeProfiles,
+    'test.ashfox',
+  );
+  const plan = {
+    ...deck,
+    profile: testBridgeProfiles.authored('test.ashfox', deck.style),
+    span: 64,
+    width: 32,
+    direction: [1, 0] as const,
+    auto: false,
+  };
   // Two-metre columns. Reserve 127 * 512 + 496 + 12, leaving four.
   const bulk = [
     ...Array.from({ length: 127 }, (_, i) => ({ ...plan, name: 'bulk_' + i })),
@@ -381,6 +417,7 @@ const verifyBudget = (ctx: RoadCompileCtx) => {
         65,
         12,
         ctx.file,
+        testBridgeProfiles,
       ),
     rejected,
   );
@@ -394,7 +431,7 @@ const verifyBudget = (ctx: RoadCompileCtx) => {
       name: 'edge_' + i,
     })),
   };
-  const index = indexRoadBridges(inputDecks, ctx.gridSize);
+  const index = indexRoadBridges(inputDecks, ctx.gridSize, testBridgeProfiles, 'test.ashfox');
   const owned = index.owned(item.name);
   assert.equal(index.reserveEstimate(item, ctx.file, owned), WORLD_BRIDGE_MAX_STAMPS);
   const plans = owned.map((b) => ({ ...b, at: deck.at, direction: [1, 0] as const, auto: false }));
@@ -402,9 +439,12 @@ const verifyBudget = (ctx: RoadCompileCtx) => {
   index.reserveAligned(item, ctx.file, plans);
   const extra = { ...plans[0]!, auto: true, name: 'extra' };
   assert.throws(() => index.reserveAligned(item, ctx.file, [...plans, extra]), rejected);
-  const inherited = indexRoadBridges({ ...ctx.source, bridges: [deck] }, ctx.gridSize).owned(
-    item.name,
-  );
+  const inherited = indexRoadBridges(
+    { ...ctx.source, bridges: [deck] },
+    ctx.gridSize,
+    testBridgeProfiles,
+    'test.ashfox',
+  ).owned(item.name);
   assert.throws(
     () => index.reserveEstimate({ ...item, name: 'other' }, ctx.file, inherited),
     rejected,
@@ -418,7 +458,7 @@ const verifyBudget = (ctx: RoadCompileCtx) => {
   ] as const;
   const entry = {
     item: second,
-    regime: undefined,
+    theme: undefined,
     waypoints: pts2d,
     pts2d,
     blocked: () => false,
@@ -435,6 +475,8 @@ const verifyBudget = (ctx: RoadCompileCtx) => {
   const coarse = indexRoadBridges(
     { ...inputDecks, terrain: { ...inputDecks.terrain, size: 2048, chunkSize: 128 } },
     1025,
+    testBridgeProfiles,
+    'test.ashfox',
   );
   coarse.reserveAligned(item, ctx.file, [...plans, extra]);
 };

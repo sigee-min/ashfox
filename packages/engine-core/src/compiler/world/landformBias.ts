@@ -1,10 +1,6 @@
+import type { TerrainProfiles } from './biomeProfiles';
 import { clamp01, smoothstep } from '@ashfox/internal-contracts';
-import {
-  WORLD_CLIMATES,
-  type WorldClimate,
-  type WorldLandform,
-  type WorldRegionSpec,
-} from '../../project/world/contract';
+import { type WorldLandform, type WorldRegionSpec } from '../../project/world/contract';
 import { createMulberry32 } from '../../math/rng';
 import { fbm2d, hash2d, ridgedMultifractal2d, smax } from './noise';
 
@@ -15,9 +11,6 @@ const LOBES = [0.13, 0.1, 0.07, 0.04] as const;
 const MAX_LOBE = LOBES.reduce<number>((sum, weight) => sum + weight, 0);
 const warpStrength = (coastWarp: number) => (coastWarp <= 1e-4 ? 0 : coastWarp / 0.3);
 const warpRadius = (radius: number) => Math.max(16, radius);
-
-const CLIMATE_BASE_TEMP = new Float64Array([0.18, 0.52, 0.85, 0.88, 0.72]);
-const CLIMATE_BASE_MOIST = new Float64Array([0.42, 0.58, 0.16, 0.88, 0.28]);
 
 export interface CompiledRegionField {
   readonly landform: WorldLandform;
@@ -68,6 +61,7 @@ const precomputeArchipelago = (radius: number, seed: number): Float64Array => {
 
 /** Precompiles region elevation, climate, and landform constants for field evaluation. */
 export const compileRegionField = (
+  profiles: TerrainProfiles,
   spec: WorldRegionSpec,
   seaLevel: number,
   seed: number,
@@ -75,7 +69,8 @@ export const compileRegionField = (
   highRelief: boolean,
 ): CompiledRegionField => {
   const regionSeed = seed + ri * 7919;
-  const climateIdx = Math.max(0, WORLD_CLIMATES.indexOf(spec.climate as WorldClimate));
+  const climateIdx =
+    spec.climate === undefined ? profiles.primary : profiles.labels.indexOf(spec.climate);
   const biasCutoff = 1.36 + spec.blend / Math.max(1, spec.radius);
   // Bound radial expansion and both displacement axes independently.
   const strength = warpStrength(spec.coastWarp);
@@ -98,8 +93,8 @@ export const compileRegionField = (
     rOuterW: spec.radius + spec.blend * 0.4,
     rInnerW: spec.radius * 0.3,
     climateIdx,
-    baseTemp: CLIMATE_BASE_TEMP[climateIdx] ?? 0.52,
-    baseMoist: CLIMATE_BASE_MOIST[climateIdx] ?? 0.58,
+    baseTemp: profiles.climates[climateIdx]!.temperature,
+    baseMoist: profiles.climates[climateIdx]!.humidity,
     regionSeed,
     isMassif: spec.landform === 'ridged_spire' || spec.landform === 'caldera',
     highRelief,

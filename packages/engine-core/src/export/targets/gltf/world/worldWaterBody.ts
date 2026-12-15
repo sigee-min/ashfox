@@ -256,7 +256,7 @@ export const resolveTriangleWaterBody = (
 };
 
 /** Motion is sampled before choosing a triangle material. The continuous
- * estuary field interpolates the two physical regimes at the same XYZ. */
+ * estuary field interpolates the two physical themes at the same XYZ. */
 export const sampleWaterMotion = (
   product: WorldProduct,
   x: number,

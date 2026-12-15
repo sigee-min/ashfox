@@ -18,7 +18,6 @@ import {
   type FrontageStation,
 } from './parcels';
 import { seedSettlementAliasAllocator, settledPadY, settleOnLot } from './planRequests';
-import { SETTLEMENT_TIER_PROFILES } from './profiles';
 import { siteProfile, districtPenalty } from './roles';
 import { placementHeight } from './towerStack';
 import { standingSkyline, keepsSkyline, type SkylineBuilding } from './skyline';
@@ -73,7 +72,7 @@ const rankMix = (run: InfillRun, st: FrontageStation): readonly WorldStructureRe
   const at: Xz = [st.at[0] + st.inward[0] * 8, st.at[1] + st.inward[1] * 8];
   const district = districtAt(run.ctx.zoning, at, st.edge.rank);
   const score = (ref: WorldStructureRef, i: number): number =>
-    districtPenalty(ref.building, district, run.ctx.zoning.regime) * 2 +
+    districtPenalty(ref.building, district, run.ctx.zoning.theme) * 2 +
     (run.used.get(ref.id) ?? 0) * 0.7 +
     hash2d(at[0], at[1], 103 + i * 17) * 1.4;
   return run.pool
@@ -160,7 +159,7 @@ const tryCandidate = (
 };
 
 const fillStreetSide = (run: InfillRun, edge: StreetEdge, side: -1 | 1, limit: number): void => {
-  const gapM = SETTLEMENT_TIER_PROFILES[run.ctx.zoning.tier].lotGapM;
+  const gapM = run.ctx.theme.scale[run.ctx.zoning.tier].gap;
   let resume = 0;
   frontageStations(edge, side).forEach((st, i) => {
     if (i < resume || run.placed >= limit) return;
@@ -205,7 +204,7 @@ export const infillStreetFronts = (
   }
   const order = (e: StreetEdge) => (RANK_ORDER.indexOf(e.rank) + 4) % 4;
   const streets = [...ctx.edges].sort((a, b) => order(a) - order(b) || compareText(a.id, b.id));
-  const limit = pool.length > 0 ? SETTLEMENT_TIER_PROFILES[ctx.zoning.tier].maxInfill : 0;
+  const limit = pool.length > 0 ? ctx.theme.scale[ctx.zoning.tier].infill : 0;
   for (const edge of streets) {
     for (const side of [-1, 1] as const) fillStreetSide(run, edge, side, limit);
   }

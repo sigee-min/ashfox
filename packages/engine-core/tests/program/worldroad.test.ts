@@ -1,3 +1,4 @@
+import { testBridgeProfiles } from '../support/look';
 import { mock } from 'node:test';
 import { lexProgramSource } from '../../src/project/program/syntax/lex';
 import { verifyWaypoints } from './roadwaypoints';
@@ -203,51 +204,18 @@ world voxel_road_probe {
     assert.equal(1 + lod0Water.length + lod0Flora.length, lod0MatIndices.size);
   }
 
-  const cobbleTiles = new Set<string>();
-  const cobbleCurbTiles = new Set<string>();
-  const cobbleOuterTiles = new Set<string>();
-  const dirtTiles = new Set<string>();
-  const dirtShoulderTiles = new Set<string>();
-  for (let z = -64; z < 64; z += 2) {
-    for (let x = -64; x < 64; x += 2) {
-      const block = { wx: x, wz: z, y: 4, seed: 1 };
-      cobbleTiles.add(resolveTerrainOrRoadCell(2, 1.0, 0, block).tile);
-      cobbleCurbTiles.add(resolveTerrainOrRoadCell(2, 0.45, 0, block).tile);
-      cobbleOuterTiles.add(resolveTerrainOrRoadCell(2, 0.25, 0, block).tile);
-      dirtTiles.add(resolveTerrainOrRoadCell(2, 0.85, 1, block).tile);
-      dirtShoulderTiles.add(resolveTerrainOrRoadCell(2, 0.45, 1, block).tile);
-    }
-  }
-  assert.deepEqual(
-    [...cobbleTiles],
-    ['cobble_road'],
-    `cobble road core must stay pure cobble_road with zero rock/pebble/dirt speckles, got ${[...cobbleTiles]}`,
-  );
-  assert.deepEqual(
-    [...cobbleCurbTiles],
-    ['bridge_arch'],
-    `cobble road curb edge must resolve deterministically to cut-stone bridge_arch, got ${[...cobbleCurbTiles]}`,
-  );
-  assert.deepEqual(
-    [...cobbleOuterTiles],
-    ['grass_top'],
-    `outer embankment outside curb must resolve cleanly to biome grass_top, got ${[...cobbleOuterTiles]}`,
-  );
-  assert.deepEqual(
-    [...dirtTiles],
-    ['dirt_path'],
-    `dirt trail center must stay cohesive dirt_path without noise confetti, got ${[...dirtTiles]}`,
-  );
-  assert.deepEqual(
-    [...dirtShoulderTiles],
-    ['dirt'],
-    `dirt trail linear shoulder must stay deterministic dirt, got ${[...dirtShoulderTiles]}`,
-  );
+  const tile = (mask: number, code: number) =>
+    resolveTerrainOrRoadCell(testBridgeProfiles.biomes[2]!, mask, code).tile;
+  assert.equal(tile(1, 0), 'cobble_road');
+  assert.equal(tile(0.45, 0), 'bridge_arch');
+  assert.equal(tile(0.25, 0), 'grass_top');
+  assert.equal(tile(0.85, 1), 'dirt_path');
+  assert.equal(tile(0.45, 1), 'dirt');
 };
 
 const assertHydrologyBankContainment = (file: string, src: string): void => {
   const unit = parseWorldSource(src, file);
-  const macro = generateMacroTerrain(unit, hasHighReliefRegion(unit.regions));
+  const macro = generateMacroTerrain(testBridgeProfiles, unit, hasHighReliefRegion(unit.regions));
   applyTerrainErosion(
     macro.heights,
     macro.gridSize,

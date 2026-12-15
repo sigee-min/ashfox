@@ -1,3 +1,6 @@
+import { windowNightLevel } from '../../../../../../library/sdk/spec/timeStages';
+import { windowToneAt } from '../../../../compiler/world/windowStyle';
+import type { WindowStyle } from '../../../../compiler/world/contract';
 import type { StructureGrid } from '../../../../compiler/structure/contract';
 import { structureFrameOffset } from '../../../../compiler/structure/meta/frame';
 import type { WorldCompiledPlacement, WorldProduct } from '../../../../compiler/world/contract';
@@ -28,11 +31,8 @@ const WINDOW_TONE_EMISSIVE: Readonly<Record<WorldWindowTone, readonly [number, n
 };
 
 /** Night weight of the authored default stage; the runtime worldLights stage re-schedules it. */
-export const worldWindowNight = (product: WorldProduct): number => {
-  const stage = product.worldState?.defaultStage;
-  if (stage === 'night') return 1;
-  return stage === 'golden_hour' ? 0.45 : 0;
-};
+export const worldWindowNight = (product: WorldProduct) =>
+  windowNightLevel(product.worldState?.defaultStage);
 
 /**
  * Emissive window response baked at `night` plus the unscaled `ashfoxWindowGlow` the runtime
@@ -79,28 +79,6 @@ export const buildWorldWindowMaterial = (
   };
 };
 
-/**
- * Deterministic per-room/per-cell window occupancy for `modern_urban` structures:
- * ~35% unlit, plus cool office fluorescent, warm residential/cafe, and soft cyan storefront tones.
- */
-export const classifyModernWindowTone = (
-  worldX: number,
-  worldY: number,
-  worldZ: number,
-  groundFloor = false,
-): ModernWindowTone => {
-  const cx = Math.floor(worldX / 3);
-  const cy = Math.floor(worldY / 3);
-  const cz = Math.floor(worldZ / 3);
-  let h = (Math.imul(cx, 374761393) + Math.imul(cy, 668265263) + Math.imul(cz, 2147483647)) | 0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  const bucket = ((h ^ (h >>> 16)) >>> 0) % 100;
-  if (bucket < 35) return 'unlit';
-  if (groundFloor) return bucket < 68 ? 'cyan' : 'warm';
-  if (bucket < 72) return 'cool';
-  return bucket < 94 ? 'warm' : 'cyan';
-};
-
 export const getWindowToneBuffer = (
   map: WindowToneBufferMap,
   tone: ModernWindowTone,
@@ -136,9 +114,9 @@ const computeOpeningWindowTone = (
   placement: WorldCompiledPlacement,
   grid: StructureGrid,
   opening: StructureGrid['openings'][number],
-  modernUrban: boolean,
+  style: WindowStyle | undefined,
 ): WorldWindowTone => {
-  if (!modernUrban) return 'amber';
+  if (!style) return 'amber';
   const [dx, dy, dz] = structureFrameOffset(grid);
   const a = placementWorldPoint(placement, [
     opening.from[0] + dx,
@@ -150,7 +128,8 @@ const computeOpeningWindowTone = (
     opening.to[1] + 1 + dy,
     opening.to[2] + 1 + dz,
   ]);
-  return classifyModernWindowTone(
+  return windowToneAt(
+    style,
     (a[0] + b[0]) * 0.5,
     (a[1] + b[1]) * 0.5,
     (a[2] + b[2]) * 0.5,
@@ -181,9 +160,9 @@ const fillOpeningTone = (
 export const buildPlacementWindowToneGrid = (
   placement: WorldCompiledPlacement,
   grid: StructureGrid,
-  modernUrban: boolean,
+  style: WindowStyle | undefined,
 ): ReadonlyMap<number, WorldWindowTone> | undefined => {
-  if (!modernUrban) return undefined;
+  if (!style) return undefined;
   const [w, , d] = grid.size;
   const map = new Map<number, WorldWindowTone>();
   for (const opening of grid.openings) {
@@ -193,7 +172,7 @@ export const buildPlacementWindowToneGrid = (
     ) {
       continue;
     }
-    fillOpeningTone(map, w, d, opening, computeOpeningWindowTone(placement, grid, opening, true));
+    fillOpeningTone(map, w, d, opening, computeOpeningWindowTone(placement, grid, opening, style));
   }
   return map.size > 0 ? map : undefined;
 };
@@ -202,7 +181,7 @@ function indexPlacementWindows(
   index: WorldSpatialBins<FacadeWindow>,
   placement: WorldCompiledPlacement,
   grid: StructureGrid,
-  modernUrban: boolean,
+  style: WindowStyle | undefined,
 ): void {
   const [dx, dy, dz] = structureFrameOffset(grid);
   const point = ([x, y, z]: Vec3) => placementWorldPoint(placement, [x + dx, y + dy, z + dz]);
@@ -219,7 +198,7 @@ function indexPlacementWindows(
     const face = faceForNormal(normal);
     const min: Vec3 = [Math.min(a[0], b[0]), a[1], Math.min(a[2], b[2])];
     const max: Vec3 = [Math.max(a[0], b[0]), b[1], Math.max(a[2], b[2])];
-    const tone = computeOpeningWindowTone(placement, grid, opening, modernUrban);
+    const tone = computeOpeningWindowTone(placement, grid, opening, style);
     index.add(
       { minX: min[0], maxX: max[0], minZ: min[2], maxZ: max[2] },
       { min, max, axis, sign, face, tone },
@@ -232,11 +211,10 @@ function facadeWindows(product: WorldProduct): WorldSpatialBins<FacadeWindow> {
   if (cached) return cached;
   const index = new WorldSpatialBins<FacadeWindow>(product.heightfield.chunkSize);
   for (const settlement of product.settlements) {
-    const modernUrban = settlement.regime === 'modern_urban';
     for (const placement of stackedPlacements(settlement.placements)) {
       const grid = product.structures?.[placement.structure]?.grid;
       if (!grid) continue;
-      indexPlacementWindows(index, placement, grid, modernUrban);
+      indexPlacementWindows(index, placement, grid, settlement.windowStyle);
     }
   }
   FACADE_WINDOWS.set(product, index);

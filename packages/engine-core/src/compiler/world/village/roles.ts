@@ -1,9 +1,7 @@
-import { MODERN_REGIME } from './regime';
 import type { BuildingTraits } from '../../structure/tiles/catalog';
 import type { WorldDistrictRole } from '../../../project/world/contract';
-import type { CivilRegime } from '../contract';
+import type { SettlementTheme } from '../contract';
 type Site = NonNullable<BuildingTraits['policy']>['site'];
-export type YardKit = Site['yard'];
 const unzoned: Site = {
   side_yard_m: 1,
   back_yard_m: 2,
@@ -14,16 +12,19 @@ const unzoned: Site = {
   districts: [],
   yard: 'none',
 };
-export const siteProfile = (building: BuildingTraits | undefined, regime?: CivilRegime): Site => {
+export const siteProfile = (
+  building: BuildingTraits | undefined,
+  theme?: SettlementTheme,
+): Site => {
   const policy = building?.policy;
-  return (regime === MODERN_REGIME ? policy?.urban : undefined) ?? policy?.site ?? unzoned;
+  return (theme?.features.dense_sites ? policy?.urban : undefined) ?? policy?.site ?? unzoned;
 };
 export const districtPenalty = (
   building: BuildingTraits | undefined,
   district: WorldDistrictRole,
-  regime?: CivilRegime,
+  theme?: SettlementTheme,
 ): number => {
-  const { districts } = siteProfile(building, regime);
+  const { districts } = siteProfile(building, theme);
   const idx = districts.indexOf(district);
   return idx >= 0 ? idx : districts.length + 1;
 };
@@ -32,9 +33,9 @@ export const districtPenalty = (
 export const requiredWallGap = (
   a: { readonly building?: BuildingTraits; readonly facingDeg: number },
   b: { readonly building?: BuildingTraits; readonly facingDeg: number },
-  regime?: CivilRegime,
+  theme?: SettlementTheme,
 ): number => {
-  const [pa, pb] = [siteProfile(a.building, regime), siteProfile(b.building, regime)];
+  const [pa, pb] = [siteProfile(a.building, theme), siteProfile(b.building, theme)];
   if (pa.party_wall && pb.party_wall && a.facingDeg === b.facingDeg) return 0;
   return Math.max(1, pa.side_yard_m, pb.side_yard_m);
 };

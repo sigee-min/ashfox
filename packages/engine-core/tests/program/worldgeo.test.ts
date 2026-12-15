@@ -1,7 +1,8 @@
+import { testClimates } from '../support/look';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
-import { WORLD_CLIMATES, WORLD_LANDFORMS } from '../../src/project/world/contract';
+import { WORLD_LANDFORMS } from '../../src/project/world/contract';
 import { compileTestWorld } from '../support/world';
 import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
@@ -155,19 +156,21 @@ world bad_bridge {
       ),
     (err: unknown) => err instanceof WorldInputError && err.message.includes('ghost_road'),
   );
-  // Scatter biomes are closed ids matched exactly: a guessed or partial name is a diagnostic,
+  // Scatter biomes are resolved record ids matched exactly: a guessed or partial name is a diagnostic,
   // never a silent zero-instance rule or a substring match into other climates.
   for (const guess of ['forest', 'grassland', 'forest_temperate']) {
     assert.throws(
       () =>
-        parseWorldSource(
-          `ashfox 1
+        compileTestWorld(
+          parseWorldSource(
+            `ashfox 1
 world bad_biome {
   import "../structures/trees/scots_pine.ashfox" as scots_pine;
   terrain { size = 128u; chunk_size = 64u; seed = 9; }
   scatter pines { asset = scots_pine; biome = [${guess}]; density = 0.1; }
 }`,
-          'bad_biome.ashfox',
+            'bad_biome.ashfox',
+          ),
         ),
       (err: unknown) =>
         err instanceof WorldInputError &&
@@ -204,7 +207,7 @@ world clean_slate {
 const testAllLandformsAndClimates = (): void => {
   for (let i = 0; i < WORLD_LANDFORMS.length; i += 1) {
     const lf = WORLD_LANDFORMS[i]!;
-    const cl = WORLD_CLIMATES[i % WORLD_CLIMATES.length]!;
+    const cl = testClimates[i % testClimates.length]!;
     const unit = parseWorldSource(
       `ashfox 1
 world lf_${lf} {

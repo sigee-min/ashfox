@@ -226,7 +226,7 @@ const fillColumnSpans = (
   floorTopAll: boolean,
 ): void => {
   const topTile = scratch.tiles[cIdx]!;
-  const [mid, deep] = columnStrata(vol.surface, topTile);
+  const [mid, deep] = columnStrata(vol.surface, topTile, scratch.biomes[cIdx]);
   const rawBot = isHalo
     ? vol.minY
     : colEdgeBorderBottom(

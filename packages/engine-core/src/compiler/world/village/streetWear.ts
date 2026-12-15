@@ -10,7 +10,7 @@ import {
   type Xz,
 } from './contract';
 import { COBBLE_SURFACE, PLAZA_CORE, STONE_SURFACE } from './paving';
-import { surfaceIndexOf } from './regime';
+import { streetSection, surfaceIndexOf } from '../roadSurface';
 
 const DIRT_SURFACE = surfaceIndexOf('dirt');
 /** Not a paving: the cell goes back to the ground it was cut from. */
@@ -19,12 +19,13 @@ const TURF = -1;
 type Course = 'avenue' | 'lane' | 'path';
 type WearVillage = Pick<
   PlannedVillage,
-  'at' | 'radius' | 'center' | 'plazaCenter' | 'plazaRadius' | 'regime'
+  'at' | 'radius' | 'center' | 'plazaCenter' | 'plazaRadius' | 'theme'
 >;
 
 /** Where a cell lies across the widest street that covers or borders it. */
 interface StreetBand {
   readonly course: Course;
+  readonly wear: number;
   readonly authored: boolean;
   /** Metres from the centre line, and from the paving's edge (negative on the street). */
   readonly centerM: number;
@@ -33,6 +34,7 @@ interface StreetBand {
 
 type Street = Pick<WorldCompiledLane, 'width' | 'points'> & {
   readonly course: Course;
+  readonly wear: number;
   readonly authored: boolean;
 };
 
@@ -56,9 +58,11 @@ const CORRIDOR_HALF_M = 1.1;
 const streetsOf = (
   lanes: readonly WorldCompiledLane[],
   roads: readonly WorldCompiledRoad[],
+  theme: WearVillage['theme'],
 ): readonly Street[] => [
   ...lanes.map((l): Street => ({
     width: l.width,
+    wear: streetSection(theme, l).wear,
     authored: false,
     points: l.points,
     course: l.targetAlias ? 'path' : l.rank === 'avenue' ? 'avenue' : 'lane',
@@ -67,13 +71,14 @@ const streetsOf = (
     .filter((r) => r.routeKind !== 'ferry')
     .map((r): Street => ({
       width: r.width,
+      wear: theme.avenue.wear,
       course: 'avenue',
       authored: true,
       points: r.points,
     })),
 ];
 
-const authoredCore = (band: StreetBand): boolean => band.authored && band.edgeM <= 0;
+const authoredCore = (band?: StreetBand): boolean => !!band?.authored && band.edgeM <= 0;
 
 const outranks = (a: StreetBand, b: StreetBand | undefined): boolean => {
   if (!b) return true;
@@ -122,6 +127,7 @@ const surveySegment = (
         continue;
       const band = {
         course: street.course,
+        wear: street.wear,
         authored: street.authored,
         centerM,
         edgeM: centerM - street.width * 0.5,
@@ -154,13 +160,16 @@ interface Wear {
   readonly grain: number;
 }
 
+const worn = (fraction: number, idx: number, n: number) =>
+  fraction === 1 || hash2d(idx % n, Math.floor(idx / n), 11987139) < fraction;
+
 const wearAt = (x: number, z: number): Wear => ({
   patch: fbm2d(x * 0.27, z * 0.27, 6113, 2),
   grain: hash2d(x, z, 6121),
 });
 
 /** Cobbled crown, flagged wheel tracks either side of it, and a pebble gutter under the kerb. */
-const avenueSurface = ({ centerM, edgeM }: StreetBand, { patch, grain }: Wear): number => {
+const avenue = ({ centerM, edgeM }: StreetBand, { patch, grain }: Wear): number => {
   if (edgeM > -0.75) return patch > 0.3 ? DIRT_SURFACE : COBBLE_SURFACE;
   if (centerM <= 0.6) return COBBLE_SURFACE;
   if (centerM <= 1.6) return grain < 0.14 || patch > 0.36 ? COBBLE_SURFACE : STONE_SURFACE;
@@ -189,7 +198,7 @@ const bandSurface = (band: StreetBand, wear: Wear): number => {
   if (band.edgeM > 0.05) return marginSurface(band.course, wear);
   const ragged = band.edgeM > -0.6 && band.centerM > CORRIDOR_HALF_M;
   if (ragged && band.course !== 'avenue' && wear.grain > 0.8) return TURF;
-  if (band.course === 'avenue') return avenueSurface(band, wear);
+  if (band.course === 'avenue') return avenue(band, wear);
   return band.course === 'lane' ? laneSurface(band, wear) : pathSurface(band, wear);
 };
 
@@ -234,11 +243,14 @@ const isLevel = (env: VillageTerrainEnv, idx: number): boolean => {
 
 const lay = (env: VillageTerrainEnv, idx: number, surface: number, mask: number): void => {
   if (surface === TURF) {
-    if (isLevel(env, idx)) env.roadMask[idx] = TURF_MASK;
-    return;
+    if (!isLevel(env, idx)) return;
+    env.roadMask[idx] = TURF_MASK;
+  } else {
+    env.roadSurface[idx] = surface;
+    env.roadMask[idx] = Math.max(env.roadMask[idx]!, mask);
   }
-  env.roadSurface[idx] = surface;
-  env.roadMask[idx] = Math.max(env.roadMask[idx]!, mask);
+  if (env.roadTiles?.[idx]) delete env.roadTiles[idx];
+  if (env.curbProfile?.cells[idx] !== undefined) delete env.curbProfile.cells[idx];
 };
 
 interface SquareCell {
@@ -283,7 +295,8 @@ const wearPlaza = (
       if (distM > r || buildings[idx] || isWetCell(env, idx)) continue;
       const band = bands.get(idx);
       bands.delete(idx);
-      if (band?.authored && band.edgeM <= 0) continue;
+      if (authoredCore(band)) continue;
+      if (!worn(band?.wear ?? village.theme.road.wear, idx, env.gridSize)) continue;
       wearSquareCell(env, idx, { at, distM, band }, pavedSquareM(village), inBed);
     }
   }
@@ -322,8 +335,11 @@ export const wearStreets = (
   env: VillageTerrainEnv,
   buildings: BuildingMask,
 ): void => {
-  if (village.regime === 'modern_urban') return;
-  const bands = surveyStreets(streetsOf(lanes, roads), env, village);
+  const { road, avenue } = village.theme;
+  if (!road.wear && !avenue.wear) return;
+  const bands = surveyStreets(streetsOf(lanes, roads, village.theme), env, village);
   wearPlaza(village, env, buildings, bands, createBedTest(props));
-  for (const [idx, band] of bands) wearStreetCell(env, buildings, idx, band);
+  for (const [idx, band] of bands) {
+    if (worn(band.wear, idx, env.gridSize)) wearStreetCell(env, buildings, idx, band);
+  }
 };

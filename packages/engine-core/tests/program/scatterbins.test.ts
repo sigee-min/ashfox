@@ -1,3 +1,4 @@
+import { testBridgeProfiles } from '../support/look';
 import { testGrowth, testFixtures } from '../support/fixtures';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
@@ -175,6 +176,7 @@ const town = (x: number): WorldCompiledSettlement => ({
 const vault = (x: number): WorldCompiledCave => ({
   name: 'vault',
   profile: 'karst_cavern',
+  section: testBridgeProfiles.cave('test.ashfox', 'karst_cavern').value,
   lighting: 'none',
   connectRoads: false,
   entrance: [x, 10, 0],
@@ -213,6 +215,7 @@ const generate = (
   const hf = base.heightfield;
   const input = { ...base.source, terrain: { ...base.source.terrain, seed }, scatters };
   const instances = generateWorldScatter(
+    testBridgeProfiles,
     input,
     env.settlements,
     env.roads,

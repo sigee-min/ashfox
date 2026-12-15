@@ -1,9 +1,5 @@
 import { roadSurfaceAt } from '../../../../compiler/world/roadSurface';
-import {
-  WORLD_BIOME_IDS,
-  type WorldBiomeId,
-  type WorldProduct,
-} from '../../../../compiler/world/contract';
+import { type WorldProduct } from '../../../../compiler/world/contract';
 import type { ResolvedLook } from '../../../../../../../packages/library/sdk/spec/look';
 import { clamp01, srgbChannelToLinear, linearChannelToSrgb } from '@ashfox/internal-contracts';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
@@ -33,21 +29,6 @@ const computeSurfaceLightRgb = (
     shadow[1] * skyFill + key[1] * keyW,
     shadow[2] * skyFill + key[2] * keyW,
   ];
-};
-
-const MAP_BIOME_RGB: Readonly<Record<WorldBiomeId, readonly [number, number, number]>> = {
-  ocean_floor: [32, 74, 118],
-  beach_sand: [218, 198, 145],
-  temperate_grass: [88, 148, 66],
-  temperate_forest: [52, 108, 48],
-  alpine_rock: [108, 112, 120],
-  snow_peak: [242, 246, 252],
-  tundra: [136, 144, 118],
-  desert_sand: [216, 178, 112],
-  savanna: [172, 156, 82],
-  tropical_rainforest: [42, 112, 46],
-  volcanic_basalt: [56, 54, 60],
-  riverbed: [76, 94, 98],
 };
 
 const setPixel = (
@@ -171,12 +152,12 @@ const shadeTopDownPixel = (
     const rgb = WATER_BANDS[column.band]!;
     return [rgb[0] * 255, rgb[1] * 255, rgb[2] * 255];
   }
-  const biome = WORLD_BIOME_IDS[hf.biomes[idx]!] ?? 'temperate_grass';
+  const biome = hf.biomeProfiles[hf.biomes[idx]!]!;
   const rMask = hf.roadMask[idx]!;
   const rSurf = hf.roadSurface[idx]!;
   const roadCol = roadSurfaceAt(rSurf).mapColor;
   const rgb: readonly [number, number, number] =
-    rMask >= 0.9 ? roadCol : rMask >= 0.38 ? [118, 114, 102] : MAP_BIOME_RGB[biome];
+    rMask >= 0.9 ? roadCol : rMask >= 0.38 ? [118, 114, 102] : biome.debug;
   const light = computeSurfaceLightRgb(product.look, sunDot, 0.92);
   const contour = Math.abs(h % 10) < 0.8 ? 0.88 : 1;
   return [rgb[0] * light[0] * contour, rgb[1] * light[1] * contour, rgb[2] * light[2] * contour];

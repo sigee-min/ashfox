@@ -11,7 +11,7 @@ import {
 } from '../../src/compiler/world/footprint';
 import { distToPolyline2d } from '../../src/compiler/world/landUse';
 
-import { URBAN_ROAD_SURFACE_CODES, surfaceIndexOf } from '../../src/compiler/world/village/regime';
+import { URBAN_ROAD_SURFACE_CODES, surfaceIndexOf } from '../../src/compiler/world/roadSurface';
 import { createVillageWalk } from '../../src/compiler/world/village/walkGrid';
 import { worldGridIndex } from '../../src/compiler/world/walkability';
 import { resolveUrbanNightLightProfile } from '../../src/compiler/world/fixtureLights';

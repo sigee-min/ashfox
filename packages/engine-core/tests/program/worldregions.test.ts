@@ -1,3 +1,5 @@
+import { testBiomes, testClimates } from '../support/look';
+import { testBridgeProfiles } from '../support/look';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { measureGridAllocations } from '../support/gridallocations';
@@ -12,11 +14,7 @@ import {
 import { createPhysicalSampler } from '../../src/compiler/world/fields';
 import { hasHighReliefRegion } from '../../src/compiler/world/relief';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
-import {
-  WORLD_CLIMATES,
-  WORLD_BIOME_IDS,
-  type WorldSourceUnit,
-} from '../../src/project/world/contract';
+import { type WorldSourceUnit } from '../../src/project/world/contract';
 import { WORLD_GRID_MAX_SAMPLES, WORLD_MAX_REGIONS } from '../../src/project/world/limits';
 import { compileWithStdLook } from '../support/look';
 
@@ -38,7 +36,7 @@ const regionBlock = (i: number): string => {
   const x = (i % 4) * 240 - 360;
   const z = (Math.floor(i / 4) % 4) * 240 - 360;
   const landform = LANDFORMS[i % LANDFORMS.length]!;
-  const climate = WORLD_CLIMATES[i % WORLD_CLIMATES.length]!;
+  const climate = testClimates[i % testClimates.length]!;
   const warp = i % 4 === 0 ? 0.3 : 0;
   return `  region r${i} { landform = ${landform}; at = (${x}, ${z}); radius = 160; elevation = ${60 + i * 4}; climate = ${climate}; coast_warp = ${warp}; }`;
 };
@@ -80,7 +78,7 @@ const digest = (...arrays: readonly (Float32Array | Uint8Array)[]): string => {
 
 // Materialize only in this test to retain the original field-by-field digests.
 const collectFields = (world: WorldSourceUnit, highRelief: boolean) => {
-  const sample = createPhysicalSampler(world, highRelief);
+  const sample = createPhysicalSampler(testBridgeProfiles, world, highRelief);
   const { size, chunkSize, chunkQuads } = world.terrain;
   const gridSize = Math.round(size / chunkSize) * chunkQuads + 1;
   const field = () => new Float32Array(gridSize ** 2);
@@ -223,14 +221,20 @@ for (const [edge, sparse, macroHash, erosionHash] of seededCases) {
       warps++;
       return warpedRegionDist(...args);
     };
-    const { result: m, lengths } = measureGridAllocations(() => generateMacroTerrain(world, true));
+    const { result: m, lengths } = measureGridAllocations(() =>
+      generateMacroTerrain(testBridgeProfiles, world, true),
+    );
     const count = m.gridSize ** 2;
     assert.deepEqual(lengths, Array(5).fill(count));
     assert.equal(baseCalls, count, 'one valley or ocean evaluation per sample');
     assert.ok(warps > 0 && warps < count * regions.length);
     if (sparse) {
       const region = regions[0]!;
-      const sample = createPhysicalSampler({ ...world, regions: [region] }, true);
+      const sample = createPhysicalSampler(
+        testBridgeProfiles,
+        { ...world, regions: [region] },
+        true,
+      );
       // Radius 16, zero blend, full warp. The conservative limit is 36.85 m.
       const before = warps;
       sample(region.at[0] + 36.8, region.at[1]);
@@ -294,6 +298,7 @@ for (const [dx, dz] of [
   const n = dx || dz ? 5 : 1;
   const zero = new Float32Array(n * n);
   const { normals } = compileBiomesAndSplatmap(
+    testBridgeProfiles,
     plane(n, dx * 2, dz * 2),
     zero,
     zero,
@@ -335,7 +340,7 @@ const biomeCases = [
 ] as const;
 assert.deepEqual(
   biomeCases.map(([id]) => id),
-  WORLD_BIOME_IDS,
+  testBiomes,
 );
 const scalar = (value: number) => new Float32Array([value]);
 try {
@@ -353,10 +358,11 @@ try {
     for (const [id, h, climate, moist, kind] of biomeCases) {
       soil.computeSoilDepth = () => (id === 'alpine_rock' ? 0 : depth);
       const result = compileBiomesAndSplatmap(
+        testBridgeProfiles,
         scalar(h),
         scalar(0.5),
         scalar(moist),
-        new Uint8Array([WORLD_CLIMATES.indexOf(climate)]),
+        new Uint8Array([testClimates.indexOf(climate)]),
         scalar(id === 'riverbed' ? 1 : 0),
         scalar(0),
         scalar(0),
@@ -364,7 +370,7 @@ try {
         1,
         0,
       );
-      assert.equal(WORLD_BIOME_IDS[result.biomes[0]!], id);
+      assert.equal(testBiomes[result.biomes[0]!], id);
       assert.deepEqual([...result.splatmap], expected[kind], id);
     }
   }

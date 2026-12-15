@@ -1,4 +1,3 @@
-import { WORLD_LIVESTOCK } from '../../spec/lifeModels';
 import * as THREE from 'three';
 
 export type LifeVector = readonly [number, number, number];
@@ -41,13 +40,6 @@ export function lifeHash(id: string, n: number): number {
   return ((h ^ (h >>> 13)) >>> 0) / 4294967296;
 }
 
-const LIFE_PACE: Readonly<Record<string, number>> = {
-  [WORLD_LIVESTOCK.poultry]: 0.6,
-  [WORLD_LIVESTOCK.smallGrazer]: 0.45,
-  [WORLD_LIVESTOCK.largeGrazer]: 0.4,
-  guard: 1.05,
-  farmer: 1.1,
-};
 const LIFE_INDOORS = 'door';
 const LIFE_FADE_S = 0.4;
 /** Feet sit this far below the bench seat so the BAT `sit` pose rests its hips on it. */
@@ -112,8 +104,9 @@ export class LifeWalker implements AshfoxWorldLifeAgent {
     readonly id: string,
     readonly role: string,
     loops: readonly AshfoxWorldLifeLoop[],
+    speedMps: number,
   ) {
-    const pace = (LIFE_PACE[role] ?? 1.2) * (0.9 + lifeHash(id, 1) * 0.2);
+    const pace = speedMps * (0.9 + lifeHash(id, 1) * 0.2);
     this.tracks = loops.filter((l) => l.points.length > 1).map((l) => createLifeTrack(l, pace));
   }
 

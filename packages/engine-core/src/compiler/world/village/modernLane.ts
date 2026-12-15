@@ -4,7 +4,7 @@ import type { Xz } from './contract';
 import { type PropPose } from './propSite';
 import { TREE_SCALE_TIERS } from '../treeCatalog';
 
-/** Lane sampling and kerb posing shared by the `modern_urban` street dressing passes. */
+/** Lane sampling and kerb posing shared by the `street-furnished` street dressing passes. */
 
 export const dirDeg = (dx: number, dz: number): number =>
   ((Math.atan2(dx, dz) * 180) / Math.PI + 360) % 360;

@@ -5,9 +5,9 @@ import { createRecordScope, type RecordScope } from '../../project/stdlib/record
 import { failWorld, failWorldImport } from '../../project/world/parseSpec';
 
 const dependencies = {
-  ambient: ['fixtures', 'dressing', 'trees', 'natural', 'flora'],
-  ambience: ['fixtures'],
-  water: [],
+  ambient: ['fixtures', 'dressing', 'trees', 'natural', 'flora', 'habitats'],
+  ambience: ['fixtures', 'themes', 'habitats'],
+  water: ['habitats'],
 };
 const origin = { offset: 0, line: 1, column: 1 };
 export const ZERO_SPAN = { start: origin, end: origin };

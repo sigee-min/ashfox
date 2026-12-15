@@ -1,3 +1,4 @@
+import { hangingEmissions } from '../../../../../../library/sdk/language/interior';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { worldBlockHash } from '../../../../compiler/world/worldBlockHash';
 import {
@@ -7,7 +8,7 @@ import {
   setVoxelLocal,
   type ChunkVoxelVolume,
 } from './worldChunkVolume';
-import type { ChunkColumnScratch } from './worldColumns';
+import { columnGridIndex, type ChunkColumnScratch } from './worldColumns';
 import { columnStrata } from './worldRisers';
 
 const DIRS: readonly (readonly [number, number])[] = [
@@ -63,7 +64,7 @@ const stampCaveSegment = (
   vol: ChunkVoxelVolume,
   seg: CaveSegment,
   si: number,
-  mossLayer: number,
+  lining: number,
   lanternLayer: number,
 ): void => {
   const spanM = vol.n * vol.stepM;
@@ -79,21 +80,10 @@ const stampCaveSegment = (
   const [ceilY, floorY] = [Math.round(seg.ceilingY), Math.floor(seg.floorY)];
   const aboveSolid = getLayerLocal(vol, sx - vol.originX, ceilY - vol.minY, sz - vol.originZ) >= 0;
   if (si % 3 === 1 && ceilY - floorY >= 5 && aboveSolid) {
-    setVoxelLocal(vol, sx - vol.originX, ceilY - vol.minY - 1, sz - vol.originZ, mossLayer);
+    setVoxelLocal(vol, sx - vol.originX, ceilY - vol.minY - 1, sz - vol.originZ, lining);
   }
   if (caveSegmentHasLantern(seg, si)) {
-    addSubVoxelWorld(vol, sx, ceilY - 1, sz, 'lantern', lanternLayer, 0, 'top');
-  }
-};
-
-const stampSingleCave = (
-  vol: ChunkVoxelVolume,
-  cave: WorldProduct['caves'][number],
-  mossLayer: number,
-  lanternLayer: number,
-): void => {
-  for (let si = 0; si < cave.segments.length; si += 1) {
-    stampCaveSegment(vol, cave.segments[si]!, si, mossLayer, lanternLayer);
+    addSubVoxelWorld(vol, sx, ceilY - 1, sz, hangingEmissions.lantern, lanternLayer, 0, 'top');
   }
 };
 
@@ -107,16 +97,19 @@ export const stampVolumeTerrainDetails = (
   for (let cz = 1; cz < vol.n - 1; cz += 1) {
     for (let cx = 1; cx < vol.n - 1; cx += 1) {
       const topY = colTopAt(vol, cx, cz);
-      const [mid] = columnStrata(vol.surface, scratch.tiles[cz * vol.n + cx]!);
+      const [mid] = columnStrata(
+        vol.surface,
+        scratch.tiles[cz * vol.n + cx]!,
+        scratch.biomes[cz * vol.n + cx],
+      );
       tryStampCliffOverhang(vol, cx, cz, topY, mid, scratch.seed);
     }
   }
-  if (product.caves.length === 0) return;
-  const [moss, lantern] = [
-    vol.surface.index('arch_moss_brick'),
-    vol.surface.index('arch_window_glow'),
-  ];
-  for (const cave of product.caves) stampSingleCave(vol, cave, moss, lantern);
+  for (const { segments, section } of product.caves) {
+    const lining = vol.surface.index(section.lining);
+    const lamp = vol.surface.index(section.light_surface);
+    segments.forEach((seg, si) => stampCaveSegment(vol, seg, si, lining, lamp));
+  }
 };
 
 const isEmptyAt = (vol: ChunkVoxelVolume, cx: number, ly: number, cz: number): boolean =>
@@ -125,17 +118,34 @@ const isEmptyAt = (vol: ChunkVoxelVolume, cx: number, ly: number, cz: number): b
   getLayerLocal(vol, cx, ly, cz) < 0 &&
   !vol.subMap.has((cz * vol.n + cx) * vol.height + ly);
 
-const stampUrbanCurbCell = (vol: ChunkVoxelVolume, cx: number, cz: number, tile: number): void => {
-  const { verge } = vol.surface.traits[tile]!;
+const stampUrbanCurbCell = (
+  vol: ChunkVoxelVolume,
+  cx: number,
+  cz: number,
+  tile: number,
+  product: WorldProduct,
+): void => {
+  const hf = product.heightfield;
+  const idx = columnGridIndex(hf, vol.originX + cx + 0.5, vol.originZ + cz + 0.5);
+  const strip = hf.roadTiles?.[idx];
+  const override =
+    strip && strip.code === hf.roadSurface[idx] && vol.surface.index(strip.tile) === tile
+      ? strip.verge
+      : undefined;
+  const verge = override ?? vol.surface.traits[tile]!.verge;
   if (verge === 'none' || isWetAt(vol, cx, cz)) return;
   const aboveLy = colTopAt(vol, cx, cz) - vol.minY;
   if (!isEmptyAt(vol, cx, aboveLy, cz)) return;
 
+  const { height, cells } = product.curbProfile;
+  const curbHeightM = cells[idx] ?? height;
+  if (verge === 'curb' && !curbHeightM) return;
   addSubVoxelLocal(vol, {
     x: cx,
     y: verge === 'drain' ? aboveLy - 1 : aboveLy,
     z: cz,
     kind: verge,
+    curbHeightM,
     layer: tile,
     facing: 0,
     half: 'bottom',
@@ -143,12 +153,16 @@ const stampUrbanCurbCell = (vol: ChunkVoxelVolume, cx: number, cz: number, tile:
   });
 };
 
-/** Stamps 0.18 m raised urban curb/sidewalk caps and recessed gutter storm-drain grates at LOD0. */
-export const stampUrbanCurbProfile = (vol: ChunkVoxelVolume, scratch: ChunkColumnScratch): void => {
+/** Stamps raised curb/sidewalk caps and recessed gutter storm-drain grates at LOD0. */
+export const stampUrbanCurbProfile = (
+  vol: ChunkVoxelVolume,
+  scratch: ChunkColumnScratch,
+  product: WorldProduct,
+): void => {
   if (vol.stepM !== 1) return;
   for (let cz = 0; cz < vol.n; cz += 1) {
     for (let cx = 0; cx < vol.n; cx += 1) {
-      stampUrbanCurbCell(vol, cx, cz, scratch.tiles[cz * vol.n + cx]!);
+      stampUrbanCurbCell(vol, cx, cz, scratch.tiles[cz * vol.n + cx]!, product);
     }
   }
 };

@@ -1,3 +1,4 @@
+import { testBridgeProfiles } from '../support/look';
 import { mock } from 'node:test';
 import { runHydrologyStage } from '../../src/compiler/world/compileWater';
 import { parseWorldSource } from '../../src/project/world';
@@ -330,17 +331,28 @@ const testGradingFloodFloor = (): void => {
       const waterLevel = new Float32Array(count).fill(DRY_WATER_LEVEL);
       const riverMask = new Float32Array(count);
       const lockedPads = new Uint8Array(count);
-      gradeBridgeBankPairs([{ at: [0, 0], direction: [1, 0], span: 6, width: 2, style: 'ford' }], {
-        heights,
-        waterLevel,
-        riverMask,
-        lockedPads,
-        gridSize,
-        size,
-        cellSize,
-        seaLevel,
-        ...(floodFloor && { floodFloor }),
-      });
+      gradeBridgeBankPairs(
+        [
+          {
+            at: [0, 0],
+            direction: [1, 0],
+            span: 6,
+            width: 2,
+            profile: testBridgeProfiles.authored('test.ashfox', 'ford'),
+          },
+        ],
+        {
+          heights,
+          waterLevel,
+          riverMask,
+          lockedPads,
+          gridSize,
+          size,
+          cellSize,
+          seaLevel,
+          ...(floodFloor && { floodFloor }),
+        },
+      );
       lockJunctionPlateaus(
         roads,
         heights,

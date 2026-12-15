@@ -5,7 +5,7 @@ import { sampleBoulevardGradeY } from './boulevard/frame';
 import type { BoulevardSection } from './boulevard/plan';
 import { gridCellIndex, isWetCell, type BuildingMask, type VillageTerrainEnv } from './contract';
 import { ASPHALT_SURFACE } from './paving';
-import { URBAN_ROAD_SURFACE_CODES } from './regime';
+import { URBAN_ROAD_SURFACE_CODES } from '../roadSurface';
 
 import { bakeModernUrbanCurbBorders } from './urbanCurb';
 

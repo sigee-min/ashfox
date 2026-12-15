@@ -1,3 +1,4 @@
+import { gateAssembly } from '../../../../library/sdk/language/world';
 import { kitColumns } from './kitStamp';
 import { WORLD_HEIGHT_LIMIT, WORLD_MAX_FOUNDATION_BLOCKS } from '../../project/world/limits';
 import type { CardinalFacing } from '../../project/structure/contract';
@@ -172,7 +173,7 @@ const collectFoundations = (
   const pads: { start: number; end: number; top: TopTile }[] = [];
   for (const s of input.settlements) {
     remaining = planFortFoundations(s, input, foundations, pads, remaining);
-    const isWorn = s.village !== undefined && s.village.regime !== 'modern_urban';
+    const isWorn = s.village?.theme?.road.wear;
     for (const p of s.placements) {
       const start = foundations.length;
       remaining = planBoxFoundation(
@@ -346,7 +347,7 @@ const collectFortWalls = (s: WorldCompiledSettlement, blocks: WorldZ3VoxelBlock[
     const minY = Math.floor(w.baseY);
     const maxY = Math.max(minY, Math.ceil(w.topY) - 1);
     for (const [ix, iz] of rasterizeSegmentCells(w.start[0], w.start[1], w.end[0], w.end[1])) {
-      pushColBlocks(blocks, ix, iz, minY, maxY, 'stone_brick', 'gatehouse', w.id);
+      pushColBlocks(blocks, ix, iz, minY, maxY, 'stone_brick', gateAssembly, w.id);
     }
   }
 };

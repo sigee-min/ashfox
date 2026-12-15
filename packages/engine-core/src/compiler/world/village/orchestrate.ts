@@ -52,11 +52,11 @@ const plannedToPreliminarySettlement = (
   env: VillageTerrainEnv,
 ): WorldCompiledSettlement => ({
   ...settlementSite(v),
-  regime: v.regime,
+  theme: v.theme,
   gates: buildGatePortals(v, env),
   placements: v.entries.map((e) => e.placement),
   village: {
-    regime: v.regime,
+    theme: v.theme,
     plan: v.plan,
     center: v.center,
     dressing: v.dressing,

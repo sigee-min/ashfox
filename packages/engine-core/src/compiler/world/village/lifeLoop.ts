@@ -1,14 +1,14 @@
 import type { Vec3 } from '../../../model/identity';
 import type { WorldVillageProp } from '../contract';
 import type { Xz } from './contract';
-import type { PropSide, WorldLifeActivity, WorldLifeLoop, WorldLifeStop } from './lifeTypes';
+import type { PropSide, WorldLifeLoop, WorldLifeStop } from './lifeTypes';
 import type { WorldTimeStage } from '../../../../../../packages/library/sdk/spec/worldManifest';
 import type { VillageWalk } from './walkGrid';
 
 /** A cell where something is done. */
 export interface LifeSpot {
   readonly cell: number;
-  readonly activity: WorldLifeActivity;
+  readonly activity: string;
   readonly facingDeg: number;
   readonly dwellS: number;
   readonly seat?: Vec3;

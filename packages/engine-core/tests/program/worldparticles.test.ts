@@ -110,7 +110,7 @@ const testAuthoredPresetRoundtripReachesRenderer = (): void => {
       life: {
         ambientPresets,
         ambientEmitters: [emitter],
-        archetypes: [],
+        residentModels: [],
         residents: [],
         animals: [],
         flocks: [],
@@ -123,7 +123,7 @@ const testAuthoredPresetRoundtripReachesRenderer = (): void => {
     {
       ambientPresets,
       ambientEmitters: [emitter],
-      archetypes: [],
+      residentModels: [],
       residents: [],
       animals: [],
       flocks: [],

@@ -1,9 +1,8 @@
-import { MODERN_REGIME } from './village/regime';
 import { WORLD_ROAD_MAX_RASTER_CELLS } from '../../project/world/limits';
 import { failWorldLayout } from '../../project/world/parseSpec';
 import { createRoadProfile, gradeBounds, resolveRoadProfileKind } from './roadGrade';
 import type { WorldSourceUnit } from '../../project/world/contract';
-import type { CivilRegime } from './contract';
+import type { SettlementTheme } from './contract';
 import type { Xz } from './roadWaypoints';
 import { roadSegmentCount } from './roadSpline';
 import { surfaceIndexOf } from './roadSurface';
@@ -28,14 +27,14 @@ export const slabBounds = (
 
 export interface RoadPath {
   readonly item: WorldSourceUnit['roads'][number] | WorldSourceUnit['routes'][number];
-  readonly regime: CivilRegime | undefined;
+  readonly theme: SettlementTheme | undefined;
 }
 
-export const roadTraits = ({ item, regime }: RoadPath) => ({
+export const roadTraits = ({ item, theme }: RoadPath) => ({
   kind: 'kind' in item ? ('route' as const) : ('road' as const),
   routeKind: 'kind' in item ? item.kind : undefined,
   grade: !('kind' in item && item.kind === 'ferry'),
-  isModern: regime === MODERN_REGIME,
+  isModern: theme?.features.paved_approaches,
   surfaceIndex: surfaceIndexOf(item.surface),
 });
 

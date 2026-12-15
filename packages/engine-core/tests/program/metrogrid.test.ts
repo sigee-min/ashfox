@@ -26,7 +26,7 @@ const prod = compileAndAudit(MODERN_SRC, 'metro_grid.ashfox');
 const testModernUrban = (): void => {
   assertBridgeAlignmentAndClearance(prod);
   const s = prod.settlements.find((it) => it.name === 'downtown')!;
-  assert.equal(s.regime, 'modern_urban');
+  assert.equal(s.theme?.tag, 'modern_urban');
   const v = s.village!;
   assert.equal(v.farmPlots?.length ?? 0, 0, 'modern city has zero farmland');
   assert.equal(v.fortification, undefined, 'modern city has zero medieval walls');
@@ -42,7 +42,7 @@ const testModernUrban = (): void => {
     assert.ok(modern, `unexpected medieval prop: ${prop.asset}`);
   }
   const viaduct = prod.bridges.find((b) => b.name === 'metro_viaduct')!;
-  assert.equal(viaduct.style, 'girder');
+  assert.equal(viaduct.profile.kit, 'girder');
   assert.ok(
     Math.abs(viaduct.position[1] - (viaduct.deckEnds[0] + viaduct.deckEnds[1]) * 0.5) <= 0.05,
     'girder deck flat zero-hump',

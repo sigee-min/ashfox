@@ -1,3 +1,4 @@
+import { testBridgeProfiles } from '../support/look';
 import { testLayer } from '../support/atlas';
 import { testSurfaceCatalog } from '../support/look';
 import { testTile } from '../support/atlas';
@@ -135,7 +136,7 @@ assert.ok(rgbDiffSum > 0, 'mossy_cobblestone must still apply moss tint in joint
 // 4. Contiguous cobble road interiors (roadMaskVal >= 0.52) with no 1-cell pebble cutouts.
 for (let z = -32; z < 32; z += 1) {
   for (let x = -32; x < 32; x += 1) {
-    const res = resolveTerrainOrRoadCell(2, 0.55, 0, { wx: x, wz: z, y: 8, seed: 42 });
+    const res = resolveTerrainOrRoadCell(testBridgeProfiles.biomes[2]!, 0.55, 0);
     assert.equal(
       res.tile,
       'cobble_road',

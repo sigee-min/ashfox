@@ -22,7 +22,7 @@ import {
 import { TREE_SCALE_TIERS } from '../treeCatalog';
 import { distToSegment2d, gridCellIndex, type VillageTerrainEnv, type Xz } from './contract';
 import { type FixtureCatalog } from './propCatalog';
-import { URBAN_ROAD_SURFACE_CODES, surfaceIndexOf } from './regime';
+import { URBAN_ROAD_SURFACE_CODES, surfaceIndexOf } from '../roadSurface';
 import {
   createStreetTreePointBins,
   indexPoiObstacles,

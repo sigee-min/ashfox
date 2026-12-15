@@ -7,7 +7,7 @@ import { gridCellIndex, type Xz } from '../../src/compiler/world/village/contrac
 import {
   URBAN_ROAD_SURFACE_CODES as SURFACES,
   surfaceIndexOf,
-} from '../../src/compiler/world/village/regime';
+} from '../../src/compiler/world/roadSurface';
 import {
   isUrbanRoadwayCell,
   markStreetTreeGrateCell,

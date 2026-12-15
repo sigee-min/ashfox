@@ -1,5 +1,10 @@
-import type { WORLD_DISTRICTS } from '../../../../library/sdk/language/world';
-import { WORLD_BRIDGE_STYLES } from '../../../../library/sdk/language/world';
+import type { TerrainDimensions, SettlementSite } from '../../../../library/sdk/language/world';
+import {
+  type WORLD_CAVE_LIGHTINGS,
+  type WORLD_DISTRICTS,
+  WORLD_SETTLEMENT_PALETTES,
+  WORLD_VILLAGE_CENTERS,
+} from '../../../../library/sdk/language/world';
 import type { VillageDressingLevel as WorldVillageDressing } from '../../settings/contract';
 import type { WorldRoadSurface } from '../../../../library/sdk/spec/roadSurfaces';
 import type { CameraOverrides } from '../../../../../packages/library/sdk/spec/camera';
@@ -27,9 +32,7 @@ export type WorldLandform = (typeof WORLD_LANDFORMS)[number];
 export const WORLD_TERRAIN_EDGES = ['landlocked', 'ocean'] as const;
 export type WorldTerrainEdge = (typeof WORLD_TERRAIN_EDGES)[number];
 
-export const WORLD_CLIMATES = ['tundra', 'temperate', 'arid', 'tropical', 'volcanic'] as const;
-export type WorldClimate = (typeof WORLD_CLIMATES)[number];
-
+export type WorldClimate = string;
 export {
   WORLD_ROAD_SURFACES,
   type WorldRoadSurface,
@@ -38,48 +41,20 @@ export {
 export const WORLD_ROUTE_KINDS = ['trade', 'patrol', 'ferry', 'trail', 'caravan'] as const;
 export type WorldRouteKind = (typeof WORLD_ROUTE_KINDS)[number];
 
-/** Closed terrain biome ids; scatter `biome` names one of these (or `any`) exactly. */
-export const WORLD_BIOME_IDS = [
-  'ocean_floor',
-  'beach_sand',
-  'temperate_grass',
-  'temperate_forest',
-  'alpine_rock',
-  'snow_peak',
-  'tundra',
-  'desert_sand',
-  'savanna',
-  'tropical_rainforest',
-  'volcanic_basalt',
-  'riverbed',
-] as const;
-export type WorldBiomeId = (typeof WORLD_BIOME_IDS)[number];
+export type WorldBiomeId = string;
 
 export type TreeSpeciesId = string;
 export type NaturalPropFamily = string;
 
-export const WORLD_SCATTER_BIOMES = ['any', ...WORLD_BIOME_IDS] as const;
-export type WorldScatterBiome = (typeof WORLD_SCATTER_BIOMES)[number];
+export type WorldScatterBiome = WorldBiomeId;
 
 export const WORLD_SCATTER_AVOIDS = ['settlements', 'roads', 'routes', 'water', 'cliffs'] as const;
 export type WorldScatterAvoid = (typeof WORLD_SCATTER_AVOIDS)[number];
 
-export const WORLD_CAVE_PROFILES = [
-  'karst_cavern',
-  'timbered_mine',
-  'masonry_vault',
-  'bored_tunnel',
-] as const;
-export type WorldCaveProfile = (typeof WORLD_CAVE_PROFILES)[number];
-
-export const WORLD_CAVE_LIGHTINGS = ['torch', 'lantern', 'crystal', 'strip', 'none'] as const;
 export type WorldCaveLighting = (typeof WORLD_CAVE_LIGHTINGS)[number];
 
 export const WORLD_CHAMBER_PILLARS = ['natural', 'timber', 'masonry', 'concrete', 'none'] as const;
 export type WorldChamberPillars = (typeof WORLD_CHAMBER_PILLARS)[number];
-
-export { WORLD_BRIDGE_STYLES };
-export type WorldBridgeStyle = (typeof WORLD_BRIDGE_STYLES)[number];
 
 export const WORLD_LANDMARK_KINDS = [
   'spire_ruin',
@@ -100,13 +75,7 @@ export const WORLD_VILLAGE_PLANS = [
 ] as const;
 export type WorldVillagePlan = (typeof WORLD_VILLAGE_PLANS)[number];
 
-export const WORLD_VILLAGE_CENTERS = [
-  'well',
-  'fountain',
-  'hearth',
-  'market_square',
-  'none',
-] as const;
+export { WORLD_VILLAGE_CENTERS };
 export type WorldVillageCenter = (typeof WORLD_VILLAGE_CENTERS)[number];
 
 export { WORLD_VILLAGE_DRESSINGS } from '../../settings/contract';
@@ -124,13 +93,7 @@ export type WorldSettlementTier = (typeof WORLD_SETTLEMENT_TIERS)[number];
 export type WorldDistrictRole = (typeof WORLD_DISTRICTS)[number]['role'];
 export type WorldDistrictNames = Readonly<Partial<Record<WorldDistrictRole, string>>>;
 
-export const WORLD_SETTLEMENT_PALETTES = [
-  'timber_stone',
-  'masonry_slate',
-  'stucco_tile',
-  'concrete_glass',
-  'modular_alloy',
-] as const;
+export { WORLD_SETTLEMENT_PALETTES } from '../../../../library/sdk/language/world';
 export type WorldSettlementPalette = (typeof WORLD_SETTLEMENT_PALETTES)[number];
 
 export class WorldInputError extends SourceInputError {
@@ -150,14 +113,9 @@ export interface WorldHydrologySpec {
   readonly lakes: number;
 }
 
-export interface WorldTerrainSpec {
-  readonly size: number;
-  readonly chunkSize: number;
+export interface WorldTerrainSpec extends TerrainDimensions {
   readonly streaming: boolean;
-  readonly seaLevel: number;
-  readonly oceanFloor: number;
   readonly seed: number;
-  readonly chunkQuads: number;
   readonly edge: WorldTerrainEdge;
   readonly erosion: WorldErosionSpec;
   readonly hydrology: WorldHydrologySpec;
@@ -169,7 +127,7 @@ export interface WorldRegionSpec {
   readonly at: readonly [number, number];
   readonly radius: number;
   readonly elevation: number;
-  readonly climate: WorldClimate;
+  readonly climate?: WorldClimate;
   readonly blend: number;
   readonly coastalPlain: number;
   readonly coastWarp: number;
@@ -249,11 +207,9 @@ export interface WorldVillageSpec {
   readonly vistaTarget?: WorldWaypointRef;
 }
 
-export interface WorldSettlementSpec {
-  readonly name: string;
-  readonly at: readonly [number, number];
-  readonly radius: number;
-  readonly safeZone: number;
+export interface WorldSettlementSpec extends SettlementSite {
+  readonly themeRef?: string;
+  readonly theme?: import('../program/syntax/schemas').SettlementTheme;
   readonly flatten: WorldFlattenSpec;
   readonly buildings: readonly WorldVillageBuildingSpec[];
   readonly village?: WorldVillageSpec;
@@ -341,7 +297,7 @@ export interface WorldCaveSpec {
   readonly name: string;
   readonly file: string;
   readonly span: SourceSpan;
-  readonly profile: WorldCaveProfile;
+  readonly profile?: string;
   readonly entrance: readonly [number, number, number];
   readonly hasExplicitY: boolean;
   readonly exit?: readonly [number, number, number];
@@ -351,7 +307,7 @@ export interface WorldCaveSpec {
   readonly height?: number;
   readonly connectRoads: boolean;
   readonly waterLevel?: number;
-  readonly lighting: WorldCaveLighting;
+  readonly lighting?: WorldCaveLighting;
   readonly chambers: readonly WorldCaveChamberSpec[];
   readonly branches: readonly WorldCaveBranchSpec[];
 }
@@ -362,7 +318,7 @@ export interface WorldBridgeSpec {
   readonly at: readonly [number, number];
   readonly span: number;
   readonly width?: number;
-  readonly style: WorldBridgeStyle;
+  readonly style?: string;
 }
 
 export interface WorldPoiSpec {

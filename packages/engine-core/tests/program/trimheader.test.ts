@@ -1,3 +1,4 @@
+import { facadeTrim } from '../../src/compiler/world/facade';
 import { testStructureCatalog } from '../support/look';
 import { testSurfaceCatalog } from '../support/look';
 import assert from 'node:assert/strict';
@@ -172,7 +173,15 @@ for (const wall of ['north', 'south', 'east', 'west'] as const) {
     } as const;
     const product = {
       ...world,
-      structures: { test: { id: 'test', emissiveAliases: {}, grid, size: grid.size } },
+      structures: {
+        test: {
+          id: 'test',
+          emissiveAliases: {},
+          grid,
+          facadeTrim: facadeTrim(grid),
+          size: grid.size,
+        },
+      },
       settlements: [
         {
           name: 'town',

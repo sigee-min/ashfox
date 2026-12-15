@@ -14,7 +14,7 @@ import { blockCentre, type ColumnGrid } from './columnGrid';
 
 interface BridgeKitCtx {
   readonly bridge: WorldCompiledBridge;
-  readonly slots: StampKits['arch'];
+  readonly slots: StampKits['fort'];
   /** Voxel terrain top (surface Y) of the column at world `(wx, wz)`. */
   readonly groundAt: (wx: number, wz: number) => number;
   readonly dx: number;
@@ -120,7 +120,7 @@ const expandBridgeKit = (
   const span = along.length,
     widthBlocks = across.length;
   if (span < 2) reject(bridge.name, 'distinct bridge endpoint cells');
-  const pierIndices = computeBridgePierIndices(span, bridge.style);
+  const pierIndices = computeBridgePierIndices(span, bridge.profile.supports);
   const ctx: BridgeKitCtx = {
     bridge,
     slots,
@@ -151,9 +151,10 @@ const checkStampBudget = (
 ) => {
   let left = WORLD_BRIDGE_MAX_STAMPS;
   for (const bridge of bridges) {
+    const slots = kits[bridge.profile.kit]!;
     expandBridgeKit(
       bridge,
-      kits[bridge.style],
+      slots,
       hf,
       groundAt,
       (_design, _x, y, _z, count = 1) => {
@@ -183,13 +184,14 @@ export const attachBridgeKits = (
   checkStampBudget(bridges, kits, hf, groundAt, reject);
   return bridges.map((bridge) => {
     const out: WorldKitStamp[] = [];
+    const slots = kits[bridge.profile.kit]!;
     expandBridgeKit(
       bridge,
-      kits[bridge.style],
+      slots,
       hf,
       groundAt,
       (design, x, y, z, count = 1) => {
-        if (design === kits[bridge.style].deck && groundAt(x, z) > y + 1)
+        if (design === slots.deck && groundAt(x, z) > y + 1)
           reject(bridge.name, 'high bank above deck at cell ' + blockCentre(hf, [x, z]).join(','));
         const ref = kit(design.ref);
         for (let i = 0; i < count; i++) {
@@ -223,13 +225,14 @@ export const cutBridgeBanks = (
 ) => {
   for (const bridge of bridges) {
     const deck = bridge.deckY ?? bridge.position[1];
+    const slots = kits[bridge.profile.kit]!;
     expandBridgeKit(
       bridge,
-      kits[bridge.style],
+      slots,
       hf,
       () => deck,
       (design, x, _, z) => {
-        if (design !== kits[bridge.style].deck) return;
+        if (design !== slots.deck) return;
         const [cx, cz] = blockCentre(hf, [x, z]);
         if (Math.max(Math.abs(cx), Math.abs(cz)) >= hf.size / 2)
           reject(bridge.name, 'missing bridge cell ' + [cx, cz].join(','));

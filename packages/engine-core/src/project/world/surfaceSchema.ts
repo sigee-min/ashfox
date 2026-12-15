@@ -112,6 +112,11 @@ export const surface = {
       default: 0,
       doc: 'Connected edge class.',
     },
+    strata: {
+      type: { kind: 'list', of: tag, maxItems: 2 },
+      optional: true,
+      doc: 'Shallow and deep layers under this cap. A single tile fills both depths.',
+    },
     side: { type: tag, optional: true, doc: 'Surface on vertical faces.' },
     opaque: { type: tag, optional: true, doc: 'Opaque replacement on full voxel faces.' },
     pane_lod: {

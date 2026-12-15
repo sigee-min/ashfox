@@ -1,7 +1,7 @@
 import { fixtureSpecOf, type FixtureCatalog } from './village/propCatalog';
-import { MODERN_REGIME } from './village/regime';
+
 import { placementWorldPoint } from './footprint';
-import type { CivilRegime, WorldNightLight, WorldVillageProp } from './contract';
+import type { SettlementTheme, WorldNightLight, WorldVillageProp } from './contract';
 import {
   worldLightFixtures,
   type WorldLightFixture,
@@ -12,9 +12,9 @@ const HEARTH_KIND = 'hearth';
 /** Building hearths always cast shadows. Modern settlements keep every fixture steady. */
 export const buildingLightEffects = (
   kind: string,
-  regime: CivilRegime | undefined,
+  theme: SettlementTheme | undefined,
 ): Pick<WorldNightLight, 'shadow' | 'flicker'> => {
-  const steady = regime === MODERN_REGIME;
+  const steady = theme?.features.steady_lights;
   if (kind === HEARTH_KIND) return steady ? { shadow: true } : { shadow: true, flicker: 0.1 };
   if (!steady && (kind === 'torch' || kind === 'emissive_prop')) return { flicker: 0.045 };
   return {};

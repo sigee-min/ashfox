@@ -174,7 +174,6 @@ export interface AshfoxWorldStateMeta extends Partial<WorldStagePolicy> {
   readonly interiorLights?: readonly AshfoxWorldNightLight[];
   readonly nightLights: readonly AshfoxWorldNightLight[];
   readonly subterraneanLights?: readonly AshfoxWorldNightLight[];
-  readonly atmosphereProfile?: 'modern_urban';
   readonly maxPointLights?: number;
 }
 

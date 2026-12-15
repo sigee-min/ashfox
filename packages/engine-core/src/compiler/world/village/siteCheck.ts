@@ -6,7 +6,7 @@ import { MAX_WALL_GAP } from '../../../project/structure/roomSchema';
 import type { WorldSettlementSpec } from '../../../project/world/contract';
 import { failWorldImport } from '../../../project/world/parseSpec';
 import type {
-  CivilRegime,
+  SettlementTheme,
   WorldCompiledPlacement,
   WorldSiteRejection,
   WorldStructureCatalog,
@@ -33,7 +33,7 @@ import type { StreetProbe } from './plazaGrade';
 import { WorldSpatialBins } from '../spatialBins';
 import { growPlacementBox } from '../siteGeometry';
 import { requiredWallGap } from './roles';
-import { resolveTowerStack, type ResolvedTowerStack } from './towerStack';
+import { structureTop, resolveTowerStack, type ResolvedTowerStack } from './towerStack';
 import type { LocalSites } from './localSites';
 import type { PlanningContext } from './planningContext';
 import { boxHitsStreet } from './siteClearance';
@@ -54,7 +54,7 @@ export class PriorPlacements {
 export interface SitePlanCtx {
   readonly spec: WorldSettlementSpec;
   readonly env: VillageTerrainEnv;
-  readonly regime: CivilRegime;
+  readonly theme: SettlementTheme;
   readonly zoning: DistrictZoning;
   readonly plazaCenter: Xz;
   readonly plazaRadius: number;
@@ -70,6 +70,7 @@ export interface SitePlanCtx {
 }
 
 export interface SiteBox extends PlacementBox {
+  readonly height?: number;
   readonly doorThreshold: Xz;
   readonly facingDeg: 0 | 90 | 180 | 270;
   readonly building?: BuildingTraits;
@@ -81,12 +82,13 @@ export const siteBoxAt = (
   cx: number,
   cz: number,
   facing: number,
-  req: Pick<BuildingRequest, 'footprint' | 'building' | 'structureRef'>,
+  req: Pick<BuildingRequest, 'footprint' | 'building' | 'structureRef' | 'towerStack'>,
 ): SiteBox => {
   const facingDeg = snapCardinalDeg(facing);
   const [x, z] = placementCenter(env, [cx, cz], req.footprint, facingDeg);
   return {
     position: [x, 0, z],
+    height: req.towerStack?.totalHeight ?? (req.structureRef ? structureTop(req.structureRef) : 0),
     doorThreshold: doorThresholdOf([x, z], facingDeg, req.footprint, 1.5, req.structureRef),
     facingDeg,
     footprint: req.footprint,
@@ -97,9 +99,9 @@ export const siteBoxAt = (
 const crowdsNeighbor = (
   site: SiteBox,
   other: WorldCompiledPlacement,
-  regime: SitePlanCtx['zoning']['regime'],
+  theme: SitePlanCtx['zoning']['theme'],
 ): boolean => {
-  const gap = requiredWallGap(site, other, regime);
+  const gap = requiredWallGap(site, other, theme);
   return placementsOverlap(site, growPlacementBox(other, gap));
 };
 
@@ -112,15 +114,19 @@ const isOutsideRadius = (spec: WorldSettlementSpec, box: PlacementBox): boolean 
  * The one clearance test for auto-placed buildings. The authored radius is a hard bound on the
  * whole footprint; `null` means the site is free.
  */
+const fitsDistrict = ({ select }: DistrictZoning, site: SiteBox) =>
+  !select || select(site.position)?.accepts(site.building?.tags ?? [], site.height ?? 0);
+
 export const siteRejection = (ctx: SitePlanCtx, site: SiteBox): WorldSiteRejection | null => {
+  if (!fitsDistrict(ctx.zoning, site)) return 'district';
   if (isOutsideRadius(ctx.spec, site)) return 'outside_radius';
   const [cx, cz] = ctx.plazaCenter;
   if (distToPlacementBox(site, cx, cz) < ctx.plazaRadius + 1.5) return 'plaza';
   if (
     ctx.local.some(growPlacementBox(site, MAX_WALL_GAP), (p) =>
-      crowdsNeighbor(site, p, ctx.zoning.regime),
+      crowdsNeighbor(site, p, ctx.zoning.theme),
     ) ||
-    ctx.prior.some(site, (p) => crowdsNeighbor(site, p, ctx.zoning.regime))
+    ctx.prior.some(site, (p) => crowdsNeighbor(site, p, ctx.zoning.theme))
   ) {
     return 'building';
   }

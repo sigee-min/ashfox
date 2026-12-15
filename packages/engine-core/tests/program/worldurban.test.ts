@@ -1,3 +1,4 @@
+import { testThemes } from '../support/look';
 import { literal } from '../support/blocks';
 import { terrainTiles } from '../support/atlas';
 import { testArchTiles, testLayer, testGlassLayer } from '../support/atlas';
@@ -10,7 +11,7 @@ import * as THREE from 'three';
 import { injectAshfoxTerrainArrayShader } from '../../../../packages/library/sdk/three/adapters/v185';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { gridWorldCoord } from '../../src/compiler/world/noise';
-import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/village/regime';
+import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/roadSurface';
 import { stampWorldArchBlocks } from '../../src/export/targets/gltf/world/worldArchBlocks';
 
 import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
@@ -20,10 +21,10 @@ import { makeTestChunkVolume } from '../support/chunkvolume';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 
 import { resolveColumnSurface } from '../../src/export/targets/gltf/world/columnSurface';
-import { TERRAIN_SURFACE_STRATA } from '../../src/export/targets/gltf/world/worldSurfaceTable';
+import { terrainStrata } from '../support/atlas';
 import {
   emitWorldGlass,
-  resolveWindowFrameLayerForRegime,
+  resolveWindowFrameLayer,
 } from '../../src/export/targets/gltf/world/worldWindows';
 import {
   packTerrainEmissiveUniforms,
@@ -85,7 +86,7 @@ const lumaVariance = (rgba: Uint8Array): number => {
 // 1. All 7 new urban terrain tiles + enriched asphalt_road / concrete_slab synthesize deterministically.
 for (const tile of [...URBAN_TERRAIN_TILES, 'asphalt_road', 'concrete_slab'] as const) {
   assert.ok(terrainTiles.includes(tile), `${tile} registered in terrainTiles`);
-  assert.ok(TERRAIN_SURFACE_STRATA[tile], `${tile} registered in TERRAIN_SURFACE_STRATA`);
+  assert.ok(terrainStrata[tile], `${tile} registered in terrainStrata`);
   const a = testTile(tile, 128);
   const b = testTile(tile, 128);
   assert.equal(a.size, 128, `${tile} size`);
@@ -337,36 +338,30 @@ const anodizedLayer = testLayer('arch_anodized_metal');
 const timberLayer = testLayer('timber_trim');
 assert.notEqual(anodizedLayer, timberLayer);
 assert.equal(
-  resolveWindowFrameLayerForRegime(sourceTable(testSurfaceCatalog), 'modern_urban', 'timber_stone'),
+  resolveWindowFrameLayer(sourceTable(testSurfaceCatalog), testThemes.modern_urban.windowStyle),
   anodizedLayer,
 );
 assert.equal(
-  resolveWindowFrameLayerForRegime(
+  resolveWindowFrameLayer(
     sourceTable(testSurfaceCatalog),
-    'medieval_town',
-    'concrete_glass',
+    { ...testThemes.modern_urban, palette: 'concrete_glass' }.windowStyle,
   ),
   anodizedLayer,
 );
 assert.equal(
-  resolveWindowFrameLayerForRegime(
+  resolveWindowFrameLayer(
     sourceTable(testSurfaceCatalog),
-    'medieval_town',
-    'modular_alloy',
+    { ...testThemes.modern_urban, palette: 'modular_alloy' }.windowStyle,
   ),
   anodizedLayer,
 );
 assert.equal(
-  resolveWindowFrameLayerForRegime(
-    sourceTable(testSurfaceCatalog),
-    'medieval_town',
-    'timber_stone',
-  ),
+  resolveWindowFrameLayer(sourceTable(testSurfaceCatalog), testThemes.medieval_town.windowStyle),
   timberLayer,
 );
 
 const medSettle = millbank.settlements[0]!;
-const modernSettle = urbanA.settlements.find((s) => s.regime === 'modern_urban')!;
+const modernSettle = urbanA.settlements.find((s) => s.theme?.tag === 'modern_urban')!;
 const medBuilding = medSettle.placements.find((p) => {
   const grid = millbank.structures?.[p.structure]?.grid;
   return grid && grid.states.map(literal).some((st) => st.includes('glass'));

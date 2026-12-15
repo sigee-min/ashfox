@@ -1,0 +1,35 @@
+ashfox 1
+module profiles {
+  import "std/world/surface/structure" as tiles;
+  export design karst_cavern : cave_profile {
+    primary = true;
+    lining = tiles.ArchMossBrickSurface;
+    light_surface = tiles.ArchWindowGlowSurface;
+    height = 4.5m;
+    shape = bank;
+    roughness = 0.3m;
+    lighting = crystal;
+  }
+  export design timbered_mine : cave_profile {
+    lining = tiles.ArchMossBrickSurface;
+    light_surface = tiles.ArchWindowGlowSurface;
+    height = 3.6m;
+    shape = haunch;
+    lighting = lantern;
+  }
+  export design masonry_vault : cave_profile {
+    lining = tiles.ArchMossBrickSurface;
+    light_surface = tiles.ArchWindowGlowSurface;
+    height = 4.2m;
+    shape = arch;
+    spring = 0.48;
+    lighting = torch;
+  }
+  export design bored_tunnel : cave_profile {
+    lining = tiles.ArchMossBrickSurface;
+    light_surface = tiles.ArchWindowGlowSurface;
+    height = 4.8m;
+    shape = arch;
+    lighting = strip;
+  }
+}

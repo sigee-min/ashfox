@@ -1,3 +1,4 @@
+import { testThemes } from '../support/look';
 import { testStructureCatalog } from '../support/look';
 import { fullLandUse, croppedLandUse } from '../../src/compiler/world/landUseView';
 import assert from 'node:assert/strict';
@@ -388,7 +389,7 @@ for (const n of [32, 64]) {
   const entries = Array.from({ length: n + 1 }, (_, i) => entry(String(i), 90));
   const plan = {
     ...ctx.village,
-    regime: 'rural' as const,
+    theme: testThemes.rural,
     entries,
     parcels: [...parcels, parcel('0', 200)],
   };
@@ -406,7 +407,7 @@ for (const n of [32, 64]) {
 for (const facing of [0, 90, 180, 270] as const) {
   const plan = {
     ...ctx.village,
-    regime: 'rural' as const,
+    theme: testThemes.rural,
     entries: [entry('a', facing)],
     parcels: [parcel('a', 20.25)],
   };
@@ -435,7 +436,7 @@ for (const facing of [0, 90, 180, 270] as const) {
 const remoteLot = { ...parcel('a', 10), center: [100, 0] as const };
 const remotePlan = {
   ...ctx.village,
-  regime: 'rural' as const,
+  theme: testThemes.rural,
   entries: [entry('a', 0)],
   parcels: [remoteLot],
 };
@@ -458,7 +459,7 @@ const wide = {
 const firstAttemptReads = (width: number) => {
   const plan = {
     ...ctx.village,
-    regime: 'rural' as const,
+    theme: testThemes.rural,
     entries: [wide],
     parcels: [parcel('wide', width)],
   };

@@ -131,7 +131,17 @@ export const worldStructureRef = (
   return {
     id: design === undefined ? unit.id : `${unit.id}.${design}`,
     size: unit.size!,
-    building: catalog.building(unit.traits.tags),
+    building: {
+      ...catalog.building(unit.traits.tags),
+      activities: [
+        ...unit.traits.activities,
+        ...(grid.interiors ?? []).flatMap((room) =>
+          room.playable_meta.hooks.flatMap((hook) =>
+            'station_kind' in hook ? [hook.station_kind] : [],
+          ),
+        ),
+      ],
+    },
     ...extractStructureSubterraneanMeta(unit, path),
     grid,
     emissiveAliases,

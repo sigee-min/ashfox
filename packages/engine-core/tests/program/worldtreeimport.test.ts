@@ -1,8 +1,8 @@
+import { testBiomes } from '../support/look';
 import { speciesIds, speciesProfiles } from '../support/fixtures';
 import assert from 'node:assert/strict';
 
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
-import { WORLD_BIOME_IDS } from '../../src/project/world/contract';
 import { compileTestWorld, testWorldTrees } from '../support/world';
 import { compileWithStdLook } from '../support/look';
 
@@ -79,9 +79,9 @@ expectImportFailure('empty palette', treeWorld([], SCATTER('wild_tree')), [
   'no tree species imported',
 ]);
 const barren = speciesIds.flatMap((id) =>
-  WORLD_BIOME_IDS.filter((b) => (speciesProfiles[id]!.biomeWeights[b] ?? 0) === 0).map(
-    (b) => [id, b] as const,
-  ),
+  testBiomes
+    .filter((b) => (speciesProfiles[id]!.biomeWeights[b] ?? 0) === 0)
+    .map((b) => [id, b] as const),
 )[0];
 assert.ok(barren, 'some species has a biome it never grows in');
 expectImportFailure(

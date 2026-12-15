@@ -190,7 +190,7 @@ const buildEntryTask = (
 type BuildReply = EntryWorkerTaskResult;
 type CompleteEntryReply =
   | Extract<BuildReply, { kind: 'build-entry' }>
-  | (Omit<Extract<BuildReply, { kind: 'build-world' }>, 'kind' | 'archetypes'> & {
+  | (Omit<Extract<BuildReply, { kind: 'build-world' }>, 'kind' | 'models'> & {
       readonly kind: 'build-entry';
       readonly cueSummary?: never;
       readonly warnings?: never;
@@ -199,7 +199,7 @@ type CompleteEntryReply =
 type CompleteReply =
   Exclude<BuildReply, { kind: 'build-entry' | 'build-world' }> | CompleteEntryReply;
 
-/** Terrain workers return the required archetypes; the build coordinator owns all sidecar baking. */
+/** Terrain workers return the required models; the build coordinator owns all sidecar baking. */
 const attachWorldNpcArtifacts = async (
   reply: BuildReply,
   entry: PlannedEntry,
@@ -212,7 +212,7 @@ const attachWorldNpcArtifacts = async (
   const source = entry.files.find((f) => f.path === entry.sourcePath)!;
   const npcs = await compileNpcs(
     { source: parseWorldSource(source.source, source.path) },
-    reply.archetypes,
+    reply.models,
     {
       sourcePath: entry.sourcePath,
       files: entry.files,

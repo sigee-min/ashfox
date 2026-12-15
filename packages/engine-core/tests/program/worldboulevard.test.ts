@@ -1,3 +1,4 @@
+import { testThemes } from '../support/look';
 import assert from 'node:assert/strict';
 import { boulevardProbe } from '../support/highrise';
 import { compileWorld } from '../../src/compiler/world';
@@ -8,10 +9,7 @@ import {
 } from '../../src/compiler/world/village/boulevard/plan';
 import { gridCellIndex, type VillageTerrainEnv } from '../../src/compiler/world/village/contract';
 import { stampBoulevardPaving } from '../../src/compiler/world/village/boulevardPaving';
-import {
-  CIVIL_REGIME_PROFILES,
-  URBAN_ROAD_SURFACE_CODES,
-} from '../../src/compiler/world/village/regime';
+import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/roadSurface';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { makeWorldSource } from './boulevardsrc';
 import { compileWithStdLook } from '../support/look';
@@ -103,25 +101,28 @@ const testPlannerDeterminismAndSlopes = (): void => {
     cellSize: 1,
     seaLevel: 0,
   };
-  const a = planBoulevard(unit.boulevards[0]!, terrain, 42, 'det.ashfox');
-  const b = planBoulevard(unit.boulevards[0]!, terrain, 42, 'det.ashfox');
+  const a = planBoulevard(unit.boulevards[0]!, terrain, 42, 'det.ashfox', testThemes.modern_urban);
+  const b = planBoulevard(unit.boulevards[0]!, terrain, 42, 'det.ashfox', testThemes.modern_urban);
   assert.equal(JSON.stringify(a), JSON.stringify(b), 'planBoulevard must be byte-deterministic');
   assert.equal(Object.isFrozen(a), true);
   assert.equal(Object.isFrozen(a.carriageways), true);
   assert.equal(Object.isFrozen(a.treePits), true);
   assert.equal(Object.isFrozen(a.furnitureSlots), true);
-  assert.equal(a.sidewalks[0].curbHeightM, CIVIL_REGIME_PROFILES.modern_urban.curbHeightM);
+  assert.equal(a.sidewalks[0].curbHeightM, testThemes.modern_urban.curb);
   for (let i = 1; i < a.gradeProfile.length; i += 1) {
     const ds = a.gradeProfile[i]!.station - a.gradeProfile[i - 1]!.station;
     const slope = Math.abs(a.gradeProfile[i]!.y - a.gradeProfile[i - 1]!.y) / ds;
     assert.ok(
-      slope <= CIVIL_REGIME_PROFILES.modern_urban.maxRoadSlope + 1e-6,
+      slope <= testThemes.modern_urban.slope + 1e-6,
       `grade slope ${slope} exceeded modern_urban maxRoadSlope`,
     );
   }
   // Verify the same pitch on level support. Steep raw columns cannot carry a two-cell pit.
   const level = { ...terrain, heights: new Float32Array(heights.length).fill(10) };
-  assertNoSlotOverlaps(planBoulevard(unit.boulevards[0]!, level, 42, 'det.ashfox'), 8.5);
+  assertNoSlotOverlaps(
+    planBoulevard(unit.boulevards[0]!, level, 42, 'det.ashfox', testThemes.modern_urban),
+    8.5,
+  );
   for (const pit of a.treePits) {
     const [x, y, z] = pit.position;
     assert.equal(y, Math.round(heights[(z + 128) * gridSize + x + 128]!));
@@ -325,7 +326,13 @@ const testSignalClearance = (): void => {
     `);
     boulevardLine = src.split('\n').findIndex((line) => line.includes('boulevard main_ave')) + 1;
     const unit = parseWorldSource(src, 'signal-clearance.ashfox');
-    return planBoulevard(unit.boulevards[0]!, terrain, 42, 'signal-clearance.ashfox');
+    return planBoulevard(
+      unit.boulevards[0]!,
+      terrain,
+      42,
+      'signal-clearance.ashfox',
+      testThemes.modern_urban,
+    );
   };
 
   for (const [stations, station, side] of [
@@ -408,6 +415,7 @@ const testBoulevardGradingExclusionsAndEndCapBlend = (): void => {
     env,
     501,
     'grade_guard.ashfox',
+    testThemes.modern_urban,
   );
   // Shift original terrain away from planned roadY (~24) so grading mutations are unmistakable.
   env.heights.fill(30);

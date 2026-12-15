@@ -1,3 +1,4 @@
+import type { TerrainProfiles } from './biomeProfiles';
 import { clamp01, smoothstep } from '@ashfox/internal-contracts';
 import type { WorldSourceUnit } from '../../project/world/contract';
 import { createPhysicalSampler } from './fields';
@@ -14,6 +15,8 @@ import {
 } from './splines';
 
 interface MacroTerrainField {
+  readonly climateProfiles: TerrainProfiles['climates'];
+  readonly primaryClimate: number;
   readonly gridSize: number;
   readonly cellSize: number;
   readonly heights: Float32Array;
@@ -84,11 +87,12 @@ const evalGeomorphHeight = (
 
 /** Generates 3-field spline geomorphology heightfield and climate fields from `WorldSourceUnit`. */
 export const generateMacroTerrain = (
+  profiles: TerrainProfiles,
   source: WorldSourceUnit,
   highRelief: boolean,
 ): MacroTerrainField => {
   const { size, seaLevel, oceanFloor, seed, chunkSize, chunkQuads } = source.terrain;
-  const sample = createPhysicalSampler(source, highRelief);
+  const sample = createPhysicalSampler(profiles, source, highRelief);
   const gridSize = Math.round(size / chunkSize) * chunkQuads + 1;
   const cellSize = size / (gridSize - 1);
   const count = gridSize * gridSize;
@@ -124,5 +128,7 @@ export const generateMacroTerrain = (
     temperature,
     moisture,
     climates,
+    climateProfiles: profiles.climates,
+    primaryClimate: profiles.primary,
   };
 };

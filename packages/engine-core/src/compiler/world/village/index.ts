@@ -17,4 +17,3 @@ export {
 } from './orchestrate';
 export { siteProfile } from './roles';
 export { sealAndMeasureRoads } from './padSeal';
-export { resolveCivilRegime, CIVIL_REGIME_PROFILES } from './regime';

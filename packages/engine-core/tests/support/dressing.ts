@@ -1,3 +1,4 @@
+import { testThemes } from './look';
 import { testGrowth, testFixtures, testKits } from './fixtures';
 import { fullLandUse } from '../../src/compiler/world/landUseView';
 import { PlacementResolver } from '../../src/compiler/world/placement';
@@ -9,7 +10,7 @@ import {
   type VillageTerrainEnv,
 } from '../../src/compiler/world/village/contract';
 import type { DressingCtx } from '../../src/compiler/world/village/propSite';
-import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/village/regime';
+import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/roadSurface';
 
 export const SIZE = 64;
 export const CELL_SIZE = 0.5;
@@ -58,7 +59,7 @@ const makeVillage = (overrides?: Partial<PlannedVillage>): PlannedVillage => ({
   at: [0, 0],
   radius: 28,
   safeZone: 28,
-  regime: 'modern_urban',
+  theme: testThemes.modern_urban,
   plan: 'grid',
   center: 'none',
   dressing: 'high',

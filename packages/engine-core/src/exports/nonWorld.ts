@@ -17,7 +17,11 @@ export {
   worldChunkFile,
   type WorldManifestWire,
 } from '../export/targets/gltf/world/worldManifest';
-export { worldLifeModels, worldModelFiles } from '../../../../packages/library/sdk/spec/lifeModels';
+export {
+  worldModelBindings,
+  type WorldModelBinding,
+  worldModelFiles,
+} from '../../../../packages/library/sdk/spec/lifeModels';
 export {
   worldNpcFile,
   type WorldNpcFileKind,

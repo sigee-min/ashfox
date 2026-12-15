@@ -1,8 +1,9 @@
 import { generateRuntimeSdk } from '../../src/sdk';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
+import { WORLD_FAUNA_CLIPS, WORLD_VEHICLE_MODELS } from '../support/propmodel';
 import {
-  WORLD_FAUNA_CLIPS,
+  worldModelBindings,
   worldLifeModels,
   worldModelFiles,
 } from '../../../../packages/library/sdk/spec/lifeModels';
@@ -16,6 +17,7 @@ import { LIFE } from '../support/worldlife';
 const traffic = (['sedan', 'taxi', 'van'] as const).flatMap((kind) =>
   Array.from({ length: 12 }, (_, i) => ({
     kind,
+    model: WORLD_VEHICLE_MODELS[kind],
     id: kind + i,
     color: i % 2 ? 0xffcc44 : 0x3388ff,
     speedMps: 6,
@@ -30,9 +32,15 @@ const traffic = (['sedan', 'taxi', 'van'] as const).flatMap((kind) =>
 const meta: AshfoxWorldLifeMeta = {
   ambientEmitters: [],
   residents: [],
-  archetypes: [],
+  residentModels: [],
   animals: ['cow', 'chicken', 'sheep'].flatMap((species) =>
-    Array.from({ length: 12 }, (_, i) => ({ ...LIFE.animals[0]!, species, id: species + i })),
+    Array.from({ length: 12 }, (_, i) => ({
+      ...LIFE.animals[0]!,
+      species,
+      feed: species === 'chicken' ? 'peck' : 'graze',
+      scale: species === 'chicken' ? 0.44 : species === 'cow' ? 1.22 : 0.84,
+      id: species + i,
+    })),
   ),
   flocks: [...LIFE.flocks, { ...LIFE.flocks[0]!, id: 'gulls' }],
   vehicles: traffic,
@@ -50,26 +58,37 @@ function testLifeBindings(ids: readonly string[]) {
   ]);
   assert.throws(() => worldLifeModels({ animals: [{ species: 'flock_bird' }] }), /livestock/);
   const three = generateRuntimeSdk('three')[0]!.content;
-  for (const id of ids) assert.ok(three.includes(JSON.stringify(id)));
+  assert.ok(three.includes('worldModelBindings'));
   for (const target of ['godot', 'unity'] as const) {
     const sdk = generateRuntimeSdk(target)
       .map((file) => file.content)
       .join('\n');
-    for (const id of ids) {
-      assert.ok(sdk.includes('npcs/' + id + '.glb'));
-      assert.equal(sdk.includes('npcs/' + id + '.bat.bin'), worldModelFiles(id).length === 3);
-    }
+    for (const id of ids) assert.ok(!sdk.includes('npcs/' + id + '.glb'));
+    for (const suffix of ['.glb', '.bat.bin', '.bat.json']) assert.ok(sdk.includes(suffix));
     assert.ok(!sdk.includes('@ashfox:life-'));
   }
+  const animal = { species: 'elk', feed: 'browse', scale: 1.6 };
+  const vehicle = { kind: 'utility', model: 'wagon' };
+  const custom = worldModelBindings({ animals: [animal, animal], vehicles: [vehicle] });
+  assert.deepEqual(custom, [
+    { id: 'elk', clips: ['walk', 'browse'], scale: 1.6 },
+    { id: 'wagon', clips: [], scale: 1 },
+  ]);
+  assert.deepEqual(custom.map(worldModelFiles), [['glb', 'bat', 'batMeta'], ['glb']]);
+  assert.throws(
+    () => worldLifeModels({ animals: [animal, { ...animal, scale: 2 }] }),
+    /Conflicting/,
+  );
+  assert.throws(() => worldLifeModels({ vehicles: [{ ...vehicle, model: '../bad' }] }), /vehicle/);
 }
 
 async function run() {
   assert.throws(() => worldLifeModels({ animals: [{ species: 'unknown' }] }), /livestock/);
   assert.throws(() => worldLifeModels({ vehicles: [{ kind: 'unknown' }] }), /vehicle/);
   const ids = worldLifeModels(meta);
-  assert.equal(ids.flatMap(worldModelFiles).length, 15);
+  assert.equal(worldModelBindings(meta).flatMap(worldModelFiles).length, 15);
   testLifeBindings(ids);
-  const kit = await realNpcKit(ids);
+  const kit = await realNpcKit(worldModelBindings(meta));
   assert.equal(kit.vehicles.size, 3);
   for (const [id, clips] of Object.entries(WORLD_FAUNA_CLIPS)) {
     const asset = kit.archetypes.get(id)!;

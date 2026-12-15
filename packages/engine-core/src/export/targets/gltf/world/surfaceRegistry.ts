@@ -6,10 +6,9 @@ export { surfaceOf };
 import { compareText } from '@ashfox/internal-contracts';
 import { layerMetadata, resolveLayer } from '../../../../compiler/surface/layer';
 
-import { TERRAIN_SURFACE_STRATA } from './worldSurfaceTable';
 import { TERRAIN_TILE_PX, terrainAtlasSpec, type TerrainTilePx } from './worldAtlasSpec';
 
-type Catalog = Pick<WorldProduct, 'id' | 'surfaces'>;
+type Catalog = Pick<WorldProduct, 'id' | 'surfaces'> & Partial<Pick<WorldProduct, 'heightfield'>>;
 type Surface = WorldProduct['surfaces'][number];
 export const trimSurfaceLayer = (world: Catalog, id: string) => sourceTable(world).index(id);
 
@@ -29,15 +28,8 @@ const emissionLayers = (records: readonly Surface[]) =>
 
 // A stamped block is solid through both depths. Terrain caps replace those layers
 // with their geological profile, resolved once against this world's source slots.
-const buildColumnStrata = (records: readonly Surface[], indices: ReadonlyMap<string, number>) => {
-  const layers = records.map((_, slot) => [slot, slot] as const);
-  for (const { topCap, midLayer, deepLayer } of Object.values(TERRAIN_SURFACE_STRATA)) {
-    const slot = indices.get(topCap);
-    if (slot === undefined) continue;
-    layers[slot] = [resolveLayer(indices, midLayer), resolveLayer(indices, deepLayer)];
-  }
-  return Object.freeze(layers);
-};
+const resolveStrata = (indices: ReadonlyMap<string, number>, strata: readonly string[]) =>
+  [resolveLayer(indices, strata[0]!), resolveLayer(indices, strata[1] ?? strata[0]!)] as const;
 
 const expandChoices = (record: Surface): Surface[] =>
   Array.from({ length: record.value.variants }, (_, index) => {
@@ -129,7 +121,14 @@ const buildSourceTable = (world: Catalog) => {
     leaves: leafSlots(records, world.surfaces),
     bark: new Set(records.flatMap((r, i) => (r.value.bark ? [i] : []))),
     horizon: new Set(records.flatMap((r, i) => (r.value.horizon ? [i] : []))),
-    strata: buildColumnStrata(records, indices),
+    biomeStrata: world.heightfield?.biomeProfiles.map(({ strata }) =>
+      strata?.length ? resolveStrata(indices, strata) : undefined,
+    ),
+    strata: Object.freeze(
+      records.map(({ value }, slot) =>
+        value.strata?.length ? resolveStrata(indices, value.strata) : ([slot, slot] as const),
+      ),
+    ),
     draftSpec: terrainAtlasSpec(TERRAIN_TILE_PX, records.length),
     pomDepthM: records.map(({ recipe }) => recipe.value.relief),
     index: (id: string) => indices.get(id) ?? resolveLayer(indices, surfaceOf(world, id).id),

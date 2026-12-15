@@ -64,8 +64,13 @@ export const columnLayerBounds = (
   (floorTop ? Math.floor : Math.ceil)((hi - minY) / stepY),
 ];
 
-export const columnStrata = (table: ReturnType<typeof sourceTable>, tile: number) => {
-  const strata = table.strata[tile];
+export const columnStrata = (
+  table: ReturnType<typeof sourceTable>,
+  tile: number,
+  biome?: number,
+) => {
+  const strata =
+    (biome === undefined ? undefined : table.biomeStrata?.[biome]) ?? table.strata[tile];
   if (!strata) throw new Error('Unknown surface slot ' + tile);
   return strata;
 };

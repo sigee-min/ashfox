@@ -8,7 +8,7 @@ const pair = { kind: 'vec2', unit: 'none' } as const;
 const base = { since: 1, kinds: ['module'] } as const;
 const example = (id: string, text: string) =>
   'ashfox 1 module grove { export design Sample : ' + id + ' { ' + text + ' } }';
-const habitat = 'biome = temperate_forest; weight = 1;';
+const habitat = 'biome = wooded; weight = 1;';
 const seed_offset = {
   type: { kind: 'number', unit: 'none', integer: true, min: -2147483648, max: 2147483647 },
   optional: true,

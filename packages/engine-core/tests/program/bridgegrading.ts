@@ -1,3 +1,4 @@
+import { testBridgeProfiles } from '../support/look';
 import {
   prepareRoadBridgesAndBanks,
   type ResolvedBridgePlan,
@@ -44,7 +45,7 @@ const deck = (x: number, y = 6): WorldCompiledBridge => ({
   span: 4,
   width: 2,
   deckEnds: [y, y],
-  style: 'arch',
+  profile: testBridgeProfiles.authored('test.ashfox', 'arch'),
 });
 const lane = (
   points: WorldCompiledRoad['points'],
@@ -83,7 +84,11 @@ const verifyPaint = () => {
     grid.floodFloor[center - 2] = 6.25;
     gradeBridgeApproaches([road], [deck(0)], unconstrained(road), grid);
     const at = (i: number) =>
-      resolveTerrainOrRoadCell(0, grid.roadMask[i]!, grid.roadSurface[i]!).tile;
+      resolveTerrainOrRoadCell(
+        testBridgeProfiles.biomes[0]!,
+        grid.roadMask[i]!,
+        grid.roadSurface[i]!,
+      ).tile;
     assert.equal(grid.heights[center - 5], 6, 'upper block of the half-metre transition');
     assert.equal(grid.heights[center - 5 + grid.gridSize], 5, 'adjacent lower block');
     assert.equal(grid.heights[center - 2], 7, 'exact lip obeys flood floor');
@@ -248,7 +253,7 @@ const crossing = (x: number, z = 0) => ({
   onRoad: 'road',
   width: 4,
   span: 6,
-  style: 'arch' as const,
+  profile: testBridgeProfiles.authored('test.ashfox', 'arch'),
 });
 
 const verifyAxes = () => {
@@ -270,7 +275,7 @@ const verifyAxes = () => {
     false,
     points,
     environment(64),
-    undefined,
+    testBridgeProfiles.forRoad(),
   );
   for (const { x, z, span, name } of bridges) {
     const distance = ([a, b]: Pt2) => Math.hypot(a - x, b - z);
@@ -305,7 +310,7 @@ const axisProbes = (n: number) => {
         [6 * n, 0],
       ],
       water,
-      undefined,
+      testBridgeProfiles.forRoad(),
     );
     assert.equal(plans.length, n);
     for (const plan of plans) assert.deepEqual(plan.direction, [1, 0]);
@@ -369,7 +374,7 @@ const verifyAutomatic = () => {
       [120, 0],
     ],
     water,
-    undefined,
+    testBridgeProfiles.forRoad(),
   );
   assert.deepEqual(
     plans.map((p) => [p.at, p.auto, p.span]),

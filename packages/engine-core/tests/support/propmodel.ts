@@ -1,5 +1,15 @@
 import { testFixtures, testFixture } from './fixtures';
-import { WORLD_FAUNA_CLIPS } from '../../../../packages/library/sdk/spec/lifeModels';
+export const WORLD_FAUNA_CLIPS = {
+  chicken: ['walk', 'peck'],
+  cow: ['walk', 'graze'],
+  sheep: ['walk', 'graze'],
+  flock_bird: ['glide', 'flap'],
+} as const;
+export const WORLD_VEHICLE_MODELS = {
+  sedan: 'parked_sedan',
+  taxi: 'urban_taxi',
+  van: 'parked_van',
+} as const;
 
 const heightById: Readonly<Record<string, number>> = {
   village_lantern: 3.6,

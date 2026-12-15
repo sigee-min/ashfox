@@ -7,8 +7,28 @@ using UnityEngine;
 
 internal static class Ambient
 {
+    private static void CheckPopulation()
+    {
+        var life = JsonUtility.FromJson<AshfoxWorldLife>(File.ReadAllText("population.json"));
+        var models = AshfoxLifeModel.Load(life, ".");
+        if (models.Count != 3 || models["wagon"].Bat != null || !models["elk"].Clips.ContainsKey("browse")
+            || !models["miner"].Clips.ContainsKey("work"))
+            throw new Exception("Resolved population sidecars");
+        foreach (var invalid in new[] {
+            "{\"archetypes\":[\"miner\"]}",
+            "{\"residentModels\":[],\"animals\":[{\"species\":\"elk\"}]}",
+            "{\"residentModels\":[],\"vehicles\":[{\"kind\":\"utility\"}]}"
+        })
+        {
+            try { AshfoxLifeModel.Load(JsonUtility.FromJson<AshfoxWorldLife>(invalid), "."); }
+            catch (InvalidDataException) { continue; }
+            throw new Exception("Accepted retired life record");
+        }
+    }
+
     internal static void Run(string manifest)
     {
+        CheckPopulation();
         int baseline = GraphicsBuffer.live;
         var doc = JsonNode.Parse(manifest);
         var state = doc["worldState"];

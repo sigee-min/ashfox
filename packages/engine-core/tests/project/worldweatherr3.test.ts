@@ -98,7 +98,7 @@ const makeManifest = (emitters: readonly WorldAmbientEmitter[]): AshfoxWorldMani
         ambientPresets: TEST_PRESETS,
         ambientEmitters: emitters,
         residents: [],
-        archetypes: [],
+        residentModels: [],
         animals: [],
         flocks: [],
       },

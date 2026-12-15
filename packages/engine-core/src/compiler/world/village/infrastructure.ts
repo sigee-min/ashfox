@@ -1,4 +1,5 @@
-import type { CivilRegime, WorldCompiledParcel } from '../contract';
+import { districtRoles } from '../../../../../library/sdk/language/world';
+import type { SettlementTheme, WorldCompiledParcel } from '../contract';
 import type {
   WorldCompiledFortification,
   WorldCompiledQuay,
@@ -55,7 +56,7 @@ const buildParcelRetainingWalls = (
         topY: Math.round(parcel.elevation),
         bottomY: Math.round(outH - 1),
         thickness: 1,
-        style: parcel.districtRole === 'shoreline' ? 'quay' : 'masonry',
+        style: parcel.districtRole === districtRoles.shore ? 'quay' : 'masonry',
       });
     }
   }
@@ -71,7 +72,7 @@ const expandPerimeterOutsideParcels = (
 ): readonly Xz[] => {
   let maxUrbanReach = 18;
   for (const p of parcels) {
-    if (p.districtRole === 'outskirts_farmland') continue;
+    if (p.districtRole === districtRoles.fields) continue;
     const r =
       Math.hypot(p.center[0] - center[0], p.center[1] - center[1]) +
       Math.max(p.width, p.depth) * 0.55 +
@@ -251,7 +252,7 @@ const appendGatehouseEntry = (
   env: VillageTerrainEnv,
   center: Xz,
   g: StreetGraphPlan['gates'][number],
-  regime: CivilRegime,
+  theme: SettlementTheme,
   gatehouses: WorldCompiledFortification['gatehouses'][number][],
   towers: WorldCompiledFortification['towers'][number][],
 ): void => {
@@ -269,7 +270,7 @@ const appendGatehouseEntry = (
   const [rx, rz] = [-g.dir[1], g.dir[0]];
   const flank = portalWidth * 0.5 + 1.8;
   pushPairTowers(`${g.id}_flank`, g.pos, rx, rz, flank, 0, 0, baseY, baseY + 11.5, 2.2, towers);
-  if (regime === 'castle_citadel') {
+  if (theme?.features.gate_towers) {
     pushPairTowers(
       `${g.id}_barb`,
       g.pos,
@@ -292,7 +293,7 @@ const buildFortification = (
   graph: StreetGraphPlan,
   parcels: readonly WorldCompiledParcel[],
   entries: readonly PlannedPlacementEntry[] = [],
-  regime: CivilRegime = 'medieval_town',
+  theme: SettlementTheme,
 ): WorldCompiledFortification => {
   const ring = expandPerimeterOutsideParcels(env, center, graph.perimeter, parcels, entries);
   const gates = graph.gates.map((g) => {
@@ -308,7 +309,7 @@ const buildFortification = (
   const { perimeter, wallSegments, towers: baseTowers } = buildCurtainAndTowers(env, ring, gates);
   const towers = [...baseTowers];
   const gatehouses: WorldCompiledFortification['gatehouses'][number][] = [];
-  for (const g of gates) appendGatehouseEntry(env, center, g, regime, gatehouses, towers);
+  for (const g of gates) appendGatehouseEntry(env, center, g, theme, gatehouses, towers);
   return { perimeter, wallSegments, towers, gatehouses };
 };
 
@@ -343,7 +344,7 @@ export const compileSettlementInfrastructure = (
   center: Xz,
   plazaElev: number,
   fortified: boolean,
-  regime: CivilRegime,
+  theme: SettlementTheme,
   graph: StreetGraphPlan,
   parcels: readonly WorldCompiledParcel[],
   entries: readonly PlannedPlacementEntry[] = [],
@@ -355,7 +356,7 @@ export const compileSettlementInfrastructure = (
   const retainingWalls = buildParcelRetainingWalls(env, parcels);
   const quays = buildQuays(env, center, graph.waterEdgePoints, plazaElev);
   const fortification = fortified
-    ? buildFortification(env, center, graph, parcels, entries, regime)
+    ? buildFortification(env, center, graph, parcels, entries, theme)
     : undefined;
   return {
     retainingWalls,

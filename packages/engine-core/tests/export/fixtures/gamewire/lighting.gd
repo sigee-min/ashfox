@@ -4,7 +4,16 @@ static func fog(host: WorldEnvironment) -> Array:
 	var env := host.environment
 	return [env.fog_enabled, env.fog_light_color, env.fog_density]
 
+static func population(check: Callable) -> void:
+	var life: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://population.json"))
+	var models := {}
+	check.call(AshfoxRuntime.AshfoxLifeModels.read(life, "res://", models), "resolved population")
+	check.call(models.size() == 3 and not models.wagon.has("bat") and models.elk.meta.clips.has("browse") and models.miner.meta.clips.has("work"), "population sidecars")
+	for invalid in [{"archetypes": ["miner"]}, {"residentModels": [], "animals": [{"species": "elk"}]}, {"residentModels": [], "vehicles": [{"kind": "utility"}]}]:
+		check.call(not AshfoxRuntime.AshfoxLifeModels.read(invalid, "res://", {}), "reject retired life record")
+
 static func run(runtime: AshfoxRuntime, data: Dictionary, check: Callable, night_world: Callable, stream_scatter: Callable) -> void:
+	population(check)
 	receivers(night_world.call(runtime, data, "modern_urban", true), check, stream_scatter)
 	var doc: Dictionary = data.manifest.duplicate(true)
 	doc.worldState.weatherPresets = [{"preset": "mist", "precipKind": "none", "fogMultiplier": 3.0}]

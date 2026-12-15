@@ -1,3 +1,4 @@
+import { testThemes } from '../support/look';
 import { ambienceSpec, INDEX_SOURCE, STD_INDEX } from '../support/defaults';
 import { collectSettlementBeds } from '../../src/compiler/world/village/ambientBeds';
 
@@ -244,7 +245,7 @@ for (const regime of ['medieval_town', 'modern_urban'] as const) {
       {
         name: 'square',
         at: [0, 0],
-        regime,
+        theme: testThemes[regime],
         radius: 40,
         safeZone: 2,
         padElevation: 5,

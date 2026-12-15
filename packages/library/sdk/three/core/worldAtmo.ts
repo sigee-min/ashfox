@@ -131,9 +131,9 @@ interface ResolvedAerialProfile {
 export function resolveAerialPerspectiveProfile(
   tuning: AtmoTuningSpec,
   stage: string,
-  profile?: 'modern_urban',
+  profile?: boolean,
 ): ResolvedAerialProfile {
-  if (profile !== 'modern_urban') {
+  if (!profile) {
     return {
       aerialNearMeters: tuning.aerialNearMeters,
       aerialMidMeters: tuning.aerialMidMeters,
@@ -1203,7 +1203,7 @@ export function createAshfoxWorldAtmosphere(
       .copy(sunColor)
       .multiplyScalar(SKY_NIGHT_SUN_SCALE + (1 - SKY_NIGHT_SUN_SCALE) * sun.daylight);
     aerial.uAerialSunColor.value.copy(u.uSunColor!.value as THREE.Color);
-    const metaProfile = meta?.worldState?.atmosphereProfile;
+    const metaProfile = meta?.worldState?.urbanStageLighting;
     const aerialProf = resolveAerialPerspectiveProfile(tuning, resolved.stage, metaProfile);
     const density =
       computeWorldFogDensity(worldSize, resolved.fogDensity, weatherMult) *
@@ -1217,7 +1217,7 @@ export function createAshfoxWorldAtmosphere(
     aerial.uAerialMistDensity.value = resolved.valleyMistDensity;
     const sceneUd = scene.userData as {
       __ashfoxStage?: string;
-      __ashfoxAtmosphereProfile?: 'modern_urban';
+      __ashfoxAtmosphereProfile?: boolean;
     };
     sceneUd.__ashfoxStage = resolved.stage;
     sceneUd.__ashfoxAtmosphereProfile = metaProfile;

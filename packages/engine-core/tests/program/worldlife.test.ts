@@ -1,4 +1,4 @@
-import { testStructureCatalog } from '../support/look';
+import { testStructureCatalog, testThemes } from '../support/look';
 import { testFixtures } from '../support/fixtures';
 import { modelFrame } from '../../src/compiler/world/modelFrame';
 import assert from 'node:assert/strict';
@@ -124,6 +124,7 @@ const testHenYard = (count: number): void => {
     pathTo: (a, b) => [a, b],
   };
   const settlement = {
+    theme: testThemes.rural,
     name: 'farm',
     at: [0, 0],
     radius: 40,

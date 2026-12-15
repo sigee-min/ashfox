@@ -40,13 +40,19 @@ export const testAtlas = (settings?: AshfoxSettingsOverride) => packSurfaceAtlas
 
 export const testTable = table;
 
-import type { TERRAIN_SURFACE_STRATA } from '../../src/export/targets/gltf/world/worldSurfaceTable';
 export const terrainTiles = records
   .filter((r) => r.file.endsWith('/world/surface/terrain.ashfox'))
   .map((r) => r.value.tiles[0]!)
-  .filter(
-    (id) => !id.startsWith('prop_') && id !== 'grass_top_tropical',
-  ) as (keyof typeof TERRAIN_SURFACE_STRATA)[];
+  .filter((id) => !id.startsWith('prop_') && id !== 'grass_top_tropical');
 export const propRoles = records
   .flatMap((r) => r.value.tiles)
   .filter((id) => id.startsWith('prop_'));
+
+export const terrainStrata = Object.fromEntries(
+  records.flatMap(({ value }) => {
+    if (!value.strata) return [];
+    const [midLayer, deepLayer = midLayer] = value.strata;
+    const topCap = value.tiles[0]!;
+    return [[topCap, { topCap, midLayer: midLayer!, deepLayer: deepLayer! }] as const];
+  }),
+);

@@ -1,3 +1,4 @@
+import { testBridgeProfiles } from '../support/look';
 import assert from 'node:assert/strict';
 import { createCivilPathQueries } from '../../src/audit/world/civilAudit';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
@@ -37,6 +38,7 @@ const cave = (
   segments,
   radius,
   profile: 'bored_tunnel',
+  section: testBridgeProfiles.cave('test.ashfox', 'bored_tunnel').value,
   lighting: 'none',
   connectRoads: true,
   entrance: segments[0]!.center,

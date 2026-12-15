@@ -45,11 +45,13 @@ const testGrammarAndProfiles = (): void => {
   );
   assert.throws(
     () =>
-      parseWorldSource(
-        `ashfox 1\nworld bad_gate {\n terrain { size = 64u; chunk_size = 64u; }\n cave c { entrance = (0,0); path = [(8,0)]; radius = 3; profile = dungeon_gate; }\n}`,
-        'bad_gate.ashfox',
+      compileTestWorld(
+        parseWorldSource(
+          `ashfox 1\nworld bad_gate {\n terrain { size = 64u; chunk_size = 64u; }\n cave c { entrance = (0,0); path = [(8,0)]; radius = 3; profile = dungeon_gate; }\n}`,
+          'bad_gate.ashfox',
+        ),
       ),
-    (err) => err instanceof WorldInputError,
+    /Unknown cave_profile record dungeon_gate/,
     'dungeon_gate profile must be retired',
   );
   const unit = parseWorldSource(CENOTE_AND_PROFILES_WORLD, 'sub_profiles.ashfox');
@@ -119,7 +121,6 @@ const testThroughTunnelOverburdenAndLod = (): void => {
     Array.from(caveLayers).some((l) => l >= 44),
     'emits stone/moss/lantern architectural details inside cave volume',
   );
-
   // Coupling 6: scatter trees excluded from portal aprons & skylight openings.
   for (const sc of prod.scatters) {
     for (const op of cave.openings) {
@@ -127,7 +128,6 @@ const testThroughTunnelOverburdenAndLod = (): void => {
       assert.ok(d >= op.radius + 1.5, `scatter ${sc.asset} placed too close (${d}m) to opening`);
     }
   }
-
   // Coupling 3 & 7: vaulted ceiling curve, _SKY_ACCESS attenuation & 2D greedy sub mesh.
   const edgeCut = collectMergedCaveAndBasementIntervals(prod, 10, 3.4, 1)[0];
   const centerCut = collectMergedCaveAndBasementIntervals(prod, 10, 0, 1)[0];
@@ -144,7 +144,6 @@ const testThroughTunnelOverburdenAndLod = (): void => {
   assert.ok(d11 < 0.7 && d11 >= 0.03, `optical attenuation decays underground: got ${d11}`);
   const farDark = computePointSkyAccess(prod, 80, 12, 80, true);
   assert.equal(farDark, 0.03, 'far subterranean clamps to 0.03');
-
   const reg = buildVoxelRegionMesh(prod, -64, -64, 64, 1);
   assert.ok(reg.terrain.indices.length > 0, 'chunk with cave emits vaulted terrain+sub mesh');
   assert.ok(
@@ -153,7 +152,6 @@ const testThroughTunnelOverburdenAndLod = (): void => {
   );
   const uniqAo = new Set(Array.from(reg.terrain.uv1 ?? []).filter((_, i) => i % 2 === 0));
   assert.ok(uniqAo.size >= 2, '3D voxel AO produces multi-level shading rather than constant cap');
-
   // Boundary-derived cave wall colliders must never block carved tunnel centerlines.
   const cColliders = [
     ...buildChunkBoxColliders(prod, -64, -64, [], []),

@@ -123,8 +123,8 @@ const verifyNpcSidecars = (
   npcs: readonly { readonly path: string; readonly bytes: Uint8Array }[],
 ): void => {
   const life = world.worldState.life;
-  const archetypes = [...new Set(life?.residents.map((resident) => resident.archetype))].sort();
-  assert.deepEqual(archetypes, life?.archetypes ?? []);
+  const archetypes = [...new Set(life?.residents.map((resident) => resident.model))].sort();
+  assert.deepEqual(archetypes, life?.residentModels ?? []);
   const paths = new Set(npcs.filter((npc) => npc.bytes.length > 0).map((npc) => npc.path));
   for (const archetype of archetypes) {
     for (const kind of ['glb', 'bat', 'batMeta'] as const) {
