@@ -1,4 +1,4 @@
-import { literal } from '../support/blocks';
+import { stateKey } from '../../src/project/structure/block';
 import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { evaluateStructure } from '../../src/compiler/structure/eval';
@@ -7,8 +7,7 @@ import { parseBlockState } from '../../src/project/structure/state';
 
 const owner = 'atelier.ashfox';
 const build = (style: 'hip' | 'spire', custom: boolean, steps = 'tread') => {
-  const material = (name: string, state: string) =>
-    custom ? `asset(${name}, "${state}")` : `"${state}"`;
+  const material = (name: string, state: string) => (custom ? `asset(${name}, ${state})` : state);
   const source = `ashfox 1 structure atelier {
     ${
       custom
@@ -20,11 +19,11 @@ const build = (style: 'hip' | 'spire', custom: boolean, steps = 'tread') => {
     }
     size = (15b, 24b, 15b);
     palette {
-      stone = "minecraft:stone_bricks";
-      leaf = ${material('irisFold', 'minecraft:oak_trapdoor[half=top,open=false]')};
-      tread = ${material('amberRise', 'minecraft:oak_stairs[half=top]')};
-      tile = ${material('frostEdge', 'minecraft:spruce_stairs')};
-      cap = ${material('pearlCap', 'minecraft:spruce_slab[type=bottom]')};
+      stone = stone_bricks;
+      leaf = ${material('irisFold', 'oak_trapdoor(half = top, open = false)')};
+      tread = ${material('amberRise', 'oak_stairs(half = top)')};
+      tile = ${material('frostEdge', 'spruce_stairs')};
+      cap = ${material('pearlCap', 'spruce_slab(type = bottom)')};
     }
     floor base {
       y = 0b; height = 5b;
@@ -51,17 +50,17 @@ for (const style of ['hip', 'spire'] as const) {
   const plain = build(style, false);
   assert.deepEqual(plain.customPlacements, []);
   const aliases = new Map([
-    ['minecraft:oak_trapdoor', 'irisFold'],
-    ['minecraft:oak_stairs', 'amberRise'],
-    ['minecraft:spruce_stairs', 'frostEdge'],
-    ['minecraft:spruce_slab', 'pearlCap'],
+    ['oak_trapdoor', 'irisFold'],
+    ['oak_stairs', 'amberRise'],
+    ['spruce_stairs', 'frostEdge'],
+    ['spruce_slab', 'pearlCap'],
   ]);
   const expected = [];
   const [width, , depth] = grid.size;
   for (let index = 0; index < plain.voxels.length; index += 1) {
     const id = plain.voxels[index]!;
     if (id < 0) continue;
-    const fallbackState = literal(plain.states[id]!);
+    const fallbackState = stateKey(plain.states[id]!);
     const { name, properties } = parseBlockState(fallbackState);
     const alias = aliases.get(name);
     if (!alias) continue;

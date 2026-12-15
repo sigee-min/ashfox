@@ -55,10 +55,10 @@ const compile = (offset: number | null, options: CompileOptions = {}): Structure
   const source = `ashfox 1 structure alcoves {
     size = (15b, 10b, 15b);
     palette {
-      ${backingMode === 'none' ? '' : 'stone = "minecraft:stone_bricks";'}
-      oak = "minecraft:oak_planks";
-      glass = "minecraft:glass_pane";
-      door = "minecraft:oak_door[facing=south,half=lower,hinge=left,open=false]";
+      ${backingMode === 'none' ? '' : 'stone = stone_bricks;'}
+      oak = oak_planks;
+      glass = glass_pane;
+      door = oak_door(facing = south, half = lower, hinge = left, open = false);
     }
     ${WALLS.map((wall) => backing(wall, backingMode)).join('\n')}
     floor f { y = 1b; height = 7b;

@@ -424,15 +424,17 @@ const readSchemaField = (state: ParseState): HookSchemaField => {
   });
 };
 
-const readSchemaMcBlock = (state: ParseState): string | undefined => {
-  take(state, 'mc_block');
+export const readMinecraftTarget = (state: ParseState, previous?: string): string => {
+  if (previous !== undefined) fail(state, 'hooks.syntax', 'Duplicate target block.');
+  take(state, '{');
+  take(state, 'minecraft');
   take(state, '=');
-  const val = readAstValue(state);
-  let out: string | undefined;
-  if (val.kind !== 'string') fail(state, 'hooks.syntax', 'Expected mc_block string literal.');
-  else out = val.value;
+  const value = take(state);
+  if (value.kind !== 'string')
+    fail(state, 'hooks.syntax', 'Expected Minecraft block state string.', value);
   take(state, ';');
-  return out;
+  take(state, '}');
+  return value.value;
 };
 
 const resolveSchemaNames = (raw: string, unitKind: HookUnitKind, unitId: string) => {
@@ -451,8 +453,10 @@ export const parseSchemaDecl = (state: ParseState, exported: boolean): void => {
   let mcBlock: string | undefined;
   while (peek(state).value !== '}' && peek(state).kind !== 'eof') {
     readHookStatement(state, () => {
-      if (peek(state).value === 'mc_block') mcBlock = readSchemaMcBlock(state);
-      else fields.push(readSchemaField(state));
+      if (peek(state).value === 'target') {
+        take(state);
+        mcBlock = readMinecraftTarget(state, mcBlock);
+      } else fields.push(readSchemaField(state));
     });
   }
   const endTok = take(state, '}');

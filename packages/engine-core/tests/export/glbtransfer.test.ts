@@ -112,7 +112,7 @@ const compileKeep = (block: string) => {
     `ashfox 1
 structure keep {
   size = (6b, 6b, 6b);
-  palette { stone = "minecraft:${block}"; }
+  palette { stone = ${block}; }
   box { from = (0b, 0b, 0b); to = (5b, 0b, 5b); block = stone; }
 }`,
     path,

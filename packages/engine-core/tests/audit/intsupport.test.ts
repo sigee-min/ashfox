@@ -38,8 +38,8 @@ const compileRooms = (left: string, right = '', facade = ''): StructureProduct =
 structure hall {
   size = (25b, 9b, 13b);
   palette {
-    oak = "minecraft:oak_planks";
-    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+    oak = oak_planks;
+    door = oak_door(facing = north, half = lower, hinge = left, open = false);
   }
   floor f { y = 0b; height = 7b; ${roomSource('left', 1, left)} ${roomSource('right', 13, right)} ${facade} }
 }`;

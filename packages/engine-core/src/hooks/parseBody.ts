@@ -17,6 +17,7 @@ import {
   fail,
   peek,
   readHookStatement,
+  readMinecraftTarget,
   readAstValue,
   readIdent,
   spanFrom,
@@ -170,10 +171,6 @@ const BODY_ATTRS: Readonly<
     requireUnit(v, s, 'rotate', ['plain', 'degree']);
     b.rotate = v.kind === 'vec3' ? v.value : Object.freeze([0, asNumber(v, s, 'rotate'), 0]);
   },
-  mc_block: (s, b, v) => {
-    if (v.kind !== 'string') fail(s, 'hooks.syntax', 'Expected mc_block string literal.');
-    else b.mcBlock = v.value;
-  },
   enclosure: (s, b, v) => {
     const text = asText(v, s, 'enclosure');
     if (!ENCLOSURE_KINDS.has(text)) {
@@ -253,10 +250,38 @@ const readAtAttr = (state: ParseState, body: HookBodyData, val: HookAstValue): v
   }
 };
 
-export const readHookBody = (
-  state: ParseState,
-  declKind: 'anchor' | 'volume' | 'cue' | 'meta' | 'zone' = 'anchor',
-): HookBodyData => {
+type BodyKind = 'anchor' | 'volume' | 'cue' | 'meta' | 'zone';
+const readBodyField = (state: ParseState, body: HookBodyData, declKind: BodyKind) => {
+  const keyTok = readIdent(state, 'property name');
+  if (keyTok.value === 'mc_block')
+    fail(state, 'hooks.syntax', 'Use target { minecraft = "..."; }.', keyTok);
+  if (keyTok.value === 'target' && peek(state).value === '{') {
+    if (declKind !== 'anchor' && declKind !== 'volume')
+      fail(state, 'hooks.syntax', 'Target requires an anchor or volume.');
+    body.mcBlock = readMinecraftTarget(state, body.mcBlock);
+    return;
+  }
+  take(state, '=');
+  const val = readAstValue(state);
+  if (keyTok.value === 'at') readAtAttr(state, body, val);
+  else if (
+    keyTok.value === 'bone' ||
+    keyTok.value === 'room' ||
+    keyTok.value === 'floor' ||
+    keyTok.value === 'surface'
+  ) {
+    body.parent = Object.freeze({ kind: keyTok.value, id: asText(val, state, keyTok.value) });
+  } else if (BODY_ATTRS[keyTok.value] && (keyTok.value !== 'target' || declKind === 'meta')) {
+    BODY_ATTRS[keyTok.value]!(state, body, val);
+  } else {
+    const semi = peek(state);
+    body.props.push(
+      Object.freeze({ name: keyTok.value, value: val, span: spanFrom(state, keyTok, semi) }),
+    );
+  }
+  take(state, ';');
+};
+export const readHookBody = (state: ParseState, declKind: BodyKind = 'anchor'): HookBodyData => {
   const defaultParent = state.parentStack.at(-1);
   const body: HookBodyData = {
     ...(defaultParent ? { parent: defaultParent } : {}),
@@ -271,31 +296,7 @@ export const readHookBody = (
   take(state, '{');
   while (peek(state).value !== '}' && peek(state).kind !== 'eof') {
     readHookStatement(state, () => {
-      const keyTok = readIdent(state, 'property name');
-      take(state, '=');
-      const val = readAstValue(state);
-      if (keyTok.value === 'at') readAtAttr(state, body, val);
-      else if (
-        keyTok.value === 'bone' ||
-        keyTok.value === 'room' ||
-        keyTok.value === 'floor' ||
-        keyTok.value === 'surface'
-      ) {
-        body.parent = Object.freeze({ kind: keyTok.value, id: asText(val, state, keyTok.value) });
-      } else if (keyTok.value === 'target' && declKind !== 'meta') {
-        const semi = peek(state);
-        body.props.push(
-          Object.freeze({ name: keyTok.value, value: val, span: spanFrom(state, keyTok, semi) }),
-        );
-      } else if (BODY_ATTRS[keyTok.value]) {
-        BODY_ATTRS[keyTok.value]!(state, body, val);
-      } else {
-        const semi = peek(state);
-        body.props.push(
-          Object.freeze({ name: keyTok.value, value: val, span: spanFrom(state, keyTok, semi) }),
-        );
-      }
-      take(state, ';');
+      readBodyField(state, body, declKind);
     });
   }
   body.end = take(state, '}');

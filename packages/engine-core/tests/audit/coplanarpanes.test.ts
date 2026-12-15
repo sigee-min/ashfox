@@ -29,7 +29,7 @@ const structureGrid = (source: string): StructureGrid => {
 
 const paneGrid = (width: number, state: string): StructureGrid =>
   structureGrid(`ashfox 1 structure panes { size = (${width}b, 3b, 3b);
-    box { from = (0b, 1b, 1b); to = (${width - 1}b, 1b, 1b); block = "minecraft:${state}"; }
+    box { from = (0b, 1b, 1b); to = (${width - 1}b, 1b, 1b); block = ${state}; }
   }`);
 
 const enclosed = (grid: StructureGrid): StructureGrid => ({
@@ -125,7 +125,7 @@ assert.ok(wallRecipes(8, 'iron_bars').every((b) => !b.tileOverride));
 const testPaneTrim = () => {
   const room = structureGrid(`ashfox 1 structure trim {
     size = (16b, 6b, 9b);
-    palette { wall = "minecraft:stone_bricks"; floor = "minecraft:oak_planks"; }
+    palette { wall = stone_bricks; floor = oak_planks; }
     floor f0 {
       y = 0b; height = 5b;
       room a {

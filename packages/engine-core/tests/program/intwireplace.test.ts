@@ -30,7 +30,7 @@ const HOST_SRC = `ashfox 1
 structure placed_host { import "std/asset/furniture/seating" as seats; import "std/asset/furniture/tables" as tables;
   import "std/asset/furniture/low_table" as low;
   size = (28b, 10b, 20b);
-  palette { grass = "minecraft:grass_block"; stone = "minecraft:stone_bricks"; oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; }
+  palette { grass = grass_block; stone = stone_bricks; oak = oak_planks; door = oak_door(facing = north, half = lower, hinge = left, open = false); }
   box { from = (0b, 0b, 0b); to = (27b, 0b, 19b); block = grass; }
   prefab wing { floor f { y = 0b; height = 7b;
     room r { from = (1b, 1b); size = (8b, 8b); kind = living; floor = oak; wall = stone; ceiling = oak; interior {
@@ -50,7 +50,7 @@ const YAW_COLLISION_SRC = `ashfox 1
 structure yaw_col {
   import "./wall_lantern.ashfox" as lamp;
   size = (11b, 8b, 11b);
-  palette {  oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; }
+  palette {  oak = oak_planks; door = oak_door(facing = north, half = lower, hinge = left, open = false); }
   floor f { y = 0b; height = 6b;
     room r { from = (0b, 0b); size = (11b, 11b); kind = living; floor = oak; wall = oak; ceiling = oak;
       interior {
@@ -186,7 +186,7 @@ const testYawCollisionAndDrapery = (): void => {
 };
 
 const testMultiRoomAndPrefabRotate = (): void => {
-  const twoRoomSrc = `ashfox 1 structure mr { import "std/asset/furniture/side_table" as desk; import "std/asset/furniture/holo_screen" as screen; size = (17b, 7b, 9b); palette { oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; } floor f { y = 0b; height = 5b; room r1 { from = (1b, 1b); size = (7b, 7b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { place scr { asset = screen; at = (4, 1, 4); facing = north; } } } room r2 { from = (9b, 1b); size = (7b, 7b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { place scr { asset = screen; at = (12, 1, 4); facing = north; } place t1 { asset=desk; at = (10, 1, 2); } place t2 { asset=desk; at = (14, 1, 2); } story tavern_meal { on = t1; } story tavern_meal { on = t2; } drapery chains { from = (160, 64, 32); to = (192, 64, 32); } drapery chains { from = (208, 64, 32); to = (240, 64, 32); } } } facade r1.south { door { at = center; width = 1b; height = 2b; block = door; } } facade r2.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
+  const twoRoomSrc = `ashfox 1 structure mr { import "std/asset/furniture/side_table" as desk; import "std/asset/furniture/holo_screen" as screen; size = (17b, 7b, 9b); palette { oak = oak_planks; door = oak_door(facing = north, half = lower, hinge = left, open = false); } floor f { y = 0b; height = 5b; room r1 { from = (1b, 1b); size = (7b, 7b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { place scr { asset = screen; at = (4, 1, 4); facing = north; } } } room r2 { from = (9b, 1b); size = (7b, 7b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { place scr { asset = screen; at = (12, 1, 4); facing = north; } place t1 { asset=desk; at = (10, 1, 2); } place t2 { asset=desk; at = (14, 1, 2); } story tavern_meal { on = t1; } story tavern_meal { on = t2; } drapery chains { from = (160, 64, 32); to = (192, 64, 32); } drapery chains { from = (208, 64, 32); to = (240, 64, 32); } } } facade r1.south { door { at = center; width = 1b; height = 2b; block = door; } } facade r2.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
   const mr = compileFurnishedRoom('mr', twoRoomSrc);
   const mrLightIds = new Set(mr.playableMeta.lights.map((l) => l.id));
   const r2Boxes = mr.grid.interiors![1]!.ir.boxes;
@@ -201,7 +201,7 @@ const testMultiRoomAndPrefabRotate = (): void => {
       mrToggles.every((id) => mrLightIds.has(id)) &&
       new Set(mrToggles).size === mrToggles.length,
   );
-  const stIntSrc = `ashfox 1 structure st_int { import "std/asset/furniture/oak_chair" as chair; size = (29b, 7b, 19b); palette { oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; } prefab wing { floor f { y = 0b; height = 5b; room r { from = (1b, 1b); size = (7b, 7b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { place c1 { asset=chair; at = (3, 1, 3); facing = north; } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } } prefab tr { floor f2 { y = 0b; height = 5b; room tr_r { from = (1b, 1b); size = (7b, 7b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { place fc { asset=chair; at = (3.25, 1, 3.25); facing = north; } } } facade tr_r.south { door { at = center; width = 1b; height = 2b; block = door; } } } } place wing { at = (15b, 0b, 15b); rotate = 180; } place tr { at = (20b, 0b, 0b); } }`;
+  const stIntSrc = `ashfox 1 structure st_int { import "std/asset/furniture/oak_chair" as chair; size = (29b, 7b, 19b); palette { oak = oak_planks; door = oak_door(facing = north, half = lower, hinge = left, open = false); } prefab wing { floor f { y = 0b; height = 5b; room r { from = (1b, 1b); size = (7b, 7b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { place c1 { asset=chair; at = (3, 1, 3); facing = north; } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } } prefab tr { floor f2 { y = 0b; height = 5b; room tr_r { from = (1b, 1b); size = (7b, 7b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { place fc { asset=chair; at = (3.25, 1, 3.25); facing = north; } } } facade tr_r.south { door { at = center; width = 1b; height = 2b; block = door; } } } } place wing { at = (15b, 0b, 15b); rotate = 180; } place tr { at = (20b, 0b, 0b); } }`;
   const stRes = compileFurnishedRoom('st_int', stIntSrc);
   const stSit = stRes.playableMeta.interiors![0]!.hooks.find((h) => h.id === 'r:c1:seat_0')!;
   const c1Pivot = stRes.grid.interiors![0]!.custom_mounts.find((m) => m.id === 'c1')!.at_16;

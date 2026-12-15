@@ -95,7 +95,7 @@ const stoveRoom = compileFurnishedRoom(
   `ashfox 1 structure kitchen {
  import "std/asset/furniture/basalt_stove" as appliance;
  size=(11b,7b,11b);
- palette { oak="minecraft:oak_planks"; }
+ palette { oak=oak_planks; }
  floor f { y=0b; height=6b; room prep { from=(0b,0b);size=(11b,11b);floor=oak;wall=oak;ceiling=oak;
  interior { place stove { asset = appliance; against = wall; } }
  } }

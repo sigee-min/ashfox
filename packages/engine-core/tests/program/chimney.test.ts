@@ -16,15 +16,15 @@ const compile = (
   width: number,
   anchor = 'corner = center;',
   style = 'gable',
-  material = 'minecraft:bricks',
+  material = 'bricks',
 ) => {
   const source = `ashfox 1
 structure opal_kiln {
   size = (7b, 16b, 7b);
   palette {
-    step = "minecraft:oak_stairs";
-    crest = "minecraft:oak_planks";
-    opal_flue = "${material}";
+    step = oak_stairs;
+    crest = oak_planks;
+    opal_flue = ${material};
   }
   roof {
     from = (0b, 3b, 0b); to = (6b, 8b, 6b);
@@ -156,7 +156,7 @@ import {
 } from '../../src/compiler/structure/mesh/lighting';
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 for (const style of ['gable', 'flat_parapet']) {
-  for (const material of ['minecraft:bricks', 'minecraft:oak_planks']) {
+  for (const material of ['bricks', 'oak_planks']) {
     const grid = compile(1, undefined, style, material);
     const top = grid.chimneyTops![0]!;
     const descriptors = grid.states.map(describeBlockState);

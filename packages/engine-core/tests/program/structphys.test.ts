@@ -1,4 +1,4 @@
-import { readPaletteState as asState } from '../../src/project/structure/block';
+import { asState } from '../support/blocks';
 import { literal as toLiteral } from '../support/blocks';
 import { testSurfaceCatalog } from '../support/look';
 import { cell } from '../support/blocks';
@@ -276,8 +276,8 @@ const compileExit = (before: string, after: string) => {
   const source = `ashfox 1 structure exit_test {
     size = (15b, 14b, 15b);
     palette {
-      oak = "minecraft:oak_planks";
-      stair = "minecraft:oak_stairs";
+      oak = oak_planks;
+      stair = oak_stairs;
     }
     floor u {
       y = 5b; height = 4b;
@@ -292,7 +292,7 @@ const compileExit = (before: string, after: string) => {
 };
 
 const setExit = (z: number, y: number, block: string) =>
-  `set { at = (6b, ${y}b, ${z}b); block = "${block}"; }`;
+  `palette { exit_${y}_${z} = ${block}; } set { at = (6b, ${y}b, ${z}b); block = exit_${y}_${z}; }`;
 
 const exitError = (reason: RegExp) => (error: unknown) =>
   error instanceof StructureInputError &&
@@ -300,22 +300,22 @@ const exitError = (reason: RegExp) => (error: unknown) =>
   reason.test(error.message);
 
 for (const z of [9, 10]) {
-  const floor = setExit(z, 5, 'minecraft:torch');
+  const floor = setExit(z, 5, 'torch');
   assert.throws(() => compileExit('', floor), exitError(/missing floor/));
-  const ladder = compileExit('', floor + setExit(z, 6, 'minecraft:ladder[facing=north]'));
+  const ladder = compileExit('', floor + setExit(z, 6, 'ladder(facing=north)'));
   assert.ok(isStandCell(ladder, ladder.states.map(describeBlockState), 6, 6, z));
   for (const y of [6, 7]) {
-    const fixture = setExit(z, y, 'minecraft:torch');
+    const fixture = setExit(z, y, 'torch');
     for (const grid of [compileExit(fixture, ''), compileExit('', fixture)]) {
       assert.ok(isStandCell(grid, grid.states.map(describeBlockState), 6, 6, z));
     }
-    const solid = setExit(z, y, 'minecraft:oak_planks');
+    const solid = setExit(z, y, 'oak_planks');
     assert.throws(() => compileExit(solid, ''), exitError(/blocked by wall/));
     assert.throws(() => compileExit('', solid), exitError(/blocked by oak_planks/));
   }
 }
 assert.throws(
-  () => compileExit('', setExit(9, 6, 'minecraft:torch') + setExit(9, 7, 'minecraft:oak_planks')),
+  () => compileExit('', setExit(9, 6, 'torch') + setExit(9, 7, 'oak_planks')),
   exitError(/blocked by oak_planks/),
 );
 

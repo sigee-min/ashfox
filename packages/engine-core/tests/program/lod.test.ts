@@ -59,10 +59,10 @@ const testStairWedgeAndWindowGlowPreservation = (): void => {
 structure stair_hall {
   size = (7b, 6b, 7b);
   palette {
-    stone = "minecraft:stone_bricks";
-    glass = "minecraft:glass_pane";
-    stair = "minecraft:oak_stairs[facing=north,half=bottom]";
-    air = "minecraft:air";
+    stone = stone_bricks;
+    glass = glass_pane;
+    stair = oak_stairs(facing = north, half = bottom);
+    air = air;
   }
   box { from = (0b, 0b, 0b); to = (6b, 4b, 6b); block = stone; }
   box { from = (1b, 1b, 1b); to = (5b, 3b, 5b); block = air; }

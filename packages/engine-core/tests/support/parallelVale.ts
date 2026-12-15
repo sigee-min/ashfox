@@ -8,11 +8,10 @@ const structureSource = (id: string, w: number, d: number, stone: string): strin
   `ashfox 1
 structure ${id} { import "std/asset/furniture/pendant" as hanging;
   size = (${w}b, 5b, ${d}b);
-  data_version = 3955;
   palette {
-    stone = "minecraft:${stone}";
-    timber = "minecraft:spruce_log";
-    glass = "minecraft:glass_pane";
+    stone = ${stone};
+    timber = spruce_log;
+    glass = glass_pane;
   }
   floor ground {
     y = 0b; height = 4b;

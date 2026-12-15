@@ -256,7 +256,7 @@ const structureFrom = (body: string) => {
 };
 const tree = structureFrom(
   'size = (26b, 9b, 26b); palette {' +
-    blocks.map((block, i) => 'b' + i + ' = "minecraft:' + block + '";').join(' ') +
+    blocks.map((block, i) => 'b' + i + ' = ' + block + ';').join(' ') +
     '} ' +
     blocks
       .map((_, i) => {
@@ -396,7 +396,7 @@ assert.throws(
   const unit = parseStructureSource(
     `ashfox 1 structure marker {
 size = (3b, 2b, 2b);
-palette { a = "minecraft:stone"; b = "minecraft:smooth_stone"; }
+palette { a = stone; b = smooth_stone; }
 box { from = (0b, 0b, 0b); to = (0b, 0b, 0b); block = a; }
 box { from = (2b, 0b, 0b); to = (2b, 0b, 0b); block = b; }
 }`,

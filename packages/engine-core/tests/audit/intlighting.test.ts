@@ -89,13 +89,13 @@ const compileRoom = (
   model: CompiledModel,
   origin: number,
   width: number,
-  fallback = 'minecraft:stone_bricks',
+  fallback = 'stone_bricks',
 ): StructureProduct => {
   const file = 'room.ashfox';
   const source = `ashfox 1 structure room_fixture {
     import "./fixture.ashfox" as ${alias};
     size = (${width}b, 7b, 7b); origin_y = ${origin}b;
-    palette { stone = "minecraft:stone_bricks"; prop = asset(${alias}, "${fallback}"); }
+    palette { stone = stone_bricks; prop = asset(${alias}, ${fallback}); }
     floor f { y = ${origin}b; height = 4b;
       room r { from = (1b, 1b); size = (21b, 5b); kind = living;
         floor = stone; ceiling = stone; wall = stone; }
@@ -145,9 +145,9 @@ const testFixtureSources = async (): Promise<void> => {
     assert.equal(dark.audit.metrics.litInteriorRatio, 0);
     assert.deepEqual(dark.playableMeta.lights, []);
     for (const [alias, model, kind, radius, fallback] of [
-      ['fixture', plain, 'soul_lantern', 7, 'minecraft:soul_lantern'],
-      ['signal', glow, 'emissive_prop', 6, 'minecraft:stone_bricks'],
-      ['wall_lantern', plain, 'lantern', 8, 'minecraft:lantern[hanging=false]'],
+      ['fixture', plain, 'soul_lantern', 7, 'soul_lantern'],
+      ['signal', glow, 'emissive_prop', 6, 'stone_bricks'],
+      ['wall_lantern', plain, 'lantern', 8, 'lantern(hanging = false)'],
     ] as const) {
       const product = compileRoom(alias, model, origin, width, fallback);
       const lights = product.playableMeta.lights;
@@ -177,7 +177,7 @@ const testFixtureSources = async (): Promise<void> => {
 };
 
 const testReachBoundaries = (): void => {
-  const product = compileRoom('desk_lamp', plain, -3, 24, 'minecraft:lantern');
+  const product = compileRoom('desk_lamp', plain, -3, 24, 'lantern');
   const { grid, lighting } = product;
   const source = product.playableMeta.lights[0]!;
   const palette = buildPaletteMeta(grid.states);
@@ -217,7 +217,7 @@ const testInteriorAndBlockLights = (): void => {
   const file = 'interior.ashfox';
   const source = `ashfox 1 structure room_fixture {
     size = (9b, 6b, 9b);
-    palette { oak = "minecraft:oak_planks"; torch = "minecraft:torch"; }
+    palette { oak = oak_planks; torch = torch; }
     floor ground {
       y = 0b; height = 4b;
       room main {

@@ -13,16 +13,13 @@ import type {
   StructureSourceUnit,
 } from '../../project/structure/contract';
 import {
+  StructureInputError,
   ROOM_MATERIALS,
   OPENING_MATERIALS,
   OPTIONAL_ROOF_MATERIALS,
 } from '../../project/structure/contract';
 import { failAst } from '../../project/structure/grammar';
-import {
-  formatBlockState,
-  minecraftStateError,
-  parseBlockState,
-} from '../../project/structure/state';
+import type { BlockState } from '../../project/structure/block';
 import { ROOF_STYLES } from '../../project/structure/featureInterior';
 
 type Fields = Readonly<Record<string, StructureParamValue>>;
@@ -100,6 +97,7 @@ const lowerCrossStructureDesigns = (
 };
 
 interface Scope {
+  readonly block: (state: BlockState) => BlockState;
   readonly file: string;
   readonly lookup: (ref: StructureDesignRef, expected?: string) => StructureParamValue;
 }
@@ -108,12 +106,29 @@ const createScope = (
   file: string,
   unit: StructureSourceUnit,
   designs: DesignMap,
+  units: ReadonlyMap<string, StructureSourceUnit>,
   relative: Relative,
   mark: MarkImport,
 ): Scope => {
   const imports = new Map(unit.imports.map(({ alias, path }) => [alias, path]));
   return {
     file,
+    block(state) {
+      const [alias, id, extra] = state.block.split('.');
+      if (!id) return state;
+      const spec = imports.get(alias!);
+      const record = spec && units.get(relative(file, spec))?.records?.[id];
+      if (extra || !record || record.schema !== 'block')
+        throw new StructureInputError({
+          code: 'structure.syntax',
+          file,
+          span: unit.imports.find((i) => i.alias === alias)?.pathSpan,
+          expected: 'imported block',
+          actual: state.block,
+        });
+      mark(file, alias!);
+      return { ...state, block: record.value.palette_key ?? id };
+    },
     lookup(ref, expected = 'known design field') {
       const { alias, design, field, span } = ref;
       const spec = imports.get(alias);
@@ -132,14 +147,6 @@ const resolveMaterial = (scope: Scope, key: string, entry: string | StructureDes
   if (typeof value !== 'string')
     return failAst(scope.file, entry.span, `material for ${key}`, String(value));
   return value;
-};
-
-const resolvePaletteState = (scope: Scope, key: string, entry: StructureDesignRef): string => {
-  const value = resolveMaterial(scope, key, entry);
-  if (minecraftStateError(value) !== null) {
-    return failAst(scope.file, entry.span, `minecraft block state for ${key}`, String(value));
-  }
-  return formatBlockState(parseBlockState(value));
 };
 
 const resolveMaterials = <K extends string, T extends MaterialFields<K, StructureDesignRef>>(
@@ -162,11 +169,18 @@ const resolvePalette = (
 ): ResolvedStructureUnit['palette'] => {
   const out: Record<string, StructurePaletteEntry> = {};
   for (const [key, entry] of Object.entries(unit.palette)) {
-    if (entry.kind !== 'design-ref') {
-      out[key] = entry;
-      continue;
-    }
-    out[key] = { kind: 'block', state: resolvePaletteState(scope, `palette "${key}"`, entry) };
+    if (entry.kind === 'design-ref') {
+      const block = resolveMaterial(scope, key, entry);
+      if (!/^[a-z][a-z0-9_]*$/u.test(block))
+        return failAst(scope.file, entry.span, 'block reference', block);
+      out[key] = { kind: 'block', state: { block } };
+    } else if (entry.kind === 'mix')
+      out[key] = {
+        kind: 'mix',
+        entries: entry.entries.map(({ state, weight }) => ({ state: scope.block(state), weight })),
+      };
+    else if (entry.kind === 'asset') out[key] = { ...entry, fallback: scope.block(entry.fallback) };
+    else out[key] = { kind: 'block', state: scope.block(entry.state) };
   }
   return out;
 };
@@ -244,7 +258,7 @@ export const resolveStructureUnitDesigns = (
   const designs = lowerCrossStructureDesigns(units, relative, mark);
   const next = new Map<string, ResolvedStructureUnit>();
   for (const [file, unit] of units) {
-    next.set(file, resolveUnit(unit, createScope(file, unit, designs, relative, mark)));
+    next.set(file, resolveUnit(unit, createScope(file, unit, designs, units, relative, mark)));
   }
   return { units: next, designs, usedImports };
 };

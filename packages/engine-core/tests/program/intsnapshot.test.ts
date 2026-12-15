@@ -59,8 +59,8 @@ const rotatedHouse = (
   import "std/asset/furniture/nightstand" as side; import "std/asset/furniture/storage" as cupboards; import "std/asset/furniture/beds" as beds; import "std/asset/furniture/rug" as carpet;
   seed = 9; size = (19b, 14b, 19b);
   palette {
-    oak = "minecraft:oak_planks"; stair = "minecraft:oak_stairs"; glass = "minecraft:glass_pane";
-    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+    oak = oak_planks; stair = oak_stairs; glass = glass_pane;
+    door = oak_door(facing = north, half = lower, hinge = left, open = false);
   }
   prefab wing {
     floor g { y = 0b; height = 5b;

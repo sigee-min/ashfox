@@ -72,7 +72,7 @@ const testTrimProfilesAcrossGenres = (): void => {
   assert.equal(custom.mullionTile, 'polished_andesite');
 
   const { grid } = compileOne(
-    'ashfox 1 structure fallback { size = (4b,4b,4b); box { from = (0b,0b,0b); to = (1b,1b,1b); block = "minecraft:stone"; } }',
+    'ashfox 1 structure fallback { size = (4b,4b,4b); box { from = (0b,0b,0b); to = (1b,1b,1b); block = stone; } }',
   );
   for (const block of [
     'cyan_concrete',
@@ -103,10 +103,10 @@ structure ${id} { import "std/asset/furniture/pendant" as hanging;
   seed = 17;
   size = (11b, 9b, 11b);
   palette {
-    wall = "${wall}";
-    floor = "minecraft:smooth_stone";
-    glass = "minecraft:glass";
-    door = "${door}";
+    wall = ${wall};
+    floor = smooth_stone;
+    glass = glass;
+    door = ${door};
   }
   floor f0 {
     y = 0b; height = 5b;
@@ -197,8 +197,8 @@ const testDnaTrimEmissionInCompiledStructures = (): void => {
     makeGenreRoomSource(
       'sci_trim',
       'scifi',
-      'minecraft:light_gray_concrete',
-      'minecraft:iron_door[facing=north,half=lower,hinge=left,open=false]',
+      'light_gray_concrete',
+      'iron_door(facing=north,half=lower,hinge=left,open=false)',
     ),
     'sci.ashfox',
   );
@@ -217,8 +217,8 @@ const testDnaTrimEmissionInCompiledStructures = (): void => {
     makeGenreRoomSource(
       'mod_trim',
       'modern',
-      'minecraft:smooth_quartz',
-      'minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]',
+      'smooth_quartz',
+      'oak_door(facing=north,half=lower,hinge=left,open=false)',
     ),
     'mod.ashfox',
   );
@@ -238,8 +238,8 @@ const testDnaTrimEmissionInCompiledStructures = (): void => {
     makeGenreRoomSource(
       'ovr_trim',
       'modern',
-      'minecraft:smooth_quartz',
-      'minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]',
+      'smooth_quartz',
+      'oak_door(facing=north,half=lower,hinge=left,open=false)',
       'architecture { trim_tile = "polished_andesite"; }',
     ),
     'ovr.ashfox',
@@ -250,8 +250,8 @@ const testDnaTrimEmissionInCompiledStructures = (): void => {
     makeGenreRoomSource(
       'dun_trim',
       'gothic',
-      'minecraft:deepslate_bricks',
-      'minecraft:iron_door[facing=north,half=lower,hinge=left,open=false]',
+      'deepslate_bricks',
+      'iron_door(facing=north,half=lower,hinge=left,open=false)',
     ),
     'dun.ashfox',
   );
@@ -261,8 +261,8 @@ const testDnaTrimEmissionInCompiledStructures = (): void => {
     makeGenreRoomSource(
       'ind_trim',
       'industrial',
-      'minecraft:bricks',
-      'minecraft:iron_door[facing=north,half=lower,hinge=left,open=false]',
+      'bricks',
+      'iron_door(facing=north,half=lower,hinge=left,open=false)',
     ),
     'ind.ashfox',
   );
@@ -279,13 +279,13 @@ structure ${id} { import "std/asset/furniture/pendant" as hanging;
   seed = 33;
   size = (13b, 12b, 13b);
   palette {
-    wall = "minecraft:light_gray_concrete";
-    rib = "minecraft:gray_concrete";
-    deck = "minecraft:black_concrete";
-    ridge = "minecraft:smooth_quartz_slab[type=bottom]";
-    ${omitStair ? '' : 'stair = "minecraft:polished_deepslate_stairs";'}
-    door = "minecraft:iron_door[facing=north,half=lower,hinge=left,open=false]";
-    glass = "minecraft:glass_pane";
+    wall = light_gray_concrete;
+    rib = gray_concrete;
+    deck = black_concrete;
+    ridge = smooth_quartz_slab(type = bottom);
+    ${omitStair ? '' : 'stair = polished_deepslate_stairs;'}
+    door = iron_door(facing = north, half = lower, hinge = left, open = false);
+    glass = glass_pane;
   }
   floor f0 {
     y = 0b; height = 5b;

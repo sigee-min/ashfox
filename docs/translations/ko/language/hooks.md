@@ -1,6 +1,6 @@
 # 훅과 스키마
 
-Ashfox 에셋은 `model`, `structure`, `sprite`, `sound` 단위 전반에 걸쳐 도메인 중립적인 훅(`schema`, `anchor`, `volume`, `cue`, `meta`, `zone`, `mc_block`)으로 게임플레이 의미론을 공유합니다.
+Ashfox 에셋은 `model`, `structure`, `sprite`, `sound` 단위 전반에 걸쳐 도메인 중립적인 훅(`schema`, `anchor`, `volume`, `cue`, `meta`, `zone`, `target`)으로 게임플레이 의미론을 공유합니다.
 
 ## 설계 규칙
 
@@ -18,7 +18,7 @@ module gameplay_rules {
     field chance : float(0..1) = 0.65;
     field table : string;
     field prefab? : asset;
-    mc_block = "minecraft:chest[facing=${facing}]";
+    target { minecraft = "minecraft:chest[facing=${facing}]"; }
   }
 
   export schema StormShelter : volume {
@@ -53,7 +53,7 @@ module gameplay_rules {
 - **`cue <id> : <schema> { ... }`**: `clip = <name>;`과 `at = <time>` 또는 `at = <from>..<to>`로 지정하는 타임라인 마커/구간입니다.
 - **`meta <id> : <schema> { ... }`**: `target = <asset|sound>;` 또는 전역 속성에 바인딩되는 타입화된 메타데이터입니다.
 - **`zone <id> [: std.courtyard] { ... }`**: `enclosure = enclosed|semi_open|open;`을 가지는 구조물 동선/공간 구역입니다.
-- **`mc_block <anchor_id> = "<blockstate>";`**: Minecraft `.nbt` 변환 시 특정 구조물 앵커에 대해 스키마의 `mc_block` 템플릿을 재정의합니다.
+- **`target <anchor_id> { minecraft = "<blockstate>"; }`**: Minecraft `.nbt` 변환 시 특정 구조물 앵커에 대해 스키마의 `target` 템플릿을 재정의합니다.
 
 ## 독립 실행 가능한 구조물 훅 예제
 

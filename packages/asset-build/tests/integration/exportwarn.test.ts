@@ -79,8 +79,8 @@ model crate {
 
 const HUT_SOURCE = `ashfox 1
 structure hut {
-  density = 2; seed = 1; size = (3b, 2b, 3b); data_version = 3955;
-  palette { stone = "minecraft:stone"; }
+  density = 2; seed = 1; size = (3b, 2b, 3b);
+  palette { stone = stone; }
   box { from = (0b, 0b, 0b); to = (2b, 0b, 2b); block = stone; }
   anchor entry : std.entry { at = (1b, 1b, 1b); facing = south; }
 }`;

@@ -23,7 +23,7 @@ module game_world {
     field respawn : second = 120s;
     field table : string;
     field prefab? : asset;
-    mc_block = "minecraft:chest[facing=\${facing}]";
+    target { minecraft = "minecraft:chest[facing=\${facing}]"; }
   }
   export schema StormShelter : volume {
     field shield_ratio : float(0..1) = 1.0;
@@ -90,7 +90,7 @@ structure tavern {
     shape = rect;
     pool = "yard";
   }
-  mc_block attic_loot = "minecraft:trapped_chest[facing=south]";
+  target attic_loot { minecraft = "minecraft:trapped_chest[facing=south]"; }
 }`;
 
 const parsedTavern = parseHooksSource(tavernSource, 'structures/tavern.ashfox', {
@@ -120,7 +120,7 @@ assert.deepEqual(tavernVal.document.volumes[0]?.max, [10, 4, 8]);
 assert.equal(tavernVal.document.zones[0]?.enclosure.kind, 'semi_open');
 assert.equal(tavernVal.document.zones[0]?.enclosure.enclosed, false);
 
-// Schema mc_block template interpolation (`${facing}`) when not overridden.
+// Schema target template interpolation (`${facing}`) when not overridden.
 const tplSource = `ashfox 1
 structure camp {
   import "../modules/game_world.ashfox" as game;
@@ -235,7 +235,7 @@ assert.equal(mixedVal.document.meta[0]?.props.alert_level, 'high');
 // Inline schema detection + legacy header rejection.
 const hostSource = `ashfox 1
 structure hut {
-  palette { stone = "minecraft:stone"; }
+  palette { stone = stone; }
   schema LocalOnly : anchor { field tag : string; }
   anchor door : std.entry { at = (1b, 0b, 0b); facing = north; width = 2; }
 }`;
@@ -317,7 +317,7 @@ structure bad_struct {
   anchor bad_enum : game.LootSpawn { tier = "epic"; table = "t"; }
   volume bad_vol : game.StormShelter { from = (5b, 0b, 0b); to = (1b, 2b, 2b); }
   cue bad_cue : game.MeleeHitbox { at = 0.1s; from = 0.2s; to = 0.1s; frame = 1.5; sfx = "hit"; }
-  mc_block missing_target = "BAD_STATE";
+  target missing_target { minecraft = "BAD_STATE"; }
 }`;
 const badParsed = parseHooksSource(badSource, 'bad.ashfox');
 assert.equal(badParsed.ok, true, JSON.stringify(badParsed.diagnostics));

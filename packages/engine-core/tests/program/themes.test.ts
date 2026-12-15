@@ -110,9 +110,9 @@ structure keep {
   density = 1; seed = 7; size = (9b, 9b, 9b);
   params { arch_trim = theme.ThemeArch.trim_profile; }
   palette {
-    wall = "minecraft:deepslate_bricks";
-    stair = "minecraft:deepslate_brick_stairs[facing=north,half=bottom]";
-    ridge = "minecraft:deepslate_brick_slab[type=bottom]";
+    wall = deepslate_bricks;
+    stair = deepslate_brick_stairs(facing = north, half = bottom);
+    ridge = deepslate_brick_slab(type = bottom);
   }
   box { from = (1b, 0b, 1b); to = (7b, 4b, 7b); block = wall; }
   roof { style = theme.ThemeArch.roof_style; axis = z; from = (1b, 5b, 1b); to = (7b, 7b, 7b); stair = stair; ridge = ridge; }
@@ -234,9 +234,9 @@ structure child_tower {
   import "std/core/theme/medieval_kingdom" as theme;
   density = 1; seed = 3; size = (5b, 7b, 5b);
   palette {
-    wall = "minecraft:cobblestone";
-    stair = "minecraft:cobblestone_stairs[facing=north,half=bottom]";
-    ridge = "minecraft:cobblestone_slab[type=bottom]";
+    wall = cobblestone;
+    stair = cobblestone_stairs(facing = north, half = bottom);
+    ridge = cobblestone_slab(type = bottom);
   }
   box { from = (0b, 0b, 0b); to = (4b, 3b, 4b); block = wall; }
   roof { style = theme.ThemeArch.roof_style; axis = z; from = (0b, 4b, 0b); to = (4b, 6b, 4b); stair = stair; ridge = ridge; }
@@ -249,9 +249,9 @@ structure prefab_keep {
   import "std/core/theme/medieval_kingdom" as theme;
   density = 1; seed = 4; size = (9b, 9b, 9b);
   palette {
-    wall = "minecraft:deepslate_bricks";
-    stair = "minecraft:deepslate_brick_stairs[facing=north,half=bottom]";
-    ridge = "minecraft:deepslate_brick_slab[type=bottom]";
+    wall = deepslate_bricks;
+    stair = deepslate_brick_stairs(facing = north, half = bottom);
+    ridge = deepslate_brick_slab(type = bottom);
   }
   prefab hall_roof {
     box { from = (1b, 0b, 1b); to = (7b, 4b, 7b); block = wall; }
@@ -463,7 +463,7 @@ const badRoofCfg = edgeCfg.replace(
 const badRoofSrc = `ashfox 1
 structure bad_roof {
   density = 1; seed = 1; size = (5b, 7b, 5b);
-  palette { wall = "minecraft:cobblestone"; stair = "minecraft:cobblestone_stairs[facing=north,half=bottom]"; ridge = "minecraft:cobblestone_slab[type=bottom]"; }
+  palette { wall = cobblestone; stair = cobblestone_stairs(facing = north, half = bottom); ridge = cobblestone_slab(type = bottom); }
   box { from = (0b, 0b, 0b); to = (4b, 3b, 4b); block = wall; }
   roof { style = typo.ThemeArch.roof_style; axis = z; from = (0b, 4b, 0b); to = (4b, 6b, 4b); stair = stair; ridge = ridge; }
 }`;

@@ -102,7 +102,7 @@ export function chimneyFixture(slab: boolean) {
   return compileOne(`ashfox 1
 structure flue {
   density = 2; seed = 1; size = (3b, 7b, 3b);
-  palette { brick = "minecraft:bricks"; ${slab ? 'cap = "minecraft:oak_slab[type=bottom]";' : ''} }
+  palette { brick = bricks; ${slab ? 'cap = oak_slab(type = bottom);' : ''} }
   box { from = (1b, 0b, 1b); to = (1b, 3b, 1b); block = brick; }
   ${slab ? 'set { at = (1b, 4b, 1b); block = cap; }' : ''}
 }`);

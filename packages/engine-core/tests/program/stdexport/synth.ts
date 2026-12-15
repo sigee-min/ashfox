@@ -241,7 +241,7 @@ const motionEntry = (modules: Modules, decl: StdExport, name: string): string =>
 };
 
 const prefabEntry = (decl: StdExport, name: string): string =>
-  `ashfox 1\nstructure ${name} {\n  import "${decl.spec}" as k;\n  density = 1; seed = 1; size = (48b, 40b, 48b);\n  palette { floor = "minecraft:stone"; }\n  box { from = (0b, 0b, 0b); to = (47b, 0b, 47b); block = floor; }\n  place k.${decl.name} { at = (8b, 1b, 8b); rotate = 0; }\n}`;
+  `ashfox 1\nstructure ${name} {\n  import "${decl.spec}" as k;\n  density = 1; seed = 1; size = (48b, 40b, 48b);\n  palette { floor = stone; }\n  box { from = (0b, 0b, 0b); to = (47b, 0b, 47b); block = floor; }\n  place k.${decl.name} { at = (8b, 1b, 8b); rotate = 0; }\n}`;
 
 const recipeEntry = (decl: StdExport, name: string): string =>
   `ashfox 1\nvfx ${name} {\n  import "${decl.spec}" as k;\n  use k.${decl.name};\n}`;

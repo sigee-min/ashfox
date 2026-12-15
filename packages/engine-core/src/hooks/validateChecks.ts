@@ -293,7 +293,7 @@ const validateSchemaDecl = (ctx: ValidationContext, schema: HookSchemaDecl): voi
     pushDiag(
       ctx,
       'hooks.invalid-mc-block',
-      `Invalid schema mc_block template "${schema.mcBlock}".`,
+      `Invalid schema Minecraft template "${schema.mcBlock}".`,
       schema.span,
       schema.mcBlock,
     );

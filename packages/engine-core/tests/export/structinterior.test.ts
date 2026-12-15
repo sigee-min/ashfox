@@ -48,17 +48,17 @@ const testOrthogonalShellAndLosslessInteriorSplit = async (): Promise<void> => {
 structure cozy_hall {
   size = (9b, 6b, 9b);
   palette {
-    wall = "minecraft:stone_bricks";
-    floor = "minecraft:oak_planks";
-    door = "minecraft:iron_door[facing=south,half=lower,hinge=left,open=false]";
-    shutter = "minecraft:spruce_trapdoor[facing=south,half=bottom,open=true]";
-    bed = "minecraft:red_bed[facing=north,part=foot]";
-    chest = "minecraft:chest[facing=south]";
-    furnace = "minecraft:furnace[facing=south,lit=true]";
-    anvil = "minecraft:anvil[facing=east]";
-    torch = "minecraft:torch";
-    carpet = "minecraft:red_carpet";
-    bookshelf = "minecraft:bookshelf";
+    wall = stone_bricks;
+    floor = oak_planks;
+    door = iron_door(facing = south, half = lower, hinge = left, open = false);
+    shutter = spruce_trapdoor(facing = south, half = bottom, open = true);
+    bed = red_bed(facing = north, part = foot);
+    chest = chest(facing = south);
+    furnace = furnace(facing = south, lit = true);
+    anvil = anvil(facing = east);
+    torch = torch;
+    carpet = red_carpet;
+    bookshelf = bookshelf;
   }
   box { from = (0b, 0b, 0b); to = (8b, 0b, 8b); block = floor; }
   box { from = (0b, 1b, 0b); to = (8b, 4b, 0b); block = wall; }

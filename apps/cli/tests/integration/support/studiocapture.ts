@@ -10,8 +10,8 @@ import { prepare, sealObservation } from '../../../src/observe/prepare';
 
 const stonePad = `ashfox 1
 structure stone_pad {
- size = (5b, 3b, 5b); data_version = 3955;
- palette { stone = "minecraft:stone_bricks"; }
+ size = (5b, 3b, 5b);
+ palette { stone = stone_bricks; }
  box { from = (0b, 0b, 0b); to = (4b, 0b, 4b); block = stone; }
  box { from = (1b, 1b, 1b); to = (2b, 2b, 2b); block = stone; }
 }`;

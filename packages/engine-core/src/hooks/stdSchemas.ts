@@ -69,7 +69,6 @@ export const STD_ENTRY_SCHEMA = stdSchema(
     field('facing', FACING_TYPE, true),
     field('wall', FACING_TYPE, true),
     field('width', { kind: 'int', min: 1, max: 16 }, true, numVal(1)),
-    field('mc_block', { kind: 'string' }, true),
   ],
 );
 
@@ -83,7 +82,6 @@ export const STD_ROAD_SCHEMA = stdSchema(
     field('wall', FACING_TYPE, true),
     field('width', { kind: 'int', min: 1, max: 16 }, true, numVal(3)),
     field('surface', { kind: 'string' }, true, strVal('cobblestone')),
-    field('mc_block', { kind: 'string' }, true),
   ],
 );
 
@@ -96,7 +94,6 @@ export const STD_WALL_JOIN_SCHEMA = stdSchema(
     field('facing', FACING_TYPE, true),
     field('wall', FACING_TYPE, true),
     field('flush', { kind: 'bool' }, true, boolVal(true)),
-    field('mc_block', { kind: 'string' }, true),
   ],
 );
 
@@ -113,7 +110,6 @@ export const STD_COURTYARD_SCHEMA = stdSchema(
       enumVal('open'),
     ),
     field('surface', { kind: 'string' }, true, strVal('stone')),
-    field('mc_block', { kind: 'string' }, true),
   ],
 );
 
@@ -133,7 +129,6 @@ export const STD_SIT_SCHEMA = stdSchema(
     field('height_offset', { kind: 'float', min: -2, max: 4 }, true, numVal(0.5)),
     field('allow_player', { kind: 'bool' }, true, boolVal(true)),
     field('prop_id', { kind: 'string' }, true),
-    field('mc_block', { kind: 'string' }, true),
   ],
 );
 
@@ -153,7 +148,6 @@ export const STD_DOOR_HINGE_SCHEMA = stdSchema(
     field('connects_a', { kind: 'string' }, true),
     field('connects_b', { kind: 'string' }, true),
     field('locked', { kind: 'bool' }, true, boolVal(false)),
-    field('mc_block', { kind: 'string' }, true),
   ],
 );
 
@@ -172,7 +166,6 @@ export const STD_DOOR_SLIDE_SCHEMA = stdSchema(
     field('connects_a', { kind: 'string' }, true),
     field('connects_b', { kind: 'string' }, true),
     field('locked', { kind: 'bool' }, true, boolVal(false)),
-    field('mc_block', { kind: 'string' }, true),
   ],
 );
 
@@ -186,14 +179,13 @@ export const STD_TOGGLE_LIGHT_SCHEMA = stdSchema(
     field('radius', { kind: 'float', min: 0 }, true),
     field('emission', { kind: 'union', values: interiorKinds.emission }, true),
     field('light_id', { kind: 'string' }, true),
-    field('mc_block', { kind: 'string' }, true),
   ],
 );
 
 export const STD_STATION_SCHEMA = stdSchema(
   'station',
   ['anchor'],
-  [field('station_kind', { kind: 'string' }, false), field('mc_block', { kind: 'string' }, true)],
+  [field('station_kind', { kind: 'string' }, false)],
 );
 
 export const STD_HITBOX_SCHEMA = stdSchema(

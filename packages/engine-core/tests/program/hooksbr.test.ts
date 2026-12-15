@@ -34,7 +34,7 @@ module br_rules {
     field tier : enum(common, rare, epic) = common;
     field chance : float(0..1) = 0.65;
     field table : string;
-    mc_block = "minecraft:chest[facing=\${facing}]";
+    target { minecraft = "minecraft:chest[facing=\${facing}]"; }
   }
   export schema StormShelter : volume {
     field shield_ratio : float(0..1) = 1.0;
@@ -118,10 +118,10 @@ structure outpost {
   import "../module/br_rules.ashfox" as br;
   density = 2; seed = 77; size = (11b, 8b, 11b);
   palette {
-    stone = "minecraft:stone_bricks";
-    plank = "minecraft:oak_planks";
-    timber = "minecraft:spruce_log[axis=y]";
-    door = "minecraft:oak_door[facing=south,half=lower,hinge=left,open=false]";
+    stone = stone_bricks;
+    plank = oak_planks;
+    timber = spruce_log(axis = y);
+    door = oak_door(facing = south, half = lower, hinge = left, open = false);
   }
   floor ground {
     y = 0b; height = 5b;
@@ -135,7 +135,7 @@ structure outpost {
     anchor entry_door : std.entry { at = (5b, 1b, 7b); facing = south; width = 1; room = br_bunker; }
   }
   zone courtyard_zone : std.courtyard { from = (1b, 0b, 8b); to = (9b, 4b, 10b); enclosure = semi_open; shape = rect; pool = "yard"; }
-  mc_block vault_chest = "minecraft:trapped_chest[facing=south]";
+  target vault_chest { minecraft = "minecraft:trapped_chest[facing=south]"; }
 }
 `;
 
@@ -315,7 +315,7 @@ const main = async (): Promise<void> => {
   assert.equal(spriteProd.hooks?.anchors[0]?.space, '2d');
   assert.equal(soundProd.hooks?.meta[0]?.props.radius, 28);
 
-  // 2. Structure NBT reflects mc_block override & std.entry jigsaw; free-form room kind allowed.
+  // 2. Structure NBT reflects target override & std.entry jigsaw; free-form room kind allowed.
   assert.equal(structProd.structure.grid.rooms[0]?.kind, 'br_bunker');
   assert.equal(structProd.structure.grid.sockets[0]?.schema, 'std.entry');
   assert.equal(structProd.structure.hooks?.anchors.length, 2);
@@ -433,9 +433,9 @@ const main = async (): Promise<void> => {
     exports: [],
   });
   const srcA =
-    'ashfox 1\nstructure a {\n  size = (5b, 4b, 5b);\n  palette { cobble = "minecraft:cobblestone"; stone = "minecraft:stone_bricks"; plank = "minecraft:oak_planks"; }\n  box { from = (0b, 0b, 0b); to = (4b, 0b, 4b); block = cobble; }\n  set { at = (1b, 1b, 1b); block = stone; }\n  set { at = (2b, 1b, 1b); block = plank; }\n}';
+    'ashfox 1\nstructure a {\n  size = (5b, 4b, 5b);\n  palette { cobble = cobblestone; stone = stone_bricks; plank = oak_planks; }\n  box { from = (0b, 0b, 0b); to = (4b, 0b, 4b); block = cobble; }\n  set { at = (1b, 1b, 1b); block = stone; }\n  set { at = (2b, 1b, 1b); block = plank; }\n}';
   const srcB =
-    'ashfox 1\nstructure b {\n  size = (5b, 4b, 5b);\n  palette { plank = "minecraft:oak_planks"; cobble = "minecraft:cobblestone"; stone = "minecraft:stone_bricks"; }\n  box { from = (0b, 0b, 0b); to = (4b, 0b, 4b); block = cobble; }\n  set { at = (1b, 1b, 1b); block = stone; }\n  set { at = (2b, 1b, 1b); block = plank; }\n}';
+    'ashfox 1\nstructure b {\n  size = (5b, 4b, 5b);\n  palette { plank = oak_planks; cobble = cobblestone; stone = stone_bricks; }\n  box { from = (0b, 0b, 0b); to = (4b, 0b, 4b); block = cobble; }\n  set { at = (1b, 1b, 1b); block = stone; }\n  set { at = (2b, 1b, 1b); block = plank; }\n}';
   const dupRes = compileDirectoryWorkspace(dupWs, [
     { path: 'assets/structures/a.ashfox', source: srcA },
     { path: 'assets/structures/b.ashfox', source: srcB },

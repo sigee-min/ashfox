@@ -15,7 +15,6 @@ import type {
   AshfoxImportStmt,
   SourceImport,
   AshfoxNumberExpr,
-  AshfoxStatement,
   AshfoxTopDecl,
   AshfoxTopKind,
   AshfoxUnit,
@@ -30,12 +29,8 @@ export const HOOK_PASS_KINDS: ReadonlySet<string> = new Set([
   'cue',
   'meta',
   'zone',
-  'mc_block',
+  'target',
 ]);
-
-/** Returns true when a bare statement is a hook pass-through `mc_block` directive. */
-export const isHookPassBare = (stmt: AshfoxStatement): boolean =>
-  stmt.kind === 'bare' && stmt.stmtKind === 'mc_block';
 
 interface SyntaxIssueDetail {
   readonly details?: DiagnosticDetails;

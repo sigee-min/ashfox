@@ -63,7 +63,7 @@ structure hall {
   traits { tags = [hall]; }
   size = (5b, 4b, 7b);
   export design alternate {}
-  palette { post = asset(quill_47, "minecraft:stone"); }
+  palette { post = asset(quill_47, stone); }
   set { at = (1b, 1b, 5b); block = post; facing = north; }
 }`;
     sources.set(path, { path, source });

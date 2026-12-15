@@ -9,7 +9,7 @@
 
 | 단위                 | 역할                               | 허용 선언                                                                                                                                                                                                                     |
 | -------------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `structure id { … }` | 빌드 가능한 건축물 진입점          | `import`, `traits`, `density`, `seed`, `size`, `origin_y`, `data_version`, `params`, `outputs`, `preview`, `palette`, `prefab`, `floor`, `staircase`, `roof`, `weathering`, `anchor`, `volume`, `zone`, `mc_block`, 복셀 연산 |
+| `structure id { … }` | 빌드 가능한 건축물 진입점          | `import`, `traits`, `density`, `seed`, `size`, `origin_y`, `params`, `outputs`, `preview`, `palette`, `prefab`, `floor`, `staircase`, `roof`, `weathering`, `anchor`, `volume`, `zone`, `target`, 복셀 연산 |
 | `module id { … }`    | 공용 프리팹·스키마·가구 라이브러리 | `import`, `palette`, `export schema`, `export prefab`, `prefab`                                                                                                                                                               |
 
 - 필요하면 구조물마다 [배치 특성](model.md#placement-traits)을 한 번 선언합니다.
@@ -17,7 +17,7 @@
 - `density = 1 | 2;`: 절차적 멀티타일 텍스처 해상도(`1`이면 `16px`, `2`이면 `32px`, 기본값 `2`).
 - `seed = 101;`: `mix(...)` 팔레트, 풍화, 표면 입자에 쓰이는 결정론적 PRNG 시드.
 - `size = (9b, 13b, 9b);`: 정수 복셀 크기(`1b..96b`, 전체 부피 `<= 131072`).
-- `data_version = 3955;`: `.nbt`에 기록할 Minecraft Java DataVersion입니다(기본값 `3955`, Minecraft 1.21). 구조물마다 한 번만 선언할 수 있습니다.
+- `outputs { java_structure data_version = 3955; }`: `.nbt`에 기록할 Minecraft Java DataVersion입니다(기본값 `3955`, Minecraft 1.21). 구조물마다 한 번만 선언할 수 있습니다.
 - `origin_y = -2;`: 지면 아래 그리드 바닥을 정하는 정수 `-96b..0b`. 작성 좌표 `y = origin_y`가 그리드 바닥이 되므로 묻힌 뿌리와 지하실은 `y = 0` 아래에 놓입니다(음수 `y` 층은 바닥을 더 낮춥니다).
 - `params { w = 13; half = floor(w / 2); }`: 스칼라 식과 `(x, z)` / `(x, y, z)` 좌표에서 쓰는 매개변수와 수학 함수(`floor`, `ceil`, `round`, `min`, `max`, `abs`, `clamp`).
 - 좌표 `(x, y, z)`는 `0`부터 시작하는 복셀 격자이며 `+y`가 위쪽, `-z`가 북쪽(`forward = north`)입니다.
@@ -28,9 +28,9 @@
 
 ### 나무 구조물
 
-`traits { tags = [tree]; }`는 순수 복셀 블록 구조물 나무입니다. 나무는 건물 프로필 대신 `tree` 감사 프로필을 쓰므로 빈 벽·박공, 외피, 실내, 방수, 파사드 검사는 실행하지 않습니다. 하드 게이트는 `visible_geometry`, `tree_grounded`(`origin_y`로 뿌리를 아래에 묻어도 작성 좌표 지면 `y = 0`에 닿는 수피), `tree_trunk_mass`, `tree_canopy`(`deadwood_log`만 쓴 고사목만 잎 없이 허용), `tree_species_states`(수종 수피 원목, 수종 잎, `minecraft:vine`만 허용), `tree_connected`(복셀의 `>= 95%`가 작성 좌표 `y = 0`에 닿은 수피와 연결)입니다. `architecture` 축은 나무 해부 구조(수관 부피, 뿌리 퍼짐, 키)를, `craft` 축은 수관 실루엣과 수종 다양성을 채점합니다.
+`traits { tags = [tree]; }`는 순수 복셀 블록 구조물 나무입니다. 나무는 건물 프로필 대신 `tree` 감사 프로필을 쓰므로 빈 벽·박공, 외피, 실내, 방수, 파사드 검사는 실행하지 않습니다. 하드 게이트는 `visible_geometry`, `tree_grounded`(`origin_y`로 뿌리를 아래에 묻어도 작성 좌표 지면 `y = 0`에 닿는 수피), `tree_trunk_mass`, `tree_canopy`(`deadwood_log`만 쓴 고사목만 잎 없이 허용), `tree_species_states`(수종 수피 원목, 수종 잎, `vine`만 허용), `tree_connected`(복셀의 `>= 95%`가 작성 좌표 `y = 0`에 닿은 수피와 연결)입니다. `architecture` 축은 나무 해부 구조(수관 부피, 뿌리 퍼짐, 키)를, `craft` 축은 수관 실루엣과 수종 다양성을 채점합니다.
 
-수종 수피 원목은 `minecraft:oak_log`, `spruce_log`, `dark_oak_log`, `birch_log`, `palm_log`, `pine_log`, `willow_log`, `cherry_log`, `deadwood_log`입니다. 컷아웃 잎은 모든 잎 수종(`oak`, `birch`, `conifer`, `palm`, `shrub`, `berry`, `willow`, `sakura`, `maple_autumn`, `spruce_snow`, `larch_gold`, `linden_urban`, `cypress`, `acacia`, `moss_vine`, `ginkgo_gold`)의 `minecraft:<species>_leaves`와 `spruce_leaves`입니다. 잎은 월드 `leaf_base.png` 아틀라스와 같은 16x16 픽셀을 쓰므로 단독 나무 GLB가 월드 안 잎과 일치합니다. 기본 Java `.nbt` 출력은 Ashfox 전용 수종을 가장 가까운 바닐라 블록으로 기록하며(예: `willow_log`는 `minecraft:mangrove_log`, `palm_leaves`는 `minecraft:jungle_leaves`) 블록 상태 속성은 유지합니다.
+수종 수피 원목은 `oak_log`, `spruce_log`, `dark_oak_log`, `birch_log`, `palm_log`, `pine_log`, `willow_log`, `cherry_log`, `deadwood_log`입니다. 컷아웃 잎은 모든 잎 수종(`oak`, `birch`, `conifer`, `palm`, `shrub`, `berry`, `willow`, `sakura`, `maple_autumn`, `spruce_snow`, `larch_gold`, `linden_urban`, `cypress`, `acacia`, `moss_vine`, `ginkgo_gold`)의 `<species>_leaves`와 `spruce_leaves`입니다. 잎은 월드 `leaf_base.png` 아틀라스와 같은 16x16 픽셀을 쓰므로 단독 나무 GLB가 월드 안 잎과 일치합니다. 기본 Java `.nbt` 출력은 Ashfox 전용 수종을 가장 가까운 바닐라 블록으로 기록하며(예: `willow_log`는 `minecraft:mangrove_log`, `palm_leaves`는 `minecraft:jungle_leaves`) 블록 상태 속성은 유지합니다.
 
 구조물 자체의 각 `export design`은 변형입니다. 필드(가져온 `alias.Design.field` 값 포함)가 같은 이름의 params를 덮어쓰고 파생 params는 순서대로 다시 계산됩니다. 워크스페이스 컴파일은 각 디자인(예: `young`, `mature` 성장 단계)을 `variants.<design>` 아래 별도의 결정적 구조물 산출물로 제공합니다.
 
@@ -58,15 +58,15 @@ structure oak_sapling {
 
 ## 팔레트, 재질 믹스, 커스텀 모델 결합
 
-`palette { … }` 안에서 Minecraft 블록 상태, 가중치 기반 `mix(...)` 팔레트, 커스텀 `.ashfox` 소품을 선언합니다.
+`palette { … }` 안에서 블록 참조, 가중치 기반 `mix(...)` 팔레트, 커스텀 `.ashfox` 소품을 선언합니다.
 
 {{source-code:0}}
 
-- 모든 블록 상태는 `namespace:block_id[key=value,...]` 형식을 따릅니다. 솔버가 모서리 계단(`inner_left|inner_right|outer_left|outer_right`)과 울타리·담장·유리판 연결(`north|east|south|west`)을 자동 계산하며 `std.entry`, `std.road`, `std.wall_join` `anchor` 커넥터를 `.nbt` `minecraft:jigsaw` 블록 엔티티로 기록합니다.
+- 블록의 팔레트 키나 가져온 레코드 이름을 사용합니다. 예를 들어 `import "std/structure/block/shapes" as shapes;`를 선언하면 `shapes.block_oak_stairs(facing = east)`를 쓸 수 있습니다. 블록 형태에 맞는 속성만 허용하며, 따옴표로 묶은 블록 ID는 오류와 함께 수정안을 표시합니다. 솔버가 모서리 계단(`inner_left|inner_right|outer_left|outer_right`)과 울타리·담장·유리판 연결(`north|east|south|west`)을 자동 계산하며 `std.entry`, `std.road`, `std.wall_join` `anchor` 커넥터를 `.nbt` `minecraft:jigsaw` 블록 엔티티로 기록합니다.
 - 각 속성 키는 블록 상태마다 한 번만 쓸 수 있습니다. 믹스 항목과 에셋 폴백에도 같은 규칙이 적용됩니다.
 - `key = alias.Design.field;`는 가져온 `export design` 문자열 필드에서 블록 상태를 가져옵니다(예: `"std/structure/tree/palette"`).
-- `mix("block" * weight, ...)`는 복셀마다 결정론적 시드 기반 표면 변주를 선택합니다(소수 비율 또는 `%` 지원).
-- `asset(alias, "fallback")`은 GLB·`render` 미리보기에서는 import한 커스텀 `.ashfox` 모델(`model Name { … }`)을 인스턴싱 배치하고 `.nbt`에서는 지정한 Minecraft 폴백 상태로 기록합니다.
+- `mix(block * weight, ...)`는 복셀마다 결정론적 시드 기반 표면 변주를 선택합니다(소수 비율 또는 `%` 지원).
+- `asset(alias, fallback)`은 GLB·`render` 미리보기에서는 import한 커스텀 `.ashfox` 모델(`model Name { … }`)을 인스턴싱 배치하고 `.nbt`에서는 지정한 Minecraft 폴백 상태로 기록합니다.
 - 블록 이름은 닫힌 구조물 블록 카탈로그에 있어야 합니다. 그 밖의 이름은 `mix` 항목과 `asset` 폴백을 포함해 모두 `structure.unknown-block` 진단과 가장 가까운 이름 제안으로 실패하며, Ashfox는 대체 블록을 추측하지 않습니다.
 
 ## 시맨틱 레이아웃과 건축 연산

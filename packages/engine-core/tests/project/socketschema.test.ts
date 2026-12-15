@@ -11,7 +11,7 @@ const parse = (anchors: string) =>
     `ashfox 1
 structure gate {
   size = (4b, 4b, 4b);
-  set { at = (0b, 0b, 0b); block = "minecraft:stone"; }
+  set { at = (0b, 0b, 0b); block = stone; }
   ${anchors}
 }
 `,

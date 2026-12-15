@@ -1,5 +1,9 @@
 ashfox 1
 structure tidal_observatory {
+  import "std/structure/block/lighting" as lighting;
+  import "std/structure/block/shapes" as shapes;
+  import "std/structure/block/solids" as solids;
+  import "std/structure/block/trees" as trees;
   import "std/structure/style/interiors" as styles;
   import "std/asset/furniture/cabinet" as f_cabinet;
   import "std/asset/furniture/desk_lamp" as f_desk_lamp;
@@ -20,21 +24,21 @@ structure tidal_observatory {
   preview cutaway { sheet = cutaway; }
 
   palette {
-    accent = "minecraft:oxidized_copper";
-    highlight = "minecraft:sea_lantern";
-    base = mix("minecraft:stone_bricks" * 82%, "minecraft:cobblestone" * 18%);
-    wall = "minecraft:calcite";
-    boards = "minecraft:spruce_planks";
-    post = "minecraft:spruce_log[axis=y]";
-    beam = "minecraft:spruce_log[axis=x]";
-    pane = "minecraft:glass_pane";
-    ledge = "minecraft:oak_slab[type=top]";
-    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
-    tiles = "minecraft:polished_deepslate_stairs";
-    lip = "minecraft:dark_oak_stairs";
-    crown = "minecraft:spruce_slab[type=bottom]";
-    lamp = "minecraft:lantern[hanging=false]";
-    step = "minecraft:cobblestone_stairs[facing=north,half=bottom]";
+    accent = solids.block_oxidized_copper;
+    highlight = solids.block_sea_lantern;
+    base = mix(solids.block_stone_bricks * 82%, solids.block_cobblestone * 18%);
+    wall = solids.block_calcite;
+    boards = solids.block_spruce_planks;
+    post = trees.block_spruce_log(axis = y);
+    beam = trees.block_spruce_log(axis = x);
+    pane = shapes.block_glass_pane;
+    ledge = shapes.block_oak_slab(type = top);
+    door = shapes.block_oak_door(facing = north, half = lower, hinge = left, open = false);
+    tiles = shapes.block_polished_deepslate_stairs;
+    lip = shapes.block_dark_oak_stairs;
+    crown = shapes.block_spruce_slab(type = bottom);
+    lamp = lighting.block_lantern(hanging = false);
+    step = shapes.block_cobblestone_stairs(facing = north, half = bottom);
   }
 
   place quay.QuayBeacon { at = (2b, 0b, 12b); rotate = 0; }

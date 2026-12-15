@@ -1,4 +1,4 @@
-import { readPaletteState as asState } from '../../src/project/structure/block';
+import { asState } from '../support/blocks';
 import { literal as toLiteral } from '../support/blocks';
 import { facadeFixture } from '../support/facade';
 import {

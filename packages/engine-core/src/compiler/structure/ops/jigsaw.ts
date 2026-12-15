@@ -1,6 +1,5 @@
 import type { BlockState } from '../../../project/structure/block';
 import { internGridState } from '../tiles/blocks';
-import { readPaletteState } from '../../../project/structure/block';
 import { markPaletteReference } from './hygiene';
 import { evaluationBlockAt } from '../meta/blockPhysics';
 import { publishReadonly } from '../../../readonlyBuffer';
@@ -11,7 +10,6 @@ import type {
   StructurePaletteEntry,
 } from '../../../project/structure/contract';
 import { MAX_STRUCTURE_OPS } from '../../../project/structure/contract';
-import { minecraftStateError } from '../../../project/structure/state';
 import type {
   StructureFloorMeta,
   StructureGrid,
@@ -254,18 +252,9 @@ export const preparePaletteEntry = (
   keyOrState: string,
   ownerPath: string,
 ): PreparedPalette => {
-  if (keyOrState.includes(':')) {
-    const error = minecraftStateError(keyOrState);
-    if (error !== null) {
-      return failEval(ownerPath, 'structure.invalid-block', `Invalid "${keyOrState}": ${error}`);
-    }
-    const parsed = readPaletteState(keyOrState);
-    assertCatalogBlock(state.catalog.blocks, ownerPath, parsed);
-    return { state: parsed, assetAlias: null };
-  }
   const targetOwner = markPaletteReference(state, ownerPath, keyOrState);
   const entry = state.units.get(targetOwner)!.palette[keyOrState];
-  if (!entry && state.catalog.blocks.has(keyOrState))
+  if (!entry && (keyOrState === 'air' || state.catalog.blocks.has(keyOrState)))
     return { state: { block: keyOrState }, assetAlias: null };
   if (!entry) {
     return failEval(ownerPath, 'structure.unknown-block', `Unknown palette key "${keyOrState}"`);
@@ -289,18 +278,16 @@ const prepareNamedEntry = (
   entry: StructurePaletteEntry,
 ): PreparedPalette => {
   if (entry.kind === 'block') {
-    const parsed = readPaletteState(entry.state);
+    const parsed = entry.state;
     assertCatalogBlock(state.catalog.blocks, targetOwner, parsed);
     return { state: parsed, assetAlias: null };
   }
   if (entry.kind === 'mix') {
-    return prepareWeightedPalette(
-      entry.entries.map(({ state, weight }) => ({ weight, state: readPaletteState(state) })),
-      seed,
-      (block) => assertCatalogBlock(state.catalog.blocks, targetOwner, block),
+    return prepareWeightedPalette(entry.entries, seed, (block) =>
+      assertCatalogBlock(state.catalog.blocks, targetOwner, block),
     );
   }
-  const parsed = readPaletteState(entry.fallback);
+  const parsed = entry.fallback;
   assertCatalogBlock(state.catalog.blocks, targetOwner, parsed);
   return { state: parsed, assetAlias: `${targetOwner}#${entry.alias}` };
 };

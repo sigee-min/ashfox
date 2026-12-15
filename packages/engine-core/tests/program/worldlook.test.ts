@@ -359,8 +359,7 @@ assert.equal(falloffs.size, lookPresets.length, 'each authored std falloff is di
     source: `ashfox 1
 structure hall {
   size = (8b, 6b, 4b);
-  data_version = 3955;
-  palette { stone = "minecraft:stone_bricks"; }
+  palette { stone = stone_bricks; }
   box { from = (0b, 0b, 0b); to = (7b, 0b, 3b); block = stone; }
 }`,
   });

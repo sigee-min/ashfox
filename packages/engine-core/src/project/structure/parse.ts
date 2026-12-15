@@ -3,7 +3,11 @@ import { SourceFailureError } from '../source/failure';
 import { readAssetTraits } from '../program/syntax/designReader';
 import { DEFAULT_TRAITS, type AssetTraits } from '../program/syntax/schemas';
 import { deepFreeze } from '../../immutable';
-import { lowerOutputsStmt, type RawDeclaredOutput } from '../directory/declarations';
+import {
+  lowerOutputsStmt,
+  javaDataVersion,
+  type RawDeclaredOutput,
+} from '../directory/declarations';
 import { bindLookBlock, parseLookBlock, type ParsedLookBlock } from '../directory/lookDecl';
 import { lowerPreviewFromBlock, type RawDeclaredPreview } from '../directory/previewDecl';
 import { parseHooksSource } from '../../hooks/parse';
@@ -15,7 +19,7 @@ import type {
   AshfoxNamedBlock,
   AshfoxStatement,
 } from '../program/syntax/blockAst';
-import { addUniqueImport, isHookPassBare, parseAshfoxTop } from '../program/syntax/blockLowering';
+import { addUniqueImport, parseAshfoxTop } from '../program/syntax/blockLowering';
 import { extractExportedDesignData, type DesignCheck } from '../program/syntax/designExtract';
 
 import {
@@ -38,7 +42,7 @@ import {
 import { evaluateScalarExpr } from './expr';
 import { designReference, exprToNumber, failAst } from './grammar';
 import { STRUCTURE_OP_KINDS, parseOpStatements, parseSingleOp } from './ops';
-import { formatBlockState, minecraftStateError, parseBlockState } from './state';
+import { readPaletteExpr } from './palette';
 
 interface StructureDraft {
   readonly file: string;
@@ -63,76 +67,7 @@ interface StructureDraft {
   style?: string;
   size: IntVec3 | null;
   originY: number | null;
-  dataVersion: number | null;
 }
-
-const readBlockState = (
-  expr: Extract<AshfoxExpr, { kind: 'string' }>,
-  file: string,
-  expected = 'minecraft block state',
-): string => {
-  const error = minecraftStateError(expr.value);
-  if (error !== null) return failAst(file, expr.span, expected, `${error} in "${expr.value}"`);
-  return formatBlockState(parseBlockState(expr.value));
-};
-
-const readMixEntry = (
-  expr: AshfoxExpr,
-  file: string,
-): { readonly state: string; readonly weight: number } => {
-  if (expr.kind === 'string') {
-    return { state: readBlockState(expr, file), weight: 1 };
-  }
-  if (expr.kind === 'binary' && expr.operator === '*' && expr.left.kind === 'string') {
-    const state = readBlockState(expr.left, file);
-    const weight = exprToNumber(expr.right, file, true);
-    if (!Number.isFinite(weight) || weight <= 0) {
-      return failAst(file, expr.right.span, 'positive mix weight', String(weight));
-    }
-    return { state, weight };
-  }
-  return failAst(file, expr.span, '"namespace:block" [* weight]', expr.kind);
-};
-
-const readAssetPaletteEntry = (
-  args: readonly AshfoxExpr[],
-  file: string,
-): StructurePaletteEntry => {
-  const aliasExpr = args[0]!;
-  if (aliasExpr.kind !== 'path' || aliasExpr.segments.length !== 1) {
-    return failAst(file, aliasExpr.span, 'import alias', aliasExpr.kind);
-  }
-  const fallbackExpr = args[1]!;
-  if (fallbackExpr.kind !== 'string') {
-    return failAst(file, fallbackExpr.span, 'valid minecraft fallback state', fallbackExpr.kind);
-  }
-  return {
-    kind: 'asset',
-    alias: aliasExpr.value,
-    fallback: readBlockState(fallbackExpr, file, 'valid minecraft fallback state'),
-  };
-};
-
-const readPaletteExpr = (expr: AshfoxExpr, file: string): StructurePaletteEntry => {
-  if (expr.kind === 'string') {
-    return { kind: 'block', state: readBlockState(expr, file) };
-  }
-  if (expr.kind === 'call' && expr.callee === 'mix' && expr.args.length > 0) {
-    return { kind: 'mix', entries: expr.args.map((arg) => readMixEntry(arg, file)) };
-  }
-  if (expr.kind === 'call' && expr.callee === 'asset') {
-    if (expr.args.length !== 2) {
-      return failAst(
-        file,
-        expr.span,
-        'asset(alias, "namespace:block") with explicit fallback blockstate',
-        `asset(...) with ${expr.args.length} argument(s)`,
-      );
-    }
-    return readAssetPaletteEntry(expr.args, file);
-  }
-  return failAst(file, expr.span, 'minecraft state, mix(...), or asset(...)', expr.kind);
-};
 
 const readPalette = (block: AshfoxBlock, draft: StructureDraft): void => {
   for (const stmt of bindFields(openExpressions, block, draft.file, failAst)) {
@@ -212,25 +147,15 @@ const SCALAR_HANDLERS: Readonly<
     }
     draft.originY = val;
   },
-  data_version: (stmt, draft) => {
-    if (draft.dataVersion !== null)
-      failAst(draft.file, stmt.span, 'single data_version', stmt.path);
-    const val = exprToNumber(stmt.value, draft.file);
-    if (!Number.isSafeInteger(val)) failAst(draft.file, stmt.span, 'integer data_version', '');
-    draft.dataVersion = val;
-  },
 };
 
 const readScalarAssign = (stmt: AshfoxAssignStmt, draft: StructureDraft): void => {
   const handler = SCALAR_HANDLERS[stmt.path];
   if (!handler)
-    failAst(
-      draft.file,
-      stmt.span,
-      'size, style, density, seed, origin_y, data_version, or outputs',
-      stmt.path,
-      [...Object.keys(SCALAR_HANDLERS), 'outputs'],
-    );
+    failAst(draft.file, stmt.span, 'size, style, density, seed, origin_y, or outputs', stmt.path, [
+      ...Object.keys(SCALAR_HANDLERS),
+      'outputs',
+    ]);
   handler(stmt, draft);
 };
 
@@ -324,7 +249,6 @@ const readTopMember = (stmt: AshfoxStatement, draft: StructureDraft): void => {
     readNamedDecl(stmt, false, draft);
     return;
   }
-  if (isHookPassBare(stmt)) return;
   failAst(draft.file, stmt.span, 'structure statement', stmt.stmtKind);
 };
 
@@ -368,7 +292,6 @@ const createStructureDraft = (file: string, kind: 'structure' | 'module'): Struc
   seed: null,
   size: null,
   originY: null,
-  dataVersion: null,
 });
 
 const nonEmptyRecord = <T>(record: Record<string, T>): Record<string, T> | undefined =>
@@ -402,7 +325,7 @@ const buildStructureUnit = (
     ...(draft.style ? { style: draft.style } : {}),
     size: draft.size,
     ...(draft.originY !== null && draft.originY < 0 ? { originY: draft.originY } : {}),
-    dataVersion: draft.dataVersion ?? DEFAULT_DATA_VERSION,
+    dataVersion: javaDataVersion(draft.outputs, draft.file) ?? DEFAULT_DATA_VERSION,
     palette: draft.palette,
     prefabs: draft.prefabs,
     ops: draft.ops,

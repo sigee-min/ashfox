@@ -226,7 +226,7 @@ export const HOOK_DECL_KINDS = new Set([
   'cue',
   'meta',
   'zone',
-  'mc_block',
+  'target',
 ]);
 
 export const skipHookDeclaration = (reader: AssetReader): void => {

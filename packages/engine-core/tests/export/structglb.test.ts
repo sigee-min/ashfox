@@ -60,9 +60,9 @@ const MULTI_LAYER_SOURCE = `ashfox 1
 structure keep {
   size = (6b, 6b, 6b);
   palette {
-    stone = "minecraft:stone_bricks";
-    glass = "minecraft:glass";
-    oak = "minecraft:oak_planks";
+    stone = stone_bricks;
+    glass = glass;
+    oak = oak_planks;
   }
   box { from = (0b, 0b, 0b); to = (5b, 0b, 5b); block = stone; }
   box { from = (0b, 1b, 0b); to = (5b, 4b, 0b); block = stone; }

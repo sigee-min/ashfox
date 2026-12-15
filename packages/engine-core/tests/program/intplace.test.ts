@@ -426,7 +426,7 @@ const testSourcePlacementDiagnostics = (): void => {
     const source = `ashfox 1 module furnished {
       import "./fixture.ashfox" as fixture;
       ${props.includes('asset=seat') ? 'import "./seat.ashfox" as seat;' : ''}
-      palette { oak = "minecraft:oak_planks"; }
+      palette { oak = oak_planks; }
       export prefab wing {
         floor g {
           y = 0b; height = 5b;

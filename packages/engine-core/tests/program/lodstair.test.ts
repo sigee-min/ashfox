@@ -369,12 +369,12 @@ structure lod_stair_e2e {
   import "./prop.ashfox" as prop;
   size = (11b, 6b, 11b);
   palette {
-    stone = "minecraft:stone_bricks";
-    plank = "minecraft:oak_planks";
-    stair_n = "minecraft:oak_stairs[facing=north,half=bottom]";
-    stair_e = "minecraft:oak_stairs[facing=east,half=bottom]";
-    prop_n = asset(prop, "minecraft:oak_stairs[facing=north,half=bottom]");
-    prop_e = asset(prop, "minecraft:oak_stairs[facing=east,half=bottom]");
+    stone = stone_bricks;
+    plank = oak_planks;
+    stair_n = oak_stairs(facing = north, half = bottom);
+    stair_e = oak_stairs(facing = east, half = bottom);
+    prop_n = asset(prop, oak_stairs(facing = north, half = bottom));
+    prop_e = asset(prop, oak_stairs(facing = east, half = bottom));
   }
   floor f0 {
     y = 0b; height = 4b;

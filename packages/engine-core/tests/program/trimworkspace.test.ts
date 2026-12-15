@@ -30,13 +30,7 @@ const style = design('RusticInterior')
 const section = design('RusticSection')
   .replace('RusticSection', 'Pier')
   .replace('arch = rustic;', 'arch = pier;');
-const source = makeBuildingSource(
-  'lodge',
-  'rustic',
-  'gable',
-  'minecraft:stone',
-  'minecraft:oak_log[axis=y]',
-)
+const source = makeBuildingSource('lodge', 'rustic', 'gable', 'stone', 'oak_log(axis = y)')
   .replace('dna { arch = rustic; }', '')
   .replace(
     'density = 2;',

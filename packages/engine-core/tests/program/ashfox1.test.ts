@@ -150,8 +150,8 @@ structure room_probe {
   density = 2; seed = 404; size = (19b, 22b, 17b);
   outputs = [java_structure, glb];
   palette {
-    stone_brick = mix("minecraft:stone_bricks" * 75%, "minecraft:mossy_stone_bricks" * 25%);
-    oak_floor = "minecraft:oak_planks";
+    stone_brick = mix(stone_bricks * 75%, mossy_stone_bricks * 25%);
+    oak_floor = oak_planks;
   }
   floor ground {
     y = 0b; height = 5b;
@@ -195,7 +195,7 @@ module game_world {
   export schema LootSpawn : anchor {
     field tier : enum(common, rare, epic) = common;
     field respawn : second = 120s;
-    mc_block = "minecraft:chest[facing=\${facing}]";
+    target { minecraft = "minecraft:chest[facing=\${facing}]"; }
   }
 }`;
   const moduleRes = parseAshfoxProgram(moduleSrc, 'game_world.ashfox');
@@ -210,7 +210,7 @@ module game_world {
   );
   assert.equal(optionalField.diagnostics.length, 0, JSON.stringify(optionalField.diagnostics));
   for (const bad of ['size? = 2;', 'field ? : asset;', 'field a : asset?;']) {
-    const res = parseAshfoxProgram(moduleSrc.replace('mc_block', `${bad}\n    mc_block`));
+    const res = parseAshfoxProgram(moduleSrc.replace('target', `${bad}\n    target`));
     assert.ok(res.diagnostics.length > 0, bad);
   }
 }

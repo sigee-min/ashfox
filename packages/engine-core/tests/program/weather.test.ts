@@ -1,5 +1,6 @@
+import { asState } from '../support/blocks';
 import { compileFurnishedRoom } from '../support/camera';
-import { readPaletteState as asState, stateKey as keyOf } from '../../src/project/structure/block';
+import { stateKey as keyOf } from '../../src/project/structure/block';
 import { literal as toLiteral } from '../support/blocks';
 import { cell, literal } from '../support/blocks';
 
@@ -57,10 +58,10 @@ const testRustStreakDeterministic = (): void => {
 structure rust_facility { import "std/asset/furniture/pendant" as hanging;
   density = 2; seed = 42; size = (9b, 7b, 9b);
   palette {
-    metal = "minecraft:iron_block";
-    rust = "minecraft:exposed_copper";
-    floor = "minecraft:black_concrete";
-    door = "minecraft:iron_door[facing=north,half=lower,hinge=left,open=false]";
+    metal = iron_block;
+    rust = exposed_copper;
+    floor = black_concrete;
+    door = iron_door(facing = north, half = lower, hinge = left, open = false);
   }
   floor f0 {
     y = 0b; height = 5b;
@@ -93,10 +94,10 @@ const testWallBreachPreservesGates = (): void => {
 structure ruined_post { import "std/asset/furniture/pendant" as hanging;
   density = 2; seed = 77; size = (11b, 7b, 11b);
   palette {
-    wall = "minecraft:stone_bricks";
-    floor = "minecraft:cobblestone";
-    rubble = "minecraft:cobblestone_slab[type=bottom]";
-    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+    wall = stone_bricks;
+    floor = cobblestone;
+    rubble = cobblestone_slab(type = bottom);
+    door = oak_door(facing = north, half = lower, hinge = left, open = false);
   }
   floor f0 {
     y = 0b; height = 5b;
@@ -126,12 +127,12 @@ const testShatteredGlassAndVineOvergrowth = (): void => {
 structure overgrown_store { import "std/asset/furniture/pendant" as hanging;
   density = 2; seed = 109; size = (11b, 7b, 11b);
   palette {
-    wall = "minecraft:bricks";
-    floor = "minecraft:smooth_stone";
-    glass = "minecraft:glass_pane";
-    shard = "minecraft:light_gray_stained_glass_pane";
-    vines = "minecraft:oak_leaves[persistent=true]";
-    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+    wall = bricks;
+    floor = smooth_stone;
+    glass = glass_pane;
+    shard = light_gray_stained_glass_pane;
+    vines = oak_leaves(persistent = true);
+    door = oak_door(facing = north, half = lower, hinge = left, open = false);
   }
   floor f0 {
     y = 0b; height = 5b;
@@ -171,10 +172,10 @@ structure citadel_gate { import "std/asset/furniture/lighting" as lights; import
   import "std/core/hook/world" as world_hook;
   density = 2; seed = 55; size = (11b, 7b, 11b);
   palette {
-    floor = "minecraft:cobblestone";
-    wall = "minecraft:stone_bricks";
-    beam = "minecraft:oak_log[axis=y]";
-    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+    floor = cobblestone;
+    wall = stone_bricks;
+    beam = oak_log(axis = y);
+    door = oak_door(facing = north, half = lower, hinge = left, open = false);
   }
   floor f0 {
     y = 0b; height = 5b;
@@ -315,7 +316,7 @@ for (const depth of [0, 2]) {
   const { grid } = compileInline(`ashfox 1
 structure below {
 size=(3b,4b,3b); origin_y = ${-depth}b;
-palette {base="minecraft:stone"; moss="minecraft:cobblestone";}
+palette {base=stone; moss=cobblestone;}
 box {from=(0b,${-depth}b,0b);to=(2b,0b,2b);block=base;}
 weathering {ground_moss {target=base; into=moss; height=0b; rate=100%;}}
 }`);
@@ -446,7 +447,7 @@ for (let width = 3; width <= 96; width++) {
     `ashfox 1
 structure quoin {
   size=(6b,3b,96b); seed=37;
-  palette { stone="minecraft:stone"; trim=mix("minecraft:bricks","minecraft:glass"); }
+  palette { stone=stone; trim=mix(bricks,glass); }
   set { at=(0b,0b,0b); block=stone; }
 }`,
     file,

@@ -104,7 +104,7 @@ const ASHFOX_LANGUAGE_KEYWORDS = Object.freeze([
   'cue',
   'meta',
   'zone',
-  'mc_block',
+  'target',
   'element',
   'emitter',
   'params',

@@ -1,4 +1,4 @@
-import { readPaletteState as asState } from '../../src/project/structure/block';
+import { asState } from '../support/blocks';
 import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
@@ -50,7 +50,7 @@ const makeState = (): EvalState => {
   const unit = parseStructureSource(
     `ashfox 1 structure truss {
     size = (8b, 10b, 8b);
-    palette { oak = "minecraft:oak_planks"; }
+    palette { oak = oak_planks; }
     set { at = (1b, 0b, 1b); block = oak; }
   }`,
     FILE,

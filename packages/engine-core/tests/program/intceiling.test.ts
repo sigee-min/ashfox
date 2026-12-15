@@ -32,8 +32,8 @@ const roomSource = (archBody: string, extra = ''): string => `ashfox 1
 structure ceil_test {
   size = (9b, 6b, 9b);
   palette {
-    oak = "minecraft:oak_planks";
-    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+    oak = oak_planks;
+    door = oak_door(facing = north, half = lower, hinge = left, open = false);
   }
   floor f {
     y = 0b; height = 4b;

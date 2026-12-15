@@ -44,7 +44,7 @@ const roofProduct = (): WorldProduct => {
           `ashfox 1
 structure roof {
   size = (16b, 6b, 16b);
-  palette { brick = "minecraft:stone_bricks"; }
+  palette { brick = stone_bricks; }
   box { from = (0b, 4b, 0b); to = (15b, 4b, 15b); block = brick; }
 }`,
           file,

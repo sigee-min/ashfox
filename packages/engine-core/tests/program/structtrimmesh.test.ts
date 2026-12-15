@@ -9,8 +9,8 @@ const roofSource = makeBuildingSource(
   'azimuth_lodge',
   'rustic',
   'gable',
-  'minecraft:white_terracotta',
-  'minecraft:oak_log[axis=y]',
+  'white_terracotta',
+  'oak_log(axis = y)',
 );
 for (const axis of ['x', 'z'] as const) {
   const { grid } = compileOne(roofSource.replace('axis = x;', 'axis = ' + axis + ';'));
@@ -22,8 +22,8 @@ const courtyard = makeBuildingSource(
   'saffron_court',
   'gothic',
   'gable',
-  'minecraft:stone_bricks',
-  'minecraft:chiseled_stone_bricks',
+  'stone_bricks',
+  'chiseled_stone_bricks',
 ).replace('hall.west', 'hall.north');
 for (const width of [2, 3]) {
   const source = courtyard.replaceAll('width = 2b', `width = ${width}b`);
@@ -76,8 +76,8 @@ const testCanopyClearanceAndCutawaySafety = (): void => {
       'clear_canopy',
       'modern',
       'flat_parapet',
-      'minecraft:smooth_quartz',
-      'minecraft:gray_concrete',
+      'smooth_quartz',
+      'gray_concrete',
       false,
     ),
     'clear_canopy.ashfox',
@@ -87,8 +87,8 @@ const testCanopyClearanceAndCutawaySafety = (): void => {
       'blocked_canopy',
       'modern',
       'flat_parapet',
-      'minecraft:smooth_quartz',
-      'minecraft:gray_concrete',
+      'smooth_quartz',
+      'gray_concrete',
       true,
     ),
     'blocked_canopy.ashfox',
@@ -157,13 +157,13 @@ const jettySrc = `ashfox 1
 structure frame_graph_test {
   density = 2; seed = 42; size = (15b, 16b, 15b);
   palette {
-    plaster = "minecraft:white_terracotta";
-    planks = "minecraft:oak_planks";
-    stone = "minecraft:stone_bricks";
-    glass = "minecraft:glass_pane";
-    roof = "minecraft:spruce_stairs";
-    ridge = "minecraft:spruce_slab[type=bottom]";
-    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+    plaster = white_terracotta;
+    planks = oak_planks;
+    stone = stone_bricks;
+    glass = glass_pane;
+    roof = spruce_stairs;
+    ridge = spruce_slab(type = bottom);
+    door = oak_door(facing = north, half = lower, hinge = left, open = false);
   }
   floor ground {
     y = 0b; height = 4b;

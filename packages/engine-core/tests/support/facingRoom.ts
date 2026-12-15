@@ -40,17 +40,17 @@ structure suite_hall {
   seed = 101;
   size = (18b, 10b, 18b);
   palette {
-    stone = "minecraft:stone_bricks";
-    oak = "minecraft:oak_planks";
-    plaster = "minecraft:white_terracotta";
-    log = "minecraft:dark_oak_log[axis=y]";
-    beam = "minecraft:dark_oak_log[axis=x]";
-    stair = "minecraft:dark_oak_stairs";
-    ridge = "minecraft:dark_oak_slab[type=bottom]";
-    glass = "minecraft:glass_pane";
-    sill = "minecraft:spruce_slab[type=top]";
-    shutter = "minecraft:spruce_trapdoor[facing=south,half=bottom,open=true]";
-    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+    stone = stone_bricks;
+    oak = oak_planks;
+    plaster = white_terracotta;
+    log = dark_oak_log(axis = y);
+    beam = dark_oak_log(axis = x);
+    stair = dark_oak_stairs;
+    ridge = dark_oak_slab(type = bottom);
+    glass = glass_pane;
+    sill = spruce_slab(type = top);
+    shutter = spruce_trapdoor(facing = south, half = bottom, open = true);
+    door = oak_door(facing = north, half = lower, hinge = left, open = false);
   }
   floor ground {
     y = 0b;

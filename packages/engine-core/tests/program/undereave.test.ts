@@ -11,9 +11,9 @@ const compileEaves = (materials: string, overhang = 1) => {
 structure indigo_canopy {
   size = (7b, 5b, 7b);
   palette {
-    keystone = "minecraft:stone";
-    ${materials.includes('sky_ribbon') ? 'sky_ribbon = "minecraft:oak_stairs[facing=west,half=bottom]";' : ''}
-    ${materials.includes('inset_band') ? 'inset_band = "minecraft:smooth_quartz_slab[type=bottom]";' : ''}
+    keystone = stone;
+    ${materials.includes('sky_ribbon') ? 'sky_ribbon = oak_stairs(facing = west, half = bottom);' : ''}
+    ${materials.includes('inset_band') ? 'inset_band = smooth_quartz_slab(type = bottom);' : ''}
   }
   roof {
     from = (1b, 1b, 1b); to = (5b, 3b, 5b); style = cantilever; axis = x;

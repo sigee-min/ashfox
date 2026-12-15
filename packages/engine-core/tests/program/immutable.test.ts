@@ -74,7 +74,7 @@ const testBoundaryFreezing = (): void => {
   const src = `ashfox 1
 structure box_hut {
   size = (3b, 3b, 3b);
-  palette { oak = "minecraft:oak_planks"; }
+  palette { oak = oak_planks; }
   box { from = (0b, 0b, 0b); to = (2b, 2b, 2b); block = oak; }
 }`;
   const units = new Map([['box_hut.ashfox', parseStructureSource(src, 'box_hut.ashfox')]]);

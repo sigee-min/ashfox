@@ -25,7 +25,10 @@ import {
 
 /** Source declarations may omit Minecraft options; workspace exports resolve their defaults. */
 export type DeclaredOutputSpec = {
-  readonly [F in DeliveryFormat]: Readonly<{ format: F }> &
+  readonly [F in DeliveryFormat]: Readonly<{
+    format: F;
+    dataVersion?: F extends 'java_structure' ? number : never;
+  }> &
     Partial<Pick<Extract<DeliveryTargetOptions, { format: F }>, 'namespace' | 'modelPath'>> &
     Readonly<
       Partial<
@@ -182,6 +185,29 @@ const readModelPathAttr = (
   return val;
 };
 
+const versionOption = (
+  { format, attributes }: RawDeclaredOutput,
+  file: string,
+): number | undefined => {
+  if (!Object.hasOwn(attributes, 'data_version')) return;
+  const version = attributes.data_version;
+  if (format !== 'java_structure') failDecl(file, 'data_version requires java_structure');
+  if (typeof version !== 'number' || !Number.isSafeInteger(version))
+    failDecl(file, 'Expected integer data_version');
+  return version;
+};
+
+export const javaDataVersion = (outputs: readonly RawDeclaredOutput[], file: string) => {
+  let version: number | undefined;
+  for (const output of outputs) {
+    const value = versionOption(output, file);
+    if (value === undefined) continue;
+    if (version !== undefined) failDecl(file, 'Duplicate java_structure data_version');
+    version = value;
+  }
+  return version;
+};
+
 const validateSingleOutput = (
   kind: DeclaredAssetKind,
   raw: RawDeclaredOutput,
@@ -198,14 +224,16 @@ const validateSingleOutput = (
   if (seen.has(format)) failDecl(file, `Duplicate output format "${format}"`);
   seen.add(format);
   for (const attrKey of Object.keys(raw.attributes)) {
-    if (!['namespace', 'path'].includes(attrKey)) {
+    if (!['namespace', 'path', 'data_version'].includes(attrKey)) {
       failDecl(file, `Unknown output attribute "${attrKey}"`);
     }
   }
+  const dataVersion = versionOption(raw, file);
   const namespace = readNamespaceAttr(format, raw.attributes, file);
   const modelPath = readModelPathAttr(format, raw.attributes, file);
   return Object.freeze({
     format,
+    ...(dataVersion !== undefined ? { dataVersion } : {}),
     ...(namespace !== undefined ? { namespace } : {}),
     ...(modelPath !== undefined ? { modelPath } : {}),
   }) as DeclaredOutputSpec;

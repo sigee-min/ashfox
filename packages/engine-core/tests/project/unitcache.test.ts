@@ -228,7 +228,7 @@ const checkInspection = () => {
     `ashfox 1
 structure hut {
   size = (4b, 4b, 4b);
-  palette { stone = "minecraft:stone"; }
+  palette { stone = stone; }
   set { at = (0b, 0b, 0b); block = stone; }
 }`,
     'hut.ashfox',
@@ -269,7 +269,7 @@ const checkModules = () => {
     ],
     [
       'blocks',
-      'palette { stone = "minecraft:stone"; } export prefab Wall { set { at = (0b, 0b, 0b); block = stone; } }',
+      'palette { stone = stone; } export prefab Wall { set { at = (0b, 0b, 0b); block = stone; } }',
       cache.structureUnits,
     ],
   ] as const) {

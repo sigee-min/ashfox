@@ -123,7 +123,10 @@ const parseIdentOrCall = (s: BlockParserState): AshfoxExpr => {
       span: joinSpan(first.span, endSpan),
     } satisfies AshfoxPathExpr);
   }
-  const args = parseCommaList(s, ')');
+  const args =
+    currentTok(s).kind === 'identifier' && peekTok(s).value === '='
+      ? freeze([parseInlineMap(s, first, ')')])
+      : parseCommaList(s, ')');
   const close = expectSym(s, ')', 'Expected ) to close a call.');
   return freeze({
     kind: 'call',
@@ -168,20 +171,22 @@ const parseListExpr = (s: BlockParserState): AshfoxListExpr => {
   });
 };
 
-const parseInlineMap = (s: BlockParserState): AshfoxInlineMapExpr => {
-  const open = takeTok(s);
+const parseInlineMap = (s: BlockParserState, open = takeTok(s), end = '}'): AshfoxInlineMapExpr => {
   enterDepth(s, open);
   const entries: AshfoxMapEntry[] = [];
   try {
-    while (!checkSym(s, '}') && !atEnd(s)) {
+    while (!checkSym(s, end) && !atEnd(s)) {
       const key = expectIdent(s, 'Expected snake_case key in inline map.');
       validateSnakeKey(s, key);
       expectSym(s, '=', 'Expected = in inline map entry.');
       const value = parseBlockExpr(s);
-      if (!matchSym(s, ';') && !checkSym(s, '}')) matchSym(s, ',');
+      if (end === ')') {
+        if (!checkSym(s, end)) expectSym(s, ',', 'Expected comma between named arguments.');
+      } else if (!matchSym(s, ';') && !checkSym(s, end)) matchSym(s, ',');
       entries.push(freeze({ key: key.value, value, span: joinSpan(key.span, value.span) }));
     }
-    const close = expectSym(s, '}', 'Expected } to close inline map.');
+    const close =
+      end === ')' ? currentTok(s) : expectSym(s, '}', 'Expected } to close inline map.');
     return freeze({ kind: 'map', entries: freeze(entries), span: joinSpan(open.span, close.span) });
   } finally {
     leaveDepth(s);

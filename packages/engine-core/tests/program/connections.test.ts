@@ -1,4 +1,4 @@
-import { readPaletteState as asState } from '../../src/project/structure/block';
+import { asState } from '../support/blocks';
 import assert from 'node:assert/strict';
 import { createValleyRoofSetter } from '../../src/compiler/structure/roof/roofValley';
 import { cell } from '../support/blocks';

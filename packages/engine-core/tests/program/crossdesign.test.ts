@@ -99,7 +99,7 @@ const structureSrc = `ashfox 1
 structure cross_st {
   import "../module/mid.ashfox" as theme;
   density = 1; seed = 1; size = (5b, 7b, 5b);
-  palette { wall = "minecraft:cobblestone"; stair = "minecraft:cobblestone_stairs[facing=north,half=bottom]"; ridge = "minecraft:cobblestone_slab[type=bottom]"; }
+  palette { wall = cobblestone; stair = cobblestone_stairs(facing = north, half = bottom); ridge = cobblestone_slab(type = bottom); }
   box { from = (0b, 0b, 0b); to = (4b, 3b, 4b); block = wall; }
   roof { style = theme.Derived.roof; axis = z; from = (0b, 4b, 0b); to = (4b, 6b, 4b); stair = stair; ridge = ridge; }
 }`;

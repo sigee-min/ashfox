@@ -84,7 +84,7 @@ sprite sample {
 const structure = `ashfox 1
 structure sample {
   size = (4b, 4b, 4b);
-  palette { stone = "minecraft:stone_bricks"; }
+  palette { stone = stone_bricks; }
   prefab First { set { at = (0b, 0b, 0b); block = stone; } }
   prefab Second { set { at = (0b, 0b, 0b); block = stone; } }
   prefab Third { set { at = (0b, 0b, 0b); block = stone; } }

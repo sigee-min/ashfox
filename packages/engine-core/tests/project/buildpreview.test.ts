@@ -171,10 +171,9 @@ structure prop_check {
   density = 2;
   seed = 1;
   size = (9b, 7b, 9b);
-  data_version = 3955;
   palette {
-    stone = "minecraft:stone_bricks";
-    oak = "minecraft:oak_planks";
+    stone = stone_bricks;
+    oak = oak_planks;
   }
   floor main {
     y = 0b;

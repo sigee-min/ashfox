@@ -77,8 +77,8 @@ export const house = (id: string, w: number, d: number) => {
 structure ${id} {
   size = (${w}b, 5b, ${d}b);
   palette {
-    stone = "minecraft:stone_bricks";
-    door = "minecraft:oak_door[facing=south,half=lower,hinge=left,open=false]";
+    stone = stone_bricks;
+    door = oak_door(facing = south, half = lower, hinge = left, open = false);
   }
   floor main {
     y = 0b; height = 4b;

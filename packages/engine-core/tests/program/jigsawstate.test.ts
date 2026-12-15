@@ -9,9 +9,9 @@ const source = `ashfox 1
 structure quartzgrove {
   size = (4b, 2b, 2b);
   palette {
-    sunspire = "minecraft:palm_log[axis=x]";
-    ridgepole = "minecraft:pine_log[axis=z]";
-    beam = "minecraft:oak_log[axis=y]";
+    sunspire = palm_log(axis = x);
+    ridgepole = pine_log(axis = z);
+    beam = oak_log(axis = y);
   }
   box { from = (0b, 0b, 0b); to = (0b, 0b, 1b); block = sunspire; }
   box { from = (1b, 0b, 0b); to = (1b, 0b, 1b); block = ridgepole; }

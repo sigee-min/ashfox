@@ -99,26 +99,25 @@ structure outpost {
   density = 2;
   seed = 77;
   size = (9b, 13b, 9b);
-  data_version = 3955;
   palette {
-    cobble = mix("minecraft:cobblestone" * 70%, "minecraft:mossy_cobblestone" * 30%);
-    moss_cobble = "minecraft:mossy_cobblestone";
-    plaster = mix("minecraft:white_terracotta" * 85%, "minecraft:calcite" * 15%);
-    stone_brick = "minecraft:stone_bricks";
-    chimney_brick = "minecraft:bricks";
-    plank = "minecraft:oak_planks";
-    spruce = "minecraft:spruce_planks";
-    timber = "minecraft:spruce_log[axis=y]";
-    beam = "minecraft:spruce_log[axis=x]";
-    stair = "minecraft:spruce_stairs";
-    trim_stair = "minecraft:dark_oak_stairs";
-    ridge = "minecraft:spruce_slab[type=bottom]";
-    porch_stair = "minecraft:cobblestone_stairs[facing=north,half=bottom]";
-    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
-    glass = "minecraft:glass_pane";
-    sill = "minecraft:spruce_slab[type=top]";
-    shutter = "minecraft:oak_trapdoor[facing=south,half=bottom,open=true]";
-    porch_lamp = "minecraft:lantern[hanging=false]";
+    cobble = mix(cobblestone * 70%, mossy_cobblestone * 30%);
+    moss_cobble = mossy_cobblestone;
+    plaster = mix(white_terracotta * 85%, calcite * 15%);
+    stone_brick = stone_bricks;
+    chimney_brick = bricks;
+    plank = oak_planks;
+    spruce = spruce_planks;
+    timber = spruce_log(axis = y);
+    beam = spruce_log(axis = x);
+    stair = spruce_stairs;
+    trim_stair = dark_oak_stairs;
+    ridge = spruce_slab(type = bottom);
+    porch_stair = cobblestone_stairs(facing = north, half = bottom);
+    door = oak_door(facing = north, half = lower, hinge = left, open = false);
+    glass = glass_pane;
+    sill = spruce_slab(type = top);
+    shutter = oak_trapdoor(facing = south, half = bottom, open = true);
+    porch_lamp = lantern(hanging = false);
   }
   floor ground {
     y = 0b;
@@ -155,7 +154,7 @@ structure outpost {
   }
   anchor entry_door : std.entry { room = bunker; wall = south; normal = south; pool = "village:streets"; target = "road_join"; }
   anchor drop : br.LootSpawn { room = bunker; at = (2b, 1b, 2b); facing = south; tier = rare; table = "br:drop"; }
-  mc_block drop = "minecraft:trapped_chest[facing=south]";
+  target drop { minecraft = "minecraft:trapped_chest[facing=south]"; }
 }
 `;
 
@@ -297,7 +296,7 @@ module br_rules {
   export schema LootSpawn : anchor {
     field tier : enum(common, rare, epic) = common;
     field table : string;
-    mc_block = "minecraft:chest[facing=\${facing}]";
+    target { minecraft = "minecraft:chest[facing=\${facing}]"; }
   }
   export schema MeleeHitbox : cue {
     field damage : number = 25;
@@ -404,7 +403,7 @@ sound slash_sfx {
     });
     assert.equal(glbReport.issues.numErrors, 0);
 
-    // 4. Verify NBT mc_block override and bundle verification with .hooks.json present.
+    // 4. Verify NBT target override and bundle verification with .hooks.json present.
     const nbt = decodeStructureNbt(
       fs.readFileSync(path.join(exportDir('outpost_nbt'), 'outpost_nbt.nbt')),
     );

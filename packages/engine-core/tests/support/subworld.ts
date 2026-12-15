@@ -99,16 +99,15 @@ world sub_profiles {
 export const BASEMENT_SRC = `ashfox 1
 structure keep_cellar {
   size = (12b, 10b, 12b);
-  data_version = 3955;
   palette {
-    stone_brick = "minecraft:stone_bricks";
-    stone_cobble = "minecraft:cobblestone";
-    plank = "minecraft:oak_planks";
-    stair = "minecraft:stone_brick_stairs";
-    ridge = "minecraft:stone_brick_slab[type=bottom]";
-    torch = "minecraft:torch";
-    door_lo = "minecraft:oak_door[facing=east,half=lower,hinge=left,open=false]";
-    door_hi = "minecraft:oak_door[facing=east,half=upper,hinge=left,open=false]";
+    stone_brick = stone_bricks;
+    stone_cobble = cobblestone;
+    plank = oak_planks;
+    stair = stone_brick_stairs;
+    ridge = stone_brick_slab(type = bottom);
+    torch = torch;
+    door_lo = oak_door(facing = east, half = lower, hinge = left, open = false);
+    door_hi = oak_door(facing = east, half = upper, hinge = left, open = false);
   }
   floor cellar {
     y = -4b;

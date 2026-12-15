@@ -195,7 +195,7 @@ for (const [spec, hookLine] of [
     `std/core/hook/${spec}`,
     's',
     'structures/s.ashfox',
-    `ashfox 1\nstructure s {\n  import "std/core/hook/${spec}" as h;\n  density = 1; seed = 7; size = (5b, 4b, 5b);\n  palette { stone = "minecraft:stone"; }\n  box { from = (0b, 0b, 0b); to = (4b, 0b, 4b); block = stone; }\n  ${hookLine}\n}`,
+    `ashfox 1\nstructure s {\n  import "std/core/hook/${spec}" as h;\n  density = 1; seed = 7; size = (5b, 4b, 5b);\n  palette { stone = stone; }\n  box { from = (0b, 0b, 0b); to = (4b, 0b, 4b); block = stone; }\n  ${hookLine}\n}`,
   );
 }
 
@@ -416,7 +416,7 @@ for (const [spec, prefab] of structureCases) {
     spec,
     'st',
     'structures/st.ashfox',
-    `ashfox 1\nstructure st {\n  import "${spec}" as kit;\n  density = 1; seed = 101; size = (8b, 6b, 8b);\n  palette { floor = "minecraft:stone"; }\n  box { from = (0b, 0b, 0b); to = (7b, 0b, 7b); block = floor; }\n  place kit.${prefab} { at = (1b, 1b, 1b); rotate = 0; }\n}`,
+    `ashfox 1\nstructure st {\n  import "${spec}" as kit;\n  density = 1; seed = 101; size = (8b, 6b, 8b);\n  palette { floor = stone; }\n  box { from = (0b, 0b, 0b); to = (7b, 0b, 7b); block = floor; }\n  place kit.${prefab} { at = (1b, 1b, 1b); rotate = 0; }\n}`,
   );
 }
 
@@ -458,7 +458,7 @@ const guardOk = checkWorkspaceModularity(
     {
       path: 'assets/structures/a.ashfox',
       source:
-        'ashfox 1\nstructure a {\n  import "std/core/hook/world" as w;\n  density = 1; seed = 1; size = (4b, 3b, 4b);\n  palette { st = "minecraft:stone"; }\n  box { from = (0b, 0b, 0b); to = (3b, 0b, 3b); block = st; }\n  anchor sp : w.SpawnPoint { at = (1b, 1b, 1b); kind = npc; }\n}',
+        'ashfox 1\nstructure a {\n  import "std/core/hook/world" as w;\n  density = 1; seed = 1; size = (4b, 3b, 4b);\n  palette { st = stone; }\n  box { from = (0b, 0b, 0b); to = (3b, 0b, 3b); block = st; }\n  anchor sp : w.SpawnPoint { at = (1b, 1b, 1b); kind = npc; }\n}',
     },
   ],
   { unusedSeverity: 'error' },
@@ -472,7 +472,7 @@ const unusedImport = checkWorkspaceModularity(
     {
       path: 'assets/structures/a.ashfox',
       source:
-        'ashfox 1\nstructure a {\n  import "std/core/hook/world" as w;\n  density = 1; seed = 1; size = (4b, 3b, 4b);\n  palette { st = "minecraft:stone"; }\n  box { from = (0b, 0b, 0b); to = (3b, 0b, 3b); block = st; }\n}',
+        'ashfox 1\nstructure a {\n  import "std/core/hook/world" as w;\n  density = 1; seed = 1; size = (4b, 3b, 4b);\n  palette { st = stone; }\n  box { from = (0b, 0b, 0b); to = (3b, 0b, 3b); block = st; }\n}',
     },
   ],
   { unusedSeverity: 'error' },
@@ -487,11 +487,11 @@ const dupLines = Array.from(
 const dupWarn = checkWorkspaceModularity([
   {
     path: 'assets/structures/a.ashfox',
-    source: `ashfox 1\nstructure a {\n  density = 1; seed = 1; size = (5b, 4b, 5b); palette { st = "minecraft:stone"; }\n  export prefab P {\n${dupLines}\n  }\n}`,
+    source: `ashfox 1\nstructure a {\n  density = 1; seed = 1; size = (5b, 4b, 5b); palette { st = stone; }\n  export prefab P {\n${dupLines}\n  }\n}`,
   },
   {
     path: 'assets/structures/b.ashfox',
-    source: `ashfox 1\nstructure b {\n  density = 1; seed = 2; size = (5b, 4b, 5b); palette { st = "minecraft:stone"; }\n  export prefab Q {\n${dupLines}\n  }\n}`,
+    source: `ashfox 1\nstructure b {\n  density = 1; seed = 2; size = (5b, 4b, 5b); palette { st = stone; }\n  export prefab Q {\n${dupLines}\n  }\n}`,
   },
 ]);
 const dupDiag = dupWarn.diagnostics.find((d) => d.code === 'modular.duplicate-boilerplate');

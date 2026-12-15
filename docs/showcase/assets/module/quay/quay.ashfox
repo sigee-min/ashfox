@@ -1,8 +1,10 @@
 ashfox 1
 module quay {
+  import "std/structure/block/lighting" as lighting;
+  import "std/structure/block/solids" as solids;
   palette {
-    base = "minecraft:stone_bricks";
-    lamp = "minecraft:lantern[hanging=false]";
+    base = solids.block_stone_bricks;
+    lamp = lighting.block_lantern(hanging = false);
   }
   export prefab QuayBeacon {
     set { at = (0b, 0b, 0b); block = base; }

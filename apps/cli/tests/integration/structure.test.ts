@@ -55,7 +55,7 @@ const testCheckShowcases = (temp: string): void => {
   const mounted = fs
     .readFileSync(file, 'utf8')
     .replace('  seed =', '  import "./marker.ashfox" as marker;\n  seed =')
-    .replace('  palette {', '  palette { plaque = asset(marker, "minecraft:stone");')
+    .replace('  palette {', '  palette { plaque = asset(marker, stone);')
     .replace(
       '  anchor entrance',
       '  set { at = (0b, 0b, 0b); block = plaque; }\n  anchor entrance',

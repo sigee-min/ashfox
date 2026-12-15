@@ -237,11 +237,11 @@ structure kiosk {
   preview cut { cutaway = 2b; camera = perspective; azimuth = 30deg; }
   size = (5b, 5b, 5b);
   palette {
-    stone = "minecraft:stone_bricks";
-    door_bot = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
-    door_top = "minecraft:oak_door[facing=north,half=upper,hinge=left,open=false]";
-    torch = "minecraft:torch";
-    bed = "minecraft:red_bed[facing=north,part=head]";
+    stone = stone_bricks;
+    door_bot = oak_door(facing = north, half = lower, hinge = left, open = false);
+    door_top = oak_door(facing = north, half = upper, hinge = left, open = false);
+    torch = torch;
+    bed = red_bed(facing = north, part = head);
   }
   box { from = (0b, 0b, 0b); to = (4b, 0b, 4b); block = stone; }
   walls { from = (0b, 1b, 0b); to = (4b, 3b, 4b); block = stone; }
@@ -414,7 +414,7 @@ const dimStructSrc = `ashfox 1
 structure dim_st {
   import "../module/dim_mod.ashfox" as m;
   density = 1; seed = 1; size = (5b, 7b, 5b);
-  palette { wall = "minecraft:cobblestone"; stair = "minecraft:cobblestone_stairs[facing=north,half=bottom]"; ridge = "minecraft:cobblestone_slab[type=bottom]"; }
+  palette { wall = cobblestone; stair = cobblestone_stairs(facing = north, half = bottom); ridge = cobblestone_slab(type = bottom); }
   box { from = (0b, 0b, 0b); to = (4b, 3b, 4b); block = wall; }
   roof { style = m.Derived.roof; axis = z; from = (0b, 4b, 0b); to = (4b, 6b, 4b); stair = stair; ridge = ridge; }
 }`;
@@ -467,7 +467,7 @@ for (const [entry, filePath, src] of [
   [
     { name: 'bad_st', path: 'structures/bad_st.ashfox' },
     'assets/structures/bad_st.ashfox',
-    `ashfox 1\nstructure bad_st {\n  import "../module/bad_design.ashfox" as t;\n  density = 1; seed = 1; size = (5b, 7b, 5b);\n  palette { wall = "minecraft:cobblestone"; stair = "minecraft:cobblestone_stairs[facing=north,half=bottom]"; ridge = "minecraft:cobblestone_slab[type=bottom]"; }\n  box { from = (0b, 0b, 0b); to = (4b, 3b, 4b); block = wall; }\n  roof { style = t.T.roof; axis = z; from = (0b, 4b, 0b); to = (4b, 6b, 4b); stair = stair; ridge = ridge; }\n}`,
+    `ashfox 1\nstructure bad_st {\n  import "../module/bad_design.ashfox" as t;\n  density = 1; seed = 1; size = (5b, 7b, 5b);\n  palette { wall = cobblestone; stair = cobblestone_stairs(facing = north, half = bottom); ridge = cobblestone_slab(type = bottom); }\n  box { from = (0b, 0b, 0b); to = (4b, 3b, 4b); block = wall; }\n  roof { style = t.T.roof; axis = z; from = (0b, 4b, 0b); to = (4b, 6b, 4b); stair = stair; ridge = ridge; }\n}`,
   ],
   [
     { name: 'bad_fx', path: 'vfx/bad_fx.ashfox' },

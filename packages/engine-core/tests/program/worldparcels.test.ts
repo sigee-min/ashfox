@@ -150,7 +150,7 @@ const towerStruct = compileStructureUnits(
         `ashfox 1
 structure tower_block {
   size = (7b, 8b, 7b);
-  palette { wall = "minecraft:stone_bricks"; }
+  palette { wall = stone_bricks; }
   box { from = (0b, 0b, 0b); to = (6b, 7b, 6b); block = wall; }
 }`,
         'tower_block.ashfox',

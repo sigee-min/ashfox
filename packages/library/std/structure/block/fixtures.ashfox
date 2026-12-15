@@ -11,6 +11,7 @@ module fixtures {
   }
   export design block_chain : block {
     palette_key = chain;
+    keys = [axis, waterlogged];
     defaults = [suspension];
     form = post; surface = iron_bars; minecraft = "chain";
     tags = [breachable, metal, overlay];

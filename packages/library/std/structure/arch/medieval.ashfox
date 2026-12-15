@@ -1,15 +1,19 @@
 ashfox 1
 module medieval {
+  import "std/structure/block/lighting" as lighting;
+  import "std/structure/block/shapes" as shapes;
+  import "std/structure/block/solids" as solids;
+  import "std/structure/block/trees" as trees;
   palette {
-    stone_brick = mix("minecraft:stone_bricks" * 75%, "minecraft:mossy_stone_bricks" * 15%, "minecraft:cracked_stone_bricks" * 10%);
-    cobble = mix("minecraft:cobblestone" * 70%, "minecraft:mossy_cobblestone" * 30%);
-    oak_log = "minecraft:dark_oak_log[axis=y]";
-    oak_beam = "minecraft:dark_oak_log[axis=x]";
-    oak_plank = "minecraft:oak_planks";
-    spruce_slab = "minecraft:spruce_slab[type=bottom]";
-    spruce_fence = "minecraft:spruce_fence";
-    stone_stair = "minecraft:stone_brick_stairs[facing=north,half=bottom]";
-    lantern = "minecraft:lantern[hanging=false]";
+    stone_brick = mix(solids.block_stone_bricks * 75%, solids.block_mossy_stone_bricks * 15%, solids.block_cracked_stone_bricks * 10%);
+    cobble = mix(solids.block_cobblestone * 70%, solids.block_mossy_cobblestone * 30%);
+    oak_log = trees.block_dark_oak_log(axis = y);
+    oak_beam = trees.block_dark_oak_log(axis = x);
+    oak_plank = solids.block_oak_planks;
+    spruce_slab = shapes.block_spruce_slab(type = bottom);
+    spruce_fence = shapes.block_spruce_fence;
+    stone_stair = shapes.block_stone_brick_stairs(facing = north, half = bottom);
+    lantern = lighting.block_lantern(hanging = false);
   }
 
   export prefab StoneArchway {

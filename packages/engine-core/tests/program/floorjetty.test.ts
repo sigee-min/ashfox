@@ -12,7 +12,7 @@ const evaluate = (body: string) => {
   const source = `ashfox 1
 structure jetty_test {
   size = (20b, 12b, 12b);
-  palette { stone = "minecraft:stone_bricks"; plank = "minecraft:oak_planks"; }
+  palette { stone = stone_bricks; plank = oak_planks; }
   ${body}
 }`;
   const relative = (owner: string, spec: string) =>

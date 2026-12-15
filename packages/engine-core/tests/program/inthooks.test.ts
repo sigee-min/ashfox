@@ -27,16 +27,15 @@ structure rustic_doors { import "std/asset/furniture/seating" as seats; import "
   density = 2;
   seed = 42;
   size = (13b, 10b, 13b);
-  data_version = 3955;
 
   palette {
-    stone = "minecraft:stone_bricks";
-    oak = "minecraft:oak_planks";
-    plaster = "minecraft:white_terracotta";
-    log = "minecraft:dark_oak_log[axis=y]";
-    beam = "minecraft:dark_oak_log[axis=x]";
-    spruce = "minecraft:spruce_planks";
-    door = "minecraft:dark_oak_door[facing=north,half=lower,hinge=left,open=false]";
+    stone = stone_bricks;
+    oak = oak_planks;
+    plaster = white_terracotta;
+    log = dark_oak_log(axis = y);
+    beam = dark_oak_log(axis = x);
+    spruce = spruce_planks;
+    door = dark_oak_door(facing = north, half = lower, hinge = left, open = false);
   }
 
   floor main {
@@ -74,16 +73,15 @@ structure shoji_room {
   density = 2;
   seed = 99;
   size = (13b, 10b, 13b);
-  data_version = 3955;
 
   palette {
-    stone = "minecraft:stone_bricks";
-    oak = "minecraft:oak_planks";
-    plaster = "minecraft:white_terracotta";
-    log = "minecraft:dark_oak_log[axis=y]";
-    beam = "minecraft:dark_oak_log[axis=x]";
-    spruce = "minecraft:spruce_planks";
-    door = "minecraft:dark_oak_door[facing=north,half=lower,hinge=left,open=false]";
+    stone = stone_bricks;
+    oak = oak_planks;
+    plaster = white_terracotta;
+    log = dark_oak_log(axis = y);
+    beam = dark_oak_log(axis = x);
+    spruce = spruce_planks;
+    door = dark_oak_door(facing = north, half = lower, hinge = left, open = false);
   }
 
   floor main {
@@ -186,16 +184,15 @@ structure large_shoji_hall {
   density = 2;
   seed = 101;
   size = (48b, 10b, 13b);
-  data_version = 3955;
 
   palette {
-    stone = "minecraft:stone_bricks";
-    oak = "minecraft:oak_planks";
-    plaster = "minecraft:white_terracotta";
-    log = "minecraft:dark_oak_log[axis=y]";
-    beam = "minecraft:dark_oak_log[axis=x]";
-    spruce = "minecraft:spruce_planks";
-    door = "minecraft:dark_oak_door[facing=north,half=lower,hinge=left,open=false]";
+    stone = stone_bricks;
+    oak = oak_planks;
+    plaster = white_terracotta;
+    log = dark_oak_log(axis = y);
+    beam = dark_oak_log(axis = x);
+    spruce = spruce_planks;
+    door = dark_oak_door(facing = north, half = lower, hinge = left, open = false);
   }
 
   floor main {

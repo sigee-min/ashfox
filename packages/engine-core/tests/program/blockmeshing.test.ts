@@ -214,7 +214,7 @@ const CONNECTION_CASES: readonly ConnectionCase[] = [
     expected: ['true', 'true', 'false', 'true'],
   },
   {
-    state: 'oak_fence[north=false,east=true,south=false]',
+    state: 'oak_fence(north=false,east=true,south=false)',
     neighbors: ['sea_lantern', null, 'spruce_fence', 'stone'],
     expected: ['false', 'true', 'false', 'true'],
   },
@@ -225,7 +225,7 @@ const CONNECTION_CASES: readonly ConnectionCase[] = [
     up: 'true',
   },
   {
-    state: 'cobblestone_wall[north=none,east=tall,south=none,up=false]',
+    state: 'cobblestone_wall(north=none,east=tall,south=none,up=false)',
     neighbors: ['stone', null, 'stone_brick_wall', 'stone'],
     expected: ['none', 'tall', 'none', 'low'],
     up: 'false',
@@ -236,7 +236,7 @@ const CONNECTION_CASES: readonly ConnectionCase[] = [
     expected: ['true', 'true', 'true', 'false'],
   },
   {
-    state: 'glass_pane[north=false,east=true,south=false,west=false]',
+    state: 'glass_pane(north=false,east=true,south=false,west=false)',
     neighbors: ['sea_lantern', null, 'glass_pane', 'stone'],
     expected: ['false', 'true', 'false', 'false'],
   },
@@ -246,7 +246,7 @@ const CONNECTION_CASES: readonly ConnectionCase[] = [
     expected: ['true', 'true', 'true', 'false'],
   },
   {
-    state: 'iron_bars[north=false,east=true,south=false,west=false]',
+    state: 'iron_bars(north=false,east=true,south=false,west=false)',
     neighbors: ['stone', null, 'glass_pane', 'stone'],
     expected: ['false', 'true', 'false', 'false'],
   },
@@ -283,7 +283,7 @@ const OFFSETS: readonly (readonly [number, number])[] = [
 const centerOf = (i: number): IntVec3 =>
   i === CONNECTION_CASES.length - 1 ? [0, 1, 0] : [4 * i + 2, 1, 2];
 const setBlock = ([x, y, z]: IntVec3, state: string): string =>
-  `set { at = (${x}b, ${y}b, ${z}b); block = "minecraft:${state}"; }`;
+  `palette { b_${x}_${y}_${z} = ${state}; } set { at = (${x}b, ${y}b, ${z}b); block = b_${x}_${y}_${z}; }`;
 const compileConnectionCases = (): StructureProduct => {
   const ops = CONNECTION_CASES.flatMap(({ state, neighbors, above }, i) => {
     const [x, y, z] = centerOf(i);
@@ -424,8 +424,8 @@ const hasNorthCap = (product: StructureProduct, [x, y, z]: IntVec3): boolean => 
 const testAsymmetricPaneEndFaces = (): void => {
   const path = 'asymmetric-panes.ashfox';
   const pairs: readonly (readonly [string, string, boolean])[] = [
-    ['glass_pane[south=false]', 'glass_pane', true],
-    ['iron_bars[south=false]', 'iron_bars', true],
+    ['glass_pane(south=false)', 'glass_pane', true],
+    ['iron_bars(south=false)', 'iron_bars', true],
     ['glass_pane', 'glass_pane', false],
     ['iron_bars', 'iron_bars', false],
   ];
@@ -449,9 +449,9 @@ const testAsymmetricPaneEndFaces = (): void => {
 // #1036: isolated slabs preserve their vertical bounds across render tiers and collision.
 const testSlabLodExtents = (): void => {
   const cases = [
-    ['[type=bottom]', [0, 8]],
-    ['[type=top]', [8, 16]],
-    ['[type=double]', [0, 16]],
+    ['(type=bottom)', [0, 8]],
+    ['(type=top)', [8, 16]],
+    ['(type=double)', [0, 16]],
     ['', [0, 16]],
   ] as const;
   const path = 'slabs.ashfox';

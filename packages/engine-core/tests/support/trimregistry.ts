@@ -17,7 +17,7 @@ export const assertPublicTrimProfile = (): void => {
     `ashfox 1
 structure harbor_roof {
   density = 2; seed = 17; size = (4b, 4b, 4b);
-  palette { stair = "minecraft:oak_stairs[facing=east,half=bottom]"; }
+  palette { stair = oak_stairs(facing = east, half = bottom); }
   box { from = (2b, 2b, 1b); to = (2b, 2b, 2b); block = stair; }
 }`,
     file,

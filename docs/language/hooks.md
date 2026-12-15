@@ -1,6 +1,6 @@
 # Hooks and Schemas
 
-Ashfox assets share typed gameplay semantics across `model`, `structure`, `sprite`, and `sound` units using domain-neutral hooks: `schema`, `anchor`, `volume`, `cue`, `meta`, `zone`, and `mc_block`.
+Ashfox assets share typed gameplay semantics across `model`, `structure`, `sprite`, and `sound` units using domain-neutral hooks: `schema`, `anchor`, `volume`, `cue`, `meta`, `zone`, and `target`.
 
 ## Design Rules
 
@@ -18,7 +18,7 @@ module gameplay_rules {
     field chance : float(0..1) = 0.65;
     field table : string;
     field prefab? : asset;
-    mc_block = "minecraft:chest[facing=${facing}]";
+    target { minecraft = "minecraft:chest[facing=${facing}]"; }
   }
 
   export schema StormShelter : volume {
@@ -53,7 +53,7 @@ module gameplay_rules {
 - **`cue <id> : <schema> { ... }`**: timeline marker or span via `clip = <name>;` and `at = <time>` or `at = <from>..<to>`.
 - **`meta <id> : <schema> { ... }`**: arbitrary typed metadata bound via `target = <asset|sound>;` or global parameters.
 - **`zone <id> [: std.courtyard] { ... }`**: structure circulation/enclosure region with `enclosure = enclosed|semi_open|open;`.
-- **`mc_block <anchor_id> = "<blockstate>";`**: overrides a schema's `mc_block` template for a specific structure anchor during Minecraft `.nbt` lowering.
+- **`target <anchor_id> { minecraft = "<blockstate>"; }`**: overrides a schema's `target` template for a specific structure anchor during Minecraft `.nbt` lowering.
 
 ## Standalone Structure Hook Example
 
@@ -70,29 +70,28 @@ structure shrine_outpost {
   density = 2;
   seed = 77;
   size = (9b, 13b, 9b);
-  data_version = 3955;
 
-  outputs = [java_structure, glb];
+  outputs { java_structure data_version = 3955; glb; }
 
   palette {
-    cobble = mix("minecraft:cobblestone" * 70%, "minecraft:mossy_cobblestone" * 30%);
-    moss_cobble = "minecraft:mossy_cobblestone";
-    plaster = mix("minecraft:white_terracotta" * 85%, "minecraft:calcite" * 15%);
-    stone_brick = "minecraft:stone_bricks";
-    chimney_brick = "minecraft:bricks";
-    plank = "minecraft:oak_planks";
-    spruce = "minecraft:spruce_planks";
-    timber = "minecraft:spruce_log[axis=y]";
-    beam = "minecraft:spruce_log[axis=x]";
-    stair = "minecraft:spruce_stairs";
-    trim_stair = "minecraft:dark_oak_stairs";
-    ridge = "minecraft:spruce_slab[type=bottom]";
-    porch_stair = "minecraft:cobblestone_stairs[facing=north,half=bottom]";
-    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
-    glass = "minecraft:glass_pane";
-    sill = "minecraft:spruce_slab[type=top]";
-    shutter = "minecraft:oak_trapdoor[facing=south,half=bottom,open=true]";
-    porch_lamp = "minecraft:lantern[hanging=false]";
+    cobble = mix(cobblestone * 70%, mossy_cobblestone * 30%);
+    moss_cobble = mossy_cobblestone;
+    plaster = mix(white_terracotta * 85%, calcite * 15%);
+    stone_brick = stone_bricks;
+    chimney_brick = bricks;
+    plank = oak_planks;
+    spruce = spruce_planks;
+    timber = spruce_log(axis = y);
+    beam = spruce_log(axis = x);
+    stair = spruce_stairs;
+    trim_stair = dark_oak_stairs;
+    ridge = spruce_slab(type = bottom);
+    porch_stair = cobblestone_stairs(facing = north, half = bottom);
+    door = oak_door(facing = north, half = lower, hinge = left, open = false);
+    glass = glass_pane;
+    sill = spruce_slab(type = top);
+    shutter = oak_trapdoor(facing = south, half = bottom, open = true);
+    porch_lamp = lantern(hanging = false);
   }
 
   floor ground {

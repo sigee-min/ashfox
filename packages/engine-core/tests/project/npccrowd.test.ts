@@ -410,7 +410,7 @@ const testStandardSidecars = async () => {
             'structure cottage {',
             'structure cottage { import "std/asset/notice_board" as board;',
           )
-          .replace('palette {', 'palette { sign = asset(board, "minecraft:oak_planks");')
+          .replace('palette {', 'palette { sign = asset(board, oak_planks);')
           .replace('  box {', '  set { at = (2b, 1b, 2b); block = sign; facing = north; } box {'),
       };
     return { path, source };

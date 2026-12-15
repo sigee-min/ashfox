@@ -34,7 +34,7 @@ structure oak {
   params { trunk_h = ${height}; radius = 1; }
   export design young { trunk_h: int = 3; }
   export design same { radius: int = 1; }
-  palette { bark = "minecraft:oak_log"; }
+  palette { bark = oak_log; }
   limb { from = (2b, 0b, 2b); to = (2b, trunk_h, 2b); radius = radius; block = bark; }
 }`,
         file,
@@ -85,8 +85,8 @@ structure moonvault {
   params { level = ${level}; elevation = level - 5; }
   ${designs}
   palette {
-    oak = "minecraft:oak_planks";
-    gate = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+    oak = oak_planks;
+    gate = oak_door(facing = north, half = lower, hinge = left, open = false);
   }
   floor tier {
     y = elevation; height = 5b;

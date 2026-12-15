@@ -208,7 +208,7 @@ assert.deepEqual(vfxOut.outputs, [{ format: 'glb', attributes: {} }]);
 const structWithGlass = (key: string): string => `ashfox 1
 structure chapel {
   size = (9b, 7b, 9b);
-  palette { wall = "minecraft:stone_bricks"; glass = "minecraft:glass_pane"; }
+  palette { wall = stone_bricks; glass = glass_pane; }
   floor ground {
     y = 0b;
     height = 5b;
@@ -230,7 +230,7 @@ assert.equal(validStained.kind, 'structure');
 const structWithDna = (dnaLine: string): string => `ashfox 1
 structure hall {
   size = (9b, 6b, 9b);
-  palette { wall = "minecraft:oak_planks"; }
+  palette { wall = oak_planks; }
   floor f {
     y = 0b;
     height = 4b;
@@ -260,7 +260,7 @@ assert.equal(firstFloor?.ops[0]?.interior?.room, 'main');
 assert.throws(
   () =>
     parseStructureSource(
-      'ashfox 1\ncompound hamlet {\n  size = (10b, 6b, 10b);\n  palette { w = "minecraft:stone_bricks"; }\n  set { at = (0b, 0b, 0b); block = w; }\n}',
+      'ashfox 1\ncompound hamlet {\n  size = (10b, 6b, 10b);\n  palette { w = stone_bricks; }\n  set { at = (0b, 0b, 0b); block = w; }\n}',
       'hamlet.ashfox',
     ),
   /structure|module/,
@@ -285,7 +285,7 @@ assert.throws(
 assert.throws(
   () =>
     parseStructureSource(
-      'ashfox 1\nstructure h {\n  size = (5b, 5b, 5b);\n  palette { w = "minecraft:stone_bricks"; }\n  layer { y = 0b; origin = (0b, 0b); rows = ["w"]; map { w = w; } }\n}',
+      'ashfox 1\nstructure h {\n  size = (5b, 5b, 5b);\n  palette { w = stone_bricks; }\n  layer { y = 0b; origin = (0b, 0b); rows = ["w"]; map { w = w; } }\n}',
       'h.ashfox',
     ),
   /layer/,
@@ -338,14 +338,18 @@ const atlasContract = parseAssetSource(
 );
 assert.ok(atlasContract.diagnostics.length > 0, 'surface contract atlas block must be rejected');
 
-// 12. Legacy `mc_block` block forms are rejected; assignment form is canonical (#37).
+// 12. Only target blocks can override a hook.
 const mcAssign = parseHooksSource(
-  'ashfox 1\nstructure s {\n  mc_block chest_a = "minecraft:chest[facing=south]";\n}',
+  'ashfox 1\nstructure s {\n  target chest_a { minecraft = "minecraft:chest[facing=south]"; }\n}',
   's.ashfox',
   { allowHostStatements: true },
 );
 assert.equal(mcAssign.ok, true);
 for (const legacyMc of [
+  'mc_block chest_a = "minecraft:chest";',
+  'anchor chest_a : std.entry { mc_block = "minecraft:chest"; }',
+  'target chest_a { minecraft = 123; }',
+  'target chest_a { minecraft = "minecraft:chest"; minecraft = "minecraft:stone"; }',
   'mc_block chest_a { state = "minecraft:chest"; }',
   'mc_block chest_a { block = "minecraft:chest"; }',
 ]) {

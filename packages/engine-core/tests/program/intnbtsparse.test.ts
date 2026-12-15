@@ -159,9 +159,9 @@ const fixture = (shape: 'rect' | 'octagon'): string => `ashfox 1
 structure sparse_nbt { import "std/asset/furniture/pendant" as hanging;
   size = (28b, 10b, 18b);
   palette {
-    oak = "minecraft:oak_planks";
-    stone = "minecraft:stone_bricks";
-    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+    oak = oak_planks;
+    stone = stone_bricks;
+    door = oak_door(facing = north, half = lower, hinge = left, open = false);
   }
   floor f {
     y = 1b; height = 6b;
@@ -246,7 +246,7 @@ const maximumUnit = parseStructureSource(
   `ashfox 1
 structure maximum_sparse_room {
   size = (96b, 14b, 96b);
-  palette { oak = "minecraft:oak_planks"; stone = "minecraft:stone_bricks"; }
+  palette { oak = oak_planks; stone = stone_bricks; }
   floor f {
     y = 0b; height = 13b;
     room hall {
@@ -294,20 +294,23 @@ const customUnit = parseStructureSource(
   `ashfox 1
 structure custom_nbt {
   size = (2b, 1b, 1b);
-  palette { reed = "${blockName}[weave=braided]"; }
+  palette { reed = stone(weave = braided); }
   set { at = (0b, 0b, 0b); block = reed; }
 }`,
   customPath,
 );
+const customBlocks = new Map(testStructureCatalog.blocks);
+const stone = customBlocks.get('stone')!;
+customBlocks.set('stone', { ...stone, value: { ...stone.value, keys: ['weave'] } });
 const { grid: customGrid } = evaluateStructure(
-  testStructureCatalog,
+  { ...testStructureCatalog, blocks: customBlocks },
   customPath,
   new Map([[customPath, customUnit]]),
   (_from, spec) => spec,
 );
 const customNbt = decodeStructureNbt(
   exportStructureNbt({
-    blocks: testStructureCatalog.blocks,
+    blocks: customBlocks,
     grid: customGrid,
     gridHooks: undefined,
   }),
@@ -318,8 +321,6 @@ assert.deepEqual(customNbt.palette[customNbt.blocks[0]!.state], {
 });
 
 // Exercise UTF-8 directly at the encoder boundary beyond the ASCII source grammar.
-const customBlocks = new Map(testStructureCatalog.blocks);
-const stone = customBlocks.get('stone')!;
 customBlocks.set('stone', { ...stone, value: { ...stone.value, minecraft: 'marsh:reed_tile' } });
 const encodeProperty = (key: string, value: string) =>
   exportStructureNbt({

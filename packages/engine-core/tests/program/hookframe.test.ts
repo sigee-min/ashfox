@@ -23,7 +23,7 @@ assert.ok(structU.diagnostics.some((d) => d.code === 'hooks.invalid-unit'));
 const STRUCT = `ashfox 1
 structure hut {
   density = 2; seed = 7; size = (9b, 6b, 9b);
-  palette { stone = "minecraft:stone_bricks"; plank = "minecraft:oak_planks"; }
+  palette { stone = stone_bricks; plank = oak_planks; }
   floor ground {
     y = 0b; height = 4b;
     room cell {

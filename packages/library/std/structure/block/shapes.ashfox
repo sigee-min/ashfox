@@ -300,6 +300,7 @@ module shapes {
   }
   export design block_vine : block {
     palette_key = vine;
+    keys = [north, east, south, west, up];
     form = sheet; surface = leaves; minecraft = "vine";
     tags = [breachable, foliage, clinging];
     layer = cutout;
