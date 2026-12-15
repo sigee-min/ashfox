@@ -1,3 +1,4 @@
+import { WorldSceneScope } from '../../src/worldSceneScope';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {
@@ -221,3 +222,35 @@ const runChecks = async () => {
   console.log('render-core binary cutout depthWrite tests ok');
 };
 void runChecks();
+
+const checkWaterReplacement = () => {
+  const scope = new WorldSceneScope();
+  const wet = new THREE.Group();
+  const counts = [0, 0];
+  const maps = counts.map((_, i) => {
+    const map = new THREE.Texture();
+    map.addEventListener('dispose', () => {
+      counts[i] = counts[i]! + 1;
+    });
+    return map;
+  });
+  for (const normalMap of [maps[0]!, maps[1]!, maps[0]!]) {
+    const material = new THREE.MeshStandardMaterial({ normalMap });
+    material.name = 'world_water';
+    wet.add(new THREE.Mesh(new THREE.PlaneGeometry(), material));
+  }
+  scope.replace(wet);
+  const water = scope.mount('high');
+  assert.ok(water);
+  scope.replace(wet);
+  assert.equal(scope.mount('high'), water);
+  assert.deepEqual(counts, [0, 0]);
+  const dry = new THREE.Group();
+  dry.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()));
+  scope.replace(dry);
+  assert.deepEqual(counts, [1, 1]);
+  assert.equal(scope.mount('high'), undefined);
+  scope.replace();
+  assert.deepEqual(counts, [1, 1]);
+};
+checkWaterReplacement();
