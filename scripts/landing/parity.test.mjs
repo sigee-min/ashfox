@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { Worker } from 'node:worker_threads';
 
 // The site viewer and its thumbnails interpret Ashfox glTF extras through
 // render-core `glbPrepare.ts`; the generated SDK ships its own emitted copy. Both run here on
@@ -35,6 +36,7 @@ try {
         } from ${src('packages/library/sdk/three/adapters/v185/index.ts')};
         export { createMotionController } from ${src('scripts/landing/viewer/controls.js')};
         export { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+        export { encodeGlbContainer } from ${src('packages/engine-core/src/export/targets/gltf/mesh/glb.ts')};
         export { parseGlbBytes } from ${src('packages/render-core/src/glbLoad.ts')};
         export { loadGlbFromCache } from ${src('packages/render-core/src/glbCache.ts')};
         export { loadVfxGlbScene } from ${src('packages/render-core/src/glbVfx.ts')};
@@ -168,7 +170,8 @@ try {
         Object.assign(this, init);
       }
     };
-    const bytes = Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer);
+    const positions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]);
+    const bytes = Buffer.from(positions.buffer);
     const gltf = {
       asset: { version: '2.0' },
       buffers: [
@@ -219,6 +222,70 @@ try {
     assert.equal(additive.blending, THREE.AdditiveBlending, 'cache applies additive blending');
     assert.equal(additive.depthWrite, false);
     assert.equal(unlit.toneMapped, false, 'cache leaves unlit materials untone-mapped');
+
+    // Exercise real compressed geometry with Worker exposed in both environments.
+    const engineRequire = createRequire(path.join(repoRoot, 'packages/engine-core/package.json'));
+    const { MeshoptEncoder } = engineRequire('meshoptimizer');
+    await MeshoptEncoder.ready;
+    const packed = MeshoptEncoder.encodeGltfBuffer(bytes, 3, 12, 'ATTRIBUTES');
+    const compression = {
+      buffer: 0,
+      byteLength: packed.length,
+      byteStride: 12,
+      count: 3,
+      mode: 'ATTRIBUTES',
+    };
+    const compressed = {
+      ...gltf,
+      extensionsUsed: [...gltf.extensionsUsed, 'EXT_meshopt_compression'],
+      extensionsRequired: ['EXT_meshopt_compression'],
+      buffers: [{ byteLength: packed.length }, { byteLength: bytes.length }],
+      bufferViews: [
+        {
+          buffer: 1,
+          byteLength: bytes.length,
+          extensions: { EXT_meshopt_compression: compression },
+        },
+      ],
+    };
+    const glb = P.encodeGlbContainer(compressed, packed);
+    const glbUrl = (data) =>
+      `data:model/gltf-binary;base64,${Buffer.from(data).toString('base64')}`;
+    const loadPair = async () => {
+      const pair = await Promise.all([P.parseGlbBytes(glb), P.loadGlbFromCache(glbUrl(glb))]);
+      for (const { scene } of pair) {
+        const position = scene.children[0].geometry.attributes.position;
+        assert.deepEqual([...position.array], [...positions]);
+      }
+    };
+    const useWorkers = P.MeshoptDecoder.useWorkers;
+    const pools = [];
+    const previousWorker = globalThis.Worker;
+    const previousLocation = globalThis.location;
+    try {
+      globalThis.Worker = Worker;
+      globalThis.location = new URL('about:blank');
+      P.MeshoptDecoder.useWorkers = (size) => pools.push(size);
+      await loadPair();
+      packed[0] = 0; // Corrupt the Meshopt header, keeping the GLB container valid.
+      const invalid = P.encodeGlbContainer(compressed, packed);
+      await Promise.all([
+        assert.rejects(P.parseGlbBytes(invalid), /Malformed buffer data/),
+        assert.rejects(P.loadGlbFromCache(glbUrl(invalid)), /Malformed buffer data/),
+      ]);
+      await loadPair();
+      assert.deepEqual(pools, [], 'observer must leave Meshopt on the calling thread');
+
+      globalThis.location = new URL('https://example.org/');
+      await loadPair();
+      await loadPair();
+      assert.equal(pools.length, 1, 'viewer starts a single worker pool');
+      assert.ok(pools[0] >= 1 && pools[0] <= 4);
+    } finally {
+      P.MeshoptDecoder.useWorkers = useWorkers;
+      globalThis.Worker = previousWorker;
+      globalThis.location = previousLocation;
+    }
   }
 
   // 5. The observe VFX renderer (sheets, replay GIFs) blends exactly like the shipped SDK.

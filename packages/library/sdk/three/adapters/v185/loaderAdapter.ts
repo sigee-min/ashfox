@@ -17,8 +17,8 @@ function initMeshoptWorkers(): void {
 /** r185 `GLTFLoader` + `MeshoptDecoder` wiring. */
 export const THREE_V185_LOADER: ThreeLoaderBridge = Object.freeze({
   createGltfLoader: (): AshfoxGltfLoaderLike => new GLTFLoader(),
-  attachMeshopt(loader: AshfoxGltfLoaderLike): void {
-    initMeshoptWorkers();
+  attachMeshopt(loader: AshfoxGltfLoaderLike, allowWorkers = true): void {
+    if (allowWorkers) initMeshoptWorkers();
     if (meshoptDecoder) loader.setMeshoptDecoder?.(meshoptDecoder);
   },
 });

@@ -90,7 +90,7 @@ export interface ThreeMaterialHookBridge {
 /** glTF loader construction with the revision's mesh-compression decoder wired in. */
 export interface ThreeLoaderBridge {
   createGltfLoader(): AshfoxGltfLoaderLike;
-  attachMeshopt(loader: AshfoxGltfLoaderLike): void;
+  attachMeshopt(loader: AshfoxGltfLoaderLike, allowWorkers?: boolean): void;
 }
 
 /** Vertex/fragment program pair a shader patch returns. */
