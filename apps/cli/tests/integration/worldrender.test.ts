@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import os from 'node:os';
 import fs from 'node:fs';
-import { runCliAsync } from './support/clispawn';
+import { commandOutput } from './support/observecheck';
 import { assertWorldPng } from './support/worldframe';
 import { isPngBytes, writeGreenvaleWorkspace } from './support/greenvale';
 const render = async () => {
@@ -11,7 +11,7 @@ const render = async () => {
     const world = writeGreenvaleWorkspace(temp);
     const frame = async (view: string, width: number, height: number) => {
       const out = path.join(temp, view + '.png');
-      const res = await runCliAsync('render', world, '--view', view, '--output', out);
+      const res = await commandOutput(['render', world, '--view', view, '--output', out]);
       assert.equal(res.status, 0, res.stdout + res.stderr);
       const bytes = fs.readFileSync(out);
       assertWorldPng(bytes, width, height, view);

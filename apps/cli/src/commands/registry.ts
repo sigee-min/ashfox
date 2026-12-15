@@ -29,12 +29,8 @@ const CLI_COMMANDS: Readonly<Record<CliVerb, CliCommandHandler>> = Object.freeze
   render: ({ args, executable, signal }) => runMediaCommand(args, executable, signal),
   build: ({ args, executable, signal }) => runBuildCommand(args, executable, signal),
   dev: ({ args, executable, signal }) => runDevCommand(args, executable, signal),
-  library: ({ args }) => {
-    runLibraryCommand(args);
-  },
-  docs: ({ args }) => {
-    runDocsCommand(args);
-  },
+  library: ({ args }) => runLibraryCommand(args),
+  docs: ({ args }) => runDocsCommand(args),
 });
 
 /** Routes parsed CLI invocation to help/version onboarding or the closed 8-verb command table. */

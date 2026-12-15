@@ -1,14 +1,14 @@
+import { commandOutput, runJson } from './support/observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { build } from './support/build';
+
 import { waitForMeshoptEncoder } from '@ashfox/engine-core';
 
 import { checkObservation } from '../../src/observe/worker';
 import { readObservationFileSnapshot } from '../../src/observe/prepare';
 import { verifyCurrent } from '@ashfox/asset-build';
-import { runCli, runJson } from './support/clispawn';
 
 const ROOT = path.resolve(__dirname, '../../../..');
 
@@ -18,8 +18,8 @@ const matchText = (source: string, pattern: RegExp): RegExpMatchArray => {
   return match;
 };
 
-const cli = (command: string, input: string) => {
-  const json = runJson(command, input);
+const cli = async (command: string, input: string) => {
+  const json = await runJson(command, input);
   assert.equal(json.command, command);
   assert.equal(json.ok, true);
   return json.result;
@@ -29,11 +29,11 @@ const verify = async (entry: string, output: string, built: boolean) => {
   const signal = new AbortController().signal;
   try {
     const source = built
-      ? cli('check', entry)
+      ? await cli('check', entry)
       : (await checkObservation(readObservationFileSnapshot(entry), undefined, signal)).value;
     assert.ok(source);
-    const bundle = built ? cli('build', entry) : await build(entry, signal);
-    const verified = built ? cli('check', output) : verifyCurrent(output);
+    const bundle = await cli('build', entry);
+    const verified = built ? await cli('check', output) : verifyCurrent(output);
     assert.match(bundle.bundleHash, /^[a-f0-9]{64}$/);
     assert.equal(verified.bundleHash, bundle.bundleHash);
   } catch (cause) {
@@ -113,8 +113,8 @@ sprite apple {
   return output;
 };
 
-const rejects = (input: string, code: string) => {
-  const child = runCli('check', input);
+const rejects = async (input: string, code: string) => {
+  const child = await commandOutput(['check', input], { timeout: 300000 });
   assert.ok(child.status !== null && child.status !== 0, input);
   const result = JSON.parse(child.stdout);
   assert.equal(result.ok, false);
@@ -128,10 +128,10 @@ const run = async () => {
     await examples(temp);
     const output = await workspace(temp);
     fs.writeFileSync(path.join(output, 'current.json'), '{}');
-    rejects(output, 'output.integrity');
+    await rejects(output, 'output.integrity');
     const broken = path.join(temp, 'broken.ashfox');
     fs.writeFileSync(broken, 'ashfox 1 sprite broken {');
-    rejects(broken, 'sprite.syntax');
+    await rejects(broken, 'sprite.syntax');
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }

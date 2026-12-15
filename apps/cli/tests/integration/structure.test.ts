@@ -1,9 +1,9 @@
+import { runJson } from './support/observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { inlineBoxSource } from './support/studiocapture';
-import { runJson } from './support/clispawn';
 import {
   assertSlicesPartitionShowcase,
   materializeShowcaseSlice,
@@ -11,7 +11,7 @@ import {
 } from './support/showcaseslice';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
-const testCheckShowcases = (temp: string): void => {
+const testCheckShowcases = async (temp: string): Promise<void> => {
   const wsPath = path.join(REPO_ROOT, 'docs/showcase/.ashfoxworkspace');
   const wsConfig = JSON.parse(fs.readFileSync(wsPath, 'utf8')) as {
     packages: { name: string; manifest: { entries: unknown[] } }[];
@@ -37,7 +37,7 @@ const testCheckShowcases = (temp: string): void => {
     const dimensions = /size = \((\d+)b, (\d+)b, (\d+)b\)/u.exec(source);
     assert.ok(dimensions);
     const expectedSize = dimensions.slice(1).map(Number);
-    const json = runJson('check', '--json', path.join(standaloneDir, rel));
+    const json = await runJson('check', '--json', path.join(standaloneDir, rel));
     assert.equal(json.ok, true);
     assert.equal(json.result.audit.passed, true);
     assert.ok(json.result.audit.score >= 85);
@@ -61,20 +61,20 @@ const testCheckShowcases = (temp: string): void => {
       '  set { at = (0b, 0b, 0b); block = plaque; }\n  anchor entrance',
     );
   fs.writeFileSync(file, mounted);
-  const custom = runJson('check', '--json', file);
+  const custom = await runJson('check', '--json', file);
   assert.ok(custom.result.structure.customAssets.length >= 1);
 };
 
 // Showcase structures slice size and standalone structure checks; the slice check runs in
 // structcheck<k>.test.ts and the structure build in structbuild<k>.test.ts.
-const main = (): void => {
+const main = async (): Promise<void> => {
   const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-structure-cli-'));
   try {
-    testCheckShowcases(temp);
+    await testCheckShowcases(temp);
     console.log('ashfox structure CLI integration tests ok');
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
 };
 
-main();
+void main();

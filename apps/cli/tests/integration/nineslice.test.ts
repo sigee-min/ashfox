@@ -1,9 +1,9 @@
 'use strict';
+import { commandOutput } from './support/observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-9slice-'));
 const configPath = path.join(temp, '.ashfoxworkspace');
@@ -47,12 +47,13 @@ const config = {
   ],
 };
 
-try {
-  fs.mkdirSync(path.join(temp, 'assets/sprites'), { recursive: true });
-  fs.writeFileSync(configPath, JSON.stringify(config));
-  fs.writeFileSync(
-    path.join(temp, 'assets/sprites/ui_panel.ashfox'),
-    `ashfox 1
+void (async () => {
+  try {
+    fs.mkdirSync(path.join(temp, 'assets/sprites'), { recursive: true });
+    fs.writeFileSync(configPath, JSON.stringify(config));
+    fs.writeFileSync(
+      path.join(temp, 'assets/sprites/ui_panel.ashfox'),
+      `ashfox 1
 sprite ui_panel {
   import "std/sprite/ui/panel" as ui;
   profile = ui_9slice;
@@ -64,10 +65,10 @@ sprite ui_panel {
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }
 }
 `,
-  );
-  fs.writeFileSync(
-    path.join(temp, 'assets/sprites/plain_item.ashfox'),
-    `ashfox 1
+    );
+    fs.writeFileSync(
+      path.join(temp, 'assets/sprites/plain_item.ashfox'),
+      `ashfox 1
 sprite plain_item {
   import "std/sprite/item/potion" as pot;
   profile = item;
@@ -80,34 +81,31 @@ sprite plain_item {
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }
 }
 `,
-  );
+    );
 
-  const child = spawnSync(
-    process.execPath,
-    [path.join(__dirname, '../../dist/ashfox.cjs'), 'build', configPath, '--json'],
-    { encoding: 'utf8', timeout: 120000 },
-  );
-  assert.equal(child.status, 0, child.stderr + child.stdout);
-  const reply = JSON.parse(String(child.stdout));
-  assert.equal(reply.ok, true, JSON.stringify(reply));
+    const child = await commandOutput(['build', configPath, '--json']);
+    assert.equal(child.status, 0, child.stderr + child.stdout);
+    const reply = JSON.parse(String(child.stdout));
+    assert.equal(reply.ok, true, JSON.stringify(reply));
 
-  const exportDir = (id: string): string => {
-    const found = reply.result.exports.find((e: { id: string }) => e.id === id);
-    assert.ok(found, `Missing export ${id}`);
-    return found.directory;
-  };
+    const exportDir = (id: string): string => {
+      const found = reply.result.exports.find((e: { id: string }) => e.id === id);
+      assert.ok(found, `Missing export ${id}`);
+      return found.directory;
+    };
 
-  const panelDir = exportDir('ui_panel');
-  const panelMetaPath = path.join(panelDir, 'ui_panel.sprite.json');
-  assert.equal(fs.existsSync(panelMetaPath), true, `Expected ${panelMetaPath}`);
-  assert.deepEqual(JSON.parse(fs.readFileSync(panelMetaPath, 'utf8')), {
-    nineSlice: { left: 24, right: 24, top: 24, bottom: 24 },
-  });
+    const panelDir = exportDir('ui_panel');
+    const panelMetaPath = path.join(panelDir, 'ui_panel.sprite.json');
+    assert.equal(fs.existsSync(panelMetaPath), true, `Expected ${panelMetaPath}`);
+    assert.deepEqual(JSON.parse(fs.readFileSync(panelMetaPath, 'utf8')), {
+      nineSlice: { left: 24, right: 24, top: 24, bottom: 24 },
+    });
 
-  const itemDir = exportDir('plain_item');
-  const itemMetaPath = path.join(itemDir, 'plain_item.sprite.json');
-  assert.equal(fs.existsSync(itemMetaPath), false, 'Non-ui_9slice must not emit .sprite.json');
-  console.log('ui_9slice .sprite.json delivery and byte-identical non-9slice omission ok');
-} finally {
-  fs.rmSync(temp, { recursive: true, force: true });
-}
+    const itemDir = exportDir('plain_item');
+    const itemMetaPath = path.join(itemDir, 'plain_item.sprite.json');
+    assert.equal(fs.existsSync(itemMetaPath), false, 'Non-ui_9slice must not emit .sprite.json');
+    console.log('ui_9slice .sprite.json delivery and byte-identical non-9slice omission ok');
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+})();

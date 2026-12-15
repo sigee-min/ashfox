@@ -1,9 +1,9 @@
 'use strict';
+import { workspaceReport, success } from './support/observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { spawnSync } from 'node:child_process';
 import { BuildFailure, createVorbisEncoder, decodeVorbis } from '@ashfox/asset-build';
 import { decodeCanonicalPcm16Samples, encodeWav, measure } from '@ashfox/audio-core';
 import type { JavaResourcePack } from '@ashfox/engine-core';
@@ -15,7 +15,6 @@ const root = path.resolve(__dirname, '../../../..'),
   temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-packaudio-'));
 const project = path.join(temp, 'project'),
   config = path.join(project, '.ashfoxworkspace');
-const executable = path.join(__dirname, '../../dist/ashfox.cjs');
 fs.mkdirSync(path.join(project, 'assets/sprites'), { recursive: true });
 fs.mkdirSync(path.join(project, 'assets/sounds'), { recursive: true });
 fs.copyFileSync(
@@ -105,20 +104,6 @@ const original: Record<string, any> = {
   ],
 };
 fs.writeFileSync(config, JSON.stringify(original, null, 2));
-const run = (command: string, input = config, env = process.env) => {
-  const child = spawnSync(process.execPath, [executable, command, input, '--json'], {
-    encoding: 'utf8',
-    timeout: 120000,
-    env,
-  });
-  if (child.error) throw child.error;
-  assert.equal(child.signal, null, child.stderr);
-  return JSON.parse(String(child.stdout));
-};
-const success = (r: ReturnType<typeof run>) => {
-  assert.equal(r.ok, true, JSON.stringify(r));
-  return r.result;
-};
 const write = (value: unknown) => fs.writeFileSync(config, JSON.stringify(value));
 
 const opposedFixture = (): {
@@ -217,7 +202,7 @@ const checkCancelledDownmix = async (): Promise<void> => {
 
 const main = async () => {
   await checkCancelledDownmix();
-  const first = success(run('build'));
+  const first = success(await workspaceReport('build', config));
   const pack = first.exports.find((e: { id: string }) => e.id === 'game_pack'),
     files = unzipSync(fs.readFileSync(path.join(pack.directory, 'game_pack.zip')));
   const definitions = JSON.parse(String(Buffer.from(files['assets/demo/sounds.json']).toString()));
@@ -239,21 +224,21 @@ const main = async () => {
     for (const sample of decoded.samples) assert.ok(Math.abs(sample) < 1);
   }
   assert.equal(
-    success(run('build')).bundleHash,
+    success(await workspaceReport('build', config)).bundleHash,
     first.bundleHash,
     'OGG serial and ZIP timestamps must be deterministic',
   );
   const cold = path.join(temp, 'cold');
   fs.cpSync(project, cold, { recursive: true, filter: (p) => !p.split(path.sep).includes('dist') });
   assert.equal(
-    success(run('build', path.join(cold, '.ashfoxworkspace'))).bundleHash,
+    success(await workspaceReport('build', path.join(cold, '.ashfoxworkspace'))).bundleHash,
     first.bundleHash,
   );
-  success(run('check', path.join(project, 'dist/build')));
+  success(await workspaceReport('check', path.join(project, 'dist/build')));
   const current = path.join(project, 'dist/build/current.json'),
     pointer = fs.readFileSync(current);
   assert.equal(
-    success(run('build', config, { ...process.env, PATH: '' })).bundleHash,
+    success(await workspaceReport('build', config, { ...process.env, PATH: '' })).bundleHash,
     first.bundleHash,
     'Built-in WASM Vorbis must succeed deterministically without external PATH tools',
   );
@@ -261,8 +246,8 @@ const main = async () => {
   const invalid = structuredClone(original);
   invalid.packs[0].sounds[0].variants = [{ id: 'missing', weight: 1 }];
   write(invalid);
-  assert.equal(run('check').ok, false);
-  assert.equal(run('build').ok, false);
+  assert.equal((await workspaceReport('check', config)).ok, false);
+  assert.equal((await workspaceReport('build', config)).ok, false);
   assert.deepEqual(fs.readFileSync(current), pointer);
   write(original);
   const aborted = new AbortController();
@@ -284,13 +269,23 @@ const main = async () => {
   selected.packs[0].sounds[0].subtitle = 'demo.subtitle.hit';
   delete selected.packs[0].sounds[0].channels;
   write(selected);
-  assert.equal(run('check').ok, false, 'pack sound channel layout is required');
+  assert.equal(
+    (await workspaceReport('check', config)).ok,
+    false,
+    'pack sound channel layout is required',
+  );
   selected.packs[0].sounds[0].channels = 'surround';
   write(selected);
-  assert.equal(run('check').ok, false, 'unknown pack sound channel layout must fail');
+  assert.equal(
+    (await workspaceReport('check', config)).ok,
+    false,
+    'unknown pack sound channel layout must fail',
+  );
   selected.packs[0].sounds[0].channels = 'stereo';
   write(selected);
-  const second = success(run('build')).exports.find((e: { id: string }) => e.id === 'game_pack');
+  const second = success(await workspaceReport('build', config)).exports.find(
+    (e: { id: string }) => e.id === 'game_pack',
+  );
   const stereoOgg = fs.readFileSync(
     path.join(
       second.directory,
@@ -319,7 +314,9 @@ const main = async () => {
     assets: [{ id: 'sound.hit', source: 'leaf_steps', path: 'audio/hit' }],
   });
   write(selected);
-  const engine = success(run('build')).exports.find((e: { id: string }) => e.id === 'engine');
+  const engine = success(await workspaceReport('build', config)).exports.find(
+    (e: { id: string }) => e.id === 'engine',
+  );
   const manifest = JSON.parse(
     String(fs.readFileSync(path.join(engine.directory, 'game-assets/assets.json'))),
   );
@@ -330,7 +327,7 @@ const main = async () => {
       fs.readFileSync(path.join(engine.directory, 'game-assets', v.file)).toString('ascii', 0, 4),
       'OggS',
     );
-  success(run('check', path.join(project, 'dist/build')));
+  success(await workspaceReport('check', path.join(project, 'dist/build')));
   console.log(
     'audio packs: real WASM Vorbis decode, exact references, cold reproducibility, variant settings, empty PATH build and abort handling ok',
   );

@@ -1,3 +1,4 @@
+import { commandOutput } from './support/observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,7 +9,6 @@ import {
   type ViewOptions,
 } from '@ashfox/render-core/observation/contract';
 import { assertWorldWeatherOptions } from '../../src/observe/weather';
-import { runCli } from './support/clispawn';
 import { withWeatherWorld } from './support/worldweather';
 
 const testLookResolution = (): void => {
@@ -71,11 +71,17 @@ const testWeatherValidation = (): void => {
   );
 };
 
-const rejectSingleView = (worldPath: string, view: string, diagnostic: RegExp): void => {
+const rejectSingleView = async (
+  worldPath: string,
+  view: string,
+  diagnostic: RegExp,
+): Promise<void> => {
   const outDir = path.join(path.dirname(worldPath), `single-${view}`);
   fs.mkdirSync(outDir, { recursive: true });
   const out = path.join(outDir, `${view}.png`);
-  const result = runCli('render', worldPath, '--view', view, '--output', out);
+  const result = await commandOutput(['render', worldPath, '--view', view, '--output', out], {
+    timeout: 300000,
+  });
   assert.equal(result.status, 2, result.stdout + result.stderr);
   const reply = JSON.parse(result.stdout + result.stderr);
   assert.equal(reply.error.code, 'observe.option');
@@ -88,18 +94,20 @@ const rejectSingleView = (worldPath: string, view: string, diagnostic: RegExp): 
   );
 };
 
-const rejectViews = (worldPath: string): void => {
+const rejectViews = async (worldPath: string): Promise<void> => {
   const cases = [['top_rain', /does not support weather, wetness, or rain/]] as const;
   const out = path.join(path.dirname(worldPath), 'views');
   const viewArgs = cases.flatMap(([view]) => ['--view', view]);
-  const result = runCli('render', worldPath, ...viewArgs, '--output', out);
+  const result = await commandOutput(['render', worldPath, ...viewArgs, '--output', out], {
+    timeout: 300000,
+  });
   assert.equal(result.status, 2, result.stdout + result.stderr);
   const reply = JSON.parse(result.stdout + result.stderr);
   assert.equal(reply.error.code, 'observe.option');
   assert.match(reply.error.message, cases[0][1]);
   assert.ok(!fs.existsSync(out), 'invalid weather batch must not emit a partial frame');
 
-  rejectSingleView(worldPath, 'top_rain', cases[0][1]);
+  await rejectSingleView(worldPath, 'top_rain', cases[0][1]);
 };
 
 const runTests = async (): Promise<void> => {

@@ -3,10 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { commandOutput } from './support/observecheck';
 
 const root = path.resolve(__dirname, '../../../..');
-const cli = path.join(__dirname, '../../dist/ashfox.cjs');
 const stageTmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-audit-')));
 const heronEntry = path.join(stageTmp, 'tideline_heron.ashfox');
 fs.copyFileSync(path.join(root, 'docs/showcase/assets/models/tideline_heron.ashfox'), heronEntry);
@@ -24,17 +23,8 @@ fs.copyFileSync(path.join(root, 'docs/showcase/assets/sprites/seed_pouch.ashfox'
 const soundEntry = path.join(stageTmp, 'leaf_steps.ashfox');
 fs.copyFileSync(path.join(root, 'docs/showcase/assets/sounds/leaf_steps.ashfox'), soundEntry);
 
-const run = (args: string[], opts?: string | { cwd?: string; input?: string }) =>
-  spawnSync(process.execPath, [cli, ...args], {
-    cwd: typeof opts === 'string' ? opts : (opts?.cwd ?? root),
-    input: typeof opts === 'object' ? opts.input : undefined,
-    encoding: 'utf8',
-    timeout: 120000,
-    maxBuffer: 16 * 1024 * 1024,
-  });
-
 async function main() {
-  const doctor = run(['doctor', '--json']);
+  const doctor = await commandOutput(['doctor', '--json'], { cwd: root });
   assert.equal(doctor.status, 0, doctor.stderr);
   const doctorJson = JSON.parse(doctor.stdout).result;
   assert.deepEqual(doctorJson.commands, [
@@ -49,7 +39,7 @@ async function main() {
   ]);
   assert.ok(doctorJson.outputs.includes('glb'));
 
-  const checked = run(['check', heronEntry]);
+  const checked = await commandOutput(['check', heronEntry], { cwd: root });
   assert.equal(checked.status, 0, checked.stdout + checked.stderr);
   const checkEnvelope = JSON.parse(checked.stdout);
   assert.equal(checkEnvelope.format, 'ashfox-cli-result');
@@ -70,11 +60,17 @@ async function main() {
     );
   }
 
-  const retiredCheckProfile = run(['check', heronEntry, '--profile', 'prop']);
+  const retiredCheckProfile = await commandOutput(['check', heronEntry, '--profile', 'prop'], {
+    cwd: root,
+  });
   assert.equal(retiredCheckProfile.status, 2);
-  const retiredCheckThreshold = run(['check', heronEntry, '--threshold', '10']);
+  const retiredCheckThreshold = await commandOutput(['check', heronEntry, '--threshold', '10'], {
+    cwd: root,
+  });
   assert.equal(retiredCheckThreshold.status, 2);
-  const retiredSpriteNode = run(['check', spriteEntry, '--node', 'body']);
+  const retiredSpriteNode = await commandOutput(['check', spriteEntry, '--node', 'body'], {
+    cwd: root,
+  });
   assert.equal(retiredSpriteNode.status, 2);
 
   const spriteInputJson = JSON.stringify({
@@ -110,7 +106,10 @@ module shared {
 `,
     },
   });
-  const spritePass = run(['check', '--input-json'], { input: spriteInputJson });
+  const spritePass = await commandOutput(['check', '--input-json'], {
+    cwd: root,
+    stdin: spriteInputJson,
+  });
   assert.equal(spritePass.status, 0, spritePass.stdout + spritePass.stderr);
   assert.equal(JSON.parse(spritePass.stdout).result.audit.passed, true);
 
@@ -118,8 +117,9 @@ module shared {
     path.join(root, 'docs/showcase/assets/sounds/glass_chime.ashfox'),
     'utf8',
   );
-  const soundPass = run(['check', '--stdin', '--name', 'glass_chime.ashfox'], {
-    input: soundWithPreview,
+  const soundPass = await commandOutput(['check', '--stdin', '--name', 'glass_chime.ashfox'], {
+    cwd: root,
+    stdin: soundWithPreview,
   });
   assert.equal(soundPass.status, 0, soundPass.stdout + soundPass.stderr);
   assert.equal(JSON.parse(soundPass.stdout).result.audit.passed, true);
@@ -129,24 +129,32 @@ module shared {
     const spriteSheet = path.join(dirTmp, 'sprite.png');
     const soundSheet = path.join(dirTmp, 'sound.png');
     assert.equal(
-      run(['render', '--input-json', '--view', 'inspect', '--output', spriteSheet], {
-        input: spriteInputJson,
-      }).status,
+      (
+        await commandOutput(
+          ['render', '--input-json', '--view', 'inspect', '--output', spriteSheet],
+          {
+            cwd: root,
+            stdin: spriteInputJson,
+          },
+        )
+      ).status,
       0,
     );
     assert.equal(
-      run(
-        [
-          'render',
-          '--stdin',
-          '--name',
-          'glass_chime.ashfox',
-          '--view',
-          'inspect',
-          '--output',
-          soundSheet,
-        ],
-        { input: soundWithPreview },
+      (
+        await commandOutput(
+          [
+            'render',
+            '--stdin',
+            '--name',
+            'glass_chime.ashfox',
+            '--view',
+            'inspect',
+            '--output',
+            soundSheet,
+          ],
+          { cwd: root, stdin: soundWithPreview },
+        )
       ).status,
       0,
     );
@@ -156,13 +164,15 @@ module shared {
     fs.rmSync(dirTmp, { recursive: true, force: true });
   }
 
-  const tramCheck = run(['check', tramEntry]);
+  const tramCheck = await commandOutput(['check', tramEntry], { cwd: root });
   assert.equal(tramCheck.status, 0, tramCheck.stdout + tramCheck.stderr);
   const tramReport = JSON.parse(tramCheck.stdout).result.audit;
   assert.equal(tramReport.profile, 'prop');
   assert.equal(tramReport.passed, true);
 
-  const retiredRenderSheet = run(['render', heronEntry, '--sheet', 'bogus']);
+  const retiredRenderSheet = await commandOutput(['render', heronEntry, '--sheet', 'bogus'], {
+    cwd: root,
+  });
   assert.equal(retiredRenderSheet.status, 2);
 
   for (const retired of [
@@ -175,11 +185,11 @@ module shared {
     'replay',
     'stdio',
   ]) {
-    const res = run([retired]);
+    const res = await commandOutput([retired], { cwd: root });
     assert.equal(res.status, 2, `${retired} must fail as removed command`);
   }
 
-  verifyDeliveryGates();
+  await verifyDeliveryGates();
   console.log('CLI audit, delivery gate, check unification and retired-command cut passed');
 }
 
@@ -214,12 +224,12 @@ model box_demo {
 }`;
 }
 
-function verifyDeliveryGates() {
+async function verifyDeliveryGates() {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-delivery-gate-')));
   try {
     const unprofiled = path.join(dir, 'unprofiled.ashfox');
     fs.writeFileSync(unprofiled, bareBoxSource(''));
-    const expUnprofiled = run(['build', unprofiled, '--json']);
+    const expUnprofiled = await commandOutput(['build', unprofiled, '--json'], { cwd: root });
     assert.notEqual(expUnprofiled.status, 0);
     assert.match(expUnprofiled.stdout + expUnprofiled.stderr, /quality\.profile-required/);
 
@@ -227,7 +237,7 @@ function verifyDeliveryGates() {
     fs.mkdirSync(lowCraftDir, { recursive: true });
     const lowCraft = path.join(lowCraftDir, 'lowcraft.ashfox');
     fs.writeFileSync(lowCraft, bareBoxSource('profile = prop;'));
-    const expLowCraft = run(['build', lowCraft, '--json']);
+    const expLowCraft = await commandOutput(['build', lowCraft, '--json'], { cwd: root });
     assert.notEqual(expLowCraft.status, 0);
     assert.match(expLowCraft.stdout + expLowCraft.stderr, /quality\.gate/);
 
@@ -267,9 +277,9 @@ function verifyDeliveryGates() {
       }),
     );
     fs.writeFileSync(path.join(pkgDir, 'assets/models/main.ashfox'), bareBoxSource(''));
-    const checkOk = run(['check', wsFile, '--json'], pkgDir);
+    const checkOk = await commandOutput(['check', wsFile, '--json'], { cwd: pkgDir });
     assert.equal(checkOk.status, 0, checkOk.stdout + checkOk.stderr);
-    const buildBlocked = run(['build', wsFile, '--json'], pkgDir);
+    const buildBlocked = await commandOutput(['build', wsFile, '--json'], { cwd: pkgDir });
     assert.notEqual(buildBlocked.status, 0);
     assert.match(buildBlocked.stdout + buildBlocked.stderr, /quality\.profile-required/);
   } finally {

@@ -1,11 +1,11 @@
 'use strict';
-import { assertCheckError, checkOutput } from './support/observecheck';
+import { commandOutput, assertCheckError, checkOutput } from './support/observecheck';
 import { runeBricksSource } from './support/runebricks';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 
 const cli = path.join(__dirname, '../../dist/ashfox.cjs');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-observe-test-'));
@@ -41,17 +41,10 @@ const input = {
   name: 'sprites/apple.ashfox',
   files: { 'module/shared.ashfox': shared },
 };
-const run = (args: string[], stdin?: string | Buffer | undefined, env?: NodeJS.ProcessEnv) =>
-  spawnSync(process.execPath, [cli, ...args], {
-    cwd: temp,
-    input: stdin,
-    env,
-    timeout: 120000,
-    maxBuffer: 64 * 1024 * 1024,
-  });
-const success = (reply: ReturnType<typeof run>) => {
+const success = async (args: string[], stdin?: string | Buffer, env?: NodeJS.ProcessEnv) => {
+  const reply = await commandOutput(args, { cwd: temp, stdin, env });
   assert.equal(reply.status, 0, String(reply.stderr) + String(reply.stdout));
-  return reply.stdout;
+  return reply.bytes;
 };
 
 const checkDependencyPaths = async (checked: Buffer): Promise<void> => {
@@ -60,12 +53,12 @@ const checkDependencyPaths = async (checked: Buffer): Promise<void> => {
   for (const verb of ['check', 'render']) {
     const payload = (key: string) => JSON.stringify({ ...input, files: { [key]: shared } });
     const expected =
-      verb === 'check' ? checked : success(run([verb, '--input-json'], payload(canonical)));
+      verb === 'check' ? checked : await success([verb, '--input-json'], payload(canonical));
     for (const alias of aliases) {
       const bytes =
         verb === 'check'
           ? await checkOutput(['--input-json'], payload(alias))
-          : success(run([verb, '--input-json'], payload(alias)));
+          : await success([verb, '--input-json'], payload(alias));
       assert.deepEqual(bytes, expected);
     }
   }
@@ -184,7 +177,11 @@ sound bell {
     assert.equal(diagnostic.location.line, locatedLine);
     assert.equal(diagnostic.location.column, 5);
 
-    const render = run(['render', '--input-json', '--view', 'bad'], json, env);
+    const render = await commandOutput(['render', '--input-json', '--view', 'bad'], {
+      cwd: temp,
+      stdin: json,
+      env,
+    });
     assert.equal(render.status, 1, String(render.stderr));
     assert.equal(render.stdout.length, 0);
     assert.doesNotMatch(String(render.stderr), /browser start|capture\.browser/);
@@ -193,8 +190,10 @@ sound bell {
     assert.equal(failure.diagnostics[0].message, diagnostic.message);
 
     const still = { ...request, source: request.source.replace('kind = gif;', 'sheet = inspect;') };
-    const png = success(
-      run(['render', '--input-json', '--view', 'bad'], JSON.stringify(still), env),
+    const png = await success(
+      ['render', '--input-json', '--view', 'bad'],
+      JSON.stringify(still),
+      env,
     );
     assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
   }
@@ -243,7 +242,9 @@ const testEmptyPaths = async (): Promise<void> => {
     ['', 'valid.png'],
     ['valid.png', ''],
   ]) {
-    const reply = run(['render', '--output', outputs[0], '--output', outputs[1]]);
+    const reply = await commandOutput(['render', '--output', outputs[0], '--output', outputs[1]], {
+      cwd: temp,
+    });
     assert.equal(reply.status, 2);
     assert.match(String(reply.stderr), /Duplicate --output/);
     assert.equal(reply.stdout.length, 0);
@@ -257,8 +258,8 @@ const checkNewlineParity = async (): Promise<void> => {
     'utf8',
   );
   fs.writeFileSync(path.join(temp, name), fixture);
-  const checked = JSON.parse(String(success(run(['check', name])))).result;
-  const png = success(run(['render', name, '--view', 'inspect']));
+  const checked = JSON.parse(String(await success(['check', name]))).result;
+  const png = await success(['render', name, '--view', 'inspect']);
   for (const newline of ['\r\n', '\r']) {
     const source = fixture.replaceAll('\n', newline);
     for (const [flags, payload] of [
@@ -267,7 +268,7 @@ const checkNewlineParity = async (): Promise<void> => {
     ] as const) {
       const result = JSON.parse(String(await checkOutput(flags, payload))).result;
       assert.equal(result.revision, checked.revision);
-      assert.deepEqual(success(run(['render', ...flags, '--view', 'inspect'], payload)), png);
+      assert.deepEqual(await success(['render', ...flags, '--view', 'inspect'], payload), png);
     }
   }
   await assertCheckError(
@@ -287,7 +288,7 @@ const checkStdinEncoding = async (): Promise<void> => {
   ] as const) {
     const invalid = Buffer.from(bytes);
     await assertCheckError([...flags, '--json'], 'observe.arguments', message, invalid);
-    const render = run(['render', ...flags], invalid);
+    const render = await commandOutput(['render', ...flags], { cwd: temp, stdin: invalid });
     assert.equal(render.status, 2);
     assert.equal(render.stdout.length, 0);
     const { error } = JSON.parse(String(render.stderr));
@@ -295,7 +296,7 @@ const checkStdinEncoding = async (): Promise<void> => {
     assert.equal(error.message, message);
   }
   const valid = JSON.stringify({ ...input, source: source + '// 사과 �' });
-  success(run(['check', '--input-json'], valid));
+  await success(['check', '--input-json'], valid);
 };
 
 async function checkInputs() {
@@ -303,7 +304,7 @@ async function checkInputs() {
   await checkNewlineParity();
   await testEmptyPaths();
   await testGifPreviewPreflight();
-  const checked = success(run(['check', '--input-json'], JSON.stringify(input)));
+  const checked = await success(['check', '--input-json'], JSON.stringify(input));
   const checkedSprite = JSON.parse(String(checked)).result;
   for (const newline of ['\r\n', '\r']) {
     const files = { 'module/shared.ashfox': shared.replaceAll('\n', newline) };
@@ -346,14 +347,20 @@ async function checkInputs() {
 }
 
 async function checkRetiredFlags() {
-  const retiredExport = run(['export', '--input-json'], JSON.stringify(input));
+  const retiredExport = await commandOutput(['export', '--input-json'], {
+    cwd: temp,
+    stdin: JSON.stringify(input),
+  });
   assert.equal(retiredExport.status, 2);
   await checkOutput(['fake.png'], '', 2);
   await checkOutput(['--stdin', '--input-format', 'png'], 'abc', 2);
-  const badJsonInput = run(['check', '--input-json'], '{bad json');
+  const badJsonInput = await commandOutput(['check', '--input-json'], {
+    cwd: temp,
+    stdin: '{bad json',
+  });
   assert.equal(badJsonInput.status, 2);
   assert.match(badJsonInput.stderr.toString(), /Invalid JSON passed to --input-json/);
-  const bad = run(['render', '--stdin'], 'invalid');
+  const bad = await commandOutput(['render', '--stdin'], { cwd: temp, stdin: 'invalid' });
   assert.notEqual(bad.status, 0);
   assert.equal(bad.stdout.length, 0);
   assert.match(bad.stderr.toString(), /error/);
@@ -370,7 +377,7 @@ async function checkAncestors() {
   }`);
   const markerPath = path.join(standaloneDir, 'rune_bricks.ashfox');
   fs.writeFileSync(markerPath, markerSrc);
-  const badAncestor = run(['check', markerPath]);
+  const badAncestor = await commandOutput(['check', markerPath], { cwd: temp });
   assert.notEqual(badAncestor.status, 0);
   const isolatedBlockSrc = `ashfox 1
 model isolated_block {
@@ -397,25 +404,27 @@ model isolated_block {
   use BlockBody as block_mesh { skeleton = BlockRig; skin = stone; }
 }`;
   const isolatedMarkerCheck = JSON.parse(
-    String(success(run(['check', '--stdin', '--name', 'isolated_block.ashfox'], isolatedBlockSrc))),
+    String(
+      await success(['check', '--stdin', '--name', 'isolated_block.ashfox'], isolatedBlockSrc),
+    ),
   ).result;
   assert.equal(isolatedMarkerCheck.kind, 'model');
-  const mainCheck = success(run(['check', '--stdin'], isolatedBlockSrc));
+  const mainCheck = await success(['check', '--stdin'], isolatedBlockSrc);
   for (const name of ['main.ashfox', '', './main.ashfox']) {
     assert.deepEqual(await checkOutput(['--stdin', '--name', name], isolatedBlockSrc), mainCheck);
   }
 
-  assert.deepEqual(success(run(['check'], isolatedBlockSrc)), mainCheck);
+  assert.deepEqual(await success(['check'], isolatedBlockSrc), mainCheck);
   const spacedInput = path.join(temp, ' directory with spaces ', 'source.ashfox');
   fs.mkdirSync(path.dirname(spacedInput));
   fs.writeFileSync(spacedInput, isolatedBlockSrc);
 
   fs.unlinkSync(ignored);
-  success(run(['check', spacedInput]));
+  await success(['check', spacedInput]);
   return { standaloneDir, markerPath };
 }
 
-function checkOutputPath() {
+async function checkOutputPath() {
   const spacedOutput = path.join(temp, ' output with spaces.png ');
   const inspectInput = {
     ...input,
@@ -425,10 +434,10 @@ function checkOutputPath() {
     ),
   };
   const inspectJson = JSON.stringify(inspectInput);
-  const expectedPng = success(run(['render', '--input-json'], inspectJson));
+  const expectedPng = await success(['render', '--input-json'], inspectJson);
   assert.equal(expectedPng.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
   assert.equal(
-    success(run(['render', '--input-json', '--output', spacedOutput], inspectJson)).length,
+    (await success(['render', '--input-json', '--output', spacedOutput], inspectJson)).length,
     0,
   );
   assert.deepEqual(fs.readFileSync(spacedOutput), expectedPng);
@@ -437,13 +446,13 @@ async function main() {
   await checkInputs();
   await checkRetiredFlags();
   const { standaloneDir, markerPath } = await checkAncestors();
-  checkOutputPath();
+  await checkOutputPath();
   const workspace = path.join(temp, 'workspace', '.ashfoxworkspace');
   fs.mkdirSync(path.dirname(workspace));
   fs.writeFileSync(workspace, '{}');
   await checkFlagDiagnostics(workspace, standaloneDir, markerPath);
 
-  const markerCheck = JSON.parse(String(success(run(['check', markerPath])))).result;
+  const markerCheck = JSON.parse(String(await success(['check', markerPath]))).result;
   assert.equal(markerCheck.kind, 'model');
   assert.equal(markerCheck.audit.profile, 'block');
   const depth = markerCheck.audit.pillars
@@ -454,7 +463,7 @@ async function main() {
 
   await checkOutput([markerPath, '--node', 'root'], '', 2);
 
-  const built = JSON.parse(String(success(run(['build', markerPath, '--json'])))).result;
+  const built = JSON.parse(String(await success(['build', markerPath, '--json']))).result;
   assert.equal(built.exports.length, 2);
   const glbDir = built.exports.find((e: { id: string }) => e.id.endsWith('_glb')).directory;
   const jbDir = built.exports.find((e: { id: string }) => e.id.endsWith('_java_block')).directory;

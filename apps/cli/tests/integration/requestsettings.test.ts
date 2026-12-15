@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DEFAULT_ASHFOX_SETTINGS } from '@ashfox/engine-core';
-import { type CliBuildResult, runCliBuild, writeWorldWorkspace } from './support/requestkey';
+import { type CliBuildResult, verifiedBuild, writeWorldWorkspace } from './support/requestkey';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const SEED_POUCH = path.join(REPO_ROOT, 'docs/showcase/assets/sprites/seed_pouch.ashfox');
@@ -22,11 +22,11 @@ const chunkHashesOf = (build: CliBuildResult): ReadonlyMap<string, string> => {
   return map;
 };
 
-const verifyDistinctAoSettings = (): void => {
+const verifyDistinctAoSettings = async (): Promise<void> => {
   const configPath = writeWorldWorkspace(path.join(temp, 'distinct-ao'));
-  const aoZero = runCliBuild(configPath, ['--no-cache', '--set', 'world.aoStrength=0']);
-  const aoFull = runCliBuild(configPath, ['--no-cache', '--set', 'world.aoStrength=1']);
-  const aoDefault = runCliBuild(configPath, ['--no-cache']);
+  const aoZero = await verifiedBuild(configPath, ['--no-cache', '--set', 'world.aoStrength=0']);
+  const aoFull = await verifiedBuild(configPath, ['--no-cache', '--set', 'world.aoStrength=1']);
+  const aoDefault = await verifiedBuild(configPath, ['--no-cache']);
 
   assert.equal(aoZero.receipt.sourceHash, aoFull.receipt.sourceHash);
   assert.equal(aoZero.receipt.sourceHash, aoDefault.receipt.sourceHash);
@@ -87,16 +87,16 @@ const writeSpriteWorkspace = (
   return configPath;
 };
 
-const verifyDefaultAndWorkspaceBoundaries = (): void => {
+const verifyDefaultAndWorkspaceBoundaries = async (): Promise<void> => {
   const defaultAo = String(DEFAULT_ASHFOX_SETTINGS.world.aoStrength);
   const defaultConfig = writeSpriteWorkspace(path.join(temp, 'default-boundary'));
-  const implicitDefault = runCliBuild(defaultConfig, ['--no-cache']);
-  const flagDefault = runCliBuild(defaultConfig, [
+  const implicitDefault = await verifiedBuild(defaultConfig, ['--no-cache']);
+  const flagDefault = await verifiedBuild(defaultConfig, [
     '--no-cache',
     '--set',
     `world.aoStrength=${defaultAo}`,
   ]);
-  const envDefault = runCliBuild(defaultConfig, ['--no-cache'], {
+  const envDefault = await verifiedBuild(defaultConfig, ['--no-cache'], {
     ASHFOX_WORLD_AO_STRENGTH: defaultAo,
   });
   assert.equal(flagDefault.requestKey, implicitDefault.requestKey);
@@ -105,9 +105,13 @@ const verifyDefaultAndWorkspaceBoundaries = (): void => {
   const wsConfig = writeSpriteWorkspace(path.join(temp, 'ws-override'), {
     world: { aoStrength: 0.25 },
   });
-  const wsBaseline = runCliBuild(wsConfig, ['--no-cache']);
-  const wsRedundant = runCliBuild(wsConfig, ['--no-cache', '--set', 'world.aoStrength=0.25']);
-  const wsResetToDefault = runCliBuild(wsConfig, [
+  const wsBaseline = await verifiedBuild(wsConfig, ['--no-cache']);
+  const wsRedundant = await verifiedBuild(wsConfig, [
+    '--no-cache',
+    '--set',
+    'world.aoStrength=0.25',
+  ]);
+  const wsResetToDefault = await verifiedBuild(wsConfig, [
     '--no-cache',
     '--set',
     `world.aoStrength=${defaultAo}`,
@@ -117,10 +121,12 @@ const verifyDefaultAndWorkspaceBoundaries = (): void => {
   assert.notEqual(wsResetToDefault.requestKey, wsBaseline.requestKey);
 };
 
-try {
-  verifyDistinctAoSettings();
-  verifyDefaultAndWorkspaceBoundaries();
-  console.log('CLI build requestKey settings tests ok');
-} finally {
-  fs.rmSync(temp, { recursive: true, force: true });
-}
+void (async () => {
+  try {
+    await verifyDistinctAoSettings();
+    await verifyDefaultAndWorkspaceBoundaries();
+    console.log('CLI build requestKey settings tests ok');
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+})();

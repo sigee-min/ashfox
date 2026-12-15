@@ -38,12 +38,12 @@ const soundHooksParityConfig = {
     },
   ],
 };
+import { commandOutput } from './support/observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { build } from './support/build';
-import { spawnSync } from 'node:child_process';
+
 import {
   readSnapshot,
   readSingleSnapshot,
@@ -60,13 +60,8 @@ import { sealObservation } from '../../src/observe/prepare';
 import { prepareWorker } from '../../src/observe/worker';
 const root = path.resolve(__dirname, '../../../..');
 const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-sound-dsl-'));
-const run = (...args: string[]) =>
-  spawnSync(process.execPath, [path.join(root, 'apps/cli/dist/ashfox.cjs'), ...args], {
-    encoding: 'utf8',
-    timeout: 120000,
-  });
-const success = (...args: string[]) => {
-  const child = run(...args);
+const success = async (...args: string[]) => {
+  const child = await commandOutput([...args]);
   assert.equal(child.status, 0, child.stdout + child.stderr);
   return JSON.parse(child.stdout);
 };
@@ -101,7 +96,7 @@ const assertJavaLoopRejection = async (configPath: string, buildDirectory: strin
   for (const variants of ['all', [{ id: 'base', weight: 1 }]] as const) {
     const request = { ...pack, sounds: pack.sounds.map((sound) => ({ ...sound, variants })) };
     fs.writeFileSync(configPath, JSON.stringify({ ...config, packs: [request] }));
-    const minecraft = run('build', configPath, '--json');
+    const minecraft = await commandOutput(['build', configPath, '--json']);
     assert.equal(minecraft.status, 1);
     assert.deepEqual(JSON.parse(minecraft.stdout).diagnostics, [
       { severity: 'error', ...expected },
@@ -138,7 +133,7 @@ const assertJavaOneshotAccepted = async (pack: JavaResourcePack) => {
       packs: [request],
     }),
   );
-  const built = success('build', configPath, '--json').result;
+  const built = (await success('build', configPath, '--json')).result;
   const bundle = verifyCurrent(path.join(directory, buildDirectory));
   assert.equal(bundle.bundleHash, built.bundleHash);
   const encoded: Uint8Array[] = [];
@@ -218,13 +213,11 @@ const assertSoundColdWarmParity = async () => {
     altWav: fs.readFileSync(path.join(exportDir, 'steps_wav/alternate.wav')),
     hooks: fs.readFileSync(path.join(exportDir, 'steps_wav.hooks.json')),
   });
-  const cold = success('build', wsPath, '--json').result;
+  const cold = (await success('build', wsPath, '--json')).result;
   const coldFiles = readArtifacts(cold.exports[0].directory);
-  const assertParity = async (built = false) => {
+  const assertParity = async (json = false) => {
     fs.rmSync(path.join(dir, 'dist'), { recursive: true, force: true });
-    const warm = built
-      ? success('build', wsPath, '--json').result
-      : await build(wsPath, new AbortController().signal);
+    const warm = (await success('build', wsPath, ...(json ? ['--json'] : []))).result;
     assert.equal(warm.bundleHash, cold.bundleHash);
     assert.deepEqual(readArtifacts(warm.exports[0].directory), coldFiles);
   };
@@ -238,13 +231,13 @@ const assertSoundColdWarmParity = async () => {
 const main = async () => {
   const input = path.join(temp, 'wind_tunnel.ashfox');
   fs.copyFileSync(path.join(root, 'docs/showcase/assets/sounds/wind_tunnel.ashfox'), input);
-  const capabilities = success('doctor', '--json').result.sound;
+  const capabilities = (await success('doctor', '--json')).result.sound;
   assert.ok(capabilities.features.includes('loops'));
   assert.equal(capabilities.output, 'fixed-gain');
-  const inspection = success('check', input).result;
+  const inspection = (await success('check', input)).result;
   const details = inspection.variants ?? inspection;
   assert.ok(JSON.stringify(details).includes('174720'));
-  const directBuilt = success('build', input, '--json').result;
+  const directBuilt = (await success('build', input, '--json')).result;
   const output = path.join(directBuilt.exports[0].directory, 'wind_tunnel/base.wav');
   verifyPcm(fs.readFileSync(output), 174720, 2);
   const baseConfig = readSnapshot(input).config;
@@ -271,7 +264,7 @@ const main = async () => {
   };
   const configPath = path.join(temp, '.ashfoxworkspace');
   fs.writeFileSync(configPath, JSON.stringify(config));
-  const built = success('build', configPath, '--json').result;
+  const built = (await success('build', configPath, '--json')).result;
   const manifest = JSON.parse(
     fs.readFileSync(path.join(built.bundlePath, 'assets/game/game-assets/assets.json'), 'utf8'),
   );
@@ -289,7 +282,7 @@ const main = async () => {
       2,
     );
   }
-  success('check', path.join(temp, config.build.directory), '--json');
+  await success('check', path.join(temp, config.build.directory), '--json');
   const bad = structuredClone(manifest);
   bad.assets[0].variants[0].playback.endFrame--;
   assert.throws(() => readGameAssetManifest(bad), /playback/);
@@ -304,7 +297,7 @@ const main = async () => {
   assert.throws(() => readGameAssetManifest(mismatched), /variant/);
   config.packs[0].audio = 'ogg';
   fs.writeFileSync(configPath, JSON.stringify(config));
-  const builtOgg = success('build', configPath, '--json').result;
+  const builtOgg = (await success('build', configPath, '--json')).result;
   const oggManifest = JSON.parse(
     fs.readFileSync(path.join(builtOgg.bundlePath, 'assets/game/game-assets/assets.json'), 'utf8'),
   );
@@ -321,12 +314,12 @@ const main = async () => {
       assert.equal(variant.playback.endFrame, 174720);
     }
   }
-  success('check', path.join(temp, config.build.directory), '--json');
+  await success('check', path.join(temp, config.build.directory), '--json');
   fs.writeFileSync(
     configPath,
     JSON.stringify({ ...config, packs: [{ ...config.packs[0], audio: 'wav' }] }),
   );
-  assert.equal(success('build', configPath, '--json').result.bundleHash, built.bundleHash);
+  assert.equal((await success('build', configPath, '--json')).result.bundleHash, built.bundleHash);
   fs.writeFileSync(
     configPath,
     JSON.stringify({
@@ -371,7 +364,7 @@ const main = async () => {
   );
   await assertJavaOneshotAccepted(javaPack);
   assert.equal(
-    success('check', path.join(temp, config.build.directory), '--json').result.bundleHash,
+    (await success('check', path.join(temp, config.build.directory), '--json')).result.bundleHash,
     built.bundleHash,
   );
 
@@ -434,7 +427,7 @@ sound budget {
   master { gain = -24db; peak = -3db; }
 }`;
   fs.writeFileSync(budgetInput, budgetSource);
-  assert.equal(success('check', budgetInput, '--json').result.products[0].kind, 'sound');
+  assert.equal((await success('check', budgetInput, '--json')).result.products[0].kind, 'sound');
   const combined = structuredClone(readSnapshot(budgetInput).config);
   const secondPath = 'budget_second.ashfox';
   const thirdPath = 'budget_third.ashfox';
@@ -476,7 +469,7 @@ sound budget {
   );
   const combinedPath = configPath;
   fs.writeFileSync(combinedPath, JSON.stringify(combinedConfig));
-  const overBudget = run('check', combinedPath, '--json');
+  const overBudget = await commandOutput(['check', combinedPath, '--json']);
   assert.notEqual(overBudget.status, 0);
   assert.match(overBudget.stdout, /sound workspace budget/);
   assert.doesNotMatch(overBudget.stdout, /silent output/);
@@ -485,7 +478,7 @@ sound budget {
     .readFileSync(input, 'utf8')
     .replace('seq phrase {', 'voices = []; seq phrase {');
   fs.writeFileSync(input, legacy);
-  const rejected = run('check', input, '--json');
+  const rejected = await commandOutput(['check', input, '--json']);
   assert.notEqual(rejected.status, 0);
   assert.match(rejected.stdout, /legacy-syntax|removed/);
   await assertSoundColdWarmParity();

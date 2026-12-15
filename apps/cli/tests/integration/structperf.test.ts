@@ -1,26 +1,13 @@
+import { runJson } from './support/observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { evaluateGlbPerformance, structurePerformanceKind } from '@ashfox/engine-core';
 
 // `check`/`inspect` must select the same structure GLB budget as delivery:
 // tree-tagged -> tree (LOD1 0.6), generic structures -> structure (LOD1 0.25).
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
-const CLI = path.join(REPO_ROOT, 'apps/cli/dist/ashfox.cjs');
-
-const runJson = (...args: string[]) => {
-  const res = spawnSync(process.execPath, [CLI, ...args], {
-    encoding: 'utf8',
-    timeout: 300000,
-    maxBuffer: 32 * 1024 * 1024,
-  });
-  assert.equal(res.status, 0, res.stdout + res.stderr);
-  const json = JSON.parse(res.stdout);
-  assert.equal(json.ok, true, res.stdout);
-  return json.result;
-};
 
 const CASES = [
   {
@@ -39,7 +26,7 @@ const CASES = [
   },
 ] as const;
 
-const main = (): void => {
+const main = async (): Promise<void> => {
   const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-structperf-'));
   try {
     assert.equal(structurePerformanceKind('tree'), 'tree');
@@ -68,7 +55,7 @@ structure tree_probe {
 }`,
         );
       }
-      const inspected = runJson('check', '--json', '--no-cache', entry);
+      const inspected = (await runJson('check', '--json', '--no-cache', entry)).result;
       const perf = inspected.performance;
       assert.equal(perf.kind, c.kind, c.entry);
       assert.equal(perf.kind, structurePerformanceKind(c.auditProfile), c.entry);
@@ -77,7 +64,7 @@ structure tree_probe {
       assert.equal(perf.passed, true, c.entry);
 
       // Delivery: the built GLB, judged by the delivery-selected kind, matches inspect exactly.
-      const built = runJson('build', '--json', '--no-cache', entry);
+      const built = (await runJson('build', '--json', '--no-cache', entry)).result;
       const glbExport = built.exports.find((e: { id: string }) => e.id.endsWith('_glb'));
       assert.ok(glbExport, `${c.entry}: glb export`);
       const glbBytes = new Uint8Array(
@@ -98,4 +85,4 @@ structure tree_probe {
   }
 };
 
-main();
+void main();

@@ -1,8 +1,8 @@
+import { runJson } from './observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { elaborateModelVariants } from '@ashfox/engine-core';
-import { runJson } from './clispawn';
 
 // Slices of the showcase workspace, derived from its manifest, so CLI tests that run
 // single-threaded (ASHFOX_JOBS=1) split the whole-showcase check and build into bounded units.
@@ -241,12 +241,12 @@ export interface CheckedProduct {
  * modules here; their own audits run in the slice that seeds them, so each entry is checked
  * once. Returns the checked products.
  */
-export const checkShowcaseSlice = (
+export const checkShowcaseSlice = async (
   destDir: string,
   seeds: readonly EntryKey[],
-): readonly CheckedProduct[] => {
+): Promise<readonly CheckedProduct[]> => {
   const cfgPath = materializeShowcaseSlice(destDir, seeds, true);
-  const json = runJson('check', '--json', '--no-cache', cfgPath);
+  const json = await runJson('check', '--json', '--no-cache', cfgPath);
   assert.equal(json.ok, true);
   const products = json.result.products as CheckedProduct[];
   // Every seed stays a declared entry; variant matrices emit one product per declared variant.

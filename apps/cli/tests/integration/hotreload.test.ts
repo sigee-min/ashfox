@@ -1,10 +1,11 @@
+import { commandOutput } from './support/observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import ts from 'typescript';
 import * as THREE from 'three';
 import type { CompiledBundle } from '@ashfox/asset-build';
@@ -12,12 +13,6 @@ import { collectDistFiles, resolveHotReloadUrl } from '../../src/dev/dist';
 
 const root = path.resolve(__dirname, '../../../..');
 const cli = path.join(root, 'apps/cli/dist/ashfox.cjs');
-
-const runCli = (args: string[]) =>
-  spawnSync(process.execPath, [cli, ...args], {
-    encoding: 'utf8',
-    timeout: 120000,
-  });
 
 const rawGet = (
   url: string,
@@ -54,7 +49,7 @@ const waitForUrl = (child: ReturnType<typeof spawn>): Promise<string> =>
     });
   });
 
-const testOverhangDiagnostic = (temp: string): void => {
+const testOverhangDiagnostic = async (temp: string): Promise<void> => {
   const badExprPath = path.join(temp, 'overhang_expr.ashfox');
   fs.writeFileSync(
     badExprPath,
@@ -102,7 +97,7 @@ model overhang_demo {
   use Body as b { skeleton = R; skin = s; }
 }`,
   );
-  const res = runCli(['check', badExprPath, '--json']);
+  const res = await commandOutput(['check', badExprPath, '--json']);
   assert.notEqual(res.status, 0, res.stdout + res.stderr);
   const parsed = JSON.parse(res.stdout);
   assert.equal(parsed.ok, false);
@@ -267,7 +262,7 @@ const testDevHotReloadDistAndLatest = async (temp: string): Promise<void> => {
     assert.equal(latestAfter.timestamp, sseEvent.timestamp);
 
     // Verify generated Three.js SDK enableHotReload() connects to live /events/latest.json and cleans up on dispose().
-    const sdkBuild = runCli(['build', configPath, '--sdk', 'three', '--json']);
+    const sdkBuild = await commandOutput(['build', configPath, '--sdk', 'three', '--json']);
     assert.equal(sdkBuild.status, 0, sdkBuild.stdout + sdkBuild.stderr);
     const sdkPath = path.join(wsDir, 'dist/build/sdk/ashfox-three.ts');
     const sdkJs = ts.transpileModule(fs.readFileSync(sdkPath, 'utf8'), {
@@ -444,7 +439,7 @@ const main = async (): Promise<void> => {
   const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-hotreload-'));
   try {
     testPrimaryArtifactUrls();
-    testOverhangDiagnostic(temp);
+    await testOverhangDiagnostic(temp);
     await testDevHotReloadDistAndLatest(temp);
     process.stdout.write(
       'hotreload: check --json overhang rejection, SSE asset_updated, latest.json, and /dist/ CORS passed\n',

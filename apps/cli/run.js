@@ -67,16 +67,7 @@ const parseArgs = (argv) => {
   };
 };
 
-const snapshotEnv = () => ({ ...process.env });
-
-const restoreEnv = (snapshot) => {
-  for (const key of Object.keys(process.env)) {
-    if (!Object.hasOwn(snapshot, key)) delete process.env[key];
-  }
-  for (const [key, value] of Object.entries(snapshot)) {
-    if (process.env[key] !== value) process.env[key] = value;
-  }
-};
+const { snapshotEnv, restoreEnv } = require('./tests/integration/support/environment');
 
 const snapshotGlobals = () =>
   new Map(Object.keys(globalThis).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
@@ -141,6 +132,17 @@ const runWorkerTestFile = (file) =>
 const runChildWorker = () => {
   process.chdir(__dirname);
   register();
+  const { commandGlobals, observerBundle } = require('./build');
+  Object.assign(globalThis, commandGlobals());
+  let browser;
+  Object.defineProperty(globalThis, 'ASHFOX_OBSERVER_BUNDLE', {
+    configurable: true,
+    enumerable: true,
+    get: () => (browser ??= observerBundle()),
+    set: (value) => {
+      browser = value;
+    },
+  });
   serve(runWorkerTestFile);
 };
 
@@ -176,7 +178,7 @@ const ensureCli = () => {
   const exists = fs.existsSync(path.join(__dirname, 'dist/ashfox.cjs'));
   if (process.env.ASHFOX_CLI_REQUIRED === '0') return;
   if (process.env.ASHFOX_CLI_REQUIRED === '1' && !exists) throw new Error('Missing CLI artifact');
-  if (process.env.ASHFOX_CLI_PREBUILT !== '1' || !exists) require('./build');
+  if (process.env.ASHFOX_CLI_PREBUILT !== '1' || !exists) require('./build').buildCli();
 };
 
 const main = async () => {

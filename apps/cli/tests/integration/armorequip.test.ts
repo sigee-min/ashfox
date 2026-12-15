@@ -1,10 +1,10 @@
+import { commandOutput, worker } from './support/observecheck';
 import { eyeStamp, eyeFace, eyePalette } from '../../../../packages/engine-core/tests/support/eyes';
 import { makeArmorPieceSrc } from './support/armorfixture';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import * as THREE from 'three';
 import { compileModelGlbBytes, openAssetProject, type ProjectDocument } from '@ashfox/engine-core';
 import { compileDirectoryWorkspace } from '../../../../packages/engine-core/tests/support/camera';
@@ -18,7 +18,6 @@ import { resolveRenderEquipment } from '../../src/observe/equipment';
 import { readInput } from '../../src/observe/read';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
-const CLI = path.join(REPO_ROOT, 'apps/cli/dist/ashfox.cjs');
 
 const loadStdFiles = (): { path: string; source: string }[] => {
   const out: { path: string; source: string }[] = [];
@@ -372,7 +371,7 @@ const main = async (): Promise<void> => {
     equipment: { armor_head: 'gear/./plate_helm.ashfox' },
   });
   sealObservation(dotted);
-  const equipped = await resolveRenderEquipment(dotted, CLI, new AbortController().signal);
+  const equipped = await resolveRenderEquipment(dotted, worker, new AbortController().signal);
   assert.equal(equipped?.armor_head?.kind, 'glb');
 
   // 5. CLI input contract & --equip argument validation.
@@ -392,7 +391,7 @@ const main = async (): Promise<void> => {
         readInput(
           JSON.parse(JSON.stringify({ file: hostPath, equipment: { [slot]: 'helm.glb' } })),
         ),
-        CLI,
+        worker,
         new AbortController().signal,
       );
       await assert.rejects(
@@ -400,52 +399,40 @@ const main = async (): Promise<void> => {
         (e: unknown) => e instanceof AshfoxEquipError && e.code === 'equip.unknown-socket',
       );
       for (const fromJson of [false, true]) {
-        const reply = spawnSync(
-          process.execPath,
+        const reply = await commandOutput(
           [
-            CLI,
             'render',
             ...(fromJson ? ['--input-json'] : [hostPath, '--equip', `${slot}=missing.glb`]),
           ],
           {
-            encoding: 'utf8',
-            input: fromJson
+            stdin: fromJson
               ? JSON.stringify({ file: hostPath, equipment: { [slot]: 'missing.glb' } })
               : undefined,
-            timeout: 120_000,
           },
         );
         assert.equal(reply.status, 2, reply.stderr);
         assert.match(reply.stderr, /Equipment file not found:/);
       }
-      const duplicate = spawnSync(
-        process.execPath,
-        [CLI, 'render', '--input-json', '--equip', `${slot}=helm.glb`],
-        {
-          encoding: 'utf8',
-          input: JSON.stringify({ file: hostPath, equipment: { [slot]: 'helm.glb' } }),
-          timeout: 120_000,
-        },
+      const duplicate = await commandOutput(
+        ['render', '--input-json', '--equip', `${slot}=helm.glb`],
+        { stdin: JSON.stringify({ file: hostPath, equipment: { [slot]: 'helm.glb' } }) },
       );
       assert.equal(duplicate.status, 2, duplicate.stderr);
       assert.ok(duplicate.stderr.includes(`Duplicate equipment slot: ${slot}`));
     }
 
-    const badSyntax = spawnSync(
-      process.execPath,
-      [CLI, 'render', hostPath, '--equip', 'noequals'],
-      {
-        encoding: 'utf8',
-      },
-    );
+    const badSyntax = await commandOutput(['render', hostPath, '--equip', 'noequals']);
     assert.equal(badSyntax.status, 2);
     assert.match(badSyntax.stderr, /Expected --equip <slot>=<path-or-id>/);
 
-    const dupFlag = spawnSync(
-      process.execPath,
-      [CLI, 'render', hostPath, '--equip', 'armor_head=a.glb', '--equip', 'armor_head=b.glb'],
-      { encoding: 'utf8' },
-    );
+    const dupFlag = await commandOutput([
+      'render',
+      hostPath,
+      '--equip',
+      'armor_head=a.glb',
+      '--equip',
+      'armor_head=b.glb',
+    ]);
     assert.equal(dupFlag.status, 2);
     assert.match(dupFlag.stderr, /Duplicate --equip slot: armor_head/);
   } finally {

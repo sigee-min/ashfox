@@ -1,3 +1,4 @@
+import { commandOutput } from './support/observecheck';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -7,29 +8,6 @@ import { decodePngBytesRgba } from '@ashfox/engine-core';
 import { WORLD } from './support/multiviewworld';
 
 const CLI = path.resolve(__dirname, '../../dist/ashfox.cjs');
-
-const runCliEnv = (
-  args: readonly string[],
-  env: NodeJS.ProcessEnv,
-): Promise<{ status: number | null; stdout: string; stderr: string }> =>
-  new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [CLI, ...args], {
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, ...env },
-    });
-    let stdout = '';
-    let stderr = '';
-    child.stdout.setEncoding('utf8');
-    child.stderr.setEncoding('utf8');
-    child.stdout.on('data', (chunk: string) => {
-      stdout += chunk;
-    });
-    child.stderr.on('data', (chunk: string) => {
-      stderr += chunk;
-    });
-    child.on('error', reject);
-    child.on('close', (status) => resolve({ status, stdout, stderr }));
-  });
 
 const parseLastErrorJson = (text: string) => {
   const line = text
@@ -45,7 +23,9 @@ const parseLastErrorJson = (text: string) => {
 };
 
 const checkChromeUnavailableAndPrecedence = async (world: string, root: string): Promise<void> => {
-  const env = { ASHFOX_CHROME_PATH: path.join(root, 'missing-chrome') };
+  const options = {
+    env: { ...process.env, ASHFOX_CHROME_PATH: path.join(root, 'missing-chrome') },
+  };
   const gear = path.join(root, 'gear.glb');
   fs.writeFileSync(gear, Uint8Array.of(1, 2, 3));
   const equipOut = path.join(root, 'equip-rejected.png');
@@ -56,19 +36,22 @@ const checkChromeUnavailableAndPrecedence = async (world: string, root: string):
   const multiOut = path.join(root, 'multi-no-chrome');
   const [equipRes, unknownRes, weatherRes, browserRes, topRes, multiRes, argsRes] =
     await Promise.all([
-      runCliEnv(
+      commandOutput(
         ['render', world, '--view', 'east', '--equip', `main_hand=${gear}`, '--output', equipOut],
-        env,
+        options,
       ),
-      runCliEnv(['render', world, '--view', 'missing_view', '--output', unknownOut], env),
-      runCliEnv(['render', world, '--view', 'invalid_weather', '--output', weatherOut], env),
-      runCliEnv(['render', world, '--view', 'east', '--output', browserOut], env),
-      runCliEnv(['render', world, '--view', 'top_map', '--output', topOut], env),
-      runCliEnv(
+      commandOutput(['render', world, '--view', 'missing_view', '--output', unknownOut], options),
+      commandOutput(
+        ['render', world, '--view', 'invalid_weather', '--output', weatherOut],
+        options,
+      ),
+      commandOutput(['render', world, '--view', 'east', '--output', browserOut], options),
+      commandOutput(['render', world, '--view', 'top_map', '--output', topOut], options),
+      commandOutput(
         ['render', world, '--view', 'east', '--view', 'missing_view', '--output', multiOut],
-        env,
+        options,
       ),
-      runCliEnv(['render', world, '--view', 'east', '--view', 'east'], env),
+      commandOutput(['render', world, '--view', 'east', '--view', 'east'], options),
     ]);
   assert.equal(equipRes.status, 2, equipRes.stdout + equipRes.stderr);
   const equipErr = parseLastErrorJson(equipRes.stderr);
@@ -95,9 +78,9 @@ const checkChromeUnavailableAndPrecedence = async (world: string, root: string):
   assert.equal(multiRes.status, 3, multiRes.stdout + multiRes.stderr);
   assert.deepEqual(parseLastErrorJson(multiRes.stderr), browserErr);
   assert.ok(!fs.existsSync(multiOut));
-  const cpuFirst = await runCliEnv(
+  const cpuFirst = await commandOutput(
     ['render', world, '--view', 'top_map', '--view', 'missing_view', '--output', multiOut],
-    env,
+    options,
   );
   assert.equal(cpuFirst.status, 2, cpuFirst.stdout + cpuFirst.stderr);
   assert.deepEqual(parseLastErrorJson(cpuFirst.stderr), parseLastErrorJson(unknownRes.stderr));
@@ -108,9 +91,9 @@ const checkChromeUnavailableAndPrecedence = async (world: string, root: string):
 
 const checkCpuBeforeBrowserFailure = async (world: string, root: string): Promise<void> => {
   const output = path.join(root, 'cpu-first-no-chrome');
-  const result = await runCliEnv(
+  const result = await commandOutput(
     ['render', world, '--view', 'top_map', '--view', 'east', '--output', output],
-    { ASHFOX_CHROME_PATH: path.join(root, 'missing-chrome') },
+    { env: { ...process.env, ASHFOX_CHROME_PATH: path.join(root, 'missing-chrome') } },
   );
   assert.equal(result.status, 3, result.stdout + result.stderr);
   assert.equal(parseLastErrorJson(result.stderr).error.code, 'capture.browser');
@@ -232,7 +215,9 @@ const checkDestinationCollisions = async (world: string, root: string): Promise<
   for (const kind of ['file', 'dangling link'] as const) {
     if (kind === 'file') fs.writeFileSync(occupied, 'keep');
     else fs.symlinkSync('absent.png', occupied);
-    const reply = await runCliEnv(args, { ASHFOX_RENDER_TRACE: '1' });
+    const reply = await commandOutput(args, {
+      env: { ...process.env, ASHFOX_RENDER_TRACE: '1' },
+    });
     assert.equal(reply.status, 3, reply.stderr);
     assert.equal(parseLastErrorJson(reply.stderr).error.code, 'observe.output');
     assert.ok(parseLastErrorJson(reply.stderr).error.message.includes(occupied));
@@ -242,7 +227,7 @@ const checkDestinationCollisions = async (world: string, root: string): Promise<
     else assert.equal(fs.readlinkSync(occupied), 'absent.png');
     fs.unlinkSync(occupied);
   }
-  const retry = await runCliEnv(args, {});
+  const retry = await commandOutput(args);
   assert.equal(retry.status, 0, retry.stderr);
   assert.deepEqual(fs.readdirSync(directory).sort(), ['second_map.png', 'top_map.png']);
 };

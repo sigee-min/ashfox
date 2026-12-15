@@ -1,10 +1,10 @@
+import { commandOutput, runJson } from './support/observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { unzipSync } from 'fflate';
 import { decodeStructureNbt } from '@ashfox/engine-core';
-import { runCli, runJson } from './support/clispawn';
 import {
   assertSlicesPartitionShowcase,
   showcaseCheckSlices,
@@ -26,7 +26,7 @@ const assertPackStructures = (zipPath: string, expected: number): void => {
   }
 };
 
-const buildStructures = (wsDir: string, seeds: readonly string[]): void => {
+const buildStructures = async (wsDir: string, seeds: readonly string[]): Promise<void> => {
   // Build only what this case asserts: the structure exports and the structure assets of the
   // coastal_gallery pack. The whole-showcase build belongs to the products oracle and the
   // showcase check to structure.test.ts and its split units.
@@ -50,8 +50,10 @@ const buildStructures = (wsDir: string, seeds: readonly string[]): void => {
     })),
   );
   fs.writeFileSync(cfgPath, `${JSON.stringify(cfg, null, 2)}\n`);
-  const built = runJson('build', cfgPath, '--json').result;
-  const checkBundle = runCli('check', path.join(wsDir, 'dist/build'));
+  const built = (await runJson('build', cfgPath, '--json')).result;
+  const checkBundle = await commandOutput(['check', path.join(wsDir, 'dist/build')], {
+    timeout: 300000,
+  });
   assert.equal(checkBundle.status, 0, checkBundle.stdout + checkBundle.stderr);
 
   const catalog = JSON.parse(fs.readFileSync(built.catalogPath, 'utf8'));
@@ -107,8 +109,10 @@ const structures = showcasePackageEntries('structures');
 assertSlicesPartitionShowcase(showcaseCheckSlices());
 assert.ok(structures.length >= 3);
 const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-structbuild-'));
-try {
-  buildStructures(path.join(temp, 'structures'), structures);
-} finally {
-  fs.rmSync(temp, { recursive: true, force: true });
-}
+void (async () => {
+  try {
+    await buildStructures(path.join(temp, 'structures'), structures);
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+})();

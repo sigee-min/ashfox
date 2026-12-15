@@ -1,14 +1,13 @@
 'use strict';
+import { commandOutput } from './support/observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { verifyWorkspaceCueLinks } from '@ashfox/asset-build';
 import { readDirectoryWorkspace } from '@ashfox/engine-core';
 import { compileDirectoryWorkspace } from '../../../../packages/engine-core/tests/support/camera';
 
-const cli = path.join(__dirname, '../../dist/ashfox.cjs');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-cuelinker-'));
 
 const writeWorkspace = (
@@ -138,191 +137,205 @@ vfx spark_burst {
   return cfgPath;
 };
 
-const runCli = (args: string[]) =>
-  spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', timeout: 120000 });
+void (async () => {
+  try {
+    // 1. Valid cues pass check and build with no cue diagnostics. Check reports only that the VFX
+    // mesh elements cannot ride the Bedrock particle export; build also reports that the portable
+    // model GLB is over its performance budget instead of shipping it silently.
+    const codes = (stdout: string): string[] =>
+      (JSON.parse(stdout).diagnostics as { code: string }[]).map((d) => d.code);
+    const okCfg = writeWorkspace(path.join(temp, 'valid'), {
+      cueLine:
+        'cue 0.1s sound "slash_swing" at weapon_tip;\n    cue 0.2s vfx "spark_burst" at weapon_tip;',
+    });
+    const okCheck = await commandOutput(['check', okCfg, '--json', '--no-cache']);
+    assert.equal(okCheck.status, 0, okCheck.stdout + okCheck.stderr);
+    assert.deepEqual(codes(okCheck.stdout), ['vfx.bedrock.unsupported']);
+    const okBuild = await commandOutput(['build', okCfg, '--json', '--no-cache']);
+    assert.equal(okBuild.status, 0, okBuild.stdout + okBuild.stderr);
+    assert.deepEqual(codes(okBuild.stdout), ['vfx.bedrock.unsupported']);
 
-try {
-  // 1. Valid cues pass check and build with no cue diagnostics. Check reports only that the VFX
-  // mesh elements cannot ride the Bedrock particle export; build also reports that the portable
-  // model GLB is over its performance budget instead of shipping it silently.
-  const codes = (stdout: string): string[] =>
-    (JSON.parse(stdout).diagnostics as { code: string }[]).map((d) => d.code);
-  const okCfg = writeWorkspace(path.join(temp, 'valid'), {
-    cueLine:
-      'cue 0.1s sound "slash_swing" at weapon_tip;\n    cue 0.2s vfx "spark_burst" at weapon_tip;',
-  });
-  const okCheck = runCli(['check', okCfg, '--json', '--no-cache']);
-  assert.equal(okCheck.status, 0, okCheck.stdout + okCheck.stderr);
-  assert.deepEqual(codes(okCheck.stdout), ['vfx.bedrock.unsupported']);
-  const okBuild = runCli(['build', okCfg, '--json', '--no-cache']);
-  assert.equal(okBuild.status, 0, okBuild.stdout + okBuild.stderr);
-  assert.deepEqual(codes(okBuild.stdout), ['vfx.bedrock.unsupported']);
-
-  // 2. Typo in sound/vfx cue surfaces warning with Levenshtein suggestion on check and build.
-  const warnCfg = writeWorkspace(path.join(temp, 'warn'), {
-    cueLine:
-      'cue 0.1s sound "slash_swng" at weapon_tip;\n    cue 0.2s vfx "spark_brst" at weapon_tip;',
-  });
-  const warnCheck = runCli(['check', warnCfg, '--json', '--no-cache']);
-  assert.equal(warnCheck.status, 0, warnCheck.stdout + warnCheck.stderr);
-  const warnDiags = (
-    JSON.parse(warnCheck.stdout).diagnostics as {
-      severity: string;
-      code: string;
-      message: string;
-    }[]
-  ).filter((d) => d.code !== 'vfx.bedrock.unsupported');
-  assert.equal(warnDiags.length, 2);
-  assert.ok(warnDiags.every((d) => d.severity === 'warning'));
-  assert.match(
-    warnDiags.find((d) => d.code === 'workspace.cue.missing_sound')!.message,
-    /Did you mean "slash_swing"\?/,
-  );
-  assert.match(
-    warnDiags.find((d) => d.code === 'workspace.cue.missing_vfx')!.message,
-    /Did you mean "spark_burst"\?/,
-  );
-
-  const warnBuild = runCli(['build', warnCfg, '--json', '--no-cache']);
-  assert.equal(warnBuild.status, 0, warnBuild.stdout + warnBuild.stderr);
-  const warnBuildCodes = codes(warnBuild.stdout);
-  assert.equal(warnBuildCodes.length, 3);
-  assert.ok(!warnBuildCodes.includes('quality.performance'));
-  const warnHuman = runCli(['build', warnCfg]);
-  assert.equal(warnHuman.status, 0, warnHuman.stdout + warnHuman.stderr);
-  assert.match(warnHuman.stderr, /ashfox \[workspace\.cue\.missing_sound\]/);
-
-  // 2b. build --strict turns warnings into a quality-gate failure before publishing.
-  const strictBuildCfg = writeWorkspace(path.join(temp, 'strict-build'), {
-    cueLine: 'cue 0.1s sound "slash_swng" at weapon_tip;',
-  });
-  const strictBuild = runCli(['build', strictBuildCfg, '--json', '--no-cache', '--strict']);
-  assert.equal(strictBuild.status, 3, strictBuild.stdout + strictBuild.stderr);
-  const strictBuildOut = JSON.parse(strictBuild.stdout);
-  assert.equal(strictBuildOut.ok, false);
-  const strictCodes = strictBuildOut.diagnostics.map((d: { code: string }) => d.code);
-  assert.ok(strictCodes.includes('workspace.cue.missing_sound'));
-  assert.ok(strictCodes.includes('vfx.bedrock.unsupported'));
-  for (const d of strictBuildOut.diagnostics as { severity: string }[]) {
-    assert.equal(d.severity, 'error');
-  }
-  for (const dir of ['dist/build', 'dist/models']) {
-    const published = path.join(temp, 'strict-build', dir);
-    const names = fs.existsSync(published) ? fs.readdirSync(published) : [];
-    assert.deepEqual(
-      names.filter((name) => name !== 'owner.json'),
-      [],
-      `${dir} must stay empty`,
+    // 2. Typo in sound/vfx cue surfaces warning with Levenshtein suggestion on check and build.
+    const warnCfg = writeWorkspace(path.join(temp, 'warn'), {
+      cueLine:
+        'cue 0.1s sound "slash_swng" at weapon_tip;\n    cue 0.2s vfx "spark_brst" at weapon_tip;',
+    });
+    const warnCheck = await commandOutput(['check', warnCfg, '--json', '--no-cache']);
+    assert.equal(warnCheck.status, 0, warnCheck.stdout + warnCheck.stderr);
+    const warnDiags = (
+      JSON.parse(warnCheck.stdout).diagnostics as {
+        severity: string;
+        code: string;
+        message: string;
+      }[]
+    ).filter((d) => d.code !== 'vfx.bedrock.unsupported');
+    assert.equal(warnDiags.length, 2);
+    assert.ok(warnDiags.every((d) => d.severity === 'warning'));
+    assert.match(
+      warnDiags.find((d) => d.code === 'workspace.cue.missing_sound')!.message,
+      /Did you mean "slash_swing"\?/,
     );
+    assert.match(
+      warnDiags.find((d) => d.code === 'workspace.cue.missing_vfx')!.message,
+      /Did you mean "spark_burst"\?/,
+    );
+
+    const warnBuild = await commandOutput(['build', warnCfg, '--json', '--no-cache']);
+    assert.equal(warnBuild.status, 0, warnBuild.stdout + warnBuild.stderr);
+    const warnBuildCodes = codes(warnBuild.stdout);
+    assert.equal(warnBuildCodes.length, 3);
+    assert.ok(!warnBuildCodes.includes('quality.performance'));
+    const warnHuman = await commandOutput(['build', warnCfg]);
+    assert.equal(warnHuman.status, 0, warnHuman.stdout + warnHuman.stderr);
+    assert.match(warnHuman.stderr, /ashfox \[workspace\.cue\.missing_sound\]/);
+
+    // 2b. build --strict turns warnings into a quality-gate failure before publishing.
+    const strictBuildCfg = writeWorkspace(path.join(temp, 'strict-build'), {
+      cueLine: 'cue 0.1s sound "slash_swng" at weapon_tip;',
+    });
+    const strictBuild = await commandOutput([
+      'build',
+      strictBuildCfg,
+      '--json',
+      '--no-cache',
+      '--strict',
+    ]);
+    assert.equal(strictBuild.status, 3, strictBuild.stdout + strictBuild.stderr);
+    const strictBuildOut = JSON.parse(strictBuild.stdout);
+    assert.equal(strictBuildOut.ok, false);
+    const strictCodes = strictBuildOut.diagnostics.map((d: { code: string }) => d.code);
+    assert.ok(strictCodes.includes('workspace.cue.missing_sound'));
+    assert.ok(strictCodes.includes('vfx.bedrock.unsupported'));
+    for (const d of strictBuildOut.diagnostics as { severity: string }[]) {
+      assert.equal(d.severity, 'error');
+    }
+    for (const dir of ['dist/build', 'dist/models']) {
+      const published = path.join(temp, 'strict-build', dir);
+      const names = fs.existsSync(published) ? fs.readdirSync(published) : [];
+      assert.deepEqual(
+        names.filter((name) => name !== 'owner.json'),
+        [],
+        `${dir} must stay empty`,
+      );
+    }
+
+    // 3. strictCues: true fails check with error and Levenshtein suggestion.
+    const strictCfg = writeWorkspace(path.join(temp, 'strict'), {
+      strictCues: true,
+      cueLine: 'cue 0.1s sound "slash_swng" at weapon_tip;',
+    });
+    const strictRes = await commandOutput(['check', strictCfg, '--json', '--no-cache']);
+    assert.notEqual(strictRes.status, 0);
+    const strictOut = JSON.parse(strictRes.stdout);
+    assert.equal(strictOut.ok, false);
+    assert.match(strictOut.diagnostics[0].message, /Did you mean "slash_swing"\?/);
+
+    // 4. Missing anchor fails check with error and closest anchor suggestion.
+    const anchorCfg = writeWorkspace(path.join(temp, 'anchor'), {
+      cueLine: 'cue 0.1s sound "slash_swing" at weapon_tp;',
+    });
+    const anchorRes = await commandOutput(['check', anchorCfg, '--json', '--no-cache']);
+    assert.notEqual(anchorRes.status, 0);
+    assert.match(
+      JSON.parse(anchorRes.stdout).diagnostics[0].message,
+      /Did you mean "weapon_tip"\?/,
+    );
+
+    // 5. Direct verifyWorkspaceCueLinks check.
+    const ws = readDirectoryWorkspace(fs.readFileSync(okCfg, 'utf8'));
+    const direct = verifyWorkspaceCueLinks(
+      ws,
+      ['slash_swing'],
+      ['spark_burst'],
+      [
+        {
+          modelId: 'hero',
+          filePath: 'assets/models/hero.ashfox',
+          anchors: ['root', 'weapon_tip'],
+          cues: [
+            { clip: 'slash', time: 0.1, kind: 'sound', name: 'slash_swng', anchor: 'weapon_tip' },
+          ],
+        },
+      ],
+    );
+    assert.equal(direct.length, 1);
+    assert.match(direct[0]!.message, /Did you mean "slash_swing"\?/);
+
+    // 6. Explicit workspace named "standalone" with strictCues: true must still reject missing cues.
+    assert.throws(
+      () =>
+        verifyWorkspaceCueLinks(
+          { ...ws, name: 'standalone', strictCues: true },
+          [],
+          [],
+          [
+            {
+              modelId: 'hero',
+              filePath: 'assets/models/hero.ashfox',
+              anchors: ['root', 'weapon_tip'],
+              cues: [
+                {
+                  clip: 'slash',
+                  time: 0.1,
+                  kind: 'sound',
+                  name: 'slash_swng',
+                  anchor: 'weapon_tip',
+                },
+              ],
+            },
+          ],
+        ),
+      /missing sound "slash_swng"/i,
+    );
+
+    // 8. R4-22..26 slice: node check and the engine compiler share one cue-link authority, so a
+    // single declared model whose variants elaborate into several plan entries stays single-asset.
+    const solo = path.join(temp, 'solo');
+    const soloCfg = writeWorkspace(solo, { cueLine: 'cue 0.1s sound "slash_swng" at weapon_tip;' });
+    fs.rmSync(path.join(solo, 'assets/sounds'), { recursive: true });
+    fs.rmSync(path.join(solo, 'assets/vfx'), { recursive: true });
+    const heroPath = path.join(solo, 'assets/models/hero.ashfox');
+    const heroSource = fs.readFileSync(heroPath, 'utf8');
+    fs.writeFileSync(
+      heroPath,
+      heroSource
+        .replace('size = (4u, 8u, 4u)', 'size = (4u, blade_h, 4u)')
+        .replace(
+          /\}\s*$/,
+          '  variant short { blade_h = 6u; }\n  variant long { blade_h = 8u; }\n}\n',
+        ),
+    );
+    const soloJson = JSON.parse(fs.readFileSync(soloCfg, 'utf8'));
+    soloJson.packages[0].manifest.entries = [{ name: 'hero', path: 'models/hero.ashfox' }];
+    soloJson.exports = [];
+    fs.writeFileSync(soloCfg, JSON.stringify(soloJson));
+    const soloCheck = await commandOutput(['check', soloCfg, '--json', '--no-cache']);
+    assert.equal(soloCheck.status, 0, soloCheck.stdout + soloCheck.stderr);
+    const cueCodes = (codesOf: string[]) => codesOf.filter((c) => c.startsWith('workspace.cue.'));
+    assert.deepEqual(cueCodes(codes(soloCheck.stdout)), []);
+    const engine = compileDirectoryWorkspace(JSON.stringify(soloJson), [
+      { path: 'assets/models/hero.ashfox', source: fs.readFileSync(heroPath, 'utf8') },
+    ]);
+    assert.equal(engine.ok, true, JSON.stringify(engine));
+    assert.deepEqual(cueCodes(engine.ok ? (engine.warnings ?? []).map((w) => w.code) : []), []);
+
+    // 7. A standalone VFX source reports the same Bedrock export warning on check and build.
+    const loneDir = path.join(temp, 'lone');
+    fs.mkdirSync(loneDir, { recursive: true });
+    const lone = path.join(loneDir, 'spore_bloom.ashfox');
+    fs.copyFileSync(
+      path.join(__dirname, '../../../../docs/showcase/assets/vfx/spore_bloom.ashfox'),
+      lone,
+    );
+    const loneCheck = await commandOutput(['check', lone, '--json', '--no-cache']);
+    assert.equal(loneCheck.status, 0, loneCheck.stdout + loneCheck.stderr);
+    assert.deepEqual(codes(loneCheck.stdout), ['vfx.bedrock.unsupported']);
+    const loneBuild = await commandOutput(['build', lone, '--json', '--no-cache']);
+    assert.equal(loneBuild.status, 0, loneBuild.stdout + loneBuild.stderr);
+    assert.deepEqual(codes(loneBuild.stdout), ['vfx.bedrock.unsupported']);
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
   }
 
-  // 3. strictCues: true fails check with error and Levenshtein suggestion.
-  const strictCfg = writeWorkspace(path.join(temp, 'strict'), {
-    strictCues: true,
-    cueLine: 'cue 0.1s sound "slash_swng" at weapon_tip;',
-  });
-  const strictRes = runCli(['check', strictCfg, '--json', '--no-cache']);
-  assert.notEqual(strictRes.status, 0);
-  const strictOut = JSON.parse(strictRes.stdout);
-  assert.equal(strictOut.ok, false);
-  assert.match(strictOut.diagnostics[0].message, /Did you mean "slash_swing"\?/);
-
-  // 4. Missing anchor fails check with error and closest anchor suggestion.
-  const anchorCfg = writeWorkspace(path.join(temp, 'anchor'), {
-    cueLine: 'cue 0.1s sound "slash_swing" at weapon_tp;',
-  });
-  const anchorRes = runCli(['check', anchorCfg, '--json', '--no-cache']);
-  assert.notEqual(anchorRes.status, 0);
-  assert.match(JSON.parse(anchorRes.stdout).diagnostics[0].message, /Did you mean "weapon_tip"\?/);
-
-  // 5. Direct verifyWorkspaceCueLinks check.
-  const ws = readDirectoryWorkspace(fs.readFileSync(okCfg, 'utf8'));
-  const direct = verifyWorkspaceCueLinks(
-    ws,
-    ['slash_swing'],
-    ['spark_burst'],
-    [
-      {
-        modelId: 'hero',
-        filePath: 'assets/models/hero.ashfox',
-        anchors: ['root', 'weapon_tip'],
-        cues: [
-          { clip: 'slash', time: 0.1, kind: 'sound', name: 'slash_swng', anchor: 'weapon_tip' },
-        ],
-      },
-    ],
-  );
-  assert.equal(direct.length, 1);
-  assert.match(direct[0]!.message, /Did you mean "slash_swing"\?/);
-
-  // 6. Explicit workspace named "standalone" with strictCues: true must still reject missing cues.
-  assert.throws(
-    () =>
-      verifyWorkspaceCueLinks(
-        { ...ws, name: 'standalone', strictCues: true },
-        [],
-        [],
-        [
-          {
-            modelId: 'hero',
-            filePath: 'assets/models/hero.ashfox',
-            anchors: ['root', 'weapon_tip'],
-            cues: [
-              { clip: 'slash', time: 0.1, kind: 'sound', name: 'slash_swng', anchor: 'weapon_tip' },
-            ],
-          },
-        ],
-      ),
-    /missing sound "slash_swng"/i,
-  );
-
-  // 8. R4-22..26 slice: node check and the engine compiler share one cue-link authority, so a
-  // single declared model whose variants elaborate into several plan entries stays single-asset.
-  const solo = path.join(temp, 'solo');
-  const soloCfg = writeWorkspace(solo, { cueLine: 'cue 0.1s sound "slash_swng" at weapon_tip;' });
-  fs.rmSync(path.join(solo, 'assets/sounds'), { recursive: true });
-  fs.rmSync(path.join(solo, 'assets/vfx'), { recursive: true });
-  const heroPath = path.join(solo, 'assets/models/hero.ashfox');
-  const heroSource = fs.readFileSync(heroPath, 'utf8');
-  fs.writeFileSync(
-    heroPath,
-    heroSource
-      .replace('size = (4u, 8u, 4u)', 'size = (4u, blade_h, 4u)')
-      .replace(
-        /\}\s*$/,
-        '  variant short { blade_h = 6u; }\n  variant long { blade_h = 8u; }\n}\n',
-      ),
-  );
-  const soloJson = JSON.parse(fs.readFileSync(soloCfg, 'utf8'));
-  soloJson.packages[0].manifest.entries = [{ name: 'hero', path: 'models/hero.ashfox' }];
-  soloJson.exports = [];
-  fs.writeFileSync(soloCfg, JSON.stringify(soloJson));
-  const soloCheck = runCli(['check', soloCfg, '--json', '--no-cache']);
-  assert.equal(soloCheck.status, 0, soloCheck.stdout + soloCheck.stderr);
-  const cueCodes = (codesOf: string[]) => codesOf.filter((c) => c.startsWith('workspace.cue.'));
-  assert.deepEqual(cueCodes(codes(soloCheck.stdout)), []);
-  const engine = compileDirectoryWorkspace(JSON.stringify(soloJson), [
-    { path: 'assets/models/hero.ashfox', source: fs.readFileSync(heroPath, 'utf8') },
-  ]);
-  assert.equal(engine.ok, true, JSON.stringify(engine));
-  assert.deepEqual(cueCodes(engine.ok ? (engine.warnings ?? []).map((w) => w.code) : []), []);
-
-  // 7. A standalone VFX source reports the same Bedrock export warning on check and build.
-  const loneDir = path.join(temp, 'lone');
-  fs.mkdirSync(loneDir, { recursive: true });
-  const lone = path.join(loneDir, 'spore_bloom.ashfox');
-  fs.copyFileSync(
-    path.join(__dirname, '../../../../docs/showcase/assets/vfx/spore_bloom.ashfox'),
-    lone,
-  );
-  const loneCheck = runCli(['check', lone, '--json', '--no-cache']);
-  assert.equal(loneCheck.status, 0, loneCheck.stdout + loneCheck.stderr);
-  assert.deepEqual(codes(loneCheck.stdout), ['vfx.bedrock.unsupported']);
-  const loneBuild = runCli(['build', lone, '--json', '--no-cache']);
-  assert.equal(loneBuild.status, 0, loneBuild.stdout + loneBuild.stderr);
-  assert.deepEqual(codes(loneBuild.stdout), ['vfx.bedrock.unsupported']);
-} finally {
-  fs.rmSync(temp, { recursive: true, force: true });
-}
-
-console.log('cli cue linker integration ok');
+  console.log('cli cue linker integration ok');
+})();

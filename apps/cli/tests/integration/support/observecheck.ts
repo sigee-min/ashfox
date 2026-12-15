@@ -1,48 +1,86 @@
+import { snapshotEnv, restoreEnv } from './environment';
 import assert from 'node:assert/strict';
-import path from 'node:path';
+import { waitForMeshoptEncoder } from '@ashfox/engine-core';
 import { Readable } from 'node:stream';
 import { mock } from 'node:test';
 import { dispatchCliCommand } from '../../../src/commands/registry';
 import { handleCliFailure } from '../../../src/diagnostics';
 
-const cli = path.join(__dirname, '../../../dist/ashfox.cjs');
-export const commandOutput = async (
+export const worker = require.resolve('./observeworker.js');
+
+interface Options {
+  readonly stdin?: string | Buffer;
+  readonly env?: NodeJS.ProcessEnv;
+  readonly cwd?: string;
+  readonly timeout?: number;
+  readonly executable?: string;
+}
+
+let pending = Promise.resolve();
+export const commandOutput = (args: readonly string[], options: Options = {}) => {
+  const result = pending.then(() => dispatch(args, options));
+  pending = result.then(
+    () => {},
+    () => {},
+  );
+  return result;
+};
+
+const dispatch = async (
   args: readonly string[],
-  stdin: string | Buffer = '',
-  env = process.env,
-  cwd = process.cwd(),
+  { stdin = '', env, cwd, timeout = 120000, executable = worker }: Options,
 ) => {
+  await waitForMeshoptEncoder();
   const previousCwd = process.cwd();
-  const previous = process.env;
-  const command = args[0]!;
+  const previous = snapshotEnv();
+  const command = args[0] ?? 'help';
   const exit = process.exitCode;
-  const input = mock.getter(process, 'stdin', () => Readable.from([Buffer.from(stdin)]));
-  const out = mock.method(process.stdout, 'write', () => true);
-  const err = mock.method(process.stderr, 'write', () => true);
+  const deadline = AbortSignal.timeout(timeout);
+  const input = Readable.from([Buffer.from(stdin)]);
+  const stdout: Buffer[] = [];
+  const stderr: Buffer[] = [];
+  const capture = (chunks: Buffer[]) => (chunk: string | Uint8Array, callback?: () => void) => {
+    chunks.push(Buffer.from(chunk));
+    if (typeof callback === 'function') queueMicrotask(callback);
+    return true;
+  };
+  const restore: (() => void)[] = [];
   try {
-    process.chdir(cwd);
-    process.env = env;
+    const inputMock = mock.getter(process, 'stdin', () => input);
+    restore.push(() => inputMock.mock.restore());
+    const stdoutMock = mock.method(process.stdout, 'write', capture(stdout));
+    restore.push(() => stdoutMock.mock.restore());
+    const stderrMock = mock.method(process.stderr, 'write', capture(stderr));
+    restore.push(() => stderrMock.mock.restore());
+    if (cwd) process.chdir(cwd);
+    if (env) restoreEnv(env);
     process.exitCode = 0;
-    await dispatchCliCommand({
-      command,
-      args,
-      executable: cli,
-      signal: new AbortController().signal,
-    }).catch((error) => handleCliFailure(command, args, error));
-    assert.equal(out.mock.callCount(), 1);
+    await dispatchCliCommand({ command, args, executable, signal: deadline }).catch((error) =>
+      handleCliFailure(command, args, error),
+    );
+    deadline.throwIfAborted();
     return {
       status: process.exitCode,
-      stdout: String(out.mock.calls[0]!.arguments[0]),
-      stderr: err.mock.calls.map((call) => String(call.arguments[0])).join(''),
+      bytes: Buffer.concat(stdout),
+      get stdout() {
+        return this.bytes.toString();
+      },
+      stderr: Buffer.concat(stderr).toString(),
     };
   } finally {
-    err.mock.restore();
-    out.mock.restore();
-    input.mock.restore();
-    process.env = previous;
+    for (const reset of restore.reverse()) reset();
+    restoreEnv(previous);
     process.exitCode = exit;
     process.chdir(previousCwd);
   }
+};
+
+export const runJson = async (...args: string[]) => {
+  const res = await commandOutput(args, { timeout: 300000 });
+  assert.equal(res.status, 0, res.stdout + res.stderr);
+  const json = JSON.parse(res.stdout);
+  assert.equal(json.ok, true, res.stdout);
+  return json;
 };
 
 export const checkOutput = async (
@@ -51,9 +89,9 @@ export const checkOutput = async (
   status = 0,
   env = process.env,
 ): Promise<Buffer> => {
-  const result = await commandOutput(['check', ...args], stdin, env);
+  const result = await commandOutput(['check', ...args], { stdin, env });
   assert.equal(result.status, status, args.join(' '));
-  return Buffer.from(result.stdout);
+  return result.bytes;
 };
 
 export const assertCheckError = async (
@@ -74,4 +112,15 @@ export const assertCheckError = async (
     },
     args.join(' '),
   );
+};
+
+export const workspaceReport = async (command: string, input: string, env?: NodeJS.ProcessEnv) => {
+  const reply = await commandOutput([command, input, '--json'], { env });
+  const report = JSON.parse(reply.stdout);
+  assert.equal(report.ok, reply.status === 0, reply.stdout + reply.stderr);
+  return report;
+};
+export const success = (report: Awaited<ReturnType<typeof workspaceReport>>) => {
+  assert.equal(report.ok, true, JSON.stringify(report));
+  return report.result;
 };

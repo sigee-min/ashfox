@@ -1,15 +1,14 @@
+import { commandOutput } from './support/observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { mock } from 'node:test';
 import { BuildFailure, compileNodeBundle, readSnapshot } from '@ashfox/asset-build';
 import { summarizeHookSchemas } from '@ashfox/engine-core';
 import * as hookParser from '../../../../packages/engine-core/src/hooks/parse';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
-const CLI = path.join(REPO_ROOT, 'apps/cli/dist/ashfox.cjs');
 const LANTERN_SOURCE = fs.readFileSync(
   path.join(REPO_ROOT, 'docs/showcase/assets/models/tideline_heron.ashfox'),
   'utf8',
@@ -28,13 +27,6 @@ interface CliFailureJson {
     readonly location?: { readonly file: string; readonly line: number; readonly column: number };
   }[];
 }
-
-const runCli = (...args: string[]) =>
-  spawnSync(process.execPath, [CLI, ...args], {
-    encoding: 'utf8',
-    timeout: 120000,
-    maxBuffer: 32 * 1024 * 1024,
-  });
 
 const writeFiles = (rootDir: string, files: Record<string, string>): void => {
   for (const [rel, content] of Object.entries(files)) {
@@ -146,7 +138,7 @@ const makeWorkspaceConfig = (reverseOrder: boolean): string => {
   );
 };
 
-const assertConflictRejected = (
+const assertConflictRejected = async (
   temp: string,
   caseName: string,
   reverseOrder: boolean,
@@ -155,7 +147,7 @@ const assertConflictRejected = (
   betaField: string,
   betaAssign: string,
   sdkTargets: string,
-): void => {
+): Promise<void> => {
   const wsDir = path.join(temp, caseName);
   writeFiles(wsDir, {
     '.ashfoxworkspace': makeWorkspaceConfig(reverseOrder),
@@ -174,7 +166,13 @@ const assertConflictRejected = (
       betaAssign,
     ),
   });
-  const res = runCli('build', path.join(wsDir, '.ashfoxworkspace'), '--sdk', sdkTargets, '--json');
+  const res = await commandOutput([
+    'build',
+    path.join(wsDir, '.ashfoxworkspace'),
+    '--sdk',
+    sdkTargets,
+    '--json',
+  ]);
   assert.equal(res.status, 1, `expected failure for ${caseName}: ${res.stdout}${res.stderr}`);
   const parsed = JSON.parse(res.stdout) as CliFailureJson;
   assert.equal(parsed.ok, false);
@@ -193,7 +191,7 @@ const assertConflictRejected = (
   assert.equal(fs.existsSync(path.join(wsDir, 'dist/build/sdk')), false);
 };
 
-const assertValidSdkContracts = (temp: string): void => {
+const assertValidSdkContracts = async (temp: string): Promise<void> => {
   const wsDir = path.join(temp, 'valid_multi_schema');
   writeFiles(wsDir, {
     '.ashfoxworkspace': makeWorkspaceConfig(false),
@@ -214,13 +212,13 @@ const assertValidSdkContracts = (temp: string): void => {
       'damage = 40;',
     ),
   });
-  const res = runCli(
+  const res = await commandOutput([
     'build',
     path.join(wsDir, '.ashfoxworkspace'),
     '--sdk',
     'three,unity,godot',
     '--json',
-  );
+  ]);
   assert.equal(res.status, 0, res.stdout + res.stderr);
   const sdkDir = path.join(wsDir, 'dist/build/sdk');
   const threeText = fs.readFileSync(path.join(sdkDir, 'ashfox-three.ts'), 'utf8');
@@ -234,7 +232,7 @@ const assertValidSdkContracts = (temp: string): void => {
   }
 };
 
-const assertIdenticalSchemasAccepted = (temp: string): string => {
+const assertIdenticalSchemasAccepted = async (temp: string): Promise<string> => {
   const wsDir = path.join(temp, 'identical_shared_schema');
   const sharedRule = (fields: readonly string[]) =>
     `ashfox 1\nmodule shared {\n  export schema Rule : meta {\n    ${fields.join('\n    ')}\n  }\n}\n`;
@@ -256,13 +254,13 @@ const assertIdenticalSchemasAccepted = (temp: string): string => {
       'tier = "rare";',
     ),
   });
-  const res = runCli(
+  const res = await commandOutput([
     'build',
     path.join(wsDir, '.ashfoxworkspace'),
     '--sdk',
     'three,unity,godot',
     '--json',
-  );
+  ]);
   assert.equal(res.status, 0, res.stdout + res.stderr);
   const sdkDir = path.join(wsDir, 'dist/build/sdk');
   for (const file of ['ashfox-three.ts', 'AshfoxRuntime.cs', 'ashfox_runtime.gd']) {
@@ -390,7 +388,7 @@ const main = async (): Promise<void> => {
   const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-sdk-hooks-')));
   try {
     // 1. Conflicting schema IDs in normal source order fail closed with both paths reported.
-    assertConflictRejected(
+    await assertConflictRejected(
       temp,
       'conflict_normal',
       false,
@@ -401,7 +399,7 @@ const main = async (): Promise<void> => {
       'three,unity,godot',
     );
     // 2. Conflicting schema IDs in reversed source order fail closed with deterministic paths.
-    assertConflictRejected(
+    await assertConflictRejected(
       temp,
       'conflict_reversed',
       true,
@@ -412,9 +410,9 @@ const main = async (): Promise<void> => {
       'godot,unity,three',
     );
     // 3. Valid distinct workspace schemas emit cleanly across TS, Unity, and Godot SDKs.
-    assertValidSdkContracts(temp);
+    await assertValidSdkContracts(temp);
     // 4. Identical schema definitions across modules remain accepted and emit cleanly.
-    const identical = assertIdenticalSchemasAccepted(temp);
+    const identical = await assertIdenticalSchemasAccepted(temp);
     assertInvalidSchemaSummary();
     await assertWarmSchemaCache(temp, identical);
     console.log('ashfox workspace hook schema SDK integration tests ok');

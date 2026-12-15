@@ -1,8 +1,8 @@
+import { commandOutput } from './support/observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { mock } from 'node:test';
 import {
   compileNodeBundle,
@@ -24,14 +24,6 @@ import {
 import { digest, json } from '../../../../packages/asset-build/src/shared/digest';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
-const CLI = path.join(REPO_ROOT, 'apps/cli/dist/ashfox.cjs');
-
-const runCli = (...args: string[]) =>
-  spawnSync(process.execPath, [CLI, ...args], {
-    encoding: 'utf8',
-    timeout: 120000,
-    maxBuffer: 32 * 1024 * 1024,
-  });
 
 const makeWorkspaceConfig = (sdk?: readonly string[]): string =>
   JSON.stringify(
@@ -86,14 +78,14 @@ const makeWorkspaceConfig = (sdk?: readonly string[]): string =>
     2,
   );
 
-const assertEmptySdkTargetsRejected = (missingWorkspace: string): void => {
+const assertEmptySdkTargetsRejected = async (missingWorkspace: string): Promise<void> => {
   for (const sdkArgs of [
     ['--sdk', ''],
     ['--sdk', ' \t '],
     ['--sdk', ', ,'],
     ['--sdk', 'three', '--sdk', ','],
   ]) {
-    const result = runCli('build', missingWorkspace, ...sdkArgs, '--json');
+    const result = await commandOutput(['build', missingWorkspace, ...sdkArgs, '--json']);
     assert.equal(result.status, 2, result.stdout + result.stderr);
     const [diagnostic] = JSON.parse(result.stdout).diagnostics;
     assert.equal(diagnostic.code, 'cli.arguments');
@@ -371,7 +363,7 @@ const exerciseSdkPublication = async (workspace: string): Promise<void> => {
 const main = async (): Promise<void> => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-sdk-cli-'));
   try {
-    assertEmptySdkTargetsRejected(path.join(temp, 'missing', '.ashfoxworkspace'));
+    await assertEmptySdkTargetsRejected(path.join(temp, 'missing', '.ashfoxworkspace'));
     assertCatalogSdkUsesIdsOnly();
     const wsDir = path.join(temp, 'ws');
     fs.mkdirSync(path.join(wsDir, 'assets/models'), { recursive: true });
@@ -390,7 +382,7 @@ const main = async (): Promise<void> => {
     await exerciseSdkCache(wsPath);
 
     // Comma-separated and repeatable --sdk selections combine and deduplicate.
-    const buildA = runCli(
+    const buildA = await commandOutput([
       'build',
       wsPath,
       '--sdk',
@@ -398,7 +390,7 @@ const main = async (): Promise<void> => {
       '--sdk',
       'unity,godot',
       '--json',
-    );
+    ]);
     assert.equal(buildA.status, 0, buildA.stdout + buildA.stderr);
     const parsedA = JSON.parse(buildA.stdout) as { ok: boolean; result: { sdk: string[] } };
     assert.equal(parsedA.ok, true);
@@ -440,7 +432,7 @@ const main = async (): Promise<void> => {
     const coldDigests = expectedSdkFiles.map((file) =>
       digest(fs.readFileSync(path.join(sdkDir, file))),
     );
-    const buildB = runCli('build', wsPath, '--sdk', 'godot,unity,three', '--json');
+    const buildB = await commandOutput(['build', wsPath, '--sdk', 'godot,unity,three', '--json']);
     assert.equal(buildB.status, 0, buildB.stdout + buildB.stderr);
     assert.deepEqual(fs.readdirSync(sdkDir).sort(), [...expectedSdkFiles].sort());
     assert.deepEqual(
@@ -449,7 +441,7 @@ const main = async (): Promise<void> => {
     );
 
     // 3. `ashfox check <buildDir>` succeeds alongside generated sdk/ files.
-    const checkBuild = runCli('check', path.join(wsDir, 'dist/build'), '--json');
+    const checkBuild = await commandOutput(['check', path.join(wsDir, 'dist/build'), '--json']);
     assert.equal(checkBuild.status, 0, checkBuild.stdout + checkBuild.stderr);
 
     // 4. `.ashfoxworkspace` `sdk` array field triggers SDK generation without --sdk flag.
@@ -457,7 +449,7 @@ const main = async (): Promise<void> => {
     fs.cpSync(wsDir, wsCfgDir, { recursive: true, filter: (p) => !p.includes('dist') });
     const wsCfgPath = path.join(wsCfgDir, '.ashfoxworkspace');
     fs.writeFileSync(wsCfgPath, makeWorkspaceConfig(['three', 'godot']));
-    const buildCfg = runCli('build', wsCfgPath, '--json');
+    const buildCfg = await commandOutput(['build', wsCfgPath, '--json']);
     assert.equal(buildCfg.status, 0, buildCfg.stdout + buildCfg.stderr);
     assert.deepEqual(fs.readdirSync(path.join(wsCfgDir, 'dist/build/sdk')).sort(), [
       'ashfox-three.ts',
@@ -468,17 +460,17 @@ const main = async (): Promise<void> => {
     ]);
 
     // 5. Invalid --sdk target fails with exit code 2.
-    const badSdk = runCli('build', wsPath, '--sdk', 'unreal', '--json');
+    const badSdk = await commandOutput(['build', wsPath, '--sdk', 'unreal', '--json']);
     assert.equal(badSdk.status, 2);
 
     // 6. `ashfox docs sdk` & `ashfox doctor --json` expose SDK topic and targets.
-    const docRes = runCli('docs', 'sdk', '--json');
+    const docRes = await commandOutput(['docs', 'sdk', '--json']);
     assert.equal(docRes.status, 0, docRes.stderr);
     const docParsed = JSON.parse(docRes.stdout) as { ok: boolean; result: { markdown: string } };
     assert.equal(docParsed.ok, true);
     assert.match(docParsed.result.markdown, /createAshfoxRuntime/);
 
-    const doctorRes = runCli('doctor', '--json');
+    const doctorRes = await commandOutput(['doctor', '--json']);
     assert.equal(doctorRes.status, 0, doctorRes.stderr);
     const doctorParsed = JSON.parse(doctorRes.stdout) as {
       result: { sdk: { targets: string[] }; usage: string };
