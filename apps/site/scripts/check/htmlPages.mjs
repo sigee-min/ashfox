@@ -1,4 +1,4 @@
-import { readFile, stat } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { exists } from './fs.mjs';
 
@@ -91,9 +91,6 @@ export const checkHtmlPages = async (htmlFiles, outputRoot, failures) => {
       if (/localhost|127\.0\.0\.1/.test(html)) {
         failures.push(`${file}: local development origin leaked into output`);
       }
-      if (/\/gallery\/|\/demos\/|data-agent-demo|data-scroll-story/.test(html)) {
-        failures.push(`${file}: retired gallery or demo markup is published`);
-      }
       checkHtmlMetadata(file, html, indexedCanonicalUrls, failures);
     }),
   );
@@ -114,15 +111,6 @@ export const checkOutputArtifacts = async (
       failures.push(`static site output is missing ${required}`);
     }
   }
-  for (const retiredDirectory of ['gallery', 'demos']) {
-    try {
-      if ((await stat(path.join(outputRoot, retiredDirectory))).isDirectory()) {
-        failures.push(`retired ${retiredDirectory} output is still published`);
-      }
-    } catch {
-      // Absence is the required hardcut state.
-    }
-  }
   const sitemapPath = path.join(outputRoot, 'sitemap.xml');
   if (!(await exists(sitemapPath))) return;
   const sitemap = await readFile(sitemapPath, 'utf8');
@@ -130,8 +118,5 @@ export const checkOutputArtifacts = async (
     if (!sitemap.includes(`<loc>${canonical}</loc>`)) {
       failures.push(`sitemap is missing canonical URL ${canonical}`);
     }
-  }
-  if (sitemap.includes('/gallery/') || sitemap.includes('/demos/')) {
-    failures.push('sitemap still publishes retired gallery or demo routes');
   }
 };

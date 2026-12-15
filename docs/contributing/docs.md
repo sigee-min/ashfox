@@ -34,7 +34,8 @@ The site consumes build-time generated assets and does not import engine or rend
 Run the site browser test for desktop, mobile, reduced motion and load-failure
 fallback behavior. Public controls use user-facing actions rather than variant IDs.
 
-Landing ambient canvas rendering and interactive preview wiring live in `apps/site/src/hero-canvas.js` and `apps/site/src/landing.js`.
+The [landing script](../../apps/site/src/landing.js) loads the hero world and
+connects the interactive previews.
 Content remains visible without animation, and reduced motion skips decorative motion.
 
 ## Languages

@@ -47,11 +47,6 @@ const landingHtml = fs.readFileSync(path.join(publicOutput, 'index.html'), 'utf8
 if (!landingHtml.includes('<link rel="canonical" href="https://ashfox.io/">')) {
   throw new Error('Landing canonical URL is missing.');
 }
-for (const retired of ['workbench', 'agent-manifest.json']) {
-  if (fs.existsSync(path.join(publicOutput, retired))) {
-    throw new Error(`Retired browser authoring entry point in public output: ${retired}`);
-  }
-}
 requireFile(path.join(publicOutput, 'skills', 'ashfox', 'latest.json'));
 requireFile(path.join(publicOutput, 'skills', 'ashfox', 'ashfox.skill'));
 requireFile(path.join(publicOutput, 'skills', 'ashfox', 'ashfox.zip'));

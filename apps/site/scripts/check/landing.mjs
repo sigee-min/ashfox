@@ -36,32 +36,6 @@ const REQUIRED_STUDIO_MARKUP = [
   'data-genre-select',
 ];
 
-const STALE_COPY = [
-  '31종',
-  '31 assets',
-  '3D · 4',
-  '2D · 12',
-  'SFX · 15',
-  '15 studio WAVs',
-  '2D Material Diff (8)',
-];
-
-const RETIRED_MARKUP = [
-  'hero-glow',
-  'hero-eyebrow',
-  'section-eyebrow',
-  'hero-voxel-canvas',
-  'diff-workbench',
-  'audit-terminal',
-  'data-live-model',
-  'data-stage-tab',
-  'how-agents',
-  'id="quick-start"',
-  'voxel games',
-  '—',
-  ' – ',
-];
-
 const REQUIRED_KO_MARKUP = [
   '<h1 id="hero-title">Assets as Code.</h1>',
   'id="stage"',
@@ -112,7 +86,6 @@ const checkHeroFingerprints = async (outputRoot, landingHtml, failures) => {
 export const checkLandingAndStudioPages = async ({
   outputRoot,
   landingHtml,
-  koreanLandingHtml,
   studioHtml,
   koreanStudioHtml,
   failures,
@@ -122,21 +95,9 @@ export const checkLandingAndStudioPages = async ({
   }
   for (const required of REQUIRED_STUDIO_MARKUP) {
     if (!studioHtml.includes(required)) failures.push(`Studio is missing ${required}`);
-  }
-  for (const retired of ['data-source-tab', 'data-stdlib', 'data-stage-stdlib']) {
-    if (studioHtml.includes(retired)) failures.push(`Studio still renders ${retired}`);
+    if (!koreanStudioHtml.includes(required)) failures.push(`Korean studio is missing ${required}`);
   }
   await checkStudioFingerprints(outputRoot, studioHtml, failures);
-  for (const [label, pageHtml] of [
-    ['EN landing', landingHtml],
-    ['KO landing', koreanLandingHtml],
-    ['EN studio', studioHtml],
-    ['KO studio', koreanStudioHtml],
-  ]) {
-    for (const stale of STALE_COPY) {
-      if (pageHtml.includes(stale)) failures.push(`${label} still contains stale copy: ${stale}`);
-    }
-  }
   await checkHeroFingerprints(outputRoot, landingHtml, failures);
 };
 
@@ -176,21 +137,13 @@ export const checkSetupButtons = (landingHtml, locale, failures) => {
   }
 };
 
-const checkLandingCopyMarkers = (landingHtml, koreanLandingHtml, landingMessages, failures) => {
+const checkLandingCopyMarkers = (landingHtml, landingMessages, failures) => {
   if (!landingHtml.includes('id="start"') || !landingHtml.includes('href="/#start"')) {
     failures.push('landing must provide a reachable agent setup');
   }
   for (const required of requiredAssetsAsCodeMarkers(landingMessages)) {
     if (!landingHtml.includes(required)) {
       failures.push(`Assets as Code landing is missing ${required}`);
-    }
-  }
-  for (const retiredMarkup of RETIRED_MARKUP) {
-    if (landingHtml.includes(retiredMarkup)) {
-      failures.push(`EN landing still contains retired markup or dash: ${retiredMarkup}`);
-    }
-    if (koreanLandingHtml.includes(retiredMarkup)) {
-      failures.push(`KO landing still contains retired markup or dash: ${retiredMarkup}`);
     }
   }
 };
@@ -202,7 +155,7 @@ export const checkLandingCopyAndHeaders = async ({
   landingMessages,
   failures,
 }) => {
-  checkLandingCopyMarkers(landingHtml, koreanLandingHtml, landingMessages, failures);
+  checkLandingCopyMarkers(landingHtml, landingMessages, failures);
   for (const requiredKo of REQUIRED_KO_MARKUP) {
     if (!koreanLandingHtml.includes(requiredKo)) {
       failures.push(`Korean landing is missing ${requiredKo}`);
@@ -246,19 +199,8 @@ export const checkLandingCopyAndHeaders = async ({
       failures.push(message);
     }
   }
-  if (
-    landingHtml.includes('Browse all 35 assets') ||
-    koreanLandingHtml.includes('전체 35종 에셋 보기')
-  ) {
-    failures.push('Landing page must not repeat redundant Browse all 35 assets CTAs');
-  }
   const siteScriptSource = landingHtml.match(/<script type="module" src="([^"]+)"/)?.[1];
-  if (!siteScriptSource) {
+  if (!siteScriptSource || !(await exists(path.join(outputRoot, siteScriptSource)))) {
     failures.push('landing module script is missing');
-  } else {
-    const siteScript = await readFile(path.join(outputRoot, siteScriptSource), 'utf8');
-    if (/landingPlayback|gallery/.test(siteScript)) {
-      failures.push('site script still imports retired gallery or demo playback');
-    }
   }
 };

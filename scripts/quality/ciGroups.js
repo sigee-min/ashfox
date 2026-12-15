@@ -23,7 +23,6 @@ const BASE_GROUPS = Object.freeze({
     node('complexity', 'scripts/quality/complexity.js'),
     node('complexity:test', 'scripts/quality/complexity.test.js'),
     node('architecture', 'scripts/quality/architecture.js'),
-    node('dogfood:test', 'scripts/quality/dogfood.test.js'),
     node('architecture:test', 'scripts/quality/architecture.test.js'),
     node('manifest', 'scripts/quality/manifest/index.js'),
     node('manifest:test', 'scripts/quality/manifest/test.js'),

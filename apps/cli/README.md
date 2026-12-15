@@ -28,27 +28,26 @@ See [installation and platform notes](https://ashfox.io/docs/guides/install/).
 
 ## Work in memory
 
-Omit `--output` to receive binary media on stdout. Errors go to stderr; existing
-output files are refused. Use `--stdin` or `--input-json` with `check`, `render`,
-and `export` to load and render source in memory without touching disk. File imports
-resolve beneath the input directory; memory inputs supply their complete graph.
+With `render`, omit `--output` to receive binary media on stdout. Errors go to
+stderr. Existing output files are refused.
+Use `--stdin` or `--input-json` with `check` and
+`render` to supply a self-contained source in memory.
 See [render and check](https://ashfox.io/docs/guides/observe/).
 
 ## Build a project
 
-An optional `.ashfoxworkspace` configures sources, exports, runtime IDs and packs.
-From an installed project folder:
+A workspace configures sources, exports, runtime IDs and packs. From the
+`my-game` starter directory, check the sources, build and verify the result:
 
 ```sh
-npx --no-install ashfox check .ashfoxworkspace
-npx --no-install ashfox build .ashfoxworkspace
-npx --no-install ashfox check dist/build
+npx --no-install ashfox check .ashfoxworkspace.mjs
+npx --no-install ashfox build .ashfoxworkspace.mjs
+npx --no-install ashfox check build/assets/compiler
 ```
 
 Use your configured build directory for verification. Project commands return
 JSON with diagnostics and exact immutable output paths. Stop on any nonzero exit
-code. `check` and `build` discover ancestor configuration; single-asset observation
-and export always use their explicit input.
+code. `check` and `build` discover ancestor configuration. `render` uses its explicit input.
 
 - [Complete game example](https://ashfox.io/docs/guides/web-game/)
 - [Project configuration](https://ashfox.io/docs/guides/workspace/)
@@ -57,23 +56,17 @@ and export always use their explicit input.
 - [CLI reference](https://ashfox.io/docs/guides/cli/)
 - [Troubleshooting](https://ashfox.io/docs/guides/troubleshooting/)
 
-The grouped starter keeps source under `asset/` and ignored output under root
+The grouped starter keeps source under `assets/` and ignored output under root
 `build/`. Customize `.ashfoxworkspace.mjs` and consume verified results with
 `assets.mjs`. See the [repository convention](https://ashfox.io/docs/guides/repository-layout/).
 
 ## Procedural sound contract
 
-Native sounds define reusable `voices`, finite `sequences`, scalar-or-curve
-controls, seeded event variation and optional baked loops. Sources include
-noise, FM, vocal, chirp and modal resonator. `output.gainDb` is fixed; excess
-peak fails instead of being normalized away. `ashfox doctor --json` reports the
-sound contract fingerprint. Legacy layers, pitch pairs, sweeps and RMS targets
-are rejected; use the current sound syntax reference.
+Save the [layered sound example](https://ashfox.io/docs/guides/sounds/) as
+`bell_pattern.ashfox`. Its `voice` blocks define the instruments, `seq` schedules
+their steps and `master` sets the loudness target and peak limit.
 
-`ashfox check sound.ashfox` reports raw and delivered frames, decoded PCM
-statistics and playback intent. A standalone loop WAV requires the consumer to
-enable full-buffer looping; `game_assets` WAV manifests preserve that intent.
-Loop OGG and Minecraft delivery fail explicitly. One-shot OGG remains supported.
-
-Use `ashfox dev` to listen to sound variants. Playback stops when another
-preview finishes loading or when the viewer closes.
+```sh
+npx --no-install ashfox check bell_pattern.ashfox
+npx --no-install ashfox build bell_pattern.ashfox --json
+```

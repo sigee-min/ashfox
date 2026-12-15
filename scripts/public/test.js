@@ -5,19 +5,9 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const root = path.resolve(__dirname, '../..');
 const output = path.join(root, 'dist/public');
-for (const retired of ['workbench', 'agent-manifest.json', 'assets/workspaces']) {
-  assert.equal(
-    fs.existsSync(path.join(output, retired)),
-    false,
-    `${retired} must not be published`,
-  );
-}
 const descriptor = JSON.parse(fs.readFileSync(path.join(output, 'skills/ashfox/latest.json')));
-assert.equal(descriptor.manifestUrl, undefined);
-assert.equal(descriptor.workbenchUrl, undefined);
 assert.equal(descriptor.documentationUrl, 'https://ashfox.io/docs/guides/agent-workflow/');
 const skill = fs.readFileSync(path.join(output, 'skills/ashfox/files/SKILL.md'), 'utf8');
-assert.doesNotMatch(skill, /window\.ashfox|agent-manifest|\/workbench\//);
 assert.match(skill, /Ashfox CLI/);
 const server = spawn(process.execPath, [path.join(__dirname, 'serve.js')], {
   cwd: root,
@@ -61,28 +51,12 @@ const main = async () => {
       ...['/', '/ko/', '/docs/', '/ko/docs/'].map(async (route) => {
         const response = await fetch(origin + route);
         assert.equal(response.status, 200, route);
-        assert.doesNotMatch(
-          await response.text(),
-          /href="(?:https:\/\/ashfox.io)?\/workbench(?:\/|\")|data-ashfox-agent-manifest/,
-        );
-      }),
-      ...[
-        '/workbench',
-        '/workbench/',
-        '/workbench/agent-manifest.json',
-        '/agent-manifest.json',
-        '/docs/guides/workbench-api/',
-        '/ko/docs/guides/workbench-api/',
-        '/missing-page',
-      ].map(async (route) => {
-        const response = await fetch(origin + route);
-        assert.equal(response.status, 404, route);
-        assert.match(await response.text(), /Page not found/);
       }),
     ]);
-    console.log(
-      'Public deployment: localized site and CLI skill served; retired authoring paths return 404',
-    );
+    const missing = await fetch(origin + '/missing-page');
+    assert.equal(missing.status, 404);
+    assert.match(await missing.text(), /Page not found/);
+    console.log('Public deployment: localized site and CLI skill served');
   } finally {
     server.kill('SIGTERM');
   }

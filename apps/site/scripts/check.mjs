@@ -34,7 +34,6 @@ const main = async () => {
   await checkLandingAndStudioPages({
     outputRoot,
     landingHtml,
-    koreanLandingHtml,
     studioHtml,
     koreanStudioHtml,
     failures,

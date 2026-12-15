@@ -3,9 +3,10 @@
 `@ashfox/engine-core` is the deterministic canonical-asset compiler used by
 Ashfox source compilation and asset delivery.
 
-Its durable input is a closed `.ashfoxworkspace`: exact `ashfox 1`
-source modules, package manifests, and a content-addressed lock. A selected
-entry explicitly chooses nominal rigs, skeletons, reusable components,
+See the [package exports](package.json) for the public entrypoints.
+An [authored workspace](src/project/workspace/contract.ts) pairs `ashfox 1`
+source files with a manifest describing the packages and their entries.
+A selected model entry explicitly chooses nominal rigs, skeletons, reusable components,
 surfaces, socket connections, and motions. The compiler resolves, checks,
 instantiates, canonicalizes, and exports that entry without host I/O or hidden
 design inference.
@@ -17,14 +18,13 @@ Key boundaries:
   opening, and export compatibility records.
 - `src/project/program/syntax/` owns neutral v1 tokens and exact expressions.
 - `src/project/program/asset/` owns package-aware declarations and parsing.
-- `src/project/workspace/` owns logical paths, manifests, locks, hashes,
-  selected-entry closure, and structural change staging.
+- `src/project/workspace/` owns logical paths, manifests, hashes and
+  the selected entry’s dependency closure.
 - `src/compiler/program/asset/` owns nominal Typed HIR, exact instantiation,
   shared design evaluation, texture planning, and target-neutral canonical lowering.
 - `src/model/measurement/` owns read-only rest-pose bounds and face UV evidence.
-- `src/project/container/` owns the canonical portable workspace codec.
-- The semantic workspace change boundary compiles every declared entry before
-  committing one workspace-hash CAS candidate.
+- [Workspace opening](src/commands/workspace/open.ts) compiles the selected
+  entry and validates its project document.
 - `src/provenance/digest.ts` owns neutral SHA-256 helpers.
 - `src/validation/` independently validates canonical and target output.
 - `src/export/` adapts a validated project for Bedrock, GeckoLib, GLB, glTF,

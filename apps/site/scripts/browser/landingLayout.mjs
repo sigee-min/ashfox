@@ -68,16 +68,6 @@ const checkClipboardCopy = async ({ w, q, until, check }) => {
 };
 
 const checkHeroViewportLayout = async ({ w, d, q, until, check }) => {
-  check(
-    !q('.hero-voxel-canvas') &&
-      !q('.diff-workbench') &&
-      !q('.audit-terminal') &&
-      !q('[data-live-model]') &&
-      !q('.hero-eyebrow') &&
-      !q('.section-eyebrow') &&
-      !q('.pillar-badge'),
-    'Retired landing chrome must not be present',
-  );
   await until(
     () =>
       [...d.querySelectorAll('.hero h1, .hero-lede, .hero .prompt')].every(

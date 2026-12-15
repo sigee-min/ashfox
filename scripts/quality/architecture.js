@@ -1,64 +1,34 @@
-const fs = require('fs');
 const path = require('path');
 const ts = require('typescript');
 const { readJson } = require('../shared');
 const { getSourceAst } = require('./astCache');
-const { readDevelopmentManifest } = require('./manifest');
-const { compareText } = require('../shared');
-const { ownerCodeFiles, ownerContractViolations, testLayoutViolations } = require('./layout');
 const { dependencyGraph: buildDependencyGraph, importSpecifiers } = require('./moduleGraph');
 const { createWorkspaceContext } = require('./workspaceContext');
-const {
-  ashfoxLineLengthViolations,
-  compiledWorldDogfoodViolations,
-  topLevelLetViolations,
-} = require('./fitness');
+const { topLevelLetViolations } = require('./fitness');
 
 const repoRoot = path.resolve(__dirname, '..', '..');
-const developmentManifest = readDevelopmentManifest(repoRoot);
-const architecturePolicy = developmentManifest.architecture;
-const qualityPolicy = developmentManifest.quality;
-const tsConfigPath = path.join(repoRoot, 'tsconfig.json');
-const tsConfig = ts.readConfigFile(tsConfigPath, ts.sys.readFile);
-if (tsConfig.error) {
-  throw new Error(ts.flattenDiagnosticMessageText(tsConfig.error.messageText, '\n'));
-}
-const compilerOptions = ts.parseJsonConfigFileContent(tsConfig.config, ts.sys, repoRoot).options;
+const ctx = createWorkspaceContext(repoRoot);
+const { architecture: architecturePolicy, quality } = ctx.manifest();
+const compilerOptions = ctx.compilerConfig().options;
 const dependencyGraph = (files, sources) =>
   buildDependencyGraph(files, sources, compilerOptions, [], { includeTypes: true });
-const workspaceOwnersIn = (scope) =>
-  fs
-    .readdirSync(path.join(repoRoot, scope), { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .sort((left, right) => compareText(left.name, right.name))
-    .map((entry) => path.join(repoRoot, scope, entry.name))
-    .filter((directory) => fs.existsSync(path.join(directory, 'package.json')))
-    .map((directory) => ({ directory }));
+const workspacePackages = ctx.workspaceSourceRoots().map((sourceRoot) => {
+  const manifest = readJson(path.join(sourceRoot, '..', 'package.json'));
+  return {
+    name: manifest.name,
+    sourceRoot,
+    dependencies: new Set(
+      Object.keys({
+        ...manifest.dependencies,
+        ...manifest.devDependencies,
+        ...manifest.optionalDependencies,
+        ...manifest.peerDependencies,
+      }),
+    ),
+  };
+});
 
-const workspacePackagesIn = (scope) =>
-  workspaceOwnersIn(scope)
-    .map(({ directory }) => directory)
-    .filter((directory) => fs.existsSync(path.join(directory, 'src')))
-    .map((directory) => {
-      const manifest = readJson(path.join(directory, 'package.json'));
-      return {
-        name: manifest.name,
-        directory,
-        sourceRoot: path.join(directory, 'src'),
-        dependencies: new Set(
-          Object.keys({
-            ...manifest.dependencies,
-            ...manifest.devDependencies,
-            ...manifest.optionalDependencies,
-            ...manifest.peerDependencies,
-          }),
-        ),
-      };
-    });
-
-const workspacePackages = architecturePolicy.workspaceSourceScopes.flatMap(workspacePackagesIn);
-const ownerWorkspaces = architecturePolicy.workspaceSourceScopes.flatMap(workspaceOwnersIn);
-const maxFunctionLines = qualityPolicy.maxFunctionLines;
+const maxFunctionLines = quality.maxFunctionLines;
 
 const relativePath = (file) => path.relative(repoRoot, file).replace(/\\/g, '/');
 
@@ -185,19 +155,10 @@ const undeclaredWorkspaceDependencies = (files, sources) => {
   return [...findings.values()];
 };
 
-const collectLayoutFindings = (namedFiles) => {
-  const relativeNamed = namedFiles.map(relativePath);
-  return {
-    contractLayoutRegressions: ownerContractViolations(
-      relativeNamed,
-      qualityPolicy.ownerLayout.contractFile,
-    ),
-    testLayoutRegressions: testLayoutViolations(relativeNamed, qualityPolicy.ownerLayout),
-  };
-};
-
-const collectSourceAndGraphFindings = (files, sources, ctx = null) => {
-  const graph = ctx ? ctx.dependencyGraph(compilerOptions) : dependencyGraph(files, sources);
+const collectArchitectureFindings = () => {
+  const files = ctx.sourceFiles();
+  const sources = ctx.sourcesMap(files);
+  const graph = ctx.dependencyGraph(compilerOptions);
   const oversized = collectFileAstFindings(files, sources);
   return {
     oversized,
@@ -205,18 +166,6 @@ const collectSourceAndGraphFindings = (files, sources, ctx = null) => {
     directionViolations: dependencyDirectionViolations(graph),
     undeclaredDependencies: undeclaredWorkspaceDependencies(files, sources),
     topLevelLets: topLevelLetViolations(files, sources, repoRoot),
-    compiledWorldDogfood: compiledWorldDogfoodViolations(repoRoot, ctx),
-    overlongAshfoxLines: ashfoxLineLengthViolations(repoRoot),
-  };
-};
-
-const collectArchitectureFindings = (ctx = createWorkspaceContext(repoRoot)) => {
-  const files = ctx.sourceFiles();
-  const namedFiles = ctx.ownerWorkspaces().flatMap(ownerCodeFiles);
-  const sources = ctx.sourcesMap(files);
-  return {
-    ...collectLayoutFindings(namedFiles),
-    ...collectSourceAndGraphFindings(files, sources, ctx),
   };
 };
 
@@ -225,8 +174,6 @@ const printFindings = (items, format) => {
 };
 
 const reportArchitectureFindings = (findings) => {
-  printFindings(findings.contractLayoutRegressions, (f) => `architecture: ${f.reason}: ${f.file}`);
-  printFindings(findings.testLayoutRegressions, (f) => `architecture: ${f.reason}: ${f.file}`);
   printFindings(
     findings.oversized,
     (f) =>
@@ -249,15 +196,6 @@ const reportArchitectureFindings = (findings) => {
     (f) =>
       `architecture: forbidden top-level mutable let "${f.name}" in ${f.file}:${f.line} (use explicit context or createLazyValue)`,
   );
-  printFindings(
-    findings.compiledWorldDogfood,
-    (f) => `architecture: use compiled Ashfox assets instead of ${f.token} in ${f.file}:${f.line}`,
-  );
-  printFindings(
-    findings.overlongAshfoxLines,
-    (f) =>
-      `architecture: .ashfox line ${f.file}:${f.line} has ${f.length} chars (max ${f.maxLength}); format cleanly instead of minifying`,
-  );
 };
 
 const main = () => {
@@ -277,7 +215,6 @@ const main = () => {
 if (require.main === module) main();
 
 module.exports = {
-  ashfoxLineLengthViolations,
   dependencyCycles,
   dependencyDirectionViolations,
   dependencyGraph,

@@ -1,6 +1,5 @@
 # Codebase map
 
-
 Ashfox assets are authored as native `.ashfox` files. They compile independently,
 including their explicit relative imports and virtual `std/...` imports backed by
 `packages/library/std/*`. An optional `.ashfoxworkspace` supplies repository-wide selection,
@@ -14,7 +13,7 @@ when compiling world sidecars. A workspace source at the same logical path repla
 source. Each entry collects schema-bound exports from its own dependencies. Two files in that
 closure cannot export the same ID for the same schema.
 
-Standard models and structures live under `library/std/asset/`. Import a model such as
+Standard models and structures live under `packages/library/std/asset/`. Import a model such as
 `std/asset/notice_board` directly for a world scatter or a structure palette, including
 interior mounts. A standard asset module can also import a model or structure as `item`
 and declare `export design board : asset_ref { source = item; }`. Importing that module
@@ -49,40 +48,28 @@ authority.
 
 ## Repository layout
 
-| Location                                                                            | Responsibility                                                                                                                                                                                                                                                                                                              |
-| ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/cli`                                                                          | Standalone command-line product (`commands/registry.ts` closed `CLI_COMMANDS` across `init \| doctor \| check \| render \| build \| dev \| library \| docs`, thin `main.ts`, `workerEntry.ts`, `diagnostics.ts`, `observe/`, `dev/`, `packages/library/`, `docs/`, `onboarding/`); `tests/` owns CLI integration scenarios. |
-| `apps/site`                                                                         | Public documentation, landing (`hero-canvas.js` ambient terrain backdrop, `landing.js`), and Asset Studio (`studio/`) read-only example previews.                                                                                                                                                                           |
-| `packages/engine-core`                                                              | Host-independent source contracts, compilation, animation/VFX simulation, hooks validation, commands, and asset export.                                                                                                                                                                                                     |
-| `packages/asset-build`                                                              | Bundle assembly, delivery strategy registry (`bundle/delivery/`), pack builders (`packs/`), and explicit Node I/O adapters (`node/`).                                                                                                                                                                                       |
-| `packages/audio-core`, `packages/render-core`                                       | Shared true-stereo DSP audio synthesis and Three.js observation rendering.                                                                                                                                                                                                                                                  |
-| `packages/internal-contracts`                                                       | Closed shared contract guards and schema version authorities.                                                                                                                                                                                                                                                               |
-| `scripts/{public,skill,showcase,release,quality,docs}`                              | Repository build, publication, evidence, doctest, and verification automation.                                                                                                                                                                                                                                              |
-| `packages/library/`, `docs/showcase/`, `apps/site/assets/`, `docs/`, `docs/skills/` | Embedded standard library (`packages/library/std/*`), deduplicated `docs/showcase/` workspace, published media, documentation sources, and agent skill sources.                                                                                                                                                             |
+| Location | Responsibility |
+| --- | --- |
+| [CLI](../../apps/cli/src/commands/registry.ts) | Command registration and help. The [CLI guide](../guides/cli.md) describes usage. |
+| [Site](../../apps/site/src/) | Localized documentation, the [landing page](../../apps/site/src/landing.js) and [Asset Studio](../../apps/site/src/studio/) previews. |
+| [Engine core](../../packages/engine-core/README.md) | Source contracts, compilation, simulation, validation and export. |
+| [Asset build](../../packages/asset-build/src/) | Bundle assembly, delivery, packs and Node I/O. |
+| [Audio core](../../packages/audio-core/src/) | Sound synthesis. |
+| [Render core](../../packages/render-core/src/) | Three.js rendering and capture. |
+| [Internal contracts](../../packages/internal-contracts/src/) | Shared contract guards and schema versions. |
+| [Scripts](../../scripts/) | Build, publication and verification. [Landing scripts](../../scripts/landing/) compile [showcase sources](../showcase/) for the site. |
 
-Local review applications are not release automation. Their npm commands route to
-one owning workspace; the former `scripts/audio` and `scripts/items` paths have
-no forwarding modules. The former flat build/showcase script paths and `examples/`
-are removed. `node_modules/` is the npm development dependency cache, not authored
-source or a CLI distribution payload. The released CLI is a bundled standalone CJS
-file with embedded standard library (`ASHFOX_STD_LIBRARY`) and documentation
-(`ASHFOX_DOCS`) payloads. Generated `dist/`, coverage, and local `.ashfox/` state
-are ignored; existing user-authored local workspace state is not erased during
-source reorganization.
+The CLI bundles the [standard library](../../packages/library/std/) and
+[public documentation](../public.json) into a standalone CommonJS file.
 
-Within `asset-build`, `bundle/` owns snapshot contracts, assembly, and the closed
-`PRODUCT_DELIVERY_REGISTRY` (`bundle/delivery/{contract,model,sprite,sound,structure,vfx,registry}.ts`)
-with unified GLB budget evaluation (`evaluateGlbBudget`); `packs/` owns target
-dispatch and `game/`/`minecraft/` delivery; `shared/` owns deterministic hash/path
-primitives; and `node/` owns filesystem, worker pool/task execution (`worldShared.ts`, `worldChunkPool.ts` SharedArrayBuffer chunk pool), Vorbis encoding, stdlib loading, configuration, and publication. Bundle, packs, and shared code
-cannot import Node adapters. The public package entry remains `src/index.ts`; moved
-implementation paths have no compatibility aliases.
+In asset-build, [bundle delivery](../../packages/asset-build/src/bundle/delivery/)
+selects the product builder. [Packs](../../packages/asset-build/src/packs/) assemble
+game and Minecraft deliveries. Only [Node adapters](../../packages/asset-build/src/node/)
+handle filesystem access, workers and publication. Bundle, packs and shared code
+cannot import Node adapters.
 
-Within the engine, `project/container/` only reads and writes portable workspace
-bytes. `commands/workspace/open.ts` compiles and validates the selected entry into
-a transient session; `commands/workspace/apply.ts` applies changes. Container
-readers cannot import the compiler, validators, or commands. The former
-`projectFile/` owner is removed rather than retained as a parallel entry point.
+The engine’s [workspace entrypoint](../../packages/engine-core/src/commands/workspace/open.ts)
+compiles the selected entry and validates its document before returning a session.
 
 ## Canonical build path
 
@@ -118,8 +105,7 @@ import edges. Its build key adds the grammar and compiler fingerprint. The produ
 hash identifies the compiled asset. The directory source hash also accounts for
 directory configuration, including export settings.
 
-Removing package pins changes workspace and closure digests. Disk cache v5 drops
-the package-interface and model-workspace records. Model deliveries reuse cached
+Model deliveries reuse cached
 entry artifacts across unrelated edits and bind lineage to the current workspace
 hash and directory revision during bundle assembly.
 
