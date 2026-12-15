@@ -90,11 +90,14 @@ export const cornerReachMask = (
   seedIdx: number,
   smoothRivers: boolean,
 ): number => {
-  if (!cells[seedIdx]!.wet) return 1 << seedIdx;
+  const seed = cells[seedIdx]!;
+  if (!seed.wet) return 1 << seedIdx;
+  // Four level wet cells are connected by the perimeter alone.
+  if (cells.every((cell) => cell.wet && cell.waterLevel === seed.waterLevel)) return 0b1111;
   const owner = [0, 1, 2, 3];
   const mask = [1, 2, 4, 8];
   const minW = cells.map((c) => c.waterLevel);
-  const maxW = cells.map((c) => c.waterLevel);
+  const maxW = minW.slice();
   for (const [ia, ib] of sortedReachEdges(cells, smoothRivers)) {
     const [ra, rb] = [owner[ia]!, owner[ib]!];
     if (ra === rb) continue;

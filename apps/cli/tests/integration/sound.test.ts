@@ -42,6 +42,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { build } from './support/build';
 import { spawnSync } from 'node:child_process';
 import {
   readSnapshot,
@@ -59,9 +60,8 @@ import { sealObservation } from '../../src/observe/prepare';
 import { prepareWorker } from '../../src/observe/worker';
 const root = path.resolve(__dirname, '../../../..');
 const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-sound-dsl-'));
-const cli = path.join(root, 'apps/cli/dist/ashfox.cjs');
 const run = (...args: string[]) =>
-  spawnSync(process.execPath, [cli, ...args], {
+  spawnSync(process.execPath, [path.join(root, 'apps/cli/dist/ashfox.cjs'), ...args], {
     encoding: 'utf8',
     timeout: 120000,
   });
@@ -153,7 +153,7 @@ const assertJavaOneshotAccepted = async (pack: JavaResourcePack) => {
   assert.equal(files.filter((file) => file.path.endsWith('.ogg')).length, 2);
 };
 
-const assertSoundCacheRecovery = (dir: string, assertParity: () => void): void => {
+const assertSoundCacheRecovery = async (dir: string, assertParity: () => Promise<void>) => {
   const cache = path.join(dir, '.ashfox-cache');
   const entries = fs.readdirSync(cache).map((name) => path.join(cache, name));
   const prep = entries
@@ -184,7 +184,7 @@ const assertSoundCacheRecovery = (dir: string, assertParity: () => void): void =
       fs.writeFileSync(prep, JSON.stringify({ ...prepared, hooksJson, hooksHash }));
       const inode = fs.statSync(binary).ino;
       if (evict) fs.rmSync(binary);
-      assertParity();
+      await assertParity();
       assert.equal(fs.readFileSync(prep, 'utf8'), clean);
       assert.deepEqual(fs.readFileSync(binary), compiled);
       if (!evict) assert.equal(fs.statSync(binary).ino, inode, 'WAV cache must remain warm');
@@ -192,7 +192,7 @@ const assertSoundCacheRecovery = (dir: string, assertParity: () => void): void =
   }
 };
 
-const assertSoundColdWarmParity = (): void => {
+const assertSoundColdWarmParity = async () => {
   const dir = path.join(temp, 'sound_hooks_parity');
   fs.mkdirSync(path.join(dir, 'assets/module'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'assets/sounds'), { recursive: true });
@@ -220,17 +220,19 @@ const assertSoundColdWarmParity = (): void => {
   });
   const cold = success('build', wsPath, '--json').result;
   const coldFiles = readArtifacts(cold.exports[0].directory);
-  const assertParity = () => {
+  const assertParity = async (built = false) => {
     fs.rmSync(path.join(dir, 'dist'), { recursive: true, force: true });
-    const warm = success('build', wsPath, '--json').result;
-    const warmFiles = readArtifacts(warm.exports[0].directory);
+    const warm = built
+      ? success('build', wsPath, '--json').result
+      : await build(wsPath, new AbortController().signal);
     assert.equal(warm.bundleHash, cold.bundleHash);
-    assert.equal(Buffer.compare(warmFiles.baseWav, coldFiles.baseWav), 0);
-    assert.equal(Buffer.compare(warmFiles.altWav, coldFiles.altWav), 0);
-    assert.equal(Buffer.compare(warmFiles.hooks, coldFiles.hooks), 0);
+    assert.deepEqual(readArtifacts(warm.exports[0].directory), coldFiles);
   };
-  assertParity();
-  assertSoundCacheRecovery(dir, assertParity);
+  await assertParity(true);
+  // Seed the recovery matrix with the same compiler that will repair the entries.
+  fs.rmSync(path.join(dir, '.ashfox-cache'), { recursive: true });
+  await assertParity();
+  await assertSoundCacheRecovery(dir, assertParity);
 };
 
 const main = async () => {
@@ -486,10 +488,8 @@ sound budget {
   const rejected = run('check', input, '--json');
   assert.notEqual(rejected.status, 0);
   assert.match(rejected.stdout, /legacy-syntax|removed/);
-  assertSoundColdWarmParity();
-  console.log(
-    'Sound DSL: loop WAV, closed metadata, codec/target rejection, stale snapshot, joined cancellation and aggregate budgets pass',
-  );
+  await assertSoundColdWarmParity();
+  console.log('Sound DSL tests passed');
 };
 main()
   .catch((error) => {

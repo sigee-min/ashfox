@@ -162,38 +162,23 @@ const insertHash = (data: Uint8Array, pos: number, head: Int32Array, prev: Int32
   head[h] = pos;
 };
 
-const matchLengthAt = (data: Uint8Array, left: number, right: number, maxLen: number): number => {
+const matchLengthAt = (
+  data: Uint8Array,
+  words: DataView,
+  left: number,
+  right: number,
+  maxLen: number,
+): number => {
   let len = 0;
-  const limit4 = maxLen - 3;
-  while (
-    len < limit4 &&
-    data[left + len] === data[right + len] &&
-    data[left + len + 1] === data[right + len + 1] &&
-    data[left + len + 2] === data[right + len + 2] &&
-    data[left + len + 3] === data[right + len + 3]
-  ) {
+  while (len + 4 <= maxLen && words.getUint32(left + len) === words.getUint32(right + len))
     len += 4;
-  }
   while (len < maxLen && data[left + len] === data[right + len]) len += 1;
   return len;
 };
 
-const tryCandidateMatch = (
-  data: Uint8Array,
-  cand: number,
-  pos: number,
-  maxLen: number,
-  bestLen: number,
-): number => {
-  if (cand >= pos || data[cand] !== data[pos] || data[cand + bestLen] !== data[pos + bestLen]) {
-    return 0;
-  }
-  const len = matchLengthAt(data, cand, pos, maxLen);
-  return len > bestLen ? len : 0;
-};
-
 const findBestMatch = (
   data: Uint8Array,
+  words: DataView,
   pos: number,
   head: Int32Array,
   prev: Int32Array,
@@ -206,12 +191,14 @@ const findBestMatch = (
   for (let steps = 0; steps < chainLimit && cand >= 0; steps += 1) {
     const dist = pos - cand;
     if (dist > WINDOW_SIZE) break;
-    const len = tryCandidateMatch(data, cand, pos, maxLen, bestLen);
-    if (len > 0) {
-      bestLen = len;
-      bestDist = dist;
+    if (data[cand + bestLen] === data[pos + bestLen] && data[cand] === data[pos]) {
+      const len = matchLengthAt(data, words, cand, pos, maxLen);
+      if (len > bestLen) {
+        bestLen = len;
+        bestDist = dist;
+      }
+      if (bestLen === maxLen) break;
     }
-    if (bestLen === maxLen) break;
     cand = prev[cand & WINDOW_MASK]!;
   }
   return bestLen >= MIN_MATCH ? (bestLen << 16) | bestDist : 0;
@@ -224,7 +211,8 @@ interface LzTokenBuf extends TokenArrays {
 const collectLzTokens = (data: Uint8Array): LzTokenBuf => {
   const { head, prev } = deflateScratch;
   head.fill(-1);
-  prev.fill(-1);
+  // Every reachable link is written by insertHash after the head reset.
+  const words = new DataView(data.buffer, data.byteOffset, data.byteLength);
   let arrays = retainedTokenArrays();
   const chainLimit = data.length > 131_072 ? 12 : MAX_CHAIN;
   const skipLazy = data.length > 65_536;
@@ -233,7 +221,7 @@ const collectLzTokens = (data: Uint8Array): LzTokenBuf => {
   while (pos < data.length) {
     if (count === arrays.syms.length) arrays = growTokenArrays(arrays);
     const { syms, lens, dists } = arrays;
-    const packed = findBestMatch(data, pos, head, prev, chainLimit);
+    const packed = findBestMatch(data, words, pos, head, prev, chainLimit);
     const matchLen = packed >>> 16;
     insertHash(data, pos, head, prev);
     if (matchLen < MIN_MATCH) {
@@ -242,7 +230,7 @@ const collectLzTokens = (data: Uint8Array): LzTokenBuf => {
       continue;
     }
     if (!skipLazy && matchLen < 32 && pos + 1 + MIN_MATCH <= data.length) {
-      const nextPacked = findBestMatch(data, pos + 1, head, prev, chainLimit);
+      const nextPacked = findBestMatch(data, words, pos + 1, head, prev, chainLimit);
       if (nextPacked >>> 16 > matchLen) {
         syms[count] = data[pos++]!;
         lens[count++] = 0;

@@ -1,3 +1,4 @@
+import { withNodeBytes, withSha256Hashers } from '../export/hashguard';
 import { registerTest } from '../support/pending';
 import { STD_LOOK_LIBRARY } from '../support/look';
 import {
@@ -307,10 +308,12 @@ const verifyShowcaseBitExact = async (): Promise<void> => {
   const { cfg, files } = fullBench
     ? loadShowcaseWorkspaceCached()
     : loadSlicedShowcaseWorkspace(BIT_EXACT_SLICE_TARGETS);
-  const uncached = compileDirectoryWithMode(cfg, files, evaluateStructureQuality, false, STD_LIBS);
+  const uncached = withSha256Hashers(null, null, () =>
+    compileDirectoryWithMode(cfg, files, evaluateStructureQuality, false, STD_LIBS),
+  );
   const cached = fullBench
     ? compileShowcaseFullBenchOnly()
-    : sliceShowcaseWorkspaceCached(BIT_EXACT_SLICE_TARGETS);
+    : withNodeBytes(() => sliceShowcaseWorkspaceCached(BIT_EXACT_SLICE_TARGETS));
   assert.equal(uncached.ok, true, 'showcase uncached ok');
   assert.equal(cached.ok, true, 'showcase cached ok');
   if (!uncached.ok || !cached.ok) return;
@@ -476,13 +479,13 @@ const runBenchmarks = (): void => {
 
 const main = async (): Promise<void> => {
   verifyPublicationBoundary();
-  verifyCompleteCacheChecks();
+  withNodeBytes(verifyCompleteCacheChecks);
   verifyAtlasSliceBoundary();
-  withMode('test', verifyPackedAtlasCache);
+  withNodeBytes(() => withMode('test', verifyPackedAtlasCache));
   await waitForMeshoptEncoder();
   await verifyShowcaseBitExact();
-  verifyEvalCacheIsolation();
-  verifyTileCacheIsolation();
+  withNodeBytes(verifyEvalCacheIsolation);
+  withNodeBytes(verifyTileCacheIsolation);
   runBenchmarks();
   console.log('ashfox perfcache tests ok');
 };

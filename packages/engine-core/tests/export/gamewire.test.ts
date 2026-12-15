@@ -451,19 +451,8 @@ const testManifestParity = async (): Promise<void> => {
     /Unsupported native member/,
   );
   const tools = nativeTools();
-  checkNativeWire(tools, gd, cs, cases, ambienceManifestCases);
+  checkNativeWire(tools, gd, cs, cases, ambienceManifestCases, { gdMutant, csMutant, unsafe });
   checkNativeWetBinding(tools);
-  // CI requires the real engines. Prove a native-only mutation is rejected at the numeric boundary.
-  if (process.env.CI !== undefined) {
-    assert.throws(
-      () => checkNativeWire(tools, gdMutant, cs, [unsafe]),
-      /godot4?: structure unsafe dimension/,
-    );
-    assert.throws(
-      () => checkNativeWire(tools, gd, csMutant, [unsafe]),
-      /dotnet: structure unsafe dimension/,
-    );
-  }
 };
 
 testManifestRoundtrip();

@@ -25,7 +25,7 @@ import {
 } from './sealvillages';
 import {
   RIVER_PROBE_WORLD,
-  MODERN_CITY_SRC,
+  modernCitySource,
   PERF_VILLAGE_SIZES,
   PLAYABLE_WORLD,
   VILLAGE_SRC,
@@ -91,7 +91,7 @@ const groups = {
   ],
   settlement: [
     inline('perf_village', 'perf_village', VILLAGE_SRC, PERF_VILLAGE_SIZES),
-    inline('urban_phase2_probe', 'urban_phase2_probe', MODERN_CITY_SRC),
+    inline('urban_phase2_probe', 'urban_phase2_probe', modernCitySource(96)),
     inline(
       'village_alias_probe',
       'explicit_auto_collision',

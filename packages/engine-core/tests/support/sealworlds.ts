@@ -239,11 +239,11 @@ world eldermere {
   }
 }`;
 
-export const MODERN_CITY_SRC = `ashfox 1
+export const modernCitySource = (chunkSize: number) => `ashfox 1
 world urban_phase2_probe {
 ${VILLAGE_TREE_IMPORTS}
   import "../structures/timber_house.ashfox" as timber_house;
-  terrain { size = 384u; chunk_size = 96u; sea_level = 0; seed = 88; hydrology { rivers = 1; lakes = false; } }
+  terrain { size = ${4 * chunkSize}u; chunk_size = ${chunkSize}u; sea_level = 0; seed = 88; hydrology { rivers = 1; lakes = false; } }
   region plain { landform = continent; at = (0, 0); radius = 180; elevation = 48; climate = temperate; blend = 28; }
   settlement downtown {
     at = (-48, 4);

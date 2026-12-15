@@ -10,6 +10,20 @@ import { buildWaterGrid, cellSampleAt } from '../../src/export/targets/gltf/worl
 import { parseWorldSource } from '../../src/project/world';
 import { compileWithStdLook } from '../support/look';
 
+import { cornerReachMask } from '../../src/export/targets/gltf/world/worldWaterFlow';
+
+const wet = { height: -1, waterLevel: 0, wet: true, isRiver: true, fx: 0, fz: 0 };
+for (const smooth of [false, true]) {
+  const dry = { ...wet, wet: false, height: 1 };
+  const edge = [wet, wet, wet, dry];
+  for (const seed of [0, 1, 2, 3]) {
+    assert.equal(cornerReachMask([wet, wet, wet, wet], seed, smooth), 15);
+    assert.equal(cornerReachMask(edge, seed, smooth), seed === 3 ? 8 : 7);
+  }
+  const slope = [wet, wet, wet, { ...wet, waterLevel: 0.25 }];
+  assert.equal(cornerReachMask(slope, 3, smooth), smooth ? 15 : 8);
+}
+
 type Point = readonly [number, number, number];
 
 const CHUNK = 64;

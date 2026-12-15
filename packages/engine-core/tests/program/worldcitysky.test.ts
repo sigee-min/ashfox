@@ -1,4 +1,6 @@
-import { compileFurnishedRoom } from '../support/camera';
+import { registerTest } from '../support/pending';
+import { roomSeries } from '../support/roomseries';
+import { withNodeBytes } from '../export/hashguard';
 import { testStructureCatalog } from '../support/look';
 import { records } from '../support/atlas';
 import assert from 'node:assert/strict';
@@ -106,13 +108,14 @@ const checkDistricts = (): void => {
   }
 };
 
-const run = async (): Promise<void> => {
-  checkDistricts();
+const compileSkyline = async () => {
   // 1. All 5 modular skyline structures compile deterministically & pass Khronos glTF.
+  const first = roomSeries();
+  const second = roomSeries();
   const compiledByName = new Map<
     string,
     {
-      readonly product: ReturnType<typeof compileFurnishedRoom>;
+      readonly product: ReturnType<typeof first>;
       readonly role: string | undefined;
     }
   >();
@@ -120,9 +123,9 @@ const run = async (): Promise<void> => {
     const file = `${name}.ashfox`;
     const src = skylineSource(name);
     const ast = parseStructureSource(src, file);
-    const a = compileFurnishedRoom(name, src);
-    const b = compileFurnishedRoom(name, src);
-    const glbA = buildStructureGlbBytes(a);
+    const a = first(src);
+    const b = second(src);
+    const glbA = withNodeBytes(() => buildStructureGlbBytes(a));
     const glbB = buildStructureGlbBytes(b);
     assert.deepEqual(glbA, glbB, `${name} GLB must be byte-deterministic`);
     assert.ok(a.grid.rooms.length >= 2, `${name} must declare multi-floor rooms`);
@@ -139,6 +142,9 @@ const run = async (): Promise<void> => {
   assert.ok(h('suites') > h('kiosk'), 'midrise > corner cafe');
   assert.ok(h('suites') > h('deli'), 'midrise > alley shophouse');
 
+  return compiledByName;
+};
+const checkZoning = () => {
   // 2. Mixed skyline zoning & role profiles for modern_urban vs medieval_town.
   const flatEnv = {
     size: 256,
@@ -198,7 +204,8 @@ const run = async (): Promise<void> => {
   );
   // Medieval baseline remains unchanged.
   assert.equal(siteProfile(testStructureCatalog.building(['hall']), 'medieval_town').plaza_rank, 2);
-
+};
+const checkWindowTones = () => {
   // 3. Deterministic mixed night window occupancy (~35% unlit + cool/warm/cyan).
   const counts: Record<string, number> = { unlit: 0, cool: 0, warm: 0, cyan: 0 };
   for (let x = 0; x < 30; x += 3) {
@@ -226,7 +233,8 @@ const run = async (): Promise<void> => {
   assert.ok(matCyan.emissiveFactor![2] > 0.7 && matCyan.emissiveFactor![1] > 0.6, 'cyan glows');
   assert.deepEqual(matUnlit.emissiveFactor, [0, 0, 0]);
   assert.equal(matUnlit.extras, undefined, 'unlit windows have no night glow');
-
+};
+const urbanProbe = (compiledByName: Awaited<ReturnType<typeof compileSkyline>>) => {
   // End-to-end modern_urban chunk GLB emits multi-tone window materials and validates cleanly.
   const urbanWorldSrc = `ashfox 1
 world modern_skyline_probe {
@@ -273,8 +281,17 @@ ${VILLAGE_TREE_IMPORTS}
   assert.equal(hydrated.worldState.atmosphereProfile, 'modern_urban');
   assert.equal(hydrated.worldState.maxPointLights, 24);
 
+  return { hydrated, urbanWorldSrc };
+};
+type Probe = ReturnType<typeof urbanProbe>;
+
+const checkChunks = async ({ hydrated }: Probe) => {
+  const settings = { blocks: { tilePx: 16 } } as const;
   const texMap = new Map(
-    buildWorldTerrainTextures({ records }).map((t) => [t.path.replace(/^chunks\//, ''), t.bytes]),
+    buildWorldTerrainTextures({ records }, settings).map((t) => [
+      t.path.replace(/^chunks\//, ''),
+      t.bytes,
+    ]),
   );
   const windowMatNames: string[] = [];
   for (const [cx, cz, ox, oz] of [
@@ -292,6 +309,7 @@ ${VILLAGE_TREE_IMPORTS}
       hydrated.heightfield.heightMin,
       hydrated.heightfield.heightMax,
       [],
+      settings,
     );
     const chunkReport = await gltfValidator.validateBytes(chunk.glbBytes, {
       externalResourceFunction: async (uri: string) => {
@@ -310,7 +328,8 @@ ${VILLAGE_TREE_IMPORTS}
     windowMatNames.some((n) => /_(cool|warm|cyan|unlit)$/.test(n)),
     `expected modern multi-tone window materials, got ${windowMatNames.join(', ')}`,
   );
-
+};
+const checkOccupancy = ({ hydrated }: Probe) => {
   // Verify emitted fine LOD0 and coarse LOD1 geometry share identical tone/occupancy even under
   // fractional placement coordinates and fractional pad elevation (zero amber fallback).
   const fracSettlement = hydrated.settlements[0]!;
@@ -343,11 +362,12 @@ ${VILLAGE_TREE_IMPORTS}
   const [fineActive, coarseActive] = [activeTones(fineTones), activeTones(coarseTones)];
   assert.ok(fineActive.length >= 2);
   assert.deepEqual(fineActive, coarseActive);
-
+};
+const checkAtmosphere = ({ hydrated, urbanWorldSrc }: Probe) => {
   // 4. Urban perspective & bloom: noon anchor haze comes from the selected preset, not the profile.
   const ruralWorldSrc = urbanWorldSrc.replace('modern_daylight', 'sunlit_voxel');
   const ruralLook = testWorldLook(parseWorldSource(ruralWorldSrc));
-  const nonUrbanStages = deriveTimeStages(compiledWorld.look, false);
+  const nonUrbanStages = deriveTimeStages(hydrated.look, false);
   const urbanStages = hydrated.worldState.timeStages;
   const nonUrbanNight = nonUrbanStages.find((s) => s.stage === 'night')!;
   const urbanNight = urbanStages.find((s) => s.stage === 'night')!;
@@ -378,15 +398,16 @@ ${VILLAGE_TREE_IMPORTS}
     urbanAerialNoon.aerialMidMeters < ruralAerial.aerialMidMeters,
     'urban noon softens coarse LOD',
   );
-
+};
+const checkLights = ({ hydrated }: Probe) => {
   // Verify compileLivingWorldState directly on a modern settlement with urban props.
   const { worldState: state } = compileLivingWorldState(
-    compiledWorld.look,
+    hydrated.look,
     testWorldAmbient('city.ashfox'),
     testWorldAmbience('city.ashfox'),
     {
-      fixtures: compiledWorld.fixtures,
-      heightfield: compiledWorld.heightfield,
+      fixtures: hydrated.fixtures,
+      heightfield: hydrated.heightfield,
       settlements: hydrated.settlements,
       bridges: [],
     },
@@ -420,17 +441,20 @@ ${VILLAGE_TREE_IMPORTS}
   const vendPoi = state.nightLights.find((l) => l.id === 'light_poi_corner_vending');
   assert.ok(neonPoi && ['#2ef2ff', '#ff4fd8', '#ffae33'].includes(neonPoi.color));
   assert.ok(vendPoi && vendPoi.flicker === 0);
-
+};
+const run = async () => {
+  checkDistricts();
+  const skyline = await compileSkyline();
+  checkZoning();
+  checkWindowTones();
+  const probe = urbanProbe(skyline);
+  await checkChunks(probe);
+  checkOccupancy(probe);
+  checkAtmosphere(probe);
+  checkLights(probe);
   console.log(
     'worldcitysky: 5 modern structures, stepped skyline, mixed windows, neon lights, haze ok',
   );
 };
 
-const pending = run();
-(
-  globalThis as typeof globalThis & { __ashfoxEngineTestPromises?: Promise<unknown>[] }
-).__ashfoxEngineTestPromises?.push(pending);
-pending.catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+registerTest(run());
