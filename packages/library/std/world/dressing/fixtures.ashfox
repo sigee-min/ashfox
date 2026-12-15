@@ -15,6 +15,12 @@ module fixtures {
     stop = { groups = [notices]; activity = read_notices; dwell = 10; sides = [front]; }; }
   export design VillageLanternFixture : world_fixture { asset = village_lantern; pole = emitter; role = lantern; half = (0.32, 0.58);
     light = { colors = [#ffd28a]; radius = 15; intensity = 52; height = 3.1; reach = 0.375; fixture = street_lamp; shadow = true; }; }
+  export design LanternFixture : world_fixture { asset = lantern; role = accent; half = (0.25, 0.25); glow = true; }
+  export design BrazierFixture : world_fixture { asset = brazier; role = accent; half = (0.5, 0.5); glow = true; }
+  export design SiegeBrazierFixture : world_fixture { asset = siege_brazier; role = accent; half = (0.75, 0.75); glow = true; }
+  export design TorchFixture : world_fixture { asset = torch; role = accent; half = (0.2, 0.2); glow = true; }
+  export design FireplaceFixture : world_fixture { asset = fireplace; role = accent; half = (1, 0.5); glow = true; }
+  export design WatchBeaconFixture : world_fixture { asset = watch_beacon; role = accent; half = (0.5, 0.5); glow = true; }
   export design WallLanternFixture : world_fixture { asset = wall_lantern; role = yard_lamp; half = (0.25, 0.25); mount = (1.5, 2.25);
     light = { colors = [#ffd28a]; radius = 11; intensity = 38; height = 1.875; reach = 0.0625; fixture = door_lantern; shadow = true; }; }
   export design TownSignpostFixture : world_fixture { asset = town_signpost; role = signpost; half = (0.75, 0.2); }
