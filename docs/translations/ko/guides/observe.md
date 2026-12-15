@@ -24,7 +24,7 @@ CLI를 통합 에셋 컴파일러·렌더러로 사용하세요. `.ashfox` 원�
 
 상대 import가 포함된 메모리 소스를 파이프할 때는 `{ "name": "main.ashfox", "source": "...", "files": { ... } }` 형태로 `--input-json`을 전달하세요. 기존 `--output` 경로는 덮어쓰지 않고 거부(`wx`)됩니다.
 
-`--name`이나 JSON으로 지정하는 엔트리 경로에는 `.`을 포함할 수 있습니다. 예를 들어 `models/./main.ashfox`와 `models/main.ashfox`는 같은 엔트리를 가리킵니다. JSON의 `files` 키가 이 엔트리를 가리키면 중복 오류가 발생합니다.
+`--name`이나 JSON으로 지정하는 엔트리 경로에는 `.`을 포함할 수 있습니다. 예를 들어 `models/./main.ashfox`와 `models/main.ashfox`는 같은 엔트리를 가리킵니다. JSON의 `files` 키와 메모리 장비 경로에서도 `.`을 생략할 수 있습니다. `./module/shared.ashfox`와 `module/shared.ashfox`는 같은 파일입니다. 두 키를 함께 지정하거나 엔트리를 `files`에 다시 넣으면 중복 오류가 발생합니다.
 
 입력 경로(`check ""`, `render ""`)나 출력 경로(`--output ""`)에 빈 문자열을 명시하면 stdin을 읽거나 렌더링하기 전에 `observe.arguments` 오류로 거부합니다. 공백을 포함한 경로는 그대로 유지합니다. 입력을 생략하면 파이프로 전달한 stdin을 읽고, `--output`을 생략하면 리다이렉션 또는 파이프된 stdout에 미디어 바이트를 씁니다. stdin 소스에서 `--name ""`는 기본 이름 `main.ashfox`를 유지합니다.
 

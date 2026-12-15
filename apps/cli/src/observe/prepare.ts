@@ -27,6 +27,7 @@ import {
 } from '@ashfox/engine-core';
 import type { Prepared, PrepareOptions, SourceInput, WorldViewPrepared } from './contract';
 import { requireChromeExecutable } from './chrome';
+import { memoryKey } from './read';
 import { traceRender } from './trace';
 import { indexPreviews, resolveValidatedPreviewView } from './viewValidation';
 import { notifyRendererWarmup } from './warmup';
@@ -91,8 +92,8 @@ const addEquipmentMemoryReachable = (
   reachable: Set<string>,
 ): void => {
   for (const target of Object.values(equipment ?? {})) {
-    const memKey = target.replace(/^\.\//, '');
-    if (!Object.prototype.hasOwnProperty.call(files, memKey)) continue;
+    const memKey = memoryKey(target);
+    if (memKey === undefined || !Object.hasOwn(files, memKey)) continue;
     if (!isSafeMemoryPath(memKey)) throw new BuildFailure('observe.path', memKey, 2);
     for (const key of traceMemoryStandalone(memory, memKey).visited) reachable.add(key);
   }
@@ -105,12 +106,8 @@ const sealMemorySnapshot = (input: SourceInput): Snapshot => {
   }
   const name = path.posix.normalize(requestedName);
   const files = input.files ?? {};
-  for (const key of Object.keys(files)) {
-    if (key.includes('..') || key.includes('\\') || path.isAbsolute(key))
-      throw new BuildFailure('observe.path', key, 2);
-    if (path.posix.normalize(key) === name)
-      throw new BuildFailure('observe.source', 'Entry is duplicated in files', 2);
-  }
+  if (Object.hasOwn(files, name))
+    throw new BuildFailure('observe.source', 'Entry is duplicated in files', 2);
   const memory = { ...files, [name]: input.source! };
   const { snapshot, visited } = traceMemoryStandalone(memory, name);
   const reachable = new Set(visited);

@@ -12,8 +12,7 @@ import { assertObservationActive } from './cancellation';
 import type { SourceInput } from './contract';
 import { collectMemoryDependencies, prepare, sealObservation } from './prepare';
 import { prepareWorker } from './worker';
-
-const normalizeMemKey = (target: string): string => target.replace(/^\.\//, '');
+import { memoryKey } from './read';
 
 /** Merges `--input-json` `equipment` and CLI `--equip` bindings, rejecting duplicate slots. */
 export const mergeEquipmentSpecs = (
@@ -133,8 +132,8 @@ const resolveSingleEquipment = async (
   executable: string,
   signal: AbortSignal,
 ): Promise<ModelEquipmentInput> => {
-  const memKey = normalizeMemKey(target);
-  if (input.files && Object.prototype.hasOwnProperty.call(input.files, memKey)) {
+  const memKey = memoryKey(target);
+  if (input.files && memKey !== undefined && Object.hasOwn(input.files, memKey)) {
     return compileEquipmentMemory(memKey, input.files, executable, signal);
   }
   if (target.endsWith('.glb') || target.endsWith('.ashfox')) {

@@ -39,7 +39,7 @@ cat graph.json | npx --no-install ashfox check --input-json
 
 When piping memory sources with relative imports, send `--input-json` with `{ "name": "main.ashfox", "source": "...", "files": { ... } }`. Existing `--output` paths are rejected (`wx`), never overwritten.
 
-The entry name in `--name` or JSON may include `.` segments. For example, `models/./main.ashfox` and `models/main.ashfox` identify the same entry. A JSON `files` key that names this entry is rejected as a duplicate.
+The entry name in `--name` or JSON may include `.` segments. For example, `models/./main.ashfox` and `models/main.ashfox` identify the same entry. The same rule applies to JSON `files` keys and in-memory equipment paths. For example, `./module/shared.ashfox` and `module/shared.ashfox` refer to one file. Supplying both keys or repeating the entry in `files` is an error.
 
 An explicitly empty input path (`check ""` or `render ""`) or output path (`--output ""`) is rejected with `observe.arguments` before reading stdin or rendering. Paths containing spaces are preserved. Omitting the input still reads piped stdin, and omitting `--output` still writes media bytes to redirected or piped stdout. For stdin sources, `--name ""` retains the default `main.ashfox` name.
 
