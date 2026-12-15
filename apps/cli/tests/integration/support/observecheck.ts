@@ -2,38 +2,54 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { mock } from 'node:test';
-import { runCheckCommand } from '../../../src/commands/check';
+import { dispatchCliCommand } from '../../../src/commands/registry';
 import { handleCliFailure } from '../../../src/diagnostics';
 
 const cli = path.join(__dirname, '../../../dist/ashfox.cjs');
-export const checkOutput = async (
+export const commandOutput = async (
   args: readonly string[],
-  stdin: string | Buffer,
-  status = 0,
+  stdin: string | Buffer = '',
   env = process.env,
-): Promise<Buffer> => {
+  cwd = process.cwd(),
+) => {
+  const previousCwd = process.cwd();
   const previous = process.env;
-  const command = ['check', ...args];
+  const command = args[0]!;
   const exit = process.exitCode;
   const input = mock.getter(process, 'stdin', () => Readable.from([Buffer.from(stdin)]));
   const out = mock.method(process.stdout, 'write', () => true);
   const err = mock.method(process.stderr, 'write', () => true);
   try {
+    process.chdir(cwd);
     process.env = env;
     process.exitCode = 0;
-    await runCheckCommand(command, cli, new AbortController().signal).catch((error) =>
-      handleCliFailure('check', command, error),
-    );
-    assert.equal(process.exitCode, status, args.join(' '));
+    await dispatchCliCommand({
+      command,
+      args,
+      executable: cli,
+      signal: new AbortController().signal,
+    }).catch((error) => handleCliFailure(command, args, error));
     assert.equal(out.mock.callCount(), 1);
-    return Buffer.from(String(out.mock.calls[0]!.arguments[0]));
+    return { status: process.exitCode, stdout: String(out.mock.calls[0]!.arguments[0]) };
   } finally {
     err.mock.restore();
     out.mock.restore();
     input.mock.restore();
     process.env = previous;
     process.exitCode = exit;
+    process.chdir(previousCwd);
   }
+};
+
+export const checkOutput = async (
+  args: readonly string[],
+  stdin: string | Buffer,
+  status = 0,
+  env = process.env,
+): Promise<Buffer> => {
+  const result = await commandOutput(['check', ...args], stdin, env);
+  assert.equal(result.status, status, args.join(' '));
+  return Buffer.from(result.stdout);
 };
 
 export const assertCheckError = async (
