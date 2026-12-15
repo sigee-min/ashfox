@@ -49,21 +49,26 @@ export async function exerciseCamera({ inspector, requests, camera, code, raw, b
   assert.equal(camera.hidden, false);
   const control = (key) =>
     camera.children.find((label) => label.textContent.trim() === key)?.children[0];
+  const input = (key) => camera.children.find((child) => child.ariaLabel === key);
   control('Preview').change('closeup');
-  assert.ok(control('preset').children.some((o) => o.value === 'portrait_subject' && o.selected));
+  assert.equal(input('preset').value, 'portrait_subject');
   control('Preview').change('default');
   control('Camera design').change('closeup');
+  assert.equal(input('preset').value, 'portrait_subject');
+  input('preset').change('harbor_portrait');
   control('focus').change('subject');
   control('quality').change('high');
-  control('look').change('golden_hour');
+  input('look').change('bay_sunset');
+  assert.equal(input('preset').value, 'harbor_portrait');
+  assert.equal(input('look').value, 'bay_sunset');
   raw.click();
   const edited = code.textContent;
   assert.ok(edited.includes(design));
   assert.match(
     edited,
-    /preview \{ camera \{ preset = portrait_subject; fov = 54;\s+focus = subject;/,
+    /preview \{ camera \{ preset = harbor_portrait; fov = 54;\s+focus = subject;/,
   );
-  assert.match(edited, /quality = high;\s+look = golden_hour;/);
+  assert.match(edited, /quality = high;\s+look = bay_sunset;/);
   await button.click();
   assert.equal(writes[0], edited);
   await inspector.render(null);
