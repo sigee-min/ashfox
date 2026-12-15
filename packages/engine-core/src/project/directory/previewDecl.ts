@@ -9,7 +9,7 @@ import {
   type ResolvedCamera,
 } from '../../../../../packages/library/sdk/spec/camera';
 
-import type { AshfoxNamedBlock } from '../program/syntax/blockAst';
+import type { AshfoxNamedBlock, AshfoxExpr } from '../program/syntax/blockAst';
 import { ashfoxScalarExprValue } from '../program/syntax/blockLowering';
 import type { SourceSpan } from '../source/contract';
 import { parseFailureError } from '../source/failure';
@@ -23,6 +23,8 @@ import {
 } from '../../../../../packages/library/sdk/spec/timeStages';
 
 import {
+  exactDecimalParts,
+  type DeclarationExpression,
   readLiteral,
   literalExpression,
   readDeclaration,
@@ -171,19 +173,23 @@ const assertNonempty = (key: string, value: unknown, file: string, span?: Source
 };
 
 /** Model tokens retain exact decimal inputs until the schema accepts them. */
-export class ModelPreview implements RawDeclaredPreview {
+class ModelPreview implements RawDeclaredPreview {
   readonly properties: RawDeclaredPreview['properties'];
   constructor(
     readonly name: string,
-    block: Parameters<typeof readDeclaration>[1],
+    entries: Parameters<typeof readDeclaration>[1]['entries'],
     readonly fieldSpans: Readonly<Record<string, SourceSpan>>,
     readonly camera: CameraOverrides | undefined,
     file: string,
   ) {
-    const result = readDeclaration(modelPreviewSchema, block, {
-      schemas: {},
-      imports: new Set(),
-    });
+    const result = readDeclaration(
+      modelPreviewSchema,
+      { entries, span: fieldSpans['']! },
+      {
+        schemas: {},
+        imports: new Set(),
+      },
+    );
     if (result.diagnostics.length) throw parseFailureError(file, result.diagnostics);
     this.properties = Object.freeze(result.value!);
     for (const [key, value] of Object.entries(this.properties)) {
@@ -204,16 +210,6 @@ const checkPreviewField = (key: string, file: string, span?: SourceSpan) => {
     );
   }
 };
-const assertNewPreviewField = (
-  properties: Readonly<Record<string, unknown>>,
-  key: string,
-  file: string,
-  span: SourceSpan,
-): void => {
-  checkPreviewField(key, file, span);
-  if (Object.hasOwn(properties, key)) failDecl(file, `Duplicate preview field "${key}"`, span);
-};
-
 const validatePreviewValue = (
   key: string,
   val: unknown,
@@ -466,9 +462,13 @@ export const validateSinglePreview = (
 };
 
 const decodePreviewExpr = (
+  properties: Record<string, unknown>,
   entry: Extract<AshfoxNamedBlock['block']['statements'][number], { readonly kind: 'assign' }>,
   file: string,
 ): unknown => {
+  checkPreviewField(entry.path, file, entry.span);
+  if (Object.hasOwn(properties, entry.path))
+    failDecl(file, `Duplicate preview field "${entry.path}"`, entry.span);
   if (entry.value.kind === 'tuple') {
     const nums = entry.value.elements.map((el) => ashfoxScalarExprValue(el));
     if (!nums.every((item) => item.ok && typeof item.value === 'number')) {
@@ -481,15 +481,70 @@ const decodePreviewExpr = (
   return decoded.value;
 };
 
+// Binary64 midpoints are multiples of 2^-1075. A sticky digit preserves
+// rounding and exact boundary comparisons without growing the bigint.
+const boundedDecimal = (text: string) => {
+  if (/[eE]/u.test(text) || !Number.isFinite(Number(text))) return null;
+  const compact = text.replace(/^0+(?=\d)/u, '');
+  const dot = compact.indexOf('.');
+  const end = dot + 1076;
+  return exactDecimalParts(
+    dot < 0 || compact.length <= end
+      ? compact
+      : compact.slice(0, end) + (/[1-9]/u.test(compact.slice(end)) ? '1' : ''),
+  );
+};
+
+const modelLiteral = (key: string, expr: AshfoxExpr, file: string): DeclarationExpression => {
+  const { span } = expr;
+  if (expr.kind === 'tuple') {
+    const elements = expr.elements.map((el) => modelLiteral(key, el, file));
+    return {
+      kind: 'tuple',
+      elements,
+      span: { start: elements[0]!.span.start, end: elements[1]!.span.end },
+    };
+  }
+  if (expr.kind === 'path' || expr.kind === 'string')
+    return {
+      kind: modelPreviewSchema.fields[key]?.type?.kind === 'enum' ? 'path' : 'string',
+      value: expr.value,
+      span,
+    };
+  if (expr.kind !== 'scalar') return expr;
+  const { text } = expr;
+  const negative = text.startsWith('-');
+  const parts = boundedDecimal(negative ? text.slice(1) : text);
+  if (!parts) {
+    if (!Object.hasOwn(modelPreviewSchema.fields, key)) return { kind: 'invalid', span };
+    failDecl(file, 'Expected a finite unitless preview number', span, {
+      actual: text,
+      expected: { type: 'unitless number' },
+    });
+  }
+  return {
+    kind: 'number',
+    ...parts,
+    unit: 'plain',
+    rawUnit: '',
+    span,
+    text,
+    numerator: negative ? -parts.numerator : parts.numerator,
+  };
+};
+
 /** Lowers an `ashfox 1` named `preview` block AST node into a `RawDeclaredPreview`. */
-export const lowerPreviewFromBlock = (stmt: AshfoxNamedBlock, file: string): RawDeclaredPreview => {
+export const lowerPreviewFromBlock = (
+  stmt: AshfoxNamedBlock,
+  file: string,
+  model = false,
+): RawDeclaredPreview => {
   if (stmt.typeRef) {
     failDecl(file, 'Unexpected preview header clause');
   }
   const properties: Record<string, unknown> = {};
-  const fieldSpans: Record<string, SourceSpan> = Object.assign(Object.create(null), {
-    '': stmt.span,
-  });
+  const fieldSpans: Record<string, SourceSpan> = Object.create(null);
+  const entries: Parameters<typeof readDeclaration>[1]['entries'][number][] = [];
   let camera: CameraOverrides | undefined;
   for (const entry of stmt.block.statements) {
     if (entry.kind === 'named-block' && entry.blockKind === 'camera') {
@@ -499,9 +554,19 @@ export const lowerPreviewFromBlock = (stmt: AshfoxNamedBlock, file: string): Raw
     if (entry.kind !== 'assign' || entry.easing !== null) {
       failDecl(file, 'Expected preview field assignment');
     }
-    assertNewPreviewField(properties, entry.path, file, entry.span);
-    properties[entry.path] = decodePreviewExpr(entry, file);
+    if (model)
+      entries.push({
+        key: entry.path,
+        span: entry.span,
+        get value() {
+          return modelLiteral(entry.path, entry.value, file);
+        },
+      });
+    else properties[entry.path] = decodePreviewExpr(properties, entry, file);
     fieldSpans[entry.path] = entry.span;
   }
-  return { name: stmt.name ?? 'default', properties, fieldSpans, ...(camera ? { camera } : {}) };
+  fieldSpans[''] = stmt.span;
+  const name = stmt.name ?? 'default';
+  if (model) return new ModelPreview(name, entries, fieldSpans, camera, file);
+  return { name, properties, fieldSpans, ...(camera ? { camera } : {}) };
 };

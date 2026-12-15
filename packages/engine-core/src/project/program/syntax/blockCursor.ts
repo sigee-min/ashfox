@@ -1,3 +1,4 @@
+import { failDecl } from '../../directory/declTokens';
 import { afterStatement } from '@ashfox/internal-contracts/program';
 import { declFailure, type DiagnosticDetails } from '@ashfox/internal-contracts';
 import { freeze } from '../../../immutable';
@@ -24,10 +25,14 @@ export interface BlockParserState extends TokenState {
   readonly asset?: false;
   readonly imports: ReadonlySet<string>;
   statements: number;
+  model?: 'preview' | 'outputs' | 'camera';
+  maxFields?: number;
+  truncated?: boolean | Error;
 }
 
 export interface AssetExpressionState extends TokenState {
   readonly asset: true;
+  readonly model?: never;
 }
 
 export type ExpressionState = BlockParserState | AssetExpressionState;
@@ -81,6 +86,10 @@ export const matchSym = (s: ExpressionState, value: string): boolean => {
 
 export const expectSym = (s: ExpressionState, value: string, message: string): ProgramToken => {
   if (checkSym(s, value)) return takeTok(s);
+  if (s.model) {
+    const tok = currentTok(s);
+    failDecl(s.path, `Expected symbol "${value}", got ${tok.kind} "${tok.value}"`, tok.span);
+  }
   failAt(s, s.asset ? 'asset.expected-token' : 'program.expected-token', message);
   return currentTok(s);
 };
@@ -131,7 +140,7 @@ export const expectIdent = (
 };
 
 export const validateSnakeKey = (s: BlockParserState, tok: ProgramToken): void => {
-  if (SNAKE_CASE_RE.test(tok.value)) return;
+  if (s.model || SNAKE_CASE_RE.test(tok.value)) return;
   const snake = toSnakeCaseTrap(tok.value);
   failAt(
     s,
@@ -156,7 +165,7 @@ export const readDottedPath = (
   if (requireSnake) validateSnakeKey(s, first);
   const segments = [first.value];
   let endSpan = first.span;
-  while (matchSym(s, '.')) {
+  while (!s.model && matchSym(s, '.')) {
     const next = expectIdent(s, 'Expected an identifier after ".". ');
     if (requireSnake) validateSnakeKey(s, next);
     segments.push(next.value);

@@ -1,14 +1,8 @@
 import { suggestionText } from '@ashfox/internal-contracts';
-import { expectTok, failDecl, readScalarToken } from './declTokens';
-import type { ProgramToken } from '../program/syntax/lex';
-import type {
-  AshfoxBareStmt,
-  AshfoxBlock,
-  AshfoxExpr,
-  AshfoxStatement,
-} from '../program/syntax/blockAst';
+import { failDecl } from './declTokens';
+
+import type { AshfoxStatement } from '../program/syntax/blockAst';
 import { ashfoxScalarExprValue } from '../program/syntax/blockLowering';
-import type { SourceSpan } from '../source/contract';
 import {
   validateSinglePreview,
   type DeclaredAssetKind,
@@ -80,109 +74,24 @@ const DEFAULT_OUTPUTS_BY_KIND = {
   >[];
 };
 
-const collectOutputAttribute = (
-  attributes: Record<string, unknown>,
-  key: string,
-  value: unknown,
-  file: string,
-  span: SourceSpan,
-): void => {
-  if (Object.hasOwn(attributes, key)) {
-    failDecl(file, `Duplicate output attribute "${key}"`, span);
-  }
-  // Treat every identifier as an own data key, including "__proto__".
-  Object.defineProperty(attributes, key, {
-    value,
-    enumerable: true,
-    writable: true,
-    configurable: true,
-  });
-};
-
-const parseOutputsListTokens = (
-  tokens: readonly ProgramToken[],
-  startIndex: number,
-  file: string,
-): { readonly outputs: readonly RawDeclaredOutput[]; readonly nextIndex: number } => {
-  let i = expectTok(tokens, startIndex, '=', file);
-  i = expectTok(tokens, i, '[', file);
-  const outputs: RawDeclaredOutput[] = [];
-  while (tokens[i] && tokens[i]!.value !== ']') {
-    const fmtTok = tokens[i];
-    if (fmtTok?.kind !== 'identifier') failDecl(file, 'Expected output format name');
-    outputs.push({ format: fmtTok.value, attributes: {} });
-    i += 1;
-    if (tokens[i]?.value === ',') i += 1;
-    else break;
-  }
-  i = expectTok(tokens, i, ']', file);
-  i = expectTok(tokens, i, ';', file);
-  return { outputs, nextIndex: i };
-};
-
-const parseOutputsBlockTokens = (
-  tokens: readonly ProgramToken[],
-  startIndex: number,
-  file: string,
-): { readonly outputs: readonly RawDeclaredOutput[]; readonly nextIndex: number } => {
-  let i = expectTok(tokens, startIndex, '{', file);
-  const outputs: RawDeclaredOutput[] = [];
-  while (tokens[i] && tokens[i]!.value !== '}') {
-    const fmtTok = tokens[i];
-    if (fmtTok?.kind !== 'identifier') failDecl(file, 'Expected output format name');
-    i += 1;
-    const attributes: Record<string, unknown> = {};
-    while (tokens[i] && tokens[i]!.value !== ';') {
-      const keyTok = tokens[i];
-      if (keyTok?.kind !== 'identifier') failDecl(file, 'Expected output attribute name');
-      i = expectTok(tokens, i + 1, '=', file);
-      const scalar = readScalarToken(tokens, i, file);
-      collectOutputAttribute(attributes, keyTok.value, scalar.value, file, keyTok.span);
-      i = scalar.nextIndex;
-    }
-    i = expectTok(tokens, i, ';', file);
-    outputs.push({ format: fmtTok.value, attributes });
-  }
-  i = expectTok(tokens, i, '}', file);
-  return { outputs, nextIndex: i };
-};
-
-/** Parses `outputs = [format, ...];` or `outputs { format [key = val]*; }` from a token stream. */
-export const parseOutputsTokens = (
-  tokens: readonly ProgramToken[],
-  startIndex: number,
-  file: string,
-): { readonly outputs: readonly RawDeclaredOutput[]; readonly nextIndex: number } =>
-  tokens[startIndex]?.value === '='
-    ? parseOutputsListTokens(tokens, startIndex, file)
-    : parseOutputsBlockTokens(tokens, startIndex, file);
-
-const readNamespaceAttr = (
+const stringOption = (
+  key: 'namespace' | 'path',
   format: DeliveryFormat,
   attributes: RawDeclaredOutput['attributes'],
   file: string,
-): string | undefined => {
-  if (!Object.hasOwn(attributes, 'namespace')) return undefined;
-  const val = attributes.namespace;
-  if (!supportsDeliveryOption(format, 'namespace')) {
-    failDecl(file, 'namespace requires Minecraft model format');
-  }
-  if (typeof val !== 'string' || !val.length) failDecl(file, 'namespace must be nonempty string');
-  return val;
-};
-
-const readModelPathAttr = (
-  format: DeliveryFormat,
-  attributes: RawDeclaredOutput['attributes'],
-  file: string,
-): string | undefined => {
-  if (!Object.hasOwn(attributes, 'path')) return undefined;
-  const val = attributes.path;
-  if (!supportsDeliveryOption(format, 'modelPath')) {
-    failDecl(file, 'path is not supported for ' + format);
-  }
-  if (typeof val !== 'string' || !val.length) failDecl(file, 'path must be nonempty string');
-  return val;
+) => {
+  if (!Object.hasOwn(attributes, key)) return;
+  const namespace = key === 'namespace';
+  if (!supportsDeliveryOption(format, namespace ? 'namespace' : 'modelPath'))
+    failDecl(
+      file,
+      namespace
+        ? 'namespace requires Minecraft model format'
+        : 'path is not supported for ' + format,
+    );
+  const value = attributes[key];
+  if (typeof value !== 'string' || !value.length) failDecl(file, key + ' must be nonempty string');
+  return value;
 };
 
 const versionOption = (
@@ -229,8 +138,8 @@ const validateSingleOutput = (
     }
   }
   const dataVersion = versionOption(raw, file);
-  const namespace = readNamespaceAttr(format, raw.attributes, file);
-  const modelPath = readModelPathAttr(format, raw.attributes, file);
+  const namespace = stringOption('namespace', format, raw.attributes, file);
+  const modelPath = stringOption('path', format, raw.attributes, file);
   return Object.freeze({
     format,
     ...(dataVersion !== undefined ? { dataVersion } : {}),
@@ -238,9 +147,6 @@ const validateSingleOutput = (
     ...(modelPath !== undefined ? { modelPath } : {}),
   }) as DeclaredOutputSpec;
 };
-
-const defaultOutputsForKind = (kind: DeclaredAssetKind): readonly DeclaredOutputSpec[] =>
-  DEFAULT_OUTPUTS_BY_KIND[kind];
 
 export const validateAssetDeclarations = (
   kind: DeclaredAssetKind,
@@ -256,13 +162,14 @@ export const validateAssetDeclarations = (
     validateSinglePreview(kind, entry, seenPreviews, file, resolveLook),
   );
   return Object.freeze({
-    outputs: Object.freeze(outputs.length > 0 ? outputs : defaultOutputsForKind(kind)),
+    outputs: Object.freeze(outputs.length > 0 ? outputs : DEFAULT_OUTPUTS_BY_KIND[kind]),
     previews: Object.freeze(previews),
   });
 };
 
-const lowerBareOutputStmt = (stmt: AshfoxBareStmt, file: string): RawDeclaredOutput => {
-  const attributes: Record<string, unknown> = {};
+const lowerBareOutputStmt = (stmt: AshfoxStatement, file: string): RawDeclaredOutput => {
+  if (stmt.kind !== 'bare') failDecl(file, 'Expected output format statement inside outputs');
+  const attributes = new Map<string, unknown>();
   for (let i = 0; i < stmt.items.length; i += 3) {
     const keyItem = stmt.items[i];
     const eqItem = stmt.items[i + 1];
@@ -278,31 +185,11 @@ const lowerBareOutputStmt = (stmt: AshfoxBareStmt, file: string): RawDeclaredOut
     }
     const decoded = ashfoxScalarExprValue(valItem.value);
     if (!decoded.ok) failDecl(file, `Unexpected declaration expression "${decoded.kind}"`);
-    collectOutputAttribute(
-      attributes,
-      keyItem.value.value,
-      decoded.value,
-      file,
-      keyItem.value.span,
-    );
+    const { value: key, span } = keyItem.value;
+    if (attributes.has(key)) failDecl(file, `Duplicate output attribute "${key}"`, span);
+    attributes.set(key, decoded.value);
   }
-  return { format: stmt.stmtKind, attributes };
-};
-
-const lowerOutputsFromBlock = (block: AshfoxBlock, file: string): readonly RawDeclaredOutput[] =>
-  block.statements.map((stmt) => {
-    if (stmt.kind !== 'bare') {
-      return failDecl(file, 'Expected output format statement inside outputs');
-    }
-    return lowerBareOutputStmt(stmt, file);
-  });
-
-const lowerOutputsFromList = (expr: AshfoxExpr, file: string): readonly RawDeclaredOutput[] => {
-  if (expr.kind !== 'list') return failDecl(file, 'outputs must be a list of format names');
-  return expr.elements.map((elem) => {
-    if (elem.kind !== 'path') return failDecl(file, 'Expected output format name');
-    return { format: elem.value, attributes: {} };
-  });
+  return { format: stmt.stmtKind, attributes: Object.fromEntries(attributes) };
 };
 
 /** Lowers an `outputs` assignment or block statement, returning `null` for non-`outputs` statements. */
@@ -312,13 +199,17 @@ export const lowerOutputsStmt = (
 ): readonly RawDeclaredOutput[] | null => {
   if (stmt.kind === 'assign' && stmt.path === 'outputs') {
     if (stmt.easing !== null) failDecl(file, 'Unexpected easing on outputs');
-    return lowerOutputsFromList(stmt.value, file);
+    if (stmt.value.kind !== 'list') failDecl(file, 'outputs must be a list of format names');
+    return stmt.value.elements.map((elem) => {
+      if (elem.kind !== 'path') failDecl(file, 'Expected output format name');
+      return { format: elem.value, attributes: {} };
+    });
   }
   if (stmt.kind === 'named-block' && stmt.blockKind === 'outputs') {
     if (stmt.name !== null || stmt.typeRef) {
       failDecl(file, 'Unexpected outputs header clause');
     }
-    return lowerOutputsFromBlock(stmt.block, file);
+    return stmt.block.statements.map((entry) => lowerBareOutputStmt(entry, file));
   }
   return null;
 };

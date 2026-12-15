@@ -130,6 +130,12 @@ export interface AshfoxInlineMapExpr {
 }
 
 export type AshfoxExpr =
+  | {
+      readonly kind: 'scalar';
+      readonly value: number;
+      readonly text: string;
+      readonly span: SourceSpan;
+    }
   | AshfoxNumberExpr
   | AshfoxStringExpr
   | AshfoxColorExpr
@@ -162,6 +168,7 @@ export interface AshfoxExportDecl {
 }
 
 export interface AshfoxNamedBlock {
+  readonly keySpan?: SourceSpan;
   readonly kind: 'named-block';
   readonly blockKind: string;
   readonly name: string | null;
@@ -172,6 +179,7 @@ export interface AshfoxNamedBlock {
 }
 
 export interface AshfoxAssignStmt {
+  readonly keySpan?: SourceSpan;
   readonly kind: 'assign';
   readonly path: string;
   readonly segments: readonly string[];
@@ -199,6 +207,7 @@ export type AshfoxStatement =
   AshfoxImportStmt | AshfoxExportDecl | AshfoxNamedBlock | AshfoxAssignStmt | AshfoxBareStmt;
 
 export interface AshfoxBlock {
+  readonly error?: Error;
   readonly kind: 'block';
   readonly statements: readonly AshfoxStatement[];
   readonly span: SourceSpan;
