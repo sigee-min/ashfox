@@ -1,6 +1,24 @@
-import { checkShowcaseRest } from './support/showcaseslice';
-
-// Split from structure.test.ts by package and round-robin part 1 of 2: every showcase check slice
-// that is neither structures (structcheck<k>.test.ts) nor a world (showcaseworld<k>.test.ts).
-// Part 1 also proves the slices partition the showcase, so every entry is checked exactly once.
-checkShowcaseRest(1, 2);
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import os from 'node:os';
+import fs from 'node:fs';
+import {
+  assertSlicesPartitionShowcase,
+  showcaseCheckSlices,
+  checkShowcaseSlice,
+} from './support/showcaseslice';
+const slices = showcaseCheckSlices();
+assertSlicesPartitionShowcase(slices);
+const structures = slices.find((s) => s.id === 'structures');
+assert.ok(structures);
+const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-showcasecheck-'));
+try {
+  const products = checkShowcaseSlice(path.join(temp, 'structures'), structures.seeds);
+  assert.equal(products.filter((p) => p.kind === 'structure').length, structures.seeds.length);
+  checkShowcaseSlice(
+    path.join(temp, 'other'),
+    slices.filter((s) => s !== structures && !s.id.startsWith('world:')).flatMap((s) => s.seeds),
+  );
+} finally {
+  fs.rmSync(temp, { recursive: true, force: true });
+}

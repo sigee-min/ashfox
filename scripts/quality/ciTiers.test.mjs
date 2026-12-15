@@ -75,7 +75,12 @@ for (const source of captures) {
 const root = mkdtempSync(path.join(tmpdir(), 'inventory-'));
 try {
   const file = 'packages/engine-core/tests/project/long-unregisteredTestName.test.ts';
-  for (const dir of ['packages/engine-core/tests/project', 'apps/cli/tests'])
+  for (const dir of [
+    'packages/engine-core/tests/project',
+    'apps/cli/tests',
+    'packages/asset-build/tests',
+    'packages/render-core/tests',
+  ])
     mkdirSync(path.join(root, dir), { recursive: true });
   writeFileSync(path.join(root, file), '// discovery fixture\n'.repeat(601));
   assert.deepEqual(

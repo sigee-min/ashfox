@@ -1,4 +1,3 @@
-import { writeDevImports } from './support/devimports';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -29,15 +28,28 @@ const writeWorkspace = (dir: string): { config: string; sprite: string; vfx: str
   const vfx = path.join(dir, 'assets/vfx/prismatic_ripple.ashfox');
   fs.mkdirSync(path.dirname(sprite), { recursive: true });
   fs.mkdirSync(path.dirname(vfx), { recursive: true });
-  writeDevImports(root, sprite, vfx);
-  const pkg = (name: string, file: string, entry: string) => ({
+  const read = (file: string) =>
+    fs.readFileSync(path.join(root, 'docs/showcase', path.relative(dir, file)), 'utf8');
+  fs.writeFileSync(
+    sprite,
+    read(sprite)
+      .replace('sprite seed_pouch {', '$&\n  import "std/sprite/item/resource" as resource;')
+      .replace('material = tint_c;', 'material = resource.gold_ingot;'),
+  );
+  fs.writeFileSync(
+    vfx,
+    read(vfx)
+      .replace('vfx prismatic_ripple {', '$&\n  import "std/vfx/element/arcane" as arcane;')
+      .replace(/palette \{.*\}/, 'palette = arcane.RuneCyan;'),
+  );
+  const pkg = (name: string, entry: string) => ({
     name,
     root: `assets/${name}`,
     manifest: {
       format: 'ashfox-package',
       version: 1,
       dependencies: [],
-      entries: [{ name: entry, path: file }],
+      entries: [{ name: entry, path: entry + '.ashfox' }],
       modules: [],
     },
   });
@@ -48,10 +60,7 @@ const writeWorkspace = (dir: string): { config: string; sprite: string; vfx: str
       format: 'ashfox-workspace',
       version: 1,
       name: 'devloop',
-      packages: [
-        pkg('sprites', 'seed_pouch.ashfox', 'seed_pouch'),
-        pkg('vfx', 'prismatic_ripple.ashfox', 'prismatic_ripple'),
-      ],
+      packages: [pkg('sprites', 'seed_pouch'), pkg('vfx', 'prismatic_ripple')],
       include: ['assets/**/*.ashfox'],
       ignore: [],
       build: { directory: 'dist/build' },
@@ -103,11 +112,21 @@ const edit = (file: string, from: string, to: string): void => {
   fs.writeFileSync(file, source.replace(from, to));
 };
 
-const verifyDirectoryRemoval = async (
-  session: Awaited<ReturnType<typeof startDevSession>>,
+type Session = Awaited<ReturnType<typeof startDevSession>>;
+const verifyRebuild = async (
+  { url, stats }: Session,
   sprite: string,
-): Promise<void> => {
-  const { url, stats } = session;
+  state: State,
+  from: string,
+  to: string,
+) => {
+  const count = stats().bundleCompiles;
+  edit(sprite, from, to);
+  const rebuilt = await waitForRevision(url, state.revision, () => stats().bundleCompiles > count);
+  assert.equal(rebuilt.ok, true);
+};
+const verifyDirectoryRemoval = async (session: Session, sprite: string): Promise<void> => {
+  const { url } = session;
   const parent = path.dirname(sprite);
   const ephemeral = path.join(parent, 'ephemeral');
   const state = await readState(url);
@@ -135,21 +154,11 @@ const verifyDirectoryRemoval = async (
   } finally {
     read.mock.restore();
   }
-  const bundleCompiles = stats().bundleCompiles;
-  edit(sprite, '#964934', '#964935');
-  const rebuilt = await waitForRevision(
-    url,
-    revision.revision,
-    () => stats().bundleCompiles > bundleCompiles,
-  );
-  assert.equal(rebuilt.ok, true);
+  await verifyRebuild(session, sprite, revision, '#964934', '#964935');
 };
 
-const verifyDirectoryReplacedWithFile = async (
-  session: Awaited<ReturnType<typeof startDevSession>>,
-  sprite: string,
-): Promise<void> => {
-  const { url, stats } = session;
+const verifyDirectoryReplacedWithFile = async (session: Session, sprite: string): Promise<void> => {
+  const { url } = session;
   const parent = path.dirname(sprite);
   const replaced = path.join(parent, 'replaced');
   const child = path.join(replaced, 'child');
@@ -186,25 +195,15 @@ const verifyDirectoryReplacedWithFile = async (
     assert.ok(swappedOnAttach, 'the scan must read the child before its ancestor becomes a file');
     assert.equal(second.ok, true);
 
-    const bundleCompiles = stats().bundleCompiles;
-    edit(sprite, '#964935', '#964936');
-    const rebuilt = await waitForRevision(
-      url,
-      second.revision,
-      () => stats().bundleCompiles > bundleCompiles,
-    );
-    assert.equal(rebuilt.ok, true);
+    await verifyRebuild(session, sprite, second, '#964935', '#964936');
   } finally {
     read.mock.restore();
     fs.rmSync(replaced, { recursive: true, force: true });
   }
 };
 
-const verifyTransientWatchLimit = async (
-  session: Awaited<ReturnType<typeof startDevSession>>,
-  sprite: string,
-): Promise<void> => {
-  const { url, stats } = session;
+const verifyTransientWatchLimit = async (session: Session, sprite: string): Promise<void> => {
+  const { url } = session;
   const transient = path.join(path.dirname(sprite), 'transient');
   const state = await readState(url);
   const watchDir = fs.watch;
@@ -224,14 +223,7 @@ const verifyTransientWatchLimit = async (
     assert.equal(attempts, 1);
     assert.equal(afterLimit.ok, true);
 
-    const bundleCompiles = stats().bundleCompiles;
-    edit(sprite, '#964936', '#964937');
-    const rebuilt = await waitForRevision(
-      url,
-      afterLimit.revision,
-      () => stats().bundleCompiles > bundleCompiles,
-    );
-    assert.equal(rebuilt.ok, true);
+    await verifyRebuild(session, sprite, afterLimit, '#964936', '#964937');
     assert.ok(attempts >= 2, 'live reconciliation must retry attaching the watcher');
   } finally {
     watch.mock.restore();

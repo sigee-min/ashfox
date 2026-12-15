@@ -19,7 +19,9 @@ export const discoveredIds = (root = ROOT, groups = readCaptureGroups(root)) => 
   const captures = new Set(Object.values(groups));
   return [
     ...files('packages/engine-core'),
-    ...files('apps/cli').filter((file) => !captures.has(path.basename(file))),
+    ...discovery.integrationRoots
+      .flatMap(files)
+      .filter((file) => !captures.has(path.basename(file))),
     ...Object.keys(groups).map((group) => '#' + group),
   ];
 };
@@ -27,7 +29,8 @@ export const discoveredIds = (root = ROOT, groups = readCaptureGroups(root)) => 
 const manifest = (dir) => JSON.parse(readFileSync(path.join(ROOT, dir, 'package.json'), 'utf8'));
 const roots = manifest('').workspaces;
 const engine = 'packages/engine-core';
-const cli = 'apps/cli';
+export const needsSuites = (selected) =>
+  selected.has(engine) || discovery.integrationRoots.some((root) => selected.has(root));
 const dependencies = new Map(
   roots.map((root) => {
     const pkg = manifest(root);
@@ -45,10 +48,6 @@ for (const [dir, pkg] of dependencies) {
   for (const [other, { name }] of dependencies)
     if (Object.hasOwn(deps, name)) dependents.get(other).add(dir);
 }
-// The two test trees also import each other across the production workspace boundary.
-dependents.get(engine).add(cli);
-dependents.get(cli).add(engine);
-
 export function affected(paths) {
   const selected = new Set();
   if (!paths) return new Set(roots);
@@ -114,7 +113,7 @@ if (import.meta.main) {
     const selected = affected(changes(process.env));
     console.log('Affected workspaces', ...selected);
     outputs = {
-      suites: selected.has(engine),
+      suites: needsSuites(selected),
       cache_families: JSON.stringify(assertWorkflowGuards(workflow), (_, value) =>
         value instanceof RegExp ? value.source : value,
       ),

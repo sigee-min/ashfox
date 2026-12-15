@@ -1,0 +1,334 @@
+import * as THREE from 'three';
+import type { WorldObservationPayload } from '@ashfox/render-core/observation/contract';
+import {
+  createAshfoxWorldPost,
+  isWorldWaterMesh,
+  mountAshfoxWorldWater,
+} from '../../../../../packages/library/sdk/three/adapters/v185';
+import { createRainStreaks } from '../../../../../packages/render-core/src/worldLook';
+import { ObservationOutput } from '../../../../../packages/render-core/src/worldOutput';
+import { WorldObservationRenderer } from '../../../../../packages/render-core/src/worldRender';
+import { renderSky, skyModes } from '../../../../../packages/engine-core/tests/support/skypixels';
+import { auditWorldAtlas } from './terrainpixels';
+
+export { ObservationStage } from '../../../../../packages/render-core/src/worldLook';
+export { verifyTerrainPixels } from './terrainpixels';
+export { auditLifeShadow } from './worldlifeshadow';
+
+let renderer: WorldObservationRenderer | undefined;
+
+/** Browser capture harness wrapping the canonical WorldObservationRenderer seam. */
+export const renderWorldObservation = async (
+  payload: WorldObservationPayload,
+  width: number,
+  height: number,
+  withoutLife = false,
+  atlasAudit = false,
+  withoutRain = false,
+): Promise<{
+  readonly mime: 'image/png';
+  readonly data: string;
+  readonly quality: WorldObservationPayload['look']['quality'];
+}> => {
+  renderer ??= new WorldObservationRenderer(width, height);
+  const frame = await renderer.capture(payload, width, height, {
+    onRain: withoutRain
+      ? (rain) => {
+          rain.visible = false;
+        }
+      : undefined,
+    onPrepared:
+      !withoutLife && !atlasAudit
+        ? undefined
+        : ({ worldRoot, lifeGroup }) => {
+            if (withoutLife) lifeGroup.visible = false;
+            if (atlasAudit) auditWorldAtlas(worldRoot);
+          },
+  });
+  return { ...frame, quality: payload.look.quality };
+};
+
+const PROBE_WIDTH = 96;
+const PROBE_HEIGHT = 64;
+
+const createProbeRenderer = (): THREE.WebGLRenderer => {
+  const renderer = new THREE.WebGLRenderer({
+    antialias: true,
+    preserveDrawingBuffer: true,
+    alpha: true,
+  });
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.setPixelRatio(1);
+  renderer.setSize(PROBE_WIDTH, PROBE_HEIGHT, false);
+  return renderer;
+};
+
+const readProbePixels = (renderer: THREE.WebGLRenderer): Uint8Array => {
+  const pixels = new Uint8Array(PROBE_WIDTH * PROBE_HEIGHT * 4);
+  const gl = renderer.getContext();
+  gl.readPixels(0, 0, PROBE_WIDTH, PROBE_HEIGHT, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+  return pixels;
+};
+
+export function verifySkyPixels(): number {
+  const renderer = new THREE.WebGLRenderer({ alpha: true });
+  renderer.setSize(64, 48);
+  const gl = renderer.getContext();
+  const { drawingBufferWidth: width, drawingBufferHeight: height } = gl;
+  const pixels = new Uint8Array(width * height * 4);
+  try {
+    for (const mode of skyModes) {
+      renderSky(new THREE.Scene(), renderer, mode);
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      if (gl.getError() !== gl.NO_ERROR) throw new Error(`${mode} WebGL error`);
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i + 3] !== 255) throw new Error(`${mode} pixel ${i / 4} alpha ${pixels[i + 3]}`);
+        if (!pixels[i] && !pixels[i + 1] && !pixels[i + 2]) {
+          throw new Error(`${mode} missing sky color at pixel ${i / 4}`);
+        }
+      }
+    }
+    return skyModes.length;
+  } finally {
+    renderer.dispose();
+  }
+}
+
+export function countNonOpaqueWorldPixels(): number[] {
+  const probe = createProbeRenderer();
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera();
+  probe.setClearColor(0x334455, 0);
+  try {
+    return (['ultra', 'high', 'balanced', 'mobile'] as const).map((quality) => {
+      const post = createAshfoxWorldPost(probe, scene, { quality });
+      try {
+        post.setEnabled(true);
+        probe.clear();
+        post.render(camera);
+        return readProbePixels(probe).filter((value, i) => i % 4 === 3 && value !== 255).length;
+      } finally {
+        post.dispose();
+      }
+    });
+  } finally {
+    probe.dispose();
+  }
+}
+
+/** Compare transparent rain against the SDK coverage pass with fog applied in linear HDR. */
+export const verifyFoggedRainCoverage = (): {
+  readonly foregroundPixels: number;
+  readonly fogShiftMax: number;
+  readonly maxChannelDelta: number;
+} => {
+  const glRenderer = createProbeRenderer();
+  glRenderer.setClearColor(0x000000, 0);
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(46, PROBE_WIDTH / PROBE_HEIGHT, 0.1, 100);
+  camera.position.set(40, 32, 64);
+  camera.lookAt(0, 4, 0);
+  camera.updateMatrixWorld(true);
+  camera.updateProjectionMatrix();
+
+  const material = new THREE.LineBasicMaterial({
+    color: 0xd8e4f0,
+    transparent: true,
+    depthWrite: false,
+  });
+  const rain = createRainStreaks(camera, 0.85, 5, material, () => false);
+  if (!rain) throw new Error('expected rain streaks');
+  scene.add(rain);
+
+  const output = new ObservationOutput(glRenderer, scene, 'high');
+  const post = createAshfoxWorldPost(glRenderer, scene, { quality: 'high', alpha: 'coverage' });
+  try {
+    post.setEnabled(true);
+    post.render(camera, 0);
+    const unfogged = readProbePixels(glRenderer);
+
+    scene.fog = new THREE.FogExp2(0x7c98b8, 0.08);
+    post.render(camera, 0);
+    const reference = readProbePixels(glRenderer);
+
+    output.render(camera, true);
+    const observed = readProbePixels(glRenderer);
+
+    let foregroundPixels = 0;
+    let fogShiftMax = 0;
+    let maxChannelDelta = 0;
+    for (let i = 0; i < reference.length; i += 4) {
+      if (reference[i + 3]! > 0) foregroundPixels++;
+      for (let c = 0; c < 4; c++) {
+        fogShiftMax = Math.max(fogShiftMax, Math.abs(reference[i + c]! - unfogged[i + c]!));
+        maxChannelDelta = Math.max(maxChannelDelta, Math.abs(observed[i + c]! - reference[i + c]!));
+      }
+    }
+    return { foregroundPixels, fogShiftMax, maxChannelDelta };
+  } finally {
+    output.dispose();
+    post.dispose();
+    rain.geometry.dispose();
+    material.dispose();
+    glRenderer.dispose();
+  }
+};
+
+const buildNearbyWaterScene = (): {
+  readonly scene: THREE.Scene;
+  readonly root: THREE.Group;
+  readonly waterA: THREE.Mesh;
+  readonly waterB: THREE.Mesh;
+  readonly dispose: () => void;
+} => {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x5588bb);
+  const root = new THREE.Group();
+  const geo = new THREE.PlaneGeometry(20, 20);
+  geo.rotateX(-Math.PI / 2);
+  const matA = new THREE.MeshStandardMaterial({ name: 'world_water', color: 0x2266aa });
+  const matB = new THREE.MeshStandardMaterial({ name: 'world_water', color: 0x2266aa });
+  const waterA = new THREE.Mesh(geo, matA);
+  waterA.name = 'chunk_a_water';
+  waterA.position.set(-24, 0, 0);
+  const waterB = new THREE.Mesh(geo, matB);
+  waterB.name = 'chunk_b_water';
+  waterB.position.set(24, 0.1, 0);
+  const pillarGeo = new THREE.BoxGeometry(4, 6, 4);
+  const pillarMatA = new THREE.MeshBasicMaterial({ color: 0xdd3333 });
+  const pillarMatB = new THREE.MeshBasicMaterial({ color: 0x22cc55 });
+  const pillarA = new THREE.Mesh(pillarGeo, pillarMatA);
+  pillarA.position.set(-24, 3.2, -6);
+  const pillarB = new THREE.Mesh(pillarGeo, pillarMatB);
+  pillarB.position.set(24, 3.3, -6);
+  root.add(waterA, waterB, pillarA, pillarB);
+  scene.add(root);
+  return {
+    scene,
+    root,
+    waterA,
+    waterB,
+    dispose: () => {
+      geo.dispose();
+      pillarGeo.dispose();
+      matA.dispose();
+      matB.dispose();
+      pillarMatA.dispose();
+      pillarMatB.dispose();
+    },
+  };
+};
+
+const createWaterProbeCamera = (x: number, y: number): THREE.PerspectiveCamera => {
+  const camera = new THREE.PerspectiveCamera(46, PROBE_WIDTH / PROBE_HEIGHT, 0.25, 200);
+  camera.position.set(x, 3, 12);
+  camera.lookAt(x, y, 0);
+  camera.updateMatrixWorld(true);
+  return camera;
+};
+
+export const verifyNearbyWaterElevationParity = (): {
+  readonly maxChannelDelta: number;
+} => {
+  const glRenderer = createProbeRenderer();
+  const camA = createWaterProbeCamera(-24, 0);
+  const camB = createWaterProbeCamera(24, 0.1);
+  const reused = buildNearbyWaterScene();
+  const fresh = buildNearbyWaterScene();
+  const reusedWater = mountAshfoxWorldWater(reused.root);
+  const freshWater = mountAshfoxWorldWater(fresh.root);
+  try {
+    reusedWater.update(1.2);
+    reusedWater.prepareCamera(reused.scene, camA);
+    glRenderer.render(reused.scene, camA);
+    reusedWater.update(0);
+    reusedWater.prepareCamera(reused.scene, camB);
+    glRenderer.render(reused.scene, camB);
+    const pixelsReused = readProbePixels(glRenderer);
+
+    freshWater.update(1.2);
+    freshWater.prepareCamera(fresh.scene, camB);
+    glRenderer.render(fresh.scene, camB);
+    const pixelsFresh = readProbePixels(glRenderer);
+
+    let maxChannelDelta = 0;
+    for (let i = 0; i < pixelsFresh.length; i++) {
+      maxChannelDelta = Math.max(maxChannelDelta, Math.abs(pixelsReused[i]! - pixelsFresh[i]!));
+    }
+    return { maxChannelDelta };
+  } finally {
+    reusedWater.dispose();
+    freshWater.dispose();
+    reused.dispose();
+    fresh.dispose();
+    glRenderer.dispose();
+  }
+};
+
+const readFreshWaterFrame = async (
+  payload: WorldObservationPayload,
+  width: number,
+  height: number,
+): Promise<string> => {
+  const fresh = new WorldObservationRenderer(width, height);
+  try {
+    return (await fresh.capture(payload, width, height)).data;
+  } finally {
+    fresh.dispose();
+  }
+};
+
+/** Shares the opaque/transparent captures between ripple disposal and fresh-frame parity. */
+export const verifyWaterScopeTextureDisposal = async (
+  opaquePayload: WorldObservationPayload,
+  transparentPayload: WorldObservationPayload,
+  width: number,
+  height: number,
+): Promise<{
+  readonly hasRipple: boolean;
+  readonly disposedDuringReuse: number;
+  readonly disposedAfterScopeChange: number;
+  readonly opaquePng: string;
+  readonly reusedPng: string;
+  readonly freshPng: string;
+}> => {
+  const obs = new WorldObservationRenderer(width, height);
+  let ripple: THREE.Texture | null = null;
+  let disposedCount = 0;
+  try {
+    const opaque = await obs.capture(opaquePayload, width, height, {
+      onPrepared: ({ worldRoot }) => {
+        worldRoot.traverse((obj) => {
+          if (ripple || !isWorldWaterMesh(obj)) return;
+          const mat = (Array.isArray(obj.material) ? obj.material[0] : obj.material) as
+            THREE.ShaderMaterial | undefined;
+          const tex = mat?.uniforms?.uRippleMap?.value as THREE.Texture | null | undefined;
+          if (tex) {
+            ripple = tex;
+            tex.addEventListener('dispose', () => {
+              disposedCount += 1;
+            });
+          }
+        });
+      },
+    });
+    const reused = await obs.capture(transparentPayload, width, height);
+    const disposedDuringReuse = disposedCount;
+    const freshPng = await readFreshWaterFrame(transparentPayload, width, height);
+    // The manifest URL identifies a scope. The query selects a new scope on the same asset server.
+    const replacement = new URL(transparentPayload.manifestUrl);
+    replacement.searchParams.set('scope', 'replacement');
+    await obs.capture({ ...transparentPayload, manifestUrl: replacement.href }, width, height);
+    return {
+      hasRipple: Boolean(ripple),
+      disposedDuringReuse,
+      disposedAfterScopeChange: disposedCount,
+      opaquePng: opaque.data,
+      reusedPng: reused.data,
+      freshPng,
+    };
+  } finally {
+    obs.dispose();
+  }
+};

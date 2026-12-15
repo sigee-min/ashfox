@@ -1,4 +1,4 @@
-import { BEDROCK_ACTOR_SOURCE } from './support/actor';
+import { BEDROCK_ACTOR_SOURCE } from '../../../../packages/asset-build/tests/integration/support/actor';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';

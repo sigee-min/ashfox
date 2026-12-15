@@ -67,8 +67,7 @@ not required for this product path.
 | Complete release gate                                | `npm run quality`                                                                       |
 
 Run `npm run typecheck` from the repository root to check source and test contracts.
-The build derives composite TypeScript projects from imports. CLI and engine tests
-share one fixture project because both suites import each other's helpers.
+The build derives composite TypeScript projects from imports. Test helpers share one fixture project. The CLI runner discovers integration tests in the CLI, asset-build and render-core workspaces.
 Generated project references, declarations, and build information stay under
 `.cache/types/`. CI restores a project only when the input key matches and all
 expected outputs pass their integrity check. A current main push can publish
@@ -97,7 +96,7 @@ for nightly coverage. New tests run by default. Nightly cases and tool
 requirements live in `scripts/config/ci-tiers.json`.
 
 Pull requests select changed workspaces and their transitive consumers.
-Engine and CLI tests import each other, so they run together. Shared and
+Engine changes reach integration tests through package dependencies. CLI changes do not select the engine workspace. Shared and
 unknown paths select the full suite. Main runs the full standard suite.
 Static checks, product validation and delivery checks run independently.
 Only current main pushes publish caches.

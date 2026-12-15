@@ -1,4 +1,43 @@
-import { soundHooksParityConfig } from './support/soundhooks';
+const soundHooksParityConfig = {
+  format: 'ashfox-workspace',
+  version: 1,
+  name: 'sound_hooks_parity',
+  packages: [
+    {
+      name: 'shared',
+      root: 'assets/module',
+      manifest: {
+        format: 'ashfox-package',
+        version: 1,
+        entries: [],
+        modules: [{ subpath: './audio_hooks', path: 'audio_hooks.ashfox' }],
+        dependencies: [],
+      },
+    },
+    {
+      name: 'sounds',
+      root: 'assets/sounds',
+      manifest: {
+        format: 'ashfox-package',
+        version: 1,
+        entries: [{ name: 'leaf_steps', path: 'leaf_steps.ashfox' }],
+        modules: [],
+        dependencies: [],
+      },
+    },
+  ],
+  include: ['assets/**/*.ashfox'],
+  ignore: [],
+  build: { directory: 'dist/build' },
+  exports: [
+    {
+      name: 'steps_wav',
+      entry: { packageName: 'sounds', entryName: 'leaf_steps' },
+      format: 'wav',
+      directory: 'dist/sounds',
+    },
+  ],
+};
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,7 +57,6 @@ import { compileJavaPack } from '../../../../packages/asset-build/src/packs/mine
 import { digest, json } from '../../../../packages/asset-build/src/shared/digest';
 import { sealObservation } from '../../src/observe/prepare';
 import { prepareWorker } from '../../src/observe/worker';
-
 const root = path.resolve(__dirname, '../../../..');
 const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-sound-dsl-'));
 const cli = path.join(root, 'apps/cli/dist/ashfox.cjs');
@@ -32,7 +70,6 @@ const success = (...args: string[]) => {
   assert.equal(child.status, 0, child.stdout + child.stderr);
   return JSON.parse(child.stdout);
 };
-
 const compileDirectJava = (
   pack: JavaResourcePack,
   bundle: ReturnType<typeof verifyCurrent>,

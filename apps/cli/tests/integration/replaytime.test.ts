@@ -1,5 +1,4 @@
 import { stdVfxPalette } from '../../../../packages/engine-core/tests/support/vfxpalette';
-import './support/sheetencode';
 import { presetLook } from '../../src/observe/studioLook';
 const studio = { look: presetLook('sunlit_voxel'), quality: 'high', backdrop: 'sky' } as const;
 import assert from 'node:assert/strict';

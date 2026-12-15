@@ -1,7 +1,7 @@
-import { stubStudio } from './support/devstudio';
+import { stubStudio, observeDevEvents } from './support/devstudio';
 import { presetLook } from '../../src/observe/studioLook';
 import assert from 'node:assert/strict';
-import { BEDROCK_ACTOR_SOURCE } from './support/actor';
+import { BEDROCK_ACTOR_SOURCE } from '../../../../packages/asset-build/tests/integration/support/actor';
 import * as THREE from 'three';
 import { startDevServer, type DevServerPayload } from '../../src/dev/server';
 import {
@@ -27,7 +27,6 @@ import type {
 import { buildDevView } from '../../src/dev/viewerState';
 import { extractModelGlbMeta, renderMedia } from '../../src/observe/operations';
 import { prepare, sealObservation } from '../../src/observe/prepare';
-import { observeDevEvents } from './support/devevents';
 
 const makeStubEl = () => {
   const el = {

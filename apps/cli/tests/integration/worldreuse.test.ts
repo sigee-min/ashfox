@@ -7,7 +7,7 @@ import { after, before, describe, it } from 'node:test';
 import { decodePngBytesRgba } from '@ashfox/engine-core';
 import type { ChromeRenderer } from '../../src/observe/chrome';
 import { startWorldCapture } from './support/worldcapture';
-import type { verifyWaterScopeTextureDisposal } from './support/worldharness';
+import type { verifyWaterScopeTextureDisposal } from '../../../../packages/render-core/tests/integration/support/worldharness';
 
 const WATER_WORLD = `ashfox 1
 world multiview_water_probe {
