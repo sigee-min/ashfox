@@ -19,8 +19,8 @@ import { createRecordScope } from '../../src/project/stdlib/records';
 import { STD_INDEX } from './defaults';
 import { testCameraResolver } from './camera';
 import { testPropModels } from './propbundle';
-import fs from 'node:fs';
-import path from 'node:path';
+import { loadStdLibsCached } from './stdlibs';
+import { createLookDesignReader } from '../../src/compiler/look/design';
 import type { ResolvedLook } from '../../../../packages/library/sdk/spec/look';
 import { compileWorld, type WorldProduct } from '../../src/compiler/world';
 import {
@@ -41,10 +41,11 @@ import {
   extractSourceImports,
   isVirtualLibrarySpecifier,
   virtualLibraryLogicalPath,
+  virtualLibrarySpecifierFromPath,
 } from '../../src/project/stdlib/resolve';
 import type { WorldSourceUnit } from '../../src/project/world/contract';
 
-const REPO_ROOT = path.resolve(__dirname, '../../../..');
+const standard = loadStdLibsCached();
 
 /** Reads `packages/library/std/**` from the repository; `extra` workspace sources win. */
 const repoSource =
@@ -52,9 +53,8 @@ const repoSource =
   (logicalPath: string): string | undefined => {
     const own = extra?.get(logicalPath);
     if (own !== undefined) return own;
-    if (!logicalPath.startsWith('library/std/')) return undefined;
-    const file = path.join(REPO_ROOT, 'packages', logicalPath);
-    return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined;
+    const spec = virtualLibrarySpecifierFromPath(logicalPath);
+    return spec ? standard.get(spec) : undefined;
   };
 
 const buildStdLookLibrary = (): ReadonlyMap<string, string> => {
@@ -63,10 +63,7 @@ const buildStdLookLibrary = (): ReadonlyMap<string, string> => {
   while (queue.length > 0) {
     const spec = queue.pop()!;
     if (map.has(spec)) continue;
-    const src = fs.readFileSync(
-      path.join(REPO_ROOT, 'packages', virtualLibraryLogicalPath(spec)),
-      'utf8',
-    );
+    const src = standard.get(spec)!;
     map.set(spec, src);
     for (const imp of extractSourceImports(src)) {
       if (isVirtualLibrarySpecifier(imp) && !map.has(imp)) queue.push(imp);
@@ -78,12 +75,16 @@ const buildStdLookLibrary = (): ReadonlyMap<string, string> => {
 /** The implicit world std modules (and their transitive `std/*` imports) as a virtual library. */
 export const STD_LOOK_LIBRARY: ReadonlyMap<string, string> = buildStdLookLibrary();
 
+const standardLooks = createLookDesignReader();
+const cameraResolver = testCameraResolver();
+
 /** Resolves a test world's look against the repository std look presets (plus `extra` modules). */
 export const testWorldLook = (
   unit: WorldSourceUnit,
   entryPath = `${unit.id}.ashfox`,
   extra?: ReadonlyMap<string, string>,
-): ResolvedLook => resolveLook(unit.look, entryPath, repoSource(extra)).look;
+): ResolvedLook =>
+  resolveLook(unit.look, entryPath, repoSource(extra), extra ? undefined : standardLooks).look;
 
 /** Resolves the repository std ambient presets and rules for test worlds. */
 export const testWorldAmbient = (
@@ -109,7 +110,7 @@ export const testWorldAmbience = (
 export const testWorldContext = (unit: WorldSourceUnit, file: string) => ({
   file,
   look: testWorldLook(unit, file),
-  cameraResolver: testCameraResolver(),
+  cameraResolver,
   resolvePreset: createPresetLookResolver(file, repoSource()),
 });
 

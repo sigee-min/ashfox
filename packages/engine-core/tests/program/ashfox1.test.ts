@@ -3,13 +3,23 @@ import assert from 'node:assert/strict';
 import { compileAssetWorkspaceEntry } from '../../src';
 import { parseAssetSource } from '../../src/project/program/asset/parse';
 import { parseAshfoxProgram } from '../../src/project/program/syntax/blockParser';
-import { lexProgramSource } from '../../src/project/program/syntax/lex';
+import { lexProgramSource, programTopKind } from '../../src/project/program/syntax/lex';
 import type { AuthoredAssetWorkspace } from '../../src/project/workspace';
 import { computePackageInterfaceHash, type WorkspaceDiagnostic } from '../../src/project/workspace';
 import { withWorkspaceLimits } from '../../src/project/workspace/limits';
 import { type WorkspaceModuleAbi } from '../../src/project/workspace/contract';
 import { makeIndexes, parseWorkspaceSources } from '../../src/project/workspace/graphSource';
 import { workspaceFixture } from '../project/workspace/fixtures';
+
+for (const source of [
+  'ashfox 1 // comment before the kind\nmodel M { }',
+  'ashfox 1 module M { import "lib" { a, b }; }',
+  'ashfox 1 world W { invalid @ }',
+  'ashfox 1',
+  '',
+]) {
+  assert.equal(programTopKind(source), lexProgramSource(source).tokens[2]?.value);
+}
 
 // 1. Lexer: ashfox 1 header, no hyphenated header, .. / -> operators, #RRGGBBAA, all units
 {

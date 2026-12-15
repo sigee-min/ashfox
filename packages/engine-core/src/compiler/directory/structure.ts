@@ -10,7 +10,7 @@ import { compileHooksForWorkspaceFile } from '../../hooks/resolve';
 import type { CompiledModel } from '../../model/compiled';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import type { AssetSourceParseResult } from '../../project/program/asset/contract';
-import { lexProgramSource } from '../../project/program/syntax/lex';
+import { programTopKind } from '../../project/program/syntax/lex';
 import {
   parseStructureSource,
   StructureInputError,
@@ -57,7 +57,7 @@ const topKindOf = (
   source: string,
 ): string | undefined => {
   if (state.topKinds.has(filePath)) return state.topKinds.get(filePath);
-  const kind = lexProgramSource(source).tokens[2]?.value;
+  const kind = programTopKind(source);
   state.topKinds.set(filePath, kind);
   return kind;
 };

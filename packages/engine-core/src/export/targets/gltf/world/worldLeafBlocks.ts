@@ -316,15 +316,17 @@ const emitLeafFace = (
   vol: ChunkVoxelVolume,
   lv: ChunkLeafVolume,
   draft: LeafMeshDraft,
-  cx: number,
-  ly: number,
-  cz: number,
+  idx: number,
   face: LeafFaceAxis,
-  code: number,
-  baseY: number,
   seed: number,
   centerShift: number,
 ): void => {
+  const column = Math.floor(idx / lv.height);
+  const cx = (column % lv.stride) - 1;
+  const cz = Math.floor(column / lv.stride) - 1;
+  const ly = idx % lv.height;
+  const code = lv.cells[idx]!;
+  const baseY = lv.baseY[idx]!;
   const [nx, ny, nz] = face.normal;
   const [ax, ay, az] = [cx + nx, ly + ny, cz + nz];
   if (isLeafOrSolid(vol, lv, ax, ay, az) !== 0) return;
@@ -369,25 +371,20 @@ const emitLeafFace = (
   for (const q of quad) draft.indices.push(base + q);
 };
 
-const emitLeafFacePass = (
-  vol: ChunkVoxelVolume,
-  lv: ChunkLeafVolume,
-  draft: LeafMeshDraft,
-  face: LeafFaceAxis,
-  seed: number,
-  centerShift: number,
-): void => {
+// Visit the sparse canopy once in mesh order. Halo cells participate in culling only.
+const leafIndices = (lv: ChunkLeafVolume) => {
+  const indices = new Uint32Array(lv.count);
+  let count = 0;
   for (let ly = 0; ly < lv.height; ly += 1) {
     for (let cz = 0; cz < lv.n; cz += 1) {
       const row = (cz + 1) * lv.stride;
       for (let cx = 0; cx < lv.n; cx += 1) {
         const idx = (row + cx + 1) * lv.height + ly;
-        const code = lv.cells[idx]!;
-        if (code === 0) continue;
-        emitLeafFace(vol, lv, draft, cx, ly, cz, face, code, lv.baseY[idx]!, seed, centerShift);
+        if (lv.cells[idx]) indices[count++] = idx;
       }
     }
   }
+  return indices.subarray(0, count);
 };
 
 /**
@@ -428,8 +425,9 @@ export const emitLeafBlockMesh = (
   const centerX = vol.originX + vol.n * vol.stepM * 0.5;
   const centerZ = vol.originZ + vol.n * vol.stepM * 0.5;
   const centerShift = fract01(centerX * 0.11 + centerZ * 0.08);
+  const occupied = leafIndices(lv);
   for (const face of LEAF_FACES) {
-    emitLeafFacePass(vol, lv, draft, face, seed, centerShift);
+    for (const idx of occupied) emitLeafFace(vol, lv, draft, idx, face, seed, centerShift);
   }
   if (draft.indices.length === 0) return null;
   return {

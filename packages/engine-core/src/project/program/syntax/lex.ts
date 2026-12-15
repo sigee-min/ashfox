@@ -396,8 +396,9 @@ const scanNext = (state: LexState, current: string): boolean => {
 };
 
 /** Lexer for the unified `ashfox 1` source language. Newlines are insignificant. */
-export const lexProgramSource = (
+const scanProgram = (
   source: string,
+  limit: number,
 ): {
   readonly tokens: readonly ProgramToken[];
   readonly diagnostics: readonly SourceDiagnostic[];
@@ -418,7 +419,7 @@ export const lexProgramSource = (
   }
   const span = spanFactoryFor(source);
   const state: LexState = { source, span, tokens: [], diagnostics: [], index: 0 };
-  while (state.index < source.length) {
+  while (state.index < source.length && state.tokens.length < limit) {
     const current = source[state.index]!;
     if (scanNext(state, current)) continue;
     report(
@@ -436,6 +437,11 @@ export const lexProgramSource = (
     diagnostics: Object.freeze(rootDiagnostics(state.diagnostics)),
   });
 };
+
+export const lexProgramSource = (source: string) => scanProgram(source, Infinity);
+
+// Discovery only needs the third token. Domain parsers still validate the complete source.
+export const programTopKind = (source: string) => scanProgram(source, 3).tokens[2]?.value;
 
 /** Unknown suffixes leave complete number tokens. Prefer the lexer's suffix span
  * over a second diagnostic from the expression reader on the entire literal. */

@@ -6,7 +6,7 @@ import { type RawDeclaredOutput } from './declarations';
 import { parseAssetSource } from '../program/asset/parse';
 import type { AssetSourceUnit } from '../program/asset/contract';
 import { modelVariantId } from '../program/asset/variants';
-import { lexProgramSource } from '../program/syntax/lex';
+import { programTopKind } from '../program/syntax/lex';
 import { parseSpriteSource } from '../sprite/source';
 import { parseStructureSource } from '../structure';
 import { parseVfxSource } from '../vfx/source';
@@ -145,7 +145,7 @@ export const inspectLayoutSource = (
   cache?: NativeSourceCache,
 ): NativeSourceMetadata => {
   assertWellFormedSourceText(source);
-  const kind = lexProgramSource(source).tokens[2]?.value;
+  const kind = programTopKind(source);
   cache?.topKinds.set(file, kind);
   const input = { source, file, cache };
   const fixed = inspectFixedKind(kind, input);

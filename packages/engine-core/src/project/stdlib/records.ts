@@ -3,7 +3,7 @@ import type { SourceSpan } from '../source/contract';
 import { resolveImportPath } from './resolve';
 import { choices, compareText, suggestionText } from '@ashfox/internal-contracts';
 import type { TypedDesign } from '../program/syntax/schemas';
-import { parseAshfoxProgram } from '../program/syntax/blockParser';
+import { parseLexedProgram } from '../program/syntax/blockParser';
 import { lexProgramSource } from '../program/syntax/lex';
 import { parseFailureError, SourceFailureError, sourceLocation } from '../source/failure';
 
@@ -26,8 +26,7 @@ export interface RecordRegistry {
 type Entries = Map<SchemaId, Map<string, RecordEntry<SchemaId>>>;
 
 // Avoid lowering untyped modules in the block grammar. The enclosing domain owns those.
-const declaresRecords = (source: string) => {
-  const { tokens } = lexProgramSource(source);
+const declaresRecords = ({ tokens }: ReturnType<typeof lexProgramSource>) => {
   return tokens.some(
     (token, i) =>
       token.value === 'export' && tokens[i + 1]?.value === 'design' && tokens[i + 3]?.value === ':',
@@ -50,8 +49,9 @@ export const readRecordModule = (
   source: string,
   reject: Reject = rejectRecord,
   context?: { unitKey: string },
+  lexical = lexProgramSource(source),
 ) => {
-  const parsed = parseAshfoxProgram(source, file);
+  const parsed = parseLexedProgram(lexical, source, file);
   if (parsed.diagnostics.length) throw parseFailureError(file, parsed.diagnostics);
   const statements = parsed.file!.top.block.statements;
   const { designs, typedDesigns, checks } = extractExportedDesignData(
@@ -119,9 +119,10 @@ const readRecords = (
   const known = cache?.get(file);
   if (known !== undefined) return known;
   const source = read(file);
+  const lexical = source === undefined ? undefined : lexProgramSource(source);
   const unit =
-    source !== undefined && declaresRecords(source)
-      ? readRecordModule(file, source, reject, { unitKey: file })
+    source !== undefined && lexical && declaresRecords(lexical)
+      ? readRecordModule(file, source, reject, { unitKey: file }, lexical)
       : null;
   cache?.set(file, unit);
   return unit;

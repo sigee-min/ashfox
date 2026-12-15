@@ -1,4 +1,5 @@
 'use strict';
+import { commandOutput } from './support/observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -188,9 +189,15 @@ const main = async (): Promise<void> => {
   }
   const initHelp = run('init', '--help');
   for (const args of [[], ['init'], ['render'], ['library']]) {
-    const short = run(...args, '-h');
+    const short = args.length
+      ? await commandOutput([...args, '-h'], '', process.env, temp)
+      : run('-h');
     assert.equal(short.status, 0);
-    const long = !args.length ? help : args[0] === 'init' ? initHelp : run(...args, '--help');
+    const long = !args.length
+      ? help
+      : args[0] === 'init'
+        ? initHelp
+        : await commandOutput([...args, '--help'], '', process.env, temp);
     assert.equal(short.stdout, long.stdout);
     assert.equal(short.stderr, '');
   }
