@@ -106,34 +106,25 @@ export const placementCorners = (p: PlacementBox): readonly Xz[] => {
   });
 };
 
-const projectRange = (corners: readonly Xz[], axis: Xz): readonly [number, number] => {
-  let lo = Infinity;
-  let hi = -Infinity;
-  for (const [x, z] of corners) {
-    const d = x * axis[0] + z * axis[1];
-    lo = Math.min(lo, d);
-    hi = Math.max(hi, d);
-  }
-  return [lo, hi];
-};
-
 const EDGE_EPS = 1e-6;
 
-/** Separating-axis test: true when two oriented footprints share interior area. */
+/** Project centre separation and half extents onto both local frames, without building corners. */
 export const placementsOverlap = (a: PlacementBox, b: PlacementBox): boolean => {
-  const ca = placementCorners(a);
-  const cb = placementCorners(b);
-  const axes: Xz[] = [];
-  for (const p of [a, b]) {
-    const [c, s] = yawOf(p);
-    axes.push([c, -s], [s, c]);
-  }
-  for (const axis of axes) {
-    const [aLo, aHi] = projectRange(ca, axis);
-    const [bLo, bHi] = projectRange(cb, axis);
-    if (aHi <= bLo + EDGE_EPS || bHi <= aLo + EDGE_EPS) return false;
-  }
-  return true;
+  const [cosA, sinA] = yawOf(a);
+  const [cosB, sinB] = yawOf(b);
+  const dx = b.position[0] - a.position[0];
+  const dz = b.position[2] - a.position[2];
+  // Absolute projections of one frame onto the other are symmetric under frame exchange.
+  const parallel = Math.abs(cosA * cosB + sinA * sinB);
+  const cross = Math.abs(cosA * sinB - sinA * cosB);
+  const [aw, ad] = a.footprint;
+  const [bw, bd] = b.footprint;
+  return (
+    Math.abs(cosA * dx - sinA * dz) + EDGE_EPS < (aw + parallel * bw + cross * bd) / 2 &&
+    Math.abs(sinA * dx + cosA * dz) + EDGE_EPS < (ad + cross * bw + parallel * bd) / 2 &&
+    Math.abs(cosB * dx - sinB * dz) + EDGE_EPS < (bw + parallel * aw + cross * ad) / 2 &&
+    Math.abs(sinB * dx + cosB * dz) + EDGE_EPS < (bd + cross * aw + parallel * ad) / 2
+  );
 };
 
 const aabbSegmentIntersects = (
