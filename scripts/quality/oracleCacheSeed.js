@@ -260,17 +260,9 @@ const logDiskCacheReuse = (before, after, log = console) => {
 };
 
 /** Validates the touched-entry seed; main push (`ASHFOX_ORACLE_SEED_CACHE=1`) trims and stages domains. */
-const finishOracleSeed = ({
-  build,
-  cacheDir,
-  domainCacheDir,
-  domains,
-  logDir,
-  restored,
-  scope,
-}) => {
+const finishOracleSeed = ({ build, cacheDir, domainCacheDir, domains, logDir, restored }) => {
   delete process.env[build.DISK_CACHE_TOUCH_LOG_ENV];
-  const trim = process.env.ASHFOX_ORACLE_SEED_CACHE === '1' && scope.full;
+  const trim = process.env.ASHFOX_ORACLE_SEED_CACHE === '1';
   const ok = finishSeed({
     cacheDir,
     logDir,
@@ -289,16 +281,10 @@ const GLOBAL_PRODUCT_EXACT = new Set([
   'package.json',
   'package-lock.json',
   'tsconfig.json',
-  ...[
-    'products.js',
-    'products.test.js',
-    'productSubset.js',
-    'productSlice.js',
-    'gltfGate.js',
-    'moduleGraph.js',
-  ].map((f) => `scripts/quality/${f}`),
+  ...['products.js', 'products.test.js', 'productSubset.js', 'gltfGate.js', 'moduleGraph.js'].map(
+    (f) => `scripts/quality/${f}`,
+  ),
   'scripts/quality/ciProducts.js',
-  'scripts/quality/domainEntries.test.js',
   'scripts/quality/oracleCacheSeed.js',
   'scripts/quality/oracleCacheSeed.test.js',
   'scripts/quality/ciGroups.js',
@@ -326,7 +312,7 @@ const repositoryFiles = (root) =>
     .split('\0')
     .filter(Boolean);
 
-// Unknown product inputs are shared, not an empty/no-op scope. For an incomplete
+// Unknown product inputs are shared. For an incomplete
 // graph even a path classified as non-product is no longer proven irrelevant.
 const additionalProductInputs = (repoFiles, domains, unprovable) => {
   if (unprovable) return repoFiles;
@@ -358,28 +344,13 @@ const hashDomainClosures = (closures, domains, toolchain, root) => {
   return hashes;
 };
 
-const formatDomainSummary = (scope, domains) => {
-  const selected = new Set(scope.domains);
-  const rows = domains.map(
-    (domain) => `| ${domain} | ${selected.has(domain) ? 'affected' : 'unchanged (closure)'} |`,
-  );
-  const skipped = domains.filter((domain) => !selected.has(domain));
-  const line =
-    `ashfox product oracle scope (${scope.reason}): ${scope.domains.length}/${domains.length} domains; affected: ${scope.domains.join(', ') || 'none'}` +
-    (skipped.length ? `; skipped: ${skipped.join(', ')} [unchanged (closure)]` : ' (all)');
-  const markdown = `### Product oracle domain scope (${scope.reason})\n\n| Domain | Status |\n| --- | --- |\n${rows.join('\n')}\n`;
-  return { line, markdown };
-};
-
 module.exports = Object.freeze({
-  isProductInput,
   additionalProductInputs,
   classifyCacheDomain,
   classifySeed,
   diskCacheFiles,
   finishOracleSeed,
   finishSeed,
-  formatDomainSummary,
   hashDomainClosures,
   isGlobalProductInput,
   hydrateDomainCaches,

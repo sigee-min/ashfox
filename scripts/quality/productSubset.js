@@ -4,7 +4,6 @@ const path = require('node:path');
 const { compareText } = require('../shared');
 const { register } = require('../tests/tsRegister');
 const { loadModuleGraph, reachableFiles } = require('./moduleGraph');
-const { isProductInput } = require('./oracleCacheSeed');
 const {
   isGlobalProductInput,
   repositoryFiles,
@@ -296,61 +295,6 @@ const assertDomainClosures = (closures, snapshot, engineEntries = DOMAIN_ENGINE_
   }
 };
 
-const selectProductScope = (changedFiles, closures) => {
-  const allPacks = Object.keys(closures.packs).sort(compareText);
-  if (closures.unprovable || !Array.isArray(changedFiles) || changedFiles.length === 0) {
-    return {
-      full: true,
-      reason: closures.unprovable ? 'unprovable-closure' : 'full-scope',
-      domains: [...DOMAINS],
-      packs: allPacks,
-    };
-  }
-  const normalized = changedFiles
-    .map((file) => String(file).replace(/\\/g, '/').trim())
-    .filter(Boolean);
-  if (normalized.length === 0 || normalized.some(isGlobalProductInput)) {
-    return {
-      full: true,
-      reason: 'shared-input',
-      domains: [...DOMAINS],
-      packs: allPacks,
-    };
-  }
-  const selectedDomains = new Set();
-  const selectedPacks = new Set();
-  for (const file of normalized) {
-    let matched = false;
-    for (const domain of DOMAINS) {
-      if (!closures.domains[domain].fileSet.has(file)) continue;
-      selectedDomains.add(domain);
-      matched = true;
-    }
-    for (const [packName, record] of Object.entries(closures.packs)) {
-      if (!record.fileSet.has(file)) continue;
-      selectedPacks.add(packName);
-      selectedDomains.add('packs');
-      matched = true;
-    }
-    if (!matched && isProductInput(file)) {
-      return {
-        full: true,
-        reason: 'unknown-input',
-        domains: [...DOMAINS],
-        packs: allPacks,
-      };
-    }
-  }
-  const domains = DOMAINS.filter((domain) => selectedDomains.has(domain));
-  return {
-    full: domains.length === DOMAINS.length && selectedPacks.size === allPacks.length,
-    reason: 'closure',
-    domains,
-    packs: [...selectedPacks].sort(compareText),
-  };
-};
-
-const { sliceSnapshotByVisited, collectKeptFromVisited } = require('./productSlice');
 const allEntries = (config) =>
   config.packages.flatMap((pkg) => pkg.manifest.entries.map((entry) => ({ pkg, entry })));
 
@@ -370,98 +314,6 @@ const traceEntryPaths = (config, metaByPath, seedList) => {
   return visitedFiles;
 };
 
-const sourceMetadata = (snapshot) => {
-  const { inspectNativeSource } = nonWorldEngine();
-  planLayout().validateDeclaredSnapshotFiles(snapshot.config, snapshot.files);
-  return new Map(snapshot.files.map((f) => [f.path, inspectNativeSource(f.source, f.path)]));
-};
-
-const assertCompleteClosure = (snapshot, metaByPath) => {
-  const { assertAllSourcesReachable } = require('../../packages/asset-build/src/node/entryPlan');
-  const visitedFiles = traceEntryPaths(snapshot.config, metaByPath, allEntries(snapshot.config));
-  assertAllSourcesReachable(snapshot.files, visitedFiles);
-};
-
-const restrictExports = (seeds, exportByName, entryLookup, selectedPackages, packExports) => {
-  const included = new Set(seeds.map(({ entry }) => entry));
-  for (const [name, exp] of exportByName) {
-    if (
-      included.has(boundEntry(name, exportByName, entryLookup)?.entry) &&
-      selectedPackages.has(exp.entry.packageName)
-    )
-      packExports.add(name);
-  }
-  selectedPackages.clear();
-};
-
-const narrowSnapshotToDomains = (
-  snapshot,
-  selectedDomains,
-  selectedPacks = null,
-  entries,
-  packSources = {},
-) => {
-  if (entries) {
-    const packs = (snapshot.config.packs ?? []).map((pack) => {
-      const sources = packSources[pack.name];
-      if (!sources) return pack;
-      const assets = pack.assets.filter((asset) => sources.includes(asset.source));
-      if (!assets.length) throw new Error('Empty pack fixture: ' + pack.name);
-      return { ...pack, assets };
-    });
-    snapshot = { ...snapshot, config: { ...snapshot.config, packs } };
-  }
-  const showcaseSet = new Set(selectedDomains.filter((d) => SHOWCASE_DOMAINS.includes(d)));
-  const allPackNames = (snapshot.config.packs || []).map((pack) => pack.name);
-  const packSet = showcaseSet.has('packs') ? new Set(selectedPacks ?? allPackNames) : new Set();
-  if (
-    !entries &&
-    showcaseSet.size === SHOWCASE_DOMAINS.length &&
-    packSet.size === allPackNames.length
-  ) {
-    return { snapshot, narrowed: false };
-  }
-  const metaByPath = sourceMetadata(snapshot);
-  assertCompleteClosure(snapshot, metaByPath);
-  if (showcaseSet.size === 0) return { snapshot: null, narrowed: true };
-  const { elaborateModelVariants, joinPackagePath } = nonWorldEngine();
-  const entryLookup = buildEntryLookup(snapshot.config, snapshot.files, {
-    elaborateModelVariants,
-    joinPackagePath,
-  });
-  const pkgByName = new Map(snapshot.config.packages.map((pkg) => [pkg.name, pkg]));
-  const exportByName = new Map(snapshot.config.exports.map((exp) => [exp.name, exp]));
-  const selectedPackages = new Set(PACKAGE_DOMAINS.filter((domain) => showcaseSet.has(domain)));
-  const seeds = [];
-  const packExports = new Set();
-  for (const domain of selectedPackages) {
-    const pkg = pkgByName.get(domain);
-    for (const entry of pkg?.manifest.entries || []) {
-      if (!entries || entries.includes(joinPackagePath(pkg.root, entry.path)))
-        seeds.push({ pkg, entry });
-    }
-  }
-  for (const pack of snapshot.config.packs || []) {
-    if (!packSet.has(pack.name)) continue;
-    for (const ref of packRefs(pack)) {
-      const resolved = boundEntry(ref, exportByName, entryLookup);
-      if (!resolved) throw new Error(`Selected pack "${pack.name}" has unresolved export "${ref}"`);
-      seeds.push(resolved);
-      packExports.add(ref);
-    }
-  }
-  if (entries) restrictExports(seeds, exportByName, entryLookup, selectedPackages, packExports);
-  const visitedFiles = traceEntryPaths(snapshot.config, metaByPath, seeds);
-  const kept = {
-    ...collectKeptFromVisited(snapshot.config, visitedFiles, joinPackagePath),
-    visitedFiles,
-  };
-  return {
-    narrowed: true,
-    snapshot: sliceSnapshotByVisited(snapshot, kept, selectedPackages, packSet, packExports),
-  };
-};
-
 const assertBundleCoverage = (snapshot, bundle) => {
   const expected = [...snapshot.config.exports, ...(snapshot.config.packs ?? [])].map(
     (item) => item.name,
@@ -476,14 +328,10 @@ const assertBundleCoverage = (snapshot, bundle) => {
 module.exports = Object.freeze({
   DOMAINS,
   DOMAIN_ENGINE_ENTRIES,
-  NON_WORLD_DOMAINS,
   SHOWCASE_DOMAINS,
   WORLD_COMPILER_PREFIX,
   assertBundleCoverage,
   assertDomainClosures,
   buildDomainClosures,
-  sourceMetadata,
-  narrowSnapshotToDomains,
   resolveDomainEngineEntries,
-  selectProductScope,
 });
