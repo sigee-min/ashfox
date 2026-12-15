@@ -93,12 +93,13 @@ export const planBlockStamp = (
   [x, groundY, z]: readonly [number, number, number],
   rotationY: number,
   grid: ColumnGrid,
+  treeDesign?: string,
 ) => {
   const { step } = worldLod0ColumnGrid(grid);
   const index = (v: number) => columnAddress(grid, v, step) - columnAddress(grid, 0, step);
   const bx = index(x),
     bz = index(z);
-  const tree = planTreeStamp(catalog, asset, bx, bz);
+  const tree = planTreeStamp(catalog, asset, bx, bz, treeDesign);
   const stamp = tree ?? planNaturalStamp(catalog, asset, bx, bz, rotationY);
   return stamp ? { asset, stamp, tree, x, z, groundY } : null;
 };

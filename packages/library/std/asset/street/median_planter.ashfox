@@ -1,0 +1,58 @@
+ashfox 1
+model median_planter {
+  import "std/model/prop/modern_urban" as urban;
+
+  traits { tags = [median_planter, street]; contact = metal; }
+  export resource MedianPlanterFrame : surface_contract {
+    chart plinth { layout = box; coverage = opaque; }
+    chart bed { layout = box; coverage = opaque; }
+    chart rim { layout = box; coverage = opaque; }
+    chart soil { layout = box; coverage = opaque; }
+    chart hedge { layout = box; coverage = opaque; }
+    chart tuft { layout = box; coverage = opaque; }
+    chart bud { layout = box; coverage = opaque; }
+    material = opaque;
+  }
+  surface frame_skin : MedianPlanterFrame {
+    material = opaque;
+    texture atlas {
+      density = 1; background = void; background_alpha = 255;
+      palette {
+        void = #212936;
+        enamel = (#174364, #205a83, #3988b2);
+        leaf = (#1f5548, #45815a, #9cbf6a);
+        rubber = (#1a202c, #262e39, #354357);
+        steel = (#626e81, #8d9cb0, #c1cbd6);
+      }
+      chart plinth { layout = box; fill = rubber; }
+      chart bed { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
+      chart rim { layout = box; fill = enamel; roughness = 0.28; }
+      chart soil { layout = box; fill = rubber; }
+      chart hedge { layout = box; fill = leaf; }
+      chart tuft { layout = box; fill = leaf; }
+      chart bud { layout = box; fill = leaf; }
+    }
+  }
+  component Fixture {
+    requires rig frame : urban.UrbanPropRig;
+    requires surface skin : MedianPlanterFrame;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube plinth { origin = (-19u, 0u, -6u); size = (38u, 2u, 12u); surface = skin.plinth; }
+        cube bed { origin = (-21u, 2u, -7u); size = (42u, 7u, 14u); surface = skin.bed; }
+        cube rim { origin = (-22u, 8u, -8u); size = (44u, 2u, 16u); surface = skin.rim; }
+        cube soil { origin = (-20u, 10u, -6u); size = (40u, 1u, 12u); surface = skin.soil; }
+        cube hedge { origin = (-19u, 11u, -5u); size = (38u, 3u, 10u); surface = skin.hedge; }
+        cube tuft { origin = (-16u, 14u, -4u); size = (8u, 2u, 7u); mirror_x = tuft_right; surface = skin.tuft; }
+        cube bud { origin = (-5u, 14u, -3u); size = (9u, 1u, 7u); surface = skin.bud; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = urban.UrbanPropSkeleton;
+  use body : Fixture {
+    frame = urban.UrbanPropRig;
+    skin = frame_skin;
+  }
+}

@@ -355,19 +355,21 @@ const compileLayoutFeatures = (
   const pois = compileExplicitPois(source, resolver, pass.env.fixtures);
   assertTreePoiClearance(source, pois, settlements, raw.roads, pass.env, inputs.file);
   reserveExplicitPois(source, pois, resolver, pass.env.fixtures, inputs.file);
-  const features = { ...layout, pois };
-  const boulevards = furnishBoulevards(pass.boulevards, source, pass.env, resolver, inputs.file);
   const dressed = finalizeCivilSettlements(
-    features.settlements,
+    layout.settlements,
     pass.planned,
-    { ...pass.env, cavePortalMask: features.cavePortalMask },
-    features.roads,
+    { ...pass.env, cavePortalMask: layout.cavePortalMask },
+    layout.roads,
     villageAssetOptions(inputs),
     resolver,
   );
   const feat = {
-    ...features,
-    boulevards,
+    ...layout,
+    ...furnishBoulevards(pass.boulevards, source, pass.env, resolver, inputs, {
+      pois,
+      roads: layout.roads,
+      settlements: dressed,
+    }),
     resolver,
     settlements: dressed,
   };

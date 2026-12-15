@@ -11,6 +11,7 @@ export type PlacedWorldProp = Pick<
   WorldScatterInstance,
   'asset' | 'position' | 'rotationY' | 'scale'
 > & {
+  readonly treeDesign?: string;
   readonly scaleVec?: readonly [number, number, number];
   readonly paints?: readonly string[];
   readonly mountTop?: number;
@@ -70,6 +71,7 @@ export const collectInstancedProps = (
 };
 
 const poseOf = (p: {
+  readonly treeDesign?: string;
   readonly asset: string;
   readonly position: readonly [number, number, number];
   readonly facingDeg: number;
@@ -78,6 +80,7 @@ const poseOf = (p: {
   readonly riseY?: number;
 }): PlacedWorldProp => ({
   asset: p.asset,
+  ...(p.treeDesign ? { treeDesign: p.treeDesign } : {}),
   position: p.position,
   rotationY: (p.facingDeg * Math.PI) / 180,
   scale: p.scale,

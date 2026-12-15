@@ -10,7 +10,6 @@ import {
 import {
   type WorldBoxCollider,
   type WorldProduct,
-  type WorldScatterInstance,
   type WorldStructureRef,
 } from '../../../../compiler/world/contract';
 import { groundGeometry } from '../../../../compiler/world/placementFacts';
@@ -35,10 +34,7 @@ export interface OverhangColliderBox {
   readonly kind: 'overhang' | 'boulder';
 }
 
-type ColliderPropInstance = Pick<
-  WorldScatterInstance,
-  'asset' | 'position' | 'rotationY' | 'scale'
->;
+type ColliderPropInstance = import('./worldScatterBatch').PlacedWorldProp;
 
 const Q_GRID = 0.5;
 
@@ -224,6 +220,7 @@ const collectPropBoxes = (
       prop.position,
       prop.rotationY,
       product.heightfield,
+      prop.treeDesign,
     );
     if (!entry) continue;
     const { x: bx, z: bz, groundY, stamp } = entry;

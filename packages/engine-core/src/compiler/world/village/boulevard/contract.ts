@@ -2,7 +2,7 @@ import type { WorldBoulevardMedian } from '../../../../project/world/boulevard/c
 
 export type BoulevardSide = 'left' | 'right';
 
-const BOULEVARD_FURNITURE_KINDS = [
+export const BOULEVARD_FURNITURE_KINDS = [
   'lamp',
   'bus_stop',
   'subway_exit',
@@ -11,6 +11,7 @@ const BOULEVARD_FURNITURE_KINDS = [
   'signal',
   'ped_signal',
   'guardrail',
+  'planter',
 ] as const;
 export type BoulevardFurnitureKind = (typeof BOULEVARD_FURNITURE_KINDS)[number];
 
@@ -60,6 +61,8 @@ export interface BoulevardSidewalk {
 }
 
 export interface BoulevardTreePit {
+  readonly tree?: import('../../contractCivil').WorldCompiledPoi;
+  readonly skipped?: string;
   readonly id: string;
   readonly side: BoulevardSide;
   readonly station: number;
@@ -70,8 +73,9 @@ export interface BoulevardTreePit {
 
 export interface BoulevardFurnitureSlot {
   readonly id: string;
+  readonly prop: import('../../contractCivil').WorldCompiledPoi;
   readonly kind: BoulevardFurnitureKind;
-  readonly side: BoulevardSide;
+  readonly side: BoulevardSide | 'median';
   readonly station: number;
   readonly offset: number;
   readonly position: readonly [number, number, number];
@@ -105,7 +109,7 @@ export interface BoulevardFrontage {
   readonly depth: number;
 }
 
-export interface BoulevardSection {
+export interface BoulevardLayout {
   readonly name: string;
   readonly from: readonly [number, number];
   readonly to: readonly [number, number];
@@ -121,8 +125,12 @@ export interface BoulevardSection {
   readonly carriageways: readonly BoulevardLane[];
   readonly median: BoulevardMedianSection;
   readonly sidewalks: readonly [BoulevardSidewalk, BoulevardSidewalk];
+  readonly crossings: readonly Omit<BoulevardCrossing, 'signalAnchors'>[];
+  readonly frontage: BoulevardFrontage;
+}
+
+export interface BoulevardSection extends BoulevardLayout {
   readonly treePits: readonly BoulevardTreePit[];
   readonly furnitureSlots: readonly BoulevardFurnitureSlot[];
   readonly crossings: readonly BoulevardCrossing[];
-  readonly frontage: BoulevardFrontage;
 }

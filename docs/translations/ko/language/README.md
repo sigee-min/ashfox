@@ -92,6 +92,7 @@ Ashfox DSL은 모델·픽셀 스프라이트·사운드·VFX·구조물·월드�
 구조물과 월드는 `std/world/surface/structure`를 통해 기본 `block` 레코드를 불러옵니다.
 이 레코드를 내보내는 모듈은 `ashfox library std list structure/block`으로 확인할 수 있습니다.
 
+`dressing_item`의 `role`에는 식재 역할이나 실측한 가구 배치 슬롯을 지정합니다.
 가구를 배치할 때는 `asset_query`의 `all`, `any`, `none`으로 가져온 에셋의 태그를 검사합니다.
 `arrangement`의 `anchor`로 기준 가구를 선택하고 `items`에는 주변 가구의 상대 위치와 방향을 지정합니다.
 `asset_traits`의 `contact`는 배치된 모델의 접촉 재질을 나타냅니다.
@@ -499,7 +500,7 @@ Fixture request
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
-| `role` | `{"kind":"tag"}` | true | — | Role of a planted natural asset. |
+| `role` | `{"kind":"tag"}` | true | — | Planting role or measured furniture slot. |
 | `asset` | `{"kind":"asset"}` | true | — | Fixture reference. |
 | `query` | `{"kind":"record","schema":"asset_query"}` | true | — | Match candidate tags. |
 | `at` | `{"kind":"enum","values":["door","front","side","back","yard","wall","corner","sign","post","eave","seam","boundary","gate","edge","crossing","cable","row","center","junction","verge","ring","pole","stock","grove","hedgerow","shrub","midpoint","parking"]}` | false | — | Placement anchor. |

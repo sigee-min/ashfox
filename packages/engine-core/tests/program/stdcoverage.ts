@@ -30,8 +30,13 @@ const checkClosure = (spec: string) => {
     const mod = modules.get(current);
     assert.ok(mod, `Unresolved import ${current} from ${spec}`);
     for (const dependency of mod.imports.values()) expected.add(dependency);
+    // Standard structures with traits also load the surface and design registries.
+    if (/^structure /mu.test(mod.source)) {
+      expected.add('std/world/surface/terrain');
+      expected.add('std/world/surface/structure');
+    }
   }
-  if ([...expected].some((dep) => /^model /mu.test(modules.get(dep)!.source))) {
+  if ([...expected].some((dep) => /^(model|structure) /mu.test(modules.get(dep)!.source))) {
     expected.add(STD_INDEX);
     expected.add(cameraSpec);
     expected.add(lookSpec);

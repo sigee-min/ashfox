@@ -1,0 +1,104 @@
+ashfox 1
+// Pruned street trees: seven metres tall, a single upright stem and a compact crown.
+// The buried root column stays within the grate, even under quarter-turns and mirrors.
+structure urban_street_tree {
+  import "std/structure/tree/palette" as tree;
+
+  density = 1;
+  seed = 6001;
+  size = (3b, 9b, 3b);
+  traits { tags = [tree]; }
+  origin_y = -2;
+
+  outputs = [java_structure, glb];
+
+  params {
+    plane = 1;
+    linden_form = 0;
+    ginkgo_form = 0;
+    oak_form = 0;
+  }
+
+  export design plane_boulevard {}
+  export design linden_plaza { plane: int = 0; linden_form: int = 1; }
+  export design ginkgo_gold { plane: int = 0; ginkgo_form: int = 1; }
+  export design urban_oak_pruned { plane: int = 0; oak_form: int = 1; }
+
+  palette {
+    oak_bark = tree.Street.bark;
+    linden = tree.Street.leaves;
+    birch_bark = tree.Birch.bark;
+    ginkgo = tree.Birch.autumn;
+    oak = tree.Oak.leaves;
+  }
+
+  // Wide plane: two broad, broken canopy shelves with a low central leader.
+  repeat { axis = y; count = plane;
+    box { from = (0, 3, 0); to = (2, 3, 0); block = linden; }
+    box { from = (0, 3, 1); to = (0, 3, 1); block = linden; }
+    box { from = (2, 3, 1); to = (2, 3, 1); block = linden; }
+    box { from = (0, 3, 2); to = (2, 3, 2); block = linden; }
+    box { from = (0, 4, 0); to = (1, 4, 0); block = linden; }
+    box { from = (2, 4, 1); to = (2, 4, 1); block = linden; }
+    box { from = (1, 4, 2); to = (2, 4, 2); block = linden; }
+    box { from = (0, 5, 0); to = (2, 5, 0); block = linden; }
+    box { from = (0, 5, 1); to = (0, 5, 1); block = linden; }
+    box { from = (2, 5, 1); to = (2, 5, 1); block = linden; }
+    box { from = (0, 5, 2); to = (2, 5, 2); block = linden; }
+    box { from = (0, 6, 0); to = (1, 6, 0); block = linden; }
+    box { from = (0, 6, 1); to = (1, 6, 1); block = linden; }
+    limb { from = (1, -2, 1); to = (1, 5, 1); radius = 0; block = oak_bark; }
+  }
+
+  // Linden: full, rounded upper crown rising from a narrower base.
+  repeat { axis = y; count = linden_form;
+    box { from = (2, 3, 1); to = (2, 3, 1); block = linden; }
+    box { from = (0, 3, 2); to = (0, 3, 2); block = linden; }
+    box { from = (0, 4, 0); to = (2, 4, 0); block = linden; }
+    box { from = (0, 4, 1); to = (0, 4, 1); block = linden; }
+    box { from = (0, 4, 2); to = (2, 4, 2); block = linden; }
+    box { from = (0, 5, 0); to = (1, 5, 0); block = linden; }
+    box { from = (0, 5, 1); to = (0, 5, 1); block = linden; }
+    box { from = (2, 5, 1); to = (2, 5, 1); block = linden; }
+    box { from = (0, 5, 2); to = (2, 5, 2); block = linden; }
+    box { from = (0, 6, 0); to = (2, 6, 0); block = linden; }
+    box { from = (1, 6, 1); to = (2, 6, 1); block = linden; }
+    box { from = (0, 6, 2); to = (0, 6, 2); block = linden; }
+    box { from = (2, 6, 2); to = (2, 6, 2); block = linden; }
+    limb { from = (1, -2, 1); to = (1, 5, 1); radius = 0; block = oak_bark; }
+  }
+
+  // Ginkgo: stepped fan of golden foliage above a short leader.
+  repeat { axis = y; count = ginkgo_form;
+    box { from = (1, 3, 0); to = (1, 3, 0); block = ginkgo; }
+    box { from = (2, 3, 1); to = (2, 3, 1); block = ginkgo; }
+    box { from = (1, 3, 2); to = (1, 3, 2); block = ginkgo; }
+    box { from = (0, 4, 0); to = (1, 4, 0); block = ginkgo; }
+    box { from = (0, 4, 1); to = (2, 4, 1); block = ginkgo; }
+    box { from = (1, 4, 2); to = (2, 4, 2); block = ginkgo; }
+    box { from = (0, 5, 0); to = (1, 5, 0); block = ginkgo; }
+    box { from = (1, 5, 1); to = (1, 5, 1); block = ginkgo; }
+    box { from = (0, 5, 2); to = (0, 5, 2); block = ginkgo; }
+    box { from = (0, 6, 1); to = (2, 6, 1); block = ginkgo; }
+    box { from = (0, 6, 2); to = (2, 6, 2); block = ginkgo; }
+    limb { from = (1, -2, 1); to = (1, 3, 1); radius = 0; block = birch_bark; }
+  }
+
+  // Pruned oak: asymmetric clusters joined to a central stem.
+  repeat { axis = y; count = oak_form;
+    box { from = (1, 3, 0); to = (2, 3, 0); block = oak; }
+    box { from = (0, 3, 1); to = (0, 3, 1); block = oak; }
+    box { from = (0, 3, 2); to = (2, 3, 2); block = oak; }
+    box { from = (2, 4, 0); to = (2, 4, 0); block = oak; }
+    box { from = (1, 4, 2); to = (1, 4, 2); block = oak; }
+    box { from = (0, 5, 0); to = (0, 5, 0); block = oak; }
+    box { from = (2, 5, 0); to = (2, 5, 0); block = oak; }
+    box { from = (2, 5, 1); to = (2, 5, 1); block = oak; }
+    box { from = (2, 5, 2); to = (2, 5, 2); block = oak; }
+    box { from = (0, 6, 0); to = (1, 6, 0); block = oak; }
+    box { from = (1, 6, 1); to = (2, 6, 1); block = oak; }
+    box { from = (0, 6, 2); to = (1, 6, 2); block = oak; }
+    limb { from = (1, -2, 1); to = (1, 5, 1); radius = 0; block = oak_bark; }
+  }
+
+}

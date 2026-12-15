@@ -23,7 +23,6 @@ import {
 type Xz = readonly [number, number];
 type Point = PlacementBox['position'];
 export type PlacementTerrain = ColumnGrid & ColumnTerrain;
-
 type Cell = Readonly<{ x: number; z: number }>;
 
 interface Occupant {
@@ -290,7 +289,7 @@ export class PlacementResolver {
   reserveAsset(
     source: string,
     asset: string,
-    pose: Pick<PlacementBox, 'position' | 'facingDeg'>,
+    pose: Pick<PlacementBox, 'position' | 'facingDeg'> & { treeDesign?: string },
     geometry: PlacementGeometry,
     scale: number,
   ): string | null {
@@ -302,6 +301,7 @@ export class PlacementResolver {
         pose.position,
         (pose.facingDeg * Math.PI) / 180,
         this.terrain,
+        pose.treeDesign,
       );
     if (!stamp) return this.reserveGround(source, pose, geometry);
     if (!Number.isFinite(pose.facingDeg))

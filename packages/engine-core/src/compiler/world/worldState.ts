@@ -228,6 +228,7 @@ interface WorldAmbienceFeatures {
   readonly rivers: readonly WorldRiver[];
   readonly waterfalls: readonly WorldWaterfall[];
   readonly shoreMasks: ShoreMasks;
+  readonly steadyLights?: boolean;
   readonly boulevards: readonly BoulevardSection[];
 }
 
@@ -281,7 +282,8 @@ export const compileLivingWorldState = (
     weatherPresets,
   });
   const subterraneanLights = collectCaveSubterraneanLights(caves);
-  const isModernUrban = settlements.some((s) => s.theme?.features.steady_lights);
+  const isModernUrban =
+    features.steadyLights === true || settlements.some((s) => s.theme?.features.steady_lights);
   const policy = { urbanStageLighting: isModernUrban };
   const worldState: WorldLivingState = {
     ...policy,

@@ -245,7 +245,7 @@ const infill: WorldStructureCatalog = new Map([
   ],
 ]);
 for (const [plan, digest] of [
-  ['grid', '7698ecc0ee60fa8ca0f2d685299f3faa7f58cdeb49e0af04a859a3b48b91e772'],
+  ['grid', '92a9d791967fcf73d038f6d00cd7920f24d89b459ac221f31713750fd9acb89b'],
   ['hillside', 'f131011ae2e4f9540f225d41c6421e1b726eced15024445c7bfdad6dc0e94442'],
   ['crossroads', '9624c11ccbf31de2d77aced8e28c8aa63a83916fdcf3ea624afc3157e6c328c4'],
 ] as const) {

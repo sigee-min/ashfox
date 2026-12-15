@@ -25,6 +25,7 @@ export const planTreeStamp = (
   asset: string,
   bx: number,
   bz: number,
+  design?: string,
 ): TreeStampPlan | null => {
   const speciesId = resolveTreeAsset(product.growth, asset);
   const variants = speciesId ? product.trees?.[speciesId] : undefined;
@@ -35,7 +36,11 @@ export const planTreeStamp = (
     bz,
     product.source.terrain.seed + product.growth.species[speciesId]!.salt,
   );
-  const variant = variants[h % variants.length]!;
+  const variant =
+    design === undefined
+      ? variants[h % variants.length]
+      : variants.find((v) => v.design === design);
+  if (!variant) throw new Error('Unknown tree design ' + design);
   const tier = product.growth.species[speciesId]!.tier;
   // Forest retains the existing embed. Small tiers already bury roots in their authored grid;
   // a further block would leave their integral height/clearance envelope.

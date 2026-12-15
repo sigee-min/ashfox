@@ -41,7 +41,12 @@ interface WorldLivingPlayLayer {
 
 /** Compiles world living state and declarative ambience from compiled world layout layers. */
 export const compileWorldLivingState = (
-  { look, ambient, ambience }: Pick<WorldCompileInputs, 'look' | 'ambient' | 'ambience'>,
+  {
+    look,
+    ambient,
+    ambience,
+    civilProfiles,
+  }: Pick<WorldCompileInputs, 'look' | 'ambient' | 'ambience' | 'civilProfiles'>,
   { fixtures, settlements, boulevards, feat, civil, scatters, hydro }: WorldLivingLayout,
   { heightfield, presentClimates }: WorldLivingPlayLayer,
   structures: Readonly<Record<string, WorldStructureRef>> | undefined,
@@ -66,6 +71,7 @@ export const compileWorldLivingState = (
       waterfalls: feat.waterfalls,
       shoreMasks: hydro,
       boulevards,
+      steadyLights: boulevards.length > 0 && civilProfiles.themes.boulevard.features.steady_lights,
     },
     feat.caves,
     collectStructureLighting(settlements, structures),

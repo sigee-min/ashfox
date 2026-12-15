@@ -4,7 +4,6 @@ import { placementWorldDirection } from './footprint';
 import type { WorldKitStamp } from './contractCivil';
 import { stackedPlacements, structureTop } from './village/towerStack';
 import { scaleGeometry } from './placementShape';
-import { boulevardFacing, boulevardGeometry } from './village/boulevard/furniture';
 import type {
   WorldProduct,
   WorldScatterInstance,
@@ -267,16 +266,6 @@ export const placementViolations = (world: WorldProduct): string[] => {
     if (reason) issues.push(reason);
   };
   for (const poi of world.pois) check(reservePoi(resolver, world.fixtures, poi));
-  for (const section of world.boulevards) {
-    const facingDeg = boulevardFacing(section);
-    for (const slot of [...section.furnitureSlots, ...section.treePits]) {
-      const geometry =
-        'size' in slot
-          ? boulevardGeometry(slot.size, slot.size)
-          : boulevardGeometry(slot.halfLength * 2, slot.halfWidth * 2);
-      check(resolver.reserveGround(slot.id, { position: slot.position, facingDeg }, geometry));
-    }
-  }
   for (const settlement of world.settlements) {
     for (const p of settlement.village?.props ?? []) {
       check(reserveFixture(resolver, world.fixtures, p, p.id));

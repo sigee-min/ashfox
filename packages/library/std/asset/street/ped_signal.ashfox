@@ -1,0 +1,79 @@
+ashfox 1
+model ped_signal {
+  import "std/model/prop/modern_urban" as urban;
+
+  traits { tags = [ped_signal, street]; contact = metal; }
+  export resource PedSignalFrame : surface_contract {
+    chart shoe { layout = box; coverage = opaque; }
+    chart mast { layout = box; coverage = opaque; }
+    chart button { layout = box; coverage = opaque; }
+    chart case { layout = box; coverage = opaque; }
+    chart visor { layout = box; coverage = opaque; }
+    material = opaque;
+  }
+  surface frame_skin : PedSignalFrame {
+    material = opaque;
+    texture atlas {
+      density = 1; background = void; background_alpha = 255;
+      palette {
+        void = #212936;
+        enamel = (#174364, #205a83, #3988b2);
+        rubber = (#1a202c, #262e39, #354357);
+        steel = (#626e81, #8d9cb0, #c1cbd6);
+      }
+      chart shoe { layout = box; fill = rubber; }
+      chart mast { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
+      chart button { layout = box; fill = enamel; roughness = 0.28; }
+      chart case { layout = box; fill = rubber; }
+      chart visor { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
+    }
+  }
+  resource LensFinish : surface_contract {
+    chart head { layout = box; coverage = opaque; }
+    chart body { layout = box; coverage = opaque; }
+    chart arm { layout = box; coverage = opaque; }
+    chart foot { layout = box; coverage = opaque; }
+    material = opaque;
+  }
+  surface lenses : LensFinish {
+    material = opaque;
+    texture atlas {
+      density = 1; background = void; background_alpha = 255;
+      render_mode = emissive;
+      palette {
+        void = #212936;
+        led = (#32dd83, #52ffaa, #befdda);
+      }
+      chart head { layout = box; fill = led; }
+      chart body { layout = box; fill = led; }
+      chart arm { layout = box; fill = led; }
+      chart foot { layout = box; fill = led; }
+    }
+  }
+  component Fixture {
+    requires rig frame : urban.UrbanPropRig;
+    requires surface skin : PedSignalFrame;
+    requires surface glow : LensFinish;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube shoe { origin = (-4u, 0u, -4u); size = (8u, 3u, 8u); surface = skin.shoe; }
+        cube mast { origin = (-1u, 3u, -1u); size = (2u, 27u, 2u); surface = skin.mast; }
+        cube button { origin = (-2u, 16u, -3u); size = (4u, 5u, 3u); surface = skin.button; }
+        cube case { origin = (-4u, 30u, -4u); size = (8u, 13u, 5u); surface = skin.case; }
+        cube visor { origin = (-4u, 43u, -4.5u); size = (8u, 1u, 6u); surface = skin.visor; }
+        cube head { origin = (-1u, 39u, -4.5u); size = (2u, 2u, 1u); surface = glow.head; }
+        cube body { origin = (-1u, 35u, -4.5u); size = (2u, 3u, 1u); surface = glow.body; }
+        cube arm { origin = (-2u, 36u, -4.7u); size = (4u, 1u, 1u); surface = glow.arm; }
+        cube foot { origin = (-2u, 32u, -4.5u); size = (1u, 3u, 1u); mirror_x = foot_right; surface = glow.foot; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = urban.UrbanPropSkeleton;
+  use body : Fixture {
+    frame = urban.UrbanPropRig;
+    skin = frame_skin;
+    glow = lenses;
+  }
+}

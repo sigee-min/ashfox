@@ -12,7 +12,7 @@ import type {
   WorldStructureRef,
 } from './contract';
 import { placementBounds } from './footprint';
-import type { BoulevardSection } from './village/boulevard/contract';
+import type { BoulevardLayout } from './village/boulevard/contract';
 import { sampleBoulevardGradeY } from './village/boulevard/frame';
 import type { VillageTerrainEnv } from './village/contract';
 import { planStreetwall, type StreetwallLot, type StreetwallModules } from './village/streetwall';
@@ -50,7 +50,7 @@ const resolveModules = (
   return { podiumWidths, shaftWidth: shaft.size[0], depth: podiums[0]!.size[2] };
 };
 
-const assertAxisAligned = (section: BoulevardSection, spec: WorldStreetwallSpec, file: string) => {
+const assertAxisAligned = (section: BoulevardLayout, spec: WorldStreetwallSpec, file: string) => {
   const [ax, az] = section.axis;
   if (Math.abs(Math.abs(ax) - 1) < AXIS_EPS || Math.abs(Math.abs(az) - 1) < AXIS_EPS) return;
   failWorldLayout(
@@ -78,7 +78,7 @@ const sealLotPad = (env: VillageTerrainEnv, placement: WorldCompiledPlacement): 
 const placeLot = (
   ctx: {
     env: VillageTerrainEnv;
-    section: BoulevardSection;
+    section: BoulevardLayout;
     spec: WorldStreetwallSpec;
     settlement: string;
     file: string;
@@ -123,7 +123,7 @@ export const streetwallSettlementName = (name: string): string => `${name}_stree
 
 const compileStreetwall = (
   spec: WorldBoulevardSpec & { readonly streetwall: WorldStreetwallSpec },
-  section: BoulevardSection,
+  section: BoulevardLayout,
   ctx: {
     theme: import('./contract').SettlementTheme;
     env: VillageTerrainEnv;
@@ -158,7 +158,7 @@ const compileStreetwall = (
 /** World hook: one tower-only settlement per boulevard that declares a `streetwall`. */
 export const compileStreetwalls = (
   boulevards: readonly WorldBoulevardSpec[],
-  sections: readonly BoulevardSection[],
+  sections: readonly BoulevardLayout[],
   ctx: {
     theme: import('./contract').SettlementTheme;
     env: VillageTerrainEnv;

@@ -1,9 +1,11 @@
-import { testThemes } from '../support/look';
+import { PlacementResolver, columnLevel } from '../../src/compiler/world/placement';
+import { testThemes, testWorldAmbient } from '../support/look';
 import assert from 'node:assert/strict';
 import { boulevardProbe } from '../support/highrise';
 import { compileWorld } from '../../src/compiler/world';
 import {
-  planBoulevard,
+  planBoulevard as measureBoulevard,
+  furnishSection,
   type BoulevardSection,
   type BoulevardTerrainInput,
 } from '../../src/compiler/world/village/boulevard/plan';
@@ -14,6 +16,22 @@ import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { makeWorldSource } from './boulevardsrc';
 import { compileWithStdLook } from '../support/look';
 
+const dressing = { theme: testThemes.modern_urban, ...testWorldAmbient('test.ashfox') };
+const planBoulevard = (
+  spec: Parameters<typeof measureBoulevard>[0],
+  terrain: BoulevardTerrainInput,
+  seed: number,
+  file: string,
+  kit: typeof dressing,
+) =>
+  furnishSection(
+    measureBoulevard(spec, terrain, kit.theme),
+    spec,
+    new PlacementResolver(terrain),
+    seed,
+    file,
+    kit,
+  );
 const assertNoSlotOverlaps = (section: BoulevardSection, treePitch: number): void => {
   const curbOffset = section.sidewalks[0].curbOffset;
   const outerOffset = section.sidewalks[0].outerOffset;
@@ -33,7 +51,8 @@ const assertNoSlotOverlaps = (section: BoulevardSection, treePitch: number): voi
   }
   for (const slot of section.furnitureSlots) {
     const absOff = Math.abs(slot.offset);
-    assert.ok(absOff - slot.halfWidth >= curbOffset, `${slot.id} overlaps carriageway/median`);
+    if (slot.side === 'median') assert.ok(absOff + slot.halfWidth <= section.median.halfWidth);
+    else assert.ok(absOff - slot.halfWidth >= curbOffset, `${slot.id} overlaps carriageway/median`);
     assert.ok(absOff + slot.halfWidth <= outerOffset, `${slot.id} exceeds sidewalk`);
     for (const c of section.crossings) {
       assert.ok(
@@ -101,8 +120,8 @@ const testPlannerDeterminismAndSlopes = (): void => {
     cellSize: 1,
     seaLevel: 0,
   };
-  const a = planBoulevard(unit.boulevards[0]!, terrain, 42, 'det.ashfox', testThemes.modern_urban);
-  const b = planBoulevard(unit.boulevards[0]!, terrain, 42, 'det.ashfox', testThemes.modern_urban);
+  const a = planBoulevard(unit.boulevards[0]!, terrain, 42, 'det.ashfox', dressing);
+  const b = planBoulevard(unit.boulevards[0]!, terrain, 42, 'det.ashfox', dressing);
   assert.equal(JSON.stringify(a), JSON.stringify(b), 'planBoulevard must be byte-deterministic');
   assert.equal(Object.isFrozen(a), true);
   assert.equal(Object.isFrozen(a.carriageways), true);
@@ -119,13 +138,10 @@ const testPlannerDeterminismAndSlopes = (): void => {
   }
   // Verify the same pitch on level support. Steep raw columns cannot carry a two-cell pit.
   const level = { ...terrain, heights: new Float32Array(heights.length).fill(10) };
-  assertNoSlotOverlaps(
-    planBoulevard(unit.boulevards[0]!, level, 42, 'det.ashfox', testThemes.modern_urban),
-    8.5,
-  );
+  assertNoSlotOverlaps(planBoulevard(unit.boulevards[0]!, level, 42, 'det.ashfox', dressing), 8.5);
   for (const pit of a.treePits) {
     const [x, y, z] = pit.position;
-    assert.equal(y, Math.round(heights[(z + 128) * gridSize + x + 128]!));
+    assert.equal(y, columnLevel(terrain, x, z));
   }
 };
 
@@ -326,13 +342,7 @@ const testSignalClearance = (): void => {
     `);
     boulevardLine = src.split('\n').findIndex((line) => line.includes('boulevard main_ave')) + 1;
     const unit = parseWorldSource(src, 'signal-clearance.ashfox');
-    return planBoulevard(
-      unit.boulevards[0]!,
-      terrain,
-      42,
-      'signal-clearance.ashfox',
-      testThemes.modern_urban,
-    );
+    return planBoulevard(unit.boulevards[0]!, terrain, 42, 'signal-clearance.ashfox', dressing);
   };
 
   for (const [stations, station, side] of [
@@ -415,7 +425,7 @@ const testBoulevardGradingExclusionsAndEndCapBlend = (): void => {
     env,
     501,
     'grade_guard.ashfox',
-    testThemes.modern_urban,
+    dressing,
   );
   // Shift original terrain away from planned roadY (~24) so grading mutations are unmistakable.
   env.heights.fill(30);

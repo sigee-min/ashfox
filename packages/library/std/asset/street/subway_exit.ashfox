@@ -1,0 +1,101 @@
+ashfox 1
+model subway_exit {
+  import "std/model/prop/modern_urban" as urban;
+  import "std/model/prop/street_finish" as finish;
+
+  traits { tags = [subway_exit, street]; contact = metal; }
+  export resource SubwayExitFrame : surface_contract {
+    chart threshold { layout = box; coverage = opaque; }
+    chart sill { layout = box; coverage = opaque; }
+    chart back { layout = box; coverage = opaque; }
+    chart post { layout = box; coverage = opaque; }
+    chart rear { layout = box; coverage = opaque; }
+    chart lintel { layout = box; coverage = opaque; }
+    chart ridge { layout = box; coverage = opaque; }
+    chart glass { layout = box; coverage = opaque; }
+    chart rail { layout = box; coverage = opaque; }
+    chart handrail { layout = box; coverage = opaque; }
+    chart sign { layout = box; coverage = opaque; }
+    chart tread_0 { layout = box; coverage = opaque; }
+    chart tread_1 { layout = box; coverage = opaque; }
+    chart tread_2 { layout = box; coverage = opaque; }
+    chart tread_3 { layout = box; coverage = opaque; }
+    chart tread_4 { layout = box; coverage = opaque; }
+    chart tread_5 { layout = box; coverage = opaque; }
+    chart tread_6 { layout = box; coverage = opaque; }
+    chart tread_7 { layout = box; coverage = opaque; }
+    chart tread_8 { layout = box; coverage = opaque; }
+    material = opaque;
+  }
+  surface frame_skin : SubwayExitFrame {
+    material = opaque;
+    texture atlas {
+      density = 1; background = void; background_alpha = 255;
+      palette {
+        void = #212936;
+        enamel = (#174364, #205a83, #3988b2);
+        glass = (#62adc4, #8dcadf, #d7eff5);
+        rubber = (#1a202c, #262e39, #354357);
+        steel = (#626e81, #8d9cb0, #c1cbd6);
+      }
+      chart threshold { layout = box; fill = rubber; }
+      chart sill { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
+      chart back { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
+      chart post { layout = box; fill = enamel; roughness = 0.28; }
+      chart rear { layout = box; fill = enamel; roughness = 0.28; }
+      chart lintel { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
+      chart ridge { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
+      chart glass { layout = box; fill = glass; roughness = 0.08; pattern stripe { paint = steel; axis = x; period = 16px; width = 1px; } }
+      chart rail { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
+      chart handrail { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
+      chart sign { layout = box; fill = enamel; roughness = 0.28; }
+      chart tread_0 { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
+      chart tread_1 { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
+      chart tread_2 { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
+      chart tread_3 { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
+      chart tread_4 { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
+      chart tread_5 { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
+      chart tread_6 { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
+      chart tread_7 { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
+      chart tread_8 { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
+    }
+  }
+  component Fixture {
+    requires rig frame : urban.UrbanPropRig;
+    requires surface skin : SubwayExitFrame;
+    requires surface glow : urban.UrbanLedSurface;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube threshold { origin = (-40u, 0u, -12u); size = (80u, 1u, 24u); surface = skin.threshold; }
+        cube sill { origin = (-40u, 1u, -12u); size = (80u, 4u, 2u); surface = skin.sill; }
+        cube back { origin = (-40u, 1u, 10u); size = (80u, 4u, 2u); surface = skin.back; }
+        cube post { origin = (-38u, 5u, -12u); size = (2u, 38u, 2u); mirror_x = post_right; surface = skin.post; }
+        cube rear { origin = (-38u, 5u, 10u); size = (2u, 38u, 2u); mirror_x = rear_right; surface = skin.rear; }
+        cube lintel { origin = (-40u, 43u, -12u); size = (80u, 3u, 2u); surface = skin.lintel; }
+        cube ridge { origin = (-40u, 43u, 10u); size = (80u, 3u, 2u); surface = skin.ridge; }
+        cube glass { origin = (-40u, 46u, -12u); size = (80u, 1u, 24u); surface = skin.glass; }
+        cube rail { origin = (-36u, 18u, -12u); size = (72u, 2u, 2u); surface = skin.rail; }
+        cube handrail { origin = (-36u, 18u, 10u); size = (72u, 2u, 2u); surface = skin.handrail; }
+        cube sign { origin = (29u, 35u, -10u); size = (9u, 8u, 20u); surface = skin.sign; }
+        cube strip { origin = (38u, 38u, -9u); size = (1u, 2u, 18u); surface = glow.led; }
+        cube tread_0 { origin = (-39u, 1u, -10u); size = (8u, 1u, 20u); surface = skin.tread_0; }
+        cube tread_1 { origin = (-31u, 1u, -10u); size = (8u, 2u, 20u); surface = skin.tread_1; }
+        cube tread_2 { origin = (-23u, 1u, -10u); size = (8u, 3u, 20u); surface = skin.tread_2; }
+        cube tread_3 { origin = (-15u, 1u, -10u); size = (8u, 4u, 20u); surface = skin.tread_3; }
+        cube tread_4 { origin = (-7u, 1u, -10u); size = (8u, 5u, 20u); surface = skin.tread_4; }
+        cube tread_5 { origin = (1u, 1u, -10u); size = (8u, 6u, 20u); surface = skin.tread_5; }
+        cube tread_6 { origin = (9u, 1u, -10u); size = (8u, 7u, 20u); surface = skin.tread_6; }
+        cube tread_7 { origin = (17u, 1u, -10u); size = (8u, 8u, 20u); surface = skin.tread_7; }
+        cube tread_8 { origin = (25u, 1u, -10u); size = (8u, 9u, 20u); surface = skin.tread_8; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = urban.UrbanPropSkeleton;
+  use body : Fixture {
+    frame = urban.UrbanPropRig;
+    skin = frame_skin;
+    glow = finish.urban_led_glow;
+  }
+}

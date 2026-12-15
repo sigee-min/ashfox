@@ -1,0 +1,58 @@
+ashfox 1
+model cbd_streetlamp {
+  import "std/model/prop/modern_urban" as urban;
+  import "std/model/prop/street_finish" as finish;
+
+  traits { tags = [cbd_streetlamp, street]; contact = metal; }
+  export resource CbdStreetlampFrame : surface_contract {
+    chart shoe { layout = box; coverage = opaque; }
+    chart base { layout = box; coverage = opaque; }
+    chart mast { layout = box; coverage = opaque; }
+    chart collar { layout = box; coverage = opaque; }
+    chart beam { layout = box; coverage = opaque; }
+    chart hood { layout = box; coverage = opaque; }
+    material = opaque;
+  }
+  surface frame_skin : CbdStreetlampFrame {
+    material = opaque;
+    texture atlas {
+      density = 1; background = void; background_alpha = 255;
+      palette {
+        void = #212936;
+        enamel = (#174364, #205a83, #3988b2);
+        rubber = (#1a202c, #262e39, #354357);
+        steel = (#626e81, #8d9cb0, #c1cbd6);
+      }
+      chart shoe { layout = box; fill = rubber; }
+      chart base { layout = box; fill = enamel; roughness = 0.28; }
+      chart mast { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
+      chart collar { layout = box; fill = enamel; roughness = 0.28; }
+      chart beam { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
+      chart hood { layout = box; fill = enamel; roughness = 0.28; }
+    }
+  }
+  component Fixture {
+    requires rig frame : urban.UrbanPropRig;
+    requires surface skin : CbdStreetlampFrame;
+    requires surface glow : urban.UrbanLedSurface;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube shoe { origin = (-5u, 0u, -5u); size = (10u, 5u, 10u); surface = skin.shoe; }
+        cube base { origin = (-3u, 5u, -3u); size = (6u, 14u, 6u); surface = skin.base; }
+        cube mast { origin = (-1.5u, 19u, -1.5u); size = (3u, 73u, 3u); surface = skin.mast; }
+        cube collar { origin = (-3u, 92u, -3u); size = (6u, 6u, 6u); surface = skin.collar; }
+        cube beam { origin = (-8u, 98u, -1u); size = (16u, 2u, 2u); surface = skin.beam; }
+        cube hood { origin = (-20u, 98u, -4u); size = (12u, 3u, 8u); mirror_x = hood_right; surface = skin.hood; }
+        cube lens { origin = (-19u, 97u, -3u); size = (10u, 1u, 6u); mirror_x = lens_right; surface = glow.led; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = urban.UrbanPropSkeleton;
+  use body : Fixture {
+    frame = urban.UrbanPropRig;
+    skin = frame_skin;
+    glow = finish.urban_led_glow;
+  }
+}

@@ -35,6 +35,7 @@ import type { WorldNaturalCatalog } from './naturalCatalog';
 import type { BoulevardSection } from './village/boulevard/contract';
 import type { WorldFloraProduct } from './flora/contract';
 import type {
+  WorldCompiledPoi,
   WorldCompiledFarmPlot,
   WorldCompiledFortification,
   WorldCompiledQuay,
@@ -182,13 +183,7 @@ export interface WorldCompiledBridge {
   readonly kit?: readonly WorldKitStamp[];
 }
 
-export interface WorldCompiledPoi {
-  readonly name: string;
-  readonly asset: string;
-  readonly position: readonly [number, number, number];
-  readonly facingDeg: number;
-  readonly scale: number;
-}
+export type { WorldCompiledPoi } from './contractCivil';
 
 /** A structure a world imports: its compiled id, declared block size, and evaluated StructureGrid. */
 export type WorldStructureRef = {

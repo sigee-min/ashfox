@@ -1,11 +1,11 @@
-import { PlacementResolver } from '../../placement';
+import type { PlacementResolver } from '../../placement';
 import { deepFreeze } from '../../../../immutable';
 import type {
   WorldBoulevardMedian,
   WorldBoulevardSpec,
 } from '../../../../project/world/boulevard/contract';
 import type {
-  BoulevardCrossing,
+  BoulevardLayout,
   BoulevardLane,
   BoulevardMedianSection,
   BoulevardSection,
@@ -15,10 +15,11 @@ import type {
   BoulevardTerrainInput,
 } from './contract';
 import { buildAxisFrame, buildGradeProfile, stripQuad, worldPoint, type AxisFrame } from './frame';
-import { placeBoulevardFurniture, type CrossingSignals } from './furniture';
+import { placeBoulevardFurniture, type BoulevardDressing } from './furniture';
 
 export type {
   BoulevardCrossing,
+  BoulevardLayout,
   BoulevardFurnitureKind,
   BoulevardFurnitureSlot,
   BoulevardGradeSample,
@@ -130,11 +131,11 @@ const buildSidewalks = (
 
 const buildCrossings = (
   frame: AxisFrame,
-  signals: readonly CrossingSignals[],
+  stations: readonly number[],
   medianHalf: number,
   curbOffset: number,
-): readonly BoulevardCrossing[] =>
-  signals.map(({ distance: station, signalAnchors }) => {
+): BoulevardLayout['crossings'] =>
+  stations.map((station) => {
     const z0 = Math.max(0, station - ZEBRA_WIDTH * 0.5);
     const z1 = Math.min(frame.length, station + ZEBRA_WIDTH * 0.5);
     const leftStopStation = Math.min(frame.length, station + STOP_BAR_OFFSET);
@@ -167,7 +168,6 @@ const buildCrossings = (
       stopBarOffset: STOP_BAR_OFFSET,
       zebraPolygon: stripQuad(frame, z0, z1, -curbOffset, curbOffset),
       stopBars: [leftStopBar, rightStopBar],
-      signalAnchors,
     };
   });
 
@@ -178,24 +178,14 @@ const buildCrossings = (
 export const planBoulevard = (
   spec: WorldBoulevardSpec,
   terrain: BoulevardTerrainInput,
-  seed: number,
-  file: string,
-  theme: import('../../contract').SettlementTheme,
-): BoulevardSection => {
+  theme: BoulevardDressing['theme'],
+): BoulevardLayout => {
   const frame = buildAxisFrame(spec.from, spec.to);
   const medianHalf = spec.medianWidth * 0.5;
   const curbOffset = medianHalf + (spec.lanes / 2) * spec.laneWidth;
   const gradeProfile = buildGradeProfile(frame, terrain, theme.slope);
   const sidewalks = buildSidewalks(frame, curbOffset, spec, theme.curb);
-  const { treePits, slots, crossingSignals } = placeBoulevardFurniture(
-    frame,
-    new PlacementResolver(terrain),
-    spec,
-    curbOffset,
-    seed,
-    file,
-  );
-  const crossings = buildCrossings(frame, crossingSignals, medianHalf, curbOffset);
+  const crossings = buildCrossings(frame, spec.crossings, medianHalf, curbOffset);
 
   return deepFreeze({
     name: spec.name,
@@ -213,8 +203,6 @@ export const planBoulevard = (
     carriageways: buildCarriageways(frame, spec.lanes, spec.laneWidth, medianHalf),
     median: buildMedian(frame, spec.median, spec.medianWidth),
     sidewalks,
-    treePits,
-    furnitureSlots: slots,
     crossings,
     frontage: {
       polylines: [sidewalks[0].frontageLine, sidewalks[1].frontageLine] as const,
@@ -224,26 +212,29 @@ export const planBoulevard = (
 };
 
 export const furnishSection = (
-  section: BoulevardSection,
+  section: BoulevardLayout,
   spec: WorldBoulevardSpec,
   resolver: PlacementResolver,
   seed: number,
   file: string,
-) => {
-  const frame = buildAxisFrame(spec.from, spec.to);
-  const curb = section.sidewalks[0].curbOffset;
+  dressing: BoulevardDressing,
+): BoulevardSection => {
   const { treePits, slots, crossingSignals } = placeBoulevardFurniture(
-    frame,
+    section,
     resolver,
     spec,
-    curb,
+    section.sidewalks[0].curbOffset,
     seed,
     file,
+    dressing,
   );
   return deepFreeze({
     ...section,
     treePits,
     furnitureSlots: slots,
-    crossings: buildCrossings(frame, crossingSignals, section.median.halfWidth, curb),
+    crossings: section.crossings.map((crossing, i) => ({
+      ...crossing,
+      signalAnchors: crossingSignals[i]!,
+    })),
   });
 };
