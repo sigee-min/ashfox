@@ -13,7 +13,7 @@ import {
 } from '@ashfox/asset-build';
 import {
   canonicalSourceNewlines,
-  openAssetProject,
+  openCompiledModelProject,
   selectVisibleWorldChunks,
   SourceFailureError,
   workspaceFailures,
@@ -378,14 +378,10 @@ export const prepare = (snapshot: Snapshot, options?: PrepareOptions): Prepared 
       product,
       files: snapshot.files,
     };
-  const opened = openAssetProject({
-    workspace: product.workspace,
-    entry: product.entry,
-    identity: {
-      id: 'observe',
-      revision: compiled.buildKey,
-      createdAt: '2000-01-01T00:00:00.000Z',
-    },
+  const opened = openCompiledModelProject(product, {
+    id: 'observe',
+    revision: compiled.buildKey,
+    createdAt: '2000-01-01T00:00:00.000Z',
   });
   if (!opened.ok)
     throw new SourceFailureError(workspaceFailures(opened.diagnostics, product.sourcePath));

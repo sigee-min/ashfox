@@ -3,7 +3,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { decodeStructureNbt } from '@ashfox/engine-core';
+import { mock } from 'node:test';
+import { checkSnapshot } from '@ashfox/asset-build';
+import { prepareObservation, sealObservation } from '../../src/observe/prepare';
+import { inspect } from '../../src/observe/inspect';
+import { extractModelGlbMeta } from '../../src/observe/operations';
+import { compileModelGlbBytes, decodeStructureNbt, openAssetProject } from '@ashfox/engine-core';
 
 const validator = require('gltf-validator') as {
   validateBytes: (
@@ -185,6 +190,46 @@ const assertInvalidSoundHookRejected = (wsDir: string, temp: string): void => {
   assert.deepEqual(buildDiag, checkDiag);
 };
 
+const lowering: typeof import('../../../../packages/engine-core/src/compiler/program/asset/hir') = require('../../../../packages/engine-core/src/compiler/program/asset/hir');
+
+const assertModelObservation = async (file: string) => {
+  const snapshot = sealObservation({ file });
+  const lower = mock.fn(lowering.buildAssetHir);
+  const getter = mock.getter(lowering, 'buildAssetHir', () => lower);
+  const observed = await prepareObservation(snapshot).finally(() => getter.mock.restore());
+  assert.equal(lower.mock.callCount(), 1, 'cold model observation must lower exactly once');
+  assert.ok(observed.document && observed.product?.kind === 'model');
+  assert.equal(observed.document.scene, observed.product.model.scene);
+
+  const compiled = checkSnapshot(snapshot);
+  const product = compiled.products[0]!;
+  assert.equal(product.kind, 'model');
+  const opened = openAssetProject({
+    workspace: product.workspace,
+    entry: product.entry,
+    identity: { id: 'observe', revision: compiled.buildKey, createdAt: '2000-01-01T00:00:00.000Z' },
+  });
+  assert.ok(opened.ok);
+  const { project } = opened;
+  const baseline = {
+    ...observed,
+    product,
+    project,
+    document: project.document,
+    revision: compiled.sourceHash,
+  };
+  assert.equal(observed.project?.revision, compiled.buildKey);
+  assert.deepEqual(observed.document, project.document);
+  assert.deepEqual(await inspect(observed), await inspect(baseline));
+  const meta = extractModelGlbMeta(observed);
+  assert.ok(meta?.hooks?.anchors.length && meta.hooks.cues.length);
+  assert.deepEqual(meta, extractModelGlbMeta(baseline));
+  assert.deepEqual(
+    await compileModelGlbBytes(observed.document, meta),
+    await compileModelGlbBytes(project.document, extractModelGlbMeta(baseline)),
+  );
+};
+
 const main = async (): Promise<void> => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-hooks-cli-'));
   try {
@@ -350,6 +395,7 @@ sound slash_sfx {
     });
 
     const wsPath = path.join(wsDir, '.ashfoxworkspace');
+    await assertModelObservation(path.join(wsDir, 'assets/models/sword_actor.ashfox'));
     const buildRes = runCli('build', wsPath, '--sdk', 'three,unity,godot', '--json');
     assert.equal(buildRes.status, 0, buildRes.stdout + buildRes.stderr);
     const built = JSON.parse(buildRes.stdout).result;
