@@ -1,15 +1,15 @@
 ashfox 1
 module wing{
-export socket contract WingSocket{
+export resource WingSocket : socket_contract{
 }
-export surface contract WingSurface{
-chart shoulder box{}
-chart wing_arm box{}
-chart feather_a box{}
-chart feather_b box{}
-chart feather_c box{}
-chart tip box{}
-chart plume flat{}
+export resource WingSurface : surface_contract{
+chart shoulder { layout = box;}
+chart wing_arm { layout = box;}
+chart feather_a { layout = box;}
+chart feather_b { layout = box;}
+chart feather_c { layout = box;}
+chart tip { layout = box;}
+chart plume { layout = flat;}
 material=double;
 }
 export component FeatheredWingLeft{

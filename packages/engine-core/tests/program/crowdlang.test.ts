@@ -16,17 +16,17 @@ import { resolveWorkspaceEntryCompilation } from '../../src/project/workspace/gr
 
 const SIMPLE_RIGGED_MODEL = `ashfox 1
 model main {
-  rig contract R {
+  resource R : rig_contract {
     joint root { parent = none; role = root; channels = (rotation, position); }
     joint arm { parent = root; role=upper_limb;limb=arm;side=none; channels = rotation; }
   }
-  skeleton S implements R {
+  skeleton S : R {
     bind root { parent_origin = (0u, 0u, 0u); }
     bind arm { parent_origin = (0u, 8u, 0u); }
   }
-  surface contract Skin {
-    chart body box { coverage = opaque; }
-    chart limb box { coverage = opaque; }
+  resource Skin : surface_contract {
+    chart body { layout = box; coverage = opaque; }
+    chart limb { layout = box; coverage = opaque; }
     material = opaque;
   }
   surface coat: Skin {
@@ -34,8 +34,8 @@ model main {
     texture tex {
       background = bg; background_alpha = 255;
       palette { ${eyePalette} bg = #222222; tone = (#445566, #667788, #8899aa); }
-      ${eyeStamp} chart body box { fill = tone; ${eyeFace(0, 3)} }
-      chart limb box { fill = tone; }
+      ${eyeStamp} chart body { layout = box; fill = tone; ${eyeFace(0, 3)} }
+      chart limb { layout = box; fill = tone; }
     }
   }
   component Body {
@@ -52,7 +52,7 @@ model main {
       }
     }
   }
-  motion wave for R {
+  motion wave : R {
     duration = 0.5s;
     fps = 30;
     loop = loop;
@@ -66,7 +66,7 @@ model main {
   __SETTINGS__
   skeleton = S;
   motions = [wave];
-  use Body as body { skeleton = R; skin = coat; }
+  use body : Body { skeleton = R; skin = coat; }
 }`;
 
 const makeWsConfig = (): string =>

@@ -5,7 +5,7 @@ model framed_painting {
 
   traits { tags = [painting, art]; access = [north]; activities = [inspect]; contact = wood; mount = wall; }
   anchor inspect : frame.Examine { at = (0u, 13u, 0u); action = "inspect"; }
-  export skeleton FramedPaintingFrame implements frame.FurnitureRig {
+  export skeleton FramedPaintingFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component FramedPainting {
@@ -23,5 +23,5 @@ model framed_painting {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = FramedPaintingFrame;
-  use FramedPainting as body { rigging = frame.FurnitureRig; skin = finishes.HandledAmphoraFinish; }
+  use body : FramedPainting { rigging = frame.FurnitureRig; skin = finishes.HandledAmphoraFinish; }
 }

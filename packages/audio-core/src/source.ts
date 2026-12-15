@@ -1,3 +1,4 @@
+import { expandSoundSource } from '@ashfox/internal-contracts/program';
 import { roundedScalar } from './scalar';
 import { SOUND_SOURCE_KINDS } from './readSource';
 import {
@@ -411,6 +412,11 @@ const MAX_SOUND_SOURCE_BYTES = 262144;
 export const parseSoundUnit = (source: string, file = 'sound.ashfox'): SoundSourceUnit => {
   if (exceedsUtf8ByteLimit(source, MAX_SOUND_SOURCE_BYTES))
     new SoundCursor('', file).fail('sound source exceeds 256 KiB');
+  source = expandSoundSource(source, (issue) => {
+    const original = new SoundCursor(source, file);
+    original.offset = issue.span.start.offset;
+    return original.fail(issue.message, issue.hint, issue, issue.code);
+  });
   const cursor = new SoundCursor(source, file);
   for (const tok of ['ashfox', '1']) {
     cursor.take(tok);

@@ -83,10 +83,10 @@ assert.equal(dialProduct.kind, 'sprite');
 
 const sharedSource = `ashfox 1
 module shared {
-  export material red_skin { ramp { mode = auto; base = #c94040; preset = organic; } }
-  export material leaf { ramp { mode = auto; base = #509a44; preset = organic; } }
-  export material bark { ramp { mode = auto; base = #734b34; preset = wood; } }
-  export mask stem {
+  export resource red_skin : material { ramp { mode = auto; base = #c94040; preset = organic; } }
+  export resource leaf : material { ramp { mode = auto; base = #509a44; preset = organic; } }
+  export resource bark : material { ramp { mode = auto; base = #734b34; preset = wood; } }
+  export resource stem : mask {
     width = 16px;
     height = 24px;
     capsule stem_shaft { from = (8px, 22px); to = (11px, 4px); radius = 2.5px; }
@@ -391,13 +391,13 @@ model planter_probe {
     texture t {
       density = 1; atlas = (128px, 128px); background = bg; background_alpha = 255;
       palette { bg = #111111; clay = (#733433, #9f5048, #cc8051); }
-      chart basin box { fill = clay; }
-      chart soil box { fill = clay; }
-      chart sprig box { fill = clay; }
-      chart bloom box { fill = clay; }
+      chart basin { layout = box; fill = clay; }
+      chart soil { layout = box; fill = clay; }
+      chart sprig { layout = box; fill = clay; }
+      chart bloom { layout = box; fill = clay; }
     }
   }
-  use pot.Planter(w = span, d = 10u, h = 6u) as container { skeleton = pot.VillagePropRig; skin = paint; }
+  use container : pot.Planter { w = span; d = 10u; h = 6u; skeleton = pot.VillagePropRig; skin = paint; }
   variant long { span = 22u; }
   variant short { span = 12u; }
 }`;

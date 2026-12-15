@@ -55,17 +55,17 @@ const testOverhangDiagnostic = async (temp: string): Promise<void> => {
     badExprPath,
     `ashfox 1
 model overhang_demo {
-  rig contract R {
+  resource R : rig_contract {
     joint root { parent = none; role = root; channels = rotation; }
     joint head { parent = root; role = head; channels = rotation; }
   }
-  skeleton S implements R {
+  skeleton S : R {
     bind root { parent_origin = (0u, 0u, 0u); }
     bind head { parent_origin = (0u, 8u, -5u); }
   }
-  surface contract Skin {
-    chart body box { coverage = opaque; }
-    chart eye flat { coverage = opaque; }
+  resource Skin : surface_contract {
+    chart body { layout = box; coverage = opaque; }
+    chart eye { layout = flat; coverage = opaque; }
     material = cutout;
   }
   surface s: Skin {
@@ -73,8 +73,8 @@ model overhang_demo {
     texture t {
       background = bg; background_alpha = 0;
       palette { bg = #000000; dark = (#202020, #383838, #505050); light = (#a0a0a0, #d0d0d0, #f0f0f0); iris = (#1d6c78, #30a0b0, #6bd2e0); }
-      chart body box { fill = dark; grain = none; pattern border { paint = light; width = 1px; edges = all; } }
-      chart eye flat { fill = light; grain = none; pattern border { paint = iris; width = 1px; edges = all; } }
+      chart body { layout = box; fill = dark; grain = none; pattern border { paint = light; width = 1px; edges = all; } }
+      chart eye { layout = flat; fill = light; grain = none; pattern border { paint = iris; width = 1px; edges = all; } }
     }
   }
   component Body {
@@ -94,7 +94,7 @@ model overhang_demo {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = S;
-  use Body as b { skeleton = R; skin = s; }
+  use b : Body { skeleton = R; skin = s; }
 }`,
   );
   const res = await commandOutput(['check', badExprPath, '--json']);
@@ -316,13 +316,13 @@ const testDevHotReloadDistAndLatest = async (temp: string): Promise<void> => {
       modelPath,
       `ashfox 1
 model tideline_heron {
-  surface contract Skin { chart body box { coverage = opaque; } material = opaque; }
+  resource Skin : surface_contract { chart body { layout = box; coverage = opaque; } material = opaque; }
   surface s: Skin {
     material = opaque;
     texture t {
       background = bg; background_alpha = 255;
       palette { bg = #101014; tone = (#404048, #686874, #90909e); trim = (#24242a, #484854, #707080); }
-      chart body box { fill = tone; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart body { layout = box; fill = tone; pattern border { paint = trim; width = 1px; edges = all; } }
     }
   }
   component Box {
@@ -330,7 +330,7 @@ model tideline_heron {
     geometry { cube body { origin = (-2u, 12u, -2u); size = (4u, 4u, 4u); surface = skin.body; } }
   }
   settings { density = 16; forward = north; profile = prop; }
-  use Box as b { skin = s; }
+  use b : Box { skin = s; }
 }`,
     );
 

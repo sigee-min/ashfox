@@ -5,7 +5,7 @@ model floor_cushion {
 
   traits { tags = [cushion, woven, seat]; access = [south]; activities = [sit]; contact = wood; }
   anchor seat_0 : std.sit { at = (0u, 3u, 0u); facing = north; pose = stool; }
-  export skeleton FloorCushionFrame implements frame.FurnitureRig {
+  export skeleton FloorCushionFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component FloorCushion {
@@ -22,5 +22,5 @@ model floor_cushion {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = FloorCushionFrame;
-  use FloorCushion as body { rigging = frame.FurnitureRig; skin = finishes.FloorCushionFinish; }
+  use body : FloorCushion { rigging = frame.FurnitureRig; skin = finishes.FloorCushionFinish; }
 }

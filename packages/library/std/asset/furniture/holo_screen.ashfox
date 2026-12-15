@@ -9,7 +9,7 @@ model holo_screen {
   anchor status_1 : std.toggle_light { at = (6u, 6u, -1u); emission = emissive_prop; intensity = 8; radius = 3; default_on = true; }
   anchor status_2 : std.toggle_light { at = (-6u, 12u, -1u); emission = emissive_prop; intensity = 8; radius = 3; default_on = true; }
   anchor status_3 : std.toggle_light { at = (6u, 12u, -1u); emission = emissive_prop; intensity = 8; radius = 3; default_on = true; }
-  export skeleton HoloScreenFrame implements frame.FurnitureRig {
+  export skeleton HoloScreenFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component HoloScreen {
@@ -33,5 +33,5 @@ model holo_screen {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = HoloScreenFrame;
-  use HoloScreen as body { rigging = frame.FurnitureRig; skin = finishes.MetalTerminalFinish; glow = frame.Lamplight; }
+  use body : HoloScreen { rigging = frame.FurnitureRig; skin = finishes.MetalTerminalFinish; glow = frame.Lamplight; }
 }

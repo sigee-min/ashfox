@@ -1,29 +1,29 @@
 ashfox 1
 module marker {
   import "std/sprite/ui/badges" as badges;
-  export material quest_gold {
+  export resource quest_gold : material {
     ramp { mode = auto; base = #e8b642; preset = warm; }
   }
-  export material waypoint_cyan {
+  export resource waypoint_cyan : material {
     ramp { mode = auto; base = #47d4eb; preset = emissive; }
   }
-  export material danger_crimson {
+  export resource danger_crimson : material {
     ramp { mode = auto; base = #db4452; preset = vivid; }
   }
-  export material ally_emerald {
+  export resource ally_emerald : material {
     ramp { mode = auto; base = #4ec473; preset = organic; }
   }
-  export material iron_bezel {
+  export resource iron_bezel : material {
     ramp { mode = auto; base = #5b6573; preset = metal; }
   }
 
-  export mask diamond_pin {
+  export resource diamond_pin : mask {
     width = 32px;
     height = 32px;
     badge pin { variant = badges.pin.variant; cx = badges.pin.cx; cy = badges.pin.cy; rx = badges.pin.rx; ry = badges.pin.ry; }
   }
 
-  export mask chevron_down {
+  export resource chevron_down : mask {
     width = 32px;
     height = 24px;
     badge chev { variant = badges.chev.variant; cx = badges.chev.cx; cy = badges.chev.cy; rx = badges.chev.rx; ry = badges.chev.ry; stroke = badges.chev.stroke; }

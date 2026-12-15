@@ -182,13 +182,13 @@ const armorPieceSource = (
 model test_piece {
   import "std/model/armor/slots" as armor_slots;
   ${hostImport(rig)}
-  surface contract PieceSurface { chart plate box { coverage = opaque; } material = opaque; }
+  resource PieceSurface : surface_contract { chart plate { layout = box; coverage = opaque; } material = opaque; }
   surface plate_skin: PieceSurface {
     material = opaque;
     texture atlas {
       density = 2; background = bg; background_alpha = 255;
       palette { bg = #1e2028; steel = (#606a78, #8c98a8, #c4d0df); }
-      chart plate box { fill = steel; grain = soft; }
+      chart plate { layout = box; fill = steel; grain = soft; }
     }
   }
   component Shell {
@@ -199,7 +199,7 @@ model test_piece {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = armor_slots.ArmorPieceSkeleton;
-  use Shell as shell { skeleton = armor_slots.ArmorPieceRig; skin = plate_skin; }
+  use shell : Shell { skeleton = armor_slots.ArmorPieceRig; skin = plate_skin; }
   meta armor : std.ArmorPieceMeta { rig = "${rig}"; slot = "${slot}"; clearance_u = ${clearance}; ${setId ? `set_id = "${setId}";` : ''} }
 }
 `;

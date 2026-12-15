@@ -7,14 +7,14 @@ module splinter {
     seed = 151;
   }
 
-  export palette TimberChips {
+  export resource TimberChips : palette {
     core = #fff2d6;
     mid = #c98649;
     edge = #6e411d;
     smoke = #382c26;
   }
 
-  export palette StoneChips {
+  export resource StoneChips : palette {
     core = #f2f4f7;
     mid = #698ec2;
     edge = #39485e;

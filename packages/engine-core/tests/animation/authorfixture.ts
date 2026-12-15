@@ -5,7 +5,7 @@ import { workspaceFixture } from '../project/workspace/fixtures';
 
 /** A biped rig with two-bone leg IK limbs, foot anchors, and a `legs` chain-free spine. */
 const RIG = `
-  rig contract Rig {
+  resource Rig : rig_contract {
     joint root { parent = none; role = root; channels = (position, rotation, scale); }
     joint pelvis { parent = root; role=hips;side=none; channels = (position, rotation, scale); }
     joint torso { parent = pelvis; role=chest; channels = (rotation, scale); }
@@ -23,7 +23,7 @@ const RIG = `
     anchor foot_l { joint = left_foot; offset = (0u, -1u, 0u); }
     anchor foot_r { joint = right_foot; offset = (0u, -1u, 0u); }
   }
-  skeleton Skel implements Rig {
+  skeleton Skel : Rig {
     bind root { parent_origin = (0u, 0u, 0u); }
     bind pelvis { parent_origin = (0u, 8u, 0u); }
     bind torso { parent_origin = (0u, 2u, 0u); }
@@ -37,13 +37,13 @@ const RIG = `
     bind right_shin { parent_origin = (0u, -4u, 0u); }
     bind right_foot { parent_origin = (0u, -4u, 0u); }
   }
-  surface contract Skin { chart skull box { coverage = opaque; } chart body box { coverage = opaque; } material = opaque; }
+  resource Skin : surface_contract { chart skull { layout = box; coverage = opaque; } chart body { layout = box; coverage = opaque; } material = opaque; }
   surface skin : Skin {
     material = opaque;
     texture atlas {
       atlas = (32px, 32px); density = 1; background = fur; background_alpha = 255;
       palette { ${eyePalette} fur = (#6e4219, #8b5a2b, #ab7644); }
-      ${eyeStamp} chart skull box { fill = fur; ${eyeFace(0, 1)} } chart body box { fill = fur; grain = none; }
+      ${eyeStamp} chart skull { layout = box; fill = fur; ${eyeFace(0, 1)} } chart body { layout = box; fill = fur; grain = none; }
     }
   }
   component Body {

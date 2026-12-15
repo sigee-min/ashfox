@@ -5,7 +5,7 @@ model quench_trough {
 
   traits { tags = [quench_trough, smithy]; access = [north]; activities = [quench]; contact = wood; }
   anchor use_point : std.station { at = (0u, 10u, 0u); facing = north; station_kind = "quench"; }
-  export skeleton QuenchTroughFrame implements frame.FurnitureRig {
+  export skeleton QuenchTroughFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component QuenchTrough {
@@ -27,5 +27,5 @@ model quench_trough {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = QuenchTroughFrame;
-  use QuenchTrough as body { rigging = frame.FurnitureRig; skin = finishes.QuenchTroughFinish; }
+  use body : QuenchTrough { rigging = frame.FurnitureRig; skin = finishes.QuenchTroughFinish; }
 }

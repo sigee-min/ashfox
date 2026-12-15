@@ -39,19 +39,19 @@ model probe {
   import "std/probe/z" as z;
   import "std/probe/b" as b;
   settings { density = 16; forward = north; profile = prop; }
-  rig contract R { joint root { parent = none; role = root; channels = rotation; } }
-  skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }
+  resource R : rig_contract { joint root { parent = none; role = root; channels = rotation; } }
+  skeleton S : R { bind root { parent_origin = (0u, 0u, 0u); } }
   skeleton = S;
-  surface contract SC { chart part box { coverage = opaque; } material = opaque; }
+  resource SC : surface_contract { chart part { layout = box; coverage = opaque; } material = opaque; }
   surface skin: SC { material = opaque; texture atlas {
     density = 2; background = void; background_alpha = 255;
     palette { void = #282828; tone = (z.Tone.dark, #435466, b.Tone.light); }
-    chart part box { fill = tone; }
+    chart part { layout = box; fill = tone; }
   } }
   component C { requires rig s: R; requires surface u: SC; bind bone root to s.root;
     geometry { bone root { cube part { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = u.part; } } }
   }
-  use C as main { s = R; u = skin; }
+  use main : C { s = R; u = skin; }
 }
 `;
 

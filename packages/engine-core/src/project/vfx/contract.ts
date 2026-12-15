@@ -29,7 +29,7 @@ export interface VfxSourceUnit {
   readonly recipeBlocks: Readonly<Record<string, AshfoxNamedBlock>>;
   readonly entryElements: readonly AshfoxNamedBlock[];
   readonly entryEmitters: readonly AshfoxNamedBlock[];
-  readonly uses: readonly AshfoxBareStmt[];
+  readonly uses: readonly (AshfoxBareStmt | AshfoxNamedBlock)[];
   readonly props: Readonly<Record<string, AshfoxExpr>>;
   readonly paletteRef: string | null;
   readonly recipe: VfxRecipe | null;

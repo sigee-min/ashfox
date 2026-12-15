@@ -168,8 +168,8 @@ assert.equal(
 // Sprite declarations + unused declaration hygiene.
 const spriteMod = `ashfox 1
 module sprite_parts {
-  export mask square { width = 64px; height = 64px; rect r { x = 4px; y = 4px; width = 56px; height = 56px; radius = 6px; } }
-  export material gold { ramp { mode = explicit; colors = [#6c4a12, #c99728, #ffe16e]; } }
+  export resource square : mask { width = 64px; height = 64px; rect r { x = 4px; y = 4px; width = 56px; height = 56px; radius = 6px; } }
+  export resource gold : material { ramp { mode = explicit; colors = [#6c4a12, #c99728, #ffe16e]; } }
 }`;
 const spriteWithPreview = `ashfox 1
 sprite badge {
@@ -204,7 +204,7 @@ assert.deepEqual(okSprite.products[0]!.declarations.previews, [
 const deadSpriteImportSrc = `ashfox 1
 sprite badge {
   import "../module/sprite_parts.ashfox" as unused_parts;
-  export material c { ramp { mode = explicit; colors = [#444444, #999999, #eeeeee]; } }
+  export resource c : material { ramp { mode = explicit; colors = [#444444, #999999, #eeeeee]; } }
   profile = item;
   canvas = (128px, 128px);
   circle dot { cx = 64px; cy = 64px; radius = 24px; material = c; shade { form = round; light = top_left; contrast = 2; } }
@@ -274,18 +274,18 @@ const modelSrc = `ashfox 1
 model totem {
   outputs { glb; }
   preview spin { kind = gif; mode = turntable; fps = 8; duration = 1; }
-  export rig contract R {
+  export resource R : rig_contract {
     handedness = right;
     frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     joint root { parent = none; role = root; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
   }
-  export skeleton S implements R {
+  export skeleton S : R {
     bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
   }
-  export surface contract C { chart body box { coverage = opaque; } material = opaque; }
+  export resource C : surface_contract { chart body { layout = box; coverage = opaque; } material = opaque; }
   export surface tex: C {
     material = opaque;
-    texture atlas { background = bg; background_alpha = 255; palette { bg = #202020; t = (#444444, #888888, #cccccc); } chart body box { fill = t; } }
+    texture atlas { background = bg; background_alpha = 255; palette { bg = #202020; t = (#444444, #888888, #cccccc); } chart body { layout = box; fill = t; } }
   }
   export component B {
     requires rig s: R;
@@ -293,7 +293,7 @@ model totem {
     bind bone root to s.root;
     geometry { bone root { cube body { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = k.body; } } }
   }
-  settings { density = 16; forward = north; profile = prop; } skeleton = S; use B as b { s = R; k = tex; }
+  settings { density = 16; forward = north; profile = prop; } skeleton = S; use b : B { s = R; k = tex; }
 }`;
 const modelRes = compileDirectoryWorkspace(
   ws([{ name: 'totem', path: 'models/totem.ashfox' }], []),
@@ -406,7 +406,7 @@ sound dim_sfx {
 const dimSpriteSrc = `ashfox 1
 sprite dim_sp {
   import "../module/dim_mod.ashfox" as m;
-  export material c { ramp { mode = auto; base = m.Derived.tone; preset = warm; } }
+  export resource c : material { ramp { mode = auto; base = m.Derived.tone; preset = warm; } }
   profile = item; canvas = (128px, 128px);
   circle dot { cx = 64px; cy = 64px; radius = 24px; material = c; shade { form = round; light = top_left; contrast = 2; } }
 }`;
@@ -462,7 +462,7 @@ for (const [entry, filePath, src] of [
   [
     { name: 'bad_sp', path: 'sprites/bad_sp.ashfox' },
     'assets/sprites/bad_sp.ashfox',
-    `ashfox 1\nsprite bad_sp {\n  import "../module/bad_design.ashfox" as t;\n  export material c { ramp { mode = auto; base = t.T.color; preset = warm; } }\n  profile = item; canvas = (128px, 128px);\n  circle dot { cx = 64px; cy = 64px; radius = 24px; material = c; shade { form = round; light = top_left; contrast = 2; } }\n}`,
+    `ashfox 1\nsprite bad_sp {\n  import "../module/bad_design.ashfox" as t;\n  export resource c : material { ramp { mode = auto; base = t.T.color; preset = warm; } }\n  profile = item; canvas = (128px, 128px);\n  circle dot { cx = 64px; cy = 64px; radius = 24px; material = c; shade { form = round; light = top_left; contrast = 2; } }\n}`,
   ],
   [
     { name: 'bad_st', path: 'structures/bad_st.ashfox' },

@@ -144,7 +144,7 @@ ${VILLAGE_TREE_IMPORTS}
     tier = village;
     plan = main_street;
     palette = timber_stone;
-    buildings { tavern as river_inn { offset = (33, 0, -16); facing = south; } }
+    buildings { use river_inn : tavern { offset = (33, 0, -16); facing = south; } }
   }
   settlement east_post { at = (-12, 34); radius = 14; flatten { blend = 10; } }
   road span_road { from = west_town; through = [(-44, 52)]; to = east_post; width = 5; max_slope = 0.28; surface = cobble; }

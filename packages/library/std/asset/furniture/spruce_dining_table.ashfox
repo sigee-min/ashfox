@@ -5,7 +5,7 @@ model spruce_dining_table {
 
   traits { tags = [table, dining, rustic]; access = [west]; activities = [dine]; contact = wood; join = run; }
   anchor use_point : std.station { at = (0u, 16u, 0u); facing = north; station_kind = "dine"; }
-  export skeleton SpruceDiningTableFrame implements frame.FurnitureRig {
+  export skeleton SpruceDiningTableFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component SpruceDiningTable {
@@ -25,5 +25,5 @@ model spruce_dining_table {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = SpruceDiningTableFrame;
-  use SpruceDiningTable as body { rigging = frame.FurnitureRig; skin = finishes.TapStoolFinish; }
+  use body : SpruceDiningTable { rigging = frame.FurnitureRig; skin = finishes.TapStoolFinish; }
 }

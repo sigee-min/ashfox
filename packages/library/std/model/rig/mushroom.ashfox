@@ -1,13 +1,13 @@
 ashfox 1
 module mushroom{
-export rig contract MushroomRig{
+export resource MushroomRig : rig_contract{
 joint root{parent=none;role=root;channels=(position,rotation,scale);}
 joint stem{parent=root;role=chest;channels=(position,rotation,scale);}
 joint cap{parent=stem;role=head;channels=(position,rotation,scale);}
 chain spine=[root,stem,cap];
 anchor cap_apex{joint=cap;offset=(0,6u,0);}
 }
-export skeleton MushroomSkeleton implements MushroomRig{
+export skeleton MushroomSkeleton : MushroomRig{
 bind root{parent_origin=(0,0,0);}
 bind stem{parent_origin=(0,1u,0);}
 bind cap{parent_origin=(0,6u,0);}

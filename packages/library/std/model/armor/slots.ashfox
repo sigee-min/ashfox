@@ -1,12 +1,12 @@
 ashfox 1
 module slots{
-export socket contract ArmorSlot{role=armor;
+export resource ArmorSlot : socket_contract{role=armor;
 }
-export rig contract ArmorPieceRig{
+export resource ArmorPieceRig : rig_contract{
 joint root{parent=none;role=root;channels=rotation;}
 anchor mount{joint=root;offset=(0,0,0);}
 }
-export skeleton ArmorPieceSkeleton implements ArmorPieceRig{
+export skeleton ArmorPieceSkeleton : ArmorPieceRig{
 bind root{parent_origin=(0,0,0);}
 }
 }

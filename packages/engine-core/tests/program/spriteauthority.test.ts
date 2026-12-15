@@ -31,7 +31,7 @@ const compile = (source: string, file: string) => {
 
 const panel = (slice: string): string => `ashfox 1
 sprite panel {
-  export material bezel { ramp { mode = auto; base = #4a6378; preset = metal; } }
+  export resource bezel : material { ramp { mode = auto; base = #4a6378; preset = metal; } }
   profile = ui_9slice;
   canvas = (128px, 128px);
   ${slice}

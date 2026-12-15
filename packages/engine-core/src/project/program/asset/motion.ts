@@ -234,26 +234,6 @@ const readPoseKey = (reader: AssetReader): AssetPoseKeyDecl => {
   });
 };
 
-const readArgProperties = (reader: AssetReader, props: AssetPropertyDecl[]): void => {
-  if (!reader.match('(')) return;
-  if (!reader.check(')')) {
-    do {
-      const name = reader.id('Expected parameter name.');
-      reader.expect('=', 'Expected = in argument.');
-      const value = reader.expression();
-      props.push(
-        Object.freeze({
-          kind: 'property',
-          name: name.value,
-          value,
-          span: join(name.span, value.span),
-        }),
-      );
-    } while (reader.match(','));
-  }
-  reader.expect(')', 'Expected ) to close parameters.');
-};
-
 interface LayerBodyState {
   readonly properties: AssetPropertyDecl[];
   readonly tracks: AssetTrackDecl[];
@@ -316,7 +296,6 @@ const readLayer = (reader: AssetReader): AssetMotionLayerDecl => {
     if (selected) mode = selected;
     else readGait(reader, state, spec);
   }
-  readArgProperties(reader, state.gaitProps);
   let endSpan = id.span;
   if (reader.check('{')) {
     endSpan = readBraced(reader, 'layer', () => readLayerStatement(reader, state)).span;
@@ -406,7 +385,7 @@ const readMotionStatement = (reader: AssetReader, state: MotionParseState): void
 export const parseMotion = (reader: AssetReader, exported: boolean): AssetMotionDecl => {
   const start = reader.expectWord('motion', 'Expected motion.');
   const id = reader.id('Expected motion name.');
-  reader.expectWord('for', 'Motion requires for <rig-contract>.');
+  reader.expect(':', 'Motion requires : <rig-contract>.');
   const rig = reader.qualified('Expected rig contract name.');
   const state: MotionParseState = {
     properties: [],

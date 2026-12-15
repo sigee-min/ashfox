@@ -16,7 +16,7 @@ GLB는 엔진용 모델이고 PNG는 그 모델의 관찰 이미지입니다. �
 
 {{source-code:1}}
 
-텍스처에서 `chart rim : bright { roughness = 0.3; }`으로 필드 하나를 덮어씁니다. 기본 레이아웃은 box입니다. 평면에는 `chart badge flat : bright {}`를 쓰세요. 같은 종류의 패턴을 선언하면 기존 위치에서 교체하고 `pattern ao = none;`은 상속한 AO를 제거합니다. 색상 필드에서 `fill.shadow`, `fill.base`, `fill.light`로 최종 램프의 세 색을 참조하세요.
+텍스처에서 `chart rim : bright { roughness = 0.3; }`으로 필드 하나를 덮어씁니다. 기본 레이아웃은 box입니다. 평면에는 `chart badge : bright { layout = flat;}`를 쓰세요. 같은 종류의 패턴을 선언하면 기존 위치에서 교체하고 `pattern ao = none;`은 상속한 AO를 제거합니다. 색상 필드에서 `fill.shadow`, `fill.base`, `fill.light`로 최종 램프의 세 색을 참조하세요.
 
 피부와 날개에는 `std/core/material/natural`에서 `natural_coat`를 가져오고 `coat` 램프를 지정하세요. 부드러운 질감과 모서리 명암, 아래쪽 그림자에 이 램프를 쓰며 금속성은 0입니다. 도장한 부품에는 `std/core/material/metal`의 `enamel_coat`를 쓰면 기존 색으로 모서리에 명암을 줍니다. 너비나 높이가 3텍셀 미만인 면에는 모서리 패턴을 적용하지 않습니다. 노출된 금속에는 `trim` 램프와 `polished_trim`을 쓰세요.
 

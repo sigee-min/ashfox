@@ -31,7 +31,7 @@ for (const size of [64, 128, 256] as const) {
   const unit = parseSpriteSource(
     `ashfox 1
 sprite orb {
-  export material ruby { ramp { mode = auto; base = #d9466b; preset = gem; } }
+  export resource ruby : material { ramp { mode = auto; base = #d9466b; preset = gem; } }
   profile = item;
   canvas = (${size}px, ${size}px);
   circle body { cx = ${size * 0.5}px; cy = ${size * 0.5}px; radius = ${size * 0.32}px; material = ruby; shade { form = facet; model = gem; light = top_left; contrast = 3; specular = 2; } }
@@ -59,8 +59,8 @@ for (const [profile, seed] of [
     const file = 'blotch.ashfox';
     const source = `ashfox 1
 sprite blotched {
-  export material clay { ramp { mode = explicit; colors = [#500000, #a00000, #ff0000]; } }
-  export material moss { ramp { mode = explicit; colors = [#005000, #00a000, #00ff00]; } }
+  export resource clay : material { ramp { mode = explicit; colors = [#500000, #a00000, #ff0000]; } }
+  export resource moss : material { ramp { mode = explicit; colors = [#005000, #00a000, #00ff00]; } }
   profile = ${profile};
   canvas = (64px, 64px);
   fill ground {
@@ -84,8 +84,8 @@ sprite blotched {
 // 3. Exported module tiles default to 64x64 and preserve roughness/metallic/normalStrength metadata.
 const tileModule = `ashfox 1
 module blocks {
-  export material stone { ramp { mode = auto; base = #6a6e74; preset = stone; } }
-  export tile slab {
+  export resource stone : material { ramp { mode = auto; base = #6a6e74; preset = stone; } }
+  export resource slab : tile {
     roughness = 0.72;
     metallic = 0.15;
     normal_strength = 0.85;
@@ -189,8 +189,8 @@ const countSymbolHashes = <T>(path: string, run: () => T) => {
   const path = `${folder}/shared.ashfox`;
   const source = `ashfox 1
 module shared {
-  export material leaf { ramp { mode = auto; base = #509448; preset = warm; } }
-  export mask blade {
+  export resource leaf : material { ramp { mode = auto; base = #509448; preset = warm; } }
+  export resource blade : mask {
     width = 16px; height = 16px;
     ellipse shape { cx = 8px; cy = 8px; rx = 5px; ry = 7px; }
   }
@@ -267,7 +267,7 @@ for (const [key, first, second] of [
   const assignment = `${key} = ${second};`;
   const source = `ashfox 1
 module tiles {
-  export tile slab {
+  export resource slab : tile {
     ${key} = ${first};
     ${assignment}
   }
@@ -290,13 +290,13 @@ module tiles {
 const explicitTiles = parseSpriteSource(
   `ashfox 1
 module tiles {
-  export tile slab {
+  export resource slab : tile {
     canvas = (32px, 32px);
     roughness = 20%;
     metallic = 0.4;
     normal_strength = 1.5;
   }
-  export tile brick {
+  export resource brick : tile {
     canvas = (128px, 128px);
     roughness = 0.8;
     metallic = 0.1;
@@ -366,8 +366,8 @@ for (const badGrain of [
 
 const grainSprite = (grainDecl: string): string => `ashfox 1
 sprite plate {
-  export material stone { ramp { mode = auto; base = #6a727c; preset = stone; } }
-  export material trim { ramp { mode = auto; base = #9aa4b0; preset = metal; } }
+  export resource stone : material { ramp { mode = auto; base = #6a727c; preset = stone; } }
+  export resource trim : material { ramp { mode = auto; base = #9aa4b0; preset = metal; } }
   profile = tile;
   canvas = (64px, 64px);
   fill base {

@@ -1,10 +1,10 @@
 ashfox 1
 module winged_quadruped{
-export socket contract WingMount{
+export resource WingMount : socket_contract{
 }
-export socket contract TailMount{
+export resource TailMount : socket_contract{
 }
-export rig contract WingedQuadrupedRig{
+export resource WingedQuadrupedRig : rig_contract{
 joint root{parent=none;role=root;locomotion=quadruped;channels=(position,rotation,scale);}
 joint torso{parent=root;role=chest;channels=(position,rotation,scale);limits{pitch=-25deg..30deg;}}
 joint neck{parent=torso;role=neck;channels=rotation;limits{pitch=-30deg..35deg;yaw=-45deg..45deg;}}
@@ -27,7 +27,7 @@ socket wing_socket_l:WingMount{joint=wing_l;capacity=one;}
 socket wing_socket_r:WingMount{joint=wing_r;capacity=one;}
 socket tail_socket:TailMount{joint=tail;capacity=one;}
 }
-export skeleton WingedQuadrupedSkeleton implements WingedQuadrupedRig{
+export skeleton WingedQuadrupedSkeleton : WingedQuadrupedRig{
 bind root{parent_origin=(0,0,0);}
 bind torso{parent_origin=(0,14u,0);}
 bind neck{parent_origin=(0,5u,-6u);}

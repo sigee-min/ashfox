@@ -46,7 +46,7 @@ world ridge_block {
     dressing = low;
     infill = false;
     buildings {
-      hut as west_hut { offset = (0, 0, 0); facing = east; }
+      use west_hut : hut { offset = (0, 0, 0); facing = east; }
     }
   }
   landmark hidden_obelisk {
@@ -262,7 +262,7 @@ world blocked_nav {
     at = (0, 0); radius = 12; safe_zone = 16; flatten { blend = 6; }
     plan = main_street; center = none; dressing = low; infill = false;
     buildings {
-      tavern as center_hall { offset = (0, 0, 0); facing = south; }
+      use center_hall : tavern { offset = (0, 0, 0); facing = south; }
     }
   }
   landmark west_post { kind = monolith; at = (-10, 0); elevation = 12; }

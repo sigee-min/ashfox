@@ -268,13 +268,13 @@ model probe {
   import "std/model/anatomy/human_body" as body;
   settings { density = 16; forward = north; profile = prop; }
   skeleton = body.S;
-  surface contract SC { chart box_skin box { coverage = opaque; } material = opaque; }
+  resource SC : surface_contract { chart box_skin { layout = box; coverage = opaque; } material = opaque; }
   surface skin: SC {
     material = opaque;
     texture atlas {
       density = 2; background = bg; background_alpha = 255;
       palette { bg = #282c34; tone = (#3c4252, #6f7991, #abb6cf); }
-      chart box_skin box { fill = tone; }
+      chart box_skin { layout = box; fill = tone; }
     }
   }
   component Body {
@@ -282,7 +282,7 @@ model probe {
     bind bone root to r.root;
     geometry { bone root { cube box_body { origin = (0u, 0u, 0u); size = (4u, h, 4u); surface = s.box_skin; } } }
   }
-  use Body as main { r = body.R; s = skin; }
+  use main : Body { r = body.R; s = skin; }
   ${variants.map((v, i) => `variant ${v} { h = ${i % 2 === 0 ? 4 : 8}u; }`).join('\n  ')}
 }`,
   );
@@ -290,8 +290,8 @@ model probe {
     path.join(stdDir, 'human_body.ashfox'),
     `ashfox 1
 module human_body {
-  export rig contract R { joint root { parent = none; role = root; channels = rotation; } }
-  export skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }
+  export resource R : rig_contract { joint root { parent = none; role = root; channels = rotation; } }
+  export skeleton S : R { bind root { parent_origin = (0u, 0u, 0u); } }
 }`,
   );
 

@@ -44,16 +44,16 @@ const compileAndAudit = (
 
 const lv0Source = (): string => `ashfox 1
 model main {
-  rig contract R {
+  resource R : rig_contract {
     handedness = right;
     frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     joint root { parent = none; role = root; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
   }
-  skeleton S implements R {
+  skeleton S : R {
     bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
   }
-  surface contract Skin {
-    chart body box { coverage = opaque; }
+  resource Skin : surface_contract {
+    chart body { layout = box; coverage = opaque; }
     material = opaque;
   }
   surface base: Skin {
@@ -61,7 +61,7 @@ model main {
     texture atlas {
       background = bg; background_alpha = 255;
       palette { ${eyePalette} bg = #101010; body = (#686868, #7f7f7f, #969696); }
-      ${eyeStamp} chart body box { fill = body; ${eyeFace(2, 3)} }
+      ${eyeStamp} chart body { layout = box; fill = body; ${eyeFace(2, 3)} }
     }
   }
   component Body {
@@ -72,24 +72,24 @@ model main {
   }
   settings { density = 16; forward = north; profile = creature; }
     skeleton = S;
-    use Body as b { skeleton = R; skin = base; }
+    use b : Body { skeleton = R; skin = base; }
 }`;
 
 const lv1Source = (): string => `ashfox 1
 model main {
-  rig contract R {
+  resource R : rig_contract {
     handedness = right;
     frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     joint root { parent = none; role = root; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
   }
-  skeleton S implements R {
+  skeleton S : R {
     bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
   }
-  surface contract Skin {
-    chart torso box { coverage = opaque; }
-    chart head box { coverage = opaque; }
-    chart ear box { coverage = opaque; }
-    chart leg box { coverage = opaque; }
+  resource Skin : surface_contract {
+    chart torso { layout = box; coverage = opaque; }
+    chart head { layout = box; coverage = opaque; }
+    chart ear { layout = box; coverage = opaque; }
+    chart leg { layout = box; coverage = opaque; }
     material = opaque;
   }
   surface base: Skin {
@@ -97,10 +97,10 @@ model main {
     texture atlas {
       background = bg; background_alpha = 255;
       palette { ${eyePalette} bg = #101010; coat = (#502818, #8a4828, #c46d40); }
-      chart torso box { fill = coat; }
-      ${eyeStamp} chart head box { fill = coat; ${eyeFace(1, 1)} }
-      chart ear box { fill = coat; }
-      chart leg box { fill = coat; }
+      chart torso { layout = box; fill = coat; }
+      ${eyeStamp} chart head { layout = box; fill = coat; ${eyeFace(1, 1)} }
+      chart ear { layout = box; fill = coat; }
+      chart leg { layout = box; fill = coat; }
       grain clustered { seed = 11; }
     }
   }
@@ -123,7 +123,7 @@ model main {
   }
   settings { density = 16; forward = north; profile = creature; }
     skeleton = S;
-    use Body as b { skeleton = R; skin = base; }
+    use b : Body { skeleton = R; skin = base; }
 }`;
 
 const creatureSource = (level: 2 | 3 | 4): string => {
@@ -149,17 +149,17 @@ const creatureSource = (level: 2 | 3 | 4): string => {
     ...(lv4 ? lv4ChartIds : []),
   ];
   const chartContractDecls = [
-    ...allBoxIds.map((id) => `chart ${id} box { coverage = opaque; }`),
-    ...(lv4 ? ['chart fin flat { coverage = binary; }'] : []),
+    ...allBoxIds.map((id) => `chart ${id} { layout = box; coverage = opaque; }`),
+    ...(lv4 ? ['chart fin { layout = flat; coverage = binary; }'] : []),
   ].join('\n    ');
   const boxChartRule = (id: string): string => {
     if (!highCraft) {
       return id === 'head'
-        ? `chart ${id} box { fill = coat; face north { pattern stripe { paint = belly; axis = v; period = 4px; width = 1px; phase = 0; } stamp gaze { face_role = eye; at = (2px,2px); } } }`
-        : `chart ${id} box { fill = coat; }`;
+        ? `chart ${id} { layout = box; fill = coat; face north { pattern stripe { paint = belly; axis = v; period = 4px; width = 1px; phase = 0; } stamp gaze { face_role = eye; at = (2px,2px); } } }`
+        : `chart ${id} { layout = box; fill = coat; }`;
     }
     if (id === 'head') {
-      return `chart head box {
+      return `chart head { layout = box;
         fill = coat; grain = soft;
         pattern gradient { to = belly; axis = y; space = local; soft = 0.18; }
         pattern border { paint = dark; width = 1px; edges = bottom; }
@@ -168,39 +168,39 @@ const creatureSource = (level: 2 | 3 | 4): string => {
       }`;
     }
     if (id === 'chest' || id === 'muzzle' || id === 'paw_f' || id === 'paw_b') {
-      return `chart ${id} box {
+      return `chart ${id} { layout = box;
         fill = belly; ${lv4 ? 'grain = none; pattern ao { strength = 0.35; radius = 0.6u; }' : ''}
         pattern border { paint = coat; width = 1px; edges = bottom; }
       }`;
     }
     if (!lv4) {
-      return `chart ${id} box {
+      return `chart ${id} { layout = box;
         fill = coat; grain = soft;
         pattern gradient { to = dark; axis = y; space = model; soft = 0.2; }
         ${id === 'torso' ? 'pattern ao { strength = 0.45; radius = 0.8u; }' : ''}
       }`;
     }
     if (id === 'torso' || id === 'tail_a' || id === 'tail_b') {
-      return `chart ${id} box {
+      return `chart ${id} { layout = box;
         fill = coat; grain = clustered;
         pattern gradient { from = dark; to = coat; axis = y; space = model; soft = 0.15; }
         ${id === 'torso' ? 'pattern ao { strength = 0.35; radius = 0.6u; }' : ''}
       }`;
     }
     if (id === 'u_leg_f' || id === 'u_leg_b') {
-      return `chart ${id} box {
+      return `chart ${id} { layout = box;
         fill = coat; grain = soft;
         pattern ao { strength = 0.35; radius = 0.6u; }
       }`;
     }
-    return `chart ${id} box {
+    return `chart ${id} { layout = box;
       fill = coat; grain = soft;
       pattern border { paint = dark; width = 1px; edges = bottom; }
     }`;
   };
   return `ashfox 1
 model main {
-  rig contract R {
+  resource R : rig_contract {
     handedness = right;
     frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     joint root { parent = none; role = root; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
@@ -213,7 +213,7 @@ model main {
     ${lv4 ? 'joint leg_bl { parent = body; role=upper_limb;limb=leg;side=none; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }' : ''}
     ${lv4 ? 'joint leg_br { parent = body; role=upper_limb;limb=leg;side=none; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }' : ''}
   }
-  skeleton S implements R {
+  skeleton S : R {
     bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
     bind body { parent_origin = (0u, 6u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
     bind head { parent_origin = (0u, 5u, -5u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
@@ -224,7 +224,7 @@ model main {
     ${lv4 ? 'bind leg_bl { parent_origin = (-3u, -1u, 4u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }' : ''}
     ${lv4 ? 'bind leg_br { parent_origin = (3u, -1u, 4u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }' : ''}
   }
-  motion idle for R {
+  motion idle : R {
     duration = 2s; fps = 20; loop = loop; rest_relative = true;
     track head.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 1s = (4deg, 6deg, 0deg) linear; key 2s = (0deg, 0deg, 0deg) linear; }
     ${highCraft ? 'track body.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 1s = (3deg, 0deg, 0deg) linear; key 2s = (0deg, 0deg, 0deg) linear; }' : ''}
@@ -232,8 +232,8 @@ model main {
     ${lv4 ? 'track leg_fl.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 1s = (-4deg, 0deg, 0deg) linear; key 2s = (0deg, 0deg, 0deg) linear; }' : ''}
     ${highCraft ? 'track tail.rotation { key 0s = (0deg, -8deg, 0deg) linear; key 1s = (4deg, 8deg, 0deg) linear; key 2s = (0deg, -8deg, 0deg) linear; }' : ''}
   }
-  ${lv4 ? 'motion alert for R { duration = 1s; fps = 20; loop = loop; rest_relative = true; track head.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.5s = (-10deg, 12deg, 0deg) linear; key 1s = (0deg, 0deg, 0deg) linear; } }' : ''}
-  surface contract Skin {
+  ${lv4 ? 'motion alert : R { duration = 1s; fps = 20; loop = loop; rest_relative = true; track head.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.5s = (-10deg, 12deg, 0deg) linear; key 1s = (0deg, 0deg, 0deg) linear; } }' : ''}
+  resource Skin : surface_contract {
     ${chartContractDecls}
     material = ${lv4 ? 'double' : 'opaque'};
   }
@@ -251,7 +251,7 @@ model main {
       }
       ${highCraft ? 'stamp eye_dot { size = (3px, 3px); rect eye { x = 0px; y = 0px; width = 3px; height = 3px; fill = eye; } dot shine { at = (1px,1px); fill = sparkle; } }' : eyeStamp}
       ${allBoxIds.map(boxChartRule).join('\n      ')}
-      ${lv4 ? 'chart fin flat { fill = coat; mask { rect panel1 { x = 0px; y = 1px; width = 2px; height = 1.5px; } rect panel2 { x = 0px; y = 2.5px; width = 1px; height = 1px; } rect panel3 { x = 1px; y = 0px; width = 1px; height = 1px; } rect panel4 { x = 0.5px; y = 0.5px; width = 0.5px; height = 0.5px; } rect panel5 { x = 1px; y = 2.5px; width = 0.5px; height = 0.5px; } } grain = soft; pattern gradient { to = belly; axis = y; space = model; soft = 0.2; } }' : ''}
+      ${lv4 ? 'chart fin { layout = flat; fill = coat; mask { rect panel1 { x = 0px; y = 1px; width = 2px; height = 1.5px; } rect panel2 { x = 0px; y = 2.5px; width = 1px; height = 1px; } rect panel3 { x = 1px; y = 0px; width = 1px; height = 1px; } rect panel4 { x = 0.5px; y = 0.5px; width = 0.5px; height = 0.5px; } rect panel5 { x = 1px; y = 2.5px; width = 0.5px; height = 0.5px; } } grain = soft; pattern gradient { to = belly; axis = y; space = model; soft = 0.2; } }' : ''}
       grain clustered { seed = 42; }
       tone ${highCraft ? 'painterly' : 'voxel'};
     }
@@ -296,24 +296,24 @@ model main {
   settings { density = 16; forward = north; profile = creature; }
     skeleton = S;
     motions = [${lv4 ? 'idle, alert' : 'idle'}];
-    use Body as b { skeleton = R; skin = craft; }
+    use b : Body { skeleton = R; skin = craft; }
 }`;
 };
 
 const propSource = (profileLine = 'profile = prop;'): string => `ashfox 1
 model main {
-  rig contract R {
+  resource R : rig_contract {
     handedness = right;
     frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     joint root { parent = none; role = root; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
   }
-  skeleton S implements R {
+  skeleton S : R {
     bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
   }
-  surface contract Skin {
-    chart base box { coverage = opaque; }
-    chart metal box { coverage = opaque; }
-    chart cap box { coverage = opaque; }
+  resource Skin : surface_contract {
+    chart base { layout = box; coverage = opaque; }
+    chart metal { layout = box; coverage = opaque; }
+    chart cap { layout = box; coverage = opaque; }
     material = opaque;
   }
   surface lantern: Skin {
@@ -322,9 +322,9 @@ model main {
       density = 2;
       background = bg; background_alpha = 255;
       palette { bg = #2c2e36; iron = (#323745, #525b70, #7e8aa6); glow = (#a85410, #e69222, #ffdf70); }
-      chart base box { fill = iron; grain = clustered; pattern ao { strength = 0.4; radius = 0.7u; } pattern border { paint = glow; width = 1px; edges = top; } }
-      chart metal box { fill = glow; grain = soft; pattern gradient { from = glow; to = iron; axis = y; space = model; soft = 0.15; } }
-      chart cap box { fill = iron; grain = none; pattern ao { strength = 0.4; radius = 0.7u; } pattern border { paint = glow; width = 1px; edges = bottom; } }
+      chart base { layout = box; fill = iron; grain = clustered; pattern ao { strength = 0.4; radius = 0.7u; } pattern border { paint = glow; width = 1px; edges = top; } }
+      chart metal { layout = box; fill = glow; grain = soft; pattern gradient { from = glow; to = iron; axis = y; space = model; soft = 0.15; } }
+      chart cap { layout = box; fill = iron; grain = none; pattern ao { strength = 0.4; radius = 0.7u; } pattern border { paint = glow; width = 1px; edges = bottom; } }
       tone painterly;
     }
   }
@@ -342,7 +342,7 @@ model main {
   }
   settings { density = 16; forward = north; ${profileLine} }
     skeleton = S;
-    use Lantern as l { skeleton = R; skin = lantern; }
+    use l : Lantern { skeleton = R; skin = lantern; }
 }`;
 
 const lv0 = compileAndAudit(lv0Source());

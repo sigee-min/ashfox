@@ -2,7 +2,7 @@ ashfox 1
 module heavy_quad_body{
 import "std/model/rig/quadruped" as q;
 import "std/model/anatomy/quadruped_body" as coat;
-export component HeavyQuadBody(param body_scale:ratio=1,param shoulder_hump:ratio=1,param limb_bulk:ratio=1){
+export component HeavyQuadBody { param body_scale:ratio=1; param shoulder_hump:ratio=1; param limb_bulk:ratio=1;
 requires rig skeleton:q.QuadrupedRig;
 requires surface skin:coat.QuadrupedCoatSurface;
 bind bone root to skeleton.root;

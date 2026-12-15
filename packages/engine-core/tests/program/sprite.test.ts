@@ -17,10 +17,10 @@ import { readShape } from '../../src/textures/shape/readShape';
 
 const swordSource = `ashfox 1
 sprite blade {
-  export material steel { ramp { mode = auto; base = #7b93a8; preset = metal; } }
-  export material gold { ramp { mode = auto; base = #d8a642; preset = warm; } }
-  export material grip { ramp { mode = explicit; colors = [#3d2934, #6b433c, #9a6959]; } }
-  export material gem { ramp { mode = auto; base = #4cc9f0; preset = gem; } }
+  export resource steel : material { ramp { mode = auto; base = #7b93a8; preset = metal; } }
+  export resource gold : material { ramp { mode = auto; base = #d8a642; preset = warm; } }
+  export resource grip : material { ramp { mode = explicit; colors = [#3d2934, #6b433c, #9a6959]; } }
+  export resource gem : material { ramp { mode = auto; base = #4cc9f0; preset = gem; } }
   profile = item;
   blade blade_body {
     from = (42px, 86px); to = (112px, 16px); base_width = 18px; tip_width = 1px; belly = 2px;
@@ -104,9 +104,9 @@ assert.equal(scan.length, 128 * (Math.ceil((128 * spriteChannels * png[24]!) / 8
 // Verify 64x64 seamless tile wraps toroidally across borders.
 const tileSource = `ashfox 1
 sprite mossy_tile {
-  export material stone { ramp { mode = auto; base = #6e747c; preset = stone; } }
-  export material moss { ramp { mode = auto; base = #557e46; preset = organic; } }
-  export material mortar { ramp { mode = auto; base = #4a4f57; preset = stone; } }
+  export resource stone : material { ramp { mode = auto; base = #6e747c; preset = stone; } }
+  export resource moss : material { ramp { mode = auto; base = #557e46; preset = organic; } }
+  export resource mortar : material { ramp { mode = auto; base = #4a4f57; preset = stone; } }
   profile = tile;
   canvas = (64px, 64px);
   fill base_bricks {
@@ -306,11 +306,11 @@ const coloredOutline = compileSpriteDocument({
 });
 assert.equal(coloredOutline.ok, false);
 for (const legacySprite of [
-  `ashfox 1\nsprite p {\n  export material m { ramp { mode = auto; base = #e2a63b; preset = warm; } }\n  profile = item; canvas = (64px, 64px);\n  round_rect b { x = 8px; y = 8px; width = 48px; height = 48px; radius = 4px; material = m; shade { form = flat; } }\n}`,
-  `ashfox 1\nsprite p {\n  export material m { ramp { mode = auto; base = #e2a63b; preset = warm; } }\n  profile = item; canvas = (64px, 64px);\n  chamfer_box b { x = 8px; y = 8px; width = 48px; height = 48px; chamfer = 4px; material = m; shade { form = flat; } }\n}`,
-  `ashfox 1\nsprite p {\n  export material m { ramp { mode = auto; base = #e2a63b; preset = warm; } }\n  profile = item; canvas = (64px, 64px);\n  circle c { cx = 32px; cy = 32px; r = 12px; material = m; shade { form = flat; } }\n}`,
-  `ashfox 1\nsprite p {\n  export material m { ramp { mode = auto; base = #e2a63b; preset = warm; } }\n  profile = item; canvas = (64px, 64px);\n  line l { x1 = 8px; y1 = 8px; x2 = 56px; y2 = 56px; thickness = 4px; material = m; shade { form = flat; } }\n}`,
-  `ashfox 1\nsprite p {\n  export material m { ramp { mode = auto; base = #e2a63b; preset = warm; } }\n  profile = item; canvas = (64px, 64px);\n  badge b { variant = diamond; cx = 32px; cy = 32px; size = 10px; material = m; shade { form = flat; } }\n}`,
+  `ashfox 1\nsprite p {\n  export resource m : material { ramp { mode = auto; base = #e2a63b; preset = warm; } }\n  profile = item; canvas = (64px, 64px);\n  round_rect b { x = 8px; y = 8px; width = 48px; height = 48px; radius = 4px; material = m; shade { form = flat; } }\n}`,
+  `ashfox 1\nsprite p {\n  export resource m : material { ramp { mode = auto; base = #e2a63b; preset = warm; } }\n  profile = item; canvas = (64px, 64px);\n  chamfer_box b { x = 8px; y = 8px; width = 48px; height = 48px; chamfer = 4px; material = m; shade { form = flat; } }\n}`,
+  `ashfox 1\nsprite p {\n  export resource m : material { ramp { mode = auto; base = #e2a63b; preset = warm; } }\n  profile = item; canvas = (64px, 64px);\n  circle c { cx = 32px; cy = 32px; r = 12px; material = m; shade { form = flat; } }\n}`,
+  `ashfox 1\nsprite p {\n  export resource m : material { ramp { mode = auto; base = #e2a63b; preset = warm; } }\n  profile = item; canvas = (64px, 64px);\n  line l { x1 = 8px; y1 = 8px; x2 = 56px; y2 = 56px; thickness = 4px; material = m; shade { form = flat; } }\n}`,
+  `ashfox 1\nsprite p {\n  export resource m : material { ramp { mode = auto; base = #e2a63b; preset = warm; } }\n  profile = item; canvas = (64px, 64px);\n  badge b { variant = diamond; cx = 32px; cy = 32px; size = 10px; material = m; shade { form = flat; } }\n}`,
 ]) {
   assert.throws(() => {
     const u = parseSpriteSource(legacySprite, 'legacy.ashfox');

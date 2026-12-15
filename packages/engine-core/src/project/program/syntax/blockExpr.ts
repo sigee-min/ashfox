@@ -38,7 +38,7 @@ import {
   type BlockParserState,
 } from './blockCursor';
 import type { ProgramBinaryOperator } from './contract';
-import { parseBinaryExpr } from './exprCore';
+import { parseBinaryExpr } from '@ashfox/internal-contracts/program';
 
 const exactDecimal = (
   text: string,

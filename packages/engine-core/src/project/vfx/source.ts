@@ -194,7 +194,7 @@ interface CollectedVfx {
   readonly recipeBlocks: Map<string, AshfoxNamedBlock>;
   readonly entryElements: AshfoxNamedBlock[];
   readonly entryEmitters: AshfoxNamedBlock[];
-  readonly uses: AshfoxBareStmt[];
+  readonly uses: (AshfoxBareStmt | AshfoxNamedBlock)[];
   readonly assignments: AshfoxAssignStmt[];
 }
 
@@ -237,25 +237,19 @@ const collectVfxParams = (stmt: AshfoxNamedBlock, file: string, acc: CollectedVf
 };
 
 const collectExportedVfxDecl = (decl: AshfoxNamedBlock, file: string, acc: CollectedVfx): void => {
-  if (decl.blockKind === 'design' && decl.typedDesign?.schema !== 'vfx_palette') return;
-  if (decl.blockKind === 'palette' || decl.blockKind === 'design') {
-    collectVfxPalette(decl, file, acc);
+  if (decl.blockKind === 'design') {
+    if (decl.typedDesign?.schema === 'vfx_palette') collectVfxPalette(decl, file, acc);
     return;
   }
+  if (decl.blockKind === 'resource' && decl.typeRef === 'palette')
+    return collectVfxPalette(decl, file, acc);
   const id = decl.name ?? failVfx(file, decl.span, `exported ${decl.blockKind} name`, 'anonymous');
   if (decl.blockKind === 'element') {
     setUniqueEntry(acc.elementBlocks, id, decl, file, decl.span, 'unique exported element name');
   } else if (decl.blockKind === 'emitter') {
     setUniqueEntry(acc.emitterBlocks, id, decl, file, decl.span, 'unique exported emitter name');
   } else if (decl.blockKind === 'recipe') {
-    // Check each recipe before inheritance can mask duplicates. Named elements may repeat.
-    const assignments: AshfoxAssignStmt[] = [];
-    for (const stmt of decl.block.statements) {
-      if (stmt.kind === 'assign') assignments.push(stmt);
-      else if (stmt.kind !== 'named-block')
-        failVfx(file, stmt.span, 'property assignment', stmt.kind);
-    }
-    readVfxAssignments(assignments, file);
+    validateRecipe(decl, file);
     setUniqueEntry(acc.recipeBlocks, id, decl, file, decl.span, 'unique exported recipe name');
   } else {
     failVfx(file, decl.span, 'exported palette, element, emitter, or recipe', decl.blockKind);
@@ -263,7 +257,8 @@ const collectExportedVfxDecl = (decl: AshfoxNamedBlock, file: string, acc: Colle
 };
 
 const collectNamedVfxStmt = (stmt: AshfoxNamedBlock, file: string, acc: CollectedVfx): void => {
-  if (stmt.blockKind === 'preview') acc.previews.push(lowerPreviewFromBlock(stmt, file));
+  if (stmt.blockKind === 'use' && stmt.name && !stmt.typeRef) acc.uses.push(stmt);
+  else if (stmt.blockKind === 'preview') acc.previews.push(lowerPreviewFromBlock(stmt, file));
   else if (stmt.blockKind === 'params') collectVfxParams(stmt, file, acc);
   else if (stmt.blockKind === 'palette') collectVfxPalette(stmt, file, acc);
   else if (stmt.blockKind === 'element') acc.entryElements.push(stmt);
@@ -447,4 +442,15 @@ export const parseVfxSource = (source: string, file: string): VfxSourceUnit => {
       error.verifyFixes(source, (repaired) => readVfxSource(repaired, file).recipe !== null);
     throw error;
   }
+};
+
+const validateRecipe = (decl: AshfoxNamedBlock, file: string) => {
+  // Check each recipe before inheritance can mask duplicates. Named elements may repeat.
+  const assignments: AshfoxAssignStmt[] = [];
+  for (const stmt of decl.block.statements) {
+    if (stmt.kind === 'assign') assignments.push(stmt);
+    else if (stmt.kind !== 'named-block')
+      failVfx(file, stmt.span, 'property assignment', stmt.kind);
+  }
+  readVfxAssignments(assignments, file);
 };

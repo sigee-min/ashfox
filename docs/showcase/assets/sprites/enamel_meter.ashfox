@@ -1,10 +1,10 @@
 ashfox 1
 sprite enamel_meter {
-  export material tint_a { ramp { mode = auto; base = #334456; preset = warm; } }
-  export material tint_b { ramp { mode = auto; base = #2eb4aa; preset = warm; } }
-  export material tint_c { ramp { mode = auto; base = #fff3cd; preset = warm; } }
-  export material tint_d { ramp { mode = auto; base = #f4b448; preset = warm; } }
-  export material tint_e { ramp { mode = auto; base = #e95135; preset = warm; } }
+  export resource tint_a : material { ramp { mode = auto; base = #334456; preset = warm; } }
+  export resource tint_b : material { ramp { mode = auto; base = #2eb4aa; preset = warm; } }
+  export resource tint_c : material { ramp { mode = auto; base = #fff3cd; preset = warm; } }
+  export resource tint_d : material { ramp { mode = auto; base = #f4b448; preset = warm; } }
+  export resource tint_e : material { ramp { mode = auto; base = #e95135; preset = warm; } }
 
   profile = icon;
   canvas = (64px, 64px);

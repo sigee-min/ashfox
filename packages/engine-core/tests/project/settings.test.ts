@@ -239,8 +239,8 @@ assert.equal(tileGate(confettiTile, 'isolated_pixels', { audit: { maxConfettiRat
 const noisyUnit = parseSpriteSource(
   `ashfox 1
 sprite noisy_tile {
-  export material a { ramp { mode = explicit; colors = [#68707a, #7d8692, #95a0ae]; } }
-  export material b { ramp { mode = explicit; colors = [#3e454d, #4c5560, #5b6673]; } }
+  export resource a : material { ramp { mode = explicit; colors = [#68707a, #7d8692, #95a0ae]; } }
+  export resource b : material { ramp { mode = explicit; colors = [#3e454d, #4c5560, #5b6673]; } }
   profile = tile;
   canvas = (64px, 64px);
   fill base {
@@ -266,13 +266,13 @@ if (compiled.ok) {
 const tileMod = parseSpriteSource(
   `ashfox 1
 module tiles {
-  export material s { ramp { mode = auto; base = #6a6e74; preset = stone; } }
-  export tile explicit_tile {
+  export resource s : material { ramp { mode = auto; base = #6a6e74; preset = stone; } }
+  export resource explicit_tile : tile {
     canvas = (64px, 64px);
     normal_strength = 1.25;
       fill base { material = s; pattern solid {} }
   }
-  export tile inherited_tile {
+  export resource inherited_tile : tile {
     canvas = (64px, 64px);
       fill base { material = s; pattern solid {} }
   }

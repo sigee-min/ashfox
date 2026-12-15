@@ -28,13 +28,13 @@ model ${skelName.toLowerCase()} {
   motions = [life.biped_death_front, life.biped_death_back,move.biped_sprint,move.biped_walk,m1.onehand_idle, m2.twohand_idle, mb.biped_bow_aim_hold, mx.biped_crossbow_aim, ms.staff_idle, msh.shield_block_hold];
   surface skin: body_kit.HumanBodySurface {
     material = double;
-    texture atlas { density = 2; atlas = (128px, 128px); background = void; background_alpha = 255; palette { void = #22262e; tone = (#444c5c, #748096, #adb8cf); } ${['pelvis', 'belt', 'waist', 'chest', 'chest_detail', 'shoulder', 'neck', 'head', 'jaw', 'brow', 'ear', 'upper_arm', 'forearm', 'hand', 'thumb', 'thigh', 'shin', 'boot_cuff', 'boot', 'sole'].map((c) => `chart ${c} box${finishes[c] ? ':finish.' + finishes[c] + '_finish' : ''} { paint_key = actor__${c}; fill = tone; }`).join(' ')} }
+    texture atlas { density = 2; atlas = (128px, 128px); background = void; background_alpha = 255; palette { void = #22262e; tone = (#444c5c, #748096, #adb8cf); } ${['pelvis', 'belt', 'waist', 'chest', 'chest_detail', 'shoulder', 'neck', 'head', 'jaw', 'brow', 'ear', 'upper_arm', 'forearm', 'hand', 'thumb', 'thigh', 'shin', 'boot_cuff', 'boot', 'sole'].map((c) => `chart ${c}${finishes[c] ? ':finish.' + finishes[c] + '_finish' : ''} { layout = box; paint_key = actor__${c}; fill = tone; }`).join(' ')} }
   }
   surface face_s: body_kit.HumanFaceSurface {
     material = cutout;
-    texture atlas { density = 2; atlas = (128px, 128px); background = void; background_alpha = 0; palette { void = #000000; tone = (#444c5c, #748096, #adb8cf); ink = ramp(#1b2530, cool); } ${['neutral', 'blink', 'happy', 'angry', 'hurt'].map((c) => `chart ${c} flat { paint_key = actor__${c}; fill = tone; pattern border { paint = ink; width = 1px; edges = top; } mask { rect full { x = 0px; y = 0px; width = 6px; height = 4px; } } }`).join(' ')} }
+    texture atlas { density = 2; atlas = (128px, 128px); background = void; background_alpha = 0; palette { void = #000000; tone = (#444c5c, #748096, #adb8cf); ink = ramp(#1b2530, cool); } ${['neutral', 'blink', 'happy', 'angry', 'hurt'].map((c) => `chart ${c} { layout = flat; paint_key = actor__${c}; fill = tone; pattern border { paint = ink; width = 1px; edges = top; } mask { rect full { x = 0px; y = 0px; width = 6px; height = 4px; } } }`).join(' ')} }
   }
-  use body_kit.HumanBody as body { skeleton = biped.BipedRig; skin = skin; face_surf = face_s; }
+  use body : body_kit.HumanBody { skeleton = biped.BipedRig; skin = skin; face_surf = face_s; }
 }`;
 
 const quadrupedSource = (name: string, kit: string, component: string) => `ashfox 1
@@ -46,7 +46,7 @@ model ${name} {
  settings { density = 16; forward = north; profile = creature; }
  skeleton = rig.QuadrupedSkeleton;
  motions = [moves.quad_walk,moves.quad_trot,moves.quad_run,moves.quad_bite,moves.quad_death];
- use ${kit === 'quadruped' ? 'coat' : 'build'}.${component} as body { skeleton = rig.QuadrupedRig; skin = coat.wolf_coat; }
+ use body : ${kit === 'quadruped' ? 'coat' : 'build'}.${component} { skeleton = rig.QuadrupedRig; skin = coat.wolf_coat; }
 }`;
 
 const sources = {

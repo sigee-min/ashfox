@@ -7,7 +7,7 @@ model metal_terminal {
   anchor use_point : std.station { at = (0u, 14u, 0u); facing = north; station_kind = "operate"; }
   anchor hum : std.sfx { at = (0u, 14u, 0u); sound = "console_tech_hum"; cue_kind = "tech_hum"; radius = 5; gain_db = -18db; loop = true; }
   anchor panel : std.toggle_light { at = (0u, 20u, -1u); emission = emissive_prop; intensity = 4; radius = 2; default_on = true; }
-  export skeleton MetalTerminalFrame implements frame.FurnitureRig {
+  export skeleton MetalTerminalFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component MetalTerminal {
@@ -30,5 +30,5 @@ model metal_terminal {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = MetalTerminalFrame;
-  use MetalTerminal as body { rigging = frame.FurnitureRig; skin = finishes.MetalTerminalFinish; glow = finishes.PanelLight; }
+  use body : MetalTerminal { rigging = frame.FurnitureRig; skin = finishes.MetalTerminalFinish; glow = finishes.PanelLight; }
 }

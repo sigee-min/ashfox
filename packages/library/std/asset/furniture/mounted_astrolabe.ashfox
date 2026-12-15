@@ -5,7 +5,7 @@ model mounted_astrolabe {
 
   traits { tags = [astrolabe, instrument]; access = [north]; activities = [inspect]; contact = metal; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 4u, 0u); action = "inspect"; }
-  export skeleton MountedAstrolabeFrame implements frame.FurnitureRig {
+  export skeleton MountedAstrolabeFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component MountedAstrolabe {
@@ -23,5 +23,5 @@ model mounted_astrolabe {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = MountedAstrolabeFrame;
-  use MountedAstrolabe as body { rigging = frame.FurnitureRig; skin = finishes.MountedAstrolabeFinish; }
+  use body : MountedAstrolabe { rigging = frame.FurnitureRig; skin = finishes.MountedAstrolabeFinish; }
 }

@@ -28,7 +28,7 @@ const wsConfig = JSON.stringify({
 
 const modelSource = (profile: 'creature' | 'prop' | 'block', cubes: string): string => `ashfox 1
 model main {
-  rig contract R {
+  resource R : rig_contract {
     handedness = right;
     frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     joint root {
@@ -37,11 +37,11 @@ model main {
       channels = rotation; mirror = none;
     }
   }
-  skeleton S implements R {
+  skeleton S : R {
     bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
   }
-  surface contract Skin {
-    chart body box { coverage = opaque; }
+  resource Skin : surface_contract {
+    chart body { layout = box; coverage = opaque; }
     material = opaque;
   }
   surface coat: Skin {
@@ -50,7 +50,7 @@ model main {
       background = bg; background_alpha = 255;
       palette { ${profile === 'creature' ? eyePalette : ''} bg = #333333; stone = (#666666, #888888, #aaaaaa); }
       ${profile === 'creature' ? wideEyeStamp : ''}
-      chart body box { fill = stone; ${profile === 'creature' ? eyeFace(0, 10) : ''} }
+      chart body { layout = box; fill = stone; ${profile === 'creature' ? eyeFace(0, 10) : ''} }
     }
   }
   component Body {
@@ -65,7 +65,7 @@ model main {
   }
   settings { density = 16; forward = north; profile = ${profile}; }
   skeleton = S;
-  use Body as body { skeleton = R; skin = coat; }
+  use body : Body { skeleton = R; skin = coat; }
 }`;
 
 // 1. Creature profile emits a capsule collider + root AABB and hooks document attaches it.

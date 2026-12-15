@@ -291,8 +291,8 @@ const verifyLexerAndSprites = (): void => {
   assert.ok(polyRes.coverage.some((v) => v >= 0.5));
   const spriteSrc = `ashfox 1
 sprite blade {
-  export material steel { ramp { mode = auto; base = #7b93a8; preset = metal; } }
-  export material gold { ramp { mode = auto; base = #d8a642; preset = warm; } }
+  export resource steel : material { ramp { mode = auto; base = #7b93a8; preset = metal; } }
+  export resource gold : material { ramp { mode = auto; base = #d8a642; preset = warm; } }
   profile = item;
   canvas = (128px, 128px);
   blade blade_body {

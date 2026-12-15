@@ -5,7 +5,7 @@ model desk_chair {
 
   traits { tags = [swivel_chair, chair, modern, seat]; access = [north]; activities = [sit]; contact = wood; }
   anchor seat_0 : std.sit { at = (0u, 9u, 0u); facing = north; pose = chair; }
-  export skeleton DeskChairFrame implements frame.FurnitureRig {
+  export skeleton DeskChairFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component DeskChair {
@@ -36,5 +36,5 @@ model desk_chair {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = DeskChairFrame;
-  use DeskChair as body { rigging = frame.FurnitureRig; skin = finishes.DeskChairFinish; }
+  use body : DeskChair { rigging = frame.FurnitureRig; skin = finishes.DeskChairFinish; }
 }

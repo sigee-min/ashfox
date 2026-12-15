@@ -1,9 +1,9 @@
 ashfox 1
 module quadruped{
 import "std/model/armor/slots" as armor;
-export socket contract SaddleMount{
+export resource SaddleMount : socket_contract{
 }
-export rig contract QuadrupedRig{
+export resource QuadrupedRig : rig_contract{
 joint root{parent=none;role=root;locomotion=quadruped;channels=(rotation,scale);}
 joint pelvis{parent=root;role=hips;side=none;channels=(position,rotation);}
 joint spine{parent=pelvis;role=spine;channels=rotation;}
@@ -78,7 +78,7 @@ capacity=one;
 frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
 }
 }
-export skeleton QuadrupedSkeleton implements QuadrupedRig{
+export skeleton QuadrupedSkeleton : QuadrupedRig{
 bind root{parent_origin=(0,0,0);}
 bind pelvis{parent_origin=(0,10.5u,5.5u);}
 bind spine{parent_origin=(0,0,-5.5u);}

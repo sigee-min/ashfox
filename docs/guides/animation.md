@@ -36,7 +36,7 @@ declare optional `limits`, `chain`, `ik_limb`, and `anchor` metadata.
 **Snippet — one motion declaration:**
 
 ```text
-export motion idle for CreatureRig {
+export motion idle : CreatureRig {
   duration = 2s;
   fps = 20;
   loop = loop;
@@ -128,13 +128,13 @@ independent without auto-mirroring opposite limbs. Continuous multi-turn spins
 Motions also compose higher-level animation blocks directly inside `motion`:
 
 ```text
-export motion stride for CreatureRig {
+export motion stride : CreatureRig {
   duration = 0.8s;
   fps = 30;
   loop = loop;
   wave torso.position.y = breath(0.8s, inhale = 0.5) * 0.6u;
   ik leg_l { foot_lock = 0.08s..0.4s; }
-  secondary chain tail { stiffness = 140; damping = 0.25; gravity = -12; }
+  secondary tail : chain { stiffness = 140; damping = 0.25; gravity = -12; }
   layer look {
     mode = additive;
     weight = 0.5;

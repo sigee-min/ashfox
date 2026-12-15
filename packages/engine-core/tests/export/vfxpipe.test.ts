@@ -66,7 +66,7 @@ const config = JSON.stringify({
 
 const palSource = `ashfox 1
 module palettes {
-  export palette EmberSolar {
+  export resource EmberSolar : palette {
     core = #fff7d6;
     mid = #ff8a24;
     edge = #b8250e;

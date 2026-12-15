@@ -50,8 +50,8 @@ ${NATURAL_PROP_IMPORTS}
     dressing = low;
     infill = false;
     buildings {
-      shelter as north_shelter { offset = (-4, 0, -4); facing = south; }
-      depot as hall { offset = (8, 0, 6); facing = west; }
+      use north_shelter : shelter { offset = (-4, 0, -4); facing = south; }
+      use hall : depot { offset = (8, 0, 6); facing = west; }
     }
   }
   settlement spire_outpost {
@@ -64,7 +64,7 @@ ${NATURAL_PROP_IMPORTS}
     dressing = low;
     infill = false;
     buildings {
-      outlook as gate_tower { offset = (0, 0, 0); facing = south; }
+      use gate_tower : outlook { offset = (0, 0, 0); facing = south; }
     }
   }
   road king_road {
@@ -129,12 +129,12 @@ world shattered_realms {
   settlement port_haven {
     at = (-75, -62); radius = 22; safe_zone = 26; flatten { blend = 14; }
     plan = main_street; center = none; dressing = low; infill = false;
-    buildings { harbor_inn as harbor { offset = (0, 0, 0); facing = east; } }
+    buildings { use harbor : harbor_inn { offset = (0, 0, 0); facing = east; } }
   }
   settlement mesa_camp {
     at = (-112, 84); radius = 18; safe_zone = 22; flatten { blend = 12; }
     plan = main_street; center = none; dressing = low; infill = false;
-    buildings { outpost as mesa_gate { offset = (0, 0, 0); facing = north; } }
+    buildings { use mesa_gate : outpost { offset = (0, 0, 0); facing = north; } }
   }
   road west_tradeway { from = port_haven; through = [(-98, 10)]; to = mesa_camp; width = 6; max_slope = 0.25; surface = cobble; }
   bridge west_bridge { on = west_tradeway; at = (-133.7, 2.8); span = 16; width = 6; style = timber; }
@@ -178,7 +178,7 @@ world eldermere {
     dressing = low;
     infill = false;
     buildings {
-      inn as watch_inn { offset = (0, 0, 0); facing = east; }
+      use watch_inn : inn { offset = (0, 0, 0); facing = east; }
     }
   }
   settlement north_keep {
@@ -191,7 +191,7 @@ world eldermere {
     dressing = low;
     infill = false;
     buildings {
-      tower as keep_tower { offset = (0, 0, 0); facing = south; }
+      use keep_tower : tower { offset = (0, 0, 0); facing = south; }
     }
   }
   road high_road {

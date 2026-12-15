@@ -2,7 +2,7 @@ import { declFailure } from '@ashfox/internal-contracts';
 import { rootDiagnostics } from '@ashfox/internal-contracts';
 import { freeze } from '../../../immutable';
 import { lexProgramSource, recoverUnitDiagnostics, type ProgramToken } from '../syntax/lex';
-import { expandStaticForTokens } from '../syntax/staticFor';
+import { expandStaticForTokens } from '@ashfox/internal-contracts/program';
 import { sourceSpan } from '../../source/lexer';
 import { ASHFOX_ASSET_GRAMMAR, type AssetSourceParseResult } from './contract';
 import { Parser } from './parser';

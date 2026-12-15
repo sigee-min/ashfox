@@ -95,10 +95,10 @@ sprite apple {
     files: {
       'module/shared.ashfox': `ashfox 1
 module shared {
-  export material red_skin { ramp { mode = auto; base = #c94040; preset = organic; } }
-  export material bark_wood { ramp { mode = auto; base = #734b34; preset = wood; } }
-  export material glint_gold { ramp { mode = auto; base = #fff5e6; preset = warm; } }
-  export mask stem {
+  export resource red_skin : material { ramp { mode = auto; base = #c94040; preset = organic; } }
+  export resource bark_wood : material { ramp { mode = auto; base = #734b34; preset = wood; } }
+  export resource glint_gold : material { ramp { mode = auto; base = #fff5e6; preset = warm; } }
+  export resource stem : mask {
     width = 16px; height = 20px;
     capsule body { from = (8px, 16px); to = (11px, 3px); radius = 3.2px; r2 = 2.5px; }
   }
@@ -196,20 +196,20 @@ module shared {
 function bareBoxSource(profileLine: string): string {
   return `ashfox 1
 model box_demo {
-  rig contract Rig {
+  resource Rig : rig_contract {
     joint root { parent = none; role = root; channels = rotation; }
   }
-  skeleton Skel implements Rig {
+  skeleton Skel : Rig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
-  surface contract Surf { chart body box { coverage = opaque; } material = opaque; }
+  resource Surf : surface_contract { chart body { layout = box; coverage = opaque; } material = opaque; }
   surface coat: Surf {
     material = opaque;
     texture atlas {
       background = bg;
       background_alpha = 255;
       palette { bg = #101014; tone = (#7a5230, #9a6e44, #bc8e60); }
-      chart body box { fill = tone; }
+      chart body { layout = box; fill = tone; }
     }
   }
   component Box {
@@ -220,7 +220,7 @@ model box_demo {
   }
   settings { density = 16; forward = north; ${profileLine} }
   skeleton = Skel;
-  use Box as model { skeleton = Rig; skin = coat; }
+  use model : Box { skeleton = Rig; skin = coat; }
 }`;
 }
 

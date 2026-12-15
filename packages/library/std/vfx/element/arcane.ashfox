@@ -6,21 +6,21 @@ module arcane {
     seed = 433;
   }
 
-  export palette ArcaneViolet {
+  export resource ArcaneViolet : palette {
     core = #fae8ff;
     mid = #cc70f5;
     edge = #6e31ad;
     smoke = #2d1f47;
   }
 
-  export palette RuneCyan {
+  export resource RuneCyan : palette {
     core = #e8ffff;
     mid = #52dede;
     edge = #2a6ea3;
     smoke = #1f2e47;
   }
 
-  export palette StarlightGold {
+  export resource StarlightGold : palette {
     core = #fff8db;
     mid = #edc247;
     edge = #9c6b27;

@@ -14,7 +14,7 @@ import type {
   ProgramUnaryExpr,
   ProgramVectorExpr,
 } from './contract';
-import { parseBinaryExpr } from './exprCore';
+import { parseBinaryExpr } from '@ashfox/internal-contracts/program';
 import type { ProgramToken } from './lex';
 
 interface ProgramExpressionReader {

@@ -99,13 +99,13 @@ assert.ok(!('armor_hand_l' in QUADRUPED_ARMOR_SLOTS));
 assert.equal(getStdSchema(ARMOR_PIECE_META_SCHEMA_ID), STD_ARMOR_PIECE_META_SCHEMA);
 
 const SURFACE_DEF = `
-  surface contract PieceSurface { chart plate box { coverage = opaque; } material = opaque; }
+  resource PieceSurface : surface_contract { chart plate { layout = box; coverage = opaque; } material = opaque; }
   surface plate_skin: PieceSurface {
     material = opaque;
     texture atlas {
       density = 2; background = bg; background_alpha = 255;
       palette { bg = #1e2028; steel = (#606a78, #8c98a8, #c4d0df); }
-      chart plate box { fill = steel; grain = soft; }
+      chart plate { layout = box; fill = steel; grain = soft; }
     }
   }
 `;
@@ -123,7 +123,7 @@ model biped_host {
   settings { density = 16; forward = north; profile = prop; }
   skeleton = biped.BipedSkeleton;
   ${rigPortrait(`biped.BipedRig`)}
-  use Body as body { skeleton = biped.BipedRig; skin = plate_skin; }
+  use body : Body { skeleton = biped.BipedRig; skin = plate_skin; }
 }
 `;
 const bipedRes = compileWithStd('biped_host.ashfox', [
@@ -154,7 +154,7 @@ model quad_host {
   settings { density = 16; forward = north; profile = prop; }
   skeleton = quad.QuadrupedSkeleton;
   ${rigPortrait(`quad.QuadrupedRig`)}
-  use Body as body { skeleton = quad.QuadrupedRig; skin = plate_skin; }
+  use body : Body { skeleton = quad.QuadrupedRig; skin = plate_skin; }
 }
 `;
 const quadRes = compileWithStd('quad_host.ashfox', [
@@ -183,7 +183,7 @@ model piece {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = armor_slots.ArmorPieceSkeleton;
-  use Shell as shell { skeleton = armor_slots.ArmorPieceRig; skin = plate_skin; }
+  use shell : Shell { skeleton = armor_slots.ArmorPieceRig; skin = plate_skin; }
   meta armor : std.ArmorPieceMeta { rig = "${rig}"; slot = "${slot}"; clearance_u = ${clearance}; ${extra} }
 }
 `;
@@ -238,7 +238,7 @@ for (const clearance of ['0.24', '0', '-0.1']) {
 const armorModule = (rig: string, slot: string, clearance = '0.5') => `ashfox 1
 module plate_piece {
   import "std/model/armor/slots" as armor_slots;
-  export surface contract PlateSurface { chart plate box { coverage = opaque; } material = opaque; }
+  export resource PlateSurface : surface_contract { chart plate { layout = box; coverage = opaque; } material = opaque; }
   export component PlatePiece {
     requires socket mount: armor_slots.ArmorSlot;
     requires surface skin: PlateSurface;
@@ -261,7 +261,7 @@ model equipped {
     texture atlas {
       density = 2; background = bg; background_alpha = 255;
       palette { bg = #1e2028; steel = (#606a78, #8c98a8, #c4d0df); }
-      chart plate box { fill = steel; grain = soft; }
+      chart plate { layout = box; fill = steel; grain = soft; }
     }
   }
   component Body {
@@ -273,8 +273,8 @@ model equipped {
   settings { density = 16; forward = north; profile = prop; }
   skeleton = r.${skelName};
   ${rigPortrait(`r.${rigName}`)}
-  use Body as body { skeleton = r.${rigName}; skin = skin; }
-  use plate.PlatePiece as armor { skin = skin; }
+  use body : Body { skeleton = r.${rigName}; skin = skin; }
+  use armor : plate.PlatePiece { skin = skin; }
   connect skeleton.${connectSlot} -> armor.mount;
 }
 `;
@@ -342,8 +342,8 @@ model local_equipped {
   settings { density = 16; forward = north; profile = prop; }
   skeleton = biped.BipedSkeleton;
   ${rigPortrait(`biped.BipedRig`)}
-  use Body as body { skeleton = biped.BipedRig; skin = plate_skin; }
-  use LocalPlate as chest_inst { skin = plate_skin; }
+  use body : Body { skeleton = biped.BipedRig; skin = plate_skin; }
+  use chest_inst : LocalPlate { skin = plate_skin; }
   connect skeleton.${connectSlot} -> chest_inst.mount;
   meta inst_armor : std.ArmorPieceMeta { target = chest_inst; rig = "${metaRig}"; slot = "${metaSlot}"; clearance_u = 0.5; }
 }
@@ -390,14 +390,14 @@ const guardModule = (name: string, slot: string) => ({
   source: `ashfox 1
 module ${name} {
   import "std/model/armor/slots" as armor;
-  export rig contract Guard {
+  export resource Guard : rig_contract {
     joint root { parent = none; role = root; channels = rotation; }
     socket ${slot}: armor.ArmorSlot {
       joint = root; capacity = one;
       frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     }
   }
-  export skeleton GuardSkeleton implements Guard {
+  export skeleton GuardSkeleton : Guard {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
 }`,
@@ -412,7 +412,7 @@ for (const guards of [[first, second], [second, first], [first]]) {
   const refs = guards
     .map((g) => {
       const id = g === first ? 'a' : 'b';
-      return `export skeleton Ref_${id} implements ${id}.Guard { bind root { parent_origin = (0u, 0u, 0u); } }`;
+      return `export skeleton Ref_${id} : ${id}.Guard { bind root { parent_origin = (0u, 0u, 0u); } }`;
     })
     .join('\n');
   const host = equippedHost('biped', 'lapel')
@@ -421,8 +421,8 @@ for (const guards of [[first, second], [second, first], [first]]) {
     .replaceAll('BipedRig', 'Guard')
     .replace('BipedSkeleton', 'GuardSkeleton');
   const plate = armorModule('Guard', 'lapel').replace(
-    'export surface',
-    imports + refs + 'export surface',
+    'export resource',
+    imports + refs + 'export resource',
   );
   const equip = (source: string) =>
     compileWithStd('equipped.ashfox', [
@@ -444,7 +444,10 @@ for (const guards of [[first, second], [second, first], [first]]) {
     .replace(SURFACE_DEF, 'import "./skin.ashfox" as s;')
     .replace('skin: PieceSurface', 'skin: s.PieceSurface')
     .replace('skin = plate_skin', 'skin = s.plate_skin');
-  const skin = SURFACE_DEF.replaceAll('  surface ', '  export surface ');
+  const skin = SURFACE_DEF.replace('  resource ', '  export resource ').replaceAll(
+    '  surface ',
+    '  export surface ',
+  );
   const result = compileWithStd('piece.ashfox', [
     ...guards,
     { path: 'piece.ashfox', source },

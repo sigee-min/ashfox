@@ -62,7 +62,7 @@ model ${name} {
  settings { density = 16; forward = north; profile = prop; crowd = true; crowd_fps = 15; }
  skeleton = kit.S;
  motions = [kit.idle, kit.walk, kit.sit, kit.work];
- use suit.Body as body { r = kit.R; u = suit.skin; v = suit.glass; }
+ use body : suit.Body { r = kit.R; u = suit.skin; v = suit.glass; }
 }`;
 const view = (id: string, stage: string, position: string, target: string, fov = 60) => `
  preview ${id} { camera = perspective; position = (${position}); target = (${target}); camera { fov = ${fov}; } stage = ${stage}; width = 960; height = 600; }`;
@@ -162,8 +162,7 @@ const writeStreet = (temp: string, name: Street, chunkSize?: 32 | 64) => {
       path: 'assets/module/kit/motion.ashfox',
       source: KIT.replace(
         /}\s*$/,
-        actorSkeleton.replace('skeleton S implements kit.R', 'export skeleton S implements R') +
-          '}',
+        actorSkeleton.replace('skeleton S : kit.R', 'export skeleton S : R') + '}',
       ),
     },
     { path: 'assets/module/kit/costume.ashfox', source: costume },

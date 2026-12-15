@@ -79,7 +79,7 @@ for (const bakeForcing of [
   'track pelvis.position { key 0s = (0u, 0u, 0u) smooth; key 1s = (0u, 0.5u, 0u) smooth; }',
 ]) {
   const compiled = compileCreature(
-    `  motion kick for Rig { duration = 1s; fps = 20; loop = once; ${KICK_TRACK}\n    ${bakeForcing}\n  }`,
+    `  motion kick : Rig { duration = 1s; fps = 20; loop = once; ${KICK_TRACK}\n    ${bakeForcing}\n  }`,
     ['kick'],
   );
   assert.ok(compiled.ok, JSON.stringify(diagnosticCodes(compiled)));
@@ -95,7 +95,7 @@ for (const bakeForcing of [
 
 // R4-28: foot_lock windows are clip seconds, also past 1s in a 2s clip.
 const plant = compileCreature(
-  `  motion plant for Rig {
+  `  motion plant : Rig {
     duration = 2s; fps = 20; loop = once;
     track pelvis.position { key 0s = (0u, 0u, 0u) linear; key 2s = (0u, 0u, -4u) linear; }
     ik leg_l { foot_lock = 1.0s..1.6s; }
@@ -124,7 +124,7 @@ for (const [ik, code] of [
   ['ik leg_x { foot_lock = 0.1s..0.2s; }', 'asset.invalid-property'],
 ] as const) {
   const bad = compileCreature(
-    `  motion bad for Rig { duration = 1s; fps = 20; loop = once; ${KICK_TRACK}\n    ${ik}\n  }`,
+    `  motion bad : Rig { duration = 1s; fps = 20; loop = once; ${KICK_TRACK}\n    ${ik}\n  }`,
     ['bad'],
   );
   assert.ok(diagnosticCodes(bad).includes(code), `${ik} -> ${code}: ${diagnosticCodes(bad)}`);
@@ -277,7 +277,7 @@ const compileGaitScenario = (layers: readonly LayerSpec[], explicit = '', hipY =
     })
     .join('\n');
   const result = compileCreature(
-    `motion gait for Rig { duration = 1s; fps = 20; loop = once;
+    `motion gait : Rig { duration = 1s; fps = 20; loop = once;
     layer authored : base { ${tracks}
       track pelvis.position { key 0s = (0u, ${hipY - 8}u, 0u) linear; key 1s = (0u, ${hipY - 8}u, 0u) linear; }
     } ${layers.map(gaitSource).join('\n')} ${explicit}

@@ -24,7 +24,7 @@ Layer IDs are unique (`[a-z][a-z0-9_]{0,47}`) and render in source order:
 | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
 | `fill name`                                                                                            | `material`, `pattern`, optional `grain`, `alpha`                                                                                                                                                                                                             | Fill entire canvas with wrapping seamless pattern (`tile` workflows)                                                 |
 | `rect`/`ellipse`/`circle`/`capsule`/`polygon`/`line`/`blade`/`arc`/`ring`/`star`/`bezier`/`badge name` | geometry fields (`radius` for `rect`/`polygon`/`capsule`/`circle`/`arc`/`ring`, `from`/`to` for `capsule`/`line`/`blade`, `rx`/`ry` for `badge`), `material`, `shade`, optional `grain`, `mirror`, `pattern`, `clip`, `clip_to`, `inset`, `feather`, `alpha` | Rasterize 4×4 supersampled analytical SDF primitive directly                                                         |
-| `part name`                                                                                            | `mask`, `material`, `at`, `shade`, optional `grain`, `mirror`, `pattern`, `clip_to`, `inset`, `alpha`                                                                                                                                                        | Shade a reusable analytical compound `export mask`                                                                   |
+| `part name`                                                                                            | `mask`, `material`, `at`, `shade`, optional `grain`, `mirror`, `pattern`, `clip_to`, `inset`, `alpha`                                                                                                                                                        | Shade a reusable analytical compound `export resource name : mask`                                                                   |
 | `pattern name`                                                                                         | `material`, `pattern`, optional `clip`, `clip_to`, `inset`, `alpha`                                                                                                                                                                                          | Overlay 2D surface pattern (`solid`, `gradient`, `blotch`, `stripe`, `brick`, `plank`, `voronoi`, `dither`, `crack`) |
 | `outline name`                                                                                         | `mode` (`sel_out`, `dark`), `strength` (`1..3`), `inner_rim`                                                                                                                                                                                                 | Smooth distance-field silhouette outline and top-left interior rim highlight                                         |
 | `erase name`                                                                                           | nested `shape` (`rect`, `ellipse`, `capsule`, `polygon`, `line`, `blade`, `arc`, `ring`, `star`, `bezier`, `badge`)                                                                                                                                          | Carve out smooth analytical interiors, notches, or holes                                                             |
@@ -35,12 +35,12 @@ In a `blotch` pattern, `density = 0%;` leaves the base material visible. At `den
 
 ### Surface channels and compound masks
 
-`export mask name { width = 128px; height = 128px; capsule base { ... } }` builds reusable analytical silhouettes from any SDF primitive. Layers may clip cleanly inside any earlier layer's interior using `clip_to = layer_id;` and optional `inset = 3px;` without edge bleeding.
+`export resource name : mask { width = 128px; height = 128px; capsule base { ... } }` builds reusable analytical silhouettes from any SDF primitive. Layers may clip cleanly inside any earlier layer's interior using `clip_to = layer_id;` and optional `inset = 3px;` without edge bleeding.
 
 ```ashfox
 ashfox 1
 sprite slab {
-  export material slate { ramp { mode = auto; base = #6a7078; preset = stone; } }
+  export resource slate : material { ramp { mode = auto; base = #6a7078; preset = stone; } }
   profile = tile;
   canvas = (64px, 64px);
   fill base {
@@ -51,11 +51,11 @@ sprite slab {
 }
 ```
 
-An `export tile` inside a sprite `module` takes `canvas` (`64×64`) and scalar `roughness`, `metallic` and `normal_strength`. World block terrain textures are synthesized mathematically at `128×128` PBR (`BaseColor`, `Normal`, `ORM`, `Height`) in the world atlas.
+An `export resource name : tile` inside a sprite `module` takes `canvas` (`64×64`) and scalar `roughness`, `metallic` and `normal_strength`. World block terrain textures are synthesized mathematically at `128×128` PBR (`BaseColor`, `Normal`, `ORM`, `Height`) in the world atlas.
 
 ## Reusable declarations and OKLCH ramps
 
-Inside a sprite or imported sprite `module`, declare `export mask` or `export material`. Import relative modules with `import "./shared.ashfox" as shared;`.
+Inside a sprite or imported sprite `module`, declare `export resource name : mask` or `export resource name : material`. Import relative modules with `import "./shared.ashfox" as shared;`.
 
 - `mode = auto; base = #rrggbb; preset = <preset>;` generates a 5-stop OKLCH hue-shifted ramp whose middle stop is exactly `base` (`warm`, `cool`, `metal`, `gem`, `wood`, `stone`, `organic`, `cloth`, `emissive`, `vivid`).
 - `mode = explicit; colors = [#c0, #c1, #c2];` (or 5 colors) requires non-decreasing sRGB luminance and distinct endpoints. Keep shadow stops above relative luminance `0.14` to avoid crushed blacks.
@@ -75,9 +75,9 @@ Save as `badge.ashfox`:
 ashfox 1
 sprite badge {
   preview inspect { sheet = inspect; }
-  export material gold { ramp { mode = auto; base = #e2ac48; preset = warm; } }
-  export material ruby { ramp { mode = auto; base = #d9467a; preset = emissive; } }
-  export material bronze { ramp { mode = auto; base = #b47448; preset = wood; } }
+  export resource gold : material { ramp { mode = auto; base = #e2ac48; preset = warm; } }
+  export resource ruby : material { ramp { mode = auto; base = #d9467a; preset = emissive; } }
+  export resource bronze : material { ramp { mode = auto; base = #b47448; preset = wood; } }
   profile = item;
   canvas = (128px, 128px);
   polygon shield {

@@ -94,7 +94,7 @@ const canonicalBuildings = parseWorldSource(
         hall;
         hall as east_hall;
         hall { facing = east; }
-        hall as offset_hall { offset = (12, 0, 0); facing = west; }
+        use offset_hall : hall { offset = (12, 0, 0); facing = west; }
       }
     }`,
     HALL_IMPORT,
@@ -113,7 +113,10 @@ assert.deepEqual(
 
 // Explicit-only `buildings { ... }` preserves canonical village defaults (`plaza_ring` / `well`).
 const explicitOnlyBuildings = parseWorldSource(
-  wrapWorld('settlement s { at = (0, 0); buildings { hall as a { at = (0, 0); } } }', HALL_IMPORT),
+  wrapWorld(
+    'settlement s { at = (0, 0); buildings { use a : hall { at = (0, 0); } } }',
+    HALL_IMPORT,
+  ),
   'w.ashfox',
 );
 assert.deepEqual(explicitOnlyBuildings.settlements[0]!.village, {
@@ -328,12 +331,12 @@ assert.equal(validStrip.kind, 'structure');
 
 // 11. Dead surface `slot` and `surface contract` `atlas` sub-block are rejected (#34, #35).
 const slotContract = parseAssetSource(
-  'ashfox 1\nmodule m {\n  export surface contract S {\n    slot tint: unit;\n    material = opaque;\n  }\n}',
+  'ashfox 1\nmodule m {\n  export resource S : surface_contract {\n    slot tint: unit;\n    material = opaque;\n  }\n}',
   'm.ashfox',
 );
 assert.ok(slotContract.diagnostics.length > 0, 'surface contract slot must be rejected');
 const atlasContract = parseAssetSource(
-  'ashfox 1\nmodule m {\n  export surface contract S {\n    atlas { width = 16px; height = 16px; }\n    material = opaque;\n  }\n}',
+  'ashfox 1\nmodule m {\n  export resource S : surface_contract {\n    atlas { width = 16px; height = 16px; }\n    material = opaque;\n  }\n}',
   'm.ashfox',
 );
 assert.ok(atlasContract.diagnostics.length > 0, 'surface contract atlas block must be rejected');

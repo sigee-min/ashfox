@@ -7,21 +7,21 @@ module drop_sparkle {
     seed = 641;
   }
 
-  export palette RarityGold {
+  export resource RarityGold : palette {
     core = #fffbe6;
     mid = #f5c84c;
     edge = #ad6d1a;
     smoke = #382e20;
   }
 
-  export palette ArcaneTeal {
+  export resource ArcaneTeal : palette {
     core = #ebffff;
     mid = #52e3d4;
     edge = #1f738a;
     smoke = #1d2e36;
   }
 
-  export palette EmeraldDrop {
+  export resource EmeraldDrop : palette {
     core = #ebffef;
     mid = #5ce68a;
     edge = #1e7d45;

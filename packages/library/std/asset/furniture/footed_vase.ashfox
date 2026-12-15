@@ -5,7 +5,7 @@ model footed_vase {
 
   traits { tags = [ceramic_vase, vase]; access = [north]; activities = [pour]; contact = stone; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 5u, 0u); action = "pour"; }
-  export skeleton FootedVaseFrame implements frame.FurnitureRig {
+  export skeleton FootedVaseFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component FootedVase {
@@ -22,5 +22,5 @@ model footed_vase {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = FootedVaseFrame;
-  use FootedVase as body { rigging = frame.FurnitureRig; skin = finishes.BoundTomesFinish; }
+  use body : FootedVase { rigging = frame.FurnitureRig; skin = finishes.BoundTomesFinish; }
 }

@@ -5,7 +5,7 @@ model barrel_rack {
 
   traits { tags = [rack, barrel_rack]; access = [north]; activities = [store]; contact = wood; }
   anchor use_point : std.station { at = (0u, 14u, 0u); facing = north; station_kind = "store"; }
-  export skeleton BarrelRackFrame implements frame.FurnitureRig {
+  export skeleton BarrelRackFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component BarrelRack {
@@ -28,5 +28,5 @@ model barrel_rack {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = BarrelRackFrame;
-  use BarrelRack as body { rigging = frame.FurnitureRig; skin = finishes.BarrelRackFinish; }
+  use body : BarrelRack { rigging = frame.FurnitureRig; skin = finishes.BarrelRackFinish; }
 }

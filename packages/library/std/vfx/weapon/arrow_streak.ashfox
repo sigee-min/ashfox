@@ -8,21 +8,21 @@ module arrow_streak {
     seed = 389;
   }
 
-  export palette FletchWhite {
+  export resource FletchWhite : palette {
     core = #ffffff;
     mid = #e8c878;
     edge = #8f8778;
     smoke = #3b3833;
   }
 
-  export palette FireArrow {
+  export resource FireArrow : palette {
     core = #fff7d6;
     mid = #ff9a2e;
     edge = #b33a12;
     smoke = #2e2420;
   }
 
-  export palette ArcaneBolt {
+  export resource ArcaneBolt : palette {
     core = #f4ecff;
     mid = #a67dff;
     edge = #4b2aa6;

@@ -157,19 +157,10 @@ export class Parser extends ParserCursor {
       return null;
     }
     if (keyword === 'design') return this.design(exported, imports);
-    if (keyword === 'socket') {
-      this.take();
-      return parseSocketContract(this.reader(), exported);
-    }
-    if (keyword === 'rig') {
-      this.take();
-      return parseRigContract(this.reader(), exported);
-    }
+    if (keyword === 'resource') return this.resource(exported);
     if (keyword === 'skeleton') return parseSkeleton(this.reader(), exported);
     if (keyword === 'style') return parseStyle(this.reader(), exported);
-    if (keyword === 'stamp') return parseStamp(this.reader(), exported);
-    if (keyword === 'mask') return parseMask(this.reader(), exported);
-    if (keyword === 'surface') return this.surfaceDeclaration(exported);
+    if (keyword === 'surface') return parseSurface(this.reader(), exported);
     if (keyword === 'component') return parseComponent(this.reader(), exported);
     if (keyword === 'motion') return parseMotion(this.reader(), exported);
     this.fail(
@@ -183,14 +174,28 @@ export class Parser extends ParserCursor {
     return null;
   }
 
-  private surfaceDeclaration(exported: boolean): AssetDeclaration {
-    if (this.nextIsWord('contract')) {
-      this.take();
-      return parseSurfaceContract(this.reader(), exported);
+  private resource(exported: boolean): AssetDeclaration {
+    const reader = this.reader();
+    switch (this.tokens[this.index + 3]?.value) {
+      case 'rig_contract':
+        return parseRigContract(reader, exported);
+      case 'surface_contract':
+        return parseSurfaceContract(reader, exported);
+      case 'socket_contract':
+        return parseSocketContract(reader, exported);
+      case 'stamp':
+        return parseStamp(reader, exported);
+      case 'mask':
+        return parseMask(reader, exported);
+      default:
+        this.fail(
+          'asset.invalid-declaration',
+          'Expected a model resource type.',
+          this.tokens[this.index + 3],
+        );
+        return this.abort();
     }
-    return parseSurface(this.reader(), exported);
   }
-
   private failDeclError(error: unknown): never {
     const failures = sourceFailures(error);
     if (failures)

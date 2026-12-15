@@ -58,21 +58,21 @@ model study {
     check fits_atlas_width = Dimensions.chart_width <= Dimensions.atlas_width;
     check fits_atlas_height = Dimensions.chart_height <= Dimensions.atlas_height;
   }
-  export rig contract HeadRig {
+  export resource HeadRig : rig_contract {
     joint root {
       parent = none; role = root;
       channels = (rotation, scale);
     }
   }
-  export skeleton HeadSkeleton implements HeadRig {
+  export skeleton HeadSkeleton : HeadRig {
     bind root {
       parent_origin = Dimensions.ground;
     }
   }
-  export surface contract Fur {
-    chart snout box { width = 8px; height = 4px; coverage = opaque; }
-    chart head box { width = Dimensions.chart_width; height = Dimensions.chart_height; coverage = opaque; }
-    chart plume box { width = 8px; height = 3px; coverage = opaque; }
+  export resource Fur : surface_contract {
+    chart snout { layout = box; width = 8px; height = 4px; coverage = opaque; }
+    chart head { layout = box; width = Dimensions.chart_width; height = Dimensions.chart_height; coverage = opaque; }
+    chart plume { layout = box; width = 8px; height = 3px; coverage = opaque; }
     material = opaque;
   }
   export surface red_fur: Fur {
@@ -89,11 +89,11 @@ model study {
         eye = #090707;
       }
       stamp eye { size = (1px, 2px); dot iris { at = (0px, 1px); fill = eye; } dot glint { at = (0px, 0px); fill = cream; } }
-      chart snout box {
+      chart snout { layout = box;
         origin = (0px, 16px); fill = muzzle; grain = clustered;
         pattern ao { strength = 0.4; radius = 0.7u; }
       }
-      chart head box {
+      chart head { layout = box;
         origin = Dimensions.chart_origin; fill = coat; grain = soft;
         pattern border { paint = cream; width = 1px; edges = bottom; }
         pattern ao { strength = 0.35; radius = 0.6u; }
@@ -102,7 +102,7 @@ model study {
           stamp eye { face_role = eye; anchor = top_right; offset = (0px, 1px); protect = true; }
         }
       }
-      chart plume box {
+      chart plume { layout = box;
         origin = (24px, 16px); fill = cream; grain = none;
         pattern ao { strength = 0.35; radius = 0.6u; }
       }
@@ -132,7 +132,7 @@ model study {
       }
     }
   }
-  export motion idle for HeadRig {
+  export motion idle : HeadRig {
     duration = 2s; fps = 20; loop = loop;
     track root.rotation {
       key 0s = (0deg, 0deg, 0deg) linear;
@@ -143,7 +143,7 @@ model study {
   settings { density = 16; forward = north; profile = block; }
   skeleton = HeadSkeleton;
   motions = [idle];
-  use Head as head { skeleton = HeadRig; skin = red_fur; }
+  use head : Head { skeleton = HeadRig; skin = red_fur; }
 }
 ```
 
@@ -167,7 +167,7 @@ For example, an 8-pixel-deep head with an asymmetric 3×3 eye can use:
 
 ```text
 stamp eye { size = (3px, 3px); rect outline { x = 0px; y = 0px; width = 3px; height = 1px; mirror = y; fill = outline; } dot outline_2 { at = (0px, 1px); fill = outline; } rect iris { x = 1px; y = 1px; width = 2px; height = 1px; fill = iris; } }
-chart head box {
+chart head { layout = box;
   origin = (0px, 0px); fill = coat;
   face west { stamp eye { anchor = top_left; offset = (1px, 2px); } }
   face east { stamp eye { anchor = top_right; offset = (-1px, 2px); flip = x; } }

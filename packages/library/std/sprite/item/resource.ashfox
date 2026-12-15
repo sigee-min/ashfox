@@ -1,25 +1,25 @@
 ashfox 1
 module resource {
-  export material iron_ingot {
+  export resource iron_ingot : material {
     ramp { mode = auto; base = #8b98a6; preset = metal; }
   }
-  export material gold_ingot {
+  export resource gold_ingot : material {
     ramp { mode = auto; base = #e0a838; preset = warm; }
   }
-  export material copper_ore {
+  export resource copper_ore : material {
     ramp { mode = auto; base = #c96f44; preset = warm; }
   }
-  export material amethyst_gem {
+  export resource amethyst_gem : material {
     ramp { mode = auto; base = #8a4ec4; preset = gem; }
   }
-  export material crystal_core {
+  export resource crystal_core : material {
     ramp { mode = auto; base = #42c6dc; preset = gem; }
   }
-  export material oak_plank {
+  export resource oak_plank : material {
     ramp { mode = auto; base = #a67246; preset = wood; }
   }
 
-  export mask ingot_bar {
+  export resource ingot_bar : mask {
     width = 96px;
     height = 64px;
     polygon bar_shape {
@@ -28,7 +28,7 @@ module resource {
     }
   }
 
-  export mask facet_spark {
+  export resource facet_spark : mask {
     width = 32px;
     height = 32px;
     star glint { cx = 16px; cy = 16px; outer_r = 14px; inner_r = 3px; points = 4; }

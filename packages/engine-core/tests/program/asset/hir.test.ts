@@ -12,18 +12,18 @@ const socketFrame = frame;
 
 const rig = `ashfox 1
 module rig {
-  export socket contract WingMount { handedness = right; ${socketFrame} }
-  export rig contract DragonRig {
+  export resource WingMount : socket_contract { handedness = right; ${socketFrame} }
+  export resource DragonRig : rig_contract {
     handedness = right; ${frame}
     joint root { parent = none; role = root; ${frame} channels = (rotation, scale); mirror = none; }
     joint chest { parent = root; role = chest; ${frame} channels = rotation; mirror = none; }
     socket wing: WingMount { joint = chest; capacity = many; ${frame} }
   }
-  export skeleton Adult implements DragonRig {
+  export skeleton Adult : DragonRig {
     bind root { parent_origin = (0u, 0u, 0u); ${frame} }
     bind chest { parent_origin = (0u, 20u, 0u); ${frame} }
   }
-  export motion idle for DragonRig {
+  export motion idle : DragonRig {
     duration = 1s; fps = 24; loop = loop; rest_relative = true;
     track chest.rotation {
       key 0s = (0deg, 0deg, 0deg) linear;
@@ -34,13 +34,13 @@ module rig {
 
 const surface = `ashfox 1
 module surface {
-  export surface contract Skin {
-    chart body box { width = 16px; height = 16px; coverage = opaque; }
+  export resource Skin : surface_contract {
+    chart body { layout = box; width = 16px; height = 16px; coverage = opaque; }
     material = cutout;
   }
   export surface scales: Skin {
     material = cutout;
-    texture atlas { chart body box { origin = (0px, 0px); } }
+    texture atlas { chart body { layout = box; origin = (0px, 0px); } }
   }
 }`;
 
@@ -77,8 +77,8 @@ model package {
   import "./body.ashfox" as b; import "./mount.ashfox" as m;
   settings { density = 16; forward = north; }
     skeleton = r.Adult; motions = [r.idle];
-use b.Body as body { length = 4u; skeleton = r.DragonRig; skin = s.scales; }
-    use m.Mount as mount { skin = s.scales; }
+use body : b.Body { length = 4u; skeleton = r.DragonRig; skin = s.scales; }
+    use mount : m.Mount { skin = s.scales; }
     connect skeleton.wing -> mount.wing;
 }`;
 
@@ -176,7 +176,7 @@ parserCode(
 
 const twoRigs = rig.replace(
   'export skeleton Adult',
-  `export rig contract OtherRig {
+  `export resource OtherRig : rig_contract {
     handedness = right; ${frame}
     joint root { parent = none; role = root; ${frame} channels = (rotation, scale); mirror = none; }
   }
@@ -232,8 +232,8 @@ const expectInvalidFrame = (source: string, basis: string): void => {
 const shear = frame.replace('(1, 0, 0)', '(1, 1, 0)');
 expectInvalidFrame(withRootBind(shear), shear);
 const shearedLeaf = twoRigs.replace(
-  'export rig contract OtherRig {',
-  `export rig contract OtherRig {
+  'export resource OtherRig : rig_contract {',
+  `export resource OtherRig : rig_contract {
     joint leaf { parent = root; role=prop;attachment=leaf; ${shear} channels = rotation; mirror = none; }`,
 );
 expectInvalidFrame(shearedLeaf, shear);

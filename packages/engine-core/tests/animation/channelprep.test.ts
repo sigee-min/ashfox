@@ -228,24 +228,24 @@ const verifyBakedAndQuatPrep = (): void => {
 
 const BIRD_SOURCE = `ashfox 1
 model wolf {
-  rig contract Rig {
+  resource Rig : rig_contract {
     handedness = right;
     joint pelvis { parent = none; role = root; channels = (position, rotation, scale); }
     joint wing_l { parent = pelvis; role=upper_limb;limb=arm;side=left; channels = rotation; mirror = wing_r; }
     joint wing_r { parent = pelvis; role=upper_limb;limb=arm;side=right; channels = rotation; mirror = wing_l; }
   }
-  skeleton Skel implements Rig {
+  skeleton Skel : Rig {
     bind pelvis { parent_origin = (0u, 8u, 0u); }
     bind wing_l { parent_origin = (3u, 1u, 0u); }
     bind wing_r { parent_origin = (-3u, 1u, 0u); }
   }
-  surface contract Skin { chart body box { coverage = opaque; } material = opaque; }
+  resource Skin : surface_contract { chart body { layout = box; coverage = opaque; } material = opaque; }
   surface skin : Skin {
     material = opaque;
     texture atlas {
       atlas = (32px, 32px); density = 1; background = plum; background_alpha = 255;
       palette { plum = (#4c5a70, #687a96, #8ba0c0); }
-      chart body box { fill = plum; grain = none; }
+      chart body { layout = box; fill = plum; grain = none; }
     }
   }
   component Body {
@@ -259,7 +259,7 @@ model wolf {
       }
     }
   }
-  motion fly for Rig {
+  motion fly : Rig {
     duration = 1.0s; fps = 24; loop = loop; rest_relative = true;
     track pelvis.position { key 0.0s = (0u, 0u, 0u) step; key 0.5s = (0u, 1u, 0u) smooth; key 1.0s = (0u, 0u, 0u) smooth; }
     track pelvis.scale { key 0.0s = (1, 1, 1) smooth; key 0.5s = (1.1, 0.9, 1.1) smooth; key 1.0s = (1, 1, 1) smooth; }

@@ -7,14 +7,14 @@ module heal_beam {
     seed = 211;
   }
 
-  export palette VitalGreen {
+  export resource VitalGreen : palette {
     core = #ebffef;
     mid = #59e388;
     edge = #1f7d47;
     smoke = #1b3328;
   }
 
-  export palette SolarGrace {
+  export resource SolarGrace : palette {
     core = #fffbe6;
     mid = #f2cf5c;
     edge = #9e6b1c;

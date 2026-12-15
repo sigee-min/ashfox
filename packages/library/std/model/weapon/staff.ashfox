@@ -1,12 +1,12 @@
 ashfox 1
 module staff{
-export surface contract MageStaffSurface{
-chart shaft box{}
-chart wrap box{}
-chart ferrule box{}
-chart cradle box{}
-chart orb box{}
-chart ring box{}
+export resource MageStaffSurface : surface_contract{
+chart shaft { layout = box;}
+chart wrap { layout = box;}
+chart ferrule { layout = box;}
+chart cradle { layout = box;}
+chart orb { layout = box;}
+chart ring { layout = box;}
 material=double;
 }
 }

@@ -82,7 +82,7 @@ for (const property of ['position', 'scale'] as const) {
   const keys = makeKeys(gaps[0]!, base);
   const compiled = compileCreature(
     `
-    motion held for Rig {
+    motion held : Rig {
       duration = 1s; fps = 120; loop = loop;
       track root.${property} {
         ${keys.map((k) => `key ${k.time}s = (${k.value.map((v) => `${v}${unit}`).join(', ')}) smooth;`).join('\n')}

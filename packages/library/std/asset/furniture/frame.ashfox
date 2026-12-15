@@ -6,7 +6,7 @@ module frame {
   import "std/core/material/fabric" as cloth;
 
   export schema Examine : anchor { field action : string; }
-  export rig contract FurnitureRig {
+  export resource FurnitureRig : rig_contract {
     handedness = right;
     joint root { parent = none; role = root; channels = rotation; }
   }
@@ -59,7 +59,7 @@ module frame {
       render_mode = emissive;
       density = 2; background = warm; background_alpha = 255;
       palette { warm = (wood.WoodParams.oak_light, wood.WoodParams.birch_light, cloth.FabricParams.linen_light); }
-      chart core box {
+      chart core { layout = box;
         fill = warm;
         pattern gradient { to = fill.light; axis = y; space = model; soft = 0.5; }
       }

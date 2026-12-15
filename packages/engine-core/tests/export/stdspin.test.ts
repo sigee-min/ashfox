@@ -35,10 +35,10 @@ model ${name} {
   settings { density = 16; forward = north; profile = prop; }
   skeleton = r.${rig.split('.')[1]}Skeleton;
   motions = [m.${motion.split('.')[1]}];
-  surface contract S { chart portrait box { coverage = opaque; } chart b box { coverage = opaque; } material = opaque; }
-  surface skin: S { material = opaque; texture atlas { density = 2; background = void; background_alpha = 255; palette { ${eyePalette} void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart b box { fill = tone; } ${smallFace} ${smallHead} } }
+  resource S : surface_contract { chart portrait { layout = box; coverage = opaque; } chart b { layout = box; coverage = opaque; } material = opaque; }
+  surface skin: S { material = opaque; texture atlas { density = 2; background = void; background_alpha = 255; palette { ${eyePalette} void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart b { layout = box; fill = tone; } ${smallFace} ${smallHead} } }
   component C { requires rig s: r.${rig.split('.')[1]}Rig; requires surface u: S; bind bone ${root} to s.${root}; bind bone head to s.head; geometry { bone head { cube skull { origin = (-1u, 23u, -1u); size = (2u, 2u, 2u); surface = u.portrait; } } bone ${root} { cube c { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = u.b; } } } }
-  use C as main { s = r.${rig.split('.')[1]}Rig; u = skin; }
+  use main : C { s = r.${rig.split('.')[1]}Rig; u = skin; }
 }`;
 
 const openModel = (name: string, source: string) => {
@@ -124,27 +124,27 @@ const customSpinSource = (name: string, turns: number): string =>
   `ashfox 1
 model ${name} {
   settings { density = 16; forward = north; profile = prop; }
-  rig contract R {
+  resource R : rig_contract {
     joint root { parent = none; role = root; channels = (position, rotation); }
     joint rotor_1 { parent = root; role=prop;attachment=joint; channels = rotation; }
     joint rotor_2 { parent = root; role=prop;attachment=joint; channels = rotation; }
   }
-  skeleton S implements R {
+  skeleton S : R {
     bind root { parent_origin = (0u, 0u, 0u); }
     bind rotor_1 { parent_origin = (4u, 4u, 0u); }
     bind rotor_2 { parent_origin = (-4u, 4u, 0u); }
   }
   skeleton = S;
-  motion hover for R {
+  motion hover : R {
     duration = 1.0s; fps = 24; loop = loop;
     track rotor_1.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.5s = (0deg, ${180 * turns}deg, 0deg) linear; key 1.0s = (0deg, ${360 * turns}deg, 0deg) linear; }
     track rotor_2.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.5s = (0deg, ${180 * turns}deg, 0deg) linear; key 1.0s = (0deg, ${360 * turns}deg, 0deg) linear; }
   }
   motions = [hover];
-  surface contract Srf { chart b box { coverage = opaque; } material = opaque; }
-  surface skin: Srf { material = opaque; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart b box { fill = tone; } } }
+  resource Srf : surface_contract { chart b { layout = box; coverage = opaque; } material = opaque; }
+  surface skin: Srf { material = opaque; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart b { layout = box; fill = tone; } } }
   component C { requires rig s: R; requires surface u: Srf; bind bone root to s.root; bind bone rotor_1 to s.rotor_1; bind bone rotor_2 to s.rotor_2; geometry { bone root { cube hub { origin = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = u.b; } bone rotor_1 { cube b1 { origin = (3u, 3u, -1u); size = (2u, 2u, 2u); surface = u.b; } } bone rotor_2 { cube b2 { origin = (-5u, 3u, -1u); size = (2u, 2u, 2u); surface = u.b; } } } } }
-  use C as main { s = R; u = skin; }
+  use main : C { s = R; u = skin; }
 }`;
 
 const cases = [

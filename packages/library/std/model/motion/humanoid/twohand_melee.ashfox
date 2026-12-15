@@ -1,7 +1,7 @@
 ashfox 1
 module twohand_melee{
 import "std/model/rig/biped" as biped;
-export motion twohand_idle for biped.BipedRig{
+export motion twohand_idle : biped.BipedRig{
 purpose=aim_rest;
 duration=2.0s;fps=24;loop=loop;rest_relative=true;
 track pelvis.position{key 0s=(0,-0.6u,0)smooth;key 1.0s=(0,-0.9u,0)ease_in_out;key 2.0s=(0,-0.6u,0)smooth;}
@@ -15,7 +15,7 @@ track left_arm.rotation{key 0s=(44deg,-20deg,14deg)smooth;key 1.0s=(46deg,-20deg
 track left_forearm.rotation{key 0s=(42deg,0,0)smooth;key 1.0s=(44deg,0,0)ease_in_out;key 2.0s=(42deg,0,0)smooth;}
 track weapon.rotation{key 0s=(-56deg,58deg,14deg)smooth;key 2.0s=(-56deg,58deg,14deg)smooth;}
 }
-export motion twohand_slash for biped.BipedRig{
+export motion twohand_slash : biped.BipedRig{
 duration=0.85s;fps=30;loop=once;rest_relative=true;
 track pelvis.position{key 0s=(0,-0.6u,0)smooth;key 0.25s=(0,-1.2u,0.8u)ease_in;key 0.45s=(0,-0.8u,-1.6u) snap;key 0.85s=(0,-0.6u,0)smooth;}
 track spine.rotation{key 0s=(-4deg,14deg,0)smooth;key 0.25s=(8deg,28deg,0)ease_in;key 0.45s=(-14deg,-24deg,0) snap;key 0.85s=(-4deg,14deg,0)smooth;}
@@ -27,7 +27,7 @@ track left_forearm.rotation{key 0s=(42deg,0,0)smooth;key 0.25s=(58deg,0,0)ease_i
 track weapon.rotation{key 0s=(-38deg,0,18deg)smooth;key 0.45s=(-72deg,0,10deg) snap;key 0.85s=(-38deg,0,18deg)smooth;}
 cue 0.42s sound "melee_whoosh" at weapon_tip;
 }
-export motion spear_brace for biped.BipedRig{
+export motion spear_brace : biped.BipedRig{
 purpose=aim;
 duration=1.6s;fps=24;loop=loop;
 track pelvis.position{

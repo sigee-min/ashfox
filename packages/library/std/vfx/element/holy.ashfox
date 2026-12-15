@@ -7,21 +7,21 @@ module holy {
     seed = 503;
   }
 
-  export palette SolarRadiant {
+  export resource SolarRadiant : palette {
     core = #fffef0;
     mid = #f5cf58;
     edge = #b0731c;
     smoke = #3b3022;
   }
 
-  export palette DawnPearl {
+  export resource DawnPearl : palette {
     core = #ffffff;
     mid = #f2c279;
     edge = #a8642d;
     smoke = #3d332c;
   }
 
-  export palette SanctumAzure {
+  export resource SanctumAzure : palette {
     core = #f2fcff;
     mid = #75d4fa;
     edge = #2e67b8;

@@ -21,7 +21,7 @@ import {
 } from './parseSpec';
 
 const PLAIN_UNITS = new Set(['plain'] as const);
-const BUILDING_SYNTAX = '<structure> [as <alias>] [{ at | offset; facing; }];';
+const BUILDING_SYNTAX = 'use <alias> : <structure> { at | offset; facing; }';
 const TOWER_SYNTAX =
   'tower <id> { podium = <structure>; shaft = <structure>; floors = <int>; crown = <structure>; }';
 
@@ -37,12 +37,12 @@ const parseBareBuildingHeader = (stmt: AshfoxBareStmt, file: string): BuildingHe
   if (exprs.length !== stmt.items.length) {
     return failWorld(file, stmt.span, BUILDING_SYNTAX, 'malformed building');
   }
-  if (exprs.length === 0) return { structure: stmt.stmtKind, block: stmt.block };
+  if (exprs.length === 0) return { structure: stmt.stmtKind, block: null };
   if (exprs.length === 2 && exprs[0]!.kind === 'path' && exprs[0]!.value === 'as') {
     return {
       structure: stmt.stmtKind,
       explicitAlias: readIdent(exprs[1]!, file, 'building alias'),
-      block: stmt.block,
+      block: null,
     };
   }
   return failWorld(file, stmt.span, BUILDING_SYNTAX, 'malformed building');
@@ -50,13 +50,13 @@ const parseBareBuildingHeader = (stmt: AshfoxBareStmt, file: string): BuildingHe
 
 const parseBuildingHeader = (stmt: AshfoxStatement, file: string): BuildingHeader => {
   if (stmt.kind === 'bare') return parseBareBuildingHeader(stmt, file);
+  if (stmt.kind === 'named-block' && stmt.blockKind === 'use' && stmt.name && stmt.typeRef)
+    return { structure: stmt.typeRef, explicitAlias: stmt.name, block: stmt.block };
   if (
     stmt.kind === 'named-block' &&
     stmt.blockKind !== 'place' &&
     stmt.name === null &&
-    stmt.typeRef === null &&
-    stmt.implementsRef === null &&
-    stmt.forRef === null
+    stmt.typeRef === null
   ) {
     return { structure: stmt.blockKind, block: stmt.block };
   }

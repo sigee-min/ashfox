@@ -1,7 +1,7 @@
 ashfox 1
 module winged{
 import "std/model/rig/winged" as winged;
-export motion wing_glide for winged.WingedRig{
+export motion wing_glide : winged.WingedRig{
 duration=2s;
 fps=24;
 loop=loop;

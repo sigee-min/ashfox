@@ -38,18 +38,18 @@ model tideline_heron {
     chart skull:natural_light{paint_key=hero_paint_bf4650437ee2__skull;}
     chart crown:natural_ink{paint_key=hero_paint_bf4650437ee2__crown;}
     chart crest:natural_shade{paint_key=hero_paint_bf4650437ee2__crest;}
-    chart gaze flat{paint_key=hero_paint_bf4650437ee2__gaze;fill=ink;stamp glance{face_role=eye;at=(0px,0px);protect=true;}}
-    chart lowered flat {paint_key=hero_paint_bf4650437ee2__lowered; fill = ink; stamp glance { at = (0px, 0px); protect = true; } stamp row { at = (1px, 0px); protect = true; } }
-    chart half flat {paint_key=hero_paint_bf4650437ee2__half; fill = ink; stamp glance { at = (0px, 0px); protect = true; } stamp half { at = (1px, 0px); protect = true; } }
-    chart slit flat {paint_key=hero_paint_bf4650437ee2__slit; fill = ink; stamp glance { at = (0px, 0px); protect = true; } stamp half { at = (1px, 0px); protect = true; } stamp row { at = (1px, 3px); protect = true; } }
-    chart shut flat {paint_key=hero_paint_bf4650437ee2__shut; fill = ink; stamp contact { at = (1px, 0px); protect = true; } }
+    chart gaze { layout = flat;paint_key=hero_paint_bf4650437ee2__gaze;fill=ink;stamp glance{face_role=eye;at=(0px,0px);protect=true;}}
+    chart lowered { layout = flat;paint_key=hero_paint_bf4650437ee2__lowered; fill = ink; stamp glance { at = (0px, 0px); protect = true; } stamp row { at = (1px, 0px); protect = true; } }
+    chart half { layout = flat;paint_key=hero_paint_bf4650437ee2__half; fill = ink; stamp glance { at = (0px, 0px); protect = true; } stamp half { at = (1px, 0px); protect = true; } }
+    chart slit { layout = flat;paint_key=hero_paint_bf4650437ee2__slit; fill = ink; stamp glance { at = (0px, 0px); protect = true; } stamp half { at = (1px, 0px); protect = true; } stamp row { at = (1px, 3px); protect = true; } }
+    chart shut { layout = flat;paint_key=hero_paint_bf4650437ee2__shut; fill = ink; stamp contact { at = (1px, 0px); protect = true; } }
     chart beak:natural_trim{paint_key=hero_paint_bf4650437ee2__beak;}
     chart point:natural_signal{paint_key=hero_paint_bf4650437ee2__point;}
     tone painterly;
     grain soft{seed=43;}
    }
   }
-  export rig contract HeroRig {
+  export resource HeroRig : rig_contract {
     joint root { parent = none; role = root; channels = rotation; }
     joint fan { parent = root; role = tail; channels = rotation; }
     joint wings { parent = root; role=chest; channels = rotation; }
@@ -58,7 +58,7 @@ model tideline_heron {
     joint bill { parent = head; role = head; channels = rotation; }
   }
 
-  export skeleton HeroFrame implements HeroRig {
+  export skeleton HeroFrame : HeroRig {
     bind root { parent_origin = (0u, 0u, 0u); }
     bind fan { parent_origin = (0u, 14u, 5u); }
     bind wings { parent_origin = (0u, 14u, -3u); }
@@ -109,7 +109,7 @@ model tideline_heron {
     }
   }
 
-  export motion fish for HeroRig {
+  export motion fish : HeroRig {
     duration = 2s; fps = 24; loop = loop;
     expression gaze {
       at 0.56s..0.598s = shut via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0.009s;
@@ -151,7 +151,7 @@ model tideline_heron {
     }
   }
 
-  export motion idle for HeroRig {
+  export motion idle : HeroRig {
     purpose = rest;
     duration = 3s; fps = 24; loop = loop;
     expression gaze {
@@ -187,7 +187,7 @@ model tideline_heron {
   settings { density = 16; forward = north; profile = creature; crowd = true; crowd_fps = 60; }
   skeleton = HeroFrame;
   motions = [idle, fish];
-  use HeroForm as body { rigging = HeroRig; finish = hero_paint; }
+  use body : HeroForm { rigging = HeroRig; finish = hero_paint; }
   preview portrait { clip = "fish"; time = 0.5; azimuth = 36; elevation = 18; }
   preview movement { kind = gif; clip = "fish"; }
 }

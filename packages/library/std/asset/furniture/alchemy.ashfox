@@ -5,7 +5,7 @@ model alchemy {
 
   traits { tags = [alchemy, laboratory]; access = [north]; activities = [brew]; contact = wood; }
   anchor use_point : std.station { at = (0u, 17u, 0u); facing = north; station_kind = "brew"; }
-  export skeleton AlchemyFrame implements frame.FurnitureRig {
+  export skeleton AlchemyFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component Alchemy {
@@ -27,5 +27,5 @@ model alchemy {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = AlchemyFrame;
-  use Alchemy as body { rigging = frame.FurnitureRig; skin = finishes.AlchemyFinish; }
+  use body : Alchemy { rigging = frame.FurnitureRig; skin = finishes.AlchemyFinish; }
 }

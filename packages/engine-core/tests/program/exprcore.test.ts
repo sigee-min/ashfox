@@ -4,7 +4,7 @@ import {
   ARITHMETIC_PRECEDENCE,
   parseBinaryExpr,
   tryParseBinaryExpr,
-} from '../../src/project/program/syntax/exprCore';
+} from '@ashfox/internal-contracts/program';
 import { lexProgramSource } from '../../src/project/program/syntax/lex';
 
 type TestAst =

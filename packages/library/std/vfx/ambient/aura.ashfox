@@ -6,21 +6,21 @@ module aura {
     seed = 409;
   }
 
-  export palette HealingMist {
+  export resource HealingMist : palette {
     core = #e8ffed;
     mid = #6ee398;
     edge = #2b8a57;
     smoke = #22382f;
   }
 
-  export palette FrostHalo {
+  export resource FrostHalo : palette {
     core = #ebffff;
     mid = #70d9eb;
     edge = #316aa3;
     smoke = #223045;
   }
 
-  export palette WardGold {
+  export resource WardGold : palette {
     core = #fff7d6;
     mid = #f0bf4d;
     edge = #9e651c;

@@ -11,7 +11,7 @@ import { compileDirectoryWorkspace } from '../support/camera';
 const compileSprite = (contrast: number) => {
   const source = `ashfox 1
 sprite threshold_item {
-  export material paint { ramp { mode = auto; base = #7e99b5; preset = gem; } }
+  export resource paint : material { ramp { mode = auto; base = #7e99b5; preset = gem; } }
   profile = item;
   canvas = (64px, 64px);
   ellipse body {
@@ -35,16 +35,16 @@ sprite threshold_item {
 
 const modelSource = (y: number, detailed: boolean): string => `ashfox 1
 model threshold_block {
-  rig contract R {
+  resource R : rig_contract {
     handedness = right;
     frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     joint root { parent = none; role = root; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
   }
-  skeleton S implements R {
+  skeleton S : R {
     bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
   }
-  surface contract Skin {
-    chart body box { coverage = opaque; }
+  resource Skin : surface_contract {
+    chart body { layout = box; coverage = opaque; }
     material = opaque;
   }
   surface stone: Skin {
@@ -60,7 +60,7 @@ model threshold_block {
         ${detailed ? 'moss = (#3a592b, #5b8242, #87b563);' : ''}
       }
       ${detailed ? 'stamp crest { size = (4px, 3px); rect moss { x = 1px; y = 0px; width = 2px; height = 3px; fill = moss; } dot moss_2 { at = (0px, 1px); mirror = x; fill = moss; } }' : ''}
-      chart body box {
+      chart body { layout = box;
         fill = base;
         grain = clustered;
         pattern border { paint = trim; width = 1px; edges = all; }
@@ -83,7 +83,7 @@ model threshold_block {
   }
   settings { density = 16; forward = north; profile = block; }
   skeleton = S;
-  use Body as body { skel = R; skin = stone; }
+  use body : Body { skel = R; skin = stone; }
 }`;
 
 const compileModel = (y: number, detailed = false, waiver = '') => {

@@ -33,7 +33,7 @@ const compileSingle = (source: string) =>
 
 const mirrorSource = (extraGeometry = ''): string => `ashfox 1
 model main {
-  rig contract R {
+  resource R : rig_contract {
     handedness = right;
     frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     joint root {
@@ -42,13 +42,13 @@ model main {
       channels = rotation; mirror = none;
     }
   }
-  skeleton S implements R {
+  skeleton S : R {
     bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
   }
-  surface contract Skin {
-    chart body box { coverage = opaque; }
-    chart ear box { coverage = opaque; }
-    chart tuft flat { coverage = opaque; }
+  resource Skin : surface_contract {
+    chart body { layout = box; coverage = opaque; }
+    chart ear { layout = box; coverage = opaque; }
+    chart tuft { layout = flat; coverage = opaque; }
     material = opaque;
   }
   surface red: Skin {
@@ -59,9 +59,9 @@ model main {
         bg = #101010;
         coat = (#402010, #804020, #c06030);
       }
-      chart body box { fill = coat; }
-      chart ear box { fill = coat; }
-      chart tuft flat { fill = coat; }
+      chart body { layout = box; fill = coat; }
+      chart ear { layout = box; fill = coat; }
+      chart tuft { layout = flat; fill = coat; }
     }
   }
   component Body {
@@ -94,7 +94,7 @@ model main {
   }
   settings { density = 16; forward = north; }
   skeleton = S;
-  use Body as body {
+  use body : Body {
     skeleton = R;
     skin = red;
   }

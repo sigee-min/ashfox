@@ -5,25 +5,25 @@ import {
 } from '../../../../../packages/engine-core/tests/support/eyes';
 export const BEDROCK_ACTOR_SOURCE = `ashfox 1
 model bedrock_actor {
-  rig contract ActorRig {
+  resource ActorRig : rig_contract {
     joint root { parent = none; role = root; channels = rotation; }
     joint body { parent = root; role = chest; channels = rotation; }
     joint head { parent = body; role = head; channels = rotation; }
     joint arm_l { parent = body; role=upper_limb;limb=arm;side=left; channels = rotation; }
     joint arm_r { parent = body; role=upper_limb;limb=arm;side=right; channels = rotation; }
   }
-  skeleton ActorSkel implements ActorRig {
+  skeleton ActorSkel : ActorRig {
     bind root { parent_origin = (0u, 0u, 0u); }
     bind body { parent_origin = (0u, 8u, 0u); }
     bind head { parent_origin = (0u, 18u, 0u); }
     bind arm_l { parent_origin = (-5u, 16u, 0u); }
     bind arm_r { parent_origin = (5u, 16u, 0u); }
   }
-  surface contract ActorSkin {
-    chart base box { coverage = opaque; }
-    chart torso box { coverage = opaque; }
-    chart head box { coverage = opaque; }
-    chart arm box { coverage = opaque; }
+  resource ActorSkin : surface_contract {
+    chart base { layout = box; coverage = opaque; }
+    chart torso { layout = box; coverage = opaque; }
+    chart head { layout = box; coverage = opaque; }
+    chart arm { layout = box; coverage = opaque; }
     material = opaque;
   }
   surface skin: ActorSkin {
@@ -37,11 +37,11 @@ model bedrock_actor {
         body = (#3d526b, #5a7799, #7ea1c9);
         gold = (#8c621c, #c9922c, #f0c254);
       }
-      chart base box { fill = stone; roughness = 0.80; grain = soft; pattern border { paint = gold; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.6u; } }
-      chart torso box { fill = body; grain = soft; pattern gradient { to = stone; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart base { layout = box; fill = stone; roughness = 0.80; grain = soft; pattern border { paint = gold; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart torso { layout = box; fill = body; grain = soft; pattern gradient { to = stone; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.35; radius = 0.6u; } }
       ${wideEyeStamp}
-      chart head box { fill = gold; roughness = 0.32; metallic = 0.85; grain = none; ${eyeFace(2, 4)} }
-      chart arm box { fill = body; grain = soft; pattern gradient { to = gold; axis = y; space = local; soft = 0.25; } }
+      chart head { layout = box; fill = gold; roughness = 0.32; metallic = 0.85; grain = none; ${eyeFace(2, 4)} }
+      chart arm { layout = box; fill = body; grain = soft; pattern gradient { to = gold; axis = y; space = local; soft = 0.25; } }
       grain soft { seed = 91; }
       tone painterly;
     }
@@ -66,13 +66,13 @@ model bedrock_actor {
       }
     }
   }
-  motion idle for ActorRig {
+  motion idle : ActorRig {
     duration = 2s; fps = 24; loop = loop; rest_relative = true;
     track head.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 1s = (0deg, 8deg, 0deg) linear; key 2s = (0deg, 0deg, 0deg) linear; }
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = ActorSkel;
   motions = [idle];
-  use Actor as actor { skeleton = ActorRig; coat = skin; }
+  use actor : Actor { skeleton = ActorRig; coat = skin; }
 }
 `;

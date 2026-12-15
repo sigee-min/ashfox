@@ -48,13 +48,13 @@ for (const preset of RAMP_PRESETS) {
 // 2. Verify ramp() palette call, directional grain modes (fur, wood, cloth, brushed), and pattern edge.
 const buildModel = (grainMode: string, withEdge: boolean): string => `ashfox 1
 model main {
-  rig contract R {
+  resource R : rig_contract {
     handedness = right;
     frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     joint root { parent = none; role = root; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
   }
-  skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } } }
-  surface contract Skin { chart body box { coverage = opaque; } material = opaque; }
+  skeleton S : R { bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } } }
+  resource Skin : surface_contract { chart body { layout = box; coverage = opaque; } material = opaque; }
   surface skin: Skin {
     material = opaque;
     texture tex {
@@ -64,7 +64,7 @@ model main {
         coat = ramp(#c46234, warm);
         oak = ramp(#8c6239, wood);
       }
-      chart body box {
+      chart body { layout = box;
         fill = coat;
         ${withEdge ? 'pattern edge { width = 1px; strength = 1.0; mode = both; }' : ''}
       }
@@ -79,7 +79,7 @@ model main {
   }
   settings { density = 16; forward = north; profile = prop; }
     skeleton = S;
-    use Body as body { skeleton = R; skin = skin; }
+    use body : Body { skeleton = R; skin = skin; }
 }`;
 
 for (const mode of ['fur', 'wood', 'cloth', 'brushed']) {

@@ -28,7 +28,7 @@ for (const time of ['0s', '1s', later]) {
     );
   }
   const ik = compileCreature(
-    `motion m for Rig {duration=1s; fps=20; loop=once; ik leg_l {foot_lock=0s..${time};}}`,
+    `motion m : Rig {duration=1s; fps=20; loop=once; ik leg_l {foot_lock=0s..${time};}}`,
     ['m'],
   );
   assert.deepEqual(
@@ -51,9 +51,9 @@ for (const range of ['1s..1s', '1s..1s - 1s / 1000000000000000000']) {
 }
 
 for (const [body, channels, missing] of [
-  ['secondary joint root { stiffness = 1; }', 'position', 'rotation'],
-  ['secondary chain spine { stiffness = 1; }', 'position', 'rotation'],
-  ['secondary chain spine { stiffness = 1; }', 'rotation', ''],
+  ['secondary root : joint { stiffness = 1; }', 'position', 'rotation'],
+  ['secondary spine : chain { stiffness = 1; }', 'position', 'rotation'],
+  ['secondary spine : chain { stiffness = 1; }', 'rotation', ''],
   ['squash root { pivot = 1u; }', 'scale', 'position'],
   ['squash root { pivot = 0u; }', 'scale', ''],
   ['squash root { axis = x; pivot = 1u; }', 'scale', ''],

@@ -1,4 +1,5 @@
-import type { SourceDiagnostic, SourceSpan } from '../../source/contract';
+import { bindConstants, foldConstants } from './bindings';
+import type { SourceDiagnostic, SourceSpan } from './contract';
 import type { ProgramToken } from './lex';
 import {
   MAX_STATIC_FOR_DEPTH,
@@ -394,10 +395,10 @@ export const expandStaticForTokens = (tokens: readonly ProgramToken[]): StaticFo
   const hasEof = tokens[tokens.length - 1]?.kind === 'eof';
   const body = hasEof ? tokens.slice(0, -1) : tokens;
   const expanded: ProgramToken[] = [];
-  expandSlice(body, new Map(), 0, expanded, diagnostics);
+  expandSlice(bindConstants(body, diagnostics), new Map(), 0, expanded, diagnostics);
   if (hasEof) expanded.push(tokens[tokens.length - 1]!);
   return Object.freeze({
-    tokens: Object.freeze(expanded),
+    tokens: Object.freeze(foldConstants(expanded)),
     diagnostics: Object.freeze(diagnostics),
   });
 };

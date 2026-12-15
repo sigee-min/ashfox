@@ -10,7 +10,7 @@ to one texel per axis and phase zero.
 
 | Scope                   | Declaration                        | Requirement                                                               |
 | ----------------------- | ---------------------------------- | ------------------------------------------------------------------------- |
-| `surface contract Skin` | `chart name box { coverage = …; }` | Optional `width`/`height`; omitted sizes are inferred from bound geometry |
+| `resource Skin : surface_contract` | `chart name { layout = box; coverage = …; }` | Optional `width`/`height`; omitted sizes are inferred from bound geometry |
 | Contract                | `material = opaque;`               | `opaque`, `cutout` or `double`                                            |
 | `surface red: Skin`     | `material = opaque;`               | Must implement the contract's material                                    |
 | Surface                 | `texture atlas { … }`              | One explicit texture recipe                                               |
@@ -30,8 +30,8 @@ bound; matching spelling alone does not make distinct contracts equal.
 | `background = shade;`                                                                                                                                       | Palette role used outside charts                                                                                                                                                                                                                                              |
 | `background_alpha = 255;`                                                                                                                                   | Integer alpha in `[0,255]`                                                                                                                                                                                                                                                    |
 | `palette { shade = #2e2420; coat = ramp(#c94f2a, warm); }`                                                                                                  | Flat colors, 3-color ramps `(#shadow, #base, #light)`, or OKLCH hue-shifted presets `ramp(#hex, warm                                                                                                                                                                          | cool | metal | gem | wood | stone | organic | cloth | emissive | vivid)`; the authored base is kept exactly as the middle tone (keep darks above `luma >= 0.14`) |
-| `chart body box { fill = coat; }`                                                                                                                           | Chart recipe; omit `origin` to auto-pack, optionally set `grain = clustered\|soft\|fur\|wood\|cloth\|brushed\|none;`                                                                                                                                                          |
-| `material opaque { roughness = 0.72; metallic = 0.15; }` / `chart body box { fill = coat; roughness = 0.25; metallic = 0.92; roughness_variation = 0.08; }` | Optional PBR parameters: `roughness` (`0..1`, default `0.88`), `metallic` (`0..1`, default `0.0`), `roughness_variation` (`0..0.3`). Uniform surfaces emit scalar glTF factors only; mixed PBR synthesizes one shared MetallicRoughness+AO PNG per atlas (0 extra draw calls) |
+| `chart body { layout = box; fill = coat; }`                                                                                                                           | Chart recipe; omit `origin` to auto-pack, optionally set `grain = clustered\|soft\|fur\|wood\|cloth\|brushed\|none;`                                                                                                                                                          |
+| `material opaque { roughness = 0.72; metallic = 0.15; }` / `chart body { layout = box; fill = coat; roughness = 0.25; metallic = 0.92; roughness_variation = 0.08; }` | Optional PBR parameters: `roughness` (`0..1`, default `0.88`), `metallic` (`0..1`, default `0.0`), `roughness_variation` (`0..0.3`). Uniform surfaces emit scalar glTF factors only; mixed PBR synthesizes one shared MetallicRoughness+AO PNG per atlas (0 extra draw calls) |
 | `grain clustered\|soft\|fur\|wood\|cloth\|brushed\|none { seed = 23; }`                                                                                     | Optional texture-level default grain (`seed` optional; defaults to `none` when omitted)                                                                                                                                                                                       |
 | `tone voxel\|painterly;`                                                                                                                                    | Optional shading mode for unlit `render_mode = emissive` textures (`voxel` directional flat tones or `painterly` gentle form-following contour gradient); lit textures ignore it because the engine shades each face from its normal                                          |
 | `stamp eye { size = (2px, 2px); rect shade { x = 0px; y = 0px; width = 2px; height = 1px; fill = shade; } dot shade_2 { at = (0px, 1px); fill = shade; } }` | Reusable layered stamp                                                                                                                                                                                                                                                        |
@@ -81,7 +81,7 @@ Density changes the spacing of sample centres. A sample is inside a shape
 when its signed distance is zero or negative.
 
 ```text
-chart mane flat {
+chart mane { layout = flat;
   mask {
     capsule lock { from = (3px, 1px); to = (8px, 11px); radius = 2px; mirror = x; }
     rect trim { mode = subtract; x = 0px; y = 10px; width = 12px; height = 2px; }
@@ -97,7 +97,7 @@ control points and a thickness). Each named shape applies in order with
 `mirror = x` or `mirror = y` reflects the group across the chart centre.
 Every shape and the final mask must cover at least one sample.
 
-To share a mask, declare `export mask Crest { … }` inside a module, import it
+To share a mask, declare `export resource Crest : mask { … }` inside a module, import it
 as `plumes` and write `mask = plumes.Crest;` inside the chart.
 
 ## Stamps
@@ -105,13 +105,13 @@ as `plumes` and write `mask = plumes.Crest;` inside the chart.
 Define a stamp once inside the texture recipe. Place it inside a face for a
 box chart, or directly inside a flat chart. Give each stamp a positive integral `size` in px (at most 16,384 texels). Name each shape and set `fill` to a palette role. Shapes use chart mask coordinates and paint in source order. Unpainted texels remain transparent. A `dot` paints one texel at integral `at` coordinates. A subtract layer clears covered texels and an intersect layer keeps existing paint inside its shape.
 
-A module can declare `export stamp glint(ink: color) { size = (1px, 1px); dot light { at = (0px, 0px); fill = ink; } }`. After importing the module as `face`, bind palette roles in parameter order inside the texture with `stamp highlight = face.glint(white);`.
+A module can declare `export resource glint : stamp { params { ink = color; } size = (1px, 1px); dot light { at = (0px, 0px); fill = ink; } }`. After importing the module as `face`, bind palette roles in parameter order inside the texture with `stamp highlight = face.glint(white);`.
 
 Fragment inside the same texture recipe:
 
 ```text
 stamp eye { size = (3px, 3px); rect outline { x = 0px; y = 0px; width = 3px; height = 1px; mirror = y; fill = outline; } dot outline_2 { at = (0px, 1px); fill = outline; } rect iris { x = 1px; y = 1px; width = 2px; height = 1px; fill = iris; } }
-chart head box {
+chart head { layout = box;
   fill = coat;
   grain = none;
   face west { stamp eye { anchor = top_left; offset = (1px, 2px); } }

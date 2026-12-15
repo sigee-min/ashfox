@@ -35,7 +35,7 @@ const spriteSource = (i: number): string => {
   const color = (0xe2a600 + i).toString(16);
   const prefix = `ashfox 1
 sprite sprite_${i} {
-  export material m { ramp { mode = auto; base = #${color}; preset = warm; } }
+  export resource m : material { ramp { mode = auto; base = #${color}; preset = warm; } }
   profile = item; canvas = (64px, 64px);
   rect b { x = 1px; y = 1px; width = 2px; height = 2px; material = m; shade { form = flat; } }
 }

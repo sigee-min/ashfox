@@ -1,40 +1,40 @@
 ashfox 1
 module minimap {
-  export material map_parchment {
+  export resource map_parchment : material {
     ramp { mode = auto; base = #c4ad82; preset = warm; }
   }
-  export material map_slate {
+  export resource map_slate : material {
     ramp { mode = auto; base = #394657; preset = cool; }
   }
-  export material map_water {
+  export resource map_water : material {
     ramp { mode = auto; base = #4a7899; preset = cool; }
   }
-  export material bezel_brass {
+  export resource bezel_brass : material {
     ramp { mode = auto; base = #cfa142; preset = metal; }
   }
-  export material bezel_steel {
+  export resource bezel_steel : material {
     ramp { mode = auto; base = #68788c; preset = metal; }
   }
-  export material compass_gold {
+  export resource compass_gold : material {
     ramp { mode = auto; base = #ebbf4d; preset = warm; }
   }
-  export material player_arrow {
+  export resource player_arrow : material {
     ramp { mode = auto; base = #59e3eb; preset = emissive; }
   }
-  export material objective_amber {
+  export resource objective_amber : material {
     ramp { mode = auto; base = #eb8e38; preset = vivid; }
   }
-  export material fog_veil {
+  export resource fog_veil : material {
     ramp { mode = auto; base = #485466; preset = cool; }
   }
 
-  export mask frame_ring {
+  export resource frame_ring : mask {
     width = 96px;
     height = 96px;
     ring outer { cx = 48px; cy = 48px; radius = 42px; thickness = 10px; }
   }
 
-  export mask player_cursor {
+  export resource player_cursor : mask {
     width = 32px;
     height = 32px;
     polygon arrow { points = [(16px, 4px), (28px, 26px), (16px, 20px), (4px, 26px)]; radius = 1px; }

@@ -1,7 +1,7 @@
 ashfox 1
 module idle{
 import "std/model/rig/quadruped" as quad;
-export motion quad_idle for quad.QuadrupedRig{
+export motion quad_idle : quad.QuadrupedRig{
 purpose=rest;
 duration=2.4s;fps=24;loop=loop;rest_relative=true;
 track pelvis.position{
@@ -48,6 +48,6 @@ key 0s=(0,-8deg,0)catmullrom;
 key 1.2s=(2deg,8deg,0)catmullrom;
 key 2.4s=(0,-8deg,0)catmullrom;
 }
-secondary chain tail_chain{stiffness=16;damping=0.34;gravity=0.16;}
+secondary tail_chain : chain{stiffness=16;damping=0.34;gravity=0.16;}
 }
 }

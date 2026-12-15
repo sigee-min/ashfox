@@ -42,15 +42,15 @@ model guard_host {
   import "std/model/rig/biped" as rig;
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
-  surface contract S { chart body box { coverage = opaque; } chart skull box { coverage = opaque; } material = opaque; }
+  resource S : surface_contract { chart body { layout = box; coverage = opaque; } chart skull { layout = box; coverage = opaque; } material = opaque; }
   surface skin: S {
     material = opaque;
     texture atlas {
       density = 1; background = bg; background_alpha = 255;
       palette { ${eyePalette}  bg = #181a1f; base = (#5b6472, #737e8f, #8e99ab); }
-      chart body box { fill = base; roughness = 0.85; grain = soft; }
+      chart body { layout = box; fill = base; roughness = 0.85; grain = soft; }
       ${eyeStamp}
-      chart skull box { fill = base; roughness = 0.85; grain = soft; ${eyeFace(1, 2)} }
+      chart skull { layout = box; fill = base; roughness = 0.85; grain = soft; ${eyeFace(1, 2)} }
     }
   }
   component Body {
@@ -63,8 +63,8 @@ model guard_host {
       bone head { cube skull { origin = (-3u, 25u, -3u); size = (6u, 6u, 6u); surface = k.skull; } }
     }
   }
-  use Body as body { s = rig.BipedRig; k = skin; }
-  motion walk for rig.BipedRig {
+  use body : Body { s = rig.BipedRig; k = skin; }
+  motion walk : rig.BipedRig {
     duration = 1.0s; fps = 24; loop = loop; rest_relative = true;
     track chest.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.5s = (0deg, 45deg, 0deg) smooth; key 1s = (0deg, 0deg, 0deg) smooth; }
     track head.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.5s = (0deg, 30deg, 0deg) smooth; key 1s = (0deg, 0deg, 0deg) smooth; }
@@ -77,15 +77,15 @@ model horse_host {
   import "std/model/rig/quadruped" as rig;
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.QuadrupedSkeleton;
-  surface contract S { chart body box { coverage = opaque; } chart muzzle box { coverage = opaque; } material = opaque; }
+  resource S : surface_contract { chart body { layout = box; coverage = opaque; } chart muzzle { layout = box; coverage = opaque; } material = opaque; }
   surface coat: S {
     material = opaque;
     texture atlas {
       density = 1; background = bg; background_alpha = 255;
       palette { ${eyePalette}  bg = #181a1f; base = (#6e4d34, #876043, #a17655); }
-      chart body box { fill = base; roughness = 0.85; grain = soft; }
+      chart body { layout = box; fill = base; roughness = 0.85; grain = soft; }
       ${eyeStamp}
-      chart muzzle box { fill = base; roughness = 0.85; grain = soft; ${eyeFace(0, 1)} }
+      chart muzzle { layout = box; fill = base; roughness = 0.85; grain = soft; ${eyeFace(0, 1)} }
     }
   }
   component Body {
@@ -98,8 +98,8 @@ model horse_host {
       bone head { cube muzzle { origin = (-2u, 13.5u, -14.5u); size = (4u, 4u, 6u); surface = k.muzzle; } }
     }
   }
-  use Body as body { s = rig.QuadrupedRig; k = coat; }
-  motion gallop for rig.QuadrupedRig {
+  use body : Body { s = rig.QuadrupedRig; k = coat; }
+  motion gallop : rig.QuadrupedRig {
     duration = 1.0s; fps = 24; loop = loop; rest_relative = true;
     track spine.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.5s = (25deg, 0deg, 0deg) smooth; key 1s = (0deg, 0deg, 0deg) smooth; }
   }
@@ -206,16 +206,16 @@ const patchGlbSceneArmorExtras = (glb: Uint8Array, armorValue: unknown): Uint8Ar
 const PLAIN_WEAPON_SRC = `ashfox 1
 model plain_weapon {
   settings { density = 16; forward = north; profile = prop; }
-  rig contract W { joint root { parent = none; role = root; channels = rotation; } }
-  skeleton WS implements W { bind root { parent_origin = (0u, 0u, 0u); } }
+  resource W : rig_contract { joint root { parent = none; role = root; channels = rotation; } }
+  skeleton WS : W { bind root { parent_origin = (0u, 0u, 0u); } }
   skeleton = WS;
-  surface contract S { chart blade box { coverage = opaque; } material = opaque; }
+  resource S : surface_contract { chart blade { layout = box; coverage = opaque; } material = opaque; }
   surface iron: S {
     material = opaque;
     texture atlas {
       density = 1; background = bg; background_alpha = 255;
       palette { bg = #181a1f; base = (#8d96a6, #a7b1c2, #c2ccdd); }
-      chart blade box { fill = base; roughness = 0.4; metallic = 0.9; grain = soft; }
+      chart blade { layout = box; fill = base; roughness = 0.4; metallic = 0.9; grain = soft; }
     }
   }
   component Blade {
@@ -224,7 +224,7 @@ model plain_weapon {
     bind bone root to s.root;
     geometry { bone root { cube b { origin = (-1u, 0u, -1u); size = (2u, 10u, 2u); surface = k.blade; } } }
   }
-  use Blade as blade { s = W; k = iron; }
+  use blade : Blade { s = W; k = iron; }
 }`;
 
 const main = async (): Promise<void> => {

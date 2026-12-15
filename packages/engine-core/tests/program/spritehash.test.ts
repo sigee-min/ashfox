@@ -13,7 +13,7 @@ const measureHashAllocations = (size: number) => {
   const parsed = parseSpriteSource(
     `ashfox 1
 sprite hashcheck {
-  export material ink { ramp { mode = auto; base = #097bda; preset = metal; } }
+  export resource ink : material { ramp { mode = auto; base = #097bda; preset = metal; } }
   profile = item;
   canvas = (${size}px, ${size}px);
   rect stamp { x = 2px; y = 3px; width = ${size - 4}px; height = ${size - 6}px; material = ink; shade { form = round; model = metal; light = top_left; contrast = 2; } }

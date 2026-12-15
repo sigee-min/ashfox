@@ -26,7 +26,7 @@ ${VILLAGE_TREE_IMPORTS}
 ${livestockImports}
   terrain { size = 128u; chunk_size = 64u; seed = 3; hydrology { rivers = 0; lakes = false; } }
   region core { landform = continent; at = (0, 0); radius = 60; elevation = 30; climate = temperate; blend = 12; }
-  settlement s { at = (0, 0); radius = 10; dressing = low; buildings { hall as a { offset = (0, 0, 0); facing = west; } } }
+  settlement s { at = (0, 0); radius = 10; dressing = low; buildings { use a : hall { offset = (0, 0, 0); facing = west; } } }
 }`;
 
 const compileKitWorkspace = (

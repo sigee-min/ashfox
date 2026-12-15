@@ -161,22 +161,22 @@ const wsConfig = JSON.stringify({
 
 const HITZONE_MODEL = `ashfox 1
 model main {
-  rig contract R {
+  resource R : rig_contract {
     joint root { parent = none; role = root; channels = rotation; }
     joint torso { parent = root; role=chest; channels = rotation; }
     joint head { parent = torso; role = head; channels = rotation; }
     joint core { parent = torso; role=chest; channels = rotation; }
   }
-  skeleton S implements R {
+  skeleton S : R {
     bind root { parent_origin = (0u, 0u, 0u); }
     bind torso { parent_origin = (0u, 12u, 0u); }
     bind head { parent_origin = (0u, 12u, 0u); }
     bind core { parent_origin = (0u, 6u, -3u); }
   }
-  surface contract Skin {
-    chart chest box { coverage = opaque; }
-    chart head box { coverage = opaque; }
-    chart core box { coverage = opaque; }
+  resource Skin : surface_contract {
+    chart chest { layout = box; coverage = opaque; }
+    chart head { layout = box; coverage = opaque; }
+    chart core { layout = box; coverage = opaque; }
     material = opaque;
   }
   surface coat: Skin {
@@ -184,9 +184,9 @@ model main {
     texture tex {
       background = bg; background_alpha = 255;
       palette { ${eyePalette} bg = #333333; stone = (#666666, #888888, #aaaaaa); }
-      chart chest box { fill = stone; }
-      ${eyeStamp} chart head box { fill = stone; ${eyeFace(2, 3)} }
-      chart core box { fill = stone; }
+      chart chest { layout = box; fill = stone; }
+      ${eyeStamp} chart head { layout = box; fill = stone; ${eyeFace(2, 3)} }
+      chart core { layout = box; fill = stone; }
     }
   }
   component Body {
@@ -212,7 +212,7 @@ model main {
   }
   settings { density = 16; forward = north; profile = creature; }
   skeleton = S;
-  use Body as body { skeleton = R; skin = coat; }
+  use body : Body { skeleton = R; skin = coat; }
 
   hitzone head { bone = head; shape = box; multiplier = 2.0; tag = "headshot"; }
   hitzone torso { bone = torso; shape = capsule; multiplier = 1.0; tag = body; }

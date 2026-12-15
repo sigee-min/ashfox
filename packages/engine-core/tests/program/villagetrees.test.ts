@@ -285,7 +285,7 @@ const compileStreet = (pois: string, base = URBAN_POI_BASE) =>
   );
 const withPinnedFacade = URBAN_POI_BASE.replace(
   'buildings { tavern as hall; }',
-  `buildings { tavern as hall { at = (${badFacade.position[0]}, ${badFacade.position[2]}); } }`,
+  `buildings { use hall : tavern { at = (${badFacade.position[0]}, ${badFacade.position[2]}); } }`,
 );
 const expectStreetPoiFail = (label: string, pois: string, match: RegExp, base = URBAN_POI_BASE) =>
   assert.throws(

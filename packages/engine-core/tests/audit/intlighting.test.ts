@@ -20,18 +20,18 @@ import { testStructureSource } from '../support/structuresource';
 const makeFixture = (emissive: boolean): CompiledModel => {
   const source = `ashfox 1
 model fixture {
-  rig contract R {
+  resource R : rig_contract {
     joint root { parent = none; role = root; channels = (position, rotation, scale); }
   }
-  skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }
-  surface contract Skin { chart body box { coverage = opaque; } material = opaque; }
+  skeleton S : R { bind root { parent_origin = (0u, 0u, 0u); } }
+  resource Skin : surface_contract { chart body { layout = box; coverage = opaque; } material = opaque; }
   surface finish: Skin {
     material = opaque;
     texture body {
       background = base; background_alpha = 255;
       ${emissive ? 'render_mode = emissive;' : ''}
       palette { base = #ddaa55; coat = (#805020, #ddaa55, #eecc99); }
-      chart body box { fill = coat; }
+      chart body { layout = box; fill = coat; }
     }
   }
   component Body {
@@ -46,7 +46,7 @@ model fixture {
   }
   settings { density = 16; forward = north; }
   skeleton = S;
-  use Body as body { skeleton = R; skin = finish; }
+  use body : Body { skeleton = R; skin = finish; }
 }`;
   const result = compileDirectoryWorkspace(
     JSON.stringify({

@@ -6,7 +6,7 @@ model parlor_sofa {
   traits { tags = [sofa, upholstered, seat]; access = [north]; activities = [sit]; contact = wood; }
   anchor seat_0 : std.sit { at = (-7u, 8u, 0u); facing = north; pose = bench; }
   anchor seat_1 : std.sit { at = (7u, 8u, 0u); facing = north; pose = bench; }
-  export skeleton ParlorSofaFrame implements frame.FurnitureRig {
+  export skeleton ParlorSofaFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component ParlorSofa {
@@ -30,5 +30,5 @@ model parlor_sofa {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = ParlorSofaFrame;
-  use ParlorSofa as body { rigging = frame.FurnitureRig; skin = finishes.ParlorSofaFinish; }
+  use body : ParlorSofa { rigging = frame.FurnitureRig; skin = finishes.ParlorSofaFinish; }
 }

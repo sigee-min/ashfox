@@ -7,21 +7,21 @@ module burst {
     seed = 467;
   }
 
-  export palette SparkBurst {
+  export resource SparkBurst : palette {
     core = #fff9db;
     mid = #ffbf47;
     edge = #bd5319;
     smoke = #3b2a24;
   }
 
-  export palette ShatterBurst {
+  export resource ShatterBurst : palette {
     core = #f0f9ff;
     mid = #6bcdf0;
     edge = #32698f;
     smoke = #283645;
   }
 
-  export palette ToxicBurst {
+  export resource ToxicBurst : palette {
     core = #efffdb;
     mid = #85db47;
     edge = #37782a;

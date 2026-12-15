@@ -99,7 +99,7 @@ ${propImports.join('\n')}
     dressing = low;
     infill = false;
     buildings {
-      tavern as north_inn { offset = (0.5, 0, 0.5); facing = south; }
+      use north_inn : tavern { offset = (0.5, 0, 0.5); facing = south; }
     }
   }
   road king_road {

@@ -5,7 +5,7 @@ model counter {
 
   traits { tags = [counter, rustic]; access = [north]; activities = [serve]; contact = wood; join = run; }
   anchor use_point : std.station { at = (0u, 14u, 0u); facing = north; station_kind = "serve"; }
-  export skeleton CounterFrame implements frame.FurnitureRig {
+  export skeleton CounterFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component Counter {
@@ -24,5 +24,5 @@ model counter {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = CounterFrame;
-  use Counter as body { rigging = frame.FurnitureRig; skin = finishes.CounterFinish; }
+  use body : Counter { rigging = frame.FurnitureRig; skin = finishes.CounterFinish; }
 }

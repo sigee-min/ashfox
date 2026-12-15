@@ -5,7 +5,7 @@ model birch_planter {
 
   traits { tags = [desk_planter, plant]; access = [north]; activities = [inspect]; contact = foliage; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 6u, 0u); action = "inspect"; }
-  export skeleton BirchPlanterFrame implements frame.FurnitureRig {
+  export skeleton BirchPlanterFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component BirchPlanter {
@@ -23,5 +23,5 @@ model birch_planter {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = BirchPlanterFrame;
-  use BirchPlanter as body { rigging = frame.FurnitureRig; skin = finishes.BirchPlanterFinish; }
+  use body : BirchPlanter { rigging = frame.FurnitureRig; skin = finishes.BirchPlanterFinish; }
 }

@@ -39,15 +39,15 @@ const compileSingle = (source: string) =>
   compileDirectoryWorkspace(workspaceConfig(), [{ path: 'assets/models/main.ashfox', source }]);
 
 const autoPackedSource = (chartsOrder: 'normal' | 'reversed'): string => {
-  const cA = `chart body box { coverage = opaque; }`;
-  const cB = `chart badge flat { coverage = opaque; }`;
-  const tA = `chart body box { fill = coat; }`;
-  const tB = `chart badge flat { fill = crest; }`;
+  const cA = `chart body { layout = box; coverage = opaque; }`;
+  const cB = `chart badge { layout = flat; coverage = opaque; }`;
+  const tA = `chart body { layout = box; fill = coat; }`;
+  const tB = `chart badge { layout = flat; fill = crest; }`;
   const contractCharts = chartsOrder === 'normal' ? `${cA}\n    ${cB}` : `${cB}\n    ${cA}`;
   const textureCharts = chartsOrder === 'normal' ? `${tA}\n      ${tB}` : `${tB}\n      ${tA}`;
   return `ashfox 1
 model main {
-  rig contract R {
+  resource R : rig_contract {
     handedness = right;
     frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     joint root {
@@ -56,10 +56,10 @@ model main {
       channels = rotation; mirror = none;
     }
   }
-  skeleton S implements R {
+  skeleton S : R {
     bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
   }
-  surface contract Skin {
+  resource Skin : surface_contract {
     ${contractCharts}
     material = opaque;
   }
@@ -90,7 +90,7 @@ model main {
   }
   settings { density = 16; forward = north; }
   skeleton = S;
-  use Body as body {
+  use body : Body {
     skeleton = R;
     skin = coat;
   }
@@ -136,8 +136,8 @@ const pairedSource = (edge: number) =>
     .replace('fill = crest;', 'paint_key=coat_fb46480be0e9__badge; fill = crest;')
     .replace(
       '  component Body {',
-      `  surface contract Trim {
-  chart panel flat { coverage = opaque; }
+      `  resource Trim : surface_contract {
+  chart panel { layout = flat; coverage = opaque; }
   material = opaque;
 }
 surface trim: Trim {
@@ -145,7 +145,7 @@ surface trim: Trim {
   texture trim_tex {
     background = bg; background_alpha = 255;
     palette { bg = #101010; stripe = (#402010, #804020, #c06030); }
-    chart panel flat { paint_key=trim_534d01fcee80__panel; fill = stripe; }
+    chart panel { layout = flat; paint_key=trim_534d01fcee80__panel; fill = stripe; }
     grain clustered { seed = 11; }
     tone voxel;
   }
@@ -258,13 +258,16 @@ if (!incompatible.ok)
 
 // Styles are erased before texture planning. A component can require a single surface directly.
 const inferred = autoPackedSource('normal')
-  .replace(/surface contract Skin [\s\S]*?surface coat: Skin/, 'surface coat')
+  .replace(/resource Skin : surface_contract [\s\S]*?surface coat: Skin/, 'surface coat')
   .replace('skin: Skin', 'skin: coat');
 const styled = (styles: string, parent: string, body = '') =>
   compileSingle(
     inferred
       .replace('surface coat {', styles + ' surface coat {')
-      .replace('chart body box { fill = coat; }', 'chart body : ' + parent + ' { ' + body + ' }'),
+      .replace(
+        'chart body { layout = box; fill = coat; }',
+        'chart body : ' + parent + ' { ' + body + ' }',
+      ),
   );
 const baseStyle = 'style Base { fill=coat; pattern ao { strength=0.4;radius=0.8u; } }';
 const variants = styled(
@@ -324,7 +327,10 @@ const inheritedMask = compileSingle(
     )
     .replace('material = opaque;', 'material = cutout;')
     .replace('background_alpha = 255;', 'background_alpha = 0;')
-    .replace('chart badge flat { fill = crest; }', 'chart badge flat : Badge {}'),
+    .replace(
+      'chart badge { layout = flat; fill = crest; }',
+      'chart badge : Badge { layout = flat;}',
+    ),
 );
 assert.equal(
   inheritedMask.ok,
@@ -338,7 +344,7 @@ const maskWorkspace = workspaceFixture(
       path: 'dragon/styles.ashfox',
       source: `ashfox 1
 module styles {
-  mask M { rect original { x=0px; y=0px; width=1px; height=1px; } }
+  resource M : mask { rect original { x=0px; y=0px; width=1px; height=1px; } }
   export style Badge { fill=crest; mask=M; }
 }`,
     },
@@ -349,11 +355,14 @@ module styles {
           'model main {',
           `model main {
         import "./styles.ashfox" { Badge };
-        mask M { rect local { x=1px; y=1px; width=1px; height=1px; } }`,
+        resource M : mask { rect local { x=1px; y=1px; width=1px; height=1px; } }`,
         )
         .replace('material = opaque;', 'material = cutout;')
         .replace('background_alpha = 255;', 'background_alpha = 0;')
-        .replace('chart badge flat { fill = crest; }', 'chart badge flat : Badge {}'),
+        .replace(
+          'chart badge { layout = flat; fill = crest; }',
+          'chart badge : Badge { layout = flat;}',
+        ),
     },
   ],
   { modules: [{ subpath: './styles', path: 'styles.ashfox' }] },
@@ -387,14 +396,17 @@ for (const target of ['style', 'style-with-override', 'chart']) {
       const source = inferred
         .replace(
           'surface coat {',
-          `mask M { rect m { x=0px; y=0px; width=1px; height=1px; } }
+          `resource M : mask { rect m { x=0px; y=0px; width=1px; height=1px; } }
           style Base { fill=crest; ${parent} }
           style Badge:Base { ${styleMask} }
           surface coat {`,
         )
         .replace('material = opaque;', 'material = cutout;')
         .replace('background_alpha = 255;', 'background_alpha = 0;')
-        .replace('chart badge flat { fill = crest; }', `chart badge flat : Badge { ${chartMask} }`);
+        .replace(
+          'chart badge { layout = flat; fill = crest; }',
+          `chart badge : Badge { layout = flat; ${chartMask} }`,
+        );
       const entry = resolveWorkspaceEntryCompilation(
         workspaceFixture([{ path: 'dragon/main.ashfox', source }]),
         { packageName: 'dragon', entryName: 'main' },
@@ -467,8 +479,8 @@ assert.equal(merged[1], replacement);
 const toneAndDesign = inferred
   .replace('surface coat {', 'design fill { base: unit = 4u; } surface coat {')
   .replace(
-    'chart body box { fill = coat; }',
-    'chart body box { fill=coat; pattern gradient { to=fill.base; axis=y; space=model; soft=0.35; } }',
+    'chart body { layout = box; fill = coat; }',
+    'chart body { layout = box; fill=coat; pattern gradient { to=fill.base; axis=y; space=model; soft=0.35; } }',
   );
 assert.deepEqual(
   observeAtlas(toneAndDesign.replace('size = (4u, 6u', 'size = (fill.base, 6u')),

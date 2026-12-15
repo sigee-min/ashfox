@@ -68,7 +68,7 @@ const painterlySource = (opts?: {
   readonly stripe?: { readonly period: number; readonly phase: bigint };
 }): string => `ashfox 1
 model main {
-  rig contract R {
+  resource R : rig_contract {
     handedness = right;
     frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     joint root {
@@ -77,13 +77,13 @@ model main {
       channels = rotation; mirror = none;
     }
   }
-  skeleton S implements R {
+  skeleton S : R {
     bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
   }
-  surface contract Skin {
-    chart bare box { coverage = opaque; }
-    chart styled box { coverage = opaque; }
-    chart armor box { coverage = opaque; }
+  resource Skin : surface_contract {
+    chart bare { layout = box; coverage = opaque; }
+    chart styled { layout = box; coverage = opaque; }
+    chart armor { layout = box; coverage = opaque; }
     material = opaque;
   }
   surface wolf: Skin {
@@ -101,10 +101,10 @@ model main {
         patch = (#601010, #a02020, #e04040);
       }
       stamp dot { size = (2px, 2px); rect patch { x = 0px; y = 0px; width = 2px; height = 2px; fill = patch; } }
-      chart bare box {
+      chart bare { layout = box;
         fill = coat;
       }
-      chart styled box {
+      chart styled { layout = box;
         fill = coat;
         grain = none;
         pattern gradient { from = cream; to = coat; axis = y; space = local; soft = 0.0; }
@@ -117,7 +117,7 @@ model main {
         }
         ${opts?.ao ? 'pattern ao { strength = 0.9; radius = 2u; }' : ''}
       }
-      chart armor box {
+      chart armor { layout = box;
         fill = trim;
         grain = soft;
         pattern stripe { paint = cream; axis = u; period = ${opts?.stripe?.period ?? 3}px; width = 1px; phase = ${opts?.stripe?.phase ?? 0n}; }
@@ -140,7 +140,7 @@ model main {
   }
   settings { density = 16; forward = north; }
   skeleton = S;
-  use Body as body {
+  use body : Body {
     skeleton = R;
     skin = wolf;
   }
@@ -272,15 +272,15 @@ if (boneRotated.ok && boneRotated.products[0]?.kind === 'model') {
 // Verify non-default-axis plane maps texels via its u_axis/v_axis/normal for model gradient and AO.
 const planeBasisSource = `ashfox 1
 model main {
-  rig contract R {
+  resource R : rig_contract {
     handedness = right;
     frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     joint root { parent = none; role = root; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
   }
-  skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } } }
-  surface contract Skin {
-    chart blk box { coverage = opaque; }
-    chart fin flat { coverage = opaque; }
+  skeleton S : R { bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } } }
+  resource Skin : surface_contract {
+    chart blk { layout = box; coverage = opaque; }
+    chart fin { layout = flat; coverage = opaque; }
     material = opaque;
   }
   surface surf: Skin {
@@ -292,8 +292,8 @@ model main {
         coat = (#402010, #804020, #c06030);
         cream = (#705030, #b09060, #ffe0a0);
       }
-      chart blk box { fill = coat; }
-      chart fin flat {
+      chart blk { layout = box; fill = coat; }
+      chart fin { layout = flat;
         fill = coat;
         pattern gradient { from = cream; to = coat; axis = z; space = model; soft = 0.0; }
         pattern ao { strength = 0.9; radius = 2u; }
@@ -313,7 +313,7 @@ model main {
   }
   settings { density = 16; forward = north; }
     skeleton = S;
-    use Body as body { skeleton = R; skin = surf; }
+    use body : Body { skeleton = R; skin = surf; }
 }`;
 const planeRes = compileSingle(planeBasisSource);
 assert.equal(planeRes.ok, true, planeRes.ok ? '' : JSON.stringify(planeRes.diagnostics));

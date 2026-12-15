@@ -172,8 +172,8 @@ const snapshotIdentity = (prod: WorldProduct, settlementName: string) => {
       center = none;
       flatten { elevation = 24; blend = 6; }
       buildings {
-        tavern as lot_1 { offset = (-24, 0, -24); }
-        timber_house as vacant_1 { offset = (24, 0, -24); }
+        use lot_1 : tavern { offset = (-24, 0, -24); }
+        use vacant_1 : timber_house { offset = (24, 0, -24); }
       }
     }`,
       `

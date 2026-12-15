@@ -1,9 +1,9 @@
 ashfox 1
 module sedan {
   import "std/model/prop/modern_urban" as prop;
-  export surface contract VehicleLampSurface {
-    chart headlight box { coverage = opaque; }
-    chart taillight box { coverage = opaque; }
+  export resource VehicleLampSurface : surface_contract {
+    chart headlight { layout = box; coverage = opaque; }
+    chart taillight { layout = box; coverage = opaque; }
     material = opaque;
   }
 
@@ -19,18 +19,18 @@ module sedan {
         lamp = (prop.ModernUrbanParams.led_shadow, prop.ModernUrbanParams.led_base, prop.ModernUrbanParams.led_highlight);
         brake = (#8a1414, #e23a2e, #ff9a8a);
       }
-      chart headlight box { fill = lamp; roughness = 0.12; metallic = 0.0; grain = soft; pattern gradient { to = lamp; axis = x; space = local; soft = 0.30; } }
-      chart taillight box { fill = brake; roughness = 0.20; metallic = 0.0; grain = soft; pattern gradient { to = brake; axis = y; space = local; soft = 0.30; } }
+      chart headlight { layout = box; fill = lamp; roughness = 0.12; metallic = 0.0; grain = soft; pattern gradient { to = lamp; axis = x; space = local; soft = 0.30; } }
+      chart taillight { layout = box; fill = brake; roughness = 0.20; metallic = 0.0; grain = soft; pattern gradient { to = brake; axis = y; space = local; soft = 0.30; } }
       tone painterly;
     }
   }
 
-  export surface contract SedanFrame {
-    chart wheel box { coverage = opaque; }
-    chart body box { coverage = opaque; }
-    chart cabin box { coverage = opaque; }
-    chart roof box { coverage = opaque; }
-    chart bumper box { coverage = opaque; }
+  export resource SedanFrame : surface_contract {
+    chart wheel { layout = box; coverage = opaque; }
+    chart body { layout = box; coverage = opaque; }
+    chart cabin { layout = box; coverage = opaque; }
+    chart roof { layout = box; coverage = opaque; }
+    chart bumper { layout = box; coverage = opaque; }
     material = opaque;
   }
 

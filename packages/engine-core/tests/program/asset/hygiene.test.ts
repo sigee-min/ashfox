@@ -11,7 +11,7 @@ import { compileFiles, diagnosticCodes, minRig } from '../../support/hygiene';
 
 const surfaceModule = `ashfox 1
 module mat {
-  export surface contract S { chart body box { coverage = opaque; } material = opaque; }
+  export resource S : surface_contract { chart body { layout = box; coverage = opaque; } material = opaque; }
   export surface Clean: S {
     material = opaque;
     texture atlas {
@@ -20,7 +20,7 @@ module mat {
       background = base;
       background_alpha = 255;
       palette { base = (#556677, #778899, #99aabb); trim = (#445566, #778899, #aabbcc); }
-      chart body box {
+      chart body { layout = box;
         fill = base;
         grain = none;
         pattern border { paint = trim; width = 1px; edges = all; }
@@ -32,12 +32,12 @@ module mat {
 
 const rigModule = `ashfox 1
 module rigmod {
-  export rig contract R {
+  export resource R : rig_contract {
     handedness = right;
     frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     joint root { parent = none; role = root; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
   }
-  export skeleton Skel implements R {
+  export skeleton Skel : R {
     bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
   }
 }`;
@@ -74,7 +74,7 @@ ${minRig}
   }
   settings { density = 16; forward = north; profile = prop; }
     skeleton = Skel;
-    use LocalBox as box { skel = R; skin = mat.Clean; }
+    use box : LocalBox { skel = R; skin = mat.Clean; }
 }`;
 
 const unusedImportMain = validMain.replace(
@@ -84,13 +84,13 @@ const unusedImportMain = validMain.replace(
 
 const unusedDeclMain = validMain.replace(
   '  component LocalBox {',
-  `  surface contract UnusedContract { chart x box { coverage = opaque; } material = opaque; }\n  component LocalBox {`,
+  `  resource UnusedContract : surface_contract { chart x { layout = box; coverage = opaque; } material = opaque; }\n  component LocalBox {`,
 );
 
 const unusedStampSource = `ashfox 1
 model stamp_bad {
 ${minRig}
-  surface contract S { chart c box { coverage = opaque; } material = opaque; }
+  resource S : surface_contract { chart c { layout = box; coverage = opaque; } material = opaque; }
   surface Stone: S {
     material = opaque;
     texture atlas {
@@ -100,7 +100,7 @@ ${minRig}
       background_alpha = 255;
       palette { base = (#444444, #666666, #888888); hi = (#555555, #888888, #bbbbbb); }
       stamp unused_mark { size = (1px, 1px); dot hi { at = (0px, 0px); fill = hi; } }
-      chart c box {
+      chart c { layout = box;
         fill = base;
         grain = none;
         pattern border { paint = hi; width = 1px; edges = all; }
@@ -116,20 +116,20 @@ ${minRig}
   }
   settings { density = 16; forward = north; profile = block; }
     skeleton = Skel;
-    use Body as body { skel = R; skin = Stone; }
+    use body : Body { skel = R; skin = Stone; }
 }`;
 
 const mixedModule = `ashfox 1
 module mixed {
-  export rig contract R {
+  export resource R : rig_contract {
     handedness = right;
     frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     joint root { parent = none; role = root; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
   }
-  export skeleton Skel implements R {
+  export skeleton Skel : R {
     bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
   }
-  export surface contract S { chart c box { coverage = opaque; } material = opaque; }
+  export resource S : surface_contract { chart c { layout = box; coverage = opaque; } material = opaque; }
   export surface Mat: S {
     material = opaque;
     texture atlas {
@@ -138,7 +138,7 @@ module mixed {
       background = base;
       background_alpha = 255;
       palette { base = (#555555, #777777, #999999); }
-      chart c box { fill = base; grain = none; }
+      chart c { layout = box; fill = base; grain = none; }
       tone painterly;
     }
   }
@@ -155,7 +155,7 @@ model uses_mixed {
   import "./mixed.ashfox" as m;
   settings { density = 16; forward = north; profile = prop; }
     skeleton = m.Skel;
-    use m.Part as p { skel = m.R; skin = m.Mat; }
+    use p : m.Part { skel = m.R; skin = m.Mat; }
 }`;
 
 const modularOk = compileFiles('main.ashfox', [

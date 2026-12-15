@@ -59,10 +59,10 @@ const sprite = `ashfox 1
 sprite sample {
   profile = item;
   canvas = (64px, 64px);
-  material a { ramp { mode = auto; base = #c94040; preset = organic; } }
-  material b { ramp { mode = auto; base = #4060c9; preset = organic; } }
-  material c { ramp { mode = auto; base = #40c960; preset = organic; } }
-  material d { ramp { mode = auto; base = #c9a040; preset = organic; } }
+  resource a : material { ramp { mode = auto; base = #c94040; preset = organic; } }
+  resource b : material { ramp { mode = auto; base = #4060c9; preset = organic; } }
+  resource c : material { ramp { mode = auto; base = #40c960; preset = organic; } }
+  resource d : material { ramp { mode = auto; base = #c9a040; preset = organic; } }
   ellipse one {
     cx = 20px; cy = 20px; rx = 10px; ry = 10px; material = a;
     shade { form = round; light = top_left; contrast = 2; specular = 1; }

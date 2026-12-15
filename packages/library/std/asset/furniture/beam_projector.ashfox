@@ -5,7 +5,7 @@ model beam_projector {
 
   traits { tags = [holo_puck, hologram]; access = [north]; activities = [illuminate]; contact = glass; mount = surface; }
   anchor glow : std.toggle_light { at = (0u, 4u, 0u); default_on = true; }
-  export skeleton BeamProjectorFrame implements frame.FurnitureRig {
+  export skeleton BeamProjectorFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component BeamProjector {
@@ -23,5 +23,5 @@ model beam_projector {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = BeamProjectorFrame;
-  use BeamProjector as body { rigging = frame.FurnitureRig; skin = finishes.BeamProjectorFinish; glow = frame.Lamplight; }
+  use body : BeamProjector { rigging = frame.FurnitureRig; skin = finishes.BeamProjectorFinish; glow = frame.Lamplight; }
 }

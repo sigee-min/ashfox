@@ -58,8 +58,8 @@ world terrain_contract {
     dressing = low;
     infill = false;
     buildings {
-      keep as frost_keep { offset = (0, 0, 0); facing = south; }
-      smithy as east_smithy { offset = (9, 0, 4); facing = west; }
+      use frost_keep : keep { offset = (0, 0, 0); facing = south; }
+      use east_smithy : smithy { offset = (9, 0, 4); facing = west; }
     }
   }
   settlement watchpost {
@@ -72,7 +72,7 @@ world terrain_contract {
     dressing = low;
     infill = false;
     buildings {
-      tower as north_tower { offset = (0, 0, 0); facing = north; }
+      use north_tower : tower { offset = (0, 0, 0); facing = north; }
     }
   }
   road king_road {

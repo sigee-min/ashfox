@@ -5,7 +5,7 @@ model bound_tomes {
 
   traits { tags = [stacked_tomes, book, books]; access = [north]; activities = [read]; contact = wood; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 2u, 0u); action = "read"; }
-  export skeleton BoundTomesFrame implements frame.FurnitureRig {
+  export skeleton BoundTomesFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component BoundTomes {
@@ -22,5 +22,5 @@ model bound_tomes {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = BoundTomesFrame;
-  use BoundTomes as body { rigging = frame.FurnitureRig; skin = finishes.BoundTomesFinish; }
+  use body : BoundTomes { rigging = frame.FurnitureRig; skin = finishes.BoundTomesFinish; }
 }

@@ -1,7 +1,7 @@
 ashfox 1
 module crossbow{
 import "std/model/rig/biped" as biped;
-export motion biped_crossbow_idle for biped.BipedRig{
+export motion biped_crossbow_idle : biped.BipedRig{
 purpose=aim_rest;
 duration=2.0s;fps=24;loop=loop;rest_relative=true;
 track pelvis.position{key 0s=(0,-0.4u,0)smooth;key 1.0s=(0,-0.7u,0)ease_in_out;key 2.0s=(0,-0.4u,0)smooth;}
@@ -14,7 +14,7 @@ track left_arm.rotation{key 0s=(54deg,24deg,-10deg)smooth;key 2.0s=(54deg,24deg,
 track left_forearm.rotation{key 0s=(36deg,0,0)smooth;key 2.0s=(36deg,0,0)smooth;}
 track weapon.rotation{key 0s=(-12deg,0,0)smooth;key 2.0s=(-12deg,0,0)smooth;}
 }
-export motion biped_crossbow_aim for biped.BipedRig{
+export motion biped_crossbow_aim : biped.BipedRig{
 purpose=aim;
 duration=1.4s;fps=24;loop=loop;rest_relative=true;
 track pelvis.position{key 0s=(0,-0.3u,0)smooth;key 0.7s=(0,-0.45u,0)smooth;key 1.4s=(0,-0.3u,0)smooth;}
@@ -29,7 +29,7 @@ track left_forearm.rotation{key 0s=(46deg,4deg,8deg)linear;key 1.4s=(46deg,4deg,
 track left_leg.rotation{key 0s=(6deg,0,0)linear;key 1.4s=(6deg,0,0)linear;}track left_shin.rotation{key 0s=(-12deg,0,0)linear;key 1.4s=(-12deg,0,0)linear;}track left_foot.rotation{key 0s=(6deg,0,0)linear;key 1.4s=(6deg,0,0)linear;}
 track right_leg.rotation{key 0s=(-4deg,0,0)linear;key 1.4s=(-4deg,0,0)linear;}track right_shin.rotation{key 0s=(-8deg,0,0)linear;key 1.4s=(-8deg,0,0)linear;}track right_foot.rotation{key 0s=(12deg,0,0)linear;key 1.4s=(12deg,0,0)linear;}
 }
-export motion biped_crossbow_fire for biped.BipedRig{
+export motion biped_crossbow_fire : biped.BipedRig{
 duration=0.45s;fps=60;loop=once;rest_relative=true;
 track spine.rotation{key 0s=(-2deg,-8deg,0) snap;key 0.06s=(1deg,-8deg,0)ease_out;key 0.45s=(-2deg,-8deg,0)smooth;}
 track chest.rotation{key 0s=(-2deg,-12deg,0) snap;key 0.06s=(3deg,-12deg,0)ease_out;key 0.45s=(-2deg,-12deg,0)smooth;}
@@ -45,7 +45,7 @@ track right_leg.rotation{key 0s=(-4deg,0,0)linear;key 0.45s=(-4deg,0,0)linear;}t
 cue 0.02s sound "bow_release" at weapon_tip;
 cue 0.04s vfx "arrow_streak" at weapon_tip;
 }
-export motion biped_crossbow_reload for biped.BipedRig{
+export motion biped_crossbow_reload : biped.BipedRig{
 duration=1.5s;fps=30;loop=once;rest_relative=true;
 track pelvis.position{key 0s=(0,-0.3u,0)smooth;key 0.4s=(0,-0.9u,0.4u)smooth;key 1.1s=(0,-0.7u,0.3u)smooth;key 1.5s=(0,-0.3u,0)smooth;}
 track spine.rotation{key 0s=(-2deg,-8deg,0)smooth;key 0.4s=(-10deg,-4deg,0)smooth;key 1.1s=(-7deg,-6deg,0)smooth;key 1.5s=(-2deg,-8deg,0)smooth;}

@@ -1,11 +1,11 @@
 ashfox 1
 module shield{
-export surface contract ShieldSurface{
-chart face box{}
-chart tip box{}
-chart rim box{}
-chart boss box{}
-chart grip box{}
+export resource ShieldSurface : surface_contract{
+chart face { layout = box;}
+chart tip { layout = box;}
+chart rim { layout = box;}
+chart boss { layout = box;}
+chart grip { layout = box;}
 material=double;
 }
 }

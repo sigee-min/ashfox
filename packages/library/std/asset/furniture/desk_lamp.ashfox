@@ -5,7 +5,7 @@ model desk_lamp {
 
   traits { tags = [desk_lamp, lamp, table_lamp, light]; access = [north]; activities = [illuminate]; contact = metal; mount = surface; }
   anchor glow : std.toggle_light { at = (0u, 10u, 0u); default_on = true; }
-  export skeleton DeskLampFrame implements frame.FurnitureRig {
+  export skeleton DeskLampFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component DeskLamp {
@@ -24,5 +24,5 @@ model desk_lamp {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = DeskLampFrame;
-  use DeskLamp as body { rigging = frame.FurnitureRig; skin = finishes.FloorLampFinish; glow = frame.Lamplight; }
+  use body : DeskLamp { rigging = frame.FurnitureRig; skin = finishes.FloorLampFinish; glow = frame.Lamplight; }
 }

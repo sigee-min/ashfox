@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { parseAssetSource } from '../../../src/project/program/asset/parse';
 import { parsePreviewTokens } from '../../../src/project/program/asset/preview';
 import { lexProgramSource, type ProgramToken } from '../../../src/project/program/syntax/lex';
-import { expandStaticForTokens } from '../../../src/project/program/syntax/staticFor';
-import { MAX_STATIC_FOR_TOKENS } from '../../../src/project/program/syntax/staticForExpr';
+import { expandStaticForTokens } from '@ashfox/internal-contracts/program';
+import { MAX_STATIC_FOR_TOKENS } from '@ashfox/internal-contracts/program';
 import { SourceFailureError } from '../../../src/project/source/failure';
 
 const parse = (tokens: readonly ProgramToken[]) =>

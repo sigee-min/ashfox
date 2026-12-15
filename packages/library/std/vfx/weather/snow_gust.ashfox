@@ -7,14 +7,14 @@ module snow_gust {
     seed = 353;
   }
 
-  export palette FrostSnow {
+  export resource FrostSnow : palette {
     core = #f2fcff;
     mid = #8cd4f0;
     edge = #3d7aa8;
     smoke = #24364a;
   }
 
-  export palette AshFlurry {
+  export resource AshFlurry : palette {
     core = #fff5eb;
     mid = #cf9363;
     edge = #694c38;

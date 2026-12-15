@@ -59,16 +59,16 @@ function checkForeground(pixels: Buffer, background: Buffer | undefined) {
 
 export const inlineBoxSource = `ashfox 1
 model box_demo {
-  rig contract Rig { joint root { parent = none; role = root; channels = rotation; } }
-  skeleton Skel implements Rig { bind root { parent_origin = (0u, 0u, 0u); } }
-  surface contract Surf { chart body box { coverage = opaque; } material = opaque; }
+  resource Rig : rig_contract { joint root { parent = none; role = root; channels = rotation; } }
+  skeleton Skel : Rig { bind root { parent_origin = (0u, 0u, 0u); } }
+  resource Surf : surface_contract { chart body { layout = box; coverage = opaque; } material = opaque; }
   surface coat: Surf {
     material = opaque;
     texture atlas {
       density = 2;
       background = bg; background_alpha = 255;
       palette { bg = #101014; tone = (#7a5230, #9a6e44, #bc8e60); }
-      chart body box { fill = tone; }
+      chart body { layout = box; fill = tone; }
     }
   }
   component Box {
@@ -77,14 +77,14 @@ model box_demo {
     bind bone root to skeleton.root;
     geometry { bone root { cube body { origin = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.body; } } }
   }
-  motion idle for Rig {
+  motion idle : Rig {
     duration = 10s; fps = 30; loop = loop; rest_relative = true;
     track root.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 5s = (0deg, 180deg, 0deg) linear; key 10s = (0deg, 360deg, 0deg) linear; }
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = Skel;
   motions = [idle];
-  use Box as model { skeleton = Rig; skin = coat; }
+  use model : Box { skeleton = Rig; skin = coat; }
 }
 `;
 

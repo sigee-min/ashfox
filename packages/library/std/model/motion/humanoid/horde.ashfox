@@ -1,7 +1,7 @@
 ashfox 1
 module horde{
 import "std/model/rig/biped" as biped;
-export motion barricade_bash for biped.BipedRig{
+export motion barricade_bash : biped.BipedRig{
 duration=1.3s;fps=30;loop=loop;
 track pelvis.position{
 key 0s=(0,-1u,0)catmullrom;

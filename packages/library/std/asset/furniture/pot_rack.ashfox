@@ -5,7 +5,7 @@ model pot_rack {
 
   traits { tags = [pot_rack, kitchen]; access = [north]; activities = [cook]; contact = metal; mount = ceiling; }
   anchor use_point : std.station { at = (0u, 4u, 0u); facing = north; station_kind = "cook"; }
-  export skeleton PotRackFrame implements frame.FurnitureRig {
+  export skeleton PotRackFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component PotRack {
@@ -28,5 +28,5 @@ model pot_rack {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = PotRackFrame;
-  use PotRack as body { rigging = frame.FurnitureRig; skin = finishes.PotRackFinish; }
+  use body : PotRack { rigging = frame.FurnitureRig; skin = finishes.PotRackFinish; }
 }

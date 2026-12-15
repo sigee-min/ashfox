@@ -2,7 +2,7 @@ ashfox 1
 model orchard_automaton {
 import "std/model/face/expressions" as lids;
 import "./finishes/orchard_automaton.ashfox" as inks;
-export rig contract HeroRig{
+export resource HeroRig : rig_contract{
  joint root{parent=none;role=root;channels=rotation;}
  joint chassis{parent=root;role=chest;channels=rotation;}
  joint dome{parent=chassis;role=head;channels=rotation;}
@@ -10,7 +10,7 @@ export rig contract HeroRig{
  joint claw{parent=picker;role=end_limb;limb=arm;side=none;channels=rotation;}
  joint basket_arm{parent=chassis;role=upper_limb;limb=arm;side=none;channels=rotation;}
 }
-export skeleton HeroFrame implements HeroRig{
+export skeleton HeroFrame : HeroRig{
  bind root{parent_origin=(0,0,0);}
  bind chassis{parent_origin=(0,7u,0);}
  bind dome{parent_origin=(0,8u,0);}
@@ -64,7 +64,7 @@ export component HeroForm{
   }
  }
 }
-export motion harvest for HeroRig {
+export motion harvest : HeroRig {
  duration=2s;fps=24;loop=loop;
  expression gaze {
    at 0.76s..0.802s = shut via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0s;
@@ -105,7 +105,7 @@ export motion harvest for HeroRig {
   key 2s=(0,0,0)linear;
  }
 }
-export motion idle for HeroRig {
+export motion idle : HeroRig {
  duration=3s;fps=24;loop=loop;
  expression gaze {
    at 1.62s..1.665s = shut via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0s;
@@ -139,7 +139,7 @@ export motion idle for HeroRig {
   settings { density = 16; forward = north; profile = prop; crowd = true; crowd_fps = 60; }
 skeleton=HeroFrame;
 motions=[idle,harvest];
-use HeroForm as body{rigging=HeroRig;finish=inks.hero_paint;}
+use body : HeroForm{rigging=HeroRig;finish=inks.hero_paint;}
 preview portrait{clip="harvest";time=0.5;azimuth=36;elevation=18;}
 preview movement{kind=gif;clip="harvest";}
 }

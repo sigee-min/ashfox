@@ -11,7 +11,7 @@ import { compileWorkspace, rig, root, surface, workspaceFor } from './asset/pars
 
 const parse = (shapes: string) =>
   parseAssetSource(`ashfox 1
-module shapes { export mask Crest { ${shapes} } }`);
+module shapes { export resource Crest : mask { ${shapes} } }`);
 const sample = (shapes: string, density: 1 | 2 | 4 = 1) => {
   const parsed = parse(shapes);
   assert.deepEqual(parsed.diagnostics, []);
@@ -112,15 +112,18 @@ const maskedSurface = (reference: string, declarations: string) =>
   surface
     .replace('module surface {', `module surface { ${declarations}`)
     .replace(
-      'export surface contract Skin {',
-      'export surface contract Skin { chart mark flat { coverage = binary; }',
+      'export resource Skin : surface_contract {',
+      'export resource Skin : surface_contract { chart mark { layout = flat; coverage = binary; }',
     )
-    .replace('texture atlas {', `texture atlas { chart mark flat { mask = ${reference}; }`);
+    .replace(
+      'texture atlas {',
+      `texture atlas { chart mark { layout = flat; mask = ${reference}; }`,
+    );
 
 const checkMasks = (source: string) => {
   const workspace = workspaceFor(root, {
     surface: source,
-    rig: rig.replace('module rig {', `module rig { export mask Crest { ${capsule} }`),
+    rig: rig.replace('module rig {', `module rig { export resource Crest : mask { ${capsule} }`),
   });
   const resolved = resolveWorkspaceEntryCompilation(workspace, {
     packageName: 'dragon',
@@ -139,10 +142,10 @@ const checkMasks = (source: string) => {
 const imported = maskedSurface('r.Crest', 'import "./rig.ashfox" as r;');
 const result = checkMasks(imported);
 assert.deepEqual(result.diagnostics, []);
-const local = checkMasks(maskedSurface('LunarNotch', `mask LunarNotch { ${capsule} }`));
+const local = checkMasks(maskedSurface('LunarNotch', `resource LunarNotch : mask { ${capsule} }`));
 assert.deepEqual(local.diagnostics, []);
 const shadow = checkMasks(
-  maskedSurface('r.Crest', `import "./rig.ashfox" as r; mask Crest { ${capsule} }`),
+  maskedSurface('r.Crest', `import "./rig.ashfox" as r; resource Crest : mask { ${capsule} }`),
 );
 assert.deepEqual(
   shadow.diagnostics.map((d) => d.code),
@@ -171,7 +174,7 @@ for (const [i, shape] of [
   const parsed = parseSpriteSource(
     `ashfox 1
 sprite maskproof {
- export material ink { ramp { mode = auto; base = #097bda; preset = metal; } }
+ export resource ink : material { ramp { mode = auto; base = #097bda; preset = metal; } }
  profile = item;
  canvas = (64px, 64px);
  ${shape} material = ink; shade { form = round; model = metal; light = top_left; contrast = 2; } }

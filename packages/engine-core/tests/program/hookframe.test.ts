@@ -41,9 +41,9 @@ structure hut {
 
 const MODEL = `ashfox 1
 model knight {
-  socket contract HelmSocket {
+  resource HelmSocket : socket_contract {
   }
-  rig contract KnightRig {
+  resource KnightRig : rig_contract {
     joint root { parent = none; role = root; channels = rotation; }
     joint head { parent = root; role = head; channels = rotation; }
     anchor crest_tip { joint = head; offset = (0u, 6u, 0u); }
@@ -53,17 +53,17 @@ model knight {
       frame { origin = (0u, 4u, 0u); x = (0, 0, -1); y = (0, 1, 0); z = (1, 0, 0); }
     }
   }
-  skeleton KnightSkeleton implements KnightRig {
+  skeleton KnightSkeleton : KnightRig {
     bind root { parent_origin = (0u, 0u, 0u); }
     bind head { parent_origin = (0u, 10u, 0u); }
   }
-  surface contract KnightSurface { chart helmet box { coverage = opaque; } chart body box { coverage = opaque; } material = opaque; }
+  resource KnightSurface : surface_contract { chart helmet { layout = box; coverage = opaque; } chart body { layout = box; coverage = opaque; } material = opaque; }
   surface plate: KnightSurface {
     material = opaque;
     texture atlas {
       density = 2; background = shade; background_alpha = 255;
       palette { shade = #2b303a; steel = (#5c6678, #8d9bb0, #c8d4e6); }
-      stamp pair { size = (4px, 2px); rect iris { x = 0px; y = 0px; width = 2px; height = 2px; mirror = x; fill = shade; } dot glint { at = (0px, 0px); mirror = x; fill = steel; } } chart body box { fill = steel; grain = soft; } chart helmet box { fill = steel; grain = soft; face north { stamp pair { face_role = eye; at = (2px, 3px); } } }
+      stamp pair { size = (4px, 2px); rect iris { x = 0px; y = 0px; width = 2px; height = 2px; mirror = x; fill = shade; } dot glint { at = (0px, 0px); mirror = x; fill = steel; } } chart body { layout = box; fill = steel; grain = soft; } chart helmet { layout = box; fill = steel; grain = soft; face north { stamp pair { face_role = eye; at = (2px, 3px); } } }
     }
   }
   component KnightBody {
@@ -78,7 +78,7 @@ model knight {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = KnightSkeleton;
-  use KnightBody as model { skeleton = KnightRig; skin = plate; }
+  use model : KnightBody { skeleton = KnightRig; skin = plate; }
 }
 `;
 

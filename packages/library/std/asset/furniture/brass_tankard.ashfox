@@ -5,7 +5,7 @@ model brass_tankard {
 
   traits { tags = [tankard, cup]; access = [north]; activities = [drink]; contact = wood; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 3u, 0u); action = "drink"; }
-  export skeleton BrassTankardFrame implements frame.FurnitureRig {
+  export skeleton BrassTankardFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component BrassTankard {
@@ -23,5 +23,5 @@ model brass_tankard {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = BrassTankardFrame;
-  use BrassTankard as body { rigging = frame.FurnitureRig; skin = finishes.BrassTankardFinish; }
+  use body : BrassTankard { rigging = frame.FurnitureRig; skin = finishes.BrassTankardFinish; }
 }

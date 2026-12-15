@@ -7,14 +7,14 @@ module summon_circle {
     seed = 251;
   }
 
-  export palette EldritchViolet {
+  export resource EldritchViolet : palette {
     core = #faeaff;
     mid = #c468f2;
     edge = #6328a3;
     smoke = #2a1c40;
   }
 
-  export palette CelestialGold {
+  export resource CelestialGold : palette {
     core = #fffbe6;
     mid = #f0c248;
     edge = #99621a;

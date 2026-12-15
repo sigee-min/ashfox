@@ -66,9 +66,9 @@ export function probeFinishes(ids: readonly string[], styles: readonly string[] 
   const source = `ashfox 1
  model specimen {
   ${styles.length ? 'import "std/core/material/finish" as f;' : ''}
-  rig contract R { joint root { parent = none; role = root; channels = rotation; } }
-  skeleton S implements R { bind root { parent_origin = (0u,0u,0u); } }
-  surface contract Skin { ${ids.map((id) => 'chart ' + id + ' box {}').join(' ')} material = opaque; }
+  resource R : rig_contract { joint root { parent = none; role = root; channels = rotation; } }
+  skeleton S : R { bind root { parent_origin = (0u,0u,0u); } }
+  resource Skin : surface_contract { ${ids.map((id) => 'chart ' + id + ' box {}').join(' ')} material = opaque; }
   surface s: Skin { material = opaque; texture atlas {
     background = bg; background_alpha = 255; palette { bg = #101014; tone = (#404048,#686874,#90909e); }
     ${ids.map((id, i) => 'chart ' + id + ' box' + (styles[i] ? ':f.' + styles[i] + '_finish' : '') + ' {fill=tone;}').join(' ')}
@@ -76,7 +76,7 @@ export function probeFinishes(ids: readonly string[], styles: readonly string[] 
   component C { requires rig r: R; requires surface skin: Skin; bind bone root to r.root;
     geometry { bone root { ${ids.map((id, i) => 'cube item' + i + ' { origin=(' + i * 3 + 'u,0u,0u); size=(2u,2u,2u);surface=skin.' + id + ';}').join(' ')} }}
   }
-  settings { density=16;forward=north;profile=prop; } skeleton=S; use C as c {r=R;skin=s;}
+  settings { density=16;forward=north;profile=prop; } skeleton=S; use c : C {r=R;skin=s;}
  }`;
   observe(
     charts,

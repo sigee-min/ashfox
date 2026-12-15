@@ -17,13 +17,13 @@ const fixturePath = 'assets/models/bedrock_actor.ashfox';
 const source = BEDROCK_ACTOR_SOURCE.replace(
   'component Actor {',
   `
-  surface contract Cap { chart top box { coverage = opaque; } material = opaque; }
+  resource Cap : surface_contract { chart top { layout = box; coverage = opaque; } material = opaque; }
   surface brass: Cap {
     material = opaque;
     texture atlas {
       background = bg; background_alpha = 255;
       palette { bg = #141820; trim = (#742c17, #bd7432, #efa858); }
-      chart top box { fill = trim; grain = soft; roughness = 0.5; }
+      chart top { layout = box; fill = trim; grain = soft; roughness = 0.5; }
     }
   }
   component Actor {

@@ -40,29 +40,29 @@ const makeWorkspace = (
       source: `ashfox 1
 model fighter {
   settings { density = 16; forward = north; profile = prop; }
-  rig contract R {
+  resource R : rig_contract {
     joint root { parent = none; role = root; channels = rotation; }
     anchor weapon_tip { joint = root; offset = (0u, 8u, 0u); }
   }
-  skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }
+  skeleton S : R { bind root { parent_origin = (0u, 0u, 0u); } }
   skeleton = S;
-  export motion attack for R {
+  export motion attack : R {
     duration = 0.5s; fps = 20; loop = once; rest_relative = true;
     track root.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.5s = (15deg, 0deg, 0deg) linear; }
     ${modelExtra}
   }
   motions = [attack];
-  surface contract SC { chart body box { coverage = opaque; } material = opaque; }
+  resource SC : surface_contract { chart body { layout = box; coverage = opaque; } material = opaque; }
   surface surf: SC {
     material = opaque;
-    texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart body box { fill = tone; } }
+    texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart body { layout = box; fill = tone; } }
   }
   component Body {
     requires rig s: R; requires surface u: SC;
     bind bone root to s.root;
     geometry { bone root { cube b { origin = (-2u, 0u, -2u); size = (4u, 8u, 4u); surface = u.body; } } }
   }
-  use Body as main { s = R; u = surf; }
+  use main : Body { s = R; u = surf; }
 }`,
     },
     ...(includeSoundVfx

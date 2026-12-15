@@ -7,7 +7,7 @@ import { SourceFailureError } from '../../source/failure';
 import { modelSchemas } from '../syntax/modelSchema';
 import type { DamageStateKind, ModelDamageStateMeta } from '../../../model/hitzone';
 import { lexProgramSource, type ProgramToken } from '../syntax/lex';
-import { expandStaticForTokens } from '../syntax/staticFor';
+import { expandStaticForTokens } from '@ashfox/internal-contracts/program';
 import type { AssetVariantDecl } from './contract';
 import { propertyValue } from './parserSupport';
 import { parseAssetSource } from './parse';

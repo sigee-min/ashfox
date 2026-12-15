@@ -22,22 +22,22 @@ const writeWorkspace = (
     `ashfox 1
 model hero {
   settings { density = 16; forward = north; profile = prop; }
-  rig contract R {
+  resource R : rig_contract {
     joint root { parent = none; role = root; channels = rotation; }
     anchor weapon_tip { joint = root; offset = (0u, 8u, 0u); }
   }
-  skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }
+  skeleton S : R { bind root { parent_origin = (0u, 0u, 0u); } }
   skeleton = S;
-  export motion slash for R {
+  export motion slash : R {
     duration = 0.5s; fps = 20; loop = once; rest_relative = true;
     track root.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.5s = (15deg, 0deg, 0deg) linear; }
     ${opts.cueLine}
   }
   motions = [slash];
-  surface contract SC {
-    chart blade box { coverage = opaque; }
-    chart guard box { coverage = opaque; }
-    chart grip box { coverage = opaque; }
+  resource SC : surface_contract {
+    chart blade { layout = box; coverage = opaque; }
+    chart guard { layout = box; coverage = opaque; }
+    chart grip { layout = box; coverage = opaque; }
     material = opaque;
   }
   surface surf: SC {
@@ -45,9 +45,9 @@ model hero {
     texture atlas {
       density = 2; background = void; background_alpha = 255;
       palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); trim = (#7d6535, #bfa15a, #e8cc84); }
-      chart blade box { fill = tone; grain = brushed; pattern border { paint = trim; width = 1px; edges = all; } pattern ao { strength = 0.22; radius = 0.5u; } }
-      chart guard box { fill = trim; grain = brushed; pattern border { paint = tone; width = 1px; edges = all; } pattern ao { strength = 0.22; radius = 0.5u; } }
-      chart grip box { fill = tone; grain = brushed; pattern border { paint = trim; width = 1px; edges = all; } pattern ao { strength = 0.22; radius = 0.5u; } }
+      chart blade { layout = box; fill = tone; grain = brushed; pattern border { paint = trim; width = 1px; edges = all; } pattern ao { strength = 0.22; radius = 0.5u; } }
+      chart guard { layout = box; fill = trim; grain = brushed; pattern border { paint = tone; width = 1px; edges = all; } pattern ao { strength = 0.22; radius = 0.5u; } }
+      chart grip { layout = box; fill = tone; grain = brushed; pattern border { paint = trim; width = 1px; edges = all; } pattern ao { strength = 0.22; radius = 0.5u; } }
       grain soft { seed = 11; }
       tone painterly;
     }
@@ -63,7 +63,7 @@ model hero {
       }
     }
   }
-  use Body as main { s = R; u = surf; }
+  use main : Body { s = R; u = surf; }
 }`,
   );
   fs.writeFileSync(

@@ -353,7 +353,7 @@ const verifyRegistration = (): void => {
 sprite frond {
  profile = item;
  canvas = (64px,64px);
- export material jade { ramp { mode = auto; base = #509a44; preset = organic; } }
+ export resource jade : material { ramp { mode = auto; base = #509a44; preset = organic; } }
  circle stem { cx = 32px; cy = 32px; radius = 12px; material = jade; shade { form = round; light = top_left; contrast = 2; } }
 }`,
   };

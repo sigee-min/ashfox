@@ -1,16 +1,16 @@
 ashfox 1
 module nature{
-export rig contract FoliageRig{
+export resource FoliageRig : rig_contract{
 joint root{parent=none;role=root;channels=(rotation,scale);}
 joint trunk{parent=root;role=chest;channels=rotation;}
 joint canopy{parent=trunk;role=prop;channels=rotation;}
 }
-export skeleton FoliageSkeleton implements FoliageRig{
+export skeleton FoliageSkeleton : FoliageRig{
 bind root{parent_origin=(0,0,0);}
 bind trunk{parent_origin=(0,8u,0);}
 bind canopy{parent_origin=(0,16u,0);}
 }
-export motion wind_sway for FoliageRig{
+export motion wind_sway : FoliageRig{
 duration=3s;fps=24;loop=loop;
 wave trunk.rotation.z=breath(period=3s,inhale=0.45)*1.8deg;
 wave canopy.rotation.z=breath(period=3s,inhale=0.5)*3.5deg;

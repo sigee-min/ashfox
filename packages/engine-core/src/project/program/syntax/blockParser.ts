@@ -44,11 +44,9 @@ import {
 } from './blockCursor';
 import { parseBlockExpr, parseOptionalEasing } from './blockExpr';
 import { lexProgramSource, recoverUnitDiagnostics, type ProgramToken } from './lex';
-import { expandStaticForTokens } from './staticFor';
+import { expandStaticForTokens } from '@ashfox/internal-contracts/program';
 
 const TOP_KIND_SET: ReadonlySet<string> = new Set(ASHFOX_TOP_KINDS);
-const CONTRACT_BLOCK_KINDS: ReadonlySet<string> = new Set(['rig', 'surface', 'socket']);
-
 const findKebabAssignmentEnd = (s: BlockParserState): number | null => {
   if (currentTok(s).kind !== 'identifier') return null;
   let pos = s.index + 1;
@@ -118,21 +116,15 @@ const advanceHeaderPath = (tokens: readonly ProgramToken[], start: number): numb
 };
 
 const isNamedBlockHeader = (s: BlockParserState): boolean => {
-  const head = currentTok(s).value;
   let pos = s.index + 1;
-  if (CONTRACT_BLOCK_KINDS.has(head) && s.tokens[pos]?.value === 'contract') pos += 1;
   if (s.tokens[pos]?.value === '{') return true;
+  if (s.tokens[pos]?.value === ':') return hasTrailingBlockBrace(s, pos);
   if (s.tokens[pos]?.kind !== 'identifier') return false;
   pos = advanceHeaderPath(s.tokens, pos);
-  if (head === 'component' && s.tokens[pos]?.value === '(') {
-    const afterParen = skipBalancedParenPos(s.tokens, pos);
-    if (afterParen === null) return false;
-    pos = afterParen;
-  }
   const next = s.tokens[pos];
   if (!next) return false;
   if (next.value === '{') return true;
-  const hasClause = next.value === ':' || next.value === 'implements' || next.value === 'for';
+  const hasClause = next.value === ':';
   return hasClause ? hasTrailingBlockBrace(s, pos) : false;
 };
 
@@ -182,32 +174,16 @@ const parseAssignStmt = (s: BlockParserState): AshfoxAssignStmt => {
 export const parseNamedBlock = (s: BlockParserState): AshfoxNamedBlock => {
   const kindTok = expectIdent(s, 'Expected block keyword.');
   validateSnakeKey(s, kindTok);
-  const qualifier =
-    CONTRACT_BLOCK_KINDS.has(kindTok.value) && checkWord(s, 'contract') ? takeTok(s).value : null;
-  const hasName =
-    !checkSym(s, '{') && !checkSym(s, ':') && !checkWord(s, 'implements') && !checkWord(s, 'for');
+  const hasName = !checkSym(s, '{') && !checkSym(s, ':');
   const name = hasName ? readDottedPath(s, false, 'Expected a block name.').value : null;
-  if (kindTok.value === 'component' && checkSym(s, '(')) {
-    const afterParen = skipBalancedParenPos(s.tokens, s.index);
-    while (afterParen !== null && s.index < afterParen) takeTok(s);
-  }
   const typeRef = matchSym(s, ':') ? readDottedPath(s, false, 'Expected a type reference.') : null;
-  const implementsRef = checkWord(s, 'implements')
-    ? (takeTok(s), readDottedPath(s, false, 'Expected a contract reference.').value)
-    : null;
-  const forRef = checkWord(s, 'for')
-    ? (takeTok(s), readDottedPath(s, false, 'Expected a target reference.').value)
-    : null;
   const block = parseBlock(s, null);
   return freeze({
     kind: 'named-block',
     blockKind: kindTok.value,
-    qualifier,
     name,
     typeRef: typeRef?.value ?? null,
     typedDesign: kindTok.value === 'design' && typeRef ? readDesign(s, typeRef, block, name) : null,
-    implementsRef,
-    forRef,
     block,
     span: joinSpan(kindTok.span, block.span),
   });
@@ -263,22 +239,13 @@ const parseBareStmt = (s: BlockParserState): AshfoxBareStmt => {
   while (!checkSym(s, '{') && !checkSym(s, ';') && !checkSym(s, '}') && !atEnd(s)) {
     readBareItem(s, kindTok.value, items);
   }
-  if (checkSym(s, '{')) {
-    const block = parseBlock(s, null);
-    return freeze({
-      kind: 'bare',
-      stmtKind: kindTok.value,
-      items: freeze(items),
-      block,
-      span: joinSpan(kindTok.span, block.span),
-    });
-  }
-  const semi = expectSym(s, ';', 'Statements must end with ";" or "{ ... }".');
+  if (kindTok.value === 'check' && checkSym(s, '{'))
+    failAt(s, 'design.invalid-check', 'Expected a semicolon after the design check.');
+  const semi = expectSym(s, ';', 'Statements must end with ";".');
   return freeze({
     kind: 'bare',
     stmtKind: kindTok.value,
     items: freeze(items),
-    block: null,
     span: joinSpan(kindTok.span, semi.span),
   });
 };

@@ -26,7 +26,7 @@ import { optimizeGltfAnimationSamples } from '../../src/export/targets/gltf/anim
 import { canonicalTextureBytes } from '../../src/export/texture';
 import { exportProject } from '../export/fixture';
 
-const POS_STEP_MOTION = `motion pos_step_only for Rig {
+const POS_STEP_MOTION = `motion pos_step_only : Rig {
     duration = 1.0s; fps = 20; loop = once; rest_relative = true;
     track root.position {
       key 0.0s = (0u, 0u, 0u) step;
@@ -37,22 +37,22 @@ const POS_STEP_MOTION = `motion pos_step_only for Rig {
 
 const SOURCE = `ashfox 1
 model wolf {
-  rig contract Rig {
+  resource Rig : rig_contract {
     handedness = right;
     joint root { parent = none; role = root; channels = (position, rotation, scale); }
     joint arm { parent = root; role=upper_limb;limb=arm;side=none; channels = (position, rotation, scale); }
   }
-  skeleton Skel implements Rig {
+  skeleton Skel : Rig {
     bind root { parent_origin = (0u, 0u, 0u); }
     bind arm { parent_origin = (0u, 4u, 0u); }
   }
-  surface contract Skin { chart body box { coverage = opaque; } material = opaque; }
+  resource Skin : surface_contract { chart body { layout = box; coverage = opaque; } material = opaque; }
   surface skin : Skin {
     material = opaque;
     texture atlas {
       atlas = (32px, 32px); density = 1; background = metal; background_alpha = 255;
       palette { metal = (#505660, #707884, #909aa8); }
-      chart body box { fill = metal; grain = none; }
+      chart body { layout = box; fill = metal; grain = none; }
     }
   }
   component Body {
@@ -65,7 +65,7 @@ model wolf {
       }
     }
   }
-  motion mixed_all for Rig {
+  motion mixed_all : Rig {
     duration = 1.0s; fps = 20; loop = once; rest_relative = true;
     track root.position {
       key 0.0s = (0u, 0u, 0u) step;
@@ -84,7 +84,7 @@ model wolf {
     }
   }
   ${POS_STEP_MOTION}
-  motion fractional_step for Rig {
+  motion fractional_step : Rig {
     duration = 1.0s; fps = 20; loop = once; rest_relative = true;
     track root.position {
       key 0.0s = (0u, 0u, 0u) step;
@@ -92,7 +92,7 @@ model wolf {
       key 1.0s = (6u, 0u, 0u) linear;
     }
   }
-  motion big_mixed_rot for Rig {
+  motion big_mixed_rot : Rig {
     duration = 1.0s; fps = 20; loop = once; rest_relative = true;
     track arm.rotation {
       key 0.0s = (0deg, 0deg, 0deg) step;
@@ -343,7 +343,7 @@ const pending = (async () => {
   const collisionProject = exportProject(
     SOURCE.replace(
       POS_STEP_MOTION,
-      `motion pos_step_only for Rig {
+      `motion pos_step_only : Rig {
         duration = 2s; fps = 20; loop = once; rest_relative = true;
         track root.position {
           key 0s = (0u, 0u, 0u) step;

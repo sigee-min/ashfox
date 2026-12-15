@@ -1,8 +1,8 @@
 ashfox 1
 sprite moss_brick {
-  export material tint_a { ramp { mode = auto; base = #ab7061; preset = warm; } }
-  export material tint_b { ramp { mode = auto; base = #68514a; preset = warm; } }
-  export material tint_c { ramp { mode = auto; base = #84aa53; preset = warm; } }
+  export resource tint_a : material { ramp { mode = auto; base = #ab7061; preset = warm; } }
+  export resource tint_b : material { ramp { mode = auto; base = #68514a; preset = warm; } }
+  export resource tint_c : material { ramp { mode = auto; base = #84aa53; preset = warm; } }
 
   profile = tile;
   canvas = (64px, 64px);

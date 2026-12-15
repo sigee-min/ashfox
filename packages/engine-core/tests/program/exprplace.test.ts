@@ -52,21 +52,21 @@ const makeModelSource = (
   schedules = 'expression face { at 0s = neutral; at 1.0s..1.2s = blink; at 1.4s..1.8s = screech; }',
 ): string => `ashfox 1
 model main {
-  rig contract R {
+  resource R : rig_contract {
     handedness = right;
     frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     joint root { parent = none; role = root; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
     joint head { parent = root; role = head; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
   }
-  skeleton S implements R {
+  skeleton S : R {
     bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
     bind head { parent_origin = (0u, 10u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
   }
-  surface contract Skin {
-    chart skull box { coverage = opaque; }
-    chart eye_n flat { coverage = opaque; }
-    chart eye_b flat { coverage = opaque; }
-    chart eye_s flat { coverage = opaque; }
+  resource Skin : surface_contract {
+    chart skull { layout = box; coverage = opaque; }
+    chart eye_n { layout = flat; coverage = opaque; }
+    chart eye_b { layout = flat; coverage = opaque; }
+    chart eye_s { layout = flat; coverage = opaque; }
     material = cutout;
   }
   surface coat: Skin {
@@ -74,10 +74,10 @@ model main {
     texture tex {
       background = bg; background_alpha = 0;
       palette { bg = #000000; ivory = (#9b9789, #d9d4c2, #f8f2e2); iris = (#1d6c78, #30a0b0, #6bd2e0); shut = (#3a3128, #55483a, #7d6d5c); fierce = (#aa2a10, #ff5522, #ff9966); }
-      chart skull box { fill = ivory; }
-      chart eye_n flat { fill = ivory; pattern border { paint = shut; width = 1px; edges = top; } }
-      chart eye_b flat { fill = shut; }
-      chart eye_s flat { fill = fierce; }
+      chart skull { layout = box; fill = ivory; }
+      chart eye_n { layout = flat; fill = ivory; pattern border { paint = shut; width = 1px; edges = top; } }
+      chart eye_b { layout = flat; fill = shut; }
+      chart eye_s { layout = flat; fill = fierce; }
     }
   }
   component Body {
@@ -94,7 +94,7 @@ model main {
       }
     }
   }
-  motion idle for R {
+  motion idle : R {
     duration = 2.0s; fps = 24; loop = loop; rest_relative = true;
     track head.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 1s = (0deg, 8deg, 0deg) linear; key 2s = (0deg, 0deg, 0deg) linear; }
     ${schedules}
@@ -102,7 +102,7 @@ model main {
   settings { density = 16; forward = ${forward}; profile = creature; }
   skeleton = S;
   motions = [idle];
-  use Body as b { skeleton = R; skin = coat; }
+  use b : Body { skeleton = R; skin = coat; }
 }`;
 
 function checkExpressionSchedules() {
@@ -191,12 +191,12 @@ async function checkPairedSchedules() {
   const paired = (left: boolean, right: boolean) =>
     makeModelSource(eye('left', left) + eye('right', right), 'north', schedule)
       .replace(
-        'chart skull box { coverage',
-        'chart socket box { coverage = opaque; } chart skull box { coverage',
+        'chart skull { layout = box; coverage',
+        'chart socket { layout = box; coverage = opaque; } chart skull { layout = box; coverage',
       )
       .replace(
-        'chart skull box { fill',
-        'chart socket box { fill = ivory; } chart skull box { fill',
+        'chart skull { layout = box; fill',
+        'chart socket { layout = box; fill = ivory; } chart skull { layout = box; fill',
       )
       .replace('10u, -3.5u); size = (8u, 7u, 7u)', '10u, -2.5u); size = (8u, 7u, 6u)');
 

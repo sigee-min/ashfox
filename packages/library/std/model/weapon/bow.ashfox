@@ -1,7 +1,7 @@
 ashfox 1
 module bow{
 import "std/model/rig/biped" as biped;
-export rig contract BowRig{
+export resource BowRig : rig_contract{
 joint root{parent=none;role=root;channels=(position,rotation);}
 joint upper_limb{parent=root;role=prop;channels=rotation;}
 joint lower_limb{parent=root;role=prop;channels=rotation;}
@@ -17,7 +17,7 @@ capacity=one;
 frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
 }
 }
-export skeleton BowSkeleton implements BowRig{
+export skeleton BowSkeleton : BowRig{
 bind root{parent_origin=(0,0,0);}
 bind upper_limb{parent_origin=(0,4u,-0.5u);}
 bind lower_limb{parent_origin=(0,-4u,-0.5u);}
@@ -25,18 +25,18 @@ bind string_upper{parent_origin=(0,5u,2.65u);}
 bind string_lower{parent_origin=(0,-5u,2.65u);}
 bind arrow{parent_origin=(0,0,0);}
 }
-export surface contract ShortBowSurface{
-chart grip box{}
-chart riser box{}
-chart limb box{}
-chart tip box{}
-chart string box{}
-chart shaft box{}
-chart fletch box{}
-chart head box{}
+export resource ShortBowSurface : surface_contract{
+chart grip { layout = box;}
+chart riser { layout = box;}
+chart limb { layout = box;}
+chart tip { layout = box;}
+chart string { layout = box;}
+chart shaft { layout = box;}
+chart fletch { layout = box;}
+chart head { layout = box;}
 material=double;
 }
-export component BowBody(param draw_scale:ratio=1.0){
+export component BowBody { param draw_scale:ratio=1.0;
 requires rig skeleton:BowRig;
 requires surface skin:ShortBowSurface;
 bind bone root to skeleton.root;

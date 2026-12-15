@@ -78,29 +78,31 @@ const makeVehicleCase = (opts: {
   const cabCharts = opts.solidOnly
     ? ['body']
     : ['floor', 'firewall', 'a_pillar', 'b_pillar', 'rear_wall', 'roof'];
-  const chartDecls = cabCharts.map((c) => `chart ${c} box { coverage = opaque; }`).join('\n    ');
+  const chartDecls = cabCharts
+    .map((c) => `chart ${c} { layout = box; coverage = opaque; }`)
+    .join('\n    ');
   const chartFills = cabCharts
     .map(
       (c) =>
-        `chart ${c} box { fill = metal; pattern border { paint = trim; width = 1px; edges = all; } }`,
+        `chart ${c} { layout = box; fill = metal; pattern border { paint = trim; width = 1px; edges = all; } }`,
     )
     .join('\n      ');
   return `ashfox 1
 model main {
-  rig contract TestRig {
+  resource TestRig : rig_contract {
     joint root { parent = none; role = root; channels = (position, rotation, scale); }
     joint chassis { parent = root; role=chest; channels = (position, rotation); }
     joint door_l { parent = chassis; role=prop;attachment=door; channels = rotation; mirror = door_r; }
     joint door_r { parent = chassis; role=prop;attachment=door; channels = rotation; mirror = door_l; }
     anchor seat_driver { role = seat; joint = chassis; offset = (-4.5u, 5u, -2.5u); }
   }
-  skeleton TestSkel implements TestRig {
+  skeleton TestSkel : TestRig {
     bind root { parent_origin = (0u, 0u, 0u); }
     bind chassis { parent_origin = (0u, 6u, 0u); }
     bind door_l { parent_origin = ${opts.doorPivotL ?? '(-10u, 2u, -9.5u)'}; }
     bind door_r { parent_origin = ${opts.doorPivotR ?? '(10u, 2u, -9.5u)'}; }
   }
-  motion door_open for TestRig {
+  motion door_open : TestRig {
     duration = 0.8s; fps = 30; loop = once;
     track door_l.rotation {
       key 0s = (0deg, 0deg, 0deg) ease_out;
@@ -113,9 +115,9 @@ model main {
       key 0.8s = (0deg, 0deg, 0deg) ease_in_out;
     }
   }
-  surface contract Skin {
+  resource Skin : surface_contract {
     ${chartDecls}
-    chart door box { coverage = opaque; }
+    chart door { layout = box; coverage = opaque; }
     material = double;
   }
   surface surf: Skin {
@@ -124,7 +126,7 @@ model main {
       density = 2; background = bg; background_alpha = 255;
       palette { bg = #101218; metal = (#384452, #586c82, #8aa0ba); trim = (#242a34, #404a5c, #68768f); }
       ${chartFills}
-      chart door box { fill = metal; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart door { layout = box; fill = metal; pattern border { paint = trim; width = 1px; edges = all; } }
     }
   }
   component Body {
@@ -147,7 +149,7 @@ model main {
   settings { density = 16; forward = north; profile = prop; }
   skeleton = TestSkel;
   motions = [door_open];
-  use Body as main { skeleton = TestRig; skin = surf; }
+  use main : Body { skeleton = TestRig; skin = surf; }
 }`;
 };
 
@@ -196,17 +198,17 @@ const testVehicleCabinSuggestedFixes = (): void => {
 const testAnatomySuggestedFixes = (): void => {
   const exprSource = `ashfox 1
 model main {
-  rig contract R {
+  resource R : rig_contract {
     joint root { parent = none; role = root; channels = rotation; }
     joint head { parent = root; role = head; channels = rotation; }
   }
-  skeleton S implements R {
+  skeleton S : R {
     bind root { parent_origin = (0u, 0u, 0u); }
     bind head { parent_origin = (0u, 8u, -5u); }
   }
-  surface contract Skin {
-    chart body box { coverage = opaque; }
-    chart eye flat { coverage = opaque; }
+  resource Skin : surface_contract {
+    chart body { layout = box; coverage = opaque; }
+    chart eye { layout = flat; coverage = opaque; }
     material = cutout;
   }
   surface s: Skin {
@@ -214,8 +216,8 @@ model main {
     texture t {
       background = bg; background_alpha = 0;
       palette { bg = #000000; dark = (#202020, #383838, #505050); light = (#a0a0a0, #d0d0d0, #f0f0f0); iris = (#1d6c78, #30a0b0, #6bd2e0); }
-      chart body box { fill = dark; grain = none; pattern border { paint = light; width = 1px; edges = all; } }
-      chart eye flat { fill = light; grain = none; pattern border { paint = iris; width = 1px; edges = all; } }
+      chart body { layout = box; fill = dark; grain = none; pattern border { paint = light; width = 1px; edges = all; } }
+      chart eye { layout = flat; fill = light; grain = none; pattern border { paint = iris; width = 1px; edges = all; } }
     }
   }
   component Body {
@@ -235,7 +237,7 @@ model main {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = S;
-  use Body as b { skeleton = R; skin = s; }
+  use b : Body { skeleton = R; skin = s; }
 }`;
   const first = compileModel(exprSource, true);
   const second = compileModel(exprSource, true);
@@ -370,12 +372,12 @@ const testWatertightSuggestedFixes = (): void => {
 const testHardGatesAndWeaponGripFixes = (): void => {
   const ungroundedSrc = `ashfox 1
 model main {
-  rig contract R { joint root { parent = none; role = root; channels = rotation; } }
-  skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }
-  surface contract Skin {
-    chart b1 box { coverage = opaque; }
-    chart b2 box { coverage = opaque; }
-    chart b3 box { coverage = opaque; }
+  resource R : rig_contract { joint root { parent = none; role = root; channels = rotation; } }
+  skeleton S : R { bind root { parent_origin = (0u, 0u, 0u); } }
+  resource Skin : surface_contract {
+    chart b1 { layout = box; coverage = opaque; }
+    chart b2 { layout = box; coverage = opaque; }
+    chart b3 { layout = box; coverage = opaque; }
     material = opaque;
   }
   surface s: Skin {
@@ -383,9 +385,9 @@ model main {
     texture t {
       background = bg; background_alpha = 255;
       palette { bg = #101014; tone = (#404048, #686874, #90909e); trim = (#24242a, #484854, #707080); }
-      chart b1 box { fill = tone; pattern border { paint = trim; width = 1px; edges = all; } }
-      chart b2 box { fill = tone; pattern border { paint = trim; width = 1px; edges = all; } }
-      chart b3 box { fill = tone; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart b1 { layout = box; fill = tone; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart b2 { layout = box; fill = tone; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart b3 { layout = box; fill = tone; pattern border { paint = trim; width = 1px; edges = all; } }
     }
   }
   component Body {
@@ -403,7 +405,7 @@ model main {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = S;
-  use Body as b { skeleton = R; skin = s; }
+  use b : Body { skeleton = R; skin = s; }
 }`;
   const ungroundedFloatBuried = compileModel(ungroundedSrc);
   const gate = (id: string) => ungroundedFloatBuried.hardGates.find((g) => g.id === id)!;
@@ -431,8 +433,8 @@ model main {
   assert.match(buriedFix.hint, /main_box/);
   const gripSrc = `ashfox 1
 model main {
-  socket contract PalmPort { role=grip; }
-  rig contract HRig {
+  resource PalmPort : socket_contract { role=grip; }
+  resource HRig : rig_contract {
     joint root { parent = none; role = root; channels = rotation; }
     joint hand_r { parent = root; role=end_limb;limb=arm;side=right; channels = rotation; }
     socket weapon_mount: PalmPort {
@@ -440,13 +442,13 @@ model main {
       frame { origin = (0u, 0u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); }
     }
   }
-  skeleton HSkel implements HRig {
+  skeleton HSkel : HRig {
     bind root { parent_origin = (0u, 0u, 0u); }
     bind hand_r { parent_origin = (0u, 8u, 0u); }
   }
-  surface contract Skin {
-    chart p box { coverage = opaque; }
-    chart h box { coverage = opaque; }
+  resource Skin : surface_contract {
+    chart p { layout = box; coverage = opaque; }
+    chart h { layout = box; coverage = opaque; }
     material = opaque;
   }
   surface s: Skin {
@@ -454,8 +456,8 @@ model main {
     texture t {
       background = bg; background_alpha = 255;
       palette { bg = #101014; tone = (#404048, #686874, #90909e); trim = (#24242a, #484854, #707080); }
-      chart p box { fill = tone; pattern border { paint = trim; width = 1px; edges = all; } }
-      chart h box { fill = tone; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart p { layout = box; fill = tone; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart h { layout = box; fill = tone; pattern border { paint = trim; width = 1px; edges = all; } }
     }
   }
   component Holder {
@@ -473,8 +475,8 @@ model main {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = HSkel;
-  use Holder as h { skeleton = HRig; skin = s; }
-  use Sword as w { skin = s; }
+  use h : Holder { skeleton = HRig; skin = s; }
+  use w : Sword { skin = s; }
   connect skeleton.weapon_mount -> w.grip;
 }`;
   const gripBad = compileModel(gripSrc);

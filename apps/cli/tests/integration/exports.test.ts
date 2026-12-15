@@ -88,10 +88,10 @@ void (async () => {
       path.join(temp, 'assets/module/shared.ashfox'),
       `ashfox 1
 module shared {
-  export material red_skin { ramp { mode = auto; base = #c94040; preset = organic; } }
-  export material bark_wood { ramp { mode = auto; base = #734b34; preset = wood; } }
-  export material glint_gold { ramp { mode = auto; base = #fff5e6; preset = warm; } }
-  export mask stem {
+  export resource red_skin : material { ramp { mode = auto; base = #c94040; preset = organic; } }
+  export resource bark_wood : material { ramp { mode = auto; base = #734b34; preset = wood; } }
+  export resource glint_gold : material { ramp { mode = auto; base = #fff5e6; preset = warm; } }
+  export resource stem : mask {
     width = 16px; height = 20px;
     capsule body { from = (8px, 16px); to = (11px, 3px); radius = 3.2px; r2 = 2.5px; }
   }
@@ -101,7 +101,7 @@ module shared {
     const source = `ashfox 1
 sprite apple {
   import "../module/shared.ashfox" as shared;
-  export material dimple_tone { ramp { mode = auto; base = #782026; preset = organic; } }
+  export resource dimple_tone : material { ramp { mode = auto; base = #782026; preset = organic; } }
   profile = item;
   canvas = (64px, 64px);
   ellipse body {

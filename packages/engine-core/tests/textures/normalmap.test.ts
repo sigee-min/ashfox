@@ -201,10 +201,10 @@ const testOrthogonalTangents = (): void => {
 
 const modelTemplate = (surfaceBlock: string): string => `ashfox 1
 model main {
-  rig contract R {
+  resource R : rig_contract {
     joint root { parent = none; role = root; channels = rotation; }
   }
-  skeleton S implements R {
+  skeleton S : R {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   ${surfaceBlock}
@@ -220,7 +220,7 @@ model main {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = S;
-  use Body as body { skeleton = R; skin = coat; }
+  use body : Body { skeleton = R; skin = coat; }
 }`;
 
 const exportModel = async (source: string) => {
@@ -256,13 +256,13 @@ const exportModel = async (source: string) => {
 
 const testZeroOverheadAndActiveNormalGltf = async (): Promise<void> => {
   const offSrc = modelTemplate(`
-    surface contract Skin { chart plate box { coverage = opaque; } material = opaque; }
+    resource Skin : surface_contract { chart plate { layout = box; coverage = opaque; } material = opaque; }
     surface coat: Skin {
       material opaque { roughness = 0.35; metallic = 0.85; normal_strength = 0; }
       texture tex {
         background = bg; background_alpha = 255;
         palette { bg = #222222; steel = (#505860, #78828c, #a0aab4); }
-        chart plate box { fill = steel; grain = brushed; }
+        chart plate { layout = box; fill = steel; grain = brushed; }
       }
     }`);
   const off = await exportModel(offSrc);
@@ -273,7 +273,7 @@ const testZeroOverheadAndActiveNormalGltf = async (): Promise<void> => {
   assert.equal(offParsed.gltf.meshes[0]!.primitives[0]!.attributes.TANGENT, undefined);
 
   const onSrc = modelTemplate(`
-    surface contract Skin { chart plate box { coverage = opaque; } material = opaque; }
+    resource Skin : surface_contract { chart plate { layout = box; coverage = opaque; } material = opaque; }
     surface coat: Skin {
       material opaque { roughness = 0.32; metallic = 0.88; normal_strength = 0.45; edge_wear = 0.35; }
       texture tex {
@@ -281,7 +281,7 @@ const testZeroOverheadAndActiveNormalGltf = async (): Promise<void> => {
         background = bg; background_alpha = 255;
         palette { bg = #222222; steel = (#505860, #78828c, #a0aab4); brass = (#75531d, #bd8b34, #ebbf63); }
         stamp rivet { size = (2px, 2px); rect brass { x = 0px; y = 0px; width = 2px; height = 2px; fill = brass; } }
-        chart plate box {
+        chart plate { layout = box;
           fill = steel; grain = brushed;
           pattern border { paint = brass; width = 1px; edges = all; }
           face north { stamp rivet { at = (2px, 2px); protect = true; } }
@@ -306,10 +306,10 @@ const testZeroOverheadAndActiveNormalGltf = async (): Promise<void> => {
 
   const bad = compileOne(
     modelTemplate(`
-      surface contract Skin { chart plate box { coverage = opaque; } material = opaque; }
+      resource Skin : surface_contract { chart plate { layout = box; coverage = opaque; } material = opaque; }
       surface coat: Skin {
         material opaque { normal_strength = 1.5; }
-        texture tex { background = bg; background_alpha = 255; palette { bg = #222222; c = (#444444, #666666, #888888); } chart plate box { fill = c; } }
+        texture tex { background = bg; background_alpha = 255; palette { bg = #222222; c = (#444444, #666666, #888888); } chart plate { layout = box; fill = c; } }
       }`),
   );
   assert.equal(bad.ok, false);
@@ -347,9 +347,9 @@ const testStdMaterialImportsAndStructure = async (): Promise<void> => {
     const stdSrc = `ashfox 1
 model main {
   import "${c.imp}" as ${c.mod};
-  rig contract R { joint root { parent = none; role = root; channels = rotation; } }
-  skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }
-  surface contract SC { chart a box { coverage = opaque; } material = opaque; }
+  resource R : rig_contract { joint root { parent = none; role = root; channels = rotation; } }
+  skeleton S : R { bind root { parent_origin = (0u, 0u, 0u); } }
+  resource SC : surface_contract { chart a { layout = box; coverage = opaque; } material = opaque; }
   surface surf: SC {
     material opaque {
       roughness = ${c.mod}.${c.params}.roughness;
@@ -359,7 +359,7 @@ model main {
     texture atlas {
       density = 2; background = void; background_alpha = 255;
       palette { void = #282828; tone = (${c.mod}.${c.params}.${c.ramp[0]}, ${c.mod}.${c.params}.${c.ramp[1]}, ${c.mod}.${c.params}.${c.ramp[2]}); }
-      chart a box { fill = tone; grain = brushed; pattern ao { strength = 0.4; radius = 0.7u; } }
+      chart a { layout = box; fill = tone; grain = brushed; pattern ao { strength = 0.4; radius = 0.7u; } }
     }
   }
   component Body {
@@ -370,7 +370,7 @@ model main {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = S;
-  use Body as body { skeleton = R; skin = surf; }
+  use body : Body { skeleton = R; skin = surf; }
 }`;
     const res = compileOne(stdSrc);
     assert.equal(res.ok, true, res.ok ? '' : JSON.stringify(res.diagnostics));
@@ -386,8 +386,8 @@ model main {
   const woodSrc = `ashfox 1
 model main {
   import "std/core/material/wood" as wood;
-  rig contract R { joint root { parent = none; role = root; channels = rotation; } }
-  skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }
+  resource R : rig_contract { joint root { parent = none; role = root; channels = rotation; } }
+  skeleton S : R { bind root { parent_origin = (0u, 0u, 0u); } }
   component Body {
     requires rig skeleton: R;
     requires surface skin: wood.oak_timber;
@@ -401,7 +401,7 @@ model main {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = S;
-  use Body as body { skeleton = R; skin = wood.oak_timber; }
+  use body : Body { skeleton = R; skin = wood.oak_timber; }
 }`;
   const woodRes = compileOne(woodSrc);
   assert.equal(woodRes.ok, true, woodRes.ok ? '' : JSON.stringify(woodRes.diagnostics));

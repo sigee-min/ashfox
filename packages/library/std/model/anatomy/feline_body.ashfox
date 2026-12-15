@@ -2,7 +2,7 @@ ashfox 1
 module feline_body{
 import "std/model/rig/quadruped" as q;
 import "std/model/anatomy/quadruped_body" as coat;
-export component FelineBody(param body_scale:ratio=1,param ear_height:ratio=1,param tail_curl:ratio=1){
+export component FelineBody { param body_scale:ratio=1; param ear_height:ratio=1; param tail_curl:ratio=1;
 requires rig skeleton:q.QuadrupedRig;
 requires surface skin:coat.QuadrupedCoatSurface;
 bind bone root to skeleton.root;

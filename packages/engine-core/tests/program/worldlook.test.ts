@@ -383,7 +383,7 @@ structure hall {
   look { preset = mylook.Dusk; fog_color = #123456; fog_density = 0.0007; }
   settlement metro {
     at = (0, 0); radius = 14; theme = CityTheme; palette = concrete_glass; dressing = low;
-    buildings { hall as a { offset = (0, 0, 0); } }
+    buildings { use a : hall { offset = (0, 0, 0); } }
   }`,
       'dusk_vale',
     ),

@@ -1,2 +1,2 @@
 export const PROJECT_SOURCE_MAX_CODE_UNITS = 20_000;
-export const PROGRAM_PARSE_NESTING_LIMIT = 128;
+export { PROGRAM_PARSE_NESTING_LIMIT } from '@ashfox/internal-contracts/program';

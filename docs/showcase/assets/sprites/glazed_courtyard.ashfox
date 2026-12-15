@@ -1,8 +1,8 @@
 ashfox 1
 sprite glazed_courtyard {
-  export material tint_a { ramp { mode = auto; base = #349d9f; preset = warm; } }
-  export material tint_b { ramp { mode = auto; base = #397078; preset = warm; } }
-  export material tint_c { ramp { mode = auto; base = #ffcb73; preset = warm; } }
+  export resource tint_a : material { ramp { mode = auto; base = #349d9f; preset = warm; } }
+  export resource tint_b : material { ramp { mode = auto; base = #397078; preset = warm; } }
+  export resource tint_c : material { ramp { mode = auto; base = #ffcb73; preset = warm; } }
 
   profile = tile;
   canvas = (64px, 64px);

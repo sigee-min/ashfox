@@ -19,13 +19,13 @@ export const smallFace = `stamp pair {
   rect iris { x = 0px; y = 0px; width = 2px; height = 2px; mirror = x; fill = pupil; }
   dot shine { at = (0px, 0px); mirror = x; fill = sparkle; }
 }`;
-export const smallHead = `chart portrait box { fill = tone; face east { stamp pair { face_role = eye; at = (0px, 1px); } } }`;
+export const smallHead = `chart portrait { layout = box; fill = tone; face east { stamp pair { face_role = eye; at = (0px, 1px); } } }`;
 
 export const rigChart = (joint: string) =>
-  `chart b_${joint} box { fill = tone; ${joint === 'head' ? 'face east { stamp pair { face_role = eye; at = (0px,1px); } }' : ''} }`;
+  `chart b_${joint} { layout = box; fill = tone; ${joint === 'head' ? 'face east { stamp pair { face_role = eye; at = (0px,1px); } }' : ''} }`;
 
 export const rigPortrait = (rig: string, joint = 'head', atlasSize?: number) => `
-  surface contract Portrait { chart portrait box { coverage = opaque; } material = opaque; }
+  resource Portrait : surface_contract { chart portrait { layout = box; coverage = opaque; } material = opaque; }
   surface face_skin: Portrait {
     material = opaque;
     texture face_atlas {
@@ -41,5 +41,5 @@ export const rigPortrait = (rig: string, joint = 'head', atlasSize?: number) => 
     bind bone head to skeleton.${joint};
     geometry { bone head { cube skull { origin = (-1u, 23u, -1u); size = (2u, 2u, 2u); surface = skin.portrait; } } }
   }
-  use PortraitHead as portrait { skeleton = ${rig}; skin = face_skin; }
+  use portrait : PortraitHead { skeleton = ${rig}; skin = face_skin; }
 `;

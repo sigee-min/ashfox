@@ -53,7 +53,7 @@ world review_fixture {
   region land { landform = continent; at = (0, 0); radius = 59; elevation = 46; climate = temperate; }
   settlement center {
     at = (0, 0); radius = 30; center = none; dressing = low; infill = false;
-    buildings { hall as house { facing = south; } }
+    buildings { use house : hall { facing = south; } }
   }
 }`,
     worldPath,

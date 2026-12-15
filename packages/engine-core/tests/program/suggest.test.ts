@@ -87,7 +87,7 @@ assert.equal(docsHint('model'), "Hint: run 'ashfox docs model'");
 }
 {
   const parsed = parseAssetSource(
-    'ashfox 1\nmodel hero {\n  rig contract hero_rig {\n    joint body {\n      channels = [rotaton];\n    }\n  }\n}\n',
+    'ashfox 1\nmodel hero {\n  resource hero_rig : rig_contract {\n    joint body {\n      channels = [rotaton];\n    }\n  }\n}\n',
     'hero.ashfox',
   );
   assert.ok(parsed.diagnostics.length > 0);
@@ -265,7 +265,7 @@ assert.equal(docsHint('model'), "Hint: run 'ashfox docs model'");
 }
 {
   const ikBad = parseAssetSource(
-    'ashfox 1\nmodel bot {\n  motion walk for BotRig {\n    duration = 1s;\n    fps = 24;\n    loop = loop;\n    ik leg {\n      foot_lok = 0..1;\n    }\n  }\n}',
+    'ashfox 1\nmodel bot {\n  motion walk : BotRig {\n    duration = 1s;\n    fps = 24;\n    loop = loop;\n    ik leg {\n      foot_lok = 0..1;\n    }\n  }\n}',
     'bot.ashfox',
   );
   assert.ok(ikBad.diagnostics.some((d) => /Did you mean "foot_lock"\?/.test(d.message)));

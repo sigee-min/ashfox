@@ -47,21 +47,21 @@ dot hurt_red{at=(0px,1px);mirror=x;fill=hurt_red;}
 rect eye_dark_2{x=2px;y=1px;width=1px;height=2px;mirror=x;fill=eye_dark;}
 dot eye_dark_3{at=(0px,2px);mirror=x;fill=eye_dark;}
 }
-chart neutral flat:expression{
+chart neutral:expression { layout = flat;
 mask{
 rect panel1{mirror=x;x=1px;y=1px;width=1.5px;height=2px;}
 }
 grain=none;
 stamp eyes_neutral{at=(2px,2px);protect=true;}
 }
-chart blink flat:expression{
+chart blink:expression { layout = flat;
 mask{
 rect panel1{mirror=x;x=1px;y=2.5px;width=1.5px;height=0.5px;}
 }
 grain=none;
 stamp eyes_blink{at=(2px,2px);protect=true;}
 }
-chart fierce flat:expression{
+chart fierce:expression { layout = flat;
 mask{
 rect panel1{mirror=x;x=1px;y=1.5px;width=1.5px;height=1.5px;}
 rect panel2{mirror=x;x=1.5px;y=1px;width=1px;height=0.5px;}
@@ -69,7 +69,7 @@ rect panel2{mirror=x;x=1.5px;y=1px;width=1px;height=0.5px;}
 grain=none;
 stamp eyes_fierce{at=(2px,2px);protect=true;}
 }
-chart hurt flat:expression{
+chart hurt:expression { layout = flat;
 mask{
 rect panel1{mirror=x;x=1px;y=1.5px;width=0.5px;height=1px;}
 rect panel2{mirror=x;x=2px;y=1.5px;width=0.5px;height=1px;}

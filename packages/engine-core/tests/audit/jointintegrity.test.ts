@@ -89,7 +89,7 @@ const makeBrokenQuadSource = (opts: {
 }): string => `ashfox 1
 model test_quad {
   import "std/model/rig/quadruped" as quad;
-  motion quad_test_walk for quad.QuadrupedRig {
+  motion quad_test_walk : quad.QuadrupedRig {
     duration = 0.8s; fps = 24; loop = loop; rest_relative = true;
     ${
       opts.clipMotion ??
@@ -97,10 +97,10 @@ model test_quad {
     track front_left_lower.rotation { key 0s = (0deg, 0deg, 0deg) catmullrom; key 0.4s = (-45deg, 0deg, 0deg) catmullrom; key 0.8s = (0deg, 0deg, 0deg) catmullrom; }`
     }
   }
-  surface contract TestQuadSurf {
-    chart skull box { coverage = opaque; } chart torso box { coverage = opaque; }
-    chart limb box { coverage = opaque; }
-    chart paw box { coverage = opaque; }
+  resource TestQuadSurf : surface_contract {
+    chart skull { layout = box; coverage = opaque; } chart torso { layout = box; coverage = opaque; }
+    chart limb { layout = box; coverage = opaque; }
+    chart paw { layout = box; coverage = opaque; }
     material = double;
   }
   surface test_surf: TestQuadSurf {
@@ -108,9 +108,9 @@ model test_quad {
     texture atlas {
       density = 2; atlas = (128px, 128px); background = v; background_alpha = 255;
       palette { ${eyePalette} v = #222222; c = (#4a5462, #707d91, #9aa8bf); p = (#2e333b, #434a54, #5c6573); }
-      ${wideEyeStamp} chart skull box { fill = c; ${eyeFace(2, 3)} } chart torso box { fill = c; pattern ao { strength = 0.35; radius = 1u; } }
-      chart limb box { fill = c; pattern gradient { to = p; axis = y; space = local; } }
-      chart paw box { fill = p; pattern border { paint = c; width = 1px; edges = top; } }
+      ${wideEyeStamp} chart skull { layout = box; fill = c; ${eyeFace(2, 3)} } chart torso { layout = box; fill = c; pattern ao { strength = 0.35; radius = 1u; } }
+      chart limb { layout = box; fill = c; pattern gradient { to = p; axis = y; space = local; } }
+      chart paw { layout = box; fill = p; pattern border { paint = c; width = 1px; edges = top; } }
       tone painterly;
     }
   }
@@ -200,7 +200,7 @@ model test_quad {
   settings { density = 16; forward = north; profile = creature; }
   skeleton = quad.QuadrupedSkeleton;
   motions = [quad_test_walk];
-  use BrokenQuad as q { skeleton = quad.QuadrupedRig; skin = test_surf; }
+  use q : BrokenQuad { skeleton = quad.QuadrupedRig; skin = test_surf; }
 }`;
 
 // 3. Joint-seam gap (> 0.4u separation between front_left_upper and front_left_lower) fails gate.

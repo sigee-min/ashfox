@@ -78,14 +78,14 @@ const sampleChartCenterMr = (
 const roleSource = `ashfox 1
 model main {
   import "std/core/material/finish" as finish;
-  rig contract R { joint root { parent = none; role = root; channels = rotation; } }
-  skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }
-  surface contract Kit {
-    chart coat box { coverage = opaque; }
-    chart leather_belt box { coverage = opaque; }
-    chart steel_blade box { coverage = opaque; }
-    chart iron_dark_trim box { coverage = opaque; }
-    chart skin_face box { coverage = opaque; }
+  resource R : rig_contract { joint root { parent = none; role = root; channels = rotation; } }
+  skeleton S : R { bind root { parent_origin = (0u, 0u, 0u); } }
+  resource Kit : surface_contract {
+    chart coat { layout = box; coverage = opaque; }
+    chart leather_belt { layout = box; coverage = opaque; }
+    chart steel_blade { layout = box; coverage = opaque; }
+    chart iron_dark_trim { layout = box; coverage = opaque; }
+    chart skin_face { layout = box; coverage = opaque; }
     material = opaque;
   }
   surface s: Kit {
@@ -103,11 +103,11 @@ model main {
         warm_skin = (#d4a185, #e3b398, #f0c5ad);
         trim = (#6b4831, #7d543a, #8f6245);
       }
-      chart coat box:finish.fur_finish { fill = fur_orange; pattern gradient { to = fur_deep; axis = y; space = local; soft = 0.15; } pattern ao { strength = 0.25; radius = 0.6u; } }
-      chart leather_belt box:finish.leather_finish { fill = leather; pattern border { paint = trim; width = 1px; edges = all; } }
-      chart steel_blade box:finish.metal_finish { fill = steel; pattern gradient { to = dark_iron; axis = y; space = local; soft = 0.1; } }
-      chart iron_dark_trim box:finish.metal_finish { fill = dark_iron; pattern gradient { to = steel; axis = y; space = local; soft = 0.15; } }
-      chart skin_face box:finish.skin_finish { fill = warm_skin; pattern gradient { to = trim; axis = y; space = local; soft = 0.1; } }
+      chart coat:finish.fur_finish { layout = box; fill = fur_orange; pattern gradient { to = fur_deep; axis = y; space = local; soft = 0.15; } pattern ao { strength = 0.25; radius = 0.6u; } }
+      chart leather_belt:finish.leather_finish { layout = box; fill = leather; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart steel_blade:finish.metal_finish { layout = box; fill = steel; pattern gradient { to = dark_iron; axis = y; space = local; soft = 0.1; } }
+      chart iron_dark_trim:finish.metal_finish { layout = box; fill = dark_iron; pattern gradient { to = steel; axis = y; space = local; soft = 0.15; } }
+      chart skin_face:finish.skin_finish { layout = box; fill = warm_skin; pattern gradient { to = trim; axis = y; space = local; soft = 0.1; } }
       tone painterly;
     }
   }
@@ -127,7 +127,7 @@ model main {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = S;
-  use KitComp as k { skeleton = R; skin = s; }
+  use k : KitComp { skeleton = R; skin = s; }
 }`;
 const finishedModel = compileModel(roleSource);
 const controlModel = compileModel(roleSource.replace('tone painterly;', ''));
@@ -162,16 +162,16 @@ assert.equal(roleAudit.hardGates.find((g) => g.id === 'pre_grain_authored_floor'
 const dislocatedQuad = compileModel(`ashfox 1
 model main {
   import "std/model/rig/quadruped" as quad;
-  motion quad_walk_chk for quad.QuadrupedRig {
+  motion quad_walk_chk : quad.QuadrupedRig {
     duration = 0.6s; fps = 24; loop = loop; rest_relative = true;
     track front_left_upper.rotation { key 0s = (0deg,0deg,0deg) linear; key 0.3s = (25deg,0deg,0deg) linear; key 0.6s = (0deg,0deg,0deg) linear; }
   }
-  surface contract S {
-    chart skull box { coverage = opaque; } chart torso box { coverage = opaque; }
-    chart limb box { coverage = opaque; }
-    chart shoulder box { coverage = opaque; }
-    chart lower box { coverage = opaque; }
-    chart paw box { coverage = opaque; }
+  resource S : surface_contract {
+    chart skull { layout = box; coverage = opaque; } chart torso { layout = box; coverage = opaque; }
+    chart limb { layout = box; coverage = opaque; }
+    chart shoulder { layout = box; coverage = opaque; }
+    chart lower { layout = box; coverage = opaque; }
+    chart paw { layout = box; coverage = opaque; }
     material = opaque;
   }
   surface surf: S {
@@ -179,11 +179,11 @@ model main {
     texture t {
       density = 2; background = bg; background_alpha = 255;
       palette { ${eyePalette} bg = #22252b; coat = (#596373, #6d788c, #828fa6); trim = (#cfd5de, #dde2ea, #edf0f5); }
-      ${wideEyeStamp} chart skull box { fill = coat; ${eyeFace(0, 2)} } chart torso box { fill = coat; pattern ao { strength = 0.3; radius = 0.8u; } }
-      chart limb box { fill = coat; pattern gradient { to = trim; axis = y; space = local; soft = 0.15; } }
-      chart shoulder box { fill = trim; pattern ao { strength = 0.3; radius = 0.6u; } }
-      chart lower box { fill = trim; pattern ao { strength = 0.3; radius = 0.6u; } }
-      chart paw box { fill = trim; pattern border { paint = coat; width = 1px; edges = top; } }
+      ${wideEyeStamp} chart skull { layout = box; fill = coat; ${eyeFace(0, 2)} } chart torso { layout = box; fill = coat; pattern ao { strength = 0.3; radius = 0.8u; } }
+      chart limb { layout = box; fill = coat; pattern gradient { to = trim; axis = y; space = local; soft = 0.15; } }
+      chart shoulder { layout = box; fill = trim; pattern ao { strength = 0.3; radius = 0.6u; } }
+      chart lower { layout = box; fill = trim; pattern ao { strength = 0.3; radius = 0.6u; } }
+      chart paw { layout = box; fill = trim; pattern border { paint = coat; width = 1px; edges = top; } }
       tone painterly;
     }
   }
@@ -235,7 +235,7 @@ model main {
   settings { density = 16; forward = north; profile = creature; }
   skeleton = quad.QuadrupedSkeleton;
   motions = [quad_walk_chk];
-  use Body as b { skeleton = quad.QuadrupedRig; skin = surf; }
+  use b : Body { skeleton = quad.QuadrupedRig; skin = surf; }
 }`);
 const dislocatedAudit = evaluateAssetQuality({
   model: dislocatedQuad.model,
@@ -250,16 +250,16 @@ assert.equal(
 // 3. Moderate ~12% blotchy checkerboard stamp fails tightened anti_noise_coherence (<= 8% / 10%).
 const blotchyModel = compileModel(`ashfox 1
 model main {
-  rig contract R { joint root { parent = none; role = root; channels = rotation; } }
-  skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }
-  surface contract Skin { chart body box { coverage = opaque; } material = opaque; }
+  resource R : rig_contract { joint root { parent = none; role = root; channels = rotation; } }
+  skeleton S : R { bind root { parent_origin = (0u, 0u, 0u); } }
+  resource Skin : surface_contract { chart body { layout = box; coverage = opaque; } material = opaque; }
   surface s: Skin {
     material = opaque;
     texture t {
       background = bg; background_alpha = 255;
       palette { bg = #101010; w = #f4f4f4; k = #121212; kramp = (#181a1f, #22252b, #2c3038); }
       stamp half_chk { size = (4px, 4px); dot ink_w { at = (0px, 0px); fill = w; } dot ink_k { at = (1px, 0px); fill = k; } dot ink_w_2 { at = (2px, 0px); fill = w; } dot ink_k_2 { at = (3px, 0px); fill = k; } dot ink_k_3 { at = (0px, 1px); fill = k; } dot ink_w_3 { at = (1px, 1px); fill = w; } dot ink_k_4 { at = (2px, 1px); fill = k; } dot ink_w_4 { at = (3px, 1px); fill = w; } dot ink_w_5 { at = (0px, 2px); fill = w; } dot ink_k_5 { at = (1px, 2px); fill = k; } dot ink_w_6 { at = (2px, 2px); fill = w; } dot ink_k_6 { at = (3px, 2px); fill = k; } dot ink_k_7 { at = (0px, 3px); fill = k; } dot ink_w_7 { at = (1px, 3px); fill = w; } dot ink_k_8 { at = (2px, 3px); fill = k; } dot ink_w_8 { at = (3px, 3px); fill = w; } }
-      chart body box {
+      chart body { layout = box;
         fill = kramp; grain = none;
         face north { stamp half_chk { at = (1px, 1px); } }
         face south { stamp half_chk { at = (1px, 1px); } }
@@ -270,7 +270,7 @@ model main {
     requires rig skeleton: R; requires surface skin: Skin; bind bone root to skeleton.root;
     geometry { bone root { cube c0 { origin = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.body; } } }
   }
-  settings { density = 16; forward = north; profile = prop; } skeleton = S; use C as c { skeleton = R; skin = s; }
+  settings { density = 16; forward = north; profile = prop; } skeleton = S; use c : C { skeleton = R; skin = s; }
 }`);
 const blotchAudit = evaluateAssetQuality({
   model: blotchyModel.model,
@@ -286,7 +286,7 @@ assert.equal(
 //    and chalky high-metal + diffuse roughness fails craft.pbrHeadroom.
 const basePlateAndChalkyMetal = compileModel(`ashfox 1
 model main {
-  rig contract R {
+  resource R : rig_contract {
     joint root { parent = none; role = root; channels = rotation; }
     joint pelvis { parent = root; role=chest; channels = rotation; }
     joint chest { parent = pelvis; role=chest; channels = rotation; }
@@ -294,7 +294,7 @@ model main {
     joint leg_l { parent = pelvis; role=upper_limb;limb=leg;side=left; channels = rotation; }
     joint leg_r { parent = pelvis; role=upper_limb;limb=leg;side=right; channels = rotation; }
   }
-  skeleton S implements R {
+  skeleton S : R {
     bind root { parent_origin = (0u, 0u, 0u); }
     bind pelvis { parent_origin = (0u, 12u, 0u); }
     bind chest { parent_origin = (0u, 4u, 0u); }
@@ -302,12 +302,12 @@ model main {
     bind leg_l { parent_origin = (-2u, 0u, 0u); }
     bind leg_r { parent_origin = (2u, 0u, 0u); }
   }
-  surface contract Surf {
-    chart hip box { coverage = opaque; }
-    chart body box { coverage = opaque; }
-    chart head box { coverage = opaque; }
-    chart leg box { coverage = opaque; }
-    chart plate box { coverage = opaque; }
+  resource Surf : surface_contract {
+    chart hip { layout = box; coverage = opaque; }
+    chart body { layout = box; coverage = opaque; }
+    chart head { layout = box; coverage = opaque; }
+    chart leg { layout = box; coverage = opaque; }
+    chart plate { layout = box; coverage = opaque; }
     material = opaque;
   }
   surface surf: Surf {
@@ -315,11 +315,11 @@ model main {
     texture t {
       density = 2; background = bg; background_alpha = 255;
       palette { ${eyePalette} bg = #22252b; steel = (#a0acb8, #bcc7d4, #d6e0eb); cloth = (#3e5442, #4d6952, #5f8065); }
-      chart body box { fill = steel; roughness = 0.88; metallic = 0.90; pattern ao { strength = 0.3; radius = 0.6u; } }
-      chart hip box { fill = cloth; pattern ao { strength = 0.25; radius = 0.5u; } }
-      ${wideEyeStamp} chart head box { fill = cloth; pattern ao { strength = 0.25; radius = 0.5u; } ${eyeFace(4, 6)} }
-      chart leg box { fill = cloth; pattern ao { strength = 0.25; radius = 0.5u; } }
-      chart plate box { fill = cloth; pattern ao { strength = 0.25; radius = 0.5u; } }
+      chart body { layout = box; fill = steel; roughness = 0.88; metallic = 0.90; pattern ao { strength = 0.3; radius = 0.6u; } }
+      chart hip { layout = box; fill = cloth; pattern ao { strength = 0.25; radius = 0.5u; } }
+      ${wideEyeStamp} chart head { layout = box; fill = cloth; pattern ao { strength = 0.25; radius = 0.5u; } ${eyeFace(4, 6)} }
+      chart leg { layout = box; fill = cloth; pattern ao { strength = 0.25; radius = 0.5u; } }
+      chart plate { layout = box; fill = cloth; pattern ao { strength = 0.25; radius = 0.5u; } }
       tone painterly;
     }
   }
@@ -343,7 +343,7 @@ model main {
   }
   settings { density = 16; forward = north; profile = creature; }
   skeleton = S;
-  use Char as c { skeleton = R; skin = surf; }
+  use c : Char { skeleton = R; skin = surf; }
 }`);
 const baseAudit = evaluateAssetQuality({
   model: basePlateAndChalkyMetal.model,
@@ -364,18 +364,18 @@ assert.equal(
 const eyeSource = (cov: string, layers: string) =>
   `ashfox 1
 model main {
-  rig contract R { joint root { parent = none; role = root; channels = rotation; } joint head { parent = root; role = head; channels = rotation; } }
-  skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } bind head { parent_origin = (0u, 10u, 0u); } }
-  surface contract Kit { chart fur box { coverage = opaque; } chart head_fur box { coverage = opaque; } chart eye_n flat { coverage = binary; } material = cutout; }
+  resource R : rig_contract { joint root { parent = none; role = root; channels = rotation; } joint head { parent = root; role = head; channels = rotation; } }
+  skeleton S : R { bind root { parent_origin = (0u, 0u, 0u); } bind head { parent_origin = (0u, 10u, 0u); } }
+  resource Kit : surface_contract { chart fur { layout = box; coverage = opaque; } chart head_fur { layout = box; coverage = opaque; } chart eye_n { layout = flat; coverage = binary; } material = cutout; }
   surface s: Kit {
     material = cutout;
     texture t {
       density = 2; atlas = (128px, 128px); background = bg; background_alpha = 0;
       palette { bg = #000000; coat = (#9b3b1e, #d9642c, #f49b56); k = #1f1414; w = #f0e8da; a = #6b3b1c; neon = #00ffff; }
       stamp e { ${layers} }
-      chart fur box { fill = coat; pattern ao { strength = 0.28; radius = 0.6u; } }
-      chart head_fur box { fill = coat; pattern ao { strength = 0.28; radius = 0.6u; } }
-      chart eye_n flat { ${cov} fill = coat; stamp e { at = (1px, 2px); protect = true; } }
+      chart fur { layout = box; fill = coat; pattern ao { strength = 0.28; radius = 0.6u; } }
+      chart head_fur { layout = box; fill = coat; pattern ao { strength = 0.28; radius = 0.6u; } }
+      chart eye_n { layout = flat; ${cov} fill = coat; stamp e { at = (1px, 2px); protect = true; } }
       tone painterly;
     }
   }
@@ -386,7 +386,7 @@ model main {
   }
   settings { density = 16; forward = north; profile = creature; }
   skeleton = S;
-  use Char as c { skeleton = R; skin = s; }
+  use c : Char { skeleton = R; skin = s; }
 }`;
 const eyeGatePassed = (cov: string, layers: string, id: string) => {
   const m = compileModel(eyeSource(boldCov, boldEye('a')));
@@ -435,12 +435,12 @@ assert.equal(eyeGatePassed(boldCov, boldEye('neon'), 'natural_eye_chromaticity')
 const overhangHeadMinAo = (bodyCubes: string): number => {
   const compiled = compileModel(`ashfox 1
 model main {
-  rig contract R { joint root { parent = none; role = root; channels = rotation; } }
-  skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }
-  surface contract Kit { chart cloth_head box { coverage = opaque; } chart cloth_brim box { coverage = opaque; } material = opaque; }
-  surface s: Kit { material = opaque; texture t { density = 2; atlas = (128px, 128px); background = bg; background_alpha = 255; palette { bg = #000000; skin = (#c89a7e, #d4a68a, #deb296); cap = (#2c4c34, #3d6647, #52825e); } chart cloth_head box { fill = skin; } chart cloth_brim box { fill = cap; } tone painterly; } }
+  resource R : rig_contract { joint root { parent = none; role = root; channels = rotation; } }
+  skeleton S : R { bind root { parent_origin = (0u, 0u, 0u); } }
+  resource Kit : surface_contract { chart cloth_head { layout = box; coverage = opaque; } chart cloth_brim { layout = box; coverage = opaque; } material = opaque; }
+  surface s: Kit { material = opaque; texture t { density = 2; atlas = (128px, 128px); background = bg; background_alpha = 255; palette { bg = #000000; skin = (#c89a7e, #d4a68a, #deb296); cap = (#2c4c34, #3d6647, #52825e); } chart cloth_head { layout = box; fill = skin; } chart cloth_brim { layout = box; fill = cap; } tone painterly; } }
   component Char { requires rig skeleton: R; requires surface skin: Kit; bind bone root to skeleton.root; geometry { bone root { ${bodyCubes} cube brim { origin = (-5u, 7u, -5u); size = (10u, 2u, 10u); surface = skin.cloth_brim; } } } }
-  settings { density = 16; forward = north; profile = prop; } skeleton = S; use Char as c { skeleton = R; skin = s; }
+  settings { density = 16; forward = north; profile = prop; } skeleton = S; use c : Char { skeleton = R; skin = s; }
 }`);
   const node = Object.values(compiled.model.scene.nodes).find(
     (n) => n.kind === 'cube' && n.id.includes('head'),

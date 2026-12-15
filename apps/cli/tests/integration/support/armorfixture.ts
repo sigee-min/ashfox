@@ -23,13 +23,13 @@ model ${name} {
   ${hostImport(rigName)}
   settings { density = 16; forward = north; profile = prop; }
   skeleton = armor_slots.ArmorPieceSkeleton;
-  surface contract S { chart plate box { coverage = opaque; } material = opaque; }
+  resource S : surface_contract { chart plate { layout = box; coverage = opaque; } material = opaque; }
   surface steel: S {
     material = opaque;
     texture atlas {
       density = 1; background = bg; background_alpha = 255;
       palette { bg = #181a1f; base = (#8d96a6, #a7b1c2, #c2ccdd); }
-      chart plate box { fill = base; roughness = 0.45; metallic = 0.85; grain = soft; }
+      chart plate { layout = box; fill = base; roughness = 0.45; metallic = 0.85; grain = soft; }
     }
   }
   component Shell {
@@ -40,7 +40,7 @@ model ${name} {
       bone root { cube shell { ${bounds} surface = k.plate; } }
     }
   }
-  use Shell as shell { s = armor_slots.ArmorPieceRig; k = steel; }
+  use shell : Shell { s = armor_slots.ArmorPieceRig; k = steel; }
   meta piece : std.ArmorPieceMeta {
     rig = "${rigName}";
     slot = "${slot}";
@@ -52,7 +52,7 @@ model ${name} {
 type Rig = keyof typeof ARMOR_RIG_SLOTS;
 
 const clipSource = (rig: Rig, joint: string, motion: string, angle: number) => `
-  motion ${motion} for rig.${rig} {
+  motion ${motion} : rig.${rig} {
     duration = 1s; fps = 24; loop = loop; rest_relative = true;
     track ${joint}.rotation {
       key 0s = (0deg, 0deg, 0deg) smooth;
@@ -73,14 +73,14 @@ model ${name} {
   import "std/model/rig/${kind.toLowerCase()}" as rig;
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.${kind}Skeleton;
-  surface contract S { chart portrait box { coverage = opaque; } chart body box { coverage = opaque; } material = opaque; }
+  resource S : surface_contract { chart portrait { layout = box; coverage = opaque; } chart body { layout = box; coverage = opaque; } material = opaque; }
   surface skin: S {
     material = opaque;
     texture atlas {
       density = 2; background = bg; background_alpha = 255;
       palette { ${eyePalette} bg = #181a1f; tone = (#872b21, #c44928, #fc8941); }
       ${smallFace} ${smallHead}
-      chart body box { fill = tone; roughness = 0.85; grain = soft; }
+      chart body { layout = box; fill = tone; roughness = 0.85; grain = soft; }
     }
   }
   component Body {
@@ -91,7 +91,7 @@ model ${name} {
       ${joints.map((j, i) => `bone ${j} { cube ref_${j} { origin = (${corners.get(j) ?? `-1u,${3 * i}u,-1u`}); size = (2u,2u,2u); surface = k.${j === 'head' ? 'portrait' : 'body'}; } }`).join(' ')}
     }
   }
-  use Body as body { s = rig.${rig}; k = skin; }
+  use body : Body { s = rig.${rig}; k = skin; }
   ${clipSource(rig, 'spine', 'walk', 15)}
   ${clipSource(rig, 'chest', second, -25)}
   motions = [walk, ${second}];

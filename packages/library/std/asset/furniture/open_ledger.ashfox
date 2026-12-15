@@ -5,7 +5,7 @@ model open_ledger {
 
   traits { tags = [ledger_coins, ledger]; access = [north]; activities = [trade]; contact = wood; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 2u, 0u); action = "trade"; }
-  export skeleton OpenLedgerFrame implements frame.FurnitureRig {
+  export skeleton OpenLedgerFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component OpenLedger {
@@ -22,5 +22,5 @@ model open_ledger {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = OpenLedgerFrame;
-  use OpenLedger as body { rigging = frame.FurnitureRig; skin = finishes.OpenLedgerFinish; }
+  use body : OpenLedger { rigging = frame.FurnitureRig; skin = finishes.OpenLedgerFinish; }
 }

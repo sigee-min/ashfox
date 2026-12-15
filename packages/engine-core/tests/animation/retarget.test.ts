@@ -71,7 +71,7 @@ const compileSkeletonModel = (skeletonName: string): CompiledModel => {
   });
   const modSrc = `ashfox 1
 module kit_skin {
-  export surface contract Skin { material = double; chart skull box { coverage = opaque; } chart body box { coverage = opaque; } }
+  export resource Skin : surface_contract { material = double; chart skull { layout = box; coverage = opaque; } chart body { layout = box; coverage = opaque; } }
 }
 `;
   const source = `ashfox 1
@@ -84,7 +84,7 @@ model hero {
     texture atlas {
       density = 2; atlas = (64px, 64px); background = void; background_alpha = 0;
       palette { ${eyePalette} void = #000000; skin = (#6c7682, #8c96a4, #b0bac8); }
-      ${wideEyeStamp} chart skull box { fill = skin; ${eyeFace(0, 2)} } chart body box { fill = skin; roughness = 0.7; grain = none; }
+      ${wideEyeStamp} chart skull { layout = box; fill = skin; ${eyeFace(0, 2)} } chart body { layout = box; fill = skin; roughness = 0.7; grain = none; }
       tone painterly;
     }
   }
@@ -108,7 +108,7 @@ model hero {
   settings { density = 16; forward = north; profile = creature; }
   skeleton = biped.${skeletonName};
   motions = [loco.biped_walk];
-  use Body as b { skeleton = biped.BipedRig; skin = s; }
+  use b : Body { skeleton = biped.BipedRig; skin = s; }
 }
 `;
   const res = compileDirectoryWorkspace(

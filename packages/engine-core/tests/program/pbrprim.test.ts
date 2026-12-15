@@ -112,7 +112,7 @@ const compileOne = (source: string) =>
 
 const baseRigAndSettings = (geometry: string, surfaceBody: string, extraMotion = '') => `ashfox 1
 model main {
-  rig contract R {
+  resource R : rig_contract {
     handedness = right;
     frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     joint root {
@@ -121,7 +121,7 @@ model main {
       channels = rotation; mirror = none;
     }
   }
-  skeleton S implements R {
+  skeleton S : R {
     bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
   }
   ${surfaceBody}
@@ -139,19 +139,19 @@ model main {
   settings { density = 16; forward = north; profile = prop; }
   skeleton = S;
   ${extraMotion ? 'motions = [idle, attack];' : ''}
-  use Body as body { skeleton = R; skin = coat; }
+  use body : Body { skeleton = R; skin = coat; }
 }`;
 
 const testUniformScalarPbr = async (): Promise<void> => {
   const src = baseRigAndSettings(
     'cube box1 { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.body; }',
-    `surface contract Skin { chart body box { coverage = opaque; } material = opaque; }
+    `resource Skin : surface_contract { chart body { layout = box; coverage = opaque; } material = opaque; }
      surface coat: Skin {
        material opaque { roughness = 0.72; metallic = 0.15; }
        texture tex {
          background = bg; background_alpha = 255;
          palette { bg = #445566; c = (#445566, #556677, #667788); }
-         chart body box { fill = c; }
+         chart body { layout = box; fill = c; }
        }
      }`,
   );
@@ -182,9 +182,9 @@ const testMixedPbrAndPrimitives = async (): Promise<void> => {
     `taper horn { origin = (-2u, 0u, -2u); size = (4u, 6u, 4u); top_scale = (0.35, 0.35); axis = y; surface = skin.metal_part; }
      wedge ramp { origin = (3u, 0u, -2u); size = (4u, 4u, 4u); slope = north; surface = skin.wood_part; }
      cylinder barrel { origin = (-5u, 0u, 0u); radius = 2u; radius_top = 1.5u; height = 6u; sides = 8; axis = y; surface = skin.metal_part; }`,
-    `surface contract Skin {
-       chart metal_part box { coverage = opaque; }
-       chart wood_part box { coverage = opaque; }
+    `resource Skin : surface_contract {
+       chart metal_part { layout = box; coverage = opaque; }
+       chart wood_part { layout = box; coverage = opaque; }
        material = opaque;
      }
      surface coat: Skin {
@@ -192,8 +192,8 @@ const testMixedPbrAndPrimitives = async (): Promise<void> => {
        texture tex {
          background = bg; background_alpha = 255;
          palette { bg = #202020; steel = (#606870, #88929c, #b0bac4); oak = (#5c3d22, #734c2b, #8a5e34); }
-         chart metal_part box { fill = steel; roughness = 0.25; metallic = 0.92; roughness_variation = 0.08; }
-         chart wood_part box { fill = oak; roughness = 0.85; metallic = 0.0; roughness_variation = 0.12; }
+         chart metal_part { layout = box; fill = steel; roughness = 0.25; metallic = 0.92; roughness_variation = 0.08; }
+         chart wood_part { layout = box; fill = oak; roughness = 0.85; metallic = 0.0; roughness_variation = 0.12; }
        }
      }`,
   );
@@ -270,11 +270,11 @@ const testFacialExpressions = async (): Promise<void> => {
        blink = skin.face_blink;
        roar = skin.face_roar;
      }`,
-    `surface contract Skin {
-       chart head box { coverage = opaque; }
-       chart face_neutral flat { coverage = opaque; }
-       chart face_blink flat { coverage = opaque; }
-       chart face_roar flat { coverage = opaque; }
+    `resource Skin : surface_contract {
+       chart head { layout = box; coverage = opaque; }
+       chart face_neutral { layout = flat; coverage = opaque; }
+       chart face_blink { layout = flat; coverage = opaque; }
+       chart face_roar { layout = flat; coverage = opaque; }
        material = cutout;
      }
      surface coat: Skin {
@@ -282,13 +282,13 @@ const testFacialExpressions = async (): Promise<void> => {
        texture tex {
          background = bg; background_alpha = 0;
          palette { bg = #000000; fur = (#a85820, #c96f2d, #e08d45); eye = (#10161e, #182028, #283644); jaw = (#a82820, #d94136, #f06050); }
-         chart head box { fill = fur; }
-         chart face_neutral flat { fill = eye; pattern border { paint = fur; width = 1px; edges = top; } }
-         chart face_blink flat { fill = fur; }
-         chart face_roar flat { fill = jaw; }
+         chart head { layout = box; fill = fur; }
+         chart face_neutral { layout = flat; fill = eye; pattern border { paint = fur; width = 1px; edges = top; } }
+         chart face_blink { layout = flat; fill = fur; }
+         chart face_roar { layout = flat; fill = jaw; }
        }
      }`,
-    `motion idle for R {
+    `motion idle : R {
        duration = 2.0s;
        fps = 24;
        loop = loop;
@@ -298,7 +298,7 @@ const testFacialExpressions = async (): Promise<void> => {
          at 1.45s..1.58s = blink;
        }
      }
-     motion attack for R {
+     motion attack : R {
        duration = 1.5s;
        fps = 24;
        loop = once;
@@ -375,12 +375,12 @@ const testStructureTilePbr = async (): Promise<void> => {
 
 const testEdgeCasesFromReview = (): void => {
   const skinSrc = `
-  surface contract Skin { chart c box { coverage = opaque; } material = opaque; }
+  resource Skin : surface_contract { chart c { layout = box; coverage = opaque; } material = opaque; }
   surface coat: Skin {
     material opaque {}
     texture atlas { background = shade; background_alpha = 255;
       palette { shade = #333333; base = (#556677, #8899aa, #bbccdd); }
-      chart c box { fill = base; }
+      chart c { layout = box; fill = base; }
     }
   }`;
   // 1. Pointed cylinder (radius_top = 0u) with axis = x and mirror_x compiles cleanly and reflects axial extent & radii.
@@ -407,17 +407,17 @@ const testEdgeCasesFromReview = (): void => {
   }
   // 2. Unknown expression slot or variant fails closed with diagnostic.
   const exprSurface = `
-  surface contract Skin {
-    chart head box { coverage = opaque; }
-    chart neutral flat { coverage = opaque; }
+  resource Skin : surface_contract {
+    chart head { layout = box; coverage = opaque; }
+    chart neutral { layout = flat; coverage = opaque; }
     material = opaque;
   }
   surface coat: Skin {
     material opaque {}
     texture atlas { background = shade; background_alpha = 0;
       palette { shade = #000000; body = (#888888, #aaaaaa, #cccccc); }
-      chart head box { fill = body; }
-      chart neutral flat { fill = body; }
+      chart head { layout = box; fill = body; }
+      chart neutral { layout = flat; fill = body; }
     }
   }`;
   const slotDecl = `cube head { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.head; }
@@ -437,8 +437,8 @@ const testEdgeCasesFromReview = (): void => {
       baseRigAndSettings(
         slotDecl,
         exprSurface,
-        `motion idle for R { duration = 1.0s; fps = 24; loop = loop; rest_relative = true; expression missing { at 0s = neutral; } }
-         motion attack for R { duration = 0.5s; fps = 24; loop = once; rest_relative = true; track root.rotation { key 0s = (0deg, 0deg, 0deg) step; } }`,
+        `motion idle : R { duration = 1.0s; fps = 24; loop = loop; rest_relative = true; expression missing { at 0s = neutral; } }
+         motion attack : R { duration = 0.5s; fps = 24; loop = once; rest_relative = true; track root.rotation { key 0s = (0deg, 0deg, 0deg) step; } }`,
       ),
     ),
     'asset.invalid-expression-slot',
@@ -448,8 +448,8 @@ const testEdgeCasesFromReview = (): void => {
       baseRigAndSettings(
         slotDecl,
         exprSurface,
-        `motion idle for R { duration = 1.0s; fps = 24; loop = loop; rest_relative = true; expression face { at 0s = typo; } }
-         motion attack for R { duration = 0.5s; fps = 24; loop = once; rest_relative = true; track root.rotation { key 0s = (0deg, 0deg, 0deg) step; } }`,
+        `motion idle : R { duration = 1.0s; fps = 24; loop = loop; rest_relative = true; expression face { at 0s = typo; } }
+         motion attack : R { duration = 0.5s; fps = 24; loop = once; rest_relative = true; track root.rotation { key 0s = (0deg, 0deg, 0deg) step; } }`,
       ),
     ),
     'asset.invalid-expression-variant',

@@ -6,21 +6,21 @@ module thrust {
     seed = 503;
   }
 
-  export palette PiercingLance {
+  export resource PiercingLance : palette {
     core = #ffffff;
     mid = #6ecaff;
     edge = #2b64bf;
     smoke = #28364d;
   }
 
-  export palette FrostThrust {
+  export resource FrostThrust : palette {
     core = #ebffff;
     mid = #6ee0f2;
     edge = #2b68ab;
     smoke = #21304d;
   }
 
-  export palette AmberGlaive {
+  export resource AmberGlaive : palette {
     core = #fff6d9;
     mid = #f2ab38;
     edge = #a84819;

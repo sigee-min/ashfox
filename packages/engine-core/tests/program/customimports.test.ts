@@ -16,19 +16,19 @@ model prop {
     texture t {
       density = 1; atlas = (64px, 64px); background = bg; background_alpha = 255;
       palette { bg = #ffffff; fillc = (#557788, #88aabb, #aaccee); }
-      chart shaft box { fill = fillc; }
+      chart shaft { layout = box; fill = fillc; }
     }
   }
-  use kit.Pillar as p { skeleton = riglib.UnitRig; skin = paint; }
+  use p : kit.Pillar { skeleton = riglib.UnitRig; skin = paint; }
 }`;
 
 const rig = `ashfox 1
 module kit {
-  export rig contract UnitRig {
+  export resource UnitRig : rig_contract {
     handedness = right;
     joint root { role = root; channels = rotation; }
   }
-  export skeleton UnitSkel implements UnitRig {
+  export skeleton UnitSkel : UnitRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
 }`;
@@ -36,7 +36,7 @@ module kit {
 const kit = (height: number) => `ashfox 1
 module kit {
   import "rigs/fur" as riglib;
-  export surface contract BoxSkin { chart shaft box { coverage = opaque; } material = opaque; }
+  export resource BoxSkin : surface_contract { chart shaft { layout = box; coverage = opaque; } material = opaque; }
   export component Pillar {
     requires rig skeleton : riglib.UnitRig;
     requires surface skin : BoxSkin;

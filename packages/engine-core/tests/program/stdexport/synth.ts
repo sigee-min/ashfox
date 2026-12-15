@@ -31,11 +31,11 @@ const TONE =
   'palette { ink = ramp(#182030, cool); void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); }';
 const FRAME = 'frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }';
 const HOST_RIG =
-  'rig contract HostRig { joint root { parent = none; role = root; channels = rotation; } }\n' +
-  '  skeleton HostSkeleton implements HostRig { bind root { parent_origin = (0u, 0u, 0u); } }';
+  'resource HostRig : rig_contract { joint root { parent = none; role = root; channels = rotation; } }\n' +
+  '  skeleton HostSkeleton : HostRig { bind root { parent_origin = (0u, 0u, 0u); } }';
 const HOST_SURFACE =
-  'surface contract HostSurface { chart b box { coverage = opaque; } material = opaque; }\n' +
-  `  surface host_skin: HostSurface { material = opaque; texture atlas { density = 2; atlas = (256px, 256px); background = void; background_alpha = 255; ${TONE} chart b box { fill = tone; } } }`;
+  'resource HostSurface : surface_contract { chart b { layout = box; coverage = opaque; } material = opaque; }\n' +
+  `  surface host_skin: HostSurface { material = opaque; texture atlas { density = 2; atlas = (256px, 256px); background = void; background_alpha = 255; ${TONE} chart b { layout = box; fill = tone; } } }`;
 
 class Imports {
   private readonly aliases = new Map<string, string>();
@@ -74,7 +74,7 @@ const surfaceInstance = (modules: Modules, imports: Imports, id: string, ref: St
           : cover === 'binary'
             ? 'mask { rect full { x = 0px; y = 0px; width = 256px; height = 256px; } } '
             : '';
-      return `chart ${chart} ${kind} { ${mask}fill = tone; }`;
+      return `chart ${chart} { layout = ${kind}; ${mask}fill = tone; }`;
     })
     .join(' ');
   return `  surface ${id}: ${imports.ref(ref)} { material = ${material}; texture atlas { density = 2; atlas = (256px, 256px); background = void; background_alpha = 255; ${TONE} ${fills} } }`;
@@ -97,7 +97,7 @@ const rigChoice = (
   const skeleton = imports.ref(skeletonFor(modules, rig));
   const contract = findExport(modules, rig);
   const root = rigJoint(contract, 'parent', 'none');
-  if (!root) throw new Error(`${rig.spec}#${rig.name}: rig contract has no root joint`);
+  if (!root) throw new Error(`${rig.spec}#${rig.name}: rig_contract has no root joint`);
   const head = rigJoint(contract, 'role', 'head');
   return {
     decls: `  skeleton = ${skeleton};
@@ -114,7 +114,7 @@ const hostComponent = (rig: RigChoice, sockets: readonly [string, string][]) => 
     `  component Host { requires rig s: ${rig.rigRef}; requires surface u: HostSurface; ${provides.join(' ')} ` +
     `bind bone hb to s.${rig.root}; ${binds.join(' ')} ` +
     'geometry { bone hb { cube c { origin = (-2u, -32u, -2u); size = (4u, 4u, 4u); surface = u.b; } } } }\n' +
-    `  use Host as host { s = ${rig.rigRef}; u = host_skin; }`
+    `  use host : Host { s = ${rig.rigRef}; u = host_skin; }`
   );
 };
 
@@ -130,7 +130,7 @@ const sampleDimensions = new Map([
 const refKey = (ref: StdRef) => `${ref.spec}#${ref.name}`;
 
 /**
- * One model using every component in `decls` (a family sharing surface contracts compiles
+ * One model using every component in `decls` (a family sharing surface_contracts compiles
  * together so each shared chart gets a geometry usage). A required socket binds to a family
  * member that provides that contract, otherwise to a synthesized host.
  */
@@ -184,10 +184,10 @@ const componentEntry = (modules: Modules, decls: readonly StdExport[], name: str
     }
     const units = decl.requiredUnits
       ?.map((param) => `${param} = ${sampleDimensions.get(param) ?? 12}u`)
-      .join(', ');
-    const params = units ? `(${units})` : '';
+      .join('; ');
+    const params = units ? `${units}; ` : '';
     uses.push(
-      `  use ${imports.ref({ spec: decl.spec, name: decl.name })}${params} as c${at} { ${args.join(' ')} }`,
+      `  use c${at} : ${imports.ref({ spec: decl.spec, name: decl.name })} { ${params}${args.join(' ')} }`,
     );
   });
   const needsHost = sockets.length > 0 || !rigRef || surfaces.size === 0;
@@ -202,7 +202,7 @@ const componentEntry = (modules: Modules, decls: readonly StdExport[], name: str
   return modelEntry(name, imports, body.join('\n'));
 };
 
-/** Components of `decl`'s module that share one of its surface contracts (itself first). */
+/** Components of `decl`'s module that share one of its surface_contracts (itself first). */
 export const componentFamily = (modules: Modules, decl: StdExport): StdExport[] => {
   const module = modules.get(decl.spec)!;
   const skins = (d: StdExport) =>

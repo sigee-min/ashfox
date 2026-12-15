@@ -214,14 +214,14 @@ const compileProportionChar = async (
 const markerSource = (name: string, set: string) => `ashfox 1
 model ${name} {
  import "std/core/hook/combat" as hooks;
- rig contract R { joint root { parent = none; role = root; channels = rotation; } }
- skeleton S implements R { bind root { parent_origin = (0u,0u,0u); } }
- surface contract C { chart stripe box { coverage = opaque; } material = opaque; }
+ resource R : rig_contract { joint root { parent = none; role = root; channels = rotation; } }
+ skeleton S : R { bind root { parent_origin = (0u,0u,0u); } }
+ resource C : surface_contract { chart stripe { layout = box; coverage = opaque; } material = opaque; }
  surface ink: C {
   material = opaque;
   texture t { background = sky; background_alpha = 255;
    palette { sky = ramp(#5193b7,cool); }
-   chart stripe box { fill = sky; }
+   chart stripe { layout = box; fill = sky; }
   }
  }
  component Tag {
@@ -231,7 +231,7 @@ model ${name} {
  }
  settings { density = 16; forward = north; profile = prop; }
  skeleton = S;
- use Tag as tag { s = R; c = ink; }
+ use tag : Tag { s = R; c = ink; }
  anchor grip : hooks.WeaponGripAnchor { bone = root; at = (0u,1u,0u); }
  ${set === 'twohand_melee' ? 'anchor offhand_grip : hooks.WeaponGripAnchor { bone = root; at = (0u,1u,-4u); hand = offhand; }' : ''}
  meta weapon : hooks.WeaponMeta { kind = ${set}; motion_set = "${set}"; socket = "${set === 'shield' ? 'off_hand' : 'main_hand'}"; hands = ${set === 'twohand_melee' ? 2 : 1}; }

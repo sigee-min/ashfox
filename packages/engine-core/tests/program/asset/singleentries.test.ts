@@ -18,7 +18,7 @@ module parts {
   component Hand {
     geometry { bone fingers {} }
   }
-  rig contract Rig {
+  resource Rig : rig_contract {
     joint elbow {
       channels = rotation;
       limits { pitch = 0..1; yaw = 2..3; roll = 4..5; }
@@ -101,8 +101,8 @@ for (const axis of ['pitch', 'yaw', 'roll']) {
 const parseModel = (body: string) =>
   parseAssetSource('ashfox 1 model Probe { ' + body + ' }', path);
 const texture = (body: string) => 'surface Coat: Skin { texture Atlas { ' + body + ' } }';
-const rigBody = (body: string) => 'rig contract Rig { ' + body + ' }';
-const motion = (body: string) => 'motion Run for Rig { ' + body + ' }';
+const rigBody = (body: string) => 'resource Rig : rig_contract { ' + body + ' }';
+const motion = (body: string) => 'motion Run : Rig { ' + body + ' }';
 for (const body of [
   ...TRANSFORM_CHANNELS.flatMap((channel) => [
     rigBody(`joint arm { channels = ${channel}; }`),
@@ -119,9 +119,9 @@ for (const body of [
   rigBody(
     'joint arm { channels = [position, rotation, scale]; role=wing;limb=wing;side=none; } socket grip: Tool { joint = arm; capacity = many; }',
   ),
-  'surface contract Skin { chart a flat {} material = double; }',
+  'resource Skin : surface_contract { chart a { layout = flat;} material = double; }',
   texture(
-    'grain none; tone painterly; chart a box { face north { fill = wool; } pattern edge { width = 1px; } }',
+    'grain none; tone painterly; chart a { layout = box; face north { fill = wool; } pattern edge { width = 1px; } }',
   ),
   motion('track arm.rotation { key 0s = (0deg,0deg,0deg) smooth; } cue 0s event "new_tag";'),
   'preview low { width = 16; height = 2048; fps = 1; zoom = 0.1; elevation = -89; }',
@@ -151,22 +151,25 @@ for (const [body, code] of [
   [rigBody('socket grip: Tool { capacity = one; }'), 'missing-socket-joint'],
   [rigBody('anchor hand { offset = 1u; }'), 'missing-anchor-joint'],
   [rigBody('handedness = left; handedness = right;'), 'duplicate-handedness'],
-  ['socket contract Grip { handedness = both; }', 'invalid-handedness'],
+  ['resource Grip : socket_contract { handedness = both; }', 'invalid-handedness'],
   ['component A { requires type port: Rig; }', 'invalid-port-domain'],
   ['component A { provides socket port: Grip; }', 'missing-socket-capacity'],
   ['component A { geometry { cylinder c { axis = a; } } }', 'invalid-geometry-property'],
-  ['surface contract S { chart a round {} }', 'invalid-chart-layout'],
-  ['surface contract S { chart a box { coverage = full; } }', 'invalid-coverage'],
-  ['surface contract S { material = shiny; }', 'invalid-material'],
+  ['resource S : surface_contract { chart a { layout = round; } }', 'invalid-chart-layout'],
+  [
+    'resource S : surface_contract { chart a { layout = box; coverage = full; } }',
+    'invalid-coverage',
+  ],
+  ['resource S : surface_contract { material = shiny; }', 'invalid-material'],
   [texture('grain unknown;'), 'invalid-grain'],
   [texture('grain soft { seed = 1; seed = 2; }'), 'duplicate-property'],
   [texture('tone flat;'), 'invalid-tone'],
-  [texture('chart a box { face upper {} }'), 'invalid-face'],
-  [texture('chart a box { pattern edges {} }'), 'invalid-pattern'],
-  [texture('chart a box { pattern edge { paint = red; } }'), 'invalid-property'],
-  [texture('chart a flat { face north {} }'), 'invalid-scope'],
-  [texture('chart a box { stamp A {} }'), 'invalid-scope'],
-  [texture('chart a flat { coverage = 1; }'), 'retired-coverage'],
+  [texture('chart a { layout = box; face upper {} }'), 'invalid-face'],
+  [texture('chart a { layout = box; pattern edges {} }'), 'invalid-pattern'],
+  [texture('chart a { layout = box; pattern edge { paint = red; } }'), 'invalid-property'],
+  [texture('chart a { layout = flat; face north {} }'), 'invalid-scope'],
+  [texture('chart a { layout = box; stamp A {} }'), 'invalid-scope'],
+  [texture('chart a { layout = flat; coverage = 1; }'), 'retired-coverage'],
   [texture('shade voxel;'), 'retired-syntax'],
   [motion('layer look { mode = nonsense; }'), 'invalid-property'],
   ['component A { param x: nonsense; }', 'invalid-slot-type'],
@@ -179,7 +182,7 @@ for (const [body, code] of [
   [motion('cue 0s effect "test";'), 'invalid-property'],
   [motion('wave arm.rotation.w = breath();'), 'invalid-property'],
   [motion('ik leg { lock = 1s; }'), 'invalid-property'],
-  [motion('secondary bone arm {}'), 'invalid-property'],
+  [motion('secondary arm : bone {}'), 'invalid-property'],
   ...[
     'width = 15',
     'height = 2049',
@@ -254,9 +257,9 @@ for (const [layer, token, code] of [
 // Reuse the same names across instances while retaining the exact argument and block ASTs.
 const bindings = Array.from({ length: 128 }, (_, i) => 'p' + i + ' = ' + i + 'u;').join(' ');
 const repeated = parseModel(
-  'use Part(width = 1u + 2u) as first { ' +
+  'use first : Part { width = base_width + 2u; ' +
     bindings +
-    ' } use Part(width = 3u) as second { ' +
+    ' } use second : Part { width = 3u; ' +
     bindings +
     ' }',
 );
@@ -285,7 +288,7 @@ for (const use of assembly.uses) {
 }
 for (const [body, token, code, message] of [
   [
-    'use Part(a = 2) as first { a = 3; }',
+    'use first : Part { a = 2; a = 3; }',
     'a = 3',
     'duplicate-parameter-set',
     'use "a": Expected unique field, got a.',

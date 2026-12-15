@@ -5,7 +5,7 @@ model anvil {
 
   traits { tags = [anvil, smithy]; access = [north]; activities = [forge]; contact = metal; }
   anchor use_point : std.station { at = (0u, 15u, 0u); facing = north; station_kind = "forge"; }
-  export skeleton AnvilFrame implements frame.FurnitureRig {
+  export skeleton AnvilFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component Anvil {
@@ -27,5 +27,5 @@ model anvil {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = AnvilFrame;
-  use Anvil as body { rigging = frame.FurnitureRig; skin = finishes.AnvilFinish; }
+  use body : Anvil { rigging = frame.FurnitureRig; skin = finishes.AnvilFinish; }
 }

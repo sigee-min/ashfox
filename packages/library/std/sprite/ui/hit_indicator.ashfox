@@ -1,37 +1,37 @@
 ashfox 1
 module hit_indicator {
-  export material hit_white {
+  export resource hit_white : material {
     ramp { mode = auto; base = #e8eef5; preset = cool; }
   }
-  export material crit_amber {
+  export resource crit_amber : material {
     ramp { mode = auto; base = #f2b846; preset = warm; }
   }
-  export material damage_crimson {
+  export resource damage_crimson : material {
     ramp { mode = auto; base = #e34252; preset = vivid; }
   }
-  export material armor_blue {
+  export resource armor_blue : material {
     ramp { mode = auto; base = #52c9eb; preset = emissive; }
   }
-  export material hazard_lime {
+  export resource hazard_lime : material {
     ramp { mode = auto; base = #6fd14b; preset = organic; }
   }
-  export material indicator_slate {
+  export resource indicator_slate : material {
     ramp { mode = auto; base = #4a5363; preset = metal; }
   }
 
-  export mask hit_tick_diag {
+  export resource hit_tick_diag : mask {
     width = 32px;
     height = 32px;
     capsule slash { from = (4px, 4px); to = (28px, 28px); radius = 3.5px; r2 = 1.5px; }
   }
 
-  export mask damage_arc_top {
+  export resource damage_arc_top : mask {
     width = 64px;
     height = 32px;
     arc arc_band { cx = 32px; cy = 36px; radius = 28px; thickness = 7px; start_deg = 215; end_deg = 325; cap = round; }
   }
 
-  export mask crit_ring {
+  export resource crit_ring : mask {
     width = 64px;
     height = 64px;
     ring ring_band { cx = 32px; cy = 32px; radius = 24px; thickness = 5px; }

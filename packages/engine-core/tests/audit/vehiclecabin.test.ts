@@ -79,17 +79,19 @@ const makeVehicleCase = (opts: {
   const cabCharts = opts.solidOnly
     ? ['body']
     : ['floor', 'firewall', 'a_pillar', 'b_pillar', 'rear_wall', 'roof'];
-  const chartDecls = cabCharts.map((c) => `chart ${c} box { coverage = opaque; }`).join('\n    ');
+  const chartDecls = cabCharts
+    .map((c) => `chart ${c} { layout = box; coverage = opaque; }`)
+    .join('\n    ');
   const chartFills = cabCharts
     .map(
       (c) =>
-        `chart ${c} box { fill = metal; pattern border { paint = trim; width = 1px; edges = all; } }`,
+        `chart ${c} { layout = box; fill = metal; pattern border { paint = trim; width = 1px; edges = all; } }`,
     )
     .join('\n      ');
   return `ashfox 1
 model main {
-  socket contract SeatMount {}
-  rig contract TestRig {
+  resource SeatMount : socket_contract {}
+  resource TestRig : rig_contract {
     joint root { parent = none; role = root; channels = (position, rotation, scale); }
     joint chassis { parent = root; role=chest; channels = (position, rotation); }
     joint door_l { parent = chassis; role=prop;attachment=door; channels = rotation; mirror = door_r; }
@@ -101,13 +103,13 @@ model main {
       frame { origin = (-4.5u, 5u, -2.5u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     }
   }
-  skeleton TestSkel implements TestRig {
+  skeleton TestSkel : TestRig {
     bind root { parent_origin = (0u, 0u, 0u); }
     bind chassis { parent_origin = (0u, 6u, 0u); }
     bind door_l { parent_origin = ${opts.doorPivotL ?? '(-10u, 2u, -9.5u)'}; }
     bind door_r { parent_origin = ${opts.doorPivotR ?? '(10u, 2u, -9.5u)'}; }
   }
-  motion door_open for TestRig {
+  motion door_open : TestRig {
     duration = 0.8s; fps = 30; loop = once;
     track door_l.rotation {
       key 0s = (0deg, 0deg, 0deg) ease_out;
@@ -120,9 +122,9 @@ model main {
       key 0.8s = (0deg, 0deg, 0deg) ease_in_out;
     }
   }
-  surface contract Skin {
+  resource Skin : surface_contract {
     ${chartDecls}
-    chart door box { coverage = opaque; }
+    chart door { layout = box; coverage = opaque; }
     material = double;
   }
   surface surf: Skin {
@@ -131,7 +133,7 @@ model main {
       density = 2; background = bg; background_alpha = 255;
       palette { bg = #101218; metal = (#384452, #586c82, #8aa0ba); trim = (#242a34, #404a5c, #68768f); }
       ${chartFills}
-      chart door box { fill = metal; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart door { layout = box; fill = metal; pattern border { paint = trim; width = 1px; edges = all; } }
     }
   }
   component Body {
@@ -154,7 +156,7 @@ model main {
   settings { density = 16; forward = north; profile = prop; }
   skeleton = TestSkel;
   motions = [door_open];
-  use Body as main { skeleton = TestRig; skin = surf; }
+  use main : Body { skeleton = TestRig; skin = surf; }
 }`;
 };
 
@@ -227,8 +229,8 @@ assert.equal(clippingDoorReport.hardGates.find((g) => g.id === 'door_hinge_flush
 // 5. Rotated SeatMount socket probes along its socket up-axis (+Y of socket frame)
 const rotatedSeatSource = `ashfox 1
 model main {
-  socket contract SeatMount {}
-  rig contract RotRig {
+  resource SeatMount : socket_contract {}
+  resource RotRig : rig_contract {
     joint root { parent = none; role = root; channels = (position, rotation, scale); }
     joint chassis { parent = root; role=chest; channels = (position, rotation); }
     socket driver_seat: SeatMount {
@@ -237,13 +239,13 @@ model main {
       frame { origin = (0u, 8u, -3u); x = (1, 0, 0); y = (0, 0, -1); z = (0, 1, 0); }
     }
   }
-  skeleton RotSkel implements RotRig {
+  skeleton RotSkel : RotRig {
     bind root { parent_origin = (0u, 0u, 0u); }
     bind chassis { parent_origin = (0u, 6u, 0u); }
   }
-  surface contract Skin {
-    chart base box { coverage = opaque; }
-    chart blocker box { coverage = opaque; }
+  resource Skin : surface_contract {
+    chart base { layout = box; coverage = opaque; }
+    chart blocker { layout = box; coverage = opaque; }
     material = double;
   }
   surface surf: Skin {
@@ -251,8 +253,8 @@ model main {
     texture atlas {
       density = 2; background = bg; background_alpha = 255;
       palette { bg = #101218; metal = (#384452, #586c82, #8aa0ba); trim = (#242a34, #404a5c, #68768f); }
-      chart base box { fill = metal; pattern border { paint = trim; width = 1px; edges = all; } }
-      chart blocker box { fill = metal; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart base { layout = box; fill = metal; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart blocker { layout = box; fill = metal; pattern border { paint = trim; width = 1px; edges = all; } }
     }
   }
   component Body {
@@ -271,7 +273,7 @@ model main {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = RotSkel;
-  use Body as main { skeleton = RotRig; skin = surf; }
+  use main : Body { skeleton = RotRig; skin = surf; }
 }`;
 const rotatedSeatReport = compileAndAudit(rotatedSeatSource);
 assert.equal(
@@ -282,8 +284,8 @@ assert.equal(
 // 6. Mounted occupant component connected to driver_seat does not fail seat_cavity_clearance
 const occupiedCabSource = `ashfox 1
 model main {
-  socket contract SeatMount {}
-  rig contract TestRig {
+  resource SeatMount : socket_contract {}
+  resource TestRig : rig_contract {
     joint root { parent = none; role = root; channels = (position, rotation, scale); }
     joint chassis { parent = root; role=chest; channels = (position, rotation); }
     joint door_l { parent = chassis; role=prop;attachment=door; channels = rotation; mirror = door_r; }
@@ -295,21 +297,21 @@ model main {
       frame { origin = (-4.5u, 5u, -2.5u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     }
   }
-  skeleton TestSkel implements TestRig {
+  skeleton TestSkel : TestRig {
     bind root { parent_origin = (0u, 0u, 0u); }
     bind chassis { parent_origin = (0u, 6u, 0u); }
     bind door_l { parent_origin = (-10u, 2u, -9.5u); }
     bind door_r { parent_origin = (10u, 2u, -9.5u); }
   }
-  surface contract Skin {
-    chart floor box { coverage = opaque; }
-    chart firewall box { coverage = opaque; }
-    chart a_pillar box { coverage = opaque; }
-    chart b_pillar box { coverage = opaque; }
-    chart rear_wall box { coverage = opaque; }
-    chart roof box { coverage = opaque; }
-    chart door box { coverage = opaque; }
-    chart occupant box { coverage = opaque; }
+  resource Skin : surface_contract {
+    chart floor { layout = box; coverage = opaque; }
+    chart firewall { layout = box; coverage = opaque; }
+    chart a_pillar { layout = box; coverage = opaque; }
+    chart b_pillar { layout = box; coverage = opaque; }
+    chart rear_wall { layout = box; coverage = opaque; }
+    chart roof { layout = box; coverage = opaque; }
+    chart door { layout = box; coverage = opaque; }
+    chart occupant { layout = box; coverage = opaque; }
     material = double;
   }
   surface surf: Skin {
@@ -317,14 +319,14 @@ model main {
     texture atlas {
       density = 2; background = bg; background_alpha = 255;
       palette { bg = #101218; metal = (#384452, #586c82, #8aa0ba); trim = (#242a34, #404a5c, #68768f); }
-      chart floor box { fill = metal; pattern border { paint = trim; width = 1px; edges = all; } }
-      chart firewall box { fill = metal; pattern border { paint = trim; width = 1px; edges = all; } }
-      chart a_pillar box { fill = metal; pattern border { paint = trim; width = 1px; edges = all; } }
-      chart b_pillar box { fill = metal; pattern border { paint = trim; width = 1px; edges = all; } }
-      chart rear_wall box { fill = metal; pattern border { paint = trim; width = 1px; edges = all; } }
-      chart roof box { fill = metal; pattern border { paint = trim; width = 1px; edges = all; } }
-      chart door box { fill = metal; pattern border { paint = trim; width = 1px; edges = all; } }
-      chart occupant box { fill = metal; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart floor { layout = box; fill = metal; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart firewall { layout = box; fill = metal; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart a_pillar { layout = box; fill = metal; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart b_pillar { layout = box; fill = metal; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart rear_wall { layout = box; fill = metal; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart roof { layout = box; fill = metal; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart door { layout = box; fill = metal; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart occupant { layout = box; fill = metal; pattern border { paint = trim; width = 1px; edges = all; } }
     }
   }
   component Body {
@@ -358,8 +360,8 @@ model main {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = TestSkel;
-  use Body as main { skeleton = TestRig; skin = surf; }
-  use Driver as driver { skin = surf; }
+  use main : Body { skeleton = TestRig; skin = surf; }
+  use driver : Driver { skin = surf; }
   connect skeleton.driver_seat -> driver.seat;
 }`;
 const occupiedCabReport = compileAndAudit(occupiedCabSource);

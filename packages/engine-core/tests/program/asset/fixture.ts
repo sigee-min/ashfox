@@ -5,7 +5,7 @@ const frame = 'frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }';
 
 export const VALID_ASSET_SOURCE = `ashfox 1
 model wolf {
-  export rig contract CreatureRig {
+  export resource CreatureRig : rig_contract {
     handedness = right;
     ${frame}
     joint root {
@@ -16,11 +16,11 @@ model wolf {
       mirror = none;
     }
   }
-  export skeleton Wolf implements CreatureRig {
+  export skeleton Wolf : CreatureRig {
     bind root { parent_origin = (0u, 0u, 0u); ${frame} }
   }
-  export surface contract Fur {
-    chart body box { width = 16px; height = 8px; coverage = opaque; }
+  export resource Fur : surface_contract {
+    chart body { layout = box; width = 16px; height = 8px; coverage = opaque; }
     material = opaque;
   }
   export surface red_fur: Fur {
@@ -30,7 +30,7 @@ model wolf {
       background = shadow;
       background_alpha = 255;
       palette { shadow = #4a170f; body = (#4a170f, #a83a1f, #e06b32); }
-      chart body box { origin = (0px, 0px); fill = body; }
+      chart body { layout = box; origin = (0px, 0px); fill = body; }
       grain clustered { seed = 23; }
       tone voxel;
     }
@@ -51,7 +51,7 @@ model wolf {
   }
   settings { density = 16; forward = north; }
     skeleton = Wolf;
-    use Body as body { skeleton = CreatureRig; skin = red_fur; }
+    use body : Body { skeleton = CreatureRig; skin = red_fur; }
 }`;
 
 export const validAssetWorkspace = (source = VALID_ASSET_SOURCE): AuthoredAssetWorkspace =>

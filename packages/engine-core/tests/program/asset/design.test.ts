@@ -115,7 +115,7 @@ const parameter = compile(
   withDesign(design)
     .replace('export component Body {', 'export component Body { param width: unit;')
     .replace('size = (4u, 4u, 4u);', 'size = (width, 4u, 4u);')
-    .replace('use Body as body {', 'use Body as body { width = Dimensions.edge;'),
+    .replace('use body : Body {', 'use body : Body { width = Dimensions.edge;'),
 );
 assert.ok(parameter.ok, parameter.ok ? '' : JSON.stringify(parameter.diagnostics));
 if (parameter.ok && baseline.ok)
@@ -125,7 +125,7 @@ const motion = compile(
   duration: second = 1s;
   tilt: vec3<degree> = (5deg, 0deg, 0deg);
 }
-export motion idle for CreatureRig {
+export motion idle : CreatureRig {
   duration = Timing.duration; fps = 20; loop = loop; rest_relative = true;
   track root.rotation {
     key 0s = (0deg, 0deg, 0deg) linear;

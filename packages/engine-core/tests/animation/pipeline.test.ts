@@ -71,7 +71,7 @@ const workspaceConfig = makePipeWs('anim_pipe', 'creature', 'creature.ashfox');
 
 const SOURCE = `ashfox 1
 model creature {
-  rig contract Rig {
+  resource Rig : rig_contract {
     handedness = right;
     joint root { parent = none; role = root; channels = (position, rotation, scale); }
     joint pelvis { parent = root; role=hips;side=none; channels = (position, rotation, scale); }
@@ -92,7 +92,7 @@ model creature {
     anchor weapon_tip { joint = head; offset = (0u, 2u, -4u); }
   }
 
-  skeleton Skel implements Rig {
+  skeleton Skel : Rig {
     bind root { parent_origin = (0u, 0u, 0u); }
     bind pelvis { parent_origin = (0u, 8u, 0u); }
     bind torso { parent_origin = (0u, 4u, 0u); }
@@ -107,9 +107,9 @@ model creature {
     bind tail_2 { parent_origin = (0u, 0u, 4u); }
   }
 
-  surface contract Skin {
-    chart skull box { coverage = opaque; } chart body box { coverage = opaque; }
-    chart limb box { coverage = opaque; }
+  resource Skin : surface_contract {
+    chart skull { layout = box; coverage = opaque; } chart body { layout = box; coverage = opaque; }
+    chart limb { layout = box; coverage = opaque; }
     material = opaque;
   }
 
@@ -121,8 +121,8 @@ model creature {
       background = fur;
       background_alpha = 255;
       palette { ${eyePalette} fur = (#6e4219, #8b5a2b, #ab7644); }
-      ${eyeStamp} chart skull box { fill = fur; ${eyeFace(0, 1)} } chart body box { fill = fur; grain = none; }
-      chart limb box { fill = fur; grain = none; }
+      ${eyeStamp} chart skull { layout = box; fill = fur; ${eyeFace(0, 1)} } chart body { layout = box; fill = fur; grain = none; }
+      chart limb { layout = box; fill = fur; grain = none; }
     }
   }
 
@@ -153,7 +153,7 @@ model creature {
       }
     }
   }
-  motion attack for Rig {
+  motion attack : Rig {
     duration = 0.8s; fps = 30; loop = once; rest_relative = true;
     pose windup { torso.rotation = (-18deg, -20deg, 0deg); head.rotation = (6deg, 14deg, 0deg); }
     pose strike { torso.rotation = (28deg, 24deg, 0deg); head.rotation = (-10deg, -18deg, 0deg); }
@@ -163,7 +163,7 @@ model creature {
 
     wave torso.rotation.x = breath(0.8s, inhale = 0.42) * 3deg;
     ik left_leg { foot_lock = 0.0s..0.38s; }
-    secondary chain tail { stiffness = 18; damping = 0.32; gravity = 0.3; }
+    secondary tail : chain { stiffness = 18; damping = 0.32; gravity = 0.3; }
     squash pelvis { at = 0.46s; duration = 0.16s; axis = y; amount = -0.15; }
     hitstop { at = 0.45s; hold = 0.05s; shake = 0.25u; }
     recoil torso { at = 0.47s; impulse = (-10deg, 0deg, 0deg); decay = 0.18s; }
@@ -227,7 +227,7 @@ const spinWs = makePipeWs('spin_pipe', 'spinner', 'spinner.ashfox');
 
 const SPIN_SOURCE = `ashfox 1
 model spinner {
-  rig contract Rig {
+  resource Rig : rig_contract {
     handedness = right;
     joint root { parent = none; role = root; channels = (position, rotation); }
     joint rotor { parent = root; role = prop; channels = rotation; }
@@ -239,7 +239,7 @@ model spinner {
     joint decor_b { parent = root; role = prop; channels = rotation; }
     joint decor_c { parent = root; role = prop; channels = rotation; }
   }
-  skeleton Skel implements Rig {
+  skeleton Skel : Rig {
     bind root { parent_origin = (0u, 0u, 0u); }
     bind rotor { parent_origin = (0u, 8u, 0u); }
     bind turbine { parent_origin = (0u, 4u, 0u); }
@@ -250,13 +250,13 @@ model spinner {
     bind decor_b { parent_origin = (2u, 1u, 0u); }
     bind decor_c { parent_origin = (-2u, 3u, 0u); }
   }
-  surface contract Skin { chart body box { coverage = opaque; } material = opaque; }
+  resource Skin : surface_contract { chart body { layout = box; coverage = opaque; } material = opaque; }
   surface skin : Skin {
     material = opaque;
     texture atlas {
       atlas = (32px, 32px); density = 1; background = metal; background_alpha = 255;
       palette { metal = (#505660, #707884, #909aa8); }
-      chart body box { fill = metal; grain = none; }
+      chart body { layout = box; fill = metal; grain = none; }
     }
   }
   component Body {
@@ -280,7 +280,7 @@ model spinner {
       }
     }
   }
-  motion spin for Rig {
+  motion spin : Rig {
     duration = 1.0s; fps = 30; loop = loop; rest_relative = true;
     layer base {
       mode = base;

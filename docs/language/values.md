@@ -1,7 +1,16 @@
 # Values and expressions
 
-This page applies to model `model` and `module` units. Sprite, sound, and structure
-properties use their own [domain syntax](README.md#domain-syntax-summary).
+Model, sprite, VFX, sound, structure and world units share the block form
+`[export] kind [name] [: base] { key = value; … }`. Write a chart as
+`chart body { layout = box; fill = coat; }`. A reusable declaration such as
+`export resource Body : surface_contract { … }` names its type after the colon.
+
+Use `params { count = 1 + 2; }` and `design Grid { step = 2px * 3; }` for
+local constants. Reference them as `params.count` and `Grid.step`.
+A loop such as `for i in 0..params.count { … }` expands three times.
+Use `${i}` in a name to distinguish the copies. A value can be a vector
+`(1u, 2u, 3u)`, a list `[2, 3]`, or a record `{ step = Grid.step; }`.
+The receiving field determines which shapes and units are valid.
 
 ## Tokens and punctuation
 

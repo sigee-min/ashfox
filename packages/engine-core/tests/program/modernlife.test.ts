@@ -403,7 +403,10 @@ const sedanPaints = () => {
       source: f.source
         .replace('model parked_sedan', 'model ' + name)
         .replace('palette { rim =', 'palette { enamel = ramp(' + coat + ', metal); rim =')
-        .replace('chart body box { fill = coat;', 'chart body box { fill = enamel;'),
+        .replace(
+          'chart body { layout = box; fill = coat;',
+          'chart body { layout = box; fill = enamel;',
+        ),
     }));
     const result = compileDirectoryWorkspace(
       cfg.replaceAll('parked_sedan', name),

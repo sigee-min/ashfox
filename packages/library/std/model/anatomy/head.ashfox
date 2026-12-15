@@ -1,32 +1,32 @@
 ashfox 1
 module head{
-export socket contract HeadSocket{
+export resource HeadSocket : socket_contract{
 }
-export surface contract EagleHeadSurface{
-chart skull box{}
-chart beak box{}
-chart beak_tip box{}
-chart crest box{}
-chart crest_plume flat{coverage=binary;}
+export resource EagleHeadSurface : surface_contract{
+chart skull { layout = box;}
+chart beak { layout = box;}
+chart beak_tip { layout = box;}
+chart crest { layout = box;}
+chart crest_plume { layout = flat;coverage=binary;}
 material=double;
 }
-export surface contract CanineHeadSurface{
-chart skull box{}
-chart muzzle box{}
-chart nose box{}
-chart ear_base box{}
-chart ear_tip box{}
-chart ear_inner box{}
-chart cheek_tuft flat{coverage=binary;}
+export resource CanineHeadSurface : surface_contract{
+chart skull { layout = box;}
+chart muzzle { layout = box;}
+chart nose { layout = box;}
+chart ear_base { layout = box;}
+chart ear_tip { layout = box;}
+chart ear_inner { layout = box;}
+chart cheek_tuft { layout = flat;coverage=binary;}
 material=double;
 }
-export surface contract GoblinHeadSurface{
-chart skull box{}
-chart jaw box{}
-chart tusk box{}
-chart ear box{}
-chart ear_tip box{}
-chart mohawk box{}
+export resource GoblinHeadSurface : surface_contract{
+chart skull { layout = box;}
+chart jaw { layout = box;}
+chart tusk { layout = box;}
+chart ear { layout = box;}
+chart ear_tip { layout = box;}
+chart mohawk { layout = box;}
 material=double;
 }
 export component EagleHead{

@@ -42,7 +42,7 @@ structure cottage {
 `;
 
 const clip = (name: string, joint: string, swing: number): string => `
-  export motion ${name} for R {
+  export motion ${name} : R {
     duration = 0.4s; fps = 15; loop = loop; rest_relative = true;
     track ${joint}.rotation {
       key 0s = (0deg, 0deg, 0deg) linear;
@@ -53,7 +53,7 @@ const clip = (name: string, joint: string, swing: number): string => `
 
 export const KIT = `ashfox 1
 module motion {
-  export rig contract R {
+  export resource R : rig_contract {
     joint root { parent = none; role = root; channels = (rotation, position); }
     joint head { parent = root; role = head; channels = rotation; }
     joint leg { parent = root; role=upper_limb;limb=leg;side=none; channels = rotation; }
@@ -69,16 +69,16 @@ ${clip('work', 'root', 20)}
 const PARTS = ['torso', 'belt', 'arm', 'head', 'hat', 'limb', 'foot'] as const;
 
 const chart = (name: string): string =>
-  `chart ${name} box { fill = tone; roughness = 0.88; grain = soft; pattern gradient { to = deep; axis = y; space = local; soft = 0.6; } pattern ao { strength = 0.3; radius = 0.6u; } }`;
+  `chart ${name} { layout = box; fill = tone; roughness = 0.88; grain = soft; pattern gradient { to = deep; axis = y; space = local; soft = 0.6; } pattern ao { strength = 0.3; radius = 0.6u; } }`;
 
-export const actorSkeleton = `  skeleton S implements kit.R {
+export const actorSkeleton = `  skeleton S : kit.R {
     bind root { parent_origin = (0u, 8u, 0u); }
     bind head { parent_origin = (0u, 6u, 0u); }
     bind leg { parent_origin = (0u, 0u, 0u); }
   }
 `;
-export const actorParts = (tone: string) => `  surface contract C {
-${PARTS.map((part) => `    chart ${part}_map box { coverage = opaque; }`).join('\n')}
+export const actorParts = (tone: string) => `  resource C : surface_contract {
+${PARTS.map((part) => `    chart ${part}_map { layout = box; coverage = opaque; }`).join('\n')}
     material = opaque;
   }
   surface skin: C {
@@ -89,8 +89,8 @@ ${PARTS.map((part) => `    chart ${part}_map box { coverage = opaque; }`).join('
 ${PARTS.map((part) => `      ${chart(`${part}_map`)}`).join('\n')}
     }
   }
-  surface contract Visor {
-    chart visor flat { coverage = binary; }
+  resource Visor : surface_contract {
+    chart visor { layout = flat; coverage = binary; }
     material = cutout;
   }
   surface glass: Visor {
@@ -99,7 +99,7 @@ ${PARTS.map((part) => `      ${chart(`${part}_map`)}`).join('\n')}
       render_mode = emissive;
       density = 2; background = bg; background_alpha = 0;
       palette { bg = #282c34; tone = (${tone}); deep = (#353c4a, #3b4252, #414a5a); }
-      chart visor flat { mask { rect strip { x = 0px; y = 0px; width = 6px; height = 2px; } } fill = tone; pattern border { paint = deep; width = 1px; edges = top; } }
+      chart visor { layout = flat; mask { rect strip { x = 0px; y = 0px; width = 6px; height = 2px; } } fill = tone; pattern border { paint = deep; width = 1px; edges = top; } }
     }
   }
   component Body {
@@ -135,7 +135,7 @@ model npc_villager {
 ${actorSkeleton}${actorParts(tone)}
   skeleton = S;
   motions = [kit.idle, kit.walk, kit.sit, kit.work];
-  use Body as body { r = kit.R; u = skin; v = glass; }
+  use body : Body { r = kit.R; u = skin; v = glass; }
 }
 `;
 

@@ -5,7 +5,7 @@ model metal_canister {
 
   traits { tags = [sample_canister, canister]; access = [north]; activities = [pour]; contact = metal; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 5u, 0u); action = "pour"; }
-  export skeleton MetalCanisterFrame implements frame.FurnitureRig {
+  export skeleton MetalCanisterFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component MetalCanister {
@@ -22,5 +22,5 @@ model metal_canister {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = MetalCanisterFrame;
-  use MetalCanister as body { rigging = frame.FurnitureRig; skin = finishes.MetalCanisterFinish; }
+  use body : MetalCanister { rigging = frame.FurnitureRig; skin = finishes.MetalCanisterFinish; }
 }

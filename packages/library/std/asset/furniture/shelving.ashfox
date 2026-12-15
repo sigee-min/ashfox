@@ -5,7 +5,7 @@ model shelving {
 
   traits { tags = [shelving, shelves]; access = [north]; activities = [store]; contact = wood; join = run; }
   anchor use_point : std.station { at = (0u, 14u, 0u); facing = north; station_kind = "store"; }
-  export skeleton ShelvingFrame implements frame.FurnitureRig {
+  export skeleton ShelvingFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component Shelving {
@@ -26,5 +26,5 @@ model shelving {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = ShelvingFrame;
-  use Shelving as body { rigging = frame.FurnitureRig; skin = finishes.ShelvingFinish; }
+  use body : Shelving { rigging = frame.FurnitureRig; skin = finishes.ShelvingFinish; }
 }

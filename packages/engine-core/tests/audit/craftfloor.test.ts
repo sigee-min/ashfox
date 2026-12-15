@@ -97,7 +97,7 @@ const anatomySource = (o: GriffinOptions): string => {
        bind hindleg_r { parent_origin = (3u, -4u, 4u); }`;
   return `ashfox 1
 module anatomy {
-  export rig contract R {
+  export resource R : rig_contract {
     joint root { parent = none; role = root; locomotion=quadruped; channels = (rotation, scale); }
     joint torso { parent = root; role=chest; channels = (position, rotation); }
     joint head { parent = torso; role = head; channels = rotation; }
@@ -110,7 +110,7 @@ module anatomy {
     ${hindRig}
     joint tail { parent = torso; role = tail; channels = rotation; }
   }
-  export skeleton S implements R {
+  export skeleton S : R {
     bind root { parent_origin = (0u, 0u, 0u); }
     bind torso { parent_origin = (0u, 12u, 0u); }
     bind head { parent_origin = (0u, 5u, -5u); }
@@ -132,26 +132,26 @@ const hasExtra = (o: GriffinOptions): boolean =>
 const skinContract = (o: GriffinOptions): string => {
   const tailCharts = o.extraTail
     ? ''
-    : 'chart tail_a box { coverage = opaque; } chart tail_b box { coverage = opaque; }';
+    : 'chart tail_a { layout = box; coverage = opaque; } chart tail_b { layout = box; coverage = opaque; }';
   const hindCharts = o.omitHindLegs
     ? ''
-    : 'chart claw_b box { coverage = opaque; } chart thigh box { coverage = opaque; }';
-  const featherChart = o.stripLayers ? '' : 'chart feather_p flat { coverage = opaque; }';
-  const auxChart = hasExtra(o) ? 'chart aux box { coverage = opaque; }' : '';
-  return `export surface contract Skin {
-    chart coat box { coverage = opaque; }
-    chart skull box { coverage = opaque; }
-    chart chest box { coverage = opaque; }
-    chart claw box { coverage = opaque; }
+    : 'chart claw_b { layout = box; coverage = opaque; } chart thigh { layout = box; coverage = opaque; }';
+  const featherChart = o.stripLayers ? '' : 'chart feather_p { layout = flat; coverage = opaque; }';
+  const auxChart = hasExtra(o) ? 'chart aux { layout = box; coverage = opaque; }' : '';
+  return `export resource Skin : surface_contract {
+    chart coat { layout = box; coverage = opaque; }
+    chart skull { layout = box; coverage = opaque; }
+    chart chest { layout = box; coverage = opaque; }
+    chart claw { layout = box; coverage = opaque; }
     ${hindCharts}
-    chart leg box { coverage = opaque; }
+    chart leg { layout = box; coverage = opaque; }
     ${tailCharts}
-    chart wing box { coverage = opaque; }
-    chart wing_tip box { coverage = opaque; }
+    chart wing { layout = box; coverage = opaque; }
+    chart wing_tip { layout = box; coverage = opaque; }
     ${auxChart}
     ${featherChart}
-    chart eye_n flat { coverage = opaque; }
-    chart eye_b flat { coverage = opaque; }
+    chart eye_n { layout = flat; coverage = opaque; }
+    chart eye_b { layout = flat; coverage = opaque; }
     material = cutout;
   }`;
 };
@@ -163,15 +163,15 @@ const coatSource = (o: GriffinOptions): string => {
     : '(#78746a, #b8b09c, #e6dec8)';
   const tailAtlas = o.extraTail
     ? ''
-    : 'chart tail_a box { fill = gold; roughness = 0.74; grain = soft; } chart tail_b box { fill = gold; roughness = 0.74; grain = soft; }';
+    : 'chart tail_a { layout = box; fill = gold; roughness = 0.74; grain = soft; } chart tail_b { layout = box; fill = gold; roughness = 0.74; grain = soft; }';
   const hindAtlas = o.omitHindLegs
     ? ''
-    : 'chart claw_b box { fill = steel; roughness = 0.30; metallic = 0.86; grain = brushed; } chart thigh box { fill = gold; roughness = 0.74; grain = soft; }';
+    : 'chart claw_b { layout = box; fill = steel; roughness = 0.30; metallic = 0.86; grain = brushed; } chart thigh { layout = box; fill = gold; roughness = 0.74; grain = soft; }';
   const featherAtlas = o.stripLayers
     ? ''
-    : 'chart feather_p flat { fill = ivory; grain = soft; pattern border { paint = gold; width = 1px; edges = bottom; } }';
+    : 'chart feather_p { layout = flat; fill = ivory; grain = soft; pattern border { paint = gold; width = 1px; edges = bottom; } }';
   const auxAtlas = hasExtra(o)
-    ? 'chart aux box { fill = gold; roughness = 0.74; grain = soft; }'
+    ? 'chart aux { layout = box; fill = gold; roughness = 0.74; grain = soft; }'
     : '';
   return `ashfox 1
 module coat {
@@ -191,19 +191,19 @@ module coat {
       }
       stamp crest { size = (2px, 2px); rect gold { x = 0px; y = 0px; width = 2px; height = 2px; fill = gold; } }
       stamp eye_s { size = (4px, 3px); rect eye { x = 1px; y = 0px; width = 2px; height = 3px; fill = eye; } dot eye_2 { at = (0px, 1px); mirror = x; fill = eye; } }
-      chart coat box { fill = gold; roughness = 0.72; grain = soft; pattern gradient { to = dark; axis = y; space = local; soft = 0.2; } pattern ao { strength = 0.4; radius = 0.8u; } }
-      chart skull box { fill = gold; roughness = 0.72; grain = soft; pattern ao { strength = 0.35; radius = 0.6u; } }
-      chart chest box { fill = ivory; roughness = 0.78; metallic = 0.0; grain = soft; pattern border { paint = gold; width = 1px; edges = bottom; } pattern ao { strength = 0.35; radius = 0.7u; } face north { stamp crest { at = (2px, 2px); protect = true; } } }
-      chart claw box { fill = steel; roughness = 0.30; metallic = 0.86; grain = brushed; pattern border { paint = gold; width = 1px; edges = bottom; } }
+      chart coat { layout = box; fill = gold; roughness = 0.72; grain = soft; pattern gradient { to = dark; axis = y; space = local; soft = 0.2; } pattern ao { strength = 0.4; radius = 0.8u; } }
+      chart skull { layout = box; fill = gold; roughness = 0.72; grain = soft; pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart chest { layout = box; fill = ivory; roughness = 0.78; metallic = 0.0; grain = soft; pattern border { paint = gold; width = 1px; edges = bottom; } pattern ao { strength = 0.35; radius = 0.7u; } face north { stamp crest { at = (2px, 2px); protect = true; } } }
+      chart claw { layout = box; fill = steel; roughness = 0.30; metallic = 0.86; grain = brushed; pattern border { paint = gold; width = 1px; edges = bottom; } }
       ${hindAtlas}
-      chart leg box { fill = gold; roughness = 0.74; grain = soft; }
+      chart leg { layout = box; fill = gold; roughness = 0.74; grain = soft; }
       ${tailAtlas}
-      chart wing box { fill = ivory; roughness = 0.76; grain = soft; pattern border { paint = gold; width = 1px; edges = top; } pattern ao { strength = 0.35; radius = 0.6u; } }
-      chart wing_tip box { fill = ivory; roughness = 0.76; grain = soft; pattern border { paint = gold; width = 1px; edges = top; } }
+      chart wing { layout = box; fill = ivory; roughness = 0.76; grain = soft; pattern border { paint = gold; width = 1px; edges = top; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart wing_tip { layout = box; fill = ivory; roughness = 0.76; grain = soft; pattern border { paint = gold; width = 1px; edges = top; } }
       ${auxAtlas}
       ${featherAtlas}
-      chart eye_n flat { fill = ivory; stamp eye_s { at = (2px, 1px); protect = true; } }
-      chart eye_b flat { fill = gold; stamp crest { at = (2px, 1px); protect = true; } }
+      chart eye_n { layout = flat; fill = ivory; stamp eye_s { at = (2px, 1px); protect = true; } }
+      chart eye_b { layout = flat; fill = gold; stamp crest { at = (2px, 1px); protect = true; } }
       tone painterly;
     }
   }
@@ -335,7 +335,7 @@ model main {
   import "./anatomy.ashfox" as anatomy;
   import "./coat.ashfox" as coat;
   import "./shape.ashfox" as shape;
-  motion idle for anatomy.R {
+  motion idle : anatomy.R {
     duration = 2s; fps = 24; loop = loop; rest_relative = true;
     track torso.position { key 0s = (0u, 0u, 0u) smooth; key 1s = (0u, -0.4u, 0u) ease_in_out; key 2s = (0u, 0u, 0u) ease_out; }
     track head.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 1s = (-4deg, 8deg, 0deg) ease_in_out; key 2s = (0deg, 0deg, 0deg) ease_out; }
@@ -347,7 +347,7 @@ model main {
   settings { density = 16; forward = north; profile = creature; }
   skeleton = anatomy.S;
   motions = [idle];
-  use shape.Body as b { skeleton = anatomy.R; skin = coat.base; }
+  use b : shape.Body { skeleton = anatomy.R; skin = coat.base; }
 }`;
 
 const highCraftGriffinSource = (o: GriffinOptions = {}) => [

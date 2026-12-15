@@ -344,7 +344,7 @@ const compileStorefronts = (alias: string) => {
     settlement ${name} {
       at = (${x}, 0); radius = 36; center = none; infill = false; dressing = low;
       flatten { elevation = 46; }
-      buildings { ${alias} as shop { offset = (${offset}); facing = ${facing}; } }
+      buildings { use shop : ${alias} { offset = (${offset}); facing = ${facing}; } }
     }`;
   const unit = parseWorldSource(
     `ashfox 1

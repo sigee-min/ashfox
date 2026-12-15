@@ -46,7 +46,7 @@ ashfox 1
 sprite frond {
   profile = item;
   canvas = (64px, 64px);
-  export material jade { ramp { mode = auto; base = #509a44; preset = organic; } }
+  export resource jade : material { ramp { mode = auto; base = #509a44; preset = organic; } }
   capsule leaf {
     from = (32px, 54px); to = (22px, 12px); radius = 8px;
     material = jade;

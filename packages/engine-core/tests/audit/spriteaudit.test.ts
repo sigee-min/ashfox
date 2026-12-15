@@ -23,9 +23,9 @@ const compileFromSource = (source: string) => {
 // 1. High-craft 128x128 item with glass shader & clip_to passes >= 85 and produces 512x512 inspect sheet.
 const craftedItem = compileFromSource(`ashfox 1
 sprite potion {
-  export material glass { ramp { mode = auto; base = #5ea9dc; preset = gem; } }
-  export material liquid { ramp { mode = auto; base = #d9466b; preset = vivid; } }
-  export material cork { ramp { mode = auto; base = #9b6b43; preset = wood; } }
+  export resource glass : material { ramp { mode = auto; base = #5ea9dc; preset = gem; } }
+  export resource liquid : material { ramp { mode = auto; base = #d9466b; preset = vivid; } }
+  export resource cork : material { ramp { mode = auto; base = #9b6b43; preset = wood; } }
   profile = item;
   canvas = (128px, 128px);
   capsule stopper {
@@ -73,9 +73,9 @@ assert.equal(itemSheet.readUInt32BE(20), 512);
 // 2. Seamless 64x64 stone tile passes >= 85 and produces 512x512 tile inspect sheet.
 const craftedTile = compileFromSource(`ashfox 1
 sprite stone_tile {
-  export material stone { ramp { mode = auto; base = #727982; preset = stone; } }
-  export material mortar { ramp { mode = auto; base = #50565f; preset = stone; } }
-  export material moss { ramp { mode = auto; base = #5c8a47; preset = organic; } }
+  export resource stone : material { ramp { mode = auto; base = #727982; preset = stone; } }
+  export resource mortar : material { ramp { mode = auto; base = #50565f; preset = stone; } }
+  export resource moss : material { ramp { mode = auto; base = #5c8a47; preset = organic; } }
   profile = tile;
   canvas = (64px, 64px);
   fill blocks {
@@ -132,7 +132,7 @@ for (const [decoded, x, y, rgba] of [
 // 3. Flat crushed-black single square fails hard gates & quality threshold.
 const badSprite = compileFromSource(`ashfox 1
 sprite bad_box {
-  export material pitch { ramp { mode = explicit; colors = [#050505, #080808, #0c0c0c]; } }
+  export resource pitch : material { ramp { mode = explicit; colors = [#050505, #080808, #0c0c0c]; } }
   profile = item;
   canvas = (64px, 64px);
   rect box {
@@ -150,9 +150,9 @@ assert.match(formatSpriteGateFailure('bad_box', badAudit), /failed quality gate/
 // 4. ui_9slice profile with ui_9slice model passes stretch invariance gate; diagonal bevel fails stretch invariance.
 const uiPanel = compileFromSource(`ashfox 1
 sprite ui_panel {
-  export material slate { ramp { mode = auto; base = #3d4d63; preset = cool; } }
-  export material bezel { ramp { mode = auto; base = #667c99; preset = metal; } }
-  export material accent { ramp { mode = auto; base = #4ed3e8; preset = emissive; } }
+  export resource slate : material { ramp { mode = auto; base = #3d4d63; preset = cool; } }
+  export resource bezel : material { ramp { mode = auto; base = #667c99; preset = metal; } }
+  export resource accent : material { ramp { mode = auto; base = #4ed3e8; preset = emissive; } }
   profile = ui_9slice;
   canvas = (128px, 128px);
   slice = (24px, 24px, 24px, 24px);
@@ -177,7 +177,7 @@ assert.ok(uiAudit.hardGates.some((g) => g.id === 'nine_slice_stretch_invariance'
 
 const skewedUiPanel = compileFromSource(`ashfox 1
 sprite skewed_panel {
-  export material bezel { ramp { mode = auto; base = #667c99; preset = metal; } }
+  export resource bezel : material { ramp { mode = auto; base = #667c99; preset = metal; } }
   profile = ui_9slice;
   canvas = (128px, 128px);
   slice = (24px, 24px, 24px, 24px);
@@ -361,9 +361,9 @@ assert.deepEqual(
 // 5. crosshair profile with symmetric high-contrast reticle vs asymmetric failure.
 const crosshairGood = compileFromSource(`ashfox 1
 sprite reticle {
-  export material core { ramp { mode = auto; base = #e8eef5; preset = cool; } }
-  export material glow { ramp { mode = auto; base = #5ee8f5; preset = emissive; } }
-  export material rim { ramp { mode = auto; base = #3b424d; preset = metal; } }
+  export resource core : material { ramp { mode = auto; base = #e8eef5; preset = cool; } }
+  export resource glow : material { ramp { mode = auto; base = #5ee8f5; preset = emissive; } }
+  export resource rim : material { ramp { mode = auto; base = #3b424d; preset = metal; } }
   profile = crosshair;
   canvas = (128px, 128px);
   arc bracket_arc { cx = 64px; cy = 64px; radius = 42px; thickness = 6px; start_deg = 205; end_deg = 245; cap = round; material = rim; shade { form = bevel; model = metal; light = top_left; contrast = 2; axis = [(24px, 24px), (104px, 104px)]; } mirror = xy; }
@@ -378,7 +378,7 @@ assert.ok(crosshairAudit.score >= 85, `expected crosshair >= 85, got ${crosshair
 
 const crosshairBad = compileFromSource(`ashfox 1
 sprite skewed_reticle {
-  export material core { ramp { mode = auto; base = #e8eef5; preset = cool; } }
+  export resource core : material { ramp { mode = auto; base = #e8eef5; preset = cool; } }
   profile = crosshair;
   canvas = (128px, 128px);
   rect off_arm { x = 12px; y = 12px; width = 32px; height = 16px; material = core; shade { form = flat; } }
@@ -390,9 +390,9 @@ assert.ok(crosshairBadAudit.hardGates.some((g) => g.id === 'crosshair_symmetry' 
 // 6. hud_bar profile with frame + fill separation.
 const hudBarGood = compileFromSource(`ashfox 1
 sprite hp_bar {
-  export material frame { ramp { mode = auto; base = #596575; preset = metal; } }
-  export material fill_ruby { ramp { mode = auto; base = #d94158; preset = vivid; } }
-  export material trim { ramp { mode = auto; base = #e8b642; preset = warm; } }
+  export resource frame : material { ramp { mode = auto; base = #596575; preset = metal; } }
+  export resource fill_ruby : material { ramp { mode = auto; base = #d94158; preset = vivid; } }
+  export resource trim : material { ramp { mode = auto; base = #e8b642; preset = warm; } }
   profile = hud_bar;
   canvas = (128px, 128px);
   rect outer { x = 8px; y = 36px; width = 112px; height = 56px; chamfer = 8px; material = frame; shade { form = bevel; model = metal; light = top_left; contrast = 2; axis = [(8px, 36px), (120px, 92px)]; } }
@@ -407,9 +407,9 @@ assert.ok(hudAudit.score >= 85, `expected hud_bar >= 85, got ${hudAudit.score}`)
 // 7. decal profile with 8-bit soft alpha and zero border clipping.
 const decalGood = compileFromSource(`ashfox 1
 sprite scorch_decal {
-  export material soot { ramp { mode = auto; base = #59504d; preset = stone; } }
-  export material ember { ramp { mode = auto; base = #d4652f; preset = warm; } }
-  export material ash { ramp { mode = auto; base = #8a7f7a; preset = warm; } }
+  export resource soot : material { ramp { mode = auto; base = #59504d; preset = stone; } }
+  export resource ember : material { ramp { mode = auto; base = #d4652f; preset = warm; } }
+  export resource ash : material { ramp { mode = auto; base = #8a7f7a; preset = warm; } }
   profile = decal;
   canvas = (128px, 128px);
   ellipse base_scorch {
@@ -433,7 +433,7 @@ assert.ok(decalAudit.score >= 85, `expected decal >= 85, got ${decalAudit.score}
 
 const decalClipped = compileFromSource(`ashfox 1
 sprite clipped_decal {
-  export material soot { ramp { mode = auto; base = #59504d; preset = stone; } }
+  export resource soot : material { ramp { mode = auto; base = #59504d; preset = stone; } }
   profile = decal;
   canvas = (64px, 64px);
   rect full { x = 0px; y = 0px; width = 64px; height = 64px; material = soot; shade { form = flat; } }

@@ -76,10 +76,10 @@ const buildFiveDomainWorkspace = (themeSpec: string) => {
 model pillar {
   import "${themeSpec}" as theme;
   settings { density = 16; forward = north; profile = prop; }
-  rig contract R { joint root { parent = none; role = root; channels = rotation; } }
-  skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }
+  resource R : rig_contract { joint root { parent = none; role = root; channels = rotation; } }
+  skeleton S : R { bind root { parent_origin = (0u, 0u, 0u); } }
   skeleton = S;
-  surface contract SC { chart body box { coverage = opaque; } material = opaque; }
+  resource SC : surface_contract { chart body { layout = box; coverage = opaque; } material = opaque; }
   surface surf: SC {
     material opaque {
       roughness = theme.ThemePbr.stone_roughness;
@@ -91,7 +91,7 @@ model pillar {
         void = theme.ThemePalette.stone_shadow;
         stone = (theme.ThemePalette.stone_shadow, theme.ThemePalette.stone_base, theme.ThemePalette.stone_light);
       }
-      chart body box { fill = stone; }
+      chart body { layout = box; fill = stone; }
     }
   }
   component Body {
@@ -99,7 +99,7 @@ model pillar {
     bind bone root to s.root;
     geometry { bone root { cube b { origin = (-2u, 0u, -2u); size = (4u, 8u, 4u); surface = u.body; } } }
   }
-  use Body as main { s = R; u = surf; }
+  use main : Body { s = R; u = surf; }
 }`,
     },
     {
@@ -124,10 +124,10 @@ structure keep {
 sprite crest {
   import "${themeSpec}" as theme;
   profile = item; canvas = (128px, 128px);
-  material metal_coat {
+  resource metal_coat : material {
     ramp { mode = auto; base = theme.ThemePalette.metal_base; preset = metal; }
   }
-  material accent_coat {
+  resource accent_coat : material {
     ramp { mode = auto; base = theme.ThemePalette.accent; preset = gem; }
   }
   rect badge { x = 16px; y = 16px; width = 96px; height = 96px; material = metal_coat; shade { form = bevel; light = top_left; contrast = 2; axis = [(16px, 16px), (112px, 112px)]; } }
@@ -290,7 +290,7 @@ vfx deferred_vfx {
     source: `ashfox 1
 module palette_lib {
   import "std/core/theme/test_kingdom" as theme;
-  export palette NeonExported {
+  export resource NeonExported : palette {
     core = theme.ThemeVfx.core;
     mid = theme.ThemeVfx.mid;
     edge = theme.ThemeVfx.outer;

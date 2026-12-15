@@ -113,29 +113,13 @@ const collectParamsBlock = (
   }
 };
 
-const findHeaderParamStart = (tokens: readonly ProgramToken[], openIdx: number): number => {
-  if (tokens[openIdx - 1]?.value !== ')') return openIdx + 1;
-  let parenStart = openIdx - 1;
-  let pDepth = 0;
-  while (parenStart >= 0) {
-    const val = tokens[parenStart]!.value;
-    if (val === ')') pDepth += 1;
-    else if (val === '(') {
-      pDepth -= 1;
-      if (pDepth === 0) return parenStart + 1;
-    }
-    parenStart -= 1;
-  }
-  return openIdx + 1;
-};
-
 const collectComponentParams = (
   tokens: readonly ProgramToken[],
   openIdx: number,
   closeIdx: number,
   params: VirtualModuleParam[],
 ): void => {
-  let i = findHeaderParamStart(tokens, openIdx);
+  let i = openIdx + 1;
   while (i < closeIdx) {
     if (tokens[i]!.value === 'param' && tokens[i + 1]?.kind === 'identifier') {
       const name = tokens[i + 1]!.value;
@@ -181,13 +165,6 @@ const readQualifiedName = (
   return { name, nextIdx: scan };
 };
 
-const readExportKind = (tokens: readonly ProgramToken[], idx: number) => {
-  const k1 = tokens[idx + 1]?.value ?? '';
-  const twoWord =
-    (k1 === 'rig' || k1 === 'surface' || k1 === 'socket') && tokens[idx + 2]?.value === 'contract';
-  return { kind: twoWord ? `${k1} contract` : k1, nameIdx: idx + (twoWord ? 3 : 2) };
-};
-
 const parseExportDecl = (
   tokens: readonly ProgramToken[],
   idx: number,
@@ -195,11 +172,11 @@ const parseExportDecl = (
   exports: VirtualModuleExport[],
   params: VirtualModuleParam[],
 ): number => {
-  const { kind, nameIdx } = readExportKind(tokens, idx);
-  const { name, nextIdx } = readQualifiedName(tokens, nameIdx);
-  const rel = tokens[nextIdx]?.value;
-  const target =
-    rel === 'for' || rel === 'implements' || rel === ':' ? tokens[nextIdx + 1]?.value : undefined;
+  const keyword = tokens[idx + 1]?.value;
+  const { name, nextIdx } = readQualifiedName(tokens, idx + 2);
+  const base = tokens[nextIdx]?.value === ':' ? tokens[nextIdx + 1]?.value : undefined;
+  const kind = keyword === 'resource' ? base : keyword;
+  const target = keyword === 'resource' ? undefined : base;
   const stmtEnd = readStmtEnd(tokens, idx, end);
   if (kind && name) exports.push(Object.freeze({ kind, name, ...(target ? { target } : {}) }));
   const openOffset = tokens.slice(nextIdx, stmtEnd + 1).findIndex((t) => isSymbol(t, '{'));

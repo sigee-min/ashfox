@@ -40,7 +40,7 @@ const rotationAt = (motion: string, joint: string, t: number): Quat => {
 
 const pitchOf = (q: Quat): number => quatAngleDeg([0, 0, 0, 1], q);
 const motionOf = (body: string): string =>
-  `  motion m for Rig { duration = 1s; fps = 20; loop = once;\n    ${body}\n  }`;
+  `  motion m : Rig { duration = 1s; fps = 20; loop = once;\n    ${body}\n  }`;
 const codesOf = (body: string): readonly string[] =>
   diagnosticCodes(compileCreature(motionOf(body), ['m']));
 
@@ -292,7 +292,7 @@ const expectedGait: readonly MotionCue[] = [
   { kind: 'sound', time: 0.5, name: 'footstep_default', anchor: 'foot_l' },
 ];
 const cueMotion = (name: string, body: string): string => `
-  motion ${name} for Rig { duration = 1s; fps = 20; loop = once;
+  motion ${name} : Rig { duration = 1s; fps = 20; loop = once;
     track root.position { key 0s = (0u, 0u, 0u) linear; key 1s = (0u, 1u, 0u) linear; }
     ${body}
   }

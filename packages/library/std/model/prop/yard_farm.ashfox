@@ -18,18 +18,18 @@ crop_shadow:color=#325e26;
 crop_base:color=#4f8c3d;
 crop_highlight:color=#77b861;
 }
-export rig contract YardPropRig{
+export resource YardPropRig : rig_contract{
 joint root{parent=none;role=root;channels=(rotation,scale);}
 }
-export skeleton YardPropSkeleton implements YardPropRig{
+export skeleton YardPropSkeleton : YardPropRig{
 bind root{parent_origin=(0,0,0);}
 }
-export surface contract YardCrateSurface{
-chart stave box{}
-chart band box{}
+export resource YardCrateSurface : surface_contract{
+chart stave { layout = box;}
+chart band { layout = box;}
 material=opaque;
 }
-export component WoodenCrate(param at:vec3<unit> =(0,0,0),param body:unit=10u,param yaw:degree=0deg){
+export component WoodenCrate { param at:vec3<unit> =(0,0,0); param body:unit=10u; param yaw:degree=0deg;
 requires rig skeleton:YardPropRig;
 requires surface skin:YardCrateSurface;
 bind bone root to skeleton.root;
@@ -58,7 +58,7 @@ inflate=min(0u,(body - 3u)/6);pivot=at;rotation=vec3(0,yaw,0);surface=skin.band;
 }
 }
 }
-export component TimberBarrel(param at:vec3<unit> =(0,0,0),param s:number=1.0){
+export component TimberBarrel { param at:vec3<unit> =(0,0,0); param s:number=1.0;
 requires rig skeleton:YardPropRig;
 requires surface skin:YardCrateSurface;
 bind bone root to skeleton.root;
@@ -69,13 +69,13 @@ taper lid{origin=box_origin(at+vec3(0,11u*s - 1u,0),(6u,3u,6u),(0.5,0,0.5));size
 }
 }
 }
-export surface contract GrainSackSurface{
-chart body box{}
-chart tie box{}
+export resource GrainSackSurface : surface_contract{
+chart body { layout = box;}
+chart tie { layout = box;}
 material=opaque;
 }
 // Tied burlap sack placed at `at` and turned by `yaw`.
-export component GrainSack(param at:vec3<unit> =(0,0,0),param yaw:degree=0deg){
+export component GrainSack { param at:vec3<unit> =(0,0,0); param yaw:degree=0deg;
 requires rig skeleton:YardPropRig;
 requires surface skin:GrainSackSurface;
 bind bone root to skeleton.root;
@@ -86,15 +86,15 @@ cube tie{origin=at+(-1.5u,6u,-1.5u);size=(3u,2u,3u);pivot=at;rotation=vec3(0,yaw
 }
 }
 }
-export surface contract LogStackSurface{
-chart log box{}
-chart log_short box{}
-chart log_upper box{}
-chart stake box{}
+export resource LogStackSurface : surface_contract{
+chart log { layout = box;}
+chart log_short { layout = box;}
+chart log_upper { layout = box;}
+chart stake { layout = box;}
 material=opaque;
 }
 // Stack of staggered split logs with retaining end stakes.
-export component LogStack(param len:unit,param r:unit){
+export component LogStack { param len:unit; param r:unit;
 requires rig skeleton:YardPropRig;
 requires surface skin:LogStackSurface;
 bind bone root to skeleton.root;
@@ -121,10 +121,10 @@ wedge chock_s{origin=vec3(0,0,r*28/10) - vec3(1u,0,2u);size=(2u,2u,2u);slope=nor
 }
 }
 }
-export surface contract HayBaleSurface{
-chart bale box{}
-chart bale_top box{}
-chart twine box{}
+export resource HayBaleSurface : surface_contract{
+chart bale { layout = box;}
+chart bale_top { layout = box;}
+chart twine { layout = box;}
 material=opaque;
 }
 // Three twine-bound hay bales; the lower pair are staggered beneath the wider cap bale.
@@ -146,13 +146,13 @@ taper twine_tr{origin=(2.5u,4.75u,-4.5u);size=(1u,6u,9u);inflate=-0.25u;top_scal
 }
 }
 }
-export surface contract TroughSurface{
-chart leg box{}
-chart brace box{}
-chart floor box{}
-chart body box{}
-chart end box{}
-chart water box{}
+export resource TroughSurface : surface_contract{
+chart leg { layout = box;}
+chart brace { layout = box;}
+chart floor { layout = box;}
+chart body { layout = box;}
+chart end { layout = box;}
+chart water { layout = box;}
 material=opaque;
 }
 // Hollow plank water trough on two braced skids.
@@ -172,9 +172,9 @@ cube water{origin=(-10u,7.8u,-3.5u);size=(20u,1u,7u);surface=skin.water;}
 }
 }
 }
-export surface contract CoalPileSurface{
-chart mound box{}
-chart lump box{}
+export resource CoalPileSurface : surface_contract{
+chart mound { layout = box;}
+chart lump { layout = box;}
 material=opaque;
 }
 // Faceted coal heap with scattered perimeter lumps and peak chunk.
@@ -193,12 +193,12 @@ taper lump_back{origin=(-1.5u,0,-7u);size=(3u,3u,3u);top_scale=(0.45,0.45);axis=
 }
 }
 }
-export surface contract AnvilSurface{
-chart stump box{}
-chart waist box{}
-chart face box{}
-chart horn box{}
-chart bucket box{}
+export resource AnvilSurface : surface_contract{
+chart stump { layout = box;}
+chart waist { layout = box;}
+chart face { layout = box;}
+chart horn { layout = box;}
+chart bucket { layout = box;}
 material=opaque;
 }
 // Smithing anvil on an oak stump beside a quench bucket.
@@ -216,15 +216,15 @@ cylinder bucket{origin=(2.5u,0,0);radius=2.5u;radius_top=2.8u;height=5u;sides=8;
 }
 }
 }
-export surface contract FenceSpanSurface{
-chart post box{}
-chart rail box{}
-chart slat box{}
-chart brace box{}
+export resource FenceSpanSurface : surface_contract{
+chart post { layout = box;}
+chart rail { layout = box;}
+chart slat { layout = box;}
+chart brace { layout = box;}
 material=opaque;
 }
 // One 1.5m fence bay: two posts, two rails, a diagonal brace and four slats (pickets or gate boards).
-export component FenceSpan(param post_h:unit,param slat_w:unit,param slat_h:unit){
+export component FenceSpan { param post_h:unit; param slat_w:unit; param slat_h:unit;
 requires rig skeleton:YardPropRig;
 requires surface skin:FenceSpanSurface;
 bind bone root to skeleton.root;
@@ -239,11 +239,11 @@ cube brace{origin=(-0.5u,-8u,-1.5u)+vec3(0,post_h/2,0);size=(1u,16u,1u);pivot=(0
 }
 }
 }
-export surface contract DryStoneWallSurface{
-chart course box{}
-chart upper box{}
-chart cap box{}
-chart stone box{}
+export resource DryStoneWallSurface : surface_contract{
+chart course { layout = box;}
+chart upper { layout = box;}
+chart cap { layout = box;}
+chart stone { layout = box;}
 material=opaque;
 }
 // Low dry-stone wall bay: footing course, upper course, cap and proud stones.
@@ -260,13 +260,13 @@ cube stone_l{origin=(-8u,1.5u,2.2u);size=(3u,2u,1u);pivot=(-6.5u,2.5u,2.7u);rota
 }
 }
 }
-export surface contract CropBedSurface{
-chart soil box{}
-chart plant box{}
+export resource CropBedSurface : surface_contract{
+chart soil { layout = box;}
+chart plant { layout = box;}
 material=opaque;
 }
 // Square tilled bed with eight plants of any size staggered in three rows (3-2-3).
-export component CropBed(param plant_w:unit,param plant_h:unit){
+export component CropBed { param plant_w:unit; param plant_h:unit;
 requires rig skeleton:YardPropRig;
 requires surface skin:CropBedSurface;
 bind bone root to skeleton.root;
@@ -281,12 +281,12 @@ taper p_sc{origin=(0,2u,9u) - vec3(plant_w/2,0,plant_w/2);size=vec3(plant_w,plan
 }
 }
 }
-export surface contract HandCartSurface{
-chart wheel box{}
-chart axle box{}
-chart bed box{}
-chart side box{}
-chart shaft box{}
+export resource HandCartSurface : surface_contract{
+chart wheel { layout = box;}
+chart axle { layout = box;}
+chart bed { layout = box;}
+chart side { layout = box;}
+chart shaft { layout = box;}
 material=opaque;
 }
 // Two-wheeled hand cart: spoked wheels, axle, plank bed with sides and pull shafts.

@@ -87,32 +87,27 @@ const parseExport = (
 ): [StdExport, number] => {
   let i = at + 1;
   let kind = tokens[i++]!.value;
-  if (tokens[i]?.value === 'contract') kind = `${kind} ${tokens[i++]!.value}`;
+
   const name = tokens[i++]!.value;
   const requiredUnits: string[] = [];
   let forRef: StdRef | undefined;
   let implementsRef: StdRef | undefined;
-  while (tokens[i]!.value !== '{') {
-    const word = tokens[i]!.value;
-    if (word === '(') {
-      const close = matchClose(tokens, i);
-      for (let j = i + 1; j < close; j++) {
-        if (
-          tokens[j]!.value === 'param' &&
-          tokens[j + 3]?.value === 'unit' &&
-          tokens[j + 4]?.value !== '='
-        )
-          requiredUnits.push(tokens[j + 1]!.value);
-      }
-      i = close + 1;
-    } else if (word === 'for' || word === 'implements') {
-      const [ref, next] = readRef(tokens, i + 1);
-      if (word === 'for') forRef = resolveRef(spec, imports, ref);
-      else implementsRef = resolveRef(spec, imports, ref);
-      i = next;
-    } else i += 1;
+  if (tokens[i]?.value === ':') {
+    const [ref, next] = readRef(tokens, i + 1);
+    if (kind === 'resource') kind = ref;
+    else if (kind === 'motion') forRef = resolveRef(spec, imports, ref);
+    else if (kind === 'skeleton') implementsRef = resolveRef(spec, imports, ref);
+    i = next;
   }
   const close = matchClose(tokens, i);
+  for (let j = i + 1; j < close; j++) {
+    if (
+      tokens[j]!.value === 'param' &&
+      tokens[j + 3]?.value === 'unit' &&
+      tokens[j + 4]?.value !== '='
+    )
+      requiredUnits.push(tokens[j + 1]!.value);
+  }
   const decl: StdExport = {
     spec,
     kind,
@@ -211,18 +206,22 @@ export const componentProvides = (decl: StdExport, module: StdModule): [string, 
   return out;
 };
 
-/** `[name, layout, coverage]` per contract chart and the surface contract's `material`. */
+/** `[name, layout, coverage]` per contract chart and the surface_contract's `material`. */
 export const surfaceCharts = (decl: StdExport) => {
   const charts: [string, string, string][] = [];
   let material = 'opaque';
   const body = decl.body;
   for (let i = 0; i < body.length; i += 1) {
     const tok = body[i]!.value;
-    if (tok === 'chart' && body[i + 3]?.value === '{') {
-      const close = matchClose(body, i + 3);
-      const inner = body.slice(i + 4, close).map((t) => t.value);
+    if (tok === 'chart' && body[i + 2]?.value === '{') {
+      const close = matchClose(body, i + 2);
+      const inner = body.slice(i + 3, close).map((t) => t.value);
       const at = inner.indexOf('coverage');
-      charts.push([body[i + 1]!.value, body[i + 2]!.value, at >= 0 ? inner[at + 2]! : 'opaque']);
+      charts.push([
+        body[i + 1]!.value,
+        inner[inner.indexOf('layout') + 2]!,
+        at >= 0 ? inner[at + 2]! : 'opaque',
+      ]);
       i = close;
     } else if (tok === 'material' && body[i + 1]?.value === '=') material = body[i + 2]!.value;
   }

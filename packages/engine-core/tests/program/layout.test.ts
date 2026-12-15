@@ -19,7 +19,7 @@ import {
 const spriteSource = (id: string, importSpec = ''): string => `ashfox 1
 sprite ${id} {
   ${importSpec ? `import "${importSpec}" as shared;` : ''}
-  ${importSpec ? '' : 'export material c { ramp { mode = explicit; colors = [#333333, #777777, #cccccc]; } }'}
+  ${importSpec ? '' : 'export resource c : material { ramp { mode = explicit; colors = [#333333, #777777, #cccccc]; } }'}
   profile = item;
   canvas = (128px, 128px);
   ${
@@ -31,8 +31,8 @@ sprite ${id} {
 
 const sharedSpriteModule = `ashfox 1
 module shared {
-  export mask m { width = 64px; height = 64px; rect r { x = 4px; y = 4px; width = 56px; height = 56px; radius = 6px; } }
-  export material g { ramp { mode = explicit; colors = [#333333, #777777, #cccccc]; } }
+  export resource m : mask { width = 64px; height = 64px; rect r { x = 4px; y = 4px; width = 56px; height = 56px; radius = 6px; } }
+  export resource g : material { ramp { mode = explicit; colors = [#333333, #777777, #cccccc]; } }
 }`;
 
 const workspace = (
