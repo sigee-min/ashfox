@@ -27,6 +27,31 @@ assert.deepEqual(dust!.shapeParams, { size: [4, 1, 6] });
 assert.equal(dust!.vortex?.radialPull, 2);
 assert.deepEqual(halo!.shapeParams, { radius: 5, innerRadius: 3 });
 
+for (const field of ['time = 0s..0.4s;', 'count = 12;']) {
+  const source = base.replace(field, 'at = 0s..400ms;');
+  assert.throws(
+    () => parseVfxSource(source, 'keys_fx.ashfox'),
+    (error: unknown) => {
+      assert.ok(error instanceof VfxInputError);
+      assert.equal(error.diagnostics.length, 1);
+      const fix = error.diagnostics[0]!.fix;
+      assert.ok(fix);
+      const { start, end } = fix.span;
+      assert.equal(source.slice(start.offset, end.offset), 'at');
+      assert.equal(fix.replacement, 'time');
+      const repaired = source.slice(0, start.offset) + fix.replacement + source.slice(end.offset);
+      assert.ok(parseVfxSource(repaired, 'keys_fx.ashfox').recipe);
+      return true;
+    },
+  );
+}
+for (const fields of ['time = 0s..0.4s; at = 0s..0.4s;', 'at = 1u..2u;']) {
+  assert.throws(
+    () => parseVfxSource(base.replace('time = 0s..0.4s;', fields), 'keys_fx.ashfox'),
+    (error: unknown) => error instanceof VfxInputError && error.diagnostics.every((d) => !d.fix),
+  );
+}
+
 const rejects = (from: string, to: string, actual: string): void => {
   assert.ok(base.includes(from), `fixture contains ${from}`);
   assert.throws(
