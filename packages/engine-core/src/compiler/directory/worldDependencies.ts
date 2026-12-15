@@ -1,5 +1,5 @@
 import type { WorldSourceUnit } from '../../project/world';
-import { lexProgramSource } from '../../project/program/syntax/lex';
+import { programTopKind } from '../../project/program/syntax/lex';
 import { parseStructureSource } from '../../project/structure';
 import type { StructureSourceUnit } from '../../project/structure/contract';
 import { failWorldImport } from '../../project/world/parseSpec';
@@ -55,7 +55,7 @@ export const collectStructureDependencies = (
       if (depSource === undefined) {
         return failWorldImport(owner, imp.pathSpan, 'structure dependency', imp.path);
       }
-      if (lexProgramSource(depSource).tokens[2]?.value === 'model') {
+      if (programTopKind(depSource) === 'model') {
         const key = qualifyCustomAssetKey(owner, imp.alias);
         const { model, profile } = sources.resolveModel(depPath);
         customModels[key] = model;

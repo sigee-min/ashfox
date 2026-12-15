@@ -6,7 +6,7 @@ import { compareText } from '@ashfox/internal-contracts';
 import { canonicalJsonString } from '../../canonicalJson';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import { readDirectoryWorkspace } from '../../project/directory/read';
-import { lexProgramSource } from '../../project/program/syntax/lex';
+import { programTopKind } from '../../project/program/syntax/lex';
 import { SPRITE_POLICY } from '../../project/sprite/contract';
 import {
   ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
@@ -93,7 +93,7 @@ export const entryTopKind = (
   cache?: DirectoryWorkspaceCache,
 ): string | undefined => {
   if (cache?.topKinds.has(filePath)) return cache.topKinds.get(filePath);
-  const kind = lexProgramSource(filesByPath.get(filePath)!.source).tokens[2]?.value;
+  const kind = programTopKind(filesByPath.get(filePath)!.source);
   cache?.topKinds.set(filePath, kind);
   return kind;
 };

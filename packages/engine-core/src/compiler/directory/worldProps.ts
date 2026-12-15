@@ -3,7 +3,7 @@ import { isStdAssetPath } from '../../project/stdlib/resolve';
 import type { CompiledModel } from '../../model/compiled';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import { joinPackagePath } from '../../project/directory/closure';
-import { lexProgramSource } from '../../project/program/syntax/lex';
+import { programTopKind } from '../../project/program/syntax/lex';
 import { SourceFailureError } from '../../project/source/failure';
 import { failWorldImport } from '../../project/world/parseSpec';
 import type { WorldProduct } from '../world';
@@ -28,7 +28,7 @@ const indexPropSource = (
   cache?: DirectoryWorkspaceCache,
 ): string | undefined => {
   const file = filesByPath.get(path);
-  if (!file || lexProgramSource(file.source).tokens[2]?.value !== 'model') return undefined;
+  if (!file || programTopKind(file.source) !== 'model') return undefined;
   const meta = inspectCachedSource(file.source, path, cache);
   const assets = [meta.id, ...(meta.variantIds ?? [])];
   for (const asset of assets) {

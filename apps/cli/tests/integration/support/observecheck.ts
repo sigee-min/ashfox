@@ -30,7 +30,11 @@ export const commandOutput = async (
       signal: new AbortController().signal,
     }).catch((error) => handleCliFailure(command, args, error));
     assert.equal(out.mock.callCount(), 1);
-    return { status: process.exitCode, stdout: String(out.mock.calls[0]!.arguments[0]) };
+    return {
+      status: process.exitCode,
+      stdout: String(out.mock.calls[0]!.arguments[0]),
+      stderr: err.mock.calls.map((call) => String(call.arguments[0])).join(''),
+    };
   } finally {
     err.mock.restore();
     out.mock.restore();
