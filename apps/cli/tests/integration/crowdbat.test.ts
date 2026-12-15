@@ -1,21 +1,13 @@
+import { commandOutput } from './support/observecheck';
 import { BEDROCK_ACTOR_SOURCE } from '../../../../packages/asset-build/tests/integration/support/actor';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { unzipSync } from 'fflate';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
-const CLI = path.join(REPO_ROOT, 'apps/cli/dist/ashfox.cjs');
-
-const runCli = (...args: string[]) =>
-  spawnSync(process.execPath, [CLI, ...args], {
-    encoding: 'utf8',
-    timeout: 120000,
-    maxBuffer: 32 * 1024 * 1024,
-  });
 
 const makeWorkspaceConfig = (): string =>
   JSON.stringify(
@@ -85,7 +77,7 @@ const makeWorkspaceConfig = (): string =>
     2,
   );
 
-const main = (): void => {
+const main = async (): Promise<void> => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-crowdbat-'));
   try {
     const wsDir = path.join(temp, 'ws');
@@ -103,7 +95,7 @@ const main = (): void => {
     const wsPath = path.join(wsDir, '.ashfoxworkspace');
     fs.writeFileSync(wsPath, makeWorkspaceConfig());
 
-    const buildA = runCli('build', wsPath, '--json');
+    const buildA = await commandOutput(['build', wsPath, '--json']);
     assert.equal(buildA.status, 0, buildA.stdout + buildA.stderr);
     const parsedA = JSON.parse(buildA.stdout) as {
       ok: boolean;
@@ -195,7 +187,7 @@ const main = (): void => {
       recursive: true,
       filter: (p) => !p.split(path.sep).includes('dist'),
     });
-    const buildB = runCli('build', path.join(coldDir, '.ashfoxworkspace'), '--json');
+    const buildB = await commandOutput(['build', path.join(coldDir, '.ashfoxworkspace'), '--json']);
     assert.equal(buildB.status, 0, buildB.stdout + buildB.stderr);
     const parsedB = JSON.parse(buildB.stdout) as { result: { bundleHash: string } };
     assert.equal(parsedB.result.bundleHash, parsedA.result.bundleHash);
@@ -204,4 +196,4 @@ const main = (): void => {
   }
 };
 
-main();
+void main();

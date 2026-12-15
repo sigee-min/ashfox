@@ -1,10 +1,11 @@
 'use strict';
+
 import { commandOutput } from './support/observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import childProcess, { ChildProcess, spawnSync } from 'node:child_process';
+import childProcess, { ChildProcess } from 'node:child_process';
 import { PassThrough } from 'node:stream';
 import { mock } from 'node:test';
 import { Worker } from 'node:worker_threads';
@@ -14,18 +15,11 @@ import type { SoundSource } from '../../../../packages/audio-core/src/contract';
 import { readSource } from '../../../../packages/audio-core/src/readSource';
 import { readCanvasDims } from '../../../../packages/engine-core/src/project/sprite/readLayer';
 import { ChromeRenderer } from '../../src/observe/chrome';
-const cli = path.join(__dirname, '../../dist/ashfox.cjs');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-onboarding-'));
-const run = (...args: string[]) =>
-  spawnSync(process.execPath, [cli, ...args], {
-    cwd: temp,
-    encoding: 'utf8',
-    timeout: 120000,
-    env: {
-      ...process.env,
-      ASHFOX_CHROME_PATH: path.join(temp, 'missing-chrome'),
-    },
-  });
+const options = {
+  cwd: temp,
+  env: { ...process.env, ASHFOX_CHROME_PATH: path.join(temp, 'missing-chrome') },
+};
 const verifySoundSources = (reported: readonly string[]): void => {
   const fixtures = {
     noise: { color: 'pink' },
@@ -67,22 +61,20 @@ interface RenderLimits {
   readonly mediaBytes: number;
 }
 
-const verifyStdinBudget = (limit: number): void => {
+const verifyStdinBudget = async (limit: number): Promise<void> => {
   assert.equal(limit, 16 * 1024 * 1024);
   // Invalid JSON at the exact byte limit must reach the JSON reader, one extra
   // byte must fail in the bounded stdin reader before attempting to parse it.
   const input = Buffer.alloc(limit + 1, 0x20);
-  const check = (length: number) =>
-    spawnSync(process.execPath, [cli, 'check', '--input-json', '--json'], {
+  const check = async (length: number) =>
+    await commandOutput(['check', '--input-json', '--json'], {
       cwd: temp,
-      encoding: 'utf8',
-      input: input.subarray(0, length),
-      timeout: 120000,
+      stdin: input.subarray(0, length),
     });
-  const atLimit = check(limit);
+  const atLimit = await check(limit);
   assert.equal(atLimit.status, 2, atLimit.stderr);
   assert.equal(JSON.parse(atLimit.stdout).diagnostics[0].code, 'observe.arguments');
-  const overLimit = check(limit + 1);
+  const overLimit = await check(limit + 1);
   assert.equal(overLimit.status, 2, overLimit.stderr);
   assert.equal(JSON.parse(overLimit.stdout).diagnostics[0].code, 'observe.budget');
 };
@@ -176,39 +168,53 @@ const verifyRenderLimits = async (render: { version: number; limits: RenderLimit
     'mediaBytes',
   ]);
   assert.equal(render.limits.mediaBytes, 32 * 1024 * 1024);
-  verifyStdinBudget(render.limits.stdinBytes);
+  await verifyStdinBudget(render.limits.stdinBytes);
   await verifyWorkerJobTimeout(render.limits.workerJobSeconds);
   await verifyChromeCommandTimeout(render.limits.chromeCommandSeconds);
 };
 
 const main = async (): Promise<void> => {
-  const help = run('--help');
-  for (const result of [run(), help, run('help')]) {
+  const state = () => [
+    process.cwd(),
+    process.env,
+    process.stdin,
+    process.stdout.write,
+    process.stderr.write,
+    process.exitCode,
+  ];
+  const before = state();
+  const [help, empty, named] = await Promise.all(
+    [['--help'], [], ['help']].map((args) => commandOutput(args, options)),
+  );
+  await assert.rejects(commandOutput([], { cwd: path.join(temp, 'missing') }), { code: 'ENOENT' });
+  state().forEach((value, i) => assert.equal(value, before[i]));
+  for (const result of [help, empty, named]) {
     assert.equal(result.status, 0);
     assert.match(result.stdout, /init <new-folder>/);
   }
-  const initHelp = run('init', '--help');
+  const initHelp = await commandOutput(['init', '--help'], options);
   for (const args of [[], ['init'], ['render'], ['library']]) {
-    const short = args.length
-      ? await commandOutput([...args, '-h'], '', process.env, temp)
-      : run('-h');
+    const short = await commandOutput([...args, '-h'], options);
     assert.equal(short.status, 0);
     const long = !args.length
       ? help
       : args[0] === 'init'
         ? initHelp
-        : await commandOutput([...args, '--help'], '', process.env, temp);
+        : await commandOutput([...args, '--help'], { cwd: temp });
     assert.equal(short.stdout, long.stdout);
     assert.equal(short.stderr, '');
   }
-  assert.equal(run('init', '--json', '-h').stdout, initHelp.stdout);
+  assert.equal((await commandOutput(['init', '--json', '-h'], options)).stdout, initHelp.stdout);
   assert.equal(fs.existsSync(path.join(temp, '-h')), false);
-  const search = run('library', 'search', '-h', '--json');
+  const search = await commandOutput(['library', 'search', '-h', '--json'], options);
   assert.equal(search.status, 0);
   assert.equal(JSON.parse(search.stdout).result.query, '-h');
-  assert.equal(run('--version').stdout.trim(), require('../../../../package.json').version);
-  assert.notEqual(run('--version', 'extra').status, 0);
-  const diagnosed = run('doctor', '--json');
+  assert.equal(
+    (await commandOutput(['--version'], options)).stdout.trim(),
+    require('../../../../package.json').version,
+  );
+  assert.notEqual((await commandOutput(['--version', 'extra'], options)).status, 0);
+  const diagnosed = await commandOutput(['doctor', '--json'], options);
   assert.equal(diagnosed.status, 0);
   const diagnosis = JSON.parse(String(diagnosed.stdout)).result;
   assert.equal(diagnosis.version, require('../../../../package.json').version);
@@ -233,16 +239,16 @@ const main = async (): Promise<void> => {
   verifySpriteSizes(diagnosis.sprite.sizes);
   await verifyRenderLimits(diagnosis.render);
   assert.deepEqual(fs.readdirSync(temp), []);
-  const invalid = run('init');
+  const invalid = await commandOutput(['init'], options);
   assert.equal(invalid.status, 2);
   assert.equal(invalid.stdout, '');
   assert.match(invalid.stderr, /Usage: ashfox init/);
-  const invalidJson = run('init', '--json');
+  const invalidJson = await commandOutput(['init', '--json'], options);
   assert.equal(invalidJson.status, 2);
   assert.equal(JSON.parse(String(invalidJson.stdout)).ok, false);
   assert.equal(invalidJson.stderr, '');
-  assert.notEqual(run('init', 'assets', '--bogus').status, 0);
-  assert.equal(run('init', 'assets', '--json').status, 0);
+  assert.notEqual((await commandOutput(['init', 'assets', '--bogus'], options)).status, 0);
+  assert.equal((await commandOutput(['init', 'assets', '--json'], options)).status, 0);
   assert.equal(
     fs.existsSync(path.join(temp, 'assets/package.json')),
     false,
@@ -258,13 +264,13 @@ const main = async (): Promise<void> => {
     fs.readFileSync(path.join(temp, workspace), 'utf8'),
     /format: 'ashfox-workspace',\s*version: 1,/,
   );
-  const checked = run('check', workspace, '--json');
+  const checked = await commandOutput(['check', workspace, '--json'], options);
   assert.equal(checked.status, 0, checked.stderr);
   const dialRel = 'assets/assets/sprites/wayfinder_dial.ashfox';
   const original = fs.readFileSync(path.join(temp, dialRel));
-  assert.notEqual(run('init', 'assets').status, 0);
+  assert.notEqual((await commandOutput(['init', 'assets'], options)).status, 0);
   assert.deepEqual(fs.readFileSync(path.join(temp, dialRel)), original);
-  const built = run('build', dialRel, '--json');
+  const built = await commandOutput(['build', dialRel, '--json'], options);
   assert.equal(built.status, 0, built.stderr);
   const exportsList = JSON.parse(built.stdout).result.exports as Array<{
     id: string;
@@ -291,15 +297,23 @@ const main = async (): Promise<void> => {
     });
   assert.equal(fs.readFileSync(path.join(temp, 'file'), 'utf8'), 'preserve');
   assert.deepEqual(fs.readFileSync(path.join(temp, dialRel)), original);
-  assert.equal(run('init', './-h').status, 0);
+  assert.equal((await commandOutput(['init', './-h'], options)).status, 0);
   assert.ok(fs.existsSync(path.join(temp, '-h/.ashfoxworkspace.mjs')));
-  assert.equal(run('init', '-h').status, 0);
-  const plain = run('init', 'my-game');
+  assert.equal((await commandOutput(['init', '-h'], options)).status, 0);
+  const plain = await commandOutput(['init', 'my-game'], options);
   assert.equal(plain.status, 0, plain.stderr);
   assert.match(plain.stdout, /^Build: ashfox build my-game\/\.ashfoxworkspace\.mjs --json$/m);
   assert.match(plain.stdout, /^Integration: node my-game\/assets\.mjs$/m);
-  assert.equal(run('init', 'my assets').status, 0);
-  assert.equal(run('build', 'my assets/assets/sprites/wayfinder_dial.ashfox', '--json').status, 0);
+  assert.equal((await commandOutput(['init', 'my assets'], options)).status, 0);
+  assert.equal(
+    (
+      await commandOutput(
+        ['build', 'my assets/assets/sprites/wayfinder_dial.ashfox', '--json'],
+        options,
+      )
+    ).status,
+    0,
+  );
   for (const args of [
     ['doctor', '--json', '--json'],
     ['doctor', 'extra'],

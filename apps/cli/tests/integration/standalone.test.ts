@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { mock } from 'node:test';
-import { build as rebuild } from './support/build';
+import { commandOutput } from './support/observecheck';
 import { waitForMeshoptEncoder } from '@ashfox/engine-core';
 import { readSingleSnapshot, readSnapshot, verifyCurrent } from '@ashfox/asset-build';
 import {
@@ -178,18 +178,25 @@ const verifyCachedDepthLimit = (directory: string): void => {
 };
 
 const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-standalone-'));
+const executable = path.join(__dirname, '../../dist/ashfox.cjs');
+const binary = (...args: string[]) =>
+  spawnSync(process.execPath, [executable, ...args], { encoding: 'utf8', timeout: 120000 });
 const run = (command: string, input: string) => {
-  const result = spawnSync(
-    process.execPath,
-    [path.join(__dirname, '../../dist/ashfox.cjs'), command, input, '--json'],
-    { encoding: 'utf8', timeout: 120000 },
-  );
+  const result = binary(command, input, '--json');
   assert.equal(result.signal, null, result.stderr);
-  return JSON.parse(String(result.stdout));
+  return JSON.parse(result.stdout);
+};
+const compare = async (...args: string[]) => {
+  const { status, stdout, stderr } = binary(...args);
+  const result = await commandOutput(args, { executable });
+  assert.deepEqual(
+    { status: result.status, stdout: result.stdout, stderr: result.stderr },
+    { status, stdout, stderr },
+  );
+  return result;
 };
 const verifyEntries = async (baseDir: string) => {
   await waitForMeshoptEncoder();
-  const signal = new AbortController().signal;
   const hashes = new Map<string, string>();
   for (const [file, kind] of [
     ['sprites/seed_pouch.ashfox', 'sprite'],
@@ -199,7 +206,7 @@ const verifyEntries = async (baseDir: string) => {
     const input = path.join(baseDir, file);
     const unrelated = path.join(path.dirname(input), 'unrelated.ashfox');
     fs.writeFileSync(unrelated, 'invalid unrelated file');
-    const check = run('check', input);
+    const check = JSON.parse((await compare('check', input, '--json')).stdout);
     assert.equal(check.ok, true, JSON.stringify(check));
     assert.deepEqual(
       check.result.products.map((p: { kind: string }) => p.kind),
@@ -207,7 +214,9 @@ const verifyEntries = async (baseDir: string) => {
     );
     const build = run('build', input);
     assert.equal(build.ok, true, JSON.stringify(build));
-    assert.equal((await rebuild(input, signal)).bundleHash, build.result.bundleHash);
+    const rebuilt = await commandOutput(['build', input], { executable });
+    assert.equal(rebuilt.status, 0, rebuilt.stderr);
+    assert.equal(JSON.parse(rebuilt.stdout).result.bundleHash, build.result.bundleHash);
     hashes.set(kind, build.result.bundleHash);
     const id = check.result.products[0].entry.entryName;
     assert.equal(
@@ -219,7 +228,7 @@ const verifyEntries = async (baseDir: string) => {
   }
   return hashes;
 };
-const verifyImports = (baseDir: string, lfHash: string) => {
+const verifyImports = async (baseDir: string, lfHash: string) => {
   const pouch = path.join(baseDir, 'sprites/seed_pouch.ashfox');
   const original = fs.readFileSync(pouch, 'utf8');
   const pointer = fs.readFileSync(path.join(baseDir, 'dist/seed_pouch/build/current.json'));
@@ -243,11 +252,7 @@ const verifyImports = (baseDir: string, lfHash: string) => {
       'sprite seed_pouch { import "./missing_blade.ashfox" as missing;',
     ),
   );
-  const missing = spawnSync(
-    process.execPath,
-    [path.join(__dirname, '../../dist/ashfox.cjs'), 'check', pouch, '--json'],
-    { encoding: 'utf8', timeout: 120000 },
-  );
+  const missing = await compare('check', pouch, '--json');
   assert.equal(missing.status, 1, missing.stdout);
   const missingDiag = JSON.parse(String(missing.stdout)).diagnostics[0];
   assert.equal(missingDiag.code, 'source.import', missing.stdout);
@@ -297,7 +302,7 @@ const main = async () => {
   const baseDir = path.join(temp, 'assets');
   fs.cpSync(path.join(root, 'docs/showcase/assets'), baseDir, { recursive: true });
   const hashes = await verifyEntries(baseDir);
-  verifyImports(baseDir, hashes.get('sprite')!);
+  await verifyImports(baseDir, hashes.get('sprite')!);
 };
 main()
   .finally(() => fs.rmSync(temp, { recursive: true, force: true }))

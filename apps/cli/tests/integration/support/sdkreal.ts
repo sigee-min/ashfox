@@ -1,16 +1,16 @@
 // Shared harness for the runtime SDK real-product tests: a CLI build of showcase sources into a
 // game pack, the generated three.js SDK with the real GLTFLoader, and the Unity C# field reader.
+import { commandOutput } from './observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+
 import { createRequire } from 'node:module';
 import ts from 'typescript';
 import { materializeShowcaseSlice, type EntryKey } from './showcaseslice';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../../..');
-const CLI = path.join(REPO_ROOT, 'apps/cli/dist/ashfox.cjs');
 const repoRequire = createRequire(path.join(REPO_ROOT, 'package.json'));
 // The ESM build is the instance GLTFLoader imports; the SDK must share it.
 export const THREE = repoRequire(path.join(REPO_ROOT, 'node_modules/three/build/three.module.js'));
@@ -42,12 +42,12 @@ const writeWorkspace = (wsPath: string, assets: readonly PackAsset[]): string =>
 };
 
 export const findPackDir = (wsDir: string): string => {
-  const exported = spawnSync('find', [path.join(wsDir, 'dist/game'), '-name', 'assets.json'], {
-    encoding: 'utf8',
-  });
-  const manifests = exported.stdout.trim().split('\n').filter(Boolean);
-  assert.equal(manifests.length, 1, exported.stdout);
-  return path.dirname(manifests[0]!);
+  const root = path.join(wsDir, 'dist/game');
+  const manifests = fs
+    .readdirSync(root, { recursive: true, encoding: 'utf8' })
+    .filter((file) => path.basename(file) === 'assets.json');
+  assert.equal(manifests.length, 1);
+  return path.dirname(path.join(root, manifests[0]!));
 };
 
 export const loadThreeSdk = (sdkDir: string) => {
@@ -166,11 +166,7 @@ export const withRealPack = async (
         ? pack.materialize(wsDir)
         : materializeShowcaseSlice(wsDir, pack.sources, true, pack.sourceOverrides);
     const wsPath = writeWorkspace(sourcePath, assets);
-    const build = spawnSync(process.execPath, [CLI, 'build', wsPath, '--json'], {
-      encoding: 'utf8',
-      timeout: 300000,
-      maxBuffer: 64 * 1024 * 1024,
-    });
+    const build = await commandOutput(['build', wsPath, '--json'], { timeout: 300000 });
     assert.equal(build.status, 0, build.stdout + build.stderr);
     const packDir = findPackDir(wsDir);
     const manifest = JSON.parse(fs.readFileSync(path.join(packDir, 'assets.json'), 'utf8'));

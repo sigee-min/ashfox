@@ -1,12 +1,11 @@
 'use strict';
+import { commandOutput } from './observecheck';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Receipt } from '../../../../../packages/asset-build/src/bundle/contract';
 import { verifyBundle } from '../../../../../packages/asset-build/src/node/verify';
 
-const CLI = path.join(__dirname, '../../../dist/ashfox.cjs');
 const WORLD_SOURCE = `ashfox 1
 world probe {
   terrain {
@@ -75,21 +74,17 @@ export const writeWorldWorkspace = (
   return configPath;
 };
 
-export const runCliBuild = (
+export const verifiedBuild = async (
   configPath: string,
   extraArgs: readonly string[] = [],
   extraEnv: Record<string, string | undefined> = {},
-): CliBuildResult => {
+): Promise<CliBuildResult> => {
   const env: NodeJS.ProcessEnv = { ...process.env, ASHFOX_JOBS: '1' };
   for (const [key, value] of Object.entries(extraEnv)) {
     if (value === undefined) delete env[key];
     else env[key] = value;
   }
-  const child = spawnSync(process.execPath, [CLI, 'build', configPath, '--json', ...extraArgs], {
-    encoding: 'utf8',
-    timeout: 120000,
-    env,
-  });
+  const child = await commandOutput(['build', configPath, '--json', ...extraArgs], { env });
   assert.equal(child.status, 0, child.stdout + child.stderr);
   const parsed = JSON.parse(child.stdout) as {
     readonly ok: boolean;

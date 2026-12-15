@@ -1,8 +1,8 @@
+import { commandOutput } from './support/observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { mock } from 'node:test';
 import { checkSnapshot } from '@ashfox/asset-build';
 import { prepareObservation, sealObservation } from '../../src/observe/prepare';
@@ -18,14 +18,6 @@ const validator = require('gltf-validator') as {
 };
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
-const CLI = path.join(REPO_ROOT, 'apps/cli/dist/ashfox.cjs');
-
-const runCli = (...args: string[]) =>
-  spawnSync(process.execPath, [CLI, ...args], {
-    encoding: 'utf8',
-    timeout: 120000,
-    maxBuffer: 32 * 1024 * 1024,
-  });
 
 const writeFiles = (rootDir: string, files: Record<string, string>): void => {
   for (const [rel, content] of Object.entries(files)) {
@@ -163,7 +155,7 @@ structure outpost {
 }
 `;
 
-const assertInvalidSoundHookRejected = (wsDir: string, temp: string): void => {
+const assertInvalidSoundHookRejected = async (wsDir: string, temp: string): Promise<void> => {
   const badDir = path.join(temp, 'bad_sound_hook');
   fs.cpSync(wsDir, badDir, { recursive: true });
   fs.rmSync(path.join(badDir, 'dist'), { recursive: true, force: true });
@@ -174,9 +166,9 @@ const assertInvalidSoundHookRejected = (wsDir: string, temp: string): void => {
     fs.readFileSync(badSound, 'utf8').replace('radius = 32;', 'radius = 999;'),
   );
   const badWs = path.join(badDir, '.ashfoxworkspace');
-  const coldCheck = runCli('check', badWs, '--json');
-  const warmCheck = runCli('check', badWs, '--json');
-  const buildBad = runCli('build', badWs, '--json');
+  const coldCheck = await commandOutput(['check', badWs, '--json']);
+  const warmCheck = await commandOutput(['check', badWs, '--json']);
+  const buildBad = await commandOutput(['build', badWs, '--json']);
   assert.notEqual(coldCheck.status, 0);
   assert.equal(warmCheck.status, coldCheck.status);
   assert.equal(buildBad.status, coldCheck.status);
@@ -396,7 +388,7 @@ sound slash_sfx {
 
     const wsPath = path.join(wsDir, '.ashfoxworkspace');
     await assertModelObservation(path.join(wsDir, 'assets/models/sword_actor.ashfox'));
-    const buildRes = runCli('build', wsPath, '--sdk', 'three,unity,godot', '--json');
+    const buildRes = await commandOutput(['build', wsPath, '--sdk', 'three,unity,godot', '--json']);
     assert.equal(buildRes.status, 0, buildRes.stdout + buildRes.stderr);
     const built = JSON.parse(buildRes.stdout).result;
 
@@ -456,7 +448,7 @@ sound slash_sfx {
     assert.ok(nbt.palette.some((e) => e.Name === 'minecraft:trapped_chest'));
     assert.ok(built.exports.length >= 5);
 
-    const checkBundle = runCli('check', path.join(wsDir, 'dist/build'));
+    const checkBundle = await commandOutput(['check', path.join(wsDir, 'dist/build')]);
     assert.equal(checkBundle.status, 0, checkBundle.stdout + checkBundle.stderr);
 
     // 5. Verify CLI rejects inline schema in ashfox 1 entry file.
@@ -472,12 +464,17 @@ sound slash_sfx {
           'schema InlineTag : anchor { field tag : string; }\n  anchor icon_loot',
         ),
     );
-    const badCheck = runCli('check', '--no-cache', path.join(badDir, '.ashfoxworkspace'), '--json');
+    const badCheck = await commandOutput([
+      'check',
+      '--no-cache',
+      path.join(badDir, '.ashfoxworkspace'),
+      '--json',
+    ]);
     assert.notEqual(badCheck.status, 0);
     assert.match(badCheck.stdout + badCheck.stderr, /hooks\.inline-schema-forbidden/);
 
     // 6. Verify sound entries with invalid hook schema values fail identically in check and build.
-    assertInvalidSoundHookRejected(wsDir, temp);
+    await assertInvalidSoundHookRejected(wsDir, temp);
 
     console.log('ashfox hooks CLI integration tests ok');
   } finally {

@@ -33,11 +33,15 @@ const loadStdLibraryBundle = () => {
   return entries;
 };
 
-const buildCli = () => {
-  if (process.env.ASHFOX_CLI_PREBUILT === '1' && fs.existsSync(distOutPath)) {
-    return;
-  }
-  const browser = esbuild.buildSync({
+const commandGlobals = () => ({
+  ASHFOX_VERSION: require('../../package.json').version,
+  ASHFOX_STARTER: require('../../scripts/release/project').projectFiles(repoRoot),
+  ASHFOX_DOCS: loadDocsBundle(),
+  ASHFOX_STD_LIBRARY: loadStdLibraryBundle(),
+});
+
+const observerBundle = () =>
+  esbuild.buildSync({
     entryPoints: [path.resolve(__dirname, '../../packages/render-core/src/observation/browser.ts')],
     bundle: true,
     platform: 'browser',
@@ -47,7 +51,12 @@ const buildCli = () => {
     loader: SDK_TEXT_LOADERS,
     write: false,
     minify: true,
-  });
+  }).outputFiles[0].text;
+
+const buildCli = () => {
+  if (process.env.ASHFOX_CLI_PREBUILT === '1' && fs.existsSync(distOutPath)) {
+    return;
+  }
   const devViewer = esbuild.buildSync({
     stdin: {
       contents: "import { mountDevViewer } from '@ashfox/render-core'; mountDevViewer();",
@@ -74,14 +83,11 @@ const buildCli = () => {
     format: 'cjs',
     loader: SDK_TEXT_LOADERS,
     define: {
-      ASHFOX_VERSION: JSON.stringify(require('../../package.json').version),
-      ASHFOX_STARTER: JSON.stringify(
-        require('../../scripts/release/project').projectFiles(repoRoot),
+      ...Object.fromEntries(
+        Object.entries(commandGlobals()).map(([key, value]) => [key, JSON.stringify(value)]),
       ),
-      ASHFOX_OBSERVER_BUNDLE: JSON.stringify(browser.outputFiles[0].text),
+      ASHFOX_OBSERVER_BUNDLE: JSON.stringify(observerBundle()),
       ASHFOX_DEV_VIEWER_BUNDLE: JSON.stringify(devViewer.outputFiles[0].text),
-      ASHFOX_DOCS: JSON.stringify(loadDocsBundle()),
-      ASHFOX_STD_LIBRARY: JSON.stringify(loadStdLibraryBundle()),
       ASHFOX_SDK_LIBRARY: JSON.stringify(loadEmbeddedLibraryBundle(repoRoot)),
     },
     banner: { js: '#!/usr/bin/env node' },
@@ -90,5 +96,5 @@ const buildCli = () => {
   fs.renameSync(tempOutPath, distOutPath);
 };
 
-buildCli();
-module.exports = Object.freeze({ buildCli });
+if (require.main === module) buildCli();
+module.exports = Object.freeze({ buildCli, commandGlobals, observerBundle });

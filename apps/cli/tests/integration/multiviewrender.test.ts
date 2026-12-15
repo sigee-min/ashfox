@@ -9,7 +9,7 @@ import path from 'node:path';
 import { mock } from 'node:test';
 import { type WorldGltfBundle } from '@ashfox/engine-core';
 import { prepareObservation, sealObservation } from '../../src/observe/prepare';
-import { runCliAsync } from './support/clispawn';
+import { commandOutput } from './support/observecheck';
 import { WORLD } from './support/multiviewworld';
 
 const VIEWS = ['east_wet', 'east', 'top_map', 'west'];
@@ -20,7 +20,7 @@ const assertUsage = async (
   args: readonly string[],
   message: RegExp,
 ): Promise<void> => {
-  const result = await runCliAsync('render', input, ...args);
+  const result = await commandOutput(['render', input, ...args]);
   assert.equal(result.status, 2, result.stdout + result.stderr);
   const reply = JSON.parse(result.stdout + result.stderr);
   assert.equal(reply.error.code, 'observe.arguments');
@@ -59,7 +59,7 @@ const enableTrace = (): (() => void) => {
 const traceStage = (line: string): string => line.trimEnd().replace(/^render \+\d+ms /, '');
 
 const renderTraced = async (world: string, args: readonly string[]): Promise<readonly string[]> => {
-  const result = await runCliAsync('render', world, ...args);
+  const result = await commandOutput(['render', world, ...args]);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.equal(result.stdout, '');
   return result.stderr.split('\n').map(traceStage);
@@ -275,7 +275,7 @@ const runTests = async (): Promise<void> => {
     ] as const) {
       const output = path.join(root, last);
       const restore = enableTrace();
-      const result = await runCliAsync(
+      const result = await commandOutput([
         'render',
         world,
         '--view',
@@ -287,7 +287,7 @@ const runTests = async (): Promise<void> => {
         ...flags,
         '--output',
         output,
-      ).finally(restore);
+      ]).finally(restore);
       assert.equal(result.status, 2, result.stderr);
       assert.ok(result.stderr.includes(code), result.stderr);
       assert.equal(result.stderr.match(/browser start|world chunks |rendering /g)?.length ?? 0, 0);
@@ -301,7 +301,7 @@ const runTests = async (): Promise<void> => {
     const restoreTrace = enableTrace();
     const [multiTrace, eastWetResult, topMapTrace] = await Promise.all([
       renderTraced(world, [...viewArgs, '--output', output]),
-      runCliAsync('render', world, '--view', 'east_wet', '--output', eastWetSingle),
+      commandOutput(['render', world, '--view', 'east_wet', '--output', eastWetSingle]),
       renderTraced(world, ['--view', 'top_map', '--output', topMapSingle]),
     ]).finally(restoreTrace);
     assert.equal(eastWetResult.status, 0, eastWetResult.stdout + eastWetResult.stderr);

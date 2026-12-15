@@ -1,19 +1,13 @@
 'use strict';
+import { commandOutput } from './support/observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { mock } from 'node:test';
 import type { inspectNativeSource } from '@ashfox/engine-core';
 const root = path.resolve(__dirname, '../../../..');
-const cli = path.join(root, 'apps/cli/dist/ashfox.cjs');
-const runCli = (args: string[], cwd = root, nodeArgs: string[] = []) =>
-  spawnSync(process.execPath, [...nodeArgs, cli, ...args], {
-    cwd,
-    encoding: 'utf8',
-    timeout: 60000,
-    maxBuffer: 16 * 1024 * 1024,
-  });
+const rootOptions = { cwd: root, timeout: 60000 };
 const CANONICAL_TOPICS = [
   'agent',
   'grammar',
@@ -29,14 +23,14 @@ const CANONICAL_TOPICS = [
   'hooks',
   'sdk',
 ] as const;
-const testDocsCommand = (): void => {
-  const textIndex = runCli(['docs']);
+const testDocsCommand = async (): Promise<void> => {
+  const textIndex = await commandOutput(['docs'], rootOptions);
   assert.equal(textIndex.status, 0, textIndex.stderr);
   for (const topic of CANONICAL_TOPICS) {
     assert.ok(textIndex.stdout.includes(topic), `docs index missing topic ${topic}`);
   }
 
-  const jsonIndex = runCli(['docs', '--json']);
+  const jsonIndex = await commandOutput(['docs', '--json'], rootOptions);
   assert.equal(jsonIndex.status, 0, jsonIndex.stderr);
   const indexEnvelope = JSON.parse(jsonIndex.stdout) as {
     ok: boolean;
@@ -51,11 +45,11 @@ const testDocsCommand = (): void => {
   );
 
   for (const topic of CANONICAL_TOPICS) {
-    const textTopic = runCli(['docs', topic]);
+    const textTopic = await commandOutput(['docs', topic], rootOptions);
     assert.equal(textTopic.status, 0, `docs ${topic} failed: ${textTopic.stderr}`);
     assert.ok(textTopic.stdout.trim().length > 100, `docs ${topic} unexpectedly short`);
 
-    const jsonTopic = runCli(['docs', topic, '--json']);
+    const jsonTopic = await commandOutput(['docs', topic, '--json'], rootOptions);
     assert.equal(jsonTopic.status, 0, `docs ${topic} --json failed: ${jsonTopic.stderr}`);
     const parsed = JSON.parse(jsonTopic.stdout) as {
       ok: boolean;
@@ -66,7 +60,7 @@ const testDocsCommand = (): void => {
     assert.equal(parsed.result.markdown.trim(), textTopic.stdout.trim());
   }
 
-  const badTopic = runCli(['docs', 'grammr', '--json']);
+  const badTopic = await commandOutput(['docs', 'grammr', '--json'], rootOptions);
   assert.equal(badTopic.status, 2);
   const badParsed = JSON.parse(badTopic.stdout) as {
     ok: boolean;
@@ -88,23 +82,24 @@ const testDocsCommand = (): void => {
     vfx: true,
     world: true,
   };
-  const grammar = runCli(['docs', 'grammar']).stdout;
+  const grammar = (await commandOutput(['docs', 'grammar'], rootOptions)).stdout;
   for (const kind of Object.keys(assetKinds)) {
     assert.match(grammar, new RegExp(`^\\| \`${kind} \\w+ \\{`, 'm'), `grammar lacks ${kind} unit`);
   }
   assert.ok(!/five asset kinds/.test(grammar), 'grammar must not undercount asset kinds');
 
   // Legacy alias must be rejected (no legacy aliases).
-  const legacyMotion = runCli(['docs', 'motion']);
+  const legacyMotion = await commandOutput(['docs', 'motion'], rootOptions);
   assert.equal(legacyMotion.status, 2);
   assert.match(legacyMotion.stderr, /Hint: run 'ashfox docs'/);
 };
-const testLibraryAndStandaloneStd = (temp: string): void => {
-  const nsText = runCli(['library', 'list'], temp);
+const testLibraryAndStandaloneStd = async (temp: string): Promise<void> => {
+  const options = { cwd: temp, timeout: 60000 };
+  const nsText = await commandOutput(['library', 'list'], options);
   assert.equal(nsText.status, 0, nsText.stderr);
   assert.match(nsText.stdout, /std/);
 
-  const nsJson = runCli(['library', 'list', '--json'], temp);
+  const nsJson = await commandOutput(['library', 'list', '--json'], options);
   assert.equal(nsJson.status, 0, nsJson.stderr);
   const nsParsed = JSON.parse(nsJson.stdout) as {
     ok: boolean;
@@ -115,32 +110,28 @@ const testLibraryAndStandaloneStd = (temp: string): void => {
   const stdNs = nsParsed.result.namespaces.find((n) => n.namespace === 'std');
   assert.ok(stdNs && stdNs.moduleCount > 0, 'std namespace must bundle standard library modules');
 
-  const allText = runCli(['library', 'std', 'list'], temp);
+  const allText = await commandOutput(['library', 'std', 'list'], options);
   assert.equal(allText.status, 0, allText.stderr);
   assert.match(allText.stdout, /model\/rig\/biped/);
 
-  const soundJson = runCli(['library', 'std', 'list', 'sound', '--json'], temp);
-  assert.equal(soundJson.status, 0, soundJson.stderr);
-  const soundParsed = JSON.parse(soundJson.stdout) as {
-    ok: boolean;
-    result: { modules: readonly { module: string; specifier: string }[] };
-  };
-  assert.ok(soundParsed.result.modules.length > 0);
-  assert.ok(soundParsed.result.modules.every((m) => m.module.startsWith('sound/')));
+  for (const prefix of ['sound', 'sound/foley']) {
+    const list = await commandOutput(['library', 'std', 'list', prefix, '--json'], options);
+    assert.equal(list.status, 0, list.stderr);
+    const { modules } = JSON.parse(list.stdout).result as {
+      modules: readonly { module: string }[];
+    };
+    assert.ok(modules.length > 0);
+    assert.ok(modules.every((m) => m.module.startsWith(prefix + '/')));
+  }
 
-  const foleyJson = runCli(['library', 'std', 'list', 'sound/foley', '--json'], temp);
-  assert.equal(foleyJson.status, 0, foleyJson.stderr);
-  const foleyParsed = JSON.parse(foleyJson.stdout) as {
-    result: { modules: readonly { module: string }[] };
-  };
-  assert.ok(foleyParsed.result.modules.length > 0);
-  assert.ok(foleyParsed.result.modules.every((m) => m.module.startsWith('sound/foley/')));
-
-  const showText = runCli(['library', 'std', 'show', 'model/rig/biped'], temp);
+  const showText = await commandOutput(['library', 'std', 'show', 'model/rig/biped'], options);
   assert.equal(showText.status, 0, showText.stderr);
   assert.match(showText.stdout, /^ashfox 1/m);
 
-  const showJson = runCli(['library', 'std', 'show', 'model/rig/biped', '--json'], temp);
+  const showJson = await commandOutput(
+    ['library', 'std', 'show', 'model/rig/biped', '--json'],
+    options,
+  );
   assert.equal(showJson.status, 0, showJson.stderr);
   const showParsed = JSON.parse(showJson.stdout) as {
     ok: boolean;
@@ -149,45 +140,38 @@ const testLibraryAndStandaloneStd = (temp: string): void => {
   assert.equal(showParsed.result.specifier, 'std/model/rig/biped');
   assert.equal(showParsed.result.source.trim(), showText.stdout.trim());
 
-  const badNs = runCli(['library', 'stdd', 'list', '--json'], temp);
-  assert.equal(badNs.status, 2);
-  const badNsJson = JSON.parse(badNs.stdout) as {
-    diagnostics: readonly { message: string; hint?: string }[];
-  };
-  assert.match(badNsJson.diagnostics[0]?.message ?? '', /Did you mean "std"\?/);
-  assert.equal(badNsJson.diagnostics[0]?.hint, "Hint: run 'ashfox library std list'");
-
-  const badMod = runCli(['library', 'std', 'show', 'model/rig/bped', '--json'], temp);
-  assert.equal(badMod.status, 2);
-  const badModJson = JSON.parse(badMod.stdout) as {
-    diagnostics: readonly { message: string; hint?: string }[];
-  };
-  assert.match(badModJson.diagnostics[0]?.message ?? '', /Did you mean "model\/rig\/biped"\?/);
-  assert.equal(badModJson.diagnostics[0]?.hint, "Hint: run 'ashfox library std list'");
+  for (const [args, suggestion] of [
+    [['stdd', 'list'], /Did you mean "std"\?/],
+    [['std', 'show', 'model/rig/bped'], /Did you mean "model\/rig\/biped"\?/],
+  ] as const) {
+    const bad = await commandOutput(['library', ...args, '--json'], options);
+    assert.equal(bad.status, 2);
+    const [diagnostic] = JSON.parse(bad.stdout).diagnostics;
+    assert.match(diagnostic.message, suggestion);
+    assert.equal(diagnostic.hint, "Hint: run 'ashfox library std list'");
+  }
 
   // Eject with fail-closed default and --force override.
   const ejectDir = path.join(temp, 'ejected');
   const specifier = 'std/vfx/melee/slash';
-  const firstEject = runCli(
-    ['library', 'std', 'eject', specifier, '--to', ejectDir, '--json'],
-    temp,
-  );
+  const eject = ['library', 'std', 'eject', specifier, '--to', ejectDir, '--json'];
+  const firstEject = await commandOutput(eject, options);
   assert.equal(firstEject.status, 0, firstEject.stderr);
   const ejectedPath = path.join(ejectDir, 'slash.ashfox');
   const source = fs.readFileSync(path.join(root, 'packages/library', `${specifier}.ashfox`));
   assert.deepEqual(fs.readFileSync(ejectedPath), source);
   fs.writeFileSync(ejectedPath, 'user content');
 
-  const secondEject = runCli(
+  const secondEject = await commandOutput(
     ['library', 'std', 'eject', 'vfx/melee/slash', '--to', ejectDir],
-    temp,
+    options,
   );
   assert.equal(secondEject.status, 2);
   assert.match(secondEject.stderr, /already exists/);
   assert.equal(fs.readFileSync(ejectedPath, 'utf8'), 'user content');
-  const forcedEject = runCli(
+  const forcedEject = await commandOutput(
     ['library', 'std', 'eject', `${specifier}.ashfox`, '--to', ejectDir, '--force', '--json'],
-    temp,
+    options,
   );
   assert.equal(forcedEject.status, 0, forcedEject.stderr);
   const forcedParsed = JSON.parse(forcedEject.stdout) as { result: { overwritten: boolean } };
@@ -236,27 +220,25 @@ const testLibraryAndStandaloneStd = (temp: string): void => {
     '',
   ].join('\n');
   fs.writeFileSync(standaloneFile, standaloneSource);
-  const checkStd = runCli(['check', standaloneFile], standaloneDir);
+  const checkStd = await commandOutput(['check', standaloneFile], {
+    cwd: standaloneDir,
+    timeout: 60000,
+  });
   assert.equal(checkStd.status, 0, checkStd.stdout + checkStd.stderr);
   const checkedParsed = JSON.parse(checkStd.stdout) as { ok: boolean; result: { kind: string } };
   assert.equal(checkedParsed.ok, true);
   assert.equal(checkedParsed.result.kind, 'vfx');
 
   // Stdin standalone check importing "std/..." must also succeed.
-  const stdinCheck = spawnSync(
-    process.execPath,
-    [cli, 'check', '--stdin', '--name', 'slash.ashfox'],
-    {
-      cwd: standaloneDir,
-      input: standaloneSource,
-      encoding: 'utf8',
-      timeout: 60000,
-    },
-  );
+  const stdinCheck = await commandOutput(['check', '--stdin', '--name', 'slash.ashfox'], {
+    cwd: standaloneDir,
+    stdin: standaloneSource,
+    timeout: 60000,
+  });
   assert.equal(stdinCheck.status, 0, stdinCheck.stdout + stdinCheck.stderr);
 
   // Batch CQRS catalog query: returns all std modules and resolves workspace usedBy in 1 call.
-  const catalogStandalone = runCli(['library', 'std', 'catalog', '--json'], temp);
+  const catalogStandalone = await commandOutput(['library', 'std', 'catalog', '--json'], options);
   assert.equal(catalogStandalone.status, 0, catalogStandalone.stderr);
   const catStandaloneParsed = JSON.parse(catalogStandalone.stdout) as {
     ok: boolean;
@@ -272,9 +254,9 @@ const testLibraryAndStandaloneStd = (temp: string): void => {
   assert.equal(catStandaloneParsed.result.modules.length, stdNs!.moduleCount);
   assert.ok(catStandaloneParsed.result.modules.every((m) => m.usedBy.length === 0 && m.source));
 
-  const catalogShowcase = runCli(
+  const catalogShowcase = await commandOutput(
     ['library', 'std', 'catalog', '--workspace', 'docs/showcase/.ashfoxworkspace', '--json'],
-    root,
+    rootOptions,
   );
   assert.equal(catalogShowcase.status, 0, catalogShowcase.stderr);
   const catShowcaseParsed = JSON.parse(catalogShowcase.stdout) as {
@@ -294,22 +276,23 @@ const testLibraryAndStandaloneStd = (temp: string): void => {
   // These hand-rigged models have no biped imports. The probe below covers transitive usage.
   assert.deepEqual(bipedEntry.usedBy, []);
 
-  assert.equal(
-    runCli(['library', 'std', 'list', '--workspace', 'docs/showcase/.ashfoxworkspace'], root)
-      .status,
-    2,
-  );
-  assert.equal(
-    runCli(['library', 'std', 'catalog', '--workspace', 'missing.ashfoxworkspace'], temp).status,
-    2,
-  );
+  for (const [verb, workspace, context] of [
+    ['list', 'docs/showcase/.ashfoxworkspace', rootOptions],
+    ['catalog', 'missing.ashfoxworkspace', options],
+  ] as const) {
+    const result = await commandOutput(['library', 'std', verb, '--workspace', workspace], context);
+    assert.equal(result.status, 2);
+  }
 };
 
-const runCatalog = (workspace: string, cwd: string) =>
-  runCli(['library', 'std', 'catalog', '--workspace', workspace, '--json'], cwd);
+const runCatalog = async (workspace: string, cwd: string) =>
+  await commandOutput(['library', 'std', 'catalog', '--workspace', workspace, '--json'], {
+    cwd,
+    timeout: 60000,
+  });
 
-const readCatalogUsage = (workspace: string, cwd: string) => {
-  const result = runCatalog(workspace, cwd);
+const readCatalogUsage = async (workspace: string, cwd: string) => {
+  const result = await runCatalog(workspace, cwd);
   assert.equal(result.status, 0, result.stderr || result.stdout.slice(0, 500));
   const catalog = JSON.parse(result.stdout) as {
     result: {
@@ -327,15 +310,15 @@ const readCatalogUsage = (workspace: string, cwd: string) => {
   return catalog.result.modules.map(({ specifier, usedBy }) => ({ specifier, usedBy }));
 };
 
-const assertCatalogConfigFailure = (
+const assertCatalogConfigFailure = async (
   workspace: string,
   cwd: string,
   source: string,
   expectedCode: string,
   expectedMessage: RegExp,
-): void => {
+): Promise<void> => {
   fs.writeFileSync(workspace, source);
-  const result = runCatalog(workspace, cwd);
+  const result = await runCatalog(workspace, cwd);
   assert.equal(result.status, 2, result.stderr);
   const report = JSON.parse(result.stdout) as {
     ok: boolean;
@@ -388,9 +371,9 @@ const writeCatalogOverrideFixture = (temp: string) => {
   return { overrideWsPath, configuration };
 };
 
-const testCatalogWorkspaceFormats = (temp: string): void => {
+const testCatalogWorkspaceFormats = async (temp: string): Promise<void> => {
   const { overrideWsPath, configuration } = writeCatalogOverrideFixture(temp);
-  const jsonUsage = readCatalogUsage(overrideWsPath, temp);
+  const jsonUsage = await readCatalogUsage(overrideWsPath, temp);
   const usedByNames = (spec: string) =>
     jsonUsage.find((m) => m.specifier === spec)?.usedBy.map((u) => u.entryName) ?? [];
   assert.deepEqual(usedByNames('std/model/anatomy/human_body'), ['probe']);
@@ -402,21 +385,21 @@ const testCatalogWorkspaceFormats = (temp: string): void => {
   const executablePath = overrideWsPath + '.mjs';
   fs.writeFileSync(executablePath, `export default ${configuration};\n`);
   assert.deepEqual(
-    readCatalogUsage(executablePath, temp),
+    await readCatalogUsage(executablePath, temp),
     jsonUsage.map(({ specifier, usedBy }) => ({
       specifier,
       usedBy: usedBy.map((ref) => ({ ...ref, workspace: ref.workspace + '.mjs' })),
     })),
   );
 
-  assertCatalogConfigFailure(
+  await assertCatalogConfigFailure(
     executablePath,
     temp,
     `export default { ...${configuration}, name: 42 };`,
     'workspace.config',
     /\/name/,
   );
-  assertCatalogConfigFailure(
+  await assertCatalogConfigFailure(
     executablePath,
     temp,
     'throw new Error("catalog configuration failed");',
@@ -425,7 +408,8 @@ const testCatalogWorkspaceFormats = (temp: string): void => {
   );
 };
 
-const testAtomicEject = (temp: string): void => {
+const testAtomicEject = async (temp: string): Promise<void> => {
+  const options = { cwd: temp, timeout: 60000 };
   const dir = path.join(temp, 'atomic-eject');
   const target = path.join(dir, 'bow.ashfox');
   const source = fs.readFileSync(
@@ -436,63 +420,77 @@ const testAtomicEject = (temp: string): void => {
     path.join(root, 'packages/library/std/model/motion/humanoid/bow.ashfox'),
   );
   const args = ['library', 'std', 'eject', 'model/weapon/bow', '--to', dir, '--json'];
-  const preload = path.join(temp, 'eject-injection.cjs');
-  const req = ['--require', preload];
-  const installHook = (body: string) =>
-    fs.writeFileSync(
-      preload,
-      `const fs=require('node:fs'),w=fs.writeFileSync;fs.writeFileSync=(f,d,o)=>{if(d!==${JSON.stringify(source)})return w(f,d,o);${body}};`,
-    );
-  installHook(
-    `w(f,d.slice(0,17),o);throw Object.assign(new Error('injected write failure'),{code:'ENOSPC'});`,
-  );
-  const fail = (flags: string[], expected: Buffer | null, entries: string[]) => {
-    if (expected) fs.writeFileSync(target, expected);
-    const result = runCli([...args, ...flags], temp, req);
-    assert.notEqual(result.status, 0);
-    assert.match(result.stderr + result.stdout, /injected write failure/);
-    if (expected) assert.deepEqual(fs.readFileSync(target), expected);
-    assert.deepEqual(fs.readdirSync(dir), entries);
-  };
-  fail([], null, []);
-  fail(['--force'], Buffer.from([0, 255, 1, 10]), ['bow.ashfox']);
-  fs.unlinkSync(target);
-  installHook(
-    `const r=require('node:child_process').spawnSync(process.execPath,process.argv.slice(1).map(a=>a==='model/weapon/bow'?'model/motion/humanoid/bow':a),{encoding:'utf8',timeout:60000});require('node:assert/strict').equal(r.status,0,r.stderr+r.stdout);return w(f,d,o);`,
-  );
-  const assertCollision = (stderrMatch?: RegExp) => {
-    const res = runCli(args, temp, req);
-    assert.equal(res.status, 2, res.stderr + res.stdout);
-    assert.equal(JSON.parse(res.stdout).diagnostics[0].code, 'library.eject-exists');
-    if (stderrMatch) assert.match(res.stderr, stderrMatch);
-    assert.deepEqual(fs.readFileSync(target), winner);
-  };
-  assertCollision();
-  assert.deepEqual(fs.readdirSync(dir), ['bow.ashfox']);
-  const rmHook = `const fs=require('node:fs'),rm=fs.rmSync;fs.rmSync=(p,o)=>{if(String(p).includes('.ashfox-eject-'))throw Object.assign(new Error('injected rm failure'),{code:'EACCES'});return rm(p,o);};`;
-  fs.writeFileSync(preload, rmHook);
-  assertCollision(/injected rm failure/);
-  for (const overwritten of [true, false]) {
-    if (!overwritten) fs.unlinkSync(target);
-    const res = runCli([...args, ...(overwritten ? ['--force'] : [])], temp, req);
-    assert.equal(res.status, 0, res.stderr + res.stdout);
-    assert.equal(JSON.parse(res.stdout).result.overwritten, overwritten);
-    assert.match(res.stderr, /injected rm failure/);
-    assert.equal(fs.readFileSync(target, 'utf8'), source);
+  const write = fs.writeFileSync;
+  let collide = false;
+  const fault = mock.method(fs, 'writeFileSync', (...params: Parameters<typeof write>) => {
+    const [file, data, writeOptions] = params;
+    if (data === source) {
+      if (collide) write(target, winner, { flag: 'wx' });
+      else {
+        write(file, source.slice(0, 17), writeOptions);
+        throw Object.assign(new Error('injected write failure'), { code: 'ENOSPC' });
+      }
+    }
+    write(...params);
+  });
+  try {
+    const fail = async (flags: string[], expected: Buffer | null, entries: string[]) => {
+      if (expected) fs.writeFileSync(target, expected);
+      const result = await commandOutput([...args, ...flags], options);
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr + result.stdout, /injected write failure/);
+      if (expected) assert.deepEqual(fs.readFileSync(target), expected);
+      assert.deepEqual(fs.readdirSync(dir), entries);
+    };
+    await fail([], null, []);
+    await fail(['--force'], Buffer.from([0, 255, 1, 10]), ['bow.ashfox']);
+    fs.unlinkSync(target);
+    collide = true;
+    const assertCollision = async (stderrMatch?: RegExp) => {
+      const res = await commandOutput(args, options);
+      assert.equal(res.status, 2, res.stderr + res.stdout);
+      assert.equal(JSON.parse(res.stdout).diagnostics[0].code, 'library.eject-exists');
+      if (stderrMatch) assert.match(res.stderr, stderrMatch);
+      assert.deepEqual(fs.readFileSync(target), winner);
+    };
+    await assertCollision();
+    assert.deepEqual(fs.readdirSync(dir), ['bow.ashfox']);
+    fault.mock.restore();
+    const rm = fs.rmSync;
+    const cleanup = mock.method(fs, 'rmSync', (...params: Parameters<typeof rm>) => {
+      if (String(params[0]).includes('.ashfox-eject-'))
+        throw Object.assign(new Error('injected rm failure'), { code: 'EACCES' });
+      rm(...params);
+    });
+    try {
+      await assertCollision(/injected rm failure/);
+      for (const overwritten of [true, false]) {
+        if (!overwritten) fs.unlinkSync(target);
+        const res = await commandOutput([...args, ...(overwritten ? ['--force'] : [])], options);
+        assert.equal(res.status, 0, res.stderr + res.stdout);
+        assert.equal(JSON.parse(res.stdout).result.overwritten, overwritten);
+        assert.match(res.stderr, /injected rm failure/);
+        assert.equal(fs.readFileSync(target, 'utf8'), source);
+      }
+    } finally {
+      cleanup.mock.restore();
+    }
+  } finally {
+    fault.mock.restore();
   }
 };
 
-const main = (): void => {
+const main = async (): Promise<void> => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-libdocs-'));
   try {
-    testDocsCommand();
-    testLibraryAndStandaloneStd(temp);
-    testAtomicEject(temp);
-    testCatalogWorkspaceFormats(temp);
+    await testDocsCommand();
+    await testLibraryAndStandaloneStd(temp);
+    await testAtomicEject(temp);
+    await testCatalogWorkspaceFormats(temp);
     process.stdout.write('libdocs: ashfox docs, library, and standalone std imports passed\n');
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
 };
 
-main();
+void main();

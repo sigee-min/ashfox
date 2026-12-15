@@ -1,85 +1,91 @@
+import { commandOutput } from './support/observecheck';
 import assert from 'node:assert/strict';
-import path from 'node:path';
+
 import { renderSchema } from '../../src/docs/schema';
 import { spawnSync } from 'node:child_process';
 import { describeLanguage, type LanguageDescription } from '@ashfox/engine-core';
 import { ASHFOX_UNIT_SUFFIXES } from '@ashfox/internal-contracts';
 
-const cli = path.resolve(__dirname, '../../dist/ashfox.cjs');
 const run = (args: string[], status = 0): string => {
   const result = spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 10000 });
   assert.equal(result.status, status, result.stderr);
   return result.stdout;
 };
-const schema = (...args: string[]) => run([cli, 'docs', 'schema', ...args]);
+const schema = async (args: string[], status = 0) => {
+  const result = await commandOutput(['docs', 'schema', ...args], { timeout: 10000 });
+  assert.equal(result.status, status, result.stderr);
+  return result.stdout;
+};
 const language: LanguageDescription = describeLanguage();
 const sdk = 'process.stdout.write(JSON.stringify(require("@ashfox/cli").describeLanguage()))';
 assert.equal(run(['-e', sdk]), JSON.stringify(language));
 assert.equal(run(['-e', sdk]), JSON.stringify(language));
-const index = JSON.parse(schema('--json'));
-assert.equal(index.command, 'docs');
-assert.equal(index.result.schemaVersion, 1);
-assert.deepEqual(index.result.units, language.units);
-assert.deepEqual(
-  index.result.declarations,
-  language.declarations.map(({ id, doc }) => ({ id, doc })),
-);
-assert.deepEqual(
-  Object.keys(index.result.suffixes).filter(Boolean).sort(),
-  [...ASHFOX_UNIT_SUFFIXES].sort(),
-);
-assert.deepEqual(language.units.map((u) => u.id).sort(), [
-  'model',
-  'module',
-  'sound',
-  'sprite',
-  'structure',
-  'vfx',
-  'world',
-]);
-for (const unit of language.units) {
-  const card = schema('--card', unit.id);
-  assert.ok(card.includes(unit.doc));
-  assert.ok(Buffer.byteLength(card, 'utf8') <= 12000);
-  for (const decl of language.declarations.filter((d) => d.kinds.includes(unit.id))) {
-    const section = card.split(decl.id + ' — ' + decl.doc + '\n')[1]!.split('\n\n')[0]!;
-    const shown = [...section.matchAll(/^  [^:]+: (.+)$/gmu)].flatMap((m) => m[1]!.split(', '));
-    const fields = Object.entries(decl.fields).map(([id, field]) =>
-      field.optional ? id + '?' : id,
-    );
-    assert.deepEqual(shown.sort(), fields.sort(), decl.id);
-  }
-  // Enum values and record references can also contain declaration IDs.
-  const headings = card.split('\n').filter((line) => /^[a-z][a-z0-9_]* — /u.test(line));
+void (async () => {
+  const index = JSON.parse(await schema(['--json']));
+  assert.equal(index.command, 'docs');
+  assert.equal(index.result.schemaVersion, 1);
+  assert.deepEqual(index.result.units, language.units);
   assert.deepEqual(
-    headings,
-    language.declarations
-      .filter((decl) => decl.kinds.includes(unit.id))
-      .map((decl) => `${decl.id} — ${decl.doc}`),
+    index.result.declarations,
+    language.declarations.map(({ id, doc }) => ({ id, doc })),
   );
-}
-// Keep process coverage for both ends of the registry and exercise the same renderer throughout.
-for (const decl of language.declarations) {
-  const output = renderSchema([decl.id, '--json']);
-  if (decl === language.declarations[0] || decl === language.declarations.at(-1))
-    assert.equal(schema(decl.id, '--json'), output);
-  assert.deepEqual(JSON.parse(output).result, { schemaVersion: 1, ...decl });
-  assert.ok(Object.isFrozen(decl.fields));
-}
-const layer = language.declarations.find((d) => d.id === 'ambience_layer')!;
-assert.deepEqual(layer.parents, ['ambience_preset']);
-assert.deepEqual(language.declarations.find((d) => d.id === 'ambience_preset')?.children, [
-  layer.id,
-]);
-assert.deepEqual(layer.fields.weather.default, [0, 0]);
-for (const args of [
-  [],
-  ['--card'],
-  ['--card', 'bad'],
-  ['--card', 'world', '--json'],
-  ['--json', '--json'],
-  ['constructor', '--json'],
-]) {
-  const output = run([cli, 'docs', 'schema', ...args], 2);
-  if (args.includes('--json')) assert.equal(JSON.parse(output).ok, false);
-}
+  assert.deepEqual(
+    Object.keys(index.result.suffixes).filter(Boolean).sort(),
+    [...ASHFOX_UNIT_SUFFIXES].sort(),
+  );
+  assert.deepEqual(language.units.map((u) => u.id).sort(), [
+    'model',
+    'module',
+    'sound',
+    'sprite',
+    'structure',
+    'vfx',
+    'world',
+  ]);
+  for (const unit of language.units) {
+    const card = await schema(['--card', unit.id]);
+    assert.ok(card.includes(unit.doc));
+    assert.ok(Buffer.byteLength(card, 'utf8') <= 12000);
+    for (const decl of language.declarations.filter((d) => d.kinds.includes(unit.id))) {
+      const section = card.split(decl.id + ' — ' + decl.doc + '\n')[1]!.split('\n\n')[0]!;
+      const shown = [...section.matchAll(/^  [^:]+: (.+)$/gmu)].flatMap((m) => m[1]!.split(', '));
+      const fields = Object.entries(decl.fields).map(([id, field]) =>
+        field.optional ? id + '?' : id,
+      );
+      assert.deepEqual(shown.sort(), fields.sort(), decl.id);
+    }
+    // Enum values and record references can also contain declaration IDs.
+    const headings = card.split('\n').filter((line) => /^[a-z][a-z0-9_]* — /u.test(line));
+    assert.deepEqual(
+      headings,
+      language.declarations
+        .filter((decl) => decl.kinds.includes(unit.id))
+        .map((decl) => `${decl.id} — ${decl.doc}`),
+    );
+  }
+  // Keep process coverage for both ends of the registry and exercise the same renderer throughout.
+  for (const decl of language.declarations) {
+    const output = renderSchema([decl.id, '--json']);
+    if (decl === language.declarations[0] || decl === language.declarations.at(-1))
+      assert.equal(await schema([decl.id, '--json']), output);
+    assert.deepEqual(JSON.parse(output).result, { schemaVersion: 1, ...decl });
+    assert.ok(Object.isFrozen(decl.fields));
+  }
+  const layer = language.declarations.find((d) => d.id === 'ambience_layer')!;
+  assert.deepEqual(layer.parents, ['ambience_preset']);
+  assert.deepEqual(language.declarations.find((d) => d.id === 'ambience_preset')?.children, [
+    layer.id,
+  ]);
+  assert.deepEqual(layer.fields.weather.default, [0, 0]);
+  for (const args of [
+    [],
+    ['--card'],
+    ['--card', 'bad'],
+    ['--card', 'world', '--json'],
+    ['--json', '--json'],
+    ['constructor', '--json'],
+  ]) {
+    const output = await schema(args, 2);
+    if (args.includes('--json')) assert.equal(JSON.parse(output).ok, false);
+  }
+})();

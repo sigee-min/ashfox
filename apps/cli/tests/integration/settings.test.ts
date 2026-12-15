@@ -1,9 +1,9 @@
 'use strict';
+import { commandOutput, worker } from './support/observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { mock } from 'node:test';
 import { BuildFailure, readSnapshot, type Snapshot } from '@ashfox/asset-build';
 import {
@@ -17,15 +17,7 @@ import { runBuildCommand } from '../../src/commands/build';
 import { parseCliSettings, parseEnvSettings } from '../../src/settings/env';
 
 const root = path.resolve(__dirname, '../../../..');
-const cli = path.join(__dirname, '../../dist/ashfox.cjs');
 const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-settings-cli-'));
-
-const runCli = (args: readonly string[], extraEnv: Record<string, string> = {}) =>
-  spawnSync(process.execPath, [cli, ...args], {
-    encoding: 'utf8',
-    timeout: 120000,
-    env: { ...process.env, ...extraEnv },
-  });
 
 const assertSettingsFailure = (fn: () => unknown, pattern: RegExp): void => {
   assert.throws(
@@ -116,7 +108,7 @@ const verifySinglePass = async (snapshot: Snapshot): Promise<void> => {
     await assert.rejects(
       runBuildCommand(
         ['build', snapshot.input, '--set', 'audit.maxTileNoiseRate=0.55'],
-        cli,
+        worker,
         new AbortController().signal,
       ),
       (error) => error === stop,
@@ -130,7 +122,7 @@ const verifySinglePass = async (snapshot: Snapshot): Promise<void> => {
   }
 };
 
-const verifyWorkspaceOverlap = (noisyTile: string, sprite: string): Snapshot => {
+const verifyWorkspaceOverlap = async (noisyTile: string, sprite: string): Promise<Snapshot> => {
   const workspace = path.join(temp, 'overlap');
   const assets = path.join(workspace, 'assets/sprites');
   fs.mkdirSync(assets, { recursive: true });
@@ -171,7 +163,9 @@ const verifyWorkspaceOverlap = (noisyTile: string, sprite: string): Snapshot => 
   );
   const args = ['build', config, '--json'];
   const cache = path.join(workspace, '.ashfox-cache');
-  const baseline = runCli(args, { ASHFOX_NO_CACHE: '0' });
+  const baseline = await commandOutput(args, {
+    env: { ...process.env, ASHFOX_NO_CACHE: '0' },
+  });
   assert.equal(baseline.status, 0, baseline.stdout + baseline.stderr);
   const expected = JSON.parse(baseline.stdout).result;
   const cacheFiles = fs.readdirSync(cache).sort();
@@ -179,24 +173,31 @@ const verifyWorkspaceOverlap = (noisyTile: string, sprite: string): Snapshot => 
   assert.ok(binaryFiles.length >= 2);
   const cacheInodes = () => binaryFiles.map((file) => fs.statSync(path.join(cache, file)).ino);
   const initialInodes = cacheInodes();
-  const flagsWin = runCli([...args, '--set', 'audit.maxTileNoiseRate=0.55'], {
-    ASHFOX_AUDIT_MAX_TILE_NOISE_RATE: '0',
-    ASHFOX_NO_CACHE: '0',
+  const flagsWin = await commandOutput([...args, '--set', 'audit.maxTileNoiseRate=0.55'], {
+    env: {
+      ...process.env,
+      ASHFOX_AUDIT_MAX_TILE_NOISE_RATE: '0',
+      ASHFOX_NO_CACHE: '0',
+    },
   });
   assert.equal(flagsWin.status, 0, flagsWin.stdout + flagsWin.stderr);
   assert.deepEqual(JSON.parse(flagsWin.stdout).result, expected);
   assert.deepEqual(fs.readdirSync(cache).sort(), cacheFiles);
   assert.deepEqual(cacheInodes(), initialInodes);
-  const cold = runCli([...args, '--no-cache'], { ASHFOX_WATER_CLARITY: '0.4' });
+  const cold = await commandOutput([...args, '--no-cache'], {
+    env: { ...process.env, ASHFOX_WATER_CLARITY: '0.4' },
+  });
   assert.equal(cold.status, 0, cold.stdout + cold.stderr);
   assert.deepEqual(JSON.parse(cold.stdout).result, expected);
-  const envWins = runCli(args, { ASHFOX_AUDIT_MAX_TILE_NOISE_RATE: '0' });
+  const envWins = await commandOutput(args, {
+    env: { ...process.env, ASHFOX_AUDIT_MAX_TILE_NOISE_RATE: '0' },
+  });
   assert.equal(envWins.status, 3, envWins.stdout + envWins.stderr);
   assert.equal(JSON.parse(envWins.stdout).diagnostics[0].code, 'quality.gate');
   return readSnapshot(config);
 };
 
-const verifyIntegration = (): Snapshot => {
+const verifyIntegration = async (): Promise<Snapshot> => {
   // 1. Env parsing covers all mapped prefixes and ignores unrelated ASHFOX_* variables.
   const parsedEnv = parseEnvSettings({
     ASHFOX_BLOCKS_TILE_PX: '64',
@@ -346,7 +347,7 @@ const verifyIntegration = (): Snapshot => {
   assert.notEqual(fpDefault, fpAo);
   assert.notEqual(fpFlora, fpAo);
 
-  // 6. CLI `check` & `build` integration tests against compiled dist/ashfox.cjs.
+  // 6. CLI `check` & `build` integration tests.
   const project = path.join(temp, 'project');
   fs.mkdirSync(path.join(project, 'assets/sprites'), { recursive: true });
   fs.copyFileSync(
@@ -355,22 +356,27 @@ const verifyIntegration = (): Snapshot => {
   );
   const sprite = path.join(project, 'assets/sprites/seed_pouch.ashfox');
 
-  const checkOk = runCli(['check', sprite, '--json'], {
-    ASHFOX_BLOCKS_TILE_PX: '64',
-    ASHFOX_TEST_SHARD: '1/2',
-    ASHFOX_TEST_JOBS: '1',
+  const checkOk = await commandOutput(['check', sprite, '--json'], {
+    env: {
+      ...process.env,
+      ASHFOX_BLOCKS_TILE_PX: '64',
+      ASHFOX_TEST_SHARD: '1/2',
+      ASHFOX_TEST_JOBS: '1',
+    },
   });
   assert.equal(checkOk.status, 0, checkOk.stdout + checkOk.stderr);
 
-  const checkBadVal = runCli(['check', sprite, '--json'], { ASHFOX_BLOCKS_TILE_PX: '24' });
-  assert.equal(checkBadVal.status, 2);
-  assert.equal(JSON.parse(checkBadVal.stdout).diagnostics[0].code, 'cli.settings');
+  for (const verb of ['check', 'build']) {
+    for (const invalid of [{ ASHFOX_BLOCKS_TILE_PX: '24' }, { ASHFOX_WATER_BOGUS: '1' }]) {
+      const bad = await commandOutput([verb, sprite, '--json'], {
+        env: { ...process.env, ...invalid },
+      });
+      assert.equal(bad.status, 2);
+      assert.equal(JSON.parse(bad.stdout).diagnostics[0].code, 'cli.settings');
+    }
+  }
 
-  const checkBadKey = runCli(['check', sprite, '--json'], { ASHFOX_WATER_BOGUS: '1' });
-  assert.equal(checkBadKey.status, 2);
-  assert.equal(JSON.parse(checkBadKey.stdout).diagnostics[0].code, 'cli.settings');
-
-  const buildOk = runCli(
+  const buildOk = await commandOutput(
     [
       'build',
       sprite,
@@ -382,32 +388,42 @@ const verifyIntegration = (): Snapshot => {
       '--set',
       'world.village.prop_density=2',
     ],
-    { ASHFOX_BLOCKS_TILE_PX: '128' },
+    { env: { ...process.env, ASHFOX_BLOCKS_TILE_PX: '128' } },
   );
   assert.equal(buildOk.status, 0, buildOk.stdout + buildOk.stderr);
   assert.equal(JSON.parse(buildOk.stdout).ok, true);
 
-  const buildBadEnv = runCli(['build', sprite, '--json'], { ASHFOX_BLOCKS_TILE_PX: '24' });
-  assert.equal(buildBadEnv.status, 2);
-  assert.equal(JSON.parse(buildBadEnv.stdout).diagnostics[0].code, 'cli.settings');
-
-  const buildBadEnvKey = runCli(['build', sprite, '--json'], { ASHFOX_WATER_BOGUS: '1' });
-  assert.equal(buildBadEnvKey.status, 2);
-  assert.equal(JSON.parse(buildBadEnvKey.stdout).diagnostics[0].code, 'cli.settings');
-
-  const buildBadSet = runCli(['build', sprite, '--json', '--set', 'blocks.maxColors=99']);
+  const buildBadSet = await commandOutput([
+    'build',
+    sprite,
+    '--json',
+    '--set',
+    'blocks.maxColors=99',
+  ]);
   assert.equal(buildBadSet.status, 2);
   assert.equal(JSON.parse(buildBadSet.stdout).diagnostics[0].code, 'cli.settings');
 
   const unreadable = path.join(temp, 'missing', '.ashfoxworkspace');
-  const invalidEnvFirst = runCli(['build', unreadable, '--json', '--set', 'blocks.maxColors=99'], {
-    ASHFOX_BLOCKS_TILE_PX: '24',
-  });
+  const invalidEnvFirst = await commandOutput(
+    ['build', unreadable, '--json', '--set', 'blocks.maxColors=99'],
+    {
+      env: {
+        ...process.env,
+        ASHFOX_BLOCKS_TILE_PX: '24',
+      },
+    },
+  );
   assert.equal(invalidEnvFirst.status, 2);
   const [envDiagnostic] = JSON.parse(invalidEnvFirst.stdout).diagnostics;
   assert.equal(envDiagnostic.code, 'cli.settings');
   assert.match(envDiagnostic.message, /env.*\/blocks\/tilePx/);
-  const invalidSetFirst = runCli(['build', unreadable, '--json', '--set', 'blocks.maxColors=99']);
+  const invalidSetFirst = await commandOutput([
+    'build',
+    unreadable,
+    '--json',
+    '--set',
+    'blocks.maxColors=99',
+  ]);
   assert.equal(invalidSetFirst.status, 2);
   const [setDiagnostic] = JSON.parse(invalidSetFirst.stdout).diagnostics;
   assert.equal(setDiagnostic.code, 'cli.settings');
@@ -420,7 +436,7 @@ const verifyIntegration = (): Snapshot => {
     [leaf, branch, 'world.village'],
     ['blocks.maxColors=99', 'blocks.maxColors=8', '/blocks/maxColors'],
   ] as const) {
-    const result = runCli([
+    const result = await commandOutput([
       'build',
       path.join(temp, 'missing.ashfox'),
       '--json',
@@ -435,7 +451,7 @@ const verifyIntegration = (): Snapshot => {
     assert.ok(diagnostic.message.includes(offendingKey), diagnostic.message);
   }
 
-  const buildMissingSet = runCli(['build', sprite, '--json', '--set']);
+  const buildMissingSet = await commandOutput(['build', sprite, '--json', '--set']);
   assert.equal(buildMissingSet.status, 2);
   assert.equal(JSON.parse(buildMissingSet.stdout).diagnostics[0].code, 'cli.arguments');
 
@@ -463,9 +479,9 @@ sprite noisy_tile {
 }
 `,
   );
-  const noisyDefaultFail = runCli(['build', noisyTile, '--json']);
+  const noisyDefaultFail = await commandOutput(['build', noisyTile, '--json']);
   assert.notEqual(noisyDefaultFail.status, 0);
-  const noisyAllowed = runCli([
+  const noisyAllowed = await commandOutput([
     'build',
     noisyTile,
     '--json',
@@ -480,7 +496,7 @@ sprite noisy_tile {
 const main = async (): Promise<void> => {
   try {
     verifyDocumentedSettings();
-    await verifySinglePass(verifyIntegration());
+    await verifySinglePass(await verifyIntegration());
     console.log('CLI settings integration tests ok');
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });

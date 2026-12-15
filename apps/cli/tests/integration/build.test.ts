@@ -1,3 +1,4 @@
+import { commandOutput } from './support/observecheck';
 import { BEDROCK_ACTOR_SOURCE } from '../../../../packages/asset-build/tests/integration/support/actor';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -110,13 +111,13 @@ fs.writeFileSync(
     2,
   ),
 );
-const run = (command: string, input = config, executable = cli) => {
-  const child = spawnSync(process.execPath, [executable, command, input, '--json'], {
-    encoding: 'utf8',
-    timeout: 120000,
-  });
-  if (child.error) throw child.error;
-  assert.equal(child.signal, null, child.stderr);
+const run = async (command: string, input = config, executable?: string) => {
+  const child = executable
+    ? spawnSync(process.execPath, [executable, command, input, '--json'], {
+        encoding: 'utf8',
+        timeout: 120000,
+      })
+    : await commandOutput([command, input, '--json'], { executable: cli });
   let reply;
   try {
     reply = JSON.parse(String(child.stdout));
@@ -128,7 +129,7 @@ const run = (command: string, input = config, executable = cli) => {
   assert.equal(child.stdout.trim().split('\n').length, 1);
   return { code: child.status, ...reply };
 };
-const success = (value: ReturnType<typeof run>) => {
+const success = (value: Awaited<ReturnType<typeof run>>) => {
   assert.equal(value.code, 0, JSON.stringify(value));
   assert.equal(value.ok, true);
   return value.result;
@@ -343,18 +344,18 @@ const main = async () => {
   );
   await assertSealedModelBoundary(modelSource);
   await assertColdWorkerLowering(BEDROCK_ACTOR_SOURCE);
-  const checked = success(run('check'));
+  const checked = success(await run('check'));
   assert.deepEqual(checked.products.map((p: { kind: string }) => p.kind).sort(), [
     'model',
     'sound',
     'sprite',
   ]);
-  const first = success(run('build'));
+  const first = success(await run('build'));
   const current = path.join(project, 'dist/build/current.json'),
     pointer = fs.readFileSync(current);
-  const verified = success(run('check', path.join(project, 'dist/build')));
+  const verified = success(await run('check', path.join(project, 'dist/build')));
   assert.equal(verified.bundleHash, first.bundleHash);
-  const again = success(run('build'));
+  const again = success(await run('build'));
   assert.equal(again.bundleHash, first.bundleHash);
   const second = path.join(temp, 'second');
   fs.cpSync(project, second, {
@@ -362,7 +363,7 @@ const main = async () => {
     filter: (source) => !source.split(path.sep).includes('dist'),
   });
   assert.equal(
-    success(run('build', path.join(second, '.ashfoxworkspace'))).bundleHash,
+    success(await run('build', path.join(second, '.ashfoxworkspace'))).bundleHash,
     first.bundleHash,
     'cold build is independent of absolute path',
   );
@@ -399,12 +400,12 @@ const main = async () => {
     soundPath,
     original.replace('seed = 361;', 'sample_rate = 44100hz; seed = 361;'),
   );
-  assert.equal(run('build').code, 1);
+  assert.equal((await run('build')).code, 1);
   assert.deepEqual(fs.readFileSync(current), pointer);
   fs.writeFileSync(soundPath, original);
   const lock = path.join(project, 'dist/build/.writer');
   fs.mkdirSync(lock);
-  assert.equal(run('build').code, 4);
+  assert.equal((await run('build')).code, 4);
   fs.rmdirSync(lock);
   // Regression: SIGINT exits 130 whatever the worker count. The single-worker build runs
   // in-thread and used to publish before its abort listener ran, exiting 0.
@@ -433,33 +434,33 @@ const main = async () => {
   assert.ok(!fs.existsSync(lock), 'storage exception releases lock');
   const pngPath = path.join(first.bundlePath, png.path);
   fs.writeFileSync(pngPath, Buffer.from('corrupt'));
-  assert.equal(run('check', path.join(project, 'dist/build')).code, 3);
+  assert.equal((await run('check', path.join(project, 'dist/build'))).code, 3);
   fs.writeFileSync(pngPath, pngBytes);
   const extra = path.join(first.bundlePath, 'unexpected.txt');
   fs.writeFileSync(extra, 'extra');
-  assert.equal(run('check', path.join(project, 'dist/build')).code, 3);
+  assert.equal((await run('check', path.join(project, 'dist/build'))).code, 3);
   fs.unlinkSync(extra);
   const configBytes = fs.readFileSync(config);
   fs.writeFileSync(config, '{"format":"ashfox-workspace","version":1}');
-  assert.equal(run('check').code, 2);
+  assert.equal((await run('check')).code, 2);
   fs.writeFileSync(config, configBytes);
   const ignored = JSON.parse(String(configBytes));
   ignored.ignore.push('assets/sounds/**');
   fs.writeFileSync(config, JSON.stringify(ignored));
-  assert.equal(run('check').code, 2);
+  assert.equal((await run('check')).code, 2);
   fs.writeFileSync(config, configBytes);
   const ignoredTree = JSON.parse(String(configBytes));
   ignoredTree.ignore.push('assets/ignored/**');
   fs.writeFileSync(config, JSON.stringify(ignoredTree));
   fs.mkdirSync(path.join(project, 'assets/ignored'), { recursive: true });
   fs.symlinkSync(project, path.join(project, 'assets/ignored/loop'));
-  success(run('check'));
+  success(await run('check'));
   fs.unlinkSync(path.join(project, 'assets/ignored/loop'));
   fs.rmdirSync(path.join(project, 'assets/ignored'));
   fs.writeFileSync(config, configBytes);
   const link = path.join(project, 'assets/linked.ashfox');
   fs.symlinkSync(soundPath, link);
-  assert.equal(run('check').code, 1);
+  assert.equal((await run('check')).code, 1);
   fs.unlinkSync(link);
   const clean = path.join(temp, 'unowned');
   fs.cpSync(project, clean, {
@@ -468,7 +469,7 @@ const main = async () => {
   });
   fs.mkdirSync(path.join(clean, 'dist/sprites'), { recursive: true });
   fs.writeFileSync(path.join(clean, 'dist/sprites/user.txt'), 'preserve');
-  assert.equal(run('build', path.join(clean, '.ashfoxworkspace')).code, 3);
+  assert.equal((await run('build', path.join(clean, '.ashfoxworkspace'))).code, 3);
   assert.equal(fs.readFileSync(path.join(clean, 'dist/sprites/user.txt'), 'utf8'), 'preserve');
   const packed = spawnSync(
     'npm',
@@ -486,7 +487,7 @@ const main = async () => {
   );
   assert.equal(installed.status, 0, installed.stderr);
   const installedCli = path.join(consumer, 'node_modules/@ashfox/cli/dist/ashfox.cjs');
-  assert.equal(success(run('build', config, installedCli)).bundleHash, first.bundleHash);
+  assert.equal(success(await run('build', config, installedCli)).bundleHash, first.bundleHash);
   process.stdout.write(
     'CLI mixed assets, cold reproducibility, validator, failure/stale/cancel/lock, integrity and isolated npm installation passed\n',
   );

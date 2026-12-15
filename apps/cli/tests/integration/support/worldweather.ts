@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { runCliAsync } from './clispawn';
+import { commandOutput } from './observecheck';
 
 const WIDTH = 96;
 const HEIGHT = 60;
@@ -18,7 +18,6 @@ const perspective = (name: string, options: string): string => `
     ${options}
   }`;
 
-const DRY_LOOK = 'weather = clear; wetness = 0; rain = 0;';
 const WET_LOOK = 'weather = clear; wetness = 1; rain = 0;';
 const TRANSPARENT_DRY = 'background = transparent; wetness = 0; rain = 0;';
 
@@ -71,7 +70,7 @@ export const captureViews = async (
 ): Promise<Uint8Array[]> => {
   const output = path.join(path.dirname(worldPath), 'views');
   const viewArgs = views.flatMap((view) => ['--view', view]);
-  const result = await runCliAsync('render', worldPath, ...viewArgs, '--output', output);
+  const result = await commandOutput(['render', worldPath, ...viewArgs, '--output', output]);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   return views.map((view) => {
     const image = assertWorldPng(

@@ -1,12 +1,11 @@
+import { commandOutput } from './observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { checkOutput } from './observecheck';
-import { spawnSync } from 'node:child_process';
+
 import { SETTINGS_DESCRIPTORS, type evaluateSpriteQuality } from '@ashfox/engine-core';
 
-const cli = path.join(__dirname, '../../../dist/ashfox.cjs');
 const tileSource = fs.readFileSync(
   path.resolve(__dirname, '../../../../../docs/showcase/assets/sprites/moss_brick.ashfox'),
   'utf8',
@@ -27,20 +26,17 @@ interface CliInput {
   readonly stdin?: string;
 }
 
-const run = (
+const run = async (
   verb: string,
   { args, stdin }: CliInput,
   settings: Readonly<Record<string, string>> = {},
   status = 0,
 ) => {
-  const res = spawnSync(process.execPath, [cli, verb, ...args, '--json'], {
-    encoding: 'utf8',
-    input: stdin,
-    timeout: 120_000,
-    maxBuffer: 8 * 1024 * 1024,
+  const res = await commandOutput([verb, ...args, '--json'], {
+    stdin,
     env: { ...baseEnv, ASHFOX_NO_CACHE: '0', ...settings },
   });
-  assert.equal(res.status, status, res.error?.message ?? res.stderr + res.stdout.slice(0, 2000));
+  assert.equal(res.status, status, res.stderr + res.stdout.slice(0, 2000));
   return JSON.parse(res.stdout);
 };
 
@@ -60,22 +56,12 @@ const noiseGate = (audit: ReturnType<typeof evaluateSpriteQuality>) => {
   return gate;
 };
 
-// Workspace checks and flag failures need the command's full JSON and exit status,
-// but no additional CLI process. Stdin and successful source checks use the built CLI.
-const check = async (input: CliInput, settings: Readonly<Record<string, string>>, status = 0) => {
-  const output = await checkOutput([...input.args, '--json'], input.stdin ?? '', status, {
-    ...baseEnv,
-    ASHFOX_NO_CACHE: '0',
-    ...settings,
-  });
-  return JSON.parse(String(output));
-};
 const assertInvalidSettings = async (input: CliInput) => {
   for (const [settings, pattern] of [
     [{ ASHFOX_BLOCKS_TILE_PX: '24' }, /env.*\/blocks\/tilePx/],
     [{ ASHFOX_WATER_BOGUS: '1' }, /ASHFOX_WATER_BOGUS/],
   ] as const) {
-    const result = await check(input, settings, 2);
+    const result = await run('check', input, settings, 2);
     assert.equal(result.ok, false);
     assert.equal(result.diagnostics[0].code, 'cli.settings');
     assert.match(result.diagnostics[0].message, pattern);
@@ -85,8 +71,8 @@ const assertInvalidSettings = async (input: CliInput) => {
 const verifyStandaloneAudit = async (temp: string) => {
   const inputs = sourceInputs(temp, 'moss_brick.ashfox', tileSource);
   for (const input of inputs) {
-    const baseline = run('check', input).result;
-    const strict = (await check(input, { ASHFOX_AUDIT_MAX_TILE_NOISE_RATE: '0' })).result;
+    const baseline = (await run('check', input)).result;
+    const strict = (await run('check', input, { ASHFOX_AUDIT_MAX_TILE_NOISE_RATE: '0' })).result;
     assert.equal(baseline.kind, 'sprite');
     assert.equal(noiseGate(baseline.audit).passed, true);
     assert.equal(noiseGate(strict.audit).passed, false);
@@ -97,13 +83,15 @@ const verifyStandaloneAudit = async (temp: string) => {
   }
 };
 
-const checkWorldSettings = (temp: string, full: boolean): void => {
+const checkWorldSettings = async (temp: string, full: boolean): Promise<void> => {
   const inputs = sourceInputs(temp, 'settings_probe.ashfox', worldSource);
   const settings = { ASHFOX_BLOCKS_TILE_PX: '16' };
-  const lush = run('check', inputs[0]!, { ...settings, ASHFOX_WORLD_FLORA_DENSITY: '2' }).result;
+  const lush = (await run('check', inputs[0]!, { ...settings, ASHFOX_WORLD_FLORA_DENSITY: '2' }))
+    .result;
   assert.equal(lush.kind, 'world');
   for (const input of full ? inputs : [inputs[0]!]) {
-    const bare = run('check', input, { ...settings, ASHFOX_WORLD_FLORA_DENSITY: '0' }).result;
+    const bare = (await run('check', input, { ...settings, ASHFOX_WORLD_FLORA_DENSITY: '0' }))
+      .result;
     assert.equal(bare.kind, 'world');
     assert.deepEqual(bare.stats, lush.stats);
     assert.ok(
@@ -163,32 +151,32 @@ const verifyWorkspaceAndDirectory = async (temp: string) => {
   const input = { args: [config] };
   const strict = { ASHFOX_AUDIT_MAX_TILE_NOISE_RATE: '0' };
   const permissive = { ASHFOX_AUDIT_MAX_TILE_NOISE_RATE: '1' };
-  const baseline = await check(input, {});
+  const baseline = await run('check', input, {});
   const cacheFiles = () => fs.readdirSync(path.join(root, '.ashfox-cache')).sort();
   const initial = cacheFiles();
   assert.ok(initial.length > 0);
-  assert.deepEqual(await check(input, strict), baseline);
+  assert.deepEqual(await run('check', input, strict), baseline);
   assert.deepEqual(cacheFiles(), initial, 'equivalent settings reuse the workspace check cache');
-  assert.deepEqual(await check(input, permissive), baseline);
+  assert.deepEqual(await run('check', input, permissive), baseline);
   assert.ok(cacheFiles().length > initial.length, 'environment wins over workspace settings');
   await assertInvalidSettings(input);
 
   // The same settings precedence is observable at the workspace delivery gate.
-  assert.equal(run('build', input, {}, 3).diagnostics[0].code, 'quality.gate');
-  assert.equal(run('build', input, permissive).ok, true);
+  assert.equal((await run('build', input, {}, 3)).diagnostics[0].code, 'quality.gate');
+  assert.equal((await run('build', input, permissive)).ok, true);
 
   // Directory mode verifies the published receipts, never recompiles under the current settings.
   const directory = { args: [path.join(root, 'dist/build')] };
-  const verified = run('check', directory);
-  assert.deepEqual(await check(directory, strict), verified);
-  assert.deepEqual(await check(directory, permissive), verified);
+  const verified = await run('check', directory);
+  assert.deepEqual(await run('check', directory, strict), verified);
+  assert.deepEqual(await run('check', directory, permissive), verified);
   await assertInvalidSettings(directory);
 };
 
 export const checkSettings = async (full: boolean) => {
   const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-check-settings-'));
   try {
-    checkWorldSettings(temp, full);
+    await checkWorldSettings(temp, full);
     if (!full) {
       await verifyStandaloneAudit(temp);
       await verifyWorkspaceAndDirectory(temp);

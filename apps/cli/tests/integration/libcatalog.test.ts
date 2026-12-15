@@ -1,24 +1,13 @@
 'use strict';
+
 import { commandOutput } from './support/observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { BuildFailure, readSnapshot } from '@ashfox/asset-build';
 import { planWorkspaceExecution } from '../../../../packages/asset-build/src/node/entryPlan';
 import type { WorkspacePackage } from '@ashfox/engine-core';
-
-const root = path.resolve(__dirname, '../../../..');
-const cli = path.join(root, 'apps/cli/dist/ashfox.cjs');
-
-const runCli = (args: string[], cwd = root) =>
-  spawnSync(process.execPath, [cli, ...args], {
-    cwd,
-    encoding: 'utf8',
-    timeout: 60000,
-    maxBuffer: 16 * 1024 * 1024,
-  });
 
 const modelPackage = (modules: WorkspacePackage['manifest']['modules'] = []): WorkspacePackage => ({
   name: 'models',
@@ -56,14 +45,13 @@ const assertDiagnosticParity = async (
   cwd: string,
   code: string,
   file?: string,
-  built = false,
 ): Promise<void> => {
   const diagnostics = [];
   for (const args of [
     ['check', wsPath],
     ['library', 'std', 'catalog', '--workspace', wsPath, '--json'],
   ]) {
-    const res = built ? runCli(args, cwd) : await commandOutput(args, '', process.env, cwd);
+    const res = await commandOutput(args, { cwd, timeout: 60000 });
     assert.equal(res.status, 1, `Expected exit 1 for ${args.join(' ')}: ${res.stdout}`);
     const report = JSON.parse(res.stdout) as {
       ok: boolean;
@@ -124,7 +112,7 @@ const testSharedModuleLayout = async (temp: string): Promise<void> => {
       return true;
     },
   );
-  await assertDiagnosticParity(wsPath, temp, code, file, true);
+  await assertDiagnosticParity(wsPath, temp, code, file);
 };
 
 const testCatalogGraphValidation = async (temp: string): Promise<void> => {
@@ -212,7 +200,10 @@ const testCatalogInvalidEdges = async (temp: string): Promise<void> => {
       shared,
     ]),
   );
-  const catalog = runCli(['library', 'std', 'catalog', '--workspace', wsPath, '--json'], temp);
+  const catalog = await commandOutput(
+    ['library', 'std', 'catalog', '--workspace', wsPath, '--json'],
+    { cwd: temp, timeout: 60000 },
+  );
   assert.equal(catalog.status, 0, catalog.stderr || catalog.stdout.slice(0, 500));
   const report = JSON.parse(catalog.stdout) as {
     result: {
@@ -260,7 +251,7 @@ const testEffectiveSourceBudget = async (temp: string, kind: 'files' | 'bytes'):
   await assertDiagnosticParity(wsPath, temp, 'source.budget');
 };
 
-const testVariantGraphBudget = (temp: string): void => {
+const testVariantGraphBudget = async (temp: string): Promise<void> => {
   const dir = path.join(temp, 'variant-budget');
   const modelDir = path.join(dir, 'assets/models');
   const stdDir = path.join(dir, 'library/std/model/anatomy');
@@ -304,7 +295,10 @@ module human_body {
 }`,
   );
 
-  const check = runCli(['check', wsPath, '--json', '--no-cache'], temp);
+  const check = await commandOutput(['check', wsPath, '--json', '--no-cache'], {
+    cwd: temp,
+    timeout: 60000,
+  });
   assert.equal(check.status, 0, check.stderr || check.stdout.slice(0, 500));
   const checked = JSON.parse(check.stdout) as {
     result: { products: readonly { entry: { entryName: string } }[] };
@@ -313,7 +307,10 @@ module human_body {
     checked.result.products.map((product) => product.entry.entryName),
     variants.map((v) => `probe_${v}`),
   );
-  const catalog = runCli(['library', 'std', 'catalog', '--workspace', wsPath, '--json'], temp);
+  const catalog = await commandOutput(
+    ['library', 'std', 'catalog', '--workspace', wsPath, '--json'],
+    { cwd: temp, timeout: 60000 },
+  );
   assert.equal(catalog.status, 0, catalog.stderr || catalog.stdout.slice(0, 500));
   const report = JSON.parse(catalog.stdout) as {
     result: {
@@ -349,7 +346,7 @@ const queryUsedBy = async (workspaces: readonly string[], cwd: string) => {
     ...workspaces.flatMap((ws) => ['--workspace', ws]),
     '--json',
   ];
-  const catalog = await commandOutput(args, '', process.env, cwd);
+  const catalog = await commandOutput(args, { cwd, timeout: 60000 });
   assert.equal(catalog.status, 0, catalog.stdout.slice(0, 500));
   const report = JSON.parse(catalog.stdout) as {
     result: {
@@ -402,7 +399,7 @@ const testMultiWorkspaceIdentity = async (temp: string): Promise<void> => {
 
   const args = ['library', 'std', 'catalog'];
   const query = [...args, '--workspace', childWs, '--workspace', parentWs, '--workspace', childWs];
-  const text = runCli(query, temp);
+  const text = await commandOutput(query, { cwd: temp, timeout: 60000 });
   assert.equal(text.status, 0, text.stderr);
   const group = [
     'std/model/rig/biped',
@@ -411,7 +408,10 @@ const testMultiWorkspaceIdentity = async (temp: string): Promise<void> => {
     ),
   ];
   assert.ok(text.stdout.includes(group.join('\n') + '\n'));
-  assert.doesNotMatch(runCli(args, temp).stdout, /Workspace imports/);
+  assert.doesNotMatch(
+    (await commandOutput(args, { cwd: temp, timeout: 60000 })).stdout,
+    /Workspace imports/,
+  );
   const aliasDir = path.join(temp, 'shared-entry-alias');
   fs.symlinkSync(parentDir, aliasDir, 'dir');
   const repeated = await queryUsedBy(
@@ -433,7 +433,10 @@ const testMultiWorkspaceIdentity = async (temp: string): Promise<void> => {
     'ashfox 1\nsprite probe { profile = tile; canvas = (64px, 64px); }\n',
   );
   fs.writeFileSync(childWs, workspaceJson('child-ws', [sprites]));
-  const unused = runCli([...args, '--workspace', childWs], temp);
+  const unused = await commandOutput([...args, '--workspace', childWs], {
+    cwd: temp,
+    timeout: 60000,
+  });
   assert.equal(unused.status, 0, unused.stderr);
   assert.match(unused.stdout, /No standard-library modules are used/);
 };
@@ -479,7 +482,7 @@ const main = async (): Promise<void> => {
     await testCatalogInvalidEdges(temp);
     await testEffectiveSourceBudget(temp, 'files');
     await testEffectiveSourceBudget(temp, 'bytes');
-    testVariantGraphBudget(temp);
+    await testVariantGraphBudget(temp);
     await testMultiWorkspaceIdentity(temp);
     await testPosixBackslashWorkspaceIdentity(temp);
     process.stdout.write('libcatalog: catalog and check diagnostics match\n');

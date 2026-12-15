@@ -1,5 +1,6 @@
+import { commandOutput } from './support/observecheck';
 import assert from 'node:assert/strict';
-import childProcess, { spawn, spawnSync, type SpawnOptions } from 'node:child_process';
+import childProcess, { spawn, type SpawnOptions } from 'node:child_process';
 import fs from 'node:fs';
 import { Server } from 'node:http';
 import os from 'node:os';
@@ -16,24 +17,18 @@ import { runDevCommand } from '../../src/dev/cli';
 const root = path.resolve(__dirname, '../../../..');
 const cli = path.join(root, 'apps/cli/dist/ashfox.cjs');
 
-const runCli = (args: string[]) =>
-  spawnSync(process.execPath, [cli, ...args], {
-    encoding: 'utf8',
-    timeout: 120000,
-  });
-
-const testCliHints = (temp: string): void => {
+const testCliHints = async (temp: string): Promise<void> => {
   const badSprite = path.join(temp, 'bad.ashfox');
   fs.writeFileSync(
     badSprite,
     'ashfox 1\nsprite bad {\n  canvs = (16, 16);\n  rect r { from = (0px, 0px); to = (16px, 16px); color = #ffffff; }\n}\n',
   );
-  const textRun = runCli(['check', badSprite]);
+  const textRun = await commandOutput(['check', badSprite]);
   assert.notEqual(textRun.status, 0);
   assert.match(textRun.stderr, /Did you mean "canvas"\?/);
   assert.match(textRun.stderr, /Hint: run 'ashfox docs sprite'/);
 
-  const jsonRun = runCli(['check', badSprite, '--json']);
+  const jsonRun = await commandOutput(['check', badSprite, '--json']);
   assert.notEqual(jsonRun.status, 0);
   const parsed = JSON.parse(jsonRun.stdout) as {
     ok: boolean;
@@ -71,7 +66,7 @@ const testGaplessOggLoop = async (temp: string): Promise<void> => {
     }),
   );
 
-  const built = runCli(['build', configPath, '--json']);
+  const built = await commandOutput(['build', configPath, '--json']);
   assert.equal(built.status, 0, built.stdout + built.stderr);
   const envelope = JSON.parse(built.stdout) as { result: { bundlePath: string } };
   const manifestPath = path.join(envelope.result.bundlePath, 'assets/game/game-assets/assets.json');
@@ -316,7 +311,7 @@ const testDevSelectedAuditScore = async (temp: string): Promise<void> => {
       exports: [],
     }),
   );
-  const checked = runCli(['check', path.join(devDir, '.ashfoxworkspace'), '--json']);
+  const checked = await commandOutput(['check', path.join(devDir, '.ashfoxworkspace'), '--json']);
   assert.equal(checked.status, 0, checked.stdout + checked.stderr);
   const first = (
     JSON.parse(checked.stdout) as {
@@ -344,7 +339,7 @@ const testDevSelectedAuditScore = async (temp: string): Promise<void> => {
 const main = async (): Promise<void> => {
   const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-dxdev-'));
   try {
-    testCliHints(temp);
+    await testCliHints(temp);
     await testGaplessOggLoop(temp);
     await testDevWatchAndInspect(temp);
     Object.assign(globalThis, { ASHFOX_DEV_VIEWER_BUNDLE: '' });

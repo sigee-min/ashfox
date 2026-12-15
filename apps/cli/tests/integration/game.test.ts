@@ -1,11 +1,11 @@
 'use strict';
+import { workspaceReport, success } from './support/observecheck';
 import { BEDROCK_ACTOR_SOURCE } from '../../../../packages/asset-build/tests/integration/support/actor';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
-import { spawnSync } from 'node:child_process';
 import { unzipSync } from 'fflate';
 const validator = require('gltf-validator');
 const root = path.resolve(__dirname, '../../../..'),
@@ -140,23 +140,6 @@ const original: Record<string, any> = {
   ],
 };
 fs.writeFileSync(config, JSON.stringify(original));
-const run = (command: string, input = config) => {
-  const child = spawnSync(
-    process.execPath,
-    [path.join(__dirname, '../../dist/ashfox.cjs'), command, input, '--json'],
-    {
-      encoding: 'utf8',
-      timeout: 120000,
-    },
-  );
-  if (child.error) throw child.error;
-  assert.equal(child.signal, null, child.stderr);
-  return JSON.parse(String(child.stdout));
-};
-const success = (r: ReturnType<typeof run>) => {
-  assert.equal(r.ok, true, JSON.stringify(r));
-  return r.result;
-};
 const write = (c: unknown) => fs.writeFileSync(config, JSON.stringify(c));
 const load = (result: ReturnType<typeof success>) => {
   const output = result.exports.find((e: { id: string }) => e.id === 'voxel_game').directory;
@@ -164,7 +147,7 @@ const load = (result: ReturnType<typeof success>) => {
   return { output, files, manifest: JSON.parse(String(Buffer.from(files['assets.json']))) };
 };
 const main = async () => {
-  const first = success(run('build')),
+  const first = success(await workspaceReport('build', config)),
     { output, files, manifest } = load(first);
   const readerFile = path.join(temp, 'reader.cjs');
   const { SDK_TEXT_LOADERS } = require('../../../../scripts/shared/sdkLibrary');
@@ -285,20 +268,20 @@ const main = async () => {
     0,
     'static props require no idle clip',
   );
-  assert.equal(success(run('build')).bundleHash, first.bundleHash);
+  assert.equal(success(await workspaceReport('build', config)).bundleHash, first.bundleHash);
   const cold = path.join(temp, 'cold');
   fs.cpSync(project, cold, { recursive: true, filter: (p) => !p.split(path.sep).includes('dist') });
   assert.equal(
-    success(run('build', path.join(cold, '.ashfoxworkspace'))).bundleHash,
+    success(await workspaceReport('build', path.join(cold, '.ashfoxworkspace'))).bundleHash,
     first.bundleHash,
   );
-  success(run('check', path.join(project, 'dist/build')));
+  success(await workspaceReport('check', path.join(project, 'dist/build')));
   const current = path.join(project, 'dist/build/current.json'),
     pointer = fs.readFileSync(current);
   const collision = structuredClone(original);
   collision.packs[0].assets.push({ ...collision.packs[0].assets[0], id: 'alias' });
   write(collision);
-  assert.equal(run('build').ok, false);
+  assert.equal((await workspaceReport('build', config)).ok, false);
   assert.deepEqual(fs.readFileSync(current), pointer);
   const selected = structuredClone(original);
   selected.packs[0].unitsPerMeter = 100;
@@ -323,7 +306,7 @@ const main = async () => {
     sounds: [],
   });
   write(selected);
-  const changed = success(run('build')),
+  const changed = success(await workspaceReport('build', config)),
     game = load(changed);
   assert.equal(
     game.manifest.assets.find((a: { kind: string }) => a.kind === 'model').unitsPerMeter,

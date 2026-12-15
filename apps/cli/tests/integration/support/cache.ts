@@ -1,6 +1,6 @@
 'use strict';
+import { commandOutput } from './observecheck';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -19,7 +19,6 @@ const PARALLEL_JOBS = String(os.availableParallelism());
 process.env.ASHFOX_JOBS = PARALLEL_JOBS;
 
 const REPO_ROOT = path.resolve(__dirname, '../../../../..');
-const CLI = path.join(REPO_ROOT, 'apps/cli/dist/ashfox.cjs');
 export const TOOLCHAIN = 'ashfox-perfcaching-test:1';
 export const assertBundlesIdentical = (
   label: string,
@@ -87,15 +86,11 @@ const copyCachedWorkspace = (srcDir: string, dest: string): string => {
   return path.join(dest, '.ashfoxworkspace');
 };
 
-const runCli = (args: readonly string[], env?: NodeJS.ProcessEnv) => {
-  const child = spawnSync(process.execPath, [CLI, ...args], {
-    encoding: 'utf8',
+const assertEnvelope = async (args: readonly string[], env?: NodeJS.ProcessEnv) => {
+  const child = await commandOutput([...args], {
     timeout: 300000,
-    maxBuffer: 32 * 1024 * 1024,
     env: { ...process.env, ...env },
   });
-  assert.equal(child.error, undefined, child.error?.message);
-  assert.equal(child.signal, null, child.stderr);
   assert.equal(child.status, 0, child.stdout + child.stderr);
   const parsed = JSON.parse(child.stdout) as {
     format: string;
@@ -208,16 +203,16 @@ const checkEdits = async (
   assertBundlesIdentical('compiler invalidator bump', fresh, bumped);
 };
 
-const verifyCliFlagsAndDeterminism = (tempRoot: string): void => {
+const verifyCliFlagsAndDeterminism = async (tempRoot: string): Promise<void> => {
   const dir = path.join(tempRoot, 'cli-verify');
   const cfg = copyShowcaseProbe(dir, true);
 
-  const singleCli = runCli(['build', cfg, '--no-cache', '--json'], {
+  const singleCli = await assertEnvelope(['build', cfg, '--no-cache', '--json'], {
     ASHFOX_JOBS: '1',
   });
   assert.equal(fs.existsSync(path.join(dir, '.ashfox-cache')), false, '--no-cache must skip cache');
 
-  const envNoCacheCli = runCli(['build', cfg, '--json'], {
+  const envNoCacheCli = await assertEnvelope(['build', cfg, '--json'], {
     ASHFOX_NO_CACHE: '1',
   });
   assert.equal(
@@ -227,18 +222,18 @@ const verifyCliFlagsAndDeterminism = (tempRoot: string): void => {
   );
   assert.equal(envNoCacheCli.result.bundleHash, singleCli.result.bundleHash);
 
-  const parallelCli = runCli(['build', cfg, '--json'], {
+  const parallelCli = await assertEnvelope(['build', cfg, '--json'], {
     ASHFOX_JOBS: PARALLEL_JOBS,
   });
   assert.equal(fs.existsSync(path.join(dir, '.ashfox-cache')), true, 'build populates cache');
   assert.equal(parallelCli.result.bundleHash, singleCli.result.bundleHash);
 
-  verifyCliChecks(cfg);
+  await verifyCliChecks(cfg);
 };
 
-const verifyCliChecks = (cfg: string) => {
-  const checkNoCache = runCli(['check', cfg, '--no-cache', '--json']);
-  const checkCached = runCli(['check', cfg, '--json']);
+const verifyCliChecks = async (cfg: string) => {
+  const checkNoCache = await assertEnvelope(['check', cfg, '--no-cache', '--json']);
+  const checkCached = await assertEnvelope(['check', cfg, '--json']);
   assert.equal(checkNoCache.result.sourceHash, checkCached.result.sourceHash);
 };
 
@@ -277,9 +272,9 @@ export const checkCache = async (tempRoot: string, full: boolean) => {
   const stats = await verifyWorkspaceDeterminismAndBench(tempRoot, full);
   const dir = path.join(tempRoot, 'showcase');
   if (full) {
-    verifyCliFlagsAndDeterminism(tempRoot);
+    await verifyCliFlagsAndDeterminism(tempRoot);
     await verifySpriteTargetCache(tempRoot, dir);
-  } else verifyCliChecks(path.join(dir, '.ashfoxworkspace'));
+  } else await verifyCliChecks(path.join(dir, '.ashfoxworkspace'));
   await checkEdits(tempRoot, dir, stats.warmBundle, full);
   return stats;
 };
