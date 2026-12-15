@@ -12,6 +12,13 @@ world cbd_boulevard {
   import "std/asset/street/traffic_signal" as traffic_signal;
   import "std/asset/street/urban_street_tree" as urban_street_tree;
 
+  import "../models/npc/npc_commuter_casual.ashfox" as npc_commuter_casual;
+  import "../models/npc/npc_commuter_coat.ashfox" as npc_commuter_coat;
+  import "../models/npc/npc_commuter_suit.ashfox" as npc_commuter_suit;
+  import "../models/props/parked_sedan.ashfox" as parked_sedan;
+  import "../models/livestock/urban_taxi.ashfox" as urban_taxi;
+  import "../models/props/parked_van.ashfox" as parked_van;
+
   outputs = [glb];
   terrain {
     seed = 504; size = 256u; chunk_size = 64u; streaming = true;

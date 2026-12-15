@@ -1,4 +1,5 @@
 import type { FieldType, RegisteredSchema } from '@ashfox/internal-contracts';
+import { WORLD_TIME_STAGES } from '../../../../library/sdk/spec/timeStages';
 import { WORLD_ROAD_SURFACES } from '../../../../library/sdk/spec/roadSurfaces';
 import { WORLD_SETTLEMENT_PALETTES } from '../../../../library/sdk/language/world';
 const field = <const T extends FieldType>(type: T, doc: string) =>
@@ -125,6 +126,18 @@ export const themeSchemas = {
         ...field({ kind: 'list', of: tag, maxItems: 32 }, 'Occupational tags.'),
         optional: true,
         default: [],
+      },
+      corridor: {
+        ...field(
+          {
+            kind: 'list',
+            of: { kind: 'enum', values: WORLD_TIME_STAGES },
+            minItems: 1,
+            maxItems: 4,
+          },
+          'Active stages on boulevard sidewalks.',
+        ),
+        optional: true,
       },
       schedule: {
         ...field(
@@ -363,6 +376,11 @@ export const themeSchemas = {
         default: [],
       },
       flock: { ...field(ref, 'Model ID for a flock above the tallest roof.'), optional: true },
+      resident_budget: {
+        ...field(count, 'Maximum residents of this theme across the world.'),
+        optional: true,
+        default: 24,
+      },
       population: {
         ...field({ kind: 'list', of: ref, maxItems: 128 }, 'Resident designs in selection order.'),
         optional: true,

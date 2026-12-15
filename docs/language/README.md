@@ -778,6 +778,7 @@ Occupation, model and routes
 | `carry` | `{"kind":"enum","values":["none","night","dusk"]}` | true | `"none"` | Handheld light timing. |
 | `trade` | `{"kind":"tag"}` | true | — | Occupation. |
 | `tags` | `{"kind":"list","of":{"kind":"tag"},"maxItems":32}` | true | `[]` | Occupational tags. |
+| `corridor` | `{"kind":"list","of":{"kind":"enum","values":["dawn","noon","golden_hour","night"]},"minItems":1,"maxItems":4}` | true | — | Active stages on boulevard sidewalks. |
 | `schedule` | `{"kind":"list","of":{"kind":"record","schema":"activity_period"},"minItems":1,"maxItems":24}` | true | `[]` | Daily destinations. |
 | `yard` | `{"kind":"tag"}` | true | — | Home yard class. |
 | `route` | `{"kind":"enum","values":["household","patrol","commute"]}` | true | `"household"` | Daily route. |
@@ -943,6 +944,7 @@ Planning inputs
 | `vehicles` | `{"kind":"list","of":{"kind":"asset"},"maxItems":128}` | true | `[]` | Vehicle designs in lane order. |
 | `animals` | `{"kind":"list","of":{"kind":"asset"},"maxItems":128}` | true | `[]` | Animal designs in selection order. |
 | `flock` | `{"kind":"asset"}` | true | — | Model ID for a flock above the tallest roof. |
+| `resident_budget` | `{"kind":"number","integer":true,"unit":"none","min":0,"max":256}` | true | `24` | Maximum residents of this theme across the world. |
 | `population` | `{"kind":"list","of":{"kind":"asset"},"maxItems":128}` | true | `[]` | Resident designs in selection order. |
 | `crossings` | `{"kind":"asset"}` | false | — | Ordered automatic bridge rules. |
 | `windows` | `{"kind":"asset"}` | false | — | Window materials, grid and lighting. |

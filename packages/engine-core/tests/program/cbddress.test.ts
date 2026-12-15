@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
-import { compileEntries } from '../support/camera';
+import { compileDirectoryWorkspace } from '../support/camera';
+import { actorFiles, streetConfig } from '../support/streetModels';
+import { testModelWorkspace } from '../support/propbundle';
+import { WORLD_VEHICLE_MODELS } from '../support/propmodel';
 import { loadStdLibsCached } from '../support/stdlibs';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 
@@ -20,10 +23,21 @@ import { gridCellIndex } from '../../src/compiler/world/village/contract';
 
 const name = 'cbd_boulevard';
 const source = readFileSync(resolve(__dirname, '../support/cbd_boulevard.ashfox'), 'utf8');
-const compile = () => {
-  const result = compileEntries([{ name, folder: 'worlds', source }], loadStdLibsCached());
+const compile = (library = loadStdLibsCached()) => {
+  const vehicles = testModelWorkspace(Object.values(WORLD_VEHICLE_MODELS));
+  const people = ['npc_commuter_casual', 'npc_commuter_coat', 'npc_commuter_suit'].map((name) => ({
+    name,
+    path: name + '.ashfox',
+  }));
+  const files = [
+    { path: 'assets/worlds/' + name + '.ashfox', source },
+    ...vehicles.files,
+    ...actorFiles(people),
+  ];
+  const cfg = JSON.stringify(streetConfig(name, vehicles.cfg, people, []));
+  const result = compileDirectoryWorkspace(cfg, files, library);
   assert.ok(result.ok, JSON.stringify(result.ok ? [] : result.diagnostics));
-  const product = result.products[0]!;
+  const product = result.products.find((p) => p.kind === 'world')!;
   assert.equal(product.kind, 'world');
   return product.world;
 };
@@ -31,7 +45,31 @@ const world = compile();
 
 const audit = evaluateWorldAudit(world);
 assert.ok(audit.passed, JSON.stringify(audit.hardGates.filter((g) => !g.passed)));
-assert.deepEqual(compile().boulevards, world.boulevards);
+// Both bare boulevards share the theme budget. Only scheduled records may join.
+const custom = new Map(loadStdLibsCached());
+const themePath = 'std/world/theme/settlements';
+const schedule = 'corridor = [dawn, noon, golden_hour, night];';
+custom.set(
+  themePath,
+  custom
+    .get(themePath)!
+    .replace('resident_budget = 64;', 'resident_budget = 25;')
+    .replace(schedule, '')
+    .replaceAll(schedule, 'corridor = [night];'),
+);
+const limited = compile(custom);
+assert.deepEqual(limited.boulevards, world.boulevards);
+const residents = limited.worldState.life!.residents;
+assert.equal(residents.length, 25);
+assert.equal(residents.filter((r) => r.settlement === world.boulevards[0]!.name).length, 20);
+assert.ok(
+  residents.every((r) => r.model !== 'npc_commuter_suit' && r.loops[0]!.stages.join() === 'night'),
+);
+assert.equal(world.worldState.life!.residents.length, 40);
+for (const section of world.boulevards) {
+  const routes = world.worldState.life!.vehicles!.filter((v) => v.settlement === section.name);
+  assert.equal(new Set(routes.map((v) => v.points[0]![2])).size, section.laneCount);
+}
 assert.equal(world.boulevards.length, 2);
 auditStreetCrowns(world);
 const obstacles = indexPoiObstacles(world.pois, world.fixtures, world.growth);

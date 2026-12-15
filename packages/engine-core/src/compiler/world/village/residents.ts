@@ -12,8 +12,9 @@ import { siteProfile } from './roles';
 import type { VillageWalk } from './walkGrid';
 import { WORLD_TIME_STAGES } from '../../../../../../packages/library/sdk/spec/worldManifest';
 
-/** Enough people to fill a market street without one behind every window. */
-const MAX_RESIDENTS = 24;
+import type { CorridorSite } from './lifeSites';
+import { corridorTrips } from './boulevard/corridors';
+
 const DOOR_DWELL_S = 20;
 
 type Profile = SettlementTheme['population'][number];
@@ -257,14 +258,14 @@ const watchRound = (
 const household = (r: Profile, p: WorldCompiledPlacement) =>
   r.route === 'household' && (!r.yard || r.yard === siteProfile(p.building).yard);
 
-const homesOf = (s: WorldCompiledSettlement): readonly WorldCompiledPlacement[] => {
+const homesOf = (s: WorldCompiledSettlement, budget: number): readonly WorldCompiledPlacement[] => {
   const homes = s.placements.filter(
     (p) => !p.building?.policy?.nonresident && s.theme!.population.some((r) => household(r, p)),
   );
   // Trades first; beyond the limit, chance picks which cottages stay quiet.
   const rank = (p: WorldCompiledPlacement): number =>
     (p.building?.policy?.residential ? 1 : 0) + hash2d(p.position[0], p.position[2], 701) * 0.9;
-  return [...homes].sort((a, b) => rank(a) - rank(b)).slice(0, MAX_RESIDENTS);
+  return [...homes].sort((a, b) => rank(a) - rank(b)).slice(0, budget);
 };
 
 const commuterLoops = (
@@ -294,30 +295,18 @@ const planCommuters = (
   s: WorldCompiledSettlement,
   walk: VillageWalk,
   life: SettlementLife,
+  budget: number,
 ): readonly WorldResident[] => {
   const candidates = s.placements
     .map((p) => ({ p, home: doorSpot(life, walk, p) }))
     .filter((entry): entry is { p: WorldCompiledPlacement; home: LifeSpot } => entry.home !== null)
-    .slice(0, MAX_RESIDENTS);
+    .slice(0, budget);
   const doorSpots = candidates.map((c) => c.home);
   return candidates.flatMap(({ p, home }, turn) => {
     const id = `resident_${s.name}_${p.alias}`;
     const profile = chooseResident(choices, id);
     const loops = commuterLoops(walk, life, doorSpots, home, turn);
-    return loops.length === 0
-      ? []
-      : [
-          {
-            id,
-            settlement: s.name,
-            home: p.alias,
-            trade: profile.trade,
-            carry: profile.carry,
-            speedMps: profile.speed,
-            model: profile.model,
-            loops,
-          },
-        ];
+    return person(s.name, id, p.alias, profile, loops);
   });
 };
 
@@ -335,70 +324,102 @@ const chooseResident = (choices: readonly Profile[], id: string) => {
   return choices.find((r) => (target -= r.share) < 0) ?? choices[choices.length - 1]!;
 };
 
+const person = (
+  settlement: string,
+  id: string,
+  home: string,
+  profile: Profile,
+  loops: readonly WorldLifeLoop[],
+): readonly WorldResident[] =>
+  loops.length
+    ? [
+        {
+          id,
+          settlement,
+          home,
+          trade: profile.trade,
+          carry: profile.carry,
+          speedMps: profile.speed,
+          model: profile.model,
+          loops,
+        },
+      ]
+    : [];
+
+const corridorResidents = (site: CorridorSite, budget: number) => {
+  const choices = [...site.corridors.keys()];
+  if (!choices.length) return [];
+  return corridorTrips(site, budget).flatMap(({ home, loop }, turn) => {
+    const id = `resident_${site.name}_${turn}`;
+    const profile = chooseResident(choices, id);
+    return person(site.name, id, home, profile, [
+      { ...loop, stages: site.corridors.get(profile)! },
+    ]);
+  });
+};
+
 /** Gives each home someone whose day runs between real doors, wells, stalls, benches and work. */
 export const planResidents = (
-  s: WorldCompiledSettlement,
-  getWalk: () => VillageWalk,
+  s: WorldCompiledSettlement | CorridorSite,
+  getWalk: (() => VillageWalk) | undefined,
   fixtures: FixtureCatalog,
+  budget = Infinity,
 ): readonly WorldResident[] => {
-  if (!s.theme?.population.length || !s.village || !s.placements.some((p) => p.doorThreshold))
+  if (budget <= 0) return [];
+  if ('section' in s) return corridorResidents(s, budget);
+  if (
+    !getWalk ||
+    !s.theme?.population.length ||
+    !s.village ||
+    !s.placements.some((p) => p.doorThreshold)
+  )
     return [];
   const walk = getWalk();
   const doors = s.placements.map((p) => doorCell(walk, p)).filter((c) => walk.isOpen(c));
   if (doors.length === 0) return [];
   const life = new SettlementLife(walk, s.village.props, doors, fixtures);
   const commuters = s.theme.population.filter((r) => r.route === 'commute');
-  if (commuters.length) return planCommuters(commuters, s, walk, life);
-  return planVillageResidents(s, walk, life);
+  if (commuters.length) return planCommuters(commuters, s, walk, life, budget);
+  return planVillageResidents(s, walk, life, budget);
 };
 
 const planVillageResidents = (
   s: WorldCompiledSettlement,
   walk: VillageWalk,
   life: SettlementLife,
+  budget: number,
 ): readonly WorldResident[] => {
   const inn = s.placements.find((p) => p.building?.policy?.gather);
   const tavern = inn ? doorSpot(life, walk, inn) : null;
-  const person = (
-    p: WorldCompiledPlacement,
-    profile: Profile,
-    loops: readonly WorldLifeLoop[],
-  ): readonly WorldResident[] =>
-    loops.length === 0
-      ? []
-      : [
-          {
-            id: `resident_${s.name}_${p.alias}`,
-            settlement: s.name,
-            home: p.alias,
-            trade: profile.trade,
-            carry: profile.carry,
-            speedMps: profile.speed,
-            model: profile.model,
-            loops,
-          },
-        ];
-  const folk = homesOf(s).flatMap((p, turn) => {
-    const home = doorSpot(life, walk, p);
-    if (!home) return [];
-    const choices = s.theme!.population.filter((r) => household(r, p));
-    const profile = chooseResident(choices, `resident_${s.name}_${p.alias}`);
-    return person(
-      p,
-      profile,
-      dailyLoops(s, walk, life, tavern, { home, alias: p.alias, profile, turn }),
-    );
-  });
   const patrol = s.theme!.population.filter((r) => r.route === 'patrol');
-  if (!patrol.length) return folk;
-  const posts = s.placements.filter((p) => p.building?.policy?.guard_post);
-  const guards = posts.slice(0, 2).flatMap((p, i) => {
+
+  const posts = patrol.length ? s.placements.filter((p) => p.building?.policy?.guard_post) : [];
+  const guards = posts.slice(0, Math.min(2, budget)).flatMap((p, i) => {
     const home = doorSpot(life, walk, p);
     if (!home) return [];
     const round = watchRound(s, walk, life);
     const rounds = i === 0 ? round : [...round].reverse();
     const loop = traceLoop(walk, WORLD_TIME_STAGES, home, rounds);
-    return person(p, chooseResident(patrol, `resident_${s.name}_${p.alias}`), loop ? [loop] : []);
+    return person(
+      s.name,
+      `resident_${s.name}_${p.alias}`,
+      p.alias,
+      chooseResident(patrol, `resident_${s.name}_${p.alias}`),
+      loop ? [loop] : [],
+    );
+  });
+  const folk = homesOf(s, budget - guards.length).flatMap((p, turn) => {
+    const home = doorSpot(life, walk, p);
+    if (!home) return [];
+    const choices = s.theme!.population.filter((r) => household(r, p));
+    const profile = chooseResident(choices, `resident_${s.name}_${p.alias}`);
+    return person(
+      s.name,
+      `resident_${s.name}_${p.alias}`,
+      p.alias,
+      profile,
+      dailyLoops(s, walk, life, tavern, { home, alias: p.alias, profile, turn }),
+    );
   });
   return [...folk, ...guards];
 };

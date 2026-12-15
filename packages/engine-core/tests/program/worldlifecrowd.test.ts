@@ -11,23 +11,9 @@ import {
   worldModelBindings,
   loadWorldNpcKit,
 } from '../../../../packages/library/sdk/three/adapters/v185';
-import { realNpcKit, syntheticNpcLoader } from '../support/npckit';
+import { drawCallsOf, realNpcKit, syntheticNpcLoader } from '../support/npckit';
 import { LIFE, meshOf, lifeOf, run } from '../support/worldlife';
 
-/** Count the visible Three draw ranges, not crowd handles or hidden material slots. */
-const drawCallsOf = (group: THREE.Object3D): number => {
-  let calls = 0;
-  group.traverseVisible((obj) => {
-    if (!(obj instanceof THREE.InstancedMesh) || obj.count === 0) return;
-    calls += Array.isArray(obj.material)
-      ? obj.geometry.groups.filter(
-          (g: { count: number; materialIndex?: number }) =>
-            g.count > 0 && obj.material[g.materialIndex!]?.visible,
-        ).length
-      : Number(obj.material.visible);
-  });
-  return calls;
-};
 const testNpcSidecarsFailClosed = async (): Promise<void> => {
   const broken = syntheticNpcLoader(new Set(['npcs/npc_guard.bat.json']));
   await assert.rejects(

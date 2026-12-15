@@ -383,6 +383,7 @@ export type WindowStyle = Pick<SettlementTheme['windowStyle'], 'grid' | 'frame' 
 };
 
 export interface WorldCompiledSettlement extends SettlementSite {
+  readonly boulevardIndex?: number;
   readonly windowStyle?: WindowStyle;
   readonly padElevation: number;
   readonly theme?: SettlementTheme;

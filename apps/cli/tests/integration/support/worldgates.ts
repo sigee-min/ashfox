@@ -10,11 +10,9 @@ import {
 } from '../../../../../packages/engine-core/tests/support/district';
 import { skylineSource } from '../../../../../packages/engine-core/tests/support/highrise';
 import {
-  actorParts,
-  actorSkeleton,
-  KIT,
-  pkg,
-} from '../../../../../packages/engine-core/tests/support/hamlet';
+  actorFiles,
+  streetConfig,
+} from '../../../../../packages/engine-core/tests/support/streetModels';
 import {
   naturalSource,
   treeSource,
@@ -50,20 +48,6 @@ const structures = (name: Street) => {
   return [...files].map(([file, source]) => ({ path: 'assets/' + file, source }));
 };
 
-const costume = `ashfox 1
-module costume {
-  import "./motion.ashfox" as kit;
-  ${actorParts('#15516e, #37a5b6, #a1f0df').replace(/^  (skeleton|surface|component) /gm, '  export $1 ')}
-}`;
-const actor = (name: string) => `ashfox 1
-model ${name} {
- import "kit/motion" as kit;
- import "kit/costume" as suit;
- settings { density = 16; forward = north; profile = prop; crowd = true; crowd_fps = 15; }
- skeleton = kit.S;
- motions = [kit.idle, kit.walk, kit.sit, kit.work];
- use body : suit.Body { r = kit.R; u = suit.skin; v = suit.glass; }
-}`;
 const view = (id: string, stage: string, position: string, target: string, fov = 60) => `
  preview ${id} { camera = perspective; at = (${position}); target = (${target}); camera { fov = ${fov}; } stage = ${stage}; size = (960, 600); }`;
 const rainView = (dry: string, weather: string) =>
@@ -95,41 +79,6 @@ const views = (name: Street) =>
       rainView(view('asphalt', 'night', '-2,19.6,25', '1,19,-9'), rain) +
       view('back_alley', 'golden_hour', '-2,20,25', '1,20,-9');
 
-const streetConfig = (
-  name: Street,
-  cfg: string,
-  people: readonly { name: string; path: string }[],
-  buildings: ReturnType<typeof structures>,
-) => {
-  const config = JSON.parse(cfg);
-  config.packages[0].manifest.dependencies.push({ name: 'kit' });
-  config.packages[0].manifest.modules.push(
-    ...people.map((p) => ({ subpath: './' + p.name, path: 'npc/' + p.path })),
-  );
-  config.packages.push(
-    pkg(
-      'kit',
-      'assets/module/kit',
-      [],
-      [
-        { subpath: './costume', path: 'costume.ashfox' },
-        { subpath: './motion', path: 'motion.ashfox' },
-      ],
-    ),
-    pkg('worlds', 'assets/worlds', [{ name, path: name + '.ashfox' }]),
-    pkg(
-      'structures',
-      'assets/structures',
-      [],
-      buildings.map((f) => ({
-        subpath: './' + path.basename(f.path, '.ashfox'),
-        path: f.path.slice('assets/structures/'.length),
-      })),
-    ),
-  );
-  return config;
-};
-
 const writeStreet = (temp: string, name: Street, chunkSize?: 32 | 64) => {
   const root = path.join(temp, name);
   const actors =
@@ -157,15 +106,7 @@ const writeStreet = (temp: string, name: Street, chunkSize?: 32 | 64) => {
   const files = [
     ...buildings,
     ...models.files,
-    ...people.map((p) => ({ path: 'assets/models/npc/' + p.path, source: actor(p.name) })),
-    {
-      path: 'assets/module/kit/motion.ashfox',
-      source: KIT.replace(
-        /}\s*$/,
-        actorSkeleton.replace('skeleton S : kit.R', 'export skeleton S : R') + '}',
-      ),
-    },
-    { path: 'assets/module/kit/costume.ashfox', source: costume },
+    ...actorFiles(people),
     {
       path: entry,
       source: world.replace('{', '{\n' + imports + '\n').replace(/}$/, views(name) + '}'),

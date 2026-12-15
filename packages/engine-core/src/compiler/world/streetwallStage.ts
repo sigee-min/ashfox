@@ -14,7 +14,7 @@ import type {
 import { placementBounds } from './footprint';
 import type { BoulevardLayout } from './village/boulevard/contract';
 import { sampleBoulevardGradeY } from './village/boulevard/frame';
-import type { VillageTerrainEnv } from './village/contract';
+import { doorThresholdOf, type VillageTerrainEnv } from './village/contract';
 import { planStreetwall, type StreetwallLot, type StreetwallModules } from './village/streetwall';
 import { assertTowerHeight, resolveTowerStack } from './village/towerStack';
 
@@ -113,6 +113,13 @@ const placeLot = (
     position: [x, y, z],
     facingDeg: lot.facingDeg,
     footprint: [podium.size[0], podium.size[2]],
+    doorThreshold: doorThresholdOf(
+      [x, z],
+      lot.facingDeg,
+      [podium.size[0], podium.size[2]],
+      1.5,
+      podium,
+    ),
     padElevation: y,
     maxClearanceDelta: 0,
     stack: { levels: stack.levels, frame: stack.frame },
@@ -170,10 +177,13 @@ export const compileStreetwalls = (
   boulevards.flatMap((spec, idx) =>
     spec.streetwall
       ? [
-          compileStreetwall({ ...spec, streetwall: spec.streetwall }, sections[idx]!, {
-            ...ctx,
-            seed: ctx.seed + idx,
-          }),
+          {
+            boulevardIndex: idx,
+            ...compileStreetwall({ ...spec, streetwall: spec.streetwall }, sections[idx]!, {
+              ...ctx,
+              seed: ctx.seed + idx,
+            }),
+          },
         ]
       : [],
   );
