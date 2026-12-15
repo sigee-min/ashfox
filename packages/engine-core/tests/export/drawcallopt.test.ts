@@ -1,3 +1,4 @@
+import { registerTest } from '../support/pending';
 import { testStructureCatalog } from '../support/look';
 import { compileTestModels } from '../support/propbundle';
 import assert from 'node:assert/strict';
@@ -459,10 +460,4 @@ const main = async (): Promise<void> => {
   console.log('drawcall optimization regression tests ok');
 };
 
-const pending = main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
-const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
-  .__ashfoxEngineTestPromises;
-if (Array.isArray(bucket)) bucket.push(pending);
+registerTest(main());

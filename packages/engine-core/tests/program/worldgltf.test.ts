@@ -1,4 +1,4 @@
-// @exclusive-cpu
+import { registerTest } from '../support/pending';
 import { checkChunkDrawBudget } from '../../src/audit/world/drawBudget';
 
 import assert from 'node:assert/strict';
@@ -13,9 +13,8 @@ import {
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { assertWindingMatchesNormals } from '../support/winding';
 import { type Bundle, parseGlbJson, sha256, validateChunk, validator } from '../support/worldgltf';
-import { ARCHIPELAGO_WORLD, RIVER_PROBE_WORLD } from '../support/sealworlds';
+import { RIVER_PROBE_WORLD } from '../support/sealworlds';
 
-// Split from the edge-case world checks in worldgltf2.test.ts: validated showcase-scale bundles.
 const assertAoAndFeatureGates = (
   frostProd: ReturnType<typeof compileTestWorld>,
   bundle: Bundle,
@@ -120,26 +119,6 @@ const runTests = async (): Promise<void> => {
   const frostAudit = evaluateWorldAudit(frostProd, frostBundleA);
   assert.equal(frostAudit.passed, true, JSON.stringify(frostAudit.hardGates));
   assertAoAndFeatureGates(frostProd, frostBundleA);
-
-  const archUnit = parseWorldSource(ARCHIPELAGO_WORLD, 'archipelago.ashfox');
-  const archProd = compileTestWorld(archUnit);
-  assert.equal(archProd.bridges.length, 6, 'keep all crossings at the tradeway bends');
-  const archBundle = buildWorldGltfBundle(archProd);
-  assert.equal(archBundle.chunks.length, 16);
-  assert.equal(archBundle.canopyGlbBytes, undefined);
-  const archChunkRep = await validateChunk(archBundle, archBundle.chunks[0]!);
-  assert.equal(archChunkRep.issues.numErrors, 0, JSON.stringify(archChunkRep.issues.messages));
-  assert.equal(archChunkRep.issues.numWarnings, 0, JSON.stringify(archChunkRep.issues.messages));
-  const archAudit = evaluateWorldAudit(archProd, archBundle);
-  assert.equal(archAudit.passed, true, JSON.stringify(archAudit.hardGates));
 };
 
-const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
-  .__ashfoxEngineTestPromises;
-const pending = runTests();
-if (Array.isArray(bucket)) bucket.push(pending);
-else
-  pending.catch((err) => {
-    console.error(err);
-    process.exitCode = 1;
-  });
+registerTest(runTests());

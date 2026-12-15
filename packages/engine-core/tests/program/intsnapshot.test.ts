@@ -32,20 +32,14 @@ import type {
 import { resolveStructureUnitDesigns } from '../../src/compiler/structure/designResolve';
 import { createEvalState } from '../../src/compiler/structure/weather/weathering';
 import { decodeStructureNbt, parseStructureSource } from '../../src/index';
-import type { CardinalFacing, IntVec3 } from '../../src/project/structure/contract';
-import { snapshotOf, solidsOf, solveRoom, solidBoxFlags } from '../support/interior';
-import { BASE_ROOM } from '../support/headroomRoom';
+import type { IntVec3 } from '../../src/project/structure/contract';
+import { snapshotOf, solidsOf, solveRoom, STEP, ceilingBeam, stairHall } from '../support/interior';
+const BASE_ROOM = stairHall();
 
 const rel = (owner: string, spec: string): string =>
   path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
 const FILE = 'snap.ashfox';
 const compileInline = (source: string) => compileFurnishedRoom('house', source);
-const STEP: Readonly<Record<CardinalFacing, readonly [number, number]>> = {
-  north: [0, -1],
-  south: [0, 1],
-  east: [1, 0],
-  west: [-1, 0],
-};
 const PLACE_AT: Readonly<Record<number, string>> = {
   0: '(1b, 0b, 1b)',
   90: '(17b, 0b, 1b)',
@@ -210,15 +204,7 @@ const testRotatedHouseAgreement = (): void => {
   }
   assert.equal(structuralCounts.size, 1, 'partitions and stairs rotate with the placed module');
 };
-const beam = (x: number, z: number, bottom16: number): SubVoxelBoxIR => ({
-  id: `beam_${x}_${z}`,
-  from_16: [x * 16, 16 + bottom16, z * 16],
-  to_16: [(x + 1) * 16, 80, (z + 1) * 16],
-  ...solidBoxFlags,
-  tile_id: 'oak_planks',
-  layer: 'opaque',
-  semantic_tag: 'ceiling_beam',
-});
+const beam = ceilingBeam(80);
 const auditGeometry = (room: InteriorRoomInput, boxes: readonly SubVoxelBoxIR[]) => {
   const circulation = snapshotOf(room, boxes);
   const ir: InteriorSubVoxelIR = {

@@ -1,7 +1,7 @@
 import { testGrowth, speciesProfiles, testFixture } from './fixtures';
 import { testStructureCatalog } from './look';
 import assert from 'node:assert/strict';
-import { assertBeaconGeometry } from './beaconglb';
+import { assertBeaconGeometry } from './worldgltf';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 
 import { checkWorldChunkByteBudget } from '../../src/audit/world/chunkPerf';
@@ -34,7 +34,7 @@ import { streetTreeSiteViolation } from '../../src/compiler/world/village/street
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
 import { getChunkBlockProps } from '../../src/export/targets/gltf/world/worldTreeIndex';
 
-// Shared by the village tree units (villagetrees, villagetrees2).
+// Shared by the village tree units (villagetrees, villagetreesdensity).
 export const villageTrees = (product: WorldProduct) =>
   product.settlements.flatMap((s) =>
     (s.village?.props ?? []).filter((p) => p.kind === 'tree').map((p) => ({ s, p })),

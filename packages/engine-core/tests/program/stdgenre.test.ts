@@ -1,3 +1,4 @@
+import { registerTest } from '../support/pending';
 import { eyePalette, smallFace, smallHead } from '../support/eyes';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
@@ -420,12 +421,4 @@ const verifyFoliageCrossGlbs = async (): Promise<void> => {
   );
 };
 
-const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
-  .__ashfoxEngineTestPromises;
-const pending = verifyFoliageCrossGlbs();
-if (Array.isArray(bucket)) bucket.push(pending);
-else
-  pending.catch((err) => {
-    console.error(err);
-    process.exitCode = 1;
-  });
+registerTest(verifyFoliageCrossGlbs());

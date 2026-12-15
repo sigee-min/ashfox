@@ -22,8 +22,8 @@ ${VILLAGE_TREE_IMPORTS}
   bridge metro_viaduct { on = central_ave; at = (14, 15); span = 16; width = 8; style = girder; }
 }`;
 
+const prod = compileAndAudit(MODERN_SRC, 'metro_grid.ashfox');
 const testModernUrban = (): void => {
-  const prod = compileAndAudit(MODERN_SRC, 'metro_grid.ashfox');
   assertBridgeAlignmentAndClearance(prod);
   const s = prod.settlements.find((it) => it.name === 'downtown')!;
   assert.equal(s.regime, 'modern_urban');
@@ -52,7 +52,6 @@ const testModernUrban = (): void => {
 };
 
 const testLodColliders = (): void => {
-  const prod = compileAndAudit(MODERN_SRC, 'lod_probe.ashfox');
   const viaduct = prod.bridges[0]!;
   const half = prod.source.terrain.size * 0.5;
   const cs = prod.source.terrain.chunkSize;

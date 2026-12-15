@@ -1,3 +1,4 @@
+import { registerTest } from '../support/pending';
 import { exportStructureNbt } from '../../src/export/minecraft/nbt';
 import assert from 'node:assert/strict';
 import * as EngineCore from '../../src/index';
@@ -480,10 +481,4 @@ const main = async (): Promise<void> => {
   console.log('ashfox Phase 2 cross-domain hooks & modularity tests ok');
 };
 
-const pending = main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
-const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
-  .__ashfoxEngineTestPromises;
-if (Array.isArray(bucket)) bucket.push(pending);
+registerTest(main());

@@ -39,7 +39,7 @@ const caseLimit = (file, budgets) => {
   const id = process.env.ASHFOX_CAPTURE_GROUP
     ? '#' + process.env.ASHFOX_CAPTURE_GROUP
     : repoRelative(file);
-  const ms = budgets ? budgets[id] : process.env.ASHFOX_TEST_TIER === 'standard' ? 120000 : 900000;
+  const ms = budgets ? budgets[id] : process.env.ASHFOX_TEST_TIER === 'standard' ? 20000 : 900000;
   if (!Number.isSafeInteger(ms) || ms <= 0) throw new Error('Missing deadline for ' + id);
   return { id, ms };
 };

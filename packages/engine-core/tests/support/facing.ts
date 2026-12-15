@@ -145,3 +145,148 @@ export const diningSeats = (table: InteriorPropSpec, count: number): InteriorPro
   }
   return seats.slice(0, count);
 };
+
+import assert from 'node:assert/strict';
+
+import { hashSeed01 } from '../../src/compiler/structure/interior/seed';
+import {
+  propFitsBounds,
+  propFootprintCoords,
+} from '../../src/compiler/structure/interior/propFootprint';
+import {
+  DIRS_4,
+  isCellBlockedAt,
+  propSpanY,
+  resolveZoneRect,
+  type OccupiedMap,
+  type ReadonlyOccupiedMap,
+} from '../../src/compiler/structure/interior/zoneRect';
+
+export const referenceFallbackPlacement = (
+  spec: InteriorPropSpec,
+  room: InteriorRoomInput,
+  occupied: OccupiedMap,
+  stairCells: ReadonlyOccupiedMap,
+): {
+  readonly placement: readonly [number, number] | undefined;
+  readonly candidates: readonly [number, number, number][];
+} => {
+  const bounds = resolveZoneRect(room, spec.zone_id);
+  const span = propSpanY(spec);
+  const [sx, sz] = [Math.round(spec.at[0]), Math.round(spec.at[2])];
+  const candidates: [number, number, number][] = [];
+  for (let z = bounds.z0; z <= bounds.z1; z += 1) {
+    for (let x = bounds.x0; x <= bounds.x1; x += 1) {
+      if (!propFitsBounds(spec, x, z, bounds)) continue;
+      const coords = propFootprintCoords(spec, x, z, bounds);
+      const blocked = coords.some(([cx, cz]) => {
+        const k = packCellKey(cx, cz);
+        return isCellBlockedAt(stairCells, k, span) || isCellBlockedAt(occupied, k, span);
+      });
+      if (blocked) continue;
+      // The profile fixture faces south and has one front approach.
+      if (spec.profile?.access.length)
+        assert.deepEqual([spec.facing, spec.profile.access], ['south', ['north']]);
+      const hasOpen = (spec.profile?.access.length ? [[0, 1] as const] : DIRS_4).some(
+        ([dx, dz]) => {
+          const [nx, nz] = [x + dx, z + dz];
+          if (nx < bounds.x0 || nx > bounds.x1 || nz < bounds.z0 || nz > bounds.z1) return false;
+          return !isCellBlockedAt(occupied, packCellKey(nx, nz), span);
+        },
+      );
+      const pen = spec.profile?.access.length ? (hasOpen ? 0 : 120) : hasOpen ? 0 : 25;
+      const dist =
+        Math.abs(x - sx) +
+        Math.abs(z - sz) +
+        pen +
+        hashSeed01(room.seed, `${spec.id}:${x},${z}`) * 0.1;
+      candidates.push([dist, x, z]);
+    }
+  }
+  candidates.sort((a, b) => a[0] - b[0]);
+  return {
+    placement: candidates.length > 0 ? [candidates[0]![1], candidates[0]![2]] : undefined,
+    candidates,
+  };
+};
+
+export const makeBeamedRoom = (
+  props: readonly InteriorPropSpec[],
+  volumes: readonly InteriorVolumeSpec[] = [],
+): InteriorRoomInput => ({
+  ...makeRoom(props, volumes),
+  architecture: {
+    floor_pattern: 'plank',
+    baseboard: 'trim',
+    wainscot: 'paneled',
+    ceiling: 'beamed',
+  },
+  seed: 42,
+});
+export const suiteHall = `ashfox 1
+structure suite_hall {
+  import "std/structure/arrangement/groups" as groups;
+  import "std/asset/furniture/fireplace" as f_fireplace;
+  import "std/asset/furniture/parlor_sofa" as f_parlor_sofa;
+  import "std/asset/furniture/oak_chair" as f_oak_chair;
+  import "std/asset/furniture/counter" as f_counter;
+  import "std/asset/furniture/tap_stool" as f_tap_stool;
+  import "std/asset/furniture/writing_desk" as f_writing_desk;
+  import "std/asset/furniture/desk_lamp" as f_desk_lamp;
+  import "std/asset/furniture/wardrobe" as f_wardrobe;
+  import "std/asset/furniture/single_bed" as f_single_bed;
+  import "std/asset/furniture/nightstand" as f_nightstand;
+  import "std/asset/furniture/chandelier" as f_chandelier;
+  density = 2;
+  seed = 101;
+  size = (18b, 10b, 18b);
+  palette {
+    stone = stone_bricks;
+    oak = oak_planks;
+    plaster = white_terracotta;
+    log = dark_oak_log(axis = y);
+    beam = dark_oak_log(axis = x);
+    stair = dark_oak_stairs;
+    ridge = dark_oak_slab(type = bottom);
+    glass = glass_pane;
+    sill = spruce_slab(type = top);
+    shutter = spruce_trapdoor(facing = south, half = bottom, open = true);
+    door = oak_door(facing = north, half = lower, hinge = left, open = false);
+  }
+  floor ground {
+    y = 0b;
+    height = 6b;
+    room great_room {
+      from = (1b, 1b); size = (15b, 14b); kind = tavern; plinth = stone; floor = oak; wall = plaster; frame = log; ceiling = oak;
+      interior {
+        dna { arch = rustic; mood = warm_hearth; }
+        architecture { floor_pattern = herringbone; baseboard = trim; wainscot = paneled; ceiling = beamed; }
+        alcove hearth_niche { kind = display; wall = north; width = 2; height = 2; }
+        place lounge_nw { asset = f_fireplace; group = groups.HearthLounge; at = (4, 1, 3); facing = south; }
+        place sofa { asset = f_parlor_sofa; at = (4,1,6); facing = north; }
+        platform bar_dais {
+          on = east; size = (4, 5); height = 0.25b; step_facing = west;
+          place main_bar { asset = f_counter; group = groups.BarSeating; facing = west; }
+        }
+        place desk_sw { asset = f_writing_desk; group = groups.StudyNook; at = (4, 1, 11); facing = north; }
+        place guest_bed { asset = f_single_bed; group = groups.BedroomSuite; at = (11, 1, 3); facing = south; }
+        place wardrobe { asset = f_wardrobe; at = (13,1,3); facing = south; }
+        scatter bedside { query = { all = [desk_lamp]; }; on = "guest_bed:0:0"; count = 1; }
+        place room_lamp { asset = f_chandelier; }
+        sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.45; shaft_length = 4.5; }
+      }
+    }
+    facade great_room.south {
+      door { at = center; width = 1b; height = 2b; block = door; frame = log; lintel = beam; }
+      window { symmetric = 2b; width = 2b; height = 2b; y_offset = 1b; glass = glass; sill = sill; shutter = shutter; lintel = beam; }
+    }
+    facade great_room.north {
+      window { symmetric = 2b; width = 2b; height = 2b; y_offset = 1b; glass = glass; sill = sill; shutter = shutter; lintel = beam; }
+    }
+    facade great_room_sides {
+      on = [great_room.east, great_room.west];
+      window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; sill = sill; shutter = shutter; lintel = beam; }
+    }
+  }
+  roof { on = great_room; style = gable; axis = x; overhang = 1b; pitch = standard; stair = stair; ridge = ridge; gable = plaster; under_eave = true; }
+}`;

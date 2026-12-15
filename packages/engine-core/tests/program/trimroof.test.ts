@@ -1,3 +1,4 @@
+import { registerTest } from '../support/pending';
 import { testStructureCatalog } from '../support/look';
 import { compileOne } from '../support/trimfixture';
 import { literal } from '../support/blocks';
@@ -23,7 +24,7 @@ import { buildPackedStructureAtlases } from '../../src/compiler/structure/mesh/a
 import { bakeStructureTile } from '../../src/compiler/structure/mesh/tileBake';
 import { resolveTrimProfile } from '../../src/compiler/structure/trim/trimProfile';
 import { resolveStructureTrimProfile } from '../../src/compiler/structure/trim/roomTrim';
-import { assertPublicTrimProfile } from '../support/trimregistry';
+import { assertPublicTrimProfile } from '../support/trimfixture';
 import { testStructureSource } from '../support/structuresource';
 
 import { assertMixedRidges } from '../support/crown';
@@ -457,10 +458,4 @@ const main = async (): Promise<void> => {
   console.log('ashfox dna trim, non-medieval roof, and architectural PBR tests ok');
 };
 
-const pending = main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
-const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
-  .__ashfoxEngineTestPromises;
-if (Array.isArray(bucket)) bucket.push(pending);
+registerTest(main());

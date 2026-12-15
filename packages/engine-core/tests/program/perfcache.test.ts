@@ -1,3 +1,4 @@
+import { registerTest } from '../support/pending';
 import { STD_LOOK_LIBRARY } from '../support/look';
 import {
   collectStructureDependencies,
@@ -486,10 +487,4 @@ const main = async (): Promise<void> => {
   console.log('ashfox perfcache tests ok');
 };
 
-const pending = main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
-const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
-  .__ashfoxEngineTestPromises;
-if (Array.isArray(bucket)) bucket.push(pending);
+registerTest(main());

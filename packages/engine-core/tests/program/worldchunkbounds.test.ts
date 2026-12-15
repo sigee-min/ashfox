@@ -1,15 +1,16 @@
-// @exclusive-cpu
+import { registerTest } from '../support/pending';
 import assert from 'node:assert/strict';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
-import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
+
 import { decodePrimitive, parseGlb } from './blockglb';
 import { parseGlbJson, sha256, validator } from '../support/worldgltf';
 
-// Split from worldgltf.test.ts: chunk bounds, scatter grounding, surfaces and LOD node edge cases.
+import { quickWorld } from '../support/worldqa';
+import { assertPineScatter } from '../support/worldgltf';
 const runTests = async (): Promise<void> => {
   // Verify non-divisible chunk_size stays strictly within chunk bounds at LOD2 (stepM = 4)
   const oddUnit = parseWorldSource(
@@ -49,48 +50,7 @@ world odd_extent {
     'horizon Z extent stays chunkSize-aligned',
   );
 
-  const quickWorld = (id: string, body: string) =>
-    compileTestWorld(parseWorldSource(`ashfox 1\nworld ${id} { ${body} }`, `${id}.ashfox`));
-  // Verify 512m world scatter grounds to LOD0 voxel column surface and emits full-turn yaw rotations
-  const wideProd = quickWorld(
-    'wide_hills',
-    `import "../structures/trees/scots_pine.ashfox" as scots_pine; terrain { size = 512u; chunk_size = 128u; streaming = true; seed = 19; }
-  region hills { landform = alpine_valley; at = (0, 0); radius = 220; elevation = 84; climate = temperate; }
-  scatter pines { asset = scots_pine; biome = [temperate_forest, temperate_grass, alpine_rock]; density = 0.25; min_spacing = 12; avoid = [settlements, water, cliffs]; }`,
-  );
-  assert.ok(wideProd.scatters.length >= 20, 'wide world should place scatter props');
-  for (const inst of wideProd.scatters) {
-    const colY = sampleVoxelColumnElevation(
-      wideProd.heightfield.heights,
-      wideProd.heightfield.gridSize,
-      wideProd.heightfield.size,
-      wideProd.heightfield.chunkSize,
-      inst.position[0],
-      inst.position[2],
-    );
-    assert.equal(inst.position[1], colY, 'scatter must sit exactly on LOD0 voxel column elevation');
-  }
-  const wideBundle = buildWorldGltfBundle(wideProd);
-  const scatterChunk = wideBundle.chunks.find((c) => c.meta.scatterCount >= 4);
-  assert.ok(scatterChunk, 'expected chunk with multiple scatter instances');
-  const glb = scatterChunk.glbBytes;
-  const chunkJson = parseGlbJson(glb) as {
-    meshes: { name?: string; primitives: { attributes: { NORMAL?: number } }[] }[];
-    nodes: { name?: string; children?: number[] }[];
-  };
-  const lod0Leaves = chunkJson.meshes.find((m) => m.name?.endsWith('_lod0_leaves'));
-  assert.ok(lod0Leaves, 'chunk emits bounded LOD0 voxel leaf-block mesh for pine trees');
-  assert.equal(lod0Leaves.primitives.length, 1, 'leaf blocks coalesce into 1 draw call');
-  const leafNode = chunkJson.nodes.some((n) => Boolean(n.name?.endsWith('_LOD0_leaves')));
-  assert.ok(leafNode, 'LOD0 voxel leaf-block node present');
-  assert.equal(
-    chunkJson.meshes.some(
-      (m) => m.name?.endsWith('_lod0_scatter') || Boolean(m.name?.startsWith('scatter_')),
-    ),
-    false,
-    'block-stamped pine trees must not emit legacy scatter meshes',
-  );
-
+  assertPineScatter(256);
   const flatMeta = buildWorldGltfBundle(
     quickWorld(
       'flat_bounds',
@@ -157,12 +117,4 @@ world odd_extent {
   assert.ok(Array.isArray(c0Doc.nodes[0]!.extras?.ashfoxLod?.distances));
 };
 
-const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
-  .__ashfoxEngineTestPromises;
-const pending = runTests();
-if (Array.isArray(bucket)) bucket.push(pending);
-else
-  pending.catch((err) => {
-    console.error(err);
-    process.exitCode = 1;
-  });
+registerTest(runTests());

@@ -67,3 +67,223 @@ export const validateGlb = async (
   });
   assert.equal(rep.issues.numErrors, 0, JSON.stringify(rep.issues));
 };
+
+import { testStructureCatalog } from '../support/look';
+
+import type { StructureGrid } from '../../src/compiler/structure/contract';
+import { resolveTrimProfile } from '../../src/compiler/structure/trim/trimProfile';
+import {
+  resolveRoomTrimProfile,
+  resolveTrimProfileAt,
+} from '../../src/compiler/structure/trim/roomTrim';
+
+export const assertRoomProbes = (grid: StructureGrid): void => {
+  const base = resolveTrimProfile(testStructureCatalog.trim, 'modern');
+  for (const n of [64, 128]) {
+    let checks = 0;
+    const interiors = Array.from({ length: n }, (_, i) => {
+      const room = grid.interiors![i % 2]!;
+      const x = (i % 8) * 16;
+      const y = Math.floor(i / 8) * 16;
+      const from = new Proxy([x, y, 0] as const, {
+        get(target, key) {
+          if (key === '0') checks++;
+          return Reflect.get(target, key);
+        },
+      });
+      return {
+        ...room,
+        room_id: String(i),
+        input: { ...room.input, bounds_from: from, bounds_to: [x + 7, y + 7, 7] as const },
+      };
+    });
+    const indexed = { ...grid, interiors };
+    const profiles = interiors.map((room) => resolveRoomTrimProfile(indexed, room.room_id, base));
+    checks = 0;
+    for (let i = 0; i < n; i++) {
+      const x = (i % 8) * 16;
+      const y = Math.floor(i / 8) * 16;
+      assert.equal(resolveTrimProfileAt(indexed, x, y, 0, base), profiles[i]);
+      assert.equal(resolveTrimProfileAt(indexed, x + 8, y + 8, 8, base), profiles[i]);
+      assert.equal(resolveTrimProfileAt(indexed, x, y - 1, 0, base), base);
+    }
+    assert.ok(checks >= n && checks <= 8 * n, `${checks} candidate tests for ${n} rooms`);
+  }
+};
+
+export const ALL_ARCHES: readonly string[] = [
+  'medieval',
+  'fantasy',
+  'rustic',
+  'japanese',
+  'nordic',
+  'desert',
+  'scifi',
+  'modern',
+  'dungeon',
+  'gothic',
+  'industrial',
+  'postapoc',
+];
+
+export const collectSlotTiles = (arch: string): readonly string[] => {
+  const s = resolveTrimProfile(testStructureCatalog.trim, arch).slots;
+  return [
+    s.plinth.tile,
+    s.plinth.capTile,
+    ...(s.plinth.revealTile ? [s.plinth.revealTile] : []),
+    s.frame.primaryTile,
+    s.frame.shoeTile,
+    s.frame.capitalTile,
+    s.frame.beltTile,
+    ...(s.frame.accentTile ? [s.frame.accentTile] : []),
+    s.opening.paneTile,
+    s.opening.jambTile,
+    s.opening.headerTile,
+    s.opening.keystoneTile,
+    s.opening.sillTile,
+    s.opening.mullionTile,
+    s.opening.archTile,
+    s.canopy.roofTile,
+    s.canopy.trimTile,
+    s.canopy.bracketTile,
+    ...(s.canopy.accentTile ? [s.canopy.accentTile] : []),
+    s.crown.ridgeBeamTile,
+    s.crown.finialTile,
+    s.crown.eaveTile,
+    s.crown.bracketTile,
+    s.crown.copingTile,
+    s.crown.copingAccentTile,
+    s.details.pipeTile,
+    s.details.pipeBracketTile,
+    s.details.sconceFrameTile,
+    s.details.sconceGlowTile,
+    s.details.ventFrameTile,
+    s.details.ventGrilleTile,
+  ];
+};
+
+import { testSurfaceCatalog } from '../support/look';
+
+import {
+  buildStructureBakedMesh,
+  compileStructureUnits,
+  resolveStructureTrimProfile,
+  TrimProfileRegistry,
+  type StructureBakedMesh,
+} from '@ashfox/engine-core';
+
+export const assertPublicTrimProfile = (): void => {
+  const file = 'harbor.ashfox';
+  const unit = parseStructureSource(
+    `ashfox 1
+structure harbor_roof {
+  density = 2; seed = 17; size = (4b, 4b, 4b);
+  palette { stair = oak_stairs(facing = east, half = bottom); }
+  box { from = (2b, 2b, 1b); to = (2b, 2b, 2b); block = stair; }
+}`,
+    file,
+  );
+  const { grid, lighting } = compileStructureUnits(
+    testStructureCatalog,
+    file,
+    new Map([[file, unit]]),
+    {},
+    (_, spec) => spec,
+  );
+  const base = resolveTrimProfile(testStructureCatalog.trim, 'industrial');
+  const harbor = {
+    ...base,
+    arch: 'harbor',
+    slots: {
+      ...base.slots,
+      crown: { ...base.slots.crown, eaveStyle: 'sleek_fascia' as const, eaveTile: 'harbor_copper' },
+    },
+  };
+
+  const registry = new TrimProfileRegistry(testSurfaceCatalog, [harbor], {
+    harbor_copper: 'copper_block',
+  });
+  const options = { arch: 'harbor', trimProfiles: registry };
+  harbor.slots.crown.eaveTile = 'riveted_iron';
+  const profile = resolveStructureTrimProfile(grid, options);
+  assert.equal(profile.arch, 'harbor');
+  assert.equal(profile.family, 'industrial');
+  assert.equal(profile.slots.crown.eaveTile, 'harbor_copper');
+  assert.throws(
+    () => resolveStructureTrimProfile(grid, { arch: 'harbor' }),
+    /Unknown trim profile/,
+  );
+  assert.throws(
+    () => new TrimProfileRegistry(testSurfaceCatalog, [base]),
+    /duplicate trim profile/,
+  );
+  harbor.slots.crown.eaveTile = 'harbor_copper';
+  assert.throws(() => new TrimProfileRegistry(testSurfaceCatalog, [harbor]), /Unknown crown tile/);
+
+  assert.throws(
+    () => new TrimProfileRegistry(testSurfaceCatalog, [harbor], { harbor_copper: 'missing' }),
+    /Invalid trim tile/,
+  );
+  const mesh = buildStructureBakedMesh(testSurfaceCatalog, grid, lighting, {}, options);
+  const weathered = buildStructureBakedMesh(
+    testSurfaceCatalog,
+    grid,
+    lighting,
+    {},
+    {
+      arch: 'harbor',
+      trimProfiles: new TrimProfileRegistry(testSurfaceCatalog, [harbor], {
+        harbor_copper: 'weathered_copper',
+      }),
+    },
+  );
+  assertCopperBoards(mesh, weathered);
+};
+
+const assertCopperBoards = (mesh: StructureBakedMesh, weathered: StructureBakedMesh): void => {
+  const shell = mesh.batches.find((b) => b.textureId === 'struct_atlas_opaque');
+  const alternate = weathered.batches.find((b) => b.textureId === 'struct_atlas_opaque');
+  assert.ok(shell && alternate);
+  assert.deepEqual(shell.positions, alternate.positions);
+  assert.notDeepEqual(
+    mesh.textures[shell.textureId]?.pbr?.baseColor,
+    weathered.textures[alternate.textureId]?.pbr?.baseColor,
+  );
+
+  // Changing only the crown surface moves its faces to a different atlas rectangle.
+  // The fascia spans two cells. Each bargeboard spans one.
+  const bounds = new Map<string, number[]>();
+  for (let i = 0; i < shell.positions.length; i += 12) {
+    const points = shell.positions.slice(i, i + 12).map((v) => Number((v * 16).toFixed(4)));
+    const x = points.filter((_, j) => j % 3 === 0);
+    const y = points.filter((_, j) => j % 3 === 1);
+    const z = points.filter((_, j) => j % 3 === 2);
+    const face = [
+      Math.min(...x),
+      Math.min(...y),
+      Math.min(...z),
+      Math.max(...x),
+      Math.max(...y),
+      Math.max(...z),
+    ];
+    bounds.set(
+      face.join(','),
+      shell.uvs
+        .slice((i / 3) * 2, (i / 3) * 2 + 8)
+        .map((v, j) => v - alternate.uvs[(i / 3) * 2 + j]!),
+    );
+  }
+  const faces = [
+    [-2.2, 35, -16, 0, 37.8, -16],
+    [-2.2, 35, -16, -2.2, 37.8, 0],
+    [-2.2, 35, 0, -2.2, 37.8, 16],
+    [0, 32, -18.2, 0, 34.8, -16],
+    [0, 32, -18.2, 16, 34.8, -18.2],
+    [0, 32, 16, 0, 34.8, 18.2],
+    [0, 32, 18.2, 16, 34.8, 18.2],
+  ];
+  const shift = bounds.get(faces[0]!.join(','));
+  assert.ok(shift?.some((v) => v !== 0));
+  for (const face of faces) assert.deepEqual(bounds.get(face.join(',')), shift, face.join(','));
+};

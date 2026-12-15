@@ -1,7 +1,7 @@
 import { cell } from '../support/blocks';
 import { testSurfaceCatalog } from '../support/look';
 import { testStructureCatalog } from '../support/look';
-import { assertRoomProbes } from '../support/roomprobes';
+import { assertRoomProbes } from '../support/trimfixture';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import {

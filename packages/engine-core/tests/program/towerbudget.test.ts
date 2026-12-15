@@ -1,4 +1,4 @@
-// @exclusive-cpu
+import { registerTest } from '../support/pending';
 import { assertTowerDraw } from '../support/towerdraw';
 
 import { checkChunkDrawBudget } from '../../src/audit/world/drawBudget';
@@ -16,7 +16,7 @@ import { compileBareTowerProxyWorld, compileTowerProxyWorld, glbJson } from '../
 // #503: zero-tower baseline and horizon draw-budget gate for far-field tower proxies.
 
 const testZeroTowers = (): { product: WorldProduct; horizonGlbBytes: Uint8Array } => {
-  const product = compileBareTowerProxyWorld();
+  const product = compileBareTowerProxyWorld(64);
   assert.equal(buildTowerProxyMesh(product), null, 'no towers, no proxy');
   const horizonGlbBytes = buildWorldHorizonGlb(product);
   const json = glbJson(horizonGlbBytes);
@@ -80,17 +80,9 @@ const testHorizonDrawBudget = (
 const run = async (): Promise<void> => {
   await waitForMeshoptEncoder();
   const { product: bare, horizonGlbBytes: bareGlb } = testZeroTowers();
-  const product = compileTowerProxyWorld();
+  const product = compileTowerProxyWorld(64);
   testHorizonDrawBudget(product, bare, bareGlb);
   console.log('tower proxy budget tests ok');
 };
 
-const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
-  .__ashfoxEngineTestPromises;
-const pending = run();
-if (Array.isArray(bucket)) bucket.push(pending);
-else
-  pending.catch((error) => {
-    console.error(error);
-    process.exitCode = 1;
-  });
+registerTest(run());

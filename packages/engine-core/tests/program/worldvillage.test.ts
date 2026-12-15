@@ -1,4 +1,3 @@
-// @exclusive-cpu
 import assert from 'node:assert/strict';
 import {
   SINGLE_IMPORT,
@@ -25,7 +24,7 @@ import { renderWorldTopMapPng } from '../../src/export/targets/gltf/world/worldQ
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { DEFAULT_ASHFOX_SETTINGS, validateSettingsLayer } from '../../src/settings';
 import { findWorldPath } from '../support/navpath';
-import { testPropWorkspace } from '../support/propbundle';
+import { testModelWorkspace } from '../support/propbundle';
 import { testTreePackage } from '../support/trees';
 import { VILLAGE_TREE_IMPORTS, compileTestWorld, testWorldTrees } from '../support/world';
 import { compileWithStdLook } from '../support/look';
@@ -145,7 +144,7 @@ assert.throws(
 
 // 2. All 4 village plans compile, orient frontages, terrace independently, bake lanes, and pass audit.
 for (const [plan, center] of VILLAGE_PLANS) {
-  const src = villagePlanSource(plan, center);
+  const src = villagePlanSource(plan, center, 128);
   const unit = parseWorldSource(src, `${plan}.ashfox`);
   const prod = compileTestWorld(unit, VILLAGE_SIZES);
   const bundle = buildWorldGltfBundle(prod);
@@ -360,7 +359,22 @@ for (const edge of curvedNav.edges) {
 assert.equal(findWorldPath(curvedNav, [0, 26], [0, 0]).found, true);
 // 6. Production directory/entry world compilers honor workspace config.settings and runtime settings override.
 const VILLAGE_TREES = testTreePackage();
-const fixtureProps = testPropWorkspace(['cow', 'sheep']);
+const fixtureProps = testModelWorkspace([
+  'cow',
+  'sheep',
+  'village_hearth',
+  'village_lantern',
+  'village_bench',
+  'notice_board',
+  'stone_planter',
+  'town_signpost',
+  'crop_greens',
+  'village_gate',
+  'village_fence',
+  'village_hay',
+  'village_trough',
+  'kerb_stone',
+]);
 const dirConfig = JSON.stringify({
   format: 'ashfox-workspace',
   version: 1,
