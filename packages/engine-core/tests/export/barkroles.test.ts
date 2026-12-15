@@ -1,8 +1,8 @@
+import { speciesIds, speciesProfiles } from '../support/fixtures';
 import { cell } from '../support/blocks';
 import { testArchTiles, testLayer, testSlotCount, testSpec, testRecord } from '../support/atlas';
 import { testTile } from '../support/atlas';
 import assert from 'node:assert/strict';
-import { TREE_SPECIES_IDS, TREE_SPECIES_META } from '../../src/compiler/world/treeCatalog';
 
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 import { leafBlocks as TREE_LEAF_BLOCKS } from '../support/blocks';
@@ -54,8 +54,8 @@ for (const side of [
 }
 
 // 3. Every TreeSpeciesMeta bark layer is a real terrain array role.
-for (const id of TREE_SPECIES_IDS) {
-  assert.ok(testArchTiles.includes(TREE_SPECIES_META[id].barkLayer), `${id} bark layer`);
+for (const id of speciesIds) {
+  assert.ok(testArchTiles.includes(speciesProfiles[id]!.barkLayer), `${id} bark layer`);
 }
 
 // 4. World structure placement keeps every species leaf (incl. existing oak/spruce placements)

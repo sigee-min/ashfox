@@ -1,5 +1,6 @@
+import { speciesIds, speciesProfiles } from '../support/fixtures';
 import assert from 'node:assert/strict';
-import { TREE_SPECIES_IDS, TREE_SPECIES_META } from '../../src/compiler/world/treeCatalog';
+
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { WORLD_BIOME_IDS } from '../../src/project/world/contract';
 import { compileTestWorld, testWorldTrees } from '../support/world';
@@ -65,7 +66,7 @@ for (const alias of [
   'pear_tree',
   'grand_linden_tree',
 ]) {
-  expectImportFailure(`retired alias ${alias}`, treeWorld(TREE_SPECIES_IDS, SCATTER(alias)), [
+  expectImportFailure(`retired alias ${alias}`, treeWorld(speciesIds, SCATTER(alias)), [
     `unknown tree asset ${alias}`,
   ]);
 }
@@ -77,8 +78,8 @@ expectImportFailure('retired tree id', treeWorld(['savanna_cypress'], SCATTER('p
 expectImportFailure('empty palette', treeWorld([], SCATTER('wild_tree')), [
   'no tree species imported',
 ]);
-const barren = TREE_SPECIES_IDS.flatMap((id) =>
-  WORLD_BIOME_IDS.filter((b) => (TREE_SPECIES_META[id].biomeWeights[b] ?? 0) === 0).map(
+const barren = speciesIds.flatMap((id) =>
+  WORLD_BIOME_IDS.filter((b) => (speciesProfiles[id]!.biomeWeights[b] ?? 0) === 0).map(
     (b) => [id, b] as const,
   ),
 )[0];

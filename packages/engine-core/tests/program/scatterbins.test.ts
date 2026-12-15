@@ -1,3 +1,4 @@
+import { testGrowth, testFixtures } from '../support/fixtures';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import {
@@ -37,6 +38,8 @@ const area = gridSize ** 2;
 const edge = size / 2 - cellSize / 2;
 const rule = source.scatters[0]!;
 const policyFor = createScatterPolicies({
+  growth: testGrowth,
+  fixtures: testFixtures,
   settlements: [],
   roads: [],
   caves: [],
@@ -223,6 +226,10 @@ const generate = (
     base.landUse,
     env.caves,
     hf.cavePortalMask,
+    [],
+    base.growth,
+    [],
+    base.fixtures,
   );
   return { ...base, ...env, source: input, scatters: instances };
 };
@@ -322,7 +329,7 @@ const oversized = createScatterPolicies({ ...base, ...geometry(2) })({
 assert.equal(oversized.exclusionAt(0, 0, dense.asset), 'cave clearance');
 
 const comparisonCount = (count: number) => {
-  const env = geometry(count);
+  const env = { ...geometry(count), growth: testGrowth, fixtures: base.fixtures };
   const policy = createScatterPolicies({ ...base, ...env })(dense);
   policy.exclusionAt(20, 20, dense.asset);
   streetTreeSiteViolation([-12, 4], env);

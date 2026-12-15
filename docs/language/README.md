@@ -356,6 +356,130 @@ Resolved camera preset inputs.
 | `darken_ev_per_sec` | `{"kind":"number","unit":"ratio"}` | false | — | Darken ev per sec. |
 | `metering` | `{"kind":"enum","values":["center_weighted","average"]}` | false | — | Metering. |
 
+### `dressing_budget`
+
+Placement limit per site.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `per_site` | `{"kind":"number","integer":true,"unit":"none","min":1,"max":1024}` | false | — | Maximum number of props. |
+
+### `dressing_item`
+
+One fixture request within a measured zone.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `role` | `{"kind":"tag"}` | true | — | Role of a planted natural asset. |
+| `asset` | `{"kind":"asset"}` | true | — | Fixture reference. |
+| `query` | `{"kind":"record","schema":"asset_query"}` | true | — | Match candidate tags. |
+| `at` | `{"kind":"enum","values":["door","front","side","back","yard","wall","corner","sign","post","eave","seam","boundary","gate","edge","crossing","cable","row","center","junction","verge","ring","pole","stock","grove","hedgerow","shrub","midpoint","parking"]}` | false | — | Placement anchor. |
+| `alternatives` | `{"kind":"list","of":{"kind":"enum","values":["door","front","side","back","yard","wall","corner","sign","post","eave","seam","boundary","gate","edge","crossing","cable","row","center","junction","verge","ring","pole","stock","grove","hedgerow","shrub","midpoint","parking"]},"maxItems":8}` | true | `[]` | Fallback anchors in order. |
+| `mount` | `{"kind":"enum","values":["ground","wall","span"]}` | true | — | Support mechanism. |
+| `spacing` | `{"kind":"number","unit":"metre","min":0.01}` | true | — | Repeat distance. |
+| `chance` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Probability of a request. |
+| `count` | `{"kind":"vec2","unit":"none"}` | true | — | Minimum and maximum repeats. |
+| `blind` | `{"kind":"bool"}` | true | — | Requires uninterrupted wall. |
+| `unlit` | `{"kind":"bool"}` | true | — | Only place if no light hangs here. |
+| `reach` | `{"kind":"number","unit":"metre","min":0.01}` | true | — | Maximum span. |
+
+### `dressing_kit`
+
+Items and budget for one dressing zone.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `zone` | `{"kind":"enum","values":["yard","wall_base","street","overhead","enclosure","kerb","field","roof","plaza"]}` | false | — | Measured zone. |
+| `crop` | `{"kind":"tag"}` | true | — | Field rotation role. |
+| `when` | `{"kind":"record","schema":"dressing_when"}` | true | — | Site filter. |
+| `items` | `{"kind":"list","of":{"kind":"record","schema":"dressing_item"},"maxItems":128}` | false | — | Requests in priority order. |
+| `budget` | `{"kind":"record","schema":"dressing_budget"}` | true | — | Placement budget. |
+
+### `dressing_theme`
+
+Ordered kit references for settlement dressing.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `kits` | `{"kind":"list","of":{"kind":"asset"},"maxItems":256}` | false | — | Kits active in this theme. |
+
+### `dressing_when`
+
+Filter sites by their tags and settlement tier.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `tags` | `{"kind":"record","schema":"asset_query"}` | true | — | Match candidate tags. |
+| `tier` | `{"kind":"vec2","unit":"none"}` | true | — | Inclusive tier range, starting at one. |
+
+### `fixture_light`
+
+Local lamp head and light output in metres.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `colors` | `{"kind":"list","of":{"kind":"color"},"maxItems":16}` | false | — | Palette per placement. |
+| `radius` | `{"kind":"number","unit":"none","min":5e-324}` | false | — | Falloff radius. |
+| `intensity` | `{"kind":"number","unit":"none","min":5e-324}` | false | — | Light output. |
+| `height` | `{"kind":"number","unit":"none","min":5e-324}` | false | — | Height above the base. |
+| `reach` | `{"kind":"number","unit":"none"}` | true | `0` | Reach along the forward axis. |
+| `fixture` | `{"kind":"tag"}` | false | — | Registered light fixture. |
+| `shadow` | `{"kind":"bool"}` | true | `false` | Cast shadows. |
+
+### `fixture_stop`
+
+Resident activity at a prop.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `groups` | `{"kind":"list","of":{"kind":"enum","values":["water","notices","shopping","rest","morning","midday"]},"maxItems":6}` | false | — | Destination groups. |
+| `activity` | `{"kind":"tag"}` | false | — | Activity at this stop. |
+| `dwell` | `{"kind":"number","unit":"none","min":5e-324}` | false | — | Duration in seconds. |
+| `sides` | `{"kind":"list","of":{"kind":"enum","values":["front","left","right","back"]},"maxItems":4}` | false | — | Access sides. |
+| `outward` | `{"kind":"bool"}` | true | `false` | Face away from the prop. |
+
+### `flora`
+
+Ground cover with a registered sprite.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `tags` | `{"kind":"list","of":{"kind":"tag"},"maxItems":64}` | false | — | Tags for world queries. |
+| `form` | `{"kind":"enum","values":["cross","blades","card_cluster","rosette","pad"]}` | false | — | Card arrangement. |
+| `texture` | `{"kind":"asset"}` | false | — | Sprite reference. |
+| `upper` | `{"kind":"tag"}` | true | — | Second sprite above the first. |
+| `height` | `{"kind":"vec2","unit":"metre"}` | true | — | Height range. |
+| `width` | `{"kind":"number","unit":"metre","min":0.001}` | true | — | Card width. |
+| `blades` | `{"kind":"number","unit":"none","integer":true,"min":1,"max":16}` | true | — | Upright card count. |
+| `bend` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Tip deflection. |
+| `emissive` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Self illumination. |
+| `wind` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Wind response. |
+| `tint` | `{"kind":"bool"}` | true | — | Tint by ground colour. |
+
+### `flora_patch`
+
+First matching habitat rule in declaration order.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `habitats` | `{"kind":"list","of":{"kind":"tag"},"maxItems":64}` | false | — | Biomes or local habitats. |
+| `density` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Coverage. |
+| `shade` | `{"kind":"bool"}` | true | — | Require canopy shade. |
+| `meadow_lt` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Noise threshold. |
+| `meadow_gt` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Noise threshold. |
+| `flower_lt` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Noise threshold. |
+| `flower_gt` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Noise threshold. |
+| `species` | `{"kind":"list","of":{"kind":"record","schema":"flora_share"},"maxItems":64}` | false | — | Plant weights. |
+
+### `flora_share`
+
+Relative abundance.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `plant` | `{"kind":"asset"}` | false | — | Plant design. |
+| `weight` | `{"kind":"number","unit":"none","min":0.001}` | false | — | Positive weight. |
+
 ### `furniture_palette`
 
 Furniture and wall surfaces.
@@ -444,6 +568,17 @@ Resolved look preset inputs.
 | `block_light` | `{"kind":"color"}` | false | — | Block light. |
 | `night_emissive_gain` | `{"kind":"number","unit":"ratio","min":0}` | false | — | Night emissive gain. |
 | `anchor_stage` | `{"kind":"enum","values":["dawn","noon","golden_hour","night"]}` | false | — | Anchor stage. |
+
+### `natural_family`
+
+Designs and collision class of an imported natural structure.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `tags` | `{"kind":"list","of":{"kind":"tag"},"maxItems":64}` | false | — | Tags for world queries. |
+| `seed_offset` | `{"kind":"number","unit":"none","integer":true,"min":-2147483648,"max":2147483647}` | true | — | Offset the asset hash to preserve authored stamp variation. |
+| `form` | `{"kind":"enum","values":["rock","log","shrub"]}` | false | — | Collision class. |
+| `variants` | `{"kind":"list","of":{"kind":"tag"},"maxItems":64}` | false | — | Authored design names. |
 
 ### `opening_style`
 
@@ -540,6 +675,26 @@ Sound attachment sources and settlement geometry.
 | `plazas` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | false | — | Props marking a plaza. |
 | `broad` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | false | — | Settlement regimes covering the full district. |
 | `buildings` | `{"kind":"list","of":{"kind":"record","schema":"building_sound"},"maxItems":128}` | false | — | First matching building sound. |
+
+### `stamp_kit`
+
+Named pieces for a bridge style or fortification.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `style` | `{"kind":"enum","values":["arch","timber","girder","ford","fort"]}` | false | — | Civil layout. |
+| `slots` | `{"kind":"list","of":{"kind":"record","schema":"stamp_slot"},"maxItems":9}` | false | — | Structure pieces. |
+
+### `stamp_slot`
+
+Structure piece and repetition within a measured span or fort.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `name` | `{"kind":"enum","values":["deck","end","pier","cap","haunch","rail","light","gate","tower"]}` | false | — | Placement slot. |
+| `asset` | `{"kind":"asset"}` | false | — | Imported structure alias. |
+| `design` | `{"kind":"tag"}` | true | — | Design within the structure. |
+| `repeat` | `{"kind":"enum","values":["cell","column","edge_column","support","arc","edge","edge_support","once"]}` | false | — | Where to repeat the piece. |
 
 ### `structure_audit`
 
@@ -678,6 +833,34 @@ Linear roughness response to normalized height.
 | --- | --- | --- | --- | --- |
 | `base` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | false | — | Roughness at zero elevation. |
 | `from_height` | `{"kind":"number","unit":"none","min":-1,"max":1,"integer":false}` | true | `0` | Change across the height interval. |
+
+### `tree_habitat`
+
+Relative abundance in a biome.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `biome` | `{"kind":"tag"}` | false | — | Biome identifier. |
+| `weight` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Palette weight. |
+
+### `tree_species`
+
+Measured growth limits and authored branching designs for an imported tree.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `tags` | `{"kind":"list","of":{"kind":"tag"},"maxItems":64}` | false | — | Tags for world queries. |
+| `seed_offset` | `{"kind":"number","unit":"none","integer":true,"min":-2147483648,"max":2147483647}` | true | — | Offset the asset hash to preserve authored stamp variation. |
+| `tier` | `{"kind":"enum","values":["forest","courtyard","street"]}` | false | — | Planting scale from the tree envelopes. |
+| `branches` | `{"kind":"list","of":{"kind":"tag"},"maxItems":64}` | false | — | Branch designs in authored order. |
+| `height` | `{"kind":"vec2","unit":"none"}` | false | — | Height range in metres. |
+| `crown` | `{"kind":"vec2","unit":"none"}` | false | — | Crown spread in metres. |
+| `trunk` | `{"kind":"vec2","unit":"none"}` | false | — | Trunk section in square metres. |
+| `clearance` | `{"kind":"number","unit":"none","min":0}` | false | — | Minimum canopy clearance in metres. |
+| `bark` | `{"kind":"tag"}` | false | — | Bark surface. |
+| `block` | `{"kind":"tag"}` | false | — | Trunk block. |
+| `leaves` | `{"kind":"tag"}` | true | — | Leaf texture for leafy species. |
+| `habitats` | `{"kind":"list","of":{"kind":"record","schema":"tree_habitat"},"maxItems":64}` | false | — | Biome weights. |
 
 ### `trim_accent`
 
@@ -911,5 +1094,26 @@ Weather and precipitation response for matching climates.
 | `wetness` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Liquid wetting target. |
 | `effect` | `{"kind":"tag"}` | true | — | Precipitation effect. |
 | `impact` | `{"kind":"tag"}` | true | — | Impact effect. |
+
+### `world_fixture`
+
+Dressing role and spacing, independent of mesh contact geometry.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `pole` | `{"kind":"enum","values":["emitter","signal"]}` | true | — | Spacing class for pole fixtures. |
+| `paints` | `{"kind":"list","of":{"kind":"tag"},"maxItems":64}` | true | — | Compatible model variants for deterministic paint selection. |
+| `asset` | `{"kind":"asset"}` | false | — | Placed model or variant. |
+| `role` | `{"kind":"tag"}` | false | — | Dressing role. |
+| `half` | `{"kind":"vec2","unit":"none"}` | false | — | Planning half extents in metres. |
+| `solid` | `{"kind":"number","unit":"none","min":5e-324}` | true | — | Walker obstruction height. |
+| `mount` | `{"kind":"vec2","unit":"none"}` | true | — | Vertical mount interval in metres. |
+| `hangs` | `{"kind":"bool"}` | true | `false` | Requires support above ground. |
+| `underfoot` | `{"kind":"bool"}` | true | `false` | Does not block walkers. |
+| `modern` | `{"kind":"bool"}` | true | `false` | Usable in modern streets. |
+| `crown` | `{"kind":"bool"}` | true | `false` | Blocks tree crowns. |
+| `glow` | `{"kind":"bool"}` | true | `false` | Emits local glow. |
+| `light` | `{"kind":"record","schema":"fixture_light"}` | true | — | Point light. |
+| `stop` | `{"kind":"record","schema":"fixture_stop"}` | true | — | Resident stop. |
 
 <!-- ashfox:schema:end -->

@@ -6,11 +6,6 @@ import { joinPackagePath } from '../../project/directory/closure';
 import { lexProgramSource } from '../../project/program/syntax/lex';
 import { SourceFailureError } from '../../project/source/failure';
 import { failWorldImport } from '../../project/world/parseSpec';
-import {
-  isWorldPropAsset,
-  worldPropAssetOfModel,
-  type WorldPropAsset,
-} from '../../project/world/propIds';
 import type { WorldProduct } from '../world';
 import type { DirectoryWorkspaceCache } from './cache';
 import type { DirectoryEntry } from './checks';
@@ -22,27 +17,26 @@ import type { EntryOutput, NonWorldDirectoryProduct } from './registry';
 import type { PendingWorld, DirectoryWorldPlan } from './world';
 
 type WorldModelTarget = DirectoryWorldPlan;
-type ProviderPaths = ReadonlyMap<WorldPropAsset, ReadonlySet<string>>;
+type ProviderPaths = ReadonlyMap<string, ReadonlySet<string>>;
 
 type PropModule = DirectoryEntry & { readonly relativePath: string };
 
 const indexPropSource = (
   path: string,
   filesByPath: ReadonlyMap<string, DirectoryFile>,
-  providers: Map<WorldPropAsset, Set<string>>,
+  providers: Map<string, Set<string>>,
   cache?: DirectoryWorkspaceCache,
 ): string | undefined => {
   const file = filesByPath.get(path);
   if (!file || lexProgramSource(file.source).tokens[2]?.value !== 'model') return undefined;
   const meta = inspectCachedSource(file.source, path, cache);
-  const assets = (meta.variantIds ?? [meta.id]).map(worldPropAssetOfModel);
+  const assets = [meta.id, ...(meta.variantIds ?? [])];
   for (const asset of assets) {
-    if (!asset) continue;
     const paths = providers.get(asset) ?? new Set<string>();
     paths.add(path);
     providers.set(asset, paths);
   }
-  return assets.some(Boolean) ? meta.id : undefined;
+  return meta.id;
 };
 
 const indexPropSources = (
@@ -51,7 +45,7 @@ const indexPropSources = (
   entries: readonly DirectoryEntry[] = [],
   cache?: DirectoryWorkspaceCache,
 ) => {
-  const providers = new Map<WorldPropAsset, Set<string>>();
+  const providers = new Map<string, Set<string>>();
   const modules = new Map<string, PropModule>();
   for (const { path } of entries) indexPropSource(path, filesByPath, providers, cache);
   for (const pkg of config.packages) {
@@ -70,10 +64,10 @@ const indexPropSources = (
   return { providers, modules };
 };
 
-const collectWorldPropAssets = ({ unit: world, propModelSources }: WorldModelTarget) => {
+const collectWorldPropAssets = ({ unit: world, fixtures, propModelSources }: WorldModelTarget) => {
   const used = new Set(propModelSources.keys());
   const record = (asset: string): void => {
-    if (isWorldPropAsset(asset)) used.add(asset);
+    if (Object.hasOwn(fixtures, asset)) used.add(asset);
   };
   for (const poi of world.pois) record(poi.asset);
   for (const scatter of world.scatters) record(scatter.asset);
@@ -87,10 +81,8 @@ const planWorldPropPaths = (
 ) => {
   const required = collectWorldPropAssets(target);
   const candidates = new Set(required);
-  if (target.unit.settlements.length || target.unit.boulevards.length) {
-    for (const asset of providers.keys()) candidates.add(asset);
-  }
-  const resolve = (asset: WorldPropAsset) => {
+  for (const asset of target.dressingAssets) if (providers.has(asset)) candidates.add(asset);
+  const resolve = (asset: string) => {
     const explicit = target.propModelSources.get(asset);
     const paths = providers.get(asset);
     if (!explicit && paths && paths.size > 1) {
@@ -103,7 +95,7 @@ const planWorldPropPaths = (
     }
     return explicit ?? paths?.values().next().value;
   };
-  return { required, candidates, resolve };
+  return { required, candidates, resolve, fixtures: target.fixtures };
 };
 
 const indexCompiledModels = (products: readonly ModelCompileProduct[]) => {
@@ -117,27 +109,35 @@ const indexCompiledModels = (products: readonly ModelCompileProduct[]) => {
 };
 
 const bindWorldPropModels = (
-  { required, candidates, resolve }: ReturnType<typeof planWorldPropPaths>,
+  { required, candidates, resolve, fixtures }: ReturnType<typeof planWorldPropPaths>,
   load: (path: string) => readonly ModelCompileProduct[],
 ) => {
   const models = new Map<string, CompiledModel>();
-  const implicitModels = new Map<WorldPropAsset, () => CompiledModel | undefined>();
-  for (const asset of candidates) {
-    const bind = () => {
-      const path = resolve(asset);
-      if (!path) return undefined;
-      let first: CompiledModel | undefined;
-      for (const { entry, model } of load(path)) {
-        if (worldPropAssetOfModel(entry.entryName) !== asset) continue;
-        models.set(entry.entryName, model);
-        first ??= model;
+  const profiles = new Map<string, ModelCompileProduct['assetProfile']>();
+  const implicitModels = new Map<string, () => CompiledModel | undefined>();
+  const bindModel = (asset: string) => {
+    const path = resolve(asset);
+    if (!path) return undefined;
+    const variants = new Set(fixtures[asset]?.paints);
+    let first: CompiledModel | undefined;
+    for (const { entry, model, assetProfile } of load(path)) {
+      if (asset.endsWith('.' + entry.entryName)) {
+        profiles.set(asset, assetProfile);
+        models.set(asset, model);
+        return model;
       }
-      return first;
-    };
+      if (entry.entryName !== asset && !variants.has(entry.entryName)) continue;
+      models.set(entry.entryName, model);
+      first ??= model;
+    }
+    return first;
+  };
+  for (const asset of candidates) {
+    const bind = () => bindModel(asset);
     if (required.has(asset)) bind();
     else implicitModels.set(asset, bind);
   }
-  return { models, implicitModels };
+  return { models, implicitModels, profiles };
 };
 
 const promotePropModule = (config: DirectoryWorkspace, { entry, relativePath }: PropModule) => ({

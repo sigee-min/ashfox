@@ -1,7 +1,5 @@
 import { modelFrame, fixtureVector as scatterVector } from '../../../../compiler/world/modelFrame';
-import { propSpecOf, type WorldPropAsset } from '../../../../compiler/world/village';
 import { projectCardinalBasis } from '../../../../model/identity';
-import { worldPropAssetOfModel } from '../../../../project/world/propIds';
 import type { CompiledModel } from '../../../../model/compiled';
 import {
   compileModelToPropBundle,
@@ -11,7 +9,7 @@ import {
 
 export type CompiledPropModels = ReadonlyMap<string, CompiledModel>;
 
-const scatterBundleCache = new WeakMap<CompiledModel, Map<WorldPropAsset, ModelPropBundle>>();
+const scatterBundleCache = new WeakMap<CompiledModel, Map<number | undefined, ModelPropBundle>>();
 
 type ScatterFrame = ReturnType<typeof projectCardinalBasis>;
 
@@ -32,13 +30,13 @@ const transformPropGeometry = (
 };
 
 const adaptBundleToWorldFrame = (
-  asset: WorldPropAsset,
+  mountTop: number | undefined,
   model: CompiledModel,
   base: ModelPropBundle,
 ): ModelPropBundle => {
   const basis = projectCardinalBasis(model.forward);
-  const mount = propSpecOf(asset).mountHeightM;
-  const yOffset = modelFrame(model, mount?.[1]).mountOffsetY;
+
+  const yOffset = modelFrame(model, mountTop).mountOffsetY;
   if (basis === SCATTER_FRAME && yOffset === 0) return base;
   const a = scatterVector(base.bounds.min, 0, basis, yOffset);
   const b = scatterVector(base.bounds.max, 0, basis, yOffset);
@@ -59,24 +57,21 @@ const adaptBundleToWorldFrame = (
 export const resolvePropBundle = (
   modelId: string,
   compiledModels: CompiledPropModels | undefined,
+  mountTop?: number,
 ): ModelPropBundle => {
-  const asset = worldPropAssetOfModel(modelId);
-  if (!asset) throw new Error(`Unknown world prop model ID "${modelId}".`);
   const model = compiledModels?.get(modelId);
   if (!model) {
-    throw new Error(
-      `Missing compiled .ashfox prop model "${modelId}" for WorldPropAsset "${asset}".`,
-    );
+    throw new Error(`Missing compiled .ashfox prop model "${modelId}".`);
   }
-  let byAsset = scatterBundleCache.get(model);
-  if (!byAsset) {
-    byAsset = new Map();
-    scatterBundleCache.set(model, byAsset);
+  let byMount = scatterBundleCache.get(model);
+  if (!byMount) {
+    byMount = new Map();
+    scatterBundleCache.set(model, byMount);
   }
-  let adapted = byAsset.get(asset);
+  let adapted = byMount.get(mountTop);
   if (!adapted) {
-    adapted = adaptBundleToWorldFrame(asset, model, compileModelToPropBundle(model));
-    byAsset.set(asset, adapted);
+    adapted = adaptBundleToWorldFrame(mountTop, model, compileModelToPropBundle(model));
+    byMount.set(mountTop, adapted);
   }
   return adapted;
 };

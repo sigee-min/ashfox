@@ -69,7 +69,7 @@ const verifyDocumentedSettings = (): void => {
   assert.ok(example);
   const entries = [...example[2]!.matchAll(/--set (\S+)/g)].map(([, entry]) => entry!);
   const settings = parseCliSettings({ ASHFOX_WATER_CLARITY: example[1] }, entries);
-  assert.equal(settings.world?.village?.dressing, 'high');
+  assert.equal(settings.world?.village?.prop_density, 2);
   assert.equal(settings.blocks?.tilePx, 128);
   assert.equal(settings.water?.clarity, 0.85);
 };
@@ -259,7 +259,10 @@ const verifyIntegration = (): Snapshot => {
   assertSettingsFailure(() => parseEnvSettings({ ASHFOX_BLOCKS_TILE_PX: '24' }), /tilePx/);
   assertSettingsFailure(() => parseCliSettings({}, ['blocks.tilePx=129']), /tilePx/);
   assertSettingsFailure(() => parseEnvSettings({ ASHFOX_WORLD_BOGUS: '1' }), /ASHFOX_WORLD_BOGUS/);
-  assertSettingsFailure(() => parseCliSettings({}, ['world.village.dressing=extreme']), /dressing/);
+  assertSettingsFailure(
+    () => parseCliSettings({}, ['world.village.prop_density=extreme']),
+    /prop_density/,
+  );
   assertSettingsFailure(
     () => parseEnvSettings({ ASHFOX_WATER_STYLE: 'voxel_block' }),
     /ASHFOX_WATER_STYLE/,
@@ -311,12 +314,12 @@ const verifyIntegration = (): Snapshot => {
     {
       ASHFOX_WORLD_FLORA_DENSITY: '1.5',
       ASHFOX_WORLD_AO_STRENGTH: '0.4',
-      ASHFOX_WORLD_VILLAGE_DRESSING: 'medium',
+      ASHFOX_WORLD_VILLAGE_PROP_DENSITY: '1',
     },
-    ['world.floraDensity=0', 'world.village.dressing=high', 'world.village.dressing=low'],
+    ['world.floraDensity=0', 'world.village.prop_density=2', 'world.village.prop_density=0'],
   );
   assert.deepEqual(worldCliMerged.world, {
-    village: { dressing: 'low' },
+    village: { prop_density: 0 },
     floraDensity: 0,
     aoStrength: 0.4,
   });
@@ -377,7 +380,7 @@ const verifyIntegration = (): Snapshot => {
       '--set',
       'blocks.normalStrength=0.2',
       '--set',
-      'world.village.dressing=high',
+      'world.village.prop_density=2',
     ],
     { ASHFOX_BLOCKS_TILE_PX: '128' },
   );
@@ -411,7 +414,7 @@ const verifyIntegration = (): Snapshot => {
   assert.match(setDiagnostic.message, /--set.*\/blocks\/maxColors/);
 
   const branch = 'world.village=low';
-  const leaf = 'world.village.dressing=high';
+  const leaf = 'world.village.prop_density=2';
   for (const [first, second, offendingKey] of [
     [branch, leaf, 'world.village'],
     [leaf, branch, 'world.village'],

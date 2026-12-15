@@ -1,4 +1,5 @@
 import type { WORLD_DISTRICTS } from '../../../../library/sdk/language/world';
+import { WORLD_BRIDGE_STYLES } from '../../../../library/sdk/language/world';
 import type { VillageDressingLevel as WorldVillageDressing } from '../../settings/contract';
 import type { WorldRoadSurface } from '../../../../library/sdk/spec/roadSurfaces';
 import type { CameraOverrides } from '../../../../../packages/library/sdk/spec/camera';
@@ -54,47 +55,9 @@ export const WORLD_BIOME_IDS = [
 ] as const;
 export type WorldBiomeId = (typeof WORLD_BIOME_IDS)[number];
 
-/**
- * Closed catalog tree species family ids (`TreeSpeciesMeta` rows in `compiler/world/treeCatalog`).
- * A world structure import aliased with one of these imports that species for tree stamping.
- */
-export const TREE_SPECIES_IDS = [
-  'english_oak',
-  'norway_spruce',
-  'scots_pine',
-  'silver_birch',
-  'weeping_willow',
-  'alpine_snag',
-  'orchard_tree',
-  'blossom_maple',
-  'savanna_cypress',
-  'urban_street_tree',
-] as const;
-export type TreeSpeciesId = (typeof TREE_SPECIES_IDS)[number];
+export type TreeSpeciesId = string;
+export type NaturalPropFamily = string;
 
-/**
- * Closed natural block-prop family ids (`NaturalPropMeta` rows in `compiler/world/naturalCatalog`).
- * A world structure import aliased with one of these imports that prop-tagged family.
- */
-export const NATURAL_PROP_FAMILIES = ['natural_boulder', 'deadfall', 'shrub_hedge'] as const;
-export type NaturalPropFamily = (typeof NATURAL_PROP_FAMILIES)[number];
-
-/** Fortification structures world forts stamp (bastion towers and road gatehouses). */
-export const WORLD_FORT_KITS = { tower: 'fort_bastion_tower', gate: 'fort_gatehouse' } as const;
-
-/** Modular bridge kit structure alias of a bridge style (`bridge_<style>`). */
-export const bridgeKitAlias = (style: WorldBridgeStyle): `bridge_${WorldBridgeStyle}` =>
-  `bridge_${style}`;
-
-/**
- * Import aliases world stamping consumes directly (tree species, natural families, fort and
- * bridge kits); every other structure import must be consumed by a building or streetwall.
- */
-export const isWorldStampKitAlias = (alias: string): boolean =>
-  (TREE_SPECIES_IDS as readonly string[]).includes(alias) ||
-  (NATURAL_PROP_FAMILIES as readonly string[]).includes(alias) ||
-  (Object.values(WORLD_FORT_KITS) as readonly string[]).includes(alias) ||
-  WORLD_BRIDGE_STYLES.some((style) => bridgeKitAlias(style) === alias);
 export const WORLD_SCATTER_BIOMES = ['any', ...WORLD_BIOME_IDS] as const;
 export type WorldScatterBiome = (typeof WORLD_SCATTER_BIOMES)[number];
 
@@ -115,7 +78,7 @@ export type WorldCaveLighting = (typeof WORLD_CAVE_LIGHTINGS)[number];
 export const WORLD_CHAMBER_PILLARS = ['natural', 'timber', 'masonry', 'concrete', 'none'] as const;
 export type WorldChamberPillars = (typeof WORLD_CHAMBER_PILLARS)[number];
 
-export const WORLD_BRIDGE_STYLES = ['arch', 'timber', 'girder', 'ford'] as const;
+export { WORLD_BRIDGE_STYLES };
 export type WorldBridgeStyle = (typeof WORLD_BRIDGE_STYLES)[number];
 
 export const WORLD_LANDMARK_KINDS = [
@@ -213,6 +176,19 @@ export interface WorldRegionSpec {
   readonly ruggedness: number;
 }
 
+export interface FloraQuery {
+  readonly query?: import('../program/syntax/tagQuery').TagQuery;
+  readonly asset: string;
+  readonly density: number;
+  readonly habitat: string;
+}
+export const growthPath = (kind: GrowthQuery['kind'], id: string) =>
+  '../structures/' + (kind === 'trees' ? 'trees' : 'nature') + '/' + id + '.ashfox';
+export interface GrowthQuery {
+  readonly kind: 'trees' | 'natural';
+  readonly query: import('../program/syntax/tagQuery').TagQuery;
+  readonly span: SourceSpan;
+}
 /**
  * A world `import "<relative path>" as <alias>;`. `structure` imports feed settlement `buildings`,
  * streetwalls and stamp kits; `model` imports (including standard assets and files from `assets/models/`) provide the humanoid
@@ -318,6 +294,8 @@ export interface WorldScatterClusterSpec {
 }
 
 export interface WorldScatterSpec {
+  readonly query?: import('../program/syntax/tagQuery').TagQuery;
+  readonly along?: 'road';
   readonly name: string;
   readonly asset: string;
   readonly biomes: readonly WorldScatterBiome[];
@@ -435,6 +413,8 @@ export interface WorldSourceUnit {
   readonly id: string;
   readonly outputs: readonly RawDeclaredOutput[];
   readonly previews: readonly RawDeclaredPreview[];
+  readonly floraQueries?: readonly FloraQuery[];
+  readonly growthQueries?: readonly GrowthQuery[];
   readonly entryImports: readonly WorldEntryImport[];
   readonly ambienceRules?: string;
   readonly presetImports?: readonly WorldEntryImport[];

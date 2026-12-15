@@ -74,6 +74,7 @@ export const districtFiles = new Map(
 );
 export const districtSource = (plan = 'plaza_ring', chunkSize: 32 | 64 = 64) => `ashfox 1
  world district {
+ import "../structures/trees/english_oak.ashfox" as english_oak;
  ${VILLAGE_TREE_IMPORTS}
  import "../structures/nature/shrub_hedge.ashfox" as shrub_hedge;
  ${buildings.map(([id]) => `import "../structures/${id}.ashfox" as ${id};`).join('\n')}

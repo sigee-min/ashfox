@@ -1,6 +1,8 @@
 import { blockSchema } from '@ashfox/internal-contracts';
 const placement = ['at', 'offset', 'facing'];
 export const towerModules = ['podium', 'shaft', 'crown'] as const;
+export const groundCoverForm = 'pad';
+export const floraForms = ['cross', 'blades', 'card_cluster', 'rosette', groundCoverForm] as const;
 export const worldFields = {
   terrain: {
     children: ['erosion', 'hydrology'],
@@ -100,12 +102,27 @@ export const worldFields = {
     [],
     ['kind', 'from', 'through', 'to', 'width', 'max_slope', 'surface'],
   ),
+  flora: blockSchema('flora', [], ['query', 'asset', 'density', 'habitat']),
+  trees: blockSchema('trees', [], ['query']),
+  natural: blockSchema('natural', [], ['query']),
   scatter: {
     children: ['cluster'],
     schema: blockSchema(
       'scatter',
       [],
-      ['asset', 'biome', 'climate', 'density', 'min_spacing', 'avoid', 'scale', 'seed'],
+      [
+        'asset',
+        'query',
+        'along',
+        'spacing',
+        'biome',
+        'climate',
+        'density',
+        'min_spacing',
+        'avoid',
+        'scale',
+        'seed',
+      ],
     ),
   },
   landmark: blockSchema('landmark', [], ['kind', 'at', 'elevation', 'visibility_from']),
@@ -151,4 +168,22 @@ export const WORLD_DISTRICTS = [
   district('outskirts_farmland'),
 ] as const;
 
+export const plantedYards: ReadonlySet<string> = new Set(['cottage', 'farm', 'civic']);
 export const YARD_KITS = ['cottage', 'shopfront', 'forge', 'inn', 'farm', 'civic', 'none'] as const;
+export const streetZone = 'street';
+export const forestTier = 'forest';
+export const treeTiers = [forestTier, 'courtyard', streetZone] as const;
+// Unqualified *_tree references are reserved for tree imports.
+export const isTreeReference = (asset: string) => asset.endsWith('_tree');
+export const WORLD_BRIDGE_STYLES = ['arch', 'timber', 'girder', 'ford'] as const;
+export const dressingZones = [
+  'yard',
+  'wall_base',
+  streetZone,
+  'overhead',
+  'enclosure',
+  'kerb',
+  'field',
+  'roof',
+  'plaza',
+] as const;

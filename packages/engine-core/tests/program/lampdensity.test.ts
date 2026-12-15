@@ -1,3 +1,4 @@
+import { testFixture, testFixtures } from '../support/fixtures';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import type {
@@ -19,7 +20,7 @@ import { stampModernUrbanRoadMarkings } from '../../src/compiler/world/village/p
 import { URBAN_ROAD_SURFACE_CODES as codes } from '../../src/compiler/world/village/regime';
 import { makeEnv, makeFixtureVillage } from '../support/worldpaving';
 import { curbPoses } from '../../src/compiler/world/village/modernLane';
-import { propSpecOf } from '../../src/compiler/world/village/propCatalog';
+
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld, VILLAGE_TREE_IMPORTS } from '../support/world';
 
@@ -226,9 +227,11 @@ const testBlockedKerbFallbackSpacing = (): void => {
     [],
     () => [],
     [],
+    [],
+    testFixtures,
   );
   const sample = { at: [10, -20] as const, dir: [1, 0] as const, dist: 0, totalLen: 40 };
-  const curb = curbPoses(sample, 6, propSpecOf('modern_streetlight').half[1], 1);
+  const curb = curbPoses(sample, 6, testFixture('modern_streetlight').half[1], 1);
   const lampAt = [10, curb[0]!.at[1] + 4.59] as const;
   clearance.recordGround(
     { position: [lampAt[0], 0, lampAt[1]], facingDeg: 0, footprint: [0.64, 1.36] },

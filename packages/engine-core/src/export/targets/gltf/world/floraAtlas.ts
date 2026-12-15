@@ -69,10 +69,18 @@ export const createFloraAtlasBuilder = (compile: typeof compileWorkspaceSprite) 
     bytes: packFloraAtlasPng(defaults),
     ownership: 'retained',
   }));
-  return (sprites?: ReadonlyMap<FloraCellId, SpriteProduct>): WorldAtlasPng => {
-    if (!sprites?.size) return getDefaultAtlas();
+  return (
+    sprites?: ReadonlyMap<FloraCellId, SpriteProduct>,
+    cells?: readonly string[],
+  ): WorldAtlasPng => {
+    if (!sprites?.size && (!cells || cells.length === defaults.size)) return getDefaultAtlas();
     // Merge before resolving lazy cells so overrides keep their standard slots.
-    const catalog = floraCatalog<FloraEntry>(defaults, sprites);
-    return { bytes: packFloraAtlasPng(catalog), ownership: 'disposable' };
+    const catalog = floraCatalog<FloraEntry>(defaults, sprites ?? new Map());
+    return {
+      bytes: packFloraAtlasPng(
+        cells ? new Map(cells.map((id) => [id, catalog.get(id)!])) : catalog,
+      ),
+      ownership: 'disposable',
+    };
   };
 };

@@ -4,7 +4,7 @@ import {
   readWorldSource,
   WORLD_ENTRY,
 } from '../../../../packages/engine-core/tests/support/parallelVale';
-import { testStructureCatalog } from '../../../../packages/engine-core/tests/support/look';
+import { testStructureCatalog, testStampKits } from '../../../../packages/engine-core/tests/support/look';
 import { testSurfaces } from '../../../../packages/engine-core/tests/support/look';
 import { testPropModels } from '../../../../packages/engine-core/tests/support/propbundle';
 import { testCameraResolver } from '../../../../packages/engine-core/tests/support/camera';
@@ -39,6 +39,7 @@ const runTests = async (): Promise<void> => {
   const resolved = resolveWorldStructures(testStructureCatalog, unit, WORLD_ENTRY, readWorldSource);
   const product = compileWorld(unit, {
     look: resolveLook(unit.look, WORLD_ENTRY, readWorldSource).look,
+    stampKits: testStampKits,
     surfaces: testSurfaces,
     cameraResolver: testCameraResolver(),
     ambient: resolveWorldAmbient(WORLD_ENTRY, readWorldSource).ambient,
@@ -134,6 +135,7 @@ const runTests = async (): Promise<void> => {
   const smallUnit = parseWorldSource(SMALL_WORLD, 'tiny_isle.ashfox');
   const smallProduct = compileWorld(smallUnit, {
     look: resolveLook(smallUnit.look, 'tiny_isle.ashfox', readWorldSource).look,
+    stampKits: testStampKits,
     surfaces: testSurfaces,
     cameraResolver: testCameraResolver(),
     ambient: resolveWorldAmbient('tiny_isle.ashfox', readWorldSource).ambient,

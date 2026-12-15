@@ -10,6 +10,7 @@ const THREE_POST_LEGACY_RE = /\b(?:EffectComposer|GTAOPass|UnrealBloomPass)\b/g;
 const UNITY_PROPBLOCK_RE = /\b(?:SetPropertyBlock|GetPropertyBlock)\b/g;
 
 const RETIRED_AUTHORED_CONTRACT_TERMS = Object.freeze([
+  /\bworld\.village\.dressing\b/u,
   /\bminecraft-model\b/iu,
   /\bIntent Program\b/u,
   /\bintent-program(?:-v1)?\b/u,

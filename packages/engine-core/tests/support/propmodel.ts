@@ -1,5 +1,5 @@
+import { testFixtures, testFixture } from './fixtures';
 import { WORLD_FAUNA_CLIPS } from '../../../../packages/library/sdk/spec/lifeModels';
-import { isWorldPropAsset, propSpecOf } from '../../src/compiler/world/village/propCatalog';
 
 const heightById: Readonly<Record<string, number>> = {
   village_lantern: 3.6,
@@ -87,10 +87,10 @@ module finish {
 };
 
 const isLit = (id: string) =>
-  !!(isWorldPropAsset(id) && propSpecOf(id).emitsLight) || luminous.has(id);
+  !!(Object.hasOwn(testFixtures, id) && testFixture(id).emitsLight) || luminous.has(id);
 // Small source fixtures sized to exercise bounds, mounting and emissive separation.
 export const propSource = (id: string, motions?: readonly string[]): string => {
-  const spec = isWorldPropAsset(id) ? propSpecOf(id) : undefined;
+  const spec = Object.hasOwn(testFixtures, id) ? testFixture(id) : undefined;
   const [x, z] = id === 'war_banner' ? [0.5, 0.2] : (spec?.half ?? [0.25, 0.25]);
   const mount = spec?.mountHeightM;
   const h = units(mount ? mount[1] - mount[0] : (heightById[id] ?? spec?.solidM ?? 1));
@@ -142,4 +142,4 @@ model ${id} {
 };
 
 export const fixtureModelPath = (id: string) =>
-  `${isWorldPropAsset(id) ? 'props' : 'livestock'}/${id}.ashfox`;
+  `${Object.hasOwn(testFixtures, id) ? 'props' : 'livestock'}/${id}.ashfox`;

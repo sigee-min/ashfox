@@ -287,6 +287,7 @@ export const buildWorldTerrainTextures = (
   registry: Pick<import('./surfaceRegistry').SurfaceRegistry, 'records'>,
   settings?: AshfoxSettingsOverride,
   floraSprites?: ReadonlyMap<FloraCellId, SpriteProduct>,
+  cells?: readonly string[],
 ): readonly WorldTextureArtifact[] => {
   const atlas = packSurfaceAtlas(registry.records, settings);
   const pngs = [
@@ -294,7 +295,7 @@ export const buildWorldTerrainTextures = (
     atlas.metallicRoughnessPng,
     atlas.normalPng,
     buildTerrainAoLutPng(),
-    buildFloraAtlasPng(floraSprites),
+    buildFloraAtlasPng(floraSprites, cells),
   ];
   return TERRAIN_TEXTURE_URIS.map(([, uri], i) => ({
     path: `chunks/${uri}`,

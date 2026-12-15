@@ -1,3 +1,4 @@
+import { testGrowth, testFixtures, testKits } from './fixtures';
 import { fullLandUse } from '../../src/compiler/world/landUseView';
 import { PlacementResolver } from '../../src/compiler/world/placement';
 import type { WorldCompiledLane } from '../../src/compiler/world/contract';
@@ -97,7 +98,7 @@ export const makeCtx = (opts?: {
 }): DressingCtx => {
   const village = makeVillage(opts?.village);
   const lanes = opts?.lanes ?? [];
-  const env = makeEnv();
+  const env = { ...makeEnv(), growth: testGrowth, kits: testKits };
   return {
     village,
     resolver: new PlacementResolver(env),
@@ -105,9 +106,22 @@ export const makeCtx = (opts?: {
     lanes,
     roads: [],
     landUse: yardLandUse(env),
-    ...createDressingClearance(village, lanes, dressingRoads(env, []), opts?.keepClear ?? []),
+    ...createDressingClearance(
+      village,
+      lanes,
+      dressingRoads(env, []),
+      opts?.keepClear ?? [],
+      [],
+      testFixtures,
+      testGrowth,
+    ),
     masks: [],
     tally: new Map(),
-    trees: { available: ['urban_street_tree'], shrubs: false, file: 'test_urban.ashfox' },
+    trees: {
+      growth: testGrowth,
+      available: ['urban_street_tree'],
+      shrubs: false,
+      file: 'test_urban.ashfox',
+    },
   };
 };

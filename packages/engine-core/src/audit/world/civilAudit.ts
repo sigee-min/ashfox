@@ -1,7 +1,7 @@
+import type { Growth } from '../../compiler/world/growth';
 import type { WorldCompiledSettlement, WorldProduct } from '../../compiler/world/contract';
 import { distToPolyline2d } from '../../compiler/world/landUse';
 import { getRoadTunnelFloorSampler } from '../../compiler/world/tunnelRoute';
-import { isWorldPropAsset, propSpecOf } from '../../compiler/world/village/propCatalog';
 import {
   VILLAGE_TREE_DENSITY,
   alleyAreaM2,
@@ -32,11 +32,12 @@ interface CivilAuditGateResult {
   readonly targets: readonly string[];
 }
 
-/** A fountain, street trees, and `modernUrban` catalog props suit `modern_urban` settlements. */
-const suitsModernEra = (p: { readonly asset: string; readonly kind: string }): boolean =>
-  p.kind === 'fountain' ||
-  p.kind === 'tree' ||
-  (isWorldPropAsset(p.asset) && propSpecOf(p.asset).modernUrban === true);
+/** A fountain, street trees, and `modern` catalog props suit `modern_urban` settlements. */
+const suitsModernEra = (
+  product: WorldProduct,
+  p: { readonly asset: string; readonly kind: string },
+): boolean =>
+  p.kind === 'fountain' || p.kind === 'tree' || product.fixtures[p.asset]?.modern === true;
 
 const MAX_1M_STEP_DELTA = 1.05;
 
@@ -183,10 +184,14 @@ const checkFloodedCivilSurfaces = (product: WorldProduct): CivilAuditGateResult 
   };
 };
 
-const checkModernEraVillage = (s: WorldCompiledSettlement, bad: string[]): void => {
+const checkModernEraVillage = (
+  product: WorldProduct,
+  s: WorldCompiledSettlement,
+  bad: string[],
+): void => {
   const v = s.village!;
   if ((v.farmPlots?.length ?? 0) > 0) bad.push(`${s.name}:farmPlots`);
-  if (!v.props.every(suitsModernEra)) bad.push(`${s.name}:medieval_props`);
+  if (!v.props.every((p) => suitsModernEra(product, p))) bad.push(`${s.name}:medieval_props`);
 };
 
 const checkEraPurity = (product: WorldProduct): CivilAuditGateResult => {
@@ -195,7 +200,7 @@ const checkEraPurity = (product: WorldProduct): CivilAuditGateResult => {
     const v = s.village;
     if (!v) continue;
     if (s.regime === 'modern_urban') {
-      checkModernEraVillage(s, bad);
+      checkModernEraVillage(product, s, bad);
     } else if (s.regime === 'castle_citadel') {
       const hasFort = (v.fortification?.wallSegments.length ?? 0) > 0;
       if (!hasFort) bad.push(`${s.name}:unfortified_citadel`);
@@ -215,6 +220,7 @@ const checkEraPurity = (product: WorldProduct): CivilAuditGateResult => {
 const TREE_SPACES: readonly VillageTreeSpaceKind[] = ['plaza', 'alley', 'yard'];
 
 const tallySettlementTrees = (
+  growth: Growth,
   props: readonly { readonly id: string; readonly kind: string; readonly asset: string }[],
 ): {
   readonly counts: Record<VillageTreeSpaceKind, number>;
@@ -227,16 +233,20 @@ const tallySettlementTrees = (
     const space = villageTreeSpaceOf(prop.id);
     if (!space) continue;
     counts[space] += 1;
-    canopies[space] += treeCanopyAreaM2(prop.asset);
+    canopies[space] += treeCanopyAreaM2(growth, prop.asset);
   }
   return { counts, canopies };
 };
 
-const checkSettlementTreeDensity = (s: WorldCompiledSettlement, bad: string[]): void => {
+const checkSettlementTreeDensity = (
+  growth: Growth,
+  s: WorldCompiledSettlement,
+  bad: string[],
+): void => {
   const v = s.village;
   if (!v || v.dressing === 'low') return;
   const rules = VILLAGE_TREE_DENSITY[s.regime ?? v.regime ?? 'medieval_town'];
-  const { counts, canopies } = tallySettlementTrees(v.props);
+  const { counts, canopies } = tallySettlementTrees(growth, v.props);
   const areas: Record<VillageTreeSpaceKind, number> = {
     plaza: plazaAreaM2(v.plazaRadius),
     alley: alleyAreaM2(v.lanes),
@@ -257,7 +267,7 @@ const checkSettlementTreeDensity = (s: WorldCompiledSettlement, bad: string[]): 
 /** Hard gate: dressed settlements must satisfy `VILLAGE_TREE_DENSITY` counts and canopy bounds. */
 const checkVillageTreeDensity = (product: WorldProduct): CivilAuditGateResult => {
   const bad: string[] = [];
-  for (const s of product.settlements) checkSettlementTreeDensity(s, bad);
+  for (const s of product.settlements) checkSettlementTreeDensity(product.growth, s, bad);
   return {
     id: 'village_tree_density',
     passed: bad.length === 0,

@@ -1,3 +1,4 @@
+import { tagMatcher } from '../program/syntax/tagQuery';
 import { compareText } from '@ashfox/internal-contracts';
 import {
   isVirtualLibrarySpecifier,
@@ -9,7 +10,6 @@ import type { DirectoryWorkspace } from './contract';
 import type { DeclaredAssetKind } from './previewDecl';
 import { floraRoots } from './worldFlora';
 import type { NativeSourceMetadata } from './source';
-import { worldPropAssetOfModel } from '../world/propIds';
 
 export const joinPackagePath = (root: string, rel: string): string =>
   [root, rel].filter(Boolean).join('/');
@@ -188,18 +188,19 @@ const enqueueClosureImports = (
   return null;
 };
 
-/** A model source can provide a catalog prop directly or through an elaborated variant. */
-const isWorldPropModel = (meta: NativeSourceMetadata): boolean =>
-  meta.kind === 'model' && (meta.variantIds ?? [meta.id]).some(worldPropAssetOfModel);
-
 const worldRoots = (packages: Packages, metaByPath: Metadata): readonly ClosureSource[] => {
   const index = declarations(packages);
   const cached = index.worldRoots.get(metaByPath);
   if (cached) return cached;
   const roots: ClosureSource[] = [];
+  const fixtures = new Set([...metaByPath.values()].flatMap((m) => m.fixtureIds ?? []));
   for (const path of index.paths) {
     const meta = metaByPath.get(path);
-    if (meta && isWorldPropModel(meta)) roots.push({ path, meta, allowPkg: true });
+    if (
+      meta?.kind === 'model' &&
+      (fixtures.has(meta.id) || meta.variantIds?.some((id) => fixtures.has(id)))
+    )
+      roots.push({ path, meta, allowPkg: true });
   }
   for (const path of floraRoots) {
     const meta = metaByPath.get(path);
@@ -209,6 +210,23 @@ const worldRoots = (packages: Packages, metaByPath: Metadata): readonly ClosureS
   return roots;
 };
 
+const growthDependencies = (
+  queries: NonNullable<NativeSourceMetadata['growthQueries']>,
+  entryPath: string,
+  metaByPath: Metadata,
+  queue: ClosureStack,
+) => {
+  const selectors = queries.map(({ kind, query }) => ({ kind, matches: tagMatcher(query) }));
+  return (records: NonNullable<NativeSourceMetadata['growthRecords']>) => {
+    for (const row of records) {
+      if (!selectors.some((q) => q.kind === row.kind && q.matches(row.tags))) continue;
+      const path = resolveImportPath(entryPath, growthPath(row.kind, row.id));
+      const meta = path && metaByPath.get(path);
+      if (path && meta) queue.push({ path, meta, allowPkg: false });
+    }
+  };
+};
+import { growthPath } from '../world/contract';
 /**
  * Computes the sorted reachable file closure for an entry, preserving the source-owned
  * diagnostic when the entry or any transitive import is missing or invalid.
@@ -245,9 +263,12 @@ export const collectEntryClosure = (
   if (entry.kind === 'world') {
     for (const root of worldRoots(packages, metaByPath)) queue.push(root);
   }
+  const enqueueGrowth =
+    entry.growthQueries && growthDependencies(entry.growthQueries, entryPath, metaByPath, queue);
   for (let next = queue.pop(); next; next = queue.pop()) {
     const failure = enqueueClosureImports(next, packages, metaByPath, queue, entry);
     if (failure) return { ok: false, failure };
+    if (next.meta.growthRecords) enqueueGrowth?.(next.meta.growthRecords);
   }
   return { ok: true, kind: entry.kind, paths: [...queue.seen].sort(compareText) };
 };

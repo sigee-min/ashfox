@@ -1,3 +1,5 @@
+import { kitReferences } from '../../src/compiler/world/dressing/kits';
+import { testKits } from '../support/fixtures';
 import { verifyBridgeGrading } from './bridgegrading';
 import { gradeBridgeApproaches } from '../../src/compiler/world/bridgeApproach';
 import { clampPolylineSlopes } from '../../src/compiler/world/roadSlope';
@@ -24,7 +26,21 @@ const assertResidentImports = (): void => {
   assert.ok(models.byArchetype.size > 0, 'resident model imports recognized');
   const world = compileTestWorld(unit, { cottage: [7, 5, 7] }, { cottage: 'dwelling' });
   assert.ok(world.worldState.life?.archetypes.length, 'residents consume model imports');
-  assertWorldResidentModels(unit, world, HAMLET_WORLD_PATH, models);
+  const { stamps } = kitReferences(testKits);
+  assertWorldResidentModels(unit, world, HAMLET_WORLD_PATH, models, stamps);
+  const unused = parseWorldSource(
+    files
+      .get(HAMLET_WORLD_PATH)!
+      .replace(
+        'world hamlet {',
+        'world hamlet { import "../structures/trees/silver_birch.ashfox" as silver_birch;',
+      ),
+    HAMLET_WORLD_PATH,
+  );
+  assert.throws(
+    () => assertWorldResidentModels(unused, world, HAMLET_WORLD_PATH, models, stamps),
+    /silver_birch/,
+  );
 };
 
 const assertZeroDammedRiverCells = (prod: WorldProduct, label: string): void => {

@@ -1,3 +1,4 @@
+import { testGrowth } from './fixtures';
 import { testLayer } from '../support/atlas';
 import { chimneyFixture } from './trimdetails';
 import { testWorldAmbience, testWorldAmbient } from './look';
@@ -411,7 +412,7 @@ export const assertDistrictLighting = async (id: string): Promise<void> => {
   // Chunk budgets are asserted with the imported tree catalog stamped (#344 regression).
   assert.ok(Object.keys(product.trees ?? {}).length > 0, `${id} compiles its tree species`);
   assert.ok(
-    product.scatters.some((s) => isTreeAsset(s.asset)),
+    product.scatters.some((s) => isTreeAsset(testGrowth, s.asset)),
     `${id} stamps catalog trees`,
   );
   if (id === 'plaza_ring') {

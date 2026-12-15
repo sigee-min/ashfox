@@ -1,3 +1,4 @@
+import { testFixtures } from '../support/fixtures';
 // @exclusive-cpu
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -22,11 +23,9 @@ import {
   STD_FILES,
 } from './worldproviders';
 import { compileDirectoryWorkspace } from '../support/camera';
-import { type WorldPropAsset } from '../../src/compiler/world/village/propCatalog';
-import { STANDARD_FIXTURES } from '../../src/compiler/world/village/propCatalog';
 
 import { resolvePropBundle } from '../../src/export/targets/gltf/world/propBundle';
-import { isWorldPropAsset } from '../../src/project/world/propIds';
+
 import type { ProjectForwardDirection, Vec3 } from '../../src/model/identity';
 import { assertValidPropGeometry, compileTestModels } from '../support/propbundle';
 
@@ -256,7 +255,7 @@ const ALLEY_PROPS = [
   'bunting_short',
   'bunting_long',
   'laundry_span',
-] as const satisfies readonly WorldPropAsset[];
+] as const satisfies readonly string[];
 const MARKET_PROPS = [
   'market_stall',
   'stall_cloth',
@@ -269,7 +268,7 @@ const MARKET_PROPS = [
   'laundry_line',
   'wheelbarrow',
   'hitching_rail',
-] as const satisfies readonly WorldPropAsset[];
+] as const satisfies readonly string[];
 const YARD_PROPS = [
   'village_crates',
   'village_barrels',
@@ -286,9 +285,9 @@ const YARD_PROPS = [
   'village_gate',
   'crop_grain',
   'crop_greens',
-] as const satisfies readonly WorldPropAsset[];
-const MEDIEVAL_PROPS: readonly WorldPropAsset[] = [...ALLEY_PROPS, ...MARKET_PROPS, ...YARD_PROPS];
-const STALL_AND_CART_PROPS = new Set<WorldPropAsset>([
+] as const satisfies readonly string[];
+const MEDIEVAL_PROPS: readonly string[] = [...ALLEY_PROPS, ...MARKET_PROPS, ...YARD_PROPS];
+const STALL_AND_CART_PROPS = new Set<string>([
   'market_stall',
   'stall_cloth',
   'stall_bakery',
@@ -301,10 +300,10 @@ const EPS = 1e-3;
 const vertexCount = (bundle: ModelPropBundle): number =>
   (bundle.solid.positions.length + (bundle.emissive?.positions.length ?? 0)) / 3;
 
-const assertFootprintFit = (name: WorldPropAsset, bundle: ModelPropBundle): void => {
+const assertFootprintFit = (name: string, bundle: ModelPropBundle): void => {
   const [minX, minY, minZ] = bundle.bounds.min;
   const [maxX, , maxZ] = bundle.bounds.max;
-  const [halfAcross, halfDeep] = STANDARD_FIXTURES[name].half;
+  const [halfAcross, halfDeep] = testFixtures[name]!.half;
   assert.equal(minY, 0, `${name}: expected grounded minY === 0`);
   assert.ok(
     minX >= -halfAcross - EPS && maxX <= halfAcross + EPS,
@@ -314,8 +313,7 @@ const assertFootprintFit = (name: WorldPropAsset, bundle: ModelPropBundle): void
     minZ >= -halfDeep - EPS && maxZ <= halfDeep + EPS,
     `${name}: Z [${minZ}, ${maxZ}]m exceeds +-${halfDeep}m`,
   );
-  const solidM: number | undefined = (STANDARD_FIXTURES[name] as { readonly solidM?: number })
-    .solidM;
+  const solidM: number | undefined = (testFixtures[name]! as { readonly solidM?: number }).solidM;
   if (solidM !== undefined) {
     assert.ok(bundle.bounds.size[1] <= solidM + EPS, `${name}: taller than ${solidM}m`);
   }
@@ -343,8 +341,8 @@ for (const name of MEDIEVAL_PROPS) {
   }
 }
 
-const fixtureWorldPropIds = (): ReadonlySet<WorldPropAsset> => {
-  const ids = new Set<WorldPropAsset>();
+const fixtureWorldPropIds = (): ReadonlySet<string> => {
+  const ids = new Set<string>();
   const worlds = 'docs/showcase/assets/worlds';
   for (const root of ['packages/engine-core/tests', 'apps/cli/tests', worlds]) {
     const dir = path.join(REPO_ROOT, root);
@@ -355,7 +353,7 @@ const fixtureWorldPropIds = (): ReadonlySet<WorldPropAsset> => {
       if (!file.isFile() || !/\.(?:ts|ashfox)$/.test(file.name)) continue;
       const source = fs.readFileSync(path.join(file.parentPath, file.name), 'utf8');
       for (const [id] of source.matchAll(/\b[a-z][a-z0-9_]*\b/g)) {
-        if (isWorldPropAsset(id)) ids.add(id);
+        if (Object.hasOwn(testFixtures, id)) ids.add(id);
       }
     }
   }
@@ -363,7 +361,7 @@ const fixtureWorldPropIds = (): ReadonlySet<WorldPropAsset> => {
 };
 
 // 6. Coverage: the native fixture catalog provides every prop, including all fixture references.
-const catalogAssets = Object.keys(STANDARD_FIXTURES) as WorldPropAsset[];
+const catalogAssets = Object.keys(testFixtures) as string[];
 const everyProp = compileFixtureModels(catalogAssets);
 const uncovered = [...fixtureWorldPropIds()].filter((id) => !everyProp.has(id)).sort();
 assert.deepEqual(uncovered, [], 'All fixture prop IDs must have compiled fixture models');
@@ -378,11 +376,15 @@ assert.ok(
 
 // 7. Phase 5 (#373) hard-cut scatter contract: 100% compiled .ashfox models, fail-closed on missing.
 for (const name of catalogAssets) {
-  const adapted = resolvePropBundle(name, everyProp);
+  const adapted = resolvePropBundle(name, everyProp, testFixtures[name]?.mountHeightM?.[1]);
   assertValidPropGeometry(`${name}.scatter`, adapted.solid);
-  assert.equal(resolvePropBundle(name, everyProp), adapted, `${name}: scatter WeakMap cache hit`);
+  assert.equal(
+    resolvePropBundle(name, everyProp, testFixtures[name]?.mountHeightM?.[1]),
+    adapted,
+    `${name}: scatter WeakMap cache hit`,
+  );
   const mount = (
-    STANDARD_FIXTURES[name] as {
+    testFixtures[name]! as {
       readonly mountHeightM?: readonly [number, number];
     }
   ).mountHeightM;
@@ -401,7 +403,7 @@ assert.throws(
 assert.throws(
   () => resolvePropBundle('village_well', new Map()),
   /Missing compiled \.ashfox prop model "village_well"/,
-  'resolvePropBundle must fail closed when a referenced WorldPropAsset is missing',
+  'resolvePropBundle must fail closed when a referenced string is missing',
 );
 console.log(
   `worldmodelprop: 5 POI models, 4 std/model/prop/* props, WorldProduct.models, ${MEDIEVAL_PROPS.length} medieval props and ${catalogAssets.length}/${catalogAssets.length} catalog props passed`,

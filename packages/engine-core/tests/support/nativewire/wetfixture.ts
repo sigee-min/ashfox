@@ -8,7 +8,6 @@ import { buildTestChunk } from '../chunk';
 import { encodeChunkHeightBin } from '../../../src/export/targets/gltf/world/worldChunk';
 import {
   samplePropSkyExposure,
-  isInstancedWorldProp,
   type InstancedWorldProp,
 } from '../../../src/export/targets/gltf/world/worldScatter';
 import type { WorldProduct } from '../../../src/compiler/world/contract';
@@ -162,7 +161,7 @@ const verifyWorldScatter = (
     const ro = readAccessor(doc, bin, attrs.ROTATION!);
     assert.ok(tr.length >= 9 && new Set(sc).size > 1);
     const props = instanced.scatters
-      .filter((p): p is typeof p & InstancedWorldProp => isInstancedWorldProp(p))
+      .filter((p): p is typeof p & InstancedWorldProp => !!product.models?.has(p.asset))
       .filter((p) => (p.position[0] < 0 ? 0 : 1) === cx);
     const h = encodeChunkHeightBin(instanced, cx * 32 - 32, 0);
     const baseline = buildTestChunk(instanced, cx, 1, cx * 32 - 32, 0, h.min, h.max, props);
@@ -238,7 +237,9 @@ const verifyWorldScatter = (
         0,
         h.min,
         h.max,
-        merged.scatters.filter((p): p is typeof p & InstancedWorldProp => isInstancedWorldProp(p)),
+        merged.scatters.filter(
+          (p): p is typeof p & InstancedWorldProp => !!product.models?.has(p.asset),
+        ),
       );
       assertOnlyScatterUvBytesChange(chunk.glbBytes, original.glbBytes);
     }

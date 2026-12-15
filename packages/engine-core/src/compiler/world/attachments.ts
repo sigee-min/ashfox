@@ -3,7 +3,7 @@ import type { AshfoxExpr } from '../../project/program/syntax/blockAst';
 import type { SourceSpan } from '../../project/source/contract';
 import type { Vec3 } from '../../model/identity';
 import { failWorld } from '../../project/world/parseSpec';
-import { isWorldPropAsset } from './village/propCatalog';
+import type { RecordRegistry } from '../../project/stdlib/records';
 import { ZERO_SPAN } from './presetScope';
 
 type Fields = ReadonlyMap<string, AshfoxExpr>;
@@ -63,10 +63,16 @@ const decode = (raw: string, file: string, span: SourceSpan, label: string, effe
   const offset: Vec3 = [nums[0]!, nums[1]!, nums[2]!];
   return Object.freeze({ preset, offset });
 };
-export const propAttachments = (fields: Fields, file: string, effects?: object) => {
+export const propAttachments = (
+  records: RecordRegistry,
+  fields: Fields,
+  file: string,
+  effects?: object,
+) => {
+  const fixtures = new Set(records.all('world_fixture').map((row) => row.value.asset));
   const out: Record<string, readonly { preset: string; offset: Vec3 }[]> = {};
   for (const [id, expr] of fields) {
-    if (!isWorldPropAsset(id)) failWorld(file, expr.span, 'WORLD_PROP_CATALOG id', id);
+    if (!fixtures.has(id)) failWorld(file, expr.span, 'fixture asset', id);
     const raw = readStr(fields, id, file, effects ? 'object attachments' : 'props attachments');
     const label = 'PropRules.' + id;
     const span = effects ? ZERO_SPAN : expr.span;

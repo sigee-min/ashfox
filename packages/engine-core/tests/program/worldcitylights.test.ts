@@ -1,3 +1,4 @@
+import { testFixtures } from '../support/fixtures';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import ts from 'typescript';
@@ -11,8 +12,8 @@ import { resolveUrbanNightLightProfile } from '../../src/compiler/world/fixtureL
 
 // Colored non-flickering urban night point lights & maxLights = 16 pool.
 const streetProf = resolveUrbanNightLightProfile(
+  testFixtures,
   'modern_streetlight',
-  'lantern',
   [10, 0, 12],
   'sl_1',
 );
@@ -120,7 +121,7 @@ testRegisteredFixture();
 const neonColors = new Set<string>();
 for (let i = 0; i < 18; i += 1) {
   const p = resolveUrbanNightLightProfile(
-    'neon_sign_vertical',
+    testFixtures,
     'neon_sign_vertical',
     [i * 5, 0, i * 3],
     `ns_${i}`,
@@ -131,18 +132,13 @@ for (let i = 0; i < 18; i += 1) {
 assert.deepEqual([...neonColors].sort(), ['#2ef2ff', '#ff4fd8', '#ffae33']);
 
 const neonHoriz = resolveUrbanNightLightProfile(
-  'neon_sign_horizontal',
+  testFixtures,
   'neon_sign_horizontal',
   [6, 0, 8],
   'nsh_1',
 );
 assert.ok(neonHoriz && neonHoriz.flicker === 0);
-const vendProf = resolveUrbanNightLightProfile(
-  'vending_machine',
-  'vending_machine',
-  [4, 0, 8],
-  'vm_1',
-);
+const vendProf = resolveUrbanNightLightProfile(testFixtures, 'vending_machine', [4, 0, 8], 'vm_1');
 assert.ok(vendProf && vendProf.flicker === 0);
 
 // Verify neon point light intensity stays steady across time ticks in worldLights.

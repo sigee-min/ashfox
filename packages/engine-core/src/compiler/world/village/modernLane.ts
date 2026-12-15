@@ -23,9 +23,13 @@ export interface LaneSample {
   readonly totalLen: number;
 }
 
-export const sampleLanePoints = (lane: WorldCompiledLane, stepM: number): readonly LaneSample[] => {
+export const sampleLanePoints = (
+  lane: Pick<WorldCompiledLane, 'points'>,
+  stepM: number,
+  minFraction = 0.6,
+): readonly LaneSample[] => {
   const totalLen = laneLength(lane.points);
-  if (totalLen < stepM * 0.6) return [];
+  if (totalLen < stepM * minFraction) return [];
   const out: LaneSample[] = [];
   let acc = 0;
   let nextAt = stepM * 0.5;

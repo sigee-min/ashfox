@@ -1,3 +1,4 @@
+import { speciesIds, speciesProfiles } from '../support/fixtures';
 import { literal } from '../support/blocks';
 
 import { exportStructureNbt } from '../../src/export/minecraft/nbt';
@@ -13,12 +14,7 @@ import {
 import { evaluateGlbPerformance } from '../../src/audit/model/performance';
 import { assertSourceBudget } from '../../src/compiler/directory/checks';
 import { barkBlocks as TREE_BARK_BLOCKS } from '../support/blocks';
-import {
-  TREE_SPECIES_IDS,
-  TREE_SCALE_TIERS,
-  TREE_SPECIES_META,
-  type TreeSpeciesId,
-} from '../../src/compiler/world/treeCatalog';
+import { TREE_SCALE_TIERS, type TreeSpeciesId } from '../../src/compiler/world/treeCatalog';
 import { WORLD_BIOME_IDS } from '../../src/project/world/contract';
 import { LEAF_SPECIES_IDS } from '../support/species';
 import { loadShowcaseWorkspaceCached, loadStdLibsCached } from '../support/showcasecache';
@@ -28,12 +24,12 @@ const validator = require('gltf-validator');
 
 const barkBlocks = new Set(TREE_BARK_BLOCKS.map((b) => b.name));
 
-assert.equal(TREE_SPECIES_IDS.length, 10);
-assert.deepEqual(Object.keys(TREE_SPECIES_META), [...TREE_SPECIES_IDS], 'sealed id order');
-assert.ok(Object.isFrozen(TREE_SPECIES_META));
+assert.equal(speciesIds.length, 10);
+assert.deepEqual(Object.keys(speciesProfiles), [...speciesIds], 'sealed id order');
+assert.ok(Object.isFrozen(speciesProfiles));
 
-for (const id of TREE_SPECIES_IDS) {
-  const meta = TREE_SPECIES_META[id];
+for (const id of speciesIds) {
+  const meta = speciesProfiles[id]!;
   assert.ok(Object.isFrozen(meta), `${id} is sealed`);
   assert.equal(meta.speciesId, id);
   const tier = TREE_SCALE_TIERS[meta.tier];
@@ -74,7 +70,7 @@ for (const id of TREE_SPECIES_IDS) {
   }
 }
 
-const meta = (id: TreeSpeciesId) => TREE_SPECIES_META[id];
+const meta = (id: TreeSpeciesId) => speciesProfiles[id]!;
 assert.ok(meta('norway_spruce').maxHeightM > meta('silver_birch').maxHeightM);
 assert.ok(meta('english_oak').maxSpreadM > meta('scots_pine').maxSpreadM);
 assert.ok(meta('weeping_willow').maxSpreadM > meta('weeping_willow').maxHeightM, 'willow is wide');
@@ -111,7 +107,7 @@ const FORM_SWITCHING_SPECIES: ReadonlySet<TreeSpeciesId> = new Set([
 ]);
 const TREE_PIT_BLOCKS = Math.floor(TREE_SCALE_TIERS.street.pitWidthM);
 
-const { package: treePackage, files } = testTreePackage(TREE_SPECIES_IDS);
+const { package: treePackage, files } = testTreePackage(speciesIds);
 const entries = treePackage.manifest.modules.map(({ path, subpath }) => ({
   name: subpath.slice(2),
   path,
@@ -126,7 +122,7 @@ const cfg = JSON.stringify({
   build: { directory: 'dist/build' },
   exports: [],
 });
-for (const [index, id] of TREE_SPECIES_IDS.entries()) {
+for (const [index, id] of speciesIds.entries()) {
   assert.equal(entries[index]!.path, meta(id).structureRef + '.ashfox');
 }
 
@@ -348,7 +344,7 @@ const assertCrown = (label: string, s: TreeShape, minClearanceM: number): void =
 const builds = compileTrees();
 const rebuilt = compileTrees();
 const shapes = new Map<string, TreeShape>();
-for (const id of TREE_SPECIES_IDS) {
+for (const id of speciesIds) {
   const m = meta(id);
   const build = builds.get(id)!;
   assert.deepEqual(Object.keys(build.variants), [...m.variants], `${id} designs match meta`);
@@ -432,7 +428,7 @@ assertSourceBudget(showcaseFiles);
 assert.ok(showcaseFiles.length <= 448, `showcase has ${showcaseFiles.length} source files`);
 
 const main = async (): Promise<void> => {
-  for (const id of TREE_SPECIES_IDS) {
+  for (const id of speciesIds) {
     const bundle = await exportStructureGltfResolved(
       builds.get(id)!.base,
       id,
@@ -450,7 +446,7 @@ const main = async (): Promise<void> => {
   }
   // Measure each delivered design's exported GLB against the canonical tree LOD1 budget.
   const ratios: string[] = [];
-  for (const id of TREE_SPECIES_IDS.filter((s) => LOD1_GATED_SPECIES.has(s))) {
+  for (const id of speciesIds.filter((s) => LOD1_GATED_SPECIES.has(s))) {
     for (const v of meta(id).variants) {
       const label = `${id}.${v}`;
       const bundle = await exportStructureGltfResolved(

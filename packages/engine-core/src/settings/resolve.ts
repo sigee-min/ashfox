@@ -5,7 +5,6 @@ import {
   type AshfoxSettings,
   type AshfoxSettingsOverride,
   type BlockTilePx,
-  WORLD_VILLAGE_DRESSINGS,
 } from './contract';
 
 type FieldValidator<T> = (val: unknown, sourceLabel: string, pointer: string) => T;
@@ -79,11 +78,7 @@ export const SETTINGS_DESCRIPTORS: readonly SettingsDescriptor[] = Object.freeze
     numberField(1.0, 5.0),
   ),
   descriptor('audit.maxTileNoiseRate', 'ASHFOX_AUDIT_MAX_TILE_NOISE_RATE', numberField(0, 1)),
-  descriptor(
-    'world.village.dressing',
-    'ASHFOX_WORLD_VILLAGE_DRESSING',
-    enumField(WORLD_VILLAGE_DRESSINGS, WORLD_VILLAGE_DRESSINGS.join(' | ')),
-  ),
+  descriptor('world.village.prop_density', 'ASHFOX_WORLD_VILLAGE_PROP_DENSITY', numberField(0, 2)),
   descriptor('world.floraDensity', 'ASHFOX_WORLD_FLORA_DENSITY', numberField(0, 2)),
   descriptor('world.aoStrength', 'ASHFOX_WORLD_AO_STRENGTH', numberField(0, 1)),
 ]);

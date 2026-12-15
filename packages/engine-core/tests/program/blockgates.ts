@@ -1,3 +1,4 @@
+import { testGrowth } from '../support/fixtures';
 import { terrainTiles } from '../support/atlas';
 import { testLayer } from '../support/atlas';
 /**
@@ -174,7 +175,7 @@ const VALID_SIDE_ALBEDOS = new Set<number>([
 const collectStampedFootprintCols = (product: WorldProduct): Set<string> => {
   const cols = new Set<string>((product.civilBlocks ?? []).map((b) => `${b.x},${b.z}`));
   for (const s of product.scatters) {
-    if (!isBlockStampedAsset(s.asset)) continue;
+    if (!isBlockStampedAsset(testGrowth, s.asset)) continue;
     const cx = Math.floor(s.position[0]);
     const cz = Math.floor(s.position[2]);
     // Half the widest authored natural stamp (the 7x7 `natural_boulder`).

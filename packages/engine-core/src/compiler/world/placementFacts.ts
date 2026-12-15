@@ -14,7 +14,7 @@ import type {
   WorldVillageProp,
 } from './contract';
 import { PlacementResolver } from './placement';
-import type { PlacementGeometry } from './placement';
+import type { PlacementGeometry } from './placementShape';
 import { fixtureSpecOf, type FixtureCatalog } from './village/propCatalog';
 
 /** Ground envelope in world metres, expressed relative to the local mount. */
@@ -105,9 +105,15 @@ const verifyKits = (resolver: PlacementResolver, world: WorldProduct, issues: st
   for (const b of world.bridges) {
     try {
       verifyBridgeEnds(b);
-      const [plan] = attachBridgeKits([b], resolver.terrain, lookup, (_, reason) => {
-        throw new Error(reason);
-      });
+      const [plan] = attachBridgeKits(
+        [b],
+        world.stampKits,
+        resolver.terrain,
+        lookup,
+        (_, reason) => {
+          throw new Error(reason);
+        },
+      );
       checkKit(resolver, issues, b.name, b.kit, plan!.kit!, b.position);
     } catch (error) {
       issues.push(resolver.failure(b.name, b.position, String(error)));
@@ -118,7 +124,7 @@ const verifyKits = (resolver: PlacementResolver, world: WorldProduct, issues: st
     if (!fort) continue;
     try {
       const pieces = [...fort.gatehouses, ...fort.towers].map((part) => {
-        const { ref, facingDeg } = fortKit(part, lookup);
+        const { ref, facingDeg } = fortKit(part, lookup, world.stampKits.fort);
         return {
           structure: ref.id,
           facingDeg,

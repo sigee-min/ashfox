@@ -1,5 +1,5 @@
 import type { SourceSpan } from '../../../project/source/contract';
-import type { WorldSourceUnit, WorldVillageDressing } from '../../../project/world/contract';
+import type { WorldSourceUnit } from '../../../project/world/contract';
 import type {
   WorldCompiledPlacement,
   WorldCompiledRoad,
@@ -16,6 +16,7 @@ import {
   type VillageTerrainEnv,
 } from './contract';
 import type { PlacementResolver } from '../placement';
+import { settlementSite } from './contract';
 import { compileVillageDressing, dressingSettlements } from './dressing';
 import type { VillageTreeScope } from './treeUse';
 import { fitRetainingWalls, traceStaircases } from './groundworks';
@@ -50,11 +51,7 @@ const plannedToPreliminarySettlement = (
   v: PlannedVillage,
   env: VillageTerrainEnv,
 ): WorldCompiledSettlement => ({
-  name: v.name,
-  at: v.at,
-  radius: v.radius,
-  safeZone: v.safeZone,
-  padElevation: v.plazaElevation,
+  ...settlementSite(v),
   regime: v.regime,
   gates: buildGatePortals(v, env),
   placements: v.entries.map((e) => e.placement),
@@ -104,7 +101,6 @@ export const compileCivilSettlements = (
   source: WorldSourceUnit,
   env: VillageTerrainEnv,
   structures: WorldStructureCatalog,
-  defaultDressing: WorldVillageDressing,
   file: string,
 ): {
   readonly settlements: readonly WorldCompiledSettlement[];
@@ -113,15 +109,7 @@ export const compileCivilSettlements = (
   const planned = new Map<string, PlannedVillage>();
   const placedSoFar = new PriorPlacements();
   const preliminary = source.settlements.map((spec) => {
-    const plan = planVillageLayout(
-      source,
-      spec,
-      env,
-      structures,
-      defaultDressing,
-      file,
-      placedSoFar,
-    );
+    const plan = planVillageLayout(source, spec, env, structures, file, placedSoFar);
     applyVillageTerraces(plan, env, source);
     planned.set(spec.name, plan);
     plan.entries.forEach((e) => placedSoFar.add(e.placement));

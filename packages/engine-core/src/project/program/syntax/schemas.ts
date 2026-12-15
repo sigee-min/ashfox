@@ -1,3 +1,6 @@
+import { growthSchemas } from '../../world/growthSchema';
+import { dressingSchemas } from '../../world/dressingSchema';
+import { fixtureSchemas } from '../../world/fixtureSchema';
 import { openTags, searchTerms } from '../../../../../library/sdk/language/search';
 import { environmentSchemas } from '../../world/environmentSchema';
 import { presetSchemas } from '../../world/presetSchema';
@@ -108,6 +111,9 @@ export const LANGUAGE_SCHEMAS = deepFreeze({
   [assetTraits.id]: assetTraits,
   ...presetSchemas,
   ...environmentSchemas,
+  ...fixtureSchemas,
+  ...growthSchemas,
+  ...dressingSchemas,
   ...ambienceSelectionSchemas,
   ...textureSchemas,
   ...blockSchemas,

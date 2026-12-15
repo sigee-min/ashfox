@@ -1,4 +1,4 @@
-import { WORLD_PROP_IDS } from '../../../../../packages/engine-core/src/project/world/propIds';
+import { testFixtureIds } from '../../../../../packages/engine-core/tests/support/fixtures';
 import {
   WORLD_FAUNA_CLIPS,
   WORLD_VEHICLE_MODELS,
@@ -138,7 +138,7 @@ const writeStreet = (temp: string, name: Street, chunkSize?: 32 | 64) => {
       : ['commuter_casual', 'commuter_coat', 'commuter_suit'];
   const people = actors.map((role) => ({ name: 'npc_' + role, path: 'npc_' + role + '.ashfox' }));
   const models = testModelWorkspace([
-    ...WORLD_PROP_IDS,
+    ...testFixtureIds,
     ...Object.keys(WORLD_FAUNA_CLIPS),
     ...Object.values(WORLD_VEHICLE_MODELS),
   ]);

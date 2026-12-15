@@ -1,3 +1,5 @@
+import { kitReferences } from '../../src/compiler/world/dressing/kits';
+import { testKits } from '../support/fixtures';
 import assert from 'node:assert/strict';
 import type { WorldAmbienceWire } from '../../../../packages/library/sdk/spec/ambience';
 import { compileGamePack } from '@ashfox/asset-build';
@@ -70,10 +72,13 @@ const assertMissingStreetwallModel = (
   // A generated streetwall settlement has no authored settlement block.
   const wall = w.source.boulevards[0]?.streetwall;
   assert.ok(wall);
-  const unit = { ...w.source, entryImports: [] };
+  const unit = {
+    ...w.source,
+    entryImports: w.source.entryImports.filter((i) => i.kind === 'structure'),
+  };
   const models = resolveWorldModelImports(unit, entryPath, () => undefined);
   assert.throws(
-    () => assertWorldResidentModels(unit, w, entryPath, models),
+    () => assertWorldResidentModels(unit, w, entryPath, models, kitReferences(testKits).stamps),
     (error) => {
       assert.ok(error instanceof WorldInputError);
       assert.equal(error.detail.code, 'world.import');

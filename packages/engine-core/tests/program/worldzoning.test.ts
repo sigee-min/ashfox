@@ -1,3 +1,4 @@
+import { testGrowth } from '../support/fixtures';
 import { fullLandUse } from '../../src/compiler/world/landUseView';
 import { district } from '../support/district';
 import assert from 'node:assert/strict';
@@ -24,7 +25,7 @@ const assertZoningClean = (prod: WorldProduct, label: string): void => {
   const landUse = fullLandUse(prod.landUse);
   for (const inst of prod.scatters) {
     const [wx, , wz] = inst.position;
-    const rad = scatterPropRadius(inst.asset);
+    const rad = scatterPropRadius(testGrowth, inst.asset);
     const lu = landUse.sample(wx, wz);
     assert.equal(isVillageOrBuildingLandUse(lu), false, `${label} ${inst.asset} in ${lu}`);
     for (const s of prod.settlements) {

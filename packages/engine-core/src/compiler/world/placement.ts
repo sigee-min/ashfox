@@ -24,12 +24,7 @@ type Xz = readonly [number, number];
 type Point = PlacementBox['position'];
 export type PlacementTerrain = ColumnGrid & ColumnTerrain;
 
-export type { PlacementGeometry } from './placementShape';
-
-interface Cell {
-  readonly x: number;
-  readonly z: number;
-}
+type Cell = Readonly<{ x: number; z: number }>;
 
 interface Occupant {
   readonly box: PlacementBox;
@@ -342,7 +337,8 @@ export class PlacementResolver {
     const [cx, cz] = placementCenter(this.terrain, [x, z], footprint, facingDeg);
     if (Math.abs(cx - x) > epsilon || Math.abs(cz - z) > epsilon)
       return placementError(source, cell, 'off-grid base');
-    if (geometry.parts) return this.reserveParts(source, pose, geometry.parts, dy);
+    if (geometry.parts)
+      return this.reserveParts(source, pose, geometry.parts, dy, geometry.clearance);
     const box: PlacementBox = { position: [x, y, z], footprint, facingDeg };
     return this.commit(box, { source, bottom: y, top: y + height, box, anchors: [] }, true);
   }
@@ -421,6 +417,7 @@ export class PlacementResolver {
     pose: Pick<PlacementBox, 'position' | 'facingDeg'>,
     parts: NonNullable<PlacementGeometry['parts']>,
     base: number,
+    clearance = 0,
   ): string | null {
     const pending: [number, Occupant][] = [];
     let supported = false;
@@ -431,7 +428,16 @@ export class PlacementResolver {
       const claim = { box, owner, bottom, top: bottom + part.height, anchors: [], source };
       const ground = part.center[1] === base;
       supported ||= ground;
-      const error = this.stage(box, claim, ground, pending);
+      // Check support only under actual contact cells, then reserve the full margin.
+      if (clearance && ground) {
+        const unsupported = this.stage(box, claim, true, []);
+        if (unsupported) return unsupported;
+      }
+      const [w, d] = box.footprint;
+      const area = clearance
+        ? { ...box, footprint: [w + 2 * clearance, d + 2 * clearance] as const }
+        : box;
+      const error = this.stage(area, claim, ground && !clearance, pending);
       if (error) return error;
     }
     if (!supported) return placementError(source, this.address(pose.position), 'empty support');

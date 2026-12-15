@@ -1,12 +1,8 @@
+import { speciesIds, familyIds } from './fixtures';
 import type { WorldProduct, WorldTreeCatalog } from '../../src/compiler/world';
 import type { WorldStructureCatalog } from '../../src/compiler/world/contract';
 import type { WorldNaturalCatalog } from '../../src/compiler/world/naturalCatalog';
-import {
-  NATURAL_PROP_FAMILIES,
-  TREE_SPECIES_IDS,
-  isWorldStampKitAlias,
-  type WorldSourceUnit,
-} from '../../src/project/world/contract';
+import { type WorldSourceUnit } from '../../src/project/world/contract';
 
 import { testStructureCatalog } from './look';
 import { VILLAGE_TREE_SPECIES, loadTestStampCatalog } from './trees';
@@ -18,9 +14,9 @@ type Size3 = readonly [number, number, number];
 export const TEST_STRUCTURE_SIZE: Size3 = [8, 8, 8];
 
 /** World import lines for every catalog tree species, for test worlds that stamp any of them. */
-export const ALL_TREE_IMPORTS = TREE_SPECIES_IDS.map(
-  (id) => `  import "../structures/trees/${id}.ashfox" as ${id};`,
-).join('\n');
+export const ALL_TREE_IMPORTS = speciesIds
+  .map((id) => `  import "../structures/trees/${id}.ashfox" as ${id};`)
+  .join('\n');
 
 /** World import lines for the village dressing species, for settlement test worlds. */
 export const VILLAGE_TREE_IMPORTS = VILLAGE_TREE_SPECIES.map(
@@ -28,9 +24,9 @@ export const VILLAGE_TREE_IMPORTS = VILLAGE_TREE_SPECIES.map(
 ).join('\n');
 
 /** World import lines for every natural block-prop family (boulders, fallen logs, shrubs). */
-export const NATURAL_PROP_IMPORTS = NATURAL_PROP_FAMILIES.map(
-  (id) => `  import "../structures/nature/${id}.ashfox" as ${id};`,
-).join('\n');
+export const NATURAL_PROP_IMPORTS = familyIds
+  .map((id) => `  import "../structures/nature/${id}.ashfox" as ${id};`)
+  .join('\n');
 
 /** The fixture fort and bridge kits (with every `alias.design` slice), keyed by alias. */
 export const testWorldKits = (): WorldStructureCatalog => loadTestStampCatalog().kits;
@@ -47,7 +43,13 @@ export const testWorldStructures = (
   new Map([
     ...testWorldKits(),
     ...unit.entryImports
-      .filter((i) => i.kind === 'structure' && !isWorldStampKitAlias(i.alias))
+      .filter(
+        (i) =>
+          i.kind === 'structure' &&
+          !testWorldKits().has(i.alias) &&
+          !Object.hasOwn(loadTestStampCatalog().trees, i.alias) &&
+          !Object.hasOwn(loadTestStampCatalog().naturalProps, i.alias),
+      )
       .map(
         (
           i,
@@ -74,7 +76,7 @@ export const testWorldTrees = (unit: WorldSourceUnit): WorldTreeCatalog => {
   const catalog = loadTestStampCatalog().trees;
   return Object.fromEntries(
     unit.entryImports.flatMap((i) => {
-      const id = TREE_SPECIES_IDS.find((s) => s === i.alias);
+      const id = speciesIds.find((s) => s === i.alias);
       return id ? [[id, catalog[id]]] : [];
     }),
   );
@@ -85,7 +87,7 @@ export const testWorldNaturalProps = (unit: WorldSourceUnit): WorldNaturalCatalo
   const catalog = loadTestStampCatalog().naturalProps;
   return Object.fromEntries(
     unit.entryImports.flatMap((i) => {
-      const id = NATURAL_PROP_FAMILIES.find((f) => f === i.alias);
+      const id = familyIds.find((f) => f === i.alias);
       return id ? [[id, catalog[id]]] : [];
     }),
   );

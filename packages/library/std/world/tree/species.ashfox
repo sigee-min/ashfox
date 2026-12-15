@@ -1,0 +1,175 @@
+ashfox 1
+module species {
+  export design english_oak : tree_species {
+    seed_offset = 596073076;
+    tags = [tree, forest, oak];
+    tier = forest;
+    branches = [mature, spreading, gnarled, tall, grand_oak];
+    height = (14, 22);
+    crown = (11, 17);
+    trunk = (4, 13);
+    clearance = 2.5;
+    bark = arch_oak_log;
+    block = oak_log;
+    leaves = oak;
+    habitats = [
+      { biome = temperate_forest; weight = 1; },
+      { biome = temperate_grass; weight = 0.6; },
+    ];
+  }
+  export design norway_spruce : tree_species {
+    seed_offset = -1698220926;
+    tags = [tree, forest, conifer];
+    tier = forest;
+    branches = [tall_spire, broad_alpine, windswept, snow_laden];
+    height = (16, 26);
+    crown = (7, 11);
+    trunk = (4, 13);
+    clearance = 0.5;
+    bark = arch_timber_frame;
+    block = spruce_log;
+    leaves = conifer;
+    habitats = [
+      { biome = temperate_forest; weight = 0.6; },
+      { biome = alpine_rock; weight = 0.8; },
+      { biome = tundra; weight = 0.3; },
+      { biome = snow_peak; weight = 0.2; },
+    ];
+  }
+  export design scots_pine : tree_species {
+    seed_offset = 830915491;
+    tags = [tree, forest, conifer];
+    tier = forest;
+    branches = [flat_crown, mountain_tall, wind_crooked, twin_fork];
+    height = (15, 23);
+    crown = (8, 13);
+    trunk = (4, 13);
+    clearance = 6;
+    bark = arch_pine_bark;
+    block = pine_log;
+    leaves = conifer;
+    habitats = [
+      { biome = temperate_forest; weight = 0.5; },
+      { biome = alpine_rock; weight = 0.5; },
+      { biome = tundra; weight = 0.2; },
+    ];
+  }
+  export design silver_birch : tree_species {
+    seed_offset = -1290051799;
+    tags = [tree, forest, birch];
+    tier = forest;
+    branches = [slender, twin_stem, leaning, grove_tall];
+    height = (11, 16);
+    crown = (5, 8);
+    trunk = (1, 2);
+    clearance = 3;
+    bark = arch_birch_log;
+    block = birch_log;
+    leaves = birch;
+    habitats = [
+      { biome = temperate_forest; weight = 0.7; },
+      { biome = temperate_grass; weight = 0.5; },
+      { biome = tundra; weight = 0.3; },
+    ];
+  }
+  export design weeping_willow : tree_species {
+    seed_offset = 1465880802;
+    tags = [tree, forest, willow];
+    tier = forest;
+    branches = [weeping_wide, river_arch, gnarled_bank];
+    height = (11, 14);
+    crown = (11, 15);
+    trunk = (4, 13);
+    clearance = 1.5;
+    bark = arch_willow_bark;
+    block = willow_log;
+    leaves = willow;
+    habitats = [
+      { biome = riverbed; weight = 1; },
+      { biome = temperate_grass; weight = 0.4; },
+    ];
+  }
+  export design alpine_snag : tree_species {
+    seed_offset = 337043122;
+    tags = [tree, forest, leafless];
+    tier = forest;
+    branches = [larch_gold, lightning_snag, leaning_deadwood];
+    height = (9, 16);
+    crown = (5, 9);
+    trunk = (1, 9);
+    clearance = 0;
+    bark = arch_deadwood_bark;
+    block = deadwood_log;
+    habitats = [
+      { biome = alpine_rock; weight = 0.6; },
+      { biome = snow_peak; weight = 0.4; },
+      { biome = tundra; weight = 0.3; },
+    ];
+  }
+  export design orchard_tree : tree_species {
+    seed_offset = -1344482478;
+    tags = [tree, courtyard, oak];
+    tier = courtyard;
+    branches = [apple_full, pear_pyramidal, plum_compact];
+    height = (5, 8);
+    crown = (5, 6);
+    trunk = (1, 1);
+    clearance = 2.2;
+    bark = arch_oak_log;
+    block = oak_log;
+    leaves = oak;
+    habitats = [
+      { biome = temperate_grass; weight = 0.8; },
+    ];
+  }
+  export design blossom_maple : tree_species {
+    seed_offset = -228743426;
+    tags = [tree, courtyard, sakura];
+    tier = courtyard;
+    branches = [sakura_wide, sakura_graceful, maple_autumn, maple_park];
+    height = (5, 8);
+    crown = (5, 6);
+    trunk = (1, 1);
+    clearance = 2.2;
+    bark = arch_cherry_bark;
+    block = cherry_log;
+    leaves = sakura;
+    habitats = [
+      { biome = temperate_grass; weight = 0.5; },
+      { biome = temperate_forest; weight = 0.3; },
+    ];
+  }
+  export design savanna_cypress : tree_species {
+    seed_offset = -1181144866;
+    tags = [tree, forest, acacia];
+    tier = forest;
+    branches = [umbrella_acacia, savanna_twin, columnar_cypress, harbor_palm];
+    height = (10, 17);
+    crown = (3, 15);
+    trunk = (1, 4);
+    clearance = 1.5;
+    bark = arch_dark_oak_log;
+    block = dark_oak_log;
+    leaves = acacia;
+    habitats = [
+      { biome = savanna; weight = 1; },
+      { biome = desert_sand; weight = 0.2; },
+    ];
+  }
+  export design urban_street_tree : tree_species {
+    seed_offset = 917890632;
+    tags = [tree, street, linden_urban];
+    tier = street;
+    branches = [plane_boulevard, linden_plaza, ginkgo_gold, urban_oak_pruned];
+    height = (6.2, 7.5);
+    crown = (3, 4);
+    trunk = (1, 1);
+    clearance = 2.4;
+    bark = arch_oak_log;
+    block = oak_log;
+    leaves = linden_urban;
+    habitats = [
+      { biome = temperate_grass; weight = 0.3; },
+    ];
+  }
+}

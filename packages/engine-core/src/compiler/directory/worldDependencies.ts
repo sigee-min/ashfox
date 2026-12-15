@@ -28,6 +28,7 @@ export const worldModelResolver = (
 };
 
 export interface StructureSources {
+  readonly paths?: Set<string>;
   readonly readSource: (path: string) => string | undefined;
   readonly resolveModel: (path: string) => ReturnType<typeof compileImportedModel>;
   readonly units: Map<string, StructureSourceUnit> | undefined;
@@ -62,6 +63,7 @@ export const collectStructureDependencies = (
         continue;
       }
       const parsed = readUnit(sources.units, parseStructureSource, depSource, depPath);
+      sources.paths?.add(depPath);
       units.set(depPath, parsed);
       queue.push({ owner: depPath, unit: parsed });
     }

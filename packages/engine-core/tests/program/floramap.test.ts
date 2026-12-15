@@ -1,3 +1,6 @@
+import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
+import { decodePngBytesRgba } from '../../src';
+import { FLORA_CELL_GUTTER_PX, FLORA_CELL_STRIDE_PX } from '../../src/project/directory/worldFlora';
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 import {
@@ -245,6 +248,66 @@ for (const size of [128, 256]) {
   }
 }
 
+// Only selected plant textures occupy atlas slots, in both reference and query worlds.
+{
+  const path = 'assets/sprites/flora/frond.ashfox';
+  const modulePath = 'assets/worlds/plants.ashfox';
+  const workspace = new Map(files);
+  workspace.set(path, { path, source: valid.source });
+  workspace.set(FLORA_CATALOG_PATH, {
+    path: FLORA_CATALOG_PATH,
+    source: 'ashfox 1 module catalog { import "./frond.ashfox" as glow_frond; }',
+  });
+  workspace.set(modulePath, {
+    path: modulePath,
+    source: `ashfox 1 module plants {
+ export design GlowReed : flora {
+ tags = [reed, alien, wetland]; form = blades; height = (0.4m, 1.1m);
+ width = 0.3m; blades = 7; bend = 0.35;
+ texture = leaves.glow_frond; emissive = 0.6; wind = 0.8;
+ }
+ }`,
+  });
+  const grow = (selector: string) => {
+    workspace.set(entry, {
+      path: entry,
+      source: files.get(entry)!.source.replace(
+        'terrain {',
+        `import "./plants.ashfox" as grove;
+ flora { ${selector}; density = 0.8; habitat = temperate_forest; }
+ terrain { sea_level = -20;`,
+      ),
+    });
+    return prepareDirectoryWorld(workspace, entry, []).world;
+  };
+  const world = grow('asset = GlowReed');
+  assert.deepEqual(world.flora.cells, ['glow_frond']);
+  assert.deepEqual(world.flora, grow('query = { all = [alien, wetland]; }').flora);
+  assert.deepEqual(world.flora, grow('asset = grove.GlowReed').flora);
+  assert.throws(
+    () => grow('asset = grove.MissingPlant'),
+    /Unknown flora record grove\.MissingPlant/,
+  );
+  assert.throws(() => grow('asset = PlantShortGrass'), /consumed/);
+  const bundle = buildWorldGltfBundle(world);
+  const atlas = decodePngBytesRgba(
+    bundle.textures.find((tex) => tex.path.endsWith('/flora_base.png'))!.bytes,
+  )!;
+  const sprite = world.floraSprites!.get('glow_frond')!.raster;
+  const pixels = sprite.rgba.copy();
+  const offset = 4 * FLORA_CELL_GUTTER_PX * (atlas.width + 1);
+  for (let row = 0; row < sprite.height; row++) {
+    const start = offset + row * atlas.width * 4;
+    assert.deepEqual(
+      [...atlas.rgba.subarray(start, start + 4 * sprite.width)],
+      [...pixels.subarray(row * 4 * sprite.width, (row + 1) * 4 * sprite.width)],
+    );
+  }
+  assert.ok(atlas.rgba.slice(4 * FLORA_CELL_STRIDE_PX * atlas.width).every((v) => v === 0));
+  assert.ok(
+    bundle.chunks.some((chunk) => Buffer.from(chunk.glbBytes).includes('world_flora_mask')),
+  );
+}
 const invalidPath = WORLD_FLORA_SOURCES[0]!.path;
 files.set(invalidPath, {
   path: invalidPath,

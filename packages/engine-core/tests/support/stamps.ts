@@ -1,5 +1,6 @@
-import { TREE_SPECIES_META, type TreeSpeciesId } from '../../src/compiler/world/treeCatalog';
-import { NATURAL_PROP_META, type NaturalPropFamily } from '../../src/compiler/world/naturalCatalog';
+import { speciesProfiles, familyProfiles } from './fixtures';
+import { type TreeSpeciesId } from '../../src/compiler/world/treeCatalog';
+import { type NaturalPropFamily } from '../../src/compiler/world/naturalCatalog';
 
 // Independent structure inputs for the closed world stamp contracts. The names and
 // design order belong to the compiler, even in workspaces without public tree entries.
@@ -23,10 +24,10 @@ const spreadOverrides: Readonly<Record<string, number>> = {
 
 // Leave room for a leaning willow crown to cross a seam nine cells from its trunk.
 const stampWidth = (id: TreeSpeciesId) =>
-  TREE_SPECIES_META[id].maxSpreadM + (id === 'weeping_willow' ? 4 : 0);
+  speciesProfiles[id]!.maxSpreadM + (id === 'weeping_willow' ? 4 : 0);
 
 const treeForm = (id: TreeSpeciesId, name: string, i: number) => {
-  const m = TREE_SPECIES_META[id];
+  const m = speciesProfiles[id]!;
   const center = Math.floor(stampWidth(id) / 2);
   const stem = Math.ceil(Math.sqrt(m.minTrunkSectionM2));
   const forest = m.tier === 'forest';
@@ -78,7 +79,7 @@ const treeForm = (id: TreeSpeciesId, name: string, i: number) => {
 };
 
 export const treeSource = (id: TreeSpeciesId): string => {
-  const m = TREE_SPECIES_META[id];
+  const m = speciesProfiles[id]!;
   const width = stampWidth(id);
   const leaves = id === 'orchard_tree' ? 'berry' : (m.defaultLeafSpecies ?? 'oak');
   const forms = m.variants.map((name, i) => treeForm(id, name, i));
@@ -101,7 +102,7 @@ structure ${id} {
 };
 
 export const naturalSource = (id: NaturalPropFamily): string => {
-  const m = NATURAL_PROP_META[id];
+  const m = familyProfiles[id]!;
   const block = { rock: 'stone', log: 'oak_log', shrub: 'shrub_leaves' }[m.species];
   const designs = m.variants
     .map((name, i) => `export design ${name} { end: int = ${i + 3}; }`)

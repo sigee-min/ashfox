@@ -1,3 +1,4 @@
+import { testGrowth } from '../support/fixtures';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import assert from 'node:assert/strict';
@@ -168,18 +169,18 @@ for (const step of [hf.cellSize * 2, hf.cellSize * 4]) {
 assert.ok(wetColumns > 0 && edgeColumns > 0, 'probe world has water at chunk edges');
 
 // Block-stamped assets resolve only through the tree species and natural family registries.
-assert.equal(isBlockStampedAsset('std/wild_bush'), false, 'no regex shrub fallback');
+assert.equal(isBlockStampedAsset(testGrowth, 'std/wild_bush'), false, 'no regex shrub fallback');
 assert.equal(
-  isBlockStampedAsset('std/beach_palm'),
+  isBlockStampedAsset(testGrowth, 'std/beach_palm'),
   false,
   'trees resolve only via TreeSpeciesMeta',
 );
-assert.equal(isBlockStampedAsset('std/silver_birch'), true);
-assert.equal(isBlockStampedAsset('english_oak'), true);
-assert.equal(isBlockStampedAsset('wild_tree'), true);
-assert.equal(isBlockStampedAsset('std/granite_boulder'), true);
-assert.equal(isBlockStampedAsset('berry_bush'), true);
-assert.equal(isBlockStampedAsset('std/sign_post'), false);
+assert.equal(isBlockStampedAsset(testGrowth, 'std/silver_birch'), true);
+assert.equal(isBlockStampedAsset(testGrowth, 'english_oak'), true);
+assert.equal(isBlockStampedAsset(testGrowth, 'wild_tree'), true);
+assert.equal(isBlockStampedAsset(testGrowth, 'std/granite_boulder'), true);
+assert.equal(isBlockStampedAsset(testGrowth, 'berry_bush'), true);
+assert.equal(isBlockStampedAsset(testGrowth, 'std/sign_post'), false);
 
 // Canonical edge + cameraSpawn metadata are emitted into .world.json without legacy vista wrapper.
 {

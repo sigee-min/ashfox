@@ -1,9 +1,14 @@
-import { standardSpecifier } from '../../project/stdlib/defaults';
+import { standardPath, standardSpecifier } from '../../project/stdlib/defaults';
 import { virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import { SourceFailureError } from '../../project/source/failure';
 import { createRecordScope, type RecordScope } from '../../project/stdlib/records';
 import { failWorld, failWorldImport } from '../../project/world/parseSpec';
 
+const dependencies = {
+  ambient: ['fixtures', 'dressing', 'trees', 'natural', 'flora'],
+  ambience: ['fixtures'],
+  water: [],
+};
 const origin = { offset: 0, line: 1, column: 1 };
 export const ZERO_SPAN = { start: origin, end: origin };
 export const presetScope = (
@@ -19,7 +24,10 @@ export const presetScope = (
     return failWorldImport(entry, ZERO_SPAN, 'workspace ' + kind + ' module', specifier);
   if (input && 'records' in input && (kind !== 'water' || input.module(modulePath)))
     return { scope: input, modulePath };
-  const paths = input && !('records' in input) ? input : [modulePath];
+  const paths =
+    input && !('records' in input)
+      ? input
+      : [modulePath, ...dependencies[kind].map((ns) => standardPath(read, ns))];
   try {
     const lookup = (path: string) => (path === modulePath ? source : read(path));
     const scope = createRecordScope(paths, lookup, kind === 'water' ? undefined : failWorld);

@@ -39,7 +39,7 @@ function splitGroup(
   [id, group]: Placements,
   models: CompiledPropModels | undefined,
 ): ModelGroup | undefined {
-  const parts = instancedPropParts(id, models);
+  const parts = instancedPropParts(group[0]!, models);
   if (parts) {
     const geometry: GroupGeometry = {
       solid: parts.solid,
@@ -64,8 +64,8 @@ function splitGroup(
   return [id, group, geometry];
 }
 
-const vertsOf = ([id, group]: Placements, models: CompiledPropModels | undefined): number =>
-  (instancedPropParts(id, models)?.solid ?? resolvePlacedPropBundle(group[0]!, models).solid)
+const vertsOf = ([, group]: Placements, models: CompiledPropModels | undefined): number =>
+  (instancedPropParts(group[0]!, models)?.solid ?? resolvePlacedPropBundle(group[0]!, models).solid)
     .positions.length / 3;
 
 const vertsSaved = ([, group, { solid }]: ModelGroup): number =>
@@ -188,7 +188,7 @@ function groupPlacements(
   const byModel = new Map<string, InstancedWorldProp[]>();
   for (const inst of instances) {
     if (inst.riseY) continue;
-    const modelId = instancedPropParts(inst.asset, compiledModels)
+    const modelId = instancedPropParts(inst, compiledModels)
       ? inst.asset
       : placedPropModelId(inst, compiledModels);
     const group = byModel.get(modelId);

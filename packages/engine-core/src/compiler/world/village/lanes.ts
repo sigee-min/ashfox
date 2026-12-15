@@ -1,3 +1,4 @@
+import { fieldMask } from '../contract';
 import type { WorldCompiledLane, WorldVillageExclusionMask } from '../contract';
 import { indexStreetPoints, buildDoorWaypoints, doorObstructions } from './doorConnections';
 import { sampleGridBilinear } from '../noise';
@@ -320,7 +321,7 @@ const collectExclusionMasks = (
   for (const lane of lanes) masks.push(...laneSegmentMask(lane.points, lane.width));
   for (const p of village.parcels) {
     masks.push({
-      kind: p.parcelKind === 'farmland_plot' ? 'farm' : 'parcel',
+      kind: p.parcelKind === 'farmland_plot' ? fieldMask : 'parcel',
       center: p.center,
       halfSize: [p.width * 0.5 + 1.0, p.depth * 0.5 + 1.0],
       rotationDeg: p.streetFacingDeg,
