@@ -11,14 +11,21 @@ import {
   prepareLaneGrade,
 } from '../../src/compiler/world/village/curbing';
 import { prepareVillageSurfaces } from '../../src/compiler/world/village/orchestrate';
-import { compileVillageLanes } from '../../src/compiler/world/village/lanes';
+import { LANE_MIN_VERTEX_SPACING } from '../../src/compiler/world/village/lanes';
+import { WorldInputError } from '../../src/project/world';
 import {
   ASPHALT_SURFACE,
   COBBLE_SURFACE,
   keepRoadway,
 } from '../../src/compiler/world/village/paving';
 import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/village/regime';
-import { cloneEnv, makeEnv, makeFixtureVillage, paintRoadLine } from '../support/worldpaving';
+import {
+  compileStreetFixture,
+  cloneEnv,
+  makeEnv,
+  makeFixtureVillage,
+  paintRoadLine,
+} from '../support/worldpaving';
 
 const trackPavementAccess = (
   env: VillageTerrainEnv,
@@ -195,7 +202,7 @@ const segmentFixtures = [
       [0, 0],
       [0, 0],
     ],
-    street: 'bc20ecc94e5d5745a5115393f5b3693a19fc22f459f5f82608f597ed76d108a0',
+    street: null,
     door: '7e02cae14b925ceaa76d19bb561821be7fc25ba6a411f0bb635d2b5d7076e7e8',
     urban: 'ba927ab3b6137d4366296903ffe21af042e5b9e24a1ac35caa587c42bff26758',
   },
@@ -218,22 +225,6 @@ const makeSegmentEnv = (): VillageTerrainEnv => {
   const paved = gridCellIndex(env, 1, 1);
   env.roadMask[paved] = 0.98;
   env.roadSurface[paved] = COBBLE_SURFACE;
-  return env;
-};
-
-const paintStreetFixture = (points: readonly Xz[], width: number): VillageTerrainEnv => {
-  const env = makeSegmentEnv();
-  const { village } = makeFixtureVillage('medieval_town', 0, 0);
-  const edge = { ...village.streetGraph.edges[0]!, surface: COBBLE_SURFACE, width, points };
-  compileVillageLanes(
-    {
-      ...village,
-      entries: [],
-      plazaCenter: [-200, -200],
-      streetGraph: { ...village.streetGraph, edges: [edge] },
-    },
-    env,
-  );
   return env;
 };
 
@@ -260,8 +251,43 @@ const paintCurbFixture = (
   return env;
 };
 
+const invalidLane = (err: unknown) =>
+  err instanceof WorldInputError &&
+  err.detail.code === 'world.layout' &&
+  err.detail.file === 'street.ashfox' &&
+  err.message.includes('ns_n');
+for (const points of [
+  [],
+  [[0, 0]],
+  [
+    [0, 0],
+    [0.1, 0],
+    [0, 0],
+  ],
+] as const)
+  assert.throws(() => compileStreetFixture(points, 2), invalidLane);
+
+const step = LANE_MIN_VERTEX_SPACING;
+const samples = [
+  [0, 0],
+  [0.75 * step, 0],
+  [step, 0],
+  [step, 0.75 * step],
+  [step, step],
+  [step, 1.1 * step],
+] as const;
+const lane = compileStreetFixture(samples, 2);
+assert.deepEqual(
+  lane.points.map(([x, , z]) => [x, z]),
+  [samples[0], samples[2], samples[4], samples[5]],
+);
+assert.deepEqual(lane, compileStreetFixture([samples[0], samples[2], samples[4], samples[5]], 2));
 for (const { name, points, width, street, door, urban } of segmentFixtures) {
-  assert.equal(pavingDigest(paintStreetFixture(points, width)), street, `${name}: street core`);
+  if (street !== null) {
+    const env = makeSegmentEnv();
+    compileStreetFixture(points, width, env);
+    assert.equal(pavingDigest(env), street, `${name}: street core`);
+  } else assert.throws(() => compileStreetFixture(points, width), invalidLane);
   assert.equal(pavingDigest(paintCurbFixture(points, width, 'hall')), door, `${name}: door border`);
   assert.equal(pavingDigest(paintCurbFixture(points, width)), urban, `${name}: urban curb`);
 }
