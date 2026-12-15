@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { SHOWCASE_DOMAINS, buildDomainClosures, selectProductScope } = require('./productSubset');
+const { SHOWCASE_DOMAINS, buildDomainClosures } = require('./productSubset');
 const { hashDomainClosures } = require('./oracleCacheSeed');
 const { resolveDomainBuildEntry } = require('@ashfox/asset-build/entries/table');
 const ROOT = path.resolve(__dirname, '../..');
@@ -12,19 +12,10 @@ const readProductSnapshot = () => {
   return readSnapshot(path.join(ROOT, WORKSPACE));
 };
 
-const productInputs = (snapshot = readProductSnapshot()) => {
-  const closures = buildDomainClosures({ root: ROOT, snapshot });
-  return {
-    ...selectProductScope(null, closures),
-    kind: 'world',
-    keys: hashDomainClosures(closures, SHOWCASE_DOMAINS, TOOLCHAIN, ROOT),
-  };
-};
 if (require.main === module) {
-  const { keys, domains } = productInputs();
-  const lines = SHOWCASE_DOMAINS.filter((domain) => domains.includes(domain)).map(
-    (domain) => domain + '=' + keys[domain] + '\n',
-  );
+  const closures = buildDomainClosures({ root: ROOT, snapshot: readProductSnapshot() });
+  const keys = hashDomainClosures(closures, SHOWCASE_DOMAINS, TOOLCHAIN, ROOT);
+  const lines = SHOWCASE_DOMAINS.map((domain) => domain + '=' + keys[domain] + '\n');
   fs.appendFileSync(process.env.GITHUB_OUTPUT, lines.join(''));
 }
-module.exports = { TOOLCHAIN, productInputs, readProductSnapshot };
+module.exports = { TOOLCHAIN, readProductSnapshot };
