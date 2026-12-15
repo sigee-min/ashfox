@@ -106,7 +106,6 @@ const resolveRoad = (
     lanes,
     width,
     code: profile.id,
-    paintStrips: lanes.some((strip) => strip.surface !== bindings[profile.coreTile]),
     wear: value.wear,
     edge: edge.surface ? { ...edge, surface: tile(edge.surface) } : edge,
   };

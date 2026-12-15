@@ -198,6 +198,7 @@ const createVillageEnv = (
     fixtures,
     growth: inputs.ambient.growth,
     kits: inputs.ambient.kits,
+    roadBindings: inputs.civilProfiles.roadBindings,
     roadTiles: {} as Record<number, { code: number; tile: string }>,
     curbProfile: {
       height: inputs.civilProfiles.themes.boulevard.curb,
@@ -220,7 +221,7 @@ const createVillageEnv = (
     cellSize,
     seaLevel: source.terrain.seaLevel,
   } satisfies VillageTerrainEnv;
-  return { env, resolved, roadMask, roadSurface, roadBindings: inputs.civilProfiles.roadBindings };
+  return { env, resolved, roadMask, roadSurface };
 };
 const villageAssetOptions = (inputs: WorldCompileInputs) => ({
   growth: inputs.ambient.growth,
@@ -297,7 +298,7 @@ const compileLayoutCivilBlocks = (
     baseHeights: pass.baseHeights,
     roadMask: pass.roadMask,
     roadSurface: pass.roadSurface,
-    roadBindings: pass.roadBindings,
+    roadBindings: pass.env.roadBindings,
     riverMask: pass.env.riverMask,
     waterLevel: pass.env.waterLevel,
     seaLevel: source.terrain.seaLevel,
@@ -412,7 +413,7 @@ const compileTerrainLayout = (
     settlements: feat.settlements,
     boulevards: feat.boulevards,
     roadTiles: pass.env.roadTiles,
-    roadBindings: pass.roadBindings,
+    roadBindings: pass.env.roadBindings,
     curbProfile: pass.env.curbProfile,
     fixtures: pass.resolved,
     hydro,

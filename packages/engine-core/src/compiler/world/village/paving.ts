@@ -327,10 +327,12 @@ const paintSection = (
   env: VillageTerrainEnv,
   mask: BuildingMask,
 ) => {
-  const { roadTiles } = env;
+  const { roadTiles, roadBindings } = env;
   if (!roadTiles) return;
   const { code, lanes, width } = section;
-  if (!section.paintStrips) return;
+  if (!roadBindings) throw new Error('Road strip painting requires road bindings');
+  const core = roadBindings[roadSurfaceAt(code).slope.coreTile];
+  if (lanes.every((strip) => strip.surface === core)) return;
   const paint = (idx: number, _distance: number, _t: number, lateral: number) => {
     if (mask[idx] || env.roadMask[idx]! < 0.9 || env.roadSurface[idx] !== code) return;
     const pos = (lateral * width) / lane.width;

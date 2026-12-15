@@ -70,6 +70,7 @@ export interface VillageTerrainEnv {
   readonly floodFloor?: Float32Array;
   readonly lockedPads: Uint8Array;
   readonly roadMask: Float32Array;
+  readonly roadBindings?: import('../biomeProfiles').RoadBindings;
   readonly roadTiles?: import('../contract').WorldHeightfield['roadTiles'];
   readonly roadSurface: Uint8Array;
   readonly cavePortalMask?: Uint8Array;
