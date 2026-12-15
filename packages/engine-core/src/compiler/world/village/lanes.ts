@@ -33,7 +33,7 @@ import { detourDoorPath } from './streetDetour';
 import { rasterizePavingSegment } from './urbanCurb';
 
 /** One step on the metre raster used to sample and grade village lanes. */
-export const LANE_MIN_VERTEX_SPACING = 1;
+const LANE_MIN_VERTEX_SPACING = 1;
 
 const lanePoints = (
   points: readonly Xz[],

@@ -11,7 +11,6 @@ import {
   prepareLaneGrade,
 } from '../../src/compiler/world/village/curbing';
 import { prepareVillageSurfaces } from '../../src/compiler/world/village/orchestrate';
-import { LANE_MIN_VERTEX_SPACING } from '../../src/compiler/world/village/lanes';
 import { WorldInputError } from '../../src/project/world';
 import {
   ASPHALT_SURFACE,
@@ -267,14 +266,13 @@ for (const points of [
 ] as const)
   assert.throws(() => compileStreetFixture(points, 2), invalidLane);
 
-const step = LANE_MIN_VERTEX_SPACING;
 const samples = [
   [0, 0],
-  [0.75 * step, 0],
-  [step, 0],
-  [step, 0.75 * step],
-  [step, step],
-  [step, 1.1 * step],
+  [0.75, 0],
+  [1, 0],
+  [1, 0.75],
+  [1, 1],
+  [1, 1.1],
 ] as const;
 const lane = compileStreetFixture(samples, 2);
 assert.deepEqual(
