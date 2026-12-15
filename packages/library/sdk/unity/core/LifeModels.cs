@@ -52,8 +52,9 @@
             var roles = new Dictionary<string, string>();
             foreach (var id in life.residentModels)
             {
+                if (!Valid(id)) throw new InvalidDataException("Invalid resident model");
                 if (roles.ContainsKey(id)) throw new InvalidDataException("Duplicate resident model");
-                Bind(roles, id, "resident");
+                roles.Add(id, "resident");
             }
             if (life.residents != null) foreach (var resident in life.residents)
                 if (!Valid(resident.model) || !roles.ContainsKey(resident.model) || !(resident.speedMps > 0) ||

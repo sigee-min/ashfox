@@ -9,13 +9,18 @@ static func population(check: Callable) -> void:
 	var models := {}
 	check.call(AshfoxRuntime.AshfoxLifeModels.read(life, "res://", models), "resolved population")
 	check.call(models.size() == 3 and not models.wagon.has("bat") and models.elk.meta.clips.has("browse") and models.miner.meta.clips.has("work"), "population sidecars")
-	for invalid in [{"archetypes": ["miner"]}, {"residentModels": [], "animals": [{"species": "elk"}]}, {"residentModels": [], "vehicles": [{"kind": "utility"}]}]:
+	for invalid in [{}, {"archetypes": ["miner"]}, {"residentModels": [], "animals": [{"species": "elk"}]}, {"residentModels": [], "vehicles": [{"kind": "utility"}]}]:
 		check.call(not AshfoxRuntime.AshfoxLifeModels.read(invalid, "res://", {}), "reject retired life record")
 
 static func run(runtime: AshfoxRuntime, data: Dictionary, check: Callable, night_world: Callable, stream_scatter: Callable) -> void:
 	population(check)
 	receivers(night_world.call(runtime, data, "modern_urban", true), check, stream_scatter)
 	var doc: Dictionary = data.manifest.duplicate(true)
+	doc.worldState.erase("life")
+	var empty := runtime.load_world_from_dict(doc)
+	check.call(empty != null and empty.life_models.is_empty(), "load world without life")
+	if empty != null:
+		empty.dispose()
 	doc.worldState.weatherPresets = [{"preset": "mist", "precipKind": "none", "fogMultiplier": 3.0}]
 	var control := runtime.load_world_from_dict(doc)
 	var world := runtime.load_world_from_dict(doc.duplicate(true))

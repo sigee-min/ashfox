@@ -447,18 +447,19 @@ func load_world_from_dict(data: Dictionary, base_dir: String = "", quality: Stri
 	if wire_error != "":
 		push_error("World manifest: " + wire_error)
 		return null
-	var life: Dictionary = data.get("worldState", {}).get("life", {})
+	var state: Dictionary = data.get("worldState", {})
+	var life: Dictionary = state.get("life", {})
 	var rows := []
 	var texture_error := AshfoxWorldHandle._ambient_rows(life, rows, AshfoxWorldHandle._ambient_limit())
 	if texture_error != "":
 		push_error(texture_error)
 		return null
 	var models := {}
-	if not AshfoxLifeModels.read(life, base_dir, models):
+	if state.has("life") and not AshfoxLifeModels.read(life, base_dir, models):
 		push_error("World life sidecar missing or invalid")
 		return null
 	var bins := {}
-	AshfoxWorldHandle._index_point_sources(data.get("worldState", {}), bins)
+	AshfoxWorldHandle._index_point_sources(state, bins)
 	var handle := AshfoxWorldHandle.new(data, base_dir, self)
 	handle._bins = bins
 	handle.life_models = models

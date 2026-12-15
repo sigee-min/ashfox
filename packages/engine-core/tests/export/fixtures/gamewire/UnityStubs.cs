@@ -398,7 +398,17 @@ namespace UnityEngine
         public static void CopyTexture(Texture src,int se,int sm,Texture dst,int de,int dm){}
         public static void CopyTexture(Texture src,int se,int sm,int sx,int sy,int sw,int sh,Texture dst,int de,int dm,int dx,int dy){}
     }
-    public static class JsonUtility {public static T FromJson<T>(string text)=>JsonSerializer.Deserialize<T>(text,new JsonSerializerOptions{IncludeFields=true});}
+    public static class JsonUtility
+    {
+        public static T FromJson<T>(string text)
+        {
+            var result = JsonSerializer.Deserialize<T>(text, new JsonSerializerOptions { IncludeFields = true });
+            // Unity may instantiate omitted nested serializable fields.
+            if (result is Ashfox.Runtime.AshfoxWorldManifest world && world.worldState != null)
+                world.worldState.life ??= new Ashfox.Runtime.AshfoxWorldLife();
+            return result;
+        }
+    }
     public class Collider : Behaviour {public bool isTrigger;}
     public class BoxCollider : Collider {public Vector3 center,size;}
     public class SphereCollider : Collider {public Vector3 center;public float radius;}

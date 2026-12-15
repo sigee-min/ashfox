@@ -15,6 +15,7 @@ internal static class Ambient
             || !models["miner"].Clips.ContainsKey("work"))
             throw new Exception("Resolved population sidecars");
         foreach (var invalid in new[] {
+            "{\"residentModels\":[null]}",
             "{\"archetypes\":[\"miner\"]}",
             "{\"residentModels\":[],\"animals\":[{\"species\":\"elk\"}]}",
             "{\"residentModels\":[],\"vehicles\":[{\"kind\":\"utility\"}]}"
@@ -32,6 +33,11 @@ internal static class Ambient
         int baseline = GraphicsBuffer.live;
         var doc = JsonNode.Parse(manifest);
         var state = doc["worldState"];
+        var runtime = new GameObject("ambient").AddComponent<AshfoxRuntime>();
+        state.AsObject().Remove("life");
+        using (var empty = runtime.LoadWorldFromJson(doc.ToJsonString()))
+            if (empty.Manifest.worldState.life != null || empty.LifeModels.Count != 0)
+                throw new Exception("Expected absent world life");
         var life = JsonNode.Parse(File.ReadAllText("ambient.json"));
         state["life"] = life;
         state["weatherPresets"] = JsonNode.Parse("[{\"preset\":\"rain\",\"precipKind\":\"rain\",\"precipPreset\":\"rain\",\"precipIntensity\":1}," +
@@ -40,7 +46,6 @@ internal static class Ambient
         row["invalid"] = 1;
         if (AshfoxWorldWire.ManifestError(doc.ToJsonString()) == null) throw new Exception("open emitter");
         row.Remove("invalid");
-        var runtime = new GameObject("ambient").AddComponent<AshfoxRuntime>();
         var camera = new GameObject("probe").AddComponent<Camera>();
         var far = new GameObject("remote").AddComponent<Camera>();
         far.transform.position = Vector3.right * 500;
