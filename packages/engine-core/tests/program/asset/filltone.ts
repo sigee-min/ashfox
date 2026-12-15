@@ -17,7 +17,7 @@ component Body {
  requires rig skel: R;
  requires surface skin: S;
  bind bone root to skel.root;
- geometry { bone root { cube c { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.c; } } }
+ geometry { bone root { cube c { at = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.c; } } }
 }
 settings { density = 16; forward = north; profile = prop; }
 skeleton = Skel;

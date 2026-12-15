@@ -70,15 +70,15 @@ model bus_shelter {
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cube slab { origin = (-23u, 0u, -10u); size = (46u, 1u, 20u); surface = skin.slab; }
-        cube post_fl { origin = (-22u, 1u, -9u); size = (2u, 37u, 2u); mirror_x = post_fr; surface = skin.post; }
-        cube post_bl { origin = (-22u, 1u, 7u); size = (2u, 37u, 2u); mirror_x = post_br; surface = skin.post; }
-        cube roof { origin = (-23u, 38u, -10u); size = (46u, 2u, 20u); surface = skin.roof; }
-        cube back_glass { origin = (-20u, 4u, 8u); size = (30u, 30u, 1u); surface = skin.back_glass; }
-        cube side_l { origin = (-22.5u, 4u, -6u); size = (1u, 30u, 13u); mirror_x = side_r; surface = skin.side_glass; }
-        cube bench { origin = (-14u, 9u, 4u); size = (24u, 2u, 4u); surface = skin.bench; }
-        cube ad_frame { origin = (10u, 5u, 8.5u); size = (11u, 28u, 1u); surface = skin.frame; }
-        cube ad_panel { origin = (10.5u, 6u, 7.5u); size = (10u, 26u, 1u); surface = glow.led; }
+        cube slab { at = (-23u, 0u, -10u); size = (46u, 1u, 20u); surface = skin.slab; }
+        cube post_fl { at = (-22u, 1u, -9u); size = (2u, 37u, 2u); mirror_x = post_fr; surface = skin.post; }
+        cube post_bl { at = (-22u, 1u, 7u); size = (2u, 37u, 2u); mirror_x = post_br; surface = skin.post; }
+        cube roof { at = (-23u, 38u, -10u); size = (46u, 2u, 20u); surface = skin.roof; }
+        cube back_glass { at = (-20u, 4u, 8u); size = (30u, 30u, 1u); surface = skin.back_glass; }
+        cube side_l { at = (-22.5u, 4u, -6u); size = (1u, 30u, 13u); mirror_x = side_r; surface = skin.side_glass; }
+        cube bench { at = (-14u, 9u, 4u); size = (24u, 2u, 4u); surface = skin.bench; }
+        cube ad_frame { at = (10u, 5u, 8.5u); size = (11u, 28u, 1u); surface = skin.frame; }
+        cube ad_panel { at = (10.5u, 6u, 7.5u); size = (10u, 26u, 1u); surface = glow.led; }
       }
     }
   }
@@ -87,5 +87,5 @@ model bus_shelter {
   skeleton = prop.UrbanPropSkeleton;
   use body : BusShelter { skeleton = prop.UrbanPropRig; skin = frame_skin; glow = glow_kit.urban_led_glow; }
 
-  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+  preview default { azimuth = 35; elevation = 18; size = (720, 720); }
 }

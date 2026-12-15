@@ -14,10 +14,10 @@ model barrel {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube staves { origin = (-6u, 2u, -6u); size = (12u, 10u, 12u); surface = skin.oak1; }
-        cube lid { origin = (-5u, 14u, -5u); size = (10u, 1u, 10u); surface = skin.birch1; }
-        cube foot { origin = (-7u, 0u, -7u); size = (14u, 2u, 14u); surface = skin.worn_steel1; }
-        cube rim { origin = (-7u, 12u, -7u); size = (14u, 2u, 14u); surface = skin.worn_steel1; }
+        cube staves { at = (-6u, 2u, -6u); size = (12u, 10u, 12u); surface = skin.oak1; }
+        cube lid { at = (-5u, 14u, -5u); size = (10u, 1u, 10u); surface = skin.birch1; }
+        cube foot { at = (-7u, 0u, -7u); size = (14u, 2u, 14u); surface = skin.worn_steel1; }
+        cube rim { at = (-7u, 12u, -7u); size = (14u, 2u, 14u); surface = skin.worn_steel1; }
       }
     }
   }

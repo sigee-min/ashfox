@@ -99,11 +99,11 @@ sprite shell_badge {
     material = tint_c; shade { form = flat; }
   }
   ellipse setting {
-    cx = 32px; cy = 46px; rx = 10px; ry = 10px;
+    at = (32px, 46px); rx = 10px; ry = 10px;
     material = tint_d; shade { form = flat; }
   }
   ellipse pearl {
-    cx = 32px; cy = 46px; rx = 7px; ry = 7px;
+    at = (32px, 46px); rx = 7px; ry = 7px;
     material = tint_e; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }

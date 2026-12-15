@@ -1,7 +1,7 @@
 import type { AuthoredAssetWorkspace } from '../../../src/project/workspace';
 import { workspaceFixture } from '../../project/workspace/fixtures';
 
-const frame = 'frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }';
+const frame = 'frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }';
 
 export const VALID_ASSET_SOURCE = `ashfox 1
 model wolf {
@@ -20,7 +20,7 @@ model wolf {
     bind root { parent_origin = (0u, 0u, 0u); ${frame} }
   }
   export resource Fur : surface_contract {
-    chart body { layout = box; width = 16px; height = 8px; coverage = opaque; }
+    chart body { layout = box; size = (16px, 8px); coverage = opaque; }
     material = opaque;
   }
   export surface red_fur: Fur {
@@ -30,7 +30,7 @@ model wolf {
       background = shadow;
       background_alpha = 255;
       palette { shadow = #4a170f; body = (#4a170f, #a83a1f, #e06b32); }
-      chart body { layout = box; origin = (0px, 0px); fill = body; }
+      chart body { layout = box; at = (0px, 0px); fill = body; }
       grain clustered { seed = 23; }
       tone voxel;
     }
@@ -42,7 +42,7 @@ model wolf {
     geometry {
       bone root {
         cube torso {
-          origin = (-2u, 0u, -2u);
+          at = (-2u, 0u, -2u);
           size = (4u, 4u, 4u);
           surface = skin.body;
         }

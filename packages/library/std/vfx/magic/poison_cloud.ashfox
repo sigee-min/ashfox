@@ -22,7 +22,7 @@ module poison_cloud {
   }
 
   export element toxic_pool : ring {
-    at = 0s..(duration * 0.85);
+    time = 0s..(duration * 0.85);
     blend = blend;
     radius = (radius * 0.25)..radius;
     segments = 20;
@@ -36,7 +36,7 @@ module poison_cloud {
   }
 
   export emitter spores : voxel_burst {
-    at = 0.04s..(duration * 0.65);
+    time = 0.04s..(duration * 0.65);
     seed = seed;
     count = count;
     shape = sphere(radius * 0.5);
@@ -57,7 +57,7 @@ module poison_cloud {
     loop = once;
     palette = VenomMist;
     element toxic_pool : ring {
-      at = 0s..(duration * 0.85);
+      time = 0s..(duration * 0.85);
       blend = blend;
       radius = (radius * 0.25)..radius;
       segments = 20;
@@ -70,7 +70,7 @@ module poison_cloud {
       alpha = 0.75 -> 0.55 -> 0;
     }
     emitter spores : voxel_burst {
-      at = 0.04s..(duration * 0.65);
+      time = 0.04s..(duration * 0.65);
       seed = seed;
       count = count;
       shape = sphere(radius * 0.5);

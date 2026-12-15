@@ -43,9 +43,9 @@ requires surface skin:UrbanMetalSurface;
 bind bone root to skeleton.root;
 geometry{
 bone root{
-cylinder base{origin=(0,0,0);radius=3u;radius_top=2.2u;height=4u;sides=8;axis=y;surface=skin.rubber;}
-cylinder shaft{origin=(0,4u,0);radius=1.6u;radius_top=1.6u;height=14u;sides=8;axis=y;surface=skin.steel;}
-cylinder collar{origin=(0,15u,0);radius=1.8u;radius_top=1.8u;height=2u;sides=8;axis=y;surface=skin.enamel;}
+cylinder base{at=(0,0,0);radius=3u;radius_top=2.2u;height=4u;sides=8;axis=y;surface=skin.rubber;}
+cylinder shaft{at=(0,4u,0);radius=1.6u;radius_top=1.6u;height=14u;sides=8;axis=y;surface=skin.steel;}
+cylinder collar{at=(0,15u,0);radius=1.8u;radius_top=1.8u;height=2u;sides=8;axis=y;surface=skin.enamel;}
 }
 }
 }
@@ -55,9 +55,9 @@ requires surface skin:UrbanMetalSurface;
 bind bone root to skeleton.root;
 geometry{
 bone root{
-cube plinth{origin=(-5u,0,-4u);size=(10u,2u,8u);surface=skin.rubber;}
-cube cabinet{origin=(-4u,2u,-3u);size=(8u,12u,6u);surface=skin.steel;}
-cube lid{origin=(-5u,14u,-4u);size=(10u,2u,8u);surface=skin.enamel;}
+cube plinth{at=(-5u,0,-4u);size=(10u,2u,8u);surface=skin.rubber;}
+cube cabinet{at=(-4u,2u,-3u);size=(8u,12u,6u);surface=skin.steel;}
+cube lid{at=(-5u,14u,-4u);size=(10u,2u,8u);surface=skin.enamel;}
 }
 }
 }

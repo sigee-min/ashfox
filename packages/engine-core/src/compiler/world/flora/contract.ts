@@ -2,7 +2,8 @@ import type { FloraCellId } from '../../../project/directory/worldFlora';
 import type { SpriteProduct } from '../../sprite/contract';
 
 import type { RecordEntry } from '../../../project/stdlib/records';
-export type FloraSpecies = RecordEntry<'flora'>['value'] & {
+export type FloraSpecies = Omit<RecordEntry<'flora'>['value'], 'card_width'> & {
+  readonly width?: number;
   readonly weight: number;
   readonly cell: number;
   readonly upperCell?: number;

@@ -14,9 +14,9 @@ model book_stack {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube hide { origin = (-2u, 0u, -1u); size = (1u, 4u, 3u); surface = skin.hide1; }
-        cube birch { origin = (-1u, 0u, -1u); size = (1u, 5u, 3u); surface = skin.birch1; }
-        cube crimson { origin = (0u, 0u, -1u); size = (1u, 3u, 3u); surface = skin.crimson1; }
+        cube hide { at = (-2u, 0u, -1u); size = (1u, 4u, 3u); surface = skin.hide1; }
+        cube birch { at = (-1u, 0u, -1u); size = (1u, 5u, 3u); surface = skin.birch1; }
+        cube crimson { at = (0u, 0u, -1u); size = (1u, 3u, 3u); surface = skin.crimson1; }
       }
     }
   }

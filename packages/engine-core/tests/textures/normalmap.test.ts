@@ -23,7 +23,10 @@ import { testStructureSource } from '../support/structuresource';
 
 const validator = require('gltf-validator') as {
   validateBytes: (data: Uint8Array) => Promise<{
-    issues: { numErrors: number; messages: { severity: number; message: string }[] };
+    issues: {
+      numErrors: number;
+      messages: { severity: number; message: string }[];
+    };
   }>;
 };
 
@@ -73,10 +76,18 @@ const parseGlb = (glb: Uint8Array) => {
   const jsonLen = view.getUint32(12, true);
   const gltf = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + jsonLen))) as {
     materials: Array<{
-      pbrMetallicRoughness?: { metallicFactor?: number; roughnessFactor?: number };
+      pbrMetallicRoughness?: {
+        metallicFactor?: number;
+        roughnessFactor?: number;
+      };
       normalTexture?: { index: number; scale?: number };
     }>;
-    meshes: Array<{ primitives: Array<{ attributes: Record<string, number>; material?: number }> }>;
+    meshes: Array<{
+      primitives: Array<{
+        attributes: Record<string, number>;
+        material?: number;
+      }>;
+    }>;
     accessors: Array<{
       bufferView: number;
       byteOffset?: number;
@@ -214,7 +225,7 @@ model main {
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cube plate { origin = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.plate; }
+        cube plate { at = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.plate; }
       }
     }
   }
@@ -280,7 +291,7 @@ const testZeroOverheadAndActiveNormalGltf = async (): Promise<void> => {
         density = 2;
         background = bg; background_alpha = 255;
         palette { bg = #222222; steel = (#505860, #78828c, #a0aab4); brass = (#75531d, #bd8b34, #ebbf63); }
-        stamp rivet { size = (2px, 2px); rect brass { x = 0px; y = 0px; width = 2px; height = 2px; fill = brass; } }
+        stamp rivet { size = (2px, 2px); rect brass { at = (0px, 0px); size = (2px, 2px); fill = brass; } }
         chart plate { layout = box;
           fill = steel; grain = brushed;
           pattern border { paint = brass; width = 1px; edges = all; }
@@ -366,7 +377,7 @@ model main {
     requires rig skeleton: R;
     requires surface skin: SC;
     bind bone root to skeleton.root;
-    geometry { bone root { cube b1 { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.a; } } }
+    geometry { bone root { cube b1 { at = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.a; } } }
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = S;
@@ -394,8 +405,8 @@ model main {
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cube b1 { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.plank; }
-        cube b2 { origin = (3u, 0u, -2u); size = (2u, 2u, 2u); surface = skin.bark; }
+        cube b1 { at = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.plank; }
+        cube b2 { at = (3u, 0u, -2u); size = (2u, 2u, 2u); surface = skin.bark; }
       }
     }
   }

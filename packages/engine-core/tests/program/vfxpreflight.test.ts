@@ -93,7 +93,7 @@ const source = `ashfox 1
 vfx big_fx {
   duration = 0.6s; fps = 30; loop = once;
   palette { core = #fff7d6; mid = #ff8a24; edge = #b8250e; smoke = #3d2824; }
-  element arc : slash_arc { at = 0s..0.4s; blend = additive; radius = 6u..14u; texture slash_streak { width = 512; height = 512; seed = 3; } dissolve directional_wipe { frames = 24; edge_glow = core; } }
+  element arc : slash_arc { time = 0s..0.4s; blend = additive; radius = 6u..14u; texture slash_streak { size = (512, 512); seed = 3; } dissolve directional_wipe { frames = 24; edge_glow = core; } }
 }`;
 assert.throws(
   () =>

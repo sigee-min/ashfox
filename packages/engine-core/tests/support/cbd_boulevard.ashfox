@@ -19,8 +19,8 @@ world cbd_boulevard {
     erosion { hydraulic = 0.2; thermal = 0.2; }
     hydrology { rivers = 0; lakes = false; }
   }
-  preview avenue { camera = perspective; position = (-85, 25, -18); target = (-38, 22, -29); camera { fov = 62; } stage = night; weather = clear; width = 720; height = 432; }
-  preview sidewalk { camera = perspective; position = (-64, 5, 45); target = (-43, 6, 40); camera { fov = 57; } stage = golden_hour; weather = clear; width = 720; height = 432; }
+  preview avenue { camera = perspective; at = (-85, 25, -18); target = (-38, 22, -29); camera { fov = 62; } stage = night; weather = clear; size = (720, 432); }
+  preview sidewalk { camera = perspective; at = (-64, 5, 45); target = (-43, 6, 40); camera { fov = 57; } stage = golden_hour; weather = clear; size = (720, 432); }
   region downtown {
     landform = continent; at = (0, 0); radius = 120; elevation = 20;
     climate = temperate; blend = 16; coastal_plain = 0.98; ruggedness = 0.02;

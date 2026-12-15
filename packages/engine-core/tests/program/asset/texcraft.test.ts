@@ -50,10 +50,10 @@ const buildModel = (grainMode: string, withEdge: boolean): string => `ashfox 1
 model main {
   resource R : rig_contract {
     handedness = right;
-    frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
-    joint root { parent = none; role = root; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
+    frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+    joint root { parent = none; role = root; frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } channels = rotation; mirror = none; }
   }
-  skeleton S : R { bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } } }
+  skeleton S : R { bind root { parent_origin = (0u, 0u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } } }
   resource Skin : surface_contract { chart body { layout = box; coverage = opaque; } material = opaque; }
   surface skin: Skin {
     material = opaque;
@@ -75,7 +75,7 @@ model main {
     requires rig skeleton: R;
     requires surface skin: Skin;
     bind bone root to skeleton.root;
-    geometry { bone root { cube body { origin = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.body; } } }
+    geometry { bone root { cube body { at = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.body; } } }
   }
   settings { density = 16; forward = north; profile = prop; }
     skeleton = S;

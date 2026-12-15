@@ -49,7 +49,7 @@ model probe {
     chart part { layout = box; fill = tone; }
   } }
   component C { requires rig s: R; requires surface u: SC; bind bone root to s.root;
-    geometry { bone root { cube part { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = u.part; } } }
+    geometry { bone root { cube part { at = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = u.part; } } }
   }
   use main : C { s = R; u = skin; }
 }

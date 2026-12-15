@@ -14,10 +14,10 @@ model handled_amphora {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube foot { origin = (-1u, 0u, -1u); size = (2u, 1u, 2u); surface = skin.spruce1; }
-        cube body { origin = (-2u, 1u, -2u); size = (4u, 5u, 4u); surface = skin.hide1; }
-        cube lip { origin = (-1u, 6u, -1u); size = (2u, 1u, 2u); surface = skin.birch1; }
-        cube handle { origin = (2u, 1u, -1u); size = (1u, 4u, 2u); surface = skin.brass1; }
+        cube foot { at = (-1u, 0u, -1u); size = (2u, 1u, 2u); surface = skin.spruce1; }
+        cube body { at = (-2u, 1u, -2u); size = (4u, 5u, 4u); surface = skin.hide1; }
+        cube lip { at = (-1u, 6u, -1u); size = (2u, 1u, 2u); surface = skin.birch1; }
+        cube handle { at = (2u, 1u, -1u); size = (1u, 4u, 2u); surface = skin.brass1; }
       }
     }
   }

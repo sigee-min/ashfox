@@ -295,14 +295,14 @@ structure cp_test {
  import "std/structure/arrangement/groups" as groups;
   size = (12b, 8b, 12b);
   palette { oak = oak_planks; door = oak_door(facing = north, half = lower, hinge = left, open = false); }
-  floor f { y = 0b; height = 6b;
+  floor f { at = 0b; height = 6b;
     room r { from = (1b, 0b); size = (10b, 11b); kind = living; floor = oak; wall = oak; ceiling = oak;
       interior {
         dna { arch = rustic; organic = 0; }
         place t { asset = desk; group = groups.StudyNook; at = (3, 1, 2); facing = east; }
       }
     }
-    facade r.south { door { at = center; width = 1b; height = 2b; block = door; } }
+    facade r.south { door { at = center; size = (1b, 2b); block = door; } }
   }
 }`;
   const cp = compileEntries(

@@ -33,8 +33,7 @@ for (const camera of MODEL_BUILD_PREVIEW_CONTRACT.cameras) {
     kind: 'gif',
     mode: 'build',
     camera,
-    width: 640,
-    height: 360,
+    size: [640, 360],
     fps: 10,
     background: 'environment',
     zoom: 1,
@@ -75,12 +74,12 @@ const rejectedBuildCases: readonly {
   },
   {
     label: 'width != 640',
-    props: { kind: 'gif', mode: 'build', width: 800 },
+    props: { kind: 'gif', mode: 'build', size: [800, 360] },
     pattern: /fixed 640x360\/10fps/,
   },
   {
     label: 'height != 360',
-    props: { kind: 'gif', mode: 'build', height: 480 },
+    props: { kind: 'gif', mode: 'build', size: [640, 480] },
     pattern: /fixed 640x360\/10fps/,
   },
   {
@@ -161,7 +160,10 @@ for (const { label, props, pattern } of rejectedBuildCases) {
     pattern,
     `declaration must reject build preview (${label})`,
   );
-  const directErr = validateModelBuildPreview(props);
+  const { size, ...rest } = props;
+  const directErr = validateModelBuildPreview(
+    Array.isArray(size) ? { ...rest, width: size[0], height: size[1] } : rest,
+  );
   assert.ok(directErr && pattern.test(directErr), `direct SSOT must reject (${label})`);
 }
 
@@ -176,7 +178,7 @@ structure prop_check {
     oak = oak_planks;
   }
   floor main {
-    y = 0b;
+    at = 0b;
     height = 5b;
     room hall {
       from = (1b, 1b);

@@ -89,8 +89,8 @@ module kit {
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cube shaft { origin = (-2u, 0u, -2u); size = (4u, 10u * height_scale, 4u); surface = skin.shaft; }
-        cube cap { origin = (-3u, 10u * height_scale, -3u); size = (6u, cap_height, 6u); surface = skin.cap; }
+        cube shaft { at = (-2u, 0u, -2u); size = (4u, 10u * height_scale, 4u); surface = skin.shaft; }
+        cube cap { at = (-3u, 10u * height_scale, -3u); size = (6u, cap_height, 6u); surface = skin.cap; }
       }
     }
   }
@@ -179,7 +179,7 @@ module kit {
     geometry {
       bone root {
         for i in 0..4 {
-          cube seg_\${i} { origin = (-1u, (i * 4)u, -1u); size = (2u, 2u, 2u); surface = skin.body; }
+          cube seg_\${i} { at = (-1u, (i * 4)u, -1u); size = (2u, 2u, 2u); surface = skin.body; }
         }
       }
     }
@@ -241,7 +241,7 @@ vfx multi_burst {
   palette = burst_pal;
   for i in 0..2 {
     element ring_\${i} : slash_arc {
-      at = (0.05 + i * 0.15)s..(0.35 + i * 0.15)s;
+      time = (0.05 + i * 0.15)s..(0.35 + i * 0.15)s;
       blend = additive;
       radius = (4 + i * 2)u..(10 + i * 2)u;
       arc = -60deg..60deg;
@@ -250,7 +250,7 @@ vfx multi_burst {
       alpha = 0.5 -> 1.0 -> 0.0;
     }
     emitter spark_\${i} : voxel_burst {
-      at = (0.1 + i * 0.2)s..(0.4 + i * 0.2)s;
+      time = (0.1 + i * 0.2)s..(0.4 + i * 0.2)s;
       count = 12 + i * 4;
       shape = cone(45deg, 2u);
       particle = shard;
@@ -301,10 +301,8 @@ sprite rune_bars {
   resource gold : material { ramp { mode = auto; base = #ffd24a; preset = metal; } }
   for i in 0..4 {
     rect bar_\${i} {
-      x = (20 + i * 24)px;
-      y = 24px;
-      width = 14px;
-      height = (24 + i * 12)px;
+      at = ((20 + i * 24)px, 24px);
+      size = (14px, (24 + i * 12)px);
       material = gold;
       shade { form = round; light = top_left; contrast = 2; }
     }
@@ -393,7 +391,7 @@ module kit {
     requires rig skeleton : BoxRig;
     requires surface skin : BoxSkin;
     bind bone root to skeleton.root;
-    geometry { bone root { cube body { origin = (-2u, 0u, -2u); size = (4u, 4u * scale_h, 4u); surface = skin.body; } } }
+    geometry { bone root { cube body { at = (-2u, 0u, -2u); size = (4u, 4u * scale_h, 4u); surface = skin.body; } } }
   }
 }`;
   const skinSrc = `ashfox 1

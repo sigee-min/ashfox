@@ -60,7 +60,7 @@ model fighter {
   component Body {
     requires rig s: R; requires surface u: SC;
     bind bone root to s.root;
-    geometry { bone root { cube b { origin = (-2u, 0u, -2u); size = (4u, 8u, 4u); surface = u.body; } } }
+    geometry { bone root { cube b { at = (-2u, 0u, -2u); size = (4u, 8u, 4u); surface = u.body; } } }
   }
   use main : Body { s = R; u = surf; }
 }`,
@@ -85,13 +85,13 @@ vfx spark_burst {
   duration = 0.5s; fps = 30; loop = once;
   palette Ember { core = #fff1b8; mid = #eb7a28; edge = #9e2d1b; smoke = #3a2b29; }
   element arc : slash_arc {
-    at = 0.05s..0.4s; blend = additive; radius = 6u..14u; arc = -70deg..70deg; pitch = 10deg;
+    time = 0.05s..0.4s; blend = additive; radius = 6u..14u; arc = -70deg..70deg; pitch = 10deg;
     texture slash_streak { posterize = 4; bristles = 50%; seed = 9; }
     dissolve directional_wipe { frames = 8; edge_glow = core; }
     scale = 0.8 -> 1.1; alpha = 0.4 -> 1.0 -> 0.0;
   }
   element wave : ring {
-    at = 0.08s..0.45s; blend = additive; radius = 2u..12u; segments = 24; bevel = 0.4;
+    time = 0.08s..0.45s; blend = additive; radius = 2u..12u; segments = 24; bevel = 0.4;
     texture magic_circle { runes = 12; rings = 3; seed = 9; }
     scale = 0.5 -> 1.2; alpha = 0.3 -> 0.9 -> 0.0;
   }

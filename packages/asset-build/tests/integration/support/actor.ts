@@ -58,12 +58,12 @@ model bedrock_actor {
     bind bone arm_r to skeleton.arm_r;
     geometry {
       bone root {
-        cube plinth { origin = (-5u, 0u, -5u); size = (10u, 8u, 10u); surface = coat.base; }
+        cube plinth { at = (-5u, 0u, -5u); size = (10u, 8u, 10u); surface = coat.base; }
         bone body {
-          cube chest { origin = (-4u, 8u, -3u); size = (8u, 10u, 6u); surface = coat.torso; }
-          bone head { cube skull { origin = (-3u, 18u, -3u); size = (6u, 6u, 6u); surface = coat.head; } }
-          bone arm_l { cube limb_l { origin = (-7u, 10u, -1.5u); size = (3u, 8u, 3u); surface = coat.arm; } }
-          bone arm_r { cube limb_r { origin = (4u, 10u, -1.5u); size = (3u, 8u, 3u); surface = coat.arm; } }
+          cube chest { at = (-4u, 8u, -3u); size = (8u, 10u, 6u); surface = coat.torso; }
+          bone head { cube skull { at = (-3u, 18u, -3u); size = (6u, 6u, 6u); surface = coat.head; } }
+          bone arm_l { cube limb_l { at = (-7u, 10u, -1.5u); size = (3u, 8u, 3u); surface = coat.arm; } }
+          bone arm_r { cube limb_r { at = (4u, 10u, -1.5u); size = (3u, 8u, 3u); surface = coat.arm; } }
         }
       }
     }

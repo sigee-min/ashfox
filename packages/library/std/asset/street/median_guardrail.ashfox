@@ -32,10 +32,10 @@ model median_guardrail {
     bind bone root to frame.root;
     geometry {
       bone root {
-        cube post { origin = (-19u, 0u, -1.5u); size = (3u, 15u, 3u); mirror_x = post_right; surface = skin.post; }
-        cube cap { origin = (-20u, 15u, -2.5u); size = (5u, 1u, 5u); mirror_x = cap_right; surface = skin.cap; }
-        cube beam { origin = (-22u, 8u, -2u); size = (44u, 5u, 4u); surface = skin.beam; }
-        cube inset { origin = (-21u, 9u, -2.5u); size = (42u, 2u, 5u); surface = skin.inset; }
+        cube post { at = (-19u, 0u, -1.5u); size = (3u, 15u, 3u); mirror_x = post_right; surface = skin.post; }
+        cube cap { at = (-20u, 15u, -2.5u); size = (5u, 1u, 5u); mirror_x = cap_right; surface = skin.cap; }
+        cube beam { at = (-22u, 8u, -2u); size = (44u, 5u, 4u); surface = skin.beam; }
+        cube inset { at = (-21u, 9u, -2.5u); size = (42u, 2u, 5u); surface = skin.inset; }
       }
     }
   }

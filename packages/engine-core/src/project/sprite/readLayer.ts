@@ -61,6 +61,16 @@ export const readPoint = (
   ];
 };
 
+export const readPixelSize = (
+  file: string,
+  value: unknown,
+  pointer: string,
+  min: number,
+): Point => {
+  const size = readPoint(file, value, pointer, min);
+  if (!size.every(Number.isInteger)) failSprite(file, pointer, 'integer pixel size', value);
+  return size;
+};
 export const readMirror = (file: string, raw: unknown, pointer: string): MirrorMode =>
   raw === undefined ? 'none' : spriteEnum(file, raw, pointer, ['none', 'x', 'y', 'xy']);
 
@@ -257,8 +267,7 @@ export const readMasks = (file: string, raw: unknown): ReadonlyMap<string, Sprit
     const r = spriteBlock(file, entry, pointer, declarationSchemas.sprite.mask);
     const id = readId(file, r.id, `${pointer}/id`);
     if (seen.has(id)) failSprite(file, `${pointer}/id`, 'unique id', id);
-    const width = readInt(file, r.width, `${pointer}/width`, 1, 256);
-    const height = readInt(file, r.height, `${pointer}/height`, 1, 256);
+    const [width, height] = readPixelSize(file, r.size, pointer + '/size', 1);
     const rawShapes =
       r.shapes !== undefined
         ? readList(file, r.shapes, `${pointer}/shapes`, 32)

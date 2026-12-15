@@ -15,9 +15,9 @@ model pole_beacon {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube base { origin = (-2u, 0u, -2u); size = (4u, 1u, 4u); surface = skin.worn_steel1; }
-        cube pole { origin = (-1u, 1u, -1u); size = (2u, 2u, 2u); surface = skin.basalt1; }
-        cube bulb { origin = (-1u, 3u, -1u); size = (2u, 2u, 2u); surface = glow.core; }
+        cube base { at = (-2u, 0u, -2u); size = (4u, 1u, 4u); surface = skin.worn_steel1; }
+        cube pole { at = (-1u, 1u, -1u); size = (2u, 2u, 2u); surface = skin.basalt1; }
+        cube bulb { at = (-1u, 3u, -1u); size = (2u, 2u, 2u); surface = glow.core; }
       }
     }
   }

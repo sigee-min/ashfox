@@ -54,9 +54,9 @@ type TypedGeometryBlockNode = Extract<
 
 const COMPETING_BONE_PROPERTIES = new Set([
   'parent',
-  'origin',
-  'position',
-  'rotation',
+  'at',
+  'offset',
+  'rotate',
   'pivot',
   'visible',
   'scale',

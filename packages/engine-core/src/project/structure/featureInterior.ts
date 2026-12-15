@@ -52,7 +52,7 @@ const fields = {
       'headroom',
     ],
   ),
-  dormer: blockSchema('dormer', [], ['wall', 'offset', 'width', 'height', 'window']),
+  dormer: blockSchema('dormer', [], ['wall', 'offset', 'size', 'window']),
   chimney: blockSchema(
     'chimney',
     [],
@@ -126,8 +126,7 @@ const parseRoofDormer = (
   file: string,
 ): RoofDormerSpec<StructureDesignRef> => {
   const attrs = attributes(stmt.block, file, fields.dormer);
-  const width = asInt(file, stmt.span, attrs.width, 'width');
-  const height = asInt(file, stmt.span, attrs.height, 'height');
+  const [width, height] = asIntVec2(file, stmt.span, attrs.size, 'size');
   if (width < 1 || height < 2) failAst(file, stmt.span, 'dormer width >= 1, height >= 2', 'bad');
   return {
     wall: asFacing(file, stmt.span, attrs.wall),

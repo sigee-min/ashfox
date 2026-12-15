@@ -29,10 +29,10 @@ module holy {
   }
 
   export element sanctum_beam : beam {
-    at = 0s..(duration * 0.86);
+    time = 0s..(duration * 0.86);
     blend = additive;
-    start = (0u, 0u, 0u);
-    end = (0u, height, 0u);
+    from = (0u, 0u, 0u);
+    to = (0u, height, 0u);
     width = 4.5u;
     style = column;
     seed = seed;
@@ -44,7 +44,7 @@ module holy {
   }
 
   export element halo_seal : ring {
-    at = 0.04s..(duration * 0.88);
+    time = 0.04s..(duration * 0.88);
     blend = additive;
     radius = (radius * 0.25)..radius;
     segments = 24;
@@ -58,7 +58,7 @@ module holy {
   }
 
   export emitter light_motes : voxel_burst {
-    at = 0.04s..(duration * 0.62);
+    time = 0.04s..(duration * 0.62);
     seed = seed;
     count = 22;
     shape = ring(radius * 0.65);
@@ -67,7 +67,7 @@ module holy {
     life = 0.2s..0.32s;
     gravity = 14u;
     drag = 1.9;
-    vortex { axis = (0, 1, 0); center = (0u, height * 0.4, 0u); strength = 5; }
+    vortex { axis = (0, 1, 0); at = (0u, height * 0.4, 0u); strength = 5; }
     size_over_life = 0.95u -> 0u;
     color_over_life = core -> mid -> edge;
     blend = additive;
@@ -79,10 +79,10 @@ module holy {
     loop = once;
     palette = SolarRadiant;
     element sanctum_beam : beam {
-      at = 0s..(duration * 0.86);
+      time = 0s..(duration * 0.86);
       blend = additive;
-      start = (0u, 0u, 0u);
-      end = (0u, height, 0u);
+      from = (0u, 0u, 0u);
+      to = (0u, height, 0u);
       width = 4.5u;
       style = column;
       seed = seed;
@@ -93,7 +93,7 @@ module holy {
       alpha = 0.4 -> 1.0 snap -> 0;
     }
     element halo_seal : ring {
-      at = 0.04s..(duration * 0.88);
+      time = 0.04s..(duration * 0.88);
       blend = additive;
       radius = (radius * 0.25)..radius;
       segments = 24;
@@ -106,7 +106,7 @@ module holy {
       alpha = 0.8 -> 0.5 -> 0;
     }
     emitter light_motes : voxel_burst {
-      at = 0.04s..(duration * 0.62);
+      time = 0.04s..(duration * 0.62);
       seed = seed;
       count = 22;
       shape = ring(radius * 0.65);
@@ -115,7 +115,7 @@ module holy {
       life = 0.2s..0.32s;
       gravity = 14u;
       drag = 1.9;
-      vortex { axis = (0, 1, 0); center = (0u, height * 0.4, 0u); strength = 5; }
+      vortex { axis = (0, 1, 0); at = (0u, height * 0.4, 0u); strength = 5; }
       size_over_life = 0.95u -> 0u;
       color_over_life = core -> mid -> edge;
       blend = additive;
@@ -128,7 +128,7 @@ module holy {
     loop = once;
     palette = SolarRadiant;
     element burst_halo : ring {
-      at = 0s..0.52s;
+      time = 0s..0.52s;
       blend = additive;
       radius = 2u..radius;
       segments = 20;
@@ -140,7 +140,7 @@ module holy {
       alpha = 0.9 -> 1.0 snap -> 0;
     }
     emitter radiant_sparks : voxel_burst {
-      at = 0s..0.4s;
+      time = 0s..0.4s;
       seed = seed + 5;
       count = 20;
       shape = sphere(radius * 0.3);

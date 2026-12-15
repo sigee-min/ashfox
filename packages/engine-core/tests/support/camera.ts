@@ -111,8 +111,8 @@ export const furnitureFixture = (
     `ashfox 1 structure furniture_fixture {
  import "std/asset/furniture/${asset}" as source;
  size=(12b,7b,12b); palette { oak=oak_planks; }
- floor f {y=0b;height=5b; room r {from=(1b,1b);size=(10b,10b);floor=oak;wall=oak;ceiling=oak;
- interior {place subject {asset=source;at=(4,1,4);facing=${facing};rotation_deg=${rotation};} } } }
+ floor f {at=0b;height=5b; room r {from=(1b,1b);size=(10b,10b);floor=oak;wall=oak;ceiling=oak;
+ interior {place subject {asset=source;at=(4,1,4);facing=${facing};rotate=${rotation};} } } }
 }`,
   );
   const room = product.grid.interiors![0]!;

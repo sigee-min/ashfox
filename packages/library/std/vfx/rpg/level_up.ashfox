@@ -29,10 +29,10 @@ module level_up {
   }
 
   export element pillar_beam : beam {
-    at = 0s..(duration * 0.88);
+    time = 0s..(duration * 0.88);
     blend = additive;
-    start = (0u, 0u, 0u);
-    end = (0u, height, 0u);
+    from = (0u, 0u, 0u);
+    to = (0u, height, 0u);
     width = 5u;
     style = column;
     seed = seed;
@@ -44,7 +44,7 @@ module level_up {
   }
 
   export element halo_ring : ring {
-    at = 0.04s..(duration * 0.85);
+    time = 0.04s..(duration * 0.85);
     blend = additive;
     radius = (radius * 0.3)..radius;
     segments = 24;
@@ -58,7 +58,7 @@ module level_up {
   }
 
   export emitter rising_sparks : voxel_burst {
-    at = 0.04s..(duration * 0.72);
+    time = 0.04s..(duration * 0.72);
     seed = seed;
     count = 24;
     shape = ring(radius * 0.65);
@@ -67,7 +67,7 @@ module level_up {
     life = 0.24s..0.45s;
     gravity = 16u;
     drag = 1.8;
-    vortex { axis = (0, 1, 0); center = (0u, height * 0.4, 0u); strength = 6; }
+    vortex { axis = (0, 1, 0); at = (0u, height * 0.4, 0u); strength = 6; }
     size_over_life = 0.95u -> 0u;
     color_over_life = core -> mid -> edge;
     blend = additive;
@@ -79,10 +79,10 @@ module level_up {
     loop = once;
     palette = AscensionGold;
     element pillar_beam : beam {
-      at = 0s..(duration * 0.88);
+      time = 0s..(duration * 0.88);
       blend = additive;
-      start = (0u, 0u, 0u);
-      end = (0u, height, 0u);
+      from = (0u, 0u, 0u);
+      to = (0u, height, 0u);
       width = 5u;
       style = column;
       seed = seed;
@@ -93,7 +93,7 @@ module level_up {
       alpha = 0.4 -> 1.0 -> 0;
     }
     element halo_ring : ring {
-      at = 0.04s..(duration * 0.85);
+      time = 0.04s..(duration * 0.85);
       blend = additive;
       radius = (radius * 0.3)..radius;
       segments = 24;
@@ -106,7 +106,7 @@ module level_up {
       alpha = 0.85 -> 0.5 -> 0;
     }
     emitter rising_sparks : voxel_burst {
-      at = 0.04s..(duration * 0.72);
+      time = 0.04s..(duration * 0.72);
       seed = seed;
       count = 24;
       shape = ring(radius * 0.65);
@@ -115,7 +115,7 @@ module level_up {
       life = 0.24s..0.45s;
       gravity = 16u;
       drag = 1.8;
-      vortex { axis = (0, 1, 0); center = (0u, height * 0.4, 0u); strength = 6; }
+      vortex { axis = (0, 1, 0); at = (0u, height * 0.4, 0u); strength = 6; }
       size_over_life = 0.95u -> 0u;
       color_over_life = core -> mid -> edge;
       blend = additive;

@@ -40,7 +40,7 @@ const testWorldTokenBudget = (
     assert.ok(lexProgramSource(manyRoads).tokens.length > 32_000);
     assert.equal(parse(manyRoads, '').roads.length, 1200);
     assert.throws(
-      () => parse(manyRoads, 'x = @; y = ;'),
+      () => parse(manyRoads, 'at = (@,  );'),
       (error) => {
         assert.ok(error instanceof WorldInputError);
         assert.match(error.message, /Unexpected character.*@/);

@@ -12,15 +12,15 @@ sprite wayfinder_dial {
   preview inspect { sheet = inspect; }
 
   ellipse rim {
-    cx = 32px; cy = 32px; rx = 28px; ry = 28px;
+    at = (32px, 32px); rx = 28px; ry = 28px;
     material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   ellipse dial {
-    cx = 32px; cy = 32px; rx = 24px; ry = 24px;
+    at = (32px, 32px); rx = 24px; ry = 24px;
     material = tint_a; shade { form = flat; }
   }
   ellipse lagoon {
-    cx = 32px; cy = 32px; rx = 16px; ry = 16px;
+    at = (32px, 32px); rx = 16px; ry = 16px;
     material = tint_c; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   capsule hour_0 {
@@ -100,7 +100,7 @@ sprite wayfinder_dial {
     material = tint_d; shade { form = flat; }
   }
   ellipse pivot {
-    cx = 32px; cy = 32px; rx = 4px; ry = 4px;
+    at = (32px, 32px); rx = 4px; ry = 4px;
     material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }

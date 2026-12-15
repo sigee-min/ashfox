@@ -40,7 +40,7 @@ structure test_hall { import "std/asset/furniture/seating" as seats; import "std
   }
 
   floor main {
-    y = 0b;
+    at = 0b;
     height = 7b;
     room hall {
       from = (1b, 1b);
@@ -68,7 +68,7 @@ structure test_hall { import "std/asset/furniture/seating" as seats; import "std
           railing = timber;
           place loft_goods { asset = storage.Shelving; }
         }
-        alcove hearth_niche { kind = fireplace; wall = north; width = 3; height = 3; }
+        alcove hearth_niche { kind = fireplace; wall = north; size = (3, 3); }
         partition divider { style = colonnade; axis = x; at = 8; from = 2; to = 12; doorway_at = 7; doorway_width = 2; }
         place goods { asset = storage.Shelving; against = wall; facing = west; }
         place cupboard { asset = storage.Wardrobe; against = wall; facing = west; }
@@ -86,11 +86,11 @@ structure test_hall { import "std/asset/furniture/seating" as seats; import "std
       }
     }
     facade hall.south {
-      door { at = 3b; width = 1b; height = 2b; block = door; hinge = left; frame = log; lintel = beam; }
-      window { at = 8b; width = 3b; height = 2b; y_offset = 1b; glass = glass; sill = sill; lintel = beam; stained_glass_color = "#e8a84a"; }
+      door { at = 3b; size = (1b, 2b); block = door; hinge = left; frame = log; lintel = beam; }
+      window { at = 8b; size = (3b, 2b); y_offset = 1b; glass = glass; sill = sill; lintel = beam; stained_glass_color = "#e8a84a"; }
     }
     facade hall.north {
-      window { at = 8b; width = 2b; height = 2b; y_offset = 1b; glass = glass; sill = sill; lintel = beam; }
+      window { at = 8b; size = (2b, 2b); y_offset = 1b; glass = glass; sill = sill; lintel = beam; }
     }
   }
 
@@ -111,7 +111,7 @@ const assertCanonicalObstructionsFail = (): void => {
   const compileRoom = (source: string) =>
     compileFurnishedRoom('test_hall', source).grid.interiors![0]!;
   const windowBlocked = compileRoom(
-    INTERIOR_TEST_SRC.replace('at = 8b; width = 2b;', 'at = center; width = 2b;'),
+    INTERIOR_TEST_SRC.replace('at = 8b; size = (2b, 2b);', 'at = center; size = (2b, 2b);'),
   );
   assert.equal(windowBlocked.nbt_lowering.clearance.passed, true);
   assert.equal(windowBlocked.audit.passed, false);
@@ -211,7 +211,10 @@ const run = async (): Promise<void> => {
   const glb = glbFile.data;
   const jsonLen = Buffer.from(glb).readUInt32LE(12);
   const gltf = JSON.parse(Buffer.from(glb.subarray(20, 20 + jsonLen)).toString('utf8')) as {
-    nodes?: { name?: string; extras?: { ashfox?: { hook?: { schema?: string } } } }[];
+    nodes?: {
+      name?: string;
+      extras?: { ashfox?: { hook?: { schema?: string } } };
+    }[];
     extras?: { ashfox?: { hooks?: { anchors?: { schema?: string }[] } } };
     materials?: {
       alphaMode?: string;
@@ -261,7 +264,7 @@ structure dedup_sunken {
   import "std/asset/furniture/low_table" as low;
   size = (11b, 10b, 11b);
   palette { stone = stone_bricks; oak = oak_planks; door = oak_door(facing = north, half = lower, hinge = left, open = false); }
-  floor f { y = 0b; height = 5b;
+  floor f { at = 0b; height = 5b;
     room r { from = (1b, 1b); size = (9b, 9b); kind = living; floor = oak; wall = stone; ceiling = oak;
       interior {
         dna { arch = rustic; }
@@ -270,7 +273,7 @@ structure dedup_sunken {
         place tbl_b { asset = low; }
       }
     }
-    facade r.south { door { at = center; width = 1b; height = 2b; block = door; } }
+    facade r.south { door { at = center; size = (1b, 2b); block = door; } }
   }
 }`;
   const dedupProd = compileFurnishedRoom('dedup_sunken', dedupSrc);
@@ -291,7 +294,7 @@ structure dedup_sunken {
   const pitState = dedupProd.grid.states[dedupProd.grid.voxels[(0 * dd + 4) * dw + 4]!]!;
   assert.equal(literal(pitState), 'minecraft:oak_slab[type=bottom]');
 
-  const alcoveSrc = `ashfox 1 structure alcove_carve_test { size = (15b, 10b, 15b); palette { oak = oak_planks; door = oak_door(facing = north, half = lower, hinge = left, open = false); } floor f { y = 0b; height = 7b; room r { from = (2b, 2b); size = (11b, 11b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { dna { arch = rustic; } alcove hearth { kind = fireplace; wall = north; at = 3; width = 3; height = 3; } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
+  const alcoveSrc = `ashfox 1 structure alcove_carve_test { size = (15b, 10b, 15b); palette { oak = oak_planks; door = oak_door(facing = north, half = lower, hinge = left, open = false); } floor f { at = 0b; height = 7b; room r { from = (2b, 2b); size = (11b, 11b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { dna { arch = rustic; } alcove hearth { kind = fireplace; wall = north; at = 3; size = (3, 3); } } } facade r.south { door { at = center; size = (1b, 2b); block = door; } } } }`;
   const alcoveProd = compileStructureUnits(
     testStructureCatalog,
     'alc.ashfox',
@@ -311,7 +314,7 @@ structure dedup_sunken {
     alcBoxes.length >= 4 && alcBoxes.every((b) => b.from_16[2] >= 48),
     '1b wall projects hearth inward',
   );
-  const rotMezSrc = `ashfox 1 structure rot_mez_test { import "std/asset/furniture/oak_chair" as chair; import "std/asset/furniture/spruce_dining_table" as desk; size = (11b, 8b, 11b); palette { stone = stone_bricks; oak = oak_planks; door = oak_door(facing = north, half = lower, hinge = left, open = false); } floor f { y = 0b; height = 6b; room r { from = (0b, 0b); size = (11b, 11b); kind = living; floor = oak; wall = stone; ceiling = oak; interior { dna { arch = rustic; organic = 0; } mezzanine loft { on = north; depth = 3; y_offset = 4; railing = timber; place loft_seat { asset=chair; } } place rot_tbl { asset=desk; at=(5,1,4); facing=north; rotation_deg = 90; } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
+  const rotMezSrc = `ashfox 1 structure rot_mez_test { import "std/asset/furniture/oak_chair" as chair; import "std/asset/furniture/spruce_dining_table" as desk; size = (11b, 8b, 11b); palette { stone = stone_bricks; oak = oak_planks; door = oak_door(facing = north, half = lower, hinge = left, open = false); } floor f { at = 0b; height = 6b; room r { from = (0b, 0b); size = (11b, 11b); kind = living; floor = oak; wall = stone; ceiling = oak; interior { dna { arch = rustic; organic = 0; } mezzanine loft { on = north; depth = 3; y_offset = 4; railing = timber; place loft_seat { asset=chair; } } place rot_tbl { asset=desk; at=(5,1,4); facing=north; rotate = 90; } } } facade r.south { door { at = center; size = (1b, 2b); block = door; } } } }`;
   const rotMezProd = compileFurnishedRoom('rot_mez_test', rotMezSrc);
   const rmInterior = rotMezProd.grid.interiors![0]!;
   const deckBox = rmInterior.ir.boxes.find((b) => b.semantic_tag === 'volume_mezzanine')!;
@@ -338,7 +341,7 @@ structure dedup_sunken {
   );
   const [tw, , td] = product.grid.size;
   assert.equal(product.grid.states[product.grid.voxels[(7 * td + 6) * tw + 7]!]?.block, 'air');
-  const eastLineSrc = `ashfox 1 structure east_wall_line_test { import "std/asset/furniture/spruce_dining_table" as desk; size = (11b, 9b, 11b); palette { oak = oak_planks; door = oak_door(facing = north, half = lower, hinge = left, open = false); } floor f { y = 0b; height = 7b; room r { from = (0b, 0b); size = (11b, 11b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { dna { arch = rustic; organic = 0; } wall_line { on = east; place s1 {asset=desk;} place s2 {asset=desk;} } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
+  const eastLineSrc = `ashfox 1 structure east_wall_line_test { import "std/asset/furniture/spruce_dining_table" as desk; size = (11b, 9b, 11b); palette { oak = oak_planks; door = oak_door(facing = north, half = lower, hinge = left, open = false); } floor f { at = 0b; height = 7b; room r { from = (0b, 0b); size = (11b, 11b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { dna { arch = rustic; organic = 0; } wall_line { on = east; place s1 {asset=desk;} place s2 {asset=desk;} } } } facade r.south { door { at = center; size = (1b, 2b); block = door; } } } }`;
   const [s1, s2] =
     compileFurnishedRoom('east_wall_line_test', eastLineSrc).grid.interiors![0]!.input.props ?? [];
   assert.deepEqual(

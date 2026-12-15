@@ -13,8 +13,8 @@ world dawn_salt_flats {
     clouds { altitude = 108; coverage = 0.15; }
     valley_mist { altitude = 12; density = 0.17; }
   }
-  preview vista { camera = perspective; position = (-22, 7, 11); target = (32, 9, -7); camera { fov = 52; } stage = dawn; weather = clear; width = 720; height = 432; }
-  preview crossing { camera = perspective; position = (-14, 5, 8); target = (32, 5, -4); camera { fov = 65; } stage = dawn; weather = clear; width = 720; height = 432; }
+  preview vista { camera = perspective; at = (-22, 7, 11); target = (32, 9, -7); camera { fov = 52; } stage = dawn; weather = clear; size = (720, 432); }
+  preview crossing { camera = perspective; at = (-14, 5, 8); target = (32, 5, -4); camera { fov = 65; } stage = dawn; weather = clear; size = (720, 432); }
 
   region salt_pan {
     landform = basin; at = (0, 0); radius = 60; elevation = 9;

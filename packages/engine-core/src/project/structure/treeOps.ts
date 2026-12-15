@@ -4,7 +4,7 @@ import type { StructureCanopyOp, StructureLimbOp } from './contract';
 import { asScalar, asStr, asVec3, attributes } from './grammar';
 const fields = {
   limb: blockSchema('limb', [], ['from', 'to', 'mid', 'radius', 'end_radius', 'block']),
-  canopy: blockSchema('canopy', [], ['center', 'radii', 'block', 'density', 'hollow', 'droop']),
+  canopy: blockSchema('canopy', [], ['at', 'radii', 'block', 'density', 'hollow', 'droop']),
 };
 
 /** `limb { from = …; to = …; [mid = …;] radius = r0; [end_radius = r1;] block = k; }` */
@@ -23,12 +23,12 @@ export const parseLimbOp = (stmt: AshfoxNamedBlock, file: string): StructureLimb
   };
 };
 
-/** `canopy { center = …; radii = …; block = k; [density = p;] [hollow = p;] [droop = n;] }` */
+/** `canopy { at = …; radii = …; block = k; [density = p;] [hollow = p;] [droop = n;] }` */
 export const parseCanopyOp = (stmt: AshfoxNamedBlock, file: string): StructureCanopyOp => {
   const attrs = attributes(stmt.block, file, fields.canopy);
   return {
     op: 'canopy',
-    center: asVec3(file, stmt.span, attrs.center, 'center'),
+    center: asVec3(file, stmt.span, attrs.at, 'at'),
     radii: asVec3(file, stmt.span, attrs.radii, 'radii'),
     block: asStr(file, stmt.span, attrs.block, 'block'),
     ...(attrs.density ? { density: asScalar(file, stmt.span, attrs.density, 'density') } : {}),

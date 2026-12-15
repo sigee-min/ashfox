@@ -36,11 +36,11 @@ const buildSource = (contractDecls: string, chartDecls: string, cubes: string): 
 model main {
   resource R : rig_contract {
     handedness = right;
-    frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
-    joint root { parent = none; role = root; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
+    frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+    joint root { parent = none; role = root; frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } channels = rotation; mirror = none; }
   }
   skeleton S : R {
-    bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    bind root { parent_origin = (0u, 0u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
   }
   resource Skin : surface_contract {
     ${contractDecls}
@@ -126,10 +126,10 @@ const countColorInRect = (
      chart c_bot { layout = box; fill = fill_c; pattern border { paint = trim_c; width = 1px; edges = bottom; } }
      chart c_sid { layout = box; fill = fill_c; pattern border { paint = trim_c; width = 1px; edges = sides; } }
      chart c_explicit { layout = box; fill = fill_c; face up { pattern border { paint = trim_c; width = 1px; edges = top; } } }`,
-    `cube b1 { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.c_top; }
-     cube b2 { origin = (3u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.c_bot; }
-     cube b3 { origin = (8u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.c_sid; }
-     cube b4 { origin = (13u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.c_explicit; }`,
+    `cube b1 { at = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.c_top; }
+     cube b2 { at = (3u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.c_bot; }
+     cube b3 { at = (8u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.c_sid; }
+     cube b4 { at = (13u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.c_explicit; }`,
   );
 
   for (const id of ['body/root/b1', 'body/root/b2', 'body/root/b3']) {
@@ -159,7 +159,7 @@ const countColorInRect = (
   const { prod, tex, rgba } = compileTex(
     `chart plate { layout = box; coverage = opaque; }`,
     `chart plate { layout = box; fill = fill_c; pattern border { paint = trim_c; width = 1px; edges = all; } }`,
-    `cube quartz_lamella { origin = (-2u, 0u, 0u); size = (4u, 8u, 1u); surface = skin.plate; }`,
+    `cube quartz_lamella { at = (-2u, 0u, 0u); size = (4u, 8u, 1u); surface = skin.plate; }`,
   );
   const node = prod.model.scene.nodes['body/root/quartz_lamella']!;
   assert.equal(node.kind, 'cube');

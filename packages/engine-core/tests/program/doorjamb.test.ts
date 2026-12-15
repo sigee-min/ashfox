@@ -26,12 +26,12 @@ structure windward {
     saltgate = spruce_door;
   }
   floor deck {
-    y = 0b; height = 5b;
+    at = 0b; height = 5b;
     room loft { from = (1b, 1b); size = (9b, 9b); kind = living; plinth = stone; floor = stone; wall = stone; ceiling = stone; }
     ${walls
       .map(
         ([wall]) => `facade loft.${wall} {
-      door { at = center; width = ${width}b; height = 2b; block = saltgate; ${hinge ? `hinge = ${hinge};` : ''} }
+      door { at = center; size = (${width}b, 2b); block = saltgate; ${hinge ? `hinge = ${hinge};` : ''} }
     }`,
       )
       .join('\n')}

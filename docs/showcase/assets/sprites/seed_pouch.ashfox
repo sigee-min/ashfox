@@ -16,11 +16,11 @@ sprite seed_pouch {
     material = tint_b; shade { form = flat; }
   }
   ellipse bag {
-    cx = 32px; cy = 39px; rx = 23px; ry = 19px;
+    at = (32px, 39px); rx = 23px; ry = 19px;
     material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   ellipse patch {
-    cx = 32px; cy = 39px; rx = 14px; ry = 14px;
+    at = (32px, 39px); rx = 14px; ry = 14px;
     material = tint_a; shade { form = flat; }
   }
   capsule sprout {
@@ -44,7 +44,7 @@ sprite seed_pouch {
     material = tint_d; shade { form = flat; }
   }
   ellipse knot {
-    cx = 45px; cy = 22px; rx = 4px; ry = 4px;
+    at = (45px, 22px); rx = 4px; ry = 4px;
     material = tint_c; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }

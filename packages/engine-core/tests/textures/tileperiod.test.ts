@@ -37,9 +37,9 @@ const reject = (pattern: string, key: string): void => {
 for (const axis of ['x', 'y', 'diag_pos', 'diag_neg']) {
   reject(`stripe { axis = ${axis}; period = 9px; width = 3px; }`, 'period');
 }
-reject('brick { width = 9px; height = 8px; seed = 5; }', 'width');
-reject('brick { width = 8px; height = 9px; seed = 5; }', 'height');
-reject('brick { width = 8px; height = 64px; seed = 5; }', 'height');
+reject('brick { size = (9px, 8px); seed = 5; }', 'size');
+reject('brick { size = (8px, 9px); seed = 5; }', 'size');
+reject('brick { size = (8px, 64px); seed = 5; }', 'size');
 reject('plank { height = 9px; seed = 23; }', 'height');
 
 const accepted = (pattern: string, profile = 'tile', size = 64): void => {
@@ -47,8 +47,8 @@ const accepted = (pattern: string, profile = 'tile', size = 64): void => {
   if (!result.ok) assert.fail(JSON.stringify(result.diagnostics));
 };
 
-accepted('brick { width = 16px; height = 8px; stagger = 8px; seed = 5; }');
-accepted('brick { width = 8px; height = 64px; stagger = 0px; seed = 5; }');
+accepted('brick { size = (16px, 8px); stagger = 8px; seed = 5; }');
+accepted('brick { size = (8px, 64px); stagger = 0px; seed = 5; }');
 accepted('plank { height = 16px; joint = 1px; seed = 23; }');
 accepted('stripe { axis = diag_neg; period = 128px; width = 3px; }', 'tile', 128);
 

@@ -23,7 +23,7 @@ const palette = `palette {
 
 const floor = (i: number, width: number, depth: number, height = 4) => `
  floor deck_${i} {
-   y = ${i * 5}b; height = ${height}b;
+   at = ${i * 5}b; height = ${height}b;
    room unit_${i} {
      from = (1b, 1b); size = (${width - 3}b, ${depth - 3}b); kind = common;
      plinth = stone; wall = stone; floor = beam; ceiling = beam; frame = post;
@@ -35,11 +35,11 @@ const floor = (i: number, width: number, depth: number, height = 4) => `
      }
    }
    facade unit_${i}.south {
-     door { at = center; width = 1b; height = 2b; block = entry; hinge = left; frame = post; lintel = beam; }
+     door { at = center; size = (1b, 2b); block = entry; hinge = left; frame = post; lintel = beam; }
    }
    facade band_${i} {
      on = [unit_${i}.east, unit_${i}.west, unit_${i}.north];
-     window { at = center; width = 3b; height = 2b; y_offset = 1b; glass = pane; sill = sill; lintel = beam; }
+     window { at = center; size = (3b, 2b); y_offset = 1b; glass = pane; sill = sill; lintel = beam; }
    }
  }`;
 

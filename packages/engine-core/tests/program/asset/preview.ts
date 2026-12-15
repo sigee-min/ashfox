@@ -30,17 +30,17 @@ for (const field of ['clip', 'texture']) {
     assert.equal(read(field + ' = "' + value + '";')[field], value);
   }
 }
-assert.deepEqual(read('width=0016.0; elevation=-.5; zoom=.1;'), {
-  width: 16,
+assert.deepEqual(read('size=(0016.0,32); elevation=-.5; zoom=.1;'), {
+  size: [16, 32],
   elevation: -0.5,
   zoom: 0.1,
 });
 const zeros = '0'.repeat(18000);
-assert.equal(read('width=16.' + zeros + ';').width, 16);
-assert.throws(() => read('width=16.' + zeros + '1;'), SourceFailureError);
+assert.deepEqual(read('size=(16.' + zeros + ',32);').size, [16, 32]);
+assert.throws(() => read('size=(16.' + zeros + '1,32);'), SourceFailureError);
 assert.throws(() => read('azimuth=-360.' + zeros + '1;'), SourceFailureError);
 assert.throws(() => read('time=-0.' + zeros + '1;'), SourceFailureError);
-assert.throws(() => read('width=16; width=-2s;'), /unique field/);
+assert.throws(() => read('size=(16,32); size=-2s;'), /unique field/);
 assert.throws(() => read('unknown=-2s;'), /preview field/);
 assert.throws(() => read('widt=-2s;'), /preview field/);
 const midpoint = '1.00000000000000011102230246251565404236316680908203125';
@@ -49,7 +49,7 @@ assert.equal(read('zoom=' + midpoint + zeros + '1;').zoom, 1 + Number.EPSILON);
 
 for (const repeats of [2, 120]) {
   const text =
-    'preview { for i in 0..' + repeats + ' { for j in 0..120 { width = 1' + zeros + '; } } }';
+    'preview { for i in 0..' + repeats + ' { for j in 0..120 { fps = 1' + zeros + '; } } }';
   const expanded = expandStaticForTokens(lexProgramSource(text).tokens);
   assert.deepEqual(expanded.diagnostics, []);
   let reads = 0;
@@ -72,7 +72,7 @@ for (const repeats of [2, 120]) {
 
 // 125 * 128 assignments of four tokens. One leading delimiter exceeds the limit.
 for (const prefix of ['', ';']) {
-  const text = prefix + 'for i in 0..125 { for j in 0..128 { width = 16; } }';
+  const text = prefix + 'for i in 0..125 { for j in 0..128 { fps = 16; } }';
   const result = expandStaticForTokens(lexProgramSource(text).tokens);
   if (prefix) assert.equal(result.diagnostics[0]?.code, 'program.static-for-token-budget');
   else {
@@ -89,7 +89,7 @@ for (const [field, value] of [
 ] as const) {
   const assignment = `${field} = ${value};`;
   const source = `ashfox 1
-model sample { preview { width = 32; ${assignment} } }`;
+model sample { preview { size = (32,32); ${assignment} } }`;
   const parsed = parseAssetSource(source);
   assert.equal(parsed.unit, null);
   assert.equal(parsed.diagnostics.length, 1);

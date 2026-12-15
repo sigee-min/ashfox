@@ -139,32 +139,32 @@ model main {
     bind bone weapon to skeleton.weapon;
     bind bone left_leg to skeleton.left_leg; bind bone left_shin to skeleton.left_shin; bind bone left_foot to skeleton.left_foot;
     bind bone right_leg to skeleton.right_leg; bind bone right_shin to skeleton.right_shin; bind bone right_foot to skeleton.right_foot;
-    bind socket main_hand to bone weapon { frame { ${opts.handFrame ?? 'origin = (0u, 0u, 1u); x = (1,0,0); y = (0,1,0); z = (0,0,1);'} } }
+    bind socket main_hand to bone weapon { frame { ${opts.handFrame ?? 'at = (0u, 0u, 1u); x_axis = (1,0,0); y_axis = (0,1,0); z_axis = (0,0,1);'} } }
     geometry {
       bone root {
         bone pelvis {
-          cube hips { origin = (-4u, 11u, -2u); size = (8u, 3u, 4u); surface = skin.hips; }
+          cube hips { at = (-4u, 11u, -2u); size = (8u, 3u, 4u); surface = skin.hips; }
           bone spine {
-            cube waist { origin = (-4u, 14u, -2.5u); size = (8u, 4u, 5u); surface = skin.waist; }
+            cube waist { at = (-4u, 14u, -2.5u); size = (8u, 4u, 5u); surface = skin.waist; }
             bone chest {
-              cube chest { origin = (-4.5u, 17.2u, -3u); size = (9u, 6u, 6u); surface = skin.chest; }
+              cube chest { at = (-4.5u, 17.2u, -3u); size = (9u, 6u, 6u); surface = skin.chest; }
               bone neck {
-                cube neck_col { origin = (-2u, 23u, -2u); size = (4u, 2u, 4u); surface = skin.neck; }
-                bone head { cube skull { origin = (-4u, 24.6u, -4u); size = (8u, 8u, 8u); surface = skin.head; } }
+                cube neck_col { at = (-2u, 23u, -2u); size = (4u, 2u, 4u); surface = skin.neck; }
+                bone head { cube skull { at = (-4u, 24.6u, -4u); size = (8u, 8u, 8u); surface = skin.head; } }
               }
               bone left_arm {
-                cube arm_l { origin = (-7u, 18u, -2u); size = (3u, 6u, 4u); surface = skin.arm; }
+                cube arm_l { at = (-7u, 18u, -2u); size = (3u, 6u, 4u); surface = skin.arm; }
                 bone left_forearm {
-                  cube forearm_l { origin = (-7u, 12u, -2u); size = (3u, 6u, 4u); surface = skin.forearm; }
-                  bone left_hand { cube hand_l { origin = (-7u, 9u, -2u); size = (3u, 3u, 4u); surface = skin.hand; } }
+                  cube forearm_l { at = (-7u, 12u, -2u); size = (3u, 6u, 4u); surface = skin.forearm; }
+                  bone left_hand { cube hand_l { at = (-7u, 9u, -2u); size = (3u, 3u, 4u); surface = skin.hand; } }
                 }
               }
               bone right_arm {
-                cube arm_r { origin = (4u, 18u, -2u); size = (3u, 6u, 4u); surface = skin.arm; }
+                cube arm_r { at = (4u, 18u, -2u); size = (3u, 6u, 4u); surface = skin.arm; }
                 bone right_forearm {
-                  cube forearm_r { origin = (4u, 12u, -2u); size = (3u, 6u, 4u); surface = skin.forearm; }
+                  cube forearm_r { at = (4u, 12u, -2u); size = (3u, 6u, 4u); surface = skin.forearm; }
                   bone right_hand {
-                    cube hand_r { origin = (4u, 9u, -2u); size = (3u, 3u, 4u); surface = skin.hand; }
+                    cube hand_r { at = (4u, 9u, -2u); size = (3u, 3u, 4u); surface = skin.hand; }
                     bone weapon {}
                   }
                 }
@@ -172,17 +172,17 @@ model main {
             }
           }
           bone left_leg {
-            cube leg_l { origin = (-4u, 6u, -2u); size = (4u, 5u, 4u); surface = skin.leg; }
+            cube leg_l { at = (-4u, 6u, -2u); size = (4u, 5u, 4u); surface = skin.leg; }
             bone left_shin {
-              cube shin_l { origin = (-4u, 2u, -2u); size = (4u, 4u, 4u); surface = skin.shin; }
-              bone left_foot { cube foot_l { origin = (-4u, 0u, -3u); size = (4u, 2u, 5u); surface = skin.foot; } }
+              cube shin_l { at = (-4u, 2u, -2u); size = (4u, 4u, 4u); surface = skin.shin; }
+              bone left_foot { cube foot_l { at = (-4u, 0u, -3u); size = (4u, 2u, 5u); surface = skin.foot; } }
             }
           }
           bone right_leg {
-            cube leg_r { origin = (0u, 6u, -2u); size = (4u, 5u, 4u); surface = skin.leg; }
+            cube leg_r { at = (0u, 6u, -2u); size = (4u, 5u, 4u); surface = skin.leg; }
             bone right_shin {
-              cube shin_r { origin = (0u, 2u, -2u); size = (4u, 4u, 4u); surface = skin.shin; }
-              bone right_foot { cube foot_r { origin = (0u, 0u, -3u); size = (4u, 2u, 5u); surface = skin.foot; } }
+              cube shin_r { at = (0u, 2u, -2u); size = (4u, 4u, 4u); surface = skin.shin; }
+              bone right_foot { cube foot_r { at = (0u, 0u, -3u); size = (4u, 2u, 5u); surface = skin.foot; } }
             }
           }
         }
@@ -192,7 +192,7 @@ model main {
   component Weapon {
     requires socket grip: biped.HandGrip;
     requires surface skin: GunSkin;
-    bind socket grip to bone root { frame { origin = (0u, 0u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    bind socket grip to bone root { frame { at = (0u, 0u, 0u); x_axis = (1,0,0); y_axis = (0,1,0); z_axis = (0,0,1); } }
     geometry { bone root { ${opts.weaponBlock} } }
   }
   ${opts.motionBlock ?? ''}
@@ -206,15 +206,15 @@ model main {
 
 // 1. Canonical grip centered in handle & palm passes
 const validWeapon = `
-  cube grip { grip_contact=true; origin = (-1u, -2u, -1u); size = (2u, 4u, 2u); surface = skin.grip; }
-  cube receiver { origin = (-1u, 2u, -8u); size = (2u, 3u, 10u); surface = skin.receiver; }
+  cube grip { grip_contact=true; at = (-1u, -2u, -1u); size = (2u, 4u, 2u); surface = skin.grip; }
+  cube receiver { at = (-1u, 2u, -8u); size = (2u, 3u, 10u); surface = skin.receiver; }
 `;
 assert.equal(gateResult(makeBipedModel({ weaponBlock: validWeapon })).passed, true);
 
 // 2. Unaligned pistol grip (receiver at origin, grip 3u below) fails handheld_grip_alignment
 const offsetGripWeapon = `
-  cube receiver { origin = (-1u, -2u, -8u); size = (2u, 2u, 10u); surface = skin.receiver; }
-  cube grip { grip_contact=true; origin = (-1u, -5u, 1u); size = (2u, 3u, 2u); surface = skin.grip; }
+  cube receiver { at = (-1u, -2u, -8u); size = (2u, 2u, 10u); surface = skin.receiver; }
+  cube grip { grip_contact=true; at = (-1u, -5u, 1u); size = (2u, 3u, 2u); surface = skin.grip; }
 `;
 assert.equal(gateResult(makeBipedModel({ weaponBlock: offsetGripWeapon })).passed, false);
 
@@ -222,7 +222,7 @@ assert.equal(gateResult(makeBipedModel({ weaponBlock: offsetGripWeapon })).passe
 assert.equal(
   gateResult(
     makeBipedModel({
-      handFrame: 'origin = (0u, 0u, 1u); x = (0,1,0); y = (-1,0,0); z = (0,0,1);',
+      handFrame: 'at = (0u, 0u, 1u); x_axis = (0,1,0); y_axis = (-1,0,0); z_axis = (0,0,1);',
       weaponBlock: validWeapon,
     }),
   ).passed,
@@ -231,8 +231,8 @@ assert.equal(
 
 // 4. Severe rest body-piercing weapon hold fails handheld_grip_alignment
 const piercingRestWeapon = `
-  cube grip { grip_contact=true; origin = (-1u, -2u, -1u); size = (2u, 4u, 2u); surface = skin.grip; }
-  cube barrel { origin = (-12u, 2u, -1u); size = (13u, 2u, 2u); surface = skin.receiver; }
+  cube grip { grip_contact=true; at = (-1u, -2u, -1u); size = (2u, 4u, 2u); surface = skin.grip; }
+  cube barrel { at = (-12u, 2u, -1u); size = (13u, 2u, 2u); surface = skin.receiver; }
 `;
 assert.equal(gateResult(makeBipedModel({ weaponBlock: piercingRestWeapon })).passed, false);
 
@@ -245,8 +245,8 @@ const piercingMotion = `
   }
 `;
 const longSword = `
-  cube grip { grip_contact=true; origin = (-1u, -2u, -1u); size = (2u, 4u, 2u); surface = skin.grip; }
-  cube blade { origin = (-1u, 2u, -1u); size = (2u, 12u, 2u); surface = skin.receiver; }
+  cube grip { grip_contact=true; at = (-1u, -2u, -1u); size = (2u, 4u, 2u); surface = skin.grip; }
+  cube blade { at = (-1u, 2u, -1u); size = (2u, 12u, 2u); surface = skin.receiver; }
 `;
 assert.equal(
   gateResult(makeBipedModel({ weaponBlock: longSword, motionBlock: piercingMotion })).passed,
@@ -261,7 +261,12 @@ const diagonalPierceMotion = `
   }
 `;
 assert.equal(
-  gateResult(makeBipedModel({ weaponBlock: longSword, motionBlock: diagonalPierceMotion })).passed,
+  gateResult(
+    makeBipedModel({
+      weaponBlock: longSword,
+      motionBlock: diagonalPierceMotion,
+    }),
+  ).passed,
   false,
 );
 
@@ -274,7 +279,12 @@ const zeroDeltaPosMotion = `
   }
 `;
 assert.equal(
-  gateResult(makeBipedModel({ weaponBlock: validWeapon, motionBlock: zeroDeltaPosMotion })).passed,
+  gateResult(
+    makeBipedModel({
+      weaponBlock: validWeapon,
+      motionBlock: zeroDeltaPosMotion,
+    }),
+  ).passed,
   true,
 );
 
@@ -364,7 +374,7 @@ for (const opts of [
     motionBlock: `motion pierce_test : biped.BipedRig { duration = 1.0s; fps = 24; loop = loop; rest_relative = true; track right_arm.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.5s = (0deg, 0deg, -70deg) linear; key 1.0s = (0deg, 0deg, 0deg) linear; } }`,
   },
   {
-    weaponBlock: `cube grip { grip_contact=true; origin = (-1u, -2u, -1u); size = (2u, 4u, 2u); surface = skin.grip; } cube spear_shaft { origin = (-8u, 2u, -1u); size = (40u, 2u, 2u); surface = skin.receiver; }`,
+    weaponBlock: `cube grip { grip_contact=true; at = (-1u, -2u, -1u); size = (2u, 4u, 2u); surface = skin.grip; } cube spear_shaft { at = (-8u, 2u, -1u); size = (40u, 2u, 2u); surface = skin.receiver; }`,
   },
   {
     weaponBlock: longSword,

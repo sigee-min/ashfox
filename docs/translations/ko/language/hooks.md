@@ -10,31 +10,7 @@ Ashfox 에셋은 `model`, `structure`, `sprite`, `sound` 단위 전반에 걸쳐
 
 ## 모듈에서 스키마 선언하기
 
-```ashfox
-ashfox 1
-module gameplay_rules {
-  export schema LootSpawn : anchor {
-    field tier : enum(common, rare, epic) = common;
-    field chance : float(0..1) = 0.65;
-    field table : string;
-    field prefab? : asset;
-    target { minecraft = "minecraft:chest[facing=${facing}]"; }
-  }
-
-  export schema StormShelter : volume {
-    field shield_ratio : float(0..1) = 1.0;
-  }
-
-  export schema MeleeHitbox : cue {
-    field arc_deg : deg(10..360) = 110deg;
-    field damage : number = 20;
-  }
-
-  export schema AiHearing : meta {
-    field radius : float(0..120);
-  }
-}
-```
+{{source-code:0}}
 
 ### 지원되는 필드 타입
 
@@ -57,7 +33,7 @@ module gameplay_rules {
 
 ## 독립 실행 가능한 구조물 훅 예제
 
-{{source-code:0}}
+{{source-code:1}}
 
 ## 출력 및 엔진 바인딩
 

@@ -54,7 +54,7 @@ const compileRoom = (
   compile = compileFloor,
 ) => {
   const floor = `floor g {
-      y = 0b; height = 6b;
+      at = 0b; height = 6b;
       room hall {
         from = (1b, 1b); size = (12b, 12b); kind = living; floor = oak; wall = stone; ceiling = oak;
         interior {
@@ -63,7 +63,7 @@ const compileRoom = (
           ${interiorBody}
         }
       }
-      facade hall.south { door { at = center; width = 1b; height = 2b; block = door; } }
+      facade hall.south { door { at = center; size = (1b, 2b); block = door; } }
     }`;
   const placed =
     rotate === null

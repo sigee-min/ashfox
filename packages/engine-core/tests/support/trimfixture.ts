@@ -30,15 +30,15 @@ structure ${id} { import "std/asset/furniture/pendant" as hanging;
     door = oak_door(facing = north, half = lower, hinge = left, open = false);
   }
   floor f0 {
-    y = 0b; height = 5b;
+    at = 0b; height = 5b;
     room hall {
       from = (2b, 2b); size = (11b, 9b); kind = living;
       plinth = frame; floor = floor; wall = wall; frame = frame; ceiling = frame;
       interior { dna { arch = ${arch}; } place room_lamp { asset = hanging; } }
     }
-    facade hall.south { door { at = center; width = 1b; height = 2b; block = door; } }
-    facade hall.east { window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; } }
-    facade hall.west { window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; } }
+    facade hall.south { door { at = center; size = (1b, 2b); block = door; } }
+    facade hall.east { window { at = center; size = (2b, 2b); y_offset = 1b; glass = glass; } }
+    facade hall.west { window { at = center; size = (2b, 2b); y_offset = 1b; glass = glass; } }
   }
   roof {
     on = hall;

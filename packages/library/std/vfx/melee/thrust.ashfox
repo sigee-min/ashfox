@@ -28,7 +28,7 @@ module thrust {
   }
 
   export element lance_beam : ribbon {
-    at = 0.02s..(duration * 0.76);
+    time = 0.02s..(duration * 0.76);
     blend = additive;
     points = [(0u, 0u, 0u), (0u, 0u, length * 0.5), (0u, 0u, length)];
     width_start = 4.2u;
@@ -42,7 +42,7 @@ module thrust {
   }
 
   export emitter lance_sparks : voxel_burst {
-    at = 0.04s..(duration * 0.65);
+    time = 0.04s..(duration * 0.65);
     seed = seed;
     count = 22;
     shape = cone(22deg, 2u);
@@ -63,7 +63,7 @@ module thrust {
     loop = once;
     palette = PiercingLance;
     element lance_beam : ribbon {
-      at = 0.02s..(duration * 0.76);
+      time = 0.02s..(duration * 0.76);
       blend = additive;
       points = [(0u, 0u, 0u), (0u, 0u, length * 0.5), (0u, 0u, length)];
       width_start = 4.2u;
@@ -76,7 +76,7 @@ module thrust {
       alpha = 0.5 -> 1.0 snap -> 0;
     }
     emitter lance_sparks : voxel_burst {
-      at = 0.04s..(duration * 0.65);
+      time = 0.04s..(duration * 0.65);
       seed = seed;
       count = 22;
       shape = cone(22deg, 2u);

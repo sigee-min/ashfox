@@ -76,7 +76,7 @@ interface PlaneInputs {
 const readPlaneInputs = (node: InstantiatedGeometryNode, context: Context): PlaneInputs | null => {
   const properties = propertyMap(node, context);
   const origin = exactVector(
-    properties.get('origin'),
+    properties.get('at'),
     'vec3<unit>',
     context,
     node.sourcePath,
@@ -156,7 +156,7 @@ const readPlaneCanonical = (
     NUMBER_BOUNDARY,
     context,
     node.sourcePath,
-    inputs.properties.get('origin')?.span ?? node.span,
+    inputs.properties.get('at')?.span ?? node.span,
   );
   const sizeNumbers = exactToVector2(
     inputs.size,
@@ -171,7 +171,7 @@ const readPlaneCanonical = (
     node.sourcePath,
     node.span,
     true,
-    originNumbers ?? undefined,
+    'at',
   );
   const surface = surfacePlan(node, surfaces, plans, context, 'flat');
   if (originNumbers === null || sizeNumbers === null || transform === null || surface === null) {
@@ -302,7 +302,7 @@ export const lowerExpressionSlot = (
   const size = sizeExact
     ? exactToVector2(sizeExact, INTEGER_BOUNDARY, context, node.sourcePath, node.span)
     : null;
-  const origin = vec3Or(properties.get('origin'), [0, 0, 0], context, node);
+  const origin = vec3Or(properties.get('at'), [0, 0, 0], context, node);
   const uAxis = vec3Or(properties.get('u_axis'), [1, 0, 0], context, node);
   const vAxis = vec3Or(properties.get('v_axis'), [0, 1, 0], context, node);
   const transform = transformFor(properties, context, node.sourcePath, node.span, true);
@@ -322,7 +322,7 @@ export const lowerExpressionSlot = (
       placement: node.placement ?? 'front',
       forward,
       parentBounds,
-      hasOrigin: properties.has('origin'),
+      hasOrigin: properties.has('at'),
       hasUAxis: properties.has('u_axis'),
     },
     collectExpressionVariants(node, size, surfaces, plans, context),

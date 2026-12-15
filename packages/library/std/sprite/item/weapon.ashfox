@@ -23,8 +23,7 @@ module weapon {
   }
 
   export resource blade_core : mask {
-    width = 96px;
-    height = 96px;
+    size = (96px, 96px);
     blade sword {
       from = (16px, 80px);
       to = (84px, 12px);
@@ -36,8 +35,7 @@ module weapon {
   }
 
   export resource blade_glint : mask {
-    width = 32px;
-    height = 32px;
-    star glint { cx = 16px; cy = 16px; outer_r = 14px; inner_r = 3px; points = 4; }
+    size = (32px, 32px);
+    star glint { at = (16px, 16px); outer_r = 14px; inner_r = 3px; points = 4; }
   }
 }

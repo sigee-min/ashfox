@@ -254,14 +254,14 @@ structure suite_hall {
     door = oak_door(facing = north, half = lower, hinge = left, open = false);
   }
   floor ground {
-    y = 0b;
+    at = 0b;
     height = 6b;
     room great_room {
       from = (1b, 1b); size = (15b, 14b); kind = tavern; plinth = stone; floor = oak; wall = plaster; frame = log; ceiling = oak;
       interior {
         dna { arch = rustic; mood = warm_hearth; }
         architecture { floor_pattern = herringbone; baseboard = trim; wainscot = paneled; ceiling = beamed; }
-        alcove hearth_niche { kind = display; wall = north; width = 2; height = 2; }
+        alcove hearth_niche { kind = display; wall = north; size = (2, 2); }
         place lounge_nw { asset = f_fireplace; group = groups.HearthLounge; at = (4, 1, 3); facing = south; }
         place sofa { asset = f_parlor_sofa; at = (4,1,6); facing = north; }
         platform bar_dais {
@@ -277,15 +277,15 @@ structure suite_hall {
       }
     }
     facade great_room.south {
-      door { at = center; width = 1b; height = 2b; block = door; frame = log; lintel = beam; }
-      window { symmetric = 2b; width = 2b; height = 2b; y_offset = 1b; glass = glass; sill = sill; shutter = shutter; lintel = beam; }
+      door { at = center; size = (1b, 2b); block = door; frame = log; lintel = beam; }
+      window { symmetric = 2b; size = (2b, 2b); y_offset = 1b; glass = glass; sill = sill; shutter = shutter; lintel = beam; }
     }
     facade great_room.north {
-      window { symmetric = 2b; width = 2b; height = 2b; y_offset = 1b; glass = glass; sill = sill; shutter = shutter; lintel = beam; }
+      window { symmetric = 2b; size = (2b, 2b); y_offset = 1b; glass = glass; sill = sill; shutter = shutter; lintel = beam; }
     }
     facade great_room_sides {
       on = [great_room.east, great_room.west];
-      window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; sill = sill; shutter = shutter; lintel = beam; }
+      window { at = center; size = (2b, 2b); y_offset = 1b; glass = glass; sill = sill; shutter = shutter; lintel = beam; }
     }
   }
   roof { on = great_room; style = gable; axis = x; overhang = 1b; pitch = standard; stair = stair; ridge = ridge; gable = plaster; under_eave = true; }

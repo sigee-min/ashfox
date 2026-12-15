@@ -123,7 +123,7 @@ const checkCovers = () => {
       .replace('paint = coat;', 'paint = coat; shield = shell;')
       .replace(
         /cube beta .*}/,
-        'cube cover { origin = (-3u,0u,-6u); size = (6u,6u,1u); surface = shield.bead; }',
+        'cube cover { at = (-3u,0u,-6u); size = (6u,6u,1u); surface = shield.bead; }',
       );
     const clear = compile(covered.replace('(-3u,0u,-6u)', '(7u,0u,-6u)'));
     assert.ok(clear.ok, JSON.stringify(clear.ok ? null : clear.diagnostics));

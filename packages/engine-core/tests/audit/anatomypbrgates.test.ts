@@ -117,11 +117,11 @@ model main {
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cube coat_b { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.coat; }
-        cube belt_b { origin = (3u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.leather_belt; }
-        cube blade_b { origin = (8u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.steel_blade; }
-        cube iron_b { origin = (13u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.iron_dark_trim; }
-        cube skin_b { origin = (18u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.skin_face; }
+        cube coat_b { at = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.coat; }
+        cube belt_b { at = (3u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.leather_belt; }
+        cube blade_b { at = (8u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.steel_blade; }
+        cube iron_b { at = (13u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.iron_dark_trim; }
+        cube skin_b { at = (18u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.skin_face; }
       }
     }
   }
@@ -199,34 +199,34 @@ model main {
     bind bone back_right_thigh to skeleton.back_right_thigh; bind bone back_right_hock to skeleton.back_right_hock; bind bone back_right_paw to skeleton.back_right_paw;
     geometry {
       bone root { bone pelvis {
-        cube p { origin = (-3u, 8u, 2u); size = (6u, 5u, 6u); surface = skin.torso; }
-        bone spine { cube s { origin = (-3u, 8u, -4u); size = (6u, 5u, 6u); surface = skin.torso; }
+        cube p { at = (-3u, 8u, 2u); size = (6u, 5u, 6u); surface = skin.torso; }
+        bone spine { cube s { at = (-3u, 8u, -4u); size = (6u, 5u, 6u); surface = skin.torso; }
           bone chest {
-            cube c { origin = (-3u, 8u, -10u); size = (6u, 5u, 6u); surface = skin.torso; }
-            bone neck { bone head { cube skull { origin = (-2u,13u,-10u); size = (4u,4u,4u); surface = skin.skull; } bone jaw {} bone ear_l {} bone ear_r {} } }
+            cube c { at = (-3u, 8u, -10u); size = (6u, 5u, 6u); surface = skin.torso; }
+            bone neck { bone head { cube skull { at = (-2u,13u,-10u); size = (4u,4u,4u); surface = skin.skull; } bone jaw {} bone ear_l {} bone ear_r {} } }
             bone front_left_upper {
-              cube fl_u { origin = (-3.5u, 4u, -7u); size = (2u, 5u, 2u); surface = skin.limb; }
-              cube detached_shoulder { origin = (-6.2u, 9.2u, -7.2u); size = (2u, 3u, 3u); surface = skin.shoulder; }
-              bone front_left_lower { cube fl_l { origin = (-3.5u, 2u, -7u); size = (2u, 2u, 2u); surface = skin.lower; }
-                bone front_left_paw { cube fl_p { origin = (-3.5u, 0u, -7.2u); size = (2u, 2u, 2u); surface = skin.paw; } }
+              cube fl_u { at = (-3.5u, 4u, -7u); size = (2u, 5u, 2u); surface = skin.limb; }
+              cube detached_shoulder { at = (-6.2u, 9.2u, -7.2u); size = (2u, 3u, 3u); surface = skin.shoulder; }
+              bone front_left_lower { cube fl_l { at = (-3.5u, 2u, -7u); size = (2u, 2u, 2u); surface = skin.lower; }
+                bone front_left_paw { cube fl_p { at = (-3.5u, 0u, -7.2u); size = (2u, 2u, 2u); surface = skin.paw; } }
               }
             }
-            bone front_right_upper { cube fr_u { origin = (1.5u, 4u, -7u); size = (2u, 5u, 2u); surface = skin.limb; }
-              bone front_right_lower { cube fr_l { origin = (1.5u, 2u, -7u); size = (2u, 2u, 2u); surface = skin.lower; }
-                bone front_right_paw { cube fr_p { origin = (1.5u, 0u, -7.2u); size = (2u, 2u, 2u); surface = skin.paw; } }
+            bone front_right_upper { cube fr_u { at = (1.5u, 4u, -7u); size = (2u, 5u, 2u); surface = skin.limb; }
+              bone front_right_lower { cube fr_l { at = (1.5u, 2u, -7u); size = (2u, 2u, 2u); surface = skin.lower; }
+                bone front_right_paw { cube fr_p { at = (1.5u, 0u, -7.2u); size = (2u, 2u, 2u); surface = skin.paw; } }
               }
             }
           }
         }
         bone tail_base { bone tail_mid { bone tail_tip {} } }
-        bone back_left_thigh { cube bl_t { origin = (-3.5u, 4u, 4u); size = (2u, 5u, 2u); surface = skin.limb; }
-          bone back_left_hock { cube bl_h { origin = (-3.5u, 2u, 4u); size = (2u, 2u, 2u); surface = skin.lower; }
-            bone back_left_paw { cube bl_p { origin = (-3.5u, 0u, 3.8u); size = (2u, 2u, 2u); surface = skin.paw; } }
+        bone back_left_thigh { cube bl_t { at = (-3.5u, 4u, 4u); size = (2u, 5u, 2u); surface = skin.limb; }
+          bone back_left_hock { cube bl_h { at = (-3.5u, 2u, 4u); size = (2u, 2u, 2u); surface = skin.lower; }
+            bone back_left_paw { cube bl_p { at = (-3.5u, 0u, 3.8u); size = (2u, 2u, 2u); surface = skin.paw; } }
           }
         }
-        bone back_right_thigh { cube br_t { origin = (1.5u, 4u, 4u); size = (2u, 5u, 2u); surface = skin.limb; }
-          bone back_right_hock { cube br_h { origin = (1.5u, 2u, 4u); size = (2u, 2u, 2u); surface = skin.lower; }
-            bone back_right_paw { cube br_p { origin = (1.5u, 0u, 3.8u); size = (2u, 2u, 2u); surface = skin.paw; } }
+        bone back_right_thigh { cube br_t { at = (1.5u, 4u, 4u); size = (2u, 5u, 2u); surface = skin.limb; }
+          bone back_right_hock { cube br_h { at = (1.5u, 2u, 4u); size = (2u, 2u, 2u); surface = skin.lower; }
+            bone back_right_paw { cube br_p { at = (1.5u, 0u, 3.8u); size = (2u, 2u, 2u); surface = skin.paw; } }
           }
         }
       } }
@@ -268,7 +268,7 @@ model main {
   }
   component C {
     requires rig skeleton: R; requires surface skin: Skin; bind bone root to skeleton.root;
-    geometry { bone root { cube c0 { origin = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.body; } } }
+    geometry { bone root { cube c0 { at = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.body; } } }
   }
   settings { density = 16; forward = north; profile = prop; } skeleton = S; use c : C { skeleton = R; skin = s; }
 }`);
@@ -330,13 +330,13 @@ model main {
     bind bone leg_l to skeleton.leg_l; bind bone leg_r to skeleton.leg_r;
     geometry {
       bone root {
-        cube base_plate { origin = (-5u, 0u, -5u); size = (10u, 1u, 10u); surface = skin.plate; }
+        cube base_plate { at = (-5u, 0u, -5u); size = (10u, 1u, 10u); surface = skin.plate; }
         bone pelvis {
-          cube hip { origin = (-4u, 12u, -2u); size = (8u, 4u, 4u); surface = skin.hip; }
-          bone chest { cube torso { origin = (-4u, 16u, -2u); size = (8u, 8u, 4u); surface = skin.body; }
-            bone head { cube skull { origin = (-4u, 24u, -4u); size = (8u, 8u, 8u); surface = skin.head; } } }
-          bone leg_l { cube ll { origin = (-4u, 1u, -2u); size = (4u, 11u, 4u); surface = skin.leg; } }
-          bone leg_r { cube lr { origin = (0u, 1u, -2u); size = (4u, 11u, 4u); surface = skin.leg; } }
+          cube hip { at = (-4u, 12u, -2u); size = (8u, 4u, 4u); surface = skin.hip; }
+          bone chest { cube torso { at = (-4u, 16u, -2u); size = (8u, 8u, 4u); surface = skin.body; }
+            bone head { cube skull { at = (-4u, 24u, -4u); size = (8u, 8u, 8u); surface = skin.head; } } }
+          bone leg_l { cube ll { at = (-4u, 1u, -2u); size = (4u, 11u, 4u); surface = skin.leg; } }
+          bone leg_r { cube lr { at = (0u, 1u, -2u); size = (4u, 11u, 4u); surface = skin.leg; } }
         }
       }
     }
@@ -382,7 +382,7 @@ model main {
   component Char {
     requires rig skeleton: R; requires surface skin: Kit;
     bind bone root to skeleton.root; bind bone head to skeleton.head;
-    geometry { bone root { cube body { origin = (-4u, 0u, -3u); size = (8u, 10u, 6u); surface = skin.fur; } bone head { cube skull { origin = (-4u, 10u, -4u); size = (8u, 7u, 7u); surface = skin.head_fur; } expression_slot face { origin = (3u, 12u, -4.08u); size = (6u, 4u); u_axis = (-1u, 0u, 0u); v_axis = (0u, 1u, 0u); neutral = skin.eye_n; } } } }
+    geometry { bone root { cube body { at = (-4u, 0u, -3u); size = (8u, 10u, 6u); surface = skin.fur; } bone head { cube skull { at = (-4u, 10u, -4u); size = (8u, 7u, 7u); surface = skin.head_fur; } expression_slot face { at = (3u, 12u, -4.08u); size = (6u, 4u); u_axis = (-1u, 0u, 0u); v_axis = (0u, 1u, 0u); neutral = skin.eye_n; } } } }
   }
   settings { density = 16; forward = north; profile = creature; }
   skeleton = S;
@@ -414,11 +414,9 @@ const eyeGatePassed = (cov: string, layers: string, id: string) => {
   }).hardGates.find((g) => g.id === id)?.passed;
 };
 const boldEye = (iris: string) =>
-  `size = (10px, 3px); rect ink_k { x = 0px; y = 0px; width = 1px; height = 3px; mirror = x; fill = k; } dot ink_w { at = (1px, 0px); mirror = x; fill = w; } rect iris { x = 2px; y = 0px; width = 1px; height = 2px; mirror = x; fill = ${iris}; } dot iris_2 { at = (1px, 1px); mirror = x; fill = ${iris}; } rect ink_k_2 { x = 1px; y = 2px; width = 2px; height = 1px; mirror = x; fill = k; }`;
-const boldCov =
-  'mask { rect panel1 { mirror = x; x = 0.5px; y = 1px; width = 1.5px; height = 1.5px; } }';
-const pinCov =
-  'mask { rect panel1 { mirror = x; x = 0.5px; y = 1.5px; width = 1px; height = 0.5px; } }';
+  `size = (10px, 3px); rect ink_k { at = (0px, 0px); size = (1px, 3px); mirror = x; fill = k; } dot ink_w { at = (1px, 0px); mirror = x; fill = w; } rect iris { at = (2px, 0px); size = (1px, 2px); mirror = x; fill = ${iris}; } dot iris_2 { at = (1px, 1px); mirror = x; fill = ${iris}; } rect ink_k_2 { at = (1px, 2px); size = (2px, 1px); mirror = x; fill = k; }`;
+const boldCov = 'mask { rect panel1 { mirror = x; at = (0.5px, 1px); size = (1.5px, 1.5px); } }';
+const pinCov = 'mask { rect panel1 { mirror = x; at = (0.5px, 1.5px); size = (1px, 0.5px); } }';
 assert.equal(
   eyeGatePassed(
     pinCov,
@@ -439,7 +437,7 @@ model main {
   skeleton S : R { bind root { parent_origin = (0u, 0u, 0u); } }
   resource Kit : surface_contract { chart cloth_head { layout = box; coverage = opaque; } chart cloth_brim { layout = box; coverage = opaque; } material = opaque; }
   surface s: Kit { material = opaque; texture t { density = 2; atlas = (128px, 128px); background = bg; background_alpha = 255; palette { bg = #000000; skin = (#c89a7e, #d4a68a, #deb296); cap = (#2c4c34, #3d6647, #52825e); } chart cloth_head { layout = box; fill = skin; } chart cloth_brim { layout = box; fill = cap; } tone painterly; } }
-  component Char { requires rig skeleton: R; requires surface skin: Kit; bind bone root to skeleton.root; geometry { bone root { ${bodyCubes} cube brim { origin = (-5u, 7u, -5u); size = (10u, 2u, 10u); surface = skin.cloth_brim; } } } }
+  component Char { requires rig skeleton: R; requires surface skin: Kit; bind bone root to skeleton.root; geometry { bone root { ${bodyCubes} cube brim { at = (-5u, 7u, -5u); size = (10u, 2u, 10u); surface = skin.cloth_brim; } } } }
   settings { density = 16; forward = north; profile = prop; } skeleton = S; use c : Char { skeleton = R; skin = s; }
 }`);
   const node = Object.values(compiled.model.scene.nodes).find(
@@ -457,9 +455,9 @@ model main {
   return lo;
 };
 const HEAD_CUBE =
-  'cube head { origin = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.cloth_head; }';
+  'cube head { at = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.cloth_head; }';
 const STRAY_CUBE =
-  'cube stray { origin = (20u, 0u, 20u); size = (8u, 8u, 8u); surface = skin.cloth_head; }';
+  'cube stray { at = (20u, 0u, 20u); size = (8u, 8u, 8u); surface = skin.cloth_head; }';
 const minAoByte = overhangHeadMinAo(HEAD_CUBE);
 assert.ok(
   minAoByte < 200,

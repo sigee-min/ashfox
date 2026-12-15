@@ -253,9 +253,9 @@ model wolf {
     bind bone pelvis to r.pelvis; bind bone wing_l to r.wing_l; bind bone wing_r to r.wing_r;
     geometry {
       bone pelvis {
-        cube torso { origin = (-1u, 6u, -1u); size = (2u, 2u, 2u); surface = s.body; }
-        bone wing_l { cube wl { origin = (2u, 8u, -1u); size = (2u, 2u, 2u); surface = s.body; } }
-        bone wing_r { cube wr { origin = (-4u, 8u, -1u); size = (2u, 2u, 2u); surface = s.body; } }
+        cube torso { at = (-1u, 6u, -1u); size = (2u, 2u, 2u); surface = s.body; }
+        bone wing_l { cube wl { at = (2u, 8u, -1u); size = (2u, 2u, 2u); surface = s.body; } }
+        bone wing_r { cube wr { at = (-4u, 8u, -1u); size = (2u, 2u, 2u); surface = s.body; } }
       }
     }
   }
@@ -396,9 +396,9 @@ const verifyGltfAndParity = async (): Promise<void> => {
     '6c01b145dfd747e3b2ef152ee0d4c6a38fca64d0a587998ae1e5ec7596b99c74',
     'BAT bytes match the base implementation',
   );
-  const parsed = parseGlbContainer<{ animations: { name: string; channels: unknown[] }[] }>(
-    first.bytes,
-  );
+  const parsed = parseGlbContainer<{
+    animations: { name: string; channels: unknown[] }[];
+  }>(first.bytes);
   assert.ok(parsed && parsed.gltf.animations.length === 1);
   assert.ok(parsed.gltf.animations[0]!.channels.length >= 4, 'position, scale, and wing rotations');
 };

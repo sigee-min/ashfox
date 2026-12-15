@@ -9,7 +9,7 @@ import { type InteriorAnchor, type InteriorPropAst } from './interiorDef';
 const placeFields = blockSchema(
   'place',
   [],
-  ['asset', 'query', 'at', 'facing', 'against', 'group', 'rotation_deg'],
+  ['asset', 'query', 'at', 'facing', 'against', 'group', 'rotate'],
 );
 export const parsePlace = (
   stmt: AshfoxNamedBlock,
@@ -30,22 +30,15 @@ export const parsePlace = (
       failAst,
     );
   const query = attrs.query?.source;
-  if (attrs.rotation_deg && asNum(file, span, attrs.rotation_deg, 'rotation_deg') % 90 !== 0)
-    return failAst(
-      file,
-      attrs.rotation_deg.span,
-      'rotation_deg in quarter turns',
-      String(attrs.rotation_deg.value),
-    );
+  if (attrs.rotate && asNum(file, span, attrs.rotate, 'rotate') % 90 !== 0)
+    return failAst(file, attrs.rotate.span, 'rotate in quarter turns', String(attrs.rotate.value));
   const placement: InteriorPropAst = {
     kind: 'place',
     id: nextId(seq, 'place', stmt.name),
     source: { file, span },
     ...(attrs.at ? { at: asNumVec3(file, span, attrs.at, 'at') } : {}),
     ...(attrs.facing ? { facing: asFacing(file, span, attrs.facing) } : {}),
-    ...(attrs.rotation_deg
-      ? { rotation_deg: asNum(file, span, attrs.rotation_deg, 'rotation_deg') }
-      : {}),
+    ...(attrs.rotate ? { rotation_deg: asNum(file, span, attrs.rotate, 'rotate') } : {}),
     ...(attrs.group ? { arrangement: asStr(file, span, attrs.group, 'group') } : {}),
     ...(attrs.against ? { against: 'wall' } : {}),
   };

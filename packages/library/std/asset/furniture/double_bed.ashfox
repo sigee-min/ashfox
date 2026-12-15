@@ -14,15 +14,15 @@ model double_bed {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube leftFront { origin = (-15u, 0u, -16u); size = (2u, 4u, 2u); surface = skin.spruce1; }
-        cube leftRear { origin = (-15u, 0u, 14u); size = (2u, 4u, 2u); surface = skin.spruce1; }
-        cube rightFront { origin = (13u, 0u, -16u); size = (2u, 4u, 2u); surface = skin.spruce1; }
-        cube rightRear { origin = (13u, 0u, 14u); size = (2u, 4u, 2u); surface = skin.spruce1; }
-        cube frame0 { origin = (-15u, 4u, -16u); size = (30u, 2u, 32u); surface = skin.oak1; }
-        cube sheet0 { origin = (-13u, 6u, -14u); size = (26u, 2u, 28u); surface = skin.linen1; }
-        cube pillow0 { origin = (-13u, 8u, 9u); size = (26u, 2u, 5u); surface = skin.birch1; }
-        cube quilt0 { origin = (-13u, 8u, -14u); size = (26u, 1u, 19u); surface = skin.crimson1; }
-        cube head { origin = (-15u, 6u, 15u); size = (30u, 8u, 1u); surface = skin.spruce2; }
+        cube leftFront { at = (-15u, 0u, -16u); size = (2u, 4u, 2u); surface = skin.spruce1; }
+        cube leftRear { at = (-15u, 0u, 14u); size = (2u, 4u, 2u); surface = skin.spruce1; }
+        cube rightFront { at = (13u, 0u, -16u); size = (2u, 4u, 2u); surface = skin.spruce1; }
+        cube rightRear { at = (13u, 0u, 14u); size = (2u, 4u, 2u); surface = skin.spruce1; }
+        cube frame0 { at = (-15u, 4u, -16u); size = (30u, 2u, 32u); surface = skin.oak1; }
+        cube sheet0 { at = (-13u, 6u, -14u); size = (26u, 2u, 28u); surface = skin.linen1; }
+        cube pillow0 { at = (-13u, 8u, 9u); size = (26u, 2u, 5u); surface = skin.birch1; }
+        cube quilt0 { at = (-13u, 8u, -14u); size = (26u, 1u, 19u); surface = skin.crimson1; }
+        cube head { at = (-15u, 6u, 15u); size = (30u, 8u, 1u); surface = skin.spruce2; }
       }
     }
   }

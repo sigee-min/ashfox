@@ -28,7 +28,7 @@ module hit_crit {
   }
 
   export element crit_star : ring {
-    at = 0s..(duration * 0.62);
+    time = 0s..(duration * 0.62);
     blend = additive;
     radius = 2u..radius;
     segments = 16;
@@ -39,7 +39,7 @@ module hit_crit {
   }
 
   export element crit_slash : slash_arc {
-    at = 0.02s..(duration * 0.68);
+    time = 0.02s..(duration * 0.68);
     blend = additive;
     radius = (radius * 0.3)..radius;
     arc = -75deg..75deg;
@@ -53,7 +53,7 @@ module hit_crit {
   }
 
   export emitter crit_sparks : voxel_burst {
-    at = 0s..(duration * 0.45);
+    time = 0s..(duration * 0.45);
     seed = seed;
     count = 26;
     shape = sphere(radius * 0.22);
@@ -62,7 +62,7 @@ module hit_crit {
     life = 0.16s..0.28s;
     gravity = -24u;
     drag = 1.5;
-    ground { y = 0u; bounce = 40%; friction = 70%; }
+    ground { at = 0u; bounce = 40%; friction = 70%; }
     size_over_life = 1.15u -> 0u;
     color_over_life = core -> mid -> edge;
     velocity_stretch = 1.8;
@@ -75,7 +75,7 @@ module hit_crit {
     loop = once;
     palette = CritGold;
     element crit_star : ring {
-      at = 0s..(duration * 0.62);
+      time = 0s..(duration * 0.62);
       blend = additive;
       radius = 2u..radius;
       segments = 16;
@@ -85,7 +85,7 @@ module hit_crit {
       alpha = 0.9 -> 1.0 snap -> 0;
     }
     element crit_slash : slash_arc {
-      at = 0.02s..(duration * 0.68);
+      time = 0.02s..(duration * 0.68);
       blend = additive;
       radius = (radius * 0.3)..radius;
       arc = -75deg..75deg;
@@ -98,7 +98,7 @@ module hit_crit {
       alpha = 0.8 -> 1.0 snap -> 0;
     }
     emitter crit_sparks : voxel_burst {
-      at = 0s..(duration * 0.45);
+      time = 0s..(duration * 0.45);
       seed = seed;
       count = 26;
       shape = sphere(radius * 0.22);
@@ -107,7 +107,7 @@ module hit_crit {
       life = 0.16s..0.28s;
       gravity = -24u;
       drag = 1.5;
-      ground { y = 0u; bounce = 40%; friction = 70%; }
+      ground { at = 0u; bounce = 40%; friction = 70%; }
       size_over_life = 1.15u -> 0u;
       color_over_life = core -> mid -> edge;
       velocity_stretch = 1.8;

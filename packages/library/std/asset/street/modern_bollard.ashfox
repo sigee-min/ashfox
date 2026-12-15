@@ -49,10 +49,10 @@ model modern_bollard {
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cylinder base { origin = (0u, 0u, 0u); radius = 3u; radius_top = 2.6u; height = 2u; sides = 8; axis = y; surface = skin.base; }
-        cylinder shaft { origin = (0u, 2u, 0u); radius = 2.2u; radius_top = 2.2u; height = 12u; sides = 8; axis = y; surface = skin.shaft; }
-        cylinder strip { origin = (0u, 10u, 0u); radius = 2.35u; radius_top = 2.35u; height = 1.5u; sides = 8; axis = y; surface = glow.led; }
-        cylinder cap { origin = (0u, 14u, 0u); radius = 2.4u; radius_top = 1.6u; height = 1.6u; sides = 8; axis = y; surface = skin.cap; }
+        cylinder base { at = (0u, 0u, 0u); radius = 3u; radius_top = 2.6u; height = 2u; sides = 8; axis = y; surface = skin.base; }
+        cylinder shaft { at = (0u, 2u, 0u); radius = 2.2u; radius_top = 2.2u; height = 12u; sides = 8; axis = y; surface = skin.shaft; }
+        cylinder strip { at = (0u, 10u, 0u); radius = 2.35u; radius_top = 2.35u; height = 1.5u; sides = 8; axis = y; surface = glow.led; }
+        cylinder cap { at = (0u, 14u, 0u); radius = 2.4u; radius_top = 1.6u; height = 1.6u; sides = 8; axis = y; surface = skin.cap; }
       }
     }
   }
@@ -61,5 +61,5 @@ model modern_bollard {
   skeleton = prop.UrbanPropSkeleton;
   use body : LitBollard { skeleton = prop.UrbanPropRig; skin = frame_skin; glow = glow_kit.urban_led_glow; }
 
-  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+  preview default { azimuth = 35; elevation = 18; size = (720, 720); }
 }

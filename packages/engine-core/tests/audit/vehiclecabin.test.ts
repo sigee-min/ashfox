@@ -100,7 +100,7 @@ model main {
     socket driver_seat: SeatMount {
       joint = chassis;
       capacity = one;
-      frame { origin = (-4.5u, 5u, -2.5u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+      frame { at = (-4.5u, 5u, -2.5u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
     }
   }
   skeleton TestSkel : TestRig {
@@ -161,16 +161,16 @@ model main {
 };
 
 const hollowCab = `
-  cube floor_pan { origin = (-9u, 8u, -11.5u); size = (18u, 1u, 15u); surface = skin.floor; }
-  cube firewall { origin = (-9u, 9u, -11.5u); size = (18u, 4u, 2u); surface = skin.firewall; }
-  cube a_pillar_l { origin = (-10u, 8u, -11.5u); size = (1u, 11u, 2u); mirror_x = a_pillar_r; surface = skin.a_pillar; }
-  cube b_pillar_l { origin = (-10u, 8u, 0.5u); size = (1u, 11u, 3u); mirror_x = b_pillar_r; surface = skin.b_pillar; }
-  cube rear_wall { origin = (-9u, 9u, 1.5u); size = (18u, 10u, 2u); surface = skin.rear_wall; }
-  cube roof { origin = (-10u, 19u, -11.5u); size = (20u, 1u, 15u); surface = skin.roof; }
+  cube floor_pan { at = (-9u, 8u, -11.5u); size = (18u, 1u, 15u); surface = skin.floor; }
+  cube firewall { at = (-9u, 9u, -11.5u); size = (18u, 4u, 2u); surface = skin.firewall; }
+  cube a_pillar_l { at = (-10u, 8u, -11.5u); size = (1u, 11u, 2u); mirror_x = a_pillar_r; surface = skin.a_pillar; }
+  cube b_pillar_l { at = (-10u, 8u, 0.5u); size = (1u, 11u, 3u); mirror_x = b_pillar_r; surface = skin.b_pillar; }
+  cube rear_wall { at = (-9u, 9u, 1.5u); size = (18u, 10u, 2u); surface = skin.rear_wall; }
+  cube roof { at = (-10u, 19u, -11.5u); size = (20u, 1u, 15u); surface = skin.roof; }
 `;
 
-const flushDoorL = `cube panel_l { origin = (-10u, 8u, -9.5u); size = (1u, 11u, 10u); surface = skin.door; }`;
-const flushDoorR = `cube panel_r { origin = (9u, 8u, -9.5u); size = (1u, 11u, 10u); surface = skin.door; }`;
+const flushDoorL = `cube panel_l { at = (-10u, 8u, -9.5u); size = (1u, 11u, 10u); surface = skin.door; }`;
+const flushDoorR = `cube panel_r { at = (9u, 8u, -9.5u); size = (1u, 11u, 10u); surface = skin.door; }`;
 
 // 1. Hollow cabin + A-pillar flush doors pass both seat_cavity_clearance and door_hinge_flush
 const validReport = compileAndAudit(
@@ -195,9 +195,9 @@ assert.equal(
 const solidCabReport = compileAndAudit(
   makeVehicleCase({
     solidOnly: true,
-    cabGeometry: `cube solid_cab { origin = (-10u, 8u, -11.5u); size = (20u, 11u, 15u); surface = skin.body; }`,
-    doorGeometryL: `cube panel_l { origin = (-11u, 8u, -9.5u); size = (1u, 11u, 10u); surface = skin.door; }`,
-    doorGeometryR: `cube panel_r { origin = (10u, 8u, -9.5u); size = (1u, 11u, 10u); surface = skin.door; }`,
+    cabGeometry: `cube solid_cab { at = (-10u, 8u, -11.5u); size = (20u, 11u, 15u); surface = skin.body; }`,
+    doorGeometryL: `cube panel_l { at = (-11u, 8u, -9.5u); size = (1u, 11u, 10u); surface = skin.door; }`,
+    doorGeometryR: `cube panel_r { at = (10u, 8u, -9.5u); size = (1u, 11u, 10u); surface = skin.door; }`,
   }),
 );
 assert.equal(solidCabReport.hardGates.find((g) => g.id === 'seat_cavity_clearance')?.passed, false);
@@ -236,7 +236,7 @@ model main {
     socket driver_seat: SeatMount {
       joint = chassis;
       capacity = one;
-      frame { origin = (0u, 8u, -3u); x = (1, 0, 0); y = (0, 0, -1); z = (0, 1, 0); }
+      frame { at = (0u, 8u, -3u); x_axis = (1, 0, 0); y_axis = (0, 0, -1); z_axis = (0, 1, 0); }
     }
   }
   skeleton RotSkel : RotRig {
@@ -265,8 +265,8 @@ model main {
     geometry {
       bone root {
         bone chassis {
-          cube floor_base { origin = (-6u, 0u, -6u); size = (12u, 2u, 12u); surface = skin.base; }
-          cube front_wall { origin = (-6u, 2u, -9u); size = (12u, 14u, 3u); surface = skin.blocker; }
+          cube floor_base { at = (-6u, 0u, -6u); size = (12u, 2u, 12u); surface = skin.base; }
+          cube front_wall { at = (-6u, 2u, -9u); size = (12u, 14u, 3u); surface = skin.blocker; }
         }
       }
     }
@@ -294,7 +294,7 @@ model main {
     socket driver_seat: SeatMount {
       joint = chassis;
       capacity = one;
-      frame { origin = (-4.5u, 5u, -2.5u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+      frame { at = (-4.5u, 5u, -2.5u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
     }
   }
   skeleton TestSkel : TestRig {
@@ -349,11 +349,11 @@ model main {
   component Driver {
     requires socket seat: SeatMount;
     requires surface skin: Skin;
-    bind socket seat to bone root { frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    bind socket seat to bone root { frame { at = (0u, 0u, 0u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
     geometry {
       bone root {
         bone torso {
-          cube chest { origin = (-2u, 1u, -1u); size = (4u, 6u, 2u); surface = skin.occupant; }
+          cube chest { at = (-2u, 1u, -1u); size = (4u, 6u, 2u); surface = skin.occupant; }
         }
       }
     }
@@ -380,7 +380,7 @@ const rotatedCabRes = compileDirectoryWorkspace(
       source: makeVehicleCase({
         solidOnly: true,
         cabGeometry:
-          'cube solid_cab { origin = (-9u, 8u, -11.5u); size = (18u, 11u, 15u); surface = skin.body; }',
+          'cube solid_cab { at = (-9u, 8u, -11.5u); size = (18u, 11u, 15u); surface = skin.body; }',
         doorGeometryL: flushDoorL,
         doorGeometryR: flushDoorR,
       }),

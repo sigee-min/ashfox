@@ -22,12 +22,12 @@ sprite dandelion {
     shade { form = round; light = top_left; contrast = 2; }
   }
   star bloom {
-    cx = 32px; cy = 28px; outer_r = 12px; inner_r = 8px; points = 12; roundness = 1px;
+    at = (32px, 28px); outer_r = 12px; inner_r = 8px; points = 12; roundness = 1px;
     material = flora.dandelion_gold;
     shade { form = round; light = top_left; contrast = 2; }
   }
   circle crown {
-    cx = 32px; cy = 28px; radius = 6.5px;
+    at = (32px, 28px); radius = 6.5px;
     material = flora.dandelion_gold;
     shade { form = round; light = top_left; contrast = 2; }
   }

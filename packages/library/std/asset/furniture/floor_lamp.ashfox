@@ -15,10 +15,10 @@ model floor_lamp {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube base { origin = (-4u, 0u, -4u); size = (8u, 2u, 8u); surface = skin.basalt1; }
-        cube stem { origin = (-1u, 2u, -1u); size = (2u, 22u, 2u); surface = skin.brass1; }
-        cube shade { origin = (-4u, 24u, -4u); size = (8u, 5u, 8u); surface = glow.core; }
-        cube cap { origin = (-3u, 29u, -3u); size = (6u, 1u, 6u); surface = skin.spruce1; }
+        cube base { at = (-4u, 0u, -4u); size = (8u, 2u, 8u); surface = skin.basalt1; }
+        cube stem { at = (-1u, 2u, -1u); size = (2u, 22u, 2u); surface = skin.brass1; }
+        cube shade { at = (-4u, 24u, -4u); size = (8u, 5u, 8u); surface = glow.core; }
+        cube cap { at = (-3u, 29u, -3u); size = (6u, 1u, 6u); surface = skin.spruce1; }
       }
     }
   }

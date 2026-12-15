@@ -201,7 +201,7 @@ vfx spark {
   fps = 30;
   loop = once;
   palette P { core = #ffffff; mid = #ffaa00; edge = #882200; smoke = #222222; }
-  element r : ring { at = 0s..0.4s; blend = additive; radius = 1u..4u; segments = 12; }
+  element r : ring { time = 0s..0.4s; blend = additive; radius = 1u..4u; segments = 12; }
 }`,
   'spark.ashfox',
 );
@@ -213,11 +213,11 @@ structure chapel {
   size = (9b, 7b, 9b);
   palette { wall = stone_bricks; glass = glass_pane; }
   floor ground {
-    y = 0b;
+    at = 0b;
     height = 5b;
     room nave { from = (1b, 1b); size = (7b, 7b); kind = hall; floor = wall; wall = wall; ceiling = wall; }
     facade nave.south {
-      window { at = center; width = 1b; height = 2b; glass = glass; ${key} = "#4488cc"; }
+      window { at = center; size = (1b, 2b); glass = glass; ${key} = "#4488cc"; }
     }
   }
 }`;
@@ -235,7 +235,7 @@ structure hall {
   size = (9b, 6b, 9b);
   palette { wall = oak_planks; }
   floor f {
-    y = 0b;
+    at = 0b;
     height = 4b;
     room main {
       from = (1b, 1b);
@@ -288,7 +288,7 @@ assert.throws(
 assert.throws(
   () =>
     parseStructureSource(
-      'ashfox 1\nstructure h {\n  size = (5b, 5b, 5b);\n  palette { w = stone_bricks; }\n  layer { y = 0b; origin = (0b, 0b); rows = ["w"]; map { w = w; } }\n}',
+      'ashfox 1\nstructure h {\n  size = (5b, 5b, 5b);\n  palette { w = stone_bricks; }\n  layer { at = 0b; at = (0b, 0b); rows = ["w"]; map { w = w; } }\n}',
       'h.ashfox',
     ),
   /layer/,
@@ -336,7 +336,7 @@ const slotContract = parseAssetSource(
 );
 assert.ok(slotContract.diagnostics.length > 0, 'surface contract slot must be rejected');
 const atlasContract = parseAssetSource(
-  'ashfox 1\nmodule m {\n  export resource S : surface_contract {\n    atlas { width = 16px; height = 16px; }\n    material = opaque;\n  }\n}',
+  'ashfox 1\nmodule m {\n  export resource S : surface_contract {\n    atlas { size = (16px, 16px); }\n    material = opaque;\n  }\n}',
   'm.ashfox',
 );
 assert.ok(atlasContract.diagnostics.length > 0, 'surface contract atlas block must be rejected');

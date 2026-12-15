@@ -25,8 +25,8 @@ import { gltfWorldFaces, gltfWorldVertices, minecraftWorldFaces } from '../suppo
 // Fixture: a left-handed rig mounts its root and hand through determinant -1
 // frames; the root carries a rotated cube (world det -1) and the hand socket
 // mounts a component whose rotated cube sits under two reflections.
-const F = 'frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }';
-const M = 'frame { x = (-1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }';
+const F = 'frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }';
+const M = 'frame { x_axis = (-1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }';
 const wsConfig = JSON.stringify({
   format: 'ashfox-workspace',
   version: 1,
@@ -74,15 +74,15 @@ model main {
     provides socket mount: Grip capacity = one;
     bind bone root to skeleton.root;
     bind bone hand to skeleton.hand;
-    bind socket mount to bone hand { frame { origin = (2u, -3u, 4u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
-    geometry { bone root { cube base { origin = (-2u, 10u, -2u); size = (4u, 4u, 4u); pivot = (-2u, 10u, -2u); rotation = (0deg, 22.5deg, 0deg); surface = skin.base; } bone hand {} } }
+    bind socket mount to bone hand { frame { at = (2u, -3u, 4u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
+    geometry { bone root { cube base { at = (-2u, 10u, -2u); size = (4u, 4u, 4u); pivot = (-2u, 10u, -2u); rotate = (0deg, 22.5deg, 0deg); surface = skin.base; } bone hand {} } }
   }
   component Prop {
     requires socket grip: Grip;
     requires surface skin: Skin;
-    bind socket grip to bone root { frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    bind socket grip to bone root { frame { at = (0u, 0u, 0u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
     geometry { bone root {
-      cube c_rot { origin = (1u, 4u, -1u); size = (3u, 2u, 2u); pivot = (1u, 4u, -1u); rotation = (0deg, 22.5deg, 0deg); surface = skin.part; }
+      cube c_rot { at = (1u, 4u, -1u); size = (3u, 2u, 2u); pivot = (1u, 4u, -1u); rotate = (0deg, 22.5deg, 0deg); surface = skin.part; }
     } }
   }
   settings { density = ${fixtureDensity}; forward = north; profile = prop; }

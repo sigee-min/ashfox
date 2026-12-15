@@ -29,7 +29,7 @@ module embers {
   }
 
   export element hearth_glow : dome {
-    at = 0s..duration;
+    time = 0s..duration;
     blend = additive;
     shape = hemisphere;
     radius = radius * 0.6;
@@ -41,7 +41,7 @@ module embers {
   }
 
   export emitter embers : voxel_burst {
-    at = 0s..(duration * 0.75);
+    time = 0s..(duration * 0.75);
     seed = seed;
     count = count;
     shape = ring(radius * 0.6);
@@ -62,7 +62,7 @@ module embers {
     loop = loop;
     palette = HearthEmbers;
     element hearth_glow : dome {
-      at = 0s..duration;
+      time = 0s..duration;
       blend = additive;
       shape = hemisphere;
       radius = radius * 0.6;
@@ -73,7 +73,7 @@ module embers {
       alpha = 0.55 -> 0.85 -> 0.55;
     }
     emitter embers : voxel_burst {
-      at = 0s..(duration * 0.75);
+      time = 0s..(duration * 0.75);
       seed = seed;
       count = count;
       shape = ring(radius * 0.6);

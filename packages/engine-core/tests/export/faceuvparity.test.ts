@@ -32,7 +32,7 @@ const wsConfig = JSON.stringify({
   build: { directory: 'dist/build' },
   exports: [],
 });
-const F = 'frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }';
+const F = 'frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }';
 const source = `ashfox 1
 model main {
   resource R : rig_contract {
@@ -51,8 +51,8 @@ model main {
     requires surface skin: Skin;
     bind bone root to skeleton.root;
     geometry { bone root {
-      cube base { origin = (-2u, 10u, -1u); size = (4u, 3u, 2u); pivot = (-2u, 10u, -1u); rotation = (0deg, 22.5deg, 0deg); surface = skin.base; face north { enabled = false; } }
-      cube lid { origin = (-1u, 13u, -1u); size = (3u, 1u, 2u); surface = skin.lid; face south { enabled = false; } }
+      cube base { at = (-2u, 10u, -1u); size = (4u, 3u, 2u); pivot = (-2u, 10u, -1u); rotate = (0deg, 22.5deg, 0deg); surface = skin.base; face north { enabled = false; } }
+      cube lid { at = (-1u, 13u, -1u); size = (3u, 1u, 2u); surface = skin.lid; face south { enabled = false; } }
     } }
   }
   settings { density = 16; forward = north; profile = prop; }

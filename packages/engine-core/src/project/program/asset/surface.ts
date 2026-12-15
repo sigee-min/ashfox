@@ -108,8 +108,7 @@ const readChartAbi = (reader: AssetReader): AssetChartAbiDecl => {
     kind: 'chart-abi',
     id: id.value,
     layout: layout ?? reader.abort(),
-    width: propertyValue(values, 'width') ?? null,
-    height: propertyValue(values, 'height') ?? null,
+    size: propertyValue(values, 'size') ?? null,
     coverage: coverage ?? reader.abort(),
     span: join(start.span, reader.prevSpan()),
   });

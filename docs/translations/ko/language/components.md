@@ -52,8 +52,8 @@ component는 명시적 매개변수·타입 포트와 함께 모델 형상을 �
 
 ## 배치와 검증
 
-rig에 연결된 형상은 선택한 skeleton을 따릅니다. 직접 바인딩한 본에 충돌하는 position·rotation·pivot을 추가하지 마세요. socket 소유 component는 연결로 배치하며 선언 endpoint가 제공자와 맞출 로컬 점을 정합니다. 가까운 형상이 암묵적 바인딩이 되지 않습니다.
+rig에 연결된 형상은 선택한 skeleton을 따릅니다. 직접 바인딩한 본에 충돌하는 `at`·`rotate`·`pivot`을 추가하지 마세요. socket 소유 component는 연결로 배치하며 선언 endpoint가 제공자와 맞출 로컬 점을 정합니다. 가까운 형상이 암묵적 바인딩이 되지 않습니다.
 
 요구 socket마다 제공자 하나가 정확히 필요하고 제공자는 one·many 용량을 지킵니다. 계약 불일치·endpoint 누락·복수 부착 권한·연결 순환은 실패합니다. 방향은 `provider.port -> required.port`입니다.
 
-skeleton의 `parent_origin`은 부모 관절 프레임이며 형상·socket frame의 `origin`은 각 로컬 공간입니다. 오프셋 작성 전 [리그와 스켈레톤](model.md#4-rigs-and-skeletons)을 읽고 부착점 변경 후 정지 포즈와 모든 동작을 확인하세요.
+skeleton의 `parent_origin`은 부모 관절 프레임이며 형상·socket frame의 `at`은 각 로컬 공간입니다. 오프셋 작성 전 [리그와 스켈레톤](model.md#4-rigs-and-skeletons)을 읽고 부착점 변경 후 정지 포즈와 모든 동작을 확인하세요.

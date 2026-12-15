@@ -20,8 +20,7 @@ module resource {
   }
 
   export resource ingot_bar : mask {
-    width = 96px;
-    height = 64px;
+    size = (96px, 64px);
     polygon bar_shape {
       points = [(8px, 38px), (26px, 16px), (80px, 16px), (88px, 38px), (72px, 54px), (16px, 54px)];
       radius = 3px;
@@ -29,8 +28,7 @@ module resource {
   }
 
   export resource facet_spark : mask {
-    width = 32px;
-    height = 32px;
-    star glint { cx = 16px; cy = 16px; outer_r = 14px; inner_r = 3px; points = 4; }
+    size = (32px, 32px);
+    star glint { at = (16px, 16px); outer_r = 14px; inner_r = 3px; points = 4; }
   }
 }

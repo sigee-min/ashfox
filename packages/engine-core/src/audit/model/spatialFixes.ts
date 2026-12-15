@@ -23,7 +23,7 @@ export const buildFloatingSuggestedFix = (
   if (!fObb || mains.length === 0) {
     return {
       target: floatId,
-      field: 'origin',
+      field: 'at',
       hint: `Attach floating part "${floatId}" to the main connected volume within 0.15u.`,
     };
   }
@@ -45,7 +45,7 @@ export const buildFloatingSuggestedFix = (
   );
   return {
     target: floatId,
-    field: 'origin',
+    field: 'at',
     delta,
     hint: `Shift floating part "${floatId}" by (${delta[0]}u, ${delta[1]}u, ${delta[2]}u) to connect with "${nearest.nodeId}".`,
   };
@@ -66,7 +66,7 @@ export const buildBuriedSuggestedFix = (
   if (!inner || !outer) {
     return {
       target: buriedId,
-      field: 'origin',
+      field: 'at',
       hint: `Expose or remove buried cube "${buriedId}".`,
     };
   }
@@ -78,7 +78,7 @@ export const buildBuriedSuggestedFix = (
   );
   return {
     target: buriedId,
-    field: 'origin',
+    field: 'at',
     delta,
     hint: `Shift buried cube "${buriedId}" by (${delta[0]}u, ${delta[1]}u, ${delta[2]}u) out of "${outer.nodeId}" or remove it.`,
   };
@@ -99,13 +99,19 @@ const collectGroundDeltas = (
   readonly lowest: AuditObb | undefined;
   readonly byDelta: ReadonlyMap<
     string,
-    { readonly delta: readonly [number, number, number]; readonly owners: string[] }
+    {
+      readonly delta: readonly [number, number, number];
+      readonly owners: string[];
+    }
   >;
 } => {
   let lowest = obbs[0];
   const byDelta = new Map<
     string,
-    { readonly delta: readonly [number, number, number]; readonly owners: string[] }
+    {
+      readonly delta: readonly [number, number, number];
+      readonly owners: string[];
+    }
   >();
   for (const obb of obbs) {
     if (lowest && obb.aabbMin[1] < lowest.aabbMin[1]) lowest = obb;
@@ -125,7 +131,10 @@ const collectGroundDeltas = (
 export const buildGroundSuggestedFix = (
   scene: AuditSceneGeometry,
   restWorld: ReadonlyMap<string, PosedTransform>,
-): { readonly suggestedFix: AuditSuggestedFix; readonly targets: readonly string[] } => {
+): {
+  readonly suggestedFix: AuditSuggestedFix;
+  readonly targets: readonly string[];
+} => {
   const groundDy = -scene.worldMin[1];
   const worldDelta: readonly [number, number, number] = [0, groundDy, 0];
   const { lowest, byDelta } = collectGroundDeltas(scene.obbs, worldDelta, restWorld);
@@ -137,7 +146,7 @@ export const buildGroundSuggestedFix = (
       targets: [],
       suggestedFix: {
         target: 'geometry',
-        field: 'origin',
+        field: 'at',
         delta: lowDelta,
         hint: `Shift authored geometry origins by (${lowDelta[0]}u, ${lowDelta[1]}u, ${lowDelta[2]}u) so minY rests at 0u.`,
       },
@@ -151,7 +160,7 @@ export const buildGroundSuggestedFix = (
     targets: perOwner.slice(0, 6),
     suggestedFix: {
       target,
-      field: 'origin',
+      field: 'at',
       delta: lowDelta,
       hint: `Shift "${target}" origin by (${lowDelta[0]}u, ${lowDelta[1]}u, ${lowDelta[2]}u) (per-bone: ${perOwner.join('; ')}) so minY rests at 0u.`,
     },

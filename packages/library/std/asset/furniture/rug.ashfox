@@ -14,15 +14,15 @@ model rug {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube left { origin = (-16u, 0u, -10u); size = (2u, 1u, 20u); surface = skin.fringe; }
-        cube right { origin = (14u, 0u, -10u); size = (2u, 1u, 20u); surface = skin.fringe; }
-        cube inlay_n { origin = (-14u, 0u, -10u); size = (28u, 1u, 1u); surface = skin.trim; }
-        cube inlay_s { origin = (-14u, 0u, 9u); size = (28u, 1u, 1u); surface = skin.trim; }
-        cube north { origin = (-14u, 0u, -9u); size = (28u, 1u, 6u); surface = skin.warp; }
-        cube south { origin = (-14u, 0u, 3u); size = (28u, 1u, 6u); surface = skin.warp; }
-        cube west { origin = (-14u, 0u, -3u); size = (11u, 1u, 6u); surface = skin.weave; }
-        cube east { origin = (3u, 0u, -3u); size = (11u, 1u, 6u); surface = skin.weave; }
-        cube medallion_core { origin = (-3u, 0u, -3u); size = (6u, 1u, 6u); surface = skin.core; }
+        cube left { at = (-16u, 0u, -10u); size = (2u, 1u, 20u); surface = skin.fringe; }
+        cube right { at = (14u, 0u, -10u); size = (2u, 1u, 20u); surface = skin.fringe; }
+        cube inlay_n { at = (-14u, 0u, -10u); size = (28u, 1u, 1u); surface = skin.trim; }
+        cube inlay_s { at = (-14u, 0u, 9u); size = (28u, 1u, 1u); surface = skin.trim; }
+        cube north { at = (-14u, 0u, -9u); size = (28u, 1u, 6u); surface = skin.warp; }
+        cube south { at = (-14u, 0u, 3u); size = (28u, 1u, 6u); surface = skin.warp; }
+        cube west { at = (-14u, 0u, -3u); size = (11u, 1u, 6u); surface = skin.weave; }
+        cube east { at = (3u, 0u, -3u); size = (11u, 1u, 6u); surface = skin.weave; }
+        cube medallion_core { at = (-3u, 0u, -3u); size = (6u, 1u, 6u); surface = skin.core; }
       }
     }
   }

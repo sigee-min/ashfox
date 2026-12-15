@@ -8,7 +8,7 @@ assert.equal(ambiguous.unit, null);
 assert.ok(ambiguous.diagnostics.some((entry) => entry.code === 'asset.bind-coordinate-space'));
 assert.ok(ambiguous.diagnostics.some((entry) => entry.message.includes('parent joint frame')));
 const mixed = parseAssetSource(
-  VALID_ASSET_SOURCE.replace('parent_origin =', 'origin = (0u, 0u, 0u); parent_origin ='),
+  VALID_ASSET_SOURCE.replace('parent_origin =', 'at = (0u, 0u, 0u); parent_origin ='),
 );
 assert.equal(
   mixed.unit,

@@ -56,9 +56,9 @@ const RIG = `
     bind bone right_shin to r.right_shin; bind bone right_foot to r.right_foot;
     geometry {
       bone root {
-        cube hub { origin = (-1u, 7u, -1u); size = (2u, 2u, 2u); surface = s.body; }
+        cube hub { at = (-1u, 7u, -1u); size = (2u, 2u, 2u); surface = s.body; }
         bone pelvis {
-          bone torso { bone head { cube skull { origin = (-2u,14u,-2u); size = (4u,4u,4u); surface = s.skull; } } bone arm_l {} bone arm_r {} }
+          bone torso { bone head { cube skull { at = (-2u,14u,-2u); size = (4u,4u,4u); surface = s.skull; } } bone arm_l {} bone arm_r {} }
           bone left_thigh { bone left_shin { bone left_foot {} } }
           bone right_thigh { bone right_shin { bone right_foot {} } }
         }
@@ -80,10 +80,17 @@ ${motions}
 type OpenedProject = Extract<ReturnType<typeof openAssetProject>, { ok: true }>['project'];
 
 export type CompiledCreature =
-  | { readonly ok: true; readonly document: ProjectDocument; readonly project: OpenedProject }
+  | {
+      readonly ok: true;
+      readonly document: ProjectDocument;
+      readonly project: OpenedProject;
+    }
   | {
       readonly ok: false;
-      readonly diagnostics: readonly { readonly code: string; readonly message: string }[];
+      readonly diagnostics: readonly {
+        readonly code: string;
+        readonly message: string;
+      }[];
     };
 
 export const compileCreature = (motions: string, names: readonly string[]): CompiledCreature => {

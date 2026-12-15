@@ -61,7 +61,7 @@ const addWall = (ctx: ReturnType<typeof makeCtx>, depth: number) => {
  structure support {
  size = (4b, 6b, 4b);
  palette { stone = stone; }
- floor main { y = 0b; height = 5b;
+ floor main { at = 0b; height = 5b;
  room hall { from = (0b, 0b); size = (4b, 4b); kind = living; floor = stone; wall = stone; ceiling = stone; }
  }
  }`,

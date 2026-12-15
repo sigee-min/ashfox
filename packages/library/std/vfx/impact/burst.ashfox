@@ -29,7 +29,7 @@ module burst {
   }
 
   export element burst_star : ring {
-    at = 0s..(duration * 0.52);
+    time = 0s..(duration * 0.52);
     blend = additive;
     radius = 2u..radius;
     segments = 16;
@@ -40,7 +40,7 @@ module burst {
   }
 
   export emitter sparks : voxel_burst {
-    at = 0s..(duration * 0.58);
+    time = 0s..(duration * 0.58);
     seed = seed;
     count = count;
     shape = sphere(radius * 0.25);
@@ -49,7 +49,7 @@ module burst {
     life = 0.2s..0.42s;
     gravity = -24u;
     drag = 1.5;
-    ground { y = 0u; bounce = 40%; friction = 70%; }
+    ground { at = 0u; bounce = 40%; friction = 70%; }
     size_over_life = 1.1u -> 0u;
     color_over_life = core -> mid -> edge;
     velocity_stretch = 1.5;
@@ -62,7 +62,7 @@ module burst {
     loop = once;
     palette = SparkBurst;
     element burst_star : ring {
-      at = 0s..(duration * 0.52);
+      time = 0s..(duration * 0.52);
       blend = additive;
       radius = 2u..radius;
       segments = 16;
@@ -72,7 +72,7 @@ module burst {
       alpha = 0.8 -> 1.0 snap -> 0;
     }
     emitter sparks : voxel_burst {
-      at = 0s..(duration * 0.58);
+      time = 0s..(duration * 0.58);
       seed = seed;
       count = count;
       shape = sphere(radius * 0.25);
@@ -81,7 +81,7 @@ module burst {
       life = 0.2s..0.42s;
       gravity = -24u;
       drag = 1.5;
-      ground { y = 0u; bounce = 40%; friction = 70%; }
+      ground { at = 0u; bounce = 40%; friction = 70%; }
       size_over_life = 1.1u -> 0u;
       color_over_life = core -> mid -> edge;
       velocity_stretch = 1.5;

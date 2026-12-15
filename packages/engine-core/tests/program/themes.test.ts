@@ -97,7 +97,7 @@ model pillar {
   component Body {
     requires rig s: R; requires surface u: SC;
     bind bone root to s.root;
-    geometry { bone root { cube b { origin = (-2u, 0u, -2u); size = (4u, 8u, 4u); surface = u.body; } } }
+    geometry { bone root { cube b { at = (-2u, 0u, -2u); size = (4u, 8u, 4u); surface = u.body; } } }
   }
   use main : Body { s = R; u = surf; }
 }`,
@@ -130,8 +130,8 @@ sprite crest {
   resource accent_coat : material {
     ramp { mode = auto; base = theme.ThemePalette.accent; preset = gem; }
   }
-  rect badge { x = 16px; y = 16px; width = 96px; height = 96px; material = metal_coat; shade { form = bevel; light = top_left; contrast = 2; axis = [(16px, 16px), (112px, 112px)]; } }
-  ellipse jewel { cx = 64px; cy = 64px; rx = 24px; ry = 24px; material = accent_coat; shade { form = round; light = top_left; contrast = 2; } }
+  rect badge { at = (16px, 16px); size = (96px, 96px); material = metal_coat; shade { form = bevel; light = top_left; contrast = 2; axis = [(16px, 16px), (112px, 112px)]; } }
+  ellipse jewel { at = (64px, 64px); rx = 24px; ry = 24px; material = accent_coat; shade { form = round; light = top_left; contrast = 2; } }
 }`,
     },
     {
@@ -141,13 +141,13 @@ vfx aura {
   import "${themeSpec}" as theme;
   duration = 0.6s; fps = 30; loop = once; palette = theme.ThemeVfx;
   element ring : slash_arc {
-    at = 0.05s..0.45s; blend = additive; radius = 6u..14u; arc = -80deg..80deg; pitch = 10deg;
+    time = 0.05s..0.45s; blend = additive; radius = 6u..14u; arc = -80deg..80deg; pitch = 10deg;
     texture slash_streak { posterize = 4; bristles = 50%; seed = 9; }
     dissolve directional_wipe { frames = 8; edge_glow = core; }
     scale = 0.7 -> 1.1; alpha = 0.4 -> 1.0 -> 0.0;
   }
   element wave : ring {
-    at = 0.08s..0.52s; blend = additive; radius = 2u..12u; segments = 24; bevel = 0.4;
+    time = 0.08s..0.52s; blend = additive; radius = 2u..12u; segments = 24; bevel = 0.4;
     texture magic_circle { runes = 12; rings = 3; seed = 9; }
     scale = 0.5 -> 1.2; alpha = 0.3 -> 0.9 -> 0.0;
   }
@@ -273,13 +273,13 @@ vfx deferred_vfx {
     smoke = theme.ThemeVfx.smoke;
   }
   element ring : slash_arc {
-    at = 0.05s..0.45s; blend = additive; radius = 6u..14u; arc = -80deg..80deg; pitch = 10deg;
+    time = 0.05s..0.45s; blend = additive; radius = 6u..14u; arc = -80deg..80deg; pitch = 10deg;
     texture slash_streak { posterize = 4; bristles = 50%; seed = 9; }
     dissolve directional_wipe { frames = 8; edge_glow = core; }
     scale = 0.7 -> 1.1; alpha = 0.4 -> 1.0 -> 0.0;
   }
   element wave : ring {
-    at = 0.08s..0.52s; blend = additive; radius = 2u..12u; segments = 24; bevel = 0.4;
+    time = 0.08s..0.52s; blend = additive; radius = 2u..12u; segments = 24; bevel = 0.4;
     texture magic_circle { runes = 12; rings = 3; seed = 9; }
     scale = 0.5 -> 1.2; alpha = 0.3 -> 0.9 -> 0.0;
   }
@@ -305,13 +305,13 @@ vfx exported_palette_vfx {
   import "./palette_lib.ashfox" as lib;
   duration = 0.6s; fps = 30; loop = once; palette = lib.NeonExported;
   element ring : slash_arc {
-    at = 0.05s..0.45s; blend = additive; radius = 6u..14u; arc = -80deg..80deg; pitch = 10deg;
+    time = 0.05s..0.45s; blend = additive; radius = 6u..14u; arc = -80deg..80deg; pitch = 10deg;
     texture slash_streak { posterize = 4; bristles = 50%; seed = 9; }
     dissolve directional_wipe { frames = 8; edge_glow = core; }
     scale = 0.7 -> 1.1; alpha = 0.4 -> 1.0 -> 0.0;
   }
   element wave : ring {
-    at = 0.08s..0.52s; blend = additive; radius = 2u..12u; segments = 24; bevel = 0.4;
+    time = 0.08s..0.52s; blend = additive; radius = 2u..12u; segments = 24; bevel = 0.4;
     texture magic_circle { runes = 12; rings = 3; seed = 9; }
     scale = 0.5 -> 1.2; alpha = 0.3 -> 0.9 -> 0.0;
   }
@@ -337,14 +337,14 @@ module design_b {
 module mod_a {
   import "./design_a.ashfox" as theme;
   export element ring_a : ring {
-    at = 0.05s..0.45s; blend = additive; radius = 2u..12u; segments = 24; bevel = theme.Shape.bevel;
+    time = 0.05s..0.45s; blend = additive; radius = 2u..12u; segments = 24; bevel = theme.Shape.bevel;
     texture magic_circle { runes = 12; rings = 3; seed = 9; }
     scale = 0.5 -> 1.2; alpha = 0.3 -> 0.9 -> 0.0;
   }
   export recipe rec_a {
     duration = theme.Shape.duration; fps = 30; loop = once;
-    element arc_rec : slash_arc { at = 0.05s..0.38s; blend = additive; radius = 6u..14u; arc = -80deg..80deg; pitch = 10deg; texture slash_streak { posterize = 4; bristles = 50%; seed = 9; } dissolve directional_wipe { frames = 8; edge_glow = core; } scale = 0.7 -> 1.1; alpha = 0.4 -> 1.0 -> 0.0; }
-    element el_rec : ring { at = 0.05s..0.42s; blend = additive; radius = 2u..12u; segments = 24; bevel = theme.Shape.bevel; texture magic_circle { runes = 12; rings = 3; seed = 9; } scale = 0.5 -> 1.2; alpha = 0.3 -> 0.9 -> 0.0; }
+    element arc_rec : slash_arc { time = 0.05s..0.38s; blend = additive; radius = 6u..14u; arc = -80deg..80deg; pitch = 10deg; texture slash_streak { posterize = 4; bristles = 50%; seed = 9; } dissolve directional_wipe { frames = 8; edge_glow = core; } scale = 0.7 -> 1.1; alpha = 0.4 -> 1.0 -> 0.0; }
+    element el_rec : ring { time = 0.05s..0.42s; blend = additive; radius = 2u..12u; segments = 24; bevel = theme.Shape.bevel; texture magic_circle { runes = 12; rings = 3; seed = 9; } scale = 0.5 -> 1.2; alpha = 0.3 -> 0.9 -> 0.0; }
   }
 }`,
   },
@@ -354,13 +354,13 @@ module mod_a {
 module mod_b {
   import "./design_b.ashfox" as theme;
   export element arc_b : slash_arc {
-    at = 0.05s..0.45s; blend = additive; radius = 6u..14u; arc = -80deg..80deg; pitch = 10deg;
+    time = 0.05s..0.45s; blend = additive; radius = 6u..14u; arc = -80deg..80deg; pitch = 10deg;
     texture slash_streak { posterize = 4; bristles = 50%; seed = 9; }
     dissolve directional_wipe { frames = 8; edge_glow = core; }
     scale = 0.7 -> 1.1; alpha = 0.4 -> 1.0 -> 0.0;
   }
   export element ring_b : ring {
-    at = 0.08s..0.52s; blend = additive; radius = 2u..10u; segments = 24; bevel = theme.Shape.bevel;
+    time = 0.08s..0.52s; blend = additive; radius = 2u..10u; segments = 24; bevel = theme.Shape.bevel;
     texture magic_circle { runes = 12; rings = 3; seed = 7; }
     scale = 0.5 -> 1.1; alpha = 0.3 -> 0.9 -> 0.0;
   }
@@ -395,7 +395,7 @@ vfx rec_vfx {
   },
   {
     path: 'assets/module/mod_c.ashfox',
-    source: `ashfox 1\nmodule mod_c {\n  import "std/core/theme/test_kingdom" as theme;\n  export recipe rec_pal {\n    duration = 0.5s; fps = 30; loop = once; palette = theme.ThemeVfx;\n    element arc : slash_arc { at = 0.05s..0.38s; blend = additive; radius = 6u..14u; arc = -80deg..80deg; pitch = 10deg; texture slash_streak { posterize = 4; bristles = 50%; seed = 9; } dissolve directional_wipe { frames = 8; edge_glow = core; } scale = 0.7 -> 1.1; alpha = 0.4 -> 1.0 -> 0.0; }\n    element el_pal : ring { at = 0.05s..0.42s; blend = additive; radius = 2u..12u; segments = 24; bevel = 0.4; texture magic_circle { runes = 12; rings = 3; seed = 9; } scale = 0.5 -> 1.2; alpha = 0.3 -> 0.9 -> 0.0; }\n  }\n}`,
+    source: `ashfox 1\nmodule mod_c {\n  import "std/core/theme/test_kingdom" as theme;\n  export recipe rec_pal {\n    duration = 0.5s; fps = 30; loop = once; palette = theme.ThemeVfx;\n    element arc : slash_arc { time = 0.05s..0.38s; blend = additive; radius = 6u..14u; arc = -80deg..80deg; pitch = 10deg; texture slash_streak { posterize = 4; bristles = 50%; seed = 9; } dissolve directional_wipe { frames = 8; edge_glow = core; } scale = 0.7 -> 1.1; alpha = 0.4 -> 1.0 -> 0.0; }\n    element el_pal : ring { time = 0.05s..0.42s; blend = additive; radius = 2u..12u; segments = 24; bevel = 0.4; texture magic_circle { runes = 12; rings = 3; seed = 9; } scale = 0.5 -> 1.2; alpha = 0.3 -> 0.9 -> 0.0; }\n  }\n}`,
   },
   {
     path: 'assets/vfx/rec_pal_vfx.ashfox',

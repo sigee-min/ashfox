@@ -96,8 +96,8 @@ const defaultedHandedness = rig.replace('handedness = right;\n', '');
 assert.deepEqual(codes(defaultedHandedness), []);
 
 const badFrame = rig.replace(
-  'x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1);',
-  'x = (1, 0, 0); y = (1, 0, 0); z = (0, 0, 1);',
+  'x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1);',
+  'x_axis = (1, 0, 0); y_axis = (1, 0, 0); z_axis = (0, 0, 1);',
 );
 const badFrameResult = compileWorkspace(root, { rig: badFrame });
 assert.equal(badFrameResult.ok, false);
@@ -106,7 +106,7 @@ if (!badFrameResult.ok)
 
 const rotatedSkeleton = rig.replace(
   `bind chest { parent_origin = (0u, 20u, 0u); ${frame} }`,
-  'bind chest { parent_origin = (0u, 20u, 0u); frame { x = (0, 1, 0); y = (-1, 0, 0); z = (0, 0, 1); } }',
+  'bind chest { parent_origin = (0u, 20u, 0u); frame { x_axis = (0, 1, 0); y_axis = (-1, 0, 0); z_axis = (0, 0, 1); } }',
 );
 const rotatedHir = compileWorkspace(root, { rig: rotatedSkeleton });
 assert.equal(rotatedHir.ok, true);
@@ -123,8 +123,8 @@ if (rotatedHir.ok) {
 }
 
 const badSurface = surface.replace(
-  'chart body { layout = box; width = 16px; height = 16px; coverage = opaque; }',
-  'chart body { layout = flat; width = 16px; height = 16px; coverage = opaque; }',
+  'chart body { layout = box; size = (16px, 16px); coverage = opaque; }',
+  'chart body { layout = flat; size = (16px, 16px); coverage = opaque; }',
 );
 const badSurfaceResult = compileWorkspace(root, { surface: badSurface });
 assert.equal(badSurfaceResult.ok, false);
@@ -163,7 +163,7 @@ if (!emptyPlacementResult.ok)
 
 const escapedGeometryBody = body.replace(
   '    geometry {\n      bone root {',
-  '    geometry {\n      cube escaped { origin = (0u, 0u, 0u); size = (2u, 2u, 2u); surface = skin.body; }\n      bone root {',
+  '    geometry {\n      cube escaped { at = (0u, 0u, 0u); size = (2u, 2u, 2u); surface = skin.body; }\n      bone root {',
 );
 const escapedGeometryResult = compileWorkspace(root, { body: escapedGeometryBody });
 assert.equal(escapedGeometryResult.ok, false);
@@ -199,8 +199,8 @@ if (!duplicateEndpointResult.ok)
   );
 
 const outOfBoundsSurface = surface.replace(
-  'chart body { layout = box; origin = (0px, 0px); }',
-  'chart body { layout = box; origin = (-1px, 0px); }',
+  'chart body { layout = box; at = (0px, 0px); }',
+  'chart body { layout = box; at = (-1px, 0px); }',
 );
 const outOfBoundsResult = compileWorkspace(root, { surface: outOfBoundsSurface });
 assert.equal(outOfBoundsResult.ok, false);
@@ -210,8 +210,8 @@ if (!outOfBoundsResult.ok)
   );
 
 const fractionalOriginSurface = surface.replace(
-  'chart body { layout = box; origin = (0px, 0px); }',
-  'chart body { layout = box; origin = (0.5px, 0px); }',
+  'chart body { layout = box; at = (0px, 0px); }',
+  'chart body { layout = box; at = (0.5px, 0px); }',
 );
 const fractionalOriginResult = compileWorkspace(root, { surface: fractionalOriginSurface });
 assert.equal(fractionalOriginResult.ok, false);
@@ -225,8 +225,8 @@ if (!fractionalOriginResult.ok) {
 }
 
 const extraChartSurface = surface.replace(
-  '      chart body { layout = box; origin = (0px, 0px); }\n',
-  '      chart body { layout = box; origin = (0px, 0px); }\n      chart extra { layout = flat; origin = (16px, 0px); }\n',
+  '      chart body { layout = box; at = (0px, 0px); }\n',
+  '      chart body { layout = box; at = (0px, 0px); }\n      chart extra { layout = flat; at = (16px, 0px); }\n',
 );
 const extraChartResult = compileWorkspace(root, { surface: extraChartSurface });
 assert.equal(extraChartResult.ok, false);
@@ -234,8 +234,8 @@ if (!extraChartResult.ok)
   assert.ok(extraChartResult.diagnostics.some((entry) => entry.code === 'asset.unknown-chart'));
 
 const coverageMismatchSurface = surface.replace(
-  'chart body { layout = box; origin = (0px, 0px); }',
-  'chart body { layout = box; origin = (0px, 0px); mask { rect face { x = 0px; y = 0px; width = 1px; height = 1px; } } }',
+  'chart body { layout = box; at = (0px, 0px); }',
+  'chart body { layout = box; at = (0px, 0px); mask { rect face { at = (0px, 0px); size = (1px, 1px); } } }',
 );
 const coverageMismatchResult = compileWorkspace(root, { surface: coverageMismatchSurface });
 assert.equal(coverageMismatchResult.ok, false);

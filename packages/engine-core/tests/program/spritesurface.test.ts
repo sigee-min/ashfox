@@ -34,7 +34,7 @@ sprite orb {
   export resource ruby : material { ramp { mode = auto; base = #d9466b; preset = gem; } }
   profile = item;
   canvas = (${size}px, ${size}px);
-  circle body { cx = ${size * 0.5}px; cy = ${size * 0.5}px; radius = ${size * 0.32}px; material = ruby; shade { form = facet; model = gem; light = top_left; contrast = 3; specular = 2; } }
+  circle body { at = (${size * 0.5}px, ${size * 0.5}px); radius = ${size * 0.32}px; material = ruby; shade { form = facet; model = gem; light = top_left; contrast = 3; specular = 2; } }
   outline rim { mode = sel_out; strength = 2; inner_rim = true; }
 }`,
     `orb_${size}.ashfox`,
@@ -113,7 +113,7 @@ sprite orb {
   import "./blocks.ashfox" as blocks;
   profile = item;
   circle body {
-    cx = 64px; cy = 64px; radius = 32px; material = blocks.stone;
+    at = (64px, 64px); radius = 32px; material = blocks.stone;
     shade { form = round; light = top_left; contrast = 2; }
   }
 }`;
@@ -191,8 +191,8 @@ const countSymbolHashes = <T>(path: string, run: () => T) => {
 module shared {
   export resource leaf : material { ramp { mode = auto; base = #509448; preset = warm; } }
   export resource blade : mask {
-    width = 16px; height = 16px;
-    ellipse shape { cx = 8px; cy = 8px; rx = 5px; ry = 7px; }
+    size = (16px, 16px);
+    ellipse shape { at = (8px, 8px); rx = 5px; ry = 7px; }
   }
 }`;
   const files = new Map([[path, { path, source }]]);
@@ -376,7 +376,7 @@ sprite plate {
     ${grainDecl}
   }
   rect panel {
-    x = 8px; y = 8px; width = 48px; height = 48px;
+    at = (8px, 8px); size = (48px, 48px);
     material = trim;
     shade { form = flat; }
     ${grainDecl}
@@ -414,8 +414,22 @@ for (const doc of [implicitDoc, explicitDoc]) {
   if (fillLayer.op === 'fill') assert.equal(fillLayer.grain, DISABLED_GRAIN);
   if (shapeLayer.op === 'shape') assert.equal(shapeLayer.grain, DISABLED_GRAIN);
 }
-const implicitBuilt = compileSpriteDocument(implicitDoc, 'implicit.ashfox');
-const explicitBuilt = compileSpriteDocument(explicitDoc, 'explicit.ashfox');
+const implicitBuilt = compileSpriteDocument(
+  {
+    masks: implicitParsed.masks,
+    materials: implicitParsed.materials,
+    item: implicitParsed.item!,
+  },
+  'implicit.ashfox',
+);
+const explicitBuilt = compileSpriteDocument(
+  {
+    masks: explicitParsed.masks,
+    materials: explicitParsed.materials,
+    item: explicitParsed.item!,
+  },
+  'explicit.ashfox',
+);
 const activeBuilt = compileSpriteDocument(
   { masks: activeParsed.masks, materials: activeParsed.materials, item: activeParsed.item! },
   'active.ashfox',

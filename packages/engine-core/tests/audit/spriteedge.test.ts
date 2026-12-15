@@ -264,9 +264,9 @@ assertSilhouetteFixes(alphaBoundary(405), 'decal', [
 const belowDeduction = alphaBoundary(406);
 assert.equal(definition(belowDeduction, 'decal'), 11.53);
 assert.ok(
-  !evaluateSpriteQuality(belowDeduction, { profile: 'decal' }).topDeductions.some(
-    (d) => d.metricId === 'sprite.definition',
-  ),
+  !evaluateSpriteQuality(belowDeduction, {
+    profile: 'decal',
+  }).topDeductions.some((d) => d.metricId === 'sprite.definition'),
 );
 
 // Count actual byte visits through a non-owned canonical byte view, not wall
@@ -447,7 +447,7 @@ for (const erase of [false, true]) {
     id: `patch_${i}`,
     op: 'shape',
     material: 'ink',
-    shape: { kind: 'rect', x, y: 8, width: 6, height: 6 },
+    shape: { kind: 'rect', at: [x, 8], size: [6, 6] },
     shade: { form: 'flat' },
     grain: { mode: 'none', amount: 0, seed: 0 },
     mirror: 'none',
@@ -457,7 +457,7 @@ for (const erase of [false, true]) {
   const erasers = alphaPatches.map(({ x }, i) => ({
     id: `erase_${i}`,
     op: 'erase',
-    shape: { kind: 'rect', x: x - 2, y: 6, width: 5.5, height: 10 },
+    shape: { kind: 'rect', at: [x - 2, 6], size: [5.5, 10] },
     mirror: 'none',
   }));
   const build = compileSpriteDocument({

@@ -58,7 +58,7 @@ Studio에서는 월드의 소스 패널을 열고 기본 미리보기 또는 이
 | `camera`                            | `perspective`, `native`, `front`, `back`, `left`, `right`, `top`, `bottom` (모델·구조물)                                                       |
 | `sheet`                             | `turnaround` (`FRONT`, `3/4`, `SIDE`, `BACK`, 모델·구조물) 또는 `inspect` (스프라이트/타일 CPU 4분할, 사운드 CPU 파형·스펙트로그램·6밴드 시트) |
 | `azimuth`, `elevation`, `zoom`      | 궤도 각도(`-360..360`, `-89..89`)와 줌(`0.1..10`) (모델·구조물)                                                                                |
-| `width`, `height`                   | 정수 `16..2048` (모델·구조물·파형 기본 `640x360`)                                                                                              |
+| `size = (width, height)`                   | 정수 `16..2048` (모델·구조물·파형 기본 `640x360`)                                                                                              |
 | `look`                              | `sunlit_voxel`, `golden_hour`, `modern_daylight`, `moonlit_lantern`, `overcast_moody`                                                          |
 | `background`                        | `environment`/`transparent`/`checker`/`light`/`dark`                                                                                           |
 | `clip`, `time`                      | 클립 ID·이름과 초 (모델)                                                                                                                       |

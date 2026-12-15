@@ -20,15 +20,13 @@ module skill_slot {
   }
 
   export resource slot_frame : mask {
-    width = 96px;
-    height = 96px;
-    rect outer { x = 4px; y = 4px; width = 88px; height = 88px; chamfer = 10px; }
-    rect inner { mode = subtract; x = 14px; y = 14px; width = 68px; height = 68px; radius = 6px; }
+    size = (96px, 96px);
+    rect outer { at = (4px, 4px); size = (88px, 88px); chamfer = 10px; }
+    rect inner { mode = subtract; at = (14px, 14px); size = (68px, 68px); radius = 6px; }
   }
 
   export resource hotkey_badge : mask {
-    width = 32px;
-    height = 32px;
-    rect box { x = 2px; y = 2px; width = 28px; height = 28px; radius = 6px; }
+    size = (32px, 32px);
+    rect box { at = (2px, 2px); size = (28px, 28px); radius = 6px; }
   }
 }

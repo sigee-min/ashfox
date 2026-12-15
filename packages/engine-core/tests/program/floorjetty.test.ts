@@ -29,7 +29,7 @@ const room = (name: string, from: string, size: string) =>
   `room ${name} { from = (${from}); size = (${size}); floor = plank; wall = stone; ceiling = plank; }`;
 
 const floor = (children: string) => `floor upper {
-  y = 4b; height = 4b; jetty_w = 1b; jetty_e = 2b;
+  at = 4b; height = 4b; jetty_w = 1b; jetty_e = 2b;
   ${children}
 }`;
 
@@ -75,7 +75,7 @@ assert.throws(
 );
 
 const bare = (from: string, size: string) => `room hall { from = (${from}); size = (${size}); }`;
-const ground = (child: string) => `floor ground { y = 0b; height = 4b; ${child} }`;
+const ground = (child: string) => `floor ground { at = 0b; height = 4b; ${child} }`;
 
 const footprint: typeof import('../../src/compiler/structure/ops/octagon') = require('../../src/compiler/structure/ops/octagon');
 const classify = footprint.classifyFootprintCell;

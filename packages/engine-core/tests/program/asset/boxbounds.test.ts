@@ -14,7 +14,7 @@ for (const kind of ['cube', 'taper', 'wedge']) {
         ? 'slope = north;'
         : '';
   const source = VALID_ASSET_SOURCE.replace('cube torso {', `${kind} torso { ${extra}`);
-  const origin = 'origin = (-2u, 0u, -2u);';
+  const origin = 'at = (-2u, 0u, -2u);';
   const size = 'size = (4u, 4u, 4u);';
   const check = (original: string, replacement: string, code: string, owner = replacement) => {
     const input = source.replace(original, replacement);
@@ -32,9 +32,9 @@ for (const kind of ['cube', 'taper', 'wedge']) {
     assert.equal(location?.start.offset, input.indexOf(owner), `${kind} ${replacement}`);
   };
 
-  check(origin, 'origin = (9007199254740991u, 0u, 0u);', 'asset.value.unsafe-number', size);
-  check(origin, 'origin = (-9007199254740992u, 0u, 0u);', 'asset.value.unsafe-number');
-  check(origin, `origin = (${maxExact}u, 0u, 0u);`, 'asset.geometry-size', size);
+  check(origin, 'at = (9007199254740991u, 0u, 0u);', 'asset.value.unsafe-number', size);
+  check(origin, 'at = (-9007199254740992u, 0u, 0u);', 'asset.value.unsafe-number');
+  check(origin, `at = (${maxExact}u, 0u, 0u);`, 'asset.geometry-size', size);
   check(size, 'size = (4u, 0u, 4u);', 'asset.geometry-size');
   check(size, 'size = (4u, 2.5u, 4u);', 'asset.geometry-size');
   for (const amount of ['-2u', '-3u']) {

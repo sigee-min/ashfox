@@ -22,12 +22,12 @@ sprite allium {
     shade { form = round; light = top_left; contrast = 2; }
   }
   star umbel_outer {
-    cx = 32px; cy = 21px; outer_r = 13px; inner_r = 9.5px; points = 12; roundness = 1.5px;
+    at = (32px, 21px); outer_r = 13px; inner_r = 9.5px; points = 12; roundness = 1.5px;
     material = flora.allium_violet;
     shade { form = round; light = top_left; contrast = 2; }
   }
   circle umbel_core {
-    cx = 32px; cy = 21px; radius = 9px;
+    at = (32px, 21px); radius = 9px;
     material = flora.allium_violet;
     shade { form = round; light = top_left; contrast = 2; }
   }

@@ -30,7 +30,7 @@ module arrow_streak {
   }
 
   export element wake_ribbon : ribbon {
-    at = 0s..(duration * 0.85);
+    time = 0s..(duration * 0.85);
     blend = additive;
     points = [(0u, 0u, 0u), (0u, 0.2u, length * 0.5), (0u, 0u, length)];
     width_start = width;
@@ -44,7 +44,7 @@ module arrow_streak {
   }
 
   export emitter fletch_glints : voxel_burst {
-    at = 0s..(duration * 0.7);
+    time = 0s..(duration * 0.7);
     seed = seed;
     count = 10;
     shape = cone(6deg, 0.4u);
@@ -64,7 +64,7 @@ module arrow_streak {
     loop = once;
     palette = FletchWhite;
     element wake_ribbon : ribbon {
-      at = 0s..(duration * 0.85);
+      time = 0s..(duration * 0.85);
       blend = additive;
       points = [(0u, 0u, 0u), (0u, 0.2u, length * 0.5), (0u, 0u, length)];
       width_start = width;
@@ -77,7 +77,7 @@ module arrow_streak {
       alpha = 0.55 -> 0.8 -> 0;
     }
     emitter fletch_glints : voxel_burst {
-      at = 0s..(duration * 0.7);
+      time = 0s..(duration * 0.7);
       seed = seed;
       count = 10;
       shape = cone(6deg, 0.4u);

@@ -13,8 +13,8 @@ world floating_orchard {
     clouds { altitude = 108; coverage = 0.55; }
     valley_mist { altitude = 9; density = 0.44; }
   }
-  preview vista { camera = perspective; position = (39, 33, 40); target = (1, 12, 1); camera { fov = 58; } stage = noon; weather = clear; width = 720; height = 432; }
-  preview crossing { camera = perspective; position = (14, 19, 15); target = (3, 21, 3); camera { fov = 62; } stage = noon; weather = clear; width = 720; height = 432; }
+  preview vista { camera = perspective; at = (39, 33, 40); target = (1, 12, 1); camera { fov = 58; } stage = noon; weather = clear; size = (720, 432); }
+  preview crossing { camera = perspective; at = (14, 19, 15); target = (3, 21, 3); camera { fov = 62; } stage = noon; weather = clear; size = (720, 432); }
 
   region gardens {
     landform = island; at = (0, 0); radius = 53; elevation = 48;

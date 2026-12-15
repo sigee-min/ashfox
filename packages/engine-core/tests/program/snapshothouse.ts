@@ -13,7 +13,7 @@ const wing = `ashfox 1 module rooms { import "std/asset/furniture/tables" as tab
     door = oak_door(facing = north, half = lower, hinge = left, open = false);
   }
   export prefab wing {
-    floor g { y = 0b; height = 5b;
+    floor g { at = 0b; height = 5b;
       room hall { from = (1b, 1b); size = (14b, 14b); kind = tavern; floor = oak; wall = oak; ceiling = oak;
         interior {
           dna { arch = rustic; organic = 0; }
@@ -27,13 +27,13 @@ const wing = `ashfox 1 module rooms { import "std/asset/furniture/tables" as tab
           place lamp { asset = lights.Pendant; } story scifi_diagnostics { on = feast; }
         }
       }
-      facade hall.south { door { at = center; width = 1b; height = 2b; block = door; } }
-      facade hall.west { door { at = 2b; width = 1b; height = 2b; block = door; } }
-      facade hall.east { window { at = center; width = 2b; height = 1b; y_offset = 1b; glass = glass; } }
+      facade hall.south { door { at = center; size = (1b, 2b); block = door; } }
+      facade hall.west { door { at = 2b; size = (1b, 2b); block = door; } }
+      facade hall.east { window { at = center; size = (2b, 1b); y_offset = 1b; glass = glass; } }
     }
-    floor u { y = 5b; height = 5b;
+    floor u { at = 5b; height = 5b;
       room loft { from = (1b, 1b); size = (14b, 14b); kind = bedroom; floor = oak; wall = oak; ceiling = oak;
-        interior { dna { arch = nordic; organic = 0; } partition c { style = screen; axis = z; at = 4; from = 2; to = 13; } place bed { asset = beds.SingleBed; facing = north; against = wall; } place lamp_table { asset = side; against = wall; facing = west; } place wardrobe { asset = cupboards.Wardrobe; facing = south; against = wall; } place rug { asset = carpet; } place lamp { asset = lights.Chandelier; rotation_deg = 90; } }
+        interior { dna { arch = nordic; organic = 0; } partition c { style = screen; axis = z; at = 4; from = 2; to = 13; } place bed { asset = beds.SingleBed; facing = north; against = wall; } place lamp_table { asset = side; against = wall; facing = west; } place wardrobe { asset = cupboards.Wardrobe; facing = south; against = wall; } place rug { asset = carpet; } place lamp { asset = lights.Chandelier; rotate = 90; } }
       }
     }
     staircase { in_room = hall; style = u_turn; at = (9b, 3b); y_from = 0b; y_to = 5b; facing = east; width = 1b; stair = stair; landing = oak; headroom = 3b; }

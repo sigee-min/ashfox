@@ -180,7 +180,7 @@ const parseChartOrigin = (
   readonly origin: readonly [number, number] | null;
   readonly originSpan: SourceSpan;
 }> | null => {
-  const originEntry = entries.get('origin');
+  const originEntry = entries.get('at');
   if (originEntry === undefined) return { origin: null, originSpan: defaultSpan };
   const origin = readTexelVector(
     originEntry.value,

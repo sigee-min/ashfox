@@ -14,9 +14,9 @@ model rimmed_tray {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube base { origin = (-3u, 0u, -2u); size = (6u, 1u, 4u); surface = skin.crimson1; }
-        cube left { origin = (-3u, 1u, -2u); size = (1u, 1u, 4u); surface = skin.spruce1; }
-        cube right { origin = (2u, 1u, -2u); size = (1u, 1u, 4u); surface = skin.spruce1; }
+        cube base { at = (-3u, 0u, -2u); size = (6u, 1u, 4u); surface = skin.crimson1; }
+        cube left { at = (-3u, 1u, -2u); size = (1u, 1u, 4u); surface = skin.spruce1; }
+        cube right { at = (2u, 1u, -2u); size = (1u, 1u, 4u); surface = skin.spruce1; }
       }
     }
   }

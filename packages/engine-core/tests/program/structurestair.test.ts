@@ -42,15 +42,15 @@ const makeTwoStorySrc = (opts: {
       door = oak_door(facing = north, half = lower, hinge = left, open = false);
     }
     floor g {
-      y = 0b; height = 5b;
+      at = 0b; height = 5b;
       room hall {
         from = (1b, 1b); size = (11b, 11b); kind = living; floor = oak; wall = stone; ceiling = oak;
         ${opts.interiorBlock ?? ''}
       }
-      facade hall.south { door { at = center; width = 1b; height = 2b; block = door; } }
+      facade hall.south { door { at = center; size = (1b, 2b); block = door; } }
     }
     floor u {
-      y = 5b; height = 4b;
+      at = 5b; height = 4b;
       room loft { from = (1b, 1b); size = (${uw}b, ${ud}b); kind = bedroom; floor = oak; wall = stone; ceiling = oak; }
     }
     ${opts.stairLine}
@@ -350,7 +350,7 @@ const checkReflection = (style: string, width: number, axis: 'x' | 'z', rotate: 
       width,
       0,
       5,
-      `mirror { axis=${axis}; center=17b;
+      `mirror { axis=${axis}; at=17b;
  place Flight { at=(8b,0b,8b); rotate=${rotate}; } }`,
     ),
   ).grid;

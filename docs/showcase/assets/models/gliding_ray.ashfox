@@ -32,36 +32,36 @@ export component HeroForm{
  bind bone whip to rigging.whip;
  geometry{
   bone root{
-   cube keel{origin=(-2u,0,-5u);size=(4u,2u,12u);surface=finish.keel;}
-   cube mantle{origin=(-5u,2u,-9u);size=(10u,3u,17u);surface=finish.mantle;}
-   cube ridge{origin=(-3u,5u,-4u);size=(6u,1u,9u);surface=finish.ridge;}
-   expression_slot gaze{origin=(5u,2.5u,-9u);size=(3u,2u);placement=lateral_pair;neutral=finish.gaze; lowered = finish.lowered; half = finish.half; slit = finish.slit; shut = finish.shut;}
-   cube lobe{origin=(-4.5u,1u,-12u);size=(2u,2u,6u);surface=finish.lobe;mirror_x=other_lobe;pivot=(-3.5u,2.0u,-9.0u);rotation=(15deg,0,0);}
-   cube gill{origin=(-3u,0.5u,-4u);size=(1u,1u,4u);surface=finish.gill;mirror_x=other_gill;}
+   cube keel{at=(-2u,0,-5u);size=(4u,2u,12u);surface=finish.keel;}
+   cube mantle{at=(-5u,2u,-9u);size=(10u,3u,17u);surface=finish.mantle;}
+   cube ridge{at=(-3u,5u,-4u);size=(6u,1u,9u);surface=finish.ridge;}
+   expression_slot gaze{at=(5u,2.5u,-9u);size=(3u,2u);placement=lateral_pair;neutral=finish.gaze; lowered = finish.lowered; half = finish.half; slit = finish.slit; shut = finish.shut;}
+   cube lobe{at=(-4.5u,1u,-12u);size=(2u,2u,6u);surface=finish.lobe;mirror_x=other_lobe;pivot=(-3.5u,2.0u,-9.0u);rotate=(15deg,0,0);}
+   cube gill{at=(-3u,0.5u,-4u);size=(1u,1u,4u);surface=finish.gill;mirror_x=other_gill;}
    bone port{
-    cube port_web{origin=(-12u,2u,-5u);size=(8u,2u,12u);surface=finish.port_web;pivot=(-8u,3u,1u);rotation=(0,-9deg,-4deg);}
-    cube port_fleck{origin=(-10u,4u,-3u);size=(3u,1u,2u);surface=finish.port_fleck;pivot=(-8.5u,4.5u,-2u);rotation=(0,-9deg,0);}
-    cube port_spot{origin=(-13u,4u,2u);size=(2u,1u,2u);surface=finish.port_spot;pivot=(-12u,4.5u,3u);rotation=(0,-9deg,0);}
-    cube port_lip{origin=(-10u,2u,-6u);size=(5u,2u,2u);surface=finish.port_lip;pivot=(-7.5u,3u,-5u);rotation=(0,-9deg,8deg);}
+    cube port_web{at=(-12u,2u,-5u);size=(8u,2u,12u);surface=finish.port_web;pivot=(-8u,3u,1u);rotate=(0,-9deg,-4deg);}
+    cube port_fleck{at=(-10u,4u,-3u);size=(3u,1u,2u);surface=finish.port_fleck;pivot=(-8.5u,4.5u,-2u);rotate=(0,-9deg,0);}
+    cube port_spot{at=(-13u,4u,2u);size=(2u,1u,2u);surface=finish.port_spot;pivot=(-12u,4.5u,3u);rotate=(0,-9deg,0);}
+    cube port_lip{at=(-10u,2u,-6u);size=(5u,2u,2u);surface=finish.port_lip;pivot=(-7.5u,3u,-5u);rotate=(0,-9deg,8deg);}
     bone port_tip{
-     cube port_blade{origin=(-18u,2u,-2u);size=(7u,2u,9u);surface=finish.port_blade;pivot=(-14.5u,3u,2.5u);rotation=(0,-16deg,-10deg);}
-     cube port_tip{origin=(-22u,2u,1u);size=(5u,1u,7u);surface=finish.port_tip;pivot=(-19.5u,2.5u,4.5u);rotation=(0,-16deg,-18deg);}
+     cube port_blade{at=(-18u,2u,-2u);size=(7u,2u,9u);surface=finish.port_blade;pivot=(-14.5u,3u,2.5u);rotate=(0,-16deg,-10deg);}
+     cube port_tip{at=(-22u,2u,1u);size=(5u,1u,7u);surface=finish.port_tip;pivot=(-19.5u,2.5u,4.5u);rotate=(0,-16deg,-18deg);}
     }
    }
    bone starboard{
-    cube starboard_web{origin=(4u,2u,-5u);size=(8u,2u,12u);surface=finish.starboard_web;pivot=(8u,3u,1u);rotation=(0,9deg,4deg);}
-    cube starboard_fleck{origin=(7u,4u,-3u);size=(3u,1u,2u);surface=finish.starboard_fleck;pivot=(8.5u,4.5u,-2u);rotation=(0,9deg,0);}
-    cube starboard_spot{origin=(11u,4u,2u);size=(2u,1u,2u);surface=finish.starboard_spot;pivot=(12u,4.5u,3u);rotation=(0,9deg,0);}
-    cube starboard_lip{origin=(5u,2u,-6u);size=(5u,2u,2u);surface=finish.starboard_lip;pivot=(7.5u,3u,-5u);rotation=(0,9deg,-8deg);}
+    cube starboard_web{at=(4u,2u,-5u);size=(8u,2u,12u);surface=finish.starboard_web;pivot=(8u,3u,1u);rotate=(0,9deg,4deg);}
+    cube starboard_fleck{at=(7u,4u,-3u);size=(3u,1u,2u);surface=finish.starboard_fleck;pivot=(8.5u,4.5u,-2u);rotate=(0,9deg,0);}
+    cube starboard_spot{at=(11u,4u,2u);size=(2u,1u,2u);surface=finish.starboard_spot;pivot=(12u,4.5u,3u);rotate=(0,9deg,0);}
+    cube starboard_lip{at=(5u,2u,-6u);size=(5u,2u,2u);surface=finish.starboard_lip;pivot=(7.5u,3u,-5u);rotate=(0,9deg,-8deg);}
     bone starboard_tip{
-     cube starboard_blade{origin=(11u,2u,-2u);size=(7u,2u,9u);surface=finish.starboard_blade;pivot=(14.5u,3u,2.5u);rotation=(0,16deg,10deg);}
-     cube starboard_tip{origin=(17u,2u,1u);size=(5u,1u,7u);surface=finish.starboard_tip;pivot=(19.5u,2.5u,4.5u);rotation=(0,16deg,18deg);}
+     cube starboard_blade{at=(11u,2u,-2u);size=(7u,2u,9u);surface=finish.starboard_blade;pivot=(14.5u,3u,2.5u);rotate=(0,16deg,10deg);}
+     cube starboard_tip{at=(17u,2u,1u);size=(5u,1u,7u);surface=finish.starboard_tip;pivot=(19.5u,2.5u,4.5u);rotate=(0,16deg,18deg);}
     }
    }
    bone tail{
-    cube tail{origin=(-1u,2u,7u);size=(2u,2u,9u);surface=finish.tail;pivot=(0.0u,3.0u,11.5u);rotation=(-9deg,0,0);}
+    cube tail{at=(-1u,2u,7u);size=(2u,2u,9u);surface=finish.tail;pivot=(0.0u,3.0u,11.5u);rotate=(-9deg,0,0);}
     bone whip{
-     cube tip{origin=(-0.5u,2.5u,15u);size=(1u,1u,11u);surface=finish.tip;pivot=(0.0u,3.0u,20.5u);rotation=(10deg,0,0);}
+     cube tip{at=(-0.5u,2.5u,15u);size=(1u,1u,11u);surface=finish.tip;pivot=(0.0u,3.0u,20.5u);rotate=(10deg,0,0);}
     }
    }
   }

@@ -429,7 +429,7 @@ const testSourcePlacementDiagnostics = (): void => {
       palette { oak = oak_planks; }
       export prefab wing {
         floor g {
-          y = 0b; height = 5b;
+          at = 0b; height = 5b;
           room hall {
             from = (1b, 1b); size = (4b, 4b); kind = hall; floor = oak; wall = oak; ceiling = oak;
             interior { ${props} }

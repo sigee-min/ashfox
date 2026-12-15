@@ -23,7 +23,7 @@ structure hall {
   size = (9b, 6b, 9b);
   palette { oak = oak_planks; }
   floor ground {
-    y = 0b; height = 4b;
+    at = 0b; height = 4b;
     room main {
       from = (1b, 1b); size = (7b, 7b); kind = living;
       floor = oak; wall = oak; ceiling = oak;

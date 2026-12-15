@@ -13,25 +13,25 @@
 | `loop` | `once` 또는 `loop` |
 | `palette` | 팔레트 참조(`pal.Name`) 또는 인라인 `palette { core = #...; mid = #...; edge = #...; smoke = #...; }` |
 | `import` | 공유 팔레트 모듈(`import "../module/palettes.ashfox" as pal;`) |
-| `preview` | 이름 있는 캡처 뷰(`time`, `sheet = flipbook`, `background = dark | studio | transparent`, `width`, `height`) |
+| `preview` | 이름 있는 캡처 뷰(`time`, `sheet = flipbook`, `background = dark | studio | transparent`, `size = (width, height)`) |
 | `element <id> : <primitive>` | 절차적 지오메트리 요소(`slash_arc`, `ribbon`, `ring`, `beam`, `dome`) |
 | `emitter <id> : voxel_burst` | 결정적 입자 시뮬레이션 방출기 |
 
 ## 지오메트리 요소 (`element <id> : <primitive>`)
 
-`element` 공통 속성: `at = <start>..<end>;`, `blend = additive | blend | premul;`, `texture <kind> { ... }`, `dissolve <mode> { ... }`, `position`, `rotation`, `spin`, `scale`, `alpha`, `color = core | mid | edge | smoke;`.
+`element` 공통 속성: `time = <start>..<end>;`, `blend = additive | blend | premul;`, `texture <kind> { ... }`, `dissolve <mode> { ... }`, `at`, `rotate`, `spin`, `scale`, `alpha`, `color = core | mid | edge | smoke;`.
 
 - **프리미티브**:
   - `: slash_arc` — `radius = inner..outer;`, `arc = startDeg..endDeg;`, `pitch`, `segments`, `tip_taper`, `crossed`
   - `: ribbon` — `points = [(x, y, z), ...];`, `width_start`, `width_end`, `profile = crossed | tube;`
   - `: ring` — `radius = inner..outer;`, `segments`, `bevel`, `ripple_amp`, `ripple_freq`
-  - `: beam` — `start = (x, y, z);`, `end = (x, y, z);`, `width`, `style = column | lightning;`, `jagged`, `forks`, `fork_depth`, `seed`
+  - `: beam` — `from = (x, y, z);`, `to = (x, y, z);`, `width`, `style = column | lightning;`, `jagged`, `forks`, `fork_depth`, `seed`
   - `: dome` — `shape = hemisphere | sphere | cone | torus;`, `radius`, `inner_radius`, `height`, `subdiv = 1 | 2;`
-- **절차적 텍스처 (`texture <kind>`)**: `slash_streak`, `radial_flare`, `starburst`, `ring_wave`, `magic_circle`, `stylized_smoke` (`width`, `height`, `posterize`, `bristles`, `spikes`, `runes`, `rings`, `curl_scale`, `tint`, `seed`).
+- **절차적 텍스처 (`texture <kind>`)**: `slash_streak`, `radial_flare`, `starburst`, `ring_wave`, `magic_circle`, `stylized_smoke` (`size = (width, height)`, `posterize`, `bristles`, `spikes`, `runes`, `rings`, `curl_scale`, `tint`, `seed`).
 - **디졸브 스트립 (`dissolve <mode>`)**: `voronoi`, `simplex`, `directional_wipe`, `radial_noise` (`frames`, `edge_width`, `edge_glow = core | mid | edge | smoke;`, `direction`, `seed`).
 
 ## 입자 방출기 (`emitter <id> : voxel_burst`)
 
-`emitter` 내부(`at`은 방출 구간: `count`개 중 `i`번째 파티클은 `start..end`를 균등 분할한 `i`번째 구간에서 시드 지터로 태어나 구간 전체에 걸쳐 연속 방출되며, `start..start`는 단일 버스트. 구간은 `0..duration` 안에 있어야 하며 벗어나면 빌드가 거부. 각 파티클은 작성한 `life`를 그대로 살고 `size_over_life`/`color_over_life`도 그 수명을 따름: `loop = once`에서는 클립 끝을 넘는 수명이 끝에서 잘리고, `loop = loop`에서는 넘친 부분이 `t = 0`으로 이어져 이음매가 끊이지 않음(반복 이미터의 최대 `life`는 `duration` 이하). `size_over_life`는 선형 스케일 트랙으로 `.glb`에 그대로 보존): `at = <start>..<end>;`, `seed`, `count`, `shape` (`point`, `cone(angle, radius)`, `sphere(radius)`, `ring(radius[, inner])`, `box(x, y, z)`, `arc(sweep, radius)`; 각도는 `deg`, 길이는 `u`를 쓰며 생략한 인수는 이름만 쓴 형태와 같은 기본값을 씁니다), `particle = voxel_cube | shard | puff | cross_card;`, `speed = min..max;`, `life = min..max;`, `gravity`, `drag`, `turbulence = curl(freq, amp);`, `vortex { axis; center; strength; radial_pull; }`, `ground { y; bounce; friction; }`, `size_over_life`, `color_over_life`, `velocity_stretch`, `spin_speed`, `blend = additive | blend | premul;`.
+`emitter` 내부(`time`은 방출 구간: `count`개 중 `i`번째 파티클은 `start..end`를 균등 분할한 `i`번째 구간에서 시드 지터로 태어나 구간 전체에 걸쳐 연속 방출되며, `start..start`는 단일 버스트. 구간은 `0..duration` 안에 있어야 하며 벗어나면 빌드가 거부. 각 파티클은 작성한 `life`를 그대로 살고 `size_over_life`/`color_over_life`도 그 수명을 따름: `loop = once`에서는 클립 끝을 넘는 수명이 끝에서 잘리고, `loop = loop`에서는 넘친 부분이 `t = 0`으로 이어져 이음매가 끊이지 않음(반복 이미터의 최대 `life`는 `duration` 이하). `size_over_life`는 선형 스케일 트랙으로 `.glb`에 그대로 보존): `time = <start>..<end>;`, `seed`, `count`, `shape` (`point`, `cone(angle, radius)`, `sphere(radius)`, `ring(radius[, inner])`, `box(x, y, z)`, `arc(sweep, radius)`; 각도는 `deg`, 길이는 `u`를 쓰며 생략한 인수는 이름만 쓴 형태와 같은 기본값을 씁니다), `particle = voxel_cube | shard | puff | cross_card;`, `speed = min..max;`, `life = min..max;`, `gravity`, `drag`, `turbulence = curl(freq, amp);`, `vortex { axis; at; strength; radial_pull; }`, `ground { at; bounce; friction; }`, `size_over_life`, `color_over_life`, `velocity_stretch`, `spin_speed`, `blend = additive | blend | premul;`.
 
 작성 워크플로·플립북 캡처·전달 규칙은 [스타일라이즈드 VFX 제작과 검토](../guides/vfx.md)를 참고하세요.

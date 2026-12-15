@@ -27,20 +27,17 @@ module speech_bubble {
   }
 
   export resource bubble_body : mask {
-    width = 96px;
-    height = 72px;
-    rect body { x = 4px; y = 4px; width = 88px; height = 64px; radius = 16px; }
+    size = (96px, 72px);
+    rect body { at = (4px, 4px); size = (88px, 64px); radius = 16px; }
   }
 
   export resource pointer_tail : mask {
-    width = 32px;
-    height = 32px;
+    size = (32px, 32px);
     polygon tail { points = [(6px, 2px), (26px, 2px), (4px, 28px)]; radius = 2px; }
   }
 
   export resource emote_heart : mask {
-    width = 32px;
-    height = 32px;
-    badge heart { variant = badges.speech_heart.variant; cx = badges.speech_heart.cx; cy = badges.speech_heart.cy; rx = badges.speech_heart.rx; ry = badges.speech_heart.ry; }
+    size = (32px, 32px);
+    badge heart { variant = badges.speech_heart.variant; at = (badges.speech_heart.cx, badges.speech_heart.cy); rx = badges.speech_heart.rx; ry = badges.speech_heart.ry; }
   }
 }

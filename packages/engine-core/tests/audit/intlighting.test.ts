@@ -40,7 +40,7 @@ model fixture {
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cube body { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.body; }
+        cube body { at = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.body; }
       }
     }
   }
@@ -96,7 +96,7 @@ const compileRoom = (
     import "./fixture.ashfox" as ${alias};
     size = (${width}b, 7b, 7b); origin_y = ${origin}b;
     palette { stone = stone_bricks; prop = asset(${alias}, ${fallback}); }
-    floor f { y = ${origin}b; height = 4b;
+    floor f { at = ${origin}b; height = 4b;
       room r { from = (1b, 1b); size = (21b, 5b); kind = living;
         floor = stone; ceiling = stone; wall = stone; }
     }
@@ -219,7 +219,7 @@ const testInteriorAndBlockLights = (): void => {
     size = (9b, 6b, 9b);
     palette { oak = oak_planks; torch = torch; }
     floor ground {
-      y = 0b; height = 4b;
+      at = 0b; height = 4b;
       room main {
         from = (1b, 1b); size = (7b, 7b); kind = living;
         floor = oak; wall = oak; ceiling = oak;

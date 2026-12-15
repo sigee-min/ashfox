@@ -15,11 +15,11 @@ model chapel_pew {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube bench { origin = (-20u, 6u, -6u); size = (40u, 2u, 10u); surface = skin.oak1; }
-        cube back { origin = (-20u, 6u, 4u); size = (40u, 11u, 2u); surface = skin.spruce1; }
-        cube crest { origin = (-20u, 17u, 3u); size = (40u, 1u, 4u); surface = skin.oak2; }
-        cube west { origin = (-18u, 0u, -5u); size = (2u, 6u, 11u); surface = skin.spruce2; }
-        cube east { origin = (16u, 0u, -5u); size = (2u, 6u, 11u); surface = skin.spruce2; }
+        cube bench { at = (-20u, 6u, -6u); size = (40u, 2u, 10u); surface = skin.oak1; }
+        cube back { at = (-20u, 6u, 4u); size = (40u, 11u, 2u); surface = skin.spruce1; }
+        cube crest { at = (-20u, 17u, 3u); size = (40u, 1u, 4u); surface = skin.oak2; }
+        cube west { at = (-18u, 0u, -5u); size = (2u, 6u, 11u); surface = skin.spruce2; }
+        cube east { at = (16u, 0u, -5u); size = (2u, 6u, 11u); surface = skin.spruce2; }
       }
     }
   }

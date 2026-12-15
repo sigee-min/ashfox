@@ -124,7 +124,7 @@ const testExteriorEnvelopeGate = (): void => {
 };
 
 const testWallThicknessAwareAlcoves = (): void => {
-  const thinSrc = `ashfox 1 structure thin_niche { size = (15b, 10b, 15b); palette { oak = oak_planks; door = oak_door(facing = north, half = lower, hinge = left, open = false); } floor f { y = 0b; height = 7b; room r { from = (2b, 2b); size = (11b, 11b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { dna { arch = rustic; } alcove hearth { kind = fireplace; wall = north; at = 2; width = 3; height = 3; } alcove shrine { kind = display; wall = east; at = 2; width = 3; height = 3; } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
+  const thinSrc = `ashfox 1 structure thin_niche { size = (15b, 10b, 15b); palette { oak = oak_planks; door = oak_door(facing = north, half = lower, hinge = left, open = false); } floor f { at = 0b; height = 7b; room r { from = (2b, 2b); size = (11b, 11b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { dna { arch = rustic; } alcove hearth { kind = fireplace; wall = north; at = 2; size = (3, 3); } alcove shrine { kind = display; wall = east; at = 2; size = (3, 3); } } } facade r.south { door { at = center; size = (1b, 2b); block = door; } } } }`;
   const thin = compileStructureUnits(
     testStructureCatalog,
     'thin.ashfox',
@@ -138,7 +138,7 @@ const testWallThicknessAwareAlcoves = (): void => {
   );
   const eastBoxes = thin.grid.interiors![0]!.ir.boxes.filter((b) => b.id.startsWith('alc_shrine_'));
   assert.ok(eastBoxes.length >= 3 && eastBoxes.every((b) => b.to_16[0] <= 12 * 16));
-  const thickSrc = `ashfox 1 structure thick_alc { size = (15b, 10b, 15b); palette { oak = oak_planks; door = oak_door(facing = north, half = lower, hinge = left, open = false); } box { from = (2b, 0b, 1b); to = (12b, 7b, 1b); block = oak; } floor f { y = 0b; height = 7b; room r { from = (2b, 2b); size = (11b, 11b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { dna { arch = rustic; } alcove hearth { kind = fireplace; wall = north; at = 3; width = 3; height = 3; } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
+  const thickSrc = `ashfox 1 structure thick_alc { size = (15b, 10b, 15b); palette { oak = oak_planks; door = oak_door(facing = north, half = lower, hinge = left, open = false); } box { from = (2b, 0b, 1b); to = (12b, 7b, 1b); block = oak; } floor f { at = 0b; height = 7b; room r { from = (2b, 2b); size = (11b, 11b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { dna { arch = rustic; } alcove hearth { kind = fireplace; wall = north; at = 3; size = (3, 3); } } } facade r.south { door { at = center; size = (1b, 2b); block = door; } } } }`;
   const thick = compileStructureUnits(
     testStructureCatalog,
     'ta.ashfox',
@@ -159,7 +159,7 @@ const testWallThicknessAwareAlcoves = (): void => {
     ),
     false,
   );
-  const octSrc = `ashfox 1 structure oct_env { size = (11b, 8b, 11b); palette { stone = stone_bricks; oak = oak_planks; roof = spruce_stairs; ridge = spruce_slab(type = bottom); door = oak_door(facing = north, half = lower, hinge = left, open = false); } floor f { y = 0b; height = 5b; room tower { from = (1b, 1b); size = (9b, 9b); shape = octagon; kind = tower; plinth = stone; floor = oak; wall = stone; ceiling = oak; } facade tower.south { door { at = center; width = 1b; height = 2b; block = door; } } } roof { on = tower; style = hip; pitch = steep; stair = roof; ridge = ridge; } }`;
+  const octSrc = `ashfox 1 structure oct_env { size = (11b, 8b, 11b); palette { stone = stone_bricks; oak = oak_planks; roof = spruce_stairs; ridge = spruce_slab(type = bottom); door = oak_door(facing = north, half = lower, hinge = left, open = false); } floor f { at = 0b; height = 5b; room tower { from = (1b, 1b); size = (9b, 9b); shape = octagon; kind = tower; plinth = stone; floor = oak; wall = stone; ceiling = oak; } facade tower.south { door { at = center; size = (1b, 2b); block = door; } } } roof { on = tower; style = hip; pitch = steep; stair = roof; ridge = ridge; } }`;
   const oct = compileStructureUnits(
     testStructureCatalog,
     'oct.ashfox',
@@ -185,9 +185,9 @@ const compileFootprint = (
   const source = `ashfox 1 structure rooms {
     size = (${width + 5}b, 8b, ${depth + 6}b); origin_y = -1b;
     palette { stone = stone_bricks; ${door ? 'door = oak_door(facing = north, half = lower, hinge = left, open = false);' : ''} }
-    floor f { y = 0b; height = 5b;
+    floor f { at = 0b; height = 5b;
       room r { from = (2b, 3b); size = (${width}b, ${depth}b); shape = ${shape}; kind = ${kind}; floor = stone; wall = stone; ceiling = stone; }
-      ${door ? 'facade r.south { door { at = center; width = 1b; height = 2b; block = door; } }' : ''}
+      ${door ? 'facade r.south { door { at = center; size = (1b, 2b); block = door; } }' : ''}
     }
     ${afterFloor}
   }`;

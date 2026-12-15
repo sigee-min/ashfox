@@ -35,7 +35,7 @@ const source = (body: string) => `ashfox 1 structure dining {
  import "std/asset/furniture/tables" as tables;
  import "std/asset/furniture/seating" as seats;
  size=(16b,7b,16b); palette {oak=oak_planks;}
- floor f {y=0b;height=5b;room r {from=(1b,1b);size=(14b,14b);floor=oak;wall=oak;ceiling=oak;
+ floor f {at=0b;height=5b;room r {from=(1b,1b);size=(14b,14b);floor=oak;wall=oak;ceiling=oak;
  interior { ${body} }
  } }
 }`;

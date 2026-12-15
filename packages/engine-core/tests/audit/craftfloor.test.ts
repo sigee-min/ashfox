@@ -189,8 +189,8 @@ module coat {
         dark = (#242830, #404854, #606a78);
         eye = #228899;
       }
-      stamp crest { size = (2px, 2px); rect gold { x = 0px; y = 0px; width = 2px; height = 2px; fill = gold; } }
-      stamp eye_s { size = (4px, 3px); rect eye { x = 1px; y = 0px; width = 2px; height = 3px; fill = eye; } dot eye_2 { at = (0px, 1px); mirror = x; fill = eye; } }
+      stamp crest { size = (2px, 2px); rect gold { at = (0px, 0px); size = (2px, 2px); fill = gold; } }
+      stamp eye_s { size = (4px, 3px); rect eye { at = (1px, 0px); size = (2px, 3px); fill = eye; } dot eye_2 { at = (0px, 1px); mirror = x; fill = eye; } }
       chart coat { layout = box; fill = gold; roughness = 0.72; grain = soft; pattern gradient { to = dark; axis = y; space = local; soft = 0.2; } pattern ao { strength = 0.4; radius = 0.8u; } }
       chart skull { layout = box; fill = gold; roughness = 0.72; grain = soft; pattern ao { strength = 0.35; radius = 0.6u; } }
       chart chest { layout = box; fill = ivory; roughness = 0.78; metallic = 0.0; grain = soft; pattern border { paint = gold; width = 1px; edges = bottom; } pattern ao { strength = 0.35; radius = 0.7u; } face north { stamp crest { at = (2px, 2px); protect = true; } } }
@@ -214,13 +214,13 @@ const headGeometry = (o: GriffinOptions): string => {
   const slotDecl = o.frontCrossEyes
     ? `expression_slot face {
          placement = front;
-         origin = (2u, 19u, -10.05u); size = (4u, 3u); u_axis = (-1u, 0u, 0u); v_axis = (0u, 1u, 0u);
+         at = (2u, 19u, -10.05u); size = (4u, 3u); u_axis = (-1u, 0u, 0u); v_axis = (0u, 1u, 0u);
          neutral = skin.eye_n; blink = skin.eye_b;
        }`
     : o.foreheadEyes
       ? `expression_slot face {
            placement = lateral_pair;
-           origin = (-4u, 21.8u, -8.5u); size = (4u, 2u);
+           at = (-4u, 21.8u, -8.5u); size = (4u, 2u);
            neutral = skin.eye_n; blink = skin.eye_b;
          }`
       : `expression_slot face {
@@ -229,7 +229,7 @@ const headGeometry = (o: GriffinOptions): string => {
            neutral = skin.eye_n; blink = skin.eye_b;
          }`;
   return `bone head {
-            cube skull { origin = (-4u, 16u, -10u); size = (8u, 7u, 7u); ${o.stripLayers ? '' : 'pivot = (0u, 19u, -6u); rotation = (4deg, 0deg, 0deg);'} surface = skin.skull; }
+            cube skull { at = (-4u, 16u, -10u); size = (8u, 7u, 7u); ${o.stripLayers ? '' : 'pivot = (0u, 19u, -6u); rotate = (4deg, 0deg, 0deg);'} surface = skin.skull; }
             ${slotDecl}
             ${o.extraHead ?? ''}
           }`;
@@ -240,22 +240,22 @@ const wingGeometry = (o: GriffinOptions): string => {
   const wingZRight = o.flatWings ? '0deg' : '-28deg';
   const wingPlumes = o.stripLayers
     ? ''
-    : `plane plume_l { origin = (-16u, 16u, 0u); size = (8u, 4u); u_axis = (1u, 0u, 0u); v_axis = (0u, 1u, 0u); surface = skin.feather_p; }`;
+    : `plane plume_l { at = (-16u, 16u, 0u); size = (8u, 4u); u_axis = (1u, 0u, 0u); v_axis = (0u, 1u, 0u); surface = skin.feather_p; }`;
   const rightWingPlumes = o.stripLayers
     ? ''
-    : `plane plume_r { origin = (8u, 16u, 0u); size = (8u, 4u); u_axis = (1u, 0u, 0u); v_axis = (0u, 1u, 0u); surface = skin.feather_p; }`;
+    : `plane plume_r { at = (8u, 16u, 0u); size = (8u, 4u); u_axis = (1u, 0u, 0u); v_axis = (0u, 1u, 0u); surface = skin.feather_p; }`;
   return `bone left_wing {
-            cube wing_in_l { origin = (-11u, 15u, -3u); size = (7u, 3u, 5u); pivot = (-4u, 16u, -1u); rotation = (0deg, 0deg, ${wingZ}); surface = skin.wing; }
+            cube wing_in_l { at = (-11u, 15u, -3u); size = (7u, 3u, 5u); pivot = (-4u, 16u, -1u); rotate = (0deg, 0deg, ${wingZ}); surface = skin.wing; }
             ${o.extraWing ?? ''}
             bone left_wing_tip {
-              cube wing_out_l { origin = (-19u, 16u, -2u); size = (8u, 2u, 4u); pivot = (-11u, 17u, 0u); rotation = (0deg, 0deg, ${wingZ}); surface = skin.wing_tip; }
+              cube wing_out_l { at = (-19u, 16u, -2u); size = (8u, 2u, 4u); pivot = (-11u, 17u, 0u); rotate = (0deg, 0deg, ${wingZ}); surface = skin.wing_tip; }
               ${wingPlumes}
             }
           }
           bone right_wing {
-            cube wing_in_r { origin = (4u, 15u, -3u); size = (7u, 3u, 5u); pivot = (4u, 16u, -1u); rotation = (0deg, 0deg, ${wingZRight}); surface = skin.wing; }
+            cube wing_in_r { at = (4u, 15u, -3u); size = (7u, 3u, 5u); pivot = (4u, 16u, -1u); rotate = (0deg, 0deg, ${wingZRight}); surface = skin.wing; }
             bone right_wing_tip {
-              cube wing_out_r { origin = (11u, 16u, -2u); size = (8u, 2u, 4u); pivot = (11u, 17u, 0u); rotation = (0deg, 0deg, ${wingZRight}); surface = skin.wing_tip; }
+              cube wing_out_r { at = (11u, 16u, -2u); size = (8u, 2u, 4u); pivot = (11u, 17u, 0u); rotate = (0deg, 0deg, ${wingZRight}); surface = skin.wing_tip; }
               ${rightWingPlumes}
             }
           }`;
@@ -265,12 +265,12 @@ const hindGeometry = (o: GriffinOptions): string =>
   o.omitHindLegs
     ? ''
     : `bone hindleg_l {
-         cube thigh_l { origin = (-4u, 4u, 2u); size = (3u, 5u, 4u); surface = skin.thigh; }
-         cube paw_bl { origin = (-4u, 0u, 1u); size = (3u, 4u, 3u); surface = skin.claw_b; }
+         cube thigh_l { at = (-4u, 4u, 2u); size = (3u, 5u, 4u); surface = skin.thigh; }
+         cube paw_bl { at = (-4u, 0u, 1u); size = (3u, 4u, 3u); surface = skin.claw_b; }
        }
        bone hindleg_r {
-         cube thigh_r { origin = (1u, 4u, 2u); size = (3u, 5u, 4u); surface = skin.thigh; }
-         cube paw_br { origin = (1u, 0u, 1u); size = (3u, 4u, 3u); surface = skin.claw_b; }
+         cube thigh_r { at = (1u, 4u, 2u); size = (3u, 5u, 4u); surface = skin.thigh; }
+         cube paw_br { at = (1u, 0u, 1u); size = (3u, 4u, 3u); surface = skin.claw_b; }
        }`;
 
 const shapeSource = (o: GriffinOptions): string => {
@@ -299,28 +299,28 @@ module shape {
     geometry {
       bone root {
         bone torso {
-          cube haunch { origin = (-4.5u, 8u, 0u); size = (9u, 7u, 8u); surface = skin.coat; }
-          cube chest { origin = (-5u, 8u, -7u); size = (10u, 9u, 7u); ${o.stripLayers ? '' : 'pivot = (0u, 12u, -3u); rotation = (6deg, 0deg, 0deg);'} surface = skin.chest; }
+          cube haunch { at = (-4.5u, 8u, 0u); size = (9u, 7u, 8u); surface = skin.coat; }
+          cube chest { at = (-5u, 8u, -7u); size = (10u, 9u, 7u); ${o.stripLayers ? '' : 'pivot = (0u, 12u, -3u); rotate = (6deg, 0deg, 0deg);'} surface = skin.chest; }
           ${o.extraTorso ?? ''}
           ${headGeometry(o)}
           ${wingGeometry(o)}
           bone foreleg_l {
             ${
               o.extraLeg ??
-              `cube leg_fl { origin = (-4u, 4u, -6u); size = (3u, 5u, 3u); surface = skin.leg; }
-            cube paw_fl { origin = (-4u, 0u, -7u); size = (3u, 4u, 4u); surface = skin.claw; }`
+              `cube leg_fl { at = (-4u, 4u, -6u); size = (3u, 5u, 3u); surface = skin.leg; }
+            cube paw_fl { at = (-4u, 0u, -7u); size = (3u, 4u, 4u); surface = skin.claw; }`
             }
           }
           bone foreleg_r {
-            cube leg_fr { origin = (1u, 4u, -6u); size = (3u, 5u, 3u); surface = skin.leg; }
-            cube paw_fr { origin = (1u, 0u, -7u); size = (3u, 4u, 4u); surface = skin.claw; }
+            cube leg_fr { at = (1u, 4u, -6u); size = (3u, 5u, 3u); surface = skin.leg; }
+            cube paw_fr { at = (1u, 0u, -7u); size = (3u, 4u, 4u); surface = skin.claw; }
           }
           ${hindGeometry(o)}
           bone tail {
             ${
               o.extraTail ??
-              `cube tail_a { origin = (-1.5u, 9.5u, 8u); size = (3u, 3u, 6u); ${o.stripLayers ? '' : 'pivot = (0u, 11u, 8u); rotation = (-12deg, 0deg, 0deg);'} surface = skin.tail_a; }
-            taper tail_b { origin = (-1.5u, 10u, 14u); size = (3u, 3u, 4u); top_scale = (0.35, 0.35); axis = z; surface = skin.tail_b; }`
+              `cube tail_a { at = (-1.5u, 9.5u, 8u); size = (3u, 3u, 6u); ${o.stripLayers ? '' : 'pivot = (0u, 11u, 8u); rotate = (-12deg, 0deg, 0deg);'} surface = skin.tail_a; }
+            taper tail_b { at = (-1.5u, 10u, 14u); size = (3u, 3u, 4u); top_scale = (0.35, 0.35); axis = z; surface = skin.tail_b; }`
             }
           }
         }
@@ -369,7 +369,7 @@ assert.ok(hero.score >= 85, `expected high-craft hero >= 85, got ${hero.score}`)
 // 2. Allowed wedge on weapon/pauldron/horn/fin still passes cleanly!
 const heroWithArmorWedge = compileAndAudit(
   highCraftGriffinSource({
-    extraWing: `wedge pauldron_l { origin = (-5u, 17u, -2u); size = (3u, 3u, 4u); slope = west; surface = skin.aux; }`,
+    extraWing: `wedge pauldron_l { at = (-5u, 17u, -2u); size = (3u, 3u, 4u); slope = west; surface = skin.aux; }`,
   }),
 ).report;
 assert.equal(heroWithArmorWedge.passed, true, JSON.stringify(failedGateIds(heroWithArmorWedge)));
@@ -377,7 +377,7 @@ assert.equal(heroWithArmorWedge.passed, true, JSON.stringify(failedGateIds(heroW
 // 3. Forbidden large wedge on chest/breast/muzzle/snout/boot fails craft.primitiveAppropriateness!
 const wedgeChest = compileAndAudit(
   highCraftGriffinSource({
-    extraTorso: `wedge breast { origin = (-4u, 9.5u, -10.5u); size = (8u, 7u, 4u); slope = north; surface = skin.aux; }`,
+    extraTorso: `wedge breast { at = (-4u, 9.5u, -10.5u); size = (8u, 7u, 4u); slope = north; surface = skin.aux; }`,
   }),
 ).report;
 assert.equal(wedgeChest.passed, false);
@@ -385,7 +385,7 @@ assert.equal(hasCraftFailure(wedgeChest, 'craft.primitiveAppropriateness'), true
 
 const wedgeSnout = compileAndAudit(
   highCraftGriffinSource({
-    extraHead: `wedge muzzle { origin = (-2u, 16.5u, -14u); size = (4u, 3u, 4u); slope = north; surface = skin.aux; }`,
+    extraHead: `wedge muzzle { at = (-2u, 16.5u, -14u); size = (4u, 3u, 4u); slope = north; surface = skin.aux; }`,
   }),
 ).report;
 assert.equal(wedgeSnout.passed, false);
@@ -394,7 +394,7 @@ assert.equal(hasCraftFailure(wedgeSnout, 'craft.primitiveAppropriateness'), true
 // 4. Bare single cylinder on furry/feathered tail fails craft.primitiveAppropriateness!
 const cylTail = compileAndAudit(
   highCraftGriffinSource({
-    extraTail: `cylinder tail_stick { origin = (0u, 10u, 8u); radius = 2u; radius_top = 2u; height = 7u; sides = 8; axis = z; surface = skin.aux; }`,
+    extraTail: `cylinder tail_stick { at = (0u, 10u, 8u); radius = 2u; radius_top = 2u; height = 7u; sides = 8; axis = z; surface = skin.aux; }`,
   }),
 ).report;
 assert.equal(cylTail.passed, false);
@@ -445,7 +445,7 @@ assert.equal(hasCraftFailure(twoLegGriffin, 'craft.limbCoherence'), true);
 // 8. 1-segment stick leg fails craft.limbCoherence!
 const stickLeg = compileAndAudit(
   highCraftGriffinSource({
-    extraLeg: `cube leg_fl_only { origin = (-4u, 0u, -6u); size = (3u, 9u, 3u); surface = skin.aux; }`,
+    extraLeg: `cube leg_fl_only { at = (-4u, 0u, -6u); size = (3u, 9u, 3u); surface = skin.aux; }`,
   }),
 ).report;
 assert.equal(stickLeg.passed, false);

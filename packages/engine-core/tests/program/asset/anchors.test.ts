@@ -7,20 +7,20 @@ const source = (
   placement: string,
   width = 4,
   atlasX = 0,
-  layers = 'size = (2px, 2px); rect eye { x = 0px; y = 0px; width = 2px; height = 2px; fill = eye; }',
+  layers = 'size = (2px, 2px); rect eye { at = (0px, 0px); size = (2px, 2px); fill = eye; }',
   palette = 'eye = #00ff00;',
   height = 4,
 ) =>
   VALID_ASSET_SOURCE.replace(
-    'chart body { layout = box; width = 16px; height = 8px;',
-    `chart body { layout = box; width = ${width * 2 + 8}px; height = ${height + 4}px;`,
+    'chart body { layout = box; size = (16px, 8px);',
+    `chart body { layout = box; size = (${width * 2 + 8}px, ${height + 4}px);`,
   )
     .replace('atlas = (16px, 8px);', 'atlas = (64px, 16px);')
     .replace('palette { shadow', `palette { ${palette} shadow`)
     .replace(
-      'chart body { layout = box; origin = (0px, 0px); fill = body; }',
+      'chart body { layout = box; at = (0px, 0px); fill = body; }',
       `stamp eyes { ${layers} }
-      chart body { layout = box; origin = (${atlasX}px, 0px); fill = body;
+      chart body { layout = box; at = (${atlasX}px, 0px); fill = body;
         face north { stamp eyes { ${placement} } }
       }`,
     )

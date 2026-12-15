@@ -83,7 +83,7 @@ structure aurora {
     ridge = spruce_slab(type = bottom);
   }
   floor ground {
-    y = 0b; height = 4b;
+    at = 0b; height = 4b;
     room quartz_nook { from = (2b, 2b); size = (7b, 9b); kind = living; floor = stone; wall = stone; ceiling = stone; }
     room lunar_annex { from = (10b, 3b); size = (7b, 9b); kind = living; floor = stone; wall = stone; ceiling = stone; }
   }

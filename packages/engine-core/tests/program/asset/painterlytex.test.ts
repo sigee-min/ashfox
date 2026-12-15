@@ -70,15 +70,15 @@ const painterlySource = (opts?: {
 model main {
   resource R : rig_contract {
     handedness = right;
-    frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
     joint root {
       parent = none; role = root;
-      frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+      frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
       channels = rotation; mirror = none;
     }
   }
   skeleton S : R {
-    bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    bind root { parent_origin = (0u, 0u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
   }
   resource Skin : surface_contract {
     chart bare { layout = box; coverage = opaque; }
@@ -100,7 +100,7 @@ model main {
         eye = #112233;
         patch = (#601010, #a02020, #e04040);
       }
-      stamp dot { size = (2px, 2px); rect patch { x = 0px; y = 0px; width = 2px; height = 2px; fill = patch; } }
+      stamp dot { size = (2px, 2px); rect patch { at = (0px, 0px); size = (2px, 2px); fill = patch; } }
       chart bare { layout = box;
         fill = coat;
       }
@@ -132,9 +132,9 @@ model main {
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cube bare_cube { origin = (-20u, 0u, -2u); size = (6u, 6u, 6u); surface = skin.bare; }
-        cube styled_cube { origin = (-3u, 0u, -3u); size = (6u, 6u, 6u); surface = skin.styled; }
-        cube occluder { origin = (3u, 0u, -3u); size = (4u, 6u, 6u); surface = skin.armor; }
+        cube bare_cube { at = (-20u, 0u, -2u); size = (6u, 6u, 6u); surface = skin.bare; }
+        cube styled_cube { at = (-3u, 0u, -3u); size = (6u, 6u, 6u); surface = skin.styled; }
+        cube occluder { at = (3u, 0u, -3u); size = (4u, 6u, 6u); surface = skin.armor; }
       }
     }
   }
@@ -256,8 +256,8 @@ if (unprotected.ok && unprotected.products[0]?.kind === 'model') {
 // Verify ancestor bone rotation moves occluder away from styled_cube so AO drops to 0.
 const boneRotated = compileSingle(
   painterlySource({ ao: true, stampProtect: true }).replace(
-    'cube occluder { origin = (3u, 0u, -3u); size = (4u, 6u, 6u); surface = skin.armor; }',
-    'bone swung { pivot = (0u, 0u, -10u); rotation = (0deg, 90deg, 0deg); cube occluder { origin = (3u, 0u, -3u); size = (4u, 6u, 6u); surface = skin.armor; } }',
+    'cube occluder { at = (3u, 0u, -3u); size = (4u, 6u, 6u); surface = skin.armor; }',
+    'bone swung { pivot = (0u, 0u, -10u); rotate = (0deg, 90deg, 0deg); cube occluder { at = (3u, 0u, -3u); size = (4u, 6u, 6u); surface = skin.armor; } }',
   ),
 );
 assert.equal(boneRotated.ok, true, boneRotated.ok ? '' : JSON.stringify(boneRotated.diagnostics));
@@ -274,10 +274,10 @@ const planeBasisSource = `ashfox 1
 model main {
   resource R : rig_contract {
     handedness = right;
-    frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
-    joint root { parent = none; role = root; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
+    frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+    joint root { parent = none; role = root; frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } channels = rotation; mirror = none; }
   }
-  skeleton S : R { bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } } }
+  skeleton S : R { bind root { parent_origin = (0u, 0u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } } }
   resource Skin : surface_contract {
     chart blk { layout = box; coverage = opaque; }
     chart fin { layout = flat; coverage = opaque; }
@@ -306,8 +306,8 @@ model main {
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cube blk { origin = (6u, 0u, 0u); size = (4u, 4u, 4u); surface = skin.blk; }
-        plane fin { origin = (10u, 0u, 0u); size = (4u, 4u); u_axis = (0u, 0u, 1u); v_axis = (0u, 1u, 0u); surface = skin.fin; }
+        cube blk { at = (6u, 0u, 0u); size = (4u, 4u, 4u); surface = skin.blk; }
+        plane fin { at = (10u, 0u, 0u); size = (4u, 4u); u_axis = (0u, 0u, 1u); v_axis = (0u, 1u, 0u); surface = skin.fin; }
       }
     }
   }
@@ -371,8 +371,8 @@ if (emissiveTex.ok && emissiveTex.products[0]?.kind === 'model') {
 const unmirroredDense = compileSingle(withHeader('density = 2;'));
 const mirroredDense = compileSingle(
   withHeader('density = 2;').replace(
-    'cube blk { origin = (6u, 0u, 0u); size = (4u, 4u, 4u); surface = skin.blk; }',
-    'cube blk { origin = (6u, 0u, 0u); size = (4u, 4u, 4u); mirror = true; surface = skin.blk; }',
+    'cube blk { at = (6u, 0u, 0u); size = (4u, 4u, 4u); surface = skin.blk; }',
+    'cube blk { at = (6u, 0u, 0u); size = (4u, 4u, 4u); mirror = true; surface = skin.blk; }',
   ),
 );
 assert.equal(unmirroredDense.ok, true);

@@ -18,21 +18,21 @@ blush=#eb8e9c;
 }
 stamp face_neutral{
 size=(10px,4px);
-rect eye{x=0px;y=0px;width=3px;height=1px;mirror=x;fill=eye;}
+rect eye{at=(0px, 0px);size=(3px, 1px);mirror=x;fill=eye;}
 dot glint{at=(0px,1px);mirror=x;fill=glint;}
-rect eye_2{x=1px;y=1px;width=2px;height=2px;mirror=x;fill=eye;}
+rect eye_2{at=(1px, 1px);size=(2px, 2px);mirror=x;fill=eye;}
 dot eye_3{at=(0px,2px);mirror=x;fill=eye;}
 dot blush{at=(0px,3px);mirror=x;fill=blush;}
 }
 stamp face_blink{
 size=(10px,3px);
-rect eye{x=1px;y=1px;width=2px;height=1px;mirror=x;fill=eye;}
+rect eye{at=(1px, 1px);size=(2px, 1px);mirror=x;fill=eye;}
 dot blush{at=(0px,2px);mirror=x;fill=blush;}
 }
 stamp face_fierce{
 size=(10px,3px);
-rect deep{x=0px;y=0px;width=2px;height=1px;mirror=x;fill=deep;}
-rect eye{x=1px;y=1px;width=1px;height=2px;mirror=x;fill=eye;}
+rect deep{at=(0px, 0px);size=(2px, 1px);mirror=x;fill=deep;}
+rect eye{at=(1px, 1px);size=(1px, 2px);mirror=x;fill=eye;}
 dot glint{at=(2px,1px);mirror=x;fill=glint;}
 dot eye_2{at=(2px,2px);mirror=x;fill=eye;}
 }
@@ -46,32 +46,32 @@ dot eye_5{at=(2px,1px);mirror=x;fill=eye;}
 }
 chart neutral:expression { layout = flat;
 mask{
-rect panel1{mirror=x;x=0.5px;y=1px;width=1.5px;height=1.5px;}
-rect panel2{mirror=x;x=0.5px;y=2.5px;width=0.5px;height=0.5px;}
+rect panel1{mirror=x;at=(0.5px, 1px);size=(1.5px, 1.5px);}
+rect panel2{mirror=x;at=(0.5px, 2.5px);size=(0.5px, 0.5px);}
 }
 stamp face_neutral{at=(1px,2px);protect=true;}
 }
 chart blink:expression { layout = flat;
 mask{
-rect panel1{mirror=x;x=1px;y=1.5px;width=1px;height=0.5px;}
-rect panel2{mirror=x;x=0.5px;y=2px;width=0.5px;height=0.5px;}
+rect panel1{mirror=x;at=(1px, 1.5px);size=(1px, 0.5px);}
+rect panel2{mirror=x;at=(0.5px, 2px);size=(0.5px, 0.5px);}
 }
 stamp face_blink{at=(1px,2px);protect=true;}
 }
 chart fierce:expression { layout = flat;
 mask{
-rect panel1{mirror=x;x=1px;y=1.5px;width=1px;height=1px;}
-rect panel2{mirror=x;x=0.5px;y=1px;width=1px;height=0.5px;}
+rect panel1{mirror=x;at=(1px, 1.5px);size=(1px, 1px);}
+rect panel2{mirror=x;at=(0.5px, 1px);size=(1px, 0.5px);}
 }
 stamp face_fierce{at=(1px,2px);protect=true;}
 }
 chart hurt:expression { layout = flat;
 mask{
-rect panel1{mirror=x;x=1px;y=1px;width=0.5px;height=0.5px;}
-rect panel2{mirror=x;x=1px;y=2px;width=0.5px;height=0.5px;}
-rect panel3{mirror=x;x=1.5px;y=1.5px;width=0.5px;height=0.5px;}
-rect panel4{mirror=x;x=2px;y=1px;width=0.5px;height=0.5px;}
-rect panel5{mirror=x;x=2px;y=2px;width=0.5px;height=0.5px;}
+rect panel1{mirror=x;at=(1px, 1px);size=(0.5px, 0.5px);}
+rect panel2{mirror=x;at=(1px, 2px);size=(0.5px, 0.5px);}
+rect panel3{mirror=x;at=(1.5px, 1.5px);size=(0.5px, 0.5px);}
+rect panel4{mirror=x;at=(2px, 1px);size=(0.5px, 0.5px);}
+rect panel5{mirror=x;at=(2px, 2px);size=(0.5px, 0.5px);}
 }
 stamp face_hurt{at=(1px,2px);protect=true;}
 }

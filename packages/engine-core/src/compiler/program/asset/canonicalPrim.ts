@@ -62,7 +62,7 @@ const readBoxExtents = (
   context: Context,
 ) => {
   const { sourcePath: path, span } = node;
-  const originEntry = properties.get('origin');
+  const originEntry = properties.get('at');
   const sizeEntry = properties.get('size');
   const origin = exactVector(originEntry, 'vec3<unit>', context, path, span);
   const sizeExact = exactVector(sizeEntry, 'vec3<unit>', context, path, span);
@@ -256,7 +256,7 @@ const readCylinderDims = (
   node: InstantiatedGeometryNode,
 ) => {
   const originExact = exactVector(
-    properties.get('origin'),
+    properties.get('at'),
     'vec3<unit>',
     context,
     node.sourcePath,

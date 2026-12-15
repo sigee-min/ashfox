@@ -33,15 +33,15 @@ const source = `ashfox 1
 model main {
   resource R : rig_contract {
     handedness = right;
-    frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
     joint root {
       parent = none; role = root;
-      frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+      frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
       channels = rotation; mirror = none;
     }
   }
   skeleton S : R {
-    bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    bind root { parent_origin = (0u, 0u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
   }
   resource Skin : surface_contract {
     chart post { layout = box; coverage = opaque; }
@@ -75,31 +75,31 @@ model main {
     geometry {
       bone root {
         cylinder post {
-          origin = (0u, 0u, 0u); radius = 1u; radius_top = 1u; height = 4u;
+          at = (0u, 0u, 0u); radius = 1u; radius_top = 1u; height = 4u;
           sides = 8; axis = y; surface = skin.post;
         }
         cube panel_left {
-          origin = (-5u, 6u, -2u); size = (2u, 3u, 4u);
+          at = (-5u, 6u, -2u); size = (2u, 3u, 4u);
           mirror_x = panel_right; surface = skin.panel;
-          face north { rotation = 90; }
-          face south { rotation = 270; }
-          face up { rotation = 180; }
+          face north { rotate = 90; }
+          face south { rotate = 270; }
+          face up { rotate = 180; }
           face down { enabled = false; }
         }
         taper horn_left {
-          origin = (-7u, 2u, -1u); size = (3u, 2u, 2u); top_scale = (0.5, 0.25); axis = x;
+          at = (-7u, 2u, -1u); size = (3u, 2u, 2u); top_scale = (0.5, 0.25); axis = x;
           mirror_x = horn_right; surface = skin.horn;
         }
         wedge fin_left {
-          origin = (-5u, 0u, -2u); size = (2u, 3u, 4u); slope = east;
+          at = (-5u, 0u, -2u); size = (2u, 3u, 4u); slope = east;
           mirror_x = fin_right; surface = skin.fin;
         }
         taper cap_mirrored {
-          origin = (-1u, 8u, -1u); size = (2u, 2u, 2u); top_scale = (0.5, 0.5); axis = y;
+          at = (-1u, 8u, -1u); size = (2u, 2u, 2u); top_scale = (0.5, 0.5); axis = y;
           mirror = true; surface = skin.cap;
         }
         plane tuft_left {
-          origin = (-3u, 4u, -3u); size = (3u, 2u);
+          at = (-3u, 4u, -3u); size = (3u, 2u);
           u_axis = (0u, 0u, 1u); v_axis = (0u, 1u, 0u);
           mirror_x = tuft_right; surface = skin.tuft;
         }
@@ -157,7 +157,10 @@ const [u0, v0, u1, v1] = leftPanel.faces.west.uv!;
 assert.deepEqual(rightPanel.faces.east.uv, [u1, v0, u0, v1]);
 
 const invalid = compileDirectoryWorkspace(workspaceConfig(), [
-  { path: 'assets/models/main.ashfox', source: source.replace('rotation = 90;', 'rotation = 45;') },
+  {
+    path: 'assets/models/main.ashfox',
+    source: source.replace('rotate = 90;', 'rotate = 45;'),
+  },
 ]);
 assert.ok(!invalid.ok);
 assert.ok(

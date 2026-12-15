@@ -44,16 +44,16 @@ const propertyMap = (
       );
     else properties.set(property.name, property);
     if (
-      property.name !== 'origin' &&
-      property.name !== 'x' &&
-      property.name !== 'y' &&
-      property.name !== 'z'
+      property.name !== 'at' &&
+      property.name !== 'x_axis' &&
+      property.name !== 'y_axis' &&
+      property.name !== 'z_axis'
     )
       issue(
         path,
         property.span,
         'asset.invalid-frame',
-        'Frames only accept origin, x, y, and z fields.',
+        'Frames only accept at, x_axis, y_axis, and z_axis fields.',
       );
   }
   return properties;
@@ -152,19 +152,19 @@ export const buildTypedFrame = (
     return defaultTypedFrame(path, explicitOrigin, required, ownerSpan, issue);
   }
   const properties = propertyMap(declaration, path, issue);
-  if (explicitOrigin !== null && properties.has('origin')) {
+  if (explicitOrigin !== null && properties.has('at')) {
     issue(
       path,
-      properties.get('origin')!.span,
+      properties.get('at')!.span,
       'asset.duplicate-frame-origin',
       'A frame cannot combine a separate origin with a frame origin.',
     );
     return null;
   }
-  const x = axis(properties.get('x')?.value, path, declaration.span, issue);
-  const y = axis(properties.get('y')?.value, path, declaration.span, issue);
-  const z = axis(properties.get('z')?.value, path, declaration.span, issue);
-  const frameOrigin = explicitOrigin ?? properties.get('origin')?.value;
+  const x = axis(properties.get('x_axis')?.value, path, declaration.span, issue);
+  const y = axis(properties.get('y_axis')?.value, path, declaration.span, issue);
+  const z = axis(properties.get('z_axis')?.value, path, declaration.span, issue);
+  const frameOrigin = explicitOrigin ?? properties.get('at')?.value;
   const o = origin(frameOrigin, path, issue);
   if (x === null || y === null || z === null || o === null) return null;
   const frame: AssetExactFrame = freeze({

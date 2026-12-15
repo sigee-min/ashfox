@@ -41,19 +41,7 @@
 
 다음 64×64 스프라이트를 `assets/sprites/flora/frond.ashfox`로 저장합니다.
 
-```ashfox
-ashfox 1
-sprite frond {
-  profile = item;
-  canvas = (64px, 64px);
-  export resource jade : material { ramp { mode = auto; base = #509a44; preset = organic; } }
-  capsule leaf {
-    from = (32px, 54px); to = (22px, 12px); radius = 8px;
-    material = jade;
-    shade { form = round; light = top_left; contrast = 2; }
-  }
-}
-```
+{{source-code:3}}
 
 같은 폴더에 `catalog.ashfox`를 만들고 첫 줄에 `ashfox 1`, 둘째 줄에 `module catalog { import "./frond.ashfox" as quartz_sedge; }`를 작성합니다.
 

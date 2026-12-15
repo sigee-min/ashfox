@@ -14,10 +14,10 @@ model mounted_astrolabe {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube base { origin = (-3u, 0u, -1u); size = (6u, 1u, 2u); surface = skin.spruce1; }
-        cube dial { origin = (-2u, 1u, 0u); size = (4u, 4u, 1u); surface = skin.brass1; }
-        cube axis { origin = (0u, 1u, -1u); size = (1u, 4u, 1u); surface = skin.basalt1; }
-        cube pointer { origin = (-2u, 3u, -2u); size = (4u, 1u, 1u); surface = skin.birch1; }
+        cube base { at = (-3u, 0u, -1u); size = (6u, 1u, 2u); surface = skin.spruce1; }
+        cube dial { at = (-2u, 1u, 0u); size = (4u, 4u, 1u); surface = skin.brass1; }
+        cube axis { at = (0u, 1u, -1u); size = (1u, 4u, 1u); surface = skin.basalt1; }
+        cube pointer { at = (-2u, 3u, -2u); size = (4u, 1u, 1u); surface = skin.birch1; }
       }
     }
   }

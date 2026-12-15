@@ -187,7 +187,7 @@ const checkHandleAndHandAlignment = (
       message: `${bone.id}: grip origin is ${handleHit.dist.toFixed(2)}u from handle solid (max 0.35u).`,
       suggestedFix: {
         target: handleHit.obb.nodeId,
-        field: 'origin',
+        field: 'at',
         delta,
         hint: `Shift handle "${handleHit.obb.nodeId}" origin by (${delta[0]}u, ${delta[1]}u, ${delta[2]}u) onto socket "${bone.id}".`,
       },
@@ -233,7 +233,7 @@ const worstPoseClearanceViolation = (
           message: `${w.nodeId} pierces ${b.nodeId} by ${depth.toFixed(2)}u at ${label} (max ${maxAllowed.toFixed(2)}u).`,
           suggestedFix: {
             target: w.nodeId,
-            field: 'origin',
+            field: 'at',
             delta,
             hint: `Shift "${w.nodeId}" by (${delta[0]}u, ${delta[1]}u, ${delta[2]}u) to clear "${b.nodeId}" at ${label}.`,
           },

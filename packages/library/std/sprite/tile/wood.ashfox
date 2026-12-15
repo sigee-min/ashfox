@@ -17,9 +17,8 @@ module wood {
   }
 
   export resource plank_seam : mask {
-    width = 32px;
-    height = 8px;
-    rect seam { x = 0px; y = 0px; width = 32px; height = 2px; }
+    size = (32px, 8px);
+    rect seam { at = (0px, 0px); size = (32px, 2px); }
   }
 
   export resource oak_planks : tile {

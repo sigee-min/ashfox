@@ -191,7 +191,7 @@ const buildOverlapSuggestedFix = (
       : `"${large.nodeId}"`;
   return {
     target: small.nodeId,
-    field: 'origin',
+    field: 'at',
     delta,
     hint: `Shift "${small.nodeId}" by (${delta[0]}u, ${delta[1]}u, ${delta[2]}u) to resolve severe cube overlap with ${obstacle}.`,
   };

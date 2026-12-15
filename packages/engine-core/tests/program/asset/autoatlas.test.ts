@@ -49,15 +49,15 @@ const autoPackedSource = (chartsOrder: 'normal' | 'reversed'): string => {
 model main {
   resource R : rig_contract {
     handedness = right;
-    frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
     joint root {
       parent = none; role = root;
-      frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+      frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
       channels = rotation; mirror = none;
     }
   }
   skeleton S : R {
-    bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    bind root { parent_origin = (0u, 0u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
   }
   resource Skin : surface_contract {
     ${contractCharts}
@@ -83,8 +83,8 @@ model main {
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cube torso { origin = (-2u, 0u, -2u); size = (4u, 6u, 4u); surface = skin.body; }
-        plane crest { origin = (-1u, 6u, 0u); size = (2u, 2u); u_axis = (1u, 0u, 0u); v_axis = (0u, 1u, 0u); surface = skin.badge; }
+        cube torso { at = (-2u, 0u, -2u); size = (4u, 6u, 4u); surface = skin.body; }
+        plane crest { at = (-1u, 6u, 0u); size = (2u, 2u); u_axis = (1u, 0u, 0u); v_axis = (0u, 1u, 0u); surface = skin.badge; }
       }
     }
   }
@@ -117,11 +117,11 @@ if (normal.ok && reversed.ok) {
 
 const normalSource = autoPackedSource('normal');
 for (const invalid of [
-  normalSource.replace('coverage = opaque;', 'width = 16px; coverage = opaque;'),
-  normalSource.replace('fill = coat;', 'origin = (0px, 0px); fill = coat;'),
+  normalSource.replace('coverage = opaque;', 'size = 16px; coverage = opaque;'),
+  normalSource.replace('fill = coat;', 'at = (0px, 0px); fill = coat;'),
   normalSource.replace(
     'plane crest {',
-    'cube torso2 { origin = (4u, 0u, 0u); size = (2u, 2u, 2u); surface = skin.body; }\n        plane crest {',
+    'cube torso2 { at = (4u, 0u, 0u); size = (2u, 2u, 2u); surface = skin.body; }\n        plane crest {',
   ),
   normalSource.replace('texture main_tex {', 'texture main_tex {\n      atlas = (8px, 8px);'),
 ]) {
@@ -158,7 +158,7 @@ component Body {`,
     )
     .replace(
       'plane crest {',
-      `plane panel { origin = (0u, 10u, 0u); size = (${edge}u, ${edge}u); u_axis = (1u, 0u, 0u); v_axis = (0u, 1u, 0u); surface = border.panel; }
+      `plane panel { at = (0u, 10u, 0u); size = (${edge}u, ${edge}u); u_axis = (1u, 0u, 0u); v_axis = (0u, 1u, 0u); surface = border.panel; }
 plane crest {`,
     )
     .replace('skin = coat;', 'skin = coat; border = trim;');
@@ -323,7 +323,7 @@ const inheritedMask = compileSingle(
   inferred
     .replace(
       'surface coat {',
-      'style Badge {fill=crest; mask {rect center {x=0px;y=0px;width=1px;height=1px;}}} surface coat {',
+      'style Badge {fill=crest; mask {rect center {at=(0px, 0px);size=(1px, 1px);}}} surface coat {',
     )
     .replace('material = opaque;', 'material = cutout;')
     .replace('background_alpha = 255;', 'background_alpha = 0;')
@@ -344,7 +344,7 @@ const maskWorkspace = workspaceFixture(
       path: 'dragon/styles.ashfox',
       source: `ashfox 1
 module styles {
-  resource M : mask { rect original { x=0px; y=0px; width=1px; height=1px; } }
+  resource M : mask { rect original { at=(0px, 0px); size=(1px, 1px); } }
   export style Badge { fill=crest; mask=M; }
 }`,
     },
@@ -355,7 +355,7 @@ module styles {
           'model main {',
           `model main {
         import "./styles.ashfox" { Badge };
-        resource M : mask { rect local { x=1px; y=1px; width=1px; height=1px; } }`,
+        resource M : mask { rect local { at=(1px, 1px); size=(1px, 1px); } }`,
         )
         .replace('material = opaque;', 'material = cutout;')
         .replace('background_alpha = 255;', 'background_alpha = 0;')
@@ -396,7 +396,7 @@ for (const target of ['style', 'style-with-override', 'chart']) {
       const source = inferred
         .replace(
           'surface coat {',
-          `resource M : mask { rect m { x=0px; y=0px; width=1px; height=1px; } }
+          `resource M : mask { rect m { at=(0px, 0px); size=(1px, 1px); } }
           style Base { fill=crest; ${parent} }
           style Badge:Base { ${styleMask} }
           surface coat {`,

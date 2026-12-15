@@ -15,9 +15,9 @@ model candle {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube dish { origin = (-2u, 0u, -2u); size = (4u, 1u, 4u); surface = skin.brass1; }
-        cube wax { origin = (-1u, 1u, -1u); size = (2u, 4u, 2u); surface = skin.birch1; }
-        cube wick { origin = (0u, 5u, 0u); size = (1u, 2u, 1u); surface = glow.core; }
+        cube dish { at = (-2u, 0u, -2u); size = (4u, 1u, 4u); surface = skin.brass1; }
+        cube wax { at = (-1u, 1u, -1u); size = (2u, 4u, 2u); surface = skin.birch1; }
+        cube wick { at = (0u, 5u, 0u); size = (1u, 2u, 1u); surface = glow.core; }
       }
     }
   }

@@ -14,17 +14,17 @@ const readPairPoint = (val: unknown, fail: ShapeFailure): readonly [number, numb
 export const SHAPE_KEYS_BY_KIND: Readonly<Record<string, readonly string[]>> = {
   dot: ['at'],
   polygon: ['points', 'radius'],
-  rect: ['x', 'y', 'width', 'height', 'radius', 'chamfer', 'rotation'],
-  ellipse: ['cx', 'cy', 'rx', 'ry', 'rotation'],
-  circle: ['cx', 'cy', 'radius'],
+  rect: ['at', 'size', 'radius', 'chamfer', 'rotate'],
+  ellipse: ['at', 'rx', 'ry', 'rotate'],
+  circle: ['at', 'radius'],
   capsule: ['from', 'to', 'radius', 'r2'],
   line: ['from', 'to', 'thickness'],
   blade: ['from', 'to', 'base_width', 'tip_width', 'belly', 'curve'],
-  arc: ['cx', 'cy', 'radius', 'thickness', 'start_deg', 'end_deg', 'cap'],
-  ring: ['cx', 'cy', 'radius', 'thickness'],
-  star: ['cx', 'cy', 'outer_r', 'inner_r', 'points', 'rotation', 'roundness'],
+  arc: ['at', 'radius', 'thickness', 'start_deg', 'end_deg', 'cap'],
+  ring: ['at', 'radius', 'thickness'],
+  star: ['at', 'outer_r', 'inner_r', 'points', 'rotate', 'roundness'],
   bezier: ['points', 'thickness', 'end_thickness'],
-  badge: ['variant', 'cx', 'cy', 'rx', 'ry', 'rotation', 'text', 'stroke'],
+  badge: ['variant', 'at', 'rx', 'ry', 'rotate', 'text', 'stroke'],
 };
 
 export const normalizeShapeBlock = (
@@ -36,22 +36,14 @@ export const normalizeShapeBlock = (
     const [x, y] = readPairPoint(body.at, fail);
     if (!Number.isInteger(x) || !Number.isInteger(y))
       return fail('integral dot coordinates', String(body.at));
-    return { kind: 'rect', x, y, width: 1, height: 1 };
+    return { kind: 'rect', at: [x, y], size: [1, 1] };
   }
   if (kind === 'circle') {
-    const out: Record<string, unknown> = { kind: 'ellipse', cx: body.cx, cy: body.cy };
+    const out: Record<string, unknown> = { kind: 'ellipse', at: body.at };
     if (body.radius !== undefined) {
       out.rx = body.radius;
       out.ry = body.radius;
     }
-    return out;
-  }
-  if (kind === 'capsule' || kind === 'line' || kind === 'blade') {
-    const [x1, y1] = readPairPoint(body.from, fail);
-    const [x2, y2] = readPairPoint(body.to, fail);
-    const out: Record<string, unknown> = { kind, ...body, x1, y1, x2, y2 };
-    delete out.from;
-    delete out.to;
     return out;
   }
   return { kind, ...body };

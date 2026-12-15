@@ -12,19 +12,19 @@ sprite stitched_panel {
 
   slice = (18px, 18px, 18px, 18px);
   rect welt_0 {
-    x = 1px; y = 1px; width = 62px; height = 62px; radius = 7px;
+    at = (1px, 1px); size = (62px, 62px); radius = 7px;
     material = tint_a; shade { form = flat; }
   }
   rect welt_1 {
-    x = 3px; y = 3px; width = 58px; height = 58px; radius = 6px;
+    at = (3px, 3px); size = (58px, 58px); radius = 6px;
     material = tint_b; shade { form = flat; }
   }
   rect welt_2 {
-    x = 8px; y = 8px; width = 48px; height = 48px; radius = 4px;
+    at = (8px, 8px); size = (48px, 48px); radius = 4px;
     material = tint_c; shade { form = flat; }
   }
   rect welt_3 {
-    x = 10px; y = 10px; width = 44px; height = 44px; radius = 3px;
+    at = (10px, 10px); size = (44px, 44px); radius = 3px;
     material = tint_d; shade { form = flat; }
   }
   capsule hem_6_13 {
@@ -60,19 +60,19 @@ sprite stitched_panel {
     material = tint_e; shade { form = flat; }
   }
   ellipse stud_7_7 {
-    cx = 7px; cy = 7px; rx = 2px; ry = 2px;
+    at = (7px, 7px); rx = 2px; ry = 2px;
     material = tint_c; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   ellipse stud_7_57 {
-    cx = 7px; cy = 57px; rx = 2px; ry = 2px;
+    at = (7px, 57px); rx = 2px; ry = 2px;
     material = tint_c; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   ellipse stud_57_7 {
-    cx = 57px; cy = 7px; rx = 2px; ry = 2px;
+    at = (57px, 7px); rx = 2px; ry = 2px;
     material = tint_c; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   ellipse stud_57_57 {
-    cx = 57px; cy = 57px; rx = 2px; ry = 2px;
+    at = (57px, 57px); rx = 2px; ry = 2px;
     material = tint_c; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
 }

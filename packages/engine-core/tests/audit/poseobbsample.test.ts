@@ -170,7 +170,7 @@ model wolf {
   component Body {
     requires rig r : Rig; requires surface s : Skin;
     bind bone root to r.root;
-    geometry { bone root { cube c { origin = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = s.body; } } }
+    geometry { bone root { cube c { at = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = s.body; } } }
   }
   motion step_clip : Rig {
     duration = 1.0s; fps = 20; loop = once; rest_relative = true;

@@ -54,13 +54,13 @@ const makeModelSource = (
 model main {
   resource R : rig_contract {
     handedness = right;
-    frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
-    joint root { parent = none; role = root; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
-    joint head { parent = root; role = head; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
+    frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+    joint root { parent = none; role = root; frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } channels = rotation; mirror = none; }
+    joint head { parent = root; role = head; frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } channels = rotation; mirror = none; }
   }
   skeleton S : R {
-    bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
-    bind head { parent_origin = (0u, 10u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    bind root { parent_origin = (0u, 0u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
+    bind head { parent_origin = (0u, 10u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
   }
   resource Skin : surface_contract {
     chart skull { layout = box; coverage = opaque; }
@@ -88,7 +88,7 @@ model main {
     geometry {
       bone root {
         bone head {
-          cube skull { origin = (-4u, 10u, -3.5u); size = (8u, 7u, 7u); surface = skin.skull; }
+          cube skull { at = (-4u, 10u, -3.5u); size = (8u, 7u, 7u); surface = skin.skull; }
           ${slotBlock}
         }
       }
@@ -107,7 +107,7 @@ model main {
 
 function checkExpressionSchedules() {
   const slot = (name: string, y: number) => `expression_slot ${name} {
-    origin = (3u, ${y}u, -3.5u); size = (6u, 2u);
+    at = (3u, ${y}u, -3.5u); size = (6u, 2u);
     u_axis = (-1u, 0u, 0u); v_axis = (0u, 1u, 0u);
     neutral = skin.eye_n; blink = skin.eye_b; screech = skin.eye_s;
   }`;
@@ -158,7 +158,7 @@ function openModel(result: ReturnType<typeof compileOne>) {
 
 async function checkClipEndpoints() {
   const slot = `expression_slot face {
-    origin = (3u, 12u, -3.5u); size = (6u, 2u);
+    at = (3u, 12u, -3.5u); size = (6u, 2u);
     u_axis = (-1u, 0u, 0u); v_axis = (0u, 1u, 0u);
     neutral = skin.eye_n; blink = skin.eye_b; screech = skin.eye_s;
   }`;
@@ -180,9 +180,9 @@ async function checkClipEndpoints() {
 
 async function checkPairedSchedules() {
   const eye = (side: string, blink: boolean) => `bone ${side} {
-    cube socket { origin = (${side === 'left' ? 1 : -3}u, 12u, -3.5u); size = (2u, 2u, 1u); surface = skin.socket; }
+    cube socket { at = (${side === 'left' ? 1 : -3}u, 12u, -3.5u); size = (2u, 2u, 1u); surface = skin.socket; }
     expression_slot eyes {
-      origin = (${side === 'left' ? 3 : -1}u, 12u, -3.5u); size = (2u, 2u);
+      at = (${side === 'left' ? 3 : -1}u, 12u, -3.5u); size = (2u, 2u);
       u_axis = (-1u, 0u, 0u); v_axis = (0u, 1u, 0u);
       neutral = skin.eye_n; screech = skin.eye_s; ${blink ? 'blink = skin.eye_b;' : ''}
     }
@@ -260,7 +260,7 @@ async function main() {
   const frontRes = compileOne(
     makeModelSource(`expression_slot face {
       placement = front;
-      origin = (3u, 12u, -3.5u); size = (6u, 3u); u_axis = (-1u, 0u, 0u); v_axis = (0u, 1u, 0u);
+      at = (3u, 12u, -3.5u); size = (6u, 3u); u_axis = (-1u, 0u, 0u); v_axis = (0u, 1u, 0u);
       neutral = skin.eye_n; blink = skin.eye_b; screech = skin.eye_s;
     }`),
   );
@@ -323,7 +323,7 @@ async function main() {
   const latExplicit = compileOne(
     makeModelSource(`expression_slot face {
       placement = lateral_pair;
-      origin = (-4u, 12.5u, -2.5u);
+      at = (-4u, 11.5u, -2.5u); offset = (0u, 1u, 0u);
       size = (4u, 3u);
       neutral = skin.eye_n; blink = skin.eye_b; screech = skin.eye_s;
     }`),
@@ -337,6 +337,7 @@ async function main() {
   const expR = latExpModel.scene.nodes['b/root/head/face/neutral/right'] as PlaneNode;
   assert.ok(Math.abs(expL.transform.position[0] - -4.02) < 1e-4);
   assert.ok(Math.abs(expR.transform.position[0] - 4.02) < 1e-4);
+  assert.ok(Math.abs(expL.transform.position[1] - 12.5) < 1e-4);
   assert.ok(Math.abs(expL.transform.position[2] - -2.5) < 1e-4);
   assert.ok(Math.abs(expR.transform.position[2] - 1.5) < 1e-4);
 
@@ -419,8 +420,8 @@ async function main() {
       size = (4u, 3u);
       neutral = skin.eye_n; blink = skin.eye_b; screech = skin.eye_s;
     }`).replace(
-    'cube skull { origin = (-4u, 10u, -3.5u); size = (8u, 7u, 7u); surface = skin.skull; }',
-    'cube skull { origin = (-4u, 10u, -3.5u); size = (8u, 7u, 7u); position = (2u, 1u, 0u); inflate = 0.5u; pivot = (0u, 13.5u, 0u); rotation = (0deg, 90deg, 0deg); surface = skin.skull; }',
+    'cube skull { at = (-4u, 10u, -3.5u); size = (8u, 7u, 7u); surface = skin.skull; }',
+    'cube skull { at = (-4u, 10u, -3.5u); size = (8u, 7u, 7u); offset = (2u, 1u, 0u); inflate = 0.5u; pivot = (0u, 13.5u, 0u); rotate = (0deg, 90deg, 0deg); surface = skin.skull; }',
   );
   const transformedRes = compileOne(transformedSource);
   assert.equal(

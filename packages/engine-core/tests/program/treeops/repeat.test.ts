@@ -74,11 +74,11 @@ structure gated_test {
   palette { oak = oak_log; oak_leaf = oak_leaves; birch = birch_log; birch_leaf = birch_leaves;${extraPalette} }
   repeat { axis = y; count = ${gate};
     limb { from = (4b, -2b, 4b); to = (4b, 6b, 4b); radius = 0; block = oak; }
-    canopy { center = (4b, 6b, 4b); radii = (2, 2, 2); block = oak_leaf; density = 90; }
+    canopy { at = (4b, 6b, 4b); radii = (2, 2, 2); block = oak_leaf; density = 90; }
   }
   repeat { axis = y; count = mk;
     limb { from = (4b, -2b, 4b); to = (4b, 5b, 4b); radius = 0; block = birch; }
-    canopy { center = (4b, 5b, 4b); radii = (3, 2, 3); block = birch_leaf; density = 90; }
+    canopy { at = (4b, 5b, 4b); radii = (3, 2, 3); block = birch_leaf; density = 90; }
   }
 }`;
 const gatedFile = 'trees/gated_test.ashfox';
@@ -192,7 +192,7 @@ structure gated_test {
   export design oak_form {}
   export design birch_form { sk = 0; }
   palette { oak = oak_log; birch = birch_log; birch_leaf = birch_leaves; }
-  prefab birch_crown { canopy { center = (4b, 5b, 4b); radii = (3, 2, 3); block = birch_leaf; density = 90; } }
+  prefab birch_crown { canopy { at = (4b, 5b, 4b); radii = (3, 2, 3); block = birch_leaf; density = 90; } }
   prefab birch_stem {
     limb { from = (4b, -2b, 4b); to = (4b, 5b, 4b); radius = 0; block = birch; }
     place birch_crown { at = (0b, 0b, 0b); rotate = 0; }
@@ -253,7 +253,7 @@ structure gated_test {
     roof { style = gable; from = (1b, 1b, 1b); to = (7b, 7b, 7b);
       stair = base; ridge = base;
       chimney { block = brick; }
-      dormer { wall = north; width = 1; height = 2; window = pane; }
+      dormer { wall = north; size = (1, 2); window = pane; }
     }
   }
 }`;

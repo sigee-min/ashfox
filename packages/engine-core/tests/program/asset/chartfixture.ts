@@ -110,7 +110,7 @@ export const texture = (
     span: span(),
   });
   const chartStatements: ProgramTextureChart['statements'][number][] = [
-    property('origin', vector([number(0n, 1n, 'texel'), number(0n, 1n, 'texel')])),
+    property('at', vector([number(0n, 1n, 'texel'), number(0n, 1n, 'texel')])),
     property('fill', name('body')),
   ];
 

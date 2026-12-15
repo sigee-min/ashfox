@@ -155,7 +155,7 @@ export component CreatureBody {
   geometry {
     bone root {
       cube torso {
-        origin = (-2u, 0u, -2u);
+        at = (-2u, 0u, -2u);
         size = (4u, 4u, 4u);
         surface = skin.body;
       }
@@ -168,20 +168,20 @@ Geometry nodes may be nested as follows:
 
 | Node                 | Required properties                                                                                      | Useful optional properties                                                                                                                                  |
 | -------------------- | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bone`               | none                                                                                                     | `position`, `rotation`, `pivot`, `visible`                                                                                                                  |
-| `cube`               | `origin`, `size`, one surface chart                                                                      | `position`, `rotation`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x`                                                                                 |
-| `plane`              | `origin`, `size`, `u_axis`, `v_axis`, one surface chart                                                  | `position`, `rotation`, `pivot`, `visible`, `mirror_x`                                                                                                      |
-| `taper`              | `origin`, `size`, `top_scale`, one surface chart                                                         | `axis` (`x\|y\|z`, default `y`), `position`, `rotation`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x`                                                |
-| `wedge`              | `origin`, `size`, one surface chart                                                                      | `slope` (`north\|south\|east\|west`, default `north`), `position`, `rotation`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x`                          |
-| `cylinder`           | `origin`, `radius`, `height`, one surface chart                                                          | `sides` (`6\|8\|12`, default `8`), `axis` (`x\|y\|z`, default `y`), `radius_top` (default `radius`), `position`, `rotation`, `pivot`, `visible`, `mirror_x` |
-| `expression_slot`    | `origin`, `size`, `u_axis`, `v_axis`, named variant flat charts (rest is `neutral` or the first variant) | `position`, `rotation`, `pivot`, `visible`                                                                                                                  |
-| `locator`            | none                                                                                                     | `position`, `rotation`, `visible`                                                                                                                           |
-| `face` inside a cube | none                                                                                                     | `enabled`, `rotation`                                                                                                                                       |
+| `bone`               | none                                                                                                     | `at`, `rotate`, `pivot`, `visible`                                                                                                                  |
+| `cube`               | `at`, `size`, one surface chart                                                                      | `offset`, `rotate`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x`                                                                                 |
+| `plane`              | `at`, `size`, `u_axis`, `v_axis`, one surface chart                                                  | `rotate`, `pivot`, `visible`, `mirror_x`                                                                                                      |
+| `taper`              | `at`, `size`, `top_scale`, one surface chart                                                         | `axis` (`x\|y\|z`, default `y`), `offset`, `rotate`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x`                                                |
+| `wedge`              | `at`, `size`, one surface chart                                                                      | `slope` (`north\|south\|east\|west`, default `north`), `offset`, `rotate`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x`                          |
+| `cylinder`           | `at`, `radius`, `height`, one surface chart                                                          | `sides` (`6\|8\|12`, default `8`), `axis` (`x\|y\|z`, default `y`), `radius_top` (default `radius`), `offset`, `rotate`, `pivot`, `visible`, `mirror_x` |
+| `expression_slot`    | `at`, `size`, `u_axis`, `v_axis`, named variant flat charts (rest is `neutral` or the first variant) | `rotate`, `pivot`, `visible`                                                                                                                  |
+| `locator`            | none                                                                                                     | `at`, `rotate`, `visible`                                                                                                                           |
+| `face` inside a cube | none                                                                                                     | `enabled`, `rotate`                                                                                                                                       |
 
 Bones can contain bones, cubes, planes, tapers, wedges, cylinders, expression slots, and locators. Cubes can contain face
 blocks named `north`, `south`, `east`, `west`, `up`, or `down`. A face rotation
 is one of `0`, `90`, `180`, or `270`. Giving a `cube`, `plane`, `taper`, `wedge`, or `cylinder` `mirror_x = <id>;`
-synthesizes a sibling mirrored across `x = 0` with flipped `rotation.y`/`rotation.z`,
+synthesizes a sibling mirrored across `x = 0` with flipped `rotate.y`/`rotate.z`,
 mirrored UV orientation, and swapped `east`/`west` face overrides. The copy is a true
 mirror: an `axis = x` taper narrows toward the reflected end, a wedge's `east`/`west`
 slope swaps, and a plane keeps its front face on the reflected side. A cylinder copy
@@ -197,13 +197,13 @@ An `expression_slot` lowers variant quads at a `0.02u` surface offset sharing th
 `cube` sizes and `plane` sizes must be positive. A plane's `size` is a two
 component unit vector and its `u_axis` and `v_axis` are distinct signed unit
 axes. A bound geometry bone already receives its placement from the rig
-binding, so do not add a competing `position`, `rotation`, or `pivot` to that
+binding, so do not add a competing `at`, `rotate`, or `pivot` to that
 bone.
 
 ### Surface contracts and surfaces
 
 A [style](../guides/models.md#reuse-a-chart-style) supplies reusable fields and patterns. A surface without a colon infers its own contract. A shared surface contract declares the named charts that geometry may use. Atlas
-dimensions and chart `width`/`height` may be omitted for deterministic compiler
+dimensions and chart `size` may be omitted for deterministic compiler
 auto-inference and auto-packing from bound geometry dimensions, or specified
 explicitly when an external layout must be locked.
 
@@ -212,8 +212,7 @@ explicitly when an external layout must be locked.
 ```text
 export resource Fur : surface_contract {
   chart body { layout = box;
-    width = 16px;
-    height = 8px;
+    size = (16px, 8px);
     coverage = opaque;
   }
   material = opaque;
@@ -230,7 +229,7 @@ export surface warm_fur: Fur {
       coat = (#4a170f, #a83a1f, #e06b32);
     }
     chart body { layout = box;
-      origin = (0px, 0px);
+      at = (0px, 0px);
       fill = coat;
     }
     grain clustered { seed = 23; }
@@ -284,7 +283,7 @@ Each joint declares `position`, `rotation`, and/or `scale` channels (for example
 and `anchor` blocks. A joint may contain at most one `limits` block, and each
 `pitch`, `yaw`, or `roll` range may appear once in that block.
 A motion can only use channels allowed by its joint. `parent` and
-`mirror` name joints (omit `mirror` or set `mirror = none;` when absent; identity `handedness = right` and `frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }` may be omitted). Frames
+`mirror` name joints (omit `mirror` or set `mirror = none;` when absent; identity `handedness = right` and `frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }` may be omitted). Frames
 use signed orthogonal axes, and each skeleton bind supplies its rest `parent_origin`
 and any non-identity frame explicitly.
 
@@ -308,7 +307,7 @@ shoulder should be at model `y = 19.5u`, bind the shoulder with
 `parent_origin = (6.5u, 6.5u, 0u)` for a shoulder at model `x = 6.5u`.
 The parent frame rotates or reflects this offset before placing the child.
 The ambiguous skeleton property `origin` is rejected; it has no alias.
-Geometry `origin` and socket-frame `origin` keep their own documented spaces.
+Geometry `at` and socket-frame `at` keep their own documented spaces.
 
 ## 5. Motions
 
@@ -441,9 +440,9 @@ model sample {
     }
   }
   export resource Skin : surface_contract {
-    chart base { layout = box; width = 16px; height = 4px; coverage = opaque; }
-    chart body { layout = box; width = 16px; height = 8px; coverage = opaque; }
-    chart cap { layout = box; width = 12px; height = 3px; coverage = opaque; }
+    chart base { layout = box; size = (16px, 4px); coverage = opaque; }
+    chart body { layout = box; size = (16px, 8px); coverage = opaque; }
+    chart cap { layout = box; size = (12px, 3px); coverage = opaque; }
     material = opaque;
   }
   export surface red: Skin {
@@ -460,20 +459,20 @@ model sample {
         gold = (#7a5214, #c98f28, #ffcf5c);
         eye = (#b89e78, #fff2d6, #ffffff);
       }
-      stamp crest { size = (4px, 3px); rect gold { x = 1px; y = 0px; width = 2px; height = 3px; fill = gold; } dot gold_2 { at = (0px, 1px); mirror = x; fill = gold; } }
+      stamp crest { size = (4px, 3px); rect gold { at = (1px, 0px); size = (2px, 3px); fill = gold; } dot gold_2 { at = (0px, 1px); mirror = x; fill = gold; } }
       chart base { layout = box;
-        origin = (0px, 0px); fill = stone; grain = clustered;
+        at = (0px, 0px); fill = stone; grain = clustered;
         pattern border { paint = shade; width = 1px; edges = bottom; }
         pattern ao { strength = 0.4; radius = 0.7u; }
       }
       chart body { layout = box;
-        origin = (16px, 0px); fill = body; grain = soft;
+        at = (16px, 0px); fill = body; grain = soft;
         pattern gradient { from = shade; to = body; axis = y; space = model; soft = 0.15; }
         pattern ao { strength = 0.35; radius = 0.6u; }
         face north { stamp crest { at = (0px, 0px); protect = true; } }
       }
       chart cap { layout = box;
-        origin = (0px, 16px); fill = gold; grain = none;
+        at = (0px, 16px); fill = gold; grain = none;
         pattern border { paint = eye; width = 1px; edges = top; }
         pattern ao { strength = 0.35; radius = 0.6u; }
       }
@@ -488,14 +487,14 @@ model sample {
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cube base { origin = (-3u, 0u, -3u); size = (6u, 2u, 2u); surface = skin.base; }
+        cube base { at = (-3u, 0u, -3u); size = (6u, 2u, 2u); surface = skin.base; }
         cube body {
-          origin = (-2u, 2u, -2u);
+          at = (-2u, 2u, -2u);
           size = dimensions;
           surface = skin.body;
         }
         cube cap {
-          origin = (-2u, 6u, -2u);
+          at = (-2u, 6u, -2u);
           size = (4u, 1u, 2u);
           surface = skin.cap;
         }

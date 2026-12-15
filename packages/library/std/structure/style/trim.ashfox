@@ -3,7 +3,7 @@ ashfox 1 module trim {
     arch = medieval; family = medieval; primary_tile = timber_trim; bracket_tile = iron_flue; corbel_tile = timber_trim;
       arch_tile = stone_bricks; belt_tile = timber_trim; accent_tile = iron_flue; accent_layer = opaque; mullion_tile = timber_trim;
       show_flower_box = true; timber_frame = true;
-    plinth = { style = stepped_masonry; tile = stone_bricks; cap_tile = polished_andesite; depth = 2; height = 8; cap_height = 2.5; };
+    plinth = { style = stepped_masonry; tile = stone_bricks; cap_tile = polished_andesite; size = (2, 8); cap_height = 2.5; };
     frame = { always_corner_pilasters = false; pilaster_depth = 1.8; primary_tile = timber_trim; accent_style = tie_beam_cap;
       shoe_tile = stone_bricks; capital_tile = timber_trim; accent_tile = iron_flue; accent_layer = opaque; belt_depth = 2.5; belt_height = 3.5;
       belt_tile = timber_trim; };
@@ -22,7 +22,7 @@ ashfox 1 module trim {
     arch = fantasy; family = medieval; primary_tile = timber_trim; bracket_tile = iron_flue; corbel_tile = timber_trim; arch_tile = stone_bricks;
       belt_tile = timber_trim; accent_tile = iron_flue; accent_layer = opaque; mullion_tile = timber_trim; show_flower_box = true;
       timber_frame = true;
-    plinth = { style = stepped_masonry; tile = mossy_stone_bricks; cap_tile = chiseled_stone_bricks; depth = 2; height = 8; cap_height = 2.5; };
+    plinth = { style = stepped_masonry; tile = mossy_stone_bricks; cap_tile = chiseled_stone_bricks; size = (2, 8); cap_height = 2.5; };
     frame = { always_corner_pilasters = false; pilaster_depth = 1.8; primary_tile = timber_trim; accent_style = tie_beam_cap;
       shoe_tile = stone_bricks; capital_tile = timber_trim; accent_tile = iron_flue; accent_layer = opaque; belt_depth = 2.5; belt_height = 3.5;
       belt_tile = timber_trim; };
@@ -41,7 +41,7 @@ ashfox 1 module trim {
     arch = japanese; family = medieval; primary_tile = timber_trim; bracket_tile = iron_flue; corbel_tile = timber_trim;
       arch_tile = stone_bricks; belt_tile = timber_trim; accent_tile = iron_flue; accent_layer = opaque; mullion_tile = timber_trim;
       show_flower_box = true; timber_frame = true;
-    plinth = { style = stepped_masonry; tile = polished_andesite; cap_tile = deepslate_tiles; depth = 1.8; height = 7; cap_height = 2; };
+    plinth = { style = stepped_masonry; tile = polished_andesite; cap_tile = deepslate_tiles; size = (1.8, 7); cap_height = 2; };
     frame = { always_corner_pilasters = false; pilaster_depth = 1.8; primary_tile = timber_trim; accent_style = tie_beam_cap;
       shoe_tile = polished_andesite; capital_tile = spruce_planks; accent_tile = iron_flue; accent_layer = opaque; belt_depth = 2.5;
       belt_height = 3.5; belt_tile = timber_trim; };
@@ -60,7 +60,7 @@ ashfox 1 module trim {
     arch = nordic; family = medieval; primary_tile = timber_trim; bracket_tile = iron_flue; corbel_tile = timber_trim; arch_tile = stone_bricks;
       belt_tile = timber_trim; accent_tile = iron_flue; accent_layer = opaque; mullion_tile = timber_trim; show_flower_box = true;
       timber_frame = true;
-    plinth = { style = stepped_masonry; tile = cobblestone; cap_tile = stone_bricks; depth = 2.2; height = 9; cap_height = 2.5; };
+    plinth = { style = stepped_masonry; tile = cobblestone; cap_tile = stone_bricks; size = (2.2, 9); cap_height = 2.5; };
     frame = { always_corner_pilasters = false; pilaster_depth = 1.8; primary_tile = spruce_planks; accent_style = tie_beam_cap;
       shoe_tile = cobblestone; capital_tile = timber_trim; accent_tile = iron_flue; accent_layer = opaque; belt_depth = 2.5; belt_height = 3.5;
       belt_tile = timber_trim; };
@@ -79,7 +79,7 @@ ashfox 1 module trim {
     arch = desert; family = medieval; primary_tile = timber_trim; bracket_tile = iron_flue; corbel_tile = timber_trim; arch_tile = terracotta;
       belt_tile = timber_trim; accent_tile = iron_flue; accent_layer = opaque; mullion_tile = timber_trim; show_flower_box = true;
       timber_frame = true;
-    plinth = { style = stepped_masonry; tile = terracotta; cap_tile = smooth_stone; depth = 2; height = 8; cap_height = 2.5; };
+    plinth = { style = stepped_masonry; tile = terracotta; cap_tile = smooth_stone; size = (2, 8); cap_height = 2.5; };
     frame = { always_corner_pilasters = true; pilaster_depth = 1.6; primary_tile = terracotta; accent_style = tie_beam_cap;
       shoe_tile = smooth_stone; capital_tile = chiseled_stone_bricks; accent_tile = iron_flue; accent_layer = opaque; belt_depth = 2.5;
       belt_height = 3.5; belt_tile = terracotta; };

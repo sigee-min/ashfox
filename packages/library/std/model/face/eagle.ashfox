@@ -20,55 +20,55 @@ hurt_red=#b8443c;
 }
 stamp eye_neutral{
 size=(6px,4px);
-rect brow{x=0px;y=0px;width=6px;height=2px;fill=brow;}
-rect eye{x=0px;y=2px;width=6px;height=1px;fill=eye;}
-rect eye_2{x=0px;y=3px;width=3px;height=1px;fill=eye;}
-rect gleam{x=3px;y=3px;width=2px;height=1px;fill=gleam;}
+rect brow{at=(0px, 0px);size=(6px, 2px);fill=brow;}
+rect eye{at=(0px, 2px);size=(6px, 1px);fill=eye;}
+rect eye_2{at=(0px, 3px);size=(3px, 1px);fill=eye;}
+rect gleam{at=(3px, 3px);size=(2px, 1px);fill=gleam;}
 dot eye_3{at=(5px,3px);fill=eye;}
 }
 stamp eye_blink=details.bird_blink(eye);
 stamp eye_fierce{
 size=(6px,4px);
-rect brow{x=0px;y=0px;width=4px;height=1px;fill=brow;}
-rect brow_2{x=1px;y=1px;width=5px;height=1px;fill=brow;}
-rect gleam{x=0px;y=2px;width=5px;height=1px;fill=gleam;}
-rect eye{x=5px;y=2px;width=1px;height=2px;fill=eye;}
-rect eye_2{x=0px;y=3px;width=3px;height=1px;fill=eye;}
-rect gleam_2{x=3px;y=3px;width=2px;height=1px;fill=gleam;}
+rect brow{at=(0px, 0px);size=(4px, 1px);fill=brow;}
+rect brow_2{at=(1px, 1px);size=(5px, 1px);fill=brow;}
+rect gleam{at=(0px, 2px);size=(5px, 1px);fill=gleam;}
+rect eye{at=(5px, 2px);size=(1px, 2px);fill=eye;}
+rect eye_2{at=(0px, 3px);size=(3px, 1px);fill=eye;}
+rect gleam_2{at=(3px, 3px);size=(2px, 1px);fill=gleam;}
 }
 stamp eye_hurt{
 size=(6px,4px);
-rect brow{x=1px;y=0px;width=4px;height=2px;fill=brow;}
+rect brow{at=(1px, 0px);size=(4px, 2px);fill=brow;}
 dot brow_2{at=(0px,1px);mirror=x;fill=brow;}
-rect hurt_red{x=0px;y=2px;width=2px;height=1px;mirror=x;fill=hurt_red;}
+rect hurt_red{at=(0px, 2px);size=(2px, 1px);mirror=x;fill=hurt_red;}
 dot eye{at=(2px,2px);fill=eye;}
 dot hurt_red_2{at=(3px,2px);fill=hurt_red;}
-rect ivory_mid{x=0px;y=3px;width=6px;height=1px;fill=ivory_mid;}
+rect ivory_mid{at=(0px, 3px);size=(6px, 1px);fill=ivory_mid;}
 }
 chart neutral:expression { layout = flat;
 mask{
-rect panel1{mirror=y;x=0.5px;y=1px;width=3px;height=1px;}
+rect panel1{mirror=y;at=(0.5px, 1px);size=(3px, 1px);}
 }
 stamp eye_neutral{at=(1px,2px);protect=true;}
 }
 chart blink:expression { layout = flat;
 mask{
-rect panel1{x=0.5px;y=2.5px;width=3px;height=0.5px;}
+rect panel1{at=(0.5px, 2.5px);size=(3px, 0.5px);}
 }
 stamp eye_blink{at=(1px,2px);protect=true;}
 }
 chart fierce:expression { layout = flat;
 mask{
-rect panel1{x=1px;y=1.5px;width=2.5px;height=1.5px;}
-rect panel2{x=0.5px;y=1px;width=2px;height=0.5px;}
-rect panel3{x=0.5px;y=2px;width=0.5px;height=1px;}
+rect panel1{at=(1px, 1.5px);size=(2.5px, 1.5px);}
+rect panel2{at=(0.5px, 1px);size=(2px, 0.5px);}
+rect panel3{at=(0.5px, 2px);size=(0.5px, 1px);}
 }
 stamp eye_fierce{at=(1px,2px);protect=true;}
 }
 chart hurt:expression { layout = flat;
 mask{
-rect panel1{x=0.5px;y=1.5px;width=3px;height=1.5px;}
-rect panel2{x=1px;y=1px;width=2px;height=0.5px;}
+rect panel1{at=(0.5px, 1.5px);size=(3px, 1.5px);}
+rect panel2{at=(1px, 1px);size=(2px, 0.5px);}
 }
 stamp eye_hurt{at=(1px,2px);protect=true;}
 }

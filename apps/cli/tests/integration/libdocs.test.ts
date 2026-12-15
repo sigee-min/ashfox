@@ -35,7 +35,9 @@ const testDocsCommand = async (): Promise<void> => {
   const indexEnvelope = JSON.parse(jsonIndex.stdout) as {
     ok: boolean;
     command: string;
-    result: { topics: readonly { topic: string; title: string; description: string }[] };
+    result: {
+      topics: readonly { topic: string; title: string; description: string }[];
+    };
   };
   assert.equal(indexEnvelope.ok, true);
   assert.equal(indexEnvelope.command, 'docs');
@@ -104,7 +106,11 @@ const testLibraryAndStandaloneStd = async (temp: string): Promise<void> => {
   const nsParsed = JSON.parse(nsJson.stdout) as {
     ok: boolean;
     result: {
-      namespaces: readonly { namespace: string; moduleCount: number; domains: string[] }[];
+      namespaces: readonly {
+        namespace: string;
+        moduleCount: number;
+        domains: string[];
+      }[];
     };
   };
   const stdNs = nsParsed.result.namespaces.find((n) => n.namespace === 'std');
@@ -174,7 +180,9 @@ const testLibraryAndStandaloneStd = async (temp: string): Promise<void> => {
     options,
   );
   assert.equal(forcedEject.status, 0, forcedEject.stderr);
-  const forcedParsed = JSON.parse(forcedEject.stdout) as { result: { overwritten: boolean } };
+  const forcedParsed = JSON.parse(forcedEject.stdout) as {
+    result: { overwritten: boolean };
+  };
   assert.equal(forcedParsed.result.overwritten, true);
   assert.deepEqual(fs.readFileSync(ejectedPath), source);
 
@@ -191,7 +199,7 @@ const testLibraryAndStandaloneStd = async (temp: string): Promise<void> => {
     '  loop = once;',
     '  palette = slash_pal.CrimsonSlash;',
     '  element arc : slash_arc {',
-    '    at = 0.08s..0.38s;',
+    '    time = 0.08s..0.38s;',
     '    blend = additive;',
     '    radius = 7u..18u;',
     '    arc = -85deg..105deg;',
@@ -203,7 +211,7 @@ const testLibraryAndStandaloneStd = async (temp: string): Promise<void> => {
     '    alpha = 0.4 -> 1.0 snap -> 0.0 ease_in;',
     '  }',
     '  emitter sparks : voxel_burst {',
-    '    at = 0.10s..0.60s;',
+    '    time = 0.10s..0.60s;',
     '    seed = 42;',
     '    count = 28;',
     '    shape = cone(55deg, 3u);',
@@ -225,7 +233,10 @@ const testLibraryAndStandaloneStd = async (temp: string): Promise<void> => {
     timeout: 60000,
   });
   assert.equal(checkStd.status, 0, checkStd.stdout + checkStd.stderr);
-  const checkedParsed = JSON.parse(checkStd.stdout) as { ok: boolean; result: { kind: string } };
+  const checkedParsed = JSON.parse(checkStd.stdout) as {
+    ok: boolean;
+    result: { kind: string };
+  };
   assert.equal(checkedParsed.ok, true);
   assert.equal(checkedParsed.result.kind, 'vfx');
 

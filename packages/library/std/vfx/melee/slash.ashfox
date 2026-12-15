@@ -28,7 +28,7 @@ module slash {
   }
 
   export element slash_arc : slash_arc {
-    at = 0.04s..(duration * 0.72);
+    time = 0.04s..(duration * 0.72);
     blend = additive;
     radius = 7u..radius;
     arc = -85deg..105deg;
@@ -42,7 +42,7 @@ module slash {
   }
 
   export emitter sparks : voxel_burst {
-    at = 0.08s..(duration * 0.68);
+    time = 0.08s..(duration * 0.68);
     seed = seed;
     count = 24;
     shape = cone(55deg, 3u);
@@ -51,7 +51,7 @@ module slash {
     life = 0.2s..0.4s;
     gravity = -28u;
     drag = 1.4;
-    ground { y = 0u; bounce = 45%; friction = 70%; }
+    ground { at = 0u; bounce = 45%; friction = 70%; }
     size_over_life = 1.1u -> 0u;
     color_over_life = core -> mid -> edge;
     velocity_stretch = 1.4;
@@ -64,7 +64,7 @@ module slash {
     loop = once;
     palette = SteelArc;
     element slash_arc : slash_arc {
-      at = 0.04s..(duration * 0.72);
+      time = 0.04s..(duration * 0.72);
       blend = additive;
       radius = 7u..radius;
       arc = -85deg..105deg;
@@ -77,7 +77,7 @@ module slash {
       alpha = 0.4 -> 1.0 snap -> 0;
     }
     emitter sparks : voxel_burst {
-      at = 0.08s..(duration * 0.68);
+      time = 0.08s..(duration * 0.68);
       seed = seed;
       count = 24;
       shape = cone(55deg, 3u);
@@ -86,7 +86,7 @@ module slash {
       life = 0.2s..0.4s;
       gravity = -28u;
       drag = 1.4;
-      ground { y = 0u; bounce = 45%; friction = 70%; }
+      ground { at = 0u; bounce = 45%; friction = 70%; }
       size_over_life = 1.1u -> 0u;
       color_over_life = core -> mid -> edge;
       velocity_stretch = 1.4;

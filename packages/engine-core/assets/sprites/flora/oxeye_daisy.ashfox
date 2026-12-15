@@ -22,12 +22,12 @@ sprite oxeye_daisy {
     shade { form = round; light = top_left; contrast = 2; }
   }
   star petals {
-    cx = 32px; cy = 24px; outer_r = 14px; inner_r = 7px; points = 10; roundness = 1.5px;
+    at = (32px, 24px); outer_r = 14px; inner_r = 7px; points = 10; roundness = 1.5px;
     material = flora.daisy_white;
     shade { form = round; light = top_left; contrast = 2; }
   }
   circle disc {
-    cx = 32px; cy = 24px; radius = 5.5px;
+    at = (32px, 24px); radius = 5.5px;
     material = flora.daisy_gold;
     shade { form = round; light = top_left; contrast = 2; }
   }

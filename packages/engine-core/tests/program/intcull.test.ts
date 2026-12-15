@@ -468,7 +468,7 @@ const testTrimRoomInteriorReductionBand = (): void => {
   );
 
   // Also check inline multi-room structure with doorway/window does not over-cull.
-  const src = `ashfox 1 structure cull_inline { import "std/asset/furniture/tables" as tables; size = (11b, 7b, 11b); palette { oak = oak_planks; door = oak_door(facing = north, half = lower, hinge = left, open = false); glass = glass_pane; } floor f { y = 0b; height = 5b; room r { from = (1b, 1b); size = (9b, 9b); kind = tavern; floor = oak; wall = oak; ceiling = oak; interior { dna { arch = rustic; } place d { asset=tables.SpruceDiningTable; at = (4, 1, 4); facing = north; } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } facade r.north { window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; } } } }`;
+  const src = `ashfox 1 structure cull_inline { import "std/asset/furniture/tables" as tables; size = (11b, 7b, 11b); palette { oak = oak_planks; door = oak_door(facing = north, half = lower, hinge = left, open = false); glass = glass_pane; } floor f { at = 0b; height = 5b; room r { from = (1b, 1b); size = (9b, 9b); kind = tavern; floor = oak; wall = oak; ceiling = oak; interior { dna { arch = rustic; } place d { asset=tables.SpruceDiningTable; at = (4, 1, 4); facing = north; } } } facade r.south { door { at = center; size = (1b, 2b); block = door; } } facade r.north { window { at = center; size = (2b, 2b); y_offset = 1b; glass = glass; } } } }`;
   const inline = compileFurnishedRoom('cull_inline', src);
   const inlineBatches = new BatchStore();
   emitInteriorBakedMeshes(inline.grid, inlineBatches, inline.customModels, inline.grid.size[1]);

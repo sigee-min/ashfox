@@ -39,10 +39,10 @@ const fields = {
   floor: blockSchema(
     'floor',
     [],
-    ['y', 'height', 'jetty', 'jetty_n', 'jetty_s', 'jetty_e', 'jetty_w'],
+    ['at', 'height', 'jetty', 'jetty_n', 'jetty_s', 'jetty_e', 'jetty_w'],
   ),
   repeat: blockSchema('repeat', [], ['axis', 'count', 'step']),
-  mirror: blockSchema('mirror', [], ['axis', 'center']),
+  mirror: blockSchema('mirror', [], ['axis', 'at']),
 };
 
 const SIMPLE_OPS = new Set(['set', 'carve', 'box', 'hollow', 'walls', 'frame']);
@@ -112,7 +112,10 @@ const splitRoomBlock = (
   roomName: string,
   file: string,
   depth: number,
-): { readonly attrs: Record<string, AttrEntry>; readonly interior?: InteriorRoomOp } => {
+): {
+  readonly attrs: Record<string, AttrEntry>;
+  readonly interior?: InteriorRoomOp;
+} => {
   let interior: InteriorRoomOp | undefined;
   const attrs = attributes(block, file, fields.room, (child) => {
     if (child.kind === 'named-block') {
@@ -210,7 +213,7 @@ const parseFloorOp = (stmt: AshfoxNamedBlock, file: string, depth: number): Stru
   return {
     op: 'floor',
     name: stmt.name,
-    y: asScalar(file, stmt.span, attrs.y, 'y'),
+    y: asScalar(file, stmt.span, attrs.at, 'at'),
     height: asScalar(file, stmt.span, attrs.height, 'height'),
     ...(jetty ? { jetty } : {}),
     ops,
@@ -259,7 +262,7 @@ const parseRepeatOrMirror = (
   return {
     op: 'mirror',
     axis,
-    center: asInt(file, stmt.span, attrs.center, 'center'),
+    center: asInt(file, stmt.span, attrs.at, 'at'),
     ops,
   };
 };

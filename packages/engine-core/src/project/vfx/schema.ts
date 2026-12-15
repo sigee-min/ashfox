@@ -7,11 +7,11 @@ export const vfxSchemas = {
   palette: expressions('palette', 'core', 'mid', 'edge', 'smoke'),
   element: expressions(
     'element',
-    'at',
+    'time',
     'blend',
     'color',
-    'position',
-    'rotation',
+    'at',
+    'rotate',
     'spin',
     'scale',
     'alpha',
@@ -21,8 +21,8 @@ export const vfxSchemas = {
   ring: expressions('ring', 'radius', 'segments', 'bevel', 'ripple_amp', 'ripple_freq'),
   beam: expressions(
     'beam',
-    'start',
-    'end',
+    'from',
+    'to',
     'width',
     'style',
     'jagged',
@@ -33,8 +33,7 @@ export const vfxSchemas = {
   dome: expressions('dome', 'shape', 'radius', 'inner_radius', 'height', 'subdiv'),
   texture: expressions(
     'texture',
-    'width',
-    'height',
+    'size',
     'seed',
     'posterize',
     'bristles',
@@ -47,7 +46,7 @@ export const vfxSchemas = {
   dissolve: expressions('dissolve', 'frames', 'edge_width', 'edge_glow', 'seed', 'direction'),
   emitter: expressions(
     'emitter',
-    'at',
+    'time',
     'seed',
     'count',
     'shape',
@@ -63,6 +62,6 @@ export const vfxSchemas = {
     'spin_speed',
     'blend',
   ),
-  vortex: expressions('vortex', 'axis', 'center', 'strength', 'radial_pull'),
-  ground: expressions('ground', 'y', 'bounce', 'friction'),
+  vortex: expressions('vortex', 'axis', 'at', 'strength', 'radial_pull'),
+  ground: expressions('ground', 'at', 'bounce', 'friction'),
 };

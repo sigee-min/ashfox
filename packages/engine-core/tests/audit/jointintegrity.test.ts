@@ -144,53 +144,53 @@ model test_quad {
     geometry {
       bone root {
         bone pelvis {
-          cube hip { origin = (-3u, 8u, 1u); size = (6u, 5u, 8u); surface = skin.torso; }
+          cube hip { at = (-3u, 8u, 1u); size = (6u, 5u, 8u); surface = skin.torso; }
           bone spine {
-            cube waist { origin = (-2.5u, 8.5u, -6u); size = (6u, 5u, 8u); surface = skin.torso; }
+            cube waist { at = (-2.5u, 8.5u, -6u); size = (6u, 5u, 8u); surface = skin.torso; }
             bone chest {
-              cube rib { origin = (-3u, 7.5u, -10u); size = (6u, 5u, 8u); surface = skin.torso; }
+              cube rib { at = (-3u, 7.5u, -10u); size = (6u, 5u, 8u); surface = skin.torso; }
               bone neck {
                 bone head {
-                  cube skull { origin = (-3u, 13u, -13.5u); size = (6u, 5u, 8u); surface = skin.skull; }
+                  cube skull { at = (-3u, 13u, -13.5u); size = (6u, 5u, 8u); surface = skin.skull; }
                   bone jaw {}
                   bone ear_l {}
                   bone ear_r {}
                 }
               }
               bone front_left_upper {
-                cube fl_u { origin = (-4.5u, ${opts.lowerY !== undefined ? 6.6 : 4.5}u, -6.8u); size = (2u, 5u, 2u); surface = skin.limb; }
+                cube fl_u { at = (-4.5u, ${opts.lowerY !== undefined ? 6.6 : 4.5}u, -6.8u); size = (2u, 5u, 2u); surface = skin.limb; }
                 bone front_left_lower {
-                  cube fl_l { origin = (-4.2u, ${opts.lowerY ?? 1.2}u, -6.5u); size = (2u, 5u, 2u); surface = skin.limb; }
-                  bone front_left_paw { cube fl_p { origin = (-5u, 0u, -7.2u); size = (3u, 3u, 3u); surface = skin.paw; } }
+                  cube fl_l { at = (-4.2u, ${opts.lowerY ?? 1.2}u, -6.5u); size = (2u, 5u, 2u); surface = skin.limb; }
+                  bone front_left_paw { cube fl_p { at = (-5u, 0u, -7.2u); size = (3u, 3u, 3u); surface = skin.paw; } }
                 }
               }
               bone front_right_upper {
-                cube fr_u { origin = (2.5u, 4.5u, -6.8u); size = (2u, 5u, 2u); surface = skin.limb; }
+                cube fr_u { at = (2.5u, 4.5u, -6.8u); size = (2u, 5u, 2u); surface = skin.limb; }
                 bone front_right_lower {
-                  cube fr_l { origin = (2.2u, 1.2u, -6.5u); size = (2u, 5u, 2u); surface = skin.limb; }
-                  bone front_right_paw { cube fr_p { origin = (2u, 0u, -7.2u); size = (3u, 3u, 3u); surface = skin.paw; } }
+                  cube fr_l { at = (2.2u, 1.2u, -6.5u); size = (2u, 5u, 2u); surface = skin.limb; }
+                  bone front_right_paw { cube fr_p { at = (2u, 0u, -7.2u); size = (3u, 3u, 3u); surface = skin.paw; } }
                 }
               }
             }
           }
           bone tail_base {
-            cube tb { origin = (-1.5u, 9.8u, 7u); size = (3u, 3u, 3u); surface = skin.paw; }
+            cube tb { at = (-1.5u, 9.8u, 7u); size = (3u, 3u, 3u); surface = skin.paw; }
             bone tail_mid {
               bone tail_tip {}
             }
           }
           bone back_left_thigh {
-            cube bl_t { origin = (-4.5u, 4.5u, 3.8u); size = (2u, 5u, 2u); surface = skin.limb; }
+            cube bl_t { at = (-4.5u, 4.5u, 3.8u); size = (2u, 5u, 2u); surface = skin.limb; }
             bone back_left_hock {
-              cube bl_h { origin = (-4.2u, 1.2u, 4.8u); size = (2u, 5u, 2u); surface = skin.limb; }
-              bone back_left_paw { cube bl_p { origin = (-5u, 0u, 3.5u); size = (3u, 3u, 3u); surface = skin.paw; } }
+              cube bl_h { at = (-4.2u, 1.2u, 4.8u); size = (2u, 5u, 2u); surface = skin.limb; }
+              bone back_left_paw { cube bl_p { at = (-5u, 0u, 3.5u); size = (3u, 3u, 3u); surface = skin.paw; } }
             }
           }
           bone back_right_thigh {
-            cube br_t { origin = (2.5u, 4.5u, 3.8u); size = (2u, 5u, 2u); surface = skin.limb; }
+            cube br_t { at = (2.5u, 4.5u, 3.8u); size = (2u, 5u, 2u); surface = skin.limb; }
             bone back_right_hock {
-              cube br_h { origin = (2.2u, 1.2u, 4.8u); size = (2u, 5u, 2u); surface = skin.limb; }
-              bone back_right_paw { cube br_p { origin = (2u, 0u, 3.5u); size = (3u, 3u, 3u); surface = skin.paw; } }
+              cube br_h { at = (2.2u, 1.2u, 4.8u); size = (2u, 5u, 2u); surface = skin.limb; }
+              bone back_right_paw { cube br_p { at = (2u, 0u, 3.5u); size = (3u, 3u, 3u); surface = skin.paw; } }
             }
           }
         }

@@ -221,7 +221,7 @@ const testProportionalWorldSpaceBoxProjectedUvs = (): void => {
   assert.ok(ironBatch.positions.toArray().length / 12 > 6, 'Boundary-crossing mullion must tile');
 
   // Verify full structure compile keeps all atlas UVs strictly inside [0, 1].
-  const src = `ashfox 1 structure uv_struct { import "std/asset/furniture/tables" as tables; size = (11b, 7b, 11b); palette { oak = oak_planks; door = oak_door(facing = north, half = lower, hinge = left, open = false); } floor f { y = 0b; height = 5b; room r { from = (1b, 1b); size = (9b, 9b); kind = tavern; floor = oak; wall = oak; ceiling = oak; interior { dna { arch = rustic; } place d { asset=tables.SpruceDiningTable; at = (4, 1, 4); facing = north; } place bar {asset=tables.Counter; at = (2, 1, 2); facing = south; } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
+  const src = `ashfox 1 structure uv_struct { import "std/asset/furniture/tables" as tables; size = (11b, 7b, 11b); palette { oak = oak_planks; door = oak_door(facing = north, half = lower, hinge = left, open = false); } floor f { at = 0b; height = 5b; room r { from = (1b, 1b); size = (9b, 9b); kind = tavern; floor = oak; wall = oak; ceiling = oak; interior { dna { arch = rustic; } place d { asset=tables.SpruceDiningTable; at = (4, 1, 4); facing = north; } place bar {asset=tables.Counter; at = (2, 1, 2); facing = south; } } } facade r.south { door { at = center; size = (1b, 2b); block = door; } } } }`;
   const product = compileFurnishedRoom('uv_struct', src);
   const atlasBatches = product.bakedMesh.batches.filter((b) =>
     b.textureId.startsWith('struct_atlas_'),

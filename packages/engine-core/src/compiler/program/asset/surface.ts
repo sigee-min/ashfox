@@ -43,7 +43,7 @@ const originOf = (
   readonly value: readonly [bigint, bigint] | null;
   readonly span: SourceSpan;
 } => {
-  const entry = property(chart, 'origin');
+  const entry = property(chart, 'at');
   if (entry === null) return { present: false, value: null, span: chart.span };
   const value = entry.value;
   if (value.kind !== 'vector' || value.values.length !== 2) {

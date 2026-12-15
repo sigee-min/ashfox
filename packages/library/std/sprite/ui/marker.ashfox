@@ -18,14 +18,12 @@ module marker {
   }
 
   export resource diamond_pin : mask {
-    width = 32px;
-    height = 32px;
-    badge pin { variant = badges.pin.variant; cx = badges.pin.cx; cy = badges.pin.cy; rx = badges.pin.rx; ry = badges.pin.ry; }
+    size = (32px, 32px);
+    badge pin { variant = badges.pin.variant; at = (badges.pin.cx, badges.pin.cy); rx = badges.pin.rx; ry = badges.pin.ry; }
   }
 
   export resource chevron_down : mask {
-    width = 32px;
-    height = 24px;
-    badge chev { variant = badges.chev.variant; cx = badges.chev.cx; cy = badges.chev.cy; rx = badges.chev.rx; ry = badges.chev.ry; stroke = badges.chev.stroke; }
+    size = (32px, 24px);
+    badge chev { variant = badges.chev.variant; at = (badges.chev.cx, badges.chev.cy); rx = badges.chev.rx; ry = badges.chev.ry; stroke = badges.chev.stroke; }
   }
 }

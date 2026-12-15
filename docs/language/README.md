@@ -7,6 +7,20 @@ and version the source to change the asset.
 
 On narrow screens, scroll wide reference tables horizontally to read the remaining columns. With a keyboard, focus the table’s scroll area and use the Left and Right arrows.
 
+## Placement fields
+
+| Field | Meaning | Example |
+| --- | --- | --- |
+| `at` | Anchor position, such as a rectangle's starting corner or a circle's center | `at = (4px, 8px);` |
+| `size` | Full extent in axis order | `size = (4u, 6u, 2u);` |
+| `from`, `to` | Opposing corners or endpoints | `from = (1px, 1px); to = (9px, 3px);` |
+| `rotate` | Rotation in degrees | `rotate = (0deg, 90deg, 0deg);` |
+| `facing` | Cardinal direction | `facing = east;` |
+| `offset` | Relative shift from the anchor | `offset = (1u, 0u, 0u);` |
+
+Use `time` for VFX intervals and `x_axis`, `y_axis`, `z_axis` for frame basis directions.
+A single measurement keeps its specific name, such as a road's `width` or a cylinder's `height`.
+
 ## Find a specification
 
 | Reference                               | Contents                                                                                       |
@@ -590,7 +604,7 @@ Ground sprite
 | `texture` | `{"kind":"asset"}` | false | — | Sprite reference. |
 | `upper` | `{"kind":"tag"}` | true | — | Second sprite above the first. |
 | `height` | `{"kind":"vec2","unit":"metre"}` | true | — | Height range. |
-| `width` | `{"kind":"number","unit":"metre","min":0.001}` | true | — | Card width. |
+| `card_width` | `{"kind":"number","unit":"metre","min":0.001}` | true | — | Card width. |
 | `blades` | `{"kind":"number","unit":"none","integer":true,"min":1,"max":16}` | true | — | Upright card count. |
 | `bend` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Tip deflection. |
 | `emissive` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Self illumination. |
@@ -1165,7 +1179,7 @@ Height operation
 | `width` | `{"kind":"number","unit":"texel","min":0,"max":256,"integer":false}` | true | `1` | Line width at recipe resolution. |
 | `phase` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | true | `0` | Stripe shift in periods. |
 | `pattern` | `{"kind":"enum","values":["vertical","horizontal","dashed","rings"]}` | true | `"vertical"` | Stripe layout. |
-| `depth` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | true | `0.5` | Joint depth. |
+| `joint_depth` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | true | `0.5` | Joint depth. |
 
 ### `texture_roughness`
 
@@ -1306,8 +1320,7 @@ Wall base
 | `tile` | `{"kind":"tag"}` | false | — | Surface role. |
 | `cap_tile` | `{"kind":"tag"}` | false | — | Surface role. |
 | `reveal_tile` | `{"kind":"tag"}` | true | — | Surface role. |
-| `depth` | `{"kind":"number","unit":"none","min":0,"max":96}` | false | — | Extent in sixteenths. |
-| `height` | `{"kind":"number","unit":"none","min":0,"max":96}` | false | — | Extent in sixteenths. |
+| `size` | `{"kind":"vec2","unit":"none","min":0,"max":96}` | false | — | Depth and height in sixteenths. |
 | `cap_height` | `{"kind":"number","unit":"none","min":0,"max":96}` | false | — | Extent in sixteenths. |
 
 ### `trim_profile`

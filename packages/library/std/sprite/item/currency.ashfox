@@ -24,26 +24,22 @@ module currency {
   }
 
   export resource coin_disc : mask {
-    width = 96px;
-    height = 96px;
-    circle disc { cx = 48px; cy = 48px; radius = 44px; }
+    size = (96px, 96px);
+    circle disc { at = (48px, 48px); radius = 44px; }
   }
 
   export resource gem_lozenge : mask {
-    width = 48px;
-    height = 48px;
-    badge lozenge { variant = badges.lozenge.variant; cx = badges.lozenge.cx; cy = badges.lozenge.cy; rx = badges.lozenge.rx; ry = badges.lozenge.ry; }
+    size = (48px, 48px);
+    badge lozenge { variant = badges.lozenge.variant; at = (badges.lozenge.cx, badges.lozenge.cy); rx = badges.lozenge.rx; ry = badges.lozenge.ry; }
   }
 
   export resource star_token : mask {
-    width = 64px;
-    height = 64px;
-    star emblem { cx = 32px; cy = 32px; outer_r = 28px; inner_r = 12px; points = 8; roundness = 1px; }
+    size = (64px, 64px);
+    star emblem { at = (32px, 32px); outer_r = 28px; inner_r = 12px; points = 8; roundness = 1px; }
   }
 
   export resource coin_ring : mask {
-    width = 96px;
-    height = 96px;
-    ring rim { cx = 48px; cy = 48px; radius = 40px; thickness = 8px; }
+    size = (96px, 96px);
+    ring rim { at = (48px, 48px); radius = 40px; thickness = 8px; }
   }
 }

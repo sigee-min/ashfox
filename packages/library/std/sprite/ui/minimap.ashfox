@@ -29,14 +29,12 @@ module minimap {
   }
 
   export resource frame_ring : mask {
-    width = 96px;
-    height = 96px;
-    ring outer { cx = 48px; cy = 48px; radius = 42px; thickness = 10px; }
+    size = (96px, 96px);
+    ring outer { at = (48px, 48px); radius = 42px; thickness = 10px; }
   }
 
   export resource player_cursor : mask {
-    width = 32px;
-    height = 32px;
+    size = (32px, 32px);
     polygon arrow { points = [(16px, 4px), (28px, 26px), (16px, 20px), (4px, 26px)]; radius = 1px; }
   }
 }

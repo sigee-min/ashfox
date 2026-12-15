@@ -57,15 +57,15 @@ model ped_signal {
     bind bone root to frame.root;
     geometry {
       bone root {
-        cube shoe { origin = (-4u, 0u, -4u); size = (8u, 3u, 8u); surface = skin.shoe; }
-        cube mast { origin = (-1u, 3u, -1u); size = (2u, 27u, 2u); surface = skin.mast; }
-        cube button { origin = (-2u, 16u, -3u); size = (4u, 5u, 3u); surface = skin.button; }
-        cube case { origin = (-4u, 30u, -4u); size = (8u, 13u, 5u); surface = skin.case; }
-        cube visor { origin = (-4u, 43u, -4.5u); size = (8u, 1u, 6u); surface = skin.visor; }
-        cube head { origin = (-1u, 39u, -4.5u); size = (2u, 2u, 1u); surface = glow.head; }
-        cube body { origin = (-1u, 35u, -4.5u); size = (2u, 3u, 1u); surface = glow.body; }
-        cube arm { origin = (-2u, 36u, -4.7u); size = (4u, 1u, 1u); surface = glow.arm; }
-        cube foot { origin = (-2u, 32u, -4.5u); size = (1u, 3u, 1u); mirror_x = foot_right; surface = glow.foot; }
+        cube shoe { at = (-4u, 0u, -4u); size = (8u, 3u, 8u); surface = skin.shoe; }
+        cube mast { at = (-1u, 3u, -1u); size = (2u, 27u, 2u); surface = skin.mast; }
+        cube button { at = (-2u, 16u, -3u); size = (4u, 5u, 3u); surface = skin.button; }
+        cube case { at = (-4u, 30u, -4u); size = (8u, 13u, 5u); surface = skin.case; }
+        cube visor { at = (-4u, 43u, -4.5u); size = (8u, 1u, 6u); surface = skin.visor; }
+        cube head { at = (-1u, 39u, -4.5u); size = (2u, 2u, 1u); surface = glow.head; }
+        cube body { at = (-1u, 35u, -4.5u); size = (2u, 3u, 1u); surface = glow.body; }
+        cube arm { at = (-2u, 36u, -4.7u); size = (4u, 1u, 1u); surface = glow.arm; }
+        cube foot { at = (-2u, 32u, -4.5u); size = (1u, 3u, 1u); mirror_x = foot_right; surface = glow.foot; }
       }
     }
   }

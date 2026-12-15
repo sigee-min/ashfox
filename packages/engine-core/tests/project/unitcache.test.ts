@@ -72,17 +72,17 @@ const files = [
  import "../module/colors.ashfox" as ${name}_colors;
  duration = 0.65s; fps = 30; loop = once; palette = ${name}_colors.Glow;
  element main : slash_arc {
- at = 0.10s..0.34s; blend = additive; radius = 7u..18u; arc = -75deg..95deg;
- pitch = 14deg; position = (0u, 2u, 0u); rotation = (15deg, 0deg, 0deg); spin = 90deg;
+ time = 0.10s..0.34s; blend = additive; radius = 7u..18u; arc = -75deg..95deg;
+ pitch = 14deg; at = (0u, 2u, 0u); rotate = (15deg, 0deg, 0deg); spin = 90deg;
  texture slash_streak { posterize = 4; bristles = 60%; }
  dissolve directional_wipe { frames = 10; edge_glow = core; }
  scale = 0.85 -> 1.10 ease_out -> 1.18;
  }
  emitter sparks : voxel_burst {
- at = 0.13s..0.62s; seed = 42; count = 24; shape = cone(55deg, 3u);
+ time = 0.13s..0.62s; seed = 42; count = 24; shape = cone(55deg, 3u);
  particle = shard; speed = 18u..34u; life = 0.25s..0.55s; gravity = -28u;
  drag = 1.4; turbulence = curl(1.8, 7u);
- ground { y = 0u; bounce = 45%; friction = 70%; }
+ ground { at = 0u; bounce = 45%; friction = 70%; }
  size_over_life = 1.2u -> 0.9u -> 0u;
  color_over_life = core -> mid -> edge;
  }
@@ -264,7 +264,7 @@ const checkModules = () => {
     ['empty', '', cache.assetUnits],
     [
       'maskkit',
-      'export resource m : mask { width = 64px; height = 64px; rect r { x = 4px; y = 4px; width = 56px; height = 56px; } }',
+      'export resource m : mask { size = (64px, 64px); rect r { at = (4px, 4px); size = (56px, 56px); } }',
       cache.spriteUnits,
     ],
     [

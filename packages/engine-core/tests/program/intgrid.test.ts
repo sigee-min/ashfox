@@ -53,7 +53,7 @@ const compile = (
     ${library}${customModel ? 'import "./fixture.ashfox" as fixture;' : ''}
     size = (15b, 8b, 15b); seed = 71;
     palette { oak = oak_planks;  ${edits.includes('block = slab') ? 'slab = oak_slab(type = bottom);' : ''} ${edits.includes('block = fence') ? 'fence = oak_fence;' : ''} }
-    floor g { y = 0b; height = 6b;
+    floor g { at = 0b; height = 6b;
       room hall { from = (1b, 1b); size = (13b, 13b); kind = hall; shape = ${shape}; floor = oak; wall = oak; ceiling = oak;
         interior {
           dna { arch = rustic; organic = 0; }
@@ -191,7 +191,7 @@ const testFramedPositionProvenance = (): void => {
         size = (24b, 8b, 24b); seed = 71;
         palette { oak = oak_planks; }
         prefab wing {
-          floor g { y = 0b; height = 6b;
+          floor g { at = 0b; height = 6b;
             room hall { from = (1b, 1b); size = (13b, 13b); kind = hall; floor = oak; wall = oak; ceiling = oak;
               interior { dna { arch = rustic; organic = 0; }
                 wall_line { on = north; ${member} }
@@ -317,7 +317,7 @@ const testComfortableHeadroomCoverage = (): void => {
       oak = oak_planks;
       ${ceiling.includes('block = stair') ? 'stair = oak_stairs(facing = east, half = top);' : ''}
     }
-    floor g { y = 0b; height = 5b;
+    floor g { at = 0b; height = 5b;
       room hall { from = (1b, 1b); size = (7b, 6b); kind = hall; floor = oak; wall = oak; ceiling = oak;
         interior {
           dna { arch = rustic; organic = 0; }
@@ -392,7 +392,7 @@ const testDuplicatePropIds = (): void => {
 const twoRoomSource = (hall: string) => `ashfox 1 structure identities {
   size = (22b, 7b, 11b);
   palette { oak = oak_planks; }
-  floor f { y = 0b; height = 5b;
+  floor f { at = 0b; height = 5b;
     room hall { from = (1b, 1b); size = (9b, 9b); floor = oak; wall = oak; ceiling = oak;
       interior {
         ${hall}

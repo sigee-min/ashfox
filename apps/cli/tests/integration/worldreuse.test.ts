@@ -22,18 +22,16 @@ world multiview_water_probe {
   }
   preview water_opaque {
     camera = perspective;
-    position = (32, 18, 44);
+    at = (32, 18, 44);
     target = (0, 6, 0);
-    width = 96;
-    height = 64;
+    size = (96, 64);
   }
   preview water_transparent {
     camera = perspective;
-    position = (-28, 16, 40);
+    at = (-28, 16, 40);
     target = (4, 6, -4);
     camera { fov = 52; }
-    width = 96;
-    height = 64;
+    size = (96, 64);
     background = transparent;
   }
   region island {

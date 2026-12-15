@@ -419,7 +419,7 @@ try {
 for (const inflate of [3000000, 9000000]) {
   const inflated = source.replace(
     'cube foot{',
-    `cube foot{rotation=(0,45deg,0);inflate=${inflate}u;`,
+    `cube foot{rotate=(0,45deg,0);inflate=${inflate}u;`,
   );
   const result = compileResult(inflated, 'village_lantern');
   assert.ok(!result.ok);

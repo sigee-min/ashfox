@@ -20,12 +20,10 @@ export const PIXEL_KEYS = new Set([
   'inset',
   'bevel_width',
   'axis',
-  'x',
-  'y',
+  'size',
   'width',
   'height',
-  'cx',
-  'cy',
+
   'rx',
   'ry',
   'r2',
@@ -132,14 +130,9 @@ export const deriveCylinderAxis = (
   if ((shadeRec.form !== 'cylinder' && shadeRec.form !== 'bevel') || 'axis' in shadeRec) return;
   if (
     (shape.kind === 'capsule' || shape.kind === 'line' || shape.kind === 'blade') &&
-    typeof shape.x1 === 'number' &&
-    typeof shape.y1 === 'number' &&
-    typeof shape.x2 === 'number' &&
-    typeof shape.y2 === 'number'
+    Array.isArray(shape.from) &&
+    Array.isArray(shape.to)
   ) {
-    shadeRec.axis = [
-      [shape.x1, shape.y1],
-      [shape.x2, shape.y2],
-    ];
+    shadeRec.axis = [shape.from, shape.to];
   }
 };

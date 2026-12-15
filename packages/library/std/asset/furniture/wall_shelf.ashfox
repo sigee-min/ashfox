@@ -14,9 +14,9 @@ model wall_shelf {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube ledge { origin = (-12u, 5u, -4u); size = (24u, 2u, 8u); surface = skin.oak1; }
-        cube left { origin = (-9u, 0u, 0u); size = (2u, 5u, 4u); surface = skin.spruce1; }
-        cube right { origin = (7u, 0u, 0u); size = (2u, 5u, 4u); surface = skin.spruce1; }
+        cube ledge { at = (-12u, 5u, -4u); size = (24u, 2u, 8u); surface = skin.oak1; }
+        cube left { at = (-9u, 0u, 0u); size = (2u, 5u, 4u); surface = skin.spruce1; }
+        cube right { at = (7u, 0u, 0u); size = (2u, 5u, 4u); surface = skin.spruce1; }
       }
     }
   }

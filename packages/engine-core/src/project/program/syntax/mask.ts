@@ -79,7 +79,7 @@ const fieldValue = (reader: Reader, key: string, value: ProgramExpr): unknown =>
   if (key === 'points' && value.kind === 'vector') return value.values.map((v) => pair(reader, v));
   if (key === 'cap' && value.kind === 'name') return value.value;
   if (key === 'points') return numeric(reader, value, 'plain');
-  if (['rotation', 'start_deg', 'end_deg'].includes(key)) return numeric(reader, value, 'degree');
+  if (['rotate', 'start_deg', 'end_deg'].includes(key)) return numeric(reader, value, 'degree');
   return numeric(reader, value, 'texel');
 };
 
@@ -89,7 +89,7 @@ const recordFor = (reader: Reader, kind: string, fields: Map<string, ProgramExpr
   for (const [key, value] of fields) {
     if (!SHAPE_KEYS_BY_KIND[type]?.includes(key))
       invalid(reader, 'Unexpected ' + kind + ' property ' + key);
-    record[key] = ['from', 'to', 'at'].includes(key)
+    record[key] = ['from', 'to', 'at', 'size'].includes(key)
       ? pair(reader, value)
       : fieldValue(reader, key, value);
   }

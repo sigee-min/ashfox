@@ -118,7 +118,7 @@ model biped_host {
     requires rig skeleton: biped.BipedRig;
     requires surface skin: PieceSurface;
     bind bone root to skeleton.root;
-    geometry { bone root { cube torso { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.plate; } } }
+    geometry { bone root { cube torso { at = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.plate; } } }
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = biped.BipedSkeleton;
@@ -149,7 +149,7 @@ model quad_host {
     requires rig skeleton: quad.QuadrupedRig;
     requires surface skin: PieceSurface;
     bind bone root to skeleton.root;
-    geometry { bone root { cube torso { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.plate; } } }
+    geometry { bone root { cube torso { at = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.plate; } } }
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = quad.QuadrupedSkeleton;
@@ -179,7 +179,7 @@ model piece {
     requires rig skeleton: armor_slots.ArmorPieceRig;
     requires surface skin: PieceSurface;
     bind bone root to skeleton.root;
-    geometry { bone root { cube shell { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.plate; } } }
+    geometry { bone root { cube shell { at = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.plate; } } }
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = armor_slots.ArmorPieceSkeleton;
@@ -242,8 +242,8 @@ module plate_piece {
   export component PlatePiece {
     requires socket mount: armor_slots.ArmorSlot;
     requires surface skin: PlateSurface;
-    bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
-    geometry { bone root { cube shell { origin = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = skin.plate; } } }
+    bind socket mount to bone root { frame { at = (0u, 0u, 0u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
+    geometry { bone root { cube shell { at = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = skin.plate; } } }
   }
   meta piece_armor : std.ArmorPieceMeta { rig = "${rig}"; slot = "${slot}"; clearance_u = ${clearance}; }
 }
@@ -268,7 +268,7 @@ model equipped {
     requires rig skeleton: r.${rigName};
     requires surface skin: plate.PlateSurface;
     bind bone root to skeleton.root;
-    geometry { bone root { cube torso { origin = (-1u, -2u, -1u); size = (2u, 2u, 2u); surface = skin.plate; } } }
+    geometry { bone root { cube torso { at = (-1u, -2u, -1u); size = (2u, 2u, 2u); surface = skin.plate; } } }
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = r.${skelName};
@@ -331,13 +331,13 @@ model local_equipped {
     requires rig skeleton: biped.BipedRig;
     requires surface skin: PieceSurface;
     bind bone root to skeleton.root;
-    geometry { bone root { cube torso { origin = (-1u, -2u, -1u); size = (2u, 2u, 2u); surface = skin.plate; } } }
+    geometry { bone root { cube torso { at = (-1u, -2u, -1u); size = (2u, 2u, 2u); surface = skin.plate; } } }
   }
   component LocalPlate {
     requires socket mount: armor_slots.ArmorSlot;
     requires surface skin: PieceSurface;
-    bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
-    geometry { bone root { cube shell { origin = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = skin.plate; } } }
+    bind socket mount to bone root { frame { at = (0u, 0u, 0u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
+    geometry { bone root { cube shell { at = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = skin.plate; } } }
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = biped.BipedSkeleton;
@@ -394,7 +394,7 @@ module ${name} {
     joint root { parent = none; role = root; channels = rotation; }
     socket ${slot}: armor.ArmorSlot {
       joint = root; capacity = one;
-      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+      frame { at = (0u, 0u, 0u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
     }
   }
   export skeleton GuardSkeleton : Guard {

@@ -1,3 +1,4 @@
+import { shapeSource } from '../support/shapeSource';
 import assert from 'node:assert/strict';
 import { compileSpriteDocument } from '../../src/compiler/sprite/compile';
 import { paintSpriteStages } from '../../src/compiler/sprite/paint';
@@ -49,7 +50,7 @@ const thinSprite = compileSpriteDocument({
       op: 'shape',
       material: 'ink',
       shade: { form: 'flat' },
-      shape,
+      shape: shapeSource(shape),
     })),
   },
 });
@@ -164,14 +165,14 @@ const compilePatternClipSprite = (withPattern: boolean) => {
           op: 'shape',
           material: 'bg',
           shade: { form: 'flat' },
-          shape: { kind: 'rect', x: 0, y: 0, width: 64, height: 64 },
+          shape: { kind: 'rect', at: [0, 0], size: [64, 64] },
         },
         {
           id: 'dash',
           op: 'shape',
           material: 'ink',
           shade: { form: 'flat' },
-          shape: patternClipBadge,
+          shape: shapeSource(patternClipBadge),
         },
         ...(withPattern
           ? [
@@ -211,7 +212,7 @@ for (const variant of BADGE_VARIANTS) {
     rotation: 13,
   };
   assertCoverage(badge);
-  const read = (value: unknown) => readShape('badge.ashfox', value, 96, 80, '/shape');
+  const read = (value: Badge) => readShape('badge.ashfox', shapeSource(value), 96, 80, '/shape');
   assert.deepEqual(read(badge), badge);
   const stroked = { ...badge, stroke: 2 };
   if (variant === 'glyph' || variant === 'chevron') {
@@ -231,14 +232,14 @@ for (const variant of BADGE_VARIANTS) {
 const material = 'lichen';
 const solid = { kind: 'solid' };
 const shade = { form: 'flat' };
-const canvasRect = { kind: 'rect', x: 0, y: 0, width: 64, height: 64 };
+const canvasRect = { kind: 'rect', at: [0, 0], size: [64, 64] };
 const fill = { id: 'paper', op: 'fill', material, pattern: solid };
 const curved = {
   id: 'dew',
   op: 'shape',
   material,
   shade,
-  shape: { kind: 'ellipse', cx: 12.25, cy: 10.75, rx: 18, ry: 14 },
+  shape: { kind: 'ellipse', at: [12.25, 10.75], rx: 18, ry: 14 },
 };
 
 const renderAlpha = (layers: readonly unknown[]) => {

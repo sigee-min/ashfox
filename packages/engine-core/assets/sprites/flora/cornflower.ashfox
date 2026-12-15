@@ -22,12 +22,12 @@ sprite cornflower {
     shade { form = round; light = top_left; contrast = 2; }
   }
   star petals {
-    cx = 32px; cy = 24px; outer_r = 13px; inner_r = 6.5px; points = 8; roundness = 1px;
+    at = (32px, 24px); outer_r = 13px; inner_r = 6.5px; points = 8; roundness = 1px;
     material = flora.cornflower_blue;
     shade { form = round; light = top_left; contrast = 2; }
   }
   circle core {
-    cx = 32px; cy = 24px; radius = 4px;
+    at = (32px, 24px); radius = 4px;
     material = flora.cornflower_core;
     shade { form = round; light = top_left; contrast = 2; }
   }

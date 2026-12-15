@@ -39,7 +39,7 @@ structure rustic_doors { import "std/asset/furniture/seating" as seats; import "
   }
 
   floor main {
-    y = 0b;
+    at = 0b;
     height = 7b;
     room hall {
       from = (1b, 1b);
@@ -52,17 +52,17 @@ structure rustic_doors { import "std/asset/furniture/seating" as seats; import "
       ceiling = spruce;
       interior {
         dna { arch = rustic; mood = warm_hearth; organic = 0.5; }
-        alcove hearth_niche { kind = fireplace; wall = north; width = 3; height = 3; }
+        alcove hearth_niche { kind = fireplace; wall = north; size = (3, 3); }
         place hero_table {asset=tables.SpruceDiningTable;} place seat_0 {asset=seats.OakChair;} place seat_1 {asset=seats.OakChair;}
 
       }
     }
     facade hall.south {
-      door { at = 2b; width = 1b; height = 2b; block = door; hinge = left; frame = log; lintel = beam; }
-      door { at = 7b; width = 1b; height = 2b; block = door; hinge = right; frame = log; lintel = beam; }
+      door { at = 2b; size = (1b, 2b); block = door; hinge = left; frame = log; lintel = beam; }
+      door { at = 7b; size = (1b, 2b); block = door; hinge = right; frame = log; lintel = beam; }
     }
     facade hall.east {
-      door { at = 5b; width = 1b; height = 2b; block = door; hinge = right; frame = log; lintel = beam; }
+      door { at = 5b; size = (1b, 2b); block = door; hinge = right; frame = log; lintel = beam; }
     }
   }
 }
@@ -85,7 +85,7 @@ structure shoji_room {
   }
 
   floor main {
-    y = 0b;
+    at = 0b;
     height = 7b;
     room tea_room {
       from = (1b, 1b);
@@ -102,7 +102,7 @@ structure shoji_room {
       }
     }
     facade tea_room.south {
-      door { at = 4b; width = 1b; height = 2b; block = door; hinge = left; frame = log; lintel = beam; }
+      door { at = 4b; size = (1b, 2b); block = door; hinge = left; frame = log; lintel = beam; }
     }
   }
 }
@@ -196,7 +196,7 @@ structure large_shoji_hall {
   }
 
   floor main {
-    y = 0b;
+    at = 0b;
     height = 7b;
     room grand_hall {
       from = (1b, 1b);
@@ -213,7 +213,7 @@ structure large_shoji_hall {
       }
     }
     facade grand_hall.south {
-      door { at = 4b; width = 1b; height = 2b; block = door; hinge = left; frame = log; lintel = beam; }
+      door { at = 4b; size = (1b, 2b); block = door; hinge = left; frame = log; lintel = beam; }
     }
   }
 }

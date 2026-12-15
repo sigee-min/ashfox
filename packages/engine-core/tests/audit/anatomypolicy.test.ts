@@ -88,12 +88,12 @@ model main {
     bind bone shoulder to skeleton.shoulder;
     geometry {
       bone root {
-        cube base { origin = (-2u, 0u, -2u); size = (4u, 5u, 4u); surface = skin.base; }
+        cube base { at = (-2u, 0u, -2u); size = (4u, 5u, 4u); surface = skin.base; }
         bone chest {
-          cube chest_core { origin = (-4u, 5u, -3u); size = (8u, 7u, 6u); surface = skin.torso; }
+          cube chest_core { at = (-4u, 5u, -3u); size = (8u, 7u, 6u); surface = skin.torso; }
           ${opts.siblingExtra ?? ''}
           bone shoulder {
-            cube limb_upper { origin = ${opts.childOrigin}; size = ${opts.childSize}; surface = skin.limb; }
+            cube limb_upper { at = ${opts.childOrigin}; size = ${opts.childSize}; surface = skin.limb; }
           }
         }
       }
@@ -139,7 +139,7 @@ const siblingOverlap = compileSource(
     childOrigin: '(-4.5u, 3u, -1.5u)',
     childSize: '(3u, 6u, 3u)',
     siblingExtra:
-      'cube chest_inner { origin = (-2u, 6u, -1u); size = (4u, 5u, 3u); surface = skin.inner; }',
+      'cube chest_inner { at = (-2u, 6u, -1u); size = (4u, 5u, 3u); surface = skin.inner; }',
   }),
 );
 const siblingReport = analyzeAnatomy(
@@ -187,13 +187,13 @@ model main {
         trim = (#2c323b, #454d59, #667282);
         eye = #dfd0b0;
       }
-      stamp eyes { size = (8px, 2px); rect eye { x = 0px; y = 0px; width = 2px; height = 2px; mirror = x; fill = eye; } }
+      stamp eyes { size = (8px, 2px); rect eye { at = (0px, 0px); size = (2px, 2px); mirror = x; fill = eye; } }
       chart base { layout = box; fill = coat; pattern border { paint = trim; width = 1px; edges = all; } }
       chart skull { layout = box; fill = coat; pattern border { paint = trim; width = 1px; edges = all; } }
       ${opts.headExtra ? 'chart muzzle { layout = box; fill = coat; pattern border { paint = trim; width = 1px; edges = all; } }' : ''}
       ${opts.accessoryExtra ? 'chart brim { layout = box; fill = coat; pattern border { paint = trim; width = 1px; edges = all; } }' : ''}
       chart eye { layout = flat;
-        mask { rect panel1 { mirror = x; x = 1px; y = 0.5px; width = 2px; height = 2px; } }
+        mask { rect panel1 { mirror = x; at = (1px, 0.5px); size = (2px, 2px); } }
         fill = coat;
         stamp eyes { at = (2px, 1px); protect = true; }
       }
@@ -205,7 +205,7 @@ model main {
       ? `component BrimHat {
     requires socket mount: HeadWear;
     requires surface skin: Skin;
-    bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    bind socket mount to bone root { frame { at = (0u, 0u, 0u); x_axis = (1,0,0); y_axis = (0,1,0); z_axis = (0,0,1); } }
     geometry { bone root { ${opts.accessoryExtra} } }
   }`
       : ''
@@ -218,16 +218,16 @@ model main {
     bind bone head to skeleton.head;
     ${
       opts.accessoryExtra
-        ? 'bind socket head_wear to bone head { frame { origin = (0u, 7u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }'
+        ? 'bind socket head_wear to bone head { frame { at = (0u, 7u, 0u); x_axis = (1,0,0); y_axis = (0,1,0); z_axis = (0,0,1); } }'
         : ''
     }
     geometry {
       bone root {
-        cube base { origin = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.base; }
+        cube base { at = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.base; }
         bone head {
-          cube skull { origin = (-4u, 8u, -4u); size = (8u, 7u, 8u); surface = skin.skull; }
+          cube skull { at = (-4u, 8u, -4u); size = (8u, 7u, 8u); surface = skin.skull; }
           expression_slot face {
-            origin = (3u, 11u, -4.08u);
+            at = (3u, 11u, -4.08u);
             size = (6u, 3u);
             u_axis = (-1u, 0u, 0u);
             v_axis = (0u, 1u, 0u);
@@ -246,10 +246,9 @@ model main {
 
 const clearFace = compileSource(
   makeExprFaceModel({
-    headExtra:
-      'cube muzzle { origin = (-2u, 9u, -8u); size = (4u, 2u, 4u); surface = skin.muzzle; }',
+    headExtra: 'cube muzzle { at = (-2u, 9u, -8u); size = (4u, 2u, 4u); surface = skin.muzzle; }',
     accessoryExtra:
-      'cube brim { origin = (-4.5u, -0.5u, -5.5u); size = (9u, 1u, 3u); surface = skin.brim; }',
+      'cube brim { at = (-4.5u, -0.5u, -5.5u); size = (9u, 1u, 3u); surface = skin.brim; }',
   }),
 );
 

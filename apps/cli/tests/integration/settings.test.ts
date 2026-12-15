@@ -468,7 +468,7 @@ sprite noisy_tile {
   canvas = (64px, 64px);
   fill blocks {
     material = stone;
-    pattern brick { width = 32px; height = 16px; mortar = 2px; stagger = 16px; seed = 42; mortar_material = mortar; }
+    pattern brick { size = (32px, 16px); mortar = 2px; stagger = 16px; seed = 42; mortar_material = mortar; }
     grain clustered { amount = 1; seed = 19; }
   }
   pattern lichen {

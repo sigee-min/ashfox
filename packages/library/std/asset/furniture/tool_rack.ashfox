@@ -14,15 +14,15 @@ model tool_rack {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube brace { origin = (-12u, 5u, 0u); size = (24u, 1u, 1u); surface = skin.spruce1; }
-        cube board { origin = (-12u, 6u, 0u); size = (24u, 5u, 2u); surface = skin.oak1; }
-        cube rail { origin = (-12u, 7u, -1u); size = (24u, 1u, 1u); surface = skin.spruce1; }
-        cube birch0 { origin = (-8u, 0u, -2u); size = (1u, 10u, 1u); surface = skin.birch1; }
-        cube worn_steel0 { origin = (-8u, 10u, -2u); size = (4u, 2u, 1u); surface = skin.worn_steel1; }
-        cube birch8 { origin = (0u, 0u, -2u); size = (1u, 10u, 1u); surface = skin.birch1; }
-        cube worn_steel8 { origin = (0u, 10u, -2u); size = (4u, 2u, 1u); surface = skin.worn_steel1; }
-        cube birch16 { origin = (8u, 0u, -2u); size = (1u, 10u, 1u); surface = skin.birch1; }
-        cube worn_steel16 { origin = (8u, 10u, -2u); size = (4u, 2u, 1u); surface = skin.worn_steel1; }
+        cube brace { at = (-12u, 5u, 0u); size = (24u, 1u, 1u); surface = skin.spruce1; }
+        cube board { at = (-12u, 6u, 0u); size = (24u, 5u, 2u); surface = skin.oak1; }
+        cube rail { at = (-12u, 7u, -1u); size = (24u, 1u, 1u); surface = skin.spruce1; }
+        cube birch0 { at = (-8u, 0u, -2u); size = (1u, 10u, 1u); surface = skin.birch1; }
+        cube worn_steel0 { at = (-8u, 10u, -2u); size = (4u, 2u, 1u); surface = skin.worn_steel1; }
+        cube birch8 { at = (0u, 0u, -2u); size = (1u, 10u, 1u); surface = skin.birch1; }
+        cube worn_steel8 { at = (0u, 10u, -2u); size = (4u, 2u, 1u); surface = skin.worn_steel1; }
+        cube birch16 { at = (8u, 0u, -2u); size = (1u, 10u, 1u); surface = skin.birch1; }
+        cube worn_steel16 { at = (8u, 10u, -2u); size = (4u, 2u, 1u); surface = skin.worn_steel1; }
       }
     }
   }

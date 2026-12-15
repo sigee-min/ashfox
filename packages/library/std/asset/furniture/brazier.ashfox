@@ -16,12 +16,12 @@ model brazier {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube leftFront { origin = (-5u, 0u, -5u); size = (2u, 6u, 2u); surface = skin.worn_steel1; }
-        cube leftRear { origin = (-5u, 0u, 3u); size = (2u, 6u, 2u); surface = skin.worn_steel1; }
-        cube rightFront { origin = (3u, 0u, -5u); size = (2u, 6u, 2u); surface = skin.worn_steel1; }
-        cube rightRear { origin = (3u, 0u, 3u); size = (2u, 6u, 2u); surface = skin.worn_steel1; }
-        cube pan { origin = (-6u, 6u, -6u); size = (12u, 2u, 12u); surface = skin.brass1; }
-        cube fire { origin = (-4u, 8u, -4u); size = (8u, 4u, 8u); surface = glow.core; }
+        cube leftFront { at = (-5u, 0u, -5u); size = (2u, 6u, 2u); surface = skin.worn_steel1; }
+        cube leftRear { at = (-5u, 0u, 3u); size = (2u, 6u, 2u); surface = skin.worn_steel1; }
+        cube rightFront { at = (3u, 0u, -5u); size = (2u, 6u, 2u); surface = skin.worn_steel1; }
+        cube rightRear { at = (3u, 0u, 3u); size = (2u, 6u, 2u); surface = skin.worn_steel1; }
+        cube pan { at = (-6u, 6u, -6u); size = (12u, 2u, 12u); surface = skin.brass1; }
+        cube fire { at = (-4u, 8u, -4u); size = (8u, 4u, 8u); surface = glow.core; }
       }
     }
   }

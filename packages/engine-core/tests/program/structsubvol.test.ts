@@ -28,7 +28,7 @@ const makeSubterraneanSrc = (
     ${withRoom ? 'stone = stone_bricks;' : ''}
   }
   floor basement {
-    y = ${floorY}b; height = 4b;
+    at = ${floorY}b; height = 4b;
     ${
       withRoom
         ? 'room cellar { from = (1b, 1b); size = (3b, 3b); kind = storage; floor = stone; wall = stone; ceiling = stone; }'
@@ -89,14 +89,14 @@ const testValidSubterraneanPreservesOriginAndGrid = (): void => {
       oak = oak_planks;
     }
     floor basement {
-      y = -4b; height = 4b;
+      at = -4b; height = 4b;
       room cellar {
         from = (1b, 1b); size = (5b, 5b); kind = storage;
         floor = stone; wall = stone; ceiling = stone;
       }
     }
     floor ground {
-      y = 0b; height = 4b;
+      at = 0b; height = 4b;
       room hall {
         from = (1b, 1b); size = (5b, 5b); kind = living;
         floor = oak; wall = oak; ceiling = oak;

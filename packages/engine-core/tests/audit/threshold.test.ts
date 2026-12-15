@@ -15,7 +15,7 @@ sprite threshold_item {
   profile = item;
   canvas = (64px, 64px);
   ellipse body {
-    cx = 32px; cy = 32px; rx = 22px; ry = 22px;
+    at = (32px, 32px); rx = 22px; ry = 22px;
     material = paint;
     shade { form = round; light = top_left; contrast = ${contrast}; }
   }
@@ -37,11 +37,11 @@ const modelSource = (y: number, detailed: boolean): string => `ashfox 1
 model threshold_block {
   resource R : rig_contract {
     handedness = right;
-    frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
-    joint root { parent = none; role = root; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
+    frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+    joint root { parent = none; role = root; frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } channels = rotation; mirror = none; }
   }
   skeleton S : R {
-    bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    bind root { parent_origin = (0u, 0u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
   }
   resource Skin : surface_contract {
     chart body { layout = box; coverage = opaque; }
@@ -59,7 +59,7 @@ model threshold_block {
         trim = (#3f444c, #5f6670, #c2c8d1);
         ${detailed ? 'moss = (#3a592b, #5b8242, #87b563);' : ''}
       }
-      ${detailed ? 'stamp crest { size = (4px, 3px); rect moss { x = 1px; y = 0px; width = 2px; height = 3px; fill = moss; } dot moss_2 { at = (0px, 1px); mirror = x; fill = moss; } }' : ''}
+      ${detailed ? 'stamp crest { size = (4px, 3px); rect moss { at = (1px, 0px); size = (2px, 3px); fill = moss; } dot moss_2 { at = (0px, 1px); mirror = x; fill = moss; } }' : ''}
       chart body { layout = box;
         fill = base;
         grain = clustered;
@@ -77,7 +77,7 @@ model threshold_block {
     bind bone root to skel.root;
     geometry {
       bone root {
-        cube body { origin = (-8u, ${y}u, -8u); size = (16u, 16u, 16u); surface = skin.body; }
+        cube body { at = (-8u, ${y}u, -8u); size = (16u, 16u, 16u); surface = skin.body; }
       }
     }
   }

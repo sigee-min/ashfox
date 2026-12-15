@@ -93,29 +93,29 @@ component는 재사용 형상 트리를 소유합니다. 보통 rig contract·su
 
 | 노드              | 필수 속성                                                            | 유용한 선택 속성                                                                                                                                         |
 | ----------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bone`            | 없음                                                                 | `position`, `rotation`, `pivot`, `visible`                                                                                                               |
-| `cube`            | `origin`, `size`, surface chart 하나                                 | `position`, `rotation`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x`                                                                              |
-| `plane`           | `origin`, `size`, `u_axis`, `v_axis`, surface chart 하나             | `position`, `rotation`, `pivot`, `visible`, `mirror_x`                                                                                                   |
-| `taper`           | `origin`, `size`, `top_scale`, surface chart 하나                    | `axis` (`x\|y\|z`, 기본값 `y`), `position`, `rotation`, `pivot`, `visible`, `mirror_x`                                                                   |
-| `wedge`           | `origin`, `size`, surface chart 하나                                 | `slope` (`north\|south\|east\|west`, 기본값 `north`), `position`, `rotation`, `pivot`, `visible`, `mirror_x`                                             |
-| `cylinder`        | `origin`, `radius`, `height`, surface chart 하나                     | `sides` (`6\|8\|12`, 기본값 `8`), `axis` (`x\|y\|z`, 기본값 `y`), `radius_top` (기본값 `radius`), `position`, `rotation`, `pivot`, `visible`, `mirror_x` |
-| `expression_slot` | `origin`, `size`, `u_axis`, `v_axis`, 이름이 지정된 표정별 평면 차트 | `position`, `rotation`, `pivot`, `visible`                                                                                                               |
-| `locator`         | 없음                                                                 | `position`, `rotation`, `visible`                                                                                                                        |
-| cube 안 `face`    | 없음                                                                 | `enabled`, `rotation`                                                                                                                                    |
+| `bone`            | 없음                                                                 | `at`, `rotate`, `pivot`, `visible`                                                                                                               |
+| `cube`            | `at`, `size`, surface chart 하나                                 | `offset`, `rotate`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x`                                                                              |
+| `plane`           | `at`, `size`, `u_axis`, `v_axis`, surface chart 하나             | `rotate`, `pivot`, `visible`, `mirror_x`                                                                                                   |
+| `taper`           | `at`, `size`, `top_scale`, surface chart 하나                    | `axis` (`x\|y\|z`, 기본값 `y`), `offset`, `rotate`, `pivot`, `visible`, `mirror_x`                                                                   |
+| `wedge`           | `at`, `size`, surface chart 하나                                 | `slope` (`north\|south\|east\|west`, 기본값 `north`), `offset`, `rotate`, `pivot`, `visible`, `mirror_x`                                             |
+| `cylinder`        | `at`, `radius`, `height`, surface chart 하나                     | `sides` (`6\|8\|12`, 기본값 `8`), `axis` (`x\|y\|z`, 기본값 `y`), `radius_top` (기본값 `radius`), `offset`, `rotate`, `pivot`, `visible`, `mirror_x` |
+| `expression_slot` | `at`, `size`, `u_axis`, `v_axis`, 이름이 지정된 표정별 평면 차트 | `rotate`, `pivot`, `visible`                                                                                                               |
+| `locator`         | 없음                                                                 | `at`, `rotate`, `visible`                                                                                                                        |
+| cube 안 `face`    | 없음                                                                 | `enabled`, `rotate`                                                                                                                                    |
 
 `head` 역할의 관절이 있는 생물과 캐릭터는 눈이 또렷하게 보이도록 만드세요. 색 대비가 뚜렷한 활성 `expression_slot`을 사용하거나, 텍스처에 스탬프를 먼저 선언한 뒤 보이는 면에 `stamp glance { face_role = eye; at = (2px, 1px); protect = true; }`처럼 배치하세요. `face_role = eye`는 스탬프를 배치할 때 지정합니다. 가려지거나 덧칠된 무늬와 돌출된 큐브는 눈으로 인정되지 않습니다. 별도의 얼굴 패널에 눈 스탬프를 찍어도 됩니다. 눈 무늬는 두개골 윤곽 안에 두고, 보이는 부분이 두개골 투영 면적의 4% 이상을 차지하도록 하세요. 컷아웃 바이저를 씌울 때는 눈 위치에 구멍을 내세요.
 
 큐브의 바깥쪽 면이 같은 평면에서 조금이라도 겹치면 관절이나 회전 각도가 달라도 컴파일과 모델 감사에서 오류가 발생합니다. 겹친 부분을 잘라 내거나 이음매를 따라 부품을 나누세요. 서로 반대 방향을 향하는 내부 면이 맞닿거나 모서리끼리만 닿는 경우는 허용됩니다.
 
-bone에는 bone·cube·plane·taper·wedge·cylinder·expression_slot·locator가 들어갑니다. cube에는 `north`, `south`, `east`, `west`, `up`, `down` face가 들어가며 면 회전은 `0`, `90`, `180`, `270`입니다. `cube`, `plane`, `taper`, `wedge`, `cylinder`에 `mirror_x = <id>;`를 주면 `x = 0` 대칭 형제 노드를 합성합니다. `taper`, `wedge`, `cylinder`는 glTF/GLB(`LOD0`/`LOD1`/`LOD2`)로 내보낼 수 있으며 Minecraft 블록/액터 대상(`java_block`/`bedrock`/`geckolib5`)에서는 명시적으로 실패합니다.
+bone에는 bone·cube·plane·taper·wedge·cylinder·expression_slot·locator가 들어갑니다. cube에는 `north`, `south`, `east`, `west`, `up`, `down` face가 들어가며 면 회전은 `0`, `90`, `180`, `270`입니다. `cube`, `plane`, `taper`, `wedge`, `cylinder`에 `mirror_x = <id>;`를 주면 `x = 0` 대칭 형제 노드를 합성하고 `rotate.y`와 `rotate.z`의 부호를 반전합니다. `taper`, `wedge`, `cylinder`는 glTF/GLB(`LOD0`/`LOD1`/`LOD2`)로 내보낼 수 있으며 Minecraft 블록/액터 대상(`java_block`/`bedrock`/`geckolib5`)에서는 명시적으로 실패합니다.
 
 `expression_slot`의 기본 표정은 `neutral`입니다. `neutral`이 없으면 첫 번째 표정을 사용합니다. `expression_slot`은 단일 아틀라스를 공유하는 `0.02u` 오프셋 평면(추가 드로우 콜 0)을 생성하며 `motion` 안의 `expression <slot> { at 0.00s = neutral; at 1.45s..1.49s = shut via (lowered, half, slit) close 0.084s reopen 0.156s stagger 0.009s; }` 트랙이 glTF `STEP` `scale` 키프레임으로 베이크됩니다.
 
-cube·plane 크기는 양수여야 합니다. plane의 size는 unit 두 성분이고 `u_axis`·`v_axis`는 서로 다른 부호 있는 단위 축입니다. 바인딩된 본은 이미 rig에서 배치를 받으므로 충돌하는 position·rotation·pivot을 추가하지 마세요.
+cube·plane 크기는 양수여야 합니다. plane의 size는 unit 두 성분이고 `u_axis`·`v_axis`는 서로 다른 부호 있는 단위 축입니다. 바인딩된 본은 이미 rig에서 배치를 받으므로 충돌하는 `at`·`rotate`·`pivot`을 추가하지 마세요.
 
 ### 표면 계약과 표면
 
-`style`은 차트 필드와 패턴을 공유합니다. 계약 이름을 생략한 표면은 차트에서 계약을 추론합니다. 공유 surface contract는 아틀라스와 형상이 쓸 이름 있는 chart를, 구체 surface는 재질·텍스처 레시피를 제공합니다. 차트 크기는 계약의 일부이며 큐브 box chart는 UV 전개도와 정확히 맞아야 합니다.
+`style`은 차트 필드와 패턴을 공유합니다. 계약 이름을 생략한 표면은 차트에서 계약을 추론합니다. 공유 surface contract는 아틀라스와 형상이 쓸 이름 있는 chart를, 구체 surface는 재질·텍스처 레시피를 제공합니다. 아틀라스 크기와 차트의 `size`를 생략하면 컴파일러가 연결된 형상의 치수에서 크기를 추론하고 차트를 자동 배치합니다. 큐브 box chart는 UV 전개도와 정확히 맞아야 합니다.
 
 **조각 — 차트 계약과 구체 표면:**
 
@@ -131,13 +131,13 @@ rig contract는 관절 이름·부모 관계·로컬 프레임·허용 채널·�
 
 {{source-code:6}}
 
-관절은 `position`, `rotation`, `scale` 채널 조합(예: `channels = (position, rotation);`)과 선택적 `limits`, `chain`, `ik_limb`, `anchor` 메타데이터를 선언합니다. 각 관절에는 `limits` 블록을 하나만 선언할 수 있으며, 블록 안의 `pitch`, `yaw`, `roll` 범위는 축마다 한 번만 지정할 수 있습니다. motion은 허용 채널만 사용합니다. parent·mirror는 관절 이름(없으면 생략 또는 `none`, 항등 `handedness = right`와 항등 `frame`도 생략 가능)입니다. 프레임은 부호 있는 직교 축이고 skeleton bind마다 정지 `parent_origin`과 비항등 프레임을 명시합니다.
+관절은 `position`, `rotation`, `scale` 채널 조합(예: `channels = (position, rotation);`)과 선택적 `limits`, `chain`, `ik_limb`, `anchor` 메타데이터를 선언합니다. 각 관절에는 `limits` 블록을 하나만 선언할 수 있으며, 블록 안의 `pitch`, `yaw`, `roll` 범위는 축마다 한 번만 지정할 수 있습니다. motion은 허용 채널만 사용합니다. parent·mirror는 관절 이름(없으면 생략 또는 `none`, 항등 `handedness = right`와 항등 `frame`도 생략 가능)입니다. 프레임의 `x_axis`, `y_axis`, `z_axis`는 부호 있는 직교 축이고 skeleton bind마다 정지 `parent_origin`과 비항등 프레임을 명시합니다.
 
 관절의 기능은 `role`로 선언합니다. 골반에는 `role = hips;`를, 팔다리의 각 마디에는 `upper_limb`, `lower_limb`, `end_limb` 중 하나를 지정합니다. `limb`에는 `arm`, `leg`, `wing`, `tentacle` 중 하나를 지정하고 `side = left;` 또는 `side = right;`로 방향을 표시합니다. 네발 동물은 `pair = front;` 또는 `pair = back;`으로 앞뒤 다리를 구분합니다. 루트에 `locomotion = biped;`를 지정하면 신체 비율에 따라 동작을 조정하고, `locomotion = quadruped;`를 지정하면 네발 보행을 검사합니다. 손에 든 물체의 관절에는 `role = prop; attachment = held;`를 지정합니다.
 
 소켓 계약에 `role = grip;` 또는 `role = armor;`를 지정합니다. 방어구 메타데이터에는 호스트 리그가 선언한 슬롯 이름을 씁니다. 독립 아이템은 주 손잡이 위치에 `std/core/hook/combat`의 `WeaponGripAnchor`를 배치합니다. `normal`은 전방의 반대인 로컬 +Z 방향을 가리키며 영벡터일 수 없습니다. 손잡이에 닿아야 하는 입체에는 `grip_contact = true;`를 지정합니다.
 
-바인딩의 **`parent_origin`**은 부모 관절 프레임 기준이고 루트는 모델 프레임입니다. 회전 없는 몸통 y가 `13u`, 어깨 모델 y가 `19.5u`, x가 `6.5u`라면 `(6.5u, 6.5u, 0u)`를 사용합니다. 부모 프레임은 자식 배치 전에 이 오프셋을 회전·반사합니다. 모호한 skeleton `origin`은 별칭 없이 거부합니다. 형상·socket frame의 origin은 각 문서화된 공간을 유지합니다.
+바인딩의 **`parent_origin`**은 부모 관절 프레임 기준이고 루트는 모델 프레임입니다. 회전 없는 몸통 y가 `13u`, 어깨 모델 y가 `19.5u`, x가 `6.5u`라면 `(6.5u, 6.5u, 0u)`를 사용합니다. 부모 프레임은 자식 배치 전에 이 오프셋을 회전·반사합니다. skeleton에서는 `origin`을 `parent_origin`의 별칭으로 쓸 수 없습니다. 형상과 소켓 프레임의 `at`은 각각의 로컬 좌표계를 기준으로 합니다.
 
 ## 5. 동작
 

@@ -51,7 +51,7 @@ structure room_trim_dispatch {
     carpet = red_carpet;
   }
   floor f0 {
-    y = 0b; height = 5b;
+    at = 0b; height = 5b;
     room a {
       from = (1b, 1b); size = (6b, 6b); kind = living;
       floor = floor; wall = wall; ceiling = floor;
@@ -62,10 +62,10 @@ structure room_trim_dispatch {
       floor = floor; wall = wall; ceiling = floor;
       interior { dna { arch = industrial; } architecture { trim_tile = "riveted_iron"; } }
     }
-    facade a.south { door { at = center; width = 1b; height = 2b; block = door; } }
-    facade a.west { window { at = center; width = 1b; height = 2b; y_offset = 1b; glass = glass; } }
-    facade b.south { door { at = center; width = 1b; height = 2b; block = door; } }
-    facade b.east { window { at = center; width = 1b; height = 2b; y_offset = 1b; glass = glass; } }
+    facade a.south { door { at = center; size = (1b, 2b); block = door; } }
+    facade a.west { window { at = center; size = (1b, 2b); y_offset = 1b; glass = glass; } }
+    facade b.south { door { at = center; size = (1b, 2b); block = door; } }
+    facade b.east { window { at = center; size = (1b, 2b); y_offset = 1b; glass = glass; } }
   }
   box { from = (3b, 1b, 3b); to = (3b, 1b, 3b); block = bed; }
   box { from = (4b, 1b, 3b); to = (4b, 1b, 3b); block = tbl; }

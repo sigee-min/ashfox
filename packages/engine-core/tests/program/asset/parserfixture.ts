@@ -6,11 +6,11 @@ import { type AuthoredAssetWorkspace } from '../../../src/project/workspace';
 import { resolveWorkspaceEntryCompilation } from '../../../src/project/workspace/graph';
 import { workspaceFixture } from '../../project/workspace/fixtures';
 
-export const frame = 'frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }';
+export const frame = 'frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }';
 // A concrete endpoint may choose a different local origin and basis while
 // retaining the socket contract's declared handedness.
 export const localSocketFrame =
-  'frame { origin = (2u, 0u, 0u); x = (0, 1, 0); y = (-1, 0, 0); z = (0, 0, 1); }';
+  'frame { at = (2u, 0u, 0u); x_axis = (0, 1, 0); y_axis = (-1, 0, 0); z_axis = (0, 0, 1); }';
 
 export const rig = `ashfox 1
 module rig {
@@ -44,13 +44,13 @@ module rig {
 export const surface = `ashfox 1
 module surface {
   export resource Skin : surface_contract {
-    chart body { layout = box; width = 16px; height = 16px; coverage = opaque; }
+    chart body { layout = box; size = (16px, 16px); coverage = opaque; }
     material = cutout;
   }
   export surface scales: Skin {
     material = cutout;
     texture atlas {
-      chart body { layout = box; origin = (0px, 0px); }
+      chart body { layout = box; at = (0px, 0px); }
     }
   }
 }`;
@@ -69,12 +69,12 @@ module body {
     geometry {
       bone root {
         cube body {
-          origin = (0u, 0u, 0u);
+          at = (0u, 0u, 0u);
           size = (12u, 12u, 12u);
           surface = skin.body;
         }
         bone private {
-          cube detail { origin = (1u, 1u, 1u); size = (2u, 2u, 2u); surface = skin.body; }
+          cube detail { at = (1u, 1u, 1u); size = (2u, 2u, 2u); surface = skin.body; }
         }
       }
     }
@@ -91,7 +91,7 @@ module mount {
     bind socket wing to bone anchor { ${localSocketFrame} }
     geometry {
       bone anchor {
-        cube plate { origin = (0u, 0u, 0u); size = (4u, 4u, 4u); surface = skin.body; }
+        cube plate { at = (0u, 0u, 0u); size = (4u, 4u, 4u); surface = skin.body; }
       }
     }
   }
@@ -134,7 +134,10 @@ export const moduleSources = (overrides: Readonly<Record<string, string>> = {}) 
 export const workspaceFor = (
   rootSource: string,
   overrides: Readonly<Record<string, string>> = {},
-  extraFiles: readonly { readonly path: string; readonly source: string }[] = [],
+  extraFiles: readonly {
+    readonly path: string;
+    readonly source: string;
+  }[] = [],
 ): AuthoredAssetWorkspace => {
   const extraModules = extraFiles
     .filter((file) => file.path !== 'dragon/main.ashfox')

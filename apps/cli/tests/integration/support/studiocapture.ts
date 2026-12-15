@@ -75,7 +75,7 @@ model box_demo {
     requires rig skeleton: Rig;
     requires surface skin: Surf;
     bind bone root to skeleton.root;
-    geometry { bone root { cube body { origin = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.body; } } }
+    geometry { bone root { cube body { at = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.body; } } }
   }
   motion idle : Rig {
     duration = 10s; fps = 30; loop = loop; rest_relative = true;
@@ -100,7 +100,7 @@ export const studioFixture = (
   preset: (typeof studioPresets)[number],
 ) => {
   const block = `look { preset = ${preset}; }
- preview sample { width = 192; height = 160; background = transparent; }`;
+ preview sample { size = (192, 160); background = transparent; }`;
   return {
     name: name + '.ashfox',
     source: source.replace('{', '{' + block),
@@ -121,7 +121,7 @@ async function checkSheetFocus(browser: ChromeRenderer, name: string, source: st
   const structure = name === 'stone_pad';
   const capture = async (options: string, scale = 1) => {
     const block = `preview sample {
-      width = ${192 * scale}; height = ${160 * scale}; background = transparent;
+      size = (${192 * scale}, ${160 * scale}); background = transparent;
       camera { preset = portrait_subject; focus = subject; aperture = 0.5; max_coc_px = 12; exposure_mode = auto; }
       ${options}
     }`;

@@ -7,7 +7,7 @@ import { type AuthoredAssetWorkspace } from '../../../src/project/workspace';
 import { resolveWorkspaceEntryCompilation } from '../../../src/project/workspace/graph';
 import { workspaceFixture } from '../../project/workspace/fixtures';
 
-const frame = 'frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }';
+const frame = 'frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }';
 const socketFrame = frame;
 
 const rig = `ashfox 1
@@ -35,12 +35,12 @@ module rig {
 const surface = `ashfox 1
 module surface {
   export resource Skin : surface_contract {
-    chart body { layout = box; width = 16px; height = 16px; coverage = opaque; }
+    chart body { layout = box; size = (16px, 16px); coverage = opaque; }
     material = cutout;
   }
   export surface scales: Skin {
     material = cutout;
-    texture atlas { chart body { layout = box; origin = (0px, 0px); } }
+    texture atlas { chart body { layout = box; at = (0px, 0px); } }
   }
 }`;
 
@@ -55,8 +55,8 @@ module body {
     bind bone root to skeleton.root;
     bind socket child to bone root { ${frame} }
     geometry { bone root {
-      cube body { origin = (0u, 0u, 0u); size = (12u, 12u, 12u); surface = skin.body; }
-      bone private { cube detail { origin = (1u, 1u, 1u); size = (2u, 2u, 2u); surface = skin.body; } }
+      cube body { at = (0u, 0u, 0u); size = (12u, 12u, 12u); surface = skin.body; }
+      bone private { cube detail { at = (1u, 1u, 1u); size = (2u, 2u, 2u); surface = skin.body; } }
     } }
   }
 }`;
@@ -66,8 +66,8 @@ module mount {
   import "./rig.ashfox" as r; import "./surface.ashfox" as s;
   export component Mount {
     requires surface skin: s.Skin; requires socket wing: r.WingMount;
-    bind socket wing to bone anchor { frame { origin = (2u, 0u, 0u); x = (0, 1, 0); y = (-1, 0, 0); z = (0, 0, 1); } }
-    geometry { bone anchor { cube plate { origin = (0u, 0u, 0u); size = (4u, 4u, 4u); surface = skin.body; } } }
+    bind socket wing to bone anchor { frame { at = (2u, 0u, 0u); x_axis = (0, 1, 0); y_axis = (-1, 0, 0); z_axis = (0, 0, 1); } }
+    geometry { bone anchor { cube plate { at = (0u, 0u, 0u); size = (4u, 4u, 4u); surface = skin.body; } } }
   }
 }`;
 
@@ -200,7 +200,7 @@ expectCode(
 
 const nonzeroSocketContract = rig.replace(
   socketFrame,
-  'frame { origin = (1u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }',
+  'frame { at = (1u, 0u, 0u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }',
 );
 expectCode(
   compileWorkspace(workspaceFor(root, { rig: nonzeroSocketContract })),
@@ -209,7 +209,7 @@ expectCode(
 
 const conflictingBind = rig.replace(
   `bind root { parent_origin = (0u, 0u, 0u); ${frame} }`,
-  'bind root { parent_origin = (0u, 0u, 0u); frame { origin = (1u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }',
+  'bind root { parent_origin = (0u, 0u, 0u); frame { at = (1u, 0u, 0u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }',
 );
 expectCode(
   compileWorkspace(workspaceFor(root, { rig: conflictingBind })),
@@ -240,7 +240,7 @@ expectInvalidFrame(shearedLeaf, shear);
 const reflected = frame.replace('(0, 0, 1)', '(0, 0, -1)');
 expectInvalidFrame(withRootBind(reflected), reflected);
 
-const rotated = 'frame { x = (0, 1, 0); y = (-1, 0, 0); z = (0, 0, 1); }';
+const rotated = 'frame { x_axis = (0, 1, 0); y_axis = (-1, 0, 0); z_axis = (0, 0, 1); }';
 const rotatedResult = compileWorkspace(workspaceFor(root, { rig: withRootBind(rotated) }));
 assert.equal(rotatedResult.ok, true);
 assert.equal(baseline.ok, true);
@@ -284,19 +284,19 @@ expectCode(
 
 const transformedAnchor = mount.replace(
   'bone anchor { cube plate',
-  'bone anchor { position = (1u, 0u, 0u); cube plate',
+  'bone anchor { at = (1u, 0u, 0u); cube plate',
 );
 expectCode(
   compileWorkspace(workspaceFor(root, { mount: transformedAnchor })),
   'asset.bound-bone-transform',
 );
 
-const cubeOffset = body.replace('cube body { origin', 'cube body { offset = (1u, 1u); origin');
+const cubeOffset = body.replace('cube body { at', 'cube body { translation = (1u, 1u); at');
 parserCode(cubeOffset, 'asset.invalid-geometry-property');
 
 const nestedCube = body.replace(
-  'cube body { origin',
-  'cube body { cube hidden { origin = (0u, 0u, 0u); size = (1u, 1u, 1u); surface = skin.body; } origin',
+  'cube body { at',
+  'cube body { cube hidden { at = (0u, 0u, 0u); size = (1u, 1u, 1u); surface = skin.body; } at',
 );
 expectCode(
   compileWorkspace(workspaceFor(root, { body: nestedCube })),

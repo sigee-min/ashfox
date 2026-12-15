@@ -20,9 +20,9 @@ model tideline_heron {
     stamp contact = lids.lid_contact(light, ink);
     stamp glance{
      size=(6px,4px);
-     rect iris{x=1px;y=0px;width=4px;height=4px;fill=amber;}
-     rect pupil{x=1px;y=1px;width=3px;height=2px;fill=ink;}
-     rect glint{x=3px;y=1px;width=1px;height=1px;fill=light;}
+     rect iris{at=(1px, 0px);size=(4px, 4px);fill=amber;}
+     rect pupil{at=(1px, 1px);size=(3px, 2px);fill=ink;}
+     rect glint{at=(3px, 1px);size=(1px, 1px);fill=light;}
     }
     chart shank:natural_trim{paint_key=hero_paint_bf4650437ee2__shank;}
     chart heel:natural_shade{paint_key=hero_paint_bf4650437ee2__heel;}
@@ -78,30 +78,30 @@ model tideline_heron {
     bind bone bill to rigging.bill;
     geometry {
       bone root {
-        cube shank { origin = (-2.5u, 1u, -1u); size = (1u, 11u, 1u); surface = finish.shank; mirror_x = other_shank; }
-        cube heel { origin = (-3u, 5u, -1.5u); size = (2u, 2u, 2u); surface = finish.heel; mirror_x = other_heel; }
-        cube toe { origin = (-3u, 0u, -4u); size = (2u, 1u, 5u); surface = finish.toe; mirror_x = other_toe; pivot = (-2u, 0.5u, -1.5u); rotation = (0deg, 16deg, 0deg); }
-        cube breast { origin = (-3u, 10u, -6u); size = (6u, 6u, 11u); surface = finish.breast; pivot = (0u, 13u, -0.5u); rotation = (-9deg, 0deg, 0deg); }
-        cube mantle { origin = (-4u, 12u, -4u); size = (8u, 5u, 10u); surface = finish.mantle; }
+        cube shank { at = (-2.5u, 1u, -1u); size = (1u, 11u, 1u); surface = finish.shank; mirror_x = other_shank; }
+        cube heel { at = (-3u, 5u, -1.5u); size = (2u, 2u, 2u); surface = finish.heel; mirror_x = other_heel; }
+        cube toe { at = (-3u, 0u, -4u); size = (2u, 1u, 5u); surface = finish.toe; mirror_x = other_toe; pivot = (-2u, 0.5u, -1.5u); rotate = (0deg, 16deg, 0deg); }
+        cube breast { at = (-3u, 10u, -6u); size = (6u, 6u, 11u); surface = finish.breast; pivot = (0u, 13u, -0.5u); rotate = (-9deg, 0deg, 0deg); }
+        cube mantle { at = (-4u, 12u, -4u); size = (8u, 5u, 10u); surface = finish.mantle; }
         bone fan {
-          cube tailfan { origin = (-2u, 13u, 5u); size = (4u, 2u, 5u); surface = finish.tailfan; pivot = (0.0u, 14.0u, 7.5u); rotation = (-10deg, 0deg, 0deg); }
+          cube tailfan { at = (-2u, 13u, 5u); size = (4u, 2u, 5u); surface = finish.tailfan; pivot = (0.0u, 14.0u, 7.5u); rotate = (-10deg, 0deg, 0deg); }
         }
         bone wings {
-          cube fold { origin = (-5u, 12u, -3u); size = (2u, 4u, 10u); surface = finish.fold; mirror_x = other_fold; pivot = (-4.0u, 14.0u, 2.0u); rotation = (-10deg, 0deg, 0deg); }
-          cube quill { origin = (-5.5u, 14u, -2u); size = (1u, 2u, 7u); surface = finish.quill; mirror_x = other_quill; pivot = (-5.0u, 15.0u, 1.5u); rotation = (-13deg, 0deg, 0deg); }
+          cube fold { at = (-5u, 12u, -3u); size = (2u, 4u, 10u); surface = finish.fold; mirror_x = other_fold; pivot = (-4.0u, 14.0u, 2.0u); rotate = (-10deg, 0deg, 0deg); }
+          cube quill { at = (-5.5u, 14u, -2u); size = (1u, 2u, 7u); surface = finish.quill; mirror_x = other_quill; pivot = (-5.0u, 15.0u, 1.5u); rotate = (-13deg, 0deg, 0deg); }
         }
         bone neck {
-          cube rise { origin = (-1.5u, 14u, -6u); size = (3u, 6u, 3u); surface = finish.rise; pivot = (0.0u, 17.0u, -4.5u); rotation = (12deg, 0deg, 0deg); }
-          cube bend { origin = (-2u, 18u, -5u); size = (4u, 3u, 4u); surface = finish.bend; pivot = (0u, 19.5u, -3u); rotation = (12deg, 0deg, 0deg); }
-          cube throat { origin = (-1u, 20u, -4u); size = (2u, 5u, 3u); surface = finish.throat; pivot = (0.0u, 22.5u, -2.5u); rotation = (-12deg, 0deg, 0deg); }
+          cube rise { at = (-1.5u, 14u, -6u); size = (3u, 6u, 3u); surface = finish.rise; pivot = (0.0u, 17.0u, -4.5u); rotate = (12deg, 0deg, 0deg); }
+          cube bend { at = (-2u, 18u, -5u); size = (4u, 3u, 4u); surface = finish.bend; pivot = (0u, 19.5u, -3u); rotate = (12deg, 0deg, 0deg); }
+          cube throat { at = (-1u, 20u, -4u); size = (2u, 5u, 3u); surface = finish.throat; pivot = (0.0u, 22.5u, -2.5u); rotate = (-12deg, 0deg, 0deg); }
           bone head {
-            cube skull { origin = (-2u, 24u, -7u); size = (4u, 4u, 6u); surface = finish.skull; }
-            cube crown { origin = (-2.5u, 28u, -6u); size = (5u, 1u, 7u); surface = finish.crown; pivot = (0u, 28.5u, -2.5u); rotation = (-7deg, 0deg, 0deg); }
-            cube crest { origin = (-1u, 28.5u, 0u); size = (2u, 1u, 5u); surface = finish.crest; pivot = (0.0u, 29u, 2.5u); rotation = (-15deg, 0deg, 0deg); }
-            expression_slot gaze { origin = (2u, 25u, -6.5u); size = (3u, 2u); placement = lateral_pair; neutral = finish.gaze; lowered = finish.lowered; half = finish.half; slit = finish.slit; shut = finish.shut; }
+            cube skull { at = (-2u, 24u, -7u); size = (4u, 4u, 6u); surface = finish.skull; }
+            cube crown { at = (-2.5u, 28u, -6u); size = (5u, 1u, 7u); surface = finish.crown; pivot = (0u, 28.5u, -2.5u); rotate = (-7deg, 0deg, 0deg); }
+            cube crest { at = (-1u, 28.5u, 0u); size = (2u, 1u, 5u); surface = finish.crest; pivot = (0.0u, 29u, 2.5u); rotate = (-15deg, 0deg, 0deg); }
+            expression_slot gaze { at = (2u, 25u, -6.5u); size = (3u, 2u); placement = lateral_pair; neutral = finish.gaze; lowered = finish.lowered; half = finish.half; slit = finish.slit; shut = finish.shut; }
             bone bill {
-              cube beak { origin = (-1u, 24u, -13u); size = (2u, 2u, 6u); surface = finish.beak; }
-              cube point { origin = (-0.5u, 25u, -17u); size = (1u, 1u, 4u); surface = finish.point; }
+              cube beak { at = (-1u, 24u, -13u); size = (2u, 2u, 6u); surface = finish.beak; }
+              cube point { at = (-0.5u, 25u, -17u); size = (1u, 1u, 4u); surface = finish.point; }
             }
           }
         }

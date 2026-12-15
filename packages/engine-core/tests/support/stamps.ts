@@ -59,7 +59,7 @@ const treeForm = (id: TreeSpeciesId, name: string, i: number) => {
     for (let y = 3; y < top; y += 4) {
       const radius = y < 10 ? 4 : y < 19 ? 3 : 2;
       ops.push(
-        `canopy { center = (${center}b, ${y}b, ${center}b); radii = (${radius}, 2, ${radius}); block = leaf; }`,
+        `canopy { at = (${center}b, ${y}b, ${center}b); radii = (${radius}, 2, ${radius}); block = leaf; }`,
       );
     }
   } else if (id === 'alpine_snag' && i > 0) {

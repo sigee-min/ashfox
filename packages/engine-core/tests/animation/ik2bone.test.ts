@@ -227,7 +227,7 @@ model ${name} {
  component Tag {
   requires rig s: R; requires surface c: C;
   bind bone root to s.root;
-  geometry { bone root { cube marker { origin = (-1u,0u,-1u); size = (2u,2u,2u); surface = c.stripe; } } }
+  geometry { bone root { cube marker { at = (-1u,0u,-1u); size = (2u,2u,2u); surface = c.stripe; } } }
  }
  settings { density = 16; forward = north; profile = prop; }
  skeleton = S;

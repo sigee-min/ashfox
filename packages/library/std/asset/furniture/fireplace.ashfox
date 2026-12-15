@@ -16,15 +16,15 @@ model fireplace {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube base { origin = (-16u, 0u, -8u); size = (32u, 3u, 16u); surface = skin.basalt1; }
-        cube back { origin = (-13u, 3u, 5u); size = (26u, 19u, 3u); surface = skin.basalt2; }
-        cube grate { origin = (-13u, 3u, -4u); size = (26u, 2u, 9u); surface = skin.worn_steel1; }
-        cube coals { origin = (-12u, 5u, -3u); size = (24u, 3u, 7u); surface = glow.core; }
-        cube mantle { origin = (-16u, 22u, -7u); size = (32u, 3u, 15u); surface = skin.oak1; }
-        cube left { origin = (-16u, 3u, -6u); size = (3u, 19u, 14u); surface = skin.basalt3; }
-        cube right { origin = (13u, 3u, -6u); size = (3u, 19u, 14u); surface = skin.basalt3; }
-        cube hood { origin = (-10u, 25u, -1u); size = (20u, 6u, 9u); surface = skin.basalt4; }
-        cube vent { origin = (-7u, 31u, 0u); size = (14u, 6u, 8u); surface = skin.basalt5; }
+        cube base { at = (-16u, 0u, -8u); size = (32u, 3u, 16u); surface = skin.basalt1; }
+        cube back { at = (-13u, 3u, 5u); size = (26u, 19u, 3u); surface = skin.basalt2; }
+        cube grate { at = (-13u, 3u, -4u); size = (26u, 2u, 9u); surface = skin.worn_steel1; }
+        cube coals { at = (-12u, 5u, -3u); size = (24u, 3u, 7u); surface = glow.core; }
+        cube mantle { at = (-16u, 22u, -7u); size = (32u, 3u, 15u); surface = skin.oak1; }
+        cube left { at = (-16u, 3u, -6u); size = (3u, 19u, 14u); surface = skin.basalt3; }
+        cube right { at = (13u, 3u, -6u); size = (3u, 19u, 14u); surface = skin.basalt3; }
+        cube hood { at = (-10u, 25u, -1u); size = (20u, 6u, 9u); surface = skin.basalt4; }
+        cube vent { at = (-7u, 31u, 0u); size = (14u, 6u, 8u); surface = skin.basalt5; }
       }
     }
   }

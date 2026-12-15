@@ -127,7 +127,7 @@ const testPaneTrim = () => {
     size = (16b, 6b, 9b);
     palette { wall = stone_bricks; floor = oak_planks; }
     floor f0 {
-      y = 0b; height = 5b;
+      at = 0b; height = 5b;
       room a {
         from = (1b, 1b); size = (6b, 6b); kind = living;
         floor = floor; wall = wall; ceiling = floor;

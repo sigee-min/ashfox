@@ -37,7 +37,7 @@ structure ${name} {
     ${extraPalette}
   }
   floor f0 {
-    y = 0b; height = 5b;
+    at = 0b; height = 5b;
     room hall {
       from = (1b, 1b); size = (11b, 11b); kind = tavern;
       floor = oak; wall = stone; ceiling = oak;
@@ -46,7 +46,7 @@ structure ${name} {
         ${interiorBody}
       }
     }
-    facade hall.south { door { at = center; width = 1b; height = 2b; block = door; } }
+    facade hall.south { door { at = center; size = (1b, 2b); block = door; } }
   }
   ${extraTop}
 }`;
@@ -140,7 +140,7 @@ structure gothic_drop_${String(drop).replace('.', '_')} {
     door = oak_door(facing = north, half = lower, hinge = left, open = false);
   }
   floor f0 {
-    y = 0b; height = 7b;
+    at = 0b; height = 7b;
     room nave {
       from = (1b, 1b); size = (11b, 11b); kind = hall;
       floor = oak; wall = stone; ceiling = oak;
@@ -149,7 +149,7 @@ structure gothic_drop_${String(drop).replace('.', '_')} {
         place nave_light { asset = lights.Chandelier; }
       }
     }
-    facade nave.south { door { at = center; width = 1b; height = 2b; block = door; } }
+    facade nave.south { door { at = center; size = (1b, 2b); block = door; } }
   }
 }`;
   const libs = new Map(loadStdLibsCached());
@@ -213,10 +213,10 @@ structure gothic_drop_${String(drop).replace('.', '_')} {
 
 // #64: All 17 retired interior alias keys fail closed across K >= 2 structures.
 const RETIRED_INTERIOR_ALIASES: readonly string[] = [
-  'alcove a { kind = display; wall = north; at_u = 3; width = 2; height = 2; }',
+  'alcove a { kind = display; wall = north; at_u = 3; size = (2, 2); }',
   'alcove a { kind = display; wall = north; width_b = 2; height = 2; }',
   'alcove a { kind = display; wall = north; width = 2; height_b = 2; }',
-  'alcove a { alcove_kind = display; wall = north; width = 2; height = 2; }',
+  'alcove a { alcove_kind = display; wall = north; size = (2, 2); }',
   'alcove a { kind = display; wall = north; depth_16 = 8; }',
   'alcove a { kind = display; wall = north; y_offset_16 = 16; }',
   'platform p { on = north; size = (3, 2); height_16 = 4; }',

@@ -142,7 +142,7 @@ model rune_pillar {
   skeleton PillarSkeleton : PillarRig {
     bind root {
       parent_origin = (0u, 0u, 0u);
-      frame { x = (1, 0, 0); y = (0, 0, 1); z = (0, -1, 0); }
+      frame { x_axis = (1, 0, 0); y_axis = (0, 0, 1); z_axis = (0, -1, 0); }
     }
   }
   resource PillarSkin : surface_contract { chart stone { layout = box; coverage = opaque; } material = opaque; }
@@ -159,7 +159,7 @@ model rune_pillar {
     requires rig skeleton: PillarRig;
     requires surface skin: PillarSkin;
     bind bone root to skeleton.root;
-    geometry { bone root { cube shaft { origin = (-3u, 0u, -3u); size = (6u, 16u, 6u); surface = skin.stone; } } }
+    geometry { bone root { cube shaft { at = (-3u, 0u, -3u); size = (6u, 16u, 6u); surface = skin.stone; } } }
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = PillarSkeleton;
@@ -179,7 +179,7 @@ module mod_m {
   palette { stair = oak_stairs(facing = east, half = bottom, shape = straight); }
   export prefab wing {
     mirror {
-      axis = x; center = 1b;
+      axis = x; at = 1b;
       set { at = (0b, 0b, 0b); block = stair; }
     }
   }
@@ -234,10 +234,10 @@ structure ew_window {
     door = oak_door(facing = north, half = lower, hinge = left, open = false);
   }
   floor f0 {
-    y = 0b; height = 5b;
+    at = 0b; height = 5b;
     room hall { from = (1b, 1b); size = (7b, 7b); kind = living; plinth = stone; floor = stone; wall = stone; ceiling = stone; }
-    facade hall.south { door { at = center; width = 1b; height = 2b; block = door; } }
-    facade hall.east { window { at = center; width = 1b; height = 2b; y_offset = 1b; glass = glass; } }
+    facade hall.south { door { at = center; size = (1b, 2b); block = door; } }
+    facade hall.east { window { at = center; size = (1b, 2b); y_offset = 1b; glass = glass; } }
   }
 }`;
   const built = compileStructureUnits(
@@ -312,9 +312,9 @@ structure narrow_bay {
   size = (9b, 7b, 9b);
   palette { s = stone_bricks; g = glass; }
   floor f0 {
-    y = 0b; height = 5b;
+    at = 0b; height = 5b;
     room hall { from = (1b, 1b); size = (7b, 7b); kind = living; plinth = s; floor = s; wall = s; ceiling = s; }
-    facade hall.south { bay_window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = g; } }
+    facade hall.south { bay_window { at = center; size = (2b, 2b); y_offset = 1b; glass = g; } }
   }
 }`,
         'narrow_bay.ashfox',

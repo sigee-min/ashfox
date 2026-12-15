@@ -28,7 +28,7 @@ module arcane {
   }
 
   export element magic_ring : ring {
-    at = 0s..(duration * 0.92);
+    time = 0s..(duration * 0.92);
     blend = additive;
     radius = 2u..radius;
     segments = 24;
@@ -41,7 +41,7 @@ module arcane {
   }
 
   export emitter arcane_wisps : voxel_burst {
-    at = 0.05s..(duration * 0.72);
+    time = 0.05s..(duration * 0.72);
     seed = seed;
     count = 22;
     shape = ring(radius * 0.7);
@@ -50,7 +50,7 @@ module arcane {
     life = 0.2s..0.4s;
     gravity = 10u;
     drag = 2.0;
-    vortex { axis = (0, 1, 0); center = (0u, 6u, 0u); strength = 6; }
+    vortex { axis = (0, 1, 0); at = (0u, 6u, 0u); strength = 6; }
     size_over_life = 1.0u -> 0u;
     color_over_life = core -> mid -> edge;
     blend = additive;
@@ -62,7 +62,7 @@ module arcane {
     loop = once;
     palette = ArcaneViolet;
     element magic_ring : ring {
-      at = 0s..(duration * 0.92);
+      time = 0s..(duration * 0.92);
       blend = additive;
       radius = 2u..radius;
       segments = 24;
@@ -74,7 +74,7 @@ module arcane {
       alpha = 0.4 -> 1.0 -> 0;
     }
     emitter arcane_wisps : voxel_burst {
-      at = 0.05s..(duration * 0.72);
+      time = 0.05s..(duration * 0.72);
       seed = seed;
       count = 22;
       shape = ring(radius * 0.7);
@@ -83,7 +83,7 @@ module arcane {
       life = 0.2s..0.4s;
       gravity = 10u;
       drag = 2.0;
-      vortex { axis = (0, 1, 0); center = (0u, 6u, 0u); strength = 6; }
+      vortex { axis = (0, 1, 0); at = (0u, 6u, 0u); strength = 6; }
       size_over_life = 1.0u -> 0u;
       color_over_life = core -> mid -> edge;
       blend = additive;

@@ -37,7 +37,7 @@ const spriteSource = (i: number): string => {
 sprite sprite_${i} {
   export resource m : material { ramp { mode = auto; base = #${color}; preset = warm; } }
   profile = item; canvas = (64px, 64px);
-  rect b { x = 1px; y = 1px; width = 2px; height = 2px; material = m; shade { form = flat; } }
+  rect b { at = (1px, 1px); size = (2px, 2px); material = m; shade { form = flat; } }
 }
 // `;
   const remaining = MAX_BYTES / MAX_FILES - Buffer.byteLength(prefix);

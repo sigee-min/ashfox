@@ -59,8 +59,8 @@ model guard_host {
     bind bone chest to s.chest;
     bind bone head to s.head;
     geometry {
-      bone chest { cube torso { origin = (-4u, 15u, -2u); size = (8u, 10u, 4u); surface = k.body; } }
-      bone head { cube skull { origin = (-3u, 25u, -3u); size = (6u, 6u, 6u); surface = k.skull; } }
+      bone chest { cube torso { at = (-4u, 15u, -2u); size = (8u, 10u, 4u); surface = k.body; } }
+      bone head { cube skull { at = (-3u, 25u, -3u); size = (6u, 6u, 6u); surface = k.skull; } }
     }
   }
   use body : Body { s = rig.BipedRig; k = skin; }
@@ -94,8 +94,8 @@ model horse_host {
     bind bone spine to s.spine;
     bind bone head to s.head;
     geometry {
-      bone spine { cube trunk { origin = (-4u, 7.5u, -6u); size = (8u, 6u, 12u); surface = k.body; } }
-      bone head { cube muzzle { origin = (-2u, 13.5u, -14.5u); size = (4u, 4u, 6u); surface = k.muzzle; } }
+      bone spine { cube trunk { at = (-4u, 7.5u, -6u); size = (8u, 6u, 12u); surface = k.body; } }
+      bone head { cube muzzle { at = (-2u, 13.5u, -14.5u); size = (4u, 4u, 6u); surface = k.muzzle; } }
     }
   }
   use body : Body { s = rig.QuadrupedRig; k = coat; }
@@ -222,7 +222,7 @@ model plain_weapon {
     requires rig s: W;
     requires surface k: S;
     bind bone root to s.root;
-    geometry { bone root { cube b { origin = (-1u, 0u, -1u); size = (2u, 10u, 2u); surface = k.blade; } } }
+    geometry { bone root { cube b { at = (-1u, 0u, -1u); size = (2u, 10u, 2u); surface = k.blade; } } }
   }
   use blade : Blade { s = W; k = iron; }
 }`;
@@ -389,7 +389,12 @@ const main = async (): Promise<void> => {
     for (const slot of ['__proto__', 'constructor', 'unknown_slot']) {
       const equipment = await resolveRenderEquipment(
         readInput(
-          JSON.parse(JSON.stringify({ file: hostPath, equipment: { [slot]: 'helm.glb' } })),
+          JSON.parse(
+            JSON.stringify({
+              file: hostPath,
+              equipment: { [slot]: 'helm.glb' },
+            }),
+          ),
         ),
         worker,
         new AbortController().signal,

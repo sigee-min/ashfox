@@ -12,21 +12,22 @@ interface Descriptor {
 }
 
 const transform = {
-  position: 'vec3<unit>',
-  rotation: 'vec3<degree>',
+  at: 'vec3<unit>',
+  rotate: 'vec3<degree>',
   visible: 'bool',
 } as const;
 const pivoted = { ...transform, pivot: 'vec3<unit>' } as const;
-const positioned = { ...pivoted, origin: 'vec3<unit>' } as const;
+
 const solid = {
-  ...positioned,
+  ...pivoted,
+  offset: 'vec3<unit>',
   grip_contact: 'bool',
   size: 'vec3<unit>',
   inflate: 'unit',
   mirror: 'bool',
 } as const;
 const planar = {
-  ...positioned,
+  ...pivoted,
   size: 'vec2<unit>',
   u_axis: 'vec3<unit>',
   v_axis: 'vec3<unit>',
@@ -38,49 +39,50 @@ const descriptors = {
   locator: { role: 'node', fields: transform, required: [], option: null },
   face: {
     role: 'node',
-    fields: { enabled: 'bool', rotation: 'integer' },
+    fields: { enabled: 'bool', rotate: 'integer' },
     required: [],
     option: null,
   },
   cube: {
     role: 'primitive',
     fields: solid,
-    required: ['origin', 'size'],
+    required: ['at', 'size'],
     option: null,
   },
   plane: {
     role: 'primitive',
     fields: planar,
-    required: ['origin', 'size', 'u_axis', 'v_axis'],
+    required: ['at', 'size', 'u_axis', 'v_axis'],
     option: null,
   },
   taper: {
     role: 'primitive',
     fields: { ...solid, top_scale: 'vec2<ratio>' },
-    required: ['origin', 'size', 'top_scale'],
+    required: ['at', 'size', 'top_scale'],
     option: axis,
   },
   wedge: {
     role: 'primitive',
     fields: solid,
-    required: ['origin', 'size'],
+    required: ['at', 'size'],
     option: { name: 'slope', allowed: ['north', 'south', 'east', 'west'] },
   },
   cylinder: {
     role: 'primitive',
     fields: {
-      ...positioned,
+      ...pivoted,
+      offset: 'vec3<unit>',
       radius: 'unit',
       radius_top: 'unit',
       height: 'unit',
       sides: 'integer',
     },
-    required: ['origin', 'radius', 'height'],
+    required: ['at', 'radius', 'height'],
     option: axis,
   },
   expression_slot: {
     role: 'slot',
-    fields: planar,
+    fields: { ...planar, offset: 'vec3<unit>' },
     required: ['size'],
     option: {
       name: 'placement',

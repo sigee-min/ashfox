@@ -17,14 +17,14 @@ model console_terminal {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube base { origin = (-16u, 0u, -5u); size = (32u, 12u, 10u); surface = skin.worn_steel1; }
-        cube rim { origin = (-16u, 12u, 1u); size = (32u, 12u, 2u); surface = skin.basalt1; }
-        cube equipmentShelf { origin = (-16u, 24u, -2u); size = (32u, 1u, 7u); surface = skin.worn_steel2; }
-        cube display { origin = (-14u, 14u, 0u); size = (28u, 8u, 1u); surface = skin.glaze1; }
-        cube screen { origin = (-14u, 14u, -1u); size = (28u, 8u, 1u); surface = glow.screen; }
-        cube key_glow { origin = (-5u, 13u, -4u); size = (10u, 1u, 1u); surface = glow.key_glow; }
-        cube status_strip_l { origin = (-15u, 14u, 0u); size = (1u, 8u, 1u); surface = glow.status_strip_l; }
-        cube keypad { origin = (-6u, 12u, -4u); size = (12u, 1u, 3u); surface = skin.birch1; }
+        cube base { at = (-16u, 0u, -5u); size = (32u, 12u, 10u); surface = skin.worn_steel1; }
+        cube rim { at = (-16u, 12u, 1u); size = (32u, 12u, 2u); surface = skin.basalt1; }
+        cube equipmentShelf { at = (-16u, 24u, -2u); size = (32u, 1u, 7u); surface = skin.worn_steel2; }
+        cube display { at = (-14u, 14u, 0u); size = (28u, 8u, 1u); surface = skin.glaze1; }
+        cube screen { at = (-14u, 14u, -1u); size = (28u, 8u, 1u); surface = glow.screen; }
+        cube key_glow { at = (-5u, 13u, -4u); size = (10u, 1u, 1u); surface = glow.key_glow; }
+        cube status_strip_l { at = (-15u, 14u, 0u); size = (1u, 8u, 1u); surface = glow.status_strip_l; }
+        cube keypad { at = (-6u, 12u, -4u); size = (12u, 1u, 3u); surface = skin.birch1; }
       }
     }
   }

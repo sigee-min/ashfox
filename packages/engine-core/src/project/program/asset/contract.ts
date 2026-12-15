@@ -171,8 +171,7 @@ export interface AssetChartAbiDecl {
   readonly kind: 'chart-abi';
   readonly id: string;
   readonly layout: 'box' | 'flat';
-  readonly width: ProgramExpr | null;
-  readonly height: ProgramExpr | null;
+  readonly size: ProgramExpr | null;
   readonly coverage: 'opaque' | 'binary' | 'optional';
   readonly span: SourceSpan;
 }

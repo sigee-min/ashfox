@@ -24,16 +24,14 @@ module potion {
   }
 
   export resource flask_round : mask {
-    width = 96px;
-    height = 96px;
-    ellipse bulb { cx = 48px; cy = 60px; rx = 34px; ry = 32px; }
-    rect neck { x = 36px; y = 16px; width = 24px; height = 22px; radius = 4px; }
+    size = (96px, 96px);
+    ellipse bulb { at = (48px, 60px); rx = 34px; ry = 32px; }
+    rect neck { at = (36px, 16px); size = (24px, 22px); radius = 4px; }
     capsule lip { from = (32px, 16px); to = (64px, 16px); radius = 5px; }
   }
 
   export resource droplet_core : mask {
-    width = 32px;
-    height = 32px;
-    badge drop_shape { variant = badges.drop_shape.variant; cx = badges.drop_shape.cx; cy = badges.drop_shape.cy; rx = badges.drop_shape.rx; ry = badges.drop_shape.ry; }
+    size = (32px, 32px);
+    badge drop_shape { variant = badges.drop_shape.variant; at = (badges.drop_shape.cx, badges.drop_shape.cy); rx = badges.drop_shape.rx; ry = badges.drop_shape.ry; }
   }
 }

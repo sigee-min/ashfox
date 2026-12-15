@@ -10,7 +10,7 @@ sprite brown_mushroom {
     shade { form = cylinder; light = top_left; contrast = 2; }
   }
   ellipse cap_main {
-    cx = 28px; cy = 36px; rx = 15px; ry = 9px;
+    at = (28px, 36px); rx = 15px; ry = 9px;
     material = flora.brown_cap;
     shade { form = round; light = top_left; contrast = 2; }
   }
@@ -21,7 +21,7 @@ sprite brown_mushroom {
     shade { form = cylinder; light = top_left; contrast = 2; }
   }
   ellipse cap_small {
-    cx = 46px; cy = 45px; rx = 9.5px; ry = 6px;
+    at = (46px, 45px); rx = 9.5px; ry = 6px;
     material = flora.brown_cap;
     shade { form = round; light = top_left; contrast = 2; }
   }

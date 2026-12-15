@@ -52,15 +52,15 @@ const PROP_MODEL_SRC = `ashfox 1
 model prop {
   resource R : rig_contract {
     handedness = right;
-    frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
     joint root {
       parent = none; role = root;
-      frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+      frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
       channels = rotation; mirror = none;
     }
   }
   skeleton S : R {
-    bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    bind root { parent_origin = (0u, 0u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
   }
   resource Skin : surface_contract {
     chart hull { layout = box; coverage = opaque; }
@@ -84,7 +84,7 @@ model prop {
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cube block { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.hull; }
+        cube block { at = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.hull; }
       }
     }
   }
@@ -147,8 +147,14 @@ const makeStairGrid = (opts: {
     readonly facing: CardinalFacing;
     readonly alias?: string;
   }[];
-  readonly enclosedRooms?: readonly { readonly from: IntVec3; readonly to: IntVec3 }[];
-}): { readonly grid: StructureGrid; readonly lighting: StructureLightingField } => {
+  readonly enclosedRooms?: readonly {
+    readonly from: IntVec3;
+    readonly to: IntVec3;
+  }[];
+}): {
+  readonly grid: StructureGrid;
+  readonly lighting: StructureLightingField;
+} => {
   const [w, h, d] = opts.size;
   const vol = w * h * d;
   const voxels = new Int32Array(vol);
@@ -377,7 +383,7 @@ structure lod_stair_e2e {
     prop_e = asset(prop, oak_stairs(facing = east, half = bottom));
   }
   floor f0 {
-    y = 0b; height = 4b;
+    at = 0b; height = 4b;
     room vault { from = (5b, 5b); size = (5b, 5b); kind = storage; plinth = stone; floor = plank; wall = stone; ceiling = plank; }
   }
   box { from = (1b, 1b, 1b); to = (2b, 1b, 1b); block = stair_n; }

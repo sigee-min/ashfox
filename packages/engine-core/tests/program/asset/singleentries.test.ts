@@ -124,8 +124,8 @@ for (const body of [
     'grain none; tone painterly; chart a { layout = box; face north { fill = wool; } pattern edge { width = 1px; } }',
   ),
   motion('track arm.rotation { key 0s = (0deg,0deg,0deg) smooth; } cue 0s event "new_tag";'),
-  'preview low { width = 16; height = 2048; fps = 1; zoom = 0.1; elevation = -89; }',
-  'preview high { width = 2048; height = 16; fps = 30; zoom = 10; elevation = 89; }',
+  'preview low { size = (16, 2048); fps = 1; zoom = 0.1; elevation = -89; }',
+  'preview high { size = (2048, 16); fps = 30; zoom = 10; elevation = 89; }',
 ]) {
   const parsed = parseModel(body);
   assert.deepEqual(parsed.diagnostics, [], body);
@@ -184,13 +184,13 @@ for (const [body, code] of [
   [motion('ik leg { lock = 1s; }'), 'invalid-property'],
   [motion('secondary arm : bone {}'), 'invalid-property'],
   ...[
-    'width = 15',
-    'height = 2049',
+    'size = (15,16)',
+    'size = (16,2049)',
     'fps = 1.5',
     'zoom = 0.09',
     'elevation = -90',
     'mode = other',
-    'width = 16; width = 32',
+    'size = (16,16); size = (32,32)',
     'unknown = true',
   ].map((p) => ['preview { ' + p + '; }', 'invalid-declaration'] as const),
 ] as const) {
@@ -303,7 +303,7 @@ for (const [body, token, code, message] of [
     'component A { geometry { expression_slot slot { axis = 3; red = 2; } } }',
     'axis = 3',
     'invalid-geometry-property',
-    'expression_slot "axis": Expected expression_slot field, got axis. Expected position | rotation | visible | pivot | origin | size | u_axis | v_axis | placement. Did you mean "u_axis"?',
+    'expression_slot "axis": Expected expression_slot field, got axis. Expected at | rotate | visible | pivot | size | u_axis | v_axis | offset | placement. Did you mean "u_axis"?',
   ],
 ] as const) {
   const parsed = parseModel(body);

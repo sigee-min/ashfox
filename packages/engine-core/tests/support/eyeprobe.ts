@@ -54,8 +54,8 @@ model main {
       palette { bg = #151921; pale = ramp(#cebc98, warm); dark = ramp(#233140, cool); }
       stamp marks {
         size = (8px,4px);
-        rect ring { x = 0px; y = 0px; width = 3px; height = 4px; mirror = x; fill = dark; }
-        rect core { x = 1px; y = 1px; width = 1px; height = 2px; mirror = x; fill = pale; }
+        rect ring { at = (0px, 0px); size = (3px, 4px); mirror = x; fill = dark; }
+        rect core { at = (1px, 1px); size = (1px, 2px); mirror = x; fill = pale; }
       }
       chart stone { layout = box; fill = pale; face north { stamp marks { at = (2px,4px); face_role = eye; protect = true; } } }
       chart bead { layout = box; fill = dark; }
@@ -66,8 +66,8 @@ model main {
     requires surface paint: Skin;
     bind bone a to sk.a;
     geometry { bone a {
-      cube alpha { origin = (-3u,0u,-3u); size = (6u,6u,6u); surface = paint.stone; }
-      cube beta { origin = (-2u,1u,-4u); size = (1u,1u,1u); mirror_x = gamma; surface = paint.bead; }
+      cube alpha { at = (-3u,0u,-3u); size = (6u,6u,6u); surface = paint.stone; }
+      cube beta { at = (-2u,1u,-4u); size = (1u,1u,1u); mirror_x = gamma; surface = paint.bead; }
     } }
   }
   settings { density = 16; forward = north; profile = creature; }
@@ -88,7 +88,7 @@ export const visor = (mask: string) =>
     )
     .replace(
       'cube alpha',
-      `plane visor { origin = (3u,0u,-5u); size = (6u,6u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); surface = paint.shield; }
+      `plane visor { at = (3u,0u,-5u); size = (6u,6u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); surface = paint.shield; }
   cube alpha`,
     );
 export const expressionSource = (x: number, mirror: string) =>
@@ -105,14 +105,14 @@ export const expressionSource = (x: number, mirror: string) =>
     .replace(
       'chart bead { layout = box; fill = dark; }',
       `chart eyes { layout = flat;
-        mask { rect iris { x = ${x}px; y = 2px; width = 2px; height = 2px; ${mirror} } }
+        mask { rect iris { at = (${x}px, 2px); size = (2px, 2px); ${mirror} } }
         fill = dark; stamp marks { at = (0px,4px); }
       }`,
     )
     .replace(
       /cube beta .*}/,
       `expression_slot eyes {
-        origin = (3u,0u,-3u); size = (6u,6u);
+        at = (3u,0u,-3u); size = (6u,6u);
         u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); neutral = paint.eyes;
       }`,
     );
@@ -315,7 +315,13 @@ export const buildWork = (model: CompiledModel, head: CubeNode, size: number) =>
 export const boundsWork = (size: number) => {
   let copied = 0,
     reads = 0;
-  const items: { x0: number; x1: number; y0: number; y1: number; id: number }[] = [];
+  const items: {
+    x0: number;
+    x1: number;
+    y0: number;
+    y1: number;
+    id: number;
+  }[] = [];
   for (let i = 0; i < size; i++) {
     const x = (i * 71) % size,
       y = (i * 43) % size;

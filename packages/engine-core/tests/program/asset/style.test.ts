@@ -27,7 +27,7 @@ if (first.ok && second.ok) {
   );
 }
 
-const chartText = 'chart body { layout = box; origin = (0px, 0px); fill = body; }';
+const chartText = 'chart body { layout = box; at = (0px, 0px); fill = body; }';
 const lower = (styles: string, charts: string) => {
   const source = VALID_ASSET_SOURCE.replace(
     'export resource Fur : surface_contract',
@@ -103,9 +103,9 @@ const checkLocation = (
   const main = VALID_ASSET_SOURCE.replace(
     'model wolf {',
     `model wolf { import "./styles.ashfox" ${imported};`,
-  ).replace(chartText, `chart body : ${parent} {origin=(0px,0px); ${local}}`);
+  ).replace(chartText, `chart body : ${parent} {at=(0px,0px); ${local}}`);
   const styles = `ashfox 1 module styles {
-    export resource M : mask { rect mark { x=0px; y=0px; width=1px; height=1px; } }
+    export resource M : mask { rect mark { at=(0px, 0px); size=(1px, 1px); } }
     ${' '.repeat(main.length)}style Base { ${declaration} }
     export style Badge : Base {}
   }`;
@@ -136,7 +136,7 @@ const checkLocation = (
 for (const direct of [false, true]) {
   const mask = 'fill=body; mask=M;';
   checkLocation(direct, mask, '', 'asset.chart-coverage-mismatch', 'mask=M;');
-  const override = 'mask { rect here { x=0px; y=0px; width=1px; height=1px; } }';
+  const override = 'mask { rect here { at=(0px, 0px); size=(1px, 1px); } }';
   checkLocation(direct, mask, override, 'asset.chart-coverage-mismatch', override);
   checkLocation(direct, 'fill=missing;', '', 'asset.texture.unknown-role', 'missing');
   checkLocation(

@@ -60,7 +60,7 @@ structure tavern {
 
   density = 2; seed = 404; size = (19b, 22b, 17b);
   floor ground {
-    y = 0b; height = 5b;
+    at = 0b; height = 5b;
     room bedroom {
       from = (1b, 1b); size = (8b, 8b); kind = bedroom;
       anchor attic_loot : game.LootSpawn {

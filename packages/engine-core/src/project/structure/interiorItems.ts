@@ -38,7 +38,7 @@ import {
   splitInteriorBlock,
 } from './interiorProps';
 const fields = {
-  alcove: blockSchema('alcove', [], ['kind', 'wall', 'at', 'width', 'height', 'depth', 'y_offset']),
+  alcove: blockSchema('alcove', [], ['kind', 'wall', 'at', 'size', 'y_offset']),
   story: blockSchema('story', [], ['on', 'facing', 'seed']),
   platform: blockSchema(
     'platform',
@@ -102,7 +102,16 @@ export const parseAlcove = (
   if (stmt.kind === 'bare')
     return { kind: 'alcove', id: nextId(seq, 'alcove', null), alcove_kind: 'tokonoma' };
   const attrs = attributes(stmt.block, file, fields.alcove);
-  const d16 = readScaled16(attrs.depth, file, stmt.span, 'depth');
+  const size = attrs.size;
+  const dimensions = size?.value;
+  const triple = Array.isArray(dimensions) && dimensions.length === 3;
+  const pair = size
+    ? asIntVec2(file, stmt.span, triple ? { ...size, value: dimensions.slice(0, 2) } : size, 'size')
+    : undefined;
+  const d16 =
+    triple && size
+      ? readScaled16({ ...size, value: dimensions[2] }, file, stmt.span, 'size')
+      : undefined;
   const y16 = readScaled16(attrs.y_offset, file, stmt.span, 'y_offset');
   return {
     kind: 'alcove',
@@ -110,8 +119,7 @@ export const parseAlcove = (
     alcove_kind: attrs.kind ? choice(attrs.kind, file, 'alcove') : 'fireplace',
     ...(attrs.wall ? { wall: asFacing(file, stmt.span, attrs.wall) } : {}),
     ...(attrs.at ? { at_u: asInt(file, stmt.span, attrs.at, 'at') } : {}),
-    ...(attrs.width ? { width_b: asInt(file, stmt.span, attrs.width, 'width') } : {}),
-    ...(attrs.height ? { height_b: asInt(file, stmt.span, attrs.height, 'height') } : {}),
+    ...(pair ? { width_b: pair[0], height_b: pair[1] } : {}),
     ...(d16 !== undefined ? { depth_16: d16 } : {}),
     ...(y16 !== undefined ? { y_offset_16: y16 } : {}),
   };
@@ -270,7 +278,11 @@ const readPartitionBounds = (
   attrs: Record<string, AttrEntry>,
   file: string,
   span: SourceSpan,
-): { readonly at_pos: number; readonly span_from?: number; readonly span_to?: number } => {
+): {
+  readonly at_pos: number;
+  readonly span_from?: number;
+  readonly span_to?: number;
+} => {
   const atPos = readPartitionCoord(attrs.at, file, span, 'at') ?? 0;
   const spanFrom = readPartitionCoord(attrs.from, file, span, 'from');
   const spanTo = readPartitionCoord(attrs.to, file, span, 'to');

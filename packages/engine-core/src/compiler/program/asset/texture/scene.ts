@@ -127,8 +127,8 @@ const buildBoxObb = (
   size: Vec3,
   inflate: number,
 ): SceneObb => {
-  const position = vec3Prop(node.properties, 'position', [0, 0, 0]);
-  const rotation = vec3Prop(node.properties, 'rotation', [0, 0, 0]);
+  const position = vec3Prop(node.properties, 'offset', [0, 0, 0]);
+  const rotation = vec3Prop(node.properties, 'rotate', [0, 0, 0]);
   const pivot = add3(vec3Prop(node.properties, 'pivot', [0, 0, 0]), offset);
   const ownerOrigin = add3(pivot, position);
   const half: Vec3 = [size[0] / 2 + inflate, size[1] / 2 + inflate, size[2] / 2 + inflate];
@@ -172,7 +172,7 @@ const buildCubeObb = (
     chartKey,
     offset,
     ancestors,
-    add3(vec3Prop(node.properties, 'origin', [0, 0, 0]), offset),
+    add3(vec3Prop(node.properties, 'at', [0, 0, 0]), offset),
     vec3Prop(node.properties, 'size', [1, 1, 1]),
     scalarProp(node.properties, 'inflate', 0),
   );
@@ -183,7 +183,7 @@ const buildCylinderObb = (
   offset: Vec3,
   ancestors: readonly BoneTransform[],
 ): SceneObb => {
-  const org = add3(vec3Prop(node.properties, 'origin', [0, 0, 0]), offset);
+  const org = add3(vec3Prop(node.properties, 'at', [0, 0, 0]), offset);
   const r = Math.max(
     scalarProp(node.properties, 'radius', 1),
     scalarProp(node.properties, 'radius_top', 0),
@@ -220,13 +220,10 @@ const buildPlaneObb = (
 ): SceneObb | null => {
   const size2 = vec2Prop(node.properties, 'size');
   if (size2 === null) return null;
-  const rawOrigin = vec3Prop(node.properties, 'origin', [0, 0, 0]);
-  const hasPos = node.properties.some((p) => p.name === 'position');
-  const position = add3(
-    hasPos ? vec3Prop(node.properties, 'position', [0, 0, 0]) : rawOrigin,
-    offset,
-  );
-  const rotation = vec3Prop(node.properties, 'rotation', [0, 0, 0]);
+  const rawOrigin = vec3Prop(node.properties, 'at', [0, 0, 0]);
+
+  const position = add3(rawOrigin, offset);
+  const rotation = vec3Prop(node.properties, 'rotate', [0, 0, 0]);
   const pivot = vec3Prop(node.properties, 'pivot', [0, 0, 0]);
   const u = vec3Prop(node.properties, 'u_axis', [1, 0, 0]);
   const v = vec3Prop(node.properties, 'v_axis', [0, 1, 0]);
@@ -281,8 +278,8 @@ const buildNodeObb = (
 
 const boneTransformOf = (node: InstantiatedGeometryNode, offset: Vec3): BoneTransform => {
   const pivot = add3(vec3Prop(node.properties, 'pivot', [0, 0, 0]), offset);
-  const position = vec3Prop(node.properties, 'position', [0, 0, 0]);
-  const rotation = vec3Prop(node.properties, 'rotation', [0, 0, 0]);
+  const position = vec3Prop(node.properties, 'at', [0, 0, 0]);
+  const rotation = vec3Prop(node.properties, 'rotate', [0, 0, 0]);
   return { origin: add3(pivot, position), rotation };
 };
 

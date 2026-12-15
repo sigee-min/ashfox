@@ -123,12 +123,12 @@ structure moonvault {
     gate = oak_door(facing = north, half = lower, hinge = left, open = false);
   }
   floor tier {
-    y = elevation; height = 5b;
+    at = elevation; height = 5b;
     room gallery {
       from = (1b, 1b); size = (7b, 7b); kind = living;
       floor = oak; wall = oak; ceiling = oak;
     }
-    facade gallery.south { door { at = center; width = 1b; height = 2b; block = gate; } }
+    facade gallery.south { door { at = center; size = (1b, 2b); block = gate; } }
   }
   anchor portal : std.entry { at = (4b, elevation, 7b); facing = south; }
 }`;

@@ -9,7 +9,7 @@ import { StructureInputError } from '../../src/project/structure/contract';
 
 const testContactAoPropagationAndOversizedPropRejection = (): void => {
   const makeAoSrc = (ao: number) =>
-    `ashfox 1 structure ao_room { import "std/asset/furniture/spruce_dining_table" as desk; size = (9b, 7b, 9b); palette { oak = oak_planks; door = oak_door(facing = north, half = lower, hinge = left, open = false); } floor f { y = 0b; height = 5b; room r { from = (1b, 1b); size = (7b, 7b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { dna { arch = rustic; organic = 0; } lighting { contact_ao_strength = ${ao}; } place tbl { asset = desk; at = (4, 1, 4); facing = north; } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
+    `ashfox 1 structure ao_room { import "std/asset/furniture/spruce_dining_table" as desk; size = (9b, 7b, 9b); palette { oak = oak_planks; door = oak_door(facing = north, half = lower, hinge = left, open = false); } floor f { at = 0b; height = 5b; room r { from = (1b, 1b); size = (7b, 7b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { dna { arch = rustic; organic = 0; } lighting { contact_ao_strength = ${ao}; } place tbl { asset = desk; at = (4, 1, 4); facing = north; } } } facade r.south { door { at = center; size = (1b, 2b); block = door; } } } }`;
   const compileAoColorAvg = (ao: number): number => {
     const p = compileFurnishedRoom('ao_room', makeAoSrc(ao));
     const batches = new BatchStore();
@@ -19,7 +19,7 @@ const testContactAoPropagationAndOversizedPropRejection = (): void => {
   };
   assert.ok(compileAoColorAvg(0) > compileAoColorAvg(0.85));
   const badSrc =
-    'ashfox 1 structure x { size = (9b, 6b, 9b); floor f { y = 0b; height = 5b; room r { from = (0b, 0b); size = (9b, 9b); kind = living; interior { place huge { asset=desk; size = (1000000, 1000000); } } } } }';
+    'ashfox 1 structure x { size = (9b, 6b, 9b); floor f { at = 0b; height = 5b; room r { from = (0b, 0b); size = (9b, 9b); kind = living; interior { place huge { asset=desk; size = (1000000, 1000000); } } } } }';
   assert.throws(() => parseStructureSource(badSrc, 'x.ashfox'), StructureInputError);
   const hugeP = {
     id: 'h',
@@ -57,7 +57,7 @@ const testContactAoPropagationAndOversizedPropRejection = (): void => {
         )
         .replace(
           'place tbl { asset = desk; at = (4, 1, 4); facing = north; }',
-          `place scr { asset = screen; at = (4, 1, 4); facing = north; rotation_deg = ${d}; }`,
+          `place scr { asset = screen; at = (4, 1, 4); facing = north; rotate = ${d}; }`,
         ),
     ),
   );

@@ -36,7 +36,7 @@ structure ceil_test {
     door = oak_door(facing = north, half = lower, hinge = left, open = false);
   }
   floor f {
-    y = 0b; height = 4b;
+    at = 0b; height = 4b;
     room hall {
       from = (0b, 0b); size = (9b, 9b); kind = living; floor = oak; wall = oak; ceiling = oak;
       interior {
@@ -45,7 +45,7 @@ structure ceil_test {
         ${extra}
       }
     }
-    facade hall.south { door { at = 4b; width = 1b; height = 2b; block = door; } }
+    facade hall.south { door { at = 4b; size = (1b, 2b); block = door; } }
   }
 }`;
 
@@ -74,8 +74,11 @@ const testCeilingFinishParsing = (): void => {
     }
     assert.ok(caught instanceof Error, `expected parse error for ceiling_finish = ${bad}`);
     assert.match(caught.message, /ceiling_finish/);
-    const detail = (caught as { detail?: { file?: string; span?: { start?: { line?: number } } } })
-      .detail;
+    const detail = (
+      caught as {
+        detail?: { file?: string; span?: { start?: { line?: number } } };
+      }
+    ).detail;
     assert.equal(detail?.file, 'bad_finish.ashfox');
     assert.ok(
       typeof detail?.span?.start?.line === 'number' && detail.span.start.line > 0,

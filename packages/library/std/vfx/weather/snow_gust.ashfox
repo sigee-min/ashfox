@@ -22,7 +22,7 @@ module snow_gust {
   }
 
   export element drift_ribbon : ribbon {
-    at = 0s..duration;
+    time = 0s..duration;
     blend = blend;
     points = [(-radius, 6u, 0u), (0u, 10u, 4u), (radius, 8u, -2u)];
     width_start = 4u;
@@ -35,7 +35,7 @@ module snow_gust {
   }
 
   export emitter flakes : voxel_burst {
-    at = 0s..(duration * 0.78);
+    time = 0s..(duration * 0.78);
     seed = seed;
     count = count;
     shape = sphere(radius * 0.75);
@@ -56,7 +56,7 @@ module snow_gust {
     loop = loop;
     palette = FrostSnow;
     element drift_ribbon : ribbon {
-      at = 0s..duration;
+      time = 0s..duration;
       blend = blend;
       points = [(-radius, 6u, 0u), (0u, 10u, 4u), (radius, 8u, -2u)];
       width_start = 4u;
@@ -68,7 +68,7 @@ module snow_gust {
       alpha = 0.3 -> 0.55 -> 0.3;
     }
     emitter flakes : voxel_burst {
-      at = 0s..(duration * 0.78);
+      time = 0s..(duration * 0.78);
       seed = seed;
       count = count;
       shape = sphere(radius * 0.75);

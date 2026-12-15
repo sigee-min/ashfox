@@ -75,15 +75,15 @@ const mirrorPropertyValue = (
 ): AssetValue => {
   const value = property.value;
   if (value.kind !== 'vector') return value;
-  if (property.name === 'origin') {
+  if (property.name === 'at') {
     if (BOX_KINDS.has(kind)) return mirrorCubeOrigin(value, size);
     if (kind === 'cylinder' && axis === 'x' && height !== undefined) {
       return mirrorOriginAlongSpanX(value, height);
     }
     return negateVectorAxis(value, [true, false, false]);
   }
-  if (property.name === 'rotation') return negateVectorAxis(value, [false, true, true]);
-  if (property.name === 'position' || property.name === 'pivot') {
+  if (property.name === 'rotate') return negateVectorAxis(value, [false, true, true]);
+  if (property.name === 'offset' || property.name === 'pivot') {
     return negateVectorAxis(value, [true, false, false]);
   }
   return value;
@@ -121,21 +121,20 @@ const shiftPlaneAnchor = (
 
 const mirrorPlanePropertyValue = (
   property: InstantiatedGeometryProperty,
-  anchor: 'position' | 'origin',
   u: AssetVectorValue | undefined,
   size: AssetVectorValue | undefined,
 ): AssetValue => {
   const value = property.value;
   if (value.kind !== 'vector') return value;
-  if (property.name === 'u_axis' || property.name === 'rotation') {
+  if (property.name === 'u_axis' || property.name === 'rotate') {
     return negateVectorAxis(value, [false, true, true]);
   }
   if (property.name === 'v_axis' || property.name === 'pivot') {
     return negateVectorAxis(value, [true, false, false]);
   }
-  if (property.name === 'origin' || property.name === 'position') {
+  if (property.name === 'at') {
     const reflected = negateVectorAxis(value, [true, false, false]);
-    if (property.name === anchor && u !== undefined && size !== undefined) {
+    if (u !== undefined && size !== undefined) {
       return shiftPlaneAnchor(reflected, u, size.values[0]!);
     }
     return reflected;
@@ -154,12 +153,12 @@ const mirrorPlaneProperties = (
 ): readonly InstantiatedGeometryProperty[] => {
   const u = vectorValue(properties, 'u_axis');
   const size = vectorValue(properties, 'size');
-  const anchor = properties.some((entry) => entry.name === 'position') ? 'position' : 'origin';
+
   return freeze(
     properties.map((property) =>
       freeze({
         name: property.name,
-        value: mirrorPlanePropertyValue(property, anchor, u, size),
+        value: mirrorPlanePropertyValue(property, u, size),
         span: property.span,
       }),
     ),

@@ -2,7 +2,7 @@
 export const eyePalette = 'pupil = #182230; sparkle = #eee4cb;';
 export const eyeStamp = `stamp gaze {
   size = (4px, 2px);
-  rect iris { x = 0px; y = 0px; width = 1px; height = 2px; mirror = x; fill = pupil; }
+  rect iris { at = (0px, 0px); size = (1px, 2px); mirror = x; fill = pupil; }
   dot gleam { at = (0px, 0px); mirror = x; fill = sparkle; }
 }`;
 export const eyeFace = (x: number, y: number) =>
@@ -10,13 +10,13 @@ export const eyeFace = (x: number, y: number) =>
 
 export const wideEyeStamp = `stamp gaze {
   size = (8px, 4px);
-  rect iris { x = 0px; y = 0px; width = 2px; height = 4px; mirror = x; fill = pupil; }
+  rect iris { at = (0px, 0px); size = (2px, 4px); mirror = x; fill = pupil; }
   dot gleam { at = (1px, 1px); mirror = x; fill = sparkle; }
 }`;
 
 export const smallFace = `stamp pair {
   size = (4px, 2px);
-  rect iris { x = 0px; y = 0px; width = 2px; height = 2px; mirror = x; fill = pupil; }
+  rect iris { at = (0px, 0px); size = (2px, 2px); mirror = x; fill = pupil; }
   dot shine { at = (0px, 0px); mirror = x; fill = sparkle; }
 }`;
 export const smallHead = `chart portrait { layout = box; fill = tone; face east { stamp pair { face_role = eye; at = (0px, 1px); } } }`;
@@ -39,7 +39,7 @@ export const rigPortrait = (rig: string, joint = 'head', atlasSize?: number) => 
     requires rig skeleton: ${rig};
     requires surface skin: Portrait;
     bind bone head to skeleton.${joint};
-    geometry { bone head { cube skull { origin = (-1u, 23u, -1u); size = (2u, 2u, 2u); surface = skin.portrait; } } }
+    geometry { bone head { cube skull { at = (-1u, 23u, -1u); size = (2u, 2u, 2u); surface = skin.portrait; } } }
   }
   use portrait : PortraitHead { skeleton = ${rig}; skin = face_skin; }
 `;

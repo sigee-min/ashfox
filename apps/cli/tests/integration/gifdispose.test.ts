@@ -160,7 +160,7 @@ test('headless model loads retain embedded GLB texture bindings', async () => {
 test('build GIF compiles once and reveals independent clay and textured parts', async (t) => {
   const source = VALID_ASSET_SOURCE.replace(
     'cube torso {',
-    'cube head { origin = (-2u, 4u, -2u); size = (4u, 4u, 4u); surface = skin.body; } cube torso {',
+    'cube head { at = (-2u, 4u, -2u); size = (4u, 4u, 4u); surface = skin.body; } cube torso {',
   );
   const { document } = exportProject(source);
   const parts = Object.values(document.scene.nodes).filter((node) => node.kind === 'cube');

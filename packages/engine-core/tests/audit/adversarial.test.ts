@@ -56,11 +56,11 @@ const gateFailed = (source: string, gateId: string): boolean => {
 const baseSkeleton = `
   resource R : rig_contract {
     handedness = right;
-    frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
-    joint root { parent = none; role = root; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
+    frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+    joint root { parent = none; role = root; frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } channels = rotation; mirror = none; }
   }
   skeleton S : R {
-    bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    bind root { parent_origin = (0u, 0u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
   }
 `;
 
@@ -87,9 +87,9 @@ model main {
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cube p0 { origin = (-4u, 0u, -4u); size = (8u, 6u, 8u); surface = skin.a; }
-        cube p1 { origin = (-2u, 6u, -2u); size = (4u, 4u, 4u); surface = skin.b; }
-        cube p2 { origin = (-3u, 0u, 4u); size = (6u, 4u, 4u); surface = skin.c; }
+        cube p0 { at = (-4u, 0u, -4u); size = (8u, 6u, 8u); surface = skin.a; }
+        cube p1 { at = (-2u, 6u, -2u); size = (4u, 4u, 4u); surface = skin.b; }
+        cube p2 { at = (-3u, 0u, 4u); size = (6u, 4u, 4u); surface = skin.c; }
       }
     }
   }
@@ -124,7 +124,7 @@ model main {
     requires rig skeleton: R;
     requires surface skin: Skin;
     bind bone root to skeleton.root;
-    geometry { bone root { cube c0 { origin = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.body; } } }
+    geometry { bone root { cube c0 { at = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.body; } } }
   }
   settings { density = 16; forward = north; profile = block; } skeleton = S; use c : C { skeleton = R; skin = s; }
 }`;
@@ -150,8 +150,8 @@ model main {
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cube outer { origin = (-5u, 0u, -5u); size = (10u, 10u, 10u); surface = skin.a; }
-        cube secret { origin = (-2u, 2u, -2u); size = (4u, 4u, 4u); surface = skin.b; }
+        cube outer { at = (-5u, 0u, -5u); size = (10u, 10u, 10u); surface = skin.a; }
+        cube secret { at = (-2u, 2u, -2u); size = (4u, 4u, 4u); surface = skin.b; }
       }
     }
   }
@@ -161,18 +161,18 @@ assert.equal(gateFailed(buried, 'no_buried_hidden_cubes'), true);
 
 // 4. Floating detached part fails no_disconnected_floating_parts (tightened 0.15u threshold)
 const floatingPart = buried.replace(
-  'cube secret { origin = (-2u, 2u, -2u); size = (4u, 4u, 4u); surface = skin.b; }',
-  'cube detached { origin = (-2u, 16u, -2u); size = (4u, 4u, 4u); surface = skin.b; }',
+  'cube secret { at = (-2u, 2u, -2u); size = (4u, 4u, 4u); surface = skin.b; }',
+  'cube detached { at = (-2u, 16u, -2u); size = (4u, 4u, 4u); surface = skin.b; }',
 );
 assert.equal(gateFailed(floatingPart, 'no_disconnected_floating_parts'), true);
 const narrowGapPart = buried.replace(
-  'cube secret { origin = (-2u, 2u, -2u); size = (4u, 4u, 4u); surface = skin.b; }',
-  'cube gap03 { origin = (-2u, 10.30u, -2u); size = (4u, 4u, 4u); surface = skin.b; }',
+  'cube secret { at = (-2u, 2u, -2u); size = (4u, 4u, 4u); surface = skin.b; }',
+  'cube gap03 { at = (-2u, 10.30u, -2u); size = (4u, 4u, 4u); surface = skin.b; }',
 );
 assert.equal(gateFailed(narrowGapPart, 'no_disconnected_floating_parts'), true);
 const tightOffsetPart = buried.replace(
-  'cube secret { origin = (-2u, 2u, -2u); size = (4u, 4u, 4u); surface = skin.b; }',
-  'cube offset008 { origin = (-2u, 10.08u, -2u); size = (4u, 4u, 4u); surface = skin.b; }',
+  'cube secret { at = (-2u, 2u, -2u); size = (4u, 4u, 4u); surface = skin.b; }',
+  'cube offset008 { at = (-2u, 10.08u, -2u); size = (4u, 4u, 4u); surface = skin.b; }',
 );
 const tightReport = evaluateAssetQuality({
   model: compile(tightOffsetPart).model,
@@ -185,8 +185,8 @@ assert.equal(
 
 // 5. Elevated model fails ground_contact
 const ungrounded = buried
-  .replace('origin = (-5u, 0u, -5u)', 'origin = (-5u, 6u, -5u)')
-  .replace('origin = (-2u, 2u, -2u)', 'origin = (-2u, 16u, -2u)');
+  .replace('at = (-5u, 0u, -5u)', 'at = (-5u, 6u, -5u)')
+  .replace('at = (-2u, 2u, -2u)', 'at = (-2u, 16u, -2u)');
 assert.equal(gateFailed(ungrounded, 'ground_contact'), true);
 
 // 6. Byte-stable deterministic report
@@ -227,8 +227,8 @@ model main {
   component HeadComp {
     requires socket mount: HeadSocket;
     requires surface skin: Skin;
-    bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
-    geometry { bone root { cube skull { origin = (-4u, 0u, -5u); size = (8u, 8u, 8u); surface = skin.body; } ${headExtras} } }
+    bind socket mount to bone root { frame { at = (0u, 0u, 0u); x_axis = (1,0,0); y_axis = (0,1,0); z_axis = (0,0,1); } }
+    geometry { bone root { cube skull { at = (-4u, 0u, -5u); size = (8u, 8u, 8u); surface = skin.body; } ${headExtras} } }
   }
   component Body {
     requires rig skeleton: R;
@@ -236,10 +236,10 @@ model main {
     provides socket head_mount: HeadSocket capacity = one;
     bind bone root to skeleton.root;
     bind bone head to skeleton.head;
-    bind socket head_mount to bone head { frame { origin = (0u, 0u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    bind socket head_mount to bone head { frame { at = (0u, 0u, 0u); x_axis = (1,0,0); y_axis = (0,1,0); z_axis = (0,0,1); } }
     geometry {
       bone root {
-        cube base { origin = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.body; }
+        cube base { at = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.body; }
         bone head { ${slotDecl} }
       }
     }
@@ -262,29 +262,30 @@ const checkOverhang = (source: string) => {
 };
 checkOverhang(
   exprModel(
-    `expression_slot face { origin = (3u, 10u, -12.5u); size = (6u, 4u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); neutral = skin.eye; }`,
+    `expression_slot face { at = (3u, 10u, -12.5u); size = (6u, 4u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); neutral = skin.eye; }`,
   ),
 );
 checkOverhang(
   exprModel(
-    `expression_slot face { origin = (-4.05u, 10u, -4u); size = (5u, 4u); u_axis = (0u,0u,1u); v_axis = (0u,1u,0u); placement = lateral_pair; neutral = skin.eye; }`,
+    `expression_slot face { at = (-4.05u, 10u, -4u); size = (5u, 4u); u_axis = (0u,0u,1u); v_axis = (0u,1u,0u); placement = lateral_pair; neutral = skin.eye; }`,
   ),
 );
 const flushExpr = compile(
   exprModel(
-    `expression_slot face { origin = (-4.06u, 10.5u, -9.5u); size = (5u, 4u); u_axis = (0u,0u,1u); v_axis = (0u,1u,0u); placement = lateral_pair; neutral = skin.eye; }`,
+    `expression_slot face { at = (-4.06u, 10.5u, -9.5u); size = (5u, 4u); u_axis = (0u,0u,1u); v_axis = (0u,1u,0u); placement = lateral_pair; neutral = skin.eye; }`,
   ),
 );
 assert.equal(
-  evaluateAssetQuality({ model: flushExpr.model, telemetry: flushExpr.telemetry }).hardGates.find(
-    (g) => g.id === 'no_overhanging_expression_slots',
-  )?.passed,
+  evaluateAssetQuality({
+    model: flushExpr.model,
+    telemetry: flushExpr.telemetry,
+  }).hardGates.find((g) => g.id === 'no_overhanging_expression_slots')?.passed,
   true,
 );
 const siblingSpanExpr = compile(
   exprModel(
-    `expression_slot face { origin = (2u, 10u, -10.08u); size = (4u, 4u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); neutral = skin.eye; }`,
-    `cube jaw { origin = (-3u, -2u, -5u); size = (6u, 2u, 4u); surface = skin.jaw; }`,
+    `expression_slot face { at = (2u, 10u, -10.08u); size = (4u, 4u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); neutral = skin.eye; }`,
+    `cube jaw { at = (-3u, -2u, -5u); size = (6u, 2u, 4u); surface = skin.jaw; }`,
   ),
 );
 // Slide the valid panel down across the skull/jaw seam for the direct support audit.
@@ -304,10 +305,10 @@ assert.equal(
 );
 const nestedHeadExpr = compile(
   exprModel(
-    `expression_slot face { origin = (-4.06u, 10.5u, -9.5u); size = (5u, 4u); u_axis = (0u,0u,1u); v_axis = (0u,1u,0u); placement = lateral_pair; neutral = skin.eye; }`,
+    `expression_slot face { at = (-4.06u, 10.5u, -9.5u); size = (5u, 4u); u_axis = (0u,0u,1u); v_axis = (0u,1u,0u); placement = lateral_pair; neutral = skin.eye; }`,
   ).replace(
-    'bone root { cube skull { origin = (-4u, 0u, -5u); size = (8u, 8u, 8u); surface = skin.body; }  }',
-    'bone root { bone shell { cube skull { origin = (-4u, 0u, -5u); size = (8u, 8u, 8u); surface = skin.body; } } }',
+    'bone root { cube skull { at = (-4u, 0u, -5u); size = (8u, 8u, 8u); surface = skin.body; }  }',
+    'bone root { bone shell { cube skull { at = (-4u, 0u, -5u); size = (8u, 8u, 8u); surface = skin.body; } } }',
   ),
 );
 assert.equal(
@@ -322,7 +323,7 @@ const cornerWrapExpr = compile(
     `expression_slot face { placement = corner_wrap; size = (3u, 3u); neutral = skin.eye; }`,
   ).replace(
     'bone head { expression_slot face',
-    'bone head { cube local_skull { origin = (-4u, 16u, -5u); size = (8u, 8u, 8u); surface = skin.body; } expression_slot face',
+    'bone head { cube local_skull { at = (-4u, 16u, -5u); size = (8u, 8u, 8u); surface = skin.body; } expression_slot face',
   ),
 );
 assert.equal(
@@ -334,10 +335,10 @@ assert.equal(
 );
 checkOverhang(
   exprModel(
-    `expression_slot face { placement = corner_wrap; size = (3u, 3u); position = (0u, 4u, 0u); neutral = skin.eye; }`,
+    `expression_slot face { placement = corner_wrap; size = (3u, 3u); at = (0u, 4u, 0u); neutral = skin.eye; }`,
   ).replace(
     'bone head { expression_slot face',
-    'bone head { cube local_skull { origin = (-4u, 16u, -5u); size = (8u, 8u, 8u); surface = skin.body; } expression_slot face',
+    'bone head { cube local_skull { at = (-4u, 16u, -5u); size = (8u, 8u, 8u); surface = skin.body; } expression_slot face',
   ),
 );
 
@@ -399,9 +400,9 @@ model main {
       bone root {
         bone swung {
           pivot = (0u, 4u, 0u);
-          rotation = (0deg, 0deg, 90deg);
-          cube main_box { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.b1; }
-          cube floating_bit { origin = (${Number(fx.toFixed(2))}u, ${Number(fy.toFixed(2))}u, ${Number(fz.toFixed(2))}u); size = (2u, 2u, 2u); surface = skin.b2; }
+          rotate = (0deg, 0deg, 90deg);
+          cube main_box { at = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.b1; }
+          cube floating_bit { at = (${Number(fx.toFixed(2))}u, ${Number(fy.toFixed(2))}u, ${Number(fz.toFixed(2))}u); size = (2u, 2u, 2u); surface = skin.b2; }
         }
       }
     }
@@ -442,7 +443,7 @@ const buildSelfRotGround = (ox: number, oy: number, oz: number): string =>
     .replace('90deg', '0deg')
     .replace('pivot = (0u, 4u, 0u);', 'pivot = (0u, 0u, 0u);')
     .replace('(-2u, 0u, -2u)', '(0u, 5u, 0u)')
-    .replace('surface = skin.b2;', 'rotation = (0deg, 0deg, 45deg); surface = skin.b2;');
+    .replace('surface = skin.b2;', 'rotate = (0deg, 0deg, 45deg); surface = skin.b2;');
 const srD = gateById(buildSelfRotGround(0, 4, 0), 'ground_contact').suggestedFix?.delta;
 assert.ok(srD && Math.abs(srD[0] + 2) < 0.05 && Math.abs(srD[1] + 2) < 0.05, JSON.stringify(srD));
 assert.equal(
@@ -453,7 +454,7 @@ assert.equal(
 // Rotated joint overlap suggestedFix transforms world separation delta into authored coordinates
 const buildRotatedOverlap = (sx: number, sy: number, sz: number): string =>
   buildRotatedFloat(sx, sy, sz)
-    .replace('rotation = (0deg, 0deg, 90deg);', 'rotation = (0deg, 180deg, 0deg);')
+    .replace('rotate = (0deg, 0deg, 90deg);', 'rotate = (0deg, 180deg, 0deg);')
     .replace('pivot = (0u, 4u, 0u);', 'pivot = (0u, 0u, 0u);')
     .replace('profile = prop;', 'profile = block;')
     // Give the gradient enough value range to keep the geometry fix in the top five.
@@ -464,7 +465,7 @@ const buildRotatedOverlap = (sx: number, sy: number, sz: number): string =>
       'fill = tone; grain = brushed; pattern gradient { from = trim; to = tone; axis = y; space = model; soft = 0.25; } pattern ao { strength = 0.25; radius = 0.5u; }',
     )
     .replace('size = (4u, 4u, 4u);', 'size = (8u, 8u, 8u);')
-    .replace('origin = (-2u, 0u, -2u);', 'origin = (-4u, 0u, -4u);')
+    .replace('at = (-2u, 0u, -2u);', 'at = (-4u, 0u, -4u);')
     .replace('size = (2u, 2u, 2u);', 'size = (4u, 4u, 4u);')
     .replace('cube floating_bit', 'cube small_box');
 const ovBefore = evalRot(buildRotatedOverlap(2.5, 1, -2));

@@ -47,7 +47,7 @@ structure oak_sapling {
   palette { bark = tree.Oak.bark; leaves = tree.Oak.leaves; }
   limb { from = (7b, -2b, 7b); to = (7b, trunk_h, 7b); radius = 1; end_radius = 0; block = bark; }
   place anatomy.RootFlare { at = (7b, -2b, 7b); rotate = 0; }
-  canopy { center = (7b, crown_y, 7b); radii = (crown_r, 3, crown_r); block = leaves; density = 85; hollow = 40; }
+  canopy { at = (7b, crown_y, 7b); radii = (crown_r, 3, crown_r); block = leaves; density = 85; hollow = 40; }
 }
 ```
 
@@ -84,7 +84,7 @@ A floor's jetty extends the exposed edges of its combined room footprint, includ
 
 | Operation                                                                                                                                                | Behavior                                                                                                                                                                                                                 |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `floor name { y = 0b; height = 4b; [jetty = 1b;] … }`                                                                                                    | Scope rooms and facades to one story (`height >= 3b`) with optional cantilevered `jetty` overhang (`0b..2b`)                                                                                                             |
+| `floor name { at = 0b; height = 4b; [jetty = 1b;] … }`                                                                                                    | Scope rooms and facades to one story (`height >= 3b`) with optional cantilevered `jetty` overhang (`0b..2b`)                                                                                                             |
 | `room id { from = (x, z); size = (w, d); kind = …; floor = k; wall = k; … }`                                                                             | Declare semantic room (open identifier such as `living`, `tavern`, `bedroom`, or custom game role)                                                                                                                       |
 | `facade <targets> { door { … } window { … } arch { … } bay_window { … } arcade { … } }`                                                                  | Place doors (with `porch { … }`), shuttered windows, `bay_window` alcoves, `arcade` colonnades, and arches                                                                                                               |
 | `staircase { in_room = r; style = straight\|l_turn\|u_turn\|spiral; at = (x, z); … }`                                                                    | Generate stairs with protected `>= 2b` headroom and automatic upper-slab cuts                                                                                                                                            |
@@ -97,7 +97,7 @@ A floor's jetty extends the exposed edges of its combined room footprint, includ
 | `set`, `box`, `hollow`, `walls`, `frame`, `carve`, `repeat`, `mirror`, `place`                                                                           | Low-level voxel, repeat/mirror, and prefab placement ops                                                                                                                                                                 |
 | `repeat { axis = y; count = n; [step = 1;] … }`                                                                                                          | Repeats its ops `count` times `step` blocks apart; `count` is a literal or param expression in `0..64`, and `0` emits nothing, so a 0/1 design flag gates a whole form without writing air                               |
 | `limb { from = …; to = …; [mid = …;] radius = r0; [end_radius = r1;] block = k; }`                                                                       | Tapered integer trunk/bough/root segment (`radius 0..12`), curved through an optional `mid` point that the limb always passes through; every point must lie inside the grid; bark logs without `axis` follow the segment |
-| `canopy { center = …; radii = (rx, ry, rz); block = k; [density = 82;] [hollow = 0;] [droop = 0;] }`                                                     | Seeded organic leaf ellipsoid (`radii 1..24`): `density` % shell fill, `hollow` % inner air pockets, `droop` max hanging curtain; fills only air, never bark                                                             |
+| `canopy { at = …; radii = (rx, ry, rz); block = k; [density = 82;] [hollow = 0;] [droop = 0;] }`                                                     | Seeded organic leaf ellipsoid (`radii 1..24`): `density` % shell fill, `hollow` % inner air pockets, `droop` max hanging curtain; fills only air, never bark                                                             |
 
 Staircase `facing` takes one cardinal direction and defaults to `north`. The translated base must be inside the grid, with two clear blocks above the last step at the exit. Mirroring reverses the turn, width and rails. Facade offsets and center rounding use the local wall’s increasing X or Z axis before placement. A reflection swaps door hinges.
 
@@ -121,7 +121,7 @@ interior {
   architecture { floor_pattern = tatami; baseboard = trim; wainscot = shoji_lattice; molding = timber_cornice; ceiling = slatted; }
   platform dais {
     on = north; size = (5, 2); height = 0.25b; step_facing = south;
-    alcove tokonoma { kind = tokonoma; wall = north; width = 3; height = 3; }
+    alcove tokonoma { kind = tokonoma; wall = north; size = (3, 3); }
   }
   partition screen { style = sliding_shoji; axis = x; at = 9; from = 2; to = 14; doorway_at = 7; doorway_width = 2; open_ratio = 0.45; }
   place chabudai { asset = tables.LowTable; group = groups.TeaCeremony; at = (5, 1, 6); facing = south; }
@@ -138,7 +138,7 @@ interior {
 - To dress a table, import `std/structure/arrangement/surfaces` as `sets` and `std/asset/furniture/decor` as `decor`. Use `group = sets.KitchenPrep;` inside a table placement to select a preparation item from imported assets. For a specific count, use `scatter cups { query = { all = [cup]; }; on = chabudai; count = 3; }`. Items share the measured top surface and rotate with their support. A missing support or insufficient space produces a diagnostic.
 - Canonical clearance: the final sub-voxel geometry determines walkability, headroom, doorway and window obstructions, and seat/station access. A ceiling beam adjacent to a window is evaluated as overhead by the headroom check; a beam entering the window aperture still obstructs the opening. Wide seats and stations use the resolved furniture footprint to find a reachable access cell, tabletop stories use their supporting station's access, and stories with `on = floor` use the room floor. A mezzanine with `stair_at` requires a reachable stair foot and a usable upper landing or another entrance to the deck. The clearance receipt states the blocked opening, seat/station, and stair counts, measured headroom, and reachable cell count; vanilla NBT clearance remains separate evidence. The 2-block minimum remains a hard gate, while circulation quality scores the share of reachable cells with at least 3 blocks of headroom (`comfortable_headroom_ratio`).
 - Real-grid occupancy: Circulation and prop placement use the final evaluated room shape, authored block solids, and floor support, including `set`, `box`, and `carve` edits. An explicitly positioned (`at`) prop that intersects a real solid or lacks its required support is a compile error naming the room, prop, and conflict cell. Anchor-based props search supported, free cells and report an unplaced-prop diagnostic when none fits. Rugs require floor support but leave walkable cells clear; wall and ceiling mounts require a mounting surface instead and obstruct circulation only at their body height.
-- Semantic facing & interior gates: When `facing` is omitted or auto-resolved, the post-layout solver orients seats toward adjacent focal stations (`table`, `counter`, `terminal`, `fireplace`) and aligns wall-backed storage/hearths away from solid walls while preserving `>= 1b` entry/station clearance. Interior audit hard gates fail closed on `chair_facing_wall`, `backwards_wall_furniture`, `blocked_seat_entry`, `blocked_station_access`, and `unpaired_seat_misaligned`. `no_floating_blocks` checks the same sub-voxel geometry that the GLB exports: every prop, clutter, and story box needs a contact chain to a solid block of the floor or a wall, or to a hung or mounted fixture. Contact uses the real surfaces and the rotated footprint (`rotation_deg`), so furniture authored above the floor, at floor height over a `sunken` pit, or against an open arch with nothing beneath it fails.
+- Semantic facing & interior gates: When `facing` is omitted or auto-resolved, the post-layout solver orients seats toward adjacent focal stations (`table`, `counter`, `terminal`, `fireplace`) and aligns wall-backed storage/hearths away from solid walls while preserving `>= 1b` entry/station clearance. Interior audit hard gates fail closed on `chair_facing_wall`, `backwards_wall_furniture`, `blocked_seat_entry`, `blocked_station_access`, and `unpaired_seat_misaligned`. `no_floating_blocks` checks the same sub-voxel geometry that the GLB exports: every prop, clutter, and story box needs a contact chain to a solid block of the floor or a wall, or to a hung or mounted fixture. Contact uses the real surfaces and the rotated footprint (`rotate`), so furniture authored above the floor, at floor height over a `sunken` pit, or against an open arch with nothing beneath it fails.
 - Lighting, sun shafts, and stained glass: Ashfox bakes no light into vertex colors. Interior `COLOR_0` carries only albedo tint and view-independent contact ambient occlusion; `lighting { contact_ao_strength = 0..1; }` overrides the mood default (also accepted: `kind`, `along`, `color`). Light fixtures are exported as runtime light descriptors, so the target engine's lights, shadows and global illumination do the shading. `facade` `window`/`bay_window` entries accept `stained_glass_color = "#hex"` to render double-sided translucent glass panes. `sun_shaft` only marks which openings face the authored sun direction (used by the interior lighting audit); no god-ray geometry or light colour is baked into the GLB, so daylight comes from the engine's own sun. The BFS solver enforces `>= 2b` Minecraft `.nbt` (`data_version = 3955`) headroom, zero floating blocks, and unobstructed openings.
 
 ## Complete canonical example
@@ -185,7 +185,7 @@ structure shrine_hut {
   }
 
   floor ground {
-    y = 0b;
+    at = 0b;
     height = 4b;
     room cell {
       from = (1b, 1b); size = (7b, 6b); kind = bedroom; plinth = cobble; floor = plank; wall = plaster; frame = timber; ceiling = spruce;
@@ -200,8 +200,7 @@ structure shrine_hut {
     facade cell.south {
       door {
         at = center;
-        width = 1b;
-        height = 2b;
+        size = (1b, 2b);
         block = door;
         hinge = left;
         frame = timber;
@@ -217,7 +216,7 @@ structure shrine_hut {
     }
     facade windows {
       on = [cell.east, cell.west, cell.north];
-      window { at = center; width = 1b; height = 2b; y_offset = 1b; glass = glass; sill = sill; shutter = shutter; lintel = beam; }
+      window { at = center; size = (1b, 2b); y_offset = 1b; glass = glass; sill = sill; shutter = shutter; lintel = beam; }
     }
   }
 

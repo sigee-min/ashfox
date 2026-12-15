@@ -64,7 +64,7 @@ const build = (extra = '') =>
  import "std/structure/arrangement/surfaces" as sets;
  size = (30b, 9b, 25b);
  palette { oak = oak_planks; }
- floor ground { y = 0b; height = 7b;
+ floor ground { at = 0b; height = 7b;
  room workshop { from = (1b,1b); size = (28b,23b); floor = oak; wall = oak; ceiling = oak;
  interior {
  ${placements}

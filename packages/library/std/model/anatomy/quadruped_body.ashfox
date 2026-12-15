@@ -66,33 +66,33 @@ a=#785026;
 }
 stamp en{
 size=(10px,3px);
-rect ink_k{x=0px;y=0px;width=1px;height=3px;mirror=x;fill=k;}
+rect ink_k{at=(0px, 0px);size=(1px, 3px);mirror=x;fill=k;}
 dot ink_w{at=(1px,0px);mirror=x;fill=w;}
-rect ink_a{x=2px;y=0px;width=1px;height=2px;mirror=x;fill=a;}
+rect ink_a{at=(2px, 0px);size=(1px, 2px);mirror=x;fill=a;}
 dot ink_a_2{at=(1px,1px);mirror=x;fill=a;}
-rect ink_k_2{x=1px;y=2px;width=2px;height=1px;mirror=x;fill=k;}
+rect ink_k_2{at=(1px, 2px);size=(2px, 1px);mirror=x;fill=k;}
 }
 stamp eb{
 size=(10px,3px);
-rect ink_k{x=0px;y=2px;width=3px;height=1px;mirror=x;fill=k;}
+rect ink_k{at=(0px, 2px);size=(3px, 1px);mirror=x;fill=k;}
 }
 stamp ea{
 size=(10px,3px);
-rect ink_k{x=0px;y=0px;width=3px;height=1px;mirror=y;fill=k;}
-rect ink_k_2{x=7px;y=0px;width=3px;height=1px;mirror=y;fill=k;}
+rect ink_k{at=(0px, 0px);size=(3px, 1px);mirror=y;fill=k;}
+rect ink_k_2{at=(7px, 0px);size=(3px, 1px);mirror=y;fill=k;}
 dot ink_a{at=(0px,1px);mirror=x;fill=a;}
 dot ink_w{at=(1px,1px);mirror=x;fill=w;}
 dot ink_a_2{at=(2px,1px);mirror=x;fill=a;}
 }
 stamp rf{
 size=(6px,5px);
-rect ink_b{x=1px;y=0px;width=4px;height=4px;fill=b;}
-rect ink_b_2{x=0px;y=1px;width=1px;height=2px;mirror=x;fill=b;}
-rect ink_b_3{x=2px;y=4px;width=2px;height=1px;fill=b;}
+rect ink_b{at=(1px, 0px);size=(4px, 4px);fill=b;}
+rect ink_b_2{at=(0px, 1px);size=(1px, 2px);mirror=x;fill=b;}
+rect ink_b_3{at=(2px, 4px);size=(2px, 1px);fill=b;}
 }
 stamp wt{
 size=(4px,2px);
-rect ink_n{x=0px;y=0px;width=1px;height=2px;mirror=x;fill=n;}
+rect ink_n{at=(0px, 0px);size=(1px, 2px);mirror=x;fill=n;}
 }
 chart pelvis:finish.fur_finish { layout = box;paint_key=coat__pelvis;
 fill=c;
@@ -136,29 +136,29 @@ chart tail_base:finish.fur_finish { layout = box;paint_key=coat__tail_base;fill=
 chart tail_mid:finish.fur_finish { layout = box;paint_key=coat__tail_mid;fill=m;}
 chart tail_tip:finish.fur_finish { layout = box;paint_key=coat__tail_tip;fill=b;}
 chart tuft { layout = flat;paint_key=coat__tuft;mask{
-rect panel1{mirror=y;x=0.5px;y=0.5px;width=2px;height=1px;}
-rect panel2{x=0px;y=0px;width=0.5px;height=2px;}
-rect panel3{x=0.5px;y=0px;width=1px;height=0.5px;}
-rect panel4{x=1px;y=2.5px;width=1px;height=0.5px;}
-rect panel5{mirror=y;x=2.5px;y=1px;width=0.5px;height=0.5px;}
+rect panel1{mirror=y;at=(0.5px, 0.5px);size=(2px, 1px);}
+rect panel2{at=(0px, 0px);size=(0.5px, 2px);}
+rect panel3{at=(0.5px, 0px);size=(1px, 0.5px);}
+rect panel4{at=(1px, 2.5px);size=(1px, 0.5px);}
+rect panel5{mirror=y;at=(2.5px, 1px);size=(0.5px, 0.5px);}
 }fill=b;}
 chart face_neutral { layout = flat;paint_key=coat__face_neutral;
 mask{
-rect panel1{mirror=x;x=0.5px;y=1px;width=1.5px;height=1.5px;}
+rect panel1{mirror=x;at=(0.5px, 1px);size=(1.5px, 1.5px);}
 }
 fill=c;
 stamp en{at=(1px,2px);protect=true;}
 }
 chart face_blink { layout = flat;paint_key=coat__face_blink;
 mask{
-rect panel1{mirror=x;x=0.5px;y=2px;width=1.5px;height=0.5px;}
+rect panel1{mirror=x;at=(0.5px, 2px);size=(1.5px, 0.5px);}
 }
 fill=c;
 stamp eb{at=(1px,2px);protect=true;}
 }
 chart face_alert { layout = flat;paint_key=coat__face_alert;
 mask{
-rect panel1{mirror=x;x=0.5px;y=1px;width=1.5px;height=1.5px;}
+rect panel1{mirror=x;at=(0.5px, 1px);size=(1.5px, 1.5px);}
 }
 fill=c;
 stamp ea{at=(1px,2px);protect=true;}
@@ -196,18 +196,18 @@ bind bone back_right_paw to skeleton.back_right_paw;
 geometry{
 bone root{
 bone pelvis{
-cube pelvis_block{origin=(-3u,8.1u,1.5u);size=(6u,6u,5u);surface=skin.pelvis;}
+cube pelvis_block{at=(-3u,8.1u,1.5u);size=(6u,6u,5u);surface=skin.pelvis;}
 bone spine{
-cube spine_block{origin=(-3u,8u,-2.5u);size=(6u,6u,4u);surface=skin.spine;}
+cube spine_block{at=(-3u,8u,-2.5u);size=(6u,6u,4u);surface=skin.spine;}
 bone chest{
-cube chest_block{origin=(-4u,8u,-8.5u);size=(8u,6u,6u);surface=skin.chest;}
-cube chest_mane{origin=(-3u,7.5u,-9.4u);size=(6u,5u,1u);surface=skin.accent;}
+cube chest_block{at=(-4u,8u,-8.5u);size=(8u,6u,6u);surface=skin.chest;}
+cube chest_mane{at=(-3u,7.5u,-9.4u);size=(6u,5u,1u);surface=skin.accent;}
 bone neck{
-cube neck_block{origin=(-2.5u,10.8u,-10.6u);size=(5u,4u,4u);pivot=(0,12.2u,-8.5u);rotation=(-14deg,0,0);surface=skin.neck;}
+cube neck_block{at=(-2.5u,10.8u,-10.6u);size=(5u,4u,4u);pivot=(0,12.2u,-8.5u);rotate=(-14deg,0,0);surface=skin.neck;}
 bone head{
-cube head_block{origin=(-3u,13u,-13.5u);size=(6u,6u,6u);surface=skin.head;}
+cube head_block{at=(-3u,13u,-13.5u);size=(6u,6u,6u);surface=skin.head;}
 expression_slot face{
-origin=(3u,15.2u,-13.56u);
+at=(3u,15.2u,-13.56u);
 size=(6u,3u);
 u_axis=(-1u,0,0);
 v_axis=(0,1u,0);
@@ -215,74 +215,74 @@ neutral=skin.face_neutral;
 blink=skin.face_blink;
 alert=skin.face_alert;
 }
-cube snout{origin=(-1.5u,14u,-13.5u-3u*muzzle_len);size=(3u,1u,3u);surface=skin.muzzle;}
-cube nose_tip{origin=(-1u,14.6u,-14u-3u*muzzle_len);size=(2u,1u,1u);surface=skin.nose;}
+cube snout{at=(-1.5u,14u,-13.5u-3u*muzzle_len);size=(3u,1u,3u);surface=skin.muzzle;}
+cube nose_tip{at=(-1u,14.6u,-14u-3u*muzzle_len);size=(2u,1u,1u);surface=skin.nose;}
 plane cheek_tuft_l{
-origin=(-3.05u,13.2u,-12.6u);
+at=(-3.05u,13.2u,-12.6u);
 size=(3u,3u);
 u_axis=(0,0,1u);
 v_axis=(0,1u,0);
-rotation=(0,-8deg,0);
+rotate=(0,-8deg,0);
 mirror_x=cheek_tuft_r;
 surface=skin.tuft;
 }
 bone jaw{
-cube lower_jaw{origin=(-1.5u,13u,-13.5u-3u*muzzle_len);size=(3u,1u,3u);surface=skin.muzzle;}
+cube lower_jaw{at=(-1.5u,13u,-13.5u-3u*muzzle_len);size=(3u,1u,3u);surface=skin.muzzle;}
 }
 bone ear_l{
-cube left_ear{origin=(-3u,18.8u+0.3u*ear_height,-10u);size=(2u,2u,1u);pivot=(-2u,18.8u,-9.5u);rotation=(-4deg,0,-8deg);surface=skin.ear;}
+cube left_ear{at=(-3u,18.8u+0.3u*ear_height,-10u);size=(2u,2u,1u);pivot=(-2u,18.8u,-9.5u);rotate=(-4deg,0,-8deg);surface=skin.ear;}
 }
 bone ear_r{
-cube right_ear{origin=(1u,18.8u+0.3u*ear_height,-10u);size=(2u,2u,1u);pivot=(2u,18.8u,-9.5u);rotation=(-4deg,0,8deg);surface=skin.ear;}
+cube right_ear{at=(1u,18.8u+0.3u*ear_height,-10u);size=(2u,2u,1u);pivot=(2u,18.8u,-9.5u);rotate=(-4deg,0,8deg);surface=skin.ear;}
 }
 }
 }
 bone front_left_upper{
-cube front_left_upper_seg{origin=(-3.8u,3.8u,-7u);size=(2u,5u,2u);pivot=(-2.8u,8.5u,-6u);rotation=(4deg,0,0);surface=skin.limb_upper;}
+cube front_left_upper_seg{at=(-3.8u,3.8u,-7u);size=(2u,5u,2u);pivot=(-2.8u,8.5u,-6u);rotate=(4deg,0,0);surface=skin.limb_upper;}
 bone front_left_lower{
-cube front_left_lower_seg{origin=(-3.5u,1.4u,-6.7u);size=(2u,3u,2u);surface=skin.limb_lower;}
+cube front_left_lower_seg{at=(-3.5u,1.4u,-6.7u);size=(2u,3u,2u);surface=skin.limb_lower;}
 bone front_left_paw{
-cube front_left_paw_seg{origin=(-3.8u,0.1u,-7.6u);size=(2u,2u,3u);surface=skin.paw;}
+cube front_left_paw_seg{at=(-3.8u,0.1u,-7.6u);size=(2u,2u,3u);surface=skin.paw;}
 }
 }
 }
 bone front_right_upper{
-cube front_right_upper_seg{origin=(1.8u,3.8u,-7u);size=(2u,5u,2u);pivot=(2.8u,8.5u,-6u);rotation=(4deg,0,0);surface=skin.limb_upper;}
+cube front_right_upper_seg{at=(1.8u,3.8u,-7u);size=(2u,5u,2u);pivot=(2.8u,8.5u,-6u);rotate=(4deg,0,0);surface=skin.limb_upper;}
 bone front_right_lower{
-cube front_right_lower_seg{origin=(1.5u,1.4u,-6.7u);size=(2u,3u,2u);surface=skin.limb_lower;}
+cube front_right_lower_seg{at=(1.5u,1.4u,-6.7u);size=(2u,3u,2u);surface=skin.limb_lower;}
 bone front_right_paw{
-cube front_right_paw_seg{origin=(1.8u,0.1u,-7.6u);size=(2u,2u,3u);surface=skin.paw;}
+cube front_right_paw_seg{at=(1.8u,0.1u,-7.6u);size=(2u,2u,3u);surface=skin.paw;}
 }
 }
 }
 }
 }
 bone tail_base{
-cube tail_base_seg{origin=(-1u,10.5u,6.2u);size=(2u,2u,4u);pivot=(0,11.5u,6.5u);rotation=(18deg,0,0);surface=skin.tail_base;}
+cube tail_base_seg{at=(-1u,10.5u,6.2u);size=(2u,2u,4u);pivot=(0,11.5u,6.5u);rotate=(18deg,0,0);surface=skin.tail_base;}
 bone tail_mid{
-cube tail_mid_seg{origin=(-1.5u,8.8u,9.5u);size=(3u,3u,5u);pivot=(0,10.5u,9.8u);rotation=(22deg*tail_fluff,0,0);surface=skin.tail_mid;}
+cube tail_mid_seg{at=(-1.5u,8.8u,9.5u);size=(3u,3u,5u);pivot=(0,10.5u,9.8u);rotate=(22deg*tail_fluff,0,0);surface=skin.tail_mid;}
 bone tail_tip{
-cube tail_tip_seg{origin=(-1u,7.2u,13.8u);size=(2u,2u,3u);pivot=(0,8.2u,14u);rotation=(24deg,0,0);surface=skin.tail_tip;}
+cube tail_tip_seg{at=(-1u,7.2u,13.8u);size=(2u,2u,3u);pivot=(0,8.2u,14u);rotate=(24deg,0,0);surface=skin.tail_tip;}
 }
 }
 }
 bone back_left_thigh{
-cube back_left_thigh_seg{origin=(-3.7u,4.4u,4.2u);size=(2u,5u,3u);pivot=(-2.7u,9u,5.7u);rotation=(6deg,0,0);surface=skin.thigh;}
+cube back_left_thigh_seg{at=(-3.7u,4.4u,4.2u);size=(2u,5u,3u);pivot=(-2.7u,9u,5.7u);rotate=(6deg,0,0);surface=skin.thigh;}
 bone back_left_hock{
-cube back_left_hock_seg{origin=(-3.6u,3.2u,5.65u);size=(2u,3u,2u);pivot=(-2.6u,4.5u,5.9u);rotation=(-10deg,0,0);surface=skin.limb_lower;}
-cube back_left_hock_seg_2{origin=(-3.3u,1.4u,4.2u);size=(2u,3u,2u);pivot=(-2.6u,1.6u,5.2u);rotation=(10deg,0,0);surface=skin.limb_lower;}
+cube back_left_hock_seg{at=(-3.6u,3.2u,5.65u);size=(2u,3u,2u);pivot=(-2.6u,4.5u,5.9u);rotate=(-10deg,0,0);surface=skin.limb_lower;}
+cube back_left_hock_seg_2{at=(-3.3u,1.4u,4.2u);size=(2u,3u,2u);pivot=(-2.6u,1.6u,5.2u);rotate=(10deg,0,0);surface=skin.limb_lower;}
 bone back_left_paw{
-cube back_left_paw_seg{origin=(-3.6u,0.1u,3.2u);size=(2u,2u,3u);surface=skin.paw;}
+cube back_left_paw_seg{at=(-3.6u,0.1u,3.2u);size=(2u,2u,3u);surface=skin.paw;}
 }
 }
 }
 bone back_right_thigh{
-cube back_right_thigh_seg{origin=(1.7u,4.4u,4.2u);size=(2u,5u,3u);pivot=(2.7u,9u,5.7u);rotation=(6deg,0,0);surface=skin.thigh;}
+cube back_right_thigh_seg{at=(1.7u,4.4u,4.2u);size=(2u,5u,3u);pivot=(2.7u,9u,5.7u);rotate=(6deg,0,0);surface=skin.thigh;}
 bone back_right_hock{
-cube back_right_hock_seg{origin=(1.6u,3.2u,5.65u);size=(2u,3u,2u);pivot=(2.6u,4.5u,5.9u);rotation=(-10deg,0,0);surface=skin.limb_lower;}
-cube back_right_hock_seg_2{origin=(1.3u,1.4u,4.2u);size=(2u,3u,2u);pivot=(2.6u,1.6u,5.2u);rotation=(10deg,0,0);surface=skin.limb_lower;}
+cube back_right_hock_seg{at=(1.6u,3.2u,5.65u);size=(2u,3u,2u);pivot=(2.6u,4.5u,5.9u);rotate=(-10deg,0,0);surface=skin.limb_lower;}
+cube back_right_hock_seg_2{at=(1.3u,1.4u,4.2u);size=(2u,3u,2u);pivot=(2.6u,1.6u,5.2u);rotate=(10deg,0,0);surface=skin.limb_lower;}
 bone back_right_paw{
-cube back_right_paw_seg{origin=(1.6u,0.1u,3.2u);size=(2u,2u,3u);surface=skin.paw;}
+cube back_right_paw_seg{at=(1.6u,0.1u,3.2u);size=(2u,2u,3u);surface=skin.paw;}
 }
 }
 }

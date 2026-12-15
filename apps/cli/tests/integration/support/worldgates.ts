@@ -65,7 +65,7 @@ model ${name} {
  use body : suit.Body { r = kit.R; u = suit.skin; v = suit.glass; }
 }`;
 const view = (id: string, stage: string, position: string, target: string, fov = 60) => `
- preview ${id} { camera = perspective; position = (${position}); target = (${target}); camera { fov = ${fov}; } stage = ${stage}; width = 960; height = 600; }`;
+ preview ${id} { camera = perspective; at = (${position}); target = (${target}); camera { fov = ${fov}; } stage = ${stage}; size = (960, 600); }`;
 const rainView = (dry: string, weather: string) =>
   dry.replace(/preview (\w+)/, 'preview $1_rain').replace('}', '} ' + weather);
 const rain = 'weather = rain; wetness = 0.9; rain = 0.7; quality = high;';
@@ -83,7 +83,7 @@ const views = (name: Street) =>
       rainView(view('paving', 'night', '-9,32.6,0', '-2,32,1'), rain) +
       room +
       rainView(room, 'weather = rain; wetness = 1; rain = 0.8; quality = high;')
-    : `preview overview { camera = perspective; azimuth = 40; elevation = 30; zoom = 1; width = 512; height = 512; }` +
+    : `preview overview { camera = perspective; azimuth = 40; elevation = 30; zoom = 1; size = (512, 512); }` +
       view('npc_closeup', 'noon', '-5.45,19.1,3.25', '-6.5,18.86,6.5', 26) +
       view('day_avenue', 'noon', '0,28,21', '0,48,-12') +
       view('night_neon', 'night', '-3,23,3', '-4,34,-24') +

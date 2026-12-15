@@ -18,7 +18,7 @@ const testCirculationSpineAndSubzoneOrder = (): void => {
       door = oak_door(facing = north, half = lower, hinge = left, open = false);
     }
     floor g {
-      y = 0b; height = 5b;
+      at = 0b; height = 5b;
       room hall {
         from = (1b, 1b); size = (11b, 11b); kind = tavern; floor = oak; wall = stone; ceiling = oak;
         interior {
@@ -29,11 +29,11 @@ const testCirculationSpineAndSubzoneOrder = (): void => {
           place room_lamp { asset = hanging; }
         }
       }
-      facade hall.south { door { at = center; width = 1b; height = 2b; block = door; } }
-      facade hall.east { arch { at = center; width = 2b; height = 3b; frame = stone; lintel = oak; } }
+      facade hall.south { door { at = center; size = (1b, 2b); block = door; } }
+      facade hall.east { arch { at = center; size = (2b, 3b); frame = stone; lintel = oak; } }
     }
     floor u {
-      y = 5b; height = 4b;
+      at = 5b; height = 4b;
       room loft { from = (1b, 1b); size = (11b, 11b); kind = bedroom; floor = oak; wall = stone; ceiling = oak; }
     }
     staircase { in_room = hall; style = u_turn; at = (7b, 3b); y_from = 0b; y_to = 5b; facing = east; width = 1b; stair = stair; landing = oak; rail = rail; headroom = 3b; }

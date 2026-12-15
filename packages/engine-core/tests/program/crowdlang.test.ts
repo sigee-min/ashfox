@@ -45,9 +45,9 @@ model main {
     bind bone arm to skeleton.arm;
     geometry {
       bone root {
-        cube torso { origin = (-2u, 0u, -2u); size = (4u, 8u, 4u); surface = skin.body; }
+        cube torso { at = (-2u, 0u, -2u); size = (4u, 8u, 4u); surface = skin.body; }
         bone arm {
-          cube limb { origin = (2u, 4u, -1u); size = (2u, 6u, 2u); surface = skin.limb; }
+          cube limb { at = (2u, 4u, -1u); size = (2u, 6u, 2u); surface = skin.limb; }
         }
       }
     }

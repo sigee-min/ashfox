@@ -13,16 +13,16 @@ structure stacked_doors {
     door_upper = oak_door(facing = west, half = upper, hinge = left, open = false);
   }
   floor ground {
-    y = 0b; height = 4b;
+    at = 0b; height = 4b;
     room entry { from = (1b, 1b); size = (5b, 5b); kind = living; floor = stone; wall = stone; ceiling = stone; }
     room kitchen { from = (6b, 1b); size = (5b, 5b); kind = kitchen; floor = stone; wall = stone; ceiling = stone; }
-    facade entry.east { door { at = center; width = 1b; height = 2b; } }
+    facade entry.east { door { at = center; size = (1b, 2b); } }
   }
   floor upper {
-    y = 5b; height = 4b;
+    at = 5b; height = 4b;
     room landing { from = (1b, 1b); size = (5b, 5b); kind = living; floor = stone; wall = stone; ceiling = stone; }
     room bedroom { from = (6b, 1b); size = (5b, 5b); kind = bedroom; floor = stone; wall = stone; ceiling = stone; }
-    facade landing.east { door { at = center; width = 1b; height = 2b; } }
+    facade landing.east { door { at = center; size = (1b, 2b); } }
   }
   set { at = (5b, 3b, 3b); block = door_lower; }
   set { at = (5b, 4b, 3b); block = door_upper; }

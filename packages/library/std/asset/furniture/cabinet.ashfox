@@ -14,15 +14,15 @@ model cabinet {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube plinth { origin = (-10u, 0u, -6u); size = (20u, 2u, 12u); surface = skin.spruce1; }
-        cube cap { origin = (-10u, 22u, -6u); size = (20u, 2u, 12u); surface = skin.birch1; }
-        cube back { origin = (-8u, 2u, 5u); size = (16u, 20u, 1u); surface = skin.spruce2; }
-        cube west { origin = (-10u, 2u, -6u); size = (2u, 20u, 12u); surface = skin.oak1; }
-        cube east { origin = (8u, 2u, -6u); size = (2u, 20u, 12u); surface = skin.oak1; }
-        cube left { origin = (-8u, 2u, -6u); size = (8u, 20u, 1u); surface = skin.oak2; }
-        cube leftPull { origin = (-2u, 12u, -7u); size = (1u, 3u, 1u); surface = skin.brass1; }
-        cube right { origin = (0u, 2u, -6u); size = (8u, 20u, 1u); surface = skin.oak2; }
-        cube rightPull { origin = (1u, 12u, -7u); size = (1u, 3u, 1u); surface = skin.brass1; }
+        cube plinth { at = (-10u, 0u, -6u); size = (20u, 2u, 12u); surface = skin.spruce1; }
+        cube cap { at = (-10u, 22u, -6u); size = (20u, 2u, 12u); surface = skin.birch1; }
+        cube back { at = (-8u, 2u, 5u); size = (16u, 20u, 1u); surface = skin.spruce2; }
+        cube west { at = (-10u, 2u, -6u); size = (2u, 20u, 12u); surface = skin.oak1; }
+        cube east { at = (8u, 2u, -6u); size = (2u, 20u, 12u); surface = skin.oak1; }
+        cube left { at = (-8u, 2u, -6u); size = (8u, 20u, 1u); surface = skin.oak2; }
+        cube leftPull { at = (-2u, 12u, -7u); size = (1u, 3u, 1u); surface = skin.brass1; }
+        cube right { at = (0u, 2u, -6u); size = (8u, 20u, 1u); surface = skin.oak2; }
+        cube rightPull { at = (1u, 12u, -7u); size = (1u, 3u, 1u); surface = skin.brass1; }
       }
     }
   }

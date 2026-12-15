@@ -51,7 +51,7 @@ structure tree_probe {
   palette { bark = oak_log; leaves = oak_leaves; }
   limb { from = (6b, 0b, 6b); to = (6b, 9b, 6b); radius = 1; end_radius = 0; block = bark; }
   limb { from = (6b, 4b, 6b); to = (9b, 8b, 6b); radius = 0; block = bark; }
-  canopy { center = (6b, 9b, 6b); radii = (5, 4, 5); block = leaves; density = 88; }
+  canopy { at = (6b, 9b, 6b); radii = (5, 4, 5); block = leaves; density = 88; }
 }`,
         );
       }

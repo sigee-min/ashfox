@@ -21,8 +21,8 @@ export surface hero_paint{
   stamp contact = lids.lid_contact(coat, ink);
   stamp glance{
    size=(12px,6px);
-   rect ring{x=1px;y=1px;width=4px;height=4px;mirror=x;fill=amber;}
-   rect lens{x=2px;y=2px;width=2px;height=2px;mirror=x;fill=light;}
+   rect ring{at=(1px, 1px);size=(4px, 4px);mirror=x;fill=amber;}
+   rect lens{at=(2px, 2px);size=(2px, 2px);mirror=x;fill=light;}
   }
   chart boot:finish.shaded_leather{paint_key=hero_paint_4a7637d4885d__boot;fill=shade;}
   chart shin:polished_trim{paint_key=hero_paint_4a7637d4885d__shin;}

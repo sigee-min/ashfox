@@ -16,8 +16,8 @@ const grow = (seed: number, height: number) => {
  limb { from = (9b, 2b, 9b); to = (10b, ${height}b, 9b); radius = 1; end_radius = 0; block = wood; }
  limb { from = (10b, ${height}b, 9b); to = (14b, ${height + 2}b, 9b); radius = 0; block = wood; }
  limb { from = (14b, ${height + 2}b, 9b); to = (14b, ${height + 3}b, 12b); radius = 0; block = wood; }
- canopy { center = (10b, ${height + 2}b, 9b); radii = (5, 3, 5); density = 79; hollow = 48; block = foliage; }
- canopy { center = (14b, ${height + 3}b, 12b); radii = (3, 2, 3); density = 84; hollow = 35; block = foliage; }
+ canopy { at = (10b, ${height + 2}b, 9b); radii = (5, 3, 5); density = 79; hollow = 48; block = foliage; }
+ canopy { at = (14b, ${height + 3}b, 12b); radii = (3, 2, 3); density = 84; hollow = 35; block = foliage; }
  }`;
   const p = compileStructureUnits(
     testStructureCatalog,

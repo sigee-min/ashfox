@@ -47,9 +47,8 @@ module stone {
   }
 
   export resource masonry_joint : mask {
-    width = 32px;
-    height = 16px;
-    rect outer { x = 0px; y = 0px; width = 32px; height = 16px; }
-    rect inner { mode = subtract; x = 2px; y = 2px; width = 28px; height = 12px; }
+    size = (32px, 16px);
+    rect outer { at = (0px, 0px); size = (32px, 16px); }
+    rect inner { mode = subtract; at = (2px, 2px); size = (28px, 12px); }
   }
 }

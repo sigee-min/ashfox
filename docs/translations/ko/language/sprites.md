@@ -14,7 +14,7 @@
 | 빈 목록     | `axis = [];`                                              |
 | 참조        | `material = shared.steel;`                                |
 
-좌표(`canvas`, `at`, `axis`, 도형 점·위치·반지름·두께)에는 부동소수점 `px` 값을 쓸 수 있습니다. `contrast`, `specular`, `amount`, `density`, `jitter`, `seed` 등 단위 없는 수치에는 `px`를 쓰지 않으며 백분율(`%`)은 비율 필드에 허용됩니다.
+좌표(`canvas`, `at`, `size`, `axis`, 도형 점·위치·반지름·두께)에는 부동소수점 `px` 값을 쓸 수 있습니다. `contrast`, `specular`, `amount`, `density`, `jitter`, `seed` 등 단위 없는 수치에는 `px`를 쓰지 않으며 백분율(`%`)은 비율 필드에 허용됩니다.
 
 ## 레이어 선언
 
@@ -35,7 +35,7 @@
 
 ### 표면 채널 및 합성 마스크
 
-`export resource name : mask { width = 128px; height = 128px; capsule base { ... } }`로 SDF 도형들을 묶어 재사용 실루엣을 만듭니다. 모든 도형/패턴/파트 레이어는 `clip_to = layer_id;`와 선택적 `inset`으로 이전 레이어 내부에 100% 밀착 클리핑됩니다.
+`export resource name : mask { size = (128px, 128px); capsule base { ... } }`로 SDF 도형들을 묶어 재사용 실루엣을 만듭니다. 모든 도형/패턴/파트 레이어는 `clip_to = layer_id;`와 선택적 `inset`으로 이전 레이어 내부에 100% 밀착 클리핑됩니다.
 
 {{source-code:0}}
 
@@ -55,7 +55,7 @@
 
 ## 완전한 재사용 스프라이트
 
-공유 도형 매개변수는 `"std/sprite/ui/badges" as badges`로 가져옵니다. 마스크에서 `badge mark { variant = badges.pin.variant; cx = badges.pin.cx; cy = badges.pin.cy; rx = badges.pin.rx; ry = badges.pin.ry; }`처럼 사용하세요. 크기 값은 직접 지정해도 됩니다. `damage_digit` 디자인은 틀을 제공하며 글자는 마스크에서 지정합니다.
+공유 도형 매개변수는 `"std/sprite/ui/badges" as badges`로 가져옵니다. 마스크에서 `badge mark { variant = badges.pin.variant; at = (badges.pin.cx, badges.pin.cy); rx = badges.pin.rx; ry = badges.pin.ry; }`처럼 사용하세요. 크기 값은 직접 지정해도 됩니다. `damage_digit` 디자인은 틀을 제공하며 글자는 마스크에서 지정합니다.
 
 `badge.ashfox`로 저장하세요:
 

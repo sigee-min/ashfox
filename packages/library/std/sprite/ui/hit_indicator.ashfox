@@ -20,20 +20,17 @@ module hit_indicator {
   }
 
   export resource hit_tick_diag : mask {
-    width = 32px;
-    height = 32px;
+    size = (32px, 32px);
     capsule slash { from = (4px, 4px); to = (28px, 28px); radius = 3.5px; r2 = 1.5px; }
   }
 
   export resource damage_arc_top : mask {
-    width = 64px;
-    height = 32px;
-    arc arc_band { cx = 32px; cy = 36px; radius = 28px; thickness = 7px; start_deg = 215; end_deg = 325; cap = round; }
+    size = (64px, 32px);
+    arc arc_band { at = (32px, 36px); radius = 28px; thickness = 7px; start_deg = 215; end_deg = 325; cap = round; }
   }
 
   export resource crit_ring : mask {
-    width = 64px;
-    height = 64px;
-    ring ring_band { cx = 32px; cy = 32px; radius = 24px; thickness = 5px; }
+    size = (64px, 64px);
+    ring ring_band { at = (32px, 32px); radius = 24px; thickness = 5px; }
   }
 }

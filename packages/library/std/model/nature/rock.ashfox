@@ -34,22 +34,22 @@ requires surface skin:RockSurface;
 bind bone root to skeleton.root;
 geometry{
 bone root{
-cube strata_base_core{origin=(-4.5u*rock_scale,0,-3.5u*rock_scale);size=(9u,5u,7u);surface=skin.base;}
-cube strata_base_w{origin=(-11.8u*rock_scale,0,-3.5u*rock_scale);size=(9u,5u,7u);pivot=(-7.3u*rock_scale,2.5u*rock_scale,0);rotation=(8deg,90deg,-4deg);surface=skin.base;}
-cube strata_base_n{origin=(-5.5u*rock_scale,0,-9.8u*rock_scale);size=(9u,5u,7u);pivot=(-1u*rock_scale,2.5u*rock_scale,-6.3u*rock_scale);rotation=(-7deg,0,4deg);surface=skin.base;}
-cube strata_base_s{origin=(-3.5u*rock_scale,0,2.8u*rock_scale);size=(9u,5u,7u);pivot=(1u*rock_scale,2.5u*rock_scale,6.3u*rock_scale);rotation=(8deg,0,3deg);surface=skin.base;}
-cube strata_base_e{origin=(4.5u*rock_scale,0,-2.5u*rock_scale);size=(6u,4u,5u);pivot=(7.5u*rock_scale,2u*rock_scale,0);rotation=(0,90deg,0);surface=skin.facet;}
-cube ledge_mid_core{origin=(-3u*rock_scale,4.6u*rock_scale,-2.5u*rock_scale);size=(6u,4u,5u);surface=skin.facet;}
-cube ledge_mid_w{origin=(-9u*rock_scale,4.4u*rock_scale,-2u*rock_scale);size=(6u,4u,5u);pivot=(-6u*rock_scale,6.4u*rock_scale,0.5u*rock_scale);rotation=(0,80deg,0);surface=skin.facet;}
-cube ledge_mid_se{origin=(1.5u*rock_scale,3.8u*rock_scale,2u*rock_scale);size=(6u,4u,5u);surface=skin.facet;}
-cube ledge_mid_ne{origin=(2u*rock_scale,4.4u*rock_scale,-5.5u*rock_scale);size=(5u,3u,4u);surface=skin.slab;}
-cube crest_shelf{origin=(-3.5u*rock_scale,8.2u*rock_scale,-3u*rock_scale);size=(5u,3u,4u);surface=skin.slab;}
-cube crest_cap{origin=(-2u*rock_scale,10.8u*rock_scale,-2u*rock_scale);size=(5u,3u,4u);pivot=(0.5u*rock_scale,12.3u*rock_scale,0);rotation=(0,90deg,0);surface=skin.slab;}
-cube moss_ledge_sw{origin=(-8u*rock_scale,7.8u*rock_scale,0.5u*rock_scale);size=(4u,2u,4u);surface=skin.cap;}
-cube moss_ledge_e{origin=(3.5u*rock_scale,7u*rock_scale,-2.5u*rock_scale);size=(4u,2u,4u);surface=skin.cap;}
-cube scree_sw{origin=(-9.5u*rock_scale,0,3.8u*rock_scale);size=(3u,2u,3u);pivot=(-8u*rock_scale,1u*rock_scale,5.3u*rock_scale);rotation=(-8deg,10deg,6deg);surface=skin.scree;}
-cube scree_se{origin=(5.4u*rock_scale,0,3.2u*rock_scale);size=(3u,2u,3u);surface=skin.scree;}
-cube scree_nw{origin=(-7u*rock_scale,0,-8.8u*rock_scale);size=(3u,2u,3u);surface=skin.scree;}
+cube strata_base_core{at=(-4.5u*rock_scale,0,-3.5u*rock_scale);size=(9u,5u,7u);surface=skin.base;}
+cube strata_base_w{at=(-11.8u*rock_scale,0,-3.5u*rock_scale);size=(9u,5u,7u);pivot=(-7.3u*rock_scale,2.5u*rock_scale,0);rotate=(8deg,90deg,-4deg);surface=skin.base;}
+cube strata_base_n{at=(-5.5u*rock_scale,0,-9.8u*rock_scale);size=(9u,5u,7u);pivot=(-1u*rock_scale,2.5u*rock_scale,-6.3u*rock_scale);rotate=(-7deg,0,4deg);surface=skin.base;}
+cube strata_base_s{at=(-3.5u*rock_scale,0,2.8u*rock_scale);size=(9u,5u,7u);pivot=(1u*rock_scale,2.5u*rock_scale,6.3u*rock_scale);rotate=(8deg,0,3deg);surface=skin.base;}
+cube strata_base_e{at=(4.5u*rock_scale,0,-2.5u*rock_scale);size=(6u,4u,5u);pivot=(7.5u*rock_scale,2u*rock_scale,0);rotate=(0,90deg,0);surface=skin.facet;}
+cube ledge_mid_core{at=(-3u*rock_scale,4.6u*rock_scale,-2.5u*rock_scale);size=(6u,4u,5u);surface=skin.facet;}
+cube ledge_mid_w{at=(-9u*rock_scale,4.4u*rock_scale,-2u*rock_scale);size=(6u,4u,5u);pivot=(-6u*rock_scale,6.4u*rock_scale,0.5u*rock_scale);rotate=(0,80deg,0);surface=skin.facet;}
+cube ledge_mid_se{at=(1.5u*rock_scale,3.8u*rock_scale,2u*rock_scale);size=(6u,4u,5u);surface=skin.facet;}
+cube ledge_mid_ne{at=(2u*rock_scale,4.4u*rock_scale,-5.5u*rock_scale);size=(5u,3u,4u);surface=skin.slab;}
+cube crest_shelf{at=(-3.5u*rock_scale,8.2u*rock_scale,-3u*rock_scale);size=(5u,3u,4u);surface=skin.slab;}
+cube crest_cap{at=(-2u*rock_scale,10.8u*rock_scale,-2u*rock_scale);size=(5u,3u,4u);pivot=(0.5u*rock_scale,12.3u*rock_scale,0);rotate=(0,90deg,0);surface=skin.slab;}
+cube moss_ledge_sw{at=(-8u*rock_scale,7.8u*rock_scale,0.5u*rock_scale);size=(4u,2u,4u);surface=skin.cap;}
+cube moss_ledge_e{at=(3.5u*rock_scale,7u*rock_scale,-2.5u*rock_scale);size=(4u,2u,4u);surface=skin.cap;}
+cube scree_sw{at=(-9.5u*rock_scale,0,3.8u*rock_scale);size=(3u,2u,3u);pivot=(-8u*rock_scale,1u*rock_scale,5.3u*rock_scale);rotate=(-8deg,10deg,6deg);surface=skin.scree;}
+cube scree_se{at=(5.4u*rock_scale,0,3.2u*rock_scale);size=(3u,2u,3u);surface=skin.scree;}
+cube scree_nw{at=(-7u*rock_scale,0,-8.8u*rock_scale);size=(3u,2u,3u);surface=skin.scree;}
 }
 }
 }
@@ -59,21 +59,21 @@ requires surface skin:RockSurface;
 bind bone root to skeleton.root;
 geometry{
 bone root{
-cube strata_low_core{origin=(-6u*slab_scale,0,-4u*slab_scale);size=(12u,4u,8u);surface=skin.base;}
-cube strata_low_w{origin=(-14.5u*slab_scale,0,-3.5u*slab_scale);size=(12u,4u,8u);pivot=(-8.5u*slab_scale,2u*slab_scale,0.5u*slab_scale);rotation=(6deg,90deg,-4deg);surface=skin.base;}
-cube strata_low_s{origin=(-5u*slab_scale,0,3.2u*slab_scale);size=(12u,4u,8u);pivot=(1u*slab_scale,2u*slab_scale,7.2u*slab_scale);rotation=(7deg,0,-3deg);surface=skin.base;}
-cube strata_low_e{origin=(4.8u*slab_scale,0,-2.5u*slab_scale);size=(8u,4u,6u);pivot=(8.8u*slab_scale,2u*slab_scale,0.5u*slab_scale);rotation=(-6deg,90deg,4deg);surface=skin.facet;}
-cube strata_mid_core{origin=(-5.5u*slab_scale,3.6u*slab_scale,-3.5u*slab_scale);size=(8u,4u,6u);surface=skin.facet;}
-cube strata_mid_w{origin=(-12.8u*slab_scale,3.6u*slab_scale,-2.5u*slab_scale);size=(8u,4u,6u);pivot=(-8.8u*slab_scale,5.6u*slab_scale,0.5u*slab_scale);rotation=(0,90deg,0);surface=skin.facet;}
-cube strata_mid_e{origin=(2u*slab_scale,3.6u*slab_scale,-2u*slab_scale);size=(8u,4u,6u);pivot=(6u*slab_scale,5.6u*slab_scale,1u*slab_scale);rotation=(0,-8deg,5deg);surface=skin.facet;}
-cube overhang_w{origin=(-12u*slab_scale,7.2u*slab_scale,-3u*slab_scale);size=(7u,3u,5u);surface=skin.slab;}
-cube crest_shelf_e{origin=(-0.5u*slab_scale,7.2u*slab_scale,-3.5u*slab_scale);size=(7u,3u,5u);pivot=(3u*slab_scale,8.7u*slab_scale,-1u*slab_scale);rotation=(0,80deg,0);surface=skin.slab;}
-cube crest_step_nw{origin=(-9u*slab_scale,9.8u*slab_scale,-2.5u*slab_scale);size=(7u,3u,5u);surface=skin.slab;}
-cube moss_shelf_w{origin=(-8u*slab_scale,9.6u*slab_scale,0.5u*slab_scale);size=(5u,2u,4u);surface=skin.cap;}
-cube moss_shelf_e{origin=(0.5u*slab_scale,9.8u*slab_scale,-2.5u*slab_scale);size=(5u,2u,4u);pivot=(3u*slab_scale,10.8u*slab_scale,-0.5u*slab_scale);rotation=(0,12deg,0);surface=skin.cap;}
-cube talus_nw{origin=(-7u*slab_scale,0,-6.8u*slab_scale);size=(3u,2u,3u);pivot=(-5.5u*slab_scale,1u*slab_scale,-5.3u*slab_scale);rotation=(-12deg,15deg,4deg);surface=skin.scree;}
-cube talus_se{origin=(6.8u*slab_scale,0,3.5u*slab_scale);size=(3u,2u,3u);surface=skin.scree;}
-cube talus_sw{origin=(-11u*slab_scale,0,6.2u*slab_scale);size=(3u,2u,3u);surface=skin.scree;}
+cube strata_low_core{at=(-6u*slab_scale,0,-4u*slab_scale);size=(12u,4u,8u);surface=skin.base;}
+cube strata_low_w{at=(-14.5u*slab_scale,0,-3.5u*slab_scale);size=(12u,4u,8u);pivot=(-8.5u*slab_scale,2u*slab_scale,0.5u*slab_scale);rotate=(6deg,90deg,-4deg);surface=skin.base;}
+cube strata_low_s{at=(-5u*slab_scale,0,3.2u*slab_scale);size=(12u,4u,8u);pivot=(1u*slab_scale,2u*slab_scale,7.2u*slab_scale);rotate=(7deg,0,-3deg);surface=skin.base;}
+cube strata_low_e{at=(4.8u*slab_scale,0,-2.5u*slab_scale);size=(8u,4u,6u);pivot=(8.8u*slab_scale,2u*slab_scale,0.5u*slab_scale);rotate=(-6deg,90deg,4deg);surface=skin.facet;}
+cube strata_mid_core{at=(-5.5u*slab_scale,3.6u*slab_scale,-3.5u*slab_scale);size=(8u,4u,6u);surface=skin.facet;}
+cube strata_mid_w{at=(-12.8u*slab_scale,3.6u*slab_scale,-2.5u*slab_scale);size=(8u,4u,6u);pivot=(-8.8u*slab_scale,5.6u*slab_scale,0.5u*slab_scale);rotate=(0,90deg,0);surface=skin.facet;}
+cube strata_mid_e{at=(2u*slab_scale,3.6u*slab_scale,-2u*slab_scale);size=(8u,4u,6u);pivot=(6u*slab_scale,5.6u*slab_scale,1u*slab_scale);rotate=(0,-8deg,5deg);surface=skin.facet;}
+cube overhang_w{at=(-12u*slab_scale,7.2u*slab_scale,-3u*slab_scale);size=(7u,3u,5u);surface=skin.slab;}
+cube crest_shelf_e{at=(-0.5u*slab_scale,7.2u*slab_scale,-3.5u*slab_scale);size=(7u,3u,5u);pivot=(3u*slab_scale,8.7u*slab_scale,-1u*slab_scale);rotate=(0,80deg,0);surface=skin.slab;}
+cube crest_step_nw{at=(-9u*slab_scale,9.8u*slab_scale,-2.5u*slab_scale);size=(7u,3u,5u);surface=skin.slab;}
+cube moss_shelf_w{at=(-8u*slab_scale,9.6u*slab_scale,0.5u*slab_scale);size=(5u,2u,4u);surface=skin.cap;}
+cube moss_shelf_e{at=(0.5u*slab_scale,9.8u*slab_scale,-2.5u*slab_scale);size=(5u,2u,4u);pivot=(3u*slab_scale,10.8u*slab_scale,-0.5u*slab_scale);rotate=(0,12deg,0);surface=skin.cap;}
+cube talus_nw{at=(-7u*slab_scale,0,-6.8u*slab_scale);size=(3u,2u,3u);pivot=(-5.5u*slab_scale,1u*slab_scale,-5.3u*slab_scale);rotate=(-12deg,15deg,4deg);surface=skin.scree;}
+cube talus_se{at=(6.8u*slab_scale,0,3.5u*slab_scale);size=(3u,2u,3u);surface=skin.scree;}
+cube talus_sw{at=(-11u*slab_scale,0,6.2u*slab_scale);size=(3u,2u,3u);surface=skin.scree;}
 }
 }
 }
@@ -83,111 +83,111 @@ requires surface skin:OreSurface;
 bind bone root to skeleton.root;
 geometry{
 bone root{
-cube rock_core_base{origin=(-4.5u*vein_scale,0,-0.5u*vein_scale);size=(9u,5u,7u);surface=skin.base;}
-cube rock_south_buttress{origin=(-3u*vein_scale,0,5.6u*vein_scale);size=(9u,5u,7u);pivot=(1.5u*vein_scale,2.5u*vein_scale,9.1u*vein_scale);rotation=(8deg,0,4deg);surface=skin.base;}
-cube rock_west_base{origin=(-12u*vein_scale,0,-3u*vein_scale);size=(9u,5u,7u);pivot=(-7.5u*vein_scale,2.5u*vein_scale,0.5u*vein_scale);rotation=(7deg,82deg,-5deg);surface=skin.base;}
-cube rock_east_base{origin=(4.2u*vein_scale,0,-1.5u*vein_scale);size=(6u,4u,5u);pivot=(7.2u*vein_scale,2u*vein_scale,1u*vein_scale);rotation=(0,90deg,0);surface=skin.facet;}
-cube rock_mid_back{origin=(-2.5u*vein_scale,4.6u*vein_scale,1.5u*vein_scale);size=(6u,4u,5u);pivot=(0.5u*vein_scale,6.6u*vein_scale,4u*vein_scale);rotation=(-6deg,10deg,0);surface=skin.facet;}
-cube rock_mid_west{origin=(-9.5u*vein_scale,4.4u*vein_scale,-2u*vein_scale);size=(6u,4u,5u);pivot=(-6.5u*vein_scale,6.4u*vein_scale,0.5u*vein_scale);rotation=(0,90deg,0);surface=skin.facet;}
-cube rock_mid_s{origin=(-1u*vein_scale,4.6u*vein_scale,5.8u*vein_scale);size=(6u,4u,5u);surface=skin.facet;}
-cube rock_north_apron{origin=(-4.5u*vein_scale,0,-4.2u*vein_scale);size=(8u,3u,4u);pivot=(-0.5u*vein_scale,1.5u*vein_scale,-2.2u*vein_scale);rotation=(-8deg,0,-4deg);surface=skin.apron;}
-cube rock_apron_step{origin=(-2.5u*vein_scale,2.6u*vein_scale,-4.2u*vein_scale);size=(8u,3u,4u);surface=skin.apron;}
-cube rock_mid_east{origin=(3.8u*vein_scale,3.6u*vein_scale,-2u*vein_scale);size=(5u,3u,4u);pivot=(6.3u*vein_scale,5.1u*vein_scale,0);rotation=(0,90deg,0);surface=skin.slab;}
-cube rock_upper_ledge{origin=(-1.5u*vein_scale,8.2u*vein_scale,2u*vein_scale);size=(5u,3u,4u);surface=skin.slab;}
-cube rock_crest_peak{origin=(0,10.8u*vein_scale,1u*vein_scale);size=(5u,3u,4u);pivot=(2.5u*vein_scale,12.3u*vein_scale,3u*vein_scale);rotation=(0,90deg,0);surface=skin.slab;}
-cube moss_pocket_w{origin=(-8.5u*vein_scale,8.2u*vein_scale,-1.5u*vein_scale);size=(4u,2u,4u);surface=skin.moss;}
-cube moss_shelf_e{origin=(4.2u*vein_scale,6.4u*vein_scale,-2.5u*vein_scale);size=(4u,2u,4u);pivot=(6.2u*vein_scale,7.4u*vein_scale,-0.5u*vein_scale);rotation=(0,12deg,0);surface=skin.moss;}
-cube scree_nw{origin=(-7.5u*vein_scale,0,-6.8u*vein_scale);size=(3u,2u,3u);surface=skin.scree;}
-cube scree_ne{origin=(3.4u*vein_scale,0,-5.2u*vein_scale);size=(3u,2u,3u);surface=skin.scree;}
-cube scree_sw{origin=(-6.8u*vein_scale,0,5.5u*vein_scale);size=(3u,2u,3u);pivot=(-5.3u*vein_scale,1u*vein_scale,7u*vein_scale);rotation=(-8deg,10deg,6deg);surface=skin.scree;}
-cube fissure_vein{origin=(-2u*vein_scale,3.8u*vein_scale,-2.2u*vein_scale);size=(5u,3u,4u);surface=skin.seam;}
-cube seam_spur_w{origin=(-6.2u*vein_scale,3.4u*vein_scale,-2.8u*vein_scale);size=(5u,3u,4u);surface=skin.seam;}
+cube rock_core_base{at=(-4.5u*vein_scale,0,-0.5u*vein_scale);size=(9u,5u,7u);surface=skin.base;}
+cube rock_south_buttress{at=(-3u*vein_scale,0,5.6u*vein_scale);size=(9u,5u,7u);pivot=(1.5u*vein_scale,2.5u*vein_scale,9.1u*vein_scale);rotate=(8deg,0,4deg);surface=skin.base;}
+cube rock_west_base{at=(-12u*vein_scale,0,-3u*vein_scale);size=(9u,5u,7u);pivot=(-7.5u*vein_scale,2.5u*vein_scale,0.5u*vein_scale);rotate=(7deg,82deg,-5deg);surface=skin.base;}
+cube rock_east_base{at=(4.2u*vein_scale,0,-1.5u*vein_scale);size=(6u,4u,5u);pivot=(7.2u*vein_scale,2u*vein_scale,1u*vein_scale);rotate=(0,90deg,0);surface=skin.facet;}
+cube rock_mid_back{at=(-2.5u*vein_scale,4.6u*vein_scale,1.5u*vein_scale);size=(6u,4u,5u);pivot=(0.5u*vein_scale,6.6u*vein_scale,4u*vein_scale);rotate=(-6deg,10deg,0);surface=skin.facet;}
+cube rock_mid_west{at=(-9.5u*vein_scale,4.4u*vein_scale,-2u*vein_scale);size=(6u,4u,5u);pivot=(-6.5u*vein_scale,6.4u*vein_scale,0.5u*vein_scale);rotate=(0,90deg,0);surface=skin.facet;}
+cube rock_mid_s{at=(-1u*vein_scale,4.6u*vein_scale,5.8u*vein_scale);size=(6u,4u,5u);surface=skin.facet;}
+cube rock_north_apron{at=(-4.5u*vein_scale,0,-4.2u*vein_scale);size=(8u,3u,4u);pivot=(-0.5u*vein_scale,1.5u*vein_scale,-2.2u*vein_scale);rotate=(-8deg,0,-4deg);surface=skin.apron;}
+cube rock_apron_step{at=(-2.5u*vein_scale,2.6u*vein_scale,-4.2u*vein_scale);size=(8u,3u,4u);surface=skin.apron;}
+cube rock_mid_east{at=(3.8u*vein_scale,3.6u*vein_scale,-2u*vein_scale);size=(5u,3u,4u);pivot=(6.3u*vein_scale,5.1u*vein_scale,0);rotate=(0,90deg,0);surface=skin.slab;}
+cube rock_upper_ledge{at=(-1.5u*vein_scale,8.2u*vein_scale,2u*vein_scale);size=(5u,3u,4u);surface=skin.slab;}
+cube rock_crest_peak{at=(0,10.8u*vein_scale,1u*vein_scale);size=(5u,3u,4u);pivot=(2.5u*vein_scale,12.3u*vein_scale,3u*vein_scale);rotate=(0,90deg,0);surface=skin.slab;}
+cube moss_pocket_w{at=(-8.5u*vein_scale,8.2u*vein_scale,-1.5u*vein_scale);size=(4u,2u,4u);surface=skin.moss;}
+cube moss_shelf_e{at=(4.2u*vein_scale,6.4u*vein_scale,-2.5u*vein_scale);size=(4u,2u,4u);pivot=(6.2u*vein_scale,7.4u*vein_scale,-0.5u*vein_scale);rotate=(0,12deg,0);surface=skin.moss;}
+cube scree_nw{at=(-7.5u*vein_scale,0,-6.8u*vein_scale);size=(3u,2u,3u);surface=skin.scree;}
+cube scree_ne{at=(3.4u*vein_scale,0,-5.2u*vein_scale);size=(3u,2u,3u);surface=skin.scree;}
+cube scree_sw{at=(-6.8u*vein_scale,0,5.5u*vein_scale);size=(3u,2u,3u);pivot=(-5.3u*vein_scale,1u*vein_scale,7u*vein_scale);rotate=(-8deg,10deg,6deg);surface=skin.scree;}
+cube fissure_vein{at=(-2u*vein_scale,3.8u*vein_scale,-2.2u*vein_scale);size=(5u,3u,4u);surface=skin.seam;}
+cube seam_spur_w{at=(-6.2u*vein_scale,3.4u*vein_scale,-2.8u*vein_scale);size=(5u,3u,4u);surface=skin.seam;}
 cylinder crystal_main_shaft{
-origin=(-1u*vein_scale,5.4u*vein_scale,-0.4u*vein_scale);
+at=(-1u*vein_scale,5.4u*vein_scale,-0.4u*vein_scale);
 radius=1.8u;
 radius_top=1.35u;
 height=7u;
 sides=6;
 axis=y;
 pivot=(-1u*vein_scale,5.4u*vein_scale,-0.4u*vein_scale);
-rotation=(-16deg,-18deg,16deg);
+rotate=(-16deg,-18deg,16deg);
 surface=skin.ore;
 }
 cylinder crystal_main_tip{
-origin=(-1u*vein_scale,12.4u*vein_scale,-0.4u*vein_scale);
+at=(-1u*vein_scale,12.4u*vein_scale,-0.4u*vein_scale);
 radius=1.35u;
 radius_top=0u;
 height=2.8u;
 sides=6;
 axis=y;
 pivot=(-1u*vein_scale,5.4u*vein_scale,-0.4u*vein_scale);
-rotation=(-16deg,-18deg,16deg);
+rotate=(-16deg,-18deg,16deg);
 surface=skin.ore_tip;
 }
 cylinder crystal_east_shaft{
-origin=(2.2u*vein_scale,4.8u*vein_scale,-1u*vein_scale);
+at=(2.2u*vein_scale,4.8u*vein_scale,-1u*vein_scale);
 radius=1.3u;
 radius_top=0.95u;
 height=5u;
 sides=6;
 axis=y;
 pivot=(2.2u*vein_scale,4.8u*vein_scale,-1u*vein_scale);
-rotation=(-14deg,-28deg,-26deg);
+rotate=(-14deg,-28deg,-26deg);
 surface=skin.ore_sub;
 }
 cylinder crystal_east_tip{
-origin=(2.2u*vein_scale,9.8u*vein_scale,-1u*vein_scale);
+at=(2.2u*vein_scale,9.8u*vein_scale,-1u*vein_scale);
 radius=0.95u;
 radius_top=0u;
 height=2.2u;
 sides=6;
 axis=y;
 pivot=(2.2u*vein_scale,4.8u*vein_scale,-1u*vein_scale);
-rotation=(-14deg,-28deg,-26deg);
+rotate=(-14deg,-28deg,-26deg);
 surface=skin.ore_sub_tip;
 }
 cylinder crystal_front_shaft{
-origin=(-1.8u*vein_scale,4.4u*vein_scale,-2.4u*vein_scale);
+at=(-1.8u*vein_scale,4.4u*vein_scale,-2.4u*vein_scale);
 radius=1.3u;
 radius_top=0.95u;
 height=5u;
 sides=6;
 axis=y;
 pivot=(-1.8u*vein_scale,4.4u*vein_scale,-2.4u*vein_scale);
-rotation=(-32deg,16deg,14deg);
+rotate=(-32deg,16deg,14deg);
 surface=skin.ore_sub;
 }
 cylinder crystal_front_tip{
-origin=(-1.8u*vein_scale,9.4u*vein_scale,-2.4u*vein_scale);
+at=(-1.8u*vein_scale,9.4u*vein_scale,-2.4u*vein_scale);
 radius=0.95u;
 radius_top=0u;
 height=2.2u;
 sides=6;
 axis=y;
 pivot=(-1.8u*vein_scale,4.4u*vein_scale,-2.4u*vein_scale);
-rotation=(-32deg,16deg,14deg);
+rotate=(-32deg,16deg,14deg);
 surface=skin.ore_sub_tip;
 }
 cylinder crystal_west_shaft{
-origin=(-3.2u*vein_scale,4.8u*vein_scale,-0.6u*vein_scale);
+at=(-3.2u*vein_scale,4.8u*vein_scale,-0.6u*vein_scale);
 radius=1.3u;
 radius_top=0.95u;
 height=5u;
 sides=6;
 axis=y;
 pivot=(-3.2u*vein_scale,4.8u*vein_scale,-0.6u*vein_scale);
-rotation=(-16deg,-12deg,26deg);
+rotate=(-16deg,-12deg,26deg);
 surface=skin.ore_sub;
 }
 cylinder crystal_west_tip{
-origin=(-3.2u*vein_scale,9.8u*vein_scale,-0.6u*vein_scale);
+at=(-3.2u*vein_scale,9.8u*vein_scale,-0.6u*vein_scale);
 radius=0.95u;
 radius_top=0u;
 height=2.2u;
 sides=6;
 axis=y;
 pivot=(-3.2u*vein_scale,4.8u*vein_scale,-0.6u*vein_scale);
-rotation=(-16deg,-12deg,26deg);
+rotate=(-16deg,-12deg,26deg);
 surface=skin.ore_sub_tip;
 }
 }

@@ -46,7 +46,7 @@ sprite blade {
     shade { form = cylinder; light = top_left; contrast = 2; }
   }
   badge pommel_gem {
-    variant = diamond; cx = 44px; cy = 84px; rx = 6px; ry = 6px;
+    variant = diamond; at = (44px, 84px); rx = 6px; ry = 6px;
     material = gem;
     shade { form = facet; model = gem; light = top_left; contrast = 3; specular = 2; }
   }
@@ -111,7 +111,7 @@ sprite mossy_tile {
   canvas = (64px, 64px);
   fill base_bricks {
     material = stone;
-    pattern brick { width = 32px; height = 16px; mortar = 2px; stagger = 16px; seed = 7; mortar_material = mortar; }
+    pattern brick { size = (32px, 16px); mortar = 2px; stagger = 16px; seed = 7; mortar_material = mortar; }
     grain clustered { amount = 1; seed = 13; }
   }
   pattern moss_patches {
@@ -229,11 +229,16 @@ const clipCheck = compileSpriteDocument({
   masks: [
     {
       id: 'ring_mask',
-      width: 64,
-      height: 64,
+      size: [64, 64],
       shapes: [
-        { shape: { kind: 'ellipse', cx: 32, cy: 32, rx: 28, ry: 28 }, mode: 'add' },
-        { shape: { kind: 'ellipse', cx: 32, cy: 32, rx: 12, ry: 12 }, mode: 'subtract' },
+        {
+          shape: { kind: 'ellipse', at: [32, 32], rx: 28, ry: 28 },
+          mode: 'add',
+        },
+        {
+          shape: { kind: 'ellipse', at: [32, 32], rx: 12, ry: 12 },
+          mode: 'subtract',
+        },
       ],
     },
   ],
@@ -259,7 +264,7 @@ const clipCheck = compileSpriteDocument({
       {
         id: 'inner_fill',
         op: 'shape',
-        shape: { kind: 'rect', x: 0, y: 0, width: 128, height: 128 },
+        shape: { kind: 'rect', at: [0, 0], size: [128, 128] },
         material: 'ruby',
         shade: { form: 'round', model: 'glass', light: 'top_left', contrast: 2, specular: 2 },
         grain: { mode: 'none', amount: 0, seed: 1 },
@@ -293,7 +298,7 @@ const coloredOutline = compileSpriteDocument({
       {
         id: 'orb',
         op: 'shape',
-        shape: { kind: 'ellipse', cx: 32, cy: 32, rx: 14, ry: 14, rotation: 0 },
+        shape: { kind: 'ellipse', at: [32, 32], rx: 14, ry: 14, rotate: 0 },
         material: 'gold',
         shade: { form: 'round', light: 'top_left', contrast: 2, specular: 1 },
         grain: { mode: 'none', amount: 0, seed: 1 },
@@ -306,11 +311,11 @@ const coloredOutline = compileSpriteDocument({
 });
 assert.equal(coloredOutline.ok, false);
 for (const legacySprite of [
-  `ashfox 1\nsprite p {\n  export resource m : material { ramp { mode = auto; base = #e2a63b; preset = warm; } }\n  profile = item; canvas = (64px, 64px);\n  round_rect b { x = 8px; y = 8px; width = 48px; height = 48px; radius = 4px; material = m; shade { form = flat; } }\n}`,
-  `ashfox 1\nsprite p {\n  export resource m : material { ramp { mode = auto; base = #e2a63b; preset = warm; } }\n  profile = item; canvas = (64px, 64px);\n  chamfer_box b { x = 8px; y = 8px; width = 48px; height = 48px; chamfer = 4px; material = m; shade { form = flat; } }\n}`,
-  `ashfox 1\nsprite p {\n  export resource m : material { ramp { mode = auto; base = #e2a63b; preset = warm; } }\n  profile = item; canvas = (64px, 64px);\n  circle c { cx = 32px; cy = 32px; r = 12px; material = m; shade { form = flat; } }\n}`,
+  `ashfox 1\nsprite p {\n  export resource m : material { ramp { mode = auto; base = #e2a63b; preset = warm; } }\n  profile = item; canvas = (64px, 64px);\n  round_rect b { at = (8px, 8px); size = (48px, 48px); radius = 4px; material = m; shade { form = flat; } }\n}`,
+  `ashfox 1\nsprite p {\n  export resource m : material { ramp { mode = auto; base = #e2a63b; preset = warm; } }\n  profile = item; canvas = (64px, 64px);\n  chamfer_box b { at = (8px, 8px); size = (48px, 48px); chamfer = 4px; material = m; shade { form = flat; } }\n}`,
+  `ashfox 1\nsprite p {\n  export resource m : material { ramp { mode = auto; base = #e2a63b; preset = warm; } }\n  profile = item; canvas = (64px, 64px);\n  circle c { at = (32px, 32px); r = 12px; material = m; shade { form = flat; } }\n}`,
   `ashfox 1\nsprite p {\n  export resource m : material { ramp { mode = auto; base = #e2a63b; preset = warm; } }\n  profile = item; canvas = (64px, 64px);\n  line l { x1 = 8px; y1 = 8px; x2 = 56px; y2 = 56px; thickness = 4px; material = m; shade { form = flat; } }\n}`,
-  `ashfox 1\nsprite p {\n  export resource m : material { ramp { mode = auto; base = #e2a63b; preset = warm; } }\n  profile = item; canvas = (64px, 64px);\n  badge b { variant = diamond; cx = 32px; cy = 32px; size = 10px; material = m; shade { form = flat; } }\n}`,
+  `ashfox 1\nsprite p {\n  export resource m : material { ramp { mode = auto; base = #e2a63b; preset = warm; } }\n  profile = item; canvas = (64px, 64px);\n  badge b { variant = diamond; at = (32px, 32px); size = 10px; material = m; shade { form = flat; } }\n}`,
 ]) {
   assert.throws(() => {
     const u = parseSpriteSource(legacySprite, 'legacy.ashfox');
@@ -330,10 +335,9 @@ const renderShadedPartAt = (
     masks: [
       {
         id: 'sq',
-        width: 32,
-        height: 24,
+        size: [32, 24],
         mirror: 'none',
-        shapes: [{ mode: 'add', shape: { kind: 'rect', x: 2, y: 2, width: 28, height: 20 } }],
+        shapes: [{ mode: 'add', shape: { kind: 'rect', at: [2, 2], size: [28, 20] } }],
       },
     ],
     materials: [{ id: 'steel', ramp: { mode: 'auto', base: '#7892aa', preset: 'metal' } }],
@@ -420,7 +424,7 @@ const fillClip = compileSpriteDocument({
       {
         id: 'inset_box',
         op: 'shape',
-        shape: { kind: 'rect', x: 0, y: 0, width: 64, height: 64 },
+        shape: { kind: 'rect', at: [0, 0], size: [64, 64] },
         material: 'fg',
         shade: { form: 'flat' },
         grain: { mode: 'none', amount: 0, seed: 1 },
@@ -458,7 +462,14 @@ const bangSig = sampleGlyphSig('!');
 for (const glyph of BADGE_GLYPHS) {
   const spec = readShape(
     'glyph.ashfox',
-    { kind: 'badge', variant: 'glyph', cx: 16, cy: 16, rx: 12, ry: 12, text: glyph },
+    {
+      kind: 'badge',
+      variant: 'glyph',
+      at: [16, 16],
+      rx: 12,
+      ry: 12,
+      text: glyph,
+    },
     32,
     32,
     '/layers/0/shape',
@@ -474,7 +485,14 @@ for (const badText of [undefined, '', 'A', 'n', '12', '@', 0]) {
     () =>
       readShape(
         'glyph.ashfox',
-        { kind: 'badge', variant: 'glyph', cx: 16, cy: 16, rx: 12, ry: 12, text: badText },
+        {
+          kind: 'badge',
+          variant: 'glyph',
+          at: [16, 16],
+          rx: 12,
+          ry: 12,
+          text: badText,
+        },
         32,
         32,
         '/layers/0/shape',
@@ -489,7 +507,14 @@ assert.throws(
   () =>
     readShape(
       'glyph.ashfox',
-      { kind: 'badge', variant: 'diamond', cx: 16, cy: 16, rx: 12, ry: 12, text: '1' },
+      {
+        kind: 'badge',
+        variant: 'diamond',
+        at: [16, 16],
+        rx: 12,
+        ry: 12,
+        text: '1',
+      },
       32,
       32,
       '/layers/0/shape',

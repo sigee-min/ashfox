@@ -51,12 +51,12 @@ model modern_bench {
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cube panel_l { origin = (-11u, 0u, -4.5u); size = (2u, 10u, 10u); mirror_x = panel_r; surface = skin.leg; }
-        cube slat_front { origin = (-9u, 7u, -4.5u); size = (18u, 1u, 3u); surface = skin.slat; }
-        cube slat_mid { origin = (-9u, 7u, -1.2u); size = (18u, 1u, 3u); surface = skin.slat; }
-        cube slat_back { origin = (-9u, 7u, 2.1u); size = (18u, 1u, 3u); surface = skin.slat; }
-        cube back { origin = (-9u, 9.5u, 4.4u); size = (18u, 5u, 1u); surface = skin.back; }
-        cube armrest_l { origin = (-11u, 10u, -4u); size = (3u, 1u, 9u); mirror_x = armrest_r; surface = skin.armrest; }
+        cube panel_l { at = (-11u, 0u, -4.5u); size = (2u, 10u, 10u); mirror_x = panel_r; surface = skin.leg; }
+        cube slat_front { at = (-9u, 7u, -4.5u); size = (18u, 1u, 3u); surface = skin.slat; }
+        cube slat_mid { at = (-9u, 7u, -1.2u); size = (18u, 1u, 3u); surface = skin.slat; }
+        cube slat_back { at = (-9u, 7u, 2.1u); size = (18u, 1u, 3u); surface = skin.slat; }
+        cube back { at = (-9u, 9.5u, 4.4u); size = (18u, 5u, 1u); surface = skin.back; }
+        cube armrest_l { at = (-11u, 10u, -4u); size = (3u, 1u, 9u); mirror_x = armrest_r; surface = skin.armrest; }
       }
     }
   }
@@ -65,5 +65,5 @@ model modern_bench {
   skeleton = prop.UrbanPropSkeleton;
   use body : ModernBench { skeleton = prop.UrbanPropRig; skin = frame_skin; }
 
-  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+  preview default { azimuth = 35; elevation = 18; size = (720, 720); }
 }

@@ -27,7 +27,7 @@ export component Body {
   geometry {
     bone root {
       cube body {
-        origin = (-2u, 0u, -2u);
+        at = (-2u, 0u, -2u);
         size = size * height_scale;
         surface = skin.body;
       }
@@ -77,7 +77,7 @@ Fragment inside a model unit:
 ```text
 export resource Mount : socket_contract {
   handedness = right;
-  frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+  frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
 }
 ```
 
@@ -92,8 +92,8 @@ Fragment inside a component with geometry bone `anchor`:
 requires socket mount: Mount;
 bind socket mount to bone anchor {
   frame {
-    origin = (0u, 0u, 0u);
-    x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1);
+    at = (0u, 0u, 0u);
+    x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1);
   }
 }
 ```
@@ -107,8 +107,8 @@ socket hand: Mount {
   joint = root;
   capacity = one;
   frame {
-    origin = (0u, 0u, 0u);
-    x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1);
+    at = (0u, 0u, 0u);
+    x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1);
   }
 }
 ```
@@ -116,7 +116,7 @@ socket hand: Mount {
 ## Placement and validation
 
 Rig-bound geometry follows the selected skeleton. Do not add a conflicting
-position, rotation or pivot to the directly bound geometry bone. A socket-owned
+`at`, `rotate` or `pivot` to the directly bound geometry bone. A socket-owned
 component is placed by its connection. Its declared endpoint determines which
 local point aligns with the provider; nearby geometry is never an implicit bind.
 
@@ -125,7 +125,7 @@ Every required socket needs exactly one provider. Providers respect `one` or
 authorities and connection cycles fail. Connections are directional:
 `provider.port -> required.port`.
 
-Skeleton `parent_origin` uses the parent joint's frame; geometry `origin` and
-socket-frame `origin` have their own local spaces. See
+Skeleton `parent_origin` uses the parent joint's frame; geometry `at` and
+socket-frame `at` have their own local spaces. See
 [rigs and skeletons](model.md#4-rigs-and-skeletons) before authoring offsets.
 After changing attachment locations, inspect both rest pose and every motion.
