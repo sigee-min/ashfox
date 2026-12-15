@@ -1,4 +1,5 @@
 'use strict';
+import { commandOutput } from './support/observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -50,18 +51,20 @@ const workspaceJson = (
 const singleEntryWorkspaceJson = (name: string, ignore: readonly string[] = []): string =>
   workspaceJson(name, [modelPackage()], ignore);
 
-const assertDiagnosticParity = (wsPath: string, cwd: string, code: string, file?: string): void => {
+const assertDiagnosticParity = async (
+  wsPath: string,
+  cwd: string,
+  code: string,
+  file?: string,
+  built = false,
+): Promise<void> => {
   const diagnostics = [];
   for (const args of [
     ['check', wsPath],
     ['library', 'std', 'catalog', '--workspace', wsPath, '--json'],
   ]) {
-    const res = runCli(args, cwd);
-    assert.equal(
-      res.status,
-      1,
-      `Expected exit 1 for ${args.join(' ')}: ${res.stdout}${res.stderr}`,
-    );
+    const res = built ? runCli(args, cwd) : await commandOutput(args, '', process.env, cwd);
+    assert.equal(res.status, 1, `Expected exit 1 for ${args.join(' ')}: ${res.stdout}`);
     const report = JSON.parse(res.stdout) as {
       ok: boolean;
       diagnostics: readonly {
@@ -85,7 +88,7 @@ const assertDiagnosticParity = (wsPath: string, cwd: string, code: string, file?
   assert.deepEqual(diagnostics[1], diagnostics[0], 'catalog must preserve check diagnostics');
 };
 
-const testSharedModuleLayout = (temp: string): void => {
+const testSharedModuleLayout = async (temp: string): Promise<void> => {
   const dir = path.join(temp, 'shared-layout');
   fs.mkdirSync(path.join(dir, 'assets/models'), { recursive: true });
   const wsPath = path.join(dir, '.ashfoxworkspace');
@@ -121,10 +124,10 @@ const testSharedModuleLayout = (temp: string): void => {
       return true;
     },
   );
-  assertDiagnosticParity(wsPath, temp, code, file);
+  await assertDiagnosticParity(wsPath, temp, code, file, true);
 };
 
-const testCatalogGraphValidation = (temp: string): void => {
+const testCatalogGraphValidation = async (temp: string): Promise<void> => {
   const dir = path.join(temp, 'graph-invalid');
   fs.mkdirSync(path.join(dir, 'assets/models'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'assets/ignored'), { recursive: true });
@@ -132,7 +135,7 @@ const testCatalogGraphValidation = (temp: string): void => {
   const write = (rel: string, body: string) => fs.writeFileSync(path.join(dir, rel), body);
   // 1. Missing declared entry matches check with source.missing.
   fs.writeFileSync(wsPath, singleEntryWorkspaceJson('graph-invalid'));
-  assertDiagnosticParity(wsPath, temp, 'source.missing', 'assets/models/probe.ashfox');
+  await assertDiagnosticParity(wsPath, temp, 'source.missing', 'assets/models/probe.ashfox');
   // 2. Included undeclared import matches check with source.invalid.
   write(
     'assets/models/probe.ashfox',
@@ -142,7 +145,7 @@ const testCatalogGraphValidation = (temp: string): void => {
     'assets/models/extra.ashfox',
     'ashfox 1\nmodule extra {\n  import "std/model/rig/biped" as b;\n}\n',
   );
-  assertDiagnosticParity(wsPath, temp, 'source.invalid', 'assets/models/extra.ashfox');
+  await assertDiagnosticParity(wsPath, temp, 'source.invalid', 'assets/models/extra.ashfox');
   // 3. Ignored undeclared import matches check with source.import.
   fs.unlinkSync(path.join(dir, 'assets/models/extra.ashfox'));
   fs.writeFileSync(wsPath, singleEntryWorkspaceJson('graph-invalid', ['assets/ignored/**']));
@@ -154,10 +157,10 @@ const testCatalogGraphValidation = (temp: string): void => {
     'assets/ignored/secret.ashfox',
     'ashfox 1\nmodule secret {\n  import "std/model/rig/biped" as b;\n}\n',
   );
-  assertDiagnosticParity(wsPath, temp, 'source.import', 'assets/models/probe.ashfox');
+  await assertDiagnosticParity(wsPath, temp, 'source.import', 'assets/models/probe.ashfox');
 };
 
-const testCatalogInvalidEdges = (temp: string): void => {
+const testCatalogInvalidEdges = async (temp: string): Promise<void> => {
   const dir = path.join(temp, 'invalid-edges');
   fs.mkdirSync(path.join(dir, 'assets/models'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'assets/module'), { recursive: true });
@@ -174,7 +177,7 @@ const testCatalogInvalidEdges = (temp: string): void => {
     'assets/models/b.ashfox',
     'ashfox 1\nmodule b { import "./a.ashfox" as a; import "std/model/rig/biped" as rig; }\n',
   );
-  assertDiagnosticParity(wsPath, temp, 'workspace.import.cycle', 'assets/models/b.ashfox');
+  await assertDiagnosticParity(wsPath, temp, 'workspace.import.cycle', 'assets/models/b.ashfox');
 
   fs.unlinkSync(path.join(dir, 'assets/models/a.ashfox'));
   fs.unlinkSync(path.join(dir, 'assets/models/b.ashfox'));
@@ -195,7 +198,7 @@ const testCatalogInvalidEdges = (temp: string): void => {
     'assets/module/util.ashfox',
     'ashfox 1\nmodule util { import "std/model/rig/biped" as rig; }\n',
   );
-  assertDiagnosticParity(
+  await assertDiagnosticParity(
     wsPath,
     temp,
     'workspace.import.undeclared_dependency',
@@ -226,7 +229,7 @@ const testCatalogInvalidEdges = (temp: string): void => {
   );
 };
 
-const testEffectiveSourceBudget = (temp: string, kind: 'files' | 'bytes'): void => {
+const testEffectiveSourceBudget = async (temp: string, kind: 'files' | 'bytes'): Promise<void> => {
   const dir = path.join(temp, `budget-${kind}`);
   const stdDir = path.join(dir, 'library/std/model/anatomy');
   fs.mkdirSync(path.join(dir, 'assets/models'), { recursive: true });
@@ -254,7 +257,7 @@ const testEffectiveSourceBudget = (temp: string, kind: 'files' | 'bytes'): void 
     fs.writeFileSync(path.join(stdDir, `${name}.ashfox`), base + ' '.repeat(padding));
   }
   if (kind === 'bytes') assert.equal(remaining, 0);
-  assertDiagnosticParity(wsPath, temp, 'source.budget');
+  await assertDiagnosticParity(wsPath, temp, 'source.budget');
 };
 
 const testVariantGraphBudget = (temp: string): void => {
@@ -338,7 +341,7 @@ module human_body {
   ]);
 };
 
-const queryUsedBy = (workspaces: readonly string[], cwd: string, specifier: string) => {
+const queryUsedBy = async (workspaces: readonly string[], cwd: string) => {
   const args = [
     'library',
     'std',
@@ -346,8 +349,8 @@ const queryUsedBy = (workspaces: readonly string[], cwd: string, specifier: stri
     ...workspaces.flatMap((ws) => ['--workspace', ws]),
     '--json',
   ];
-  const catalog = runCli(args, cwd);
-  assert.equal(catalog.status, 0, catalog.stderr || catalog.stdout.slice(0, 500));
+  const catalog = await commandOutput(args, '', process.env, cwd);
+  assert.equal(catalog.status, 0, catalog.stdout.slice(0, 500));
   const report = JSON.parse(catalog.stdout) as {
     result: {
       modules: readonly {
@@ -361,10 +364,10 @@ const queryUsedBy = (workspaces: readonly string[], cwd: string, specifier: stri
       }[];
     };
   };
-  return report.result.modules.find((module) => module.specifier === specifier)?.usedBy;
+  return report.result.modules.find((module) => module.specifier === 'std/model/rig/biped')?.usedBy;
 };
 
-const testMultiWorkspaceIdentity = (temp: string): void => {
+const testMultiWorkspaceIdentity = async (temp: string): Promise<void> => {
   const parentDir = path.join(temp, 'shared-entry');
   const childDir = path.join(parentDir, 'assets/models/nested');
   const modelDir = path.join(childDir, 'assets/models');
@@ -394,8 +397,8 @@ const testMultiWorkspaceIdentity = (temp: string): void => {
       sourcePath,
     },
   ];
-  assert.deepEqual(queryUsedBy([parentWs, childWs], temp, 'std/model/rig/biped'), expected);
-  assert.deepEqual(queryUsedBy([childWs, parentWs], temp, 'std/model/rig/biped'), expected);
+  assert.deepEqual(await queryUsedBy([parentWs, childWs], temp), expected);
+  assert.deepEqual(await queryUsedBy([childWs, parentWs], temp), expected);
 
   const args = ['library', 'std', 'catalog'];
   const query = [...args, '--workspace', childWs, '--workspace', parentWs, '--workspace', childWs];
@@ -411,7 +414,7 @@ const testMultiWorkspaceIdentity = (temp: string): void => {
   assert.doesNotMatch(runCli(args, temp).stdout, /Workspace imports/);
   const aliasDir = path.join(temp, 'shared-entry-alias');
   fs.symlinkSync(parentDir, aliasDir, 'dir');
-  const repeated = queryUsedBy(
+  const repeated = await queryUsedBy(
     [
       childWs,
       path.join(aliasDir, '.ashfoxworkspace'),
@@ -420,7 +423,6 @@ const testMultiWorkspaceIdentity = (temp: string): void => {
       childWs,
     ],
     temp,
-    'std/model/rig/biped',
   );
   assert.deepEqual(repeated, expected);
   const sprites = { ...modelPackage(), name: 'sprites', root: 'assets/sprites' };
@@ -436,7 +438,7 @@ const testMultiWorkspaceIdentity = (temp: string): void => {
   assert.match(unused.stdout, /No standard-library modules are used/);
 };
 
-const testPosixBackslashWorkspaceIdentity = (temp: string): void => {
+const testPosixBackslashWorkspaceIdentity = async (temp: string): Promise<void> => {
   if (process.platform === 'win32') return;
   const nestedDir = path.join(temp, 'ws-sep', 'nested');
   const literalBackslashDir = path.join(temp, 'ws-sep\\nested');
@@ -465,31 +467,25 @@ const testPosixBackslashWorkspaceIdentity = (temp: string): void => {
       sourcePath: 'ws-sep\\nested/assets/models/probe.ashfox',
     },
   ];
-  assert.deepEqual(
-    queryUsedBy([nestedWs, literalBackslashWs], temp, 'std/model/rig/biped'),
-    expected,
-  );
-  assert.deepEqual(
-    queryUsedBy([literalBackslashWs, nestedWs], temp, 'std/model/rig/biped'),
-    expected,
-  );
+  assert.deepEqual(await queryUsedBy([nestedWs, literalBackslashWs], temp), expected);
+  assert.deepEqual(await queryUsedBy([literalBackslashWs, nestedWs], temp), expected);
 };
 
-const main = (): void => {
+const main = async (): Promise<void> => {
   const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-libcatalog-')));
   try {
-    testSharedModuleLayout(temp);
-    testCatalogGraphValidation(temp);
-    testCatalogInvalidEdges(temp);
-    testEffectiveSourceBudget(temp, 'files');
-    testEffectiveSourceBudget(temp, 'bytes');
+    await testSharedModuleLayout(temp);
+    await testCatalogGraphValidation(temp);
+    await testCatalogInvalidEdges(temp);
+    await testEffectiveSourceBudget(temp, 'files');
+    await testEffectiveSourceBudget(temp, 'bytes');
     testVariantGraphBudget(temp);
-    testMultiWorkspaceIdentity(temp);
-    testPosixBackslashWorkspaceIdentity(temp);
+    await testMultiWorkspaceIdentity(temp);
+    await testPosixBackslashWorkspaceIdentity(temp);
     process.stdout.write('libcatalog: catalog and check diagnostics match\n');
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
 };
 
-main();
+void main();
