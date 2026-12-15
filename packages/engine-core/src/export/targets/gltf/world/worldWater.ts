@@ -51,7 +51,8 @@ const probeCascadeEdgeDrop = (
 ): CascadeEdgeDrop | null => {
   const cell = cellSampleAt(grid, x, z);
   const nb = cellSampleAt(grid, x + d.dx, z + d.dz);
-  if (!cell.wet || !nb.wet) return null;
+  // Equal wet neighbours join before any sloped edge, so both endpoints are shared.
+  if (!cell.wet || !nb.wet || cell.waterLevel === nb.waterLevel) return null;
   const [vxA, vzA, seedA, vxB, vzB, seedB] = waterRiserCorners(x, z, d.axis, d.sign);
   const [cA, cB] = [
     resolveSharedCorner(grid, table, vxA, vzA, seedA),
@@ -325,6 +326,7 @@ const emitWaterRiser = (
 ): void => {
   const cell = cellSampleAt(grid, x, z);
   const nb = cellSampleAt(grid, x + d.dx, z + d.dz);
+  if (nb.wet && cell.waterLevel === nb.waterLevel) return;
   const [vxA, vzA, seedA, vxB, vzB, seedB] = waterRiserCorners(x, z, d.axis, d.sign);
   const [cA, cB] = [
     resolveSharedCorner(grid, table, vxA, vzA, seedA),
