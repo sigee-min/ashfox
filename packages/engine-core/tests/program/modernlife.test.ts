@@ -16,7 +16,13 @@ import {
 import type { GltfMesh, GltfNode } from '../../src/export/targets/gltf/contract';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import { appendCoalescedChunkScatter } from '../../src/export/targets/gltf/world/worldScatterMerge';
-import type { InstancedWorldProp } from '../../src/export/targets/gltf/world/worldScatterBatch';
+import { fixtureSource, fixturePath } from '../support/fixtures';
+import { createRecordScope } from '../../src/project/stdlib/records';
+import { resolveFixtures } from '../../src/compiler/world/village/propCatalog';
+import {
+  collectInstancedProps,
+  type InstancedWorldProp,
+} from '../../src/export/targets/gltf/world/worldScatterBatch';
 import { validateSinglePreview } from '../../src/project/directory/previewDecl';
 import { syntheticNpcKit } from '../support/npckit';
 import type { CompiledModel } from '../../src/model/compiled';
@@ -236,8 +242,8 @@ const testLaneLength = (station: WorldCompiledSettlement): void => {
   }
 };
 
+const product = transitGrid();
 const testTransitGridCompilation = (): void => {
-  const product = transitGrid();
   const crossing = product.settlements.find((s) => s.name === 'station');
   assert.equal(crossing?.regime, 'modern_urban');
   assert.ok(crossing?.village);
@@ -429,12 +435,23 @@ const exportSedans = (sedans: readonly InstancedWorldProp[], useInstancing = tru
 };
 
 const testParkedSedanModelExport = (): void => {
-  const sedans: InstancedWorldProp[] = Array.from({ length: 48 }, (_, idx) => ({
+  const placements: InstancedWorldProp[] = Array.from({ length: 48 }, (_, idx) => ({
     asset: 'parked_sedan' as const,
     position: [-50 + idx * 7.5, 8, idx % 2 === 0 ? 4.2 : -4.2],
     rotationY: idx % 2 === 0 ? 0 : Math.PI,
     scale: 1,
   }));
+  const source = fixtureSource.replace('parked_sedan_blue', 'parked_sedan_ochre');
+  const scope = createRecordScope([fixturePath], (path) =>
+    path === fixturePath ? source : undefined,
+  );
+  const fixtures = resolveFixtures(scope.records);
+  const sedans = collectInstancedProps({ ...product, fixtures, models: paints }, placements);
+  assert.equal(sedans.length, 48);
+  assert.deepEqual(
+    sedans[0]!.paints?.filter((id) => paints.has(id)),
+    [...paints.keys()],
+  );
   const single = exportSedans([sedans[0]!], false);
   const singleRgb = readVertexLinearRgb(single.writer, single.meshes);
   const singleColors = toColorRgbKeys(singleRgb);
