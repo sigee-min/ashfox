@@ -7,6 +7,7 @@ const http = require('node:http');
 const { spawn } = require('node:child_process');
 const { unzipSync } = require('fflate');
 const { verify } = require('./artifacts');
+const { repositoryUrl } = require('./repository');
 const root = path.resolve(__dirname, '../..');
 const directory = path.resolve(process.argv[2] || path.join(root, 'dist/release'));
 const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-release-smoke-'));
@@ -62,7 +63,7 @@ const verifyInstalledCliMetadata = (folder) => {
   assert.equal(metadata.version, rootManifest.version);
   assert.deepEqual(metadata.repository, {
     type: 'git',
-    url: 'https://github.com/sigee-hub/ashfox.git',
+    url: `${repositoryUrl}.git`,
   });
   assert.deepEqual(metadata.engines, rootManifest.engines);
   assert.equal(metadata.scripts, undefined);

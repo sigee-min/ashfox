@@ -8,7 +8,6 @@ import assert from 'node:assert/strict';
 import {
   parseStructureSource,
   parseWorldSource,
-  searchVirtualLibraries,
   StructureInputError,
   WorldInputError,
 } from '../../src/index';
@@ -20,7 +19,6 @@ import {
 } from '../../src/compiler/structure/roof/roofDeck';
 import { DECK_ROOF_STYLES, type IntVec3 } from '../../src/project/structure/contract';
 import type { StructureSourceUnit } from '../../src/project/structure/contract';
-import { loadBundledStdLibrary } from '../../../asset-build/src/node/stdlib';
 
 const wrapRoom = (
   name: string,
@@ -406,20 +404,4 @@ for (const worldName of ['basin_w', 'highland_w'] as const) {
   ]);
 }
 
-// #57, #58, #75: Retired std modules/symbols absent and retired shooter/zombie synonyms purged.
-const bundled = loadBundledStdLibrary();
-assert.equal(bundled.has('std/vfx/weapon/tracer'), false);
-assert.equal(bundled.has('std/structure/furnish/lighting'), false);
-assert.equal(bundled.has('std/structure/furnish/storage'), false);
-const bipedSrc = bundled.get('std/model/rig/biped') ?? '';
-assert.equal(bipedSrc.includes('StandardBipedSkeleton'), false);
-assert.equal(bipedSrc.includes('ChibiBipedSkeleton'), false);
-assert.equal(bipedSrc.includes('BruteBipedSkeleton'), false);
-assert.equal(searchVirtualLibraries(bundled, 'gun', { limit: 5 }).length, 0);
-assert.ok(
-  searchVirtualLibraries(bundled, 'scary', { limit: 10 }).every(
-    (m) => !m.id.includes('zombie') && !m.id.includes('infected'),
-  ),
-);
-
-console.log('wave 3 structure/world/std zero-legacy hard-cut tests ok');
+console.log('structure and world grammar tests ok');

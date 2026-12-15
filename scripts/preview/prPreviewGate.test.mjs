@@ -7,8 +7,9 @@ import {
   PR_PREVIEW_VIEWS,
   resolvePreviewPr,
 } from './prPreviewGate.mjs';
+import release from '../release/repository.js';
 
-const repo = 'sigee-hub/ashfox';
+const { repository: repo } = release;
 const sha = 'a'.repeat(40);
 const trusted = {
   author: 'sigee-min',

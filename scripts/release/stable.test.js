@@ -5,6 +5,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const { readStable, sync } = require('./stable');
 const { promote } = require('./promote');
+const { assetUrl, repositoryUrl } = require('./repository');
 const root = path.resolve(__dirname, '../..');
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-stable-'));
 const write = (name, value) => {
@@ -31,8 +32,7 @@ const verifyPromotionRejections = async (options, release, assets) => {
   for (const url of [
     assets[0].url.replace('https:', 'http:'),
     assets[0].url.replace('github.com', 'github.com.evil.example'),
-    assets[0].url.replace('sigee-hub', 'other-owner'),
-    assets[0].url.replace('sigee-hub', 'sigee-min'),
+    assets[0].url.replace(repositoryUrl, 'https://github.com/other-owner/ashfox'),
     assets[0].url.replace('/ashfox/', '/other-repo/'),
     assets[0].url.replace('v1.1.0', 'v1.0.0'),
     assets[0].url.replace('ashfox-cli.tgz', 'different.tgz'),
@@ -83,11 +83,11 @@ const verifySyncCycle = () => {
   sync(false, directory);
   assert.equal(
     readStable(directory).cli,
-    'https://github.com/sigee-hub/ashfox/releases/download/v1.0.0/ashfox-cli.tgz',
+    'https://github.com/sigee-min/ashfox/releases/download/v1.0.0/ashfox-cli.tgz',
   );
   assert.equal(
     readStable(directory).starter,
-    'https://github.com/sigee-hub/ashfox/releases/download/v1.0.0/starter.zip',
+    'https://github.com/sigee-min/ashfox/releases/download/v1.0.0/starter.zip',
   );
   assert.equal(readStable(directory).onboarding, true);
   assert.match(read('docs/guides/install.md'), /ashfox init assets/);
@@ -120,7 +120,7 @@ const main = async () => {
   const originalReadme = verifySyncCycle();
   const assets = ['ashfox-cli.tgz', 'starter.zip', 'SHA256SUMS'].map((name) => ({
     name,
-    url: `https://github.com/sigee-hub/ashfox/releases/download/v1.1.0/${name}`,
+    url: assetUrl('v1.1.0', name),
   }));
   for (const asset of assets) write(`dist/release/${asset.name}`, asset.name);
   const release = {
@@ -142,10 +142,9 @@ const main = async () => {
   assert.equal(readStable(directory).onboarding, true);
   assert.ok(
     read('docs/guides/install.md').includes(
-      'https://github.com/sigee-hub/ashfox/releases/download/v1.1.0/ashfox-cli.tgz',
+      `${repositoryUrl}/releases/download/v1.1.0/ashfox-cli.tgz`,
     ),
   );
-  assert.doesNotMatch(read('docs/guides/install.md'), /sigee-min/);
   assert.match(read('docs/guides/install.md'), /ashfox --version/);
   assert.match(read('docs/guides/install.md'), /ashfox init assets/);
   assert.match(read('docs/guides/install.md'), /assets\/assets\/sprites\/wayfinder_dial\.ashfox/);

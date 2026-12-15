@@ -7,6 +7,7 @@ import { setImmediate as afterEvents } from 'node:timers/promises';
 import { runInNewContext } from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { escapeHtml } from '@ashfox/internal-contracts';
+import release from '../../../scripts/release/repository.js';
 import { loadDocumentation } from '../src/documentation.mjs';
 import { localeRegistry } from '../src/locales.mjs';
 
@@ -207,7 +208,7 @@ assert.ok(redirects.includes('/home/ / 301'));
 assert.ok(redirects.includes('/docs /docs/ 301'));
 assert.ok(
   redirects.includes(
-    `/downloads/ashfox-cli.tgz https://github.com/sigee-hub/ashfox/releases/download/v${stable.version}/ashfox-cli.tgz 302`,
+    `/downloads/ashfox-cli.tgz ${release.repositoryUrl}/releases/download/v${stable.version}/ashfox-cli.tgz 302`,
   ),
 );
 const landing = await readFile(path.join(siteRoot, 'dist/index.html'), 'utf8');

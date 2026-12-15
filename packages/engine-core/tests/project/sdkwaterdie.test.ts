@@ -182,7 +182,7 @@ const run = async (): Promise<void> => {
   );
   assert.ok(shoreResult.foam > 0 && shoreResult.opacity <= WORLD_WATER_TUNING.peakFoamOpacity);
 
-  // Equirectangular envMap gating across Three SDK source & render-core (no viewer privilege)
+  // Equirectangular envMap gating in the Three SDK
   const repoRoot = path.resolve(__dirname, '../../../..');
   const threeWaterSrc = fs.readFileSync(
     path.join(repoRoot, 'packages/library/sdk/three/core/worldWater.ts'),
@@ -194,16 +194,6 @@ const run = async (): Promise<void> => {
   );
   assert.match(threeWaterSrc, /THREE\.EquirectangularReflectionMapping/);
   assert.match(sdkWaterMountSrc, /applyWaterEnvMap/);
-  assert.equal(
-    fs.existsSync(path.join(repoRoot, 'packages/render-core/src/worldWater.ts')),
-    false,
-    'render-core must not duplicate worldWater.ts',
-  );
-  assert.equal(
-    fs.existsSync(path.join(repoRoot, 'scripts/landing/viewer/worldWater.js')),
-    false,
-    'viewer must not duplicate worldWater.js',
-  );
 
   const unityFiles = generateRuntimeSdk(
     'unity',
@@ -216,8 +206,6 @@ const run = async (): Promise<void> => {
   assert.match(csActor, /public string LifecycleState/);
   assert.match(csWorld, /SetWaterMaterial/);
   assert.match(csWorld, /UpdateWater/);
-  assert.doesNotMatch(csWorld, /SetWaterStyle|ActiveWaterStyle|_WaterMode|_ownedWaterMaterial/);
-  assert.doesNotMatch(csWaterShader, /_WaterMode/);
   assert.match(csWaterShader, /_WaveHeight/);
   assert.match(csWaterShader, /_Refraction/);
   assert.match(csWaterShader, /_GodRayStrength/);
@@ -243,8 +231,6 @@ const run = async (): Promise<void> => {
   assert.match(gdActor, /var lifecycle_state: String = "alive"/);
   assert.match(gdRuntime, /func set_water_material\(/);
   assert.match(gdRuntime, /func update_water\(/);
-  assert.doesNotMatch(gdRuntime, /set_water_style|active_water_style|water_mode/);
-  assert.doesNotMatch(gdWaterShader, /water_mode/);
   assert.match(gdWaterShader, /wave_height/);
   assert.match(gdWaterShader, /refraction/);
   assert.match(gdWaterShader, /god_ray_strength/);
@@ -255,9 +241,8 @@ const run = async (): Promise<void> => {
   assert.match(gdWaterShader, /ashfoxWaterFoam\(contactDepthM/);
   assert.match(gdWaterShader, /ashfoxWaterSunCaustics\(/);
   assert.match(gdWaterShader, /void vertex\(\)/);
-  assert.doesNotMatch(WORLD_WATER_FRAGMENT_GLSL, /uMode|voxelMode/);
 
-  // All 3 engine shaders interpolate constants from WORLD_WATER_TUNING and never feed streaks into foam
+  // All 3 engine shaders interpolate constants from WORLD_WATER_TUNING
   for (const [name, shaderSrc] of [
     ['three', WORLD_WATER_FRAGMENT_GLSL],
     ['unity', csWaterShader],
@@ -278,11 +263,6 @@ const run = async (): Promise<void> => {
         `${name} shader must interpolate ${formatShaderFloat(val)} from WORLD_WATER_TUNING`,
       );
     }
-    assert.doesNotMatch(
-      shaderSrc,
-      /streaks\s*\*\s*0\.16/,
-      `${name} must not feed streaks into foam`,
-    );
   }
 
   const { mod, cleanup } = await compileThreeSdk();

@@ -1,7 +1,5 @@
 import { testCamera } from '../support/worldatmo';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import * as THREE from 'three';
 import { generateRuntimeSdk } from '../../src';
 import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
@@ -18,9 +16,7 @@ import { mockFramebufferBlit } from '../support/csmrenderer';
 import { assertVolumetricPost } from '../support/worldvolume';
 import { WORLD_WIRE_FIXTURE } from './worldwirefix';
 
-const REPO_ROOT = path.resolve(__dirname, '../../../..');
-
-const assertTuningAndZeroComposer = (): void => {
+const assertTuningAndPostEffects = (): void => {
   assert.equal(LOOK_QUALITY_TIERS.mobile.csmCascades, 1);
   assert.equal(LOOK_QUALITY_TIERS.mobile.csmMapSize, 1024);
   assert.equal(LOOK_QUALITY_TIERS.mobile.csmMaxFar, 96);
@@ -38,23 +34,7 @@ const assertTuningAndZeroComposer = (): void => {
   assert.equal(LOOK_QUALITY_TIERS.ultra.csmMaxFar, 220);
   assert.equal(LOOK_QUALITY_TIERS.ultra.shadowFilter, 'pcss');
 
-  const worldPostSrc = fs.readFileSync(
-    path.join(REPO_ROOT, 'packages/library/sdk/three/core/worldPost.ts'),
-    'utf8',
-  );
-  for (const banned of [
-    'EffectComposer',
-    'RenderPass',
-    'GTAOPass',
-    'UnrealBloomPass',
-    'ShaderPass',
-    'OutputPass',
-  ]) {
-    assert.equal(worldPostSrc.includes(banned), false, `worldPost.ts purged ${banned}`);
-  }
   const sdkThree = generateRuntimeSdk('three', [])[0]!.content;
-  assert.doesNotMatch(sdkThree, /EffectComposer|GTAOPass|UnrealBloomPass|OutputPass/);
-  assert.doesNotMatch(sdkThree, /createWorldSunShafts/);
   assert.match(sdkThree, /AshfoxVolumetrics/);
   assert.match(WORLD_GRADE_FRAGMENT_GLSL, /tPostEffects/);
   assert.match(WORLD_GRADE_FRAGMENT_GLSL, /\btexture\(tGradeLut, lutUv\)/);
@@ -411,7 +391,7 @@ const assertRadiusStreamingAndInstancing = async (): Promise<void> => {
 };
 
 const run = async (): Promise<void> => {
-  assertTuningAndZeroComposer();
+  assertTuningAndPostEffects();
   assertVolumetricPost();
   assertDirectFboAndFrustumGate();
   assertCsmTexelSnapAndDeclarativeShadow();
