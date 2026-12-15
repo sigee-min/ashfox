@@ -1,23 +1,7 @@
 export type Point = readonly [number, number];
 export type MirrorMode = 'none' | 'x' | 'y' | 'xy';
-export type BadgeVariant =
-  | 'shield'
-  | 'crest'
-  | 'diamond'
-  | 'hex'
-  | 'octagon'
-  | 'heart'
-  | 'drop'
-  | 'arrow'
-  | 'chevron'
-  | 'cross'
-  | 'flame'
-  | 'bolt'
-  | 'leaf'
-  | 'crown'
-  | 'glyph';
 
-export const BADGE_VARIANTS: readonly BadgeVariant[] = Object.freeze([
+export const BADGE_VARIANTS = Object.freeze([
   'shield',
   'crest',
   'diamond',
@@ -33,7 +17,13 @@ export const BADGE_VARIANTS: readonly BadgeVariant[] = Object.freeze([
   'leaf',
   'crown',
   'glyph',
-]);
+] as const);
+export type BadgeVariant = (typeof BADGE_VARIANTS)[number];
+
+const STROKED_BADGES = ['glyph', 'chevron'] as const satisfies readonly BadgeVariant[];
+export type StrokedBadgeVariant = (typeof STROKED_BADGES)[number];
+export const isStrokedBadge = (variant: BadgeVariant): variant is StrokedBadgeVariant =>
+  STROKED_BADGES.some((name) => name === variant);
 
 export const BADGE_GLYPHS = Object.freeze([
   '0',

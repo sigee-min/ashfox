@@ -1,5 +1,12 @@
 import { clamp01 } from '@ashfox/internal-contracts';
-import type { BadgeGlyph, BadgeVariant, Point, ShapeSpec } from './contract';
+import {
+  isStrokedBadge,
+  type StrokedBadgeVariant,
+  type BadgeGlyph,
+  type BadgeVariant,
+  type Point,
+  type ShapeSpec,
+} from './contract';
 import {
   prepareRotation,
   sdPolygon,
@@ -161,7 +168,7 @@ const CHEVRON_SEGMENTS: readonly Segment[] = [
   [0, 0.42, 0.68, -0.42],
 ];
 
-const strokeSegments = (variant: 'glyph' | 'chevron', text?: BadgeGlyph): readonly Segment[] =>
+const strokeSegments = (variant: StrokedBadgeVariant, text?: BadgeGlyph): readonly Segment[] =>
   variant === 'glyph' ? GLYPH_SEGMENTS[text ?? '1'] : CHEVRON_SEGMENTS;
 
 const normalizedStroke = (scale: number, stroke?: number): number =>
@@ -208,7 +215,7 @@ const BOLT_PTS: readonly Point[] = [
 ];
 
 const sdFilledBadgeN = (
-  variant: Exclude<BadgeVariant, 'glyph' | 'chevron'>,
+  variant: Exclude<BadgeVariant, StrokedBadgeVariant>,
   u: number,
   v: number,
 ): number => {
@@ -248,7 +255,7 @@ export const badgeHalfExtents = (
 ): Point => {
   const scale = Math.min(rx, ry);
   const haloNorm = coverageHalo / scale;
-  const stroked = variant === 'glyph' || variant === 'chevron';
+  const stroked = isStrokedBadge(variant);
   const [u, v] = stroked ? segmentHalfExtents(strokeSegments(variant, text)) : [1, 1];
   // Filled badges fit the unit box. Outside it their approximate distances
   // grow by at least half the displacement along an exceeded axis.
@@ -275,10 +282,9 @@ export const prepareBadgeSdf = (
 ): ((px: number, py: number) => number) => {
   const rot = prepareRotation(rotationDeg);
   const scale = Math.min(rx, ry);
-  const evaluate =
-    variant === 'glyph' || variant === 'chevron'
-      ? prepareStrokedBadge(strokeSegments(variant, text), normalizedStroke(scale, stroke))
-      : (u: number, v: number) => sdFilledBadgeN(variant, u, v);
+  const evaluate = isStrokedBadge(variant)
+    ? prepareStrokedBadge(strokeSegments(variant, text), normalizedStroke(scale, stroke))
+    : (u: number, v: number) => sdFilledBadgeN(variant, u, v);
   return (px, py) => {
     const dx = px - cx;
     const dy = py - cy;
