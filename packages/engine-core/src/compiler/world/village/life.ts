@@ -1,12 +1,7 @@
 import { round2 } from '@ashfox/internal-contracts';
 import { createLazyValue } from '../../../lazy';
 import type { ResolvedWorldAmbient } from '../ambientDesign';
-import type {
-  SettlementTheme,
-  WorldCompiledSettlement,
-  WorldCompiledPoi,
-  WorldScatterInstance,
-} from '../contract';
+import type { WorldCompiledSettlement, WorldCompiledPoi, WorldScatterInstance } from '../contract';
 import type { WorldLightEnclosure, WorldLivingState } from '../contractWorldEnv';
 import { collectAmbientEmitters, pickWorldAmbientPresets, type LitBuilding } from './ambient';
 import { DAYLIGHT, planAnimals } from './fauna';
@@ -14,6 +9,9 @@ import type { WorldBirdFlock, WorldLifeState } from './lifeTypes';
 import { planResidents } from './residents';
 import { planVehicles } from './vehicles';
 import { createVillageWalk, type VillageWalkContext } from './walkGrid';
+
+import { lifeSites, type LifeThemes } from './lifeSites';
+import type { BoulevardSection } from './boulevard/contract';
 
 export interface RoofedBuilding extends LitBuilding {
   readonly roofY: number;
@@ -23,7 +21,7 @@ const FLOCK_CLEARANCE_M = 6;
 
 /** Birds wheel around the tallest roof, well above it. */
 const birdsOver = (
-  s: WorldCompiledSettlement,
+  s: Pick<WorldCompiledSettlement, 'name' | 'radius'>,
   buildings: readonly RoofedBuilding[],
   model: string | undefined,
 ): readonly WorldBirdFlock[] => {
@@ -59,16 +57,23 @@ export const compileWorldLife = (
   scatters: readonly WorldScatterInstance[],
   sunlitRooms: readonly WorldLightEnclosure[] = [],
   weatherPresets: WorldLivingState['weatherPresets'] = [],
-  flockModels?: ReadonlyMap<SettlementTheme, string>,
+  themes?: LifeThemes,
+  sections: readonly BoulevardSection[] = [],
 ): WorldLifeState | undefined => {
-  const parts = walkCtx.settlements.map((s) => {
-    const buildings = buildingsBySettlement.get(s.name) ?? [];
-    const getWalk = createLazyValue(() => createVillageWalk(walkCtx, s));
-    const animals = planAnimals(s, getWalk);
+  const remaining = new Map(
+    themes && [...themes.life].map(([theme, life]) => [theme, life.budget]),
+  );
+  const parts = lifeSites(walkCtx.settlements, sections, themes).map((s) => {
+    const binding = s.theme && themes?.life.get(s.theme);
+    const budget = s.theme && remaining.get(s.theme);
+    const getWalk =
+      'section' in s ? undefined : createLazyValue(() => createVillageWalk(walkCtx, s));
+    const residents = planResidents(s, getWalk, walkCtx.fixtures, budget);
+    if (s.theme && budget !== undefined) remaining.set(s.theme, budget - residents.length);
     return {
-      residents: planResidents(s, getWalk, walkCtx.fixtures),
-      animals,
-      flocks: birdsOver(s, buildings, s.theme && flockModels?.get(s.theme)),
+      residents,
+      animals: 'section' in s ? [] : planAnimals(s, getWalk!),
+      flocks: birdsOver(s, buildingsBySettlement.get(s.name) ?? [], binding?.flock),
       vehicles: planVehicles(s),
     };
   });

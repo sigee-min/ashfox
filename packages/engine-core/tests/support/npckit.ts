@@ -196,3 +196,18 @@ export const realNpcKit = async (
   models: readonly WorldModelBinding[],
 ): Promise<AshfoxWorldNpcKit> =>
   loadWorldNpcKit(models, await realNpcLoader(models.map((m) => m.id)));
+
+/** Count the visible Three draw ranges, not crowd handles or hidden material slots. */
+export const drawCallsOf = (group: THREE.Object3D): number => {
+  let calls = 0;
+  group.traverseVisible((obj) => {
+    if (!(obj instanceof THREE.InstancedMesh) || obj.count === 0) return;
+    calls += Array.isArray(obj.material)
+      ? obj.geometry.groups.filter(
+          (g: { count: number; materialIndex?: number }) =>
+            g.count > 0 && obj.material[g.materialIndex!]?.visible,
+        ).length
+      : Number(obj.material.visible);
+  });
+  return calls;
+};

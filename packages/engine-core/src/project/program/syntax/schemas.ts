@@ -189,10 +189,11 @@ export type SettlementTheme = Omit<
   | 'animals'
   | 'vehicles'
   | 'flock'
+  | 'resident_budget'
 > & {
   readonly vehicles: readonly Fields<typeof themeSchemas.vehicle.fields>[];
   readonly animals: readonly Fields<typeof themeSchemas.animal.fields>[];
-  readonly population: readonly (Fields<typeof themeSchemas.resident.fields> & {
+  readonly population: readonly (Omit<Fields<typeof themeSchemas.resident.fields>, 'corridor'> & {
     readonly trade: string;
   })[];
   readonly road: RoadSection;

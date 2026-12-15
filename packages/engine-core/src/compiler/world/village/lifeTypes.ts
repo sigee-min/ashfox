@@ -77,6 +77,9 @@ export interface WorldVehicleLoop {
   readonly model: string;
   readonly color: number;
   readonly speedMps: number;
+  /** Fraction of the full cycle, including stop-bar holds and the offscreen reset. */
+  readonly phase?: number;
+  readonly holds?: readonly { readonly at: number; readonly dwellS: number }[];
   readonly points: readonly Vec3[];
   readonly closed: boolean;
   readonly stages: readonly WorldTimeStage[];

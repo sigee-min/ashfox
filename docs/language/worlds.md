@@ -44,6 +44,10 @@ Import the models used by a settlement from `assets/models/`. For example, use `
 - Livestock use `chicken` (walk and peck), `cow` and `sheep` (walk and graze). Birds use `flock_bird` (glide and flap). These models and residents require baked crowd animation.
 - Traffic uses `parked_sedan`, `urban_taxi` and `parked_van` for sedan, taxi and van routes.
 
+A boulevard uses the theme selected by `settlement_defaults.boulevard`. Add `corridor = [dawn, noon, golden_hour, night];` to a `resident` record in its population to walk between subway exits, bus stops and streetwall entrances. The route follows the sidewalk and changes sides only at marked crossings. The planner requests one walker per 20 m of sidewalk. All sites using the same theme share its `resident_budget` across the world in planning order. The default is 24 and the standard city theme sets 64. Set it to zero to disable residents.
+
+Import the theme’s commuter and vehicle models even on boulevards without a streetwall. Each carriageway lane draws from vehicle records with `lane = drive`. Traffic follows the lane direction, waits two seconds at each stop bar and reappears at the start after leaving the far end. Vehicles in the same lane keep at least 6 m between centres.
+
 Missing, duplicate or unsupported model imports fail with `world.import`. The build writes each required model once to `npcs/<id>.glb` beside the manifest. Animated models also ship `.bat.bin` and `.bat.json`. Rebuild the world when an imported model changes. Three.js batches each species and vehicle kind into one draw. Godot and Unity load the same files into the world handle’s `life_models` and `LifeModels` collections.
 
 A world can select its catalog prop model with a relative import such as `import "../models/props/village_bench.ashfox" as bench;`. The imported model's compiled id determines which prop it provides, so the alias is free and the placement still uses `asset = village_bench`. Without an explicit import, build and preview use the sole workspace provider for each placed catalog prop. If multiple sources provide the same prop, both report `world.import` and list the competing paths.

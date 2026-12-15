@@ -40,9 +40,9 @@ module settlements {
   export design Vendor : resident { carry = night; model = npc_merchant; trade = shopkeeper; yard = shopfront; work = [crates, barrels]; }
   export design TavernKeeper : resident { carry = night; model = npc_merchant; trade = innkeeper; yard = inn; host = true; work = [barrels, trough]; }
   export design GatePatrol : resident { carry = dusk; model = npc_guard; trade = guard; speed = 1.05; route = patrol; }
-  export design Office : resident { model = npc_commuter_suit; trade = commuter; route = commute; }
-  export design Casual : resident { model = npc_commuter_casual; trade = commuter; route = commute; }
-  export design Coat : resident { model = npc_commuter_coat; trade = commuter; route = commute; }
+  export design Office : resident { model = npc_commuter_suit; trade = commuter; route = commute; corridor = [dawn, noon, golden_hour, night]; }
+  export design Casual : resident { model = npc_commuter_casual; trade = commuter; route = commute; corridor = [dawn, noon, golden_hour, night]; }
+  export design Coat : resident { model = npc_commuter_coat; trade = commuter; route = commute; corridor = [dawn, noon, golden_hour, night]; }
   export design VillageTheme : settlement_theme {
     animals = [FarmBrood, CottageBrood, LargeHerd, SmallHerd];
     flock = flock_bird;
@@ -120,6 +120,7 @@ module settlements {
   export design CityTheme : settlement_theme {
     vehicles = [PrivateRide, PrivateRide, CityCab, FreightVan, PrivateRide];
     flock = flock_bird;
+    resident_budget = 64;
     population = [Office, Casual, Coat];
     tag = modern_urban;
     dressing = [boulevard.Avenue, boulevard.Kerb, boulevard.Rail, boulevard.Planting];

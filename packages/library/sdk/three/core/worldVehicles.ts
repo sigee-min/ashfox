@@ -12,6 +12,9 @@ export interface AshfoxWorldVehicleLoop {
   readonly model: string;
   readonly color: number;
   readonly speedMps: number;
+  /** Fraction of the full cycle, including stop-bar holds and the offscreen reset. */
+  readonly phase?: number;
+  readonly holds?: readonly { readonly at: number; readonly dwellS: number }[];
   readonly points: readonly LifeVector[];
   readonly closed?: boolean;
   readonly stages: readonly string[];
@@ -140,6 +143,7 @@ interface VehicleTrack {
   readonly loop: AshfoxWorldVehicleLoop;
   readonly points: readonly LifeVector[];
   readonly cumLen: readonly number[];
+  readonly depart: readonly number[];
   readonly totalLen: number;
   readonly cycleLen: number;
   readonly fadeLen: number;
@@ -162,23 +166,29 @@ function createVehicleTrack(loop: AshfoxWorldVehicleLoop): VehicleTrack {
   const closed = Boolean(loop.closed);
   const points = buildTrackPoints(loop);
   const cumLen = [0];
+  const depart: number[] = [];
+  const delays = new Map(loop.holds?.map((h) => [h.at, h.dwellS * loop.speedMps]));
   let totalLen = 0;
   for (let i = 1; i < points.length; i += 1) {
     const [a, b] = [points[i - 1]!, points[i]!];
+    totalLen += delays.get(i - 1) ?? 0;
+    depart.push(totalLen);
     totalLen += Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
     cumLen.push(totalLen);
   }
   const safeTotal = Math.max(0.01, totalLen);
   const resetPad = closed ? 0 : Math.max(OPEN_RESET_PAD_MIN_M, loop.speedMps * 1.0);
+  const cycleLen = safeTotal + (delays.get(points.length - 1) ?? 0) + resetPad;
   return {
     loop,
     points,
     cumLen,
+    depart,
     totalLen: safeTotal,
-    cycleLen: safeTotal + resetPad,
+    cycleLen,
     fadeLen: closed ? 0 : Math.min(OPEN_FADE_MAX_M, safeTotal * 0.15),
     closed,
-    dist: lifeHash(loop.id, 2) * safeTotal,
+    dist: loop.phase === undefined ? lifeHash(loop.id, 2) * safeTotal : loop.phase * cycleLen,
   };
 }
 
@@ -247,8 +257,8 @@ class VehicleFleet {
       const seg = vehicleSegment(tr.cumLen, sampleDist);
       const a = tr.points[seg]!;
       const b = tr.points[seg + 1]!;
-      const segSpan = Math.max(1e-5, tr.cumLen[seg + 1]! - tr.cumLen[seg]!);
-      const t = (sampleDist - tr.cumLen[seg]!) / segSpan;
+      const segSpan = Math.max(1e-5, tr.cumLen[seg + 1]! - tr.depart[seg]!);
+      const t = Math.max(0, sampleDist - tr.depart[seg]!) / segSpan;
       this.pos.set(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t);
       const isNear =
         !viewer || (this.pos.x - viewer.x) ** 2 + (this.pos.z - viewer.z) ** 2 <= reach2;

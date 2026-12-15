@@ -19,7 +19,10 @@ const modelProfile = <T extends { readonly model: string }>(value: T) => ({
   model: value.model.split('.').at(-1)!,
 });
 
-const residentProfile = ({ file, id, value }: RecordEntry<'resident'>) => {
+const residentProfile = (
+  { file, id, value }: RecordEntry<'resident'>,
+  corridors: Map<SettlementTheme['population'][number], readonly WorldTimeStage[]>,
+) => {
   const hours = new Set<number>();
   for (const { from, to } of value.schedule) {
     const end = to < from ? to + 24 : to;
@@ -35,7 +38,10 @@ const residentProfile = ({ file, id, value }: RecordEntry<'resident'>) => {
         { file, code: 'world.theme', message: 'Empty activity period for ' + id },
       ]);
   }
-  return { ...modelProfile(value), trade: value.trade ?? id };
+  const { corridor, ...resident } = modelProfile(value);
+  const profile = { ...resident, trade: value.trade ?? id };
+  if (corridor) corridors.set(profile, corridor);
+  return profile;
 };
 
 const validate = ({ file, value, span }: RecordEntry<'settlement_theme'>) => {
@@ -152,6 +158,12 @@ const defaultTheme = (
     return value.fortified;
   return tier === 'hamlet' ? value.compact : value.general;
 };
+export interface ThemeLife {
+  readonly flock: string | undefined;
+  readonly budget: number;
+  readonly corridors: ReadonlyMap<SettlementTheme['population'][number], readonly WorldTimeStage[]>;
+}
+
 export const resolveThemes = (records: RecordRegistry, bindings: RoadBindings) => {
   const defaults = records.all('settlement_defaults');
   const row = defaults[0];
@@ -173,7 +185,7 @@ export const resolveThemes = (records: RecordRegistry, bindings: RoadBindings) =
   const roads = new Map(
     records.all('road_profile').map((row) => [row, resolveRoad(records, bindings, row)]),
   );
-  const flockModels = new Map<SettlementTheme, string>();
+  const life = new Map<SettlementTheme, ThemeLife>();
   const themes = new Map(
     records.all('settlement_theme').map((entry) => {
       validate(entry);
@@ -181,12 +193,22 @@ export const resolveThemes = (records: RecordRegistry, bindings: RoadBindings) =
         file: entry.file,
         id: entry.value.crossings,
       }).id;
-      const { kit_set, scale, windows, road, avenue = road, flock, ...theme } = entry.value;
+      const {
+        kit_set,
+        scale,
+        windows,
+        road,
+        avenue = road,
+        flock,
+        resident_budget,
+        ...theme
+      } = entry.value;
       const section = (id: string) =>
         roads.get(records.get('road_profile', { file: entry.file, id }))!;
       const street = section(road);
       const windowStyle = records.get('window_style', { file: entry.file, id: windows }).value;
       const limits = records.get('settlement_scale', { file: entry.file, id: scale }).value;
+      const corridors = new Map<SettlementTheme['population'][number], readonly WorldTimeStage[]>();
       const resolved = Object.freeze({
         ...theme,
         vehicles: theme.vehicles.map((id) =>
@@ -196,7 +218,7 @@ export const resolveThemes = (records: RecordRegistry, bindings: RoadBindings) =
           modelProfile(records.get('animal', { file: entry.file, id }).value),
         ),
         population: theme.population.map((id) =>
-          residentProfile(records.get('resident', { file: entry.file, id })),
+          residentProfile(records.get('resident', { file: entry.file, id }), corridors),
         ),
         road: street,
         avenue: section(avenue),
@@ -206,7 +228,7 @@ export const resolveThemes = (records: RecordRegistry, bindings: RoadBindings) =
         dressing: themeKits(records, entry),
         crossings,
       });
-      if (flock !== undefined) flockModels.set(resolved, flock);
+      life.set(resolved, { flock, budget: resident_budget, corridors });
       return [entry, resolved] as const;
     }),
   );
@@ -219,7 +241,7 @@ export const resolveThemes = (records: RecordRegistry, bindings: RoadBindings) =
   };
   return {
     get,
-    flockModels,
+    life,
     imports: (unit: WorldSourceUnit, owner: string) => {
       const selected = unit.settlements.map((s) => choose(s, owner));
       if (unit.boulevards.length) selected.push(boulevard);
@@ -227,7 +249,7 @@ export const resolveThemes = (records: RecordRegistry, bindings: RoadBindings) =
         ...(['resident', 'animal', 'vehicle'] as const).flatMap((kind) =>
           records.all(kind).map(({ value }) => value.model),
         ),
-        ...selected.flatMap((theme) => flockModels.get(theme) ?? []),
+        ...selected.flatMap((theme) => life.get(theme)?.flock ?? []),
       ]);
       return { dressing: new Set(selected.flatMap((theme) => theme.dressing)), lifeModels };
     },

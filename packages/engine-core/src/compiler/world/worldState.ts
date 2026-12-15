@@ -10,7 +10,6 @@ import type { ResolvedWorldAmbient } from './ambientDesign';
 
 import { deriveTimeStages } from './atmoLook';
 import type {
-  SettlementTheme,
   WorldCompiledCave,
   WorldCompiledLandmark,
   WorldCompiledPoi,
@@ -225,7 +224,7 @@ const weatherPresetsForClimates = (
     .filter((preset) => preset.climates.some((climate) => present.has(climate)));
 
 interface WorldAmbienceFeatures {
-  readonly flockModels?: ReadonlyMap<SettlementTheme, string>;
+  readonly themes?: import('./village/lifeSites').LifeThemes;
   readonly presentClimates: ReadonlySet<WorldClimate>;
   readonly rivers: readonly WorldRiver[];
   readonly waterfalls: readonly WorldWaterfall[];
@@ -267,7 +266,8 @@ export const compileLivingWorldState = (
     scatters,
     sunlitRooms,
     weatherPresets,
-    features.flockModels,
+    features.themes,
+    features.boulevards,
   );
   const ambience = collectWorldAmbience({
     ambience: ambienceRules,
