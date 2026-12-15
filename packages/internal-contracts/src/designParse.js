@@ -1,91 +1,7 @@
 'use strict';
 
 const { SHORT_TO_DESIGN_UNIT } = require('./designExpr');
-const {
-  readAshfoxIdent,
-  readAshfoxString,
-  readAshfoxUnitSuffix,
-  skipAshfoxSpace,
-} = require('./lexical');
-
-const NUMBER_RE = /(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?/uy;
-const COLOR_RE = /#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?\b/uy;
-
-const ZERO_SPAN = Object.freeze({
-  start: Object.freeze({ offset: 0, line: 1, column: 1 }),
-  end: Object.freeze({ offset: 0, line: 1, column: 1 }),
-});
-
 const { exactDecimalParts } = require('./exact');
-
-const readNumToken = (src, pos) => {
-  NUMBER_RE.lastIndex = pos;
-  const m = NUMBER_RE.exec(src);
-  if (!m) return null;
-  const afterNum = NUMBER_RE.lastIndex;
-  const u = readAshfoxUnitSuffix(src, afterNum);
-  const rawUnit = u ? u.unit : '';
-  const unit = SHORT_TO_DESIGN_UNIT[rawUnit];
-  const rational = unit ? exactDecimalParts(m[0]) : null;
-  if (!rational) return null;
-  return {
-    token: {
-      kind: 'num',
-      text: m[0],
-      numerator: rational.numerator,
-      denominator: rational.denominator,
-      unit,
-      rawUnit,
-    },
-    next: u ? u.next : afterNum,
-  };
-};
-
-const readNextToken = (src, i) => {
-  const ch = src[i];
-  if (ch === '"') {
-    const str = readAshfoxString(src, i);
-    return str ? { token: { kind: 'str', text: str.value }, next: str.next } : null;
-  }
-  if (ch === '#') {
-    COLOR_RE.lastIndex = i;
-    const m = COLOR_RE.exec(src);
-    return m
-      ? { token: { kind: 'color', text: m[0].toLowerCase() }, next: COLOR_RE.lastIndex }
-      : null;
-  }
-  if ((ch >= '0' && ch <= '9') || (ch === '.' && src[i + 1] >= '0' && src[i + 1] <= '9')) {
-    return readNumToken(src, i);
-  }
-  const ident = readAshfoxIdent(src, i);
-  if (ident) {
-    return { token: { kind: 'ident', text: ident }, next: i + ident.length };
-  }
-  const two = src.slice(i, i + 2);
-  if (two === '==' || two === '!=' || two === '<=' || two === '>=') {
-    return { token: { kind: 'op', text: two }, next: i + 2 };
-  }
-  return { token: { kind: 'op', text: ch }, next: i + 1 };
-};
-
-const tokenizeDesignExpr = (src) => {
-  const tokens = [];
-  let i = 0;
-  while (i < src.length) {
-    const space = skipAshfoxSpace(src, i);
-    if (space.unclosedComment) return null;
-    if (space.next > i) {
-      i = space.next;
-      continue;
-    }
-    const step = readNextToken(src, i);
-    if (!step) return null;
-    tokens.push(step.token);
-    i = step.next;
-  }
-  tokens.push({ kind: 'eof', text: '' });
-  return tokens;
-};
 
 const PRECEDENCE = Object.freeze({
   '==': 1,
@@ -101,7 +17,7 @@ const PRECEDENCE = Object.freeze({
   '%': 4,
 });
 
-const parseCall = (state, callee) => {
+const parseCall = (state, callee, span) => {
   const args = [];
   if (!state.take(')')) {
     while (true) {
@@ -113,7 +29,7 @@ const parseCall = (state, callee) => {
       break;
     }
   }
-  return { kind: 'call', callee, args, span: ZERO_SPAN };
+  return { kind: 'call', callee, args, span };
 };
 
 const parseParenOrTuple = (state) => {
@@ -126,62 +42,58 @@ const parseParenOrTuple = (state) => {
     if (!next) return null;
     elements.push(next);
     if (state.take(',')) continue;
-    return state.take(')') ? { kind: 'tuple', elements, span: ZERO_SPAN } : null;
+    return state.take(')') ? { kind: 'tuple', elements, span: first.span } : null;
   }
 };
 
 const parseAtom = (state) => {
   const tok = state.peek();
   if (state.take('(')) return parseParenOrTuple(state);
-  if (tok.kind === 'num') {
-    state.idx += 1;
-    return {
-      kind: 'number',
-      numerator: tok.numerator,
-      denominator: tok.denominator,
-      text: tok.text,
-      unit: tok.unit,
-      rawUnit: tok.rawUnit,
-      span: ZERO_SPAN,
-    };
+  if (tok.kind === 'number') {
+    const { text, rawUnit } = numberParts(tok);
+    const unit = SHORT_TO_DESIGN_UNIT[rawUnit];
+    const rational = unit && exactDecimalParts(text);
+    if (!rational) return null;
+    state.idx++;
+    return { kind: 'number', ...rational, text, unit, rawUnit, span: tok.span };
   }
-  if (tok.kind === 'str' || tok.kind === 'color') {
+  if (tok.kind === 'string' || tok.kind === 'color') {
     state.idx += 1;
-    return { kind: tok.kind === 'str' ? 'string' : 'color', value: tok.text, span: ZERO_SPAN };
+    return { kind: tok.kind, value: tok.value, span: tok.span };
   }
-  if (tok.kind !== 'ident') return null;
+  if (tok.kind !== 'identifier') return null;
   state.idx += 1;
-  if (state.take('(')) return parseCall(state, tok.text);
-  if (tok.text === 'true' || tok.text === 'false') {
-    return { kind: 'boolean', value: tok.text === 'true', span: ZERO_SPAN };
+  if (state.take('(')) return parseCall(state, tok.value, tok.span);
+  if (tok.value === 'true' || tok.value === 'false') {
+    return { kind: 'boolean', value: tok.value === 'true', span: tok.span };
   }
-  const segments = [tok.text];
+  const segments = [tok.value];
   while (state.take('.')) {
     const seg = state.peek();
-    if (seg.kind !== 'ident') return null;
+    if (seg.kind !== 'identifier') return null;
     state.idx += 1;
-    segments.push(seg.text);
+    segments.push(seg.value);
   }
-  return { kind: 'path', segments, value: segments.join('.'), span: ZERO_SPAN };
+  return { kind: 'path', segments, value: segments.join('.'), span: tok.span };
 };
 
 const parsePostfix = (state) => {
   let expr = parseAtom(state);
   while (expr && state.take('.')) {
     const mem = state.peek();
-    if (mem.kind !== 'ident') return null;
+    if (mem.kind !== 'identifier') return null;
     state.idx += 1;
-    expr = { kind: 'member', object: expr, member: mem.text, span: ZERO_SPAN };
+    expr = { kind: 'member', object: expr, member: mem.value, span: mem.span };
   }
   return expr;
 };
 
 const parseUnary = (state) => {
   const tok = state.peek();
-  if (tok.kind === 'op' && (tok.text === '+' || tok.text === '-')) {
+  if (tok.kind === 'symbol' && (tok.value === '+' || tok.value === '-')) {
     state.idx += 1;
     const operand = parseUnary(state);
-    return operand ? { kind: 'unary', operator: tok.text, operand, span: ZERO_SPAN } : null;
+    return operand ? { kind: 'unary', operator: tok.value, operand, span: tok.span } : null;
   }
   return parsePostfix(state);
 };
@@ -191,27 +103,28 @@ const parseBinary = (state, minPrec) => {
   if (!left) return null;
   while (true) {
     const tok = state.peek();
-    const prec = tok.kind === 'op' ? PRECEDENCE[tok.text] : undefined;
+    const prec = tok.kind === 'symbol' ? PRECEDENCE[tok.value] : undefined;
     if (prec === undefined || prec < minPrec) break;
     state.idx += 1;
     const right = parseBinary(state, prec + 1);
     if (!right) return null;
-    left = { kind: 'binary', operator: tok.text, left, right, span: ZERO_SPAN };
+    left = { kind: 'binary', operator: tok.value, left, right, span: tok.span };
   }
   return left;
 };
 
-/** Parses a raw Ashfox design/check expression string into an exact BigInt AST. */
-const parseDesignExpr = (src) => {
-  const tokens = tokenizeDesignExpr(src);
-  if (!tokens) return null;
+const numberParts = ({ value }) => {
+  const rawUnit = /[a-zA-Z%]+$/.exec(value)?.[0] ?? '';
+  return { text: value.slice(0, value.length - rawUnit.length), rawUnit };
+};
+
+const parseDesignExpr = (tokens) => {
   const state = {
-    tokens,
     idx: 0,
-    peek: () => tokens[state.idx] ?? { kind: 'eof', text: '' },
+    peek: () => tokens[state.idx] ?? { kind: 'eof', value: '' },
     take: (text) => {
       const cur = state.peek();
-      if (cur.kind !== 'op' || cur.text !== text) return false;
+      if (cur.kind !== 'symbol' || cur.value !== text) return false;
       state.idx += 1;
       return true;
     },
@@ -222,4 +135,5 @@ const parseDesignExpr = (src) => {
 
 module.exports = {
   parseDesignExpr,
+  numberParts,
 };

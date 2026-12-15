@@ -15,7 +15,7 @@ import type { SourceSpan } from '../source/contract';
 import { parseFailureError } from '../source/failure';
 import { failDecl } from './declTokens';
 import { lowerCameraFromBlock } from './cameraDecl';
-import { choices, RETIRED_SYNTAX } from '@ashfox/internal-contracts';
+import { choices } from '@ashfox/internal-contracts';
 import { validateModelBuildPreview } from './buildPreview';
 import {
   isWorldTimeStage,
@@ -194,21 +194,23 @@ export class ModelPreview implements RawDeclaredPreview {
   }
 }
 const KNOWN_PREVIEW_KEYS = new Set([...Object.keys(previewFields), 'at', 'target']);
-export const assertPreviewKey = (key: string, file: string, span?: SourceSpan): void => {
-  if (key === 'fov')
-    failDecl(file, 'preview fov is removed; use ' + RETIRED_SYNTAX.fov, span, {
-      actual: key,
-      suggestions: [RETIRED_SYNTAX.fov],
-    });
+const checkPreviewField = (key: string, file: string, span?: SourceSpan) => {
+  if (!KNOWN_PREVIEW_KEYS.has(key)) {
+    failDecl(
+      file,
+      `Unknown preview field "${key}"`,
+      span,
+      choices(key, KNOWN_PREVIEW_KEYS, 'preview'),
+    );
+  }
 };
-
 const assertNewPreviewField = (
   properties: Readonly<Record<string, unknown>>,
   key: string,
   file: string,
   span: SourceSpan,
 ): void => {
-  assertPreviewKey(key, file, span);
+  checkPreviewField(key, file, span);
   if (Object.hasOwn(properties, key)) failDecl(file, `Duplicate preview field "${key}"`, span);
 };
 
@@ -308,15 +310,7 @@ const validatePreviewField = (
   file: string,
   span?: SourceSpan,
 ): unknown => {
-  assertPreviewKey(key, file, span);
-  if (!KNOWN_PREVIEW_KEYS.has(key)) {
-    failDecl(
-      file,
-      `Unknown preview field "${key}"`,
-      span,
-      choices(key, KNOWN_PREVIEW_KEYS, 'preview'),
-    );
-  }
+  checkPreviewField(key, file, span);
   if (key === 'cutaway' && kind !== 'structure')
     failDecl(file, 'cutaway requires structure asset', span);
   if (key === 'stage') return validateStageValue(kind, val, file, span);

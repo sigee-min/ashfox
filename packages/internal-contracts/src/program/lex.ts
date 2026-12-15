@@ -1,4 +1,5 @@
 import {
+  type ProgramToken,
   declFailure,
   rootDiagnostics,
   ASHFOX_UNIT_SUFFIXES,
@@ -9,13 +10,7 @@ import {
 import { suggestUnit } from './units';
 import type { SourceDiagnostic, SourceSpan } from './contract';
 
-type ProgramTokenKind = 'identifier' | 'number' | 'string' | 'color' | 'symbol' | 'eof';
-
-export interface ProgramToken {
-  readonly kind: ProgramTokenKind;
-  readonly value: string;
-  readonly span: SourceSpan;
-}
+export type { ProgramToken } from '@ashfox/internal-contracts';
 
 const isIdentStartCode = (code: number): boolean =>
   (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95;
@@ -61,7 +56,7 @@ const issue = (code: string, message: string, span: SourceSpan, hint?: string): 
   Object.freeze({ ...declFailure(code, message, span), ...(hint !== undefined ? { hint } : {}) });
 
 const token = (
-  kind: ProgramTokenKind,
+  kind: ProgramToken['kind'],
   value: string,
   span: SpanFactory,
   start: number,
@@ -93,7 +88,7 @@ const report = (
   state.diagnostics.push(issue(code, message, state.span(start, end), hint));
 };
 
-const add = (state: LexState, kind: ProgramTokenKind, value: string, start: number): void => {
+const add = (state: LexState, kind: ProgramToken['kind'], value: string, start: number): void => {
   state.tokens.push(token(kind, value, state.span, start, state.index));
 };
 
@@ -228,6 +223,13 @@ const scanNumber: Scanner = (state, current) => {
   ) {
     state.index += 1;
     skipCodes(state, isDigitCode);
+  }
+  if (at(state) === 'e' || at(state) === 'E') {
+    const digits = state.index + (['+', '-'].includes(at(state, 1)) ? 2 : 1);
+    if (isDigitCode(state.source.charCodeAt(digits))) {
+      state.index = digits;
+      skipCodes(state, isDigitCode);
+    }
   }
   const unitStart = state.index;
   skipCodes(state, isAlphaOrPercentCode);
@@ -381,4 +383,19 @@ export const scanProgram = (
     tokens: Object.freeze(state.tokens),
     diagnostics: Object.freeze(rootDiagnostics(state.diagnostics)),
   });
+};
+
+/** Resume at the next sibling. Delimiters inside strings or nested blocks do not end it. */
+export const afterStatement = (tokens: readonly ProgramToken[], start: number): number => {
+  let depth = 0;
+  for (let i = start; i < tokens.length; i++) {
+    const token = tokens[i]!;
+    if (token.kind === 'eof') return i;
+    if (token.kind !== 'symbol') continue;
+    if (token.value === '{') depth++;
+    if (token.value === '}') depth--;
+    if (depth < 0) return i;
+    if (!depth && (token.value === ';' || token.value === '}')) return i + 1;
+  }
+  return tokens.length;
 };

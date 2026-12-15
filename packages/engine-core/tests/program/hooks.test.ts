@@ -246,7 +246,7 @@ assert.equal(parsedHost.unit.schemas[0]?.exported, false);
 
 const legacyHeader = parseHooksSource(`ashfox${'-model'} 1\nmodule legacy {}`, 'legacy.ashfox');
 assert.equal(legacyHeader.ok, false);
-assert.equal(legacyHeader.diagnostics[0]?.code, 'hooks.legacy-header-forbidden');
+assert.equal(legacyHeader.diagnostics[0]?.code, 'hooks.syntax');
 
 // Standard library schemas.
 assert.equal(STD_SCHEMAS.length, 12);

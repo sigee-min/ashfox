@@ -134,7 +134,7 @@ const testCameraValidation = (): void => {
   );
   assert.throws(
     () => parseWorldSource(world('preview bad { fov = 64; }'), 'legacy.ashfox'),
-    /camera \{ fov =/,
+    /Unknown preview field "fov"/,
   );
   assert.throws(
     () => parseWorldSource(world('camera { bogus = 1; }'), 'bad.ashfox'),
@@ -155,7 +155,7 @@ const testCameraValidation = (): void => {
         new Set(),
         'legacy.ashfox',
       ),
-    /camera \{ fov =/,
+    /Unknown preview field "fov"/,
   );
   const record = resolver.resolve('model', -2, { ev_compensation: 0.5 });
   assert.throws(() => readResolvedCamera({ ...record, invalid: 1 }), /unknown field/);

@@ -1,4 +1,4 @@
-import { afterStatement } from '../project/program/syntax/lex';
+import { afterStatement } from '@ashfox/internal-contracts/program';
 import { declFailure, type DiagnosticDetails } from '@ashfox/internal-contracts';
 import type { Vec2, Vec3 } from '../model/identity';
 import { docsHint } from '../project/source/suggest';

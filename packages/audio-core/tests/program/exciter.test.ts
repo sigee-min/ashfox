@@ -85,7 +85,7 @@ assert.throws(
       ),
       'exciter_scalar.ashfox',
     ),
-  /legacy-syntax/,
+  /expected \{/,
 );
 
 process.stdout.write('exciter: 4x oversampled presence/air exciter and vocal bite passed\n');

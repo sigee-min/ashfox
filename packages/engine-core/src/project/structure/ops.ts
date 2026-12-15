@@ -1,7 +1,7 @@
+import { HOOK_PASS_KINDS } from '@ashfox/internal-contracts/program';
 import { blockSchema, type DeclSchema } from '@ashfox/internal-contracts';
 import { openExpressions, enumField } from '../program/syntax/domainFields';
 import type { AshfoxBlock, AshfoxNamedBlock, AshfoxStatement } from '../program/syntax/blockAst';
-import { HOOK_PASS_KINDS } from '../program/syntax/blockLowering';
 import {
   isSocketSchema,
   ROOM_MATERIALS,

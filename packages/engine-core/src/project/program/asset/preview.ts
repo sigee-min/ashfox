@@ -2,7 +2,6 @@ import type { DeclarationExpression, readDeclaration } from '@ashfox/internal-co
 import {
   modelPreviewSchema,
   ModelPreview,
-  assertPreviewKey,
   type RawDeclaredPreview,
 } from '../../directory/previewDecl';
 import { isDeclSymbol, expectTok, failDecl } from '../../directory/declTokens';
@@ -71,7 +70,6 @@ const maxFields = Object.keys(modelPreviewSchema.fields).length;
 
 const readEntry = (tokens: readonly ProgramToken[], index: number, file: string) => {
   const key = tokens[index]!;
-  assertPreviewKey(key.value, file, key.span);
   let i = expectTok(tokens, index + 1, '=', file);
   if (isDeclSymbol(tokens[i], '(')) {
     const width = tokens[i + 1]!,

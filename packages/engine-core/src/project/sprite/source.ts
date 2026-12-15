@@ -1,3 +1,4 @@
+import { HOOK_PASS_KINDS } from '@ashfox/internal-contracts/program';
 import { SourceFailureError } from '../source/failure';
 import { spriteSchemas } from './schema';
 import type { SourceImport } from '../program/syntax/blockAst';
@@ -14,7 +15,6 @@ import type {
   AshfoxUnit,
 } from '../program/syntax/blockAst';
 import {
-  HOOK_PASS_KINDS,
   addUniqueImport,
   assertSimpleAssign,
   createDomainFail,

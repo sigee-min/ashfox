@@ -1,5 +1,10 @@
 import { SourceFailureError } from '../source/failure';
-import { rootDiagnostics, readDeclaration, type DeclSchema } from '@ashfox/internal-contracts';
+import {
+  declFailure,
+  rootDiagnostics,
+  readDeclaration,
+  type DeclSchema,
+} from '@ashfox/internal-contracts';
 import { declarationSchemas } from '../program/syntax/schemas';
 import type { VfxDissolveMode, VfxTextureKind } from '../../vfx/contract';
 import type {
@@ -17,15 +22,48 @@ type VfxKind = keyof typeof schemas;
 export const recipeFields = schemas.root.fields;
 const scope = { schemas, imports: new Set<string>() };
 
+const isTimeLiteral = (expr: AshfoxExpr) =>
+  expr.kind === 'number' && (expr.unit === 'second' || expr.unit === 'millisecond');
+
 export const readVfxAssignments = (
   statements: readonly AshfoxAssignStmt[],
   file: string,
   schema: DeclSchema = schemas.root,
 ): Map<string, AshfoxExpr> => {
-  const entries = statements.map(({ path: key, value, span }) => ({ key, value, span }));
-  if (!entries.length) return new Map();
-  const result = readDeclaration(schema, { entries, span: entries[0]!.span }, scope);
-  const error = result.diagnostics[0];
+  if (!statements.length) return new Map();
+  const issues: ReturnType<typeof declFailure>[] = [];
+  const entries = [];
+  for (const { path: key, value, span } of statements) {
+    if (
+      key !== 'at' ||
+      value.kind !== 'range' ||
+      !Object.hasOwn(schema.fields, 'time') ||
+      !isTimeLiteral(value.min) ||
+      !isTimeLiteral(value.max)
+    ) {
+      entries.push({ key, value, span });
+      continue;
+    }
+    const { start } = span;
+    const end = {
+      ...start,
+      offset: start.offset + key.length,
+      column: start.column + key.length,
+    };
+    const keySpan = { start, end };
+    issues.push(
+      declFailure('vfx.syntax', 'Use time for a time range.', keySpan, {
+        actual: key,
+        expected: { type: 'time range field', fields: ['time'] },
+        fix: { span: keySpan, replacement: 'time' },
+      }),
+    );
+  }
+  const result = readDeclaration(schema, { entries, span: statements[0]!.span }, scope);
+  const diagnostics = issues.length
+    ? [...issues, ...result.diagnostics].sort((a, b) => a.span.start.offset - b.span.start.offset)
+    : result.diagnostics;
+  const error = diagnostics[0];
   if (error)
     return failVfx(
       file,
@@ -33,7 +71,10 @@ export const readVfxAssignments = (
       error.expected?.type === 'unique field' ? 'unique key' : 'known ' + schema.id + ' key',
       error.actual ?? '',
       error.expected?.fields,
-      rootDiagnostics(result.diagnostics).map((d) => ({ ...d, docs: 'ashfox docs vfx' })),
+      rootDiagnostics(diagnostics).map((d) => ({
+        ...d,
+        docs: 'ashfox docs vfx',
+      })),
     );
   return new Map(Object.entries(result.value!) as [string, AshfoxExpr][]);
 };

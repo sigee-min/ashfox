@@ -270,6 +270,8 @@ const readWorldEntry = (
   if (!file) throw new Error(`Missing world entry file: ${entryPath}`);
   const parsed = readUnit(cache?.worldUnits, parseWorldSource, file.source, entryPath);
   const readSource = (path: string): string | undefined => filesByPath.get(path)?.source;
+  // Resolve look imports before generic layout inspection so errors retain world context.
+  const { look, paths: lookPaths } = resolveLook(parsed.look, entryPath, readSource);
   const roots = worldSourceImports(parsed).flatMap(
     ({ path }) => resolveWorkspaceImport(packages, entryPath, path, false) ?? [],
   );
@@ -282,7 +284,6 @@ const readWorldEntry = (
   const { ambient } = resolveWorldAmbient(entryPath, readSource, scope);
   const { growth } = ambient;
   const unit = classifyWorldAssets(parsed, entryPath, readSource, scope, growth);
-  const { look, paths: lookPaths } = resolveLook(unit.look, entryPath, readSource);
   const viewContext = {
     look,
     file: entryPath,

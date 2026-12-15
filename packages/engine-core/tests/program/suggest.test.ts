@@ -1,7 +1,6 @@
 import { inspectNativeSource } from '../../src/project/directory/source';
 import { sourceFailures, type SourceFailure } from '../../src/project/source/failure';
 import { declarationSchemas } from '../../src/project/program/syntax/schemas';
-import { RETIRED_SYNTAX } from '@ashfox/internal-contracts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -277,6 +276,21 @@ assert.equal(docsHint('model'), "Hint: run 'ashfox docs model'");
     '../../../../docs/showcase/assets/models/tideline_heron.ashfox',
   );
   const baseHeron = fs.readFileSync(heronPath, 'utf8');
+  const misplaced = baseHeron.replace(
+    'expression_slot gaze {',
+    'expression_slot gaze { position = (1u,2u,3u);',
+  );
+  const slot = compileDirectoryWorkspace(
+    singleEntryConfig('tideline_heron', 'models', 'tideline_heron.ashfox'),
+    [{ path: 'assets/models/tideline_heron.ashfox', source: misplaced }],
+    stdLibs,
+  );
+  assert.ok(
+    !slot.ok &&
+      slot.diagnostics.some(
+        (d) => d.code === 'asset.surface-chart-binding' && d.message.includes('position'),
+      ),
+  );
   const pbrBad = baseHeron.replace('density = 2;', 'density = 2;\n      roughness = 2;');
   const pbrRes = compileDirectoryWorkspace(
     singleEntryConfig('tideline_heron', 'models', 'tideline_heron.ashfox'),
@@ -441,11 +455,19 @@ process.stdout.write('suggest: fuzzy suggestions, case traps, and domain hints p
   );
   for (const d of failed.diagnostics)
     assert.deepEqual(d.expected?.fields, Object.keys(declarationSchemas.vfx.root.fields));
-  for (const [old, replacement] of Object.entries(RETIRED_SYNTAX.sound)) {
+  for (const old of [
+    'voices',
+    'sequences',
+    'sequence',
+    'output',
+    'timeline',
+    'oneshot',
+    'sampleRate',
+  ]) {
     const [issue] = broken(unit('sound', old + ' = 1;'));
-    assert.equal(issue?.code, 'sound.legacy-syntax');
-    assert.deepEqual(issue.suggestions, [replacement]);
-    assert.equal(issue.fix, undefined);
+    assert.equal(issue?.code, 'sound.syntax');
+    assert.equal(issue.actual, old);
+    if (old === 'sampleRate') assert.deepEqual(issue.suggestions, ['sample_rate']);
   }
   for (const body of ['forwad = invalid;', 'forwad = north; forwar = east;']) {
     const errors = broken(unit('model', 'settings { ' + body + ' }'));

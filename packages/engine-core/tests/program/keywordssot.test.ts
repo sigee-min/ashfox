@@ -1,3 +1,4 @@
+import { HOOK_PASS_KINDS } from '@ashfox/internal-contracts/program';
 import assert from 'node:assert/strict';
 import {
   ASHFOX_LANGUAGE_KEYWORDS,
@@ -11,7 +12,6 @@ import {
 } from '@ashfox/internal-contracts';
 import { ALLOWED_NUMBER_UNITS, lexProgramSource } from '../../src/project/program/syntax/lex';
 import { ASHFOX_TOP_KINDS as AST_TOP_KINDS } from '../../src/project/program/syntax/blockAst';
-import { HOOK_PASS_KINDS } from '../../src/project/program/syntax/blockLowering';
 import { PROJECT_SOURCE_MAX_CODE_UNITS } from '../../src/project/limits';
 import { sourceSpan } from '../../src/project/source/lexer';
 import { ASHFOX_UNITS } from '../../src/project/source/suggest';
@@ -234,7 +234,7 @@ const exactChecks = [
 ];
 const emptyDesigns = new Map();
 for (const exprText of exactChecks) {
-  const ast = parseDesignExpr(exprText);
+  const ast = parseDesignExpr(lexProgramSource(exprText).tokens);
   assert.ok(ast, `Failed to parse: ${exprText}`);
   const val = evalDesignExpr(ast, 'D', emptyDesigns, new Map(), new Set());
   assert.deepEqual(val, { kind: 'bool', value: true }, `Expected true for ${exprText}`);

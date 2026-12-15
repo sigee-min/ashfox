@@ -69,35 +69,6 @@ const verifySoundSample = (run, soundsDir, { name, path: sourcePath }) => {
       sha256: sha256(wav),
     };
   });
-  const legacyJson = `ashfox-model 1
-sound legacy_json {
-  profile = "ui";
-  duration = 0.5;
-  sampleRate = 48000;
-  seed = 1;
-  voices = [];
-  sequences = [];
-  variants = [{ id = "base"; seed = 1; }];
-  playback = { kind = "oneshot"; };
-  output = { gainDb = 0; peakDb = -2; };
-}`;
-  fs.writeFileSync(input, legacyJson);
-  assert.throws(() => run(['check', input, '--json']), /Command failed/);
-  const legacyResonator = `ashfox 1
-sound legacy_resonator {
-  profile = ui;
-  duration = 0.5s;
-  seed = 1;
-  voice body : resonator {
-    gain { env = ad; attack = 5ms; }
-  }
-  seq hit {
-    step a { voice = body; at = 0ms; duration = 0.4s; }
-  }
-  master { peak = -2db; }
-}`;
-  fs.writeFileSync(input, legacyResonator);
-  assert.throws(() => run(['check', input, '--json']), /Command failed/);
   return sampleResults;
 };
 
@@ -129,9 +100,7 @@ const verifySoundCli = (cli, write = false) => {
         readJson(goldenPath),
         'Installed CLI must reproduce reviewed sound bytes and playback metadata',
       );
-    console.log(
-      'Release sound contract: five features, exact PCM corpus and old grammar rejection pass',
-    );
+    console.log('Release sound contract: five features and exact PCM corpus pass');
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }

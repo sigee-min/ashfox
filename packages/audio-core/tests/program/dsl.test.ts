@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+  SoundSyntaxError,
   compileSoundSource,
   parseSoundSource,
   parseSoundUnit,
@@ -103,7 +104,11 @@ for (const legacy of [
   `ashfox 1 sound old_eq { profile = ui; duration = 0.3s; seed = 1; voice v : noise { color = white; eq { low { hz = 120hz; db = 2db; } } gain = 0.5; } seq t { step a { voice = v; at = 0s; duration = 0.2s; } } master { peak = -2db; } }`,
   `ashfox 1 sound old_cut { profile = ui; duration = 0.3s; seed = 1; voice v : noise { color = white; cutoff = 1200hz; q = 1.0; gain = 0.5; } seq t { step a { voice = v; at = 0s; duration = 0.2s; } } master { peak = -2db; } }`,
 ]) {
-  assert.throws(() => parseSoundSource(legacy, 'legacy.ashfox'), /legacy-syntax|legacy-source/);
+  assert.throws(
+    () => parseSoundSource(legacy, 'legacy.ashfox'),
+    (error: unknown) =>
+      error instanceof SoundSyntaxError && error.diagnostics[0]?.code === 'sound.syntax',
+  );
 }
 for (const alias of ['modal_plate', 'aero_whoosh', 'impulse_burst']) {
   assert.throws(

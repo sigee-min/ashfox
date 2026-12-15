@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { RETIRED_SYNTAX } from '@ashfox/internal-contracts';
+import { parseAssetSource } from '../../src/project/program/asset/parse';
+import { parseSpriteSource } from '../../src/project/sprite/source';
 import { declarationSchemas } from '../../src/project/program/syntax/schemas';
 import { modelPreviewSchema } from '../../src/project/directory/previewDecl';
 import { SHAPE_KEYS_BY_KIND } from '../../src/textures/shape/source';
@@ -37,44 +38,23 @@ assert.throws(() => check('collision', ['at', 'origin']));
 assert.throws(() => check('collision', ['height', 'width']));
 assert.throws(() => check('case', ['someKey']));
 
-const cases: [string, string, string, string[]][] = [
-  ['line a', 'x1 = a; y1 = b;', 'from = (a, b);', ['x1', 'y1']],
-  ['blade a', 'x2 = a; y2 = b;', 'to = (a, b);', ['x2', 'y2']],
-  ['bay_window', 'width = 3b; height = 2b;', 'size = (3b, 2b);', ['width', 'height']],
-  ['cube a', 'origin = p;', 'at = p;', ['origin']],
-  ['locator a', 'position = p;', 'at = p;', ['position']],
-  ['ellipse a', 'cx = 1px; cy = 2px;', 'at = (1px, 2px);', ['cx', 'cy']],
-  ['rect a', 'y = 2px; x = 1px;', 'at = (1px, 2px);', ['x', 'y']],
-  ['locator a', 'x = a; y = b; z = c;', 'at = (a, b, c);', ['z']],
-  ['rect a', 'width = 1px; height = 2px;', 'size = (1px, 2px);', ['width', 'height']],
-  ['alcove a', 'width = a; height = b; depth = c;', 'size = (a, b, c);', ['depth']],
-  ['frame', 'origin = p;', 'at = p;', ['origin']],
-  ['place chair', 'rotation_deg = 90;', 'rotate = 90;', ['rotation_deg']],
-  ['cube a', 'rotation = r;', 'rotate = r;', ['rotation']],
-  ['rect a', 'angle = 45deg;', 'rotate = 45deg;', ['angle']],
-  ['canopy', 'center = p;', 'at = p;', ['center']],
-  ['element a : beam', 'start = a;', 'from = a;', ['start']],
-  ['element a : beam', 'end = b;', 'to = b;', ['end']],
-  ['design a : flora', 'width = 2m;', 'card_width = 2m;', ['flora.width']],
-  ['design a : texture_layer', 'depth = 0.2;', 'joint_depth = 0.2;', ['texture_layer.depth']],
-];
-for (const axis of ['x', 'y', 'z'])
-  cases.push(['frame', axis + ' = p;', axis + '_axis = p;', ['frame.' + axis]]);
-for (const kind of ['element', 'emitter'])
-  cases.push([kind + ' a', 'at = 0s..1s;', 'time = 0s..1s;', [kind + '.at']]);
-for (const kind of ['cube', 'taper', 'wedge', 'cylinder', 'expression_slot'])
-  cases.push([kind + ' a', 'position = p;', 'offset = p;', [kind + '.position']]);
-const covered = new Set<string>();
-for (const [owner, old, next, keys] of cases) {
-  const source = 'ashfox 1 module test { ' + owner + ' { ' + old + ' } }';
-  const [issue] = lexProgramSource(source).diagnostics;
-  assert.equal(issue?.code, 'program.retired-syntax', source);
-  const fix = issue?.fix;
-  assert.ok(fix, source);
-  const fixed =
-    source.slice(0, fix.span.start.offset) + fix.replacement + source.slice(fix.span.end.offset);
-  assert.equal(fixed, source.replace(old, next));
-  assert.deepEqual(lexProgramSource(fixed).diagnostics, []);
-  for (const key of keys) covered.add(key);
+const model = (body: string) => 'ashfox 1 model test { component A { geometry { ' + body + ' } } }';
+for (const shape of ['cube', 'taper', 'wedge', 'cylinder']) {
+  for (const key of ['position', 'rotation', 'origin', 'rotation_deg', 'angle', 'x', 'y', 'z']) {
+    const source = model(shape + ' a { ' + key + ' = (1u,2u,3u); }');
+    assert.deepEqual(lexProgramSource(source).diagnostics, []);
+    const [issue] = parseAssetSource(source).diagnostics;
+    assert.equal(issue?.code, 'asset.invalid-geometry-property', source);
+    assert.equal(issue.span.start.offset, source.indexOf(key + ' ='));
+  }
 }
-assert.deepEqual(covered, new Set(Object.keys(RETIRED_SYNTAX.placement)));
+const valid = model('/* rig contract A { origin = p; } */ cube origin { offset = (1u,2u,3u); }');
+assert.deepEqual(parseAssetSource(valid).diagnostics, []);
+const tile = (body: string) =>
+  parseSpriteSource(
+    'ashfox 1 module test { export resource brick : tile { ' + body + ' } }',
+    'tile.ashfox',
+  );
+assert.throws(() => tile('palette { red = #ff0000; }'), /palette/);
+assert.throws(() => tile('width = 64px; height = 64px;'), /width/);
+assert.equal(tile('canvas = (64px,64px);').tiles?.length, 1);

@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { parseSoundUnit } from '@ashfox/audio-core';
-import { RETIRED_SYNTAX } from '@ashfox/internal-contracts';
 import { expandStaticForTokens, scanProgram } from '@ashfox/internal-contracts/program';
 import { parseAssetSource } from '../../src/project/program/asset/parse';
 import { lexProgramSource } from '../../src/project/program/syntax/lex';
@@ -107,16 +106,11 @@ const retired: Record<string, string> = {
   palette: 'export palette P {',
   stamp: 'stamp S {',
 };
-assert.deepEqual(Object.keys(retired).sort(), Object.keys(RETIRED_SYNTAX.declaration).sort());
 for (const [key, header] of Object.entries(retired)) {
   const text =
     'ashfox 1 ' + (key === 'building as' ? 'world' : 'model') + ' test { ' + header + ' } }';
-  const [issue] = lexProgramSource(text).diagnostics;
-  assert.equal(issue?.actual, key, text);
-  const fix = issue?.fix;
-  assert.ok(fix);
-  const fixed =
-    text.slice(0, fix.span.start.offset) + fix.replacement + text.slice(fix.span.end.offset);
-  assert.deepEqual(lexProgramSource(fixed).diagnostics, [], fixed);
+  assert.deepEqual(lexProgramSource(text).diagnostics, [], text);
+  if (key === 'building as') assert.throws(() => parseWorldSource(text));
+  else assert.ok(parseAssetSource(text).diagnostics.length, text);
 }
 assert.ok(parseAshfoxProgram('ashfox 1 sprite test { layer x y {} }').diagnostics.length);
