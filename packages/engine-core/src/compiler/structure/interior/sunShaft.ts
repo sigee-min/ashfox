@@ -61,28 +61,31 @@ const buildShaftSliceQuad = (
     cz + inward[2] * 0.35,
   ];
   const floorY = room.bounds_from[1] + 1.02;
-  const distToFloor =
-    rayDir[1] < -0.05 ? (floorY - originCenter[1]) / rayDir[1] : cfg.shaft_length_b;
-  const endCenter = addScaled3(
-    originCenter,
-    rayDir,
-    Math.max(1.2, Math.min(cfg.shaft_length_b, distToFloor)),
-  );
-  const axis: Vec3 =
-    sliceIdx === 0 ? tangent : normalize([tangent[0] * 0.65, 0.72, tangent[2] * 0.65]);
+  const downward = rayDir[1] < 0;
+  const patchDistance = downward ? (floorY - originCenter[1]) / rayDir[1] : cfg.shaft_length_b;
+  const floorPatch: Vec3 = [
+    originCenter[0] + rayDir[0] * patchDistance,
+    floorY,
+    originCenter[2] + rayDir[2] * patchDistance,
+  ];
+  const endCenter =
+    downward && patchDistance <= cfg.shaft_length_b
+      ? floorPatch
+      : addScaled3(originCenter, rayDir, cfg.shaft_length_b);
+  // Keep both slices parallel to the floor across their width, including the raised slice.
   const spread = halfW * 1.28;
   return {
     id: `${room.room_id}_shaft_${op.id}_${sliceIdx}`,
     opening_id: op.id,
     corners: [
-      addScaled3(originCenter, axis, -halfW),
-      addScaled3(originCenter, axis, halfW),
-      addScaled3(endCenter, axis, spread),
-      addScaled3(endCenter, axis, -spread),
+      addScaled3(originCenter, tangent, -halfW),
+      addScaled3(originCenter, tangent, halfW),
+      addScaled3(endCenter, tangent, spread),
+      addScaled3(endCenter, tangent, -spread),
     ],
     alpha_top: clamp01(cfg.intensity * (sliceIdx === 0 ? 0.55 : 0.38)),
     alpha_bottom: 0.02,
-    floor_patch_center: [endCenter[0], floorY, endCenter[2]],
+    floor_patch_center: floorPatch,
   };
 };
 
