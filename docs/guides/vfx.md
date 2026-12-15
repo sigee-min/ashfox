@@ -55,7 +55,7 @@ npx --no-install ashfox render ember_arc.ashfox --view flipbook --output flame-s
 npx --no-install ashfox build ember_arc.ashfox --json
 ```
 
-For `loop = loop`, the audit compares each element’s scale times alpha at the start and end of the clip. An element outside its `at` window contributes zero. A flash entirely inside the clip can therefore fade from full opacity to zero without causing a loop mismatch.
+For `loop = loop`, the audit compares each element’s scale times alpha at the start and end of the clip. An element outside its `time` window contributes zero. A flash entirely inside the clip can therefore fade from full opacity to zero without causing a loop mismatch.
 
 ## Craft, blend, and runtime budgets
 

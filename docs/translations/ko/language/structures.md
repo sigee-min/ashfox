@@ -36,19 +36,7 @@
 
 나무 카탈로그를 만들려면 수종마다 구조물 하나를 `assets/structures/<structureRef>.ashfox`에 작성합니다(예: `mature`, `spreading`, `grand_oak` 디자인을 가진 `trees/english_oak`). 엔진의 `TreeSpeciesMeta` 레지스트리는 `TREE_SCALE_TIERS` 등급 안에서 각 수종의 디자인 이름과 크기 범위를 관리합니다. 가로수 등급(도시 가로수)은 줄기 단면 1m², 높이 6.2~7.5m, 수관 폭 3~4m, 최소 통과 높이 2.4m입니다. 마당 등급(과수원 나무와 벚나무·단풍나무)은 줄기 단면 1m², 높이 5~8m, 수관 폭 최대 6m, 최소 통과 높이 2.2m입니다. 숲 등급의 수종은 기존의 더 큰 개별 크기 범위를 유지합니다. 디자인은 params만 덮어쓰므로, 수관을 없애는 디자인(예: 잎이 있는 디자인을 가진 수종의 맨 고사목)은 수관을 묻힌 뿌리 목 안의 한 복셀 크기로 접고 뒤따르는 줄기 `limb`가 덮어쓰게 해서 잎 없는 나무로 유지합니다. `blossom_maple`, `savanna_cypress`, `urban_street_tree`처럼 디자인에 따라 수피와 잎 형태가 바뀌는 나무는 각 형태의 연산을 `repeat`으로 묶고 디자인에서 `count`를 정합니다. `count`가 `1`이면 선택한 형태의 연산을 한 번 실행합니다. `0`이면 그 형태의 연산을 모두 건너뛰므로 내보낸 `.nbt`에 해당 형태의 블록이 기록되지 않습니다. 가로수와 마당 나무는 지면 위에 뿌리 돌출부나 버팀뿌리를 두지 않습니다. 가로수 뿌리는 1.4m 그레이트 구덩이 안에 묻습니다.
 
-```text
-structure oak_sapling {
-  import "std/structure/tree/anatomy" as anatomy;
-  import "std/structure/tree/palette" as tree;
-  traits { tags = [tree]; } origin_y = -2; density = 1; seed = 4127; size = (15b, 15b, 15b);
-  params { trunk_h = 7; crown_r = 4; crown_y = trunk_h + 1; }
-  export design young { trunk_h: int = 5; crown_r: int = 3; }
-  palette { bark = tree.Oak.bark; leaves = tree.Oak.leaves; }
-  limb { from = (7b, -2b, 7b); to = (7b, trunk_h, 7b); radius = 1; end_radius = 0; block = bark; }
-  place anatomy.RootFlare { at = (7b, -2b, 7b); rotate = 0; }
-  canopy { at = (7b, crown_y, 7b); radii = (crown_r, 3, crown_r); block = leaves; density = 85; hollow = 40; }
-}
-```
+{{source-code:0}}
 
 ### 월드 소품과 토목 키트
 
@@ -60,7 +48,7 @@ structure oak_sapling {
 
 `palette { … }` 안에서 블록 참조, 가중치 기반 `mix(...)` 팔레트, 커스텀 `.ashfox` 소품을 선언합니다.
 
-{{source-code:0}}
+{{source-code:1}}
 
 - 블록의 팔레트 키나 가져온 레코드 이름을 사용합니다. 예를 들어 `import "std/structure/block/shapes" as shapes;`를 선언하면 `shapes.block_oak_stairs(facing = east)`를 쓸 수 있습니다. 블록 형태에 맞는 속성만 허용하며, 따옴표로 묶은 블록 ID는 오류와 함께 수정안을 표시합니다. 솔버가 모서리 계단(`inner_left|inner_right|outer_left|outer_right`)과 울타리·담장·유리판 연결(`north|east|south|west`)을 자동 계산하며 `std.entry`, `std.road`, `std.wall_join` `anchor` 커넥터를 `.nbt` `minecraft:jigsaw` 블록 엔티티로 기록합니다.
 - 각 속성 키는 블록 상태마다 한 번만 쓸 수 있습니다. 믹스 항목과 에셋 폴백에도 같은 규칙이 적용됩니다.
@@ -108,7 +96,7 @@ structure oak_sapling {
 
 `room` 블록 내부에 `interior { … }`를 중첩하면 계단/반블록 편법 없이 `1/16` 서브복셀 정밀도의 장르별 실내가 컴파일됩니다.
 
-{{source-code:1}}
+{{source-code:2}}
 
 - `dna { arch = …; [furn = …;] [mood = …;] [organic = 0..1;] }`: 폐쇄형 건축 스타일 DNA(`rustic`, `japanese`, `modern`, `scifi`, `gothic`, `desert`, `industrial`, `nordic`)와 조명 분위기(`warm_hearth`, `zen_daylight`, `minimal_bright`, `cyber_neon`, `arcane_dusk`, `sunbaked_ochre`)를 지정합니다.
 - `architecture`: 5겹 실내 쉘(`floor_pattern`, `baseboard`, `wainscot`, `molding`, `ceiling`)을 제어하며 `open_truss`, `slatted`, `coffered`, `vault`, `led_strip`, `neon_channel`을 지원합니다. 선택적 `ceiling_finish = full | exposed`(기본값 `full`)는 천장 마감 형상이 구조 천장 높이 아래로 돌출할지 제어합니다. `exposed`는 천장 트림(스킨·슬랫·둘레 플레이트·코퍼 리브·코브)을 생략하고 `open_truss` 부재를 천장 높이에서 시작해 아래로 내려오지 않게 합니다.
@@ -121,14 +109,10 @@ structure oak_sapling {
 
 ## 완전한 표준 예제
 
-{{source-code:2}}
+{{source-code:3}}
 
 ## 검사, 미리보기 시트 및 빌드
 
-```sh
-npx --no-install ashfox check docs/showcase/.ashfoxworkspace --json
-npx --no-install ashfox render --view cutaway docs/showcase/assets/structures/tidal_observatory.ashfox --output observatory_cutaway.png
-npx --no-install ashfox build docs/showcase/.ashfoxworkspace --json
-```
+{{source-code:4}}
 
 내장 `"std/structure/..."` 건축(`medieval`), 나무(`tree/palette` 수종 수피·잎 디자인, `tree/anatomy` 참나무 수피 `RootFlare`, `ButtressFlare`, `Bough`, `Twig` 프리팹) 및 모듈형 던전(`dungeon/corridor`, `dungeon/chamber`, `dungeon/trap_gate` 및 `TrapPlate` 훅) 모듈은 `ashfox library std list structure`로 조회할 수 있습니다. 단독 `ashfox build`는 선언된 `outputs = [...];`(또는 `outputs { ... }`)를 따르며 기본값으로 같은 `.ashfox` 원본에서 `.nbt`(`java_structure`)와 `1 block = 1.0m` `.glb`, 그리고 `.structure.json`(`PlayableStructureMeta` 충돌체·시맨틱 구역·조명·소켓·상호작용 요소)을 함께 생성합니다. GLB 빌드는 은면·트림 스트립 컬링, 서브복셀 아틀라스 배칭, 반복 커스텀 소품 GPU 인스턴싱(`EXT_mesh_gpu_instancing`), 3단계 시맨틱 LOD(`_LOD0`, 삼각형 `<= 25%`(`traits { tags = [tree]; }` 컷아웃 수관은 `<= 60%`) 단순 외피 `_LOD1`, 단일 드로우 정점 컬러 원거리 헐 `_LOD2` 및 `extras.ashfoxTier`/`extras.ashfoxLod`)를 적용하며 구조물은 `<= 18` 드로우 콜 / `<= 18,000` 삼각형 / `<= 350 KB`(`compound`는 `<= 28` / `<= 45,000` / `<= 1.1 MB`) 예산 내에서 출력됩니다. 나무가 아닌 모든 구조물은 6개 하드 게이트(`visible_geometry`, `ground_contact`, `structural_continuity`, `playable_circulation`, `weatherproof_enclosure`, `valid_minecraft_ids`)와 4개 축 100점 감사(`architecture`, `facade`, `interior`, `craft`, `>= 75` 통과, `>= 85` 우수)를 만족해야 합니다. `preview exterior { sheet = exterior; }`, `preview cutaway { sheet = cutaway; }`, `preview interior { sheet = interior; }`를 선언해 외관 입면·층별 수평 단면·실내 눈높이 시점을 점검할 수 있으며, 미사용 팔레트 키·import·비공개 프리팹은 컴파일 단계에서 차단됩니다.
