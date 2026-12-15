@@ -363,6 +363,7 @@ world quartz_delta {
   };
   const original = sample(50, 90),
     dry = measure(original);
+  assert.equal(measure(original, original, [0, 1, 0]).delta, 0);
   verifyRoom(dry, measure(sample(51, 91), original));
   assert.throws(() => verifyRoom(dry, measure(sample(52, 92), original)), /leaked/);
   verifyStreet(dry, measure(sample(30, 110)));

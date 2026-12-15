@@ -31,19 +31,25 @@ export class ObservationStage {
     look: WorldObservationLook,
     life: ReturnType<typeof createWorldLifeController>,
     camera: THREE.PerspectiveCamera,
+    sheltered: ReturnType<typeof rainShelter>,
   ): { readonly stageName: string; readonly windSpeed: number } {
     const weather = environment.profiles[look.weather];
+    // A still has one fog density for both aerial perspective and light halos.
+    // Probe the air at the lens as a zero-length streak, leaving the stage haze intact.
+    const { x, y, z } = camera.position;
+    const multiplier =
+      weather.fogMultiplier !== 1 && sheltered(x, y, z, 0, 0) ? 1 : weather.fogMultiplier;
     const targetStage = requestedStage ?? state?.defaultStage;
     const stage = state?.timeStages.find((entry) => entry.stage === targetStage);
-    if (stage && (requestedStage !== undefined || weather.fogMultiplier !== 1)) {
-      if (this.explicitStage !== stage.stage || this.multiplier !== weather.fogMultiplier) {
+    if (stage && (requestedStage !== undefined || multiplier !== 1)) {
+      if (this.explicitStage !== stage.stage || this.multiplier !== multiplier) {
         atmo.setStage(stage, {
-          weatherMultiplier: weather.fogMultiplier,
+          weatherMultiplier: multiplier,
           bake: true,
         });
       }
       this.explicitStage = stage.stage;
-      this.multiplier = weather.fogMultiplier;
+      this.multiplier = multiplier;
     } else if (this.explicitStage !== undefined) {
       atmo.resetStage();
       this.explicitStage = undefined;
