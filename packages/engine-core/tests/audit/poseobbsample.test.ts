@@ -10,7 +10,6 @@ import { evaluateMotionQuality } from '../../src/audit/model/motion';
 import { prepareBakedWorldSampler } from '../../src/audit/model/motionDeathGate';
 import { buildChannelLookup, poseBonesAt } from '../../src/audit/model/poseObb';
 import { parseGlbContainer, readExportAdapterInput } from '../../src';
-import { adaptProjectForExport } from '../../src/export/adapter';
 import type { GltfDocument } from '../../src/export/targets/gltf/contract';
 import { exportGltfResolved } from '../../src/export/targets/gltf/exporter';
 import { canonicalTextureBytes } from '../../src/export/texture';
@@ -218,10 +217,8 @@ model wolf {
     [0.5 + 1e-4, q1, [4, 0, 0]],
   ] as const;
   const pendingGlb = exportGltfResolved(
-    adaptProjectForExport(
-      document,
-      readExportAdapterInput({ target: 'glb', modelPath: 'step_glb' }),
-    ),
+    document,
+    readExportAdapterInput({ target: 'glb', modelPath: 'step_glb' }),
     glbProject.build,
     { resolveBlob: async (blob) => glbTextures.get(blob.key) ?? null },
   ).then((bundle) => {

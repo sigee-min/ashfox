@@ -6,7 +6,7 @@ import * as projectCapability from '../../src/animation/capability/project';
 import { analyzeProjectAnimationCapabilities } from '../../src/animation/capability/project';
 import type { AnimationExportTarget } from '../../src/animation/capability/types';
 import { createExportAdaptationReceipt } from '../../src/export/adaptations/receipt';
-import { adaptProjectForExport, type ExportAdaptedDocument } from '../../src/export/adapter';
+import { type ExportAdaptedDocument } from '../../src/export/adapter';
 import { compileProjectBundleResolved } from '../../src/export/pipeline/compile';
 import { validateExportTarget } from '../../src/export/pipeline/validate';
 import type { AnimationClip, ProjectDocument } from '../../src/model';
@@ -193,11 +193,10 @@ const targetCases: readonly {
 
 const run = async (): Promise<void> => {
   for (const { adapter, profileId } of targetCases) {
-    const adapted = adaptProjectForExport(project.document, adapter);
-    const validated = validateExportTarget(adapted, {
+    const validated = validateExportTarget(project.document, adapter, {
       profileId,
       errorMessage: `${profileId} validation failed.`,
-    });
+    }).validation;
     assert.equal(Object.isFrozen(validated.animationCapabilities), true);
     assert.equal(Object.isFrozen(validated.animationCapabilities.clips), true);
     assert.deepEqual(

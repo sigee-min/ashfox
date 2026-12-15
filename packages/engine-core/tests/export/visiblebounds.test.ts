@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { adaptProjectForExport } from '../../src/export/adapter';
 import { computeMinecraftVisibleBounds } from '../../src/export/minecraft/visibleBounds';
 import { exportMinecraftBedrock } from '../../src/export/targets/bedrock/exporter';
 import { exportGeckoLib5 } from '../../src/export/targets/geckolib5/exporter';
@@ -40,14 +39,15 @@ const targets = [
   ],
 ] as const;
 for (const [target, exportActor, expectedHash] of targets) {
-  const document = adaptProjectForExport(project.document, {
-    target,
-    namespace: 'demo',
-    modelPath: 'bounds',
-  });
-  const geometry = exportActor(document, project.build).files.find(
-    (file) => file.role === 'geometry',
-  );
+  const geometry = exportActor(
+    project.document,
+    {
+      target,
+      namespace: 'demo',
+      modelPath: 'bounds',
+    },
+    project.build,
+  ).files.find((file) => file.role === 'geometry');
   assert.ok(geometry?.kind === 'json', target);
   const hash = createHash('sha256').update(geometry.text).digest('hex');
   assert.equal(hash, expectedHash, target);

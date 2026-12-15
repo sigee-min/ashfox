@@ -10,7 +10,6 @@ import {
   quatFromAxisAngle,
 } from '../../src/animation/quat';
 import { parseGlbContainer } from '../../src';
-import { adaptProjectForExport } from '../../src/export/adapter';
 import { ProjectExportError } from '../../src/export/contract';
 import { compileProjectBundleResolved } from '../../src/export/pipeline/compile';
 import { validateExportTarget } from '../../src/export/pipeline/validate';
@@ -248,15 +247,19 @@ const yaw = clip('yaw');
 const validateBedrockRotation = (channel: TransformChannel) => {
   const rotationClip = { ...yaw, durationSeconds: 2, channels: { [channel.id]: channel } };
   const document = { ...project.document, animations: { [yaw.id]: rotationClip } };
-  const adapted = adaptProjectForExport(document, {
-    target: 'bedrock',
-    namespace: 'ashfox',
-    modelPath: 'entity/wolf',
-  });
-  return validateExportTarget(adapted, {
-    profileId: 'minecraft.bedrock',
-    errorMessage: 'Bedrock rotation validation failed.',
-  });
+
+  return validateExportTarget(
+    document,
+    {
+      target: 'bedrock',
+      namespace: 'ashfox',
+      modelPath: 'entity/wolf',
+    },
+    {
+      profileId: 'minecraft.bedrock',
+      errorMessage: 'Bedrock rotation validation failed.',
+    },
+  ).validation;
 };
 const expectBedrockRotationFinding = (channel: TransformChannel, path: string, message: string) => {
   assert.throws(

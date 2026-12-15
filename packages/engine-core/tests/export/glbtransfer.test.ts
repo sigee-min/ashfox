@@ -9,7 +9,6 @@ import {
   parseStructureSource,
 } from '../../src';
 import { analyzeProjectAnimationCapabilities } from '../../src/animation/capability/project';
-import { adaptProjectForExport } from '../../src/export/adapter';
 import type { ExportBundle } from '../../src/export/contract';
 import { createExportBundle } from '../../src/export/pipeline/bundle';
 import { validateExportTarget } from '../../src/export/pipeline/validate';
@@ -63,9 +62,10 @@ const checkTransfer = async (
 
 const project = exportProject();
 const { document } = validateExportTarget(
-  adaptProjectForExport(project.document, { target: 'glb', modelPath: 'wolf' }),
+  project.document,
+  { target: 'glb', modelPath: 'wolf' },
   { profileId: 'gltf.2', errorMessage: 'invalid model' },
-);
+).validation;
 const capabilities = analyzeProjectAnimationCapabilities(document, document.formatProfile.id);
 const compiled = buildGltf(document);
 const expected = buildGlb(compiled.document, compiled.binary);
@@ -229,9 +229,10 @@ for (const mixed of [false, true]) {
   };
   const textures = { z: clone('z'), [base.id]: base, ...(mixed ? { [solo.id]: solo } : {}) };
   const validated = validateExportTarget(
-    adaptProjectForExport({ ...project.document, textures }, { target: 'glb', modelPath: 'atlas' }),
+    { ...project.document, textures },
+    { target: 'glb', modelPath: 'atlas' },
     { profileId: 'gltf.2', errorMessage: 'invalid atlas' },
-  );
+  ).validation;
   const glb = buildGltf(validated.document);
   const publish = (imageBindings: typeof glb.imageBindings) =>
     createGltfBundle(

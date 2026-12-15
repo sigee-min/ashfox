@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 
 import { adaptProjectForExport, validateProjectDocument } from '../../src';
-import { canonicalProjectFromExportAdapter } from '../../src/export/adapter';
 import { createProjectDocument } from '../../src/project/create';
 
 const project = createProjectDocument({
@@ -70,7 +69,6 @@ const minecraftDelivery = adaptProjectForExport(project, {
   modelPath: 'empty_project',
 });
 assert.equal(minecraftDelivery.formatProfile.id, 'minecraft.bedrock');
-assert.deepEqual(canonicalProjectFromExportAdapter(minecraftDelivery), project);
 
 const glbDelivery = adaptProjectForExport(project, {
   target: 'glb',
@@ -78,14 +76,13 @@ const glbDelivery = adaptProjectForExport(project, {
 });
 assert.equal(glbDelivery.formatProfile.id, 'gltf.2');
 assert.equal(glbDelivery.formatProfile.container, 'glb');
-assert.deepEqual(canonicalProjectFromExportAdapter(glbDelivery), project);
 
-const glbAfterMinecraft = adaptProjectForExport(minecraftDelivery, {
-  target: 'glb',
-  modelPath: 'empty_project',
-});
-assert.deepEqual(canonicalProjectFromExportAdapter(glbAfterMinecraft), project);
-
+for (const view of [minecraftDelivery, glbDelivery]) {
+  assert.throws(
+    () => adaptProjectForExport(view, { target: 'glb', modelPath: 'empty_project' }),
+    /canonical project/,
+  );
+}
 assert.throws(
   () =>
     createProjectDocument({

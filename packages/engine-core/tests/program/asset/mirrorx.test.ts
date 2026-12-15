@@ -1,7 +1,7 @@
 import { validateExportTarget, gltfValidationTarget } from '../../../src/export/pipeline/validate';
 import assert from 'node:assert/strict';
 
-import { openAssetProject, adaptProjectForExport } from '../../../src';
+import { openAssetProject } from '../../../src';
 import { compileDirectoryWorkspace } from '../../support/camera';
 
 const workspaceConfig = (): string =>
@@ -151,7 +151,8 @@ if (compiled.ok) {
     assert.equal(opened.ok, true);
     if (opened.ok) {
       validateExportTarget(
-        adaptProjectForExport(opened.project.document, { target: 'glb', modelPath: 'mirror' }),
+        opened.project.document,
+        { target: 'glb', modelPath: 'mirror' },
         gltfValidationTarget,
       );
     }

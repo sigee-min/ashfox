@@ -242,18 +242,10 @@ const buildLargeJavaDocument = (base: ProjectDocument, cubeCount: number): Proje
 withSha256Hashers(null, null, () => {
   const project = exportProject();
   const largeDoc = buildLargeJavaDocument(project.document, 180);
-  const adapted = adaptProjectForExport(
-    largeDoc,
-    readExportAdapterInput({
-      target: 'java_block',
-      namespace: 'demo',
-      modelPath: 'bulk_block',
-    }),
-  );
 
-  const bundleA = withEncodeGuard(() => exportMinecraftJavaBlock(adapted, project.build));
-  const bundleB = withEncodeGuard(() => exportMinecraftJavaBlock(adapted, project.build));
-
+  const adapter = { target: 'java_block', namespace: 'demo', modelPath: 'bulk_block' } as const;
+  const bundleA = withEncodeGuard(() => exportMinecraftJavaBlock(largeDoc, adapter, project.build));
+  const bundleB = withEncodeGuard(() => exportMinecraftJavaBlock(largeDoc, adapter, project.build));
   const jsonFilesA = bundleA.files.filter((file) => file.kind === 'json');
   const jsonFilesB = bundleB.files.filter((file) => file.kind === 'json');
   assert.ok(jsonFilesA.length >= 5, 'expected java_block json files plus ashfox-lineage.json');
@@ -375,17 +367,17 @@ const { portableBundleHash, portableSnapshotHash } = withSha256Hashers(null, nul
 
   const project = exportProject();
   const largeDoc = buildLargeJavaDocument(project.document, 180);
-  const adapted = adaptProjectForExport(
-    largeDoc,
-    readExportAdapterInput({
-      target: 'java_block',
-      namespace: 'demo',
-      modelPath: 'bulk_block_node',
-    }),
-  );
 
   const exportRun = withBoundedNodeHashGuard(4096, () =>
-    exportMinecraftJavaBlock(adapted, project.build),
+    exportMinecraftJavaBlock(
+      largeDoc,
+      readExportAdapterInput({
+        target: 'java_block',
+        namespace: 'demo',
+        modelPath: 'bulk_block_node',
+      }),
+      project.build,
+    ),
   );
   assert.ok(
     exportRun.updateCalls > 10,

@@ -17,12 +17,13 @@ const jsonFile = (bundle: ReturnType<typeof exportMinecraftJavaBlock>, path: str
 
 const javaBundle = (document: ProjectDocument, options: Record<string, unknown> = {}) =>
   exportMinecraftJavaBlock(
-    adaptProjectForExport(document, {
+    document,
+    {
       target: 'java_block',
       namespace: 'minecraft',
       modelPath: 'stone',
       ...options,
-    } as Parameters<typeof adaptProjectForExport>[1]),
+    } as Parameters<typeof adaptProjectForExport>[1],
     project.build,
   );
 
@@ -126,7 +127,8 @@ assert.equal(
   const plain = jsonFile(javaBundle(project.document), 'assets/minecraft/models/block/stone.json');
   assert.equal('light_emission' in plain.elements[0], false);
   const bedrock = exportMinecraftBedrock(
-    adaptProjectForExport(emissive, { target: 'bedrock', namespace: 'ashfox', modelPath: 'wolf' }),
+    emissive,
+    { target: 'bedrock', namespace: 'ashfox', modelPath: 'wolf' },
     project.build,
   );
   assert.ok(

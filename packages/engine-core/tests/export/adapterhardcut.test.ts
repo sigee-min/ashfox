@@ -404,6 +404,8 @@ const pending = (async () => {
   assert.equal(Object.isFrozen(emitted.findings), true);
   assert.equal(Object.isFrozen(emitted.adaptations), true);
 
+  const before = canonicalJsonString(empty.document);
+  const deliveries = [];
   for (const entry of registeredExportCompatibilityEntries()) {
     const adapter =
       entry.target === 'glb'
@@ -414,7 +416,11 @@ const pending = (async () => {
             modelPath: 'adapter_hardcut',
           };
     const bundle = await compileProjectBundleResolved(empty, adapter, { resolveBlob });
+    deliveries.push({ entry, adapter, bundle });
+  }
+  for (const { entry, adapter, bundle } of deliveries.reverse()) {
     const repeat = await compileProjectBundleResolved(empty, adapter, { resolveBlob });
+    assert.equal(canonicalJsonString(empty.document), before);
     assert.deepEqual(repeat, bundle);
     for (const [index, file] of bundle.files.entries()) {
       if (file.kind !== 'binary') continue;

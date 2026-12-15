@@ -1,14 +1,15 @@
+import type { ExportAdapterInput } from '../../../project/exportInput';
 import { withCameraExtras } from './cameraExtras';
 import { withLookExtras } from './lookExtras';
 import { hasHooksContent } from '../../../hooks/resolve';
 import type { ProjectDocument } from '../../../model';
 import type { AssetBuildIdentity } from '../../../project/asset';
 import type { Sha256Digest } from '../../../project/workspace/contract';
-import { adaptProjectForExport, type ExportAdaptedDocument } from '../../adapter';
 import { type ExportBundle } from '../../contract';
 import { canonicalTextureBytes } from '../../texture';
 import {
   assertValidatedExportTargetDocument,
+  type ValidatedExportTarget,
   gltfValidationTarget,
   validateExportTarget,
 } from '../../pipeline/validate';
@@ -42,15 +43,20 @@ const exportMetadata = (options: GltfResolvedExportOptions): GltfExportMetadata 
 };
 
 export const exportGltfResolved = async (
-  document: ExportAdaptedDocument,
+  document: ProjectDocument,
+  adapter: ExportAdapterInput,
   build: AssetBuildIdentity,
   options: GltfResolvedExportOptions,
 ): Promise<ExportBundle> => {
-  return exportValidatedGltf(validateExportTarget(document, gltfValidationTarget), build, options);
+  return exportValidatedGltf(
+    validateExportTarget(document, adapter, gltfValidationTarget).validation,
+    build,
+    options,
+  );
 };
 
 export const exportValidatedGltf = async (
-  validation: ReturnType<typeof validateExportTarget<'gltf.2'>>,
+  validation: ValidatedExportTarget<'gltf.2'>,
   build: AssetBuildIdentity,
   options: GltfResolvedExportOptions,
 ): Promise<ExportBundle> => {
@@ -119,12 +125,16 @@ export const compileModelGlbBytes = async (
   document: ProjectDocument,
   options: CompileModelGlbOptions = {},
 ): Promise<Uint8Array> => {
-  const adapted = adaptProjectForExport(document, {
-    target: 'glb',
-    modelPath: document.name || 'model',
-  });
-  const texturesByKey = new Map(Object.values(document.textures).map((t) => [t.source.key, t]));
-  const bundle = await exportGltfResolved(adapted, PREVIEW_BUILD_IDENTITY, {
+  const { canonical, validation } = validateExportTarget(
+    document,
+    {
+      target: 'glb',
+      modelPath: document.name || 'model',
+    },
+    gltfValidationTarget,
+  );
+  const texturesByKey = new Map(Object.values(canonical.textures).map((t) => [t.source.key, t]));
+  const bundle = await exportValidatedGltf(validation, PREVIEW_BUILD_IDENTITY, {
     includeLods: options.includeLods ?? false,
     preservePartNodes: options.preservePartNodes,
     hooks: options.hooks,
@@ -135,7 +145,7 @@ export const compileModelGlbBytes = async (
     resolveBlob: async (ref) => {
       const tex = texturesByKey.get(ref.key);
       if (!tex?.raster) return null;
-      return { bytes: canonicalTextureBytes(document, tex), contentType: 'image/png' };
+      return { bytes: canonicalTextureBytes(canonical, tex), contentType: 'image/png' };
     },
   });
   const modelFile = bundle.files.find((f) => f.kind === 'binary' && f.role === 'model');

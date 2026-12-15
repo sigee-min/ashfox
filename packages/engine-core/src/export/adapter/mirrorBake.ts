@@ -12,20 +12,14 @@ import {
   type SceneNode,
   type TransformChannel,
   type TransformKeyframe,
-  type Vec2,
   type Vec3,
 } from '../../model';
-import { isIdentityScale } from '../../math/vec3';
 
 /**
  * Minecraft actor rigs have no bone scale, so a left-handed (determinant -1)
  * socket or joint frame, lowered to bone scale [-1, 1, 1], is folded into the
  * bone's descendants: every descendant coordinate is reflected across the
- * bone's local X plane. World-space geometry is unchanged. The reflection is
- * an involution on geometry up to rounding. Each folded cube's authored UV mode
- * (which the fold bakes into per-face rects) and X bounds (which rounding can
- * narrow) are recorded, so inverting the same bone list and restoring that
- * record recovers the canonical scene with exact cube bounds.
+ * bone's local X plane. World-space geometry is unchanged.
  *
  * Nested reflections all act on X, so any stack of them composes into one
  * signed shift. Each pass therefore visits a node once, parent first, however
@@ -33,9 +27,6 @@ import { isIdentityScale } from '../../math/vec3';
  */
 
 type CanonicalFrame = NonNullable<BoneNode['canonicalFrame']>;
-
-const MIRROR_SCALE: Vec3 = [-1, 1, 1];
-const IDENTITY_SCALE: Vec3 = [1, 1, 1];
 
 const neg = (value: number): number => (value === 0 ? 0 : -value);
 export const isMirrorScale = (scale: Vec3): boolean =>
@@ -56,27 +47,10 @@ interface Fold {
 const foldX = (x: number, fold: Fold): number =>
   2 * (fold.flipped ? fold.half - x / 2 : x / 2 + fold.half);
 
-/** Folded X bounds in ascending order: an odd stack of reflections swaps the two sides. */
-const foldSpan = ([low, high]: Vec2, fold: Fold): Vec2 =>
-  fold.flipped ? [foldX(high, fold), foldX(low, fold)] : [foldX(low, fold), foldX(high, fold)];
-
-const invertFold = (fold: Fold): Fold =>
-  fold.flipped ? fold : { flipped: false, half: -fold.half };
-
 /** Adds a folded bone's own plane, read from its baked transform, below the folds enclosing it. */
 const nestFold = (outer: Fold | undefined, bone: SceneNode): Fold => ({
   flipped: !outer?.flipped,
   half: nodeOrigin(bone)[0] - (outer?.half ?? 0),
-});
-
-const spanX = ({ bounds }: AxisCubeNode): Vec2 => [bounds.from[0], bounds.to[0]];
-
-const withSpanX = (
-  { from, to }: AxisCubeNode['bounds'],
-  [low, high]: Vec2,
-): AxisCubeNode['bounds'] => ({
-  from: [low, from[1], from[2]],
-  to: [high, to[1], to[2]],
 });
 
 /** Same face mirror as the compiler's uv_mirror_x: U flips, east/west swap, quarter turns reverse. */
@@ -152,10 +126,15 @@ const reflectBone = (bone: BoneNode, fold: Fold): BoneNode => {
  */
 const reflectCube = (cube: AxisCubeNode, fold: Fold): AxisCubeNode => {
   const { uvOffset: _boxOrigin, ...rest } = cube;
+  const { from, to } = cube.bounds;
   return {
     ...rest,
     transform: reflectTransform(cube, fold, true),
-    bounds: withSpanX(cube.bounds, foldSpan(spanX(cube), fold)),
+    // Odd mirror parity swaps the two X sides.
+    bounds: {
+      from: [foldX(fold.flipped ? to[0] : from[0], fold), from[1], from[2]],
+      to: [foldX(fold.flipped ? from[0] : to[0], fold), to[1], to[2]],
+    },
     mirror: false,
     boxUv: false,
     faces: fold.flipped ? mirrorFaces(cube.faces) : cube.faces,
@@ -215,44 +194,6 @@ const reflectKey = (key: TransformKeyframe, property: TransformChannel['property
     : {}),
 });
 
-/** What a fold cannot recover from a baked cube: its authored UV mode and exact X bounds. */
-export interface FoldedCube {
-  readonly boxUv: boolean;
-  readonly mirror: boolean;
-  readonly uvOffset?: Vec2;
-  readonly spanX: Vec2;
-}
-
-const cubeRecord = (cube: AxisCubeNode): FoldedCube => ({
-  boxUv: cube.boxUv,
-  mirror: cube.mirror,
-  ...(cube.uvOffset ? { uvOffset: [cube.uvOffset[0], cube.uvOffset[1]] as Vec2 } : {}),
-  spanX: spanX(cube),
-});
-
-/**
- * Restores a recorded cube. Its X bounds apply only while they still fold onto the baked ones, so
- * a delivery view whose geometry changed is judged by that geometry, not by the record.
- */
-const restoreCube = (
-  cube: AxisCubeNode,
-  baked: AxisCubeNode,
-  fold: Fold,
-  record: FoldedCube,
-): AxisCubeNode => {
-  const { uvOffset: _baked, ...rest } = cube;
-  const [low, high] = foldSpan(record.spanX, fold);
-  const current = low === baked.bounds.from[0] && high === baked.bounds.to[0];
-  return {
-    ...rest,
-    bounds: current ? withSpanX(cube.bounds, record.spanX) : cube.bounds,
-    boxUv: record.boxUv,
-    mirror: record.mirror,
-    ...(record.uvOffset ? { uvOffset: [record.uvOffset[0], record.uvOffset[1]] as Vec2 } : {}),
-  };
-};
-
-/** Scene nodes in parent-first order with their depths, built once per bake or unbake. */
 interface SceneHierarchy {
   readonly order: readonly SceneNode[];
   readonly depths: ReadonlyMap<string, number>;
@@ -305,11 +246,11 @@ const blockedAncestors = (
  * Sets a folded bone's own scale. Its frame changes handedness with that scale: the proper
  * rotation stays, the X axis carries the reflection (see frameLower).
  */
-const toggleBone = (bone: BoneNode, scale: Vec3): BoneNode => {
+const foldBone = (bone: BoneNode): BoneNode => {
   const frame = bone.canonicalFrame;
   const out: BoneNode = {
     ...bone,
-    transform: { ...bone.transform, scale: [...scale] },
+    transform: { ...bone.transform, scale: [1, 1, 1] },
     ...(frame
       ? {
           canonicalFrame: {
@@ -342,59 +283,32 @@ const reflectClips = (
     }),
   );
 
-/** One node after its enclosing folds, and the folds its children inherit. */
-interface FoldStep {
-  readonly node: SceneNode;
-  readonly below: Fold | undefined;
-}
-
-type FoldNode = (node: SceneNode, outer: Fold | undefined, listed: boolean) => FoldStep;
-
-// Both directions read a fold plane from the bone's baked transform, so they compose equal shifts.
-const bakeNode: FoldNode = (node, outer, listed) => {
-  const baked = outer ? reflectNode(node, outer) : node;
-  if (!listed || baked.kind !== 'bone') return { node: baked, below: outer };
-  return { node: toggleBone(baked, IDENTITY_SCALE), below: nestFold(outer, baked) };
-};
-
-const unbakeNode =
-  (cubes: ReadonlyMap<string, FoldedCube>): FoldNode =>
-  (node, outer, listed) => {
-    const restored = outer ? reflectNode(node, invertFold(outer)) : node;
-    const record = cubes.get(node.id);
-    if (outer && record && isAxisCube(node) && isAxisCube(restored)) {
-      return { node: restoreCube(restored, node, outer, record), below: outer };
-    }
-    if (!listed || restored.kind !== 'bone') return { node: restored, below: outer };
-    return { node: toggleBone(restored, MIRROR_SCALE), below: nestFold(outer, node) };
-  };
-
-/** Folds or unfolds every listed bone in one parent-first pass. */
 const foldScene = (
   document: ProjectDocument,
   order: readonly SceneNode[],
   boneIds: ReadonlySet<string>,
-  foldNode: FoldNode,
-): { readonly document: ProjectDocument; readonly folded: readonly SceneNode[] } => {
+): ProjectDocument => {
   const nodes: Record<string, SceneNode> = { ...document.scene.nodes };
   const foldBelow = new Map<string, Fold>();
   const flipped = new Set<string>();
-  const folded: SceneNode[] = [];
+
   for (const node of order) {
     const outer = node.parentId === null ? undefined : foldBelow.get(node.parentId);
-    if (outer) folded.push(node);
+
     if (outer?.flipped) flipped.add(node.id);
-    const step = foldNode(node, outer, boneIds.has(node.id));
-    nodes[node.id] = step.node;
-    if (step.below) foldBelow.set(node.id, step.below);
+    const baked = outer ? reflectNode(node, outer) : node;
+    if (baked.kind === 'bone' && boneIds.has(node.id)) {
+      nodes[node.id] = foldBone(baked);
+      foldBelow.set(node.id, nestFold(outer, baked));
+    } else {
+      nodes[node.id] = baked;
+      if (outer) foldBelow.set(node.id, outer);
+    }
   }
   return {
-    document: {
-      ...document,
-      scene: { ...document.scene, nodes },
-      animations: reflectClips(document.animations, flipped),
-    },
-    folded,
+    ...document,
+    scene: { ...document.scene, nodes },
+    animations: reflectClips(document.animations, flipped),
   };
 };
 
@@ -408,64 +322,17 @@ export const bakeMirroredBoneFrames = (
 ): {
   readonly document: ProjectDocument;
   readonly bakedBoneIds: readonly string[];
-  readonly cubes: Readonly<Record<string, FoldedCube>>;
 } => {
   const mirrored = Object.values(document.scene.nodes).filter(
     (node) => node.kind === 'bone' && isMirrorScale(node.transform.scale),
   );
-  if (mirrored.length === 0) return { document, bakedBoneIds: [], cubes: {} };
+  if (mirrored.length === 0) return { document, bakedBoneIds: [] };
   const { order, depths } = indexHierarchy(document.scene.nodes);
   const blocked = blockedAncestors(order, document.animations);
   const bakedBoneIds = mirrored
     .map((node) => node.id)
     .filter((id) => !blocked.has(id))
     .sort((a, b) => depths.get(a)! - depths.get(b)! || compareText(a, b));
-  if (bakedBoneIds.length === 0) return { document, bakedBoneIds, cubes: {} };
-  const bake = foldScene(document, order, new Set(bakedBoneIds), bakeNode);
-  const cubes = Object.fromEntries(
-    bake.folded
-      .filter(isAxisCube)
-      .sort((a, b) => compareText(a.id, b.id))
-      .map((cube) => [cube.id, cubeRecord(cube)]),
-  );
-  return { document: bake.document, bakedBoneIds, cubes };
-};
-
-/** The recorded bones, each of which must name one folded bone exactly once. */
-const foldedBoneSet = (
-  nodes: Readonly<Record<string, SceneNode>>,
-  bakedBoneIds: readonly string[],
-): ReadonlySet<string> => {
-  const bones = new Set<string>();
-  for (const boneId of bakedBoneIds) {
-    const bone = nodes[boneId];
-    if (bone?.kind !== 'bone' || !isIdentityScale(bone.transform.scale) || bones.has(boneId)) {
-      throw new TypeError(`Delivery mirror fold names ${boneId}, which is not a folded bone.`);
-    }
-    bones.add(boneId);
-  }
-  return bones;
-};
-
-/**
- * Inverts a bake to recover the canonical mirrored frames, then restores each folded
- * cube's recorded UV mode (box UV, offset and mirror flag) and exact X bounds.
- */
-export const unbakeMirroredBoneFrames = (
-  document: ProjectDocument,
-  bakedBoneIds: readonly string[],
-  cubes: Readonly<Record<string, FoldedCube>> = {},
-): ProjectDocument => {
-  if (bakedBoneIds.length === 0) return document;
-  const bones = foldedBoneSet(document.scene.nodes, bakedBoneIds);
-  const { order } = indexHierarchy(document.scene.nodes);
-  const records = new Map(Object.entries(cubes));
-  const unbaked = foldScene(document, order, bones, unbakeNode(records));
-  const foldedCubes = new Set(unbaked.folded.filter(isAxisCube).map((cube) => cube.id));
-  for (const id of records.keys()) {
-    if (!foldedCubes.has(id)) {
-      throw new TypeError(`Delivery mirror fold names ${id}, which is not a folded cube.`);
-    }
-  }
-  return unbaked.document;
+  if (bakedBoneIds.length === 0) return { document, bakedBoneIds };
+  return { document: foldScene(document, order, new Set(bakedBoneIds)), bakedBoneIds };
 };

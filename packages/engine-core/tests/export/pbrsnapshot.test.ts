@@ -1,16 +1,13 @@
 import assert from 'node:assert/strict';
-import { adaptProjectForExport } from '../../src/export/adapter';
 import { ProjectExportError } from '../../src/export/contract';
 import { validateExportTarget } from '../../src/export/pipeline/validate';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import { TEXTURE_MAX_RESOLUTION } from '../../src/textures/limits';
 import { exportProject } from './fixture';
 
-const adapted = adaptProjectForExport(exportProject().document, {
-  target: 'glb',
-  modelPath: 'main',
-});
-const texture = Object.values(adapted.textures)[0]!;
+const source = exportProject().document;
+const adapter = { target: 'glb', modelPath: 'main' } as const;
+const texture = Object.values(source.textures)[0]!;
 const map = (bytes: Uint8Array, width = 1, height = 1) => ({
   width,
   height,
@@ -20,9 +17,9 @@ const first = map(new Uint8Array(4));
 const validate = (last: ReturnType<typeof map>) =>
   validateExportTarget(
     {
-      ...adapted,
+      ...source,
       textures: {
-        ...adapted.textures,
+        ...source.textures,
         [texture.id]: {
           ...texture,
           pbr: {
@@ -35,8 +32,9 @@ const validate = (last: ReturnType<typeof map>) =>
         },
       },
     },
+    adapter,
     { profileId: 'gltf.2', errorMessage: 'PBR snapshot' },
-  );
+  ).validation;
 
 const measure = (run: () => void): number => {
   const Original = Uint8Array;
@@ -94,7 +92,7 @@ assert.equal(result.byteLength, 4);
 // A bad descriptor in a second texture must also suppress copies in the first.
 const material = { roughness: 1, metallic: 0, baseColor: first };
 const multiple = {
-  ...adapted,
+  ...source,
   textures: {
     [texture.id]: { ...texture, pbr: material },
     last: { ...texture, pbr: { ...material, normal: map(new Uint8Array(4), 2, 1) } },
@@ -103,7 +101,11 @@ const multiple = {
 assert.equal(
   measure(() =>
     assert.throws(
-      () => validateExportTarget(multiple, { profileId: 'gltf.2', errorMessage: 'PBR snapshot' }),
+      () =>
+        validateExportTarget(multiple, adapter, {
+          profileId: 'gltf.2',
+          errorMessage: 'PBR snapshot',
+        }),
       /last.pbr.normal.rgba/,
     ),
   ),

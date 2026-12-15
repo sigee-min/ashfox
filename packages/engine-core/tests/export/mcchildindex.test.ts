@@ -145,14 +145,12 @@ const targets = [
   { target: 'geckolib5', run: exportGeckoLib5 },
 ] as const;
 for (const { target, run } of targets) {
-  const adapted: ExportAdaptedDocument = adaptProjectForExport(actorDocument(64), {
-    target,
-    namespace: 'demo',
-    modelPath: 'scale',
-  });
+  const source = actorDocument(64);
+  const adapter = { target, namespace: 'demo', modelPath: 'scale' };
+  const adapted = adaptProjectForExport(source, adapter);
   const profile = adapted.formatProfile;
   assert.ok(profile.id === 'minecraft.bedrock' || profile.id === 'minecraft.java.geckolib5');
-  const file = run(adapted, project.build).files.find((entry) => entry.role === 'geometry');
+  const file = run(source, adapter, project.build).files.find((entry) => entry.role === 'geometry');
   assert.ok(file?.kind === 'json');
   const counted = countedBuild(adapted, {
     formatVersion: profile.geometryFormatVersion,

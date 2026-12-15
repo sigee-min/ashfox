@@ -1,7 +1,6 @@
 import { compileCradle } from '../support/cradle';
 import assert from 'node:assert/strict';
 import { openAssetProject, type ProjectDocument, type SceneNode } from '../../src';
-import { adaptProjectForExport } from '../../src/export/adapter';
 import { validateExportTarget } from '../../src/export/pipeline/validate';
 import { compileOpaqueCubeFaceOcclusion } from '../../src/export/occlusion/cube';
 import { buildRestMaps, computeWorldMatrices } from '../../src/export/targets/gltf/scene';
@@ -20,11 +19,15 @@ const loadModel = (prod: ReturnType<typeof compileCradle>): ProjectDocument => {
     identity: { id: entryName, revision: 'r1', createdAt: '2026-01-01T00:00:00.000Z' },
   });
   assert.ok(opened.ok);
-  const adapted = adaptProjectForExport(opened.project.document, {
-    target: 'glb',
-    modelPath: entryName,
-  });
-  return validateExportTarget(adapted, { profileId: 'gltf.2', errorMessage: 'err' }).document;
+
+  return validateExportTarget(
+    opened.project.document,
+    {
+      target: 'glb',
+      modelPath: entryName,
+    },
+    { profileId: 'gltf.2', errorMessage: 'err' },
+  ).validation.document;
 };
 
 const withNodes = (doc: ProjectDocument, extra: readonly SceneNode[]): ProjectDocument => {

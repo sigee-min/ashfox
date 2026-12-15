@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { compileProjectBundleResolved, openAssetProject } from '../../src';
 import { compileDirectoryWorkspace } from '../support/camera';
-import { adaptProjectForExport } from '../../src/export/adapter';
 import { validateExportTarget } from '../../src/export/pipeline/validate';
 
 import { buildGltf } from '../../src/export/targets/gltf/gltfDocument';
@@ -82,10 +81,10 @@ for (const id of ['root/base', 'root/lid']) {
 
 const glbTarget = { target: 'glb', modelPath: 'main' } as const;
 const gltf = buildGltf(
-  validateExportTarget(adaptProjectForExport(doc, glbTarget), {
+  validateExportTarget(doc, glbTarget, {
     profileId: 'gltf.2',
     errorMessage: 'glTF fixture failed validation.',
-  }).document,
+  }).validation.document,
 );
 const texture = [
   doc.settings.textureResolution.width,

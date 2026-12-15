@@ -1,3 +1,4 @@
+import { mock } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { adaptProjectForExport } from '../../src/export/adapter';
@@ -31,17 +32,17 @@ oversizedAnimationProject.document.animations = {
     triggers: {},
   },
 };
-const oversizedTarget = adaptProjectForExport(oversizedAnimationProject.document, {
-  target: 'glb',
-  modelPath: 'oversized_animation',
-});
 let oversizedTargetError: ProjectExportError | undefined;
 assert.throws(
   () =>
-    validateExportTarget(oversizedTarget, {
-      profileId: 'gltf.2',
-      errorMessage: 'oversized animation validation failed.',
-    }),
+    validateExportTarget(
+      oversizedAnimationProject.document,
+      { target: 'glb', modelPath: 'oversized_animation' },
+      {
+        profileId: 'gltf.2',
+        errorMessage: 'oversized animation validation failed.',
+      },
+    ),
   (error: unknown) => {
     if (!(error instanceof ProjectExportError)) return false;
     oversizedTargetError = error;
@@ -99,20 +100,13 @@ for (const [target, profileId, targetName] of [
   ['bedrock', 'minecraft.bedrock', 'Bedrock'],
   ['geckolib5', 'minecraft.java.geckolib5', 'GeckoLib 5'],
 ] as const) {
-  const adapted =
+  const adapter =
     target === 'glb'
-      ? adaptProjectForExport(hiddenAnimationProject.document, {
-          target: 'glb',
-          modelPath: 'hidden_animation',
-        })
-      : adaptProjectForExport(hiddenAnimationProject.document, {
-          target,
-          namespace: 'ashfox',
-          modelPath: 'hidden_animation',
-        });
+      ? ({ target, modelPath: 'hidden_animation' } as const)
+      : ({ target, namespace: 'ashfox', modelPath: 'hidden_animation' } as const);
   assert.throws(
     () =>
-      validateExportTarget(adapted, {
+      validateExportTarget(hiddenAnimationProject.document, adapter, {
         profileId,
         errorMessage: `${targetName} hidden animation validation failed.`,
       }),
@@ -135,12 +129,13 @@ assert.equal(
   'Unsealed Gecko builders must not remain deep-callable.',
 );
 
-const glb = adaptProjectForExport(project.document, {
+const glbInput = {
   target: 'glb',
   modelPath: 'profile_snapshot',
-});
+} as const;
+const glb = adaptProjectForExport(project.document, glbInput);
 assert.throws(() => buildGltf(glb), /sealed validated/u);
-const validatedGlb = validateExportTarget(glb, {
+const { validation: validatedGlb } = validateExportTarget(project.document, glbInput, {
   profileId: 'gltf.2',
   errorMessage: 'glTF validation failed.',
 });
@@ -187,12 +182,13 @@ assert.throws(
   () =>
     validateExportTarget(
       {
-        ...glb,
+        ...project.document,
         scene: {
-          ...glb.scene,
+          ...project.document.scene,
           roots: sparseRoots,
         },
       } as never,
+      glbInput,
       { profileId: 'gltf.2', errorMessage: 'sparse roots' },
     ),
   (error: unknown) =>
@@ -200,12 +196,13 @@ assert.throws(
     error.findings.some((finding) => finding.path === 'document.scene.roots'),
 );
 
-const gecko = adaptProjectForExport(project.document, {
+const geckoInput = {
   target: 'geckolib5',
   namespace: 'ashfox',
   modelPath: 'profile_snapshot',
-});
-const validatedGecko = validateExportTarget(gecko, {
+} as const;
+const gecko = adaptProjectForExport(project.document, geckoInput);
+const { validation: validatedGecko } = validateExportTarget(project.document, geckoInput, {
   profileId: 'minecraft.java.geckolib5',
   errorMessage: 'GeckoLib validation failed.',
 });
@@ -215,18 +212,34 @@ assert.throws(
   'A cross-target validated document must not satisfy another builder.',
 );
 
-const java = adaptProjectForExport(project.document, {
+const javaInput = {
   target: 'java_block',
   namespace: 'ashfox',
   modelPath: 'profile_snapshot',
-});
+} as const;
+const java = adaptProjectForExport(project.document, javaInput);
 assert.throws(() => buildMinecraftJavaModel(java), /sealed validated/u);
 assert.throws(() => buildMinecraftJavaBlockState(java), /sealed validated/u);
 assert.throws(() => buildMinecraftJavaPackMetadata(java), /sealed validated/u);
 
-for (const [base, mismatches] of [
+// Inject a malformed derived profile without accepting delivery views at the canonical boundary.
+const profiles: typeof import('../../src/export/compatibility/profiles') = require('../../src/export/compatibility/profiles');
+const withProfile = (profile: unknown, run: () => void) => {
+  const replacement = mock.getter(
+    profiles,
+    'exportProfileForAdapter',
+    () => () => profile as never,
+  );
+  try {
+    run();
+  } finally {
+    replacement.mock.restore();
+  }
+};
+for (const [base, adapter, mismatches] of [
   [
     validatedGlb.document,
+    glbInput,
     [
       ['container', 'gltf', 'glb requires the current canonical container value glb.'],
       [
@@ -239,6 +252,7 @@ for (const [base, mismatches] of [
   ],
   [
     java,
+    javaInput,
     [
       ['minecraftVersion', '1.0', 'Use the current version: 26.2.'],
       ['modelKind', 'item', 'Java 26.2 requires the current canonical model kind block.'],
@@ -247,22 +261,23 @@ for (const [base, mismatches] of [
   ],
 ] as const) {
   const target = { profileId: base.formatProfile.id, errorMessage: 'Invalid export profile.' };
-  assert.doesNotThrow(() => validateExportTarget(base, target));
+  assert.doesNotThrow(() => validateExportTarget(project.document, adapter, target));
   for (const changes of [...mismatches.map((mismatch) => [mismatch]), mismatches]) {
-    const invalid = structuredClone(base);
+    const invalid = structuredClone(project.document);
+    const profile = structuredClone(base.formatProfile);
     for (const [field, value] of changes) {
-      assert.equal(Reflect.set(invalid.formatProfile, field, value), true);
+      assert.equal(Reflect.set(profile, field, value), true);
     }
     const combined = changes.length === mismatches.length;
     const cube = Object.values(invalid.scene.nodes).find((node) => node.kind === 'cube');
     assert.ok(cube);
     if (combined) {
-      Reflect.set(invalid.formatProfile, 'modelPath', '../invalid');
+      Reflect.set(profile, 'modelPath', '../invalid');
       Reflect.set(cube, 'mirror', true);
       invalid.animations = oversizedAnimationProject.document.animations;
     }
     assert.throws(
-      () => validateExportTarget(invalid, target),
+      () => withProfile(profile, () => validateExportTarget(invalid, adapter, target)),
       (error: unknown) => {
         assert.ok(error instanceof ProjectExportError);
         const fixed = error.findings.filter(({ path }) =>
@@ -296,9 +311,8 @@ for (const [base, mismatches] of [
 for (const extra of [{ version: '5' }, { extra: true }]) {
   assert.throws(
     () =>
-      geckoApi.exportGeckoLib5(
-        { ...gecko, formatProfile: { ...gecko.formatProfile, ...extra } } as never,
-        project.build,
+      withProfile({ ...gecko.formatProfile, ...extra }, () =>
+        geckoApi.exportGeckoLib5(project.document, geckoInput, project.build),
       ),
     (error: unknown) =>
       error instanceof ProjectExportError && error.findings.some((f) => f.path === 'formatProfile'),
@@ -311,9 +325,8 @@ for (const visibleBounds of [
 ]) {
   assert.throws(
     () =>
-      geckoApi.exportGeckoLib5(
-        { ...gecko, formatProfile: { ...gecko.formatProfile, visibleBounds } } as never,
-        project.build,
+      withProfile({ ...gecko.formatProfile, visibleBounds }, () =>
+        geckoApi.exportGeckoLib5(project.document, geckoInput, project.build),
       ),
     (error: unknown) =>
       error instanceof ProjectExportError &&
@@ -323,9 +336,8 @@ for (const visibleBounds of [
 for (const id of ['toString', 'constructor', '__proto__']) {
   assert.throws(
     () =>
-      geckoApi.exportGeckoLib5(
-        { ...gecko, formatProfile: { ...gecko.formatProfile, id } } as never,
-        project.build,
+      withProfile({ ...gecko.formatProfile, id }, () =>
+        geckoApi.exportGeckoLib5(project.document, geckoInput, project.build),
       ),
     (error: unknown) =>
       error instanceof ProjectExportError &&

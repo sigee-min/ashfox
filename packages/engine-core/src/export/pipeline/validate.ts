@@ -5,10 +5,11 @@ import {
 } from '@ashfox/internal-contracts';
 import type { ExportFormatProfile } from '../../model/exportFormat';
 import {
-  adaptCanonicalProjectForExport,
-  canonicalProjectFromExportAdapter,
+  adaptProjectForExport,
+  assertCanonicalExportInput,
   type ExportAdaptedDocument,
 } from '../adapter';
+import type { ExportAdapterInput } from '../../project/exportInput';
 import { validateProjectDocument } from '../../validation/project/validate';
 import { validateFormatProfile } from '../targetCheck/validate';
 import { createValidationContext } from '../../validation/context';
@@ -31,9 +32,10 @@ import { validatePbrMapRaster } from '../../validation/document/textures';
 interface ExportTargetValidation<TProfileId extends ExportFormatProfile['id']> {
   profileId: TProfileId;
   errorMessage: string;
+  snapshot?: { path: string; errorMessage: string };
 }
 
-interface ValidatedExportTarget<TProfileId extends ExportFormatProfile['id']> {
+export interface ValidatedExportTarget<TProfileId extends ExportFormatProfile['id']> {
   document: ExportAdaptedDocument;
   profile: Extract<ExportFormatProfile, { id: TProfileId }>;
   findings: readonly InvariantFinding[];
@@ -151,13 +153,15 @@ const ownTextures = (textures: ProjectDocument['textures']) => {
 };
 
 // Share engine-frozen data while isolating mutable inputs before asynchronous blob resolution.
-const ownDocument = <T extends ProjectDocument>(
-  input: T,
+const ownDocument = (
+  input: ProjectDocument,
   path: string,
   errorMessage: string,
-): T => {
+): ProjectDocument => {
   const { textures, scene, animations, ...rest } = input;
   if (!textures) invalidData(errorMessage, path + '.textures', 'Missing texture records.');
+  // Reject inherited and non-enumerable delivery fields before cloning can drop them.
+  assertCanonicalExportInput(input);
   validatePixelMaps(textures, path, errorMessage);
   const ownedScene = isFullyFrozen(scene) ? scene : structuredClone(scene);
   if (ownedScene !== scene) {
@@ -170,22 +174,28 @@ const ownDocument = <T extends ProjectDocument>(
     scene: ownedScene,
     animations: isFullyFrozen(animations) ? animations : structuredClone(animations),
     textures: ownTextures(textures),
-  } as T);
+  });
 };
 
 export const validateExportTarget = <TProfileId extends ExportFormatProfile['id']>(
-  input: ExportAdaptedDocument,
+  input: ProjectDocument,
+  adapter: ExportAdapterInput,
   target: ExportTargetValidation<TProfileId>,
-): ValidatedExportTarget<TProfileId> => {
-  checkProfile(input.formatProfile, target.errorMessage);
+) => {
+  const { path, errorMessage } = target.snapshot ?? {
+    path: 'document',
+    errorMessage: target.errorMessage,
+  };
   if (!isDenseContractArray(input.scene?.roots))
     invalidData(
-      target.errorMessage,
-      'document.scene.roots',
+      errorMessage,
+      path + '.scene.roots',
       'Export arrays must be dense and contain no extra fields.',
     );
-  const document = ownDocument(input, 'document', target.errorMessage);
-  return validateOwnedTarget(document, canonicalProjectFromExportAdapter(document), target);
+  const canonical = ownDocument(input, path, errorMessage);
+  const document = adaptProjectForExport(canonical, adapter);
+  checkProfile(document.formatProfile, target.errorMessage);
+  return { canonical, validation: validateOwnedTarget(deepFreeze(document), canonical, target) };
 };
 
 const validateOwnedTarget = <TProfileId extends ExportFormatProfile['id']>(
@@ -217,10 +227,3 @@ export const gltfValidationTarget = Object.freeze({
   profileId: 'gltf.2',
   errorMessage: 'glTF 2.0 export validation failed.',
 } as const);
-
-export const validateStructureGltfTarget = (input: ProjectDocument, modelPath: string) => {
-  const canonical = ownDocument(input, 'structure.document', 'Structure document snapshot failed.');
-  const adapted = adaptCanonicalProjectForExport(canonical, { target: 'glb', modelPath });
-  const validation = validateOwnedTarget(deepFreeze(adapted), canonical, gltfValidationTarget);
-  return { canonical, validation };
-};

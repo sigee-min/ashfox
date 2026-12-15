@@ -17,7 +17,6 @@ import {
 import type { ClipSpec } from '../../src/animation/contract';
 import { prepareBakedChannels } from '../../src/animation/numericChannel';
 import { IDENTITY_QUAT, quatAngleDeg, quatFromEulerXyzDeg } from '../../src/animation/quat';
-import { adaptProjectForExport } from '../../src/export/adapter';
 import { ProjectExportError } from '../../src/export/contract';
 import { compileMinecraftAnimationChannel } from '../../src/export/minecraft/channel';
 import { compileProjectBundleResolved } from '../../src/export/pipeline/compile';
@@ -300,16 +299,17 @@ const findChannel = (
   const issues = analyzeGltfClip(unrepresentableClip, 'gltf.2');
   assert.equal(issues.length, 1);
   assert.equal(issues[0]!.code, 'mixed_interpolation');
-  const adapted = adaptProjectForExport(
-    { ...project.document, animations: { [unrepresentableClip.id]: unrepresentableClip } },
-    { target: 'glb', modelPath: 'stepbox' },
-  );
+
   assert.throws(
     () =>
-      validateExportTarget(adapted, {
-        profileId: 'gltf.2',
-        errorMessage: 'glTF validation failed.',
-      }),
+      validateExportTarget(
+        { ...project.document, animations: { [unrepresentableClip.id]: unrepresentableClip } },
+        { target: 'glb', modelPath: 'stepbox' },
+        {
+          profileId: 'gltf.2',
+          errorMessage: 'glTF validation failed.',
+        },
+      ),
     (err: unknown) => err instanceof ProjectExportError,
   );
 }

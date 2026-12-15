@@ -1,4 +1,5 @@
-import type { ExportAdaptedDocument } from '../../adapter';
+import type { ExportAdapterInput } from '../../../project/exportInput';
+import type { ProjectDocument } from '../../../model';
 import type { AssetBuildIdentity } from '../../../project/asset';
 import { exportTargetDescriptorForPreset } from '../../compatibility';
 import type { ExportBundle } from '../../contract';
@@ -6,11 +7,12 @@ import { validateExportTarget } from '../../pipeline/validate';
 import { buildMinecraftActorBundle } from '../actor';
 
 export const exportGeckoLib5 = (
-  document: ExportAdaptedDocument,
+  document: ProjectDocument,
+  adapter: ExportAdapterInput,
   build: AssetBuildIdentity,
 ): ExportBundle => {
   const { artifact, target } = exportTargetDescriptorForPreset('geckolib5');
-  const validation = validateExportTarget(document, {
+  const { validation } = validateExportTarget(document, adapter, {
     profileId: target.id,
     errorMessage: 'GeckoLib 5 export validation failed.',
   });

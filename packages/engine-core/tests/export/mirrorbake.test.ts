@@ -12,7 +12,7 @@ import {
   type CubeNode,
   type ProjectDocument,
 } from '../../src/model';
-import { adaptProjectForExport, canonicalProjectFromExportAdapter } from '../../src/export/adapter';
+import { adaptProjectForExport } from '../../src/export/adapter';
 import { bakeMirroredBoneFrames } from '../../src/export/adapter/mirrorBake';
 import { validateMinecraftActorProfile } from '../../src/export/targetCheck/actor';
 import { validateExportTarget } from '../../src/export/pipeline/validate';
@@ -117,10 +117,10 @@ const roundFaceDecimals = (fKey: string | { readonly key: string }): string =>
 /** LOD0 oracle: the emitted quantized glTF read back through node TRS. */
 const emittedGltf = (document: ProjectDocument) => {
   const target = { target: 'glb', modelPath: 'main' } as const;
-  const validated = validateExportTarget(adaptProjectForExport(document, target), {
+  const validated = validateExportTarget(document, target, {
     profileId: 'gltf.2',
     errorMessage: 'glTF fixture failed validation.',
-  });
+  }).validation;
   return buildGltf(validated.document);
 };
 const lod0 = emittedGltf(doc);
@@ -176,11 +176,18 @@ assert.equal(analysis.parts.get('prop/root/c_rot')!.volume, 12);
 
 // #R2-4: Minecraft actor targets fold the mirror frames into geometry.
 const bedrock = { target: 'bedrock', namespace: 'demo', modelPath: 'main' } as const;
-for (const target of ['bedrock', 'geckolib5'] as const) {
-  const view = adaptProjectForExport(doc, { ...bedrock, target });
-  validateExportTarget(view, { profileId: view.formatProfile.id, errorMessage: target });
-}
-const adapted = adaptProjectForExport(doc, bedrock);
+const validateActor = (target: 'bedrock' | 'geckolib5') =>
+  validateExportTarget(
+    doc,
+    { ...bedrock, target },
+    {
+      profileId: target === 'bedrock' ? 'minecraft.bedrock' : 'minecraft.java.geckolib5',
+      errorMessage: target,
+    },
+  ).validation.document;
+const adapted = validateActor('bedrock');
+assert.deepEqual(validateActor('geckolib5').scene, adapted.scene);
+assert.deepEqual(validateActor('bedrock').scene, adapted.scene);
 assert.deepEqual(adapted.deliveryAdaptation?.mirroredBoneIds, ['root', 'hand']);
 for (const id of ['root', 'hand']) {
   const bone = adapted.scene.nodes[id] as BoneNode;
@@ -191,33 +198,14 @@ for (const id of ['root', 'hand']) {
 }
 const canonicalFaces = gltfWorldFaces(lod0Json, lod0.binary, texture, 1 / fixtureDensity);
 assert.equal(canonicalFaces.length, 12);
-const restored = canonicalProjectFromExportAdapter(adapted);
-const frames = (document: ProjectDocument) =>
-  Object.values(document.scene.nodes).map((n) => [
-    n.id,
-    n.transform,
-    n.kind === 'bone' ? n.canonicalFrame : null,
-    n.kind === 'cube' ? [n.boxUv, n.uvOffset ?? null, n.mirror, n.faces] : null,
-  ]);
-assert.deepEqual(frames(restored), frames(doc));
-// The fold bakes box UV into per-face rects; the record restores the authored mode.
-const boxCubes = ['host/root/base', 'prop/root/c_rot'];
-for (const id of boxCubes) {
-  assert.equal((doc.scene.nodes[id] as CubeNode).boxUv, true, `${id} fixture uses box UV`);
-  assert.equal((restored.scene.nodes[id] as CubeNode).boxUv, true, `${id} keeps box UV`);
+for (const id of ['host/root/base', 'prop/root/c_rot']) {
+  const source = doc.scene.nodes[id] as CubeNode;
+  const delivered = adapted.scene.nodes[id] as CubeNode;
+  assert.equal(source.boxUv, true);
+  assert.equal(delivered.boxUv, false);
+  assert.equal(delivered.uvOffset, undefined);
 }
-assert.deepEqual(Object.keys(adapted.deliveryAdaptation?.mirroredCubes ?? {}).sort(), boxCubes);
-assert.throws(
-  () =>
-    canonicalProjectFromExportAdapter({
-      ...adapted,
-      deliveryAdaptation: {
-        ...adapted.deliveryAdaptation,
-        mirroredCubes: { 'host/root/base': { boxUv: 'yes' } } as never,
-      },
-    }),
-  /mirroredCubes/,
-);
+assert.deepEqual(Object.keys(adapted.deliveryAdaptation!), ['mirroredBoneIds']);
 const pendingBundleChecks = (async () => {
   const resolveBlob = async () => null;
   for (const target of ['bedrock', 'geckolib5'] as const) {
@@ -316,9 +304,9 @@ const blocked = bakeMirroredBoneFrames({
 });
 assert.deepEqual(blocked.bakedBoneIds, ['hand']);
 
-// Undoing the fold restores the original animations, not just the transforms.
-const adaptedClip = adaptProjectForExport(withClip, bedrock);
-assert.deepEqual(canonicalProjectFromExportAdapter(adaptedClip).animations, withClip.animations);
+const sourceAnimations = structuredClone(withClip.animations);
+assert.deepEqual(adaptProjectForExport(withClip, bedrock).animations['swing']!.channels, baked);
+assert.deepEqual(withClip.animations, sourceAnimations);
 const sumClip = bakeMirroredBoneFrames({
   ...withClip,
   animations: {
@@ -345,24 +333,6 @@ assert.deepEqual(sumClip['own']!.keys[0]!.value[1], {
   kind: 'molang',
   source: '-(-(q.a)+(q.b))',
 });
-
-// A corrupted fold record fails closed instead of passing as canonical.
-assert.throws(
-  () =>
-    canonicalProjectFromExportAdapter({
-      ...adapted,
-      deliveryAdaptation: { mirroredBoneIds: 'root' as never },
-    }),
-  /mirroredBoneIds/,
-);
-assert.throws(
-  () =>
-    canonicalProjectFromExportAdapter({
-      ...adapted,
-      deliveryAdaptation: { mirroredBoneIds: ['host/root/base'] },
-    }),
-  /not a folded bone/,
-);
 
 // The left-handed diagnostic names the mirror only for a pure mirror frame.
 const blockedRoot = {

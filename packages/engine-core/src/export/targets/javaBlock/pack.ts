@@ -1,5 +1,6 @@
+import type { ExportAdapterInput } from '../../../project/exportInput';
 import { compareText } from '@ashfox/internal-contracts';
-import type { ExportAdaptedDocument } from '../../adapter';
+import type { ProjectDocument } from '../../../model';
 import type { AssetBuildIdentity } from '../../../project/asset';
 import { exportTargetDescriptorForPreset } from '../../compatibility';
 import { createCompactJsonExportFile, createCompactJsonPrimaryExportFile } from '../../json';
@@ -14,11 +15,12 @@ import {
 } from './exporter';
 
 export const exportMinecraftJavaBlock = (
-  document: ExportAdaptedDocument,
+  document: ProjectDocument,
+  adapter: ExportAdapterInput,
   build: AssetBuildIdentity,
 ): ExportBundle => {
   const descriptor = exportTargetDescriptorForPreset('java_block');
-  const validation = validateExportTarget(document, {
+  const { validation } = validateExportTarget(document, adapter, {
     profileId: descriptor.target.id,
     errorMessage: 'Minecraft Java export validation failed.',
   });

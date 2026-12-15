@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 
 import { compileProjectBundleResolved } from '../../src/export/pipeline/compile';
-import { adaptProjectForExport } from '../../src/export/adapter';
 import { exportGltfResolved } from '../../src/export/targets/gltf/exporter';
 import { canonicalTextureBytes } from '../../src/export/texture';
 import { BlobResolutionError, type BinaryExportFile } from '../../src/export/contract';
@@ -80,7 +79,8 @@ const run = async (): Promise<void> => {
     releaseResolver = resolveRelease;
   });
   const pending = exportGltfResolved(
-    adaptProjectForExport(document, { target: 'glb', modelPath: 'async_snapshot' }),
+    document,
+    { target: 'glb', modelPath: 'async_snapshot' },
     authority.build,
     {
       resolveBlob: async (blob) => {

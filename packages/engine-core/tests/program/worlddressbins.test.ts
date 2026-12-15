@@ -87,6 +87,20 @@ const boxAt = (x: number, z: number, facingDeg = 37): PlacementBox => ({
   footprint: [3, 1],
 });
 
+const horizontal = boxAt(0, 0, 0);
+assert.equal(placementsOverlap(horizontal, boxAt(0, 1, 0)), false);
+assert.equal(placementsOverlap(horizontal, boxAt(0, 1 - 5e-7, 0)), false);
+assert.equal(placementsOverlap(horizontal, boxAt(0, 1 - 2e-6, 0)), true);
+// Only the diagonal box's short axis separates the pair at 1.5.
+for (const [offset, overlaps] of [
+  [1.5, false],
+  [1.3, true],
+] as const) {
+  const diagonal = boxAt(offset, offset, 45);
+  assert.equal(placementsOverlap(horizontal, diagonal), overlaps);
+  assert.equal(placementsOverlap(diagonal, horizontal), overlaps);
+}
+
 // The first four blocks straddle both zero axes. Remaining blocks increase town density at a
 // distance from those queries, so the candidate counts must stay constant as the town expands.
 const runTown = (side: number): readonly number[][] => {

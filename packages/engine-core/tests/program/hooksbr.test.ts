@@ -14,7 +14,6 @@ import { compileDirectoryWorkspace } from '../support/camera';
 import { ASHFOX_WORKSPACE_COMPILER_FINGERPRINT } from '../../src/project/workspace';
 import { computeEntryBuildKey } from '../../src/project/workspace/hash';
 import { sha256ByteDigest } from '../../src/provenance/digest';
-import { adaptProjectForExport } from '../../src/export/adapter';
 import { validateExportTarget } from '../../src/export/pipeline/validate';
 
 import { buildGltf } from '../../src/export/targets/gltf/gltfDocument';
@@ -351,11 +350,15 @@ const main = async (): Promise<void> => {
   });
   assert.equal(opened.ok, true);
   if (!opened.ok) return;
-  const adapted = adaptProjectForExport(opened.project.document, {
-    target: 'glb',
-    modelPath: 'sword_actor',
-  });
-  const validated = validateExportTarget(adapted, { profileId: 'gltf.2', errorMessage: 'bad' });
+
+  const validated = validateExportTarget(
+    opened.project.document,
+    {
+      target: 'glb',
+      modelPath: 'sword_actor',
+    },
+    { profileId: 'gltf.2', errorMessage: 'bad' },
+  ).validation;
   const compiledGltf = buildGltf(validated.document);
   const hookedDoc = appendHooksToGltfDocument(compiledGltf.document, modelProd.hooks!, {
     unitScale: 1 / 16,

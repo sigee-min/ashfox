@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { loadSlicedShowcaseWorkspace, loadStdLibsCached } from '../support/showcasecache';
 import {
-  adaptProjectForExport,
   bakeModelCrowdBat,
   compileDirectoryWorkspace,
   encodeCanonicalPng,
@@ -215,9 +214,10 @@ const verifyBatAccuracy = (
       verifyBatAccuracy(doc1, bat1);
 
       const sealed = validateExportTarget(
-        adaptProjectForExport(doc1, { target: 'glb', modelPath: 'tideline_heron' }),
+        doc1,
+        { target: 'glb', modelPath: 'tideline_heron' },
         { profileId: 'gltf.2', errorMessage: 'gltf validation failed' },
-      ).document;
+      ).validation.document;
       const quantizedGltf = buildGltf(sealed);
       const batQuantized = bakeModelCrowdBat(doc1, quantizedGltf);
       assert.ok(batQuantized);

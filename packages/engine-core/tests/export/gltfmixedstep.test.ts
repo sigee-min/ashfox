@@ -6,7 +6,6 @@ import {
   gltfMixedStepTransitions,
 } from '../../src/animation/capability/gltfExport';
 
-import { adaptProjectForExport } from '../../src/export/adapter';
 import { exportGltfResolved } from '../../src/export/targets/gltf/exporter';
 import { decodeMeshoptGltfView } from '../../src/export/targets/gltf/mesh/meshopt';
 import { canonicalTextureBytes } from '../../src/export/texture';
@@ -121,13 +120,15 @@ const pending = (async () => {
       },
     ]),
   );
-  const adapted = adaptProjectForExport(
+
+  const bundle = await exportGltfResolved(
     document,
     readExportAdapterInput({ target: 'glb', modelPath: 'mixedstep' }),
+    base.build,
+    {
+      resolveBlob: async (blob) => textures.get(blob.key) ?? null,
+    },
   );
-  const bundle = await exportGltfResolved(adapted, base.build, {
-    resolveBlob: async (blob) => textures.get(blob.key) ?? null,
-  });
   const glbFile = bundle.files.find((f) => f.kind === 'binary' && f.path.endsWith('.glb'));
   assert.ok(glbFile?.kind === 'binary', 'expected compiled GLB binary');
   const parsed = parseGlbContainer<{
