@@ -392,11 +392,9 @@ const mkEmitter = (
   stageMask = 15,
 ): WorldAmbientEmitter => ({ preset, shape: 'box', min, max, rateScale, seed, stageMask });
 
-// 5 & 6. Legacy rain/snow emitters retired; combined ambient+weather budget.
-const testLegacyV2ManifestAndSharedBudget = async (): Promise<void> => {
-  const legacyEmitters: WorldAmbientEmitter[] = [
-    mkEmitter('rain', [-32, 0, -32], [32, 40, 32], 'weather_rain_rain'),
-    mkEmitter('snow', [-32, 0, -32], [32, 40, 32], 'weather_snowstorm_snow'),
+// 5. Local leaves and camera weather share the particle budget.
+const testSharedBudget = async (): Promise<void> => {
+  const emitters: WorldAmbientEmitter[] = [
     mkEmitter('leaf_fall', [0, 0, 0], [20, 8, 20], 'grove_leaves', 1, 3),
   ];
   const scene = new THREE.Scene();
@@ -409,7 +407,7 @@ const testLegacyV2ManifestAndSharedBudget = async (): Promise<void> => {
       nightLights: [],
       life: {
         ambientPresets: TEST_PRESETS,
-        ambientEmitters: legacyEmitters,
+        ambientEmitters: emitters,
         residents: [],
         residentModels: [],
         animals: [],
@@ -417,7 +415,7 @@ const testLegacyV2ManifestAndSharedBudget = async (): Promise<void> => {
       },
     },
   });
-  const world = await runtime.loadWorld('legacy_emitters', {
+  const world = await runtime.loadWorld('grove', {
     manifest,
     quality: 'mobile',
     streamSidecars: false,
@@ -430,7 +428,6 @@ const testLegacyV2ManifestAndSharedBudget = async (): Promise<void> => {
 
   const particlesGroup = world.root.getObjectByName('ashfoxWorldParticles') as THREE.Group;
   assert.ok(particlesGroup, 'unrelated leaf_fall emitter preserved');
-  assert.equal(particlesGroup.getObjectByName('ashfoxWorldParticles_shard_alpha'), undefined);
   const leafMesh = particlesGroup.getObjectByName(
     'ashfoxWorldParticles_cross_card_alpha',
   ) as THREE.Mesh;
@@ -487,7 +484,7 @@ const run = async (): Promise<void> => {
   await testRoofsAboveTerrainMax();
   await testExplicitZeroAndLegacyOmitted();
   await testCameraRigAndTranslatedWorldRoot();
-  await testLegacyV2ManifestAndSharedBudget();
+  await testSharedBudget();
   console.log('worldweatherfix tests ok');
 };
 

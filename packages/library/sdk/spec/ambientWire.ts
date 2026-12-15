@@ -127,7 +127,6 @@ const checkLifeAmbientPresets = (
   }
 };
 export const checkLifeAmbientEmitters = (life: Readonly<Record<string, unknown>>): void => {
-  if ('smoke' in life) failWorldWire('worldState.life.smoke is removed; use ambientEmitters');
   if (!Array.isArray(life.ambientEmitters)) {
     failWorldWire('worldState.life.ambientEmitters must be a list');
   }

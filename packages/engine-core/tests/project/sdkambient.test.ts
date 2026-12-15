@@ -214,23 +214,6 @@ const box = {
   rateScale: 1,
   stageMask: 15,
 };
-// A retired row must consume neither a texture slot nor a visible bin.
-const indexed = godotAmbient(
-  gdRuntime,
-  {
-    ambientPresets: { firefly: ALL_STD_PRESETS.firefly, rain: ALL_STD_PRESETS.rain },
-    ambientEmitters: [
-      { ...box, preset: 'rain', seed: 'weather_rain_rain' },
-      { ...box, seed: 'weather__firefly' },
-    ],
-  },
-  'rain',
-);
-assert.equal(indexed.error, '');
-assert.deepEqual(indexed.visible, [0]);
-assert.deepEqual(indexed.pixels[6]!.slice(0, 2), [0.05, 0.18]);
-assert.equal(indexed.pixels.length, 7);
-
 // Extend only the projected catalog, leaving the runtime implementation unchanged.
 const wire = buildGodotWire({
   drift: {
@@ -266,35 +249,29 @@ assert.deepEqual(packed.pixels[6]!.slice(0, 2), [-3.75, 0.625]);
 assert.deepEqual(packed.visible, [0]);
 assert.deepEqual(drift(valid, 'rain').visible, []);
 
-const surviving = (count: number, limit?: number) =>
+const packBoxes = (count: number, limit?: number) =>
   godotAmbient(
     gdRuntime,
     {
-      ambientPresets: { firefly: ALL_STD_PRESETS.firefly, rain: ALL_STD_PRESETS.rain },
-      ambientEmitters: [
-        ...Array(257).fill({ ...box, preset: 'rain', seed: 'weather_rain_rain' }),
-        ...Array.from({ length: count }, (_, i) => ({ ...box, seed: String(i) })),
-      ],
+      ambientPresets: { firefly: ALL_STD_PRESETS.firefly },
+      ambientEmitters: Array.from({ length: count }, (_, i) => ({ ...box, seed: String(i) })),
     },
     'rain',
     limit,
   );
-const retired = surviving(0);
-assert.equal(retired.error, '');
-assert.deepEqual(retired.images, []);
-assert.equal(retired.uploads, 0);
 for (const n of [128, 129]) {
-  const result = surviving(n);
+  const result = packBoxes(n);
   assert.equal(result.error, '');
   assert.deepEqual(result.images, [[1024, Math.ceil(n / 128)]]);
   assert.equal(result.uploads, 1);
+  assert.deepEqual(result.pixels[6]!.slice(0, 2), [0.05, 0.18]);
   assert.equal(result.pixels.length, n * 8 - 1);
   assert.deepEqual(
     result.visible,
     Array.from({ length: n }, (_, i) => i),
   );
 }
-const oversized = surviving(128, 1023);
+const oversized = packBoxes(128, 1023);
 assert.match(oversized.error, /texture limit/);
 assert.deepEqual(oversized.images, []);
 assert.equal(oversized.uploads, 0);

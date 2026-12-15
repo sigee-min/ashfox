@@ -33,7 +33,7 @@
                 };
                 bindings ??= new Dictionary<string, AmbientRule>();
                 bindings.Add(pair.Key, new AmbientRule(preset, (float)(double)row["initSpeedY"],
-                    (float)(double)row["spreadSpeed"], row.TryGetValue("condition", out var gate) ? (string)gate : "", "", ""));
+                    (float)(double)row["spreadSpeed"], row.TryGetValue("condition", out var gate) ? (string)gate : ""));
             }
         }
 
@@ -53,21 +53,15 @@
         internal readonly WorldAmbientPreset preset;
         internal readonly float vertical, spread;
         internal readonly string weather;
-        private readonly string shape, pattern;
 
         internal AmbientRule(WorldAmbientPreset preset, float vertical, float spread,
-            string weather, string shape, string pattern)
+            string weather)
         {
             this.preset = preset;
             this.vertical = vertical;
             this.spread = spread;
             this.weather = weather;
-            this.shape = shape;
-            this.pattern = pattern;
         }
-
-        internal bool Retired(WorldAmbientEmitter item) => item.shape == shape &&
-            System.Text.RegularExpressions.Regex.IsMatch(item.seed, pattern);
     }
 
     internal struct ParticleSource

@@ -8,7 +8,6 @@ import { WORLD_SPAWN_WIRE, WORLD_PREVIEW_WIRE } from '../../../../library/sdk/sp
 import { wireRequired } from '../../../../library/sdk/spec/wire';
 import {
   effectRules,
-  ambientRetirement,
   type AmbientPresetRule,
 } from '../../../../../packages/library/sdk/spec/ambient';
 import {
@@ -118,9 +117,6 @@ const buildGodotGameWireRules = (): string => {
 type AmbientRules = Readonly<Record<string, AmbientPresetRule>>;
 
 const buildAmbientRules = (rules: AmbientRules): string => {
-  const projected = Object.fromEntries(
-    Object.entries(rules).map(([id, rule]) => [id, { ...rule, retirement: ambientRetirement(id) }]),
-  );
   const tables = tableRows({
     AmbientPreset: WORLD_AMBIENT_PRESET_WIRE,
     AmbientEmitter: WORLD_AMBIENT_EMITTER_WIRE,
@@ -128,7 +124,7 @@ const buildAmbientRules = (rules: AmbientRules): string => {
   return (
     buildGodotWireRules(tables) +
     '\n\tconst AMBIENT_RULES := ' +
-    JSON.stringify(projected) +
+    JSON.stringify(rules) +
     '\n\tconst WEATHER_DEFAULTS := ' +
     JSON.stringify(environment.profiles)
   );

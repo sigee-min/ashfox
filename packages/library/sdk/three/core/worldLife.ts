@@ -12,7 +12,6 @@ import {
 import { LifeVehicles, type AshfoxWorldVehicleLoop } from './worldVehicles';
 import {
   createWorldParticlesController,
-  isRetiredWeatherEmitter,
   type AshfoxWorldParticlesController,
   type WorldParticleBudget,
 } from './worldParticles';
@@ -150,9 +149,9 @@ export function createWorldLifeController(
       kit?.release();
       kit = undefined;
     }
-    const activeEmitters = (life?.ambientEmitters ?? []).filter((e) => !isRetiredWeatherEmitter(e));
-    if (activeEmitters.length) {
-      particles = createWorldParticlesController(group, activeEmitters, {
+    const emitters = life?.ambientEmitters ?? [];
+    if (emitters.length) {
+      particles = createWorldParticlesController(group, emitters, {
         ...(quality ? { quality } : {}),
         ...(options.particleBudget ? { particleBudget: options.particleBudget } : {}),
         ...(life?.ambientPresets ? { presets: life.ambientPresets } : {}),

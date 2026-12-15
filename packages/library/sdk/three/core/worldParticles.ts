@@ -8,7 +8,6 @@ import {
   AMBIENT_EMITTER_SHAPES,
   AMBIENT_SPRITE_SHAPES,
   type AmbientPresetId,
-  ambientRetirement,
   type AmbientPresetRule,
   type AmbientSpriteShape,
   type AmbientTuningSpec,
@@ -108,19 +107,6 @@ export function createWorldParticleBudget(
       };
     },
   };
-}
-
-const retirementRules = new Map(
-  (Object.keys(effectRules) as (keyof typeof effectRules)[]).map((id) => {
-    const { shape, pattern } = ambientRetirement(id);
-    return [id, { shape, seed: new RegExp(pattern) }] as const;
-  }),
-);
-
-/** Legacy compiler boxes are superseded by camera-local weather VFX. */
-export function isRetiredWeatherEmitter(emitter: WorldAmbientEmitter): boolean {
-  const rule = retirementRules.get(emitter.preset);
-  return emitter.shape === rule?.shape && rule.seed.test(emitter.seed);
 }
 
 export interface AshfoxWorldParticlesOptions {

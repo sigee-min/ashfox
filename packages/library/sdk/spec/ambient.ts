@@ -23,13 +23,6 @@ export const AMBIENT_RAIN_CONDITION =
   Object.values(environment.profiles).find((p) => p.wetness > 0)?.preset ?? '';
 export type AmbientPresetId = string;
 
-/** Compiler weather boxes require a nonempty condition between prefix and preset suffix. */
-export function ambientRetirement(preset: string) {
-  // Use the common ECMAScript/PCRE subset. The final assertion also excludes trailing newlines.
-  const literal = preset.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return { shape: 'box', pattern: '^weather_[\\s\\S]+_' + literal + '(?![\\s\\S])' } as const;
-}
-
 /** Local camera volume and default top-down precipitation grid, in metres. */
 export const WEATHER_VOLUME = Object.freeze({ width: 30, height: 20, belowCamera: 6 });
 export const WEATHER_GRID = Object.freeze({ resolution: 64, span: 32, maxSplashSlope: 0.75 });

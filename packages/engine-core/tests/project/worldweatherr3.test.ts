@@ -9,7 +9,6 @@ import type { WorldAmbientEmitter } from '../../../../packages/library/sdk/spec/
 import {
   WeatherOcclusionMap,
   createAshfoxRuntime,
-  isRetiredWeatherEmitter,
   type AshfoxWorldManifest,
 } from '../../../../packages/library/sdk/three/adapters/v185';
 import { THREE_V185_SHADERS } from '../../../../packages/library/sdk/three/adapters/v185/shaderAdapter';
@@ -222,48 +221,20 @@ const testWeatherQuadFrustumCulling = (): void => {
   );
 };
 
-const mkBoxEmitter = (
-  preset: Exclude<WorldAmbientEmitter['preset'], 'chimney_smoke'>,
-  seed: string,
-): WorldAmbientEmitter => ({
-  preset,
-  shape: 'box',
-  min: [-8, 0, -8],
-  max: [8, 12, 8],
-  rateScale: 1,
-  seed,
-  stageMask: 15,
-});
-
-// 3. Identify generated legacy weather emitters by provenance at the manifest boundary.
-const testLegacyWeatherEmitterProvenance = async (): Promise<void> => {
-  assert.equal(isRetiredWeatherEmitter(mkBoxEmitter('rain', 'weather_rain_rain')), true);
-  assert.equal(isRetiredWeatherEmitter(mkBoxEmitter('snow', 'weather_snowstorm_snow')), true);
-  assert.equal(isRetiredWeatherEmitter(mkBoxEmitter('ember', 'weather_rain_ember')), true);
-  assert.equal(
-    isRetiredWeatherEmitter(mkBoxEmitter('leaf_fall', 'weather_snowstorm_leaf_fall')),
-    true,
-  );
-  assert.equal(isRetiredWeatherEmitter(mkBoxEmitter('rain', 'greenhouse_rain')), false);
-  assert.equal(isRetiredWeatherEmitter(mkBoxEmitter('snow', 'courtyard_snow')), false);
-  const pointRain: WorldAmbientEmitter = {
-    preset: 'rain',
-    shape: 'point',
-    position: [0, 2, 0],
-    rateScale: 1,
-    seed: 'weather_rain_rain',
-    stageMask: 15,
-  };
-  assert.equal(isRetiredWeatherEmitter(pointRain), false);
-
-  const scene = new THREE.Scene();
-  const runtime = makeMockRuntime(scene);
+const rainInstances = async (seed: string): Promise<number> => {
+  const runtime = makeMockRuntime(new THREE.Scene());
   const manifest = makeManifest([
-    mkBoxEmitter('ember', 'weather_rain_ember'),
-    mkBoxEmitter('rain', 'greenhouse_rain'),
-    mkBoxEmitter('leaf_fall', 'grove_leaves'),
+    {
+      preset: 'rain',
+      shape: 'box',
+      min: [-8, 0, -8],
+      max: [8, 12, 8],
+      rateScale: 1,
+      seed,
+      stageMask: 15,
+    },
   ]);
-  const world = await runtime.loadWorld('provenance_test', {
+  const world = await runtime.loadWorld('local_rain', {
     manifest,
     quality: 'high',
     streamSidecars: false,
@@ -276,13 +247,9 @@ const testLegacyWeatherEmitterProvenance = async (): Promise<void> => {
 
   const particlesGroup = world.root.getObjectByName('ashfoxWorldParticles') as THREE.Group;
   assert.ok(particlesGroup);
-  assert.equal(particlesGroup.getObjectByName('ashfoxWorldParticles_puff_additive'), undefined);
-  const localRainMesh = particlesGroup.getObjectByName(
-    'ashfoxWorldParticles_shard_alpha',
-  ) as THREE.Mesh;
-  assert.ok(localRainMesh, 'unrelated localized rain box kept');
-  assert.ok((localRainMesh.geometry as THREE.InstancedBufferGeometry).instanceCount > 0);
+  const count = sumGroupInstances(particlesGroup);
   world.dispose();
+  return count;
 };
 
 // 4. Direct world.weather.update() enforces the shared particle cap immediately before render.
@@ -359,7 +326,9 @@ const testDirectWeatherUpdateEnforcesSharedCap = async (tier: 'mobile' | 'high')
 const run = async (): Promise<void> => {
   testOcclusionResetAfterExpandedBake();
   testWeatherQuadFrustumCulling();
-  await testLegacyWeatherEmitterProvenance();
+  const rain = await rainInstances('greenhouse_rain');
+  assert.ok(rain > 0);
+  assert.equal(await rainInstances('weather_greenhouse_rain'), rain);
   await testDirectWeatherUpdateEnforcesSharedCap('mobile');
   await testDirectWeatherUpdateEnforcesSharedCap('high');
   console.log('worldweatherr3 tests ok');
