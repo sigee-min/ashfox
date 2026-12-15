@@ -7,13 +7,9 @@ const ts = require('typescript');
 const { collectDirectoryFiles, collectTypeScriptFiles } = require('../shared');
 const {
   analyzeProgramUnusedExports,
-  buildScriptIndex,
-  exportKey,
-  isDeclarationFile,
   isTestPath,
   normalizePath,
   publicExportGraphFromProgram,
-  scriptConsumes,
   transitiveUnreachableFromProgram,
 } = require('./deadcodeAst');
 const { orphanDeclarationFiles, scriptAndSiteFindings } = require('./deadcodeScope');
@@ -116,52 +112,6 @@ const publicExportGraph = (config, entryFiles, baseRoot = repoRoot) => {
   return publicExportGraphFromProgram(program, program.getTypeChecker(), entryFiles, baseRoot);
 };
 
-const parseTsPrune = (output) =>
-  output
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((line) => {
-      const match = /^(.*):(\d+) - (.*?)( \(used in module\))?$/.exec(line);
-      if (!match) throw new Error(`unrecognized ts-prune output: ${line}`);
-      return {
-        file: normalizePath(match[1]),
-        line: Number(match[2]),
-        symbol: match[3],
-        usedInModule: match[4] !== undefined,
-        source: line,
-      };
-    });
-
-const inspectUnusedExports = ({
-  output,
-  productionOutput,
-  publicExports,
-  declaredExports,
-  scripts = [],
-}) => {
-  const scriptIndex = buildScriptIndex(scripts);
-  const isDeclared = (entry) =>
-    declaredExports === undefined || declaredExports.get(entry.file)?.has(entry.symbol) === true;
-  const isOwned = (entry) => isDeclared(entry) && !publicExports.has(exportKey(entry));
-  const entries = parseTsPrune(output);
-  const findings = entries
-    .filter((entry) => isOwned(entry))
-    .filter(
-      (entry) =>
-        !entry.usedInModule ||
-        (!isDeclarationFile(entry.file) && !scriptConsumes(scriptIndex, entry)),
-    )
-    .map((entry) => ({ ...entry, kind: entry.usedInModule ? 'module-local' : 'unused' }));
-  if (productionOutput === undefined) return findings;
-  const reported = new Set(entries.map(exportKey));
-  const testOnly = parseTsPrune(productionOutput)
-    .filter((entry) => !reported.has(exportKey(entry)) && isOwned(entry))
-    .filter((entry) => !isDeclarationFile(entry.file) && !scriptConsumes(scriptIndex, entry))
-    .map((entry) => ({ ...entry, kind: 'test-only' }));
-  return [...findings, ...testOnly];
-};
-
 const repositoryScripts = (root = repoRoot) => {
   const run = spawnSync('git', ['ls-files', '-z', '--', '*.js', '*.mjs', '*.cjs'], {
     cwd: root,
@@ -258,7 +208,6 @@ if (require.main === module) {
 module.exports = {
   analyzeProgramUnusedExports: (opts) =>
     analyzeProgramUnusedExports({ baseRoot: repoRoot, ...opts }),
-  inspectUnusedExports,
   repositoryScripts,
   orphanDeclarationFiles,
   packageExportEntries,

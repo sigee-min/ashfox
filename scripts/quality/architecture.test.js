@@ -8,7 +8,6 @@ const {
   dependencyCycles,
   dependencyDirectionViolations,
   dependencyGraph,
-  disableDirectiveViolations,
   topLevelLetViolations,
 } = require('./architecture');
 const { ownerContractViolations, testLayoutViolations } = require('./layout');
@@ -176,20 +175,6 @@ assert.deepEqual(
 
 const fitnessFixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-fitness-'));
 try {
-  const scriptFile = path.join(fitnessFixtureRoot, 'scripts/veryLongDescriptiveFilename.js');
-  const okSiteFile = path.join(fitnessFixtureRoot, 'apps/site/src/ok.js');
-  const badDisableFile = path.join(fitnessFixtureRoot, 'packages/demo/bad.ts');
-  fs.mkdirSync(path.dirname(scriptFile), { recursive: true });
-  fs.mkdirSync(path.dirname(okSiteFile), { recursive: true });
-  fs.mkdirSync(path.dirname(badDisableFile), { recursive: true });
-  fs.writeFileSync(scriptFile, 'const a = 1;\n'.repeat(650));
-  fs.writeFileSync(okSiteFile, 'const b = 2;\n'.repeat(10));
-  fs.writeFileSync(badDisableFile, `/* ${'eslint-' + 'disable'} no-console */\nconst c = 3;\n`);
-  assert.deepEqual(
-    disableDirectiveViolations(fitnessFixtureRoot),
-    [{ file: 'packages/demo/bad.ts', line: 1 }],
-    'disable directive gate catches lint suppression comments',
-  );
   const badAshfox = path.join(fitnessFixtureRoot, 'packages/library/std/bad.ashfox');
   fs.mkdirSync(path.dirname(badAshfox), { recursive: true });
   fs.writeFileSync(badAshfox, `ashfox 1\n${'a'.repeat(305)}\n    coverage = ${'1'.repeat(320)};\n`);

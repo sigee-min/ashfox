@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
-const { compareText, readJson } = require('../shared');
+const { collectDirectoryFiles, compareText, readJson } = require('../shared');
 
 const readModuleSpecifiers = (source) => {
   const specifiers = [];
@@ -13,23 +13,6 @@ const readModuleSpecifiers = (source) => {
     specifiers.push(match[1]);
   }
   return specifiers;
-};
-
-const walk = (directory, predicate) => {
-  const files = [];
-  const entries = fs
-    .readdirSync(directory, { withFileTypes: true })
-    .sort((left, right) => compareText(left.name, right.name));
-  for (const entry of entries) {
-    const value = path.join(directory, entry.name);
-    if (entry.isDirectory()) {
-      if (entry.name === 'node_modules' || entry.name === 'dist') continue;
-      files.push(...walk(value, predicate));
-    } else if (predicate(value)) {
-      files.push(value);
-    }
-  }
-  return files;
 };
 
 const workspacePolicyViolations = (workspaces, policy) => {
@@ -120,8 +103,31 @@ const importBoundaryViolations = ({ repoRoot, filePath, specifiers, boundary }) 
   return violations;
 };
 
-const repositoryPolicyViolations = (repoRoot, architecture) => {
+const scriptImportViolations = (repoRoot) => {
+  const engine = path.join(repoRoot, 'packages/engine-core/src');
   const violations = [];
+  for (const root of ['scripts', 'apps']) {
+    const files = collectDirectoryFiles(path.join(repoRoot, root), {
+      extensions: ['.js'],
+      ignoredDirs: ['node_modules', 'dist', 'build'],
+    });
+    for (const { fullPath: file, relative } of files) {
+      for (const specifier of readModuleSpecifiers(fs.readFileSync(file, 'utf8'))) {
+        if (!specifier.startsWith('.')) continue;
+        const target = path.resolve(path.dirname(file), specifier).replace(/\.[jt]sx?$/, '');
+        if (target.startsWith(engine + path.sep) && target !== path.join(engine, 'index')) {
+          violations.push(
+            `quality: ${root}/${relative} imports private engine module ${specifier}; use the public engine barrel`,
+          );
+        }
+      }
+    }
+  }
+  return violations;
+};
+
+const repositoryPolicyViolations = (repoRoot, architecture) => {
+  const violations = scriptImportViolations(repoRoot);
   const rootPackage = readJson(path.join(repoRoot, 'package.json'));
   violations.push(
     ...workspacePolicyViolations(rootPackage.workspaces ?? [], architecture.workspacePolicy),
@@ -138,11 +144,11 @@ const repositoryPolicyViolations = (repoRoot, architecture) => {
   );
 
   for (const boundary of architecture.sourceImportBoundaries) {
-    const extensions = new Set(boundary.extensions);
-    const sourceFiles = walk(path.join(repoRoot, boundary.source), (filePath) =>
-      extensions.has(path.extname(filePath)),
-    );
-    for (const filePath of sourceFiles) {
+    const sourceFiles = collectDirectoryFiles(path.join(repoRoot, boundary.source), {
+      extensions: boundary.extensions,
+      ignoredDirs: ['node_modules', 'dist'],
+    });
+    for (const { fullPath: filePath } of sourceFiles) {
       violations.push(
         ...importBoundaryViolations({
           repoRoot,
@@ -207,6 +213,5 @@ module.exports = {
   importBoundaryViolations,
   internalContractsParityViolations,
   repositoryPolicyViolations,
-
   workspacePolicyViolations,
 };

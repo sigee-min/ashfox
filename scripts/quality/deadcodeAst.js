@@ -408,11 +408,7 @@ const transitiveUnreachableFromProgram = (opts) =>
 module.exports = {
   isTestPath,
   analyzeProgramUnusedExports,
-  buildScriptIndex,
-  exportKey,
-  isDeclarationFile,
   normalizePath,
   publicExportGraphFromProgram,
-  scriptConsumes,
   transitiveUnreachableFromProgram,
 };

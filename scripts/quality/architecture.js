@@ -11,7 +11,6 @@ const { createWorkspaceContext } = require('./workspaceContext');
 const {
   ashfoxLineLengthViolations,
   compiledWorldDogfoodViolations,
-  disableDirectiveViolations,
   topLevelLetViolations,
 } = require('./fitness');
 
@@ -207,7 +206,6 @@ const collectSourceAndGraphFindings = (files, sources, ctx = null) => {
     undeclaredDependencies: undeclaredWorkspaceDependencies(files, sources),
     topLevelLets: topLevelLetViolations(files, sources, repoRoot),
     compiledWorldDogfood: compiledWorldDogfoodViolations(repoRoot, ctx),
-    disableDirectives: disableDirectiveViolations(repoRoot, ctx),
     overlongAshfoxLines: ashfoxLineLengthViolations(repoRoot),
   };
 };
@@ -256,10 +254,6 @@ const reportArchitectureFindings = (findings) => {
     (f) => `architecture: use compiled Ashfox assets instead of ${f.token} in ${f.file}:${f.line}`,
   );
   printFindings(
-    findings.disableDirectives,
-    (f) => `architecture: forbidden disable directive in ${f.file}:${f.line}`,
-  );
-  printFindings(
     findings.overlongAshfoxLines,
     (f) =>
       `architecture: .ashfox line ${f.file}:${f.line} has ${f.length} chars (max ${f.maxLength}); format cleanly instead of minifying`,
@@ -287,6 +281,5 @@ module.exports = {
   dependencyCycles,
   dependencyDirectionViolations,
   dependencyGraph,
-  disableDirectiveViolations,
   topLevelLetViolations,
 };

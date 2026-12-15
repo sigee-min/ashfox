@@ -6,7 +6,6 @@ const ts = require('typescript');
 
 const {
   analyzeProgramUnusedExports,
-  inspectUnusedExports,
   scriptAndSiteFindings,
   repositoryScripts,
   orphanDeclarationFiles,
@@ -59,67 +58,6 @@ try {
       options: {},
     }),
     [],
-  );
-
-  const publicExports = new Set(['fixture/src/index.ts:publicValue']);
-  const output = [
-    'fixture/src/index.ts:1 - publicValue',
-    'fixture/src/internal.ts:1 - internalDead',
-    'fixture/src/used.ts:1 - usedHelper (used in module)',
-  ].join('\n');
-  assert.deepStrictEqual(
-    inspectUnusedExports({ output, publicExports }).map((entry) => [entry.symbol, entry.kind]),
-    [
-      ['internalDead', 'unused'],
-      ['usedHelper', 'module-local'],
-    ],
-    'unused and module-local internal exports must fail while public exports pass',
-  );
-  assert.deepStrictEqual(
-    inspectUnusedExports({
-      output: [
-        'fixture/src/types.d.ts:1 - DeclaredShape (used in module)',
-        'fixture/src/env.ts:1 - SCRIPT_TINT (used in module)',
-      ].join('\n'),
-      publicExports,
-      scripts: ["import { SCRIPT_TINT } from '../fixture/src/env.ts';\n"],
-    }),
-    [],
-    'declaration files and exports read by repository scripts are not module-local',
-  );
-  assert.deepStrictEqual(
-    inspectUnusedExports({
-      output: 'fixture/src/index.ts:1 - publicValue',
-      productionOutput: [
-        'fixture/src/index.ts:1 - publicValue',
-        'fixture/src/probe.ts:1 - testProbe',
-        'fixture/src/seam.ts:1 - testedSeam (used in module)',
-      ].join('\n'),
-      publicExports,
-    }).map((entry) => [entry.symbol, entry.kind]),
-    [
-      ['testProbe', 'test-only'],
-      ['testedSeam', 'test-only'],
-    ],
-    'an export only tests read must fail, including symbols used locally',
-  );
-  assert.deepStrictEqual(
-    inspectUnusedExports({
-      output,
-      publicExports,
-      allowances: [{ file: 'fixture/src/internal.ts', symbol: 'internalDead' }],
-    }).map((entry) => entry.symbol),
-    ['internalDead', 'usedHelper'],
-    'the gate must not accept an allowance list that hides unused exports',
-  );
-  assert.deepStrictEqual(
-    inspectUnusedExports({
-      output,
-      publicExports,
-      declaredExports: new Map([['fixture/src/index.ts', new Set(['publicValue'])]]),
-    }),
-    [],
-    'exports the compiler does not declare must not be reported',
   );
 
   const packageRoot = path.join(fixture, 'package');
@@ -210,6 +148,8 @@ try {
       'export const testOnly = 4;',
       'void testOnly;',
       'export const shared = 5;',
+      'export const scriptOnly = 6;',
+      'void scriptOnly;',
     ].join('\n'),
   );
   fs.writeFileSync(
@@ -238,6 +178,7 @@ try {
     program: astProgram,
     entryFiles: new Set(['src/index.ts']),
     baseRoot: astRoot,
+    scripts: ["import { scriptOnly } from '../src/mod.ts';"],
   }).map((f) => [f.file, f.symbol, f.kind]);
   assert.deepStrictEqual(astFindings, [
     ['src/mod.ts', 'dead', 'unused'],
