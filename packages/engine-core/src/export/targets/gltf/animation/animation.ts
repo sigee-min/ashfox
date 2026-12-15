@@ -1,5 +1,5 @@
 import { compareText } from '@ashfox/internal-contracts';
-import type { AnimationClip, ProjectDocument, TransformChannel, Vec3 } from '../../../../model';
+import type { AnimationClip, ProjectDocument, TransformChannel } from '../../../../model';
 import type { ExportAdaptedDocument } from '../../../adapter';
 import { canonicalQuaternionFromEuler } from '../../../../model/transform';
 import type { Quat } from '../../../../animation/contract';
@@ -33,9 +33,6 @@ interface GltfAnimationCompileOptions {
   restScaleById: ReadonlyMap<string, [number, number, number]>;
   unitScale: number;
 }
-
-const quaternionFromEuler = (rotation: Vec3): [number, number, number, number] =>
-  [...canonicalQuaternionFromEuler(rotation)] as [number, number, number, number];
 
 const compileVec3Values = (
   values: readonly NumericAnimationVec3[],
@@ -204,7 +201,7 @@ const compileBakedRotationSamples = (
 } => {
   const mixed = isMixedStepLinearChannel(channel);
   const preTimes = mixed ? mixedPreTimes(channel) : new Map<number, number>();
-  const restQuat = quaternionFromEuler(restEuler);
+  const restQuat = canonicalQuaternionFromEuler(restEuler);
   const firstQ = mulQuat(restQuat, channel.keys[0]!.quaternion!);
   const lastQ = mulQuat(restQuat, channel.keys[channel.keys.length - 1]!.quaternion!);
   const times: number[] = [];
@@ -385,7 +382,7 @@ const emittedRestValue = (
   context: ClipContext,
 ): readonly number[] | undefined => {
   if (channel.property === 'rotation') {
-    return quaternionFromEuler(restValueForChannel(channel, context.options));
+    return canonicalQuaternionFromEuler(restValueForChannel(channel, context.options));
   }
   if (channel.property === 'position') return restValueForChannel(channel, context.options);
   return context.nodeScaleById.get(channel.targetNodeId);

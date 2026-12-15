@@ -1,6 +1,6 @@
 import type { CurveSpec, Quat } from './contract';
 import type { Vec3 } from '../model/identity';
-import { add3, cross3, scale3 } from '../math/vec3';
+import { add3, addScaled3, cross3, scale3 } from '../math/vec3';
 import { evaluateCurve } from './curves';
 import { keySample, trackClock } from './timing';
 const dotQuat = (a: Quat, b: Quat): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
@@ -61,15 +61,20 @@ export const quatFromEulerXyzDeg = (deg: Vec3): Quat => {
 };
 
 /** Rotate a 3D vector by a unit quaternion. */
-export const rotateVec3ByQuat = (v: Vec3, q: Quat): Vec3 => {
-  const [qx, qy, qz, qw] = q;
-  const cx = qy * v[2] - qz * v[1];
-  const cy = qz * v[0] - qx * v[2];
-  const cz = qx * v[1] - qy * v[0];
-  const sx = qy * cz - qz * cy;
-  const sy = qz * cx - qx * cz;
-  const sz = qx * cy - qy * cx;
-  return [v[0] + 2 * (qw * cx + sx), v[1] + 2 * (qw * cy + sy), v[2] + 2 * (qw * cz + sz)];
+export const rotateVec3ByQuat = (
+  v: Vec3,
+  q: Quat,
+  order: 'standard' | 'quantized' = 'standard',
+): Vec3 => {
+  const axis: Vec3 = [q[0], q[1], q[2]];
+  const cross = cross3(axis, v);
+  // Quantized glTF translations require the scalar term inside the second cross
+  // product. Distributing it changes rounding and therefore serialized bytes.
+  const delta =
+    order === 'quantized'
+      ? cross3(axis, addScaled3(cross, v, q[3]))
+      : addScaled3(cross3(axis, cross), cross, q[3]);
+  return addScaled3(v, delta, 2);
 };
 
 /** Geodesic angle in radians between two unit quaternions, in [0, pi]. */

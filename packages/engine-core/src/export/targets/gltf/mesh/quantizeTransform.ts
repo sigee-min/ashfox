@@ -1,3 +1,4 @@
+import { rotateVec3ByQuat } from '../../../../animation/quat';
 import { align4 } from '@ashfox/internal-contracts';
 import type { GltfBufferView, GltfDocument, GltfMesh, GltfNode } from '../contract';
 import type { GltfBinaryWriter } from './binary';
@@ -51,18 +52,6 @@ export const readAccessorValues = (
   return out;
 };
 
-const rotateVec3ByQuat = (
-  v: readonly [number, number, number],
-  q: readonly [number, number, number, number],
-): [number, number, number] => {
-  const [qx, qy, qz, qw] = q;
-  const [vx, vy, vz] = v;
-  const tx = qy * vz - qz * vy + qw * vx;
-  const ty = qz * vx - qx * vz + qw * vy;
-  const tz = qx * vy - qy * vx + qw * vz;
-  return [vx + 2 * (qy * tz - qz * ty), vy + 2 * (qz * tx - qx * tz), vz + 2 * (qx * ty - qy * tx)];
-};
-
 const transformInstancedNode = (
   node: GltfNode,
   bounds: PositionBounds,
@@ -94,6 +83,7 @@ const transformInstancedNode = (
     const d = rotateVec3ByQuat(
       [sx * bounds.center[0], sy * bounds.center[1], sz * bounds.center[2]],
       q,
+      'quantized',
     );
     [nextTr[i * 3], nextTr[i * 3 + 1], nextTr[i * 3 + 2]] = [
       (tr[i * 3]! - pt[0]) / ps[0] + d[0],
@@ -152,6 +142,7 @@ export const transformNodeForBounds = (
   const d = rotateVec3ByQuat(
     [s[0] * c[0], s[1] * c[1], s[2] * c[2]],
     node.rotation ?? [0, 0, 0, 1],
+    'quantized',
   );
   return {
     ...node,

@@ -15,7 +15,7 @@ import {
 } from '../../../../model';
 import type { GltfPrimitiveData } from '../data';
 import { insetChartUvs, remapUvsByRect, uvInsetTexelsFor } from '../material/atlasPack';
-import { multiplyVec3 } from '../spatial';
+import { scale3 } from '../../../../math/vec3';
 import type { GltfSceneCompileOptions } from '../graph';
 
 const FACE_NORMALS: Record<CubeFaceDirection, Vec3> = {
@@ -78,7 +78,7 @@ export const compileGltfCubePrimitiveData = (
     }
     const texture = face.textureId === null ? undefined : document.textures[face.textureId];
     const positions = cubeFaceCorners(direction, from, to).flatMap((position) =>
-      multiplyVec3(position, options.unitScale),
+      scale3(position, options.unitScale),
     );
     const normal = FACE_NORMALS[direction];
     const normals = [normal, normal, normal, normal].flatMap((value) => value);

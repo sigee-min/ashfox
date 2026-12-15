@@ -1,3 +1,4 @@
+import { hash2d } from '../../math/noise';
 import { clamp01 } from '@ashfox/internal-contracts';
 import { lodColumnCentre, worldLod0ColumnGrid } from './columnGrid';
 
@@ -8,12 +9,6 @@ const smin = (a: number, b: number, k: number): number => {
 };
 
 export const smax = (a: number, b: number, k: number): number => -smin(-a, -b, k);
-
-export const hash2d = (ix: number, iz: number, seed: number): number => {
-  let h = (Math.imul(ix, 374761393) + Math.imul(iz, 668265263) + Math.imul(seed, 1442695041)) | 0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-};
 
 const valueNoise2d = (sx: number, sz: number, oSeed: number): number => {
   const ix = Math.floor(sx);

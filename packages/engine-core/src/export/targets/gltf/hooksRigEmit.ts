@@ -11,7 +11,7 @@ import { isIdentityRotation } from '../../../math/vec3';
 import { quatFromMat4 } from '../../../animation/quat';
 import type { GltfDocument, GltfNode } from './contract';
 import { invertAffineMat4, multiplyMat4, trsMat4, type Mat4 } from './mesh/transform';
-import { quaternionFromEuler } from './spatial';
+import { canonicalQuaternionFromEuler } from '../../../model/transform';
 
 export interface BoneLocalPose {
   readonly translation: [number, number, number];
@@ -189,7 +189,9 @@ const buildRigSocketEmptyNode = (
     socket.upAxis ?? [0, 1, 0],
     socket.zAxis ?? [0, 0, 1],
   ]);
-  const localQuat = isIdentityRotation(localRotDeg) ? undefined : quaternionFromEuler(localRotDeg);
+  const localQuat = isIdentityRotation(localRotDeg)
+    ? undefined
+    : canonicalQuaternionFromEuler(localRotDeg);
   const worldMat = boneWorldMat
     ? multiplyMat4(boneWorldMat, trsMat4(localPos, localQuat ?? [0, 0, 0, 1], [1, 1, 1]))
     : undefined;

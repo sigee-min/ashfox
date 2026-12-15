@@ -9,7 +9,7 @@ import type {
 import { canonicalPlaneTextureUvCorners, planeFaceOrder } from '../../../../model/planeUv';
 import type { GltfPrimitiveData } from '../data';
 import { insetChartUvs, remapUvsByRect, uvInsetTexelsFor } from '../material/atlasPack';
-import { multiplyVec3 } from '../spatial';
+import { scale3 } from '../../../../math/vec3';
 import type { GltfSceneCompileOptions } from '../graph';
 
 const faceUvs = (
@@ -61,7 +61,7 @@ const compilePlaneFace = (
       : remapUvsByRect(rawUvs, options.uvRectByTextureId?.get(face.textureId));
   const material = planeMaterial(face.textureId, options);
   return {
-    positions: corners.flatMap((corner) => multiplyVec3(corner, options.unitScale)),
+    positions: corners.flatMap((corner) => scale3(corner, options.unitScale)),
     normals: [normal, normal, normal, normal].flatMap((value) => value),
     ...(uvs ? { uvs } : {}),
     ...(material === undefined ? {} : { material }),

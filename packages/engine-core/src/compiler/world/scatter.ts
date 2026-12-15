@@ -1,3 +1,4 @@
+import { hash2d } from '../../math/noise';
 import { sampleLanePoints } from './village/modernLane';
 import { type FixtureCatalog } from './village/propCatalog';
 import { createMulberry32 } from '../../math/rng';
@@ -13,7 +14,6 @@ import {
   type WorldScatterInstance,
 } from './contract';
 import { hitsSettlementFootprint } from './landUse';
-import { hash2d } from './noise';
 import {
   createScatterPolicies,
   type ScatterEnvironment,

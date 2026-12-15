@@ -1,26 +1,14 @@
 import { fetchGlbBuffer } from './glbBuffers';
 import { LoadingManager } from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import * as MeshoptModule from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { attachMeshoptDecoder } from './meshoptDecoder';
 import {
   prepareAshfoxTemplate,
   registerSharedTextures,
   trackSharedTextureUrlQuery,
 } from '../../../packages/library/sdk/three/adapters/v185';
 
-type MeshoptDecoderType = Parameters<GLTFLoader['setMeshoptDecoder']>[0] & {
-  useWorkers?: (count: number) => void;
-};
-
-const meshoptDecoder =
-  (MeshoptModule as { MeshoptDecoder?: MeshoptDecoderType }).MeshoptDecoder ?? null;
-
-if (typeof Worker !== 'undefined' && typeof meshoptDecoder?.useWorkers === 'function') {
-  const hc = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 4 : 4;
-  meshoptDecoder.useWorkers(Math.min(4, Math.max(1, hc >> 1)));
-}
-
-const sharedLoader = registerSharedTextures(new GLTFLoader().setMeshoptDecoder(meshoptDecoder));
+const sharedLoader = registerSharedTextures(new GLTFLoader());
 
 const searchOf = (src: string): string => {
   const str = String(src);
@@ -47,7 +35,7 @@ const createScopedLoader = (search: string): GLTFLoader => {
   manager.setURLModifier((url) =>
     /^(blob:|data:)/i.test(url) || url.includes('?') ? url : `${url}${search}`,
   );
-  return registerSharedTextures(new GLTFLoader(manager).setMeshoptDecoder(meshoptDecoder));
+  return registerSharedTextures(new GLTFLoader(manager));
 };
 
 /** Parses a cached GLB zero-copy with shared textures, Meshopt workers, and scene prep. */
@@ -60,8 +48,9 @@ export const loadGlbFromCache = async (
 ): Promise<GLTF> => {
   trackSharedTextureUrlQuery(src);
   const buffer = await fetchGlbBuffer(src, { onProgress, signal });
+  const loader = await attachMeshoptDecoder(createScopedLoader(searchOf(src)));
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-  const gltf = await createScopedLoader(searchOf(src)).parseAsync(buffer, resolveResourcePath(src));
+  const gltf = await loader.parseAsync(buffer, resolveResourcePath(src));
   prepareAshfoxTemplate(gltf.scene);
   return gltf;
 };

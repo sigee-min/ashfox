@@ -2,7 +2,8 @@ import type { StructureProduct } from '../../../../compiler/structure/contract';
 import type { CompiledModel } from '../../../../model/compiled';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import type { GltfNode } from '../contract';
-import { quaternionFromEuler, rotateVec3ByQuaternion } from '../spatial';
+import { canonicalQuaternionFromEuler } from '../../../../model/transform';
+import { IDENTITY_QUAT, rotateVec3ByQuat } from '../../../../animation/quat';
 import type { PositionBounds } from '../mesh/vertexLayout';
 
 type PropInstance = StructureProduct['bakedMesh']['instances'][number];
@@ -11,7 +12,7 @@ const propOffset = (
   bounds: PositionBounds | undefined,
   rotQ: readonly [number, number, number, number],
 ): readonly [number, number, number] =>
-  bounds ? rotateVec3ByQuaternion([...bounds.center], rotQ) : [0, 0, 0];
+  bounds ? rotateVec3ByQuat(bounds.center, rotQ) : [0, 0, 0];
 
 const emitInstancedProp = (
   name: string,
@@ -22,7 +23,7 @@ const emitInstancedProp = (
 ): GltfNode => {
   const [tr, ro, sc]: [number[], number[], number[]] = [[], [], []];
   for (const inst of group) {
-    const rq = inst.rotation ? quaternionFromEuler([0, inst.rotation, 0]) : ([0, 0, 0, 1] as const);
+    const rq = inst.rotation ? canonicalQuaternionFromEuler([0, inst.rotation, 0]) : IDENTITY_QUAT;
     const off = propOffset(bounds, rq);
     tr.push(
       inst.translation[0] + off[0],
@@ -51,8 +52,8 @@ export const buildPropNode = (
     return { node: emitInstancedProp(name, mesh, bounds, group, writer), instanced: true };
   }
   const inst = group[0]!;
-  const rq = inst.rotation ? quaternionFromEuler([0, inst.rotation, 0]) : undefined;
-  const off = propOffset(bounds, rq ?? [0, 0, 0, 1]);
+  const rq = inst.rotation ? canonicalQuaternionFromEuler([0, inst.rotation, 0]) : undefined;
+  const off = propOffset(bounds, rq ?? IDENTITY_QUAT);
   const scale = bounds ? ([...bounds.halfExtent] as [number, number, number]) : undefined;
   return {
     node: {

@@ -3,7 +3,7 @@ import { atmosphereFromLook } from '../../../packages/library/sdk/spec/lookAtmos
 import { captureWorldState } from './captureStages';
 import { puddleTargetFor } from '../../../packages/library/sdk/spec/wetness';
 import * as THREE from 'three';
-import * as MeshoptModule from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { attachMeshoptDecoder } from './meshoptDecoder';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {
   bindReceiverMask,
@@ -78,13 +78,6 @@ const createWorldRenderer = (
 
 const createWorldGlbLoader = (): GLTFLoader => {
   const loader = new GLTFLoader();
-  // @types/three re-exports "meshoptimizer/decoder", unresolved under moduleResolution:"Node".
-  const decoder = (
-    MeshoptModule as {
-      MeshoptDecoder?: Parameters<GLTFLoader['setMeshoptDecoder']>[0];
-    }
-  ).MeshoptDecoder;
-  if (decoder) loader.setMeshoptDecoder(decoder);
   loader.setCrossOrigin('anonymous');
   if (typeof location !== 'undefined' && location.protocol === 'about:') {
     loader.register((parser) => {
@@ -409,7 +402,8 @@ export class WorldObservationRenderer {
         this.world.structuresKey !== structureKey(payload)
       ) {
         this.releaseWorld();
-        this.world = await ObservationWorld.load(this.loader, host, payload);
+        const loader = await attachMeshoptDecoder(this.loader);
+        this.world = await ObservationWorld.load(loader, host, payload);
       }
       this.world.render(payload, width / height, options);
       return {
