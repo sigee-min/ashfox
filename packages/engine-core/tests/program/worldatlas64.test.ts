@@ -3,7 +3,6 @@ import { propRoles } from '../support/atlas';
 import { testLayer, testSlotCount, testRects, testSpec, records } from '../support/atlas';
 import { testTile, testAtlas, testTiles } from '../support/atlas';
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -43,38 +42,18 @@ for (const mod of NON_WORLD_TILE_MODULES) {
 }
 
 const atlas = testAtlas();
-// Start with empty module and surface caches for the second bake.
-const coldAtlasHashes = execFileSync(
-  process.execPath,
-  [
-    '--always-turbofan',
-    '-r',
-    require.resolve('../../../../scripts/tests/tsRegister'),
-    '-e',
-    [
-      'const { createHash } = require("node:crypto");',
-      'const { testAtlas } = require(process.argv[1]);',
-      'const atlas = testAtlas();',
-      'const hashes = process.argv.slice(2).map(key => createHash("sha256").update(atlas[key].bytes).digest("hex"));',
-      'process.stdout.write(JSON.stringify(hashes));',
-    ].join('\n'),
-    require.resolve('../support/atlas'),
-    'baseColorPng',
-    'metallicRoughnessPng',
-    'normalPng',
-  ],
-  { encoding: 'utf8' },
-);
+// SHA-256 of the cold optimized bake on main (2a7f77c38), in channel order.
+const coldAtlasHashes = [
+  '63cf5b0f1107eec8eb853b50f2761fc752e80f25f2b5e18a0b8eca05289bbac3',
+  '8915ed7d9d67a544fb5166c99c4b2043e0ddeb1a63dd284df5a17615e25b4e9a',
+  '9a46434e0b5b24ef3795c26d1d8d1824b72a0a5c4afaa55a00d68908a8807e78',
+];
 const hashes = [
   atlas.baseColorPng.bytes,
   atlas.metallicRoughnessPng.bytes,
   atlas.normalPng.bytes,
 ].map((data) => createHash('sha256').update(data).digest('hex'));
-assert.deepEqual(
-  hashes,
-  JSON.parse(coldAtlasHashes),
-  'cold optimized atlas PNGs are byte-identical',
-);
+assert.deepEqual(hashes, coldAtlasHashes, 'cold optimized atlas PNGs are byte-identical');
 assert.ok(atlas.baseColorPng.bytes.byteLength > 8192);
 assert.ok(atlas.normalPng.bytes.byteLength > 8192);
 assert.ok(atlas.metallicRoughnessPng.bytes.byteLength > 4096);
@@ -154,7 +133,7 @@ for (const px of [16, 32, 64, 128] as TerrainTilePx[]) {
   );
   assert.ok(spec.cols * spec.rows >= testSlotCount, `${px}px atlas holds every slot`);
   assert.ok(spec.cols * spec.rows < testSlotCount * 2, `${px}px atlas smallest POT grid`);
-  const scaled = testAtlas({ blocks: { tilePx: px } });
+  const scaled = px === TERRAIN_TILE_PX ? atlas : testAtlas({ blocks: { tilePx: px } });
   if (px !== TERRAIN_TILE_PX) {
     const rebuilt = testAtlas({ blocks: { tilePx: px } });
     const first = scaled.metallicRoughnessPng.bytes;

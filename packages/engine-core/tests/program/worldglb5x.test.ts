@@ -125,7 +125,7 @@ world canonical_demo {
   const product = compileTerrain(parseWorldSource(src, 'canonical_demo.ashfox'));
   assert.deepEqual(worldLodDistances(product.heightfield), [0, 40, 80]);
 
-  const bundle = buildWorldGltfBundle(product);
+  const bundle = buildWorldGltfBundle(product, { blocks: { tilePx: 16 } });
   assert.ok(bundle.chunks.length > 0);
   let checkedFlora = false;
   for (const chunk of bundle.chunks) {

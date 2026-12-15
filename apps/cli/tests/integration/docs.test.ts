@@ -2,16 +2,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { mock } from 'node:test';
+import { build } from './support/build';
 import { waitForMeshoptEncoder } from '@ashfox/engine-core';
-import { runBuildCommand } from '../../src/commands/build';
+
 import { checkObservation } from '../../src/observe/worker';
 import { readObservationFileSnapshot } from '../../src/observe/prepare';
 import { verifyCurrent } from '@ashfox/asset-build';
 import { runCli, runJson } from './support/clispawn';
 
 const ROOT = path.resolve(__dirname, '../../../..');
-const CLI_DIST = path.join(__dirname, '../../dist/ashfox.cjs');
 
 const matchText = (source: string, pattern: RegExp): RegExpMatchArray => {
   const match = source.match(pattern);
@@ -24,19 +23,6 @@ const cli = (command: string, input: string) => {
   assert.equal(json.command, command);
   assert.equal(json.ok, true);
   return json.result;
-};
-
-const build = async (entry: string, signal: AbortSignal) => {
-  const stdout = mock.method(process.stdout, 'write', () => true);
-  try {
-    await runBuildCommand(['build', entry], CLI_DIST, signal);
-    assert.equal(stdout.mock.callCount(), 1);
-    const json = JSON.parse(String(stdout.mock.calls[0]!.arguments[0]));
-    assert.equal(json.ok, true);
-    return json.result;
-  } finally {
-    stdout.mock.restore();
-  }
 };
 
 const verify = async (entry: string, output: string, built: boolean) => {

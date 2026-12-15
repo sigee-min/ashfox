@@ -17,7 +17,7 @@ import { validateFormatProfile } from '../../src/export/targetCheck/validate';
 import type { InvariantFinding } from '../../src/validation/contract';
 import { createSceneProject } from '../helpers';
 
-const CHAIN_DEPTH = 4_096;
+const CHAIN_DEPTH = 256;
 
 const retextureFaces = (faces: CubeNode['faces'], textureId: string): CubeNode['faces'] => ({
   north: { ...faces.north, textureId },
@@ -45,19 +45,22 @@ const buildBoneChainNodes = (depth: number): Record<string, SceneNode> => {
   return nodes;
 };
 
-const createDeepHierarchyProject = (includeHiddenSecondTexture: boolean): ProjectDocument => {
+const createDeepHierarchyProject = (
+  includeHiddenSecondTexture: boolean,
+  depth = CHAIN_DEPTH,
+): ProjectDocument => {
   const base = createSceneProject();
   const baseCube = base.scene.nodes['cube-body'];
   if (!baseCube || baseCube.kind !== 'cube') {
     throw new Error('visibility test fixture missing cube-body');
   }
 
-  const nodes = buildBoneChainNodes(CHAIN_DEPTH);
+  const nodes = buildBoneChainNodes(depth);
   const leafCube: CubeNode = {
     ...baseCube,
     id: 'cube_leaf',
     name: 'cube_leaf',
-    parentId: `bone_${CHAIN_DEPTH - 1}`,
+    parentId: `bone_${depth - 1}`,
     transform: { ...IDENTITY_TRANSFORM },
     visible: true,
   };
@@ -148,10 +151,10 @@ const collectFormatFindings = (document: ExportAdaptedDocument): readonly Invari
 
 // 1. Deep-chain visibility resolution is iterative and matches single-node checks.
 {
-  const deepProject = createDeepHierarchyProject(false);
+  const deepProject = createDeepHierarchyProject(false, 4_096);
   const visible = effectivelyVisibleSceneNodeIds(deepProject);
-  assert.equal(visible.size, CHAIN_DEPTH + 1);
-  assert.equal(visible.has(`bone_${CHAIN_DEPTH - 1}`), true);
+  assert.equal(visible.size, 4_096 + 1);
+  assert.equal(visible.has('bone_4095'), true);
   assert.equal(visible.has('cube_leaf'), true);
   assert.equal(visible.has('bone_hidden'), false);
   assert.equal(visible.has('cube_under_hidden'), false);

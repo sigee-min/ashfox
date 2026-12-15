@@ -33,6 +33,13 @@ const engine = path.resolve(__dirname, '../../packages/engine-core/src');
 const prepareEngineModules = async () => {
   const root = process.env.ASHFOX_FIXTURE_CACHE_DIR;
   if (!root) return;
+  // Engine, CLI and capture run sequentially in one fresh shard directory.
+  // Publish the transformation only after every module is written.
+  const ready = path.join(root, 'modules-' + process.env.ASHFOX_FIXTURE_COMPILER_HASH);
+  if (fs.existsSync(ready)) {
+    process.env.ASHFOX_ENGINE_MODULES = ready;
+    return;
+  }
   const dir = fs.mkdtempSync(path.join(root, 'modules-'));
   const files = fs
     .readdirSync(engine, { recursive: true })
@@ -48,7 +55,8 @@ const prepareEngineModules = async () => {
       }),
     );
   }
-  process.env.ASHFOX_ENGINE_MODULES = dir;
+  fs.renameSync(dir, ready);
+  process.env.ASHFOX_ENGINE_MODULES = ready;
 };
 
 const transformTypeScript = (filename) => {

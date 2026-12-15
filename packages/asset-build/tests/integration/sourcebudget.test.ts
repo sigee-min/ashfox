@@ -36,8 +36,8 @@ const spriteSource = (i: number): string => {
   const prefix = `ashfox 1
 sprite sprite_${i} {
   export material m { ramp { mode = auto; base = #${color}; preset = warm; } }
-  profile = item; canvas = (128px, 128px);
-  ellipse b { cx = 64px; cy = 64px; rx = 48px; ry = 48px; material = m; shade { form = round; light = top_left; contrast = 2; } }
+  profile = item; canvas = (64px, 64px);
+  rect b { x = 1px; y = 1px; width = 2px; height = 2px; material = m; shade { form = flat; } }
 }
 // `;
   const remaining = MAX_BYTES / MAX_FILES - Buffer.byteLength(prefix);

@@ -4,9 +4,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { fork } = require('node:child_process');
-const { register } = require('../../scripts/tests/tsRegister');
+const { register, prepareEngineModules } = require('../../scripts/tests/tsRegister');
 const {
   integrationRoots,
+  cliBatches,
   isPoolSubject,
   discoverTests,
   parseShardSpec,
@@ -212,21 +213,14 @@ const main = async () => {
     process.env.NODE_COMPILE_CACHE || path.join(os.tmpdir(), 'ashfox-v8-compile-cache');
   if (tests.length > 0) {
     prepareFixtureCompilerHash();
-    // A pool subject exercises its own parallel build and owns the worker pool.
-    const ordinary = [],
-      isolated = [];
-    for (const file of tests) {
-      if (isPoolSubject(file)) isolated.push([file]);
-      else ordinary.push(file);
-    }
-    for (const batch of [ordinary, ...isolated])
-      if (batch.length)
-        await runParallelPool({
-          tests: batch,
-          workerCount: options.jobs,
-          unitLabel: 'CLI tests',
-          createWorker: (state) => createPoolWorker(state, compileCacheDir),
-        });
+    await prepareEngineModules();
+    for (const batch of cliBatches(tests))
+      await runParallelPool({
+        tests: batch,
+        workerCount: options.jobs,
+        unitLabel: 'CLI tests',
+        createWorker: (state) => createPoolWorker(state, compileCacheDir),
+      });
   }
   const workers = Math.min(options.jobs, tests.length);
   console.log(`CLI ${options.profile} tests ok (${tests.length} files, ${workers} workers)`);
