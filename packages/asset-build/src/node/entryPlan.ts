@@ -346,7 +346,7 @@ const resolveBuildIdentityCached = (
   return identity;
 };
 
-export const assertAllSourcesReachable = (
+const assertAllSourcesReachable = (
   files: readonly DirectoryFile[],
   reachable: ReadonlySet<string>,
 ): void => {
