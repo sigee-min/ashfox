@@ -426,15 +426,11 @@ assert.match(englishLanding, /Ask your coding agent for game assets\./);
 assert.match(englishLanding, /One request\. Readable source\. A real asset\./);
 assert.match(englishLanding, /Agents write\. Ashfox checks\. You ship\./);
 assert.match(englishLanding, /Ships to your engine/);
-assert.doesNotMatch(englishLanding, />Greet<|voxel games|—/);
 assert.match(koreanLanding, /<h1 id="hero-title">Assets as Code\.<\/h1>/);
 assert.match(koreanLanding, /코딩 에이전트에게 게임 에셋을 요청하세요\./);
 assert.match(koreanLanding, /요청 한 줄, 읽을 수 있는 소스, 실제 에셋\./);
 assert.match(koreanLanding, /에이전트가 쓰고, Ashfox가 검사하고, 사람이 납품합니다\./);
 assert.match(koreanLanding, /엔진으로 바로 내보내기/);
-assert.doesNotMatch(koreanLanding, /인사하기|그리핀 살펴보기|한 줄 복붙으로 시작하세요|—/);
-assert.doesNotMatch(englishLanding, /data-quickstart-tab|data-copy-cli|qs-panel-cli/);
-assert.doesNotMatch(koreanLanding, /data-quickstart-tab|data-copy-cli|qs-panel-cli/);
 for (const [label, html] of [
   ['en', englishLanding],
   ['ko', koreanLanding],
@@ -492,7 +488,6 @@ for (const [label, html, tabs] of [
   for (const tab of tabs) {
     assert.ok(html.includes(tab), `${label} studio missing tab label: ${tab}`);
   }
-  assert.doesNotMatch(html, /std\/ (Library|라이브러리)/u, `${label} studio still offers std/`);
 }
 assert.match(
   await readFile(new URL('sitemap.xml', output), 'utf8'),

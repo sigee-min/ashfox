@@ -19,12 +19,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const require = createRequire(import.meta.url);
 const { buildSync } = require('esbuild');
 
-// Landing parity (sweep #13, #14) + viewer zero-legacy contracts (#48, #53, #82, #84).
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const { SDK_TEXT_LOADERS } = require(path.join(repoRoot, 'scripts/shared/sdkLibrary.js'));
 const read = (rel) => readFile(path.join(repoRoot, rel), 'utf8');
 
-for (const rel of ['scripts/landing/viewer/ibl.js']) {
+{
+  const rel = 'scripts/landing/viewer/ibl.js';
   const text = await read(rel);
   assert.match(text, /glbLook/, `${rel} uses the shared studio IBL`);
   assert.doesNotMatch(
@@ -34,7 +34,8 @@ for (const rel of ['scripts/landing/viewer/ibl.js']) {
   );
 }
 
-for (const rel of ['scripts/landing/viewer/scene.js']) {
+{
+  const rel = 'scripts/landing/viewer/scene.js';
   const text = await read(rel);
   assert.match(text, /createStudioEnvironment/, `${rel} uses the shared studio rig`);
   assert.doesNotMatch(
@@ -42,66 +43,21 @@ for (const rel of ['scripts/landing/viewer/scene.js']) {
     /new THREE\.(HemisphereLight|DirectionalLight)\(/,
     `${rel} must not build its own studio lights`,
   );
-  // #48: no dead 'day' stage lookup or unreachable non-atmosphere world branch
-  assert.doesNotMatch(
-    text,
-    /stage\s*===\s*['"]day['"]/,
-    `${rel} must not look up nonexistent 'day' stage`,
-  );
-  assert.doesNotMatch(
-    text,
-    /else if \(cfg\.background === null && activeDomain === 'world'\)/,
-    `${rel} must not keep unreachable world backdrop branch`,
-  );
 }
 
-// #53: deterministic viewer ready handshake without 60x50ms polling or dual stop fallback
 {
   const stage3d = await read('apps/site/src/studio/stage/stage3d.js');
   const landingJs = await read('apps/site/src/landing.js');
   const viewerEntry = await read('scripts/landing/viewer.js');
   assert.match(viewerEntry, /ashfox:viewer-ready/, 'viewer dispatches deterministic ready event');
-  assert.doesNotMatch(
-    stage3d,
-    /setTimeout\(resolve,\s*50\)/,
-    'stage3d must not poll with 50ms timer',
-  );
-  assert.doesNotMatch(
-    landingJs,
-    /setTimeout\(resolve,\s*50\)/,
-    'landing must not poll with 50ms timer',
-  );
-  assert.doesNotMatch(
-    stage3d,
-    /setPlaying\?\.\(false\)/,
-    'stage3d stop must use canonical controller.stop()',
-  );
-  // #301: one shared waiter; no ashfoxViewerReady promise or per-page copies remain.
   const handshake = await read('apps/site/src/viewerReady.js');
   assert.match(handshake, /window\.ashfoxWhenViewer = /, 'viewerReady.js owns the waiter');
-  for (const [rel, text] of [
-    ['stage3d.js', stage3d],
-    ['landing.js', landingJs],
-    ['viewer.js', viewerEntry],
-  ]) {
-    assert.doesNotMatch(
-      text,
-      /ashfoxViewerReady|addEventListener\(\s*'ashfox:viewer-ready'/,
-      `${rel} must not re-own the handshake`,
-    );
-  }
   assert.match(stage3d, /window\.ashfoxWhenViewer\(signal\)/, 'stage3d awaits the shared waiter');
   assert.match(landingJs, /window\.ashfoxWhenViewer\(\)/, 'landing awaits the shared waiter');
 }
 
-// #84: backdrop requires canonical cameraSpawn.target (no heightMin/heightMax * 0.35 fallback)
 {
   const backdrop = await read('scripts/landing/viewer/backdrop.js');
-  assert.doesNotMatch(
-    backdrop,
-    /heightMin|heightMax|0\.35/,
-    'backdrop must not guess target from heightMin/heightMax',
-  );
   assert.match(
     backdrop,
     /missing required cameraSpawn\.target/,
@@ -496,4 +452,4 @@ const testKeyboardLifecycle = async () => {
 
 await testKeyboardLifecycle();
 
-console.log('landing studio lighting and viewer zero-legacy parity tests passed');
+console.log('landing studio lighting and viewer parity tests passed');

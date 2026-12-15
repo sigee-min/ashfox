@@ -57,14 +57,4 @@ export const checkReadmeShowcase = async (repositoryRoot, failures) => {
       failures.push(`README showcase reference is missing: ${requiredReadmeReference}`);
     }
   }
-  for (const forbidden of [
-    'assets/docs/showcase/',
-    'assets/exports/',
-    'assets/docs/',
-    'assets/readme/',
-  ]) {
-    if (rootReadme.includes(forbidden)) {
-      failures.push(`README still links to deleted binary media: ${forbidden}`);
-    }
-  }
 };

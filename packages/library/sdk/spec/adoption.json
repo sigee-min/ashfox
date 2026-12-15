@@ -1,9 +1,5 @@
 {
   "description": "Staged adoption manifest for check:sdk-parity: spec symbols each engine SDK has not adopted yet. Remove entries as Phases adopt them; the gate fails on stale entries.",
-  "stagedEmitterConstants": {
-    "unity": [],
-    "godot": []
-  },
   "pending": {
     "three": {
       "surfaceTuning": [

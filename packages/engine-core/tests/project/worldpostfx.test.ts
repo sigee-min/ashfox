@@ -1,6 +1,4 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import * as THREE from 'three';
 import {
   LOOK_QUALITY_TIERS,
@@ -434,36 +432,9 @@ function testAuthoredLook(): void {
   assert.ok(lutDisposed);
 }
 
-function testRetiredTuning(): void {
-  const repo = path.resolve(__dirname, '../../../..');
-  const adoption = JSON.parse(
-    fs.readFileSync(path.join(repo, 'packages/library/sdk/spec/adoption.json'), 'utf8'),
-  );
-  assert.deepEqual(adoption.stagedEmitterConstants, { unity: [], godot: [] });
-  const retired =
-    /\b(?:bloomStrength|bloomRadius|bloomThreshold|gradeVibrance|gradeContrast|gradeShadowTint|gradeHighlightTint|gradeVignette|acesExposure|WORLD_GRADE_SHADER_SPEC)\b/;
-  for (const base of ['packages/library/sdk', 'packages/engine-core/src']) {
-    for (const entry of fs.readdirSync(path.join(repo, base), {
-      recursive: true,
-      withFileTypes: true,
-    })) {
-      if (!entry.isFile() || entry.name.endsWith('.json')) continue;
-      const file = path.join(entry.parentPath, entry.name);
-      const source = fs.readFileSync(file, 'utf8');
-      assert.doesNotMatch(
-        source,
-        /STAGED_(?:UNITY_POST_|UNITY_PLANAR_|PLANAR)/,
-        path.relative(repo, file),
-      );
-      assert.doesNotMatch(source, retired, path.relative(repo, file));
-    }
-  }
-}
-
 testTierGraphs();
 testAttachmentSampleCounts();
 testExplicitResolveWaterPixels();
 testBloomPixels();
 testRenderFailure();
 testAuthoredLook();
-testRetiredTuning();

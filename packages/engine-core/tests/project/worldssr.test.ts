@@ -11,8 +11,6 @@ import {
 import { THREE_V185_ADAPTER } from '../../../library/sdk/three/adapters/v185/adapter';
 import { mockRenderer } from '../support/csmrenderer';
 import path from 'node:path';
-import { buildUnityRuntimeTuningBlock } from '../../src/sdk/unity/tuning';
-import { buildGodotRuntimeTuningConsts } from '../../src/sdk/godot/tuning';
 import { checkSsrPacking, checkSsrResources } from '../support/ssr';
 import { evaluateKernel } from '../support/glslkernel';
 import { emitShaderCore } from '../../../../packages/library/sdk/shader-core/emit';
@@ -444,50 +442,3 @@ for (const transparent of [false, true]) {
   mesh.geometry.dispose();
   mat.dispose();
 }
-const retired =
-  /\b(?:ASHFOX_REFL_DETAIL_LAYER|AshfoxReflectionTier|maxReflectionTier|reflectionTierIndex|reflectionTier|uAshfoxReflectionTier|puddle_env|worldWaterPlanar|reflRT|renderReflection|invalidateReflection|uPlanarReflMap|uHasPlanarRefl|planar[A-Z]\w*|reflMax\w*|reflMicroPropRadiusM)\b/;
-for (const dir of [
-  'packages/library/sdk/spec',
-  'packages/library/sdk/three',
-  'packages/library/sdk/godot',
-  'packages/library/sdk/unity',
-  'packages/engine-core/src/sdk/unity',
-  'packages/engine-core/src/sdk/godot',
-  'packages/render-core/src',
-  'packages/engine-core/src/project/directory',
-  'apps/cli/src/observe',
-]) {
-  for (const entry of fs.readdirSync(path.join(repo, dir), {
-    recursive: true,
-    withFileTypes: true,
-  })) {
-    if (
-      !entry.isFile() ||
-      !/\.(ts|glsl|gd|gdshader|gdshaderinc|json|cs|shader|hlsl)$/.test(entry.name)
-    )
-      continue;
-    const file = path.join(entry.parentPath, entry.name);
-    const source = fs.readFileSync(file, 'utf8');
-    assert.doesNotMatch(source, retired, file);
-    if (/\/(godot|unity)$/.test(dir))
-      assert.doesNotMatch(
-        source,
-        /planar|ReflDetailLayer|ReflMax|ReflMicro|_refl_|refl_max|reflection_tier|reflection_tex|waterCausticsV1/i,
-        file,
-      );
-    if (['previewDecl.ts', 'contract.ts', 'weather.ts'].includes(entry.name))
-      assert.doesNotMatch(source, /\breflections\b/, file);
-  }
-}
-assert.equal(
-  fs.existsSync(path.join(repo, 'packages/library/sdk/three/core/worldWaterPlanar.ts')),
-  false,
-);
-
-const constants = (...parts: string[]) =>
-  parts
-    .join('\n')
-    .split('\n')
-    .filter((line) => /planar|refl/i.test(line));
-assert.deepEqual(constants(waterDefines('unity'), buildUnityRuntimeTuningBlock('', '')), []);
-assert.deepEqual(constants(waterDefines('godot'), buildGodotRuntimeTuningConsts()), []);

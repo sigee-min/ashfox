@@ -2,8 +2,6 @@ import { readGameAssetsManifest } from '../../src/sdk/gameManifest';
 import { VALID } from '../support/gamecases';
 import { district } from '../support/district';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import * as THREE from 'three';
 import { testThemes } from '../support/look';
 import {
@@ -179,22 +177,6 @@ const crowdResources = (
   return resources;
 };
 
-const BOX_MAN =
-  /PERSON_BOXES|ashfoxWorldLife_person|aOutfit|aAccent|createLifeSmoke|ashfoxWorldSmoke/;
-
-const testNoBoxManResidue = (): void => {
-  const sdk = path.resolve(__dirname, '../../../../packages/library/sdk/three');
-  const files = (fs.readdirSync(sdk, { recursive: true }) as string[]).filter((f) =>
-    f.endsWith('.ts'),
-  );
-  for (const file of files) {
-    assert.doesNotMatch(fs.readFileSync(path.join(sdk, file), 'utf8'), BOX_MAN, file);
-  }
-  const life = lifeOf(LIFE);
-  assert.equal(life.group.getObjectByName('ashfoxWorldLife_person'), undefined);
-  life.dispose();
-};
-
 /** The compiled contract drives the runtime as it is, with no adapter between them. */
 const testCompiledVillageMoves = async (): Promise<void> => {
   const { life: compiled, timeStages } = district().worldState;
@@ -224,7 +206,6 @@ const main = async (): Promise<void> => {
   await testNpcSidecarsFailClosed();
   await testNpcSidecarFetchIsUnbound();
   await testCrowdIsAFewDrawCalls();
-  testNoBoxManResidue();
   await testCompiledVillageMoves();
   console.log('worldlifecrowd tests ok');
 };

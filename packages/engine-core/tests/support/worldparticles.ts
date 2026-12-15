@@ -13,7 +13,7 @@ import { resolveWorldAmbient } from '../../src/compiler/world/ambientDesign';
 import { pickWorldAmbientPresets } from '../../src/compiler/world/village/ambient';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 
-export const REPO_ROOT = path.resolve(__dirname, '../../../..');
+const REPO_ROOT = path.resolve(__dirname, '../../../..');
 export const STD_AMBIENT_PATH = virtualLibraryLogicalPath(ambientSpec);
 export const STD_AMBIENT_SOURCE = fs.readFileSync(
   path.join(REPO_ROOT, 'packages', STD_AMBIENT_PATH),
