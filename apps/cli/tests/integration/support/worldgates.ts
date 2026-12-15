@@ -50,15 +50,19 @@ const structures = (name: Street) => {
   return [...files].map(([file, source]) => ({ path: 'assets/' + file, source }));
 };
 
-const view = (id: string, stage: string, position: string, target: string, fov = 60) => `
- preview ${id} { camera = perspective; at = (${position}); target = (${target}); camera { fov = ${fov}; } stage = ${stage}; size = (960, 600); }`;
+const view = (
+  id: string,
+  stage: string,
+  position: string,
+  target: string,
+  fov = 60,
+  [width, height] = [960, 600],
+) => `
+ preview ${id} { camera = perspective; at = (${position}); target = (${target}); camera { fov = ${fov}; } stage = ${stage}; size = (${width}, ${height}); }`;
 const rainView = (dry: string, weather: string) =>
   dry.replace(/preview (\w+)/, 'preview $1_rain').replace('}', '} ' + weather);
 const rain = 'weather = rain; wetness = 0.9; rain = 0.7; quality = high;';
-const room = view('lodge', 'night', '5.5,33.2,11', '5.5,33.2,18', 60).replace(
-  '960; height = 600',
-  '640; height = 400',
-);
+const room = view('lodge', 'night', '5.5,33.2,11', '5.5,33.2,18', 60, [640, 400]);
 const views = (name: Street) =>
   name === 'district'
     ? 'look { preset = sunlit_voxel; fog_density = 0.009; }\n' +
