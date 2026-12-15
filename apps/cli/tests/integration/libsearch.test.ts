@@ -51,10 +51,26 @@ interface SearchResult {
   }[];
 }
 
-const libraryJson = <Result>(args: string[]): LibraryEnvelope<Result> => {
-  const res = runCli(['library', ...args, '--json']);
-  assert.equal(res.status, 0, `CLI failed (${args.join(' ')}): ${res.stdout}${res.stderr}`);
-  const parsed = JSON.parse(res.stdout) as LibraryEnvelope<Result>;
+const commandOutput = (command: string[]): string => {
+  const stdout = mock.method(process.stdout, 'write', () => true);
+  try {
+    runLibraryCommand(command);
+    assert.equal(stdout.mock.callCount(), 1);
+    const written = stdout.mock.calls[0]!.arguments[0];
+    assert.equal(typeof written, 'string');
+    return String(written);
+  } finally {
+    stdout.mock.restore();
+  }
+};
+
+const libraryJson = <Result>(args: string[], built = false): LibraryEnvelope<Result> => {
+  const command = ['library', ...args, '--json'];
+  const res = built ? runCli(command) : undefined;
+  if (res)
+    assert.equal(res.status, 0, `CLI failed (${args.join(' ')}): ${res.stdout}${res.stderr}`);
+  const output = res ? res.stdout : commandOutput(command);
+  const parsed = JSON.parse(output) as LibraryEnvelope<Result>;
   assert.equal(parsed.format, 'ashfox-cli-result');
   assert.equal(parsed.version, 1);
   assert.equal(parsed.command, 'library');
@@ -82,18 +98,11 @@ const testLibraryAnalysisReuse = (): void => {
   const programLexer: typeof import('../../../../packages/engine-core/src/project/program/syntax/lex') = require('../../../../packages/engine-core/src/project/program/syntax/lex');
   const lex = mock.fn(programLexer.lexProgramSource);
   const lexGetter = mock.getter(programLexer, 'lexProgramSource', () => lex);
-  const stdout = mock.method(process.stdout, 'write', () => true);
   const lexedSources = () => lex.mock.calls.map((call) => call.arguments[0]);
   const run = <Result>(args: string[], expected: readonly string[]): Result => {
     lex.mock.resetCalls();
-    stdout.mock.resetCalls();
-    runLibraryCommand(['library', ...args, '--json']);
+    const envelope = libraryJson<Result>(args);
     assert.deepEqual(lexedSources(), expected, args.join(' '));
-    assert.equal(stdout.mock.callCount(), 1);
-    const written = stdout.mock.calls[0]!.arguments[0];
-    assert.equal(typeof written, 'string');
-    const envelope = JSON.parse(String(written)) as LibraryEnvelope<Result>;
-    assert.equal(envelope.ok, true);
     assert.ok(envelope.result !== null);
     return envelope.result;
   };
@@ -226,7 +235,6 @@ const testLibraryAnalysisReuse = (): void => {
     });
     assert.deepEqual(run<FixtureBatch>(['std', 'catalog'], []).modules, []);
   } finally {
-    stdout.mock.restore();
     lexGetter.mock.restore();
     globalThis.ASHFOX_STD_LIBRARY = saved;
   }
@@ -235,24 +243,17 @@ const testLibraryAnalysisReuse = (): void => {
 testLibraryAnalysisReuse();
 
 // 1. CLI search contract: with [ns] and without [ns], text output, and filters.
-const withNs = searchJson([
-  'std',
-  'search',
-  'biped',
-  '--domain',
-  'model',
-  '--kind',
-  'rig',
-  '--limit',
-  '3',
-]);
+const withNs = libraryJson<SearchResult>(
+  ['std', 'search', 'biped', '--domain', 'model', '--kind', 'rig', '--limit', '3'],
+  true,
+);
 assert.equal(withNs.result!.namespace, 'std');
 assert.equal(withNs.result!.domain, 'model');
 assert.equal(withNs.result!.kind, 'rig');
 assert.equal(withNs.result!.limit, 3);
 assert.equal(withNs.result!.matches[0]?.module, 'model/rig/biped');
 
-const withoutNs = searchJson(['search', 'PortcullisGate', '--limit', '5']);
+const withoutNs = libraryJson<SearchResult>(['search', 'PortcullisGate', '--limit', '5'], true);
 assert.equal(withoutNs.result!.namespace, null);
 assert.equal(withoutNs.result!.matches[0]?.module, 'structure/dungeon/trap_gate');
 assert.ok(withoutNs.result!.matches[0]!.matchedExports.includes('PortcullisGate'));
@@ -348,7 +349,7 @@ const testModuleProjection = (
     },
   );
   // Show accepts equivalent module spellings without altering the projected identity.
-  const show = libraryJson<object>(['std', 'show', `/${id}.ashfox`]).result!;
+  const show = libraryJson<object>(['std', 'show', `/${id}.ashfox`], true).result!;
   assertProjection(show, { namespace: 'std', ...detail, source: desc.source });
 
   const match = searchVirtualLibraries(bundled, id, { namespace: 'std', limit: 1 })[0]!;
@@ -372,8 +373,11 @@ const testModuleProjection = (
 };
 
 const testSharedModuleProjections = (): void => {
-  const list = libraryJson<{ modules: readonly ModuleRecord[] }>(['std', 'list']).result!;
-  const catalog = libraryJson<{ modules: readonly ModuleRecord[] }>(['std', 'catalog']).result!;
+  const list = libraryJson<{ modules: readonly ModuleRecord[] }>(['std', 'list'], true).result!;
+  const catalog = libraryJson<{ modules: readonly ModuleRecord[] }>(
+    ['std', 'catalog'],
+    true,
+  ).result!;
   assert.deepEqual(
     list.modules.map((module) => module.specifier),
     descriptors.map((desc) => desc.specifier),
