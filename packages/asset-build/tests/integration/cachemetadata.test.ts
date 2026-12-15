@@ -136,7 +136,11 @@ const family = (entry: CacheRecord): string => {
   return entry.key.split(/-[a-f0-9]{64}$/u)[0]!;
 };
 
-type Damage = 'missing' | 'wrong-type' | 'extra-blob' | 'short-blob';
+const corruption = {
+  metadata: ['missing', 'wrong-type'],
+  binary: ['extra-blob', 'short-blob'],
+} as const;
+type Damage = (typeof corruption)[keyof typeof corruption][number];
 
 const damage = (cache: DiskCacheContext, entry: CacheRecord, mode: Damage): void => {
   const selectedField: Readonly<Record<string, string>> = {
@@ -239,16 +243,14 @@ const omitTargetArtifact = (cache: DiskCacheContext, entry: CacheRecord, suffix:
 };
 
 const assertDeliveryRecovery = async (
-  snapshot: ReturnType<typeof fixture>,
+  verify: () => Promise<void>,
   cache: DiskCacheContext,
-  baseline: CompiledBundle,
   entries: readonly CacheRecord[],
 ): Promise<void> => {
   const structure = entries.find((entry) => family(entry) === 'structure')!;
   assert.ok(structure.blobs);
   const metadata = structure.meta.metadata;
   assert.ok(cacheShape.object(metadata));
-  const options = { cacheDir: cache.directory, sdk: ['three'] as const };
   const incomplete = ['zoneCount', 'lightCount', 'interactableCount'].map((field) => {
     assert.ok(Object.hasOwn(metadata, field));
     return Object.fromEntries(Object.entries(metadata).filter(([key]) => key !== field));
@@ -260,7 +262,7 @@ const assertDeliveryRecovery = async (
       { ...structure.meta, metadata: malformed },
       structure.blobs,
     );
-    assertBundleParity(await compileNodeBundle(snapshot, TOOLCHAIN, undefined, options), baseline);
+    await verify();
     assertRestored([structure]);
   }
 
@@ -278,22 +280,44 @@ const assertDeliveryRecovery = async (
   )!;
   const vfx = entries.find((entry) => family(entry) === 'vfx')!;
   const world = entries.find((entry) => family(entry) === 'world')!;
-  for (const [entry, suffix] of [
-    [model, '.glb'],
-    [structure, '.structure.json'],
-    [structure, '.glb'],
-    [panel, '.png'],
-    [panel, '.sprite.json'],
-    [vfx, '.flipbook.json'],
-    [vfx, '.particle.json'],
-    [vfx, 'textures/particle/firefly_spiral_cross_card.png'],
-    [world, '.height.bin'],
-    [world, 'textures/terrain_base.png'],
-  ] as const) {
-    omitTargetArtifact(cache, entry, suffix);
-    assertBundleParity(await compileNodeBundle(snapshot, TOOLCHAIN, undefined, options), baseline);
-    assertRestored([entry]);
-    assertBundleParity(await compileNodeBundle(snapshot, TOOLCHAIN, undefined, options), baseline);
+  // One omission per record per round. Each repaired bundle must also survive a warm read.
+  const omissions: [CacheRecord, string[]][] = [
+    [model, ['.glb']],
+    [structure, ['.structure.json', '.glb']],
+    [panel, ['.png', '.sprite.json']],
+    [vfx, ['.flipbook.json', '.particle.json', 'textures/particle/firefly_spiral_cross_card.png']],
+    [world, ['.height.bin', 'textures/terrain_base.png']],
+  ];
+  for (let i = 0; i < Math.max(...omissions.map(([, paths]) => paths.length)); i++) {
+    for (const [entry, paths] of omissions)
+      if (paths[i]) omitTargetArtifact(cache, entry, paths[i]!);
+    await verify();
+    assertRestored(omissions.map(([entry]) => entry));
+    await verify();
+  }
+};
+
+const assertRecovery = async (
+  directory: string,
+  entries: readonly CacheRecord[],
+  verify: () => Promise<void>,
+  kind: 'build' | 'check',
+) => {
+  const products = entries.filter((entry) =>
+    kind === 'build' ? entry.blobs : family(entry) === 'check',
+  );
+  assert.ok(products.length >= 2);
+  const timestamps = () => products.map((entry) => fs.statSync(entry.file).mtimeMs);
+  const times = timestamps();
+  await verify();
+  assert.deepEqual(timestamps(), times, 'valid ' + kind + ' records should stay warm');
+  const cache = { enabled: true, directory, fingerprint: 'test' };
+  const modes =
+    kind === 'build' ? [...corruption.metadata, ...corruption.binary] : corruption.metadata;
+  for (const mode of modes) {
+    for (const entry of entries) damage(cache, entry, mode);
+    await verify();
+    assertRestored(entries);
   }
 };
 
@@ -328,20 +352,10 @@ const assertBuildRecovery = async (
   ]) {
     assert.ok(families.has(expected), `missing cache family: ${expected}; have ${[...families]}`);
   }
-  const binary = entries.filter((entry) => entry.blobs);
-  const times = binary.map((entry) => fs.statSync(entry.file).mtimeMs);
-  assertBundleParity(await compileNodeBundle(snapshot, TOOLCHAIN, undefined, options), baseline);
-  assert.deepEqual(
-    binary.map((entry) => fs.statSync(entry.file).mtimeMs),
-    times,
-    'valid binary records should stay warm',
-  );
-  for (const mode of ['missing', 'wrong-type', 'extra-blob', 'short-blob'] as const) {
-    for (const entry of entries) damage(cache, entry, mode);
+  const verify = async () =>
     assertBundleParity(await compileNodeBundle(snapshot, TOOLCHAIN, undefined, options), baseline);
-    assertRestored(entries);
-  }
-  await assertDeliveryRecovery(snapshot, cache, baseline, entries);
+  await assertRecovery(directory, entries, verify, 'build');
+  await assertDeliveryRecovery(verify, cache, entries);
 };
 
 const assertCheckRecovery = async (
@@ -350,31 +364,26 @@ const assertCheckRecovery = async (
 ): Promise<void> => {
   const options = { cacheDir: directory };
   const baseline = await checkNodeSnapshot(snapshot, undefined, options);
-  const entries = records(directory);
-  const products = entries.filter((entry) => family(entry) === 'check');
-  assert.ok(products.length >= 2);
-  const times = products.map((entry) => fs.statSync(entry.file).mtimeMs);
-  assert.deepEqual(await checkNodeSnapshot(snapshot, undefined, options), baseline);
-  assert.deepEqual(
-    products.map((entry) => fs.statSync(entry.file).mtimeMs),
-    times,
-    'valid check products should stay warm',
+  await assertRecovery(
+    directory,
+    records(directory),
+    async () => {
+      assert.deepEqual(await checkNodeSnapshot(snapshot, undefined, options), baseline);
+    },
+    'check',
   );
-  for (const mode of ['missing', 'wrong-type'] as const) {
-    for (const entry of entries)
-      damage({ enabled: true, directory, fingerprint: 'test' }, entry, mode);
-    assert.deepEqual(await checkNodeSnapshot(snapshot, undefined, options), baseline);
-    assertRestored(entries);
-  }
 };
 
 const main = async (): Promise<void> => {
   const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-cache-meta-'));
   try {
     assertReaderBoundary(path.join(temp, 'reader'));
-    const snapshot = fixture(path.join(temp, 'workspace'));
+    const snapshot = fixture(path.join(temp, 'workspace'), 'build');
     await assertBuildRecovery(snapshot, path.join(temp, 'build-cache'));
-    await assertCheckRecovery(snapshot, path.join(temp, 'check-cache'));
+    await assertCheckRecovery(
+      fixture(path.join(temp, 'check'), 'check'),
+      path.join(temp, 'check-cache'),
+    );
     console.log(
       'disk-cache metadata: closed shapes, blob boundaries, warm hits and cold parity ok',
     );
