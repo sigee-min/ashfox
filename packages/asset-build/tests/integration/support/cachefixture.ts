@@ -60,7 +60,7 @@ const fixtureSource = (group: string, name: string): string => {
     return `ashfox 1
 world mist_sky {
   terrain { size = 64u; chunk_size = 64u; chunk_quads = 16; seed = 5; hydrology { rivers = 0; lakes = false; } }
-  region peak { landform = continent; at = (0, 0); radius = 32; elevation = 18; climate = temperate; }
+  region peak { landform = continent; at = (0, 0); radius = 96; elevation = 48; blend = 0; climate = temperate; }
 }`;
   return fs.readFileSync(path.join(ROOT, 'docs/showcase/assets', group, `${name}.ashfox`), 'utf8');
 };

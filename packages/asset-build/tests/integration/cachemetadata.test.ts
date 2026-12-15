@@ -326,7 +326,11 @@ const assertBuildRecovery = async (
   directory: string,
 ): Promise<void> => {
   const cache = { enabled: true, directory, fingerprint: 'test' };
-  const options = { cacheDir: directory, sdk: ['three'] as const };
+  const options = {
+    cacheDir: directory,
+    sdk: ['three'] as const,
+    settings: { blocks: { tilePx: 16 as const } },
+  };
   const baseline = await compileNodeBundle(snapshot, TOOLCHAIN, undefined, options);
   const entries = records(directory);
   const families = new Set(entries.map(family));

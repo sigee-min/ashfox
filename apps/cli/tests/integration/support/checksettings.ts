@@ -2,9 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { mock } from 'node:test';
-import { runCheckCommand } from '../../../src/commands/check';
-import { handleCliFailure } from '../../../src/diagnostics';
+import { checkOutput } from './observecheck';
 import { spawnSync } from 'node:child_process';
 import { SETTINGS_DESCRIPTORS, type evaluateSpriteQuality } from '@ashfox/engine-core';
 
@@ -65,24 +63,12 @@ const noiseGate = (audit: ReturnType<typeof evaluateSpriteQuality>) => {
 // Workspace checks and flag failures need the command's full JSON and exit status,
 // but no additional CLI process. Stdin and successful source checks use the built CLI.
 const check = async (input: CliInput, settings: Readonly<Record<string, string>>, status = 0) => {
-  const args = ['check', ...input.args, '--json'];
-  const stdout = mock.method(process.stdout, 'write', () => true);
-  const previous = process.env;
-  const exit = process.exitCode;
-  try {
-    process.env = { ...baseEnv, ASHFOX_NO_CACHE: '0', ...settings };
-    process.exitCode = 0;
-    await runCheckCommand(args, cli, new AbortController().signal).catch((error) =>
-      handleCliFailure('check', args, error),
-    );
-    assert.equal(process.exitCode, status);
-    assert.equal(stdout.mock.callCount(), 1);
-    return JSON.parse(String(stdout.mock.calls[0]!.arguments[0]));
-  } finally {
-    process.env = previous;
-    process.exitCode = exit;
-    stdout.mock.restore();
-  }
+  const output = await checkOutput([...input.args, '--json'], input.stdin ?? '', status, {
+    ...baseEnv,
+    ASHFOX_NO_CACHE: '0',
+    ...settings,
+  });
+  return JSON.parse(String(output));
 };
 const assertInvalidSettings = async (input: CliInput) => {
   for (const [settings, pattern] of [

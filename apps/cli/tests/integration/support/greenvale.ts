@@ -24,7 +24,7 @@ const propImports = props.entries.map(({ name, path: entryPath }) => {
   return `  import "${relative}" as ${name};`;
 });
 
-const WORLD_FIXTURE = `ashfox 1
+const worldFixture = (chunkSize: number) => `ashfox 1
 world greenvale {
 
   import "../structures/tavern.ashfox" as tavern;
@@ -32,8 +32,8 @@ ${propImports.join('\n')}
   import "../structures/trees/scots_pine.ashfox" as scots_pine;
   import "../structures/civil/bridge_arch.ashfox" as bridge_arch;
   terrain {
-    size = 128u;
-    chunk_size = 64u;
+    size = ${2 * chunkSize}u;
+    chunk_size = ${chunkSize}u;
     streaming = true;
     sea_level = 0;
     ocean_floor = -16;
@@ -145,10 +145,10 @@ const writeGreenvaleProps = (temp: string): void => {
  * Writes the greenvale world, its tavern and its imported fixture assets under `temp`;
  * returns the world source path.
  */
-export const writeGreenvaleWorkspace = (temp: string): string => {
+export const writeGreenvaleWorkspace = (temp: string, chunkSize = 64): string => {
   const worldPath = path.join(temp, 'assets/worlds/greenvale.ashfox');
   fs.mkdirSync(path.dirname(worldPath), { recursive: true });
-  fs.writeFileSync(worldPath, WORLD_FIXTURE, 'utf8');
+  fs.writeFileSync(worldPath, worldFixture(chunkSize), 'utf8');
   const tavernPath = path.join(temp, 'assets/structures/tavern.ashfox');
   fs.mkdirSync(path.dirname(tavernPath), { recursive: true });
   fs.writeFileSync(

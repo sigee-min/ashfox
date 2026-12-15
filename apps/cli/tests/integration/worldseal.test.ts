@@ -24,7 +24,7 @@ const DEPENDENCIES = [
 ];
 
 const createInputs = (temp: string) => {
-  const file = writeGreenvaleWorkspace(temp);
+  const file = writeGreenvaleWorkspace(temp, 48);
   const root = path.join(temp, 'assets');
   const original = fs.readFileSync(path.join(root, TAVERN), 'utf8');
   fs.writeFileSync(

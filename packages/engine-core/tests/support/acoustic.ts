@@ -84,6 +84,6 @@ export const linkedRooms = () => {
 export const streamProbe = () =>
   compileTestWorld(parseWorldSource(PLAYABLE_WORLD, 'stream.ashfox'));
 export const trafficProbe = () => {
-  const { unit, options } = boulevardProbe(96);
+  const { unit, options } = boulevardProbe(48);
   return compileWithStdLook(unit, options);
 };

@@ -1,5 +1,5 @@
 'use strict';
-import { assertCheckError } from './support/observecheck';
+import { assertCheckError, checkOutput } from './support/observecheck';
 import { runeBricksSource } from './support/runebricks';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -58,10 +58,15 @@ const checkDependencyPaths = async (): Promise<void> => {
   const canonical = 'module/shared.ashfox';
   const aliases = ['./module/shared.ashfox', 'module/./shared.ashfox'];
   for (const verb of ['check', 'render']) {
-    const invoke = (key: string) =>
-      success(run([verb, '--input-json'], JSON.stringify({ ...input, files: { [key]: shared } })));
-    const expected = invoke(canonical);
-    for (const alias of aliases) assert.deepEqual(invoke(alias), expected);
+    const payload = (key: string) => JSON.stringify({ ...input, files: { [key]: shared } });
+    const expected = success(run([verb, '--input-json'], payload(canonical)));
+    for (const alias of aliases) {
+      const bytes =
+        verb === 'check'
+          ? await checkOutput(['--input-json'], payload(alias))
+          : success(run([verb, '--input-json'], payload(alias)));
+      assert.deepEqual(bytes, expected);
+    }
   }
   for (const keys of [[canonical, aliases[0]!], [aliases[0]!, canonical], aliases]) {
     const files = Object.fromEntries(keys.map((key) => [key, shared]));
@@ -260,7 +265,7 @@ const checkNewlineParity = async (): Promise<void> => {
       [['--stdin', '--name', name], source],
       [['--input-json'], JSON.stringify({ source, name })],
     ] as const) {
-      const result = JSON.parse(String(success(run(['check', ...flags], payload)))).result;
+      const result = JSON.parse(String(await checkOutput(flags, payload))).result;
       assert.equal(result.revision, checked.revision);
       assert.deepEqual(success(run(['render', ...flags, '--view', 'inspect'], payload)), png);
     }
@@ -305,7 +310,7 @@ async function checkInputs() {
     const files = { 'module/shared.ashfox': shared.replaceAll('\n', newline) };
     const graph = JSON.stringify({ ...input, files });
     assert.deepEqual(
-      JSON.parse(String(success(run(['check', '--input-json'], graph)))).result,
+      JSON.parse(String(await checkOutput(['--input-json'], graph))).result,
       checkedSprite,
     );
   }
@@ -316,7 +321,7 @@ async function checkInputs() {
   assert.deepEqual(checkedSprite.declarations.outputs, [{ format: 'png' }]);
   await checkDependencyPaths();
   const dottedEntry = { ...input, name: 'sprites/./apple.ashfox' };
-  const dottedReply = success(run(['check', '--input-json'], JSON.stringify(dottedEntry)));
+  const dottedReply = await checkOutput(['--input-json'], JSON.stringify(dottedEntry));
   assert.deepEqual(JSON.parse(String(dottedReply)).result, checkedSprite);
   for (const key of [input.name, './sprites/apple.ashfox']) {
     await assertCheckError(
