@@ -39,13 +39,39 @@ const source = `ashfox 1 structure lodge {
     }
   }
 }`;
-const result = compileDirectoryWorkspace(
-  config.configJson,
-  [{ path, source }],
-  loadStdLibsCached(),
-);
+// Resolve the shared furniture modules once for all variants in this workspace.
+const arranged = (tableName: string, groupName: string) =>
+  source
+    .replace(
+      '  size = (20b',
+      '  import "std/structure/arrangement/groups" as groups;\n  size = (20b',
+    )
+    .replace(
+      'asset = tables.SpruceDiningTable;',
+      `asset = tables.${tableName}; group = groups.${groupName};`,
+    )
+    .replace(/scatter cups [^}]+};[^}]+}/, '');
+const variants = {
+  lodge: source,
+  tea: arranged('LowTable', 'TeaCeremony'),
+  dining: arranged('SpruceDiningTable', 'DiningSet'),
+  pendant: source.replace('lighting.FloorLamp; at = (12, 1, 8);', 'lighting.Pendant;'),
+};
+const fileOf = (name: string) => 'assets/structures/' + name + '.ashfox';
+const entries = Object.keys(variants).map((name) => ({ name, path: fileOf(name) }));
+const workspace = buildStandaloneWorkspace({ entries, filePaths: entries.map((e) => e.path) });
+const files = Object.entries(variants).map(([name, text]) => ({
+  path: fileOf(name),
+  source: text.replace('structure lodge', 'structure ' + name),
+}));
+const result = compileDirectoryWorkspace(workspace.configJson, files, loadStdLibsCached());
 assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
-const hall = result.products.find((p) => p.kind === 'structure')!.structure;
+const lodge = (id: keyof typeof variants) => {
+  const product = result.products.find((p) => p.sourcePath === fileOf(id));
+  assert.ok(product?.kind === 'structure', id);
+  return product.structure;
+};
+const hall = lodge('lodge');
 const lamp = hall.playableMeta.lights.find((light) => light.id === 'hall:lamp:glow');
 assert.ok(lamp);
 assert.equal(lamp.kind, 'lantern');
@@ -310,30 +336,7 @@ for (const [bad, code] of [
   );
 }
 
-function arranged(tableName: string, groupName: string) {
-  const dining = compileDirectoryWorkspace(
-    config.configJson,
-    [
-      {
-        path,
-        source: source
-          .replace(
-            '  size = (20b',
-            '  import "std/structure/arrangement/groups" as groups;\n  size = (20b',
-          )
-          .replace(
-            'asset = tables.SpruceDiningTable;',
-            `asset = tables.${tableName}; group = groups.${groupName};`,
-          )
-          .replace(/scatter cups [^}]+};[^}]+}/, ''),
-      },
-    ],
-    loadStdLibsCached(),
-  );
-  assert.ok(dining.ok, dining.ok ? '' : JSON.stringify(dining.diagnostics));
-  return dining.products.find((p) => p.kind === 'structure')!.structure.grid.interiors![0]!;
-}
-const tea = arranged('LowTable', 'TeaCeremony').custom_mounts;
+const tea = lodge('tea').grid.interiors![0]!.custom_mounts;
 const cushions = tea.filter((m) => m.id.startsWith('table_1:0:'));
 assert.equal(cushions.length, 2);
 const center = tea.find((m) => m.id === 'table_1')!.at_16;
@@ -346,7 +349,7 @@ const vessels = tea.filter((m) => /^table_1:[12]:/.test(m.id));
 assert.equal(vessels.length, 2);
 assert.notDeepEqual(vessels[0]!.at_16, vessels[1]!.at_16);
 assert.ok(vessels.every((m) => m.colliders![0]!.from[1] === top));
-const diningHall = arranged('SpruceDiningTable', 'DiningSet');
+const diningHall = lodge('dining').grid.interiors![0]!;
 const chairs = diningHall.custom_mounts.filter((m) => m.id.startsWith('table_1:0:'));
 assert.ok(chairs.length >= 2 && chairs.length <= 4);
 assert.deepEqual(
@@ -355,15 +358,7 @@ assert.deepEqual(
 );
 assert.ok(diningHall.custom_mounts.some((m) => m.id.startsWith('table_1:1:')));
 
-const pendant = compileDirectoryWorkspace(
-  config.configJson,
-  [{ path, source: source.replace('lighting.FloorLamp; at = (12, 1, 8);', 'lighting.Pendant;') }],
-  loadStdLibsCached(),
-);
-assert.ok(pendant.ok, pendant.ok ? '' : JSON.stringify(pendant.diagnostics));
-const hanging = pendant.products
-  .find((p) => p.kind === 'structure')!
-  .structure.playableMeta.lights.find((l) => l.id === 'hall:lamp:glow');
+const hanging = lodge('pendant').playableMeta.lights.find((l) => l.id === 'hall:lamp:glow');
 assert.equal(hanging?.intensity, 34);
 assert.equal(hanging.radius, 11);
 assert.equal(hanging.kind, 'lantern');
