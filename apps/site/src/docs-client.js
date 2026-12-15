@@ -17,32 +17,39 @@ const isSearchDoc = (doc) =>
   doc !== null &&
   typeof doc === 'object' &&
   ['title', 'section', 'description', 'route'].every((key) => typeof doc[key] === 'string') &&
-  Array.isArray(doc.headings) &&
-  doc.headings.every((heading) => typeof heading === 'string');
+  [doc.headings, doc.commands].every(
+    (values) => Array.isArray(values) && values.every((value) => typeof value === 'string'),
+  );
 
 const fetchSearchIndex = async (url) => {
   const response = await fetch(url);
   if (!response.ok) throw new Error('Search index request failed');
   const index = await response.json();
   if (!Array.isArray(index) || !index.every(isSearchDoc)) throw new Error('Invalid search index');
-  return index.map(({ title, section, description, route, headings }) => ({
+  return index.map(({ title, section, description, route, headings, commands }) => ({
     title,
     section,
     description,
     route,
     hay: `${title} ${section} ${description} ${headings.join(' ')}`.toLowerCase(),
+    commands: commands.join('\n').toLowerCase(),
   }));
 };
 
 const matchSearchDocs = (index, query) => {
   const q = query.trim().toLowerCase();
+  const limit = 12;
   const matches = [];
+  const examples = [];
   for (const item of index) {
-    if (q && !item.hay.includes(q)) continue;
-    matches.push(item);
-    if (matches.length === 12) break;
+    if (!q || item.hay.includes(q)) {
+      matches.push(item);
+      if (matches.length === limit) return matches;
+    } else if (matches.length + examples.length < limit && item.commands.includes(q)) {
+      examples.push(item);
+    }
   }
-  return matches;
+  return matches.concat(examples.slice(0, limit - matches.length));
 };
 
 const renderSearchResults = (results, index, query, messages) => {

@@ -66,6 +66,15 @@ const runDocsChecks = async ({ w, d, q, qa, until, check }) => {
     150,
   );
   check(d.activeElement === inp, 'Pointer activation did not focus the search field');
+  for (const command of ['ashfox doctor', 'ashfox --version']) {
+    inp.value = command;
+    inp.dispatchEvent(new w.Event('input', { bubbles: true }));
+    const paths = qa('[data-docs-search-results] a').map((link) => link.pathname);
+    const prefix = d.documentElement.lang === 'ko' ? '/ko' : '';
+    for (const guide of ['install', 'cli']) {
+      check(paths.includes(`${prefix}/docs/guides/${guide}/`), `Missing ${guide} for ${command}`);
+    }
+  }
   inp.value = 'sound';
   inp.dispatchEvent(new w.Event('input', { bubbles: true }));
   await until(

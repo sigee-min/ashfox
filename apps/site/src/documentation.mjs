@@ -247,6 +247,14 @@ const loadDocumentationPage = async (
     });
   }
   const tokens = parser.lexer(markdown);
+  const commands = new Set();
+  parser.walkTokens(tokens, (token) => {
+    if (token.type !== 'codespan' && token.type !== 'code') return;
+    for (const line of token.text.split('\n')) {
+      const command = line.trim();
+      if (/^(?:npx(?: --no-install)? )?ashfox\s+[a-z-]/.test(command)) commands.add(command);
+    }
+  });
   const description = descriptionFromParagraph(tokens);
   const rendered = addHeadingIds(
     parser.parser(tokens),
@@ -265,6 +273,7 @@ const loadDocumentationPage = async (
     description,
     html: rendered.html,
     toc: rendered.toc,
+    commands: [...commands],
   };
 };
 
