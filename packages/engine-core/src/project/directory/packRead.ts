@@ -80,7 +80,7 @@ const readPackItem = (
   const item = readClosedRecord(value, ['source', 'id', 'parent'], pointer);
   readExportSource(item.source, exports, ['png'], `${pointer}/source`);
   readResourceId(item.id, `${pointer}/id`);
-  if (!['generated', 'handheld'].includes(String(item.parent))) {
+  if (item.parent !== 'generated' && item.parent !== 'handheld') {
     failWorkspaceConfig(`${pointer}/parent`, 'generated|handheld', item.parent);
   }
   if (itemIds.has(item.id)) failWorkspaceConfig(`${pointer}/id`, 'unique item resource', item.id);
