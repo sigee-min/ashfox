@@ -2,7 +2,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { mock } from 'node:test';
+import { waitForMeshoptEncoder } from '@ashfox/engine-core';
+import { runBuildCommand } from '../../src/commands/build';
+import { checkObservation } from '../../src/observe/worker';
+import { readObservationFileSnapshot } from '../../src/observe/prepare';
+import { verifyCurrent } from '@ashfox/asset-build';
+import { runCli, runJson } from './support/clispawn';
 
 const ROOT = path.resolve(__dirname, '../../../..');
 const CLI_DIST = path.join(__dirname, '../../dist/ashfox.cjs');
@@ -13,51 +19,69 @@ const matchText = (source: string, pattern: RegExp): RegExpMatchArray => {
   return match;
 };
 
-const runCli = (command: string, input: string) => {
-  const child = spawnSync(process.execPath, [CLI_DIST, command, input], {
-    encoding: 'utf8',
-    timeout: 120000,
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  assert.equal(child.status, 0, child.stdout + child.stderr);
-  return JSON.parse(String(child.stdout)).result;
+const cli = (command: string, input: string) => {
+  const json = runJson(command, input);
+  assert.equal(json.command, command);
+  assert.equal(json.ok, true);
+  return json.result;
 };
 
-const runDocLanguageExamples = (temp: string): void => {
-  for (const file of fs
-    .readdirSync(path.join(ROOT, 'docs/language'))
-    .filter((name) => name.endsWith('.md'))) {
-    const markdown = fs.readFileSync(path.join(ROOT, 'docs/language', file), 'utf8');
-    const examples = [...markdown.matchAll(/```ashfox\n([\s\S]*?)```/g)];
-    for (const [index, match] of examples.entries()) {
-      // Module snippets are verified by doctest inside a probe workspace, not standalone CLI build.
+const build = async (entry: string, signal: AbortSignal) => {
+  const stdout = mock.method(process.stdout, 'write', () => true);
+  try {
+    await runBuildCommand(['build', entry], CLI_DIST, signal);
+    assert.equal(stdout.mock.callCount(), 1);
+    const json = JSON.parse(String(stdout.mock.calls[0]!.arguments[0]));
+    assert.equal(json.ok, true);
+    return json.result;
+  } finally {
+    stdout.mock.restore();
+  }
+};
+
+const verify = async (entry: string, output: string, built: boolean) => {
+  const signal = new AbortController().signal;
+  try {
+    const source = built
+      ? cli('check', entry)
+      : (await checkObservation(readObservationFileSnapshot(entry), undefined, signal)).value;
+    assert.ok(source);
+    const bundle = built ? cli('build', entry) : await build(entry, signal);
+    const verified = built ? cli('check', output) : verifyCurrent(output);
+    assert.match(bundle.bundleHash, /^[a-f0-9]{64}$/);
+    assert.equal(verified.bundleHash, bundle.bundleHash);
+  } catch (cause) {
+    throw new Error('Documentation example failed at ' + entry, { cause });
+  }
+};
+
+const standalone = (folder: string, source: string, built = false) => {
+  const id = matchText(source, /(?:sprite|sound|model|structure|world) (\w+) \{/)[1]!;
+  fs.mkdirSync(folder);
+  const entry = path.join(folder, 'example.ashfox');
+  fs.writeFileSync(entry, source);
+  return verify(entry, path.join(folder, 'dist', id, 'build'), built);
+};
+
+const examples = async (temp: string) => {
+  for (const guide of ['sprites', 'sounds', 'precision-modeling']) {
+    const markdown = fs.readFileSync(path.join(ROOT, 'docs/guides', guide + '.md'), 'utf8');
+    const source = matchText(markdown, /```(?:ashfox|text)\n(ashfox 1\n[\s\S]*?)```/)[1]!;
+    await standalone(path.join(temp, guide), source, guide === 'sprites');
+  }
+  const language = path.join(ROOT, 'docs/language');
+  for (const file of fs.readdirSync(language).filter((name) => name.endsWith('.md'))) {
+    const markdown = fs.readFileSync(path.join(language, file), 'utf8');
+    const snippets = markdown.matchAll(/```ashfox\n([\s\S]*?)```/g);
+    for (const [index, match] of [...snippets].entries()) {
+      // Module snippets belong to the probe workspace in doctest.
       if (/^\s*module\s+\w+\s*\{/m.test(match[1]!)) continue;
-      const folder = path.join(temp, `${file}-${index}`);
-      fs.mkdirSync(folder);
-      const entry = path.join(folder, 'example.ashfox');
-      fs.writeFileSync(entry, match[1]!);
-      runCli('check', entry);
-      runCli('build', entry);
-      const id = matchText(match[1]!, /(?:sprite|sound|model|structure|world) (\w+) \{/)[1]!;
-      runCli('check', path.join(folder, 'dist', id, 'build'));
+      await standalone(path.join(temp, file + '-' + index), match[1]!);
     }
   }
 };
 
-const runDocGuideExamples = (temp: string): void => {
-  for (const guide of ['sprites', 'sounds', 'precision-modeling']) {
-    const markdown = fs.readFileSync(path.join(ROOT, 'docs/guides', `${guide}.md`), 'utf8');
-    const source = [...markdown.matchAll(/```(?:ashfox|text)\n(ashfox 1\n[\s\S]*?)```/g)][0]?.[1];
-    assert.ok(source, `${guide} must provide a complete source`);
-    const folder = path.join(temp, guide);
-    fs.mkdirSync(folder);
-    const entry = path.join(folder, 'example.ashfox');
-    fs.writeFileSync(entry, source);
-    runCli('check', entry);
-    runCli('build', entry);
-    const id = matchText(source, /(?:sprite|sound|model) (\w+) \{/)[1]!;
-    runCli('check', path.join(folder, 'dist', id, 'build'));
-  }
+const workspace = async (temp: string) => {
   const markdown = fs.readFileSync(path.join(ROOT, 'docs/guides/workspace.md'), 'utf8');
   const config = JSON.parse(String(matchText(markdown, /```json\n([\s\S]*?)```/)[1]));
   const folder = path.join(temp, 'workspace');
@@ -98,15 +122,32 @@ sprite apple {
   );
   const entry = path.join(folder, '.ashfoxworkspace');
   fs.writeFileSync(entry, JSON.stringify(config));
-  runCli('check', entry);
-  runCli('build', entry);
-  runCli('check', path.join(folder, 'build'));
+  const output = path.join(folder, 'build');
+  await verify(entry, output, true);
+  return output;
 };
 
-const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-doc-examples-'));
-try {
-  runDocGuideExamples(temp);
-  runDocLanguageExamples(temp);
-} finally {
-  fs.rmSync(temp, { recursive: true, force: true });
-}
+const rejects = (input: string, code: string) => {
+  const child = runCli('check', input);
+  assert.ok(child.status !== null && child.status !== 0, input);
+  const result = JSON.parse(child.stdout);
+  assert.equal(result.ok, false);
+  assert.equal(result.diagnostics[0].code, code, input);
+};
+
+const run = async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-doc-examples-'));
+  try {
+    await waitForMeshoptEncoder();
+    await examples(temp);
+    const output = await workspace(temp);
+    fs.writeFileSync(path.join(output, 'current.json'), '{}');
+    rejects(output, 'output.integrity');
+    const broken = path.join(temp, 'broken.ashfox');
+    fs.writeFileSync(broken, 'ashfox 1 sprite broken {');
+    rejects(broken, 'sprite.syntax');
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+};
+void run();
