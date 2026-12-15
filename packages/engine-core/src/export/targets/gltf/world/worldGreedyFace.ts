@@ -11,32 +11,11 @@ import { voxelIndex, getLayerLocal, type ChunkVoxelVolume } from './worldChunkVo
 import { computePointSkyAccess } from './worldSkyLight';
 import { airCellSkyExposure, SKY_EXPOSURE_MAX, type SkyExposureField } from './worldSkyExposure';
 import { cornerPacking } from '../../../../lighting/voxelBounce';
-import { sampleLatticeLightRgba, type LightBakeField } from './worldLightBake';
+import type { LightBakeField } from './worldLightBake';
 import { aoQuadUv1 } from './worldTerrainAo';
-import { FACE_SPECS, remapFaceEdgeToUv, type FaceAxisSpec } from './worldFaceEdge';
+import { FACE_SPECS, remapFaceEdgeToUv } from './worldFaceEdge';
 
 export { FACE_SPECS };
-
-const cornerVoxelAo = (
-  vol: ChunkVoxelVolume,
-  ax: number,
-  ay: number,
-  az: number,
-  spec: FaceAxisSpec,
-  su: number,
-  sv: number,
-): number => {
-  const [ux, uy, uz] = spec.uAxis;
-  const [vx, vy, vz] = spec.vAxis;
-  const s1 = getLayerLocal(vol, ax + ux * su, ay + uy * su, az + uz * su) >= 0 ? 1 : 0;
-  const s2 = getLayerLocal(vol, ax + vx * sv, ay + vy * sv, az + vz * sv) >= 0 ? 1 : 0;
-  if (s1 && s2) return VOXEL_AO_CURVE[3];
-  const c =
-    getLayerLocal(vol, ax + ux * su + vx * sv, ay + uy * su + vy * sv, az + uz * su + vz * sv) >= 0
-      ? 1
-      : 0;
-  return VOXEL_AO_CURVE[voxelAoLevel(s1, s2, c)];
-};
 
 const cellSkyMod = (vol: ChunkVoxelVolume, ax: number, ay: number, az: number): number => {
   const px = Math.max(0, Math.min(vol.stride - 1, ax + 1));
@@ -47,45 +26,15 @@ const cellSkyMod = (vol: ChunkVoxelVolume, ax: number, ay: number, az: number): 
   return sky * wet;
 };
 
-const cornerSkyMod = (
-  vol: ChunkVoxelVolume,
-  ax: number,
-  ay: number,
-  az: number,
-  spec: FaceAxisSpec,
-  su: number,
-  sv: number,
-): number => {
-  const ux = spec.uAxis[0] * su;
-  const uy = spec.uAxis[1] * su;
-  const uz = spec.uAxis[2] * su;
-  const vx = spec.vAxis[0] * sv;
-  const vy = spec.vAxis[1] * sv;
-  const vz = spec.vAxis[2] * sv;
-  let sum = cellSkyMod(vol, ax, ay, az);
-  let count = 1;
-  const x1 = ax + ux;
-  const y1 = ay + uy;
-  const z1 = az + uz;
-  if (getLayerLocal(vol, x1, y1, z1) < 0) {
-    sum += cellSkyMod(vol, x1, y1, z1);
-    count += 1;
-  }
-  const x2 = ax + vx;
-  const y2 = ay + vy;
-  const z2 = az + vz;
-  if (getLayerLocal(vol, x2, y2, z2) < 0) {
-    sum += cellSkyMod(vol, x2, y2, z2);
-    count += 1;
-  }
-  const x3 = x1 + vx;
-  const y3 = y1 + vy;
-  const z3 = z1 + vz;
-  if (getLayerLocal(vol, x3, y3, z3) < 0) {
-    sum += cellSkyMod(vol, x3, y3, z3);
-    count += 1;
-  }
-  return sum / count;
+// Negative means occluded. Zero is open air with no sky light and still counts in the mean.
+const skyAt = (vol: ChunkVoxelVolume, x: number, y: number, z: number): number =>
+  getLayerLocal(vol, x, y, z) < 0 ? cellSkyMod(vol, x, y, z) : -1;
+
+const shade = (center: number, u: number, v: number, diagonal: number): number => {
+  const level = voxelAoLevel(u < 0 ? 1 : 0, v < 0 ? 1 : 0, diagonal < 0 ? 1 : 0);
+  const count = 1 + Number(u >= 0) + Number(v >= 0) + Number(diagonal >= 0);
+  const sum = center + Math.max(0, u) + Math.max(0, v) + Math.max(0, diagonal);
+  return VOXEL_AO_CURVE[level] * (sum / count);
 };
 
 const FACE_LIGHT_BASE: readonly (readonly [number, number, number])[] = [
@@ -109,11 +58,12 @@ export const packFaceLightMergeKey = (
   const [bx, by, bz] = FACE_LIGHT_BASE[faceIdx]!;
   const { uAxis: u, vAxis: v } = FACE_SPECS[faceIdx]!;
   const [x0, y0, z0, skip] = [cx + bx, ly + by, cz + bz, faceIdx ^ 1];
+  const { latticeRgba } = f.sampler;
   return cornerPacking.mergeKey(
-    sampleLatticeLightRgba(f, x0, y0, z0, skip),
-    sampleLatticeLightRgba(f, x0 + u[0], y0 + u[1], z0 + u[2], skip),
-    sampleLatticeLightRgba(f, x0 + u[0] + v[0], y0 + u[1] + v[1], z0 + u[2] + v[2], skip),
-    sampleLatticeLightRgba(f, x0 + v[0], y0 + v[1], z0 + v[2], skip),
+    latticeRgba(x0, y0, z0, skip),
+    latticeRgba(x0 + u[0], y0 + u[1], z0 + u[2], skip),
+    latticeRgba(x0 + u[0] + v[0], y0 + u[1] + v[1], z0 + u[2] + v[2], skip),
+    latticeRgba(x0 + v[0], y0 + v[1], z0 + v[2], skip),
     slot,
   );
 };
@@ -182,16 +132,20 @@ export const packFaceMergeKey = (
   field: SkyExposureField,
 ): number => {
   const spec = FACE_SPECS[faceIdx]!;
-  const ax = cx + spec.normal[0];
-  const ay = ly + spec.normal[1];
-  const az = cz + spec.normal[2];
-  const c0 =
-    cornerVoxelAo(vol, ax, ay, az, spec, -1, -1) * cornerSkyMod(vol, ax, ay, az, spec, -1, -1);
-  const c1 =
-    cornerVoxelAo(vol, ax, ay, az, spec, 1, -1) * cornerSkyMod(vol, ax, ay, az, spec, 1, -1);
-  const c2 = cornerVoxelAo(vol, ax, ay, az, spec, 1, 1) * cornerSkyMod(vol, ax, ay, az, spec, 1, 1);
-  const c3 =
-    cornerVoxelAo(vol, ax, ay, az, spec, -1, 1) * cornerSkyMod(vol, ax, ay, az, spec, -1, 1);
+  const x = cx + spec.normal[0];
+  const y = ly + spec.normal[1];
+  const z = cz + spec.normal[2];
+  const [ux, uy, uz] = spec.uAxis;
+  const [vx, vy, vz] = spec.vAxis;
+  const center = cellSkyMod(vol, x, y, z);
+  const left = skyAt(vol, x - ux, y - uy, z - uz);
+  const right = skyAt(vol, x + ux, y + uy, z + uz);
+  const bottom = skyAt(vol, x - vx, y - vy, z - vz);
+  const top = skyAt(vol, x + vx, y + vy, z + vz);
+  const c0 = shade(center, left, bottom, skyAt(vol, x - ux - vx, y - uy - vy, z - uz - vz));
+  const c1 = shade(center, right, bottom, skyAt(vol, x + ux - vx, y + uy - vy, z + uz - vz));
+  const c2 = shade(center, right, top, skyAt(vol, x + ux + vx, y + uy + vy, z + uz + vz));
+  const c3 = shade(center, left, top, skyAt(vol, x - ux + vx, y - uy + vy, z - uz + vz));
   const q0 = quantAoStep(c0, aoSteps);
   const q1 = quantAoStep(c1, aoSteps);
   const q2 = quantAoStep(c2, aoSteps);
@@ -204,7 +158,7 @@ export const packFaceMergeKey = (
         ? (vol.topRot90[(cz + 1) * vol.stride + (cx + 1)] ?? 0)
         : 0;
   const face = terrainFaceLayer(vol, layer, faceIdx, cx, ly, cz);
-  const exposure = airCellSkyExposure(vol, field, ax, ay, az);
+  const exposure = airCellSkyExposure(vol, field, x, y, z);
   return (
     ((face + 1) & 255) |
     (((face + 1) >>> 8) << 24) |

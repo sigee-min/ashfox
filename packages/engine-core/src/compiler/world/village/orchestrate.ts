@@ -118,7 +118,7 @@ export const compileCivilSettlements = (
   assertPlacementLayout(collectSpanItems(planned), source.terrain.size, file);
   const settlements = preliminary.map((s) => {
     const plan = planned.get(s.name)!;
-    const { lanes, masks } = compileVillageLanes(plan, env);
+    const { lanes, masks } = compileVillageLanes(plan, env, file);
     return {
       ...s,
       gates: buildGatePortals(plan, env),

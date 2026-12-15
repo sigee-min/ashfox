@@ -230,7 +230,7 @@ const connector = (depth: number, wetX?: number, obstacle: Xz = [-5, 8]) => {
     entries: depth ? [base, other] : [base],
     streetGraph: { ...village.streetGraph, edges: [edge] },
   };
-  const result = compileVillageLanes(plan, env);
+  const result = compileVillageLanes(plan, env, 'village.ashfox');
   const path = result.lanes.find((l) => l.targetAlias === 'hall');
   if (!path) {
     assert.equal(env.roadMask[gridCellIndex(env, -10, 8)], 0, 'no partial approach');

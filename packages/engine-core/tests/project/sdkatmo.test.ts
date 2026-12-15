@@ -149,7 +149,14 @@ const run = async (): Promise<void> => {
   );
   assert.match(renderWorldSrc, /packages\/library\/sdk\/three\/adapters\/v185/);
   assert.match(renderWorldSrc, /\bcreateAshfoxWorldAtmosphere\b/);
-  assert.match(renderWorldSrc, /\bmountAshfoxWorldWater\b/);
+  assert.match(renderWorldSrc, /\bnew WorldSceneScope\(/);
+  assert.match(renderWorldSrc, /this\.host\.scope\.mount\(this\.host\.quality\)/);
+  const scopeSrc = fs.readFileSync(
+    path.join(REPO_ROOT, 'packages/render-core/src/worldSceneScope.ts'),
+    'utf8',
+  );
+  assert.match(scopeSrc, /library\/sdk\/three\/adapters\/v185/);
+  assert.match(scopeSrc, /\bmountAshfoxWorldWater\(this\.root, \{ quality \}\)/);
 
   // Perspective previews delegate both alpha modes to the same SDK post pass.
   assert.match(renderWorldSrc, /import \{ ObservationOutput \} from '\.\/worldOutput'/);

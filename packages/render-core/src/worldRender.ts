@@ -10,16 +10,15 @@ import {
   computeWorldFrustumPlanes,
   createAshfoxWorldAtmosphere,
   createWorldLifeController,
-  isWorldWaterMesh,
   worldLifeModels,
   loadWorldNpcKit,
-  mountAshfoxWorldWater,
   prepareAshfoxTemplate,
   resolveRelUrl,
   type AshfoxWorldLifeMeta,
   type AshfoxWorldNpcKit,
   type AshfoxWorldStateMeta,
 } from '../../../packages/library/sdk/three/adapters/v185';
+import { WorldSceneScope } from './worldSceneScope';
 import { disposeGlbTree } from './glbLoad';
 import type { WorldObservationLook, WorldObservationPayload } from './observation/contract';
 import { loadWorldFromManifestUrl } from './worldLoader';
@@ -124,13 +123,8 @@ type WorldPreparedHook = (frame: {
   readonly lifeGroup: THREE.Group;
 }) => void;
 
-const disposeObservationWorld = (root: THREE.Object3D): void => {
-  (root.userData as { terrainHeightMap?: THREE.Texture }).terrainHeightMap?.dispose();
-  disposeGlbTree(root);
-  root.removeFromParent();
-};
-
 interface WorldRenderHost {
+  readonly scope: WorldSceneScope;
   readonly quality: WorldObservationLook['quality'];
   readonly scene: THREE.Scene;
   readonly renderer: THREE.WebGLRenderer;
@@ -170,9 +164,6 @@ class ObservationWorld {
   private attached = false;
   private lastShadowView?: string;
   private readonly staticShadows: boolean;
-  private readonly waterMeshes: Array<readonly [THREE.Mesh, THREE.Material | THREE.Material[]]> =
-    [];
-  private water?: ReturnType<typeof mountAshfoxWorldWater>;
   private staticLife?: ReturnType<typeof createWorldLifeController>;
 
   constructor(
@@ -187,9 +178,6 @@ class ObservationWorld {
     this.originalMeta = root.userData.worldMeta;
     this.activeState = state;
     const life = state?.life;
-    root.traverse((obj) => {
-      if (isWorldWaterMesh(obj)) this.waterMeshes.push([obj, obj.material]);
-    });
     // Residents, animals and vehicles can animate shadow-casting geometry.
     // Only reuse a static world's exact shadow view.
     this.staticShadows =
@@ -206,6 +194,7 @@ class ObservationWorld {
       structures: payload.structures,
       loadGlb: (url) => loadGlb(loader, url),
     });
+    host.scope.replace(bundle.scene);
     try {
       const state = bundle.manifest.worldState;
       const npcs = await loadObservationNpcs(loader, payload.manifestUrl, state?.life);
@@ -219,7 +208,7 @@ class ObservationWorld {
         rainShelter(bundle.manifest),
       );
     } catch (error) {
-      disposeObservationWorld(bundle.scene);
+      host.scope.replace();
       throw error;
     }
   }
@@ -254,6 +243,7 @@ class ObservationWorld {
     try {
       const first = !this.attached;
       this.attachScene(camera, life, first);
+      const water = this.host.scope.mount(this.host.quality);
       const { stageName, windSpeed } = this.stage.apply(
         atmo,
         this.activeState,
@@ -267,7 +257,7 @@ class ObservationWorld {
         rainIntensity: look.rain,
         puddleCoverage: puddleTargetFor(look.wetness),
       });
-      this.updateWater(first);
+      water?.update(first ? 1.2 : 0, atmo.getWaterEnv());
       onPrepared?.({ worldRoot: this.root, lifeGroup: life.group });
       this.pinPrecision(life, first, onPrepared);
       const shadowView = this.prepareShadows(camera, stageName, onPrepared);
@@ -313,17 +303,11 @@ class ObservationWorld {
     const { atmo } = this.host;
     if (first) {
       atmo.attach(this.root, camera);
-      if (this.waterMeshes.length > 0)
-        this.water = mountAshfoxWorldWater(this.root, { quality: this.host.quality });
+
       this.attached = true;
     } else if (!this.staticShadows && life.group.children.length > 0) {
       atmo.prepareRoot(life.group);
     }
-  }
-
-  private updateWater(first: boolean): void {
-    if (!this.water) return;
-    this.water.update(first ? 1.2 : 0, this.host.atmo.getWaterEnv());
   }
 
   private pinPrecision(
@@ -378,12 +362,9 @@ class ObservationWorld {
   dispose(): void {
     this.staticLife?.dispose();
     this.staticLife = undefined;
-    this.water?.dispose();
-    this.water = undefined;
-    for (const [mesh, material] of this.waterMeshes) mesh.material = material;
     this.rainMaterial.dispose();
     this.npcs?.release();
-    disposeObservationWorld(this.root);
+    this.host.scope.replace();
   }
 }
 
@@ -409,7 +390,7 @@ export class WorldObservationRenderer {
     const renderer = this.renderer;
     const atmo = createAshfoxWorldAtmosphere(scene, renderer, { quality });
     const output = new ObservationOutput(renderer, scene, quality);
-    this.host = { quality, scene, renderer, atmo, output };
+    this.host = { scope: new WorldSceneScope(), quality, scene, renderer, atmo, output };
     return this.host;
   }
 

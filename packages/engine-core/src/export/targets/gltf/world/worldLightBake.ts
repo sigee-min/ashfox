@@ -128,14 +128,6 @@ export const bakeLightField = (
   };
 };
 
-export const sampleLatticeLightRgba = (
-  f: LightBakeField,
-  x: number,
-  y: number,
-  z: number,
-  slot: number,
-): number => f.sampler.latticeRgba(x, y, z, slot);
-
 export const sampleQuadLightBake = (
   f: LightBakeField,
   corners: ArrayLike<number>,

@@ -287,7 +287,7 @@ const verifyMarkingPasses = (): void => {
       },
     }),
   };
-  const { lanes } = compileVillageLanes(plaza, env);
+  const { lanes } = compileVillageLanes(plaza, env, 'village.ashfox');
   const checkPass = () => {
     const actual = writes.splice(0);
     stampModernUrbanRoadMarkings(plaza, lanes, env, buildVillageFootprintMask(plaza, env));
