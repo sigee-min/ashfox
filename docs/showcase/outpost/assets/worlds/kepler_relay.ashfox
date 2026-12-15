@@ -1,0 +1,29 @@
+ashfox 1
+world kepler_relay {
+  import "../module/lab/colony.ashfox" as colony;
+  import "../module/lab/haze.ashfox" as light;
+  import "../module/lab/receiver.ashfox" as radio;
+  import "../structures/relay.ashfox" as relay;
+  import "../models/flux_tower.ashfox" as flux_tower;
+  import "../models/oxygen_bank.ashfox" as oxygen_bank;
+  import "../models/probe_pilot.ashfox" as probe_pilot;
+  import "../models/field_medic.ashfox" as field_medic;
+  import "../models/ion_sled.ashfox" as ion_sled;
+  import "../models/survey_drone.ashfox" as survey_drone;
+  trees { query = { all = [tree, ionophyte]; }; }
+  ambience = radio.local_radio;
+  terrain {
+    seed = 71; size = 128u; chunk_size = 64u; sea_level = -12; edge = landlocked;
+    hydrology { rivers = 0; lakes = false; }
+  }
+  look { preset = light.CoralLight; }
+  preview approach { camera = perspective; at = (28,18,40); target = (-8,-5,7); camera { fov = 55; } size = (800, 480); }
+  region crater { landform = basin; at = (0,0); radius = 60; elevation = 16; climate = orbital_dry; blend = 12; ruggedness = 0.04; }
+  settlement basecamp {
+    theme = colony.zenith_colony;
+    at = (0,0); radius = 36; safe_zone = 39; tier = hamlet;
+    plan = main_street; dressing = low;
+    buildings { relay as alpha; relay as gamma; }
+  }
+  scatter needles { asset = wild_tree; biome = any; density = 0.14; min_spacing = 10; avoid = [settlements, roads]; }
+}

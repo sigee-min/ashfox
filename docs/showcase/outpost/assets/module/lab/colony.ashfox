@@ -1,0 +1,60 @@
+ashfox 1
+module colony {
+  import "./crust.ashfox" as ground;
+  import "./basin.ashfox" as climate;
+  export design pressure_joint : stamp_kit {
+    style = tube;
+    slots = [
+      { name = deck; asset = joint_plate; repeat = cell; },
+      { name = end; asset = joint_plate; repeat = column; }
+    ];
+  }
+  export design tube_span : bridge_profile {
+    kit = pressure_joint; clearance = 2m; thickness = 0.6m; supports = [];
+  }
+  export design rover_crossings : bridge_rules {
+    automatic = [{ profile = tube_span; }];
+  }
+  export design pressure_glass : window_style {
+    grid = (3,1); frame = ion_plate; glass = source; lit_share = [0.9];
+    ground = [{tone = cyan; weight = 1;}]; upper = [{tone = cool; weight = 1;}];
+  }
+  export design capsule_scale : settlement_scale {
+    hamlet = { branches = 1; infill = 0; gap = 4; fields = 0; fortified = false; };
+    village = { branches = 2; infill = 2; gap = 4; fields = 0; fortified = false; };
+    town = { branches = 4; infill = 6; gap = 3; fields = 0; fortified = false; };
+    walled_city = { branches = 6; infill = 8; gap = 2; fields = 0; fortified = false; };
+    metropolis = { branches = 8; infill = 12; gap = 1; fields = 0; fortified = false; };
+  }
+  export design launch_strip : road_profile {
+    lanes = [
+      {use = walk; width = 1m; surface = ground.pearl_surface;},
+      {use = drive; width = 4m; surface = ground.cobalt_surface;},
+      {use = walk; width = 1m; surface = ground.pearl_surface;}
+    ];
+    edge = { kind = curb; height = 0.12m; surface = ground.pearl_surface; };
+    wear = 0.08;
+  }
+  export design nav_marker : world_fixture { asset = flux_tower; role = ion_marker; half = (0.4,0.4); solid = 1.2; }
+  export design refill_site : world_fixture { asset = oxygen_bank; role = refill_rack; half = (0.5,0.5); solid = 0.9; }
+  export design radio_ring : dressing_kit {
+    zone = plaza; items = [{asset = flux_tower; at = center;}];
+  }
+  export design fuel_stop : dressing_kit {
+    zone = yard; items = [{asset = oxygen_bank; at = side; alternatives = [back];}];
+  }
+  export design orbital_pilot : resident { model = probe_pilot; trade = navigator; route = commute; share = 0.5; }
+  export design trauma_tech : resident { model = field_medic; trade = surgeon; route = commute; share = 0.5; }
+  export design maglev : vehicle { model = ion_sled; kind = skimmer; lane = drive; speed = 4; colors = [#e26237,#47dddf]; }
+  export design zenith_colony : settlement_theme {
+    tag = orbital; palette = modular_alloy; scale = capsule_scale; windows = pressure_glass;
+    flock = survey_drone;
+    crossings = rover_crossings;
+    road = launch_strip; plaza = concrete; grade = 0.18; slope = 0.22;
+    dressing = [radio_ring, fuel_stop]; population = [orbital_pilot, trauma_tech]; vehicles = [maglev];
+    features = { sidewalks = true; };
+    plaza_trees = { counts = (0,0); coverage = (0,0); };
+    alley_trees = { counts = (0,0); coverage = (0,0); };
+    yard_trees = { counts = (0,0); coverage = (0,0); };
+  }
+}

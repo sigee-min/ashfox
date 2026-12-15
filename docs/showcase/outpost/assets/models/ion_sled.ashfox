@@ -1,0 +1,26 @@
+ashfox 1
+model ion_sled {
+  import "hull/enamel" as ink;
+  component Chassis {
+    requires rig frame : ink.PolarFrame;
+    requires surface coat : ink.IonSledFinish;
+    requires surface glow : ink.RunningLights;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube panel_0 { at = (-12u, 0u, -22u); size = (24u, 5u, 44u); surface = coat.rail0; }
+        cube panel_1 { at = (-13u, 5u, -20u); size = (26u, 6u, 40u); surface = coat.casing0; }
+        cube panel_2 { at = (-11u, 11u, -6u); size = (22u, 7u, 19u); surface = coat.rail1; }
+        cube panel_3 { at = (-10u, 18u, -5u); size = (20u, 2u, 17u); surface = coat.band0; }
+        cube panel_4 { at = (-11u, 6u, -22u); size = (22u, 2u, 2u); surface = glow.diode0; }
+        cube panel_5 { at = (-9u, 6u, 20u); size = (18u, 2u, 2u); surface = glow.band1; }
+        cube fin { at = (-13u, 11u, 14u); size = (3u, 8u, 6u); surface = coat.fin; }
+        cube vane { at = (10u, 11u, 14u); size = (3u, 8u, 6u); surface = coat.vane; }
+        cube aerial { at = (-1u, 20u, 7u); size = (2u, 6u, 2u); surface = coat.aerial; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = ink.AxisFrame;
+  use shell : Chassis { frame = ink.PolarFrame; coat = ink.IonSledFinish; glow = ink.RunningLights; }
+}

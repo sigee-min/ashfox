@@ -1,0 +1,16 @@
+ashfox 1
+module haze {
+  export design CoralLight : look_preset {
+    zenith = #331e62; horizon = #f89e7e; sun_halo = #fff2c2;
+    horizon_glow = 0.25; alpenglow = 0.4; mie_halo = 0.25;
+    sun_key_r = 1.23; sun_key_g = 0.98; sun_key_b = 0.78;
+    sun_elevation = 27deg; sun_azimuth = 135deg;
+    sky_bounce_r = 0.35; sky_bounce_g = 0.38; sky_bounce_b = 0.52;
+    ground_bounce = #ab6857; ambient_r = 0.83; ambient_g = 0.86; ambient_b = 1.1;
+    fog_color = #ebad99; fog_density = 0.002; fog_warm_mix = 0.11; fog_height_falloff = 0.02;
+    cloud_altitude = 130; cloud_coverage = 0.18; exposure_ev = 0.1;
+    grade_warm = #ffefd8; grade_cool = #e8edff; grade_contrast = 1.06; grade_saturation = 1.1;
+    bloom_threshold = 0.84; bloom_intensity = 0.35; block_light = #73efef;
+    night_emissive_gain = 1.2; anchor_stage = noon;
+  }
+}

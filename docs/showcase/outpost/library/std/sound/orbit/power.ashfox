@@ -1,0 +1,10 @@
+ashfox 1
+module power {
+  export voice oscillator : noise {
+    color = pink;
+    filter : bandpass { cutoff = 184hz; q = 2.2; }
+    highpass = 70hz;
+    drift { target = cutoff; depth = 8%; rate = 0.35hz; }
+    gain = 0.54;
+  }
+}

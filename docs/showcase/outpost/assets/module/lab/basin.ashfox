@@ -1,0 +1,44 @@
+ashfox 1
+module basin {
+  import "./crust.ashfox" as ground;
+  export design ember_reed : flora { tags = [ionophyte]; texture = coral_fan; form = blades; tint = false; wind = 0.7; height = (0.4m,0.8m); }
+  export design pulse_bud : flora { tags = [ionophyte]; texture = coral_fan; form = cross; tint = false; wind = 0.2; height = (0.2m,0.4m); }
+  export design prism_kelp : flora { tags = [ionophyte]; texture = coral_fan; form = card_cluster; tint = false; wind = 0.6; height = (0.9m,1.4m); }
+  export design magenta_cup : flora { tags = [ionophyte]; texture = coral_fan; form = rosette; tint = false; wind = 0.3; height = (0.3m,0.5m); }
+  export design neon_lichen : flora { tags = [ionophyte]; texture = coral_fan; form = pad; tint = false; wind = 0; card_width = 0.6m; }
+  export design ochre_basin : biome {
+    tags = [ionized]; splat = rock;
+    climate = { temperature = (0,1); humidity = (0,1); };
+    strata = [ground.cobalt_surface, ground.ferric_surface];
+    surfaces = [
+      { surface = ground.cobalt_surface; when = { slope = (38deg,90deg); }; },
+      { surface = ground.ferric_surface; }
+    ];
+    horizon = #cf785b;
+  }
+  export design crater_garden : flora_patch {
+    habitats = [ochre_basin]; density = 0.35;
+    species = [
+      { plant = ember_reed; weight = 4; },
+      { plant = pulse_bud; weight = 2; },
+      { plant = prism_kelp; weight = 1; },
+      { plant = magenta_cup; weight = 2; },
+      { plant = neon_lichen; weight = 3; }
+    ];
+  }
+  export design ion_spindle : tree_species {
+    tags = [tree, ionophyte]; tier = forest; branches = [needle_crown];
+    height = (7,9); crown = (3,5); trunk = (1,1); clearance = 3;
+    bark = ion_plate; block = cobalt_beam;
+    habitats = [{ biome = ochre_basin; weight = 1; }];
+  }
+  export design dust_belt : climate_profile {
+    label = orbital_dry; temperature = 0.85; humidity = 0.16;
+    submerged = ochre_basin; channel = ochre_basin; exposed = ochre_basin;
+    cover = [{ biome = ochre_basin; }];
+  }
+  export design red_gale : weather_preset {
+    label = dustveil; climates = [orbital_dry];
+    fog = 1.4; wind = 5.8; cloud = 0.22; precipitation = none; intensity = 0; wetness = 0;
+  }
+}

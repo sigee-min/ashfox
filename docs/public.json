@@ -26,6 +26,10 @@
     "label": "Create and observe",
     "pages": [
       {
+        "source": "guides/create-a-new-theme.md",
+        "route": "/docs/guides/create-a-new-theme/"
+      },
+      {
         "source": "guides/models.md",
         "route": "/docs/guides/models/",
         "studioDomain": "model"
