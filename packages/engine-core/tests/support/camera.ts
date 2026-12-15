@@ -114,9 +114,13 @@ export const compileFurnishedRoom = (
   return result.products.find((p) => p.kind === 'structure')!.structure;
 };
 
-export const furnitureFixture = (asset: string, facing = 'north', rotation = 0) => {
-  const product = compileFurnishedRoom(
-    'furniture_fixture',
+export const furnitureFixture = (
+  asset: string,
+  facing = 'north',
+  rotation = 0,
+  compile = (source: string) => compileFurnishedRoom('furniture_fixture', source),
+) => {
+  const product = compile(
     `ashfox 1 structure furniture_fixture {
  import "std/asset/furniture/${asset}" as source;
  size=(12b,7b,12b); palette { oak=oak_planks; }

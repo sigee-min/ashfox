@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { furnitureFixture, compileFurnishedRoom } from '../support/camera';
 import { parseStructureSource } from '../../src/index';
+import { roomSeries } from '../support/roomseries';
+const compileSeat = roomSeries();
 const facings = ['north', 'east', 'south', 'west'] as const;
 for (const [asset, count] of [
   ['oak_chair', 1],
@@ -9,7 +11,7 @@ for (const [asset, count] of [
   ['chapel_pew', 2],
 ] as const) {
   for (const [turn, facing] of facings.entries()) {
-    const { room, mount } = furnitureFixture(asset, facing);
+    const { room, mount } = furnitureFixture(asset, facing, 0, compileSeat);
     const hooks = room.playable_meta.hooks.filter((h) => h.kind === 'sit');
     assert.equal(hooks.length, count, asset);
     assert.equal(new Set(hooks.map((h) => h.position.join(','))).size, count);
@@ -21,7 +23,7 @@ for (const [asset, count] of [
       assert.equal(hook.position[1], 1.5);
       assert.ok(hook.position.every((v, i) => v >= from[i]! && v <= to[i]!));
     }
-    const rotated = furnitureFixture(asset, 'north', turn * 90);
+    const rotated = furnitureFixture(asset, 'north', turn * 90, compileSeat);
     const other = rotated.room.playable_meta.hooks.filter((h) => h.kind === 'sit');
     assert.deepEqual(
       other.map((h) => [h.position, h.facing]),

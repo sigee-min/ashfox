@@ -1,4 +1,4 @@
-import { compileFurnishedRoom } from '../support/camera';
+import { roomSeries } from '../support/roomseries';
 import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { compileStructureUnits, parseStructureSource } from '../../src/index';
@@ -47,7 +47,12 @@ const PLACE_OFFSETS: Readonly<Record<BlockRotation, IntVec3>> = {
   270: [1, 0, 14],
 };
 
-const compileRoom = (interiorBody: string, rotate: BlockRotation | null = 0) => {
+const compileFloor = roomSeries();
+const compileRoom = (
+  interiorBody: string,
+  rotate: BlockRotation | null = 0,
+  compile = compileFloor,
+) => {
   const floor = `floor g {
       y = 0b; height = 6b;
       room hall {
@@ -76,8 +81,7 @@ structure vol_floor_host {
   ${placed}
 }`;
   if (interiorBody.includes('asset=seat'))
-    return compileFurnishedRoom(
-      'vol_floor_host',
+    return compile(
       src.replace(
         'structure vol_floor_host {',
         'structure vol_floor_host { import "std/asset/furniture/oak_chair" as seat;',
@@ -187,6 +191,7 @@ const assertMaskAndNestedAgreement = (
 };
 
 const testAllVolumeFloorPatternsDistinctAndAligned = (): void => {
+  const independent = roomSeries();
   for (const kind of ['platform', 'sunken'] as const) {
     const baseCompiled = compileRoom(
       `${kind} zone { from = (3, 3); size = (3, 2); height = 0.25b; place zone_seat {asset=seat;} }`,
@@ -212,7 +217,7 @@ const testAllVolumeFloorPatternsDistinctAndAligned = (): void => {
       assert.equal(seen.has(sig), false, `${kind}/${pat} must produce a distinct finish`);
       seen.add(sig);
       assert.deepEqual(
-        compileRoom(body).ir.boxes,
+        compileRoom(body, 0, independent).ir.boxes,
         compiled.ir.boxes,
         `${kind}/${pat} deterministic`,
       );

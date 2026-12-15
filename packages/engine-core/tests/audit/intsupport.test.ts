@@ -1,5 +1,5 @@
 import { socketModel } from '../support/facing';
-import { compileFurnishedRoom } from '../support/camera';
+import { roomSeries } from '../support/roomseries';
 import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { evaluateInteriorAudit } from '../../src/compiler/structure/interior/audit';
@@ -22,6 +22,7 @@ import {
 import { snapshotOf } from '../support/interior';
 import { readGlbWorldPositions } from '../support/winding';
 
+const hall = roomSeries();
 const BARE_SHELL =
   'architecture { floor_pattern = plank; baseboard = none; wainscot = none; molding = none; ceiling = flat; }';
 
@@ -53,10 +54,7 @@ structure hall {
     .filter(([key]) => items.includes(key!))
     .map(([, file, id]) => 'import "std/asset/furniture/' + file + '" as ' + id + ';');
   if (imports.length)
-    return compileFurnishedRoom(
-      'hall',
-      src.replace('structure hall {', 'structure hall { ' + imports.join(' ')),
-    );
+    return hall(src.replace('structure hall {', 'structure hall { ' + imports.join(' ')));
   const unit = parseStructureSource(src, 'hall.ashfox');
   return compileStructureUnits(
     testStructureCatalog,
@@ -276,6 +274,7 @@ const testWallOpeningDoesNotCarryAShelf = (): void => {
 const testYawMovesTheContactFootprint = (): void => {
   const table = (deg: number): string =>
     `place tbl { asset = desk; at = (5, 2, 2); facing = east; rotation_deg = ${deg}; }`;
+  const empty = compileRooms('');
   for (const [deg, touches] of [
     [0, true],
     [90, false],
@@ -283,7 +282,7 @@ const testYawMovesTheContactFootprint = (): void => {
     [270, false],
   ] as const) {
     assert.throws(() => compileRooms(table(deg)), /Room left prop tbl conflicts with real grid/);
-    const floating = floatingProp(compileRooms(''), {
+    const floating = floatingProp(empty, {
       id: 'tbl',
       ...socketModel('std.station', 1, 2),
       // With a minimum-corner origin only the long axis reaches the south wall.

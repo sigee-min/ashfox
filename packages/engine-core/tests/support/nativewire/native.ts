@@ -76,17 +76,14 @@ export const nativeTools = () => ({
   framework: requireOnCi(dotnetFramework(), '.NET SDK 6 or newer'),
 });
 
-type WireKind = 'game' | 'world';
-
 const godot = (
   root: string,
   command: string,
   source: string,
   cases: readonly ManifestCase[],
-  kind: WireKind,
+  gameCount: number,
 ): void => {
-  const reader = kind === 'world' ? 'AshfoxWorldWire' : 'AshfoxGameWire';
-  const script = `extends SceneTree\n${source}\n\nfunc _initialize():\n\tvar cases = JSON.parse_string(FileAccess.get_file_as_string("res://corpus.json"))\n\tvar results := []\n\tfor wire in cases:\n\t\tresults.append(${reader}.manifest_error(JSON.parse_string(wire)))\n\tprint("${PREFIX}" + JSON.stringify(results))\n\tquit()\n`;
+  const script = `extends SceneTree\n${source}\n\nfunc _initialize():\n\tvar cases = JSON.parse_string(FileAccess.get_file_as_string("res://corpus.json"))\n\tvar results := []\n\tfor i in range(cases.size()):\n\t\tvar wire = JSON.parse_string(cases[i])\n\t\tresults.append(AshfoxGameWire.manifest_error(wire) if i < ${gameCount} else AshfoxWorldWire.manifest_error(wire))\n\tprint("${PREFIX}" + JSON.stringify(results))\n\tquit()\n`;
   fs.writeFileSync(
     path.join(root, 'project.godot'),
     'config_version=5\n[application]\nconfig/name="Ashfox wire test"\n',
@@ -100,9 +97,8 @@ const unity = (
   framework: string,
   source: string,
   cases: readonly ManifestCase[],
-  kind: WireKind,
+  gameCount: number,
 ): void => {
-  const reader = kind === 'world' ? 'AshfoxWorldWire' : 'AshfoxGameWire';
   // The emitted wire reader has no UnityEngine dependency: compile and run its actual C# on .NET.
   fs.writeFileSync(
     path.join(root, 'NuGet.Config'),
@@ -118,7 +114,7 @@ const unity = (
   );
   fs.writeFileSync(
     path.join(root, 'Program.cs'),
-    `using System;\nusing System.IO;\nusing System.Text.Json;\nusing System.Linq;\nusing Ashfox.Runtime;\nvar corpus = JsonSerializer.Deserialize<string[]>(File.ReadAllText("corpus.json"));\nConsole.WriteLine("${PREFIX}" + JsonSerializer.Serialize(corpus.Select(${reader}.ManifestError)));\n`,
+    `using System;\nusing System.IO;\nusing System.Text.Json;\nusing System.Linq;\nusing Ashfox.Runtime;\nvar corpus = JsonSerializer.Deserialize<string[]>(File.ReadAllText("corpus.json"));\nConsole.WriteLine("${PREFIX}" + JsonSerializer.Serialize(corpus.Select((wire, i) => i < ${gameCount} ? AshfoxGameWire.ManifestError(wire) : AshfoxWorldWire.ManifestError(wire))));\n`,
   );
   run('dotnet', ['run', '--project', 'Wire.csproj'], root, cases);
 };
@@ -128,15 +124,16 @@ export const checkNativeWire = (
   { command, framework }: ReturnType<typeof nativeTools>,
   gd: string,
   cs: string,
-  cases: readonly ManifestCase[],
-  kind: WireKind = 'game',
+  game: readonly ManifestCase[],
+  world: readonly ManifestCase[] = [],
 ): void => {
   if (!command && !framework) return;
+  const cases = [...game, ...world];
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-native-wire-'));
   try {
     fs.writeFileSync(path.join(root, 'corpus.json'), JSON.stringify(cases.map((c) => c.json)));
-    if (command) godot(root, command, gd, cases, kind);
-    if (framework) unity(root, framework, cs, cases, kind);
+    if (command) godot(root, command, gd, cases, game.length);
+    if (framework) unity(root, framework, cs, cases, game.length);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

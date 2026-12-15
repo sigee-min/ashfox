@@ -1,3 +1,4 @@
+import { roomSeries } from '../support/roomseries';
 import { compileFurnishedRoom } from '../support/camera';
 import { fixtureProfile, testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
@@ -14,6 +15,7 @@ import { isStandCell } from '../../src/compiler/structure/meta/blockPhysics';
 import { StructureInputError } from '../../src/project/structure/contract';
 
 const FILE = 'grid.ashfox';
+const compileGrid = roomSeries();
 const compileUnit = (unit: StructureSourceUnit, customModel?: CompiledModel) =>
   compileStructureUnits(
     customModel
@@ -28,7 +30,13 @@ const compileUnit = (unit: StructureSourceUnit, customModel?: CompiledModel) =>
     (_owner, spec) => spec,
   );
 
-const compile = (props: string, shape = 'rect', edits = '', customModel?: CompiledModel) => {
+const compile = (
+  props: string,
+  shape = 'rect',
+  edits = '',
+  customModel?: CompiledModel,
+  cold = false,
+) => {
   const library = [
     ['fires.', 'hearths', 'fires'],
     ['kit.', 'workshop', 'kit'],
@@ -56,7 +64,7 @@ const compile = (props: string, shape = 'rect', edits = '', customModel?: Compil
     }
     ${edits}
   }`;
-  if (library) return compileFurnishedRoom('grid', source);
+  if (library) return cold ? compileFurnishedRoom('grid', source) : compileGrid(source);
   return compileUnit(parseStructureSource(source, FILE), customModel);
 };
 
@@ -71,7 +79,7 @@ const testGridAndShape = (): void => {
       place seat { asset = seats.OakChair;  } place carpet { asset = mat; at = (9, 1, 9); }`;
     // The octagonal corner is physically standable, but is outside the room shape.
     const edits = `${PILLAR} ${HOLE} set { at = (2b, 0b, 2b); block = oak; }`;
-    const product = compile(props, shape, edits);
+    const product = compile(props, shape, edits, undefined, true);
     const room = product.grid.interiors![0]!;
     const path = room.ir.clear_path_cells;
     const descriptors = product.grid.states.map(describeBlockState);
@@ -194,7 +202,7 @@ const testFramedPositionProvenance = (): void => {
         place wing { at = ${offset}; rotate = ${rotate}; }
         set { at = ${blocked}; block = oak; }
       }`;
-      return compileFurnishedRoom('grid', source).grid.interiors![0]!;
+      return compileGrid(source).grid.interiors![0]!;
     };
     const generated = framed('place seat { asset = seats.OakChair; }');
     const seat = generated.input.props!.find((p) => p.id === 'seat')!;

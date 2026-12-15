@@ -1,4 +1,4 @@
-import { compileFurnishedRoom } from '../support/camera';
+import { roomSeries } from '../support/roomseries';
 import assert from 'node:assert/strict';
 import { evaluateStationAccess } from '../../src/compiler/structure/interior/facingAccess';
 import { propCellRect } from '../../src/compiler/structure/interior/facingEnv';
@@ -29,6 +29,7 @@ const furniture = [
   ['fires.BasaltStove', 8, 16, 'cook'],
   ['Anvil', 8, 15, 'forge'],
 ] as const;
+const workshop = roomSeries();
 const compile = (direction: 'north' | 'east', raised?: string) => {
   const placements = furniture.map(([name], index) => {
     const x = 4 + 5 * (index % 4),
@@ -49,8 +50,7 @@ const compile = (direction: 'north' | 'east', raised?: string) => {
       ' }'
     );
   });
-  return compileFurnishedRoom(
-    'shop',
+  return workshop(
     `ashfox 1 structure shop {
  import "std/asset/furniture/hearths" as fires;
  import "std/asset/furniture/beds" as beds;
