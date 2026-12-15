@@ -9,7 +9,6 @@ import { MAX_DECODED_VIEW_BYTES } from '../../export/targets/gltf/mesh/meshoptSp
 import { ambientClasses, ambientTypes, ambientRuntime } from './ambient';
 import { gradeShader } from '../grade';
 import { foliageSampler } from '../../../../library/sdk/spec/foliage';
-import { godotLifeModels } from '../lifeModels';
 import {
   resolveSdkMajor,
   type GeneratedSdkFile,
@@ -194,7 +193,7 @@ const composeWorldRuntime = (major: SdkMajor<'godot'>): string =>
       composeAdapter(major, 'points.gd', ['point_lights', 'point_rank', 'casters']),
     )
     .replace('# @ashfox:bat-limits', godotBatLimits)
-    .replace('# @ashfox:life-models', godotLifeModels())
+    .replace('# @ashfox:life-models', readSdkCoreFile('godot', 'life_models.gd'))
     .replace('# @ashfox:tuning-consts', buildGodotRuntimeTuningConsts)
     .replace(
       '# @ashfox:surface-tables',

@@ -56,9 +56,29 @@ function testLifeBindings(ids: readonly string[]) {
     'sheep',
     'urban_taxi',
   ]);
-  assert.throws(() => worldLifeModels({ animals: [{ species: 'flock_bird' }] }), /livestock/);
+  const livestock = { species: 'flock_bird', feed: 'graze', scale: 0.42 };
+  assert.deepEqual(worldLifeModels({ animals: [livestock] }), ['flock_bird']);
+  for (const model of [undefined, null, '', '../bad', 'a.b', '2bad']) {
+    assert.throws(() => worldLifeModels({ flocks: [{ model }] }), /Invalid flock model/);
+  }
+  const repeated = [{ model: 'tern' }, { model: 'tern' }, { model: 'lark' }];
+  for (const flocks of [repeated, [...repeated].reverse()]) {
+    assert.deepEqual(
+      worldModelBindings({ flocks }),
+      ['lark', 'tern'].map((id) => ({ id, clips: ['glide', 'flap'], scale: 0.42 })),
+    );
+    assert.throws(
+      () => worldLifeModels({ flocks, animals: [{ ...livestock, species: 'tern' }] }),
+      /Conflicting life model tern/,
+    );
+    assert.throws(
+      () => worldLifeModels({ flocks, vehicles: [{ model: 'tern', kind: 'cart' }] }),
+      /Conflicting life model tern/,
+    );
+  }
   const three = generateRuntimeSdk('three')[0]!.content;
   assert.ok(three.includes('worldModelBindings'));
+  assert.ok(!three.includes('flock_bird'));
   for (const target of ['godot', 'unity'] as const) {
     const sdk = generateRuntimeSdk(target)
       .map((file) => file.content)
@@ -66,6 +86,7 @@ function testLifeBindings(ids: readonly string[]) {
     for (const id of ids) assert.ok(!sdk.includes('npcs/' + id + '.glb'));
     for (const suffix of ['.glb', '.bat.bin', '.bat.json']) assert.ok(sdk.includes(suffix));
     assert.ok(!sdk.includes('@ashfox:life-'));
+    assert.ok(!sdk.includes('flock_bird'));
   }
   const animal = { species: 'elk', feed: 'browse', scale: 1.6 };
   const vehicle = { kind: 'utility', model: 'wagon' };

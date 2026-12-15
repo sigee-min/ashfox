@@ -13,7 +13,7 @@
  */
 
 import { isWorldTimeStage } from './timeStages.ts';
-import { isLifeName, worldLifeModels } from './lifeModels.ts';
+import { isLifeName, worldModelBindings } from './lifeModels.ts';
 import type { AmbientPresetId } from './ambient.ts';
 import { checkWorldWeather, checkLifeAmbientEmitters } from './ambientWire.ts';
 import { type WorldAmbienceWire } from './ambience.ts';
@@ -371,7 +371,7 @@ const checkWorldLife = (state: unknown): void => {
   checkLifeAmbientEmitters(life);
   checkWireRecord(life, WORLD_LIFE_WIRE, 'worldState.life', true);
   const listed = checkResidentModels(life.residentModels);
-  worldLifeModels(life);
+  worldModelBindings(life);
   const residents: readonly unknown[] = Array.isArray(life.residents) ? life.residents : [];
   const used = new Set<string>();
   residents.forEach((resident, i) => {

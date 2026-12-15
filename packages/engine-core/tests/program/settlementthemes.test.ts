@@ -257,7 +257,9 @@ const scheduled = planResidents(
 );
 const worker = scheduled.find((r) => r.home === 'site0')!;
 assert.equal(worker.model, 'miner');
-assert.ok(themes.lifeModels.has('people.miner'));
+const { lifeModels } = themes.imports(unit, file);
+assert.ok(lifeModels.has('people.miner'));
+assert.ok(!lifeModels.has('flock_bird'));
 assert.deepEqual(
   worker.loops.map((loop) => [loop.stages, loop.stops[1]?.activity, loop.points[1]]),
   [

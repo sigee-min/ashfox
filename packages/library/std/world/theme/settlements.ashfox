@@ -45,6 +45,7 @@ module settlements {
   export design Coat : resident { model = npc_commuter_coat; trade = commuter; route = commute; }
   export design VillageTheme : settlement_theme {
     animals = [FarmBrood, CottageBrood, LargeHerd, SmallHerd];
+    flock = flock_bird;
     population = [Cottager, Grower, Metalworker, Vendor, TavernKeeper, GatePatrol];
     tag = rural;
     palette = timber_stone;
@@ -68,6 +69,7 @@ module settlements {
   }
   export design TownTheme : settlement_theme {
     animals = [FarmBrood, CottageBrood, LargeHerd, SmallHerd];
+    flock = flock_bird;
     population = [Cottager, Grower, Metalworker, Vendor, TavernKeeper, GatePatrol];
     tag = medieval_town;
     palette = timber_stone;
@@ -91,6 +93,7 @@ module settlements {
   }
   export design CitadelTheme : settlement_theme {
     animals = [FarmBrood, CottageBrood, LargeHerd, SmallHerd];
+    flock = flock_bird;
     population = [Cottager, Grower, Metalworker, Vendor, TavernKeeper, GatePatrol];
     tag = castle_citadel;
     palette = masonry_slate;
@@ -116,6 +119,7 @@ module settlements {
   }
   export design CityTheme : settlement_theme {
     vehicles = [PrivateRide, PrivateRide, CityCab, FreightVan, PrivateRide];
+    flock = flock_bird;
     population = [Office, Casual, Coat];
     tag = modern_urban;
     dressing = [boulevard.Avenue, boulevard.Kerb, boulevard.Rail, boulevard.Planting];

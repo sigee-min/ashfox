@@ -72,17 +72,34 @@ const assertMissingStreetwallModel = (
   // A generated streetwall settlement has no authored settlement block.
   const wall = w.source.boulevards[0]?.streetwall;
   assert.ok(wall);
+  const life = w.worldState.life!;
+  const flock = life.flocks[0];
+  assert.ok(flock);
+  const renamed = {
+    ...w,
+    worldState: {
+      ...w.worldState,
+      life: {
+        ...life,
+        flocks: [
+          { ...flock, model: 'zebra', settlement: 'elsewhere' },
+          { ...flock, model: 'albatross' },
+        ],
+      },
+    },
+  };
   const unit = {
     ...w.source,
     entryImports: w.source.entryImports.filter((i) => i.kind === 'structure'),
   };
   const models = resolveWorldModelImports(unit, entryPath, () => undefined);
   assert.throws(
-    () => assertWorldResidentModels(unit, w, entryPath, models, kitReferences(testKits).stamps),
+    () =>
+      assertWorldResidentModels(unit, renamed, entryPath, models, kitReferences(testKits).stamps),
     (error) => {
       assert.ok(error instanceof WorldInputError);
       assert.equal(error.detail.code, 'world.import');
-      assert.match(error.message, /missing flock_bird/);
+      assert.match(error.message, /missing albatross/);
       assert.deepEqual(error.detail.span, wall.span);
       return true;
     },

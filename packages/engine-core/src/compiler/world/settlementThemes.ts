@@ -1,7 +1,7 @@
 import { resolveWindowStyle } from './windowStyle';
 import type { WorldCompiledSettlement, SettlementTheme, WindowStyle } from './contract';
 import type { WorldTimeStage } from '../../../../library/sdk/spec/timeStages';
-import { WORLD_FLOCK_MODEL } from '../../../../library/sdk/spec/lifeModels';
+import { isLifeName } from '../../../../library/sdk/spec/lifeModels';
 import { surfaceTile, type RoadBindings } from './biomeProfiles';
 import { ROAD_SURFACES } from './roadSurface';
 import type { RecordRegistry, RecordEntry } from '../../project/stdlib/records';
@@ -10,7 +10,7 @@ import type {
   WorldRoadSurface,
   WorldSourceUnit,
 } from '../../project/world/contract';
-import { SourceFailureError } from '../../project/source/failure';
+import { SourceFailureError, sourceLocation } from '../../project/source/failure';
 import { themeKits } from './dressing/kits';
 import { villageProfile } from './village/profiles';
 
@@ -38,7 +38,16 @@ const residentProfile = ({ file, id, value }: RecordEntry<'resident'>) => {
   return { ...modelProfile(value), trade: value.trade ?? id };
 };
 
-const validate = ({ file, value }: RecordEntry<'settlement_theme'>) => {
+const validate = ({ file, value, span }: RecordEntry<'settlement_theme'>) => {
+  if (value.flock !== undefined && !isLifeName(value.flock))
+    throw new SourceFailureError([
+      {
+        file,
+        code: 'world.theme',
+        location: sourceLocation(file, span),
+        message: 'Invalid flock model ' + value.flock,
+      },
+    ]);
   for (const rule of [value.plaza_trees, value.alley_trees, value.yard_trees]) {
     const {
       counts: [min, max],
@@ -164,6 +173,7 @@ export const resolveThemes = (records: RecordRegistry, bindings: RoadBindings) =
   const roads = new Map(
     records.all('road_profile').map((row) => [row, resolveRoad(records, bindings, row)]),
   );
+  const flockModels = new Map<SettlementTheme, string>();
   const themes = new Map(
     records.all('settlement_theme').map((entry) => {
       validate(entry);
@@ -171,34 +181,33 @@ export const resolveThemes = (records: RecordRegistry, bindings: RoadBindings) =
         file: entry.file,
         id: entry.value.crossings,
       }).id;
-      const { kit_set, scale, windows, road, avenue = road, ...theme } = entry.value;
+      const { kit_set, scale, windows, road, avenue = road, flock, ...theme } = entry.value;
       const section = (id: string) =>
         roads.get(records.get('road_profile', { file: entry.file, id }))!;
       const street = section(road);
       const windowStyle = records.get('window_style', { file: entry.file, id: windows }).value;
       const limits = records.get('settlement_scale', { file: entry.file, id: scale }).value;
-      return [
-        entry,
-        Object.freeze({
-          ...theme,
-          vehicles: theme.vehicles.map((id) =>
-            modelProfile(records.get('vehicle', { file: entry.file, id }).value),
-          ),
-          animals: theme.animals.map((id) =>
-            modelProfile(records.get('animal', { file: entry.file, id }).value),
-          ),
-          population: theme.population.map((id) =>
-            residentProfile(records.get('resident', { file: entry.file, id })),
-          ),
-          road: street,
-          avenue: section(avenue),
-          curb: street.edge.height,
-          windowStyle,
-          scale: limits,
-          dressing: themeKits(records, entry),
-          crossings,
-        }),
-      ];
+      const resolved = Object.freeze({
+        ...theme,
+        vehicles: theme.vehicles.map((id) =>
+          modelProfile(records.get('vehicle', { file: entry.file, id }).value),
+        ),
+        animals: theme.animals.map((id) =>
+          modelProfile(records.get('animal', { file: entry.file, id }).value),
+        ),
+        population: theme.population.map((id) =>
+          residentProfile(records.get('resident', { file: entry.file, id })),
+        ),
+        road: street,
+        avenue: section(avenue),
+        curb: street.edge.height,
+        windowStyle,
+        scale: limits,
+        dressing: themeKits(records, entry),
+        crossings,
+      });
+      if (flock !== undefined) flockModels.set(resolved, flock);
+      return [entry, resolved] as const;
     }),
   );
   const get = (id: string, owner = file) =>
@@ -210,13 +219,18 @@ export const resolveThemes = (records: RecordRegistry, bindings: RoadBindings) =
   };
   return {
     get,
-    lifeModels: new Set([
-      WORLD_FLOCK_MODEL,
-      ...(['resident', 'animal', 'vehicle'] as const).flatMap((kind) =>
-        records.all(kind).map(({ value }) => value.model),
-      ),
-    ]),
-    choose,
+    flockModels,
+    imports: (unit: WorldSourceUnit, owner: string) => {
+      const selected = unit.settlements.map((s) => choose(s, owner));
+      if (unit.boulevards.length) selected.push(boulevard);
+      const lifeModels = new Set([
+        ...(['resident', 'animal', 'vehicle'] as const).flatMap((kind) =>
+          records.all(kind).map(({ value }) => value.model),
+        ),
+        ...selected.flatMap((theme) => flockModels.get(theme) ?? []),
+      ]);
+      return { dressing: new Set(selected.flatMap((theme) => theme.dressing)), lifeModels };
+    },
     boulevard,
     road: (surface: WorldRoadSurface) =>
       value.boulevards.includes(surface) ? boulevard : undefined,

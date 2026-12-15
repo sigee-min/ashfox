@@ -344,16 +344,15 @@ export const planDirectoryWorld = (
   const { unit, readSource, previews, resolved, paths } = entry;
   const { fixtures, kits } = entry.inputs.ambient;
   const { themes } = entry.inputs.civilProfiles;
-  const active = new Set(unit.settlements.flatMap((s) => themes.choose(s, entryPath).dressing));
-  if (unit.boulevards.length) for (const id of themes.boulevard.dressing) active.add(id);
-  const { fixtures: dressingAssets, stamps } = kitReferences(kits, active);
+  const { dressing, lifeModels } = themes.imports(unit, entryPath);
+  const { fixtures: dressingAssets, stamps } = kitReferences(kits, dressing);
   const modelImports = resolveWorldModelImports(
     unit,
     entryPath,
     readSource,
     (source, path) => inspectCachedSource(source, path, cache),
     dressingAssets,
-    themes.lifeModels,
+    lifeModels,
   );
   const flora = resolveWorldFloraSprites(filesByPath, cache);
   for (const path of flora.paths) paths.add(path);

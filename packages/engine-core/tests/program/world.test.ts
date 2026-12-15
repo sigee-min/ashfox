@@ -29,7 +29,7 @@ const assertResidentImports = (): void => {
     (p) => files.get(p),
     undefined,
     undefined,
-    testBridgeProfiles.themes.lifeModels,
+    testBridgeProfiles.themes.imports(unit, HAMLET_WORLD_PATH).lifeModels,
   );
   assert.ok(models.byArchetype.size > 0, 'resident model imports recognized');
   const people = unit.entryImports.find((imp) => imp.alias === 'npc_villager')!;

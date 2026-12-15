@@ -32,7 +32,11 @@ const readSilhouette = (
 };
 
 type Animal = AshfoxWorldLifeMeta['animals'][number];
-function animalShadowFixture(animal: Animal | undefined): AshfoxWorldLifeMeta {
+type Flock = AshfoxWorldLifeMeta['flocks'][number];
+function animalShadowFixture(
+  animal: Animal | undefined,
+  flock: Flock | undefined,
+): AshfoxWorldLifeMeta {
   return {
     residentModels: [],
     residents: [],
@@ -59,9 +63,19 @@ function animalShadowFixture(animal: Animal | undefined): AshfoxWorldLifeMeta {
             ],
           },
         ],
-    flocks: !animal
-      ? [{ id: 'capture_flock', center: [0, 0, 0], radius: 10, count: 1, stages: ['noon'] }]
-      : [],
+    flocks:
+      !animal && flock
+        ? [
+            {
+              id: 'capture_flock',
+              model: flock.model,
+              center: [0, 0, 0],
+              radius: 10,
+              count: 1,
+              stages: ['noon'],
+            },
+          ]
+        : [],
   };
 }
 
@@ -69,9 +83,10 @@ function animalShadowFixture(animal: Animal | undefined): AshfoxWorldLifeMeta {
 const auditAnimalShadow = async (
   manifestUrl: string,
   animal: Animal | undefined,
+  flock: Flock | undefined,
 ): Promise<void> => {
   const species = animal?.species;
-  const fixture = animalShadowFixture(animal);
+  const fixture = animalShadowFixture(animal, flock);
   const kit = await loadResidentKit(manifestUrl, fixture);
   const scene = new THREE.Scene();
   scene.add(new THREE.AmbientLight(0xffffff, 1));
@@ -187,7 +202,7 @@ const auditResidentShadows = async (manifestUrl: string): Promise<void> => {
   const archetypes = manifest.worldState?.life?.residentModels ?? [];
   if (archetypes.length < 2) throw new Error('Expected multiple real resident archetypes');
   const animal = manifest.worldState?.life?.animals[0];
-  await auditAnimalShadow(manifestUrl, animal);
+  await auditAnimalShadow(manifestUrl, animal, manifest.worldState?.life?.flocks[0]);
   const kit = await loadResidentKit(manifestUrl, { residentModels: archetypes });
   const residents = residentShadowFixture(archetypes);
   const scene = new THREE.Scene();

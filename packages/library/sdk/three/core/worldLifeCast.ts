@@ -1,9 +1,5 @@
 import * as THREE from 'three';
-import {
-  worldModelBindings,
-  WORLD_FLOCK_MODEL,
-  type WorldModelBinding,
-} from '../../spec/lifeModels';
+import { worldModelBindings, type WorldModelBinding } from '../../spec/lifeModels';
 import { createCrowdGroup } from './crowd';
 import type { AshfoxCrowdHandle } from './types';
 import type { AshfoxWorldBirdFlock, AshfoxWorldLifeMeta } from './worldLife';
@@ -68,7 +64,7 @@ class FaunaCrowd {
     }
     this.clips = new Int8Array(count).fill(-1);
     for (const mesh of this.handle.meshes) {
-      mesh.name = species === WORLD_FLOCK_MODEL ? 'ashfoxWorldBirds' : 'ashfoxWorldLife_' + species;
+      mesh.name = birds.length > 0 ? 'ashfoxWorldBirds' : 'ashfoxWorldLife_' + species;
       mesh.raycast = () => {};
       mesh.userData.ashfoxCastShadow = true;
     }
@@ -171,10 +167,9 @@ export class LifeCast {
     try {
       for (const model of worldModelBindings({ animals: life.animals, flocks: life.flocks })) {
         const walkers = animals.filter((w) => w.role === model.id);
-        const birds =
-          model.id === WORLD_FLOCK_MODEL
-            ? life.flocks.flatMap((f) => Array.from({ length: f.count }, (_, i) => flight(f, i)))
-            : [];
+        const birds = life.flocks
+          .filter((f) => f.model === model.id)
+          .flatMap((f) => Array.from({ length: f.count }, (_, i) => flight(f, i)));
         this.groups.push(new FaunaCrowd(model, walkers, birds, kit, parent));
       }
     } catch (error) {

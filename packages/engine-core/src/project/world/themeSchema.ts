@@ -362,6 +362,7 @@ export const themeSchemas = {
         optional: true,
         default: [],
       },
+      flock: { ...field(ref, 'Model ID for a flock above the tallest roof.'), optional: true },
       population: {
         ...field({ kind: 'list', of: ref, maxItems: 128 }, 'Resident designs in selection order.'),
         optional: true,

@@ -21,6 +21,7 @@ import type { LookQualityTier } from '../../spec/look';
 import { type WorldAmbientEmitter } from '../../spec/worldManifest';
 
 export interface AshfoxWorldBirdFlock {
+  readonly model: string;
   readonly id: string;
   readonly center: LifeVector;
   readonly radius: number;

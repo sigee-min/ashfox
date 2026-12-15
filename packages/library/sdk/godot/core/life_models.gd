@@ -27,12 +27,13 @@ class AshfoxLifeModels:
 			if not resident is Dictionary or not roles.has(resident.get("model")) or float(resident.get("speedMps", 0)) <= 0 or resident.get("carry") not in ["none", "night", "dusk"]:
 				return false
 		for animal in life.get("animals", []):
-			if not animal is Dictionary or not _valid(animal.get("feed")) or float(animal.get("scale", 0)) <= 0 or animal.get("species") == "@ashfox:life-flock":
+			if not animal is Dictionary or not _valid(animal.get("feed")) or float(animal.get("scale", 0)) <= 0:
 				return false
 			if not _bind(roles, animal.get("species"), "animal:" + animal.feed + ":" + str(animal.scale)):
 				return false
-		if not life.get("flocks", []).is_empty() and not _bind(roles, "@ashfox:life-flock", "flock"):
-			return false
+		for flock in life.get("flocks", []):
+			if not flock is Dictionary or not _bind(roles, flock.get("model"), "flock"):
+				return false
 		for vehicle in life.get("vehicles", []):
 			if not vehicle is Dictionary or not _valid(vehicle.get("kind")) or not _bind(roles, vehicle.get("model"), "vehicle"):
 				return false

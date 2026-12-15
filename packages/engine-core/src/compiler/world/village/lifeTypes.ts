@@ -60,6 +60,7 @@ export interface WorldAnimal {
 
 /** Birds circling above the rooftops of one settlement. */
 export interface WorldBirdFlock {
+  readonly model: string;
   readonly id: string;
   readonly settlement: string;
   readonly center: Vec3;

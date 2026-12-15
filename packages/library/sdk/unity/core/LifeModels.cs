@@ -2,7 +2,7 @@
     {
         [Serializable] public sealed class Animal { public string species, feed; public float scale; }
         [Serializable] public sealed class Vehicle { public string kind, model; }
-        [Serializable] public sealed class Flock { public int count; }
+        [Serializable] public sealed class Flock { public string model; public int count; }
         public WorldAmbientEmitter[] ambientEmitters;
         public WorldAmbientPresets ambientPresets;
         [Serializable] public sealed class Resident { public string model, carry; public float speedMps; }
@@ -62,7 +62,7 @@
                     throw new InvalidDataException("Invalid resident");
             if (life.animals != null) foreach (var animal in life.animals)
             {
-                if (!Valid(animal.feed) || !(animal.scale > 0) || animal.species == "@ashfox:life-flock")
+                if (!Valid(animal.feed) || !(animal.scale > 0))
                     throw new InvalidDataException("Invalid livestock");
                 Bind(roles, animal.species, "animal:" + animal.feed + ":" + animal.scale);
             }
@@ -71,7 +71,7 @@
                 if (!Valid(vehicle.kind)) throw new InvalidDataException("Invalid vehicle");
                 Bind(roles, vehicle.model, "vehicle");
             }
-            if (life.flocks != null && life.flocks.Length > 0) Bind(roles, "@ashfox:life-flock", "flock");
+            if (life.flocks != null) foreach (var flock in life.flocks) Bind(roles, flock?.model, "flock");
             foreach (var pair in roles)
             {
                 var prefix = "npcs/" + pair.Key;
