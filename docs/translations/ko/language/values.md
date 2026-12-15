@@ -1,5 +1,7 @@
 # 값과 표현식
 
+공유 모듈을 포함한 모든 UTF-8 원본은 `ashfox 1`로 시작하고 최상위 단위를 하나만 둡니다. 이 헤더는 통합 문법만 지원합니다. 진단에 대체 구문이 표시되더라도 폐기된 표기는 오류입니다. 예를 들어 VFX 요소에서 시간 구간은 `time = 0s..1s;`, 위치는 `at = (0u, 1u, 0u);`로 씁니다.
+
 모델, 스프라이트, VFX, 사운드, 구조물, 월드는 `[export] kind [name] [: base] { key = value; … }` 형식을 공유합니다. 차트는 `chart body { layout = box; fill = coat; }`처럼 씁니다. `export resource Body : surface_contract { … }`처럼 콜론 뒤에 타입을 적습니다.
 
 `params { count = 1 + 2; }`와 `design Grid { step = 2px * 3; }`에서 선언한 지역 상수는 `params.count`, `Grid.step`으로 참조합니다. `for i in 0..params.count { … }`는 세 번 펼쳐집니다. 이름에 `${i}`를 넣어 각 복사본을 구분합니다. 벡터 `(1u, 2u, 3u)`, 목록 `[2, 3]`, 레코드 `{ step = Grid.step; }`도 값으로 쓸 수 있습니다. 허용하는 값과 단위는 필드별로 정해집니다.

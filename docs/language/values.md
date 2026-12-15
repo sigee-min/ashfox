@@ -1,5 +1,10 @@
 # Values and expressions
 
+Begin every UTF-8 source with `ashfox 1` and one outer unit, including shared
+modules. This header selects the unified grammar only. Removed spellings fail
+even when a diagnostic supplies a replacement. For instance, in a VFX element
+write `time = 0s..1s;` for the interval and `at = (0u, 1u, 0u);` for placement.
+
 Model, sprite, VFX, sound, structure and world units share the block form
 `[export] kind [name] [: base] { key = value; … }`. Write a chart as
 `chart body { layout = box; fill = coat; }`. A reusable declaration such as

@@ -3,7 +3,13 @@ import assert from 'node:assert/strict';
 
 import { renderSchema } from '../../src/docs/schema';
 import { spawnSync } from 'node:child_process';
-import { describeLanguage, type LanguageDescription } from '@ashfox/engine-core';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import {
+  inspectNativeSource,
+  describeLanguage,
+  type LanguageDescription,
+} from '@ashfox/engine-core';
 import { ASHFOX_UNIT_SUFFIXES } from '@ashfox/internal-contracts';
 
 const run = (args: string[], status = 0): string => {
@@ -16,6 +22,21 @@ const schema = async (args: string[], status = 0) => {
   assert.equal(result.status, status, result.stderr);
   return result.stdout;
 };
+// These are the same complete fences compiled by the documentation tests.
+const examples = {
+  model: 'language/model',
+  module: 'language/hooks',
+  sound: 'language/sounds',
+  sprite: 'language/sprites',
+  structure: 'language/structures',
+  vfx: 'guides/vfx',
+  world: 'language/worlds',
+};
+const checkContext = (card: string, example: string) => {
+  const bytes = Buffer.byteLength(card + example, 'utf8');
+  assert.ok(bytes <= 16_000, `${bytes} bytes exceed the 16 KB context budget`);
+};
+
 const language: LanguageDescription = describeLanguage();
 const sdk = 'process.stdout.write(JSON.stringify(require("@ashfox/cli").describeLanguage()))';
 assert.equal(run(['-e', sdk]), JSON.stringify(language));
@@ -44,6 +65,23 @@ void (async () => {
   ]);
   for (const unit of language.units) {
     const card = await schema(['--card', unit.id]);
+    const page = resolve(__dirname, '../../../../docs', examples[unit.id] + '.md');
+    const example = /^```ashfox\r?\n([\s\S]*?)^```/mu.exec(readFileSync(page, 'utf8'))?.[1];
+    assert.ok(example, page);
+    assert.match(example, /^ashfox 1\s/u);
+    assert.equal(inspectNativeSource(example, 'example.ashfox').kind, unit.id);
+    for (const version of ['0', '2', '10', '999999']) {
+      const invalid = example.replace('ashfox 1', 'ashfox ' + version);
+      assert.throws(
+        () => inspectNativeSource(invalid, 'example.ashfox'),
+        /(?:ashfox|expected) 1/iu,
+      );
+    }
+    checkContext(card, example);
+    const remaining = 16_000 - Buffer.byteLength(card + example);
+    checkContext(card, example + ' '.repeat(remaining));
+    const overflow = example + ' '.repeat(remaining) + 'é';
+    assert.throws(() => checkContext(card, overflow), /16002 bytes/u);
     assert.ok(card.includes(unit.doc));
     assert.ok(Buffer.byteLength(card, 'utf8') <= 12000);
     for (const decl of language.declarations.filter((d) => d.kinds.includes(unit.id))) {

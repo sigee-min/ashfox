@@ -1,6 +1,6 @@
 {
   "README.md": "c4982d6643f2b4ebdf40bc02566beec5c59f1354de1d1e9b5ba11458678037ef",
-  "guides/agent-workflow.md": "ead270a7f813d84c5dd03fe1ba9cd6a004e91bc21b3df77fc507cdf577450df8",
+  "guides/agent-workflow.md": "8f910bbee816276f89ee45ac2621188116f7342e285152166cb268215cbdc8e1",
   "guides/ai-agent-quick-start.md": "097e929af00dfa10bfd5efbe9b7720acbd79fc605251adbb0098c8a911b0484c",
   "guides/animation.md": "0ebac0c9d720f73869b6996f34240291637bda961161964d7beec679a143204e",
   "guides/assets-as-code.md": "7222f7686017beef220759d11e216ac48d7c987adb02db901aafd906f0245053",
@@ -31,7 +31,7 @@
   "language/sprites.md": "c3af53c850009e21c9dc5d29c7b86ae1a756dc6240399488b5e1977213dd9e5e",
   "language/structures.md": "1de7be5a27c6eb6b82615d5c0de4bd548ef6dc16b61aecab5fe6f97ec3428405",
   "language/textures.md": "8587ee98e3a9535ccca281c5dcb15891afe49475907745eee938717305b0bc88",
-  "language/values.md": "d81eed5382e6f2a01cceed1285c700522a83bfcb5d12d98ac7d16fe4c931b85c",
+  "language/values.md": "e061e20ff4cef5f092ba82237b66de8f50c1c4782ff99c740e7eb57b6bcb8b06",
   "language/vfx.md": "9bfe72fa50e98b0841e452436551aa0d125de55b504ad66655acd5ecd921ab42",
   "language/worlds.md": "8fa302f47d99ed97843ccba460eabb5b92718a624de764ab124357099b0f15fd"
 }

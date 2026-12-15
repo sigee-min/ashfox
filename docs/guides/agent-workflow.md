@@ -4,6 +4,13 @@ Give the agent access to the native source folder and CLI. It can author models,
 sprites and sounds, configure delivery, run the build, and report exact outputs.
 A browser connection is not required for the file-based pipeline.
 
+Start with `ashfox docs schema --card <kind>` and one complete example of
+that kind. Keep the `ashfox 1` header. Run `ashfox check <input> --json` and
+apply edits from [structured diagnostics](troubleshooting.md) in descending
+`fix.span` order. Check `expected` for field names, units and choices. Recheck
+after each round. If errors remain after two rounds, inspect the declaration
+with `ashfox docs schema <name> --json`.
+
 ## Task prompt
 
 ```text
