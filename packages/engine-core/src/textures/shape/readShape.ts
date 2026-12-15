@@ -2,6 +2,7 @@ import { declarationSchemas } from '../../project/program/syntax/schemas';
 import {
   BADGE_GLYPHS,
   BADGE_VARIANTS,
+  isStrokedBadge,
   type BadgeGlyph,
   type BadgeVariant,
   type Point,
@@ -242,6 +243,9 @@ const readBezierOrBadge = (
   spriteBlock(file, r, pointer, declarationSchemas.sprite.badge);
   const variant = spriteEnum(file, r.variant, `${pointer}/variant`, BADGE_VARIANTS);
   const text = readBadgeText(file, r.text, variant, `${pointer}/text`);
+  if (r.stroke !== undefined && !isStrokedBadge(variant)) {
+    failSprite(file, `${pointer}/stroke`, `omit stroke for ${variant}`, r.stroke);
+  }
   const stroke =
     r.stroke === undefined ? undefined : readNum(file, r.stroke, `${pointer}/stroke`, 0.25, maxDim);
   return {

@@ -3,6 +3,7 @@ import { compileSpriteDocument } from '../../src/compiler/sprite/compile';
 import { paintSpriteStages } from '../../src/compiler/sprite/paint';
 import { buildMaterialRamps } from '../../src/compiler/sprite/ramp';
 import { readSpriteDocument } from '../../src/project/sprite/read';
+import { readShape } from '../../src/textures/shape/readShape';
 import { evalShapeSdf } from '../../src/textures/shape/sdf';
 import { shapeBounds } from '../../src/compiler/sprite/shapeBounds';
 import {
@@ -199,7 +200,7 @@ assert.ok(withPattern[tipOffset]! > withoutPattern[tipOffset]!);
 
 // Default stroke and the coverage halo must also scale with the axes.
 for (const variant of BADGE_VARIANTS) {
-  assertCoverage({
+  const badge: Badge = {
     kind: 'badge',
     variant,
     ...(variant === 'glyph' ? { text: '+' } : {}),
@@ -208,7 +209,23 @@ for (const variant of BADGE_VARIANTS) {
     rx: 28,
     ry: 0.5,
     rotation: 13,
-  });
+  };
+  assertCoverage(badge);
+  const read = (value: unknown) => readShape('badge.ashfox', value, 96, 80, '/shape');
+  assert.deepEqual(read(badge), badge);
+  const stroked = { ...badge, stroke: 2 };
+  if (variant === 'glyph' || variant === 'chevron') {
+    assert.deepEqual(read(stroked), stroked);
+  } else {
+    assert.throws(
+      () => read(stroked),
+      {
+        name: 'SpriteInputError',
+        message: /^\/shape\/stroke: expected omit stroke/,
+      },
+      variant,
+    );
+  }
 }
 
 const material = 'lichen';
