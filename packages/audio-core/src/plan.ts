@@ -101,11 +101,14 @@ const insideWindow = (playback: SoundRecipe['playback'], a: number, b: number, f
   return b > start && a < end;
 };
 
+const exceedsDuration = (seconds: number, limit: number): boolean =>
+  seconds > limit + 8 * Number.EPSILON * Math.max(1, limit);
+
 const validateEnvelopeSupport = (info: VoiceEntry, shortest: number, context: string): void => {
   const g = info.voice.gain;
   if (!isEnvelopeControl(g)) return;
   const sum = g.env === 'ad' ? g.attack : g.attack + g.decay + g.release;
-  if (sum > shortest) {
+  if (exceedsDuration(sum, shortest)) {
     fail(
       `${info.path}.gain`,
       `envelope segment sum ${sum}s exceeds shortest duration ${shortest}s; ${context}`,
@@ -151,8 +154,7 @@ const validateStepTimingAndKnots = (
       p + '.vary.duration',
       `duration support must be .02..30 seconds; received ${shortest}..${longest}; ${context}`,
     );
-  const arithmeticTolerance = 8 * Number.EPSILON * Math.max(1, recipe.duration);
-  if (earliest < 0 || latest + longest > recipe.duration + arithmeticTolerance)
+  if (earliest < 0 || exceedsDuration(latest + longest, recipe.duration))
     fail(
       p + '.vary.timing',
       `support ${earliest}..${latest + longest} exceeds 0..${recipe.duration}; ${context}`,
