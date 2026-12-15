@@ -1,5 +1,3 @@
-import type * as THREE from 'three';
-
 export interface ChunkStreamEntry {
   readonly key: string;
   readonly name: string;
@@ -11,7 +9,6 @@ export interface ChunkStreamEntry {
   readonly minZ: number;
   readonly maxZ: number;
   state: 'unloaded' | 'loading' | 'loaded';
-  scene?: THREE.Object3D;
 }
 
 export const chunkDistSqXZ = (c: ChunkStreamEntry, x: number, z: number): number => {
@@ -72,7 +69,9 @@ export const createChunkGrid = (entries: readonly ChunkStreamEntry[]) => {
 
   return function* candidates(x: number, z: number, radiusSq: number): Iterable<ChunkStreamEntry> {
     for (const row of overlappingCells(orderedRows, z, radiusSq)) {
-      yield* overlappingCells(row, x, radiusSq);
+      for (const entry of overlappingCells(row, x, radiusSq)) {
+        if (entry.state === 'unloaded' && chunkDistSqXZ(entry, x, z) <= radiusSq) yield entry;
+      }
     }
   };
 };

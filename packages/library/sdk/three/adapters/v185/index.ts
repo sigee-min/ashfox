@@ -34,6 +34,7 @@ export * from '../../core/worldParticles';
 export * from '../../core/worldPost';
 export { bindReceiverMask } from '../../core/worldSsr';
 export * from '../../core/worldQuery';
+export * from '../../core/worldSchedule';
 export * from '../../core/worldStream';
 export * from '../../core/worldSubQuery';
 export * from '../../core/worldSurface';

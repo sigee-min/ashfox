@@ -27,6 +27,7 @@ import {
   type WorldHeightField,
 } from '../../spec/worldManifest';
 import { buildChunkLodGroup, fetchOptBytes, updateChunkLodByBounds } from './worldQuery';
+import { chunkPriority, createChunkScheduler } from './worldSchedule';
 import { decodeAshfoxSubSpans, type AshfoxSubChunkData } from './worldSubQuery';
 import type {
   AshfoxExportedWaterConfig,
@@ -39,11 +40,7 @@ import type { AshfoxUnderwaterController } from './worldUnderwater';
 import { bindWorldRootPom } from './worldWaterPom';
 import { bindStaticScatterWetExposure, forEachStaticScatter } from './worldWetExposure';
 
-const WORLD_FWD_SCRATCH = new THREE.Vector3();
 const NO_SHELTER_BOXES = [] as const;
-const WORLD_MAX_CONCURRENT_DECODES = 4;
-const WORLD_FRAME_COMMIT_BUDGET_MS = 2.5;
-const WORLD_MAX_CHUNKS_PER_FRAME = 2;
 
 interface LoadedChunkRecord {
   readonly handle: AshfoxWorldChunkHandle;
@@ -150,12 +147,6 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     readonly meta: AshfoxWorldChunkMeta;
   }
   const inFlight = new Map<string, InFlightChunk>();
-  interface PendingDecode {
-    readonly key: string;
-    readonly priority: number;
-    readonly start: () => void;
-    readonly cancel: () => void;
-  }
   interface PendingCommit {
     readonly key: string;
     readonly cx: number;
@@ -168,17 +159,8 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     readonly heightField: WorldHeightField | undefined;
     readonly subBytes: Uint8Array | undefined;
     readonly scatterSub: ReadonlyMap<string, AshfoxSubChunkData | undefined>;
-    readonly gen: number;
-    readonly resolve: (h: AshfoxWorldChunkHandle | undefined) => void;
   }
-  const decodeQueue: PendingDecode[] = [];
-  let activeDecodes = 0;
-  const commitQueue: PendingCommit[] = [];
-  let commitRafId = 0;
-
-  const clearInFlight = (key: string, gen: number): void => {
-    if (inFlight.get(key)?.gen === gen) inFlight.delete(key);
-  };
+  const scheduler = createChunkScheduler(() => deps.onCommitBatch(new Set(loaded.keys())));
 
   const chunkDistSq = (meta: AshfoxWorldChunkMeta, pos: THREE.Vector3): number => {
     const dx = Math.max(meta.boundsMin[0] - pos.x, 0, pos.x - meta.boundsMax[0]);
@@ -186,39 +168,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     return dx * dx + dz * dz;
   };
 
-  const pumpDecodes = (): void => {
-    while (activeDecodes < WORLD_MAX_CONCURRENT_DECODES && decodeQueue.length > 0) {
-      const next = decodeQueue.shift()!;
-      activeDecodes += 1;
-      next.start();
-    }
-  };
-
-  const enqueueDecode = (
-    key: string,
-    priority: number,
-    run: () => Promise<void>,
-    cancel: () => void,
-  ): void => {
-    const start = () => {
-      void run().finally(() => {
-        activeDecodes = Math.max(0, activeDecodes - 1);
-        pumpDecodes();
-      });
-    };
-    decodeQueue.push({ key, priority, start, cancel });
-    decodeQueue.sort((a, b) => a.priority - b.priority);
-    pumpDecodes();
-  };
-
-  const commitSingleChunk = (task: PendingCommit): boolean => {
-    if (deps.isDisposed() || !chunkGen.isCurrent(task.key, task.gen)) {
-      clearInFlight(task.key, task.gen);
-      templates.release(task.template);
-      templates.invalidate(task.glbUrl);
-      task.resolve(undefined);
-      return false;
-    }
+  const commitSingleChunk = (task: PendingCommit): AshfoxWorldChunkHandle => {
     const chunkRoot = cloneAshfoxScene(task.template.scene);
     chunkRoot.name = `c_${task.cx}_${task.cz}`;
     const releaseScatter = bindStaticScatterWetExposure(
@@ -286,38 +236,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     };
     loaded.set(task.key, { handle, template: task.template, url: task.glbUrl, releaseScatter });
     deps.getAtmosphere()?.prepareRoot(chunkRoot);
-    clearInFlight(task.key, task.gen);
-    task.resolve(handle);
-    return true;
-  };
-
-  const scheduleCommitPump = (): void => {
-    if (commitQueue.length === 0) return;
-    if (typeof requestAnimationFrame !== 'function') {
-      let any = false;
-      while (commitQueue.length > 0) {
-        if (commitSingleChunk(commitQueue.shift()!)) any = true;
-      }
-      if (any) deps.onCommitBatch(new Set(loaded.keys()));
-      return;
-    }
-    if (commitRafId !== 0) return;
-    commitRafId = requestAnimationFrame(() => {
-      commitRafId = 0;
-      const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
-      let committed = 0;
-      while (
-        commitQueue.length > 0 &&
-        committed < WORLD_MAX_CHUNKS_PER_FRAME &&
-        (committed === 0 ||
-          (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0 <
-            WORLD_FRAME_COMMIT_BUDGET_MS)
-      ) {
-        if (commitSingleChunk(commitQueue.shift()!)) committed += 1;
-      }
-      if (committed > 0) deps.onCommitBatch(new Set(loaded.keys()));
-      if (commitQueue.length > 0) scheduleCommitPump();
-    });
+    return handle;
   };
 
   const loadChunk = (
@@ -325,7 +244,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     cz: number,
     priority = 0,
   ): Promise<AshfoxWorldChunkHandle | undefined> => {
-    if (deps.isDisposed()) return Promise.resolve(undefined);
+    if (scheduler.disposed || deps.isDisposed()) return Promise.resolve(undefined);
     const key = `${cx}_${cz}`;
     const hit = loaded.get(key);
     if (hit) return Promise.resolve(hit.handle);
@@ -335,87 +254,70 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     if (!meta) return Promise.resolve(undefined);
     const glbUrl = resolveRelUrl(worldChunkFile(cx, cz, 'glb'), worldBaseUrl);
     const gen = chunkGen.next(key);
-    const pending = new Promise<AshfoxWorldChunkHandle | undefined>((resolve, reject) => {
-      enqueueDecode(
-        key,
-        priority,
-        async () => {
-          if (deps.isDisposed() || !chunkGen.isCurrent(key, gen)) {
-            clearInFlight(key, gen);
-            resolve(undefined);
-            return;
-          }
-          let acquiredTpl: AshfoxTemplate | undefined;
-          try {
-            const tplPromise = templates.acquire(glbUrl).then((t) => {
-              acquiredTpl = t;
-              return t;
-            });
-            const navPromise = deps.streamSidecars
-              ? fetchOptBytes(fetchFn, resolveRelUrl(worldChunkFile(cx, cz, 'nav'), worldBaseUrl))
+    const current = () => !deps.isDisposed() && chunkGen.isCurrent(key, gen);
+    const load = async () => {
+      let acquiredTpl: AshfoxTemplate | undefined;
+      try {
+        const task = await scheduler.decode(key, priority, async () => {
+          const tplPromise = templates.acquire(glbUrl).then((t) => {
+            acquiredTpl = t;
+            return t;
+          });
+          const navPromise = deps.streamSidecars
+            ? fetchOptBytes(fetchFn, resolveRelUrl(worldChunkFile(cx, cz, 'nav'), worldBaseUrl))
+            : Promise.resolve(undefined);
+          const hPromise = deps.streamSidecars
+            ? fetchOptBytes(fetchFn, resolveRelUrl(worldChunkFile(cx, cz, 'height'), worldBaseUrl))
+            : Promise.resolve(undefined);
+          const subPromise =
+            deps.streamSidecars && meta.subBinPath
+              ? fetchSub(meta.subBinPath)
               : Promise.resolve(undefined);
-            const hPromise = deps.streamSidecars
-              ? fetchOptBytes(
-                  fetchFn,
-                  resolveRelUrl(worldChunkFile(cx, cz, 'height'), worldBaseUrl),
-                )
-              : Promise.resolve(undefined);
-            const subPromise =
-              deps.streamSidecars && meta.subBinPath
-                ? fetchSub(meta.subBinPath)
-                : Promise.resolve(undefined);
-            const scatterSubPromise = tplPromise.then((tpl) =>
-              loadScatterShelter(tpl.scene, key, subPromise),
-            );
-            const [template, navBytes, heightBytes, subBytes, scatterSub] = await Promise.all([
-              tplPromise,
-              navPromise,
-              hPromise,
-              subPromise,
-              scatterSubPromise,
-            ]);
-            if (deps.isDisposed() || !chunkGen.isCurrent(key, gen)) {
-              clearInFlight(key, gen);
-              templates.release(template);
-              templates.invalidate(glbUrl);
-              resolve(undefined);
-              return;
-            }
-            const heightField = heightBytes
-              ? decodeWorldHeightBin(heightBytes, manifest.heightBin)
-              : undefined;
-            commitQueue.push({
-              key,
-              cx,
-              cz,
-              meta,
-              glbUrl,
-              template,
-              navBytes,
-              heightBytes,
-              heightField,
-              subBytes,
-              scatterSub,
-              gen,
-              resolve,
-            });
-            scheduleCommitPump();
-          } catch (err) {
-            clearInFlight(key, gen);
-            if (acquiredTpl) {
-              templates.release(acquiredTpl);
-              templates.invalidate(glbUrl);
-            }
-            if (deps.isDisposed() || !chunkGen.isCurrent(key, gen)) resolve(undefined);
-            else reject(err);
-          }
-        },
-        () => {
-          clearInFlight(key, gen);
-          resolve(undefined);
-        },
-      );
-    });
+          const scatterSubPromise = tplPromise.then((tpl) =>
+            loadScatterShelter(tpl.scene, key, subPromise),
+          );
+          const [template, navBytes, heightBytes, subBytes, scatterSub] = await Promise.all([
+            tplPromise,
+            navPromise,
+            hPromise,
+            subPromise,
+            scatterSubPromise,
+          ]);
+          const heightField = heightBytes
+            ? decodeWorldHeightBin(heightBytes, manifest.heightBin)
+            : undefined;
+          return {
+            key,
+            cx,
+            cz,
+            meta,
+            glbUrl,
+            template,
+            navBytes,
+            heightBytes,
+            heightField,
+            subBytes,
+            scatterSub,
+          };
+        });
+        if (!task || !current()) return;
+        return await scheduler.commit(key, () => {
+          if (!current()) return;
+          const result = commitSingleChunk(task);
+          acquiredTpl = undefined;
+          return result;
+        });
+      } catch (error) {
+        if (current()) throw error;
+      } finally {
+        if (inFlight.get(key)?.gen === gen) inFlight.delete(key);
+        if (acquiredTpl) {
+          templates.release(acquiredTpl);
+          templates.invalidate(glbUrl);
+        }
+      }
+    };
+    const pending = load();
     inFlight.set(key, { promise: pending, gen, meta });
     return pending;
   };
@@ -424,17 +326,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     const key = `${cx}_${cz}`;
     chunkGen.invalidate(key);
     inFlight.delete(key);
-    for (let i = decodeQueue.length - 1; i >= 0; i -= 1) {
-      if (decodeQueue[i]!.key !== key) continue;
-      decodeQueue.splice(i, 1)[0]!.cancel();
-    }
-    for (let i = commitQueue.length - 1; i >= 0; i -= 1) {
-      if (commitQueue[i]!.key !== key) continue;
-      const dropped = commitQueue.splice(i, 1)[0]!;
-      templates.release(dropped.template);
-      templates.invalidate(dropped.glbUrl);
-      dropped.resolve(undefined);
-    }
+    scheduler.cancel(key);
     const entry = loaded.get(key);
     if (!entry) return false;
     unbindChunkWaterMeshes(entry.handle.root, waterMeshes, deps.scene);
@@ -444,7 +336,6 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
       (root.userData as { heightBins?: never }).heightBins,
     );
     loaded.delete(key);
-    deps.getAtmosphere()?.releaseRoot(entry.handle.root);
     deps.unbindWindowMaterials(entry.handle.root);
     deps.getAtmosphere()?.releaseRoot(entry.handle.root);
     entry.releaseScatter();
@@ -463,21 +354,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     const pos = resolveWorldPos(cameraOrPos, CAM_SCRATCH);
     const rSq = viewRadius * viewRadius;
     const dropSq = Math.pow(viewRadius + manifest.chunkSize * 0.5, 2);
-    let fwdX = 0;
-    let fwdZ = 0;
-    let hasFwd = false;
-    if (
-      !Array.isArray(cameraOrPos) &&
-      typeof (cameraOrPos as { getWorldDirection?: unknown }).getWorldDirection === 'function'
-    ) {
-      (cameraOrPos as THREE.Camera).getWorldDirection(WORLD_FWD_SCRATCH);
-      const fl = Math.hypot(WORLD_FWD_SCRATCH.x, WORLD_FWD_SCRATCH.z);
-      if (fl > 1e-4) {
-        fwdX = WORLD_FWD_SCRATCH.x / fl;
-        fwdZ = WORLD_FWD_SCRATCH.z / fl;
-        hasFwd = true;
-      }
-    }
+    const score = chunkPriority(pos, cameraOrPos);
     for (const entry of [...loaded.values()]) {
       if (chunkDistSq(entry.handle.meta, pos) > dropSq) {
         unloadChunk(entry.handle.cx, entry.handle.cz);
@@ -492,13 +369,12 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     }[] = [];
     for (const meta of manifest.chunks) {
       if (chunkDistSq(meta, pos) > rSq) continue;
-      const cxW = (meta.boundsMin[0] + meta.boundsMax[0]) * 0.5 - pos.x;
-      const czW = (meta.boundsMin[2] + meta.boundsMax[2]) * 0.5 - pos.z;
-      const dist = Math.hypot(cxW, czW);
-      const dot = hasFwd && dist > 1e-4 ? (cxW * fwdX + czW * fwdZ) / dist : 0;
       candidates.push({
         meta,
-        priority: dist * (dot > 0 ? 1 - 0.35 * dot : 1),
+        priority: score(
+          (meta.boundsMin[0] + meta.boundsMax[0]) * 0.5,
+          (meta.boundsMin[2] + meta.boundsMax[2]) * 0.5,
+        ),
       });
     }
     candidates.sort((a, b) => a.priority - b.priority);
@@ -516,18 +392,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     dispose() {
       chunkGen.invalidateAll();
       inFlight.clear();
-      if (commitRafId !== 0 && typeof cancelAnimationFrame === 'function') {
-        cancelAnimationFrame(commitRafId);
-        commitRafId = 0;
-      }
-      while (decodeQueue.length > 0) decodeQueue.shift()!.cancel();
-      while (commitQueue.length > 0) {
-        const c = commitQueue.shift()!;
-        inFlight.delete(c.key);
-        templates.release(c.template);
-        templates.invalidate(c.glbUrl);
-        c.resolve(undefined);
-      }
+      scheduler.dispose();
       for (const e of [...loaded.values()]) {
         deps.getAtmosphere()?.releaseRoot(e.handle.root);
         e.releaseScatter();

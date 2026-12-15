@@ -2,6 +2,7 @@ import type { RuntimeManifestFixture } from '../support/gamewire';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import ts from 'typescript';
 import * as THREE from 'three';
 import { generateRuntimeSdk } from '../../src';
@@ -366,6 +367,7 @@ const testPrototypeSafeSockets = async (sdk: ReturnType<typeof loadThreeSdk>): P
 
 const testWorldStreamGeneration = async (sdk: ReturnType<typeof loadThreeSdk>): Promise<void> => {
   const gates = new Map<string, Deferred>();
+  const started: string[] = [];
   const released: string[] = [];
   const invalidated: string[] = [];
   let disposed = false;
@@ -376,12 +378,19 @@ const testWorldStreamGeneration = async (sdk: ReturnType<typeof loadThreeSdk>): 
       seaLevel: 0,
       chunks: [
         { cx: 0, cz: 0, boundsMin: [0, 0, 0], boundsMax: [32, 16, 32] },
+        ...Array.from({ length: 8 }, (_, i) => ({
+          cx: i + 2,
+          cz: 0,
+          boundsMin: [(i + 2) * 32, 0, 0],
+          boundsMax: [(i + 3) * 32, 16, 32],
+        })),
         { cx: 20, cz: 20, boundsMin: [640, 0, 640], boundsMax: [672, 16, 672] },
       ],
     },
     worldBaseUrl: 'world/',
     templates: {
       acquire: async (url: string) => {
+        started.push(url);
         const gate = gates.get(url);
         if (gate) await gate.promise;
         return { scene: new THREE.Group(), animations: [], url };
@@ -436,16 +445,89 @@ const testWorldStreamGeneration = async (sdk: ReturnType<typeof loadThreeSdk>): 
   assert.equal(streamer.loaded.has('20_20'), true);
   assert.ok(released.includes(url00) && invalidated.includes(url00));
 
-  // 4c. Dispose while decode is in-flight disposes stale decode.
+  streamer.unloadChunk(20, 20);
   released.length = 0;
-  const gDisp = makeDeferred();
-  gates.set(url00, gDisp);
-  const pDisp = streamer.loadChunk(0, 0);
-  disposed = true;
-  streamer.dispose();
-  gDisp.resolve();
-  assert.equal(await pDisp, undefined);
-  assert.ok(released.includes(url00));
+  const slow = makeDeferred();
+  gates.set(url00, slow);
+  const stale = streamer.loadChunk(0, 0);
+  assert.equal(streamer.loadChunk(0, 0), stale);
+  streamer.unloadChunk(0, 0);
+  gates.delete(url00);
+  const fresh = await streamer.loadChunk(0, 0);
+  assert.ok(fresh);
+  slow.resolve();
+  assert.equal(await stale, undefined);
+  assert.equal(await streamer.loadChunk(0, 0), fresh);
+  assert.equal(root.children.length, 1);
+  assert.deepEqual(released, [url00]);
+  streamer.unloadChunk(0, 0);
+  assert.deepEqual(released, [url00, url00]);
+
+  const frames = new Map<number, FrameRequestCallback>();
+  let nextId = 0;
+  const raf = globalThis.requestAnimationFrame;
+  const cancel = globalThis.cancelAnimationFrame;
+  globalThis.requestAnimationFrame = (cb) => {
+    frames.set(nextId, cb);
+    return nextId++;
+  };
+  globalThis.cancelAnimationFrame = (id) => {
+    frames.delete(id);
+  };
+  try {
+    const url = (cx: number) => `world/chunks/c_${cx}_0.glb`;
+    started.length = 0;
+    released.length = 0;
+    const gate = makeDeferred();
+    for (const x of [2, 3, 4, 5]) gates.set(url(x), gate);
+    const loads = [2, 3, 4, 5, 6, 7, 8, 9].map((x) => streamer.loadChunk(x, 0, x === 6 ? 10 : 1));
+    const settlements = loads.map(() => 0);
+    loads.forEach(
+      (load, i) =>
+        void load.then(() => {
+          settlements[i]!++;
+        }),
+    );
+    assert.deepEqual(started, [2, 3, 4, 5].map(url));
+    assert.equal(streamer.loadChunk(7, 0), loads[5]);
+    streamer.unloadChunk(9, 0);
+    assert.equal(await loads[7], undefined);
+    gate.resolve();
+    await nextTurn();
+    assert.deepEqual(started, [2, 3, 4, 5, 7, 8, 6].map(url), 'priority then FIFO ties');
+    assert.equal(frames.size, 1);
+    assert.equal(streamer.loadChunk(7, 0), loads[5]);
+    streamer.unloadChunk(7, 0);
+    assert.equal(await loads[5], undefined);
+    assert.deepEqual(released, [url(7)]);
+    const frame = frames.get(0)!;
+    frames.delete(0);
+    frame(0);
+    assert.deepEqual([...streamer.loaded.keys()], ['2_0', '3_0']);
+    assert.equal(frames.size, 1);
+    const late = makeDeferred();
+    gates.set(url00, late);
+    const decoding = streamer.loadChunk(0, 0);
+    disposed = true;
+    streamer.dispose();
+    assert.equal(frames.size, 0);
+    late.resolve();
+    assert.equal(await decoding, undefined);
+    const results = await Promise.all(loads);
+    assert.equal(results.filter(Boolean).length, 2);
+    assert.deepEqual(
+      settlements,
+      loads.map(() => 1),
+    );
+    assert.deepEqual(released.sort(), started.sort(), 'each acquired template released once');
+    assert.equal(root.children.length, 0);
+    assert.equal(frames.size, 0);
+  } finally {
+    if (raf) globalThis.requestAnimationFrame = raf;
+    else Reflect.deleteProperty(globalThis, 'requestAnimationFrame');
+    if (cancel) globalThis.cancelAnimationFrame = cancel;
+    else Reflect.deleteProperty(globalThis, 'cancelAnimationFrame');
+  }
 };
 
 const main = async (): Promise<void> => {
