@@ -363,7 +363,18 @@ const compileStorefronts = (alias: string) => {
   const keys = mock.method(imports, 'keys');
   const values = mock.method(imports, 'values');
   const world = compileWithStdLook(unit, { file, structures: imports });
-  assert.equal(world.structures?.store, imports.get(alias));
+  const imported = imports.get(alias)!;
+  const { distantProxy, facadeTrim, ...store } = world.structures!.store!;
+  assert.equal(store.grid, imported.grid);
+  assert.equal(store.blockDescriptors, imported.blockDescriptors);
+  assert.deepEqual(store, imported);
+  assert.ok(facadeTrim?.length);
+  assert.deepEqual(distantProxy, {
+    footprint: [9, 10],
+    height: 15,
+    offset: [0, 0],
+    surface: 'spruce_planks',
+  });
   for (const owner of ['west.shop', 'east.shop']) {
     const blocks = world.civilBlocks!.filter((b) => b.ownerId === owner);
     assert.ok(
@@ -376,11 +387,16 @@ const compileStorefronts = (alias: string) => {
       owner,
     );
   }
-  return { blocks: world.civilBlocks, scans: keys.mock.callCount() + values.mock.callCount() };
+  return {
+    blocks: world.civilBlocks,
+    facadeTrim,
+    scans: keys.mock.callCount() + values.mock.callCount(),
+  };
 };
 const original = compileStorefronts('store');
 const renamed = compileStorefronts('market');
 assert.deepEqual(renamed.blocks, original.blocks);
+assert.deepEqual(renamed.facadeTrim, original.facadeTrim);
 assert.equal(original.scans, 1);
 assert.equal(renamed.scans, 1);
 console.log('civilblocks tests ok');

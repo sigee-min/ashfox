@@ -261,16 +261,27 @@ import { barkBlocks as TREE_BARK_BLOCKS } from '../support/blocks';
 {
   const size = 1560,
     chunkSize = 130,
-    gridSize = 513;
+    gridSize = 513,
+    cells = gridSize ** 2;
+  // Halo columns sample the enlarged grid outside the prepared chunk scratch.
+  const normals = new Float32Array(cells * 3);
+  for (let i = 1; i < normals.length; i += 3) normals[i] = 1;
   const heightfield = {
     ...base.heightfield,
     size,
     chunkSize,
     gridSize,
     chunksPerAxis: 12,
-    cellSize: size / 512,
-    heights: new Float32Array(gridSize ** 2).fill(5),
-    waterLevel: new Float32Array(gridSize ** 2).fill(-20),
+    cellSize: size / (gridSize - 1),
+    heights: new Float32Array(cells).fill(5),
+    waterLevel: new Float32Array(cells).fill(-20),
+    normals,
+    biomes: new Uint8Array(cells).fill(base.heightfield.biomes[0]!),
+    moisture: new Float32Array(cells).fill(0.5),
+    roadMask: new Float32Array(cells),
+    roadSurface: new Uint8Array(cells),
+    riverMask: new Float32Array(cells),
+    cavePortalMask: new Uint8Array(cells),
   };
   const { step, n } = worldLod0ColumnGrid(heightfield);
   assert.ok(!Number.isInteger(step));
