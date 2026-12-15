@@ -1,0 +1,43 @@
+ashfox 1
+module crust {
+  export design regolith_ink : surface_texture {
+    contrast = 1.7; size = 128px; seed = 905; relief = 0.03; metallic = 0.05;
+    ramp = [#602942, #ab5146, #e79262];
+    layers = [{ kernel = cracks; scale = 8; amount = 0.28; }, { kernel = fbm; scale = 19; amount = 0.72; }];
+    roughness = { base = 0.86; from_height = -0.12; };
+  }
+  export design ceramic_ink : surface_texture {
+    contrast = 1.2; size = 128px; seed = 906; relief = 0.01; metallic = 0.24;
+    ramp = [#728798, #bbcdd5, #eef2de];
+    layers = [{ kernel = tiles; scale = 3; width = 2px; amount = 0.8; }];
+    roughness = { base = 0.46; from_height = -0.1; };
+  }
+  export design indigo_ink : surface_texture {
+    contrast = 1.6; size = 128px; seed = 907; relief = 0.02; metallic = 0.42;
+    ramp = [#131734, #27304b, #47607c];
+    layers = [{ kernel = stripes; scale = 6; width = 3px; amount = 0.6; }];
+    roughness = { base = 0.58; from_height = -0.08; };
+  }
+  export design ferric_surface : surface {
+    tiles = [red_drift]; hosts = [ochre_basin]; strata = [red_drift]; horizon = true;
+    texture = regolith_ink; material = soil; variation = rot4;
+    flags = { natural = true; };
+  }
+  export design pearl_surface : surface {
+    tiles = [lunar_pearl]; texture = ceramic_ink; material = metal; variation = none;
+    finish = anodized_metal; relief_pattern = seam; contact = metal;
+    flags = { architecture = true; };
+  }
+  export design cobalt_surface : surface {
+    tiles = [ion_plate]; strata = [ion_plate]; texture = indigo_ink; material = metal; variation = none;
+    finish = anodized_metal; relief_pattern = seam; contact = metal; bark = true;
+    flags = { architecture = true; };
+  }
+  export design pearl_panel : block { form = slab; surface = lunar_pearl; tags = [metal]; }
+  export design cobalt_beam : block { form = full; surface = ion_plate; tags = [metal, bark]; }
+  export design air_lock : block {
+    form = door; surface = lunar_pearl; panel = ion_plate; window = lunar_pearl; handle = ion_plate;
+    tags = [metal]; layer = cutout; interact = door; passable = true;
+    keys = [facing, half, hinge, open, powered];
+  }
+}

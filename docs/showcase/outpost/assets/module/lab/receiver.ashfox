@@ -1,0 +1,9 @@
+ashfox 1
+module receiver {
+  import "std/sound/orbit/power" as signal;
+  export design ResonanceBed : ambience_preset {
+    layers = [{ sound = signal.oscillator; gain = 0.35; radius = (2,38); stages = [day, dusk, night]; }];
+  }
+  export design carrier_wave : ambience_rule { when = { biome = { any = [ionized]; }; }; preset = ResonanceBed; }
+  export design local_radio : ambience_rules { rules = [carrier_wave]; }
+}

@@ -1,0 +1,25 @@
+ashfox 1
+model helium_vault {
+  import "hull/enamel" as ink;
+  traits { tags = [unit_2]; activities = [archive]; access = [north]; contact = metal; }
+  anchor operator : std.station { at = (0u, 8u, 0u); facing = north; station_kind = "archive"; }
+  component Chassis {
+    requires rig frame : ink.PolarFrame;
+    requires surface coat : ink.HeliumVaultFinish;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube panel_0 { at = (-6u, 0u, -6u); size = (12u, 22u, 12u); surface = coat.casing0; }
+        cube panel_1 { at = (-5u, 2u, -7u); size = (10u, 18u, 1u); surface = coat.rail0; }
+        cube panel_2 { at = (-4u, 16u, -8u); size = (8u, 2u, 1u); surface = coat.diode0; }
+        cube panel_3 { at = (-2u, 7u, -8u); size = (4u, 4u, 1u); surface = coat.band0; }
+        cube control { at = (6u, 8u, -4u); size = (2u, 8u, 8u); surface = coat.control; }
+        cube dial { at = (8u, 11u, -2u); size = (1u, 4u, 4u); surface = coat.dial; }
+        cube vent { at = (-4u, 22u, -3u); size = (8u, 3u, 6u); surface = coat.vent; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = ink.AxisFrame;
+  use shell : Chassis { frame = ink.PolarFrame; coat = ink.HeliumVaultFinish; }
+}

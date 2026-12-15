@@ -1,0 +1,289 @@
+{
+  "format": "ashfox-workspace",
+  "version": 1,
+  "name": "outpost",
+  "packages": [
+    {
+      "name": "models",
+      "root": "assets/models",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [
+          {
+            "name": "field_medic",
+            "path": "field_medic.ashfox"
+          },
+          {
+            "name": "flux_tower",
+            "path": "flux_tower.ashfox"
+          },
+          {
+            "name": "helium_vault",
+            "path": "helium_vault.ashfox"
+          },
+          {
+            "name": "ion_sled",
+            "path": "ion_sled.ashfox"
+          },
+          {
+            "name": "orbit_stool",
+            "path": "orbit_stool.ashfox"
+          },
+          {
+            "name": "oxygen_bank",
+            "path": "oxygen_bank.ashfox"
+          },
+          {
+            "name": "phase_console",
+            "path": "phase_console.ashfox"
+          },
+          {
+            "name": "probe_pilot",
+            "path": "probe_pilot.ashfox"
+          },
+          {
+            "name": "stasis_couch",
+            "path": "stasis_couch.ashfox"
+          },
+          {
+            "name": "survey_drone",
+            "path": "survey_drone.ashfox"
+          }
+        ],
+        "modules": [],
+        "dependencies": [
+          {
+            "name": "hull"
+          }
+        ]
+      }
+    },
+    {
+      "name": "structures",
+      "root": "assets/structures",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [
+          {
+            "name": "relay",
+            "path": "relay.ashfox"
+          }
+        ],
+        "modules": [
+          {
+            "subpath": "./ion_spindle",
+            "path": "trees/ion_spindle.ashfox"
+          }
+        ],
+        "dependencies": []
+      }
+    },
+    {
+      "name": "sprites",
+      "root": "assets/sprites",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [],
+        "modules": [
+          {
+            "subpath": "./catalog",
+            "path": "flora/catalog.ashfox"
+          },
+          {
+            "subpath": "./coral_fan",
+            "path": "flora/coral_fan.ashfox"
+          }
+        ],
+        "dependencies": []
+      }
+    },
+    {
+      "name": "worlds",
+      "root": "assets/worlds",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [
+          {
+            "name": "kepler_relay",
+            "path": "kepler_relay.ashfox"
+          }
+        ],
+        "modules": [],
+        "dependencies": []
+      }
+    },
+    {
+      "name": "lab",
+      "root": "assets/module/lab",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [],
+        "modules": [
+          {
+            "subpath": "./basin",
+            "path": "basin.ashfox"
+          },
+          {
+            "subpath": "./colony",
+            "path": "colony.ashfox"
+          },
+          {
+            "subpath": "./crust",
+            "path": "crust.ashfox"
+          },
+          {
+            "subpath": "./haze",
+            "path": "haze.ashfox"
+          },
+          {
+            "subpath": "./orbitals",
+            "path": "orbitals.ashfox"
+          },
+          {
+            "subpath": "./receiver",
+            "path": "receiver.ashfox"
+          }
+        ],
+        "dependencies": []
+      }
+    },
+    {
+      "name": "hull",
+      "root": "assets/module/hull",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [],
+        "modules": [
+          {
+            "subpath": "./enamel",
+            "path": "enamel.ashfox"
+          }
+        ],
+        "dependencies": []
+      }
+    }
+  ],
+  "exports": [
+    {
+      "name": "field_medic",
+      "format": "glb",
+      "directory": "dist/models/field_medic",
+      "entry": {
+        "packageName": "models",
+        "entryName": "field_medic"
+      }
+    },
+    {
+      "name": "flux_tower",
+      "format": "glb",
+      "directory": "dist/models/flux_tower",
+      "entry": {
+        "packageName": "models",
+        "entryName": "flux_tower"
+      }
+    },
+    {
+      "name": "helium_vault",
+      "format": "glb",
+      "directory": "dist/models/helium_vault",
+      "entry": {
+        "packageName": "models",
+        "entryName": "helium_vault"
+      }
+    },
+    {
+      "name": "ion_sled",
+      "format": "glb",
+      "directory": "dist/models/ion_sled",
+      "entry": {
+        "packageName": "models",
+        "entryName": "ion_sled"
+      }
+    },
+    {
+      "name": "orbit_stool",
+      "format": "glb",
+      "directory": "dist/models/orbit_stool",
+      "entry": {
+        "packageName": "models",
+        "entryName": "orbit_stool"
+      }
+    },
+    {
+      "name": "oxygen_bank",
+      "format": "glb",
+      "directory": "dist/models/oxygen_bank",
+      "entry": {
+        "packageName": "models",
+        "entryName": "oxygen_bank"
+      }
+    },
+    {
+      "name": "phase_console",
+      "format": "glb",
+      "directory": "dist/models/phase_console",
+      "entry": {
+        "packageName": "models",
+        "entryName": "phase_console"
+      }
+    },
+    {
+      "name": "probe_pilot",
+      "format": "glb",
+      "directory": "dist/models/probe_pilot",
+      "entry": {
+        "packageName": "models",
+        "entryName": "probe_pilot"
+      }
+    },
+    {
+      "name": "stasis_couch",
+      "format": "glb",
+      "directory": "dist/models/stasis_couch",
+      "entry": {
+        "packageName": "models",
+        "entryName": "stasis_couch"
+      }
+    },
+    {
+      "name": "survey_drone",
+      "format": "glb",
+      "directory": "dist/models/survey_drone",
+      "entry": {
+        "packageName": "models",
+        "entryName": "survey_drone"
+      }
+    },
+    {
+      "name": "relay",
+      "format": "glb",
+      "directory": "dist/structures/relay",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "relay"
+      }
+    },
+    {
+      "name": "kepler_relay",
+      "format": "glb",
+      "directory": "dist/worlds/kepler_relay",
+      "entry": {
+        "packageName": "worlds",
+        "entryName": "kepler_relay"
+      }
+    }
+  ],
+  "include": [
+    "assets/**/*.ashfox"
+  ],
+  "ignore": [],
+  "build": {
+    "directory": "dist/build"
+  }
+}

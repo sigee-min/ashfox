@@ -1,0 +1,34 @@
+ashfox 1
+module orbitals {
+  import "../../models/phase_console.ashfox" as m0;
+  import "../../models/orbit_stool.ashfox" as m1;
+  import "../../models/helium_vault.ashfox" as m2;
+  import "../../models/stasis_couch.ashfox" as m3;
+  import "../../models/flux_tower.ashfox" as m4;
+  import "../../models/oxygen_bank.ashfox" as m5;
+  export design KitPart0 : asset_ref { source = m0; }
+  export design KitPart1 : asset_ref { source = m1; }
+  export design KitPart2 : asset_ref { source = m2; }
+  export design KitPart3 : asset_ref { source = m3; }
+  export design KitPart4 : asset_ref { source = m4; }
+  export design KitPart5 : asset_ref { source = m5; }
+  export design pilot_station : arrangement {
+    anchor = { query = { all = [unit_0]; }; };
+    items = [{ query = { all = [unit_1]; }; at = beside; count = (1,1); facing = parallel; }];
+  }
+  export design FlightDeck : room_program {
+    tags = [telemetry];
+    slots = [
+      { activity = scan; query = { all = [unit_0]; }; required = true; group = pilot_station; },
+      { activity = archive; query = { all = [unit_2]; }; required = true; }
+    ];
+  }
+  export design RecoveryBay : room_program {
+    tags = [recovery];
+    slots = [
+      { activity = sleep; query = { all = [unit_3]; }; required = true; },
+      { activity = charge; query = { all = [unit_4]; }; required = true; },
+      { activity = refill; query = { all = [unit_5]; }; required = true; }
+    ];
+  }
+}
