@@ -48,7 +48,7 @@ const parseGlbJson = (glb: Uint8Array) => {
 // 1. Fortified multi-tier hillside walled city + coastal harbor town + rural farming village + sci-fi metropolis palette.
 
 const prod = compileWalledCity();
-const bundle = buildWorldGltfBundle(prod);
+const bundle = buildWorldGltfBundle(prod, { blocks: { tilePx: 16 } });
 const audit = evaluateWorldAudit(prod, bundle);
 
 assert.equal(audit.passed, true, `walled_city audit failed: ${JSON.stringify(audit.hardGates)}`);

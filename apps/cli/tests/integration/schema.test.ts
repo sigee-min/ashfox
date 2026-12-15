@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { renderSchema } from '../../src/docs/schema';
 import { spawnSync } from 'node:child_process';
 import { describeLanguage, type LanguageDescription } from '@ashfox/engine-core';
 import { ASHFOX_UNIT_SUFFIXES } from '@ashfox/internal-contracts';
@@ -57,8 +58,12 @@ for (const unit of language.units) {
       .map((decl) => `${decl.id} — ${decl.doc}`),
   );
 }
+// Keep process coverage for both ends of the registry and exercise the same renderer throughout.
 for (const decl of language.declarations) {
-  assert.deepEqual(JSON.parse(schema(decl.id, '--json')).result, { schemaVersion: 1, ...decl });
+  const output = renderSchema([decl.id, '--json']);
+  if (decl === language.declarations[0] || decl === language.declarations.at(-1))
+    assert.equal(schema(decl.id, '--json'), output);
+  assert.deepEqual(JSON.parse(output).result, { schemaVersion: 1, ...decl });
   assert.ok(Object.isFrozen(decl.fields));
 }
 const layer = language.declarations.find((d) => d.id === 'ambience_layer')!;

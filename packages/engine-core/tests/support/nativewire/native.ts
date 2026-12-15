@@ -71,6 +71,11 @@ const dotnetFramework = (): string | undefined => {
   return majors.length ? `net${Math.max(...majors)}.0` : undefined;
 };
 
+export const nativeTools = () => ({
+  command: requireOnCi(godotCommand(), 'Godot 4'),
+  framework: requireOnCi(dotnetFramework(), '.NET SDK 6 or newer'),
+});
+
 type WireKind = 'game' | 'world';
 
 const godot = (
@@ -120,13 +125,12 @@ const unity = (
 
 /** Both native readers are required on CI; local runs use the installed toolchains. */
 export const checkNativeWire = (
+  { command, framework }: ReturnType<typeof nativeTools>,
   gd: string,
   cs: string,
   cases: readonly ManifestCase[],
   kind: WireKind = 'game',
 ): void => {
-  const command = requireOnCi(godotCommand(), 'Godot 4');
-  const framework = requireOnCi(dotnetFramework(), '.NET SDK 6 or newer');
   if (!command && !framework) return;
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-native-wire-'));
   try {
@@ -314,10 +318,11 @@ function writeView(dir: string) {
 }
 
 /** Executed adapter path in the existing gamewire CI unit. */
-export const checkNativeWetBinding = (): void => {
+export const checkNativeWetBinding = ({
+  command: godot,
+  framework,
+}: ReturnType<typeof nativeTools>): void => {
   const fixture = wetFixture();
-  const godot = requireOnCi(godotCommand(), 'Godot 4');
-  const framework = requireOnCi(dotnetFramework(), '.NET SDK 6 or newer');
   const fixtureDir = path.join(__dirname, '../../export/fixtures/gamewire');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-native-wet-'));
   try {

@@ -152,7 +152,7 @@ for (const [plan, center] of VILLAGE_PLANS) {
   const src = villagePlanSource(plan, center, 128);
   const unit = parseWorldSource(src, `${plan}.ashfox`);
   const prod = compileTestWorld(unit, VILLAGE_SIZES);
-  const bundle = buildWorldGltfBundle(prod);
+  const bundle = buildWorldGltfBundle(prod, { blocks: { tilePx: 16 } });
   const audit = evaluateWorldAudit(prod, bundle);
   assert.equal(audit.passed, true, `${plan} failed audit: ${JSON.stringify(audit.hardGates)}`);
 

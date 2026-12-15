@@ -178,6 +178,7 @@ const materialize = (dir: string) => {
   config.packages
     .find((pkg: { name: string }) => pkg.name === 'models')
     .manifest.entries.push({ name: 'npc_smith', path: 'npc_smith.ashfox' });
+  config.settings = { ...config.settings, blocks: { tilePx: 16 } };
   config.exports = [
     {
       name: 'hamlet',

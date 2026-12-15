@@ -13,7 +13,7 @@ import { VALID, manifestCases, type ManifestCase } from '../support/gamecases';
 import { godotValidator } from '../support/nativewire/godot';
 import { unityValidator } from '../support/nativewire/csharp';
 import { compiledManifests } from '../support/compiledwire';
-import { checkNativeWire, checkNativeWetBinding } from '../support/nativewire/native';
+import { nativeTools, checkNativeWire, checkNativeWetBinding } from '../support/nativewire/native';
 import { ambienceManifestCases } from '../support/worldcases';
 import type { ManifestValidator } from '../support/nativewire/source';
 import type { AshfoxSoundVariant } from '../../../../packages/library/sdk/three/core/types';
@@ -375,7 +375,7 @@ const testNativeToolchainRequirement = (): void => {
       mode: 0o755,
     });
   };
-  const check = (): void => checkNativeWire('', '', []);
+  const check = nativeTools;
   try {
     process.env.PATH = root;
     delete process.env.CI;
@@ -450,17 +450,18 @@ const testManifestParity = async (): Promise<void> => {
     () => unityValidator(cs.replace('Math.Floor(d)', 'Math.Unsupported(d)')),
     /Unsupported native member/,
   );
-  checkNativeWire(gd, cs, cases);
-  checkNativeWire(gd, cs, ambienceManifestCases, 'world');
-  checkNativeWetBinding();
+  const tools = nativeTools();
+  checkNativeWire(tools, gd, cs, cases);
+  checkNativeWire(tools, gd, cs, ambienceManifestCases, 'world');
+  checkNativeWetBinding(tools);
   // CI requires the real engines. Prove a native-only mutation is rejected at the numeric boundary.
   if (process.env.CI !== undefined) {
     assert.throws(
-      () => checkNativeWire(gdMutant, cs, [unsafe]),
+      () => checkNativeWire(tools, gdMutant, cs, [unsafe]),
       /godot4?: structure unsafe dimension/,
     );
     assert.throws(
-      () => checkNativeWire(gd, csMutant, [unsafe]),
+      () => checkNativeWire(tools, gd, csMutant, [unsafe]),
       /dotnet: structure unsafe dimension/,
     );
   }
