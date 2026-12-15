@@ -21,7 +21,7 @@ import {
 import { northForwardInstanceYaw } from '../../src/compiler/structure/gridQuery';
 import type { IntVec3 } from '../../src/project/structure/contract';
 import { snapshotOf, solidsOf, solveRoom } from '../support/interior';
-import { makeTavernRoom } from '../support/taproom';
+import { makeRadianceRoom as makeTavernRoom } from '../support/volumeRooms';
 type InteriorAuditInput = Parameters<typeof evaluateInteriorAudit>[1];
 
 const box = (

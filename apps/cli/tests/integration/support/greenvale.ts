@@ -1,14 +1,15 @@
+import { testDressingIds } from '../../../../../packages/engine-core/tests/support/fixtures';
 import { treeSource, kitSource } from '../../../../../packages/engine-core/tests/support/stamps';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
 import path from 'node:path';
 import { resolveWorkspaceImport } from '../../../../../packages/engine-core/src/project/directory/closure';
-import { testPropWorkspace } from '../../../../../packages/engine-core/tests/support/propbundle';
+import { testModelWorkspace } from '../../../../../packages/engine-core/tests/support/propbundle';
 import { prepare, sealObservation } from '../../../src/observe/prepare';
 import { startWorldAssetServer } from '../../../src/observe/worldServer';
 
-const props = testPropWorkspace(['chicken', 'flock_bird']);
+const props = testModelWorkspace([...testDressingIds, 'chicken', 'flock_bird']);
 // Standalone model imports must use normalized ./ paths without parent segments.
 const standalonePropPaths = new Map(
   props.files.map(({ path: sourcePath }) => [
@@ -32,7 +33,6 @@ world greenvale {
 ${propImports.join('\n')}
   import "../structures/trees/scots_pine.ashfox" as scots_pine;
   import "../structures/civil/bridge_arch.ashfox" as bridge_arch;
-  import "../structures/civil/bridge_timber.ashfox" as bridge_timber;
   terrain {
     size = 128u;
     chunk_size = 64u;
@@ -164,7 +164,6 @@ export const writeGreenvaleWorkspace = (temp: string): string => {
   for (const asset of [
     'structures/trees/scots_pine.ashfox',
     'structures/civil/bridge_arch.ashfox',
-    'structures/civil/bridge_timber.ashfox',
   ]) {
     const target = path.join(temp, 'assets', asset);
     fs.mkdirSync(path.dirname(target), { recursive: true });

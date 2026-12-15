@@ -28,7 +28,6 @@ import {
   type VillageTerrainEnv,
 } from './village';
 import { compileWorldLivingState } from './compileLivingState';
-import { TREE_SPECIES_IDS } from './treeCatalog';
 import { assertTreePoiClearance, assertWorldTreeImports, importedTreeSpecies } from './treeImports';
 import type { WorldTreeCatalog } from './treeVariant';
 import { assertWorldNaturalImports } from './naturalImports';
@@ -40,7 +39,6 @@ import {
   placementFixtures,
   type WorldCompileInputs,
 } from './compileCatalogs';
-
 const buildHeightfield = (
   source: WorldSourceUnit,
   macro: ReturnType<typeof generateMacroTerrain>,
@@ -75,7 +73,6 @@ const buildHeightfield = (
   cavePortalMask,
   skylight,
 });
-
 const compileBiomesAndScatter = (
   source: WorldSourceUnit,
   macro: ReturnType<typeof generateMacroTerrain>,
@@ -87,6 +84,7 @@ const compileBiomesAndScatter = (
   >,
   resolver: PlacementResolver,
   roadMask: Float32Array,
+  growth: WorldProduct['growth'],
   trees: WorldTreeCatalog,
   fixtures: FixtureCatalog,
 ) => {
@@ -128,14 +126,14 @@ const compileBiomesAndScatter = (
     landUse,
     caves,
     cavePortalMask,
-    TREE_SPECIES_IDS.filter((id) => trees[id] !== undefined),
+    importedTreeSpecies(growth, trees),
+    growth,
     pois,
     fixtures,
     resolver,
   );
   return { bio, landUse, scatters };
 };
-
 const compileWorldPlayLayer = (
   source: WorldSourceUnit,
   macro: ReturnType<typeof generateMacroTerrain>,
@@ -177,7 +175,6 @@ const compileWorldPlayLayer = (
   );
   return { heightfield, zones, navGraph, presentClimates: bio.presentClimates };
 };
-
 const createVillageEnv = (
   source: WorldSourceUnit,
   macro: ReturnType<typeof generateMacroTerrain>,
@@ -193,6 +190,9 @@ const createVillageEnv = (
   const env = {
     chunkSize: source.terrain.chunkSize,
     fixtures,
+    growth: inputs.ambient.growth,
+    kits: inputs.ambient.kits,
+    propDensity: resolveSettings(inputs.settings).world.village.prop_density,
     heights,
     baseHeights:
       source.settlements.length || source.roads.length || source.boulevards.length
@@ -211,10 +211,12 @@ const createVillageEnv = (
   } satisfies VillageTerrainEnv;
   return { env, resolved, roadMask, roadSurface };
 };
-
 const villageAssetOptions = (inputs: WorldCompileInputs) => ({
-  available: importedTreeSpecies(inputs.trees ?? {}),
-  shrubs: inputs.naturalProps?.shrub_hedge !== undefined,
+  growth: inputs.ambient.growth,
+  available: importedTreeSpecies(inputs.ambient.growth, inputs.trees ?? {}),
+  shrubs: Object.keys(inputs.naturalProps ?? {}).some(
+    (id) => inputs.ambient.growth.families[id]?.species === 'shrub',
+  ),
   file: inputs.file,
 });
 
@@ -229,14 +231,7 @@ const compileSettlementAndRoadPass = (
   const { gridSize, cellSize, heights } = macro;
   const terrain = createVillageEnv(source, macro, hydro, protection, lockedPads, inputs);
   const { env, roadMask, roadSurface } = terrain;
-  const defaultDressing = resolveSettings(inputs.settings).world.village.dressing;
-  const villages = compileCivilSettlements(
-    source,
-    env,
-    inputs.structures,
-    defaultDressing,
-    inputs.file,
-  );
+  const villages = compileCivilSettlements(source, env, inputs.structures, inputs.file);
   const cavePass = compileCaves(
     source,
     heights,
@@ -328,8 +323,10 @@ const compileLayoutFeatures = (
   inputs: WorldCompileInputs,
 ) => {
   const { gridSize, cellSize, heights, size, lockedPads } = pass.env;
+  const reject = rejectWorldBounds(inputs.file);
+  const { stampKits } = inputs;
   const raw = compileWorldFeatures(source, heights, gridSize, size, cellSize, hydro, {
-    rejectBridge: rejectWorldBounds(inputs.file),
+    rejectBridge: reject,
     settlements: pass.settlements,
     roadNet: pass.roadNet,
     lockedPads,
@@ -341,11 +338,11 @@ const compileLayoutFeatures = (
   const { structures, catalogs } = serializeLayoutCatalogs(inputs);
   const resolver = new PlacementResolver(pass.env, { source, ...catalogs });
   const kit = worldKitLookup(inputs);
-  cutBridgeBanks(raw.bridges, pass.env, rejectWorldBounds(inputs.file));
-  const bridges = attachBridgeKits(raw.bridges, pass.env, kit, rejectWorldBounds(inputs.file));
+  cutBridgeBanks(raw.bridges, stampKits, pass.env, reject);
+  const bridges = attachBridgeKits(raw.bridges, stampKits, pass.env, kit, reject);
   const issues = addStructures(resolver, raw.settlements, structures, bridges);
   if (issues.length) throw new Error(inputs.file + ' ' + issues[0]);
-  const settlements = attachFortKits(raw.settlements, kit, pass.env, resolver);
+  const settlements = attachFortKits(raw.settlements, kit, pass.env, resolver, stampKits.fort);
   const layout = { ...raw, settlements, bridges };
   const planned = compileLayoutCivilBlocks(source, inputs.file, structures, pass, layout);
   const civil = { ...planned, civilBlocks: resolver.addCivil(planned.civilBlocks).civilBlocks };
@@ -399,6 +396,7 @@ const compileTerrainLayout = (
     feat,
     feat.resolver,
     pass.roadMask,
+    inputs.ambient.growth,
     inputs.trees ?? {},
     pass.env.fixtures,
   );
@@ -415,8 +413,8 @@ const compileTerrainLayout = (
 };
 
 const compileGroundLayer = (source: WorldSourceUnit, inputs: WorldCompileInputs) => {
-  assertWorldTreeImports(source, inputs.trees ?? {}, inputs.file);
-  assertWorldNaturalImports(source, inputs.naturalProps ?? {}, inputs.file);
+  assertWorldTreeImports(inputs.ambient.growth, source, inputs.trees ?? {}, inputs.file);
+  assertWorldNaturalImports(inputs.ambient.growth, source, inputs.naturalProps ?? {}, inputs.file);
   const highRelief = hasHighReliefRegion(source.regions);
   const macro = generateMacroTerrain(source, highRelief);
   const sediment = applyTerrainErosion(
@@ -438,7 +436,11 @@ const checkedWorld = (file: string, product: WorldProduct): WorldProduct => {
   return product;
 };
 export const compileWorld = (source: WorldSourceUnit, inputs: WorldCompileInputs): WorldProduct => {
-  const flora = compileWorldFloraFields(inputs.floraSprites);
+  const flora = compileWorldFloraFields(
+    inputs.floraSprites,
+    inputs.ambient.plants,
+    source.floraQueries,
+  );
   const cameraViews = resolveWorldCameraViews(source, inputs);
   const { macro, compiled } = compileGroundLayer(source, inputs);
   const play = compileWorldPlayLayer(
@@ -457,6 +459,7 @@ export const compileWorld = (source: WorldSourceUnit, inputs: WorldCompileInputs
   const { worldState, ambience } = compileWorldLivingState(inputs, compiled, play, structures);
   return checkedWorld(inputs.file, {
     kind: 'world',
+    stampKits: inputs.stampKits,
     fixtures: compiled.fixtures,
     id: source.id,
     source,

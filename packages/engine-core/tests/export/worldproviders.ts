@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
+import { loadStdLibsCached } from '../support/stdlibs';
 import path from 'node:path';
 import type { DirectoryFile } from '../../src';
 import { prepareWorldWorkspaceEntry } from '../../src/exports/world';
@@ -9,32 +9,11 @@ import { sliceWorkspace } from '../../src/project/directory/slice';
 import { inspectNativeSource } from '../../src/project/directory/source';
 import { propSource, markerFile, finishFile, markerPackage } from '../support/propmodel';
 
-const REPO_ROOT = path.resolve(__dirname, '../../../..');
-const STD_ROOT = path.join(REPO_ROOT, 'packages/library/std');
-
-const walkAshfox = (dir: string, rel = '', out: DirectoryFile[] = []): DirectoryFile[] => {
-  for (const entry of fs
-    .readdirSync(dir, { withFileTypes: true })
-    .sort((a, b) => a.name.localeCompare(b.name))) {
-    const next = rel ? `${rel}/${entry.name}` : entry.name;
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) walkAshfox(full, next, out);
-    else if (entry.isFile() && entry.name.endsWith('.ashfox')) {
-      out.push({
-        path: `library/std/${next}`,
-        source: fs.readFileSync(full, 'utf8'),
-      });
-    }
-  }
-  return out;
-};
-export const STD_FILES = walkAshfox(STD_ROOT);
-
 export const worldSource = `ashfox 1
 world prop_lookup_world {
   outputs = [glb];
-  terrain { size = 128u; chunk_size = 64u; sea_level = 0; seed = 42; }
-  region meadow { landform = basin; at = (0, 0); radius = 50; elevation = 24; climate = temperate; }
+  terrain { size = 64u; chunk_size = 64u; chunk_quads = 16; sea_level = 0; seed = 42; hydrology { rivers = 0; lakes = false; } }
+  region meadow { landform = continent; at = (0, 0); radius = 64; elevation = 24; blend = 0; ruggedness = 0; climate = temperate; }
   poi lamp { asset = wall_lantern; at = (0.5, 0.5); }
 }`;
 const makePackage = (name: string, root: string, ids: readonly string[]) => ({
@@ -101,7 +80,6 @@ export const benchWorkspace = (worlds: readonly DirectoryFile[], samePackage: bo
     ],
   };
   const files = [
-    ...STD_FILES,
     markerFile(),
     finishFile(['wall_lantern', 'village_bench']),
     { path: benchA, source: benchSource },
@@ -114,13 +92,19 @@ export const benchWorkspace = (worlds: readonly DirectoryFile[], samePackage: bo
   return { config: readDirectoryWorkspace(JSON.stringify(config)), files };
 };
 
+export const libraryFiles = [...loadStdLibsCached()].map(([id, source]) => ({
+  path: `library/${id}.ashfox`,
+  source,
+}));
+const libraryMetadata = libraryFiles.map(
+  ({ path, source }) => [path, inspectNativeSource(source, path)] as const,
+);
 export const previewBench = (
   { config, files }: ReturnType<typeof benchWorkspace>,
   entryPath: string,
 ) => {
-  const meta = new Map(
-    files.map((file) => [file.path, inspectNativeSource(file.source, file.path)]),
-  );
+  const meta = new Map(libraryMetadata);
+  for (const { path, source } of files) meta.set(path, inspectNativeSource(source, path));
   const closure = collectEntryClosure(entryPath, config.packages, meta);
   assert.ok(closure.ok);
   const paths = new Set(closure.paths);
@@ -134,6 +118,6 @@ export const previewBench = (
   });
   return prepareWorldWorkspaceEntry(
     slice.configJson,
-    files.filter((file) => paths.has(file.path)),
+    [...libraryFiles, ...files].filter((file) => paths.has(file.path)),
   );
 };

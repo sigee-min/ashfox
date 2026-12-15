@@ -233,6 +233,83 @@ const readScatterScaleRange = (
   return [min, max];
 };
 
+const plantingTarget = (
+  fields: ReadonlyMap<string, AshfoxExpr>,
+  file: string,
+  stmt: AshfoxNamedBlock,
+) => {
+  const asset = fields.get('asset');
+  const query = fields.get('query');
+  if (asset && !query) return { asset: readIdent(asset, file, stmt.blockKind + ' asset') };
+  if (asset || query?.kind !== 'map' || !query.entries.length)
+    return failWorld(
+      file,
+      stmt.span,
+      'one ' + stmt.blockKind + ' asset or nonempty query',
+      stmt.name ?? stmt.blockKind,
+    );
+  return { asset: '', query: readTags(query, file) };
+};
+const readTags = (query: Extract<AshfoxExpr, { kind: 'map' }>, file: string) => {
+  const tags: Record<string, string[]> = {};
+  for (const { key, value, span } of query.entries) {
+    if (!['all', 'any', 'none'].includes(key) || Object.hasOwn(tags, key))
+      return failWorld(file, span, 'unique all, any or none clause', key);
+    if (value.kind !== 'list' || !value.elements.length)
+      return failWorld(file, span, 'nonempty tag list', key);
+    tags[key] = value.elements.map((tag) => readIdent(tag, file, 'asset tag'));
+  }
+  return tags;
+};
+export const parseFloraQuery = (stmt: AshfoxNamedBlock, file: string) => {
+  const { exprs } = readWorldBlock(stmt.block, file, worldFields.flora);
+  const habitat = exprs.get('habitat'),
+    density = exprs.get('density');
+  if (stmt.name || !habitat || !density)
+    return failWorld(file, stmt.span, 'flora habitat and density', 'flora');
+  return {
+    ...plantingTarget(exprs, file, stmt),
+    habitat: readIdent(habitat, file, 'habitat'),
+    density: readPositiveNum(density, file, 'density'),
+  };
+};
+export const parseGrowthQuery = (
+  stmt: AshfoxNamedBlock,
+  file: string,
+  kind: 'trees' | 'natural',
+) => {
+  const { exprs } = readWorldBlock(stmt.block, file, worldFields[kind]);
+  const query = exprs.get('query');
+  if (stmt.name || query?.kind !== 'map' || !query.entries.length)
+    return failWorld(file, stmt.span, 'one nonempty query', kind);
+  return { kind, query: readTags(query, file), span: stmt.span };
+};
+
+const scatterSpacing = (
+  fields: ReadonlyMap<string, AshfoxExpr>,
+  file: string,
+  stmt: AshfoxNamedBlock,
+  cluster: boolean,
+) => {
+  const along = fields.get('along');
+  const spacing = fields.get('spacing');
+  const min = fields.get('min_spacing');
+  if (!along && !spacing)
+    return { minSpacing: min ? readPositiveNum(min, file, 'min_spacing') : 8 };
+  if (
+    !along ||
+    readIdent(along, file, 'along') !== 'road' ||
+    !spacing ||
+    cluster ||
+    min ||
+    fields.has('density')
+  )
+    return failWorld(file, stmt.span, 'along = road with spacing only', stmt.name!);
+  const minSpacing = readNum(spacing, file, new Set(['plain', 'unit', 'block', 'metre']));
+  if (minSpacing < 1) return failWorld(file, spacing.span, 'spacing >= 1m', String(minSpacing));
+  return { along: 'road' as const, minSpacing };
+};
+
 /** Parses a named `scatter` block distributing prop assets across biomes and climates. */
 export const parseScatterBlock = (
   stmt: AshfoxNamedBlock,
@@ -250,15 +327,11 @@ export const parseScatterBlock = (
   const hasExplicitAvoid = exprs.has('avoid');
   return {
     name,
-    asset: exprs.has('asset')
-      ? readIdent(exprs.get('asset')!, file, 'scatter asset')
-      : failWorld(file, stmt.span, 'scatter asset', 'missing'),
+    ...plantingTarget(exprs, file, stmt),
     biomes: exprs.has('biome') ? readBiomeList(exprs.get('biome')!, file) : ['any'],
     climates: exprs.has('climate') ? readClimateList(exprs.get('climate')!, file) : [],
     density,
-    minSpacing: exprs.has('min_spacing')
-      ? readPositiveNum(exprs.get('min_spacing')!, file, 'min_spacing')
-      : 8,
+    ...scatterSpacing(exprs, file, stmt, !!cluster),
     avoid: hasExplicitAvoid
       ? readAvoidList(exprs.get('avoid')!, file)
       : (['settlements', 'roads', 'water'] as const),

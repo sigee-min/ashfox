@@ -1,15 +1,20 @@
+import { testFixtureIds } from './fixtures';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import type { ModelPropBundle } from '../../src/export/targets/gltf/world/worldModelProp';
 import type { CompiledModel } from '../../src/model/compiled';
-import { WORLD_PROP_IDS } from '../../src/project/world/propIds';
+
 import { fixtureModelPath, propSource, markerFile, finishFile, markerPackage } from './propmodel';
 import { compileDirectoryWorkspace } from './camera';
-import { loadStdLibsCached, type DirectorySuccess } from './showcasecache';
+import {
+  compileDirectoryDiskCached,
+  loadStdLibsCached,
+  type DirectorySuccess,
+} from './showcasecache';
 
 export const testPropWorkspace = (extra: readonly string[] = [], textureDensity?: number) =>
-  testModelWorkspace([...WORLD_PROP_IDS, ...extra], false, textureDensity);
+  testModelWorkspace([...testFixtureIds, ...extra], false, textureDensity);
 
 export const testModelWorkspace = (
   models: readonly string[],
@@ -52,15 +57,23 @@ export const testModelWorkspace = (
 
 let cached: ReadonlyMap<string, CompiledModel> | undefined;
 export const testPropModels = (): ReadonlyMap<string, CompiledModel> =>
-  (cached ??= new Map([...compileTestModels(WORLD_PROP_IDS)].map(([id, p]) => [id, p.model])));
+  (cached ??= new Map(
+    [...compileTestModels(testFixtureIds, compileDirectoryDiskCached)].map(([id, p]) => [
+      id,
+      p.model,
+    ]),
+  ));
 
 type FixtureModelProduct = Extract<DirectorySuccess['products'][number], { kind: 'model' }>;
 
 export const compileTestModels = (
   names: readonly string[],
+  compile:
+    | typeof compileDirectoryDiskCached
+    | typeof compileDirectoryWorkspace = compileDirectoryWorkspace,
 ): ReadonlyMap<string, FixtureModelProduct> => {
   const { cfg, files } = testModelWorkspace(names, true);
-  const res = compileDirectoryWorkspace(cfg, files, loadStdLibsCached());
+  const res = compile(cfg, files, loadStdLibsCached());
   assert.equal(
     res.ok,
     true,

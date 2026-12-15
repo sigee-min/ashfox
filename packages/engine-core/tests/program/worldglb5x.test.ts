@@ -13,7 +13,7 @@ import { worldLodDistances } from '../../src/export/targets/gltf/world/worldLodR
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { parseWorldSource } from '../../src/project/world';
 import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
-import { compileTestWorld } from '../support/world';
+import { compileTerrain } from '../support/world';
 
 interface ParsedGlbDoc {
   extensionsUsed?: string[];
@@ -119,10 +119,10 @@ const verifyChunkRolesAndFlora = (doc: ParsedGlbDoc): boolean => {
 const verifyChunkCanonicalLayout = (): void => {
   const src = `ashfox 1
 world canonical_demo {
-  terrain { size = 128u; chunk_size = 64u; seed = 11; sea_level = 0; ocean_floor = -16; hydrology { rivers = 1; lakes = true; } }
+  terrain { size = 64u; chunk_size = 64u; seed = 11; sea_level = 0; ocean_floor = -16; hydrology { rivers = 1; lakes = true; } }
   region meadow { landform = continent; at = (0, 0); radius = 56; elevation = 8; climate = temperate; }
 }`;
-  const product = compileTestWorld(parseWorldSource(src, 'canonical_demo.ashfox'));
+  const product = compileTerrain(parseWorldSource(src, 'canonical_demo.ashfox'));
   assert.deepEqual(worldLodDistances(product.heightfield), [0, 40, 80]);
 
   const bundle = buildWorldGltfBundle(product);
@@ -288,7 +288,7 @@ for (const id of FLORA_CELL_IDS) {
   assert.ok(Math.abs(u1 - u0 - expectedCellUv) < 0.002, `${id} uniform U cell span`);
   assert.ok(Math.abs(v1 - v0 - expectedCellUv) < 0.002, `${id} uniform V cell span`);
 }
-const flatProduct = compileTestWorld(parseWorldSource(FLAT_PLATEAU_WORLD, 'canyon_flat.ashfox'));
+const flatProduct = compileTerrain(parseWorldSource(FLAT_PLATEAU_WORLD, 'canyon_flat.ashfox'));
 verifyChunkCanonicalLayout();
 verifyStructureRoles();
 verifyCanyonMultiScaleAo(flatProduct);

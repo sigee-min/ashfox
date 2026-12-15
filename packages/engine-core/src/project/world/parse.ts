@@ -33,6 +33,8 @@ import {
   parseRegionBlock,
   parseRoadBlock,
   parseRouteBlock,
+  parseFloraQuery,
+  parseGrowthQuery,
   parseScatterBlock,
   parseSettlementBlock,
 } from './parseLayout';
@@ -70,6 +72,8 @@ interface WorldDraft {
   readonly roads: WorldRoadSpec[];
   readonly routes: WorldRouteSpec[];
   readonly boulevards: WorldBoulevardSpec[];
+  readonly floraQueries: import('./contract').FloraQuery[];
+  readonly growthQueries: import('./contract').GrowthQuery[];
   readonly scatters: WorldScatterSpec[];
   readonly caves: WorldCaveSpec[];
   readonly bridges: WorldBridgeSpec[];
@@ -175,6 +179,9 @@ const NAMED_BLOCK_HANDLERS: Readonly<
       draft.file,
       stmt.span,
     ),
+  flora: (stmt, draft) => draft.floraQueries.push(parseFloraQuery(stmt, draft.file)),
+  trees: (stmt, draft) => draft.growthQueries.push(parseGrowthQuery(stmt, draft.file, 'trees')),
+  natural: (stmt, draft) => draft.growthQueries.push(parseGrowthQuery(stmt, draft.file, 'natural')),
   scatter: (stmt, draft) =>
     addUniqueItem(
       draft.scatters,
@@ -287,6 +294,8 @@ const createEmptyDraft = (file: string): WorldDraft => ({
   roads: [],
   routes: [],
   boulevards: [],
+  floraQueries: [],
+  growthQueries: [],
   scatters: [],
   caves: [],
   bridges: [],
@@ -445,6 +454,8 @@ export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSo
     roads: draft.roads,
     routes: draft.routes,
     boulevards: draft.boulevards,
+    ...(draft.floraQueries.length ? { floraQueries: draft.floraQueries } : {}),
+    ...(draft.growthQueries.length ? { growthQueries: draft.growthQueries } : {}),
     scatters: draft.scatters,
     caves: draft.caves,
     bridges: draft.bridges,

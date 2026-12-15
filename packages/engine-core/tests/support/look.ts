@@ -13,6 +13,7 @@ export const fixtureProfile = (
     { kind: 'model', parts: measureModelParts(model.scene), file, budget: new FootprintBudget() },
     undefined,
   );
+import { resolveStampKits } from '../../src/compiler/world/stampKits';
 import { resolveStructureCatalog } from '../../src/compiler/structure/tiles/catalog';
 import { createRecordScope } from '../../src/project/stdlib/records';
 import { STD_INDEX } from './defaults';
@@ -109,12 +110,15 @@ export const testWorldContext = (unit: WorldSourceUnit, file: string) => ({
   resolvePreset: createPresetLookResolver(file, repoSource(new Map())),
 });
 
-export const testStructureCatalog = resolveStructureCatalog(
-  createRecordScope(
-    [...STD_LOOK_LIBRARY.keys()].map(virtualLibraryLogicalPath),
-    repoSource(new Map()),
-  ).records,
+import { resolveGrowth } from '../../src/compiler/world/growth';
+const scope = createRecordScope(
+  [...STD_LOOK_LIBRARY.keys()].map(virtualLibraryLogicalPath),
+  repoSource(new Map()),
 );
+const { records } = scope;
+const testGrowth = resolveGrowth(scope);
+export const testStructureCatalog = { ...resolveStructureCatalog(records), growth: testGrowth };
+export const testStampKits = resolveStampKits(records);
 
 export const testSurfaces = testStructureCatalog.surfaces;
 export const testSurfaceCatalog = {
@@ -127,7 +131,14 @@ export const compileWithStdLook = (
   unit: WorldSourceUnit,
   inputs: Omit<
     WorldCompileInputs,
-    'resolvePreset' | 'look' | 'ambient' | 'ambience' | 'cameraResolver' | 'water' | 'surfaces'
+    | 'resolvePreset'
+    | 'look'
+    | 'ambient'
+    | 'ambience'
+    | 'cameraResolver'
+    | 'water'
+    | 'surfaces'
+    | 'stampKits'
   > = {
     structures: new Map(),
     file: `${unit.id}.ashfox`,
@@ -136,6 +147,7 @@ export const compileWithStdLook = (
 ): WorldProduct =>
   compileWorld(unit, {
     ...inputs,
+    stampKits: testStampKits,
     surfaces: testSurfaces,
     models: inputs.models ?? testPropModels(),
     ...testWorldContext(unit, inputs.file),
@@ -158,3 +170,21 @@ export const expressionFields = (fields: string) =>
             : 'ratio';
     return key + ': ' + type + ' = ' + value + ';';
   });
+
+// Reproduce the SDK defaults from parsed standard records without a second content reader.
+export const sdkEnvironment = () => {
+  const { presets, weather } = testWorldAmbient('environment.ashfox');
+  const effects = Object.fromEntries(
+    Object.entries(presets).map(([id, { motion, weather, requiresRadius }]) => [
+      id,
+      { motion, weather, requiresRadius },
+    ]),
+  );
+  const profiles = Object.fromEntries(
+    Array.from(weather, ([id, { profile, impact, wetness, cloud }]) => [
+      id,
+      { ...profile, impact, wetness, cloud },
+    ]),
+  );
+  return { effects, profiles };
+};

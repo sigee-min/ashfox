@@ -3,6 +3,7 @@ import { mergeVirtualLibraryFiles } from '../../src/project/stdlib/imports';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import type { WorldStructureRef } from '../../src/compiler/world/contract';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
+import { createDirectoryWorkspaceCache } from '../../src/compiler/directory/cache';
 import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import { parseWorldSource } from '../../src/project/world';
@@ -109,12 +110,14 @@ export const withBasement = (podium: WorldStructureRef, depth: number): WorldStr
   };
 };
 
+const blockCache = createDirectoryWorkspaceCache();
 export const compileBlock = (name: string): ReturnType<typeof compileDirectoryStructure> =>
   compileDirectoryStructure(
     blockFiles,
     'structures/blocks/' + name + '.ashfox',
     evaluateStructureQuality,
     [],
+    blockCache,
   );
 
 export const readBlock = (logical: string) => {
@@ -123,7 +126,7 @@ export const readBlock = (logical: string) => {
   return blocks.get(logical.replace(/^assets\//, ''))?.source;
 };
 
-export const boulevardProbe = () => {
+export const boulevardProbe = (extent = 320) => {
   const file = 'worlds/avenue.ashfox';
   const unit = parseWorldSource(
     `ashfox 1
@@ -132,13 +135,13 @@ export const boulevardProbe = () => {
    .map((id) => `import "../structures/blocks/${id}.ashfox" as ${id};`)
    .join('\n')}
  import "../structures/trees/urban_street_tree.ashfox" as urban_street_tree;
- terrain { size = 704u; chunk_size = 32u; seed = 5010; hydrology { rivers = 0; lakes = false; } }
- region plain { landform = continent; at = (0, 0); radius = 340; elevation = 24; climate = temperate; blend = 20; }
+ terrain { size = ${2 * extent + 64}u; chunk_size = 32u; seed = 5010; hydrology { rivers = 0; lakes = false; } }
+ region plain { landform = continent; at = (0, 0); radius = ${extent + 20}; elevation = 24; climate = temperate; blend = 20; }
  preview boulevard_day_axis { camera = perspective; azimuth = 180; elevation = 22; zoom = 1; }
  preview sidewalk_eye { camera = perspective; azimuth = 45; elevation = 8; zoom = 2; }
  boulevard spine {
- from = (0, -320); to = (0, 320); lanes = 8; median = planted; sidewalk_width = 5.5;
- crossings = [120,320,520]; frontage_setback = 1.5;
+ from = (0, -${extent}); to = (0, ${extent}); lanes = 8; median = planted; sidewalk_width = 5.5;
+ crossings = [${extent === 320 ? '120,320,520' : extent}]; frontage_setback = 1.5;
  streetwall { podiums = [concourse, foyer]; variants = [storey.inset, storey.center, storey.outset]; crown = attic; floors = (20, 40); }
  }
  }`,

@@ -7,6 +7,12 @@ module index {
   import "std/core/water/presets" as water;
   import "std/core/ambience/presets" as ambience;
 
+  import "std/world/flora/plants" as flora;
+  import "std/world/tree/species" as trees;
+  import "std/world/natural/families" as natural;
+  import "std/world/kit/civil" as civil;
+  import "std/world/dressing/kits" as dressing;
+  import "std/world/dressing/fixtures" as fixtures;
   import "std/world/surface/terrain" as terrain_surfaces;
   import "std/world/surface/structure" as structure_surfaces;
 

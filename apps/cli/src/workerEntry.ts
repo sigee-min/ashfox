@@ -1,28 +1,13 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { failureMessage, type Snapshot } from '@ashfox/asset-build';
-import {
-  vfxExportWarnings,
-  waitForMeshoptEncoder,
-  type AshfoxSettingsOverride,
-} from '@ashfox/engine-core';
+import { waitForMeshoptEncoder } from '@ashfox/engine-core';
 import { buildDevView } from './dev/viewerState';
-import type { ObservationJob, ObservationCheckResult } from './observe/contract';
-import { inspect } from './observe/inspect';
+import type { ObservationJob } from './observe/contract';
+import { checkObservation } from './observe/worker';
 import { prepareObservation } from './observe/prepare';
 
 const postWorkerFailure = (error: unknown, defaultCode: string, defaultExit: number): void => {
   parentPort!.postMessage({ ok: false, ...failureMessage(error, defaultCode, defaultExit) });
-};
-
-const checkObservation = async (
-  snapshot: Snapshot,
-  settings: AshfoxSettingsOverride | undefined,
-  signal: AbortSignal,
-): Promise<ObservationCheckResult> => {
-  const asset = await prepareObservation(snapshot, { spriteAudit: true, settings }, signal);
-  const warnings = asset.product?.kind === 'vfx' ? vfxExportWarnings(asset.product) : [];
-  // The model product's compiler seal is local to this worker.
-  return { value: await inspect(asset), warnings };
 };
 
 const runObserveWorker = async (

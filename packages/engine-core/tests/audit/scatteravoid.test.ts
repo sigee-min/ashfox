@@ -1,3 +1,4 @@
+import { loadTestTreeCatalog } from '../support/trees';
 import assert from 'node:assert/strict';
 import { collectCivilAuditGates, createCivilPathQueries } from '../../src/audit/world/civilAudit';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
@@ -22,8 +23,7 @@ import {
 } from '../../src/project/world/contract';
 import { compileWithStdLook } from '../support/look';
 
-const generate = (product: WorldProduct, rule: WorldScatterSpec) => {
-  const { heightfield: hf } = product;
+const generate = ({ heightfield: hf, ...product }: WorldProduct, rule: WorldScatterSpec) => {
   return generateWorldScatter(
     { ...product.source, scatters: [rule] },
     product.settlements,
@@ -38,8 +38,10 @@ const generate = (product: WorldProduct, rule: WorldScatterSpec) => {
     product.landUse,
     product.caves,
     hf.cavePortalMask,
-    ['silver_birch'],
+    Object.keys(product.trees ?? {}),
+    product.growth,
     product.pois,
+    product.fixtures,
   );
 };
 
@@ -61,14 +63,16 @@ world scatter_audit {
   const count = hf.heights.length;
   const normals = new Float32Array(count * 3);
   for (let i = 0; i < count; i += 1) normals[i * 3 + 1] = 1;
+  const trees = loadTestTreeCatalog();
   const product: WorldProduct = {
     ...base,
+    trees: { silver_birch: trees.silver_birch!, english_oak: trees.english_oak! },
     source,
     heightfield: {
       ...hf,
       heights: new Float32Array(count).fill(10),
       normals,
-      biomes: new Uint8Array(count).fill(WORLD_BIOME_IDS.indexOf('temperate_forest')),
+      biomes: new Uint8Array(count).fill(WORLD_BIOME_IDS.indexOf('tundra')),
       riverMask: new Float32Array(count),
       waterLevel: new Float32Array(count).fill(-10),
       cavePortalMask: new Uint8Array(count),
@@ -304,8 +308,8 @@ const assertPaletteClearance = (f: Fixture): void => {
   assertParity(f, edge, { ...f.rule, asset: 'english_oak' }, 'forest crown intersects settlement');
   const { rule, probe: placed } = f;
   assert.equal(placed.asset, 'silver_birch');
-  const paletteRadius = scatterPropRadius(rule.asset);
-  assert.ok(paletteRadius > scatterPropRadius(placed.asset));
+  const paletteRadius = f.product.growth.species.english_oak!.maxSpreadM / 2;
+  assert.ok(paletteRadius > scatterPropRadius(f.product.growth, placed.asset));
   const limit = 2 + paletteRadius + 0.75;
   assertParity(f, withBuilding(f, limit - 0.01), rule, 'building clearance');
   assertParity(f, withBuilding(f, limit + 0.01), rule, null);
@@ -478,8 +482,7 @@ const assertFixedStreetTreeParity = (f: Fixture, populated: boolean): void => {
 };
 
 const fixtures = [fixture(3, 16), fixture(17, 32)];
-assertFixedStreetTreeParity(fixtures[0]!, false);
-assertFixedStreetTreeParity(fixtures[0]!, true);
+for (const populated of [false, true]) assertFixedStreetTreeParity(fixtures[0]!, populated);
 // Probes straddle a chunk boundary across two heightfield resolutions, including a grid-cell tie.
 assert.deepEqual(
   fixtures.map((f) => [f.x, f.z, f.idx]),

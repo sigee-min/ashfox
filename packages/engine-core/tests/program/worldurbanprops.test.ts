@@ -1,3 +1,4 @@
+import { testFixtures, testFixture } from '../support/fixtures';
 import { testStructureCatalog } from '../support/look';
 import { testTable } from '../support/atlas';
 import { modelFrame } from '../../src/compiler/world/modelFrame';
@@ -9,12 +10,7 @@ import {
   type PlacementBox,
 } from '../../src/compiler/world/footprint';
 import { distToPolyline2d } from '../../src/compiler/world/landUse';
-import {
-  isWorldPropAsset,
-  propSpecOf,
-  type WorldPropAsset,
-} from '../../src/compiler/world/village/propCatalog';
-import { STANDARD_FIXTURES } from '../../src/compiler/world/village/propCatalog';
+
 import { URBAN_ROAD_SURFACE_CODES, surfaceIndexOf } from '../../src/compiler/world/village/regime';
 import { createVillageWalk } from '../../src/compiler/world/village/walkGrid';
 import { worldGridIndex } from '../../src/compiler/world/walkability';
@@ -50,22 +46,22 @@ const MODERN_PHASE2_PROPS = [
   'ac_outdoor_unit',
   'alley_pipes',
   'alley_dumpster',
-] as const satisfies readonly WorldPropAsset[];
+] as const satisfies readonly string[];
 
-const EMISSIVE_PHASE2_PROPS: readonly WorldPropAsset[] = [
+const EMISSIVE_PHASE2_PROPS: readonly string[] = [
   'vending_machine',
   'neon_sign_vertical',
   'neon_sign_horizontal',
 ];
 
-const HANGING_PHASE2_PROPS: readonly WorldPropAsset[] = [
+const HANGING_PHASE2_PROPS: readonly string[] = [
   'utility_wire',
   'shop_awning',
   'neon_sign_vertical',
   'neon_sign_horizontal',
 ];
 
-const PROPS_WITH_GLOW_VOXELS: readonly WorldPropAsset[] = [
+const PROPS_WITH_GLOW_VOXELS: readonly string[] = [
   'traffic_signal',
   'bus_shelter',
   'vending_machine',
@@ -90,7 +86,7 @@ world urban_prop_kit_probe {
   terrain { size = 128u; chunk_size = 64u; sea_level = 0; seed = 11; hydrology { rivers = 0; lakes = false; } }
   region flat { landform = continent; at = (0, 0); radius = 120; elevation = 16; climate = temperate; blend = 8; }
   ${MODERN_PHASE2_PROPS.map((asset, i) => {
-    if (propSpecOf(asset).hangs) return '';
+    if (testFixture(asset).hangs) return '';
     const col = i % 4;
     const row = Math.floor(i / 4);
     const half = modelFrame(testPropModels().get(asset)!).geometry.footprint.map(
@@ -206,6 +202,7 @@ const assertSedanPaint = (models: ReturnType<typeof testPropModels>): void => {
   const taxiColor = [r, g, b];
   const placements: InstancedWorldProp[] = Array.from({ length: 128 }, (_, i) => ({
     asset: 'parked_sedan',
+    paints: testFixture('parked_sedan').paints,
     position: [(i % 16) * SEDAN_SPACING, 0, Math.floor(i / 16) * SEDAN_SPACING],
     rotationY: 0,
     scale: 1,
@@ -225,9 +222,9 @@ const run = async (): Promise<void> => {
   const propModels = testPropModels();
   assertSedanPaint(sedanModels());
   for (const asset of MODERN_PHASE2_PROPS) {
-    assert.ok(isWorldPropAsset(asset), `${asset} registered in STANDARD_FIXTURES`);
-    const spec = STANDARD_FIXTURES[asset];
-    const bundle = resolvePropBundle(asset, propModels);
+    assert.ok(Object.hasOwn(testFixtures, asset), `${asset} registered in testFixtures`);
+    const spec = testFixtures[asset]!;
+    const bundle = resolvePropBundle(asset, propModels, testFixtures[asset]?.mountHeightM?.[1]);
     assert.ok(bundle.solid.indices.length > 0, `${asset} compiles to non-empty mesh`);
     assert.equal(
       bundle.solid.positions.length,
@@ -247,15 +244,15 @@ const run = async (): Promise<void> => {
   }
 
   for (const asset of EMISSIVE_PHASE2_PROPS) {
-    const spec = propSpecOf(asset);
+    const spec = testFixture(asset);
     assert.equal(spec.emitsLight, true, `${asset} has emitsLight=true`);
-    const profile = resolveUrbanNightLightProfile(asset, spec.kind, [0, 0, 0], asset);
+    const profile = resolveUrbanNightLightProfile(testFixtures, asset, [0, 0, 0], asset);
     assert.ok(profile, `${asset} resolves an urban night light profile`);
     assert.match(profile.color, /^#[0-9a-f]{6}$/i, `${asset} has hex night light color`);
     assert.equal(profile.flicker, 0, `${asset} night light stays steady`);
   }
   for (const asset of HANGING_PHASE2_PROPS) {
-    assert.equal(propSpecOf(asset).hangs, true, `${asset} has hangs=true`);
+    assert.equal(testFixture(asset).hangs, true, `${asset} has hangs=true`);
   }
 
   // 2. Ground props compile into multi-chunk GLBs with 0 glTF errors and 0 warnings (K >= 2 chunks, 0/90/180/270 deg).
@@ -363,8 +360,8 @@ const run = async (): Promise<void> => {
     });
 
     for (const prop of village.props) {
-      if (!isWorldPropAsset(prop.asset)) continue;
-      const spec = propSpecOf(prop.asset);
+      if (!Object.hasOwn(testFixtures, prop.asset)) continue;
+      const spec = testFixture(prop.asset);
       if (spec.hangs || prop.id.startsWith('center_')) continue;
       const box: PlacementBox = {
         position: [prop.position[0], 0, prop.position[2]],
@@ -410,7 +407,7 @@ const run = async (): Promise<void> => {
     // Every emitted utility_wire span connects two actual accepted utility_pole positions in 3D.
     const poles = village.props.filter((p) => p.asset === 'utility_pole');
     const wires = village.props.filter((p) => p.asset === 'utility_wire');
-    const wireBaseHalf = propSpecOf('utility_wire').half[0];
+    const wireBaseHalf = testFixture('utility_wire').half[0];
     for (const wire of wires) {
       const halfSpan = wireBaseHalf * (wire.stretchX ?? 1);
       const halfRise = (wire.riseY ?? 0) * 0.5;

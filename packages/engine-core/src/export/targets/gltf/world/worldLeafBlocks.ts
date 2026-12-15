@@ -443,6 +443,11 @@ export const emitLeafBlockMesh = (
   };
 };
 
+export const foliageMotion = (swayAmplitude: number, swayFrequency: number) => ({
+  windSway: true,
+  swayAmplitude,
+  swayFrequency,
+});
 /** Canonical `world_leaf_block` alpha-cutout voxel leaf material bound to the packed terrain sheet (NEAREST). */
 export const buildTreeLeafBlockMaterial = (leafBaseTexIdx: number): GltfMaterial => ({
   name: 'world_leaf_block',
@@ -455,7 +460,7 @@ export const buildTreeLeafBlockMaterial = (leafBaseTexIdx: number): GltfMaterial
   alphaCutoff: FOLIAGE_CUTOFF,
   doubleSided: false,
   extras: {
-    ashfoxFlora: { windSway: true, swayAmplitude: 0.045, swayFrequency: 1.15 },
+    ashfoxFlora: foliageMotion(0.045, 1.15),
     ashfoxSss: { color: [0.58, 0.74, 0.24], power: 2.2 },
   },
 });

@@ -1,4 +1,5 @@
-import { STANDARD_FIXTURES } from './village/propCatalog';
+import { forestTier } from '../../../../library/sdk/language/world';
+import type { Growth } from './growth';
 import type { SourceSpan } from '../../project/source/contract';
 import {
   WORLD_BIOME_IDS,
@@ -10,8 +11,6 @@ import { failWorldImport, failWorldLayout } from '../../project/world/parseSpec'
 import {
   TREE_PALETTE_ASSET,
   TREE_SCALE_TIERS,
-  TREE_SPECIES_IDS,
-  TREE_SPECIES_META,
   classifyTreeAsset,
   type TreeSpeciesId,
 } from './treeCatalog';
@@ -66,15 +65,16 @@ type TreeUseResolution =
   | null;
 
 const importHint = (id: TreeSpeciesId): string =>
-  `add import "../structures/${TREE_SPECIES_META[id].structureRef}.ashfox" as ${id}`;
+  `add import "../structures/trees/${id}.ashfox" as ${id}`;
 
 const paletteSpecies = (
+  growth: Growth,
   biomes: readonly WorldScatterBiome[],
   available: readonly TreeSpeciesId[],
 ): readonly TreeSpeciesId[] => {
   const listed = biomes.includes('any') ? WORLD_BIOME_IDS : biomes;
   return available.filter((id) =>
-    listed.some((biome) => biome !== 'any' && (TREE_SPECIES_META[id].biomeWeights[biome] ?? 0) > 0),
+    listed.some((biome) => biome !== 'any' && (growth.species[id]!.biomeWeights[biome] ?? 0) > 0),
   );
 };
 
@@ -84,15 +84,16 @@ const paletteSpecies = (
  * `*_tree` id never resolves.
  */
 export const resolveTreeUse = (
+  growth: Growth,
   use: TreeAssetUse,
   available: readonly TreeSpeciesId[],
 ): TreeUseResolution => {
   const where = `${use.kind} ${use.name} asset ${use.asset}`;
-  const cls = classifyTreeAsset(use.asset);
+  const cls = classifyTreeAsset(growth, use.asset);
   if (cls.kind === 'none') return null;
   if (cls.kind === 'species') {
     const id = cls.speciesId;
-    if (available.includes(id)) return { species: [id] };
+    if (available.some((candidate) => candidate === id)) return { species: [id] };
     return {
       diagnostic: {
         expected: `${where} to resolve through an imported tree species (${importHint(id)})`,
@@ -101,14 +102,14 @@ export const resolveTreeUse = (
     };
   }
   if (cls.kind === 'palette') {
-    const species = use.kind === 'scatter' ? paletteSpecies(use.biomes, available) : [];
+    const species = use.kind === 'scatter' ? paletteSpecies(growth, use.biomes, available) : [];
     if (species.length > 0) return { species };
     return {
       diagnostic: {
         expected: `${where} to draw from imported tree species growing in ${use.biomes.join(', ')}`,
         actual:
           available.length > 0 ? `imported ${available.join(', ')}` : 'no tree species imported',
-        candidates: TREE_SPECIES_IDS,
+        candidates: Object.keys(growth.species),
       },
     };
   }
@@ -116,7 +117,7 @@ export const resolveTreeUse = (
     diagnostic: {
       expected: `${where} to name a catalog tree species or ${TREE_PALETTE_ASSET}`,
       actual: `unknown tree asset ${cls.id}`,
-      candidates: [...TREE_SPECIES_IDS, TREE_PALETTE_ASSET],
+      candidates: [...Object.keys(growth.species), TREE_PALETTE_ASSET],
     },
   };
 };
@@ -129,17 +130,18 @@ export const failTreeUse = (
 ): never => failWorldImport(file, span, expected, actual, candidates);
 
 const assertTreeUse = (
+  growth: Growth,
   use: TreeAssetUse,
   span: SourceSpan,
   available: readonly TreeSpeciesId[],
   file: string,
 ): void => {
-  const resolved = resolveTreeUse(use, available);
+  const resolved = resolveTreeUse(growth, use, available);
   if (!resolved) return;
   if ('diagnostic' in resolved) return failTreeUse(resolved.diagnostic, span, file);
   if (
     use.kind === 'scatter' &&
-    resolved.species.some((id) => TREE_SPECIES_META[id].tier === 'forest') &&
+    resolved.species.some((id) => growth.species[id]!.tier === forestTier) &&
     (!use.hasExplicitAvoid || !use.avoid.includes('settlements'))
   ) {
     failTreeUse(
@@ -153,9 +155,11 @@ const assertTreeUse = (
   }
 };
 
-/** The catalog species a world imports, in `TREE_SPECIES_IDS` order. */
-export const importedTreeSpecies = (trees: WorldTreeCatalog): readonly TreeSpeciesId[] =>
-  TREE_SPECIES_IDS.filter((id) => trees[id] !== undefined);
+/** The catalog species a world imports, in `Object.keys(growth.species)` order. */
+export const importedTreeSpecies = (
+  growth: Growth,
+  trees: WorldTreeCatalog,
+): readonly TreeSpeciesId[] => Object.keys(growth.species).filter((id) => trees[id] !== undefined);
 
 /**
  * Fails closed when an authored scatter or POI names a tree (species id, the
@@ -163,25 +167,28 @@ export const importedTreeSpecies = (trees: WorldTreeCatalog): readonly TreeSpeci
  * stamps: world tree stamping draws only `trees`, so such a rule would place nothing.
  */
 export const assertWorldTreeImports = (
+  growth: Growth,
   source: WorldSourceUnit,
   trees: WorldTreeCatalog,
   file: string,
 ): void => {
-  const available = importedTreeSpecies(trees);
+  const available = importedTreeSpecies(growth, trees);
   for (const s of source.scatters) {
-    assertTreeUse({ kind: 'scatter', ...s }, s.span, available, file);
+    assertTreeUse(growth, { kind: 'scatter', ...s }, s.span, available, file);
   }
   for (const p of source.pois) {
-    assertTreeUse({ kind: 'poi', ...p, biomes: [] }, p.span, available, file);
+    assertTreeUse(growth, { kind: 'poi', ...p, biomes: [] }, p.span, available, file);
   }
 };
+type TreeTerrain = StreetTreeTerrainView &
+  Pick<import('./contract').WorldProduct, 'fixtures' | 'growth'>;
 const streetTreePoiViolation = (
   poi: WorldSourceUnit['pois'][number],
   at: readonly [number, number],
   inSettlement: boolean,
   settlements: readonly WorldCompiledSettlement[],
   roads: readonly WorldCompiledRoad[],
-  terrain: StreetTreeTerrainView,
+  terrain: TreeTerrain,
   poiViolation: ReturnType<typeof indexPoiObstacles>,
   excludePoiId: number,
 ): string | null =>
@@ -192,6 +199,7 @@ const streetTreePoiViolation = (
     poiViolation,
     excludePoiId,
     fixtures: terrain.fixtures,
+    growth: terrain.growth,
     ...(inSettlement ? { terrain } : {}),
     ...(poi.hasExplicitY ? { groundY: poi.at[1] } : {}),
   });
@@ -202,7 +210,7 @@ const assertStreetTreePoiClearance = (
   excludePoiId: number,
   settlements: readonly WorldCompiledSettlement[],
   roads: readonly WorldCompiledRoad[],
-  terrain: StreetTreeTerrainView,
+  terrain: TreeTerrain,
   file: string,
 ): void => {
   const at = [poi.at[0], poi.at[2]] as const;
@@ -239,21 +247,26 @@ export const assertTreePoiClearance = (
   pois: readonly WorldCompiledPoi[],
   settlements: readonly WorldCompiledSettlement[],
   roads: readonly WorldCompiledRoad[],
-  terrain: StreetTreeTerrainView,
+  terrain: TreeTerrain,
   file: string,
 ): void => {
-  const fixtures = terrain.fixtures ?? STANDARD_FIXTURES;
+  const fixtures = terrain.fixtures;
   let poiViolation: ReturnType<typeof indexPoiObstacles> | undefined;
-  const generatedStreetTrees = fixedStreetTreeCentres(terrain, settlements, []);
+  const generatedStreetTrees = fixedStreetTreeCentres(terrain.growth, terrain, settlements, []);
   for (const [i, p] of source.pois.entries()) {
-    if (forestCrownIntersectsSettlement(p.asset, p.at[0], p.at[2], settlements)) {
+    if (forestCrownIntersectsSettlement(terrain.growth, p.asset, p.at[0], p.at[2], settlements)) {
       failWorldLayout(file, p.span, `poi ${p.name} forest tree crown outside settlements`, p.asset);
     }
-    if (isStreetTreeAsset(p.asset)) {
-      poiViolation ??= indexPoiObstacles(pois, fixtures);
+    if (isStreetTreeAsset(terrain.growth, p.asset)) {
+      poiViolation ??= indexPoiObstacles(pois, fixtures, terrain.growth);
       assertStreetTreePoiClearance(p, poiViolation, i, settlements, roads, terrain, file);
     } else {
-      const violation = firstStreetTreeObstacleViolation(generatedStreetTrees, pois[i]!, fixtures);
+      const violation = firstStreetTreeObstacleViolation(
+        generatedStreetTrees,
+        pois[i]!,
+        fixtures,
+        terrain.growth,
+      );
       if (violation) {
         failWorldLayout(
           file,

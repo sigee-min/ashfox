@@ -15,7 +15,13 @@ import {
 } from '../../src/compiler/world/village/paving';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld, VILLAGE_TREE_IMPORTS } from '../support/world';
-import { cloneEnv, makeEnv, makeFixtureVillage, paintRoadLine } from '../support/worldpaving';
+import {
+  compileStreetFixture,
+  cloneEnv,
+  makeEnv,
+  makeFixtureVillage,
+  paintRoadLine,
+} from '../support/worldpaving';
 
 const bytesOf = (view: ArrayBufferView): Uint8Array =>
   new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
@@ -474,4 +480,17 @@ measureOverlappingRepave(
   { extraHitX: -1 },
 );
 
-console.log('worldpavingparity: ok');
+// Round 5 of #1285. Every unfiltered (-2,+2) sample misses the nearly tangent avenue.
+const h = 2 ** -20;
+const width = 2 * (Math.sqrt(8) - h / 4);
+const counts = [32, 256, 2048].map((length) => {
+  const samples = Array.from({ length }, (_, i) => [i * h, i * h] as const);
+  const { points } = compileStreetFixture(samples, width);
+  assert.deepEqual(
+    points.map(([x, , z]) => [x, z]),
+    [samples[0], samples[length - 1]],
+  );
+  return measureOverlappingRepave(points, { width });
+});
+assert.ok(counts[0]! > 0 && Math.max(...counts) <= 2 * counts[0]!, counts.join(', '));
+console.log('worldpavingparity: ok', counts);

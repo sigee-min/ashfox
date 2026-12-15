@@ -1,4 +1,3 @@
-// @exclusive-cpu
 import assert from 'node:assert/strict';
 import {
   SINGLE_IMPORT,
@@ -25,9 +24,14 @@ import { renderWorldTopMapPng } from '../../src/export/targets/gltf/world/worldQ
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { DEFAULT_ASHFOX_SETTINGS, validateSettingsLayer } from '../../src/settings';
 import { findWorldPath } from '../support/navpath';
-import { testPropWorkspace } from '../support/propbundle';
+import { testModelWorkspace } from '../support/propbundle';
 import { testTreePackage } from '../support/trees';
-import { VILLAGE_TREE_IMPORTS, compileTestWorld, testWorldTrees } from '../support/world';
+import {
+  VILLAGE_TREE_IMPORTS,
+  compileTerrain,
+  compileTestWorld,
+  testWorldTrees,
+} from '../support/world';
 import { compileWithStdLook } from '../support/look';
 
 const sha256 = (bytes: Uint8Array): string =>
@@ -102,11 +106,13 @@ const failsCode = (code: string) => (err: unknown) =>
 }
 
 // 1. Closed DSL validation & settings defaults.
-assert.equal(DEFAULT_ASHFOX_SETTINGS.world.village.dressing, 'medium');
-assert.deepEqual(validateSettingsLayer({ world: { village: { dressing: 'high' } } }), {
-  world: { village: { dressing: 'high' } },
+assert.equal(DEFAULT_ASHFOX_SETTINGS.world.village.prop_density, 1);
+assert.deepEqual(validateSettingsLayer({ world: { village: { prop_density: 2 } } }), {
+  world: { village: { prop_density: 2 } },
 });
-assert.throws(() => validateSettingsLayer({ world: { village: { dressing: 'ultra' } } }));
+assert.throws(() => validateSettingsLayer({ world: { village: { dressing: 'high' } } }));
+for (const prop_density of [-0.1, 2.1, 'high'])
+  assert.throws(() => validateSettingsLayer({ world: { village: { prop_density } } }));
 
 for (const invalidFields of [
   'plan = spiral; buildings { tavern; }',
@@ -143,7 +149,7 @@ assert.throws(
 
 // 2. All 4 village plans compile, orient frontages, terrace independently, bake lanes, and pass audit.
 for (const [plan, center] of VILLAGE_PLANS) {
-  const src = villagePlanSource(plan, center);
+  const src = villagePlanSource(plan, center, 128);
   const unit = parseWorldSource(src, `${plan}.ashfox`);
   const prod = compileTestWorld(unit, VILLAGE_SIZES);
   const bundle = buildWorldGltfBundle(prod);
@@ -239,7 +245,7 @@ const compileSlope = (dressing: 'low' | 'high') =>
       Object.entries(VILLAGE_SIZES).map(([k, size]) => [k, { id: k, size: [...size] }]),
     ),
     file: 'slope.ashfox',
-    settings: { world: { village: { dressing } } },
+    settings: { world: { village: { prop_density: dressing === 'low' ? 0 : 2 } } },
   });
 const lowProd = compileSlope('low');
 const highProd = compileSlope('high');
@@ -278,7 +284,7 @@ assert.equal(
 assert.ok(renderWorldTopMapPng(highProd, 256).byteLength > 500);
 
 // 5. Village nav graph preserves curved lane bends around buildings so edges never cut across unwalkable ground.
-const flatProd = compileTestWorld(
+const flatProd = compileTerrain(
   parseWorldSource(
     `ashfox 1
 world flat_bend_probe {
@@ -287,7 +293,6 @@ world flat_bend_probe {
 }`,
     'flat_bend_probe.ashfox',
   ),
-  {},
 );
 const flatBase = highProd.settlements[0]!;
 const curveSettlement = {
@@ -358,7 +363,22 @@ for (const edge of curvedNav.edges) {
 assert.equal(findWorldPath(curvedNav, [0, 26], [0, 0]).found, true);
 // 6. Production directory/entry world compilers honor workspace config.settings and runtime settings override.
 const VILLAGE_TREES = testTreePackage();
-const fixtureProps = testPropWorkspace(['cow', 'sheep']);
+const fixtureProps = testModelWorkspace([
+  'cow',
+  'sheep',
+  'village_hearth',
+  'village_lantern',
+  'village_bench',
+  'notice_board',
+  'stone_planter',
+  'town_signpost',
+  'crop_greens',
+  'village_gate',
+  'village_fence',
+  'village_hay',
+  'village_trough',
+  'kerb_stone',
+]);
 const dirConfig = JSON.stringify({
   format: 'ashfox-workspace',
   version: 1,
@@ -382,7 +402,7 @@ const dirConfig = JSON.stringify({
   ignore: [],
   build: { directory: 'build' },
   exports: [],
-  settings: { world: { village: { dressing: 'low' } } },
+  settings: { world: { village: { prop_density: 0 } } },
 });
 const dirFiles = [
   {
@@ -409,7 +429,7 @@ assert.equal(dirLow.ok, true, JSON.stringify(dirLow.ok ? '' : dirLow.diagnostics
 const dirLowProd = dirLow.products.find((p) => p.kind === 'world')!;
 assert.equal(dirLowProd.world.settlements[0]!.village!.dressing, 'low');
 const dirHigh = compileDirectoryWorkspace(dirConfig, dirFiles, VILLAGE_TREES.libs, {
-  world: { village: { dressing: 'high' } },
+  world: { village: { prop_density: 2 } },
 });
 assert.equal(dirHigh.ok, true, JSON.stringify(dirHigh.ok ? '' : dirHigh.diagnostics));
 const dirHighProd = dirHigh.products.find((p) => p.kind === 'world')!;
@@ -419,7 +439,7 @@ assert.ok(
     dirLowProd.world.settlements[0]!.village!.props.length,
 );
 const prepHigh = prepareWorldWorkspaceEntry(dirConfig, dirFiles, VILLAGE_TREES.libs, {
-  world: { village: { dressing: 'high' } },
+  world: { village: { prop_density: 2 } },
 });
 assert.equal(prepHigh.ok, true, JSON.stringify(prepHigh.ok ? '' : prepHigh));
 assert.equal(prepHigh.world.settlements[0]!.village!.dressing, 'high');

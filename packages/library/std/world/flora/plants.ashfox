@@ -1,0 +1,155 @@
+ashfox 1
+module plants {
+  export design PlantCattailReedsLower : flora { tags = [cattail_reeds_lower]; form = cross; texture = cattail_reeds_lower; upper = cattail_reeds_upper; tint = false; wind = 1; }
+  export design PlantDoubleTallGrassLower : flora { tags = [double_tall_grass_lower]; form = cross; texture = double_tall_grass_lower; upper = double_tall_grass_upper; tint = true; wind = 1; }
+  export design PlantTallGrass : flora { tags = [tall_grass]; form = cross; texture = tall_grass; tint = true; wind = 1; }
+  export design PlantShortGrass : flora { tags = [short_grass]; form = cross; texture = short_grass; tint = true; wind = 1; }
+  export design PlantLargeFernLower : flora { tags = [large_fern_lower]; form = cross; texture = large_fern_lower; upper = large_fern_upper; tint = true; wind = 1; }
+  export design PlantFlowerbedClover : flora { tags = [flowerbed_clover]; form = pad; texture = flowerbed_clover; tint = true; wind = 0; }
+  export design PlantFlowerbedPetals : flora { tags = [flowerbed_petals]; form = pad; texture = flowerbed_petals; tint = false; wind = 0; }
+  export design PlantOxeyeDaisy : flora { tags = [oxeye_daisy]; form = cross; texture = oxeye_daisy; tint = false; wind = 1; }
+  export design PlantDandelion : flora { tags = [dandelion]; form = cross; texture = dandelion; tint = false; wind = 1; }
+  export design PlantCornflower : flora { tags = [cornflower]; form = cross; texture = cornflower; tint = false; wind = 1; }
+  export design PlantFern : flora { tags = [fern]; form = cross; texture = fern; tint = true; wind = 1; }
+  export design PlantRedMushroom : flora { tags = [red_mushroom]; form = cross; texture = red_mushroom; tint = false; wind = 0; }
+  export design PlantBrownMushroom : flora { tags = [brown_mushroom]; form = cross; texture = brown_mushroom; tint = false; wind = 0; }
+  export design PlantPoppy : flora { tags = [poppy]; form = cross; texture = poppy; tint = false; wind = 1; }
+  export design PlantAlpineSedge : flora { tags = [alpine_sedge]; form = cross; texture = alpine_sedge; tint = true; wind = 1; }
+  export design PlantAridScrub : flora { tags = [arid_scrub]; form = cross; texture = arid_scrub; tint = true; wind = 1; }
+  export design PlantAllium : flora { tags = [allium]; form = cross; texture = allium; tint = false; wind = 1; }
+  export design PlantLilacLower : flora { tags = [lilac_lower]; form = cross; texture = lilac_lower; upper = lilac_upper; tint = false; wind = 1; }
+  export design Patch20 : flora_patch {
+    habitats = [temperate_grass, temperate_forest]; density = 0.4; shade = true; meadow_gt = 0.3;
+    species = [{ plant = PlantFern; weight = 34; },
+      { plant = PlantLargeFernLower; weight = 18; },
+      { plant = PlantFlowerbedClover; weight = 14; },
+      { plant = PlantFlowerbedPetals; weight = 10; },
+      { plant = PlantRedMushroom; weight = 12; },
+      { plant = PlantBrownMushroom; weight = 12; }];
+  }
+  export design Patch21 : flora_patch {
+    habitats = [temperate_grass]; density = 0; meadow_lt = 0.28;
+    species = [];
+  }
+  export design Patch22 : flora_patch {
+    habitats = [temperate_grass]; density = 0.4; meadow_gt = 0.68;
+    species = [{ plant = PlantShortGrass; weight = 40; },
+      { plant = PlantTallGrass; weight = 32; },
+      { plant = PlantDoubleTallGrassLower; weight = 20; },
+      { plant = PlantLilacLower; weight = 8; }];
+  }
+  export design Patch23 : flora_patch {
+    habitats = [temperate_grass]; density = 0.38; meadow_gt = 0.4; flower_gt = 0.72;
+    species = [{ plant = PlantPoppy; weight = 42; },
+      { plant = PlantShortGrass; weight = 40; },
+      { plant = PlantTallGrass; weight = 12; },
+      { plant = PlantFlowerbedPetals; weight = 6; }];
+  }
+  export design Patch24 : flora_patch {
+    habitats = [temperate_grass]; density = 0.38; meadow_gt = 0.4; flower_gt = 0.58;
+    species = [{ plant = PlantDandelion; weight = 26; },
+      { plant = PlantOxeyeDaisy; weight = 24; },
+      { plant = PlantShortGrass; weight = 38; },
+      { plant = PlantFlowerbedClover; weight = 12; }];
+  }
+  export design Patch25 : flora_patch {
+    habitats = [temperate_grass]; density = 0.38; meadow_gt = 0.4; flower_lt = 0.24;
+    species = [{ plant = PlantCornflower; weight = 26; },
+      { plant = PlantAllium; weight = 22; },
+      { plant = PlantShortGrass; weight = 38; },
+      { plant = PlantTallGrass; weight = 14; }];
+  }
+  export design Patch26 : flora_patch {
+    habitats = [temperate_grass]; density = 0.36; meadow_gt = 0.4; flower_lt = 0.36;
+    species = [{ plant = PlantLilacLower; weight = 22; },
+      { plant = PlantFlowerbedPetals; weight = 28; },
+      { plant = PlantShortGrass; weight = 36; },
+      { plant = PlantTallGrass; weight = 14; }];
+  }
+  export design Patch27 : flora_patch {
+    habitats = [temperate_grass]; density = 0.3; meadow_lt = 0.38;
+    species = [{ plant = PlantShortGrass; weight = 48; },
+      { plant = PlantFlowerbedClover; weight = 36; },
+      { plant = PlantOxeyeDaisy; weight = 16; }];
+  }
+  export design Patch28 : flora_patch {
+    habitats = [temperate_forest]; density = 0; meadow_lt = 0.24;
+    species = [];
+  }
+  export design Patch29 : flora_patch {
+    habitats = [temperate_forest]; density = 0.3; meadow_lt = 0.34;
+    species = [{ plant = PlantShortGrass; weight = 48; },
+      { plant = PlantFlowerbedClover; weight = 36; },
+      { plant = PlantOxeyeDaisy; weight = 16; }];
+  }
+  export design Patch30 : flora_patch {
+    habitats = [shore]; density = 0.44;
+    species = [{ plant = PlantCattailReedsLower; weight = 44; },
+      { plant = PlantDoubleTallGrassLower; weight = 22; },
+      { plant = PlantTallGrass; weight = 16; },
+      { plant = PlantShortGrass; weight = 10; },
+      { plant = PlantLargeFernLower; weight = 8; }];
+  }
+  export design Patch31 : flora_patch {
+    habitats = [yard]; density = 0.28;
+    species = [{ plant = PlantShortGrass; weight = 36; },
+      { plant = PlantFlowerbedClover; weight = 26; },
+      { plant = PlantFlowerbedPetals; weight = 14; },
+      { plant = PlantOxeyeDaisy; weight = 12; },
+      { plant = PlantDandelion; weight = 12; }];
+  }
+  export design Patch32 : flora_patch {
+    habitats = [verge]; density = 0.62;
+    species = [{ plant = PlantShortGrass; weight = 42; },
+      { plant = PlantTallGrass; weight = 18; },
+      { plant = PlantFlowerbedClover; weight = 16; },
+      { plant = PlantDandelion; weight = 10; },
+      { plant = PlantOxeyeDaisy; weight = 8; },
+      { plant = PlantCornflower; weight = 6; }];
+  }
+  export design Patch33 : flora_patch {
+    habitats = [temperate_grass]; density = 0.34;
+    species = [{ plant = PlantShortGrass; weight = 64; },
+      { plant = PlantTallGrass; weight = 22; },
+      { plant = PlantDoubleTallGrassLower; weight = 8; },
+      { plant = PlantFlowerbedClover; weight = 4; },
+      { plant = PlantDandelion; weight = 2; }];
+  }
+  export design Patch34 : flora_patch {
+    habitats = [temperate_forest]; density = 0.36;
+    species = [{ plant = PlantFern; weight = 34; },
+      { plant = PlantLargeFernLower; weight = 16; },
+      { plant = PlantShortGrass; weight = 22; },
+      { plant = PlantFlowerbedClover; weight = 12; },
+      { plant = PlantRedMushroom; weight = 8; },
+      { plant = PlantBrownMushroom; weight = 8; }];
+  }
+  export design Patch35 : flora_patch {
+    habitats = [tropical_rainforest]; density = 0.42;
+    species = [{ plant = PlantFern; weight = 32; },
+      { plant = PlantLargeFernLower; weight = 26; },
+      { plant = PlantDoubleTallGrassLower; weight = 18; },
+      { plant = PlantShortGrass; weight = 12; },
+      { plant = PlantPoppy; weight = 8; },
+      { plant = PlantBrownMushroom; weight = 4; }];
+  }
+  export design Patch36 : flora_patch {
+    habitats = [tundra]; density = 0.28;
+    species = [{ plant = PlantAlpineSedge; weight = 56; },
+      { plant = PlantShortGrass; weight = 26; },
+      { plant = PlantCornflower; weight = 12; },
+      { plant = PlantBrownMushroom; weight = 6; }];
+  }
+  export design Patch37 : flora_patch {
+    habitats = [savanna]; density = 0.32;
+    species = [{ plant = PlantShortGrass; weight = 34; },
+      { plant = PlantTallGrass; weight = 30; },
+      { plant = PlantDoubleTallGrassLower; weight = 16; },
+      { plant = PlantAridScrub; weight = 20; }];
+  }
+  export design Patch38 : flora_patch {
+    habitats = [beach_sand, desert_sand]; density = 0.14;
+    species = [{ plant = PlantAridScrub; weight = 76; },
+      { plant = PlantAlpineSedge; weight = 24; }];
+  }
+}

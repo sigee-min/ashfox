@@ -1,5 +1,5 @@
+import type { Growth } from '../../../../compiler/world/growth';
 import type { WorldProduct, WorldScatterInstance } from '../../../../compiler/world/contract';
-import { isWorldPropAsset } from '../../../../compiler/world/village';
 import { resolveNaturalPropAsset } from '../../../../compiler/world/naturalCatalog';
 import { isTreeAsset } from '../../../../compiler/world/treeCatalog';
 import { planBlockStamp, treeChunkMarginM } from '../../../../compiler/world/worldTreePlan';
@@ -27,8 +27,8 @@ interface WorldScatterChunkIndex {
 const INDEX_CACHE = new WeakMap<WorldProduct, WorldScatterChunkIndex>();
 
 /** Returns true when `asset` is fused directly into `ChunkVoxelVolume` / `ChunkLeafVolume`. */
-export const isBlockStampedAsset = (asset: string): boolean =>
-  !isWorldPropAsset(asset) && (isTreeAsset(asset) || resolveNaturalPropAsset(asset) !== null);
+export const isBlockStampedAsset = (growth: Growth, asset: string): boolean =>
+  isTreeAsset(growth, asset) || resolveNaturalPropAsset(growth, asset) !== null;
 
 const pushMapList = <T>(map: Map<string, T[]>, key: string, item: T): void => {
   const list = map.get(key);

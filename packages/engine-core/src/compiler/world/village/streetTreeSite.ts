@@ -1,3 +1,4 @@
+import type { Growth } from '../growth';
 import { createLazyValue } from '../../../lazy';
 import type { WorldCompiledRoad, WorldCompiledSettlement } from '../contract';
 import {
@@ -20,7 +21,7 @@ import {
 } from '../siteGeometry';
 import { TREE_SCALE_TIERS } from '../treeCatalog';
 import { distToSegment2d, gridCellIndex, type VillageTerrainEnv, type Xz } from './contract';
-import { STANDARD_FIXTURES, type FixtureCatalog } from './propCatalog';
+import { type FixtureCatalog } from './propCatalog';
 import { URBAN_ROAD_SURFACE_CODES, surfaceIndexOf } from './regime';
 import {
   createStreetTreePointBins,
@@ -68,7 +69,6 @@ export const markStreetTreeGrateCell = (
 };
 
 export interface StreetTreeTerrainView {
-  readonly fixtures?: FixtureCatalog;
   readonly gridSize: number;
   readonly size: number;
   readonly chunkSize: number;
@@ -82,7 +82,8 @@ export interface StreetTreeTerrainView {
 }
 
 interface StreetTreeCheckEnv {
-  readonly fixtures?: FixtureCatalog;
+  readonly growth: Growth;
+  readonly fixtures: FixtureCatalog;
   readonly settlements: readonly WorldCompiledSettlement[];
   readonly roads: readonly WorldCompiledRoad[];
   readonly poiViolation?: ReturnType<typeof indexPoiObstacles>;
@@ -183,7 +184,12 @@ const indexLanes = (checks: Checks, v: Village) => {
   }
 };
 
-const indexSettlement = (checks: Checks, s: WorldCompiledSettlement, fixtures: FixtureCatalog) => {
+const indexSettlement = (
+  checks: Checks,
+  s: WorldCompiledSettlement,
+  fixtures: FixtureCatalog,
+  growth: Growth,
+) => {
   for (const b of s.placements)
     checks.add(placementBounds(b), ({ crown }) =>
       placementsOverlap(crown, b) ? 'building facade' : null,
@@ -193,7 +199,7 @@ const indexSettlement = (checks: Checks, s: WorldCompiledSettlement, fixtures: F
   indexLanes(checks, v);
   indexMasonry(checks, v);
   for (const prop of v.props) {
-    const shape = streetObstacleShape(prop, fixtures);
+    const shape = streetObstacleShape(prop, fixtures, growth);
     if (!shape) continue;
     const bounds =
       shape.kind === 'fixture'
@@ -207,20 +213,23 @@ const indexSettlement = (checks: Checks, s: WorldCompiledSettlement, fixtures: F
 
 const bySettlement = new WeakMap<
   readonly WorldCompiledSettlement[],
-  WeakMap<FixtureCatalog, Checks>
+  WeakMap<FixtureCatalog, { growth: Growth; checks: Checks }>
 >();
 
 // Insertion order encodes settlement, feature and prop rejection priority across all tiers.
 const settlementChecks = (
   settlements: readonly WorldCompiledSettlement[],
   fixtures: FixtureCatalog,
+  growth: Growth,
 ): Checks => {
-  const catalogs = bySettlement.get(settlements) ?? new WeakMap<FixtureCatalog, Checks>();
+  const catalogs =
+    bySettlement.get(settlements) ??
+    new WeakMap<FixtureCatalog, { growth: Growth; checks: Checks }>();
   const cached = catalogs.get(fixtures);
-  if (cached) return cached;
+  if (cached?.growth === growth) return cached.checks;
   const checks: Checks = new WorldBoundsIndex();
-  for (const settlement of settlements) indexSettlement(checks, settlement, fixtures);
-  catalogs.set(fixtures, checks);
+  for (const settlement of settlements) indexSettlement(checks, settlement, fixtures, growth);
+  catalogs.set(fixtures, { checks, growth });
   bySettlement.set(settlements, catalogs);
   return checks;
 };
@@ -251,7 +260,7 @@ const staticViolation = (site: Site, env: StreetTreeCheckEnv): string | null => 
     )
       return 'road carriageway';
   }
-  const checks = settlementChecks(env.settlements, env.fixtures ?? STANDARD_FIXTURES);
+  const checks = settlementChecks(env.settlements, env.fixtures, env.growth);
   for (const { value: check } of checks.query(bounds)) {
     const hit = check(site);
     if (hit) return hit;
@@ -279,13 +288,14 @@ export const streetTreeSiteViolation = (rawAt: Xz, env: StreetTreeCheckEnv): str
 
 /** Collects snapped XZ centres of every fixed street-tier tree (settlement dressing + POIs). */
 export const fixedStreetTreeCentres = (
+  growth: Growth,
   grid: ColumnGrid,
   settlements: readonly WorldCompiledSettlement[],
   pois: readonly StreetTreeObstacle[],
 ): readonly Xz[] => {
   const out: Xz[] = [];
   const add = ({ asset, position: [x, , z] }: StreetTreeObstacle) => {
-    if (isStreetTreeAsset(asset)) out.push(placementCenter(grid, [x, z], [1, 1], 0));
+    if (isStreetTreeAsset(growth, asset)) out.push(placementCenter(grid, [x, z], [1, 1], 0));
   };
   for (const s of settlements) {
     for (const p of s.village?.props ?? []) add(p);
@@ -312,16 +322,23 @@ export const createStreetScatterExclusion = (
   roads: readonly WorldCompiledRoad[],
   pois: readonly StreetTreeObstacle[],
   fixtures: FixtureCatalog,
+  growth: Growth,
   grid: ColumnGrid,
 ) => {
   const fixedTrees = createLazyValue(() => {
-    const index = createStreetTreePointBins(fixtures);
-    for (const at of fixedStreetTreeCentres(grid, settlements, pois)) index.add(at);
+    const index = createStreetTreePointBins(fixtures, growth);
+    for (const at of fixedStreetTreeCentres(growth, grid, settlements, pois)) index.add(at);
     return index;
   });
-  const site = { settlements, roads, poiViolation: indexPoiObstacles(pois, fixtures), fixtures };
+  const site = {
+    settlements,
+    roads,
+    poiViolation: indexPoiObstacles(pois, fixtures, growth),
+    fixtures,
+    growth,
+  };
   return (asset: string, wx: number, wz: number, maxScale: number) => {
-    if (isStreetTreeAsset(asset)) {
+    if (isStreetTreeAsset(growth, asset)) {
       return streetTreeScatterExclusion([wx, wz], site);
     }
     const candidate: StreetTreeObstacle = { asset, position: [wx, 0, wz], scale: maxScale };

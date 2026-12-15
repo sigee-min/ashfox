@@ -1,3 +1,4 @@
+import { registerTest } from '../support/pending';
 type TowerProxyMesh = NonNullable<ReturnType<typeof buildTowerProxyMesh>>;
 import assert from 'node:assert/strict';
 import type { WorldProduct } from '../../src/compiler/world/contract';
@@ -187,12 +188,4 @@ const run = async (): Promise<void> => {
   console.log('tower proxy tests ok');
 };
 
-const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
-  .__ashfoxEngineTestPromises;
-const pending = run();
-if (Array.isArray(bucket)) bucket.push(pending);
-else
-  pending.catch((error) => {
-    console.error(error);
-    process.exitCode = 1;
-  });
+registerTest(run());

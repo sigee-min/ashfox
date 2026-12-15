@@ -8,12 +8,7 @@ import { placementWorldDirection } from './footprint';
  */
 import { columnAddress, worldLod0ColumnGrid, type ColumnGrid } from './columnGrid';
 import type { WorldProduct } from './contract';
-import {
-  NATURAL_PROP_FAMILIES,
-  NATURAL_PROP_META,
-  resolveNaturalPropAsset,
-  type NaturalPropSpecies,
-} from './naturalCatalog';
+import { resolveNaturalPropAsset, type NaturalPropSpecies } from './naturalCatalog';
 import { worldBlockHash } from './worldBlockHash';
 import { type BlockStampPlan, planTreeStamp } from './treeStamp';
 
@@ -35,19 +30,20 @@ const toRotSteps = (rotationY: number): 0 | 1 | 2 | 3 =>
  * or its family is not imported.
  */
 const planNaturalStamp = (
-  product: Pick<WorldProduct, 'naturalProps' | 'source'>,
+  product: Pick<WorldProduct, 'growth' | 'naturalProps' | 'source'>,
   asset: string,
   bx: number,
   bz: number,
   rotationY: number,
 ): NaturalStampPlan | null => {
-  const hit = resolveNaturalPropAsset(asset);
+  const hit = resolveNaturalPropAsset(product.growth, asset);
   const variant = hit && product.naturalProps?.[hit.family]?.find((v) => v.design === hit.design);
   if (!hit || !variant) return null;
-  const salt = NATURAL_PROP_FAMILIES.indexOf(hit.family) * 7907 + 977;
-  const h = worldBlockHash(bx, 0, bz, product.source.terrain.seed + salt);
+  const family = product.growth.families[hit.family]!;
+
+  const h = worldBlockHash(bx, 0, bz, product.source.terrain.seed + family.salt);
   return {
-    species: NATURAL_PROP_META[hit.family].species,
+    species: family.species,
     variant,
     rotSteps: toRotSteps(rotationY),
     mirrorX: (h & 1) === 1,
@@ -88,7 +84,7 @@ export const treeChunkMarginM = (product: WorldProduct): number => {
   return margin;
 };
 
-export type StampCatalog = Pick<WorldProduct, 'source' | 'trees' | 'naturalProps'>;
+export type StampCatalog = Pick<WorldProduct, 'growth' | 'source' | 'trees' | 'naturalProps'>;
 
 /** The local origin denotes the centre of the anchor voxel, even on fractional world origins. */
 export const planBlockStamp = (

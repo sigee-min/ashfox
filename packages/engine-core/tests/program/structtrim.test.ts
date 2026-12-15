@@ -38,7 +38,7 @@ import type { GableTriangle } from '../../src/compiler/structure/trim/gableChain
 import { GableOpenings } from '../../src/compiler/structure/trim/gableOpenings';
 import { emitGableWindows } from '../../src/compiler/structure/trim/trimGable';
 import { indexTrimCandidates } from '../../src/compiler/structure/trim/trimCandidates';
-import { ALL_ARCHES, collectSlotTiles } from '../support/trimPalette';
+import { ALL_ARCHES, collectSlotTiles } from '../support/trimfixture';
 
 function wallFixture(base: Grid, height: number) {
   const grid: Grid = {

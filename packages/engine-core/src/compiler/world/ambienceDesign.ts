@@ -275,7 +275,7 @@ const parseAmbienceModule = (
   return Object.freeze({
     imports,
     presets: Object.freeze(presets),
-    propRules: attachments.propAttachments(rules(layout.props), modulePath),
+    propRules: attachments.propAttachments(scope.records, rules(layout.props), modulePath),
     ...structure,
     layout,
     areaKindRules: area,

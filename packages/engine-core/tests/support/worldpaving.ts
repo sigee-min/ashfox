@@ -1,3 +1,4 @@
+import { compileVillageLanes } from '../../src/compiler/world/village/lanes';
 import { testStructureCatalog } from './look';
 import type { SourceSpan } from '../../src/project/source/contract';
 import type {
@@ -10,9 +11,14 @@ import {
   type PlannedVillage,
   type StreetEdge,
   type StreetNode,
+  type Xz,
   type VillageTerrainEnv,
 } from '../../src/compiler/world/village/contract';
-import { ASPHALT_SURFACE, STONE_SURFACE } from '../../src/compiler/world/village/paving';
+import {
+  ASPHALT_SURFACE,
+  COBBLE_SURFACE,
+  STONE_SURFACE,
+} from '../../src/compiler/world/village/paving';
 
 const DUMMY_SPAN: SourceSpan = {
   start: { offset: 0, line: 1, column: 1 },
@@ -226,4 +232,23 @@ export const makeFixtureVillage = (
     },
   ];
   return { village, lanes, roads };
+};
+
+export const compileStreetFixture = (
+  points: readonly Xz[],
+  width: number,
+  env = makeEnv(33, 32),
+) => {
+  const { village } = makeFixtureVillage('medieval_town', 0, 0);
+  const edge = { ...village.streetGraph.edges[0]!, surface: COBBLE_SURFACE, width, points };
+  return compileVillageLanes(
+    {
+      ...village,
+      entries: [],
+      plazaCenter: [-200, -200],
+      streetGraph: { ...village.streetGraph, edges: [edge] },
+    },
+    env,
+    'street.ashfox',
+  ).lanes[0]!;
 };

@@ -1,3 +1,4 @@
+import { registerTest } from '../support/pending';
 import { stateKey } from '../../src/project/structure/block';
 import { testStructureCatalog } from '../support/look';
 import { fixture } from '../support/trimprobe';
@@ -32,6 +33,7 @@ import {
   ensureChunkColumnScratch,
   fillChunkColumnScratch,
 } from '../../src/export/targets/gltf/world/worldColumns';
+const storey = compileBlock('storey');
 const MODULES = ['foyer', 'storey', 'attic'] as const;
 const failsWith = (code: string) => (error: unknown) =>
   error instanceof WorldInputError &&
@@ -41,7 +43,7 @@ const IMPORTS = [
   ...MODULES.map((m) => `import "../structures/blocks/${m}.ashfox" as ${m};`),
   'import "../structures/trees/urban_street_tree.ashfox" as urban_street_tree;',
 ].join('\n  ');
-const world = (towerBody: string, size = 256): string =>
+const world = (towerBody: string, size = 128): string =>
   `ashfox 1
 world tower_probe {
   ${IMPORTS}
@@ -146,14 +148,14 @@ const testStackLights = () => {
 
 const testAuthoredModules = (): void => {
   for (const name of MODULES) {
-    const product = compileBlock(name).structure;
+    const product = (name === 'storey' ? storey : compileBlock(name)).structure;
     const failed = product.audit.hardGates.filter((g) => !g.passed).map((g) => g.id);
     assert.deepEqual(failed, [], `${name} hard gates`);
     assert.ok(product.audit.passed, `${name} audit score ${product.audit.score}`);
     const [x, , z] = product.grid.size;
     assert.deepEqual([x, z], [16, 16], `${name} shares the tower footprint`);
   }
-  const { variants } = compileBlock('storey');
+  const { variants } = storey;
   assert.deepEqual(Object.keys(variants), ['inset', 'center', 'outset']);
   const digests = Object.values(variants).map(({ grid: g }) => {
     assert.ok(g.voxels instanceof Int32Array);
@@ -248,7 +250,7 @@ const testDesignCatalog = (): void => {
     'worlds/tower_probe.ashfox',
     readAsset,
   );
-  const { structure, variants } = compileBlock('storey');
+  const { structure, variants } = storey;
   assert.deepEqual(structures.get('storey')?.grid, structure.grid);
   for (const [name, variant] of Object.entries(variants)) {
     assert.deepEqual(structures.get(`storey.${name}`)?.grid, variant.grid);
@@ -385,7 +387,7 @@ const testTowerChunkBudget = (): void => {
     const z = Math.floor(i / 4) * 40 - 40;
     return `tower bank_${i} { ${tower(i === 3 ? 40 : 20 + i, 'storey', '', `(${x}, 0, ${z})`)} }`;
   });
-  const src = world('')
+  const src = world('', 256)
     .replace('tower spire_one {  }', stacks.join('\n'))
     .replace('radius = 40;', 'radius = 94;')
     .replace('chunk_size = 64u;', 'chunk_size = 32u;');
@@ -444,7 +446,7 @@ const testTowerChunkBudget = (): void => {
 };
 
 const testUpperShaftWindowTone = (): void => {
-  const shaftGrid = compileBlock('storey').structure.grid;
+  const shaftGrid = storey.structure.grid;
   const base: WorldCompiledPlacement = {
     settlement: 'banking',
     structure: 'storey',
@@ -488,12 +490,4 @@ const run = async (): Promise<void> => {
   console.log('tower stack tests ok');
 };
 
-const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
-  .__ashfoxEngineTestPromises;
-const pending = run();
-if (Array.isArray(bucket)) bucket.push(pending);
-else
-  pending.catch((error) => {
-    console.error(error);
-    process.exitCode = 1;
-  });
+registerTest(run());

@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { enableCompileCache } = require('node:module');
-const { transformSync } = require('esbuild');
+const { transform, transformSync } = require('esbuild');
 const { SDK_TEXT_EXTENSIONS, loadEmbeddedLibraryBundle } = require('../shared/sdkLibrary');
 
 const REGISTERED_FLAG = Symbol.for('ashfox.tsRegister.installed');
@@ -17,19 +17,48 @@ const WRITABLE_COPY_SEARCH =
 const WRITABLE_COPY_REPLACE =
   '__defProp(to, key, { get: () => from[key], set: (v) => { from[key] = v; }, enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable, configurable: true });';
 
+const options = (filename) => ({
+  loader: filename.endsWith('.tsx') ? 'tsx' : 'ts',
+  format: 'cjs',
+  target: 'node24',
+  platform: 'node',
+  sourcemap: 'inline',
+  sourcefile: filename,
+  jsx: 'automatic',
+});
+
+// Transform each engine module once for the pool. Workers still evaluate their
+// own CommonJS modules and expose the same writable exports for mocks.
+const engine = path.resolve(__dirname, '../../packages/engine-core/src');
+const prepareEngineModules = async () => {
+  const root = process.env.ASHFOX_FIXTURE_CACHE_DIR;
+  if (!root) return;
+  const dir = fs.mkdtempSync(path.join(root, 'modules-'));
+  const files = fs
+    .readdirSync(engine, { recursive: true })
+    .filter((f) => f.endsWith('.ts') && !f.endsWith('.d.ts'));
+  for (let i = 0; i < files.length; i += 32) {
+    await Promise.all(
+      files.slice(i, i + 32).map(async (rel) => {
+        const filename = path.join(engine, rel);
+        const result = await transform(fs.readFileSync(filename, 'utf8'), options(filename));
+        const dest = path.join(dir, rel);
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        fs.writeFileSync(dest, result.code);
+      }),
+    );
+  }
+  process.env.ASHFOX_ENGINE_MODULES = dir;
+};
+
 const transformTypeScript = (filename) => {
   if (filename.endsWith('.d.ts')) return '';
-  const source = fs.readFileSync(filename, 'utf8');
-  const result = transformSync(source, {
-    loader: filename.endsWith('.tsx') ? 'tsx' : 'ts',
-    format: 'cjs',
-    target: 'node24',
-    platform: 'node',
-    sourcemap: 'inline',
-    sourcefile: filename,
-    jsx: 'automatic',
-  });
-  return result.code
+  const dir = process.env.ASHFOX_ENGINE_MODULES;
+  const code =
+    dir && filename.startsWith(engine + path.sep) && filename.endsWith('.ts')
+      ? fs.readFileSync(path.join(dir, path.relative(engine, filename)), 'utf8')
+      : transformSync(fs.readFileSync(filename, 'utf8'), options(filename)).code;
+  return code
     .replace(WRITABLE_EXPORT_SEARCH, WRITABLE_EXPORT_REPLACE)
     .replace(WRITABLE_COPY_SEARCH, WRITABLE_COPY_REPLACE);
 };
@@ -63,4 +92,4 @@ const register = () => {
 
 register();
 
-module.exports = Object.freeze({ register });
+module.exports = Object.freeze({ register, prepareEngineModules });

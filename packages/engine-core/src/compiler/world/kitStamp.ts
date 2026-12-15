@@ -1,4 +1,4 @@
-import { WORLD_FORT_KITS } from '../../project/world/contract';
+import type { StampKits } from './stampKits';
 import { buildLotColliders } from './village/lotColliders';
 import { columnCoordinate, worldLod0ColumnGrid } from './columnGrid';
 import {
@@ -66,10 +66,10 @@ function* nearby(step: number, radius: number) {
 }
 
 /** Claim gates before their flanking towers. Publish only accepted centres to navigation and collision. */
-export const fortKit = (part: FortPart, kit: KitLookup) =>
+export const fortKit = (part: FortPart, kit: KitLookup, slots: StampKits['fort']) =>
   'facingDeg' in part
-    ? { ref: kit(WORLD_FORT_KITS.gate), facingDeg: snapCardinalDeg(part.facingDeg) }
-    : { ref: kit(WORLD_FORT_KITS.tower), facingDeg: 0 as const };
+    ? { ref: kit(slots.gate!.ref), facingDeg: snapCardinalDeg(part.facingDeg) }
+    : { ref: kit(slots.tower!.ref), facingDeg: 0 as const };
 export function* kitColumns(grid: PlacementTerrain, stamp: WorldKitStamp) {
   const { step } = worldLod0ColumnGrid(grid);
   const coord = (i: number) => columnCoordinate(grid, i, step);
@@ -90,12 +90,13 @@ const fitFort = (
   grid: PlacementTerrain,
   kit: KitLookup,
   resolver: PlacementResolver,
+  slots: StampKits['fort'],
 ) => {
   const stamps: WorldKitStamp[] = [];
   const { step } = worldLod0ColumnGrid(grid);
   const fit = <T extends FortPart>(part: T) => {
     const gate = 'facingDeg' in part;
-    const { ref, facingDeg } = fortKit(part, kit);
+    const { ref, facingDeg } = fortKit(part, kit, slots);
     const alias = part.id;
     let reason: string | null = null;
     for (const [dx, dz] of nearby(step, Math.max(...ref.size))) {
@@ -145,11 +146,12 @@ export const attachFortKits = (
   kit: KitLookup,
   grid: PlacementTerrain,
   resolver: PlacementResolver,
+  slots: StampKits['fort'],
 ): readonly WorldCompiledSettlement[] =>
   settlements.map((s) => {
     const fort = s.village?.fortification;
     if (!s.village || !fort) return s;
-    const fortification = fitFort(s.name, fort, grid, kit, resolver);
+    const fortification = fitFort(s.name, fort, grid, kit, resolver, slots);
     const colliders = buildLotColliders(s.village.retainingWalls ?? [], fortification);
     return { ...s, village: { ...s.village, fortification, colliders } };
   });

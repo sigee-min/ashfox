@@ -10,16 +10,13 @@ import { compileGltfPrimitive } from '../mesh/primitive';
 import { sourceTable } from './surfaceRegistry';
 
 import { columnGridIndex, isWetColumn, type ChunkColumnScratch } from './worldColumns';
+import { foliageMotion } from './worldLeafBlocks';
 import { emitFloraPlant, type FloraEmitTarget, type FloraMeshBuffer } from './worldFloraCard';
 import {
-  SHORELINE_PROFILE,
-  STREET_VERGE_PROFILE,
-  VILLAGE_YARD_PROFILE,
   allowedFloraLandUse,
   collectChunkTreeCenters,
   isUnderCanopyShade,
   patchFbm2d,
-  selectEcologicalDrift,
 } from './worldFloraData';
 import { chunkFloraFeatures, insideAnyBox, type ExclusionBox } from './worldFloraIndex';
 import { sampleAoColumn } from './worldTerrainAo';
@@ -121,6 +118,7 @@ const nearAnyExclusion = (
   insideAnyBox(wx, wz + 0.8 * stepM, exclusions);
 
 const resolveColumnProfile = (
+  habitats: WorldProduct['flora']['habitats'],
   biome: WorldBiomeId,
   wx: number,
   wz: number,
@@ -134,18 +132,15 @@ const resolveColumnProfile = (
   const patchClump = patchFbm2d(wx - 23, wz + 41, 6, seed + 5507);
   const patchFlower = patchFbm2d(wx + 37, wz - 19, 13, seed + 3313);
   const isYard = lu === 'village_yard';
-  const profile = isYard
-    ? nearStreet
-      ? STREET_VERGE_PROFILE
-      : VILLAGE_YARD_PROFILE
-    : nearWater
-      ? SHORELINE_PROFILE
-      : selectEcologicalDrift(
-          biome,
-          patchMeadow,
-          patchFlower,
-          isUnderCanopyShade(wx, wz, treeCenters),
-        );
+  const habitat = isYard ? (nearStreet ? 'verge' : 'yard') : nearWater ? 'shore' : biome;
+  const profile = habitats[habitat]?.find(
+    (r) =>
+      patchMeadow > (r.meadow_gt ?? -1) &&
+      patchMeadow < (r.meadow_lt ?? 2) &&
+      patchFlower > (r.flower_gt ?? -1) &&
+      patchFlower < (r.flower_lt ?? 2) &&
+      (!r.shade || isUnderCanopyShade(wx, wz, treeCenters)),
+  );
   return { profile, patchMeadow, patchClump, isYard };
 };
 
@@ -214,6 +209,7 @@ const emitColumnFlora = (ctx: ChunkFloraCtx, lx: number, lz: number): void => {
   if (steep) return;
   const biome = WORLD_BIOME_IDS[scratch.biomes[cellIdx]!]!;
   const { profile, patchMeadow, patchClump, isYard } = resolveColumnProfile(
+    ctx.product.flora.habitats,
     biome,
     wx,
     wz,
@@ -223,7 +219,7 @@ const emitColumnFlora = (ctx: ChunkFloraCtx, lx: number, lz: number): void => {
     edgeClamp,
     ctx.treeCenters,
   );
-  if (!profile) return;
+  if (!profile?.density) return;
   const [sr, sg, sb] = sourceTable(ctx.product).albedo[scratch.slots[cellIdx]!]!;
   emitFloraPlant(ctx.dst, {
     wx,
@@ -303,7 +299,7 @@ export const buildFloraMaterial = (floraBaseTexIdx: number): GltfMaterial => ({
   alphaCutoff: FOLIAGE_CUTOFF,
   doubleSided: true,
   extras: {
-    ashfoxFlora: { windSway: true, swayAmplitude: 0.09, swayFrequency: 1.45 },
+    ashfoxFlora: foliageMotion(0.09, 1.45),
   },
 });
 

@@ -1,3 +1,4 @@
+import { readRecordModule } from '../stdlib/records';
 import { INDEX_PATH, modelDefaults, structureDefaults } from '../stdlib/defaults';
 import { implicitStdModules, sourceEdges, isStdLibraryLogicalPath } from '../stdlib/resolve';
 import { parseSoundUnit } from '@ashfox/audio-core';
@@ -22,6 +23,13 @@ export interface NativeSourceMetadata {
   readonly surfaceImports?: readonly string[];
   readonly structureImports?: readonly string[];
   readonly cameraImports?: readonly string[];
+  readonly growthQueries?: ReturnType<typeof parseWorldSource>['growthQueries'];
+  readonly growthRecords?: readonly {
+    kind: 'trees' | 'natural';
+    id: string;
+    tags: readonly string[];
+  }[];
+  readonly fixtureIds?: readonly string[];
   readonly variantIds?: readonly string[];
 }
 
@@ -107,11 +115,14 @@ const inspectFixedKind = (
   if (kind === 'vfx') return freezeMeta('vfx', vfx(input));
   if (kind === 'world') {
     const world = read(input, parseWorldSource, input.cache?.worldUnits);
-    return freezeMeta('world', {
+    const meta = freezeMeta('world', {
       id: world.id,
       imports: worldSourceImports(world),
       outputs: world.outputs,
     });
+    return world.growthQueries
+      ? Object.freeze({ ...meta, growthQueries: world.growthQueries })
+      : meta;
   }
   return null;
 };
@@ -154,9 +165,29 @@ export const inspectLayoutSource = (
   throw parseFailureError(file, model.diagnostics);
 };
 
+const inspectWorldRecords = (meta: NativeSourceMetadata, file: string, source: string) => {
+  const fixtureIds: string[] = [];
+  const growthRecords: Array<NonNullable<NativeSourceMetadata['growthRecords']>[number]> = [];
+  for (const [id, d] of readRecordModule(file, source).typedDesigns) {
+    if (d.schema === 'world_fixture') fixtureIds.push(d.value.asset, ...(d.value.paints ?? []));
+    if (d.schema === 'tree_species' || d.schema === 'natural_family')
+      growthRecords.push({
+        kind: d.schema === 'tree_species' ? 'trees' : 'natural',
+        id,
+        tags: d.value.tags,
+      });
+  }
+  return Object.freeze({
+    ...meta,
+    ...(fixtureIds.length && { fixtureIds }),
+    ...(growthRecords.length && { growthRecords }),
+  });
+};
 /** Project discovery also follows implicit standard-library dependencies. */
 export const inspectNativeSource = (source: string, file: string): NativeSourceMetadata => {
   const meta = inspectLayoutSource(source, file);
+  if (meta.kind === 'module' && /\b(?:world_fixture|tree_species|natural_family)\b/.test(source))
+    return inspectWorldRecords(meta, file, source);
   if (file === INDEX_PATH)
     return Object.freeze({
       ...meta,

@@ -2,7 +2,7 @@ import type { WorldProduct } from '../../src/compiler/world/contract';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from './world';
 
-// Shared by the tower proxy units (towerproxy, towerproxy2).
+// Shared by the tower proxy units (towerproxy, towerbudget).
 
 export const STUB_SIZES = {
   foyer: [16, 9, 16],
@@ -16,23 +16,23 @@ const MODULES = Object.keys(STUB_SIZES);
 export const WALL =
   'streetwall { podiums = [concourse, foyer]; variants = [storey]; crown = attic; floors = (20, 40); }';
 
-export const towerProxyWorld = (streetwall: string): string =>
+export const towerProxyWorld = (streetwall: string, extent = 320): string =>
   `ashfox 1
 world proxy_probe {
   ${streetwall ? MODULES.map((m) => `import "../structures/blocks/${m}.ashfox" as ${m};`).join('\n  ') : ''}
-  terrain { size = 704u; chunk_size = 32u; seed = 9; hydrology { rivers = 0; lakes = false; } }
-  region core { landform = continent; at = (0, 0); radius = 340; elevation = 24; climate = temperate; blend = 20; }
+  terrain { size = ${extent * 2 + 64}u; chunk_size = 32u; seed = 9; hydrology { rivers = 0; lakes = false; } }
+  region core { landform = continent; at = (0, 0); radius = ${extent + 20}; elevation = 24; climate = temperate; blend = 20; }
   boulevard avenue {
-    from = (0, -320); to = (0, 320); lanes = 8; crossings = [320]; frontage_setback = 1.5;
+    from = (0, -${extent}); to = (0, ${extent}); lanes = 8; crossings = [${extent}]; frontage_setback = 1.5;
     ${streetwall}
   }
 }`;
 
-export const compileBareTowerProxyWorld = (): WorldProduct =>
-  compileTestWorld(parseWorldSource(towerProxyWorld(''), 'w.ashfox'));
+export const compileBareTowerProxyWorld = (extent = 320): WorldProduct =>
+  compileTestWorld(parseWorldSource(towerProxyWorld('', extent), 'w.ashfox'));
 
-export const compileTowerProxyWorld = (): WorldProduct =>
-  compileTestWorld(parseWorldSource(towerProxyWorld(WALL), 'w.ashfox'), STUB_SIZES);
+export const compileTowerProxyWorld = (extent = 320): WorldProduct =>
+  compileTestWorld(parseWorldSource(towerProxyWorld(WALL, extent), 'w.ashfox'), STUB_SIZES);
 
 export const glbJson = (glb: Uint8Array) => {
   const view = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);

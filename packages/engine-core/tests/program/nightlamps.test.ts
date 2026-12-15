@@ -1,10 +1,10 @@
+import { testFixtures } from '../support/fixtures';
 import { testTable } from '../support/atlas';
 import assert from 'node:assert/strict';
 import type { GltfMaterial, GltfMesh, GltfNode } from '../../src/export/targets/gltf/contract';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import { resolveUrbanNightLightProfile } from '../../src/compiler/world/fixtureLights';
 
-import { STANDARD_FIXTURES } from '../../src/compiler/world/village/propCatalog';
 import type { PropGeometry } from '../../src/export/targets/gltf/world/worldModelProp';
 
 import { resolvePropBundle } from '../../src/export/targets/gltf/world/propBundle';
@@ -38,7 +38,7 @@ const close = (a: number, b: number, eps: number, msg: string) =>
 
 /** Light anchor of a fixture placed at the origin facing +Z (facingDeg 0). */
 const anchorOf = (asset: string): readonly [number, number, number] => {
-  const p = resolveUrbanNightLightProfile(asset, '', [0, 0, 0], 'probe');
+  const p = resolveUrbanNightLightProfile(testFixtures, asset, [0, 0, 0], 'probe');
   assert.ok(p, `${asset} has a light profile`);
   return [0, p.yOffset, p.reachM];
 };
@@ -52,22 +52,24 @@ const testLampFixtures = (): void => {
   close(streetBox.max[1]!, 5.16, 0.25, 'modern_streetlight stands ~5.16 m');
   assert.ok(streetBox.max[1]! > 4, 'streetlight tops the traffic signal (4.0 m)');
 
-  const lp = resolveUrbanNightLightProfile('village_lantern', 'lantern', [0, 0, 0], 'a')!;
+  const lp = resolveUrbanNightLightProfile(testFixtures, 'village_lantern', [0, 0, 0], 'a')!;
   assert.deepEqual(
     [lp.yOffset, lp.radius, lp.intensity, lp.shadow, lp.fixture],
     [3.1, 15, 52, true, 'street_lamp'],
   );
-  const sp = resolveUrbanNightLightProfile('modern_streetlight', 'lantern', [0, 0, 0], 'b')!;
+  const sp = resolveUrbanNightLightProfile(testFixtures, 'modern_streetlight', [0, 0, 0], 'b')!;
   assert.deepEqual(
     [sp.yOffset, sp.radius, sp.intensity, sp.shadow, sp.fixture],
     [4.8, 14, 44, true, 'street_lamp'],
   );
-  const door = resolveUrbanNightLightProfile('wall_lantern', 'lantern', [0, 0, 0], 'c')!;
+  const door = resolveUrbanNightLightProfile(testFixtures, 'wall_lantern', [0, 0, 0], 'c')!;
   assert.equal(door.fixture, 'door_lantern', 'door lanterns rank below street lamps');
 
   // Each light sits at its lamp head, never floating above the fixture.
   for (const asset of ['village_lantern', 'wall_lantern'] as const) {
-    const glow = boundsOf(resolvePropBundle(asset, propModels).emissive);
+    const glow = boundsOf(
+      resolvePropBundle(asset, propModels, testFixtures[asset]?.mountHeightM?.[1]).emissive,
+    );
     const at = anchorOf(asset);
     for (let k = 0; k < 3; k += 1) {
       assert.ok(
@@ -91,10 +93,14 @@ const testLampFixtures = (): void => {
 
 const testGlowSplit = (): void => {
   for (const asset of ['village_lantern', 'modern_streetlight', 'wall_lantern'] as const) {
-    const { solid, emissive } = resolvePropBundle(asset, propModels);
+    const { solid, emissive } = resolvePropBundle(
+      asset,
+      propModels,
+      testFixtures[asset]?.mountHeightM?.[1],
+    );
     assert.ok((emissive?.indices.length ?? 0) > 0, `${asset} has emissive faces`);
     assert.ok(solid.indices.length > 0, `${asset} keeps opaque faces`);
-    const [hx, hz] = STANDARD_FIXTURES[asset].half;
+    const [hx, hz] = testFixtures[asset]!.half;
     const box = boundsOf(solid, emissive);
     assert.ok(Math.max(-box.min[0]!, box.max[0]!) <= hx + 0.12, `${asset} inside its width`);
     assert.ok(Math.max(-box.min[2]!, box.max[2]!) <= hz + 0.12, `${asset} inside its depth`);

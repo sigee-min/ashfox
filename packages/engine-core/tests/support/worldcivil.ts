@@ -3,7 +3,7 @@ import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from './world';
 
-// Shared by the civil world units (worldcivil, worldcivil2).
+// Shared by the civil world units (worldcivil, metrogrid).
 const HOUSE_ROLES = { thatch_cottage: 'dwelling', timber_house: 'row_house' } as const;
 
 export const compileAndAudit = (src: string, name: string) => {

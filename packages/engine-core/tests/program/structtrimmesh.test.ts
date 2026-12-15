@@ -1,9 +1,233 @@
-import { testSurfaceCatalog } from '../support/look';
-import { assertRoofParity, assertSparseRoof } from '../support/rooftrim';
+import { registerTest } from '../support/pending';
+import { testStructureCatalog } from '../support/look';
+import { cell } from '../support/blocks';
 import assert from 'node:assert/strict';
+import { publishReadonly } from '../../src/readonlyBuffer';
+import { indexTrimCandidates } from '../../src/compiler/structure/trim/trimCandidates';
+import { createHash } from 'node:crypto';
+import type { MeshCtx } from '../../src/compiler/structure/mesh/batch';
+import { cacheBlockState } from '../../src/compiler/structure/mesh/faceTexture';
+import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
+import {
+  emitChimneyCaps,
+  emitRoofEavesAndBargeboards,
+  type TrimCtx,
+} from '../../src/compiler/structure/trim/trimEaves';
+import { emitGableWindows } from '../../src/compiler/structure/trim/trimGable';
+import type { StructureGrid, StructureOpeningMeta } from '../../src/compiler/structure/contract';
+import { emitWindowAndDoorTrims } from '../../src/compiler/structure/trim/trimOpenings';
+import {
+  resolveTrimProfile,
+  type TrimProfile,
+} from '../../src/compiler/structure/trim/trimProfile';
+import { testSurfaceCatalog } from '../support/look';
 import { buildStructureBakedMesh } from '../../src/index';
-import { assertOpeningTrim } from '../support/openingtrim';
 import { compileOne, makeBuildingSource, validateGlb } from '../support/trimfixture';
+
+const roofSample = (grid: MeshCtx['grid']) => {
+  const hash = createHash('sha256');
+  const record = (...args: unknown[]) => {
+    hash.update(JSON.stringify(args));
+    return 1;
+  };
+  const t: TrimCtx = {
+    ctx: {
+      grid,
+      descriptors: grid.states.map(describeBlockState),
+      parsedStates: grid.states.map(cacheBlockState),
+      maxY: grid.size[1],
+    },
+    profile: resolveTrimProfile(testStructureCatalog.trim, 'rustic'),
+    emitBox: record,
+    emitStrut: record,
+  };
+  const { slopes, stairs, bricks } = indexTrimCandidates(t.ctx);
+  let probes = 0;
+  const voxels = new Proxy(grid.voxels, {
+    get(target, key) {
+      probes++;
+      return Reflect.get(target, key);
+    },
+  });
+  const observed = { ...t, ctx: { ...t.ctx, grid: { ...grid, voxels } } };
+  const gables = emitGableWindows(observed, slopes);
+  const faceReads = probes;
+  probes = 0;
+  const counts = [
+    gables,
+    emitRoofEavesAndBargeboards(observed, stairs),
+    emitChimneyCaps(observed, bricks),
+  ];
+  const candidates = [
+    [...slopes.values()].reduce((n, s) => n + s.size, 0),
+    [...stairs.values()].reduce((n, s) => n + s.cells.length, 0),
+    bricks.length,
+  ];
+  return { candidates, counts, probes, faceReads, digest: hash.digest('hex') };
+};
+
+const sparseRoof = (base: MeshCtx['grid'], n: number) => {
+  const states = [
+    'minecraft:air',
+    'minecraft:bricks',
+    'minecraft:oak_stairs[facing=east,half=bottom]',
+    'minecraft:oak_stairs[facing=north,half=top]',
+    'minecraft:stone',
+  ];
+  const cells = new Int32Array(n * n * 8);
+  const set = (x: number, y: number, z: number, id: number) => {
+    cells[(y * n + z) * n + x] = id;
+  };
+  for (let y = 1; y <= 4; y++) set(0, y, 0, 1);
+  set(4, 2, 1, 2);
+  set(4, 2, 2, 2);
+  set(4, 2, 4, 2);
+  set(3, 1, 4, 4);
+  set(5, 2, 2, 3);
+  return roofSample({
+    ...base,
+    size: [n, 8, n],
+    rooms: [],
+    states: states.map(cell),
+    voxels: publishReadonly(cells),
+    customTags: Array<null>(cells.length).fill(null),
+  });
+};
+
+// SHA-256 of the ordered box and strut arguments from the original volume scans.
+function assertRoofParity(grid: MeshCtx['grid'], axis: 'x' | 'z') {
+  const { counts, candidates, digest } = roofSample(grid);
+  const alongX = axis === 'x';
+  assert.deepEqual(counts, alongX ? [144, 14, 0] : [168, 12, 0]);
+  assert.deepEqual(candidates, alongX ? [52, 110, 0] : [52, 108, 0]);
+  assert.equal(
+    digest,
+    alongX
+      ? 'a8a8417da0b495a363820c0c767cc6fe4ae3254e9ba2b5c957aaf869ffec5f4b'
+      : '14c696f3b53680ef5755738fe13534cb35cacade7be335e594aea00d9302f18a',
+  );
+}
+
+function assertSparseRoof(grid: MeshCtx['grid']) {
+  const small = sparseRoof(grid, 8);
+  assert.deepEqual(small.candidates, [16, 3, 2]);
+  assert.deepEqual(small.counts, [0, 6, 3]);
+  assert.equal(small.digest, '92564b0aa5cbb292e8b879f4ea81c0324665c0d9c0fe73d1f81a2f7477883f7b');
+  const { faceReads, ...large } = sparseRoof(grid, 64);
+  const { faceReads: smallReads, ...reference } = small;
+  assert.ok(faceReads <= smallReads);
+  assert.deepEqual(large, reference);
+  const voxels = publishReadonly(new Int32Array(32 ** 3).fill(1));
+  for (const states of [
+    ['minecraft:air', 'minecraft:stone'],
+    ['minecraft:air', 'minecraft:stone', 'minecraft:bricks', 'minecraft:oak_stairs'],
+  ]) {
+    const flat = roofSample({
+      ...grid,
+      size: [32, 32, 32],
+      rooms: [],
+      states: states.map(cell),
+      voxels,
+      customTags: Array<null>(voxels.length).fill(null),
+    });
+    assert.deepEqual(flat.candidates, [0, 0, 0]);
+    assert.deepEqual(flat.counts, [0, 0, 0]);
+    assert.equal(flat.probes, 0);
+    assert.equal(flat.faceReads, 0);
+  }
+}
+
+const collect = (
+  grid: StructureGrid,
+  op: StructureOpeningMeta,
+  profile: TrimProfile,
+  maxY = grid.size[1],
+) => {
+  const boxes: { tile: string; start: number; end: number; height: number }[] = [];
+  const axis = op.wall === 'north' ? 0 : 2;
+  const count = emitWindowAndDoorTrims({
+    ctx: {
+      grid: { ...grid, openings: [op], interiors: [] },
+      descriptors: grid.states.map(describeBlockState),
+      parsedStates: grid.states.map(cacheBlockState),
+      maxY,
+    },
+    profile,
+    emitStrut: () => assert.fail('unexpected strut'),
+    emitBox(pos, _sample, spec, tile) {
+      const base = pos[axis] * 16;
+      boxes.push({
+        tile,
+        start: base + spec.from[axis],
+        end: base + spec.to[axis],
+        height: spec.to[1] - spec.from[1],
+      });
+      return 1;
+    },
+  });
+  assert.equal(count, boxes.length);
+  return boxes;
+};
+
+const assertRouting = (
+  grid: StructureGrid,
+  op: StructureOpeningMeta,
+  profile: TrimProfile,
+  shutters: boolean,
+) => {
+  const { jambTile, archTile, headerStyle } = profile.slots.opening;
+  const door = collect(grid, { ...op, kind: 'door' }, profile);
+  const arch = collect(grid, { ...op, kind: 'arch' }, profile);
+  const arcade = collect(grid, { ...op, kind: 'arcade' }, profile);
+  const bay = collect(grid, { ...op, kind: 'bay_window' }, profile);
+  const window = collect(grid, op, profile);
+  assert.equal(door.length, headerStyle === 'keystone_arch' ? 6 : 5);
+  assert.equal(arch.length, door.length + 8);
+  assert.deepEqual(arcade, arch);
+  const jambs = door.slice(0, 2);
+  assert.deepEqual(
+    jambs.map((box) => box.tile),
+    [jambTile, jambTile],
+  );
+  assert.deepEqual(
+    arch.slice(0, 2),
+    jambs.map((box) => ({ ...box, tile: archTile })),
+  );
+  assert.deepEqual(arch.slice(10), door.slice(2));
+  assert.deepEqual(bay.slice(0, arch.length), [...jambs, ...arch.slice(2)]);
+  assert.ok(bay.length > arch.length);
+  assert.deepEqual(window.slice(0, bay.length), bay);
+  assert.deepEqual(
+    window.slice(bay.length).map((box) => box.height),
+    shutters ? [31, 1.5, 1.5, 31, 1.5, 1.5] : [],
+  );
+};
+
+const assertOpeningTrim = (grid: StructureGrid, width: number): void => {
+  const profile = resolveTrimProfile(testStructureCatalog.trim, 'gothic');
+  for (const wall of ['north', 'east'] as const) {
+    const op = grid.openings.find((o) => o.wall === wall && o.kind === 'window');
+    assert.ok(op);
+    const axis = wall === 'north' ? 0 : 2;
+    assert.equal(op.to[axis] - op.from[axis] + 1, width);
+    const midpoint = (op.from[axis] + op.to[axis] + 1) * 8;
+    const keys = collect(grid, op, profile).filter((box) => box.height === 6.8);
+    assert.deepEqual(keys, [
+      {
+        tile: profile.slots.opening.keystoneTile,
+        start: midpoint - 2,
+        end: midpoint + 2,
+        height: 6.8,
+      },
+    ]);
+    const clipped = collect(grid, op, profile, op.to[1] + 1);
+    assert.ok(!clipped.some((box) => box.height === 6.8));
+    if (width === 2) {
+      assertRouting(grid, op, resolveTrimProfile(testStructureCatalog.trim, 'medieval'), true);
+      assertRouting(grid, op, profile, false);
+    }
+  }
+};
 
 const roofSource = makeBuildingSource(
   'azimuth_lodge',
@@ -238,10 +462,4 @@ const main = async (): Promise<void> => {
   console.log('ashfox trim mesh tests ok');
 };
 
-const pending = main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
-const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
-  .__ashfoxEngineTestPromises;
-if (Array.isArray(bucket)) bucket.push(pending);
+registerTest(main());

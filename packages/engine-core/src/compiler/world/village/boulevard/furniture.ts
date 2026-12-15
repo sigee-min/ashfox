@@ -11,7 +11,8 @@ import type {
   BoulevardTreePit,
 } from './contract';
 import { worldPoint, type AxisFrame } from './frame';
-import type { PlacementResolver, PlacementGeometry } from '../../placement';
+import type { PlacementResolver } from '../../placement';
+import type { PlacementGeometry } from '../../placementShape';
 
 interface OccupiedSpan {
   readonly side: BoulevardSide;

@@ -40,46 +40,61 @@ import {
 import { collectCaveSubterraneanLights } from './subExtras';
 import { placementRoofY, stackedPlacements } from './village/towerStack';
 import { compileWorldLife, type RoofedBuilding } from './village/life';
-import { isWorldPropAsset, propSpecOf } from './village/propCatalog';
+import { fixtureSpecOf, type FixtureCatalog } from './village/propCatalog';
 import { collectWorldAmbience } from './village/ambient';
 import type { BoulevardSection } from './village/boulevard/contract';
 import type { ShoreMasks } from './village/shorePaths';
 import type { VillageWalkContext } from './village/walkGrid';
 
-const appendSettlementLights = (s: WorldCompiledSettlement, lights: WorldNightLight[]): void => {
+const appendSettlementLights = (
+  fixtures: FixtureCatalog,
+  s: WorldCompiledSettlement,
+  lights: WorldNightLight[],
+): void => {
   for (const prop of s.village?.props ?? []) {
     if (!prop.emitsLight) continue;
     const id = `light_${s.name}_${prop.id}`;
-    const urban = resolveUrbanNightLightProfile(prop.asset, prop.kind, prop.position, prop.id);
+    const urban = resolveUrbanNightLightProfile(fixtures, prop.asset, prop.position, prop.id);
     lights.push(urban ? buildUrbanNightLight(id, prop, urban) : buildPropGlowLight(id, prop));
   }
 };
 
-const POI_LIGHT_ASSETS: ReadonlySet<string> = new Set([
-  'lantern',
-  'brazier',
-  'siege_brazier',
-  'torch',
-  'fireplace',
-  'watch_beacon',
-  'modern_streetlight',
-  'modern_bollard',
-  'neon_sign_vertical',
-  'neon_sign_horizontal',
-  'vending_machine',
-]);
+const accentFixture = worldLightFixtures.require('accent').id;
+const appendModelLights = (
+  lights: WorldNightLight[],
+  fixtures: FixtureCatalog,
+  prop: WorldCompiledPoi | WorldScatterInstance,
+  key: string,
+) => {
+  const { position, scale } = prop;
+  const facingDeg = 'rotationY' in prop ? (prop.rotationY * 180) / Math.PI : prop.facingDeg;
+  for (const {
+    id,
+    position: [x, y, z],
+    color,
+  } of fixtureSpecOf(fixtures, prop.asset)?.lights ?? []) {
+    lights.push({
+      id: 'light_' + key + '_' + id,
+      sourceKind: 'poi',
+      fixture: accentFixture,
+      position: placementWorldPoint({ position, facingDeg }, [x * scale, y * scale, z * scale]),
+      color,
+      radius: 10,
+      intensity: 1.1,
+    });
+  }
+};
 
 const appendLandmarkAndPoiLights = (
+  fixtures: FixtureCatalog,
   pois: readonly WorldCompiledPoi[],
   landmarks: readonly WorldCompiledLandmark[],
   lights: WorldNightLight[],
 ): void => {
   for (const poi of pois) {
-    const emitsLight = isWorldPropAsset(poi.asset)
-      ? propSpecOf(poi.asset).emitsLight
-      : POI_LIGHT_ASSETS.has(poi.asset);
-    if (!emitsLight) continue;
-    const urban = resolveUrbanNightLightProfile(poi.asset, poi.asset, poi.position, poi.name);
+    appendModelLights(lights, fixtures, poi, 'poi_' + poi.name);
+    if (!fixtureSpecOf(fixtures, poi.asset)?.emitsLight) continue;
+    const urban = resolveUrbanNightLightProfile(fixtures, poi.asset, poi.position, poi.name);
     if (urban) {
       lights.push(buildUrbanNightLight(`light_poi_${poi.name}`, poi, urban));
       continue;
@@ -87,7 +102,7 @@ const appendLandmarkAndPoiLights = (
     lights.push({
       id: `light_poi_${poi.name}`,
       sourceKind: 'poi',
-      fixture: worldLightFixtures.require('accent').id,
+      fixture: accentFixture,
       position: [poi.position[0], poi.position[1] + 2.2 * poi.scale, poi.position[2]],
       color: '#ffd28a',
       radius: 10,
@@ -109,13 +124,16 @@ const appendLandmarkAndPoiLights = (
 };
 
 const collectDeclaredNightLights = (
+  fixtures: FixtureCatalog,
+  scatters: readonly WorldScatterInstance[],
   settlements: readonly WorldCompiledSettlement[],
   pois: readonly WorldCompiledPoi[],
   landmarks: readonly WorldCompiledLandmark[],
 ): readonly WorldNightLight[] => {
   const lights: WorldNightLight[] = [];
-  for (const s of settlements) appendSettlementLights(s, lights);
-  appendLandmarkAndPoiLights(pois, landmarks, lights);
+  for (const s of settlements) appendSettlementLights(fixtures, s, lights);
+  appendLandmarkAndPoiLights(fixtures, pois, landmarks, lights);
+  scatters.forEach((p, index) => appendModelLights(lights, fixtures, p, 'scatter_' + index));
   return lights;
 };
 
@@ -270,7 +288,7 @@ export const compileLivingWorldState = (
     defaultStage: look.anchorStage,
     timeStages: deriveTimeStages(look, policy.urbanStageLighting),
     weatherPresets,
-    nightLights: collectDeclaredNightLights(settlements, pois, landmarks),
+    nightLights: collectDeclaredNightLights(walk.fixtures, scatters, settlements, pois, landmarks),
     ...(interiorLights.length ? { interiorLights } : {}),
     ...(subterraneanLights.length > 0 ? { subterraneanLights } : {}),
     ...(isModernUrban ? { atmosphereProfile: 'modern_urban' as const, maxPointLights: 24 } : {}),

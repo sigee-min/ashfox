@@ -1,4 +1,5 @@
 import { testStructureCatalog } from '../support/look';
+import { testGrowth, testKits } from '../support/fixtures';
 import { planVillageLayout } from '../../src/compiler/world/village/plan';
 import { LocalSites } from '../../src/compiler/world/village/localSites';
 import {
@@ -14,7 +15,7 @@ import {
   placeRequestedBuildings,
 } from '../../src/compiler/world/village/planRequests';
 import { createStreetProbe } from '../../src/compiler/world/village/plazaGrade';
-import { planFarmPlots } from '../../src/compiler/world/village/farmland';
+import { planFarmPlots } from '../../src/compiler/world/dressing/farmland';
 import { placementWorldPoint, placementsOverlap } from '../../src/compiler/world/footprint';
 import {
   clampPadYToStreetAndNeighbors,
@@ -74,6 +75,8 @@ const flatContext = (radius: number, x: number) => {
   const count = gridSize ** 2;
   const heights = new Float32Array(count).fill(20);
   const env: VillageTerrainEnv = {
+    growth: testGrowth,
+    kits: testKits,
     chunkSize: 32,
     size,
     gridSize,
@@ -426,7 +429,14 @@ for (const count of [32, 64]) {
   const { ctx, source } = flatContext(26, 0);
   const catalog = testWorldStructures(source, { hut: [4, 5, 2] }, { hut: 'dwelling' });
   const plan = (unit: typeof source) =>
-    planVillageLayout(unit, ctx.spec, ctx.env, catalog, 'low', file, new PriorPlacements());
+    planVillageLayout(
+      unit,
+      ctx.spec,
+      { ...ctx.env, propDensity: 0 },
+      catalog,
+      file,
+      new PriorPlacements(),
+    );
   const expected = plan(source);
   assert.equal(expected.entries.length, 6);
   const remote = { ...ctx.spec, name: 'distant', at: [200, 200] as const, buildings: [] };

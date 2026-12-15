@@ -1,3 +1,4 @@
+import { testKits } from '../support/fixtures';
 import { testStructureCatalog } from '../support/look';
 import { PriorPlacements } from '../../src/compiler/world/village/siteCheck';
 import assert from 'node:assert/strict';
@@ -101,9 +102,8 @@ world grade_probe {
   const planned = planVillageLayout(
     source,
     source.settlements[0]!,
-    env,
+    { ...env, kits: testKits, propDensity: 0 },
     structures,
-    'low',
     'grade_probe.ashfox',
     new PriorPlacements(),
   );

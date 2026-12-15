@@ -11,6 +11,7 @@ export interface PlacementPart {
 }
 
 export interface PlacementGeometry {
+  readonly clearance?: number;
   readonly footprint: readonly [number, number];
   readonly pivot: Point;
   readonly height: number;
@@ -82,6 +83,7 @@ export const scaleGeometry = (g: PlacementGeometry, s: number): PlacementGeometr
   ];
   return {
     footprint: footprint(g.footprint),
+    ...(g.clearance ? { clearance: g.clearance * s } : {}),
     pivot: point(g.pivot),
     height: g.height * s,
     ...(g.parts

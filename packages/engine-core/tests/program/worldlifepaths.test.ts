@@ -1,4 +1,5 @@
 import { testStructureCatalog } from '../support/look';
+import { testFixtures } from '../support/fixtures';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 
@@ -6,10 +7,7 @@ import type { WorldProduct } from '../../src/compiler/world';
 import type { WorldCompiledSettlement, WorldVillageProp } from '../../src/compiler/world/contract';
 import { planAnimals } from '../../src/compiler/world/village/fauna';
 import type { WorldLifeLoop } from '../../src/compiler/world/village/lifeTypes';
-import {
-  STANDARD_FIXTURES,
-  type FixtureCatalog,
-} from '../../src/compiler/world/village/propCatalog';
+import { type FixtureCatalog } from '../../src/compiler/world/village/propCatalog';
 import { planResidents } from '../../src/compiler/world/village/residents';
 import {
   largestYardPatch,
@@ -220,7 +218,7 @@ const isolatedDoors = (s: WorldCompiledSettlement, size: number) => {
   const residents = planResidents(
     { ...s, placements, regime: 'modern_urban', village: { ...s.village!, props: [] } },
     () => walk,
-    STANDARD_FIXTURES,
+    testFixtures,
   );
   assert.deepEqual(
     residents.map((r) => r.home),
@@ -259,7 +257,7 @@ const remoteMarket = (world: WorldProduct, s: WorldCompiledSettlement, size: num
 
 const residentFixture = (s: WorldCompiledSettlement) => {
   const fixtures: FixtureCatalog = {
-    ...STANDARD_FIXTURES,
+    ...testFixtures,
     spring: {
       kind: 'spring',
       half: [2, 1],

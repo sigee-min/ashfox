@@ -1,3 +1,4 @@
+import { registerTest } from '../support/pending';
 import { STD_LOOK_LIBRARY } from '../support/look';
 import {
   collectStructureDependencies,
@@ -372,7 +373,8 @@ const verifyEvalCacheIsolation = (): void => {
   const cachedArchive = archive(gridCache);
   prepare(kilnPath)(gridCache);
   assert.equal(cachedArchive.prefabUses, uncachedArchive.prefabUses);
-  assert.equal(canonicalJsonString(cachedArchive.grid), canonicalJsonString(uncachedArchive.grid));
+  const originalGrid = canonicalJsonString(cachedArchive.grid);
+  assert.equal(originalGrid, canonicalJsonString(uncachedArchive.grid));
   assert.ok(gridCache.has(archivePath));
   assert.ok(gridCache.has(kilnPath));
   const frozenArchive = gridCache.get(archivePath)!;
@@ -383,7 +385,6 @@ const verifyEvalCacheIsolation = (): void => {
   const cachedArchiveDirect = archive(gridCache);
   assert.equal(cachedArchiveDirect, cachedArchive);
   assert.equal(cachedArchiveDirect.grid.voxels, cachedArchive.grid.voxels);
-  const originalGrid = canonicalJsonString(cachedArchive.grid);
   const changedGrid = ownedCopy(cachedArchive.grid.voxels);
   changedGrid.fill(0);
   assert.equal(canonicalJsonString(archive(gridCache).grid), originalGrid);
@@ -486,10 +487,4 @@ const main = async (): Promise<void> => {
   console.log('ashfox perfcache tests ok');
 };
 
-const pending = main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
-const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
-  .__ashfoxEngineTestPromises;
-if (Array.isArray(bucket)) bucket.push(pending);
+registerTest(main());

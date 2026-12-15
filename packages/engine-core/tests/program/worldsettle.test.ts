@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { validateEntryImports } from '../../src/project/world/validate';
 import { livestockEntries, livestockImports } from '../support/livestock';
 import { compileDirectoryWorkspace } from '../../src';
 import { isPointInPlacement } from '../../src/compiler/world/footprint';
@@ -36,6 +37,7 @@ ${trees}
 ${body}
 }`;
 
+const bodyLine = world('').split('\n').length - 1;
 const HALL = { hall: [12, 6, 4] as const };
 
 // Imports are structure sources consumed by `buildings`; footprints are never authored.
@@ -51,7 +53,11 @@ assert.throws(
   'a building naming no import fails',
 );
 assert.throws(
-  () => parseWorldSource(world('settlement s { at = (0, 0); radius = 10; }'), 'w.ashfox'),
+  () => {
+    const unit = parseWorldSource(world('settlement s { at = (0, 0); radius = 10; }'), 'w.ashfox');
+    // Only resolved records identify stamp imports. The unreferenced hall must still fail.
+    validateEntryImports(unit.entryImports, unit, 'w.ashfox', new Set());
+  },
   failsWith('world.import', 'line:3:3'),
   'an import no building consumes fails',
 );
@@ -104,7 +110,7 @@ assert.throws(
       ),
       HALL,
     ),
-  failsWith('world.layout', 'line:15:7'),
+  failsWith('world.layout', `line:${bodyLine + 4}:7`),
 );
 
 // Roads end at the settlement pad edge and never cross a structure footprint.
@@ -138,7 +144,7 @@ for (const p of road.points) {
 // Every authored coordinate is bounds-checked with its own span.
 assert.throws(
   () => parseWorldSource(world('poi lost { asset = crate; at = (300, 0); }', ''), 'w.ashfox'),
-  failsWith('world.bounds', 'line:11:1'),
+  failsWith('world.bounds', `line:${bodyLine}:1`),
 );
 assert.throws(
   () =>

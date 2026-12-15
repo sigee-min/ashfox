@@ -1,3 +1,4 @@
+import { registerTest } from '../support/pending';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -451,12 +452,4 @@ const runSdkStreamingCheck = async (): Promise<void> => {
   }
 };
 
-const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
-  .__ashfoxEngineTestPromises;
-const pending = runSdkStreamingCheck();
-if (Array.isArray(bucket)) bucket.push(pending);
-else
-  pending.catch((err) => {
-    console.error(err);
-    process.exitCode = 1;
-  });
+registerTest(runSdkStreamingCheck());

@@ -1,3 +1,5 @@
+import { streetZone } from '../../../../../library/sdk/language/world';
+import { emptyGrowth, type Growth } from '../growth';
 import type { WorldCompiledLane, WorldCompiledRoad, WorldVillageProp } from '../contract';
 import {
   distSegmentToPlacementBox,
@@ -10,13 +12,8 @@ import { PROP_GAP_M, growPlacementBox, pathHalfClearance } from '../siteGeometry
 import { indexPlacementBounds } from '../placementIndex';
 import { WorldSpatialBins, type WorldXzBounds } from '../spatialBins';
 import type { GameplayAnchor, PlannedVillage, VillageTerrainEnv, Xz } from './contract';
-import { TREE_SPECIES_META, type StreetOrCourtyardSpeciesId } from '../treeCatalog';
-import {
-  STANDARD_FIXTURES,
-  fixtureSpecOf,
-  type FixtureCatalog,
-  type propSpecOf,
-} from './propCatalog';
+import { type StreetOrCourtyardSpeciesId } from '../treeCatalog';
+import { fixtureSpecOf, type FixtureCatalog } from './propCatalog';
 import {
   crownsOverlap,
   streetObstacleShape,
@@ -161,7 +158,7 @@ interface PlacedBlocker {
   readonly blocksCrown: boolean;
   readonly prop: WorldVillageProp;
   readonly box: PlacementBox;
-  readonly spec: ReturnType<typeof propSpecOf>;
+  readonly spec: FixtureCatalog[string];
 }
 
 const blockerOf = (prop: WorldVillageProp, fixtures: FixtureCatalog): PlacedBlocker | null => {
@@ -172,8 +169,12 @@ const blockerOf = (prop: WorldVillageProp, fixtures: FixtureCatalog): PlacedBloc
 const wallBounds = (wall: { readonly start: Xz; readonly end: Xz; readonly thickness: number }) =>
   expandBounds(segmentBounds(wall.start, wall.end), wall.thickness * 0.5);
 
-const generatedTree = (prop: WorldVillageProp, fixtures: FixtureCatalog): TreeObstacle => {
-  const tree = streetObstacleShape(prop, fixtures);
+const generatedTree = (
+  prop: WorldVillageProp,
+  fixtures: FixtureCatalog,
+  growth: Growth,
+): TreeObstacle => {
+  const tree = streetObstacleShape(prop, fixtures, growth);
   if (!tree || tree.kind === 'fixture') throw new Error(`Unknown village tree ${prop.asset}`);
   return tree;
 };
@@ -207,7 +208,8 @@ export const createDressingClearance = (
   queryRoads: RouteQuery,
   keepClear: readonly PlacementBox[],
   anchors: readonly GameplayAnchor[] = [],
-  fixtures: FixtureCatalog = STANDARD_FIXTURES,
+  fixtures: FixtureCatalog = {},
+  growth: Growth = emptyGrowth,
 ) => {
   const routes = new RouteIndex();
   for (const lane of lanes) indexRoute(routes, lane, lane.targetAlias !== undefined);
@@ -226,7 +228,7 @@ export const createDressingClearance = (
     const blocker = blockerOf(prop, fixtures);
     if (blocker) blockers.add(placementBounds(blocker.box), blocker);
     if (prop.kind === 'tree') {
-      const tree = generatedTree(prop, fixtures);
+      const tree = generatedTree(prop, fixtures, growth);
       trees.add(treeBounds(tree), tree);
     }
     props.push(prop);
@@ -235,6 +237,7 @@ export const createDressingClearance = (
     props: props as readonly WorldVillageProp[],
     clearance: {
       fixtures,
+      growth,
       reservations,
       routes: (bounds: WorldXzBounds) => routes.query(bounds).concat(queryRoads(bounds)),
       buildings: (bounds: WorldXzBounds) => buildings.query(bounds),
@@ -312,8 +315,8 @@ export const treeCrownBlocked = (
   asset: StreetOrCourtyardSpeciesId,
   lampGap: number,
 ): boolean => {
-  const { tier, maxSpreadM: spread } = TREE_SPECIES_META[asset];
-  if (tier === 'street') return streetCrownBlocked(clearance, at, spread, lampGap);
+  const { tier, maxSpreadM: spread } = clearance.growth.species[asset]!;
+  if (tier === streetZone) return streetCrownBlocked(clearance, at, spread, lampGap);
   const radius = spread / 2;
   const reach = radius + lampGap;
   const bounds = pointBounds(at, radius);

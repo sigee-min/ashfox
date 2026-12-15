@@ -1,12 +1,6 @@
 import type { WorldProduct } from './contract';
 import type { WorldTreeVariant } from './treeVariant';
-import {
-  TREE_SPECIES_IDS,
-  TREE_SPECIES_META,
-  TREE_SCALE_TIERS,
-  resolveTreeAsset,
-  type TreeSpeciesId,
-} from './treeCatalog';
+import { TREE_SCALE_TIERS, resolveTreeAsset, type TreeSpeciesId } from './treeCatalog';
 import { worldBlockHash } from './worldBlockHash';
 
 /** One placement of a compiled block variant: design, quarter turn, X mirror, ground embed. */
@@ -22,25 +16,27 @@ export interface TreeStampPlan extends BlockStampPlan {
   readonly speciesId: TreeSpeciesId;
 }
 
-const speciesSalt = (speciesId: TreeSpeciesId): number =>
-  TREE_SPECIES_IDS.indexOf(speciesId) * 7919 + 131;
-
 /**
  * Resolves a placed tree asset to its catalog stamp, or `null` when the asset is not a tree
  * or the world imports no variants of its species (nothing is stamped for it).
  */
 export const planTreeStamp = (
-  product: Pick<WorldProduct, 'trees' | 'source'>,
+  product: Pick<WorldProduct, 'growth' | 'trees' | 'source'>,
   asset: string,
   bx: number,
   bz: number,
 ): TreeStampPlan | null => {
-  const speciesId = resolveTreeAsset(asset);
+  const speciesId = resolveTreeAsset(product.growth, asset);
   const variants = speciesId ? product.trees?.[speciesId] : undefined;
   if (!speciesId || !variants || variants.length === 0) return null;
-  const h = worldBlockHash(bx, 0, bz, product.source.terrain.seed + speciesSalt(speciesId));
+  const h = worldBlockHash(
+    bx,
+    0,
+    bz,
+    product.source.terrain.seed + product.growth.species[speciesId]!.salt,
+  );
   const variant = variants[h % variants.length]!;
-  const tier = TREE_SPECIES_META[speciesId].tier;
+  const tier = product.growth.species[speciesId]!.tier;
   // Forest retains the existing embed. Small tiers already bury roots in their authored grid;
   // a further block would leave their integral height/clearance envelope.
   const canEmbed = TREE_SCALE_TIERS[tier].rootEmbedM === 1;

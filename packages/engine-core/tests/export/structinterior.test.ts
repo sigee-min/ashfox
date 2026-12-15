@@ -1,3 +1,4 @@
+import { registerTest } from '../support/pending';
 import { cell } from '../support/blocks';
 import { testLayer } from '../support/atlas';
 import { testStructureCatalog } from '../support/look';
@@ -278,10 +279,4 @@ const main = async (): Promise<void> => {
   console.log('structure lossless interior split tests ok');
 };
 
-const pending = main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
-const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
-  .__ashfoxEngineTestPromises;
-if (Array.isArray(bucket)) bucket.push(pending);
+registerTest(main());

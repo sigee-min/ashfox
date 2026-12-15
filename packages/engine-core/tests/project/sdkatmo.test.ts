@@ -1,3 +1,4 @@
+import { registerTest } from '../support/pending';
 import { verifyGodotWorld } from './godotworld';
 import { verifyGodotBindings } from './godotbindings';
 import { verifyUnityLook } from './unitylook';
@@ -149,7 +150,14 @@ const run = async (): Promise<void> => {
   );
   assert.match(renderWorldSrc, /packages\/library\/sdk\/three\/adapters\/v185/);
   assert.match(renderWorldSrc, /\bcreateAshfoxWorldAtmosphere\b/);
-  assert.match(renderWorldSrc, /\bmountAshfoxWorldWater\b/);
+  assert.match(renderWorldSrc, /\bnew WorldSceneScope\(/);
+  assert.match(renderWorldSrc, /this\.host\.scope\.mount\(this\.host\.quality\)/);
+  const scopeSrc = fs.readFileSync(
+    path.join(REPO_ROOT, 'packages/render-core/src/worldSceneScope.ts'),
+    'utf8',
+  );
+  assert.match(scopeSrc, /library\/sdk\/three\/adapters\/v185/);
+  assert.match(scopeSrc, /\bmountAshfoxWorldWater\(this\.root, \{ quality \}\)/);
 
   // Perspective previews delegate both alpha modes to the same SDK post pass.
   assert.match(renderWorldSrc, /import \{ ObservationOutput \} from '\.\/worldOutput'/);
@@ -488,12 +496,4 @@ const verifyPhase5QualityAndAtmo = (exportsObj: Record<string, unknown>): void =
   }
 };
 
-const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
-  .__ashfoxEngineTestPromises;
-const pending = run();
-if (Array.isArray(bucket)) bucket.push(pending);
-else
-  pending.catch((err) => {
-    console.error(err);
-    process.exitCode = 1;
-  });
+registerTest(run());

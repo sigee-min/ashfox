@@ -11,7 +11,6 @@ import { fullLandUse, type LandUseView } from '../landUseView';
 import { sampleVoxelColumnElevation } from '../noise';
 import { isPointWalkable, isWaterCell, worldGridIndex } from '../walkability';
 import { distToSegment2d, doorThresholdOf } from './contract';
-import { isWorldPropAsset, propSpecOf } from './propCatalog';
 import { isUnbuiltGround } from './shell';
 import { skylineInversions, standingSkyline } from './skyline';
 
@@ -90,7 +89,7 @@ const checkVillagePropsClear = (
   bad: Set<string>,
 ): void => {
   for (const prop of s.village?.props ?? []) {
-    if (isWorldPropAsset(prop.asset) && propSpecOf(prop.asset).hangs) continue;
+    if (product.fixtures[prop.asset]?.hangs) continue;
     const [px, , pz] = prop.position;
     if (isPointWet(product, px, pz)) bad.add(`${s.name}.${prop.id}:water`);
     if (s.placements.some((p) => isBuiltOver(product, p, [px, pz]))) {

@@ -27,7 +27,6 @@ import {
   type BoundsDraft,
   type LitBuilding,
 } from './ambientShared';
-import { isWorldPropAsset, propSpecOf } from './propCatalog';
 
 export interface AmbientCollectContext {
   readonly ambient: ResolvedWorldAmbient;
@@ -368,7 +367,7 @@ const collectPlacedEffects = (
   const flowers = new Map<string, BoundsDraft>();
   const flower = (prop: Pick<PropPose, 'asset' | 'position'>): void => {
     const asset = prop.asset.includes('/')
-      ? (resolveTreeAsset(prop.asset) ?? prop.asset)
+      ? (resolveTreeAsset(ambient.growth, prop.asset) ?? prop.asset)
       : prop.asset;
     if (!ambient.layout.flowers.includes(asset)) return;
     addBoundsPoint(flowers, chunkKey(hf, prop.position[0], prop.position[2]), ...prop.position);
@@ -379,7 +378,7 @@ const collectPlacedEffects = (
   };
   collectSettlementEffects(ctx, attach, out);
   for (const poi of ctx.pois) {
-    const lit = isWorldPropAsset(poi.asset) && propSpecOf(poi.asset).emitsLight;
+    const lit = ambient.fixtures[poi.asset]?.emitsLight;
     attach(poi, `poi_${poi.name}`, lit ? `light_poi_${poi.name}` : undefined);
   }
   ctx.scatters.forEach((prop, i) => {

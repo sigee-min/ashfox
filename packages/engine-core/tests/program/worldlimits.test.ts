@@ -300,6 +300,7 @@ const boundary = { ...deck, span: 254, width: WORLD_BRIDGE_MAX_STAMPS / 256 };
 const checkBudget = (bridges: readonly WorldCompiledBridge[]) =>
   attachBridgeKits(
     bridges,
+    tall.stampKits,
     flat,
     () => {
       throw new Error('kit requested');

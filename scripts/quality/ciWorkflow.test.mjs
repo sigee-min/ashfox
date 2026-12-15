@@ -12,7 +12,16 @@ const workflow = expandWorkSteps(readFileSync(path.join(ROOT, '.github/workflows
 const action = readFileSync(path.join(ROOT, '.github/actions/setup-workspace/action.yml'), 'utf8');
 
 const expanded = assertCheckRecords(workflow);
-const required = ['prepare', 'products', 'tests (1)', 'tests (2)', 'tests (3)', 'quality'];
+const required = [
+  'prepare',
+  'static',
+  'products',
+  'tests (1)',
+  'tests (2)',
+  'tests (3)',
+  'tests (4)',
+  'quality',
+];
 assert.deepEqual(expanded, required);
 assert.throws(
   () => assertCheckRecords(workflow.replace('  tests2:', '  unexpected:')),
@@ -22,19 +31,25 @@ assert.throws(
   () => assertCheckRecords(workflow.replace('SHARD: 1', 'SHARD: 2')),
   /Invalid test shard/,
 );
-assert.equal(workflow.match(/ref: \$\{\{ env\.ASHFOX_CI_HEAD_SHA \}\}/g)?.length, 3);
+assert.equal(workflow.match(/ref: \$\{\{ env\.ASHFOX_CI_HEAD_SHA \}\}/g)?.length, 4);
 const jobsById = new Map(jobBlocks(workflow).map((job) => [job.id, job.text]));
-assert.equal(expanded.length, 6);
+assert.equal(expanded.length, 8);
 assert.doesNotMatch(jobsById.get('prepare'), /runParallelChecks\.js static/);
-assert.doesNotMatch(jobsById.get('products'), /^    if:/m);
 assert.equal(workflow.match(/node scripts\/quality\/ciInventory\.mjs/g).length, 2);
-for (const id of ['tests1', 'tests2', 'tests3', 'products'])
+for (const id of ['tests1', 'tests2', 'tests3', 'tests4', 'products', 'static'])
   assert.match(jobsById.get(id), /^    needs: prepare$/m);
-assert.match(jobsById.get('products'), /runParallelChecks\.js static/);
+assert.doesNotMatch(jobsById.get('products'), /runParallelChecks\.js static/);
+for (const job of ['static', 'products']) {
+  assert.match(jobsById.get(job), /name: cli-dist/);
+  assert.doesNotMatch(jobsById.get(job), /^    if:/m);
+}
+assert.match(jobsById.get('products'), /oracle_keys: .*steps.oracle-key-set.outputs.keys/);
+assert.match(jobsById.get('quality'), /needs.products.outputs.oracle_keys/);
+assert.match(jobsById.get('static'), /runParallelChecks\.js static/);
 const terminal = jobsById.get('quality');
 assert.match(
   terminal,
-  /needs:\n      - prepare\n      - products\n      - tests1\n      - tests2\n      - tests3\n/,
+  /needs:\n      - prepare\n      - static\n      - products\n      - tests1\n      - tests2\n      - tests3\n      - tests4\n/,
 );
 assert.match(terminal, /if: \$\{\{ always\(\) \}\}/);
 const ORACLE_DOMAINS = Object.freeze([
@@ -111,7 +126,7 @@ rejects(
 );
 
 const typeSteps = jobsById
-  .get('products')
+  .get('static')
   .split(/^ {6}- /m)
   .filter((step) => step.startsWith('uses: ./.github/actions/type-cache'));
 assert.equal(typeSteps.length, 2);
@@ -179,6 +194,7 @@ for (const job of [testsJob, nightly]) {
     assert.ok(job.includes('steps.tools.outputs.' + tool + " == 'true'"));
 }
 assert.match(nightly, /shard: \[1, 2, 3\]/);
+assert.equal(testsJob.match(/--shard "\$SHARD\/4"/g)?.length, 2);
 assert.match(testsJob, /name: cli-dist/);
 assert.doesNotMatch(testsJob, /actions\/cache\/restore/);
 for (const domain of ORACLE_DOMAINS) {
@@ -277,9 +293,12 @@ assert.match(
   /group: ci-\$\{\{ github.event.pull_request.number \|\| github.ref \}\}\n  cancel-in-progress: true/,
 );
 withController(({ execute }) => {
-  const gate = 'Require products and all three shards';
+  const gate = 'Require static, products and all four shards';
   const pass = Object.fromEntries(
-    ['prepare', 'products', 'tests1', 'tests2', 'tests3'].map((id) => [id, { result: 'success' }]),
+    ['prepare', 'static', 'products', 'tests1', 'tests2', 'tests3', 'tests4'].map((id) => [
+      id,
+      { result: 'success' },
+    ]),
   );
   const check = (needs, status) => execute(gate, { NEEDS: JSON.stringify(needs) }, status);
   check(pass, 0);

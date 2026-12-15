@@ -3,7 +3,7 @@ import {
   WORLD_BRIDGE_MAX_DIMENSION,
   WORLD_BRIDGE_MAX_STAMPS,
 } from '../../project/world/limits';
-import { bridgeKitAlias } from '../../project/world/contract';
+import type { StampKits } from './stampKits';
 import { computeBridgePierIndices } from './bridgeSynth';
 import type { WorldCompiledBridge } from './contract';
 import type { WorldKitStamp } from './contractCivil';
@@ -12,19 +12,9 @@ import { columnLevel, type PlacementTerrain } from './placement';
 import { axisOffsets } from './bridgeColumns';
 import { blockCentre, type ColumnGrid } from './columnGrid';
 
-/** Named `export design` slices every `bridge_<style>` kit structure authors. */
-const deckSlice = 'deck_slice';
-type BridgeKitDesign =
-  | 'abutment'
-  | 'pier_cap'
-  | 'pier_shaft'
-  | typeof deckSlice
-  | 'arch_haunch'
-  | 'railing'
-  | 'railing_lantern';
-
 interface BridgeKitCtx {
   readonly bridge: WorldCompiledBridge;
+  readonly slots: StampKits['arch'];
   /** Voxel terrain top (surface Y) of the column at world `(wx, wz)`. */
   readonly groundAt: (wx: number, wz: number) => number;
   readonly dx: number;
@@ -36,7 +26,13 @@ interface BridgeKitCtx {
   readonly across: readonly number[];
   readonly pierIndices: readonly number[];
   readonly pierSet: ReadonlySet<number>;
-  readonly put: (design: BridgeKitDesign, x: number, y: number, z: number, count?: number) => void;
+  readonly put: (
+    piece: NonNullable<BridgeKitCtx['slots']['deck']>,
+    x: number,
+    y: number,
+    z: number,
+    count?: number,
+  ) => void;
 }
 
 type RejectPlan = (name: string, expected: string) => never;
@@ -66,10 +62,11 @@ const emitPier = (ctx: BridgeKitCtx, k: number, wx: number, wz: number): void =>
   const top = ctx.deckY - 2;
   const isAbutment = k === 0 || k === ctx.span - 1;
   const base = Math.min(top, bedY);
-  if (isAbutment) ctx.put('abutment', wx, base, wz, top - base + 1);
-  else {
-    if (base < top) ctx.put('pier_shaft', wx, base, wz, top - base);
-    ctx.put('pier_cap', wx, top, wz);
+  const { end, pier, cap } = ctx.slots;
+  if (isAbutment) ctx.put(end!, wx, base, wz, top - base + 1);
+  else if (pier) {
+    if (base < top) ctx.put(pier, wx, base, wz, top - base);
+    ctx.put(cap!, wx, top, wz);
   }
 };
 
@@ -94,20 +91,22 @@ const emitBridgeCell = (ctx: BridgeKitCtx, k: number, a: number): void => {
   const across = ctx.across[a]!;
   const wx = Math.round(bridge.position[0] + dx * along - dz * across);
   const wz = Math.round(bridge.position[2] + dz * along + dx * across);
-  ctx.put(deckSlice, wx, deckY - 1, wz);
+  const { deck, end, pier, haunch, rail, light } = ctx.slots;
+  ctx.put(deck!, wx, deckY - 1, wz);
   const isPier = ctx.pierSet.has(k);
   const isSide = a === 0 || a === ctx.widthBlocks - 1;
-  if (isPier && (bridge.style !== 'timber' || isSide)) emitPier(ctx, k, wx, wz);
-  else if (bridge.style === 'arch' && !isPier && isHaunchCell(k, ctx.pierIndices)) {
-    ctx.put('arch_haunch', wx, deckY - 2, wz);
-  }
-  if (bridge.style === 'ford' || !isSide) return;
-  ctx.put('railing', wx, deckY, wz);
-  if (isPier) ctx.put('railing_lantern', wx, deckY + 1, wz);
+  const support = k === 0 || k === ctx.span - 1 ? end : pier;
+  if (isPier && (isSide || support?.repeat === 'column')) emitPier(ctx, k, wx, wz);
+  else if (haunch && !isPier && isHaunchCell(k, ctx.pierIndices))
+    ctx.put(haunch, wx, deckY - 2, wz);
+  if (!isSide || !rail) return;
+  ctx.put(rail, wx, deckY, wz);
+  if (isPier && light) ctx.put(light, wx, deckY + 1, wz);
 };
 
 const expandBridgeKit = (
   bridge: WorldCompiledBridge,
+  slots: BridgeKitCtx['slots'],
   grid: ColumnGrid,
   groundAt: BridgeKitCtx['groundAt'],
   put: BridgeKitCtx['put'],
@@ -124,6 +123,7 @@ const expandBridgeKit = (
   const pierIndices = computeBridgePierIndices(span, bridge.style);
   const ctx: BridgeKitCtx = {
     bridge,
+    slots,
     groundAt,
     dx: Math.round(bridge.direction[0]),
     dz: Math.round(bridge.direction[1]),
@@ -144,6 +144,7 @@ const expandBridgeKit = (
 /** Count the same vertical runs we emit, without allocating stamps or resolving kits. */
 const checkStampBudget = (
   bridges: readonly WorldCompiledBridge[],
+  kits: StampKits,
   hf: PlacementTerrain,
   groundAt: BridgeKitCtx['groundAt'],
   reject: RejectPlan,
@@ -152,6 +153,7 @@ const checkStampBudget = (
   for (const bridge of bridges) {
     expandBridgeKit(
       bridge,
+      kits[bridge.style],
       hf,
       groundAt,
       (_design, _x, y, _z, count = 1) => {
@@ -165,30 +167,31 @@ const checkStampBudget = (
 };
 
 /**
- * Stamps every compiled bridge from its imported `bridge_<style>` kit on the final voxel
+ * Stamps every compiled bridge from its resolved kit on the final voxel
  * terrain (the same column elevation chunk meshing samples), so abutments and piers reach the
  * banks and river bed they stand on.
  */
 export const attachBridgeKits = (
   bridges: readonly WorldCompiledBridge[],
+  kits: StampKits,
   hf: PlacementTerrain,
   kit: KitLookup,
   reject: RejectPlan,
 ): readonly WorldCompiledBridge[] => {
   const groundAt = (wx: number, wz: number): number =>
     columnLevel(hf, ...blockCentre(hf, [wx, wz]));
-  checkStampBudget(bridges, hf, groundAt, reject);
+  checkStampBudget(bridges, kits, hf, groundAt, reject);
   return bridges.map((bridge) => {
-    const alias = bridgeKitAlias(bridge.style);
     const out: WorldKitStamp[] = [];
     expandBridgeKit(
       bridge,
+      kits[bridge.style],
       hf,
       groundAt,
       (design, x, y, z, count = 1) => {
-        if (design === deckSlice && groundAt(x, z) > y + 1)
+        if (design === kits[bridge.style].deck && groundAt(x, z) > y + 1)
           reject(bridge.name, 'high bank above deck at cell ' + blockCentre(hf, [x, z]).join(','));
-        const ref = kit(`${alias}.${design}`);
+        const ref = kit(design.ref);
         for (let i = 0; i < count; i++) {
           const stamp = kitStampAt(hf, ref, x, y + i, z, bridge.cardinalDeg ?? 0);
           out.push(stamp);
@@ -214,6 +217,7 @@ const lowerBank = (hf: PlacementTerrain, cx: number, cz: number, deck: number) =
  * belong to the final terrain shared by navigation, placement and meshing. */
 export const cutBridgeBanks = (
   bridges: readonly WorldCompiledBridge[],
+  kits: StampKits,
   hf: PlacementTerrain,
   reject: RejectPlan,
 ) => {
@@ -221,10 +225,11 @@ export const cutBridgeBanks = (
     const deck = bridge.deckY ?? bridge.position[1];
     expandBridgeKit(
       bridge,
+      kits[bridge.style],
       hf,
       () => deck,
       (design, x, _, z) => {
-        if (design !== deckSlice) return;
+        if (design !== kits[bridge.style].deck) return;
         const [cx, cz] = blockCentre(hf, [x, z]);
         if (Math.max(Math.abs(cx), Math.abs(cz)) >= hf.size / 2)
           reject(bridge.name, 'missing bridge cell ' + [cx, cz].join(','));

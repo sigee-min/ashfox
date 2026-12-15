@@ -1,3 +1,4 @@
+import { testGrowth, testFixtures, testKits } from '../support/fixtures';
 import { yardLandUse } from '../support/dressing';
 import { PlacementResolver } from '../../src/compiler/world/placement';
 import assert from 'node:assert/strict';
@@ -11,7 +12,7 @@ import {
   streetObstacleShape,
   indexPoiObstacles,
 } from '../../src/compiler/world/village/streetTreeObstacles';
-import { STANDARD_FIXTURES } from '../../src/compiler/world/village/propCatalog';
+
 import {
   createDressingClearance,
   treeCrownBlocked,
@@ -25,11 +26,11 @@ import {
   type Xz,
 } from '../../src/compiler/world/village/contract';
 import { crowdsFixture } from '../../src/compiler/world/village/fixtureSpacing';
-import type { WorldPropAsset } from '../../src/compiler/world/village/propCatalog';
+
 import { placeProp, placeTree, type DressingCtx } from '../../src/compiler/world/village/propSite';
 import { surfaceIndexOf, URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/village/regime';
 import { markStreetTreeGrateCell } from '../../src/compiler/world/village/streetTreeSite';
-import { dressGates, lightJunctions } from '../../src/compiler/world/village/streetDress';
+import { dressGates, lightJunctions } from '../../src/compiler/world/dressing/streetDress';
 import { assertVillageTree } from '../../src/compiler/world/village/treeUse';
 
 import { resolveColumnSurface } from '../../src/export/targets/gltf/world/columnSurface';
@@ -120,18 +121,31 @@ const makeVillage = (streetGraph: Partial<PlannedVillage['streetGraph']>): Plann
 
 const makeCtx = (streetGraph: Partial<PlannedVillage['streetGraph']> = {}): DressingCtx => {
   const village = makeVillage(streetGraph);
-  const env = makeEnv();
+  const env = { ...makeEnv(), growth: testGrowth, kits: testKits };
   return {
     village,
     env,
     lanes: [],
     roads: [],
     landUse: yardLandUse(env),
-    ...createDressingClearance(village, [], dressingRoads(env, []), []),
+    ...createDressingClearance(
+      village,
+      [],
+      dressingRoads(env, []),
+      [],
+      [],
+      testFixtures,
+      testGrowth,
+    ),
     resolver: new PlacementResolver(env),
     masks: [],
     tally: new Map(),
-    trees: { available: ['urban_street_tree'], shrubs: false, file: 'spacing_probe.ashfox' },
+    trees: {
+      growth: testGrowth,
+      available: ['urban_street_tree'],
+      shrubs: false,
+      file: 'spacing_probe.ashfox',
+    },
   };
 };
 
@@ -162,14 +176,15 @@ const testIndexedCrowns = (): void => {
         facingDeg: 0,
         scale: 1,
       };
-      const shape = streetObstacleShape(prop, STANDARD_FIXTURES)!;
+      const shape = streetObstacleShape(prop, testFixtures, testGrowth)!;
       const expected =
         a === court && b === court
           ? Math.hypot(dx, dz) < 6
           : firstStreetTreeObstacleViolation(
               [other],
               { ...prop, asset: a === court || b === court ? court : street },
-              STANDARD_FIXTURES,
+              testFixtures,
+              testGrowth,
             ) !== null;
       for (const reserved of [false, true]) {
         const { clearance } = createDressingClearance(
@@ -178,6 +193,8 @@ const testIndexedCrowns = (): void => {
           () => [],
           [],
           reserved ? [shape] : [],
+          testFixtures,
+          testGrowth,
         );
         if (!reserved) clearance.recordMount(prop);
         assert.equal(
@@ -195,11 +212,11 @@ testIndexedCrowns();
   const tree = { asset: 'urban_street_tree', position: [0, 0, 0] as const };
   const lamp = { asset: 'modern_streetlight', position: tree.position, scale: 64 };
   const at: Xz = [0.5, 0.5];
-  const query = indexPoiObstacles([tree, lamp, tree], STANDARD_FIXTURES);
+  const query = indexPoiObstacles([tree, lamp, tree], testFixtures, testGrowth);
   assert.equal(query(at, 0), 'lamp head');
   assert.equal(query(at, 2), 'neighbouring tree crown');
   assert.equal(
-    indexPoiObstacles([tree, tree], STANDARD_FIXTURES)(at, 0),
+    indexPoiObstacles([tree, tree], testFixtures, testGrowth)(at, 0),
     'neighbouring tree crown',
   );
 }
@@ -291,7 +308,7 @@ const testStreetTreeGrateStamping = (): void => {
 testStreetTreeGrateStamping();
 
 const testStreetTreeGrateKeepsRoadway = (): void => {
-  const env = makeEnv();
+  const env = { ...makeEnv(), growth: testGrowth, kits: testKits };
   const at: Xz = [12.5, 6.5];
   const idx = gridCellIndex(env, ...at);
   for (const [surface, mask] of [
@@ -307,7 +324,7 @@ const testStreetTreeGrateKeepsRoadway = (): void => {
 };
 testStreetTreeGrateKeepsRoadway();
 
-const stand = (ctx: DressingCtx, id: string, asset: WorldPropAsset, at: Xz): boolean =>
+const stand = (ctx: DressingCtx, id: string, asset: string, at: Xz): boolean =>
   placeProp(ctx, { id, asset, optional: true }, [{ at, facingDeg: 0 }]) !== null;
 
 const xz = (p: WorldVillageProp): Xz => [p.position[0], p.position[2]];
@@ -372,6 +389,9 @@ const assertTableHolds = (world: string, s: WorldCompiledSettlement): number => 
     [],
     () => [],
     [],
+    [],
+    testFixtures,
+    testGrowth,
   );
   let fixtures = 0;
   for (const prop of s.village?.props ?? []) {

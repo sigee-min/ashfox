@@ -6,7 +6,7 @@ import {
   DEFAULT_STRUCTURE_LOD_DISTANCES,
 } from '../../src/export/targets/gltf/lod/lodState';
 import { buildStructureGltf } from '../../src/export/targets/gltf/structure/structureGltf';
-import { loadShowcaseWorkspaceCached, sliceShowcaseWorkspaceCached } from './showcasecache';
+import { showcaseEntryNames, sliceShowcaseWorkspaceCached } from './showcasecache';
 
 interface ValidatorReport {
   issues: {
@@ -26,26 +26,10 @@ export const validator = require('gltf-validator') as {
 export const triCountOf = (batches: readonly { indices: readonly number[] }[]): number =>
   batches.reduce((sum, batch) => sum + batch.indices.length / 3, 0);
 
-/** The showcase structure entries, dealt round-robin into `total` parts; returns part `index`. */
-const showcaseStructurePart = (index: number, total: number): readonly string[] => {
-  const config = JSON.parse(loadShowcaseWorkspaceCached().cfg) as {
-    readonly packages: readonly {
-      readonly name: string;
-      readonly manifest: { readonly entries: readonly { readonly name: string }[] };
-    }[];
-  };
-  const entries = config.packages.find((pkg) => pkg.name === 'structures')!.manifest.entries;
-  assert.ok(index >= 1 && index <= total && entries.length >= total);
-  return entries.filter((_, i) => i % total === index - 1).map((entry) => entry.name);
-};
-
-/**
- * Every showcase structure of round-robin part `index` of `total` bakes a trimmed LOD1, a
- * single untextured LOD2 and a validator-clean three-tier GLB. Only that part compiles, and
- * the parts together cover every showcase structure once.
- */
-export const assertShowcaseStructureLods = async (index: number, total: number): Promise<void> => {
-  const names = showcaseStructurePart(index, total);
+export const assertShowcaseStructureLods = async (scale: boolean): Promise<void> => {
+  const entries = showcaseEntryNames('structures');
+  assert.ok(entries.length >= 2);
+  const names = scale ? entries.slice(2) : entries.slice(0, 2);
   const compiled = sliceShowcaseWorkspaceCached({ structures: names });
   const products = compiled.products.flatMap((product) =>
     product.kind === 'structure' && names.includes(product.entry.entryName) ? [product] : [],
@@ -53,7 +37,7 @@ export const assertShowcaseStructureLods = async (index: number, total: number):
   assert.deepEqual(
     products.map((product) => product.entry.entryName).sort(),
     [...names].sort(),
-    `every structure of part ${index}/${total} compiles`,
+    'every selected structure compiles',
   );
 
   for (const product of products) {

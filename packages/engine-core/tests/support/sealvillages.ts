@@ -57,13 +57,14 @@ export const wrapWorld = (
   body: string,
   imports = BASE_IMPORTS,
   hydro = 'rivers = 0; lakes = false;',
+  size = 192,
 ): string =>
   `ashfox 1
 world village_probe {
   import "../structures/trees/scots_pine.ashfox" as scots_pine;
 ${VILLAGE_TREE_IMPORTS}
   ${imports}
-  terrain { size = 192u; chunk_size = 64u; seed = 21; sea_level = 0; ocean_floor = -16; hydrology { ${hydro} } }
+  terrain { size = ${size}u; chunk_size = 64u; seed = 21; sea_level = 0; ocean_floor = -16; hydrology { ${hydro} } }
   region slope_hills { landform = continent; at = (0, 0); radius = 92; elevation = 48; climate = temperate; blend = 18; ruggedness = 0.55; }
 ${body}
 }`;
@@ -77,8 +78,9 @@ export const VILLAGE_PLANS = [
   ['hillside', 'market_square'],
 ] as const;
 
-export const villagePlanSource = (plan: string, center: string): string =>
-  wrapWorld(`
+export const villagePlanSource = (plan: string, center: string, size = 192): string =>
+  wrapWorld(
+    `
   settlement oakford {
     at = (-26, 22);
     plan = ${plan};
@@ -100,4 +102,8 @@ export const villagePlanSource = (plan: string, center: string): string =>
   }
   road trade_road { from = oakford; to = outpost; width = 5; max_slope = 0.35; surface = cobble; }
   scatter pines { asset = scots_pine; biome = any; density = 0.5; min_spacing = 5; avoid = [settlements, roads, water]; }
-  `);
+  `,
+    undefined,
+    undefined,
+    size,
+  );

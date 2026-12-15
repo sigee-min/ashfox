@@ -80,10 +80,12 @@ export interface RecordScope {
   readonly module: (file: string) => RecordModule | undefined;
 }
 
+export const floraKey = (file: string, id: string) => file + '#' + id;
 const collect = (bySchema: Entries, file: string, unit: RecordModule) => {
   for (const [id, design] of unit.typedDesigns) {
     const entries = bySchema.get(design.schema) ?? new Map<string, RecordEntry<SchemaId>>();
-    const existing = entries.get(id);
+    const key = design.schema === 'flora' ? floraKey(file, id) : id;
+    const existing = entries.get(key);
     if (existing)
       throw new SourceFailureError([
         {
@@ -101,7 +103,7 @@ const collect = (bySchema: Entries, file: string, unit: RecordModule) => {
             file,
         },
       ]);
-    entries.set(id, Object.freeze({ ...design, id, file }));
+    entries.set(key, Object.freeze({ ...design, id, file }));
     bySchema.set(design.schema, entries);
   }
 };
@@ -158,6 +160,24 @@ export const singleModuleRecords = (file: string, unit: RecordModule) => {
   return recordRegistry(new Map([[file, unit]]), entries);
 };
 
+const lookupRecord = (
+  entries: Map<string, RecordEntry<SchemaId>> | undefined,
+  schema: SchemaId,
+  id: string,
+  ref: RecordRef,
+  target: string | undefined,
+) => {
+  if (!entries || (ref.id !== id && !target)) return;
+  if (schema !== 'flora') {
+    const row = entries.get(id);
+    return !target || row?.file === target ? row : undefined;
+  }
+  const local = entries.get(floraKey(target ?? ref.file, id));
+  if (local || target) return local;
+  const matches = [...entries.values()].filter((row) => row.id === id);
+  return matches.length === 1 ? matches[0] : undefined;
+};
+
 const recordRegistry = (
   modules: Map<string, RecordModule>,
   bySchema: Entries,
@@ -185,9 +205,9 @@ const recordRegistry = (
           : (owner === ref.file ? aliases : modules.get(ref.file)?.aliases)?.get(
               ref.id.slice(0, dot),
             );
-      const entry = entries?.get(id);
-      if (entry && ((dot < 0 && !target) || entry.file === target)) return entry as RecordEntry<S>;
-      const details = choices(id, entries?.keys() ?? [], schema);
+      const entry = lookupRecord(entries, schema, id, ref, target);
+      if (entry) return entry as RecordEntry<S>;
+      const details = choices(id, sorted.get(schema)?.map((row) => row.id) ?? [], schema);
       throw new SourceFailureError([
         {
           ...details,

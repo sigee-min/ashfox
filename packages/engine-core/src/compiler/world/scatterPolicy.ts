@@ -1,5 +1,6 @@
+import type { Growth } from './growth';
 import { createLazyValue } from '../../lazy';
-import { STANDARD_FIXTURES, type FixtureCatalog } from './village/propCatalog';
+import { type FixtureCatalog } from './village/propCatalog';
 import type { WorldScatterAvoid, WorldScatterSpec } from '../../project/world/contract';
 import type { WorldCompiledPoi, WorldHeightfield, WorldProduct } from './contract';
 import { fullLandUse, type LandUseView } from './landUseView';
@@ -15,8 +16,8 @@ import { createStreetScatterExclusion } from './village/streetTreeSite';
 import { worldGridIndex } from './walkability';
 
 /** Catalog trees (`TreeSpeciesMeta`) and natural families (`NaturalPropMeta`) fuse into voxels. */
-const isBlockStampedScatterAsset = (asset: string): boolean =>
-  isTreeAsset(asset) || resolveNaturalPropAsset(asset) !== null;
+const isBlockStampedScatterAsset = (growth: Growth, asset: string): boolean =>
+  isTreeAsset(growth, asset) || resolveNaturalPropAsset(growth, asset) !== null;
 
 type ScatterHeightfield = Pick<
   WorldHeightfield,
@@ -36,7 +37,9 @@ export type ScatterEnvironment = Pick<
   WorldProduct,
   'settlements' | 'roads' | 'landUse' | 'caves'
 > & {
-  readonly fixtures?: FixtureCatalog;
+  readonly growth: Growth;
+  readonly treeSpecies?: readonly string[];
+  readonly fixtures: FixtureCatalog;
   readonly heightfield: ScatterHeightfield;
   readonly pois?: readonly Pick<WorldCompiledPoi, 'asset' | 'position' | 'facingDeg' | 'scale'>[];
 };
@@ -109,20 +112,21 @@ export const createScatterPolicies = (env: ScatterEnvironment) => {
       env.settlements,
       env.roads,
       env.pois ?? [],
-      env.fixtures ?? STANDARD_FIXTURES,
+      env.fixtures,
+      env.growth,
       env.heightfield,
     ),
   );
   return (rule: WorldScatterSpec): ScatterPolicy => {
-    const blockStamped = isBlockStampedScatterAsset(rule.asset);
+    const blockStamped = isBlockStampedScatterAsset(env.growth, rule.asset);
     const maxScale = blockStamped ? 1 : Math.max(1, rule.scaleRange[1]);
     // Reserve at least unit scale for clearance. Proximity never changes the authored draw.
-    const crownRadius = scatterPropRadius(rule.asset) * maxScale;
+    const crownRadius = scatterPropRadius(env.growth, rule.asset, env.treeSpecies) * maxScale;
     return {
       maxScale,
       blockStamped,
       exclusionAt: (wx, wz, asset) => {
-        if (forestCrownIntersectsSettlement(asset, wx, wz, env.settlements))
+        if (forestCrownIntersectsSettlement(env.growth, asset, wx, wz, env.settlements))
           return 'forest crown intersects settlement';
         const streetHit = streetExclusion()(asset, wx, wz, maxScale);
         if (streetHit) return streetHit;

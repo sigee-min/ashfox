@@ -74,8 +74,6 @@ interface LightScratch {
   corner: Int16Array;
   readonly lo: Int32Array;
   readonly hi: Int32Array;
-  readonly latticeLo: Int32Array;
-  readonly latticeHi: Int32Array;
   readonly acc: Float64Array;
 }
 
@@ -92,8 +90,6 @@ export const createVoxelScratch = (maxMaterialCode = 255): LightScratch => ({
   corner: new Int16Array(0),
   lo: new Int32Array(3),
   hi: new Int32Array(3),
-  latticeLo: new Int32Array(3),
-  latticeHi: new Int32Array(3),
   acc: new Float64Array(4),
 });
 
@@ -132,13 +128,6 @@ const dominantAxis = (normal: readonly [number, number, number]): number => {
   return az >= ax ? 2 : 0;
 };
 
-/** Neighbour slot behind a face with `normal`: the receiving surface. */
-const receivingSlot = (normal: readonly [number, number, number]): number => {
-  const axis = dominantAxis(normal);
-  const slot = axis === 1 ? 0 : axis === 2 ? 2 : 4;
-  return normal[axis]! > 0 ? slot + 1 : slot;
-};
-
 /** Column wrappers can be transient. The owner buffer and base identify a shaft for this bake. */
 const groundBelow = (f: SampleField, column: VoxelColumn, air: number): number => {
   const { materials, base, height } = column;
@@ -154,6 +143,8 @@ const groundBelow = (f: SampleField, column: VoxelColumn, air: number): number =
   }
 
   // Cache each traversed air cell, including zero for a run reaching the column bottom.
+  const cached = ground[air];
+  if (cached !== undefined) return cached;
   let y = air;
   while (ground[y] === undefined && y > 0) {
     const below = materials[base + y - 1]!;
@@ -189,7 +180,9 @@ const neighbourCode = (
  * kept) when the cell lies more than one cell outside the volume.
  */
 const cellSlot = (f: SampleField, px: number, ly: number, pz: number): number => {
-  const [x, y, z] = [px + 1, ly + 1, pz + 1];
+  const x = px + 1;
+  const y = ly + 1;
+  const z = pz + 1;
   if (x < 0 || x >= f.width || z < 0 || z >= f.depth || y < 0 || y >= f.rows) return f.cells;
   return (z * f.width + x) * f.rows + y;
 };
@@ -206,7 +199,9 @@ const resolveCell = (f: SampleField, slot: number, x: number, y: number, z: numb
   }
   s.gain[slot] = (BOUNCE_GAIN * (f.input.skyAt(column, idx) / 255)) / 5;
   const { albedo } = f.input;
-  let [r, g, b] = [0, 0, 0];
+  let r = 0;
+  let g = 0;
+  let b = 0;
   for (let i = 0; i < 6; i += 1) {
     const code = neighbourCode(f, column, idx, i, ly);
     s.codes[slot * 6 + i] = code;
@@ -268,11 +263,19 @@ const quantTint = (v: number): number =>
   Math.min(cornerPacking.tintTop, Math.round((v - 1) / WORLD_LIGHT_BAKE.tintStep));
 
 /** Quantised corner sample of the air cells in the `lo..hi` box seen past receiving slot `skip`. */
-const sampleBox = (f: SampleField, lo: Int32Array, hi: Int32Array, skip: number): number => {
+const sampleBox = (
+  f: SampleField,
+  x0: number,
+  y0: number,
+  z0: number,
+  x1: number,
+  y1: number,
+  z1: number,
+  skip: number,
+): number => {
   const acc = f.scratch.acc;
   acc.fill(0);
   const lut = f.input.albedo;
-  const [x0, x1, y0, y1, z0, z1] = [lo[0]!, hi[0]!, lo[1]!, hi[1]!, lo[2]!, hi[2]!];
   let count = 0;
   for (let pz = z0; pz <= z1; pz += 1) {
     for (let px = x0; px <= x1; px += 1) {
@@ -318,12 +321,16 @@ const latticeSample = (
   const kept = cell < f.cells;
   if (kept && corner[m]! >= 0) return corner[m]!;
   const axis = SLOT_AXIS[skip]!;
-  const { latticeLo, latticeHi } = f.scratch;
-  latticeHi[0] = hx;
-  latticeHi[1] = hy;
-  latticeHi[2] = hz;
-  for (let c = 0; c < 3; c += 1) latticeLo[c] = latticeHi[c]! - (c === axis ? 0 : 1);
-  const sample = sampleBox(f, latticeLo, latticeHi, skip);
+  const sample = sampleBox(
+    f,
+    axis === 0 ? hx : hx - 1,
+    axis === 1 ? hy : hy - 1,
+    axis === 2 ? hz : hz - 1,
+    hx,
+    hy,
+    hz,
+    skip,
+  );
   if (kept) corner[m] = sample;
   return sample;
 };
@@ -336,13 +343,7 @@ const latticeSample = (
 const cornerSample = (f: SampleField, lo: Int32Array, hi: Int32Array, skip: number): number =>
   isLatticeBox(lo, hi, skip)
     ? latticeSample(f, hi[0]!, hi[1]!, hi[2]!, skip)
-    : sampleBox(f, lo, hi, skip);
-
-const AXIS_UV: readonly (readonly [number, number])[] = [
-  [2, 1],
-  [0, 2],
-  [0, 1],
-];
+    : sampleBox(f, lo[0]!, lo[1]!, lo[2]!, hi[0]!, hi[1]!, hi[2]!, skip);
 
 const vertexRgba = (
   f: SampleField,
@@ -351,13 +352,14 @@ const vertexRgba = (
   normal: Vec3,
   frame: VoxelFrame,
 ): number => {
-  const [u, v] = AXIS_UV[dominantAxis(normal)]!;
-  const skip = receivingSlot(normal);
+  const axis = dominantAxis(normal);
+  // The receiving surface is the neighbour behind the face.
+  const skip = (axis === 1 ? 0 : axis === 2 ? 2 : 4) + Number(normal[axis]! > 0);
   const { lo, hi } = f.scratch;
   for (let c = 0; c < 3; c += 1) {
     const step = frame.step[c]!;
     const w = vertex[at + c]! + normal[c]! * 0.5 * step;
-    const spread = c === u || c === v ? 0.25 * step : 0;
+    const spread = c === axis ? 0 : 0.25 * step;
     lo[c] = Math.floor((w - spread - frame.origin[c]!) / step) + frame.padding[c]!;
     hi[c] = Math.floor((w + spread - frame.origin[c]!) / step) + frame.padding[c]!;
   }

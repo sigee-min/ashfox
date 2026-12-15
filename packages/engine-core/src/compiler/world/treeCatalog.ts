@@ -1,44 +1,13 @@
-import {
-  TREE_SPECIES_IDS,
-  type TreeSpeciesId,
-  type WorldBiomeId,
-} from '../../project/world/contract';
-
-/**
- * Canonical `TreeSpeciesMeta` SSOT: the one registry of block-structure tree species families,
- * their real-world scale targets (metres, `1 block = 1 m`), clearance invariants, bark/leaf
- * roles and biome defaults. Species `.ashfox` catalogs (`trees/<species>`) and world stamping
- * read these bounds instead of re-declaring them.
- */
-
-export { TREE_SPECIES_IDS, type TreeSpeciesId };
-
-/** Unified terrain array bark layer (`terrain_base.png` arch role) a species trunk samples. */
-type TreeBarkLayer =
-  | 'arch_oak_log'
-  | 'arch_birch_log'
-  | 'arch_palm_log'
-  | 'arch_timber_frame'
-  | 'arch_dark_oak_log'
-  | 'arch_pine_bark'
-  | 'arch_willow_bark'
-  | 'arch_cherry_bark'
-  | 'arch_deadwood_bark';
-
-/** Structure catalog bark log block a species trunk is authored with. */
-type TreeBarkBlock =
-  | 'oak_log'
-  | 'spruce_log'
-  | 'dark_oak_log'
-  | 'birch_log'
-  | 'pine_log'
-  | 'willow_log'
-  | 'cherry_log'
-  | 'deadwood_log';
-
+import { streetZone, forestTier, isTreeReference } from '../../../../library/sdk/language/world';
+import type { TreeSpeciesId, WorldBiomeId } from '../../project/world/contract';
+export interface TreeProfiles {
+  readonly species: Readonly<Record<string, TreeSpeciesMeta>>;
+}
+export type { TreeSpeciesId };
+export type StreetOrCourtyardSpeciesId = TreeSpeciesId;
 /** Scale envelopes in metres; forest retains the existing species-specific bounds. */
 export const TREE_SCALE_TIERS = Object.freeze({
-  street: Object.freeze({
+  [streetZone]: Object.freeze({
     minHeightM: 6.2,
     maxHeightM: 7.5,
     minSpreadM: 3,
@@ -59,7 +28,7 @@ export const TREE_SCALE_TIERS = Object.freeze({
     minClearanceM: 2.2,
     rootEmbedM: 0,
   }),
-  forest: Object.freeze({
+  [forestTier]: Object.freeze({
     minHeightM: 9,
     maxHeightM: 26,
     minSpreadM: 3,
@@ -74,7 +43,9 @@ export const TREE_SCALE_TIERS = Object.freeze({
 type TreeScaleTier = keyof typeof TREE_SCALE_TIERS;
 
 export interface TreeSpeciesMeta {
+  readonly tags: readonly string[];
   readonly tier: TreeScaleTier;
+  readonly salt: number;
   readonly speciesId: TreeSpeciesId;
   readonly structureRef: `trees/${TreeSpeciesId}`;
   /** Own `export design` variant names of the species structure, in declaration order. */
@@ -92,165 +63,11 @@ export interface TreeSpeciesMeta {
   readonly minClearanceM: number;
   /** Default foliage surface tile; `null` only for leafless deadwood snags. */
   readonly defaultLeafSpecies: string | null;
-  readonly barkLayer: TreeBarkLayer;
-  readonly barkBlock: TreeBarkBlock;
+  readonly barkLayer: string;
+  readonly barkBlock: string;
   /** Relative scatter weight per biome in `0..1`; absent biomes never host the species. */
   readonly biomeWeights: Readonly<Partial<Record<WorldBiomeId, number>>>;
 }
-
-type SpeciesRow = Omit<TreeSpeciesMeta, 'speciesId' | 'structureRef'>;
-
-const ROWS = {
-  english_oak: {
-    tier: 'forest',
-    variants: ['mature', 'spreading', 'gnarled', 'tall', 'grand_oak'],
-    minHeightM: 14,
-    maxHeightM: 22,
-    minSpreadM: 11,
-    maxSpreadM: 17,
-    minTrunkSectionM2: 4,
-    maxTrunkSectionM2: 13,
-    minClearanceM: 2.5,
-    defaultLeafSpecies: 'oak',
-    barkLayer: 'arch_oak_log',
-    barkBlock: 'oak_log',
-    biomeWeights: { temperate_forest: 1, temperate_grass: 0.6 },
-  },
-  norway_spruce: {
-    tier: 'forest',
-    variants: ['tall_spire', 'broad_alpine', 'windswept', 'snow_laden'],
-    minHeightM: 16,
-    maxHeightM: 26,
-    minSpreadM: 7,
-    maxSpreadM: 11,
-    minTrunkSectionM2: 4,
-    maxTrunkSectionM2: 13,
-    minClearanceM: 0.5,
-    defaultLeafSpecies: 'conifer',
-    barkLayer: 'arch_timber_frame',
-    barkBlock: 'spruce_log',
-    biomeWeights: { temperate_forest: 0.6, alpine_rock: 0.8, tundra: 0.3, snow_peak: 0.2 },
-  },
-  scots_pine: {
-    tier: 'forest',
-    variants: ['flat_crown', 'mountain_tall', 'wind_crooked', 'twin_fork'],
-    minHeightM: 15,
-    maxHeightM: 23,
-    minSpreadM: 8,
-    maxSpreadM: 13,
-    minTrunkSectionM2: 4,
-    maxTrunkSectionM2: 13,
-    minClearanceM: 6,
-    defaultLeafSpecies: 'conifer',
-    barkLayer: 'arch_pine_bark',
-    barkBlock: 'pine_log',
-    biomeWeights: { temperate_forest: 0.5, alpine_rock: 0.5, tundra: 0.2 },
-  },
-  silver_birch: {
-    tier: 'forest',
-    variants: ['slender', 'twin_stem', 'leaning', 'grove_tall'],
-    minHeightM: 11,
-    maxHeightM: 16,
-    minSpreadM: 5,
-    maxSpreadM: 8,
-    minTrunkSectionM2: 1,
-    maxTrunkSectionM2: 2,
-    minClearanceM: 3,
-    defaultLeafSpecies: 'birch',
-    barkLayer: 'arch_birch_log',
-    barkBlock: 'birch_log',
-    biomeWeights: { temperate_forest: 0.7, temperate_grass: 0.5, tundra: 0.3 },
-  },
-  weeping_willow: {
-    tier: 'forest',
-    variants: ['weeping_wide', 'river_arch', 'gnarled_bank'],
-    minHeightM: 11,
-    maxHeightM: 14,
-    minSpreadM: 11,
-    maxSpreadM: 15,
-    minTrunkSectionM2: 4,
-    maxTrunkSectionM2: 13,
-    minClearanceM: 1.5,
-    defaultLeafSpecies: 'willow',
-    barkLayer: 'arch_willow_bark',
-    barkBlock: 'willow_log',
-    biomeWeights: { riverbed: 1, temperate_grass: 0.4 },
-  },
-  alpine_snag: {
-    tier: 'forest',
-    variants: ['larch_gold', 'lightning_snag', 'leaning_deadwood'],
-    minHeightM: 9,
-    maxHeightM: 16,
-    minSpreadM: 5,
-    maxSpreadM: 9,
-    minTrunkSectionM2: 1,
-    maxTrunkSectionM2: 9,
-    minClearanceM: 0,
-    defaultLeafSpecies: null,
-    barkLayer: 'arch_deadwood_bark',
-    barkBlock: 'deadwood_log',
-    biomeWeights: { alpine_rock: 0.6, snow_peak: 0.4, tundra: 0.3 },
-  },
-  orchard_tree: {
-    variants: ['apple_full', 'pear_pyramidal', 'plum_compact'],
-    tier: 'courtyard',
-    ...TREE_SCALE_TIERS.courtyard,
-    minSpreadM: 5,
-    defaultLeafSpecies: 'oak',
-    barkLayer: 'arch_oak_log',
-    barkBlock: 'oak_log',
-    biomeWeights: { temperate_grass: 0.8 },
-  },
-  blossom_maple: {
-    variants: ['sakura_wide', 'sakura_graceful', 'maple_autumn', 'maple_park'],
-    tier: 'courtyard',
-    ...TREE_SCALE_TIERS.courtyard,
-    minSpreadM: 5,
-    defaultLeafSpecies: 'sakura',
-    barkLayer: 'arch_cherry_bark',
-    barkBlock: 'cherry_log',
-    biomeWeights: { temperate_grass: 0.5, temperate_forest: 0.3 },
-  },
-  savanna_cypress: {
-    tier: 'forest',
-    variants: ['umbrella_acacia', 'savanna_twin', 'columnar_cypress', 'harbor_palm'],
-    minHeightM: 10,
-    maxHeightM: 17,
-    minSpreadM: 3,
-    maxSpreadM: 15,
-    minTrunkSectionM2: 1,
-    maxTrunkSectionM2: 4,
-    minClearanceM: 1.5,
-    defaultLeafSpecies: 'acacia',
-    barkLayer: 'arch_dark_oak_log',
-    barkBlock: 'dark_oak_log',
-    biomeWeights: { savanna: 1, desert_sand: 0.2 },
-  },
-  urban_street_tree: {
-    variants: ['plane_boulevard', 'linden_plaza', 'ginkgo_gold', 'urban_oak_pruned'],
-    tier: 'street',
-    ...TREE_SCALE_TIERS.street,
-    defaultLeafSpecies: 'linden_urban',
-    barkLayer: 'arch_oak_log',
-    barkBlock: 'oak_log',
-    biomeWeights: { temperate_grass: 0.3 },
-  },
-} as const satisfies Readonly<Record<TreeSpeciesId, SpeciesRow>>;
-
-export type StreetOrCourtyardSpeciesId = {
-  [Id in TreeSpeciesId]: (typeof ROWS)[Id]['tier'] extends 'forest' ? never : Id;
-}[TreeSpeciesId];
-
-const sealSpecies = (speciesId: TreeSpeciesId): TreeSpeciesMeta =>
-  Object.freeze({ speciesId, structureRef: `trees/${speciesId}` as const, ...ROWS[speciesId] });
-
-/** Sealed registry of every tree species family, in `TREE_SPECIES_IDS` order. */
-export const TREE_SPECIES_META: Readonly<Record<TreeSpeciesId, TreeSpeciesMeta>> = Object.freeze(
-  Object.fromEntries(TREE_SPECIES_IDS.map((id) => [id, sealSpecies(id)])) as Record<
-    TreeSpeciesId,
-    TreeSpeciesMeta
-  >,
-);
 
 /** Scatter/POI asset id that draws the world's imported species from a biome palette. */
 export const TREE_PALETTE_ASSET = 'wild_tree';
@@ -258,9 +75,14 @@ export const TREE_PALETTE_ASSET = 'wild_tree';
 const bareAssetId = (asset: string): string => asset.slice(asset.lastIndexOf('/') + 1);
 
 /** Resolves a catalog species id (any `pkg/` prefix) to its species; else `null`. */
-export const resolveTreeAsset = (asset: string): TreeSpeciesId | null => {
+export const resolveTreeAsset = (growth: TreeProfiles, asset: string): TreeSpeciesId | null => {
   const id = bareAssetId(asset);
-  return TREE_SPECIES_IDS.find((speciesId) => speciesId === id) ?? null;
+  return Object.hasOwn(growth.species, id) ? id : null;
+};
+
+export const isVillageTree = (growth: TreeProfiles, asset: string): boolean => {
+  const id = resolveTreeAsset(growth, asset);
+  return id !== null && id === asset && growth.species[id]!.tier !== forestTier;
 };
 
 /** How world tree stamping reads one asset id (any `pkg/` prefix stripped). */
@@ -274,17 +96,17 @@ type TreeAssetClass =
  * The one tree asset classifier: a catalog species id, the `wild_tree` biome palette, any
  * other `*_tree` id (never stampable), or a non-tree asset.
  */
-export const classifyTreeAsset = (asset: string): TreeAssetClass => {
-  const speciesId = resolveTreeAsset(asset);
+export const classifyTreeAsset = (growth: TreeProfiles, asset: string): TreeAssetClass => {
+  const speciesId = resolveTreeAsset(growth, asset);
   if (speciesId) return { kind: 'species', speciesId };
   const id = bareAssetId(asset);
   if (id === TREE_PALETTE_ASSET) return { kind: 'palette' };
-  return id.endsWith('_tree') ? { kind: 'unknown_tree', id } : { kind: 'none' };
+  return isTreeReference(id) ? { kind: 'unknown_tree', id } : { kind: 'none' };
 };
 
 /** True for every asset world tree stamping owns: species ids and the biome palette. */
-export const isTreeAsset = (asset: string): boolean => {
-  const { kind } = classifyTreeAsset(asset);
+export const isTreeAsset = (growth: TreeProfiles, asset: string): boolean => {
+  const { kind } = classifyTreeAsset(growth, asset);
   return kind === 'species' || kind === 'palette';
 };
 
@@ -294,14 +116,15 @@ export const isTreeAsset = (asset: string): boolean => {
  * available species grows in `biome` (an empty palette places no tree).
  */
 export const pickTreePaletteSpecies = (
+  growth: TreeProfiles,
   biome: WorldBiomeId,
   available: readonly TreeSpeciesId[],
   u: number,
   insideSettlement: boolean,
 ): TreeSpeciesId | null => {
   const weighted = available
-    .map((id) => [id, TREE_SPECIES_META[id].biomeWeights[biome] ?? 0] as const)
-    .filter(([id, w]) => w > 0 && (!insideSettlement || TREE_SPECIES_META[id].tier !== 'forest'));
+    .map((id) => [id, growth.species[id]!.biomeWeights[biome] ?? 0] as const)
+    .filter(([id, w]) => w > 0 && (!insideSettlement || isVillageTree(growth, id)));
   const total = weighted.reduce((sum, [, w]) => sum + w, 0);
   if (total <= 0) return null;
   let acc = Math.min(Math.max(u, 0), 1 - Number.EPSILON) * total;
@@ -312,12 +135,18 @@ export const pickTreePaletteSpecies = (
   return weighted[weighted.length - 1]![0];
 };
 
-const PALETTE_CROWN_RADIUS_M =
-  Math.max(...TREE_SPECIES_IDS.map((id) => TREE_SPECIES_META[id].maxSpreadM)) / 2;
-
 /** Crown clearance radius of a tree asset (half its widest catalog spread), else `null`. */
-export const treeCrownRadiusM = (asset: string): number | null => {
-  const speciesId = resolveTreeAsset(asset);
-  if (speciesId) return TREE_SPECIES_META[speciesId].maxSpreadM / 2;
-  return classifyTreeAsset(asset).kind === 'palette' ? PALETTE_CROWN_RADIUS_M : null;
+export const treeCrownRadiusM = (
+  growth: TreeProfiles,
+  asset: string,
+  palette?: readonly string[],
+): number | null => {
+  const speciesId = resolveTreeAsset(growth, asset);
+  if (speciesId) return growth.species[speciesId]!.maxSpreadM / 2;
+  return classifyTreeAsset(growth, asset).kind === 'palette'
+    ? Math.max(
+        0,
+        ...(palette ?? Object.keys(growth.species)).map((id) => growth.species[id]!.maxSpreadM),
+      ) / 2
+    : null;
 };

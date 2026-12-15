@@ -51,10 +51,12 @@
     "packages/engine-core/tests/audit/chunkperfplans.test.ts": ["packages/engine-core/tests/audit/chunkperfwalled.test.ts"],
     "packages/engine-core/tests/audit/chunkperftown.test.ts": ["packages/engine-core/tests/audit/chunkperfwalled.test.ts"],
     "packages/engine-core/tests/export/structinterior.test.ts": ["packages/engine-core/tests/export/interiortavern.test.ts"],
-    "packages/engine-core/tests/program/lodstructures2.test.ts": ["packages/engine-core/tests/program/lodstructures1.test.ts"],
-    "packages/engine-core/tests/program/towerproxy.test.ts": ["packages/engine-core/tests/program/towerproxy2.test.ts"],
-    "packages/engine-core/tests/program/villagetrees2.test.ts": ["packages/engine-core/tests/program/villagetrees.test.ts"],
-    "packages/engine-core/tests/program/worldcivil.test.ts": ["packages/engine-core/tests/program/worldcivil2.test.ts"],
+    "packages/engine-core/tests/program/lodstructurescale.test.ts": ["packages/engine-core/tests/program/lodstructures.test.ts"],
+    "packages/engine-core/tests/program/towerproxy.test.ts": ["packages/engine-core/tests/program/towerbudget.test.ts"],
+    "packages/engine-core/tests/program/villagetreesdensity.test.ts": ["packages/engine-core/tests/program/villagetrees.test.ts"],
+    "packages/engine-core/tests/program/worldcivil.test.ts": ["packages/engine-core/tests/program/metrogrid.test.ts"],
+    "packages/engine-core/tests/program/streetwallscale.test.ts": ["packages/engine-core/tests/program/streetwall.test.ts"],
+    "packages/engine-core/tests/program/worldgltfscale.test.ts": ["packages/engine-core/tests/program/worldchunkbounds.test.ts"],
     "packages/engine-core/tests/program/worldlifecities.test.ts": ["packages/engine-core/tests/program/worldlife.test.ts"]
   },
   "tools": {

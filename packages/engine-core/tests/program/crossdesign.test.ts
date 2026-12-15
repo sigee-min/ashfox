@@ -1,3 +1,4 @@
+import { fixturePath, fixtureSource } from '../support/fixtures';
 import { checkAliasSuggestions } from '../support/aliases';
 import { ambienceSpec, INDEX_SOURCE, INDEX_PATH } from '../support/defaults';
 import { decodeUnitNumber } from '../../src/project/program/syntax/blockLowering';
@@ -16,7 +17,17 @@ import { parseFailureError, SourceFailureError } from '../../src/project/source/
 import { resolveWorldAmbience } from '../../src/compiler/world/ambienceDesign';
 import { compileDirectoryWorkspace } from '../support/camera';
 import type { DirectoryFile } from '../../src/project/directory/contract';
-import { baseSrc } from '../support/designSources';
+const baseSrc = `ashfox 1
+module base_mod {
+  export design Base {
+    tone: color = #dcf7fc;
+    width: unit = 4u;
+    px_inset: texel = 4px;
+    roof: string = "hip";
+    mat: string = "iron";
+    dur: second = 0.3s;
+  }
+}`;
 
 const ws = (
   entries: readonly { readonly name: string; readonly path: string }[],
@@ -242,7 +253,7 @@ if (!badSoundUnevalRes.ok) {
 // Schema-bound designs share both parser entry points.
 const source = loadStdLibsCached().get(ambienceSpec)!;
 const readPreset = (source: string) => (lookup: string) =>
-  lookup === INDEX_PATH ? INDEX_SOURCE : source;
+  lookup === fixturePath ? fixtureSource : lookup === INDEX_PATH ? INDEX_SOURCE : source;
 const { ambience } = resolveWorldAmbience('test', readPreset(source));
 assert.deepEqual(
   ambience.layout.buildings.filter((r) => r.exclusive).flatMap((r) => r.query.any),

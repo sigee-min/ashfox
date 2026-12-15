@@ -12,7 +12,7 @@ const grades = (padElevation: number, wet = false) => {
   env.lockedPads[door] = 1;
   if (wet) env.waterLevel[door] = 20;
   const entries = [{ ...entry, placement: { ...entry.placement, padElevation } }];
-  const { lanes } = compileVillageLanes({ ...village, entries }, env);
+  const { lanes } = compileVillageLanes({ ...village, entries }, env, 'village.ashfox');
   const street = lanes.find((l) => l.id === 'ns_s')!;
   assert.deepEqual(
     street.points.map((p) => p[1]),

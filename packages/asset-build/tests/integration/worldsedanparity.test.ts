@@ -13,8 +13,6 @@ const SEDAN_POIS = Array.from(
 
 const WORLD_WITH_SEDAN = `ashfox 1
 world sedan_vale {
-  import "../structures/civil/bridge_arch.ashfox" as bridge_arch;
-  import "../structures/civil/bridge_timber.ashfox" as bridge_timber;
   terrain { size = 128u; chunk_size = 64u; seed = 9; sea_level = 0; hydrology { rivers = 0; lakes = false; } }
   region plain { landform = continent; at = (24, 20); radius = 100; blend = 4; elevation = 1; climate = temperate; }
   region isle { landform = island; at = (-36, -36); radius = 26; elevation = 64; climate = temperate; blend = 4; }

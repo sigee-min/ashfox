@@ -7,19 +7,21 @@ import type {
   WorldTimeStage,
 } from '../../../../../../packages/library/sdk/spec/worldManifest';
 
-export const METALWORK_ACTIVITY = 'smith';
-
-export type WorldLifeActivity =
-  | 'door'
-  | 'sit'
-  | 'browse'
-  | 'draw_water'
-  | 'read_notices'
-  | typeof METALWORK_ACTIVITY
-  | 'chores'
-  | 'tend_field'
-  | 'watch'
-  | 'forage';
+const activities = [
+  'door',
+  'sit',
+  'browse',
+  'draw_water',
+  'read_notices',
+  'smith',
+  'chores',
+  'tend_field',
+  'watch',
+  'forage',
+] as const;
+export type WorldLifeActivity = (typeof activities)[number];
+export const isLifeActivity = (value: string): value is WorldLifeActivity =>
+  activities.some((a) => a === value);
 
 export type Destination = 'water' | 'notices' | 'shopping' | 'rest' | 'morning' | 'midday';
 export type PropSide = 'front' | 'left' | 'right' | 'back';

@@ -7,6 +7,7 @@ const { fork } = require('node:child_process');
 const { register } = require('../../scripts/tests/tsRegister');
 const {
   integrationRoots,
+  isPoolSubject,
   discoverTests,
   parseShardSpec,
   selectTests,
@@ -20,19 +21,6 @@ const { poolSize } = require('../../scripts/tests/poolSize');
 const TEST_ROOTS = integrationRoots.map(
   (root) => path.resolve(__dirname, '../..', root, 'tests') + path.sep,
 );
-// Test workers build assets single-threaded (ASHFOX_JOBS=1) so the forked pool is the only
-// fan-out. Files whose subject is the parallel asset-build pool set ASHFOX_JOBS to
-// os.availableParallelism() themselves and run one file at a time.
-const POOL_SUBJECT_TESTS = new Set([
-  'build.test.ts',
-  'perfcaching.test.ts',
-  'worldparallel.test.ts',
-  'worldbundle.test.ts',
-  'showcasecache.test.ts',
-  'worldsedanparity.test.ts',
-]);
-const isPoolSubject = (file) => POOL_SUBJECT_TESTS.has(path.basename(file));
-
 /** Headless WebGL capture units: they need Chrome and run only in the `capture` profile. */
 const CAPTURE_GROUP_FILES = require('./tests/integration/captureGroups.json');
 const CAPTURE_TESTS = new Set(Object.values(CAPTURE_GROUP_FILES));
@@ -206,6 +194,7 @@ const main = async () => {
   }
   const tests = selectTests(discovered, {
     shard: options.shard,
+    heavy: isPoolSubject,
     tier: process.env.ASHFOX_TEST_TIER,
     label: `CLI ${options.profile} tests`,
     listFile: process.env.ASHFOX_TEST_FILES || undefined,
@@ -223,8 +212,14 @@ const main = async () => {
     process.env.NODE_COMPILE_CACHE || path.join(os.tmpdir(), 'ashfox-v8-compile-cache');
   if (tests.length > 0) {
     prepareFixtureCompilerHash();
-    const ordinary = tests.filter((file) => !isPoolSubject(file));
-    for (const batch of [ordinary, ...tests.filter(isPoolSubject).map((file) => [file])])
+    // A pool subject exercises its own parallel build and owns the worker pool.
+    const ordinary = [],
+      isolated = [];
+    for (const file of tests) {
+      if (isPoolSubject(file)) isolated.push([file]);
+      else ordinary.push(file);
+    }
+    for (const batch of [ordinary, ...isolated])
       if (batch.length)
         await runParallelPool({
           tests: batch,

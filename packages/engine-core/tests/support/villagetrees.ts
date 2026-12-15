@@ -1,6 +1,7 @@
+import { testGrowth, speciesProfiles, testFixture } from './fixtures';
 import { testStructureCatalog } from './look';
 import assert from 'node:assert/strict';
-import { assertBeaconGeometry } from './beaconglb';
+import { assertBeaconGeometry } from './worldgltf';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 
 import { checkWorldChunkByteBudget } from '../../src/audit/world/chunkPerf';
@@ -13,13 +14,9 @@ import {
 import { hitsSettlementFootprint } from '../../src/compiler/world/landUse';
 import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
 import { PROP_GAP_M } from '../../src/compiler/world/siteGeometry';
-import {
-  resolveTreeAsset,
-  TREE_SCALE_TIERS,
-  TREE_SPECIES_META,
-} from '../../src/compiler/world/treeCatalog';
+import { resolveTreeAsset, TREE_SCALE_TIERS } from '../../src/compiler/world/treeCatalog';
 import type { WorldProduct } from '../../src/compiler/world/contract';
-import { propSpecOf } from '../../src/compiler/world/village/propCatalog';
+
 import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/village/regime';
 import { prepareDirectoryWorld } from './directoryworld';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
@@ -37,7 +34,7 @@ import { streetTreeSiteViolation } from '../../src/compiler/world/village/street
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
 import { getChunkBlockProps } from '../../src/export/targets/gltf/world/worldTreeIndex';
 
-// Shared by the village tree units (villagetrees, villagetrees2).
+// Shared by the village tree units (villagetrees, villagetreesdensity).
 export const villageTrees = (product: WorldProduct) =>
   product.settlements.flatMap((s) =>
     (s.village?.props ?? []).filter((p) => p.kind === 'tree').map((p) => ({ s, p })),
@@ -45,10 +42,10 @@ export const villageTrees = (product: WorldProduct) =>
 
 export const assertSettlementTreeTiers = (product: WorldProduct): void => {
   for (const { s, p } of villageTrees(product)) {
-    const species = resolveTreeAsset(p.asset);
+    const species = resolveTreeAsset(testGrowth, p.asset);
     assert.ok(species, p.id);
     assert.equal(
-      TREE_SPECIES_META[species].tier,
+      speciesProfiles[species]!.tier,
       s.regime === 'modern_urban' ? 'street' : 'courtyard',
       `${product.id} ${s.name} ${p.id}`,
     );
@@ -116,10 +113,10 @@ export const assertVillageTrees = (product: WorldProduct): void => {
 const placedTreesOf = (product: WorldProduct) => [
   ...villageTrees(product).map(({ p }) => ({ id: p.id, asset: p.asset, position: p.position })),
   ...product.pois
-    .filter((p) => resolveTreeAsset(p.asset) !== null)
+    .filter((p) => resolveTreeAsset(testGrowth, p.asset) !== null)
     .map((p) => ({ id: `poi:${p.name}`, asset: p.asset, position: p.position })),
   ...product.scatters
-    .filter((s) => resolveTreeAsset(s.asset) !== null)
+    .filter((s) => resolveTreeAsset(testGrowth, s.asset) !== null)
     .map((s, idx) => ({
       id: `scatter:${s.scatterName}#${idx}`,
       asset: s.asset,
@@ -128,7 +125,7 @@ const placedTreesOf = (product: WorldProduct) => [
 ];
 
 const placedLampsOf = (product: WorldProduct): readonly PlacementBox[] => {
-  const [w, d] = propSpecOf('modern_streetlight').half;
+  const [w, d] = testFixture('modern_streetlight').half;
   const lampBox = (
     position: readonly [number, number, number],
     facingDeg: number,
@@ -232,9 +229,9 @@ export const auditStreetCrowns = (product: WorldProduct): void => {
   const allTrees = placedTreesOf(product).map((t) => ({
     ...t,
     centre: [t.position[0], t.position[2]] as const,
-    speciesId: resolveTreeAsset(t.asset)!,
+    speciesId: resolveTreeAsset(testGrowth, t.asset)!,
   }));
-  const streetTrees = allTrees.filter((t) => isStreetTreeAsset(t.asset));
+  const streetTrees = allTrees.filter((t) => isStreetTreeAsset(testGrowth, t.asset));
   assert.ok(streetTrees.length > 0, `${product.id} plants street trees`);
   const lamps = placedLampsOf(product);
   const lanes = [
@@ -258,7 +255,7 @@ export const auditStreetCrowns = (product: WorldProduct): void => {
     for (const other of allTrees) {
       if (other === t) continue;
       const [ox, oz] = other.centre;
-      if (isStreetTreeAsset(other.asset)) {
+      if (isStreetTreeAsset(testGrowth, other.asset)) {
         const otherCrown: PlacementBox = {
           position: [ox, 0, oz],
           facingDeg: 0,
@@ -269,7 +266,7 @@ export const auditStreetCrowns = (product: WorldProduct): void => {
           `${t.id} clears neighbouring street crown ${other.id}`,
         );
       } else {
-        const minDist = (street.maxSpreadM + TREE_SPECIES_META[other.speciesId].maxSpreadM) * 0.5;
+        const minDist = (street.maxSpreadM + speciesProfiles[other.speciesId]!.maxSpreadM) * 0.5;
         assert.ok(
           Math.hypot(cx - ox, cz - oz) >= minDist - 1e-6,
           `${t.id} clears neighbouring ${other.asset} crown ${other.id}`,
@@ -296,7 +293,7 @@ export const assertCrownCorners = (
     ),
     'corner.ashfox',
   );
-  const anchors = collectGameplayAnchors(source);
+  const anchors = collectGameplayAnchors(source, {}, testGrowth);
   const original = settlement.placements[0]!;
   for (const [x, blocked] of [
     [17.25, true],
@@ -311,6 +308,8 @@ export const assertCrownCorners = (
     assert.ok(Math.hypot(x - 15.5, 1.75) > 2);
     assert.equal(hitsGameplayAnchor(anchors, building), blocked);
     const result = streetTreeSiteViolation([15.5, -0.5], {
+      growth: testGrowth,
+      fixtures: {},
       settlements: [{ ...settlement, village: undefined, placements: [building] }],
       roads: [],
     });
@@ -343,7 +342,7 @@ export const assertGeneratedStreetPoiClearance = (compile: (poi: string) => Worl
   ]) {
     const world = compile(poi);
     assert.equal(world.pois.length, 1);
-    assert.ok(!isStreetTreeAsset(world.pois[0]!.asset));
+    assert.ok(!isStreetTreeAsset(testGrowth, world.pois[0]!.asset));
     assert.ok(
       villageTrees(world).some(
         ({ p }) => p.id === 'tree_plaza_2' && p.position[0] === -7.5 && p.position[2] === 5.5,

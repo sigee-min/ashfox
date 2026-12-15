@@ -1,4 +1,5 @@
 import { asState } from '../support/blocks';
+import { registerTest } from '../support/pending';
 import { compileOne } from '../support/trimfixture';
 import { literal as toLiteral } from '../support/blocks';
 import { literal } from '../support/blocks';
@@ -436,10 +437,4 @@ const main = async (): Promise<void> => {
   console.log('ashfox roof watertightness, valley miter, and rake soffit tests ok');
 };
 
-const pending = main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
-const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
-  .__ashfoxEngineTestPromises;
-if (Array.isArray(bucket)) bucket.push(pending);
+registerTest(main());

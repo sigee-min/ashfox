@@ -95,14 +95,6 @@ const TEXTURE_KEYS = [
   'emissiveMap',
 ] as const;
 
-const disposeMaterialWithTextures = (mat: THREE.Material): void => {
-  for (const key of TEXTURE_KEYS) {
-    const tex = Reflect.get(mat, key);
-    if (isThreeTexture(tex)) tex.dispose();
-  }
-  mat.dispose();
-};
-
 /** Releases world lighting, chunk streamer state, and GPU resources owned by a scene tree. */
 export const disposeGlbTree = (root: THREE.Object3D): void => {
   getWorldLighting(root)?.dispose();
@@ -110,6 +102,17 @@ export const disposeGlbTree = (root: THREE.Object3D): void => {
     root.userData as { __ashfoxChunkStreamer?: { readonly dispose?: () => void } } | undefined
   )?.__ashfoxChunkStreamer;
   streamer?.dispose?.();
+  const textures = new Set<THREE.Texture>();
+  const disposeMaterialWithTextures = (mat: THREE.Material): void => {
+    for (const key of TEXTURE_KEYS) {
+      const tex = Reflect.get(mat, key);
+      if (isThreeTexture(tex) && !textures.has(tex)) {
+        textures.add(tex);
+        tex.dispose();
+      }
+    }
+    mat.dispose();
+  };
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     mesh.geometry?.dispose();

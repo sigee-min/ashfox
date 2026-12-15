@@ -14,9 +14,21 @@ const frond = {
 };
 
 withFloraRoot(async (root) => {
-  const direct = worldReplyTask([catalog, frond]);
+  const plants = {
+    path: 'plants.ashfox',
+    source: `ashfox 1 module plants {
+      export design Sedge : flora { tags = [sedge]; form = cross; texture = quartz_sedge; }
+    }`,
+  };
+  const direct = worldReplyTask(
+    [catalog, frond, plants],
+    `
+    import "./plants.ashfox" as plants;
+    flora { asset = plants.Sedge; density = 0.8; habitat = temperate_forest; }
+  `,
+  );
   const cold = planWorld(root, direct.files);
-  for (const path of [catalog.path, frond.path, materialPath])
+  for (const path of [plants.path, catalog.path, frond.path, materialPath])
     assert.ok(cold.closurePaths.includes(path));
   const warm = planWorld(root, direct.files);
   assert.deepEqual(warm, cold);

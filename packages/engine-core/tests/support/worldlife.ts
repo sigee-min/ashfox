@@ -1,3 +1,4 @@
+import { dressingSource } from './fixtures';
 import { ambientSpec, INDEX_SOURCE, INDEX_PATH } from './defaults';
 import { worldLifeModels } from '../../../../packages/library/sdk/spec/lifeModels';
 import assert from 'node:assert/strict';
@@ -22,7 +23,9 @@ const STD_AMBIENT_SOURCE = fs.readFileSync(
   'utf8',
 );
 const RESOLVED_AMBIENT = resolveWorldAmbient('worldlifesdk.ashfox', (p) =>
-  p === INDEX_PATH ? INDEX_SOURCE : p === STD_AMBIENT_PATH ? STD_AMBIENT_SOURCE : undefined,
+  p === INDEX_PATH
+    ? INDEX_SOURCE
+    : (dressingSource(p) ?? (p === STD_AMBIENT_PATH ? STD_AMBIENT_SOURCE : undefined)),
 ).ambient;
 
 const LIFE_EMITTERS = [

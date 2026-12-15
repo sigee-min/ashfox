@@ -24,40 +24,11 @@ export type AssetPick =
 // The cutoff can save work without making exhaustion depend on candidate order.
 const MAX_TAG_DISTANCE_CELLS = 1_000_000;
 
-const normalize = ({ all = [], any = [], none = [] }: TagQuery) => {
-  // Charge every supplied term, even when repeated, without flattening the query.
-  let rows = 0;
-  const clause = (names: readonly string[]) => {
-    const distinct = new Set<string>();
-    for (const name of names) {
-      rows += name.length + 1;
-      distinct.add(name);
-    }
-    return distinct;
-  };
-  const required = clause(all);
-  const alternatives = clause(any);
-  const excluded = clause(none);
-  return { rows, required, alternatives, excluded };
-};
-
-const matches = (
-  { required, alternatives, excluded }: ReturnType<typeof normalize>,
-  tags: readonly string[],
-) => {
-  if (required.size > tags.length) return false;
-  const present = new Set(tags);
-  for (const tag of required) if (!present.has(tag)) return false;
-  for (const tag of excluded) if (present.has(tag)) return false;
-  for (const tag of alternatives) if (present.has(tag)) return true;
-  return !alternatives.size;
-};
-
-export const tagMatcher = (query: TagQuery) => {
-  const clauses = normalize(query);
-  return (tags: readonly string[]) => matches(clauses, tags);
-};
-
+import {
+  normalizeTags as normalize,
+  matchesTags as matches,
+} from '../../project/program/syntax/tagQuery';
+export { tagMatcher } from '../../project/program/syntax/tagQuery';
 const candidateTags = (pool: readonly AssetCandidate[], rows: number) => {
   let remaining = MAX_TAG_DISTANCE_CELLS;
   const tags = new Set<string>();

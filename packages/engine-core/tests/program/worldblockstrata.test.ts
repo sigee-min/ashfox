@@ -13,11 +13,11 @@ import { parseWorldSource } from '../../src/project/world';
 import { buildTerrainPbrMaterial } from '../../src/export/targets/gltf/world/terrainMaterial';
 
 import { resolvePropBundle } from '../../src/export/targets/gltf/world/propBundle';
-import { testPropModels } from '../support/propbundle';
+import { compileTestModels } from '../support/propbundle';
 import { STRATA_MID_DEPTH } from '../../src/export/targets/gltf/world/worldSurfaceTable';
 import { TERRAIN_SURFACE_STRATA } from '../../src/export/targets/gltf/world/worldSurfaceTable';
 import { decodePrimitive, parseGlb } from './blockglb';
-import { compileTestWorld } from '../support/world';
+import { compileTerrain } from '../support/world';
 import { SURFACE_CLASSES } from '../../../../packages/library/sdk/spec/surface';
 import { sourceTable } from '../../src/export/targets/gltf/world/surfaceRegistry';
 import { columnStrata } from '../../src/export/targets/gltf/world/worldRisers';
@@ -57,7 +57,9 @@ const assertExhaustiveStrata = (): void => {
     false,
     'prop_bark_top must not exist in propRoles',
   );
-  assert.ok(resolvePropBundle('village_bench', testPropModels()).solid.positions.length > 0);
+  const bench = 'village_bench';
+  const models = new Map([[bench, compileTestModels([bench]).get(bench)!.model]]);
+  assert.ok(resolvePropBundle(bench, models).solid.positions.length > 0);
   const matExtras = (
     buildTerrainPbrMaterial(testSurfaceCatalog, 1).extras as {
       ashfoxTerrainArray: {
@@ -72,7 +74,7 @@ const assertExhaustiveStrata = (): void => {
 };
 
 const assertGreedyUvTransform = (): void => {
-  const flat = compileTestWorld(
+  const flat = compileTerrain(
     parseWorldSource(
       `ashfox 1\nworld greedy_uv_tx {\n  terrain { size = 64u; chunk_size = 64u; seed = 3; hydrology { rivers = 0; lakes = false; } }\n  region pad { landform = continent; at = (0, 0); radius = 128; elevation = 8; climate = temperate; blend = 0; }\n}`,
       'greedy_uv_tx.ashfox',

@@ -1,6 +1,6 @@
 import { testTable } from '../support/atlas';
 import assert from 'node:assert/strict';
-import type { WorldPropAsset } from '../../src/compiler/world/village';
+
 import type { GltfMesh, GltfNode } from '../../src/export/targets/gltf/contract';
 import { encodeGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
@@ -19,7 +19,7 @@ import { testPropModels } from '../support/propbundle';
 const propModels = testPropModels();
 
 // #362: merged scatter uses TEXCOORD_1.x; GPU-instanced scatter keeps a split-free wire partition.
-const mkProp = (x: number, asset: WorldPropAsset = 'village_lantern'): InstancedWorldProp => ({
+const mkProp = (x: number, asset: string = 'village_lantern'): InstancedWorldProp => ({
   asset,
   position: [x, 2, 3],
   rotationY: 0,
@@ -177,7 +177,7 @@ for (const count of [threshold - 1, threshold, threshold + 1]) {
   );
 }
 
-const assets: readonly WorldPropAsset[] = [
+const assets: readonly string[] = [
   'village_lantern',
   'village_barrels',
   'village_crates',

@@ -1,13 +1,8 @@
-// @exclusive-cpu
+import { testFixtures } from '../support/fixtures';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {
-  compileModelToPropBundle,
-  evaluateAssetQuality,
-  type CompiledModel,
-  type ModelPropBundle,
-} from '../../src';
+import { compileModelToPropBundle, evaluateAssetQuality, type ModelPropBundle } from '../../src';
 import { prepareWorldWorkspaceEntry } from '../../src/exports/world';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import {
@@ -19,22 +14,17 @@ import {
   previewBench,
   worldWorkspaceConfig,
   worldSource,
-  STD_FILES,
 } from './worldproviders';
 import { compileDirectoryWorkspace } from '../support/camera';
-import { type WorldPropAsset } from '../../src/compiler/world/village/propCatalog';
-import { STANDARD_FIXTURES } from '../../src/compiler/world/village/propCatalog';
 
 import { resolvePropBundle } from '../../src/export/targets/gltf/world/propBundle';
-import { isWorldPropAsset } from '../../src/project/world/propIds';
+
 import type { ProjectForwardDirection, Vec3 } from '../../src/model/identity';
 import { assertValidPropGeometry, compileTestModels } from '../support/propbundle';
 
 import { propSource, markerFile, finishFile } from '../support/propmodel';
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
-const compileFixtureModels = (names: readonly string[]): ReadonlyMap<string, CompiledModel> =>
-  new Map([...compileTestModels(names)].map(([name, prod]) => [name, prod.model]));
-
+import { loadStdLibsCached, compileDirectoryDiskCached } from '../support/showcasecache';
 const POI_MODELS = [
   'wall_lantern',
   'town_signpost',
@@ -56,9 +46,11 @@ const EXPECTED_BOUNDS: Readonly<
 const EMISSIVE_POIS = new Set<string>(['wall_lantern', 'goblin_war_totem']);
 
 // 1. Verify all 5 POI models convert cleanly with exact meter bounds and emissive separation.
-const compiledA = compileFixtureModels(POI_MODELS);
+const catalogAssets = Object.keys(testFixtures);
+const catalog = compileTestModels(catalogAssets, compileDirectoryDiskCached);
+const everyProp = new Map([...catalog].map(([name, product]) => [name, product.model]));
 for (const name of POI_MODELS) {
-  const model = compiledA.get(name);
+  const model = everyProp.get(name);
   assert.ok(model, `Missing compiled POI model: ${name}`);
   const bundle = compileModelToPropBundle(model);
   assertValidPropGeometry(`${name}.solid`, bundle.solid);
@@ -79,10 +71,10 @@ for (const name of POI_MODELS) {
 }
 
 // 2. Determinism: independent compile produces byte-identical vertex/index arrays and bounds.
-const compiledB = compileFixtureModels(['wall_lantern', 'goblin_war_totem']);
+const compiledB = compileTestModels(['wall_lantern', 'goblin_war_totem']);
 for (const name of ['wall_lantern', 'goblin_war_totem'] as const) {
-  const bA = compileModelToPropBundle(compiledA.get(name)!);
-  const bB = compileModelToPropBundle(compiledB.get(name)!);
+  const bA = compileModelToPropBundle(everyProp.get(name)!);
+  const bB = compileModelToPropBundle(compiledB.get(name)!.model);
   assert.notEqual(bA, bB, `${name}: distinct CompiledModel instances should compile independently`);
   assert.deepEqual(bA.bounds, bB.bounds);
   assert.deepEqual(bA.solid.positions, bB.solid.positions);
@@ -96,9 +88,9 @@ for (const name of ['wall_lantern', 'goblin_war_totem'] as const) {
 
 // 3. Verify all 4 unlit fixture props compile and flatten cleanly.
 const UNLIT_PROPS = ['village_bench', 'modern_bench', 'notice_board', 'village_crates'] as const;
-const compiledProps = compileFixtureModels(UNLIT_PROPS);
+
 for (const name of UNLIT_PROPS) {
-  const model = compiledProps.get(name);
+  const model = everyProp.get(name);
   assert.ok(model, `Missing compiled fixture model: ${name}`);
   const bundle = compileModelToPropBundle(model);
   assertValidPropGeometry(`${name}.solid`, bundle.solid);
@@ -107,16 +99,19 @@ for (const name of UNLIT_PROPS) {
 }
 
 // 4. Verify directory-compiled WorldProduct.models lookup without duplicate .ashfox parsing.
-const worldRes = compileDirectoryWorkspace(worldWorkspaceConfig, [
-  ...STD_FILES,
-  markerFile(),
-  finishFile(['wall_lantern']),
-  {
-    path: 'assets/models/props/wall_lantern.ashfox',
-    source: propSource('wall_lantern'),
-  },
-  { path: 'assets/worlds/prop_lookup_world.ashfox', source: worldSource },
-]);
+const worldRes = compileDirectoryWorkspace(
+  worldWorkspaceConfig,
+  [
+    markerFile(),
+    finishFile(['wall_lantern']),
+    {
+      path: 'assets/models/props/wall_lantern.ashfox',
+      source: propSource('wall_lantern'),
+    },
+    { path: 'assets/worlds/prop_lookup_world.ashfox', source: worldSource },
+  ],
+  loadStdLibsCached(),
+);
 assert.equal(
   worldRes.ok,
   true,
@@ -138,7 +133,11 @@ for (const samePackage of [true, false]) {
     [benchWorld('world_a', benchA), benchWorld('world_b', benchB)],
     samePackage,
   );
-  const built = compileDirectoryWorkspace(JSON.stringify(explicit.config), explicit.files);
+  const built = compileDirectoryWorkspace(
+    JSON.stringify(explicit.config),
+    explicit.files,
+    loadStdLibsCached(),
+  );
   assert.ok(built.ok, JSON.stringify(built.ok ? [] : built.diagnostics));
   const models = built.products.filter((p) => p.kind === 'model');
   const worlds = built.products.filter((p) => p.kind === 'world');
@@ -161,7 +160,11 @@ for (const samePackage of [true, false]) {
   }
   const ambiguous = benchWorkspace([benchWorld('world_ambiguous')], samePackage);
   for (const outcome of [
-    compileDirectoryWorkspace(JSON.stringify(ambiguous.config), ambiguous.files),
+    compileDirectoryWorkspace(
+      JSON.stringify(ambiguous.config),
+      ambiguous.files,
+      loadStdLibsCached(),
+    ),
     previewBench(ambiguous, worldPath('world_ambiguous')),
   ]) {
     assert.ok(!outcome.ok);
@@ -186,7 +189,7 @@ const village = (center: 'none' | 'well', provider?: string) => {
       ? { ...file, source: file.source.replace('model village_bench', 'model village_lantern') }
       : file,
   );
-  return prepareWorldWorkspaceEntry(JSON.stringify(config), providers);
+  return prepareWorldWorkspaceEntry(JSON.stringify(config), providers, loadStdLibsCached());
 };
 const unused = village('none');
 assert.ok(unused.ok, JSON.stringify(unused.ok ? [] : unused.diagnostics));
@@ -211,7 +214,7 @@ const rotate = (forward: ProjectForwardDirection, [x, y, z]: Vec3): Vec3 =>
     }) satisfies Record<ProjectForwardDirection, Vec3>
   )[forward];
 
-const asymmetricModel = compiledA.get('wall_lantern')!;
+const asymmetricModel = everyProp.get('wall_lantern')!;
 const original = compileModelToPropBundle(asymmetricModel);
 assert.notEqual(original.bounds.size[0], original.bounds.size[2]);
 assert.notEqual(original.bounds.min[2], -original.bounds.max[2]);
@@ -256,7 +259,7 @@ const ALLEY_PROPS = [
   'bunting_short',
   'bunting_long',
   'laundry_span',
-] as const satisfies readonly WorldPropAsset[];
+] as const satisfies readonly string[];
 const MARKET_PROPS = [
   'market_stall',
   'stall_cloth',
@@ -269,7 +272,7 @@ const MARKET_PROPS = [
   'laundry_line',
   'wheelbarrow',
   'hitching_rail',
-] as const satisfies readonly WorldPropAsset[];
+] as const satisfies readonly string[];
 const YARD_PROPS = [
   'village_crates',
   'village_barrels',
@@ -286,9 +289,9 @@ const YARD_PROPS = [
   'village_gate',
   'crop_grain',
   'crop_greens',
-] as const satisfies readonly WorldPropAsset[];
-const MEDIEVAL_PROPS: readonly WorldPropAsset[] = [...ALLEY_PROPS, ...MARKET_PROPS, ...YARD_PROPS];
-const STALL_AND_CART_PROPS = new Set<WorldPropAsset>([
+] as const satisfies readonly string[];
+const MEDIEVAL_PROPS: readonly string[] = [...ALLEY_PROPS, ...MARKET_PROPS, ...YARD_PROPS];
+const STALL_AND_CART_PROPS = new Set<string>([
   'market_stall',
   'stall_cloth',
   'stall_bakery',
@@ -301,10 +304,10 @@ const EPS = 1e-3;
 const vertexCount = (bundle: ModelPropBundle): number =>
   (bundle.solid.positions.length + (bundle.emissive?.positions.length ?? 0)) / 3;
 
-const assertFootprintFit = (name: WorldPropAsset, bundle: ModelPropBundle): void => {
+const assertFootprintFit = (name: string, bundle: ModelPropBundle): void => {
   const [minX, minY, minZ] = bundle.bounds.min;
   const [maxX, , maxZ] = bundle.bounds.max;
-  const [halfAcross, halfDeep] = STANDARD_FIXTURES[name].half;
+  const [halfAcross, halfDeep] = testFixtures[name]!.half;
   assert.equal(minY, 0, `${name}: expected grounded minY === 0`);
   assert.ok(
     minX >= -halfAcross - EPS && maxX <= halfAcross + EPS,
@@ -314,17 +317,16 @@ const assertFootprintFit = (name: WorldPropAsset, bundle: ModelPropBundle): void
     minZ >= -halfDeep - EPS && maxZ <= halfDeep + EPS,
     `${name}: Z [${minZ}, ${maxZ}]m exceeds +-${halfDeep}m`,
   );
-  const solidM: number | undefined = (STANDARD_FIXTURES[name] as { readonly solidM?: number })
-    .solidM;
+  const solidM: number | undefined = (testFixtures[name]! as { readonly solidM?: number }).solidM;
   if (solidM !== undefined) {
     assert.ok(bundle.bounds.size[1] <= solidM + EPS, `${name}: taller than ${solidM}m`);
   }
 };
 
 assert.equal(new Set(MEDIEVAL_PROPS).size, 39, 'Phase 4 pack must list 39 distinct props');
-const medieval = compileTestModels(MEDIEVAL_PROPS);
+
 for (const name of MEDIEVAL_PROPS) {
-  const product = medieval.get(name)!;
+  const product = catalog.get(name)!;
   const audit = evaluateAssetQuality({
     model: product.model,
     telemetry: product.telemetry,
@@ -343,8 +345,8 @@ for (const name of MEDIEVAL_PROPS) {
   }
 }
 
-const fixtureWorldPropIds = (): ReadonlySet<WorldPropAsset> => {
-  const ids = new Set<WorldPropAsset>();
+const fixtureWorldPropIds = (): ReadonlySet<string> => {
+  const ids = new Set<string>();
   const worlds = 'docs/showcase/assets/worlds';
   for (const root of ['packages/engine-core/tests', 'apps/cli/tests', worlds]) {
     const dir = path.join(REPO_ROOT, root);
@@ -355,7 +357,7 @@ const fixtureWorldPropIds = (): ReadonlySet<WorldPropAsset> => {
       if (!file.isFile() || !/\.(?:ts|ashfox)$/.test(file.name)) continue;
       const source = fs.readFileSync(path.join(file.parentPath, file.name), 'utf8');
       for (const [id] of source.matchAll(/\b[a-z][a-z0-9_]*\b/g)) {
-        if (isWorldPropAsset(id)) ids.add(id);
+        if (Object.hasOwn(testFixtures, id)) ids.add(id);
       }
     }
   }
@@ -363,8 +365,7 @@ const fixtureWorldPropIds = (): ReadonlySet<WorldPropAsset> => {
 };
 
 // 6. Coverage: the native fixture catalog provides every prop, including all fixture references.
-const catalogAssets = Object.keys(STANDARD_FIXTURES) as WorldPropAsset[];
-const everyProp = compileFixtureModels(catalogAssets);
+
 const uncovered = [...fixtureWorldPropIds()].filter((id) => !everyProp.has(id)).sort();
 assert.deepEqual(uncovered, [], 'All fixture prop IDs must have compiled fixture models');
 for (const name of catalogAssets) {
@@ -378,11 +379,15 @@ assert.ok(
 
 // 7. Phase 5 (#373) hard-cut scatter contract: 100% compiled .ashfox models, fail-closed on missing.
 for (const name of catalogAssets) {
-  const adapted = resolvePropBundle(name, everyProp);
+  const adapted = resolvePropBundle(name, everyProp, testFixtures[name]?.mountHeightM?.[1]);
   assertValidPropGeometry(`${name}.scatter`, adapted.solid);
-  assert.equal(resolvePropBundle(name, everyProp), adapted, `${name}: scatter WeakMap cache hit`);
+  assert.equal(
+    resolvePropBundle(name, everyProp, testFixtures[name]?.mountHeightM?.[1]),
+    adapted,
+    `${name}: scatter WeakMap cache hit`,
+  );
   const mount = (
-    STANDARD_FIXTURES[name] as {
+    testFixtures[name]! as {
       readonly mountHeightM?: readonly [number, number];
     }
   ).mountHeightM;
@@ -401,7 +406,7 @@ assert.throws(
 assert.throws(
   () => resolvePropBundle('village_well', new Map()),
   /Missing compiled \.ashfox prop model "village_well"/,
-  'resolvePropBundle must fail closed when a referenced WorldPropAsset is missing',
+  'resolvePropBundle must fail closed when a referenced string is missing',
 );
 console.log(
   `worldmodelprop: 5 POI models, 4 std/model/prop/* props, WorldProduct.models, ${MEDIEVAL_PROPS.length} medieval props and ${catalogAssets.length}/${catalogAssets.length} catalog props passed`,

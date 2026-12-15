@@ -1,3 +1,4 @@
+import { dressingSource } from '../support/fixtures';
 import { INDEX_SOURCE, INDEX_PATH } from '../support/defaults';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -72,7 +73,9 @@ const testAuthoredPresetRoundtripReachesRenderer = (): void => {
   );
   assert.notEqual(modifiedSource, STD_AMBIENT_SOURCE);
   const { ambient } = resolveWorldAmbient('roundtrip.ashfox', (p) =>
-    p === INDEX_PATH ? INDEX_SOURCE : p === STD_AMBIENT_PATH ? modifiedSource : undefined,
+    p === INDEX_PATH
+      ? INDEX_SOURCE
+      : (dressingSource(p) ?? (p === STD_AMBIENT_PATH ? modifiedSource : undefined)),
   );
   const emitter: WorldAmbientEmitter = {
     preset: 'hearth_flame',

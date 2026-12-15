@@ -355,9 +355,15 @@ import { worldLod0ColumnGrid } from '../../src/compiler/world/columnGrid';
     throw new Error(name + reason);
   };
   const plan = () =>
-    attachBridgeKits([archBridge], terrain, (id) => arch.structures![id]!, reject)[0]!;
+    attachBridgeKits(
+      [archBridge],
+      arch.stampKits,
+      terrain,
+      (id) => arch.structures![id]!,
+      reject,
+    )[0]!;
   assert.throws(plan, /high bank/);
-  cutBridgeBanks([archBridge], terrain, reject);
+  cutBridgeBanks([archBridge], arch.stampKits, terrain, reject);
   const bridge = plan();
   const deck = bridge.kit!.filter((s) => designOf(s) === 'deck_slice');
   assert.ok(deck.length > 1 && deck.length < bridge.span * bridge.width);
