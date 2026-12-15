@@ -76,6 +76,38 @@ const assertCheckError = (
   );
 };
 
+const checkDependencyPaths = (): void => {
+  const canonical = 'module/shared.ashfox';
+  const aliases = ['./module/shared.ashfox', 'module/./shared.ashfox'];
+  for (const verb of ['check', 'render']) {
+    const invoke = (key: string) =>
+      success(run([verb, '--input-json'], JSON.stringify({ ...input, files: { [key]: shared } })));
+    const expected = invoke(canonical);
+    for (const alias of aliases) assert.deepEqual(invoke(alias), expected);
+  }
+  for (const keys of [[canonical, aliases[0]!], [aliases[0]!, canonical], aliases]) {
+    const files = Object.fromEntries(keys.map((key) => [key, shared]));
+    assertCheckError(
+      ['--input-json'],
+      'observe.source',
+      'Duplicate memory source: ' + canonical,
+      JSON.stringify({ ...input, files }),
+    );
+  }
+  for (const key of [
+    'bad/../module/shared.ashfox',
+    '/module/shared.ashfox',
+    'module\\shared.ashfox',
+  ]) {
+    assertCheckError(
+      ['--input-json'],
+      'observe.path',
+      key,
+      JSON.stringify({ ...input, files: { [key]: shared } }),
+    );
+  }
+};
+
 const checkFlagDiagnostics = (workspace: string, directory: string, file: string): void => {
   for (const inputArgs of [[workspace], [directory], [file], ['--stdin'], ['--input-json']]) {
     assertCheckError([...inputArgs, '--json', '--json'], 'observe.arguments', 'Duplicate --json');
@@ -284,6 +316,7 @@ async function main() {
   assert.equal(checkedSprite.evidence.length, 16384);
   assert.equal(checkedSprite.audit.passed, true);
   assert.deepEqual(checkedSprite.declarations.outputs, [{ format: 'png' }]);
+  checkDependencyPaths();
   const dottedEntry = { ...input, name: 'sprites/./apple.ashfox' };
   const dottedReply = success(run(['check', '--input-json'], JSON.stringify(dottedEntry)));
   assert.deepEqual(JSON.parse(String(dottedReply)).result, checkedSprite);

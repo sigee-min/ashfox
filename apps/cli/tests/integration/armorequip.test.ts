@@ -363,6 +363,18 @@ const main = async (): Promise<void> => {
     /Memory sources must all be reachable/,
   );
 
+  const dotted = readInput({
+    source: BIPED_HOST_SRC,
+    name: 'guard_host.ashfox',
+    files: {
+      './gear/plate_helm.ashfox': makeArmorPieceSrc('plate_helm', 'BipedRig', 'armor_head'),
+    },
+    equipment: { armor_head: 'gear/./plate_helm.ashfox' },
+  });
+  sealObservation(dotted);
+  const equipped = await resolveRenderEquipment(dotted, CLI, new AbortController().signal);
+  assert.equal(equipped?.armor_head?.kind, 'glb');
+
   // 5. CLI input contract & --equip argument validation.
   const parsed = readInput({
     file: 'knight.ashfox',
