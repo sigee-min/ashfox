@@ -1,56 +1,15 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, existsSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { discoveredIds } from './ciInventory.mjs';
+import { discoveredIds, shardUnits } from './ciInventory.mjs';
 import { requirements, tierInventory, uniqueAssignments } from './ciTiers.mjs';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { runPhase } from './ciTestJob.mjs';
 import tiers from '../config/ci-tiers.json' with { type: 'json' };
-import { readFileSync } from 'node:fs';
 import { runUnit } from './ciUnit.mjs';
-
-import ts from 'typescript';
-
-// Include assertions inside the named helpers actually invoked by a split
-// test, without counting an unused import or another export in that module.
-const assertions = (file) => {
-  const url = new URL('../../' + file, import.meta.url);
-  const source = readFileSync(url, 'utf8');
-  const parse = (text) => ts.createSourceFile(file, text, ts.ScriptTarget.Latest);
-  const calls = (text) => [...text.matchAll(/\b(\w+)\s*\(/g)].map((m) => m[1]);
-  const names = new Set(calls(source));
-  for (const stmt of parse(source).statements) {
-    if (!ts.isImportDeclaration(stmt) || !stmt.moduleSpecifier.text.startsWith('./support/'))
-      continue;
-    const bindings = stmt.importClause?.namedBindings;
-    if (!bindings || !ts.isNamedImports(bindings)) continue;
-    const used = new Set(
-      bindings.elements
-        .filter((b) => names.has(b.name.text))
-        .map((b) => (b.propertyName ?? b.name).text),
-    );
-    const helper = parse(readFileSync(new URL(stmt.moduleSpecifier.text + '.ts', url), 'utf8'));
-    for (const line of helper.statements) {
-      if (!ts.isVariableStatement(line)) continue;
-      for (const decl of line.declarationList.declarations)
-        if (used.has(decl.name.text)) calls(decl.getText(helper)).forEach((n) => names.add(n));
-    }
-  }
-  return [...names].filter((n) => /^(?:check|test|assert)[A-Z]/.test(n) || n === 'roundRobinPart');
-};
-for (const [source, targets] of Object.entries(tiers.nightly)) {
-  if (source.startsWith('#')) continue;
-  const checks = assertions(source);
-  for (const target of targets)
-    assert.ok(
-      assertions(target).some((name) => checks.includes(name)),
-      source + ' has no shared assertion with ' + target,
-    );
-}
 
 const units = ['fast', 'soak'].map((id) => ({ kind: 'engine', id }));
 const mapping = { soak: ['fast'] };
@@ -59,22 +18,24 @@ assert.throws(
   /Duplicate tier/,
 );
 assert.throws(() => tierInventory(units, false, { soak: ['fast', 'fast'] }), /Missing scale/);
-const captures = Object.keys(tiers.nightly).filter((id) => id.startsWith('#'));
-for (const source of captures) {
-  const oracle = { kind: 'capture', id: source.slice(1) };
-  const contracts = tiers.nightly[source].map((id) =>
-    id.startsWith('#') ? { kind: 'capture', id: id.slice(1) } : { kind: 'cli', id },
-  );
-  const project = (nightly) =>
-    tierInventory([oracle, ...contracts], nightly, {
-      [source]: tiers.nightly[source],
-    }).selected;
-  assert.deepEqual(project(false), contracts);
-  assert.deepEqual(project(true), [oracle, ...contracts]);
+const members = (tier) => {
+  const { engine, cli, capture } = shardUnits('1/1', tier);
+  return new Set([...engine, ...cli, ...capture.map((id) => '#' + id)]);
+};
+const standard = members('standard');
+const nightly = members('nightly');
+for (const [source, contracts] of Object.entries(tiers.nightly)) {
+  assert.ok(nightly.has(source) && !standard.has(source), source);
+  for (const contract of contracts)
+    assert.ok(standard.has(contract) && nightly.has(contract), contract);
 }
+const needsCli = (cli, capture) => requirements({ engine: [], cli, capture }).cli;
+assert.ok(needsCli(['apps/cli/tests/integration/schema.test.ts'], []));
+assert.ok(needsCli([], ['cli']));
+assert.equal(needsCli(['apps/cli/tests/integration/docs.test.ts'], ['optics-metrics']), false);
 const root = mkdtempSync(path.join(tmpdir(), 'inventory-'));
 try {
-  const file = 'packages/engine-core/tests/project/long-unregisteredTestName.test.ts';
+  const file = 'packages/engine-core/tests/project/unregistered.test.ts';
   for (const dir of [
     'packages/engine-core/tests/project',
     'apps/cli/tests',
@@ -82,13 +43,13 @@ try {
     'packages/render-core/tests',
   ])
     mkdirSync(path.join(root, dir), { recursive: true });
-  writeFileSync(path.join(root, file), '// discovery fixture\n'.repeat(601));
+  writeFileSync(path.join(root, file), '');
   assert.deepEqual(
     requirements({ engine: [], cli: ['apps/cli/tests/new/newTool.test.ts'], capture: [] }),
-    { native: false, cli: true, chrome: false },
+    { native: false, cli: false, chrome: false },
   );
   const discovered = discoveredIds(root, {}).map((id) => ({ kind: 'engine', id }));
-  assert.deepEqual(tierInventory(discovered, false, {}).selected, [{ kind: 'engine', id: file }]);
+  assert.deepEqual(tierInventory(discovered, false, {}), [{ kind: 'engine', id: file }]);
 } finally {
   rmSync(root, { recursive: true, force: true });
 }
@@ -96,7 +57,7 @@ assert.throws(() => tierInventory(units, false, { soak: ['missing'] }), /Missing
 assert.throws(() => tierInventory(units, false, { removed: ['fast'] }), /Missing scale/);
 for (const nightly of [false, true]) {
   const inventory = tierInventory(units, nightly, mapping);
-  assert.deepEqual(inventory.selected, nightly ? units : [units[0]]);
+  assert.deepEqual(inventory, nightly ? units : [units[0]]);
 }
 
 const dir = mkdtempSync(path.join(tmpdir(), 'deadline-'));

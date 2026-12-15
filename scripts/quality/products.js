@@ -7,14 +7,7 @@ const path = require('node:path');
 const { TOOLCHAIN, readProductSnapshot } = require('./ciProducts');
 const { compareText, sha256 } = require('../shared');
 const { DOMAINS, SHOWCASE_DOMAINS, assertBundleCoverage } = require('./productSubset');
-const {
-  diskCacheFiles,
-  finishOracleSeed,
-  hydrateDomainCaches,
-  listCacheEntries,
-  logDiskCacheReuse,
-  startTouchLog,
-} = require('./oracleCacheSeed');
+const { finishOracleSeed, hydrateDomainCaches, startTouchLog } = require('./oracleCacheSeed');
 const { validateGlbArtifacts } = require('./gltfGate');
 
 const {
@@ -300,9 +293,9 @@ const writeDomainSummary = () => {
 
 const runOraclePasses = async (build, engine, rawSnapshot, stdDir) => {
   const forceNoCache = process.env.ASHFOX_ORACLE_NOCACHE === '1';
-  if (!forceNoCache) hydrateDomainCaches(DOMAIN_CACHE_DIR, SHOWCASE_CACHE_DIR, SHOWCASE_DOMAINS);
-  const cachedBefore = diskCacheFiles(SHOWCASE_CACHE_DIR);
-  const restored = listCacheEntries(SHOWCASE_CACHE_DIR);
+  const restored = forceNoCache
+    ? null
+    : hydrateDomainCaches(DOMAIN_CACHE_DIR, SHOWCASE_CACHE_DIR, SHOWCASE_DOMAINS);
   const logDir = forceNoCache ? null : startTouchLog(build.DISK_CACHE_TOUCH_LOG_ENV);
   const pass1 = await timed('pass 1', () =>
     collectAllDomains(build, engine, {
@@ -311,7 +304,6 @@ const runOraclePasses = async (build, engine, rawSnapshot, stdDir) => {
       stdDir,
     }),
   );
-  logDiskCacheReuse(cachedBefore, diskCacheFiles(SHOWCASE_CACHE_DIR));
   if (logDir) {
     const ok = finishOracleSeed({
       build,

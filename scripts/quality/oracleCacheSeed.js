@@ -10,6 +10,13 @@ const { execFileSync } = require('node:child_process');
 const os = require('node:os');
 const path = require('node:path');
 const { sha256 } = require('../shared');
+require('../tests/tsRegister').register();
+const {
+  readBinaryEnvelope,
+  diskCacheBudgetBytes,
+  cacheEntryLimitBytes,
+} = require('../../packages/asset-build/src/node/diskCache');
+
 const isProductInput = (file) =>
   !/^packages\/(?:engine-core|audio-core|asset-build)\/src\/.+\.tsx?$/.test(file) &&
   !/^(?:README\.md$|CHANGELOG\.md$|AGENTS\.md$|apps\/site\/|docs\/(?!showcase\/)|(?:apps\/cli|packages\/(?:engine-core|audio-core))\/tests\/)/.test(
@@ -17,7 +24,6 @@ const isProductInput = (file) =>
   );
 
 const CACHE_ENTRY_RE = /\.(json|bin)$/u;
-const BINARY_MAGIC = Buffer.from('ASHFCAC1', 'ascii');
 const PRODUCT_KIND_DOMAIN = Object.freeze({
   model: 'models',
   sprite: 'sprites',
@@ -28,40 +34,18 @@ const PRODUCT_KIND_DOMAIN = Object.freeze({
 });
 
 const linkOrCopy = (src, dest) => {
-  if (fs.existsSync(dest)) return false;
   try {
     fs.linkSync(src, dest);
   } catch {
     fs.copyFileSync(src, dest);
-  }
-  return true;
-};
-
-const readBinaryCacheMeta = (filePath) => {
-  const fd = fs.openSync(filePath, 'r');
-  try {
-    const head = Buffer.alloc(16);
-    if (fs.readSync(fd, head, 0, 16, 0) < 16 || !head.subarray(0, 8).equals(BINARY_MAGIC)) {
-      return null;
-    }
-    const metaLen = head.readUInt32LE(8);
-    const blobCount = head.readUInt32LE(12);
-    const metaOffset = 16 + blobCount * 4;
-    const metaBuf = Buffer.alloc(metaLen);
-    if (fs.readSync(fd, metaBuf, 0, metaLen, metaOffset) < metaLen) return null;
-    return JSON.parse(metaBuf.toString('utf8'));
-  } catch {
-    return null;
-  } finally {
-    fs.closeSync(fd);
   }
 };
 
 /** Classifies a cache entry file to its owning showcase domain, or `'shared'` for metadata. */
 const classifyCacheDomain = (cacheDir, fileName) => {
   if (!fileName.endsWith('.bin')) return 'shared';
-  const meta = readBinaryCacheMeta(path.join(cacheDir, fileName));
-  if (!meta || typeof meta !== 'object') return 'shared';
+  const meta = readBinaryEnvelope(path.join(cacheDir, fileName))?.meta;
+  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return null;
   if (typeof meta.productKind === 'string' && PRODUCT_KIND_DOMAIN[meta.productKind]) {
     return PRODUCT_KIND_DOMAIN[meta.productKind];
   }
@@ -83,7 +67,8 @@ const stageDomainCaches = (cacheDir, domainCacheRoot, domains) => {
     const owner = classifyCacheDomain(cacheDir, fileName);
     const targets = owner === 'shared' ? domains : domains.includes(owner) ? [owner] : [];
     for (const domain of targets) {
-      if (linkOrCopy(src, path.join(domainCacheRoot, domain, fileName))) counts[domain] += 1;
+      linkOrCopy(src, path.join(domainCacheRoot, domain, fileName));
+      counts[domain] += 1;
     }
   }
   for (const domain of domains) {
@@ -96,17 +81,26 @@ const stageDomainCaches = (cacheDir, domainCacheRoot, domains) => {
 
 /** Hydrates `cacheDir` from restored per-domain cache directories before compilation. */
 const hydrateDomainCaches = (domainCacheRoot, cacheDir, domains) => {
-  if (!fs.existsSync(domainCacheRoot)) return 0;
+  const existing = listCacheEntries(cacheDir);
+  if (!fs.existsSync(domainCacheRoot)) return existing;
+  let remaining = diskCacheBudgetBytes() - sumBytes(existing, existing.keys());
   fs.mkdirSync(cacheDir, { recursive: true });
-  let hydrated = 0;
   for (const domain of domains) {
     const dir = path.join(domainCacheRoot, domain);
-    if (!fs.existsSync(dir)) continue;
-    for (const fileName of [...listCacheEntries(dir).keys()].sort()) {
-      if (linkOrCopy(path.join(dir, fileName), path.join(cacheDir, fileName))) hydrated += 1;
+    for (const [fileName, size] of [...listCacheEntries(dir)].sort()) {
+      if (size > remaining || fs.existsSync(path.join(cacheDir, fileName))) continue;
+      if (
+        fileName.endsWith('.bin')
+          ? !classifyCacheDomain(dir, fileName)
+          : size > cacheEntryLimitBytes('json')
+      )
+        continue;
+      linkOrCopy(path.join(dir, fileName), path.join(cacheDir, fileName));
+      remaining -= size;
+      existing.set(fileName, size);
     }
   }
-  return hydrated;
+  return existing;
 };
 
 /** Creates an empty touch log directory and points every later cache access at it. */
@@ -151,12 +145,6 @@ const sumBytes = (entries, names) => {
   return bytes;
 };
 
-/**
- * Classifies the cache after the cached oracle pass. The seed is the touched entries; it is exact
- * when every touched entry survived pruning and the seed fits the budget, so restoring it and
- * rebuilding the same inputs evicts nothing. A restore larger than the budget is a legacy archive
- * saved before the single budget: its untouched entries may be evicted, which is not a seed fault.
- */
 const classifySeed = ({ restored, after, touched, budgetBytes }) => {
   const seed = [...touched].filter((name) => after.has(name)).sort();
   const missing = [...touched].filter((name) => !after.has(name)).sort();
@@ -175,7 +163,6 @@ const classifySeed = ({ restored, after, touched, budgetBytes }) => {
   return {
     restoredCount: restored.size,
     restoredBytes,
-    restore: restoredBytes > budgetBytes ? 'legacy-oversized' : 'within-budget',
     hits,
     written: touched.size - hits,
     evicted,
@@ -190,7 +177,7 @@ const classifySeed = ({ restored, after, touched, budgetBytes }) => {
 
 const formatSeedReport = (report, budgetBytes) =>
   `ashfox product oracle: cache seed ${report.seed.length} entries ${report.seedBytes} B ` +
-  `(budget ${budgetBytes} B); restore ${report.restore} ${report.restoredCount} entries ` +
+  `(budget ${budgetBytes} B); restore ${report.restoredCount} entries ` +
   `${report.restoredBytes} B: ${report.hits} hits, ${report.written} written, ` +
   `${report.evicted} evicted; ${report.stale.length} stale ${report.staleBytes} B; ` +
   `exact warm ${report.exactWarm ? 'yes' : 'no'}`;
@@ -214,9 +201,11 @@ const trimToSeed = (cacheDir, seed) => {
  * budget, which would make the next restore rebuild or evict.
  */
 const finishSeed = ({ cacheDir, logDir, restored, budgetBytes, trim, log = console }) => {
+  const after = listCacheEntries(cacheDir);
+  logDiskCacheReuse(restored, after, log);
   const report = classifySeed({
     restored,
-    after: listCacheEntries(cacheDir),
+    after,
     touched: readTouchedEntries(logDir, cacheDir),
     budgetBytes,
   });
@@ -233,25 +222,16 @@ const finishSeed = ({ cacheDir, logDir, restored, budgetBytes, trim, log = conso
   return true;
 };
 
-/** Showcase disk cache file names; pass 1 logs what it reused against what it rebuilt. */
-const diskCacheFiles = (cacheDir) => {
-  try {
-    return new Set(fs.readdirSync(cacheDir));
-  } catch {
-    return new Set();
-  }
-};
-
 /** Counts pass-1 cache writes by key prefix (`b-wld-…` → `b-wld`): each one is a cache miss. */
 const logDiskCacheReuse = (before, after, log = console) => {
   const counts = {};
-  for (const name of after) {
+  for (const name of after.keys()) {
     if (before.has(name)) continue;
     const prefix = name.split('-').slice(0, 2).join('-');
     counts[prefix] = (counts[prefix] ?? 0) + 1;
   }
   const written = Object.values(counts).reduce((sum, count) => sum + count, 0);
-  const evicted = [...before].filter((name) => !after.has(name)).length;
+  const evicted = [...before.keys()].filter((name) => !after.has(name)).length;
   const detail = JSON.stringify(Object.fromEntries(Object.entries(counts).sort()));
   log.log(
     `ashfox product oracle: disk cache ${before.size} files restored, ${written} written ` +
@@ -348,14 +328,12 @@ module.exports = Object.freeze({
   additionalProductInputs,
   classifyCacheDomain,
   classifySeed,
-  diskCacheFiles,
   finishOracleSeed,
   finishSeed,
   hashDomainClosures,
   isGlobalProductInput,
   hydrateDomainCaches,
   listCacheEntries,
-  logDiskCacheReuse,
   readTouchedEntries,
   repositoryFiles,
   stageDomainCaches,

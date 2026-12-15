@@ -88,7 +88,7 @@ export function shardUnits(spec, tier, enabled = true) {
       ? { kind: 'capture', id: id.slice(1) }
       : { kind: id.startsWith(engine + '/') ? 'engine' : 'cli', id },
   );
-  const { selected } = tierInventory(all, tier === 'nightly');
+  const selected = tierInventory(all, tier === 'nightly');
   const job = { engine: [], cli: [], capture: [] };
   if (!enabled) return job;
   const queue = discovery.shardQueue(

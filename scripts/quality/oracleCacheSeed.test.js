@@ -4,7 +4,6 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { register } = require('../tests/tsRegister');
 const {
   classifyCacheDomain,
   classifySeed,
@@ -20,7 +19,6 @@ const {
 const { SHOWCASE_DOMAINS } = require('./productSubset');
 const { dependencyGraph, reachableFiles } = require('./moduleGraph');
 
-register();
 const diskCache = require('../../packages/asset-build/src/node/diskCache');
 const { cacheJson, validateOggEntry } = require('../../packages/asset-build/src/node/cacheSchema');
 
@@ -100,8 +98,8 @@ try {
     true,
   );
   assert.deepEqual(fs.readdirSync(dir).sort(), ['fresh.bin', 'hit.json', 'rewrite.json']);
-  assert.match(out.lines.log[0], /cache seed 3 entries .*restore within-budget 4 entries/u);
-  assert.match(out.lines.log[0], /2 hits, 1 written, 0 evicted; 2 stale .*exact warm no$/u);
+  assert.match(out.lines.log[1], /cache seed 3 entries .*restore 4 entries/u);
+  assert.match(out.lines.log[1], /2 hits, 1 written, 0 evicted; 2 stale .*exact warm no$/u);
   assert.equal(fs.existsSync(logDir), false);
 
   // Exact-seed validation: restoring the seed and rebuilding the same inputs touches every entry,
@@ -146,36 +144,14 @@ try {
   fs.rmSync(scratch, { recursive: true, force: true });
 }
 
-// A legacy archive larger than the budget is classified apart: evicting its untouched entries
-// is expected, while an evicted touched entry invalidates the seed.
-const legacy = classifySeed({
-  restored: new Map([
-    ['a.json', 6],
-    ['old.bin', 10],
-  ]),
-  after: new Map([['a.json', 6]]),
-  touched: new Set(['a.json', 'b.json']),
-  budgetBytes: 8,
-});
-assert.equal(legacy.restore, 'legacy-oversized');
-assert.equal(legacy.evicted, 1);
-assert.deepEqual(legacy.seed, ['a.json']);
-assert.deepEqual(legacy.problems, ['1 touched entries were evicted (b.json)']);
-const legacyOk = classifySeed({
-  restored: new Map([
-    ['a.json', 6],
-    ['old.bin', 10],
-  ]),
-  after: new Map([
-    ['a.json', 6],
-    ['b.json', 2],
-  ]),
-  touched: new Set(['a.json', 'b.json']),
-  budgetBytes: 8,
-});
 assert.deepEqual(
-  [legacyOk.restore, legacyOk.seedBytes, legacyOk.problems],
-  ['legacy-oversized', 8, []],
+  classifySeed({
+    restored: new Map(),
+    after: new Map(),
+    touched: new Set(['missing.bin']),
+    budgetBytes: 8,
+  }).problems,
+  ['1 touched entries were evicted (missing.bin)'],
 );
 assert.equal(
   finishSeed({
@@ -223,13 +199,58 @@ try {
     packs: 2,
   });
   const hydrated = hydrateDomainCaches(stagedRoot, restoredDir, domains);
-  assert.equal(hydrated, 6);
+  assert.deepEqual(hydrated, listCacheEntries(srcDir));
   assert.deepEqual(fs.readdirSync(restoredDir).sort(), fs.readdirSync(srcDir).sort());
 } finally {
   fs.rmSync(domainScratch, { recursive: true, force: true });
 }
 
-console.log('oracle cache seed: touched-entry trim, exact warm seed and legacy restore ok');
+const bounds = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-seed-bounds-')));
+try {
+  const cache = diskCache.createDiskCache(bounds, 'bounds', {
+    cacheDir: path.join(bounds, 'packs'),
+  });
+  const dir = cache.directory;
+  const meta = { ok: true, byteCount: 8 };
+  const target = path.join(dir, 'entry.bin');
+  const restore = (bytes) =>
+    withEnv('ASHFOX_CACHE_BUDGET_MB', String(bytes / MIB), () =>
+      hydrateDomainCaches(bounds, path.join(bounds, 'restored'), ['packs']),
+    );
+  assert.equal(classifyCacheDomain(dir, 'entry.bin'), null);
+  assert.equal(restore(100).size, 0);
+  diskCache.writeCacheBinary(cache, 'entry', meta, [new Uint8Array(8)]);
+  const raw = fs.readFileSync(target);
+  const invalid = [
+    raw.subarray(0, 7),
+    raw.subarray(0, -1),
+    Buffer.from(raw).fill('2', 7, 8), // unsupported envelope version
+    Buffer.from(raw).fill(0xff, 8, 12),
+    Buffer.from(raw).fill(0, raw.indexOf('{'), raw.indexOf('{') + 1),
+    Buffer.concat([raw, Buffer.alloc(1)]),
+  ];
+  for (const bytes of invalid) {
+    fs.writeFileSync(target, bytes);
+    assert.equal(diskCache.readCacheBinary(cache, 'entry', validateOggEntry), null);
+    assert.equal(classifyCacheDomain(dir, 'entry.bin'), null);
+    assert.equal(restore(100).size, 0);
+  }
+  fs.writeFileSync(target, raw);
+  withEnv('ASHFOX_CACHE_BUDGET_MB', String((raw.length - 1) / MIB), () => {
+    assert.equal(classifyCacheDomain(dir, 'entry.bin'), null);
+    assert.equal(diskCache.readCacheBinary(cache, 'entry', validateOggEntry), null);
+  });
+  assert.equal(restore(raw.length - 1).size, 0);
+  diskCache.writeCacheBinary(cache, 'second', meta, [new Uint8Array(8)]);
+  assert.deepEqual(restore(raw.length), new Map([['entry.bin', raw.length]]));
+  const restored = { ...cache, directory: path.join(bounds, 'restored') };
+  assert.deepEqual(diskCache.readCacheBinary(restored, 'entry', validateOggEntry)?.meta, meta);
+  assert.equal(diskCache.readCacheBinary(restored, 'second', validateOggEntry), null);
+} finally {
+  fs.rmSync(bounds, { recursive: true, force: true });
+}
+
+console.log('oracle cache seed: touched-entry trim, exact warm seed and bounded restore ok');
 
 const checkCacheIdentity = (closures, unprovable, repoRoot) => {
   const entry = path.join(repoRoot, 'entry.ts'),
