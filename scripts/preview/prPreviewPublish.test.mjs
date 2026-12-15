@@ -6,8 +6,9 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { PR_PREVIEW_VIEWS, previewFilename, previewManifest } from './prPreviewGate.mjs';
 import { cleanupPreviews, publishPreview } from './prPreviewPublish.mjs';
+import release from '../release/repository.js';
 
-const repo = 'sigee-hub/ashfox';
+const { repository: repo } = release;
 const shaA = 'a'.repeat(40);
 const shaB = 'b'.repeat(40);
 const ref = 'refs/heads/pr-previews';

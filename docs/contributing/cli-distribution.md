@@ -93,7 +93,7 @@ containing the CLI exists, the install command has this form (the tag is a
 placeholder, not an existing download):
 
 ```sh
-npm install --save-dev https://github.com/sigee-hub/ashfox/releases/download/vX.Y.Z/ashfox-cli.tgz
+npm install --save-dev https://github.com/sigee-min/ashfox/releases/download/vX.Y.Z/ashfox-cli.tgz
 ```
 
 Publish the exact released tag in the installation guide. Keep

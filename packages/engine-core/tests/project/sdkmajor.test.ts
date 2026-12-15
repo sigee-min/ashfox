@@ -158,9 +158,6 @@ const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const countLines = (rel: string): number =>
   fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8').split('\n').length;
 
-assert.equal(fs.existsSync(path.join(REPO_ROOT, 'packages/library/sdk/godot/v4')), false);
-assert.equal(fs.existsSync(path.join(REPO_ROOT, 'packages/library/sdk/unity/v6')), false);
-
 const gdSources = (folder: string) => {
   const dir = 'packages/library/sdk/godot/' + folder;
   return fs

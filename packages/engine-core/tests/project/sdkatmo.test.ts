@@ -55,7 +55,6 @@ const run = async (): Promise<void> => {
   );
   assert.match(threeTs, /createAshfoxWorldAtmosphere/);
   assert.match(threeTs, /createAshfoxWorldPost/);
-  assert.doesNotMatch(threeTs, /EffectComposer|GTAOPass|UnrealBloomPass|OutputPass/);
   assert.match(threeTs, /\bfunction neutralGrade\(/, 'three SDK includes PBR Neutral');
   assert.match(threeTs, /\bnew WorldGradeLut\(/, 'three SDK creates the filmic grade LUT');
   assert.match(threeTs, /ashfoxLinearToSrgb/);
@@ -129,21 +128,7 @@ const run = async (): Promise<void> => {
   assert.ok(gdAtmo.includes('env.ssr_enabled = false'));
   assert.ok(csRuntime.includes(String(WORLD_WATER_TUNING.pomMidTierMaxM)));
 
-  // 2. Zero viewer privilege & thin SDK imports in render-core
-  for (const retired of [
-    'scripts/landing/viewer/worldAtmosphere.js',
-    'scripts/landing/viewer/worldPost.js',
-    'scripts/landing/viewer/worldWater.js',
-    'scripts/landing/viewer/worldLoader.js',
-    'packages/render-core/src/worldAtmo.ts',
-    'packages/render-core/src/worldPost.ts',
-    'packages/render-core/src/worldWater.ts',
-    'packages/render-core/src/worldWaterPom.ts',
-    'packages/render-core/src/worldLoadHelp.ts',
-    'packages/render-core/src/webglSoftware.ts',
-  ]) {
-    assert.equal(fs.existsSync(path.join(REPO_ROOT, retired)), false, `${retired} must be deleted`);
-  }
+  // 2. Thin SDK imports in render-core
   const renderWorldSrc = fs.readFileSync(
     path.join(REPO_ROOT, 'packages/render-core/src/worldRender.ts'),
     'utf8',

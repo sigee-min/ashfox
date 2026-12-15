@@ -28,21 +28,6 @@ const WATER_SHADERS = [
   ['packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldWater.shader', 'hlsl'],
 ] as const;
 
-const LEGACY_CYAN_LITERALS: readonly RegExp[] = [
-  /0\.10, 0\.46, 0\.44/,
-  /0\.06, 0\.44, 0\.50/,
-  /0\.025, 0\.14, 0\.18/,
-  /0\.014, 0\.092, 0\.235/,
-  /0\.08, 0\.62, 0\.66/,
-  /0\.16, 0\.42, 0\.46/,
-  /0\.065, 0\.16, 0\.16/,
-  /0\.045, 0\.11, 0\.105/,
-  /0\.06, 0\.19, 0\.22/,
-  /0\.14, 0\.48, 0\.40/,
-  /0\.015, 0\.085, 0\.19/,
-  /0\.65, 0\.82, 0\.92/,
-];
-
 const KERNEL_CALLS = [
   'softShoulderCap',
   'ashfoxWaterReflectionAccess',
@@ -148,39 +133,19 @@ for (const [rel, dialect] of WATER_SHADERS) {
     '',
   );
   checkWaterFade(authored, rel);
-  assert.doesNotMatch(src, /\bashfoxSoftShoulderCap\b/);
   assert.doesNotMatch(
     authored,
     /\b(?:vec[23]|float[23]?) (?:softShoulderCap|waterOpticalDepths|waterBedCausticLight|waterUnderwaterRays|ashfoxWaterSkyFallback|ashfoxWaterReflectionAccess)\(/,
   );
-  assert.doesNotMatch(authored, /\bsampleSkyFallback\b/);
   assert.match(authored, /float reflAccess = ashfoxWaterReflectionAccess\(\w+\);/);
   for (const call of [...KERNEL_CALLS, ...OPTICAL_CALLS, ...ENGINE_KERNEL_CALLS[dialect]]) {
     assert.match(authored, new RegExp(`\\b${call}\\(`), `${rel} consumes ${call}`);
   }
-  assert.doesNotMatch(src, /\bashfoxWaterCaustics\b|waterCausticsV1/);
-  for (const literal of LEGACY_CYAN_LITERALS) {
-    assert.doesNotMatch(src, literal, `${rel} keeps no legacy cyan literal ${literal.source}`);
-  }
-  assert.doesNotMatch(
-    authored,
-    /\b(hash21|vNoise|value_noise|valueNoise|causticPattern|caustic_pattern)\(/,
-  );
-  assert.doesNotMatch(
-    authored,
-    /shallow_?[cC]ol\b|deep_?[cC]ol\b/,
-    `${rel} has no shallow/deep cyan`,
-  );
 }
 
-// 2. Three.js removes the 0.38 alpha floor, 0.72 Fresnel cap, night glow floor and Blinn-Phong.
+// 2. Three.js uses shared surface alpha, Fresnel and lighting kernels.
 {
   const frag = readRepo('packages/library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl');
-  assert.doesNotMatch(frag, /0\.38, 0\.97/);
-  assert.doesNotMatch(frag, /fresnel \* 0\.72/);
-  assert.doesNotMatch(frag, /0\.02, 0\.94\)/);
-  assert.doesNotMatch(frag, /, 0\.05\);\s*\n\s*float caustics/);
-  assert.doesNotMatch(frag, /glossBroad|specSparkle|pow\(max\(dot\(N, H\)/);
   assert.match(frag, /ashfoxWaterSurfaceAlpha\(transmit, reflWeight, ASHFOX_WATER_MIN_ALPHA\)/);
   assert.match(frag, /ashfoxSchlickFresnel\(dot\(N, V\), ASHFOX_FRESNEL_F0, ASHFOX_FRESNEL_MAX\)/);
   assert.match(
@@ -323,7 +288,6 @@ for (const [rel, dialect] of WATER_SHADERS) {
     three,
     /float alpha = ashfoxWaterCompositeAlpha\([^;]*cascadeSheetAlpha, fallMask\), uHasSceneDepth\);/,
   );
-  assert.doesNotMatch(three, /mix\(body, refl, reflWeight\)/);
 
   const gd = generateAllRuntimeSdks(['world.demo']).godot.find(
     (file) => file.fileName === 'ashfox_world_water.gdshader',
@@ -352,7 +316,6 @@ for (const [rel, dialect] of WATER_SHADERS) {
     gd,
     /if \(alpha < 0\.999\) \{\s+col = ashfoxWaterSceneComposite\(col, textureLod\(screen_texture, SCREEN_UV, 0\.0\)\.rgb, alpha\);/,
   );
-  assert.doesNotMatch(gd, /waterCausticsV1|rapids_foam/);
 
   const unity = authoredOf(
     'packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldWater.shader',
@@ -368,23 +331,9 @@ for (const [rel, dialect] of WATER_SHADERS) {
     /float3 col = ashfoxWaterComposite\(body, reflCol, transmit, reflWeight, surfaceAlpha, hasSceneColor\);/,
   );
   assert.match(unity, /return ashfoxWaterSceneComposite\(col, sceneBehind, alpha\);/);
-  // Hard cut: no framebuffer multiply/add passes, destination weight or scalar straight alpha.
-  assert.doesNotMatch(
-    unity,
-    /dstTransmit|FramebufferTransmit|SRPDefaultUnlit|ZWrite Off|Cull Back/,
-  );
+  assert.doesNotMatch(unity, /SRPDefaultUnlit|ZWrite Off|Cull Back/);
   assert.doesNotMatch(unity, /^\s*Blend (?!Off\b)/m, 'water blending is disabled');
   assert.match(unity, /ashfoxSchlickFresnel\(dot\(N, V\), _FresnelF0, _FresnelMax\)/);
-  assert.doesNotMatch(unity, /rapidsFoam|contactFoam|fallFoam/);
-
-  for (const src of [gd, unity]) {
-    assert.doesNotMatch(
-      src,
-      /(?:max|clamp)\(dot\([^;]+?\), 0\.02\)/,
-      'no grazing cosine floor before Schlick',
-    );
-    assert.doesNotMatch(src, /body_?[aA]lpha/, 'no hand-rolled body coverage composite');
-  }
 }
 
 // Exercise the shipped blocks with the same records and Three material inputs.

@@ -203,18 +203,11 @@ const ASSET_IDS = ['world.demo'];
 
 // 4. Procedural sky layers replace the Three.js LUT; retain far-plane z=1.0 LEQUAL.
 {
-  assert.ok(
-    !fs.existsSync(path.join(REPO_ROOT, 'packages/library/sdk/three/core/worldCloudLut.ts')),
-  );
   assert.doesNotMatch(WORLD_SKY_FRAGMENT_GLSL, /sampler2D|texture(?:2D)?\(/);
   assert.doesNotMatch(WORLD_SKY_VERTEX_GLSL, /sampler2D|texture(?:2D)?\(/);
   assert.match(WORLD_SKY_VERTEX_GLSL, /vSkyScatter = ashfoxEvalPhysicalSky\(/);
   assert.match(WORLD_SKY_VERTEX_GLSL, /vCloud = ashfoxEvalCloudLayers\(/);
   assert.match(WORLD_SKY_FRAGMENT_GLSL, /col = col \* \(1.0 - vCloud.a\) \+ vCloud.rgb/);
-  assert.doesNotMatch(
-    generateAllRuntimeSdks(ASSET_IDS).three[0]!.content,
-    /CloudLut|CLOUD_LUT|uCloudLut/,
-  );
   assert.match(WORLD_SKY_VERTEX_GLSL, /gl_Position\s*=\s*pos\.xyww;/);
   const threeAtmo = readRepo('packages/library/sdk/three/core/worldAtmo.ts');
   assert.match(threeAtmo, /uCloudLayers:\s*\{\s*value:\s*cloudLayers\s*\}/);

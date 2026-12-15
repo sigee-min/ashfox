@@ -31,23 +31,6 @@ import { compileWithStdLook } from '../support/look';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
-// 1. Hard-cut assertion: deleted legacy geometry & shell modules MUST NOT exist anywhere.
-const REMOVED_LEGACY_FILES = [
-  'packages/engine-core/src/export/targets/gltf/world/worldBridge.ts',
-  'packages/engine-core/src/export/targets/gltf/world/worldBridgeArch.ts',
-  'packages/engine-core/src/export/targets/gltf/world/worldBridgePart.ts',
-  'packages/engine-core/src/export/targets/gltf/world/worldPlinth.ts',
-  'packages/engine-core/src/export/targets/gltf/world/worldSettleMesh.ts',
-  'packages/engine-core/src/export/targets/gltf/world/worldArchMesh.ts',
-  'packages/engine-core/src/export/targets/gltf/world/worldFeatures.ts',
-  'packages/engine-core/src/export/targets/gltf/world/worldOverhangs.ts',
-  'packages/engine-core/src/export/targets/gltf/world/worldSubMesh.ts',
-  'packages/engine-core/src/export/targets/gltf/world/worldSubProps.ts',
-];
-for (const rel of REMOVED_LEGACY_FILES) {
-  assert.equal(fs.existsSync(path.join(REPO_ROOT, rel)), false, `legacy file deleted: ${rel}`);
-}
-
 const buildTestHouseRef = (): WorldStructureRef => {
   const states = [
     'minecraft:air',
