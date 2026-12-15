@@ -11,6 +11,9 @@ language: `/` and `/docs/` in English, `/ko/` and `/ko/docs/` in Korean.
 Documentation search includes Ashfox commands in inline code and code blocks.
 For example, search for `ashfox doctor` to find the installation and CLI guides.
 
+Each documentation code block announces its latest copy result in the page
+language. Focus stays on the copy button so readers can retry after a denial.
+
 The copied agent instruction points to the selected language’s asset workflow guide.
 See [localization maintenance](../../docs/contributing/localization.md) to add a language.
 Canonical and social metadata use `https://ashfox.io`.
