@@ -24,12 +24,12 @@ export interface ShadeResult {
   readonly specBoost: number;
 }
 
-const norm3 = (x: number, y: number, z: number): readonly [number, number, number] => {
+export const norm3 = (x: number, y: number, z: number): readonly [number, number, number] => {
   const len = Math.max(1e-6, Math.hypot(x, y, z));
   return [x / len, y / len, z / len];
 };
 
-const blinnSpec = (
+export const blinnSpec = (
   nx: number,
   ny: number,
   nz: number,
