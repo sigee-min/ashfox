@@ -1,6 +1,9 @@
 ashfox 1
 // Street-facing compact homes, six to eight blocks wide. Place at the structure origin.
 module village {
+  import "std/structure/block/shapes" as shapes;
+  import "std/structure/block/solids" as solids;
+  import "std/structure/block/trees" as trees;
   import "std/structure/arrangement/groups" as groups;
   import "std/asset/furniture/cabinet" as cabinet;
   import "std/asset/furniture/counter" as counter;
@@ -19,40 +22,40 @@ module village {
   import "std/asset/furniture/writing_desk" as writing_desk;
 
   palette {
-    cobble = mix("minecraft:cobblestone" * 75%, "minecraft:mossy_cobblestone" * 25%);
-    stone_brick = "minecraft:stone_bricks";
-    brick = "minecraft:bricks";
-    daub = "minecraft:calcite";
-    plaster = "minecraft:white_terracotta";
-    ochre = "minecraft:smooth_sandstone";
-    clay = "minecraft:terracotta";
-    oak_post = "minecraft:oak_log[axis=y]";
-    oak_beam = "minecraft:oak_log[axis=x]";
-    spruce_post = "minecraft:spruce_log[axis=y]";
-    spruce_beam = "minecraft:spruce_log[axis=x]";
-    dark_post = "minecraft:dark_oak_log[axis=y]";
-    dark_beam = "minecraft:dark_oak_log[axis=x]";
-    oak_floor = "minecraft:oak_planks";
-    spruce_floor = "minecraft:spruce_planks";
-    thatch_stair = "minecraft:birch_stairs";
-    thatch_ridge = "minecraft:hay_block";
-    slate_stair = "minecraft:deepslate_tile_stairs";
-    slate_ridge = "minecraft:deepslate_tile_slab[type=bottom]";
-    tile_stair = "minecraft:brick_stairs";
-    tile_ridge = "minecraft:stone_brick_slab[type=bottom]";
-    shingle_stair = "minecraft:spruce_stairs";
-    shingle_ridge = "minecraft:spruce_slab[type=bottom]";
-    dark_stair = "minecraft:dark_oak_stairs";
-    oak_stair = "minecraft:oak_stairs";
-    fence = "minecraft:spruce_fence";
-    glass = "minecraft:glass_pane";
-    sill = "minecraft:spruce_slab[type=top]";
-    door = "minecraft:spruce_door[facing=north,half=lower,hinge=right,open=false]";
-    dark_door = "minecraft:dark_oak_door[facing=north,half=lower,hinge=left,open=false]";
-    awning = "minecraft:red_terracotta";
-    awning_light = "minecraft:white_wool";
-    counter = "minecraft:barrel[facing=up,open=false]";
-    firewood = "minecraft:oak_log[axis=z]";
+    cobble = mix(solids.block_cobblestone * 75%, solids.block_mossy_cobblestone * 25%);
+    stone_brick = solids.block_stone_bricks;
+    brick = solids.block_bricks;
+    daub = solids.block_calcite;
+    plaster = solids.block_white_terracotta;
+    ochre = solids.block_smooth_sandstone;
+    clay = solids.block_terracotta;
+    oak_post = trees.block_oak_log(axis = y);
+    oak_beam = trees.block_oak_log(axis = x);
+    spruce_post = trees.block_spruce_log(axis = y);
+    spruce_beam = trees.block_spruce_log(axis = x);
+    dark_post = trees.block_dark_oak_log(axis = y);
+    dark_beam = trees.block_dark_oak_log(axis = x);
+    oak_floor = solids.block_oak_planks;
+    spruce_floor = solids.block_spruce_planks;
+    thatch_stair = shapes.block_birch_stairs;
+    thatch_ridge = solids.block_hay_block;
+    slate_stair = shapes.block_deepslate_tile_stairs;
+    slate_ridge = shapes.block_deepslate_tile_slab(type = bottom);
+    tile_stair = shapes.block_brick_stairs;
+    tile_ridge = shapes.block_stone_brick_slab(type = bottom);
+    shingle_stair = shapes.block_spruce_stairs;
+    shingle_ridge = shapes.block_spruce_slab(type = bottom);
+    dark_stair = shapes.block_dark_oak_stairs;
+    oak_stair = shapes.block_oak_stairs;
+    fence = shapes.block_spruce_fence;
+    glass = shapes.block_glass_pane;
+    sill = shapes.block_spruce_slab(type = top);
+    door = shapes.block_spruce_door(facing = north, half = lower, hinge = right, open = false);
+    dark_door = shapes.block_dark_oak_door(facing = north, half = lower, hinge = left, open = false);
+    awning = solids.block_red_terracotta;
+    awning_light = solids.block_white_wool;
+    counter = solids.block_barrel(facing = up, open = false);
+    firewood = trees.block_oak_log(axis = z);
   }
 
   export prefab NarrowCottage {

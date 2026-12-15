@@ -21,8 +21,8 @@ import { testStructureSource } from '../support/structuresource';
 const validator = require('gltf-validator');
 const relPosix = (_owner: string, spec: string): string => spec;
 const FILE = 'trees/oak_test.ashfox';
-const BOTH = 'bark = "minecraft:oak_log"; leaves = "minecraft:oak_leaves";';
-const BARK = 'bark = "minecraft:oak_log";';
+const BOTH = 'bark = oak_log; leaves = oak_leaves;';
+const BARK = 'bark = oak_log;';
 const treeSource = (
   body: string,
   header = 'traits { tags = [tree]; } origin_y = -2;',
@@ -165,14 +165,14 @@ assert.equal(gateOf(floating, 'tree_connected').passed, false);
 const bare = compile(treeSource(TRUNK, undefined, BARK));
 assert.equal(gateOf(bare, 'tree_canopy').passed, false);
 const leavesOnly = compile(
-  treeSource(CROWN.replace('crown_y', '3b'), undefined, 'leaves = "minecraft:oak_leaves";'),
+  treeSource(CROWN.replace('crown_y', '3b'), undefined, 'leaves = oak_leaves;'),
 );
 assert.equal(gateOf(leavesOnly, 'tree_trunk_mass').passed, false);
 const stone = compile(
-  treeSource(`${TRUNK}\n  ${CROWN}\n  set { at = (0b, 0b, 0b); block = "minecraft:stone"; }`),
+  treeSource(`${TRUNK}\n  ${CROWN}\n  set { at = (0b, 0b, 0b); block = stone; }`),
 );
 assert.equal(gateOf(stone, 'tree_species_states').passed, false);
-const snag = compile(treeSource(TRUNK, undefined, 'bark = "minecraft:deadwood_log";'));
+const snag = compile(treeSource(TRUNK, undefined, 'bark = deadwood_log;'));
 assert.equal(gateOf(snag, 'tree_canopy').passed, true, 'all-deadwood snags may be leafless');
 // Distinct grounded trunks are one organism only if their occupied topology joins.
 // The 19-cell fixture joins its two trunks through a canopy, including a 3-axis diagonal.
@@ -362,11 +362,7 @@ assert.equal(statureOf(underground).value, 0);
 
 // 13. Default Java NBT maps Ashfox-only species states onto vanilla registry ids.
 const willow = compile(
-  treeSource(
-    `${TRUNK}\n  ${CROWN}`,
-    undefined,
-    'bark = "minecraft:willow_log"; leaves = "minecraft:willow_leaves";',
-  ),
+  treeSource(`${TRUNK}\n  ${CROWN}`, undefined, 'bark = willow_log; leaves = willow_leaves;'),
 );
 const nbtNames = decodeStructureNbt(exportStructureNbt(willow)).palette.map((e) => e.Name);
 assert.ok(nbtNames.includes('minecraft:mangrove_log'), nbtNames.join());

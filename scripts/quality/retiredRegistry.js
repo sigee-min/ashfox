@@ -59,6 +59,9 @@ const RETIRED_CAPTURE_MODE_TERMS = Object.freeze([
 
 /** Enforced across ALL domains (model, sprite, sound, structure, vfx, world) and ALL docs. */
 const RETIRED_UNIVERSAL_STATEMENT_SYNTAX = Object.freeze([
+  /\bmc_block\b/u,
+  /\bpalette\s*\{[^{}]*"minecraft:/u,
+  /(?:^|[;{])\s*data_version\s*=/u,
   /\bexport\s+design\s+(?:SearchTerms|WeatherRules|DerivationRules|AreaRules|PropRules|StructureRules)\s*\{/u,
   /\bpixels\s*=\s*"/u,
   /\blayers\s*:\s*string\s*=\s*"[^"]*:/u,

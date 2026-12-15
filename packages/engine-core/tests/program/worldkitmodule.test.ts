@@ -15,8 +15,8 @@ import { VILLAGE_TREE_IMPORTS } from '../support/world';
 const TREES = testTreePackage();
 
 const structureSource = (id: string): string =>
-  `ashfox 1\nstructure ${id} {\n  size = (12b, 6b, 4b);\n  data_version = 3955;\n` +
-  '  palette { stone = "minecraft:stone_bricks"; }\n' +
+  `ashfox 1\nstructure ${id} {\n  size = (12b, 6b, 4b);\n` +
+  '  palette { stone = stone_bricks; }\n' +
   '  box { from = (0b, 0b, 0b); to = (11b, 0b, 3b); block = stone; }\n}\n';
 
 const WORLD_SOURCE = `ashfox 1

@@ -11,13 +11,13 @@ import { loadStdLibsCached } from './stdlibs';
 import { STUB_SIZES } from './towerproxy';
 
 const palette = `palette {
- stone = "minecraft:stone_bricks";
- post = "minecraft:oak_log[axis=y]";
- beam = "minecraft:oak_planks";
- pane = "minecraft:glass_pane";
- sill = "minecraft:oak_slab[type=top]";
- lamp = "minecraft:lantern[hanging=false]";
- entry = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+ stone = stone_bricks;
+ post = oak_log(axis = y);
+ beam = oak_planks;
+ pane = glass_pane;
+ sill = oak_slab(type = top);
+ lamp = lantern(hanging = false);
+ entry = oak_door(facing = north, half = lower, hinge = left, open = false);
 }`;
 
 const floor = (i: number, width: number, depth: number, height = 4) => `

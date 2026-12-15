@@ -142,7 +142,7 @@ const testUniqueStaticPropBakesIntoStructureMeshAndLod1 = async (): Promise<void
   const baseSrc = `ashfox 1
 structure prop_hall {
   size = (5b, 4b, 5b);
-  palette { stone = "minecraft:stone_bricks"; }
+  palette { stone = stone_bricks; }
   box { from = (0b, 0b, 0b); to = (4b, 0b, 4b); block = stone; }
 }`;
   const baseOut = compileStructureUnits(

@@ -17,7 +17,7 @@ const run = async (): Promise<void> => {
   const unit = parseStructureSource(
     `ashfox 1 structure pillar {
       size = (3b, 3b, 3b);
-      palette { stone = "minecraft:stone"; }
+      palette { stone = stone; }
       set { at = (1b, 0b, 1b); block = stone; }
     }`,
     source.path,

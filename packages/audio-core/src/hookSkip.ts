@@ -7,7 +7,7 @@ export const HOOK_DECL_KEYWORDS = new Set([
   'cue',
   'meta',
   'zone',
-  'mc_block',
+  'target',
 ]);
 
 interface SkipScanState {

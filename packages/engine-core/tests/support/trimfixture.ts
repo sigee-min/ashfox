@@ -21,13 +21,13 @@ structure ${id} { import "std/asset/furniture/pendant" as hanging;
   seed = 42;
   size = (15b, 14b, 15b);
   palette {
-    wall = "${wall}";
-    frame = "${trimBlock}";
-    floor = "minecraft:smooth_stone";
-    glass = "minecraft:glass_pane";
-    stair = "minecraft:deepslate_tile_stairs";
-    ridge = "minecraft:deepslate_tile_slab[type=bottom]";
-    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+    wall = ${wall};
+    frame = ${trimBlock};
+    floor = smooth_stone;
+    glass = glass_pane;
+    stair = deepslate_tile_stairs;
+    ridge = deepslate_tile_slab(type = bottom);
+    door = oak_door(facing = north, half = lower, hinge = left, open = false);
   }
   floor f0 {
     y = 0b; height = 5b;

@@ -1,5 +1,6 @@
 ashfox 1
 structure natural_boulder {
+  import "std/structure/block/solids" as solids;
   traits { tags = [prop, boulder, rock]; }
   size = (6b, 5b, 5b);
   params { ledge = 3; height = 4; }
@@ -8,9 +9,9 @@ structure natural_boulder {
   export design granite_boulder { ledge: int = 5; height: int = 3; }
   export design mossy_outcrop { ledge: int = 3; height: int = 1; }
   palette {
-    foot = "minecraft:stone";
-    vein = "minecraft:smooth_stone";
-    crust = "minecraft:quartz_block";
+    foot = solids.block_stone;
+    vein = solids.block_smooth_stone;
+    crust = solids.block_quartz_block;
   }
   box { from = (2b, 0b, 2b); to = (3b, 0b, 3b); block = foot; }
   box { from = (0b, 1b, 1b); to = (ledge, 1b, 3b); block = foot; }

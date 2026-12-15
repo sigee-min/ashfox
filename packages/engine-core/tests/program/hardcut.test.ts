@@ -1,8 +1,8 @@
+import { asState } from '../support/blocks';
 import { ownedCopy, publishReadonly } from '../../src/readonlyBuffer';
 import { decodeStructureNbt, exportStructureNbt } from '../../src/export/minecraft/nbt';
 import { compileFurnishedRoom } from '../support/camera';
 import { loadStdLibsCached } from '../support/stdlibs';
-import { readPaletteState as asState } from '../../src/project/structure/block';
 import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import {
@@ -31,9 +31,9 @@ const wrapRoom = (
 structure ${name} {
   size = (13b, 9b, 13b);
   palette {
-    stone = "minecraft:stone_bricks";
-    oak = "minecraft:oak_planks";
-    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+    stone = stone_bricks;
+    oak = oak_planks;
+    door = oak_door(facing = north, half = lower, hinge = left, open = false);
     ${extraPalette}
   }
   floor f0 {
@@ -135,9 +135,9 @@ structure gothic_drop_${String(drop).replace('.', '_')} {
  import "std/asset/furniture/lighting" as lights;
   size = (13b, 10b, 13b);
   palette {
-    stone = "minecraft:stone_bricks";
-    oak = "minecraft:oak_planks";
-    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+    stone = stone_bricks;
+    oak = oak_planks;
+    door = oak_door(facing = north, half = lower, hinge = left, open = false);
   }
   floor f0 {
     y = 0b; height = 7b;
@@ -296,8 +296,7 @@ const getVolumes = (u: StructureSourceUnit) => {
 assert.deepEqual(getVolumes(unitB), getVolumes(unitU));
 
 // #67: Deck roof styles require explicit ridge (no gable/stair fallback chain).
-const ROOF_PALETTE =
-  'ridge = "minecraft:smooth_quartz_slab[type=bottom]"; stair = "minecraft:spruce_stairs";';
+const ROOF_PALETTE = 'ridge = smooth_quartz_slab(type = bottom); stair = spruce_stairs;';
 for (const style of ['flat_parapet', 'cantilever'] as const) {
   assert.throws(
     () =>

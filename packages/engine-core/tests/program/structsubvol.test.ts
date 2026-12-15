@@ -25,7 +25,7 @@ const makeSubterraneanSrc = (
 ): string => `ashfox 1 structure sub_vol_test {
   size = (${w}b, ${h}b, ${d}b);
   palette {
-    ${withRoom ? 'stone = "minecraft:stone_bricks";' : ''}
+    ${withRoom ? 'stone = stone_bricks;' : ''}
   }
   floor basement {
     y = ${floorY}b; height = 4b;
@@ -85,8 +85,8 @@ const testValidSubterraneanPreservesOriginAndGrid = (): void => {
   const src = `ashfox 1 structure sub_valid_test {
     size = (9b, 8b, 9b);
     palette {
-      stone = "minecraft:stone_bricks";
-      oak = "minecraft:oak_planks";
+      stone = stone_bricks;
+      oak = oak_planks;
     }
     floor basement {
       y = -4b; height = 4b;

@@ -1,4 +1,5 @@
-import { readPaletteState as asState, stateKey as keyOf } from '../../src/project/structure/block';
+import { asState } from '../support/blocks';
+import { stateKey as keyOf } from '../../src/project/structure/block';
 import { cell, literal } from '../support/blocks';
 import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
@@ -21,8 +22,8 @@ const compileDoors = (width: number, hinge?: string) => {
 structure windward {
   size = (11b, 7b, 11b);
   palette {
-    stone = "minecraft:stone_bricks";
-    saltgate = "minecraft:spruce_door";
+    stone = stone_bricks;
+    saltgate = spruce_door;
   }
   floor deck {
     y = 0b; height = 5b;

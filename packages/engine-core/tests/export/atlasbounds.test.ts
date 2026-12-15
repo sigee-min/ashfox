@@ -49,7 +49,7 @@ const file = 'wall.ashfox';
 const source = `ashfox 1
 structure wall {
  size = (8b,4b,4b);
- palette { b = "minecraft:bricks"; c = "minecraft:cobblestone"; }
+ palette { b = bricks; c = cobblestone; }
  box { from = (0b,0b,0b); to = (3b,3b,0b); block = b; }
  box { from = (4b,0b,0b); to = (7b,3b,0b); block = c; }
  box { from = (7b,0b,1b); to = (7b,3b,3b); block = c; }

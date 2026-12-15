@@ -22,8 +22,8 @@ const compile = (
 structure opal_kiln {
   size = (7b, 16b, 7b);
   palette {
-    step = "minecraft:oak_stairs";
-    crest = "minecraft:oak_planks";
+    step = oak_stairs;
+    crest = oak_planks;
     opal_flue = "${material}";
   }
   roof {

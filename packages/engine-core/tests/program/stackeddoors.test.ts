@@ -8,9 +8,9 @@ structure stacked_doors {
   size = (12b, 10b, 7b);
   origin_y = -2b;
   palette {
-    stone = "minecraft:stone_bricks";
-    door_lower = "minecraft:oak_door[facing=west,half=lower,hinge=left,open=false]";
-    door_upper = "minecraft:oak_door[facing=west,half=upper,hinge=left,open=false]";
+    stone = stone_bricks;
+    door_lower = oak_door(facing = west, half = lower, hinge = left, open = false);
+    door_upper = oak_door(facing = west, half = upper, hinge = left, open = false);
   }
   floor ground {
     y = 0b; height = 4b;

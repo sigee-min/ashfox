@@ -41,14 +41,14 @@ structure closed_tavern {
   size = (13b, 7b, 9b);
   origin_y = -1b;
   palette {
-    wall = "minecraft:stone_bricks";
-    lamp = "minecraft:lantern[hanging=false]";
+    wall = stone_bricks;
+    lamp = lantern(hanging = false);
     ${
       open === undefined
         ? ''
         : `
-    door_lower = "minecraft:oak_door[facing=east,half=lower,hinge=left,open=${open}]";
-    door_upper = "minecraft:oak_door[facing=east,half=upper,hinge=left,open=${open}]";
+    door_lower = oak_door(facing = east, half = lower, hinge = left, open = ${open});
+    door_upper = oak_door(facing = east, half = upper, hinge = left, open = ${open});
     `
     }
   }
@@ -70,7 +70,7 @@ structure closed_tavern {
 const COURT = `ashfox 1
 structure courtyard {
   size = (11b, 8b, 11b);
-  palette { floor = "minecraft:quartz_block"; wall = "minecraft:stone_bricks"; }
+  palette { floor = quartz_block; wall = stone_bricks; }
   box { from = (2b, 1b, 2b); to = (8b, 4b, 8b); block = wall; }
   carve { from = (3b, 2b, 3b); to = (7b, 3b, 7b); }
   box { from = (1b, 4b, 1b); to = (9b, 4b, 9b); block = floor; }
@@ -309,7 +309,7 @@ function weatherColors() {
   const product = compile(`ashfox 1
 structure weathered {
 size=(3b,3b,3b);
-palette {base="minecraft:stone"; moss="minecraft:cobblestone";}
+palette {base=stone; moss=cobblestone;}
 set {at=(1b,0b,1b);block=base;}
 set {at=(0b,0b,2b);block=base;}
 weathering {ground_moss {target=base; into=moss; height=0b; rate=100%;}}

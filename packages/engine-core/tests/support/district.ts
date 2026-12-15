@@ -30,12 +30,12 @@ structure ${id} {
   import "std/asset/furniture/pendant" as pendant;
   traits { tags = [${role}]; } size = (9b, 16b, 10b);
   palette {
-    stone = "minecraft:stone_bricks";
-    timber = "minecraft:spruce_planks";
-    pane = "minecraft:glass_pane";
-    entry = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
-    slope = "minecraft:spruce_stairs";
-    cap = "minecraft:spruce_slab[type=bottom]";
+    stone = stone_bricks;
+    timber = spruce_planks;
+    pane = glass_pane;
+    entry = oak_door(facing = north, half = lower, hinge = left, open = false);
+    slope = spruce_stairs;
+    cap = spruce_slab(type = bottom);
   }
   floor ground {
     y = 0b; height = ${height}b;

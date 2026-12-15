@@ -258,7 +258,7 @@ structure cp_test {
  import "std/asset/furniture/desk_lamp" as lamp;
  import "std/structure/arrangement/groups" as groups;
   size = (12b, 8b, 12b);
-  palette { oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; }
+  palette { oak = oak_planks; door = oak_door(facing = north, half = lower, hinge = left, open = false); }
   floor f { y = 0b; height = 6b;
     room r { from = (1b, 0b); size = (10b, 11b); kind = living; floor = oak; wall = oak; ceiling = oak;
       interior {

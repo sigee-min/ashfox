@@ -118,7 +118,7 @@ const resolveMcOverrides = (
       pushDiag(
         ctx,
         'hooks.unknown-mc-block-target',
-        `mc_block target "${decl.targetId}" does not exist.`,
+        `Hook target "${decl.targetId}" does not exist.`,
         decl.span,
         decl.targetId,
       );
@@ -127,7 +127,7 @@ const resolveMcOverrides = (
       pushDiag(
         ctx,
         'hooks.invalid-mc-block',
-        `Invalid mc_block state "${decl.blockState}".`,
+        `Invalid Minecraft state "${decl.blockState}".`,
         decl.span,
         decl.blockState,
       );
@@ -159,14 +159,13 @@ const compileAnchor = (
   checkUniqueId(ctx, seenIds, a.id, a.span);
   checkParentValid(ctx, a.parent, a.id, a.span);
   const compiled = compilePropsAgainstSchema(ctx, a.schema, 'anchor', a.props, a.span);
-  const propMc = typeof compiled.props.mc_block === 'string' ? compiled.props.mc_block : undefined;
   const schemaMc = renderMcBlockTemplate(compiled.schemaMcBlock, a.facing, compiled.props);
-  const mcBlock = mcOverrides.get(a.id) ?? a.mcBlock ?? propMc ?? schemaMc;
+  const mcBlock = mcOverrides.get(a.id) ?? a.mcBlock ?? schemaMc;
   if (mcBlock !== undefined && !isValidMcBlockState(mcBlock)) {
     pushDiag(
       ctx,
       'hooks.invalid-mc-block',
-      `Invalid mc_block state "${mcBlock}".`,
+      `Invalid Minecraft state "${mcBlock}".`,
       a.span,
       mcBlock,
     );
@@ -200,14 +199,13 @@ const compileVolume = (
   const bounds = validateBoxBounds(ctx, v);
   const obb = buildObbFromBox(bounds.min, bounds.max, v.rotate);
   const aabb = obbToAabb(obb);
-  const propMc = typeof compiled.props.mc_block === 'string' ? compiled.props.mc_block : undefined;
   const schemaMc = renderMcBlockTemplate(compiled.schemaMcBlock, undefined, compiled.props);
-  const mcBlock = mcOverrides.get(v.id) ?? v.mcBlock ?? propMc ?? schemaMc;
+  const mcBlock = mcOverrides.get(v.id) ?? v.mcBlock ?? schemaMc;
   if (mcBlock !== undefined && !isValidMcBlockState(mcBlock)) {
     pushDiag(
       ctx,
       'hooks.invalid-mc-block',
-      `Invalid mc_block state "${mcBlock}".`,
+      `Invalid Minecraft state "${mcBlock}".`,
       v.span,
       mcBlock,
     );

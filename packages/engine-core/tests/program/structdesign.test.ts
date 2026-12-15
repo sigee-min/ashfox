@@ -12,14 +12,14 @@ module rules {
   export design Tree {
     height: int = 6;
     material: string = "post";
-    stairs: string = "minecraft:stone_stairs";
-    spruce: string = "minecraft:spruce_stairs";
-    ridge: string = "minecraft:spruce_slab";
-    glass: string = "minecraft:glass_pane";
-    brick: string = "minecraft:stone_bricks";
-    trim: string = "minecraft:oak_stairs";
+    stairs: string = "stone_stairs";
+    spruce: string = "spruce_stairs";
+    ridge: string = "spruce_slab";
+    glass: string = "glass_pane";
+    brick: string = "stone_bricks";
+    trim: string = "oak_stairs";
     roof: string = "gable";
-    bark: string = "minecraft:oak_log";
+    bark: string = "oak_log";
     literal: string = "rules.Tree.height";
   }
 }`;
@@ -55,7 +55,7 @@ assert.deepEqual(unit.params, {
 });
 assert.deepEqual(unit.palette.bark, {
   kind: 'block',
-  state: 'minecraft:oak_log',
+  state: { block: 'oak_log' },
 });
 assert.deepEqual([...resolved.usedImports.get(file)!], ['rules']);
 const repeat = unit.prefabs[0].ops[0];
@@ -64,7 +64,7 @@ const roof = repeat.ops[0];
 assert.ok(roof.op === 'roof');
 assert.equal(roof.style, 'gable');
 assert.equal(roof.ridge, 'rules.Tree.roof');
-assert.equal(roof.stair, 'minecraft:stone_stairs');
+assert.equal(roof.stair, 'stone_stairs');
 
 const literalOnly = owner('params { label = "rules.Tree.height"; }');
 assert.equal(resolve(literalOnly).usedImports.has(file), false);
@@ -98,7 +98,7 @@ const badState = owner('palette { bark = rules.Tree.height; }');
 assert.throws(() => resolve(badState), failsAt(file, badState, 'rules.Tree.height'));
 const badStyle = source
   .replace('style = rules.Tree.roof', 'style = rules.Tree.bark')
-  .replace('bark = rules.Tree.bark', 'bark = "minecraft:stone"');
+  .replace('bark = rules.Tree.bark', 'bark = stone');
 assert.throws(() => resolve(badStyle), failsAt(file, badStyle, 'rules.Tree.bark'));
 const cycle = `ashfox 1
 module rules {
@@ -144,8 +144,8 @@ const post = (block: string) => `
   set { at = (1b, 1b, 1b); block = ${block}; }
 `;
 assert.deepEqual(compile(post('rules.Tree.material')), compile(post('post')));
-const keyAsState = owner('palette { bark = rules.Tree.material; }');
-assert.throws(() => resolve(keyAsState), failsAt(file, keyAsState, 'rules.Tree.material'));
+const keyAsState = owner('palette { bark = rules.Tree.literal; }');
+assert.throws(() => resolve(keyAsState), failsAt(file, keyAsState, 'rules.Tree.literal'));
 
 const roofBody = `roof {
   from = (2b, 2b, 2b); to = (10b, 8b, 10b); style = rules.Tree.roof; axis = x;

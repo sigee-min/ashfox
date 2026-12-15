@@ -1,7 +1,7 @@
 import { blockSchema, type DeclSchema } from '@ashfox/internal-contracts';
 import { openExpressions, enumField } from '../program/syntax/domainFields';
 import type { AshfoxBlock, AshfoxNamedBlock, AshfoxStatement } from '../program/syntax/blockAst';
-import { HOOK_PASS_KINDS, isHookPassBare } from '../program/syntax/blockLowering';
+import { HOOK_PASS_KINDS } from '../program/syntax/blockLowering';
 import {
   isSocketSchema,
   ROOM_MATERIALS,
@@ -117,7 +117,7 @@ const splitRoomBlock = (
   const attrs = attributes(block, file, fields.room, (child) => {
     if (child.kind === 'named-block') {
       interior = readRoomChildBlock(child, roomName, file, depth, interior);
-    } else if (!isHookPassBare(child)) {
+    } else {
       failAst(file, child.span, 'property or operation', child.kind);
     }
   });
@@ -195,8 +195,6 @@ const splitOpContainer = (
   const attrs = attributes(block, file, schema, (child) => {
     if (child.kind === 'named-block') {
       ops.push(parseSingleOp(child, file, depth + 1));
-    } else if (isHookPassBare(child)) {
-      ops.push({ op: 'hook_decl' });
     } else {
       failAst(file, child.span, 'property or operation', child.kind);
     }
@@ -319,7 +317,6 @@ export const parseOpStatements = (
   depth = 0,
 ): readonly StructureSourceOp[] =>
   statements.map((stmt) => {
-    if (isHookPassBare(stmt)) return { op: 'hook_decl' };
     if (stmt.kind !== 'named-block')
       return failAst(file, stmt.span, 'structure operation block', stmt.kind);
     return parseSingleOp(stmt, file, depth + 1);

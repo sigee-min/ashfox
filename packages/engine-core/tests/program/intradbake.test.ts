@@ -9,7 +9,7 @@ import { StructureInputError } from '../../src/project/structure/contract';
 
 const testContactAoPropagationAndOversizedPropRejection = (): void => {
   const makeAoSrc = (ao: number) =>
-    `ashfox 1 structure ao_room { import "std/asset/furniture/spruce_dining_table" as desk; size = (9b, 7b, 9b); palette { oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; } floor f { y = 0b; height = 5b; room r { from = (1b, 1b); size = (7b, 7b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { dna { arch = rustic; organic = 0; } lighting { contact_ao_strength = ${ao}; } place tbl { asset = desk; at = (4, 1, 4); facing = north; } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
+    `ashfox 1 structure ao_room { import "std/asset/furniture/spruce_dining_table" as desk; size = (9b, 7b, 9b); palette { oak = oak_planks; door = oak_door(facing = north, half = lower, hinge = left, open = false); } floor f { y = 0b; height = 5b; room r { from = (1b, 1b); size = (7b, 7b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { dna { arch = rustic; organic = 0; } lighting { contact_ao_strength = ${ao}; } place tbl { asset = desk; at = (4, 1, 4); facing = north; } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
   const compileAoColorAvg = (ao: number): number => {
     const p = compileFurnishedRoom('ao_room', makeAoSrc(ao));
     const batches = new BatchStore();

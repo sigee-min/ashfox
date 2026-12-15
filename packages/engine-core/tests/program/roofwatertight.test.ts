@@ -1,5 +1,5 @@
+import { asState } from '../support/blocks';
 import { compileOne } from '../support/trimfixture';
-import { readPaletteState as asState } from '../../src/project/structure/block';
 import { literal as toLiteral } from '../support/blocks';
 import { literal } from '../support/blocks';
 import { testStructureCatalog } from '../support/look';
@@ -61,13 +61,13 @@ const makeIntersectingRoofsSource = (reverseOrder: boolean): string => {
 structure l_wing { import "std/asset/furniture/pendant" as hanging;
   size = (17b, 17b, 17b);
   palette {
-    wall = "minecraft:white_terracotta";
-    stone = "minecraft:stone_bricks";
-    floor = "minecraft:oak_planks";
-    stair = "minecraft:dark_oak_stairs";
-    ridge = "minecraft:dark_oak_slab[type=bottom]";
-    glass = "minecraft:glass_pane";
-    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+    wall = white_terracotta;
+    stone = stone_bricks;
+    floor = oak_planks;
+    stair = dark_oak_stairs;
+    ridge = dark_oak_slab(type = bottom);
+    glass = glass_pane;
+    door = oak_door(facing = north, half = lower, hinge = left, open = false);
   }
   floor f0 {
     y = 0b; height = 5b;
@@ -128,11 +128,11 @@ const testHipOuterCornersRemainIntact = (): void => {
 structure hip_hut { import "std/asset/furniture/pendant" as hanging;
   size = (13b, 12b, 13b);
   palette {
-    wall = "minecraft:stone_bricks";
-    floor = "minecraft:oak_planks";
-    stair = "minecraft:spruce_stairs";
-    ridge = "minecraft:spruce_slab[type=bottom]";
-    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+    wall = stone_bricks;
+    floor = oak_planks;
+    stair = spruce_stairs;
+    ridge = spruce_slab(type = bottom);
+    door = oak_door(facing = north, half = lower, hinge = left, open = false);
   }
   floor f0 {
     y = 0b; height = 5b;
@@ -156,14 +156,14 @@ const testTrimDoesNotPolluteValley = (): void => {
 structure contrasting_trim { import "std/asset/furniture/pendant" as hanging;
   size = (17b, 17b, 17b);
   palette {
-    wall = "minecraft:white_terracotta";
-    stone = "minecraft:stone_bricks";
-    floor = "minecraft:oak_planks";
-    stair = "minecraft:deepslate_tile_stairs";
-    trim = "minecraft:spruce_stairs";
-    ridge = "minecraft:deepslate_tile_slab[type=bottom]";
-    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
-    glass = "minecraft:glass_pane";
+    wall = white_terracotta;
+    stone = stone_bricks;
+    floor = oak_planks;
+    stair = deepslate_tile_stairs;
+    trim = spruce_stairs;
+    ridge = deepslate_tile_slab(type = bottom);
+    door = oak_door(facing = north, half = lower, hinge = left, open = false);
+    glass = glass_pane;
   }
   floor f0 {
     y = 0b; height = 5b;
@@ -193,10 +193,10 @@ const testNarrowDormerAndQuartzBacking = (): void => {
 structure narrow_dormer {
   size = (5b, 10b, 3b);
   palette {
-    wall = "minecraft:stone_bricks";
-    stair = "minecraft:spruce_stairs";
-    ridge = "minecraft:spruce_slab[type=bottom]";
-    glass = "minecraft:glass_pane";
+    wall = stone_bricks;
+    stair = spruce_stairs;
+    ridge = spruce_slab(type = bottom);
+    glass = glass_pane;
   }
   roof {
     from = (0b, 2b, 0b); to = (4b, 8b, 2b); style = gable; axis = x; overhang = 0b; pitch = standard; stair = stair; ridge = ridge; gable = wall;
@@ -210,13 +210,13 @@ structure narrow_dormer {
 structure quartz_valleys { import "std/asset/furniture/pendant" as hanging;
   size = (17b, 17b, 17b);
   palette {
-    wall = "minecraft:quartz_block";
-    floor = "minecraft:oak_planks";
-    stair = "minecraft:quartz_stairs";
-    ridge = "minecraft:quartz_slab[type=bottom]";
-    purpur_stair = "minecraft:purpur_stairs";
-    purpur_ridge = "minecraft:purpur_slab[type=bottom]";
-    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+    wall = quartz_block;
+    floor = oak_planks;
+    stair = quartz_stairs;
+    ridge = quartz_slab(type = bottom);
+    purpur_stair = purpur_stairs;
+    purpur_ridge = purpur_slab(type = bottom);
+    door = oak_door(facing = north, half = lower, hinge = left, open = false);
   }
   floor f0 {
     y = 0b; height = 5b;
@@ -244,9 +244,9 @@ const testShallowBottomRakeAndParallelOuterCorner = (): void => {
 structure shallow_y0 {
   size = (7b, 8b, 7b);
   palette {
-    wall = "minecraft:stone_bricks";
-    stair = "minecraft:spruce_stairs";
-    ridge = "minecraft:spruce_slab[type=bottom]";
+    wall = stone_bricks;
+    stair = spruce_stairs;
+    ridge = spruce_slab(type = bottom);
   }
   roof { from = (1b, 0b, 1b); to = (5b, 6b, 5b); style = gable; axis = x; overhang = 1b; pitch = shallow; stair = stair; ridge = ridge; gable = wall; under_eave = true; }
 }`;
@@ -257,8 +257,8 @@ structure shallow_y0 {
 structure parallel_outer {
   size = (5b, 4b, 5b);
   palette {
-    stair_n = "minecraft:spruce_stairs[facing=north,half=bottom]";
-    stair_e = "minecraft:spruce_stairs[facing=east,half=bottom]";
+    stair_n = spruce_stairs(facing = north, half = bottom);
+    stair_e = spruce_stairs(facing = east, half = bottom);
   }
   set { at = (2b, 1b, 2b); block = stair_n; }
   set { at = (2b, 1b, 1b); block = stair_e; }
@@ -277,9 +277,9 @@ const testTranslatedPrefabIntersectingRoofs = (): void => {
   const modSrc = `ashfox 1
 module roof_mod {
   palette {
-    wall = "minecraft:stone_bricks";
-    stair = "minecraft:spruce_stairs";
-    ridge = "minecraft:spruce_slab[type=bottom]";
+    wall = stone_bricks;
+    stair = spruce_stairs;
+    ridge = spruce_slab(type = bottom);
   }
   export prefab RaisedRoofs {
     roof { from = (1b, 1b, 1b); to = (9b, 5b, 7b); style = gable; axis = x; overhang = 0b; pitch = standard; stair = stair; ridge = ridge; gable = wall; }

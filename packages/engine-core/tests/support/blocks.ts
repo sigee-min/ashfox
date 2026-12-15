@@ -1,9 +1,11 @@
-import { readPaletteState } from '../../src/project/structure/block';
+import { toBlockState } from '../../src/project/structure/block';
+import { parseBlockState } from '../../src/project/structure/literal';
+export const asState = (source: string) => toBlockState(parseBlockState(source));
 import { testStructureCatalog } from './look';
 import { resolveGridState } from '../../src/compiler/structure/tiles/blocks';
 import { stateKey } from '../../src/project/structure/block';
 export const cell = (source: string) =>
-  resolveGridState(testStructureCatalog.blocks, readPaletteState(source));
+  resolveGridState(testStructureCatalog.blocks, asState(source));
 export const literal = (state: import('../../src/project/structure/block').BlockState) =>
   (state.block.includes(':') ? '' : 'minecraft:') + stateKey(state);
 export const blockNames = () => [...testStructureCatalog.blocks.keys()];
@@ -17,6 +19,6 @@ export const leafBlocks = [...testStructureCatalog.blocks.values()]
 import { turnState, reflectState } from '../../src/project/structure/block';
 import type { BlockRotation, MirrorAxis } from '../../src/project/structure/contract';
 export const rotateBlockState = (raw: string, rotation: BlockRotation) =>
-  literal(turnState(readPaletteState(raw), rotation));
+  literal(turnState(asState(raw), rotation));
 export const mirrorBlockState = (raw: string, axis: MirrorAxis) =>
-  literal(reflectState(readPaletteState(raw), axis));
+  literal(reflectState(asState(raw), axis));

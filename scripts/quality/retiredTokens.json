@@ -1,4 +1,10 @@
 [
+  "readPaletteState",
+  "minecraftStateError",
+  "readSchemaMcBlock",
+  "readBlockState",
+  "isHookPassBare",
+  "readAssetPaletteEntry",
   "inferArchFromGridStates",
   "SLOTS_BY_ARCH",
   "STYLE_DNA_ARCHES",

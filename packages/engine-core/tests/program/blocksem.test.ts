@@ -1,4 +1,4 @@
-import { readPaletteState as asState } from '../../src/project/structure/block';
+import { asState } from '../support/blocks';
 import { literal } from '../support/blocks';
 import { cell } from '../support/blocks';
 import { blockNames } from '../support/blocks';
@@ -108,7 +108,7 @@ for (const alias of [null, 'opal.ashfox#prop']) {
   const { grid } = compileOne(`ashfox 1
 structure mixed {
   size = (8b, 2b, 2b); seed = 404;
-  palette { wall = mix("minecraft:stone" * 50%, "minecraft:tuff" * 50%); }
+  palette { wall = mix(stone * 50%, tuff * 50%); }
   box { from = (0b, 0b, 0b); to = (7b, 1b, 1b); block = wall; }
 }`);
   const seen = new Set<string>();
@@ -122,7 +122,7 @@ structure mixed {
 }
 {
   const file = 'mixed.ashfox';
-  const unit = parseStructureSource(structureWith('wall="minecraft:stone";'), file);
+  const unit = parseStructureSource(structureWith('wall=stone;'), file);
   const relative = (_: string, path: string) => path;
   const { units } = resolveStructureUnitDesigns(new Map([[file, unit]]), relative);
   for (const volume of [32, 131072]) {
@@ -131,7 +131,7 @@ structure mixed {
     const entries = Array.from({ length: 256 }, (_, i) => ({
       get state() {
         validations++;
-        return i % 2 ? 'minecraft:stone' : 'minecraft:tuff';
+        return asState(i % 2 ? 'minecraft:stone' : 'minecraft:tuff');
       },
       get weight() {
         reads++;
@@ -261,7 +261,7 @@ for (const kind of ['frame', 'walls', 'hollow'] as const) {
   const { grid } = compileOne(`ashfox 1
 structure opal_court {
   size = (5b, 4b, 5b);
-  palette { opal_lattice = "minecraft:tuff"; }
+  palette { opal_lattice = tuff; }
   frame { from = (4b, 3b, 4b); to = (0b, 0b, 0b); block = opal_lattice; }
 }`);
   assert.equal(grid.voxels.filter((id) => grid.states[id]?.block === 'tuff').length, 40);
@@ -343,10 +343,7 @@ assert.throws(
 
 // An authored palette name resolves through the same catalog as any other structure.
 {
-  const source = structureWith('    opaline = "minecraft:stone";').replaceAll(
-    '= wall;',
-    '= opaline;',
-  );
+  const source = structureWith('    opaline = stone;').replaceAll('= wall;', '= opaline;');
   const grid = compileOne(source).grid;
   const state = grid.states.find((name) => name.block === 'stone');
   assert.ok(state);
@@ -411,12 +408,9 @@ assert.throws(
         String(err.detail.actual).includes(name),
     );
   };
-  expectUnknown('    wall = "minecraft:bedrock";', 'Block "bedrock"');
-  expectUnknown(
-    '    wall = mix("minecraft:stone" * 90%, "minecraft:stone_brikcs" * 10%);',
-    'Did you mean "stone_bricks"',
-  );
-  const ok = compileOne(structureWith('    wall = "minecraft:tuff";'));
+  expectUnknown('    wall = bedrock;', 'Block "bedrock"');
+  expectUnknown('    wall = mix(stone * 90%, stone_brikcs * 10%);', 'Did you mean "stone_bricks"');
+  const ok = compileOne(structureWith('    wall = tuff;'));
   assert.ok(ok.grid.states.map(literal).includes('minecraft:tuff'));
 }
 
@@ -447,10 +441,7 @@ structure s {
   place a.A { at = (1b, 1b, 1b); rotate = 0; }
 }`;
   const units = new Map([['s.ashfox', parseStructureSource(root, 's.ashfox')]]);
-  for (const value of [
-    'asset(prop, "minecraft:bogus")',
-    'mix("minecraft:stone", "minecraft:bogus" * 0.000001)',
-  ]) {
+  for (const value of ['asset(prop, bogus)', 'mix(stone, bogus * 0.000001)']) {
     units.set('m1.ashfox', parseStructureSource(mod(value), 'm1.ashfox'));
     const relative = (_: string, spec: string) => path.posix.normalize(spec);
     assert.throws(
@@ -468,7 +459,7 @@ structure s {
   const src = `ashfox 1
 structure probe {
   size = (9b, 6b, 9b);
-  palette { wall = "minecraft:stone_bricks"; plank = "minecraft:oak_planks"; }
+  palette { wall = stone_bricks; plank = oak_planks; }
   floor f0 {
     y = 0b; height = 5b;
     room hall {

@@ -1,8 +1,8 @@
+import { asState } from '../support/blocks';
 import { testStructureCatalog } from '../support/look';
 import { furnitureFixture } from '../support/camera';
 import { socketModel } from '../support/facing';
 import { compileFurnishedRoom } from '../support/camera';
-import { readPaletteState as asState } from '../../src/project/structure/block';
 import { literal as toLiteral } from '../support/blocks';
 import assert from 'node:assert/strict';
 import { evaluateInteriorAudit } from '../../src/compiler/structure/interior/audit';
@@ -114,7 +114,7 @@ const testRoleAppropriateFinishesAndRugBudget = (): void => {
     'weave',
     `ashfox 1 structure weave {
  import "std/asset/furniture/rug" as carpet;
- size=(12b,7b,12b); palette { oak="minecraft:oak_planks"; }
+ size=(12b,7b,12b); palette { oak=oak_planks; }
  floor f {y=0b;height=5b; room r {from=(1b,1b);size=(10b,10b);floor=oak;wall=oak;ceiling=oak;
  interior {place mat {asset=carpet;at=(4,1,4);} } } }
 }`,

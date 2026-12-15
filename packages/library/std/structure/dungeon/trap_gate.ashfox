@@ -1,21 +1,24 @@
 ashfox 1
 module trap_gate {
+  import "std/structure/block/lighting" as lighting;
+  import "std/structure/block/shapes" as shapes;
+  import "std/structure/block/solids" as solids;
   export schema TrapPlate : anchor {
     field trigger_kind : enum(dart, spike, portcullis, alarm) = dart;
     field cooldown : second = 4s;
     field armed : bool = true;
     field target_id : string = "";
-    mc_block = "minecraft:stone_pressure_plate";
+    target { minecraft = "minecraft:stone_pressure_plate"; }
   }
 
   palette {
-    deepslate = "minecraft:deepslate_bricks";
-    chiseled = "minecraft:chiseled_stone_bricks";
-    stone_stair = "minecraft:deepslate_brick_stairs[facing=north,half=bottom]";
-    iron_bars = "minecraft:iron_bars";
-    plate = "minecraft:stone_pressure_plate";
-    heavy_plate = "minecraft:heavy_weighted_pressure_plate";
-    torch = "minecraft:torch";
+    deepslate = solids.block_deepslate_bricks;
+    chiseled = solids.block_chiseled_stone_bricks;
+    stone_stair = shapes.block_deepslate_brick_stairs(facing = north, half = bottom);
+    iron_bars = shapes.block_iron_bars;
+    plate = lighting.block_stone_pressure_plate;
+    heavy_plate = lighting.block_heavy_weighted_pressure_plate;
+    torch = lighting.block_torch;
   }
 
   export prefab PortcullisGate {

@@ -24,20 +24,19 @@ structure test_hall { import "std/asset/furniture/seating" as seats; import "std
   density = 2;
   seed = 777;
   size = (15b, 14b, 15b);
-  data_version = 3955;
 
   palette {
-    stone = "minecraft:stone_bricks";
-    oak = "minecraft:oak_planks";
-    plaster = "minecraft:white_terracotta";
-    log = "minecraft:dark_oak_log[axis=y]";
-    beam = "minecraft:dark_oak_log[axis=x]";
-    spruce = "minecraft:spruce_planks";
-    stair = "minecraft:dark_oak_stairs";
-    ridge = "minecraft:dark_oak_slab[type=bottom]";
-    door = "minecraft:dark_oak_door[facing=north,half=lower,hinge=left,open=false]";
-    glass = "minecraft:glass_pane";
-    sill = "minecraft:spruce_slab[type=top]";
+    stone = stone_bricks;
+    oak = oak_planks;
+    plaster = white_terracotta;
+    log = dark_oak_log(axis = y);
+    beam = dark_oak_log(axis = x);
+    spruce = spruce_planks;
+    stair = dark_oak_stairs;
+    ridge = dark_oak_slab(type = bottom);
+    door = dark_oak_door(facing = north, half = lower, hinge = left, open = false);
+    glass = glass_pane;
+    sill = spruce_slab(type = top);
   }
 
   floor main {
@@ -261,7 +260,7 @@ const run = async (): Promise<void> => {
 structure dedup_sunken {
   import "std/asset/furniture/low_table" as low;
   size = (11b, 10b, 11b);
-  palette { stone = "minecraft:stone_bricks"; oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; }
+  palette { stone = stone_bricks; oak = oak_planks; door = oak_door(facing = north, half = lower, hinge = left, open = false); }
   floor f { y = 0b; height = 5b;
     room r { from = (1b, 1b); size = (9b, 9b); kind = living; floor = oak; wall = stone; ceiling = oak;
       interior {
@@ -292,7 +291,7 @@ structure dedup_sunken {
   const pitState = dedupProd.grid.states[dedupProd.grid.voxels[(0 * dd + 4) * dw + 4]!]!;
   assert.equal(literal(pitState), 'minecraft:oak_slab[type=bottom]');
 
-  const alcoveSrc = `ashfox 1 structure alcove_carve_test { size = (15b, 10b, 15b); palette { oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; } floor f { y = 0b; height = 7b; room r { from = (2b, 2b); size = (11b, 11b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { dna { arch = rustic; } alcove hearth { kind = fireplace; wall = north; at = 3; width = 3; height = 3; } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
+  const alcoveSrc = `ashfox 1 structure alcove_carve_test { size = (15b, 10b, 15b); palette { oak = oak_planks; door = oak_door(facing = north, half = lower, hinge = left, open = false); } floor f { y = 0b; height = 7b; room r { from = (2b, 2b); size = (11b, 11b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { dna { arch = rustic; } alcove hearth { kind = fireplace; wall = north; at = 3; width = 3; height = 3; } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
   const alcoveProd = compileStructureUnits(
     testStructureCatalog,
     'alc.ashfox',
@@ -312,7 +311,7 @@ structure dedup_sunken {
     alcBoxes.length >= 4 && alcBoxes.every((b) => b.from_16[2] >= 48),
     '1b wall projects hearth inward',
   );
-  const rotMezSrc = `ashfox 1 structure rot_mez_test { import "std/asset/furniture/oak_chair" as chair; import "std/asset/furniture/spruce_dining_table" as desk; size = (11b, 8b, 11b); palette { stone = "minecraft:stone_bricks"; oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; } floor f { y = 0b; height = 6b; room r { from = (0b, 0b); size = (11b, 11b); kind = living; floor = oak; wall = stone; ceiling = oak; interior { dna { arch = rustic; organic = 0; } mezzanine loft { on = north; depth = 3; y_offset = 4; railing = timber; place loft_seat { asset=chair; } } place rot_tbl { asset=desk; at=(5,1,4); facing=north; rotation_deg = 90; } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
+  const rotMezSrc = `ashfox 1 structure rot_mez_test { import "std/asset/furniture/oak_chair" as chair; import "std/asset/furniture/spruce_dining_table" as desk; size = (11b, 8b, 11b); palette { stone = stone_bricks; oak = oak_planks; door = oak_door(facing = north, half = lower, hinge = left, open = false); } floor f { y = 0b; height = 6b; room r { from = (0b, 0b); size = (11b, 11b); kind = living; floor = oak; wall = stone; ceiling = oak; interior { dna { arch = rustic; organic = 0; } mezzanine loft { on = north; depth = 3; y_offset = 4; railing = timber; place loft_seat { asset=chair; } } place rot_tbl { asset=desk; at=(5,1,4); facing=north; rotation_deg = 90; } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
   const rotMezProd = compileFurnishedRoom('rot_mez_test', rotMezSrc);
   const rmInterior = rotMezProd.grid.interiors![0]!;
   const deckBox = rmInterior.ir.boxes.find((b) => b.semantic_tag === 'volume_mezzanine')!;
@@ -339,7 +338,7 @@ structure dedup_sunken {
   );
   const [tw, , td] = product.grid.size;
   assert.equal(product.grid.states[product.grid.voxels[(7 * td + 6) * tw + 7]!]?.block, 'air');
-  const eastLineSrc = `ashfox 1 structure east_wall_line_test { import "std/asset/furniture/spruce_dining_table" as desk; size = (11b, 9b, 11b); palette { oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; } floor f { y = 0b; height = 7b; room r { from = (0b, 0b); size = (11b, 11b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { dna { arch = rustic; organic = 0; } wall_line { on = east; place s1 {asset=desk;} place s2 {asset=desk;} } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
+  const eastLineSrc = `ashfox 1 structure east_wall_line_test { import "std/asset/furniture/spruce_dining_table" as desk; size = (11b, 9b, 11b); palette { oak = oak_planks; door = oak_door(facing = north, half = lower, hinge = left, open = false); } floor f { y = 0b; height = 7b; room r { from = (0b, 0b); size = (11b, 11b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { dna { arch = rustic; organic = 0; } wall_line { on = east; place s1 {asset=desk;} place s2 {asset=desk;} } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
   const [s1, s2] =
     compileFurnishedRoom('east_wall_line_test', eastLineSrc).grid.interiors![0]!.input.props ?? [];
   assert.deepEqual(

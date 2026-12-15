@@ -42,9 +42,7 @@ const treeForm = (id: TreeSpeciesId, name: string, i: number) => {
         : Math.min(Math.floor(m.maxHeightM), Math.max(6, Math.ceil(m.minHeightM)) + i);
   const top = height - 1;
   const low = top - (i === 3 || (m.tier === 'street' && i === 2) ? 3 : 2);
-  const bark = barkOverrides[name]
-    ? 'minecraft:' + barkOverrides[name] + '_log'
-    : 'minecraft:' + m.barkBlock;
+  const bark = barkOverrides[name] ? barkOverrides[name] + '_log' : m.barkBlock;
   const box = (
     x: number,
     y: number,
@@ -74,7 +72,7 @@ const treeForm = (id: TreeSpeciesId, name: string, i: number) => {
   }
   if (forest) ops.push(box(center - 1, 0, center - 1, center + stem, 0, center + stem, trunk));
   ops.push(box(center, -2, center, center + stem - 1, top, center + stem - 1, trunk));
-  return { palette: `${trunk} = "${bark}[axis=y]";`, ops };
+  return { palette: `${trunk} = ${bark}(axis = y);`, ops };
 };
 
 export const treeSource = (id: TreeSpeciesId): string => {
@@ -95,7 +93,7 @@ structure ${id} {
  outputs = [glb, java_structure];
  params { ${flags(0, '')} }
  ${designs}
- palette { ${id === 'blossom_maple' ? 'russet = "minecraft:maple_autumn_leaves";' : ''} ${forms.map((f) => f.palette).join(' ')} leaf = "minecraft:${leaves}_leaves"; }
+ palette { ${id === 'blossom_maple' ? 'russet = maple_autumn_leaves;' : ''} ${forms.map((f) => f.palette).join(' ')} leaf = ${leaves}_leaves; }
  ${forms.map((f, i) => `repeat { axis = y; count = use_${i}; ${f.ops.join('\n')} }`).join('\n')}
 }`;
 };
@@ -112,7 +110,7 @@ structure ${id} {
  size = (7b, 2b, 3b);
  params { end = 3; }
  ${designs}
- palette { fill = "minecraft:${block}"; }
+ palette { fill = ${block}; }
  box { from = (1b, 0b, 1b); to = (end, 1b, 1b); block = fill; }
 }`;
 };
@@ -135,7 +133,7 @@ structure ${id} {
  traits { tags = [prop]; }
  size = (${end + 1}b, ${end + 1}b, ${end + 1}b);
  ${bridge ? slices.map((name) => `export design ${name} {}`).join('\n') : ''}
- palette { brick = "minecraft:stone_bricks"; }
+ palette { brick = stone_bricks; }
  box { from = (0b, 0b, 0b); to = (${end}b, ${end}b, ${end}b); block = brick; }
 }`;
 };

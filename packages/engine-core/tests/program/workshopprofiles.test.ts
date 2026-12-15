@@ -58,7 +58,7 @@ const compile = (direction: 'north' | 'east', raised?: string) => {
  import "std/asset/furniture/tables" as tables;
  import "std/asset/furniture/workshop" as kit;
  size=(24b,8b,35b);
- palette { oak="minecraft:oak_planks"; }
+ palette { oak=oak_planks; }
  floor f { y=0b; height=6b;
  room r { from=(1b,1b); size=(22b,33b); floor=oak; wall=oak; ceiling=oak;
  interior { ${placements.join('\n')} }

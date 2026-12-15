@@ -1,11 +1,6 @@
 import type { CardinalFacing } from './contract';
 import { toBlockState, blockProperties } from './block';
-export {
-  parseBlockState,
-  formatBlockState,
-  minecraftStateError,
-  type ParsedBlockState,
-} from './literal';
+export { parseBlockState, formatBlockState, type ParsedBlockState } from './literal';
 
 export const mirrorHinge = (hinge: string) => (hinge === 'left' ? 'right' : 'left');
 

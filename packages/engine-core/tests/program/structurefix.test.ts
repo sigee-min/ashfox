@@ -93,13 +93,13 @@ const testQualifiedCustomModelAliases = (): void => {
   const m1 = `ashfox 1
 module m1 {
   import "./props/cradle.ashfox" as prop;
-  palette { p = asset(prop, "minecraft:chest[facing=south]"); }
+  palette { p = asset(prop, chest(facing = south)); }
   export prefab A { set { at = (0b, 0b, 0b); block = p; } }
 }`;
   const m2 = `ashfox 1
 module m2 {
   import "./props/wall_lantern.ashfox" as prop;
-  palette { p = asset(prop, "minecraft:lantern[hanging=false]"); }
+  palette { p = asset(prop, lantern(hanging = false)); }
   export prefab B { set { at = (0b, 0b, 0b); block = p; } }
 }`;
   const root = `ashfox 1
@@ -107,7 +107,7 @@ structure s {
   import "./m1.ashfox" as a;
   import "./m2.ashfox" as b;
   size = (5b, 5b, 5b);
-  palette { stone = "minecraft:stone_bricks"; }
+  palette { stone = stone_bricks; }
   box { from = (0b, 0b, 0b); to = (4b, 0b, 4b); block = stone; }
   place a.A { at = (1b, 1b, 1b); rotate = 0; }
   place b.B { at = (3b, 1b, 1b); rotate = 0; }
@@ -175,7 +175,7 @@ model rune_pillar {
 
   const mirrorMod = `ashfox 1
 module mod_m {
-  palette { stair = "minecraft:oak_stairs[facing=east,half=bottom,shape=straight]"; }
+  palette { stair = oak_stairs(facing = east, half = bottom, shape = straight); }
   export prefab wing {
     mirror {
       axis = x; center = 1b;
@@ -188,7 +188,7 @@ structure mirror_test {
   import "./mod_m.ashfox" as m;
   import "./rotated_pillar.ashfox" as rp;
   size = (10b, 4b, 10b);
-  palette { rp_block = asset(rp, "minecraft:chiseled_stone_bricks"); }
+  palette { rp_block = asset(rp, chiseled_stone_bricks); }
   set { at = (1b, 1b, 1b); block = rp_block; }
   place m.wing { at = (5b, 0b, 5b); rotate = 90; }
 }`;
@@ -228,9 +228,9 @@ const testEastWestWindowMullions = (): void => {
 structure ew_window {
   size = (9b, 7b, 9b);
   palette {
-    stone = "minecraft:stone_bricks";
-    glass = "minecraft:glass";
-    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+    stone = stone_bricks;
+    glass = glass;
+    door = oak_door(facing = north, half = lower, hinge = left, open = false);
   }
   floor f0 {
     y = 0b; height = 5b;
@@ -271,9 +271,9 @@ const testSteepGableRoofsAndGables = (): void => {
 structure steep_${axis} {
   size = (11, 14, 11);
   palette {
-    stone = "minecraft:stone_bricks";
-    stair = "minecraft:oak_stairs";
-    ridge = "minecraft:oak_slab[type=bottom]";
+    stone = stone_bricks;
+    stair = oak_stairs;
+    ridge = oak_slab(type = bottom);
   }
   box { from = (1b, 0b, 1b); to = (9b, 0b, 9b); block = stone; }
   roof { style = gable; axis = ${axis}; from = (1b, 1b, 1b); to = (9b, 10b, 9b); pitch = steep; stair = stair; ridge = ridge; gable = stone; }
@@ -309,7 +309,7 @@ const testBayWindowMinWidth = (): void => {
         `ashfox 1
 structure narrow_bay {
   size = (9b, 7b, 9b);
-  palette { s = "minecraft:stone_bricks"; g = "minecraft:glass"; }
+  palette { s = stone_bricks; g = glass; }
   floor f0 {
     y = 0b; height = 5b;
     room hall { from = (1b, 1b); size = (7b, 7b); kind = living; plinth = s; floor = s; wall = s; ceiling = s; }

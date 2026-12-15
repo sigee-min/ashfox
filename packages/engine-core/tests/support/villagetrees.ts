@@ -372,8 +372,7 @@ const createBeaconWorld = () => {
 structure beacon {
   traits { tags = [prop]; }
   size = (1b, 5b, 2b);
-  data_version = 3955;
-  palette { stone = "minecraft:stone_bricks"; }
+  palette { stone = stone_bricks; }
   box { from = (0b, 0b, 0b); to = (0b, 4b, 0b); block = stone; }
   box { from = (0b, 4b, 1b); to = (0b, 4b, 1b); block = stone; }
 }`,
@@ -384,8 +383,7 @@ structure beacon {
     source: `ashfox 1
 structure tavern {
   size = (8b, 8b, 8b);
-  data_version = 3955;
-  palette { stone = "minecraft:stone_bricks"; }
+  palette { stone = stone_bricks; }
   box { from = (0b, 0b, 0b); to = (7b, 0b, 7b); block = stone; }
 }`,
   });

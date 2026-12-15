@@ -7,8 +7,8 @@ const structureSource = (version: string, interior: string): string => `ashfox 1
 structure hall {
   size = (8b, 8b, 8b);
   ${version}
-  set { at = (0b, 0b, 0b); block = "minecraft:stone"; }
-  set { at = (1b, 0b, 0b); block = "minecraft:oak_planks"; }
+  set { at = (0b, 0b, 0b); block = stone; }
+  set { at = (1b, 0b, 0b); block = oak_planks; }
   room main {
     from = (0b, 0b); size = (7b, 7b);
     interior {
@@ -34,16 +34,27 @@ const expectDuplicate = (source: string, name: string, second: string): void => 
 };
 
 assert.equal(parseStructureSource(structureSource('', ''), FILE).dataVersion, 3955);
-assert.equal(parseStructureSource(structureSource('data_version = 0;', ''), FILE).dataVersion, 0);
-expectDuplicate(
-  structureSource('data_version = 3955;\n  data_version = 4000;', ''),
-  'data_version',
-  'data_version = 4000;',
-);
-expectDuplicate(
-  structureSource('data_version = 0;\n  data_version = 1;', ''),
-  'data_version',
-  'data_version = 1;',
+const parseVersion = (body: string) =>
+  parseStructureSource(structureSource('outputs { ' + body + ' }', ''), FILE);
+assert.equal(parseVersion('java_structure data_version = 0;').dataVersion, 0);
+for (const first of [0, 3955]) {
+  assert.throws(
+    () => parseVersion('java_structure data_version = ' + first + ' data_version = 4000;'),
+    /Duplicate output attribute/,
+  );
+  assert.throws(
+    () =>
+      parseVersion(
+        'java_structure data_version = ' + first + '; java_structure data_version = 4000;',
+      ),
+    /Duplicate java_structure/,
+  );
+}
+assert.throws(() => parseVersion('glb data_version = 1;'), /requires java_structure/);
+assert.throws(() => parseVersion('java_structure data_version = 1.5;'), /integer data_version/);
+assert.throws(
+  () => parseStructureSource(structureSource('data_version = 1;', ''), FILE),
+  StructureInputError,
 );
 
 const singletons = [
@@ -58,7 +69,7 @@ for (const [name, first, second] of singletons) {
 
 const accepted = parseStructureSource(
   structureSource(
-    'data_version = 4000;',
+    'outputs { java_structure data_version = 4000; }',
     `
       dna { arch = rustic; }
       architecture { floor_pattern = plank; }

@@ -62,7 +62,7 @@ const addWall = (ctx: ReturnType<typeof makeCtx>, depth: number) => {
     `ashfox 1
  structure support {
  size = (4b, 6b, 4b);
- palette { stone = "minecraft:stone"; }
+ palette { stone = stone; }
  floor main { y = 0b; height = 5b;
  room hall { from = (0b, 0b); size = (4b, 4b); kind = living; floor = stone; wall = stone; ceiling = stone; }
  }

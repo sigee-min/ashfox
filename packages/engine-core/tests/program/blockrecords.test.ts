@@ -1,13 +1,9 @@
+import { asState } from '../support/blocks';
 import assert from 'node:assert/strict';
 import { testStructureCatalog } from '../support/look';
 
 import { createRecordScope } from '../../src/project/stdlib/records';
-import {
-  blockProperties,
-  readPaletteState,
-  reflectState,
-  turnState,
-} from '../../src/project/structure/block';
+import { blockProperties, reflectState, turnState } from '../../src/project/structure/block';
 import { javaBlockState } from '../../src/export/minecraft/block';
 
 import { exportStructureNbt } from '../../src/export/minecraft/nbt';
@@ -34,7 +30,7 @@ assert.throws(
 const file = 'sample.ashfox';
 const structure = `ashfox 1 structure sample {
  size = (2b,2b,2b);
- palette { base = "minecraft:plaque"; }
+ palette { base = plaque; }
  set { at = (0b,0b,0b); block = base; }
 }`;
 const unbound = new Map(blocks);
@@ -52,21 +48,21 @@ assert.equal(built.bakedMesh.rawFaceCount, 6);
 assert.ok(buildStructureGlbBytes(built, { includeLods: true }).length > 0);
 assert.throws(() => exportStructureNbt(built), /plaque.*minecraft/);
 
-const wall = readPaletteState('minecraft:wall[north=low,east=tall,south=none,west=false]');
+const wall = asState('minecraft:wall[north=low,east=tall,south=none,west=false]');
 assert.deepEqual(blockProperties(turnState(wall, 90)), {
   east: 'low',
   south: 'tall',
   west: 'none',
   north: 'false',
 });
-const corner = readPaletteState('minecraft:oak_stairs[facing=east,half=top,shape=outer_left]');
+const corner = asState('minecraft:oak_stairs[facing=east,half=top,shape=outer_left]');
 assert.equal(reflectState(corner, 'x').variant, 'outer_right');
 assert.equal(reflectState(corner, 'x').facing, 'west');
 for (const state of [
   corner,
   wall,
-  readPaletteState('minecraft:oak_log[axis=x]'),
-  readPaletteState('minecraft:oak_door[hinge=left,open=false]'),
+  asState('minecraft:oak_log[axis=x]'),
+  asState('minecraft:oak_door[hinge=left,open=false]'),
 ]) {
   for (const axis of ['x', 'z'] as const)
     assert.deepEqual(reflectState(reflectState(state, axis), axis), state);

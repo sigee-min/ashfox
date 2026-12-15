@@ -33,9 +33,9 @@ const hutSource = (name: string, core: string): string => `ashfox 1
 structure ${name} {
   size = (5b, 4b, 5b);
   palette {
-    floor = "minecraft:stone_bricks";
-    roof = "minecraft:red_terracotta";
-    gold = "minecraft:gold_block";
+    floor = stone_bricks;
+    roof = red_terracotta;
+    gold = gold_block;
     core = "${core}";
   }
   box { from = (0b, 0b, 0b); to = (4b, 0b, 4b); block = floor; }

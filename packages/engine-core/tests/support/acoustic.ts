@@ -10,10 +10,10 @@ const annex = (id: string, role: string, wall: string) => `ashfox 1
 structure ${id} {
  traits { tags = [${role}]; } size = (14b,8b,10b);
  palette {
- timber = "minecraft:spruce_planks";
- stone = "minecraft:stone_bricks";
- entry = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
- pane = "minecraft:glass_pane";
+ timber = spruce_planks;
+ stone = stone_bricks;
+ entry = oak_door(facing = north, half = lower, hinge = left, open = false);
+ pane = glass_pane;
  }
  floor ground {
  y = 0b; height = 5b;

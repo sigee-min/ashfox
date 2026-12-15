@@ -11,14 +11,14 @@ Use the shared `ashfox 1` header with an entry `structure` or a reusable `module
 
 | Unit                 | Role                                       | Allowed declarations                                                                                                                                                                                                          |
 | -------------------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `structure id { … }` | Buildable building entry                   | `import`, `traits`, `density`, `seed`, `size`, `origin_y`, `data_version`, `params`, `outputs`, `preview`, `palette`, `prefab`, `floor`, `staircase`, `roof`, `weathering`, `anchor`, `volume`, `zone`, `mc_block`, voxel ops |
+| `structure id { … }` | Buildable building entry                   | `import`, `traits`, `density`, `seed`, `size`, `origin_y`, `params`, `outputs`, `preview`, `palette`, `prefab`, `floor`, `staircase`, `roof`, `weathering`, `anchor`, `volume`, `zone`, `target`, voxel ops |
 | `module id { … }`    | Shared prefab, schema & furnishing library | `import`, `palette`, `export schema`, `export prefab`, `prefab`                                                                                                                                                               |
 
 - Declare [placement traits](model.md#placement-traits) once per structure when needed.
 - `density = 1 | 2;`: procedural multi-tile texture resolution (`16px` at `1`, `32px` at `2`, defaults to `2`).
 - `seed = 101;`: deterministic PRNG seed for `mix(...)` palettes, weathering, and surface grain.
 - `size = (9b, 13b, 9b);`: integer voxel dimensions (`1b..96b`, total volume `<= 131072`).
-- `data_version = 3955;`: Minecraft Java DataVersion written to `.nbt` (defaults to `3955`, Minecraft 1.21). Declare it at most once per structure.
+- `outputs { java_structure data_version = 3955; }`: Minecraft Java DataVersion written to `.nbt` (defaults to `3955`, Minecraft 1.21). Declare it at most once per structure.
 - `origin_y = -2;`: integer `-96b..0b` grid floor below ground. Author `y = origin_y` maps to the grid floor, so buried roots and basements sit under `y = 0` (floors with a negative `y` lower it further).
 - `params { w = 13; half = floor(w / 2); }`: typed scalar parameters and math helpers (`floor`, `ceil`, `round`, `min`, `max`, `abs`, `clamp`) usable in expressions and `(x, z)` / `(x, y, z)` coordinates.
 - Coordinates `(x, y, z)` are `0`-indexed voxels where `+y` is up and `-z` is north (`forward = north`).
@@ -29,9 +29,9 @@ Declare open tags and activities with `traits { tags = [workshop, forge]; activi
 
 ### Tree structures
 
-`traits { tags = [tree]; }` marks a pure-voxel block-structure tree. Trees use the `tree` audit profile instead of the building profile: blank wall and gable, enclosure, interior, watertightness and facade checks never run. Its hard gates are `visible_geometry`, `tree_grounded` (bark at the authored ground plane `y = 0`, even when `origin_y` buries roots below it), `tree_trunk_mass`, `tree_canopy` (only an all-`deadwood_log` snag may be leafless), `tree_species_states` (only species bark logs, species leaves and `minecraft:vine`) and `tree_connected` (`>= 95%` of voxels connect to the bark touching authored `y = 0`). The `architecture` pillar scores tree anatomy (crown mass, root flare, stature) and `craft` scores canopy silhouette and species variety.
+`traits { tags = [tree]; }` marks a pure-voxel block-structure tree. Trees use the `tree` audit profile instead of the building profile: blank wall and gable, enclosure, interior, watertightness and facade checks never run. Its hard gates are `visible_geometry`, `tree_grounded` (bark at the authored ground plane `y = 0`, even when `origin_y` buries roots below it), `tree_trunk_mass`, `tree_canopy` (only an all-`deadwood_log` snag may be leafless), `tree_species_states` (only species bark logs, species leaves and `vine`) and `tree_connected` (`>= 95%` of voxels connect to the bark touching authored `y = 0`). The `architecture` pillar scores tree anatomy (crown mass, root flare, stature) and `craft` scores canopy silhouette and species variety.
 
-Species bark logs are `minecraft:oak_log`, `spruce_log`, `dark_oak_log`, `birch_log`, `palm_log`, `pine_log`, `willow_log`, `cherry_log` and `deadwood_log`. Cutout leaves are `minecraft:<species>_leaves` for every leaf species (`oak`, `birch`, `conifer`, `palm`, `shrub`, `berry`, `willow`, `sakura`, `maple_autumn`, `spruce_snow`, `larch_gold`, `linden_urban`, `cypress`, `acacia`, `moss_vine`, `ginkgo_gold`) plus `spruce_leaves`. Leaves sample the same 16x16 pixels as the world `leaf_base.png` atlas, so a standalone tree GLB matches in-world foliage. Default Java `.nbt` output writes the closest vanilla block for Ashfox-only species (for example `willow_log` as `minecraft:mangrove_log`, `palm_leaves` as `minecraft:jungle_leaves`) and keeps block state properties.
+Species bark logs are `oak_log`, `spruce_log`, `dark_oak_log`, `birch_log`, `palm_log`, `pine_log`, `willow_log`, `cherry_log` and `deadwood_log`. Cutout leaves are `<species>_leaves` for every leaf species (`oak`, `birch`, `conifer`, `palm`, `shrub`, `berry`, `willow`, `sakura`, `maple_autumn`, `spruce_snow`, `larch_gold`, `linden_urban`, `cypress`, `acacia`, `moss_vine`, `ginkgo_gold`) plus `spruce_leaves`. Leaves sample the same 16x16 pixels as the world `leaf_base.png` atlas, so a standalone tree GLB matches in-world foliage. Default Java `.nbt` output writes the closest vanilla block for Ashfox-only species (for example `willow_log` as `minecraft:mangrove_log`, `palm_leaves` as `minecraft:jungle_leaves`) and keeps block state properties.
 
 Every own `export design` of a structure is a variant: its fields (including imported `alias.Design.field` values) override params of the same name, and derived params are recomputed in order. Workspace compilation exposes each design (for example `young` and `mature` growth stages) as its own deterministic structure product under `variants.<design>`.
 
@@ -59,21 +59,21 @@ In `assets/structures/civil/`, `fort_bastion_tower` and `fort_gatehouse` stamp a
 
 ## Palette, material mixes, and custom models
 
-Declare Minecraft block states, weighted `mix(...)` palettes, and custom `.ashfox` props inside `palette { … }`:
+Declare block references, weighted `mix(...)` palettes, and custom `.ashfox` props inside `palette { … }`:
 
 ```text
 palette {
-  wall = mix("minecraft:stone_bricks" * 70%, "minecraft:mossy_stone_bricks" * 20%, "minecraft:cracked_stone_bricks" * 10%);
-  door = "minecraft:spruce_door[facing=north,half=lower,hinge=left,open=false]";
-  lantern = asset(custom_lantern, "minecraft:lantern[hanging=false]");
+  wall = mix(stone_bricks * 70%, mossy_stone_bricks * 20%, cracked_stone_bricks * 10%);
+  door = spruce_door(facing = north, half = lower, hinge = left, open = false);
+  lantern = asset(custom_lantern, lantern(hanging = false));
 }
 ```
 
-- Every state uses `namespace:block_id[key=value,...]` syntax. The solver automatically resolves corner stairs (`inner_left|inner_right|outer_left|outer_right`) and connected fence/wall/pane sides (`north|east|south|west`), and emits `minecraft:jigsaw` block entities for `std.entry`, `std.road`, and `std.wall_join` `anchor` connectors in `.nbt`.
+- Use a catalog key or an imported record. For example, after `import "std/structure/block/shapes" as shapes;`, write `shapes.block_oak_stairs(facing = east)`. Each form accepts specific named fields. Quoted block IDs produce a syntax error with a suggested replacement. The solver automatically resolves corner stairs (`inner_left|inner_right|outer_left|outer_right`) and connected fence/wall/pane sides (`north|east|south|west`), and emits `minecraft:jigsaw` block entities for `std.entry`, `std.road`, and `std.wall_join` `anchor` connectors in `.nbt`.
 - Each property key may appear only once per block state, including in mix entries and asset fallbacks.
 - `key = alias.Design.field;` takes a block state from an imported `export design` string field (for example `"std/structure/tree/palette"`).
-- `mix("block" * weight, ...)` selects deterministic seeded surface variation per voxel (supports decimal ratios or `%`).
-- `asset(alias, "fallback")` places an imported `.ashfox` model (`model Name { … }`) as an instanced mesh in GLB and `render` previews while writing the specified Minecraft fallback state into `.nbt`.
+- `mix(block * weight, ...)` selects deterministic seeded surface variation per voxel (supports decimal ratios or `%`).
+- `asset(alias, fallback)` places an imported `.ashfox` model (`model Name { … }`) as an instanced mesh in GLB and `render` previews while writing the specified Minecraft fallback state into `.nbt`.
 - Block names must be in the closed structure block catalog. Any other name, including every `mix` option and `asset` fallback, fails with `structure.unknown-block` and a nearest-name suggestion; Ashfox never guesses a substitute block.
 
 ## Semantic layout and architectural ops
@@ -156,33 +156,32 @@ structure shrine_hut {
   density = 2;
   seed = 77;
   size = (9b, 13b, 9b);
-  data_version = 3955;
 
-  outputs = [java_structure, glb];
+  outputs { java_structure data_version = 3955; glb; }
 
   preview exterior { sheet = exterior; }
   preview cutaway { sheet = cutaway; }
   preview interior { sheet = interior; }
 
   palette {
-    cobble = mix("minecraft:cobblestone" * 70%, "minecraft:mossy_cobblestone" * 30%);
-    moss_cobble = "minecraft:mossy_cobblestone";
-    plaster = mix("minecraft:white_terracotta" * 85%, "minecraft:calcite" * 15%);
-    stone_brick = "minecraft:stone_bricks";
-    chimney_brick = "minecraft:bricks";
-    plank = "minecraft:oak_planks";
-    spruce = "minecraft:spruce_planks";
-    timber = "minecraft:spruce_log[axis=y]";
-    beam = "minecraft:spruce_log[axis=x]";
-    stair = "minecraft:spruce_stairs";
-    trim_stair = "minecraft:dark_oak_stairs";
-    ridge = "minecraft:spruce_slab[type=bottom]";
-    porch_stair = "minecraft:cobblestone_stairs[facing=north,half=bottom]";
-    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
-    glass = "minecraft:glass_pane";
-    sill = "minecraft:spruce_slab[type=top]";
-    shutter = "minecraft:oak_trapdoor[facing=south,half=bottom,open=true]";
-    porch_lamp = "minecraft:lantern[hanging=false]";
+    cobble = mix(cobblestone * 70%, mossy_cobblestone * 30%);
+    moss_cobble = mossy_cobblestone;
+    plaster = mix(white_terracotta * 85%, calcite * 15%);
+    stone_brick = stone_bricks;
+    chimney_brick = bricks;
+    plank = oak_planks;
+    spruce = spruce_planks;
+    timber = spruce_log(axis = y);
+    beam = spruce_log(axis = x);
+    stair = spruce_stairs;
+    trim_stair = dark_oak_stairs;
+    ridge = spruce_slab(type = bottom);
+    porch_stair = cobblestone_stairs(facing = north, half = bottom);
+    door = oak_door(facing = north, half = lower, hinge = left, open = false);
+    glass = glass_pane;
+    sill = spruce_slab(type = top);
+    shutter = oak_trapdoor(facing = south, half = bottom, open = true);
+    porch_lamp = lantern(hanging = false);
   }
 
   floor ground {

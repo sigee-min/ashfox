@@ -285,8 +285,8 @@ const testDevSelectedAuditScore = async (temp: string): Promise<void> => {
   fs.copyFileSync(path.join(root, 'docs/showcase/assets/models/tideline_heron.ashfox'), modelPath);
   fs.writeFileSync(
     path.join(devDir, 'assets/structures/stone_pad.ashfox'),
-    'ashfox 1\nstructure stone_pad {\n  size = (5b, 3b, 5b);\n  data_version = 3955;\n' +
-      '  palette { stone = "minecraft:stone_bricks"; }\n' +
+    'ashfox 1\nstructure stone_pad {\n  size = (5b, 3b, 5b);\n' +
+      '  palette { stone = stone_bricks; }\n' +
       '  box { from = (0b, 0b, 0b); to = (4b, 0b, 4b); block = stone; }\n}\n',
   );
   const pkg = (name: string, dir: string, entry: string) => ({

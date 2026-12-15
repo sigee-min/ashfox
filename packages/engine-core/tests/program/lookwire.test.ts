@@ -48,7 +48,7 @@ const STRUCTURE_TEMPLATE = (body: string): string => `ashfox 1
 structure look_probe {
   ${body}
   size = (3b, 3b, 3b);
-  palette { a = "minecraft:stone"; }
+  palette { a = stone; }
   box { from = (0b, 0b, 0b); to = (2b, 0b, 2b); block = a; }
 }`;
 

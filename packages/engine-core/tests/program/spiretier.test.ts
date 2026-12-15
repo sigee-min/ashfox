@@ -1,5 +1,5 @@
+import { asState } from '../support/blocks';
 import { testStructureCatalog } from '../support/look';
-import { readPaletteState as asState } from '../../src/project/structure/block';
 import assert from 'node:assert/strict';
 import {
   classifyFootprintCell,

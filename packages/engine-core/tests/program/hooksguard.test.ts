@@ -229,9 +229,9 @@ vfx slash {
       source: `ashfox 1
 structure cottage {
   palette {
-    cobble = "minecraft:cobblestone";
-    brick = "minecraft:stone_bricks";
-    plank = "minecraft:oak_planks";
+    cobble = cobblestone;
+    brick = stone_bricks;
+    plank = oak_planks;
   }
   prefab BedCorner {
     set at = (0b, 0b, 0b) block = plank;
@@ -243,7 +243,7 @@ structure cottage {
         at = (2b, 1b, 2b);
         facing = south;
         tier = epic;
-        mc_block = "minecraft:chest[facing=south]";
+        target { minecraft = "minecraft:chest[facing=south]"; }
       }
     }
   }
@@ -255,9 +255,9 @@ structure cottage {
 structure inn {
   // Reordered palette keys should still produce identical structural hash.
   palette {
-    plank = "minecraft:oak_planks";
-    cobble = "minecraft:cobblestone";
-    brick = "minecraft:stone_bricks";
+    plank = oak_planks;
+    cobble = cobblestone;
+    brick = stone_bricks;
   }
   prefab SleepCorner {
     set at = (0b, 0b, 0b) block = plank;
@@ -269,7 +269,7 @@ structure inn {
         at = (2b, 1b, 2b);
         facing = south;
         tier = epic;
-        mc_block = "minecraft:chest[facing=south]";
+        target { minecraft = "minecraft:chest[facing=south]"; }
       }
     }
   }
@@ -322,7 +322,7 @@ module game_world {
   export schema LootSpawn : anchor {
     field tier : enum(common, rare, epic) = common;
     field respawn : second = 120s;
-    mc_block = "minecraft:chest[facing=\${facing}]";
+    target { minecraft = "minecraft:chest[facing=\${facing}]"; }
   }
   export schema UnusedRule : meta {
     field radius : unit = 14u;

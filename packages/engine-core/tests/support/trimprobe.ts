@@ -17,7 +17,7 @@ import { resolveTrimProfile } from '../../src/compiler/structure/trim/trimProfil
 import { compileOne, makeBuildingSource } from './trimfixture';
 
 export const fixture = compileOne(
-  makeBuildingSource('probe', 'rustic', 'gable', 'minecraft:stone', 'minecraft:oak_log[axis=y]'),
+  makeBuildingSource('probe', 'rustic', 'gable', 'stone', 'oak_log(axis = y)'),
 ).grid;
 
 export const trimProbe = (draft: Omit<StructureGrid, 'voxels'> & { voxels: Int32Array }) => {

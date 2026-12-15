@@ -1,3 +1,5 @@
+import { compileStructureUnits } from '../../src';
+import { testStructureCatalog } from '../support/look';
 import { cell } from '../support/blocks';
 import { CARDINAL_FACINGS } from '../../src/project/structure/facings';
 import { transformJetty } from '../../src/compiler/structure/ops/frameOps';
@@ -21,11 +23,11 @@ module palette_test {
 }
 `;
 
-const duplicate = '"minecraft:oak_stairs[shape=outer_left,facing=north, facing = north]"';
+const duplicate = 'oak_stairs(shape=outer_left,facing=north, facing = north)';
 for (const expr of [
   duplicate,
-  `mix("minecraft:stone", ${duplicate})`,
-  `mix("minecraft:stone", ${duplicate} * 25%)`,
+  `mix(stone, ${duplicate})`,
+  `mix(stone, ${duplicate} * 25%)`,
   `asset(custom_stairs, ${duplicate})`,
 ]) {
   const source = paletteSource(`stairs = ${expr};`);
@@ -35,23 +37,64 @@ for (const expr of [
       assert.ok(error instanceof StructureInputError);
       assert.equal(error.detail.code, 'structure.syntax');
       assert.equal(error.detail.file, FILE);
-      assert.equal(error.detail.span?.start.offset, source.indexOf(duplicate));
-      assert.match(error.detail.actual, /duplicate block state property "facing"/u);
+      assert.equal(error.detail.span?.start.offset, source.indexOf('facing = north'));
+      assert.equal(error.detail.expected, 'unique block state');
+      assert.equal(error.detail.actual, 'facing');
       return true;
     },
     expr,
   );
 }
 
-const raw = '"minecraft:oak_stairs[shape=outer_left, facing = north]"';
+const raw = 'oak_stairs(shape = outer_left, facing = north)';
+const state = { block: 'oak_stairs', variant: 'outer_left', facing: 'north' };
+const old = '"minecraft:oak_stairs[shape=outer_left, facing = north]"';
+for (const entry of [old, `mix(stone, ${old})`, `asset(custom_stairs, ${old})`]) {
+  const source = paletteSource(`stairs = ${entry};`);
+  assert.throws(
+    () => parseStructureSource(source, FILE),
+    (error: unknown) => {
+      assert.ok(error instanceof StructureInputError);
+      assert.equal(error.detail.code, 'structure.syntax');
+      const fix = error.diagnostics[0]?.fix;
+      assert.ok(fix);
+      assert.equal(source.slice(fix.span.start.offset, fix.span.end.offset), old);
+      assert.equal(fix.replacement, raw);
+      parseStructureSource(source.replace(old, fix.replacement), FILE);
+      return true;
+    },
+  );
+}
+for (const [expr, accepted] of [
+  ['stone(facing = north)', 'none'],
+  ['mix(stone, oak_stairs(facing = up) * 1%)', 'facing, half, shape, waterlogged'],
+  ['asset(custom_stairs, oak_log(axis = south))', 'axis'],
+  ['oak_door(open = 1)', 'facing, half, hinge, open, powered'],
+  ['oak_door(half = top)', 'facing, half, hinge, open, powered'],
+] as const) {
+  const unit = parseStructureSource(
+    `ashfox 1 structure probe { size = (2b,2b,2b); palette { p = ${expr}; } set { at = (0b,0b,0b); block = p; } }`,
+    FILE,
+  );
+  assert.throws(
+    () =>
+      compileStructureUnits(testStructureCatalog, FILE, new Map([[FILE, unit]]), {}, (_, s) => s),
+    (error: unknown) => {
+      assert.ok(error instanceof StructureInputError);
+      assert.equal(error.detail.code, 'structure.invalid-block');
+      assert.ok(error.message.includes('Accepted fields: ' + accepted), error.message);
+      return true;
+    },
+  );
+}
 const canonical = 'minecraft:oak_stairs[facing=north,shape=outer_left]';
 const { palette } = parseStructureSource(
   paletteSource(`block = ${raw}; mixed = mix(${raw} * 25%); model = asset(custom_stairs, ${raw});`),
   FILE,
 );
-assert.deepEqual(palette.block, { kind: 'block', state: canonical });
-assert.deepEqual(palette.mixed, { kind: 'mix', entries: [{ state: canonical, weight: 0.25 }] });
-assert.deepEqual(palette.model, { kind: 'asset', alias: 'custom_stairs', fallback: canonical });
+assert.deepEqual(palette.block, { kind: 'block', state });
+assert.deepEqual(palette.mixed, { kind: 'mix', entries: [{ state, weight: 0.25 }] });
+assert.deepEqual(palette.model, { kind: 'asset', alias: 'custom_stairs', fallback: state });
 assert.equal(rotateBlockState(canonical, 90), 'minecraft:oak_stairs[facing=east,shape=outer_left]');
 assert.equal(
   mirrorBlockState(canonical, 'z'),

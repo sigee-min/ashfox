@@ -1,11 +1,13 @@
 ashfox 1
 structure trim_room {
+  import "std/structure/block/shapes" as shapes;
+  import "std/structure/block/solids" as solids;
   import "../models/test_plinth.ashfox" as stand;
   size = (11b, 7b, 10b);
   palette {
-    boards = "minecraft:spruce_planks";
-    pane = "minecraft:glass_pane";
-    plinth = asset(stand, "minecraft:stone");
+    boards = solids.block_spruce_planks;
+    pane = shapes.block_glass_pane;
+    plinth = asset(stand, solids.block_stone);
   }
   floor level {
     y = 0b; height = 5b;

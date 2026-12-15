@@ -234,13 +234,13 @@ const verifyCompileAndExportParity = (): void => {
 structure demote_parity {
   size = (7b, 6b, 6b);
   palette {
-    st = "minecraft:stone";
-    ox = "minecraft:oak_log[axis=x]";
-    sx = "minecraft:spruce_log[axis=x]";
-    bx = "minecraft:birch_log[axis=x]";
-    bs = "minecraft:spruce_slab[type=bottom]";
-    ts = "minecraft:birch_slab[type=top]";
-    sr = "minecraft:oak_stairs[facing=north,half=bottom]";
+    st = stone;
+    ox = oak_log(axis = x);
+    sx = spruce_log(axis = x);
+    bx = birch_log(axis = x);
+    bs = spruce_slab(type = bottom);
+    ts = birch_slab(type = top);
+    sr = oak_stairs(facing = north, half = bottom);
   }
   box { from = (0b, 0b, 0b); to = (2b, 0b, 0b); block = st; }
   box { from = (0b, 1b, 0b); to = (2b, 2b, 0b); block = ox; }

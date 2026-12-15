@@ -274,7 +274,7 @@ assert.equal(readGltfTextureFilter(9729, 9985), null);
   const baseSrc = `ashfox 1
 structure pom_lod_box {
   size = (5b, 4b, 5b);
-  palette { b = "minecraft:bricks"; w = "minecraft:oak_planks"; }
+  palette { b = bricks; w = oak_planks; }
   box { from = (0b, 0b, 0b); to = (4b, 0b, 4b); block = b; }
   box { from = (1b, 1b, 1b); to = (3b, 3b, 3b); block = w; }
 }`;

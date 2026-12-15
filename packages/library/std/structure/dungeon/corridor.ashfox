@@ -1,11 +1,14 @@
 ashfox 1
 module corridor {
+  import "std/structure/block/lighting" as lighting;
+  import "std/structure/block/shapes" as shapes;
+  import "std/structure/block/solids" as solids;
   palette {
-    stone_brick = mix("minecraft:stone_bricks" * 70%, "minecraft:cracked_stone_bricks" * 20%, "minecraft:mossy_stone_bricks" * 10%);
-    deepslate = "minecraft:deepslate_bricks";
-    floor_tile = "minecraft:deepslate_tiles";
-    slab = "minecraft:deepslate_brick_slab[type=bottom]";
-    torch = "minecraft:torch";
+    stone_brick = mix(solids.block_stone_bricks * 70%, solids.block_cracked_stone_bricks * 20%, solids.block_mossy_stone_bricks * 10%);
+    deepslate = solids.block_deepslate_bricks;
+    floor_tile = solids.block_deepslate_tiles;
+    slab = shapes.block_deepslate_brick_slab(type = bottom);
+    torch = lighting.block_torch;
   }
 
   export prefab StraightHall {

@@ -13,7 +13,7 @@ const compile = (body: string) => {
   structure grove {
     size = (11b, 12b, 11b);
     seed = 7;
-    palette { leaves = "minecraft:oak_leaves"; }
+    palette { leaves = oak_leaves; }
     ${body}
   }`;
   return compileStructureUnits(
@@ -64,9 +64,9 @@ assert.equal(reserved.has('0,0,0'), false);
 
 const ordered = blocks(`
   carve { from = (6b,6b,5b); to = (4b,6b,5b); }
-  set { at = (4b,6b,5b); block = "minecraft:stone"; }
-  set { at = (5b,6b,5b); block = "minecraft:air"; }
-  box { from = (5b,5b,5b); to = (5b,5b,5b); block = "minecraft:air"; }
+  set { at = (4b,6b,5b); block = stone; }
+  set { at = (5b,6b,5b); block = air; }
+  box { from = (5b,5b,5b); to = (5b,5b,5b); block = air; }
   ${crown(0)}
 `);
 assert.equal(ordered.get('4,6,5'), 'minecraft:stone');
@@ -77,7 +77,7 @@ assert.equal(ordered.get('5,5,5'), leaves);
 const stairs = blocks(`
   staircase {
     style = straight; at = (5b, 5b); y_from = 4b; y_to = 7b; facing = south;
-    width = 1b; stair = "minecraft:oak_stairs"; landing = "minecraft:oak_planks"; headroom = 3b;
+    width = 1b; stair = oak_stairs; landing = oak_planks; headroom = 3b;
   }
   ${crown(0)}
 `);

@@ -20,7 +20,7 @@ const build = (style: 'hip' | 'spire', custom: boolean, steps = 'tread') => {
     }
     size = (15b, 24b, 15b);
     palette {
-      stone = "minecraft:stone_bricks";
+      stone = stone_bricks;
       leaf = ${material('irisFold', 'minecraft:oak_trapdoor[half=top,open=false]')};
       tread = ${material('amberRise', 'minecraft:oak_stairs[half=top]')};
       tile = ${material('frostEdge', 'minecraft:spruce_stairs')};

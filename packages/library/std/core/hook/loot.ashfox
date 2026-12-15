@@ -7,7 +7,7 @@ module loot {
     field max_rolls : int(1..32) = 3;
     field facing : enum(north, south, east, west) = south;
     field locked : bool = false;
-    mc_block = "minecraft:chest[facing=${facing}]";
+    target { minecraft = "minecraft:chest[facing=${facing}]"; }
   }
 
   export schema ItemDrop : anchor {

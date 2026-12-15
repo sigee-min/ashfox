@@ -291,6 +291,7 @@ module solids {
   }
   export design block_barrel : block {
     palette_key = barrel;
+    keys = [facing, open];
     form = full; surface = barrel_side; minecraft = "barrel";
     tags = [breachable, wood, furniture, interior];
     top = spruce_planks;

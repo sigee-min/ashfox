@@ -21,7 +21,7 @@ const structure = compileStructureUnits(
         `ashfox 1
 structure hall {
   size = (9b, 6b, 9b);
-  palette { oak = "minecraft:oak_planks"; }
+  palette { oak = oak_planks; }
   floor ground {
     y = 0b; height = 4b;
     room main {

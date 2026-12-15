@@ -61,7 +61,7 @@ const hall = {
 structure hall {
   import "std/asset/notice_board" as board;
   size = (5b,5b,5b);
-  palette { sign = asset(board, "minecraft:oak_planks"); }
+  palette { sign = asset(board, oak_planks); }
   set { at = (2b,1b,2b); block = sign; facing = north; }
 }`,
 };

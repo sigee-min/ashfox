@@ -31,12 +31,12 @@ structure origin_fixture {
   size = (9b, 6b, 9b);
   origin_y = -3b;
   palette {
-    stone = "minecraft:stone_bricks";
-    oak = "minecraft:oak_planks";
-    slab = "minecraft:oak_slab[type=bottom]";
-    glass = "minecraft:glass";
-    chest = "minecraft:chest[facing=north]";
-    lamp = asset(prop, "minecraft:lantern[hanging=false]");
+    stone = stone_bricks;
+    oak = oak_planks;
+    slab = oak_slab(type = bottom);
+    glass = glass;
+    chest = chest(facing = north);
+    lamp = asset(prop, lantern(hanging = false));
   }
   floor basement {
     y = -3b; height = 4b;

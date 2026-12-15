@@ -1,4 +1,4 @@
-import { readPaletteState as asState } from '../../src/project/structure/block';
+import { asState } from '../support/blocks';
 import { literal as toLiteral } from '../support/blocks';
 import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
@@ -78,9 +78,9 @@ const compile = (target: string) => {
 structure aurora {
   density = 2; seed = 42; size = (20b, 24b, 16b);
   palette {
-    stone = "minecraft:stone_bricks";
-    stairs = "minecraft:spruce_stairs";
-    ridge = "minecraft:spruce_slab[type=bottom]";
+    stone = stone_bricks;
+    stairs = spruce_stairs;
+    ridge = spruce_slab(type = bottom);
   }
   floor ground {
     y = 0b; height = 4b;
@@ -147,7 +147,7 @@ import { getRoofGuard } from '../../src/compiler/structure/ops/frameOps';
 function roofState() {
   const file = 'roof.ashfox';
   const unit = parseStructureSource(
-    'ashfox 1\nstructure shelter { density = 2; seed = 1; size = (9b, 12b, 9b); palette { stone = "minecraft:stone"; } set { at = (0b, 0b, 0b); block = stone; } }',
+    'ashfox 1\nstructure shelter { density = 2; seed = 1; size = (9b, 12b, 9b); palette { stone = stone; } set { at = (0b, 0b, 0b); block = stone; } }',
     file,
   );
   const relative = (_owner: string, specifier: string) => specifier;

@@ -196,7 +196,7 @@ const testSemanticHardGates = (): void => {
 structure bad_int_struct {
  import "std/asset/furniture/oak_chair" as chair;
   size = (11b, 8b, 11b);
-  palette { stone = "minecraft:stone_bricks"; oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; torch = "minecraft:torch"; }
+  palette { stone = stone_bricks; oak = oak_planks; door = oak_door(facing = north, half = lower, hinge = left, open = false); torch = torch; }
   floor f { y = 0b; height = 5b;
     room r { from = (1b, 1b); size = (9b, 9b); kind = living; floor = oak; wall = stone; ceiling = oak;
       interior {

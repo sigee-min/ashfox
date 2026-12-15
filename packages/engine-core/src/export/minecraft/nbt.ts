@@ -10,7 +10,7 @@ import {
 import type { StructureGrid } from '../../compiler/structure/contract';
 import { collectJigsawEntities, type JigsawBlockEntity } from './jigsaw';
 import { javaBlockState } from './block';
-import { readPaletteState } from '../../project/structure/block';
+import { toBlockState } from '../../project/structure/block';
 import type { BlockCatalog } from '../../compiler/structure/tiles/catalog';
 
 import {
@@ -109,7 +109,7 @@ const wrapGzipStored = (raw: Uint8Array): Uint8Array => {
 };
 
 const targetState = (blocks: BlockCatalog, state: string): ParsedBlockState => {
-  return javaBlockState(blocks, readPaletteState(state));
+  return javaBlockState(blocks, toBlockState(parseBlockState(state)));
 };
 
 const writePalette = (w: NbtWriter, states: readonly ParsedBlockState[]): void => {

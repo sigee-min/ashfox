@@ -212,13 +212,7 @@ const emittedTrimTileKeys = (product: ReturnType<typeof compileOne>): ReadonlySe
 
 const testRusticTrim = async (): Promise<void> => {
   const rustic = compileOne(
-    makeBuildingSource(
-      'rustic_craft',
-      'rustic',
-      'gable',
-      'minecraft:white_terracotta',
-      'minecraft:oak_log[axis=y]',
-    ),
+    makeBuildingSource('rustic_craft', 'rustic', 'gable', 'white_terracotta', 'oak_log(axis = y)'),
     'rustic_craft.ashfox',
   );
   assert.ok((rustic.bakedMesh.trimCount ?? 0) > 80);
@@ -239,13 +233,7 @@ const testRusticTrim = async (): Promise<void> => {
 
 const testModernTrim = async (): Promise<void> => {
   const modern = compileOne(
-    makeBuildingSource(
-      'modern_craft',
-      'modern',
-      'flat_parapet',
-      'minecraft:smooth_quartz',
-      'minecraft:gray_concrete',
-    ),
+    makeBuildingSource('modern_craft', 'modern', 'flat_parapet', 'smooth_quartz', 'gray_concrete'),
     'modern_craft.ashfox',
   );
   assert.ok((modern.bakedMesh.trimCount ?? 0) > 80);
@@ -262,8 +250,8 @@ const testScifiTrim = async (): Promise<void> => {
       'scifi_craft',
       'scifi',
       'armored_bulkhead',
-      'minecraft:light_gray_concrete',
-      'minecraft:gray_concrete',
+      'light_gray_concrete',
+      'gray_concrete',
     ),
     'scifi_craft.ashfox',
   );
@@ -276,13 +264,7 @@ const testScifiTrim = async (): Promise<void> => {
 
 const testDesertTrim = async (): Promise<void> => {
   const desert = compileOne(
-    makeBuildingSource(
-      'desert_craft',
-      'desert',
-      'flat_parapet',
-      'minecraft:terracotta',
-      'minecraft:smooth_stone',
-    ),
+    makeBuildingSource('desert_craft', 'desert', 'flat_parapet', 'terracotta', 'smooth_stone'),
     'desert_craft.ashfox',
   );
   assert.ok((desert.bakedMesh.trimCount ?? 0) > 60);
@@ -294,13 +276,7 @@ const testDesertTrim = async (): Promise<void> => {
 
 const testGothicTrim = async (): Promise<void> => {
   const gothic = compileOne(
-    makeBuildingSource(
-      'gothic_craft',
-      'gothic',
-      'gable',
-      'minecraft:stone_bricks',
-      'minecraft:chiseled_stone_bricks',
-    ),
+    makeBuildingSource('gothic_craft', 'gothic', 'gable', 'stone_bricks', 'chiseled_stone_bricks'),
     'gothic_craft.ashfox',
   );
   assert.ok((gothic.bakedMesh.trimCount ?? 0) > 80);
@@ -322,7 +298,7 @@ const testRoomProbes = (): void => {
     const product = compileOne(`ashfox 1
 structure spaced {
   density = 2; seed = 42; size = (${7 * count}b, 7b, 7b);
-  palette { stone = "minecraft:stone_bricks"; }
+  palette { stone = stone_bricks; }
   floor ground { y = 0b; height = 4b; ${rooms.join(' ')} }
 }`);
     let reads = 0;

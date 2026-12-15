@@ -11,11 +11,11 @@ const testCirculationSpineAndSubzoneOrder = (): void => {
   const src = `ashfox 1 structure circ_room { import "std/asset/furniture/seating" as seats; import "std/asset/furniture/tables" as tables; import "std/asset/furniture/pendant" as hanging; import "std/asset/furniture/storage" as storage;
     size = (15b, 12b, 15b);
     palette {
-      oak = "minecraft:oak_planks";
-      stone = "minecraft:stone_bricks";
-      stair = "minecraft:oak_stairs";
-      rail = "minecraft:oak_fence";
-      door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+      oak = oak_planks;
+      stone = stone_bricks;
+      stair = oak_stairs;
+      rail = oak_fence;
+      door = oak_door(facing = north, half = lower, hinge = left, open = false);
     }
     floor g {
       y = 0b; height = 5b;

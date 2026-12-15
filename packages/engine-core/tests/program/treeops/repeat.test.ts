@@ -41,7 +41,7 @@ structure repeat_test {
   traits { tags = [tree]; }
   size = (9b, 9b, 9b);
   params { copies = 2; }
-  palette { oak = "minecraft:oak_log"; }
+  palette { oak = oak_log; }
   repeat { axis = ${axis}; count = ${count}; step = 2;
     set { at = (1b, 2b, 3b); block = oak; }
   }
@@ -71,7 +71,7 @@ structure gated_test {
   params { sk = 1; mk = 1 - sk; }
   export design oak_form {}
   export design birch_form { sk = 0; }
-  palette { oak = "minecraft:oak_log"; oak_leaf = "minecraft:oak_leaves"; birch = "minecraft:birch_log"; birch_leaf = "minecraft:birch_leaves";${extraPalette} }
+  palette { oak = oak_log; oak_leaf = oak_leaves; birch = birch_log; birch_leaf = birch_leaves;${extraPalette} }
   repeat { axis = y; count = ${gate};
     limb { from = (4b, -2b, 4b); to = (4b, 6b, 4b); radius = 0; block = oak; }
     canopy { center = (4b, 6b, 4b); radii = (2, 2, 2); block = oak_leaf; density = 90; }
@@ -172,7 +172,7 @@ assert.throws(
     compileStructureUnits(
       testStructureCatalog,
       gatedFile,
-      unitsOf(gatedSource('sk', ' stray = "minecraft:stone";'), gatedFile),
+      unitsOf(gatedSource('sk', ' stray = stone;'), gatedFile),
       {},
       relPosix,
     ),
@@ -191,7 +191,7 @@ structure gated_test {
   params { sk = 1; mk = 1 - sk; }
   export design oak_form {}
   export design birch_form { sk = 0; }
-  palette { oak = "minecraft:oak_log"; birch = "minecraft:birch_log"; birch_leaf = "minecraft:birch_leaves"; }
+  palette { oak = oak_log; birch = birch_log; birch_leaf = birch_leaves; }
   prefab birch_crown { canopy { center = (4b, 5b, 4b); radii = (3, 2, 3); block = birch_leaf; density = 90; } }
   prefab birch_stem {
     limb { from = (4b, -2b, 4b); to = (4b, 5b, 4b); radius = 0; block = birch; }
@@ -243,9 +243,9 @@ structure gated_test {
   import "parts.ashfox" as parts;
   size = (9b, 9b, 9b);
   palette {
-    light = asset(lamp, "minecraft:lantern");
-    brick = "minecraft:bricks"; pane = "minecraft:glass";
-    base = "minecraft:stone"; shared = "minecraft:oak_planks";
+    light = asset(lamp, lantern);
+    brick = bricks; pane = glass;
+    base = stone; shared = oak_planks;
   }
   place parts.live { at = (0b, 0b, 0b); rotate = 0; }
   repeat { axis = x; count = 0;
@@ -284,7 +284,7 @@ for (const [root, parts, code] of [
     'structure.unused-import',
   ],
   [
-    staticRoot.replace('palette {', 'palette { unused = "minecraft:stone";'),
+    staticRoot.replace('palette {', 'palette { unused = stone;'),
     staticParts,
     'structure.unused-palette',
   ],

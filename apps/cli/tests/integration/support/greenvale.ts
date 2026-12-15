@@ -155,8 +155,8 @@ export const writeGreenvaleWorkspace = (temp: string): string => {
   fs.mkdirSync(path.dirname(tavernPath), { recursive: true });
   fs.writeFileSync(
     tavernPath,
-    'ashfox 1\nstructure tavern {\n  import "std/structure/arch/medieval" as arch;\n  size = (9b, 6b, 7b);\n  data_version = 3955;\n' +
-      '  palette { stone = "minecraft:stone_bricks"; }\n' +
+    'ashfox 1\nstructure tavern {\n  import "std/structure/arch/medieval" as arch;\n  size = (9b, 6b, 7b);\n' +
+      '  palette { stone = stone_bricks; }\n' +
       '  box { from = (0b, 0b, 0b); to = (8b, 0b, 6b); block = stone; }\n' +
       '  place arch.StoneArchway { at = (1b, 1b, 1b); }\n}\n',
     'utf8',
@@ -176,7 +176,7 @@ export const writeGreenvaleWorkspace = (temp: string): string => {
               'traits { tags = [tree]; }',
               'import "std/structure/tree/palette" as wood; traits { tags = [tree]; }',
             )
-            .replace('"minecraft:conifer_leaves"', 'wood.Spruce.leaves')
+            .replace('conifer_leaves', 'wood.Spruce.leaves')
         : kitSource(name);
     fs.writeFileSync(target, source);
   }

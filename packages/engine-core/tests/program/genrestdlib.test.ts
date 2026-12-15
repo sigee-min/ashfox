@@ -141,7 +141,7 @@ assertOk(
   'std/core/hook/interaction',
   'st',
   'structures/hook.ashfox',
-  `ashfox 1\nstructure st {\n  import "std/core/hook/interaction" as h;\n  density = 1; seed = 7; size = (5b, 4b, 5b);\n  palette { stone = "minecraft:stone"; }\n  box { from = (0b, 0b, 0b); to = (4b, 0b, 4b); block = stone; }\n  anchor p : h.Interactable { at = (2b, 1b, 2b); action = use; }\n}`,
+  `ashfox 1\nstructure st {\n  import "std/core/hook/interaction" as h;\n  density = 1; seed = 7; size = (5b, 4b, 5b);\n  palette { stone = stone; }\n  box { from = (0b, 0b, 0b); to = (4b, 0b, 4b); block = stone; }\n  anchor p : h.Interactable { at = (2b, 1b, 2b); action = use; }\n}`,
 );
 
 assertOk(
@@ -262,7 +262,7 @@ assertOk(
   'std/core/hook/npc',
   'st_npc',
   'structures/npc.ashfox',
-  `ashfox 1\nstructure st_npc {\n  import "std/core/hook/npc" as h;\n  density = 1; seed = 7; size = (5b, 4b, 5b);\n  palette { stone = "minecraft:stone"; }\n  box { from = (0b, 0b, 0b); to = (4b, 0b, 4b); block = stone; }\n  anchor p : h.NpcSpawn { at = (2b, 1b, 2b); npc_id = "merchant_01"; }\n}`,
+  `ashfox 1\nstructure st_npc {\n  import "std/core/hook/npc" as h;\n  density = 1; seed = 7; size = (5b, 4b, 5b);\n  palette { stone = stone; }\n  box { from = (0b, 0b, 0b); to = (4b, 0b, 4b); block = stone; }\n  anchor p : h.NpcSpawn { at = (2b, 1b, 2b); npc_id = "merchant_01"; }\n}`,
 );
 
 const bossBones =

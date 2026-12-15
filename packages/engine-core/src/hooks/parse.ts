@@ -20,7 +20,7 @@ import {
   readHookStatement,
   ParseRecoveryError,
   peek,
-  readAstValue,
+  readMinecraftTarget,
   readIdent,
   readQualified,
   spanFrom,
@@ -151,21 +151,16 @@ const parseZoneDecl = (state: ParseState): void => {
   );
 };
 
-const parseMcBlockDecl = (state: ParseState): void => {
-  const start = take(state, 'mc_block');
-  const targetId = readIdent(state, 'mc_block target id').value;
-  take(state, '=');
-  const val = readAstValue(state);
-  if (val.kind !== 'string') {
-    return fail(state, 'hooks.syntax', 'Expected block state string.');
-  }
-  const end = take(state, ';');
+const parseTarget = (state: ParseState): void => {
+  const start = take(state, 'target');
+  const targetId = readIdent(state, 'hook target id').value;
+  const blockState = readMinecraftTarget(state);
   state.mcBlocks.push(
     Object.freeze({
-      kind: 'mc_block',
+      kind: 'target',
       targetId,
-      blockState: val.value,
-      span: spanFrom(state, start, end),
+      blockState,
+      span: spanFrom(state, start, peek(state, -1)),
     }),
   );
 };
@@ -240,7 +235,8 @@ const DECL_PARSERS: Readonly<Record<string, (state: ParseState) => void>> = {
   cue: parseCueDecl,
   meta: parseMetaDecl,
   zone: parseZoneDecl,
-  mc_block: parseMcBlockDecl,
+  target: parseTarget,
+  mc_block: (state) => fail(state, 'hooks.syntax', 'Use target <id> { minecraft = "..."; }.'),
 };
 
 const parseStatement = (state: ParseState): void => {
@@ -333,7 +329,7 @@ const toHookDiags = (
     }),
   );
 
-/** Parse hooks declarations, schema exports, zones, and `mc_block` overrides from `ashfox 1` source. */
+/** Parse hooks declarations, schema exports, zones, and target overrides from `ashfox 1` source. */
 export const parseHooksSource = (
   source: string,
   file = 'hooks.ashfox',

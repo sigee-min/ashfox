@@ -125,13 +125,13 @@ structure trim_uv_house {
   seed = 17;
   size = (15b, 16b, 15b);
   palette {
-    wall = "minecraft:white_terracotta";
-    frame = "minecraft:oak_log[axis=y]";
-    floor = "minecraft:oak_planks";
-    glass = "minecraft:glass_pane";
-    stair = "minecraft:dark_oak_stairs";
-    ridge = "minecraft:dark_oak_slab[type=bottom]";
-    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+    wall = white_terracotta;
+    frame = oak_log(axis = y);
+    floor = oak_planks;
+    glass = glass_pane;
+    stair = dark_oak_stairs;
+    ridge = dark_oak_slab(type = bottom);
+    door = oak_door(facing = north, half = lower, hinge = left, open = false);
   }
   floor f0 {
     y = 0b; height = 5b;

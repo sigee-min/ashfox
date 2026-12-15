@@ -31,11 +31,11 @@ const relativePosix = (owner: string, spec: string): string =>
 const TEST_MOD = `ashfox 1
 module deco {
   palette {
-    plank = "minecraft:oak_planks";
-    bed_h = "minecraft:red_bed[facing=north,part=head]";
-    bed_f = "minecraft:red_bed[facing=north,part=foot]";
-    chest = "minecraft:chest[facing=north]";
-    unused_in_cottage = "minecraft:blue_carpet";
+    plank = oak_planks;
+    bed_h = red_bed(facing = north, part = head);
+    bed_f = red_bed(facing = north, part = foot);
+    chest = chest(facing = north);
+    unused_in_cottage = blue_carpet;
   }
   export prefab SleepSet {
     set { at = (0b, 0b, 0b); block = bed_h; }
@@ -53,15 +53,15 @@ const LOW_LEVEL_HUT = `ashfox 1
 structure test_hut {
   import "./deco.ashfox" as deco;
   size = (9b, 9b, 9b);
-  data_version = 3955;
+  outputs { java_structure data_version = 3955; glb; }
   palette {
-    cobble = "minecraft:cobblestone";
-    brick = "minecraft:stone_bricks";
-    stair = "minecraft:spruce_stairs";
-    ridge = "minecraft:spruce_slab[type=bottom]";
-    torch = "minecraft:torch";
-    door_lo = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
-    door_hi = "minecraft:oak_door[facing=north,half=upper,hinge=left,open=false]";
+    cobble = cobblestone;
+    brick = stone_bricks;
+    stair = spruce_stairs;
+    ridge = spruce_slab(type = bottom);
+    torch = torch;
+    door_lo = oak_door(facing = north, half = lower, hinge = left, open = false);
+    door_hi = oak_door(facing = north, half = upper, hinge = left, open = false);
   }
   box { from = (1b, 0b, 1b); to = (7b, 0b, 7b); block = cobble; }
   hollow { from = (1b, 1b, 1b); to = (7b, 5b, 7b); block = brick; }
@@ -157,7 +157,7 @@ const testBakedGreedyInstancingAndHygiene = async (): Promise<void> => {
   const unusedPalette = `ashfox 1
 structure s {
   size = (3b, 3b, 3b);
-  palette { a = "minecraft:stone"; b = "minecraft:cobblestone"; }
+  palette { a = stone; b = cobblestone; }
   box { from = (0b, 0b, 0b); to = (2b, 0b, 2b); block = a; }
 }`;
   const unusedUnits = new Map([['u.ashfox', parseStructureSource(unusedPalette, 'u.ashfox')]]);
@@ -177,10 +177,10 @@ structure s {
   seed = 12;
   density = 2;
   palette {
-    stone = "minecraft:stone_bricks";
-    stair = "minecraft:oak_stairs";
-    fence = "minecraft:oak_fence";
-    pillar = asset(rp, "minecraft:lantern[hanging=false]");
+    stone = stone_bricks;
+    stair = oak_stairs;
+    fence = oak_fence;
+    pillar = asset(rp, lantern(hanging = false));
   }
   box { from = (0b, 0b, 0b); to = (6b, 0b, 6b); block = stone; }
   walls { from = (0b, 1b, 0b); to = (6b, 4b, 6b); block = stone; }
@@ -207,7 +207,7 @@ structure s {
   assert.ok(built.lodLevels);
   assert.deepEqual(rotations(built.lodLevels.lod1), [0, 270, 180, 90]);
   assert.equal(built.lodLevels.lod2.instances.length, 0);
-  const mountSrc = `ashfox 1 structure mounted { import "./wall_lantern.ashfox" as rp; size = (9b, 7b, 9b); palette { stone = "minecraft:stone_bricks"; }
+  const mountSrc = `ashfox 1 structure mounted { import "./wall_lantern.ashfox" as rp; size = (9b, 7b, 9b); palette { stone = stone_bricks; }
   floor f { y = 0b; height = 5b; room r { from = (1b, 1b); size = (7b, 7b); kind = living; floor = stone; wall = stone; ceiling = stone; interior { dna { arch = rustic; organic = 0; }
   place a { asset = rp; at = (3, 1, 3); facing = east; rotation_deg = 90; } place b { asset = rp; at = (5, 1, 5); facing = north; rotation_deg = -90; } } } } }`;
   const mounted = compileStructureUnits(
@@ -348,10 +348,10 @@ const testSkyFloodAndLightDescriptors = (): void => {
 structure lit_canopy {
   size = (7b, 6b, 7b);
   palette {
-    stone = "minecraft:stone_bricks";
-    leaves = "minecraft:oak_leaves";
-    torch = "minecraft:torch";
-    soul = "minecraft:soul_lantern[hanging=false]";
+    stone = stone_bricks;
+    leaves = oak_leaves;
+    torch = torch;
+    soul = soul_lantern(hanging = false);
   }
   box { from = (0b, 0b, 0b); to = (6b, 0b, 6b); block = stone; }
   box { from = (1b, 4b, 1b); to = (5b, 4b, 5b); block = leaves; }
@@ -377,9 +377,9 @@ const testPlacedSemanticRooms = (): void => {
 structure placed_rooms {
   size = (24b, 10b, 24b);
   palette {
-    stone = "minecraft:stone_bricks";
-    plank = "minecraft:oak_planks";
-    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+    stone = stone_bricks;
+    plank = oak_planks;
+    door = oak_door(facing = north, half = lower, hinge = left, open = false);
   }
   prefab HutA {
     floor f0 {
@@ -428,7 +428,7 @@ const testMassingOctagonSpireAndValleys = (): void => {
   const src = `ashfox 1
 structure massing_test {
   size = (15b, 22b, 15b);
-  palette { stone = "minecraft:stone_bricks"; plank = "minecraft:oak_planks"; timber = "minecraft:spruce_log[axis=y]"; stair = "minecraft:deepslate_brick_stairs"; ridge = "minecraft:deepslate_brick_slab[type=bottom]"; glass = "minecraft:glass_pane"; sill = "minecraft:spruce_slab[type=top]"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; }
+  palette { stone = stone_bricks; plank = oak_planks; timber = spruce_log(axis = y); stair = deepslate_brick_stairs; ridge = deepslate_brick_slab(type = bottom); glass = glass_pane; sill = spruce_slab(type = top); door = oak_door(facing = north, half = lower, hinge = left, open = false); }
   floor f0 { y = 0b; height = 4b;
     room base { from = (2b, 2b); size = (9b, 9b); kind = tower; shape = octagon; plinth = stone; floor = plank; wall = stone; frame = timber; ceiling = plank; }
     facade base.south {

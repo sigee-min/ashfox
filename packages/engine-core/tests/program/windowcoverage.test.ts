@@ -169,9 +169,9 @@ const compileBayFixture = (
   const src = `ashfox 1 structure bay_glazing_${wall}_${width} {
     size = (13b, 6b, 13b);
     palette {
-      stone = "minecraft:stone_bricks";
-      plank = "minecraft:oak_planks";
-      glass = "${material}";
+      stone = stone_bricks;
+      plank = oak_planks;
+      glass = ${material.slice('minecraft:'.length)};
     }
     floor ground { y = 0b; height = 5b;
       room hall {

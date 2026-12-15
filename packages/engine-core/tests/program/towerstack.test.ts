@@ -200,7 +200,7 @@ module frame {
       leaf,
       `ashfox 1
 module trim {
-  palette { stone = "minecraft:stone"; }
+  palette { stone = stone; }
   export prefab Edge { set { at = (0b, 0b, 0b); block = stone; } }
 }`,
     ],

@@ -9,8 +9,8 @@ const source = (style: RoofStyle, pitch: string, maxY: number) => `ashfox 1
 structure quartz_lantern {
   size = (12b, 16b, 12b);
   palette {
-    moonstep = "minecraft:quartz_stairs";
-    mooncap = "minecraft:quartz_slab[type=bottom]";
+    moonstep = quartz_stairs;
+    mooncap = quartz_slab(type = bottom);
   }
   roof {
     from = (0b, 3b, 0b); to = (11b, ${maxY}b, 11b);

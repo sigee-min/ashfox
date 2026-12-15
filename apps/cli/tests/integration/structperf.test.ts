@@ -61,7 +61,7 @@ const main = (): void => {
 structure tree_probe {
   traits { tags = [tree]; } seed = 318; density = 1; size = (13b, 16b, 13b);
   outputs = [java_structure, glb];
-  palette { bark = "minecraft:oak_log"; leaves = "minecraft:oak_leaves"; }
+  palette { bark = oak_log; leaves = oak_leaves; }
   limb { from = (6b, 0b, 6b); to = (6b, 9b, 6b); radius = 1; end_radius = 0; block = bark; }
   limb { from = (6b, 4b, 6b); to = (9b, 8b, 6b); radius = 0; block = bark; }
   canopy { center = (6b, 9b, 6b); radii = (5, 4, 5); block = leaves; density = 88; }

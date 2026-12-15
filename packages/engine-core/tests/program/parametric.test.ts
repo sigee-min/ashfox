@@ -216,7 +216,7 @@ model hero {
     `ashfox 1
 structure stepped_tower {
   size = (16b, 12b, 16b);
-  palette { stone = "minecraft:stone_bricks"; }
+  palette { stone = stone_bricks; }
   for i in 0..6 {
     box { from = (0b, (i)b, 0b); to = ((6 - (i / 3) * 2)b, (i)b, 2b); block = stone; }
   }

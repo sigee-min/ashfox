@@ -20,7 +20,7 @@ const source = `ashfox 1 structure lodge {
   import "std/asset/furniture/workshop" as workshop;
   import "std/asset/furniture/hearths" as hearths;
   size = (20b, 8b, 20b);
-  palette { oak = "minecraft:oak_planks"; }
+  palette { oak = oak_planks; }
   floor ground { y = 0b; height = 6b;
     room hall { from = (1b, 1b); size = (18b, 18b); kind = hall; floor = oak; wall = oak; ceiling = oak;
       interior {
@@ -157,7 +157,7 @@ const programmed = (record: string, ref = 'cryo_bay') =>
    import "../module/programs.ashfox" as rooms;
    import "std/asset/furniture/beds" as beds;
    size = (20b,8b,20b);
-   palette { oak = "minecraft:oak_planks"; }
+   palette { oak = oak_planks; }
    floor ground { y = 0b; height = 6b;
      room hall { from = (1b,1b); size = (18b,18b); floor = oak; wall = oak; ceiling = oak; program = rooms.${ref}; }
    }
@@ -288,7 +288,7 @@ const suspended = (anchor: string, relation: string) =>
  import "std/asset/furniture/pendant" as pendant;
  import "std/asset/furniture/spruce_crate" as crate;
  size = (12b,8b,12b);
- palette { oak = "minecraft:oak_planks"; }
+ palette { oak = oak_planks; }
  floor ground { y = 0b; height = 6b;
  room hall { from = (1b,1b); size = (10b,10b); floor = oak; wall = oak; ceiling = oak;
  interior { place focal { asset = ${anchor}; group = rooms.stack; } }
@@ -413,7 +413,7 @@ const turned = compileDirectoryWorkspace(
       source: `ashfox 1 structure lodge {
  import "std/asset/furniture/oak_bench" as bench;
  size = (32b,8b,32b);
- palette { oak = "minecraft:oak_planks"; }
+ palette { oak = oak_planks; }
  prefab wing {
   floor g { y = 0b; height = 6b;
     room hall { from = (1b,1b); size = (11b,11b); floor = oak; wall = oak; ceiling = oak;

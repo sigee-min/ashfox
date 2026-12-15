@@ -1,5 +1,9 @@
 ashfox 1
 structure carousel_pavilion {
+  import "std/structure/block/lighting" as lighting;
+  import "std/structure/block/shapes" as shapes;
+  import "std/structure/block/solids" as solids;
+  import "std/structure/block/trees" as trees;
   import "std/structure/style/interiors" as styles;
   import "std/asset/furniture/brass_tankard" as f_brass_tankard;
   import "std/asset/furniture/cabinet" as f_cabinet;
@@ -20,21 +24,21 @@ structure carousel_pavilion {
   preview cutaway { sheet = cutaway; }
 
   palette {
-    accent = "minecraft:red_terracotta";
-    highlight = "minecraft:gold_block";
-    base = mix("minecraft:stone_bricks" * 82%, "minecraft:cobblestone" * 18%);
-    wall = "minecraft:white_terracotta";
-    boards = "minecraft:oak_planks";
-    post = "minecraft:oak_log[axis=y]";
-    beam = "minecraft:oak_log[axis=x]";
-    pane = "minecraft:glass_pane";
-    ledge = "minecraft:oak_slab[type=top]";
-    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
-    tiles = "minecraft:cherry_stairs";
-    lip = "minecraft:birch_stairs";
-    crown = "minecraft:oak_slab[type=bottom]";
-    lamp = "minecraft:lantern[hanging=false]";
-    step = "minecraft:cobblestone_stairs[facing=north,half=bottom]";
+    accent = solids.block_red_terracotta;
+    highlight = solids.block_gold_block;
+    base = mix(solids.block_stone_bricks * 82%, solids.block_cobblestone * 18%);
+    wall = solids.block_white_terracotta;
+    boards = solids.block_oak_planks;
+    post = trees.block_oak_log(axis = y);
+    beam = trees.block_oak_log(axis = x);
+    pane = shapes.block_glass_pane;
+    ledge = shapes.block_oak_slab(type = top);
+    door = shapes.block_oak_door(facing = north, half = lower, hinge = left, open = false);
+    tiles = shapes.block_cherry_stairs;
+    lip = shapes.block_birch_stairs;
+    crown = shapes.block_oak_slab(type = bottom);
+    lamp = lighting.block_lantern(hanging = false);
+    step = shapes.block_cobblestone_stairs(facing = north, half = bottom);
   }
 
   place quay.QuayBeacon { at = (2b, 0b, 14b); rotate = 0; }

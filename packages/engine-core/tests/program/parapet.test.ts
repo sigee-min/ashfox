@@ -1,6 +1,5 @@
-import { readPaletteState as asState } from '../../src/project/structure/block';
+import { asState } from '../support/blocks';
 import { literal as toLiteral } from '../support/blocks';
-import { readPaletteState } from '../../src/project/structure/block';
 import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { emitFlatParapetRoof } from '../../src/compiler/structure/roof/roofDeck';
@@ -40,7 +39,7 @@ const render = (width: number, depth: number, height = 3) => {
     (key) => {
       if (key === roof.trim) visits++;
       return {
-        definition: testStructureCatalog.blocks.get(readPaletteState(key).block)?.value,
+        definition: testStructureCatalog.blocks.get(asState(key).block)?.value,
         state: asState(key),
         assetAlias: key,
       };

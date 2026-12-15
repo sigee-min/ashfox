@@ -1,3 +1,4 @@
+import type { BlockState } from './block';
 import type { CardinalFacing, BlockRotation, MirrorAxis } from './facings';
 import type { AssetTraits } from '../program/syntax/schemas';
 import { SourceInputError, type SourceInputDetail } from '../source/failure';
@@ -53,11 +54,11 @@ export type StructureParamValue = number | boolean | string;
 export type StructureImport = SourceImport;
 
 export type StructurePaletteEntry =
-  | Readonly<{ kind: 'block'; state: string }>
-  | Readonly<{ kind: 'asset'; alias: string; fallback: string }>
+  | Readonly<{ kind: 'block'; state: BlockState }>
+  | Readonly<{ kind: 'asset'; alias: string; fallback: BlockState }>
   | Readonly<{
       kind: 'mix';
-      entries: readonly Readonly<{ readonly state: string; readonly weight: number }>[];
+      entries: readonly Readonly<{ readonly state: BlockState; readonly weight: number }>[];
     }>;
 
 export interface PorchSpec {

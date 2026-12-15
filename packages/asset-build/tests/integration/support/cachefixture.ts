@@ -11,17 +11,17 @@ structure cache_hall {
   density = 1; size = (11b, 14b, 11b);
   outputs = [java_structure, glb];
   palette {
-    stair = "minecraft:oak_stairs";
-    slab = "minecraft:oak_slab[type=bottom]";
-    shelf = "minecraft:bookshelf";
-    chest = "minecraft:chest[facing=east]";
-    base = "minecraft:stone_bricks";
-    wall = "minecraft:bricks";
-    boards = "minecraft:oak_planks";
-    post = "minecraft:oak_log[axis=y]";
-    pane = "minecraft:glass_pane";
-    lamp = "minecraft:lantern[hanging=false]";
-    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+    stair = oak_stairs;
+    slab = oak_slab(type = bottom);
+    shelf = bookshelf;
+    chest = chest(facing = east);
+    base = stone_bricks;
+    wall = bricks;
+    boards = oak_planks;
+    post = oak_log(axis = y);
+    pane = glass_pane;
+    lamp = lantern(hanging = false);
+    door = oak_door(facing = north, half = lower, hinge = left, open = false);
   }
   floor ground {
     y = 0b; height = 5b;

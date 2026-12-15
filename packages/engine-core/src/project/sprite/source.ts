@@ -19,7 +19,6 @@ import {
   assertSimpleAssign,
   createDomainFail,
   decodeUnitNumber,
-  isHookPassBare,
   parseAshfoxTop,
 } from '../program/syntax/blockLowering';
 import { extractExportedDesignData, type DesignCheck } from '../program/syntax/designExtract';
@@ -377,7 +376,6 @@ const handleTopStatement = (members: ParsedMembers, stmt: AshfoxStatement): void
     handleTopNamedBlock(members, stmt);
     return;
   }
-  if (isHookPassBare(stmt)) return;
   failSyntax(members.file, stmt.span, 'sprite declaration or property', stmt.stmtKind);
 };
 

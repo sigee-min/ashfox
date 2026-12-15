@@ -184,7 +184,7 @@ export interface HookZoneDecl {
 }
 
 export interface HookMcBlockDecl {
-  readonly kind: 'mc_block';
+  readonly kind: 'target';
   readonly targetId: string;
   readonly blockState: string;
   readonly span: HookSourceSpan;

@@ -1,4 +1,4 @@
-import { readPaletteState as asState } from '../../src/project/structure/block';
+import { asState } from '../support/blocks';
 import { literal as toLiteral } from '../support/blocks';
 import { cell } from '../support/./blocks';
 import { literal } from '../support/blocks';
@@ -35,11 +35,11 @@ const makeTwoStorySrc = (opts: {
   return `ashfox 1 structure stair_qa {
     size = (15b, 14b, 15b);
     palette {
-      oak = "minecraft:oak_planks";
-      stone = "minecraft:stone_bricks";
-      stair = "minecraft:oak_stairs";
-      rail = "minecraft:oak_fence";
-      door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+      oak = oak_planks;
+      stone = stone_bricks;
+      stair = oak_stairs;
+      rail = oak_fence;
+      door = oak_door(facing = north, half = lower, hinge = left, open = false);
     }
     floor g {
       y = 0b; height = 5b;
@@ -290,7 +290,7 @@ testCeilingBeamAndFloorTrimStairCutout();
 
 const parseFacing = (value?: string) => {
   const src = `ashfox 1 structure test { size=(9b,9b,9b); staircase {
- style=straight; at=(4b,4b); stair="minecraft:oak_stairs"; ${value === undefined ? '' : `facing=${value};`}
+ style=straight; at=(4b,4b); stair=oak_stairs; ${value === undefined ? '' : `facing=${value};`}
  } }`;
   const op = parseStructureSource(src, 'test.ashfox').ops[0]!;
   assert.ok(op.op === 'staircase');
@@ -317,11 +317,12 @@ const stairsSource = (
   placement: string,
 ) => `ashfox 1 structure flights {
  size=(35b,8b,35b);
+ ${style.endsWith('_turn') ? 'palette { beam = oak_log(axis = x); }' : ''}
  prefab Flight {
  staircase {
  style=${style}; at=(0b,0b); facing=north; width=${width}b;
  y_from=${yFrom}b; y_to=${yTo}b;
- stair="minecraft:oak_stairs"; landing="minecraft:oak_log[axis=x]"; rail="minecraft:oak_fence";
+ stair=oak_stairs; ${style.endsWith('_turn') ? 'landing=beam;' : ''} rail=oak_fence;
  }
  }
  ${placement}

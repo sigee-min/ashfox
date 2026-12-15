@@ -68,7 +68,7 @@ files.set(
   parts,
   `ashfox 1
 module parts {
-  palette { stone = "minecraft:stone"; }
+  palette { stone = stone; }
   export prefab Post { set { at = (0b, 0b, 0b); block = stone; } }
 }`,
 );

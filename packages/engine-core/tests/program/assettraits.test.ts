@@ -106,7 +106,7 @@ const structure = (traits: string) => `ashfox 1
 structure sample {
  ${traits}
  size = (6b, 4b, 2b);
- palette { material = "minecraft:stone"; }
+ palette { material = stone; }
  set { at = (0b, 0b, 0b); block = material; }
  set { at = (5b, 1b, 0b); block = material; }
  anchor dock : std.entry { at = (1b, 1b, 1b); facing = east; }

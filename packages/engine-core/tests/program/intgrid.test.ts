@@ -44,7 +44,7 @@ const compile = (props: string, shape = 'rect', edits = '', customModel?: Compil
   const source = `ashfox 1 structure grid {
     ${library}${customModel ? 'import "./fixture.ashfox" as fixture;' : ''}
     size = (15b, 8b, 15b); seed = 71;
-    palette { oak = "minecraft:oak_planks";  ${edits.includes('block = slab') ? 'slab = "minecraft:oak_slab[type=bottom]";' : ''} ${edits.includes('block = fence') ? 'fence = "minecraft:oak_fence";' : ''} }
+    palette { oak = oak_planks;  ${edits.includes('block = slab') ? 'slab = oak_slab(type = bottom);' : ''} ${edits.includes('block = fence') ? 'fence = oak_fence;' : ''} }
     floor g { y = 0b; height = 6b;
       room hall { from = (1b, 1b); size = (13b, 13b); kind = hall; shape = ${shape}; floor = oak; wall = oak; ceiling = oak;
         interior {
@@ -181,7 +181,7 @@ const testFramedPositionProvenance = (): void => {
       const source = `ashfox 1 structure grid {
         import "std/asset/furniture/seating" as seats; ${member.includes('tables.') ? 'import "std/asset/furniture/tables" as tables;' : ''}
         size = (24b, 8b, 24b); seed = 71;
-        palette { oak = "minecraft:oak_planks"; }
+        palette { oak = oak_planks; }
         prefab wing {
           floor g { y = 0b; height = 6b;
             room hall { from = (1b, 1b); size = (13b, 13b); kind = hall; floor = oak; wall = oak; ceiling = oak;
@@ -306,8 +306,8 @@ const testComfortableHeadroomCoverage = (): void => {
   const source = (ceiling: string) => `ashfox 1 structure grid {
     size = (9b, 7b, 8b); seed = 71;
     palette {
-      oak = "minecraft:oak_planks";
-      ${ceiling.includes('block = stair') ? 'stair = "minecraft:oak_stairs[facing=east,half=top]";' : ''}
+      oak = oak_planks;
+      ${ceiling.includes('block = stair') ? 'stair = oak_stairs(facing = east, half = top);' : ''}
     }
     floor g { y = 0b; height = 5b;
       room hall { from = (1b, 1b); size = (7b, 6b); kind = hall; floor = oak; wall = oak; ceiling = oak;
@@ -383,7 +383,7 @@ const testDuplicatePropIds = (): void => {
 
 const twoRoomSource = (hall: string) => `ashfox 1 structure identities {
   size = (22b, 7b, 11b);
-  palette { oak = "minecraft:oak_planks"; }
+  palette { oak = oak_planks; }
   floor f { y = 0b; height = 5b;
     room hall { from = (1b, 1b); size = (9b, 9b); floor = oak; wall = oak; ceiling = oak;
       interior {

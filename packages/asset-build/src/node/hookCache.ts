@@ -241,7 +241,7 @@ const sourceUnit: Guard<HookSourceUnit> = record({
   ),
   mcBlocks: array(
     record({
-      kind: literal('mc_block'),
+      kind: literal('target'),
       targetId: text,
       blockState: text,
       span,

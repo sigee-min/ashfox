@@ -203,8 +203,8 @@ const compiled = compileDirectoryWorkspace(
     {
       path: 'assets/structures/hall.ashfox',
       source:
-        'ashfox 1\nstructure long_hall {\n  size = (12b, 6b, 4b);\n  data_version = 3955;\n' +
-        '  palette { stone = "minecraft:stone_bricks"; }\n' +
+        'ashfox 1\nstructure long_hall {\n  size = (12b, 6b, 4b);\n' +
+        '  palette { stone = stone_bricks; }\n' +
         '  box { from = (0b, 0b, 0b); to = (11b, 0b, 3b); block = stone; }\n}\n',
     },
 

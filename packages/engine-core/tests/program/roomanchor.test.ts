@@ -45,7 +45,7 @@ const compile = (body: string) =>
       source: `ashfox 1
 structure oriel {
   size = (17b, 9b, 17b); origin_y = -2b;
-  palette { stone = "minecraft:stone_bricks"; }
+  palette { stone = stone_bricks; }
   ${body}
 }`,
     },

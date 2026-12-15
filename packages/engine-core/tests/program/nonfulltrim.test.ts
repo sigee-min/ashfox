@@ -40,15 +40,15 @@ const MULTI_ROOM_SOURCE = `ashfox 1
 structure room_trim_dispatch {
   density = 2; seed = 42; size = (16b, 6b, 9b);
   palette {
-    wall = "minecraft:stone_bricks";
-    floor = "minecraft:oak_planks";
-    glass = "minecraft:glass_pane";
-    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
-    bed = "minecraft:red_bed[facing=north,part=head]";
-    tbl = "minecraft:smithing_table";
-    torch = "minecraft:torch";
-    chain = "minecraft:chain";
-    carpet = "minecraft:red_carpet";
+    wall = stone_bricks;
+    floor = oak_planks;
+    glass = glass_pane;
+    door = oak_door(facing = north, half = lower, hinge = left, open = false);
+    bed = red_bed(facing = north, part = head);
+    tbl = smithing_table;
+    torch = torch;
+    chain = chain;
+    carpet = red_carpet;
   }
   floor f0 {
     y = 0b; height = 5b;

@@ -13,7 +13,7 @@ module world {
     field destination : string;
     field facing : enum(north, south, east, west) = north;
     field locked : bool = false;
-    mc_block = "minecraft:stone_brick_stairs[facing=${facing}]";
+    target { minecraft = "minecraft:stone_brick_stairs[facing=${facing}]"; }
   }
 
   export schema SafeZone : volume {

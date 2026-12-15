@@ -103,9 +103,9 @@ const structSrc = `ashfox 1
 structure eave_post {
   size = (5b, 7b, 5b);
   palette {
-    stone = "minecraft:oak_planks";
-    slab = "minecraft:smooth_stone_slab[type=bottom]";
-    stair = "minecraft:oak_stairs[facing=north,half=bottom]";
+    stone = oak_planks;
+    slab = smooth_stone_slab(type = bottom);
+    stair = oak_stairs(facing = north, half = bottom);
   }
   set { at = (2b, 3b, 2b); block = stone; }
   set { at = (2b, 4b, 2b); block = stone; }

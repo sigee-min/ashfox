@@ -69,9 +69,9 @@ structure vol_floor_host {
   seed = 17;
   size = (16b, 8b, 16b);
   palette {
-    oak = "minecraft:oak_planks";
-    stone = "minecraft:stone_bricks";
-    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+    oak = oak_planks;
+    stone = stone_bricks;
+    door = oak_door(facing = north, half = lower, hinge = left, open = false);
   }
   ${placed}
 }`;

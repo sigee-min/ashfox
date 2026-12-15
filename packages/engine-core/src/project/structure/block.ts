@@ -7,7 +7,7 @@ import {
   type MirrorAxis,
 } from './facings';
 import { VANILLA_NAMESPACE } from '../../model/minecraftFormat';
-import { parseBlockState, formatBlockState } from './literal';
+import { formatBlockState } from './literal';
 
 export type BlockId = string;
 export interface BlockState {
@@ -55,18 +55,14 @@ const take = <T extends string>(
   return value;
 };
 
-/** Source boundary for palette literals, including the original namespace. */
-export const readPaletteState = (source: string): BlockState => {
-  return toBlockState(parseBlockState(source));
-};
-
 export const toBlockState = (
   { name: literal, properties }: import('./literal').ParsedBlockState,
   sourceNamespace?: BlockState['sourceNamespace'],
 ): BlockState => {
   const block = literal.replace(/^minecraft:/u, '');
   if (block !== literal) sourceNamespace = VANILLA_NAMESPACE;
-  if (block === 'air') return sourceNamespace ? { ...AIR_STATE, sourceNamespace } : AIR_STATE;
+  if (block === 'air' && !Object.keys(properties).length)
+    return sourceNamespace ? { ...AIR_STATE, sourceNamespace } : AIR_STATE;
   const rest = { ...properties };
   const connections = readConnections(rest);
   const facing = take(rest, 'facing', CLOCKWISE_FACING);
