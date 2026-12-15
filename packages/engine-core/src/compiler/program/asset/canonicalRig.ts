@@ -13,7 +13,7 @@ import type { AssetDiagnostic } from '../../../project/program/asset/contract';
 import { ASSET_BUDGET, withinFrameBudget } from './budgets';
 import { lowerBones } from './canonicalBones';
 import type { BoneIndex } from './boneIndex';
-import { bakeInstantiatedMotion, shouldUseMotionBake } from './canonicalBake';
+import { bakeMotion, shouldUseMotionBake } from './canonicalBake';
 import { lowerStaticChannels, type MotionTiming } from './canonicalChannels';
 import { retargetHumanoidClip } from '../../../animation/retarget';
 import { compareDiagnostics } from './diagnostics';
@@ -27,7 +27,8 @@ import {
   registerId,
   type Location,
 } from './canonicalSupport';
-import type { InstantiatedAssetIr, InstantiatedMotion } from './ir';
+import type { InstantiatedAssetIr } from './ir';
+import type { TypedMotion } from './contract';
 
 type CanonicalRigLoweringResult =
   | Readonly<{
@@ -47,21 +48,16 @@ type CanonicalRigLoweringResult =
       readonly diagnostics: readonly AssetDiagnostic[];
     }>;
 
-const motionLocation = (motion: InstantiatedMotion): Location => ({
-  path: motion.sourcePath,
-  span: motion.span,
-});
-
 const isLoopMode = (loop: unknown): loop is AnimationLoopMode =>
   loop === 'once' || loop === 'loop' || loop === 'hold_on_last_frame';
 
-const isRestRelative = (motion: InstantiatedMotion): boolean =>
+const isRestRelative = (motion: TypedMotion): boolean =>
   motion.restRelative?.kind === 'boolean' &&
   motion.restRelative.type === 'bool' &&
   motion.restRelative.value === true;
 
 const readMotionTiming = (
-  motion: InstantiatedMotion,
+  motion: TypedMotion,
   location: Location,
   diagnostics: AssetDiagnostic[],
 ): MotionTiming | null => {
@@ -116,7 +112,7 @@ const readMotionTiming = (
 };
 
 const buildStaticMotionClip = (
-  motion: InstantiatedMotion,
+  motion: TypedMotion,
   clipId: string,
   timing: MotionTiming,
   location: Location,
@@ -127,7 +123,6 @@ const buildStaticMotionClip = (
 ): AnimationClip | null => {
   const channels = lowerStaticChannels(
     motion,
-    motion.symbol.key,
     timing,
     location,
     semanticToId,
@@ -135,7 +130,7 @@ const buildStaticMotionClip = (
     diagnostics,
   );
   if (!channels || diagnostics.length !== initialDiagnostics) return null;
-  const cues = normalizeMotionCues(motion.cues ?? []);
+  const cues = normalizeMotionCues(motion.cues);
   return freeze({
     id: clipId,
     name: motion.symbol.name,
@@ -149,7 +144,7 @@ const buildStaticMotionClip = (
 };
 
 const resolveMotionClipId = (
-  symbol: InstantiatedMotion['symbol'],
+  symbol: TypedMotion['symbol'],
   location: Location,
   seenIds: Map<string, string>,
   diagnostics: AssetDiagnostic[],
@@ -176,24 +171,25 @@ const resolveMotionClipId = (
 const lowerMotion = (
   ir: InstantiatedAssetIr,
   bones: readonly BoneNode[],
-  motion: InstantiatedMotion,
+  motion: InstantiatedAssetIr['motions'][number],
   semanticToId: ReadonlyMap<string, string>,
   seenIds: Map<string, string>,
   diagnostics: AssetDiagnostic[],
   expressionSpecsByClipId: Record<string, readonly LocatedExpression[]>,
 ): AnimationClip | null => {
   const initialDiagnostics = diagnostics.length;
-  const location = motionLocation(motion);
+  const location = { path: motion.sourcePath, span: motion.span };
   const clipId = resolveMotionClipId(motion.symbol, location, seenIds, diagnostics);
   const timing = clipId === null ? null : readMotionTiming(motion, location, diagnostics);
   if (clipId === null || timing === null) return null;
   const exprSpecs = lowerMotionExpressions(motion, timing.duration, location, diagnostics);
   if (exprSpecs.length > 0) expressionSpecsByClipId[clipId] = exprSpecs;
   const clip = shouldUseMotionBake(motion)
-    ? bakeInstantiatedMotion(
+    ? bakeMotion(
         ir,
         bones,
         motion,
+        location,
         clipId,
         timing.duration,
         timing.fps,

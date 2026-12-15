@@ -12,7 +12,7 @@ import {
   type AssetVectorValue,
 } from './value/contract';
 import { toAssetCanonicalNumber } from './value/evaluate';
-import type { InstantiatedMotionKey } from './ir';
+import type { TypedMotionKey } from './contract';
 
 export const MAX_SAFE = Number.MAX_SAFE_INTEGER;
 
@@ -174,7 +174,7 @@ const vectorComponents = (
 const CHANNEL_UNITS = { position: 'unit', rotation: 'degree', scale: 'ratio' } as const;
 
 export const keyVector = (
-  key: InstantiatedMotionKey,
+  key: TypedMotionKey,
   property: TransformChannelProperty,
   location: Location,
   diagnostics: AssetDiagnostic[],

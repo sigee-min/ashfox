@@ -19,7 +19,7 @@ import {
   registerId,
   type Location,
 } from './canonicalSupport';
-import type { InstantiatedMotion, InstantiatedMotionChannel, InstantiatedMotionKey } from './ir';
+import type { TypedMotionTrack, TypedMotionKey, TypedMotion } from './contract';
 import type { AssetExactNumber } from './value/contract';
 
 /** Validated canonical timing parameters shared across motion channel lowering. */
@@ -76,7 +76,7 @@ const validateKeyTiming = (
 };
 
 const lowerMotionKey = (
-  key: InstantiatedMotionKey,
+  key: TypedMotionKey,
   index: number,
   channelOwner: string,
   property: TransformChannelProperty,
@@ -108,7 +108,7 @@ const lowerMotionKey = (
 };
 
 const validateChannelMeta = (
-  channel: InstantiatedMotionChannel,
+  channel: TypedMotionTrack,
   symbolKey: string,
   channelLocation: Location,
   semanticToId: ReadonlyMap<string, string>,
@@ -120,14 +120,13 @@ const validateChannelMeta = (
   readonly channelOwner: string;
   readonly channelId: string;
 }> | null => {
-  const target =
-    typeof channel.targetBoneId === 'string' ? semanticToId.get(channel.targetBoneId) : undefined;
+  const target = typeof channel.target === 'string' ? semanticToId.get(channel.target) : undefined;
   if (target === undefined) {
     addIssue(
       diagnostics,
       channelLocation,
       'asset.motion-target-missing',
-      `Motion channel targets missing semantic joint "${channel.targetBoneId}".`,
+      `Motion channel targets missing semantic joint "${channel.target}".`,
     );
     return null;
   }
@@ -141,11 +140,11 @@ const validateChannelMeta = (
     );
     return null;
   }
-  const channelOwner = `${symbolKey}\u0000${channel.targetBoneId}\u0000${property}`;
+  const channelOwner = `${symbolKey}\u0000${channel.target}\u0000${property}`;
   const channelId = hashId('channel', channelOwner);
   if (!registerId(seenIds, channelId, channelOwner, channelLocation, 'channel', diagnostics))
     return null;
-  if (!Array.isArray(channel.keys) || channel.keys.length === 0) {
+  if (!Array.isArray(channel.keyframes) || channel.keyframes.length === 0) {
     addIssue(
       diagnostics,
       channelLocation,
@@ -157,9 +156,9 @@ const validateChannelMeta = (
   return { target, property, channelOwner, channelId };
 };
 
-/** Validates and lowers one instantiated bone transform channel to canonical keyframes. */
+/** Validates and lowers one bound motion track to canonical keyframes. */
 const lowerChannel = (
-  channel: InstantiatedMotionChannel,
+  channel: TypedMotionTrack,
   symbolKey: string,
   timing: MotionTiming,
   path: string,
@@ -179,9 +178,9 @@ const lowerChannel = (
   if (meta === null) return null;
   const keys: TransformKeyframe[] = [];
   const cursor: KeyCursor = { previousExact: null, previousTime: -Infinity };
-  for (let index = 0; index < channel.keys.length; index += 1) {
+  for (let index = 0; index < channel.keyframes.length; index += 1) {
     const lowered = lowerMotionKey(
-      channel.keys[index]!,
+      channel.keyframes[index]!,
       index,
       meta.channelOwner,
       meta.property,
@@ -204,8 +203,7 @@ const lowerChannel = (
 
 /** Validates and lowers all non-baked transform channels of a static motion clip. */
 export const lowerStaticChannels = (
-  motion: InstantiatedMotion,
-  symbolKey: string,
+  motion: TypedMotion,
   timing: MotionTiming,
   location: Location,
   semanticToId: ReadonlyMap<string, string>,
@@ -213,7 +211,7 @@ export const lowerStaticChannels = (
   diagnostics: AssetDiagnostic[],
 ): TransformChannel[] | null => {
   const exprCount = motion.expressions?.length ?? 0;
-  if ((!Array.isArray(motion.channels) || motion.channels.length === 0) && exprCount === 0) {
+  if ((!Array.isArray(motion.tracks) || motion.tracks.length === 0) && exprCount === 0) {
     addIssue(
       diagnostics,
       location,
@@ -222,12 +220,12 @@ export const lowerStaticChannels = (
     );
     return null;
   }
-  if (!Array.isArray(motion.channels) || motion.channels.length === 0) return [];
+  if (!Array.isArray(motion.tracks) || motion.tracks.length === 0) return [];
   const channelIds = new Map<string, TransformChannel>();
-  for (const channel of motion.channels) {
+  for (const channel of motion.tracks) {
     const lowered = lowerChannel(
       channel,
-      symbolKey,
+      motion.symbol.key,
       timing,
       location.path,
       semanticToId,

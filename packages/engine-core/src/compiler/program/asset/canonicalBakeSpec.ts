@@ -14,13 +14,14 @@ import type { Vec3 } from '../../../model/identity';
 import type { BoneNode } from '../../../model/scene';
 import type { AssetDiagnostic } from '../../../project/program/asset/contract';
 import { canonicalNumber, NUMBER_BOUNDARY, type Location } from './canonicalSupport';
+import type { InstantiatedAssetIr } from './ir';
 import type {
-  InstantiatedAssetIr,
-  InstantiatedMotion,
-  InstantiatedMotionChannel,
-  InstantiatedPoseKey,
-  InstantiatedWaveBinding,
-} from './ir';
+  TypedMotionKey,
+  TypedMotionTrack,
+  TypedWaveBinding,
+  TypedPoseKey,
+  TypedMotion,
+} from './contract';
 
 const RAD_TO_DEG = 180 / Math.PI;
 /** Converts a quaternion to intrinsic XYZ Euler degrees for animation channel lowering. */
@@ -44,7 +45,7 @@ export const quatToEulerDeg = (q: Quat): readonly [number, number, number] => {
 };
 
 export const toVec3 = (
-  val: InstantiatedMotionChannel['keys'][number]['value'],
+  val: TypedMotionKey['value'],
   unit: 'unit' | 'degree' | 'ratio',
   loc: Location,
   diagnostics: AssetDiagnostic[],
@@ -56,31 +57,24 @@ export const toVec3 = (
 };
 
 export const toTracks = (
-  channels: readonly InstantiatedMotionChannel[],
+  channels: readonly TypedMotionTrack[],
   loc: Location,
   diagnostics: AssetDiagnostic[],
 ): JointTrack[] =>
   channels.map((ch) => {
     const unit =
       ch.property === 'position' ? 'unit' : ch.property === 'rotation' ? 'degree' : 'ratio';
-    const keys: BakeKey[] = ch.keys.map((k) => ({
+    const keys: BakeKey[] = ch.keyframes.map((k) => ({
       time: canonicalNumber(k.time, 'second', NUMBER_BOUNDARY, loc, diagnostics) ?? 0,
       value: toVec3(k.value, unit, loc, diagnostics),
-      curve: k.curve ?? {
-        kind:
-          k.interpolation === 'step'
-            ? 'step'
-            : k.interpolation === 'catmullrom'
-              ? 'smooth'
-              : 'linear',
-      },
+      curve: k.curve,
     }));
-    return { jointId: ch.targetBoneId, property: ch.property, keys };
+    return { jointId: ch.target, property: ch.property, keys };
   });
 
-export const toWaves = (waves: readonly InstantiatedWaveBinding[]): WaveTrackBinding[] =>
+export const toWaves = (waves: readonly TypedWaveBinding[]): WaveTrackBinding[] =>
   waves.map((w) => ({
-    jointId: w.targetBoneId,
+    jointId: w.target,
     property: w.property,
     axis: w.axis,
     spec: w.spec,
@@ -88,7 +82,7 @@ export const toWaves = (waves: readonly InstantiatedWaveBinding[]): WaveTrackBin
   }));
 
 export const toPoseKeys = (
-  poseKeys: readonly InstantiatedPoseKey[],
+  poseKeys: readonly TypedPoseKey[],
   loc: Location,
   diagnostics: AssetDiagnostic[],
 ): PoseKeyframe[] =>
@@ -122,9 +116,9 @@ const buildJointSpec = (
 };
 
 /** Candidate geometry only; the prepared layer stack decides which gait constraints are active. */
-const candidateLimbs = (motion: InstantiatedMotion): ReadonlySet<string> => {
-  const ids = new Set((motion.iks ?? []).map((ik) => ik.limb));
-  for (const layer of motion.layers ?? []) {
+const candidateLimbs = (motion: TypedMotion): ReadonlySet<string> => {
+  const ids = new Set(motion.iks.map((ik) => ik.limb));
+  for (const layer of motion.layers) {
     if (!layer.gait) continue;
     for (const side of ['foot_l', 'foot_r'] as const) {
       const id = gaitFootLimbId(layer.gait, side);
@@ -153,14 +147,14 @@ export const buildRigSpec = (
   ir: InstantiatedAssetIr,
   bones: readonly BoneNode[],
   semanticToId: ReadonlyMap<string, string>,
-  motion: InstantiatedMotion,
+  motion: TypedMotion,
   duration: number,
 ): RigSpec => {
   const nodeById = new Map(bones.map((b) => [b.id as string, b]));
   // Authored foot_lock windows are seconds; the IK solver compares normalized clip phase.
   const toPhase = (seconds: number): number => (duration > 0 ? seconds / duration : 0);
   const footLockMap = new Map(
-    (motion.iks ?? []).map((ik) => [
+    motion.iks.map((ik) => [
       ik.limb,
       ik.footLocks.map((w) => ({ start: toPhase(w.start), end: toPhase(w.end) })),
     ]),

@@ -1,33 +1,18 @@
 import type { SocketRole } from '../../../model/joint';
 import type { JointBinding } from '../../../model/joint';
-import type {
-  CombatOps,
-  CueEvent,
-  CurveSpec,
-  GaitSpec,
-  JointLimits,
-  LayerBlendMode,
-  SecondarySpec,
-  WaveSpec,
-} from '../../../animation/contract';
+import type { JointLimits } from '../../../animation/contract';
 import type { SourceSpan } from '../../../project/source/contract';
 import type { AssetQualityProfile } from '../../../model/compiled';
 import type { AssetDiagnostic, AssetMotionChannel } from '../../../project/program/asset/contract';
 import type { AssetExactFrame } from './frame';
-import type {
-  AssetBooleanValue,
-  AssetNumberValue,
-  AssetValue,
-  AssetVectorValue,
-} from './value/contract';
+import type { AssetNumberValue, AssetValue } from './value/contract';
 import type {
   AssetSymbolId,
   TypedHitZone,
-  TypedMotionIk,
+  TypedMotion,
   TypedRigAnchor,
   TypedRigChain,
   TypedRigIkLimb,
-  TypedExpressionEntry,
 } from './contract';
 
 /** Compiler-private plan. Every authored expression has already been evaluated. */
@@ -137,100 +122,6 @@ export interface InstantiatedSocketConnection {
   readonly span: SourceSpan;
 }
 
-export interface InstantiatedMotionKey {
-  readonly time: AssetNumberValue;
-  readonly value: AssetVectorValue;
-  readonly interpolation: 'linear' | 'step' | 'catmullrom';
-  readonly curve?: CurveSpec;
-  readonly span: SourceSpan;
-}
-
-export interface InstantiatedMotionChannel {
-  readonly id: string;
-  readonly targetBoneId: string;
-  readonly property: AssetMotionChannel;
-  readonly keys: readonly InstantiatedMotionKey[];
-  readonly span: SourceSpan;
-}
-
-export interface InstantiatedWaveBinding {
-  readonly targetBoneId: string;
-  readonly property: AssetMotionChannel;
-  readonly axis: 'x' | 'y' | 'z';
-  readonly spec: WaveSpec;
-  readonly scale: number;
-  readonly span: SourceSpan;
-}
-
-export interface InstantiatedPoseEntry {
-  readonly targetBoneId: string;
-  readonly property: AssetMotionChannel;
-  readonly value: AssetVectorValue;
-  readonly span: SourceSpan;
-}
-
-export interface InstantiatedPose {
-  readonly id: string;
-  readonly entries: readonly InstantiatedPoseEntry[];
-  readonly span: SourceSpan;
-}
-
-export interface InstantiatedPoseKey {
-  readonly time: AssetNumberValue;
-  readonly poseId: string;
-  readonly curve: CurveSpec;
-  readonly span: SourceSpan;
-}
-
-export interface InstantiatedMotionLayer {
-  readonly id: string;
-  readonly mode: LayerBlendMode;
-  readonly weight: number;
-  readonly mask: readonly string[] | null;
-  readonly mirrorMode: 'antiphase' | 'sync' | null;
-  readonly gait: GaitSpec | null;
-  readonly channels: readonly InstantiatedMotionChannel[];
-  readonly waves: readonly InstantiatedWaveBinding[];
-  readonly poseKeys: readonly InstantiatedPoseKey[];
-  readonly span: SourceSpan;
-}
-
-interface InstantiatedMotionExpressionEntry {
-  readonly aperture: TypedExpressionEntry['aperture'];
-  readonly startTime: AssetNumberValue;
-  readonly endTime: AssetNumberValue | null;
-  readonly variant: string;
-  readonly span: SourceSpan;
-}
-
-interface InstantiatedMotionExpression {
-  readonly slot: string;
-  readonly entries: readonly InstantiatedMotionExpressionEntry[];
-  readonly span: SourceSpan;
-}
-
-export interface InstantiatedMotion {
-  readonly symbol: AssetSymbolId;
-  /** Logical source path retained for source-owned canonical diagnostics. */
-  readonly sourcePath: string;
-  readonly duration: AssetNumberValue;
-  readonly fps: AssetNumberValue;
-  readonly purpose?: import('../../../model/motion').MotionPurpose;
-  readonly loop: 'once' | 'loop' | 'hold_on_last_frame';
-  readonly restRelative: AssetBooleanValue;
-  readonly channels: readonly InstantiatedMotionChannel[];
-  readonly layers?: readonly InstantiatedMotionLayer[];
-  readonly waves?: readonly InstantiatedWaveBinding[];
-  readonly poses?: readonly InstantiatedPose[];
-  readonly poseKeys?: readonly InstantiatedPoseKey[];
-  readonly iks?: readonly TypedMotionIk[];
-  readonly secondaries?: readonly SecondarySpec[];
-  readonly combat?: CombatOps;
-  readonly cues?: readonly CueEvent[];
-  readonly expressions?: readonly InstantiatedMotionExpression[];
-  readonly span: SourceSpan;
-}
-
 export type AssetBudgetDimension =
   'instances' | 'bones' | 'nodes' | 'faces' | 'motionKeys' | 'diagnostics';
 
@@ -269,7 +160,7 @@ export interface InstantiatedAssetIr {
   readonly instances: readonly InstantiatedComponentInstance[];
   readonly surfaces: readonly InstantiatedSurfaceBinding[];
   readonly connections: readonly InstantiatedSocketConnection[];
-  readonly motions: readonly InstantiatedMotion[];
+  readonly motions: readonly (TypedMotion & { readonly sourcePath: string })[];
   readonly hitzones?: readonly TypedHitZone[];
   readonly budget: AssetBudgetLedger;
 }

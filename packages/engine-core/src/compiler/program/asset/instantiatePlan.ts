@@ -8,7 +8,9 @@ import {
   type TypedAssetHir,
   type TypedMotion,
   type TypedMotionTrack,
-  type TypedPoseKey,
+  type TypedMotionKey,
+  type TypedPoseEntry,
+  type TypedMotionLayer,
   type TypedRigContract,
   type TypedSkeleton,
   type TypedWaveBinding,
@@ -18,24 +20,18 @@ import { composeAssetFrames, invertAssetFrame, type AssetExactFrame } from './fr
 import {
   type AssetBudgetDimension,
   type AssetBudgetLedger,
+  type InstantiatedAssetIr,
   type InstantiatedComponentInstance,
-  type InstantiatedMotion,
-  type InstantiatedMotionChannel,
-  type InstantiatedMotionKey,
-  type InstantiatedMotionLayer,
-  type InstantiatedPose,
-  type InstantiatedPoseEntry,
-  type InstantiatedPoseKey,
   type InstantiatedSocketConnection,
   type InstantiatedSocketEndpoint,
   type InstantiatedSurfaceBinding,
-  type InstantiatedWaveBinding,
 } from './ir';
 import {
   assetExactNumber,
   assetNumberValue,
   assetVectorValue,
-  type AssetVectorValue,
+  isAssetNumberValueShape,
+  assetVectorDescriptor,
 } from './value/contract';
 
 export const INSTANTIATION_LIMITS: Readonly<Record<AssetBudgetDimension, number>> = freeze({
@@ -247,224 +243,132 @@ export const placeConnections = (
 const axisDot = (left: readonly number[], right: readonly number[]): -1 | 0 | 1 =>
   (left[0]! * right[0]! + left[1]! * right[1]! + left[2]! * right[2]!) as -1 | 0 | 1;
 
-const mapMotionVector = (
-  rig: TypedRigContract,
-  skeleton: TypedSkeleton,
-  source: AssetVectorValue,
-  target: string,
-  property: InstantiatedMotionChannel['property'],
-): AssetVectorValue | null => {
-  const semantic = rig.joints[target]?.frame;
-  const concrete = skeleton.binds[target];
-  if (semantic === undefined || concrete === undefined) return null;
-  const semanticAxes = [semantic.xAxis, semantic.yAxis, semantic.zAxis];
-  const concreteAxes = [concrete.xAxis, concrete.yAxis, concrete.zAxis];
-  try {
-    const values = concreteAxes.map((targetAxis) => {
-      const sourceIndex = semanticAxes.findIndex(
-        (sourceAxis) => axisDot(targetAxis, sourceAxis) !== 0,
-      );
-      const coefficient = axisDot(targetAxis, semanticAxes[sourceIndex]!);
-      const input = source.values[sourceIndex]!.value;
-      return assetNumberValue(
-        assetExactNumber(
-          input.numerator * BigInt(property === 'scale' ? Math.abs(coefficient) : coefficient),
-          input.denominator,
-          input.unit,
-        ),
-      );
+// Copy only the path to a changed (or rejected) value in the frozen HIR.
+const bindList = <T>(items: readonly T[], bind: (item: T) => T | null): readonly T[] => {
+  let changed: T[] | undefined;
+  for (const [index, item] of items.entries()) {
+    const bound = bind(item);
+    if (bound !== item) changed ??= items.slice(0, index);
+    if (bound !== null) changed?.push(bound);
+  }
+  return changed ? freeze(changed) : items;
+};
+
+const axes = (frame: AssetExactFrame) => [frame.xAxis, frame.yAxis, frame.zAxis];
+const axisNames = ['x', 'y', 'z'] as const;
+
+const frameMapping = (rig: TypedRigContract, skeleton: TypedSkeleton) => {
+  const cache = new Map<string, { index: number; sign: number }[]>();
+  return (target: string) => {
+    const known = cache.get(target);
+    if (known) return known;
+    const semantic = rig.joints[target]?.frame;
+    const concrete = skeleton.binds[target];
+    if (!semantic || !concrete) return [];
+    const source = axes(semantic);
+    const mapping = axes(concrete).map((axis) => {
+      const index = source.findIndex((a) => axisDot(axis, a) !== 0);
+      return { index, sign: axisDot(axis, source[index]!) };
     });
-    return assetVectorValue(values, source.type);
+    cache.set(target, mapping);
+    return mapping;
+  };
+};
+
+const bindWave = (mapping: ReturnType<typeof frameMapping>, wave: TypedWaveBinding) => {
+  const map = mapping(wave.target);
+  const i = map.findIndex(({ index }) => axisNames[index] === wave.axis);
+  if (i < 0) return wave;
+  const axis = axisNames[i]!;
+  const scale = wave.property === 'scale' ? wave.scale : wave.scale * map[i]!.sign;
+  return axis === wave.axis && scale === wave.scale ? wave : freeze({ ...wave, axis, scale });
+};
+
+const bindValue = <T extends TypedMotionKey | TypedPoseEntry>(
+  mapping: ReturnType<typeof frameMapping>,
+  issue: InstantiationSession['issue'],
+  sourcePath: string,
+  { target, property }: Pick<TypedMotionTrack, 'target' | 'property'>,
+  key: T,
+): T | null => {
+  try {
+    const { value } = key;
+    const map = mapping(target);
+    if (
+      map.length &&
+      value.values.length === 3 &&
+      value.values.every(
+        (v) =>
+          isAssetNumberValueShape(v) && v.type === assetVectorDescriptor(value.type)?.component,
+      ) &&
+      map.every(({ index, sign }, i) => index === i && (property === 'scale' || sign === 1))
+    )
+      return key;
+    const values = map.map(({ index, sign }) => {
+      const input = value.values[index]!;
+      if (sign === 1 || property === 'scale') return input;
+      const { numerator, denominator, unit } = input.value;
+      return assetNumberValue(assetExactNumber(-numerator, denominator, unit));
+    });
+    return freeze({ ...key, value: assetVectorValue(values, value.type) });
   } catch {
+    issue(
+      sourcePath,
+      key.span,
+      'asset.motion-frame-map',
+      `Motion key cannot map semantic joint "${target}" into its skeleton frame.`,
+    );
     return null;
   }
 };
 
-const lowerMotionVector = (
-  session: InstantiationSession,
-  path: string,
-  rig: TypedRigContract,
-  skeleton: TypedSkeleton,
-  channel: Pick<TypedMotionTrack, 'target' | 'property'>,
-  key: { readonly value: AssetVectorValue; readonly span: SourceSpan },
-) => {
-  const value = mapMotionVector(rig, skeleton, key.value, channel.target, channel.property);
-  if (value === null)
-    session.issue(
-      path,
-      key.span,
-      'asset.motion-frame-map',
-      `Motion key cannot map semantic joint "${channel.target}" into its skeleton frame.`,
-    );
-  return value;
-};
-
-const lowerTrackList = (
-  session: InstantiationSession,
-  rig: TypedRigContract,
-  skeleton: TypedSkeleton,
-  motionSymbol: AssetSymbolId,
-  path: string,
-  tracks: readonly TypedMotionTrack[],
-): readonly InstantiatedMotionChannel[] =>
-  freeze(
-    tracks.map((track) => {
-      const keys: InstantiatedMotionKey[] = [];
-      for (const key of track.keyframes) {
-        session.ledger.use('motionKeys', path, key.span);
-        const value = lowerMotionVector(session, path, rig, skeleton, track, key);
-        if (value === null) continue;
-        keys.push(
-          freeze({
-            time: key.time,
-            value,
-            interpolation: key.interpolation,
-            curve: key.curve,
-            span: key.span,
-          }),
-        );
-      }
-      return freeze({
-        id: `${motionSymbol.name}:${track.target}:${track.property}`,
-        targetBoneId: track.target,
-        property: track.property,
-        keys: freeze(keys),
-        span: track.span,
-      });
-    }),
-  );
-
-const mapWaveAxis = (
-  rig: TypedRigContract,
-  skeleton: TypedSkeleton,
-  wave: TypedWaveBinding,
-): { readonly axis: 'x' | 'y' | 'z'; readonly sign: number } => {
-  const semantic = rig.joints[wave.target]?.frame;
-  const concrete = skeleton.binds[wave.target];
-  if (semantic === undefined || concrete === undefined) return { axis: wave.axis, sign: 1 };
-  const idx = wave.axis === 'x' ? 0 : wave.axis === 'y' ? 1 : 2;
-  const semAxis = [semantic.xAxis, semantic.yAxis, semantic.zAxis][idx]!;
-  const conAxes = [concrete.xAxis, concrete.yAxis, concrete.zAxis] as const;
-  const targetIdx = conAxes.findIndex((axis) => axisDot(axis, semAxis) !== 0);
-  if (targetIdx < 0) return { axis: wave.axis, sign: 1 };
-  const coeff = axisDot(conAxes[targetIdx]!, semAxis);
-  const axis = targetIdx === 0 ? 'x' : targetIdx === 1 ? 'y' : 'z';
-  return { axis, sign: wave.property === 'scale' ? Math.abs(coeff) : coeff };
-};
-
-const lowerWaves = (
-  rig: TypedRigContract,
-  skeleton: TypedSkeleton,
-  waves: readonly TypedWaveBinding[],
-): readonly InstantiatedWaveBinding[] =>
-  freeze(
-    waves.map((wave) => {
-      const mapped = mapWaveAxis(rig, skeleton, wave);
-      return freeze({
-        targetBoneId: wave.target,
-        property: wave.property,
-        axis: mapped.axis,
-        spec: wave.spec,
-        scale: wave.scale * mapped.sign,
-        span: wave.span,
-      });
-    }),
-  );
-
-const poseChannelCount = (pose: InstantiatedPose): number => {
-  // Baking stores one value per joint property, even if authored more than once.
-  const channels = new Set<string>();
-  for (const entry of pose.entries) channels.add(`${entry.targetBoneId}:${entry.property}`);
-  return channels.size;
-};
-
-const lowerInstantiatedPose = (
-  session: InstantiationSession,
-  path: string,
-  rig: TypedRigContract,
-  skeleton: TypedSkeleton,
-  pose: TypedMotion['poses'][number],
-): InstantiatedPose =>
-  freeze({
-    id: pose.id,
-    entries: freeze(
-      pose.entries.flatMap((entry): InstantiatedPoseEntry[] => {
-        const mapped = lowerMotionVector(session, path, rig, skeleton, entry, entry);
-        if (!mapped) return [];
-        const { target: targetBoneId, property, span } = entry;
-        return [freeze({ targetBoneId, property, value: mapped, span })];
-      }),
-    ),
-    span: pose.span,
-  });
-
-const lowerInstantiatedMotion = (
-  session: InstantiationSession,
-  rig: TypedRigContract,
-  skeleton: TypedSkeleton,
-  motion: TypedMotion,
-): InstantiatedMotion => {
-  const path = session.pathFor(motion.symbol);
-  const poses = freeze(
-    motion.poses.map((p) => lowerInstantiatedPose(session, path, rig, skeleton, p)),
-  );
-  const counts = new Map(poses.map((pose) => [pose.id, poseChannelCount(pose)]));
-  const lowerPoseKeys = (keys: readonly TypedPoseKey[]): readonly InstantiatedPoseKey[] =>
-    freeze(
-      keys.map(({ time, poseId, curve, span }) => {
-        const count = counts.get(poseId);
-        if (count === undefined) throw new TypeError('Typed pose key has no resolved pose.');
-        session.ledger.use('motionKeys', path, span, count);
-        return freeze({ time, poseId, curve, span });
-      }),
-    );
-  const channels = lowerTrackList(session, rig, skeleton, motion.symbol, path, motion.tracks);
-  const poseKeys = lowerPoseKeys(motion.poseKeys);
-  const layers: InstantiatedMotionLayer[] = motion.layers.map((layer) =>
-    freeze({
-      id: layer.id,
-      mode: layer.mode,
-      weight: layer.weight,
-      mask: layer.mask,
-      mirrorMode: layer.mirrorMode,
-      gait: layer.gait,
-      channels: lowerTrackList(session, rig, skeleton, motion.symbol, path, layer.tracks),
-      waves: lowerWaves(rig, skeleton, layer.waves),
-      poseKeys: lowerPoseKeys(layer.poseKeys),
-      span: layer.span,
-    }),
-  );
-  return freeze({
-    symbol: motion.symbol,
-    sourcePath: path,
-    duration: motion.duration,
-    fps: motion.fps,
-    loop: motion.loop,
-    ...(motion.purpose && { purpose: motion.purpose }),
-    restRelative: motion.restRelative,
-    channels,
-    layers: freeze(layers),
-    waves: lowerWaves(rig, skeleton, motion.waves),
-    poses,
-    poseKeys,
-    iks: motion.iks,
-    secondaries: motion.secondaries,
-    combat: motion.combat,
-    cues: motion.cues,
-    ...(motion.expressions ? { expressions: motion.expressions } : {}),
-    span: motion.span,
-  });
+// One charge per distinct joint property for every base or layer reference.
+const poseCost = (counts: ReadonlyMap<string, number>, id: string) => {
+  const count = counts.get(id);
+  if (count === undefined) throw new TypeError('Typed pose key has no resolved pose.');
+  return count;
 };
 
 export const buildMotions = (
   session: InstantiationSession,
   asset: TypedAssetAssembly,
-): readonly InstantiatedMotion[] => {
+): InstantiatedAssetIr['motions'] => {
   const skeleton = session.hir.skeletons[asset.skeleton.key]!;
-  const rig = session.hir.rigs[skeleton.rig.key]!;
-  return asset.motions.flatMap((symbol) => {
-    const motion = session.hir.motions[symbol.key];
-    return motion === undefined ? [] : [lowerInstantiatedMotion(session, rig, skeleton, motion)];
+  const mapping = frameMapping(session.hir.rigs[skeleton.rig.key]!, skeleton);
+  return asset.motions.map((symbol) => {
+    const motion = session.hir.motions[symbol.key]!;
+    const sourcePath = session.pathFor(motion.symbol);
+    const counts = new Map<string, number>();
+    const poses = bindList(motion.poses, (pose) => {
+      const entries = bindList(pose.entries, (entry) =>
+        bindValue(mapping, session.issue, sourcePath, entry, entry),
+      );
+      counts.set(pose.id, new Set(entries.map((e) => `${e.target}:${e.property}`)).size);
+      return entries === pose.entries ? pose : freeze({ ...pose, entries });
+    });
+    const bindTrack = (track: TypedMotionTrack) => {
+      const keyframes = bindList(track.keyframes, (key) => {
+        session.ledger.use('motionKeys', sourcePath, key.span);
+        return bindValue(mapping, session.issue, sourcePath, track, key);
+      });
+      return keyframes === track.keyframes ? track : freeze({ ...track, keyframes });
+    };
+    const bindLayer = <T extends TypedMotion | TypedMotionLayer>(layer: T): T => {
+      const tracks = bindList(layer.tracks, bindTrack);
+      const waves = bindList(layer.waves, (wave) => bindWave(mapping, wave));
+      for (const { poseId, span } of layer.poseKeys) {
+        session.ledger.use('motionKeys', sourcePath, span, poseCost(counts, poseId));
+      }
+      return tracks === layer.tracks && waves === layer.waves
+        ? layer
+        : freeze({ ...layer, tracks, waves });
+    };
+    return freeze({
+      ...bindLayer(motion),
+      sourcePath,
+      poses,
+      layers: bindList(motion.layers, bindLayer),
+    });
   });
 };
 

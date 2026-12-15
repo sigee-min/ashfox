@@ -38,7 +38,8 @@ import {
   toVec3,
   toWaves,
 } from './canonicalBakeSpec';
-import type { InstantiatedAssetIr, InstantiatedMotion, InstantiatedMotionChannel } from './ir';
+import type { InstantiatedAssetIr } from './ir';
+import type { TypedMotionTrack, TypedMotion } from './contract';
 
 const hasChannelDeviation = (baked: BakedChannel, joint: RigJoint): boolean => {
   if (baked.property === 'rotation') {
@@ -149,8 +150,8 @@ const lowerBakedChannel = (
  * Minecraft, preview) reads the same keys regardless of unrelated tracks.  A
  * step segment holds its key, so Euler winding never matters for it.
  */
-const needsBakedSampling = (channel: InstantiatedMotionChannel): boolean => {
-  const { keys } = channel;
+const needsBakedSampling = (channel: TypedMotionTrack): boolean => {
+  const { keyframes: keys } = channel;
   if (keys.length === 0) return false;
   const mode = keys[0]!.interpolation;
   for (let index = 1; index < keys.length; index += 1) {
@@ -164,46 +165,42 @@ const needsBakedSampling = (channel: InstantiatedMotionChannel): boolean => {
   );
 };
 
-const channelNeedsBake = (channel: InstantiatedMotionChannel): boolean =>
+const channelNeedsBake = (channel: TypedMotionTrack): boolean =>
   channel.property === 'position' ||
   needsBakedSampling(channel) ||
-  channel.keys.some(
-    (k) => k.curve !== undefined && k.curve.kind !== 'linear' && k.curve.kind !== 'step',
-  );
+  channel.keyframes.some((k) => k.curve.kind !== 'linear' && k.curve.kind !== 'step');
 
 /** Operators that blend or post-process joints, so no authored track stays independent. */
-const hasMotionOperators = (motion: InstantiatedMotion): boolean =>
-  (motion.layers?.length ?? 0) > 0 ||
-  (motion.waves?.length ?? 0) > 0 ||
-  (motion.poseKeys?.length ?? 0) > 0 ||
-  (motion.iks?.length ?? 0) > 0 ||
-  (motion.secondaries?.length ?? 0) > 0 ||
-  (motion.combat?.squashes?.length ?? 0) > 0 ||
-  (motion.combat?.smears?.length ?? 0) > 0 ||
-  (motion.combat?.hitstops?.length ?? 0) > 0 ||
-  (motion.combat?.recoils?.length ?? 0) > 0;
+const hasMotionOperators = (motion: TypedMotion): boolean =>
+  motion.layers.length > 0 ||
+  motion.waves.length > 0 ||
+  motion.poseKeys.length > 0 ||
+  motion.iks.length > 0 ||
+  motion.secondaries.length > 0 ||
+  (motion.combat.squashes?.length ?? 0) > 0 ||
+  (motion.combat.smears?.length ?? 0) > 0 ||
+  (motion.combat.hitstops?.length ?? 0) > 0 ||
+  (motion.combat.recoils?.length ?? 0) > 0;
 
-export const shouldUseMotionBake = (motion: InstantiatedMotion): boolean =>
-  hasMotionOperators(motion) || motion.channels.some(channelNeedsBake);
+export const shouldUseMotionBake = (motion: TypedMotion): boolean =>
+  hasMotionOperators(motion) || motion.tracks.some(channelNeedsBake);
 
 const buildBakeLayers = (
-  motion: InstantiatedMotion,
+  motion: TypedMotion,
   location: Location,
   diagnostics: AssetDiagnostic[],
 ): LayerSpec[] => {
   const layers: LayerSpec[] = [];
-  const motionWaves = motion.waves ?? [];
-  const motionPoseKeys = motion.poseKeys ?? [];
-  if (motion.channels.length > 0 || motionWaves.length > 0 || motionPoseKeys.length > 0) {
+  if (motion.tracks.length > 0 || motion.waves.length > 0 || motion.poseKeys.length > 0) {
     layers.push({
       id: 'base',
       mode: 'base',
-      tracks: toTracks(motion.channels, location, diagnostics),
-      waves: toWaves(motionWaves),
-      poseKeys: toPoseKeys(motionPoseKeys, location, diagnostics),
+      tracks: toTracks(motion.tracks, location, diagnostics),
+      waves: toWaves(motion.waves),
+      poseKeys: toPoseKeys(motion.poseKeys, location, diagnostics),
     });
   }
-  for (const layer of motion.layers ?? []) {
+  for (const layer of motion.layers) {
     layers.push({
       id: layer.id,
       mode: layer.mode,
@@ -211,7 +208,7 @@ const buildBakeLayers = (
       ...(layer.mask ? { mask: layer.mask } : {}),
       ...(layer.mirrorMode ? { mirrorMode: layer.mirrorMode } : {}),
       ...(layer.gait ? { gait: layer.gait } : {}),
-      tracks: toTracks(layer.channels, location, diagnostics),
+      tracks: toTracks(layer.tracks, location, diagnostics),
       waves: toWaves(layer.waves),
       poseKeys: toPoseKeys(layer.poseKeys, location, diagnostics),
     });
@@ -219,15 +216,11 @@ const buildBakeLayers = (
   return layers;
 };
 
-const buildBakePoses = (
-  motion: InstantiatedMotion,
-  location: Location,
-  diagnostics: AssetDiagnostic[],
-) =>
-  (motion.poses ?? []).map((p) => {
+const buildBakePoses = (motion: TypedMotion, location: Location, diagnostics: AssetDiagnostic[]) =>
+  motion.poses.map((p) => {
     const joints: Record<string, { position?: Vec3; rotationDeg?: Vec3; scale?: Vec3 }> = {};
     for (const e of p.entries) {
-      const curr = (joints[e.targetBoneId] ??= {});
+      const curr = (joints[e.target] ??= {});
       const unitType =
         e.property === 'position' ? 'unit' : e.property === 'rotation' ? 'degree' : 'ratio';
       curr[e.property === 'rotation' ? 'rotationDeg' : e.property] = toVec3(
@@ -243,14 +236,14 @@ const buildBakePoses = (
 const collectBakedChannels = (
   baked: ReturnType<typeof bakeClip>,
   rigSpec: ReturnType<typeof buildRigSpec>,
-  motion: InstantiatedMotion,
+  motion: TypedMotion,
   semanticToId: ReadonlyMap<string, string>,
   seenIds: Map<string, string>,
   location: Location,
   diagnostics: AssetDiagnostic[],
 ): TransformChannel[] => {
   const jointById = new Map(rigSpec.joints.map((j) => [j.id, j]));
-  const authored = new Set(motion.channels.map((c) => `${c.targetBoneId}:${c.property}`));
+  const authored = new Set(motion.tracks.map((c) => `${c.target}:${c.property}`));
   const channels = baked.channels.flatMap((ch) => {
     const joint = jointById.get(ch.jointId);
     if (
@@ -272,10 +265,11 @@ const collectBakedChannels = (
   return channels.sort((a, b) => compareText(a.id, b.id));
 };
 
-export const bakeInstantiatedMotion = (
+export const bakeMotion = (
   ir: InstantiatedAssetIr,
   bones: readonly BoneNode[],
-  motion: InstantiatedMotion,
+  motion: TypedMotion,
+  location: Location,
   clipId: string,
   duration: number,
   fps: number,
@@ -284,7 +278,6 @@ export const bakeInstantiatedMotion = (
   seenIds: Map<string, string>,
   diagnostics: AssetDiagnostic[],
 ): AnimationClip | null => {
-  const location: Location = { path: motion.sourcePath, span: motion.span };
   const rigSpec = buildRigSpec(ir, bones, semanticToId, motion, duration);
   const clipSpec: ClipSpec = {
     id: clipId,
@@ -295,9 +288,9 @@ export const bakeInstantiatedMotion = (
     rig: rigSpec,
     layers: buildBakeLayers(motion, location, diagnostics),
     poses: buildBakePoses(motion, location, diagnostics),
-    secondaries: motion.secondaries ?? [],
-    combat: motion.combat ?? {},
-    cues: motion.cues ?? [],
+    secondaries: motion.secondaries,
+    combat: motion.combat,
+    cues: motion.cues,
   };
   let baked: ReturnType<typeof bakeClip>;
   try {
