@@ -8,6 +8,8 @@
 
 {{source-code:1}}
 
+`loop = loop`이면 클립의 시작과 끝에서 각 요소의 크기 배율과 알파를 곱한 값을 비교합니다. 요소가 `at` 구간 밖에 있으면 이 값은 0입니다. 따라서 클립 중간에 나타났다가 사라지는 섬광은 불투명하게 시작해 완전히 투명해져도 반복 경계 검사를 통과합니다.
+
 ## 구성, 블렌드 및 런타임 예산
 
 1. **층위 가독성**: 선명한 지오메트리 요소(`slash_arc`, `ribbon`, `ring`, `beam`, `dome`)와 결정적 `emitter` 입자 방출, 단계화된 팔레트(`core` -> `mid` -> `edge` -> `smoke`), 날카로운 디졸브 실루엣(`voronoi`, `simplex`, `directional_wipe`, `radial_noise`)을 조합하세요.
