@@ -31,7 +31,6 @@ const withProperties = list(
 const empty = decodeStructureNbt(root(emptyBlocks, withProperties, size, version));
 assert.deepEqual(empty.palette, [{ Name: 'minecraft:oak_log', Properties: { axis: 'x' } }]);
 assert.deepEqual(empty.blocks, []);
-const badCrc = valid.slice().map((byte, i) => (i === valid.length - 8 ? byte ^ 1 : byte));
 const repeated = [...vector('pos', 0, 0, 0), ...field(3, 'state', ...int(0)), 0];
 const pair = list('blocks', 10, 2, ...repeated, ...repeated);
 const one = vector('size', 1, 1, 1);
@@ -52,6 +51,30 @@ const assertEarlyFailure = (bytes: Uint8Array, reason: RegExp) => {
   }
   assert.equal(materialized, 0);
 };
+
+// Prepend an empty, non-final stored block. The payload and trailer are unchanged.
+const multi = Buffer.concat([
+  valid.subarray(0, 10),
+  Buffer.from([0, 0, 0, 255, 255]),
+  valid.subarray(10),
+]);
+assert.deepEqual(decodeStructureNbt(multi), decodeStructureNbt(valid));
+for (const [bytes, offset, mask, reason] of [
+  [valid, 2, 1, /gzip header/],
+  [valid, 3, 1, /gzip header/],
+  [multi, 10, 1, /gzip trailer/], // Premature final marker
+  [valid, 10, 1, /truncated stored block/], // Missing final marker
+  [valid, 10, 2, /stored block header/], // Unsupported block type
+  [multi, 18, 1, /stored block header/], // Second block NLEN no longer complements LEN
+  [valid, 15, 1, /gzip trailer/], // Invalid root tag must fail CRC before parsing
+  [valid, valid.length - 8, 1, /gzip trailer/],
+  [valid, valid.length - 1, 1, /gzip size/],
+] as const) {
+  const corrupt = Buffer.from(bytes);
+  corrupt[offset] = corrupt[offset]! ^ mask;
+  assertEarlyFailure(corrupt, reason);
+}
+
 for (const reversed of [false, true]) {
   const wire = (dimensions: number[], records: number[]) =>
     root(version, palette, ...(reversed ? [records, dimensions] : [dimensions, records]));
@@ -64,7 +87,6 @@ for (const reversed of [false, true]) {
 const deep = Array.from({ length: 1024 }, () => field(10, 'nested')).flat();
 for (const malformed of [
   root(),
-  badCrc,
   envelope(field(10, '', ...field(3, 'DataVersion', 0, 1))),
   envelope([...field(10, '', ...version, ...size, ...palette, ...emptyBlocks, 0), 1]),
   root(version, size, palette, list('blocks', 10, 2, ...repeated, ...repeated)),
