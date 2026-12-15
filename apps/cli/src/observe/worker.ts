@@ -1,5 +1,6 @@
+import { inspect } from './inspect';
 import { runJob, BuildFailure, type Snapshot } from '@ashfox/asset-build';
-import type { AshfoxSettingsOverride } from '@ashfox/engine-core';
+import { vfxExportWarnings, type AshfoxSettingsOverride } from '@ashfox/engine-core';
 import { assertObservationActive } from './cancellation';
 import type {
   ObservationAction,
@@ -9,7 +10,7 @@ import type {
   PrepareOptions,
   SourceInput,
 } from './contract';
-import { readObservationFileSnapshot, sealObservation } from './prepare';
+import { prepareObservation, readObservationFileSnapshot, sealObservation } from './prepare';
 
 const runObservationJob = async <T>(
   file: string,
@@ -51,4 +52,15 @@ export const checkWorker = (
     { kind: 'check', settings },
     input.file,
   );
+};
+
+export const checkObservation = async (
+  snapshot: Snapshot,
+  settings: AshfoxSettingsOverride | undefined,
+  signal: AbortSignal,
+): Promise<ObservationCheckResult> => {
+  const asset = await prepareObservation(snapshot, { spriteAudit: true, settings }, signal);
+  const warnings = asset.product?.kind === 'vfx' ? vfxExportWarnings(asset.product) : [];
+  // The model product's compiler seal is local to this worker.
+  return { value: await inspect(asset), warnings };
 };
