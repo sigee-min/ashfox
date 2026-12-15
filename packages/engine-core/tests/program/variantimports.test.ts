@@ -2,6 +2,7 @@ import { testStructureCatalog } from '../support/look';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import { parseWorldSource } from '../../src/project/world';
 import assert from 'node:assert/strict';
+import { mock } from 'node:test';
 import {
   compileStructureDesignVariants,
   compileStructureUnits,
@@ -33,6 +34,7 @@ structure oak {
   size = (5b, 10b, 5b);
   params { trunk_h = ${height}; radius = 1; }
   export design young { trunk_h: int = 3; }
+  export design tall { trunk_h: int = 8; }
   export design same { radius: int = 1; }
   palette { bark = oak_log; }
   limb { from = (2b, 0b, 2b); to = (2b, trunk_h, 2b); radius = radius; block = bark; }
@@ -44,11 +46,43 @@ structure oak {
 
 const units = unitsFor('rules.Tree.height');
 const base = compileStructureUnits(testStructureCatalog, file, units, {}, relative);
-const products = compileStructureDesignVariants(testStructureCatalog, file, units, {}, relative);
-const evaluations = evaluateStructureDesigns(testStructureCatalog, file, units, relative);
-assert.deepEqual([...products.keys()], ['young', 'same']);
-assert.deepEqual([...evaluations.keys()], ['young', 'same']);
+const batch = <T>(run: () => T): T => {
+  const graph: typeof import('../../src/project/program/syntax/designResolve') = require('../../src/project/program/syntax/designResolve');
+  const evaluator: typeof import('../../src/compiler/structure/eval') = require('../../src/compiler/structure/eval');
+  const resolve = mock.fn(graph.resolveCrossModuleDesignGraph);
+  const evaluate = mock.fn(evaluator.evaluateResolvedStructure);
+  const graphSpy = mock.getter(graph, 'resolveCrossModuleDesignGraph', () => resolve);
+  const evalSpy = mock.getter(evaluator, 'evaluateResolvedStructure', () => evaluate);
+  try {
+    const result = run();
+    assert.equal(resolve.mock.callCount(), 1);
+    const maps = evaluate.mock.calls.map((call) => call.arguments[2].units);
+    assert.equal(maps.length, 3);
+    assert.equal(new Set(maps).size, 1);
+    return result;
+  } finally {
+    evalSpy.mock.restore();
+    graphSpy.mock.restore();
+  }
+};
+const products = batch(() =>
+  compileStructureDesignVariants(testStructureCatalog, file, units, {}, relative),
+);
+const evaluations = batch(() =>
+  evaluateStructureDesigns(testStructureCatalog, file, units, relative),
+);
+assert.deepEqual([...products.keys()], ['young', 'tall', 'same']);
+assert.deepEqual([...evaluations.keys()], ['young', 'tall', 'same']);
+assert.deepEqual(
+  [...evaluations.values()].map((result) => result.unit.params.trunk_h),
+  [3, 8, 6],
+);
 for (const [name, product] of products) {
+  const isolated = new Map(units);
+  const root = units.get(file)!;
+  isolated.set(file, { ...root, rawDesigns: { [name]: root.rawDesigns![name]! } });
+  const single = compileStructureDesignVariants(testStructureCatalog, file, isolated, {}, relative);
+  assert.deepEqual(product, single.get(name));
   assert.deepEqual(evaluations.get(name)!.grid, product.grid);
 }
 assert.deepEqual(evaluations.get('same')!.grid.voxels, base.grid.voxels);

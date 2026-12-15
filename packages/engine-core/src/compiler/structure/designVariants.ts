@@ -90,10 +90,11 @@ function* designVariants(
   const designs =
     resolved.designs.get(rootPath) ??
     failEval(rootPath, 'structure.syntax', 'missing resolved designs');
+  // Both consumers finish evaluation before advancing. Only the root slot changes.
+  const batch = { ...resolved, units: new Map(resolved.units) };
   for (const name of names) {
-    const variantUnits = new Map(resolved.units);
-    variantUnits.set(rootPath, structureDesignVariantUnit(rootPath, resolvedRoot, designs, name));
-    yield [name, { ...resolved, units: variantUnits }];
+    batch.units.set(rootPath, structureDesignVariantUnit(rootPath, resolvedRoot, designs, name));
+    yield [name, batch];
   }
 }
 
