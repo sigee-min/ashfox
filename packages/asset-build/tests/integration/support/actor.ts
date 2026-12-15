@@ -3,30 +3,14 @@ import {
   eyeFace,
   eyePalette,
 } from '../../../../../packages/engine-core/tests/support/eyes';
-export const BEDROCK_ACTOR_SOURCE = `ashfox 1
-model bedrock_actor {
-  resource ActorRig : rig_contract {
-    joint root { parent = none; role = root; channels = rotation; }
-    joint body { parent = root; role = chest; channels = rotation; }
-    joint head { parent = body; role = head; channels = rotation; }
-    joint arm_l { parent = body; role=upper_limb;limb=arm;side=left; channels = rotation; }
-    joint arm_r { parent = body; role=upper_limb;limb=arm;side=right; channels = rotation; }
-  }
-  skeleton ActorSkel : ActorRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-    bind body { parent_origin = (0u, 8u, 0u); }
-    bind head { parent_origin = (0u, 18u, 0u); }
-    bind arm_l { parent_origin = (-5u, 16u, 0u); }
-    bind arm_r { parent_origin = (5u, 16u, 0u); }
-  }
-  resource ActorSkin : surface_contract {
+const skinContract = `resource ActorSkin : surface_contract {
     chart base { layout = box; coverage = opaque; }
     chart torso { layout = box; coverage = opaque; }
     chart head { layout = box; coverage = opaque; }
     chart arm { layout = box; coverage = opaque; }
     material = opaque;
-  }
-  surface skin: ActorSkin {
+  }`;
+const skinSurface = `surface skin: ActorSkin {
     material = opaque;
     texture atlas {
       density = 2; roughness = 0.72;
@@ -45,10 +29,28 @@ model bedrock_actor {
       grain soft { seed = 91; }
       tone painterly;
     }
+  }`;
+
+const actorSource = (surface: string, prefix: string) => `ashfox 1
+model bedrock_actor {
+  ${surface}
+  resource ActorRig : rig_contract {
+    joint root { parent = none; role = root; channels = rotation; }
+    joint body { parent = root; role = chest; channels = rotation; }
+    joint head { parent = body; role = head; channels = rotation; }
+    joint arm_l { parent = body; role=upper_limb;limb=arm;side=left; channels = rotation; }
+    joint arm_r { parent = body; role=upper_limb;limb=arm;side=right; channels = rotation; }
+  }
+  skeleton ActorSkel : ActorRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind body { parent_origin = (0u, 8u, 0u); }
+    bind head { parent_origin = (0u, 18u, 0u); }
+    bind arm_l { parent_origin = (-5u, 16u, 0u); }
+    bind arm_r { parent_origin = (5u, 16u, 0u); }
   }
   component Actor {
     requires rig skeleton: ActorRig;
-    requires surface coat: ActorSkin;
+    requires surface coat: ${prefix}ActorSkin;
     bind bone root to skeleton.root;
     bind bone body to skeleton.body;
     bind bone head to skeleton.head;
@@ -73,6 +75,23 @@ model bedrock_actor {
   settings { density = 16; forward = north; profile = prop; }
   skeleton = ActorSkel;
   motions = [idle];
-  use actor : Actor { skeleton = ActorRig; coat = skin; }
+  use actor : Actor { skeleton = ActorRig; coat = ${prefix}skin; }
 }
 `;
+
+export const BEDROCK_ACTOR_SOURCE = actorSource(
+  `${skinContract}
+  ${skinSurface}`,
+  '',
+);
+
+export const ACTOR_SKIN_MODULE = {
+  path: 'assets/models/actor_skin.ashfox',
+  source: `ashfox 1
+module actor_skin {
+  export ${skinContract}
+  export ${skinSurface}
+}`,
+};
+
+export const MODULAR_ACTOR_SOURCE = actorSource('import "./actor_skin.ashfox" as paint;', 'paint.');
