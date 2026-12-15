@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { readDirectoryWorkspace, isDirectorySource } from '../../src';
+import { SpriteInputError } from '../../src/project/sprite/contract';
+
 const file = path.resolve(__dirname, '../../../../docs/showcase/.ashfoxworkspace');
 const original = JSON.parse(fs.readFileSync(file, 'utf8'));
 original.exports.push({
@@ -104,6 +106,33 @@ assert.equal(
   readDirectoryWorkspace(JSON.stringify(game)).packs?.[gamePackIndex]?.format,
   'game_assets',
 );
+const rejectsPackField = (config: unknown, pointer: string): void => {
+  assert.throws(
+    () => readDirectoryWorkspace(JSON.stringify(config)),
+    (error: unknown) =>
+      error instanceof SpriteInputError &&
+      error.detail.code === 'workspace.config' &&
+      error.detail.pointer === pointer,
+  );
+};
+// A one-element array stringifies to its only entry, including through nested arrays.
+for (const [field, choices] of Object.entries({
+  audio: ['wav', 'ogg'],
+  spriteFilter: ['nearest', 'linear'],
+})) {
+  for (const choice of choices) {
+    const config = structuredClone(game);
+    config.packs[gamePackIndex][field] = choice;
+    assert.doesNotThrow(() => readDirectoryWorkspace(JSON.stringify(config)));
+    config.packs[gamePackIndex][field] = [choice];
+    rejectsPackField(config, `/packs/${gamePackIndex}/${field}`);
+  }
+}
+for (const parent of ['generated', 'handheld']) {
+  const config = structuredClone(game);
+  config.packs[javaPackIndex].items[0].parent = [[parent]];
+  rejectsPackField(config, `/packs/${javaPackIndex}/items/0/parent`);
+}
 for (const [field, value] of Object.entries({
   unitsPerMeter: 0,
   pixelsPerUnit: -1,

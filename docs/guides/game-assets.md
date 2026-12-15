@@ -84,6 +84,9 @@ even when the bytes match. Paths cannot escape the package or occupy the reserve
 `assets.json` path. Bindings accept only `glb`, `png`, and `wav` source exports.
 Minecraft-specific file trees are not interpreted as generic models.
 
+Set `audio` to a single string (`wav` or `ogg`) and `spriteFilter` to a single string
+(`nearest` or `linear`). Arrays are invalid even when they contain one choice.
+
 `audio: wav` needs no external encoder. `audio: ogg` converts bound sounds through
 the built-in WebAssembly OGG Vorbis encoder with no external tools required. A pack with no sounds
 never invokes audio encoding. The original WAV exports remain available separately.

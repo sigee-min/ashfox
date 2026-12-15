@@ -74,10 +74,10 @@ export const readGamePack = (
   if (typeof record.archive !== 'boolean') {
     failWorkspaceConfig(`${pointer}/archive`, 'boolean', record.archive);
   }
-  if (!['wav', 'ogg'].includes(String(record.audio))) {
+  if (record.audio !== 'wav' && record.audio !== 'ogg') {
     failWorkspaceConfig(`${pointer}/audio`, 'wav|ogg', record.audio);
   }
-  if (!['nearest', 'linear'].includes(String(record.spriteFilter))) {
+  if (record.spriteFilter !== 'nearest' && record.spriteFilter !== 'linear') {
     failWorkspaceConfig(`${pointer}/spriteFilter`, 'nearest|linear', record.spriteFilter);
   }
   checkScaleFactor(record, 'unitsPerMeter', pointer);
