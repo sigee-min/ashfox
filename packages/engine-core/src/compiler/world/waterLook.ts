@@ -1,4 +1,4 @@
-import { standardSpecifier } from '../../project/stdlib/defaults';
+import { presetScope, ZERO_SPAN } from './presetScope';
 import { compareText } from '@ashfox/internal-contracts';
 import {
   WATER_BODY_KINDS,
@@ -14,14 +14,8 @@ import {
   BIOME_BEACH_SAND,
   BIOME_OCEAN_FLOOR,
 } from './biome';
-import {
-  createRecordScope,
-  type RecordEntry,
-  type RecordScope,
-} from '../../project/stdlib/records';
+import { type RecordEntry, type RecordScope } from '../../project/stdlib/records';
 import { presetLabel } from '../presetDesignName';
-import type { SourceSpan } from '../../project/source/contract';
-import { virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import {
   WORLD_BIOME_IDS,
   WORLD_CLIMATES,
@@ -30,7 +24,7 @@ import {
   type WorldSourceUnit,
   type WorldWaterOverrideSpec,
 } from '../../project/world/contract';
-import { failWorld, failWorldImport } from '../../project/world/parseSpec';
+import { failWorld } from '../../project/world/parseSpec';
 import type {
   WorldCompiledSettlement,
   WorldHeightfield,
@@ -79,8 +73,6 @@ interface WaterResolveEnv {
   readonly settlements: readonly WorldCompiledSettlement[];
 }
 
-const ZERO_POS = { offset: 0, line: 1, column: 1 } as const;
-const ZERO_SPAN: SourceSpan = { start: ZERO_POS, end: ZERO_POS };
 const VALID_SETTINGS = new Set<string>(['settlement', 'wild', 'any']);
 const VALID_BIOME_MATCHES = new Set<string>(['any', ...WORLD_BIOME_IDS, ...WORLD_CLIMATES]);
 
@@ -172,33 +164,14 @@ const parseWaterModule = (scope: RecordScope, modulePath: string): ResolvedWorld
   });
 };
 
-const WATER_LIB_CACHE = new Map<string, ResolvedWorldWaterLibrary>();
-const MAX_WATER_CACHE_ENTRIES = 4;
-
 /** Resolves the implicit `std/core/water/presets` module into presets + derivation rules. */
 export const resolveWorldWaterModule = (
   entryPath: string,
   readSource: (path: string) => string | undefined,
   workspace?: RecordScope,
 ): { readonly water: ResolvedWorldWaterLibrary; readonly modulePath: string } => {
-  const specifier = standardSpecifier(readSource, 'water');
-  const modulePath = virtualLibraryLogicalPath(specifier);
-  const source = readSource(modulePath);
-  if (source === undefined) {
-    return failWorldImport(entryPath, ZERO_SPAN, 'workspace water module', specifier);
-  }
-  if (workspace?.module(modulePath))
-    return { water: parseWaterModule(workspace, modulePath), modulePath };
-  const key = `${modulePath}\0${source}`;
-  const cached = WATER_LIB_CACHE.get(key);
-  if (cached) return { water: cached, modulePath };
-  const water = parseWaterModule(
-    createRecordScope([modulePath], () => source),
-    modulePath,
-  );
-  if (WATER_LIB_CACHE.size >= MAX_WATER_CACHE_ENTRIES) WATER_LIB_CACHE.clear();
-  WATER_LIB_CACHE.set(key, water);
-  return { water, modulePath };
+  const { scope, modulePath } = presetScope('water', entryPath, readSource, workspace);
+  return { water: parseWaterModule(scope, modulePath), modulePath };
 };
 
 const round4 = (v: number): number => Math.round(v * 10000) / 10000;

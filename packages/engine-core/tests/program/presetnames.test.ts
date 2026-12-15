@@ -148,6 +148,8 @@ const rules =
   'export design Beds : ambience_rules { rules = [Chorus,Silence]; }';
 add('sounds.ashfox', rules);
 const plan = planDirectoryWorld(files.set(entry, { path: entry, source: soundscape }), entry, []);
+for (const file of ['sounds.ashfox', 'optics.ashfox', 'sky.ashfox'])
+  assert.ok(plan.paths.has(file), file);
 const voiced = plan.build();
 assert.ok(voiced.ambience.beds.some((b) => b.preset === 'dawn_chorus'));
 const warnings = unmatchedAmbienceRules(plan.ambience, voiced).filter(
