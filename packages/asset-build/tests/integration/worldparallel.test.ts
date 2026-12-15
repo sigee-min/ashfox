@@ -4,7 +4,10 @@ import {
   readWorldSource,
   WORLD_ENTRY,
 } from '../../../../packages/engine-core/tests/support/parallelVale';
-import { testStructureCatalog, testStampKits } from '../../../../packages/engine-core/tests/support/look';
+import {
+  testStructureCatalog,
+  testStampKits,
+} from '../../../../packages/engine-core/tests/support/look';
 import { testSurfaces } from '../../../../packages/engine-core/tests/support/look';
 import { testPropModels } from '../../../../packages/engine-core/tests/support/propbundle';
 import { testCameraResolver } from '../../../../packages/engine-core/tests/support/camera';
