@@ -19,7 +19,6 @@ import {
   bindHorizonTiles,
   LifeWalker,
 } from '../../../../../packages/library/sdk/three/adapters/v185';
-import { testTreePackage } from '../../../../../packages/engine-core/tests/support/trees';
 import {
   plazaAreaM2,
   treeCanopyAreaM2,
@@ -102,16 +101,6 @@ const cbdFile = (root: string, dressed: boolean) => {
 };
 const districtFile = () => {
   const file = streetFile('district');
-  const root = path.resolve(path.dirname(file), '../..');
-  // The district declares this scatter import but its village package omits the module.
-  const tree = testTreePackage(['english_oak']);
-  const oak = tree.files[0]!;
-  fs.writeFileSync(path.join(root, oak.path), oak.source);
-  const cfg = path.join(root, '.ashfoxworkspace');
-  const config = JSON.parse(fs.readFileSync(cfg, 'utf8'));
-  const structures = config.packages.find((p: { root: string }) => p.root === tree.package.root);
-  structures.manifest.modules.push(...tree.package.manifest.modules);
-  fs.writeFileSync(cfg, JSON.stringify(config));
   const v = preview(plaza, 'noon', 'at = (0, 35, 6); target = (-9, 36, -18);');
   fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/}\s*$/, v + '\n}'));
   return file;
