@@ -303,7 +303,7 @@ for (const [body, token, code, message] of [
     'component A { geometry { expression_slot slot { axis = 3; red = 2; } } }',
     'axis = 3',
     'invalid-geometry-property',
-    'expression_slot "axis": Expected expression_slot field, got axis. Expected at | rotate | visible | pivot | size | u_axis | v_axis | placement. Did you mean "u_axis"?',
+    'expression_slot "axis": Expected expression_slot field, got axis. Expected at | rotate | visible | pivot | size | u_axis | v_axis | offset | placement. Did you mean "u_axis"?',
   ],
 ] as const) {
   const parsed = parseModel(body);
