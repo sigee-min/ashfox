@@ -72,8 +72,8 @@ module fixtures {
   export design ModernPlanterFixture : world_fixture { asset = modern_planter; role = planter; half = (0.6, 0.6); modern = true; }
   export design ModernBollardFixture : world_fixture { asset = modern_bollard; role = bollard; half = (0.2, 0.2); modern = true;
     light = { colors = [#ffe6be]; radius = 7; intensity = 18; height = 0.95; reach = 0; fixture = accent; shadow = false; }; }
-  export design TrafficSignalFixture : world_fixture { asset = traffic_signal; pole = signal; role = traffic_signal; half = (0.4, 0.85); solid = 4; modern = true; }
-  export design BusShelterFixture : world_fixture { asset = bus_shelter; role = bus_shelter; half = (1.45, 0.65); solid = 2.5; modern = true;
+  export design TrafficSignalFixture : world_fixture { asset = traffic_signal; pole = signal; role = traffic_signal; half = (0.4, 0.85); solid = 4; modern = true; crown = true; }
+  export design BusShelterFixture : world_fixture { asset = bus_shelter; role = bus_shelter; crown = true; half = (1.45, 0.65); solid = 2.5; modern = true;
     stop = { groups = [morning]; activity = watch; dwell = 16; sides = [front]; }; }
   export design VendingMachineFixture : world_fixture { asset = vending_machine; role = vending_machine; half = (0.55, 0.4); solid = 1.9; modern = true;
     light = { colors = [#2ef2ff, #ff4fd8, #ffae33]; radius = 9; intensity = 26; height = 1.4; reach = 0; fixture = accent; shadow = false; };

@@ -1,3 +1,12 @@
+export interface WorldCompiledPoi {
+  readonly treeDesign?: string;
+  readonly name: string;
+  readonly asset: string;
+  readonly position: readonly [number, number, number];
+  readonly facingDeg: number;
+  readonly scale: number;
+}
+
 export interface WorldGatePortal {
   readonly id: string;
   readonly roadName: string;

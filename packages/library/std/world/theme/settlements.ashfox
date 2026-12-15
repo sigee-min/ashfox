@@ -1,5 +1,6 @@
 ashfox 1
 module settlements {
+  import "std/world/dressing/boulevard" as boulevard;
   import "std/world/road/profiles" as roads;
   import "std/world/bridge/profiles" as spans;
   import "std/world/dressing/kits" as decor;
@@ -117,6 +118,7 @@ module settlements {
     vehicles = [PrivateRide, PrivateRide, CityCab, FreightVan, PrivateRide];
     population = [Office, Casual, Coat];
     tag = modern_urban;
+    dressing = [boulevard.Avenue, boulevard.Kerb, boulevard.Rail, boulevard.Planting];
     palette = concrete_glass;
     scale = StandardScale;
     windows = AlloyPanes;

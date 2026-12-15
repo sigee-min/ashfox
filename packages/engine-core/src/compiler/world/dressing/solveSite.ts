@@ -1,3 +1,7 @@
+import type { WorldCompiledPoi } from '../contract';
+import type { PlacementResolver } from '../placement';
+import { reservePoi } from '../placementFacts';
+import type { FixtureCatalog } from '../village/propCatalog';
 import type { Xz } from '../village/contract';
 import type { PropPose } from '../village/propSite';
 import type { Request } from './kits';
@@ -30,4 +34,24 @@ export const solveSite = (item: Request, used: Xz[] = []) => {
     }
     return placed;
   };
+};
+
+/** A measured site has one fixed pose. Preserve the resolver's conflict for the placement report. */
+export const reserveMeasuredSite = (
+  item: Request,
+  used: Xz[],
+  prop: WorldCompiledPoi,
+  resolver: PlacementResolver,
+  fixtures: FixtureCatalog,
+) => {
+  const [x, , z] = prop.position;
+  const solve = solveSite(item, used);
+  let reason: string | null = 'site spacing';
+  solve([{ at: [x, z], facingDeg: prop.facingDeg }], (cells) => {
+    const pose = cells[Symbol.iterator]().next().value;
+    if (!pose) return null;
+    reason = reservePoi(resolver, fixtures, prop);
+    return reason ? null : pose;
+  });
+  return reason;
 };

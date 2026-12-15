@@ -71,8 +71,9 @@ const indexBlockPlacement = (
   asset: string,
   pos: readonly [number, number, number],
   rotationY: number,
+  treeDesign?: string,
 ): void => {
-  const entry = planBlockStamp(b.product, asset, pos, rotationY, b.product.heightfield);
+  const entry = planBlockStamp(b.product, asset, pos, rotationY, b.product.heightfield, treeDesign);
   if (!entry) return;
   const m = b.margin;
   insertAcrossChunks(
@@ -111,7 +112,7 @@ const buildWorldScatterIndex = (product: WorldProduct): WorldScatterChunkIndex =
     indexBlockPlacement(b, s.asset, s.position, s.rotationY);
   }
   for (const p of product.pois) {
-    indexBlockPlacement(b, p.asset, p.position, (p.facingDeg * Math.PI) / 180);
+    indexBlockPlacement(b, p.asset, p.position, (p.facingDeg * Math.PI) / 180, p.treeDesign);
   }
   for (const st of product.settlements) {
     for (const vp of st.village?.props ?? []) {

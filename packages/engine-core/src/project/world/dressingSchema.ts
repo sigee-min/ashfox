@@ -206,7 +206,7 @@ export const dressingSchemas = {
     doc: 'Fixture request',
     example: sample('dressing_item', item),
     fields: {
-      role: optional({ kind: 'tag' }, 'Role of a planted natural asset.'),
+      role: optional({ kind: 'tag' }, 'Planting role or measured furniture slot.'),
       asset: optional({ kind: 'asset' }, 'Fixture reference.'),
       query,
       at: field(anchors, 'Placement anchor.'),

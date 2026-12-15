@@ -1,6 +1,6 @@
 import type { WorldStreetwallSpec } from '../../../project/world/boulevard/contract';
 import type { WorldPlacementFacing } from '../contract';
-import type { BoulevardSection, BoulevardSide } from './boulevard/contract';
+import type { BoulevardLayout, BoulevardSide } from './boulevard/contract';
 
 /** Resolved module widths the planner packs: podium widths along the frontage, shaft width, depth. */
 export interface StreetwallModules {
@@ -46,7 +46,7 @@ const mix = (seed: number, a: number, b: number): number => {
 };
 
 /** Clipped, sorted, merged crossing zebra exclusion intervals within `[0, section.length]`. */
-const crossingExclusions = (section: BoulevardSection): readonly Span[] => {
+const crossingExclusions = (section: BoulevardLayout): readonly Span[] => {
   const length = Math.max(0, section.length);
   const clipped: [number, number][] = [];
   for (const c of section.crossings) {
@@ -154,7 +154,7 @@ interface SideFrame {
   readonly seed: number;
 }
 
-const sideFrame = (section: BoulevardSection, i: 0 | 1, seed: number): SideFrame => {
+const sideFrame = (section: BoulevardLayout, i: 0 | 1, seed: number): SideFrame => {
   const [p0] = section.frontage.polylines[i];
   const lat =
     (p0[0] - section.from[0]) * section.right[0] + (p0[1] - section.from[1]) * section.right[1];
@@ -168,7 +168,7 @@ const sideFrame = (section: BoulevardSection, i: 0 | 1, seed: number): SideFrame
 };
 
 const buildLot = (
-  section: BoulevardSection,
+  section: BoulevardLayout,
   frame: SideFrame,
   modules: StreetwallModules,
   at: {
@@ -202,7 +202,7 @@ const buildLot = (
 };
 
 const planSide = (
-  section: BoulevardSection,
+  section: BoulevardLayout,
   spec: WorldStreetwallSpec,
   modules: StreetwallModules,
   frame: SideFrame,
@@ -251,7 +251,7 @@ const continuityOf = (
  * podium lots for maximum continuity, cadences floors with no equal neighbours and cycles shafts.
  */
 export const planStreetwall = (
-  section: BoulevardSection,
+  section: BoulevardLayout,
   spec: WorldStreetwallSpec,
   modules: StreetwallModules,
   seed: number,

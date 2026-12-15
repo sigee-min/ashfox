@@ -2,7 +2,7 @@ import { clamp01 } from '@ashfox/internal-contracts';
 import type { WorldCompiledLane } from '../contract';
 import { gridWorldCoord } from '../noise';
 import { sampleBoulevardGradeY } from './boulevard/frame';
-import type { BoulevardSection } from './boulevard/plan';
+import type { BoulevardLayout } from './boulevard/plan';
 import { gridCellIndex, isWetCell, type BuildingMask, type VillageTerrainEnv } from './contract';
 import { ASPHALT_SURFACE } from './paving';
 import { URBAN_ROAD_SURFACE_CODES } from '../roadSurface';
@@ -13,7 +13,7 @@ const END_CAP_BLEND_M = 2;
 
 /** The locked height inside the carriageway or sidewalk band, or null outside both. */
 const lockedBoulevardY = (
-  section: BoulevardSection,
+  section: BoulevardLayout,
   absLat: number,
   roadY: number,
 ): number | null => {
@@ -25,7 +25,7 @@ const lockedBoulevardY = (
 
 /** Blends terrain outside the locked cross-section toward the boulevard grade. */
 const blendBoulevardShoulder = (
-  section: BoulevardSection,
+  section: BoulevardLayout,
   env: VillageTerrainEnv,
   idx: number,
   station: number,
@@ -43,7 +43,7 @@ const blendBoulevardShoulder = (
 
 /** Grades one cell; returns whether its station lies within the section length. */
 const gradeBoulevardCell = (
-  section: BoulevardSection,
+  section: BoulevardLayout,
   env: VillageTerrainEnv,
   locks: number[],
   idx: number,
@@ -63,7 +63,7 @@ const gradeBoulevardCell = (
   return inLength;
 };
 
-const medianSurfaceOf = (section: BoulevardSection, absLat: number): number => {
+const medianSurfaceOf = (section: BoulevardLayout, absLat: number): number => {
   const halfWidth = section.median.halfWidth;
   const isEdge = halfWidth - absLat <= Math.min(0.65, halfWidth * 0.4);
   return isEdge || section.median.kind === 'guardrail'
@@ -73,7 +73,7 @@ const medianSurfaceOf = (section: BoulevardSection, absLat: number): number => {
 
 /** Stamps the median or carriageway surface for a cell within the section length. */
 const stampBoulevardCellSurface = (
-  section: BoulevardSection,
+  section: BoulevardLayout,
   env: VillageTerrainEnv,
   idx: number,
   absLat: number,
@@ -88,7 +88,7 @@ const stampBoulevardCellSurface = (
 };
 
 const stampBoulevardCorridor = (
-  sec: BoulevardSection,
+  sec: BoulevardLayout,
   env: VillageTerrainEnv,
   isProtected: (idx: number) => boolean,
 ): number[] => {
@@ -122,7 +122,7 @@ const stampBoulevardCorridor = (
 };
 
 const stampBoulevardLine = (
-  section: BoulevardSection,
+  section: BoulevardLayout,
   env: VillageTerrainEnv,
   isProtected: (idx: number) => boolean,
   lateral: number,
@@ -143,7 +143,7 @@ const stampBoulevardLine = (
 };
 
 const stampBoulevardBand = (
-  sec: BoulevardSection,
+  sec: BoulevardLayout,
   env: VillageTerrainEnv,
   isProtected: (idx: number) => boolean,
   range: readonly [number, number, number, number],
@@ -166,7 +166,7 @@ const stampBoulevardBand = (
 };
 
 const stampBoulevardCrossings = (
-  sec: BoulevardSection,
+  sec: BoulevardLayout,
   env: VillageTerrainEnv,
   isProtected: (idx: number) => boolean,
 ): void => {
@@ -200,9 +200,9 @@ const stampBoulevardCrossings = (
   }
 };
 
-/** Grades and stamps a `BoulevardSection` (carriageways, median, curbs, sidewalks, markings, crossings). */
+/** Grades and stamps a `BoulevardLayout` (carriageways, median, curbs, sidewalks, markings, crossings). */
 export const stampBoulevardPaving = (
-  section: BoulevardSection,
+  section: BoulevardLayout,
   env: VillageTerrainEnv,
   buildingsMask: BuildingMask,
 ): void => {

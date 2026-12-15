@@ -5,7 +5,7 @@ import * as site from '../village/propSite';
 import type { DressingCtx, PropPose } from '../village/propSite';
 import { siteProfile } from '../village/roles';
 import { WORLD_SETTLEMENT_TIERS } from '../../../project/world/contract';
-import { zoneRules, type Kit, type Request } from './kits';
+import { zoneRules, type DressingKits, type Kit, type Request } from './kits';
 type Site = Pick<DressingCtx, 'env' | 'village'>;
 const allocate = (items: readonly Request[], budget: number, site: Xz) => {
   if (!Number.isFinite(budget) && items.every((item) => !item.count)) return [...items];
@@ -20,6 +20,24 @@ const allocate = (items: readonly Request[], budget: number, site: Xz) => {
     return capped || item.count ? [{ ...item, count: [count, count] as const }] : [item];
   });
 };
+export const siteItems = (
+  kits: DressingKits | undefined,
+  ids: readonly string[],
+  zone: Kit['zone'],
+  tags: readonly string[],
+  site: Xz,
+  { tier, measured }: { tier?: number; measured?: boolean },
+) =>
+  zoneRules(kits, ids, zone).flatMap((rule) => {
+    if (rule.crop && !tags.includes(rule.crop)) return [];
+    if (rule.tier && (tier === undefined || tier < rule.tier[0] || tier > rule.tier[1])) return [];
+    if (!rule.match(tags)) return [];
+    // Measured slots each own their budget. Unmeasured sites share it across requests.
+    return measured
+      ? rule.items.flatMap((item) => allocate([item], rule.budget, site))
+      : allocate(rule.items, rule.budget, site);
+  });
+
 export const zoneItems = (
   ctx: Site,
   zone: Kit['zone'],
@@ -28,12 +46,7 @@ export const zoneItems = (
 ) => {
   const tier = WORLD_SETTLEMENT_TIERS.indexOf(ctx.village.tier) + 1;
   const siteTags = [...tags, ctx.village.palette, ctx.village.theme.tag];
-  return zoneRules(ctx.env.kits, ctx.village.theme.dressing, zone).flatMap((rule) => {
-    if (rule.crop && !siteTags.some((tag) => tag === rule.crop)) return [];
-    if (rule.tier && (tier < rule.tier[0] || tier > rule.tier[1])) return [];
-    if (!rule.match(siteTags)) return [];
-    return allocate(rule.items, rule.budget, site);
-  });
+  return siteItems(ctx.env.kits, ctx.village.theme.dressing, zone, siteTags, site, { tier });
 };
 
 export const yardTags = ({ building }: PlannedPlacementEntry['placement']) => {
