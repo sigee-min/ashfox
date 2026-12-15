@@ -24,6 +24,13 @@ import {
 import { verifyTexturePatches, type TexturePatch } from './support/texturegrade';
 import { testCameraResolver } from '../../../../packages/engine-core/tests/support/camera';
 import { worldIntent } from '../../src/observe/worldView';
+import {
+  captureAxes,
+  testDayAxis,
+  testNightAxis,
+  testSidewalk,
+  testVillagePlaza,
+} from './support/captureCbd';
 import { captureWorldFrames } from './support/worldcapture';
 import { measureFrame, verifyLitStreet } from './support/nightgrade';
 import {
@@ -425,7 +432,14 @@ const GROUP_TESTS: Readonly<Record<string, () => Promise<void>>> = {
   'world-life-shadow': testDistrictLifeShadow,
   'world-npc-closeup': testDistrictNpc,
   metro: testTransitCliCaptures,
-  'metro-night': testMetroNightCaptures,
+  'metro-night': async () => {
+    await testMetroNightCaptures();
+    const axes = await captureAxes();
+    await testDayAxis(axes);
+    testNightAxis(axes);
+    await testSidewalk();
+    await testVillagePlaza();
+  },
   'metro-npc-closeup': testMetroNpc,
 };
 
