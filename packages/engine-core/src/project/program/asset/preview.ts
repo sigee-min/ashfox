@@ -1,4 +1,8 @@
-import type { DeclarationExpression, readDeclaration } from '@ashfox/internal-contracts';
+import {
+  exactDecimalParts,
+  type DeclarationExpression,
+  type readDeclaration,
+} from '@ashfox/internal-contracts';
 import {
   modelPreviewSchema,
   ModelPreview,
@@ -7,19 +11,18 @@ import {
 import { isDeclSymbol, expectTok, failDecl } from '../../directory/declTokens';
 import { assertNewCameraBlock, parseCameraTokens } from '../../directory/cameraDecl';
 import type { ProgramToken } from '../syntax/lex';
-import { exactDecimal } from '../syntax/expression';
 import type { SourceSpan } from '../../source/contract';
 
 // Every binary64 midpoint is a multiple of 2^-1075. Beyond that decimal
 // place only a nonzero tail matters for rounding, integrality and preview limits.
 const midpointPlaces = 1075;
 const boundedDecimal = (text: string) => {
-  if (!Number.isFinite(Number(text))) return null;
+  if (/[eE]/u.test(text) || !Number.isFinite(Number(text))) return null;
   const compact = text.replace(/^0+(?=\d)/u, '');
   const dot = compact.indexOf('.');
   const end = dot + 1 + midpointPlaces;
-  if (dot < 0 || compact.length <= end) return exactDecimal(compact);
-  return exactDecimal(compact.slice(0, end) + (/[1-9]/u.test(compact.slice(end)) ? '1' : ''));
+  if (dot < 0 || compact.length <= end) return exactDecimalParts(compact);
+  return exactDecimalParts(compact.slice(0, end) + (/[1-9]/u.test(compact.slice(end)) ? '1' : ''));
 };
 
 const isPreviewEnum = (key: string): boolean => {

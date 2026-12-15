@@ -12,41 +12,51 @@ export class BlockAbort extends Error {}
 
 const SNAKE_CASE_RE = /^[a-z][a-z0-9_]*$/;
 
-export interface BlockParserState {
-  readonly imports: ReadonlySet<string>;
+interface TokenState {
   readonly tokens: readonly ProgramToken[];
   readonly path: string;
   readonly diagnostics: AshfoxParseDiagnostic[];
   index: number;
   depth: number;
+}
+
+export interface BlockParserState extends TokenState {
+  readonly asset?: false;
+  readonly imports: ReadonlySet<string>;
   statements: number;
 }
+
+export interface AssetExpressionState extends TokenState {
+  readonly asset: true;
+}
+
+export type ExpressionState = BlockParserState | AssetExpressionState;
 
 export const joinSpan = (left: SourceSpan, right: SourceSpan): SourceSpan =>
   Object.freeze({ start: left.start, end: right.end });
 
-export const currentTok = (s: BlockParserState): ProgramToken =>
+export const currentTok = (s: ExpressionState): ProgramToken =>
   s.tokens[s.index] ?? s.tokens[s.tokens.length - 1]!;
 
-export const peekTok = (s: BlockParserState, offset = 1): ProgramToken =>
+export const peekTok = (s: ExpressionState, offset = 1): ProgramToken =>
   s.tokens[Math.min(s.index + offset, s.tokens.length - 1)]!;
 
-export const atEnd = (s: BlockParserState): boolean => currentTok(s).kind === 'eof';
+export const atEnd = (s: ExpressionState): boolean => currentTok(s).kind === 'eof';
 
-export const checkSym = (s: BlockParserState, value: string): boolean =>
+export const checkSym = (s: ExpressionState, value: string): boolean =>
   !atEnd(s) && currentTok(s).kind === 'symbol' && currentTok(s).value === value;
 
-export const checkWord = (s: BlockParserState, value: string): boolean =>
+export const checkWord = (s: ExpressionState, value: string): boolean =>
   !atEnd(s) && currentTok(s).kind === 'identifier' && currentTok(s).value === value;
 
-export const takeTok = (s: BlockParserState): ProgramToken => {
+export const takeTok = (s: ExpressionState): ProgramToken => {
   const tok = currentTok(s);
   if (!atEnd(s)) s.index += 1;
   return tok;
 };
 
 export const failAt = (
-  s: BlockParserState,
+  s: ExpressionState,
   code: string,
   message: string,
   tok = currentTok(s),
@@ -63,15 +73,15 @@ export const failAt = (
   );
 };
 
-export const matchSym = (s: BlockParserState, value: string): boolean => {
+export const matchSym = (s: ExpressionState, value: string): boolean => {
   if (!checkSym(s, value)) return false;
   takeTok(s);
   return true;
 };
 
-export const expectSym = (s: BlockParserState, value: string, message: string): ProgramToken => {
+export const expectSym = (s: ExpressionState, value: string, message: string): ProgramToken => {
   if (checkSym(s, value)) return takeTok(s);
-  failAt(s, 'program.expected-token', message);
+  failAt(s, s.asset ? 'asset.expected-token' : 'program.expected-token', message);
   return currentTok(s);
 };
 
@@ -81,15 +91,17 @@ export const expectWord = (s: BlockParserState, value: string, message: string):
   return currentTok(s);
 };
 
-export const enterDepth = (s: BlockParserState, tok = currentTok(s)): void => {
+export const enterDepth = (s: ExpressionState, tok = currentTok(s)): void => {
   s.depth += 1;
   if (s.depth > PROGRAM_PARSE_NESTING_LIMIT) {
-    failAt(s, 'program.nesting-limit', 'Source nesting exceeds the parser limit.', tok);
+    if (s.asset)
+      failAt(s, 'asset.nesting-limit', 'Asset source nesting exceeds the parser limit.', tok);
+    else failAt(s, 'program.nesting-limit', 'Source nesting exceeds the parser limit.', tok);
     throw new BlockAbort();
   }
 };
 
-export const leaveDepth = (s: BlockParserState): void => {
+export const leaveDepth = (s: ExpressionState): void => {
   s.depth -= 1;
 };
 
