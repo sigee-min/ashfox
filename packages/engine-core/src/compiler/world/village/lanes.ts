@@ -1,4 +1,5 @@
 import { fieldMask } from '../contract';
+import { failWorldLayout } from '../../../project/world/parseSpec';
 import type { WorldCompiledLane, WorldVillageExclusionMask } from '../contract';
 import { indexStreetPoints, buildDoorWaypoints, doorObstructions } from './doorConnections';
 import { sampleGridBilinear } from '../noise';
@@ -30,6 +31,39 @@ import {
 } from './paving';
 import { detourDoorPath } from './streetDetour';
 import { rasterizePavingSegment } from './urbanCurb';
+
+/** One step on the metre raster used to sample and grade village lanes. */
+const LANE_MIN_VERTEX_SPACING = 1;
+
+const lanePoints = (
+  points: readonly Xz[],
+  id: string,
+  village: PlannedVillage,
+  file: string,
+): readonly Xz[] => {
+  // Keep both endpoints, including a short final leg. Only copy if a sample drops.
+  let kept: Xz[] | undefined;
+  let prev = points[0]!;
+  for (let i = 1; i < points.length - 1; i++) {
+    const point = points[i]!;
+    if (Math.hypot(point[0] - prev[0], point[1] - prev[1]) < LANE_MIN_VERTEX_SPACING) {
+      kept ??= points.slice(0, i);
+    } else {
+      kept?.push(point);
+      prev = point;
+    }
+  }
+  kept?.push(points[points.length - 1]!);
+  const result = kept ?? points;
+  if (!result.some(([x, z]) => x !== result[0]![0] || z !== result[0]![1]))
+    return failWorldLayout(
+      file,
+      village.span,
+      'at least two distinct vertices for lane ' + id,
+      'degenerate polyline',
+    );
+  return result;
+};
 
 type StripPoint = Xz | WorldCompiledLane['points'][number];
 const zOf = (p: StripPoint) => (p.length === 2 ? p[1] : p[2]);
@@ -212,7 +246,10 @@ const sampleDoorLaneMidPoints = (waypoints: readonly Xz[]): readonly Xz[] => {
   const midPts: Xz[] = [];
   for (let w = 1; w < waypoints.length; w += 1) {
     const [wa, wb] = [waypoints[w - 1]!, waypoints[w]!];
-    const steps = Math.max(1, Math.ceil(Math.hypot(wb[0] - wa[0], wb[1] - wa[1])));
+    const steps = Math.max(
+      1,
+      Math.ceil(Math.hypot(wb[0] - wa[0], wb[1] - wa[1]) / LANE_MIN_VERTEX_SPACING),
+    );
     for (let i = w === 1 ? 0 : 1; i <= steps; i += 1) {
       const t = i / steps;
       midPts.push([
@@ -253,6 +290,7 @@ const buildDoorConnectorLane = (
   byAlias: ReadonlyMap<string, Entry>,
   env: VillageTerrainEnv,
   buildingsMask: BuildingMask,
+  file: string,
 ): WorldCompiledLane | null => {
   const { target } = nearest(entry, blocked);
   const path = { targetAlias: entry.placement.alias, rank: 'alley', width: 2.4 } as const;
@@ -263,6 +301,8 @@ const buildDoorConnectorLane = (
     if (midPts) break;
   }
   if (!midPts) return null;
+  const id = `lane:${village.name}:${entry.placement.alias}`;
+  midPts = lanePoints(midPts, id, village, file);
   const threshold = gridCellIndex(env, ...entry.doorThreshold);
   const doorIdx = buildingsMask[threshold]
     ? gridCellIndex(env, ...midPts[midPts.length - 1]!)
@@ -278,7 +318,7 @@ const buildDoorConnectorLane = (
   );
   prepareLaneGrade(pts, env, buildingsMask)();
   const compiled: WorldCompiledLane = {
-    id: `lane:${village.name}:${entry.placement.alias}`,
+    id,
     ...path,
     points: pts,
   };
@@ -396,16 +436,19 @@ export const reassertVillagePlazaSurface = (
 export const compileVillageLanes = (
   village: PlannedVillage,
   env: VillageTerrainEnv,
+  file: string,
 ): {
   readonly lanes: readonly WorldCompiledLane[];
   readonly masks: readonly WorldVillageExclusionMask[];
 } => {
+  const edges = village.streetGraph.edges.map((edge) => {
+    const points = lanePoints(edge.points, edge.id, village, file);
+    return points === edge.points ? edge : { ...edge, points };
+  });
   const buildingsMask = buildVillageFootprintMask(village, env);
   bakePlazaSurface(village, env, buildingsMask);
-  const lanes: WorldCompiledLane[] = village.streetGraph.edges.map((edge) =>
-    buildStreetLane(edge, village, env, buildingsMask),
-  );
-  const nearest = indexStreetPoints(village);
+  const lanes = edges.map((edge) => buildStreetLane(edge, village, env, buildingsMask));
+  const nearest = indexStreetPoints({ ...village, streetGraph: { ...village.streetGraph, edges } });
   const blocked = doorObstructions(village.entries);
   const byAlias = firstEntries(village.entries);
   for (const entry of village.entries) {
@@ -417,6 +460,7 @@ export const compileVillageLanes = (
       byAlias,
       env,
       buildingsMask,
+      file,
     );
     if (connector) lanes.push(connector);
   }
