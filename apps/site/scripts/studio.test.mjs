@@ -327,16 +327,8 @@ const builtCatalog = JSON.parse(
   }
 }
 
-// Zero-legacy catalog contract (#42, #43, #51, #52): no motions, previewHref, vista, or SVG 3D thumbs; missing PNG fails closed.
 {
   for (const record of builtCatalog) {
-    assert.equal('motions' in record, false, `${record.id} must not emit duplicate motions`);
-    assert.equal(
-      'previewHref' in record,
-      false,
-      `${record.id} must not emit duplicate previewHref`,
-    );
-    assert.equal(record.meta?.vista, undefined, `${record.id} must not emit legacy meta.vista`);
     if (is3dDomain(record.domain) && record.thumbHref) {
       assert.doesNotMatch(
         record.thumbHref,

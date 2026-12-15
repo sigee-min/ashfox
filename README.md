@@ -30,7 +30,7 @@ Install the standalone CLI (Node.js 24+, no account or API key required), explor
 npm install --save-dev https://github.com/sigee-min/ashfox/releases/download/v2.0.1/ashfox-cli.tgz
 npx --no-install ashfox init assets
 
-# 2. Search and inspect the 211 embedded std/ modules
+# 2. Search and inspect the embedded std/ modules
 npx --no-install ashfox library std search biped
 npx --no-install ashfox library std list model/
 
@@ -49,7 +49,7 @@ See the [CLI Reference](https://ashfox.io/docs/guides/cli/), [Runtime SDKs guide
 | **Geometry & Rig Integrity** | Enforced `0.15u` OBB connectivity gate and canonical hand-grip alignment | Unchecked floating parts, fused joints, and misaligned weapon grips |
 | **Expressions & Cutouts** | Binary cutout face masks and enforced expression overhang gate (`<= 0.5u`) | Clipping face planes, smeared UVs, and unverified blend shapes |
 | **Audio Synthesis** | True-stereo DSP validated by psychoacoustic FFT spectral & stereo gates | Disconnected external audio tools with no frame-synced cues |
-| **Standard Library** | 100%-verified 211-module `std/` library (`param`, `for`, `variant`) + LOD0–2 | One-off meshes without reusable contracts or runtime budgets |
+| **Standard Library** | Reusable `std/` library (`param`, `for`, `variant`) + LOD0–2 | One-off meshes without reusable contracts or runtime budgets |
 
 ## Showcase & Reproducible Sources
 

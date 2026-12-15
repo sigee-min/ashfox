@@ -25,7 +25,7 @@ The published `docs/skills/ashfox/` skill is an asset workflow guide, not a repo
 
 | Area                   | Responsibility                                                                                       |
 | ---------------------- | ---------------------------------------------------------------------------------------------------- |
-| `apps/cli`             | Native asset commands (`init`, `doctor`, `check`, `render`, `build`, `export`) and integration tests |
+| `apps/cli`             | CLI commands (`init`, `doctor`, `check`, `render`, `build`, `dev`, `library`, `docs`) and integration tests |
 | `apps/site`            | Landing, localized user guides and read-only example previews                                        |
 | `packages/engine-core` | Host-independent source contracts, compiler and exports                                              |
 | `packages/asset-build` | Bundle assembly, delivery and Node I/O adapters                                                      |
@@ -109,7 +109,7 @@ the next file. Register root completion promises during module loading and make
 them own nested asynchronous work; later dynamic registrations are not supported.
 
 Real rendering needs Chrome or Chromium; select it with `ASHFOX_CHROME_PATH`.
-OGG audio encoding and showcase movies use built-in WebAssembly encoders and require no external FFmpeg.
+OGG Vorbis audio encoding uses a built-in WebAssembly encoder and requires no external FFmpeg.
 Compilation and regular CLI checks do not require a browser UI session.
 
 ## Showcase and site builds

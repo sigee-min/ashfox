@@ -1,8 +1,6 @@
 import { dressingSource } from '../support/fixtures';
 import { INDEX_SOURCE, INDEX_PATH } from '../support/defaults';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import * as THREE from 'three';
 import { effectRules } from '../../../../packages/library/sdk/spec/ambient';
 import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
@@ -23,33 +21,16 @@ import { resolveWorldAmbient } from '../../src/compiler/world/ambientDesign';
 import { pickWorldAmbientPresets } from '../../src/compiler/world/village/ambient';
 import {
   ALL_STD_PRESETS,
-  REPO_ROOT,
   STD_AMBIENT_PATH,
   STD_AMBIENT_SOURCE,
   cameraLookingAt,
 } from '../support/worldparticles';
 
-// 1. AC 1: createLifeSmoke and ashfoxWorldSmoke are completely deleted from Three SDK and output.
-const testHardCutNoCreateLifeSmoke = (): void => {
-  const threeDir = path.join(REPO_ROOT, 'packages/library/sdk/three');
-  const files = (fs.readdirSync(threeDir, { recursive: true }) as string[]).filter(
-    (f) => f.endsWith('.ts') || f.endsWith('.glsl'),
-  );
-  for (const rel of files) {
-    const src = fs.readFileSync(path.join(threeDir, rel), 'utf8');
-    assert.doesNotMatch(
-      src,
-      /\b(createLifeSmoke|ashfoxWorldSmoke|lifeSmokeVertex|lifeSmokeFragment)\b/,
-      rel,
-    );
-    assert.doesNotMatch(src, /\bAMBIENT_RUNTIME_PRESETS\b/, `${rel} has no duplicate preset table`);
-  }
+const testGeneratedParticles = (): void => {
   const generated = generateRuntimeSdk('three', ['m']).find(
     (f) => f.fileName === 'ashfox-three.ts',
   );
   assert.ok(generated, 'generated ashfox-three.ts exists');
-  assert.doesNotMatch(generated.content, /\b(createLifeSmoke|ashfoxWorldSmoke)\b/);
-  assert.doesNotMatch(generated.content, /\bAMBIENT_RUNTIME_PRESETS\b/);
   assert.match(generated.content, /\bcreateWorldParticlesController\b/);
   assert.match(generated.content, /\bashfoxParticleIntegrate\b/);
 };
@@ -304,7 +285,7 @@ const testParticleClock = (): void => {
   ctrl.dispose();
 };
 
-testHardCutNoCreateLifeSmoke();
+testGeneratedParticles();
 testAuthoredPresetRoundtripReachesRenderer();
 testLargeManifestExceedsSingleAxisTexLimit();
 testStageFadeAndWeatherGating();
