@@ -5,6 +5,7 @@
   "main": "./src/index.js",
   "types": "./src/index.d.ts",
   "exports": {
+    "./program": "./src/program/index.ts",
     ".": {
       "types": "./src/index.d.ts",
       "default": "./src/index.js"

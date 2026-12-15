@@ -1,28 +1,28 @@
 ashfox 1
 module weapon {
-  export material steel {
+  export resource steel : material {
     ramp { mode = auto; base = #7f9bb8; preset = metal; }
   }
-  export material steel_edge {
+  export resource steel_edge : material {
     ramp { mode = auto; base = #c8dfef; preset = metal; }
   }
-  export material iron_dark {
+  export resource iron_dark : material {
     ramp { mode = auto; base = #505b66; preset = metal; }
   }
-  export material gold_hilt {
+  export resource gold_hilt : material {
     ramp { mode = auto; base = #e2a63b; preset = warm; }
   }
-  export material leather_grip {
+  export resource leather_grip : material {
     ramp { mode = auto; base = #784938; preset = wood; }
   }
-  export material ember_edge {
+  export resource ember_edge : material {
     ramp { mode = auto; base = #eb7a38; preset = emissive; }
   }
-  export material hilt_gem {
+  export resource hilt_gem : material {
     ramp { mode = auto; base = #4ed9f2; preset = gem; }
   }
 
-  export mask blade_core {
+  export resource blade_core : mask {
     width = 96px;
     height = 96px;
     blade sword {
@@ -35,7 +35,7 @@ module weapon {
     }
   }
 
-  export mask blade_glint {
+  export resource blade_glint : mask {
     width = 32px;
     height = 32px;
     star glint { cx = 16px; cy = 16px; outer_r = 14px; inner_r = 3px; points = 4; }

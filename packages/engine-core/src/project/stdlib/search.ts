@@ -15,10 +15,10 @@ import {
 
 const KIND_FILTER_ALIASES: ReadonlyMap<string, readonly string[]> = new Map(
   Object.entries({
-    rig: ['rig contract', 'skeleton'],
+    rig: ['rig_contract', 'skeleton'],
     hook: ['schema'],
-    surface: ['surface', 'surface contract'],
-    socket: ['socket contract'],
+    surface: ['surface', 'surface_contract'],
+    socket: ['socket_contract'],
     sfx: ['voice', 'seq'],
     audio: ['voice', 'seq'],
     sound: ['voice', 'seq'],

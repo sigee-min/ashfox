@@ -5,7 +5,7 @@ model bottle_shelf {
 
   traits { tags = [rack, bottle_shelf]; access = [north]; activities = [store]; contact = wood; }
   anchor use_point : std.station { at = (0u, 5u, 0u); facing = north; station_kind = "store"; }
-  export skeleton BottleShelfFrame implements frame.FurnitureRig {
+  export skeleton BottleShelfFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component BottleShelf {
@@ -32,5 +32,5 @@ model bottle_shelf {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = BottleShelfFrame;
-  use BottleShelf as body { rigging = frame.FurnitureRig; skin = finishes.BottleShelfFinish; }
+  use body : BottleShelf { rigging = frame.FurnitureRig; skin = finishes.BottleShelfFinish; }
 }

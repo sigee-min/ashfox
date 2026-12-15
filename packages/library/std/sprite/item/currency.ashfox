@@ -1,47 +1,47 @@
 ashfox 1
 module currency {
   import "std/sprite/ui/badges" as badges;
-  export material gold_coin {
+  export resource gold_coin : material {
     ramp { mode = auto; base = #eab63e; preset = warm; }
   }
-  export material silver_coin {
+  export resource silver_coin : material {
     ramp { mode = auto; base = #c2cedb; preset = metal; }
   }
-  export material copper_coin {
+  export resource copper_coin : material {
     ramp { mode = auto; base = #c97244; preset = warm; }
   }
-  export material prism_shard {
+  export resource prism_shard : material {
     ramp { mode = auto; base = #4dd8e6; preset = gem; }
   }
-  export material vault_ruby {
+  export resource vault_ruby : material {
     ramp { mode = auto; base = #d9435f; preset = gem; }
   }
-  export material sun_crest {
+  export resource sun_crest : material {
     ramp { mode = auto; base = #f7d660; preset = emissive; }
   }
-  export material token_rim {
+  export resource token_rim : material {
     ramp { mode = auto; base = #8a642c; preset = warm; }
   }
 
-  export mask coin_disc {
+  export resource coin_disc : mask {
     width = 96px;
     height = 96px;
     circle disc { cx = 48px; cy = 48px; radius = 44px; }
   }
 
-  export mask gem_lozenge {
+  export resource gem_lozenge : mask {
     width = 48px;
     height = 48px;
     badge lozenge { variant = badges.lozenge.variant; cx = badges.lozenge.cx; cy = badges.lozenge.cy; rx = badges.lozenge.rx; ry = badges.lozenge.ry; }
   }
 
-  export mask star_token {
+  export resource star_token : mask {
     width = 64px;
     height = 64px;
     star emblem { cx = 32px; cy = 32px; outer_r = 28px; inner_r = 12px; points = 8; roundness = 1px; }
   }
 
-  export mask coin_ring {
+  export resource coin_ring : mask {
     width = 96px;
     height = 96px;
     ring rim { cx = 48px; cy = 48px; radius = 40px; thickness = 8px; }

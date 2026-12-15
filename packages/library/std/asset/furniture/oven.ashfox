@@ -6,7 +6,7 @@ model oven {
   traits { tags = [oven, kitchen]; access = [north]; activities = [bake]; contact = stone; }
   anchor use_point : std.station { at = (0u, 7u, 0u); facing = north; station_kind = "bake"; }
   anchor glow : std.toggle_light { at = (0u, 7u, 0u); emission = hearth; intensity = 68; radius = 15; default_on = true; }
-  export skeleton OvenFrame implements frame.FurnitureRig {
+  export skeleton OvenFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component Oven {
@@ -29,5 +29,5 @@ model oven {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = OvenFrame;
-  use Oven as body { rigging = frame.FurnitureRig; skin = finishes.BasaltStoveFinish; glow = frame.Lamplight; }
+  use body : Oven { rigging = frame.FurnitureRig; skin = finishes.BasaltStoveFinish; glow = frame.Lamplight; }
 }

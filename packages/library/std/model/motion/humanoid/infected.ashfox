@@ -1,7 +1,7 @@
 ashfox 1
 module infected{
 import "std/model/rig/biped" as biped;
-export motion sprint_frenzy for biped.BipedRig{
+export motion sprint_frenzy : biped.BipedRig{
 duration=0.56s;fps=30;loop=loop;
 track pelvis.position{
 key 0s=(0,-1.0u,0)catmullrom;

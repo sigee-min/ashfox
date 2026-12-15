@@ -204,7 +204,7 @@ const panel = accepted(broad);
 accepted(
   broad
     .replace(/cube skull .*}/, '')
-    .replace(/chart bead box .*/g, '')
+    .replace(/chart bead .*/g, '')
     .replace('(-3u,3u,-3u); size = (6u,6u,1u)', '(-6u,0u,-3u); size = (12u,12u,6u)')
     .replace('at = (2px,4px)', 'at = (8px,10px)'),
 );

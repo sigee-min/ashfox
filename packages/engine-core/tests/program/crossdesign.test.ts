@@ -91,7 +91,7 @@ module mid_mod {
 const spriteSrc = `ashfox 1
 sprite cross_sp {
   import "../module/mid.ashfox" as theme;
-  export material frame { ramp { mode = auto; base = #7a8fa8; preset = metal; } }
+  export resource frame : material { ramp { mode = auto; base = #7a8fa8; preset = metal; } }
   profile = ui_9slice; canvas = (128px, 128px);
   slice = theme.Derived.rect_local;
   rect dot { x = 16px; y = 16px; width = 96px; height = 96px; radius = 6px; material = frame; shade { form = bevel; model = ui_9slice; light = top_left; contrast = 2; axis = [(16px, 16px), (112px, 112px)]; } }
@@ -100,7 +100,7 @@ sprite cross_sp {
 const spriteCrossTupleSrc = `ashfox 1
 sprite cross_sp_tuple {
   import "../module/mid.ashfox" as theme;
-  export material frame { ramp { mode = auto; base = #8fa8c2; preset = metal; } }
+  export resource frame : material { ramp { mode = auto; base = #8fa8c2; preset = metal; } }
   profile = ui_9slice; canvas = (128px, 128px);
   slice = theme.Derived.rect_cross;
   rect dot2 { x = 16px; y = 16px; width = 96px; height = 96px; radius = 6px; material = frame; shade { form = bevel; model = ui_9slice; light = top_left; contrast = 2; axis = [(16px, 16px), (112px, 112px)]; } }

@@ -291,7 +291,7 @@ const lowerBareOutputStmt = (stmt: AshfoxBareStmt, file: string): RawDeclaredOut
 
 const lowerOutputsFromBlock = (block: AshfoxBlock, file: string): readonly RawDeclaredOutput[] =>
   block.statements.map((stmt) => {
-    if (stmt.kind !== 'bare' || stmt.block !== null) {
+    if (stmt.kind !== 'bare') {
       return failDecl(file, 'Expected output format statement inside outputs');
     }
     return lowerBareOutputStmt(stmt, file);
@@ -315,7 +315,7 @@ export const lowerOutputsStmt = (
     return lowerOutputsFromList(stmt.value, file);
   }
   if (stmt.kind === 'named-block' && stmt.blockKind === 'outputs') {
-    if (stmt.name !== null || stmt.typeRef || stmt.implementsRef || stmt.forRef) {
+    if (stmt.name !== null || stmt.typeRef) {
       failDecl(file, 'Unexpected outputs header clause');
     }
     return lowerOutputsFromBlock(stmt.block, file);

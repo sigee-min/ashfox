@@ -97,7 +97,7 @@ const rgbAt = (rgba: { at(i: number): number | undefined }, w: number, x: number
 {
   const source = `ashfox 1
 model main {
-  rig contract R {
+  resource R : rig_contract {
     handedness = right;
     frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     joint root {
@@ -106,12 +106,12 @@ model main {
       channels = rotation; mirror = none;
     }
   }
-  skeleton S implements R {
+  skeleton S : R {
     bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
   }
-  surface contract Skin {
-    chart hull box { coverage = opaque; }
-    chart leaf flat { coverage = binary; }
+  resource Skin : surface_contract {
+    chart hull { layout = box; coverage = opaque; }
+    chart leaf { layout = flat; coverage = binary; }
     material = cutout;
   }
   surface coat: Skin {
@@ -123,8 +123,8 @@ model main {
         bark = (#5a3a22, #8a5a36, #b57c50);
         leafc = (#205020, #388038, #58b058);
       }
-      chart hull box { fill = bark; }
-      chart leaf flat {
+      chart hull { layout = box; fill = bark; }
+      chart leaf { layout = flat;
         mask { rect full { x = 0px; y = 0px; width = 4px; height = 4px; } }
         fill = leafc;
       }
@@ -144,7 +144,7 @@ model main {
   }
   settings { density = 16; forward = north; }
   skeleton = S;
-  use Body as body { skeleton = R; skin = coat; }
+  use body : Body { skeleton = R; skin = coat; }
 }`;
   for (const explicit of [false, true]) {
     const placed = explicit
@@ -255,7 +255,7 @@ model main {
 {
   const source = `ashfox 1
 model main {
-  rig contract R {
+  resource R : rig_contract {
     handedness = right;
     frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     joint root {
@@ -264,18 +264,18 @@ model main {
       channels = rotation; mirror = none;
     }
   }
-  skeleton S implements R {
+  skeleton S : R {
     bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
   }
-  surface contract BigSkin { chart hull box { coverage = opaque; } material = opaque; }
-  surface contract SmallSkin { chart cap box { coverage = opaque; } material = opaque; }
+  resource BigSkin : surface_contract { chart hull { layout = box; coverage = opaque; } material = opaque; }
+  resource SmallSkin : surface_contract { chart cap { layout = box; coverage = opaque; } material = opaque; }
   surface big_tex: BigSkin {
     material = opaque;
     texture atlas {
       atlas = (64px, 64px);
       background = bg; background_alpha = 255;
       palette { bg = #101010; tone = (#304050, #506070, #708090); }
-      chart hull box { fill = tone; }
+      chart hull { layout = box; fill = tone; }
       grain none;
     }
   }
@@ -285,7 +285,7 @@ model main {
       atlas = (64px, 64px);
       background = bg; background_alpha = 255;
       palette { bg = #101010; tone = (#503030, #705050, #907070); }
-      chart cap box { fill = tone; }
+      chart cap { layout = box; fill = tone; }
       grain none;
     }
   }
@@ -303,7 +303,7 @@ model main {
   }
   settings { density = 16; forward = north; }
   skeleton = S;
-  use Body as body { skeleton = R; big_s = big_tex; small_s = small_tex; }
+  use body : Body { skeleton = R; big_s = big_tex; small_s = small_tex; }
 }`;
   const res = compileModel(source);
   assert.equal(res.ok, true, res.ok ? '' : JSON.stringify(res.diagnostics));

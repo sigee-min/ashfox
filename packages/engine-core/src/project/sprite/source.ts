@@ -167,7 +167,7 @@ const lowerNamedSubblock = (
   depth: number,
   forMask = false,
 ): void => {
-  if (stmt.typeRef || stmt.implementsRef || stmt.forRef) {
+  if (stmt.typeRef) {
     failSyntax(file, stmt.span, 'plain block header', stmt.blockKind);
   }
   const inner = lowerBlock(stmt.block, file, depth + 1, false);
@@ -248,8 +248,11 @@ const lowerTileStmt = (
 };
 
 const addExportedDecl = (members: ParsedMembers, decl: AshfoxNamedBlock): void => {
-  if (decl.blockKind === 'tile') {
-    if (!decl.name || decl.typeRef) {
+  if (decl.blockKind !== 'resource')
+    failSyntax(members.file, decl.span, 'resource', decl.blockKind);
+  const type = decl.typeRef ?? '';
+  if (type === 'tile') {
+    if (!decl.name) {
       failSyntax(members.file, decl.span, 'named tile declaration', decl.blockKind);
     }
     members.tiles.push(
@@ -257,16 +260,16 @@ const addExportedDecl = (members: ParsedMembers, decl: AshfoxNamedBlock): void =
     );
     return;
   }
-  if (!DECL_KINDS.has(decl.blockKind) || !decl.name || decl.typeRef) {
+  if (!DECL_KINDS.has(type) || !decl.name) {
     failSyntax(members.file, decl.span, 'mask, material, or tile declaration', decl.blockKind);
   }
-  const record = lowerBlock(decl.block, members.file, 0, decl.blockKind === 'mask');
+  const record = lowerBlock(decl.block, members.file, 0, type === 'mask');
   if (Object.hasOwn(record, 'id')) {
     failSyntax(members.file, decl.span, 'declaration-owned id', 'id');
   }
   const entry = copySourceSpans(record, { id: decl.name!, ...record });
   noteSourceSpan(entry, '', members.file, decl.span);
-  if (decl.blockKind === 'mask') members.masks.push(entry);
+  if (type === 'mask') members.masks.push(entry);
   else members.materials.push(entry);
 };
 
@@ -312,9 +315,9 @@ const handleTopNamedBlock = (members: ParsedMembers, stmt: AshfoxNamedBlock): vo
     return;
   }
   if (members.kind === 'module') {
-    failSyntax(members.file, stmt.span, 'export mask/material/tile declaration', stmt.blockKind);
+    failSyntax(members.file, stmt.span, 'export resource declaration', stmt.blockKind);
   }
-  if (DECL_KINDS.has(stmt.blockKind)) {
+  if (stmt.blockKind === 'resource') {
     addExportedDecl(members, stmt);
     return;
   }

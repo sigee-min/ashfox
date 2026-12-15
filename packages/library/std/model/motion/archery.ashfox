@@ -1,7 +1,7 @@
 ashfox 1
 module archery{
 import "std/model/weapon/bow" as bow;
-export motion bow_flex_draw for bow.BowRig{
+export motion bow_flex_draw : bow.BowRig{
 duration=0.65s;fps=30;loop=hold_on_last_frame;rest_relative=true;
 track upper_limb.rotation{key 0s=(0,0,0)smooth;key 0.3s=(11deg,0,0)smooth;key 0.65s=(22deg,0,0)ease_out;}
 track lower_limb.rotation{key 0s=(0,0,0)smooth;key 0.3s=(-11deg,0,0)smooth;key 0.65s=(-22deg,0,0)ease_out;}
@@ -12,7 +12,7 @@ track string_lower.scale{key 0s=(1,1,1)smooth;key 0.3s=(1,0.995,1)smooth;key 0.6
 track arrow.position{key 0s=(0,0,0)smooth;key 0.3s=(0,0,4u)smooth;key 0.65s=(0,0,8u)ease_out;}
 cue 0.05s sound "bow_draw" at nock_point;
 }
-export motion bow_flex_release for bow.BowRig{
+export motion bow_flex_release : bow.BowRig{
 duration=0.45s;fps=60;loop=once;rest_relative=true;
 track upper_limb.rotation{key 0s=(22deg,0,0) snap;key 0.06s=(-5deg,0,0)ease_out;key 0.14s=(4deg,0,0)smooth;key 0.26s=(-1.5deg,0,0)smooth;key 0.45s=(0,0,0)smooth;}
 track lower_limb.rotation{key 0s=(-22deg,0,0) snap;key 0.06s=(5deg,0,0)ease_out;key 0.14s=(-4deg,0,0)smooth;key 0.26s=(1.5deg,0,0)smooth;key 0.45s=(0,0,0)smooth;}

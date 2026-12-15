@@ -307,11 +307,8 @@ export const applyUnitDeclarationTokens = (
 
 const UNIT_SCOPE_DECLS = [
   'design',
-  'socket',
-  'rig',
+  'resource',
   'skeleton',
-  'mask',
-  'stamp',
   'style',
   'surface',
   'component',

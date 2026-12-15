@@ -8,7 +8,7 @@ import { creatureSource } from './authorfixture';
 const path = 'creature/main.ashfox';
 const waveSource = (call: string, target = 'torso.rotation.x') =>
   creatureSource(
-    `motion m for Rig { duration = 1s; fps = 20; loop = once; wave ${target} = ${call}; }`,
+    `motion m : Rig { duration = 1s; fps = 20; loop = once; wave ${target} = ${call}; }`,
     ['m'],
   );
 

@@ -5,7 +5,7 @@ model ringed_lantern {
 
   traits { tags = [paper_lantern, lantern, light]; access = [north]; activities = [illuminate]; contact = wood; mount = surface; }
   anchor glow : std.toggle_light { at = (0u, 5u, 0u); emission = lantern; intensity = 34; radius = 11; default_on = true; }
-  export skeleton RingedLanternFrame implements frame.FurnitureRig {
+  export skeleton RingedLanternFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component RingedLantern {
@@ -23,5 +23,5 @@ model ringed_lantern {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = RingedLanternFrame;
-  use RingedLantern as body { rigging = frame.FurnitureRig; skin = finishes.RimmedTrayFinish; glow = frame.Lamplight; }
+  use body : RingedLantern { rigging = frame.FurnitureRig; skin = finishes.RimmedTrayFinish; glow = frame.Lamplight; }
 }

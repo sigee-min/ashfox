@@ -107,16 +107,16 @@ export const emptyCharts = (model: CompiledModel, n: number) => {
 const checkCovers = () => {
   for (const mode of ['default', 'emissive']) {
     const covered = source
-      .replace(/chart bead box .*/g, '')
+      .replace(/chart bead .*/g, '')
       .replace(
         'component C {',
         `
- surface contract Shield { material = opaque; chart bead box { coverage = opaque; } }
+ resource Shield : surface_contract { material = opaque; chart bead { layout = box; coverage = opaque; } }
  surface shell: Shield {
  material = opaque;
  texture panel { density = 2; ${mode === 'emissive' ? 'render_mode = emissive;' : ''} background = bg; background_alpha = 255;
  palette { bg = #151921; dark = ramp(#233140, cool); }
- chart bead box { fill = dark; } }
+ chart bead { layout = box; fill = dark; } }
  }
  component C { requires surface shield: Shield;`,
       )

@@ -123,8 +123,8 @@ if (rotatedHir.ok) {
 }
 
 const badSurface = surface.replace(
-  'chart body box { width = 16px; height = 16px; coverage = opaque; }',
-  'chart body flat { width = 16px; height = 16px; coverage = opaque; }',
+  'chart body { layout = box; width = 16px; height = 16px; coverage = opaque; }',
+  'chart body { layout = flat; width = 16px; height = 16px; coverage = opaque; }',
 );
 const badSurfaceResult = compileWorkspace(root, { surface: badSurface });
 assert.equal(badSurfaceResult.ok, false);
@@ -199,8 +199,8 @@ if (!duplicateEndpointResult.ok)
   );
 
 const outOfBoundsSurface = surface.replace(
-  'chart body box { origin = (0px, 0px); }',
-  'chart body box { origin = (-1px, 0px); }',
+  'chart body { layout = box; origin = (0px, 0px); }',
+  'chart body { layout = box; origin = (-1px, 0px); }',
 );
 const outOfBoundsResult = compileWorkspace(root, { surface: outOfBoundsSurface });
 assert.equal(outOfBoundsResult.ok, false);
@@ -210,8 +210,8 @@ if (!outOfBoundsResult.ok)
   );
 
 const fractionalOriginSurface = surface.replace(
-  'chart body box { origin = (0px, 0px); }',
-  'chart body box { origin = (0.5px, 0px); }',
+  'chart body { layout = box; origin = (0px, 0px); }',
+  'chart body { layout = box; origin = (0.5px, 0px); }',
 );
 const fractionalOriginResult = compileWorkspace(root, { surface: fractionalOriginSurface });
 assert.equal(fractionalOriginResult.ok, false);
@@ -225,8 +225,8 @@ if (!fractionalOriginResult.ok) {
 }
 
 const extraChartSurface = surface.replace(
-  '      chart body box { origin = (0px, 0px); }\n',
-  '      chart body box { origin = (0px, 0px); }\n      chart extra flat { origin = (16px, 0px); }\n',
+  '      chart body { layout = box; origin = (0px, 0px); }\n',
+  '      chart body { layout = box; origin = (0px, 0px); }\n      chart extra { layout = flat; origin = (16px, 0px); }\n',
 );
 const extraChartResult = compileWorkspace(root, { surface: extraChartSurface });
 assert.equal(extraChartResult.ok, false);
@@ -234,8 +234,8 @@ if (!extraChartResult.ok)
   assert.ok(extraChartResult.diagnostics.some((entry) => entry.code === 'asset.unknown-chart'));
 
 const coverageMismatchSurface = surface.replace(
-  'chart body box { origin = (0px, 0px); }',
-  'chart body box { origin = (0px, 0px); mask { rect face { x = 0px; y = 0px; width = 1px; height = 1px; } } }',
+  'chart body { layout = box; origin = (0px, 0px); }',
+  'chart body { layout = box; origin = (0px, 0px); mask { rect face { x = 0px; y = 0px; width = 1px; height = 1px; } } }',
 );
 const coverageMismatchResult = compileWorkspace(root, { surface: coverageMismatchSurface });
 assert.equal(coverageMismatchResult.ok, false);

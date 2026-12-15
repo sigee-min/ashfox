@@ -40,12 +40,12 @@ export const compile = (source: string) =>
   compileDirectoryWorkspace(config, [{ path: 'assets/models/main.ashfox', source }]);
 export const source = `ashfox 1
 model main {
-  rig contract R { joint a { parent = none; role = root; channels = rotation; } }
-  skeleton S implements R { bind a { parent_origin = (0u,0u,0u); } }
-  surface contract Skin {
+  resource R : rig_contract { joint a { parent = none; role = root; channels = rotation; } }
+  skeleton S : R { bind a { parent_origin = (0u,0u,0u); } }
+  resource Skin : surface_contract {
     material = opaque;
-    chart stone box { coverage = opaque; }
-    chart bead box { coverage = opaque; }
+    chart stone { layout = box; coverage = opaque; }
+    chart bead { layout = box; coverage = opaque; }
   }
   surface coat: Skin {
     material = opaque;
@@ -57,8 +57,8 @@ model main {
         rect ring { x = 0px; y = 0px; width = 3px; height = 4px; mirror = x; fill = dark; }
         rect core { x = 1px; y = 1px; width = 1px; height = 2px; mirror = x; fill = pale; }
       }
-      chart stone box { fill = pale; face north { stamp marks { at = (2px,4px); face_role = eye; protect = true; } } }
-      chart bead box { fill = dark; }
+      chart stone { layout = box; fill = pale; face north { stamp marks { at = (2px,4px); face_role = eye; protect = true; } } }
+      chart bead { layout = box; fill = dark; }
     }
   }
   component C {
@@ -72,19 +72,19 @@ model main {
   }
   settings { density = 16; forward = north; profile = creature; }
   skeleton = S;
-  use C as c { sk = R; paint = coat; }
+  use c : C { sk = R; paint = coat; }
 }`;
 export const visor = (mask: string) =>
   source
     .replaceAll('material = opaque;', 'material = cutout;')
     .replace('background_alpha = 255', 'background_alpha = 0')
     .replace(
-      'chart bead box { coverage',
-      'chart shield flat { coverage = binary; } chart bead box { coverage',
+      'chart bead { layout = box; coverage',
+      'chart shield { layout = flat; coverage = binary; } chart bead { layout = box; coverage',
     )
     .replace(
-      'chart bead box { fill',
-      `chart shield flat { mask { ${mask} } fill = dark; } chart bead box { fill`,
+      'chart bead { layout = box; fill',
+      `chart shield { layout = flat; mask { ${mask} } fill = dark; } chart bead { layout = box; fill`,
     )
     .replace(
       'cube alpha',
@@ -98,10 +98,13 @@ export const expressionSource = (x: number, mirror: string) =>
     .replace('background_alpha = 255', 'background_alpha = 0')
     .replace('size = (8px,4px)', 'size = (12px,4px)')
     .replace(/face north { stamp marks .*} }/, '}')
-    .replace('chart bead box { coverage = opaque;', 'chart eyes flat { coverage = binary;')
     .replace(
-      'chart bead box { fill = dark; }',
-      `chart eyes flat {
+      'chart bead { layout = box; coverage = opaque;',
+      'chart eyes { layout = flat; coverage = binary;',
+    )
+    .replace(
+      'chart bead { layout = box; fill = dark; }',
+      `chart eyes { layout = flat;
         mask { rect iris { x = ${x}px; y = 2px; width = 2px; height = 2px; ${mirror} } }
         fill = dark; stamp marks { at = (0px,4px); }
       }`,

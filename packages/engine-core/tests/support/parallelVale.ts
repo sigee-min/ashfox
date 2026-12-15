@@ -100,7 +100,7 @@ ${livestockImports}
     dressing = low;
     infill = false;
     buildings {
-      tavern as inn { offset = (0.5, 0, 0.5); facing = south; }
+      use inn : tavern { offset = (0.5, 0, 0.5); facing = south; }
     }
   }
   settlement ridge_keep {
@@ -113,7 +113,7 @@ ${livestockImports}
     dressing = low;
     infill = false;
     buildings {
-      blacksmith as forge { offset = (0, 0, 0.5); facing = west; }
+      use forge : blacksmith { offset = (0, 0, 0.5); facing = west; }
     }
   }
   road king_way {

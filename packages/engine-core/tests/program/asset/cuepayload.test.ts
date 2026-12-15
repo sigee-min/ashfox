@@ -7,7 +7,7 @@ import { workspaceFixture } from '../../project/workspace/fixtures';
 
 const compileCue = (payload: string) => {
   const source = creatureSource(
-    `motion m for Rig {
+    `motion m : Rig {
     duration = 1s; fps = 20; loop = once;
     track torso.rotation {
       key 0s = (0deg, 0deg, 0deg) linear;

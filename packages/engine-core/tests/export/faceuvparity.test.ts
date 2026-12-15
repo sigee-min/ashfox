@@ -35,16 +35,16 @@ const wsConfig = JSON.stringify({
 const F = 'frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }';
 const source = `ashfox 1
 model main {
-  rig contract R {
+  resource R : rig_contract {
     handedness = right;
     ${F}
     joint root { parent = none; role = root; ${F} channels = rotation; mirror = none; }
   }
-  skeleton S implements R { bind root { parent_origin = (0u, 10u, 0u); ${F} } }
-  surface contract Skin { chart base box { coverage = opaque; } chart lid box { coverage = opaque; } material = opaque; }
+  skeleton S : R { bind root { parent_origin = (0u, 10u, 0u); ${F} } }
+  resource Skin : surface_contract { chart base { layout = box; coverage = opaque; } chart lid { layout = box; coverage = opaque; } material = opaque; }
   surface coat: Skin {
     material = opaque;
-    texture tex { background = bg; background_alpha = 255; palette { bg = #202020; metal = (#505860, #78828c, #a0aab4); } chart base box { fill = metal; } chart lid box { fill = metal; } }
+    texture tex { background = bg; background_alpha = 255; palette { bg = #202020; metal = (#505860, #78828c, #a0aab4); } chart base { layout = box; fill = metal; } chart lid { layout = box; fill = metal; } }
   }
   component Body {
     requires rig skeleton: R;
@@ -57,7 +57,7 @@ model main {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = S;
-  use Body as body { skeleton = R; skin = coat; }
+  use body : Body { skeleton = R; skin = coat; }
 }`;
 
 const compiled = compileDirectoryWorkspace(wsConfig, [

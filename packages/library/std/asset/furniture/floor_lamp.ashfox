@@ -5,7 +5,7 @@ model floor_lamp {
 
   traits { tags = [floor_lamp, lamp, light]; access = [north]; activities = [illuminate]; contact = metal; }
   anchor glow : std.toggle_light { at = (0u, 26u, 0u); emission = lantern; intensity = 34; radius = 11; default_on = true; }
-  export skeleton FloorLampFrame implements frame.FurnitureRig {
+  export skeleton FloorLampFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component FloorLamp {
@@ -24,5 +24,5 @@ model floor_lamp {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = FloorLampFrame;
-  use FloorLamp as body { rigging = frame.FurnitureRig; skin = finishes.FloorLampFinish; glow = frame.Lamplight; }
+  use body : FloorLamp { rigging = frame.FurnitureRig; skin = finishes.FloorLampFinish; glow = frame.Lamplight; }
 }

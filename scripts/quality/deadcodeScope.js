@@ -169,6 +169,8 @@ const resolveRelativeJs = (fromRel, spec, knownSet) => {
     `${base}.js`,
     `${base}.mjs`,
     `${base}.cjs`,
+    `${base}.ts`,
+    `${base}/index.ts`,
     `${base}/index.js`,
     `${base}/index.mjs`,
   ];
@@ -204,10 +206,10 @@ const collectJsExports = (rel, source) => {
   return exports;
 };
 
-const scriptReachabilityRoots = (repoRoot, jsFiles) => {
+const scriptReachabilityRoots = (repoRoot, jsFiles, entryFiles) => {
   const invokedText = collectInvokedScriptPaths(repoRoot);
   const roots = new Set([
-    'packages/internal-contracts/src/index.js',
+    ...entryFiles,
     'apps/site/src/site.js',
     'apps/site/src/viewerReady.js',
     'apps/site/src/landing.js',
@@ -227,7 +229,7 @@ const scriptReachabilityRoots = (repoRoot, jsFiles) => {
 };
 
 /** Checks reachability and unused exports for JS/MJS/CJS files in `scripts/`, `apps/site/`, and `internal-contracts/src/`. */
-const scriptAndSiteFindings = ({ repoRoot }) => {
+const scriptAndSiteFindings = ({ repoRoot, entryFiles = [] }) => {
   const jsScopes = [
     'packages/internal-contracts/src',
     'apps/site/src',
@@ -242,7 +244,7 @@ const scriptAndSiteFindings = ({ repoRoot }) => {
     ),
   );
   const jsSet = new Set(jsFiles);
-  const roots = scriptReachabilityRoots(repoRoot, jsFiles);
+  const roots = scriptReachabilityRoots(repoRoot, jsFiles, entryFiles);
   const visited = new Set();
   const queue = [...roots];
   const sources = new Map(

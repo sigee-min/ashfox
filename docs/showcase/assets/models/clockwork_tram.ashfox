@@ -1,14 +1,14 @@
 ashfox 1
 model clockwork_tram {
 import "./finishes/clockwork_tram.ashfox" as inks;
-export rig contract HeroRig{
+export resource HeroRig : rig_contract{
  joint root{parent=none;role=root;channels=rotation;}
  joint forward{parent=root;role=prop;channels=rotation;}
  joint rear{parent=root;role=prop;channels=rotation;}
  joint pickup{parent=root;role=prop;channels=rotation;}
  joint return_arm{parent=pickup;role=prop;channels=rotation;}
 }
-export skeleton HeroFrame implements HeroRig{
+export skeleton HeroFrame : HeroRig{
  bind root{parent_origin=(0,0,0);}
  bind forward{parent_origin=(0,2u,-7u);}
  bind rear{parent_origin=(0,2u,7u);}
@@ -58,7 +58,7 @@ export component HeroForm{
   }
  }
 }
-export motion collect for HeroRig {
+export motion collect : HeroRig {
  duration=2s;fps=24;loop=loop;
  track forward.rotation{
   key 0s=(0,0,0)linear;
@@ -89,7 +89,7 @@ export motion collect for HeroRig {
   key 2s=(0,0,0)linear;
  }
 }
-export motion idle for HeroRig {
+export motion idle : HeroRig {
  duration=3s;fps=24;loop=loop;
  track forward.rotation{
   key 0s=(0,0,0)linear;
@@ -115,7 +115,7 @@ export motion idle for HeroRig {
   settings { density = 16; forward = north; profile = prop; crowd = true; }
 skeleton=HeroFrame;
 motions=[idle,collect];
-use HeroForm as body{rigging=HeroRig;finish=inks.hero_paint;}
+use body : HeroForm{rigging=HeroRig;finish=inks.hero_paint;}
 preview portrait{clip="collect";time=0.5;azimuth=36;elevation=18;}
 preview movement{kind=gif;clip="collect";}
 }

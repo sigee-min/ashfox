@@ -50,9 +50,10 @@ export const readMotionIk = (reader: AssetReader): AssetMotionIkDecl => {
 
 export const readSecondary = (reader: AssetReader): AssetSecondaryDecl => {
   const start = reader.expectWord('secondary', 'Expected secondary.');
+  const targetId = reader.id('Expected chain or joint identifier.');
+  reader.expect(':', 'Expected secondary target type.');
   const kindToken = reader.id('Expected chain or joint.');
   const targetKind = choice(reader, schemas.secondary, 'target', kindToken);
-  const targetId = reader.id('Expected chain or joint identifier.');
   const properties: AssetPropertyDecl[] = [];
   const close = readBraced(reader, 'secondary motion', () => {
     if (reader.assignment()) properties.push(readProperty(reader));

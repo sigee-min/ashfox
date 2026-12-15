@@ -10,42 +10,42 @@ export design SoftLids {
 }
 
 // Overlay these on the same four-pixel iris at integer row offsets.
-export stamp lid_row(skin: color) {
+export resource lid_row : stamp { params { skin = color; }
   size = (4px, 1px);
   rect edge { x = 0px; y = 0px; width = 4px; height = 1px; fill = skin; }
 }
 
-export stamp lid_half(skin: color) {
+export resource lid_half : stamp { params { skin = color; }
   size = (4px, 2px);
   rect upper { x = 0px; y = 0px; width = 4px; height = 2px; fill = skin; }
 }
 
-export stamp lid_contact(skin: color, seam: color) {
+export resource lid_contact : stamp { params { skin = color; seam = color; }
   size = (4px, 4px);
   rect cover { x = 0px; y = 0px; width = 4px; height = 4px; fill = skin; }
   rect edge { x = 0px; y = 2px; width = 4px; height = 1px; fill = seam; }
 }
 
-export stamp eyes_neutral(lash:color,iris:color,glint:color){
+export resource eyes_neutral : stamp { params { lash = color; iris = color; glint = color; }
 size=(10px,3px);
 rect lash{x=0px;y=0px;width=2px;height=1px;mirror=x;fill=lash;}
 dot lash_2{at=(0px,1px);mirror=x;fill=lash;}
 rect glint{x=1px;y=1px;width=1px;height=2px;mirror=x;fill=glint;}
 rect iris{x=2px;y=1px;width=1px;height=2px;mirror=x;fill=iris;}
 }
-export stamp eyes_blink(lash:color){
+export resource eyes_blink : stamp { params { lash = color; }
 size=(10px,3px);
 rect lash{x=0px;y=1px;width=3px;height=1px;mirror=x;fill=lash;}
 dot lash_2{at=(1px,2px);mirror=x;fill=lash;}
 }
-export stamp eyes_happy(lash:color,mouth:color){
+export resource eyes_happy : stamp { params { lash = color; mouth = color; }
 size=(10px,3px);
 dot lash{at=(2px,0px);mirror=x;fill=lash;}
 dot lash_2{at=(1px,1px);mirror=x;fill=lash;}
 dot lash_3{at=(3px,1px);mirror=x;fill=lash;}
 rect mouth{x=2px;y=2px;width=6px;height=1px;fill=mouth;}
 }
-export stamp eyes_angry(lash:color,iris:color,glint:color,mouth:color){
+export resource eyes_angry : stamp { params { lash = color; iris = color; glint = color; mouth = color; }
 size=(10px,3px);
 dot lash{at=(0px,0px);mirror=x;fill=lash;}
 dot lash_2{at=(1px,1px);mirror=x;fill=lash;}
@@ -53,26 +53,26 @@ dot glint{at=(2px,1px);mirror=x;fill=glint;}
 dot iris{at=(3px,1px);mirror=x;fill=iris;}
 rect mouth{x=3px;y=2px;width=4px;height=1px;fill=mouth;}
 }
-export stamp eyes_hurt(lash:color,hurt_red:color){
+export resource eyes_hurt : stamp { params { lash = color; hurt_red = color; }
 size=(10px,3px);
 dot lash{at=(0px,0px);mirror=x;fill=lash;}
 dot lash_2{at=(2px,0px);mirror=x;fill=lash;}
 dot lash_3{at=(1px,1px);mirror=x;fill=lash;}
 rect hurt_red{x=2px;y=2px;width=6px;height=1px;fill=hurt_red;}
 }
-export stamp mouth_neutral(mouth:color){
+export resource mouth_neutral : stamp { params { mouth = color; }
 size=(5px,1px);
 rect mouth{x=0px;y=0px;width=5px;height=1px;fill=mouth;}
 }
-export stamp bird_blink(eye:color){
+export resource bird_blink : stamp { params { eye = color; }
 size=(6px,4px);
 rect eye{x=0px;y=3px;width=6px;height=1px;fill=eye;}
 }
-export stamp fox_blink(eye_dark:color){
+export resource fox_blink : stamp { params { eye_dark = color; }
 size=(12px,4px);
 rect eye_dark{x=0px;y=3px;width=3px;height=1px;mirror=x;fill=eye_dark;}
 }
-export stamp brow_blink(brow:color,lash:color){
+export resource brow_blink : stamp { params { brow = color; lash = color; }
 size=(10px,2px);
 rect brow{x=0px;y=0px;width=3px;height=1px;mirror=x;fill=brow;}
 rect lash{x=1px;y=1px;width=2px;height=1px;mirror=x;fill=lash;}

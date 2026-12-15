@@ -131,10 +131,10 @@ sound swing_probe {
   assert.equal(voiceBlock?.kind, 'named-block');
   if (voiceBlock?.kind === 'named-block') {
     const filterBlock = voiceBlock.block.statements.find(
-      (s) => s.kind === 'bare' && s.stmtKind === 'filter',
+      (s) => s.kind === 'named-block' && s.blockKind === 'filter',
     );
-    assert.equal(filterBlock?.kind, 'bare');
-    if (filterBlock?.kind === 'bare' && filterBlock.block) {
+    assert.equal(filterBlock?.kind, 'named-block');
+    if (filterBlock?.kind === 'named-block') {
       const cutoff = filterBlock.block.statements.find(
         (s) => s.kind === 'assign' && s.path === 'cutoff',
       );
@@ -253,15 +253,15 @@ module game_world {
 {
   const rigSrc = `ashfox 1
 module rig {
-  export rig contract CreatureRig {
+  export resource CreatureRig : rig_contract {
     joint root { role = root; channels = (rotation, scale); }
     joint head { parent = root; role = head; channels = rotation; }
   }
-  export skeleton WolfSkeleton implements CreatureRig {
+  export skeleton WolfSkeleton : CreatureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
     bind head { parent_origin = (0u, 6u, -2u); }
   }
-  export motion idle for CreatureRig {
+  export motion idle : CreatureRig {
     duration = 1000ms; fps = 20; loop = loop;
     track head.rotation {
       key 0s = (0deg, 0deg, 0deg) linear;
@@ -271,9 +271,9 @@ module rig {
 }`;
   const surfaceSrc = `ashfox 1
 module surface {
-  export surface contract Fur {
-    chart head box { width = 16px; height = 8px; }
-    chart ear flat { width = 4px; height = 4px; }
+  export resource Fur : surface_contract {
+    chart head { layout = box; width = 16px; height = 8px; }
+    chart ear { layout = flat; width = 4px; height = 4px; }
     material = double;
   }
   export surface coat: Fur {
@@ -289,8 +289,8 @@ module surface {
         coat = (#5c3324, #8c4f37, #bf7252);
       }
       stamp glance { size = (4px,2px); rect iris { x = 0px; y = 0px; width = 1px; height = 2px; mirror = x; fill = ink; } dot shine { at = (0px,0px); mirror = x; fill = glint; } }
-      chart head box { origin = (0px, 0px); fill = coat; face north { stamp glance { at = (0px,1px); face_role = eye; } } }
-      chart ear flat { origin = (0px, 16px); fill = coat; }
+      chart head { layout = box; origin = (0px, 0px); fill = coat; face north { stamp glance { at = (0px,1px); face_role = eye; } } }
+      chart ear { layout = flat; origin = (0px, 16px); fill = coat; }
     }
   }
 }`;

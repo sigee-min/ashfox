@@ -17,12 +17,13 @@ const addSockets = (source: string, bone: string, count: number) => {
 
 const assembly = (count: number, uses: number) => {
   const mounts = Array.from({ length: uses }, (_, i) => `mount_${i}`);
-  const instances = mounts.map((id) => `use m.Mount as ${id} { skin = s.scales; }`);
+  const instances = mounts.map((id) => `use ${id} : m.Mount { skin = s.scales; }`);
   const connections = mounts.map(
     (id, i) => `connect ${mounts[i - 1] ?? 'body'}.out_${count - 1} -> ${id}.wing;`,
   );
   return (
-    root.slice(0, root.indexOf('  use m.Mount')) + [...instances, ...connections, '}'].join('\n')
+    root.slice(0, root.indexOf('  use mount : m.Mount')) +
+    [...instances, ...connections, '}'].join('\n')
   );
 };
 
@@ -171,7 +172,7 @@ const checkDependencyOrder = () => {
 checkDependencyOrder();
 
 const checkSkeletonAlias = () => {
-  const result = compileWorkspace(root.replace('use b.Body as body', 'use b.Body as skeleton'));
+  const result = compileWorkspace(root.replace('use body : b.Body', 'use skeleton : b.Body'));
   assert.ok(result.ok);
   const { hir } = result;
   const asset = Object.values(hir.assets)[0]!;

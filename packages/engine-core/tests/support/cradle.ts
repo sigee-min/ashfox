@@ -5,12 +5,12 @@ import { loadStdLibsCached } from './stdlibs';
 // A hollow support with a pennant above its rails. Only the solid frame should collide.
 const source = `ashfox 1
 model cradle {
- rig contract R { joint root { parent = none; role = root; channels = rotation; } }
- skeleton S implements R { bind root { parent_origin = (0u,0u,0u); } }
- surface contract Skin {
-  chart floor box { coverage = opaque; }
-  chart rail box { coverage = opaque; }
-  chart flag flat { coverage = opaque; }
+ resource R : rig_contract { joint root { parent = none; role = root; channels = rotation; } }
+ skeleton S : R { bind root { parent_origin = (0u,0u,0u); } }
+ resource Skin : surface_contract {
+  chart floor { layout = box; coverage = opaque; }
+  chart rail { layout = box; coverage = opaque; }
+  chart flag { layout = flat; coverage = opaque; }
   material = opaque;
  }
  surface paint: Skin {
@@ -18,9 +18,9 @@ model cradle {
   texture enamel {
    density = 2; background = wood; background_alpha = 255;
    palette { wood = ramp(#682e1a,warm); signal = ramp(#68cddd,cool); }
-   chart floor box { fill = wood; }
-   chart rail box { fill = signal; }
-   chart flag flat { fill = signal; }
+   chart floor { layout = box; fill = wood; }
+   chart rail { layout = box; fill = signal; }
+   chart flag { layout = flat; fill = signal; }
   }
  }
  component Frame {
@@ -34,7 +34,7 @@ model cradle {
  }
  settings { density = 16; forward = north; profile = prop; }
  skeleton = S;
- use Frame as frame { r = R; s = paint; }
+ use frame : Frame { r = R; s = paint; }
 }`;
 export const compileCradle = () => {
   const cfg = JSON.stringify({

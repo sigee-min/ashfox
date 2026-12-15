@@ -58,7 +58,7 @@ assert.deepEqual(baked.channels.slice(0, small.channels.length), small.channels)
 const compileLong = (fps: number) =>
   compileCreature(
     `
-  motion long_clip for Rig {
+  motion long_clip : Rig {
     duration = 60s; fps = ${fps}; loop = once; rest_relative = true;
     layer look { mode = override; track head.rotation {
       key 0s = (0deg, 0deg, 0deg) linear;

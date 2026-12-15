@@ -75,15 +75,15 @@ const cubeMinY = (node: SceneNode | undefined): number | null => {
 {
   const kitSource = `ashfox 1
 module kit {
-  export rig contract UnitRig {
+  export resource UnitRig : rig_contract {
     handedness = right;
     joint root { role = root; channels = rotation; }
   }
-  export skeleton UnitSkel implements UnitRig {
+  export skeleton UnitSkel : UnitRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
-  export surface contract BoxSkin { chart shaft box { coverage = opaque; } chart cap box { coverage = opaque; } material = opaque; }
-  export component Pillar(param height_scale : number = 1.0, param cap_height : unit = 2u) {
+  export resource BoxSkin : surface_contract { chart shaft { layout = box; coverage = opaque; } chart cap { layout = box; coverage = opaque; } material = opaque; }
+  export component Pillar { param height_scale : number = 1.0; param cap_height : unit = 2u;
     requires rig skeleton : UnitRig;
     requires surface skin : BoxSkin;
     bind bone root to skeleton.root;
@@ -95,7 +95,7 @@ module kit {
     }
   }
 }`;
-  const skinDecl = `surface paint : kit.BoxSkin { material = opaque; texture t { density = 1; atlas = (64px, 64px); background = bg; background_alpha = 255; palette { bg = #ffffff; fillc = (#557788, #88aabb, #aaccee); } chart shaft box { fill = fillc; } chart cap box { fill = fillc; } } }`;
+  const skinDecl = `surface paint : kit.BoxSkin { material = opaque; texture t { density = 1; atlas = (64px, 64px); background = bg; background_alpha = 255; palette { bg = #ffffff; fillc = (#557788, #88aabb, #aaccee); } chart shaft { layout = box; fill = fillc; } chart cap { layout = box; fill = fillc; } } }`;
   const modelHeader = `ashfox 1
 model hero {
   import "shared/kit" as kit;
@@ -105,7 +105,7 @@ model hero {
 
   const defaultResult = compileSingleModelWs(
     kitSource,
-    `${modelHeader}\n  use kit.Pillar as p { skeleton = kit.UnitRig; skin = paint; }\n}`,
+    `${modelHeader}\n  use p : kit.Pillar { skeleton = kit.UnitRig; skin = paint; }\n}`,
   );
   assert.ok(defaultResult.ok, JSON.stringify(defaultResult));
   const defaultProduct = defaultResult.products.find((p) => p.kind === 'model')!;
@@ -118,7 +118,7 @@ model hero {
 
   const overrideResult = compileSingleModelWs(
     kitSource,
-    `${modelHeader}\n  use kit.Pillar(height_scale = 1.5, cap_height = 4u) as p { skeleton = kit.UnitRig; skin = paint; }\n}`,
+    `${modelHeader}\n  use p : kit.Pillar { height_scale = 1.5; cap_height = 4u; skeleton = kit.UnitRig; skin = paint; }\n}`,
   );
   assert.ok(overrideResult.ok, JSON.stringify(overrideResult));
   const overProduct = overrideResult.products.find((p) => p.kind === 'model')!;
@@ -135,7 +135,7 @@ model hero {
 
   const typoResult = compileSingleModelWs(
     kitSource,
-    `${modelHeader}\n  use kit.Pillar(heigth_scale = 2.0) as p { skeleton = kit.UnitRig; skin = paint; }\n}`,
+    `${modelHeader}\n  use p : kit.Pillar { heigth_scale = 2.0; skeleton = kit.UnitRig; skin = paint; }\n}`,
   );
   assert.equal(typoResult.ok, false);
   if (!typoResult.ok) {
@@ -145,14 +145,14 @@ model hero {
 
   const badTypeResult = compileSingleModelWs(
     kitSource,
-    `${modelHeader}\n  use kit.Pillar(height_scale = 5deg) as p { skeleton = kit.UnitRig; skin = paint; }\n}`,
+    `${modelHeader}\n  use p : kit.Pillar { height_scale = 5deg; skeleton = kit.UnitRig; skin = paint; }\n}`,
   );
   assert.equal(badTypeResult.ok, false);
 
   const requiredKit = kitSource.replace('= 1.0', '');
   const missingResult = compileSingleModelWs(
     requiredKit,
-    `${modelHeader}\n  use kit.Pillar as p { skeleton = kit.UnitRig; skin = paint; }\n}`,
+    `${modelHeader}\n  use p : kit.Pillar { skeleton = kit.UnitRig; skin = paint; }\n}`,
   );
   assert.equal(missingResult.ok, false);
   if (!missingResult.ok) {
@@ -164,14 +164,14 @@ model hero {
 {
   const kitSource = `ashfox 1
 module kit {
-  export rig contract SpineRig {
+  export resource SpineRig : rig_contract {
     handedness = right;
     joint root { role = root; channels = rotation; }
   }
-  export skeleton SpineSkel implements SpineRig {
+  export skeleton SpineSkel : SpineRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
-  export surface contract SpineSkin { chart body box { coverage = opaque; } material = opaque; }
+  export resource SpineSkin : surface_contract { chart body { layout = box; coverage = opaque; } material = opaque; }
   export component Stack {
     requires rig skeleton : SpineRig;
     requires surface skin : SpineSkin;
@@ -190,7 +190,7 @@ model hero {
   import "shared/kit" as kit;
   settings { density = 16; forward = north; profile = prop; }
   skeleton = kit.SpineSkel;
-  surface s : kit.SpineSkin { material = opaque; texture t { density = 1; atlas = (32px, 32px); background = bg; background_alpha = 255; palette { bg = #ffffff; fillc = (#884422, #cc6644, #ee9977); } chart body box { fill = fillc; } } }
+  surface s : kit.SpineSkin { material = opaque; texture t { density = 1; atlas = (32px, 32px); background = bg; background_alpha = 255; palette { bg = #ffffff; fillc = (#884422, #cc6644, #ee9977); } chart body { layout = box; fill = fillc; } } }
   use kit.Stack { skeleton = kit.SpineRig; skin = s; }
 }`;
   const modelRes = compileSingleModelWs(kitSource, modelSrc);
@@ -298,7 +298,7 @@ vfx multi_burst {
 sprite rune_bars {
   profile = item;
   canvas = (128px, 128px);
-  material gold { ramp { mode = auto; base = #ffd24a; preset = metal; } }
+  resource gold : material { ramp { mode = auto; base = #ffd24a; preset = metal; } }
   for i in 0..4 {
     rect bar_\${i} {
       x = (20 + i * 24)px;
@@ -381,15 +381,15 @@ sprite rune_bars {
 {
   const moduleSrc = `ashfox 1
 module kit {
-  export rig contract BoxRig {
+  export resource BoxRig : rig_contract {
     handedness = right;
     joint root { role = root; channels = rotation; }
   }
-  export skeleton BoxSkel implements BoxRig {
+  export skeleton BoxSkel : BoxRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
-  export surface contract BoxSkin { chart body box { coverage = opaque; } material = opaque; }
-  export component Crate(param scale_h : number = 1.0) {
+  export resource BoxSkin : surface_contract { chart body { layout = box; coverage = opaque; } material = opaque; }
+  export component Crate { param scale_h : number = 1.0;
     requires rig skeleton : BoxRig;
     requires surface skin : BoxSkin;
     bind bone root to skeleton.root;
@@ -399,7 +399,7 @@ module kit {
   const skinSrc = `ashfox 1
 module skins {
   import "./kit.ashfox" as kit;
-  export surface iron_skin : kit.BoxSkin { material = opaque; texture t { density = 1; atlas = (32px, 32px); background = bg; background_alpha = 255; palette { bg = #ffffff; fillc = (#556677, #8a94a6, #bcc6d6); } chart body box { fill = fillc; } } }
+  export surface iron_skin : kit.BoxSkin { material = opaque; texture t { density = 1; atlas = (32px, 32px); background = bg; background_alpha = 255; palette { bg = #ffffff; fillc = (#556677, #8a94a6, #bcc6d6); } chart body { layout = box; fill = fillc; } } }
 }`;
   const variantModelSrc = `ashfox 1
 model crate {
@@ -407,7 +407,7 @@ model crate {
   import "shared/skins" as skins;
   settings { density = 16; forward = north; profile = prop; }
   skeleton = kit.BoxSkel;
-  use kit.Crate(scale_h = h_scale) as box_inst { skeleton = kit.BoxRig; skin = skins.iron_skin; }
+  use box_inst : kit.Crate { scale_h = h_scale; skeleton = kit.BoxRig; skin = skins.iron_skin; }
   variant standard { h_scale = 1.0; }
   variant tall { h_scale = 1.75; }
 }`;

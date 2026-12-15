@@ -1,7 +1,7 @@
 ashfox 1
 module quadruped{
 import "std/model/rig/quadruped" as quad;
-export motion quad_walk for quad.QuadrupedRig{
+export motion quad_walk : quad.QuadrupedRig{
 purpose=symmetric_stride;
 duration=1.12s;
 fps=24;
@@ -23,13 +23,13 @@ track back_left_hock.rotation{key 0s=(-4deg,0,0)smooth;key 0.7s=(-40deg,0,0)smoo
 track back_left_paw.rotation{key 0s=(0,0,0)smooth;key 0.7s=(38deg,0,0)smooth;key 0.84s=(36deg,0,0)smooth;key 1.12s=(0,0,0)smooth;}
 }
 track tail_base.rotation{key 0s=(-2deg,-6deg,0)smooth;key 0.56s=(-2deg,6deg,0)smooth;key 1.12s=(-2deg,-6deg,0)smooth;}
-secondary chain tail_chain{stiffness=16;damping=0.32;gravity=0.16;}
+secondary tail_chain : chain{stiffness=16;damping=0.32;gravity=0.16;}
 cue 0s sound "pawstep" at back_left_paw;
 cue 0.28s sound "pawstep" at front_left_paw;
 cue 0.56s sound "pawstep" at back_right_paw;
 cue 0.84s sound "pawstep" at front_right_paw;
 }
-export motion quad_trot for quad.QuadrupedRig{
+export motion quad_trot : quad.QuadrupedRig{
 purpose=symmetric_stride;
 duration=0.76s;
 fps=24;
@@ -47,11 +47,11 @@ track back_left_thigh.rotation{key 0s=(-14deg,0,0)smooth;key 0.19s=(16deg,0,0)sm
 track back_left_hock.rotation{key 0s=(-48deg,0,0)smooth;key 0.095s=(-52deg,0,0)smooth;key 0.38s=(-6deg,0,0)smooth;key 0.76s=(-48deg,0,0)smooth;}
 track back_left_paw.rotation{key 0s=(44deg,0,0)smooth;key 0.38s=(4deg,0,0)smooth;key 0.76s=(44deg,0,0)smooth;}
 }
-secondary chain tail_chain{stiffness=18;damping=0.30;gravity=0.18;}
+secondary tail_chain : chain{stiffness=18;damping=0.30;gravity=0.18;}
 cue 0s sound "pawstep" at front_left_paw;
 cue 0.38s sound "pawstep" at front_right_paw;
 }
-export motion quad_run for quad.QuadrupedRig{
+export motion quad_run : quad.QuadrupedRig{
 purpose=stride;
 duration=0.6s;
 fps=30;
@@ -69,12 +69,12 @@ track back_left_paw.rotation{key 0s=(40deg,0,0)smooth;key 0.22s=(0,0,0)smooth;ke
 track back_right_thigh.rotation{key 0s=(16deg,0,0)smooth;key 0.18s=(-18deg,0,0)smooth;key 0.51s=(18deg,0,0)smooth;key 0.6s=(16deg,0,0)smooth;}
 track back_right_hock.rotation{key 0s=(-6deg,0,0)smooth;key 0.37s=(-48deg,0,0)smooth;key 0.6s=(-6deg,0,0)smooth;}
 track back_right_paw.rotation{key 0s=(0,0,0)smooth;key 0.37s=(42deg,0,0)smooth;key 0.6s=(0,0,0)smooth;}
-secondary chain tail_chain{stiffness=20;damping=0.28;gravity=0.14;}
+secondary tail_chain : chain{stiffness=20;damping=0.28;gravity=0.14;}
 cue 0s sound "pawstep" at back_right_paw;
 cue 0.18s sound "pawstep" at back_left_paw;
 cue 0.37s sound "pawstep" at front_left_paw;
 }
-export motion quad_gallop for quad.QuadrupedRig{
+export motion quad_gallop : quad.QuadrupedRig{
 purpose=stride;
 duration=0.52s;
 fps=30;
@@ -96,13 +96,13 @@ track back_right_thigh.rotation{key 0s=(18deg,0,0)smooth;key 0.22s=(-20deg,0,0)s
 track back_right_hock.rotation{key 0s=(-8deg,0,0)smooth;key 0.34s=(-52deg,0,0)smooth;key 0.52s=(-8deg,0,0)smooth;}
 track back_right_paw.rotation{key 0s=(0,0,0)smooth;key 0.34s=(42deg,0,0)smooth;key 0.52s=(0,0,0)smooth;}
 track tail_base.rotation{key 0s=(-14deg,0,0)smooth;key 0.26s=(-4deg,0,0)smooth;key 0.52s=(-14deg,0,0)smooth;}
-secondary chain tail_chain{stiffness=22;damping=0.26;gravity=0.12;}
+secondary tail_chain : chain{stiffness=22;damping=0.26;gravity=0.12;}
 cue 0s sound "pawstep" at back_left_paw;
 cue 0.06s sound "pawstep" at back_right_paw;
 cue 0.25s sound "pawstep" at front_left_paw;
 cue 0.31s sound "pawstep" at front_right_paw;
 }
-export motion quad_sniff for quad.QuadrupedRig{
+export motion quad_sniff : quad.QuadrupedRig{
 duration=2s;
 fps=24;
 loop=loop;
@@ -112,9 +112,9 @@ track spine.rotation{key 0s=(-3deg,0,0)smooth;key 0.5s=(-6deg,-6deg,0)smooth;key
 track neck.rotation{key 0s=(-12deg,0,0)smooth;key 0.5s=(-24deg,-10deg,0)smooth;key 1.5s=(-24deg,10deg,0)smooth;key 2s=(-12deg,0,0)smooth;}
 track head.rotation{key 0s=(-4deg,0,0)smooth;key 0.5s=(-16deg,-14deg,-4deg)smooth;key 1s=(-14deg,0,0)smooth;key 1.5s=(-18deg,14deg,4deg)smooth;key 2s=(-4deg,0,0)smooth;}
 track tail_base.rotation{key 0s=(-4deg,-10deg,0)smooth;key 1s=(-4deg,10deg,0)smooth;key 2s=(-4deg,-10deg,0)smooth;}
-secondary chain tail_chain{stiffness=16;damping=0.34;gravity=0.16;}
+secondary tail_chain : chain{stiffness=16;damping=0.34;gravity=0.16;}
 }
-export motion quad_sit for quad.QuadrupedRig{
+export motion quad_sit : quad.QuadrupedRig{
 duration=1.2s;
 fps=24;
 loop=hold_on_last_frame;
@@ -132,9 +132,9 @@ track back_left_hock.rotation{key 0s=(0,0,0)smooth;key 0.38s=(-114deg,0,6deg)smo
 track back_left_paw.rotation{key 0s=(0,0,0)smooth;key 0.38s=(38deg,0,0)smooth;}
 }
 track tail_base.rotation{key 0s=(0,0,0)smooth;key 0.55s=(-20deg,10deg,0)smooth;key 1.2s=(-20deg,14deg,0)smooth;}
-secondary chain tail_chain{stiffness=14;damping=0.36;gravity=0.18;}
+secondary tail_chain : chain{stiffness=14;damping=0.36;gravity=0.18;}
 }
-export motion quad_rest for quad.QuadrupedRig{
+export motion quad_rest : quad.QuadrupedRig{
 duration=1.4s;
 fps=24;
 loop=hold_on_last_frame;
@@ -152,9 +152,9 @@ track back_left_hock.rotation{key 0s=(0,0,0)smooth;key 0.48s=(-168deg,0,10deg)sm
 track back_left_paw.rotation{key 0s=(0,0,0)smooth;key 0.48s=(90deg,0,0)smooth;}
 }
 track tail_base.rotation{key 0s=(0,0,0)smooth;key 0.8s=(12deg,18deg,0)smooth;}
-secondary chain tail_chain{stiffness=12;damping=0.40;gravity=0.22;}
+secondary tail_chain : chain{stiffness=12;damping=0.40;gravity=0.22;}
 }
-export motion quad_pounce for quad.QuadrupedRig{
+export motion quad_pounce : quad.QuadrupedRig{
 duration=0.9s;
 fps=30;
 loop=once;
@@ -173,10 +173,10 @@ track front_left_lower.rotation{key 0s=(0,0,0)smooth;key 0.24s=(-58deg,0,0)smoot
 track back_left_thigh.rotation{key 0s=(0,0,0)smooth;key 0.24s=(32deg,0,0)smooth;key 0.48s=(-42deg,0,0) snap;key 0.9s=(0,0,0)smooth;}
 track back_left_hock.rotation{key 0s=(0,0,0)smooth;key 0.24s=(-44deg,0,0)smooth;key 0.48s=(-20deg,0,0) snap;key 0.9s=(0,0,0)smooth;}
 }
-secondary chain tail_chain{stiffness=20;damping=0.28;gravity=0.14;}
+secondary tail_chain : chain{stiffness=20;damping=0.28;gravity=0.14;}
 cue 0.26s sound "pounce_leap" at nose;
 }
-export motion quad_bite for quad.QuadrupedRig{
+export motion quad_bite : quad.QuadrupedRig{
 duration=0.72s;
 fps=30;
 loop=once;
@@ -197,7 +197,7 @@ track back_left_hock.rotation{key 0s=(0,0,0)smooth;key 0.16s=(-32deg,0,0)smooth;
 }
 cue 0.36s sound "bite_snap" at nose;
 }
-export motion quad_hit_flinch for quad.QuadrupedRig{
+export motion quad_hit_flinch : quad.QuadrupedRig{
 duration=0.6s;
 fps=30;
 loop=once;
@@ -213,9 +213,9 @@ track front_left_lower.rotation{key 0s=(0,0,0)snap;key 0.14s=(-38deg,0,0)smooth;
 track back_left_thigh.rotation{key 0s=(0,0,0)snap;key 0.14s=(24deg,0,0)smooth;key 0.6s=(0,0,0)smooth;}
 track back_left_hock.rotation{key 0s=(0,0,0)snap;key 0.14s=(-28deg,0,0)smooth;key 0.6s=(0,0,0)smooth;}
 }
-secondary chain tail_chain{stiffness=16;damping=0.34;gravity=0.18;}
+secondary tail_chain : chain{stiffness=16;damping=0.34;gravity=0.18;}
 }
-export motion quad_death for quad.QuadrupedRig{
+export motion quad_death : quad.QuadrupedRig{
 purpose=collapse;
 duration=1.0s;
 fps=30;
@@ -236,6 +236,6 @@ track back_left_thigh.rotation{key 0s=(0,0,0)smooth;key 0.12s=(0,0,0)smooth;key 
 track back_left_hock.rotation{key 0s=(0,0,0)smooth;key 0.12s=(0,0,0)smooth;key 0.38s=(-54deg,0,0)smooth;key 0.78s=(-26deg,0,0)smooth;}
 track back_left_paw.rotation{key 0s=(0,0,0)smooth;key 0.38s=(28deg,0,0)smooth;key 0.78s=(20deg,0,0)smooth;}
 }
-secondary chain tail_chain{stiffness=12;damping=0.42;gravity=0.24;}
+secondary tail_chain : chain{stiffness=12;damping=0.42;gravity=0.24;}
 }
 }

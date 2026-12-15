@@ -5,7 +5,7 @@ model lit_candlestick {
 
   traits { tags = [brass_candlestick, candle, light]; access = [north]; activities = [illuminate]; contact = metal; mount = surface; }
   anchor glow : std.toggle_light { at = (0u, 7u, 0u); default_on = true; }
-  export skeleton LitCandlestickFrame implements frame.FurnitureRig {
+  export skeleton LitCandlestickFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component LitCandlestick {
@@ -24,5 +24,5 @@ model lit_candlestick {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = LitCandlestickFrame;
-  use LitCandlestick as body { rigging = frame.FurnitureRig; skin = finishes.LitCandlestickFinish; glow = frame.Lamplight; }
+  use body : LitCandlestick { rigging = frame.FurnitureRig; skin = finishes.LitCandlestickFinish; glow = frame.Lamplight; }
 }

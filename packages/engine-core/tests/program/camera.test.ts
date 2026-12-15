@@ -317,9 +317,9 @@ structure ${name} {
     folder: 'sprites',
     source: `ashfox 1
 sprite grass {
-  export material leaf { ramp { mode = auto; base = #509a44; preset = organic; } }
+  export resource leaf : material { ramp { mode = auto; base = #509a44; preset = organic; } }
   profile = tile; canvas = (64px, 64px);
-  export material grass { ramp { mode = auto; base = #419a4a; preset = organic; } }
+  export resource grass : material { ramp { mode = auto; base = #419a4a; preset = organic; } }
   fill base { material = grass; pattern dither { mode = bayer; density = 0.5; to_material = leaf; } }
 }`,
   };

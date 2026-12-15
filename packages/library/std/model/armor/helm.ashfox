@@ -1,23 +1,23 @@
 ashfox 1
 module helm{
-export socket contract HeadHelmSocket{
+export resource HeadHelmSocket : socket_contract{
 }
-export rig contract HelmRig{
+export resource HelmRig : rig_contract{
 joint root{parent=none;role=root;channels=rotation;}
 joint visor{parent=root;role=prop;channels=rotation;}
 socket head_helm:HeadHelmSocket{joint=root;capacity=one;}
 }
-export skeleton HelmSkeleton implements HelmRig{
+export skeleton HelmSkeleton : HelmRig{
 bind root{parent_origin=(0,0,0);}
 bind visor{parent_origin=(0,4u,-4u);}
 }
-export surface contract HelmSurface{
-chart dome box{}
-chart rim box{}
-chart crest box{}
-chart cheek box{}
-chart neck box{}
-chart visor box{}
+export resource HelmSurface : surface_contract{
+chart dome { layout = box;}
+chart rim { layout = box;}
+chart crest { layout = box;}
+chart cheek { layout = box;}
+chart neck { layout = box;}
+chart visor { layout = box;}
 material=double;
 }
 }

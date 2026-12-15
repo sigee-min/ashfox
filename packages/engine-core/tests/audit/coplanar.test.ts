@@ -52,16 +52,16 @@ const compile = (
       path: 'assets/models/main.ashfox',
       source: rewrite(`ashfox 1
 model main {
-  rig contract R {
+  resource R : rig_contract {
     joint root { parent = none; role = root; channels = rotation; }
     joint side { parent = root; role=chest; channels = rotation; }
   }
-  skeleton S implements R {
+  skeleton S : R {
     bind root { parent_origin = (0u, 0u, 0u); }
     bind side { parent_origin = (0u, 0u, 0u); }
   }
-  surface contract Skin {
-    chart paint box { coverage = opaque; }
+  resource Skin : surface_contract {
+    chart paint { layout = box; coverage = opaque; }
     material = opaque;
   }
   surface coat: Skin {
@@ -69,7 +69,7 @@ model main {
     texture t {
       density = 2; background = bg; background_alpha = 255;
       palette { bg = #121418; tone = ramp(#485260, cool); }
-      chart paint box { fill = tone; }
+      chart paint { layout = box; fill = tone; }
     }
   }
   component Body {
@@ -88,7 +88,7 @@ model main {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = S;
-  use Body as sample { skeleton = R; skin = coat; }
+  use sample : Body { skeleton = R; skin = coat; }
 }`),
     },
   ]);

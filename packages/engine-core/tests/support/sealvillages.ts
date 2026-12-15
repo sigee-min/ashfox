@@ -38,9 +38,9 @@ export const ALIAS_COLLISION_SRC = wrapInfillWorld(`
     center = well;
     flatten { elevation = 24; blend = 6; }
     buildings {
-      tavern as lot_1 { offset = (-24, 0, -14); facing = south; }
-      blacksmith as lot_3 { offset = (24, 0, -14); facing = south; }
-      thatch_cottage as vacant_1 { offset = (-24, 0, 14); facing = north; }
+      use lot_1 : tavern { offset = (-24, 0, -14); facing = south; }
+      use lot_3 : blacksmith { offset = (24, 0, -14); facing = south; }
+      use vacant_1 : thatch_cottage { offset = (-24, 0, 14); facing = north; }
       timber_house as lot_2;
       thatch_cottage as lot_4;
     }
@@ -90,7 +90,7 @@ export const villagePlanSource = (plan: string, center: string, size = 192): str
       blacksmith as forge;
       timber_house;
       timber_house;
-      thatch_cottage as west_cottage { facing = east; }
+      use west_cottage : thatch_cottage { facing = east; }
     }
   }
   settlement outpost {

@@ -36,7 +36,7 @@ const wsConfig = JSON.stringify({
 
 const source = `ashfox 1
 model main {
-  rig contract R {
+  resource R : rig_contract {
     handedness = right;
     frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     socket mount: Grip { joint = hand; capacity = one; }
@@ -51,15 +51,15 @@ model main {
       channels = rotation; mirror = none;
     }
   }
-  socket contract Grip {}
-  skeleton S implements R {
+  resource Grip : socket_contract {}
+  skeleton S : R {
     bind root { parent_origin = (0u, 10u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
     bind hand { parent_origin = (4u, 2u, -1u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
   }
-  surface contract Skin {
-    chart base box { coverage = opaque; }
-    chart part box { coverage = opaque; }
-    chart cyl box { coverage = opaque; }
+  resource Skin : surface_contract {
+    chart base { layout = box; coverage = opaque; }
+    chart part { layout = box; coverage = opaque; }
+    chart cyl { layout = box; coverage = opaque; }
     material = opaque;
   }
   surface coat: Skin {
@@ -67,9 +67,9 @@ model main {
     texture tex {
       background = bg; background_alpha = 255;
       palette { bg = #202020; metal = (#505860, #78828c, #a0aab4); }
-      chart base box { fill = metal; roughness = 0.35; metallic = 0.85; }
-      chart part box { fill = metal; roughness = 0.35; metallic = 0.85; }
-      chart cyl box { fill = metal; roughness = 0.35; metallic = 0.85; }
+      chart base { layout = box; fill = metal; roughness = 0.35; metallic = 0.85; }
+      chart part { layout = box; fill = metal; roughness = 0.35; metallic = 0.85; }
+      chart cyl { layout = box; fill = metal; roughness = 0.35; metallic = 0.85; }
     }
   }
   component Host {
@@ -104,8 +104,8 @@ model main {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = S;
-  use Host as host { skeleton = R; skin = coat; }
-  use Prop as prop { skin = coat; }
+  use host : Host { skeleton = R; skin = coat; }
+  use prop : Prop { skin = coat; }
   connect host.mount -> prop.grip;
 }`;
 

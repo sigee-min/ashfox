@@ -2,7 +2,7 @@ ashfox 1
 module equine_body{
 import "std/model/rig/quadruped" as q;
 import "std/model/anatomy/quadruped_body" as coat;
-export component EquineBody(param leg_ext:unit=0u,param neck_lift:ratio=1,param mane_fullness:ratio=1){
+export component EquineBody { param leg_ext:unit=0u; param neck_lift:ratio=1; param mane_fullness:ratio=1;
 requires rig skeleton:q.QuadrupedRig;
 requires surface skin:coat.EquineCoatSurface;
 provides socket saddle_mount:q.SaddleMount capacity=one;

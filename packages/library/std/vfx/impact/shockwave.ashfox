@@ -6,21 +6,21 @@ module shockwave {
     seed = 479;
   }
 
-  export palette KineticWave {
+  export resource KineticWave : palette {
     core = #fffbe8;
     mid = #e0b858;
     edge = #876829;
     smoke = #363538;
   }
 
-  export palette EarthquakeRing {
+  export resource EarthquakeRing : palette {
     core = #fff0d6;
     mid = #cf8c3c;
     edge = #73441d;
     smoke = #382c26;
   }
 
-  export palette SonicPulse {
+  export resource SonicPulse : palette {
     core = #e6f7ff;
     mid = #70c7eb;
     edge = #2e6799;

@@ -72,6 +72,28 @@ const closestOrdered = (input, list, maxDistance) => {
 
 // Removed spellings are only consulted on a rejected input.
 const RETIRED_SYNTAX = Object.freeze({
+  declaration: Object.freeze({
+    'rig contract': 'resource $name : rig_contract',
+    'socket contract': 'resource $name : socket_contract',
+    'surface contract': 'resource $name : surface_contract',
+    'chart box': 'chart $name$base { layout = box;',
+    'chart flat': 'chart $name$base { layout = flat;',
+    'motion for': 'motion $name :',
+    'skeleton implements': 'skeleton $name :',
+    'secondary chain': 'secondary $name : chain',
+    'secondary joint': 'secondary $name : joint',
+    'component()': 'component $name { $args',
+    'layer()': 'layer $name { $args',
+    'stamp()': 'resource $name : stamp { params { $args }',
+    'use as': 'use $name : $type { $args',
+    'use()': 'use $type { $args',
+    'building as': 'use $name : $type {',
+    mask: 'resource $name : mask',
+    material: 'resource $name : material',
+    tile: 'resource $name : tile',
+    palette: 'resource $name : palette',
+    stamp: 'resource $name : stamp',
+  }),
   sound: Object.freeze({
     voices: 'voice',
     sequences: 'seq',

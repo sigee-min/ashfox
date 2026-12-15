@@ -1,29 +1,29 @@
 ashfox 1
 module weather {
-  export material rain_puddle {
+  export resource rain_puddle : material {
     ramp { mode = auto; base = #5a82a6; preset = cool; }
   }
-  export material frost_rime {
+  export resource frost_rime : material {
     ramp { mode = auto; base = #b3dced; preset = cool; }
   }
-  export material mud_smudge {
+  export resource mud_smudge : material {
     ramp { mode = auto; base = #6e5946; preset = wood; }
   }
-  export material soot_drift {
+  export resource soot_drift : material {
     ramp { mode = auto; base = #524d4a; preset = stone; }
   }
-  export material lichen_stain {
+  export resource lichen_stain : material {
     ramp { mode = auto; base = #588c48; preset = organic; }
   }
 
-  export mask puddle_blob {
+  export resource puddle_blob : mask {
     width = 64px;
     height = 48px;
     ellipse main { cx = 32px; cy = 24px; rx = 28px; ry = 20px; }
     ellipse wing { cx = 14px; cy = 30px; rx = 12px; ry = 10px; }
   }
 
-  export mask frost_shard {
+  export resource frost_shard : mask {
     width = 48px;
     height = 48px;
     star crystal { cx = 24px; cy = 24px; outer_r = 22px; inner_r = 6px; points = 6; roundness = 1px; }

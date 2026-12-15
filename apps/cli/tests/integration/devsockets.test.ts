@@ -404,8 +404,8 @@ const verifyDevViewerEvents = async (): Promise<void> => {
 const main = async (): Promise<void> => {
   const modelFile = 'bedrock_actor.ashfox';
   const source = BEDROCK_ACTOR_SOURCE.replace(
-    'rig contract ActorRig {',
-    'socket contract Grip {} rig contract ActorRig {',
+    'resource ActorRig : rig_contract {',
+    'resource Grip : socket_contract {} resource ActorRig : rig_contract {',
   ).replace(
     'joint root {',
     `socket hand: Grip {

@@ -298,7 +298,7 @@ ${VILLAGE_TREE_IMPORTS}
     dressing = low;
     infill = false;
     buildings {
-      thatch_cottage as guard_hut { offset = (4, 0, -4); facing = west; }
+      use guard_hut : thatch_cottage { offset = (4, 0, -4); facing = west; }
     }
   }
   road high_pass {

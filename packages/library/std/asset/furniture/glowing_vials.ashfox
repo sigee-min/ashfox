@@ -5,7 +5,7 @@ model glowing_vials {
 
   traits { tags = [apothecary_vials, bottle, vial]; access = [north]; activities = [illuminate]; contact = wood; mount = surface; }
   anchor glow : std.toggle_light { at = (0u, 3u, 0u); default_on = true; }
-  export skeleton GlowingVialsFrame implements frame.FurnitureRig {
+  export skeleton GlowingVialsFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component GlowingVials {
@@ -24,5 +24,5 @@ model glowing_vials {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = GlowingVialsFrame;
-  use GlowingVials as body { rigging = frame.FurnitureRig; skin = finishes.GlowingVialsFinish; glow = frame.Lamplight; }
+  use body : GlowingVials { rigging = frame.FurnitureRig; skin = finishes.GlowingVialsFinish; glow = frame.Lamplight; }
 }

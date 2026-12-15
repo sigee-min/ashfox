@@ -5,7 +5,7 @@ model nightstand {
 
   traits { tags = [nightstand, bedside]; access = [north]; activities = [store]; contact = wood; }
   anchor use_point : std.station { at = (0u, 13u, 0u); facing = north; station_kind = "store"; }
-  export skeleton NightstandFrame implements frame.FurnitureRig {
+  export skeleton NightstandFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component Nightstand {
@@ -26,5 +26,5 @@ model nightstand {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = NightstandFrame;
-  use Nightstand as body { rigging = frame.FurnitureRig; skin = finishes.NightstandFinish; }
+  use body : Nightstand { rigging = frame.FurnitureRig; skin = finishes.NightstandFinish; }
 }

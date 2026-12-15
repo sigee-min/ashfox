@@ -269,8 +269,10 @@ export const parseSocketContract = (
   reader: AssetReader,
   exported: boolean,
 ): AssetSocketContractDecl => {
-  const start = reader.expectWord('contract', 'Expected contract after socket.');
-  const id = reader.id('Expected a socket contract name.');
+  const start = reader.expectWord('resource', 'Expected resource.');
+  const id = reader.id('Expected resource name.');
+  reader.expect(':', 'Expected a resource type.');
+  reader.expectWord('socket_contract', 'Expected resource type.');
   const { values, frame, close } = framedBlock(reader, 'socket contract');
   const { role, handedness = 'right' } = readFields(
     reader,
@@ -290,8 +292,10 @@ export const parseSocketContract = (
 };
 
 export const parseRigContract = (reader: AssetReader, exported: boolean): AssetRigContractDecl => {
-  const start = reader.expectWord('contract', 'Expected contract after rig.');
-  const id = reader.id('Expected a rig contract name.');
+  const start = reader.expectWord('resource', 'Expected resource.');
+  const id = reader.id('Expected resource name.');
+  reader.expect(':', 'Expected a resource type.');
+  reader.expectWord('rig_contract', 'Expected resource type.');
   const state: RigContractState = {
     frame: null,
     properties: [],
@@ -328,7 +332,7 @@ export const parseRigContract = (reader: AssetReader, exported: boolean): AssetR
 export const parseSkeleton = (reader: AssetReader, exported: boolean): AssetSkeletonDecl => {
   const start = reader.expectWord('skeleton', 'Expected skeleton.');
   const id = reader.id('Expected a skeleton name.');
-  reader.expectWord('implements', 'Skeletons require implements <rig-contract>.');
+  reader.expect(':', 'Skeletons require : <rig-contract>.');
   const implementsName = reader.qualified('Expected rig contract name.');
   const binds: AssetBindDecl[] = [];
   const close = readBraced(reader, 'a skeleton', () => {

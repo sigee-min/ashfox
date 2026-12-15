@@ -21,26 +21,26 @@ import { exportProject } from './fixture';
 // One rotation-key authority (#R2-5..#R2-10): every target reads the same keys.
 const SOURCE = `ashfox 1
 model wolf {
-  rig contract Rig {
+  resource Rig : rig_contract {
     handedness = right;
     joint root { parent = none; role = root; channels = (position, rotation); }
     joint rotor { parent = root; role = prop; channels = rotation; }
     joint arm { parent = root; role=upper_limb;limb=arm;side=none; channels = rotation; }
     joint wheel { parent = root; role = prop; channels = rotation; }
   }
-  skeleton Skel implements Rig {
+  skeleton Skel : Rig {
     bind root { parent_origin = (0u, 0u, 0u); }
     bind rotor { parent_origin = (0u, 8u, 0u); }
     bind arm { parent_origin = (2u, 4u, 0u); }
     bind wheel { parent_origin = (0u, 2u, 0u); }
   }
-  surface contract Skin { chart body box { coverage = opaque; } material = opaque; }
+  resource Skin : surface_contract { chart body { layout = box; coverage = opaque; } material = opaque; }
   surface skin : Skin {
     material = opaque;
     texture atlas {
       atlas = (32px, 32px); density = 1; background = metal; background_alpha = 255;
       palette { metal = (#505660, #707884, #909aa8); }
-      chart body box { fill = metal; grain = none; }
+      chart body { layout = box; fill = metal; grain = none; }
     }
   }
   component Body {
@@ -56,41 +56,41 @@ model wolf {
       }
     }
   }
-  motion spin for Rig {
+  motion spin : Rig {
     duration = 1.0s; fps = 20; loop = loop; rest_relative = true;
     track rotor.rotation { key 0.0s = (0deg, 0deg, 0deg) linear; key 0.5s = (0deg, 360deg, 0deg) linear; key 1.0s = (0deg, 720deg, 0deg) linear; }
   }
-  motion spin_moving for Rig {
+  motion spin_moving : Rig {
     duration = 1.0s; fps = 20; loop = loop; rest_relative = true;
     track rotor.rotation { key 0.0s = (0deg, 0deg, 0deg) linear; key 0.5s = (0deg, 360deg, 0deg) linear; key 1.0s = (0deg, 720deg, 0deg) linear; }
     track root.position { key 0.0s = (0u, 0u, 0u) linear; key 1.0s = (0u, 1u, 0u) linear; }
   }
-  motion yaw for Rig {
+  motion yaw : Rig {
     duration = 1.0s; fps = 20; loop = once; rest_relative = true;
     track arm.rotation { key 0.0s = (0deg, 0deg, 0deg) linear; key 1.0s = (0deg, 120deg, 0deg) linear; }
   }
-  motion tilt for Rig {
+  motion tilt : Rig {
     duration = 1.0s; fps = 20; loop = once; rest_relative = true;
     track arm.rotation { key 0.0s = (0deg, 0deg, 0deg) linear; key 1.0s = (70deg, 80deg, 30deg) linear; }
   }
-  motion delayed for Rig {
+  motion delayed : Rig {
     duration = 1.0s; fps = 20; loop = once; rest_relative = true;
     track arm.rotation { key 0.5s = (0deg, 90deg, 0deg) linear; key 1.0s = (30deg, 90deg, 0deg) linear; }
   }
-  motion snap for Rig {
+  motion snap : Rig {
     duration = 1.0s; fps = 20; loop = once; rest_relative = true;
     track wheel.rotation { key 0.0s = (0deg, 0deg, 0deg) step; key 0.4s = (45deg, 0deg, 0deg) step; key 0.8s = (90deg, 0deg, 0deg) step; }
   }
-  motion mixed for Rig {
+  motion mixed : Rig {
     duration = 1.0s; fps = 20; loop = once; rest_relative = true;
     track wheel.rotation { key 0.0s = (0deg, 0deg, 0deg) step; key 0.4s = (45deg, 0deg, 0deg) linear; key 1.0s = (0deg, 0deg, 0deg) linear; }
   }
-  motion combo for Rig {
+  motion combo : Rig {
     duration = 1.0s; fps = 20; loop = once; rest_relative = true;
     track arm.rotation { key 0.0s = (0deg, 0deg, 0deg) linear; key 1.0s = (0deg, 180deg, 0deg) linear; }
     track wheel.rotation { key 0.0s = (0deg, 0deg, 0deg) step; key 0.4s = (45deg, 0deg, 0deg) step; key 0.8s = (90deg, 0deg, 0deg) step; }
   }
-  motion stepbig for Rig {
+  motion stepbig : Rig {
     duration = 1.0s; fps = 20; loop = once; rest_relative = true;
     track wheel.rotation { key 0.0s = (0deg, 0deg, 0deg) step; key 0.5s = (150deg, 0deg, 0deg) step; }
   }

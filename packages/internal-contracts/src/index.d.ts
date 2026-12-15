@@ -396,6 +396,7 @@ export declare const deterministicZipEntries: (
 import type { DiagnosticDetails, DeclarationDiagnostic } from './diagnostic';
 export * from './diagnostic';
 export declare const RETIRED_SYNTAX: {
+  readonly declaration: Readonly<Record<string, string>>;
   readonly sound: Readonly<Record<string, string>>;
 } & Readonly<Record<'fov' | 'palette' | 'exciter' | 'source', string>>;
 export declare function suggestionText(

@@ -128,7 +128,7 @@ world flora_ao_probe {
     dressing = low;
     infill = false;
     buildings {
-      tavern as inn { offset = (0, 0, 0); facing = south; }
+      use inn : tavern { offset = (0, 0, 0); facing = south; }
     }
   }
   road trade_road {

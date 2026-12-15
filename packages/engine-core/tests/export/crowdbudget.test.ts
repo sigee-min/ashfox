@@ -19,7 +19,7 @@ const CROWD_FPS = 60;
 const crowdProject = (durations: readonly number[]): AssetProject => {
   const names = durations.map((_, index) => `clip_${index}`);
   const motions = durations.map(
-    (seconds, index) => `motion ${names[index]} for CreatureRig {
+    (seconds, index) => `motion ${names[index]} : CreatureRig {
     duration = ${seconds}s; fps = 1; loop = once; rest_relative = true;
     track root.rotation {
       key 0s = (0deg, 0deg, 0deg) linear;

@@ -54,12 +54,12 @@ const gateFailed = (source: string, gateId: string): boolean => {
 };
 
 const baseSkeleton = `
-  rig contract R {
+  resource R : rig_contract {
     handedness = right;
     frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     joint root { parent = none; role = root; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
   }
-  skeleton S implements R {
+  skeleton S : R {
     bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
   }
 `;
@@ -68,15 +68,15 @@ const baseSkeleton = `
 const grainOnly = `ashfox 1
 model main {
   ${baseSkeleton}
-  surface contract Skin { chart a box { coverage = opaque; } chart b box { coverage = opaque; } chart c box { coverage = opaque; } material = opaque; }
+  resource Skin : surface_contract { chart a { layout = box; coverage = opaque; } chart b { layout = box; coverage = opaque; } chart c { layout = box; coverage = opaque; } material = opaque; }
   surface s: Skin {
     material = opaque;
     texture t {
       background = x; background_alpha = 255;
       palette { x = #202020; coat = (#503020, #885030, #c87848); trim = (#203050, #406088, #7098c8); foot = (#303030, #606060, #909090); }
-      chart a box { fill = coat; }
-      chart b box { fill = trim; }
-      chart c box { fill = foot; }
+      chart a { layout = box; fill = coat; }
+      chart b { layout = box; fill = trim; }
+      chart c { layout = box; fill = foot; }
       grain clustered { seed = 1; }
       tone painterly;
     }
@@ -93,7 +93,7 @@ model main {
       }
     }
   }
-  settings { density = 16; forward = north; profile = prop; } skeleton = S; use C as c { skeleton = R; skin = s; }
+  settings { density = 16; forward = north; profile = prop; } skeleton = S; use c : C { skeleton = R; skin = s; }
 }`;
 assert.equal(gateFailed(grainOnly, 'pre_grain_authored_floor'), true);
 
@@ -101,14 +101,14 @@ assert.equal(gateFailed(grainOnly, 'pre_grain_authored_floor'), true);
 const confetti = `ashfox 1
 model main {
   ${baseSkeleton}
-  surface contract Skin { chart body box { coverage = opaque; } material = opaque; }
+  resource Skin : surface_contract { chart body { layout = box; coverage = opaque; } material = opaque; }
   surface s: Skin {
     material = opaque;
     texture t {
       background = bg; background_alpha = 255;
       palette { bg = #101010; w = #f4f4f4; k = #121212; kramp = (#0e0e0e, #121212, #1c1c1c); }
       stamp chk { size = (8px, 8px); dot ink_w { at = (0px, 0px); fill = w; } dot ink_k { at = (1px, 0px); fill = k; } dot ink_w_2 { at = (2px, 0px); fill = w; } dot ink_k_2 { at = (3px, 0px); fill = k; } dot ink_w_3 { at = (4px, 0px); fill = w; } dot ink_k_3 { at = (5px, 0px); fill = k; } dot ink_w_4 { at = (6px, 0px); fill = w; } dot ink_k_4 { at = (7px, 0px); fill = k; } dot ink_k_5 { at = (0px, 1px); fill = k; } dot ink_w_5 { at = (1px, 1px); fill = w; } dot ink_k_6 { at = (2px, 1px); fill = k; } dot ink_w_6 { at = (3px, 1px); fill = w; } dot ink_k_7 { at = (4px, 1px); fill = k; } dot ink_w_7 { at = (5px, 1px); fill = w; } dot ink_k_8 { at = (6px, 1px); fill = k; } dot ink_w_8 { at = (7px, 1px); fill = w; } dot ink_w_9 { at = (0px, 2px); fill = w; } dot ink_k_9 { at = (1px, 2px); fill = k; } dot ink_w_10 { at = (2px, 2px); fill = w; } dot ink_k_10 { at = (3px, 2px); fill = k; } dot ink_w_11 { at = (4px, 2px); fill = w; } dot ink_k_11 { at = (5px, 2px); fill = k; } dot ink_w_12 { at = (6px, 2px); fill = w; } dot ink_k_12 { at = (7px, 2px); fill = k; } dot ink_k_13 { at = (0px, 3px); fill = k; } dot ink_w_13 { at = (1px, 3px); fill = w; } dot ink_k_14 { at = (2px, 3px); fill = k; } dot ink_w_14 { at = (3px, 3px); fill = w; } dot ink_k_15 { at = (4px, 3px); fill = k; } dot ink_w_15 { at = (5px, 3px); fill = w; } dot ink_k_16 { at = (6px, 3px); fill = k; } dot ink_w_16 { at = (7px, 3px); fill = w; } dot ink_w_17 { at = (0px, 4px); fill = w; } dot ink_k_17 { at = (1px, 4px); fill = k; } dot ink_w_18 { at = (2px, 4px); fill = w; } dot ink_k_18 { at = (3px, 4px); fill = k; } dot ink_w_19 { at = (4px, 4px); fill = w; } dot ink_k_19 { at = (5px, 4px); fill = k; } dot ink_w_20 { at = (6px, 4px); fill = w; } dot ink_k_20 { at = (7px, 4px); fill = k; } dot ink_k_21 { at = (0px, 5px); fill = k; } dot ink_w_21 { at = (1px, 5px); fill = w; } dot ink_k_22 { at = (2px, 5px); fill = k; } dot ink_w_22 { at = (3px, 5px); fill = w; } dot ink_k_23 { at = (4px, 5px); fill = k; } dot ink_w_23 { at = (5px, 5px); fill = w; } dot ink_k_24 { at = (6px, 5px); fill = k; } dot ink_w_24 { at = (7px, 5px); fill = w; } dot ink_w_25 { at = (0px, 6px); fill = w; } dot ink_k_25 { at = (1px, 6px); fill = k; } dot ink_w_26 { at = (2px, 6px); fill = w; } dot ink_k_26 { at = (3px, 6px); fill = k; } dot ink_w_27 { at = (4px, 6px); fill = w; } dot ink_k_27 { at = (5px, 6px); fill = k; } dot ink_w_28 { at = (6px, 6px); fill = w; } dot ink_k_28 { at = (7px, 6px); fill = k; } dot ink_k_29 { at = (0px, 7px); fill = k; } dot ink_w_29 { at = (1px, 7px); fill = w; } dot ink_k_30 { at = (2px, 7px); fill = k; } dot ink_w_30 { at = (3px, 7px); fill = w; } dot ink_k_31 { at = (4px, 7px); fill = k; } dot ink_w_31 { at = (5px, 7px); fill = w; } dot ink_k_32 { at = (6px, 7px); fill = k; } dot ink_w_32 { at = (7px, 7px); fill = w; } }
-      chart body box {
+      chart body { layout = box;
         fill = kramp;
         grain = none;
         face north { stamp chk { at = (0px, 0px); } }
@@ -126,7 +126,7 @@ model main {
     bind bone root to skeleton.root;
     geometry { bone root { cube c0 { origin = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.body; } } }
   }
-  settings { density = 16; forward = north; profile = block; } skeleton = S; use C as c { skeleton = R; skin = s; }
+  settings { density = 16; forward = north; profile = block; } skeleton = S; use c : C { skeleton = R; skin = s; }
 }`;
 assert.equal(gateFailed(confetti, 'anti_noise_coherence'), true);
 
@@ -134,14 +134,14 @@ assert.equal(gateFailed(confetti, 'anti_noise_coherence'), true);
 const buried = `ashfox 1
 model main {
   ${baseSkeleton}
-  surface contract Skin { chart a box { coverage = opaque; } chart b box { coverage = opaque; } material = opaque; }
+  resource Skin : surface_contract { chart a { layout = box; coverage = opaque; } chart b { layout = box; coverage = opaque; } material = opaque; }
   surface s: Skin {
     material = opaque;
     texture t {
       background = bg; background_alpha = 255;
       palette { bg = #101010; dark = (#202020, #383838, #505050); light = (#a0a0a0, #d0d0d0, #f0f0f0); }
-      chart a box { fill = dark; grain = none; pattern border { paint = light; width = 1px; edges = all; } }
-      chart b box { fill = dark; grain = none; pattern border { paint = light; width = 1px; edges = all; } }
+      chart a { layout = box; fill = dark; grain = none; pattern border { paint = light; width = 1px; edges = all; } }
+      chart b { layout = box; fill = dark; grain = none; pattern border { paint = light; width = 1px; edges = all; } }
     }
   }
   component C {
@@ -155,7 +155,7 @@ model main {
       }
     }
   }
-  settings { density = 16; forward = north; profile = block; } skeleton = S; use C as c { skeleton = R; skin = s; }
+  settings { density = 16; forward = north; profile = block; } skeleton = S; use c : C { skeleton = R; skin = s; }
 }`;
 assert.equal(gateFailed(buried, 'no_buried_hidden_cubes'), true);
 
@@ -199,19 +199,19 @@ assert.equal(canonicalJsonString(rA), canonicalJsonString(rB));
 // 7. Overhanging expression_slot (front & socketed lateral_pair) fails no_overhanging_expression_slots
 const exprModel = (slotDecl: string, headExtras = ''): string => `ashfox 1
 model main {
-  rig contract R {
+  resource R : rig_contract {
     joint root { parent = none; role = root; channels = rotation; }
     joint head { parent = root; role = head; channels = rotation; }
   }
-  skeleton S implements R {
+  skeleton S : R {
     bind root { parent_origin = (0u, 0u, 0u); }
     bind head { parent_origin = (0u, 8u, -5u); }
   }
-  socket contract HeadSocket {}
-  surface contract Skin {
-    chart body box { coverage = opaque; }
-    ${headExtras ? 'chart jaw box { coverage = opaque; }' : ''}
-    chart eye flat { coverage = opaque; }
+  resource HeadSocket : socket_contract {}
+  resource Skin : surface_contract {
+    chart body { layout = box; coverage = opaque; }
+    ${headExtras ? 'chart jaw { layout = box; coverage = opaque; }' : ''}
+    chart eye { layout = flat; coverage = opaque; }
     material = cutout;
   }
   surface s: Skin {
@@ -219,9 +219,9 @@ model main {
     texture t {
       background = bg; background_alpha = 0;
       palette { bg = #000000; dark = (#202020, #383838, #505050); light = (#a0a0a0, #d0d0d0, #f0f0f0); iris = (#1d6c78, #30a0b0, #6bd2e0); }
-      chart body box { fill = dark; grain = none; pattern border { paint = light; width = 1px; edges = all; } }
-      ${headExtras ? 'chart jaw box { fill = dark; grain = none; pattern border { paint = light; width = 1px; edges = all; } }' : ''}
-      chart eye flat { fill = light; grain = none; pattern border { paint = iris; width = 1px; edges = all; } }
+      chart body { layout = box; fill = dark; grain = none; pattern border { paint = light; width = 1px; edges = all; } }
+      ${headExtras ? 'chart jaw { layout = box; fill = dark; grain = none; pattern border { paint = light; width = 1px; edges = all; } }' : ''}
+      chart eye { layout = flat; fill = light; grain = none; pattern border { paint = iris; width = 1px; edges = all; } }
     }
   }
   component HeadComp {
@@ -246,8 +246,8 @@ model main {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = S;
-  use Body as b { skeleton = R; skin = s; }
-  use HeadComp as hc { skin = s; }
+  use b : Body { skeleton = R; skin = s; }
+  use hc : HeadComp { skin = s; }
   connect b.head_mount -> hc.mount;
 }`;
 
@@ -375,11 +375,11 @@ for (const product of bodies) {
 // Rotated joint floating-part suggestedFix transforms world delta into authored coordinates
 const buildRotatedFloat = (fx: number, fy: number, fz: number): string => `ashfox 1
 model main {
-  rig contract R { joint root { parent = none; role = root; channels = rotation; } }
-  skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }
-  surface contract Skin {
-    chart b1 box { coverage = opaque; }
-    chart b2 box { coverage = opaque; }
+  resource R : rig_contract { joint root { parent = none; role = root; channels = rotation; } }
+  skeleton S : R { bind root { parent_origin = (0u, 0u, 0u); } }
+  resource Skin : surface_contract {
+    chart b1 { layout = box; coverage = opaque; }
+    chart b2 { layout = box; coverage = opaque; }
     material = opaque;
   }
   surface s: Skin {
@@ -387,8 +387,8 @@ model main {
     texture t {
       background = bg; background_alpha = 255;
       palette { bg = #101014; tone = (#404048, #686874, #90909e); trim = (#24242a, #484854, #707080); }
-      chart b1 box { fill = tone; pattern border { paint = trim; width = 1px; edges = all; } }
-      chart b2 box { fill = tone; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart b1 { layout = box; fill = tone; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart b2 { layout = box; fill = tone; pattern border { paint = trim; width = 1px; edges = all; } }
     }
   }
   component Body {
@@ -408,7 +408,7 @@ model main {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = S;
-  use Body as b { skeleton = R; skin = s; }
+  use b : Body { skeleton = R; skin = s; }
 }`;
 const rotFloatLibs = loadStdLibs();
 const evalRot = (source: string) => {

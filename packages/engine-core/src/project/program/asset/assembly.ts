@@ -22,33 +22,12 @@ import {
   type AssetReader,
 } from './parserSupport';
 
-const readUseCallArgs = (reader: AssetReader, parameterSets: AssetParamSetDecl[]): void => {
-  if (!reader.match('(')) return;
-  while (!reader.check(')') && !reader.end()) {
-    const id = reader.id('Expected parameter name.');
-    reader.expect('=', 'Expected = after parameter name.');
-    const value = reader.expression();
-    parameterSets.push(
-      Object.freeze({
-        kind: 'param-set',
-        id: id.value,
-        value,
-        span: join(id.span, value.span),
-      }),
-    );
-    if (!reader.match(',')) break;
-  }
-  reader.expect(')', 'Expected ) to close component arguments.');
-};
-
 const readAssemblyUse = (reader: AssetReader): AssetAssemblyUse => {
   const start = reader.expectWord('use', 'Expected use.');
-  const component = reader.qualified('Expected component name.');
+  const first = reader.qualified('Expected component or instance name.');
   const parameterSets: AssetParamSetDecl[] = [];
-  readUseCallArgs(reader, parameterSets);
-  const id = reader.checkWord('as')
-    ? (reader.take(), reader.id('Expected component instance name.').value)
-    : component.segments[component.segments.length - 1]!;
+  const component = reader.match(':') ? reader.qualified('Expected component name.') : first;
+  const id = first.segments[first.segments.length - 1]!;
   let endSpan = reader.prevSpan();
   if (reader.check('{')) {
     const close = readBraced(reader, 'component bindings', () => {

@@ -6,7 +6,7 @@ model fireplace {
   traits { tags = [fireplace, hearth]; access = [north]; activities = [warm]; contact = stone; }
   anchor use_point : std.station { at = (0u, 7u, 0u); facing = north; station_kind = "warm"; }
   anchor glow : std.toggle_light { at = (0u, 7u, 0u); emission = hearth; intensity = 68; radius = 15; default_on = true; }
-  export skeleton FireplaceFrame implements frame.FurnitureRig {
+  export skeleton FireplaceFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component Fireplace {
@@ -30,5 +30,5 @@ model fireplace {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = FireplaceFrame;
-  use Fireplace as body { rigging = frame.FurnitureRig; skin = finishes.FireplaceFinish; glow = frame.Lamplight; }
+  use body : Fireplace { rigging = frame.FurnitureRig; skin = finishes.FireplaceFinish; glow = frame.Lamplight; }
 }

@@ -1,42 +1,38 @@
 ashfox 1
 module human_body{
 import "std/model/rig/biped" as biped;
-export surface contract HumanFaceSurface{
-chart neutral flat{coverage=binary;}
-chart blink flat{coverage=binary;}
-chart happy flat{coverage=binary;}
-chart angry flat{coverage=binary;}
-chart hurt flat{coverage=binary;}
+export resource HumanFaceSurface : surface_contract{
+chart neutral { layout = flat;coverage=binary;}
+chart blink { layout = flat;coverage=binary;}
+chart happy { layout = flat;coverage=binary;}
+chart angry { layout = flat;coverage=binary;}
+chart hurt { layout = flat;coverage=binary;}
 material=cutout;
 }
-export surface contract HumanBodySurface{
-chart pelvis box{}
-chart belt box{}
-chart waist box{}
-chart chest box{}
-chart chest_detail box{}
-chart shoulder box{}
-chart neck box{}
-chart head box{}
-chart jaw box{}
-chart brow box{}
-chart ear box{}
-chart upper_arm box{}
-chart forearm box{}
-chart hand box{}
-chart thumb box{}
-chart thigh box{}
-chart shin box{}
-chart boot_cuff box{}
-chart boot box{}
-chart sole box{}
+export resource HumanBodySurface : surface_contract{
+chart pelvis { layout = box;}
+chart belt { layout = box;}
+chart waist { layout = box;}
+chart chest { layout = box;}
+chart chest_detail { layout = box;}
+chart shoulder { layout = box;}
+chart neck { layout = box;}
+chart head { layout = box;}
+chart jaw { layout = box;}
+chart brow { layout = box;}
+chart ear { layout = box;}
+chart upper_arm { layout = box;}
+chart forearm { layout = box;}
+chart hand { layout = box;}
+chart thumb { layout = box;}
+chart thigh { layout = box;}
+chart shin { layout = box;}
+chart boot_cuff { layout = box;}
+chart boot { layout = box;}
+chart sole { layout = box;}
 material=double;
 }
-export component HumanBody(
-param build_width:ratio=1.0,
-param leg_ratio:ratio=1.0,
-param head_scale:ratio=1.0
-){
+export component HumanBody { param build_width:ratio=1.0; param leg_ratio:ratio=1.0; param head_scale:ratio=1.0;
 requires rig skeleton:biped.BipedRig;
 requires surface skin:HumanBodySurface;
 requires surface face_surf:HumanFaceSurface;

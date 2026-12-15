@@ -10,7 +10,7 @@ const ASHFOX_LANGUAGE_KEYWORDS = Object.freeze([
   'import',
   'as',
   'export',
-  'implements',
+  'resource',
   'module',
   'model',
   'sprite',

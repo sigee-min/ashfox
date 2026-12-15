@@ -44,7 +44,7 @@ world reedbank {
     at = (0, 0); radius = 45; center = none; infill = false; dressing = low;
     flatten { elevation = 46; }
     buildings {
-      ${sites.map(([face, , depth, x, z]) => `${depth ? 'cellar' : 'quillery'} as wing_${face} { offset = (${x}, 0, ${z}); facing = ${face}; }`).join('\n')}
+      ${sites.map(([face, , depth, x, z]) => `use wing_${face} : ${depth ? 'cellar' : 'quillery'} { offset = (${x}, 0, ${z}); facing = ${face}; }`).join('\n')}
     }
   }
 }`,
@@ -169,7 +169,7 @@ world facade {
    ${modern ? 'tier = metropolis; plan = grid; palette = concrete_glass;' : ''}
    flatten { elevation = 46; }
    buildings {
-    ${shopSites.map(([face, x, z]) => `store as shop_${face} { offset = (${x}, 0, ${z}); facing = ${face}; }`).join('\n')}
+    ${shopSites.map(([face, x, z]) => `use shop_${face} : store { offset = (${x}, 0, ${z}); facing = ${face}; }`).join('\n')}
    }
  }
 }`,

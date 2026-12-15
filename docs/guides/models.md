@@ -31,7 +31,7 @@ style bright : clean { pattern gradient { to = fill.light; axis = y; } }
 ```
 
 Inside a texture, `chart rim : bright { roughness = 0.3; }` overrides one field.
-Styled charts default to box layout. Use `chart badge flat : bright {}` for a plane.
+Styled charts default to box layout. Use `chart badge : bright { layout = flat;}` for a plane.
 A pattern replaces the inherited pattern of that kind in place. Use `fill.shadow`,
 `fill.base` and `fill.light` in paint fields to sample the final ramp.
 

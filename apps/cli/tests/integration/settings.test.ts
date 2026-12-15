@@ -461,9 +461,9 @@ const verifyIntegration = async (): Promise<Snapshot> => {
     noisyTile,
     `ashfox 1
 sprite noisy_tile {
-  export material stone { ramp { mode = auto; base = #727982; preset = stone; } }
-  export material mortar { ramp { mode = auto; base = #50565f; preset = stone; } }
-  export material bright_moss { ramp { mode = auto; base = #7ab855; preset = organic; } }
+  export resource stone : material { ramp { mode = auto; base = #727982; preset = stone; } }
+  export resource mortar : material { ramp { mode = auto; base = #50565f; preset = stone; } }
+  export resource bright_moss : material { ramp { mode = auto; base = #7ab855; preset = organic; } }
   profile = tile;
   canvas = (64px, 64px);
   fill blocks {

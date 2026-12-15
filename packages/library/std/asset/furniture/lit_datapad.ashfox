@@ -5,7 +5,7 @@ model lit_datapad {
 
   traits { tags = [datapad, screen]; access = [north]; activities = [illuminate]; contact = glass; mount = surface; }
   anchor glow : std.toggle_light { at = (0u, 1u, 0u); default_on = true; }
-  export skeleton LitDatapadFrame implements frame.FurnitureRig {
+  export skeleton LitDatapadFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component LitDatapad {
@@ -23,5 +23,5 @@ model lit_datapad {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = LitDatapadFrame;
-  use LitDatapad as body { rigging = frame.FurnitureRig; skin = finishes.CoalBrazierFinish; glow = frame.Lamplight; }
+  use body : LitDatapad { rigging = frame.FurnitureRig; skin = finishes.CoalBrazierFinish; glow = frame.Lamplight; }
 }

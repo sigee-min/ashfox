@@ -1,20 +1,20 @@
 ashfox 1
 module town_rpg{
-export rig contract TownPropRig{
+export resource TownPropRig : rig_contract{
 joint root{parent=none;role=root;channels=(rotation,scale);}
 }
-export skeleton TownPropSkeleton implements TownPropRig{
+export skeleton TownPropSkeleton : TownPropRig{
 bind root{parent_origin=(0,0,0);}
 }
-export surface contract SignpostSurface{
-chart plinth box{}
-chart post box{}
-chart arm box{}
-chart board box{}
-chart cap box{}
+export resource SignpostSurface : surface_contract{
+chart plinth { layout = box;}
+chart post { layout = box;}
+chart arm { layout = box;}
+chart board { layout = box;}
+chart cap { layout = box;}
 material=double;
 }
-export component Signpost(param height_scale:ratio=1.0){
+export component Signpost { param height_scale:ratio=1.0;
 requires rig skeleton:TownPropRig;
 requires surface skin:SignpostSurface;
 bind bone root to skeleton.root;

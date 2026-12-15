@@ -124,9 +124,9 @@ The supported declaration families are:
 
 - `design` for exact shared dimensions and named checks. See [Precision
   modeling](../guides/precision-modeling.md) for the complete tested pattern.
-- `rig contract` and `skeleton` for motion joints and their concrete rest
+- `resource Name : rig_contract` and `skeleton` for motion joints and their concrete rest
   frames.
-- `surface contract` and `surface` for chart layouts, materials, and pixels.
+- `resource Name : surface_contract` and `surface` for chart layouts, materials, and pixels.
 - `component` for reusable geometry with typed ports.
 - `motion` for named rig-joint tracks.
 - `settings`, `skeleton`, `motions`, `use`, and `connect` statements directly inside `model` for the selected skeleton, motions, component instances, and optional socket connections.
@@ -210,8 +210,8 @@ explicitly when an external layout must be locked.
 **Snippet — a chart contract and concrete surface:**
 
 ```text
-export surface contract Fur {
-  chart body box {
+export resource Fur : surface_contract {
+  chart body { layout = box;
     width = 16px;
     height = 8px;
     coverage = opaque;
@@ -229,7 +229,7 @@ export surface warm_fur: Fur {
       shade = #4a170f;
       coat = (#4a170f, #a83a1f, #e06b32);
     }
-    chart body box {
+    chart body { layout = box;
       origin = (0px, 0px);
       fill = coat;
     }
@@ -256,7 +256,7 @@ that contract by giving every joint a concrete rest origin and frame.
 **Snippet — a rig and its skeleton:**
 
 ```text
-export rig contract CreatureRig {
+export resource CreatureRig : rig_contract {
   joint root {
     parent = none;
     role = root;
@@ -269,7 +269,7 @@ export rig contract CreatureRig {
   }
 }
 
-export skeleton CreatureSkeleton implements CreatureRig {
+export skeleton CreatureSkeleton : CreatureRig {
   bind root {
     parent_origin = (0u, 0u, 0u);
   }
@@ -318,7 +318,7 @@ supported channel: `position`, `rotation`, or `scale`.
 **Snippet — a rest-space relative rotation motion:**
 
 ```text
-export motion idle for CreatureRig {
+export motion idle : CreatureRig {
   duration = 1s;
   fps = 20;
   loop = loop;
@@ -362,7 +362,7 @@ model fox {
   settings { density = 16; forward = north; profile = creature; }
   skeleton = CreatureSkeleton;
   motions = [idle, walk];
-  use CreatureBody as body {
+  use body : CreatureBody {
     skeleton = CreatureRig;
     skin = warm_fur;
   }
@@ -428,22 +428,22 @@ dimensions, or pixel anchors.
 ```ashfox
 ashfox 1
 model sample {
-  export rig contract SampleRig {
+  export resource SampleRig : rig_contract {
     joint root {
       parent = none;
       role = root;
       channels = rotation;
     }
   }
-  export skeleton SampleSkeleton implements SampleRig {
+  export skeleton SampleSkeleton : SampleRig {
     bind root {
       parent_origin = (0u, 0u, 0u);
     }
   }
-  export surface contract Skin {
-    chart base box { width = 16px; height = 4px; coverage = opaque; }
-    chart body box { width = 16px; height = 8px; coverage = opaque; }
-    chart cap box { width = 12px; height = 3px; coverage = opaque; }
+  export resource Skin : surface_contract {
+    chart base { layout = box; width = 16px; height = 4px; coverage = opaque; }
+    chart body { layout = box; width = 16px; height = 8px; coverage = opaque; }
+    chart cap { layout = box; width = 12px; height = 3px; coverage = opaque; }
     material = opaque;
   }
   export surface red: Skin {
@@ -461,18 +461,18 @@ model sample {
         eye = (#b89e78, #fff2d6, #ffffff);
       }
       stamp crest { size = (4px, 3px); rect gold { x = 1px; y = 0px; width = 2px; height = 3px; fill = gold; } dot gold_2 { at = (0px, 1px); mirror = x; fill = gold; } }
-      chart base box {
+      chart base { layout = box;
         origin = (0px, 0px); fill = stone; grain = clustered;
         pattern border { paint = shade; width = 1px; edges = bottom; }
         pattern ao { strength = 0.4; radius = 0.7u; }
       }
-      chart body box {
+      chart body { layout = box;
         origin = (16px, 0px); fill = body; grain = soft;
         pattern gradient { from = shade; to = body; axis = y; space = model; soft = 0.15; }
         pattern ao { strength = 0.35; radius = 0.6u; }
         face north { stamp crest { at = (0px, 0px); protect = true; } }
       }
-      chart cap box {
+      chart cap { layout = box;
         origin = (0px, 16px); fill = gold; grain = none;
         pattern border { paint = eye; width = 1px; edges = top; }
         pattern ao { strength = 0.35; radius = 0.6u; }
@@ -502,7 +502,7 @@ model sample {
       }
     }
   }
-  export motion idle for SampleRig {
+  export motion idle : SampleRig {
     duration = 1s;
     fps = 20;
     loop = loop;
@@ -515,7 +515,7 @@ model sample {
   settings { density = 16; forward = north; profile = block; }
   skeleton = SampleSkeleton;
   motions = [idle];
-  use Body as body {
+  use body : Body {
     dimensions = (4u, 4u, 4u);
     skeleton = SampleRig;
     skin = red;
@@ -531,7 +531,7 @@ Inside a `model` unit, `variant <name> { key = value; ... }` declarations elabor
 
 ```text
 model traveler {
-  use kit.TravelerBody(shoulder_scale = body_scale) as body { skeleton = biped.BipedRig; skin = chosen_skin; }
+  use body : kit.TravelerBody { shoulder_scale = body_scale; skeleton = biped.BipedRig; skin = chosen_skin; }
   variant frost {
     body_scale = 1.2;
     chosen_skin = skins.frost_skin;

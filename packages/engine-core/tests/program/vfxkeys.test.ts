@@ -97,7 +97,7 @@ assert.equal(
   compileWith(`${okEl} element a : lib.arc { radius = 5u..12u; }`).recipe.elements.length,
   2,
 );
-assert.equal(compileWith(`${pal} use lib.burst() { duration = 1s; }`).recipe.durationSeconds, 1);
+assert.equal(compileWith(`${pal} use lib.burst { duration = 1s; }`).recipe.durationSeconds, 1);
 assert.throws(
   () =>
     parseVfxSource(
@@ -137,7 +137,7 @@ rejectsDir(
   'vfx.syntax',
   /^texture/,
 );
-rejectsDir(`${pal} use lib.burst() { duration = 1s; duration = 2s; }`, 'vfx.syntax', /^duration/);
+rejectsDir(`${pal} use lib.burst { duration = 1s; duration = 2s; }`, 'vfx.syntax', /^duration/);
 for (const [header, typo, expected] of [
   ['texture slash_streak', 'texture slash_streek', 'texture kind'],
   ['dissolve directional_wipe', 'dissolve directional_wip', 'dissolve mode'],
@@ -370,8 +370,8 @@ module dup_proto_param {
 rejectsVfxDup(
   `ashfox 1
 module dup_palette {
-  export palette fire { core = #fff7d6; mid = #ff8a24; edge = #b8250e; smoke = #3d2824; }
-  export palette fire { core = #ffffff; mid = #ff9900; edge = #990000; smoke = #222222; }
+  export resource fire : palette { core = #fff7d6; mid = #ff8a24; edge = #b8250e; smoke = #3d2824; }
+  export resource fire : palette { core = #ffffff; mid = #ff9900; edge = #990000; smoke = #222222; }
 }`,
   'unique palette name',
   'fire',
@@ -381,8 +381,8 @@ module dup_palette {
 rejectsVfxDup(
   `ashfox 1
 module dup_palette_mixed {
-  export palette fire { core = #fff7d6; mid = #ff8a24; edge = #b8250e; smoke = #3d2824; }
-  export palette fire { core = Theme.core; mid = #ff9900; edge = #990000; smoke = #222222; }
+  export resource fire : palette { core = #fff7d6; mid = #ff8a24; edge = #b8250e; smoke = #3d2824; }
+  export resource fire : palette { core = Theme.core; mid = #ff9900; edge = #990000; smoke = #222222; }
 }`,
   'unique palette name',
   'fire',
@@ -392,7 +392,7 @@ module dup_palette_mixed {
 rejectsVfxDup(
   `ashfox 1
 module dup_palette_key {
-  export palette fire {
+  export resource fire : palette {
     core = Theme.core;
     core = Theme.mid;
     mid = #ff9900; edge = #990000; smoke = #222222;
@@ -462,8 +462,8 @@ const validUnit = parseVfxSource(
 module distinct_vfx {
   params { radius = 6u; constructor = 1; }
   params { speed = 4; }
-  export palette shared { core = #fff7d6; mid = #ff8a24; edge = #b8250e; smoke = #3d2824; }
-  export palette frost { core = #ffffff; mid = #88ccff; edge = #2255aa; smoke = #223344; }
+  export resource shared : palette { core = #fff7d6; mid = #ff8a24; edge = #b8250e; smoke = #3d2824; }
+  export resource frost : palette { core = #ffffff; mid = #88ccff; edge = #2255aa; smoke = #223344; }
   export element shared : slash_arc { at = 0s..0.4s; radius = 6u..14u; }
   export element ring_fx : ring { at = 0s..0.4s; radius = 2u..8u; }
   export emitter shared : voxel_burst { count = 8; }

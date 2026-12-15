@@ -6,21 +6,21 @@ module hit_crit {
     seed = 521;
   }
 
-  export palette CritGold {
+  export resource CritGold : palette {
     core = #ffffff;
     mid = #ffd24a;
     edge = #c45418;
     smoke = #3b241c;
   }
 
-  export palette CritCrimson {
+  export resource CritCrimson : palette {
     core = #fff5f0;
     mid = #ff5c4d;
     edge = #a61c2b;
     smoke = #381c22;
   }
 
-  export palette CritArcane {
+  export resource CritArcane : palette {
     core = #faf0ff;
     mid = #c470ff;
     edge = #632ab8;

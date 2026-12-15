@@ -24,16 +24,16 @@ import { exportProject } from './fixture';
 const frame = 'frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }';
 const source = `ashfox 1
 model wolf {
-  rig contract R {
+  resource R : rig_contract {
     handedness = right;
     ${frame}
     joint root { parent = none; role = root; ${frame} channels = rotation; mirror = none; }
   }
-  skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); ${frame} } }
-  surface contract Skin {
-    chart a box { coverage = opaque; }
-    chart b box { coverage = opaque; }
-    chart c box { coverage = opaque; }
+  skeleton S : R { bind root { parent_origin = (0u, 0u, 0u); ${frame} } }
+  resource Skin : surface_contract {
+    chart a { layout = box; coverage = opaque; }
+    chart b { layout = box; coverage = opaque; }
+    chart c { layout = box; coverage = opaque; }
     material = opaque;
   }
   surface red: Skin {
@@ -41,9 +41,9 @@ model wolf {
     texture tex {
       background = bg; background_alpha = 255;
       palette { bg = #101010; coat = (#402010, #804020, #c06030); }
-      chart a box { fill = coat; }
-      chart b box { fill = coat; }
-      chart c box { fill = coat; }
+      chart a { layout = box; fill = coat; }
+      chart b { layout = box; fill = coat; }
+      chart c { layout = box; fill = coat; }
     }
   }
   component Body {
@@ -63,7 +63,7 @@ model wolf {
   }
   settings { density = 16; forward = north; }
   skeleton = S;
-  use Body as body { skeleton = R; skin = red; }
+  use body : Body { skeleton = R; skin = red; }
 }`;
 
 const { document, build } = exportProject(source, 'actor-parity');

@@ -5,7 +5,7 @@ model coal_brazier {
 
   traits { tags = [incense_brazier, brazier, light]; access = [north]; activities = [illuminate]; contact = metal; mount = surface; }
   anchor glow : std.toggle_light { at = (0u, 3u, 0u); emission = hearth; intensity = 68; radius = 15; default_on = true; }
-  export skeleton CoalBrazierFrame implements frame.FurnitureRig {
+  export skeleton CoalBrazierFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component CoalBrazier {
@@ -23,5 +23,5 @@ model coal_brazier {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = CoalBrazierFrame;
-  use CoalBrazier as body { rigging = frame.FurnitureRig; skin = finishes.CoalBrazierFinish; glow = frame.Lamplight; }
+  use body : CoalBrazier { rigging = frame.FurnitureRig; skin = finishes.CoalBrazierFinish; glow = frame.Lamplight; }
 }

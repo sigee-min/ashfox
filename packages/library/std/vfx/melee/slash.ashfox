@@ -6,21 +6,21 @@ module slash {
     seed = 491;
   }
 
-  export palette SteelArc {
+  export resource SteelArc : palette {
     core = #ffffff;
     mid = #70c2ff;
     edge = #315eb8;
     smoke = #273245;
   }
 
-  export palette CrimsonSlash {
+  export resource CrimsonSlash : palette {
     core = #fff0eb;
     mid = #eb524b;
     edge = #8f1d27;
     smoke = #382026;
   }
 
-  export palette PhantomSlash {
+  export resource PhantomSlash : palette {
     core = #ebfff8;
     mid = #4ed9b8;
     edge = #236e73;

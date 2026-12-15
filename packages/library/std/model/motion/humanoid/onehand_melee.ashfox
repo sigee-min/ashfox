@@ -1,7 +1,7 @@
 ashfox 1
 module onehand_melee{
 import "std/model/rig/biped" as biped;
-export motion onehand_idle for biped.BipedRig{
+export motion onehand_idle : biped.BipedRig{
 purpose=aim_rest;
 duration=2.0s;fps=24;loop=loop;rest_relative=true;
 track pelvis.position{key 0s=(0,-0.4u,0)smooth;key 1.0s=(0,-0.7u,0)ease_in_out;key 2.0s=(0,-0.4u,0)smooth;}
@@ -13,7 +13,7 @@ track right_forearm.rotation{key 0s=(46deg,0,0)smooth;key 1.0s=(50deg,0,0)ease_i
 track left_arm.rotation{key 0s=(16deg,8deg,-8deg)smooth;key 1.0s=(20deg,8deg,-10deg)ease_in_out;key 2.0s=(16deg,8deg,-8deg)smooth;}
 track left_forearm.rotation{key 0s=(32deg,0,0)smooth;key 1.0s=(36deg,0,0)ease_in_out;key 2.0s=(32deg,0,0)smooth;}
 }
-export motion slash for biped.BipedRig{
+export motion slash : biped.BipedRig{
 duration=0.7s;fps=30;loop=once;
 track pelvis.position{
 key 0s=(0,0,0)ease_in;
@@ -90,7 +90,7 @@ key 0.7s=(0,0,0)smooth;
 }
 hitstop{at=0.42s;hold=0.04s;shake=0.2u;}
 }
-export motion heavy_slash for biped.BipedRig{
+export motion heavy_slash : biped.BipedRig{
 duration=1.05s;fps=30;loop=once;
 track pelvis.position{
 key 0s=(0,0,0)ease_in;
@@ -184,7 +184,7 @@ key 1.05s=(0,0,0)smooth;
 }
 hitstop{at=0.56s;hold=0.06s;shake=0.35u;}
 }
-export motion combo_slash_2 for biped.BipedRig{
+export motion combo_slash_2 : biped.BipedRig{
 duration=0.68s;fps=30;loop=once;
 track pelvis.position{
 key 0s=(0,-0.6u,0)ease_in;
@@ -254,7 +254,7 @@ key 0.68s=(0,0,0)smooth;
 }
 hitstop{at=0.38s;hold=0.04s;shake=0.22u;}
 }
-export motion thrust for biped.BipedRig{
+export motion thrust : biped.BipedRig{
 duration=0.62s;fps=30;loop=once;
 track pelvis.position{
 key 0s=(0,0,0)ease_in;
@@ -324,7 +324,7 @@ key 0.35s=(20deg,0,0) snap;
 key 0.62s=(0,0,0)smooth;
 }
 }
-export motion guard for biped.BipedRig{
+export motion guard : biped.BipedRig{
 purpose=aim;
 duration=1.2s;fps=24;loop=loop;
 track pelvis.position{
@@ -398,7 +398,7 @@ key 0.6s=(20deg,0,0)catmullrom;
 key 1.2s=(18deg,0,0)catmullrom;
 }
 }
-export motion parry_deflect for biped.BipedRig{
+export motion parry_deflect : biped.BipedRig{
 duration=0.55s;fps=30;loop=once;
 track pelvis.position{
 key 0s=(0,-1.0u,0) snap;

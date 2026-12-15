@@ -1,11 +1,11 @@
 ashfox 1
 module throwable{
-export surface contract PipeBombSurface{
-chart casing box{}
-chart endcap box{}
-chart timer box{}
-chart beacon box{}
-chart fuse box{}
+export resource PipeBombSurface : surface_contract{
+chart casing { layout = box;}
+chart endcap { layout = box;}
+chart timer { layout = box;}
+chart beacon { layout = box;}
+chart fuse { layout = box;}
 material=double;
 }
 }

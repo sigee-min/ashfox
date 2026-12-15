@@ -7,14 +7,14 @@ module poison_cloud {
     seed = 229;
   }
 
-  export palette VenomMist {
+  export resource VenomMist : palette {
     core = #f0ffdb;
     mid = #80db42;
     edge = #2b7524;
     smoke = #213621;
   }
 
-  export palette BlightPurple {
+  export resource BlightPurple : palette {
     core = #f7ebff;
     mid = #a85cd6;
     edge = #4b2075;

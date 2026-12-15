@@ -18,7 +18,7 @@ const axis = 'axis = [(12px, 22px), (51px, 22px)];';
 const rotatedAxis = 'axis = [(22px, 12px), (22px, 51px)];';
 const sprite = (model: Model | undefined, shade: string, shape?: string): string => `ashfox 1
 sprite probe {
-  export material m { ramp { mode = auto; base = #7a68c8; preset = gem; } }
+  export resource m : material { ramp { mode = auto; base = #7a68c8; preset = gem; } }
   canvas = (64px, 64px);
   ${model === 'ui_9slice' ? 'profile = ui_9slice; slice = (16px, 16px, 16px, 16px);' : 'profile = item;'}
   ${shape ?? 'rect sample { x = 8px; y = 8px; width = 48px; height = 48px; radius = 9px;'}

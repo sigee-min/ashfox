@@ -1,12 +1,12 @@
 ashfox 1
 module slime{
-export rig contract SlimeRig{
+export resource SlimeRig : rig_contract{
 joint root{parent=none;role=root;channels=(position,rotation,scale);}
 joint body{parent=root;role=chest;channels=(position,scale);}
 joint core{parent=body;role=chest;channels=(position,rotation);}
 joint crest{parent=body;role=prop;attachment=ornament;channels=rotation;}
 }
-export skeleton SlimeSkeleton implements SlimeRig{
+export skeleton SlimeSkeleton : SlimeRig{
 bind root{parent_origin=(0,0,0);}
 bind body{parent_origin=(0,4u,0);}
 bind core{parent_origin=(0,4u,0);}

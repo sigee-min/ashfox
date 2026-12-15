@@ -1,13 +1,13 @@
 ashfox 1
 module cuirass{
-export socket contract ChestArmorSocket{
+export resource ChestArmorSocket : socket_contract{
 }
-export surface contract CuirassSurface{
-chart breastplate box{}
-chart trim box{}
-chart strap box{}
-chart pauldron box{}
-chart rim box{}
+export resource CuirassSurface : surface_contract{
+chart breastplate { layout = box;}
+chart trim { layout = box;}
+chart strap { layout = box;}
+chart pauldron { layout = box;}
+chart rim { layout = box;}
 material=double;
 }
 }

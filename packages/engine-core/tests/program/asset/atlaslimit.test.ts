@@ -41,7 +41,10 @@ for (const [width, height] of [
 }
 
 const compileRibbon = (width: number, origin: number | null, contractWidth = width) => {
-  const source = VALID_ASSET_SOURCE.replaceAll('chart body box', 'chart ribbon flat')
+  const source = VALID_ASSET_SOURCE.replaceAll(
+    'chart body { layout = box',
+    'chart ribbon { layout = flat',
+  )
     .replace('width = 16px;', `width = ${contractWidth}px;`)
     .replace('atlas = (16px, 8px);', origin === null ? '' : `atlas = (${max}px, 8px);`)
     .replace('origin = (0px, 0px);', origin === null ? '' : `origin = (${origin}px, 0px);`)

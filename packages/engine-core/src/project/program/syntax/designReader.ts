@@ -60,8 +60,7 @@ export const readAssetTraits = (
   path: string,
   fail: (message: string, span: AshfoxBlock['span']) => never,
 ): AssetTraits => {
-  if (stmt.name || stmt.typeRef || stmt.implementsRef || stmt.forRef)
-    return fail('Expected an unnamed traits block.', stmt.span);
+  if (stmt.name || stmt.typeRef) return fail('Expected an unnamed traits block.', stmt.span);
   const state: ReaderState = { imports: new Set(), path, diagnostics: [] };
   const result = readTypedDesign(
     state,

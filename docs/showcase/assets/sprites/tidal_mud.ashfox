@@ -1,8 +1,8 @@
 ashfox 1
 sprite tidal_mud {
-  export material tint_a { ramp { mode = auto; base = #987460; preset = warm; } }
-  export material tint_b { ramp { mode = auto; base = #594345; preset = warm; } }
-  export material tint_c { ramp { mode = auto; base = #6d9393; preset = warm; } }
+  export resource tint_a : material { ramp { mode = auto; base = #987460; preset = warm; } }
+  export resource tint_b : material { ramp { mode = auto; base = #594345; preset = warm; } }
+  export resource tint_c : material { ramp { mode = auto; base = #6d9393; preset = warm; } }
 
   profile = tile;
   canvas = (64px, 64px);

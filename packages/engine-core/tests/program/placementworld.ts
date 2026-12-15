@@ -26,7 +26,7 @@ export const worldWith = (ref: WorldStructureRef, chunkSize = 64): WorldProduct 
     const [w, , d] = ref.size;
     const across = aligned(x, degrees % 180 ? d : w);
     const depth = aligned(z, degrees % 180 ? w : d);
-    return `house as house_${facing} { at = (${across}, ${depth}); facing = ${facing}; }`;
+    return `use house_${facing} : house { at = (${across}, ${depth}); facing = ${facing}; }`;
   });
   const source = parseWorldSource(
     `ashfox 1

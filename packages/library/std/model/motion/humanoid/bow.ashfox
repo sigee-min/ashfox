@@ -1,7 +1,7 @@
 ashfox 1
 module bow{
 import "std/model/rig/biped" as biped;
-export motion biped_bow_idle for biped.BipedRig{
+export motion biped_bow_idle : biped.BipedRig{
 purpose=rest;
 duration=2.0s;fps=24;loop=loop;rest_relative=true;
 track pelvis.position{key 0s=(0,-0.4u,0)smooth;key 1.0s=(0,-0.7u,0)ease_in_out;key 2.0s=(0,-0.4u,0)smooth;}
@@ -14,7 +14,7 @@ track left_forearm.rotation{key 0s=(24deg,0,0)smooth;key 2.0s=(24deg,0,0)smooth;
 track right_arm.rotation{key 0s=(36deg,-24deg,12deg)smooth;key 2.0s=(36deg,-24deg,12deg)smooth;}
 track right_forearm.rotation{key 0s=(44deg,0,0)smooth;key 2.0s=(44deg,0,0)smooth;}
 }
-export motion biped_bow_draw for biped.BipedRig{
+export motion biped_bow_draw : biped.BipedRig{
 duration=0.65s;fps=30;loop=hold_on_last_frame;rest_relative=true;
 track pelvis.position{key 0s=(0,-0.2u,0)smooth;key 0.65s=(0,-0.45u,0.2u)ease_out;}
 track spine.rotation{key 0s=(-1deg,-8deg,0)smooth;key 0.65s=(-2deg,-18deg,0)ease_out;}
@@ -35,7 +35,7 @@ track right_shin.rotation{key 0s=(-6deg,0,0)smooth;key 0.65s=(-12deg,0,0)ease_ou
 track right_foot.rotation{key 0s=(12deg,0,-2deg)smooth;key 0.65s=(22deg,0,-4deg)ease_out;}
 cue 0.05s sound "bow_draw" at left_hand;
 }
-export motion biped_bow_aim_hold for biped.BipedRig{
+export motion biped_bow_aim_hold : biped.BipedRig{
 duration=1.4s;fps=24;loop=loop;rest_relative=true;
 track pelvis.position{key 0s=(0,-0.45u,0.2u)smooth;key 0.7s=(0,-0.55u,0.2u)smooth;key 1.4s=(0,-0.45u,0.2u)smooth;}
 track spine.rotation{key 0s=(-2deg,-18deg,0)smooth;key 0.7s=(-2.5deg,-18.5deg,0)smooth;key 1.4s=(-2deg,-18deg,0)smooth;}
@@ -48,7 +48,7 @@ track right_forearm.rotation{key 0s=(22deg,0,140deg)linear;key 1.4s=(22deg,0,140
 track left_leg.rotation{key 0s=(16deg,0,-4deg)linear;key 1.4s=(16deg,0,-4deg)linear;}track left_shin.rotation{key 0s=(-24deg,0,0)linear;key 1.4s=(-24deg,0,0)linear;}track left_foot.rotation{key 0s=(8deg,0,4deg)linear;key 1.4s=(8deg,0,4deg)linear;}
 track right_leg.rotation{key 0s=(-10deg,0,4deg)linear;key 1.4s=(-10deg,0,4deg)linear;}track right_shin.rotation{key 0s=(-12deg,0,0)linear;key 1.4s=(-12deg,0,0)linear;}track right_foot.rotation{key 0s=(22deg,0,-4deg)linear;key 1.4s=(22deg,0,-4deg)linear;}
 }
-export motion biped_bow_release for biped.BipedRig{
+export motion biped_bow_release : biped.BipedRig{
 duration=0.45s;fps=60;loop=once;rest_relative=true;
 track pelvis.position{key 0s=(0,-0.45u,0.2u) snap;key 0.08s=(0,-0.25u,0.5u)ease_out;key 0.45s=(0,-0.2u,0)smooth;}
 track spine.rotation{key 0s=(-2deg,-18deg,0) snap;key 0.08s=(-1deg,-16deg,0)ease_out;key 0.45s=(-1deg,-8deg,0)smooth;}

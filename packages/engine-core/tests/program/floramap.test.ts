@@ -72,8 +72,8 @@ for (const [index, { path }] of WORLD_FLORA_SOURCES.entries()) {
 sprite quartz_frond_${index} {
   profile = tile;
   canvas = (64px, 64px);
-  export material jade { ramp { mode = auto; base = #509a44; preset = organic; } }
-  export material lime { ramp { mode = auto; base = #62a347; preset = organic; } }
+  export resource jade : material { ramp { mode = auto; base = #509a44; preset = organic; } }
+  export resource lime : material { ramp { mode = auto; base = #62a347; preset = organic; } }
   fill base { material = jade; pattern dither { mode = bayer; density = 0.5; to_material = lime; } }
 }`,
   });
@@ -128,7 +128,7 @@ const sharedGrass = (color: string, standaloneFirst: boolean) => {
       path: grassModule,
       source: `ashfox 1
 module colors {
-  export material grass { ramp { mode = auto; base = ${color}; preset = organic; } }
+  export resource grass : material { ramp { mode = auto; base = ${color}; preset = organic; } }
 }`,
     },
     {
@@ -138,7 +138,7 @@ sprite short_grass {
   import "./colors.ashfox" as colors;
   profile = tile;
   canvas = (64px, 64px);
-  export material lime { ramp { mode = auto; base = #62a347; preset = organic; } }
+  export resource lime : material { ramp { mode = auto; base = #62a347; preset = organic; } }
   fill base { material = colors.grass; pattern dither { mode = bayer; density = 0.5; to_material = lime; } }
 }`,
     },

@@ -6,18 +6,18 @@ import { scanStdLibrary, type StdModule } from './scan';
 // whose surfaces and sockets cannot be shared).
 const UNIQUE_KINDS = new Set([
   'component',
-  'rig contract',
-  'socket contract',
-  'surface contract',
+  'rig_contract',
+  'socket_contract',
+  'surface_contract',
   'seq',
 ]);
 
-// Closed list of explicitly aliased duplicates: rig-scoped socket contracts that each rig
+// Closed list of explicitly aliased duplicates: rig-scoped socket_contracts that each rig
 // family declares for its own attachment frames. Anything else must have one owner.
 const ALIASED = new Set([
-  'socket contract CapeMount: std/model/rig/biped, std/model/rig/chibi',
-  'socket contract HandGrip: std/model/rig/biped, std/model/rig/chibi',
-  'socket contract HeadHelmSocket: std/model/armor/helm, std/model/rig/chibi',
+  'socket_contract CapeMount: std/model/rig/biped, std/model/rig/chibi',
+  'socket_contract HandGrip: std/model/rig/biped, std/model/rig/chibi',
+  'socket_contract HeadHelmSocket: std/model/armor/helm, std/model/rig/chibi',
 ]);
 
 const duplicateNames = (modules: ReadonlyMap<string, StdModule>): string[] => {
@@ -42,7 +42,7 @@ assert.deepEqual(duplicateNames(modules), [], 'Duplicate std export names');
 // The staff family has exactly one owner, defining MageStaffSurface.
 const staffOwners = [...modules.values()]
   .filter((m) =>
-    m.exports.some((e) => e.kind === 'surface contract' && e.name === 'MageStaffSurface'),
+    m.exports.some((e) => e.kind === 'surface_contract' && e.name === 'MageStaffSurface'),
   )
   .map((m) => m.spec);
 assert.deepEqual(staffOwners, ['std/model/weapon/staff']);
@@ -53,7 +53,7 @@ const twin = (spec: string): StdModule => ({
   logicalPath: `library/${spec}.ashfox`,
   source: '',
   imports: new Map(),
-  exports: [{ spec, kind: 'surface contract', name: 'RifleSurface', body: [] }],
+  exports: [{ spec, kind: 'surface_contract', name: 'RifleSurface', body: [] }],
 });
 assert.deepEqual(
   duplicateNames(
@@ -62,7 +62,7 @@ assert.deepEqual(
       ['std/a/b/d', twin('std/a/b/d')],
     ]),
   ),
-  ['surface contract RifleSurface: std/a/b/c, std/a/b/d'],
+  ['surface_contract RifleSurface: std/a/b/c, std/a/b/d'],
 );
 
 console.log('std export names: unique');

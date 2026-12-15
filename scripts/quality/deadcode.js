@@ -162,7 +162,7 @@ const main = async () => {
     baseRoot: repoRoot,
     scopePrefixes: checkedSourcePrefixes,
   });
-  const jsFindings = scriptAndSiteFindings({ repoRoot });
+  const jsFindings = scriptAndSiteFindings({ repoRoot, entryFiles });
   const orphanDts = orphanDeclarationFiles({ repoRoot });
   const allUnreachable = [...unreachableTs, ...jsFindings.unreachable];
   for (const file of allUnreachable) {

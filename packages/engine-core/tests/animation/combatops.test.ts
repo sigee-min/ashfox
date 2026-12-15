@@ -9,10 +9,10 @@ const parse = (body: string) =>
   parseAssetSource(
     `ashfox 1
 module combat {
-  rig contract Rig {
+  resource Rig : rig_contract {
     joint root { parent = none; role = root; channels = (position, rotation, scale); }
   }
-  motion attack for Rig { duration = 1s; fps = 20; loop = once; ${body} }
+  motion attack : Rig { duration = 1s; fps = 20; loop = once; ${body} }
 }`,
     path,
   );

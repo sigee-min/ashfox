@@ -18,18 +18,18 @@ model parked {
         steel = (prop.ModernUrbanParams.steel_shadow, prop.ModernUrbanParams.steel_base, prop.ModernUrbanParams.steel_highlight);
       }
       // Grain varies with the compiled variant. Keep unpainted charts identical for world instancing.
-      chart wheel box { fill = rubber; roughness = 0.88; metallic = 0.00; grain = none; pattern gradient { to = steel; axis = y; space = model; soft = 0.35; } pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart body box { fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart cabin box { fill = glass; roughness = 0.10; metallic = 0.05; grain = none; pattern gradient { to = enamel; axis = y; space = model; soft = 0.35; } pattern border { paint = enamel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart roof box { fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart bumper box { fill = aluminum; roughness = 0.34; metallic = 0.55; grain = none; pattern gradient { to = rubber; axis = y; space = model; soft = 0.35; } pattern border { paint = rubber; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart wheel { layout = box; fill = rubber; roughness = 0.88; metallic = 0.00; grain = none; pattern gradient { to = steel; axis = y; space = model; soft = 0.35; } pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart body { layout = box; fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart cabin { layout = box; fill = glass; roughness = 0.10; metallic = 0.05; grain = none; pattern gradient { to = enamel; axis = y; space = model; soft = 0.35; } pattern border { paint = enamel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart roof { layout = box; fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart bumper { layout = box; fill = aluminum; roughness = 0.34; metallic = 0.55; grain = none; pattern gradient { to = rubber; axis = y; space = model; soft = 0.35; } pattern border { paint = rubber; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
       tone painterly;
     }
   }
 
   settings { density = 16; forward = north; profile = prop; }
   skeleton = prop.UrbanPropSkeleton;
-  use sedan.ParkedSedan as body { skeleton = prop.UrbanPropRig; skin = frame_skin; glow = sedan.vehicle_lamps; }
+  use body : sedan.ParkedSedan { skeleton = prop.UrbanPropRig; skin = frame_skin; glow = sedan.vehicle_lamps; }
 
   variant sedan { paint_ramp = (#6e1518, #a3232a, #cf4d52); }
   variant sedan_blue { paint_ramp = (#202b40, #384a6b, #607699); }

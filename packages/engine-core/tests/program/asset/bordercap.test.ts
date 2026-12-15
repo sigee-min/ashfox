@@ -34,15 +34,15 @@ const wsConfig = JSON.stringify({
 
 const buildSource = (contractDecls: string, chartDecls: string, cubes: string): string => `ashfox 1
 model main {
-  rig contract R {
+  resource R : rig_contract {
     handedness = right;
     frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     joint root { parent = none; role = root; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
   }
-  skeleton S implements R {
+  skeleton S : R {
     bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
   }
-  surface contract Skin {
+  resource Skin : surface_contract {
     ${contractDecls}
     material = opaque;
   }
@@ -72,7 +72,7 @@ model main {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = S;
-  use Body as body { skeleton = R; skin = coat; }
+  use body : Body { skeleton = R; skin = coat; }
 }`;
 
 const compileTex = (contractDecls: string, chartDecls: string, cubes: string) => {
@@ -118,14 +118,14 @@ const countColorInRect = (
 // 1. Box charts with edges=top, bottom, sides must skip horizontal caps (up/down) unless face-scoped.
 {
   const { prod, tex, rgba } = compileTex(
-    `chart c_top box { coverage = opaque; }
-     chart c_bot box { coverage = opaque; }
-     chart c_sid box { coverage = opaque; }
-     chart c_explicit box { coverage = opaque; }`,
-    `chart c_top box { fill = fill_c; pattern border { paint = trim_c; width = 1px; edges = top; } }
-     chart c_bot box { fill = fill_c; pattern border { paint = trim_c; width = 1px; edges = bottom; } }
-     chart c_sid box { fill = fill_c; pattern border { paint = trim_c; width = 1px; edges = sides; } }
-     chart c_explicit box { fill = fill_c; face up { pattern border { paint = trim_c; width = 1px; edges = top; } } }`,
+    `chart c_top { layout = box; coverage = opaque; }
+     chart c_bot { layout = box; coverage = opaque; }
+     chart c_sid { layout = box; coverage = opaque; }
+     chart c_explicit { layout = box; coverage = opaque; }`,
+    `chart c_top { layout = box; fill = fill_c; pattern border { paint = trim_c; width = 1px; edges = top; } }
+     chart c_bot { layout = box; fill = fill_c; pattern border { paint = trim_c; width = 1px; edges = bottom; } }
+     chart c_sid { layout = box; fill = fill_c; pattern border { paint = trim_c; width = 1px; edges = sides; } }
+     chart c_explicit { layout = box; fill = fill_c; face up { pattern border { paint = trim_c; width = 1px; edges = top; } } }`,
     `cube b1 { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.c_top; }
      cube b2 { origin = (3u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.c_bot; }
      cube b3 { origin = (8u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.c_sid; }
@@ -157,8 +157,8 @@ const countColorInRect = (
 // 2. Narrow 1u (2px at density=2) faces with edges=all must not flood 100% solid border paint.
 {
   const { prod, tex, rgba } = compileTex(
-    `chart plate box { coverage = opaque; }`,
-    `chart plate box { fill = fill_c; pattern border { paint = trim_c; width = 1px; edges = all; } }`,
+    `chart plate { layout = box; coverage = opaque; }`,
+    `chart plate { layout = box; fill = fill_c; pattern border { paint = trim_c; width = 1px; edges = all; } }`,
     `cube quartz_lamella { origin = (-2u, 0u, 0u); size = (4u, 8u, 1u); surface = skin.plate; }`,
   );
   const node = prod.model.scene.nodes['body/root/quartz_lamella']!;

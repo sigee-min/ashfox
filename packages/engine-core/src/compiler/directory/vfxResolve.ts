@@ -19,8 +19,9 @@ import {
   type VfxModuleIndex,
 } from './vfxIndex';
 
-const useTargetName = (stmt: AshfoxBareStmt, file: string): string => {
-  const first = stmt.items[0];
+const useTargetName = (stmt: AshfoxBareStmt | AshfoxNamedBlock, file: string): string => {
+  if (stmt.kind === 'named-block' && stmt.name) return stmt.name;
+  const first = stmt.kind === 'bare' ? stmt.items[0] : undefined;
   if (!first || first.kind !== 'expr' || first.value.kind !== 'path') {
     return failVfx(file, stmt.span, 'use <module.recipe|element|emitter>', 'invalid use');
   }
@@ -28,11 +29,11 @@ const useTargetName = (stmt: AshfoxBareStmt, file: string): string => {
 };
 
 const readUseOverrides = (
-  stmt: AshfoxBareStmt,
+  stmt: AshfoxBareStmt | AshfoxNamedBlock,
   file: string,
   entryEnv: VfxParamEnv,
 ): Map<string, AshfoxExpr> => {
-  if (!stmt.block) return new Map();
+  if (stmt.kind === 'bare') return new Map();
   const bind = bindVfxExpressions(file, entryEnv);
   const overrides = collectBlockAssigns(stmt.block, file, failVfx, false);
   for (const [key, value] of overrides) {
@@ -42,13 +43,14 @@ const readUseOverrides = (
 };
 
 const assertUseOverrideKeys = (
-  stmt: AshfoxBareStmt,
+  stmt: AshfoxBareStmt | AshfoxNamedBlock,
   params: Readonly<Record<string, AshfoxExpr>>,
   withRoot: boolean,
   file: string,
 ): void => {
   const allowed = [...Object.keys(params), ...(withRoot ? Object.keys(recipeFields) : [])];
-  for (const child of stmt.block?.statements ?? []) {
+  if (stmt.kind === 'bare') return;
+  for (const child of stmt.block.statements) {
     if (child.kind === 'assign' && !allowed.includes(child.path)) {
       failVfx(file, child.span, 'declared param or root key', child.path, allowed);
     }
@@ -129,7 +131,7 @@ const expandRecipeUse = (
 };
 
 const applyUseStatement = (
-  stmt: AshfoxBareStmt,
+  stmt: AshfoxBareStmt | AshfoxNamedBlock,
   file: string,
   idx: VfxModuleIndex,
   entryEnv: VfxParamEnv,

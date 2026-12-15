@@ -7,6 +7,7 @@
     "noEmit": true,
     "baseUrl": ".",
     "paths": {
+      "@ashfox/internal-contracts/program": ["packages/internal-contracts/src/program/index.ts"],
       "@ashfox/engine-core": ["packages/engine-core/src/index.ts"],
       "@ashfox/engine-core/*": ["packages/engine-core/src/*"],
       "@ashfox/internal-contracts": ["packages/internal-contracts/src/index.d.ts"],

@@ -68,7 +68,7 @@ assertOk(
   'std/model/motion/humanoid/lifecycle+std/model/anatomy/human_body',
   'life_m',
   'models/life_m.ashfox',
-  `ashfox 1\nmodel life_m {\n  import "std/model/rig/biped" as rig;\n  import "std/model/anatomy/human_body" as hb;\n  import "std/model/motion/humanoid/lifecycle" as life;\n  settings { density = 16; forward = north; profile = creature; }\n  skeleton = rig.BipedSkeleton;\n  motions = [life.biped_hit_light, life.biped_hit_heavy, life.biped_guard_break, life.biped_stun_loop, life.biped_death_front, life.biped_death_back, life.biped_getup, life.biped_spawn, life.biped_interact_use, life.biped_pickup, life.biped_consume_item, life.biped_victory];\n  surface skin: hb.HumanBodySurface { material = double; texture atlas { density = 2; atlas = (128px, 128px); background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } ${['pelvis', 'belt', 'waist', 'chest', 'chest_detail', 'shoulder', 'neck', 'head', 'jaw', 'brow', 'ear', 'upper_arm', 'forearm', 'hand', 'thumb', 'thigh', 'shin', 'boot_cuff', 'boot', 'sole'].map((c) => `chart ${c} box { fill = tone; }`).join(' ')} } }\n  surface face_s: hb.HumanFaceSurface { material = cutout; texture atlas { density = 2; atlas = (128px, 128px); background = void; background_alpha = 0; palette { void = #000000; tone = (#3c4252, #6f7991, #abb6cf); ink = ramp(#182030, cool); } ${['neutral', 'blink', 'happy', 'angry', 'hurt'].map((c) => `chart ${c} flat { fill = tone; pattern border { paint = ink; width = 1px; edges = top; } mask { rect full { x = 0px; y = 0px; width = 6px; height = 4px; } } }`).join(' ')} } }\n  use hb.HumanBody as body { skeleton = rig.BipedRig; skin = skin; face_surf = face_s; }\n}`,
+  `ashfox 1\nmodel life_m {\n  import "std/model/rig/biped" as rig;\n  import "std/model/anatomy/human_body" as hb;\n  import "std/model/motion/humanoid/lifecycle" as life;\n  settings { density = 16; forward = north; profile = creature; }\n  skeleton = rig.BipedSkeleton;\n  motions = [life.biped_hit_light, life.biped_hit_heavy, life.biped_guard_break, life.biped_stun_loop, life.biped_death_front, life.biped_death_back, life.biped_getup, life.biped_spawn, life.biped_interact_use, life.biped_pickup, life.biped_consume_item, life.biped_victory];\n  surface skin: hb.HumanBodySurface { material = double; texture atlas { density = 2; atlas = (128px, 128px); background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } ${['pelvis', 'belt', 'waist', 'chest', 'chest_detail', 'shoulder', 'neck', 'head', 'jaw', 'brow', 'ear', 'upper_arm', 'forearm', 'hand', 'thumb', 'thigh', 'shin', 'boot_cuff', 'boot', 'sole'].map((c) => `chart ${c} { layout = box; fill = tone; }`).join(' ')} } }\n  surface face_s: hb.HumanFaceSurface { material = cutout; texture atlas { density = 2; atlas = (128px, 128px); background = void; background_alpha = 0; palette { void = #000000; tone = (#3c4252, #6f7991, #abb6cf); ink = ramp(#182030, cool); } ${['neutral', 'blink', 'happy', 'angry', 'hurt'].map((c) => `chart ${c} { layout = flat; fill = tone; pattern border { paint = ink; width = 1px; edges = top; } mask { rect full { x = 0px; y = 0px; width = 6px; height = 4px; } } }`).join(' ')} } }\n  use body : hb.HumanBody { skeleton = rig.BipedRig; skin = skin; face_surf = face_s; }\n}`,
 );
 assertOk(
   'std/model/motion/quadruped',
@@ -83,7 +83,7 @@ model quad_mot {
   settings { density = 16; forward = north; profile = creature; }
   skeleton = quad.QuadrupedSkeleton;
   motions = [idle_kit.quad_idle, qm.quad_trot, qm.quad_run, qm.quad_walk, qm.quad_gallop, qm.quad_sniff, qm.quad_sit, qm.quad_rest, qm.quad_pounce, qm.quad_bite, qm.quad_hit_flinch, qm.quad_death];
-  use body.CanineBody as main { skeleton = quad.QuadrupedRig; skin = body.wolf_coat; }
+  use main : body.CanineBody { skeleton = quad.QuadrupedRig; skin = body.wolf_coat; }
 }`,
 );
 assertOk(
@@ -97,14 +97,14 @@ model wing_mot {
   settings { density = 16; forward = north; profile = creature; }
   skeleton = winged.WingedSkeleton;
   motions = [wm.wing_glide];
-  surface contract BodySurf { chart portrait box { coverage = opaque; } chart b box { coverage = opaque; } material = opaque; }
-  surface skin: BodySurf { material = opaque; texture atlas { density = 2; background = void; background_alpha = 255; palette { ${eyePalette} void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } ${smallFace} ${smallHead} chart b box { fill = tone; } } }
+  resource BodySurf : surface_contract { chart portrait { layout = box; coverage = opaque; } chart b { layout = box; coverage = opaque; } material = opaque; }
+  surface skin: BodySurf { material = opaque; texture atlas { density = 2; background = void; background_alpha = 255; palette { ${eyePalette} void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } ${smallFace} ${smallHead} chart b { layout = box; fill = tone; } } }
   component Body {
     requires rig s: winged.WingedRig; requires surface u: BodySurf;
     bind bone root to s.root; bind bone torso to s.torso; bind bone head to s.head; bind bone left_wing to s.left_wing; bind bone left_wing_tip to s.left_wing_tip; bind bone right_wing to s.right_wing; bind bone right_wing_tip to s.right_wing_tip; bind bone tail to s.tail; bind bone left_leg to s.left_leg; bind bone right_leg to s.right_leg;
     geometry { bone root { cube r { origin = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = u.b; } bone torso { cube t { origin = (-1u, 8u, -1u); size = (2u, 2u, 2u); surface = u.b; } bone head { cube h { origin = (-1u, 13u, -1u); size = (2u, 2u, 2u); surface = u.portrait; } } bone left_wing { cube lw { origin = (-5u, 10u, -1u); size = (2u, 2u, 2u); surface = u.b; } bone left_wing_tip { cube lwt { origin = (-8u, 10u, -1u); size = (2u, 2u, 2u); surface = u.b; } } } bone right_wing { cube rw { origin = (2u, 10u, -1u); size = (2u, 2u, 2u); surface = u.b; } bone right_wing_tip { cube rwt { origin = (5u, 10u, -1u); size = (2u, 2u, 2u); surface = u.b; } } } bone tail { cube tl { origin = (-1u, 8u, 2u); size = (2u, 2u, 2u); surface = u.b; } } bone left_leg { cube ll { origin = (-2u, 4u, -1u); size = (2u, 2u, 2u); surface = u.b; } } bone right_leg { cube rl { origin = (0u, 4u, -1u); size = (2u, 2u, 2u); surface = u.b; } } } } }
   }
-  use Body as main { s = winged.WingedRig; u = skin; }
+  use main : Body { s = winged.WingedRig; u = skin; }
 }`,
 );
 
@@ -117,13 +117,13 @@ model helm_c {
   import "std/model/armor/helm" as h;
   settings { density = 16; forward = north; profile = prop; }
   skeleton = h.HelmSkeleton;
-  surface skin: h.HelmSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } ${['dome', 'rim', 'crest', 'cheek', 'neck', 'visor'].map((c) => `chart ${c} box { fill = tone; }`).join(' ')} } }
+  surface skin: h.HelmSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } ${['dome', 'rim', 'crest', 'cheek', 'neck', 'visor'].map((c) => `chart ${c} { layout = box; fill = tone; }`).join(' ')} } }
   component H {
     requires rig s: h.HelmRig; requires surface u: h.HelmSurface;
     bind bone root to s.root; bind bone visor to s.visor;
     geometry { bone root { cube d { origin = (-4u, 0u, -4u); size = (8u, 6u, 8u); surface = u.dome; } cube r { origin = (-4u, -1u, -4u); size = (8u, 1u, 8u); surface = u.rim; } cube c { origin = (-1u, 6u, -3u); size = (2u, 2u, 6u); surface = u.crest; } cube k { origin = (-5u, 0u, -2u); size = (1u, 3u, 4u); surface = u.cheek; } cube n { origin = (-3u, 0u, 4u); size = (6u, 3u, 1u); surface = u.neck; } bone visor { cube v { origin = (-3u, 2u, -5u); size = (6u, 2u, 1u); surface = u.visor; } } } }
   }
-  use H as main { s = h.HelmRig; u = skin; }
+  use main : H { s = h.HelmRig; u = skin; }
 }`,
 );
 assertOk(
@@ -134,16 +134,16 @@ assertOk(
 model cuir_c {
   import "std/model/armor/cuirass" as cu;
   settings { density = 16; forward = north; profile = prop; }
-  rig contract R { joint root { parent = none; role = root; channels = rotation; } socket chest_armor: cu.ChestArmorSocket { joint = root; capacity = one; } }
-  skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }
+  resource R : rig_contract { joint root { parent = none; role = root; channels = rotation; } socket chest_armor: cu.ChestArmorSocket { joint = root; capacity = one; } }
+  skeleton S : R { bind root { parent_origin = (0u, 0u, 0u); } }
   skeleton = S;
-  surface skin: cu.CuirassSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } ${['breastplate', 'trim', 'strap', 'pauldron', 'rim'].map((c) => `chart ${c} box { fill = tone; }`).join(' ')} } }
+  surface skin: cu.CuirassSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } ${['breastplate', 'trim', 'strap', 'pauldron', 'rim'].map((c) => `chart ${c} { layout = box; fill = tone; }`).join(' ')} } }
   component C {
     requires rig s: R; requires surface u: cu.CuirassSurface;
     bind bone root to s.root;
     geometry { bone root { cube b { origin = (-4u, 0u, -3u); size = (8u, 8u, 6u); surface = u.breastplate; } cube t { origin = (-3u, 8u, -2u); size = (6u, 1u, 4u); surface = u.trim; } cube st { origin = (-4u, -1u, -3u); size = (8u, 1u, 6u); surface = u.strap; } cube p { origin = (-6u, 6u, -2u); size = (2u, 2u, 4u); surface = u.pauldron; } cube rm { origin = (4u, 6u, -2u); size = (2u, 2u, 4u); surface = u.rim; } } }
   }
-  use C as main { s = R; u = skin; }
+  use main : C { s = R; u = skin; }
 }`,
 );
 assertOk(
@@ -154,16 +154,16 @@ assertOk(
 model sh_c {
   import "std/model/armor/shield" as sh;
   settings { density = 16; forward = north; profile = prop; }
-  rig contract R { joint root { parent = none; role = root; channels = rotation; } }
-  skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }
+  resource R : rig_contract { joint root { parent = none; role = root; channels = rotation; } }
+  skeleton S : R { bind root { parent_origin = (0u, 0u, 0u); } }
   skeleton = S;
-  surface skin: sh.ShieldSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } ${['face', 'tip', 'rim', 'boss', 'grip'].map((c) => `chart ${c} box { fill = tone; }`).join(' ')} } }
+  surface skin: sh.ShieldSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } ${['face', 'tip', 'rim', 'boss', 'grip'].map((c) => `chart ${c} { layout = box; fill = tone; }`).join(' ')} } }
   component C {
     requires rig s: R; requires surface u: sh.ShieldSurface;
     bind bone root to s.root;
     geometry { bone root { cube f { origin = (-4u, 2u, -1u); size = (8u, 8u, 2u); surface = u.face; } cube tp { origin = (-3u, 0u, -1u); size = (6u, 2u, 2u); surface = u.tip; } cube rm { origin = (-5u, 2u, -1u); size = (1u, 8u, 2u); surface = u.rim; } cube bs { origin = (-1u, 5u, -2u); size = (2u, 2u, 1u); surface = u.boss; } cube gp { origin = (-1u, 4u, 1u); size = (2u, 4u, 1u); surface = u.grip; } } }
   }
-  use C as main { s = R; u = skin; }
+  use main : C { s = R; u = skin; }
 }`,
 );
 
@@ -210,12 +210,12 @@ const boxKitCases: readonly [string, string, string, string, string, string, rea
     ],
   ];
 for (const [spec, rig, skel, surf, comp, mat, charts] of boxKitCases) {
-  const chartBlocks = charts.map((c) => `chart ${c} box { fill = tone; }`).join(' ');
+  const chartBlocks = charts.map((c) => `chart ${c} { layout = box; fill = tone; }`).join(' ');
   assertOk(
     `${spec}#${comp}`,
     'p',
     'models/p.ashfox',
-    `ashfox 1\nmodel p {\n  import "${spec}" as prop;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = prop.${skel};\n  surface skin: prop.${surf} { material = ${mat}; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } ${chartBlocks} } }\n  use prop.${comp} as main { skeleton = prop.${rig}; skin = skin; }\n}`,
+    `ashfox 1\nmodel p {\n  import "${spec}" as prop;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = prop.${skel};\n  surface skin: prop.${surf} { material = ${mat}; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } ${chartBlocks} } }\n  use main : prop.${comp} { skeleton = prop.${rig}; skin = skin; }\n}`,
   );
 }
 
@@ -223,25 +223,25 @@ const grassRes = assertOk(
   'std/model/nature/foliage#GrassTuft',
   'fol_test',
   'models/fol_test.ashfox',
-  `ashfox 1\nmodel fol_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.GrassSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart blade flat { fill = tone; } } }\n  use fol.GrassTuft as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
+  `ashfox 1\nmodel fol_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.GrassSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart blade { layout = flat; fill = tone; } } }\n  use main : fol.GrassTuft { skeleton = nat.FoliageRig; skin = skin; }\n}`,
 );
 const fernRes = assertOk(
   'std/model/nature/foliage#FernCluster',
   'fern_test',
   'models/fern_test.ashfox',
-  `ashfox 1\nmodel fern_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.FernSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart frond flat { fill = tone; } } }\n  use fol.FernCluster as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
+  `ashfox 1\nmodel fern_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.FernSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart frond { layout = flat; fill = tone; } } }\n  use main : fol.FernCluster { skeleton = nat.FoliageRig; skin = skin; }\n}`,
 );
 const reedRes = assertOk(
   'std/model/nature/foliage#Reeds',
   'reed_test',
   'models/reed_test.ashfox',
-  `ashfox 1\nmodel reed_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.ReedSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart stalk box { fill = tone; } chart cattail box { fill = tone; } chart blade flat { fill = tone; } } }\n  use fol.Reeds as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
+  `ashfox 1\nmodel reed_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.ReedSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart stalk { layout = box; fill = tone; } chart cattail { layout = box; fill = tone; } chart blade { layout = flat; fill = tone; } } }\n  use main : fol.Reeds { skeleton = nat.FoliageRig; skin = skin; }\n}`,
 );
 assertOk(
   'std/model/nature/foliage#FallenLog',
   'log_test',
   'models/log_test.ashfox',
-  `ashfox 1\nmodel log_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.FallenLogSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart bark box { fill = tone; } chart bark_top box { fill = tone; } chart hollow box { fill = tone; } chart stub box { fill = tone; } chart moss box { fill = tone; } chart fungus box { fill = tone; } } }\n  use fol.FallenLog as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
+  `ashfox 1\nmodel log_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.FallenLogSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart bark { layout = box; fill = tone; } chart bark_top { layout = box; fill = tone; } chart hollow { layout = box; fill = tone; } chart stub { layout = box; fill = tone; } chart moss { layout = box; fill = tone; } chart fungus { layout = box; fill = tone; } } }\n  use main : fol.FallenLog { skeleton = nat.FoliageRig; skin = skin; }\n}`,
 );
 const assertNoFloating = (spec: string, entry: string, file: string, src: string) => {
   const res = assertOk(spec, entry, file, src);
@@ -260,32 +260,32 @@ const berryRes = assertNoFloating(
   'std/model/nature/foliage#BerryBush',
   'bush_test',
   'models/bush_test.ashfox',
-  `ashfox 1\nmodel bush_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.BushSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart stem box { fill = tone; } chart leaf_low flat { fill = tone; } chart leaf_mid flat { fill = tone; } chart leaf_top flat { fill = tone; } chart berry flat { fill = tone; } } }\n  use fol.BerryBush as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
+  `ashfox 1\nmodel bush_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.BushSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart stem { layout = box; fill = tone; } chart leaf_low { layout = flat; fill = tone; } chart leaf_mid { layout = flat; fill = tone; } chart leaf_top { layout = flat; fill = tone; } chart berry { layout = flat; fill = tone; } } }\n  use main : fol.BerryBush { skeleton = nat.FoliageRig; skin = skin; }\n}`,
 );
 assertNoFloating(
   'std/model/nature/foliage#Bush',
   'plain_bush_test',
   'models/plain_bush_test.ashfox',
-  `ashfox 1\nmodel plain_bush_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.ShrubSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart stem box { fill = tone; } chart leaf_low flat { fill = tone; } chart leaf_mid flat { fill = tone; } chart leaf_top flat { fill = tone; } } }\n  use fol.Bush as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
+  `ashfox 1\nmodel plain_bush_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.ShrubSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart stem { layout = box; fill = tone; } chart leaf_low { layout = flat; fill = tone; } chart leaf_mid { layout = flat; fill = tone; } chart leaf_top { layout = flat; fill = tone; } } }\n  use main : fol.Bush { skeleton = nat.FoliageRig; skin = skin; }\n}`,
 );
 assertNoFloating(
   'std/model/nature/foliage#Hedge',
   'hedge_test',
   'models/hedge_test.ashfox',
-  `ashfox 1\nmodel hedge_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.HedgeSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart stem box { fill = tone; } chart leaf_low flat { fill = tone; } chart leaf_top flat { fill = tone; } } }\n  use fol.Hedge as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
+  `ashfox 1\nmodel hedge_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.HedgeSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart stem { layout = box; fill = tone; } chart leaf_low { layout = flat; fill = tone; } chart leaf_top { layout = flat; fill = tone; } } }\n  use main : fol.Hedge { skeleton = nat.FoliageRig; skin = skin; }\n}`,
 );
 assertNoFloating(
   'std/model/nature/foliage#Hedge(1.5)',
   'hedge_scaled_test',
   'models/hedge_scaled_test.ashfox',
-  `ashfox 1\nmodel hedge_scaled_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.HedgeSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart stem box { fill = tone; } chart leaf_low flat { fill = tone; } chart leaf_top flat { fill = tone; } } }\n  use fol.Hedge(hedge_scale = 1.5) as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
+  `ashfox 1\nmodel hedge_scaled_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.HedgeSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart stem { layout = box; fill = tone; } chart leaf_low { layout = flat; fill = tone; } chart leaf_top { layout = flat; fill = tone; } } }\n  use main : fol.Hedge { hedge_scale = 1.5; skeleton = nat.FoliageRig; skin = skin; }\n}`,
 );
 for (const treeComp of ['OakTree', 'BirchTree', 'PineTree'] as const) {
   assertNoFloating(
     `std/model/nature/foliage#${treeComp}`,
     `${treeComp.toLowerCase()}_test`,
     `models/${treeComp.toLowerCase()}_test.ashfox`,
-    `ashfox 1\nmodel ${treeComp.toLowerCase()}_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.TreeSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart bark box { fill = tone; } chart crown_low flat { fill = tone; } chart crown_mid flat { fill = tone; } chart crown_top flat { fill = tone; } } }\n  use fol.${treeComp} as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
+    `ashfox 1\nmodel ${treeComp.toLowerCase()}_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.TreeSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart bark { layout = box; fill = tone; } chart crown_low { layout = flat; fill = tone; } chart crown_mid { layout = flat; fill = tone; } chart crown_top { layout = flat; fill = tone; } } }\n  use main : fol.${treeComp} { skeleton = nat.FoliageRig; skin = skin; }\n}`,
   );
 }
 

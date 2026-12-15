@@ -118,8 +118,8 @@ const assertEvidenceFrozenAndValid = (
 // 1. Mixed item sprite: shapes, clip_to, pattern, erase, outline + inner_rim.
 const mixedItemSource = `ashfox 1
 sprite badge_item {
-  export material steel { ramp { mode = auto; base = #7b93a8; preset = metal; } }
-  export material gold { ramp { mode = auto; base = #d8a642; preset = warm; } }
+  export resource steel : material { ramp { mode = auto; base = #7b93a8; preset = metal; } }
+  export resource gold : material { ramp { mode = auto; base = #d8a642; preset = warm; } }
   profile = item;
   canvas = (64px, 64px);
   ellipse body {
@@ -202,7 +202,7 @@ assert.throws(() => {
 // 2. Full-coverage tile sprite (100% populated, zero null slots).
 const fullTileSource = `ashfox 1
 sprite full_tile {
-  export material stone { ramp { mode = auto; base = #6e747c; preset = stone; } }
+  export resource stone : material { ramp { mode = auto; base = #6e747c; preset = stone; } }
   profile = tile;
   canvas = (64px, 64px);
   fill base {
@@ -233,7 +233,7 @@ assert.equal(tileProd.evidence[64 * 64 - 1]?.layer, 'base');
 // 3. Failure/empty boundary: 100% null evidence slots after full erase.
 const allErasedSource = `ashfox 1
 sprite all_erased {
-  export material stone { ramp { mode = auto; base = #6e747c; preset = stone; } }
+  export resource stone : material { ramp { mode = auto; base = #6e747c; preset = stone; } }
   profile = item;
   canvas = (64px, 64px);
   rect box {
@@ -275,7 +275,7 @@ if (!erasedCompile.ok) {
 // 4. Scale boundary: 256x256 (65,536 slots) single allocation, zero copy, full freeze.
 const scaleSource = `ashfox 1
 sprite scale256 {
-  export material steel { ramp { mode = auto; base = #7b93a8; preset = metal; } }
+  export resource steel : material { ramp { mode = auto; base = #7b93a8; preset = metal; } }
   profile = item;
   canvas = (256px, 256px);
   ellipse disc {
@@ -318,7 +318,7 @@ const paintRim = (layers: string) => {
   const file = 'rim.ashfox';
   const source = `ashfox 1
 sprite rim {
-  export material stone { ramp { mode = auto; base = #343638; preset = stone; } }
+  export resource stone : material { ramp { mode = auto; base = #343638; preset = stone; } }
   profile = item;
   canvas = (64px, 64px);
   rect body {

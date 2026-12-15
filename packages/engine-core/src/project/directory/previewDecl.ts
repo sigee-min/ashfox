@@ -471,7 +471,7 @@ const decodePreviewExpr = (
 
 /** Lowers an `ashfox 1` named `preview` block AST node into a `RawDeclaredPreview`. */
 export const lowerPreviewFromBlock = (stmt: AshfoxNamedBlock, file: string): RawDeclaredPreview => {
-  if (stmt.typeRef || stmt.implementsRef || stmt.forRef) {
+  if (stmt.typeRef) {
     failDecl(file, 'Unexpected preview header clause');
   }
   const properties: Record<string, unknown> = {};

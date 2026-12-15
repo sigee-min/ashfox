@@ -36,7 +36,7 @@ ${livestockImports}
     at = (-26, 20); radius = 12; safe_zone = 16;
     flatten { blend = 8; }
     plan = main_street; center = none; dressing = low; infill = false;
-    buildings { tavern as inn { offset = (0, 0, 0); facing = south; } }
+    buildings { use inn : tavern { offset = (0, 0, 0); facing = south; } }
   }
   road high_road {
     from = haven; to = (28, -20); width = 4; max_slope = 0.3; surface = cobble;

@@ -7,21 +7,21 @@ module skill_nova {
     seed = 613;
   }
 
-  export palette MeteorCrimson {
+  export resource MeteorCrimson : palette {
     core = #fff6d9;
     mid = #ff7d26;
     edge = #a82214;
     smoke = #362522;
   }
 
-  export palette GlacialStorm {
+  export resource GlacialStorm : palette {
     core = #f0fdff;
     mid = #6bc7f5;
     edge = #2b59a8;
     smoke = #1f2b40;
   }
 
-  export palette ArcaneNova {
+  export resource ArcaneNova : palette {
     core = #faf0ff;
     mid = #c76bf5;
     edge = #6228a8;

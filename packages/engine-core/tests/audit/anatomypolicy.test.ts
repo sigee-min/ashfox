@@ -45,21 +45,21 @@ const makeOverlapModel = (opts: {
   readonly siblingExtra?: string;
 }): string => `ashfox 1
 model main {
-  rig contract R {
+  resource R : rig_contract {
     joint root { parent = none; role = root; channels = rotation; }
     joint chest { parent = root; role=chest; channels = rotation; }
     joint shoulder { parent = chest; role=upper_limb;limb=leg;side=none; channels = rotation; }
   }
-  skeleton S implements R {
+  skeleton S : R {
     bind root { parent_origin = (0u, 0u, 0u); }
     bind chest { parent_origin = (0u, 6u, 0u); }
     bind shoulder { parent_origin = (-2.5u, 2u, 0u); }
   }
-  surface contract Skin {
-    chart base box { coverage = opaque; }
-    chart torso box { coverage = opaque; }
-    ${opts.siblingExtra ? 'chart inner box { coverage = opaque; }' : ''}
-    chart limb box { coverage = opaque; }
+  resource Skin : surface_contract {
+    chart base { layout = box; coverage = opaque; }
+    chart torso { layout = box; coverage = opaque; }
+    ${opts.siblingExtra ? 'chart inner { layout = box; coverage = opaque; }' : ''}
+    chart limb { layout = box; coverage = opaque; }
     material = opaque;
   }
   surface s: Skin {
@@ -73,10 +73,10 @@ model main {
         coat = (#485260, #707d91, #9aa8bf);
         trim = (#2c323b, #454d59, #667282);
       }
-      chart base box { fill = coat; pattern border { paint = trim; width = 1px; edges = all; } }
-      chart torso box { fill = coat; pattern border { paint = trim; width = 1px; edges = all; } }
-      ${opts.siblingExtra ? 'chart inner box { fill = coat; pattern border { paint = trim; width = 1px; edges = all; } }' : ''}
-      chart limb box { fill = coat; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart base { layout = box; fill = coat; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart torso { layout = box; fill = coat; pattern border { paint = trim; width = 1px; edges = all; } }
+      ${opts.siblingExtra ? 'chart inner { layout = box; fill = coat; pattern border { paint = trim; width = 1px; edges = all; } }' : ''}
+      chart limb { layout = box; fill = coat; pattern border { paint = trim; width = 1px; edges = all; } }
       tone painterly;
     }
   }
@@ -101,7 +101,7 @@ model main {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = S;
-  use Body as b { skeleton = R; skin = s; }
+  use b : Body { skeleton = R; skin = s; }
 }`;
 
 // 1. Direct parent-child socket insertion (~44% containment) is allowed with zero penalty.
@@ -158,21 +158,21 @@ const makeExprFaceModel = (opts: {
   readonly accessoryExtra?: string;
 }): string => `ashfox 1
 model main {
-  rig contract R {
+  resource R : rig_contract {
     joint root { parent = none; role = root; channels = rotation; }
     joint head { parent = root; role = head; channels = rotation; }
   }
-  skeleton S implements R {
+  skeleton S : R {
     bind root { parent_origin = (0u, 0u, 0u); }
     bind head { parent_origin = (0u, 8u, 0u); }
   }
-  ${opts.accessoryExtra ? 'socket contract HeadWear {}' : ''}
-  surface contract Skin {
-    chart base box { coverage = opaque; }
-    chart skull box { coverage = opaque; }
-    ${opts.headExtra ? 'chart muzzle box { coverage = opaque; }' : ''}
-    ${opts.accessoryExtra ? 'chart brim box { coverage = opaque; }' : ''}
-    chart eye flat { coverage = binary; }
+  ${opts.accessoryExtra ? 'resource HeadWear : socket_contract {}' : ''}
+  resource Skin : surface_contract {
+    chart base { layout = box; coverage = opaque; }
+    chart skull { layout = box; coverage = opaque; }
+    ${opts.headExtra ? 'chart muzzle { layout = box; coverage = opaque; }' : ''}
+    ${opts.accessoryExtra ? 'chart brim { layout = box; coverage = opaque; }' : ''}
+    chart eye { layout = flat; coverage = binary; }
     material = double;
   }
   surface s: Skin {
@@ -188,11 +188,11 @@ model main {
         eye = #dfd0b0;
       }
       stamp eyes { size = (8px, 2px); rect eye { x = 0px; y = 0px; width = 2px; height = 2px; mirror = x; fill = eye; } }
-      chart base box { fill = coat; pattern border { paint = trim; width = 1px; edges = all; } }
-      chart skull box { fill = coat; pattern border { paint = trim; width = 1px; edges = all; } }
-      ${opts.headExtra ? 'chart muzzle box { fill = coat; pattern border { paint = trim; width = 1px; edges = all; } }' : ''}
-      ${opts.accessoryExtra ? 'chart brim box { fill = coat; pattern border { paint = trim; width = 1px; edges = all; } }' : ''}
-      chart eye flat {
+      chart base { layout = box; fill = coat; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart skull { layout = box; fill = coat; pattern border { paint = trim; width = 1px; edges = all; } }
+      ${opts.headExtra ? 'chart muzzle { layout = box; fill = coat; pattern border { paint = trim; width = 1px; edges = all; } }' : ''}
+      ${opts.accessoryExtra ? 'chart brim { layout = box; fill = coat; pattern border { paint = trim; width = 1px; edges = all; } }' : ''}
+      chart eye { layout = flat;
         mask { rect panel1 { mirror = x; x = 1px; y = 0.5px; width = 2px; height = 2px; } }
         fill = coat;
         stamp eyes { at = (2px, 1px); protect = true; }
@@ -240,8 +240,8 @@ model main {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = S;
-  use Body as b { skeleton = R; skin = s; }
-  ${opts.accessoryExtra ? 'use BrimHat as hat { skin = s; } connect b.head_wear -> hat.mount;' : ''}
+  use b : Body { skeleton = R; skin = s; }
+  ${opts.accessoryExtra ? 'use hat : BrimHat { skin = s; } connect b.head_wear -> hat.mount;' : ''}
 }`;
 
 const clearFace = compileSource(

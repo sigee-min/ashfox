@@ -1,32 +1,32 @@
 ashfox 1
 module skill_slot {
-  export material slot_bezel {
+  export resource slot_bezel : material {
     ramp { mode = auto; base = #5a6678; preset = metal; }
   }
-  export material slot_well {
+  export resource slot_well : material {
     ramp { mode = auto; base = #2d333d; preset = cool; }
   }
-  export material cooldown_veil {
+  export resource cooldown_veil : material {
     ramp { mode = auto; base = #3f4f66; preset = cool; }
   }
-  export material ready_gold {
+  export resource ready_gold : material {
     ramp { mode = auto; base = #e8b845; preset = warm; }
   }
-  export material active_cyan {
+  export resource active_cyan : material {
     ramp { mode = auto; base = #4ed8eb; preset = emissive; }
   }
-  export material badge_slate {
+  export resource badge_slate : material {
     ramp { mode = auto; base = #454e5e; preset = metal; }
   }
 
-  export mask slot_frame {
+  export resource slot_frame : mask {
     width = 96px;
     height = 96px;
     rect outer { x = 4px; y = 4px; width = 88px; height = 88px; chamfer = 10px; }
     rect inner { mode = subtract; x = 14px; y = 14px; width = 68px; height = 68px; radius = 6px; }
   }
 
-  export mask hotkey_badge {
+  export resource hotkey_badge : mask {
     width = 32px;
     height = 32px;
     rect box { x = 2px; y = 2px; width = 28px; height = 28px; radius = 6px; }

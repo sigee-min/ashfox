@@ -31,7 +31,7 @@ const workspaceConfig = (): string =>
 
 const source = `ashfox 1
 model main {
-  rig contract R {
+  resource R : rig_contract {
     handedness = right;
     frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     joint root {
@@ -40,16 +40,16 @@ model main {
       channels = rotation; mirror = none;
     }
   }
-  skeleton S implements R {
+  skeleton S : R {
     bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
   }
-  surface contract Skin {
-    chart post box { coverage = opaque; }
-    chart panel box { coverage = opaque; }
-    chart horn box { coverage = opaque; }
-    chart fin box { coverage = opaque; }
-    chart cap box { coverage = opaque; }
-    chart tuft flat { coverage = opaque; }
+  resource Skin : surface_contract {
+    chart post { layout = box; coverage = opaque; }
+    chart panel { layout = box; coverage = opaque; }
+    chart horn { layout = box; coverage = opaque; }
+    chart fin { layout = box; coverage = opaque; }
+    chart cap { layout = box; coverage = opaque; }
+    chart tuft { layout = flat; coverage = opaque; }
     material = opaque;
   }
   surface red: Skin {
@@ -60,12 +60,12 @@ model main {
         bg = #101010;
         coat = (#402010, #804020, #c06030);
       }
-      chart post box { fill = coat; }
-      chart panel box { fill = coat; }
-      chart horn box { fill = coat; }
-      chart fin box { fill = coat; }
-      chart cap box { fill = coat; }
-      chart tuft flat { fill = coat; }
+      chart post { layout = box; fill = coat; }
+      chart panel { layout = box; fill = coat; }
+      chart horn { layout = box; fill = coat; }
+      chart fin { layout = box; fill = coat; }
+      chart cap { layout = box; fill = coat; }
+      chart tuft { layout = flat; fill = coat; }
     }
   }
   component Body {
@@ -108,7 +108,7 @@ model main {
   }
   settings { density = 16; forward = north; }
   skeleton = S;
-  use Body as body {
+  use body : Body {
     skeleton = R;
     skin = red;
   }

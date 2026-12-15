@@ -7,21 +7,21 @@ module level_up {
     seed = 487;
   }
 
-  export palette AscensionGold {
+  export resource AscensionGold : palette {
     core = #fffbe6;
     mid = #f2c44d;
     edge = #9e651c;
     smoke = #362e24;
   }
 
-  export palette RadiantCyan {
+  export resource RadiantCyan : palette {
     core = #ebffff;
     mid = #52dede;
     edge = #236399;
     smoke = #1f2e42;
   }
 
-  export palette ValorEmerald {
+  export resource ValorEmerald : palette {
     core = #ebffef;
     mid = #59e388;
     edge = #1f7d47;

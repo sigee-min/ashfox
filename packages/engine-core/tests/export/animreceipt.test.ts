@@ -22,7 +22,7 @@ declare global {
 const buildSealedMultiClipProject = (): AssetProject => {
   const source = VALID_ASSET_SOURCE.replace(
     'settings { density = 16; forward = north; }',
-    `motion beta_walk for CreatureRig {
+    `motion beta_walk : CreatureRig {
     duration = 1s; fps = 10; loop = loop; rest_relative = true;
     track root.rotation {
       key 0s = (0deg, 0deg, 0deg) linear;
@@ -31,7 +31,7 @@ const buildSealedMultiClipProject = (): AssetProject => {
     cue 0.4s sound "step" at root;
     cue 0.6s event "strike";
   }
-  motion alpha_idle for CreatureRig {
+  motion alpha_idle : CreatureRig {
     duration = 1s; fps = 10; loop = loop; rest_relative = true;
     track root.rotation {
       key 0s = (0deg, 0deg, 0deg) linear;

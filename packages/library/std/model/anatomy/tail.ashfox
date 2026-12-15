@@ -1,19 +1,19 @@
 ashfox 1
 module tail{
-export socket contract TailSocket{
+export resource TailSocket : socket_contract{
 }
-export surface contract FoxPlumeTailSurface{
-chart base box{}
-chart mid box{}
-chart tip box{}
-chart tip_fine box{}
-chart plume flat{coverage=binary;}
+export resource FoxPlumeTailSurface : surface_contract{
+chart base { layout = box;}
+chart mid { layout = box;}
+chart tip { layout = box;}
+chart tip_fine { layout = box;}
+chart plume { layout = flat;coverage=binary;}
 material=double;
 }
-export surface contract LionTailSurface{
-chart base box{}
-chart rise box{}
-chart tuft box{}
+export resource LionTailSurface : surface_contract{
+chart base { layout = box;}
+chart rise { layout = box;}
+chart tuft { layout = box;}
 material=double;
 }
 export component FoxPlumeTail{

@@ -1,29 +1,29 @@
 ashfox 1
 module limb{
-export socket contract LimbSocket{
+export resource LimbSocket : socket_contract{
 }
-export surface contract BeastHindlegSurface{
-chart thigh box{}
-chart shin box{}
-chart hock box{}
-chart paw box{}
+export resource BeastHindlegSurface : surface_contract{
+chart thigh { layout = box;}
+chart shin { layout = box;}
+chart hock { layout = box;}
+chart paw { layout = box;}
 material=double;
 }
-export surface contract RaptorForelegSurface{
-chart leg box{}
-chart foot box{}
-chart talon box{}
+export resource RaptorForelegSurface : surface_contract{
+chart leg { layout = box;}
+chart foot { layout = box;}
+chart talon { layout = box;}
 material=double;
 }
-export surface contract WarriorBootSurface{
-chart leg box{}
-chart cuff box{}
-chart boot box{}
+export resource WarriorBootSurface : surface_contract{
+chart leg { layout = box;}
+chart cuff { layout = box;}
+chart boot { layout = box;}
 material=double;
 }
-export surface contract PauldronSurface{
-chart plate box{}
-chart trim box{}
+export resource PauldronSurface : surface_contract{
+chart plate { layout = box;}
+chart trim { layout = box;}
 material=double;
 }
 export component DigitigradeHindleg{

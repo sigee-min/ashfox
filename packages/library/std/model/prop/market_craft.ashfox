@@ -18,21 +18,21 @@ sign_shadow:color=#473220;
 sign_base:color=#735134;
 sign_highlight:color=#9c724d;
 }
-export rig contract MarketPropRig{
+export resource MarketPropRig : rig_contract{
 joint root{parent=none;role=root;channels=(rotation,scale);}
 }
-export skeleton MarketPropSkeleton implements MarketPropRig{
+export skeleton MarketPropSkeleton : MarketPropRig{
 bind root{parent_origin=(0,0,0);}
 }
-export surface contract MarketSignSurface{
-chart post box{}
-chart arm box{}
-chart panel box{}
+export resource MarketSignSurface : surface_contract{
+chart post { layout = box;}
+chart arm { layout = box;}
+chart panel { layout = box;}
 material=opaque;
 }
-export surface contract MarketBasketSurface{
-chart body box{}
-chart rim box{}
+export resource MarketBasketSurface : surface_contract{
+chart body { layout = box;}
+chart rim { layout = box;}
 material=opaque;
 }
 export component HangingSignboard{
@@ -58,12 +58,12 @@ cube rim{origin=(-4u,6u,-4u);size=(9u,2u,9u);surface=skin.rim;}
 }
 }
 }
-export surface contract MarketStallSurface{
-chart counter box{}
-chart post box{}
-chart awning box{}
-chart valance box{}
-chart goods box{}
+export resource MarketStallSurface : surface_contract{
+chart counter { layout = box;}
+chart post { layout = box;}
+chart awning { layout = box;}
+chart valance { layout = box;}
+chart goods { layout = box;}
 material=opaque;
 }
 // Market stall: counter, four posts, sloped awning with valance and three piles of goods.
@@ -83,12 +83,12 @@ taper goods_c{origin=(-3u,8u,-4u);size=(6u,3u,6u);top_scale=(0.7,0.7);axis=y;sur
 }
 }
 }
-export surface contract WallSignSurface{
-chart plate box{}
-chart arm box{}
-chart chain box{}
-chart panel box{}
-chart emblem box{}
+export resource WallSignSurface : surface_contract{
+chart plate { layout = box;}
+chart arm { layout = box;}
+chart chain { layout = box;}
+chart panel { layout = box;}
+chart emblem { layout = box;}
 material=opaque;
 }
 // Wall-bracket trade sign: plate, arm, chains and a hanging panel with a raised emblem.
@@ -107,15 +107,15 @@ cube emblem{origin=(-1u,2u,-2u);size=(2u,4u,5u);surface=skin.emblem;}
 }
 }
 }
-export surface contract NoticeBoardSurface{
-chart post box{}
-chart board box{}
-chart roof box{}
-chart note box{}
+export resource NoticeBoardSurface : surface_contract{
+chart post { layout = box;}
+chart board { layout = box;}
+chart roof { layout = box;}
+chart note { layout = box;}
 material=opaque;
 }
 // Two-post roofed board of any width and height with three pinned notes.
-export component NoticeBoard(param w:unit,param top:unit,param board_h:unit){
+export component NoticeBoard { param w:unit; param top:unit; param board_h:unit;
 requires rig skeleton:MarketPropRig;
 requires surface skin:NoticeBoardSurface;
 bind bone root to skeleton.root;
@@ -129,9 +129,9 @@ cube note_c{origin=(-1.5u,2u,0.5u)+vec3(0,top - board_h,0);size=(3u,4u,1u);surfa
 }
 }
 }
-export surface contract HerbPotSurface{
-chart pot box{}
-chart herb box{}
+export resource HerbPotSurface : surface_contract{
+chart pot { layout = box;}
+chart herb { layout = box;}
 material=opaque;
 }
 // Row of three clay pots with bushy herbs.
@@ -148,11 +148,11 @@ taper herb_c{origin=(-1u,3u,-1u);size=(2u,6u,2u);top_scale=(1.6,1.6);axis=y;surf
 }
 }
 }
-export surface contract WheelbarrowSurface{
-chart tray box{}
-chart wheel box{}
-chart handle box{}
-chart leg box{}
+export resource WheelbarrowSurface : surface_contract{
+chart tray { layout = box;}
+chart wheel { layout = box;}
+chart handle { layout = box;}
+chart leg { layout = box;}
 material=opaque;
 }
 // Single-wheel barrow: flared tray, wheel, paired handles and rest legs.
@@ -169,10 +169,10 @@ cube leg_l{origin=(-4u,0,4u);size=(1u,4u,1u);mirror_x=leg_r;surface=skin.leg;}
 }
 }
 }
-export surface contract HitchingRailSurface{
-chart post box{}
-chart rail box{}
-chart ring box{}
+export resource HitchingRailSurface : surface_contract{
+chart post { layout = box;}
+chart rail { layout = box;}
+chart ring { layout = box;}
 material=opaque;
 }
 // Two-post hitching rail with iron tether rings.

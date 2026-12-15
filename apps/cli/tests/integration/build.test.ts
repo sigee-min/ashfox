@@ -1,5 +1,8 @@
 import { commandOutput } from './support/observecheck';
-import { BEDROCK_ACTOR_SOURCE } from '../../../../packages/asset-build/tests/integration/support/actor';
+import {
+  ACTOR_SKIN_MODULE,
+  MODULAR_ACTOR_SOURCE,
+} from '../../../../packages/asset-build/tests/integration/support/actor';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -168,9 +171,9 @@ const revision = '0'.repeat(64);
 const projectIdentity = { id: 'cli', revision, createdAt: '2000-01-01T00:00:00.000Z' };
 const modelTarget = { name: 'lantern', format: 'glb', directory: 'dist/lantern' } as const;
 const secondTarget = { ...modelTarget, name: 'lantern_other', directory: 'dist/other' };
-const modelFixture = (id: string, source: string) => {
+const modelFixture = (id: string, source: string, ...modules: DirectoryFile[]) => {
   const file: DirectoryFile = { path: `assets/models/${id}.ashfox`, source };
-  const files = resolveStdLibraryFiles([file]);
+  const files = resolveStdLibraryFiles([file, ...modules]);
   const { configJson: configuration } = buildStandaloneWorkspace({
     entries: [{ name: id, path: file.path }],
     filePaths: files.map((f) => f.path),
@@ -282,7 +285,7 @@ const assertColdWorkerLowering = async (source: string): Promise<void> => {
     );
   const variants = elaborateModelVariants(variantSource, 'assets/models/bedrock_actor.ashfox');
   assert.equal(variants.length, 2);
-  const directory = modelFixture('bedrock_actor', variantSource);
+  const directory = modelFixture('bedrock_actor', variantSource, ACTOR_SKIN_MODULE);
   const matrix = compileDirectoryWorkspace(directory.configuration, directory.files);
   assert.ok(matrix.ok, matrix.ok ? '' : JSON.stringify(matrix.diagnostics));
   assert.equal(matrix.products.length, 2);
@@ -305,7 +308,7 @@ const assertColdWorkerLowering = async (source: string): Promise<void> => {
     assert.equal(hashSpy.mock.calls.filter((call) => call.result === hash).length, 1);
   try {
     for (const variant of variants) {
-      const fixture = modelFixture(variant.modelId, variant.source);
+      const fixture = modelFixture(variant.modelId, variant.source, ACTOR_SKIN_MODULE);
       const task = { kind: 'build-model' as const, ...fixture, damageState: variant.damageState };
       lowerSpy.mock.resetCalls();
       hashSpy.mock.resetCalls();
@@ -343,7 +346,7 @@ const main = async () => {
     'utf8',
   );
   await assertSealedModelBoundary(modelSource);
-  await assertColdWorkerLowering(BEDROCK_ACTOR_SOURCE);
+  await assertColdWorkerLowering(MODULAR_ACTOR_SOURCE);
   const checked = success(await run('check'));
   assert.deepEqual(checked.products.map((p: { kind: string }) => p.kind).sort(), [
     'model',

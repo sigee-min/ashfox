@@ -1,48 +1,48 @@
 ashfox 1
 module equipment {
   import "std/sprite/ui/badges" as badges;
-  export material plate_steel {
+  export resource plate_steel : material {
     ramp { mode = auto; base = #8b9bad; preset = metal; }
   }
-  export material cobalt_alloy {
+  export resource cobalt_alloy : material {
     ramp { mode = auto; base = #5284c7; preset = metal; }
   }
-  export material boiled_leather {
+  export resource boiled_leather : material {
     ramp { mode = auto; base = #8c5438; preset = wood; }
   }
-  export material arcane_cloth {
+  export resource arcane_cloth : material {
     ramp { mode = auto; base = #6a4ca8; preset = cloth; }
   }
-  export material gilded_trim {
+  export resource gilded_trim : material {
     ramp { mode = auto; base = #e0ac3f; preset = warm; }
   }
-  export material emerald_inlay {
+  export resource emerald_inlay : material {
     ramp { mode = auto; base = #44bf70; preset = gem; }
   }
-  export material buckle_iron {
+  export resource buckle_iron : material {
     ramp { mode = auto; base = #545e6b; preset = metal; }
   }
 
-  export mask heater_shield {
+  export resource heater_shield : mask {
     width = 96px;
     height = 104px;
     badge shield_shape { variant = badges.shield_shape.variant; cx = badges.shield_shape.cx; cy = badges.shield_shape.cy; rx = badges.shield_shape.rx; ry = badges.shield_shape.ry; }
   }
 
-  export mask crest_shield {
+  export resource crest_shield : mask {
     width = 96px;
     height = 104px;
     badge crest_shape { variant = badges.crest_shape.variant; cx = badges.crest_shape.cx; cy = badges.crest_shape.cy; rx = badges.crest_shape.rx; ry = badges.crest_shape.ry; }
   }
 
-  export mask helm_dome {
+  export resource helm_dome : mask {
     width = 80px;
     height = 80px;
     ellipse dome { cx = 40px; cy = 36px; rx = 32px; ry = 30px; }
     rect visor_cut { mode = subtract; x = 28px; y = 38px; width = 24px; height = 26px; radius = 4px; }
   }
 
-  export mask ring_band {
+  export resource ring_band : mask {
     width = 64px;
     height = 64px;
     ring band { cx = 32px; cy = 32px; radius = 24px; thickness = 8px; }

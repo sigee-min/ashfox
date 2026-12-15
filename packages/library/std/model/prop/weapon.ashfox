@@ -1,13 +1,13 @@
 ashfox 1
 module weapon{
 import "std/model/rig/biped" as biped;
-export socket contract BladeTipSocket{
+export resource BladeTipSocket : socket_contract{
 }
-export rig contract GripPropRig{
+export resource GripPropRig : rig_contract{
 joint root{parent=none;role=root;channels=rotation;}
 anchor grip{joint=root;offset=(0,0,0);}
 }
-export skeleton GripPropSkeleton implements GripPropRig{
+export skeleton GripPropSkeleton : GripPropRig{
 bind root{parent_origin=(0,0,0);}
 }
 export component GripSocketMount{
@@ -17,21 +17,21 @@ bind bone root to skeleton.root;
 bind socket mount to bone root{frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}}
 geometry{bone root{}}
 }
-export rig contract WeaponRig{
+export resource WeaponRig : rig_contract{
 joint root{parent=none;role=root;channels=rotation;}
 joint blade{parent=root;role=prop;channels=rotation;}
 socket tip:BladeTipSocket{joint=blade;capacity=one;}
 }
-export skeleton WeaponSkeleton implements WeaponRig{
+export skeleton WeaponSkeleton : WeaponRig{
 bind root{parent_origin=(0,0,0);}
 bind blade{parent_origin=(0,6u,0);}
 }
-export surface contract WeaponSurface{
-chart pommel box{}
-chart grip box{}
-chart guard box{}
-chart blade box{}
-chart point box{}
+export resource WeaponSurface : surface_contract{
+chart pommel { layout = box;}
+chart grip { layout = box;}
+chart guard { layout = box;}
+chart blade { layout = box;}
+chart point { layout = box;}
 material=double;
 }
 export component Broadsword{

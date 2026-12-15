@@ -1,31 +1,31 @@
 ashfox 1
 module foliage {
-  export material canopy_green {
+  export resource canopy_green : material {
     ramp { mode = auto; base = #4f9c44; preset = organic; }
   }
-  export material meadow_grass {
+  export resource meadow_grass : material {
     ramp { mode = auto; base = #68ae3e; preset = organic; }
   }
-  export material deep_fern {
+  export resource deep_fern : material {
     ramp { mode = auto; base = #396e35; preset = organic; }
   }
-  export material blossom_pink {
+  export resource blossom_pink : material {
     ramp { mode = auto; base = #db7698; preset = vivid; }
   }
-  export material autumn_amber {
+  export resource autumn_amber : material {
     ramp { mode = auto; base = #d98236; preset = warm; }
   }
-  export material moss_velvet {
+  export resource moss_velvet : material {
     ramp { mode = auto; base = #4e8c41; preset = organic; }
   }
-  export material lichen_sage {
+  export resource lichen_sage : material {
     ramp { mode = auto; base = #899672; preset = organic; }
   }
-  export material lichen_gold {
+  export resource lichen_gold : material {
     ramp { mode = auto; base = #aba879; preset = warm; }
   }
 
-  export mask leaf_cluster {
+  export resource leaf_cluster : mask {
     width = 24px;
     height = 16px;
     circle left_lobe { cx = 8px; cy = 8px; radius = 6.5px; }
@@ -33,7 +33,7 @@ module foliage {
     circle top_lobe { cx = 12px; cy = 5px; radius = 5px; }
   }
 
-  export tile meadow_canopy {
+  export resource meadow_canopy : tile {
     roughness = 0.88;
     metallic = 0.0;
     normal_strength = 0.35;

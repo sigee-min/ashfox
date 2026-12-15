@@ -30,9 +30,7 @@ export type FileFacts = {
 
 const UNIT_KINDS = new Set('module model sprite sound structure vfx hooks'.split(' '));
 const HOOK_KINDS = new Set('anchor volume cue meta zone'.split(' '));
-const NAMED_BLOCKS = new Set(
-  'prefab voice seq timeline sequence material surface component stamp mask'.split(' '),
-);
+const NAMED_BLOCKS = new Set('prefab voice seq resource surface component stamp'.split(' '));
 const CONTAINER_BLOCKS = new Set(
   'floor room facade bone motion rig skeleton surface component element emitter seq'.split(' '),
 );
@@ -198,11 +196,13 @@ const scanBlockStmt = (
   f: FileFacts,
 ): number => {
   const blockEnd = stmtEnd(tokens, kwIdx, end);
-  const kind = tokens[kwIdx]!.value;
+  const head = tokens[kwIdx]!.value;
+  const kind = head === 'resource' ? (tokens[kwIdx + 3]?.value ?? head) : head;
   const slice = tokens.slice(kwIdx, blockEnd + 1);
   const isStampCall =
     kind === 'stamp' && !slice.some((t) => t.kind === 'identifier' && t.value === 'size');
-  if (!isStampCall) addBlock(f, kind, tokens[kwIdx + 1]!.value, slice, 1);
+  if (!isStampCall && !kind.endsWith('_contract'))
+    addBlock(f, kind, tokens[kwIdx + 1]!.value, slice, 1);
   if (CONTAINER_BLOCKS.has(kind)) {
     const open = slice.findIndex((t) => isSymbol(t, '{'));
     if (open >= 0) scanRange(tokens, kwIdx + open + 1, blockEnd, f);

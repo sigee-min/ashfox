@@ -10,12 +10,17 @@ A component may contain at most one `geometry` block. Put all its geometry state
 
 ## Parameters
 
-Declare parameters either inside a component body (`param name: type;` or `param name: type = default;`) or in its parenthesized header (`component Name(param height_scale: number = 1.0, ...) { ... }`). `number` is accepted as an alias for `ratio` and scales dimensional `unit` values and vectors cleanly. Every `use` supplies required (default-free) parameters and required ports via `use alias.Name(p = val) as inst { ... };` or property assignments inside `{ ... }`; omitted parameters with defaults use their declared fallback. Unknown parameter names fail closed with `Did you mean` hints, as do missing required parameters, duplicates, and type mismatches. Use a [closed value type](values.md#closed-value-types), not a stringly typed record.
+Declare each parameter in the component body with `param name: type;` or
+`param name: type = default;`. The `use instance : module.Component` block
+supplies values and port bindings. Each required parameter and port needs
+one assignment. See [closed value types](values.md#closed-value-types).
 
 Fragment replacing the complete model's `Body` component:
 
 ```text
-export component Body(param size: vec3<unit> = (4u, 4u, 4u), param height_scale: number = 1.0) {
+export component Body {
+  param size: vec3<unit> = (4u, 4u, 4u);
+  param height_scale: number = 1.0;
   requires rig skeleton: SampleRig;
   requires surface skin: Skin;
   bind bone root to skeleton.root;
@@ -34,7 +39,7 @@ export component Body(param size: vec3<unit> = (4u, 4u, 4u), param height_scale:
 Its instance in `model sample`:
 
 ```text
-use Body(height_scale = 1.5) as body {
+use body : Body { height_scale = 1.5;
   skeleton = SampleRig;
   skin = red;
 };
@@ -70,7 +75,7 @@ an assembly binding. Use required rig/surface ports for those dependencies.
 Fragment inside a model unit:
 
 ```text
-export socket contract Mount {
+export resource Mount : socket_contract {
   handedness = right;
   frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
 }

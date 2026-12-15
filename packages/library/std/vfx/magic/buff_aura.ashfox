@@ -6,14 +6,14 @@ module buff_aura {
     seed = 307;
   }
 
-  export palette ValorGold {
+  export resource ValorGold : palette {
     core = #fffbe6;
     mid = #f2c44d;
     edge = #9e651c;
     smoke = #382e24;
   }
 
-  export palette ArcaneWard {
+  export resource ArcaneWard : palette {
     core = #ebffff;
     mid = #52dede;
     edge = #236399;

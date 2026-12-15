@@ -6,14 +6,14 @@ module portal_gate {
     seed = 277;
   }
 
-  export palette VoidGate {
+  export resource VoidGate : palette {
     core = #ebffff;
     mid = #52ccf5;
     edge = #2b4fa8;
     smoke = #1d223b;
   }
 
-  export palette NetherRift {
+  export resource NetherRift : palette {
     core = #fae8ff;
     mid = #d95ce8;
     edge = #70219c;

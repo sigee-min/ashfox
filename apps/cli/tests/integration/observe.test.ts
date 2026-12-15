@@ -27,10 +27,10 @@ sprite apple {
 `;
 const shared = `ashfox 1
 module shared {
-  export material red_skin { ramp { mode = auto; base = #c94040; preset = organic; } }
-  export material bark_wood { ramp { mode = auto; base = #734b34; preset = wood; } }
-  export material glint_gold { ramp { mode = auto; base = #fff5e6; preset = warm; } }
-  export mask stem {
+  export resource red_skin : material { ramp { mode = auto; base = #c94040; preset = organic; } }
+  export resource bark_wood : material { ramp { mode = auto; base = #734b34; preset = wood; } }
+  export resource glint_gold : material { ramp { mode = auto; base = #fff5e6; preset = warm; } }
+  export resource stem : mask {
     width = 16px; height = 20px;
     capsule body { from = (8px, 16px); to = (11px, 3px); radius = 3.2px; r2 = 2.5px; }
   }
@@ -381,16 +381,16 @@ async function checkAncestors() {
   assert.notEqual(badAncestor.status, 0);
   const isolatedBlockSrc = `ashfox 1
 model isolated_block {
-  rig contract BlockRig { joint root { parent = none; role = root; channels = rotation; } }
-  skeleton BlockSkeleton implements BlockRig { bind root { parent_origin = (0u, 0u, 0u); } }
-  surface contract BlockSkin { chart block box { coverage = opaque; } material = opaque; }
+  resource BlockRig : rig_contract { joint root { parent = none; role = root; channels = rotation; } }
+  skeleton BlockSkeleton : BlockRig { bind root { parent_origin = (0u, 0u, 0u); } }
+  resource BlockSkin : surface_contract { chart block { layout = box; coverage = opaque; } material = opaque; }
   surface stone: BlockSkin {
     material = opaque;
     texture atlas {
       density = 1;
       background = bg; background_alpha = 255;
       palette { bg = #181a1f; base = (#555963, #777c88, #999faa); }
-      chart block box { fill = base; roughness = 0.85; grain = soft; }
+      chart block { layout = box; fill = base; roughness = 0.85; grain = soft; }
     }
   }
   component BlockBody {
@@ -401,7 +401,7 @@ model isolated_block {
   }
   settings { density = 16; forward = north; profile = block; }
   skeleton = BlockSkeleton;
-  use BlockBody as block_mesh { skeleton = BlockRig; skin = stone; }
+  use block_mesh : BlockBody { skeleton = BlockRig; skin = stone; }
 }`;
   const isolatedMarkerCheck = JSON.parse(
     String(

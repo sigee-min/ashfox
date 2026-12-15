@@ -5,7 +5,7 @@ model balance_scales {
 
   traits { tags = [brass_scales, scales]; access = [north]; activities = [weigh]; contact = metal; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 5u, 0u); action = "weigh"; }
-  export skeleton BalanceScalesFrame implements frame.FurnitureRig {
+  export skeleton BalanceScalesFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component BalanceScales {
@@ -26,5 +26,5 @@ model balance_scales {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = BalanceScalesFrame;
-  use BalanceScales as body { rigging = frame.FurnitureRig; skin = finishes.BalanceScalesFinish; }
+  use body : BalanceScales { rigging = frame.FurnitureRig; skin = finishes.BalanceScalesFinish; }
 }

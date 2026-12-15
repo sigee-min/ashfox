@@ -12,7 +12,7 @@ const creatureCubeLines = (count: number): string =>
 const monolithicCreatureMain = `ashfox 1
 model big_creature {
 ${minRig}
-  surface contract S { chart c box { coverage = opaque; } material = opaque; }
+  resource S : surface_contract { chart c { layout = box; coverage = opaque; } material = opaque; }
   surface Coat: S {
     material = opaque;
     texture atlas {
@@ -21,7 +21,7 @@ ${minRig}
       background = base;
       background_alpha = 255;
       palette { base = (#663311, #885533, #aa7755); hi = (#b29778, #e2c199, #f1e0cc); }
-      chart c box { fill = base; grain = none; pattern border { paint = hi; width = 1px; edges = all; } }
+      chart c { layout = box; fill = base; grain = none; pattern border { paint = hi; width = 1px; edges = all; } }
       tone painterly;
     }
   }
@@ -37,7 +37,7 @@ ${creatureCubeLines(20)}
   }
   settings { density = 16; forward = north; profile = creature; }
     skeleton = Skel;
-    use Body as body { skel = R; skin = Coat; }
+    use body : Body { skel = R; skin = Coat; }
 }`;
 
 const monolithicRes = compileFiles('main.ashfox', [
@@ -59,12 +59,12 @@ const geometryResult = (geometry: string) =>
       source: monolithicCreatureMain
         .replace(creatureCubeLines(20), geometry)
         .replace(
-          'chart c box { coverage',
-          'chart eye flat { coverage = opaque; } chart c box { coverage',
+          'chart c { layout = box; coverage',
+          'chart eye { layout = flat; coverage = opaque; } chart c { layout = box; coverage',
         )
         .replace(
-          'chart c box { fill',
-          'chart eye flat { fill = base; pattern border { paint = hi; width = 1px; edges = sides; } } chart c box { fill',
+          'chart c { layout = box; fill',
+          'chart eye { layout = flat; fill = base; pattern border { paint = hi; width = 1px; edges = sides; } } chart c { layout = box; fill',
         )
         .replace('  component Body', '  design D { width: unit = 4u; }\n  component Body'),
     },

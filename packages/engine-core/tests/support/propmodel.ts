@@ -32,8 +32,8 @@ const finish = (name: string, lit: boolean, density: number) => `texture ${name}
  density = ${density}; background = base; background_alpha = 255;
  ${lit ? 'render_mode = emissive;' : 'tone painterly;'}
  palette { rim = ramp(#faf1cc, warm); base = ramp(#40283b, warm); coat = ramp(${lit ? '#ffe37a' : '#84cfc8'}, metal); }
- ${name === 'body' ? 'chart brace box { fill = coat; grain = soft; pattern border { paint = base; width = 1px; edges = bottom; } pattern ao { strength = 0.4; radius = 1u; } } chart post box { fill = base; grain = clustered; pattern border { paint = coat; width = 1px; edges = bottom; } pattern ao { strength = 0.35; radius = 0.6u; } }' : ''}
- chart ${name} box { fill = coat; grain = soft; pattern gradient { to = base; axis = y; soft = 0.2; } pattern border { paint = rim; width = 1px; edges = bottom; } pattern ao { strength = 0.4; radius = 1u; } }
+ ${name === 'body' ? 'chart brace { layout = box; fill = coat; grain = soft; pattern border { paint = base; width = 1px; edges = bottom; } pattern ao { strength = 0.4; radius = 1u; } } chart post { layout = box; fill = base; grain = clustered; pattern border { paint = coat; width = 1px; edges = bottom; } pattern ao { strength = 0.35; radius = 0.6u; } }' : ''}
+ chart ${name} { layout = box; fill = coat; grain = soft; pattern gradient { to = base; axis = y; soft = 0.2; } pattern border { paint = rim; width = 1px; edges = bottom; } pattern ao { strength = 0.4; radius = 1u; } }
 }`;
 
 export const markerPackage = {
@@ -55,15 +55,15 @@ export const markerFile = () => {
     path: 'assets/module/markers/marker.ashfox',
     source: `ashfox 1
 module marker {
-  export rig contract R { joint root { parent = none; role = root; channels = (position, rotation, scale); } }
-  export skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }
-  export surface contract Skin {
-    chart body box { coverage = opaque; } chart brace box { coverage = opaque; } chart post box { coverage = opaque; }
+  export resource R : rig_contract { joint root { parent = none; role = root; channels = (position, rotation, scale); } }
+  export skeleton S : R { bind root { parent_origin = (0u, 0u, 0u); } }
+  export resource Skin : surface_contract {
+    chart body { layout = box; coverage = opaque; } chart brace { layout = box; coverage = opaque; } chart post { layout = box; coverage = opaque; }
     material = opaque; }
-  export surface contract Tip { chart cap box { coverage = opaque; }
+  export resource Tip : surface_contract { chart cap { layout = box; coverage = opaque; }
     material = opaque;
   }
-  export component Marker(param tilt: degree, param w: unit, param span: unit, param d: unit, param h: unit, param cap_h: unit, param rail: unit, param inset: unit, param top: unit) {
+  export component Marker { param tilt: degree; param w: unit; param span: unit; param d: unit; param h: unit; param cap_h: unit; param rail: unit; param inset: unit; param top: unit;
     requires rig skeleton: R;
     requires surface skin: Skin; requires surface tip: Tip;
     bind bone root to skeleton.root;
@@ -130,7 +130,7 @@ model ${id} {
     crowd
       ? `${clips
           .map(
-            (clip) => `motion ${clip} for fixture.R {
+            (clip) => `motion ${clip} : fixture.R {
     duration = 1s; fps = 15; loop = loop;
     track root.rotation {
       key 0s = (0deg, 0deg, 0deg) linear;
@@ -145,7 +145,7 @@ model ${id} {
       : ''
   }
   skeleton = fixture.S;
-  use fixture.Marker(tilt = ${tilt}deg, rail = ${rail}u, inset = ${id === 'wall_lantern' ? 0.5 : 0}u, w = ${wire ? span - 10 : span}u, span = ${span}u, d = ${2 * Math.floor(units(z)) - (id === 'wall_lantern' ? 2 : 0)}u, h = ${split}u, cap_h = ${cap}u, top = ${h}u) as marker {
+  use marker : fixture.Marker { tilt = ${tilt}deg; rail = ${rail}u; inset = ${id === 'wall_lantern' ? 0.5 : 0}u; w = ${wire ? span - 10 : span}u; span = ${span}u; d = ${2 * Math.floor(units(z)) - (id === 'wall_lantern' ? 2 : 0)}u; h = ${split}u; cap_h = ${cap}u; top = ${h}u;
     skeleton = fixture.R; skin = ink.paint; tip = ink.${lit ? 'glow' : 'plain'};
   }
 }`;

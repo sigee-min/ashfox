@@ -67,8 +67,8 @@ import는 따옴표 상대 경로(`"./animation.ashfox"`) 또는 내장 표준 �
 지원 선언은 다음과 같습니다.
 
 - `design`: 정확한 공유 치수와 이름 있는 검사. 완전한 검증 패턴은 [정밀 모델링](../guides/precision-modeling.md).
-- `rig contract`, `skeleton`: 동작 관절과 구체 정지 프레임.
-- `surface contract`, `surface`: 차트 배치·재질·픽셀.
+- `resource Name : rig_contract`, `skeleton`: 동작 관절과 구체 정지 프레임.
+- `resource Name : surface_contract`, `surface`: 차트 배치·재질·픽셀.
 - `component`: 타입 포트를 갖는 재사용 형상.
 - `motion`: 이름 있는 관절 트랙.
 - `settings`, `skeleton`, `motions`, `use`, `connect`: `model` 본문에서 직접 지정하는 스켈레톤·동작·component 인스턴스와 선택적 socket 연결.

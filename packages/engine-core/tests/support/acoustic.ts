@@ -57,9 +57,9 @@ export const linkedRooms = () => {
  at = (0,0); radius = 42; center = none; infill = false; dressing = low;
  flatten { elevation = 24; blend = 8; }
  buildings {
- hostel as guest { offset = (-23,0,0); facing = south; }
- bell as shrine { offset = (0,0,0); facing = south; }
- shopfloor as smith { offset = (23,0,0); facing = south; }
+ use guest : hostel { offset = (-23,0,0); facing = south; }
+ use shrine : bell { offset = (0,0,0); facing = south; }
+ use smith : shopfloor { offset = (23,0,0); facing = south; }
  }
  }
  scatter flowers { asset = blossom_maple; biome = any; density = 0.9; min_spacing = 5; avoid = [settlements, water]; }

@@ -12,15 +12,15 @@ const source = (
   height = 4,
 ) =>
   VALID_ASSET_SOURCE.replace(
-    'chart body box { width = 16px; height = 8px;',
-    `chart body box { width = ${width * 2 + 8}px; height = ${height + 4}px;`,
+    'chart body { layout = box; width = 16px; height = 8px;',
+    `chart body { layout = box; width = ${width * 2 + 8}px; height = ${height + 4}px;`,
   )
     .replace('atlas = (16px, 8px);', 'atlas = (64px, 16px);')
     .replace('palette { shadow', `palette { ${palette} shadow`)
     .replace(
-      'chart body box { origin = (0px, 0px); fill = body; }',
+      'chart body { layout = box; origin = (0px, 0px); fill = body; }',
       `stamp eyes { ${layers} }
-      chart body box { origin = (${atlasX}px, 0px); fill = body;
+      chart body { layout = box; origin = (${atlasX}px, 0px); fill = body;
         face north { stamp eyes { ${placement} } }
       }`,
     )

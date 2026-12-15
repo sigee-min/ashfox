@@ -6,21 +6,21 @@ module fire {
     seed = 443;
   }
 
-  export palette EmberSolar {
+  export resource EmberSolar : palette {
     core = #fff7d6;
     mid = #ff8a24;
     edge = #b8250e;
     smoke = #3d2824;
   }
 
-  export palette HearthGlow {
+  export resource HearthGlow : palette {
     core = #fff2bf;
     mid = #ff9b3d;
     edge = #c43f12;
     smoke = #4a3a35;
   }
 
-  export palette BlueFlame {
+  export resource BlueFlame : palette {
     core = #edffff;
     mid = #52c7f5;
     edge = #2659bd;

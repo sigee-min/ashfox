@@ -9,21 +9,21 @@ module smoke_plume {
     seed = 457;
   }
 
-  export palette BattleSmoke {
+  export resource BattleSmoke : palette {
     core = #f2eee8;
     mid = #b07a48;
     edge = #5e4a3a;
     smoke = #26231f;
   }
 
-  export palette SignalRed {
+  export resource SignalRed : palette {
     core = #ffe1d6;
     mid = #e0503a;
     edge = #8a2418;
     smoke = #3a1f1a;
   }
 
-  export palette SignalGreen {
+  export resource SignalGreen : palette {
     core = #e8ffe0;
     mid = #56c25a;
     edge = #24702c;

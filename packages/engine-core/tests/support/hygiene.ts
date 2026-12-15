@@ -55,11 +55,11 @@ export const diagnosticCodes = (result: ReturnType<typeof compileFiles>): string
   return codes;
 };
 
-export const minRig = `  rig contract R {
+export const minRig = `  resource R : rig_contract {
     handedness = right;
     frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     joint root { parent = none; role = root; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
   }
-  skeleton Skel implements R {
+  skeleton Skel : R {
     bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
   }`;

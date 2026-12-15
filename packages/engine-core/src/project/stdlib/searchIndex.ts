@@ -19,7 +19,7 @@ const readSynonyms = (source: string): Synonyms => {
 };
 
 const DSL_STOP_WORDS: ReadonlySet<string> = new Set(
-  'ashfox module import as export params true false none from to at key track field check use bind for implements if else in out let var palette enum string int float bool second unit pixel'.split(
+  'ashfox module import as export params true false none from to at key track field check use bind for resource if else in out let var palette enum string int float bool second unit pixel'.split(
     ' ',
   ),
 );

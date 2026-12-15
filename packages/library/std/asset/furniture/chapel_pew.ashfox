@@ -6,7 +6,7 @@ model chapel_pew {
   traits { tags = [pew, gothic, seat]; access = [north]; activities = [sit]; contact = wood; join = run; }
   anchor seat_0 : std.sit { at = (-10u, 8u, 0u); facing = north; pose = bench; }
   anchor seat_1 : std.sit { at = (10u, 8u, 0u); facing = north; pose = bench; }
-  export skeleton ChapelPewFrame implements frame.FurnitureRig {
+  export skeleton ChapelPewFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component ChapelPew {
@@ -25,5 +25,5 @@ model chapel_pew {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = ChapelPewFrame;
-  use ChapelPew as body { rigging = frame.FurnitureRig; skin = finishes.OakChairFinish; }
+  use body : ChapelPew { rigging = frame.FurnitureRig; skin = finishes.OakChairFinish; }
 }

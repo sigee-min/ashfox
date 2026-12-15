@@ -35,21 +35,21 @@ export surface hero_paint{
   chart band:polished_trim{paint_key=hero_paint_4a7637d4885d__band;}
   chart apple:enamel_signal{paint_key=hero_paint_4a7637d4885d__apple;}
   chart hood:finish.shaded_cloth{paint_key=hero_paint_4a7637d4885d__hood;fill=coat;grain=clustered;}
-  chart gaze flat{paint_key=hero_paint_4a7637d4885d__gaze;fill=ink;stamp glance{face_role=eye;at=(0px,0px);protect=true;}}
-  chart lowered flat {paint_key=hero_paint_4a7637d4885d__lowered;
+  chart gaze { layout = flat;paint_key=hero_paint_4a7637d4885d__gaze;fill=ink;stamp glance{face_role=eye;at=(0px,0px);protect=true;}}
+  chart lowered { layout = flat;paint_key=hero_paint_4a7637d4885d__lowered;
     fill = ink;
     stamp glance { at = (0px, 0px); protect = true; }
     stamp row { at = (1px, 1px); protect = true; }
     stamp row { at = (7px, 1px); protect = true; }
   }
-  chart half flat {paint_key=hero_paint_4a7637d4885d__half;
+  chart half { layout = flat;paint_key=hero_paint_4a7637d4885d__half;
     fill = ink;
     stamp glance { at = (0px, 0px); protect = true; }
     stamp half { at = (1px, 1px); protect = true; }
     stamp row { at = (7px, 1px); protect = true; }
     stamp row { at = (7px, 4px); protect = true; }
   }
-  chart slit flat {paint_key=hero_paint_4a7637d4885d__slit;
+  chart slit { layout = flat;paint_key=hero_paint_4a7637d4885d__slit;
     fill = ink;
     stamp glance { at = (0px, 0px); protect = true; }
     stamp half { at = (1px, 1px); protect = true; }
@@ -57,7 +57,7 @@ export surface hero_paint{
     stamp half { at = (7px, 1px); protect = true; }
     stamp row { at = (7px, 4px); protect = true; }
   }
-  chart shut flat {paint_key=hero_paint_4a7637d4885d__shut;
+  chart shut { layout = flat;paint_key=hero_paint_4a7637d4885d__shut;
     fill = ink;
     stamp contact { at = (1px, 1px); protect = true; }
     stamp contact { at = (7px, 1px); protect = true; }

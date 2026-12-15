@@ -7,14 +7,14 @@ module dust {
     seed = 173;
   }
 
-  export palette DesertDust {
+  export resource DesertDust : palette {
     core = #fff6e0;
     mid = #d1a977;
     edge = #7a5c3d;
     smoke = #3d332a;
   }
 
-  export palette AshPlume {
+  export resource AshPlume : palette {
     core = #f2f5fa;
     mid = #6c8ec4;
     edge = #3b4861;

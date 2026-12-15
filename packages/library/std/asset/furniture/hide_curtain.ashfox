@@ -5,7 +5,7 @@ model hide_curtain {
 
   traits { tags = [curtain, drapery]; access = [north]; activities = [inspect]; contact = wood; mount = wall; }
   anchor inspect : frame.Examine { at = (0u, 28u, 0u); action = "inspect"; }
-  export skeleton HideCurtainFrame implements frame.FurnitureRig {
+  export skeleton HideCurtainFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component HideCurtain {
@@ -24,5 +24,5 @@ model hide_curtain {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = HideCurtainFrame;
-  use HideCurtain as body { rigging = frame.FurnitureRig; skin = finishes.HideCurtainFinish; }
+  use body : HideCurtain { rigging = frame.FurnitureRig; skin = finishes.HideCurtainFinish; }
 }

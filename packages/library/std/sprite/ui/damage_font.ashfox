@@ -1,27 +1,27 @@
 ashfox 1
 module damage_font {
   import "std/sprite/ui/badges" as badges;
-  export material digit_normal {
+  export resource digit_normal : material {
     ramp { mode = auto; base = #eef2f7; preset = cool; }
   }
-  export material digit_crit {
+  export resource digit_crit : material {
     ramp { mode = auto; base = #f5be42; preset = vivid; }
   }
-  export material digit_heal {
+  export resource digit_heal : material {
     ramp { mode = auto; base = #54d97b; preset = organic; }
   }
-  export material digit_shadow {
+  export resource digit_shadow : material {
     ramp { mode = auto; base = #353b47; preset = cool; }
   }
 
-  export mask digit_0 { width = 32px; height = 40px; badge g { variant = badges.damage_digit.variant; cx = badges.damage_digit.cx; cy = badges.damage_digit.cy; rx = badges.damage_digit.rx; ry = badges.damage_digit.ry; text = "0"; stroke = badges.damage_digit.stroke; } }
-  export mask digit_1 { width = 32px; height = 40px; badge g { variant = badges.damage_digit.variant; cx = badges.damage_digit.cx; cy = badges.damage_digit.cy; rx = badges.damage_digit.rx; ry = badges.damage_digit.ry; text = "1"; stroke = badges.damage_digit.stroke; } }
-  export mask digit_2 { width = 32px; height = 40px; badge g { variant = badges.damage_digit.variant; cx = badges.damage_digit.cx; cy = badges.damage_digit.cy; rx = badges.damage_digit.rx; ry = badges.damage_digit.ry; text = "2"; stroke = badges.damage_digit.stroke; } }
-  export mask digit_3 { width = 32px; height = 40px; badge g { variant = badges.damage_digit.variant; cx = badges.damage_digit.cx; cy = badges.damage_digit.cy; rx = badges.damage_digit.rx; ry = badges.damage_digit.ry; text = "3"; stroke = badges.damage_digit.stroke; } }
-  export mask digit_4 { width = 32px; height = 40px; badge g { variant = badges.damage_digit.variant; cx = badges.damage_digit.cx; cy = badges.damage_digit.cy; rx = badges.damage_digit.rx; ry = badges.damage_digit.ry; text = "4"; stroke = badges.damage_digit.stroke; } }
-  export mask digit_5 { width = 32px; height = 40px; badge g { variant = badges.damage_digit.variant; cx = badges.damage_digit.cx; cy = badges.damage_digit.cy; rx = badges.damage_digit.rx; ry = badges.damage_digit.ry; text = "5"; stroke = badges.damage_digit.stroke; } }
-  export mask digit_6 { width = 32px; height = 40px; badge g { variant = badges.damage_digit.variant; cx = badges.damage_digit.cx; cy = badges.damage_digit.cy; rx = badges.damage_digit.rx; ry = badges.damage_digit.ry; text = "6"; stroke = badges.damage_digit.stroke; } }
-  export mask digit_7 { width = 32px; height = 40px; badge g { variant = badges.damage_digit.variant; cx = badges.damage_digit.cx; cy = badges.damage_digit.cy; rx = badges.damage_digit.rx; ry = badges.damage_digit.ry; text = "7"; stroke = badges.damage_digit.stroke; } }
-  export mask digit_8 { width = 32px; height = 40px; badge g { variant = badges.damage_digit.variant; cx = badges.damage_digit.cx; cy = badges.damage_digit.cy; rx = badges.damage_digit.rx; ry = badges.damage_digit.ry; text = "8"; stroke = badges.damage_digit.stroke; } }
-  export mask digit_9 { width = 32px; height = 40px; badge g { variant = badges.damage_digit.variant; cx = badges.damage_digit.cx; cy = badges.damage_digit.cy; rx = badges.damage_digit.rx; ry = badges.damage_digit.ry; text = "9"; stroke = badges.damage_digit.stroke; } }
+  export resource digit_0 : mask { width = 32px; height = 40px; badge g { variant = badges.damage_digit.variant; cx = badges.damage_digit.cx; cy = badges.damage_digit.cy; rx = badges.damage_digit.rx; ry = badges.damage_digit.ry; text = "0"; stroke = badges.damage_digit.stroke; } }
+  export resource digit_1 : mask { width = 32px; height = 40px; badge g { variant = badges.damage_digit.variant; cx = badges.damage_digit.cx; cy = badges.damage_digit.cy; rx = badges.damage_digit.rx; ry = badges.damage_digit.ry; text = "1"; stroke = badges.damage_digit.stroke; } }
+  export resource digit_2 : mask { width = 32px; height = 40px; badge g { variant = badges.damage_digit.variant; cx = badges.damage_digit.cx; cy = badges.damage_digit.cy; rx = badges.damage_digit.rx; ry = badges.damage_digit.ry; text = "2"; stroke = badges.damage_digit.stroke; } }
+  export resource digit_3 : mask { width = 32px; height = 40px; badge g { variant = badges.damage_digit.variant; cx = badges.damage_digit.cx; cy = badges.damage_digit.cy; rx = badges.damage_digit.rx; ry = badges.damage_digit.ry; text = "3"; stroke = badges.damage_digit.stroke; } }
+  export resource digit_4 : mask { width = 32px; height = 40px; badge g { variant = badges.damage_digit.variant; cx = badges.damage_digit.cx; cy = badges.damage_digit.cy; rx = badges.damage_digit.rx; ry = badges.damage_digit.ry; text = "4"; stroke = badges.damage_digit.stroke; } }
+  export resource digit_5 : mask { width = 32px; height = 40px; badge g { variant = badges.damage_digit.variant; cx = badges.damage_digit.cx; cy = badges.damage_digit.cy; rx = badges.damage_digit.rx; ry = badges.damage_digit.ry; text = "5"; stroke = badges.damage_digit.stroke; } }
+  export resource digit_6 : mask { width = 32px; height = 40px; badge g { variant = badges.damage_digit.variant; cx = badges.damage_digit.cx; cy = badges.damage_digit.cy; rx = badges.damage_digit.rx; ry = badges.damage_digit.ry; text = "6"; stroke = badges.damage_digit.stroke; } }
+  export resource digit_7 : mask { width = 32px; height = 40px; badge g { variant = badges.damage_digit.variant; cx = badges.damage_digit.cx; cy = badges.damage_digit.cy; rx = badges.damage_digit.rx; ry = badges.damage_digit.ry; text = "7"; stroke = badges.damage_digit.stroke; } }
+  export resource digit_8 : mask { width = 32px; height = 40px; badge g { variant = badges.damage_digit.variant; cx = badges.damage_digit.cx; cy = badges.damage_digit.cy; rx = badges.damage_digit.rx; ry = badges.damage_digit.ry; text = "8"; stroke = badges.damage_digit.stroke; } }
+  export resource digit_9 : mask { width = 32px; height = 40px; badge g { variant = badges.damage_digit.variant; cx = badges.damage_digit.cx; cy = badges.damage_digit.cy; rx = badges.damage_digit.rx; ry = badges.damage_digit.ry; text = "9"; stroke = badges.damage_digit.stroke; } }
 }

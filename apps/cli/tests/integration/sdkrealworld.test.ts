@@ -105,7 +105,7 @@ withRealPack(
           path.join(__dirname, '../../../../docs/showcase/assets/models/clockwork_tram.ashfox'),
           'utf8',
         )
-        .replace(/motion collect for \w+ \{/, '$&\n    cue 0.1s vfx "spore_bloom";'),
+        .replace(/motion collect : \w+ \{/, '$&\n    cue 0.1s vfx "spore_bloom";'),
       'assets/vfx/firefly_spiral.ashfox': fs
         .readFileSync(
           path.join(__dirname, '../../../../docs/showcase/assets/vfx/firefly_spiral.ashfox'),

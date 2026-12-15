@@ -41,8 +41,7 @@ const parseDeclaredFieldUnit = (
 };
 
 export const extractDesignCheck = (stmt: AshfoxStatement): DesignCheck | null => {
-  if (stmt.kind !== 'bare' || stmt.stmtKind !== 'check' || stmt.block || stmt.items.length !== 3)
-    return null;
+  if (stmt.kind !== 'bare' || stmt.stmtKind !== 'check' || stmt.items.length !== 3) return null;
   const [name, equals, value] = stmt.items;
   if (
     name?.kind !== 'expr' ||
@@ -75,8 +74,7 @@ const collectStatement = (
   const eq = items.findIndex((item) => item.kind === 'symbol' && item.value === '=');
   const value = items[eq + 1];
   if (eq < 0 || value?.kind !== 'expr') return null;
-  if (stmt.block || items.length !== eq + 2)
-    reject?.(span, 'design field or named check', stmtKind);
+  if (items.length !== eq + 2) reject?.(span, 'design field or named check', stmtKind);
   const unit = parseDeclaredFieldUnit(items, eq, reject, span);
   return [stmtKind, coerceDesignExprUnit(value.value, unit)];
 };

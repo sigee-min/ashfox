@@ -170,6 +170,7 @@ export const modelSchemas = deepFreeze({
   socketContract: rig('socket contract', { handedness, role: choices(SOCKET_ROLES) }),
   rig: rig('rig contract', { handedness }),
   chartAbi: surface('surface chart', {
+    layout,
     width: expressionField,
     height: expressionField,
     coverage: {
@@ -177,7 +178,7 @@ export const modelSchemas = deepFreeze({
       default: 'opaque',
     },
   }),
-  layout: surface('chart layout', { layout }),
+  layout: surface('chart layout', { layout: { ...layout, optional: true } }),
   surface: surface('surface', {
     material: choices(['opaque', 'cutout', 'double'], 'invalid-material'),
   }),

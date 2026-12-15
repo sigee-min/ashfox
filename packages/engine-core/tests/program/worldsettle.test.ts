@@ -45,7 +45,7 @@ assert.throws(
   () =>
     parseWorldSource(
       world(
-        'settlement s { at = (0, 0); radius = 10; buildings { hal as a { offset = (0, 0, 0); } } }',
+        'settlement s { at = (0, 0); radius = 10; buildings { use a : hal { offset = (0, 0, 0); } } }',
       ),
       'w.ashfox',
     ),
@@ -65,7 +65,7 @@ assert.throws(
   () =>
     parseWorldSource(
       world(
-        'settlement s { at = (0, 0); radius = 10; buildings { hall as a { offset = (0, 0, 0); footprint = (8, 8); } } }',
+        'settlement s { at = (0, 0); radius = 10; buildings { use a : hall { offset = (0, 0, 0); footprint = (8, 8); } } }',
       ),
       'w.ashfox',
     ),
@@ -77,7 +77,7 @@ assert.throws(
 const eastHall = compileTestWorld(
   parseWorldSource(
     world(
-      'settlement s { at = (0, 0); radius = 10; buildings { hall as a { offset = (0, 0, 0); facing = east; } } }',
+      'settlement s { at = (0, 0); radius = 10; buildings { use a : hall { offset = (0, 0, 0); facing = east; } } }',
     ),
     'w.ashfox',
   ),
@@ -102,8 +102,8 @@ assert.throws(
         world(`settlement s {
     at = (0, 0); radius = 14;
     buildings {
-      hall as a { offset = (0, 0, 0); }
-      hall as b { offset = (6, 0, 1); }
+      use a : hall { offset = (0, 0, 0); }
+      use b : hall { offset = (6, 0, 1); }
     }
   }`),
         'w.ashfox',
@@ -119,8 +119,8 @@ const roadWorld = compileTestWorld(
     world(`settlement town {
     at = (-30, 0); radius = 10; flatten { blend = 6; }
     buildings {
-      hall as west { offset = (0, 0, -3); }
-      hall as east { offset = (0, 0, 3); }
+      use west : hall { offset = (0, 0, -3); }
+      use east : hall { offset = (0, 0, 3); }
     }
   }
   road high { from = town; to = (40, 0); width = 4; max_slope = 0.4; surface = dirt; }`),
@@ -151,7 +151,7 @@ assert.throws(
     compileTestWorld(
       parseWorldSource(
         world(
-          'settlement edge { at = (60, 0); radius = 6; buildings { hall as a { offset = (2, 0, 0); facing = east; } } }',
+          'settlement edge { at = (60, 0); radius = 6; buildings { use a : hall { offset = (2, 0, 0); facing = east; } } }',
         ),
         'w.ashfox',
       ),
@@ -217,7 +217,7 @@ const compiled = compileDirectoryWorkspace(
     {
       path: 'assets/worlds/settle_probe.ashfox',
       source: world(
-        'settlement s { at = (0, 0); radius = 10; dressing = low; buildings { hall as a { offset = (0, 0, 0); facing = west; } } }',
+        'settlement s { at = (0, 0); radius = 10; dressing = low; buildings { use a : hall { offset = (0, 0, 0); facing = west; } } }',
         undefined,
         livestockImports,
       ),

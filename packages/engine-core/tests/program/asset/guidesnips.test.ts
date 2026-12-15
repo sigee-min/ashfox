@@ -24,7 +24,7 @@ const ELIDED = new Set([
 
 const FIXTURE_HEAD = `ashfox 1
 model snippet {
-  rig contract CreatureRig {
+  resource CreatureRig : rig_contract {
     joint root { parent = none; role = root; channels = (position, rotation, scale); }
     joint torso { parent = root; role=chest; channels = (position, rotation, scale); }
     joint head { parent = torso; role = head; channels = rotation; }
@@ -39,7 +39,7 @@ model snippet {
     ik_limb leg_l { chain = [thigh_l, shin_l]; pole = (0, 0, -1); ground = 0u; }
     anchor foot_l { joint = foot_l; offset = (0u, -1u, 0u); }
   }
-  skeleton Skel implements CreatureRig {
+  skeleton Skel : CreatureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
     bind torso { parent_origin = (0u, 8u, 0u); }
     bind head { parent_origin = (0u, 4u, 0u); }
@@ -51,15 +51,15 @@ model snippet {
     bind tail_1 { parent_origin = (0u, 0u, 2u); }
     bind tail_2 { parent_origin = (0u, 0u, 2u); }
   }
-  surface contract Skin { chart skull box { coverage = opaque; } chart body box { coverage = opaque; } material = opaque; }
+  resource Skin : surface_contract { chart skull { layout = box; coverage = opaque; } chart body { layout = box; coverage = opaque; } material = opaque; }
   surface skin : Skin {
     material = opaque;
     texture atlas {
       atlas = (32px, 32px); density = 1; background = fur; background_alpha = 255;
       palette { ink = #151921; glint = #f8f3eb; fur = (#6e4219, #8b5a2b, #ab7644); }
       stamp glance { size = (4px,2px); rect iris { x = 0px; y = 0px; width = 1px; height = 2px; mirror = x; fill = ink; } dot shine { at = (0px,0px); mirror = x; fill = glint; } }
-      chart skull box { fill = fur; face east { stamp glance { at = (0px,1px); face_role = eye; } } }
-      chart body box { fill = fur; grain = none; }
+      chart skull { layout = box; fill = fur; face east { stamp glance { at = (0px,1px); face_role = eye; } } }
+      chart body { layout = box; fill = fur; grain = none; }
     }
   }
   component Body {
@@ -143,11 +143,11 @@ const snippets = (dir: string): { readonly label: string; readonly body: string 
 
 let motionIndex = 0;
 const motionExcerpt = (body: string): { readonly source: string; readonly name: string } => {
-  const named = /^(?:export )?motion (\w+) for CreatureRig \{/u.exec(body);
+  const named = /^(?:export )?motion (\w+) : CreatureRig \{/u.exec(body);
   if (named) return { source: body.replace(/^export /u, ''), name: named[1]! };
   motionIndex += 1;
   const name = `excerpt_${motionIndex}`;
-  const source = `motion ${name} for CreatureRig {\n  duration = 1.6s; fps = 20; loop = loop;\n${body}}\n`;
+  const source = `motion ${name} : CreatureRig {\n  duration = 1.6s; fps = 20; loop = loop;\n${body}}\n`;
   return { source, name };
 };
 

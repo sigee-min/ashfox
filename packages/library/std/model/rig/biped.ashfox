@@ -1,13 +1,13 @@
 ashfox 1
 module biped{
 import "std/model/armor/slots" as armor;
-export socket contract HandGrip{role=grip;
+export resource HandGrip : socket_contract{role=grip;
 }
-export socket contract CapeMount{
+export resource CapeMount : socket_contract{
 }
-export socket contract HeadMount{
+export resource HeadMount : socket_contract{
 }
-export rig contract BipedRig{
+export resource BipedRig : rig_contract{
 joint root{parent=none;role=root;locomotion=biped;channels=(rotation,scale);}
 joint pelvis{parent=root;role=hips;side=none;channels=(position,rotation);}
 joint spine{parent=pelvis;role=spine;channels=rotation;}
@@ -126,7 +126,7 @@ capacity=one;
 frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
 }
 }
-export skeleton BipedSkeleton implements BipedRig{
+export skeleton BipedSkeleton : BipedRig{
 bind root{parent_origin=(0,0,0);}
 bind pelvis{parent_origin=(0,12u,0);}
 bind spine{parent_origin=(0,2u,0);}
@@ -148,7 +148,7 @@ bind right_shin{parent_origin=(0,-6u,0);}
 bind right_foot{parent_origin=(0,-4.5u,0);}
 }
 // Compact hunched goblin proportions (~30u total) on the canonical BipedRig.
-export skeleton GoblinBipedSkeleton implements BipedRig{
+export skeleton GoblinBipedSkeleton : BipedRig{
 bind root{parent_origin=(0,0,0);}
 bind pelvis{parent_origin=(0,11.5u,0);}
 bind spine{parent_origin=(0,2.5u,0);}
@@ -170,7 +170,7 @@ bind right_shin{parent_origin=(0,-5.5u,0);}
 bind right_foot{parent_origin=(0,-4.5u,0);}
 }
 // Stocky broad-chested dwarf proportions (~26u total) on the canonical BipedRig.
-export skeleton DwarfBipedSkeleton implements BipedRig{
+export skeleton DwarfBipedSkeleton : BipedRig{
 bind root{parent_origin=(0,0,0);}
 bind pelvis{parent_origin=(0,7u,0);}
 bind spine{parent_origin=(0,1.8u,0);}
@@ -192,7 +192,7 @@ bind right_shin{parent_origin=(0,-3.5u,0);}
 bind right_foot{parent_origin=(0,-2.2u,0);}
 }
 // 1.5x Warlord frame on the canonical BipedRig.
-export skeleton WarlordBipedSkeleton implements BipedRig{
+export skeleton WarlordBipedSkeleton : BipedRig{
 bind root{parent_origin=(0,0,0);}
 bind pelvis{parent_origin=(0,18u,0);}
 bind spine{parent_origin=(0,3u,0);}
@@ -214,7 +214,7 @@ bind right_shin{parent_origin=(0,-9.5u,0);}
 bind right_foot{parent_origin=(0,-6u,0);}
 }
 // 3.5m hunched Troll frame on the canonical BipedRig.
-export skeleton TrollBipedSkeleton implements BipedRig{
+export skeleton TrollBipedSkeleton : BipedRig{
 bind root{parent_origin=(0,0,0);}
 bind pelvis{parent_origin=(0,22u,0);}
 bind spine{parent_origin=(0,4u,0);}

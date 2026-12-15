@@ -7,7 +7,7 @@ model basalt_stove {
   anchor use_point : std.station { at = (0u, 7u, 0u); facing = north; station_kind = "cook"; }
   anchor crackle : std.sfx { at = (0u, 7u, 0u); sound = "hearth_fire_loop"; cue_kind = "fire_loop"; radius = 7; gain_db = -12db; loop = true; }
   anchor glow : std.toggle_light { at = (0u, 7u, 0u); default_on = true; }
-  export skeleton BasaltStoveFrame implements frame.FurnitureRig {
+  export skeleton BasaltStoveFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component BasaltStove {
@@ -30,5 +30,5 @@ model basalt_stove {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = BasaltStoveFrame;
-  use BasaltStove as body { rigging = frame.FurnitureRig; skin = finishes.BasaltStoveFinish; glow = frame.Lamplight; }
+  use body : BasaltStove { rigging = frame.FurnitureRig; skin = finishes.BasaltStoveFinish; glow = frame.Lamplight; }
 }

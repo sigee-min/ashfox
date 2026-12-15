@@ -33,8 +33,8 @@ const buildScaleSpriteSource = (withClipChains: boolean): string => {
   const lines = [
     'ashfox 1',
     'sprite scale96 {',
-    '  export material steel { ramp { mode = auto; base = #7b93a8; preset = metal; } }',
-    '  export material gold { ramp { mode = auto; base = #d8a642; preset = warm; } }',
+    '  export resource steel : material { ramp { mode = auto; base = #7b93a8; preset = metal; } }',
+    '  export resource gold : material { ramp { mode = auto; base = #d8a642; preset = warm; } }',
     '  profile = item;',
     '  canvas = (256px, 256px);',
   ];
@@ -420,9 +420,9 @@ assert.throws(() => rasterizeFullCanvasSdf(W, H, null, 0, wrongScratch, false), 
 // End-to-end mixed sprite with fill -> blade -> clipped ellipse -> clipped pattern -> erase -> ellipse.
 const mixedSpriteSrc = `ashfox 1
 sprite mixed {
-  export material stone { ramp { mode = auto; base = #5a636e; preset = stone; } }
-  export material steel { ramp { mode = auto; base = #7b93a8; preset = metal; } }
-  export material gold { ramp { mode = auto; base = #d8a642; preset = warm; } }
+  export resource stone : material { ramp { mode = auto; base = #5a636e; preset = stone; } }
+  export resource steel : material { ramp { mode = auto; base = #7b93a8; preset = metal; } }
+  export resource gold : material { ramp { mode = auto; base = #d8a642; preset = warm; } }
   profile = tile;
   canvas = (64px, 64px);
   fill bg {

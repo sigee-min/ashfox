@@ -11,7 +11,7 @@ const eye = `size = (4px, 3px);
  dot glint { at = (1px, 1px); fill = light; }`;
 const parse = (body: string) =>
   parseAssetSource(`ashfox 1
-module faces { export stamp eye(iris: color) { ${body} } }`);
+module faces { export resource eye : stamp { params { iris = color; } ${body} } }`);
 for (const bad of [
   eye.replace('4px', '0px'),
   eye.replace('3px', '3.5px'),
@@ -31,7 +31,10 @@ const compile = (args: string, body = eye) =>
     surface: surface
       .replace('module surface {', 'module surface { import "./rig.ashfox" as r;')
       .replace('texture atlas {', `texture atlas { stamp pupil = r.eye(${args});`),
-    rig: rig.replace('module rig {', `module rig { export stamp eye(iris: color) { ${body} }`),
+    rig: rig.replace(
+      'module rig {',
+      `module rig { export resource eye : stamp { params { iris = color; } ${body} }`,
+    ),
   });
 for (const color of ['brown', 'blue']) {
   const result = compile(color);
@@ -80,6 +83,6 @@ assert.deepEqual(
 
 const blocks = (source: string) =>
   summarizeSourceModularity('ashfox 1\nmodule m { ' + source + ' }').blocks;
-assert.equal(blocks(`export stamp eye(iris: color) { ${eye} }`).length, 1);
+assert.equal(blocks(`export resource eye : stamp { params { iris = color; } ${eye} }`).length, 1);
 assert.deepEqual(blocks('stamp eye { at = (1px, 1px); }'), []);
 assert.deepEqual(blocks('stamp eye = face.eye(brown);'), []);

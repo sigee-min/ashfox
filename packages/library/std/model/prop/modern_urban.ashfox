@@ -21,20 +21,20 @@ led_shadow:color=#c7e6ff;
 led_base:color=#e8f6ff;
 led_highlight:color=#ffffff;
 }
-export rig contract UrbanPropRig{
+export resource UrbanPropRig : rig_contract{
 joint root{parent=none;role=root;channels=(rotation,scale);}
 }
-export skeleton UrbanPropSkeleton implements UrbanPropRig{
+export skeleton UrbanPropSkeleton : UrbanPropRig{
 bind root{parent_origin=(0,0,0);}
 }
-export surface contract UrbanMetalSurface{
-chart steel box{}
-chart enamel box{}
-chart rubber box{}
+export resource UrbanMetalSurface : surface_contract{
+chart steel { layout = box;}
+chart enamel { layout = box;}
+chart rubber { layout = box;}
 material=opaque;
 }
-export surface contract UrbanLedSurface{
-chart led box{}
+export resource UrbanLedSurface : surface_contract{
+chart led { layout = box;}
 material=opaque;
 }
 export component StreetPole{

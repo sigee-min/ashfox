@@ -50,7 +50,7 @@ const PROP_WS_CONFIG = JSON.stringify({
 
 const PROP_MODEL_SRC = `ashfox 1
 model prop {
-  rig contract R {
+  resource R : rig_contract {
     handedness = right;
     frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     joint root {
@@ -59,11 +59,11 @@ model prop {
       channels = rotation; mirror = none;
     }
   }
-  skeleton S implements R {
+  skeleton S : R {
     bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
   }
-  surface contract Skin {
-    chart hull box { coverage = opaque; }
+  resource Skin : surface_contract {
+    chart hull { layout = box; coverage = opaque; }
     material = opaque;
   }
   surface coat: Skin {
@@ -74,7 +74,7 @@ model prop {
         bg = #101010;
         wood = (#6a4526, #8f5e36, #b07a4c);
       }
-      chart hull box { fill = wood; }
+      chart hull { layout = box; fill = wood; }
       grain none;
     }
   }
@@ -90,7 +90,7 @@ model prop {
   }
   settings { density = 16; forward = north; }
   skeleton = S;
-  use Body as body { skeleton = R; skin = coat; }
+  use body : Body { skeleton = R; skin = coat; }
 }`;
 
 const compilePropModel = (): CompiledModel => {

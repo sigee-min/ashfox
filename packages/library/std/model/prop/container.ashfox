@@ -1,22 +1,22 @@
 ashfox 1
 module container{
-export rig contract ChestRig{
+export resource ChestRig : rig_contract{
 joint root{parent=none;role=root;channels=rotation;}
 joint lid{parent=root;role=prop;channels=rotation;}
 }
-export skeleton ChestSkeleton implements ChestRig{
+export skeleton ChestSkeleton : ChestRig{
 bind root{parent_origin=(0,0,0);}
 bind lid{parent_origin=(0,7u,4u);}
 }
-export surface contract ChestSurface{
-chart base box{}
-chart wall box{}
-chart lid box{}
-chart band box{}
-chart latch box{}
+export resource ChestSurface : surface_contract{
+chart base { layout = box;}
+chart wall { layout = box;}
+chart lid { layout = box;}
+chart band { layout = box;}
+chart latch { layout = box;}
 material=opaque;
 }
-export motion lid_open for ChestRig{
+export motion lid_open : ChestRig{
 duration=1s;fps=24;loop=once;
 track lid.rotation{
 key 0s=(0,0,0)catmullrom;

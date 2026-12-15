@@ -109,9 +109,9 @@ module work_finishes {
       render_mode = emissive;
       density = 2; background = base; background_alpha = 255;
       palette { base = (wood.WoodParams.oak_shadow, wood.WoodParams.oak_light, wood.WoodParams.birch_light); }
-      chart screen box { fill = base; }
-      chart key_glow box { fill = base; }
-      chart status_strip_l box { fill = base; }
+      chart screen { layout = box; fill = base; }
+      chart key_glow { layout = box; fill = base; }
+      chart status_strip_l { layout = box; fill = base; }
     }
   }
   export surface MetalTerminalFinish {

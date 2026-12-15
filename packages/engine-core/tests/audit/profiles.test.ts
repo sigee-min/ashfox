@@ -75,13 +75,13 @@ model stacked {
     texture atlas {
       density = 2; background = bg; background_alpha = 255;
       palette { bg = #231938; wood = ramp(#784037, warm); brass = ramp(#bf8530, metal); }
-      chart stave box { fill = wood; }
-      chart band box { fill = brass; }
+      chart stave { layout = box; fill = wood; }
+      chart band { layout = box; fill = brass; }
     }
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = prop.YardPropSkeleton;
-  use prop.WoodenCrate(body = ${body}u) as crate { skeleton = prop.YardPropRig; skin = timber; }
+  use crate : prop.WoodenCrate { body = ${body}u; skeleton = prop.YardPropRig; skin = timber; }
 }`;
   const compiled = compileDirectoryDiskCached(
     makeWorkspaceConfig('stacked', 'main.ashfox', [{ path: 'main.ashfox' }]),
@@ -122,12 +122,12 @@ for (const product of gallery.products) {
   const report = evaluateAssetQuality(product);
   if (report.profile === 'prop') props.set(product.entry.entryName, report);
 }
-const minRig = `  rig contract R {
+const minRig = `  resource R : rig_contract {
     handedness = right;
     frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     joint root { parent = none; role = root; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
   }
-  skeleton Skel implements R {
+  skeleton Skel : R {
     bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
   }`;
 
@@ -136,8 +136,8 @@ model test_block {
 ${minRig}
   settings { density = 16; forward = north; profile = block; }
     skeleton = Skel;
-    use Body as body { skel = R; skin = Stone; }
-  surface contract Surface { chart block box { coverage = opaque; } material = opaque; }
+    use body : Body { skel = R; skin = Stone; }
+  resource Surface : surface_contract { chart block { layout = box; coverage = opaque; } material = opaque; }
   surface Stone: Surface {
     material = opaque;
     texture atlas {
@@ -151,7 +151,7 @@ ${minRig}
         moss = (#3a592b, #5b8242, #87b563);
       }
       stamp crest { size = (4px, 3px); rect moss { x = 1px; y = 0px; width = 2px; height = 3px; fill = moss; } dot moss_2 { at = (0px, 1px); mirror = x; fill = moss; } }
-      chart block box {
+      chart block { layout = box;
         fill = base;
         grain = clustered;
         pattern border { paint = trim; width = 1px; edges = all; }
@@ -180,12 +180,12 @@ model desk_lamp {
 ${minRig}
   settings { density = 16; forward = north; profile = prop; }
     skeleton = Skel;
-    use Lamp as lamp { skel = R; skin = Brass; }
-  surface contract Surface {
-    chart base box { coverage = opaque; }
-    chart arm box { coverage = opaque; }
-    chart top_arm box { coverage = opaque; }
-    chart shade box { coverage = opaque; }
+    use lamp : Lamp { skel = R; skin = Brass; }
+  resource Surface : surface_contract {
+    chart base { layout = box; coverage = opaque; }
+    chart arm { layout = box; coverage = opaque; }
+    chart top_arm { layout = box; coverage = opaque; }
+    chart shade { layout = box; coverage = opaque; }
     material = opaque;
   }
   surface Brass: Surface {
@@ -199,25 +199,25 @@ ${minRig}
         brass = (#6b4a17, #a87528, #ebc063);
         glow = (#cc7a19, #ffa833, #ffeb99);
       }
-      chart base box {
+      chart base { layout = box;
         fill = brass;
         grain = none;
         pattern border { paint = glow; width = 1px; edges = top; }
         pattern ao { strength = 0.3; radius = 0.5u; }
       }
-      chart arm box {
+      chart arm { layout = box;
         fill = brass;
         grain = none;
         pattern border { paint = glow; width = 1px; edges = top; }
         pattern ao { strength = 0.3; radius = 0.5u; }
       }
-      chart top_arm box {
+      chart top_arm { layout = box;
         fill = brass;
         grain = none;
         pattern border { paint = glow; width = 1px; edges = top; }
         pattern ao { strength = 0.3; radius = 0.5u; }
       }
-      chart shade box {
+      chart shade { layout = box;
         fill = brass;
         grain = none;
         pattern border { paint = glow; width = 1px; edges = top; }

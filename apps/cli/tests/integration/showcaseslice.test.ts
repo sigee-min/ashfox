@@ -29,7 +29,7 @@ model pennant {
   import "./finish.ashfox" as street;
   settings { density = 16; forward = north; profile = prop; }
   skeleton = prop.VillagePropSkeleton;
-  use prop.Bunting(span = arg_span) as part { skeleton = prop.VillagePropRig; skin = finish; }
+  use part : prop.Bunting { span = arg_span; skeleton = prop.VillagePropRig; skin = finish; }
   variant long { arg_span = 140u; part = pennant; finish = street.fabric; }
   variant short { arg_span = 76u; part = pennant; finish = street.fabric; }
 }`;
@@ -41,7 +41,7 @@ model pennant {
   settings { density = 16; forward = north; profile = prop; }
   skeleton = prop.VillagePropSkeleton;
   /* variant commented_out { arg_span = 10u; part = pennant; finish = street.fabric; } */
-  use prop.Bunting(span = arg_span) as part { skeleton = prop.VillagePropRig; skin = finish; } variant long { arg_span = 140u; part = pennant; finish = street.fabric; } variant short { arg_span = 76u; part = pennant; finish = street.fabric; }
+  use part : prop.Bunting { span = arg_span; skeleton = prop.VillagePropRig; skin = finish; } variant long { arg_span = 140u; part = pennant; finish = street.fabric; } variant short { arg_span = 76u; part = pennant; finish = street.fabric; }
 }`;
 
 const expectedPennantKeys = ['models/pennant_long', 'models/pennant_short'];

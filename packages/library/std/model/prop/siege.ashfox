@@ -1,49 +1,49 @@
 ashfox 1
 // Battle-camp and fortification props: war banner, brazier, siege ladder, palisade section, arrow bundle
 module siege{
-export rig contract SiegePropRig{
+export resource SiegePropRig : rig_contract{
 joint root{parent=none;role=root;channels=(rotation,scale);}
 }
-export skeleton SiegePropSkeleton implements SiegePropRig{
+export skeleton SiegePropSkeleton : SiegePropRig{
 bind root{parent_origin=(0,0,0);}
 }
-export surface contract WarBannerSurface{
-chart stake box{}
-chart pole box{}
-chart crossbar box{}
-chart cloth box{}
-chart tail box{}
-chart finial box{}
+export resource WarBannerSurface : surface_contract{
+chart stake { layout = box;}
+chart pole { layout = box;}
+chart crossbar { layout = box;}
+chart cloth { layout = box;}
+chart tail { layout = box;}
+chart finial { layout = box;}
 material=double;
 }
-export surface contract BrazierSurface{
-chart leg box{}
-chart bowl box{}
-chart rim box{}
-chart coals box{}
+export resource BrazierSurface : surface_contract{
+chart leg { layout = box;}
+chart bowl { layout = box;}
+chart rim { layout = box;}
+chart coals { layout = box;}
 material=double;
 }
-export surface contract SiegeLadderSurface{
-chart rail box{}
-chart rung box{}
-chart hook box{}
+export resource SiegeLadderSurface : surface_contract{
+chart rail { layout = box;}
+chart rung { layout = box;}
+chart hook { layout = box;}
 material=double;
 }
-export surface contract PalisadeSurface{
-chart stake box{}
-chart tip box{}
-chart rail box{}
-chart lashing box{}
+export resource PalisadeSurface : surface_contract{
+chart stake { layout = box;}
+chart tip { layout = box;}
+chart rail { layout = box;}
+chart lashing { layout = box;}
 material=double;
 }
-export surface contract ArrowBundleSurface{
-chart basket box{}
-chart band box{}
-chart shaft box{}
-chart fletch box{}
+export resource ArrowBundleSurface : surface_contract{
+chart basket { layout = box;}
+chart band { layout = box;}
+chart shaft { layout = box;}
+chart fletch { layout = box;}
 material=double;
 }
-export component WarBanner(param height_scale:ratio=1.0){
+export component WarBanner { param height_scale:ratio=1.0;
 requires rig skeleton:SiegePropRig;
 requires surface skin:WarBannerSurface;
 bind bone root to skeleton.root;
@@ -59,7 +59,7 @@ taper finial{origin=(-1.5u,37u*height_scale,-1.5u);size=(3u,4u,3u);top_scale=(0.
 }
 }
 }
-export component Brazier(param bowl_scale:ratio=1.0){
+export component Brazier { param bowl_scale:ratio=1.0;
 requires rig skeleton:SiegePropRig;
 requires surface skin:BrazierSurface;
 bind bone root to skeleton.root;
@@ -74,7 +74,7 @@ cylinder coals{origin=(0,14u,0);radius=5.6u*bowl_scale;radius_top=4.2u*bowl_scal
 }
 }
 }
-export component SiegeLadder(param height_scale:ratio=1.0,param width_scale:ratio=1.0){
+export component SiegeLadder { param height_scale:ratio=1.0; param width_scale:ratio=1.0;
 requires rig skeleton:SiegePropRig;
 requires surface skin:SiegeLadderSurface;
 bind bone root to skeleton.root;
@@ -93,7 +93,7 @@ wedge hook_r{origin=(4u*width_scale,34u*height_scale,-1u);size=(2u,3u,4u);slope=
 }
 }
 }
-export component PalisadeSection(param height_scale:ratio=1.0,param span_scale:ratio=1.0){
+export component PalisadeSection { param height_scale:ratio=1.0; param span_scale:ratio=1.0;
 requires rig skeleton:SiegePropRig;
 requires surface skin:PalisadeSurface;
 bind bone root to skeleton.root;
@@ -116,7 +116,7 @@ cube lashing_high{origin=(-15u*span_scale,16.5u*height_scale,-4.4u);size=(30u*sp
 }
 }
 }
-export component ArrowBundle(param bundle_scale:ratio=1.0){
+export component ArrowBundle { param bundle_scale:ratio=1.0;
 requires rig skeleton:SiegePropRig;
 requires surface skin:ArrowBundleSurface;
 bind bone root to skeleton.root;

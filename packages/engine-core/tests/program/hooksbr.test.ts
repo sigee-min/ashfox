@@ -53,17 +53,17 @@ module br_rules {
 const CHEST_MODEL = `ashfox 1
 model sword_actor {
   import "shared_modules/br_rules" as br;
-  rig contract ActorRig {
+  resource ActorRig : rig_contract {
     joint root { parent = none; role = root; channels = rotation; }
     joint hand_r { parent = root; role=end_limb;limb=arm;side=right; channels = rotation; }
   }
-  skeleton ActorSkeleton implements ActorRig {
+  skeleton ActorSkeleton : ActorRig {
     bind root { parent_origin = (0u, 0u, 0u); }
     bind hand_r { parent_origin = (4u, 8u, 0u); }
   }
-  surface contract ActorSurface {
-    chart base box { coverage = opaque; }
-    chart blade box { coverage = opaque; }
+  resource ActorSurface : surface_contract {
+    chart base { layout = box; coverage = opaque; }
+    chart blade { layout = box; coverage = opaque; }
     material = opaque;
   }
   surface bronze_blade: ActorSurface {
@@ -78,12 +78,12 @@ model sword_actor {
         wood = (#5e3e22, #8b5a2b, #b87e47);
         steel = (#5c6678, #8d9bb0, #c8d4e6);
       }
-      chart base box {
+      chart base { layout = box;
         fill = wood;
         grain = clustered;
         pattern border { paint = dark; width = 1px; edges = all; }
       }
-      chart blade box {
+      chart blade { layout = box;
         fill = steel;
         grain = soft;
         pattern border { paint = wood; width = 1px; edges = bottom; }
@@ -110,7 +110,7 @@ model sword_actor {
   cue swing : br.MeleeHitbox { clip = slash; at = 0.1s..0.35s; arc_deg = 120deg; damage = 32; }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = ActorSkeleton;
-  use SwordBody as model { skeleton = ActorRig; skin = bronze_blade; }
+  use model : SwordBody { skeleton = ActorRig; skin = bronze_blade; }
 }
 `;
 
@@ -143,8 +143,8 @@ structure outpost {
 const MEDKIT_SPRITE = `ashfox 1
 sprite medkit {
   import "../module/br_rules.ashfox" as br;
-  export material case_white { ramp { mode = auto; base = #f0f0f0; preset = cool; } }
-  export material cross_red { ramp { mode = auto; base = #cc2222; preset = vivid; } }
+  export resource case_white : material { ramp { mode = auto; base = #f0f0f0; preset = cool; } }
+  export resource cross_red : material { ramp { mode = auto; base = #cc2222; preset = vivid; } }
   profile = item; canvas = (128px, 128px);
   rect body { x = 24px; y = 24px; width = 80px; height = 80px; radius = 12px; material = case_white; shade { form = bevel; model = ui_9slice; light = top_left; contrast = 2; axis = [(24px, 24px), (104px, 104px)]; } }
   badge cross { variant = cross; cx = 64px; cy = 64px; rx = 24px; ry = 24px; material = cross_red; shade { form = bevel; model = emboss; light = top_left; contrast = 2; axis = [(40px, 40px), (88px, 88px)]; } clip_to = body; }

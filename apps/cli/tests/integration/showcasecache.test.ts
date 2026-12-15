@@ -129,11 +129,11 @@ const verifySplitSharedStdProbe = async (tempRoot: string): Promise<void> => {
   const geckoFinish = fs.readFileSync(geckoModule, 'utf8');
   fs.writeFileSync(
     rayModule,
-    rayFinish.replace(/\}\s*$/u, '\n  export surface contract DupCA {}\n}\n'),
+    rayFinish.replace(/\}\s*$/u, '\n  export resource DupCA : surface_contract {}\n}\n'),
   );
   fs.writeFileSync(
     geckoModule,
-    geckoFinish.replace(/\}\s*$/u, '\n  export surface contract DupCB {}\n}\n'),
+    geckoFinish.replace(/\}\s*$/u, '\n  export resource DupCB : surface_contract {}\n}\n'),
   );
   const dupPalA =
     '\n  surface dup_pal_a : inks.DupCA {\n    material = double;\n    texture atlas {\n      density = 2; atlas = (16px, 16px); background = dup_a; background_alpha = 0;\n      palette { dup_a = #112233; dup_b = #445566; }\n      tone painterly;\n    }\n  }\n}\n';

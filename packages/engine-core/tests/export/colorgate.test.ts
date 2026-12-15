@@ -198,21 +198,21 @@ const workspace = JSON.stringify({
 });
 const texSource = (mode: 'default' | 'emissive', ao: boolean, grain: boolean) => `ashfox 1
 model main {
-  rig contract R {
+  resource R : rig_contract {
     handedness = right;
     frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     joint root { parent = none; role = root; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
   }
-  skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } } }
-  surface contract Skin { chart blk box { coverage = opaque; } chart nb box { coverage = opaque; } material = opaque; }
+  skeleton S : R { bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } } }
+  resource Skin : surface_contract { chart blk { layout = box; coverage = opaque; } chart nb { layout = box; coverage = opaque; } material = opaque; }
   surface skin: Skin {
     material = opaque;
     texture tex {
       background = bg; background_alpha = 255;
       render_mode = ${mode};
       palette { bg = #101010; coat = (#402010, #804020, #c06030); }
-      chart blk box { fill = coat; ${grain ? '' : 'grain = none;'} ${ao ? 'pattern ao { strength = 0.9; radius = 2u; }' : ''} }
-      chart nb box { fill = coat; }
+      chart blk { layout = box; fill = coat; ${grain ? '' : 'grain = none;'} ${ao ? 'pattern ao { strength = 0.9; radius = 2u; }' : ''} }
+      chart nb { layout = box; fill = coat; }
       grain clustered { seed = 7; }
       tone voxel;
     }
@@ -230,7 +230,7 @@ model main {
   }
   settings { density = 16; forward = north; }
   skeleton = S;
-  use Body as body { skeleton = R; skin = skin; }
+  use body : Body { skeleton = R; skin = skin; }
 }`;
 const compileTex = (mode: 'default' | 'emissive', ao: boolean, grain = false) => {
   const out = compileDirectoryWorkspace(workspace, [

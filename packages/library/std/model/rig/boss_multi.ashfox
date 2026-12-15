@@ -1,12 +1,12 @@
 ashfox 1
 module boss_multi{
-export socket contract CoreSocket{
+export resource CoreSocket : socket_contract{
 }
-export socket contract WeaponSocket{
+export resource WeaponSocket : socket_contract{
 }
-export socket contract BackPylonSocket{
+export resource BackPylonSocket : socket_contract{
 }
-export rig contract BossMultiRig{
+export resource BossMultiRig : rig_contract{
 joint root{parent=none;role=root;channels=(position,rotation,scale);}
 joint pelvis{parent=root;role=hips;side=none;channels=(position,rotation);}
 joint torso{parent=pelvis;role=chest;channels=(rotation,scale);}
@@ -31,7 +31,7 @@ socket main_hand:WeaponSocket{joint=arm_lower_r;capacity=one;}
 socket off_hand:WeaponSocket{joint=arm_lower_l;capacity=one;}
 socket back_pylon:BackPylonSocket{joint=torso;capacity=one;}
 }
-export skeleton BossMultiSkeleton implements BossMultiRig{
+export skeleton BossMultiSkeleton : BossMultiRig{
 bind root{parent_origin=(0,0,0);}
 bind pelvis{parent_origin=(0,18u,0);}
 bind torso{parent_origin=(0,4u,0);}

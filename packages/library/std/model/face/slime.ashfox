@@ -44,28 +44,28 @@ dot eye_3{at=(6px,0px);mirror=y;fill=eye;}
 dot eye_4{at=(8px,0px);mirror=y;fill=eye;}
 dot eye_5{at=(2px,1px);mirror=x;fill=eye;}
 }
-chart neutral flat:expression{
+chart neutral:expression { layout = flat;
 mask{
 rect panel1{mirror=x;x=0.5px;y=1px;width=1.5px;height=1.5px;}
 rect panel2{mirror=x;x=0.5px;y=2.5px;width=0.5px;height=0.5px;}
 }
 stamp face_neutral{at=(1px,2px);protect=true;}
 }
-chart blink flat:expression{
+chart blink:expression { layout = flat;
 mask{
 rect panel1{mirror=x;x=1px;y=1.5px;width=1px;height=0.5px;}
 rect panel2{mirror=x;x=0.5px;y=2px;width=0.5px;height=0.5px;}
 }
 stamp face_blink{at=(1px,2px);protect=true;}
 }
-chart fierce flat:expression{
+chart fierce:expression { layout = flat;
 mask{
 rect panel1{mirror=x;x=1px;y=1.5px;width=1px;height=1px;}
 rect panel2{mirror=x;x=0.5px;y=1px;width=1px;height=0.5px;}
 }
 stamp face_fierce{at=(1px,2px);protect=true;}
 }
-chart hurt flat:expression{
+chart hurt:expression { layout = flat;
 mask{
 rect panel1{mirror=x;x=1px;y=1px;width=0.5px;height=0.5px;}
 rect panel2{mirror=x;x=1px;y=2px;width=0.5px;height=0.5px;}

@@ -5,7 +5,7 @@ model lantern {
 
   traits { tags = [lantern, light]; access = [north]; activities = [illuminate]; contact = metal; }
   anchor glow : std.toggle_light { at = (0u, 5u, 0u); emission = lantern; intensity = 34; radius = 11; default_on = true; }
-  export skeleton LanternFrame implements frame.FurnitureRig {
+  export skeleton LanternFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component Lantern {
@@ -25,5 +25,5 @@ model lantern {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = LanternFrame;
-  use Lantern as body { rigging = frame.FurnitureRig; skin = finishes.LanternFinish; glow = frame.Lamplight; }
+  use body : Lantern { rigging = frame.FurnitureRig; skin = finishes.LanternFinish; glow = frame.Lamplight; }
 }

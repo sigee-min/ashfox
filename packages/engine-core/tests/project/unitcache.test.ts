@@ -54,7 +54,7 @@ const files = [
     path: 'assets/module/colors.ashfox',
     source: `ashfox 1
  module colors { ${padding}
-   export palette Glow { core = #fff7d6; mid = #ff8a24; edge = #b8250e; smoke = #3d2824; }
+   export resource Glow : palette { core = #fff7d6; mid = #ff8a24; edge = #b8250e; smoke = #3d2824; }
  }`,
   },
   ...entries.map(({ name, path }) => ({
@@ -130,10 +130,10 @@ const checkWorldDependencies = () => {
       path: spritePath,
       source: `ashfox 1
 sprite short_grass {
-  export material grass { ramp { mode = auto; base = #509a44; preset = organic; } }
+  export resource grass : material { ramp { mode = auto; base = #509a44; preset = organic; } }
   profile = tile;
   canvas = (64px, 64px);
-  export material leaf { ramp { mode = auto; base = #62a347; preset = organic; } }
+  export resource leaf : material { ramp { mode = auto; base = #62a347; preset = organic; } }
   fill base { material = grass; pattern dither { mode = bayer; density = 0.5; to_material = leaf; } }
 }`,
     },
@@ -249,7 +249,7 @@ world isle {
   inspect(
     `ashfox 1
 sprite grass {
-  export material leaf { ramp { mode = auto; base = #509a44; preset = organic; } }
+  export resource leaf : material { ramp { mode = auto; base = #509a44; preset = organic; } }
   profile = tile; canvas = (64px, 64px);
   fill base { material = leaf; }
 }`,
@@ -264,7 +264,7 @@ const checkModules = () => {
     ['empty', '', cache.assetUnits],
     [
       'maskkit',
-      'export mask m { width = 64px; height = 64px; rect r { x = 4px; y = 4px; width = 56px; height = 56px; } }',
+      'export resource m : mask { width = 64px; height = 64px; rect r { x = 4px; y = 4px; width = 56px; height = 56px; } }',
       cache.spriteUnits,
     ],
     [

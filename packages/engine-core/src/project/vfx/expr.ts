@@ -1,3 +1,4 @@
+import { evaluateNumeric } from '../program/syntax/exprCore';
 import { readLiteral } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../model/identity';
 import type {
@@ -29,42 +30,24 @@ const resolveExprRef = (expr: AshfoxExpr, env?: VfxParamEnv, depth = 0): AshfoxE
   return expr;
 };
 
-const evalBinary = (
-  op: string,
-  left: number,
-  right: number,
-  file: string,
-  expr: AshfoxExpr,
-): number => {
-  if (op === '+') return left + right;
-  if (op === '-') return left - right;
-  if (op === '*') return left * right;
-  if (op === '/') {
-    if (right === 0) return failVfx(file, expr.span, 'non-zero divisor', '0');
-    return left / right;
-  }
-  if (op === '%') {
-    if (right === 0) return failVfx(file, expr.span, 'non-zero divisor', '0');
-    return left % right;
-  }
-  return failVfx(file, expr.span, 'arithmetic operator', op);
-};
-
 export const asNumber = (expr: AshfoxExpr, file: string, env?: VfxParamEnv, depth = 0): number => {
   if (depth > 16) return failVfx(file, expr.span, 'bounded expression', 'deep recursion');
   const resolved = resolveExprRef(expr, env, depth);
-  if (resolved.kind === 'unary') {
-    const val = asNumber(resolved.operand, file, env, depth + 1);
-    return resolved.operator === '-' ? -val : val;
-  }
-  if (resolved.kind === 'binary') {
-    const left = asNumber(resolved.left, file, env, depth + 1);
-    const right = asNumber(resolved.right, file, env, depth + 1);
-    return evalBinary(resolved.operator, left, right, file, resolved);
-  }
-  const decoded = decodeSignedNumber(resolved, 'any');
-  if (decoded.ok) return decoded.value;
-  return failVfx(file, decoded.span, 'number', decoded.actual);
+  return (
+    evaluateNumeric(resolved, {
+      literal: (n) => {
+        const value = decodeSignedNumber(n, 'any');
+        return value.ok ? value.value : failVfx(file, n.span, 'number', value.actual);
+      },
+      reference: (key) => {
+        const value = env?.get(key);
+        return value
+          ? asNumber(value, file, env, depth + 1)
+          : failVfx(file, expr.span, 'number', key);
+      },
+      fail: (reason) => failVfx(file, expr.span, 'non-zero divisor', reason),
+    }) ?? failVfx(file, expr.span, 'number', resolved.kind)
+  );
 };
 
 const collectUnits = (

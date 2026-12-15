@@ -82,18 +82,18 @@ const makeBipedModel = (opts: {
 }): string => `ashfox 1
 model main {
   import "std/model/rig/biped" as biped;
-  surface contract BodySkin {
-    chart hips box { coverage = opaque; }
-    chart waist box { coverage = opaque; }
-    chart chest box { coverage = opaque; }
-    chart neck box { coverage = opaque; }
-    chart head box { coverage = opaque; }
-    chart arm box { coverage = opaque; }
-    chart forearm box { coverage = opaque; }
-    chart hand box { coverage = opaque; }
-    chart leg box { coverage = opaque; }
-    chart shin box { coverage = opaque; }
-    chart foot box { coverage = opaque; }
+  resource BodySkin : surface_contract {
+    chart hips { layout = box; coverage = opaque; }
+    chart waist { layout = box; coverage = opaque; }
+    chart chest { layout = box; coverage = opaque; }
+    chart neck { layout = box; coverage = opaque; }
+    chart head { layout = box; coverage = opaque; }
+    chart arm { layout = box; coverage = opaque; }
+    chart forearm { layout = box; coverage = opaque; }
+    chart hand { layout = box; coverage = opaque; }
+    chart leg { layout = box; coverage = opaque; }
+    chart shin { layout = box; coverage = opaque; }
+    chart foot { layout = box; coverage = opaque; }
     material = opaque;
   }
   surface body_surf: BodySkin {
@@ -101,22 +101,22 @@ model main {
     texture atlas {
       density = 1; atlas = (128px, 128px); background = bg; background_alpha = 255;
       palette { ${eyePalette} bg = #101218; steel = (#485260, #788496, #adbacc); cloth = (#283850, #40587a, #6888b0); }
-      chart hips box { fill = cloth; pattern border { paint = steel; width = 1px; edges = all; } }
-      chart waist box { fill = cloth; pattern border { paint = steel; width = 1px; edges = all; } }
-      chart chest box { fill = cloth; pattern border { paint = steel; width = 1px; edges = all; } }
-      chart neck box { fill = cloth; pattern border { paint = steel; width = 1px; edges = all; } }
-      ${eyeStamp} chart head box { fill = cloth; pattern border { paint = steel; width = 1px; edges = all; } ${eyeFace(2, 3)} }
-      chart arm box { fill = steel; pattern border { paint = cloth; width = 1px; edges = all; } }
-      chart forearm box { fill = steel; pattern border { paint = cloth; width = 1px; edges = all; } }
-      chart hand box { fill = steel; pattern border { paint = cloth; width = 1px; edges = all; } }
-      chart leg box { fill = steel; pattern border { paint = cloth; width = 1px; edges = all; } }
-      chart shin box { fill = steel; pattern border { paint = cloth; width = 1px; edges = all; } }
-      chart foot box { fill = steel; pattern border { paint = cloth; width = 1px; edges = all; } }
+      chart hips { layout = box; fill = cloth; pattern border { paint = steel; width = 1px; edges = all; } }
+      chart waist { layout = box; fill = cloth; pattern border { paint = steel; width = 1px; edges = all; } }
+      chart chest { layout = box; fill = cloth; pattern border { paint = steel; width = 1px; edges = all; } }
+      chart neck { layout = box; fill = cloth; pattern border { paint = steel; width = 1px; edges = all; } }
+      ${eyeStamp} chart head { layout = box; fill = cloth; pattern border { paint = steel; width = 1px; edges = all; } ${eyeFace(2, 3)} }
+      chart arm { layout = box; fill = steel; pattern border { paint = cloth; width = 1px; edges = all; } }
+      chart forearm { layout = box; fill = steel; pattern border { paint = cloth; width = 1px; edges = all; } }
+      chart hand { layout = box; fill = steel; pattern border { paint = cloth; width = 1px; edges = all; } }
+      chart leg { layout = box; fill = steel; pattern border { paint = cloth; width = 1px; edges = all; } }
+      chart shin { layout = box; fill = steel; pattern border { paint = cloth; width = 1px; edges = all; } }
+      chart foot { layout = box; fill = steel; pattern border { paint = cloth; width = 1px; edges = all; } }
     }
   }
-  surface contract GunSkin {
-    chart receiver box { coverage = opaque; }
-    chart grip box { coverage = opaque; }
+  resource GunSkin : surface_contract {
+    chart receiver { layout = box; coverage = opaque; }
+    chart grip { layout = box; coverage = opaque; }
     material = opaque;
   }
   surface gun_surf: GunSkin {
@@ -124,8 +124,8 @@ model main {
     texture atlas {
       density = 1; atlas = (128px, 128px); background = bg; background_alpha = 255;
       palette { bg = #101218; metal = (#505868, #808ca0, #b8c6dc); wood = (#4a3020, #7a5238, #a87656); }
-      chart receiver box { fill = metal; pattern border { paint = wood; width = 1px; edges = all; } }
-      chart grip box { fill = wood; pattern border { paint = metal; width = 1px; edges = all; } }
+      chart receiver { layout = box; fill = metal; pattern border { paint = wood; width = 1px; edges = all; } }
+      chart grip { layout = box; fill = wood; pattern border { paint = metal; width = 1px; edges = all; } }
     }
   }
   component Actor {
@@ -199,8 +199,8 @@ model main {
   settings { density = 16; forward = north; profile = creature; }
   skeleton = biped.BipedSkeleton;
   ${opts.motionBlock ? 'motions = [pierce_test];' : ''}
-  use Actor as actor { skeleton = biped.BipedRig; skin = body_surf; }
-  use Weapon as wpn { skin = gun_surf; }
+  use actor : Actor { skeleton = biped.BipedRig; skin = body_surf; }
+  use wpn : Weapon { skin = gun_surf; }
   connect actor.main_hand -> wpn.grip;
 }`;
 
@@ -238,7 +238,7 @@ assert.equal(gateResult(makeBipedModel({ weaponBlock: piercingRestWeapon })).pas
 
 // 5. Severe mid-motion body-piercing hold fails handheld_grip_alignment
 const piercingMotion = `
-  motion pierce_test for biped.BipedRig {
+  motion pierce_test : biped.BipedRig {
     duration = 1.0s; fps = 24; loop = loop; rest_relative = true;
     track right_arm.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.5s = (0deg, 0deg, -70deg) smooth; key 1.0s = (0deg, 0deg, 0deg) smooth; }
     track weapon.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.5s = (0deg, 0deg, 0deg) smooth; key 1.0s = (0deg, 0deg, 0deg) smooth; }
@@ -255,7 +255,7 @@ assert.equal(
 
 // 5b. Diagonal 45deg inward blade swing fails handheld_grip_alignment via OBB basis columns
 const diagonalPierceMotion = `
-  motion pierce_test for biped.BipedRig {
+  motion pierce_test : biped.BipedRig {
     duration = 1.0s; fps = 24; loop = loop; rest_relative = true;
     track right_arm.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.5s = (25deg, 0deg, -45deg) smooth; key 1.0s = (0deg, 0deg, 0deg) smooth; }
   }
@@ -267,7 +267,7 @@ assert.equal(
 
 // 5c. Constant zero delta position track preserves bone rest-local translation
 const zeroDeltaPosMotion = `
-  motion pierce_test for biped.BipedRig {
+  motion pierce_test : biped.BipedRig {
     duration = 1.0s; fps = 24; loop = loop; rest_relative = true;
     track pelvis.position { key 0s = (0u, 0u, 0u) linear; key 1.0s = (0u, 0u, 0u) linear; }
     track right_arm.rotation { key 0s = (18deg, 0deg, 0deg) linear; key 1.0s = (18deg, 0deg, 0deg) linear; }
@@ -361,14 +361,14 @@ if (compiledValid.ok && compiledValid.products[0]?.kind === 'model') {
 for (const opts of [
   {
     weaponBlock: longSword,
-    motionBlock: `motion pierce_test for biped.BipedRig { duration = 1.0s; fps = 24; loop = loop; rest_relative = true; track right_arm.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.5s = (0deg, 0deg, -70deg) linear; key 1.0s = (0deg, 0deg, 0deg) linear; } }`,
+    motionBlock: `motion pierce_test : biped.BipedRig { duration = 1.0s; fps = 24; loop = loop; rest_relative = true; track right_arm.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.5s = (0deg, 0deg, -70deg) linear; key 1.0s = (0deg, 0deg, 0deg) linear; } }`,
   },
   {
     weaponBlock: `cube grip { grip_contact=true; origin = (-1u, -2u, -1u); size = (2u, 4u, 2u); surface = skin.grip; } cube spear_shaft { origin = (-8u, 2u, -1u); size = (40u, 2u, 2u); surface = skin.receiver; }`,
   },
   {
     weaponBlock: longSword,
-    motionBlock: `motion pierce_test for biped.BipedRig { duration = 1.0s; fps = 30; loop = once; rest_relative = true; track right_arm.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.06s = (0deg, 0deg, -70deg) linear; key 0.12s = (0deg, 0deg, 0deg) linear; key 1.0s = (0deg, 0deg, 0deg) linear; } }`,
+    motionBlock: `motion pierce_test : biped.BipedRig { duration = 1.0s; fps = 30; loop = once; rest_relative = true; track right_arm.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.06s = (0deg, 0deg, -70deg) linear; key 0.12s = (0deg, 0deg, 0deg) linear; key 1.0s = (0deg, 0deg, 0deg) linear; } }`,
   },
 ]) {
   assert.equal(gateResult(makeBipedModel(opts)).passed, false);

@@ -432,7 +432,7 @@ for (const [seconds, fps, hirError, canonicalError] of [
   const source = VALID_ASSET_SOURCE.replace(
     '  settings',
     `
-  export motion idle for CreatureRig {
+  export motion idle : CreatureRig {
     duration = ${seconds}s; fps = ${fps}; loop = loop;
     track root.rotation { key 0s = (0deg, 0deg, 0deg) linear; }
   }

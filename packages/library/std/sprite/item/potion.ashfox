@@ -1,29 +1,29 @@
 ashfox 1
 module potion {
   import "std/sprite/ui/badges" as badges;
-  export material bottle_glass {
+  export resource bottle_glass : material {
     ramp { mode = auto; base = #689dc2; preset = gem; }
   }
-  export material cork_wood {
+  export resource cork_wood : material {
     ramp { mode = auto; base = #b8814d; preset = wood; }
   }
-  export material health_ruby {
+  export resource health_ruby : material {
     ramp { mode = auto; base = #db3269; preset = emissive; }
   }
-  export material mana_azure {
+  export resource mana_azure : material {
     ramp { mode = auto; base = #3984d8; preset = emissive; }
   }
-  export material stamina_amber {
+  export resource stamina_amber : material {
     ramp { mode = auto; base = #eb9828; preset = emissive; }
   }
-  export material elixir_emerald {
+  export resource elixir_emerald : material {
     ramp { mode = auto; base = #48ba6d; preset = emissive; }
   }
-  export material silver_collar {
+  export resource silver_collar : material {
     ramp { mode = auto; base = #b8c4d4; preset = metal; }
   }
 
-  export mask flask_round {
+  export resource flask_round : mask {
     width = 96px;
     height = 96px;
     ellipse bulb { cx = 48px; cy = 60px; rx = 34px; ry = 32px; }
@@ -31,7 +31,7 @@ module potion {
     capsule lip { from = (32px, 16px); to = (64px, 16px); radius = 5px; }
   }
 
-  export mask droplet_core {
+  export resource droplet_core : mask {
     width = 32px;
     height = 32px;
     badge drop_shape { variant = badges.drop_shape.variant; cx = badges.drop_shape.cx; cy = badges.drop_shape.cy; rx = badges.drop_shape.rx; ry = badges.drop_shape.ry; }

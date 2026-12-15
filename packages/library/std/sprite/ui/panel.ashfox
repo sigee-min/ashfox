@@ -1,38 +1,38 @@
 ashfox 1
 module panel {
-  export material parchment_field {
+  export resource parchment_field : material {
     ramp { mode = auto; base = #b99b6b; preset = warm; }
   }
-  export material oak_frame {
+  export resource oak_frame : material {
     ramp { mode = auto; base = #7c5134; preset = wood; }
   }
-  export material brass_trim {
+  export resource brass_trim : material {
     ramp { mode = auto; base = #d4a13c; preset = metal; }
   }
-  export material scifi_slate {
+  export resource scifi_slate : material {
     ramp { mode = auto; base = #3d4d63; preset = cool; }
   }
-  export material scifi_bezel {
+  export resource scifi_bezel : material {
     ramp { mode = auto; base = #667c99; preset = metal; }
   }
-  export material hud_cyan {
+  export resource hud_cyan : material {
     ramp { mode = auto; base = #4ed3e8; preset = emissive; }
   }
-  export material survival_plate {
+  export resource survival_plate : material {
     ramp { mode = auto; base = #4f544c; preset = stone; }
   }
-  export material rust_border {
+  export resource rust_border : material {
     ramp { mode = auto; base = #8c533c; preset = warm; }
   }
 
-  export mask corner_bracket {
+  export resource corner_bracket : mask {
     width = 24px;
     height = 24px;
     rect arm_h { x = 2px; y = 2px; width = 18px; height = 5px; radius = 1px; }
     rect arm_v { x = 2px; y = 2px; width = 5px; height = 18px; radius = 1px; }
   }
 
-  export mask center_plaque {
+  export resource center_plaque : mask {
     width = 64px;
     height = 64px;
     rect plaque { x = 2px; y = 2px; width = 60px; height = 60px; chamfer = 6px; }

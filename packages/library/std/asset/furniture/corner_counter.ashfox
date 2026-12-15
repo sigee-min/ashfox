@@ -5,7 +5,7 @@ model corner_counter {
 
   traits { tags = [counter, l_counter]; access = [north]; activities = [serve]; contact = wood; join = corner; }
   anchor use_point : std.station { at = (0u, 14u, 0u); facing = north; station_kind = "serve"; }
-  export skeleton CornerCounterFrame implements frame.FurnitureRig {
+  export skeleton CornerCounterFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component CornerCounter {
@@ -26,5 +26,5 @@ model corner_counter {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = CornerCounterFrame;
-  use CornerCounter as body { rigging = frame.FurnitureRig; skin = finishes.CornerCounterFinish; }
+  use body : CornerCounter { rigging = frame.FurnitureRig; skin = finishes.CornerCounterFinish; }
 }

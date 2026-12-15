@@ -51,22 +51,22 @@ const wsConfig = JSON.stringify({
 });
 const source = `ashfox 1
 model main {
-  rig contract R {
+  resource R : rig_contract {
     handedness = left;
     ${M}
     socket mount: Grip { joint = hand; capacity = one; }
     joint root { parent = none; role = root; ${M} channels = rotation; mirror = none; }
     joint hand { parent = root; role=prop;attachment=held; ${M} channels = rotation; mirror = none; }
   }
-  socket contract Grip {}
-  skeleton S implements R {
+  resource Grip : socket_contract {}
+  skeleton S : R {
     bind root { parent_origin = (0u, 10u, 0u); ${M} }
     bind hand { parent_origin = (4u, 2u, -1u); ${M} }
   }
-  surface contract Skin { chart base box { coverage = opaque; } chart part box { coverage = opaque; } material = opaque; }
+  resource Skin : surface_contract { chart base { layout = box; coverage = opaque; } chart part { layout = box; coverage = opaque; } material = opaque; }
   surface coat: Skin {
     material = opaque;
-    texture tex { background = bg; background_alpha = 255; palette { bg = #202020; metal = (#505860, #78828c, #a0aab4); } chart base box { fill = metal; } chart part box { fill = metal; } }
+    texture tex { background = bg; background_alpha = 255; palette { bg = #202020; metal = (#505860, #78828c, #a0aab4); } chart base { layout = box; fill = metal; } chart part { layout = box; fill = metal; } }
   }
   component Host {
     requires rig skeleton: R;
@@ -87,8 +87,8 @@ model main {
   }
   settings { density = ${fixtureDensity}; forward = north; profile = prop; }
   skeleton = S;
-  use Host as host { skeleton = R; skin = coat; }
-  use Prop as prop { skin = coat; }
+  use host : Host { skeleton = R; skin = coat; }
+  use prop : Prop { skin = coat; }
   connect host.mount -> prop.grip;
 }`;
 

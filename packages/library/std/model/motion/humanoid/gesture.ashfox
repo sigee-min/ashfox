@@ -1,7 +1,7 @@
 ashfox 1
 module gesture{
 import "std/model/rig/biped" as biped;
-export motion biped_point_command for biped.BipedRig{
+export motion biped_point_command : biped.BipedRig{
 duration=1.2s;fps=30;loop=once;
 track spine.rotation{
 key 0s=(0,0,0)catmullrom;
@@ -72,7 +72,7 @@ key 1.2s=(4deg,0,0)catmullrom;
 }
 cue 0.28s sound "command_shout" at head;
 }
-export motion biped_war_cry for biped.BipedRig{
+export motion biped_war_cry : biped.BipedRig{
 duration=1.5s;fps=30;loop=once;
 track pelvis.position{
 key 0s=(0,0,0)catmullrom;

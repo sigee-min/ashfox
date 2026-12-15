@@ -9,12 +9,12 @@ const contract = rig.slice(0, start) + rig.slice(end);
 const skeleton = `ashfox 1
 module chassis {
   import "./rig.ashfox" as r;
-${rig.slice(start, end).replace('implements DragonRig', 'implements r.DragonRig')}
+${rig.slice(start, end).replace(': DragonRig', ': r.DragonRig')}
 }`;
 const assembly = root
   .replace('  settings', '  import "./chassis.ashfox" as c;\n  settings')
   .replace('r.Adult', 'c.Adult')
-  .replace('m.Mount as mount', 'm.PrismFin as prism')
+  .replace('mount : m.Mount', 'prism : m.PrismFin')
   .replace('-> mount.wing', '-> prism.wing');
 const fin = mount.replace('component Mount', 'component PrismFin');
 const result = workspaceFailure(
@@ -44,7 +44,7 @@ for (const bone of built.ir.bones) checkOwner(bone, 'rig', contract, 'joint ' + 
 assert.equal(built.ir.instances.length, 2);
 for (const instance of built.ir.instances) {
   const isBody = instance.id === 'body';
-  checkOwner(instance, 'main', assembly, isBody ? 'use b.Body as body' : 'use m.PrismFin as prism');
+  checkOwner(instance, 'main', assembly, isBody ? 'use body : b.Body' : 'use prism : m.PrismFin');
   const file = isBody ? 'body' : 'mount';
   const source = isBody ? body : fin;
   checkOwner(instance.socketEndpoints[0]!, file, source, 'bind socket');

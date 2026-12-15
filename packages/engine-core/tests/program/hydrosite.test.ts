@@ -10,7 +10,7 @@ const source = parseWorldSource(
 world sites {
  import "./keep.ashfox" as keep;
  terrain { size = 64u; chunk_size = 64u; seed = 14; hydrology { rivers = 0; lakes = false; } }
- settlement alpha { at = (0,0); radius = 12; flatten { blend = 8; } buildings { keep as k1 { offset = (0,0,0); facing = south; } } }
+ settlement alpha { at = (0,0); radius = 12; flatten { blend = 8; } buildings { use k1 : keep { offset = (0,0,0); facing = south; } } }
 }`,
   'sites.ashfox',
 );

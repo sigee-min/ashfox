@@ -1,34 +1,34 @@
 ashfox 1
 module rock{
-export rig contract RockRig{
+export resource RockRig : rig_contract{
 joint root{parent=none;role=root;channels=(rotation,scale);}
 }
-export skeleton RockSkeleton implements RockRig{
+export skeleton RockSkeleton : RockRig{
 bind root{parent_origin=(0,0,0);}
 }
-export surface contract RockSurface{
-chart base box{}
-chart facet box{}
-chart slab box{}
-chart cap box{}
-chart scree box{}
+export resource RockSurface : surface_contract{
+chart base { layout = box;}
+chart facet { layout = box;}
+chart slab { layout = box;}
+chart cap { layout = box;}
+chart scree { layout = box;}
 material=opaque;
 }
-export surface contract OreSurface{
-chart base box{}
-chart facet box{}
-chart slab box{}
-chart apron box{}
-chart moss box{}
-chart scree box{}
-chart seam box{}
-chart ore box{}
-chart ore_tip box{}
-chart ore_sub box{}
-chart ore_sub_tip box{}
+export resource OreSurface : surface_contract{
+chart base { layout = box;}
+chart facet { layout = box;}
+chart slab { layout = box;}
+chart apron { layout = box;}
+chart moss { layout = box;}
+chart scree { layout = box;}
+chart seam { layout = box;}
+chart ore { layout = box;}
+chart ore_tip { layout = box;}
+chart ore_sub { layout = box;}
+chart ore_sub_tip { layout = box;}
 material=opaque;
 }
-export component BoulderCluster(param rock_scale:ratio=1.0){
+export component BoulderCluster { param rock_scale:ratio=1.0;
 requires rig skeleton:RockRig;
 requires surface skin:RockSurface;
 bind bone root to skeleton.root;
@@ -53,7 +53,7 @@ cube scree_nw{origin=(-7u*rock_scale,0,-8.8u*rock_scale);size=(3u,2u,3u);surface
 }
 }
 }
-export component CliffSlab(param slab_scale:ratio=1.0){
+export component CliffSlab { param slab_scale:ratio=1.0;
 requires rig skeleton:RockRig;
 requires surface skin:RockSurface;
 bind bone root to skeleton.root;
@@ -77,7 +77,7 @@ cube talus_sw{origin=(-11u*slab_scale,0,6.2u*slab_scale);size=(3u,2u,3u);surface
 }
 }
 }
-export component OreOutcrop(param vein_scale:ratio=1.0){
+export component OreOutcrop { param vein_scale:ratio=1.0;
 requires rig skeleton:RockRig;
 requires surface skin:OreSurface;
 bind bone root to skeleton.root;

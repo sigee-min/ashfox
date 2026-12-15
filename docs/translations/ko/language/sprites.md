@@ -35,15 +35,15 @@
 
 ### 표면 채널 및 합성 마스크
 
-`export mask name { width = 128px; height = 128px; capsule base { ... } }`로 SDF 도형들을 묶어 재사용 실루엣을 만듭니다. 모든 도형/패턴/파트 레이어는 `clip_to = layer_id;`와 선택적 `inset`으로 이전 레이어 내부에 100% 밀착 클리핑됩니다.
+`export resource name : mask { width = 128px; height = 128px; capsule base { ... } }`로 SDF 도형들을 묶어 재사용 실루엣을 만듭니다. 모든 도형/패턴/파트 레이어는 `clip_to = layer_id;`와 선택적 `inset`으로 이전 레이어 내부에 100% 밀착 클리핑됩니다.
 
 {{source-code:0}}
 
-스프라이트 `module` 안의 `export tile`은 `canvas`(기본 `64×64`), 단일 값 `roughness`, `metallic`, `normal_strength`를 받습니다. 월드 블록 지형 텍스처는 월드 아틀라스에서 `128×128` PBR(`BaseColor`, `Normal`, `ORM`, `Height`)로 수학적 합성됩니다.
+스프라이트 `module` 안의 `export resource name : tile`은 `canvas`(기본 `64×64`), 단일 값 `roughness`, `metallic`, `normal_strength`를 받습니다. 월드 블록 지형 텍스처는 월드 아틀라스에서 `128×128` PBR(`BaseColor`, `Normal`, `ORM`, `Height`)로 수학적 합성됩니다.
 
 ## 재사용 선언과 OKLCH 램프
 
-`sprite` 또는 `module` 내부에 `export mask`, `export material`을 선언합니다. 상대 경로 `import "./shared.ashfox" as shared;`를 지원합니다.
+`sprite` 또는 `module` 내부에 `export resource name : mask`, `export resource name : material`을 선언합니다. 상대 경로 `import "./shared.ashfox" as shared;`를 지원합니다.
 
 - `mode = auto; base = #rrggbb; preset = <preset>;`는 OKLCH 색조 이동 5단 램프를 자동 생성합니다(`warm`, `cool`, `metal`, `gem`, `wood`, `stone`, `organic`, `cloth`, `emissive`, `vivid`).
 - `mode = explicit; colors = [#c0, #c1, #c2];` (또는 5색)은 sRGB 휘도가 감소하지 않아야 하며 양 끝 색이 달라야 합니다. 어두운 톤이 뭉개지지 않도록 상대 휘도 `0.14` 이상을 권장합니다.

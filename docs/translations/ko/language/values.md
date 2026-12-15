@@ -1,6 +1,8 @@
 # 값과 표현식
 
-모델 `model`·`module` 단위에 적용되는 문서입니다. 스프라이트·사운드·구조물은 별도의 [도메인 문법](README.md#domain-syntax-summary)을 사용합니다.
+모델, 스프라이트, VFX, 사운드, 구조물, 월드는 `[export] kind [name] [: base] { key = value; … }` 형식을 공유합니다. 차트는 `chart body { layout = box; fill = coat; }`처럼 씁니다. `export resource Body : surface_contract { … }`처럼 콜론 뒤에 타입을 적습니다.
+
+`params { count = 1 + 2; }`와 `design Grid { step = 2px * 3; }`에서 선언한 지역 상수는 `params.count`, `Grid.step`으로 참조합니다. `for i in 0..params.count { … }`는 세 번 펼쳐집니다. 이름에 `${i}`를 넣어 각 복사본을 구분합니다. 벡터 `(1u, 2u, 3u)`, 목록 `[2, 3]`, 레코드 `{ step = Grid.step; }`도 값으로 쓸 수 있습니다. 허용하는 값과 단위는 필드별로 정해집니다.
 
 ## 토큰과 구두점
 

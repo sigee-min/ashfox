@@ -1,52 +1,52 @@
 ashfox 1
 module stone {
-  export material cobblestone {
+  export resource cobblestone : material {
     ramp { mode = auto; base = #7b818c; preset = stone; }
   }
-  export material mortar_dark {
+  export resource mortar_dark : material {
     ramp { mode = auto; base = #4a505a; preset = stone; }
   }
-  export material slate_tile {
+  export resource slate_tile : material {
     ramp { mode = auto; base = #5a6370; preset = cool; }
   }
-  export material sandstone {
+  export resource sandstone : material {
     ramp { mode = auto; base = #bfa373; preset = warm; }
   }
-  export material moss_patch {
+  export resource moss_patch : material {
     ramp { mode = auto; base = #548c42; preset = organic; }
   }
-  export material alpine_granite {
+  export resource alpine_granite : material {
     ramp { mode = auto; base = #7f8691; preset = stone; }
   }
-  export material granite_light {
+  export resource granite_light : material {
     ramp { mode = auto; base = #9fa6b2; preset = cool; }
   }
-  export material dark_basalt {
+  export resource dark_basalt : material {
     ramp { mode = auto; base = #434752; preset = cool; }
   }
-  export material basalt_seam {
+  export resource basalt_seam : material {
     ramp { mode = auto; base = #292c34; preset = stone; }
   }
-  export material volcanic_soot {
+  export resource volcanic_soot : material {
     ramp { mode = auto; base = #36343d; preset = warm; }
   }
-  export material volcanic_ember {
+  export resource volcanic_ember : material {
     ramp { mode = auto; base = #5c433c; preset = warm; }
   }
-  export material cave_shale {
+  export resource cave_shale : material {
     ramp { mode = auto; base = #4d525e; preset = cool; }
   }
-  export material river_pebble {
+  export resource river_pebble : material {
     ramp { mode = auto; base = #5b6d72; preset = cool; }
   }
-  export material ashlar_limestone {
+  export resource ashlar_limestone : material {
     ramp { mode = auto; base = #8e8d91; preset = warm; }
   }
-  export material arch_mortar {
+  export resource arch_mortar : material {
     ramp { mode = auto; base = #59575c; preset = stone; }
   }
 
-  export mask masonry_joint {
+  export resource masonry_joint : mask {
     width = 32px;
     height = 16px;
     rect outer { x = 0px; y = 0px; width = 32px; height = 16px; }

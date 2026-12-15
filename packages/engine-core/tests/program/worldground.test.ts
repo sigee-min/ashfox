@@ -44,7 +44,7 @@ world probe {
   settlement hamlet {
     at = (${x}, 0);
     radius = ${radius}u;
-    buildings { hut as home { facing = east; } }
+    buildings { use home : hut { facing = east; } }
   }
 }`;
 

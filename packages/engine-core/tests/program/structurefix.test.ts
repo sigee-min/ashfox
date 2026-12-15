@@ -138,21 +138,21 @@ structure s {
 const testPreservedCustomBoneRotationAndMirror = async (): Promise<void> => {
   const rotatedSource = `ashfox 1
 model rune_pillar {
-  rig contract PillarRig { joint root { parent = none; role = root; channels = rotation; } }
-  skeleton PillarSkeleton implements PillarRig {
+  resource PillarRig : rig_contract { joint root { parent = none; role = root; channels = rotation; } }
+  skeleton PillarSkeleton : PillarRig {
     bind root {
       parent_origin = (0u, 0u, 0u);
       frame { x = (1, 0, 0); y = (0, 0, 1); z = (0, -1, 0); }
     }
   }
-  surface contract PillarSkin { chart stone box { coverage = opaque; } material = opaque; }
+  resource PillarSkin : surface_contract { chart stone { layout = box; coverage = opaque; } material = opaque; }
   surface coat: PillarSkin {
     material = opaque;
     texture atlas {
       density = 2;
       background = bg; background_alpha = 255;
       palette { bg = #181a1f; stone = (#555963, #777c88, #999faa); }
-      chart stone box { fill = stone; roughness = 0.85; grain = soft; }
+      chart stone { layout = box; fill = stone; roughness = 0.85; grain = soft; }
     }
   }
   component PillarBody {
@@ -163,7 +163,7 @@ model rune_pillar {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = PillarSkeleton;
-  use PillarBody as pillar { skeleton = PillarRig; skin = coat; }
+  use pillar : PillarBody { skeleton = PillarRig; skin = coat; }
 }`;
   const rotatedModel = compileSingleModel(
     'rune_pillar',

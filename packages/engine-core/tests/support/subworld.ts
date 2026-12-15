@@ -143,7 +143,7 @@ world cellar_keep {
     at = (0, 0); radius = 16; safe_zone = 20;
     flatten { blend = 4; elevation = 12; }
     plan = main_street; center = none; dressing = low; infill = false;
-    buildings { keep_cellar as keep { offset = (0, 0, 0); facing = east; } }
+    buildings { use keep : keep_cellar { offset = (0, 0, 0); facing = east; } }
   }
   cave escape_tunnel {
     profile = masonry_vault;

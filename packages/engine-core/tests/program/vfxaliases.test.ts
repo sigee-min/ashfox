@@ -74,7 +74,7 @@ for (const reverse of [false, true]) {
   assert.deepEqual(compile(repeated, 'use second.DustBillow();'), recipe);
   const used = compile(
     repeated,
-    `${params} use second.dust_ring(); use second.dust_puffs() { count = 28; }`,
+    `${params} use second.dust_ring(); use second.dust_puffs { count = 28; }`,
   );
   assert.equal(used.emitters[0]?.count, 28);
   assert.equal(used.elements[0]?.endTime, expected.elements[0]?.endTime);
@@ -109,7 +109,7 @@ const scoped = {
 };
 
 for (const override of [
-  'use shared.dust_puffs() { count = hidden.Settings.amount; }',
+  'use shared.dust_puffs { count = hidden.Settings.amount; }',
   'emitter puffs : shared.dust_puffs { count = hidden.Settings.amount; }',
 ]) {
   const body = `${params} use shared.dust_ring(); ${override}`;

@@ -119,7 +119,6 @@ const stampUse = (reader: ProgramTextureReader): ProgramTextureStampUse => {
 
 const chartFace = (
   reader: ProgramTextureReader,
-  layout: ChartLayout,
   claimed: Set<string> | null,
 ): ProgramTextureChartFace => {
   const start = reader.take();
@@ -134,13 +133,7 @@ const chartFace = (
       start,
     );
   claimed?.add(direction);
-  if (layout === 'flat')
-    reader.fail(
-      'program.invalid-scope',
-      'Face-local scopes are only allowed in box charts.',
-      start,
-    );
-  const statements = reader.block(() => chartStatement(reader, layout, 'face', null));
+  const statements = reader.block(() => chartStatement(reader, 'face', null));
   readFields(
     reader,
     schemas.face,
@@ -159,7 +152,6 @@ const chartFace = (
 
 const chartStatement = (
   reader: ProgramTextureReader,
-  layout: ChartLayout,
   scope: ChartScope,
   claimed: Set<string> | null,
 ): ProgramChartStatement => {
@@ -173,19 +165,13 @@ const chartStatement = (
     return reader.abort();
   }
   if (reader.checkWord('stamp')) {
-    if (layout === 'box' && scope === 'chart')
-      reader.fail(
-        'program.invalid-scope',
-        'Box charts require stamp placement inside a face-local scope.',
-        reader.current(),
-      );
     return stampUse(reader);
   }
   if (reader.checkWord('face')) {
     if (scope === 'face') {
       reader.fail('program.invalid-scope', 'Nested box face scopes are not allowed.');
     }
-    return chartFace(reader, layout, claimed);
+    return chartFace(reader, claimed);
   }
   if (reader.checkWord('coverage')) {
     reader.fail(
@@ -205,19 +191,35 @@ const chartStatement = (
 
 export const readChartBody = (
   reader: ProgramTextureReader,
-  layout: ChartLayout,
   span: SourceSpan,
-): ChartBody => {
+  style = false,
+): ChartBody & { readonly layout: ChartLayout } => {
   const parent = reader.current().value === ':' ? (reader.take(), reader.qualified()) : null;
   const directions = new Set<string>();
   const removals: Algorithm[] = [];
-  const statements = reader
+  const entries = reader
     .block(() =>
       reader.checkWord('pattern')
         ? pattern(reader, removals)
-        : chartStatement(reader, layout, 'chart', directions),
+        : chartStatement(reader, 'chart', directions),
     )
     .filter((s) => s !== null);
+  const layouts = entries.filter((s) => s.kind === 'property' && s.name === 'layout');
+  const statements = entries.filter((s) => s.kind !== 'property' || s.name !== 'layout');
+  const { layout } = readFields(
+    reader,
+    schemas.layout,
+    layouts.filter((s) => s.kind === 'property'),
+    span,
+  );
+  if ((!layout && !parent && !style) || (style && layout))
+    reader.failSpan(
+      'asset.invalid-chart-layout',
+      'Expected layout on a chart without a base.',
+      span,
+    );
+  const actual = layout ?? 'box';
+  checkScopes(reader, statements, actual);
   readFields(
     reader,
     schemas.chart,
@@ -226,24 +228,22 @@ export const readChartBody = (
     'invalid-property',
     'texture.duplicate-property',
   );
-  return freeze({ parent, removals: freeze(removals), statements: freeze(statements) });
+  return freeze({
+    layout: actual,
+    parent,
+    removals: freeze(removals),
+    statements: freeze(statements),
+  });
 };
 
 const chart = (reader: ProgramTextureReader): SourceChart => {
   const start = reader.take();
   const id = reader.name('Expected a chart name.');
-  const actualLayout =
-    reader.current().value === ':'
-      ? 'box'
-      : choice(reader, schemas.layout, 'layout', {
-          span: reader.current().span,
-          value: reader.word('Expected chart layout.'),
-        });
-  const body = readChartBody(reader, actualLayout, start.span);
+  const body = readChartBody(reader, start.span);
   return freeze({
     kind: 'chart',
     id,
-    layout: actualLayout,
+
     ...body,
     span: join(start.span, reader.blockEnd()),
   });
@@ -280,4 +280,25 @@ export const parseProgramTextureStatement = (reader: ProgramTextureReader): Sour
     return reader.abort();
   }
   return reader.property('texture');
+};
+
+const checkScopes = (
+  reader: ProgramTextureReader,
+  statements: readonly ProgramChartStatement[],
+  actual: ChartLayout,
+) => {
+  for (const entry of statements) {
+    if (actual === 'flat' && entry.kind === 'face')
+      reader.failSpan(
+        'asset.invalid-scope',
+        'Face-local scopes are only allowed in box charts.',
+        entry.span,
+      );
+    if (actual === 'box' && entry.kind === 'stamp')
+      reader.failSpan(
+        'asset.invalid-scope',
+        'Box charts require stamp placement inside a face-local scope.',
+        entry.span,
+      );
+  }
 };

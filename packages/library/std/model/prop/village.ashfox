@@ -21,26 +21,26 @@ amber_shadow:color=#bb7832;
 amber_base:color=#e8a650;
 amber_highlight:color=#ffd58c;
 }
-export rig contract VillagePropRig{
+export resource VillagePropRig : rig_contract{
 joint root{parent=none;role=root;channels=(rotation,scale);}
 }
-export skeleton VillagePropSkeleton implements VillagePropRig{
+export skeleton VillagePropSkeleton : VillagePropRig{
 bind root{parent_origin=(0,0,0);}
 }
-export surface contract VillageBenchSurface{
-chart leg box{}
-chart seat box{}
-chart backrest box{}
+export resource VillageBenchSurface : surface_contract{
+chart leg { layout = box;}
+chart seat { layout = box;}
+chart backrest { layout = box;}
 material=opaque;
 }
-export surface contract VillagePostSurface{
-chart plinth box{}
-chart shaft box{}
-chart cap box{}
+export resource VillagePostSurface : surface_contract{
+chart plinth { layout = box;}
+chart shaft { layout = box;}
+chart cap { layout = box;}
 material=opaque;
 }
-export surface contract VillageGlowSurface{
-chart glow box{}
+export resource VillageGlowSurface : surface_contract{
+chart glow { layout = box;}
 material=opaque;
 }
 export component VillageBench{
@@ -68,15 +68,15 @@ cube cap{origin=(-3u,23u,-3u);size=(6u,2u,6u);surface=skin.cap;}
 }
 }
 }
-export surface contract PlanterSurface{
-chart basin box{}
-chart soil box{}
-chart sprig box{}
-chart bloom box{}
+export resource PlanterSurface : surface_contract{
+chart basin { layout = box;}
+chart soil { layout = box;}
+chart sprig { layout = box;}
+chart bloom { layout = box;}
 material=opaque;
 }
 // Planting bed: basin of any material, soil fill, paired sprigs and a centre bloom.
-export component Planter(param w:unit,param h:unit,param d:unit){
+export component Planter { param w:unit; param h:unit; param d:unit;
 requires rig skeleton:VillagePropRig;
 requires surface skin:PlanterSurface;
 bind bone root to skeleton.root;
@@ -89,14 +89,14 @@ taper bloom{origin=(-2.5u,0,-2.5u)+vec3(0,h+1u,0);size=(5u,6u,5u);top_scale=(1.2
 }
 }
 }
-export surface contract WallGrowthSurface{
-chart mat box{}
-chart tuft box{}
-chart sprout box{}
+export resource WallGrowthSurface : surface_contract{
+chart mat { layout = box;}
+chart tuft { layout = box;}
+chart sprout { layout = box;}
 material=opaque;
 }
 // Wall-foot growth: a flat mat (ivy sheet, moss bed, weed strip) with three leaning tufts and two sprouts.
-export component WallGrowth(param w:unit,param h:unit,param t:unit,param tuft_w:unit,param tuft_h:unit){
+export component WallGrowth { param w:unit; param h:unit; param t:unit; param tuft_w:unit; param tuft_h:unit;
 requires rig skeleton:VillagePropRig;
 requires surface skin:WallGrowthSurface;
 bind bone root to skeleton.root;
@@ -109,10 +109,10 @@ taper tuft_c{origin=(0,0,0) - vec3(tuft_w/2,0,tuft_w/2);size=vec3(tuft_w,tuft_h,
 }
 }
 }
-export surface contract KerbSurface{
-chart block box{}
-chart cap box{}
-chart sett box{}
+export resource KerbSurface : surface_contract{
+chart block { layout = box;}
+chart cap { layout = box;}
+chart sett { layout = box;}
 material=opaque;
 }
 // Three dressed, slightly settled kerb blocks with chamfered caps and gutter setts.
@@ -131,12 +131,12 @@ cube sett_i{origin=(-3u,0,1.5u);size=(2u,1u,1u);pivot=(-2u,0,2u);rotation=(0,-9d
 }
 }
 }
-export surface contract EaveLanternSurface{
-chart plate box{}
-chart arm box{}
-chart rod box{}
-chart base box{}
-chart hood box{}
+export resource EaveLanternSurface : surface_contract{
+chart plate { layout = box;}
+chart arm { layout = box;}
+chart rod { layout = box;}
+chart base { layout = box;}
+chart hood { layout = box;}
 material=opaque;
 }
 // Eave-hung lantern: wall plate, forged arm, hanger rod and a glowing cage under a hood.
@@ -156,14 +156,14 @@ taper hood{origin=(-2.5u,5u,-0.5u);size=(5u,2u,5u);top_scale=(0.4,0.4);axis=y;su
 }
 }
 }
-export surface contract BuntingSurface{
-chart rope box{}
-chart flag_a box{}
-chart flag_b box{}
+export resource BuntingSurface : surface_contract{
+chart rope { layout = box;}
+chart flag_a { layout = box;}
+chart flag_b { layout = box;}
 material=opaque;
 }
 // Festival bunting: a rope of any span with seven alternating pennants.
-export component Bunting(param span:unit){
+export component Bunting { param span:unit;
 requires rig skeleton:VillagePropRig;
 requires surface skin:BuntingSurface;
 bind bone root to skeleton.root;
@@ -177,14 +177,14 @@ cube flag_c{origin=(-1.5u,0,-0.5u);size=(3u,3u,1u);surface=skin.flag_b;}
 }
 }
 }
-export surface contract ClothLineSurface{
-chart line box{}
-chart sheet box{}
-chart shirt box{}
+export resource ClothLineSurface : surface_contract{
+chart line { layout = box;}
+chart sheet { layout = box;}
+chart shirt { layout = box;}
 material=opaque;
 }
 // Washing line of any span with two sheets and two shirts pegged on.
-export component ClothLine(param span:unit,param at:vec3<unit> =(0,0,0)){
+export component ClothLine { param span:unit; param at:vec3<unit> =(0,0,0);
 requires rig skeleton:VillagePropRig;
 requires surface skin:ClothLineSurface;
 bind bone root to skeleton.root;
@@ -196,13 +196,13 @@ cube shirt_l{origin=at+(-2u,2u,-0.5u) - vec3(span/10,0,0);size=(4u,5u,1u);mirror
 }
 }
 }
-export surface contract LinePostSurface{
-chart post box{}
-chart foot box{}
+export resource LinePostSurface : surface_contract{
+chart post { layout = box;}
+chart foot { layout = box;}
 material=opaque;
 }
 // Pair of footed line posts standing `span` apart.
-export component LinePosts(param span:unit,param h:unit){
+export component LinePosts { param span:unit; param h:unit;
 requires rig skeleton:VillagePropRig;
 requires surface skin:LinePostSurface;
 bind bone root to skeleton.root;

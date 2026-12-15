@@ -5,7 +5,7 @@ model crafts_shelf {
 
   traits { tags = [craft_wares, pottery]; access = [north]; activities = [inspect]; contact = wood; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 3u, 0u); action = "inspect"; }
-  export skeleton CraftsShelfFrame implements frame.FurnitureRig {
+  export skeleton CraftsShelfFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component CraftsShelf {
@@ -23,5 +23,5 @@ model crafts_shelf {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = CraftsShelfFrame;
-  use CraftsShelf as body { rigging = frame.FurnitureRig; skin = finishes.CraftsShelfFinish; }
+  use body : CraftsShelf { rigging = frame.FurnitureRig; skin = finishes.CraftsShelfFinish; }
 }

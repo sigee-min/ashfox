@@ -12,7 +12,7 @@ import type {
   HookUnitKind,
 } from './contract';
 import { lexProgramSource } from '../project/program/syntax/lex';
-import { expandStaticForTokens } from '../project/program/syntax/staticFor';
+import { expandStaticForTokens } from '@ashfox/internal-contracts/program';
 import { buildEnclosure, readHookBody } from './parseBody';
 import {
   fail,

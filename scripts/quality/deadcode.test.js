@@ -35,6 +35,16 @@ try {
     "import {internalOnly} from './site.js';",
   );
   assert.deepEqual(scriptAndSiteFindings({ repoRoot: jsRoot }).unusedExports, []);
+  const contract = 'packages/internal-contracts/src';
+  fs.mkdirSync(path.join(jsRoot, contract), { recursive: true });
+  fs.writeFileSync(path.join(jsRoot, contract, 'entry.ts'), "export { value } from './live';");
+  fs.writeFileSync(path.join(jsRoot, contract, 'live.ts'), 'export const value = 1;');
+  fs.writeFileSync(path.join(jsRoot, contract, 'dead.ts'), 'export const unused = 2;');
+  assert.deepEqual(
+    scriptAndSiteFindings({ repoRoot: jsRoot, entryFiles: [contract + '/entry.ts'] }).unreachable,
+    [contract + '/dead.ts'],
+  );
+  fs.rmSync(path.join(jsRoot, contract), { recursive: true });
   fs.mkdirSync(path.join(fixture, 'owner'));
   fs.writeFileSync(path.join(fixture, 'index.ts'), "export { value } from './owner/value';\n");
   fs.writeFileSync(path.join(fixture, 'owner/value.ts'), 'export const value = 1;\n');

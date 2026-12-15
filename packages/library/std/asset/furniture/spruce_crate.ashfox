@@ -5,7 +5,7 @@ model spruce_crate {
 
   traits { tags = [crate, storage]; access = [north]; activities = [store]; contact = wood; }
   anchor use_point : std.station { at = (0u, 12u, 0u); facing = north; station_kind = "store"; }
-  export skeleton SpruceCrateFrame implements frame.FurnitureRig {
+  export skeleton SpruceCrateFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component SpruceCrate {
@@ -22,5 +22,5 @@ model spruce_crate {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = SpruceCrateFrame;
-  use SpruceCrate as body { rigging = frame.FurnitureRig; skin = finishes.WallShelfFinish; }
+  use body : SpruceCrate { rigging = frame.FurnitureRig; skin = finishes.WallShelfFinish; }
 }

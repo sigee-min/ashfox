@@ -14,22 +14,22 @@ export const localSocketFrame =
 
 export const rig = `ashfox 1
 module rig {
-  export socket contract WingMount {
+  export resource WingMount : socket_contract {
     handedness = right;
     ${frame}
   }
-  export rig contract DragonRig {
+  export resource DragonRig : rig_contract {
     handedness = right;
     ${frame}
     joint root { parent = none; role = root; ${frame} channels = (rotation, scale); mirror = none; }
     joint chest { parent = root; role = chest; ${frame} channels = rotation; mirror = none; }
     socket wing: WingMount { joint = chest; capacity = many; ${frame} }
   }
-  export skeleton Adult implements DragonRig {
+  export skeleton Adult : DragonRig {
     bind root { parent_origin = (0u, 0u, 0u); ${frame} }
     bind chest { parent_origin = (0u, 20u, 0u); ${frame} }
   }
-  export motion idle for DragonRig {
+  export motion idle : DragonRig {
     duration = 1s;
     fps = 24;
     loop = loop;
@@ -43,14 +43,14 @@ module rig {
 
 export const surface = `ashfox 1
 module surface {
-  export surface contract Skin {
-    chart body box { width = 16px; height = 16px; coverage = opaque; }
+  export resource Skin : surface_contract {
+    chart body { layout = box; width = 16px; height = 16px; coverage = opaque; }
     material = cutout;
   }
   export surface scales: Skin {
     material = cutout;
     texture atlas {
-      chart body box { origin = (0px, 0px); }
+      chart body { layout = box; origin = (0px, 0px); }
     }
   }
 }`;
@@ -106,12 +106,12 @@ model boss {
   settings { density = 16; forward = north; }
   skeleton = r.Adult;
   motions = [r.idle];
-  use b.Body as body {
+  use body : b.Body {
     length = 4u;
     skeleton = r.DragonRig;
     skin = s.scales;
   }
-  use m.Mount as mount {
+  use mount : m.Mount {
     skin = s.scales;
   }
   connect skeleton.wing -> mount.wing;

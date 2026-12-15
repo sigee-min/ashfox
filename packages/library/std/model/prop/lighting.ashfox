@@ -1,17 +1,17 @@
 ashfox 1
 module lighting{
-export rig contract LanternRig{
+export resource LanternRig : rig_contract{
 joint root{parent=none;role=root;channels=rotation;}
 joint body{parent=root;role=prop;channels=rotation;}
 }
-export skeleton LanternSkeleton implements LanternRig{
+export skeleton LanternSkeleton : LanternRig{
 bind root{parent_origin=(0,0,0);}
 bind body{parent_origin=(0,2u,0);}
 }
-export surface contract LanternSurface{
-chart frame box{}
-chart glass box{}
-chart finial box{}
+export resource LanternSurface : surface_contract{
+chart frame { layout = box;}
+chart glass { layout = box;}
+chart finial { layout = box;}
 material=double;
 }
 export component IronLantern{

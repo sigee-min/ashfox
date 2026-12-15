@@ -5,7 +5,7 @@ model book_stack {
 
   traits { tags = [minimal_books, book, books]; access = [north]; activities = [read]; contact = wood; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 4u, 0u); action = "read"; }
-  export skeleton BookStackFrame implements frame.FurnitureRig {
+  export skeleton BookStackFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component BookStack {
@@ -22,5 +22,5 @@ model book_stack {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = BookStackFrame;
-  use BookStack as body { rigging = frame.FurnitureRig; skin = finishes.BookStackFinish; }
+  use body : BookStack { rigging = frame.FurnitureRig; skin = finishes.BookStackFinish; }
 }

@@ -6,21 +6,21 @@ module ice {
     seed = 491;
   }
 
-  export palette GlacialBlue {
+  export resource GlacialBlue : palette {
     core = #f2fcff;
     mid = #66ccf2;
     edge = #295c99;
     smoke = #1e2d42;
   }
 
-  export palette RimeCyan {
+  export resource RimeCyan : palette {
     core = #ebffff;
     mid = #7ae3d8;
     edge = #2b6f7a;
     smoke = #1e3238;
   }
 
-  export palette DeepFrost {
+  export resource DeepFrost : palette {
     core = #eef6ff;
     mid = #7a9ef5;
     edge = #32469c;

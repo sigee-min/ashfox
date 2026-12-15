@@ -5,7 +5,7 @@ model rug {
 
   traits { tags = [rug, carpet]; access = [north]; activities = [inspect]; contact = wood; collision = flat; }
   anchor inspect : frame.Examine { at = (0u, 0u, 0u); action = "inspect"; }
-  export skeleton RugFrame implements frame.FurnitureRig {
+  export skeleton RugFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component Rug {
@@ -28,5 +28,5 @@ model rug {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = RugFrame;
-  use Rug as body { rigging = frame.FurnitureRig; skin = finishes.RugFinish; }
+  use body : Rug { rigging = frame.FurnitureRig; skin = finishes.RugFinish; }
 }

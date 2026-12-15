@@ -1,8 +1,8 @@
 import { declFailure } from '@ashfox/internal-contracts';
-import type { SourceDiagnostic, SourceSpan } from '../../source/contract';
+import type { SourceDiagnostic, SourceSpan } from './contract';
 import { evaluateArithmetic, ARITHMETIC_PRECEDENCE, tryParseBinaryExpr } from './exprCore';
 import { ALLOWED_NUMBER_UNITS, type ProgramToken } from './lex';
-import { PROGRAM_PARSE_NESTING_LIMIT } from '../../limits';
+import { PROGRAM_PARSE_NESTING_LIMIT } from './contract';
 
 export const MAX_STATIC_FOR_ITERS = 128;
 export const MAX_STATIC_FOR_DEPTH = 3;

@@ -2,10 +2,10 @@ ashfox 1
 model village_lantern{
 import "std/core/material/metal"{buoy_dark,buoy_flame,buoy_patina};
 traits{tags=[lantern,lighting,metal];}
-export rig contract BuoyStand{
+export resource BuoyStand : rig_contract{
  joint root{parent=none;role=root;channels=(position,rotation,scale);}
 }
-export skeleton BuoyPole implements BuoyStand{
+export skeleton BuoyPole : BuoyStand{
  bind root{parent_origin=(0,0,0);}
 }
 export surface verdigris{
@@ -49,5 +49,5 @@ export component Buoy{
 }
 settings{density=16;forward=north;profile=prop;}
 skeleton=BuoyPole;
-use Buoy as lamp{frame=BuoyStand;metal=verdigris;glow=amber_glow;}
+use lamp : Buoy{frame=BuoyStand;metal=verdigris;glow=amber_glow;}
 }

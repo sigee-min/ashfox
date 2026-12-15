@@ -85,15 +85,6 @@ const readComponentParam = (reader: AssetReader): AssetComponentParamDecl => {
   return param;
 };
 
-const readHeaderParams = (reader: AssetReader, state: ComponentState): void => {
-  if (!reader.match('(')) return;
-  while (!reader.check(')') && !reader.end()) {
-    state.parameters.push(readParamDecl(reader));
-    if (!reader.match(',')) break;
-  }
-  reader.expect(')', 'Expected ) to close component parameter list.');
-};
-
 const readComponentJointBind = (reader: AssetReader): AssetComponentJointBind => {
   const start = reader.expectWord('bind', 'Expected bind.');
   reader.expectWord('bone', 'Component bindings use bind bone <geometry-name> to <rig-joint>.');
@@ -166,7 +157,7 @@ export const parseComponent = (reader: AssetReader, exported: boolean): AssetCom
     socketBindings: [],
     geometry: null,
   };
-  readHeaderParams(reader, state);
+
   const close = readBraced(reader, 'a component', () => readComponentEntry(reader, state));
   return Object.freeze({
     kind: 'component',

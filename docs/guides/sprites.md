@@ -10,9 +10,9 @@ Save this complete source as `gem.ashfox` outside an ancestor workspace:
 ashfox 1
 sprite gem {
   preview inspect { sheet = inspect; }
-  export material amethyst { ramp { mode = auto; base = #9c60cc; preset = gem; } }
-  export material prism { ramp { mode = auto; base = #df9cf8; preset = emissive; } }
-  export material stone_base { ramp { mode = auto; base = #767c8a; preset = stone; } }
+  export resource amethyst : material { ramp { mode = auto; base = #9c60cc; preset = gem; } }
+  export resource prism : material { ramp { mode = auto; base = #df9cf8; preset = emissive; } }
+  export resource stone_base : material { ramp { mode = auto; base = #767c8a; preset = stone; } }
   profile = item;
   canvas = (128px, 128px);
   capsule base_rock {
@@ -83,7 +83,7 @@ ashfox 1
 sprite frond {
   profile = item;
   canvas = (64px, 64px);
-  export material jade { ramp { mode = auto; base = #509a44; preset = organic; } }
+  export resource jade : material { ramp { mode = auto; base = #509a44; preset = organic; } }
   capsule leaf {
     from = (32px, 54px); to = (22px, 12px); radius = 8px;
     material = jade;

@@ -1,7 +1,7 @@
 ashfox 1
 module shield{
 import "std/model/rig/biped" as biped;
-export motion shield_idle for biped.BipedRig{
+export motion shield_idle : biped.BipedRig{
 purpose=rest;
 duration=2.0s;fps=24;loop=loop;rest_relative=true;
 track pelvis.position{key 0s=(0,-0.5u,0)smooth;key 1.0s=(0,-0.8u,0)ease_in_out;key 2.0s=(0,-0.5u,0)smooth;}
@@ -10,7 +10,7 @@ track left_forearm.rotation{key 0s=(72deg,0,0)smooth;key 1.0s=(74deg,0,0)ease_in
 track right_arm.rotation{key 0s=(18deg,-8deg,12deg)smooth;key 2.0s=(18deg,-8deg,12deg)smooth;}
 track right_forearm.rotation{key 0s=(36deg,0,0)smooth;key 2.0s=(36deg,0,0)smooth;}
 }
-export motion shield_block_hold for biped.BipedRig{
+export motion shield_block_hold : biped.BipedRig{
 duration=1.4s;fps=24;loop=loop;
 track pelvis.position{
 key 0s=(0,-1.8u,0)catmullrom;
@@ -77,7 +77,7 @@ key 0s=(18deg,0,0)catmullrom;
 key 1.4s=(18deg,0,0)catmullrom;
 }
 }
-export motion shield_bash for biped.BipedRig{
+export motion shield_bash : biped.BipedRig{
 duration=0.75s;fps=30;loop=once;
 track pelvis.position{
 key 0s=(0,-1.8u,0)catmullrom;

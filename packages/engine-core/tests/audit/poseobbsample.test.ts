@@ -153,18 +153,18 @@ const readGltfStep = (glbBytes: Uint8Array, path: 'rotation' | 'translation', ti
   };
   const glbSrc = `ashfox 1
 model wolf {
-  rig contract Rig {
+  resource Rig : rig_contract {
     handedness = right;
     joint root { parent = none; role = root; channels = (position, rotation); }
   }
-  skeleton Skel implements Rig { bind root { parent_origin = (0u, 0u, 0u); } }
-  surface contract Skin { chart body box { coverage = opaque; } material = opaque; }
+  skeleton Skel : Rig { bind root { parent_origin = (0u, 0u, 0u); } }
+  resource Skin : surface_contract { chart body { layout = box; coverage = opaque; } material = opaque; }
   surface skin : Skin {
     material = opaque;
     texture atlas {
       atlas = (16px, 16px); density = 1; background = m; background_alpha = 255;
       palette { m = (#606870, #808890, #a0a8b0); }
-      chart body box { fill = m; grain = none; }
+      chart body { layout = box; fill = m; grain = none; }
     }
   }
   component Body {
@@ -172,7 +172,7 @@ model wolf {
     bind bone root to r.root;
     geometry { bone root { cube c { origin = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = s.body; } } }
   }
-  motion step_clip for Rig {
+  motion step_clip : Rig {
     duration = 1.0s; fps = 20; loop = once; rest_relative = true;
     track root.rotation {
       key 0.0s = (0deg, 0deg, 0deg) step;

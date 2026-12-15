@@ -66,8 +66,7 @@ export const lowerCameraFromBlock = (
   previous?: CameraOverrides,
 ): CameraOverrides => {
   assertNewCameraBlock(previous, file, stmt.span);
-  if (stmt.name || stmt.typeRef || stmt.implementsRef || stmt.forRef || stmt.qualifier)
-    failDecl(file, 'Unexpected camera header clause', stmt.span);
+  if (stmt.name || stmt.typeRef) failDecl(file, 'Unexpected camera header clause', stmt.span);
   const fields: Record<string, unknown> = Object.create(null);
   for (const entry of stmt.block.statements) {
     if (entry.kind !== 'assign' || entry.easing !== null)

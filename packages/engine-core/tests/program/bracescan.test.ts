@@ -8,10 +8,10 @@ import { describeVirtualModule, extractSourceImports } from '../../src';
 // 1. Virtual module description keeps exports declared after a brace-like string.
 const moduleSource = [
   'module braces {',
-  '  export material Open { label: "{"; }',
-  '  export material Close { label: "}"; }',
-  '  export material Semi { label: ";"; }',
-  '  export material Tail { }',
+  '  export resource Open : material { label: "{"; }',
+  '  export resource Close : material { label: "}"; }',
+  '  export resource Semi : material { label: ";"; }',
+  '  export resource Tail : material { }',
   '}',
 ].join('\n');
 assert.deepEqual(

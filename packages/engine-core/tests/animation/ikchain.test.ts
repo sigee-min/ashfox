@@ -18,7 +18,7 @@ const compile = (source: string) =>
     },
   });
 const sourceFor = (body: string) =>
-  creatureSource(`motion m for Rig { duration = 1s; fps = 20; loop = once; ${body} }`, ['m']);
+  creatureSource(`motion m : Rig { duration = 1s; fps = 20; loop = once; ${body} }`, ['m']);
 const chain = 'chain = [left_thigh, left_shin];';
 const track = `track left_thigh.rotation {
 key 0s = (0deg, 0deg, 0deg) linear;

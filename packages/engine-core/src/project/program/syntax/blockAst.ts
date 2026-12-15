@@ -164,12 +164,9 @@ export interface AshfoxExportDecl {
 export interface AshfoxNamedBlock {
   readonly kind: 'named-block';
   readonly blockKind: string;
-  readonly qualifier: string | null;
   readonly name: string | null;
   readonly typedDesign: TypedDesign | null;
   readonly typeRef: string | null;
-  readonly implementsRef: string | null;
-  readonly forRef: string | null;
   readonly block: AshfoxBlock;
   readonly span: SourceSpan;
 }
@@ -195,7 +192,6 @@ export interface AshfoxBareStmt {
   readonly kind: 'bare';
   readonly stmtKind: string;
   readonly items: readonly AshfoxBareItem[];
-  readonly block: AshfoxBlock | null;
   readonly span: SourceSpan;
 }
 

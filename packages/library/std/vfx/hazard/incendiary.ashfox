@@ -6,14 +6,14 @@ module incendiary {
     seed = 503;
   }
 
-  export palette FuelBlaze {
+  export resource FuelBlaze : palette {
     core = #fff5cc;
     mid = #ff8424;
     edge = #a8240c;
     smoke = #2e2422;
   }
 
-  export palette TarSmoke {
+  export resource TarSmoke : palette {
     core = #ffe6bf;
     mid = #d96b2b;
     edge = #732919;

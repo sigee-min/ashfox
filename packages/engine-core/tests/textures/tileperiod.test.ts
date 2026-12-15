@@ -9,7 +9,7 @@ const build = (pattern: string, profile = 'tile', size = 64) => {
   const file = 'surface.ashfox';
   const source = `ashfox 1
 sprite surface {
-  export material stone { ramp { mode = explicit; colors = [#123456, #456789, #789abc]; } }
+  export resource stone : material { ramp { mode = explicit; colors = [#123456, #456789, #789abc]; } }
   profile = ${profile};
   canvas = (${size}px, ${size}px);
   fill base {

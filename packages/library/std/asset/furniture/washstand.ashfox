@@ -5,7 +5,7 @@ model washstand {
 
   traits { tags = [washstand, sink]; access = [north]; activities = [wash]; contact = wood; }
   anchor use_point : std.station { at = (0u, 12u, 0u); facing = north; station_kind = "wash"; }
-  export skeleton WashstandFrame implements frame.FurnitureRig {
+  export skeleton WashstandFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component Washstand {
@@ -31,5 +31,5 @@ model washstand {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = WashstandFrame;
-  use Washstand as body { rigging = frame.FurnitureRig; skin = finishes.WashstandFinish; }
+  use body : Washstand { rigging = frame.FurnitureRig; skin = finishes.WashstandFinish; }
 }

@@ -5,7 +5,7 @@ model linen_grain_sacks {
 
   traits { tags = [grain_sacks, pantry]; access = [north]; activities = [gather]; contact = wood; }
   anchor use_point : std.station { at = (0u, 10u, 0u); facing = north; station_kind = "gather"; }
-  export skeleton LinenGrainSacksFrame implements frame.FurnitureRig {
+  export skeleton LinenGrainSacksFrame : frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   component LinenGrainSacks {
@@ -26,5 +26,5 @@ model linen_grain_sacks {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = LinenGrainSacksFrame;
-  use LinenGrainSacks as body { rigging = frame.FurnitureRig; skin = finishes.LinenGrainSacksFinish; }
+  use body : LinenGrainSacks { rigging = frame.FurnitureRig; skin = finishes.LinenGrainSacksFinish; }
 }

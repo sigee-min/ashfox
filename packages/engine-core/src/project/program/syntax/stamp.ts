@@ -24,19 +24,6 @@ const list = <T>(reader: Reader, read: () => T): readonly T[] => {
   return freeze(entries);
 };
 
-export const readParameters = (reader: Reader): readonly string[] => {
-  const names = new Set<string>();
-  return list(reader, () => {
-    const name = reader.name('Expected a stamp parameter.');
-    if (names.has(name)) invalid(reader, 'Duplicate stamp parameter ' + name);
-    names.add(name);
-    reader.expect(':', 'Expected a color parameter.');
-    if (reader.word('Expected color.') !== 'color')
-      invalid(reader, 'Stamp parameters require color.');
-    return name;
-  });
-};
-
 const readLayer = (reader: Reader): StampLayer => {
   let fill: ProgramNameExpr | undefined;
   const primitive = readPrimitive(reader, (value) => {
@@ -53,12 +40,30 @@ const readSize = (reader: Reader) => {
   return [width, height] as const;
 };
 
-export const readStampBody = (reader: Reader): StampBody => {
+const readColorParameters = (reader: Reader, parameters: string[]) => {
+  const names = new Set(parameters);
+  reader.take();
+  reader.block(() => {
+    const name = reader.name('Expected stamp parameter.');
+    if (names.has(name)) invalid(reader, 'Duplicate stamp parameter ' + name);
+    reader.expect('=', 'Expected parameter type.');
+    if (reader.word('Expected color.') !== 'color')
+      invalid(reader, 'Stamp parameters require color.');
+    reader.finish();
+    names.add(name);
+    parameters.push(name);
+  });
+};
+export const readStampBody = (reader: Reader, parameters?: string[]): StampBody => {
   const layers: StampLayer[] = [];
   const names = new Set<string>();
   let width = 0,
     height = 0;
   reader.block(() => {
+    if (parameters && reader.checkWord('params')) {
+      readColorParameters(reader, parameters);
+      return;
+    }
     if (reader.checkWord('pixels')) {
       reader.fail(
         'program.retired-pixels',

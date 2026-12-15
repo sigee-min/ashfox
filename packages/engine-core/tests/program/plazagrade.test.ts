@@ -94,7 +94,7 @@ world grade_probe {
     center = well;
     dressing = low;
     infill = true;
-    buildings { cottage as c1 {${opts.plot ?? ''}} }
+    buildings { use c1:cottage{${opts.plot ?? ''}} }
   }
 }`,
     file,
