@@ -1,5 +1,7 @@
 'use strict';
 
+const { deterministicZipEntries } = require('@ashfox/internal-contracts');
+const { zipSync } = require('fflate');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -95,16 +97,21 @@ const resolveEntryMedia = (entry, asset, { outDir, requirePngThumbs = false }) =
 const buildEntryRecord = (entry, compiled, paths) => {
   const asset = compiled.get(entry.id);
   if (!asset) throw new Error(`Missing built landing asset for ${entry.id}`);
-  const outPath = path.join(paths.outDir, asset.outputFile);
+  const files = [[asset.outputFile, asset.bytes]];
+  for (const extra of asset.extraFiles || []) files.push([extra.outPath, extra.bytes]);
+  const outputHref = withVersion(`/media/catalog/${asset.outputFile}`, asset.bytes);
+  let downloadHref = outputHref;
   if (asset.domain === 'world') {
-    fs.rmSync(path.dirname(outPath), { recursive: true, force: true });
+    const folder = path.posix.dirname(asset.outputFile);
+    fs.rmSync(path.join(paths.outDir, folder), { recursive: true, force: true });
+    const archive = zipSync(deterministicZipEntries(files, { level: 6 }));
+    files.push([`${folder}.zip`, archive]);
+    downloadHref = withVersion(`/media/catalog/${folder}.zip`, archive);
   }
-  fs.mkdirSync(path.dirname(outPath), { recursive: true });
-  fs.writeFileSync(outPath, asset.bytes);
-  for (const extra of asset.extraFiles || []) {
-    const extraDest = path.join(paths.outDir, extra.outPath);
-    fs.mkdirSync(path.dirname(extraDest), { recursive: true });
-    fs.writeFileSync(extraDest, extra.bytes);
+  for (const [file, bytes] of files) {
+    const dest = path.join(paths.outDir, file);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, bytes);
   }
   const media = resolveEntryMedia(entry, asset, paths);
   return {
@@ -122,7 +129,8 @@ const buildEntryRecord = (entry, compiled, paths) => {
     ...(entry.peakTimeSec !== undefined ? { peakTimeSec: entry.peakTimeSec } : {}),
     sourcePath: asset.sourcePath,
     sourceHref: `/${asset.sourcePath.replace(/^docs\//, '')}`,
-    outputHref: withVersion(`/media/catalog/${asset.outputFile}`, asset.bytes),
+    outputHref,
+    downloadHref,
     thumbHref: media.thumbHref,
     alternateHref: media.alternateHref,
     alternateWaveHref: media.alternateWaveHref,

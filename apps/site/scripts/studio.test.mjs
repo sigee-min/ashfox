@@ -1,3 +1,4 @@
+import { unzipSync } from 'fflate';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -126,14 +127,16 @@ const builtCatalog = JSON.parse(
     const snippets = snippetsFor(entry);
     const file = catalogFilePath(entry);
     const basename = file.slice(file.lastIndexOf('/') + 1);
-    assert.equal(
-      basename,
-      entry.outputHref.split('?')[0].split('/').pop(),
-      `${entry.id} file is the downloaded file`,
-    );
     if (entry.domain === 'world') {
+      assert.match(entry.downloadHref, /^\/media\/catalog\/.+\.zip\?v=[a-f0-9]{12}$/u);
+      const archive = entry.downloadHref.split('?')[0].slice('/media/catalog/'.length);
+      const files = unzipSync(readFileSync(path.join(repoRoot, 'dist/landing', archive)));
       assert.ok(file.endsWith('.world.json'), entry.id);
-      assert.ok(snippets.three.includes(`runtime.loadWorld('${entry.outputHref}')`));
+      assert.deepEqual(
+        Buffer.from(files[file]),
+        readFileSync(path.join(repoRoot, 'dist/landing', file)),
+      );
+      assert.ok(snippets.three.includes(`runtime.loadWorld('/${file}')`), entry.id);
       assert.doesNotMatch(snippets.three, /GLTFLoader/u);
       assert.ok(snippets.unity.includes(`LoadWorldFromStreamingAssets("${file}")`), entry.id);
       assert.ok(!snippets.unity.includes('GltfImport'), `${entry.id} manifest is not glTF`);
@@ -141,6 +144,7 @@ const builtCatalog = JSON.parse(
       assert.ok(!snippets.godot.includes('preload('), `${entry.id} manifest is not a scene`);
       continue;
     }
+    assert.equal(entry.downloadHref, entry.outputHref, entry.id);
     assert.ok(snippets.godot.includes(`"res://assets/${basename}"`), `${entry.id} godot path`);
     if (basename.endsWith('.glb')) {
       assert.ok(snippets.unity.includes(`"${basename}"`), `${entry.id} unity glb`);

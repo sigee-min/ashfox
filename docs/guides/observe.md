@@ -4,6 +4,8 @@ Use the CLI as a unified asset compiler and renderer: load any `.ashfox` source 
 
 To inspect a showcase example, open [Asset Studio](/assets/), select an asset and focus its Source, Specs or Use tab. Left and Right switch panels. Home and End jump to the first and last tabs.
 
+For worlds, **Download** saves a ZIP. Extract it into the web root for Three.js, `StreamingAssets` for Unity, or `res://assets/` for Godot. Keep the `worlds/` folder intact so the manifest in the Use snippet can find its chunks, textures and other files.
+
 ## First render and check
 
 After [installing the CLI](install.md), run these commands on a starter asset:

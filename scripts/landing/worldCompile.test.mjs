@@ -1,3 +1,4 @@
+import { unzipSync } from 'fflate';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -7,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const { buildEntryRecord } = require('./build/catalog.js');
 const { collectWorldPackage } = require(path.join(repoRoot, 'scripts/landing/build/compile.js'));
 const { worldChunkFile } = require(
   path.join(repoRoot, 'packages/library/sdk/spec/worldManifest.ts'),
@@ -39,7 +41,7 @@ const writeFile = (dir, relPath, bytes) => {
   fs.writeFileSync(abs, bytes);
 };
 
-const writeWorldFixture = (root, { id, size, coords, omitOptional }) => {
+const writeWorldFixture = (root, { id, size, coords, withCanopy }) => {
   const dir = path.join(root, id);
   fs.mkdirSync(dir, { recursive: true });
   const manifest = {
@@ -49,19 +51,20 @@ const writeWorldFixture = (root, { id, size, coords, omitOptional }) => {
     chunkSize: 64,
     chunksPerAxis: size / 64,
     horizonFile: 'world_horizon.glb',
+    ...(withCanopy ? { canopyFile: 'canopy.glb' } : {}),
     textureFiles: ['textures/terrain_base.png'],
     chunks: coords.map(([cx, cz]) => ({ cx, cz })),
   };
   writeFile(dir, `${id}.world.json`, Buffer.from(JSON.stringify(manifest), 'utf8'));
+  if (withCanopy) writeFile(dir, 'canopy.glb', makeMinimalGlb(3));
   writeFile(dir, 'world_horizon.glb', makeMinimalGlb(2));
   writeFile(dir, 'textures/terrain_base.png', Buffer.from([1, 2, 3, 4]));
 
   for (const [cx, cz] of coords) {
     writeFile(dir, worldChunkFile(cx, cz, 'glb'), makeMinimalGlb(1));
-    if (!omitOptional) {
-      writeFile(dir, worldChunkFile(cx, cz, 'meta'), Buffer.from(`{"cx":${cx},"cz":${cz}}`));
-      writeFile(dir, worldChunkFile(cx, cz, 'height'), Buffer.from([0, 0, 255, 255]));
-    }
+    writeFile(dir, worldChunkFile(cx, cz, 'nav'), Buffer.from([1]));
+    writeFile(dir, worldChunkFile(cx, cz, 'meta'), Buffer.from(`{"cx":${cx},"cz":${cz}}`));
+    writeFile(dir, worldChunkFile(cx, cz, 'height'), Buffer.from([0, 0, 255, 255]));
   }
   return dir;
 };
@@ -79,7 +82,7 @@ try {
         [0, 1],
         [1, 1],
       ],
-      omitOptional: false,
+      withCanopy: false,
     },
     {
       id: 'harbor_keep',
@@ -89,32 +92,39 @@ try {
         [0, 0],
         [2, 1],
       ],
-      omitOptional: true,
+      withCanopy: true,
     },
   ];
 
   for (const world of worlds) {
     const dir = writeWorldFixture(tempRoot, world);
-    const pkg = collectWorldPackage(dir, world.id, world.outputRelDir);
-    const outPaths = pkg.extraFiles.map((f) => f.outPath);
-    const expected = [
-      path.posix.join(world.outputRelDir, 'world_horizon.glb'),
-      path.posix.join(world.outputRelDir, 'textures/terrain_base.png'),
-    ];
-    for (const [cx, cz] of world.coords) {
-      expected.push(path.posix.join(world.outputRelDir, worldChunkFile(cx, cz, 'glb')));
-      if (!world.omitOptional) {
-        expected.push(path.posix.join(world.outputRelDir, worldChunkFile(cx, cz, 'meta')));
-        expected.push(path.posix.join(world.outputRelDir, worldChunkFile(cx, cz, 'height')));
-      }
-    }
-    assert.deepEqual(
-      outPaths,
-      expected,
-      `${world.id}: published chunk paths match canonical worldChunkFile helper`,
-    );
+    const files = fs
+      .readdirSync(dir, { recursive: true })
+      .filter((file) => fs.statSync(path.join(dir, file)).isFile())
+      .map((file) => file.split(path.sep).join('/'));
+    writeFile(dir, 'unlisted.txt', Buffer.from('outside the receipt'));
+    const built = { directory: dir, files };
+    const pkg = collectWorldPackage(built, world.outputRelDir);
     assert.equal(pkg.worldMeta.chunks, world.coords.length);
-    assert.equal(pkg.worldMeta.triangles, 2 + world.coords.length);
+    assert.equal(pkg.worldMeta.triangles, 2 + world.coords.length + (world.withCanopy ? 3 : 0));
+    const outDir = path.join(tempRoot, 'catalog');
+    const compiled = new Map([
+      [world.id, { ...pkg, domain: 'world', sourcePath: 'docs/world.ashfox' }],
+    ]);
+    const publish = () => buildEntryRecord(world, compiled, { outDir });
+    const record = publish();
+    assert.equal(publish().downloadHref, record.downloadHref);
+    const archive = record.downloadHref.split('?')[0].slice('/media/catalog/'.length);
+    const entries = unzipSync(fs.readFileSync(path.join(outDir, archive)));
+    assert.equal(Object.keys(entries).length, files.length);
+    for (const file of files) {
+      const output = path.posix.join(world.outputRelDir, file);
+      const original = fs.readFileSync(path.join(dir, file));
+      assert.deepEqual(Buffer.from(entries[output]), original, output);
+      assert.deepEqual(fs.readFileSync(path.join(outDir, output)), original, output);
+    }
+    fs.unlinkSync(path.join(dir, 'textures/terrain_base.png'));
+    assert.throws(() => collectWorldPackage(built, world.outputRelDir), /terrain_base.png/u);
   }
 
   // Regression guard: neither site world publication nor render-core hardcodes chunks/c_.
