@@ -1,67 +1,33 @@
 import {
   compileNonWorldDirectoryWorkspace,
-  type NonWorldDirectoryProduct as CompiledNonWorldProduct,
+  type DirectoryCompilationOf,
+  type NonWorldDirectoryProduct as Product,
 } from '../compiler/directory/compileCore';
-import { compileFailure } from '../compiler/directory/registry';
-import type { StructureAuditEvaluator } from '../compiler/structure/contract';
-import type { DirectoryFile, DirectoryWorkspace } from '../project/directory/contract';
-import type { SourceFailure } from '../project/source/failure';
-import type { AshfoxSettingsOverride } from '../settings';
+import { compileFailure, type EntryProductBase } from '../compiler/directory/registry';
 import { emitVfxGlb } from './targets/gltf/vfx/vfxGltf';
 
-type ExportedVfxProduct = Extract<CompiledNonWorldProduct, { readonly kind: 'vfx' }> & {
-  readonly glb: Uint8Array;
-};
+type Vfx = Extract<Product, { kind: 'vfx' }>;
+export type NonWorldExportProduct = Exclude<Product, Vfx> | (Vfx & { readonly glb: Uint8Array });
+export type NonWorldDirectoryCompilation = DirectoryCompilationOf<NonWorldExportProduct>;
 
-export type NonWorldExportProduct =
-  Exclude<CompiledNonWorldProduct, { readonly kind: 'vfx' }> | ExportedVfxProduct;
-
-interface ExportDirectoryWarning {
-  readonly severity: 'warning';
-  readonly code: string;
-  readonly file: string;
-  readonly message: string;
-  readonly hint?: string;
-}
-
-export type NonWorldDirectoryCompilation =
-  | {
-      readonly ok: true;
-      readonly config: DirectoryWorkspace;
-      readonly sourceHash: string;
-      readonly buildKey: string;
-      readonly products: readonly NonWorldExportProduct[];
-      readonly warnings?: readonly ExportDirectoryWarning[];
-    }
-  | { readonly ok: false; readonly diagnostics: readonly SourceFailure[] };
-
-const attachNonWorldExports = (product: CompiledNonWorldProduct): NonWorldExportProduct =>
-  product.kind === 'vfx' ? { ...product, glb: emitVfxGlb(product.vfx) } : product;
-
-/** Compiles a non-world directory workspace via `compiler/` and attaches VFX GLB export in `export/`. */
-export const exportNonWorldDirectoryWorkspace = (
-  configuration: string,
-  files: readonly DirectoryFile[],
-  evaluateStructureAudit: StructureAuditEvaluator,
-  useCache = true,
-  virtualLibraries?: ReadonlyMap<string, string>,
-  settings?: AshfoxSettingsOverride,
-): NonWorldDirectoryCompilation => {
-  const compiled = compileNonWorldDirectoryWorkspace(
-    configuration,
-    files,
-    evaluateStructureAudit,
-    useCache,
-    virtualLibraries,
-    settings,
-  );
+export const exportProducts = <W extends EntryProductBase & { kind: 'world' }, E extends W>(
+  compiled: DirectoryCompilationOf<Product | W>,
+  exportWorld: (product: W) => E,
+): DirectoryCompilationOf<NonWorldExportProduct | E> => {
   if (!compiled.ok) return compiled;
   try {
-    return {
-      ...compiled,
-      products: Object.freeze(compiled.products.map(attachNonWorldExports)),
-    };
+    const products = compiled.products.map((product): NonWorldExportProduct | E => {
+      if (product.kind === 'world') return exportWorld(product);
+      if (product.kind === 'vfx') return { ...product, glb: emitVfxGlb(product.vfx) };
+      return product;
+    });
+    return { ...compiled, products: Object.freeze(products) };
   } catch (error) {
     return compileFailure(error);
   }
 };
+
+export const exportNonWorldDirectoryWorkspace = (
+  ...args: Parameters<typeof compileNonWorldDirectoryWorkspace>
+): NonWorldDirectoryCompilation =>
+  exportProducts<never, never>(compileNonWorldDirectoryWorkspace(...args), (p) => p);
