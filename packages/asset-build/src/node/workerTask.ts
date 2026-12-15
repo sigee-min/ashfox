@@ -11,7 +11,6 @@ import {
   type EntryWorkerTaskInput,
   type EntryWorkerTaskResult,
   type NonWorldWorkerTaskInput,
-  type PackageInterfaceDigest,
   type TargetExportSpec,
   type TargetOutput,
 } from './workerCore';
@@ -36,7 +35,7 @@ if (!isMainThread) {
   void waitForMeshoptEncoder();
 }
 
-export type { PackageInterfaceDigest, TargetExportSpec, TargetOutput };
+export type { TargetExportSpec, TargetOutput };
 type WorkerTaskInput = EntryWorkerTaskInput | BuildWorldChunkInput;
 type WorkerTaskResult = EntryWorkerTaskResult | BuildWorldChunkOutput;
 

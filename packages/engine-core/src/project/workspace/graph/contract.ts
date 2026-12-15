@@ -1,10 +1,8 @@
-import type { LockedPackage, Sha256Digest, WorkspaceFile } from '../contract';
+import type { WorkspacePackage, Sha256Digest, WorkspaceFile } from '../contract';
 import type { SourceRef } from '../diagnostic';
-import type { WorkspacePackageView } from '../lockCheck';
 
 export interface PackageIndex {
-  readonly view: WorkspacePackageView;
-  readonly lock: LockedPackage;
+  readonly view: WorkspacePackage;
   readonly filesByPath: ReadonlyMap<string, WorkspaceFile>;
   readonly entriesByName: ReadonlyMap<string, string>;
   readonly modulesByPath: ReadonlyMap<string, { readonly subpath: string; readonly path: string }>;

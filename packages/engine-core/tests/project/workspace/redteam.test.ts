@@ -1,23 +1,9 @@
 import assert from 'node:assert/strict';
 
-import {
-  computeWorkspaceHash,
-  resolveWorkspaceEntry,
-  type AuthoredAssetWorkspace,
-  type Sha256Digest,
-} from '../../../src/project/workspace';
-import { readAuthoredAssetWorkspace } from '../../../src/project/workspace/reader';
+import { resolveWorkspaceEntry, type AuthoredAssetWorkspace } from '../../../src/project/workspace';
+import { prepareCompilationSnapshot } from '../../../src/project/workspace/graph';
 import { resolveWorkspaceEntryCompilation } from '../../../src/project/workspace/graph';
-import {
-  assetSource,
-  moduleSource,
-  packagesFixture,
-  validateWorkspaceEntries,
-  workspaceFixture,
-} from './fixtures';
-
-const digest = (character: string): Sha256Digest =>
-  `sha256:${character.repeat(64)}` as Sha256Digest;
+import { assetSource, moduleSource, packagesFixture, workspaceFixture } from './fixtures';
 
 const expectOneDiagnostic = (
   result: ReturnType<typeof resolveWorkspaceEntry>,
@@ -41,55 +27,6 @@ const base = workspaceFixture(
   { modules: [{ subpath: './util', path: 'util.ashfox' }] },
 );
 
-const staleCompiler: AuthoredAssetWorkspace = {
-  ...base,
-  lock: { ...base.lock, compilerFingerprint: 'forged-compiler' },
-};
-const staleCompilerResult = resolveWorkspaceEntry(staleCompiler, {
-  packageName: 'dragon',
-  entryName: 'main',
-});
-assert.equal(staleCompilerResult.ok, false);
-assert.ok(
-  !staleCompilerResult.ok &&
-    staleCompilerResult.diagnostics.some(
-      (item) => item.code === 'workspace.lock.compiler_fingerprint',
-    ),
-);
-
-const staleContent: AuthoredAssetWorkspace = {
-  ...base,
-  lock: {
-    ...base.lock,
-    packages: base.lock.packages.map((pkg, index) =>
-      index === 0 ? { ...pkg, contentHash: digest('0') } : pkg,
-    ),
-  },
-};
-const staleContentResult = readAuthoredAssetWorkspace(staleContent);
-assert.equal(staleContentResult.ok, false);
-assert.ok(
-  !staleContentResult.ok &&
-    staleContentResult.diagnostics.some((item) => item.code === 'workspace.lock.stale_content'),
-);
-
-const staleInterface: AuthoredAssetWorkspace = {
-  ...base,
-  lock: {
-    ...base.lock,
-    packages: base.lock.packages.map((pkg, index) =>
-      index === 0 ? { ...pkg, interfaceHash: digest('f') } : pkg,
-    ),
-  },
-};
-const staleInterfaceResult = resolveWorkspaceEntry(staleInterface, {
-  packageName: 'dragon',
-  entryName: 'main',
-});
-assert.equal(staleInterfaceResult.ok, true);
-const staleInterfaceValidation = validateWorkspaceEntries(staleInterface);
-assert.ok(staleInterfaceValidation.some((item) => item.code === 'workspace.lock.stale_interface'));
-
 const sameRoot = packagesFixture([
   {
     name: 'first',
@@ -106,7 +43,7 @@ const sameRoot = packagesFixture([
     files: [{ path: 'shared/second.ashfox', source: assetSource('second') }],
   },
 ]);
-const sameRootResult = readAuthoredAssetWorkspace(sameRoot);
+const sameRootResult = prepareCompilationSnapshot(sameRoot);
 assert.equal(sameRootResult.ok, false);
 assert.ok(
   !sameRootResult.ok &&
@@ -269,9 +206,9 @@ const failures: string[] = [];
 if (sharedIdentityBefore !== sharedIdentityAfter) {
   failures.push('unrelated package bytes change a reachable nominal source identity');
 }
-if (readAuthoredAssetWorkspace(aliasedOwnership).ok) {
+if (prepareCompilationSnapshot(aliasedOwnership).ok) {
   failures.push('one logical file can be owned by two packages');
 }
 assert.deepEqual(failures, [], failures.join('; '));
 
-console.log('workspace adversarial authority, graph, and CAS gates ok');
+console.log('workspace adversarial authority, graph, and ownership gates ok');

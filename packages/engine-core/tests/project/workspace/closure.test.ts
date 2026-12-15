@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 
-import { type AuthoredAssetWorkspace } from '../../../src/project/workspace';
 import { resolveWorkspaceEntryCompilation } from '../../../src/project/workspace/graph';
 import { assetSource, moduleSource, packagesFixture, workspaceFixture } from './fixtures';
 
@@ -161,9 +160,6 @@ const packageClosure = packageResult.value.closure;
 const libFile = packageClosure.files.find((file) => file.identity.packageName === 'lib');
 assert.ok(libFile);
 if (libFile === undefined) throw new Error('package module was not included');
-const libLock = packageWorkspace.lock.packages.find((pkg) => pkg.name === 'lib');
-assert.ok(libLock);
-if (libLock === undefined) throw new Error('package lock is missing');
 assert.equal(libFile.identity.packageInstanceKey.length > 0, true);
 assert.equal(
   packageClosure.files.some((file) => file.identity.packageName === 'other'),
@@ -254,22 +250,6 @@ if (!duplicateAliasResult.ok) {
   assert.equal(duplicateAliasResult.diagnostics[0]?.source?.start.offset, 61);
 }
 
-const malformedBase = structuredClone(local) as AuthoredAssetWorkspace;
-const malformed: AuthoredAssetWorkspace = {
-  ...malformedBase,
-  lock: {
-    ...malformedBase.lock,
-    packages: malformedBase.lock.packages.map((pkg) => ({
-      ...pkg,
-      contentHash: `sha256:${'0'.repeat(64)}` as typeof pkg.contentHash,
-    })),
-  },
-};
-const malformedResult = resolveWorkspaceEntryCompilation(malformed, {
-  packageName: 'dragon',
-  entryName: 'main',
-});
-assert.equal(malformedResult.ok, false);
 const repeated = resolveWorkspaceEntryCompilation(local, {
   packageName: 'dragon',
   entryName: 'main',

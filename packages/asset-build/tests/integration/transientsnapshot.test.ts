@@ -5,7 +5,6 @@ import path from 'node:path';
 import {
   buildStandaloneWorkspace,
   collectModelCueTarget,
-  computeWorkspaceHash,
   readDirectoryWorkspace,
   supportsDeliveryFormat,
   validateAssetDeclarations,
@@ -38,14 +37,10 @@ import {
   failureFromDiagnostics,
   failureMessage,
 } from '../../../../packages/asset-build/src/bundle/failure';
-import {
-  planWorkspaceExecution,
-  type PlannedEntry,
-} from '../../../../packages/asset-build/src/node/entryPlan';
+import { planWorkspaceExecution } from '../../../../packages/asset-build/src/node/entryPlan';
 import { toTargetSpecs } from '../../../../packages/asset-build/src/node/entryBuild';
 import { entrySelectorKey } from '../../../../packages/asset-build/src/node/planLayout';
 import { directoryCompilationExportsCheck } from '../../../../packages/engine-core/src/compiler/directory/hooks';
-import { computeModelWorkspaceHash } from '../../../../packages/asset-build/src/node/modelHash';
 import { resolveStdLibraryFiles } from '../../../../packages/asset-build/src/node/stdlib';
 import {
   executeWorkerTask,
@@ -372,7 +367,7 @@ const assertVfxOutput = async () => {
   );
 };
 
-const assertModelHash = async () => {
+const assertModelReply = async () => {
   const input = fixture('models', 'tideline_heron');
   const { configuration, sourcePath, files } = input;
   assertSnapshot(configuration, files);
@@ -393,10 +388,6 @@ const assertModelHash = async () => {
     kind: 'check-entry',
     productKind: 'model',
     entry: product.entry,
-    pkgInterfaces: product.workspace.lock.packages.map((p) => ({
-      name: p.name,
-      interfaceHash: p.interfaceHash,
-    })),
     cueSummary: collectModelCueTarget(
       product.entry.entryName,
       product.sourcePath,
@@ -405,25 +396,6 @@ const assertModelHash = async () => {
       product.telemetry?.anchors?.map((a) => a.id),
     ),
   });
-  const config = readDirectoryWorkspace(configuration);
-  assert.ok(
-    config.packages.some((pkg) => pkg.manifest.modules.length > 0),
-    'requires an ABI probe',
-  );
-  const entry: PlannedEntry = {
-    kind: 'model',
-    entry: product.entry,
-    sourcePath,
-    closurePaths: files.map((file) => file.path),
-    files,
-    subConfigJson: configuration,
-    closureHash: '',
-  };
-  const hash = (input: readonly DirectoryFile[]) =>
-    computeModelWorkspaceHash(config, input, [entry], new Map(), noCache);
-  const expected = computeWorkspaceHash(product.workspace);
-  assert.equal(hash(files), expected);
-  assert.equal(hash([...files].reverse()), expected);
   const broken = files.map((file) =>
     file.path === sourcePath
       ? {
@@ -434,8 +406,11 @@ const assertModelHash = async () => {
   );
   const invalid = compileDirectoryWorkspace(configuration, broken);
   assert.ok(!invalid.ok);
-  assert.throws(() => hash(broken), assertFailure(failureFromDiagnostics(invalid.diagnostics)));
-  assert.equal(hash(files), expected, 'failure cannot affect the next successful probe');
+  await assert.rejects(
+    executeWorkerTask({ kind: 'check-entry', configuration, files: broken }),
+    assertFailure(failureFromDiagnostics(invalid.diagnostics)),
+  );
+  assert.deepEqual(await executeWorkerTask({ kind: 'check-entry', configuration, files }), reply);
 };
 
 const assertCheckReplies = async () => {
@@ -478,7 +453,7 @@ const main = async () => {
   assertCompatibilityMatrix();
   assertOptionBoundaries();
   await waitForMeshoptEncoder();
-  await assertModelHash();
+  await assertModelReply();
   await assertVfxOutput();
 };
 

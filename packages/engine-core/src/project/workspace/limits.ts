@@ -1,6 +1,5 @@
 import { isClosedContractRecord } from '@ashfox/internal-contracts';
 
-import { errorMessage } from './diagnostic';
 import { MAX_PATH_CODE_UNITS, sourceByteLength } from './path';
 
 /** Resource ceilings applied before graph traversal or hashing. */
@@ -60,21 +59,6 @@ export const withWorkspaceLimits = (
   return Object.freeze(candidate);
 };
 
-type WorkspaceLimitsResolution =
-  | { readonly ok: true; readonly limits: WorkspaceLimits }
-  | { readonly ok: false; readonly message: string };
-
-/** Non-throwing limits resolution shared by every workspace boundary. */
-export const resolveWorkspaceLimits = (
-  override: WorkspaceLimitsOverride | undefined,
-): WorkspaceLimitsResolution => {
-  try {
-    return { ok: true, limits: withWorkspaceLimits(override) };
-  } catch (error) {
-    return { ok: false, message: errorMessage(error, 'Workspace limits are invalid.') };
-  }
-};
-
 export type WorkspaceBudgetKind = 'packages' | 'entries' | 'modules' | 'files' | 'dependencies';
 
 interface WorkspaceBudgetRule {
@@ -116,7 +100,7 @@ export const workspaceBudgetRule = (
   }
 };
 
-/** The sealer and generated sources charge the same two independent text limits. */
+/** Graph ingress and generated sources charge the same two independent text limits. */
 export class WorkspaceSourceBudget {
   private codeUnits = 0;
   private bytes = 0;

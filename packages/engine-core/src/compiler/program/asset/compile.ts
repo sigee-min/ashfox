@@ -18,7 +18,6 @@ import type {
   WorkspaceCompilationSnapshot,
   WorkspaceEntryCompilation,
 } from '../../../project/workspace/graph/visit';
-import { computeWorkspaceHash } from '../../../project/workspace/hash';
 import { sha256Digest } from '../../../provenance/digest';
 import { decimateQuatSamples, decimateVec3Samples } from '../../../animation/bake';
 import { pinDeathAnimationsToGround } from '../../../animation/deathPin';
@@ -256,7 +255,7 @@ export const compileAssetWorkspaceEntryFromSnapshot = (
     const resolved = resolveWorkspaceEntryCompilationFromSnapshot(snapshot, selector);
     if (!resolved.ok) return failWithDiagnostics(resolved.diagnostics);
     const result = compileResolvedAssetWorkspaceEntryDetailed(
-      computeWorkspaceHash(snapshot.workspace),
+      snapshot.workspaceHash,
       resolved.value,
     );
     if (!result.ok) return result;

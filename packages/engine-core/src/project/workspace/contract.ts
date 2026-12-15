@@ -1,23 +1,30 @@
-/**
- * The source authority for a multi-entry Ashfox asset workspace.
- *
- * This contract deliberately contains source, manifest, and lock data only.
- * Compiled scene data, render receipts, and caches are derived products and do
- * not belong in this authority.
- */
+import {
+  compareText,
+  isDenseContractArray,
+  isClosedContractRecord,
+  hasExactContractKeys,
+} from '@ashfox/internal-contracts';
+import { errorDiagnostic, errorMessage, syntheticSourceRef, type SourceRef } from './diagnostic';
+import {
+  workspaceBudgetRule,
+  WorkspaceSourceBudget,
+  type WorkspaceBudgetKind,
+  type WorkspaceLimits,
+} from './limits';
+import {
+  normalizePackageRoot,
+  normalizeLogicalPath,
+  isSourcePath,
+  assertUniqueLogicalPaths,
+  joinLogicalPath,
+} from './path';
+import { deepFreeze } from '../../immutable';
 
 export const ASHFOX_WORKSPACE_FORMAT = 'ashfox-workspace' as const;
 export const ASHFOX_PACKAGE_FORMAT = 'ashfox-package' as const;
-export const ASHFOX_LOCK_FORMAT = 'ashfox-lock' as const;
 export const ASHFOX_WORKSPACE_VERSION = 1 as const;
 export const ASHFOX_PACKAGE_VERSION = 1 as const;
-export const ASHFOX_LOCK_VERSION = 1 as const;
 export const ASHFOX_MODEL_GRAMMAR = 'ashfox 1' as const;
-/**
- * Build-policy version identity for workspace locks, build keys, and lineage.
- * The source grammar stays v1 while compiler semantics hard-cut; bumping this
- * constant rejects locks and lineage produced by a prior compiler epoch.
- */
 export const ASHFOX_WORKSPACE_COMPILER_FINGERPRINT = 'ashfox-asset-compiler:v2' as const;
 
 export type Sha256Digest = `sha256:${string}`;
@@ -65,61 +72,15 @@ export interface WorkspaceManifest {
   readonly packages: readonly WorkspacePackage[];
 }
 
-export interface LockedFile {
-  /** Full workspace logical path, matching a WorkspaceFile path. */
-  readonly path: string;
-  readonly contentHash: Sha256Digest;
-}
-
-export interface LockedDependency {
-  readonly name: string;
-  readonly contentHash: Sha256Digest;
-  readonly interfaceHash: Sha256Digest;
-}
-
-type LockPackageSource = 'workspace' | 'cas';
-
-export interface LockedPackage {
-  readonly name: string;
-  readonly source: LockPackageSource;
-  /** Null for workspace packages; a content address for CAS packages. */
-  readonly digest: Sha256Digest | null;
-  /** Full logical root used to bind embedded CAS bytes without I/O. */
-  readonly root: string;
-  /** The package manifest is duplicated in the lock for CAS packages. */
-  readonly manifest: PackageManifest;
-  readonly contentHash: Sha256Digest;
-  readonly manifestHash: Sha256Digest;
-  readonly files: readonly LockedFile[];
-  /** Hash of all declared exported ABI signatures in this package. */
-  readonly interfaceHash: Sha256Digest;
-  readonly dependencies: readonly LockedDependency[];
-}
-
-export interface WorkspaceLock {
-  readonly format: typeof ASHFOX_LOCK_FORMAT;
-  readonly version: typeof ASHFOX_LOCK_VERSION;
-  /** Compiler/build fingerprint; it is an input to build keys, not source. */
-  readonly compilerFingerprint: string;
-  readonly packages: readonly LockedPackage[];
-}
-
 export interface AuthoredAssetWorkspace {
   readonly files: readonly WorkspaceFile[];
   readonly manifest: WorkspaceManifest;
-  readonly lock: WorkspaceLock;
 }
 
 /** Compiler-derived ABI input. It is intentionally not part of the source authority. */
 export interface WorkspaceAbiExport {
   readonly name: string;
   readonly signature: string;
-}
-
-export interface WorkspaceModuleAbi {
-  readonly packageName: string;
-  readonly subpath: string;
-  readonly exports: readonly WorkspaceAbiExport[];
 }
 
 /** Import records produced by the canonical Ashfox parser, not re-parsed here. */
@@ -130,4 +91,256 @@ export interface WorkspaceParsedImport {
   readonly alias: string | null;
   readonly source: SourceRef;
 }
-import type { SourceRef } from './diagnostic';
+
+class InputError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly source?: SourceRef,
+  ) {
+    super(message);
+  }
+}
+
+export const inputDiagnostic = (error: unknown) => {
+  if (!(error instanceof InputError) && !(error instanceof Error && 'code' in error)) throw error;
+  return error instanceof InputError
+    ? errorDiagnostic(error.code, error.message, error.source)
+    : errorDiagnostic(
+        'workspace.contract.invalid',
+        errorMessage(error, 'Invalid workspace input.'),
+      );
+};
+
+const record = (value: unknown, ...keys: string[]) => {
+  if (!isClosedContractRecord(value) || !hasExactContractKeys(value, new Set(keys)))
+    throw new InputError('workspace.contract.record', 'Expected exactly ' + keys.join(', ') + '.');
+  return value;
+};
+
+const list = (
+  value: unknown,
+  kind: WorkspaceBudgetKind,
+  remaining: number,
+  limits: WorkspaceLimits,
+): unknown[] => {
+  const invalid = new InputError(
+    'workspace.contract.array',
+    'Expected a dense array for ' + kind + '.',
+  );
+  let length: number;
+  try {
+    if (!Array.isArray(value)) throw invalid;
+    length = value.length;
+  } catch {
+    throw invalid;
+  }
+  if (length > remaining) {
+    const rule = workspaceBudgetRule(kind, limits);
+    throw new InputError(rule.code, rule.message);
+  }
+  if (!isDenseContractArray(value, length)) throw invalid;
+  return value;
+};
+
+const ordered = <T>(items: T[], key: (item: T) => string, field: string): T[] => {
+  const keys = new Set<string>();
+  for (const item of items) {
+    const id = key(item);
+    if (keys.has(id))
+      throw new InputError(
+        'workspace.contract.duplicate_' + field,
+        'Duplicate ' + field + ': ' + id,
+      );
+    keys.add(id);
+  }
+  return items.sort((a, b) => compareText(key(a), key(b)));
+};
+
+const packageName = (value: unknown): string => {
+  if (
+    typeof value !== 'string' ||
+    !/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/u.test(value)
+  )
+    throw new InputError(
+      'workspace.contract.package_name',
+      'Expected a normalized lowercase package name.',
+    );
+  return value;
+};
+
+const sourcePath = (path: unknown): string => {
+  if (!isSourcePath(path) || !path.endsWith('.ashfox'))
+    throw new InputError(
+      'workspace.contract.path',
+      'Expected a relative .ashfox path: ' + String(path),
+    );
+  return path;
+};
+
+export const isEntryIdentifier = (value: unknown): value is string =>
+  typeof value === 'string' && /^[A-Za-z_][A-Za-z0-9_]*$/u.test(value);
+
+const entry = (value: unknown): AssetEntry => {
+  const { name, path } = record(value, 'name', 'path');
+  if (!isEntryIdentifier(name))
+    throw new InputError('workspace.contract.identifier', 'Expected an ASCII entry identifier.');
+  return { name, path: sourcePath(path) };
+};
+
+const moduleDeclaration = (value: unknown): ModuleDeclaration => {
+  const { subpath, path } = record(value, 'subpath', 'path');
+  if (typeof subpath !== 'string' || !subpath.startsWith('./') || !isSourcePath(subpath.slice(2)))
+    throw new InputError('workspace.contract.subpath', 'Expected a package-local ./ subpath.');
+  return { subpath, path: sourcePath(path) };
+};
+
+/** Both directory configuration and compiler inputs use the same closed declarations. */
+export const workspacePackages = (value: unknown, limits: WorkspaceLimits) => {
+  let entriesLeft = limits.maxEntries;
+  let modulesLeft = limits.maxModules;
+  const packages = list(value, 'packages', limits.maxPackages, limits).map(
+    (raw): WorkspacePackage => {
+      const pkg = record(raw, 'name', 'root', 'manifest');
+      const name = packageName(pkg.name);
+      if (typeof pkg.root !== 'string')
+        throw new InputError('workspace.contract.path', 'Expected a package root.');
+      const root = normalizePackageRoot(pkg.root);
+      const m = record(pkg.manifest, 'format', 'version', 'entries', 'modules', 'dependencies');
+      if (m.format !== ASHFOX_PACKAGE_FORMAT || m.version !== ASHFOX_PACKAGE_VERSION)
+        throw new InputError(
+          'workspace.contract.package_manifest',
+          'Invalid package format or version for ' + name,
+        );
+      const entries = ordered(
+        list(m.entries, 'entries', entriesLeft, limits).map(entry),
+        (e) => e.name,
+        'entry',
+      );
+      entriesLeft -= entries.length;
+      const modules = ordered(
+        list(m.modules, 'modules', modulesLeft, limits).map(moduleDeclaration),
+        (m) => m.subpath,
+        'module',
+      );
+      modulesLeft -= modules.length;
+      const dependencies = ordered(
+        list(m.dependencies, 'dependencies', limits.maxDependencies, limits).map((d) => ({
+          name: packageName(record(d, 'name').name),
+        })),
+        (d) => d.name,
+        'dependency',
+      );
+      return {
+        name,
+        root,
+        manifest: { format: m.format, version: m.version, entries, modules, dependencies },
+      };
+    },
+  );
+  const sorted = ordered(packages, (p) => p.name, 'package');
+  return { packages: sorted, paths: declaredPaths(sorted) };
+};
+
+const overlappingRoots = (pkg: WorkspacePackage, other: WorkspacePackage): boolean => {
+  if (pkg === other) return false;
+  if ((pkg.name === 'std' || other.name === 'std') && (!pkg.root || !other.root)) return false;
+  const root = pkg.root.toLowerCase();
+  const candidate = other.root.toLowerCase();
+  return !root || root === candidate || candidate.startsWith(root + '/');
+};
+
+const declaredPaths = (packages: readonly WorkspacePackage[]) => {
+  const names = new Set(packages.map((p) => p.name));
+  const paths = new Set<string>();
+  const folded = new Set<string>();
+  for (const pkg of packages) {
+    for (const dep of pkg.manifest.dependencies) {
+      if (!names.has(dep.name))
+        throw new InputError(
+          'workspace.package.dependency_missing',
+          'Missing dependency ' + dep.name + ' of ' + pkg.name,
+          syntheticSourceRef('.ashfoxworkspace', pkg.name),
+        );
+    }
+    if (packages.some((other) => overlappingRoots(pkg, other)))
+      throw new InputError('workspace.package.overlap', 'Overlapping package root: ' + pkg.name);
+    for (const item of [...pkg.manifest.entries, ...pkg.manifest.modules]) {
+      const path = joinLogicalPath(pkg.root, item.path);
+      const key = path.toLowerCase();
+      if (folded.has(key))
+        throw new InputError('workspace.file.duplicate', 'Multiple owners of ' + path);
+      folded.add(key);
+      paths.add(path);
+    }
+  }
+  return paths;
+};
+
+const workspaceFiles = (value: unknown, limits: WorkspaceLimits) => {
+  const budget = new WorkspaceSourceBudget(limits);
+  return list(value, 'files', limits.maxFiles, limits).map((item) => {
+    const file = record(item, 'path', 'source');
+    let path: string;
+    try {
+      if (typeof file.path !== 'string') throw new TypeError('Expected a file path.');
+      path = normalizeLogicalPath(file.path, limits.maxPathCodeUnits);
+    } catch (error) {
+      throw new InputError('workspace.contract.path', errorMessage(error, 'Invalid file path.'));
+    }
+    const source = file.source;
+    if (typeof source !== 'string' || !source.trim())
+      throw new InputError(
+        'workspace.contract.source_empty',
+        'Expected source text at ' + path,
+        syntheticSourceRef(path),
+      );
+    try {
+      budget.charge(source);
+    } catch (error) {
+      throw new InputError(
+        'workspace.contract.utf8',
+        errorMessage(error, 'Invalid source text.'),
+        syntheticSourceRef(path),
+      );
+    }
+    const violation = budget.violations[0];
+    if (violation)
+      throw new InputError(violation.code, violation.message, syntheticSourceRef(path));
+    return { path, source };
+  });
+};
+
+export const localWorkspace = (input: unknown, limits: WorkspaceLimits): AuthoredAssetWorkspace => {
+  const raw = record(input, 'manifest', 'files');
+  const { format, version, packages } = record(raw.manifest, 'format', 'version', 'packages');
+  if (format !== ASHFOX_WORKSPACE_FORMAT || version !== ASHFOX_WORKSPACE_VERSION)
+    throw new InputError('workspace.contract.manifest', 'Invalid workspace format or version.');
+  const declarations = workspacePackages(packages, limits);
+  const manifest: WorkspaceManifest = { format, version, packages: declarations.packages };
+  const expected = declarations.paths;
+  const files = workspaceFiles(raw.files, limits);
+  try {
+    assertUniqueLogicalPaths(files.map((f) => f.path));
+  } catch (error) {
+    throw new InputError(
+      'workspace.file.duplicate',
+      errorMessage(error, 'Duplicate workspace file.'),
+    );
+  }
+  for (const { path } of files) {
+    if (!expected.delete(path))
+      throw new InputError(
+        'workspace.file.undeclared',
+        'Undeclared source: ' + path,
+        syntheticSourceRef(path),
+      );
+  }
+  for (const path of expected)
+    throw new InputError(
+      'workspace.file.missing',
+      'Missing declared source: ' + path,
+      syntheticSourceRef(path),
+    );
+  return deepFreeze({ files: files.sort((a, b) => compareText(a.path, b.path)), manifest });
+};

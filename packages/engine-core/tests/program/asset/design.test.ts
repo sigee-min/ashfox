@@ -1,12 +1,7 @@
 import assert from 'node:assert/strict';
 import { compileAssetWorkspaceEntry } from '../../../src';
 import { parseAssetSource } from '../../../src/project/program/asset/parse';
-import {
-  computePackageInterfaceHash,
-  type AuthoredAssetWorkspace,
-} from '../../../src/project/workspace';
-import { withWorkspaceLimits } from '../../../src/project/workspace/limits';
-import { makeIndexes, parseWorkspaceSources } from '../../../src/project/workspace/graphSource';
+import { type AuthoredAssetWorkspace } from '../../../src/project/workspace';
 import { workspaceFixture } from '../../project/workspace/fixtures';
 import { VALID_ASSET_SOURCE, validAssetWorkspace } from './fixture';
 
@@ -156,7 +151,7 @@ if (!shadowed.ok)
   assert.ok(shadowed.diagnostics.some((item) => item.code === 'asset.design-namespace'));
 
 const imported = (moduleSource: string): AuthoredAssetWorkspace => {
-  const workspace = workspaceFixture(
+  return workspaceFixture(
     [
       {
         path: 'wolf/main.ashfox',
@@ -174,22 +169,6 @@ const imported = (moduleSource: string): AuthoredAssetWorkspace => {
       modules: [{ subpath: './dims', path: 'dims.ashfox' }],
     },
   );
-  const states = parseWorkspaceSources(makeIndexes(workspace), [], withWorkspaceLimits(undefined));
-  const abi = states?.get('wolf\u0000wolf/dims.ashfox')?.abi;
-  assert.ok(abi);
-  const pkg = workspace.manifest.packages[0]!;
-  return {
-    ...workspace,
-    lock: {
-      ...workspace.lock,
-      packages: [
-        {
-          ...workspace.lock.packages[0]!,
-          interfaceHash: computePackageInterfaceHash(pkg, [{ ...abi, subpath: './dims' }]),
-        },
-      ],
-    },
-  };
 };
 const shared = compileAssetWorkspaceEntry(
   imported('ashfox 1 module dims { export design D { edge: unit = 4u; } }'),

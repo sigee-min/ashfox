@@ -2,14 +2,7 @@ import { buildAssetHir } from '../../../src/compiler/program/asset/hir';
 import type { AssetHirResult } from '../../../src/compiler/program/asset/contract';
 import { parseAssetSource } from '../../../src/project/program/asset/parse';
 import { sourceSpan } from '../../../src/project/source/lexer';
-import {
-  computePackageInterfaceHash,
-  type AuthoredAssetWorkspace,
-  type WorkspaceDiagnostic,
-} from '../../../src/project/workspace';
-import { type WorkspaceModuleAbi } from '../../../src/project/workspace/contract';
-import { withWorkspaceLimits } from '../../../src/project/workspace/limits';
-import { makeIndexes, parseWorkspaceSources } from '../../../src/project/workspace/graphSource';
+import { type AuthoredAssetWorkspace } from '../../../src/project/workspace';
 import { resolveWorkspaceEntryCompilation } from '../../../src/project/workspace/graph';
 import { workspaceFixture } from '../../project/workspace/fixtures';
 
@@ -138,45 +131,6 @@ export const moduleSources = (overrides: Readonly<Record<string, string>> = {}) 
   { path: 'dragon/mount.ashfox', source: overrides.mount ?? mount },
 ];
 
-/** Lock ABI pins are derived from the same parsed source states as the graph. */
-export const deriveInterfaceHashes = (
-  workspace: AuthoredAssetWorkspace,
-): AuthoredAssetWorkspace => {
-  const indexes = makeIndexes(workspace);
-  const diagnostics: WorkspaceDiagnostic[] = [];
-  const states = parseWorkspaceSources(indexes, diagnostics, withWorkspaceLimits(undefined));
-  const abisByPackage = new Map<string, WorkspaceModuleAbi[]>();
-  for (const [key, state] of states ?? []) {
-    if (state.abi === undefined) continue;
-    const separator = key.indexOf('\u0000');
-    const packageName = key.slice(0, separator);
-    const path = key.slice(separator + 1);
-    const subpath = indexes.get(packageName)?.modulesByPath.get(path)?.subpath;
-    if (subpath === undefined) continue;
-    const abis = abisByPackage.get(packageName) ?? [];
-    abis.push({ ...state.abi, subpath });
-    abisByPackage.set(packageName, abis);
-  }
-  return {
-    ...workspace,
-    lock: {
-      ...workspace.lock,
-      packages: workspace.lock.packages.map((locked) => {
-        const packageManifest = workspace.manifest.packages.find((pkg) => pkg.name === locked.name);
-        return packageManifest === undefined
-          ? locked
-          : {
-              ...locked,
-              interfaceHash: computePackageInterfaceHash(
-                packageManifest,
-                abisByPackage.get(locked.name) ?? [],
-              ),
-            };
-      }),
-    },
-  };
-};
-
 export const workspaceFor = (
   rootSource: string,
   overrides: Readonly<Record<string, string>> = {},
@@ -188,23 +142,21 @@ export const workspaceFor = (
       const relative = file.path.replace(/^dragon\//u, '').replace(/\.ashfox$/u, '');
       return { subpath: './' + relative, path: relative + '.ashfox' };
     });
-  return deriveInterfaceHashes(
-    workspaceFixture(
-      [
-        {
-          path: 'dragon/main.ashfox',
-          source: rootSource.replace(/^(model|module) package \{/m, '$1 boss {'),
-        },
-        ...moduleSources(overrides),
-        ...extraFiles,
-      ],
+  return workspaceFixture(
+    [
       {
-        root: 'dragon',
-        packageName: 'dragon',
-        entries: [{ name: 'boss', path: 'main.ashfox' }],
-        modules: [...moduleDefinitions, ...extraModules],
+        path: 'dragon/main.ashfox',
+        source: rootSource.replace(/^(model|module) package \{/m, '$1 boss {'),
       },
-    ),
+      ...moduleSources(overrides),
+      ...extraFiles,
+    ],
+    {
+      root: 'dragon',
+      packageName: 'dragon',
+      entries: [{ name: 'boss', path: 'main.ashfox' }],
+      modules: [...moduleDefinitions, ...extraModules],
+    },
   );
 };
 

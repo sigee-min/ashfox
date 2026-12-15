@@ -160,7 +160,7 @@ const makeLayout = (blobs: readonly Uint8Array[]): BlobLayout => ({
 const assertValidatorBoundaries = (envelope: SpriteEnvelope): void => {
   const revision = /^ashfox-disk-cache:v([1-9][0-9]*)$/.exec(CACHE_SCHEMA_VERSION);
   assert.ok(revision);
-  assert.equal(Number(revision[1]), 4);
+  assert.equal(Number(revision[1]), 5);
   const layout = makeLayout(envelope.blobs);
   assert.equal(validateSpriteEntry(envelope.meta, layout), true);
   assert.ok(cacheShape.array(cacheShape.object)(envelope.meta.files));

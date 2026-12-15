@@ -12,21 +12,20 @@ import type {
 
 import {
   type AuthoredAssetWorkspace,
+  type WorkspacePackage,
   type WorkspaceAbiExport,
   type WorkspaceFile,
-  type WorkspaceModuleAbi,
   type WorkspaceParsedImport,
 } from './contract';
 import { errorDiagnostic, type SourceRef, type WorkspaceDiagnostic } from './diagnostic';
 import type { NodeRef, PackageIndex } from './graph/contract';
 import { resolveImport } from './graph/resolve';
 import { type WorkspaceLimits } from './limits';
-import { type WorkspacePackageView } from './lockCheck';
 
 export interface ParsedState {
   readonly unit: AssetSourceUnit;
   readonly imports: readonly WorkspaceParsedImport[];
-  readonly abi: WorkspaceModuleAbi | undefined;
+  readonly abi: readonly WorkspaceAbiExport[];
 }
 
 /** Memoized parser boundary shared by selected and whole-workspace passes. */
@@ -60,7 +59,7 @@ export const sourceKey = (ref: NodeRef): string => keyFor(ref.packageName, ref.p
 const sourceRefFor = (packageName: string, path: string, ref: SourceRef): SourceRef =>
   Object.freeze({ packageName, path, start: ref.start, end: ref.end });
 
-export const addDiagnostic = (
+const addDiagnostic = (
   diagnostics: WorkspaceDiagnostic[],
   limits: WorkspaceLimits,
   diagnostic: WorkspaceDiagnostic,
@@ -70,7 +69,7 @@ export const addDiagnostic = (
   return true;
 };
 
-export const sourcePath = (pkg: WorkspacePackageView, relative: string): string =>
+const sourcePath = (pkg: WorkspacePackage, relative: string): string =>
   pkg.root.length === 0 ? relative : `${pkg.root}/${relative}`;
 
 /** Builds fast per-package lookup indexes for workspace graph resolution. */
@@ -78,27 +77,8 @@ export const makeIndexes = (
   workspace: AuthoredAssetWorkspace,
 ): ReadonlyMap<string, PackageIndex> => {
   const filesByPath = new Map(workspace.files.map((file) => [file.path, file]));
-  const lockByName = new Map(workspace.lock.packages.map((pkg) => [pkg.name, pkg]));
-  const packages: WorkspacePackageView[] = workspace.manifest.packages.map((pkg) => ({
-    name: pkg.name,
-    root: pkg.root,
-    manifest: pkg.manifest,
-    source: 'workspace',
-  }));
-  for (const locked of workspace.lock.packages) {
-    if (locked.source === 'cas' && !packages.some((pkg) => pkg.name === locked.name)) {
-      packages.push({
-        name: locked.name,
-        root: locked.root,
-        manifest: locked.manifest,
-        source: 'cas',
-      });
-    }
-  }
   const indexes = new Map<string, PackageIndex>();
-  for (const pkg of packages) {
-    const lock = lockByName.get(pkg.name);
-    if (lock === undefined) continue;
+  for (const pkg of workspace.manifest.packages) {
     const entries = pkg.manifest.entries.map(
       (entry) => [entry.name, sourcePath(pkg, entry.path)] as const,
     );
@@ -108,7 +88,6 @@ export const makeIndexes = (
     }));
     indexes.set(pkg.name, {
       view: pkg,
-      lock,
       filesByPath,
       entriesByName: new Map(entries),
       modulesByPath: new Map(modules.map((module) => [module.path, module])),
@@ -175,21 +154,6 @@ const implicitEntryImports = (
     }));
 };
 
-const buildModuleAbi = (
-  packageName: string,
-  expectedKind: AssetSourceUnit['kind'],
-  unit: AssetSourceUnit,
-): WorkspaceModuleAbi | undefined =>
-  expectedKind === 'module'
-    ? {
-        packageName,
-        subpath: '',
-        exports: Object.freeze(
-          unit.declarations.filter((declaration) => declaration.exported).map(declarationAbi),
-        ),
-      }
-    : undefined;
-
 const convertParserDiagnostic = (
   packageName: string,
   path: string,
@@ -254,7 +218,10 @@ const parseSource = (
   return Object.freeze({
     unit,
     imports: buildParsedImports(packageName, path, unit),
-    abi: buildModuleAbi(packageName, expectedKind, parsed.unit),
+    abi:
+      expectedKind === 'module'
+        ? Object.freeze(unit.declarations.filter((d) => d.exported).map(declarationAbi))
+        : [],
   });
 };
 
@@ -287,38 +254,31 @@ export const parseWorkspaceSources = (
   indexes: ReadonlyMap<string, PackageIndex>,
   diagnostics: WorkspaceDiagnostic[],
   limits: WorkspaceLimits,
-  cache: WorkspaceSourceParseCache = createWorkspaceSourceParseCache(),
-): ReadonlyMap<string, ParsedState> | undefined => {
-  for (const pkg of indexes.values()) {
-    const declarations = [
-      ...pkg.view.manifest.entries.map((entry) => ({
-        kind: 'entry' as const,
-        name: entry.name,
-        path: sourcePath(pkg.view, entry.path),
-      })),
-      ...pkg.view.manifest.modules.map((module) => ({
-        kind: 'module' as const,
-        name: module.subpath,
-        path: sourcePath(pkg.view, module.path),
-      })),
-    ];
-    for (const declaration of declarations) {
+  cache: WorkspaceSourceParseCache,
+): boolean => {
+  for (const [packageName, pkg] of indexes) {
+    for (const [name, path] of pkg.entriesByName) {
       parseWorkspaceSource(
         indexes,
-        {
-          kind: declaration.kind,
-          name: declaration.name,
-          packageName: pkg.view.name,
-          path: declaration.path,
-        },
+        { kind: 'entry', name, path, packageName },
         cache,
         diagnostics,
         limits,
       );
-      if (diagnostics.length >= limits.maxDiagnostics) return undefined;
+      if (diagnostics.length >= limits.maxDiagnostics) return false;
+    }
+    for (const [name, { path }] of pkg.modulesBySubpath) {
+      parseWorkspaceSource(
+        indexes,
+        { kind: 'module', name, path, packageName },
+        cache,
+        diagnostics,
+        limits,
+      );
+      if (diagnostics.length >= limits.maxDiagnostics) return false;
     }
   }
-  return cache.states;
+  return true;
 };
 
 // The active DFS path already has insertion order and contains exactly the ancestors.

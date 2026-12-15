@@ -6,7 +6,11 @@ import type { ResolvedCamera } from '../../../../../packages/library/sdk/spec/ca
 import type { ResolvedLook } from '../../../../../packages/library/sdk/spec/look';
 import { previewCamera, type DirectoryResources } from './resources';
 import { attachPreviewCameras, resolveCameraViews } from '../camera/views';
-import { resolveWorkspaceImport } from '../../project/directory/closure';
+import {
+  joinPackagePath,
+  resolveWorkspaceImport,
+  workspaceEntryDeclarations,
+} from '../../project/directory/closure';
 import { createLookDesignReader } from '../look/design';
 import { resolveLook, createPresetLookResolver } from '../look/resolve';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
@@ -14,7 +18,7 @@ import {
   validateAssetDeclarations,
   type AssetDeclarations,
 } from '../../project/directory/declarations';
-import { sealModelWorkspace } from './modelWorkspace';
+import { sliceWorkspacePackages, workspaceManifest } from '../../project/directory/slice';
 import { isStdLibraryLogicalPath } from '../../project/stdlib/resolve';
 import {
   planModelVariants,
@@ -26,7 +30,7 @@ import { collectStructureOnlyCustomPaths } from './structureCustom';
 import type { DirectoryWorkspaceCache } from './cache';
 import {
   prepareCompilationSnapshot,
-  validateCompilationSnapshot,
+  resolveCompilationEntries,
 } from '../../project/workspace/graph';
 import type { WorkspaceDiagnostic } from '../../project/workspace/diagnostic';
 import {
@@ -147,7 +151,6 @@ interface ModelCompileOutput extends ModelWorkspaceSelection {
 
 type Files = ReadonlyMap<string, DirectoryFile>;
 
-const joinPath = (root: string, path: string): string => [root, path].filter(Boolean).join('/');
 const mergeModelHooks = (
   model: CompiledModel,
   resolved: HooksDocument | undefined,
@@ -331,7 +334,7 @@ const applyVariantEntries = (
     const added = extraPkgEntries.get(pkg.name) ?? [];
     for (const v of variants) {
       const rel = variantRelPath(pkg.root, entry.path, v.modelId);
-      const fullPath = joinPath(pkg.root, rel);
+      const fullPath = joinPackagePath(pkg.root, rel);
       const selector = { packageName: pkg.name, entryName: v.modelId };
       const selectorKey = entryKey(selector);
       nextEntries.push({ entry: selector, path: fullPath });
@@ -434,40 +437,40 @@ const prepareModelWorkspace = (
       (!isStdLibraryLogicalPath(f.path) || modelReachable.has(f.path)),
   );
   const expanded = expandVariantModels(config, sources, filesByPath, output.modelEntries);
-  const sealed = sealModelWorkspace(
-    expanded.config.packages,
-    expanded.files,
-    new Set(expanded.modelEntries.map((e) => e.path)),
-  );
-  return { expanded, moduleAliases, sealed };
+  const packages = sliceWorkspacePackages(expanded.config.packages, {
+    keepEntryPaths: new Set(expanded.modelEntries.map((e) => e.path)),
+    keepModulePaths: new Set(expanded.files.map((f) => f.path)),
+  });
+  const workspace = { files: expanded.files, manifest: workspaceManifest(packages) };
+  return { expanded, moduleAliases, workspace };
 };
 
-/** Validates a model-only directory slice with the compiler's sealed graph, without building products. */
-export const validateDirectoryModelGraph = (
+// Workers validate entry closures independently. Bundle assembly needs only the shared identity.
+export const prepareDirectoryModelGraph = (
   config: DirectoryWorkspace,
   files: readonly DirectoryFile[],
-): void => {
-  const modelEntries = config.packages.flatMap((pkg) =>
-    pkg.manifest.entries.map((entry) => ({
-      entry: { packageName: pkg.name, entryName: entry.name },
-      path: joinPath(pkg.root, entry.path),
-    })),
-  );
+  entryPaths: ReadonlySet<string>,
+) => {
+  const modelEntries = workspaceEntryDeclarations(config).filter((e) => entryPaths.has(e.path));
   const selection = {
     modelEntries,
     nonModelPaths: new Set<string>(),
     structureCustomPaths: new Set<string>(),
   };
   const filesByPath = new Map(files.map((file) => [file.path, file]));
-  const { sealed } = prepareModelWorkspace(config, files, filesByPath, selection);
-  if (!sealed.ok) throw new SourceFailureError(workspaceFailures(sealed.diagnostics));
-  const prepared = prepareCompilationSnapshot(sealed.value, {});
+  const { workspace } = prepareModelWorkspace(config, files, filesByPath, selection);
+  const prepared = prepareCompilationSnapshot(workspace, {});
   if (!prepared.ok) throw new SourceFailureError(workspaceFailures(prepared.diagnostics));
-  const diagnostics = validateCompilationSnapshot(prepared.value);
-  if (diagnostics.length > 0) throw new SourceFailureError(workspaceFailures(diagnostics));
+  return {
+    workspaceHash: prepared.value.workspaceHash,
+    validate() {
+      const entries = resolveCompilationEntries(prepared.value);
+      if (!entries.ok) throw new SourceFailureError(workspaceFailures(entries.diagnostics));
+    },
+  };
 };
 
-/** Seals the non-sprite sources as one model workspace and compiles every model entry. */
+/** Compiles every model entry. */
 export const compileModels = (
   config: DirectoryWorkspace,
   files: readonly DirectoryFile[],
@@ -485,15 +488,14 @@ export const compileModels = (
     if (orphan) throw new Error('Every declared module must be reachable');
     return null;
   }
-  const { expanded, moduleAliases, sealed } = prepareModelWorkspace(
+  const { expanded, moduleAliases, workspace } = prepareModelWorkspace(
     config,
     files,
     filesByPath,
     output,
     resources.cache,
   );
-  if (!sealed.ok) return mapModelDiagnostics(sealed.diagnostics);
-  const checked = compileWorkspaceCandidate(sealed.value, {}, true);
+  const checked = compileWorkspaceCandidate(workspace);
   if (!checked.ok) return mapModelDiagnostics(checked.diagnostics);
   return pushModelProducts(checked, expanded, moduleAliases, output, resources);
 };

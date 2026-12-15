@@ -13,8 +13,11 @@ import {
   SourceFailureError,
   workspaceFailures,
 } from '../../project/source/failure';
-import { selectCustomEntry, withStandardAssets } from '../../project/directory/slice';
-import { sealSelectedModels } from './modelWorkspace';
+import {
+  selectCustomEntry,
+  withStandardAssets,
+  workspaceManifest,
+} from '../../project/directory/slice';
 import { compileAssetWorkspaceEntry } from '../program/asset/compile';
 import type { CachedCustomModel } from './cache';
 
@@ -125,13 +128,14 @@ export const compileImportedModel = (
     entryUnit.id,
     closurePaths,
   );
-  const sealed = sealSelectedModels(selected.packages, [...closure.values()]);
-  if (!sealed.ok) throw new SourceFailureError(workspaceFailures(sealed.diagnostics, modelPath));
   const entry = {
     packageName: selected.packageName,
     entryName: selected.entryName,
   };
-  const compiled = compileAssetWorkspaceEntry(sealed.value, entry);
+  const compiled = compileAssetWorkspaceEntry(
+    { manifest: workspaceManifest(selected.packages), files: [...closure.values()] },
+    entry,
+  );
   if (!compiled.ok)
     throw new SourceFailureError(workspaceFailures(compiled.diagnostics, modelPath));
   if (entryUnit.kind !== 'asset') throw new Error('Expected model entry: ' + modelPath);

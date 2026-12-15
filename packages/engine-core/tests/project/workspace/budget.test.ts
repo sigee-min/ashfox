@@ -1,26 +1,17 @@
+import { workspacePackages, inputDiagnostic } from '../../../src/project/workspace/contract';
+import type { WorkspaceLimitsOverride } from '../../../src/project/workspace/limits';
 import assert from 'node:assert/strict';
 
 import {
-  ASHFOX_LOCK_FORMAT,
-  ASHFOX_LOCK_VERSION,
   ASHFOX_PACKAGE_FORMAT,
   ASHFOX_PACKAGE_VERSION,
-  ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
-  ASHFOX_WORKSPACE_FORMAT,
-  ASHFOX_WORKSPACE_VERSION,
   DEFAULT_WORKSPACE_LIMITS,
-  computeWorkspaceHash,
-  readWorkspaceLock,
-  readWorkspaceManifest,
   type WorkspaceManifest,
 } from '../../../src/project/workspace';
 import { type WorkspaceReadResult } from '../../../src/project/workspace/diagnostic';
 import { withWorkspaceLimits } from '../../../src/project/workspace/limits';
-import { readAuthoredAssetWorkspace } from '../../../src/project/workspace/reader';
+import { prepareCompilationSnapshot } from '../../../src/project/workspace/graph';
 import { assetSource, moduleSource, packagesFixture, workspaceFixture } from './fixtures';
-
-const DIGEST_A = `sha256:${'a'.repeat(64)}` as const;
-const DIGEST_B = `sha256:${'b'.repeat(64)}` as const;
 
 const expectBudget = <T>(result: WorkspaceReadResult<T>, code: string, label: string): void => {
   assert.equal(result.ok, false, `${label}: expected rejection`);
@@ -63,60 +54,31 @@ const wsPkg = (name: string, manifest: Record<string, unknown>): Record<string, 
   manifest,
 });
 
-const lockedPkg = (
-  name: string,
-  manifest: Record<string, unknown>,
-  files: unknown,
-  dependencies: unknown = [],
-): Record<string, unknown> => ({
-  name,
-  source: 'workspace',
-  digest: null,
-  root: name,
-  manifest,
-  contentHash: DIGEST_A,
-  manifestHash: DIGEST_B,
-  files,
-  interfaceHash: DIGEST_A,
-  dependencies,
-});
-
-const rawManifest = (packages: unknown): Record<string, unknown> => ({
-  format: ASHFOX_WORKSPACE_FORMAT,
-  version: ASHFOX_WORKSPACE_VERSION,
-  packages,
-});
-
-const rawLock = (packages: unknown): Record<string, unknown> => ({
-  format: ASHFOX_LOCK_FORMAT,
-  version: ASHFOX_LOCK_VERSION,
-  compilerFingerprint: ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
-  packages,
-});
+const checkPackages = (packages: unknown, override?: WorkspaceLimitsOverride) => {
+  try {
+    return {
+      ok: true as const,
+      value: workspacePackages(packages, withWorkspaceLimits(override)),
+    };
+  } catch (error) {
+    return { ok: false as const, diagnostics: [inputDiagnostic(error)] };
+  }
+};
 
 const entry = (name: string) => ({ name, path: `${name}.ashfox` });
 const mod = (name: string) => ({ subpath: `./${name}`, path: `m_${name}.ashfox` });
-const lockFile = (path: string) => ({ path, contentHash: DIGEST_A });
-const lockDep = (name: string) => ({ name, contentHash: DIGEST_A, interfaceHash: DIGEST_B });
-
 // 1. Limits SSOT validation for maxDependencies and invalid-limit handling
 assert.equal(DEFAULT_WORKSPACE_LIMITS.maxDependencies, 64);
 assert.throws(() => withWorkspaceLimits({ maxDependencies: 0 }));
 assert.throws(() => withWorkspaceLimits({ maxDependencies: Number.NaN }));
 expectBudget(
-  readWorkspaceManifest(rawManifest([]), { maxPackages: 0 }),
+  prepareCompilationSnapshot({}, { limits: { maxPackages: 0 } }),
   'workspace.budget.invalid',
   'manifest invalid limits',
 );
-expectBudget(
-  readWorkspaceLock(rawLock([]), { maxDependencies: 0 }),
-  'workspace.budget.invalid',
-  'lock invalid limits',
-);
-
 // 2. Manifest packages boundary: accepted at N, rejected at N+1 before item access
-const manifestAtMaxPkg = readWorkspaceManifest(
-  rawManifest([wsPkg('zeta', pkgManifest([])), wsPkg('alpha', pkgManifest([]))]),
+const manifestAtMaxPkg = checkPackages(
+  [wsPkg('zeta', pkgManifest([])), wsPkg('alpha', pkgManifest([]))],
   { maxPackages: 2 },
 );
 assert.equal(manifestAtMaxPkg.ok, true);
@@ -128,18 +90,15 @@ if (manifestAtMaxPkg.ok) {
 }
 const trappedPkgs = trappedArray(3);
 expectBudget(
-  readWorkspaceManifest(rawManifest(trappedPkgs.list), { maxPackages: 2 }),
+  checkPackages(trappedPkgs.list, { maxPackages: 2 }),
   'workspace.budget.packages',
   'manifest over maxPackages',
 );
 assert.equal(trappedPkgs.reads(), 0, 'manifest packages rejected before reading items');
 
 // 3. Manifest entries boundary: single-package and aggregate across K >= 2 packages
-const aggregateEntriesOk = readWorkspaceManifest(
-  rawManifest([
-    wsPkg('alpha', pkgManifest([entry('b'), entry('a')])),
-    wsPkg('beta', pkgManifest([entry('c')])),
-  ]),
+const aggregateEntriesOk = checkPackages(
+  [wsPkg('alpha', pkgManifest([entry('b'), entry('a')])), wsPkg('beta', pkgManifest([entry('c')]))],
   { maxEntries: 3 },
 );
 assert.equal(aggregateEntriesOk.ok, true);
@@ -151,7 +110,7 @@ if (aggregateEntriesOk.ok) {
 }
 const trappedEntriesSingle = trappedArray(4);
 expectBudget(
-  readWorkspaceManifest(rawManifest([wsPkg('alpha', pkgManifest(trappedEntriesSingle.list))]), {
+  checkPackages([wsPkg('alpha', pkgManifest(trappedEntriesSingle.list))], {
     maxEntries: 3,
   }),
   'workspace.budget.entries',
@@ -161,11 +120,11 @@ assert.equal(trappedEntriesSingle.reads(), 0, 'single-package entries rejected b
 
 const trappedEntriesSecond = trappedArray(2);
 expectBudget(
-  readWorkspaceManifest(
-    rawManifest([
+  checkPackages(
+    [
       wsPkg('alpha', pkgManifest([entry('a'), entry('b')])),
       wsPkg('beta', pkgManifest(trappedEntriesSecond.list)),
-    ]),
+    ],
     { maxEntries: 3 },
   ),
   'workspace.budget.entries',
@@ -174,11 +133,11 @@ expectBudget(
 assert.equal(trappedEntriesSecond.reads(), 0, 'second package entries rejected before reading');
 
 // 4. Manifest modules boundary: single-package and aggregate across K >= 2 packages
-const aggregateModulesOk = readWorkspaceManifest(
-  rawManifest([
+const aggregateModulesOk = checkPackages(
+  [
     wsPkg('alpha', pkgManifest([], [mod('b'), mod('a')])),
     wsPkg('beta', pkgManifest([], [mod('c')])),
-  ]),
+  ],
   { maxModules: 3 },
 );
 assert.equal(aggregateModulesOk.ok, true);
@@ -190,11 +149,11 @@ if (aggregateModulesOk.ok) {
 }
 const trappedModulesSecond = trappedArray(2);
 expectBudget(
-  readWorkspaceManifest(
-    rawManifest([
+  checkPackages(
+    [
       wsPkg('alpha', pkgManifest([], [mod('a'), mod('b')])),
       wsPkg('beta', pkgManifest([], trappedModulesSecond.list)),
-    ]),
+    ],
     { maxModules: 3 },
   ),
   'workspace.budget.modules',
@@ -203,20 +162,24 @@ expectBudget(
 assert.equal(trappedModulesSecond.reads(), 0, 'second package modules rejected before reading');
 
 // 5. Manifest dependencies boundary
-const manifestDepsOk = readWorkspaceManifest(
-  rawManifest([wsPkg('alpha', pkgManifest([], [], [{ name: 'zeta' }, { name: 'a' }]))]),
+const manifestDepsOk = checkPackages(
+  [
+    wsPkg('alpha', pkgManifest([], [], [{ name: 'zeta' }, { name: 'beta' }])),
+    wsPkg('zeta', pkgManifest([])),
+    wsPkg('beta', pkgManifest([])),
+  ],
   { maxDependencies: 2 },
 );
 assert.equal(manifestDepsOk.ok, true);
 if (manifestDepsOk.ok) {
   assert.deepEqual(
     manifestDepsOk.value.packages[0]?.manifest.dependencies.map((item) => item.name),
-    ['a', 'zeta'],
+    ['beta', 'zeta'],
   );
 }
 const trappedDeps = trappedArray(3);
 expectBudget(
-  readWorkspaceManifest(rawManifest([wsPkg('alpha', pkgManifest([], [], trappedDeps.list))]), {
+  checkPackages([wsPkg('alpha', pkgManifest([], [], trappedDeps.list))], {
     maxDependencies: 2,
   }),
   'workspace.budget.dependencies',
@@ -224,99 +187,6 @@ expectBudget(
 );
 assert.equal(trappedDeps.reads(), 0, 'manifest dependencies rejected before reading');
 
-// 6. Lock packages, embedded entries/modules, lock files (aggregate), and lock dependencies
-const lockAtMax = readWorkspaceLock(
-  rawLock([
-    lockedPkg(
-      'zeta',
-      pkgManifest([entry('z')], [mod('z')]),
-      [lockFile('zeta/z.ashfox')],
-      [lockDep('beta'), lockDep('alpha')],
-    ),
-    lockedPkg('alpha', pkgManifest([entry('b'), entry('a')], [mod('b'), mod('a')]), [
-      lockFile('alpha/b.ashfox'),
-      lockFile('alpha/a.ashfox'),
-    ]),
-  ]),
-  { maxPackages: 2, maxEntries: 3, maxModules: 3, maxFiles: 3, maxDependencies: 2 },
-);
-assert.equal(lockAtMax.ok, true);
-if (lockAtMax.ok) {
-  assert.deepEqual(
-    lockAtMax.value.packages.map((pkg) => pkg.name),
-    ['alpha', 'zeta'],
-  );
-  assert.deepEqual(
-    lockAtMax.value.packages[0]?.files.map((item) => item.path),
-    ['alpha/a.ashfox', 'alpha/b.ashfox'],
-  );
-  assert.deepEqual(
-    lockAtMax.value.packages[1]?.dependencies.map((item) => item.name),
-    ['alpha', 'beta'],
-  );
-}
-
-const trappedLockPkgs = trappedArray(3);
-expectBudget(
-  readWorkspaceLock(rawLock(trappedLockPkgs.list), { maxPackages: 2 }),
-  'workspace.budget.packages',
-  'lock over maxPackages',
-);
-assert.equal(trappedLockPkgs.reads(), 0, 'lock packages rejected before reading');
-
-const trappedLockEntries = trappedArray(2);
-expectBudget(
-  readWorkspaceLock(
-    rawLock([
-      lockedPkg('alpha', pkgManifest([entry('a'), entry('b')]), []),
-      lockedPkg('beta', pkgManifest(trappedLockEntries.list), []),
-    ]),
-    { maxEntries: 3 },
-  ),
-  'workspace.budget.entries',
-  'lock aggregate over maxEntries',
-);
-assert.equal(trappedLockEntries.reads(), 0, 'lock embedded entries rejected before reading');
-
-const trappedLockModules = trappedArray(2);
-expectBudget(
-  readWorkspaceLock(
-    rawLock([
-      lockedPkg('alpha', pkgManifest([], [mod('a'), mod('b')]), []),
-      lockedPkg('beta', pkgManifest([], trappedLockModules.list), []),
-    ]),
-    { maxModules: 3 },
-  ),
-  'workspace.budget.modules',
-  'lock aggregate over maxModules',
-);
-assert.equal(trappedLockModules.reads(), 0, 'lock embedded modules rejected before reading');
-
-const trappedLockFiles = trappedArray(2);
-expectBudget(
-  readWorkspaceLock(
-    rawLock([
-      lockedPkg('alpha', pkgManifest([]), [lockFile('alpha/a.ashfox'), lockFile('alpha/b.ashfox')]),
-      lockedPkg('beta', pkgManifest([]), trappedLockFiles.list),
-    ]),
-    { maxFiles: 3 },
-  ),
-  'workspace.budget.files',
-  'lock aggregate over maxFiles',
-);
-assert.equal(trappedLockFiles.reads(), 0, 'lock files rejected before reading');
-
-const trappedLockDeps = trappedArray(3);
-expectBudget(
-  readWorkspaceLock(rawLock([lockedPkg('alpha', pkgManifest([]), [], trappedLockDeps.list)]), {
-    maxDependencies: 2,
-  }),
-  'workspace.budget.dependencies',
-  'lock over maxDependencies',
-);
-assert.equal(trappedLockDeps.reads(), 0, 'lock dependencies rejected before reading');
-
-// 7. End-to-end readAuthoredAssetWorkspace rejects oversized default arrays before conversion
 const base = workspaceFixture([{ path: 'dragon/main.ashfox', source: assetSource('main') }]);
 let enumerations = 0;
 const unreadableLength = new Proxy([], {
@@ -330,17 +200,12 @@ const unreadableLength = new Proxy([], {
   },
 });
 expectBudget(
-  readWorkspaceManifest(rawManifest(unreadableLength)),
+  checkPackages(unreadableLength),
   'workspace.contract.array',
   'manifest array with unreadable length',
 );
 expectBudget(
-  readWorkspaceLock(rawLock(unreadableLength)),
-  'workspace.contract.array',
-  'lock array with unreadable length',
-);
-expectBudget(
-  readAuthoredAssetWorkspace({ ...base, files: unreadableLength }),
+  prepareCompilationSnapshot({ ...base, files: unreadableLength }),
   'workspace.contract.array',
   'workspace files with unreadable length',
 );
@@ -354,7 +219,7 @@ const revokedPackages = Proxy.revocable([], {
   },
 });
 expectBudget(
-  readWorkspaceManifest(rawManifest(revokedPackages.proxy)),
+  checkPackages(revokedPackages.proxy),
   'workspace.contract.array',
   'manifest packages revoked during the length read',
 );
@@ -373,15 +238,15 @@ const manifestOverEntries: WorkspaceManifest = {
   ],
 };
 expectBudget(
-  readAuthoredAssetWorkspace({ ...base, manifest: manifestOverEntries }),
+  prepareCompilationSnapshot({ ...base, manifest: manifestOverEntries }),
   'workspace.budget.entries',
-  'default readAuthoredAssetWorkspace over maxEntries',
+  'default prepareCompilationSnapshot over maxEntries',
 );
 assert.equal(defaultOverEntries.reads(), 0, 'default >256 entries rejected before conversion');
 
 const defaultOverDeps = trappedArray(DEFAULT_WORKSPACE_LIMITS.maxDependencies + 1);
 expectBudget(
-  readAuthoredAssetWorkspace({
+  prepareCompilationSnapshot({
     ...base,
     manifest: {
       ...base.manifest,
@@ -397,7 +262,7 @@ expectBudget(
     },
   }),
   'workspace.budget.dependencies',
-  'default readAuthoredAssetWorkspace over maxDependencies',
+  'default prepareCompilationSnapshot over maxDependencies',
 );
 assert.equal(defaultOverDeps.reads(), 0, 'default >64 dependencies rejected before conversion');
 
@@ -450,20 +315,6 @@ const shuffled = {
       },
     })),
   },
-  lock: {
-    ...canonical.lock,
-    packages: [...canonical.lock.packages].reverse().map((pkg) => ({
-      ...pkg,
-      manifest: {
-        ...pkg.manifest,
-        entries: [...pkg.manifest.entries].reverse(),
-        modules: [...pkg.manifest.modules].reverse(),
-        dependencies: [...pkg.manifest.dependencies].reverse(),
-      },
-      files: [...pkg.files].reverse(),
-      dependencies: [...pkg.dependencies].reverse(),
-    })),
-  },
 };
 
 const exactLimits = {
@@ -473,16 +324,13 @@ const exactLimits = {
   maxDependencies: 2,
   maxFiles: 6,
 };
-const openedCanonical = readAuthoredAssetWorkspace(canonical, { limits: exactLimits });
-const openedShuffled = readAuthoredAssetWorkspace(shuffled, { limits: exactLimits });
+const openedCanonical = prepareCompilationSnapshot(canonical, { limits: exactLimits });
+const openedShuffled = prepareCompilationSnapshot(shuffled, { limits: exactLimits });
 assert.equal(openedCanonical.ok, true);
 assert.equal(openedShuffled.ok, true);
 if (openedCanonical.ok && openedShuffled.ok) {
   assert.deepEqual(openedShuffled.value, openedCanonical.value);
-  assert.equal(
-    computeWorkspaceHash(openedShuffled.value),
-    computeWorkspaceHash(openedCanonical.value),
-  );
+  assert.equal(openedShuffled.value.workspaceHash, openedCanonical.value.workspaceHash);
 }
 
 console.log('workspace schema array budget and canonical parity checks ok');

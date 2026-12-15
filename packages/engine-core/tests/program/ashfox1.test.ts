@@ -4,11 +4,6 @@ import { compileAssetWorkspaceEntry } from '../../src';
 import { parseAssetSource } from '../../src/project/program/asset/parse';
 import { parseAshfoxProgram } from '../../src/project/program/syntax/blockParser';
 import { lexProgramSource, programTopKind } from '../../src/project/program/syntax/lex';
-import type { AuthoredAssetWorkspace } from '../../src/project/workspace';
-import { computePackageInterfaceHash, type WorkspaceDiagnostic } from '../../src/project/workspace';
-import { withWorkspaceLimits } from '../../src/project/workspace/limits';
-import { type WorkspaceModuleAbi } from '../../src/project/workspace/contract';
-import { makeIndexes, parseWorkspaceSources } from '../../src/project/workspace/graphSource';
 import { workspaceFixture } from '../project/workspace/fixtures';
 
 for (const source of [
@@ -352,30 +347,7 @@ model wolf {
       ],
     },
   );
-  const indexes = makeIndexes(base);
-  const diagnostics: WorkspaceDiagnostic[] = [];
-  const states = parseWorkspaceSources(indexes, diagnostics, withWorkspaceLimits(undefined));
-  assert.equal(diagnostics.length, 0, JSON.stringify(diagnostics));
-  const abis: WorkspaceModuleAbi[] = [];
-  for (const [key, state] of states ?? []) {
-    if (!state.abi) continue;
-    const path = key.slice(key.indexOf('\u0000') + 1);
-    const subpath = indexes.get('wolf')?.modulesByPath.get(path)?.subpath;
-    if (subpath) abis.push({ ...state.abi, subpath });
-  }
-  const sealed: AuthoredAssetWorkspace = {
-    ...base,
-    lock: {
-      ...base.lock,
-      packages: [
-        {
-          ...base.lock.packages[0]!,
-          interfaceHash: computePackageInterfaceHash(base.manifest.packages[0]!, abis),
-        },
-      ],
-    },
-  };
-  const compiled = compileAssetWorkspaceEntry(sealed, { packageName: 'wolf', entryName: 'wolf' });
+  const compiled = compileAssetWorkspaceEntry(base, { packageName: 'wolf', entryName: 'wolf' });
   assert.equal(compiled.ok, true, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
   if (compiled.ok) {
     assert.ok(Object.values(compiled.model.scene.nodes).some((n) => n.id.includes('ear_r')));

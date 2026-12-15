@@ -18,7 +18,7 @@ import type {
 interface WorkspaceSourceIdentity {
   readonly key: string;
   readonly packageName: string;
-  /** Stable package instance identity; workspace manifests, CAS exact digests. */
+  /** Stable local package identity independent of unrelated bytes. */
   readonly packageInstanceKey: Sha256Digest;
   /** Full normalized workspace logical path, never package-local. */
   readonly path: string;
@@ -77,9 +77,6 @@ const exportedNames = (state: ParsedState): readonly string[] =>
   );
 
 const packageInstanceKey = (pkg: PackageIndex): Sha256Digest => {
-  if (pkg.lock.source === 'cas' && pkg.lock.digest !== null) {
-    return pkg.lock.digest;
-  }
   return sha256Digest(
     canonicalJsonString({
       format: 'ashfox-workspace-package-instance',

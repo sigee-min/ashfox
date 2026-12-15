@@ -5,7 +5,6 @@ import { sha256Digest } from '../../../provenance/digest';
 import {
   ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
   type AuthoredAssetWorkspace,
-  type LockedPackage,
   type Sha256Digest,
   type WorkspaceFile,
 } from '../contract';
@@ -46,6 +45,7 @@ import type { WorkspaceLimits } from '../limits';
 
 export interface WorkspaceCompilationSnapshot {
   readonly workspace: AuthoredAssetWorkspace;
+  readonly workspaceHash: Sha256Digest;
   readonly limits: WorkspaceLimits;
   readonly indexes: ReadonlyMap<string, PackageIndex>;
   readonly cache: WorkspaceSourceParseCache;
@@ -67,7 +67,6 @@ const closureProjection = (
   entry: NodeRef,
   nodes: readonly WorkspaceGraphNode[],
   edges: readonly WorkspaceGraphEdge[],
-  lockByName: ReadonlyMap<string, LockedPackage>,
 ): unknown => ({
   format: 'ashfox-entry-closure',
   version: 1,
@@ -103,12 +102,6 @@ const closureProjection = (
       specifier: edge.specifier,
       alias: edge.alias,
     })),
-  // Aggregate package hashes are intentionally absent: changing an unrelated
-  // entry must not change this selected entry's transitive closure identity.
-  packages: [...new Set(nodes.map((node) => node.packageName))].sort(compareText).map((name) => {
-    const lock = lockByName.get(name);
-    return lock === undefined ? { name } : { name, source: lock.source, digest: lock.digest };
-  }),
 });
 
 const buildVisitedNode = (
@@ -193,9 +186,8 @@ export const finalizeEntryCompilation = (
   nodes: readonly WorkspaceGraphNode[],
   importEdges: readonly WorkspaceGraphEdge[],
 ): WorkspaceReadResult<WorkspaceEntryCompilation> => {
-  const lockByName = new Map(snapshot.workspace.lock.packages.map((pkg) => [pkg.name, pkg]));
   const closureHash = sha256Digest(
-    canonicalJsonString(closureProjection(root, nodes, importEdges, lockByName)),
+    canonicalJsonString(closureProjection(root, nodes, importEdges)),
   ) as Sha256Digest;
   const buildKey = computeEntryBuildKey(closureHash);
   const build = Object.freeze({

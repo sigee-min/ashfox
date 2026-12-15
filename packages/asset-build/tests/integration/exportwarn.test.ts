@@ -367,7 +367,6 @@ const assertWarningCacheRoundTrip = async (
     state: 'built',
     productKind: reply.productKind,
     metadata: reply.metadata,
-    pkgInterfaces: reply.pkgInterfaces,
     cueSummary: reply.cueSummary,
     targets: reply.targets.map((target) => ({ ...target, diagnostics })),
   };
@@ -394,7 +393,6 @@ const assertCheckOnlyRoundTrip = async (
       assert.equal(Object.hasOwn(result, 'metadata'), false);
       assert.equal(Object.hasOwn(result, 'targets'), false);
     }
-    assert.deepEqual(warm?.pkgInterfaces, cold?.pkgInterfaces);
     assert.deepEqual(warm?.cueSummary, cold?.cueSummary);
   }
 };

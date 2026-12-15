@@ -13,14 +13,17 @@ import {
 import {
   canonicalJsonString,
   computeDirectoryBuildIdentity,
-  computeWorkspaceHash,
-  projectLocalWorkspaceLock,
-  readWorkspaceLock,
   type AuthoredAssetWorkspace,
 } from '@ashfox/engine-core';
 import { compileDirectoryWorkspace } from '../../../../packages/engine-core/tests/support/camera';
-import type { DiskCacheContext } from '../../../../packages/asset-build/src/node/diskCache';
-import { planWorkspaceExecution } from '../../../../packages/asset-build/src/node/entryPlan';
+import { readCachedBuildEntry } from '../../src/node/bundleCache';
+import { toTargetSpecs } from '../../src/node/entryBuild';
+import { entrySelectorKey } from '../../src/node/planLayout';
+import { createDiskCache, type DiskCacheContext } from '../../src/node/diskCache';
+import { planWorkspaceExecution } from '../../src/node/entryPlan';
+
+const expectedWorkspaceHash = (workspace: AuthoredAssetWorkspace) =>
+  'sha256:' + createHash('sha256').update(canonicalJsonString(workspace)).digest('hex');
 
 const ROOT = path.resolve(__dirname, '../../../..');
 const MODELS = [
@@ -119,7 +122,7 @@ const canonicalWorkspace = (snapshot: Snapshot) => {
     assert.ok(product.kind === 'model');
     return product.workspace;
   });
-  assert.equal(computeWorkspaceHash(workspaces[0]!), computeWorkspaceHash(workspaces[1]!));
+  assert.equal(expectedWorkspaceHash(workspaces[0]!), expectedWorkspaceHash(workspaces[1]!));
   return {
     workspace: workspaces[0]!,
     identity: { sourceHash: compiled.sourceHash, buildKey: compiled.buildKey },
@@ -190,59 +193,8 @@ const assertBundleParity = (actual: CompiledBundle, expected: CompiledBundle): v
   }
 };
 
-const interfacesFor = (workspace: AuthoredAssetWorkspace) =>
-  new Map(workspace.lock.packages.map((pkg) => [pkg.name, pkg.interfaceHash]));
-
-const assertProjection = (workspace: AuthoredAssetWorkspace): void => {
-  const { manifest, files, lock } = workspace;
-  const interfaces = interfacesFor(workspace);
-  const filesByPath = new Map([...files].reverse().map((file) => [file.path, file]));
-  const projected = projectLocalWorkspaceLock(manifest, filesByPath, interfaces);
-  assert.ok(projected.ok);
-  const read = readWorkspaceLock(projected.value);
-  assert.ok(read.ok);
-  assert.deepEqual(read.value, lock);
-  assert.equal(
-    computeWorkspaceHash({ manifest, files, lock: projected.value }),
-    computeWorkspaceHash(workspace),
-  );
-
-  const models = lock.packages.find((pkg) => pkg.name === 'models')!;
-  const shared = lock.packages.find((pkg) => pkg.name === 'shared')!;
-  assert.equal(shared.manifest.modules.length, 2);
-  assert.deepEqual(models.dependencies, [
-    {
-      name: shared.name,
-      contentHash: shared.contentHash,
-      interfaceHash: shared.interfaceHash,
-    },
-  ]);
-
-  const missingTarget = projectLocalWorkspaceLock(
-    { ...manifest, packages: manifest.packages.filter((pkg) => pkg.name !== 'shared') },
-    filesByPath,
-    interfaces,
-  );
-  assert.ok(!missingTarget.ok);
-  assert.equal(missingTarget.diagnostics[0]?.code, 'workspace.lock.dependency_missing');
-  assert.equal(missingTarget.diagnostics[0]?.source?.packageName, 'models');
-
-  interfaces.delete('shared');
-  const missingInterface = projectLocalWorkspaceLock(manifest, filesByPath, interfaces);
-  assert.ok(!missingInterface.ok);
-  assert.equal(missingInterface.diagnostics[0]?.code, 'workspace.lock.interface_missing');
-  assert.equal(missingInterface.diagnostics[0]?.source?.packageName, 'shared');
-
-  const missingPath = 'assets/module/shared/pedestal.ashfox';
-  filesByPath.delete(missingPath);
-  const missingSource = projectLocalWorkspaceLock(manifest, filesByPath, interfacesFor(workspace));
-  assert.ok(!missingSource.ok);
-  assert.equal(missingSource.diagnostics[0]?.code, 'workspace.file.missing');
-  assert.equal(missingSource.diagnostics[0]?.source?.path, missingPath);
-};
-
 const assertLineage = (bundle: CompiledBundle, workspace: AuthoredAssetWorkspace): void => {
-  const expected = computeWorkspaceHash(workspace);
+  const expected = expectedWorkspaceHash(workspace);
   const lineage = bundle.artifacts.filter((artifact) =>
     artifact.path.endsWith('/ashfox-lineage.json'),
   );
@@ -299,18 +251,26 @@ const main = async (): Promise<void> => {
   try {
     const config = fixture(dir);
     const snapshot = readSnapshot(config);
+    const missingDependency = snapshot.configuration.replace('"name":"shared"', '"name":"renamed"');
+    assert.notEqual(missingDependency, snapshot.configuration);
+    assert.throws(
+      () =>
+        planWorkspaceExecution(
+          { ...snapshot, configuration: missingDependency },
+          { enabled: false, directory: dir, fingerprint: 'invalid' },
+        ),
+      /Missing dependency shared/,
+    );
     const canonical = canonicalWorkspace(snapshot);
     const cache: DiskCacheContext = {
       enabled: true,
       directory: path.join(dir, '.identity-cache'),
       fingerprint: 'directory-identity-test',
     };
-    assertProjection(canonical.workspace);
     assertPlanIdentity(snapshot, canonical.identity, cache);
     await assertBuildIdentityAndLineage(snapshot, canonical);
     assertConfigurationIdentity(snapshot, canonical.identity, cache);
-
-    // Edit one module in the split shared package to change its ABI and dependency pin.
+    // Edit one module in the split shared package and retain the unrelated entry cache.
     const modPath = 'assets/module/shared/pedestal.ashfox';
     const original = fs.readFileSync(path.join(dir, modPath), 'utf8');
     const editedSource = original.replace('tint: color = #755033;', 'tint: color = #815733;');
@@ -319,17 +279,24 @@ const main = async (): Promise<void> => {
     const edited = readSnapshot(config);
     const editedCanonical = canonicalWorkspace(edited);
     assert.notEqual(
-      interfacesFor(editedCanonical.workspace).get('shared'),
-      interfacesFor(canonical.workspace).get('shared'),
-    );
-    assert.notEqual(
-      computeWorkspaceHash(editedCanonical.workspace),
-      computeWorkspaceHash(canonical.workspace),
+      expectedWorkspaceHash(editedCanonical.workspace),
+      expectedWorkspaceHash(canonical.workspace),
     );
     assert.notEqual(editedCanonical.identity.sourceHash, canonical.identity.sourceHash);
     assert.notEqual(editedCanonical.identity.buildKey, canonical.identity.buildKey);
-    assertProjection(editedCanonical.workspace);
     assertPlanIdentity(edited, editedCanonical.identity, cache);
+    const disk = createDiskCache(edited.root, 'model-lineage-test');
+    const plan = planWorkspaceExecution(edited, disk);
+    const targets = toTargetSpecs(plan);
+    assert.equal(plan.entries.length, 2);
+    for (const item of plan.entries) {
+      const cached = readCachedBuildEntry(item, targets.get(entrySelectorKey(item.entry))!, disk);
+      assert.equal(
+        cached !== null,
+        item.entry.entryName === 'tideline_heron',
+        item.entry.entryName,
+      );
+    }
     await assertBuildIdentityAndLineage(edited, editedCanonical);
 
     // A missing declared module must not become a cached lineage result.

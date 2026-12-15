@@ -27,21 +27,6 @@ if (first.ok && second.ok) {
   );
 }
 
-const baseWorkspace = validAssetWorkspace();
-const stale = {
-  ...baseWorkspace,
-  lock: {
-    ...baseWorkspace.lock,
-    compilerFingerprint: 'ashfox-asset-compiler:workspace+typed-hir+instantiation+canonical:v1',
-  },
-};
-const rejected = compileAssetWorkspaceEntry(stale, selector);
-assert.equal(
-  rejected.ok,
-  false,
-  'The previous compiler lock must not be accepted by a compatibility path',
-);
-
 const chartText = 'chart body box { origin = (0px, 0px); fill = body; }';
 const lower = (styles: string, charts: string) => {
   const source = VALID_ASSET_SOURCE.replace(
