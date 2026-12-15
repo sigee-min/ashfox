@@ -26,6 +26,8 @@ There is no `export`, `clean`, or automatic game-install command.
 
 ## First-run commands
 
+Run `ashfox -h` for general help or `ashfox <command> -h` for command options. `ashfox init -h` writes no files. To create a project named `-h`, run `ashfox init ./-h`.
+
 <!-- ashfox:availability -->
 The stable CLI includes help, version, environment checks and offline starter creation.
 <!-- ashfox:availability-end -->
