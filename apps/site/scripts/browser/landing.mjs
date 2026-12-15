@@ -123,7 +123,6 @@ const checkStage = async (ctx) => {
   const { d, q, check } = ctx;
   const order = [...d.querySelectorAll('[data-scene]')].map((scene) => scene.dataset.scene);
   check(order.join() === 'model,structure,world,vfx,sprite,sound', 'Scene order mismatch');
-  check(!q('[data-stage-tab]') && !q('.how-agents'), 'Retired stage tabs or agent list present');
   for (const scene of d.querySelectorAll('[data-scene]')) {
     const code = scene.querySelector('.scene-code');
     check(

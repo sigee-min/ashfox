@@ -31,7 +31,6 @@ const walkCodeRoot = (root, repoRoot) => {
 const createWorkspaceContext = (repoRoot = path.resolve(__dirname, '..', '..')) => {
   let manifestCache = null;
   const tsConfigs = new Map();
-  let ownerDirsCache = null;
   let pkgWorkspacesCache = null;
   let sourceFilesCache = null;
   const sourceCache = new Map();
@@ -68,27 +67,18 @@ const createWorkspaceContext = (repoRoot = path.resolve(__dirname, '..', '..')) 
     return parsed;
   };
 
-  const ownerWorkspaces = () => {
-    if (!ownerDirsCache) {
-      ownerDirsCache = manifest().architecture.workspaceSourceScopes.flatMap((scope) =>
+  const workspaceSourceRoots = () => {
+    if (!pkgWorkspacesCache) {
+      pkgWorkspacesCache = manifest().architecture.workspaceSourceScopes.flatMap((scope) =>
         fs
           .readdirSync(path.join(repoRoot, scope), { withFileTypes: true })
           .filter((entry) => entry.isDirectory())
           .sort((a, b) => compareText(a.name, b.name))
           .map((entry) => path.join(repoRoot, scope, entry.name))
           .filter((dir) => fs.existsSync(path.join(dir, 'package.json')))
-          .map((directory) => ({ directory })),
+          .map((dir) => path.join(dir, 'src'))
+          .filter((dir) => fs.existsSync(dir)),
       );
-    }
-    return ownerDirsCache;
-  };
-
-  const workspaceSourceRoots = () => {
-    if (!pkgWorkspacesCache) {
-      pkgWorkspacesCache = ownerWorkspaces()
-        .map(({ directory }) => directory)
-        .filter((dir) => fs.existsSync(path.join(dir, 'src')))
-        .map((dir) => path.join(dir, 'src'));
     }
     return pkgWorkspacesCache;
   };
@@ -145,7 +135,6 @@ const createWorkspaceContext = (repoRoot = path.resolve(__dirname, '..', '..')) 
     deadcodeProgram,
     dependencyGraph,
     manifest,
-    ownerWorkspaces,
     readSource,
     repoRoot,
     runVisitors,

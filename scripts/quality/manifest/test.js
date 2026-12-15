@@ -12,7 +12,6 @@ for (const [path, invalid] of [
   ['quality.maxFunctionLines', 2.5],
   ['quality.complexity.scopes', 'apps'],
   ['quality.complexity.maxNestingDepth', undefined],
-  ['quality.ownerLayout.testFileSuffix', null],
   ['quality.forbiddenSourcePatterns.0.allowedPaths', [false]],
   ['architecture.workspaceSourceScopes', []],
   ['architecture.workspacePolicy.required', null],

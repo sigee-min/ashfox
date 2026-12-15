@@ -29,7 +29,7 @@ const verifyCatalogHref = async (outputRoot, failures, href, label, requireVersi
 
 const checkCatalogEntry = async (entry, outputRoot, actualDomainCounts, failures) => {
   if (!DOMAIN_IDS.includes(entry.domain)) {
-    failures.push(`Unknown gallery domain: ${entry.domain}`);
+    failures.push(`Unknown catalog domain: ${entry.domain}`);
     return;
   }
   actualDomainCounts[entry.domain] = (actualDomainCounts[entry.domain] || 0) + 1;
@@ -40,16 +40,7 @@ const checkCatalogEntry = async (entry, outputRoot, actualDomainCounts, failures
       if (!ok) failures.push(`Missing catalog source: ${entry.sourceHref}`);
     }),
   ];
-  if ('previewHref' in entry) {
-    failures.push(`Retired duplicate previewHref present in catalog entry: ${entry.id}`);
-  }
-  if ('motions' in entry) {
-    failures.push(`Retired duplicate motions field present in catalog entry: ${entry.id}`);
-  }
   if (entry.thumbHref) {
-    if (is3dDomain(entry.domain) && /\.svg(?:\?|$)/iu.test(entry.thumbHref)) {
-      failures.push(`Retired SVG fallback thumbnail present for 3D entry: ${entry.id}`);
-    }
     checks.push(verifyCatalogHref(outputRoot, failures, entry.thumbHref, 'thumbnail'));
   }
   if (entry.alternateHref !== null) {

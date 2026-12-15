@@ -31,7 +31,6 @@ const validateDevelopmentManifest = (value) => {
   fields(quality, 'maxFunctionLines', positive);
   fields(quality.complexity, 'maxNestingDepth maxCognitiveComplexity', positive);
   fields(quality.complexity, 'scopes', names);
-  fields(quality.ownerLayout, 'contractFile testFileSuffix testFileExtension', text);
   for (const rule of rows(quality, 'forbiddenSourcePatterns')) {
     fields(rule, 'id', text);
     fields(rule, 'scope', names);
