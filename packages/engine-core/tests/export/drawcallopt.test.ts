@@ -19,12 +19,13 @@ import { exportGltfResolved } from '../../src/export/targets/gltf/exporter';
 import { collapseStructureBatches } from '../../src/export/targets/gltf/structure/structureAtlas';
 import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 
-// The showcase entries these draw-call checks inspect; one slice compiles them once.
-const compileDrawCallShowcase = () =>
-  sliceShowcaseWorkspaceCached({
-    models: ['tideline_heron'],
-    structures: ['cliff_archive', 'kiln_hall'],
-  });
+// Share one wall and one showcase slice across all draw-call checks.
+const barrier = compileTestModels(['village_wall']).get('village_wall');
+assert.ok(barrier && barrier.kind === 'model');
+const compiled = sliceShowcaseWorkspaceCached({
+  models: ['tideline_heron'],
+  structures: ['cliff_archive', 'kiln_hall'],
+});
 const validator = require('gltf-validator') as {
   validateBytes: (data: Uint8Array) => Promise<{
     issues: { numErrors: number; numWarnings: number; messages: unknown[] };
@@ -41,8 +42,6 @@ const parseGlbJson = (glb: Uint8Array): Record<string, unknown> => {
 };
 
 const testHeronAndArchiveDrawCalls = async (): Promise<void> => {
-  const compiled = compileDrawCallShowcase();
-
   const heron = compiled.products.find(
     (p) => p.kind === 'model' && p.entry.entryName === 'tideline_heron',
   );
@@ -137,9 +136,6 @@ const testHeronAndArchiveDrawCalls = async (): Promise<void> => {
 };
 
 const testUniqueStaticPropBakesIntoStructureMeshAndLod1 = async (): Promise<void> => {
-  const barrier = compileTestModels(['village_wall']).get('village_wall');
-  assert.ok(barrier && barrier.kind === 'model');
-
   const baseSrc = `ashfox 1
 structure prop_hall {
   size = (5b, 4b, 5b);
@@ -199,9 +195,6 @@ structure prop_hall {
 };
 
 const testLod1PreservesDistinctVoxelAtlas = async (): Promise<void> => {
-  const compiled = compileDrawCallShowcase();
-  const barrier = compileTestModels(['village_wall']).get('village_wall');
-  assert.ok(barrier && barrier.kind === 'model');
   const kiln = compiled.products.find(
     (p) => p.kind === 'structure' && p.entry.entryName === 'kiln_hall',
   );
@@ -272,8 +265,6 @@ const testLod1PreservesDistinctVoxelAtlas = async (): Promise<void> => {
 };
 
 const testScalarPbrDiffAndOversizedAtlasFallback = async (): Promise<void> => {
-  const barrier = compileTestModels(['village_wall']).get('village_wall');
-  assert.ok(barrier && barrier.kind === 'model');
   const opened = openAssetProject({
     workspace: barrier.workspace,
     entry: barrier.entry,

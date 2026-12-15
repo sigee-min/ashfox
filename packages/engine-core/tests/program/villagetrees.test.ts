@@ -22,7 +22,7 @@ import { planTreeStamp } from '../../src/compiler/world/treeStamp';
 import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { transitGrid } from '../support/district';
-import { TOWN_SRC } from '../support/towns';
+import { TOWN_SRC as marketTown } from '../support/towns';
 import {
   assertCustomFixtureClearance,
   assertCrownCorners,
@@ -43,6 +43,7 @@ import { VILLAGE_TREE_IMPORTS, compileTestWorld } from '../support/world';
  */
 
 // 1. Fail closed: the town without its village species imports, then with only one of them.
+const TOWN_SRC = marketTown.replace('size = 256u', 'size = 192u');
 const BARE_TOWN = TOWN_SRC.replace(`${VILLAGE_TREE_IMPORTS}\n`, '');
 assert.notEqual(BARE_TOWN, TOWN_SRC, 'the town fixture imports the village species');
 const expectVillageImportFailure = (label: string, source: string): void => {

@@ -12,8 +12,8 @@ import { propSource, markerFile, finishFile, markerPackage } from '../support/pr
 export const worldSource = `ashfox 1
 world prop_lookup_world {
   outputs = [glb];
-  terrain { size = 64u; chunk_size = 64u; sea_level = 0; seed = 42; }
-  region meadow { landform = basin; at = (0, 0); radius = 30; elevation = 24; climate = temperate; }
+  terrain { size = 64u; chunk_size = 64u; chunk_quads = 16; sea_level = 0; seed = 42; hydrology { rivers = 0; lakes = false; } }
+  region meadow { landform = continent; at = (0, 0); radius = 64; elevation = 24; blend = 0; ruggedness = 0; climate = temperate; }
   poi lamp { asset = wall_lantern; at = (0.5, 0.5); }
 }`;
 const makePackage = (name: string, root: string, ids: readonly string[]) => ({

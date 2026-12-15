@@ -373,7 +373,8 @@ const verifyEvalCacheIsolation = (): void => {
   const cachedArchive = archive(gridCache);
   prepare(kilnPath)(gridCache);
   assert.equal(cachedArchive.prefabUses, uncachedArchive.prefabUses);
-  assert.equal(canonicalJsonString(cachedArchive.grid), canonicalJsonString(uncachedArchive.grid));
+  const originalGrid = canonicalJsonString(cachedArchive.grid);
+  assert.equal(originalGrid, canonicalJsonString(uncachedArchive.grid));
   assert.ok(gridCache.has(archivePath));
   assert.ok(gridCache.has(kilnPath));
   const frozenArchive = gridCache.get(archivePath)!;
@@ -384,7 +385,6 @@ const verifyEvalCacheIsolation = (): void => {
   const cachedArchiveDirect = archive(gridCache);
   assert.equal(cachedArchiveDirect, cachedArchive);
   assert.equal(cachedArchiveDirect.grid.voxels, cachedArchive.grid.voxels);
-  const originalGrid = canonicalJsonString(cachedArchive.grid);
   const changedGrid = ownedCopy(cachedArchive.grid.voxels);
   changedGrid.fill(0);
   assert.equal(canonicalJsonString(archive(gridCache).grid), originalGrid);

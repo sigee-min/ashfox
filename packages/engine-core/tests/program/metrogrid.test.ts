@@ -13,7 +13,7 @@ const MODERN_SRC = `ashfox 1
 world metro_grid {
 ${VILLAGE_TREE_IMPORTS}
   import "../structures/timber_house.ashfox" as timber_house;
-  terrain { size = 384u; chunk_size = 96u; sea_level = 0; seed = 88; hydrology { rivers = 1; lakes = false; } }
+  terrain { size = 320u; chunk_size = 80u; sea_level = 0; seed = 88; hydrology { rivers = 1; lakes = false; } }
   region plain { landform = continent; at = (0, 0); radius = 180; elevation = 48; climate = temperate; blend = 28; }
   region backdrop { landform = ridged_spire; at = (-116, -116); radius = 44; elevation = 88; climate = temperate; blend = 18; }
   settlement downtown { at = (-52, 8); radius = 64; tier = metropolis; plan = grid; palette = concrete_glass; fortified = false; buildings { timber_house as metro_hall; } }

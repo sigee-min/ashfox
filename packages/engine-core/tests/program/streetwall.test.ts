@@ -230,7 +230,7 @@ const run = async (): Promise<void> => {
   await waitForMeshoptEncoder();
   testWidePodiumRule();
   testBoundaries();
-  testChunkBudget(testCompiledStreetwall(112));
+  testChunkBudget(testCompiledStreetwall(96));
   console.log('streetwall tests ok');
 };
 

@@ -3,6 +3,7 @@ import { mergeVirtualLibraryFiles } from '../../src/project/stdlib/imports';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import type { WorldStructureRef } from '../../src/compiler/world/contract';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
+import { createDirectoryWorkspaceCache } from '../../src/compiler/directory/cache';
 import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import { parseWorldSource } from '../../src/project/world';
@@ -109,12 +110,14 @@ export const withBasement = (podium: WorldStructureRef, depth: number): WorldStr
   };
 };
 
+const blockCache = createDirectoryWorkspaceCache();
 export const compileBlock = (name: string): ReturnType<typeof compileDirectoryStructure> =>
   compileDirectoryStructure(
     blockFiles,
     'structures/blocks/' + name + '.ashfox',
     evaluateStructureQuality,
     [],
+    blockCache,
   );
 
 export const readBlock = (logical: string) => {

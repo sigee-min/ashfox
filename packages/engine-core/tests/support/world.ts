@@ -8,6 +8,10 @@ import { testStructureCatalog } from './look';
 import { VILLAGE_TREE_SPECIES, loadTestStampCatalog } from './trees';
 import { compileWithStdLook } from './look';
 
+/** Terrain-only probes have no imported structures or prop providers. */
+export const compileTerrain = (unit: WorldSourceUnit) =>
+  compileWithStdLook(unit, { structures: new Map(), models: new Map(), file: unit.id + '.ashfox' });
+
 type Size3 = readonly [number, number, number];
 
 /** Stub size for an imported test structure: 8x8 blocks unless a test names one. */

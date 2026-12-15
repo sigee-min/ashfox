@@ -26,7 +26,12 @@ import { DEFAULT_ASHFOX_SETTINGS, validateSettingsLayer } from '../../src/settin
 import { findWorldPath } from '../support/navpath';
 import { testModelWorkspace } from '../support/propbundle';
 import { testTreePackage } from '../support/trees';
-import { VILLAGE_TREE_IMPORTS, compileTestWorld, testWorldTrees } from '../support/world';
+import {
+  VILLAGE_TREE_IMPORTS,
+  compileTerrain,
+  compileTestWorld,
+  testWorldTrees,
+} from '../support/world';
 import { compileWithStdLook } from '../support/look';
 
 const sha256 = (bytes: Uint8Array): string =>
@@ -279,7 +284,7 @@ assert.equal(
 assert.ok(renderWorldTopMapPng(highProd, 256).byteLength > 500);
 
 // 5. Village nav graph preserves curved lane bends around buildings so edges never cut across unwalkable ground.
-const flatProd = compileTestWorld(
+const flatProd = compileTerrain(
   parseWorldSource(
     `ashfox 1
 world flat_bend_probe {
@@ -288,7 +293,6 @@ world flat_bend_probe {
 }`,
     'flat_bend_probe.ashfox',
   ),
-  {},
 );
 const flatBase = highProd.settlements[0]!;
 const curveSettlement = {
