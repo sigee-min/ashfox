@@ -1,4 +1,4 @@
-import { resolveDressingKits } from '../../src/compiler/world/dressing/kits';
+import { kitReferences, resolveDressingKits } from '../../src/compiler/world/dressing/kits';
 import { loadStdLibsCached } from './stdlibs';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { createRecordScope } from '../../src/project/stdlib/records';
@@ -23,6 +23,7 @@ const { records } = scope;
 export const testGrowth = resolveGrowth(scope);
 export const testFixtures = resolveFixtures(records);
 export const testKits = resolveDressingKits(records, testFixtures, testGrowth);
+export const testDressingIds = kitReferences(testKits).fixtures;
 export const testFixtureIds = Object.keys(testFixtures);
 export const testFixture = (id: string) => testFixtures[id]!;
 
