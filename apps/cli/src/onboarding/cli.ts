@@ -19,8 +19,10 @@ import { findChromeExecutable } from '../../../../scripts/shared/chrome';
 declare const ASHFOX_VERSION: string;
 declare const ASHFOX_STARTER: Readonly<Record<string, string>>;
 const cliVersion = typeof ASHFOX_VERSION === 'string' ? ASHFOX_VERSION : 'dev';
+export const isHelpOrVersion = (command: string): boolean =>
+  ['help', '--help', '-h', '--version'].includes(command);
 export const isOnboardingCommand = (command: string): boolean =>
-  ['help', '--help', '--version', 'doctor', 'init'].includes(command);
+  isHelpOrVersion(command) || command === 'doctor' || command === 'init';
 const help = `Ashfox ${cliVersion} — game assets from code
 
 Start in your project folder:
@@ -33,6 +35,7 @@ ${commandList()}
 --output <file> saves media; existing files are refused.
 --version prints the installed product version. doctor/init/library/docs accept --json.
 ashfox <command> --help (or ashfox help <command>) prints that command's options.
+Use -h after ashfox or a command to display the same help.
 Full options: https://ashfox.io/docs/guides/cli/
 `;
 export const formatCliResult = (
@@ -243,7 +246,7 @@ const helpOrVersion = (command: string, args: readonly string[]): string => {
 export const runOnboarding = (args: readonly string[]): boolean => {
   const command = args[0] ?? 'help';
   if (!isOnboardingCommand(command)) return false;
-  if (['help', '--help', '--version'].includes(command)) {
+  if (isHelpOrVersion(command)) {
     process.stdout.write(helpOrVersion(command, args));
     return true;
   }
