@@ -1,5 +1,5 @@
 import { INDEX_PATH, modelDefaults, structureDefaults } from '../stdlib/defaults';
-import { implicitStdModules } from '../stdlib/resolve';
+import { implicitStdModules, sourceEdges, isStdLibraryLogicalPath } from '../stdlib/resolve';
 import { parseSoundUnit } from '@ashfox/audio-core';
 import { type RawDeclaredOutput } from './declarations';
 import { parseAssetSource } from '../program/asset/parse';
@@ -18,6 +18,8 @@ export interface NativeSourceMetadata {
   readonly id: string;
   readonly imports: readonly string[];
   readonly outputs: readonly RawDeclaredOutput[];
+  readonly needsStructureDesigns?: boolean;
+  readonly surfaceImports?: readonly string[];
   readonly structureImports?: readonly string[];
   readonly cameraImports?: readonly string[];
   readonly variantIds?: readonly string[];
@@ -161,8 +163,18 @@ export const inspectNativeSource = (source: string, file: string): NativeSourceM
       cameraImports: modelDefaults(source),
       structureImports: structureDefaults(source),
     });
+  if (meta.kind === 'module' && isStdLibraryLogicalPath(file)) {
+    const { surfaceImports } = sourceEdges(source);
+    if (surfaceImports) return Object.freeze({ ...meta, surfaceImports });
+  }
   if (meta.kind === 'world') return meta;
   const implicit = implicitStdModules(meta.kind);
   if (!implicit.length) return meta;
-  return Object.freeze({ ...meta, imports: Object.freeze([...meta.imports, ...implicit]) });
+  return Object.freeze({
+    ...meta,
+    ...(meta.kind === 'structure' && sourceEdges(source).needsStructureDesigns
+      ? { needsStructureDesigns: true }
+      : {}),
+    imports: Object.freeze([...meta.imports, ...implicit]),
+  });
 };

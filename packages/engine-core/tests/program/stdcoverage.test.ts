@@ -4,7 +4,11 @@ import { cameraSpec, lookSpec, STD_INDEX } from '../support/defaults';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { mergeVirtualLibraryFiles, virtualLibraryLogicalPath } from '../../src';
+import {
+  evaluateAssetQuality,
+  mergeVirtualLibraryFiles,
+  virtualLibraryLogicalPath,
+} from '../../src';
 import { scanStdLibrary } from './stdexport/scan';
 
 const modules = scanStdLibrary();
@@ -27,7 +31,7 @@ for (const spec of modules.keys()) {
     assert.ok(mod, `Unresolved import ${current} from ${spec}`);
     for (const dependency of mod.imports.values()) expected.add(dependency);
   }
-  if (spec.startsWith('std/asset/')) {
+  if ([...expected].some((dep) => /^model /mu.test(modules.get(dep)!.source))) {
     expected.add(STD_INDEX);
     expected.add(cameraSpec);
     expected.add(lookSpec);
@@ -112,3 +116,26 @@ assert.deepEqual(
   closurePaths(hall),
   [...probePaths, ...structureModules.map(virtualLibraryLogicalPath)].sort(),
 );
+
+const furniture = [...library].flatMap(([spec, source]) => {
+  if (!spec.startsWith('std/asset/furniture/') || !/^model /mu.test(source)) return [];
+  const name = spec.split('/').at(-1)!;
+  return [{ name, path: 'assets/models/' + name + '.ashfox', source }];
+});
+// Each model is a standalone entry. Also exercise the public collection imports in customimports.
+const failed = furniture.flatMap(({ name, path, source }) => {
+  const suite = buildStandaloneWorkspace({ entries: [{ name, path }], filePaths: [path] });
+  const batch = compileDirectoryWorkspace(suite.configJson, [{ path, source }], library);
+  assert.ok(batch.ok, batch.ok ? '' : JSON.stringify(batch.diagnostics));
+  assert.equal(batch.products.length, 1);
+  const product = batch.products[0];
+  assert.ok(product?.kind === 'model');
+  const profile = product.assetProfile;
+  assert.ok(profile?.sockets.length, name);
+  assert.ok(profile.tags.length, name);
+  return evaluateAssetQuality(product)
+    .hardGates.filter((g) => !g.passed)
+    .map((g) => name + ' ' + g.message);
+});
+assert.deepEqual(failed, []);
+console.log('Audited ' + furniture.length + ' standard furniture models');

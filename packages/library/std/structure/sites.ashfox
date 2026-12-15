@@ -1,0 +1,236 @@
+ashfox 1
+module sites {
+  export design DwellingSite : structure_audit {
+    query = { all = [dwelling]; };
+    residential = true;
+    site = {
+      districts = [artisan_residential, rural_homestead, market_ward, shoreline];
+      infill = true;
+      side_yard_m = 1;
+      back_yard_m = 4;
+      setback_m = 1;
+      yard = cottage;
+    };
+  }
+  export design RowHouseSite : structure_audit {
+    query = { all = [row_house]; };
+    residential = true;
+    site = {
+      districts = [market_ward, artisan_residential, civic_plaza, shoreline];
+      infill = true;
+      party_wall = true;
+      side_yard_m = 0;
+      back_yard_m = 3;
+      setback_m = 0;
+      yard = cottage;
+    };
+    urban = {
+      districts = [artisan_residential, market_ward, citadel_acropolis, civic_plaza];
+      infill = true;
+      party_wall = true;
+      side_yard_m = 0;
+      back_yard_m = 2;
+      setback_m = 0;
+      yard = none;
+    };
+  }
+  export design FarmhouseSite : structure_audit {
+    query = { all = [farmhouse]; };
+    site = {
+      districts = [rural_homestead, outskirts_farmland, artisan_residential];
+      infill = true;
+      side_yard_m = 2;
+      back_yard_m = 6;
+      setback_m = 2;
+      yard = farm;
+    };
+  }
+  export design ShopSite : structure_audit {
+    query = { all = [shop]; };
+    site = {
+      districts = [market_ward, civic_plaza, shoreline, artisan_residential];
+      infill = true;
+      party_wall = true;
+      side_yard_m = 0;
+      back_yard_m = 3;
+      setback_m = 0;
+      yard = shopfront;
+    };
+    urban = {
+      districts = [market_ward, civic_plaza, artisan_residential];
+      infill = true;
+      party_wall = true;
+      side_yard_m = 0;
+      back_yard_m = 2;
+      setback_m = 0;
+      yard = shopfront;
+    };
+  }
+  export design InnSite : structure_audit {
+    query = { all = [inn]; };
+    gather = true;
+    site = {
+      side_yard_m = 2;
+      back_yard_m = 2;
+      setback_m = 1;
+      districts = [civic_plaza, market_ward];
+      plaza_rank = 0;
+      yard = inn;
+    };
+    urban = {
+      districts = [market_ward, civic_plaza, artisan_residential];
+      plaza_rank = 2;
+      party_wall = true;
+      side_yard_m = 0;
+      back_yard_m = 2;
+      setback_m = 0;
+      yard = shopfront;
+    };
+  }
+  export design ChapelSite : structure_audit {
+    query = { all = [chapel]; };
+    site = {
+      side_yard_m = 2;
+      back_yard_m = 2;
+      setback_m = 1;
+      districts = [civic_plaza, citadel_acropolis];
+      plaza_rank = 1;
+      yard = civic;
+    };
+  }
+  export design HallSite : structure_audit {
+    query = { all = [hall]; };
+    site = {
+      side_yard_m = 2;
+      back_yard_m = 2;
+      setback_m = 1;
+      districts = [civic_plaza, citadel_acropolis, market_ward];
+      plaza_rank = 2;
+      yard = civic;
+    };
+    urban = {
+      districts = [citadel_acropolis, civic_plaza, market_ward];
+      plaza_rank = 0;
+      side_yard_m = 1;
+      back_yard_m = 1;
+      setback_m = 0;
+      yard = civic;
+    };
+  }
+  export design KeepSite : structure_audit {
+    query = { all = [keep]; };
+    guard_post = true;
+    site = {
+      side_yard_m = 2;
+      back_yard_m = 2;
+      setback_m = 1;
+      districts = [citadel_acropolis, civic_plaza];
+      plaza_rank = 3;
+      yard = civic;
+    };
+    urban = {
+      districts = [citadel_acropolis, civic_plaza, market_ward];
+      plaza_rank = 1;
+      side_yard_m = 1;
+      back_yard_m = 1;
+      setback_m = 0;
+      yard = civic;
+    };
+  }
+  export design ForgeSite : structure_audit {
+    query = { all = [forge]; };
+    site = {
+      side_yard_m = 2;
+      back_yard_m = 2;
+      setback_m = 1;
+      districts = [market_ward, artisan_residential, civic_plaza];
+      yard = forge;
+    };
+  }
+  export design BarnSite : structure_audit {
+    query = { all = [barn]; };
+    nonresident = true;
+    site = {
+      side_yard_m = 2;
+      back_yard_m = 2;
+      setback_m = 1;
+      districts = [rural_homestead, outskirts_farmland, artisan_residential];
+      yard = farm;
+    };
+  }
+  export design MillSite : structure_audit {
+    query = { all = [mill]; };
+    nonresident = true;
+    site = {
+      side_yard_m = 2;
+      back_yard_m = 2;
+      setback_m = 1;
+      districts = [rural_homestead, outskirts_farmland, shoreline];
+      yard = farm;
+    };
+  }
+  export design WatchtowerSite : structure_audit {
+    query = { all = [watchtower]; };
+    guard_post = true;
+    site = {
+      side_yard_m = 1;
+      back_yard_m = 1;
+      setback_m = 1;
+      yard = none;
+      districts = [outskirts_farmland, rural_homestead];
+    };
+  }
+  export design GateSite : structure_audit {
+    query = { all = [gate]; };
+    guard_post = true;
+    site = {
+      side_yard_m = 1;
+      back_yard_m = 1;
+      setback_m = 1;
+      yard = none;
+      districts = [outskirts_farmland, rural_homestead];
+    };
+  }
+  export design CampSite : structure_audit {
+    query = { all = [camp]; };
+    site = {
+      side_yard_m = 1;
+      back_yard_m = 1;
+      setback_m = 1;
+      yard = none;
+      districts = [outskirts_farmland, rural_homestead];
+    };
+  }
+  export design TreeSite : structure_audit {
+    query = { all = [tree]; };
+    stamp = tree;
+    site = {
+      districts = [outskirts_farmland, rural_homestead, civic_plaza];
+      side_yard_m = 1;
+      back_yard_m = 1;
+      setback_m = 0;
+      yard = none;
+    };
+  }
+  export design PropSite : structure_audit {
+    query = { all = [prop]; };
+    stamp = prop;
+    site = {
+      side_yard_m = 1;
+      back_yard_m = 1;
+      setback_m = 1;
+      yard = none;
+      districts = [];
+    };
+  }
+  export design UnzonedSite : structure_audit {
+    query = { all = []; };
+    site = {
+      districts = [artisan_residential, rural_homestead, market_ward];
+      side_yard_m = 1;
+      back_yard_m = 2;
+      setback_m = 1;
+      yard = cottage;
+    };
+  }
+}

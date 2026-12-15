@@ -1,3 +1,4 @@
+import { isPassable } from './facingEnv';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import { packCellKey } from '../tiles/voxelKey';
 import {
@@ -6,7 +7,7 @@ import {
   type InteriorPropSpec,
 } from './contract';
 import { MAX_STEP_OVER_16, isInsideBounds, type StructuralOccupancy } from './occupancy';
-import type { BodySpan } from './propBody';
+import type { CellSpan as BodySpan } from './zoneRect';
 import { propCellRect, propFootprintCoords, snapRotateFacing } from './propFootprint';
 import {
   isCellBlockedAt,
@@ -130,14 +131,14 @@ const hasPropSupport = (
   cx: number,
   cz: number,
 ): boolean => {
+  if (spec.group_support) {
+    const { y0, y1 } = structure.propBodySpan(spec);
+    return y0 >= structure.bounds.floorY && y1 <= structure.bounds.ceilY;
+  }
   if (spec.mount_on === 'wall') return true; // Backing is checked once for the complete footprint.
   if (spec.mount_on === 'ceiling') {
     const body = structure.propBodySpan(spec);
-    // A custom fixture's authored drop is its attachment contract; the marker box
-    // is not a measurement of the externally mounted asset.
-    const attachmentY =
-      spec.kind === 'custom_prop' && spec.drop_b !== undefined ? spec.at[1] + spec.drop_b : body.y1;
-    if (Math.abs(attachmentY - structure.bounds.ceilY) > 1e-8) return false;
+    if (Math.abs(body.y1 - structure.bounds.ceilY) > 1e-8) return false;
     return (
       structure.solidAt(cx, structure.bounds.ceilY, cz).some((box) => box.from[1] === 0) ||
       structure.ceilingSupports.has(packCellKey(cx, cz))
@@ -162,7 +163,7 @@ export const propGridConflict = (
   const { bounds, gridSolids } = structure;
   const span = structure.propBodySpan(spec);
   const body =
-    isMounted(spec) || spec.kind === 'rug'
+    isMounted(spec) || isPassable(spec) || spec.group_support
       ? {
           y0: span.y0,
           y1: spec.mount_on === 'ceiling' ? Math.min(span.y1, bounds.ceilY) : span.y1,
@@ -172,7 +173,10 @@ export const propGridConflict = (
           y1: Math.max(span.y1, span.y0 + MIN_VANILLA_HEADROOM_BLOCKS),
         };
   const rect = footprint?.rect ?? propCellRect(spec, spec.facing, x, z);
-  if (spec.mount_on === 'wall' && !wallBackedAt(structure, spec, body, rect))
+  if (
+    (spec.against === 'wall' || spec.mount_on === 'wall') &&
+    !wallBackedAt(structure, spec, body, rect)
+  )
     return [x, spec.at[1], z];
   const coords = footprint?.coords ?? propFootprintCoords(spec, x, z, undefined, rect);
   for (const [cx, cz] of coords) {

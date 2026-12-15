@@ -176,10 +176,17 @@ const testCompiledLights = (product: WorldProduct): void => {
   assert.ok(grid?.interiors?.length);
   const room = grid.interiors[0]!;
   const authoredColors = ['#e36f42', '#74adee', '#eee0b9'] as const;
-  const hooks: PlayableInteriorHook[] = ['hearth', 'pendant', 'candle'].map((fixture, n) => ({
+  const hooks: PlayableInteriorHook[] = (
+    [
+      { kind: 'hearth', intensity: 68, radius: 15 },
+      { kind: 'lantern', intensity: 34, radius: 11 },
+      { kind: 'emissive_prop', intensity: 12, radius: 6 },
+    ] as const
+  ).map((emission, n) => ({
     kind: 'toggle_light',
-    id: fixture,
-    light_id: `${room.room_id}:${fixture}`,
+    id: 'fixture' + n,
+    light_id: room.room_id + ':fixture' + n,
+    emission,
     position: [n + 1, 4, 2],
     color: authoredColors[n]!,
     default_on: true,
@@ -195,9 +202,10 @@ const testCompiledLights = (product: WorldProduct): void => {
   assert.ok(key!.intensity > fill!.intensity && fill!.intensity > accent!.intensity);
   assert.deepEqual([key!.color, fill!.color, accent!.color], authoredColors);
   const compiled = collectInteriorLights(grid, []);
-  assert.ok(
-    compiled.some((light) => light.intensity === fill!.intensity),
-    'actual pendant classification',
+  assert.ok(compiled.length > 0);
+  assert.deepEqual(
+    compiled.map((l) => l.id),
+    room.playable_meta.hooks.flatMap((h) => (h.kind === 'toggle_light' ? [h.light_id] : [])),
   );
   for (const fixture of compiled) {
     const id = `${settlement.name}/${placement.alias}/${fixture.id}`;

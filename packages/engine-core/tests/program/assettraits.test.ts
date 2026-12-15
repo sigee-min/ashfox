@@ -105,7 +105,6 @@ assert.ok(Object.isFrozen(first.assetProfile.tags));
 const structure = (traits: string) => `ashfox 1
 structure sample {
  ${traits}
- role = prop;
  size = (6b, 4b, 2b);
  palette { material = "minecraft:stone"; }
  set { at = (0b, 0b, 0b); block = material; }

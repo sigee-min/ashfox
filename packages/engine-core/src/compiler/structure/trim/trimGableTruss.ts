@@ -35,7 +35,7 @@ const resolveGableTrussTiles = (
   readonly postTile: string;
   readonly collarTile: string;
 } => {
-  if (prof.family !== 'medieval') {
+  if (!prof.timberFrame) {
     return {
       beamTile: prof.slots.frame.beltTile,
       postTile: prof.slots.frame.primaryTile,

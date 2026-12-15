@@ -215,6 +215,7 @@ export const encodeOrderedGltfTextures = (
   const gltfTextures: GltfTexture[] = [];
   const texIndexById = new Map<string, number>();
   const mrTexIndexById = new Map<string, number>();
+  const emissionTexIndexById = new Map<string, number>();
   const normalTexIndexById = new Map<string, number>();
   const pushPng = (bytes: Uint8Array, name: string, sampIdx: number): number => {
     const imgIdx =
@@ -226,6 +227,8 @@ export const encodeOrderedGltfTextures = (
     const png = resolveTextureBasePng(tex, pre)!;
     const sampIdx = ensureGltfSampler(samplers, resolveAssetTextureFilter(tex));
     texIndexById.set(tex.id, pushPng(png, tex.name, sampIdx));
+    if (pre?.emissionPng)
+      emissionTexIndexById.set(tex.id, pushPng(pre.emissionPng, tex.name + '_emission', sampIdx));
     const mrBytes = pre?.mrPng ?? resolvePbrMapPngBytes(tex.pbr?.metallicRoughness);
     if (mrBytes) mrTexIndexById.set(tex.id, pushPng(mrBytes, `${tex.name}_mr`, sampIdx));
     const nBytes = pre?.normalPng ?? resolvePbrMapPngBytes(tex.pbr?.normal);
@@ -238,6 +241,7 @@ export const encodeOrderedGltfTextures = (
     texIndexById,
     mrTexIndexById,
     normalTexIndexById,
+    emissionTexIndexById,
   };
 };
 

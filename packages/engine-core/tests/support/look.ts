@@ -1,3 +1,18 @@
+import { buildAssetProfile, FootprintBudget } from '../../src/compiler/assets/assetProfile';
+import { measureModelParts } from '../../src/model/collider';
+import type { CompiledModel } from '../../src/model/compiled';
+import { DEFAULT_TRAITS, type AssetTraits } from '../../src/project/program/syntax/schemas';
+export const fixtureProfile = (
+  file: string,
+  model: CompiledModel,
+  mount: AssetTraits['mount'] = 'ground',
+) =>
+  buildAssetProfile(
+    file,
+    { ...DEFAULT_TRAITS, mount },
+    { kind: 'model', parts: measureModelParts(model.scene), file, budget: new FootprintBudget() },
+    undefined,
+  );
 import { resolveStructureCatalog } from '../../src/compiler/structure/tiles/catalog';
 import { createRecordScope } from '../../src/project/stdlib/records';
 import { STD_INDEX } from './defaults';
@@ -102,7 +117,11 @@ export const testStructureCatalog = resolveStructureCatalog(
 );
 
 export const testSurfaces = testStructureCatalog.surfaces;
-export const testSurfaceCatalog = { id: 'test', surfaces: testSurfaces };
+export const testSurfaceCatalog = {
+  id: 'test',
+  surfaces: testSurfaces,
+  trim: testStructureCatalog.trim,
+};
 /** Compiles a parsed test world with the std environment modules and fixture prop catalog. */
 export const compileWithStdLook = (
   unit: WorldSourceUnit,

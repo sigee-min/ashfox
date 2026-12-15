@@ -1,3 +1,5 @@
+import { loadStdLibsCached } from './stdlibs';
+import { virtualLibrarySpecifierFromPath } from '../../src/project/stdlib/resolve';
 import { testStructureCatalog } from './look';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import { parseWorldSource } from '../../src/project/world';
@@ -24,7 +26,9 @@ const trades = {
 // Compact lots with a raised threshold, glazing and a working chimney exercise street dressing.
 const building = (id: string, role: string, height = 5) => `ashfox 1
 structure ${id} {
-  role = ${role}; size = (9b, 16b, 10b);
+  import "std/asset/furniture/fireplace" as fire;
+  import "std/asset/furniture/pendant" as pendant;
+  traits { tags = [${role}]; } size = (9b, 16b, 10b);
   palette {
     stone = "minecraft:stone_bricks";
     timber = "minecraft:spruce_planks";
@@ -39,8 +43,8 @@ structure ${id} {
       from = (1b, 1b); size = (7b, 8b); kind = ${role === 'forge' ? 'forge' : 'common'};
       plinth = stone; wall = stone; floor = timber; ceiling = timber; frame = stone;
       interior {
-        fireplace oven { on = west; }
-        pendant lamp { on = center; drop = 0.8; }
+        place oven { asset = fire; against = wall; facing = east; }
+        place lamp { asset = pendant; }
       }
     }
     facade parlor.south {
@@ -59,7 +63,10 @@ structure ${id} {
 }`;
 
 // Leave a full masonry storey above the door for tall shop signs below the eaves.
-export const storefront = building('store', 'shop', 7);
+const standard = (path: string) =>
+  loadStdLibsCached().get(virtualLibrarySpecifierFromPath(path) ?? '');
+const store = building('store', 'shop', 7);
+export const storefront = (path: string) => standard(path) ?? store;
 
 const buildings = Object.entries(trades);
 export const districtFiles = new Map(
@@ -90,8 +97,11 @@ export const district = (plan = 'plaza_ring') => {
       districtFiles.has('structures/' + i.alias + '.ashfox'),
     ),
   };
-  const { structures } = resolveWorldStructures(testStructureCatalog, houses, file, (path) =>
-    districtFiles.get(path),
+  const { structures } = resolveWorldStructures(
+    testStructureCatalog,
+    houses,
+    file,
+    (path) => districtFiles.get(path) ?? standard(path),
   );
   return compileWithStdLook(unit, {
     structures: new Map([...testWorldKits(), ...structures]),

@@ -19,20 +19,37 @@ const placements = {
   structures: design('Local design with building attachments.'),
   areas: design('Local design with regional attachments.'),
 };
+const selector = required({ kind: 'record', schema: 'asset_query' }, 'Building tag query.');
 export const environmentSchemas = {
+  building_sound: {
+    id: 'building_sound',
+    since: 1,
+    kinds: ['module'],
+    doc: 'Attach a sound to matching buildings.',
+    example:
+      'ashfox 1 module layout { export design Bell : building_sound { query = { all = [tower]; }; preset = bells; } }',
+    fields: {
+      query: selector,
+      preset: required({ kind: 'tag' }, 'Sound preset label.'),
+      exclusive: flag('Suppress light sounds.'),
+    },
+  },
   sound_layout: {
     id: 'sound_layout',
     since: 1,
     kinds: ['module'],
     doc: 'Sound attachment sources and settlement geometry.',
     example:
-      'ashfox 1 module layout { export design Sound : sound_layout { props = Objects; structures = Buildings; areas = Regions; water = Streams; plazas = [stall]; broad = [urban]; exclusive = [workshop]; } }',
+      'ashfox 1 module layout { export design Sound : sound_layout { props = Objects; structures = Buildings; areas = Regions; water = Streams; plazas = [stall]; broad = [urban]; buildings = []; } }',
     fields: {
       ...placements,
       water: design('Local design with water attachments.'),
       plazas: labels('Props marking a plaza.'),
       broad: labels('Settlement regimes covering the full district.'),
-      exclusive: labels('Roles with their own sound instead of light sounds.'),
+      buildings: required(
+        { kind: 'list', of: { kind: 'record', schema: 'building_sound' }, maxItems: 128 },
+        'First matching building sound.',
+      ),
     },
   },
   particle_layout: {
@@ -41,7 +58,7 @@ export const environmentSchemas = {
     kinds: ['module'],
     doc: 'Emitter attachment sources, terrain regions and structures.',
     example:
-      'ashfox 1 module layout { export design Particles : particle_layout { props = Objects; structures = Buildings; areas = Regions; terrain = [[plain,grass]]; dry = [grass]; flowers = [tree]; light = flame; boosted = [mill]; rate = 1.2; } }',
+      'ashfox 1 module layout { export design Particles : particle_layout { props = Objects; structures = Buildings; areas = Regions; terrain = [[plain,grass]]; dry = [grass]; flowers = [tree]; light = flame; boosted = { any = [mill]; }; rate = 1.2; } }',
     fields: {
       ...placements,
       terrain: required(
@@ -51,7 +68,7 @@ export const environmentSchemas = {
       dry: labels('Area tags restricted to dry ground.'),
       flowers: labels('Assets that emit petals.'),
       light: required({ kind: 'tag' }, 'Light type that produces smoke.'),
-      boosted: labels('Building roles with increased smoke.'),
+      boosted: selector,
       rate: numberField('Multiplier for increased smoke.', Number.MIN_VALUE),
     },
   },

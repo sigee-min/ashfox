@@ -38,6 +38,10 @@ const makeBox = (
   id,
   from_16: [Math.min(from[0], to[0]), Math.min(from[1], to[1]), Math.min(from[2], to[2])],
   to_16: [Math.max(from[0], to[0]), Math.max(from[1], to[1]), Math.max(from[2], to[2])],
+  collides: false,
+  contactShade: false,
+  lightSource: false,
+  fixture: 'fabric',
   tile_id: tile,
   layer: 'opaque',
   ...(color ? { color_tint: color } : {}),
@@ -410,17 +414,15 @@ const buildCatenaryStrand = (
   tile: string,
   tag: string,
   color?: string,
+  links = false,
 ): readonly SubVoxelBoxIR[] => {
-  const dx = to16[0] - from16[0];
-  const dy = to16[1] - from16[1];
-  const dz = to16[2] - from16[2];
-  const span = Math.hypot(dx, dy, dz);
+  const span = Math.hypot(...to16.map((v, i) => v - from16[i]!));
   const steps = Math.max(4, Math.min(24, Math.ceil(span / 2.5)));
   const out: SubVoxelBoxIR[] = [];
   for (let i = 0; i < steps; i += 1) {
     const p0 = sampleCatenaryPoint(from16, to16, sag16, i / steps);
     const p1 = sampleCatenaryPoint(from16, to16, sag16, (i + 1) / steps);
-    const r = tag === 'drapery:chains' && i % 2 === 1 ? radius * 1.25 : radius;
+    const r = links && i % 2 === 1 ? radius * 1.25 : radius;
     out.push(makePaddedBox(`${id}_${i}`, p0, p1, r, tile, tag, color));
   }
   return out;
@@ -470,25 +472,18 @@ const buildCablesOrPipes = (spec: InteriorDraperySpec): readonly SubVoxelBoxIR[]
   return spec.kind === 'cables' ? buildCables(spec, normal) : buildPipes(spec, normal[0] === 0);
 };
 
-/** Generates 1/16 sub-voxel catenary drapery, vines, chains, cables, or pipes. */
+const openingFabric = (box: SubVoxelBoxIR): SubVoxelBoxIR => ({ ...box, fixture: 'curtain' });
 export const compileDrapery = (spec: InteriorDraperySpec): readonly SubVoxelBoxIR[] => {
-  if (spec.kind === 'curtains') return buildCurtains(spec);
-  if (spec.kind === 'noren') return buildNoren(spec);
+  if (spec.kind === 'curtains') return buildCurtains(spec).map(openingFabric);
+  if (spec.kind === 'noren') return buildNoren(spec).map(openingFabric);
   if (spec.kind === 'trailing_vine') return buildTrailingVine(spec);
   if (spec.kind === 'tapestry' || spec.kind === 'banner') {
     return buildWallHanging(spec, spec.kind === 'banner');
   }
   if (spec.kind === 'chains') {
-    return buildCatenaryStrand(
-      spec.id,
-      spec.from_16,
-      spec.to_16,
-      spec.sag_16,
-      0.85,
-      spec.tile_id ?? 'iron_flue',
-      'drapery:chains',
-      spec.color,
-    );
+    const { id, from_16: a, to_16: b, sag_16: sag, color } = spec;
+    const tile = spec.tile_id ?? 'iron_flue';
+    return buildCatenaryStrand(id, a, b, sag, 0.85, tile, 'drapery:chains', color, true);
   }
   return buildCablesOrPipes(spec);
 };

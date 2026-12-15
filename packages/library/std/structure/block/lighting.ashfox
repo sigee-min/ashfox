@@ -3,7 +3,7 @@ module lighting {
   export design block_stone_pressure_plate : block {
     palette_key = stone_pressure_plate;
     form = sheet; surface = smooth_stone; minecraft = "stone_pressure_plate";
-    tags = [stone, interior];
+    tags = [masonry, stone, interior];
     passable = true;
   }
   export design block_heavy_weighted_pressure_plate : block {

@@ -1,6 +1,7 @@
-import { testStructureCatalog } from '../support/look';
+import { socketModel } from '../support/facing';
+import { compileEntries } from '../support/camera';
+import { loadStdLibsCached } from '../support/showcasecache';
 import assert from 'node:assert/strict';
-import path from 'node:path';
 import type {
   InteriorPropSpec,
   InteriorRoomInput,
@@ -15,60 +16,51 @@ import {
 import { createFacingScorer } from '../../src/compiler/structure/interior/facingSolver';
 import { placedProps } from '../support/facing';
 import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/solverPath';
-import {
-  compileStructureUnits,
-  parseStructureSource,
-  type StructureSourceUnit,
-} from '../../src/index';
-import { solveRoom, structureOf } from '../support/interior';
-
-const rel = (owner: string, spec: string): string =>
-  path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
-
-const makeRoom = (
-  props: InteriorRoomInput['props'],
-  volumes: InteriorRoomInput['volumes'] = [],
-): InteriorRoomInput => ({
-  room_id: 'r1',
-  kind: 'living',
-  style_dna: { arch: 'rustic', furn: 'rustic', mood: 'warm_hearth', organic: 0 },
-  architecture: {
-    floor_pattern: 'plank',
-    baseboard: 'trim',
-    wainscot: 'paneled',
-    ceiling: 'beamed',
-  },
-  bounds_from: [0, 0, 0],
-  bounds_to: [10, 5, 10],
-  openings: [{ id: 'door_s', kind: 'door', wall: 'south', from: [5, 1, 10], to: [5, 2, 10] }],
-  volumes,
-  props,
-  stories: [],
-  draperies: [],
-  seed: 42,
-});
+import { boxProfile, solveRoom, structureOf } from '../support/interior';
+import { focalSeat, focalTable, focalBlocker, focalPartition } from '../support/focalFixtures';
+import { makeRoom, suiteHall } from '../support/facingRoom';
 
 const testFacingSolverAndExplicitPreservation = (): void => {
   const room = makeRoom([
     {
       id: 'tbl',
-      kind: 'table',
+      ...socketModel('std.station', 2, 1),
       at: [5, 1, 5],
       size: [2, 1],
       facing: 'north',
       facing_explicit: true,
     },
-    { id: 'auto_chair', kind: 'chair', at: [4, 1, 5], facing: 'north', facing_explicit: false },
-    { id: 'wall_chair', kind: 'chair', at: [1, 1, 5], facing: 'west', facing_explicit: false },
+    {
+      id: 'auto_chair',
+      ...socketModel('std.sit', 1, 1),
+      at: [4, 1, 5],
+      facing: 'north',
+      facing_explicit: false,
+    },
+    {
+      id: 'wall_chair',
+      ...socketModel('std.sit', 1, 1),
+      at: [1, 1, 5],
+      facing: 'west',
+      facing_explicit: false,
+    },
     {
       id: 'wall_shelf',
-      kind: 'shelving',
+      asset_alias: 'shelf',
+      material: 'wood',
+      profile: { ...boxProfile(2, 28 / 16), access: ['north'] },
       at: [1, 1, 2],
       size: [2, 1],
       facing: 'west',
       facing_explicit: false,
     },
-    { id: 'explicit_bad', kind: 'chair', at: [9, 1, 5], facing: 'east', facing_explicit: true },
+    {
+      id: 'explicit_bad',
+      ...socketModel('std.sit', 1, 1),
+      at: [9, 1, 5],
+      facing: 'east',
+      facing_explicit: true,
+    },
   ]);
   const solved = placedProps(room, room.props!, structureOf(room));
   const byId = new Map(solved.map((p) => [p.id, p]));
@@ -94,7 +86,15 @@ const testFacingSolverAndExplicitPreservation = (): void => {
   );
 
   const partRoom = makeRoom(
-    [{ id: 'p_chair', kind: 'chair', at: [4, 1, 5], facing: 'north', facing_explicit: false }],
+    [
+      {
+        id: 'p_chair',
+        ...socketModel('std.sit', 1, 1),
+        at: [4, 1, 5],
+        facing: 'north',
+        facing_explicit: false,
+      },
+    ],
     [
       {
         kind: 'partition',
@@ -112,40 +112,6 @@ const testFacingSolverAndExplicitPreservation = (): void => {
   const partSolved = placedProps(partRoom, partRoom.props!, structureOf(partRoom));
   assert.notEqual(partSolved[0]?.facing, 'north', 'Auto chair must avoid facing solid partition');
 };
-
-const focalSeat: InteriorPropSpec = {
-  id: 'seat',
-  kind: 'bench',
-  group_id: 'pair',
-  at: [4, 1, 4],
-  facing: 'north',
-};
-const focalTable: InteriorPropSpec = {
-  id: 'table',
-  kind: 'table',
-  group_id: 'pair',
-  at: [4, 1, 2],
-  facing: 'north',
-};
-const focalBlocker: InteriorPropSpec = {
-  id: 'cabinet',
-  kind: 'cabinet',
-  at: [4, 1, 3],
-  facing: 'north',
-};
-const focalPartition: InteriorRoomInput['volumes'] = [
-  {
-    kind: 'partition',
-    id: 'screen',
-    style: 'screen',
-    axis: 'x',
-    at_pos: 3,
-    span_from: 4,
-    span_to: 4,
-    doorway_at: 4,
-    doorway_width: 0,
-  },
-];
 
 const assertFocalVisibility = (
   seat: InteriorPropSpec,
@@ -235,66 +201,14 @@ const testNearestFocalRay = (): void => {
 };
 
 const testCompositeGroupingsAndCenterpieceRelative = (): void => {
-  const src = `ashfox 1
-structure suite_hall {
-  density = 2;
-  seed = 101;
-  size = (18b, 10b, 18b);
-  palette {
-    stone = "minecraft:stone_bricks";
-    oak = "minecraft:oak_planks";
-    plaster = "minecraft:white_terracotta";
-    log = "minecraft:dark_oak_log[axis=y]";
-    beam = "minecraft:dark_oak_log[axis=x]";
-    stair = "minecraft:dark_oak_stairs";
-    ridge = "minecraft:dark_oak_slab[type=bottom]";
-    glass = "minecraft:glass_pane";
-    sill = "minecraft:spruce_slab[type=top]";
-    shutter = "minecraft:spruce_trapdoor[facing=south,half=bottom,open=true]";
-    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
-  }
-  floor ground {
-    y = 0b;
-    height = 6b;
-    room great_room {
-      from = (1b, 1b); size = (15b, 14b); kind = tavern; plinth = stone; floor = oak; wall = plaster; frame = log; ceiling = oak;
-      interior {
-        dna { arch = rustic; mood = warm_hearth; }
-        architecture { floor_pattern = herringbone; baseboard = trim; wainscot = paneled; ceiling = beamed; }
-        alcove hearth_niche { kind = display; wall = north; width = 2; height = 2; }
-        hearth_lounge lounge_nw { on = nw; }
-        platform bar_dais {
-          on = east; size = (4, 5); height = 0.25b; step_facing = west;
-          tavern_bar main_bar { length = 3; seats = 2; }
-        }
-        study_nook desk_sw { on = sw; }
-        bedroom_suite guest_bed { on = ne; }
-        chandelier room_lamp { on = center; drop = 0.75; }
-        sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.45; shaft_length = 4.5; }
-      }
-    }
-    facade great_room.south {
-      door { at = center; width = 1b; height = 2b; block = door; frame = log; lintel = beam; }
-      window { symmetric = 2b; width = 2b; height = 2b; y_offset = 1b; glass = glass; sill = sill; shutter = shutter; lintel = beam; }
-    }
-    facade great_room.north {
-      window { symmetric = 2b; width = 2b; height = 2b; y_offset = 1b; glass = glass; sill = sill; shutter = shutter; lintel = beam; }
-    }
-    facade great_room_sides {
-      on = [great_room.east, great_room.west];
-      window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; sill = sill; shutter = shutter; lintel = beam; }
-    }
-  }
-  roof { on = great_room; style = gable; axis = x; overhang = 1b; pitch = standard; stair = stair; ridge = ridge; gable = plaster; under_eave = true; }
-}`;
-  const compile = () =>
-    compileStructureUnits(
-      testStructureCatalog,
-      's.ashfox',
-      new Map<string, StructureSourceUnit>([['s.ashfox', parseStructureSource(src, 's.ashfox')]]),
-      {},
-      rel,
+  const compile = () => {
+    const result = compileEntries(
+      [{ name: 'suite_hall', folder: 'structures', source: suiteHall }],
+      loadStdLibsCached(),
     );
+    assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
+    return result.products.find((p) => p.kind === 'structure')!.structure;
+  };
   const prodA = compile();
   const prodB = compile();
   assert.deepEqual(
@@ -314,43 +228,55 @@ structure suite_hall {
   );
   assert.ok(prodA.interiorAudits![0]!.score >= 85);
 
+  const room = prodA.grid.interiors![0]!;
+  assert.deepEqual(room.custom_mounts, prodB.grid.interiors![0]!.custom_mounts);
+  const bar = room.input.props!.filter((p) => p.id.startsWith('main_bar'));
+  assert.equal(bar.length, 3);
+  assert.ok(bar.every((p) => p.zone_id === 'bar_dais' && p.at[1] === 1.25));
+  for (const p of bar) {
+    const mount = room.custom_mounts.find((m) => m.id === p.id);
+    assert.equal(mount?.colliders?.[0]?.from[1], 1.25);
+  }
   const hooks = prodA.playableMeta.interiors![0]!.hooks;
-  assert.ok(hooks.some((h) => h.kind === 'sit' && h.prop_id === 'lounge_nw:sofa'));
-  assert.ok(hooks.some((h) => h.kind === 'sit' && h.prop_id === 'main_bar:stool_0'));
-  assert.ok(hooks.some((h) => h.kind === 'sit' && h.prop_id === 'desk_sw:chair'));
-  assert.ok(hooks.some((h) => h.kind === 'station' && h.station_kind === 'bed'));
-  assert.ok(hooks.some((h) => h.kind === 'hinge' && h.target_id === 'guest_bed:wardrobe'));
+  assert.ok(hooks.some((h) => h.kind === 'sit' && h.prop_id === 'sofa'));
+  assert.ok(hooks.some((h) => h.kind === 'sit' && h.prop_id === 'main_bar:0:0'));
+  assert.ok(hooks.some((h) => h.kind === 'sit' && h.prop_id === 'desk_sw:0:0'));
+  assert.ok(hooks.some((h) => h.kind === 'station' && h.station_kind === 'sleep'));
   assert.ok(
-    hooks.some((h) => h.kind === 'toggle_light' && h.light_id.includes('lounge_nw:fireplace')),
+    hooks.some(
+      (h) => h.kind === 'hinge' && h.target_id === 'great_room:wardrobe:left' && h.travel === 90,
+    ),
   );
-  assert.ok(
-    hooks.some((h) => h.kind === 'toggle_light' && h.light_id.includes('guest_bed:nightstand')),
-  );
+  assert.ok(hooks.some((h) => h.kind === 'toggle_light' && h.light_id.includes('lounge_nw:glow')));
+  assert.ok(hooks.some((h) => h.kind === 'toggle_light' && h.light_id.includes('bedside:0:glow')));
 
-  // Verify centerpiece relative seat placement (chair { on = east; } sits next to table, not far east wall).
+  // The seat follows its desk, even away from the wall.
   const cpSrc = `ashfox 1
 structure cp_test {
+ import "std/asset/furniture/writing_desk" as desk;
+ import "std/asset/furniture/oak_chair" as seat;
+ import "std/asset/furniture/desk_lamp" as lamp;
+ import "std/structure/arrangement/groups" as groups;
   size = (12b, 8b, 12b);
   palette { oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; }
   floor f { y = 0b; height = 6b;
-    room r { from = (1b, 1b); size = (10b, 10b); kind = living; floor = oak; wall = oak; ceiling = oak;
+    room r { from = (1b, 0b); size = (10b, 11b); kind = living; floor = oak; wall = oak; ceiling = oak;
       interior {
         dna { arch = rustic; organic = 0; }
-        centerpiece { on = nw; table t { size = (2, 1); } chair c { on = east; } }
+        place t { asset = desk; group = groups.StudyNook; at = (3, 1, 2); facing = east; }
       }
     }
     facade r.south { door { at = center; width = 1b; height = 2b; block = door; } }
   }
 }`;
-  const cpProd = compileStructureUnits(
-    testStructureCatalog,
-    'cp.ashfox',
-    new Map([['cp.ashfox', parseStructureSource(cpSrc, 'cp.ashfox')]]),
-    {},
-    rel,
+  const cp = compileEntries(
+    [{ name: 'cp_test', folder: 'structures', source: cpSrc }],
+    loadStdLibsCached(),
   );
+  assert.ok(cp.ok, cp.ok ? '' : JSON.stringify(cp.diagnostics));
+  const cpProd = cp.products.find((p) => p.kind === 'structure')!.structure;
   const sit = cpProd.playableMeta.interiors![0]!.hooks.find(
-    (h) => h.kind === 'sit' && h.prop_id === 'c',
+    (h) => h.kind === 'sit' && h.prop_id === 't:0:0',
   );
   assert.ok(sit && sit.kind === 'sit');
   assert.deepEqual(
@@ -366,8 +292,22 @@ structure cp_test {
   // Verify the layout solver keeps rug walkable and allows furniture above it.
   const rugSolved = solveRoom(
     makeRoom([
-      { id: 'r', kind: 'rug', at: [3, 1, 3], size: [3, 3], facing: 'south' },
-      { id: 'lt', kind: 'low_table', at: [4, 1, 4], size: [2, 1], facing: 'south' },
+      {
+        id: 'r',
+        asset_alias: 'cover',
+        profile: { ...boxProfile(3, 1 / 16, 3), collision: 'flat' },
+        at: [3, 1, 3],
+        size: [3, 3],
+        facing: 'south',
+      },
+      {
+        id: 'lt',
+        asset_alias: 'meal',
+        profile: boxProfile(2, 0.5),
+        at: [4, 1, 4],
+        size: [2, 1],
+        facing: 'south',
+      },
     ]),
   );
   assert.equal(rugSolved.placed_props.find((p) => p.id === 'lt')?.nudged, false);
@@ -377,7 +317,7 @@ structure cp_test {
   const rotRoom = makeRoom([
     {
       id: 'rot_chair',
-      kind: 'chair',
+      ...socketModel('std.sit', 1, 1),
       at: [1, 1, 1],
       facing: 'south',
       rotation_deg: 90,
@@ -407,8 +347,23 @@ const testIndexedCellParity = (): void => {
     },
   };
   const props: readonly InteriorPropSpec[] = [
-    { ...focalTable, id: 'rug', kind: 'rug' },
-    { ...focalTable, id: 'shelf', kind: 'wall_shelf' },
+    {
+      id: 'rug',
+      at: focalTable.at,
+      facing: focalTable.facing,
+      asset_alias: 'cover',
+      profile: { ...boxProfile(), collision: 'flat' },
+      size: [1, 1],
+    },
+    {
+      id: 'shelf',
+      at: focalTable.at,
+      facing: focalTable.facing,
+      size: [1, 1],
+      mount_on: 'wall',
+      asset_alias: 'ledge',
+      profile: { ...boxProfile(), mount: 'wall', collision: 'none' },
+    },
     { ...focalTable, id: 'ceiling', mount_on: 'ceiling' },
     stack,
     turned,
@@ -423,7 +378,12 @@ const testIndexedCellParity = (): void => {
       for (let z = 0; z <= 5; z += 1) {
         for (const selfId of ['', 'angled', 'stack']) {
           const expected = props.find((p) => {
-            if (p.id === selfId || p.kind === 'rug' || p.kind === 'wall_shelf') return false;
+            if (
+              p.id === selfId ||
+              p.profile?.collision === 'flat' ||
+              p.profile?.collision === 'none'
+            )
+              return false;
             if (p.mount_on === 'ceiling' || Math.abs(p.at[1] - y) > 0.85) return false;
             const r = rects.get(p)!;
             return x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1;
@@ -458,7 +418,7 @@ const measureFacingMisses = (side: number): number => {
       visits += 1;
       return 'seat_' + i;
     },
-    kind: 'chair',
+    ...socketModel('std.sit', 1, 1),
     group_id: 'missing_focal',
     at: [2 + (i % side) * 4, 1, 2 + Math.floor(i / side) * 4],
     facing: 'north',

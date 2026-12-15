@@ -1,0 +1,34 @@
+ashfox 1
+model wardrobe {
+  import "std/asset/furniture/frame" as frame;
+  import "std/asset/furniture/finishes" as finishes;
+
+  traits { tags = [wardrobe, storage]; access = [north]; activities = [store]; contact = wood; join = run; }
+  anchor use_point : std.station { at = (0u, 16u, 0u); facing = north; station_kind = "store"; }
+  anchor left_hinge : std.door_hinge { at = (-10u, 16u, -7u); facing = north; side = left; target_id = "left"; }
+  anchor right_hinge : std.door_hinge { at = (10u, 16u, -7u); facing = north; side = right; target_id = "right"; }
+  export skeleton WardrobeFrame implements frame.FurnitureRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+  }
+  component Wardrobe {
+    requires rig rigging : frame.FurnitureRig;
+    requires surface skin : finishes.CabinetFinish;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube plinth { origin = (-12u, 0u, -7u); size = (24u, 2u, 14u); surface = skin.spruce1; }
+        cube cap { origin = (-12u, 30u, -7u); size = (24u, 2u, 14u); surface = skin.birch1; }
+        cube back { origin = (-10u, 2u, 6u); size = (20u, 28u, 1u); surface = skin.spruce2; }
+        cube west { origin = (-12u, 2u, -7u); size = (2u, 28u, 14u); surface = skin.oak1; }
+        cube east { origin = (10u, 2u, -7u); size = (2u, 28u, 14u); surface = skin.oak1; }
+        cube left { origin = (-10u, 2u, -7u); size = (10u, 28u, 1u); surface = skin.oak2; }
+        cube leftPull { origin = (-2u, 16u, -8u); size = (1u, 3u, 1u); surface = skin.brass1; }
+        cube right { origin = (0u, 2u, -7u); size = (10u, 28u, 1u); surface = skin.oak2; }
+        cube rightPull { origin = (1u, 16u, -8u); size = (1u, 3u, 1u); surface = skin.brass1; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = WardrobeFrame;
+  use Wardrobe as body { rigging = frame.FurnitureRig; skin = finishes.CabinetFinish; }
+}

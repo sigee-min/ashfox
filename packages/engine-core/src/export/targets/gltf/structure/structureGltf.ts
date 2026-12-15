@@ -140,15 +140,18 @@ const assembleStructureGltfDocument = (
 
 const createGltfBuildCtx = (
   textures: Readonly<Record<string, TextureAsset>>,
-  texIndexById: ReadonlyMap<string, number>,
-  mrTexIndexById: ReadonlyMap<string, number>,
-  normalTexIndexById: ReadonlyMap<string, number>,
+  enc: ReturnType<typeof encodeGltfTextures>,
   writer: GltfBinaryWriter,
   sampleLight: StructureBatchLight,
   sampleFaces: ReturnType<typeof structureFaceSampler>,
 ): GltfBuildCtx => ({
   textures,
-  matReg: createMaterialRegistry(texIndexById, mrTexIndexById, normalTexIndexById),
+  matReg: createMaterialRegistry(
+    enc.texIndexById,
+    enc.mrTexIndexById,
+    enc.normalTexIndexById,
+    enc.emissionTexIndexById,
+  ),
   writer,
   sampleLight,
   sampleFaces,
@@ -215,53 +218,28 @@ const collectOrderedStructureTextures = (
     .sort((a, b) => compareText(a.id, b.id));
 };
 
-const emitVoxelStaticMeshNode = (
-  productId: string,
+const emitStaticMesh = (
+  id: string,
   batches: readonly StructureBakedBatch[],
   ctx: GltfBuildCtx,
   meshes: GltfMesh[],
   nodes: GltfNode[],
   children: number[],
+  shell = false,
 ): void => {
-  const voxel = compileBakedVoxelMesh(productId, batches, ctx);
+  const voxel = compileBakedVoxelMesh(id, batches, ctx);
   if (!voxel) return;
-  const meshIdx =
-    meshes.push({
-      ...voxel.mesh,
-      extras: { ashfoxRole: 'structure_shell', ashfoxCastShadow: true },
-    }) - 1;
+  const extras = shell
+    ? { ashfoxRole: 'structure_shell' as const, ashfoxCastShadow: true }
+    : { ashfoxCastShadow: false };
+  const mesh = meshes.push({ ...voxel.mesh, extras }) - 1;
   children.push(nodes.length);
   nodes.push({
-    name: `${productId}_mesh`,
-    mesh: meshIdx,
-    translation: [voxel.bounds.center[0], voxel.bounds.center[1], voxel.bounds.center[2]],
-    scale: [voxel.bounds.halfExtent[0], voxel.bounds.halfExtent[1], voxel.bounds.halfExtent[2]],
-    extras: { ashfoxRole: 'structure_shell', ashfoxCastShadow: true },
-  });
-};
-
-const emitInteriorStaticMeshNode = (
-  productId: string,
-  batches: readonly StructureBakedBatch[],
-  ctx: GltfBuildCtx,
-  meshes: GltfMesh[],
-  nodes: GltfNode[],
-  interiorChildren: number[],
-): void => {
-  const voxel = compileBakedVoxelMesh(`${productId}_interior`, batches, ctx);
-  if (!voxel) return;
-  const meshIdx =
-    meshes.push({
-      ...voxel.mesh,
-      extras: { ashfoxCastShadow: false },
-    }) - 1;
-  interiorChildren.push(nodes.length);
-  nodes.push({
-    name: `${productId}_interior_mesh`,
-    mesh: meshIdx,
-    translation: [voxel.bounds.center[0], voxel.bounds.center[1], voxel.bounds.center[2]],
-    scale: [voxel.bounds.halfExtent[0], voxel.bounds.halfExtent[1], voxel.bounds.halfExtent[2]],
-    extras: { ashfoxCastShadow: false },
+    name: id + '_mesh',
+    mesh,
+    translation: [...voxel.bounds.center],
+    scale: [...voxel.bounds.halfExtent],
+    extras,
   });
 };
 
@@ -294,29 +272,51 @@ const attachInteriorPropsNode = (
 const collapseStructureShellAndInterior = (
   product: StructureProduct,
   rawTextures: Readonly<Record<string, TextureAsset>>,
-  bakedStaticPrims: readonly BakedStaticPropPrimitive[],
+  { bakedStaticPrims, furniturePrims }: ReturnType<typeof partitionStructureProps>,
 ) => {
   const shellRaw = product.bakedMesh.batches.filter((b) => b.role !== 'interior');
   const interiorRaw = product.bakedMesh.batches.filter((b) => b.role === 'interior');
-  const shell = collapseStructureBatches(shellRaw, rawTextures, [], `${product.id}_atlas`);
+  const combine = furniturePrims.length > 0;
+  const shell = collapseStructureBatches(
+    shellRaw,
+    rawTextures,
+    [],
+    product.id + '_atlas',
+    undefined,
+    combine,
+  );
+  const furniture = collapseStructureBatches(
+    [],
+    rawTextures,
+    furniturePrims,
+    product.id + '_furniture_atlas',
+    undefined,
+    combine,
+  );
   const interior = collapseStructureBatches(
     interiorRaw,
     rawTextures,
     bakedStaticPrims,
     `${product.id}_interior_atlas`,
+    undefined,
+    combine,
   );
   return {
+    furnitureBatches: furniture.batches,
     shellBatches: shell.batches,
     interiorBatches: interior.batches,
-    textures: { ...shell.textures, ...interior.textures },
-    preEncoded: new Map([...shell.preEncoded, ...interior.preEncoded]),
+    textures: { ...shell.textures, ...interior.textures, ...furniture.textures },
+    preEncoded: new Map([...shell.preEncoded, ...interior.preEncoded, ...furniture.preEncoded]),
   };
 };
 
 const emitStructureSceneGraph = (
   productId: string,
-  shellBatches: readonly StructureBakedBatch[],
-  interiorBatches: readonly StructureBakedBatch[],
+  {
+    shellBatches,
+    interiorBatches,
+    furnitureBatches,
+  }: ReturnType<typeof collapseStructureShellAndInterior>,
   propGroups: ReturnType<typeof partitionStructureProps>['propGroups'],
   modelTexRemap: ReadonlyMap<CompiledModel, ReadonlyMap<string, string>>,
   ctx: GltfBuildCtx,
@@ -324,9 +324,10 @@ const emitStructureSceneGraph = (
   const meshes: GltfMesh[] = [];
   const nodes: GltfNode[] = [{ name: productId }];
   const children: number[] = [];
-  emitVoxelStaticMeshNode(productId, shellBatches, ctx, meshes, nodes, children);
+  emitStaticMesh(productId, shellBatches, ctx, meshes, nodes, children, true);
   const propChildren: number[] = [];
-  emitInteriorStaticMeshNode(productId, interiorBatches, ctx, meshes, nodes, propChildren);
+  emitStaticMesh(productId + '_interior', interiorBatches, ctx, meshes, nodes, propChildren);
+  emitStaticMesh(productId + '_furniture', furnitureBatches, ctx, meshes, nodes, propChildren);
   const props = appendCustomInstances(propGroups, modelTexRemap, ctx, meshes, nodes, propChildren);
   attachInteriorPropsNode(productId, nodes, children, propChildren);
   ctx.usesGpuInstancing = props.usesGpuInstancing;
@@ -364,15 +365,11 @@ export const buildStructureGltf = (
   const writer = new GltfBinaryWriter({ deferVertexCache: isMeshoptEncoderReady() });
   const { textures: rawTextures, modelTexRemap } = collectUsedTextures(product);
   const includeLods = options.includeLods !== false;
-  const { bakedStaticPrims, bakedLod1Prims, propGroups } = partitionStructureProps(
-    product,
-    modelTexRemap,
-    rawTextures,
-    includeLods,
-  );
-  const collapsed = collapseStructureShellAndInterior(product, rawTextures, bakedStaticPrims);
+  const partition = partitionStructureProps(product, modelTexRemap, rawTextures, includeLods);
+  const { bakedLod1Prims, propGroups } = partition;
+  const collapsed = collapseStructureShellAndInterior(product, rawTextures, partition);
   const ordered = collectOrderedStructureTextures(
-    [...collapsed.shellBatches, ...collapsed.interiorBatches],
+    [...collapsed.shellBatches, ...collapsed.interiorBatches, ...collapsed.furnitureBatches],
     collapsed.textures,
     propGroups,
     modelTexRemap,
@@ -380,21 +377,12 @@ export const buildStructureGltf = (
   const enc = encodeGltfTextures(ordered, writer, collapsed.preEncoded);
   const ctx = createGltfBuildCtx(
     collapsed.textures,
-    enc.texIndexById,
-    enc.mrTexIndexById,
-    enc.normalTexIndexById,
+    enc,
     writer,
     prepareStructureLightBake(product),
     structureFaceSampler(product),
   );
-  const scene = emitStructureSceneGraph(
-    product.id,
-    collapsed.shellBatches,
-    collapsed.interiorBatches,
-    propGroups,
-    modelTexRemap,
-    ctx,
-  );
+  const scene = emitStructureSceneGraph(product.id, collapsed, propGroups, modelTexRemap, ctx);
   const { additionalTextures, ...compiled } = finalizeBuiltStructureGltf(
     product,
     ctx,

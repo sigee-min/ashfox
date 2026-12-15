@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import { cell } from '../support/blocks';
 import assert from 'node:assert/strict';
 import type { StructureGrid } from '../../src/compiler/structure/contract';
@@ -18,6 +19,7 @@ import { publishReadonly } from '../../src/readonlyBuffer';
 const U = SUBVOXEL_UNITS_PER_BLOCK;
 const grid: StructureGrid = {
   id: 'face_neighbors',
+  trim: testStructureCatalog.trim,
   dataVersion: 3955,
   density: 1,
   seed: 1,
@@ -57,7 +59,7 @@ const countPackedEarthComparisons = (side: number) => {
     [0, 0, 0],
     [side + 1, 5, side + 1],
     'packed_earth',
-    resolveShellTiles('rustic'),
+    resolveShellTiles(testStructureCatalog, 'rustic'),
     new Set(),
   );
   const bases = boxes.filter((box) => box.from_16[1] === U);
@@ -120,7 +122,16 @@ const orientedBox = (
   [from[axis], to[axis]] = normal;
   [from[uAxis], to[uAxis]] = u;
   [from[vAxis], to[vAxis]] = v;
-  return { id, from_16: from, to_16: to, tile_id: 'oak_planks', layer: 'opaque' };
+  return {
+    id,
+    from_16: from,
+    to_16: to,
+    collides: true,
+    contactShade: false,
+    lightSource: false,
+    tile_id: 'oak_planks',
+    layer: 'opaque',
+  };
 };
 
 const testFaceBoundaries = (): void => {

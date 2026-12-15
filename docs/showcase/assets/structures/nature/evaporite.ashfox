@@ -1,7 +1,6 @@
 ashfox 1
 structure natural_boulder {
-  traits { tags = [boulder, rock]; }
-  role = prop;
+  traits { tags = [prop, boulder, rock]; }
   size = (6b, 5b, 5b);
   params { ledge = 3; height = 4; }
   export design sandstone_rock { ledge: int = 4; height: int = 2; }

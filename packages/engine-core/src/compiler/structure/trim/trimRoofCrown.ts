@@ -11,13 +11,6 @@ import { DIR_BIT, emitTrimBox, trimSolid, trimVox, type TrimCtx, type V3 } from 
 import { type TrimProfile } from './trimProfile';
 import { resolveTrimProfileAt } from './roomTrim';
 
-const isEmissiveCrownTile = (tileId: string): boolean =>
-  tileId === 'scifi_led_cyan' ||
-  tileId === 'scifi_led_amber' ||
-  tileId === 'emissive_glass' ||
-  tileId === 'lantern' ||
-  tileId === 'soul_lantern';
-
 const ridgeTop = (t: TrimCtx, x: number, y: number, z: number) => {
   const v = nativeVoxelAt(t.ctx.grid, x, y, z);
   if (v <= 0 || trimVox(t, x, y + 1, z) > 0) return null;
@@ -35,14 +28,14 @@ const emitRidgeFinial = (
   axisX: boolean,
   atStart: boolean,
   baseY: number,
-  tileId: string,
+  prof: TrimProfile,
 ): number => {
   const [a0, a1] = atStart ? [1, 5] : [11, 15];
   const spec: LocalBoxSpec = {
     from: [axisX ? a0 : 6, baseY, axisX ? 6 : a0],
     to: [axisX ? a1 : 10, baseY + 4.2, axisX ? 10 : a1],
-    layer: isEmissiveCrownTile(tileId) ? 'emissive' : 'opaque',
-    tileOverride: tileId,
+    layer: prof.accentLayer,
+    tileOverride: prof.slots.crown.finialTile,
   };
   return emitTrimBox(t, pos, smp, spec, DIR_BIT.down);
 };
@@ -56,7 +49,7 @@ const emitRidgeFinials = (
   yBase: number,
   axisX: boolean,
   hasEnd: boolean,
-  finialTile: string,
+  prof: TrimProfile,
 ): number => {
   const [dx, dz] = [axisX ? 1 : 0, axisX ? 0 : 1];
   let count = 0;
@@ -68,7 +61,7 @@ const emitRidgeFinials = (
       axisX,
       true,
       yBase + 3.2,
-      finialTile,
+      prof,
     );
   }
   if (hasEnd && trimVox(t, p1[0] + dx, y, p1[2] + dz) <= 0) {
@@ -79,7 +72,7 @@ const emitRidgeFinials = (
       axisX,
       false,
       yBase + 3.2,
-      finialTile,
+      prof,
     );
   }
   return count;
@@ -101,17 +94,17 @@ const emitRidgeRun = (
   const emitY = Math.floor(top);
   const yBase = (top - emitY) * 16;
   const mid = at(Math.floor((u0 + u1) / 2));
-  const crown = resolveTrimProfileAt(t.ctx.grid, mid[0], y, mid[2], t.profile).slots.crown;
+  const prof = resolveTrimProfileAt(t.ctx.grid, mid[0], y, mid[2], t.profile);
   const span = (u1 - u0 + 1) * 16;
   const beamSpec: LocalBoxSpec = {
     from: [axisX ? 0 : 4.5, yBase, axisX ? 4.5 : 0],
     to: [axisX ? span : 11.5, yBase + 3.2, axisX ? 11.5 : span],
     layer: 'opaque',
-    tileOverride: crown.ridgeBeamTile,
+    tileOverride: prof.slots.crown.ridgeBeamTile,
   };
   return (
     emitTrimBox(t, [p0[0], emitY, p0[2]], [mid[0], emitY, mid[2]], beamSpec, DIR_BIT.down) +
-    emitRidgeFinials(t, p0, p1, y, emitY, yBase, axisX, hasEnd, crown.finialTile)
+    emitRidgeFinials(t, p0, p1, y, emitY, yBase, axisX, hasEnd, prof)
   );
 };
 
@@ -242,7 +235,7 @@ const exposedMask = (t: TrimCtx, x: number, y: number, z: number): number => {
 const cornerAxisSpan = (neg: boolean, pos: boolean): readonly [number, number] =>
   neg ? [-1.5, 5.5] : pos ? [10.5, 17.5] : [5, 11];
 
-const emitParapetCornerAccent = (t: TrimCtx, pos: V3, exp: number, tileId: string): number => {
+const emitParapetCornerAccent = (t: TrimCtx, pos: V3, exp: number, prof: TrimProfile): number => {
   const n = (exp & DIR_BIT.north) !== 0;
   const s = (exp & DIR_BIT.south) !== 0;
   const e = (exp & DIR_BIT.east) !== 0;
@@ -253,8 +246,8 @@ const emitParapetCornerAccent = (t: TrimCtx, pos: V3, exp: number, tileId: strin
   const cornerSpec: LocalBoxSpec = {
     from: [x0, 2.2, z0],
     to: [x1, 4.4, z1],
-    layer: isEmissiveCrownTile(tileId) ? 'emissive' : 'opaque',
-    tileOverride: tileId,
+    layer: prof.accentLayer,
+    tileOverride: prof.slots.crown.copingAccentTile,
   };
   return emitTrimBox(t, pos, pos, cornerSpec, DIR_BIT.down);
 };
@@ -286,10 +279,7 @@ const emitParapetCell = (
       skip |= DIR_BIT[dir];
     }
   }
-  return (
-    emitTrimBox(t, pos, pos, capSpec, skip) +
-    emitParapetCornerAccent(t, pos, exp, crown.copingAccentTile)
-  );
+  return emitTrimBox(t, pos, pos, capSpec, skip) + emitParapetCornerAccent(t, pos, exp, prof);
 };
 
 function parapetColumns(t: TrimCtx) {

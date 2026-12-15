@@ -4,28 +4,6 @@ import type { SourceSpan } from '../source/contract';
 import type { CardinalFacing } from './facings';
 type IntVec2 = readonly [number, number];
 
-export const STYLE_DNA_ARCHES = [
-  'rustic',
-  'japanese',
-  'modern',
-  'scifi',
-  'gothic',
-  'desert',
-  'industrial',
-  'nordic',
-] as const;
-export type InteriorArchKind = (typeof STYLE_DNA_ARCHES)[number];
-
-export const STYLE_DNA_MOODS = [
-  'warm_hearth',
-  'zen_daylight',
-  'minimal_bright',
-  'cyber_neon',
-  'arcane_dusk',
-  'sunbaked_ochre',
-] as const;
-export type InteriorMoodKind = (typeof STYLE_DNA_MOODS)[number];
-
 export const BASEBOARD_STYLES = ['none', 'trim', 'stone_plinth', 'led_strip'] as const;
 export type BaseboardStyle = (typeof BASEBOARD_STYLES)[number];
 
@@ -73,15 +51,15 @@ export const MOLDING_STYLES = [
 ] as const;
 export type MoldingStyle = (typeof MOLDING_STYLES)[number];
 
-export const MOUNT_SURFACES = ['floor', 'wall', 'ceiling', 'counter_top', 'alcove'] as const;
+const MOUNT_SURFACES = ['floor', 'wall', 'ceiling', 'counter_top', 'alcove'] as const;
 export type MountSurface = (typeof MOUNT_SURFACES)[number];
 
 export type InteriorAnchor = CardinalFacing | 'nw' | 'ne' | 'sw' | 'se' | 'center';
 
 export interface InteriorDnaAst {
-  readonly arch: InteriorArchKind;
-  readonly furn?: InteriorArchKind;
-  readonly mood?: InteriorMoodKind;
+  readonly arch: string;
+  readonly furn?: string;
+  readonly mood?: string;
   readonly organic?: number;
 }
 
@@ -108,7 +86,7 @@ export type InteriorVolumeAst =
       step_facing?: CardinalFacing;
       floor_pattern?: FloorPatternStyle;
       trim_tile?: string;
-      railing?: (typeof interiorKinds.railing)[number];
+      railStyle?: (typeof interiorKinds.railing)[number];
       nested: readonly InteriorSubItemAst[];
     }>
   | Readonly<{
@@ -117,7 +95,7 @@ export type InteriorVolumeAst =
       on: CardinalFacing;
       depth: number;
       y_offset_b?: number;
-      railing: (typeof interiorKinds.railing)[number];
+      railStyle: (typeof interiorKinds.railing)[number];
       stair_at?: IntVec2;
       support_pillars?: boolean;
       nested: readonly InteriorSubItemAst[];
@@ -157,7 +135,7 @@ export type InteriorVolumeAst =
 
 export interface InteriorPropAst {
   readonly id: string;
-  readonly kind: string;
+  readonly kind: 'place';
   readonly source?: { readonly file: string; readonly span: SourceSpan };
   readonly at?: readonly [number, number, number];
   /** False when placement framing supplies a generated coordinate. */
@@ -166,14 +144,16 @@ export interface InteriorPropAst {
   readonly length?: number;
   readonly facing?: CardinalFacing;
   readonly facing_explicit?: boolean;
-  readonly style_override?: InteriorArchKind;
   readonly seat_count?: number;
   readonly auto_join?: boolean;
   readonly rotation_deg?: number;
   readonly organic_jitter?: number;
   readonly mount_on?: MountSurface;
-  readonly asset_alias?: string;
-  readonly drop?: number;
+  readonly model?: string;
+  readonly arrangement?: string;
+  readonly against?: 'wall';
+  readonly scatter?: { readonly on: string; readonly count: number };
+  readonly query?: import('../program/syntax/tagQuery').TagQuery;
   readonly on?: InteriorAnchor;
 }
 
@@ -217,7 +197,6 @@ export type InteriorSubItemAst =
   | Readonly<{ item: 'story'; spec: InteriorStoryAst }>;
 
 export interface InteriorGroupAst {
-  readonly kind: 'wall_line' | 'centerpiece' | 'corner';
   readonly id: string;
   readonly on: readonly InteriorAnchor[];
   readonly items: readonly InteriorSubItemAst[];
@@ -227,6 +206,7 @@ export interface InteriorRoomOp {
   readonly op: 'interior';
   readonly room: string;
   readonly dna?: InteriorDnaAst;
+  readonly dnaSource?: { readonly file: string; readonly span: SourceSpan };
   readonly architecture?: InteriorArchAst;
   readonly volumes: readonly InteriorVolumeAst[];
   readonly groups: readonly InteriorGroupAst[];

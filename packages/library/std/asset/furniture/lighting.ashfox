@@ -1,0 +1,17 @@
+ashfox 1
+module lighting {
+  import "std/asset/furniture/candle" as candle;
+  import "std/asset/furniture/chandelier" as chandelier;
+  import "std/asset/furniture/floor_lamp" as floor_lamp;
+  import "std/asset/furniture/desk_lamp" as desk_lamp;
+  import "std/asset/furniture/lantern" as lantern;
+  import "std/asset/furniture/oak_sconce" as oak_sconce;
+  import "std/asset/furniture/pendant" as pendant;
+  export design Candle : asset_ref { source = candle; }
+  export design Chandelier : asset_ref { source = chandelier; }
+  export design FloorLamp : asset_ref { source = floor_lamp; }
+  export design DeskLamp : asset_ref { source = desk_lamp; }
+  export design Lantern : asset_ref { source = lantern; }
+  export design OakSconce : asset_ref { source = oak_sconce; }
+  export design Pendant : asset_ref { source = pendant; }
+}

@@ -61,7 +61,6 @@ export interface AmbienceWaterRuleSet {
 }
 
 export interface ResolvedWorldAmbience {
-  readonly exclusiveRoles: ReadonlySet<string>;
   readonly layout: Extract<TypedDesign, { schema: 'sound_layout' }>['value'];
   readonly selections: ReturnType<typeof bindAmbienceRules>['selections'];
   readonly imports: Readonly<Record<string, string>>;
@@ -69,7 +68,6 @@ export interface ResolvedWorldAmbience {
   readonly propRules: Readonly<Record<string, readonly AmbiencePropRule[]>>;
   readonly lightPresets: Readonly<Record<string, AmbiencePresetId>>;
   readonly structureSpaceRules: Readonly<Partial<Record<AmbienceAcousticSpace, AmbiencePresetId>>>;
-  readonly structureRoleRules: Readonly<Record<string, AmbiencePresetId>>;
   readonly biomeRules: Readonly<Record<string, readonly AmbienceAreaRuleEntry[]>>;
   readonly areaKindRules: Readonly<Record<string, readonly AmbienceAreaRuleEntry[]>>;
   readonly settlementKindRules: Readonly<Record<string, readonly AmbienceAreaRuleEntry[]>>;
@@ -241,7 +239,6 @@ const parsePropRules = (
 const parseStructureRules = (fields: ReadonlyMap<string, AshfoxExpr>, file: string) => {
   const structureSpaceRules: Partial<Record<AmbienceAcousticSpace, AmbiencePresetId>> = {};
   const lightPresets: Record<string, AmbiencePresetId> = Object.create(null);
-  const structureRoleRules: Record<string, AmbiencePresetId> = {};
   for (const [key, expr] of fields) {
     const preset = readStr(fields, key, file, 'structures attachments');
     if (key.startsWith('light_')) lightPresets[key.slice('light_'.length)] = preset;
@@ -249,16 +246,13 @@ const parseStructureRules = (fields: ReadonlyMap<string, AshfoxExpr>, file: stri
       const space = key.slice('space_'.length);
       if (!isAmbienceSpace(space)) failWorld(file, expr.span, 'AcousticSpace', space);
       structureSpaceRules[space as AmbienceAcousticSpace] = preset as AmbiencePresetId;
-    } else if (key.startsWith('role_')) {
-      structureRoleRules[key.slice('role_'.length)] = preset as AmbiencePresetId;
     } else {
-      failWorld(file, expr.span, 'StructureRules key light_*, space_* or role_*', key);
+      failWorld(file, expr.span, 'StructureRules key light_* or space_*', key);
     }
   }
   return {
     lightPresets: Object.freeze(lightPresets),
     structureSpaceRules: Object.freeze(structureSpaceRules),
-    structureRoleRules: Object.freeze(structureRoleRules),
   };
 };
 
@@ -377,6 +371,9 @@ const parseAmbienceModule = (
     presets[preset.id] = preset;
   }
   const layout = attachmentLayout(scope.records.all('sound_layout'), modulePath);
+  for (const rule of layout.buildings)
+    if (!Object.hasOwn(presets, rule.preset))
+      failWorld(modulePath, ZERO_SPAN, 'building sound preset', rule.preset);
   const rules = (name: string) => requireDesign(presets, designs, name, modulePath);
   const structure = parseStructureRules(rules(layout.structures), modulePath);
   const area = parseAreaRules(rules(layout.areas), modulePath);
@@ -385,7 +382,6 @@ const parseAmbienceModule = (
     presets: Object.freeze(presets),
     propRules: parsePropRules(rules(layout.props), modulePath),
     ...structure,
-    exclusiveRoles: new Set(layout.exclusive),
     layout,
     areaKindRules: area,
     ...bindAmbienceRules(scope, modulePath, extra, presets),

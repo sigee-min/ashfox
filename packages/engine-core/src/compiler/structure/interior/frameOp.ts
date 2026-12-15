@@ -1,3 +1,4 @@
+import type { StructureCatalog } from '../tiles/catalog';
 import type { Vec3 } from '../../../model/identity';
 import type {
   BlockRotation,
@@ -23,18 +24,13 @@ import { applyFrame, applyLinear, rotatePt, type FrameTransform } from '../weath
 import {
   PARTITION_FRAME,
   SUBVOXEL_UNITS_PER_BLOCK,
-  type FramedFocalGroup,
-  type FramedInteriorGroup,
   type FramedInteriorRoomOp,
   type FramedInteriorVolume,
   type FramedPartitionVolume,
   type FramedPlatformVolume,
   type FramedWallLineAnchor,
-  type FramedWallLineGroup,
-  type StyleDnaArch,
 } from './contract';
 import { resolveRoutingFacing } from './drapery';
-import { expandCompositeGrouping, isCompositeGroupingKind } from './groupings';
 import {
   ANCHOR_FACING,
   convertPropAst,
@@ -43,7 +39,7 @@ import {
   scopeGroupSubItem,
   wallLineStep,
 } from './lowerProps';
-import { parseClosedStyleDna } from './styleDna';
+import { resolveStyleDna } from './styleDna';
 import { resolveLocalPartition } from './zoneRect';
 
 const isIdentityFrame = (f: FrameTransform): boolean =>
@@ -308,19 +304,6 @@ const xformDraperyAst = (
   };
 };
 
-const xformGroupAst = (
-  g: FramedFocalGroup,
-  f: FrameTransform,
-  room: StructureRoomMeta,
-): FramedFocalGroup => {
-  const fallbackOn = g.on.length === 1 ? (g.on[0] ?? 'center') : undefined;
-  return {
-    ...g,
-    on: g.on.map((a) => transformAnchor(a, f)),
-    items: g.items.map((n) => xformSubItem(n, f, room, fallbackOn)),
-  };
-};
-
 const unframePt = ([wx, wy, wz]: IntVec3, f: FrameTransform): IntVec3 => {
   const [dx, dy, dz] = [wx - f.offset[0], wy - f.offset[1], wz - f.offset[2]];
   const invRot = ((360 - f.rotate) % 360) as BlockRotation;
@@ -338,33 +321,6 @@ const unframeRoomBounds = (
     from: [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2])],
     to: [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[2], b[2])],
   };
-};
-
-const frameWallLineComposite = (
-  ast: InteriorPropAst,
-  localRoom: Pick<StructureRoomMeta, 'from' | 'to'>,
-  anchor: InteriorAnchor,
-  furn: StyleDnaArch,
-  f: FrameTransform,
-): FramedWallLineAnchor['items'] => {
-  const { props, stories } = expandCompositeGrouping(
-    ast,
-    localRoom,
-    anchor,
-    localRoom.from[1] + 1,
-    furn,
-  );
-  return [
-    ...props.map((p) => ({
-      item: 'prop' as const,
-      spec: {
-        ...p,
-        at: xformPropAt(p.at, p.size, p.facing, f),
-        facing: transformFacing(p.facing, f),
-      },
-    })),
-    ...stories.map((s) => ({ item: 'story' as const, spec: xformStory(s, f) })),
-  ];
 };
 
 const planWallLineProp = (
@@ -387,6 +343,7 @@ const planWallLineProp = (
   };
 };
 
+type Measure = (ast: InteriorPropAst) => InteriorPropAst;
 const frameWallLineAnchor = (
   g: InteriorGroupAst,
   anchor: InteriorAnchor,
@@ -395,7 +352,7 @@ const frameWallLineAnchor = (
   room: StructureRoomMeta,
   localRoom: Pick<StructureRoomMeta, 'from' | 'to'>,
   propIds: ReadonlySet<string>,
-  furn: StyleDnaArch,
+  measure: Measure,
 ): FramedWallLineAnchor => {
   const suffix = g.on.length > 1 ? `@${anchor}_${aIdx}` : '';
   const groupId = `${g.id}${suffix}`;
@@ -408,11 +365,7 @@ const frameWallLineAnchor = (
       items.push(xformFixture(sub, f, room, anchor));
       continue;
     }
-    if (isCompositeGroupingKind(sub.spec.kind)) {
-      items.push(...frameWallLineComposite(sub.spec, localRoom, anchor, furn, f));
-      continue;
-    }
-    const { ast, advance } = planWallLineProp(sub.spec, localRoom, anchor, cursor);
+    const { ast, advance } = planWallLineProp(measure(sub.spec), localRoom, anchor, cursor);
     cursor += advance;
     const spec = convertPropAst(
       xformPropAst(ast, f, anchor),
@@ -423,7 +376,7 @@ const frameWallLineAnchor = (
       undefined,
       groupId,
     );
-    if (spec) items.push({ item: 'prop', spec });
+    items.push({ item: 'prop', spec });
   }
   return { anchor: worldAnchor, items };
 };
@@ -433,42 +386,28 @@ const frameWallLineGroup = (
   f: FrameTransform,
   room: StructureRoomMeta,
   localRoom: Pick<StructureRoomMeta, 'from' | 'to'>,
-  furn: StyleDnaArch,
-): FramedWallLineGroup => {
+  measure: Measure,
+): FramedWallLineAnchor[] => {
   const propIds = new Set(g.items.filter((i) => i.item === 'prop').map((i) => i.spec.id));
-  return {
-    id: g.id,
-    kind: 'wall_line',
-    anchors: g.on.map((anchor, aIdx) =>
-      frameWallLineAnchor(g, anchor, aIdx, f, room, localRoom, propIds, furn),
-    ),
-  };
-};
-
-const xformGroup = (
-  g: InteriorGroupAst,
-  f: FrameTransform,
-  room: StructureRoomMeta,
-  localRoom: Pick<StructureRoomMeta, 'from' | 'to'>,
-  furn: StyleDnaArch,
-): FramedInteriorGroup => {
-  if (g.kind === 'wall_line') return frameWallLineGroup(g, f, room, localRoom, furn);
-  const focal: FramedFocalGroup = { ...g, kind: g.kind };
-  return isIdentityFrame(f) ? focal : xformGroupAst(focal, f, room);
+  return g.on.map((anchor, aIdx) =>
+    frameWallLineAnchor(g, anchor, aIdx, f, room, localRoom, propIds, measure),
+  );
 };
 
 /** Transforms a deferred InteriorRoomOp by its owning prefab placement frame. */
 export const transformInteriorOpByFrame = (
+  catalog: StructureCatalog,
   op: InteriorRoomOp,
   f: FrameTransform,
   room: StructureRoomMeta,
+  measure: Measure = (ast) => ast,
 ): FramedInteriorRoomOp => {
-  const { op: _kind, dna: authoredDna, ...roomOp } = op;
-  const dna = parseClosedStyleDna(authoredDna ?? { arch: 'rustic' });
+  const { op: _kind, dna: authoredDna, dnaSource, ...roomOp } = op;
+  const dna = resolveStyleDna(catalog, authoredDna ?? { arch: catalog.defaultInterior }, dnaSource);
   const identity = isIdentityFrame(f);
   const localRoom = identity ? room : unframeRoomBounds(room, f);
   const volumes = op.volumes.map((v) => xformVolumeAst(v, f, room, localRoom));
-  const groups = op.groups.map((g) => xformGroup(g, f, room, localRoom, dna.furn));
+  const groups = op.groups.flatMap((g) => frameWallLineGroup(g, f, room, localRoom, measure));
   if (identity) return { ...roomOp, dna, volumes, groups };
   const sun = op.sunShaft;
   const sunDir = sun?.sun_dir

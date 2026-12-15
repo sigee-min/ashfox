@@ -1,5 +1,16 @@
+export const hangingEmissions = { lantern: 'lantern', soul: 'soul_lantern' } as const;
+export const alcoveForms = { firebox: 'fireplace', votive: 'shrine' } as const;
 export const interiorKinds = {
-  alcove: ['fireplace', 'altar', 'display', 'bunk', 'cryo_pod', 'shrine', 'tokonoma'],
+  emission: [hangingEmissions.lantern, 'torch', 'hearth', hangingEmissions.soul, 'emissive_prop'],
+  alcove: [
+    alcoveForms.firebox,
+    'altar',
+    'display',
+    'bunk',
+    'cryo_pod',
+    alcoveForms.votive,
+    'tokonoma',
+  ],
   railing: ['none', 'timber', 'iron', 'glass', 'shoji', 'cable'],
   truss: ['a_frame', 'king_post', 'steel_web'],
   partition: ['colonnade', 'sliding_shoji', 'fusuma', 'glass_wall', 'booth', 'screen'],
@@ -15,7 +26,6 @@ export const interiorKinds = {
   ],
   story: [
     'tavern_meal',
-    'tea_ceremony',
     'scholar_study',
     'modern_workspace',
     'scifi_diagnostics',
@@ -23,3 +33,5 @@ export const interiorKinds = {
     'alchemy_brew',
   ],
 } as const;
+
+export type LightEmission = (typeof interiorKinds.emission)[number];

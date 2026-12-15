@@ -1,22 +1,22 @@
+import { socketModel } from '../support/facing';
 import assert from 'node:assert/strict';
 import type { InteriorPropSpec } from '../../src/compiler/structure/interior/contract';
 import { propCellRect } from '../../src/compiler/structure/interior/facingEnv';
 import { placedProps } from '../support/facing';
 import { propGridConflict } from '../../src/compiler/structure/interior/occupancyQuery';
 import {
-  diningChairPoses,
   propFitsBounds,
   propFootprintCoords,
 } from '../../src/compiler/structure/interior/propFootprint';
 import { resolveZoneRect } from '../../src/compiler/structure/interior/zoneRect';
 import { makeRoom } from '../support/facing';
-import { solveRoom, structureOf } from '../support/interior';
+import { boxProfile, solveRoom, structureOf } from '../support/interior';
 
 const testCandidateFootprintReuse = (): void => {
   let rotationReads = 0;
   const prop: InteriorPropSpec = {
     id: 'bench_mid',
-    kind: 'table',
+    ...socketModel('std.station', 2, 1),
     at: [4, 1, 4],
     size: [2, 1],
     facing: 'north',
@@ -29,13 +29,13 @@ const testCandidateFootprintReuse = (): void => {
   const room = makeRoom([prop]);
   const structure = structureOf(room);
   const rect = propCellRect(prop);
-  const chairs = diningChairPoses(prop);
+
   const bounds = resolveZoneRect(room, prop.zone_id);
 
   // Precomputed rect/chairs/coords must skip propCellRect across all occupancy checks.
   rotationReads = 0;
-  const coords = propFootprintCoords(prop, prop.at[0], prop.at[2], undefined, rect, chairs);
-  assert.equal(propFitsBounds(prop, prop.at[0], prop.at[2], bounds, rect, chairs), true);
+  const coords = propFootprintCoords(prop, prop.at[0], prop.at[2], undefined, rect);
+  assert.equal(propFitsBounds(prop, prop.at[0], prop.at[2], bounds, rect), true);
   assert.equal(
     propGridConflict(structure, prop, prop.at[0], prop.at[2], { rect, coords }),
     undefined,
@@ -56,7 +56,9 @@ const testMountedBodyCollisionDuringFacing = (): void => {
   // Wardrobe at (1, 1, 2) backed by west wall x=0 strongly prefers 'east', occupying (1, 2) and (1, 3).
   const wardrobe: InteriorPropSpec = {
     id: 'w1',
-    kind: 'wardrobe',
+    asset_alias: 'unit',
+    material: 'wood' as const,
+    profile: { ...boxProfile(2, 2), access: ['north'] as const },
     at: [1, 1, 2],
     size: [2, 1],
     facing: 'south',
@@ -64,11 +66,12 @@ const testMountedBodyCollisionDuringFacing = (): void => {
   };
   const ceilingDrop = (y: number, dropB: number): InteriorPropSpec => ({
     id: 'lamp',
-    kind: 'custom_prop',
+
+    asset_alias: 'drop',
+    profile: { ...boxProfile(1, dropB), mount: 'ceiling' },
     mount_on: 'ceiling',
     at: [1, y, 3],
     size: [1, 1],
-    drop_b: dropB,
     facing: 'south',
     facing_explicit: true,
   });
@@ -96,16 +99,26 @@ const testDiningChairBodyBlockerDuringFacing = (): void => {
   // Dining set at (2, 1, 2) facing north occupies table (2..3, 2) and generated chairs including (2, 1).
   const dining: InteriorPropSpec = {
     id: 'din',
-    kind: 'dining_set',
+    ...socketModel('std.station', 2, 1),
     at: [2, 1, 2],
     size: [2, 1],
-    seat_count: 4,
+
     facing: 'north',
     facing_explicit: true,
   };
+  const seat: InteriorPropSpec = {
+    id: 'seat',
+    ...socketModel('std.sit'),
+    at: [2, 1, 1],
+    facing: 'south',
+    facing_explicit: true,
+    at_explicit: true,
+  };
   const shelfAt = (y: number): InteriorPropSpec => ({
     id: 'sh',
-    kind: 'wall_shelf',
+    asset_alias: 'ledge',
+    material: 'wood',
+    profile: { ...boxProfile(2, 0.5), mount: 'wall' },
     mount_on: 'wall',
     at: [1, y, 1],
     size: [2, 1],
@@ -114,7 +127,7 @@ const testDiningChairBodyBlockerDuringFacing = (): void => {
   });
 
   // At y=1, preferred 'south' occupies (1, 1) and (2, 1), intersecting dining chair cell (2, 1).
-  const blockedRoom = makeRoom([dining, shelfAt(1)]);
+  const blockedRoom = makeRoom([dining, seat, shelfAt(1)]);
   const blockedSolved = placedProps(blockedRoom, blockedRoom.props!, structureOf(blockedRoom));
   assert.equal(
     blockedSolved.find((p) => p.id === 'sh')?.facing,
@@ -123,7 +136,7 @@ const testDiningChairBodyBlockerDuringFacing = (): void => {
   );
 
   // At y=4, height span is disjoint from the dining set, so preferred 'south' is allowed.
-  const clearRoom = makeRoom([dining, shelfAt(4)]);
+  const clearRoom = makeRoom([dining, seat, shelfAt(4)]);
   const clearSolved = placedProps(clearRoom, clearRoom.props!, structureOf(clearRoom));
   assert.equal(
     clearSolved.find((p) => p.id === 'sh')?.facing,
@@ -135,7 +148,8 @@ const testDiningChairBodyBlockerDuringFacing = (): void => {
 const testCeilingAttachment = (): void => {
   const rack: InteriorPropSpec = {
     id: 'rack',
-    kind: 'pot_rack',
+    asset_alias: 'rack',
+    profile: { ...boxProfile(2), mount: 'ceiling' },
     mount_on: 'ceiling',
     at: [2, 4, 1],
     size: [2, 1],
@@ -144,11 +158,11 @@ const testCeilingAttachment = (): void => {
   const room = makeRoom([rack]);
   const solved = solveRoom(room);
   assert.deepEqual(solved.resolved_room.props?.[0]?.at, rack.at);
-  const chains = solved.boxes.filter((box) => box.id.includes('chain_'));
-  assert.equal(chains.length, 2);
-  for (const chain of chains) assert.equal(chain.to_16[1], room.bounds_to[1] * 16);
+  const mount = solved.custom_mounts[0]!;
+  assert.equal(mount.mount_on, 'ceiling');
+  assert.equal(mount.at_16[1] + 16, room.bounds_to[1] * 16);
   assert.throws(
-    () => solveRoom(makeRoom([{ ...rack, drop_b: 0.75 }])),
+    () => solveRoom(makeRoom([{ ...rack, profile: { ...boxProfile(2, 0.75), mount: 'ceiling' } }])),
     /no free supported placement/,
   );
 };

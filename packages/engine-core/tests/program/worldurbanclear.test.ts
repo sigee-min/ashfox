@@ -36,7 +36,7 @@ const makeBuildingEntry = (
     alias,
     settlement: 'test_urban',
     structure: 'box_bldg',
-    role: 'shop',
+    building: testStructureCatalog.building(['shop']),
     position: [x, GROUND_Y, z],
     facingDeg: 0,
     footprint: [w, d],

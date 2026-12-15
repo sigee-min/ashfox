@@ -1,0 +1,74 @@
+ashfox 1 module surfaces {
+  export design RusticTable : arrangement {
+    anchor = { query = { any = [table, counter]; }; };
+    items = [{ query = { any = [trencher_plate, tankard, bread_loaf, ceramic_pitcher, wooden_bowl, candle_stub, stacked_tomes, folded_linen, herb_jar, ledger_coins, cutting_board, smithy_tools, iron_ingots, water_jug, parchment_ink, spice_jars, brass_scales, craft_wares]; }; at = on_top; }];
+  }
+  export design NordicTable : arrangement {
+    anchor = { query = { any = [table, counter]; }; };
+    items = [{ query = { any = [trencher_plate, tankard, bread_loaf, wooden_bowl, folded_linen, candle_stub, ceramic_pitcher, stacked_tomes, herb_jar, water_jug, parchment_ink]; }; at = on_top; }];
+  }
+  export design JapaneseTable : arrangement {
+    anchor = { query = { any = [table, counter]; }; };
+    items = [{ query = { any = [lacquer_tray, ceramic_vase, rolled_scroll, bonsai_dish, paper_lantern]; }; at = on_top; }];
+  }
+  export design ModernTable : arrangement {
+    anchor = { query = { any = [table, counter]; }; };
+    items = [{ query = { any = [minimal_books, coffee_carafe, desk_planter, table_lamp, photo_stand]; }; at = on_top; }];
+  }
+  export design ScifiTable : arrangement {
+    anchor = { query = { any = [table, counter]; }; };
+    items = [{ query = { any = [datapad, sample_canister, holo_puck, tool_tray, diag_beacon]; }; at = on_top; }];
+  }
+  export design GothicTable : arrangement {
+    anchor = { query = { any = [table, counter]; }; };
+    items = [{ query = { any = [brass_candlestick, apothecary_vials, astrolabe, stacked_tomes, rolled_scroll, parchment_ink]; }; at = on_top; }];
+  }
+  export design IndustrialTable : arrangement {
+    anchor = { query = { any = [table, counter]; }; };
+    items = [{ query = { any = [smithy_tools, iron_ingots, coiled_gauges, tool_tray, tankard, candle_stub]; }; at = on_top; }];
+  }
+  export design DesertTable : arrangement {
+    anchor = { query = { any = [table, counter]; }; };
+    items = [{ query = { any = [terracotta_amphora, incense_brazier, rolled_scroll, brass_candlestick, wooden_bowl, spice_jars]; }; at = on_top; }];
+  }
+  export design DiningTable : arrangement {
+    anchor = { query = { any = [table]; }; };
+    items = [{ query = { any = [trencher_plate, tankard, bread_loaf, candle_stub, ceramic_pitcher]; }; at = on_top; }];
+  }
+  export design BarCounter : arrangement {
+    anchor = { query = { any = [counter]; }; };
+    items = [{ query = { any = [ceramic_pitcher, tankard, ledger_coins, candle_stub]; }; at = on_top; }];
+  }
+  export design ShopCounter : arrangement {
+    anchor = { query = { any = [counter, table]; }; };
+    items = [{ query = { any = [brass_scales, ledger_coins, craft_wares, ceramic_pitcher, candle_stub]; }; at = on_top; }];
+  }
+  export design KitchenPrep : arrangement {
+    anchor = { query = { any = [counter, table]; }; };
+    items = [{ query = { any = [cutting_board, wooden_bowl, herb_jar, spice_jars, bread_loaf]; }; at = on_top; }];
+  }
+  export design SmithyBench : arrangement {
+    anchor = { query = { any = [counter, table]; }; };
+    items = [{ query = { any = [smithy_tools, iron_ingots, tool_tray, candle_stub]; }; at = on_top; }];
+  }
+  export design Nightstand : arrangement {
+    anchor = { query = { any = [nightstand]; }; };
+    items = [{ query = { any = [candle_stub, stacked_tomes, water_jug]; }; at = on_top; }];
+  }
+  export design Desk : arrangement {
+    anchor = { query = { any = [desk]; }; };
+    items = [{ query = { any = [parchment_ink, stacked_tomes, rolled_scroll, candle_stub]; }; at = on_top; }];
+  }
+  export design ShelfCabinet : arrangement {
+    anchor = { query = { any = [shelves, cabinet]; }; };
+    items = [{ query = { any = [stacked_tomes, herb_jar, folded_linen, ceramic_pitcher, spice_jars]; }; at = on_top; }];
+  }
+  export design Mantel : arrangement {
+    anchor = { query = { any = [hearth]; }; };
+    items = [{ query = { any = [brass_candlestick, ceramic_pitcher, herb_jar, stacked_tomes]; }; at = on_top; }];
+  }
+  export design TechConsole : arrangement {
+    anchor = { query = { any = [console]; }; };
+    items = [{ query = { any = [datapad, holo_puck, sample_canister, diag_beacon]; }; at = on_top; }];
+  }
+}

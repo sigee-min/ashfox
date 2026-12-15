@@ -1,3 +1,6 @@
+import { testStructureCatalog } from '../support/look';
+import { socketModel } from '../support/facing';
+import { boxProfile } from '../support/interior';
 import assert from 'node:assert/strict';
 import type { CardinalFacing } from '../../src/project/structure/contract';
 import type { InteriorRoomOp } from '../../src/project/structure/interiorDef';
@@ -10,7 +13,6 @@ import {
   type InteriorPropSpec,
   type InteriorRoomInput,
   type InteriorStorySpec,
-  type SubVoxelBoxIR,
 } from '../../src/compiler/structure/interior/contract';
 import { lowerInteriorAstToInput } from '../../src/compiler/structure/interior/lowerAst';
 import { transformInteriorOpByFrame } from '../../src/compiler/structure/interior/frameOp';
@@ -45,19 +47,6 @@ const makeRoom = (
   seed: 19,
 });
 
-const propGeometryCenterXz = (
-  boxes: readonly SubVoxelBoxIR[],
-  propId: string,
-): readonly [number, number] => {
-  const owned = boxes.filter((b) => b.id.startsWith(`${propId}:`));
-  assert.ok(owned.length > 0, `expected compiled boxes for prop ${propId}`);
-  const minX = Math.min(...owned.map((b) => b.from_16[0]));
-  const maxX = Math.max(...owned.map((b) => b.to_16[0]));
-  const minZ = Math.min(...owned.map((b) => b.from_16[2]));
-  const maxZ = Math.max(...owned.map((b) => b.to_16[2]));
-  return [(minX + maxX) / 2, (minZ + maxZ) / 2];
-};
-
 const assertStoryAlignedWithTarget = (
   solved: ReturnType<typeof solveRoom>,
   storyId: string,
@@ -66,7 +55,9 @@ const assertStoryAlignedWithTarget = (
 ): void => {
   const story = solved.resolved_room.stories?.find((s) => s.id === storyId);
   assert.ok(story, `missing resolved story ${storyId}`);
-  const [geomCx, geomCz] = propGeometryCenterXz(solved.boxes, targetId);
+  const collider = solved.custom_mounts.find((m) => m.id === targetId)!.colliders[0]!;
+  const geomCx = (collider.from[0] + collider.to[0]) * 8,
+    geomCz = (collider.from[2] + collider.to[2]) * 8;
   assert.deepEqual(
     story.center_xz_16,
     [geomCx, geomCz],
@@ -118,7 +109,8 @@ const testAllFourCardinalPosesAndFixedAnchorDelta = (): void => {
     },
     {
       name: 'south_wall_north',
-      at: [4, 1, 9],
+      // Keep the full bar clear of the door approach at x=5.
+      at: [2, 1, 9],
       initialFacing: 'south',
       expectedFacing: 'north',
       expectShift: [0, 0],
@@ -136,7 +128,7 @@ const testAllFourCardinalPosesAndFixedAnchorDelta = (): void => {
       [
         {
           id: 'bar',
-          kind: 'counter',
+          ...socketModel('std.station', 2, 1, ['north']),
           at: c.at,
           size: [2, 1],
           facing: c.initialFacing,
@@ -179,7 +171,9 @@ const testTranslationAndRotationCompose = (): void => {
     [
       {
         id: 'blocker',
-        kind: 'cabinet',
+        asset_alias: 'unit',
+        material: 'wood' as const,
+        profile: { ...boxProfile(2, 1.5), access: ['north'] as const },
         at: [1, 1, 3],
         size: [2, 1],
         facing: 'east',
@@ -187,7 +181,7 @@ const testTranslationAndRotationCompose = (): void => {
       },
       {
         id: 'bar',
-        kind: 'counter',
+        ...socketModel('std.station', 2, 1, ['north']),
         at: [1, 1, 4],
         size: [2, 1],
         facing: 'south',
@@ -234,24 +228,33 @@ const testAstLoweringImplicitVsExplicitFacing = (): void => {
     groups: [],
     draperies: [],
     props: [
-      { id: 'bar_a', kind: 'counter', at: [1, 1, 3], size: [2, 1] },
-      { id: 'bar_b', kind: 'counter', at: [1, 1, 6], size: [2, 1] },
+      { id: 'bar_a', kind: 'place', model: 'bar', at: [1, 1, 3], size: [2, 1] },
+      { id: 'bar_b', kind: 'place', model: 'bar', at: [1, 1, 6], size: [2, 1] },
     ],
     stories: [
       { id: 'implicit_story', kind: 'tavern_meal', on_target: 'bar_a' },
       { id: 'explicit_story', kind: 'tavern_meal', on_target: 'bar_b', facing: 'north' },
-      { id: 'floor_story', kind: 'tea_ceremony', on_target: 'floor', facing: 'west' },
+      { id: 'floor_story', kind: 'tavern_meal', on_target: 'floor', facing: 'west' },
     ],
   };
 
-  const framed = transformInteriorOpByFrame(op, IDENTITY_FRAME, roomMeta);
-  const lowered = lowerInteriorAstToInput(framed, roomMeta, openings, 7).roomInput;
+  const framed = transformInteriorOpByFrame(testStructureCatalog, op, IDENTITY_FRAME, roomMeta);
+  const lowered = lowerInteriorAstToInput(
+    testStructureCatalog,
+    framed,
+    roomMeta,
+    openings,
+    7,
+  ).roomInput;
   const loweredImplicit = lowered.stories?.find((s) => s.id === 'implicit_story');
   const loweredExplicit = lowered.stories?.find((s) => s.id === 'explicit_story');
   assert.equal(loweredImplicit?.facing_source, 'inherited', 'omitted story facing must inherit');
   assert.equal(loweredExplicit?.facing_source, 'authored', 'authored story facing must be sealed');
 
-  const solved = solveRoom(lowered);
+  const solved = solveRoom({
+    ...lowered,
+    props: lowered.props!.map((p) => ({ ...p, ...socketModel('std.station', 2, 1, ['north']) })),
+  });
   assert.equal(solved.resolved_room.props?.find((p) => p.id === 'bar_a')?.facing, 'east');
   assert.equal(solved.resolved_room.props?.find((p) => p.id === 'bar_b')?.facing, 'east');
   assertStoryAlignedWithTarget(solved, 'implicit_story', 'bar_a', 'east');
@@ -269,8 +272,8 @@ const testCompiledSurfacePoseSingleAuthority = (): void => {
   const jitterRoom = makeRoom(
     [
       {
-        id: 'stool_a',
-        kind: 'stool',
+        id: 'chair_a',
+        ...socketModel('std.sit', 1, 1),
         at: [4, 1, 4],
         size: [1, 1],
         facing: 'north',
@@ -279,9 +282,9 @@ const testCompiledSurfacePoseSingleAuthority = (): void => {
     ],
     [
       {
-        id: 'stool_story',
-        kind: 'tea_ceremony',
-        on_target: 'stool_a',
+        id: 'chair_story',
+        kind: 'tavern_meal',
+        on_target: 'chair_a',
         surface_y_16: 0,
         center_xz_16: [0, 0],
         facing: 'south',
@@ -291,35 +294,28 @@ const testCompiledSurfacePoseSingleAuthority = (): void => {
     0.85,
   );
   const solvedJitter = solveRoom(jitterRoom);
-  const resolvedStool = solvedJitter.resolved_room.props?.find((p) => p.id === 'stool_a');
-  assert.ok(resolvedStool);
-  const compiledJitter = compileInteriorProps(
-    [resolvedStool],
-    jitterRoom.style_dna,
-    jitterRoom.seed,
-  );
-  const compiledPose = compiledJitter.surface_poses.get('stool_a');
+  const resolvedChair = solvedJitter.resolved_room.props?.find((p) => p.id === 'chair_a');
+  assert.ok(resolvedChair);
+  const compiledJitter = compileInteriorProps([resolvedChair]);
+  const compiledPose = compiledJitter.surface_poses.get('chair_a');
   assert.ok(compiledPose, 'prop compiler must expose canonical surface pose keyed by prop id');
   const gridCenter: readonly [number, number] = [
-    (resolvedStool.at[0] + 0.5) * U,
-    (resolvedStool.at[2] + 0.5) * U,
+    (resolvedChair.at[0] + 0.5) * U,
+    (resolvedChair.at[2] + 0.5) * U,
   ];
-  assert.ok(
-    compiledPose.pivot_16[0] !== gridCenter[0] && compiledPose.pivot_16[2] !== gridCenter[1],
-    'organic jitter must shift compiled surface pose away from unjittered grid center',
-  );
-  const jitterStory = solvedJitter.resolved_room.stories?.find((s) => s.id === 'stool_story');
+  assert.deepEqual([compiledPose.pivot_16[0], compiledPose.pivot_16[2]], gridCenter);
+  const jitterStory = solvedJitter.resolved_room.stories?.find((s) => s.id === 'chair_story');
   assert.ok(jitterStory);
   assert.deepEqual(jitterStory.center_xz_16, [compiledPose.pivot_16[0], compiledPose.pivot_16[2]]);
   assert.equal(jitterStory.surface_y_16, compiledPose.surface_y_16);
   assert.equal(jitterStory.facing, compiledPose.facing);
-  assertStoryAlignedWithTarget(solvedJitter, 'stool_story', 'stool_a', compiledPose.facing);
+  assertStoryAlignedWithTarget(solvedJitter, 'chair_story', 'chair_a', compiledPose.facing);
 
   const rotRoom = makeRoom(
     [
       {
         id: 'rot_a',
-        kind: 'counter',
+        ...socketModel('std.station', 2, 1, ['north']),
         at: [2, 1, 4],
         size: [2, 1],
         facing: 'south',
@@ -328,7 +324,7 @@ const testCompiledSurfacePoseSingleAuthority = (): void => {
       },
       {
         id: 'rot_b',
-        kind: 'counter',
+        ...socketModel('std.station', 2, 1, ['north']),
         at: [6, 1, 4],
         size: [2, 1],
         facing: 'south',
@@ -358,14 +354,12 @@ const testCompiledSurfacePoseSingleAuthority = (): void => {
     ],
   );
   const solvedRot = solveRoom(rotRoom);
-  const compiledRot = compileInteriorProps(
-    solvedRot.resolved_room.props ?? [],
-    rotRoom.style_dna,
-    rotRoom.seed,
-  );
+  const compiledRot = compileInteriorProps(solvedRot.resolved_room.props ?? []);
   const rotPoseA = compiledRot.surface_poses.get('rot_a');
   const rotPoseB = compiledRot.surface_poses.get('rot_b');
-  const propHookA = compiledRot.hooks.find((h) => h.kind === 'station' && h.id === 'rot_a:station');
+  const propHookA = solvedRot.hooks.find(
+    (h) => h.kind === 'station' && h.id.endsWith(':rot_a:use'),
+  );
   assert.ok(rotPoseA && rotPoseB && propHookA && propHookA.kind === 'station');
   assert.equal(
     rotPoseA.facing,

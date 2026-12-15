@@ -1,9 +1,10 @@
+import { testStructureCatalog } from '../support/look';
+import { compileOne } from '../support/trimfixture';
 import { literal } from '../support/blocks';
 import { cell } from '../support/blocks';
 
 import { exportStructureNbt } from '../../src/export/minecraft/nbt';
 import { testSurfaceCatalog } from '../support/look';
-import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import { cacheBlockState } from '../../src/compiler/structure/mesh/faceTexture';
@@ -13,13 +14,7 @@ import {
   emitRoofEavesAndBargeboards,
   type TrimCtx,
 } from '../../src/compiler/structure/trim/trimEaves';
-import {
-  buildStructureBakedMesh,
-  compileStructureUnits,
-  exportStructureGltfResolved,
-  parseStructureSource,
-  type StructureSourceUnit,
-} from '../../src/index';
+import { buildStructureBakedMesh, exportStructureGltfResolved } from '../../src/index';
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 import { tileSemantics } from '../../src/compiler/structure/tiles/tileSemantics';
 
@@ -27,80 +22,73 @@ import { buildPackedStructureAtlases } from '../../src/compiler/structure/mesh/a
 
 import { bakeStructureTile } from '../../src/compiler/structure/mesh/tileBake';
 import { resolveTrimProfile } from '../../src/compiler/structure/trim/trimProfile';
-import { inferArchFromGridStates } from '../../src/compiler/structure/trim/trimProfile';
+import { resolveStructureTrimProfile } from '../../src/compiler/structure/trim/roomTrim';
 import { assertPublicTrimProfile } from '../support/trimregistry';
 import { testStructureSource } from '../support/structuresource';
 
 import { assertMixedRidges } from '../support/crown';
 const validator = require('gltf-validator');
 
-const relPosix = (_owner: string, spec: string): string => spec;
-
-const compileOne = (src: string, file = 'test.ashfox') => {
-  const units = new Map<string, StructureSourceUnit>([[file, parseStructureSource(src, file)]]);
-  return compileStructureUnits(testStructureCatalog, file, units, {}, relPosix);
-};
-
 const testTrimProfilesAcrossGenres = (): void => {
-  const med = resolveTrimProfile('medieval');
+  const med = resolveTrimProfile(testStructureCatalog.trim, 'medieval');
   assert.equal(med.family, 'medieval');
   assert.equal(med.primaryTile, 'timber_trim');
   assert.equal(med.bracketTile, 'iron_flue');
   assert.equal(med.slots.crown.eaveTile, 'dark_oak_planks');
 
-  const fan = resolveTrimProfile('fantasy');
+  const fan = resolveTrimProfile(testStructureCatalog.trim, 'fantasy');
   assert.equal(fan.primaryTile, 'timber_trim');
   assert.equal(fan.bracketTile, 'iron_flue');
 
-  const sciCyan = resolveTrimProfile('scifi');
+  const sciCyan = resolveTrimProfile(testStructureCatalog.trim, 'scifi');
   assert.equal(sciCyan.primaryTile, 'scifi_rib');
   assert.equal(sciCyan.accentTile, 'scifi_led_cyan');
   assert.equal(sciCyan.accentLayer, 'emissive');
   assert.equal(sciCyan.showFlowerBox, false);
 
-  const sciAmber = resolveTrimProfile('scifi', { accentHex: '#ffaa38' });
+  const sciAmber = resolveTrimProfile(testStructureCatalog.trim, 'scifi', { accentHex: '#ffaa38' });
   assert.equal(sciAmber.accentTile, 'scifi_led_amber');
 
-  const mod = resolveTrimProfile('modern');
+  const mod = resolveTrimProfile(testStructureCatalog.trim, 'modern');
   assert.equal(mod.primaryTile, 'anodized_mullion');
   assert.equal(mod.slots.crown.eaveTile, 'concrete_coping');
 
-  const dun = resolveTrimProfile('dungeon');
+  const dun = resolveTrimProfile(testStructureCatalog.trim, 'dungeon');
   assert.equal(dun.corbelTile, 'weathered_stone');
   assert.equal(dun.bracketTile, 'riveted_iron');
 
-  const ind = resolveTrimProfile('industrial');
+  const ind = resolveTrimProfile(testStructureCatalog.trim, 'industrial');
   assert.equal(ind.primaryTile, 'riveted_iron');
   assert.equal(ind.corbelTile, 'weathered_stone');
 
-  const post = resolveTrimProfile('postapoc');
+  const post = resolveTrimProfile(testStructureCatalog.trim, 'postapoc');
   assert.equal(post.primaryTile, 'rusted_iron');
   assert.equal(post.corbelTile, 'weathered_stone');
 
-  const custom = resolveTrimProfile('scifi', { trimTile: 'polished_andesite' });
+  const custom = resolveTrimProfile(testStructureCatalog.trim, 'scifi', {
+    trimTile: 'polished_andesite',
+  });
   assert.equal(custom.primaryTile, 'polished_andesite');
   assert.equal(custom.mullionTile, 'polished_andesite');
 
-  assert.equal(
-    inferArchFromGridStates(['minecraft:air', 'minecraft:cyan_concrete'].map(cell)),
-    'scifi',
+  const { grid } = compileOne(
+    'ashfox 1 structure fallback { size = (4b,4b,4b); box { from = (0b,0b,0b); to = (1b,1b,1b); block = "minecraft:stone"; } }',
   );
-  assert.equal(
-    inferArchFromGridStates(['minecraft:air', 'minecraft:smooth_quartz'].map(cell)),
-    'modern',
-  );
-  assert.equal(
-    inferArchFromGridStates(['minecraft:air', 'minecraft:exposed_copper'].map(cell)),
-    'industrial',
-  );
-  assert.equal(
-    inferArchFromGridStates(['minecraft:air', 'minecraft:deepslate_bricks'].map(cell)),
-    'dungeon',
-  );
-  assert.equal(
-    inferArchFromGridStates(['minecraft:air', 'minecraft:oak_planks'].map(cell)),
-    'medieval',
-  );
+  for (const block of [
+    'cyan_concrete',
+    'smooth_quartz',
+    'exposed_copper',
+    'deepslate_bricks',
+    'oak_planks',
+  ]) {
+    assert.equal(
+      resolveStructureTrimProfile({
+        ...grid,
+        states: [cell('minecraft:air'), cell('minecraft:' + block)],
+      }).arch,
+      'rustic',
+    );
+  }
 };
 
 const makeGenreRoomSource = (
@@ -110,7 +98,7 @@ const makeGenreRoomSource = (
   door: string,
   extraArch = '',
 ): string => `ashfox 1
-structure ${id} {
+structure ${id} { import "std/asset/furniture/pendant" as hanging;
   density = 2;
   seed = 17;
   size = (11b, 9b, 11b);
@@ -127,7 +115,7 @@ structure ${id} {
       plinth = wall; floor = floor; wall = wall; ceiling = wall;
       interior {
         dna { arch = ${arch}; }
-        pendant room_lamp { on = center; drop = 0.75; }
+        place room_lamp { asset = hanging; }
         ${extraArch}
       }
     }
@@ -198,7 +186,7 @@ const testCrownBoards = (base: ReturnType<typeof compileOne>['grid']): void => {
     ['industrial', 'riveted_iron', 2, 2.7],
   ] as const) {
     for (const trimTile of [undefined, 'polished_andesite']) {
-      const profile = resolveTrimProfile(arch, { trimTile });
+      const profile = resolveTrimProfile(testStructureCatalog.trim, arch, { trimTile });
       assertCrownBoards(ctx, profile, trimTile ?? preset, depth, height);
     }
   }
@@ -239,7 +227,7 @@ const testDnaTrimEmissionInCompiledStructures = (): void => {
     testSurfaceCatalog,
     modern.grid,
     modern.lighting,
-    {},
+    modern.customModels,
     {
       trimTile: 'polished_andesite',
     },
@@ -286,7 +274,7 @@ const makeRoofTestSource = (
   style: 'flat_parapet' | 'cantilever' | 'armored_bulkhead',
   omitStair = false,
 ): string => `ashfox 1
-structure ${id} {
+structure ${id} { import "std/asset/furniture/pendant" as hanging;
   density = 2;
   seed = 33;
   size = (13b, 12b, 13b);
@@ -304,7 +292,7 @@ structure ${id} {
     room hall {
       from = (2b, 2b); size = (9b, 9b); kind = lab;
       plinth = rib; floor = deck; wall = wall; frame = rib; ceiling = rib;
-      interior { dna { arch = ${style === 'armored_bulkhead' ? 'scifi' : 'modern'}; } pendant room_lamp { on = center; drop = 0.75; } }
+      interior { dna { arch = ${style === 'armored_bulkhead' ? 'scifi' : 'modern'}; } place room_lamp { asset = hanging; } }
     }
     facade hall.south { door { at = center; width = 1b; height = 2b; block = door; } }
     facade hall.east { window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; } }

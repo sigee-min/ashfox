@@ -7,10 +7,10 @@
 
 공용 `ashfox 1` 헤더 아래 진입점 `structure` 또는 재사용 `module`을 선언합니다.
 
-| 단위                 | 역할                               | 허용 선언                                                                                                                                                                                                                             |
-| -------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `structure id { … }` | 빌드 가능한 건축물 진입점          | `import`, `traits`, `density`, `seed`, `size`, `role`, `origin_y`, `data_version`, `params`, `outputs`, `preview`, `palette`, `prefab`, `floor`, `staircase`, `roof`, `weathering`, `anchor`, `volume`, `zone`, `mc_block`, 복셀 연산 |
-| `module id { … }`    | 공용 프리팹·스키마·가구 라이브러리 | `import`, `palette`, `export schema`, `export prefab`, `prefab`                                                                                                                                                                       |
+| 단위                 | 역할                               | 허용 선언                                                                                                                                                                                                                     |
+| -------------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `structure id { … }` | 빌드 가능한 건축물 진입점          | `import`, `traits`, `density`, `seed`, `size`, `origin_y`, `data_version`, `params`, `outputs`, `preview`, `palette`, `prefab`, `floor`, `staircase`, `roof`, `weathering`, `anchor`, `volume`, `zone`, `mc_block`, 복셀 연산 |
+| `module id { … }`    | 공용 프리팹·스키마·가구 라이브러리 | `import`, `palette`, `export schema`, `export prefab`, `prefab`                                                                                                                                                               |
 
 - 필요하면 구조물마다 [배치 특성](model.md#placement-traits)을 한 번 선언합니다.
 
@@ -22,13 +22,13 @@
 - `params { w = 13; half = floor(w / 2); }`: 스칼라 식과 `(x, z)` / `(x, y, z)` 좌표에서 쓰는 매개변수와 수학 함수(`floor`, `ceil`, `round`, `min`, `max`, `abs`, `clamp`).
 - 좌표 `(x, y, z)`는 `0`부터 시작하는 복셀 격자이며 `+y`가 위쪽, `-z`가 북쪽(`forward = north`)입니다.
 
-### 구조물 역할
+### 구조물 태그
 
-`role`은 월드에 건물의 용도를 알립니다. 선택 항목이며 `dwelling`, `row_house`, `farmhouse`, `shop`, `inn`, `chapel`, `hall`, `keep`, `forge`, `barn`, `mill`, `watchtower`, `gate`, `camp`, `tree`, `prop` 중 하나를 씁니다. 정착지는 이 값으로 구역·대지·마당을 고르고 [채움 건물](worlds.md#settlement-layout)로 반복할 수 있는지 정합니다. 역할이 없는 구조물은 반복되지 않습니다.
+`traits { tags = [workshop, forge]; activities = [smithing]; }`처럼 태그와 활동을 선언합니다. `structure_audit` 레코드의 태그 조건으로 대지, 마당, 감사 방법을 선택합니다. 일치하는 규칙이 없으면 지정한 위치에만 건물을 배치합니다.
 
 ### 나무 구조물
 
-`role = tree`는 순수 복셀 블록 구조물 나무입니다. 나무는 건물 프로필 대신 `tree` 감사 프로필을 쓰므로 빈 벽·박공, 외피, 실내, 방수, 파사드 검사는 실행하지 않습니다. 하드 게이트는 `visible_geometry`, `tree_grounded`(`origin_y`로 뿌리를 아래에 묻어도 작성 좌표 지면 `y = 0`에 닿는 수피), `tree_trunk_mass`, `tree_canopy`(`deadwood_log`만 쓴 고사목만 잎 없이 허용), `tree_species_states`(수종 수피 원목, 수종 잎, `minecraft:vine`만 허용), `tree_connected`(복셀의 `>= 95%`가 작성 좌표 `y = 0`에 닿은 수피와 연결)입니다. `architecture` 축은 나무 해부 구조(수관 부피, 뿌리 퍼짐, 키)를, `craft` 축은 수관 실루엣과 수종 다양성을 채점합니다.
+`traits { tags = [tree]; }`는 순수 복셀 블록 구조물 나무입니다. 나무는 건물 프로필 대신 `tree` 감사 프로필을 쓰므로 빈 벽·박공, 외피, 실내, 방수, 파사드 검사는 실행하지 않습니다. 하드 게이트는 `visible_geometry`, `tree_grounded`(`origin_y`로 뿌리를 아래에 묻어도 작성 좌표 지면 `y = 0`에 닿는 수피), `tree_trunk_mass`, `tree_canopy`(`deadwood_log`만 쓴 고사목만 잎 없이 허용), `tree_species_states`(수종 수피 원목, 수종 잎, `minecraft:vine`만 허용), `tree_connected`(복셀의 `>= 95%`가 작성 좌표 `y = 0`에 닿은 수피와 연결)입니다. `architecture` 축은 나무 해부 구조(수관 부피, 뿌리 퍼짐, 키)를, `craft` 축은 수관 실루엣과 수종 다양성을 채점합니다.
 
 수종 수피 원목은 `minecraft:oak_log`, `spruce_log`, `dark_oak_log`, `birch_log`, `palm_log`, `pine_log`, `willow_log`, `cherry_log`, `deadwood_log`입니다. 컷아웃 잎은 모든 잎 수종(`oak`, `birch`, `conifer`, `palm`, `shrub`, `berry`, `willow`, `sakura`, `maple_autumn`, `spruce_snow`, `larch_gold`, `linden_urban`, `cypress`, `acacia`, `moss_vine`, `ginkgo_gold`)의 `minecraft:<species>_leaves`와 `spruce_leaves`입니다. 잎은 월드 `leaf_base.png` 아틀라스와 같은 16x16 픽셀을 쓰므로 단독 나무 GLB가 월드 안 잎과 일치합니다. 기본 Java `.nbt` 출력은 Ashfox 전용 수종을 가장 가까운 바닐라 블록으로 기록하며(예: `willow_log`는 `minecraft:mangrove_log`, `palm_leaves`는 `minecraft:jungle_leaves`) 블록 상태 속성은 유지합니다.
 
@@ -40,7 +40,7 @@
 structure oak_sapling {
   import "std/structure/tree/anatomy" as anatomy;
   import "std/structure/tree/palette" as tree;
-  role = tree; origin_y = -2; density = 1; seed = 4127; size = (15b, 15b, 15b);
+  traits { tags = [tree]; } origin_y = -2; density = 1; seed = 4127; size = (15b, 15b, 15b);
   params { trunk_h = 7; crown_r = 4; crown_y = trunk_h + 1; }
   export design young { trunk_h: int = 5; crown_r: int = 3; }
   palette { bark = tree.Oak.bark; leaves = tree.Oak.leaves; }
@@ -52,7 +52,7 @@ structure oak_sapling {
 
 ### 월드 소품과 토목 키트
 
-`role = prop` 구조물에는 월드에 배치할 소품이나 키트 조각의 블록 격자를 작성합니다. 예를 들어 `assets/structures/nature/`에 바위(`natural_boulder`), 쓰러진 나무와 그루터기(`deadfall`), 관목과 생울타리(`shrub_hedge`) 구조물을 둘 수 있습니다. 각 구조물의 `export design` 이름은 월드에서 배치할 수 있는 에셋 ID입니다. 기존 쓰러진 나무 구조물 이름, 파일 이름, 월드 임포트 별칭은 `deadfall`로 바꾸세요. `oak_log`, `spruce_log`, `mossy_stump` 디자인 이름은 그대로 사용합니다.
+`traits { tags = [prop]; }` 구조물에는 월드에 배치할 소품이나 키트 조각의 블록 격자를 작성합니다. 예를 들어 `assets/structures/nature/`에 바위(`natural_boulder`), 쓰러진 나무와 그루터기(`deadfall`), 관목과 생울타리(`shrub_hedge`) 구조물을 둘 수 있습니다. 각 구조물의 `export design` 이름은 월드에서 배치할 수 있는 에셋 ID입니다. 기존 쓰러진 나무 구조물 이름, 파일 이름, 월드 임포트 별칭은 `deadfall`로 바꾸세요. `oak_log`, `spruce_log`, `mossy_stump` 디자인 이름은 그대로 사용합니다.
 
 `assets/structures/civil/`의 `fort_bastion_tower`와 `fort_gatehouse`는 각각 하나의 구조물로 배치됩니다. `bridge_arch`, `bridge_timber`, `bridge_girder`, `bridge_ford`는 `deck_slice`, `abutment`, `pier_shaft` 같은 이름의 디자인으로 반복 배치할 조각을 제공합니다. 월드 컴파일러는 가져온 구조물의 격자를 계획된 위치와 방향에 맞춰 배치합니다. 월드 임포트와 배치 방법은 [월드 소품과 키트](worlds.md#world-props-and-kits)를 참고하세요.
 
@@ -112,7 +112,8 @@ structure oak_sapling {
 
 - `dna { arch = …; [furn = …;] [mood = …;] [organic = 0..1;] }`: 폐쇄형 건축 스타일 DNA(`rustic`, `japanese`, `modern`, `scifi`, `gothic`, `desert`, `industrial`, `nordic`)와 조명 분위기(`warm_hearth`, `zen_daylight`, `minimal_bright`, `cyber_neon`, `arcane_dusk`, `sunbaked_ochre`)를 지정합니다.
 - `architecture`: 5겹 실내 쉘(`floor_pattern`, `baseboard`, `wainscot`, `molding`, `ceiling`)을 제어하며 `open_truss`, `slatted`, `coffered`, `vault`, `led_strip`, `neon_channel`을 지원합니다. 선택적 `ceiling_finish = full | exposed`(기본값 `full`)는 천장 마감 형상이 구조 천장 높이 아래로 돌출할지 제어합니다. `exposed`는 천장 트림(스킨·슬랫·둘레 플레이트·코퍼 리브·코브)을 생략하고 `open_truss` 부재를 천장 높이에서 시작해 아래로 내려오지 않게 합니다.
-- 볼륨·배치·스토리: `platform`/`sunken`, `mezzanine`, `open_truss`, `alcove`, `partition`, `wall_line`, `centerpiece`, `corner` 안에 가구(`dining_set`, `l_counter`, `low_table`, `cushion`, `sofa`, `shelving`, `terminal`, `console_terminal`, `holo_screen`, `barrel_rack`, `cabinet`), 드레이퍼리(`curtains`, `noren`, `banner`, `chains`, `cables`, `pipes`), 탁상 스토리(`tavern_meal`, `tea_ceremony`, `scholar_study`, `modern_workspace`, `scifi_diagnostics`, `hearth_prep`, `alchemy_brew`)를 조합합니다.
+- `platform`과 `sunken`, `mezzanine`, `open_truss`, `alcove`, `partition`, `wall_line`으로 공간을 나눕니다. 가구와 조명은 가져온 에셋을 `place`의 `asset`에 지정해 배치합니다. `group`에 배치 레코드를 지정하면 기준 가구에 맞춰 주변 소품도 함께 놓입니다.
+- 식탁에 조리 도구를 놓으려면 `std/structure/arrangement/surfaces`를 `sets`로, `std/asset/furniture/decor`를 `decor`로 가져옵니다. 식탁의 `place` 블록에 `group = sets.KitchenPrep;`을 추가하면 가져온 소품에서 조리에 쓸 항목을 선택합니다.
 - 정본 형상에 따른 여유 공간 판정: 최종 서브복셀 형상이 보행 가능 여부, 머리 공간, 출입구와 창문의 막힘, 좌석과 작업대의 접근 가능 여부를 결정합니다. 창문에 인접한 천장 보는 머리 공간 검사에서 머리 위 구조물로 판정되지만, 창문 개구부 안으로 들어오는 보는 여전히 개구부를 막습니다. 폭이 넓은 좌석과 작업대는 확정된 가구 바닥 면적을 기준으로 도달 가능한 접근 셀을 찾으며, 탁상 스토리는 이를 받치는 작업대의 접근 셀을 사용하며, `on = floor`로 지정한 스토리는 방 바닥을 기준으로 접근 가능 여부를 판정합니다. `stair_at`을 지정한 메자닌에는 도달 가능한 계단 하단이 있어야 하며, 이용 가능한 상부 계단참이나 데크로 이어지는 다른 출입구가 필요합니다. 여유 공간 검증 영수증에는 막힌 개구부·좌석/작업대·계단의 수, 측정된 머리 공간, 도달 가능한 셀 수가 기록됩니다. 바닐라 NBT의 여유 공간은 별도의 증거로 남습니다. 최소 2블록의 머리 공간은 필수 게이트로 유지되며, 이동 품질 점수에는 머리 공간이 3블록 이상인 도달 가능한 셀의 비율(`comfortable_headroom_ratio`)이 반영됩니다.
 - 실제 격자 점유: 이동 경로와 소품 배치는 `set`, `box`, `carve` 편집을 포함한 최종 평가된 방 형태, 실제 블록, 바닥 지지를 사용합니다. 명시적으로 배치한(`at`) 소품이 실제 고체 블록과 겹치거나 필요한 지지를 받지 못하면 방, 소품, 충돌 셀을 나타내는 컴파일 오류가 발생합니다. 앵커 기반 소품은 지지된 빈 셀을 탐색하며 적합한 셀이 없으면 배치 불가 진단을 보고합니다. 러그는 바닥 지지가 필요하지만 이동 셀을 막지 않고, 벽과 천장 고정 소품은 대신 고정할 표면이 필요하며 소품 본체가 있는 높이에서만 이동을 방해합니다.
 - 시맨틱 방향과 실내 게이트: `facing`을 생략하거나 자동으로 결정하게 하면 배치 후 솔버가 좌석을 인접한 중심 가구(`table`, `counter`, `terminal`, `fireplace`) 쪽으로 돌리고, 벽에 붙는 수납장과 벽난로는 벽을 등지게 정렬하면서 출입구와 작업대 앞에 `>= 1b` 여유를 유지합니다. 실내 감사 하드 게이트는 `chair_facing_wall`, `backwards_wall_furniture`, `blocked_seat_entry`, `blocked_station_access`, `unpaired_seat_misaligned`를 위반하면 실패합니다. `no_floating_blocks`는 GLB로 내보내는 것과 같은 서브복셀 형상을 검사합니다. 모든 소품·잡동사니·스토리 박스는 바닥이나 벽의 실제 블록, 또는 매달리거나 벽에 고정된 설치물까지 접촉으로 이어져야 합니다. 접촉은 실제 표면과 회전된 바닥 면적(`rotation_deg`)으로 판정하므로, 아래에 받치는 것 없이 바닥보다 높게 띄우거나 `sunken` 구덩이 위에 원래 바닥 높이로 두거나 뚫린 아치에 붙인 가구는 실패합니다.
@@ -130,4 +131,4 @@ npx --no-install ashfox render --view cutaway docs/showcase/assets/structures/ti
 npx --no-install ashfox build docs/showcase/.ashfoxworkspace --json
 ```
 
-내장 `"std/structure/..."` 건축(`medieval`), 나무(`tree/palette` 수종 수피·잎 디자인, `tree/anatomy` 참나무 수피 `RootFlare`, `ButtressFlare`, `Bough`, `Twig` 프리팹) 및 모듈형 던전(`dungeon/corridor`, `dungeon/chamber`, `dungeon/trap_gate` 및 `TrapPlate` 훅) 모듈은 `ashfox library std list structure`로 조회할 수 있습니다. 단독 `ashfox build`는 선언된 `outputs = [...];`(또는 `outputs { ... }`)를 따르며 기본값으로 같은 `.ashfox` 원본에서 `.nbt`(`java_structure`)와 `1 block = 1.0m` `.glb`, 그리고 `.structure.json`(`PlayableStructureMeta` 충돌체·시맨틱 구역·조명·소켓·상호작용 요소)을 함께 생성합니다. GLB 빌드는 은면·트림 스트립 컬링, 서브복셀 아틀라스 배칭, 반복 커스텀 소품 GPU 인스턴싱(`EXT_mesh_gpu_instancing`), 3단계 시맨틱 LOD(`_LOD0`, 삼각형 `<= 25%`(`role = tree` 컷아웃 수관은 `<= 60%`) 단순 외피 `_LOD1`, 단일 드로우 정점 컬러 원거리 헐 `_LOD2` 및 `extras.ashfoxTier`/`extras.ashfoxLod`)를 적용하며 구조물은 `<= 18` 드로우 콜 / `<= 18,000` 삼각형 / `<= 350 KB`(`compound`는 `<= 28` / `<= 45,000` / `<= 1.1 MB`) 예산 내에서 출력됩니다. 나무가 아닌 모든 구조물은 6개 하드 게이트(`visible_geometry`, `ground_contact`, `structural_continuity`, `playable_circulation`, `weatherproof_enclosure`, `valid_minecraft_ids`)와 4개 축 100점 감사(`architecture`, `facade`, `interior`, `craft`, `>= 75` 통과, `>= 85` 우수)를 만족해야 합니다. `preview exterior { sheet = exterior; }`, `preview cutaway { sheet = cutaway; }`, `preview interior { sheet = interior; }`를 선언해 외관 입면·층별 수평 단면·실내 눈높이 시점을 점검할 수 있으며, 미사용 팔레트 키·import·비공개 프리팹은 컴파일 단계에서 차단됩니다.
+내장 `"std/structure/..."` 건축(`medieval`), 나무(`tree/palette` 수종 수피·잎 디자인, `tree/anatomy` 참나무 수피 `RootFlare`, `ButtressFlare`, `Bough`, `Twig` 프리팹) 및 모듈형 던전(`dungeon/corridor`, `dungeon/chamber`, `dungeon/trap_gate` 및 `TrapPlate` 훅) 모듈은 `ashfox library std list structure`로 조회할 수 있습니다. 단독 `ashfox build`는 선언된 `outputs = [...];`(또는 `outputs { ... }`)를 따르며 기본값으로 같은 `.ashfox` 원본에서 `.nbt`(`java_structure`)와 `1 block = 1.0m` `.glb`, 그리고 `.structure.json`(`PlayableStructureMeta` 충돌체·시맨틱 구역·조명·소켓·상호작용 요소)을 함께 생성합니다. GLB 빌드는 은면·트림 스트립 컬링, 서브복셀 아틀라스 배칭, 반복 커스텀 소품 GPU 인스턴싱(`EXT_mesh_gpu_instancing`), 3단계 시맨틱 LOD(`_LOD0`, 삼각형 `<= 25%`(`traits { tags = [tree]; }` 컷아웃 수관은 `<= 60%`) 단순 외피 `_LOD1`, 단일 드로우 정점 컬러 원거리 헐 `_LOD2` 및 `extras.ashfoxTier`/`extras.ashfoxLod`)를 적용하며 구조물은 `<= 18` 드로우 콜 / `<= 18,000` 삼각형 / `<= 350 KB`(`compound`는 `<= 28` / `<= 45,000` / `<= 1.1 MB`) 예산 내에서 출력됩니다. 나무가 아닌 모든 구조물은 6개 하드 게이트(`visible_geometry`, `ground_contact`, `structural_continuity`, `playable_circulation`, `weatherproof_enclosure`, `valid_minecraft_ids`)와 4개 축 100점 감사(`architecture`, `facade`, `interior`, `craft`, `>= 75` 통과, `>= 85` 우수)를 만족해야 합니다. `preview exterior { sheet = exterior; }`, `preview cutaway { sheet = cutaway; }`, `preview interior { sheet = interior; }`를 선언해 외관 입면·층별 수평 단면·실내 눈높이 시점을 점검할 수 있으며, 미사용 팔레트 키·import·비공개 프리팹은 컴파일 단계에서 차단됩니다.

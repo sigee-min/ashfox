@@ -118,10 +118,23 @@ const fixturePackages = (mode: Mode, local: boolean, missing: Missing) => {
   return packages;
 };
 
-const compile = (mode: Mode, target: string, missing: Missing = 'none', height = 10) => {
+const compile = (
+  mode: Mode,
+  target: string,
+  missing: Missing = 'none',
+  height = 10,
+  mounted?: string,
+  module?: string,
+  scatter = false,
+) => {
   const embedded = mode !== 'direct';
   const local = target.startsWith('./');
   const packages = fixturePackages(mode, local, missing);
+  if (scatter) packages[0]!.manifest.modules.push({ subpath: './cup', path: 'cup.ashfox' });
+  if (module)
+    packages
+      .find((p) => p.name === 'buildings')!
+      .manifest.modules.push({ subpath: './decor', path: 'decor.ashfox' });
   const config = {
     format: 'ashfox-workspace',
     version: 1,
@@ -133,13 +146,36 @@ const compile = (mode: Mode, target: string, missing: Missing = 'none', height =
     exports: [],
   };
   return compileDirectoryWorkspace(JSON.stringify(config), [
-    { path: 'assets/models/prop.ashfox', source: prop(target) },
+    {
+      path: 'assets/models/prop.ashfox',
+      source: mounted
+        ? prop(target).replace(
+            'settings {',
+            'traits { mount = wall; tags = [plaque]; contact = metal; } settings {',
+          )
+        : prop(target),
+    },
+    ...(scatter
+      ? [
+          {
+            path: 'assets/models/cup.ashfox',
+            source: prop(target)
+              .replace('model prop', 'model cup')
+              .replace('#557788', '#bb8855')
+              .replace(
+                'settings {',
+                'traits {mount = surface; tags = [cup]; contact = glass;} anchor wick : std.toggle_light { at = (1u,8u,0u); color = "#ffcc88"; default_on = false; } anchor brew : std.station { at = (0u,4u,0u); facing = north; station_kind = "tea"; } settings {',
+              ),
+          },
+        ]
+      : []),
     { path: 'assets/module/rigs/kit.ashfox', source: rig },
     {
       path: local ? 'assets/models/kit.ashfox' : 'assets/module/shared/kit.ashfox',
       source: kit(height),
     },
-    ...(embedded ? [{ path: 'assets/structures/house.ashfox', source: house }] : []),
+    ...(module ? [{ path: 'assets/structures/decor.ashfox', source: module }] : []),
+    ...(embedded ? [{ path: 'assets/structures/house.ashfox', source: mounted ?? house }] : []),
   ]);
 };
 
@@ -250,13 +286,13 @@ const entry = 'assets/structures/lodge.ashfox';
 const lodge = `ashfox 1 structure lodge {
   import "std/asset/notice_board" as board;
   size = (15b, 8b, 15b);
-  palette { oak = "minecraft:oak_planks"; sign = asset(board, "minecraft:lantern[hanging=true]"); }
+  palette { oak = "minecraft:oak_planks";  }
   floor ground { y = 0b; height = 6b;
     room hall { from = (1b, 1b); size = (13b, 13b); kind = hall; floor = oak; wall = oak; ceiling = oak;
       interior {
         dna { arch = rustic; organic = 0; }
         architecture { floor_pattern = plank; baseboard = none; wainscot = none; ceiling = flat; }
-        chandelier hanging { on = center; asset = sign; drop = 1; }
+        place hanging { asset = board; }
       }
     }
   }
@@ -328,3 +364,128 @@ assert.equal(duplicate.diagnostics[0]?.code, 'record.duplicate');
 assert.match(duplicate.diagnostics[0]!.message, /one\.ashfox.*two\.ashfox/);
 const isolated = checkRecords(['one']);
 assert.ok(isolated.ok, isolated.ok ? '' : JSON.stringify(isolated.diagnostics));
+
+const wallHost = house
+  .replace('post = asset(prop, "minecraft:oak_planks");', '')
+  .replace('size = (5b, 5b, 5b);', 'size = (9b, 7b, 9b);')
+  .replace('palette {', 'palette { oak = "minecraft:oak_planks";')
+  .replace(
+    'set { at = (2b, 1b, 2b); block = post; facing = north; }',
+    `floor f { y = 0b; height = 6b;
+  room r { from = (0b, 0b); size = (9b, 9b); kind = living; floor = oak; wall = oak; ceiling = oak;
+    interior { place plaque { asset = prop; } }
+  }
+}`,
+  );
+const placedWall = compile('embedded', 'shared/fur', 'none', 10, wallHost);
+assert.ok(placedWall.ok, JSON.stringify(placedWall.ok ? [] : placedWall.diagnostics));
+const host = placedWall.products.find((p) => p.kind === 'structure')!.structure;
+const mountedRoom = host.grid.interiors![0]!;
+const plaque = mountedRoom.custom_mounts[0]!;
+assert.equal(plaque.mount_on, 'wall');
+assert.equal(plaque.facing, 'south');
+assert.equal(plaque.at_16[2], 18, 'back of four-unit plaque touches the north wall at z = 16');
+assert.deepEqual(plaque.colliders?.[0]?.from, [4.375, 1, 1]);
+assert.deepEqual(plaque.colliders?.[0]?.to, [4.625, 1.625, 1.25]);
+assert.ok(
+  host.playableMeta.colliders.some(
+    ({ from, to }) => from[2] === -3.5 && to[2] === -3.25 && to[1] === 1.625,
+  ),
+);
+const floating = compile(
+  'embedded',
+  'shared/fur',
+  'none',
+  10,
+  wallHost.replace('asset = prop;', 'asset = prop; at = (4, 2, 4);'),
+);
+assert.ok(!floating.ok);
+assert.match(floating.diagnostics[0]!.message, /plaque/);
+
+const place = (fields: string, module?: string) =>
+  compile(
+    'embedded',
+    'shared/fur',
+    'none',
+    10,
+    wallHost
+      .replace('place plaque { asset = prop; }', 'place plaque { ' + fields + ' }')
+      .replace('../models/prop.ashfox', module ? './decor.ashfox' : '../models/prop.ashfox'),
+    module,
+  );
+for (const fields of ['asset = prop;', 'query = { all = [plaque]; }; against = wall;']) {
+  const result = place(fields);
+  assert.ok(result.ok, JSON.stringify(result.ok ? [] : result.diagnostics));
+  const product = result.products.find((p) => p.kind === 'structure')!.structure;
+  assert.deepEqual(product.grid.interiors![0]!.custom_mounts, [plaque]);
+}
+for (const fields of [
+  '',
+  'asset = prop; query = { any = [plaque]; };',
+  'query = { allt = [plaque]; };',
+  'asset = prop; against = north;',
+  'asset = prop; rotation_deg = 45;',
+  'asset = post;',
+]) {
+  assert.equal(place(fields).ok, false, fields);
+}
+const noMatch = place('query = { all = [plaqe]; };');
+assert.ok(!noMatch.ok);
+assert.match(noMatch.diagnostics[0]!.message, /Closest tags: plaque/);
+
+assert.equal(plaque.colliders?.[0]?.material, 'metal');
+const decor = `ashfox 1 module decor {
+ import "../models/prop.ashfox" as inner;
+ export design Sign : asset_ref { source = inner; }
+}`;
+for (const selector of ['asset = prop.Sign;', 'query = { any = [plaque]; };']) {
+  const linked = place(selector, decor);
+  assert.ok(linked.ok, JSON.stringify(linked.ok ? [] : linked.diagnostics));
+  const compiled = linked.products.find((p) => p.kind === 'structure')!.structure;
+  assert.deepEqual(compiled.grid.interiors![0]!.custom_mounts, [
+    { ...plaque, asset_alias: 'assets/structures/decor.ashfox#inner' },
+  ]);
+}
+assert.equal(place('asset = prop.inner;', decor).ok, false);
+const scatter = (fields: string) =>
+  compile(
+    'embedded',
+    'shared/fur',
+    'none',
+    10,
+    wallHost
+      .replace('structure house {', 'structure house { import "../models/cup.ashfox" as cup;')
+      .replace(
+        'place plaque { asset = prop; }',
+        'place plaque { asset = prop; } scatter cups { query = { any = [cup,bottle]; }; ' +
+          fields +
+          ' }',
+      ),
+    undefined,
+    true,
+  );
+const stacked = scatter('on = plaque; count = 1;');
+assert.ok(stacked.ok, JSON.stringify(stacked.ok ? [] : stacked.diagnostics));
+const tower = stacked.products.find((p) => p.kind === 'structure')!.structure;
+const wick = tower.hooks!.anchors.find((a) => a.schema === 'std.toggle_light')!;
+assert.deepEqual(wick.position, [-0.0625, 2.125, -3.375]);
+assert.equal(wick.props.default_on, false);
+const glow = tower.playableMeta.lights.find((l) => l.id === wick.props.light_id)!;
+assert.deepEqual(glow.position, wick.position);
+assert.equal(glow.color, '#ffcc88');
+const station = tower.hooks!.anchors.find((a) => a.schema === 'std.station')!;
+assert.equal(station.props.station_kind, 'tea');
+assert.deepEqual(station.normal, [0, 0, 1]);
+const cup = tower.grid.interiors![0]!.custom_mounts[1]!;
+assert.deepEqual(cup.at_16, [72, 26, 18]);
+assert.equal(cup.facing, plaque.facing);
+assert.equal(cup.colliders?.[0]?.material, 'glass');
+assert.equal(cup.colliders?.[0]?.from[1], plaque.colliders?.[0]?.to[1]);
+for (const fields of [
+  'on = plaque; count = 0;',
+  'on = plaque; count = 97;',
+  'on = plaque; count = 2;',
+  'on = missing; count = 1;',
+  'count = 1;',
+])
+  assert.equal(scatter(fields).ok, false, fields);

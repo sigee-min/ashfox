@@ -15,7 +15,7 @@ import {
 } from './contract';
 import { repaveLane } from './pavingIndex';
 import { CIVIL_REGIME_PROFILES, URBAN_ROAD_SURFACE_CODES, surfaceIndexOf } from './regime';
-import { buildingRoleProfile } from './roles';
+import { siteProfile } from './roles';
 
 export const STONE_SURFACE = surfaceIndexOf('stone');
 export const COBBLE_SURFACE = surfaceIndexOf('cobble');
@@ -57,7 +57,7 @@ export const doorSurfaceOf = (
   entry: PlannedVillage['entries'][number] | undefined,
 ): number => {
   if (village.regime === 'modern_urban') return URBAN_ROAD_SURFACE_CODES.sidewalkPaver;
-  return PATH_YARDS.has(buildingRoleProfile(entry?.placement.role).yard)
+  return PATH_YARDS.has(siteProfile(entry?.placement.building).yard)
     ? GRAVEL_SURFACE
     : STONE_SURFACE;
 };

@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import { testSurfaceCatalog } from './look';
 import assert from 'node:assert/strict';
 import { TrimProfileRegistry, resolveTrimProfile } from '../../src/index';
@@ -18,7 +19,7 @@ export function assertPaneSlots() {
   for (const y of [1, 2, 3]) grid.voxels.set([2, 1, 1, 1, 1, 1, 1, 1, 2], 9 * y);
   const { t } = trimProbe(grid);
   const slopes = indexTrimCandidates(t.ctx).slopes;
-  const base = resolveTrimProfile('scifi');
+  const base = resolveTrimProfile(testStructureCatalog.trim, 'scifi');
   const custom = {
     ...base,
     arch: 'marina',
@@ -34,9 +35,17 @@ export function assertPaneSlots() {
   custom.slots.opening.paneTile = 'changed';
   for (const [profile, tile, layer] of [
     [base, 'scifi_led_cyan', 'emissive'],
-    [resolveTrimProfile('scifi', { accentHex: '#ffaa38' }), 'scifi_led_amber', 'emissive'],
-    [resolveTrimProfile('modern'), 'window_glow', 'opaque'],
-    [resolveTrimProfile('marina', { trimProfiles, trimTile: 'stone' }), 'sea_mist', 'cutout'],
+    [
+      resolveTrimProfile(testStructureCatalog.trim, 'scifi', { accentHex: '#ffaa38' }),
+      'scifi_led_amber',
+      'emissive',
+    ],
+    [resolveTrimProfile(testStructureCatalog.trim, 'modern'), 'window_glow', 'opaque'],
+    [
+      resolveTrimProfile(testStructureCatalog.trim, 'marina', { trimProfiles, trimTile: 'stone' }),
+      'sea_mist',
+      'cutout',
+    ],
   ] as const) {
     const panes: unknown[] = [];
     emitGableWindows(

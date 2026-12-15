@@ -1,3 +1,4 @@
+import type { StructureCatalog } from '../tiles/catalog';
 import { StructureInputError } from '../../../project/structure/contract';
 import type { InteriorStoryAst } from '../../../project/structure/interiorDef';
 import type { StructureOpeningMeta, StructureRoomMeta } from '../contract';
@@ -14,11 +15,9 @@ import {
   type InteriorSunShaftConfig,
   type InteriorVolumeSpec,
   type LoweredInteriorProp,
-  type StyleDna,
   type TrussStyle,
 } from './contract';
-import { expandCompositeGrouping, isCompositeGroupingKind } from './groupings';
-import { lowerGroupProps, lowerVolumeAst } from './lowerItems';
+import { lowerFramedWallLineAnchor, lowerVolumeAst } from './lowerItems';
 import { convertPropAst, expandDraperyForRoom } from './lowerProps';
 import { resolvePropSurfacePose } from './props';
 import { resolveInteriorArchitecture } from './shell';
@@ -31,17 +30,6 @@ interface LoweredInteriorContext {
   };
 }
 
-const DEFAULT_TRUSS_BY_ARCH: Readonly<Record<StyleDna['arch'], TrussStyle>> = {
-  rustic: 'a_frame',
-  japanese: 'king_post',
-  modern: 'steel_web',
-  scifi: 'steel_web',
-  gothic: 'king_post',
-  desert: 'a_frame',
-  industrial: 'steel_web',
-  nordic: 'a_frame',
-};
-
 const toOpeningSpan = (op: StructureOpeningMeta, idx: number): InteriorOpeningSpan => ({
   id: `${op.room}_${op.wall}_${op.kind}_${idx}`,
   kind: op.kind,
@@ -51,21 +39,6 @@ const toOpeningSpan = (op: StructureOpeningMeta, idx: number): InteriorOpeningSp
   ...(op.hinge ? { hinge: op.hinge } : {}),
   ...(op.stainedGlassColor ? { stained_glass_color: op.stainedGlassColor } : {}),
 });
-
-const lowerArchitecture = (
-  dna: StyleDna,
-  op: FramedInteriorRoomOp,
-  room: StructureRoomMeta,
-  roomPalette?: InteriorRoomPalette,
-): InteriorArchitectureSpec => {
-  const area = Math.max(1, (room.to[0] - room.from[0] - 1) * (room.to[2] - room.from[2] - 1));
-  return resolveInteriorArchitecture(dna, op.architecture, {
-    roomKind: room.kind,
-    roomName: room.name,
-    roomPalette,
-    area,
-  });
-};
 
 const extractShaftConfig = (op: FramedInteriorRoomOp) => {
   const s = op.sunShaft;
@@ -83,13 +56,9 @@ const lowerSingleStory = (
   props: readonly InteriorPropSpec[],
   propsById: ReadonlyMap<string, InteriorPropSpec>,
   room: StructureRoomMeta,
-  dna: StyleDna,
-  seed: number,
 ): InteriorStorySpec => {
   const u = SUBVOXEL_UNITS_PER_BLOCK;
-  const target = s.on_target
-    ? (propsById.get(s.on_target) ?? props.find((p) => p.kind === s.on_target))
-    : props[0];
+  const target = s.on_target ? propsById.get(s.on_target) : props[0];
   if (!target && s.on_target && s.on_target !== 'floor')
     throw new StructureInputError({
       code: 'structure.interior-prop-unplaced',
@@ -98,7 +67,7 @@ const lowerSingleStory = (
       expected: 'existing supporting surface',
       actual: s.on_target,
     });
-  const targetPose = target ? resolvePropSurfacePose(target, dna, seed) : undefined;
+  const targetPose = target?.profile ? resolvePropSurfacePose(target) : undefined;
   const center_xz_16: readonly [number, number] = targetPose
     ? [targetPose.pivot_16[0], targetPose.pivot_16[2]]
     : [((room.from[0] + room.to[0] + 1) * u) / 2, ((room.from[2] + room.to[2] + 1) * u) / 2];
@@ -120,10 +89,7 @@ const lowerStories = (
   propsById: ReadonlyMap<string, InteriorPropSpec>,
   props: readonly InteriorPropSpec[],
   room: StructureRoomMeta,
-  dna: StyleDna,
-  seed: number,
-): readonly InteriorStorySpec[] =>
-  stories.map((s) => lowerSingleStory(s, props, propsById, room, dna, seed));
+): readonly InteriorStorySpec[] => stories.map((s) => lowerSingleStory(s, props, propsById, room));
 
 type PropOrigin = LoweredInteriorProp['origin'];
 
@@ -161,14 +127,9 @@ const indexRoomProps = (
   roomId: string,
 ): ReadonlyMap<string, InteriorPropSpec> => {
   const owners = new Map<string, PropOrigin>();
-  const expandedDirectives = new Set<PropOrigin>();
+
   const props = new Map<string, InteriorPropSpec>();
   for (const { origin, ...prop } of lowered) {
-    // A composite directive owns its own ID and each generated member ID.
-    if (origin.id !== prop.id && !expandedDirectives.has(origin)) {
-      claimPropId(owners, origin.id, origin, roomId);
-      expandedDirectives.add(origin);
-    }
     claimPropId(owners, prop.id, origin, roomId);
     props.set(prop.id, prop);
   }
@@ -179,19 +140,20 @@ const maybePushDefaultTruss = (
   architecture: InteriorArchitectureSpec,
   volumes: InteriorVolumeSpec[],
   room: StructureRoomMeta,
-  arch: StyleDna['arch'],
+  style: TrussStyle,
 ): void => {
   if (architecture.ceiling !== 'open_truss' || volumes.some((v) => v.kind === 'open_truss')) return;
   volumes.push({
     kind: 'open_truss',
     id: `${room.name}_truss`,
-    style: DEFAULT_TRUSS_BY_ARCH[arch],
+    style,
     axis: room.to[0] - room.from[0] >= room.to[2] - room.from[2] ? 'x' : 'z',
   });
 };
 
 /** Lowers a framed interior op + evaluated room bounds/openings into InteriorRoomInput. */
 export const lowerInteriorAstToInput = (
+  catalog: StructureCatalog,
   op: FramedInteriorRoomOp,
   room: StructureRoomMeta,
   roomOpenings: readonly StructureOpeningMeta[],
@@ -200,29 +162,29 @@ export const lowerInteriorAstToInput = (
   roomPalette?: InteriorRoomPalette,
 ): LoweredInteriorContext => {
   const { dna } = op;
-  const architecture = lowerArchitecture(dna, op, room, roomPalette);
+  const architecture = resolveInteriorArchitecture(
+    catalog,
+    dna,
+    op.architecture,
+    room.program?.finish,
+  );
   const openings = roomOpenings.map(toOpeningSpan);
   const volumes: InteriorVolumeSpec[] = [];
   const loweredProps: LoweredInteriorProp[] = [];
   const storyAsts: InteriorStoryAst[] = [...op.stories];
-  for (const v of op.volumes) lowerVolumeAst(v, room, volumes, loweredProps, storyAsts, dna.furn);
-  for (const g of op.groups) lowerGroupProps(g, room, volumes, loweredProps, storyAsts, dna.furn);
+  for (const v of op.volumes) lowerVolumeAst(v, room, volumes, loweredProps, storyAsts);
+  for (const anchor of op.groups)
+    lowerFramedWallLineAnchor(anchor, room, volumes, loweredProps, storyAsts);
   for (const p of op.props) {
-    if (isCompositeGroupingKind(p.kind)) {
-      const exp = expandCompositeGrouping(p, room, p.on ?? 'center', room.from[1] + 1, dna.furn);
-      loweredProps.push(...exp.props);
-      storyAsts.push(...exp.stories);
-    } else {
-      const conv = convertPropAst(p, room, p.on ?? 'center', room.from[1] + 1);
-      if (conv) loweredProps.push(conv);
-    }
+    loweredProps.push(convertPropAst(p, room, p.on ?? 'center', room.from[1] + 1));
   }
   const propsById = indexRoomProps(loweredProps, room.name);
   const props = [...propsById.values()];
-  maybePushDefaultTruss(architecture, volumes, room, dna.arch);
+  maybePushDefaultTruss(architecture, volumes, room, catalog.style(dna.arch).truss);
   return {
     roomInput: {
       room_id: room.name,
+      ...(room.program ? { program: room.program } : {}),
       kind: room.kind,
       style_dna: dna,
       architecture,
@@ -233,7 +195,7 @@ export const lowerInteriorAstToInput = (
       volumes,
       ...(roomStairs.length > 0 ? { stairs: roomStairs } : {}),
       props,
-      stories: lowerStories(storyAsts, propsById, props, room, dna, seed),
+      stories: lowerStories(storyAsts, propsById, props, room),
       draperies: op.draperies.flatMap((d) => expandDraperyForRoom(d, room, openings)),
       seed,
     },

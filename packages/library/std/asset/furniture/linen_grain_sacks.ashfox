@@ -1,0 +1,30 @@
+ashfox 1
+model linen_grain_sacks {
+  import "std/asset/furniture/frame" as frame;
+  import "std/asset/furniture/work_finishes" as finishes;
+
+  traits { tags = [grain_sacks, pantry]; access = [north]; activities = [gather]; contact = wood; }
+  anchor use_point : std.station { at = (0u, 10u, 0u); facing = north; station_kind = "gather"; }
+  export skeleton LinenGrainSacksFrame implements frame.FurnitureRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+  }
+  component LinenGrainSacks {
+    requires rig rigging : frame.FurnitureRig;
+    requires surface skin : finishes.LinenGrainSacksFinish;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube sack0 { origin = (-7u, 0u, -4u); size = (7u, 10u, 8u); surface = skin.linen1; }
+        cube sack1 { origin = (0u, 0u, -4u); size = (7u, 10u, 8u); surface = skin.linen1; }
+        cube tie { origin = (-5u, 10u, -2u); size = (3u, 2u, 4u); surface = skin.hide1; }
+        cube cord { origin = (2u, 10u, -2u); size = (3u, 2u, 4u); surface = skin.oak1; }
+        cube seamLeft { origin = (-5u, 0u, -5u); size = (1u, 10u, 1u); surface = skin.hide2; }
+        cube seamRight { origin = (3u, 0u, -5u); size = (1u, 10u, 1u); surface = skin.hide2; }
+        cube patch { origin = (1u, 3u, -5u); size = (2u, 3u, 1u); surface = skin.linen2; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = LinenGrainSacksFrame;
+  use LinenGrainSacks as body { rigging = frame.FurnitureRig; skin = finishes.LinenGrainSacksFinish; }
+}

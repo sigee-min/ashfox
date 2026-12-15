@@ -1,5 +1,10 @@
 ashfox 1
 module structure {
+  import "std/structure/style/facades" as design_facades;
+  import "std/structure/style/trim" as design_sections;
+  import "std/structure/style/interiors" as design_interiors;
+  import "std/structure/arrangement/stories" as design_stories;
+  import "std/structure/sites" as design_sites;
   import "std/structure/block/bluebed" as bluebed;
   import "std/structure/block/redbed" as redbed;
   import "std/structure/block/tables" as tables;

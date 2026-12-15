@@ -1,0 +1,31 @@
+ashfox 1
+model oak_chair {
+  import "std/asset/furniture/frame" as frame;
+  import "std/asset/furniture/finishes" as finishes;
+
+  traits { tags = [chair, seat, rustic]; access = [east]; activities = [sit]; contact = wood; }
+  anchor seat_0 : std.sit { at = (0u, 8u, 0u); facing = north; pose = chair; }
+  export skeleton OakChairFrame implements frame.FurnitureRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+  }
+  component OakChair {
+    requires rig rigging : frame.FurnitureRig;
+    requires surface skin : finishes.OakChairFinish;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube leftFront { origin = (-5u, 0u, -5u); size = (2u, 6u, 2u); surface = skin.spruce1; }
+        cube leftRear { origin = (-5u, 0u, 3u); size = (2u, 6u, 2u); surface = skin.spruce1; }
+        cube rightFront { origin = (3u, 0u, -5u); size = (2u, 6u, 2u); surface = skin.spruce1; }
+        cube rightRear { origin = (3u, 0u, 3u); size = (2u, 6u, 2u); surface = skin.spruce1; }
+        cube seat { origin = (-6u, 6u, -6u); size = (12u, 2u, 12u); surface = skin.oak1; }
+        cube leftPost { origin = (-5u, 8u, 4u); size = (2u, 10u, 2u); surface = skin.spruce2; }
+        cube rightPost { origin = (3u, 8u, 4u); size = (2u, 10u, 2u); surface = skin.spruce2; }
+        cube rail { origin = (-3u, 13u, 4u); size = (6u, 4u, 2u); surface = skin.oak2; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = OakChairFrame;
+  use OakChair as body { rigging = frame.FurnitureRig; skin = finishes.OakChairFinish; }
+}

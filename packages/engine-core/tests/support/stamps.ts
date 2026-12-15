@@ -89,7 +89,7 @@ export const treeSource = (id: TreeSpeciesId): string => {
     .join('\n');
   return `ashfox 1
 structure ${id} {
- role = tree;
+ traits { tags = [tree]; }
  size = (${width}b, ${Math.floor(m.maxHeightM) + 2}b, ${width}b);
  origin_y = -2;
  outputs = [glb, java_structure];
@@ -108,7 +108,7 @@ export const naturalSource = (id: NaturalPropFamily): string => {
     .join('\n');
   return `ashfox 1
 structure ${id} {
- role = prop;
+ traits { tags = [prop]; }
  size = (7b, 2b, 3b);
  params { end = 3; }
  ${designs}
@@ -132,7 +132,7 @@ export const kitSource = (id: string): string => {
   const end = bridge ? 0 : 4;
   return `ashfox 1
 structure ${id} {
- role = prop;
+ traits { tags = [prop]; }
  size = (${end + 1}b, ${end + 1}b, ${end + 1}b);
  ${bridge ? slices.map((name) => `export design ${name} {}`).join('\n') : ''}
  palette { brick = "minecraft:stone_bricks"; }

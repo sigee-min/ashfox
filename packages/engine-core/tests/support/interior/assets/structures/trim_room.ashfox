@@ -14,7 +14,7 @@ structure trim_room {
       wall = boards; floor = boards; ceiling = boards;
       interior {
         dna { arch = rustic; }
-        architecture { baseboard = trim; wainscot = paneled; }
+        architecture { baseboard = trim; wainscot = paneled; molding = none; }
       }
     }
     facade studio.east {

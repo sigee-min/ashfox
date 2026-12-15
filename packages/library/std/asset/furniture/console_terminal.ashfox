@@ -1,0 +1,34 @@
+ashfox 1
+model console_terminal {
+  import "std/asset/furniture/frame" as frame;
+  import "std/asset/furniture/work_finishes" as finishes;
+
+  traits { tags = [console_terminal, console]; access = [north]; activities = [operate]; contact = metal; join = run; }
+  anchor use_point : std.station { at = (0u, 12u, 0u); facing = north; station_kind = "operate"; }
+  anchor hum : std.sfx { at = (0u, 12u, 0u); sound = "console_tech_hum"; cue_kind = "tech_hum"; radius = 5; gain_db = -18db; loop = true; }
+  anchor panel : std.toggle_light { at = (0u, 18u, -1u); emission = emissive_prop; intensity = 4; radius = 2; default_on = true; }
+  export skeleton ConsoleTerminalFrame implements frame.FurnitureRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+  }
+  component ConsoleTerminal {
+    requires rig rigging : frame.FurnitureRig;
+    requires surface skin : finishes.MetalTerminalFinish;
+    requires surface glow : finishes.PanelLight;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube base { origin = (-16u, 0u, -5u); size = (32u, 12u, 10u); surface = skin.worn_steel1; }
+        cube rim { origin = (-16u, 12u, 1u); size = (32u, 12u, 2u); surface = skin.basalt1; }
+        cube equipmentShelf { origin = (-16u, 24u, -2u); size = (32u, 1u, 7u); surface = skin.worn_steel2; }
+        cube display { origin = (-14u, 14u, 0u); size = (28u, 8u, 1u); surface = skin.glaze1; }
+        cube screen { origin = (-14u, 14u, -1u); size = (28u, 8u, 1u); surface = glow.screen; }
+        cube key_glow { origin = (-5u, 13u, -4u); size = (10u, 1u, 1u); surface = glow.key_glow; }
+        cube status_strip_l { origin = (-15u, 14u, 0u); size = (1u, 8u, 1u); surface = glow.status_strip_l; }
+        cube keypad { origin = (-6u, 12u, -4u); size = (12u, 1u, 3u); surface = skin.birch1; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = ConsoleTerminalFrame;
+  use ConsoleTerminal as body { rigging = frame.FurnitureRig; skin = finishes.MetalTerminalFinish; glow = finishes.PanelLight; }
+}

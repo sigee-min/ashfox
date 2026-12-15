@@ -1,6 +1,8 @@
 import { openTags, searchTerms } from '../../../../../library/sdk/language/search';
 import { environmentSchemas } from '../../world/environmentSchema';
 import { presetSchemas } from '../../world/presetSchema';
+import { trimSchemas } from '../../structure/trimSchema';
+import { roomSchemas } from '../../structure/roomSchema';
 import { blockSchemas } from '../../structure/blockSchema';
 import { textureSchemas } from '../../world/textureSchema';
 import { surface, surfaceFlags } from '../../world/surfaceSchema';
@@ -25,6 +27,7 @@ const assetTraits = {
   doc: 'Placement facts declared on a model or structure.',
   fields: {
     tags: { type: openTags, optional: true, default: [], doc: 'Open selection tags.' },
+    contact: { ...surface.fields.contact, doc: 'Contact material of the placed model.' },
     face: {
       type: { kind: 'bool' },
       optional: true,
@@ -108,6 +111,8 @@ export const LANGUAGE_SCHEMAS = deepFreeze({
   ...ambienceSelectionSchemas,
   ...textureSchemas,
   ...blockSchemas,
+  ...roomSchemas,
+  ...trimSchemas,
   [surface.id]: surface,
   [surfaceFlags.id]: surfaceFlags,
   [assetRef.id]: assetRef,
@@ -154,8 +159,20 @@ export type TypedDesign = {
   };
 }[keyof Registry];
 
+type ProgramFields = Fields<typeof roomSchemas.room_program.fields>;
+export type RoomProgram = Pick<ProgramFields, 'slots' | 'tags'> & {
+  readonly finish?:
+    | Partial<
+        Omit<NonNullable<ProgramFields['finish']>, 'opening_style' | 'wall_decor'> &
+          Fields<typeof roomSchemas.opening_style.fields> &
+          Fields<typeof roomSchemas.wall_decor.fields>
+      >
+    | undefined;
+  readonly light?: ProgramFields['light'];
+};
 type TraitFields = Fields<typeof assetTraits.fields>;
-export type AssetTraits = Omit<TraitFields, 'face'> & Partial<Pick<TraitFields, 'face'>>;
+export type AssetTraits = Omit<TraitFields, 'face' | 'contact'> &
+  Partial<Pick<TraitFields, 'face' | 'contact'>>;
 const defaults = assetTraits.fields;
 export const DEFAULT_TRAITS: AssetTraits = Object.freeze({
   tags: defaults.tags.default,

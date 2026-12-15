@@ -1,3 +1,15 @@
+import { testStructureCatalog } from './look';
+import { DEFAULT_TRAITS } from '../../src/project/program/syntax/schemas';
+import type { AssetProfile } from '../../src/compiler/assets/contract';
+export const boxProfile = (width = 1, height = 1, depth = 1): AssetProfile => ({
+  ...DEFAULT_TRAITS,
+  id: 'box',
+  bounds: { min: [0, 0, 0], max: [width, height, depth] },
+  footprint: [[0, 0, width, depth]],
+  sockets: [],
+  supportSurfaces: [],
+});
+import assert from 'node:assert/strict';
 import { cell } from './blocks';
 import type {
   InteriorRoomInput,
@@ -10,25 +22,59 @@ import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/
 import { buildSculptedVolumes } from '../../src/compiler/structure/interior/volume';
 import { gridOccupancyQuery } from '../../src/compiler/structure/meta/blockPhysics';
 
+export const solidBoxFlags = { collides: true, contactShade: false, lightSource: false };
+export const lampFlags = { ...solidBoxFlags, lightSource: true };
+
+// Keep the parent geometry digests intact and check the newly explicit physics independently.
+export function frozenGeometry(_key: string, value: unknown): unknown {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    !('tile_id' in value && 'from_16' in value && 'layer' in value)
+  )
+    return value;
+  const { collides, contactShade, lightSource, fixture, clutter, ...geometry } =
+    value as SubVoxelBoxIR;
+  const tag = geometry.semantic_tag ?? '';
+  const passable =
+    /^(drapery:|floor_|baseboard_|wainscot_|molding_|ceiling_|window_pane_|partition_door|story[:_]|clutter:|wall_sconce|wall_frame|wall_shelf|corner_post|rug|alcove_(display|shrine|altar|tokonoma))/;
+  assert.equal(collides, !passable.test(tag), geometry.id);
+  assert.equal(
+    lightSource,
+    geometry.layer === 'emissive' || /neon|led_strip|strip_light|emissive/i.test(tag),
+    geometry.id,
+  );
+  const caster =
+    /leg|baseboard|plinth|beam|truss|pillar|pilaster|furniture|chair|table|bed|cabinet|wardrobe|counter|barrel|fireplace|bench|stove|anvil|loom|woodpile|trough|partition|wainscot|corner_post|carcass|frame|jamb|hearth|shelf|cradle|sack|basket|molding_window|molding_door|molding_stair|stair_storage|alcove/i;
+  if (!lightSource && geometry.layer !== 'translucent')
+    assert.equal(
+      contactShade,
+      geometry.contact_ao !== undefined || (!/^(floor_|rug|drapery)/.test(tag) && caster.test(tag)),
+      geometry.id + ' ' + tag,
+    );
+  return geometry;
+}
+
 /** Test room physics is built from its shell and declared floor recesses. */
 export const testStructure = (room: InteriorRoomInput, boxes: readonly SubVoxelBoxIR[]) =>
   resolveStructuralOccupancy(room, boxes, { physics: physicsOf(room) });
 
 /** Structural occupancy of a hand-written room, with its volumes sculpted as in production. */
 export const structureOf = (room: InteriorRoomInput) =>
-  testStructure(room, buildSculptedVolumes(room).boxes);
+  testStructure(room, buildSculptedVolumes(testStructureCatalog, room).boxes);
 
 export const shellOf = (
   room: InteriorRoomInput,
-  corbels: Parameters<typeof buildInteriorShell>[2] = [],
-): ReturnType<typeof buildInteriorShell> => buildInteriorShell(room, structureOf(room), corbels);
+  corbels: Parameters<typeof buildInteriorShell>[3] = [],
+): ReturnType<typeof buildInteriorShell> =>
+  buildInteriorShell(testStructureCatalog, room, structureOf(room), corbels);
 
 /** Solves a hand-written room; `shellBoxes` defaults to an undecorated room. */
 export const solveRoom = (
   room: InteriorRoomInput,
   shellBoxes: readonly SubVoxelBoxIR[] = [],
 ): ReturnType<typeof solveInteriorLayout> =>
-  solveInteriorLayout(room, structureOf(room), shellBoxes);
+  solveInteriorLayout(testStructureCatalog, room, structureOf(room), shellBoxes);
 
 /** Circulation snapshot of exactly `boxes`, without running the layout solver. */
 export const snapshotOf = (room: InteriorRoomInput, boxes: readonly SubVoxelBoxIR[]) =>
@@ -51,7 +97,8 @@ const physicsOf = (room: InteriorRoomInput) => {
     0,
   );
   for (const o of room.openings) fill(o.from, o.to, 0);
-  for (const cell of buildSculptedVolumes(room).sunken_cells) fill(cell, cell, 2);
+  for (const cell of buildSculptedVolumes(testStructureCatalog, room).sunken_cells)
+    fill(cell, cell, 2);
   const states = ['minecraft:air', 'minecraft:oak_planks', 'minecraft:oak_slab[type=bottom]'];
   return gridOccupancyQuery({ size, voxels, states: states.map(cell) });
 };

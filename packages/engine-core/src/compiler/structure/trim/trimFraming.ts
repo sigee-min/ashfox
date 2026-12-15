@@ -427,7 +427,7 @@ export const emitTimberBayFraming = (t: TrimCtx): number => {
   for (const r of t.ctx.grid.rooms) {
     if (!r.enclosed || r.shape === 'octagon') continue;
     const prof = resolveRoomTrimProfile(t.ctx.grid, r.name, t.profile);
-    if (prof.family !== 'medieval' && !isTimberRoom(t.ctx.grid, t.ctx.descriptors, r)) continue;
+    if (!prof.timberFrame && !isTimberRoom(t.ctx.grid, t.ctx.descriptors, r)) continue;
     for (const dir of CARDINALS) {
       count += emitRoomWallBayFraming(t, r, dir, prof);
       count += emitGableTieBeam(t, r, dir, prof);

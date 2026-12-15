@@ -30,13 +30,11 @@ import {
   type InteriorVolumeAst,
 } from './interiorDef';
 import {
-  PROP_KINDS,
-  propFields,
+  parsePlace,
   asAnchor,
   asAnchorList,
   asNumVec3,
   nextId,
-  parsePropFromParts,
   splitInteriorBlock,
 } from './interiorProps';
 const fields = {
@@ -151,17 +149,12 @@ const parseSubItem = (
   const kind = stmt.kind === 'named-block' ? stmt.blockKind : stmt.stmtKind;
   if (kind === 'alcove') return { item: 'alcove', spec: parseAlcove(stmt, file, seq) };
   if (kind === 'story') return { item: 'story', spec: parseStory(stmt, file, seq) };
-  if (PROP_KINDS.has(kind)) {
-    const attrs = stmt.kind === 'named-block' ? attributes(stmt.block, file, propFields) : {};
-    if (stmt.kind === 'bare' && stmt.items.length > 0)
-      failAst(file, stmt.span, `${kind} { ... } or ${kind};`, kind);
-    const name = stmt.kind === 'named-block' ? stmt.name : null;
-    return { item: 'prop', spec: parsePropFromParts(kind, name, attrs, file, stmt.span, seq) };
-  }
+  if (kind === 'place' && stmt.kind === 'named-block')
+    return { item: 'prop', spec: parsePlace(stmt, file, seq) };
   return failAst(file, stmt.span, 'interior prop, alcove, or story', kind, [
     'alcove',
     'story',
-    ...PROP_KINDS,
+    'place',
   ]);
 };
 
@@ -202,7 +195,7 @@ export const parsePlatformOrSunken = (
     ...(attrs.step_facing ? { step_facing: asFacing(file, stmt.span, attrs.step_facing) } : {}),
     ...(floorPattern ? { floor_pattern: floorPattern } : {}),
     ...pickOptStrs(file, stmt.span, attrs, [['trim_tile', 'trim_tile']]),
-    ...(attrs.railing ? { railing: choice(attrs.railing, file, 'railing') } : {}),
+    ...(attrs.railing ? { railStyle: choice(attrs.railing, file, 'railing') } : {}),
     nested: nested.map((n) => parseSubItem(n, file, seq)),
   };
 };
@@ -219,7 +212,7 @@ export const parseMezzanine = (
     on: asFacing(file, stmt.span, attrs.on),
     depth: attrs.depth ? asInt(file, stmt.span, attrs.depth, 'depth') : 3,
     ...(attrs.y_offset ? { y_offset_b: asInt(file, stmt.span, attrs.y_offset, 'y_offset') } : {}),
-    railing: attrs.railing ? choice(attrs.railing, file, 'railing') : 'timber',
+    railStyle: attrs.railing ? choice(attrs.railing, file, 'railing') : 'timber',
     ...(attrs.stair_at ? { stair_at: asIntVec2(file, stmt.span, attrs.stair_at, 'stair_at') } : {}),
     ...(attrs.support_pillars
       ? { support_pillars: asBool(file, stmt.span, attrs.support_pillars, 'support_pillars') }
@@ -324,11 +317,9 @@ export const parseGroupBlock = (
   file: string,
   seq: { count: number },
 ): InteriorGroupAst => {
-  const kind = stmt.blockKind as InteriorGroupAst['kind'];
   const { attrs, nested } = splitInteriorBlock(stmt.block, file, fields.group);
   return {
-    kind,
-    id: nextId(seq, kind, stmt.name),
+    id: nextId(seq, 'wall_line', stmt.name),
     on: asAnchorList(file, attrs.on),
     items: nested.map((n) => parseSubItem(n, file, seq)),
   };

@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import { modelFrame } from '../../src/compiler/world/modelFrame';
 import assert from 'node:assert/strict';
 import { planAnimals } from '../../src/compiler/world/village/fauna';
@@ -81,7 +82,7 @@ const testHenYard = (count: number): void => {
     ...sample,
     alias: 'home',
     structure: 'home',
-    role: 'farmhouse',
+    building: testStructureCatalog.building(['farmhouse']),
     position: [-4, 0, 0],
     footprint: [4, 12],
     facingDeg: 0,
@@ -90,7 +91,7 @@ const testHenYard = (count: number): void => {
     ...sample,
     alias: 'store',
     structure: 'store',
-    role: 'shop',
+    building: testStructureCatalog.building(['shop']),
     position: [5, 0, 0],
     footprint: [12, 4],
     facingDeg: 90,

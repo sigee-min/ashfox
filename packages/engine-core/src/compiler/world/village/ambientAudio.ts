@@ -1,3 +1,4 @@
+import { tagMatcher } from '../../assets/tagQuery';
 import { compareText } from '@ashfox/internal-contracts';
 import {
   AMBIENCE_REVERB_SPACES,
@@ -116,7 +117,7 @@ const collectPropAudio = (
   });
 };
 
-const emitBuildingRoleAndHearth = (
+const emitBuildingAndHearth = (
   settlementName: string,
   b: LitBuilding,
   collected: CollectedEnclosures,
@@ -127,13 +128,13 @@ const emitBuildingRoleAndHearth = (
   const buildingKey = `${settlementName}/${b.placement.alias}`;
   const first = firstByBuilding.get(buildingKey) ?? -1;
   const room = collected.enclosures[first];
-  const rolePreset = b.placement.role ? ambience.structureRoleRules[b.placement.role] : undefined;
+  const sound = ambience.layout.buildings.find((rule) =>
+    tagMatcher(rule.query)(b.placement.building?.tags ?? []),
+  );
+  const buildingPreset = sound?.preset;
   const fire = b.lights.find((l) => ambience.lightPresets[l.kind]);
-  const emitHearth =
-    fire &&
-    !(b.placement.role && ambience.exclusiveRoles.has(b.placement.role)) &&
-    ambience.lightPresets[fire.kind];
-  if (!rolePreset && !emitHearth) return;
+  const emitHearth = fire && !sound?.exclusive && ambience.lightPresets[fire.kind];
+  if (!buildingPreset && !emitHearth) return;
   const anchor: Vec3 = fire
     ? placementWorldPoint(b.placement, fire.position)
     : room
@@ -145,14 +146,14 @@ const emitBuildingRoleAndHearth = (
       : placementWorldPoint(b.placement, [0, 1.6, 0]);
   const enc = enclosureIndexAt(spatial, anchor);
   const enclosure = enc >= 0 ? enc : first;
-  if (rolePreset) {
+  if (buildingPreset) {
     out.push({
-      preset: rolePreset,
+      preset: buildingPreset,
       shape: 'point',
       position: anchor,
       gainScale: 1,
-      seed: `role_${settlementName}_${b.placement.alias}_${rolePreset}`,
-      stageMask: ambience.presets[rolePreset].stageMask,
+      seed: `role_${settlementName}_${b.placement.alias}_${buildingPreset}`,
+      stageMask: ambience.presets[buildingPreset].stageMask,
       enclosure,
     });
   }
@@ -191,7 +192,7 @@ const collectRoomAndRoleAudio = (
   }
   for (const s of settlements) {
     for (const b of buildingsBySettlement.get(s.name) ?? []) {
-      emitBuildingRoleAndHearth(s.name, b, collected, ambience, out);
+      emitBuildingAndHearth(s.name, b, collected, ambience, out);
     }
   }
 };

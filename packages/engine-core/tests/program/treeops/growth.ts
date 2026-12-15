@@ -9,7 +9,7 @@ const grow = (seed: number, height: number) => {
   const file = 'terrace.ashfox';
   const src = `ashfox 1
  structure terrace {
- role = tree; seed = ${seed}; size = (19b, 23b, 19b); origin_y = -2;
+ traits { tags = [tree]; } seed = ${seed}; size = (19b, 23b, 19b); origin_y = -2;
  palette {wood = "minecraft:willow_log"; foliage = "minecraft:birch_leaves";}
  limb { from = (9b, -2b, 9b); to = (9b, 2b, 9b); radius = 1; block = wood; }
  limb { from = (9b, 1b, 9b); to = (6b, 0b, 9b); radius = 0; block = wood; }

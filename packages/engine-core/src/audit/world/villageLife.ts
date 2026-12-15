@@ -4,7 +4,7 @@ import type {
   WorldVillageProp,
 } from '../../compiler/world/contract';
 import { placementCorners } from '../../compiler/world/footprint';
-import { buildingRoleProfile } from '../../compiler/world/village';
+import { siteProfile } from '../../compiler/world/village';
 import { listUndrawnAssets } from '../../export/targets/gltf/world/worldScatterBatch';
 
 export type VillageLifeGateId =
@@ -55,7 +55,7 @@ const authoredBuildings = (product: WorldProduct, s: WorldCompiledSettlement) =>
 const checkLandmarks: SettlementCheck = (s, _village, product) => {
   const authored = authoredBuildings(product, s);
   return s.placements
-    .filter((p) => !authored.has(p.alias) && !buildingRoleProfile(p.role).infill)
+    .filter((p) => !authored.has(p.alias) && !siteProfile(p.building).infill)
     .map((p) => `${s.name}.${p.alias}:${p.structure}`);
 };
 

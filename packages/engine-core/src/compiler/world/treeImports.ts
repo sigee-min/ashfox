@@ -159,7 +159,7 @@ export const importedTreeSpecies = (trees: WorldTreeCatalog): readonly TreeSpeci
 
 /**
  * Fails closed when an authored scatter or POI names a tree (species id, the
- * `wild_tree` palette or any other `*_tree` id) that no imported `role = tree` species
+ * `wild_tree` palette or any other `*_tree` id) that no imported tree-tagged species
  * stamps: world tree stamping draws only `trees`, so such a rule would place nothing.
  */
 export const assertWorldTreeImports = (

@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import { cell } from '../support/blocks';
 import { testSurfaceCatalog } from '../support/look';
 import { publishReadonly } from '../../src/readonlyBuffer';
@@ -31,6 +32,7 @@ const makeGrid = (size: readonly [number, number, number]) => {
 
   const grid: StructureGrid = {
     id: 'blank_wall_audit_test',
+    trim: testStructureCatalog.trim,
     dataVersion: 3955,
     density: 2,
     seed: 1,

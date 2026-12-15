@@ -9,7 +9,7 @@ import {
 
 /**
  * Fails closed when an authored scatter or POI names a natural block prop (`sandstone_rock`,
- * `oak_log`, `field_hedge`, ...) whose `role = prop` family the world does not import: natural
+ * `oak_log`, `field_hedge`, ...) whose prop-tagged family the world does not import: natural
  * stamping draws only `naturalProps`, so such a rule would place nothing.
  */
 export const assertWorldNaturalImports = (

@@ -167,7 +167,7 @@ const stackModulePlacement = (
   return {
     settlement: p.settlement,
     structure: level.structure,
-    ...(p.role ? { role: p.role } : {}),
+    ...(p.building ? { building: p.building } : {}),
     alias: `${p.alias}/${index + 1}`,
     position: [p.position[0] + dx, p.position[1] + level.yOffset, p.position[2] + dz],
     facingDeg: p.facingDeg,

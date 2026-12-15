@@ -88,9 +88,10 @@ const collectSimpleOpRefs = (
     else prefabs.add(head!);
   } else if (op.op === 'roof') {
     collectRoofRefs(op, keys);
-  } else if (op.op === 'room')
+  } else if (op.op === 'room') {
+    if (op.program) imports.add(op.program.split('.')[0]!);
     addDefined(keys, [op.plinth, op.floor, op.wall, op.frame, op.ceiling]);
-  else if (op.op === 'staircase') addDefined(keys, [op.stair, op.landing, op.rail]);
+  } else if (op.op === 'staircase') addDefined(keys, [op.stair, op.landing, op.rail]);
   else if ('block' in op && typeof op.block === 'string') keys.add(op.block);
 };
 
@@ -155,9 +156,16 @@ const checkStructureUnitHygiene = (
   usedPrefabs: ReadonlyMap<string, Set<string>>,
   fail: (file: string, code: string, message: string) => never,
 ): void => {
-  const imports = new Set(usedImports.get(filePath));
-  for (const alias of previewCameraAliases(unit.previews)) imports.add(alias);
-  for (const alias of unit.hookAliases ?? []) imports.add(alias);
+  const imports = new Set([
+    ...usedImports.get(filePath)!,
+    ...previewCameraAliases(unit.previews),
+    ...(unit.hookAliases ?? []),
+  ]);
+  for (const record of Object.values(unit.records ?? {})) {
+    if (record.schema === 'asset_ref') imports.add(record.value.source);
+    if (record.schema === 'surface' && record.value.texture.includes('.'))
+      imports.add(record.value.texture.split('.')[0]!);
+  }
   if (unit.look?.preset.kind === 'design') imports.add(unit.look.preset.alias);
   const paletteKeys = usedPaletteKeys.get(filePath)!;
 
@@ -165,7 +173,7 @@ const checkStructureUnitHygiene = (
   if (badImport) fail(filePath, 'structure.unused-import', `Unused import "${badImport.alias}"`);
   const badKey = Object.keys(unit.palette).find((key) => !paletteKeys.has(key));
   if (badKey) fail(filePath, 'structure.unused-palette', `Unused palette key "${badKey}"`);
-  const prefabs = usedPrefabs.get(filePath) ?? new Set<string>();
+  const prefabs = usedPrefabs.get(filePath)!;
   const badPrefab = unit.prefabs.find(
     (p) => !prefabs.has(p.id) && (filePath === rootPath || !p.exported),
   );

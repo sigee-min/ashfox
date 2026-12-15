@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { parseStructureSource } from '../../src/index';
 import { compileDrapery } from '../../src/compiler/structure/interior/drapery';
@@ -19,8 +20,7 @@ import type {
   InteriorRoomInput,
   SubVoxelBoxIR,
 } from '../../src/compiler/structure/interior/contract';
-import { solveRoom } from '../support/interior';
-
+import { solveRoom, solidBoxFlags } from '../support/interior';
 const routingRoom: StructureRoomMeta = {
   name: 'routing',
   kind: 'living',
@@ -29,13 +29,13 @@ const routingRoom: StructureRoomMeta = {
   to: [40, 20, 40],
   enclosed: true,
 };
-
 const placedDrapery = (
   spec: InteriorDraperyAst,
   frame: FrameTransform,
   room: StructureRoomMeta = routingRoom,
 ) => {
   const op = transformInteriorOpByFrame(
+    testStructureCatalog,
     {
       op: 'interior',
       room: room.name,
@@ -462,9 +462,9 @@ const testRoomPleatedCurtainAccumulation = (): void => {
     id: 'shell_marker',
     from_16: [0, 0, 0],
     to_16: [16, 16, 16],
+    ...solidBoxFlags,
     tile_id: 'oak_planks',
     layer: 'opaque',
-    semantic_tag: 'shell:marker',
   };
   const solved = solveRoom(room, [shellMarker]);
   const boxesPerCurtain = 3 + splitPanels * (2 + 4 * pleats);

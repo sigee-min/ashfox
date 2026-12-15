@@ -6,7 +6,7 @@ import { compileTestWorld, testWorldTrees } from '../support/world';
 import { compileWithStdLook } from '../support/look';
 
 /*
- * A world tree rule that no imported `role = tree` species can stamp is a compile-time
+ * A world tree rule that no imported tree-tagged species can stamp is a compile-time
  * `world.import` diagnostic on the authored rule, never a silent empty placement.
  */
 
@@ -123,7 +123,7 @@ assert.ok(
   product.scatters.some((s) => s.asset === 'scots_pine'),
   'imported species scatters',
 );
-// Natural block props pass the tree gate but need their own `role = prop` family import.
+// Natural block props pass the tree gate but need their own prop-tagged family import.
 expectImportFailure('natural without import', treeWorld([], SCATTER('granite_boulder')), [
   'scatter grove asset granite_boulder',
   'import "../structures/nature/natural_boulder.ashfox" as natural_boulder',

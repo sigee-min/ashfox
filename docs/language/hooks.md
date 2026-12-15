@@ -60,6 +60,13 @@ module gameplay_rules {
 ```ashfox
 ashfox 1
 structure shrine_outpost {
+  import "std/structure/arrangement/groups" as groups;
+  import "std/asset/furniture/single_bed" as bed;
+  import "std/asset/furniture/nightstand" as bedside;
+  import "std/asset/furniture/writing_desk" as writing;
+  import "std/asset/furniture/oak_chair" as seat;
+  import "std/asset/furniture/desk_lamp" as lamp;
+  import "std/asset/furniture/pendant" as pendant;
   density = 2;
   seed = 77;
   size = (9b, 13b, 9b);
@@ -96,9 +103,9 @@ structure shrine_outpost {
       interior {
         dna { arch = rustic; mood = warm_hearth; }
         architecture { floor_pattern = plank; baseboard = trim; ceiling = beamed; }
-        bedroom_suite bunk { on = nw; }
-        study_nook desk { on = se; }
-        pendant cell_lamp { on = center; drop = 0.75; }
+        place bunk { asset = bed; group = groups.BedroomSuite; }
+        place desk { asset = writing; group = groups.StudyNook; facing = west; }
+        place cell_lamp { asset = pendant; }
       }
     }
     facade cell.south {

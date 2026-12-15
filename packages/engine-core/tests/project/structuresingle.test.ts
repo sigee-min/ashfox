@@ -66,10 +66,10 @@ const accepted = parseStructureSource(
       sun_shaft { enabled = false; }
       platform west_dais { height = 0.25b; }
       platform east_dais { height = 0.5b; }
-      centerpiece west_group { on = west; }
-      centerpiece east_group { on = east; }
-      table west_table { on = west; }
-      table east_table { on = east; }
+      wall_line west_group { on = west; }
+      wall_line east_group { on = east; }
+      place west_table { asset = desk; facing = east; }
+      place east_table { asset = desk; facing = west; }
       drapery curtains { on = west; }
       drapery curtains { on = east; }
       story tavern_meal { on = west_table; }

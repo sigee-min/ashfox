@@ -29,7 +29,7 @@ structure harbor_roof {
     {},
     (_, spec) => spec,
   );
-  const base = resolveTrimProfile('industrial');
+  const base = resolveTrimProfile(testStructureCatalog.trim, 'industrial');
   const harbor = {
     ...base,
     arch: 'harbor',

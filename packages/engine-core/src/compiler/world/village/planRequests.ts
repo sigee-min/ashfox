@@ -14,7 +14,7 @@ import {
   type Xz,
 } from './contract';
 import { FRONT_JOGS, cutLot, facingOf, frontageStations, siteOnFrontage } from './parcels';
-import { buildingRoleProfile, districtPenalty } from './roles';
+import { siteProfile, districtPenalty } from './roles';
 import { districtAt } from './districts';
 import { openGroundPoints } from './groundSearch';
 import {
@@ -55,7 +55,7 @@ const makePlacementEntry = (
     placement: {
       settlement: settlementName,
       structure: req.structure,
-      ...(req.role ? { role: req.role } : {}),
+      ...(req.building ? { building: req.building } : {}),
       alias: req.alias,
       ...frame,
       footprint: req.footprint,
@@ -125,7 +125,7 @@ const facesRequest = (req: BuildingRequest, inward: Xz): boolean =>
 
 /** Sites around the plaza rim with the front door looking onto it. */
 const plazaCandidates = (ctx: SitePlanCtx, req: BuildingRequest): ScoredSiteCandidate[] => {
-  if (buildingRoleProfile(req.role, ctx.zoning.regime).plazaRank === undefined) return [];
+  if (siteProfile(req.building, ctx.zoning.regime).plaza_rank === undefined) return [];
   const off = ctx.plazaRadius + 2 + req.footprint[1] * 0.5;
   return CARDINALS.filter((inward) => facesRequest(req, inward)).flatMap((inward) => {
     const tangent: Xz = [inward[1], -inward[0]];
@@ -159,7 +159,7 @@ const frontageCandidates = (ctx: SitePlanCtx, req: BuildingRequest): ScoredSiteC
             const at: Xz = [site.position[0], site.position[2]];
             const dist = Math.hypot(at[0] - ctx.plazaCenter[0], at[1] - ctx.plazaCenter[1]);
             const penalty = districtPenalty(
-              req.role,
+              req.building,
               districtAt(ctx.zoning, at, edge.rank),
               ctx.zoning.regime,
             );
@@ -310,8 +310,7 @@ const COMPACT_HOUSE_M = 10;
 
 const waitsForLanes = (req: BuildingRequest, stage: LaneStage): boolean =>
   stage !== 'last' &&
-  req.role !== undefined &&
-  buildingRoleProfile(req.role).infill &&
+  siteProfile(req.building).infill &&
   (stage === 'all_houses' || Math.max(...req.footprint) <= COMPACT_HOUSE_M);
 
 const assertUniqueAuthoredAliases = (requests: readonly BuildingRequest[], file: string): void => {
@@ -345,8 +344,7 @@ export const placeRequestedBuildings = (
   const { explicit, auto } = collectRequests(ctx.spec, structures, file);
   assertUniqueAuthoredAliases([...explicit, ...auto], file);
   for (const req of explicit) placeAuthoredRequest(ctx, req, file);
-  const rank = (r: BuildingRequest) =>
-    buildingRoleProfile(r.role, ctx.zoning.regime).plazaRank ?? 9;
+  const rank = (r: BuildingRequest) => siteProfile(r.building, ctx.zoning.regime).plaza_rank ?? 9;
   const area = (r: BuildingRequest) => r.footprint[0] * r.footprint[1];
   const sorted = [...auto].sort((a, b) => rank(a) - rank(b) || area(b) - area(a));
   const placeAll = (list: readonly BuildingRequest[]): UnplacedRequest | null => {

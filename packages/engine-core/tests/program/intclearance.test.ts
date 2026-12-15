@@ -1,20 +1,16 @@
+import { diningSeats } from '../support/facing';
+import { socketModel } from '../support/facing';
 import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import type {
   InteriorRoomInput,
   SubVoxelBoxIR,
 } from '../../src/compiler/structure/interior/contract';
-import { evaluateInteriorAudit } from '../../src/compiler/structure/interior/audit';
-import { emitPlayableInteriorMeta } from '../../src/compiler/structure/interior/metaHooks';
-import { lowerInteriorToVanillaNbt } from '../../src/compiler/structure/interior/nbtLower';
-import { diningChairPoses } from '../../src/compiler/structure/interior/propFootprint';
-
-import { compileInteriorProps } from '../../src/compiler/structure/interior/propBatch';
-
 import { generateTranslucentWindowPanes } from '../../src/compiler/structure/interior/sunShaft';
 import { buildSculptedVolumes } from '../../src/compiler/structure/interior/volume';
 import type { CardinalFacing } from '../../src/project/structure/contract';
-import { shellOf, snapshotOf, solidsOf } from '../support/interior';
+import { shellOf, snapshotOf, solidBoxFlags } from '../support/interior';
+import { auditGeometry } from '../support/clearanceAudit';
 
 const BASE_ROOM: InteriorRoomInput = {
   room_id: 'r',
@@ -39,32 +35,11 @@ const beam = (x: number, z: number, bottom16: number): SubVoxelBoxIR => ({
   id: `beam_${x}_${z}`,
   from_16: [x * 16, 16 + bottom16, z * 16],
   to_16: [(x + 1) * 16, 64, (z + 1) * 16],
+  ...solidBoxFlags,
   tile_id: 'oak_planks',
   layer: 'opaque',
   semantic_tag: 'ceiling_beam',
 });
-
-const auditGeometry = (room: InteriorRoomInput, boxes: readonly SubVoxelBoxIR[]) => {
-  const circulation = snapshotOf(room, boxes);
-  const ir = {
-    room_id: room.room_id,
-    units_per_block: 16 as const,
-    boxes,
-    clear_path_cells: circulation.clear_path_cells,
-    corbel_blocked_cells: [],
-  };
-  const nbt = lowerInteriorToVanillaNbt(testStructureCatalog.blocks, room, ir);
-  const audit = evaluateInteriorAudit({
-    room,
-    ir,
-    circulation,
-    solids: solidsOf(room),
-    sunShafts: [],
-    playableMeta: emitPlayableInteriorMeta(room, ir, [], 'timber_room'),
-    nbt,
-  });
-  return { circulation, audit, nbt };
-};
 
 const testWindowApertureAndCeilingClearance = (): void => {
   for (const [wall, x, z] of [
@@ -81,11 +56,11 @@ const testWindowApertureAndCeilingClearance = (): void => {
     };
     const [dx, dz] = STEP[wall];
     const aboveWindow = beam(x - dx, z - dz, 40);
-    const ceiling: SubVoxelBoxIR = { ...aboveWindow, semantic_tag: 'ceiling_beamed' };
+    const ceiling: SubVoxelBoxIR = { ...aboveWindow, fixture: 'overhead' };
     assert.ok(auditGeometry(room, [ceiling]).circulation.passed, wall);
     const throughAperture = auditGeometry(room, [beam(x, z, 40)]);
     assert.equal(throughAperture.circulation.blocked_opening_count, 1, wall);
-    const furniture = auditGeometry(room, [{ ...aboveWindow, semantic_tag: 'prop' }]);
+    const furniture = auditGeometry(room, [{ ...aboveWindow, semantic_tag: 'ceiling_beam' }]);
     assert.equal(furniture.circulation.blocked_opening_count, 1, wall);
     assert.equal(
       furniture.audit.hard_gates.find((g) => g.id === 'canonical_clearance')!.passed,
@@ -99,7 +74,15 @@ const testWideStationAndStoryAccess = (): void => {
     ...BASE_ROOM,
     stairs: [],
     openings: [],
-    props: [{ id: 'table', kind: 'table', at: [4, 1, 4], size: [3, 1], facing: 'north' }],
+    props: [
+      {
+        id: 'table',
+        ...socketModel('std.station', 3, 1, ['north']),
+        at: [4, 1, 4],
+        size: [3, 1],
+        facing: 'north',
+      },
+    ],
     stories: [
       {
         id: 'meal',
@@ -182,6 +165,7 @@ const testProjectedDisplayObstruction = (): void => {
       };
       // A thin wall gets a projected niche, not a carved recess.
       const { boxes, alcove_carve_specs } = buildSculptedVolumes(
+        testStructureCatalog,
         room,
         new Map([['display', false]]),
       );
@@ -220,7 +204,7 @@ const testClippedAlcoveCarveSpecs = (): void => {
     y_offset_16: 56,
     depth_16: 6,
   } as const;
-  const result = buildSculptedVolumes({
+  const result = buildSculptedVolumes(testStructureCatalog, {
     ...BASE_ROOM,
     volumes: [edge, { ...edge, id: 'outside', at_u: 9 }],
   });
@@ -283,14 +267,14 @@ const solidBox = (
   id,
   from_16: [x * 16, fromY16, z * 16],
   to_16: [(x + 1) * 16, toY16, (z + 1) * 16],
+  ...solidBoxFlags,
   tile_id: 'oak_planks',
   layer: 'opaque',
   semantic_tag,
 });
 
 const compileRoomBoxes = (room: InteriorRoomInput): SubVoxelBoxIR[] => [
-  ...buildSculptedVolumes(room).boxes,
-  ...compileInteriorProps(room.props ?? [], room.style_dna, room.seed).boxes,
+  ...buildSculptedVolumes(testStructureCatalog, room).boxes,
 ];
 
 const MEZ_LOFT = {
@@ -312,7 +296,7 @@ const testMezzanineOverheadAndSupportAccess = (): void => {
       props: [
         {
           id: 'seat',
-          kind: 'chair',
+          ...socketModel('std.sit', 1, 1),
           zone_id: 'loft',
           at: [3, 4, 2],
           facing,
@@ -320,7 +304,7 @@ const testMezzanineOverheadAndSupportAccess = (): void => {
         },
         {
           id: 'desk',
-          kind: 'counter',
+          ...socketModel('std.station', 3, 1, ['north']),
           zone_id: 'loft',
           at: [7, 4, 2],
           facing,
@@ -339,8 +323,8 @@ const testMezzanineOverheadAndSupportAccess = (): void => {
         },
       ],
     };
-    const propBoxes = compileInteriorProps(room.props!, room.style_dna, room.seed).boxes;
-    const base = [...buildSculptedVolumes(room).boxes, ...propBoxes];
+
+    const base = [...buildSculptedVolumes(testStructureCatalog, room).boxes];
     const clear = auditGeometry(room, [
       ...base,
       solidBox('bm_s', 3 + dx, 2 + dz, 96, 112, 'ceiling_beam'),
@@ -359,7 +343,7 @@ const testMezzanineOverheadAndSupportAccess = (): void => {
     assert.deepEqual(blocked.circulation.blocked_station_ids, ['desk'], facing);
     assert.deepEqual(blocked.circulation.blocked_story_ids, ['notes'], facing);
     assert.equal(blocked.circulation.passed, false, facing);
-    const noDeck = auditGeometry(room, propBoxes);
+    const noDeck = auditGeometry(room, []);
     assert.deepEqual(noDeck.circulation.blocked_seat_ids, ['seat'], `${facing} unsupported`);
     assert.deepEqual(noDeck.circulation.blocked_station_ids, ['desk'], `${facing} unsupported`);
   }
@@ -370,11 +354,11 @@ const testMezzanineSiblingDiningChairBlocking = (): void => {
   for (const facing of ['north', 'east', 'south', 'west'] as const) {
     const dine = {
       id: 'dine',
-      kind: 'dining_set' as const,
+      ...socketModel('std.station', 2, 1),
       zone_id: 'loft',
       at: [4, 4, 3] as [number, number, number],
       size: [2, 1] as [number, number],
-      seat_count: 4,
+
       facing,
       facing_explicit: true,
     };
@@ -382,11 +366,15 @@ const testMezzanineSiblingDiningChairBlocking = (): void => {
       ...BASE_ROOM,
       bounds_to: [10, 7, 10],
       volumes: [mez],
-      props: [dine],
+      props: [dine, ...diningSeats(dine, 4)],
     };
     const baseBoxes = compileRoomBoxes(room);
     assert.deepEqual(auditGeometry(room, baseBoxes).circulation.blocked_seat_ids, [], facing);
-    const chairs = diningChairPoses(dine);
+    const chairs = diningSeats(dine, 4).map((c) => ({
+      cx: c.at[0],
+      cz: c.at[2],
+      facing: c.facing,
+    }));
     const c0 = chairs[0]!;
     const [cx, cz] = [Math.floor(c0.cx), Math.floor(c0.cz)];
     const [fdx, fdz] = STEP[c0.facing];
@@ -411,7 +399,7 @@ const testPlatformAndSunkenHeadroomAccess = (): void => {
     props: [
       {
         id: 'p_seat',
-        kind: 'chair',
+        ...socketModel('std.sit', 1, 1),
         zone_id: 'dais',
         at: [5, 1.5, 5],
         facing: 'north',
@@ -432,7 +420,7 @@ const testPlatformAndSunkenHeadroomAccess = (): void => {
     props: [
       {
         id: 's_seat',
-        kind: 'chair',
+        ...socketModel('std.sit', 1, 1),
         zone_id: 'pit',
         at: [5, 0.5, 5],
         facing: 'north',
@@ -455,7 +443,7 @@ const testMezzanineReachabilityIsolation = (): void => {
     props: [
       {
         id: 'loft_seat',
-        kind: 'chair',
+        ...socketModel('std.sit', 1, 1),
         zone_id: 'loft',
         at: [7, 4, 2],
         facing: 'east',

@@ -1,3 +1,5 @@
+import type { StructureCatalog } from '../tiles/catalog';
+import { isPassable } from './facingEnv';
 import { failEval } from '../weather/weathering';
 import type { Vec3 } from '../../../model/identity';
 import type {
@@ -7,14 +9,13 @@ import type {
   PlayableInteriorHook,
   SubVoxelBoxIR,
 } from './contract';
-import { compileRoomSurfaceClutter } from './clutter';
 import { compileDrapery } from './drapery';
-import { WALL_BACKED_KINDS } from './facingEnv';
 import { type CompiledPropSurfacePose } from './props';
+import { interactionForAnchor, mountAnchors } from './instanceHooks';
+import { scatterOnSupports } from './scatter';
 import { compileInteriorProps } from './propBatch';
 import { withShellSolids, type StructuralOccupancy } from './occupancy';
 import { isLowMount } from './occupancyQuery';
-import { deriveHouseholdProfile } from './roomProfile';
 import { buildInteriorWallDecor } from './shell';
 import { buildCirculationSnapshot, type CirculationSnapshot } from './solverPath';
 
@@ -22,7 +23,7 @@ import { planPropPlacements } from './groupPlacement';
 
 import { generateTranslucentWindowPanes } from './sunShaft';
 import type { CustomPropMount, TranslucentWindowPane } from './types';
-import { compileStoryVignette } from './vignettes';
+import { compileStoryVignette } from './arrange/story';
 import { resolveZoneRect } from './zoneRect';
 
 interface ResolvedPropPlacement {
@@ -38,6 +39,8 @@ interface SolvedRoomLayout {
   readonly boxes: readonly SubVoxelBoxIR[];
   readonly window_panes: readonly TranslucentWindowPane[];
   readonly circulation: CirculationSnapshot;
+  readonly hangingLights: readonly import('../../../model/identity').Vec3[];
+  readonly anchors: readonly import('../../../hooks/contract').CompiledAnchor[];
   readonly custom_mounts: readonly CustomPropMount[];
   readonly hooks: readonly PlayableInteriorHook[];
   readonly placed_props: readonly ResolvedPropPlacement[];
@@ -46,11 +49,7 @@ interface SolvedRoomLayout {
 
 const isWallPerimeterProp = (spec: InteriorPropSpec, room: InteriorRoomInput): boolean => {
   if (spec.mount_on === 'wall') return true;
-  if (
-    !WALL_BACKED_KINDS.has(spec.kind) &&
-    spec.kind !== 'barrel_rack' &&
-    spec.kind !== 'custom_prop'
-  ) {
+  if (!spec.profile) {
     return false;
   }
   const b = resolveZoneRect(room, spec.zone_id);
@@ -69,10 +68,10 @@ const propOrderTier = (
   room: InteriorRoomInput,
   structure: StructuralOccupancy,
 ): number => {
-  if (spec.kind === 'rug') return 4;
+  if (isPassable(spec)) return 4;
   if (isLowMount(structure, spec)) return 3;
   if (isWallPerimeterProp(spec, room)) return 0;
-  if (spec.group_id || spec.kind === 'dining_set') return 1;
+  if (spec.group_id) return 1;
   return 2;
 };
 
@@ -98,7 +97,11 @@ const resolvePropSpecs = (
   resolvedSpecs: InteriorPropSpec[];
   placements: Omit<ResolvedPropPlacement, 'surface_y_16'>[];
 } => {
-  const ordered = orderPropsArchitecturally(room.props ?? [], room, structure);
+  const ordered = orderPropsArchitecturally(
+    room.props?.filter((s) => !s.scatter) ?? [],
+    room,
+    structure,
+  );
   const outcome = planPropPlacements(ordered, room, structure);
   if (outcome.kind === 'collision')
     return failEval(
@@ -146,40 +149,19 @@ const resolveStoryForPlacement = (
   };
 };
 
-const compileStoriesAndClutter = (
+const compileStories = (
+  catalog: StructureCatalog,
+  file: string,
   room: InteriorRoomInput,
-  resolvedSpecs: readonly InteriorPropSpec[],
-  surfaceYMap: ReadonlyMap<string, number>,
   surfacePoses: ReadonlyMap<string, CompiledPropSurfacePose>,
   boxes: SubVoxelBoxIR[],
   hooks: PlayableInteriorHook[],
 ): readonly InteriorStorySpec[] => {
   const resolvedStories: InteriorStorySpec[] = [];
-  const area = Math.max(
-    1,
-    (room.bounds_to[0] - room.bounds_from[0] - 1) * (room.bounds_to[2] - room.bounds_from[2] - 1),
-  );
-  const household = deriveHouseholdProfile(
-    room.kind,
-    room.room_id,
-    room.style_dna,
-    area,
-    room.seed,
-  );
-  boxes.push(
-    ...compileRoomSurfaceClutter(
-      resolvedSpecs,
-      surfaceYMap,
-      room.stories ?? [],
-      room.style_dna,
-      room.seed,
-      room.kind,
-    ),
-  );
   for (const story of room.stories ?? []) {
     const resolvedStory = resolveStoryForPlacement(story, surfacePoses);
     resolvedStories.push(resolvedStory);
-    const res = compileStoryVignette(resolvedStory, room.style_dna, room.seed, household);
+    const res = compileStoryVignette(catalog, resolvedStory, room.style_dna, room.seed, file);
     boxes.push(...res.boxes);
     hooks.push(...res.hooks);
   }
@@ -191,6 +173,7 @@ const compileStoriesAndClutter = (
  * compiles drapery and glazing, then takes the one circulation snapshot of the finished room.
  */
 export const solveInteriorLayout = (
+  catalog: StructureCatalog,
   room: InteriorRoomInput,
   baseStructure: StructuralOccupancy,
   shellBoxes: readonly SubVoxelBoxIR[],
@@ -198,18 +181,20 @@ export const solveInteriorLayout = (
 ): SolvedRoomLayout => {
   const structure = withShellSolids(baseStructure, shellBoxes);
   const { resolvedSpecs, placements } = resolvePropSpecs(room, structure, source);
-  const wallDecorBoxes = buildInteriorWallDecor(room, structure, resolvedSpecs);
-  const compiledProps = compileInteriorProps(resolvedSpecs, room.style_dna, room.seed);
+  const wallDecorBoxes = buildInteriorWallDecor(catalog, room, structure, resolvedSpecs);
+  const compiledProps = compileInteriorProps(resolvedSpecs);
   const placed_props: ResolvedPropPlacement[] = placements.map((p) => ({
     ...p,
     surface_y_16: compiledProps.surface_poses.get(p.id)?.surface_y_16 ?? 0,
   }));
-  const boxes: SubVoxelBoxIR[] = [...compiledProps.boxes];
-  const hooks: PlayableInteriorHook[] = [...compiledProps.hooks];
-  const resolvedStories = compileStoriesAndClutter(
+  const boxes: SubVoxelBoxIR[] = [];
+  const custom_mounts = scatterOnSupports(room, resolvedSpecs, compiledProps.custom_mounts, source);
+  const { anchors, hangingLights } = mountAnchors(room, custom_mounts);
+  const hooks: PlayableInteriorHook[] = [...anchors.flatMap(interactionForAnchor)];
+  const resolvedStories = compileStories(
+    catalog,
+    source,
     room,
-    resolvedSpecs,
-    compiledProps.surface_y_map,
     compiledProps.surface_poses,
     boxes,
     hooks,
@@ -225,11 +210,13 @@ export const solveInteriorLayout = (
     props: resolvedSpecs,
     stories: resolvedStories,
   };
-  const circulation = buildCirculationSnapshot(resolved_room, structure, finalBoxes);
+  const circulation = buildCirculationSnapshot(resolved_room, structure, finalBoxes, custom_mounts);
   return {
     boxes: finalBoxes,
     window_panes,
-    custom_mounts: compiledProps.custom_mounts,
+    custom_mounts,
+    anchors,
+    hangingLights,
     hooks,
     circulation,
     placed_props,

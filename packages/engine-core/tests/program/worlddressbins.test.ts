@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 import type { WorldCompiledLane, WorldCompiledRoad } from '../../src/compiler/world/contract';
@@ -49,7 +50,7 @@ const lot = (x: number, z: number, i: number): PlannedPlacementEntry => ({
     alias: `lot${i}`,
     settlement: 'city',
     structure: 'shop',
-    role: 'shop',
+    building: testStructureCatalog.building(['shop']),
     position: [x, 10, z],
     facingDeg: 90,
     footprint: [6, 9],

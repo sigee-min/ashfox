@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import { cell } from '../support/blocks';
 import { testLayer, testRecord, records } from '../support/atlas';
 import { publishReadonly } from '../../src/readonlyBuffer';
@@ -72,6 +73,7 @@ const buildTestHouseRef = (): WorldStructureRef => {
   }
   const grid: StructureGrid = {
     id: 'house_voxel_test',
+    trim: testStructureCatalog.trim,
     dataVersion: 1,
     density: 1,
     seed: 1,

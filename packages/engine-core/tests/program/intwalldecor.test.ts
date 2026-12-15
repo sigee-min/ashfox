@@ -1,3 +1,4 @@
+import { boxProfile } from '../support/interior';
 import assert from 'node:assert/strict';
 import type {
   InteriorPropSpec,
@@ -15,7 +16,7 @@ const makeRoom = (
   overrides: Partial<
     Pick<
       InteriorRoomInput,
-      'room_id' | 'kind' | 'bounds_to' | 'openings' | 'stairs' | 'volumes' | 'props'
+      'room_id' | 'kind' | 'bounds_to' | 'openings' | 'stairs' | 'volumes' | 'props' | 'program'
     >
   > = {},
 ): InteriorRoomInput => ({
@@ -48,7 +49,18 @@ const focalCenterU = (prop: InteriorPropSpec, alongX: boolean): number => {
 
 const testShellIsPlacementInvariant = (): void => {
   const room = makeRoom({
-    props: [{ id: 'fp', kind: 'fireplace', at: [5, 1, 1], size: [2, 1], facing: 'south' }],
+    props: [
+      {
+        id: 'fp',
+        asset_alias: 'fire',
+        material: 'stone',
+        profile: { ...boxProfile(2, 37 / 16), access: ['north'] },
+        against: 'wall',
+        at: [5, 1, 1],
+        size: [2, 1],
+        facing: 'south',
+      },
+    ],
   });
   const shell = shellOf(room);
   assert.equal(
@@ -66,7 +78,18 @@ const testNudgedFireplaceAlignsFocalAndFlankingDecor = (): void => {
       { id: 'd_south', kind: 'door', wall: 'south', from: [6, 1, 9], to: [6, 2, 9] },
       { id: 'd_north', kind: 'door', wall: 'north', from: [4, 1, 0], to: [4, 2, 0] },
     ],
-    props: [{ id: 'fp', kind: 'fireplace', at: [4, 1, 1], size: [2, 1], facing: 'south' }],
+    props: [
+      {
+        id: 'fp',
+        asset_alias: 'fire',
+        material: 'stone',
+        profile: { ...boxProfile(2, 37 / 16), access: ['north'] },
+        against: 'wall',
+        at: [4, 1, 1],
+        size: [2, 1],
+        facing: 'south',
+      },
+    ],
   });
   const shell = shellOf(room);
   const solved = solveRoom(room, shell.boxes);
@@ -107,6 +130,7 @@ const testNudgedStoveAndFacingChangeAlignDecor = (): void => {
   const room = makeRoom({
     room_id: 'kitchen_hearth',
     kind: 'kitchen',
+    program: { tags: [], slots: [], finish: { hanging_rail: true } },
     bounds_to: [11, 5, 11],
     openings: [{ id: 'd_south', kind: 'door', wall: 'south', from: [5, 1, 11], to: [5, 2, 11] }],
     stairs: [
@@ -125,7 +149,10 @@ const testNudgedStoveAndFacingChangeAlignDecor = (): void => {
     props: [
       {
         id: 'stove',
-        kind: 'cooking_stove',
+        asset_alias: 'stove',
+        material: 'stone',
+        profile: { ...boxProfile(2), access: ['north'] },
+        against: 'wall',
         at: [4, 1, 1],
         size: [2, 1],
         facing: 'north',
@@ -191,7 +218,17 @@ const testDoorStairAndVolumeExclusionsRemainConsistent = (): void => {
         railing: 'timber',
       },
     ],
-    props: [{ id: 'bed', kind: 'bed', at: [4, 1, 1], size: [2, 2], facing: 'south' }],
+    props: [
+      {
+        id: 'bed',
+        asset_alias: 'sleep',
+        against: 'wall',
+        profile: boxProfile(2, 1, 2),
+        at: [4, 1, 1],
+        size: [2, 2],
+        facing: 'south',
+      },
+    ],
   });
 
   const first = solveRoom(room, shellOf(room).boxes);

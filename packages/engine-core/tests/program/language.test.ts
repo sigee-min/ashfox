@@ -105,7 +105,11 @@ for (const { id, example, fields, kinds } of language.declarations) {
       name: 'SourceFailureError',
       message: 'Expected vec3, got (4, 8).',
     });
-  } else {
+  } else if (id === 'ambience_layer' || id === 'ambience_preset') {
     assert.throws(() => compile(example.replace('gain = 0.5', 'gain = 2')));
+  } else {
+    const invalid = example.replace(/\w+ = /, 'unexpected = ');
+    assert.notEqual(invalid, example, id);
+    assert.throws(() => compile(invalid), { name: 'SourceFailureError' }, id);
   }
 }

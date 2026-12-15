@@ -1,6 +1,12 @@
 import { testStructureCatalog } from '../support/look';
+import { compileFurnishedRoom } from '../support/camera';
+import {
+  interactionForAnchor,
+  mountAnchors,
+} from '../../src/compiler/structure/interior/instanceHooks';
+import { socketModel } from '../support/facing';
+
 import assert from 'node:assert/strict';
-import path from 'node:path';
 import { evaluateInteriorAudit } from '../../src/compiler/structure/interior/audit';
 import type {
   InteriorRoomInput,
@@ -9,15 +15,9 @@ import type {
 } from '../../src/compiler/structure/interior/contract';
 
 import { compileInteriorProps } from '../../src/compiler/structure/interior/propBatch';
-import {
-  compileStructureUnits,
-  parseStructureSource,
-  type StructureSourceUnit,
-} from '../../src/index';
-import { snapshotOf, solidsOf } from '../support/interior';
 
-const rel = (owner: string, spec: string): string =>
-  path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
+import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/solverPath';
+import { boxProfile, testStructure, solidsOf } from '../support/interior';
 
 const makeRoomAndAudit = (
   props: NonNullable<InteriorRoomInput['props']>,
@@ -42,12 +42,17 @@ const makeRoomAndAudit = (
     draperies: [],
     seed: 1,
   };
-  const compiled = compileInteriorProps(props, room.style_dna, room.seed);
-  const circulation = snapshotOf(room, compiled.boxes);
+  const compiled = compileInteriorProps(props);
+  const circulation = buildCirculationSnapshot(
+    room,
+    testStructure(room, []),
+    [],
+    compiled.custom_mounts,
+  );
   const ir: InteriorSubVoxelIR = {
     room_id: room.room_id,
     units_per_block: 16,
-    boxes: compiled.boxes,
+    boxes: [],
     clear_path_cells: circulation.clear_path_cells,
     corbel_blocked_cells: [],
   };
@@ -55,13 +60,14 @@ const makeRoomAndAudit = (
     schema_version: 1,
     room_id: room.room_id,
     acoustic_space: 'timber_room',
-    hooks: compiled.hooks,
+    hooks: mountAnchors(room, compiled.custom_mounts).anchors.flatMap(interactionForAnchor),
     clear_path_cells: circulation.clear_path_cells,
     walkable_ratio: circulation.walkable_ratio,
   };
-  return evaluateInteriorAudit({
+  return evaluateInteriorAudit(testStructureCatalog, {
     room,
     ir,
+    mounts: compiled.custom_mounts,
     circulation,
     solids: solidsOf(room),
     sunShafts: [],
@@ -75,7 +81,13 @@ const gate = (rep: ReturnType<typeof evaluateInteriorAudit>, id: string) =>
 const testSemanticHardGates = (): void => {
   // 1. chair_facing_wall
   const wallChairRep = makeRoomAndAudit([
-    { id: 'bad_chair', kind: 'chair', at: [1, 1, 1], facing: 'north', facing_explicit: true },
+    {
+      id: 'bad_chair',
+      ...socketModel('std.sit', 1, 1),
+      at: [1, 1, 1],
+      facing: 'north',
+      facing_explicit: true,
+    },
   ]);
   const wallGate = gate(wallChairRep, 'chair_facing_wall');
   assert.equal(wallGate.passed, false);
@@ -86,7 +98,10 @@ const testSemanticHardGates = (): void => {
   const backShelfRep = makeRoomAndAudit([
     {
       id: 'bad_shelf',
-      kind: 'shelving',
+      asset_alias: 'shelf',
+      material: 'wood',
+      profile: { ...boxProfile(2, 28 / 16), access: ['north'] },
+      against: 'wall',
       at: [1, 1, 1],
       size: [2, 1],
       facing: 'north',
@@ -99,10 +114,16 @@ const testSemanticHardGates = (): void => {
 
   // 3. blocked_seat_entry
   const trappedSeatRep = makeRoomAndAudit([
-    { id: 'boxed_chair', kind: 'chair', at: [1, 1, 1], facing: 'east', facing_explicit: true },
+    {
+      id: 'boxed_chair',
+      ...socketModel('std.sit', 1, 1),
+      at: [1, 1, 1],
+      facing: 'east',
+      facing_explicit: true,
+    },
     {
       id: 'blocker_tbl',
-      kind: 'table',
+      ...socketModel('std.station', 1, 1),
       at: [2, 1, 1],
       size: [1, 1],
       facing: 'west',
@@ -110,7 +131,9 @@ const testSemanticHardGates = (): void => {
     },
     {
       id: 'blocker_cab',
-      kind: 'cabinet',
+      asset_alias: 'block',
+      profile: boxProfile(1, 1.5),
+      material: 'wood',
       at: [1, 1, 2],
       size: [1, 1],
       facing: 'east',
@@ -125,7 +148,7 @@ const testSemanticHardGates = (): void => {
   const blockedStationRep = makeRoomAndAudit([
     {
       id: 'bar_c',
-      kind: 'counter',
+      ...socketModel('std.station', 2, 1, ['north']),
       at: [1, 1, 1],
       size: [2, 1],
       facing: 'south',
@@ -133,7 +156,9 @@ const testSemanticHardGates = (): void => {
     },
     {
       id: 'wall_blk',
-      kind: 'cabinet',
+      asset_alias: 'block',
+      profile: boxProfile(2, 1.5),
+      material: 'wood',
       at: [1, 1, 2],
       size: [2, 1],
       facing: 'south',
@@ -148,13 +173,19 @@ const testSemanticHardGates = (): void => {
   const misRep = makeRoomAndAudit([
     {
       id: 'desk_1',
-      kind: 'table',
+      ...socketModel('std.station', 2, 1),
       at: [4, 1, 4],
       size: [2, 1],
       facing: 'south',
       facing_explicit: true,
     },
-    { id: 'side_chair', kind: 'chair', at: [4, 1, 5], facing: 'east', facing_explicit: true },
+    {
+      id: 'side_chair',
+      ...socketModel('std.sit', 1, 1),
+      at: [4, 1, 5],
+      facing: 'east',
+      facing_explicit: true,
+    },
   ]);
   const alignGate = gate(misRep, 'unpaired_seat_misaligned');
   assert.equal(alignGate.passed, false);
@@ -163,13 +194,14 @@ const testSemanticHardGates = (): void => {
   // 6. Structure-level integration catches explicit bad chair orientation in evaluateStructureQuality.
   const badSrc = `ashfox 1
 structure bad_int_struct {
+ import "std/asset/furniture/oak_chair" as chair;
   size = (11b, 8b, 11b);
   palette { stone = "minecraft:stone_bricks"; oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; torch = "minecraft:torch"; }
   floor f { y = 0b; height = 5b;
     room r { from = (1b, 1b); size = (9b, 9b); kind = living; floor = oak; wall = stone; ceiling = oak;
       interior {
         dna { arch = rustic; organic = 0; }
-        chair c_wall { at = (2, 1, 2); facing = north; }
+        place c_wall { asset=chair; at = (2, 1, 2); facing = north; }
       }
     }
     facade r.south { door { at = center; width = 1b; height = 2b; block = door; } }
@@ -177,15 +209,7 @@ structure bad_int_struct {
   roof { on = r; style = flat_parapet; axis = x; overhang = 0b; trim = stone; ridge = stone; }
   set { at = (5b, 3b, 5b); block = torch; }
 }`;
-  const prod = compileStructureUnits(
-    testStructureCatalog,
-    'bad.ashfox',
-    new Map<string, StructureSourceUnit>([
-      ['bad.ashfox', parseStructureSource(badSrc, 'bad.ashfox')],
-    ]),
-    {},
-    rel,
-  );
+  const prod = compileFurnishedRoom('bad_int_struct', badSrc);
   const structGate = prod.audit.hardGates.find((g) => g.id === 'chair_facing_wall');
   assert.ok(structGate && !structGate.passed);
   assert.ok(structGate.targets.includes('r:c_wall'));
@@ -196,7 +220,7 @@ structure bad_int_struct {
     [
       {
         id: 'rot_sofa',
-        kind: 'sofa',
+        ...socketModel('std.sit', 2, 1),
         at: [1, 1, 3],
         size: [2, 1],
         facing: 'north',

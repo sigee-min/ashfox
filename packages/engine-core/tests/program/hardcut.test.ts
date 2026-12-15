@@ -1,8 +1,11 @@
+import { ownedCopy, publishReadonly } from '../../src/readonlyBuffer';
+import { decodeStructureNbt, exportStructureNbt } from '../../src/export/minecraft/nbt';
+import { compileFurnishedRoom } from '../support/camera';
+import { loadStdLibsCached } from '../support/stdlibs';
 import { readPaletteState as asState } from '../../src/project/structure/block';
 import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import {
-  compileStructureUnits,
   parseStructureSource,
   parseWorldSource,
   searchVirtualLibraries,
@@ -74,18 +77,24 @@ for (const name of STRUCTURES) {
     StructureInputError,
   );
   for (const kind of ['pendant', 'chandelier'] as const) {
-    const src = wrapRoom(name, `${kind} room_lamp { on = center; drop = 0.75; }`);
-    const unit = parseStructureSource(src, `${name}.ashfox`);
-    const prod = compileStructureUnits(
-      testStructureCatalog,
-      `${name}.ashfox`,
-      new Map<string, StructureSourceUnit>([[`${name}.ashfox`, unit]]),
-      {},
-      (_from, spec) => spec,
+    assert.throws(
+      () =>
+        parseStructureSource(
+          wrapRoom(name, `${kind} room_lamp { on = center; }`),
+          name + '.ashfox',
+        ),
+      StructureInputError,
     );
+    const src = wrapRoom(name, 'place room_lamp { asset = hanging; }').replace(
+      'structure ' + name + ' {',
+      'structure ' + name + ' { import "std/asset/furniture/' + kind + '" as hanging;',
+    );
+    const prod = compileFurnishedRoom(name, src);
     const interior = prod.grid.interiors![0]!;
     assert.ok(
-      interior.ir.boxes.some((b) => b.semantic_tag === kind),
+      interior.custom_mounts.some(
+        (m) => m.id === 'room_lamp' && m.mount_on === 'ceiling' && m.colliders.length > 0,
+      ),
       `${name}/${kind} must emit 1/16 sub-voxel ceiling light geometry`,
     );
     assert.ok(
@@ -99,11 +108,31 @@ for (const name of STRUCTURES) {
   }
 }
 
+for (const [name, activity] of [
+  ['floor_lamp', 'illuminate'],
+  ['pendant', 'display'],
+] as const) {
+  const key = 'std/asset/furniture/' + name;
+  const libs = new Map(loadStdLibsCached());
+  libs.set(key, libs.get(key)!.replace('[illuminate]', '[' + activity + ']'));
+  const src = wrapRoom('negative', 'place fixture { asset = source; }').replace(
+    'structure negative {',
+    'structure negative { import "' + key + '" as source;',
+  );
+  const room = compileFurnishedRoom('negative', src, libs).grid.interiors![0]!;
+  assert.ok(room.anchors?.some((a) => a.schema === 'std.toggle_light'));
+  assert.deepEqual(
+    room.nbt_lowering.blocks,
+    compileFurnishedRoom('negative', wrapRoom('negative', '')).grid.interiors![0]!.nbt_lowering
+      .blocks,
+  );
+}
 // #55 regression: Gothic chandeliers with non-default drop (1, 1.5, 2) stay flush with the
 // ceiling (0 gap) and retain ceiling-supported soul_lanterns + chains after NBT lowering.
 for (const drop of [1, 1.5, 2] as const) {
   const src = `ashfox 1
 structure gothic_drop_${String(drop).replace('.', '_')} {
+ import "std/asset/furniture/lighting" as lights;
   size = (13b, 10b, 13b);
   palette {
     stone = "minecraft:stone_bricks";
@@ -117,24 +146,54 @@ structure gothic_drop_${String(drop).replace('.', '_')} {
       floor = oak; wall = stone; ceiling = oak;
       interior {
         dna { arch = gothic; mood = warm_hearth; }
-        chandelier nave_light { on = center; drop = ${drop}; }
+        place nave_light { asset = lights.Chandelier; }
       }
     }
     facade nave.south { door { at = center; width = 1b; height = 2b; block = door; } }
   }
 }`;
-  const unit = parseStructureSource(src, `gothic_${drop}.ashfox`);
-  const prod = compileStructureUnits(
-    testStructureCatalog,
-    `gothic_${drop}.ashfox`,
-    new Map<string, StructureSourceUnit>([[`gothic_${drop}.ashfox`, unit]]),
-    {},
-    (_from, spec) => spec,
-  );
+  const libs = new Map(loadStdLibsCached());
+  const key = 'std/asset/furniture/chandelier';
+  libs.set(key, libs.get(key)!.replace('14u, 2u)', String(drop * 16 - 2) + 'u, 2u)'));
+  const prod = compileFurnishedRoom('gothic_drop_' + String(drop).replace('.', '_'), src, libs);
   const interior = prod.grid.interiors![0]!;
+  assert.ok(interior.nbt_lowering.clearance.passed);
+  const lamps = interior.nbt_lowering.blocks.filter(
+    (b) =>
+      b.pos[0] > 1 &&
+      b.pos[0] < 9 &&
+      b.pos[2] > 1 &&
+      b.pos[2] < 9 &&
+      b.state === 'minecraft:soul_lantern[hanging=true]',
+  );
+  assert.equal(lamps.length, 1);
+  const chains = interior.nbt_lowering.blocks.filter((b) => b.state === 'minecraft:chain[axis=y]');
+  const [x, y, z] = lamps[0]!.pos;
+  assert.deepEqual(
+    chains.map((b) => b.pos),
+    Array.from({ length: Math.ceil(drop) - 1 }, (_, i) => [x, y + 1 + i, z]),
+  );
+  // Remove the actual attachment from the integrated grid. Neither the light
+  // nor its chain may float, even though the room alone has a ceiling.
+  const voxels = ownedCopy(prod.grid.voxels);
+  const [w, , d] = prod.grid.size;
+  const [ox, , oz] = interior.input.bounds_from;
+  const top = interior.input.bounds_to[1];
+  const index = (top * d + oz + z) * w + ox + x;
+  assert.ok(voxels[index]! > 0);
+  voxels[index] = 0;
+  const decoded = decodeStructureNbt(
+    exportStructureNbt({ ...prod, grid: { ...prod.grid, voxels: publishReadonly(voxels) } }),
+  );
+  const column = decoded.blocks.filter(
+    ({ pos }) => pos[0] === ox + x && pos[2] === oz + z && pos[1] >= y && pos[1] <= top,
+  );
+  assert.equal(column.length, top - y + 1);
+  for (const cell of column) assert.equal(decoded.palette[cell.state]!.Name, 'minecraft:air');
   const ceilingY16 = interior.input.bounds_to[1] * 16;
-  const fixtureBoxes = interior.ir.boxes.filter((b) => b.semantic_tag === 'chandelier');
-  const maxTopY16 = Math.max(...fixtureBoxes.map((b) => b.to_16[1]));
+  const colliders = interior.custom_mounts.find((m) => m.id === 'nave_light')!.colliders;
+  assert.equal(Math.min(...colliders.map((c) => c.from[1])), ceilingY16 / 16 - drop);
+  const maxTopY16 = Math.max(...colliders.map((c) => c.to[1])) * 16;
   assert.equal(
     maxTopY16,
     ceilingY16,

@@ -2,7 +2,6 @@ import type { CardinalFacing } from '../../../project/structure/contract';
 import type { InteriorPropSpec, InteriorRoomInput } from './contract';
 import {
   evaluateStationAccess,
-  hasDiningChairEntryAccess,
   hasSeatEntryAccess,
   isCellReachable,
   isWallBackedFrontBlockedWithOpenBack,
@@ -10,14 +9,12 @@ import {
 } from './facingAccess';
 import {
   FACING_DIR,
-  FRONT_ACCESS_KINDS,
-  SEAT_PROP_KINDS,
-  STATION_ACCESS_KINDS,
-  WALL_BACKED_KINDS,
+  isSeat,
   backCellsOfRect,
   effectiveFacingFor,
   findFocalAlongRay,
   frontCellsOfRect,
+  blockedAccessSides,
   isWallOrPartitionCell,
   FacingIndex,
   type CellRect,
@@ -30,7 +27,7 @@ import { packCellKey } from '../tiles/voxelKey';
 
 import { compileInteriorProps } from './propBatch';
 import { buildCirculationSnapshot } from './solverPath';
-import { diningChairPoses, type DiningChairPose } from './propFootprint';
+
 import { isCellBlockedAt } from './zoneRect';
 
 /** Placement-time environment: walls plus the structural solids and keep-clear zones. */
@@ -65,7 +62,6 @@ const isCellOpenForAccess = (
 interface CandidateFootprint {
   readonly facing: CardinalFacing;
   readonly rect: CellRect;
-  readonly chairs: readonly DiningChairPose[];
 }
 
 const roomCenterDot = (rect: CellRect, facing: CardinalFacing, env: FacingSolveEnv): number => {
@@ -144,45 +140,8 @@ const scoreAnchoredFacing = (
   if (isWallBackedFrontBlockedWithOpenBack(spec, fp.rect, effFacing, open)) {
     score -= 400;
   }
-  const access = evaluateStationAccess(spec, fp.rect, effFacing, index, open);
-  if (access.pairedSeat) score += 60;
-  return score + (access.mode === 'front_open' ? 80 : access.accessible ? 30 : -400);
-};
-
-const scorePerimeterStationFacing = (
-  spec: InteriorPropSpec,
-  fp: CandidateFootprint,
-  env: FacingSolveEnv,
-  index: FacingOccupancy,
-): number => {
-  const effFacing = effectiveFacingFor(fp.facing, spec.rotation_deg);
-  const access = evaluateStationAccess(
-    spec,
-    fp.rect,
-    effFacing,
-    index,
-    openPredicate(env, spec, index),
-  );
-  return (fp.facing === spec.facing ? 4 : 0) + (access.accessible ? 40 : -400);
-};
-
-const scoreDiningSetFacing = (
-  spec: InteriorPropSpec,
-  fp: CandidateFootprint,
-  env: FacingSolveEnv,
-  index: FacingOccupancy,
-): number => {
-  const open = openPredicate(env, spec, index);
-  const effFacing = effectiveFacingFor(fp.facing, spec.rotation_deg);
-  let score = fp.facing === spec.facing ? 4 : 0;
-  if (!evaluateStationAccess(spec, fp.rect, effFacing, index, open).accessible) score -= 400;
-  for (const pose of fp.chairs) {
-    const [cx, cz] = [Math.floor(pose.cx), Math.floor(pose.cz)];
-    const [dx, dz] = FACING_DIR[pose.facing];
-    if (isWallOrPartitionCell(env, cx + dx, cz + dz, spec.at[1], spec.zone_id)) score -= 500;
-    if (!hasDiningChairEntryAccess(cx, cz, pose.facing, open)) score -= 200;
-  }
-  return score;
+  const access = evaluateStationAccess(spec, fp.rect, effFacing, open);
+  return score + (access.accessible ? 80 : -400);
 };
 
 const scoreCandidateFacing = (
@@ -191,14 +150,17 @@ const scoreCandidateFacing = (
   env: FacingSolveEnv,
   index: FacingOccupancy,
 ): number => {
-  if (SEAT_PROP_KINDS.has(spec.kind)) return scoreSeatFacing(spec, fp, env, index);
-  if (WALL_BACKED_KINDS.has(spec.kind)) return scoreAnchoredFacing(spec, fp, env, index, 120);
-  if (FRONT_ACCESS_KINDS.has(spec.kind)) return scoreAnchoredFacing(spec, fp, env, index, 60);
-  if (spec.kind === 'dining_set') return scoreDiningSetFacing(spec, fp, env, index);
-  if (STATION_ACCESS_KINDS.has(spec.kind)) {
-    return scorePerimeterStationFacing(spec, fp, env, index);
-  }
-  return fp.facing === spec.facing ? 4 : 0;
+  if (isSeat(spec)) return scoreSeatFacing(spec, fp, env, index);
+  if (spec.profile?.access.length === 1 && spec.profile.access[0] === 'north')
+    return scoreAnchoredFacing(spec, fp, env, index, 120);
+  const open = openPredicate(env, spec, index);
+  const blocked = blockedAccessSides(
+    spec,
+    fp.rect,
+    open,
+    effectiveFacingFor(fp.facing, spec.rotation_deg),
+  );
+  return (fp.facing === spec.facing ? 4 : 0) - 400 * blocked;
 };
 
 const buildFacingEnv = (
@@ -206,12 +168,13 @@ const buildFacingEnv = (
   props: readonly InteriorPropSpec[],
   structure: StructuralOccupancy,
 ): FacingSolveEnv => {
-  const boxes = compileInteriorProps(props, room.style_dna, room.seed).boxes;
-  const initial = buildCirculationSnapshot({ ...room, props: [], stories: [] }, structure, [
-    ...structure.shellBoxes,
-    ...structure.volumeBoxes,
-    ...boxes,
-  ]);
+  const { custom_mounts } = compileInteriorProps(props);
+  const initial = buildCirculationSnapshot(
+    { ...room, props: [], stories: [] },
+    structure,
+    [...structure.shellBoxes, ...structure.volumeBoxes],
+    custom_mounts,
+  );
   const env: FacingSolveEnv = {
     room,
     ...structure,
@@ -233,11 +196,11 @@ export const createFacingScorer = (
   let env: FacingSolveEnv | undefined;
   return {
     score(spec: InteriorPropSpec, pose: InteriorPropSpec): number {
+      if (!isSeat(spec) && !spec.profile?.access.length) return pose.facing === spec.facing ? 4 : 0;
       env ??= buildFacingEnv(room, props, structure);
       const fp = {
         facing: pose.facing,
         rect: index.rectFor(pose),
-        chairs: diningChairPoses(pose),
       };
       return scoreCandidateFacing(spec, fp, env, index);
     },

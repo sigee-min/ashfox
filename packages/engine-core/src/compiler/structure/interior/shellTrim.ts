@@ -73,6 +73,10 @@ export const subvoxelBox = (
   to_16: [b[3], b[4], b[5]],
   tile_id,
   layer,
+  collides: false,
+  contactShade: true,
+  lightSource: layer === 'emissive',
+  fixture: 'trim',
   ...(semantic_tag ? { semantic_tag } : {}),
   ...(color_tint ? { color_tint } : {}),
 });
@@ -185,6 +189,7 @@ const emitPerimeterBand = (
   walls: readonly WallSpan[],
   openings: readonly InteriorOpeningSpan[],
   [px, y0, y1, depth, openY, tile, tag, layer, tint]: BandTuple,
+  contactShade: boolean,
   wallSkipCells: ReadonlySet<number> = new Set(),
 ): readonly SubVoxelBoxIR[] => {
   const out: SubVoxelBoxIR[] = [];
@@ -192,17 +197,10 @@ const emitPerimeterBand = (
     for (let u = wc.uMin; u <= wc.uMax; u += 1) {
       if (isWallCellReserved(wc, u, wallSkipCells)) continue;
       if (!isOpeningAt(openings, wc.wall, u, openY, openY)) {
-        out.push(
-          wallStripBox(
-            `${px}_${wc.wall}_${u}`,
-            wc,
-            [u * U, (u + 1) * U, y0, y1, depth],
-            tile,
-            tag,
-            layer,
-            tint,
-          ),
-        );
+        const id = `${px}_${wc.wall}_${u}`;
+        const span = [u * U, (u + 1) * U, y0, y1, depth] as const;
+        const band = wallStripBox(id, wc, span, tile, tag, layer, tint);
+        out.push({ ...band, contactShade });
       }
     }
   }
@@ -474,9 +472,12 @@ export const emitBaseAndMold = (
   wallSkipCells: ReadonlySet<number> = new Set(),
 ): readonly SubVoxelBoxIR[] => {
   const fromY = from[1];
-  const bands = [baseboardBand(fromY, profile), moldingBand(to[1], arch, p)]
-    .filter((b): b is BandTuple => b !== null)
-    .flatMap((b) => emitPerimeterBand(walls, ops, b, wallSkipCells));
+  const base = baseboardBand(fromY, profile);
+  const mold = moldingBand(to[1], arch, p);
+  const bands = [
+    ...(base ? emitPerimeterBand(walls, ops, base, true, wallSkipCells) : []),
+    ...(mold ? emitPerimeterBand(walls, ops, mold, false, wallSkipCells) : []),
+  ];
   if (profile.style === 'none') return bands;
   const fy = (fromY + 1) * U;
   const cornerTop = fy + (profile.height + profile.cornerRise);

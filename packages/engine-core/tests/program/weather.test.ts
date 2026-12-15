@@ -1,3 +1,4 @@
+import { compileFurnishedRoom } from '../support/camera';
 import { readPaletteState as asState, stateKey as keyOf } from '../../src/project/structure/block';
 import { literal as toLiteral } from '../support/blocks';
 import { cell, literal } from '../support/blocks';
@@ -44,6 +45,8 @@ const STD_LIBS = loadStdLibs();
 const relPosix = (owner: string, spec: string): string =>
   path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
 const compileInline = (source: string) => {
+  if (source.includes('asset = hanging;'))
+    return compileFurnishedRoom(parseStructureSource(source, 'w.ashfox').id, source);
   const units = new Map<string, StructureSourceUnit>([
     ['w.ashfox', parseStructureSource(source, 'w.ashfox')],
   ]);
@@ -51,7 +54,7 @@ const compileInline = (source: string) => {
 };
 const testRustStreakDeterministic = (): void => {
   const src = `ashfox 1
-structure rust_facility {
+structure rust_facility { import "std/asset/furniture/pendant" as hanging;
   density = 2; seed = 42; size = (9b, 7b, 9b);
   palette {
     metal = "minecraft:iron_block";
@@ -63,7 +66,7 @@ structure rust_facility {
     y = 0b; height = 5b;
     room bay {
       from = (1b, 1b); size = (7b, 7b); kind = lab; plinth = floor; floor = floor; wall = metal; ceiling = metal;
-      interior { dna { arch = rustic; } pendant room_lamp { on = center; drop = 0.75; } }
+      interior { dna { arch = rustic; } place room_lamp { asset = hanging; } }
     }
     facade bay.south { door { at = center; width = 1b; height = 2b; block = door; } }
   }
@@ -87,7 +90,7 @@ structure rust_facility {
 };
 const testWallBreachPreservesGates = (): void => {
   const src = `ashfox 1
-structure ruined_post {
+structure ruined_post { import "std/asset/furniture/pendant" as hanging;
   density = 2; seed = 77; size = (11b, 7b, 11b);
   palette {
     wall = "minecraft:stone_bricks";
@@ -99,7 +102,7 @@ structure ruined_post {
     y = 0b; height = 5b;
     room hall {
       from = (1b, 1b); size = (9b, 9b); kind = outpost; plinth = floor; floor = floor; wall = wall; ceiling = wall;
-      interior { dna { arch = rustic; } pendant room_lamp { on = center; drop = 0.75; } }
+      interior { dna { arch = rustic; } place room_lamp { asset = hanging; } }
     }
     facade hall.south { door { at = center; width = 1b; height = 2b; block = door; } }
   }
@@ -120,7 +123,7 @@ structure ruined_post {
 };
 const testShatteredGlassAndVineOvergrowth = (): void => {
   const src = `ashfox 1
-structure overgrown_store {
+structure overgrown_store { import "std/asset/furniture/pendant" as hanging;
   density = 2; seed = 109; size = (11b, 7b, 11b);
   palette {
     wall = "minecraft:bricks";
@@ -134,7 +137,7 @@ structure overgrown_store {
     y = 0b; height = 5b;
     room shop {
       from = (1b, 1b); size = (9b, 9b); kind = shop; plinth = floor; floor = floor; wall = wall; ceiling = wall;
-      interior { dna { arch = rustic; } pendant room_lamp { on = center; drop = 0.75; } }
+      interior { dna { arch = rustic; } place room_lamp { asset = hanging; } }
     }
     facade shop.south { door { at = center; width = 1b; height = 2b; block = door; } }
     facade side_win {
@@ -163,7 +166,7 @@ const testDungeonAndGenreStdKitsHooks = (): void => {
   assert.ok(!STD_LIBS.has('std/structure/furnish/lighting'));
   assert.ok(!STD_LIBS.has('std/structure/furnish/storage'));
   const medievalSrc = `ashfox 1
-structure citadel_gate {
+structure citadel_gate { import "std/asset/furniture/lighting" as lights; import "std/asset/furniture/cabinet" as storage;
   import "std/structure/arch/medieval" as arch;
   import "std/core/hook/world" as world_hook;
   density = 2; seed = 55; size = (11b, 7b, 11b);
@@ -180,11 +183,8 @@ structure citadel_gate {
       interior {
         dna { arch = rustic; mood = warm_hearth; }
         architecture { floor_pattern = plank; baseboard = trim; wainscot = paneled; ceiling = beamed; }
-        wall_line {
-          on = north;
-          cabinet { size = (2, 1); }
-        }
-        chandelier room_lamp { on = center; drop = 0.75; }
+        place cupboard {asset=storage; against=wall; facing=south;}
+        place room_lamp { asset = lights.Chandelier; }
       }
     }
     facade hall.south { door { at = center; width = 1b; height = 2b; block = door; } }

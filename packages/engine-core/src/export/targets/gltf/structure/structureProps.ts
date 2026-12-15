@@ -305,6 +305,12 @@ const collectLod1BakedStaticProps = (
   return out;
 };
 
+const canBakeTexture = (t: TextureAsset) =>
+  !t.metadata?.ashfoxUnlit &&
+  !t.metadata?.ashfoxBlendMode &&
+  (!t.renderMode || t.renderMode === 'default' || t.renderMode === 'emissive') &&
+  (t.pbr?.normalScale ?? 1) === 1;
+
 /** Partitions custom prop instances into baked unique static primitives and remaining instanced/dynamic groups. */
 export const partitionStructureProps = (
   product: StructureProduct,
@@ -312,6 +318,7 @@ export const partitionStructureProps = (
   textures: Readonly<Record<string, TextureAsset>>,
   includeLods: boolean,
 ): {
+  readonly furniturePrims: readonly BakedStaticPropPrimitive[];
   readonly bakedStaticPrims: readonly BakedStaticPropPrimitive[];
   readonly bakedLod1Prims: readonly BakedStaticPropPrimitive[];
   readonly propGroups: readonly PropInstanceGroup[];
@@ -329,14 +336,21 @@ export const partitionStructureProps = (
     entry.group.push(inst);
   }
   const bakedStaticPrims: BakedStaticPropPrimitive[] = [];
+  const furniturePrims: BakedStaticPropPrimitive[] = [];
+  const furniture = new Set(
+    product.grid.interiors?.flatMap((room) => room.custom_mounts.map((m) => m.asset_alias)),
+  );
   const bakedUniqueModels = new Set<CompiledModel>();
   const propGroups: PropInstanceGroup[] = [];
   for (const entry of byModel.values()) {
     const isStaticUnique =
-      entry.group.length === 1 && Object.keys(entry.model.animations).length === 0;
+      entry.group.length === 1 &&
+      Object.values(entry.model.textures).every(canBakeTexture) &&
+      Object.keys(entry.model.animations).length === 0;
     if (isStaticUnique) {
       bakedUniqueModels.add(entry.model);
-      bakedStaticPrims.push(
+      const destination = furniture.has(entry.assetKey) ? furniturePrims : bakedStaticPrims;
+      destination.push(
         ...collectRawStaticPropPrimitives(
           entry.assetKey,
           entry.model,
@@ -352,7 +366,7 @@ export const partitionStructureProps = (
   const bakedLod1Prims = includeLods
     ? collectLod1BakedStaticProps(product, bakedUniqueModels, modelTexRemap, textures)
     : [];
-  return { bakedStaticPrims, bakedLod1Prims, propGroups };
+  return { furniturePrims, bakedStaticPrims, bakedLod1Prims, propGroups };
 };
 
 /** Bakes and instances remaining custom structure prop models into glTF meshes and nodes. */

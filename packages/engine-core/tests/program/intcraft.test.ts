@@ -1,34 +1,29 @@
+import { testStructureCatalog } from '../support/look';
+import { furnitureFixture } from '../support/camera';
+import { socketModel } from '../support/facing';
+import { compileFurnishedRoom } from '../support/camera';
 import { readPaletteState as asState } from '../../src/project/structure/block';
 import { literal as toLiteral } from '../support/blocks';
 import assert from 'node:assert/strict';
 import { evaluateInteriorAudit } from '../../src/compiler/structure/interior/audit';
-import { compileRoomSurfaceClutter } from '../../src/compiler/structure/interior/clutter';
 import { bakeSubVoxelContactAo } from '../../src/compiler/structure/interior/contactAo';
 import type {
-  InteriorPropKind,
-  InteriorPropSpec,
   InteriorRoomInput,
   InteriorSubVoxelIR,
   StyleDna,
 } from '../../src/compiler/structure/interior/contract';
-import { testStructure } from '../support/interior';
-import { compileInteriorProp } from '../../src/compiler/structure/interior/props';
-import { compileInteriorProps } from '../../src/compiler/structure/interior/propBatch';
-import { evaluateRoomActivities } from '../../src/compiler/structure/interior/roomActivities';
-import {
-  checkFinishAppropriateness,
-  deriveHouseholdProfile,
-} from '../../src/compiler/structure/interior/roomProfile';
+import { boxProfile, testStructure } from '../support/interior';
+
 import {
   buildInteriorShell,
   resolveInteriorArchitecture,
   resolveShellTiles,
 } from '../../src/compiler/structure/interior/shell';
 import { solveInteriorLayout } from '../../src/compiler/structure/interior/solver';
-import { compileStoryVignette } from '../../src/compiler/structure/interior/vignettes';
+import { compileStoryVignette } from '../../src/compiler/structure/interior/arrange/story';
 import { emitStaircase } from '../../src/compiler/structure/ops/staircase';
 import { packCellKey } from '../../src/compiler/structure/tiles/voxelKey';
-import { solidsOf } from '../support/interior';
+import { solidsOf, solidBoxFlags } from '../support/interior';
 
 const RUSTIC: StyleDna = {
   arch: 'rustic',
@@ -61,6 +56,7 @@ const makeRoom = (overrides: Partial<InteriorRoomInput> = {}): InteriorRoomInput
 
 const testAuthoredPaletteAndFloorPatterns = (): void => {
   const tiles = resolveShellTiles(
+    testStructureCatalog,
     'rustic',
     {
       floor: 'birch_planks',
@@ -82,7 +78,7 @@ const testAuthoredPaletteAndFloorPatterns = (): void => {
       trim: 'dark_oak_planks',
     },
   });
-  const hbShell = buildInteriorShell(hbRoom, testStructure(hbRoom, []), []);
+  const hbShell = buildInteriorShell(testStructureCatalog, hbRoom, testStructure(hbRoom, []), []);
   const hbBoxes = hbShell.boxes.filter((b) => b.semantic_tag === 'floor_herringbone');
   assert.ok(hbBoxes.length >= 4 * 8 * 7, 'herringbone emits 4 parquet staves per cell');
   assert.ok(
@@ -98,7 +94,7 @@ const testAuthoredPaletteAndFloorPatterns = (): void => {
     const r = makeRoom({
       architecture: { ...makeRoom().architecture, floor_pattern: pat },
     });
-    const sh = buildInteriorShell(r, testStructure(r, []), []);
+    const sh = buildInteriorShell(testStructureCatalog, r, testStructure(r, []), []);
     assert.ok(
       sh.boxes.some((b) => b.semantic_tag === `floor_${pat}`),
       `floor pattern ${pat} emits tagged geometry`,
@@ -107,42 +103,30 @@ const testAuthoredPaletteAndFloorPatterns = (): void => {
 };
 
 const testRoleAppropriateFinishesAndRugBudget = (): void => {
-  const barnArch = resolveInteriorArchitecture(RUSTIC, undefined, {
-    roomKind: 'workshop',
-    roomName: 'hay_barn_stall',
-    area: 50,
+  const barnArch = resolveInteriorArchitecture(testStructureCatalog, RUSTIC, undefined, {
+    floor_pattern: 'packed_earth',
+    wainscot: false,
   });
   assert.equal(barnArch.wainscot, 'none');
   assert.equal(barnArch.floor_pattern, 'packed_earth');
 
-  const badBarn = checkFinishAppropriateness('workshop', 'threshing_floor', {
-    floor_pattern: 'plank',
-    baseboard: 'trim',
-    wainscot: 'paneled',
-    ceiling: 'open_truss',
-  });
-  assert.equal(badBarn.passed, false);
-
-  const badTent = checkFinishAppropriateness('barracks', 'barracks_tent', {
-    floor_pattern: 'plank',
-    baseboard: 'trim',
-    wainscot: 'paneled',
-    ceiling: 'open_truss',
-  });
-  assert.equal(badTent.passed, false);
-
-  const bigRug = compileInteriorProp(
-    {
-      id: 'big_rug',
-      kind: 'rug',
-      at: [2, 1, 2],
-      size: [4, 2],
-      facing: 'south',
-    },
-    RUSTIC,
-    42,
+  const room = compileFurnishedRoom(
+    'weave',
+    `ashfox 1 structure weave {
+ import "std/asset/furniture/rug" as carpet;
+ size=(12b,7b,12b); palette { oak="minecraft:oak_planks"; }
+ floor f {y=0b;height=5b; room r {from=(1b,1b);size=(10b,10b);floor=oak;wall=oak;ceiling=oak;
+ interior {place mat {asset=carpet;at=(4,1,4);} } } }
+}`,
   );
-  assert.ok(bigRug.boxes.length <= 12, `rug should not spam boxes, got ${bigRug.boxes.length}`);
+  const mount = room.grid.interiors![0]!.custom_mounts[0]!;
+  assert.deepEqual(mount.colliders, []);
+  const cubes = Object.values(room.customModels[mount.asset_alias]!.scene.nodes).filter(
+    (c) => c.kind === 'cube',
+  );
+  assert.ok(cubes.length <= 12);
+  assert.ok(cubes.some((c) => c.name.endsWith('inlay_n')));
+  assert.ok(cubes.some((c) => c.name.endsWith('medallion_core')));
 };
 
 const testUnifiedOcclusion = (): void => {
@@ -156,6 +140,7 @@ const testUnifiedOcclusion = (): void => {
         id: 'floor_near',
         from_16: [16, 16, 16],
         to_16: [32, 16.5, 32],
+        ...solidBoxFlags,
         tile_id: 'oak_planks',
         layer: 'opaque',
         semantic_tag: 'floor_plank',
@@ -164,6 +149,7 @@ const testUnifiedOcclusion = (): void => {
         id: 'floor_far',
         from_16: [80, 16, 80],
         to_16: [96, 16.5, 96],
+        ...solidBoxFlags,
         tile_id: 'oak_planks',
         layer: 'opaque',
         semantic_tag: 'floor_plank',
@@ -172,8 +158,10 @@ const testUnifiedOcclusion = (): void => {
         id: 'cabinet_caster',
         from_16: [16, 16, 16],
         to_16: [32, 40, 26],
+        ...solidBoxFlags,
         tile_id: 'dark_oak_planks',
         layer: 'opaque',
+        contactShade: true,
         semantic_tag: 'cabinet',
       },
     ],
@@ -182,6 +170,11 @@ const testUnifiedOcclusion = (): void => {
   // Make far cell sunlit (sky = 255), near cell enclosed (sky = 0).
   for (let y = 0; y < 4; y += 1) sky[(y * 8 + 5) * 8 + 5] = 255;
   const aoMap = bakeSubVoxelContactAo(ir, 0.45, { size: [8, 4, 8], sky });
+  const renamed = ir.boxes.map((b) => ({ ...b, semantic_tag: 'neon' }));
+  assert.deepEqual(
+    bakeSubVoxelContactAo({ ...ir, boxes: renamed }, 0.45, { size: [8, 4, 8], sky }),
+    aoMap,
+  );
   const nearMin = Math.min(...aoMap.get('floor_near')!);
   const farMax = Math.max(...aoMap.get('floor_far')!);
   assert.ok(
@@ -249,62 +242,16 @@ const testStairRailOccupancy = (): void => {
   );
 };
 
-const testCraftPropsClutterVignettesAndActivities = (): void => {
-  const craftKinds: readonly InteriorPropKind[] = [
-    'cooking_stove',
-    'pot_rack',
-    'washstand',
-    'loom',
-    'woodpile',
-    'grain_sacks',
-    'linen_basket',
-    'spice_shelf',
-    'tool_rack',
-    'quench_trough',
-    'anvil',
-    'bench',
-  ];
-  for (const kind of craftKinds) {
-    const res = compileInteriorProp(
-      { id: `p_${kind}`, kind, at: [2, 1, 2], facing: 'south' },
-      RUSTIC,
-      99,
-    );
-    assert.ok(res.boxes.length >= 5, `craft prop ${kind} should have detailed geometry`);
-  }
-  const wood = compileInteriorProp(
-    { id: 'wp', kind: 'woodpile', at: [2, 1, 2], facing: 'south' },
-    RUSTIC,
-    99,
-  );
-  assert.ok(
-    wood.boxes.some((b) => Math.abs(b.rotation_y_deg ?? 0) > 0.1),
-    'casual floor prop receives organic micro-jitter',
-  );
-
-  const prepSpecs: readonly InteriorPropSpec[] = [
-    {
-      id: 'prep_tbl',
-      kind: 'table',
-      at: [2, 1, 2],
-      size: [2, 1],
-      facing: 'south',
-    },
-  ];
-  const prepCompiled = compileInteriorProps(prepSpecs, RUSTIC, 7);
-  const prepClutter = compileRoomSurfaceClutter(
-    prepSpecs,
-    prepCompiled.surface_y_map,
-    [],
-    RUSTIC,
-    7,
-    'kitchen',
-  );
-  assert.ok(
-    prepClutter.every((b) => (b.semantic_tag ?? '').startsWith('clutter:kitchen_prep:')),
-    'kitchen table receives kitchen_prep surface clutter',
-  );
-
+const testCraftPropsVignettesAndActivities = (): void => {
+  const { mount, cubes } = furnitureFixture('oak_bench', 'south', 90);
+  // The prefab resolver folds a quarter turn into the cardinal facing.
+  assert.deepEqual([mount.facing, mount.rotation_y_deg, mount.at_16], ['west', 0, [72, 16, 80]]);
+  assert.deepEqual(cubes.map((c) => c.name.split('/').at(-1)).sort(), [
+    'east',
+    'front',
+    'rear',
+    'west',
+  ]);
   const story = {
     id: 'st0',
     kind: 'tavern_meal' as const,
@@ -314,49 +261,43 @@ const testCraftPropsClutterVignettesAndActivities = (): void => {
     facing: 'south' as const,
     facing_source: 'authored' as const,
   };
-  const humble = compileStoryVignette(
-    story,
-    RUSTIC,
-    7,
-    deriveHouseholdProfile('living', 'cottage', RUSTIC, 40, 7),
-  );
-  const wealthy = compileStoryVignette(
-    story,
-    RUSTIC,
-    7,
-    deriveHouseholdProfile('tavern', 'taproom', RUSTIC, 120, 7),
-  );
-  assert.ok(
-    wealthy.boxes.length > humble.boxes.length,
-    'prosperous household vignette adds rich detail',
-  );
+  const vignette = compileStoryVignette(testStructureCatalog, story, RUSTIC, 7);
+  assert.ok(vignette.boxes.length > 0);
+  assert.deepEqual(vignette, compileStoryVignette(testStructureCatalog, story, RUSTIC, 7));
+  assert.ok(vignette.boxes.every((b) => b.from_16[1] >= story.surface_y_16));
 
   const kitchen = makeRoom({
     props: [
       {
         id: 'st',
-        kind: 'cooking_stove',
+        asset_alias: 'stove',
+        material: 'stone',
+        profile: { ...boxProfile(2), access: ['north'] },
+        against: 'wall',
         at: [2, 1, 1],
         size: [2, 1],
         facing: 'south',
       },
       {
         id: 'cb',
-        kind: 'cabinet',
+        asset_alias: 'unit',
+        material: 'wood' as const,
+        profile: { ...boxProfile(2, 1.5), access: ['north'] as const },
         at: [5, 1, 1],
         size: [2, 1],
         facing: 'south',
       },
       {
         id: 'tb',
-        kind: 'dining_set',
+        ...socketModel('std.station', 2, 1),
         at: [2, 1, 4],
         size: [2, 1],
         facing: 'south',
       },
       {
         id: 'pr',
-        kind: 'pot_rack',
+        asset_alias: 'rack',
+        profile: { ...boxProfile(2), mount: 'ceiling' },
         at: [2, 4, 1],
         size: [2, 1],
         facing: 'south',
@@ -364,36 +305,58 @@ const testCraftPropsClutterVignettesAndActivities = (): void => {
       },
     ],
   });
-  const act = evaluateRoomActivities(kitchen);
-  assert.equal(
-    act.ratio,
-    1,
-    `kitchen should satisfy all activities, missing: ${act.missing.join(',')}`,
-  );
   const occ = testStructure(kitchen, []);
-  const sh = buildInteriorShell(kitchen, occ, []);
-  const solved = solveInteriorLayout(kitchen, occ, sh.boxes);
-  const audit = evaluateInteriorAudit({
-    room: solved.resolved_room,
-    ir: {
-      room_id: kitchen.room_id,
-      units_per_block: 16,
-      boxes: solved.boxes,
-      clear_path_cells: solved.circulation.clear_path_cells,
-      corbel_blocked_cells: [],
-    },
-    circulation: solved.circulation,
-    solids: solidsOf(kitchen),
-    sunShafts: [],
-    playableMeta: {
-      schema_version: 1,
-      room_id: kitchen.room_id,
-      acoustic_space: 'timber_room',
-      hooks: solved.hooks,
-      clear_path_cells: solved.circulation.clear_path_cells,
-      walkable_ratio: 0.7,
+  const sh = buildInteriorShell(testStructureCatalog, kitchen, occ, []);
+  const solved = solveInteriorLayout(testStructureCatalog, kitchen, occ, sh.boxes);
+  const auditFor = (room: InteriorRoomInput) =>
+    evaluateInteriorAudit(testStructureCatalog, {
+      room,
+      ir: {
+        room_id: kitchen.room_id,
+        units_per_block: 16,
+        boxes: solved.boxes,
+        clear_path_cells: solved.circulation.clear_path_cells,
+        corbel_blocked_cells: [],
+      },
+      circulation: solved.circulation,
+      solids: solidsOf(kitchen),
+      sunShafts: [],
+      playableMeta: {
+        schema_version: 1,
+        room_id: kitchen.room_id,
+        acoustic_space: 'timber_room',
+        hooks: solved.hooks,
+        clear_path_cells: solved.circulation.clear_path_cells,
+        walkable_ratio: 0.7,
+      },
+    });
+  const audit = auditFor(solved.resolved_room);
+  const missing = auditFor({
+    ...solved.resolved_room,
+    program: {
+      tags: [],
+      slots: [
+        {
+          activity: 'refrigerate',
+          group: undefined,
+          count: undefined,
+          density: undefined,
+          query: { all: ['cold'], any: [], none: [] },
+          required: true,
+        },
+      ],
     },
   });
+  assert.equal(missing.metrics.activity_completeness_ratio, 0);
+  const check = (finish?: NonNullable<InteriorRoomInput['program']>['finish']) =>
+    auditFor({
+      ...solved.resolved_room,
+      architecture: { ...solved.resolved_room.architecture, wainscot: 'paneled' },
+      program: finish ? { tags: [], slots: [], finish } : undefined,
+    }).metrics.finish_appropriate;
+  assert.equal(check({ wainscot: false }), false);
+  assert.equal(check({ baseboard: 'none', floor_pattern: 'tile' }), false);
+  assert.equal(check(), true);
   assert.equal(audit.metrics.finish_appropriate, true);
   assert.equal(audit.metrics.activity_completeness_ratio, 1);
 };
@@ -402,5 +365,5 @@ testAuthoredPaletteAndFloorPatterns();
 testRoleAppropriateFinishesAndRugBudget();
 testUnifiedOcclusion();
 testStairRailOccupancy();
-testCraftPropsClutterVignettesAndActivities();
+testCraftPropsVignettesAndActivities();
 console.log('ashfox interior high-craft overhaul tests ok');

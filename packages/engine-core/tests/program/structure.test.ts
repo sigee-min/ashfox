@@ -167,7 +167,9 @@ structure s {
       e instanceof StructureInputError && e.detail.code === 'structure.unused-palette',
   );
 
-  const pillarModel = compileTestModels(['wall_lantern']).get('wall_lantern')!.model;
+  const { model: pillarModel, assetProfile } = compileTestModels(['wall_lantern']).get(
+    'wall_lantern',
+  )!;
   const customSrc = `ashfox 1
 structure s {
   import "./wall_lantern.ashfox" as rp;
@@ -205,11 +207,11 @@ structure s {
   assert.ok(built.lodLevels);
   assert.deepEqual(rotations(built.lodLevels.lod1), [0, 270, 180, 90]);
   assert.equal(built.lodLevels.lod2.instances.length, 0);
-  const mountSrc = `ashfox 1 structure mounted { import "./wall_lantern.ashfox" as rp; size = (9b, 7b, 9b); palette { stone = "minecraft:stone_bricks"; lamp = asset(rp, "minecraft:lantern[hanging=false]"); }
+  const mountSrc = `ashfox 1 structure mounted { import "./wall_lantern.ashfox" as rp; size = (9b, 7b, 9b); palette { stone = "minecraft:stone_bricks"; }
   floor f { y = 0b; height = 5b; room r { from = (1b, 1b); size = (7b, 7b); kind = living; floor = stone; wall = stone; ceiling = stone; interior { dna { arch = rustic; organic = 0; }
-  mount a { asset = lamp; at = (3, 1, 3); facing = east; rotation_deg = 90; } mount b { asset = lamp; at = (5, 1, 5); facing = north; rotation_deg = -90; } } } } }`;
+  place a { asset = rp; at = (3, 1, 3); facing = east; rotation_deg = 90; } place b { asset = rp; at = (5, 1, 5); facing = north; rotation_deg = -90; } } } } }`;
   const mounted = compileStructureUnits(
-    testStructureCatalog,
+    { ...testStructureCatalog, profiles: new Map([['s.ashfox#rp', assetProfile]]) },
     's.ashfox',
     new Map([['s.ashfox', parseStructureSource(mountSrc, 's.ashfox')]]),
     { 's.ashfox#rp': pillarModel },

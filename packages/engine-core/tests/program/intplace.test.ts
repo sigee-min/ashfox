@@ -1,3 +1,6 @@
+import { compileTestModels } from '../support/propbundle';
+import { socketModel } from '../support/facing';
+import { boxProfile } from '../support/interior';
 import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { compileStructureUnits, parseStructureSource, StructureInputError } from '../../src/index';
@@ -7,17 +10,10 @@ import type {
   InteriorPropSpec,
   InteriorRoomInput,
 } from '../../src/compiler/structure/interior/contract';
-import { WALL_BACKED_KINDS } from '../../src/compiler/structure/interior/facingEnv';
-import { hashSeed01 } from '../../src/compiler/structure/interior/propsGeo';
 import { type PlacementSearch } from '../../src/compiler/structure/interior/solverPlace';
 import { planPropPlacements } from '../../src/compiler/structure/interior/groupPlacement';
 import { findCandidatePlacement } from '../../src/compiler/structure/interior/solverPlace';
 import {
-  propFitsBounds,
-  propFootprintCoords,
-} from '../../src/compiler/structure/interior/propFootprint';
-import {
-  DIRS_4,
   addOccupied,
   isCellBlockedAt,
   propSpanY,
@@ -27,6 +23,7 @@ import {
 } from '../../src/compiler/structure/interior/zoneRect';
 import { testStructure } from '../support/interior';
 import { packCellKey } from '../../src/compiler/structure/tiles/voxelKey';
+import { referenceFallbackPlacement } from '../support/placementReference';
 
 const EMPTY_SPINE: CirculationSpine = {
   spineCells: new Set<number>(),
@@ -72,50 +69,6 @@ class CountingMap<K, V> extends Map<K, V> {
   }
 }
 
-const referenceFallbackPlacement = (
-  spec: InteriorPropSpec,
-  room: InteriorRoomInput,
-  occupied: OccupiedMap,
-  stairCells: ReadonlyOccupiedMap,
-): {
-  readonly placement: readonly [number, number] | undefined;
-  readonly candidates: readonly [number, number, number][];
-} => {
-  const bounds = resolveZoneRect(room, spec.zone_id);
-  const span = propSpanY(spec);
-  const [sx, sz] = [Math.round(spec.at[0]), Math.round(spec.at[2])];
-  const candidates: [number, number, number][] = [];
-  for (let z = bounds.z0; z <= bounds.z1; z += 1) {
-    for (let x = bounds.x0; x <= bounds.x1; x += 1) {
-      if (!propFitsBounds(spec, x, z, bounds)) continue;
-      const coords = propFootprintCoords(spec, x, z, bounds);
-      const blocked = coords.some(([cx, cz]) => {
-        const k = packCellKey(cx, cz);
-        return isCellBlockedAt(stairCells, k, span) || isCellBlockedAt(occupied, k, span);
-      });
-      if (blocked) continue;
-      const hasOpen = DIRS_4.some(([dx, dz]) => {
-        const [nx, nz] = [x + dx, z + dz];
-        if (nx < bounds.x0 || nx > bounds.x1 || nz < bounds.z0 || nz > bounds.z1) return false;
-        return !isCellBlockedAt(occupied, packCellKey(nx, nz), span);
-      });
-      const hugsWall = x === bounds.x0 || x === bounds.x1 || z === bounds.z0 || z === bounds.z1;
-      const pen = (hasOpen ? 0 : 25) + (WALL_BACKED_KINDS.has(spec.kind) && !hugsWall ? 6 : 0);
-      const dist =
-        Math.abs(x - sx) +
-        Math.abs(z - sz) +
-        pen +
-        hashSeed01(room.seed, `${spec.id}:${x},${z}`) * 0.1;
-      candidates.push([dist, x, z]);
-    }
-  }
-  candidates.sort((a, b) => a[0] - b[0]);
-  return {
-    placement: candidates.length > 0 ? [candidates[0]![1], candidates[0]![2]] : undefined,
-    candidates,
-  };
-};
-
 const withSortCounter = <T>(fn: () => T): { readonly result: T; readonly sortCalls: number } => {
   let sortCalls = 0;
   const originalSort = Array.prototype.sort;
@@ -134,7 +87,7 @@ const testFastPathAndNoCandidate = (): void => {
   const room = makeRoom(10, 7);
   const spec: InteriorPropSpec = {
     id: 'chair_fast',
-    kind: 'chair',
+    ...socketModel('std.sit', 1, 1),
     at: [5, 1, 5],
     facing: 'north',
   };
@@ -154,9 +107,23 @@ const testFastPathAndNoCandidate = (): void => {
 const testDenseAndSparseParityWithReferenceSort = (): void => {
   const empty: ReadonlyOccupiedMap = new Map();
   const specs: readonly InteriorPropSpec[] = [
-    { id: 'chair_a', kind: 'chair', at: [6, 1, 6], facing: 'north' },
-    { id: 'shelf_b', kind: 'cabinet', at: [6, 1, 6], facing: 'south' },
-    { id: 'table_c', kind: 'table', at: [4, 1, 5], size: [2, 1], facing: 'east' },
+    { id: 'chair_a', ...socketModel('std.sit', 1, 1), at: [6, 1, 6], facing: 'north' },
+    {
+      id: 'shelf_b',
+      asset_alias: 'unit',
+      material: 'wood' as const,
+      profile: { ...boxProfile(1, 1.5), access: ['north'] as const },
+      size: [1, 1],
+      at: [6, 1, 6],
+      facing: 'south',
+    },
+    {
+      id: 'table_c',
+      ...socketModel('std.station', 2, 1),
+      at: [4, 1, 5],
+      size: [2, 1],
+      facing: 'east',
+    },
   ];
 
   for (const seed of [1, 17, 42, 99]) {
@@ -219,7 +186,7 @@ const testExactMinimumScoreTie = (): void => {
   };
   const spec: InteriorPropSpec = {
     id: 'chair_tie',
-    kind: 'chair',
+    ...socketModel('std.sit', 1, 1),
     at: [1063, 1, 1041],
     facing: 'north',
   };
@@ -254,7 +221,7 @@ const testLinearOperationScaling = (): void => {
     const mid = Math.floor(dim / 2);
     const spec: InteriorPropSpec = {
       id: 'chair_scale',
-      kind: 'chair',
+      ...socketModel('std.sit', 1, 1),
       at: [mid, 1, mid],
       facing: 'north',
     };
@@ -284,14 +251,14 @@ const testGroupDeltaSharedMinSelection = (): void => {
   const room = makeRoom(10, 5);
   const memberA: InteriorPropSpec = {
     id: 'g_a',
-    kind: 'chair',
+    ...socketModel('std.sit', 1, 1),
     group_id: 'grp1',
     at: [7, 1, 5],
     facing: 'north',
   };
   const memberB: InteriorPropSpec = {
     id: 'g_b',
-    kind: 'chair',
+    ...socketModel('std.sit', 2, 1),
     group_id: 'grp1',
     at: [8, 1, 5],
     size: [2, 1],
@@ -319,7 +286,7 @@ const testGroupFailureLeavesReservationsUntouched = (): void => {
   const room = makeRoom(2, 2);
   const first: InteriorPropSpec = {
     id: 'left_chair',
-    kind: 'chair',
+    ...socketModel('std.sit', 1, 1),
     at: [1, 1, 1],
     facing: 'north',
     group_id: 'pair',
@@ -338,7 +305,7 @@ const testGroupFailureLeavesReservationsUntouched = (): void => {
   assert.deepEqual([...structure.solids], solids);
   assert.deepEqual(planPropPlacements([first], room, structure), original);
   assert.throws(
-    () => solveInteriorLayout({ ...room, props }, structure, []),
+    () => solveInteriorLayout(testStructureCatalog, { ...room, props }, structure, []),
     (error: unknown) =>
       error instanceof StructureInputError &&
       error.detail.code === 'structure.interior-prop-unplaced' &&
@@ -370,7 +337,12 @@ const testDoorwayAndStairClearance = (): void => {
     ...makeRoom(3, 5),
     openings: [{ id: 'entry', kind: 'door', wall: 'south', from: [1, 1, 3], to: [1, 2, 3] }],
   };
-  const spec: InteriorPropSpec = { id: 'chair', kind: 'chair', at: [1, 1, 2], facing: 'north' };
+  const spec: InteriorPropSpec = {
+    id: 'chair',
+    ...socketModel('std.sit', 1, 1),
+    at: [1, 1, 2],
+    facing: 'north',
+  };
   const occupied: OccupiedMap = new Map();
   const stairClear: OccupiedMap = new Map();
   for (const cell of [packCellKey(1, 1), packCellKey(2, 1), packCellKey(2, 2)])
@@ -380,7 +352,15 @@ const testDoorwayAndStairClearance = (): void => {
   assert.ok(isCellBlockedAt(search.structure.doorClear, cell, propSpanY(spec)));
   assert.deepEqual(findCandidatePlacement(spec, search), { kind: 'unplaceable' });
 
-  const lowMount: InteriorPropSpec = { ...spec, kind: 'cabinet', facing: 'east', mount_on: 'wall' };
+  const lowMount: InteriorPropSpec = {
+    ...spec,
+
+    asset_alias: 'unit',
+    material: 'wood' as const,
+    profile: { ...boxProfile(1, 0.125), access: [] as const },
+    facing: 'east',
+    mount_on: 'wall',
+  };
   const lowBody = { y0: 1, y1: 1.125 };
   const lowStructure = { ...search.structure, propBodySpan: () => lowBody };
   assert.ok(isCellBlockedAt(lowStructure.doorClear, cell, lowBody));
@@ -406,7 +386,9 @@ const testGroupedImplicitWallFacing = (): void => {
   const room: InteriorRoomInput = { ...makeRoom(4, 2), bounds_to: [2, 5, 4] };
   const mount: InteriorPropSpec = {
     id: 'mount',
-    kind: 'cabinet',
+    asset_alias: 'unit',
+    material: 'wood' as const,
+    profile: { ...boxProfile(2, 1.5), access: [] as const },
     mount_on: 'wall',
     group_id: 'wall_pair',
     at: [1, 2, 1],
@@ -416,7 +398,7 @@ const testGroupedImplicitWallFacing = (): void => {
   };
   const chair: InteriorPropSpec = {
     id: 'seat',
-    kind: 'chair',
+    ...socketModel('std.sit', 1, 1),
     group_id: 'wall_pair',
     at: [1, 1, 3],
     facing: 'north',
@@ -439,8 +421,11 @@ const testSourcePlacementDiagnostics = (): void => {
     }`,
     rootFile,
   );
-  const compile = (props: string) => {
+  const model = compileTestModels(['wall_lantern']).get('wall_lantern')!.model;
+  const compile = (props: string, depth = 2) => {
     const source = `ashfox 1 module furnished {
+      import "./fixture.ashfox" as fixture;
+      ${props.includes('asset=seat') ? 'import "./seat.ashfox" as seat;' : ''}
       palette { oak = "minecraft:oak_planks"; }
       export prefab wing {
         floor g {
@@ -453,25 +438,31 @@ const testSourcePlacementDiagnostics = (): void => {
       }
     }`;
     return compileStructureUnits(
-      testStructureCatalog,
+      {
+        ...testStructureCatalog,
+        profiles: new Map([
+          [file + '#fixture', boxProfile(2, 1, depth)],
+          [file + '#seat', boxProfile()],
+        ]),
+      },
       rootFile,
       new Map([
         [rootFile, root],
         [file, parseStructureSource(source, file)],
       ]),
-      {},
+      { [file + '#fixture']: model, [file + '#seat']: model },
       (_, spec) => spec.replace(/^\.\//, ''),
     );
   };
-  const exactFit = 'table fill { on = center; facing = east; size = (2, 2); }';
+  const exactFit = 'place fill { asset=fixture; facing=east; }';
   const built = compile(exactFit);
-  assert.ok(built.grid.interiors?.[0]?.ir.boxes.some((box) => box.id.startsWith('fill:')));
-  for (const [props, rejected] of [
-    ['table oversized { on = center; facing = east; size = (2, 3); }', 'oversized'],
-    [`${exactFit} chair crowded { on = center; }`, 'crowded'],
+  assert.ok(built.grid.interiors?.[0]?.custom_mounts.some((m) => m.id === 'fill'));
+  for (const [props, depth, rejected] of [
+    ['place oversized { asset=fixture; facing=east; }', 3, 'oversized'],
+    [`${exactFit} place crowded { asset=seat; }`, 2, 'crowded'],
   ] as const) {
     assert.throws(
-      () => compile(props),
+      () => compile(props, depth),
       (error: unknown) =>
         error instanceof StructureInputError &&
         error.detail.file === file &&

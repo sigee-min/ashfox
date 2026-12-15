@@ -180,6 +180,7 @@ const makeStairGrid = (opts: {
   }));
   const grid: StructureGrid = {
     id: 'lod_stair_test',
+    trim: testStructureCatalog.trim,
     dataVersion: 3955,
     density: 2,
     seed: 7,

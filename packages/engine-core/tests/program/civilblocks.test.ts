@@ -357,7 +357,7 @@ const compileStorefronts = (alias: string) => {
     }`,
     file,
   );
-  const { structures } = resolveWorldStructures(testStructureCatalog, unit, file, () => storefront);
+  const { structures } = resolveWorldStructures(testStructureCatalog, unit, file, storefront);
   const imports = new Map(structures);
   // Serialization enumerates keys once. Rebuilding a door-step map would scan values per settlement.
   const keys = mock.method(imports, 'keys');

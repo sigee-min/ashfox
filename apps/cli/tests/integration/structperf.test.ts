@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { evaluateGlbPerformance, structurePerformanceKind } from '@ashfox/engine-core';
 
 // `check`/`inspect` must select the same structure GLB budget as delivery:
-// role=tree -> tree (LOD1 0.6), generic structures -> structure (LOD1 0.25).
+// tree-tagged -> tree (LOD1 0.6), generic structures -> structure (LOD1 0.25).
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const CLI = path.join(REPO_ROOT, 'apps/cli/dist/ashfox.cjs');
 
@@ -59,7 +59,7 @@ const main = (): void => {
           entry,
           `ashfox 1
 structure tree_probe {
-  role = tree; seed = 318; density = 1; size = (13b, 16b, 13b);
+  traits { tags = [tree]; } seed = 318; density = 1; size = (13b, 16b, 13b);
   outputs = [java_structure, glb];
   palette { bark = "minecraft:oak_log"; leaves = "minecraft:oak_leaves"; }
   limb { from = (6b, 0b, 6b); to = (6b, 9b, 6b); radius = 1; end_radius = 0; block = bark; }

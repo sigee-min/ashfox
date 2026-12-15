@@ -1,3 +1,4 @@
+import type { StructureCatalog } from '../tiles/catalog';
 import type { CellSolids } from '../meta/blockPhysics';
 import {
   DEFAULT_AUDIT_THRESHOLD,
@@ -20,13 +21,12 @@ import {
   type PlayableInteriorMeta,
   type VanillaNbtLoweringIR,
 } from './contract';
-import { DEFAULT_ORGANIC_BY_ARCH } from './styleDna';
 
 import { evaluateInteriorCirculationGates } from './circulation';
-import { SURFACE_FUNCTION_POOLS, type SurfaceFunction } from './clutterItems';
+import { tagMatcher } from '../../assets/tagQuery';
+import type { CustomPropMount } from './types';
 import { evaluateInteriorSemanticGates } from './facingAudit';
-import { evaluateRoomActivities } from './roomActivities';
-import { checkFinishAppropriateness } from './roomProfile';
+import { matchingPlacements } from './placementAssets';
 import type { CirculationSnapshot } from './solverPath';
 import { countFloatingBoxes } from './support';
 
@@ -39,6 +39,8 @@ interface InteriorAuditInput {
   readonly solids: CellSolids;
   readonly sunShafts: readonly InteriorSunShaftQuad[];
   readonly playableMeta: PlayableInteriorMeta;
+  readonly surfaceItems?: InteriorRoomInput['props'];
+  readonly mounts?: readonly CustomPropMount[];
   readonly nbt?: VanillaNbtLoweringIR;
 }
 
@@ -60,10 +62,9 @@ const computeClearPathRatio = (room: InteriorRoomInput, snapshot: CirculationSna
   return round4(clamp01(snapshot.clear_path_cells.length / Math.max(1, w * d * 0.45)));
 };
 
-const computeOrganicDelta = (room: InteriorRoomInput): number => {
+const computeOrganicDelta = (catalog: StructureCatalog, room: InteriorRoomInput): number => {
   const target =
-    0.5 *
-    (DEFAULT_ORGANIC_BY_ARCH[room.style_dna.arch] + DEFAULT_ORGANIC_BY_ARCH[room.style_dna.furn]);
+    0.5 * (catalog.style(room.style_dna.arch).organic + catalog.style(room.style_dna.furn).organic);
   return round4(Math.abs(room.style_dna.organic - target));
 };
 
@@ -87,22 +88,22 @@ const makeGate = (
   ...(targets ? { targets } : {}),
 });
 
-const computeClutterMatchRatio = (ir: InteriorSubVoxelIR): number => {
-  let total = 0;
-  let matched = 0;
-  for (const box of ir.boxes) {
-    const tag = box.semantic_tag ?? '';
-    if (!tag.startsWith('clutter:')) continue;
-    total += 1;
-    const parts = tag.split(':');
-    if (parts.length === 3) {
-      const pool = SURFACE_FUNCTION_POOLS[parts[1] as SurfaceFunction];
-      if (pool && (pool as readonly string[]).includes(parts[2]!)) matched += 1;
-    } else {
-      matched += 1;
-    }
-  }
-  return total === 0 ? 1 : round4(matched / total);
+const computeClutterMatchRatio = ({ surfaceItems, mounts }: InteriorAuditInput): number => {
+  const requested = surfaceItems?.filter((p) => p.scatter);
+  if (!requested?.length) return 1;
+  const byId = new Map(mounts?.map((m) => [m.id, m]));
+  const matched = requested.filter(({ id, profile, asset_alias, query, scatter }) => {
+    const placed = byId.get(id);
+    return (
+      placed?.mount_on === 'counter_top' &&
+      placed.asset_alias === asset_alias &&
+      byId.has(scatter!.on) &&
+      profile &&
+      query &&
+      tagMatcher(query)(profile.tags)
+    );
+  });
+  return round4(matched.length / requested.length);
 };
 
 /** The target lowering is separate evidence, never a replacement for canonical geometry. */
@@ -188,7 +189,7 @@ const buildGates = (
       'finish_appropriateness',
       finishCheck.passed,
       finishCheck.reason,
-      'Match wainscot, baseboard, and floor finishes to the room role (no paneled wainscot in barns, tents, or smithies).',
+      'Match the interior finishes to the declared room program.',
     ),
     ...buildCanonicalGates(circulation),
     ...buildVanillaGates(input.nbt),
@@ -280,21 +281,43 @@ const buildSubmetrics = (
   ),
 ];
 
+const activityCoverage = (room: InteriorRoomInput) => {
+  const required = room.program?.slots.filter((slot) => slot.required) ?? [];
+  if (!required.length) return 1;
+  const covered = required.filter(
+    ({ query, count }) => matchingPlacements(room.props ?? [], query) >= (count?.[0] ?? 1),
+  );
+  return round4(covered.length / required.length);
+};
+
+const checkFinishAppropriateness = (
+  arch: InteriorRoomInput['architecture'],
+  finish: NonNullable<InteriorRoomInput['program']>['finish'],
+) => {
+  const mismatch = ['floor_pattern', 'baseboard', 'ceiling', 'molding'].filter((key) => {
+    const field = key as keyof Pick<
+      typeof arch,
+      'floor_pattern' | 'baseboard' | 'ceiling' | 'molding'
+    >;
+    return finish?.[field] !== undefined && finish[field] !== arch[field];
+  });
+  if (finish?.wainscot !== undefined && finish.wainscot !== (arch.wainscot !== 'none'))
+    mismatch.push('wainscot');
+  return {
+    passed: !mismatch.length,
+    reason: mismatch.length
+      ? 'Conflicting program finishes: ' + mismatch.join(', ')
+      : 'No conflicting program finishes.',
+  };
+};
+
 /** Evaluates interior quality audit across room activities, finishes, lighting, circulation, and hooks. */
-export const evaluateInteriorAudit = (input: InteriorAuditInput): InteriorAuditReport => {
+export const evaluateInteriorAudit = (
+  catalog: StructureCatalog,
+  input: InteriorAuditInput,
+): InteriorAuditReport => {
   const { room, ir, circulation, solids, sunShafts, playableMeta } = input;
-  const area = Math.max(
-    1,
-    (room.bounds_to[0] - room.bounds_from[0] - 1) * (room.bounds_to[2] - room.bounds_from[2] - 1),
-  );
-  const activity = evaluateRoomActivities(room);
-  const finishCheck = checkFinishAppropriateness(
-    room.kind,
-    room.room_id,
-    room.architecture,
-    room.room_palette,
-    area,
-  );
+  const finishCheck = checkFinishAppropriateness(room.architecture, room.program?.finish);
   const windowOpenings = room.openings.filter(
     (o) => o.kind === 'window' || o.kind === 'bay_window' || o.kind === 'arcade',
   ).length;
@@ -303,15 +326,15 @@ export const evaluateInteriorAudit = (input: InteriorAuditInput): InteriorAuditR
     shell_layer_count: countShellLayers(room),
     light_fixture_count: playableMeta.hooks.filter((h) => h.kind === 'toggle_light').length,
     sunlit_opening_count: new Set(sunShafts.map((s) => s.opening_id)).size,
-    organic_calibration_delta: computeOrganicDelta(room),
+    organic_calibration_delta: computeOrganicDelta(catalog, room),
     clear_path_ratio: computeClearPathRatio(room, circulation),
     min_headroom_b: circulation.min_headroom_b,
     comfortable_headroom_ratio: circulation.comfortable_headroom_ratio,
-    floating_block_count: countFloatingBoxes(room, ir, solids),
+    floating_block_count: countFloatingBoxes(room, ir, solids, input.mounts),
     blocked_opening_count: circulation.blocked_opening_count,
     playable_hook_count: playableMeta.hooks.length,
-    activity_completeness_ratio: activity.ratio,
-    clutter_match_ratio: computeClutterMatchRatio(ir),
+    activity_completeness_ratio: activityCoverage(room),
+    clutter_match_ratio: computeClutterMatchRatio(input),
     finish_appropriate: finishCheck.passed,
   };
   const hard_gates = buildGates(metrics, input, finishCheck);

@@ -1,3 +1,4 @@
+import { STATION_HOOK } from './contract';
 import { compareText } from '@ashfox/internal-contracts';
 import type {
   CompiledAnchor,
@@ -128,7 +129,7 @@ const schemaAndPropsForHook = (
           strProp('light_id', hook.light_id, span),
         ],
       };
-    case 'station':
+    case STATION_HOOK:
       return {
         schema: 'std.station',
         props: [strProp('station_kind', hook.station_kind, span)],
@@ -207,18 +208,24 @@ export const mergeInteriorHooks = (
   const seen = new Set(doc.anchors.map((a) => a.id));
   const span = generatedSpan(grid.id);
   const anchorDecls: HookAnchorDecl[] = [];
+  const mounted = interiors.flatMap((room) => room.anchors ?? []);
+  const projected = new Set(mounted.map((a) => a.id));
+  for (const anchor of mounted) seen.add(anchor.id);
   for (const room of interiors) {
     for (const hook of room.playable_meta.hooks) {
+      if (projected.has(hook.id)) continue;
       const id = nextUniqueAnchorId(seen, hook.id, room.room_id);
       anchorDecls.push(toInteriorAnchorDecl(hook, room.room_id, id, span));
     }
   }
-  if (anchorDecls.length === 0) return baseHooks;
+  if (!anchorDecls.length && !mounted.length) return baseHooks;
   const validRoomIds = [
     ...new Set([...grid.rooms.map((r) => r.name), ...interiors.map((r) => r.room_id)]),
   ];
   const extraAnchors = compileInteriorAnchors(grid.id, anchorDecls, validRoomIds);
-  const merged = [...doc.anchors, ...extraAnchors].sort((a, b) => compareText(a.id, b.id));
+  const merged = [...doc.anchors, ...mounted, ...extraAnchors].sort((a, b) =>
+    compareText(a.id, b.id),
+  );
   return Object.freeze({
     ...doc,
     anchors: Object.freeze(merged),

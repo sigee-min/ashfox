@@ -18,7 +18,7 @@ import type {
 } from '../../project/world/contract';
 import type { FixtureCatalog } from './village/propCatalog';
 import type { CompiledModel } from '../../model/compiled';
-import type { StructureRole } from '../../project/structure/contract';
+import type { BuildingTraits } from '../structure/tiles/catalog';
 import type {
   EmissiveAliases,
   StructureCustomPlacement,
@@ -187,8 +187,7 @@ export interface WorldCompiledPoi {
 export type WorldStructureRef = {
   readonly id: string;
   readonly size: readonly [number, number, number];
-  /** Declared building role; an undeclared structure is placed only where authored. */
-  readonly role?: StructureRole;
+  readonly building?: BuildingTraits;
   readonly subterraneanVolumes?: readonly WorldStructureSubVolume[];
   readonly subterraneanSockets?: readonly WorldStructureSubSocket[];
   readonly blockDescriptors?: readonly BlockDescriptor[];
@@ -214,7 +213,7 @@ export interface WorldCompiledPlacement extends WorldPlacementFrame {
   readonly settlement: string;
   /** Compiled structure id the runtime instantiates. */
   readonly structure: string;
-  readonly role?: StructureRole;
+  readonly building?: BuildingTraits;
   readonly alias: string;
   /** Structure-local `[width, depth]` before applying `facingDeg`. */
   readonly footprint: readonly [number, number];

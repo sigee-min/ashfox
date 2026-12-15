@@ -1,7 +1,8 @@
 import { placementCenter } from '../placement';
 import { hitsGameplayAnchor } from './reservations';
 import type { SourceSpan } from '../../../project/source/contract';
-import type { StructureRole } from '../../../project/structure/contract';
+import type { BuildingTraits } from '../../structure/tiles/catalog';
+import { MAX_WALL_GAP } from '../../../project/structure/roomSchema';
 import type { WorldSettlementSpec } from '../../../project/world/contract';
 import { failWorldImport } from '../../../project/world/parseSpec';
 import type {
@@ -31,7 +32,7 @@ import type { DistrictZoning } from './districts';
 import type { StreetProbe } from './plazaGrade';
 import { WorldSpatialBins } from '../spatialBins';
 import { growPlacementBox } from '../siteGeometry';
-import { MAX_WALL_GAP, requiredWallGap } from './roles';
+import { requiredWallGap } from './roles';
 import { resolveTowerStack, type ResolvedTowerStack } from './towerStack';
 import type { LocalSites } from './localSites';
 import type { PlanningContext } from './planningContext';
@@ -71,7 +72,7 @@ export interface SitePlanCtx {
 export interface SiteBox extends PlacementBox {
   readonly doorThreshold: Xz;
   readonly facingDeg: 0 | 90 | 180 | 270;
-  readonly role?: StructureRole;
+  readonly building?: BuildingTraits;
 }
 
 /** Aligned footprint box a building would occupy at `(cx, cz)`. */
@@ -80,7 +81,7 @@ export const siteBoxAt = (
   cx: number,
   cz: number,
   facing: number,
-  req: Pick<BuildingRequest, 'footprint' | 'role' | 'structureRef'>,
+  req: Pick<BuildingRequest, 'footprint' | 'building' | 'structureRef'>,
 ): SiteBox => {
   const facingDeg = snapCardinalDeg(facing);
   const [x, z] = placementCenter(env, [cx, cz], req.footprint, facingDeg);
@@ -89,7 +90,7 @@ export const siteBoxAt = (
     doorThreshold: doorThresholdOf([x, z], facingDeg, req.footprint, 1.5, req.structureRef),
     facingDeg,
     footprint: req.footprint,
-    ...(req.role ? { role: req.role } : {}),
+    ...(req.building ? { building: req.building } : {}),
   };
 };
 
@@ -176,7 +177,7 @@ export const isPadLevelWithNeighbors = (ctx: SitePlanCtx, site: SiteBox, padY: n
 
 export interface BuildingRequest {
   readonly structure: string;
-  readonly role?: StructureRole;
+  readonly building?: BuildingTraits;
   readonly alias: string;
   readonly footprint: readonly [number, number];
   readonly at?: Xz;
@@ -197,7 +198,7 @@ const buildingRequest = (
     failWorldImport(file, b.span, 'resolved structure import', b.structure, [...structures.keys()]);
   return {
     structure: ref.id,
-    ...(ref.role ? { role: ref.role } : {}),
+    ...(ref.building ? { building: ref.building } : {}),
     alias: b.alias,
     footprint: [ref.size[0], ref.size[2]],
     ...(b.at ? { at: b.at } : {}),

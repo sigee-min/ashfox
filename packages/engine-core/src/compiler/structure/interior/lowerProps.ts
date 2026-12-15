@@ -13,12 +13,10 @@ import {
   type InteriorDraperySpec,
   type InteriorDraperyTarget,
   type InteriorOpeningSpan,
-  type InteriorPropKind,
   type InteriorPropSpec,
   type LoweredInteriorProp,
-  type MountSurface,
 } from './contract';
-import { DEFAULT_PROP_SIZE, resolveAnchor, type ZoneFootprint } from './zoneRect';
+import { resolveAnchor, type ZoneFootprint } from './zoneRect';
 
 /** Implicit facing for an anchored prop or interior group. */
 export const ANCHOR_FACING: Readonly<Record<InteriorAnchor, CardinalFacing>> = {
@@ -32,8 +30,6 @@ export const ANCHOR_FACING: Readonly<Record<InteriorAnchor, CardinalFacing>> = {
   east: 'west',
   center: 'south',
 };
-
-const CUSTOM_PROP_AST_KINDS = new Set(['mount', 'painting']);
 
 const optFields = <T extends object>(entries: readonly [string, unknown][]): Partial<T> => {
   const out: Record<string, unknown> = {};
@@ -58,31 +54,12 @@ const anchorPos = (
   return [x, yB, z];
 };
 
-const inferMountSurface = (ast: InteriorPropAst): MountSurface => {
-  if (ast.mount_on) return ast.mount_on;
-  if (ast.kind === 'chandelier' || ast.kind === 'pendant' || ast.kind === 'pot_rack') {
-    return 'ceiling';
-  }
-  if (
-    ast.kind === 'wall_shelf' ||
-    ast.kind === 'spice_shelf' ||
-    ast.kind === 'tool_rack' ||
-    ast.kind === 'painting'
-  ) {
-    return 'wall';
-  }
-  return 'floor';
-};
-
 /** Resolves authored or kind-default XZ dimensions for an interior prop AST. */
 export const resolvePropSize = (ast: InteriorPropAst): IntVec2 =>
-  ast.size ?? (ast.length ? [ast.length, 1] : (DEFAULT_PROP_SIZE[ast.kind] ?? [1, 1]));
+  ast.size ?? (ast.length ? [ast.length, 1] : [1, 1]);
 
 const facingSize = (size: IntVec2, facing: CardinalFacing): IntVec2 =>
   facing === 'east' || facing === 'west' ? [size[1], size[0]] : size;
-
-export const hasAuthoredPosition = (ast: InteriorPropAst): boolean =>
-  ast.at_explicit ?? ast.at !== undefined;
 
 export const convertPropAst = (
   ast: InteriorPropAst,
@@ -92,40 +69,32 @@ export const convertPropAst = (
   zoneId?: string,
   zone?: ZoneFootprint,
   groupId?: string,
-): LoweredInteriorProp | null => {
-  const isCeilingLight = ast.kind === 'chandelier' || ast.kind === 'pendant';
-  const kind: InteriorPropKind =
-    CUSTOM_PROP_AST_KINDS.has(ast.kind) || (isCeilingLight && Boolean(ast.asset_alias))
-      ? 'custom_prop'
-      : (ast.kind as InteriorPropKind);
+): LoweredInteriorProp => {
   const size = resolvePropSize(ast);
   const on = ast.on ?? onFallback;
   const facing = ast.facing ?? ANCHOR_FACING[on];
-  const facingExplicit = ast.facing_explicit ?? ast.facing !== undefined;
-  const mountOn = inferMountSurface(ast);
-  const defaultDrop = ast.kind === 'chandelier' ? 1.0 : 0.75;
-  const dropB = ast.drop ?? defaultDrop;
-  const floorY = mountOn === 'ceiling' ? room.to[1] - dropB : yB;
+  const { facing_explicit = ast.facing !== undefined, at_explicit = ast.at !== undefined } = ast;
+  const mountOn = ast.mount_on ?? 'floor';
   return {
     id: ast.id,
     origin: ast,
-    kind,
-    at: ast.at ?? anchorPos(room, on, facingSize(size, facing), floorY, zone),
+
+    at: ast.at ?? anchorPos(room, on, facingSize(size, facing), yB, zone),
     size,
     facing,
-    facing_explicit: facingExplicit,
-    at_explicit: hasAuthoredPosition(ast),
+    facing_explicit,
+    at_explicit,
     mount_on: mountOn,
     ...optFields<InteriorPropSpec>([
       ['zone_id', zoneId],
       ['group_id', groupId],
-      ['style_override', ast.style_override],
-      ['seat_count', ast.seat_count],
-      ['auto_join', ast.auto_join],
       ['rotation_deg', ast.rotation_deg],
-      ['organic_jitter', ast.organic_jitter],
-      ['drop_b', mountOn === 'ceiling' ? (ast.at ? ast.drop : dropB) : undefined],
-      ['asset_alias', ast.asset_alias],
+
+      ['query', ast.query],
+      ['scatter', ast.scatter],
+      ['model', ast.model],
+      ['against', ast.against],
+      ['arrangement', ast.arrangement],
     ]),
   };
 };

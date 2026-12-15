@@ -1,5 +1,5 @@
-type InteriorAuditInput = Parameters<typeof evaluateInteriorAudit>[0];
 import { testStructureCatalog } from '../support/look';
+import { boxProfile } from '../support/interior';
 import assert from 'node:assert/strict';
 import { evaluateInteriorAudit } from '../../src/compiler/structure/interior/audit';
 import type {
@@ -14,15 +14,15 @@ import {
 } from '../../src/compiler/structure/interior/contactAo';
 import { emitPlayableInteriorMeta } from '../../src/compiler/structure/interior/metaHooks';
 import { lowerInteriorToVanillaNbt } from '../../src/compiler/structure/interior/nbtLower';
-
 import {
   generateInteriorSunShafts,
   generateTranslucentWindowPanes,
 } from '../../src/compiler/structure/interior/sunShaft';
-
 import { northForwardInstanceYaw } from '../../src/compiler/structure/gridQuery';
 import type { IntVec3 } from '../../src/project/structure/contract';
 import { snapshotOf, solidsOf, solveRoom } from '../support/interior';
+import { makeTavernRoom } from '../support/taproom';
+type InteriorAuditInput = Parameters<typeof evaluateInteriorAudit>[1];
 
 const box = (
   id: string,
@@ -31,77 +31,25 @@ const box = (
   tile_id: string,
   layer: SubVoxelBoxIR['layer'] = 'opaque',
   extra?: Partial<SubVoxelBoxIR>,
-): SubVoxelBoxIR => ({ id, from_16, to_16, tile_id, layer, ...extra });
-
-const makeTavernRoom = (organic = 0.75, stainedGlass?: string): InteriorRoomInput => ({
-  room_id: 'taproom',
-  kind: 'tavern',
-  style_dna: { arch: 'rustic', furn: 'rustic', mood: 'warm_hearth', organic },
-  architecture: {
-    floor_pattern: 'plank',
-    baseboard: 'stone_plinth',
-    wainscot: 'paneled',
-    molding: 'timber_cornice',
-    ceiling: 'open_truss',
-  },
-  bounds_from: [0, 0, 0],
-  bounds_to: [9, 5, 9],
-  openings: [
-    { id: 'main_door', kind: 'door', wall: 'south', from: [4, 1, 9], to: [5, 2, 9], hinge: 'left' },
-    {
-      id: 'north_win',
-      kind: 'window',
-      wall: 'north',
-      from: [3, 2, 0],
-      to: [5, 3, 0],
-      ...(stainedGlass ? { stained_glass_color: stainedGlass } : {}),
-    },
-    { id: 'south_win', kind: 'window', wall: 'south', from: [1, 2, 9], to: [2, 3, 9] },
-  ],
-  volumes: [
-    {
-      kind: 'platform',
-      id: 'bard_stage',
-      on: 'north',
-      size: [4, 2],
-      height_16: 4,
-      edge_plan: { step: 'south', rail: 'south' },
-      railing: 'timber',
-    },
-    { kind: 'mezzanine', id: 'loft', on: 'west', depth: 2, railing: 'timber' },
-    {
-      kind: 'alcove',
-      id: 'hearth_niche',
-      alcove_kind: 'fireplace',
-      wall: 'east',
-      at_u: 4,
-      width_b: 2,
-      height_b: 3,
-    },
-  ],
-  props: [
-    { id: 'hearth', kind: 'fireplace', at: [8, 1, 4], facing: 'west' },
-    { id: 'dining_1', kind: 'dining_set', at: [4.5, 1, 4.5], facing: 'north', seat_count: 4 },
-    { id: 'bar_counter', kind: 'l_counter', at: [7, 1, 7], facing: 'west' },
-    { id: 'display_1', kind: 'cabinet', at: [1.5, 1, 2], facing: 'east' },
-  ],
-  stories: [
-    {
-      id: 'meal_1',
-      kind: 'tavern_meal',
-      on_target: 'dining_1',
-      surface_y_16: 32,
-      center_xz_16: [72, 72],
-      facing: 'north',
-      facing_source: 'inherited',
-    },
-  ],
-  seed: 404,
+): SubVoxelBoxIR => ({
+  id,
+  from_16,
+  to_16,
+  tile_id,
+  layer,
+  collides: true,
+  lightSource: layer === 'emissive',
+  contactShade: false,
+  ...extra,
 });
 
 const makeTavernIr = (): InteriorSubVoxelIR => {
   const ob = (id: string, f: IntVec3, t: IntVec3, tl: string, tag: string, contact_ao?: number) =>
-    box(id, f, t, tl, 'opaque', { semantic_tag: tag, ...(contact_ao ? { contact_ao } : {}) });
+    box(id, f, t, tl, 'opaque', {
+      semantic_tag: tag,
+      contactShade: contact_ao !== undefined,
+      ...(contact_ao ? { contact_ao } : {}),
+    });
   const boxes: SubVoxelBoxIR[] = [];
   for (let z = 0; z <= 9; z += 1) {
     for (let x = 0; x <= 9; x += 1) {
@@ -142,9 +90,9 @@ const makeTavernIr = (): InteriorSubVoxelIR => {
 const testSubVoxelContactAoOnly = (): void => {
   const room = makeTavernRoom();
   const ir = makeTavernIr();
-  const strength = resolveContactAoStrength(room.style_dna.mood);
+  const strength = resolveContactAoStrength(testStructureCatalog, room.style_dna.mood);
   assert.equal(strength, 0.45);
-  assert.equal(resolveContactAoStrength(room.style_dna.mood, 0.8), 0.8);
+  assert.equal(resolveContactAoStrength(testStructureCatalog, room.style_dna.mood, 0.8), 0.8);
   const ao = bakeSubVoxelContactAo(ir, strength);
   assert.ok(ao.size === ir.boxes.length && ao.get('floor_4_2')!.length === 24);
   assert.deepEqual(
@@ -164,6 +112,7 @@ const testSubVoxelContactAoOnly = (): void => {
   const mkCst = (deg: number) =>
     box('tb', [32, 16, 48], [80, 32, 64], 'oak_planks', 'opaque', {
       semantic_tag: 'furniture_table',
+      contactShade: true,
       rotation_y_deg: deg,
       pivot_16: [56, 16, 56],
     });
@@ -183,6 +132,7 @@ const testRotatedCasterContactAoBounds = (): void => {
   const tb = (x0: number, z0: number, x1: number, z1: number, piv?: IntVec3, deg?: number) =>
     box('tb', [x0, 16, z0], [x1, 32, z1], 'oak_planks', 'opaque', {
       semantic_tag: 'furniture_table',
+      contactShade: true,
       ...(piv ? { pivot_16: piv, rotation_y_deg: deg } : {}),
     });
   const check90 = (r: SubVoxelBoxIR, rot: SubVoxelBoxIR, aabb: SubVoxelBoxIR, maxTop: number) => {
@@ -209,7 +159,9 @@ const testRotatedCasterContactAoBounds = (): void => {
 const testSunShaftsPanesAndPlayableHooks = (): void => {
   const room = makeTavernRoom();
   const ir = makeTavernIr();
-  const shafts = generateInteriorSunShafts(room, { sun_dir: [0.1, -0.72, 0.68] });
+  const shafts = generateInteriorSunShafts(testStructureCatalog, room, {
+    sun_dir: [0.1, -0.72, 0.68],
+  });
   assert.deepEqual([shafts.length, shafts[0]!.opening_id], [2, 'north_win']);
   assert.ok(
     shafts[0]!.alpha_top > shafts[0]!.alpha_bottom &&
@@ -227,7 +179,13 @@ const testSunShaftsPanesAndPlayableHooks = (): void => {
     ),
   );
 
-  const playable = emitPlayableInteriorMeta(room, ir, solveRoom(room).hooks, 'timber_room');
+  const playable = emitPlayableInteriorMeta(
+    testStructureCatalog,
+    room,
+    ir,
+    solveRoom(room).hooks,
+    'timber_room',
+  );
   assert.ok(playable.schema_version === 1 && playable.acoustic_space === 'timber_room');
   const kinds = new Set(playable.hooks.map((h) => h.kind));
   for (const k of ['sit', 'hinge', 'toggle_light', 'station', 'audio_emitter'] as const) {
@@ -260,11 +218,19 @@ const testSunShaftsPanesAndPlayableHooks = (): void => {
         height_b: 2,
       },
     ],
-    props: [{ id: 'cushions_1', kind: 'cushion', at: [4, 1, 4], facing: 'north', seat_count: 4 }],
+    props: [
+      {
+        id: 'cushions_1',
+        asset_alias: 'floor',
+        profile: boxProfile(1, 3 / 16),
+        at: [4, 1, 4],
+        facing: 'north',
+      },
+    ],
     stories: [
       {
         id: 'tea',
-        kind: 'tea_ceremony',
+        kind: 'tavern_meal',
         on_target: 'low_table',
         surface_y_16: 22,
         center_xz_16: [64, 64],
@@ -273,7 +239,13 @@ const testSunShaftsPanesAndPlayableHooks = (): void => {
       },
     ],
   };
-  const ryokanMeta = emitPlayableInteriorMeta(ryokan, ir, solveRoom(ryokan).hooks, 'timber_room');
+  const ryokanMeta = emitPlayableInteriorMeta(
+    testStructureCatalog,
+    ryokan,
+    ir,
+    solveRoom(ryokan).hooks,
+    'timber_room',
+  );
   assert.ok(
     ryokanMeta.hooks.some((h) => h.kind === 'slide') &&
       ryokanMeta.hooks.some((h) => h.kind === 'audio_emitter' && h.cue_kind === 'chime'),
@@ -297,8 +269,14 @@ const withAuditBoxes = (
 const testInteriorAuditPassAndFailureGates = (): void => {
   const room = makeTavernRoom(0.75, '#f59e42');
   const ir = makeTavernIr();
-  const sunShafts = generateInteriorSunShafts(room);
-  const playableMeta = emitPlayableInteriorMeta(room, ir, solveRoom(room).hooks, 'timber_room');
+  const sunShafts = generateInteriorSunShafts(testStructureCatalog, room);
+  const playableMeta = emitPlayableInteriorMeta(
+    testStructureCatalog,
+    room,
+    ir,
+    solveRoom(room).hooks,
+    'timber_room',
+  );
   const circulation = snapshotOf(room, ir.boxes);
   const passInput: InteriorAuditInput = {
     room,
@@ -308,7 +286,7 @@ const testInteriorAuditPassAndFailureGates = (): void => {
     sunShafts,
     playableMeta,
   };
-  const passReport = evaluateInteriorAudit(passInput);
+  const passReport = evaluateInteriorAudit(testStructureCatalog, passInput);
 
   assert.equal(passReport.passed, true, JSON.stringify(passReport));
   assert.ok(passReport.score >= 75, `Expected passing score >= 75, got ${passReport.score}`);
@@ -327,7 +305,10 @@ const testInteriorAuditPassAndFailureGates = (): void => {
       organic: 0.9,
     },
   };
-  const noisyZenReport = evaluateInteriorAudit({ ...passInput, room: noisyZenRoom });
+  const noisyZenReport = evaluateInteriorAudit(testStructureCatalog, {
+    ...passInput,
+    room: noisyZenRoom,
+  });
   assert.ok(
     noisyZenReport.metrics.organic_calibration_delta >= 0.79 &&
       noisyZenReport.submetrics.find((s) => s.id === 'interior.organic')!.score < 2,
@@ -343,7 +324,7 @@ const testInteriorAuditPassAndFailureGates = (): void => {
       passed: false,
     },
   };
-  const failNbtReport = evaluateInteriorAudit({ ...passInput, nbt: badNbt });
+  const failNbtReport = evaluateInteriorAudit(testStructureCatalog, { ...passInput, nbt: badNbt });
   assert.ok(!failNbtReport.passed && failNbtReport.score <= 45);
   assert.equal(failNbtReport.metrics.min_headroom_b, circulation.min_headroom_b);
   assert.equal(failNbtReport.metrics.blocked_opening_count, circulation.blocked_opening_count);
@@ -369,7 +350,7 @@ const testInteriorAuditPassAndFailureGates = (): void => {
       }),
     ],
   };
-  const directFail = evaluateInteriorAudit({
+  const directFail = evaluateInteriorAudit(testStructureCatalog, {
     ...passInput,
     ...withAuditBoxes(passInput, blockedIr.boxes),
   });
@@ -388,10 +369,11 @@ const testInteriorAuditPassAndFailureGates = (): void => {
   const lowSoffit = withAuditBoxes(passInput, [
     ...ir.boxes,
     box('low_mez', [64, 44, 128], [96, 48, 144], 'oak_planks', 'opaque', {
+      fixture: 'deck',
       semantic_tag: 'volume_mezzanine',
     }),
   ]);
-  const soffitFail = evaluateInteriorAudit({ ...lowSoffit, nbt: cleanNbt });
+  const soffitFail = evaluateInteriorAudit(testStructureCatalog, { ...lowSoffit, nbt: cleanNbt });
   assert.equal(lowSoffit.circulation.clear_path_cells.length, 0);
   assert.equal(lowSoffit.circulation.blocked_opening_count, 1);
   assert.equal(lowSoffit.circulation.min_headroom_b, 1.75);
@@ -408,13 +390,12 @@ const testInteriorAuditPassAndFailureGates = (): void => {
     ...ir.boxes,
     box('window_blocker', [64, 32, 16], [80, 64, 32], 'oak_planks'),
   ]);
-  const windowNbt = lowerInteriorToVanillaNbt(
-    testStructureCatalog.blocks,
-    room,
-    obstructedWindow.ir,
-  );
+  const windowNbt = lowerInteriorToVanillaNbt(testStructureCatalog, room, obstructedWindow.ir);
   assert.equal(windowNbt.clearance.passed, true);
-  const windowFail = evaluateInteriorAudit({ ...obstructedWindow, nbt: windowNbt });
+  const windowFail = evaluateInteriorAudit(testStructureCatalog, {
+    ...obstructedWindow,
+    nbt: windowNbt,
+  });
   assert.equal(obstructedWindow.circulation.blocked_opening_count, 1);
   assert.equal(windowFail.metrics.blocked_opening_count, 1);
   assert.equal(windowFail.hard_gates.find((g) => g.id === 'unblocked_openings')!.passed, false);

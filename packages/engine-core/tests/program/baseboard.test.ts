@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import {
   SUBVOXEL_UNITS_PER_BLOCK as U,
@@ -6,7 +7,7 @@ import {
   type SubVoxelBoxIR,
   type WainscotStyle,
 } from '../../src/compiler/structure/interior/contract';
-import { parseClosedStyleDna } from '../../src/compiler/structure/interior/styleDna';
+import { resolveStyleDna } from '../../src/compiler/structure/interior/styleDna';
 import { resolveShellTiles } from '../../src/compiler/structure/interior/shell';
 import {
   emitBaseAndMold,
@@ -30,7 +31,11 @@ const makeRoom = (
 ): InteriorRoomInput => ({
   room_id: 'finish_test',
   kind: 'living',
-  style_dna: parseClosedStyleDna({ arch: 'rustic', furn: 'rustic', mood: 'warm_hearth' }),
+  style_dna: resolveStyleDna(testStructureCatalog, {
+    arch: 'rustic',
+    furn: 'rustic',
+    mood: 'warm_hearth',
+  }),
   architecture: {
     floor_pattern: 'plank',
     baseboard,
@@ -141,7 +146,7 @@ for (const baseboard of BASEBOARD_STYLES) {
 // A tuned datum must not be replaced by a style-derived literal inside the band emitter.
 const testTunedDatum = (): void => {
   const room = makeRoom('trim', 'paneled', false);
-  const tiles = resolveShellTiles(room.style_dna.arch);
+  const tiles = resolveShellTiles(testStructureCatalog, room.style_dna.arch);
   const profile = resolveBaseboardProfile(room.architecture, tiles);
   assert.ok(profile.style === 'trim');
   const tuned = { ...profile, height: 6.25 };

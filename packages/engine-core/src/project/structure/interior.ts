@@ -10,8 +10,6 @@ import {
   CEILING_STYLES,
   FLOOR_PATTERN_STYLES,
   MOLDING_STYLES,
-  STYLE_DNA_ARCHES,
-  STYLE_DNA_MOODS,
   WAINSCOT_STYLES,
   type InteriorArchAst,
   type InteriorDnaAst,
@@ -34,7 +32,7 @@ import {
   parsePlatformOrSunken,
   parseStory,
 } from './interiorItems';
-import { propFields, PROP_KINDS, asNumVec3, parsePropFromParts } from './interiorProps';
+import { parsePlace, parseScatter, asNumVec3 } from './interiorProps';
 const fields = {
   arch: blockSchema(
     'arch',
@@ -60,6 +58,7 @@ interface InteriorDraft {
   readonly file: string;
   readonly seq: { count: number };
   dna?: InteriorDnaAst;
+  dnaSource?: InteriorRoomOp['dnaSource'];
   architecture?: InteriorArchAst;
   readonly volumes: InteriorVolumeAst[];
   readonly groups: InteriorGroupAst[];
@@ -69,18 +68,6 @@ interface InteriorDraft {
   lighting?: InteriorLightingAst;
   sunShaft?: InteriorSunShaftAst;
 }
-
-const readOptEnum = <T extends string>(
-  v: unknown,
-  allowed: readonly T[],
-  file: string,
-  span: SourceSpan,
-  label: string,
-): T | undefined => {
-  if (v === undefined) return undefined;
-  if (typeof v !== 'string') return failAst(file, span, label, String(v), allowed);
-  return enumField(v, allowed, file, span, label, failAst);
-};
 
 const readOptAttrEnum = <T extends string>(
   entry: AttrEntry | undefined,
@@ -99,10 +86,16 @@ const parseDnaRecord = (
   file: string,
   span: SourceSpan,
 ): InteriorDnaAst => {
-  const arch = readOptEnum(raw.arch, STYLE_DNA_ARCHES, file, span, 'dna.arch');
-  if (!arch) failAst(file, span, 'dna.arch', String(raw.arch), STYLE_DNA_ARCHES);
-  const furn = readOptEnum(raw.furn, STYLE_DNA_ARCHES, file, span, 'dna.furn');
-  const mood = readOptEnum(raw.mood, STYLE_DNA_MOODS, file, span, 'dna.mood');
+  const key = (name: string) => {
+    const value = raw[name];
+    if (value === undefined && name !== 'arch') return undefined;
+    if (typeof value !== 'string' || !value)
+      return failAst(file, span, 'dna.' + name, String(value));
+    return value;
+  };
+  const arch = key('arch'),
+    furn = key('furn'),
+    mood = key('mood');
   const oRaw = raw.organic;
   const organic =
     oRaw === undefined
@@ -197,9 +190,16 @@ const parseSunShaft = (stmt: AshfoxNamedBlock, file: string): InteriorSunShaftAs
 
 const BLOCK_DISPATCH: Readonly<Record<string, (stmt: AshfoxNamedBlock, d: InteriorDraft) => void>> =
   {
+    place: (s, d) => {
+      d.props.push(parsePlace(s, d.file, d.seq));
+    },
+    scatter: (s, d) => {
+      d.props.push(parseScatter(s, d.file, d.seq));
+    },
     dna: (s, d) => {
       if (d.dna !== undefined) failAst(d.file, s.span, 'single dna', s.blockKind);
       d.dna = parseDnaBlock(s, d.file);
+      d.dnaSource = { file: d.file, span: s.span };
     },
     architecture: (s, d) => {
       if (d.architecture !== undefined) failAst(d.file, s.span, 'single architecture', s.blockKind);
@@ -212,8 +212,6 @@ const BLOCK_DISPATCH: Readonly<Record<string, (stmt: AshfoxNamedBlock, d: Interi
     alcove: (s, d) => d.volumes.push(parseAlcove(s, d.file, d.seq)),
     partition: (s, d) => d.volumes.push(parsePartition(s, d.file, d.seq)),
     wall_line: (s, d) => d.groups.push(parseGroupBlock(s, d.file, d.seq)),
-    centerpiece: (s, d) => d.groups.push(parseGroupBlock(s, d.file, d.seq)),
-    corner: (s, d) => d.groups.push(parseGroupBlock(s, d.file, d.seq)),
     drapery: (s, d) => d.draperies.push(parseDrapery(s, d.file, d.seq)),
     story: (s, d) => d.stories.push(parseStory(s, d.file, d.seq)),
     lighting: (s, d) => {
@@ -229,19 +227,6 @@ const BLOCK_DISPATCH: Readonly<Record<string, (stmt: AshfoxNamedBlock, d: Interi
 const consumeInteriorBlock = (stmt: AshfoxNamedBlock, d: InteriorDraft): void => {
   const fn = BLOCK_DISPATCH[stmt.blockKind];
   if (fn) return fn(stmt, d);
-  if (PROP_KINDS.has(stmt.blockKind)) {
-    d.props.push(
-      parsePropFromParts(
-        stmt.blockKind,
-        stmt.name,
-        attributes(stmt.block, d.file, propFields),
-        d.file,
-        stmt.span,
-        d.seq,
-      ),
-    );
-    return;
-  }
   failAst(d.file, stmt.span, 'interior directive', stmt.blockKind, Object.keys(BLOCK_DISPATCH));
 };
 
@@ -273,6 +258,7 @@ export const parseInteriorOp = (
     op: 'interior',
     room: roomName,
     ...(draft.dna ? { dna: draft.dna } : {}),
+    ...(draft.dnaSource ? { dnaSource: draft.dnaSource } : {}),
     ...(draft.architecture ? { architecture: draft.architecture } : {}),
     volumes: draft.volumes,
     groups: draft.groups,

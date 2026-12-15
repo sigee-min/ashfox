@@ -1,0 +1,247 @@
+ashfox 1
+module finishes {
+  import "std/core/material/wood" as wood;
+  import "std/core/material/metal" { brass, worn_steel };
+  import "std/core/material/fabric" { linen };
+  import "std/asset/furniture/frame" { birch, crimson, hide, oak, spruce };
+  export surface OakChairFinish {
+    material opaque { edge_wear = 0.15; }
+    texture atlas {
+      density = 2; background = base; background_alpha = 255;
+      palette { base = wood.WoodParams.oak_shadow; }
+      chart oak1 : oak {}
+      chart oak2 : oak {}
+      chart spruce1 : spruce {}
+      chart spruce2 : spruce {}
+    }
+  }
+  export surface TapStoolFinish {
+    material opaque { edge_wear = 0.15; }
+    texture atlas {
+      density = 2; background = base; background_alpha = 255;
+      palette { base = wood.WoodParams.oak_shadow; }
+      chart birch1 : birch {}
+      chart oak1 : oak {}
+      chart spruce1 : spruce {}
+    }
+  }
+  export surface DeskChairFinish {
+    material opaque { edge_wear = 0.15; }
+    texture atlas {
+      density = 2; background = base; background_alpha = 255;
+      palette { base = wood.WoodParams.oak_shadow; }
+      chart wheel : worn_steel {}
+      chart arm : brass {}
+      chart rest : hide {}
+      chart lumbar : hide {}
+      chart headrest : hide {}
+      chart pan : brass {}
+      chart collar : brass {}
+      chart brass1 : brass {}
+      chart hide1 : hide {}
+      chart hide2 : hide {}
+      chart worn_steel1 : worn_steel {}
+      chart worn_steel2 : worn_steel {}
+    }
+  }
+  export surface FloorCushionFinish {
+    material opaque { edge_wear = 0.15; }
+    texture atlas {
+      density = 2; background = base; background_alpha = 255;
+      palette { base = wood.WoodParams.oak_shadow; }
+      chart birch1 : birch {}
+      chart crimson1 : crimson {}
+      chart hide1 : hide {}
+    }
+  }
+  export surface ParlorSofaFinish {
+    material opaque { edge_wear = 0.15; }
+    texture atlas {
+      density = 2; background = base; background_alpha = 255;
+      palette { base = wood.WoodParams.oak_shadow; }
+      chart birch1 : birch {}
+      chart crimson1 : crimson {}
+      chart crimson2 : crimson {}
+      chart hide1 : hide {}
+      chart spruce1 : spruce {}
+    }
+  }
+  export surface HighThroneFinish {
+    material opaque { edge_wear = 0.15; }
+    texture atlas {
+      density = 2; background = base; background_alpha = 255;
+      palette { base = wood.WoodParams.oak_shadow; }
+      chart brass1 : brass {}
+      chart crimson1 : crimson {}
+      chart crimson2 : crimson {}
+      chart oak1 : oak {}
+      chart spruce1 : spruce {}
+      chart spruce2 : spruce {}
+    }
+  }
+  export surface WritingDeskFinish {
+    material opaque { edge_wear = 0.15; }
+    texture atlas {
+      density = 2; background = base; background_alpha = 255;
+      palette { base = wood.WoodParams.oak_shadow; }
+      chart birch1 : birch {}
+      chart brass1 : brass {}
+      chart oak1 : oak {}
+      chart spruce1 : spruce {}
+      chart spruce2 : spruce {}
+    }
+  }
+  export surface NightstandFinish {
+    material opaque { edge_wear = 0.15; }
+    texture atlas {
+      density = 2; background = base; background_alpha = 255;
+      palette { base = wood.WoodParams.oak_shadow; }
+      chart birch1 : birch {}
+      chart birch2 : birch {}
+      chart oak1 : oak {}
+      chart spruce1 : spruce {}
+    }
+  }
+  export surface CounterFinish {
+    material opaque { edge_wear = 0.15; }
+    texture atlas {
+      density = 2; background = base; background_alpha = 255;
+      palette { base = wood.WoodParams.oak_shadow; }
+      chart birch1 : birch {}
+      chart oak1 : oak {}
+      chart oak2 : oak {}
+      chart spruce1 : spruce {}
+    }
+  }
+  export surface BarFinish {
+    material opaque { edge_wear = 0.15; }
+    texture atlas {
+      density = 2; background = base; background_alpha = 255;
+      palette { base = wood.WoodParams.oak_shadow; }
+      chart birch1 : birch {}
+      chart brass1 : brass {}
+      chart oak1 : oak {}
+      chart oak2 : oak {}
+      chart spruce1 : spruce {}
+    }
+  }
+  export surface CornerCounterFinish {
+    material opaque { edge_wear = 0.15; }
+    texture atlas {
+      density = 2; background = base; background_alpha = 255;
+      palette { base = wood.WoodParams.oak_shadow; }
+      chart birch1 : birch {}
+      chart oak1 : oak {}
+      chart oak2 : oak {}
+      chart oak3 : oak {}
+      chart spruce1 : spruce {}
+      chart spruce2 : spruce {}
+    }
+  }
+  export surface SingleBedFinish {
+    material opaque { edge_wear = 0.15; }
+    texture atlas {
+      density = 2; background = base; background_alpha = 255;
+      palette { base = wood.WoodParams.oak_shadow; }
+      chart birch1 : birch {}
+      chart crimson1 : crimson {}
+      chart linen1 : linen {}
+      chart oak1 : oak {}
+      chart spruce1 : spruce {}
+      chart spruce2 : spruce {}
+    }
+  }
+  export surface BunkBedFinish {
+    material opaque { edge_wear = 0.15; }
+    texture atlas {
+      density = 2; background = base; background_alpha = 255;
+      palette { base = wood.WoodParams.oak_shadow; }
+      chart birch1 : birch {}
+      chart birch2 : birch {}
+      chart crimson1 : crimson {}
+      chart linen1 : linen {}
+      chart oak1 : oak {}
+      chart spruce1 : spruce {}
+      chart spruce2 : spruce {}
+    }
+  }
+  export surface ShelvingFinish {
+    material opaque { edge_wear = 0.15; }
+    texture atlas {
+      density = 2; background = base; background_alpha = 255;
+      palette { base = wood.WoodParams.oak_shadow; }
+      chart birch1 : birch {}
+      chart oak1 : oak {}
+      chart oak2 : oak {}
+      chart spruce1 : spruce {}
+      chart spruce2 : spruce {}
+    }
+  }
+  export surface CabinetFinish {
+    material opaque { edge_wear = 0.15; }
+    texture atlas {
+      density = 2; background = base; background_alpha = 255;
+      palette { base = wood.WoodParams.oak_shadow; }
+      chart birch1 : birch {}
+      chart brass1 : brass {}
+      chart oak1 : oak {}
+      chart oak2 : oak {}
+      chart spruce1 : spruce {}
+      chart spruce2 : spruce {}
+    }
+  }
+  export surface WallShelfFinish {
+    material opaque { edge_wear = 0.15; }
+    texture atlas {
+      density = 2; background = base; background_alpha = 255;
+      palette { base = wood.WoodParams.oak_shadow; }
+      chart oak1 : oak {}
+      chart spruce1 : spruce {}
+    }
+  }
+  export surface SpruceChestFinish {
+    material opaque { edge_wear = 0.15; }
+    texture atlas {
+      density = 2; background = base; background_alpha = 255;
+      palette { base = wood.WoodParams.oak_shadow; }
+      chart brass1 : brass {}
+      chart oak1 : oak {}
+      chart spruce1 : spruce {}
+    }
+  }
+  export surface BarrelFinish {
+    material opaque { edge_wear = 0.15; }
+    texture atlas {
+      density = 2; background = base; background_alpha = 255;
+      palette { base = wood.WoodParams.oak_shadow; }
+      chart birch1 : birch {}
+      chart oak1 : oak {}
+      chart worn_steel1 : worn_steel {}
+    }
+  }
+  export surface BarrelRackFinish {
+    material opaque { edge_wear = 0.15; }
+    texture atlas {
+      density = 2; background = base; background_alpha = 255;
+      palette { base = wood.WoodParams.oak_shadow; }
+      chart oak1 : oak {}
+      chart spruce1 : spruce {}
+      chart spruce2 : spruce {}
+      chart worn_steel1 : worn_steel {}
+    }
+  }
+  export surface BottleShelfFinish {
+    material opaque { edge_wear = 0.15; }
+    texture atlas {
+      density = 2; background = base; background_alpha = 255;
+      palette { base = wood.WoodParams.oak_shadow; }
+      chart small_keg : oak {}
+      chart band : worn_steel {}
+      chart ledge : spruce {}
+      chart bottle : brass {}
+      chart neck : brass {}
+      chart post : oak {}
+      chart cap : spruce {}
+    }
+  }
+}

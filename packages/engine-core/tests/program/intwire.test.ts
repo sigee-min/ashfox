@@ -1,3 +1,4 @@
+import { compileFurnishedRoom } from '../support/camera';
 import { literal } from '../support/blocks';
 
 import { exportStructureNbt } from '../../src/export/minecraft/nbt';
@@ -9,7 +10,6 @@ import {
   decodeStructureNbt,
   exportStructureGltfResolved,
   parseStructureSource,
-  type StructureSourceUnit,
 } from '../../src/index';
 import { testStructureSource } from '../support/structuresource';
 
@@ -20,7 +20,7 @@ const rel = (owner: string, spec: string): string =>
 // Leave the dining station center accessible between chair pairs, and keep the north
 // window beside (rather than behind) the hearth niche.
 const INTERIOR_TEST_SRC = `ashfox 1
-structure test_hall {
+structure test_hall { import "std/asset/furniture/seating" as seats; import "std/asset/furniture/tables" as tables; import "std/asset/furniture/storage" as storage;
   density = 2;
   seed = 777;
   size = (15b, 14b, 15b);
@@ -60,27 +60,26 @@ structure test_hall {
           size = (5, 2);
           height = 0.25b;
           step_facing = south;
-          chair stage_seat {}
+          place stage_seat {asset=seats.OakChair; facing=south;}
         }
         mezzanine loft {
           on = west;
           depth = 3;
           y_offset = 4;
           railing = timber;
-          shelving { size = (2, 1); }
+          place loft_goods { asset = storage.Shelving; }
         }
         alcove hearth_niche { kind = fireplace; wall = north; width = 3; height = 3; }
         partition divider { style = colonnade; axis = x; at = 8; from = 2; to = 12; doorway_at = 7; doorway_width = 2; }
-        wall_line {
-          on = east;
-          barrel_rack { size = (2, 1); }
-          cabinet { size = (2, 1); }
-        }
-        centerpiece {
-          on = center;
-          dining_set hero_table { size = (5, 1); seats = 4; organic_jitter = 0.2; }
-          story tavern_meal { on = hero_table; }
-        }
+        place goods { asset = storage.Shelving; against = wall; facing = west; }
+        place cupboard { asset = storage.Wardrobe; against = wall; facing = west; }
+        place hero_table {asset=tables.SpruceDiningTable; at=(7,1,6);facing=south;}
+        place seat_0 {asset=seats.OakChair; at=(7,1,5);facing=south;}
+        place seat_1 {asset=seats.OakChair; at=(6,1,6);facing=east;}
+        place seat_2 {asset=seats.OakChair; at=(8,1,7);facing=north;}
+        place seat_3 {asset=seats.OakChair; at=(10,1,5);facing=south;}
+        story tavern_meal { on = hero_table; }
+
         drapery curtains { on = windows; tieback = true; color = "#8b2d2d"; }
         drapery banner { on = ceiling_span; color = "#c8963e"; }
         lighting { contact_ao_strength = 0.5; }
@@ -110,15 +109,8 @@ structure test_hall {
 `;
 
 const assertCanonicalObstructionsFail = (): void => {
-  const file = 'test_hall.ashfox';
   const compileRoom = (source: string) =>
-    compileStructureUnits(
-      testStructureCatalog,
-      file,
-      new Map([[file, parseStructureSource(source, file)]]),
-      {},
-      rel,
-    ).grid.interiors![0]!;
+    compileFurnishedRoom('test_hall', source).grid.interiors![0]!;
   const windowBlocked = compileRoom(
     INTERIOR_TEST_SRC.replace('at = 8b; width = 2b;', 'at = center; width = 2b;'),
   );
@@ -128,12 +120,11 @@ const assertCanonicalObstructionsFail = (): void => {
     windowBlocked.audit.hard_gates.filter((g) => !g.passed).map((g) => g.id),
     ['unblocked_openings', 'canonical_clearance'],
   );
-  // A dining station is accessible along its perimeter, even when its hook's
-  // center cell is surrounded by table and chairs.
+  // Rotate the station's local west access away from the chairs.
   const dining = compileRoom(
-    INTERIOR_TEST_SRC.replace('size = (5, 1); seats = 4;', 'size = (3, 1); seats = 4;').replace(
-      'chair stage_seat {}',
-      'chair stage_seat { on = west; }',
+    INTERIOR_TEST_SRC.replace(
+      'SpruceDiningTable; at=(7,1,6);facing=south;',
+      'SpruceDiningTable; at=(7,1,6);facing=north;',
     ),
   );
   assert.equal(dining.audit.hard_gates.find((g) => g.id === 'canonical_clearance')!.passed, true);
@@ -150,9 +141,7 @@ const run = async (): Promise<void> => {
   assert.equal(nestedRoom.interior.lighting?.contact_ao_strength, 0.5);
   assert.equal(nestedRoom.interior.sunShaft?.enabled, true);
 
-  const units = new Map<string, StructureSourceUnit>([['test_hall.ashfox', unit]]);
-  const product = compileStructureUnits(testStructureCatalog, 'test_hall.ashfox', units, {}, rel);
-
+  const product = compileFurnishedRoom('test_hall', INTERIOR_TEST_SRC);
   assert.ok(product.grid.interiors && product.grid.interiors.length === 1);
   const compiled = product.grid.interiors[0]!;
   assert.equal(compiled.nbt_lowering.data_version, 3955);
@@ -270,6 +259,7 @@ const run = async (): Promise<void> => {
   // Verify nudged props emit one resolved station hook (no stale duplicate) and sunken cuts voxel floor.
   const dedupSrc = `ashfox 1
 structure dedup_sunken {
+  import "std/asset/furniture/low_table" as low;
   size = (11b, 10b, 11b);
   palette { stone = "minecraft:stone_bricks"; oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; }
   floor f { y = 0b; height = 5b;
@@ -277,17 +267,14 @@ structure dedup_sunken {
       interior {
         dna { arch = rustic; }
         sunken pit { from = (4, 4); size = (2, 2); height = -0.25b; }
-        centerpiece { on = center; low_table tbl_a { size = (1, 1); } }
-        centerpiece { on = center; low_table tbl_b { size = (1, 1); } }
+        place tbl_a { asset = low; }
+        place tbl_b { asset = low; }
       }
     }
     facade r.south { door { at = center; width = 1b; height = 2b; block = door; } }
   }
 }`;
-  const dedupUnits = new Map<string, StructureSourceUnit>([
-    ['d.ashfox', parseStructureSource(dedupSrc, 'd.ashfox')],
-  ]);
-  const dedupProd = compileStructureUnits(testStructureCatalog, 'd.ashfox', dedupUnits, {}, rel);
+  const dedupProd = compileFurnishedRoom('dedup_sunken', dedupSrc);
   const stationHooks = dedupProd.playableMeta.interiors![0]!.hooks.filter(
     (h) => h.kind === 'station',
   );
@@ -325,20 +312,17 @@ structure dedup_sunken {
     alcBoxes.length >= 4 && alcBoxes.every((b) => b.from_16[2] >= 48),
     '1b wall projects hearth inward',
   );
-  const rotMezSrc = `ashfox 1 structure rot_mez_test { size = (11b, 8b, 11b); palette { stone = "minecraft:stone_bricks"; oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; } floor f { y = 0b; height = 6b; room r { from = (0b, 0b); size = (11b, 11b); kind = living; floor = oak; wall = stone; ceiling = oak; interior { dna { arch = rustic; organic = 0; } mezzanine loft { on = north; depth = 3; y_offset = 4; railing = timber; chair loft_seat {} } table rot_tbl { at = (4, 1, 4); size = (3, 1); rotation_deg = 90; } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
-  const rotMezProd = compileStructureUnits(
-    testStructureCatalog,
-    'rm.ashfox',
-    new Map([['rm.ashfox', parseStructureSource(rotMezSrc, 'rm.ashfox')]]),
-    {},
-    rel,
-  );
+  const rotMezSrc = `ashfox 1 structure rot_mez_test { import "std/asset/furniture/oak_chair" as chair; import "std/asset/furniture/spruce_dining_table" as desk; size = (11b, 8b, 11b); palette { stone = "minecraft:stone_bricks"; oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; } floor f { y = 0b; height = 6b; room r { from = (0b, 0b); size = (11b, 11b); kind = living; floor = oak; wall = stone; ceiling = oak; interior { dna { arch = rustic; organic = 0; } mezzanine loft { on = north; depth = 3; y_offset = 4; railing = timber; place loft_seat { asset=chair; } } place rot_tbl { asset=desk; at=(5,1,4); facing=north; rotation_deg = 90; } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
+  const rotMezProd = compileFurnishedRoom('rot_mez_test', rotMezSrc);
   const rmInterior = rotMezProd.grid.interiors![0]!;
   const deckBox = rmInterior.ir.boxes.find((b) => b.semantic_tag === 'volume_mezzanine')!;
   const loftChairHook = rmInterior.playable_meta.hooks.find(
     (h) => h.kind === 'sit' && h.prop_id === 'loft_seat',
   )!;
-  assert.ok(deckBox.to_16[1] / 16 === 4 && loftChairHook.position[1] === 4);
+  const loftMount = rmInterior.custom_mounts.find((m) => m.id === 'loft_seat')!;
+  assert.equal(deckBox.to_16[1], 64);
+  assert.equal(loftMount.at_16[1], deckBox.to_16[1]);
+  assert.equal(loftChairHook.position[1], 4.5);
   const [rw, , rd] = rotMezProd.grid.size;
   const pt: readonly [number, number, number] = [5.5 - rw / 2, 1.95, 5.5 - rd / 2];
   assert.equal(
@@ -355,16 +339,9 @@ structure dedup_sunken {
   );
   const [tw, , td] = product.grid.size;
   assert.equal(product.grid.states[product.grid.voxels[(7 * td + 6) * tw + 7]!]?.block, 'air');
-  const eastLineSrc = `ashfox 1 structure east_wall_line_test { size = (11b, 9b, 11b); palette { oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; } floor f { y = 0b; height = 7b; room r { from = (0b, 0b); size = (11b, 11b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { dna { arch = rustic; organic = 0; } wall_line { on = east; shelving s1 { size = (2, 1); } shelving s2 { size = (2, 1); } } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
-  const compileOne = (f: string, s: string) =>
-    compileStructureUnits(
-      testStructureCatalog,
-      f,
-      new Map([[f, parseStructureSource(s, f)]]),
-      {},
-      rel,
-    );
-  const [s1, s2] = compileOne('ewl.ashfox', eastLineSrc).grid.interiors![0]!.input.props ?? [];
+  const eastLineSrc = `ashfox 1 structure east_wall_line_test { import "std/asset/furniture/spruce_dining_table" as desk; size = (11b, 9b, 11b); palette { oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; } floor f { y = 0b; height = 7b; room r { from = (0b, 0b); size = (11b, 11b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { dna { arch = rustic; organic = 0; } wall_line { on = east; place s1 {asset=desk;} place s2 {asset=desk;} } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
+  const [s1, s2] =
+    compileFurnishedRoom('east_wall_line_test', eastLineSrc).grid.interiors![0]!.input.props ?? [];
   assert.deepEqual(
     [s1?.at, s2?.at],
     [

@@ -38,7 +38,7 @@ for (const [count, axis, positions] of [
 ] as const) {
   const source = `ashfox 1
 structure repeat_test {
-  role = tree;
+  traits { tags = [tree]; }
   size = (9b, 9b, 9b);
   params { copies = 2; }
   palette { oak = "minecraft:oak_log"; }
@@ -66,7 +66,7 @@ structure repeat_test {
 // the gated-off form neither writes cells (no air in the Java template) nor trips palette hygiene.
 const gatedSource = (gate = 'sk', extraPalette = '') => `ashfox 1
 structure gated_test {
-  role = tree; origin_y = -2; seed = 7; density = 1;
+  traits { tags = [tree]; } origin_y = -2; seed = 7; density = 1;
   size = (9b, 10b, 9b);
   params { sk = 1; mk = 1 - sk; }
   export design oak_form {}
@@ -186,7 +186,7 @@ assert.throws(
 // (and the prefab it places in turn) counts as used, while a prefab nothing places still fails.
 const prefabGatedSource = (extraPrefab = '') => `ashfox 1
 structure gated_test {
-  role = tree; origin_y = -2; seed = 7; density = 1;
+  traits { tags = [tree]; } origin_y = -2; seed = 7; density = 1;
   size = (9b, 10b, 9b);
   params { sk = 1; mk = 1 - sk; }
   export design oak_form {}

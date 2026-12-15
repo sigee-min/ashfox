@@ -1,6 +1,9 @@
 import { StructureInputError } from '../../project/structure/contract';
 import { assetImportResolver } from './imports';
-import type { CompiledModel } from '../../model/compiled';
+import { buildHooksBoneContext } from '../../hooks/resolve';
+import { measureModelParts } from '../../model/collider';
+import { buildAssetProfile, FootprintBudget, assetProfileId } from '../assets/assetProfile';
+import { buildModuleAliasMap, resolveDirectoryHooks } from './hooks';
 import { resolveWorkspaceImport } from '../../project/directory/closure';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import type { AssetSourceParseResult } from '../../project/program/asset/contract';
@@ -105,11 +108,11 @@ export const compileImportedModel = (
   cache: Map<string, CachedCustomModel>,
   touched: Set<string>,
   assetUnits?: Map<string, AssetSourceParseResult>,
-): CompiledModel => {
+): CachedCustomModel => {
   const cached = cache.get(modelPath);
   if (cached) {
     for (const p of cached.closurePaths) touched.add(p);
-    return cached.model;
+    return cached;
   }
   const closure = new Map<string, DirectoryFile>();
   collectModelClosure(modelPath, readSource, closure, packages, assetUnits);
@@ -124,12 +127,35 @@ export const compileImportedModel = (
   );
   const sealed = sealSelectedModels(selected.packages, [...closure.values()]);
   if (!sealed.ok) throw new SourceFailureError(workspaceFailures(sealed.diagnostics, modelPath));
-  const compiled = compileAssetWorkspaceEntry(sealed.value, {
+  const entry = {
     packageName: selected.packageName,
     entryName: selected.entryName,
-  });
+  };
+  const compiled = compileAssetWorkspaceEntry(sealed.value, entry);
   if (!compiled.ok)
     throw new SourceFailureError(workspaceFailures(compiled.diagnostics, modelPath));
-  cache.set(modelPath, Object.freeze({ model: compiled.model, closurePaths }));
-  return compiled.model;
+  if (entryUnit.kind !== 'asset') throw new Error('Expected model entry: ' + modelPath);
+  const { model } = compiled;
+  const resolved = resolveDirectoryHooks(
+    modelPath,
+    closure,
+    undefined,
+    buildHooksBoneContext(model.scene.nodes),
+    buildModuleAliasMap({ packages }),
+  );
+  if (resolved.failure) throw new SourceFailureError(resolved.failure.diagnostics);
+  const profile = buildAssetProfile(
+    assetProfileId(entry),
+    entryUnit.traits,
+    {
+      kind: 'model',
+      file: modelPath,
+      parts: measureModelParts(model.scene),
+      budget: new FootprintBudget(),
+    },
+    resolved.hooks,
+  );
+  const result = Object.freeze({ model, profile, closurePaths });
+  cache.set(modelPath, result);
+  return result;
 };

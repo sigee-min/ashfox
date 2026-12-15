@@ -1,3 +1,5 @@
+import { mountBoxes } from './propBatch';
+import type { CustomPropMount } from './types';
 import type { CellSolids } from '../meta/blockPhysics';
 import { packCellKey } from '../tiles/voxelKey';
 import {
@@ -7,37 +9,6 @@ import {
   type SubVoxelBoxIR,
 } from './contract';
 import { boxYawCosSin, rotateBoxCorner, rotatedBoxBounds16 } from './zoneRect';
-
-/** Hung, wall-mounted, or raised fixtures that carry themselves and whatever rests on them. */
-const SELF_SUPPORTED_TAGS = [
-  'floor',
-  'wall',
-  'corner_post',
-  'ceiling',
-  'truss',
-  'beam',
-  'molding',
-  'railing',
-  'drape',
-  'curtain',
-  'noren',
-  'banner',
-  'cable',
-  'pipe',
-  'pendant',
-  'chandelier',
-  'pot_rack',
-  'tool_rack',
-  'shelf',
-  'sconce',
-  'alcove_display',
-  'alcove_shrine',
-  'alcove_altar',
-  'alcove_tokonoma',
-] as const;
-
-/** Furniture parts need a real contact chain, whatever their part name or material suggests. */
-const FURNITURE_PART_PREFIXES = ['prop:', 'clutter:', 'story:'] as const;
 
 const CONTACT_EPS_16 = 1.5;
 
@@ -83,12 +54,22 @@ const prismsTouch = (a: Prism16, b: Prism16): boolean => {
   );
 };
 
-const isSelfSupported = (box: SubVoxelBoxIR): boolean => {
-  const tag = (box.semantic_tag ?? '').toLowerCase();
-  if (FURNITURE_PART_PREFIXES.some((p) => tag.startsWith(p))) return false;
-  if (box.layer === 'translucent') return true;
-  return SELF_SUPPORTED_TAGS.some((t) => tag.includes(t));
-};
+const anchored = new Set([
+  'trim',
+  'overhead',
+  'grate',
+  'rail',
+  'truss',
+  'mounted',
+  'recess',
+  'curtain',
+  'fabric',
+  'pane',
+  'door',
+]);
+const isSelfSupported = (box: SubVoxelBoxIR): boolean =>
+  box.fixture !== undefined &&
+  (anchored.has(box.fixture) || (box.fixture === 'divider' && box.layer === 'translucent'));
 
 const cellOf = (v: number): number => Math.floor(v / SUBVOXEL_UNITS_PER_BLOCK);
 
@@ -156,14 +137,19 @@ export const countFloatingBoxes = (
   room: InteriorRoomInput,
   ir: InteriorSubVoxelIR,
   solids: CellSolids,
+  mounts: readonly CustomPropMount[] = [],
 ): number => {
   const supported: Prism16[] = [];
   const pending = new Set<Prism16>();
-  for (const box of ir.boxes) {
+  const register = (box: PrismSource, anchored: boolean) => {
     const prism = prismOf(box);
-    if (isSelfSupported(box) || touchesSolidShell(room, solids, prism)) supported.push(prism);
+    if (anchored || touchesSolidShell(room, solids, prism)) supported.push(prism);
     else pending.add(prism);
-  }
+  };
+  for (const box of ir.boxes) register(box, isSelfSupported(box));
+  // Model colliders transmit support but are not themselves room boxes.
+  const boxes = [...pending];
+  for (const collider of mountBoxes(mounts)) register(collider, false);
   const index = indexByColumn(pending);
   for (let i = 0; i < supported.length && pending.size > 0; i += 1) {
     const support = supported[i]!;
@@ -176,5 +162,5 @@ export const countFloatingBoxes = (
       supported.push(prism);
     }
   }
-  return pending.size;
+  return boxes.filter((box) => pending.has(box)).length;
 };

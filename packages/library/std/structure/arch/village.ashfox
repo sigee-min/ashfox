@@ -1,6 +1,23 @@
 ashfox 1
-// Compact village houses, 6 to 8 blocks wide. Place one at the origin of a structure of matching size.
+// Street-facing compact homes, six to eight blocks wide. Place at the structure origin.
 module village {
+  import "std/structure/arrangement/groups" as groups;
+  import "std/asset/furniture/cabinet" as cabinet;
+  import "std/asset/furniture/counter" as counter;
+  import "std/asset/furniture/desk_lamp" as desk_lamp;
+  import "std/asset/furniture/fireplace" as fireplace;
+  import "std/asset/furniture/linen_basket" as linen_basket;
+  import "std/asset/furniture/linen_grain_sacks" as linen_grain_sacks;
+  import "std/asset/furniture/nightstand" as nightstand;
+  import "std/asset/furniture/oak_chair" as oak_chair;
+  import "std/asset/furniture/pendant" as pendant;
+  import "std/asset/furniture/single_bed" as single_bed;
+  import "std/asset/furniture/spice_shelf" as spice_shelf;
+  import "std/asset/furniture/tool_rack" as tool_rack;
+  import "std/asset/furniture/washstand" as washstand;
+  import "std/asset/furniture/woodpile" as woodpile;
+  import "std/asset/furniture/writing_desk" as writing_desk;
+
   palette {
     cobble = mix("minecraft:cobblestone" * 75%, "minecraft:mossy_cobblestone" * 25%);
     stone_brick = "minecraft:stone_bricks";
@@ -38,24 +55,20 @@ module village {
     firewood = "minecraft:oak_log[axis=z]";
   }
 
-  // One room under a straw gable turned to the street, chimney at the back left.
   export prefab NarrowCottage {
     floor ground {
       y = 0b; height = 4b;
       room hearth {
         from = (1b, 1b); size = (6b, 7b); kind = living; plinth = cobble; floor = spruce_floor; wall = daub; frame = spruce_post; ceiling = spruce_floor;
         interior {
-          dna { arch = rustic; mood = warm_hearth; }
-          architecture { floor_pattern = plank; baseboard = trim; ceiling = beamed; }
+          dna { arch = rustic; }
+          architecture { baseboard = trim; }
           alcove west_niche { kind = display; wall = west; at = 0; width = 1; height = 2; }
           alcove east_niche { kind = display; wall = east; at = 0; width = 1; height = 2; }
-          hearth_lounge cottage_hearth { on = nw; }
-          corner {
-            on = sw;
-            woodpile cottage_wood { size = (1, 1); }
-          }
-          spice_shelf cottage_spices { on = east; size = (1, 1); }
-          pendant hearth_light { on = center; drop = 0.75; }
+          place cottage_hearth { asset = fireplace; group = groups.HearthLounge; facing = west; }
+          place cottage_wood { asset = woodpile; }
+          place cottage_spices { asset = spice_shelf; }
+          place hearth_light { asset = pendant; }
           drapery curtains { on = windows; tieback = true; color = "#b8864b"; }
         }
       }
@@ -75,25 +88,21 @@ module village {
     anchor street_entry : std.entry { at = (2b, 1b, 8b); facing = south; pool = "ashfox:streets"; target = "road_join"; }
   }
 
-  // Mirror of the narrow cottage with an upper chamber, ochre walls and a shingled gable.
   export prefab LoftCottage {
     floor ground {
       y = 0b; height = 4b;
       room hearth {
         from = (1b, 1b); size = (6b, 8b); kind = living; plinth = cobble; floor = oak_floor; wall = ochre; frame = oak_post; ceiling = oak_floor;
         interior {
-          dna { arch = rustic; mood = warm_hearth; }
-          architecture { floor_pattern = plank; baseboard = trim; ceiling = beamed; }
+          dna { arch = rustic; }
+          architecture { baseboard = trim; }
           alcove west_niche { kind = display; wall = west; at = 0; width = 1; height = 2; }
           alcove east_niche { kind = display; wall = east; width = 1; height = 2; }
           alcove cottage_hearth { kind = fireplace; wall = north; width = 2; height = 2; }
-          study_nook cottage_desk { on = ne; }
-          corner {
-            on = nw;
-            woodpile loft_wood { size = (1, 1); }
-          }
-          spice_shelf loft_spices { on = east; size = (1, 1); }
-          pendant hearth_light { on = center; drop = 0.75; }
+          place cottage_desk { asset = writing_desk; group = groups.StudyNook; facing = east; }
+          place loft_wood { asset = woodpile; }
+          place loft_spices { asset = spice_shelf; }
+          place hearth_light { asset = pendant; }
           drapery curtains { on = windows; tieback = true; color = "#6b3a2e"; }
         }
       }
@@ -114,23 +123,14 @@ module village {
       room chamber {
         from = (1b, 1b); size = (6b, 8b); kind = bedroom; floor = oak_floor; wall = ochre; frame = oak_post; ceiling = oak_floor;
         interior {
-          dna { arch = rustic; mood = warm_hearth; }
-          architecture { floor_pattern = plank; baseboard = trim; ceiling = beamed; }
+          dna { arch = rustic; }
+          architecture { baseboard = trim; }
           alcove west_niche { kind = display; wall = west; width = 1; height = 2; }
           alcove east_niche { kind = display; wall = east; width = 1; height = 2; }
-          corner loft_bed_corner {
-            on = ne;
-            bed loft_bed { size = (1, 2); }
-          }
-          wall_line {
-            on = south;
-            cabinet { size = (1, 1); }
-          }
-          corner {
-            on = sw;
-            washstand loft_wash { size = (1, 1); }
-          }
-          pendant loft_light { on = center; drop = 0.5; }
+          place loft_bed { asset = single_bed; at = (5, 5, 3); facing = south; }
+          place storage { asset = cabinet; at = (2, 5, 7); facing = north; }
+          place loft_wash { asset = washstand; at = (2, 5, 5); facing = south; }
+          place loft_light { asset = pendant; }
           drapery curtains { on = windows; tieback = true; color = "#6b3a2e"; }
         }
       }
@@ -147,24 +147,20 @@ module village {
     anchor street_entry : std.entry { at = (5b, 1b, 9b); facing = south; pool = "ashfox:streets"; target = "road_join"; }
   }
 
-  // Two storeys between party walls: blank sides, brick below and plaster above.
   export prefab BrickRowHouse {
     floor ground {
       y = 0b; height = 4b;
       room parlour {
         from = (0b, 1b); size = (7b, 8b); kind = living; plinth = stone_brick; floor = spruce_floor; wall = brick; frame = dark_post; ceiling = spruce_floor;
         interior {
-          dna { arch = rustic; mood = warm_hearth; }
-          architecture { floor_pattern = plank; baseboard = trim; ceiling = beamed; }
+          dna { arch = rustic; }
+          architecture { baseboard = trim; }
           alcove hearthside { kind = fireplace; wall = west; width = 1; height = 2; }
           alcove east_niche { kind = display; wall = east; width = 1; height = 2; }
-          study_nook parlour_table { on = nw; }
-          corner {
-            on = ne;
-            cabinet { size = (1, 1); }
-          }
-          spice_shelf row_spices { on = north; size = (1, 1); }
-          pendant parlour_light { on = center; drop = 0.75; }
+          place parlour_table { asset = writing_desk; group = groups.StudyNook; at = (3, 1, 5); facing = east; }
+          place storage { asset = cabinet; at = (1, 1, 3); facing = east; }
+          place row_spices { asset = spice_shelf; }
+          place parlour_light { asset = pendant; }
           drapery curtains { on = windows; tieback = true; color = "#8b2d2d"; }
         }
       }
@@ -182,16 +178,13 @@ module village {
       room chamber {
         from = (0b, 1b); size = (7b, 8b); kind = bedroom; floor = spruce_floor; wall = plaster; frame = dark_post; ceiling = spruce_floor;
         interior {
-          dna { arch = rustic; mood = warm_hearth; }
-          architecture { floor_pattern = plank; baseboard = trim; ceiling = beamed; }
+          dna { arch = rustic; }
+          architecture { baseboard = trim; }
           alcove west_niche { kind = display; wall = west; width = 1; height = 2; }
           alcove east_niche { kind = display; wall = east; width = 1; height = 2; }
-          bedroom_suite row_bed { on = nw; }
-          corner {
-            on = se;
-            linen_basket row_linen { size = (1, 1); }
-          }
-          pendant row_light { on = center; drop = 0.5; }
+          place row_bed { asset = single_bed; group = groups.BedroomSuite; }
+          place row_linen { asset = linen_basket; }
+          place row_light { asset = pendant; }
           drapery curtains { on = windows; tieback = true; color = "#8b2d2d"; }
         }
       }
@@ -208,21 +201,20 @@ module village {
     anchor street_entry : std.entry { at = (1b, 1b, 9b); facing = south; pool = "ashfox:streets"; target = "road_join"; }
   }
 
-  // Mirror-planned narrow neighbour of the brick row house under a steep slate roof.
   export prefab SlateRowHouse {
     floor ground {
       y = 0b; height = 4b;
       room parlour {
         from = (0b, 1b); size = (6b, 8b); kind = living; plinth = cobble; floor = oak_floor; wall = plaster; frame = spruce_post; ceiling = oak_floor;
         interior {
-          dna { arch = rustic; mood = warm_hearth; }
-          architecture { floor_pattern = plank; baseboard = trim; ceiling = beamed; }
+          dna { arch = rustic; }
+          architecture { baseboard = trim; }
           alcove west_niche { kind = display; wall = west; width = 1; height = 2; }
           alcove east_niche { kind = display; wall = east; width = 1; height = 2; }
           alcove slate_hearth { kind = fireplace; wall = south; at = 0; width = 1; height = 2; }
-          study_nook row_desk { on = ne; }
-          spice_shelf slate_spices { at = (4, 1, 6); facing = west; }
-          pendant parlour_light { on = center; drop = 0.75; }
+          place row_desk { asset = writing_desk; group = groups.StudyNook; facing = west; }
+          place slate_spices { asset = spice_shelf; }
+          place parlour_light { asset = pendant; }
           drapery curtains { on = windows; tieback = true; color = "#4a5d6e"; }
         }
       }
@@ -240,23 +232,14 @@ module village {
       room chamber {
         from = (0b, 1b); size = (6b, 8b); kind = bedroom; floor = oak_floor; wall = clay; frame = spruce_post; ceiling = oak_floor;
         interior {
-          dna { arch = rustic; mood = warm_hearth; }
-          architecture { floor_pattern = plank; baseboard = trim; ceiling = beamed; }
+          dna { arch = rustic; }
+          architecture { baseboard = trim; }
           alcove west_niche { kind = display; wall = west; width = 1; height = 2; }
           alcove east_niche { kind = display; wall = east; width = 1; height = 2; }
-          corner row_bed_corner {
-            on = ne;
-            bed row_bed { size = (1, 2); }
-          }
-          wall_line {
-            on = south;
-            cabinet { size = (1, 1); }
-          }
-          corner {
-            on = sw;
-            washstand slate_wash { size = (1, 1); }
-          }
-          pendant row_light { on = center; drop = 0.5; }
+          place row_bed { asset = single_bed; }
+          place storage { asset = cabinet; }
+          place slate_wash { asset = washstand; }
+          place row_light { asset = pendant; }
           drapery curtains { on = windows; tieback = true; color = "#4a5d6e"; }
         }
       }
@@ -270,31 +253,26 @@ module village {
       on = chamber; style = gable; axis = x; overhang = 0b; pitch = steep; stair = slate_stair; trim = dark_stair; ridge = slate_ridge; gable = clay; under_eave = true;
       chimney { room = chamber; corner = ne; offset = (0b, 0b); width = 1b; rise = 2b; block = stone_brick; cap = true; }
     }
-    // Posts framing the tall clay gables above the party walls.
     box { from = (0b, 5b, 4b); to = (0b, 14b, 4b); block = spruce_post; }
     box { from = (5b, 5b, 4b); to = (5b, 14b, 4b); block = spruce_post; }
     anchor street_entry : std.entry { at = (4b, 1b, 9b); facing = south; pool = "ashfox:streets"; target = "road_join"; }
   }
 
-  // Shopfront with a striped awning and counter; the workshop family sleeps upstairs.
   export prefab ArtisanShop {
     floor ground {
       y = 0b; height = 4b;
       room shop {
         from = (0b, 1b); size = (8b, 8b); kind = shop; plinth = stone_brick; floor = oak_floor; wall = plaster; frame = dark_post; ceiling = oak_floor;
         interior {
-          dna { arch = rustic; mood = warm_hearth; }
-          architecture { floor_pattern = plank; baseboard = trim; ceiling = beamed; }
+          dna { arch = rustic; }
+          architecture { baseboard = trim; }
           alcove shop_hearth { kind = fireplace; wall = west; width = 1; height = 2; }
           alcove east_niche { kind = display; wall = east; width = 1; height = 2; }
-          wall_line {
-            on = east;
-            counter shop_counter { size = (2, 1); }
-            tool_rack shop_tools { size = (1, 1); }
-          }
-          spice_shelf shop_wares { on = north; size = (1, 1); }
-          study_nook shop_desk { on = nw; }
-          pendant shop_light { on = center; drop = 0.75; }
+          place shop_counter { asset = counter; }
+          place shop_tools { asset = tool_rack; }
+          place shop_wares { asset = spice_shelf; }
+          place shop_desk { asset = writing_desk; group = groups.StudyNook; facing = west; }
+          place shop_light { asset = pendant; }
           drapery banner { on = ceiling_span; color = "#8b2d2d"; }
           drapery curtains { on = windows; tieback = true; color = "#7c3a2d"; }
         }
@@ -313,16 +291,13 @@ module village {
       room chamber {
         from = (0b, 1b); size = (8b, 8b); kind = bedroom; floor = oak_floor; wall = daub; frame = dark_post; ceiling = oak_floor;
         interior {
-          dna { arch = rustic; mood = warm_hearth; }
-          architecture { floor_pattern = plank; baseboard = trim; ceiling = beamed; }
+          dna { arch = rustic; }
+          architecture { baseboard = trim; }
           alcove west_niche { kind = display; wall = west; width = 1; height = 2; }
           alcove east_niche { kind = display; wall = east; width = 1; height = 2; }
-          bedroom_suite shop_bed { on = nw; }
-          corner {
-            on = se;
-            washstand shop_wash { size = (1, 1); }
-          }
-          pendant shop_lamp { on = center; drop = 0.5; }
+          place shop_bed { asset = single_bed; group = groups.BedroomSuite; }
+          place shop_wash { asset = washstand; }
+          place shop_lamp { asset = pendant; }
           drapery curtains { on = windows; tieback = true; color = "#7c3a2d"; }
         }
       }
@@ -345,24 +320,20 @@ module village {
     anchor street_entry : std.entry { at = (1b, 1b, 9b); facing = south; pool = "ashfox:streets"; target = "road_join"; }
   }
 
-  // Low farm cottage with a woodshed leaning on its east wall.
   export prefab Homestead {
     floor ground {
       y = 0b; height = 4b;
       room hearth {
         from = (1b, 1b); size = (6b, 7b); kind = living; plinth = stone_brick; floor = oak_floor; wall = cobble; frame = oak_post; ceiling = oak_floor;
         interior {
-          dna { arch = rustic; mood = warm_hearth; }
-          architecture { floor_pattern = plank; baseboard = trim; ceiling = beamed; }
+          dna { arch = rustic; }
+          architecture { baseboard = trim; }
           alcove supply_niche { kind = display; wall = east; at = 0; width = 1; height = 2; }
           alcove east_niche { kind = display; wall = east; width = 1; height = 2; }
-          hearth_lounge farm_hearth { on = nw; }
-          corner {
-            on = se;
-            grain_sacks farm_sacks { size = (1, 1); }
-          }
-          spice_shelf farm_spices { on = east; size = (1, 1); }
-          pendant farm_light { on = center; drop = 0.75; }
+          place farm_hearth { asset = fireplace; group = groups.HearthLounge; facing = west; }
+          place farm_sacks { asset = linen_grain_sacks; }
+          place farm_spices { asset = spice_shelf; }
+          place farm_light { asset = pendant; }
           drapery curtains { on = windows; tieback = true; color = "#8b5a2b"; }
         }
       }

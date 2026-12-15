@@ -1,3 +1,4 @@
+import { frozenGeometry } from '../support/interior';
 import { literal } from '../support/blocks';
 import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
@@ -306,7 +307,7 @@ for (const [kind, projectedDigest, carvedDigest] of [
   ] as const) {
     const { boxes, carveSpecs } = emitAllWalls(kind, 7.25, carved);
     const carves = carveSpecs.map((spec) => spec.pos);
-    const bytes = JSON.stringify({ boxes, carves, carveSpecs });
+    const bytes = JSON.stringify({ boxes, carves, carveSpecs }, frozenGeometry);
     assert.equal(
       createHash('sha256').update(bytes).digest('hex'),
       digest,

@@ -116,7 +116,7 @@ export const worldFields = {
   encounter: blockSchema('encounter', [], ['cooldown', 'max_active']),
   entry: blockSchema('entry', [], ['weight', 'count', 'time', 'crowd']),
   streetwall: blockSchema('streetwall', [], ['podiums', 'variants', 'crown', 'floors', 'gap']),
-  building: blockSchema('building', [], placement),
+  building: blockSchema('building', [], [...placement, 'query', 'alternatives']),
   tower: blockSchema('tower', [], [...towerModules, 'floors', ...placement]),
   water: blockSchema(
     'water',
@@ -138,3 +138,17 @@ export const worldFields = {
     ],
   ),
 };
+
+const district = <T extends string>(name: T) => ({ name, role: name }) as const;
+
+export const WORLD_DISTRICTS = [
+  district('citadel_acropolis'),
+  district('civic_plaza'),
+  district('market_ward'),
+  district('artisan_residential'),
+  { name: 'harbor_quay', role: 'shoreline' },
+  district('rural_homestead'),
+  district('outskirts_farmland'),
+] as const;
+
+export const YARD_KITS = ['cottage', 'shopfront', 'forge', 'inn', 'farm', 'civic', 'none'] as const;

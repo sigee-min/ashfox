@@ -1,21 +1,12 @@
-import { testStructureCatalog } from './look';
+import { compileFurnishedRoom } from './camera';
 import assert from 'node:assert/strict';
-import {
-  compileStructureUnits,
-  exportStructureGltfResolved,
-  parseStructureSource,
-  type StructureSourceUnit,
-} from '../../src/index';
+import { parseStructureSource, exportStructureGltfResolved } from '../../src/index';
 import { testStructureSource } from './structuresource';
 
 const validator = require('gltf-validator');
 
-const relPosix = (_owner: string, spec: string): string => spec;
-
-export const compileOne = (src: string, file = 'test.ashfox') => {
-  const units = new Map<string, StructureSourceUnit>([[file, parseStructureSource(src, file)]]);
-  return compileStructureUnits(testStructureCatalog, file, units, {}, relPosix);
-};
+export const compileOne = (src: string, file = 'test.ashfox') =>
+  compileFurnishedRoom(parseStructureSource(src, file).id, src);
 
 export const makeBuildingSource = (
   id: string,
@@ -25,7 +16,7 @@ export const makeBuildingSource = (
   trimBlock: string,
   blockedDoor = false,
 ): string => `ashfox 1
-structure ${id} {
+structure ${id} { import "std/asset/furniture/pendant" as hanging;
   density = 2;
   seed = 42;
   size = (15b, 14b, 15b);
@@ -43,7 +34,7 @@ structure ${id} {
     room hall {
       from = (2b, 2b); size = (11b, 9b); kind = living;
       plinth = frame; floor = floor; wall = wall; frame = frame; ceiling = frame;
-      interior { dna { arch = ${arch}; } pendant room_lamp { on = center; drop = 0.75; } }
+      interior { dna { arch = ${arch}; } place room_lamp { asset = hanging; } }
     }
     facade hall.south { door { at = center; width = 1b; height = 2b; block = door; } }
     facade hall.east { window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; } }

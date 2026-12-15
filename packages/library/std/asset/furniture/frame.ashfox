@@ -1,0 +1,68 @@
+ashfox 1
+module frame {
+  import "std/core/material/stone" { basalt_stone };
+  import "std/core/material/metal" { worn_steel };
+  import "std/core/material/wood" as wood;
+  import "std/core/material/fabric" as cloth;
+
+  export schema Examine : anchor { field action : string; }
+  export rig contract FurnitureRig {
+    handedness = right;
+    joint root { parent = none; role = root; channels = rotation; }
+  }
+  export style oak {
+    fill = (wood.WoodParams.oak_shadow, wood.WoodParams.oak_base, wood.WoodParams.oak_light);
+    grain = wood; roughness = wood.WoodParams.roughness;
+    pattern gradient { to = fill.light; axis = y; space = model; soft = 0.5; }
+    pattern border { paint = fill.shadow; width = 1px; edges = bottom; }
+    pattern edge { mode = both; strength = 0.65; }
+  }
+  export style spruce {
+    fill = (wood.WoodParams.spruce_shadow, wood.WoodParams.spruce_base, wood.WoodParams.spruce_light);
+    grain = wood; roughness = wood.WoodParams.roughness;
+    pattern gradient { to = fill.light; axis = y; space = model; soft = 0.5; }
+    pattern border { paint = fill.shadow; width = 1px; edges = bottom; }
+    pattern edge { mode = both; strength = 0.65; }
+  }
+  export style birch {
+    fill = (wood.WoodParams.birch_shadow, wood.WoodParams.birch_base, wood.WoodParams.birch_light);
+    grain = wood; roughness = wood.WoodParams.roughness;
+    pattern gradient { to = fill.light; axis = y; space = model; soft = 0.5; }
+    pattern border { paint = fill.shadow; width = 1px; edges = bottom; }
+    pattern edge { mode = both; strength = 0.65; }
+  }
+  export style crimson {
+    fill = (cloth.FabricParams.wool_crimson_shadow, cloth.FabricParams.wool_crimson_base, cloth.FabricParams.wool_crimson_light);
+    grain = cloth; roughness = cloth.FabricParams.roughness;
+    pattern gradient { to = fill.light; axis = y; space = model; soft = 0.5; }
+    pattern border { paint = fill.shadow; width = 1px; edges = bottom; }
+    pattern edge { mode = both; strength = 0.65; }
+  }
+  export style hide {
+    fill = (cloth.FabricParams.leather_shadow, cloth.FabricParams.leather_base, cloth.FabricParams.leather_light);
+    grain = cloth; roughness = cloth.FabricParams.roughness;
+    pattern gradient { to = fill.light; axis = y; space = model; soft = 0.5; }
+    pattern border { paint = fill.shadow; width = 1px; edges = bottom; }
+    pattern edge { mode = both; strength = 0.65; }
+  }
+  export style basalt : basalt_stone {
+    pattern gradient { to = fill.light; axis = y; space = model; soft = 0.5; }
+    pattern border { paint = fill.shadow; edges = bottom; width = 1px; }
+  }
+  export style glaze : worn_steel {
+    metallic = 0.12; roughness = 0.18;
+    pattern border { paint = fill.light; edges = top; width = 1px; }
+  }
+  export surface Lamplight {
+    material = opaque;
+    texture lantern {
+      render_mode = emissive;
+      density = 2; background = warm; background_alpha = 255;
+      palette { warm = (wood.WoodParams.oak_light, wood.WoodParams.birch_light, cloth.FabricParams.linen_light); }
+      chart core box {
+        fill = warm;
+        pattern gradient { to = fill.light; axis = y; space = model; soft = 0.5; }
+      }
+    }
+  }
+}

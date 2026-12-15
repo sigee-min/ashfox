@@ -3,7 +3,7 @@ import type { StructureRoomMeta } from '../contract';
 import type { GridOccupancyQuery } from '../meta/blockPhysics';
 import { classifyFootprintCell } from '../ops/octagon';
 import { packCellKey } from '../tiles/voxelKey';
-import { bindPropBodySpans, type BodySpan } from './propBody';
+import { propSpanY, type CellSpan as BodySpan } from './zoneRect';
 import {
   type InteriorPropSpec,
   SUBVOXEL_UNITS_PER_BLOCK,
@@ -11,6 +11,7 @@ import {
   type InteriorStairSpan,
   type PartitionVolumeSpec,
   type SubVoxelBoxIR,
+  type ClearanceBox,
 } from './contract';
 import {
   addOccupied,
@@ -77,13 +78,13 @@ export interface StructuralOccupancy {
 /** Boxes whose top is at most this far above their base can be stepped over. */
 export const MAX_STEP_OVER_16 = 3.5;
 
-const NON_WALK_OBSTACLE_PREFIXES =
-  'drapery:,clutter:,floor_,baseboard_,wainscot_,molding_,corner_post,wall_frame,wall_sconce,wall_shelf,rug,volume_platform,volume_step,volume_sunken,volume_mezzanine,window_pane_,partition_door,railing_,alcove_display,alcove_shrine,alcove_altar,alcove_tokonoma'.split(
-    ',',
-  );
+export const isClearanceObstacle = ({ collides, fixture }: ClearanceBox): boolean =>
+  fixture === 'overhead' ||
+  fixture === 'story' ||
+  (collides && fixture !== 'platform' && fixture !== 'edge' && fixture !== 'rail');
 
-export const isNonWalkObstacle = (tag: string): boolean =>
-  NON_WALK_OBSTACLE_PREFIXES.some((p) => tag.startsWith(p));
+export const isRaisedFloor = ({ fixture }: ClearanceBox): boolean =>
+  fixture === 'deck' || fixture === 'platform';
 
 const resolveInteriorBounds = (
   room: InteriorRoomInput,
@@ -198,10 +199,9 @@ const addPartitionCells = (
 
 const addSolidBoxes = (boxes: readonly SubVoxelBoxIR[], solids: OccupiedMap): void => {
   for (const box of boxes) {
-    const tag = box.semantic_tag ?? '';
     // A mezzanine deck never blocks walking below it, but furniture may not pass through it.
     const thin = box.to_16[1] - box.from_16[1] <= MAX_STEP_OVER_16;
-    if (tag !== 'volume_mezzanine' && (isNonWalkObstacle(tag) || thin)) continue;
+    if (box.fixture !== 'deck' && (!isClearanceObstacle(box) || thin)) continue;
     const [bx0, bz0, bx1, bz1] = boxCellRange16(box);
     const y0 = box.from_16[1] / SUBVOXEL_UNITS_PER_BLOCK;
     const y1 = box.to_16[1] / SUBVOXEL_UNITS_PER_BLOCK;
@@ -274,12 +274,7 @@ const collectGridOccupancy = (
 const collectFloorSurfaces = (boxes: readonly SubVoxelBoxIR[]): OccupiedMap => {
   const surfaces: OccupiedMap = new Map();
   for (const box of boxes) {
-    if (
-      !['volume_platform', 'volume_sunken', 'volume_mezzanine', 'floor_grate'].includes(
-        box.semantic_tag ?? '',
-      )
-    )
-      continue;
+    if (!isRaisedFloor(box) && box.fixture !== 'grate') continue;
     const [x0, z0, x1, z1] = boxCellRange16(box);
     const top = box.to_16[1] / SUBVOXEL_UNITS_PER_BLOCK;
     for (let z = z0; z <= z1; z += 1) {
@@ -298,7 +293,7 @@ const collectCeilingSupports = (
   const ceiling16 = bounds.ceilY * SUBVOXEL_UNITS_PER_BLOCK;
   for (const box of volumeBoxes) {
     if (
-      !box.semantic_tag?.startsWith('truss_') ||
+      box.fixture !== 'truss' ||
       box.from_16[1] > ceiling16 ||
       box.to_16[1] < ceiling16 - SUBVOXEL_UNITS_PER_BLOCK / 4
     )
@@ -348,7 +343,7 @@ export const resolveStructuralOccupancy = (
     unsupportedFloor,
     ceilingSupports: collectCeilingSupports(bounds, volumeBoxes),
     floorSupports,
-    propBodySpan: bindPropBodySpans(room),
+    propBodySpan: propSpanY,
     doorClear,
     windowClear: collectWindowZones(room.openings),
     stairClear: collectStairClearZones(room, bounds, stairs.stepCells),

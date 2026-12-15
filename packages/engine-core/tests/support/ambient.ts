@@ -1,5 +1,6 @@
+import { testStructureCatalog } from '../support/look';
 import { cell } from './blocks';
-import type { WorldCompiledPlacement } from '../../src/compiler/world/contract';
+
 import type { StructureGrid } from '../../src/compiler/structure/contract';
 import type { LitBuilding } from '../../src/compiler/world/village/ambient';
 import { publishReadonly } from '../../src/readonlyBuffer';
@@ -7,7 +8,7 @@ import { publishReadonly } from '../../src/readonlyBuffer';
 export const smokeBuilding = (
   alias: string,
   x: number,
-  role: WorldCompiledPlacement['role'],
+  role: string | undefined,
   width: number,
 ): LitBuilding => {
   const voxels = new Int32Array(5 ** 3);
@@ -17,6 +18,7 @@ export const smokeBuilding = (
       for (let x = 2 - span; x <= 2 + span; x++) voxels[(3 * 5 + z) * 5 + x] = 1;
   const grid: StructureGrid = {
     id: alias,
+    trim: testStructureCatalog.trim,
     dataVersion: 1,
     density: 1,
     seed: 1,
@@ -48,7 +50,7 @@ export const smokeBuilding = (
       settlement: 'fixtures',
       alias,
       structure: alias,
-      role,
+      building: { tags: role ? [role] : [] },
       position: [x, 10, x],
       facingDeg: 0,
       padElevation: 10,

@@ -1,0 +1,28 @@
+ashfox 1
+model desk_lamp {
+  import "std/asset/furniture/frame" as frame;
+  import "std/asset/furniture/work_finishes" as finishes;
+
+  traits { tags = [desk_lamp, lamp, table_lamp, light]; access = [north]; activities = [illuminate]; contact = metal; mount = surface; }
+  anchor glow : std.toggle_light { at = (0u, 10u, 0u); default_on = true; }
+  export skeleton DeskLampFrame implements frame.FurnitureRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+  }
+  component DeskLamp {
+    requires rig rigging : frame.FurnitureRig;
+    requires surface skin : finishes.FloorLampFinish;
+    requires surface glow : frame.Lamplight;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube base { origin = (-4u, 0u, -4u); size = (8u, 2u, 8u); surface = skin.basalt1; }
+        cube stem { origin = (-1u, 2u, -1u); size = (2u, 6u, 2u); surface = skin.brass1; }
+        cube shade { origin = (-4u, 8u, -4u); size = (8u, 5u, 8u); surface = glow.core; }
+        cube cap { origin = (-3u, 13u, -3u); size = (6u, 1u, 6u); surface = skin.spruce1; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = DeskLampFrame;
+  use DeskLamp as body { rigging = frame.FurnitureRig; skin = finishes.FloorLampFinish; glow = frame.Lamplight; }
+}

@@ -68,7 +68,7 @@ const testAmbienceModuleAndSounds = (): void => {
   }
   assert.ok(Object.keys(ambience.propRules).length >= 2, 'PropRules present');
   assert.ok(Object.keys(ambience.structureSpaceRules).length === 3, 'StructureRules spaces');
-  assert.ok(Object.keys(ambience.structureRoleRules).length >= 3, 'StructureRules roles');
+  assert.ok(ambience.layout.buildings.length >= 3, 'StructureRules roles');
   assert.ok(Object.keys(ambience.biomeRules).length >= 8, 'AreaRules biomes');
   assert.deepEqual(
     ambience.biomeRules.tropical_rainforest?.map(({ preset }) => preset),

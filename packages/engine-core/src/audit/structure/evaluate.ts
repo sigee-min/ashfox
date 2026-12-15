@@ -49,7 +49,8 @@ const countInteriorFurniture = (grid: StructureGrid, furnitureTypes: Set<string>
   for (const interior of grid.interiors ?? []) {
     for (const p of interior.input.props ?? []) {
       props += 1;
-      furnitureTypes.add(p.kind);
+      const type = p.profile?.id;
+      if (type) furnitureTypes.add(type);
     }
   }
   return props;
@@ -401,7 +402,7 @@ const buildAuditReport = (
 };
 
 /**
- * Evaluates 6 hard gates and 4 architectural quality pillars (100 pts total); `role = tree`
+ * Evaluates 6 hard gates and 4 architectural quality pillars (100 pts total); tree-tagged
  * grids dispatch to the tree profile, which skips every building-only check.
  */
 export const evaluateStructureQuality: StructureAuditEvaluator = (

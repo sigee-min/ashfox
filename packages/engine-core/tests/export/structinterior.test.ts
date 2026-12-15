@@ -238,7 +238,7 @@ const INTERIOR_STRUCTURES = showcaseEntryNames('structures');
 const testInfillCatalogKeyAndBasements = (): void => {
   const ref: WorldStructureRef = {
     id: 'thatch_cottage',
-    role: 'dwelling',
+    building: testStructureCatalog.building(['dwelling']),
     size: [6, 6, 6],
     subterraneanVolumes: [{ id: 'cellar_0', min: [-2, -4, -2], max: [2, 0, 2] }],
     subterraneanSockets: [{ id: 'cellar_door', position: [0, -3, 2], normal: [0, 0, 1] }],

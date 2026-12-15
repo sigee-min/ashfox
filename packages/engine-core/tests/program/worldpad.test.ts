@@ -179,7 +179,7 @@ world facade {
     testStructureCatalog,
     { ...unit, entryImports: unit.entryImports.filter((i) => i.alias === 'store') },
     file,
-    () => storefront,
+    storefront,
   );
   return compileWithStdLook(unit, {
     file,

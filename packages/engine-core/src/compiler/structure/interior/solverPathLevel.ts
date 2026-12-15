@@ -4,12 +4,13 @@ import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorOpeningSpan,
   type InteriorRoomInput,
-  type SubVoxelBoxIR,
+  type ClearanceBox,
 } from './contract';
 import {
   MAX_STEP_OVER_16,
   isInsideBounds,
-  isNonWalkObstacle,
+  isClearanceObstacle,
+  isRaisedFloor,
   type InteriorBounds,
   type StructuralOccupancy,
 } from './occupancy';
@@ -40,32 +41,21 @@ export const cellIndex = (b: InteriorBounds, x: number, z: number): number =>
   (z - b.z0) * boundsWidth(b) + (x - b.x0);
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;
-const FLOOR_SURFACE_TAGS: ReadonlySet<string> = new Set([
-  'volume_platform',
-  'volume_sunken',
-  'volume_mezzanine',
-]);
 const STEP_TOLERANCE_B = MAX_STEP_HEIGHT + 1 / U;
 
 const isWindow = (op: InteriorOpeningSpan): boolean =>
   op.kind === 'window' || op.kind === 'bay_window';
 
-/** Decorative trim is not a clearance obstacle; a raised deck's actual soffit is. */
-const isClearanceObstacle = (box: SubVoxelBoxIR): boolean => {
-  const tag = box.semantic_tag ?? '';
-  return tag === 'volume_mezzanine' || !isNonWalkObstacle(tag);
-};
-
 const hasSpanSupport = (s: ReadonlyOccupiedMap, key: number, y: number): boolean =>
   s.get(key)?.some(({ y0, y1 }) => y >= y0 && y <= y1) ?? false;
 
 export const collectBoxFloorSupports = (
-  boxes: readonly SubVoxelBoxIR[],
+  boxes: readonly ClearanceBox[],
   b: InteriorBounds,
 ): OccupiedMap => {
   const out: OccupiedMap = new Map();
   for (const box of boxes) {
-    if (!FLOOR_SURFACE_TAGS.has(box.semantic_tag ?? '')) continue;
+    if (!isRaisedFloor(box)) continue;
     const [bx0, bz0, bx1, bz1] = boxCellRange16(box);
     const top = box.to_16[1] / U;
     for (let z = Math.max(b.z0, bz0); z <= Math.min(b.z1, bz1); z += 1)
@@ -108,7 +98,7 @@ export const resolveGroundSurfaces = (
 
 /** Retains actual free height, including sub-threshold clearance of impassable cells. */
 const rasterizeBox = (
-  box: SubVoxelBoxIR,
+  box: ClearanceBox,
   b: InteriorBounds,
   headroom: Float64Array,
   surfaceAt: (idx: number) => number,
@@ -140,7 +130,7 @@ const rasterizeCellSolids = (
 export const rasterizeHeadroom = (
   s: StructuralOccupancy,
   extra: ReadonlyOccupiedMap,
-  boxes: readonly SubVoxelBoxIR[],
+  boxes: readonly ClearanceBox[],
   surfaces: Float64Array,
 ): Float64Array => {
   const b = s.bounds;
@@ -210,7 +200,7 @@ const inZoneRect = (zr: ZoneFootprint, x: number, z: number): boolean =>
 const rasterizeElevatedHeadroom = (
   s: StructuralOccupancy,
   extra: ReadonlyOccupiedMap,
-  boxes: readonly SubVoxelBoxIR[],
+  boxes: readonly ClearanceBox[],
   y: number,
   zr: ZoneFootprint,
 ): Float64Array => {
@@ -335,7 +325,7 @@ export const buildElevatedReachable = (
   room: InteriorRoomInput,
   s: StructuralOccupancy,
   extra: ReadonlyOccupiedMap,
-  boxes: readonly SubVoxelBoxIR[],
+  boxes: readonly ClearanceBox[],
 ): ReadonlyMap<string, ReadonlySet<number>> => {
   const b = s.bounds;
   const out = new Map<string, ReadonlySet<number>>();

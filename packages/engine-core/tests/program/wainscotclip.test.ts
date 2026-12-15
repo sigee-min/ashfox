@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import {
   SUBVOXEL_UNITS_PER_BLOCK as U,
@@ -6,7 +7,7 @@ import {
   type SubVoxelBoxIR,
   type WainscotStyle,
 } from '../../src/compiler/structure/interior/contract';
-import { parseClosedStyleDna } from '../../src/compiler/structure/interior/styleDna';
+import { resolveStyleDna } from '../../src/compiler/structure/interior/styleDna';
 import {
   openingVerticalSpan,
   openingWallCellSpan,
@@ -21,7 +22,11 @@ const makeTallRoom = (
 ): InteriorRoomInput => ({
   room_id: `clip_${wainscot}`,
   kind: 'hall',
-  style_dna: parseClosedStyleDna({ arch: 'japanese', furn: 'japanese', mood: 'warm_hearth' }),
+  style_dna: resolveStyleDna(testStructureCatalog, {
+    arch: 'japanese',
+    furn: 'japanese',
+    mood: 'warm_hearth',
+  }),
   architecture: {
     floor_pattern: 'plank',
     baseboard: 'trim',

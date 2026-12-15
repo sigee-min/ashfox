@@ -4,13 +4,12 @@ import {
   type IntVec2,
   type IntVec3,
 } from '../../../project/structure/contract';
-import { DEFAULT_DINING_SET_SIZE } from '../../../project/structure/interiorProps';
+
 import type { InteriorVolumeAst } from '../../../project/structure/interiorDef';
 import { packCellKey } from '../tiles/voxelKey';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorOpeningSpan,
-  type InteriorPropKind,
   type InteriorPropSpec,
   type InteriorRoomInput,
   type InteriorVolumeSpec,
@@ -309,42 +308,6 @@ export const DIRS_4: readonly (readonly [number, number])[] = [
   [0, -1],
 ];
 
-export const TALL_WALL_PROPS = new Set<InteriorPropKind>(
-  'shelving,cabinet,wardrobe,fireplace,cooking_stove,barrel_rack,display_case,loom'.split(
-    ',',
-  ) as InteriorPropKind[],
-);
-
-export const DEFAULT_PROP_SIZE: Readonly<Record<string, IntVec2>> = {
-  dining_set: DEFAULT_DINING_SET_SIZE,
-  hearth_lounge: [4, 4],
-  study_nook: [2, 2],
-  tavern_bar: [3, 4],
-  bedroom_suite: [3, 2],
-  bed: [1, 2],
-  rug: [2, 2],
-  low_table: [2, 1],
-  sofa: [2, 1],
-  counter: [3, 1],
-  l_counter: [3, 1],
-  console_terminal: [3, 1],
-  fireplace: [2, 1],
-  cooking_stove: [2, 1],
-  pot_rack: [2, 1],
-  washstand: [1, 1],
-  loom: [2, 1],
-  woodpile: [1, 1],
-  grain_sacks: [1, 1],
-  linen_basket: [1, 1],
-  spice_shelf: [1, 1],
-  tool_rack: [1, 1],
-  quench_trough: [2, 1],
-  anvil: [1, 1],
-  bench: [2, 1],
-  shelving: [2, 1],
-  barrel_rack: [2, 1],
-};
-
 export const openingInwardCell = (op: InteriorOpeningSpan): IntVec3 => {
   const cx = Math.floor((op.from[0] + op.to[0]) / 2);
   const cz = Math.floor((op.from[2] + op.to[2]) / 2);
@@ -354,7 +317,7 @@ export const openingInwardCell = (op: InteriorOpeningSpan): IntVec3 => {
   return [cx - 1, op.from[1], cz];
 };
 
-interface CellSpan {
+export interface CellSpan {
   readonly y0: number;
   readonly y1: number;
 }
@@ -370,9 +333,11 @@ export const addOccupied = (map: OccupiedMap, k: number, y0: number, y1: number)
 export const isCellBlockedAt = (map: ReadonlyOccupiedMap, k: number, span: CellSpan): boolean =>
   map.get(k)?.some((s) => s.y0 < span.y1 - 1e-3 && span.y0 < s.y1 - 1e-3) ?? false;
 
+export const propHeight = (profile: InteriorPropSpec['profile']) =>
+  profile ? profile.bounds.max[1] - profile.bounds.min[1] : 1.5;
 export const propSpanY = (spec: InteriorPropSpec): CellSpan => ({
   y0: spec.at[1],
-  y1: spec.at[1] + (TALL_WALL_PROPS.has(spec.kind) ? 1.95 : 1.5),
+  y1: spec.at[1] + propHeight(spec.profile),
 });
 
 /** XZ step from a wall toward the room interior. */

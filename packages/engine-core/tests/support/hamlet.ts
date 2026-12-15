@@ -35,7 +35,7 @@ ${modelImport}
 const COTTAGE = `ashfox 1
 structure cottage {
   size = (7b, 5b, 7b);
-  role = dwelling;
+  traits { tags = [dwelling]; }
   data_version = 3955;
   palette { plank = "minecraft:oak_planks"; }
   box { from = (0b, 0b, 0b); to = (6b, 0b, 6b); block = plank; }

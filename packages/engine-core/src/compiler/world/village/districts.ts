@@ -1,6 +1,6 @@
 import { hasSeaShore } from './streetContext';
 import { villageProfile, urbanRadius, isExpandedVillage } from './profiles';
-import { WORLD_DISTRICTS } from '../../../project/world/contract';
+import { WORLD_DISTRICTS } from '../../../../../library/sdk/language/world';
 import type {
   WorldDistrictRole,
   WorldDistrictNames,

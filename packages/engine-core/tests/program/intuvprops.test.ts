@@ -1,5 +1,10 @@
-import { cell } from '../support/blocks';
 import { testStructureCatalog } from '../support/look';
+import { compileFurnishedRoom } from '../support/camera';
+import { furnitureFixture } from '../support/camera';
+
+import { solidBoxFlags } from '../support/interior';
+import { cell } from '../support/blocks';
+
 import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
 import { BatchStore } from '../../src/compiler/structure/mesh/batch';
@@ -13,14 +18,14 @@ import {
   type SubVoxelBoxIR,
 } from '../../src/compiler/structure/interior/contract';
 import { emitInteriorBakedMeshes } from '../../src/compiler/structure/interior/mesh';
-import { compileInteriorProp } from '../../src/compiler/structure/interior/props';
-import { compileStoryVignette } from '../../src/compiler/structure/interior/vignettes';
-import { compileStructureUnits, parseStructureSource } from '../../src/index';
+
+import { compileStoryVignette } from '../../src/compiler/structure/interior/arrange/story';
 
 const makeMinimalGrid = (room: InteriorRoomInput, ir: InteriorSubVoxelIR): StructureGrid => {
   const [w, h, d] = [10, 6, 10];
   return {
     id: 'uv_test',
+    trim: testStructureCatalog.trim,
     dataVersion: 3955,
     size: [w, h, d],
     density: 1,
@@ -170,6 +175,7 @@ const testProportionalWorldSpaceBoxProjectedUvs = (): void => {
     id: 'tabletop',
     from_16: [16, 29.5, 16],
     to_16: [64, 32, 32],
+    ...solidBoxFlags,
     tile_id: 'oak_planks',
     layer: 'opaque',
   };
@@ -177,6 +183,7 @@ const testProportionalWorldSpaceBoxProjectedUvs = (): void => {
     id: 'leg',
     from_16: [3, 0, 3],
     to_16: [4.5, 7, 4.5],
+    ...solidBoxFlags,
     tile_id: 'timber_trim',
     layer: 'opaque',
   };
@@ -184,6 +191,7 @@ const testProportionalWorldSpaceBoxProjectedUvs = (): void => {
     id: 'mullion',
     from_16: [21, 10, 21],
     to_16: [22.2, 24, 22.2],
+    ...solidBoxFlags,
     tile_id: 'iron_flue',
     layer: 'opaque',
   };
@@ -213,14 +221,8 @@ const testProportionalWorldSpaceBoxProjectedUvs = (): void => {
   assert.ok(ironBatch.positions.toArray().length / 12 > 6, 'Boundary-crossing mullion must tile');
 
   // Verify full structure compile keeps all atlas UVs strictly inside [0, 1].
-  const src = `ashfox 1 structure uv_struct { size = (11b, 7b, 11b); palette { oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; } floor f { y = 0b; height = 5b; room r { from = (1b, 1b); size = (9b, 9b); kind = tavern; floor = oak; wall = oak; ceiling = oak; interior { dna { arch = rustic; } dining_set d { at = (4, 1, 4); size = (3, 1); facing = north; } counter bar { at = (2, 1, 2); size = (3, 1); facing = south; } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
-  const product = compileStructureUnits(
-    testStructureCatalog,
-    'uv.ashfox',
-    new Map([['uv.ashfox', parseStructureSource(src, 'uv.ashfox')]]),
-    {},
-    (_o, p) => p,
-  );
+  const src = `ashfox 1 structure uv_struct { import "std/asset/furniture/tables" as tables; size = (11b, 7b, 11b); palette { oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; } floor f { y = 0b; height = 5b; room r { from = (1b, 1b); size = (9b, 9b); kind = tavern; floor = oak; wall = oak; ceiling = oak; interior { dna { arch = rustic; } place d { asset=tables.SpruceDiningTable; at = (4, 1, 4); facing = north; } place bar {asset=tables.Counter; at = (2, 1, 2); facing = south; } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
+  const product = compileFurnishedRoom('uv_struct', src);
   const atlasBatches = product.bakedMesh.batches.filter((b) =>
     b.textureId.startsWith('struct_atlas_'),
   );
@@ -234,74 +236,40 @@ const testProportionalWorldSpaceBoxProjectedUvs = (): void => {
 
 const testFurnitureSilhouettesAndVignettes = (): void => {
   const rustic: StyleDna = { arch: 'rustic', furn: 'rustic', mood: 'warm_hearth', organic: 0 };
-  const scifi: StyleDna = { arch: 'scifi', furn: 'scifi', mood: 'cyber_neon', organic: 0 };
 
-  const tbl = compileInteriorProp(
-    { id: 't', kind: 'table', at: [2, 1, 2], size: [2, 1], facing: 'north' },
-    rustic,
-    1,
-  );
-  assert.ok(tbl.boxes.some((b) => b.id.includes(':sub_top:')));
-  assert.ok(tbl.boxes.some((b) => b.id.includes(':foot:')));
-  assert.ok(tbl.boxes.some((b) => b.id.includes(':stretcher_mid:')));
-
-  const counter = compileInteriorProp(
-    { id: 'c', kind: 'counter', at: [2, 1, 2], size: [3, 1], facing: 'north' },
-    rustic,
-    1,
-  );
-  assert.ok(counter.boxes.some((b) => b.id.includes(':handle_l:')));
-  assert.ok(counter.boxes.some((b) => b.id.includes(':footrail:')));
-
-  const sofa = compileInteriorProp(
-    { id: 'sf', kind: 'sofa', at: [2, 1, 2], size: [2, 1], facing: 'north' },
-    rustic,
-    1,
-  );
-  assert.ok(sofa.boxes.some((b) => b.id.includes(':back_pad:')));
-  assert.ok(sofa.boxes.some((b) => b.id.includes(':arm_cap_l:')));
-
-  const chair = compileInteriorProp(
-    { id: 'ch', kind: 'chair', at: [2, 1, 2], facing: 'north' },
-    rustic,
-    1,
-  );
-  assert.ok(chair.boxes.some((b) => b.id.includes(':crest:')));
-  assert.ok(chair.boxes.some((b) => b.id.includes(':stretcher_f:')));
-
-  const swivel = compileInteriorProp(
-    { id: 'sw', kind: 'swivel_chair', at: [2, 1, 2], facing: 'north' },
-    scifi,
-    1,
-  );
-  assert.ok(swivel.boxes.some((b) => b.id.includes(':caster_w:')));
-  assert.ok(swivel.boxes.some((b) => b.id.includes(':spine:')));
-
-  const term = compileInteriorProp(
-    { id: 'tm', kind: 'terminal', at: [2, 1, 2], size: [2, 1], facing: 'north' },
-    scifi,
-    1,
-  );
-  assert.ok(term.boxes.some((b) => b.id.includes(':key_glow:') && b.layer === 'emissive'));
-  assert.ok(term.boxes.some((b) => b.id.includes(':screen:') && b.layer === 'emissive'));
-
-  const dcase = compileInteriorProp(
-    { id: 'dc', kind: 'display_case', at: [2, 1, 2], facing: 'north' },
-    scifi,
-    1,
-  );
-  assert.ok(dcase.boxes.some((b) => b.id.includes(':mullion_fl:')));
-
-  const cab = compileInteriorProp(
-    { id: 'cb', kind: 'cabinet', at: [2, 1, 2], facing: 'north' },
-    rustic,
-    1,
-  );
-  assert.ok(cab.boxes.some((b) => b.id.includes(':handle_l:')));
-
+  for (const [asset, parts] of [
+    ['spruce_dining_table', ['leftFront', 'rightFront', 'leftRear', 'rightRear', 'top', 'apron']],
+    ['counter', ['top', 'panel', 'sill', 'left', 'right']],
+    [
+      'oak_chair',
+      ['leftFront', 'rightFront', 'leftRear', 'rightRear', 'seat', 'leftPost', 'rightPost', 'rail'],
+    ],
+    [
+      'parlor_sofa',
+      [
+        'leftFront',
+        'rightFront',
+        'leftRear',
+        'rightRear',
+        'base',
+        'back',
+        'left',
+        'right',
+        'west',
+        'east',
+      ],
+    ],
+  ] as const) {
+    const { cubes } = furnitureFixture(asset);
+    assert.equal(cubes.length, parts.length);
+    for (const part of parts)
+      assert.ok(
+        cubes.some((c) => c.name.endsWith(part) && c.bounds),
+        asset + ' ' + part,
+      );
+  }
   const stories: readonly InteriorStoryKind[] = [
     'tavern_meal',
-    'tea_ceremony',
     'scholar_study',
     'modern_workspace',
     'scifi_diagnostics',
@@ -310,6 +278,7 @@ const testFurnitureSilhouettesAndVignettes = (): void => {
   ];
   for (const kind of stories) {
     const res = compileStoryVignette(
+      testStructureCatalog,
       {
         id: `v_${kind}`,
         kind,

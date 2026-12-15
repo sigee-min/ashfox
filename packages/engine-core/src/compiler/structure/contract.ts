@@ -1,3 +1,4 @@
+import type { RoomProgram } from '../../project/program/syntax/schemas';
 import type { AssetProfile } from '../assets/contract';
 import type { ReadonlyInt32Array } from '../../readonlyBuffer';
 import type { AuditQualityGrade, AuditSubmetricShape } from '@ashfox/internal-contracts';
@@ -15,7 +16,11 @@ import type {
   StructureDensity,
   StructureSourceUnit,
 } from '../../project/structure/contract';
-import type { InteriorAuditReport, PlayableInteriorMeta } from './interior/contract';
+import type {
+  InteriorAuditReport,
+  PlayableInteriorMeta,
+  PlayableCollider,
+} from './interior/contract';
 import type { CompiledInteriorRoom } from './interior/types';
 
 type StructureAuditPillarId = 'architecture' | 'facade' | 'interior' | 'craft';
@@ -71,6 +76,7 @@ export interface StructureFloorMeta {
 }
 
 export interface StructureRoomMeta {
+  readonly program?: RoomProgram;
   readonly name: string;
   readonly kind: string;
   readonly acousticSpace: AcousticSpace;
@@ -130,7 +136,15 @@ export interface StructureSemanticStats {
   readonly rawSetCount: number;
 }
 
+export interface NbtSuspension {
+  readonly light: number;
+  readonly ceiling: number;
+  readonly trussState?: number;
+}
+
 export interface StructureGrid {
+  readonly trim: import('./trim/trimProfile').TrimLibrary;
+  readonly nbtSuspensions?: readonly NbtSuspension[];
   readonly id: string;
   readonly dataVersion: number;
   readonly density: StructureDensity;
@@ -138,7 +152,7 @@ export interface StructureGrid {
   readonly size: IntVec3;
   /** Signed ground-relative Y origin (`< 0` when structure includes subterranean basement floors). */
   readonly originY?: number;
-  /** Audit profile selected by the structure role (`tree` skips building-only checks). */
+  /** Audit profile selected by the structure audit record (`tree` skips building-only checks). */
   readonly auditProfile?: StructureAuditProfile;
   /** Distinct canonical block states; index 0 is always air. */
   readonly states: readonly import('./tiles/blocks').GridState[];
@@ -229,11 +243,7 @@ export interface StructureLodLevels {
   readonly lod2: StructureBakedMesh;
 }
 
-export interface PlayableCollider {
-  readonly from: Vec3;
-  readonly to: Vec3;
-  readonly material: 'stone' | 'wood' | 'metal' | 'glass' | 'foliage';
-}
+export type { PlayableCollider } from './interior/contract';
 
 export interface PlayableZone {
   readonly id: string;
@@ -250,7 +260,7 @@ export interface PlayableLight {
   readonly color: string;
   readonly intensity: number;
   readonly radius: number;
-  readonly kind: 'lantern' | 'torch' | 'hearth' | 'soul_lantern' | 'emissive_prop';
+  readonly kind: import('../../../../library/sdk/language/interior').LightEmission;
 }
 
 export interface PlayableInteractable {

@@ -370,7 +370,7 @@ const createBeaconWorld = () => {
     path,
     source: `ashfox 1
 structure beacon {
-  role = prop;
+  traits { tags = [prop]; }
   size = (1b, 5b, 2b);
   data_version = 3955;
   palette { stone = "minecraft:stone_bricks"; }

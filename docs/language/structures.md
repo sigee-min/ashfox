@@ -9,10 +9,10 @@ and a `.structure.json` (`PlayableStructureMeta`) runtime manifest for game engi
 
 Use the shared `ashfox 1` header with an entry `structure` or a reusable `module`:
 
-| Unit                 | Role                                       | Allowed declarations                                                                                                                                                                                                                  |
-| -------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `structure id { … }` | Buildable building entry                   | `import`, `traits`, `density`, `seed`, `size`, `role`, `origin_y`, `data_version`, `params`, `outputs`, `preview`, `palette`, `prefab`, `floor`, `staircase`, `roof`, `weathering`, `anchor`, `volume`, `zone`, `mc_block`, voxel ops |
-| `module id { … }`    | Shared prefab, schema & furnishing library | `import`, `palette`, `export schema`, `export prefab`, `prefab`                                                                                                                                                                       |
+| Unit                 | Role                                       | Allowed declarations                                                                                                                                                                                                          |
+| -------------------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `structure id { … }` | Buildable building entry                   | `import`, `traits`, `density`, `seed`, `size`, `origin_y`, `data_version`, `params`, `outputs`, `preview`, `palette`, `prefab`, `floor`, `staircase`, `roof`, `weathering`, `anchor`, `volume`, `zone`, `mc_block`, voxel ops |
+| `module id { … }`    | Shared prefab, schema & furnishing library | `import`, `palette`, `export schema`, `export prefab`, `prefab`                                                                                                                                                               |
 
 - Declare [placement traits](model.md#placement-traits) once per structure when needed.
 - `density = 1 | 2;`: procedural multi-tile texture resolution (`16px` at `1`, `32px` at `2`, defaults to `2`).
@@ -23,13 +23,13 @@ Use the shared `ashfox 1` header with an entry `structure` or a reusable `module
 - `params { w = 13; half = floor(w / 2); }`: typed scalar parameters and math helpers (`floor`, `ceil`, `round`, `min`, `max`, `abs`, `clamp`) usable in expressions and `(x, z)` / `(x, y, z)` coordinates.
 - Coordinates `(x, y, z)` are `0`-indexed voxels where `+y` is up and `-z` is north (`forward = north`).
 
-### Structure role
+### Structure tags
 
-`role` tells worlds what a building is for. It is optional and takes one of `dwelling`, `row_house`, `farmhouse`, `shop`, `inn`, `chapel`, `hall`, `keep`, `forge`, `barn`, `mill`, `watchtower`, `gate`, `camp`, `tree` or `prop`. Settlements use it to choose the building's district, lot and yard, and to decide whether it may repeat as [infill](worlds.md#settlement-layout). A structure without a role is never repeated.
+Declare open tags and activities with `traits { tags = [workshop, forge]; activities = [smithing]; }`. A matching `structure_audit` record supplies the lot, yard and audit settings. Buildings without a matching rule appear only where requested.
 
 ### Tree structures
 
-`role = tree` marks a pure-voxel block-structure tree. Trees use the `tree` audit profile instead of the building profile: blank wall and gable, enclosure, interior, watertightness and facade checks never run. Its hard gates are `visible_geometry`, `tree_grounded` (bark at the authored ground plane `y = 0`, even when `origin_y` buries roots below it), `tree_trunk_mass`, `tree_canopy` (only an all-`deadwood_log` snag may be leafless), `tree_species_states` (only species bark logs, species leaves and `minecraft:vine`) and `tree_connected` (`>= 95%` of voxels connect to the bark touching authored `y = 0`). The `architecture` pillar scores tree anatomy (crown mass, root flare, stature) and `craft` scores canopy silhouette and species variety.
+`traits { tags = [tree]; }` marks a pure-voxel block-structure tree. Trees use the `tree` audit profile instead of the building profile: blank wall and gable, enclosure, interior, watertightness and facade checks never run. Its hard gates are `visible_geometry`, `tree_grounded` (bark at the authored ground plane `y = 0`, even when `origin_y` buries roots below it), `tree_trunk_mass`, `tree_canopy` (only an all-`deadwood_log` snag may be leafless), `tree_species_states` (only species bark logs, species leaves and `minecraft:vine`) and `tree_connected` (`>= 95%` of voxels connect to the bark touching authored `y = 0`). The `architecture` pillar scores tree anatomy (crown mass, root flare, stature) and `craft` scores canopy silhouette and species variety.
 
 Species bark logs are `minecraft:oak_log`, `spruce_log`, `dark_oak_log`, `birch_log`, `palm_log`, `pine_log`, `willow_log`, `cherry_log` and `deadwood_log`. Cutout leaves are `minecraft:<species>_leaves` for every leaf species (`oak`, `birch`, `conifer`, `palm`, `shrub`, `berry`, `willow`, `sakura`, `maple_autumn`, `spruce_snow`, `larch_gold`, `linden_urban`, `cypress`, `acacia`, `moss_vine`, `ginkgo_gold`) plus `spruce_leaves`. Leaves sample the same 16x16 pixels as the world `leaf_base.png` atlas, so a standalone tree GLB matches in-world foliage. Default Java `.nbt` output writes the closest vanilla block for Ashfox-only species (for example `willow_log` as `minecraft:mangrove_log`, `palm_leaves` as `minecraft:jungle_leaves`) and keeps block state properties.
 
@@ -41,7 +41,7 @@ A project can author one structure per species at `assets/structures/<structureR
 structure oak_sapling {
   import "std/structure/tree/anatomy" as anatomy;
   import "std/structure/tree/palette" as tree;
-  role = tree; origin_y = -2; density = 1; seed = 4127; size = (15b, 15b, 15b);
+  traits { tags = [tree]; } origin_y = -2; density = 1; seed = 4127; size = (15b, 15b, 15b);
   params { trunk_h = 7; crown_r = 4; crown_y = trunk_h + 1; }
   export design young { trunk_h: int = 5; crown_r: int = 3; }
   palette { bark = tree.Oak.bark; leaves = tree.Oak.leaves; }
@@ -53,7 +53,7 @@ structure oak_sapling {
 
 ### World props and civil kits
 
-Use `role = prop` to author block grids for props and kit pieces placed in worlds. A project can group these under `assets/structures/nature/`, including boulders (`natural_boulder`), fallen timber and stumps (`deadfall`), and shrubs and hedges (`shrub_hedge`). Each structure's `export design` names a placeable world asset. Migrate the former fallen-log structure ID, filename, and world import alias to `deadfall`. Keep the design names `oak_log`, `spruce_log`, and `mossy_stump`.
+Use `traits { tags = [prop]; }` to author block grids for props and kit pieces placed in worlds. A project can group these under `assets/structures/nature/`, including boulders (`natural_boulder`), fallen timber and stumps (`deadfall`), and shrubs and hedges (`shrub_hedge`). Each structure's `export design` names a placeable world asset. Migrate the former fallen-log structure ID, filename, and world import alias to `deadfall`. Keep the design names `oak_log`, `spruce_log`, and `mossy_stump`.
 
 In `assets/structures/civil/`, `fort_bastion_tower` and `fort_gatehouse` stamp as whole structures. The `bridge_arch`, `bridge_timber`, `bridge_girder`, and `bridge_ford` kits expose named slices such as `deck_slice`, `abutment`, and `pier_shaft` as designs. The world compiler stamps the imported structure grids at the planned positions and orientations. See [world props and kits](worlds.md#world-props-and-kits) for imports and placement.
 
@@ -124,13 +124,8 @@ interior {
     alcove tokonoma { kind = tokonoma; wall = north; width = 3; height = 3; }
   }
   partition screen { style = sliding_shoji; axis = x; at = 9; from = 2; to = 14; doorway_at = 7; doorway_width = 2; open_ratio = 0.45; }
-  centerpiece {
-    on = center;
-    low_table chabudai { size = (2, 2); }
-    cushion { on = west; }
-    story tea_ceremony { on = chabudai; }
-  }
-  pendant hall_lamp { on = center; drop = 0.75; }
+  place chabudai { asset = tables.LowTable; group = groups.TeaCeremony; at = (5, 1, 6); facing = south; }
+  place hall_lamp { asset = lights.Pendant; }
   drapery noren { on = doors; split_panels = 3; color = "#243b55"; }
   lighting { contact_ao_strength = 0.35; }
   sun_shaft { enabled = true; sun_dir = (0.3, -0.75, 0.58); intensity = 0.5; shaft_length = 6.0; }
@@ -139,7 +134,8 @@ interior {
 
 - `dna { arch = …; [furn = …;] [mood = …;] [organic = 0..1;] }`: select closed architectural style DNA (`rustic`, `japanese`, `modern`, `scifi`, `gothic`, `desert`, `industrial`, `nordic`) and lighting mood (`warm_hearth`, `zen_daylight`, `minimal_bright`, `cyber_neon`, `arcane_dusk`, `sunbaked_ochre`).
 - `architecture`: override the 5-layer shell (`floor_pattern`, `baseboard`, `wainscot`, `molding`, `ceiling`), including `open_truss`, `slatted`, `coffered`, `vault`, `led_strip`, and `neon_channel`. Optional `ceiling_finish = full | exposed` (default `full`) controls whether ceiling finish geometry projects below the structural ceiling elevation: `exposed` omits ceiling trim (skin, slats, perimeter plates, coffer ribs, and cove) and starts `open_truss` members at the ceiling elevation without dropping below it.
-- Volumes, groupings & anchors: `platform` / `sunken`, `mezzanine`, `open_truss`, `alcove`, `partition`, `wall_line`, `centerpiece`, and `corner` support furniture (`table`, `low_table`, `counter`, `l_counter`, `chair`, `swivel_chair`, `stool`, `sofa`, `cushion`, `bed`, `nightstand`, `wardrobe`, `shelving`, `cabinet`, `display_case`, `fireplace`, `wall_shelf`, `terminal`, `console_terminal`, `holo_screen`, `barrel_rack`, `rug`) and coherent multi-piece groupings (`dining_set`, `hearth_lounge`, `study_nook`, `tavern_bar`, `bedroom_suite`), hanging `drapery` (`curtains`, `noren`, `banner`, `chains`, `cables`, `pipes`), and tabletop `story` vignettes (`tavern_meal`, `tea_ceremony`, `scholar_study`, `modern_workspace`, `scifi_diagnostics`, `hearth_prep`, `alchemy_brew`).
+- Volumes, groupings & anchors: `platform` / `sunken`, `mezzanine`, `open_truss`, `alcove`, `partition`, and `wall_line` support furniture (`table`, `low_table`, `counter`, `l_counter`, `chair`, `swivel_chair`, `stool`, `sofa`, `cushion`, `bed`, `nightstand`, `wardrobe`, `shelving`, `cabinet`, `display_case`, `fireplace`, `wall_shelf`, `terminal`, `console_terminal`, `holo_screen`, `barrel_rack`, `rug`) and multi-piece arrangements via the `group` field of `place`, hanging `drapery` (`curtains`, `noren`, `banner`, `chains`, `cables`, `pipes`), and tabletop `story` vignettes (`tavern_meal`, `scholar_study`, `modern_workspace`, `scifi_diagnostics`, `hearth_prep`, `alchemy_brew`).
+- To dress a table, import `std/structure/arrangement/surfaces` as `sets` and `std/asset/furniture/decor` as `decor`. Use `group = sets.KitchenPrep;` inside a table placement to select a preparation item from imported assets. For a specific count, use `scatter cups { query = { all = [cup]; }; on = chabudai; count = 3; }`. Items share the measured top surface and rotate with their support. A missing support or insufficient space produces a diagnostic.
 - Canonical clearance: the final sub-voxel geometry determines walkability, headroom, doorway and window obstructions, and seat/station access. A ceiling beam adjacent to a window is evaluated as overhead by the headroom check; a beam entering the window aperture still obstructs the opening. Wide seats and stations use the resolved furniture footprint to find a reachable access cell, tabletop stories use their supporting station's access, and stories with `on = floor` use the room floor. A mezzanine with `stair_at` requires a reachable stair foot and a usable upper landing or another entrance to the deck. The clearance receipt states the blocked opening, seat/station, and stair counts, measured headroom, and reachable cell count; vanilla NBT clearance remains separate evidence. The 2-block minimum remains a hard gate, while circulation quality scores the share of reachable cells with at least 3 blocks of headroom (`comfortable_headroom_ratio`).
 - Real-grid occupancy: Circulation and prop placement use the final evaluated room shape, authored block solids, and floor support, including `set`, `box`, and `carve` edits. An explicitly positioned (`at`) prop that intersects a real solid or lacks its required support is a compile error naming the room, prop, and conflict cell. Anchor-based props search supported, free cells and report an unplaced-prop diagnostic when none fits. Rugs require floor support but leave walkable cells clear; wall and ceiling mounts require a mounting surface instead and obstruct circulation only at their body height.
 - Semantic facing & interior gates: When `facing` is omitted or auto-resolved, the post-layout solver orients seats toward adjacent focal stations (`table`, `counter`, `terminal`, `fireplace`) and aligns wall-backed storage/hearths away from solid walls while preserving `>= 1b` entry/station clearance. Interior audit hard gates fail closed on `chair_facing_wall`, `backwards_wall_furniture`, `blocked_seat_entry`, `blocked_station_access`, and `unpaired_seat_misaligned`. `no_floating_blocks` checks the same sub-voxel geometry that the GLB exports: every prop, clutter, and story box needs a contact chain to a solid block of the floor or a wall, or to a hung or mounted fixture. Contact uses the real surfaces and the rotated footprint (`rotation_deg`), so furniture authored above the floor, at floor height over a `sunken` pit, or against an open arch with nothing beneath it fails.
@@ -150,6 +146,13 @@ interior {
 ```ashfox
 ashfox 1
 structure shrine_hut {
+  import "std/structure/arrangement/groups" as groups;
+  import "std/asset/furniture/single_bed" as bed;
+  import "std/asset/furniture/nightstand" as bedside;
+  import "std/asset/furniture/writing_desk" as writing;
+  import "std/asset/furniture/oak_chair" as seat;
+  import "std/asset/furniture/desk_lamp" as lamp;
+  import "std/asset/furniture/pendant" as pendant;
   density = 2;
   seed = 77;
   size = (9b, 13b, 9b);
@@ -190,9 +193,9 @@ structure shrine_hut {
       interior {
         dna { arch = rustic; mood = warm_hearth; }
         architecture { floor_pattern = plank; baseboard = trim; ceiling = beamed; }
-        bedroom_suite bunk { on = nw; }
-        study_nook desk { on = se; }
-        pendant cell_lamp { on = center; drop = 0.75; }
+        place bunk { asset = bed; group = groups.BedroomSuite; }
+        place desk { asset = writing; group = groups.StudyNook; facing = west; }
+        place cell_lamp { asset = pendant; }
       }
     }
     facade cell.south {
@@ -250,4 +253,4 @@ npx --no-install ashfox render --view cutaway docs/showcase/assets/structures/ti
 npx --no-install ashfox build docs/showcase/.ashfoxworkspace --json
 ```
 
-Built-in `"std/structure/..."` architecture (`medieval`), tree (`tree/palette` species bark/leaf designs, `tree/anatomy` oak-bark `RootFlare`, `ButtressFlare`, `Bough` and `Twig` prefabs) and modular dungeon (`dungeon/corridor`, `dungeon/chamber`, `dungeon/trap_gate` with `TrapPlate` hook) modules are available via `ashfox library std list structure`. Standalone `ashfox build` honors declared `outputs = [...];` (or `outputs { ... }`) and defaults to producing `.nbt` (`java_structure`) plus `1 block = 1.0m` `.glb` and `.structure.json` (`PlayableStructureMeta` colliders, semantic zones, lights, sockets, and interactables) from the same `.ashfox` source. GLB builds apply hidden-face and trim strip culling, sub-voxel atlas batching, GPU instancing (`EXT_mesh_gpu_instancing`) for repeated custom props, and 3-tier semantic LOD (`_LOD0`, `_LOD1` simplified envelope `<= 25%` tris, `<= 60%` for `role = tree` cutout crowns, `_LOD2` single-draw vertex-color horizon hull with `extras.ashfoxTier` and `extras.ashfoxLod`). Structures target `<= 18` draw calls / `<= 18,000` tris / `<= 350 KB` (`<= 28` draw calls / `<= 45,000` tris / `<= 1.1 MB` for `compound`). Every non-tree structure must pass six hard gates (`visible_geometry`, `ground_contact`, `structural_continuity`, `playable_circulation`, `weatherproof_enclosure`, `valid_minecraft_ids`) and score `>= 75/100` (`>= 85` `excellent`) across four pillars (`architecture`, `facade`, `interior`, `craft`). Declare `preview exterior { sheet = exterior; }`, `preview cutaway { sheet = cutaway; }`, or `preview interior { sheet = interior; }` to inspect architectural elevations, per-floor horizontal cuts, and room-centered eye-level views. Unused palette keys, unused imports, or unused private prefabs are rejected at compile time.
+Built-in `"std/structure/..."` architecture (`medieval`), tree (`tree/palette` species bark/leaf designs, `tree/anatomy` oak-bark `RootFlare`, `ButtressFlare`, `Bough` and `Twig` prefabs) and modular dungeon (`dungeon/corridor`, `dungeon/chamber`, `dungeon/trap_gate` with `TrapPlate` hook) modules are available via `ashfox library std list structure`. Standalone `ashfox build` honors declared `outputs = [...];` (or `outputs { ... }`) and defaults to producing `.nbt` (`java_structure`) plus `1 block = 1.0m` `.glb` and `.structure.json` (`PlayableStructureMeta` colliders, semantic zones, lights, sockets, and interactables) from the same `.ashfox` source. GLB builds apply hidden-face and trim strip culling, sub-voxel atlas batching, GPU instancing (`EXT_mesh_gpu_instancing`) for repeated custom props, and 3-tier semantic LOD (`_LOD0`, `_LOD1` simplified envelope `<= 25%` tris, `<= 60%` for `traits { tags = [tree]; }` cutout crowns, `_LOD2` single-draw vertex-color horizon hull with `extras.ashfoxTier` and `extras.ashfoxLod`). Structures target `<= 18` draw calls / `<= 18,000` tris / `<= 350 KB` (`<= 28` draw calls / `<= 45,000` tris / `<= 1.1 MB` for `compound`). Every non-tree structure must pass six hard gates (`visible_geometry`, `ground_contact`, `structural_continuity`, `playable_circulation`, `weatherproof_enclosure`, `valid_minecraft_ids`) and score `>= 75/100` (`>= 85` `excellent`) across four pillars (`architecture`, `facade`, `interior`, `craft`). Declare `preview exterior { sheet = exterior; }`, `preview cutaway { sheet = cutaway; }`, or `preview interior { sheet = interior; }` to inspect architectural elevations, per-floor horizontal cuts, and room-centered eye-level views. Unused palette keys, unused imports, or unused private prefabs are rejected at compile time.

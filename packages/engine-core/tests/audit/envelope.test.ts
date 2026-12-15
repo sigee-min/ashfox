@@ -61,6 +61,7 @@ const buildEnvelopeTestGrid = (breached: boolean): StructureGrid => {
   if (breached) set(5, 2, 1, 0);
   return {
     id: 'env_gate_test',
+    trim: testStructureCatalog.trim,
     dataVersion: 3955,
     density: 2,
     seed: 1,

@@ -15,7 +15,7 @@ import { hash2d, type PlannedVillage, type StreetEdge, type Xz } from './contrac
 import { laneLength } from './laneLength';
 import { plazaRing } from './plazaRing';
 import { placeTree, type DressingCtx } from './propSite';
-import { buildingRoleProfile, type YardKit } from './roles';
+import { siteProfile, type YardKit } from './roles';
 import { villageYards, parcelMapFor, treeSpots, type BuildingYard } from './yardAnchors';
 
 /** The three settlement space kinds governed by the village tree density contract. */
@@ -129,13 +129,13 @@ export const alleyAreaM2 = (
   }, 0);
 
 const yardOpenAreaForPlacement = (
-  placement: Pick<WorldCompiledPlacement, 'role' | 'footprint'>,
+  placement: Pick<WorldCompiledPlacement, 'building' | 'footprint'>,
   parcel: Pick<WorldCompiledParcel, 'width' | 'depth'> | undefined,
 ): number => {
-  const prof = buildingRoleProfile(placement.role);
+  const prof = siteProfile(placement.building);
   if (!YARD_KITS_WITH_TREES.has(prof.yard)) return 0;
-  const lotW = parcel ? parcel.width : placement.footprint[0] + prof.sideYardM * 2;
-  const lotD = parcel ? parcel.depth : placement.footprint[1] + prof.backYardM;
+  const lotW = parcel ? parcel.width : placement.footprint[0] + prof.side_yard_m * 2;
+  const lotD = parcel ? parcel.depth : placement.footprint[1] + prof.back_yard_m;
   return Math.max(0, lotW * lotD - placement.footprint[0] * placement.footprint[1]);
 };
 
@@ -300,7 +300,7 @@ const sitesForYard = (
   yard: BuildingYard,
   openAreaM2: number,
 ): readonly VillageTreeSite[] => {
-  const kit = buildingRoleProfile(yard.entry.placement.role).yard;
+  const kit = siteProfile(yard.entry.placement.building).yard;
   if (!YARD_KITS_WITH_TREES.has(kit)) return [];
   const target = yardTreeCountForArea(openAreaM2);
   if (target <= 0) return [];

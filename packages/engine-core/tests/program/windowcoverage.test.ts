@@ -45,6 +45,9 @@ const first: SubVoxelBoxIR = {
   from_16: [-3, 16, 32],
   to_16: [64.005, 64, 48],
   layer: 'translucent',
+  collides: false,
+  contactShade: false,
+  lightSource: false,
   tile_id: 'glass',
 };
 const second: SubVoxelBoxIR = {
@@ -287,6 +290,9 @@ const assertMeshSuppressionParity = (
       from_16: [0, 0, 0],
       to_16: [gw * 16, gh * 16, gd * 16],
       layer: 'translucent',
+      collides: false,
+      contactShade: false,
+      lightSource: false,
       tile_id: 'glass',
     },
   };

@@ -1,3 +1,4 @@
+import { tagQueryFields } from '../program/syntax/tagQuery';
 import type { RegisteredSchema } from '@ashfox/internal-contracts';
 import { AMBIENT_STAGE_BITS } from '../../../../library/sdk/spec/ambient';
 import { layerExample, presetExample } from '../../../../library/sdk/language/ambience';
@@ -73,13 +74,6 @@ export const ambiencePreset = {
   },
 } as const satisfies RegisteredSchema;
 
-const tags = (doc: string) =>
-  ({
-    type: { kind: 'list', of: { kind: 'tag' }, maxItems: 128 },
-    optional: true,
-    default: [],
-    doc,
-  }) as const;
 const query = (doc: string) =>
   ({ type: { kind: 'record', schema: 'ambience_query' }, optional: true, doc }) as const;
 const sample = (id: string, body: string) =>
@@ -94,11 +88,7 @@ export const ambienceSelectionSchemas = {
     since: 1,
     doc: 'Match a set of environment tags.',
     example: sample('ambience_query', filter),
-    fields: {
-      all: tags('Require every tag.'),
-      any: tags('Require at least one listed tag.'),
-      none: tags('Exclude these tags.'),
-    },
+    fields: tagQueryFields,
   },
   ambience_when: {
     id: 'ambience_when',

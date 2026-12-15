@@ -1,5 +1,6 @@
+import type { Vec3 } from '../../../model/identity';
 import { resolveGridState, type BlockDescriptor } from '../tiles/blocks';
-import type { BlockCatalog } from '../tiles/catalog';
+import type { StructureCatalog } from '../tiles/catalog';
 import { defaultBlock } from '../tiles/catalog';
 import { AIR_STATE, stateLiteral, type BlockState } from '../../../project/structure/block';
 import { VANILLA_NAMESPACE } from '../../../model/minecraftFormat';
@@ -67,7 +68,7 @@ const applyMezzanineRailing = (
   yDeck: number,
 ): void => {
   if (vol.railing === 'none') return;
-  const rail = railStateFor(c, vol.railing, c.room.style_dna.arch);
+  const rail = railStateFor(c, vol.railing);
   const alongX = vol.on === 'north' || vol.on === 'south';
   const edgeMap: Record<CardinalFacing, number> = {
     north: z1,
@@ -153,46 +154,32 @@ const applyPartitionVolume = (c: LowerCtx, vol: PartitionVolumeSpec): void => {
   }
 };
 
-const SHELL_PREFIXES = [
-  'floor_',
-  'baseboard_',
-  'wainscot_',
-  'molding_',
-  'ceiling_',
-  'volume_',
-  'mezzanine_',
-  'partition_',
-  'alcove_',
-  'truss_',
-];
-
 const lowerCeilingFixture = (c: LowerCtx, lx: number, ly: number, lz: number): void => {
+  if (!inBounds(c, lx, ly, lz) || ly < 1 || ly >= c.h - 1) return;
+  for (let y = ly; y < c.h - 1; y++) {
+    const index = idxOf(c, lx, y, lz);
+    if (c.cells[index] !== AIR_STATE || c.protectedClear[index]) return;
+  }
   const lightState: BlockState = isHangingState(c, c.pal.light)
     ? c.pal.light
     : { ...defaultBlock(c.blocks, 'pendant_light'), properties: { hanging: 'true' } };
   setCell(c, lx, ly, lz, lightState);
   for (let cy = ly + 1; cy < c.h - 1; cy += 1) {
-    if (inBounds(c, lx, cy, lz) && c.cells[idxOf(c, lx, cy, lz)] === AIR_STATE) {
-      setCell(c, lx, cy, lz, { ...defaultBlock(c.blocks, 'suspension'), axis: 'y' });
-    }
+    setCell(c, lx, cy, lz, { ...defaultBlock(c.blocks, 'suspension'), axis: 'y' });
   }
 };
 
 const lowerSubVoxelBoxes = (c: LowerCtx, subVoxelIR: InteriorSubVoxelIR): void => {
   for (const box of subVoxelIR.boxes) {
-    if (box.semantic_tag && SHELL_PREFIXES.some((p) => box.semantic_tag!.startsWith(p))) continue;
-    if (box.layer !== 'emissive') continue;
+    if (!box.lightSource || (box.fixture && !['mounted', 'detail', 'story'].includes(box.fixture)))
+      continue;
     const lx =
       Math.floor((box.from_16[0] + box.to_16[0]) / (2 * SUBVOXEL_UNITS_PER_BLOCK)) - c.off[0];
     const ly = Math.floor(box.from_16[1] / SUBVOXEL_UNITS_PER_BLOCK) - c.off[1];
     const lz =
       Math.floor((box.from_16[2] + box.to_16[2]) / (2 * SUBVOXEL_UNITS_PER_BLOCK)) - c.off[2];
     if (ly < 1 || ly >= c.h - 1) continue;
-    if (box.semantic_tag === 'pendant' || box.semantic_tag === 'chandelier') {
-      lowerCeilingFixture(c, lx, ly, lz);
-    } else {
-      setCell(c, lx, ly, lz, c.pal.light);
-    }
+    setCell(c, lx, ly, lz, c.pal.light);
   }
 };
 
@@ -209,9 +196,10 @@ const vanillaLiteral = (state: BlockState) => stateLiteral(state, VANILLA_NAMESP
 
 /** Lower a room to sparse vanilla NBT additions and compact palette/clearance evidence. */
 export const lowerInteriorToVanillaNbt = (
-  blocks: BlockCatalog,
+  { blocks, style }: StructureCatalog,
   room: InteriorRoomInput,
   subVoxelIR?: InteriorSubVoxelIR,
+  hangingLights: readonly Vec3[] = [],
 ): VanillaNbtLoweringIR => {
   const [w, h, d] = [
     Math.max(3, room.bounds_to[0] - room.bounds_from[0] + 1),
@@ -235,13 +223,21 @@ export const lowerInteriorToVanillaNbt = (
     off: room.bounds_from,
     cells: new Array<BlockState>(w * h * d).fill(AIR_STATE),
     protectedClear: new Uint8Array(w * h * d),
-    pal: interiorPalette(blocks, room.style_dna.arch),
+    pal: interiorPalette(blocks, style(room.style_dna.arch).block_palette ?? room.style_dna.arch),
     room,
   };
   fillBaseShell(ctx);
   applyOpeningsAndClearance(ctx);
   applyVolumes(ctx, room);
   if (subVoxelIR) lowerSubVoxelBoxes(ctx, subVoxelIR);
+  for (const [x, y, z] of hangingLights) {
+    lowerCeilingFixture(
+      ctx,
+      Math.floor(x) - ctx.off[0],
+      Math.floor(y) - ctx.off[1],
+      Math.floor(z) - ctx.off[2],
+    );
+  }
   while (runFloatingPrunePass(ctx)) continue;
   const min_headroom_b = computeMinHeadroom(ctx);
   const blocked_opening_count = countBlockedProtected(ctx);

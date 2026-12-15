@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import { testSurfaceCatalog } from '../support/look';
 import { cell } from '../support/blocks';
 import { assertPaneSlots, assertPaneIntervals, assertChimneyMasks } from '../support/trimdetails';
@@ -29,12 +30,15 @@ import {
 import { emitPlinthCourses } from '../../src/compiler/structure/trim/trimPlinth';
 import { emitArchitecturalTrims, emitTrimBoxes } from '../../src/compiler/structure/trim/trim';
 import { resolveTrimProfile } from '../../src/compiler/structure/trim/trimProfile';
-import type { TrimArchKind } from '../../src/compiler/structure/trim/trimSlotPresets';
 import { compileOne, makeBuildingSource, validateGlb } from '../support/trimfixture';
-
 import { assertCrownCandidates, trimFixture, type Grid } from '../support/crown';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import { emitGableTrussFraming } from '../../src/compiler/structure/trim/trimGableTruss';
+import type { GableTriangle } from '../../src/compiler/structure/trim/gableChains';
+import { GableOpenings } from '../../src/compiler/structure/trim/gableOpenings';
+import { emitGableWindows } from '../../src/compiler/structure/trim/trimGable';
+import { indexTrimCandidates } from '../../src/compiler/structure/trim/trimCandidates';
+import { ALL_ARCHES, collectSlotTiles } from '../support/trimPalette';
 
 function wallFixture(base: Grid, height: number) {
   const grid: Grid = {
@@ -81,11 +85,6 @@ function assertStrutSpans(base: Grid) {
     );
   }
 }
-
-import type { GableTriangle } from '../../src/compiler/structure/trim/gableChains';
-import { GableOpenings } from '../../src/compiler/structure/trim/gableOpenings';
-import { emitGableWindows } from '../../src/compiler/structure/trim/trimGable';
-import { indexTrimCandidates } from '../../src/compiler/structure/trim/trimCandidates';
 
 function assertSeparateGables(base: Grid) {
   const cells = new Int32Array(15 * 4);
@@ -145,61 +144,9 @@ function assertJambLimits(base: Grid) {
     }
   }
 }
-const ALL_ARCHES: readonly TrimArchKind[] = [
-  'medieval',
-  'fantasy',
-  'rustic',
-  'japanese',
-  'nordic',
-  'desert',
-  'scifi',
-  'modern',
-  'dungeon',
-  'gothic',
-  'industrial',
-  'postapoc',
-];
-
-const collectSlotTiles = (arch: TrimArchKind): readonly string[] => {
-  const s = resolveTrimProfile(arch).slots;
-  return [
-    s.plinth.tile,
-    s.plinth.capTile,
-    ...(s.plinth.revealTile ? [s.plinth.revealTile] : []),
-    s.frame.primaryTile,
-    s.frame.shoeTile,
-    s.frame.capitalTile,
-    s.frame.beltTile,
-    ...(s.frame.accentTile ? [s.frame.accentTile] : []),
-    s.opening.paneTile,
-    s.opening.jambTile,
-    s.opening.headerTile,
-    s.opening.keystoneTile,
-    s.opening.sillTile,
-    s.opening.mullionTile,
-    s.opening.archTile,
-    s.canopy.roofTile,
-    s.canopy.trimTile,
-    s.canopy.bracketTile,
-    ...(s.canopy.accentTile ? [s.canopy.accentTile] : []),
-    s.crown.ridgeBeamTile,
-    s.crown.finialTile,
-    s.crown.eaveTile,
-    s.crown.bracketTile,
-    s.crown.copingTile,
-    s.crown.copingAccentTile,
-    s.accent.pipeTile,
-    s.accent.pipeBracketTile,
-    s.accent.sconceFrameTile,
-    s.accent.sconceGlowTile,
-    s.accent.ventFrameTile,
-    s.accent.ventGrilleTile,
-  ];
-};
-
 const testAllTwelveCraftSlotProfiles = (): void => {
   for (const arch of ALL_ARCHES) {
-    const prof = resolveTrimProfile(arch);
+    const prof = resolveTrimProfile(testStructureCatalog.trim, arch);
     for (const tile of collectSlotTiles(arch)) {
       assert.ok(isKnownTile(testSurfaceCatalog, tile), `${arch} uses unknown tile "${tile}"`);
     }
@@ -207,15 +154,37 @@ const testAllTwelveCraftSlotProfiles = (): void => {
     assert.ok(prof.slots.opening.recessDepth > 0 && prof.slots.opening.sillDepth > 0);
     assert.ok(prof.slots.canopy.projection >= 10 && prof.slots.canopy.projection <= 14);
   }
-  assert.equal(resolveTrimProfile('rustic').slots.plinth.style, 'stepped_masonry');
-  assert.equal(resolveTrimProfile('modern').slots.plinth.style, 'shadow_reveal');
-  assert.equal(resolveTrimProfile('scifi').slots.plinth.style, 'armored_skirt');
-  assert.equal(resolveTrimProfile('modern').slots.opening.windowAccent, 'brise_soleil');
-  assert.equal(resolveTrimProfile('scifi').slots.opening.windowAccent, 'diagnostic_trim');
-  assert.equal(resolveTrimProfile('gothic').slots.opening.headerStyle, 'keystone_arch');
-  assert.equal(resolveTrimProfile('desert').slots.crown.parapetStyle, 'stepped_coping');
   assert.equal(
-    resolveTrimProfile('scifi', { accentHex: '#ffaa38' }).slots.accent.sconceGlowTile,
+    resolveTrimProfile(testStructureCatalog.trim, 'rustic').slots.plinth.style,
+    'stepped_masonry',
+  );
+  assert.equal(
+    resolveTrimProfile(testStructureCatalog.trim, 'modern').slots.plinth.style,
+    'shadow_reveal',
+  );
+  assert.equal(
+    resolveTrimProfile(testStructureCatalog.trim, 'scifi').slots.plinth.style,
+    'armored_skirt',
+  );
+  assert.equal(
+    resolveTrimProfile(testStructureCatalog.trim, 'modern').slots.opening.windowAccent,
+    'brise_soleil',
+  );
+  assert.equal(
+    resolveTrimProfile(testStructureCatalog.trim, 'scifi').slots.opening.windowAccent,
+    'diagnostic_trim',
+  );
+  assert.equal(
+    resolveTrimProfile(testStructureCatalog.trim, 'gothic').slots.opening.headerStyle,
+    'keystone_arch',
+  );
+  assert.equal(
+    resolveTrimProfile(testStructureCatalog.trim, 'desert').slots.crown.parapetStyle,
+    'stepped_coping',
+  );
+  assert.equal(
+    resolveTrimProfile(testStructureCatalog.trim, 'scifi', { accentHex: '#ffaa38' }).slots.details
+      .sconceGlowTile,
     'scifi_led_amber',
   );
 };
@@ -369,7 +338,12 @@ structure spaced {
     const parsedStates = grid.states.map(cacheBlockState);
     const ctx = { grid, descriptors, parsedStates, maxY: 2 };
     const boxes = emitPlinthCourses(
-      { ctx, profile: resolveTrimProfile('medieval'), emitBox: () => 1, emitStrut: () => 0 },
+      {
+        ctx,
+        profile: resolveTrimProfile(testStructureCatalog.trim, 'medieval'),
+        emitBox: () => 1,
+        emitStrut: () => 0,
+      },
       indexTrimCandidates(ctx).plinth,
     );
     assert.equal(boxes, 12 * count);
@@ -481,7 +455,7 @@ for (const shape of ['rect', 'octagon'] as const) {
     ...grid,
     rooms: [{ ...fixture.rooms[0]!, enclosed: true, shape, from: [1, 0, 1], to: [7, 3, 7] }],
   });
-  const profile = resolveTrimProfile('desert');
+  const profile = resolveTrimProfile(testStructureCatalog.trim, 'desert');
   emitTrimBoxes(t.ctx, t.emitBox, t.emitStrut, profile);
   const pillars = boxes.filter(
     (b) => b.p[1] === 0 && b.tile === profile.slots.frame.primaryTile && b.to[1] - b.from[1] > 32,

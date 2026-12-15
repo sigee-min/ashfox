@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import { planVillageLayout } from '../../src/compiler/world/village/plan';
 import { LocalSites } from '../../src/compiler/world/village/localSites';
 import {
@@ -186,7 +187,7 @@ for (const facingDeg of [0, 45, 90, 180, 270]) {
     facingDeg: 90,
     padElevation: 20,
     maxClearanceDelta: 0,
-    role: 'hall',
+    building: testStructureCatalog.building(['hall']),
   } as const;
   const site = siteBoxAt(ctx.env, 14, 0, 0, { footprint: [4, 4] });
   assert.equal(siteRejection(indexed, site), null);

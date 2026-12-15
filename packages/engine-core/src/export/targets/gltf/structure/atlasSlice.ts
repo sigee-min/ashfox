@@ -25,12 +25,14 @@ export interface BakedStaticPropPrimitive {
 
 export interface PackedStructureLayerAsset {
   readonly texture: TextureAsset;
+  readonly emissionPng?: Uint8Array;
   readonly basePng: Uint8Array;
   readonly mrPng?: Uint8Array;
   readonly normalPng?: Uint8Array;
 }
 
 export interface SourceRgbaSlice {
+  readonly emits?: boolean;
   readonly tiles?: TextureAsset['surfaceTiles'];
   readonly id: string;
   readonly width: number;

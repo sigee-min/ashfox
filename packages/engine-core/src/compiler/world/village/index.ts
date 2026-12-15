@@ -16,6 +16,6 @@ export {
   finalizeVillageColumns,
 } from './orchestrate';
 export { isWorldPropAsset, propSpecOf, type WorldPropAsset } from './propCatalog';
-export { buildingRoleProfile } from './roles';
+export { siteProfile } from './roles';
 export { sealAndMeasureRoads } from './padSeal';
 export { resolveCivilRegime, CIVIL_REGIME_PROFILES } from './regime';

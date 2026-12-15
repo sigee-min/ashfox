@@ -1,0 +1,40 @@
+ashfox 1
+model desk_chair {
+  import "std/asset/furniture/frame" as frame;
+  import "std/asset/furniture/finishes" as finishes;
+
+  traits { tags = [swivel_chair, chair, modern, seat]; access = [north]; activities = [sit]; contact = wood; }
+  anchor seat_0 : std.sit { at = (0u, 9u, 0u); facing = north; pose = chair; }
+  export skeleton DeskChairFrame implements frame.FurnitureRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+  }
+  component DeskChair {
+    requires rig rigging : frame.FurnitureRig;
+    requires surface skin : finishes.DeskChairFinish;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube caster_w { origin = (-5u, 0u, -1u); size = (2u, 1u, 2u); surface = skin.wheel; }
+        cube caster_e { origin = (3u, 0u, -1u); size = (2u, 1u, 2u); surface = skin.wheel; }
+        cube caster_n { origin = (-1u, 0u, -5u); size = (2u, 1u, 2u); surface = skin.wheel; }
+        cube caster_s { origin = (-1u, 0u, 3u); size = (2u, 1u, 2u); surface = skin.wheel; }
+        cube base { origin = (-5u, 1u, -5u); size = (10u, 1u, 10u); surface = skin.worn_steel1; }
+        cube pivot { origin = (-1u, 3u, -1u); size = (2u, 2u, 2u); surface = skin.brass1; }
+        cube collar { origin = (-2u, 2u, -2u); size = (4u, 1u, 4u); surface = skin.collar; }
+        cube pan { origin = (-5u, 5u, -5u); size = (10u, 1u, 10u); surface = skin.pan; }
+        cube lumbar { origin = (-4u, 10u, 3u); size = (8u, 2u, 1u); surface = skin.lumbar; }
+        cube headrest { origin = (-3u, 18u, 3u); size = (6u, 2u, 2u); surface = skin.headrest; }
+        cube arm_l { origin = (-6u, 9u, -1u); size = (1u, 2u, 2u); surface = skin.arm; }
+        cube rest_l { origin = (-6u, 11u, -4u); size = (1u, 1u, 7u); surface = skin.rest; }
+        cube arm_r { origin = (5u, 9u, -1u); size = (1u, 2u, 2u); surface = skin.arm; }
+        cube rest_r { origin = (5u, 11u, -4u); size = (1u, 1u, 7u); surface = skin.rest; }
+        cube pad { origin = (-6u, 6u, -6u); size = (12u, 3u, 12u); surface = skin.hide1; }
+        cube spine { origin = (-2u, 9u, 4u); size = (4u, 3u, 2u); surface = skin.worn_steel2; }
+        cube back { origin = (-6u, 12u, 3u); size = (12u, 6u, 3u); surface = skin.hide2; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = DeskChairFrame;
+  use DeskChair as body { rigging = frame.FurnitureRig; skin = finishes.DeskChairFinish; }
+}

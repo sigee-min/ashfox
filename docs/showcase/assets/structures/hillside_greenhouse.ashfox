@@ -1,7 +1,19 @@
 ashfox 1
 structure hillside_greenhouse {
+  import "std/structure/surface/materials" as styles;
+  import "std/asset/furniture/barrel_rack" as f_barrel_rack;
+  import "std/asset/furniture/cabinet" as f_cabinet;
+  import "std/asset/furniture/desk_lamp" as f_desk_lamp;
+  import "std/structure/arrangement/groups" as groups;
+  import "std/asset/furniture/low_table" as f_low_table;
+  import "std/asset/furniture/oak_chair" as f_oak_chair;
+  import "std/asset/furniture/pendant" as f_pendant;
+  import "std/asset/furniture/shelving" as f_shelving;
+  import "std/asset/furniture/writing_desk" as f_writing_desk;
+  import "std/structure/room/programs" as rooms;
   import "../module/quay/quay.ashfox" as quay;
-  seed = 651; density = 2; role = farmhouse;
+  seed = 651; density = 2; traits { tags = [farmhouse]; }
+  style = styles.RusticInterior;
   size = (13b, 24b, 20b);
   outputs = [java_structure, glb];
   preview exterior { sheet = exterior; }
@@ -34,16 +46,17 @@ structure hillside_greenhouse {
     room gallery {
       from = (2b, 2b); size = (9b, 15b); kind = farmhouse;
       plinth = base; wall = wall; floor = boards; ceiling = boards; frame = post;
+      program = rooms.Glasshouse;
       interior {
         dna { arch = rustic; mood = zen_daylight; }
         architecture { ceiling = slatted; baseboard = trim; }
-        shelving starts { on = west; }
-        low_table cuttings { on = east; }
         sun_shaft { enabled = true; sun_dir = (0.4, -0.8, 0.45); intensity = 0.6; shaft_length = 8; }
-        barrel_rack compost { on = nw; }
-        cabinet seeds { on = ne; }
-        study_nook notes { on = se; }
-        pendant light { on = center; drop = 0.8; }
+        place starts { asset = f_shelving; at = (3, 1, 11); facing = east; }
+        place cuttings { asset = f_low_table; at = (9, 1, 11); facing = west; }
+        place compost { asset = f_barrel_rack; at = (3, 1, 4); facing = east; }
+        place seeds { asset = f_cabinet; at = (9, 1, 4); facing = west; }
+        place notes { asset = f_writing_desk; group = groups.StudyNook; at = (8, 1, 15); facing = north; }
+        place light { asset = f_pendant; }
         lighting { contact_ao_strength = 0.41; }
       }
     }

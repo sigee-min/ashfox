@@ -1,0 +1,32 @@
+ashfox 1
+model barrel_rack {
+  import "std/asset/furniture/frame" as frame;
+  import "std/asset/furniture/finishes" as finishes;
+
+  traits { tags = [rack, barrel_rack]; access = [north]; activities = [store]; contact = wood; }
+  anchor use_point : std.station { at = (0u, 14u, 0u); facing = north; station_kind = "store"; }
+  export skeleton BarrelRackFrame implements frame.FurnitureRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+  }
+  component BarrelRack {
+    requires rig rigging : frame.FurnitureRig;
+    requires surface skin : finishes.BarrelRackFinish;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube leftFront { origin = (-14u, 0u, -6u); size = (2u, 8u, 2u); surface = skin.spruce1; }
+        cube leftRear { origin = (-14u, 0u, 4u); size = (2u, 8u, 2u); surface = skin.spruce1; }
+        cube rightFront { origin = (12u, 0u, -6u); size = (2u, 8u, 2u); surface = skin.spruce1; }
+        cube rightRear { origin = (12u, 0u, 4u); size = (2u, 8u, 2u); surface = skin.spruce1; }
+        cube shelf { origin = (-15u, 8u, -7u); size = (30u, 2u, 14u); surface = skin.spruce2; }
+        cube left { origin = (-11u, 10u, -5u); size = (10u, 10u, 10u); surface = skin.oak1; }
+        cube right { origin = (1u, 10u, -5u); size = (10u, 10u, 10u); surface = skin.oak1; }
+        cube leftRim { origin = (-11u, 10u, -6u); size = (10u, 10u, 1u); surface = skin.worn_steel1; }
+        cube rightRim { origin = (1u, 10u, -6u); size = (10u, 10u, 1u); surface = skin.worn_steel1; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = BarrelRackFrame;
+  use BarrelRack as body { rigging = frame.FurnitureRig; skin = finishes.BarrelRackFinish; }
+}

@@ -1,7 +1,6 @@
 import type { CardinalFacing, IntVec2 } from '../../../project/structure/contract';
 import type {
   InteriorAnchor,
-  InteriorPropAst,
   InteriorStoryAst,
   InteriorSubItemAst,
   InteriorVolumeAst,
@@ -10,21 +9,14 @@ import type { StructureRoomMeta } from '../contract';
 import { OPPOSITE } from '../gridQuery';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
-  type FramedFocalGroup,
-  type FramedInteriorGroup,
   type FramedInteriorVolume,
   type FramedPartitionVolume,
   type FramedPlatformVolume,
   type FramedWallLineAnchor,
-  type InteriorPropSpec,
   type InteriorVolumeSpec,
   type LoweredInteriorProp,
-  type StyleDnaArch,
 } from './contract';
-import { FOCAL_PROP_KINDS, SEAT_PROP_KINDS } from './facingEnv';
-import { expandCompositeGrouping, isCompositeGroupingKind } from './groupings';
-import { ANCHOR_FACING, convertPropAst, scopeGroupSubItem } from './lowerProps';
-import { propCellRect, propFitsBounds } from './propFootprint';
+import { ANCHOR_FACING, convertPropAst } from './lowerProps';
 import {
   rectToFootprint,
   resolveMezzanineRect,
@@ -57,34 +49,11 @@ const convertAlcoveAst = (
   };
 };
 
-const lowerNestedProp = (
-  spec: InteriorPropAst,
-  room: StructureRoomMeta,
-  on: InteriorAnchor,
-  yB: number,
-  arch: StyleDnaArch,
-  zoneId: string | undefined,
-  props: LoweredInteriorProp[],
-  stories: InteriorStoryAst[],
-  zone?: ZoneFootprint,
-  groupId?: string,
-): void => {
-  if (isCompositeGroupingKind(spec.kind)) {
-    const exp = expandCompositeGrouping(spec, room, on, yB, arch, zoneId, zone);
-    props.push(...exp.props);
-    stories.push(...exp.stories);
-    return;
-  }
-  const converted = convertPropAst(spec, room, on, yB, zoneId, zone, groupId);
-  if (converted) props.push(converted);
-};
-
 const lowerNestedItems = (
   items: readonly InteriorSubItemAst[],
   room: StructureRoomMeta,
   on: InteriorAnchor,
   yB: number,
-  arch: StyleDnaArch,
   zoneId: string | undefined,
   volumes: InteriorVolumeSpec[],
   props: LoweredInteriorProp[],
@@ -95,14 +64,13 @@ const lowerNestedItems = (
   for (const sub of items) {
     if (sub.item === 'alcove') volumes.push(convertAlcoveAst(sub.spec, room, fallbackWall));
     else if (sub.item === 'story') stories.push(sub.spec);
-    else lowerNestedProp(sub.spec, room, on, yB, arch, zoneId, props, stories, zone);
+    else props.push(convertPropAst(sub.spec, room, on, yB, zoneId, zone));
   }
 };
 
 const lowerPlatformVolume = (
   v: FramedPlatformVolume,
   room: StructureRoomMeta,
-  arch: StyleDnaArch,
   volumes: InteriorVolumeSpec[],
   props: LoweredInteriorProp[],
   stories: InteriorStoryAst[],
@@ -119,19 +87,18 @@ const lowerPlatformVolume = (
     edge_plan: v.edge_plan,
     ...(v.floor_pattern ? { floor_pattern: v.floor_pattern } : {}),
     ...(v.trim_tile ? { trim_tile: v.trim_tile } : {}),
-    ...(v.railing ? { railing: v.railing } : {}),
+    ...(v.railStyle ? { railing: v.railStyle } : {}),
   };
   volumes.push(volSpec);
   const zone = rectToFootprint(
     resolvePlatformRect({ bounds_from: room.from, bounds_to: room.to }, volSpec),
   );
-  lowerNestedItems(v.nested, room, v.on ?? 'north', yB, arch, v.id, volumes, props, stories, zone);
+  lowerNestedItems(v.nested, room, v.on ?? 'north', yB, v.id, volumes, props, stories, zone);
 };
 
 const lowerMezzanineVolume = (
   v: Extract<InteriorVolumeAst, { kind: 'mezzanine' }>,
   room: StructureRoomMeta,
-  arch: StyleDnaArch,
   volumes: InteriorVolumeSpec[],
   props: LoweredInteriorProp[],
   stories: InteriorStoryAst[],
@@ -146,7 +113,7 @@ const lowerMezzanineVolume = (
     on: v.on,
     depth: v.depth,
     y_offset_b: yOff,
-    railing: v.railing,
+    railing: v.railStyle,
     ...(v.stair_at ? { stair_at: v.stair_at } : {}),
     ...(v.support_pillars !== undefined ? { support_pillars: v.support_pillars } : {}),
   };
@@ -159,7 +126,6 @@ const lowerMezzanineVolume = (
     room,
     v.on,
     room.from[1] + 1 + yOff,
-    arch,
     v.id,
     volumes,
     props,
@@ -191,12 +157,11 @@ export const lowerVolumeAst = (
   volumes: InteriorVolumeSpec[],
   props: LoweredInteriorProp[],
   stories: InteriorStoryAst[],
-  arch: StyleDnaArch = 'rustic',
 ): void => {
   if (v.kind === 'platform' || v.kind === 'sunken') {
-    lowerPlatformVolume(v, room, arch, volumes, props, stories);
+    lowerPlatformVolume(v, room, volumes, props, stories);
   } else if (v.kind === 'mezzanine') {
-    lowerMezzanineVolume(v, room, arch, volumes, props, stories);
+    lowerMezzanineVolume(v, room, volumes, props, stories);
   } else if (v.kind === 'open_truss') {
     volumes.push({
       kind: 'open_truss',
@@ -214,60 +179,7 @@ export const lowerVolumeAst = (
   }
 };
 
-const isCardinal = (on?: InteriorAnchor): on is CardinalFacing =>
-  on === 'north' || on === 'south' || on === 'east' || on === 'west';
-
-const seatCoordsOnSide = (
-  side: CardinalFacing,
-  focal: ZoneFootprint,
-  seat: ZoneFootprint,
-): readonly [number, number] => {
-  if (side === 'east') return [focal.x1 + 1 - seat.x0, focal.z0 - seat.z0];
-  if (side === 'west') return [focal.x0 - 1 - seat.x1, focal.z0 - seat.z0];
-  if (side === 'south') return [focal.x0 - seat.x0, focal.z1 + 1 - seat.z0];
-  return [focal.x0 - seat.x0, focal.z0 - 1 - seat.z1];
-};
-
-const placeSeatRelativeToFocal = (
-  seatAst: InteriorPropAst,
-  focal: InteriorPropSpec,
-  room: StructureRoomMeta,
-  floorY: number,
-  groupId: string,
-): LoweredInteriorProp | null => {
-  const seat = convertPropAst(
-    seatAst,
-    room,
-    seatAst.on ?? 'center',
-    floorY,
-    undefined,
-    undefined,
-    groupId,
-  );
-  if (!seat) return null;
-  const focalRect = propCellRect(focal);
-  const bounds: ZoneFootprint = {
-    x0: room.from[0] + 1,
-    x1: room.to[0] - 1,
-    z0: room.from[2] + 1,
-    z1: room.to[2] - 1,
-  };
-  const sides: CardinalFacing[] = isCardinal(seatAst.on)
-    ? [seatAst.on, ...(['south', 'east', 'west', 'north'] as const).filter((s) => s !== seatAst.on)]
-    : ['south', 'east', 'west', 'north'];
-  for (const side of sides) {
-    const candidate = { ...seat, facing: seatAst.facing ?? OPPOSITE[side] };
-    // The footprint at the origin includes any authored rotation around the prop's center.
-    const seatRect = propCellRect(candidate, candidate.facing, 0, 0);
-    const [sx, sz] = seatCoordsOnSide(side, focalRect, seatRect);
-    if (propFitsBounds(candidate, sx, sz, bounds)) {
-      return { ...candidate, at: [sx, floorY, sz] };
-    }
-  }
-  return seat;
-};
-
-const lowerFramedWallLineAnchor = (
+export const lowerFramedWallLineAnchor = (
   entry: FramedWallLineAnchor,
   room: StructureRoomMeta,
   volumes: InteriorVolumeSpec[],
@@ -280,86 +192,4 @@ const lowerFramedWallLineAnchor = (
     else if (sub.item === 'story') stories.push(sub.spec);
     else props.push(sub.spec);
   }
-};
-
-const lowerFocalGroupItems = (
-  scoped: readonly InteriorSubItemAst[],
-  room: StructureRoomMeta,
-  anchor: InteriorAnchor,
-  floorY: number,
-  arch: StyleDnaArch,
-  groupId: string,
-  volumes: InteriorVolumeSpec[],
-  props: LoweredInteriorProp[],
-  stories: InteriorStoryAst[],
-): void => {
-  let focalProp: InteriorPropSpec | undefined;
-  const deferredSeats: InteriorPropAst[] = [];
-  for (const sub of scoped) {
-    if (sub.item !== 'prop') {
-      lowerNestedItems([sub], room, anchor, floorY, arch, undefined, volumes, props, stories);
-      continue;
-    }
-    if (SEAT_PROP_KINDS.has(sub.spec.kind) && !sub.spec.at) {
-      deferredSeats.push(sub.spec);
-      continue;
-    }
-    const before = props.length;
-    lowerNestedProp(
-      sub.spec,
-      room,
-      anchor,
-      floorY,
-      arch,
-      undefined,
-      props,
-      stories,
-      undefined,
-      groupId,
-    );
-    if (!focalProp) focalProp = props.slice(before).find((p) => FOCAL_PROP_KINDS.has(p.kind));
-  }
-  for (const seat of deferredSeats) {
-    const conv = focalProp
-      ? placeSeatRelativeToFocal(seat, focalProp, room, floorY, groupId)
-      : convertPropAst(seat, room, anchor, floorY, undefined, undefined, groupId);
-    if (conv) props.push(conv);
-  }
-};
-
-const lowerAnchoredGroupAnchor = (
-  group: FramedFocalGroup,
-  anchor: InteriorAnchor,
-  aIdx: number,
-  room: StructureRoomMeta,
-  arch: StyleDnaArch,
-  volumes: InteriorVolumeSpec[],
-  props: LoweredInteriorProp[],
-  stories: InteriorStoryAst[],
-): void => {
-  const floorY = room.from[1] + 1;
-  const suffix = group.on.length > 1 ? `@${anchor}_${aIdx}` : '';
-  const groupId = `${group.id}${suffix}`;
-  const propIds = new Set(group.items.filter((i) => i.item === 'prop').map((i) => i.spec.id));
-  const scoped = group.items.map((sub) => (suffix ? scopeGroupSubItem(sub, suffix, propIds) : sub));
-  lowerFocalGroupItems(scoped, room, anchor, floorY, arch, groupId, volumes, props, stories);
-};
-
-export const lowerGroupProps = (
-  group: FramedInteriorGroup,
-  room: StructureRoomMeta,
-  volumes: InteriorVolumeSpec[],
-  props: LoweredInteriorProp[],
-  stories: InteriorStoryAst[],
-  arch: StyleDnaArch = 'rustic',
-): void => {
-  if (group.kind === 'wall_line') {
-    for (const entry of group.anchors) {
-      lowerFramedWallLineAnchor(entry, room, volumes, props, stories);
-    }
-    return;
-  }
-  group.on.forEach((anchor, aIdx) =>
-    lowerAnchoredGroupAnchor(group, anchor, aIdx, room, arch, volumes, props, stories),
-  );
 };

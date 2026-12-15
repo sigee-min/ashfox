@@ -1,9 +1,10 @@
+import { CLOCKWISE_FACING } from '../../../project/structure/facings';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import { OPPOSITE } from '../gridQuery';
-import type { InteriorPropKind, InteriorPropSpec, InteriorRoomInput } from './contract';
+import type { InteriorPropSpec, InteriorRoomInput } from './contract';
 import { packCellKey } from '../tiles/voxelKey';
 import { isInsideBounds, type StructuralOccupancy } from './occupancy';
-import { propCellRect, snapRotateFacing } from './propFootprint';
+import { propCellRect, propFootprintCoords, snapRotateFacing } from './propFootprint';
 import { resolveZoneRect, type ZoneFootprint } from './zoneRect';
 
 export { propCellRect };
@@ -16,85 +17,10 @@ export const FACING_DIR: Readonly<Record<CardinalFacing, readonly [number, numbe
   west: [-1, 0],
 };
 
-type PropRole =
-  | 'fixed_seat'
-  | 'movable_seat'
-  | 'focal'
-  | 'wall_backed'
-  | 'front_access'
-  | 'perimeter_access'
-  | 'station_hook'
-  | 'hinge_hook'
-  | 'hearth_hooks'
-  | 'tech_hooks'
-  | 'casual_floor_jitter';
-
-/** Exhaustive roles for lowered props, shared by placement, facing, audit and hook emission.
- * Access requirements are independent of station hooks. A dining set is a focal prop;
- * its generated chairs, not the table itself, provide sit hooks.
- */
-const PROP_ROLE_PROFILE: Readonly<Record<InteriorPropKind, readonly PropRole[]>> = {
-  table: ['focal', 'perimeter_access', 'station_hook'],
-  l_counter: ['focal', 'front_access', 'station_hook'],
-  sofa: ['fixed_seat'],
-  shelving: ['wall_backed', 'front_access'],
-  terminal: ['focal', 'front_access', 'station_hook', 'tech_hooks'],
-  console_terminal: ['focal', 'front_access', 'station_hook', 'tech_hooks'],
-  dining_set: ['focal', 'perimeter_access', 'station_hook'],
-  hearth_lounge: [],
-  study_nook: [],
-  tavern_bar: [],
-  bedroom_suite: [],
-  low_table: ['focal', 'perimeter_access', 'station_hook'],
-  cushion: ['movable_seat'],
-  chair: ['movable_seat'],
-  swivel_chair: ['movable_seat'],
-  stool: ['movable_seat'],
-  bed: ['wall_backed', 'perimeter_access', 'station_hook'],
-  nightstand: ['wall_backed', 'front_access', 'station_hook'],
-  wardrobe: ['wall_backed', 'front_access', 'hinge_hook'],
-  fireplace: ['focal', 'wall_backed', 'front_access', 'hearth_hooks'],
-  barrel_rack: ['front_access'],
-  display_case: ['wall_backed', 'front_access', 'hinge_hook'],
-  cabinet: ['wall_backed', 'front_access', 'hinge_hook'],
-  holo_screen: ['focal', 'front_access', 'tech_hooks'],
-  counter: ['focal', 'front_access', 'station_hook'],
-  wall_shelf: ['wall_backed'],
-  rug: [],
-  pendant: [],
-  chandelier: [],
-  custom_prop: [],
-  cooking_stove: ['focal', 'wall_backed', 'perimeter_access', 'station_hook', 'hearth_hooks'],
-  pot_rack: [],
-  washstand: ['wall_backed', 'perimeter_access', 'station_hook'],
-  loom: ['perimeter_access', 'station_hook'],
-  woodpile: ['casual_floor_jitter'],
-  grain_sacks: ['casual_floor_jitter'],
-  linen_basket: ['casual_floor_jitter'],
-  spice_shelf: ['wall_backed'],
-  tool_rack: ['wall_backed'],
-  quench_trough: ['perimeter_access', 'station_hook'],
-  anvil: ['perimeter_access', 'station_hook'],
-  bench: ['fixed_seat', 'casual_floor_jitter'],
-};
-
-export const hasPropRole = (kind: InteriorPropKind, role: PropRole): boolean =>
-  PROP_ROLE_PROFILE[kind].includes(role);
-
-// The string membership keys also accept source AST kinds before aliases are lowered.
-const kindsWithRole = (...roles: readonly PropRole[]): ReadonlySet<string> =>
-  new Set(
-    Object.entries(PROP_ROLE_PROFILE)
-      .filter(([, profile]) => roles.some((role) => profile.includes(role)))
-      .map(([kind]) => kind),
-  );
-
-export const SEAT_PROP_KINDS = kindsWithRole('fixed_seat', 'movable_seat');
-export const FOCAL_PROP_KINDS = kindsWithRole('focal');
-export const WALL_BACKED_KINDS = kindsWithRole('wall_backed');
-export const STATION_ACCESS_KINDS = kindsWithRole('front_access', 'perimeter_access');
-export const FRONT_ACCESS_KINDS = kindsWithRole('front_access');
-
+export const isSeat = (spec: InteriorPropSpec) =>
+  Boolean(spec.profile?.sockets.some((s) => s.schema === 'std.sit'));
+export const isFocalProp = (spec: InteriorPropSpec) =>
+  Boolean(spec.profile?.sockets.some((s) => s.schema === 'std.station'));
 export const effectiveFacingFor = (facing: CardinalFacing, rotationDeg?: number): CardinalFacing =>
   rotationDeg !== undefined ? snapRotateFacing(facing, rotationDeg).facing : facing;
 
@@ -115,6 +41,27 @@ export const frontCellsOfRect = (
   }
   return out;
 };
+
+export const profileAccessSides = (
+  spec: InteriorPropSpec,
+  rect: CellRect,
+  facing = effectivePropFacing(spec),
+) => {
+  const turns = CLOCKWISE_FACING.indexOf(facing);
+  return (spec.profile?.access ?? []).map((side) =>
+    frontCellsOfRect(rect, CLOCKWISE_FACING[(CLOCKWISE_FACING.indexOf(side) + turns) % 4]!),
+  );
+};
+
+// Each declared approach side needs a reachable cell, including on a wide front.
+export const blockedAccessSides = (
+  spec: InteriorPropSpec,
+  rect: CellRect,
+  open: (x: number, z: number) => boolean,
+  facing = effectivePropFacing(spec),
+) =>
+  profileAccessSides(spec, rect, facing).filter((side) => !side.some(([x, z]) => open(x, z)))
+    .length;
 
 export const backCellsOfRect = (
   rect: CellRect,
@@ -179,7 +126,16 @@ interface FacingEntry {
 const containsCell = (r: CellRect, x: number, z: number): boolean =>
   x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1;
 
-const buildFootprint = (rect: CellRect): FacingFootprint => {
+const buildFootprint = (prop: InteriorPropSpec, rect: CellRect): FacingFootprint => {
+  if (prop.profile)
+    return {
+      rect,
+      cells: new Set(
+        propFootprintCoords(prop, prop.at[0], prop.at[2], undefined, rect).map(([x, z]) =>
+          packCellKey(x, z),
+        ),
+      ),
+    };
   const cells = new Set<number>();
   for (let z = rect.z0; z <= rect.z1; z += 1) {
     for (let x = rect.x0; x <= rect.x1; x += 1) cells.add(packCellKey(x, z));
@@ -187,8 +143,10 @@ const buildFootprint = (rect: CellRect): FacingFootprint => {
   return { rect, cells };
 };
 
+export const isPassable = (p: InteriorPropSpec) =>
+  p.profile?.collision === 'none' || p.profile?.collision === 'flat';
 const blocksFacingRay = (p: InteriorPropSpec): boolean =>
-  p.kind !== 'rug' && p.kind !== 'wall_shelf' && p.mount_on !== 'ceiling';
+  !isPassable(p) && p.mount_on !== 'ceiling';
 
 export interface FacingOccupancy {
   readonly rectFor: (prop: InteriorPropSpec, facing?: CardinalFacing) => CellRect;
@@ -213,7 +171,7 @@ export class FacingIndex implements FacingOccupancy {
         y: prop.at[1],
         blocksRay: blocksFacingRay(prop),
         prop,
-        footprint: buildFootprint(this.rectFor(prop)),
+        footprint: buildFootprint(prop, this.rectFor(prop)),
       };
       for (const key of entry.footprint.cells) this.addCell(key, entry);
       return entry;
@@ -275,7 +233,7 @@ export class FacingIndex implements FacingOccupancy {
     const entry = this.entries[order]!;
     if (entry.prop === prop) return;
     const rect = this.rectFor(prop);
-    const next = buildFootprint(rect);
+    const next = buildFootprint(prop, rect);
     const oldCells = entry.footprint.cells;
     for (const key of oldCells) {
       if (next.cells.has(key)) continue;
@@ -322,7 +280,7 @@ export const findFocalAlongRay = (
       const [cx, cz] = [bx + dx * step, bz + dz * step];
       if (isWallOrPartitionCell(env, cx, cz, y)) continue;
       const hit = index.atCell(cx, cz, y, selfId);
-      if (hit && FOCAL_PROP_KINDS.has(hit.kind)) return { prop: hit, dist };
+      if (hit && isFocalProp(hit)) return { prop: hit, dist };
       // Only an empty cell lets this ray advance; wall and furniture hits end it.
       if (!hit) nextRays.push(ray);
     }

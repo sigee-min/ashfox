@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { isPointInPlacement } from '../../src/compiler/world/footprint';
 import {
@@ -146,7 +147,7 @@ const verifyPaint = (n: number) => {
     ...base,
     placement: {
       ...base.placement,
-      role: 'farmhouse' as const,
+      building: testStructureCatalog.building(['farmhouse']),
       get alias() {
         aliases++;
         return 'house' + i;
@@ -178,7 +179,11 @@ const verifyPaint = (n: number) => {
   };
   const duplicate = {
     ...base,
-    placement: { ...base.placement, alias: 'house0', role: 'inn' as const },
+    placement: {
+      ...base.placement,
+      alias: 'house0',
+      building: testStructureCatalog.building(['inn']),
+    },
   };
   const reference = makeEnv(129, 128);
   reassertVillagePlazaSurface({ ...village, entries }, [...paths, missing], reference, []);

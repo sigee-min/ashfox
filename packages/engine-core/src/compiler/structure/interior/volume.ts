@@ -1,9 +1,9 @@
+import type { StructureCatalog } from '../tiles/catalog';
 import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
 import type {
   InteriorRoomInput,
   MezzanineVolumeSpec,
   PlatformVolumeSpec,
-  StyleDnaArch,
   SubVoxelBoxIR,
 } from './contract';
 import { InteriorContractError } from './styleDna';
@@ -34,17 +34,6 @@ interface InteriorVolumeResult {
   readonly sunken_cells: readonly IntVec3[];
 }
 
-const ARCH_TIMBER: Readonly<Record<StyleDnaArch, string>> = {
-  rustic: 'timber_trim',
-  japanese: 'birch_planks',
-  modern: 'dark_oak_planks',
-  scifi: 'iron_flue',
-  gothic: 'deepslate_bricks',
-  desert: 'oak_planks',
-  industrial: 'iron_block',
-  nordic: 'spruce_planks',
-};
-
 /** Project a strip along an edge, using signed offsets outward from it. */
 const edgeBoundsFor = (
   facing: CardinalFacing,
@@ -70,24 +59,35 @@ const emitPlatformBoxes = (
 ): void => {
   const [px0, pz0, px1, pz1] = r;
   const isGrate = spec.floor_pattern === 'grate';
-  const emit = (suffix: string, b: B6, tag: string, tl = dk) =>
-    pushBox(c, `vol_${spec.id}_${suffix}`, b, tag, tl, 'opaque', spec.id);
+  const emit = (suffix: string, b: B6, tag: string, fixture: 'platform' | 'edge', tl = dk) =>
+    pushBox(c, fixture, `vol_${spec.id}_${suffix}`, b, tag, tl, 'opaque', spec.id);
   if (spec.kind === 'platform') {
     const [sx0, sz0, sx1, sz1] = edgeBoundsFor(spec.edge_plan.step, r, 4, 0, 6);
-    emit('dk', [px0, fy, pz0, px1, isGrate ? surfY - 1 : surfY, pz1], 'volume_platform');
-    emit('st', [sx0, fy, sz0, sx1, fy + Math.floor(spec.height_16 / 2), sz1], 'volume_step');
+    emit(
+      'dk',
+      [px0, fy, pz0, px1, isGrate ? surfY - 1 : surfY, pz1],
+      'volume_platform',
+      'platform',
+    );
+    emit(
+      'st',
+      [sx0, fy, sz0, sx1, fy + Math.floor(spec.height_16 / 2), sz1],
+      'volume_step',
+      'edge',
+    );
     return;
   }
   const [pitBot, pitTop] = isGrate ? [surfY - 1.5, surfY - 1] : [surfY - 1, surfY];
   const rimBot = isGrate ? surfY - 1 : surfY;
-  emit('pt', [px0 + 2, pitBot, pz0 + 2, px1 - 2, pitTop, pz1 - 2], 'volume_sunken');
-  emit('rn', [px0, rimBot, pz0, px1, fy, pz0 + 2], 'volume_sunken_rim', c.tile);
-  emit('rs', [px0, rimBot, pz1 - 2, px1, fy, pz1], 'volume_sunken_rim', c.tile);
-  emit('rw', [px0, rimBot, pz0 + 2, px0 + 2, fy, pz1 - 2], 'volume_sunken_rim', c.tile);
-  emit('re', [px1 - 2, rimBot, pz0 + 2, px1, fy, pz1 - 2], 'volume_sunken_rim', c.tile);
+  emit('pt', [px0 + 2, pitBot, pz0 + 2, px1 - 2, pitTop, pz1 - 2], 'volume_sunken', 'platform');
+  emit('rn', [px0, rimBot, pz0, px1, fy, pz0 + 2], 'volume_sunken_rim', 'edge', c.tile);
+  emit('rs', [px0, rimBot, pz1 - 2, px1, fy, pz1], 'volume_sunken_rim', 'edge', c.tile);
+  emit('rw', [px0, rimBot, pz0 + 2, px0 + 2, fy, pz1 - 2], 'volume_sunken_rim', 'edge', c.tile);
+  emit('re', [px1 - 2, rimBot, pz0 + 2, px1, fy, pz1 - 2], 'volume_sunken_rim', 'edge', c.tile);
 };
 
 const emitVolumeFloorPattern = (
+  catalog: StructureCatalog,
   c: VolCtx,
   spec: PlatformVolumeSpec,
   rectInfo: ReturnType<typeof resolvePlatformRect>,
@@ -96,6 +96,7 @@ const emitVolumeFloorPattern = (
 ): void => {
   if (!spec.floor_pattern) return;
   const tiles = resolveShellTiles(
+    catalog,
     c.room.style_dna.arch,
     c.room.room_palette,
     spec.trim_tile ?? c.room.architecture.trim_tile,
@@ -118,7 +119,11 @@ const recordSunkenCells = (c: VolCtx, ox: number, oz: number, w: number, d: numb
     for (let x = ox; x < ox + w; x += 1) c.sunken.push([x, c.room.bounds_from[1], z]);
 };
 
-const emitPlatformOrSunken = (c: VolCtx, spec: PlatformVolumeSpec): void => {
+const emitPlatformOrSunken = (
+  catalog: StructureCatalog,
+  c: VolCtx,
+  spec: PlatformVolumeSpec,
+): void => {
   const absH = Math.abs(spec.height_16);
   const badSign =
     (spec.kind === 'platform' && spec.height_16 < 0) ||
@@ -141,7 +146,7 @@ const emitPlatformOrSunken = (c: VolCtx, spec: PlatformVolumeSpec): void => {
     (oz + d) * U,
   ];
   emitPlatformBoxes(c, spec, rect, fy, surfY, spec.trim_tile ?? c.tile);
-  emitVolumeFloorPattern(c, spec, rectInfo, rect, surfY);
+  emitVolumeFloorPattern(catalog, c, spec, rectInfo, rect, surfY);
   if (spec.kind === 'sunken') recordSunkenCells(c, ox, oz, w, d);
   if (spec.railing && spec.railing !== 'none')
     emitRailing(
@@ -166,8 +171,20 @@ const emitMezzanineSupports = (
   const [p0x, p0z, p1x, p1z] = alongX
     ? [r[0], rPos - 2, r[2] - 4, rPos - 2]
     : [rPos - 2, r[1], rPos - 2, r[3] - 4];
-  pushBox(c, `mez_${spec.id}_p1`, [p0x, fy, p0z, p0x + 4, deckBot, p0z + 4], 'mezzanine_pillar');
-  pushBox(c, `mez_${spec.id}_p2`, [p1x, fy, p1z, p1x + 4, deckBot, p1z + 4], 'mezzanine_pillar');
+  pushBox(
+    c,
+    'pillar',
+    `mez_${spec.id}_p1`,
+    [p0x, fy, p0z, p0x + 4, deckBot, p0z + 4],
+    'mezzanine_pillar',
+  );
+  pushBox(
+    c,
+    'pillar',
+    `mez_${spec.id}_p2`,
+    [p1x, fy, p1z, p1x + 4, deckBot, p1z + 4],
+    'mezzanine_pillar',
+  );
 };
 
 const emitMezzanine = (c: VolCtx, spec: MezzanineVolumeSpec): void => {
@@ -178,6 +195,7 @@ const emitMezzanine = (c: VolCtx, spec: MezzanineVolumeSpec): void => {
   const r = [ox * U, oz * U, (ox + w) * U, (oz + d) * U] as const;
   pushBox(
     c,
+    'deck',
     `mez_${spec.id}_dk`,
     [r[0], deckBot, r[1], r[2], deckTop, r[3]],
     'volume_mezzanine',
@@ -196,19 +214,21 @@ const emitMezzanine = (c: VolCtx, spec: MezzanineVolumeSpec): void => {
 
 /** Generates sculpted spatial volumes (platform, sunken, mezzanine, open_truss, alcove, partition). */
 export const buildSculptedVolumes = (
+  catalog: StructureCatalog,
   room: InteriorRoomInput,
   alcoveThickWall?: ReadonlyMap<string, boolean>,
 ): InteriorVolumeResult => {
   const c: VolCtx = {
     room,
-    tile: ARCH_TIMBER[room.style_dna.arch],
+    bellowsTile: catalog.style(room.style_dna.arch).bellows_tile,
+    tile: catalog.style(room.style_dna.arch).timber,
     boxes: [],
     carveSpecs: [],
     doorways: [],
     sunken: [],
   };
   for (const vol of room.volumes) {
-    if (vol.kind === 'platform' || vol.kind === 'sunken') emitPlatformOrSunken(c, vol);
+    if (vol.kind === 'platform' || vol.kind === 'sunken') emitPlatformOrSunken(catalog, c, vol);
     else if (vol.kind === 'mezzanine') emitMezzanine(c, vol);
     else if (vol.kind === 'open_truss') emitOpenTruss(c, vol);
     else if (vol.kind === 'alcove') emitAlcove(c, vol, alcoveThickWall?.get(vol.id) ?? true);

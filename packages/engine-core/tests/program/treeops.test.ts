@@ -25,7 +25,7 @@ const BOTH = 'bark = "minecraft:oak_log"; leaves = "minecraft:oak_leaves";';
 const BARK = 'bark = "minecraft:oak_log";';
 const treeSource = (
   body: string,
-  header = 'role = tree; origin_y = -2;',
+  header = 'traits { tags = [tree]; } origin_y = -2;',
   palette = BOTH,
 ): string => `ashfox 1
 structure oak_test {
@@ -197,7 +197,7 @@ const compileCells = (cells: readonly TreeCell[], originY = -2, palette = BOTH):
       cells
         .map(([x, y, z, block]) => `set { at = (${x}b, ${y}b, ${z}b); block = ${block}; }`)
         .join('\n') || 'carve { from = (0b, 0b, 0b); to = (0b, 0b, 0b); }',
-      `role = tree; origin_y = ${originY};`,
+      `traits { tags = [tree]; } origin_y = ${originY};`,
       palette,
     ),
   );
@@ -343,7 +343,7 @@ assert.equal(voxelDigest(compile(treeSource(ARC, undefined, BARK))), voxelDigest
 const buried = compile(
   treeSource(
     `limb { from = (7b, -12b, 7b); to = (7b, trunk_h, 7b); radius = 1; end_radius = 0; block = bark; }\n  ${CROWN}`,
-    'role = tree; origin_y = -12;',
+    'traits { tags = [tree]; } origin_y = -12;',
   ),
 );
 assert.equal(buried.audit.passed, true, JSON.stringify(buried.audit.hardGates));
@@ -352,7 +352,7 @@ const underground = compile(
   treeSource(
     'limb { from = (7b, -12b, 7b); to = (7b, -5b, 7b); radius = 1; block = bark; }\n  ' +
       'canopy { center = (7b, -3b, 7b); radii = (3, 2, 3); block = leaves; }',
-    'role = tree; origin_y = -12;',
+    'traits { tags = [tree]; } origin_y = -12;',
   ),
 );
 assert.equal(underground.audit.passed, false);
@@ -473,7 +473,7 @@ const main = async (): Promise<void> => {
     opaque += 1;
   }
   assert.ok(opaque > 0, 'cutout atlas carries the oak leaf tile');
-  console.log('treeops: role=tree limb/canopy/designs, tree audit and cutout GLB verified');
+  console.log('treeops: tree-tagged limb/canopy/designs, tree audit and cutout GLB verified');
 };
 
 const pending = main().catch((err) => {

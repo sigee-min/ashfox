@@ -173,7 +173,7 @@ for (const material of ['spruce', 'ridge', 'trim', 'bark', 'glass', 'brick']) {
 for (const [body, suggestion] of [
   ['alcove a { kind = fireplce; }', 'fireplace'],
   ['alcove a { kind = unknown; }', 'fireplace'],
-  ['story tea_ceremny {}', 'tea_ceremony'],
+  ['story tavern_mel {}', 'tavern_meal'],
   ['drapery curtins {}', 'curtains'],
   ['platform p { railing = timbr; }', 'timber'],
   ['mezzanine m { on = north; railing = glss; }', 'glass'],

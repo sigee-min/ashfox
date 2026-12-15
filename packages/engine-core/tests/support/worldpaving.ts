@@ -1,3 +1,4 @@
+import { testStructureCatalog } from './look';
 import type { SourceSpan } from '../../src/project/source/contract';
 import type {
   CivilRegime,
@@ -173,6 +174,7 @@ export const makeFixtureVillage = (
         placement: {
           settlement: `test_${regime}`,
           structure: 'tavern',
+          building: testStructureCatalog.building([]),
           alias: 'hall',
           position: [cx + 9, 12, cz + 8],
           facingDeg: 270,

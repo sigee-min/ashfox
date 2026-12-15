@@ -186,7 +186,9 @@ const referenceCandidates = (ctx, expr) => {
 };
 
 const readValue = (ctx, type, expr, depth) => {
-  if (depth > 3 && (expr.kind === 'map' || expr.kind === 'list')) {
+  // A flat tag vector is a bounded leaf. It cannot introduce nested records.
+  const tags = type.kind === 'list' && type.of.kind === 'tag' && expr.kind === 'list';
+  if (depth > 3 && !tags && (expr.kind === 'map' || expr.kind === 'list')) {
     return report(ctx, expr.span, { type: 'nesting depth', range: [0, 3] }, String(depth));
   }
   if (type.kind === 'range' && expr.kind === 'range')

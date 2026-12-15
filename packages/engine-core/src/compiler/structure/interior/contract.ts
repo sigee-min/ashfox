@@ -1,3 +1,4 @@
+import type { RoomProgram } from '../../../project/program/syntax/schemas';
 import type { interiorKinds } from '../../../../../library/sdk/language/interior';
 import type { Vec2, Vec3 } from '../../../model/identity';
 import type {
@@ -9,16 +10,11 @@ import type {
 } from '../../../project/structure/contract';
 import {
   CEILING_FINISHES,
-  STYLE_DNA_ARCHES,
-  STYLE_DNA_MOODS,
   type BaseboardStyle,
   type CeilingFinish,
   type CeilingStyle,
   type FloorPatternStyle,
   type InteriorAnchor,
-  type InteriorArchKind,
-  type InteriorGroupAst,
-  type InteriorMoodKind,
   type InteriorPropAst,
   type InteriorRoomOp,
   type InteriorSubItemAst,
@@ -49,8 +45,6 @@ export {
 
 export {
   CEILING_FINISHES,
-  STYLE_DNA_ARCHES,
-  STYLE_DNA_MOODS,
   type BaseboardStyle,
   type CeilingFinish,
   type CeilingStyle,
@@ -60,12 +54,13 @@ export {
   type WainscotStyle,
 };
 
+export const STATION_HOOK = 'station';
 export const SUBVOXEL_UNITS_PER_BLOCK = 16 as const;
 export const VANILLA_NBT_DATA_VERSION = 3955 as const;
 export const MIN_VANILLA_HEADROOM_BLOCKS = 2 as const;
 
-export type StyleDnaArch = InteriorArchKind;
-export type StyleDnaMood = InteriorMoodKind;
+export type StyleDnaArch = string;
+export type StyleDnaMood = string;
 
 export interface StyleDna {
   readonly arch: StyleDnaArch;
@@ -87,67 +82,35 @@ export interface InteriorArchitectureSpec {
   readonly strip_light_color?: string;
 }
 
-export type ConcretePropKind =
-  | 'table'
-  | 'l_counter'
-  | 'sofa'
-  | 'shelving'
-  | 'terminal'
-  | 'console_terminal'
-  | 'dining_set'
-  | 'low_table'
-  | 'cushion'
-  | 'chair'
-  | 'swivel_chair'
-  | 'stool'
-  | 'bed'
-  | 'nightstand'
-  | 'wardrobe'
-  | 'fireplace'
-  | 'barrel_rack'
-  | 'display_case'
-  | 'cabinet'
-  | 'holo_screen'
-  | 'counter'
-  | 'wall_shelf'
-  | 'rug'
-  | 'pendant'
-  | 'chandelier'
-  | 'custom_prop'
-  | 'cooking_stove'
-  | 'pot_rack'
-  | 'washstand'
-  | 'loom'
-  | 'woodpile'
-  | 'grain_sacks'
-  | 'linen_basket'
-  | 'spice_shelf'
-  | 'tool_rack'
-  | 'quench_trough'
-  | 'anvil'
-  | 'bench';
-
-export type InteriorPropKind =
-  ConcretePropKind | 'hearth_lounge' | 'study_nook' | 'tavern_bar' | 'bedroom_suite';
+export interface PlayableCollider {
+  readonly from: Vec3;
+  readonly to: Vec3;
+  readonly material: NonNullable<import('../../assets/contract').AssetProfile['contact']>;
+}
 
 export interface InteriorPropSpec {
+  readonly profile?: import('../../assets/contract').AssetProfile;
+  readonly material?: PlayableCollider['material'];
   readonly id: string;
-  readonly kind: InteriorPropKind;
+
   readonly zone_id?: string;
   readonly group_id?: string;
+  /** Vertical contact with the anchor of a rigid arrangement. */
+  readonly group_support?: true;
   readonly at: Vec3;
   readonly size?: IntVec2;
   readonly facing: CardinalFacing;
   readonly facing_explicit?: boolean;
   readonly at_explicit?: boolean;
-  readonly style_override?: StyleDnaArch;
-  readonly seat_count?: number;
-  readonly auto_join?: boolean;
   readonly rotation_deg?: number;
-  readonly organic_jitter?: number;
+
   readonly mount_on?: MountSurface;
-  readonly drop_b?: number;
   readonly asset_alias?: string;
+  readonly model?: string;
+  readonly scatter?: InteriorPropAst['scatter'];
+  readonly query?: InteriorPropAst['query'];
+  readonly arrangement?: string;
+  readonly against?: 'wall';
 }
 
 /** A prop awaiting room-wide identity validation, with its originating directive. */
@@ -162,19 +125,10 @@ export interface FramedWallLineAnchor {
     | { readonly item: 'prop'; readonly spec: LoweredInteriorProp }
   )[];
 }
-export interface FramedWallLineGroup {
-  readonly id: string;
-  readonly kind: 'wall_line';
-  readonly anchors: readonly FramedWallLineAnchor[];
-}
-export type FramedFocalGroup = Omit<InteriorGroupAst, 'kind'> & {
-  readonly kind: Exclude<InteriorGroupAst['kind'], 'wall_line'>;
-};
-export type FramedInteriorGroup = FramedWallLineGroup | FramedFocalGroup;
 export type FramedInteriorRoomOp = Omit<InteriorRoomOp, 'op' | 'volumes' | 'groups' | 'dna'> & {
   readonly dna: StyleDna;
   readonly volumes: readonly FramedInteriorVolume[];
-  readonly groups: readonly FramedInteriorGroup[];
+  readonly groups: readonly FramedWallLineAnchor[];
 };
 
 export type InteriorStoryKind = (typeof interiorKinds.story)[number];
@@ -239,6 +193,7 @@ export interface InteriorStairSpan {
 }
 
 export interface InteriorRoomInput {
+  readonly program?: RoomProgram;
   readonly room_id: string;
   readonly kind: string;
   readonly style_dna: StyleDna;
@@ -257,7 +212,36 @@ export interface InteriorRoomInput {
 
 export type InteriorRenderLayer = 'opaque' | 'cutout' | 'emissive' | 'translucent';
 
+export type ClearanceBox = Pick<
+  SubVoxelBoxIR,
+  'collides' | 'fixture' | 'from_16' | 'to_16' | 'rotation_y_deg' | 'pivot_16'
+> &
+  Partial<Pick<SubVoxelBoxIR, 'layer'>>;
 export interface SubVoxelBoxIR {
+  readonly collides: boolean;
+  readonly contactShade: boolean;
+  readonly lightSource: boolean;
+  readonly fixture?:
+    | 'deck'
+    | 'platform'
+    | 'edge'
+    | 'grate'
+    | 'rail'
+    | 'truss'
+    | 'pillar'
+    | 'divider'
+    | 'door'
+    | 'recess'
+    | 'inset'
+    | 'trim'
+    | 'overhead'
+    | 'mounted'
+    | 'curtain'
+    | 'fabric'
+    | 'pane'
+    | 'detail'
+    | 'story';
+  readonly clutter?: { readonly surface: string; readonly item: string };
   readonly id: string;
   readonly from_16: Vec3;
   readonly to_16: Vec3;
@@ -343,18 +327,23 @@ export type PlayableInteriorHook =
       color: string;
       default_on: boolean;
       light_id: string;
+      emission?: {
+        readonly kind?: (typeof interiorKinds.emission)[number];
+        readonly intensity?: number;
+        readonly radius?: number;
+      };
     }>
   | Readonly<{
-      kind: 'station';
+      kind: typeof STATION_HOOK;
       id: string;
       position: Vec3;
       facing: CardinalFacing;
-      station_kind: InteriorPropKind | InteriorStoryKind;
+      station_kind: string;
     }>
   | Readonly<{
       kind: 'audio_emitter';
       id: string;
-      cue_kind: InteriorAudioCueKind;
+      cue_kind: string;
       sound_id: string;
       position: Vec3;
       radius: number;

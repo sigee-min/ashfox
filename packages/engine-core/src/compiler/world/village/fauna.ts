@@ -15,7 +15,7 @@ import {
   type WorldTimeStage,
 } from '../../../../../../packages/library/sdk/spec/worldManifest';
 import { traceLoop, type LifeSpot } from './lifeLoop';
-import { buildingRoleProfile } from './roles';
+import { siteProfile } from './roles';
 import type { VillageWalk } from './walkGrid';
 import { largestYardPatch } from './walkGrid';
 
@@ -42,7 +42,7 @@ const henYards = (s: WorldCompiledSettlement): readonly AnimalYard[] => {
   const bins = new WorldSpatialBins<PlacementBox>(HEN_RANGE_M * 2);
   for (const p of s.placements) bins.add(placementBounds(p), p);
   return s.placements.flatMap((p): readonly AnimalYard[] => {
-    const kit = buildingRoleProfile(p.role).yard;
+    const kit = siteProfile(p.building).yard;
     const [x, , z] = p.position;
     const keepsHens = kit === 'farm' || (kit === 'cottage' && hash2d(x, z, 719) < HEN_SHARE);
     if (!keepsHens) return [];

@@ -1,3 +1,4 @@
+import { structureFrameOffset } from './frame';
 import type { Vec3 } from '../../../model/identity';
 import type { PlayableCollider, StructureGrid } from '../contract';
 import { rotatedBoxBounds16 } from '../interior/zoneRect';
@@ -264,17 +265,7 @@ export const collectStaticBlockColliders = (
   descriptors: readonly BlockDescriptor[],
 ): readonly Pick<PlayableCollider, 'from' | 'to'>[] => mergeGridColliders(grid, descriptors, true);
 
-const NON_COLLIDING_INTERIOR_TAGS =
-  'drapery:,floor_,baseboard_,wainscot_,molding_,ceiling_,window_pane_,partition_door,story_,story:,clutter:,wall_sconce,wall_frame,wall_shelf,corner_post,rug,alcove_display,alcove_shrine,alcove_altar,alcove_tokonoma'.split(
-    ',',
-  );
-
-const isCollidingInteriorBox = (tag: string): boolean =>
-  !NON_COLLIDING_INTERIOR_TAGS.some((p) => tag.startsWith(p));
-
-const isStaticInteriorBox = (tag: string): boolean =>
-  isCollidingInteriorBox(tag) && /^(?:volume_|partition_|railing_|mezzanine_pillar)/u.test(tag);
-
+const fixed = new Set(['deck', 'platform', 'edge', 'rail', 'pillar', 'divider']);
 const interiorBoxBounds = (
   grid: StructureGrid,
   box: NonNullable<StructureGrid['interiors']>[number]['ir']['boxes'][number],
@@ -294,7 +285,7 @@ export const collectStaticInteriorColliders = (
 ): readonly Pick<PlayableCollider, 'from' | 'to'>[] =>
   (grid.interiors ?? []).flatMap((room) =>
     room.ir.boxes
-      .filter((box) => isStaticInteriorBox(box.semantic_tag ?? ''))
+      .filter((box) => box.collides && box.fixture && fixed.has(box.fixture))
       .map((box) => interiorBoxBounds(grid, box)),
   );
 
@@ -304,17 +295,28 @@ export const collectInteriorColliders = (
 ): readonly PlayableCollider[] => {
   const [w, , d] = grid.size;
   const [hw, hd] = [w / 2, d / 2];
-  const originY = grid.originY ?? 0;
+  const [, originY] = structureFrameOffset(grid);
   const raw: InteriorColliderInput[] = [];
   const clearCells: Vec3[] = [];
-  (grid.interiors ?? []).forEach((room, roomIndex) => {
+  const mounted: PlayableCollider[] = [];
+  const world = ([x, y, z]: Vec3): Vec3 => [x - hw, y + originY, z - hd];
+  const interiors = grid.interiors;
+  if (!interiors) return [];
+  interiors.forEach((room, roomIndex) => {
     clearCells.push(
       ...clearCellsToWorld(room.ir.clear_path_cells, hw, hd).map(
         (c) => [c[0], c[1] + originY, c[2]] as const,
       ),
     );
+    for (const collider of room.custom_mounts.flatMap((m) => m.colliders)) {
+      mounted.push({
+        from: world(collider.from),
+        to: world(collider.to),
+        material: collider.material,
+      });
+    }
     for (const box of room.ir.boxes) {
-      if (!isCollidingInteriorBox(box.semantic_tag ?? '')) continue;
+      if (!box.collides) continue;
       const material: ColliderMaterial =
         box.layer === 'translucent' ? 'glass' : tileSemantics(catalog, box.tile_id).material;
       raw.push({
@@ -326,5 +328,6 @@ export const collectInteriorColliders = (
       });
     }
   });
-  return mergeInteriorColliders(raw, clearCells);
+  const merged = mergeInteriorColliders(raw, clearCells);
+  return merged.concat(mounted);
 };

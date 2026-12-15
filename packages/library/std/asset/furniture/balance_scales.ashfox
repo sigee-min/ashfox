@@ -1,0 +1,30 @@
+ashfox 1
+model balance_scales {
+  import "std/asset/furniture/frame" as frame;
+  import "std/asset/furniture/decor_finishes" as finishes;
+
+  traits { tags = [brass_scales, scales]; access = [north]; activities = [weigh]; contact = metal; mount = surface; }
+  anchor inspect : frame.Examine { at = (0u, 5u, 0u); action = "weigh"; }
+  export skeleton BalanceScalesFrame implements frame.FurnitureRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+  }
+  component BalanceScales {
+    requires rig rigging : frame.FurnitureRig;
+    requires surface skin : finishes.BalanceScalesFinish;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube base { origin = (-2u, 0u, -1u); size = (4u, 1u, 2u); surface = skin.spruce1; }
+        cube shaft { origin = (0u, 1u, 0u); size = (1u, 4u, 1u); surface = skin.brass1; }
+        cube beam { origin = (-3u, 5u, 0u); size = (7u, 1u, 1u); surface = skin.brass2; }
+        cube left { origin = (-3u, 3u, 0u); size = (1u, 2u, 1u); surface = skin.birch1; }
+        cube right { origin = (3u, 3u, 0u); size = (1u, 2u, 1u); surface = skin.birch1; }
+        cube west { origin = (-4u, 2u, -1u); size = (3u, 1u, 3u); surface = skin.brass3; }
+        cube east { origin = (2u, 2u, -1u); size = (3u, 1u, 3u); surface = skin.brass3; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = BalanceScalesFrame;
+  use BalanceScales as body { rigging = frame.FurnitureRig; skin = finishes.BalanceScalesFinish; }
+}

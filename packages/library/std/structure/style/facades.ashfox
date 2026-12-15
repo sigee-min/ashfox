@@ -1,0 +1,121 @@
+ashfox 1 module facades {
+  export design ScifiSection : trim_profile {
+    arch = scifi; family = scifi; primary_tile = scifi_rib; bracket_tile = scifi_rib; corbel_tile = scifi_rib; arch_tile = scifi_rib;
+      belt_tile = scifi_rib; accent_tile = scifi_led_cyan; accent_layer = emissive; mullion_tile = scifi_rib; show_flower_box = false;
+      timber_frame = false; warm_tile = scifi_led_amber;
+    plinth = { style = armored_skirt; tile = scifi_rib; cap_tile = anodized_metal; reveal_tile = scifi_led_cyan; depth = 2; height = 8;
+      cap_height = 2.5; };
+    frame = { always_corner_pilasters = true; pilaster_depth = 2; primary_tile = scifi_rib; accent_style = conduit_seam;
+      shoe_tile = anodized_metal; capital_tile = scifi_rib; accent_tile = scifi_led_cyan; accent_layer = emissive; belt_depth = 2.5;
+      belt_height = 3.5; belt_tile = scifi_rib; };
+    opening = { pane_tile = scifi_led_cyan; pane_layer = emissive; header_style = beveled_frame; jamb_depth = 2; header_accent = true;
+      header_depth = 2.8; sill_depth = 2.6; recess_depth = 5.5; jamb_tile = scifi_rib; header_tile = scifi_rib; keystone_tile = anodized_metal;
+      sill_tile = scifi_rib; mullion_tile = scifi_rib; arch_tile = scifi_rib; window_accent = diagnostic_trim; section = [(0, 4), (-0.6, 6)]; };
+    canopy = { style = armored_visor; roof_tile = scifi_rib; trim_tile = anodized_metal; bracket_tile = scifi_rib; projection = 12;
+      accent_tile = scifi_led_cyan; accent_layer = emissive; };
+    crown = { eave_style = armored_eave; ridge_beam_tile = scifi_rib; finial_tile = scifi_led_cyan; eave_tile = scifi_rib;
+      bracket_tile = anodized_metal; parapet_style = armored_coping; coping_tile = scifi_rib; coping_accent_tile = scifi_led_cyan; };
+    details = { pipe_tile = brushed_metal; pipe_bracket_tile = anodized_metal; sconce_frame_tile = scifi_rib; sconce_glow_tile = scifi_led_cyan;
+      vent_frame_tile = scifi_rib; vent_grille_tile = anodized_metal; };
+  }
+  export design ModernSection : trim_profile {
+    arch = modern; family = modern; primary_tile = anodized_mullion; bracket_tile = anodized_mullion; corbel_tile = concrete_coping;
+      arch_tile = concrete_coping; belt_tile = concrete_coping; accent_tile = anodized_mullion; accent_layer = opaque;
+      mullion_tile = anodized_mullion; show_flower_box = false; timber_frame = false;
+    plinth = { style = shadow_reveal; tile = concrete_coping; cap_tile = concrete_coping; reveal_tile = anodized_mullion; depth = 1.6;
+      height = 7; cap_height = 2; };
+    frame = { always_corner_pilasters = true; pilaster_depth = 1.5; primary_tile = anodized_mullion; accent_style = anodized_reveal;
+      shoe_tile = concrete_coping; capital_tile = concrete_coping; accent_tile = anodized_mullion; accent_layer = opaque; belt_depth = 2;
+      belt_height = 2.5; belt_tile = concrete_coping; };
+    opening = { pane_tile = window_glow; pane_layer = opaque; header_style = cornice_hood; jamb_depth = 1.6; header_accent = false;
+      header_depth = 2.8; sill_depth = 2.6; recess_depth = 5.5; jamb_tile = anodized_mullion; header_tile = concrete_coping;
+      keystone_tile = anodized_mullion; sill_tile = concrete_coping; mullion_tile = anodized_mullion; arch_tile = concrete_coping;
+      window_accent = brise_soleil; section = [(0, 1.2), (1, 4.6)]; };
+    canopy = { style = flat_cantilever; roof_tile = concrete_coping; trim_tile = anodized_mullion; bracket_tile = anodized_mullion;
+      projection = 13; accent_layer = opaque; };
+    crown = { eave_style = sleek_fascia; ridge_beam_tile = anodized_mullion; finial_tile = smooth_stone; eave_tile = concrete_coping;
+      bracket_tile = anodized_mullion; parapet_style = sleek_coping; coping_tile = smooth_stone; coping_accent_tile = anodized_mullion; };
+    details = { pipe_tile = anodized_mullion; pipe_bracket_tile = anodized_metal; sconce_frame_tile = anodized_mullion;
+      sconce_glow_tile = window_glow; vent_frame_tile = concrete_coping; vent_grille_tile = anodized_mullion; };
+  }
+  export design DungeonSection : trim_profile {
+    arch = dungeon; family = industrial; primary_tile = weathered_stone; bracket_tile = riveted_iron; corbel_tile = weathered_stone;
+      arch_tile = weathered_stone; belt_tile = riveted_iron; accent_tile = weathered_stone; accent_layer = opaque; mullion_tile = riveted_iron;
+      show_flower_box = false; timber_frame = false;
+    plinth = { style = armored_skirt; tile = deepslate_bricks; cap_tile = chiseled_stone_bricks; reveal_tile = corrugated_steel; depth = 2.2;
+      height = 9; cap_height = 2.5; };
+    frame = { always_corner_pilasters = true; pilaster_depth = 2; primary_tile = weathered_stone; accent_style = gusset_collar;
+      shoe_tile = deepslate_bricks; capital_tile = chiseled_stone_bricks; accent_tile = weathered_stone; accent_layer = opaque; belt_depth = 2.5;
+      belt_height = 3.5; belt_tile = weathered_stone; };
+    opening = { pane_tile = soul_lantern; pane_layer = emissive; header_style = keystone_arch; jamb_depth = 2; header_accent = false;
+      header_depth = 2.6; sill_depth = 2.6; recess_depth = 5.5; jamb_tile = weathered_stone; header_tile = weathered_stone;
+      keystone_tile = chiseled_stone_bricks; sill_tile = deepslate_tiles; mullion_tile = riveted_iron; arch_tile = weathered_stone;
+      window_accent = shutter_bracket; section = [(0, 4), (0.5, 6)]; };
+    canopy = { style = arch_hood; roof_tile = deepslate_tiles; trim_tile = weathered_stone; bracket_tile = riveted_iron; projection = 11;
+      accent_layer = opaque; };
+    crown = { eave_style = dentil_course; ridge_beam_tile = deepslate_tiles; finial_tile = chiseled_stone_bricks; eave_tile = deepslate_tiles;
+      bracket_tile = riveted_iron; parapet_style = stepped_coping; coping_tile = weathered_stone; coping_accent_tile = chiseled_stone_bricks; };
+    details = { pipe_tile = iron_flue; pipe_bracket_tile = riveted_iron; sconce_frame_tile = riveted_iron; sconce_glow_tile = soul_lantern;
+      vent_frame_tile = weathered_stone; vent_grille_tile = iron_bars; };
+  }
+  export design GothicSection : trim_profile {
+    arch = gothic; family = industrial; primary_tile = weathered_stone; bracket_tile = riveted_iron; corbel_tile = weathered_stone;
+      arch_tile = weathered_stone; belt_tile = riveted_iron; accent_tile = weathered_stone; accent_layer = opaque; mullion_tile = riveted_iron;
+      show_flower_box = false; timber_frame = false;
+    plinth = { style = armored_skirt; tile = deepslate_bricks; cap_tile = chiseled_stone_bricks; reveal_tile = corrugated_steel; depth = 2.2;
+      height = 9; cap_height = 2.5; };
+    frame = { always_corner_pilasters = true; pilaster_depth = 2; primary_tile = weathered_stone; accent_style = gusset_collar;
+      shoe_tile = deepslate_bricks; capital_tile = chiseled_stone_bricks; accent_tile = weathered_stone; accent_layer = opaque; belt_depth = 2.5;
+      belt_height = 3.5; belt_tile = weathered_stone; };
+    opening = { pane_tile = soul_lantern; pane_layer = emissive; header_style = keystone_arch; jamb_depth = 2; header_accent = false;
+      header_depth = 2.6; sill_depth = 2.6; recess_depth = 5.5; jamb_tile = weathered_stone; header_tile = weathered_stone;
+      keystone_tile = chiseled_stone_bricks; sill_tile = deepslate_tiles; mullion_tile = riveted_iron; arch_tile = weathered_stone;
+      window_accent = shutter_bracket; section = [(0, 4), (0.5, 6)]; };
+    canopy = { style = arch_hood; roof_tile = deepslate_tiles; trim_tile = weathered_stone; bracket_tile = riveted_iron; projection = 11;
+      accent_layer = opaque; };
+    crown = { eave_style = dentil_course; ridge_beam_tile = deepslate_tiles; finial_tile = chiseled_stone_bricks; eave_tile = deepslate_tiles;
+      bracket_tile = riveted_iron; parapet_style = stepped_coping; coping_tile = weathered_stone; coping_accent_tile = chiseled_stone_bricks; };
+    details = { pipe_tile = iron_flue; pipe_bracket_tile = riveted_iron; sconce_frame_tile = riveted_iron; sconce_glow_tile = soul_lantern;
+      vent_frame_tile = weathered_stone; vent_grille_tile = iron_bars; };
+  }
+  export design IndustrialSection : trim_profile {
+    arch = industrial; family = industrial; primary_tile = riveted_iron; bracket_tile = riveted_iron; corbel_tile = weathered_stone;
+      arch_tile = weathered_stone; belt_tile = riveted_iron; accent_tile = weathered_stone; accent_layer = opaque; mullion_tile = riveted_iron;
+      show_flower_box = false; timber_frame = false;
+    plinth = { style = armored_skirt; tile = riveted_iron; cap_tile = weathered_stone; reveal_tile = corrugated_steel; depth = 2; height = 8;
+      cap_height = 2.5; };
+    frame = { always_corner_pilasters = true; pilaster_depth = 2; primary_tile = riveted_iron; accent_style = gusset_collar;
+      shoe_tile = weathered_stone; capital_tile = corrugated_steel; accent_tile = weathered_stone; accent_layer = opaque; belt_depth = 2.5;
+      belt_height = 3.5; belt_tile = riveted_iron; };
+    opening = { pane_tile = window_glow; pane_layer = emissive; header_style = beveled_frame; jamb_depth = 2; header_accent = false;
+      header_depth = 2.6; sill_depth = 2.6; recess_depth = 5.5; jamb_tile = riveted_iron; header_tile = riveted_iron;
+      keystone_tile = corrugated_steel; sill_tile = weathered_stone; mullion_tile = riveted_iron; arch_tile = weathered_stone;
+      window_accent = shutter_bracket; section = [(0, 4), (-0.6, 6)]; };
+    canopy = { style = armored_visor; roof_tile = corrugated_steel; trim_tile = riveted_iron; bracket_tile = riveted_iron; projection = 12;
+      accent_layer = opaque; };
+    crown = { eave_style = armored_eave; ridge_beam_tile = corrugated_steel; finial_tile = iron_flue; eave_tile = riveted_iron;
+      bracket_tile = riveted_iron; parapet_style = armored_coping; coping_tile = riveted_iron; coping_accent_tile = corrugated_steel; };
+    details = { pipe_tile = iron_flue; pipe_bracket_tile = riveted_iron; sconce_frame_tile = riveted_iron; sconce_glow_tile = lantern;
+      vent_frame_tile = riveted_iron; vent_grille_tile = iron_bars; };
+  }
+  export design PostapocSection : trim_profile {
+    arch = postapoc; family = industrial; primary_tile = rusted_iron; bracket_tile = rusted_iron; corbel_tile = weathered_stone;
+      arch_tile = weathered_stone; belt_tile = rusted_iron; accent_tile = weathered_stone; accent_layer = opaque; mullion_tile = rusted_iron;
+      show_flower_box = false; timber_frame = false;
+    plinth = { style = armored_skirt; tile = rusted_iron; cap_tile = weathered_stone; reveal_tile = corrugated_steel; depth = 2; height = 8;
+      cap_height = 2.5; };
+    frame = { always_corner_pilasters = true; pilaster_depth = 2; primary_tile = rusted_iron; accent_style = gusset_collar;
+      shoe_tile = weathered_stone; capital_tile = corrugated_steel; accent_tile = weathered_stone; accent_layer = opaque; belt_depth = 2.5;
+      belt_height = 3.5; belt_tile = rusted_iron; };
+    opening = { pane_tile = window_glow; pane_layer = emissive; header_style = beveled_frame; jamb_depth = 2; header_accent = false;
+      header_depth = 2.6; sill_depth = 2.6; recess_depth = 5.5; jamb_tile = rusted_iron; header_tile = rusted_iron;
+      keystone_tile = corrugated_steel; sill_tile = weathered_stone; mullion_tile = rusted_iron; arch_tile = weathered_stone;
+      window_accent = shutter_bracket; section = [(0, 4), (-0.6, 6)]; };
+    canopy = { style = armored_visor; roof_tile = corrugated_steel; trim_tile = rusted_iron; bracket_tile = rusted_iron; projection = 12;
+      accent_layer = opaque; };
+    crown = { eave_style = armored_eave; ridge_beam_tile = corrugated_steel; finial_tile = iron_flue; eave_tile = rusted_iron;
+      bracket_tile = rusted_iron; parapet_style = armored_coping; coping_tile = rusted_iron; coping_accent_tile = corrugated_steel; };
+    details = { pipe_tile = iron_flue; pipe_bracket_tile = riveted_iron; sconce_frame_tile = rusted_iron; sconce_glow_tile = lantern;
+      vent_frame_tile = rusted_iron; vent_grille_tile = iron_bars; };
+  }
+}

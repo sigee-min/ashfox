@@ -1,7 +1,18 @@
 ashfox 1
 structure carousel_pavilion {
+  import "std/structure/style/interiors" as styles;
+  import "std/asset/furniture/brass_tankard" as f_brass_tankard;
+  import "std/asset/furniture/cabinet" as f_cabinet;
+  import "std/asset/furniture/display_case" as f_display_case;
+  import "std/asset/furniture/floor_cushion" as f_floor_cushion;
+  import "std/structure/arrangement/groups" as groups;
+  import "std/asset/furniture/low_table" as f_low_table;
+  import "std/asset/furniture/pendant" as f_pendant;
+  import "std/asset/furniture/handled_pitcher" as f_handled_pitcher;
+  import "std/structure/room/programs" as rooms;
   import "../module/quay/quay.ashfox" as quay;
-  seed = 993; density = 2; role = hall;
+  seed = 993; density = 2; traits { tags = [hall]; }
+  style = styles.JapaneseInterior;
   size = (15b, 24b, 16b);
   outputs = [java_structure, glb];
   preview exterior { sheet = exterior; }
@@ -34,17 +45,14 @@ structure carousel_pavilion {
     room gallery {
       from = (2b, 2b); size = (11b, 11b); kind = hall; shape = octagon;
       plinth = base; wall = wall; floor = boards; ceiling = boards; frame = post;
+      program = rooms.Pavilion;
       interior {
         dna { arch = japanese; mood = zen_daylight; }
         architecture { ceiling = coffered; baseboard = trim; }
-        centerpiece {
-          on = center; low_table platform { size = (2, 2); }
-          cushion { on = west; } cushion { on = east; }
-          story tea_ceremony { on = platform; }
-        }
-        cabinet porcelain { on = north; }
-        display_case prizes { on = east; }
-        pendant light { on = center; drop = 0.8; }
+        place platform { asset = f_low_table; group = groups.TeaCeremony; at = (6, 1, 6); facing = south; }
+        place porcelain { asset = f_cabinet; at = (6, 1, 4); facing = south; }
+        place prizes { asset = f_display_case; at = (10, 1, 9); facing = west; }
+        place light { asset = f_pendant; }
         lighting { contact_ao_strength = 0.41; }
       }
     }

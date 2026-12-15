@@ -1,0 +1,33 @@
+ashfox 1
+model high_throne {
+  import "std/asset/furniture/frame" as frame;
+  import "std/asset/furniture/finishes" as finishes;
+
+  traits { tags = [throne, gothic, seat]; access = [north]; activities = [sit]; contact = wood; }
+  anchor seat_0 : std.sit { at = (0u, 10u, 0u); facing = north; pose = throne; }
+  export skeleton HighThroneFrame implements frame.FurnitureRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+  }
+  component HighThrone {
+    requires rig rigging : frame.FurnitureRig;
+    requires surface skin : finishes.HighThroneFinish;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube leftFront { origin = (-8u, 0u, -7u); size = (2u, 7u, 2u); surface = skin.spruce1; }
+        cube leftRear { origin = (-8u, 0u, 5u); size = (2u, 7u, 2u); surface = skin.spruce1; }
+        cube rightFront { origin = (6u, 0u, -7u); size = (2u, 7u, 2u); surface = skin.spruce1; }
+        cube rightRear { origin = (6u, 0u, 5u); size = (2u, 7u, 2u); surface = skin.spruce1; }
+        cube seat { origin = (-8u, 7u, -7u); size = (16u, 3u, 12u); surface = skin.crimson1; }
+        cube back { origin = (-8u, 7u, 5u); size = (16u, 20u, 2u); surface = skin.spruce2; }
+        cube lining { origin = (-5u, 10u, 4u); size = (10u, 15u, 1u); surface = skin.crimson2; }
+        cube crown { origin = (-6u, 27u, 5u); size = (12u, 2u, 2u); surface = skin.brass1; }
+        cube left { origin = (-8u, 10u, -7u); size = (2u, 5u, 12u); surface = skin.oak1; }
+        cube right { origin = (6u, 10u, -7u); size = (2u, 5u, 12u); surface = skin.oak1; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = HighThroneFrame;
+  use HighThrone as body { rigging = frame.FurnitureRig; skin = finishes.HighThroneFinish; }
+}

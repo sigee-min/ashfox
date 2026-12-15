@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import { PriorPlacements } from '../../src/compiler/world/village/siteCheck';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -65,6 +66,7 @@ const planSettlement = (
     readonly plan: WorldVillagePlan;
     readonly radius: number;
     readonly elevation?: number;
+    readonly plot?: string;
   },
   structures = STRUCTURES,
 ): {
@@ -80,7 +82,7 @@ const planSettlement = (
     `ashfox 1
 world grade_probe {
   import "../structures/cottage.ashfox" as cottage;
-  terrain { size = 128u; chunk_size = 64u; seed = 7; sea_level = 0; ocean_floor = -12; hydrology { rivers = 0; lakes = false; } }
+  ${opts.plot ? 'import "../structures/lab.ashfox" as lab; ' : ''}terrain { size = 128u; chunk_size = 64u; seed = 7; sea_level = 0; ocean_floor = -12; hydrology { rivers = 0; lakes = false; } }
   region slope { landform = continent; at = (0, 0); radius = 60; elevation = 24; climate = temperate; blend = 10; }
   settlement town {
     at = (0, 0);
@@ -90,7 +92,7 @@ world grade_probe {
     center = well;
     dressing = low;
     infill = true;
-    buildings { cottage as c1 {} }
+    buildings { cottage as c1 {${opts.plot ?? ''}} }
   }
 }`,
     'grade_probe.ashfox',
@@ -107,6 +109,23 @@ world grade_probe {
   );
   return { planned, env, source };
 };
+
+{
+  const structures: WorldStructureCatalog = new Map([
+    ...STRUCTURES,
+    ['lab', { id: 'workspace_lab', building: { tags: ['cryo_bay', 'lab'] }, size: [8, 8, 8] }],
+  ]);
+  const build = (query: string) =>
+    planSettlement(
+      { plan: 'grid', radius: 32, plot: 'alternatives = [lab]; query = { ' + query + ' };' },
+      structures,
+    );
+  assert.equal(
+    build('all = [cryo_bay]; any = [lab];').planned.entries[0]!.placement.structure,
+    'workspace_lab',
+  );
+  assert.throws(() => build('all = [cryo_bay]; none = [lab];'), /structure matching plot c1/);
+}
 
 const distFromPlaza = (planned: PlannedVillage, node: StreetNode): number =>
   Math.hypot(node.pos[0] - planned.plazaCenter[0], node.pos[1] - planned.plazaCenter[1]);
@@ -218,12 +237,15 @@ for (const cfg of [
 
 // Exhaustive placement at 8daaf6b05 includes shared street junctions.
 const infill: WorldStructureCatalog = new Map([
-  ['cottage', { id: 'cottage', role: 'dwelling', size: [8, 8, 8] }],
+  [
+    'cottage',
+    { id: 'cottage', building: testStructureCatalog.building(['dwelling']), size: [8, 8, 8] },
+  ],
 ]);
 for (const [plan, digest] of [
-  ['grid', '971058cc26007807be62f4a4765313867a24ab2670a7c3c3b287827a334d8f7e'],
-  ['hillside', 'af12f300405d99264f489193432b452255be416c6cc789308d7415084314163b'],
-  ['crossroads', '0dd98308fde255b3d729b83090411bea67e1e0d1c024774028e2605b44bd4ce1'],
+  ['grid', '31f145775d2edb2c0119ef6fab1f7248509bb580f6c5be955162e26d8fb4ab7b'],
+  ['hillside', '7e9981f28821c472cf94b0d3151dc66f7c8986174f3c5a0197800f49c12ee07e'],
+  ['crossroads', 'c0cd2370484e02bf5720a3e99a424be7069e4b0ceccb38c4cbdad51bd6fa4a26'],
 ] as const) {
   const { planned } = planSettlement({ plan, radius: 42 }, infill);
   assert.equal(planned.entries.length, 13);

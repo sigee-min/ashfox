@@ -1,17 +1,18 @@
-import { computeOrganicTransform } from '../../src/compiler/structure/interior/propsGeo';
+import { testStructureCatalog } from '../support/look';
+import { makeRoom } from '../support/facing';
+import { socketModel } from '../support/facing';
+
 import assert from 'node:assert/strict';
 import type {
   InteriorDraperyKind,
-  InteriorPropKind,
   InteriorRoomInput,
   InteriorStoryKind,
   StyleDna,
 } from '../../src/compiler/structure/interior/contract';
 import { compileDrapery } from '../../src/compiler/structure/interior/drapery';
-import { compileInteriorProp } from '../../src/compiler/structure/interior/props';
-import { compileInteriorProps } from '../../src/compiler/structure/interior/propBatch';
-import { compileStoryVignette } from '../../src/compiler/structure/interior/vignettes';
-import { snapshotOf, solveRoom } from '../support/interior';
+
+import { compileStoryVignette } from '../../src/compiler/structure/interior/arrange/story';
+import { boxProfile, snapshotOf, solveRoom } from '../support/interior';
 
 const ZEN_DNA: StyleDna = {
   arch: 'japanese',
@@ -32,149 +33,9 @@ const SCIFI_DNA: StyleDna = {
   organic: 0.25,
 };
 
-const testParametricPropsAndAutoJoin = (): void => {
-  const kinds: readonly InteriorPropKind[] = [
-    'table',
-    'l_counter',
-    'sofa',
-    'shelving',
-    'terminal',
-    'dining_set',
-    'low_table',
-    'cushion',
-    'fireplace',
-    'barrel_rack',
-    'display_case',
-    'cabinet',
-    'holo_screen',
-    'swivel_chair',
-  ];
-  for (const kind of kinds) {
-    const res = compileInteriorProp(
-      { id: `p_${kind}`, kind, at: [2, 1, 2], size: [2, 1], facing: 'north' },
-      TAVERN_DNA,
-      404,
-    );
-    assert.ok(res.boxes.length > 0, `expected boxes for ${kind}`);
-  }
-  const singleSofa = compileInteriorProps(
-    [{ id: 's1', kind: 'sofa', at: [2, 1, 2], size: [1, 1], facing: 'north' }],
-    ZEN_DNA,
-    11,
-  );
-  const joinedSofas = compileInteriorProps(
-    [
-      { id: 's1', kind: 'sofa', at: [2, 1, 2], size: [1, 1], facing: 'north' },
-      { id: 's2', kind: 'sofa', at: [3, 1, 2], size: [1, 1], facing: 'north' },
-    ],
-    ZEN_DNA,
-    11,
-  );
-  assert.ok(
-    joinedSofas.boxes.length < singleSofa.boxes.length * 2,
-    'auto-joined sofas must omit inner shared armrests',
-  );
-  const singleTables = compileInteriorProps(
-    [
-      {
-        id: 't1',
-        kind: 'table',
-        at: [2, 1, 2],
-        size: [1, 1],
-        facing: 'north',
-      },
-    ],
-    TAVERN_DNA,
-    11,
-  );
-  const joinedTables = compileInteriorProps(
-    [
-      {
-        id: 't1',
-        kind: 'table',
-        at: [2, 1, 2],
-        size: [1, 1],
-        facing: 'north',
-      },
-      {
-        id: 't2',
-        kind: 'table',
-        at: [3, 1, 2],
-        size: [1, 1],
-        facing: 'north',
-      },
-    ],
-    TAVERN_DNA,
-    11,
-  );
-  assert.ok(
-    joinedTables.boxes.length < singleTables.boxes.length * 2,
-    'auto-joined tables must suppress inner corner legs',
-  );
-};
-
-const testOrganicAndMounts = (): void => {
-  const zen = computeOrganicTransform(77, 'chair_1', 0, undefined, true);
-  assert.equal(zen.rotation_y_deg, 0);
-  assert.equal(zen.offset_x_16, 0);
-  assert.equal(zen.offset_z_16, 0);
-
-  const livelyA = computeOrganicTransform(77, 'chair_1', 0.85, undefined, true);
-  const livelyB = computeOrganicTransform(77, 'chair_1', 0.85, undefined, true);
-  assert.deepEqual(livelyA, livelyB);
-  assert.ok(Math.abs(livelyA.rotation_y_deg) > 0 && Math.abs(livelyA.rotation_y_deg) <= 13.6);
-
-  const dining = compileInteriorProp(
-    {
-      id: 'dine',
-      kind: 'dining_set',
-      at: [4, 1, 4],
-      size: [3, 1],
-      facing: 'north',
-    },
-    TAVERN_DNA,
-    404,
-  );
-  const chairBoxes = dining.boxes.filter((b) => b.id.includes(':chair_'));
-  assert.ok(chairBoxes.some((b) => Math.abs(b.rotation_y_deg ?? 0) >= 4));
-  assert.equal(dining.hooks.filter((h) => h.kind === 'sit').length, 6);
-
-  const hearth = compileInteriorProp(
-    {
-      id: 'fp',
-      kind: 'fireplace',
-      at: [2, 1, 2],
-      size: [2, 1],
-      facing: 'south',
-    },
-    TAVERN_DNA,
-    404,
-  );
-  assert.ok(hearth.boxes.some((b) => b.id.includes('leaning_blade')));
-  assert.ok(hearth.hooks.some((h) => h.kind === 'audio_emitter' && h.cue_kind === 'fire_loop'));
-
-  const mountRes = compileInteriorProp(
-    {
-      id: 'bonsai',
-      kind: 'custom_prop',
-      at: [3, 1.25, 2],
-      facing: 'south',
-      mount_on: 'alcove',
-      asset_alias: 'custom_bonsai',
-    },
-    ZEN_DNA,
-    7,
-  );
-  assert.equal(mountRes.custom_mounts.length, 1);
-  assert.equal(mountRes.custom_mounts[0]?.asset_alias, 'custom_bonsai');
-  assert.equal(mountRes.custom_mounts[0]?.mount_on, 'alcove');
-  assert.equal(mountRes.custom_mounts[0]?.at_16[1], 20);
-};
-
 const testStoryVignettes = (): void => {
   const stories: readonly InteriorStoryKind[] = [
     'tavern_meal',
-    'tea_ceremony',
     'scholar_study',
     'modern_workspace',
     'scifi_diagnostics',
@@ -184,6 +45,7 @@ const testStoryVignettes = (): void => {
   const lowTableSurf = 24;
   for (const kind of stories) {
     const res = compileStoryVignette(
+      testStructureCatalog,
       {
         id: `st_${kind}`,
         kind,
@@ -296,21 +158,23 @@ const testBfsSolverAndClearPath = (): void => {
     props: [
       {
         id: 'bad_door_table',
-        kind: 'table',
+        ...socketModel('std.station', 1, 1),
         at: [5, 1, 9],
         size: [1, 1],
         facing: 'north',
       },
       {
         id: 'bad_win_shelf',
-        kind: 'shelving',
+        asset_alias: 'shelf',
+        material: 'wood',
+        profile: { ...boxProfile(1, 28 / 16), access: ['north'] },
         at: [1, 1, 5],
         size: [1, 1],
         facing: 'east',
       },
       {
         id: 'center_dine',
-        kind: 'dining_set',
+        ...socketModel('std.station', 2, 1),
         at: [4, 1, 4],
         size: [2, 1],
         facing: 'north',
@@ -359,6 +223,9 @@ const testBfsSolverAndClearPath = (): void => {
       id: 'low_beam',
       from_16: [16, 32, 16] as const,
       to_16: [144, 48, 144] as const,
+      collides: true,
+      contactShade: false,
+      lightSource: false,
       tile_id: 'timber_trim',
       layer: 'opaque' as const,
     },
@@ -383,12 +250,13 @@ const testBfsSolverAndClearPath = (): void => {
         doorway_width: 0,
       },
     ],
-    props: [{ id: 'trapped_chair', kind: 'chair', at: [2, 1, 2], facing: 'south' }],
+    props: [
+      { id: 'trapped_chair', ...socketModel('std.sit', 1, 1), at: [2, 1, 2], facing: 'south' },
+    ],
     stories: [],
     draperies: [],
   };
-  const trappedCompiled = compileInteriorProps(walledRoom.props!, TAVERN_DNA, 1);
-  const trappedReport = snapshotOf(walledRoom, trappedCompiled.boxes);
+  const trappedReport = snapshotOf(walledRoom, []);
   assert.equal(trappedReport.passed, false);
   assert.equal(trappedReport.blocked_seat_count, 1);
 
@@ -408,7 +276,7 @@ const testBfsSolverAndClearPath = (): void => {
         doorway_width: 0,
       },
     ],
-    props: [{ id: 'north_chair', kind: 'chair', at: [2, 1, 2], facing: 'south' }],
+    props: [{ id: 'north_chair', ...socketModel('std.sit', 1, 1), at: [2, 1, 2], facing: 'south' }],
     stories: [],
     draperies: [],
   };
@@ -422,12 +290,21 @@ const testBfsSolverAndClearPath = (): void => {
   const nudgeStoryRoom: InteriorRoomInput = {
     ...baseRoom,
     volumes: [],
-    props: [{ id: 'tea_tbl', kind: 'low_table', at: [5, 1, 8], size: [1, 1], facing: 'north' }],
+    props: [
+      {
+        id: 'meal_tbl',
+        asset_alias: 'meal',
+        profile: { ...boxProfile(1, 0.5), bounds: { min: [-0.5, 0, -0.5], max: [0.5, 0.5, 0.5] } },
+        at: [5, 1, 8],
+        size: [1, 1],
+        facing: 'north',
+      },
+    ],
     stories: [
       {
-        id: 'tea_story',
-        kind: 'tea_ceremony',
-        on_target: 'tea_tbl',
+        id: 'meal_story',
+        kind: 'tavern_meal',
+        on_target: 'meal_tbl',
         surface_y_16: 24,
         center_xz_16: [5.5 * 16, 8.5 * 16],
         facing: 'north',
@@ -437,9 +314,9 @@ const testBfsSolverAndClearPath = (): void => {
     draperies: [],
   };
   const nudgedSolved = solveRoom(nudgeStoryRoom);
-  const movedTbl = nudgedSolved.placed_props.find((p) => p.id === 'tea_tbl')!;
+  const movedTbl = nudgedSolved.placed_props.find((p) => p.id === 'meal_tbl')!;
   const storyHook = nudgedSolved.hooks.find(
-    (h) => h.kind === 'station' && h.station_kind === 'tea_ceremony',
+    (h) => h.kind === 'station' && h.station_kind === 'tavern_meal',
   )!;
   assert.ok(
     movedTbl.nudged &&
@@ -450,8 +327,20 @@ const testBfsSolverAndClearPath = (): void => {
     ...nudgeStoryRoom,
     stories: [],
     props: [
-      { id: 'f1', kind: 'table', at: [3.49, 1, 4], size: [2, 1], facing: 'north' },
-      { id: 'f2', kind: 'table', at: [5, 1, 4], size: [1, 1], facing: 'north' },
+      {
+        id: 'f1',
+        ...socketModel('std.station', 2, 1),
+        at: [3.49, 1, 4],
+        size: [2, 1],
+        facing: 'north',
+      },
+      {
+        id: 'f2',
+        ...socketModel('std.station', 1, 1),
+        at: [5, 1, 4],
+        size: [1, 1],
+        facing: 'north',
+      },
     ],
   });
   const [r1, r2] = fracSolve.placed_props;
@@ -459,33 +348,17 @@ const testBfsSolverAndClearPath = (): void => {
 };
 
 const testPropRotationAndHookRegressions = (): void => {
-  const ewP = { id: 'ew_tbl', kind: 'table', at: [4, 1, 4], size: [3, 1], facing: 'east' } as const;
-  const ewStation = compileInteriorProp(ewP, TAVERN_DNA, 1).hooks.find(
-    (h) => h.kind === 'station',
-  )!;
-  assert.deepEqual([ewStation.position[0], ewStation.position[2]], [4.5, 5.5]);
-  const sdP = {
-    id: 's_dine',
-    kind: 'dining_set',
+  const ewP = {
+    id: 'ew_tbl',
+    ...socketModel('std.station', 3, 1),
     at: [4, 1, 4],
     size: [3, 1],
-    seat_count: 6,
-    facing: 'south',
+    facing: 'east',
   } as const;
-  const sitXs = compileInteriorProp(sdP, TAVERN_DNA, 2)
-    .hooks.filter((h) => h.kind === 'sit')
-    .map((h) => h.position[0]);
-  assert.ok(sitXs.every((x) => x >= 4 && x <= 7));
-  const cbP = { id: 'cab1', kind: 'cabinet', at: [2, 1, 2], size: [1, 1], facing: 'east' } as const;
-  assert.ok(
-    compileInteriorProp(cbP, TAVERN_DNA, 1).hooks.some(
-      (h) => h.kind === 'hinge' && h.target_id === 'cab1',
-    ),
-  );
+  const solved = solveRoom({ ...makeRoom([ewP]), style_dna: TAVERN_DNA });
+  const station = solved.hooks.find((h) => h.kind === 'station')!;
+  assert.deepEqual([station.position[0], station.position[2]], [4.5, 5.5]);
 };
-
-testParametricPropsAndAutoJoin();
-testOrganicAndMounts();
 testStoryVignettes();
 testUniversalDrapery();
 testBfsSolverAndClearPath();

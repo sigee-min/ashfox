@@ -52,7 +52,7 @@ const kilnBuilding = (grid: StructureGrid): LitBuilding => {
       settlement: 'yard',
       alias: grid.id,
       structure: grid.id,
-      role: 'inn',
+      building: testStructureCatalog.building(['inn']),
       position: [0, 0, 0],
       facingDeg: 0,
       padElevation: 0,

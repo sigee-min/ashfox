@@ -14,9 +14,9 @@ import { parseAssetSource } from '../../src/project/program/asset/parse';
 import { parseAshfoxProgram } from '../../src/project/program/syntax/blockParser';
 import { parseFailureError, SourceFailureError } from '../../src/project/source/failure';
 import { resolveWorldAmbience } from '../../src/compiler/world/ambienceDesign';
-
 import { compileDirectoryWorkspace } from '../support/camera';
 import type { DirectoryFile } from '../../src/project/directory/contract';
+import { baseSrc } from '../support/designSources';
 
 const ws = (
   entries: readonly { readonly name: string; readonly path: string }[],
@@ -38,18 +38,6 @@ const ws = (
     build: { directory: 'dist/build' },
     exports: [],
   });
-
-const baseSrc = `ashfox 1
-module base_mod {
-  export design Base {
-    tone: color = #dcf7fc;
-    width: unit = 4u;
-    px_inset: texel = 4px;
-    roof: string = "hip";
-    mat: string = "iron";
-    dur: second = 0.3s;
-  }
-}`;
 
 const midSrc = `ashfox 1
 module mid_mod {
@@ -256,9 +244,12 @@ const source = loadStdLibsCached().get(ambienceSpec)!;
 const readPreset = (source: string) => (lookup: string) =>
   lookup === INDEX_PATH ? INDEX_SOURCE : source;
 const { ambience } = resolveWorldAmbience('test', readPreset(source));
-assert.deepEqual([...ambience.exclusiveRoles], ['forge']);
+assert.deepEqual(
+  ambience.layout.buildings.filter((r) => r.exclusive).flatMap((r) => r.query.any),
+  ['forge'],
+);
 const digest = createHash('sha256').update(JSON.stringify(ambience)).digest('hex');
-assert.equal(digest, 'c45bb55427859d6c32b4b433d41152ed977b78960a218f8b541dda263a5246b3');
+assert.equal(digest, 'dd6e99ba8a9974785117fd1982d110a25a987b7d245a4870891a64f5357d0125');
 
 const withCheck = (check: string) =>
   source.replace(' : ambience_preset {', ` : ambience_preset { ${check}`);

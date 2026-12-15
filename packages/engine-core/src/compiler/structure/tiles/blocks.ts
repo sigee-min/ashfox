@@ -21,6 +21,7 @@ export interface BlockDescriptor extends BlockPhysicsFlags {
   readonly boxes: Definition['boxes'];
   readonly overlay: boolean;
   readonly clinging: boolean;
+  readonly masonry: boolean;
   readonly plank: boolean;
   readonly bark: boolean;
   readonly foliage: boolean;
@@ -79,6 +80,7 @@ const empty: BlockDescriptor = {
   overlay: false,
   clinging: false,
   foliage: false,
+  masonry: false,
   plank: false,
   bark: false,
   hanging: false,
@@ -152,6 +154,7 @@ const descriptorFor = (v: Definition, state: BlockState): BlockDescriptor => {
     overlay: has('overlay'),
     clinging: has('clinging'),
     foliage: v.form === 'foliage',
+    masonry: has('masonry'),
     plank: has('plank'),
     bark: has('bark'),
     hanging: v.alternate === 'hanging',

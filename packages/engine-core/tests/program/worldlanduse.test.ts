@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import { fullLandUse, croppedLandUse } from '../../src/compiler/world/landUseView';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -365,7 +366,12 @@ const parcel = (id: string, width: number): WorldCompiledParcel => ({
   parcelKind: 'rural_homestead',
 });
 const entry = (parcelId: string, facingDeg: 0 | 90 | 180 | 270) => ({
-  placement: { ...placement(0, 0), alias: parcelId, role: 'dwelling' as const, facingDeg },
+  placement: {
+    ...placement(0, 0),
+    alias: parcelId,
+    building: testStructureCatalog.building(['dwelling']),
+    facingDeg,
+  },
   span: ctx.village.span,
   parcelId,
   doorThreshold: [0, 2] as const,

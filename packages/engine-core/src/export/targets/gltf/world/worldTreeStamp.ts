@@ -2,8 +2,8 @@ import { visitPlacementColumns } from '../../../../compiler/world/placement';
 import type { ColumnGrid } from '../../../../compiler/world/columnGrid';
 /**
  * Deterministic world block-structure stamping SSOT for catalog trees and natural props. Every
- * placed tree (`WorldProduct.trees`, one `role = tree` species import per family) and natural
- * prop (`WorldProduct.naturalProps`, one `role = prop` family import: boulders, fallen logs,
+ * placed tree (`WorldProduct.trees`, one tree-tagged species import per family) and natural
+ * prop (`WorldProduct.naturalProps`, one prop-tagged family import: boulders, fallen logs,
  * shrubs/hedges) stamps its compiled variant block for block: solids (bark, stone, logs) into
  * `ChunkVoxelVolume`, cutout leaves into the chunk `ChunkLeafVolume`. The transform comes from
  * `planTreeStamp` / `planNaturalStamp`, so each chunk that sees a straddling prop stamps

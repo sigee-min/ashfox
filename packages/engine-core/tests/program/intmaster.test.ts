@@ -1,15 +1,15 @@
 import { testStructureCatalog } from '../support/look';
+import { furnitureFixture } from '../support/camera';
+
+import { compileShowcaseStructure } from '../support/showworld';
 import { showcaseEntryNames } from '../support/showcasecache';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import {
   bakeSubVoxelContactAo,
   bakeSubVoxelWarmLight,
 } from '../../src/compiler/structure/interior/contactAo';
 import { compileDrapery } from '../../src/compiler/structure/interior/drapery';
-import { compileInteriorProp } from '../../src/compiler/structure/interior/props';
-import { resolveRoomProfile } from '../../src/compiler/structure/interior/roomProfile';
+
 import {
   buildInteriorShell,
   buildInteriorWallDecor,
@@ -17,38 +17,7 @@ import {
 import { testStructure } from '../support/interior';
 import { buildSculptedVolumes } from '../../src/compiler/structure/interior/volume';
 import type { InteriorRoomInput } from '../../src/compiler/structure/interior/contract';
-import { parseClosedStyleDna } from '../../src/compiler/structure/interior/styleDna';
-import {
-  compileStructureUnits,
-  parseStructureSource,
-  type StructureSourceUnit,
-} from '../../src/index';
-
-const rel = (owner: string, spec: string): string => {
-  if (spec.startsWith('std/')) return spec.endsWith('.ashfox') ? spec : `${spec}.ashfox`;
-  const p = path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
-  return p.endsWith('.ashfox') ? p : `${p}.ashfox`;
-};
-
-const loadAshfoxDir = (dir: string, prefix: string): Map<string, StructureSourceUnit> => {
-  const map = new Map<string, StructureSourceUnit>();
-  const walk = (d: string, p: string): void => {
-    for (const ent of fs.readdirSync(d, { withFileTypes: true })) {
-      const full = path.join(d, ent.name);
-      const key = p ? `${p}/${ent.name}` : ent.name;
-      if (ent.isDirectory()) walk(full, key);
-      else if (ent.name.endsWith('.ashfox')) {
-        try {
-          map.set(key, parseStructureSource(fs.readFileSync(full, 'utf8'), key));
-        } catch {
-          // Non-structure asset units are skipped.
-        }
-      }
-    }
-  };
-  walk(dir, prefix);
-  return map;
-};
+import { resolveStyleDna } from '../../src/compiler/structure/interior/styleDna';
 
 const makeMastercraftRoom = (
   kind: string,
@@ -57,7 +26,12 @@ const makeMastercraftRoom = (
 ): InteriorRoomInput => ({
   room_id: kind === 'smithy' ? 'smithy' : 'master_room',
   kind,
-  style_dna: parseClosedStyleDna({ arch, furn: arch, mood: 'warm_hearth', organic: 0.5 }),
+  style_dna: resolveStyleDna(testStructureCatalog, {
+    arch,
+    furn: arch,
+    mood: 'warm_hearth',
+    organic: 0.5,
+  }),
   architecture: {
     floor_pattern: 'plank',
     baseboard: 'trim',
@@ -109,7 +83,11 @@ const testSculptedHearthsAndAltars = (): void => {
       height_b: 3,
     },
   ]);
-  const vols = buildSculptedVolumes(hearthRoom, new Map([['hearth_1', false]]));
+  const vols = buildSculptedVolumes(
+    testStructureCatalog,
+    hearthRoom,
+    new Map([['hearth_1', false]]),
+  );
   const ids = new Set(vols.boxes.map((b) => b.id));
   assert.ok(ids.has('alc_hearth_1_arm'), 'fireplace should emit hanging kettle crane arm');
   assert.ok(ids.has('alc_hearth_1_ktl'), 'fireplace should emit hanging cauldron');
@@ -133,7 +111,11 @@ const testSculptedHearthsAndAltars = (): void => {
       height_b: 3,
     },
   ]);
-  const smithyVols = buildSculptedVolumes(smithyRoom, new Map([['forge_1', false]]));
+  const smithyVols = buildSculptedVolumes(
+    testStructureCatalog,
+    { ...smithyRoom, program: { slots: [], tags: [], finish: { bellows: true } } },
+    new Map([['forge_1', false]]),
+  );
   const sIds = new Set(smithyVols.boxes.map((b) => b.id));
   assert.ok(sIds.has('alc_forge_1_blw_l'), 'smithy forge should emit leather bellows');
   assert.ok(sIds.has('alc_forge_1_coal_heap'), 'smithy forge should emit coal bunker');
@@ -149,7 +131,11 @@ const testSculptedHearthsAndAltars = (): void => {
       height_b: 3,
     },
   ]);
-  const altarVols = buildSculptedVolumes(chapelRoom, new Map([['altar_1', false]]));
+  const altarVols = buildSculptedVolumes(
+    testStructureCatalog,
+    chapelRoom,
+    new Map([['altar_1', false]]),
+  );
   const aIds = new Set(altarVols.boxes.map((b) => b.id));
   assert.ok(
     aIds.has('alc_altar_1_cl') && aIds.has('alc_altar_1_ap'),
@@ -164,7 +150,7 @@ const testSculptedHearthsAndAltars = (): void => {
 const testArchitecturalMillworkAndProps = (): void => {
   const room = makeMastercraftRoom('living', 'rustic', []);
   const structure = testStructure(room, []);
-  const shell = buildInteriorShell(room, structure, []);
+  const shell = buildInteriorShell(testStructureCatalog, room, structure, []);
   const tags = new Set(shell.boxes.map((b) => b.semantic_tag));
   assert.ok(tags.has('molding_window'), 'shell should emit recessed window sill & jamb trim');
   assert.ok(
@@ -197,46 +183,13 @@ const testArchitecturalMillworkAndProps = (): void => {
     'curtains should emit curtain rings',
   );
 
-  const dna = parseClosedStyleDna({
-    arch: 'gothic',
-    furn: 'gothic',
-    mood: 'warm_hearth',
-    organic: 0.4,
-  });
-  const pew = compileInteriorProp(
-    { id: 'pew_1', kind: 'sofa', at: [2, 1, 2], size: [3, 1], facing: 'east' },
-    dna,
-    7,
-  );
-  assert.ok(
-    pew.boxes.some((b) => b.id.includes(':kneeler:')),
-    'gothic sofa should render as carved church pew',
-  );
-
-  const rusticDna = parseClosedStyleDna({
-    arch: 'rustic',
-    furn: 'rustic',
-    mood: 'warm_hearth',
-    organic: 0.5,
-  });
-  const kegs = compileInteriorProp(
-    { id: 'keg_1', kind: 'barrel_rack', at: [2, 1, 2], size: [2, 1], facing: 'south' },
-    rusticDna,
-    7,
-  );
-  assert.ok(
-    kegs.boxes.some((b) => b.id.includes(':barrel_hi:')),
-    'barrel_rack should stack upper keg',
-  );
-  assert.ok(
-    kegs.boxes.some((b) => b.id.includes(':bottle_a:')),
-    'barrel_rack should include bottle shelf',
-  );
-
+  const pew = furnitureFixture('chapel_pew', 'east');
+  for (const part of ['bench', 'crest', 'back', 'east', 'west'])
+    assert.ok(pew.cubes.some((c) => c.name.endsWith(part)));
   const ir = {
     room_id: 'r',
     units_per_block: 16 as const,
-    boxes: [...shell.boxes, ...kegs.boxes],
+    boxes: [...shell.boxes],
     clear_path_cells: [],
     corbel_blocked_cells: [],
   };
@@ -247,20 +200,10 @@ const testArchitecturalMillworkAndProps = (): void => {
 };
 
 const testShowcaseMastercraftFloor = (): void => {
-  const root = path.resolve(__dirname, '../../../..');
-  const units = loadAshfoxDir(path.join(root, 'packages/library/std'), 'std');
-  for (const [k, v] of loadAshfoxDir(path.join(root, 'docs/showcase/assets'), 'assets'))
-    units.set(k, v);
   const files = showcaseEntryNames('structures').map((name) => name + '.ashfox');
   let [sum, scored] = [0, 0];
   for (const f of files) {
-    const prod = compileStructureUnits(
-      testStructureCatalog,
-      `assets/structures/${f}`,
-      units,
-      {},
-      rel,
-    );
+    const prod = compileShowcaseStructure(f).structure;
     const failed = prod.audit.hardGates.filter((g) => !g.passed);
     assert.equal(failed.length, 0, `${f} failed hard gates: ${failed.map((g) => g.id).join(', ')}`);
     // The `tree` audit profile has no interior pillar (building-only checks are skipped).
@@ -280,86 +223,19 @@ const testShowcaseMastercraftFloor = (): void => {
   assert.ok(mean >= 24.2, `showcase mean interior score ${mean.toFixed(2)} < 24.2`);
 };
 
-const FORGE_PROFILE_CASES: readonly {
-  readonly kind: string;
-  readonly room_id: string;
-  readonly room_palette?: InteriorRoomInput['room_palette'];
-  readonly expectedRole: ReturnType<typeof resolveRoomProfile>['finishRole'];
-  readonly expectedForge: boolean;
-  readonly expectToolRack: boolean;
-}[] = [
-  {
-    kind: 'hall',
-    room_id: 'bronze_foundry',
-    expectedRole: 'smithy',
-    expectedForge: true,
-    expectToolRack: true,
-  },
-  {
-    kind: 'living',
-    room_id: 'pottery_kiln',
-    expectedRole: 'smithy',
-    expectedForge: true,
-    expectToolRack: true,
-  },
-  {
-    kind: 'forge',
-    room_id: 'main_hall',
-    expectedRole: 'smithy',
-    expectedForge: true,
-    expectToolRack: true,
-  },
-  {
-    kind: 'workshop',
-    room_id: 'smithy',
-    expectedRole: 'smithy',
-    expectedForge: true,
-    expectToolRack: true,
-  },
-  {
-    kind: 'workshop',
-    room_id: 'craft_workshop',
-    expectedRole: 'hall',
-    expectedForge: false,
-    expectToolRack: false,
-  },
-  {
-    kind: 'workshop',
-    room_id: 'threshing_floor',
-    expectedRole: 'barn',
-    expectedForge: false,
-    expectToolRack: true,
-  },
-  {
-    kind: 'forge',
-    room_id: 'camp_forge',
-    expectedRole: 'tent',
-    expectedForge: false,
-    expectToolRack: false,
-  },
-  {
-    kind: 'forge',
-    room_id: 'barn_forge',
-    expectedRole: 'barn',
-    expectedForge: false,
-    expectToolRack: true,
-  },
-  {
-    kind: 'kitchen',
-    room_id: 'smithy_kitchen',
-    expectedRole: 'smithy',
-    expectedForge: true,
-    expectToolRack: true,
-  },
-  {
-    kind: 'barracks',
-    room_id: 'barracks_smithy',
-    room_palette: { wall: 'white_wool' },
-    expectedRole: 'tent',
-    expectedForge: false,
-    expectToolRack: false,
-  },
-];
+// Deliberately misleading names must not override the authored fixtures.
+const FORGE_PROFILE_CASES = [
+  ['hall', 'bronze_foundry'],
+  ['living', 'pottery_kiln'],
+  ['forge', 'main_hall'],
+  ['workshop', 'smithy'],
+  ['workshop', 'craft_workshop'],
+  ['workshop', 'threshing_floor'],
+  ['forge', 'camp_forge'],
+  ['forge', 'barn_forge'],
+  ['kitchen', 'smithy_kitchen'],
+  ['barracks', 'barracks_smithy'],
+] as const;
 
 const testResolvedForgeProfileAndPrecedence = (): void => {
   const fireplaceAlcove: InteriorRoomInput['volumes'] = [
@@ -373,34 +249,38 @@ const testResolvedForgeProfileAndPrecedence = (): void => {
       height_b: 3,
     },
   ];
-  for (const tc of FORGE_PROFILE_CASES) {
-    const room: InteriorRoomInput = {
-      ...makeMastercraftRoom(tc.kind, 'rustic', fireplaceAlcove),
-      room_id: tc.room_id,
-      ...(tc.room_palette ? { room_palette: tc.room_palette } : {}),
-    };
-    const profile = resolveRoomProfile(room);
-    assert.equal(profile.finishRole, tc.expectedRole, `${tc.kind}/${tc.room_id} finishRole`);
-    assert.equal(profile.forgeDetail, tc.expectedForge, `${tc.kind}/${tc.room_id} forgeDetail`);
-    const vols = buildSculptedVolumes(room, new Map([['forge_1', false]]));
-    const volIds = new Set(vols.boxes.map((b) => b.id));
-    assert.equal(
-      volIds.has('alc_forge_1_blw_l'),
-      tc.expectedForge,
-      `${tc.kind}/${tc.room_id} bellows`,
-    );
-    assert.equal(
-      volIds.has('alc_forge_1_coal_heap'),
-      tc.expectedForge,
-      `${tc.kind}/${tc.room_id} coal`,
-    );
-    const decor = buildInteriorWallDecor(room, testStructure(room, []), room.props ?? []);
-    assert.equal(
-      decor.some((b) => b.id.startsWith('wtr_')),
-      tc.expectToolRack,
-      `${tc.kind}/${tc.room_id} tool rack`,
-    );
-  }
+  for (const [kind, name] of FORGE_PROFILE_CASES)
+    for (const bellows of [true, false])
+      for (const wall_hooks of [true, false]) {
+        const base = {
+          ...makeMastercraftRoom(kind, 'rustic', fireplaceAlcove),
+          room_id: name,
+          room_palette: { wall: 'white_wool' },
+        };
+        const room: InteriorRoomInput =
+          bellows || wall_hooks
+            ? { ...base, program: { slots: [], tags: [], finish: { bellows, wall_hooks } } }
+            : base;
+        const vols = buildSculptedVolumes(
+          testStructureCatalog,
+          room,
+          new Map([['forge_1', false]]),
+        );
+        const volIds = new Set(vols.boxes.map((b) => b.id));
+        assert.equal(volIds.has('alc_forge_1_blw_l'), bellows, `${kind}/${name} bellows`);
+        assert.equal(volIds.has('alc_forge_1_coal_heap'), bellows, `${kind}/${name} coal`);
+        const decor = buildInteriorWallDecor(
+          testStructureCatalog,
+          room,
+          testStructure(room, []),
+          room.props ?? [],
+        );
+        assert.equal(
+          decor.some((b) => b.id.startsWith('wtr_')),
+          wall_hooks,
+          `${kind}/${name} tool rack`,
+        );
+      }
 };
 
 testSculptedHearthsAndAltars();

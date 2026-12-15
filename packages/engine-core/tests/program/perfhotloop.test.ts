@@ -1,4 +1,4 @@
-import { testSurfaceCatalog } from '../support/look';
+import type { StructureProduct } from '../../src/compiler/structure/contract';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -334,23 +334,16 @@ sprite blade {
   assert.ok(spriteAuditA.score > 0 && spriteAuditA.pillars.length === 3);
 };
 
+const rebuildMesh = (product: StructureProduct) =>
+  buildStructureBakedMesh(product, product.grid, product.lighting, product.customModels);
+
 const verifyStructureAudit = () => {
   const structs = getShowcaseProducts().filter(
     (p): p is Extract<typeof p, { kind: 'structure' }> => p.kind === 'structure',
   );
   for (const p of structs) {
-    const rebuiltA = buildStructureBakedMesh(
-      testSurfaceCatalog,
-      p.structure.grid,
-      p.structure.lighting,
-      {},
-    );
-    const rebuiltB = buildStructureBakedMesh(
-      testSurfaceCatalog,
-      p.structure.grid,
-      p.structure.lighting,
-      {},
-    );
+    const rebuiltA = rebuildMesh(p.structure);
+    const rebuiltB = rebuildMesh(p.structure);
     assert.deepEqual(rebuiltA, rebuiltB);
     assert.equal(rebuiltA.rawFaceCount, p.structure.bakedMesh.rawFaceCount);
     assert.equal(rebuiltA.mergedQuadCount, p.structure.bakedMesh.mergedQuadCount);
@@ -396,10 +389,7 @@ const runBenchmarks = (heron: CompiledModel, vc: ReturnType<typeof verifyStructu
   const auditAfter = bench(() => evaluateAssetQuality({ model: heron }), 15);
   const heronDoc = toProjectDoc(heron);
   const occAfter = bench(() => findFullyOccludedCubes(heronDoc), 20);
-  const meshAfter = bench(
-    () => buildStructureBakedMesh(testSurfaceCatalog, vc.grid, vc.lighting, {}),
-    10,
-  );
+  const meshAfter = bench(() => rebuildMesh(vc), 10);
   assert.ok(canonAfter > 0 && canonBefore > 0 && lexAfter > 0 && shaAfter > 0);
   assert.ok(auditAfter > 0 && occAfter >= 0 && meshAfter > 0);
   console.log(

@@ -1,7 +1,4 @@
-import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
-import path from 'node:path';
-import { compileStructureUnits, parseStructureSource } from '../../src/index';
 import { evaluateInteriorCirculationGates } from '../../src/compiler/structure/interior/circulation';
 import type {
   InteriorRoomInput,
@@ -9,20 +6,9 @@ import type {
 } from '../../src/compiler/structure/interior/contract';
 import { snapshotOf } from '../support/interior';
 
-const rel = (owner: string, spec: string): string =>
-  path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
-
-const compileInline = (src: string) =>
-  compileStructureUnits(
-    testStructureCatalog,
-    'circ_test.ashfox',
-    new Map([['circ_test.ashfox', parseStructureSource(src, 'circ_test.ashfox')]]),
-    {},
-    rel,
-  );
-
+import { compileFurnishedRoom } from '../support/camera';
 const testCirculationSpineAndSubzoneOrder = (): void => {
-  const src = `ashfox 1 structure circ_room {
+  const src = `ashfox 1 structure circ_room { import "std/asset/furniture/seating" as seats; import "std/asset/furniture/tables" as tables; import "std/asset/furniture/pendant" as hanging; import "std/asset/furniture/storage" as storage;
     size = (15b, 12b, 15b);
     palette {
       oak = "minecraft:oak_planks";
@@ -38,9 +24,9 @@ const testCirculationSpineAndSubzoneOrder = (): void => {
         interior {
           dna { arch = rustic; organic = 0; }
           architecture { floor_pattern = herringbone; baseboard = trim; wainscot = paneled; ceiling = beamed; }
-          wall_line { on = west; cabinet { size = (2, 1); } shelving { size = (2, 1); } }
-          centerpiece { on = south; dining_set feast { size = (2, 1); seats = 2; } story tavern_meal { on = feast; } }
-          pendant room_lamp { on = center; drop = 0.75; }
+          place cupboard {asset=storage.Cabinet; against=wall; facing=east;} place goods {asset=storage.Shelving; against=wall; facing=east;}
+          place feast {asset=tables.SpruceDiningTable;} place seat_0 {asset=seats.OakChair;} place seat_1 {asset=seats.OakChair;} story tavern_meal { on = feast; }
+          place room_lamp { asset = hanging; }
         }
       }
       facade hall.south { door { at = center; width = 1b; height = 2b; block = door; } }
@@ -52,7 +38,7 @@ const testCirculationSpineAndSubzoneOrder = (): void => {
     }
     staircase { in_room = hall; style = u_turn; at = (7b, 3b); y_from = 0b; y_to = 5b; facing = east; width = 1b; stair = stair; landing = oak; rail = rail; headroom = 3b; }
   }`;
-  const prod = compileInline(src);
+  const prod = compileFurnishedRoom('circ_room', src);
   const hall = prod.grid.interiors!.find((r) => r.room_id === 'hall')!;
   const clearSet = new Set(hall.ir.clear_path_cells.map(([x, , z]) => `${x},${z}`));
   // South door at x=6, z=11 -> 2 blocks inward (6,10) & (6,9)
@@ -130,6 +116,9 @@ const testInteriorCirculationHardGates = (): void => {
     id,
     from_16: [x * 16, y * 16, z * 16] as const,
     to_16: [(x + 1) * 16, (y + 2) * 16, (z + 1) * 16] as const,
+    collides: true,
+    contactShade: false,
+    lightSource: false,
     tile_id: 'stone_bricks',
     layer: 'opaque' as const,
     semantic_tag: `prop:${id}`,

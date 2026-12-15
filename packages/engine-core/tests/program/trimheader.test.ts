@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import { testSurfaceCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { DIR_BIT } from '../../src/compiler/structure/trim/trimEaves';
@@ -18,7 +19,7 @@ import { compileTestWorld } from '../support/world';
 import { bareGrid, trimProbe, fixture } from '../support/trimprobe';
 
 const customProfile = (headerAccent: boolean, headerDepth: number) => {
-  const base = resolveTrimProfile('industrial');
+  const base = resolveTrimProfile(testStructureCatalog.trim, 'industrial');
   const opening = { ...base.slots.opening, headerAccent, headerDepth };
   return {
     ...base,
@@ -57,7 +58,7 @@ assert.doesNotThrow(
   () => new TrimProfileRegistry(testSurfaceCatalog, [customProfile(false, shallow)]),
 );
 
-const base = resolveTrimProfile('medieval');
+const base = resolveTrimProfile(testStructureCatalog.trim, 'medieval');
 const opening = { ...base.slots.opening, headerDepth: 3.8 };
 const canopy = { ...base.slots.canopy, projection: 6.5 + 4 * Number.EPSILON };
 const narrow = { ...base, arch: 'arcade', slots: { ...base.slots, opening, canopy } };
@@ -147,7 +148,7 @@ for (const wall of ['north', 'south', 'east', 'west'] as const) {
       { ...ctx, lighting, batches },
       { from: [0, 0, 0], to: [0, 0, 0], uvs: [], colors: [] },
     );
-    const opening = resolveTrimProfile(arch).slots.opening;
+    const opening = resolveTrimProfile(testStructureCatalog.trim, arch).slots.opening;
     const tile = arch === 'rustic' ? opening.keystoneTile : opening.headerTile;
     const expected = (3 * Math.abs(extension)) / 16;
     const y = 2 + split / 16;

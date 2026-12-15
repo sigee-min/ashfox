@@ -140,7 +140,7 @@ const crowdSources = () => {
     path: 'assets/structures/forge.ashfox',
     source: cottage.source
       .replace('structure cottage', 'structure forge')
-      .replace('role = dwelling', 'role = forge'),
+      .replace('tags = [dwelling]', 'tags = [forge]'),
   });
   files.push({
     path: 'assets/models/npc_smith.ashfox',

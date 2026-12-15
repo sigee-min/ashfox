@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import { testSurfaceCatalog } from '../support/look';
 import { cell } from '../support/blocks';
 import { compileCradle } from '../support/cradle';
@@ -37,6 +38,7 @@ const pointInBoxCollider = (pt: readonly [number, number, number], c: ModelColli
 {
   const grid: StructureGrid = {
     id: 'solid3',
+    trim: testStructureCatalog.trim,
     dataVersion: 3955,
     density: 1,
     seed: 1,

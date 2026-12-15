@@ -1,3 +1,5 @@
+import { decodeStructureNbt, exportStructureNbt } from '../../src/export/minecraft/nbt';
+import { frozenGeometry } from '../support/interior';
 import { testStructureCatalog } from '../support/look';
 import { compileShowcaseStructure } from '../support/showworld';
 import { showcaseEntryNames } from '../support/showcasecache';
@@ -12,15 +14,11 @@ import {
   type SubVoxelBoxIR,
   type TrussStyle,
 } from '../../src/compiler/structure/interior/contract';
-import { parseClosedStyleDna } from '../../src/compiler/structure/interior/styleDna';
+import { resolveStyleDna } from '../../src/compiler/structure/interior/styleDna';
 import { resolveShellTiles } from '../../src/compiler/structure/interior/shell';
 import { emitOpenTruss, type VolCtx } from '../../src/compiler/structure/interior/volumeOps';
 import { CEILING_STYLES } from '../../src/project/structure/interiorDef';
-import {
-  compileStructureUnits,
-  parseStructureSource,
-  type StructureSourceUnit,
-} from '../../src/index';
+import { compileStructureUnits, parseStructureSource } from '../../src/index';
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;
 
@@ -28,26 +26,6 @@ const rel = (owner: string, spec: string): string => {
   if (spec.startsWith('std/')) return spec.endsWith('.ashfox') ? spec : `${spec}.ashfox`;
   const p = path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
   return p.endsWith('.ashfox') ? p : `${p}.ashfox`;
-};
-
-const loadAshfoxDir = (dir: string, prefix: string): Map<string, StructureSourceUnit> => {
-  const map = new Map<string, StructureSourceUnit>();
-  const walk = (d: string, p: string): void => {
-    for (const ent of fs.readdirSync(d, { withFileTypes: true })) {
-      const full = path.join(d, ent.name);
-      const key = p ? `${p}/${ent.name}` : ent.name;
-      if (ent.isDirectory()) walk(full, key);
-      else if (ent.name.endsWith('.ashfox')) {
-        try {
-          map.set(key, parseStructureSource(fs.readFileSync(full, 'utf8'), key));
-        } catch {
-          // Non-structure asset units are skipped.
-        }
-      }
-    }
-  };
-  walk(dir, prefix);
-  return map;
 };
 
 const roomSource = (archBody: string, extra = ''): string => `ashfox 1
@@ -110,7 +88,7 @@ const testExposedCeilingEmitters = (): void => {
   const from = [0, 0, 0] as const;
   const to = [8, 4, 8] as const;
   const ceilingY = to[1] * U;
-  const palette = resolveShellTiles('modern');
+  const palette = resolveShellTiles(testStructureCatalog, 'modern');
 
   for (const style of CEILING_STYLES) {
     const fullBoxes = emitCeiling(from, to, style, palette, '#fff1d0', new Set(), 'full');
@@ -133,7 +111,11 @@ const testExposedCeilingEmitters = (): void => {
         const room: InteriorRoomInput = {
           room_id: 'truss_room',
           kind: 'storage',
-          style_dna: parseClosedStyleDna({ arch: 'rustic', mood: 'warm_hearth', organic: 0 }),
+          style_dna: resolveStyleDna(testStructureCatalog, {
+            arch: 'rustic',
+            mood: 'warm_hearth',
+            organic: 0,
+          }),
           architecture: {
             floor_pattern: 'plank',
             baseboard: 'none',
@@ -213,34 +195,82 @@ const testExposedCompiledHeadroom = (): void => {
   }
 };
 
+// Model-backed rooms. Compare the full explicit finish below as well as the
+// fixture against these snapshots so an implicit finish change cannot pass.
 const BASELINE_ASSET_HASHES: Readonly<Record<string, string>> = {
-  'carousel_pavilion.ashfox': '020335d8417fe9a6576d8eae4988b7d196e9e85fd7814c64d9cf75d1b225cfc3',
-  'cliff_archive.ashfox': '5e8d8041d31a48fa6f7f0c87e868a8f17dbbce04abd13375e2091721cbdec536',
-  'hillside_greenhouse.ashfox': '604f4b3bda4a1f8dbc0c0c5d4ac7eb1672a7011567ca681dc8e35c5a636b4ec6',
-  'kiln_hall.ashfox': '86ee8360ab5f394b3a71754789372311b60afce0404b425da11a6087a1f893a0',
-  'tidal_observatory.ashfox': '8418a662ada596fdc0d086003c6b82c9df9c547b184274ebe4e8097c262b8a20',
+  'carousel_pavilion.ashfox': '6d8d5c93f2b5de281325f52dbfec2e4a6ff2da9e658638d83e7af76d20db5ccb',
+  'cliff_archive.ashfox': 'ca4b01e702ef929ebbf09950e62935f9ab8c1c542eeaadfdbec98e0775cdbfe6',
+  'hillside_greenhouse.ashfox': '6e40bffbdb485fc3f4291bea0a77ea70280f6e9b203527810beeb76f0dc03864',
+  'kiln_hall.ashfox': 'a409a87ea5fdb49fb86079be6d2d6655629a280a158c86c88c094e89f49f0520',
+  'tidal_observatory.ashfox': '991de0399dc7ce5cc79e8eafd2a77d0f7e36605d2e6f168af0c11441fe2aea7c',
 };
 const BASELINE_ROOM_METRICS: Readonly<Record<string, readonly number[]>> = {
-  'carousel_pavilion/gallery': [88, 3.675, 57, 1],
+  'carousel_pavilion/gallery': [93, 2.875, 60, 0.9833333333333333],
   'cliff_archive/gallery': [93, 2, 62, 0.9516129032258065],
-  'cliff_archive/scriptorium': [86, 2.4124999999999996, 65, 0],
-  'hillside_greenhouse/gallery': [93, 3.2125000000000004, 81, 1],
-  'kiln_hall/gallery': [94, 3.2125000000000004, 63, 1],
-  'tidal_observatory/gallery': [93, 4.2125, 38, 1],
+  'cliff_archive/scriptorium': [86, 2.4875000000000007, 64, 0],
+  'hillside_greenhouse/gallery': [93, 2.875, 80, 0.9875],
+  'kiln_hall/gallery': [93, 2.875, 63, 0.9841269841269841],
+  'tidal_observatory/gallery': [93, 3.875, 37, 1],
+};
+
+const verifyHangingLight = (
+  room: NonNullable<
+    ReturnType<typeof compileShowcaseStructure>['structure']['grid']['interiors']
+  >[number],
+) => {
+  const mounted = room.custom_mounts.filter((m) => m.mount_on === 'ceiling');
+  const lights =
+    room.anchors?.filter(
+      (a) =>
+        a.schema === 'std.toggle_light' &&
+        mounted.some((m) => a.id.startsWith(room.room_id + ':' + m.id + ':')),
+    ) ?? [];
+  assert.equal(lights.length, 1, room.room_id);
+  const [light] = lights;
+  const cell = light!.position.map((v, i) => Math.floor(v) - room.input.bounds_from[i]!);
+  assert.equal(cell[1], room.nbt_lowering.size[1] - 2);
+  const blocks = room.nbt_lowering.blocks;
+  assert.equal(new Set(blocks.map((b) => b.pos.join(','))).size, blocks.length);
+  const match = blocks.filter((b) => b.pos.join(',') === cell.join(','));
+  assert.equal(match.length, 1);
+  assert.match(match[0]!.state, /^minecraft:(soul_)?lantern\[hanging=true\]$/);
+  assert.ok(room.nbt_lowering.clearance.passed);
+  assert.equal(
+    room.playable_meta.hooks.filter((h) => h.kind === 'toggle_light' && h.light_id === light!.id)
+      .length,
+    1,
+  );
+};
+
+const verifyIntegratedLights = (prod: ReturnType<typeof compileShowcaseStructure>['structure']) => {
+  const decoded = decodeStructureNbt(exportStructureNbt(prod));
+  const [w, , d] = prod.grid.size;
+  const cells = new Map(
+    decoded.blocks.map(({ pos: [x, y, z], state }) => [
+      (y * d + z) * w + x,
+      decoded.palette[state]!,
+    ]),
+  );
+  const fixtures = prod.grid.nbtSuspensions ?? [];
+  assert.equal(fixtures.length, prod.grid.interiors!.length);
+  for (const { light, ceiling, trussState } of fixtures) {
+    assert.equal(cells.get(light)?.Properties?.hanging, 'true');
+    assert.equal(ceiling, light + w * d);
+    if (trussState) {
+      assert.equal(prod.grid.voxels[ceiling], 0);
+      assert.equal(cells.get(ceiling)?.Name, 'minecraft:dark_oak_planks');
+    } else assert.ok(prod.grid.voxels[ceiling]! > 0);
+  }
 };
 
 const testShowcaseInvarianceAndHeadroomGate = (): void => {
   const root = path.resolve(__dirname, '../../../..');
-  const stdUnits = loadAshfoxDir(path.join(root, 'packages/library/std'), 'std');
-  const assetUnits = loadAshfoxDir(path.join(root, 'docs/showcase/assets'), 'assets');
-  const baseUnits = new Map<string, StructureSourceUnit>([...stdUnits, ...assetUnits]);
-
   const structDir = path.join(root, 'docs/showcase/assets/structures');
   const files = showcaseEntryNames('structures').map((name) => name + '.ashfox');
   const digest = (interiors: unknown): string =>
     crypto
       .createHash('sha256')
-      .update(JSON.stringify(interiors ?? []))
+      .update(JSON.stringify(interiors ?? [], frozenGeometry))
       .digest('hex');
 
   let roomCount = 0;
@@ -249,10 +279,20 @@ const testShowcaseInvarianceAndHeadroomGate = (): void => {
   const seenRooms = new Set<string>();
 
   for (const relFile of files) {
-    const entryKey = `assets/structures/${relFile}`;
     const prod = compileShowcaseStructure(relFile).structure;
+    if (prod.grid.interiors?.length) verifyIntegratedLights(prod);
     for (const room of prod.grid.interiors ?? []) {
       roomCount += 1;
+      verifyHangingLight(room);
+      assert.ok(room.audit.passed);
+      assert.equal(room.custom_mounts.length, room.input.props?.length);
+      for (const prop of room.input.props ?? []) {
+        assert.ok(!('kind' in prop), prop.id);
+        assert.ok(prop.profile, prop.id);
+        assert.ok(
+          room.custom_mounts.some((m) => m.id === prop.id && m.asset_alias === prop.asset_alias),
+        );
+      }
       const roomKey = `${relFile.replace(/\.ashfox$/, '')}/${room.room_id}`;
       assert.ok(!seenRooms.has(roomKey), roomKey);
       seenRooms.add(roomKey);
@@ -291,12 +331,10 @@ const testShowcaseInvarianceAndHeadroomGate = (): void => {
     );
     if (withExplicitFull === raw) continue;
     checkedExplicitFull += 1;
-    const altUnits = new Map(baseUnits);
-    altUnits.set(entryKey, parseStructureSource(withExplicitFull, entryKey));
-    const altProd = compileStructureUnits(testStructureCatalog, entryKey, altUnits, {}, rel);
+    const altProd = compileShowcaseStructure(relFile, withExplicitFull).structure;
     assert.equal(
-      digest(altProd.grid.interiors),
-      digest(prod.grid.interiors),
+      JSON.stringify(altProd.grid.interiors),
+      JSON.stringify(prod.grid.interiors),
       `${relFile} must compile identically with omitted vs explicit ceiling_finish = full`,
     );
   }

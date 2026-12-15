@@ -6,10 +6,8 @@ import {
   type InteriorAccessContext,
 } from './facingAccess';
 import {
-  FACING_DIR,
-  FOCAL_PROP_KINDS,
-  SEAT_PROP_KINDS,
-  WALL_BACKED_KINDS,
+  isFocalProp,
+  isSeat,
   effectivePropFacing,
   findFocalAlongRay,
   facingOccupancyFor,
@@ -19,7 +17,6 @@ import {
   type FacingOccupancy,
 } from './facingEnv';
 import type { CirculationSnapshot } from './solverPath';
-import { diningChairPoses } from './propFootprint';
 
 interface SemanticAuditGateResult {
   readonly id: string;
@@ -41,19 +38,7 @@ const checkChairFacingWall = (ctx: InteriorAccessContext): SemanticAuditGateResu
   const targets: string[] = [];
   const details: string[] = [];
   for (const p of ctx.props) {
-    if (p.kind === 'dining_set') {
-      diningChairPoses(p).forEach((pose, idx) => {
-        const [cx, cz] = [Math.floor(pose.cx), Math.floor(pose.cz)];
-        const [dx, dz] = FACING_DIR[pose.facing];
-        if (isWallOrPartitionCell(ctx.env, cx + dx, cz + dz, p.at[1], p.zone_id)) {
-          const cid = `${p.id}:chair_${idx}`;
-          targets.push(cid);
-          details.push(`${cid} (facing ${pose.facing})`);
-        }
-      });
-      continue;
-    }
-    if (!SEAT_PROP_KINDS.has(p.kind)) continue;
+    if (!isSeat(p)) continue;
     const f = effectivePropFacing(p);
     const front = frontCellsOfRect(ctx.index.rectFor(p), f);
     if (front.some(([x, z]) => isWallOrPartitionCell(ctx.env, x, z, p.at[1], p.zone_id))) {
@@ -80,7 +65,7 @@ const checkBackwardsWallFurniture = (ctx: InteriorAccessContext): SemanticAuditG
   const targets: string[] = [];
   const details: string[] = [];
   for (const p of ctx.props) {
-    if (!WALL_BACKED_KINDS.has(p.kind)) continue;
+    if (p.against !== 'wall') continue;
     const f = effectivePropFacing(p);
     const rect = ctx.index.rectFor(p);
     const front = frontCellsOfRect(rect, f);
@@ -151,7 +136,7 @@ const findAdjacentFocal = (
   for (const side of ['north', 'south', 'east', 'west'] as const) {
     for (const [x, z] of frontCellsOfRect(rect, side)) {
       const hit = index.atCell(x, z, y, selfId);
-      if (hit && FOCAL_PROP_KINDS.has(hit.kind)) return hit;
+      if (hit && isFocalProp(hit)) return hit;
     }
   }
   return undefined;
@@ -172,7 +157,7 @@ interface GroupFocals {
 const indexGroupFocals = (props: readonly InteriorPropSpec[]): ReadonlyMap<string, GroupFocals> => {
   const groups = new Map<string, GroupFocals>();
   for (const p of props) {
-    if (!p.group_id || !FOCAL_PROP_KINDS.has(p.kind)) continue;
+    if (!p.group_id || !isFocalProp(p)) continue;
     const group = groups.get(p.group_id);
     if (!group) groups.set(p.group_id, { first: p });
     else if (!group.second && group.first.id !== p.id) group.second = p;
@@ -193,7 +178,7 @@ const checkSeatAlignment = (ctx: InteriorAccessContext): SemanticAuditGateResult
   const targets: string[] = [];
   const hints: string[] = [];
   for (const p of ctx.props) {
-    if (!SEAT_PROP_KINDS.has(p.kind)) continue;
+    if (!isSeat(p)) continue;
     const f = effectivePropFacing(p);
     const rect = ctx.index.rectFor(p);
     if (findFocalAlongRay(rect, f, p.at[1], p.id, ctx.env, ctx.index, 2)) continue;

@@ -23,7 +23,7 @@ world probe {
       `ashfox 1
 structure ${id} {
   import "./modules/parts.ashfox" as parts;
-  role = ${role};
+  traits { tags = [${role}]; }
   size = (3b, 3b, 3b);
   export design small {}
   place parts.Post { at = (0b, 0b, 0b); }

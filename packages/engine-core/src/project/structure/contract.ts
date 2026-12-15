@@ -26,27 +26,6 @@ export const computeValidatedStructureVolume = (size: IntVec3): number | null =>
   return Number.isSafeInteger(volume) && volume <= MAX_STRUCTURE_VOLUME ? volume : null;
 };
 
-/** Declared civic role of a building, the one authority settlements plan placement from. */
-export const STRUCTURE_ROLES = [
-  'dwelling',
-  'row_house',
-  'farmhouse',
-  'shop',
-  'inn',
-  'chapel',
-  'hall',
-  'keep',
-  'forge',
-  'barn',
-  'mill',
-  'watchtower',
-  'gate',
-  'camp',
-  'tree',
-  'prop',
-] as const;
-export type StructureRole = (typeof STRUCTURE_ROLES)[number];
-
 const SOCKET_SCHEMAS = ['std.entry', 'std.road', 'std.wall_join', 'std.courtyard'] as const;
 type SocketSchema = (typeof SOCKET_SCHEMAS)[number];
 const socketSchemas: ReadonlySet<string> = new Set(SOCKET_SCHEMAS);
@@ -268,6 +247,7 @@ export type StructureOp<Ref extends StructureDesignRef = never> =
   | Readonly<
       {
         op: 'room';
+        readonly program?: string;
         name: string;
         from: ExprVec2;
         size: ExprVec2;
@@ -325,6 +305,7 @@ export interface StructureSourceUnit<Ref extends StructureDesignRef = StructureD
   readonly kind: 'structure' | 'module';
   readonly id: string;
   readonly imports: readonly StructureImport[];
+  readonly records?: Readonly<Record<string, import('../program/syntax/schemas').TypedDesign>>;
   readonly hookAliases?: readonly string[];
   readonly outputs: readonly RawDeclaredOutput[];
   readonly previews: readonly RawDeclaredPreview[];
@@ -337,8 +318,8 @@ export interface StructureSourceUnit<Ref extends StructureDesignRef = StructureD
   readonly designChecks?: Readonly<Record<string, readonly DesignCheck[]>>;
   readonly density: StructureDensity;
   readonly seed: number;
+  readonly style?: string;
   readonly size: IntVec3 | null;
-  readonly role?: StructureRole;
   /** Authored grid floor `origin_y <= 0`: author `y = origin_y` maps to grid `y = 0` (buried roots). */
   readonly originY?: number;
   readonly dataVersion: number;
