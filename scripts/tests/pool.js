@@ -85,14 +85,24 @@ const lifecycle = (child, state) => {
       if (!Number.isFinite(elapsed) || elapsed < 0) throw new Error('Invalid worker timing');
       if (elapsed > budget.ms)
         throw new Error(`execution pid=${child.pid} ${msg.file} exceeded ${budget.ms} ms`);
+      return budget;
     },
   };
 };
 
-const complete = (state, msg, flush) => {
+const complete = (state, msg, flush, budget) => {
   flush();
   if (msg.ok !== true) throw new Error(`Test failed (${msg.file}):\n${msg.error}`);
-  state.recorder?.unit(msg.file, msg.elapsed, msg.fixture);
+  if (process.env.ASHFOX_TEST_TIER === 'standard')
+    console.log(
+      'Standard timing',
+      JSON.stringify({
+        id: budget.id,
+        elapsedMs: msg.elapsed,
+        limitMs: budget.ms,
+        fixture: msg.fixture,
+      }),
+    );
   state.completed += 1;
 };
 
@@ -115,8 +125,8 @@ const monitor = (child, state, flush) => {
       return watch.start(current);
     }
     if (watch.phase !== 'execution' || msg.type !== 'done') return;
-    watch.done(msg);
-    complete(state, msg, flush);
+    const budget = watch.done(msg);
+    complete(state, msg, flush, budget);
     watch.idle();
 
     current = undefined;
@@ -150,15 +160,13 @@ const monitor = (child, state, flush) => {
  *
  * Workers wait for capacity and drain only when no files remain queued.
  * `createWorker(state)` forks one worker and returns `{ child }`; the worker
- * reports through `state.completed`, `state.recorder`, `state.fail(error)` and
+ * reports through `state.completed`, `state.fail(error)` and
  * `state.workerClosed()`. Success needs every file done AND every worker drained cleanly;
  * the first failure kills every worker and rejects.
  */
 const runParallelPool = ({
   tests,
   workerCount,
-
-  recorder,
   unitLabel,
   createWorker,
   startupMs = 30000,
@@ -173,7 +181,6 @@ const runParallelPool = ({
       startupMs,
       drainMs,
       queue,
-      recorder,
       total: tests.length,
       completed: 0,
       failed: false,
