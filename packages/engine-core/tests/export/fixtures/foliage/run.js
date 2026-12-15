@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { execFileSync } = require('node:child_process');
+const { MeshoptEncoder } = require('meshoptimizer');
 
 require('../../../../../../scripts/tests/tsRegister');
 const { generateAllRuntimeSdks } = require('../../../../src/sdk');
@@ -67,6 +68,7 @@ function godot(dir, write, invoke) {
 }
 
 async function main() {
+  await MeshoptEncoder.ready;
   const sdks = generateAllRuntimeSdks(['world.demo']);
   const { bundle, files } = require('./fixture')();
   require('./bindings')(sdks);

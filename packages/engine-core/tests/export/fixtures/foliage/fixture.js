@@ -9,6 +9,10 @@ const { FLORA_CELL_STRIDE_PX } = require('../../../../src/project/directory/worl
 const { buildWorldGltfBundle } = require('../../../../src/export/targets/gltf/world/worldGltf');
 const { parseWorldSource } = require('../../../../src/project/world');
 const { compileTestWorld } = require('../../../support/world');
+const {
+  checkWorldChunkByteBudget,
+  checkWorldQuantAndDraws,
+} = require('../../../../src/audit/world/chunkPerf');
 
 const source = `ashfox 1
 world foliage_probe {
@@ -59,7 +63,11 @@ function atlas(bundle, name, id, stride) {
 }
 
 module.exports = function fixture() {
-  const bundle = buildWorldGltfBundle(compileTestWorld(parseWorldSource(source, 'foliage.ashfox')));
+  const world = compileTestWorld(parseWorldSource(source, 'foliage.ashfox'));
+  const bundle = buildWorldGltfBundle(world);
+  for (const { gate } of [checkWorldChunkByteBudget(bundle), checkWorldQuantAndDraws(bundle)])
+    assert.ok(gate.passed, gate.message);
+  assert.ok(world.scatters.length > 1, 'measure a planted grove');
   const chunk = bundle.chunks[0];
   assert.equal(chunk.glbPath, 'chunks/c_0_0.glb');
   const files = new Map(bundle.textures.map((t) => [t.path, t.bytes]));
