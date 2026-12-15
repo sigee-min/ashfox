@@ -122,6 +122,7 @@ const verifyBundledLifeUpdate = async (): Promise<void> => {
       dispose() {},
     },
     new THREE.PerspectiveCamera(),
+    () => false,
   );
   assert.deepEqual(calls, ['life', 'atmosphere']);
   assert.equal(group.visible, true);

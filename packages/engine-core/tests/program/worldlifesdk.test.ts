@@ -62,8 +62,9 @@ const testObservationLife = (): void => {
         calls.push('update');
       },
     };
+    const observer = new ObservationStage();
     assert.equal(
-      new ObservationStage().apply(atmo, state, 'night', look, life, camera).windSpeed,
+      observer.apply(atmo, state, 'night', look, life, camera, () => false).windSpeed,
       weather.windSpeed,
     );
     assert.deepEqual(calls, ['stage', 'enable', 'sky', 'update']);
@@ -76,6 +77,19 @@ const testObservationLife = (): void => {
       ]);
     } else {
       assert.equal(life.agents.length, 0);
+      const rainy = resolveWorldObservationLook({ weather: 'rain' });
+      const multipliers: (number | undefined)[] = [];
+      atmo.setStage = (_, options) => {
+        multipliers.push(options?.weatherMultiplier);
+      };
+      for (const indoors of [false, true, false]) {
+        observer.apply(atmo, state, 'night', rainy, life, camera, (...probe) => {
+          assert.deepEqual(probe, [0, 12, 25, 0, 0]);
+          return indoors;
+        });
+      }
+      const outside = environment.profiles.rain.fogMultiplier;
+      assert.deepEqual(multipliers, [outside, 1, outside]);
     }
     life.dispose();
   }

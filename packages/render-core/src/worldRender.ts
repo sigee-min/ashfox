@@ -244,6 +244,7 @@ class ObservationWorld {
         look,
         life,
         camera,
+        this.sheltered,
       );
       atmo.setWetness({
         surfaceWetness: look.wetness,
