@@ -248,7 +248,16 @@ export const assertCheckRecords = (workflow) => {
       throw new Error('Invalid test shard');
     return name;
   });
-  const expected = ['prepare', 'products', 'tests (1)', 'tests (2)', 'tests (3)', 'quality'];
+  const expected = [
+    'prepare',
+    'static',
+    'products',
+    'tests (1)',
+    'tests (2)',
+    'tests (3)',
+    'tests (4)',
+    'quality',
+  ];
   if (records.join('|') !== expected.join('|'))
     throw new Error('Unexpected check records ' + records);
   return records;

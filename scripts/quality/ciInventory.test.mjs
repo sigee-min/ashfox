@@ -1,4 +1,6 @@
-import { createHash } from 'node:crypto';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import {
@@ -40,7 +42,7 @@ for (const root of discovery.integrationRoots) {
   }
 }
 assert.equal(needsSuites(affected(['apps/site/src/page.js'])), false);
-const list = (runner, args, tier) =>
+const list = (runner, args, tier, files = '') =>
   JSON.parse(
     execFileSync(process.execPath, [runner + '/run.js', ...args, '--list'], {
       encoding: 'utf8',
@@ -49,7 +51,7 @@ const list = (runner, args, tier) =>
         ASHFOX_TEST_TIER: tier,
         ASHFOX_TEST_SHARD: '',
         ASHFOX_CAPTURE_GROUP: '',
-        ASHFOX_TEST_FILES: '',
+        ASHFOX_TEST_FILES: files,
       },
     }),
   );
@@ -57,32 +59,40 @@ const ids = discoveredIds();
 const captures = list(cli, ['capture'], 'nightly');
 for (const file of Object.values(readCaptureGroups()))
   assert.ok(captures.includes('apps/cli/tests/integration/' + file));
-for (const tier of ['standard', 'nightly']) {
+const dir = mkdtempSync(path.join(tmpdir(), 'ashfox-inventory-'));
+const manifest = path.join(dir, 'files.json');
+const checkRunner = (runner, files, tier) => {
+  writeFileSync(manifest, JSON.stringify(files));
+  assert.deepEqual(list(runner, runner === cli ? ['default'] : [], tier, manifest), files);
+};
+const groups = readCaptureGroups();
+const key = (id) =>
+  id.startsWith('#') ? 'apps/cli/tests/integration/' + groups[id.slice(1)] + id : id;
+const heavy = (id) =>
+  !id.startsWith('#') &&
+  (id.startsWith(engine + '/') ? discovery.isExclusive(id) : discovery.isPoolSubject(id));
+const verify = (tier, total) => {
   const expected = ids.filter((id) => tier === 'nightly' || isStandard(id));
   const actual = [];
-  for (const i of [1, 2, 3]) {
-    const spec = i + '/3';
+  assert.deepEqual(
+    [...list(engine, [], tier), ...list(cli, ['default'], tier)].sort(),
+    expected.filter((id) => !id.startsWith('#')).sort(),
+  );
+  const strata = [true, false].map((flag) =>
+    expected
+      .filter((id) => heavy(id) === flag)
+      .map(key)
+      .sort(),
+  );
+  for (let i = 1; i <= total; i++) {
+    const spec = i + '/' + total;
     const job = shardUnits(spec, tier);
-    const args = ['--shard', spec];
-    assert.deepEqual(list(engine, args, tier), job.engine);
-    assert.deepEqual(list(cli, ['default', ...args], tier), job.cli);
+    checkRunner(engine, job.engine, tier);
+    checkRunner(cli, job.cli, tier);
     const members = [...job.engine, ...job.cli, ...job.capture.map((id) => '#' + id)];
-    const shard = discovery.parseShardSpec(spec);
-    const queue = discovery.shardQueue([...expected].reverse(), shard);
     assert.deepEqual(
-      queue.filter((id) => id.startsWith(engine + '/')),
-      job.engine,
-    );
-    assert.deepEqual(
-      queue.filter((id) => discovery.integrationRoots.some((root) => id.startsWith(root + '/'))),
-      job.cli,
-    );
-    assert.deepEqual(
-      [...expected]
-        .reverse()
-        .filter((id) => createHash('sha256').update(id).digest().readUInt32BE(0) % 3 === i - 1)
-        .sort(),
-      members.sort(),
+      members.map(key).sort(),
+      strata.flatMap((files) => files.filter((_, idx) => idx % total === i - 1)).sort(),
     );
     assert.deepEqual(shardUnits(spec, tier, false), { engine: [], cli: [], capture: [] });
     actual.push(...members);
@@ -92,8 +102,15 @@ for (const tier of ['standard', 'nightly']) {
       job.engine.length,
       job.cli.length,
       job.capture.length,
+      members.filter(heavy).length,
       requirements(job),
     );
   }
   assert.deepEqual(actual.sort(), expected.sort());
+};
+try {
+  verify('standard', 4);
+  verify('nightly', 3);
+} finally {
+  rmSync(dir, { recursive: true, force: true });
 }

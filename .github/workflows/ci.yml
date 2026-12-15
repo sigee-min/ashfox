@@ -57,6 +57,26 @@ jobs:
       - if: ${{ !cancelled() }}
         run: node scripts/quality/ciCpuMeter.mjs report prepare
 
+  static:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          ref: ${{ env.ASHFOX_CI_HEAD_SHA }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-workspace
+        id: workspace
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: cli-dist
+          path: apps/cli/dist
+      - uses: ./.github/actions/ci-static
+
   # Determinism and glTF validation share per-domain showcase caches; use the exact Node version.
   products:
     needs: prepare
@@ -78,7 +98,6 @@ jobs:
         with:
           name: cli-dist
           path: apps/cli/dist
-      - uses: ./.github/actions/ci-static
       - uses: ./.github/actions/ci-products
         id: oracle-key-set
         env:
@@ -102,7 +121,7 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
       - id: tools
-        run: node scripts/quality/ciInventory.mjs --shard "$SHARD/3"
+        run: node scripts/quality/ciInventory.mjs --shard "$SHARD/4"
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         if: steps.tools.outputs.cli == 'true'
         with:
@@ -118,7 +137,7 @@ jobs:
           node scripts/quality/ciCpuMeter.mjs start
           node -p "'ASHFOX_JOBS=' + require('node:os').availableParallelism()" >> "$GITHUB_ENV"
       - name: Run tests (${{ env.SHARD }}) units
-        run: node scripts/quality/ciTestJob.mjs --shard "$SHARD/3"
+        run: node scripts/quality/ciTestJob.mjs --shard "$SHARD/4"
       - uses: ./.github/actions/ci-delivery
       - if: ${{ !cancelled() }}
         run: node scripts/quality/ciCpuMeter.mjs report "tests (${{ env.SHARD }})"
@@ -143,26 +162,38 @@ jobs:
       SUITES: ${{ needs.prepare.outputs.suites }}
     steps: *test-steps
 
+  tests4:
+    name: tests (4)
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SHARD: 4
+      SUITES: ${{ needs.prepare.outputs.suites }}
+    steps: *test-steps
+
   # Required aggregate gate: inline control and main-only data, no checkout or repo code.
   quality:
     if: ${{ always() }}
     needs:
       - prepare
+      - static
       - products
       - tests1
       - tests2
       - tests3
+      - tests4
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       actions: write
       contents: read
     steps:
-      - name: Require products and all three shards
+      - name: Require static, products and all four shards
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: |
-          jq -e 'keys == ["prepare","products","tests1","tests2","tests3"] and all(.[]; .result == "success")' <<< "$NEEDS"
+          jq -e 'keys == ["prepare","products","static","tests1","tests2","tests3","tests4"] and all(.[]; .result == "success")' <<< "$NEEDS"
       - name: Check live main
         id: main
         if: env.CI_ON_MAIN_PUSH == 'true'

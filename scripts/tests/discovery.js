@@ -50,22 +50,34 @@ const resolveShard = (shard) => {
     : parseShardSpec(`${shard.index}/${shard.total}`);
 };
 
-// Independent halves keep shard membership stable while separating adjacent suites
-// that build large worlds concurrently when dispatched in filename order.
-const shardQueue = (files, { index, total }, id = (file) => file) => {
+// Share the runners' isolation criteria with CI inventory.
+const POOL_SUBJECT_TESTS = new Set([
+  'build.test.ts',
+  'perfcaching.test.ts',
+  'worldparallel.test.ts',
+  'worldbundle.test.ts',
+  'showcasecache.test.ts',
+  'worldsedanparity.test.ts',
+]);
+const isExclusive = (file) => /^\/\/ @exclusive-cpu\r?$/m.test(fs.readFileSync(file, 'utf8'));
+
+const isPoolSubject = (file) => POOL_SUBJECT_TESTS.has(path.basename(file)) || isExclusive(file);
+
+// Stable repository order within each stratum. A file can only occupy one slot.
+const shardQueue = (files, { index, total }, id = (file) => file, heavy = () => false) => {
+  const unique = new Map(files.map((file) => [canonicalPath(id(file)), file]));
+  const counts = [0, 0];
   const queue = [];
-  for (const file of files) {
-    const key = canonicalPath(id(file));
-    const hash = require('node:crypto').createHash('sha256').update(key).digest();
-    if (hash.readUInt32BE(0) % total === index - 1)
-      queue.push({ file, key, rank: hash.readUInt32BE(16) });
+  for (const key of [...unique.keys()].sort(compareText)) {
+    const file = unique.get(key);
+    const group = heavy(file) ? 1 : 0;
+    if (counts[group]++ % total === index - 1) queue.push(file);
   }
-  queue.sort((a, b) => a.rank - b.rank || compareText(a.key, b.key));
-  return queue.map(({ file }) => file);
+  return queue;
 };
 
 /**
- * `ASHFOX_TEST_FILES` names a JSON list of repository-relative test files: for local selection. Every listed file must be among the discovered tests.
+ * `ASHFOX_TEST_FILES` names a JSON list of repository-relative test files: for exact selection. Every listed file must be among the discovered tests.
  */
 const selectListedFiles = (filtered, listFile, repoRoot, label) => {
   const wanted = JSON.parse(fs.readFileSync(listFile, 'utf8'));
@@ -93,7 +105,7 @@ const selectTests = (tests, options = {}) => {
     if (shard) throw new Error('ASHFOX_TEST_FILES and --shard are exclusive.');
     selected = selectListedFiles(filtered, options.listFile, options.repoRoot, options.label);
   } else if (shard) {
-    selected = shardQueue(filtered, shard, id);
+    selected = shardQueue(filtered, shard, id, options.heavy);
   }
   if (selected.length === 0) {
     const label = options.label || 'test files';
@@ -109,6 +121,8 @@ const requireTests = (tests) => tests.map((test) => require(test));
 const integrationRoots = ['apps/cli', 'packages/asset-build', 'packages/render-core'];
 module.exports = {
   integrationRoots,
+  isExclusive,
+  isPoolSubject,
   discoverTests,
   shardQueue,
   parseShardSpec,

@@ -82,7 +82,8 @@ function changes({ GITHUB_EVENT_NAME: event, ASHFOX_CI_BASE_SHA: base, ASHFOX_CI
 
 export function shardUnits(spec, tier, enabled = true) {
   const shard = discovery.parseShardSpec(spec);
-  const all = discoveredIds().map((id) =>
+  const groups = readCaptureGroups();
+  const all = discoveredIds(ROOT, groups).map((id) =>
     id.startsWith('#')
       ? { kind: 'capture', id: id.slice(1) }
       : { kind: id.startsWith(engine + '/') ? 'engine' : 'cli', id },
@@ -90,8 +91,15 @@ export function shardUnits(spec, tier, enabled = true) {
   const { selected } = tierInventory(all, tier === 'nightly');
   const job = { engine: [], cli: [], capture: [] };
   if (!enabled) return job;
-  const queue = discovery.shardQueue(selected, shard, ({ kind, id }) =>
-    kind === 'capture' ? '#' + id : id,
+  const queue = discovery.shardQueue(
+    selected,
+    shard,
+    ({ kind, id }) =>
+      kind === 'capture' ? 'apps/cli/tests/integration/' + groups[id] + '#' + id : id,
+    ({ kind, id }) =>
+      kind === 'engine'
+        ? discovery.isExclusive(path.join(ROOT, id))
+        : kind === 'cli' && discovery.isPoolSubject(path.join(ROOT, id)),
   );
   for (const { kind, id } of queue) job[kind].push(id);
   return job;
