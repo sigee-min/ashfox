@@ -6,7 +6,10 @@ import { renderWorldTopMedia } from '../../src/observe/operations';
 import { prepareWorldSnapshot } from '@ashfox/asset-build';
 import { sealObservation } from '../../src/observe/prepare';
 import { readRenderControls } from '@ashfox/render-core/observation/contract';
-import { assertShadowMask, assertShadowMotion } from './support/shadowmask';
+import {
+  assertShadowMask,
+  assertShadowMotion,
+} from '../../../../packages/render-core/tests/integration/support/shadowmask';
 import { decodePngBytesRgba, encodeRgbaBufferPng } from '@ashfox/engine-core';
 import { assertWorldPng, assertShowcaseFrame, captureSize } from './support/worldframe';
 import { testCameraResolver } from '../../../../packages/engine-core/tests/support/camera';

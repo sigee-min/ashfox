@@ -1,7 +1,13 @@
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { affected, discoveredIds, shardUnits, readCaptureGroups } from './ciInventory.mjs';
+import {
+  needsSuites,
+  affected,
+  discoveredIds,
+  shardUnits,
+  readCaptureGroups,
+} from './ciInventory.mjs';
 import { isStandard, requirements } from './ciTiers.mjs';
 import discovery from '../tests/discovery.js';
 const engine = 'packages/engine-core',
@@ -20,13 +26,20 @@ for (const file of [
   assert.deepEqual(affected([file]), all);
 for (const paths of [
   [engine + '/tests/deleted.test.ts'],
-  [cli + '/tests/example.test.ts'],
   ['apps/site/old.ts', engine + '/src/new.ts'],
-  ['packages/render-core/src/image.ts'],
 ]) {
   const selected = affected(paths);
   assert.ok(selected.has(cli) && selected.has(engine), paths.join(','));
 }
+for (const root of discovery.integrationRoots) {
+  for (const path of ['/tests/example.test.ts', '/src/image.ts']) {
+    const selected = affected([root + path]);
+    assert.ok(selected.has(cli) && !selected.has(engine));
+    assert.equal(needsSuites(selected), true);
+    if (root === cli) assert.deepEqual(selected, new Set([cli]));
+  }
+}
+assert.equal(needsSuites(affected(['apps/site/src/page.js'])), false);
 const list = (runner, args, tier) =>
   JSON.parse(
     execFileSync(process.execPath, [runner + '/run.js', ...args, '--list'], {
@@ -61,7 +74,7 @@ for (const tier of ['standard', 'nightly']) {
       job.engine,
     );
     assert.deepEqual(
-      queue.filter((id) => id.startsWith(cli + '/')),
+      queue.filter((id) => discovery.integrationRoots.some((root) => id.startsWith(root + '/'))),
       job.cli,
     );
     assert.deepEqual(

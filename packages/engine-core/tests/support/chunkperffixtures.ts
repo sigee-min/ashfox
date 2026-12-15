@@ -6,10 +6,9 @@ import {
   hasValidUv1,
   pushChunkLodMesh,
 } from '../../src/export/targets/gltf/world/worldChunkSurface';
-import {
-  makeWorldSnapshot,
-  MULTI_CHUNK_WORLD,
-} from '../../../../apps/cli/tests/integration/support/worldparallel';
+import { worldInputs, MULTI_CHUNK_WORLD } from './parallelVale';
+import { mergeVirtualLibraryFiles } from '@ashfox/engine-core/exports/nonWorld';
+import { loadStdLibsCached } from './stdlibs';
 import { prepareDirectoryWorld } from './directoryworld';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 
@@ -60,13 +59,18 @@ const inline = (
   fixture(id, () => compileTestWorld(parseWorldSource(source, file + '.ashfox'), sizes, roles));
 
 const parallelValley = (): WorldProduct => {
-  const { config, files } = makeWorldSnapshot(
+  const { config, files } = worldInputs(
     'parallel_vale',
     MULTI_CHUNK_WORLD,
     livestockEntries.map(({ name }) => name),
   );
   return prepareDirectoryWorld(
-    new Map(files.map((file) => [file.path, file])),
+    new Map(
+      mergeVirtualLibraryFiles(files, loadStdLibsCached(), (path, source) => ({
+        path,
+        source,
+      })).map((file) => [file.path, file]),
+    ),
     'assets/worlds/parallel_vale.ashfox',
     config.packages,
   ).world;

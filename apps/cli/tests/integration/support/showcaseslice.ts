@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { elaborateModelVariants } from '@ashfox/engine-core';
 import { runJson } from './clispawn';
@@ -266,61 +265,4 @@ export const checkShowcaseSlice = (
     }
   }
   return products;
-};
-
-/** Checks round-robin part `index` of `total` of the showcase world slices, one world each. */
-export const checkShowcaseWorlds = (index: number, total: number): void => {
-  const worlds = showcaseCheckSlices().filter((slice) => slice.id.startsWith('world:'));
-  const part = roundRobinPart(worlds, index, total);
-  assert.ok(part.length > 0, `showcase world part ${index}/${total} is empty`);
-  const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-showcaseworld-'));
-  try {
-    for (const world of part) {
-      checkShowcaseSlice(path.join(temp, world.id.replace(':', '-')), world.seeds);
-    }
-    console.log(
-      `ashfox showcase worlds ${index}/${total} ok (${part.map((w) => w.id).join(', ')})`,
-    );
-  } finally {
-    fs.rmSync(temp, { recursive: true, force: true });
-  }
-};
-
-/**
- * Checks round-robin part `index` of `total` of the showcase structures slice, split from
- * structure.test.ts, which keeps the slice-size and standalone structure checks.
- */
-export const checkShowcaseStructures = (index: number, total: number): void => {
-  const slice = showcaseCheckSlices().find((s) => s.id === 'structures');
-  assert.ok(slice, 'showcase structures slice');
-  const part = roundRobinPart(slice.seeds, index, total);
-  const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-structcheck-'));
-  try {
-    const products = checkShowcaseSlice(path.join(temp, 'showcase'), part);
-    assert.equal(products.filter((p) => p.kind === 'structure').length, part.length);
-    console.log(`ashfox showcase structures ${index}/${total} ok (${part.length} entries)`);
-  } finally {
-    fs.rmSync(temp, { recursive: true, force: true });
-  }
-};
-
-/**
- * Checks round-robin part `index` of `total` of every showcase check slice that is neither the
- * structures slice (structcheck<k>.test.ts) nor a world (showcaseworld<k>.test.ts).
- * Part 1 also proves the slices partition the showcase, so every entry is checked exactly once.
- */
-export const checkShowcaseRest = (index: number, total: number): void => {
-  const slices = showcaseCheckSlices();
-  if (index === 1) assertSlicesPartitionShowcase(slices);
-  const seeds = slices
-    .filter((slice) => slice.id !== 'structures' && !slice.id.startsWith('world:'))
-    .flatMap((slice) => slice.seeds);
-  const part = roundRobinPart(seeds, index, total);
-  const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-showcasecheck-'));
-  try {
-    checkShowcaseSlice(path.join(temp, 'showcase'), part);
-    console.log(`ashfox showcase check ${index}/${total} ok (${part.length} entries)`);
-  } finally {
-    fs.rmSync(temp, { recursive: true, force: true });
-  }
 };

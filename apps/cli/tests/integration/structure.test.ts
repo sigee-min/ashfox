@@ -12,8 +12,6 @@ import {
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const testCheckShowcases = (temp: string): void => {
-  // The structures slice itself checks in structcheck<k>.test.ts; the other packages and
-  // each world in showcasecheck.test.ts and showcaseworld<k>.test.ts.
   const wsPath = path.join(REPO_ROOT, 'docs/showcase/.ashfoxworkspace');
   const wsConfig = JSON.parse(fs.readFileSync(wsPath, 'utf8')) as {
     packages: { name: string; manifest: { entries: unknown[] } }[];

@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-const root = path.resolve(__dirname, '../../../..');
+import { readDirectoryWorkspace } from '@ashfox/engine-core';
+import { readGameAssetManifest } from '@ashfox/asset-build';
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-exports-'));
 const configPath = path.join(temp, '.ashfoxworkspace');
 const count = 129;
@@ -115,16 +116,16 @@ sprite apple {
   import "../module/shared.ashfox" as shared;
   export material dimple_tone { ramp { mode = auto; base = #782026; preset = organic; } }
   profile = item;
-  canvas = (128px, 128px);
+  canvas = (64px, 64px);
   ellipse body {
-    cx = 64px; cy = 72px; rx = 38px; ry = 34px;
+    cx = 32px; cy = 36px; rx = 19px; ry = 17px;
     material = shared.red_skin;
     shade { form = round; model = glass; light = top_left; contrast = 2; specular = 2; }
     grain soft { amount = 1; seed = 23; }
   }
-  part stem_top { mask = shared.stem; material = shared.bark_wood; at = (56px, 24px); shade { form = cylinder; light = top_left; contrast = 2; axis = [(4px, 0px), (12px, 20px)]; } }
-  circle crown_dimple { cx = 64px; cy = 48px; radius = 5px; material = dimple_tone; shade { form = round; light = top_left; contrast = 1; } }
-  star shine { cx = 48px; cy = 54px; outer_r = 10px; inner_r = 3px; points = 4; material = shared.glint_gold; shade { form = flat; } }
+  part stem_top { mask = shared.stem; material = shared.bark_wood; at = (24px, 2px); shade { form = cylinder; light = top_left; contrast = 2; axis = [(4px, 0px), (12px, 20px)]; } }
+  circle crown_dimple { cx = 32px; cy = 24px; radius = 3px; material = dimple_tone; shade { form = round; light = top_left; contrast = 1; } }
+  star shine { cx = 24px; cy = 27px; outer_r = 5px; inner_r = 2px; points = 4; material = shared.glint_gold; shade { form = flat; } }
   outline rim { mode = sel_out; strength = 2; inner_rim = true; }
 }
 `;
@@ -159,26 +160,6 @@ sprite apple {
   }
   success(run('check', path.join(temp, 'dist/build')));
   assert.equal(success(run('build')).bundleHash, first.bundleHash);
-  const readerPath = path.join(temp, 'readers.cjs');
-  require('esbuild').buildSync({
-    stdin: {
-      contents:
-        "export { readDirectoryWorkspace } from '@ashfox/engine-core'; export { readGameAssetManifest } from '@ashfox/asset-build';",
-      resolveDir: root,
-    },
-    bundle: true,
-    platform: 'node',
-    format: 'cjs',
-    loader: {
-      '.glsl': 'text',
-      '.shader': 'text',
-      '.gdshader': 'text',
-      '.cs': 'text',
-      '.gd': 'text',
-    },
-    outfile: readerPath,
-  });
-  const { readDirectoryWorkspace, readGameAssetManifest } = require(readerPath);
   assert.deepEqual(readGameAssetManifest(manifest), manifest);
   const duplicate = structuredClone(manifest);
   duplicate.assets[count - 1].id = names[0];

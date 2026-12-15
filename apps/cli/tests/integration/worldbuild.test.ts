@@ -3,10 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { runJson } from './support/clispawn';
-import { writeGreenvaleWorkspace } from './support/greenvale';
+import { verifyWorldServerStructures, writeGreenvaleWorkspace } from './support/greenvale';
 
-// World CLI build, warm rebuild and SDK; split from world.test.ts by case. The canopy build
-// and world server, which need no greenvale build, run in worldbuild2.test.ts.
 const runTests = async (): Promise<void> => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-worldbuild-cli-'));
   try {
@@ -38,6 +36,27 @@ const runTests = async (): Promise<void> => {
     assert.ok(sdkFiles.some((f) => f.endsWith('ashfox_runtime.gd')));
     const threeSdkFile = sdkFiles.find((f) => f.endsWith('ashfox-three.ts'))!;
     assert.match(fs.readFileSync(threeSdkFile, 'utf8'), /loadWorld\(/);
+    const canopyWorldPath = path.join(temp, 'assets/worlds/mist_sky.ashfox');
+    fs.writeFileSync(
+      canopyWorldPath,
+      `ashfox 1
+world mist_sky {
+  terrain { size = 64u; chunk_size = 64u; seed = 5; }
+  look { preset = golden_hour; valley_mist { altitude = 18; density = 0.35; } }
+  region peak { landform = continent; at = (0, 0); radius = 32; elevation = 18; climate = temperate; }
+}`,
+      'utf8',
+    );
+    const canopyRes = runJson('build', canopyWorldPath, '--json', '--no-cache');
+    assert.equal(canopyRes.ok, true);
+    const canopyDir = canopyRes.result.exports[0].directory;
+    const canopyManifest = JSON.parse(
+      fs.readFileSync(path.join(canopyDir, 'mist_sky.world.json'), 'utf8'),
+    ) as { canopyFile?: string };
+    assert.equal(canopyManifest.canopyFile, 'world_canopy.glb');
+    assert.ok(fs.existsSync(path.join(canopyDir, 'world_canopy.glb')));
+
+    await verifyWorldServerStructures(worldPath);
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }

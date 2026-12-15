@@ -1,5 +1,5 @@
 import { monitor } from './graphics';
-import type { renderWorldObservation } from './worldharness';
+import type { renderWorldObservation } from '../../../../../packages/render-core/tests/integration/support/worldharness';
 import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
@@ -70,7 +70,9 @@ export const declaredWorldShot = (
 /** Bundles the world capture harness against the canonical WorldObservationRenderer seam. */
 export const bundleWorldRender = async (): Promise<string> => {
   const result = await build({
-    entryPoints: [path.join(__dirname, 'worldharness.ts')],
+    entryPoints: [
+      require.resolve('../../../../../packages/render-core/tests/integration/support/worldharness'),
+    ],
     bundle: true,
     platform: 'browser',
     format: 'iife',

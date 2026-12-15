@@ -106,7 +106,9 @@ const selectTests = (tests, options = {}) => {
 
 const requireTests = (tests) => tests.map((test) => require(test));
 
+const integrationRoots = ['apps/cli', 'packages/asset-build', 'packages/render-core'];
 module.exports = {
+  integrationRoots,
   discoverTests,
   shardQueue,
   parseShardSpec,

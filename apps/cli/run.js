@@ -5,14 +5,21 @@ const os = require('node:os');
 const path = require('node:path');
 const { fork } = require('node:child_process');
 const { register } = require('../../scripts/tests/tsRegister');
-const { discoverTests, parseShardSpec, selectTests } = require('../../scripts/tests/discovery');
+const {
+  integrationRoots,
+  discoverTests,
+  parseShardSpec,
+  selectTests,
+} = require('../../scripts/tests/discovery');
 const { prepareFixtureCompilerHash } = require('../../scripts/tests/fixtureCompiler');
 const { runParallelPool, monitor, serve, detached } = require('../../scripts/tests/pool');
 const { poolSize } = require('../../scripts/tests/poolSize');
 
 // Tests run in one persistent forked worker pool sized to the CPUs; `npm run typecheck`
 // owns type checking.
-const TESTS_PREFIX = path.join(__dirname, 'tests') + path.sep;
+const TEST_ROOTS = integrationRoots.map(
+  (root) => path.resolve(__dirname, '../..', root, 'tests') + path.sep,
+);
 // Test workers build assets single-threaded (ASHFOX_JOBS=1) so the forked pool is the only
 // fan-out. Files whose subject is the parallel asset-build pool set ASHFOX_JOBS to
 // os.availableParallelism() themselves and run one file at a time.
@@ -20,7 +27,8 @@ const POOL_SUBJECT_TESTS = new Set([
   'build.test.ts',
   'perfcaching.test.ts',
   'worldparallel.test.ts',
-  'worldparallel2.test.ts',
+  'worldbundle.test.ts',
+  'showcasecache.test.ts',
   'worldsedanparity.test.ts',
 ]);
 const isPoolSubject = (file) => POOL_SUBJECT_TESTS.has(path.basename(file));
@@ -96,7 +104,7 @@ const restoreGlobals = (snapshot) => {
 const clearTestRequireCache = (entryFile) => {
   delete require.cache[entryFile];
   for (const key of Object.keys(require.cache)) {
-    if (key.startsWith(TESTS_PREFIX)) delete require.cache[key];
+    if (TEST_ROOTS.some((root) => key.startsWith(root))) delete require.cache[key];
   }
 };
 
@@ -185,7 +193,9 @@ const ensureCli = () => {
 const main = async () => {
   const options = parseArgs(process.argv.slice(2));
   const group = process.env.ASHFOX_CAPTURE_GROUP;
-  let discovered = discoverTests(path.join(__dirname, 'tests')).filter(profiles[options.profile]);
+  let discovered = TEST_ROOTS.flatMap((root) => discoverTests(root)).filter(
+    profiles[options.profile],
+  );
   if (options.profile === 'capture' && group) {
     if (!Object.hasOwn(CAPTURE_GROUP_FILES, group)) {
       const expected = Object.keys(CAPTURE_GROUP_FILES).join('|');
