@@ -1,5 +1,4 @@
 import { clamp } from '@ashfox/internal-contracts';
-import { normalize3 } from '../../math/vec3';
 import {
   LIGHTS,
   type LitSpriteShade,
@@ -9,6 +8,8 @@ import {
   type UnlitSpriteShade,
 } from '../../project/sprite/contract';
 import {
+  blinnSpec,
+  norm3,
   shadeEmboss,
   shadeGem,
   shadeGlass,
@@ -17,9 +18,6 @@ import {
   type ShadeResult,
   type ShadeSampleInput,
 } from './shaderModels';
-
-const normalize = (x: number, y: number, z: number): readonly [number, number, number] =>
-  normalize3([x, y, z], 1e-6, [x / 1e-6, y / 1e-6, z / 1e-6]);
 
 const roundNormal = (
   x: number,
@@ -36,7 +34,7 @@ const roundNormal = (
     v *= scale;
   }
   const nz = Math.sqrt(Math.max(0.04, 1 - u * u - v * v));
-  return normalize(u, v, nz);
+  return norm3(u, v, nz);
 };
 
 const bevelNormal = (
@@ -55,10 +53,10 @@ const bevelNormal = (
   const d = (cx + 0.5 - a[0]) * px + (cy + 0.5 - a[1]) * py;
   const t = clamp(((cx + 0.5 - a[0]) * ux + (cy + 0.5 - a[1]) * uy) / len, 0, 1);
   if (Math.abs(d) < 0.7) {
-    return normalize((t - 0.5) * ux * 0.25, (t - 0.5) * uy * 0.25, 0.96);
+    return norm3((t - 0.5) * ux * 0.25, (t - 0.5) * uy * 0.25, 0.96);
   }
   const side = Math.sign(d);
-  return normalize(
+  return norm3(
     px * side * 0.8 + ux * (t - 0.5) * 0.22,
     py * side * 0.8 + uy * (t - 0.5) * 0.22,
     0.56,
@@ -81,7 +79,7 @@ const cylinderNormal = (
   const radius = Math.max(1.4, Math.min(w, h) * 0.45);
   const signed = clamp(((cx + 0.5 - a[0]) * px + (cy + 0.5 - a[1]) * py) / radius, -0.95, 0.95);
   const nz = Math.sqrt(Math.max(0.05, 1 - signed * signed));
-  return normalize(signed * px, signed * py, nz);
+  return norm3(signed * px, signed * py, nz);
 };
 
 const facetNormal = (
@@ -92,11 +90,11 @@ const facetNormal = (
 ): readonly [number, number, number] => {
   const u = (2 * x + 1 - w) / Math.max(1, w);
   const v = (2 * y + 1 - h) / Math.max(1, h);
-  if (v < -0.35 + Math.abs(u) * 0.55) return normalize(u * 0.4, -0.78, 0.56);
-  if (u - 0.22 * v < -0.18) return normalize(-0.78, -0.18, 0.6);
-  if (u + 0.22 * v > 0.18) return normalize(0.78, 0.24, 0.58);
-  if (v > 0.42) return normalize(0.15, 0.78, 0.55);
-  return normalize(-0.12, -0.1, 0.98);
+  if (v < -0.35 + Math.abs(u) * 0.55) return norm3(u * 0.4, -0.78, 0.56);
+  if (u - 0.22 * v < -0.18) return norm3(-0.78, -0.18, 0.6);
+  if (u + 0.22 * v > 0.18) return norm3(0.78, 0.24, 0.58);
+  if (v > 0.42) return norm3(0.15, 0.78, 0.55);
+  return norm3(-0.12, -0.1, 0.98);
 };
 
 const normalFor = (
@@ -119,9 +117,8 @@ const shadeStandardContinuous = (inp: ShadeSampleInput): ShadeResult => {
   const [L0, L1, L2] = inp.lightVec;
   const [nx, ny, nz] = normalFor(inp.shade, inp.lx, inp.ly, inp.bw, inp.bh, inp.x, inp.y);
   const ndotl = nx * L0 + ny * L1 + nz * L2;
-  const [hx, hy, hz] = inp.halfVec;
-  const ndoth = Math.max(0, nx * hx + ny * hy + nz * hz);
-  const spec = inp.shade.specular > 0 ? Math.pow(ndoth, 16) * inp.shade.specular * 0.45 : 0;
+  const spec =
+    inp.shade.specular > 0 ? blinnSpec(nx, ny, nz, inp.halfVec, 16) * inp.shade.specular * 0.45 : 0;
   const lit = (ndotl - 0.5) * (0.48 + 0.32 * inp.shade.contrast) + spec;
   const tone = clamp(2.0 + lit * 2.5, 0, 4);
   return { tone, specBoost: clamp(spec * 0.75, 0, 1) };
@@ -172,8 +169,8 @@ export const prepareShadeLight = (
 ): PreparedShadeLight | null => {
   if (isUnlitFlatShade(shade)) return null;
   const [ldx, ldy] = LIGHTS[shade.light];
-  const lightVec = normalize(ldx * 0.85, ldy * 0.85, 0.72);
-  const halfVec = normalize(lightVec[0], lightVec[1], lightVec[2] + 1);
+  const lightVec = norm3(ldx * 0.85, ldy * 0.85, 0.72);
+  const halfVec = norm3(lightVec[0], lightVec[1], lightVec[2] + 1);
   return { lightVec, halfVec, partSpace };
 };
 
