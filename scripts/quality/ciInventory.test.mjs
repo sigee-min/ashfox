@@ -69,8 +69,7 @@ const groups = readCaptureGroups();
 const key = (id) =>
   id.startsWith('#') ? 'apps/cli/tests/integration/' + groups[id.slice(1)] + id : id;
 const heavy = (id) =>
-  !id.startsWith('#') &&
-  (id.startsWith(engine + '/') ? discovery.isExclusive(id) : discovery.isPoolSubject(id));
+  !id.startsWith('#') && !id.startsWith(engine + '/') && discovery.isPoolSubject(id);
 const verify = (tier, total) => {
   const expected = ids.filter((id) => tier === 'nightly' || isStandard(id));
   const actual = [];

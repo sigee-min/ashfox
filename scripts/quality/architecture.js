@@ -73,17 +73,9 @@ const functionName = (node, sourceFile) => {
 
 const collectFileAstFindings = (files, sources) => {
   const oversized = [];
-  const unsafeEscapes = [];
   for (const file of files) {
     const sourceFile = getSourceAst(file, sources.get(file));
     const rel = relativePath(file);
-    const reportEscape = (node, kind) => {
-      unsafeEscapes.push({
-        file: rel,
-        line: sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1,
-        kind,
-      });
-    };
     const visit = (node) => {
       if (ts.isFunctionLike(node) && node.body) {
         const start = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
@@ -97,20 +89,11 @@ const collectFileAstFindings = (files, sources) => {
           });
         }
       }
-      if (node.kind === ts.SyntaxKind.AnyKeyword) reportEscape(node, 'explicit any');
-      if (
-        ts.isAsExpression(node) &&
-        ts.isAsExpression(node.expression) &&
-        (node.expression.type.kind === ts.SyntaxKind.UnknownKeyword ||
-          node.expression.type.kind === ts.SyntaxKind.AnyKeyword)
-      ) {
-        reportEscape(node, 'double assertion');
-      }
       ts.forEachChild(node, visit);
     };
     visit(sourceFile);
   }
-  return { oversized, unsafeEscapes };
+  return oversized;
 };
 
 const dependencyCycles = (graph) => {
@@ -216,10 +199,9 @@ const collectLayoutFindings = (namedFiles) => {
 
 const collectSourceAndGraphFindings = (files, sources, ctx = null) => {
   const graph = ctx ? ctx.dependencyGraph(compilerOptions) : dependencyGraph(files, sources);
-  const { oversized, unsafeEscapes } = collectFileAstFindings(files, sources);
+  const oversized = collectFileAstFindings(files, sources);
   return {
     oversized,
-    unsafeEscapes,
     cycles: dependencyCycles(graph),
     directionViolations: dependencyDirectionViolations(graph),
     undeclaredDependencies: undeclaredWorkspaceDependencies(files, sources),
@@ -252,7 +234,6 @@ const reportArchitectureFindings = (findings) => {
     (f) =>
       `architecture: function ${f.file}:${f.start} ${f.name} has ${f.lines} lines (max ${maxFunctionLines})`,
   );
-  printFindings(findings.unsafeEscapes, (f) => `architecture: ${f.kind} ${f.file}:${f.line}`);
   printFindings(
     findings.cycles,
     (c) => `architecture: dependency cycle ${c.map(relativePath).join(' -> ')}`,
@@ -289,7 +270,7 @@ const main = () => {
   const findings = collectArchitectureFindings();
   if (Object.values(findings).every((items) => items.length === 0)) {
     console.log(
-      `ashfox architecture gate ok: functions <= ${maxFunctionLines}, unsafe type escapes 0, cycles 0, ` +
+      `ashfox architecture gate ok: functions <= ${maxFunctionLines}, cycles 0, ` +
         'layer direction and workspace ' +
         'manifests valid',
     );

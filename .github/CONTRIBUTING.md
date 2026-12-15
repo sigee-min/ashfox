@@ -73,13 +73,10 @@ Generated project references, declarations, and build information stay under
 expected outputs pass their integrity check. A current main push can publish
 these outputs after the static gates pass.
 
-`quality:products` compiles every showcase domain and standard library module twice in memory to verify deterministic output without committed hash baselines. Every built GLB (including GLBs inside pack zips) must pass the Khronos glTF validator with no errors or warnings outside `KNOWN_ISSUES` in `scripts/quality/gltfGate.js`. Each entry records its exact count, so a grown or fixed known issue fails until the entry is updated.
+`quality:products` compiles every showcase domain and standard library module twice in memory to verify deterministic output without committed hash baselines. Every built GLB (including GLBs inside pack zips) must pass the Khronos glTF validator with no errors or warnings in the selected domains.
 
 Complexity gates limit function lines, control nesting and cognitive
-complexity in the scopes declared by `quality.complexity` in the development
-manifest. Existing violations are listed in `scripts/quality/complexity-baseline.json`,
-which may only shrink: after reducing a function, run
-`node scripts/quality/complexity.js --write` and commit the smaller baseline.
+complexity in the scopes declared by `quality.complexity` in the development manifest.
 
 Prettier formats TypeScript and JavaScript code. Its options derive from
 `engineering.style` in the development manifest; change the manifest, not the

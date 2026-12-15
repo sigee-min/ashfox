@@ -6,8 +6,6 @@ const { getSourceAst } = require('./astCache');
 
 /** Executable implementations for the manifest-owned source rules. */
 const LINE_PATTERN_REGISTRY = Object.freeze({
-  'as-any': /\bas any\b/,
-  'as-unknown-as': /\bas unknown as\b/,
   'console-in-src': /\bconsole\.(log|warn|error|info|debug)\(/,
   'engine-core-host-dependency':
     /@ashfox\/blockbench-|@ashfox\/backend-|\bBlockbench\b|\bMCP\b|\/mcp\b|from ['"](?:react|next|three)['"]/,

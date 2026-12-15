@@ -19,14 +19,7 @@ const {
   selectProductScope,
 } = require('./productSubset');
 const { formatDomainSummary, hashDomainClosures } = require('./oracleCacheSeed');
-const {
-  KNOWN_ISSUES,
-  formatGateReport,
-  gateIssues,
-  listGlbPaths,
-  selectGlbShard,
-  validateGlbArtifacts,
-} = require('./gltfGate');
+const { validateGlbArtifacts } = require('./gltfGate');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -79,18 +72,6 @@ assert.throws(
   () => productDigest({ kind: 'mystery', entry: { packageName: 'p', entryName: 'm' } }),
   /cannot digest/,
 );
-
-const known = [{ path: 'a.glb', code: 'K', count: 2, finding: 'f-1' }];
-const row = (file, code, count = 1) => ({ path: file, code, severity: 'error', count, sample: '' });
-assert.deepEqual(gateIssues([row('a.glb', 'K', 2)], known), { failures: [], stale: [] });
-assert.deepEqual(gateIssues([row('b.glb', 'K')], known).failures, [row('b.glb', 'K')]);
-assert.deepEqual(gateIssues([], known).stale, [{ ...known[0], observed: 0 }]);
-assert.match(
-  formatGateReport(gateIssues([row('a.glb', 'K', 9)], known))[0],
-  /x2, observed x9; .*grew/,
-);
-assert.match(formatGateReport(gateIssues([], known))[0], /\(finding f-1\).*tighten or remove/);
-assert.ok(KNOWN_ISSUES.every((item) => item.count > 0 && typeof item.finding === 'string'));
 
 const fakeValidator = {
   validateBytes: async (bytes, options) => {
@@ -236,7 +217,7 @@ const checkDeterminism = async (build, engine, snapshot, closures, chimeScope) =
   const stdDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-std-fixture-'));
   fs.mkdirSync(path.join(stdDir, 'core'), { recursive: true });
   fs.writeFileSync(path.join(stdDir, 'core/fixture.ashfox'), 'ashfox 1\nmodule fixture {}\n');
-  const options = { glb: false, determinism: true, stdDir };
+  const options = { glb: true, determinism: true, stdDir };
   const runPair = (first, second, runScope, onSnap) => {
     let i = 0;
     const stub = { compileNodeBundle: async (snap) => (onSnap?.(snap), i++ ? second : first) };
@@ -246,6 +227,12 @@ const checkDeterminism = async (build, engine, snapshot, closures, chimeScope) =
   process.env.ASHFOX_ORACLE_NOCACHE = '1';
   try {
     const passes = await checkScopedPasses(build, fixture, chimeScope, options, names);
+    const invalid = {
+      path: 'assets/voxel_game/invalid.glb',
+      bytes: Buffer.from('{"asset":{"version":"2.0"},"scene":2}'),
+    };
+    const broken = { ...passes[0], artifacts: [...passes[0].artifacts, invalid] };
+    assert.equal(await runPair(broken, passes[1], chimeScope), false);
     for (const id of ['glass_chime', 'leaf_steps', 'voxel_game'])
       assert.equal(await runPair(passes[0], mutateFile(passes[1], id), chimeScope), false);
     await assert.rejects(
@@ -365,7 +352,6 @@ const main = async () => {
       ['packs/p.zip!/m/m.glb', 'error', 'E', 2],
     ],
   );
-  assert.deepEqual(listGlbPaths([{ path: 'packs/p.zip', bytes: pack }]), ['packs/p.zip!/m/m.glb']);
   register();
   const build = require('@ashfox/asset-build');
   const engine = require('@ashfox/engine-core');
@@ -473,16 +459,6 @@ const main = async () => {
   assert.deepEqual(skipped, []);
   const ranDomains = runScopedDomainCases(activeScope.domains, perDomainCases(fullSnap));
   assert.deepEqual([...ranDomains].sort(), [...activeScope.domains].sort());
-  // CI GLB shards partition every GLB exactly once; an unsharded run selects all of them.
-  const shardPaths = ['b.glb', 'a.glb', 'pack.zip!/c.glb', 'd.glb', 'e.glb', 'a.glb'];
-  const unique = [...new Set(shardPaths)].sort();
-  const owned = [1, 2, 3, 4, 5, 6, 7, 8].flatMap((index) => [
-    ...selectGlbShard(shardPaths, { index, total: 8 }),
-  ]);
-  assert.deepEqual([...owned].sort(), unique);
-  assert.equal(new Set(owned).size, owned.length);
-  assert.deepEqual([...selectGlbShard(shardPaths, null)].sort(), unique);
-  assert.equal(selectGlbShard(shardPaths, { index: 2, total: 2 }).size, 2);
   console.log('ashfox product oracle tests ok');
   require('./oracleCacheSeed.test').checkCacheIdentity(closures, unprovable, root);
 };

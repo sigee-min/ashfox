@@ -21,14 +21,7 @@ const {
   logDiskCacheReuse,
   startTouchLog,
 } = require('./oracleCacheSeed');
-const {
-  KNOWN_ISSUES,
-  formatGateReport,
-  gateIssues,
-  listGlbPaths,
-  selectGlbShard,
-  validateGlbArtifacts,
-} = require('./gltfGate');
+const { validateGlbArtifacts } = require('./gltfGate');
 
 const {
   DOMAIN_NAME_TO_KIND,
@@ -279,21 +272,18 @@ const filterDomainArtifacts = (artifacts, domainMap, selectedDomains) => {
   );
 };
 
-const runGlbGate = async (artifacts, shard, domainMap, selectedDomains) => {
+const runGlbGate = async (artifacts, domainMap, selectedDomains) => {
   const scoped = domainMap
     ? filterDomainArtifacts(artifacts, domainMap, selectedDomains)
     : artifacts;
-  const selected = selectGlbShard(listGlbPaths(scoped), shard);
-  const rows = await validateGlbArtifacts(scoped, undefined, selected);
-  const known = KNOWN_ISSUES.filter((item) => selected.has(item.path));
-  const report = formatGateReport(gateIssues(rows, known));
-  if (report.length) {
+  const rows = await validateGlbArtifacts(scoped);
+  if (rows.length) {
     console.error('ashfox product oracle failed: glTF validator gate.');
-    for (const line of report) console.error(`- ${line}`);
+    for (const row of rows)
+      console.error(`- ${row.path}: ${row.severity} ${row.code} x${row.count} (${row.sample})`);
     return false;
   }
-  const scope = shard ? ` (shard ${shard.index}/${shard.total})` : '';
-  console.log(`ashfox glTF validator gate ok: ${selected.size} GLBs${scope}`);
+  console.log('ashfox glTF validator gate ok');
   return true;
 };
 
@@ -359,7 +349,7 @@ const runOraclePasses = async (build, engine, rawSnapshot, scope, options) => {
   }
   if (options.glb) {
     const glbOk = await timed('glTF validator gate', () =>
-      runGlbGate(pass1.artifacts, options.glbShard, pass1.domainMap, scope.domains),
+      runGlbGate(pass1.artifacts, pass1.domainMap, scope.domains),
     );
     if (!glbOk) return false;
   }
@@ -391,7 +381,6 @@ const main = async () => {
     !(await runOraclePasses(build, engine, rawSnapshot, scope, {
       glb: true,
       determinism: true,
-      glbShard: null,
     }))
   )
     process.exitCode = 1;
