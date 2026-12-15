@@ -1,6 +1,6 @@
 import type { GltfMesh, GltfNode, GltfPrimitive } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
-import { quaternionFromEuler } from '../spatial';
+import { canonicalQuaternionFromEuler } from '../../../../model/transform';
 import {
   compilePropPrimitive,
   instanceScale,
@@ -101,7 +101,7 @@ export const partitionScatterByCost = (
 const buildGroupAttributes = (group: readonly InstancedWorldProp[], writer: GltfBinaryWriter) => {
   const [tr, ro, sc]: [number[], number[], number[]] = [[], [], []];
   for (const inst of group) {
-    const rq = quaternionFromEuler([0, (inst.rotationY * 180) / Math.PI, 0]);
+    const rq = canonicalQuaternionFromEuler([0, (inst.rotationY * 180) / Math.PI, 0]);
     const [sx, sy, sz] = instanceScale(inst);
     tr.push(inst.position[0], inst.position[1], inst.position[2]);
     ro.push(rq[0], rq[1], rq[2], rq[3]);

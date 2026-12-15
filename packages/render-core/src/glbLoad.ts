@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import * as MeshoptModule from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { attachMeshoptDecoder } from './meshoptDecoder';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {
   getWorldLighting,
@@ -7,14 +7,6 @@ import {
 } from '../../../packages/library/sdk/three/adapters/v185';
 import { isThreeInstancedMesh, isThreeTexture } from './threeGuards';
 import { registerHeadlessImageSource } from './headlessImage';
-
-type MeshoptDecoderType = Parameters<GLTFLoader['setMeshoptDecoder']>[0] & {
-  ready?: Promise<void>;
-  useWorkers?: (count: number) => void;
-};
-
-const meshoptDecoder =
-  (MeshoptModule as { MeshoptDecoder?: MeshoptDecoderType }).MeshoptDecoder ?? null;
 
 interface NodeRestTransform {
   readonly object: THREE.Object3D;
@@ -34,7 +26,7 @@ class NodeStubTextureLoader extends THREE.TextureLoader {
   }
 }
 
-/** Creates a canonical Ashfox GLTFLoader with Meshopt decoder and shared-texture tracking. */
+/** Creates a canonical Ashfox GLTFLoader with headless image support and shared-texture tracking. */
 const createAshfoxGltfLoader = (): GLTFLoader => {
   const needsNodeImageStub =
     typeof Image === 'undefined' && typeof createImageBitmap === 'undefined';
@@ -47,19 +39,18 @@ const createAshfoxGltfLoader = (): GLTFLoader => {
       return { name: 'ashfox_node_texture_loader' };
     });
   }
-  if (meshoptDecoder) loader.setMeshoptDecoder(meshoptDecoder);
   return registerSharedTextures(loader);
 };
 
 /** Parses raw `.glb` bytes through `GLTFLoader` + `MeshoptDecoder`. */
 export const parseGlbBytes = async (bytes: Uint8Array): Promise<GLTF> => {
-  await meshoptDecoder?.ready;
+  const loader = await attachMeshoptDecoder(createAshfoxGltfLoader());
   const { buffer, byteOffset, byteLength } = bytes;
   const exact =
     buffer instanceof ArrayBuffer && byteOffset === 0 && byteLength === buffer.byteLength
       ? buffer
       : new Uint8Array(bytes).buffer;
-  return createAshfoxGltfLoader().parseAsync(exact, '');
+  return loader.parseAsync(exact, '');
 };
 
 /** Snapshots rest transforms for every non-overlay node under `root`. */

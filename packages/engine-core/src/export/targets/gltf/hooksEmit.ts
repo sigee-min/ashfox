@@ -6,7 +6,7 @@ import type { RigSocketAuthoringTelemetry } from '../../../model/telemetry';
 import { isIdentityRotation } from '../../../math/vec3';
 import type { GltfDocument, GltfNode } from './contract';
 import { identityMat4, multiplyMat4, trsMat4, type Mat4 } from './mesh/transform';
-import { quaternionFromEuler } from './spatial';
+import { canonicalQuaternionFromEuler } from '../../../model/transform';
 import {
   attachNodeChild,
   collectRigSocketAnchors,
@@ -75,7 +75,7 @@ const localPoseForAnchor = (
       anchor.position[1] * unitScale,
       anchor.position[2] * unitScale,
     ],
-    isIdentityRotation(worldRot) ? undefined : quaternionFromEuler(worldRot),
+    isIdentityRotation(worldRot) ? undefined : canonicalQuaternionFromEuler(worldRot),
     offset,
     boneWorldMat,
   );

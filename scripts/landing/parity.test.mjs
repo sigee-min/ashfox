@@ -34,6 +34,8 @@ try {
           applyAshfoxLoop as sdkApplyAshfoxLoop,
         } from ${src('packages/library/sdk/three/adapters/v185/index.ts')};
         export { createMotionController } from ${src('scripts/landing/viewer/controls.js')};
+        export { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+        export { parseGlbBytes } from ${src('packages/render-core/src/glbLoad.ts')};
         export { loadGlbFromCache } from ${src('packages/render-core/src/glbCache.ts')};
         export { loadVfxGlbScene } from ${src('packages/render-core/src/glbVfx.ts')};
         export { compileVfxRecipe, emitVfxGlb, parseVfxSource } from ${src('packages/engine-core/src/index.ts')};
@@ -200,7 +202,19 @@ try {
       scene: 0,
     };
     const url = `data:model/gltf+json;base64,${Buffer.from(JSON.stringify(gltf)).toString('base64')}`;
-    const loaded = await P.loadGlbFromCache(url);
+    const ready = P.MeshoptDecoder.ready;
+    const failure = new Error('decoder startup failed');
+    try {
+      P.MeshoptDecoder.ready = Promise.reject(failure);
+      await Promise.all([
+        assert.rejects(P.parseGlbBytes(Buffer.from(JSON.stringify(gltf))), failure),
+        assert.rejects(P.loadGlbFromCache(url), failure),
+      ]);
+    } finally {
+      P.MeshoptDecoder.ready = ready;
+    }
+    const [loaded, cached] = await Promise.all([P.loadGlbFromCache(url), P.loadGlbFromCache(url)]);
+    assert.deepEqual(snapshot(loaded.scene), snapshot(cached.scene));
     const [additive, unlit] = snapshot(loaded.scene);
     assert.equal(additive.blending, THREE.AdditiveBlending, 'cache applies additive blending');
     assert.equal(additive.depthWrite, false);

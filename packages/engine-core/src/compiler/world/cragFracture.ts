@@ -1,9 +1,10 @@
+import { hash2d } from '../../math/noise';
 import {
   buildCragProtection,
   type SettlementProtection,
   type ZoneProtection,
 } from './cragProtection';
-import { fbm2d, hash2d } from './noise';
+import { fbm2d } from './noise';
 
 interface CragProtectMask {
   readonly lockedPads: Uint8Array;

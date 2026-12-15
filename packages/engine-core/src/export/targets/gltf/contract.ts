@@ -159,7 +159,7 @@ export interface GltfNode {
   skin?: number;
   children?: number[];
   translation?: [number, number, number];
-  rotation?: [number, number, number, number];
+  rotation?: readonly [number, number, number, number];
   scale?: [number, number, number];
   extensions?: GltfNodeExtensions;
   extras?: GltfNodeExtras;

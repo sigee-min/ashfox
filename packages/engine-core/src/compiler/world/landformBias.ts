@@ -1,8 +1,9 @@
+import { hash2d } from '../../math/noise';
 import type { TerrainProfiles } from './biomeProfiles';
 import { clamp01, smoothstep } from '@ashfox/internal-contracts';
 import { type WorldLandform, type WorldRegionSpec } from '../../project/world/contract';
 import { createMulberry32 } from '../../math/rng';
-import { fbm2d, hash2d, ridgedMultifractal2d, smax } from './noise';
+import { fbm2d, ridgedMultifractal2d, smax } from './noise';
 
 const ARCHIPELAGO_ISLANDS = 7;
 const WARP_PRIMARY = 0.25;

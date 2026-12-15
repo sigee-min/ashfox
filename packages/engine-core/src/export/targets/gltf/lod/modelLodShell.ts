@@ -24,7 +24,7 @@ import { compileGltfPlanePrimitiveData } from '../mesh/plane';
 import { measureCustomPrimMetrics } from '../mesh/primMesh';
 import type { Mat4 } from '../mesh/transform';
 import { buildRestMaps, computeWorldMatrices } from '../scene';
-import { subtractVec3 } from '../spatial';
+import { sub3 } from '../../../../math/vec3';
 
 const SCALE = 1 / 16;
 export const [LOD1_TRIS, LOD2_MAX_TRIS] = [0.55, 60];
@@ -207,7 +207,7 @@ const measurePlaneNode = (ctx: BoundsCtx, node: PlaneNode, world: Mat4): void =>
     for (const p of w)
       for (let i = 0; i < 3; i += 1)
         [ctx.min[i], ctx.max[i]] = [Math.min(ctx.min[i]!, p[i]!), Math.max(ctx.max[i]!, p[i]!)];
-    const [u, v] = [subtractVec3(w[1]!, w[0]!), subtractVec3(w[3]!, w[0]!)];
+    const [u, v] = [sub3(w[1]!, w[0]!), sub3(w[3]!, w[0]!)];
     area =
       Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) /
       SCALE ** 2;

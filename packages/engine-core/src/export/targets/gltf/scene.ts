@@ -1,5 +1,5 @@
 import { compareText } from '@ashfox/internal-contracts';
-import type { ProjectDocument, SceneNode } from '../../../model';
+import type { ProjectDocument, SceneNode, Vec3 } from '../../../model';
 import {
   boneTransformMatchesCanonicalFrame,
   cubeGeometryPivot,
@@ -17,16 +17,17 @@ import {
   trsMat4,
   type Mat4,
 } from './mesh/transform';
-import { isIdentityRotation, isIdentityScale } from '../../../math/vec3';
-import { addVec3, multiplyVec3, quaternionFromEuler, subtractVec3 } from './spatial';
+import { add3, sub3, scale3, isIdentityRotation, isIdentityScale } from '../../../math/vec3';
+import { IDENTITY_QUAT } from '../../../animation/quat';
+import { canonicalQuaternionFromEuler } from '../../../model/transform';
 import type { GltfCompiledScene, GltfSceneCompileOptions } from './graph';
 import type { GltfNode } from './contract';
 
-const parentOrigin = (document: ProjectDocument, node: SceneNode): [number, number, number] => {
+const parentOrigin = (document: ProjectDocument, node: SceneNode): Vec3 => {
   if (node.parentId === null) return [0, 0, 0];
   const parent = document.scene.nodes[node.parentId];
   if (!parent || parent.kind !== 'bone') return [0, 0, 0];
-  return addVec3(parent.transform.pivot, parent.transform.position);
+  return add3(parent.transform.pivot, parent.transform.position);
 };
 
 export const restTranslation = (
@@ -35,11 +36,11 @@ export const restTranslation = (
   unitScale: number,
 ): [number, number, number] => {
   if (node.kind === 'locator') {
-    return multiplyVec3(node.transform.position, unitScale);
+    return [...scale3(node.transform.position, unitScale)];
   }
   const geometryPivot = node.kind === 'cube' ? cubeGeometryPivot(node) : node.transform.pivot;
-  const origin = addVec3(geometryPivot, node.transform.position);
-  return multiplyVec3(subtractVec3(origin, parentOrigin(document, node)), unitScale);
+  const origin = add3(geometryPivot, node.transform.position);
+  return [...scale3(sub3(origin, parentOrigin(document, node)), unitScale)];
 };
 
 const createGltfNode = (
@@ -51,7 +52,7 @@ const createGltfNode = (
   return {
     name: node.name,
     ...(translation.some((value) => Math.abs(value) > 0.000001) ? { translation } : {}),
-    ...(!isIdentityRotation(rotation) ? { rotation: quaternionFromEuler(rotation) } : {}),
+    ...(!isIdentityRotation(rotation) ? { rotation: canonicalQuaternionFromEuler(rotation) } : {}),
     ...(!isIdentityScale(node.transform.scale)
       ? {
           scale: [node.transform.scale[0], node.transform.scale[1], node.transform.scale[2]] as [
@@ -100,7 +101,7 @@ export const computeWorldMatrices = (
     const node = byId.get(id);
     if (!node) return identityMat4();
     const rot = restRotationById.get(id) ?? [0, 0, 0];
-    const quat = isIdentityRotation(rot) ? ([0, 0, 0, 1] as const) : quaternionFromEuler(rot);
+    const quat = isIdentityRotation(rot) ? IDENTITY_QUAT : canonicalQuaternionFromEuler(rot);
     const local = trsMat4(
       restTranslationById.get(id) ?? [0, 0, 0],
       quat,

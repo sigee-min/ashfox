@@ -11,10 +11,9 @@ import {
 import type { GltfPrimitiveData } from '../data';
 import type { GltfSceneCompileOptions } from '../graph';
 import { insetChartUvs, remapUvsByRect, uvInsetTexelsFor } from '../material/atlasPack';
-import { multiplyVec3 } from '../spatial';
+import { scale3, sub3 } from '../../../../math/vec3';
 
-const subPivot = (v: Vec3, pivot: Vec3, scale: number): Vec3 =>
-  multiplyVec3([v[0] - pivot[0], v[1] - pivot[1], v[2] - pivot[2]], scale);
+const subPivot = (v: Vec3, pivot: Vec3, scale: number): Vec3 => scale3(sub3(v, pivot), scale);
 
 /** Compute LOD world bounds points, unscaled volume, and enabled triangles for custom primitives. */
 export const measureCustomPrimMetrics = (
@@ -28,11 +27,7 @@ export const measureCustomPrimMetrics = (
   const pMax: [number, number, number] = [-Infinity, -Infinity, -Infinity];
   const worldPts: Vec3[] = [];
   for (const pt of primitiveLocalVertices(node)) {
-    const local: Vec3 = [
-      (pt[0] - piv[0]) * unitScale,
-      (pt[1] - piv[1]) * unitScale,
-      (pt[2] - piv[2]) * unitScale,
-    ];
+    const local = subPivot(pt, piv, unitScale);
     worldPts.push(xformPt(local));
     for (let i = 0; i < 3; i += 1) {
       [pMin[i], pMax[i]] = [Math.min(pMin[i]!, local[i]!), Math.max(pMax[i]!, local[i]!)];

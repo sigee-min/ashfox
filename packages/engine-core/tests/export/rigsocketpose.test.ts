@@ -4,7 +4,7 @@ import { quatFromMat4 } from '../../src/animation/quat';
 import type { GltfDocument, GltfNode } from '../../src/export/targets/gltf/contract';
 import { appendHooksToGltfDocument } from '../../src/export/targets/gltf/hooksEmit';
 import { multiplyMat4, trsMat4 } from '../../src/export/targets/gltf/mesh/transform';
-import { quaternionFromEuler } from '../../src/export/targets/gltf/spatial';
+import { canonicalQuaternionFromEuler } from '../../src/model/transform';
 
 const SIN45 = Math.SQRT1_2;
 
@@ -75,7 +75,7 @@ near(hookAnchor.position[0] / 16, nodeWorld[12]!, 'hook vs node world x');
 near(hookAnchor.position[1] / 16, nodeWorld[13]!, 'hook vs node world y');
 near(hookAnchor.position[2] / 16, nodeWorld[14]!, 'hook vs node world z');
 const nodeWorldQuat = quatFromMat4(nodeWorld);
-const hookWorldQuat = quaternionFromEuler([
+const hookWorldQuat = canonicalQuaternionFromEuler([
   hookAnchor.rotation[0],
   hookAnchor.rotation[1],
   hookAnchor.rotation[2],

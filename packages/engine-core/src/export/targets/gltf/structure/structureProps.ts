@@ -21,7 +21,7 @@ import {
   trsMat4,
 } from '../mesh/transform';
 import { computeWorldMatrices, restTranslation } from '../scene';
-import { quaternionFromEuler } from '../spatial';
+import { canonicalQuaternionFromEuler } from '../../../../model/transform';
 import type { BakedStaticPropPrimitive } from './atlasSlice';
 import { getModelMaterialIndex, type MaterialRegistry } from './structureMat';
 import { computePositionsBounds, type PositionBounds } from '../mesh/vertexLayout';
@@ -270,7 +270,9 @@ const collectRawStaticPropPrimitives = (
     .filter((n) => visible.has(n.id))
     .sort((a, b) => compareText(a.id, b.id));
   const { worldMap, texList, opts } = buildStaticPropContext(doc, orderedNodes, texRemap, textures);
-  const rq = inst.rotation ? quaternionFromEuler([0, inst.rotation, 0]) : ([0, 0, 0, 1] as const);
+  const rq = inst.rotation
+    ? canonicalQuaternionFromEuler([0, inst.rotation, 0])
+    : ([0, 0, 0, 1] as const);
   const instMat = trsMat4([...inst.translation], rq, [1, 1, 1]);
   const out: BakedStaticPropPrimitive[] = [];
   for (const node of orderedNodes) {

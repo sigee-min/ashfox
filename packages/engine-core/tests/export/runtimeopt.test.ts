@@ -14,7 +14,10 @@ import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import { buildGlb } from '../../src/export/targets/gltf/mesh/glb';
 import { compileGltfPrimitive } from '../../src/export/targets/gltf/mesh/primitive';
 import { quantizeGltfDocument } from '../../src/export/targets/gltf/mesh/quantize';
-import { readAccessorValues } from '../../src/export/targets/gltf/mesh/quantizeTransform';
+import {
+  readAccessorValues,
+  transformNodeForBounds,
+} from '../../src/export/targets/gltf/mesh/quantizeTransform';
 import { readMeshWorldPositions, windingDecoderReady } from '../support/winding';
 
 interface ValidatorReport {
@@ -283,6 +286,15 @@ const assertParentChildQuantizeHierarchy = async (): Promise<void> => {
     },
     binary: writer.toUint8Array(),
   });
+  // A center on the rotation axis must serialize exactly, without a one-ULP drift.
+  const node = transformNodeForBounds(
+    { rotation: [0.1, 0.2, 0.3, Math.sqrt(0.86)] },
+    { center: [1, 2, 3], halfExtent: [1, 1, 1] },
+    quantized.document,
+    quantized.binary,
+    writer,
+  );
+  assert.deepEqual(node.translation, [1, 2, 3]);
   const glb = buildGlb(quantized.document, quantized.binary);
   const rep = await validator.validateBytes(glb);
   assert.equal(rep.issues.numErrors, 0, `parent+child validator: ${JSON.stringify(rep)}`);

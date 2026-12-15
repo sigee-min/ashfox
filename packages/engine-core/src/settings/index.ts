@@ -18,5 +18,12 @@ export {
   validateSettingsLayer,
   type SettingsDescriptor,
 } from './resolve';
-export { WORLD_ATMO_TUNING } from './atmoTuning';
-export { ASHFOX_WATER_COMPOSITE_LAYER, WORLD_WATER_TUNING, formatShaderFloat } from './waterTuning';
+export {
+  WORLD_ATMO_TUNING,
+  ASHFOX_WATER_COMPOSITE_LAYER,
+  WORLD_WATER_TUNING,
+} from '../../../../packages/library/sdk/spec';
+
+/** Formats a numeric constant with a decimal point for GLSL/HLSL/GDShader float literals. */
+export const formatShaderFloat = (value: number): string =>
+  Number.isInteger(value) ? `${value}.0` : String(value);
