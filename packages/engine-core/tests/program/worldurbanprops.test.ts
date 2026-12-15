@@ -30,7 +30,7 @@ import { storefront } from '../support/district';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import { compileWithStdLook } from '../support/look';
 import { testWorldKits, testWorldTrees, compileTestWorld } from '../support/world';
-import { MODERN_CITY_SRC } from '../support/sealworlds';
+import { modernCitySource } from '../support/sealworlds';
 
 const MODERN_PHASE2_PROPS = [
   'traffic_signal',
@@ -83,7 +83,7 @@ const TRAVEL_LANE_CODES: ReadonlySet<number> = new Set([
 
 const ALL_PROPS_POI_SRC = `ashfox 1
 world urban_prop_kit_probe {
-  terrain { size = 128u; chunk_size = 64u; sea_level = 0; seed = 11; hydrology { rivers = 0; lakes = false; } }
+  terrain { size = 64u; chunk_size = 32u; sea_level = 0; seed = 11; hydrology { rivers = 0; lakes = false; } }
   region flat { landform = continent; at = (0, 0); radius = 120; elevation = 16; climate = temperate; blend = 8; }
   ${MODERN_PHASE2_PROPS.map((asset, i) => {
     if (testFixture(asset).hangs) return '';
@@ -269,7 +269,8 @@ const run = async (): Promise<void> => {
   const poiProd = compileTestWorld(
     parseWorldSource(ALL_PROPS_POI_SRC, 'urban_prop_kit_probe.ashfox'),
   );
-  const poiBundle = buildWorldGltfBundle(poiProd);
+  const settings = { blocks: { tilePx: 16 } } as const;
+  const poiBundle = buildWorldGltfBundle(poiProd, settings);
   assert.ok(poiBundle.chunks.length >= 4, 'multi-chunk K >= 4 export for ground props');
   const scatterChunks = poiBundle.chunks.filter((c) =>
     Buffer.from(c.glbBytes).includes('_lod0_scatter'),
@@ -284,7 +285,7 @@ const run = async (): Promise<void> => {
   await validateGlbsClean(poiBundle, 'ground-props');
 
   // 3. dressModernUrban populates avenues, alleys, frontages, and plazas deterministically.
-  const src = parseWorldSource(MODERN_CITY_SRC, 'urban_phase2_probe.ashfox');
+  const src = parseWorldSource(modernCitySource(64), 'urban_phase2_probe.ashfox');
   const { structures } = resolveWorldStructures(
     testStructureCatalog,
     { ...src, entryImports: src.entryImports.filter((i) => i.alias === 'timber_house') },
@@ -451,7 +452,7 @@ const run = async (): Promise<void> => {
   }
 
   // 5. Audit hard gates & full modern city GLB validation.
-  const cityBundle = buildWorldGltfBundle(prodA);
+  const cityBundle = buildWorldGltfBundle(prodA, settings);
   const audit = evaluateWorldAudit(prodA, cityBundle);
   assert.deepEqual(
     audit.hardGates.filter((g) => !g.passed),
