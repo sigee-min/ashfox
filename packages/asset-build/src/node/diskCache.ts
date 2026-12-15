@@ -226,7 +226,7 @@ export const diskCacheBudgetBytes = (): number => {
   return Math.floor(megabytes * 1024 * 1024);
 };
 
-const cacheEntryLimitBytes = (kind: 'json' | 'bin'): number =>
+export const cacheEntryLimitBytes = (kind: 'json' | 'bin'): number =>
   Math.min(
     kind === 'json' ? DEFAULT_MAX_CACHE_JSON_BYTES : DEFAULT_MAX_CACHE_BINARY_BYTES,
     diskCacheBudgetBytes(),
@@ -326,31 +326,36 @@ const borrowBlobViews = (
   return blobs;
 };
 
-const decodeBinaryEnvelope = <M>(
-  raw: Buffer,
-  validate: BinaryGuard<M>,
-): { readonly meta: M; readonly blobs: readonly Uint8Array[] } | null => {
-  if (raw.byteLength < 16 || !raw.subarray(0, 8).equals(BINARY_MAGIC)) return null;
-  const metaLen = raw.readUInt32LE(8);
-  const blobCount = raw.readUInt32LE(12);
-  const headerSize = binaryHeaderSize(blobCount);
-  if (raw.byteLength < headerSize + metaLen) return null;
-  let blobs: readonly Uint8Array[] | undefined;
-  const layout: BlobLayout = {
-    count: blobCount,
-    byteLength: (index) => raw.readUInt32LE(16 + index * 4),
-    // Borrow views only after the metadata guard admits the blob inventory.
-    readBlobs: () => (blobs ??= borrowBlobViews(raw, headerSize + metaLen, layout)),
-  };
-  let total = headerSize + metaLen;
-  for (let i = 0; i < blobCount; i++) {
-    total += layout.byteLength(i);
-    if (total > raw.byteLength) return null;
+export const readBinaryEnvelope = (target: string) => {
+  try {
+    const file = readRegularCacheFile(target, cacheEntryLimitBytes('bin'));
+    if (!file) return null;
+    const { bytes: raw, mtimeMs } = file;
+    if (raw.byteLength < 16 || !raw.subarray(0, 8).equals(BINARY_MAGIC)) return null;
+    const metaLen = raw.readUInt32LE(8);
+    const blobCount = raw.readUInt32LE(12);
+    const headerSize = binaryHeaderSize(blobCount);
+    if (raw.byteLength < headerSize + metaLen) return null;
+    let blobs: readonly Uint8Array[] | undefined;
+    const layout: BlobLayout = {
+      count: blobCount,
+      byteLength: (index) => raw.readUInt32LE(16 + index * 4),
+      // Borrow views only after the metadata guard admits the blob inventory.
+      readBlobs: () => (blobs ??= borrowBlobViews(raw, headerSize + metaLen, layout)),
+    };
+    let total = headerSize + metaLen;
+    for (let i = 0; i < blobCount; i++) {
+      total += layout.byteLength(i);
+      if (total > raw.byteLength) return null;
+    }
+    if (total !== raw.byteLength) return null;
+    const meta: unknown = JSON.parse(
+      raw.subarray(headerSize, headerSize + metaLen).toString('utf8'),
+    );
+    return { meta, layout, mtimeMs };
+  } catch {
+    return null;
   }
-  if (total !== raw.byteLength) return null;
-  const meta: unknown = JSON.parse(raw.subarray(headerSize, headerSize + metaLen).toString('utf8'));
-  if (!validate(meta, layout)) return null;
-  return { meta, blobs: layout.readBlobs() };
 };
 
 export const readCacheBinary = <M>(
@@ -360,15 +365,15 @@ export const readCacheBinary = <M>(
 ): { readonly meta: M; readonly blobs: readonly Uint8Array[] } | null => {
   if (!cache.enabled) return null;
   const target = cacheFilePath(cache, key, 'bin');
+  const envelope = readBinaryEnvelope(target);
+  if (!envelope) return null;
+  const { meta, layout, mtimeMs } = envelope;
   try {
-    const file = readRegularCacheFile(target, cacheEntryLimitBytes('bin'));
-    if (!file) return null;
-    const decoded = decodeBinaryEnvelope(file.bytes, validate);
-    if (decoded) {
-      markUsedIfStale(target, file.mtimeMs);
-      recordTouch(target);
-    }
-    return decoded;
+    if (!validate(meta, layout)) return null;
+    const blobs = layout.readBlobs();
+    markUsedIfStale(target, mtimeMs);
+    recordTouch(target);
+    return { meta, blobs };
   } catch {
     return null;
   }

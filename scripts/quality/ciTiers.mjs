@@ -28,12 +28,11 @@ export const requirements = ({ engine, cli, capture }) => ({
     cli.some((file) => consumers.chrome.has(file)) ||
     capture.some((group) => !consumers.headless.has('#' + group)),
   cli:
-    cli.some((file) => !consumers.withoutCli.has(file)) ||
+    cli.some((file) => consumers.cli.has(file)) ||
     capture.some((group) => consumers.cli.has('#' + group)),
 });
 const pairs = tiers.nightly;
 const id = (unit) => (unit.kind === 'capture' ? '#' + unit.id : unit.id);
-const key = (unit) => unit.kind + ':' + unit.id;
 
 export const isStandard = (file) => !Object.hasOwn(pairs, file);
 export const tierOf = (event) =>
@@ -55,7 +54,7 @@ const validatePairs = (mapping, byId) => {
   }
 };
 export const tierInventory = (units, nightly, mapping = pairs) => {
-  const byId = new Map(units.map((unit) => [id(unit), unit]));
+  const byId = new Set(units.map(id));
   if (byId.size !== units.length) throw new Error('Duplicate discovered unit');
   validatePairs(mapping, byId);
   if (mapping === pairs)
@@ -63,14 +62,5 @@ export const tierInventory = (units, nightly, mapping = pairs) => {
       if (ids.length !== consumers[name].size || ids.some((id) => !byId.has(id)))
         throw new Error('Invalid tool consumers: ' + name);
     }
-  const standard = units.filter((unit) => !Object.hasOwn(mapping, id(unit)));
-  const selected = nightly ? units : standard;
-  return {
-    selected,
-
-    nightlyOnly: units
-      .filter((unit) => Object.hasOwn(mapping, id(unit)))
-      .map(key)
-      .sort(),
-  };
+  return nightly ? units : units.filter((unit) => !Object.hasOwn(mapping, id(unit)));
 };
