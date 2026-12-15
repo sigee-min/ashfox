@@ -156,6 +156,31 @@ const testRotatedCasterContactAoBounds = (): void => {
   assert.ok(Math.min(...diag.slice(16, 20)) < 0.95);
 };
 
+const testLowWindowShafts = (): void => {
+  const room: InteriorRoomInput = {
+    ...makeTavernRoom(),
+    openings: [{ id: 'low', kind: 'window', wall: 'north', from: [3, 1, 0], to: [5, 1, 0] }],
+  };
+  const shafts = generateInteriorSunShafts(testStructureCatalog, room);
+  assert.equal(shafts.length, 2);
+  for (const [index, shaft] of shafts.entries()) {
+    // Both slices reach the floor before 1.2 blocks along the default north-window ray.
+    const drop = 1.5 + index * 0.25 - 1.02;
+    const [x, y, z] = shaft.floor_patch_center;
+    assert.ok(Math.abs(x - (4.5 + (drop * 0.12) / 0.72)) < 1e-9);
+    assert.equal(y, 1.02);
+    assert.ok(Math.abs(z - (0.85 + (drop * 0.77) / 0.72)) < 1e-9);
+    const [, , left, right] = shaft.corners;
+    assert.equal(left[1], y);
+    assert.equal(right[1], y);
+    assert.ok(Math.abs((left[0] + right[0]) / 2 - x) < 1e-9);
+    assert.ok(Math.abs((left[2] + right[2]) / 2 - z) < 1e-9);
+  }
+  const [short] = generateInteriorSunShafts(testStructureCatalog, room, { shaft_length_b: 0.25 });
+  assert.ok(short!.corners[2][1] > 1.02);
+  assert.deepEqual(short!.floor_patch_center, shafts[0]!.floor_patch_center);
+};
+
 const testSunShaftsPanesAndPlayableHooks = (): void => {
   const room = makeTavernRoom();
   const ir = makeTavernIr();
@@ -422,5 +447,6 @@ for (const [facing, expected] of [
 
 testSubVoxelContactAoOnly();
 testRotatedCasterContactAoBounds();
+testLowWindowShafts();
 testSunShaftsPanesAndPlayableHooks();
 testInteriorAuditPassAndFailureGates();
