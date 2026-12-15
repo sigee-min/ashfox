@@ -20,7 +20,7 @@ export const biomeSchemas = {
   terrain_catalog: {
     ...base,
     id: 'terrain_catalog',
-    doc: 'Stable grid order. Additional records follow in identifier order.',
+    doc: 'Grid order, then remaining IDs sorted',
     example: sample('terrain_catalog', 'biomes = [Meadow]; climates = [Mild]; primary = Mild;'),
     fields: {
       biomes: field({ kind: 'list', of: asset, minItems: 1, maxItems: 256 }, 'Biome grid order.'),
@@ -34,7 +34,7 @@ export const biomeSchemas = {
   yard_band: {
     ...base,
     id: 'yard_band',
-    doc: 'Elevations where trees in this habitat contribute to yard planting.',
+    doc: 'Yard planting elevations',
     example: sample('yard_band', 'min = 12;'),
     fields: {
       min: optional(number, 'Inclusive lower bound.'),
@@ -44,7 +44,7 @@ export const biomeSchemas = {
   biome_flora: {
     ...base,
     id: 'biome_flora',
-    doc: 'Ground cover on dry terrain.',
+    doc: 'Dry ground cover',
     example: sample('biome_flora', 'query = { all = [flower]; }; density = 0.2;'),
     fields: {
       query: field({ kind: 'record', schema: 'asset_query' }, 'Plant tags.'),
@@ -54,7 +54,7 @@ export const biomeSchemas = {
   biome_range: {
     ...base,
     id: 'biome_range',
-    doc: 'Inclusive local climate bounds.',
+    doc: 'Inclusive climate bounds',
     example: sample('biome_range', 'temperature = (0, 1); humidity = (0, 1);'),
     fields: {
       temperature: field(pair, 'Temperature interval.'),
@@ -64,7 +64,7 @@ export const biomeSchemas = {
   climate_rule: {
     ...base,
     id: 'climate_rule',
-    doc: 'First matching ground cover.',
+    doc: 'First matching ground cover',
     example: sample('climate_rule', 'biome = Meadow;'),
     fields: {
       biome: field(asset, 'Biome reference.'),
@@ -80,7 +80,7 @@ export const biomeSchemas = {
   climate_profile: {
     ...base,
     id: 'climate_profile',
-    doc: 'Region climate and ordered terrain choices.',
+    doc: 'Terrain choices',
     example: sample(
       'climate_profile',
       'label = mild; temperature = 0.5; humidity = 0.5; exposed = Ridge; submerged = Deep; channel = Bed; cover = [{biome = Meadow;}];',
@@ -104,7 +104,7 @@ export const biomeSchemas = {
   terrain_condition: {
     ...base,
     id: 'terrain_condition',
-    doc: 'All specified intervals must match.',
+    doc: 'Match all ranges',
     example: sample('terrain_condition', 'moisture = (0, 1);'),
     fields: {
       altitude_above: optional(number, 'Height above sea level strictly above this threshold.'),
@@ -134,7 +134,7 @@ export const biomeSchemas = {
   terrain_rule: {
     ...base,
     id: 'terrain_rule',
-    doc: 'First matching surface wins.',
+    doc: 'First match wins',
     example: sample('terrain_rule', 'surface = Stone;'),
     fields: {
       surface: field(asset, 'Surface reference.'),
@@ -144,7 +144,7 @@ export const biomeSchemas = {
   terrain_overlay: {
     ...base,
     id: 'terrain_overlay',
-    doc: 'Shared priority rules.',
+    doc: 'Shared rules',
     example: sample(
       'terrain_overlay',
       'river = (0.1, 0.5); surfaces = [{surface = Stone; when = { river_min = 0.2; };}];',
@@ -157,7 +157,7 @@ export const biomeSchemas = {
   biome: {
     ...base,
     id: 'biome',
-    doc: 'Terrain surface distribution.',
+    doc: 'Terrain cover',
     example: sample('biome', 'surfaces = [{surface = Stone;}]; horizon = #ababab;'),
     fields: {
       yard: optional(

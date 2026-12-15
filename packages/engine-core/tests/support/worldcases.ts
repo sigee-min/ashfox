@@ -133,7 +133,7 @@ export const ambienceManifestCases: readonly ManifestCase[] = [
       life: {
         ambientEmitters: [],
         residentModels: ['miner'],
-        residents: [{ model: 'miner', speedMps: 1.25 }],
+        residents: [{ model: 'miner', carry: 'none', speedMps: 1.25 }],
       },
     }),
   ),

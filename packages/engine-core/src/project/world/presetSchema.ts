@@ -14,7 +14,7 @@ export const presetSchemas = {
     id: 'camera_preset',
     kinds: ['module'],
     since: 1,
-    doc: 'Resolved camera preset inputs.',
+    doc: 'View settings',
     example: `ashfox 1 module sample { export design Example : camera_preset {
     fov = 46;
     aperture = 16;
@@ -48,7 +48,7 @@ export const presetSchemas = {
     id: 'look_preset',
     kinds: ['module'],
     since: 1,
-    doc: 'Resolved look preset inputs.',
+    doc: 'Look settings',
     example: `ashfox 1 module sample { export design Example : look_preset {
     zenith = #3f78c8;
     horizon = #cfe4f7;
@@ -135,7 +135,7 @@ export const presetSchemas = {
     id: 'water_preset',
     kinds: ['module'],
     since: 1,
-    doc: 'Resolved water preset inputs.',
+    doc: 'Water settings',
     example: `ashfox 1 module sample { export design Example : water_preset {
     extinction_r = 0.46;
     extinction_g = 0.085;

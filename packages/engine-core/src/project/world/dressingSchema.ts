@@ -51,7 +51,7 @@ export const dressingSchemas = {
   cave_profile: {
     ...base,
     id: 'cave_profile',
-    doc: 'Vault cross section and lighting defaults.',
+    doc: 'Vault and lights',
     example: sample(
       'cave_profile',
       'height = 4m; shape = arch; lighting = torch; lining = Brick; light_surface = Glow;',
@@ -87,7 +87,7 @@ export const dressingSchemas = {
   bridge_profile: {
     ...base,
     id: 'bridge_profile',
-    doc: 'Deck dimensions and support placement.',
+    doc: 'Deck and supports',
     example: sample(
       'bridge_profile',
       'kit = Deck; clearance = 1m; thickness = 0.5m; supports = [10m];',
@@ -113,7 +113,7 @@ export const dressingSchemas = {
   bridge_rule: {
     ...base,
     id: 'bridge_rule',
-    doc: 'A candidate for automatic crossings.',
+    doc: 'Span match',
     example: sample('bridge_rule', 'profile = Deck; max_span = 8m;'),
     fields: {
       profile,
@@ -125,7 +125,7 @@ export const dressingSchemas = {
   bridge_rules: {
     ...base,
     id: 'bridge_rules',
-    doc: 'Crossing defaults and selection order.',
+    doc: 'Crossing order',
     example: sample('bridge_rules', 'authored = Deck; automatic = [{ profile = Deck; }];'),
     fields: {
       authored: optional({ kind: 'asset' }, 'Default for manually specified crossings.'),
@@ -138,7 +138,7 @@ export const dressingSchemas = {
   stamp_slot: {
     ...base,
     id: 'stamp_slot',
-    doc: 'Structure piece and repetition within a measured span or fort.',
+    doc: 'Repeated piece',
     example: sample('stamp_slot', piece),
     fields: {
       name: field(
@@ -171,7 +171,7 @@ export const dressingSchemas = {
   stamp_kit: {
     ...base,
     id: 'stamp_kit',
-    doc: 'Named pieces for a bridge style or fortification.',
+    doc: 'Bridge or fort',
     example: sample('stamp_kit', 'style = arch; slots = [{ ' + piece + ' }];'),
     fields: {
       style: field({ kind: 'tag' }, 'Civil layout.'),
@@ -184,14 +184,14 @@ export const dressingSchemas = {
   dressing_when: {
     ...base,
     id: 'dressing_when',
-    doc: 'Filter sites by their tags and settlement tier.',
+    doc: 'Site filters',
     example: sample('dressing_when', 'tier = (1, 3);'),
     fields: { tags: query, tier: optional(pair, 'Inclusive tier range, starting at one.') },
   },
   dressing_budget: {
     ...base,
     id: 'dressing_budget',
-    doc: 'Placement limit per site.',
+    doc: 'Site limits',
     example: sample('dressing_budget', 'per_site = 8;'),
     fields: {
       per_site: field(
@@ -203,7 +203,7 @@ export const dressingSchemas = {
   dressing_item: {
     ...base,
     id: 'dressing_item',
-    doc: 'One fixture request within a measured zone.',
+    doc: 'Fixture request',
     example: sample('dressing_item', item),
     fields: {
       role: optional({ kind: 'tag' }, 'Role of a planted natural asset.'),
@@ -229,7 +229,7 @@ export const dressingSchemas = {
   dressing_kit: {
     ...base,
     id: 'dressing_kit',
-    doc: 'Items and budget for one dressing zone.',
+    doc: 'Items and limits',
     example: sample('dressing_kit', 'zone = yard; items = [{ ' + item + ' }];'),
     fields: {
       zone: field(
@@ -251,7 +251,7 @@ export const dressingSchemas = {
   dressing_theme: {
     ...base,
     id: 'dressing_theme',
-    doc: 'Ordered kit references for settlement dressing.',
+    doc: 'Ordered kits',
     example: sample('dressing_theme', 'kits = [ExampleKit];'),
     fields: {
       kits: field(

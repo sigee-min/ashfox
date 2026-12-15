@@ -12,7 +12,7 @@ const base = { kinds: ['module'], since: 1 } as const;
 const box = {
   ...base,
   id: 'block_box',
-  doc: 'A prism in sixteenths of a block.',
+  doc: 'Box in 1/16 blocks',
   example:
     'ashfox 1 module example { export design foot : block_box { from = (0,0,0); to = (4,8,4); } }',
   fields: {
@@ -43,7 +43,7 @@ const boxes = {
 const block = {
   ...base,
   id: 'block',
-  doc: 'Structure block with a surface and optional Java Edition binding.',
+  doc: 'Surface and Java ID',
   example:
     'ashfox 1 module example { export design oak_stairs : block { form = stair; surface = wood.oak_planks; tags = [wood, framing]; minecraft = "oak_stairs"; } }',
   fields: {

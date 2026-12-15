@@ -100,7 +100,7 @@ Ashfox DSL은 모델·픽셀 스프라이트·사운드·VFX·구조물·월드�
 
 ### `activity_period`
 
-Daily activity at a building or station.
+Activity hours
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -110,7 +110,7 @@ Daily activity at a building or station.
 
 ### `ambience_layer`
 
-One imported ambient voice with spatial and temporal controls.
+Spatial sound
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -123,7 +123,7 @@ One imported ambient voice with spatial and temporal controls.
 
 ### `ambience_preset`
 
-Layers mixed for one world ambience preset.
+Layer mix
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -131,7 +131,7 @@ Layers mixed for one world ambience preset.
 
 ### `ambience_query`
 
-Match a set of environment tags.
+Environment tags
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -141,7 +141,7 @@ Match a set of environment tags.
 
 ### `ambience_rule`
 
-Attach one preset under a condition.
+Preset trigger
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -151,7 +151,7 @@ Attach one preset under a condition.
 
 ### `ambience_rules`
 
-Ordered environment rules.
+Rule priority
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -159,7 +159,7 @@ Ordered environment rules.
 
 ### `ambience_when`
 
-Select one kind of sound bed.
+Sound bed filter
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -169,7 +169,7 @@ Select one kind of sound bed.
 
 ### `ambient_effect`
 
-Ambient particle effect and its active time stages.
+Timed particles
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -201,7 +201,7 @@ Ambient particle effect and its active time stages.
 
 ### `animal`
 
-Ground herd distribution and movement.
+Herd distribution and movement
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -217,7 +217,7 @@ Ground herd distribution and movement.
 
 ### `arrangement`
 
-A group of assets placed together.
+Grouped assets
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -226,7 +226,7 @@ A group of assets placed together.
 
 ### `arrangement_anchor`
 
-Select the central furniture instance.
+Center furniture
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -234,7 +234,7 @@ Select the central furniture instance.
 
 ### `arrangement_item`
 
-Place furniture relative to the anchor.
+Relative placement
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -256,7 +256,7 @@ Match imported assets.
 
 ### `asset_ref`
 
-A named model or structure imported by a standard asset module.
+Imported asset
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -280,7 +280,7 @@ Placement facts declared on a model or structure.
 
 ### `biome`
 
-Terrain surface distribution.
+Terrain cover
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -298,7 +298,7 @@ Terrain surface distribution.
 
 ### `biome_flora`
 
-Ground cover on dry terrain.
+Dry ground cover
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -307,7 +307,7 @@ Ground cover on dry terrain.
 
 ### `biome_range`
 
-Inclusive local climate bounds.
+Inclusive climate bounds
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -316,7 +316,7 @@ Inclusive local climate bounds.
 
 ### `block`
 
-Structure block with a surface and optional Java Edition binding.
+Surface and Java ID
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -350,7 +350,7 @@ Structure block with a surface and optional Java Edition binding.
 
 ### `block_box`
 
-A prism in sixteenths of a block.
+Box in 1/16 blocks
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -364,7 +364,7 @@ A prism in sixteenths of a block.
 
 ### `bridge_profile`
 
-Deck dimensions and support placement.
+Deck and supports
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -377,7 +377,7 @@ Deck dimensions and support placement.
 
 ### `bridge_rule`
 
-A candidate for automatic crossings.
+Span match
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -388,7 +388,7 @@ A candidate for automatic crossings.
 
 ### `bridge_rules`
 
-Crossing defaults and selection order.
+Crossing order
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -397,7 +397,7 @@ Crossing defaults and selection order.
 
 ### `building_site`
 
-Placement and lot preferences.
+Lot preferences
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -412,7 +412,7 @@ Placement and lot preferences.
 
 ### `building_sound`
 
-Attach a sound to matching buildings.
+Building audio
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -422,7 +422,7 @@ Attach a sound to matching buildings.
 
 ### `camera_preset`
 
-Resolved camera preset inputs.
+View settings
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -441,7 +441,7 @@ Resolved camera preset inputs.
 
 ### `cave_profile`
 
-Vault cross section and lighting defaults.
+Vault and lights
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -458,7 +458,7 @@ Vault cross section and lighting defaults.
 
 ### `climate_profile`
 
-Region climate and ordered terrain choices.
+Terrain choices
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -475,7 +475,7 @@ Region climate and ordered terrain choices.
 
 ### `climate_rule`
 
-First matching ground cover.
+First matching ground cover
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -487,7 +487,7 @@ First matching ground cover.
 
 ### `dressing_budget`
 
-Placement limit per site.
+Site limits
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -495,7 +495,7 @@ Placement limit per site.
 
 ### `dressing_item`
 
-One fixture request within a measured zone.
+Fixture request
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -514,7 +514,7 @@ One fixture request within a measured zone.
 
 ### `dressing_kit`
 
-Items and budget for one dressing zone.
+Items and limits
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -526,7 +526,7 @@ Items and budget for one dressing zone.
 
 ### `dressing_theme`
 
-Ordered kit references for settlement dressing.
+Ordered kits
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -534,7 +534,7 @@ Ordered kit references for settlement dressing.
 
 ### `dressing_when`
 
-Filter sites by their tags and settlement tier.
+Site filters
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -543,7 +543,7 @@ Filter sites by their tags and settlement tier.
 
 ### `fixture_light`
 
-Local lamp head and light output in metres.
+Lamp origin in metres and output
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -557,7 +557,7 @@ Local lamp head and light output in metres.
 
 ### `fixture_stop`
 
-Resident activity at a prop.
+Prop activity
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -569,7 +569,7 @@ Resident activity at a prop.
 
 ### `flora`
 
-Ground cover with a registered sprite.
+Ground sprite
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -587,7 +587,7 @@ Ground cover with a registered sprite.
 
 ### `flora_patch`
 
-First matching habitat rule in declaration order.
+First matching habitat
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -602,7 +602,7 @@ First matching habitat rule in declaration order.
 
 ### `flora_share`
 
-Relative abundance.
+Relative weight
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -611,7 +611,7 @@ Relative abundance.
 
 ### `furniture_palette`
 
-Furniture and wall surfaces.
+Interior surfaces
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -628,7 +628,7 @@ Furniture and wall surfaces.
 
 ### `interior_mood`
 
-Indoor light palette, sunlight and contact shadows.
+Indoor lighting
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -643,7 +643,7 @@ Indoor light palette, sunlight and contact shadows.
 
 ### `leaf_texture`
 
-A stamped leaf mask and periodic cluster layout.
+Canopy mask
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -658,7 +658,7 @@ A stamped leaf mask and periodic cluster layout.
 
 ### `look_preset`
 
-Resolved look preset inputs.
+Look settings
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -700,7 +700,7 @@ Resolved look preset inputs.
 
 ### `natural_family`
 
-Designs and collision class of an imported natural structure.
+Collision group
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -711,7 +711,7 @@ Designs and collision class of an imported natural structure.
 
 ### `opening_style`
 
-Opening trim and window dressing.
+Window dressing
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -720,7 +720,7 @@ Opening trim and window dressing.
 
 ### `particle_layout`
 
-Emitter attachment sources, terrain regions and structures.
+Emitter anchors
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -736,7 +736,7 @@ Emitter attachment sources, terrain regions and structures.
 
 ### `resident`
 
-A household occupation, model and route inputs.
+Occupation, model and routes
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -755,7 +755,7 @@ A household occupation, model and route inputs.
 
 ### `road_edge`
 
-Road boundary.
+Road boundary
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -765,7 +765,7 @@ Road boundary.
 
 ### `road_lane`
 
-One strip in a road cross section.
+Cross-section strip
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -775,7 +775,7 @@ One strip in a road cross section.
 
 ### `road_profile`
 
-Ordered cross section from left to right.
+Lanes from left to right
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -785,7 +785,7 @@ Ordered cross section from left to right.
 
 ### `room_finish`
 
-Surface selectors.
+Surface selectors
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -801,7 +801,7 @@ Surface selectors.
 
 ### `room_light`
 
-Room lighting targets.
+Lighting targets
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -810,7 +810,7 @@ Room lighting targets.
 
 ### `room_program`
 
-Room activities and finishes.
+Room activities
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -821,7 +821,7 @@ Room activities and finishes.
 
 ### `room_slot`
 
-Activity provided by matching furniture.
+Furniture use
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -842,7 +842,7 @@ Related search words for the exported term.
 
 ### `settlement_defaults`
 
-Default planning profiles.
+Plan selection
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -857,7 +857,7 @@ Default planning profiles.
 
 ### `settlement_district`
 
-An ordered radial band with a building query.
+Radial zoning
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -868,7 +868,7 @@ An ordered radial band with a building query.
 
 ### `settlement_features`
 
-Independent planning and rendering capabilities.
+Plan capabilities
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -889,7 +889,7 @@ Independent planning and rendering capabilities.
 
 ### `settlement_scale`
 
-Settlement scale by tier.
+Tier settings
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -901,7 +901,7 @@ Settlement scale by tier.
 
 ### `settlement_theme`
 
-Settlement planning inputs.
+Planning inputs
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -930,7 +930,7 @@ Settlement planning inputs.
 
 ### `settlement_tier`
 
-Planning limits for a settlement tier.
+Growth limits
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -942,7 +942,7 @@ Planning limits for a settlement tier.
 
 ### `sound_layout`
 
-Sound attachment sources and settlement geometry.
+Audio anchors
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -956,7 +956,7 @@ Sound attachment sources and settlement geometry.
 
 ### `stamp_kit`
 
-Named pieces for a bridge style or fortification.
+Bridge or fort
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -965,7 +965,7 @@ Named pieces for a bridge style or fortification.
 
 ### `stamp_slot`
 
-Structure piece and repetition within a measured span or fort.
+Repeated piece
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -976,7 +976,7 @@ Structure piece and repetition within a measured span or fort.
 
 ### `structure_audit`
 
-Select audit and village behavior by building traits.
+Building checks
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -991,7 +991,7 @@ Select audit and village behavior by building traits.
 
 ### `structure_style`
 
-Architecture, materials and default interior treatment.
+Design defaults
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1026,7 +1026,7 @@ Architecture, materials and default interior treatment.
 
 ### `surface`
 
-A named world material and its texture and contact properties.
+World material
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1076,7 +1076,7 @@ Surface behaviour independent of texture array order.
 
 ### `surface_texture`
 
-Seamless height, albedo and roughness recipe.
+Seamless maps
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1091,7 +1091,7 @@ Seamless height, albedo and roughness recipe.
 
 ### `terrain_catalog`
 
-Stable grid order. Additional records follow in identifier order.
+Grid order, then remaining IDs sorted
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1101,7 +1101,7 @@ Stable grid order. Additional records follow in identifier order.
 
 ### `terrain_condition`
 
-All specified intervals must match.
+Match all ranges
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1124,7 +1124,7 @@ All specified intervals must match.
 
 ### `terrain_overlay`
 
-Shared priority rules.
+Shared rules
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1133,7 +1133,7 @@ Shared priority rules.
 
 ### `terrain_rule`
 
-First matching surface wins.
+First match wins
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1142,7 +1142,7 @@ First matching surface wins.
 
 ### `texture_layer`
 
-One periodic height operation.
+Height operation
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1157,7 +1157,7 @@ One periodic height operation.
 
 ### `texture_roughness`
 
-Linear roughness response to normalized height.
+Height response
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1166,7 +1166,7 @@ Linear roughness response to normalized height.
 
 ### `tree_density`
 
-Tree density for one space.
+Tree counts
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1175,7 +1175,7 @@ Tree density for one space.
 
 ### `tree_habitat`
 
-Relative abundance in a biome.
+Relative weight
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1184,7 +1184,7 @@ Relative abundance in a biome.
 
 ### `tree_species`
 
-Measured growth limits and authored branching designs for an imported tree.
+Growth and form
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1203,7 +1203,7 @@ Measured growth limits and authored branching designs for an imported tree.
 
 ### `trim_accent`
 
-Facade trim accent.
+Facade detail
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1216,7 +1216,7 @@ Facade trim accent.
 
 ### `trim_canopy`
 
-Facade trim canopy.
+Eave treatment
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1230,7 +1230,7 @@ Facade trim canopy.
 
 ### `trim_crown`
 
-Facade trim crown.
+Roofline
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1245,7 +1245,7 @@ Facade trim crown.
 
 ### `trim_frame`
 
-Facade trim frame.
+Facade frame
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1263,7 +1263,7 @@ Facade trim frame.
 
 ### `trim_opening`
 
-Facade trim opening.
+Window border
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1286,7 +1286,7 @@ Facade trim opening.
 
 ### `trim_plinth`
 
-Facade trim plinth.
+Wall base
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1300,7 +1300,7 @@ Facade trim plinth.
 
 ### `trim_profile`
 
-Facade trim profile.
+Facade details
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1326,7 +1326,7 @@ Facade trim profile.
 
 ### `vehicle`
 
-Vehicle model and lane movement.
+Model and lane movement
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1340,7 +1340,7 @@ Vehicle model and lane movement.
 
 ### `vfx_palette`
 
-An effect palette with four opaque colour stops.
+Four color stops
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1351,7 +1351,7 @@ An effect palette with four opaque colour stops.
 
 ### `vignette`
 
-Surface arrangement with a station anchor at its center.
+Station setting
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1361,7 +1361,7 @@ Surface arrangement with a station anchor at its center.
 
 ### `vignette_audio`
 
-Sound at a station.
+Station sound
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1371,7 +1371,7 @@ Sound at a station.
 
 ### `vignette_part`
 
-A local detail in sixteenths of a block. Choose one surface or palette role.
+Local detail
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1386,7 +1386,7 @@ A local detail in sixteenths of a block. Choose one surface or palette role.
 
 ### `wall_decor`
 
-Wall fixtures and focal ornaments.
+Wall fixtures
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1399,7 +1399,7 @@ Wall fixtures and focal ornaments.
 
 ### `water_preset`
 
-Resolved water preset inputs.
+Water settings
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1432,7 +1432,7 @@ Resolved water preset inputs.
 
 ### `weather_preset`
 
-Weather and precipitation response for matching climates.
+Climate response
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1450,7 +1450,7 @@ Weather and precipitation response for matching climates.
 
 ### `window_light`
 
-One weighted window colour.
+Weighted window colour
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1459,7 +1459,7 @@ One weighted window colour.
 
 ### `window_style`
 
-Facade glazing and occupancy.
+Glazing and occupancy
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1472,7 +1472,7 @@ Facade glazing and occupancy.
 
 ### `world_fixture`
 
-Dressing role and spacing, independent of mesh contact geometry.
+Placement rules
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -1493,7 +1493,7 @@ Dressing role and spacing, independent of mesh contact geometry.
 
 ### `yard_band`
 
-Elevations where trees in this habitat contribute to yard planting.
+Yard planting elevations
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |

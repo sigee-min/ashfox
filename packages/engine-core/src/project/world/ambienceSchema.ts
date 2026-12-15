@@ -12,7 +12,7 @@ export const ambienceLayer = {
   kinds: ['module', 'world'],
   example: layerExample(layerId),
   since: 1,
-  doc: 'One imported ambient voice with spatial and temporal controls.',
+  doc: 'Spatial sound',
   fields: {
     sound: {
       type: { kind: 'ref', target: 'export' },
@@ -60,7 +60,7 @@ export const ambiencePreset = {
   kinds: ['module', 'world'],
   example: presetExample(presetId),
   since: 1,
-  doc: 'Layers mixed for one world ambience preset.',
+  doc: 'Layer mix',
   fields: {
     layers: {
       type: {
@@ -86,7 +86,7 @@ export const ambienceSelectionSchemas = {
     id: 'ambience_query',
     kinds: ['module'],
     since: 1,
-    doc: 'Match a set of environment tags.',
+    doc: 'Environment tags',
     example: sample('ambience_query', filter),
     fields: tagQueryFields,
   },
@@ -94,7 +94,7 @@ export const ambienceSelectionSchemas = {
     id: 'ambience_when',
     kinds: ['module'],
     since: 1,
-    doc: 'Select one kind of sound bed.',
+    doc: 'Sound bed filter',
     example: sample('ambience_when', condition),
     fields: {
       biome: query('Biome tags.'),
@@ -106,7 +106,7 @@ export const ambienceSelectionSchemas = {
     id: 'ambience_rule',
     kinds: ['module'],
     since: 1,
-    doc: 'Attach one preset under a condition.',
+    doc: 'Preset trigger',
     example: sample('ambience_rule', rule),
     fields: {
       when: {
@@ -126,7 +126,7 @@ export const ambienceSelectionSchemas = {
     id: 'ambience_rules',
     kinds: ['module'],
     since: 1,
-    doc: 'Ordered environment rules.',
+    doc: 'Rule priority',
     example: sample('ambience_rules', 'rules = [MountainWind];'),
     fields: {
       rules: {

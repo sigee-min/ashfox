@@ -39,7 +39,7 @@ export const themeSchemas = {
   vehicle: {
     ...base,
     id: 'vehicle',
-    doc: 'Vehicle model and lane movement.',
+    doc: 'Model and lane movement',
     example: sample(
       'vehicle',
       'model = vehicle_body; kind = shuttle; lane = drive; speed = 5; colors = [#335577];',
@@ -68,7 +68,7 @@ export const themeSchemas = {
   animal: {
     ...base,
     id: 'animal',
-    doc: 'Ground herd distribution and movement.',
+    doc: 'Herd distribution and movement',
     example: sample('animal', 'model = grazer; habitat = pasture; herd = 3; dwell = 6; speed = 1;'),
     fields: {
       model: field(ref, 'Animated model.'),
@@ -92,7 +92,7 @@ export const themeSchemas = {
   activity_period: {
     ...base,
     id: 'activity_period',
-    doc: 'Daily activity at a building or station.',
+    doc: 'Activity hours',
     example: sample('activity_period', 'from = 6h; to = 14h; activity = mine;'),
     fields: {
       from: field({ ...count, unit: 'hour', max: 23 }, 'First active hour.'),
@@ -103,7 +103,7 @@ export const themeSchemas = {
   resident: {
     ...base,
     id: 'resident',
-    doc: 'A household occupation, model and route inputs.',
+    doc: 'Occupation, model and routes',
     example: sample('resident', 'model = worker; trade = mason; yard = cottage;'),
     fields: {
       model: field(ref, 'Model reference.'),
@@ -162,7 +162,7 @@ export const themeSchemas = {
   road_lane: {
     ...base,
     id: 'road_lane',
-    doc: 'One strip in a road cross section.',
+    doc: 'Cross-section strip',
     example: sample('road_lane', 'use = walk; width = 2m; surface = Path;'),
     fields: {
       use: field(
@@ -176,7 +176,7 @@ export const themeSchemas = {
   road_edge: {
     ...base,
     id: 'road_edge',
-    doc: 'Road boundary.',
+    doc: 'Road boundary',
     example: sample('road_edge', 'kind = none; height = 0m;'),
     fields: {
       kind: field(
@@ -190,7 +190,7 @@ export const themeSchemas = {
   road_profile: {
     ...base,
     id: 'road_profile',
-    doc: 'Ordered cross section from left to right.',
+    doc: 'Lanes from left to right',
     example: sample(
       'road_profile',
       'lanes = [{ use = walk; width = 2m; surface = Path; }]; edge = { kind = none; height = 0m; }; wear = 0;',
@@ -207,7 +207,7 @@ export const themeSchemas = {
   window_light: {
     ...base,
     id: 'window_light',
-    doc: 'One weighted window colour.',
+    doc: 'Weighted window colour',
     example: sample('window_light', 'tone = warm; weight = 1;'),
     fields: {
       tone: field({ kind: 'enum', values: ['amber', 'warm', 'cool', 'cyan'] }, 'Emissive colour.'),
@@ -220,7 +220,7 @@ export const themeSchemas = {
   window_style: {
     ...base,
     id: 'window_style',
-    doc: 'Facade glazing and occupancy.',
+    doc: 'Glazing and occupancy',
     example: sample(
       'window_style',
       'grid = (2, 1); frame = timber_trim; glass = source; lit_share = [1]; ground = [{tone = amber; weight = 1;}]; upper = [{tone = amber; weight = 1;}];',
@@ -244,7 +244,7 @@ export const themeSchemas = {
   settlement_tier: {
     ...base,
     id: 'settlement_tier',
-    doc: 'Planning limits for a settlement tier.',
+    doc: 'Growth limits',
     example: sample('settlement_tier', tierExample.slice(1, -1)),
     fields: {
       branches: field(count, 'Side lanes.'),
@@ -257,7 +257,7 @@ export const themeSchemas = {
   settlement_scale: {
     ...base,
     id: 'settlement_scale',
-    doc: 'Settlement scale by tier.',
+    doc: 'Tier settings',
     example: sample(
       'settlement_scale',
       ['hamlet', 'village', 'town', 'walled_city', 'metropolis']
@@ -275,7 +275,7 @@ export const themeSchemas = {
   settlement_district: {
     ...base,
     id: 'settlement_district',
-    doc: 'An ordered radial band with a building query.',
+    doc: 'Radial zoning',
     example: sample(
       'settlement_district',
       'id = core; radius = (0, 1); buildings = { all = [habitat]; }; height = (2, 5);',
@@ -291,7 +291,7 @@ export const themeSchemas = {
   tree_density: {
     ...base,
     id: 'tree_density',
-    doc: 'Tree density for one space.',
+    doc: 'Tree counts',
     example: sample('tree_density', treeExample.slice(1, -1)),
     fields: {
       counts: field(range, 'Minimum and maximum trees.'),
@@ -301,7 +301,7 @@ export const themeSchemas = {
   settlement_features: {
     ...base,
     id: 'settlement_features',
-    doc: 'Independent planning and rendering capabilities.',
+    doc: 'Plan capabilities',
     example: sample('settlement_features', 'sidewalks = true;'),
     fields: {
       sidewalks: { ...field(flag, 'Enable sidewalks.'), optional: true, default: false },
@@ -335,7 +335,7 @@ export const themeSchemas = {
   settlement_theme: {
     ...base,
     id: 'settlement_theme',
-    doc: 'Settlement planning inputs.',
+    doc: 'Planning inputs',
     example: sample(
       'settlement_theme',
       'tag = port; scale = Scale; windows = Panes; palette = timber_stone; crossings = Span; road = Path; plaza = stone; grade = 0.1; slope = 0.2; features = { sidewalks = true; }; plaza_trees = ' +
@@ -406,7 +406,7 @@ export const themeSchemas = {
   settlement_defaults: {
     ...base,
     id: 'settlement_defaults',
-    doc: 'Default planning profiles.',
+    doc: 'Plan selection',
     example: sample(
       'settlement_defaults',
       'grid_palettes = [concrete_glass]; fortified_palettes = [masonry_slate]; compact = Small; general = Town; fortified = Keep; grid = City; boulevard = City; boulevards = [concrete];',

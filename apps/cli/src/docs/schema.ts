@@ -36,12 +36,13 @@ const card = (language: LanguageDescription, kind: string): string => {
       .map(([key, value]) => key + '=' + value)
       .join(' ')}`,
   ];
+  const groupLabel = kind === 'module' ? () => 'keys' : describeType;
   for (const decl of language.declarations) {
     if (!decl.kinds.includes(unit.id)) continue;
     lines.push('', `${decl.id} — ${decl.doc}`);
     const groups = new Map<string, string[]>();
     for (const [name, field] of Object.entries(decl.fields)) {
-      const type = describeType(field.type);
+      const type = groupLabel(field.type);
       const fields = groups.get(type) ?? [];
       fields.push(field.optional ? name + '?' : name);
       groups.set(type, fields);

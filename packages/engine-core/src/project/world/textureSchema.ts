@@ -20,7 +20,7 @@ const scalar = (min: number, max: number, unit: 'none' | 'texel' = 'none', integ
 const layer = {
   ...base,
   id: 'texture_layer',
-  doc: 'One periodic height operation.',
+  doc: 'Height operation',
   example:
     'ashfox 1 module example { export design grain : texture_layer { kernel = fibers; scale = 4; } }',
   fields: {
@@ -57,7 +57,7 @@ const layer = {
 const roughness = {
   ...base,
   id: 'texture_roughness',
-  doc: 'Linear roughness response to normalized height.',
+  doc: 'Height response',
   example:
     'ashfox 1 module example { export design finish : texture_roughness { base = 0.9; from_height = -0.1; } }',
   fields: {
@@ -73,7 +73,7 @@ const roughness = {
 const texture = {
   ...base,
   id: 'surface_texture',
-  doc: 'Seamless height, albedo and roughness recipe.',
+  doc: 'Seamless maps',
   example:
     'ashfox 1 module example { export design basalt : surface_texture { size = 64px; seed = 7; ramp = [#1d1f24, #2b2e35, #3c4049]; layers = [{ kernel = voronoi; scale = 6; amount = 0.6; }, { kernel = fbm; scale = 18; octaves = 3; amount = 0.3; }, { kernel = cracks; width = 1px; depth = 0.5; }]; roughness = { base = 0.9; from_height = -0.1; }; } }',
   fields: {
@@ -111,7 +111,7 @@ const texture = {
 const leaf = {
   ...base,
   id: 'leaf_texture',
-  doc: 'A stamped leaf mask and periodic cluster layout.',
+  doc: 'Canopy mask',
   example:
     'ashfox 1 module example { export design crown : leaf_texture { shape = rect; cluster_layout = ["dm", ".h"]; ramp = [#284a1c, #3e6c2a, #568a36, #72a644, #588831, #6c8834]; roughness = { base = 0.82; }; translucency = 0.34; } }',
   fields: {

@@ -1,10 +1,13 @@
-import { fixturePath, fixtureSource } from '../support/fixtures';
 import { growthSchemas } from '../../src/project/world/growthSchema';
 import { dressingSchemas } from '../../src/project/world/dressingSchema';
 import { fixtureSchemas } from '../../src/project/world/fixtureSchema';
-import { ambienceSpec, INDEX_SOURCE, INDEX_PATH } from '../support/defaults';
+import { ambienceSpec } from '../support/defaults';
 import assert from 'node:assert/strict';
-import { describeLanguage, virtualLibraryLogicalPath } from '../../src';
+import {
+  describeLanguage,
+  virtualLibrarySpecifierFromPath,
+  virtualLibraryLogicalPath,
+} from '../../src';
 import { parseStructureSource } from '../../src/project/structure/parse';
 import { LANGUAGE_SCHEMAS } from '../../src/project/program/syntax/schemas';
 import { parseAshfoxProgram } from '../../src/project/program/syntax/blockParser';
@@ -94,15 +97,16 @@ for (const { id, example, fields, kinds } of language.declarations) {
     if (stmt.kind === 'import')
       assert.ok(STD_LOOK_LIBRARY.has(stmt.path), virtualLibraryLogicalPath(stmt.path));
   }
-  // Compile with the rest of the ambient module's mandatory exports.
+  // Only the ambience module is augmented with the example.
   const compile = (source: string) =>
-    resolveWorldAmbience('test', (lookup) =>
-      lookup === fixturePath
-        ? fixtureSource
-        : lookup === INDEX_PATH
-          ? INDEX_SOURCE
-          : source.replace('export design', body + 'export design'),
-    );
+    resolveWorldAmbience('test', (lookup) => {
+      const spec = virtualLibrarySpecifierFromPath(lookup);
+      return spec === ambienceSpec
+        ? source.replace('export design', body + 'export design')
+        : spec
+          ? STD_LOOK_LIBRARY.get(spec)
+          : undefined;
+    });
   assert.ok(compile(example).ambience);
   if (id === 'block') {
     assert.throws(() => compile(example.replace('form = stair', 'form = statue')), {

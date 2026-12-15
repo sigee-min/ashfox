@@ -84,7 +84,7 @@ const assetRef = {
    export design sign : asset_ref { source = board; }
  }`,
   since: 1,
-  doc: 'A named model or structure imported by a standard asset module.',
+  doc: 'Imported asset',
   fields: {
     source: {
       type: { kind: 'ref', target: 'import' },
@@ -101,7 +101,7 @@ export const LANGUAGE_SCHEMAS = deepFreeze({
     since: 1,
     example:
       'ashfox 1 module colors { export design Spark : vfx_palette { core = #fff7d6; mid = #ff6b1a; edge = #59120c; smoke = #2b2326; } }',
-    doc: 'An effect palette with four opaque colour stops.',
+    doc: 'Four color stops',
     fields: {
       core: { type: { kind: 'color' }, optional: false, doc: 'Core colour.' },
       mid: { type: { kind: 'color' }, optional: false, doc: 'Middle colour.' },

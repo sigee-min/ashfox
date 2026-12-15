@@ -13,7 +13,7 @@ export const trimSchemas = {
     id: 'trim_plinth',
     kinds: ['module'],
     since: 1,
-    doc: 'Facade trim plinth.',
+    doc: 'Wall base',
     example: example(
       'trim_plinth',
       'style = stepped_masonry; tile = stone_bricks; cap_tile = polished_andesite; depth = 2; height = 8; cap_height = 2.5;',
@@ -35,7 +35,7 @@ export const trimSchemas = {
     id: 'trim_frame',
     kinds: ['module'],
     since: 1,
-    doc: 'Facade trim frame.',
+    doc: 'Facade frame',
     example: example(
       'trim_frame',
       'always_corner_pilasters = false; pilaster_depth = 1.8; primary_tile = timber_trim; accent_style = tie_beam_cap; shoe_tile = stone_bricks; capital_tile = timber_trim; accent_tile = iron_flue; accent_layer = opaque; belt_depth = 2.5; belt_height = 3.5; belt_tile = timber_trim;',
@@ -64,7 +64,7 @@ export const trimSchemas = {
     id: 'trim_opening',
     kinds: ['module'],
     since: 1,
-    doc: 'Facade trim opening.',
+    doc: 'Window border',
     example: example(
       'trim_opening',
       'pane_tile = window_glow; pane_layer = emissive; header_style = timber_lintel; jamb_depth = 2; header_accent = false; header_depth = 2.6; sill_depth = 2.8; recess_depth = 5.5; jamb_tile = timber_trim; header_tile = timber_trim; keystone_tile = chiseled_stone_bricks; sill_tile = stone_bricks; mullion_tile = timber_trim; arch_tile = stone_bricks; window_accent = flower_box; section = [(0, 4.2), (0.7, 6.2)];',
@@ -107,7 +107,7 @@ export const trimSchemas = {
     id: 'trim_canopy',
     kinds: ['module'],
     since: 1,
-    doc: 'Facade trim canopy.',
+    doc: 'Eave treatment',
     example: example(
       'trim_canopy',
       'style = bracketed_eave; roof_tile = dark_oak_planks; trim_tile = timber_trim; bracket_tile = iron_flue; projection = 11; accent_layer = opaque;',
@@ -132,7 +132,7 @@ export const trimSchemas = {
     id: 'trim_crown',
     kinds: ['module'],
     since: 1,
-    doc: 'Facade trim crown.',
+    doc: 'Roofline',
     example: example(
       'trim_crown',
       'eave_style = rafter_tails; ridge_beam_tile = dark_oak_planks; finial_tile = chiseled_stone_bricks; eave_tile = dark_oak_planks; bracket_tile = timber_trim; parapet_style = none; coping_tile = stone_bricks; coping_accent_tile = chiseled_stone_bricks;',
@@ -158,7 +158,7 @@ export const trimSchemas = {
     id: 'trim_accent',
     kinds: ['module'],
     since: 1,
-    doc: 'Facade trim accent.',
+    doc: 'Facade detail',
     example: example(
       'trim_accent',
       'pipe_tile = iron_flue; pipe_bracket_tile = iron_flue; sconce_frame_tile = iron_flue; sconce_glow_tile = lantern; vent_frame_tile = stone_bricks; vent_grille_tile = iron_flue;',
@@ -176,7 +176,7 @@ export const trimSchemas = {
     id: 'trim_profile',
     kinds: ['module'],
     since: 1,
-    doc: 'Facade trim profile.',
+    doc: 'Facade details',
     example: example(
       'trim_profile',
       'arch = example; family = example; primary_tile = timber_trim; bracket_tile = iron_flue; corbel_tile = timber_trim; arch_tile = stone_bricks; belt_tile = timber_trim; accent_tile = iron_flue; accent_layer = opaque; mullion_tile = timber_trim; show_flower_box = true; timber_frame = true;     plinth = { style = stepped_masonry; tile = stone_bricks; cap_tile = polished_andesite; depth = 2; height = 8; cap_height = 2.5; };     frame = { always_corner_pilasters = false; pilaster_depth = 1.8; primary_tile = timber_trim; accent_style = tie_beam_cap; shoe_tile = stone_bricks; capital_tile = timber_trim; accent_tile = iron_flue; accent_layer = opaque; belt_depth = 2.5; belt_height = 3.5; belt_tile = timber_trim; };     opening = { pane_tile = window_glow; pane_layer = emissive; header_style = timber_lintel; jamb_depth = 2; header_accent = false; header_depth = 2.6; sill_depth = 2.8; recess_depth = 5.5; jamb_tile = timber_trim; header_tile = timber_trim; keystone_tile = chiseled_stone_bricks; sill_tile = stone_bricks; mullion_tile = timber_trim; arch_tile = stone_bricks; window_accent = flower_box; section = [(0, 4.2), (0.7, 6.2)]; };     canopy = { style = bracketed_eave; roof_tile = dark_oak_planks; trim_tile = timber_trim; bracket_tile = iron_flue; projection = 11; accent_layer = opaque; };     crown = { eave_style = rafter_tails; ridge_beam_tile = dark_oak_planks; finial_tile = chiseled_stone_bricks; eave_tile = dark_oak_planks; bracket_tile = timber_trim; parapet_style = none; coping_tile = stone_bricks; coping_accent_tile = chiseled_stone_bricks; };     details = { pipe_tile = iron_flue; pipe_bracket_tile = iron_flue; sconce_frame_tile = iron_flue; sconce_glow_tile = lantern; vent_frame_tile = stone_bricks; vent_grille_tile = iron_flue; };',

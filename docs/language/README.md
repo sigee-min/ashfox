@@ -112,7 +112,7 @@ Run `ashfox library std list structure/block` to find the modules that export th
 
 ### `activity_period`
 
-Daily activity at a building or station.
+Activity hours
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -122,7 +122,7 @@ Daily activity at a building or station.
 
 ### `ambience_layer`
 
-One imported ambient voice with spatial and temporal controls.
+Spatial sound
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -135,7 +135,7 @@ One imported ambient voice with spatial and temporal controls.
 
 ### `ambience_preset`
 
-Layers mixed for one world ambience preset.
+Layer mix
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -143,7 +143,7 @@ Layers mixed for one world ambience preset.
 
 ### `ambience_query`
 
-Match a set of environment tags.
+Environment tags
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -153,7 +153,7 @@ Match a set of environment tags.
 
 ### `ambience_rule`
 
-Attach one preset under a condition.
+Preset trigger
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -163,7 +163,7 @@ Attach one preset under a condition.
 
 ### `ambience_rules`
 
-Ordered environment rules.
+Rule priority
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -171,7 +171,7 @@ Ordered environment rules.
 
 ### `ambience_when`
 
-Select one kind of sound bed.
+Sound bed filter
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -181,7 +181,7 @@ Select one kind of sound bed.
 
 ### `ambient_effect`
 
-Ambient particle effect and its active time stages.
+Timed particles
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -213,7 +213,7 @@ Ambient particle effect and its active time stages.
 
 ### `animal`
 
-Ground herd distribution and movement.
+Herd distribution and movement
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -229,7 +229,7 @@ Ground herd distribution and movement.
 
 ### `arrangement`
 
-A group of assets placed together.
+Grouped assets
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -238,7 +238,7 @@ A group of assets placed together.
 
 ### `arrangement_anchor`
 
-Select the central furniture instance.
+Center furniture
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -246,7 +246,7 @@ Select the central furniture instance.
 
 ### `arrangement_item`
 
-Place furniture relative to the anchor.
+Relative placement
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -268,7 +268,7 @@ Match imported assets.
 
 ### `asset_ref`
 
-A named model or structure imported by a standard asset module.
+Imported asset
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -292,7 +292,7 @@ Placement facts declared on a model or structure.
 
 ### `biome`
 
-Terrain surface distribution.
+Terrain cover
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -310,7 +310,7 @@ Terrain surface distribution.
 
 ### `biome_flora`
 
-Ground cover on dry terrain.
+Dry ground cover
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -319,7 +319,7 @@ Ground cover on dry terrain.
 
 ### `biome_range`
 
-Inclusive local climate bounds.
+Inclusive climate bounds
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -328,7 +328,7 @@ Inclusive local climate bounds.
 
 ### `block`
 
-Structure block with a surface and optional Java Edition binding.
+Surface and Java ID
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -362,7 +362,7 @@ Structure block with a surface and optional Java Edition binding.
 
 ### `block_box`
 
-A prism in sixteenths of a block.
+Box in 1/16 blocks
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -376,7 +376,7 @@ A prism in sixteenths of a block.
 
 ### `bridge_profile`
 
-Deck dimensions and support placement.
+Deck and supports
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -389,7 +389,7 @@ Deck dimensions and support placement.
 
 ### `bridge_rule`
 
-A candidate for automatic crossings.
+Span match
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -400,7 +400,7 @@ A candidate for automatic crossings.
 
 ### `bridge_rules`
 
-Crossing defaults and selection order.
+Crossing order
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -409,7 +409,7 @@ Crossing defaults and selection order.
 
 ### `building_site`
 
-Placement and lot preferences.
+Lot preferences
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -424,7 +424,7 @@ Placement and lot preferences.
 
 ### `building_sound`
 
-Attach a sound to matching buildings.
+Building audio
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -434,7 +434,7 @@ Attach a sound to matching buildings.
 
 ### `camera_preset`
 
-Resolved camera preset inputs.
+View settings
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -453,7 +453,7 @@ Resolved camera preset inputs.
 
 ### `cave_profile`
 
-Vault cross section and lighting defaults.
+Vault and lights
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -470,7 +470,7 @@ Vault cross section and lighting defaults.
 
 ### `climate_profile`
 
-Region climate and ordered terrain choices.
+Terrain choices
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -487,7 +487,7 @@ Region climate and ordered terrain choices.
 
 ### `climate_rule`
 
-First matching ground cover.
+First matching ground cover
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -499,7 +499,7 @@ First matching ground cover.
 
 ### `dressing_budget`
 
-Placement limit per site.
+Site limits
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -507,7 +507,7 @@ Placement limit per site.
 
 ### `dressing_item`
 
-One fixture request within a measured zone.
+Fixture request
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -526,7 +526,7 @@ One fixture request within a measured zone.
 
 ### `dressing_kit`
 
-Items and budget for one dressing zone.
+Items and limits
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -538,7 +538,7 @@ Items and budget for one dressing zone.
 
 ### `dressing_theme`
 
-Ordered kit references for settlement dressing.
+Ordered kits
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -546,7 +546,7 @@ Ordered kit references for settlement dressing.
 
 ### `dressing_when`
 
-Filter sites by their tags and settlement tier.
+Site filters
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -555,7 +555,7 @@ Filter sites by their tags and settlement tier.
 
 ### `fixture_light`
 
-Local lamp head and light output in metres.
+Lamp origin in metres and output
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -569,7 +569,7 @@ Local lamp head and light output in metres.
 
 ### `fixture_stop`
 
-Resident activity at a prop.
+Prop activity
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -581,7 +581,7 @@ Resident activity at a prop.
 
 ### `flora`
 
-Ground cover with a registered sprite.
+Ground sprite
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -599,7 +599,7 @@ Ground cover with a registered sprite.
 
 ### `flora_patch`
 
-First matching habitat rule in declaration order.
+First matching habitat
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -614,7 +614,7 @@ First matching habitat rule in declaration order.
 
 ### `flora_share`
 
-Relative abundance.
+Relative weight
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -623,7 +623,7 @@ Relative abundance.
 
 ### `furniture_palette`
 
-Furniture and wall surfaces.
+Interior surfaces
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -640,7 +640,7 @@ Furniture and wall surfaces.
 
 ### `interior_mood`
 
-Indoor light palette, sunlight and contact shadows.
+Indoor lighting
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -655,7 +655,7 @@ Indoor light palette, sunlight and contact shadows.
 
 ### `leaf_texture`
 
-A stamped leaf mask and periodic cluster layout.
+Canopy mask
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -670,7 +670,7 @@ A stamped leaf mask and periodic cluster layout.
 
 ### `look_preset`
 
-Resolved look preset inputs.
+Look settings
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -712,7 +712,7 @@ Resolved look preset inputs.
 
 ### `natural_family`
 
-Designs and collision class of an imported natural structure.
+Collision group
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -723,7 +723,7 @@ Designs and collision class of an imported natural structure.
 
 ### `opening_style`
 
-Opening trim and window dressing.
+Window dressing
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -732,7 +732,7 @@ Opening trim and window dressing.
 
 ### `particle_layout`
 
-Emitter attachment sources, terrain regions and structures.
+Emitter anchors
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -748,7 +748,7 @@ Emitter attachment sources, terrain regions and structures.
 
 ### `resident`
 
-A household occupation, model and route inputs.
+Occupation, model and routes
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -767,7 +767,7 @@ A household occupation, model and route inputs.
 
 ### `road_edge`
 
-Road boundary.
+Road boundary
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -777,7 +777,7 @@ Road boundary.
 
 ### `road_lane`
 
-One strip in a road cross section.
+Cross-section strip
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -787,7 +787,7 @@ One strip in a road cross section.
 
 ### `road_profile`
 
-Ordered cross section from left to right.
+Lanes from left to right
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -797,7 +797,7 @@ Ordered cross section from left to right.
 
 ### `room_finish`
 
-Surface selectors.
+Surface selectors
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -813,7 +813,7 @@ Surface selectors.
 
 ### `room_light`
 
-Room lighting targets.
+Lighting targets
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -822,7 +822,7 @@ Room lighting targets.
 
 ### `room_program`
 
-Room activities and finishes.
+Room activities
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -833,7 +833,7 @@ Room activities and finishes.
 
 ### `room_slot`
 
-Activity provided by matching furniture.
+Furniture use
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -854,7 +854,7 @@ Related search words for the exported term.
 
 ### `settlement_defaults`
 
-Default planning profiles.
+Plan selection
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -869,7 +869,7 @@ Default planning profiles.
 
 ### `settlement_district`
 
-An ordered radial band with a building query.
+Radial zoning
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -880,7 +880,7 @@ An ordered radial band with a building query.
 
 ### `settlement_features`
 
-Independent planning and rendering capabilities.
+Plan capabilities
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -901,7 +901,7 @@ Independent planning and rendering capabilities.
 
 ### `settlement_scale`
 
-Settlement scale by tier.
+Tier settings
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -913,7 +913,7 @@ Settlement scale by tier.
 
 ### `settlement_theme`
 
-Settlement planning inputs.
+Planning inputs
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -942,7 +942,7 @@ Settlement planning inputs.
 
 ### `settlement_tier`
 
-Planning limits for a settlement tier.
+Growth limits
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -954,7 +954,7 @@ Planning limits for a settlement tier.
 
 ### `sound_layout`
 
-Sound attachment sources and settlement geometry.
+Audio anchors
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -968,7 +968,7 @@ Sound attachment sources and settlement geometry.
 
 ### `stamp_kit`
 
-Named pieces for a bridge style or fortification.
+Bridge or fort
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -977,7 +977,7 @@ Named pieces for a bridge style or fortification.
 
 ### `stamp_slot`
 
-Structure piece and repetition within a measured span or fort.
+Repeated piece
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -988,7 +988,7 @@ Structure piece and repetition within a measured span or fort.
 
 ### `structure_audit`
 
-Select audit and village behavior by building traits.
+Building checks
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1003,7 +1003,7 @@ Select audit and village behavior by building traits.
 
 ### `structure_style`
 
-Architecture, materials and default interior treatment.
+Design defaults
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1038,7 +1038,7 @@ Architecture, materials and default interior treatment.
 
 ### `surface`
 
-A named world material and its texture and contact properties.
+World material
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1088,7 +1088,7 @@ Surface behaviour independent of texture array order.
 
 ### `surface_texture`
 
-Seamless height, albedo and roughness recipe.
+Seamless maps
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1103,7 +1103,7 @@ Seamless height, albedo and roughness recipe.
 
 ### `terrain_catalog`
 
-Stable grid order. Additional records follow in identifier order.
+Grid order, then remaining IDs sorted
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1113,7 +1113,7 @@ Stable grid order. Additional records follow in identifier order.
 
 ### `terrain_condition`
 
-All specified intervals must match.
+Match all ranges
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1136,7 +1136,7 @@ All specified intervals must match.
 
 ### `terrain_overlay`
 
-Shared priority rules.
+Shared rules
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1145,7 +1145,7 @@ Shared priority rules.
 
 ### `terrain_rule`
 
-First matching surface wins.
+First match wins
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1154,7 +1154,7 @@ First matching surface wins.
 
 ### `texture_layer`
 
-One periodic height operation.
+Height operation
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1169,7 +1169,7 @@ One periodic height operation.
 
 ### `texture_roughness`
 
-Linear roughness response to normalized height.
+Height response
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1178,7 +1178,7 @@ Linear roughness response to normalized height.
 
 ### `tree_density`
 
-Tree density for one space.
+Tree counts
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1187,7 +1187,7 @@ Tree density for one space.
 
 ### `tree_habitat`
 
-Relative abundance in a biome.
+Relative weight
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1196,7 +1196,7 @@ Relative abundance in a biome.
 
 ### `tree_species`
 
-Measured growth limits and authored branching designs for an imported tree.
+Growth and form
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1215,7 +1215,7 @@ Measured growth limits and authored branching designs for an imported tree.
 
 ### `trim_accent`
 
-Facade trim accent.
+Facade detail
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1228,7 +1228,7 @@ Facade trim accent.
 
 ### `trim_canopy`
 
-Facade trim canopy.
+Eave treatment
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1242,7 +1242,7 @@ Facade trim canopy.
 
 ### `trim_crown`
 
-Facade trim crown.
+Roofline
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1257,7 +1257,7 @@ Facade trim crown.
 
 ### `trim_frame`
 
-Facade trim frame.
+Facade frame
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1275,7 +1275,7 @@ Facade trim frame.
 
 ### `trim_opening`
 
-Facade trim opening.
+Window border
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1298,7 +1298,7 @@ Facade trim opening.
 
 ### `trim_plinth`
 
-Facade trim plinth.
+Wall base
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1312,7 +1312,7 @@ Facade trim plinth.
 
 ### `trim_profile`
 
-Facade trim profile.
+Facade details
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1338,7 +1338,7 @@ Facade trim profile.
 
 ### `vehicle`
 
-Vehicle model and lane movement.
+Model and lane movement
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1352,7 +1352,7 @@ Vehicle model and lane movement.
 
 ### `vfx_palette`
 
-An effect palette with four opaque colour stops.
+Four color stops
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1363,7 +1363,7 @@ An effect palette with four opaque colour stops.
 
 ### `vignette`
 
-Surface arrangement with a station anchor at its center.
+Station setting
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1373,7 +1373,7 @@ Surface arrangement with a station anchor at its center.
 
 ### `vignette_audio`
 
-Sound at a station.
+Station sound
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1383,7 +1383,7 @@ Sound at a station.
 
 ### `vignette_part`
 
-A local detail in sixteenths of a block. Choose one surface or palette role.
+Local detail
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1398,7 +1398,7 @@ A local detail in sixteenths of a block. Choose one surface or palette role.
 
 ### `wall_decor`
 
-Wall fixtures and focal ornaments.
+Wall fixtures
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1411,7 +1411,7 @@ Wall fixtures and focal ornaments.
 
 ### `water_preset`
 
-Resolved water preset inputs.
+Water settings
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1444,7 +1444,7 @@ Resolved water preset inputs.
 
 ### `weather_preset`
 
-Weather and precipitation response for matching climates.
+Climate response
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1462,7 +1462,7 @@ Weather and precipitation response for matching climates.
 
 ### `window_light`
 
-One weighted window colour.
+Weighted window colour
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1471,7 +1471,7 @@ One weighted window colour.
 
 ### `window_style`
 
-Facade glazing and occupancy.
+Glazing and occupancy
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1484,7 +1484,7 @@ Facade glazing and occupancy.
 
 ### `world_fixture`
 
-Dressing role and spacing, independent of mesh contact geometry.
+Placement rules
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1505,7 +1505,7 @@ Dressing role and spacing, independent of mesh contact geometry.
 
 ### `yard_band`
 
-Elevations where trees in this habitat contribute to yard planting.
+Yard planting elevations
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
