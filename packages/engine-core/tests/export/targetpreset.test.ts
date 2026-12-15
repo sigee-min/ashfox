@@ -24,7 +24,7 @@ assert.throws(
   },
 );
 assert.throws(
-  // @ts-expect-error The snapshot rejects unknown profiles before preset resolution.
+  // @ts-expect-error Target validation rejects unknown profiles before preset resolution.
   () => validateExportTarget({ ...glb, formatProfile: unknown }, target),
   (error) =>
     error instanceof ProjectExportError &&

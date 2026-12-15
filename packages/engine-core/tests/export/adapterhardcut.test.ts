@@ -20,7 +20,7 @@ import { registeredExportCompatibilityEntries } from '../../src/export/compatibi
 import type { JsonExportFile } from '../../src/export/contract';
 import { createCompactJsonPrimaryExportFile } from '../../src/export/json';
 import type { ExportFormatProfile } from '../../src/model/exportFormat';
-import { createExportBundle, verifyExportBundleLineage } from '../../src/export/pipeline/bundle';
+import { createExportBundle } from '../../src/export/pipeline/bundle';
 import { compileProjectBundleResolved } from '../../src/export/pipeline/compile';
 import { createTextureCopy } from '../../src/export/minecraft';
 import { canonicalTextureBytes } from '../../src/export/texture';
@@ -371,15 +371,11 @@ const assertFrozenReceipts = (bundle: ExportBundle): void => {
   assertFrozenReceipts(bundle);
   assert.deepEqual(bundle.files.slice(0, -1), files);
   assert.equal(canonicalJsonString(bundle.lineage), text);
-  assert.ok(verifyExportBundleLineage(bundle));
 
   const binary = bundle.files.find((file) => file.kind === 'binary');
   assert.ok(binary);
   binary.data[0] = 4;
   assert.equal(data[0], 1);
-  assert.equal(verifyExportBundleLineage(bundle), false);
-  binary.data[0] = 1;
-  assert.ok(verifyExportBundleLineage(bundle));
 }
 
 const pending = (async () => {
@@ -418,6 +414,14 @@ const pending = (async () => {
             modelPath: 'adapter_hardcut',
           };
     const bundle = await compileProjectBundleResolved(empty, adapter, { resolveBlob });
+    const repeat = await compileProjectBundleResolved(empty, adapter, { resolveBlob });
+    assert.deepEqual(repeat, bundle);
+    for (const [index, file] of bundle.files.entries()) {
+      if (file.kind !== 'binary') continue;
+      const other = repeat.files[index]!;
+      assert.ok(other.kind === 'binary');
+      assert.notEqual(file.data.buffer, other.data.buffer);
+    }
     const descriptor = exportTargetDescriptorForPreset(entry.target);
     assert.equal(exportPresetForBundle(bundle), entry.target);
     assert.equal(bundle.target, descriptor.target);
@@ -459,7 +463,7 @@ const pending = (async () => {
         glb,
         { resolveBlob },
       ),
-    /workspace, entry, and build identity/u,
+    /requires an opened project/u,
     'A forged build identity must not authorize export.',
   );
   await assert.rejects(
@@ -472,7 +476,7 @@ const pending = (async () => {
         glb,
         { resolveBlob },
       ),
-    /workspace, entry, and build identity/u,
+    /requires an opened project/u,
     'A swapped workspace must not authorize export.',
   );
   await assert.rejects(
@@ -485,7 +489,7 @@ const pending = (async () => {
         glb,
         { resolveBlob },
       ),
-    /workspace, entry, and document/u,
+    /requires an opened project/u,
     'A swapped derived document must not authorize export.',
   );
   console.log('export adapter current-only hardcut ok');

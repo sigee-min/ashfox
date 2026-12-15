@@ -76,25 +76,6 @@ for (const width of [
 }
 rejectWithoutCopy(map(new Uint8Array(3)));
 rejectWithoutCopy(map(new Uint8Array(4), 1, 0));
-let reads = 0;
-for (const key of ['width', 'height', 'rgba']) {
-  rejectWithoutCopy(
-    Object.defineProperty(map(new Uint8Array(4)), key, {
-      get() {
-        reads++;
-        return 1;
-      },
-    }),
-  );
-}
-const spoofed = Object.defineProperty(new Uint8Array(8), 'length', {
-  get() {
-    reads++;
-    return 4;
-  },
-});
-rejectWithoutCopy(map(spoofed));
-assert.equal(reads, 0);
 const backing = new Uint8Array([8, 1, 2, 3, 4, 9]);
 const view = backing.subarray(1, 5);
 // Two distinct views are copied once each, even when two channels share the first.

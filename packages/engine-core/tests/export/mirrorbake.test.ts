@@ -4,7 +4,6 @@ import {
   compileProjectBundleResolved,
   effectivelyVisibleSceneNodeIds,
   openAssetProject,
-  validateAssetProjectExportTarget,
 } from '../../src';
 import { compileDirectoryWorkspace } from '../support/camera';
 import {
@@ -178,8 +177,8 @@ assert.equal(analysis.parts.get('prop/root/c_rot')!.volume, 12);
 // #R2-4: Minecraft actor targets fold the mirror frames into geometry.
 const bedrock = { target: 'bedrock', namespace: 'demo', modelPath: 'main' } as const;
 for (const target of ['bedrock', 'geckolib5'] as const) {
-  const report = validateAssetProjectExportTarget(project, { ...bedrock, target });
-  assert.equal(report.valid, true, `${target}: ${JSON.stringify(report.findings)}`);
+  const view = adaptProjectForExport(doc, { ...bedrock, target });
+  validateExportTarget(view, { profileId: view.formatProfile.id, errorMessage: target });
 }
 const adapted = adaptProjectForExport(doc, bedrock);
 assert.deepEqual(adapted.deliveryAdaptation?.mirroredBoneIds, ['root', 'hand']);

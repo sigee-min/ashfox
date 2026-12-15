@@ -1,3 +1,5 @@
+import { validateExportTarget } from '../../src/export/pipeline/validate';
+import { ProjectExportError } from '../../src/export/contract';
 import { registerTest } from '../support/pending';
 import { testSurfaceCatalog } from '../support/look';
 import assert from 'node:assert/strict';
@@ -8,7 +10,7 @@ import {
   exportStructureGltfResolved,
   openAssetProject,
   rasterizeTexture,
-  validateAssetProjectExportTarget,
+  adaptProjectForExport,
 } from '../../src';
 import { compileDirectoryWorkspace } from '../support/camera';
 
@@ -227,13 +229,21 @@ const testMixedPbrAndPrimitives = async (): Promise<void> => {
   assert.equal(opened.ok, true, opened.ok ? '' : JSON.stringify(opened));
   if (!opened.ok) return;
   for (const target of ['bedrock', 'geckolib5', 'java_block'] as const) {
-    const chk = validateAssetProjectExportTarget(opened.project, {
+    const adapted = adaptProjectForExport(opened.project.document, {
       target,
       namespace: 'demo',
       modelPath: 'main',
     });
-    assert.equal(chk.valid, false, `${target} should reject extended primitives`);
-    assert.ok(chk.findings.some((d) => d.code === 'format.unsupported_data'));
+    assert.throws(
+      () =>
+        validateExportTarget(adapted, {
+          profileId: adapted.formatProfile.id,
+          errorMessage: target,
+        }),
+      (error: unknown) =>
+        error instanceof ProjectExportError &&
+        error.findings.some((d) => d.code === 'format.unsupported_data'),
+    );
   }
 
   // GLB export emits 1 draw call (merged static primitive) + MR texture + occlusionTexture.

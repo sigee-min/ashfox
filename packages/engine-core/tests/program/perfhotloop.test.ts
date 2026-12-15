@@ -33,7 +33,6 @@ import { evalShapeSdf } from '../../src/textures/shape/sdf';
 import { shapeBounds } from '../../src/compiler/sprite/shapeBounds';
 import { rasterizeSdfLayer } from '../../src/compiler/sprite/shapes';
 import { buildStructureBakedMesh } from '../../src/compiler/structure/mesh/greedyMesh';
-import { snapshotExportData } from '../../src/export/pipeline/dataSnapshot';
 import { deepFreeze } from '../../src/immutable';
 import { lexProgramSource } from '../../src/project/program/syntax/lex';
 import { sha256ByteDigest, sha256Digest } from '../../src/provenance/digest';
@@ -251,11 +250,7 @@ const verifyCreatureAuditAndOcclusion = (models: readonly CompiledModel[]): void
   assert.equal(obbsTouchWithin(obbA, obbC, 0.75), false);
 };
 
-const verifySnapshotLexerAndSprites = (heron: CompiledModel): void => {
-  const snapped = snapshotExportData(heron, 'doc', 'snapshot failed');
-  assert.equal(canonicalJsonString(snapped), canonicalJsonString(heron));
-  assert.equal(Object.isFrozen(snapped), true);
-  assert.notEqual(snapped, heron);
+const verifyLexerAndSprites = (): void => {
   const frozen = deepFreeze({ a: [1, { b: 2 }] });
   assert.equal(Object.isFrozen(frozen.a[1]), true);
 
@@ -406,7 +401,7 @@ const main = (): void => {
   verifyDigestAndCanonicalJson(heron);
   verifyTexturesAndColors(heron);
   verifyCreatureAuditAndOcclusion(models);
-  verifySnapshotLexerAndSprites(heron);
+  verifyLexerAndSprites();
   const vc = verifyStructureAudit();
   runBenchmarks(heron, vc);
 };

@@ -1,25 +1,32 @@
-import { compareText } from '@ashfox/internal-contracts';
+import {
+  compareText,
+  isDenseContractArray,
+  hasExactContractKeys,
+} from '@ashfox/internal-contracts';
 import type { ExportFormatProfile } from '../../model/exportFormat';
 import {
   adaptCanonicalProjectForExport,
-  adaptProjectForExport,
   canonicalProjectFromExportAdapter,
   type ExportAdaptedDocument,
 } from '../adapter';
-import type { ExportAdapterInput } from '../../project/exportInput';
 import { validateProjectDocument } from '../../validation/project/validate';
 import { validateFormatProfile } from '../targetCheck/validate';
 import { createValidationContext } from '../../validation/context';
-import type { InvariantFinding, ValidationReport } from '../../validation/contract';
-import type { AssetProject } from '../../project/asset';
+import type { InvariantFinding } from '../../validation/contract';
 import { ProjectExportError } from '../contract';
 import type { ExportPreset } from '../compatibility';
 import { exportPresetForProfile } from '../compatibility/target';
 import type { ProjectAnimationCapabilityReport } from '../../animation/capability/types';
-import type { ProjectDocument } from '../../model';
-import { snapshotSealedDocument, snapshotExportData } from './dataSnapshot';
-import { snapshotExportTargetDocument } from './profileSnapshot';
-import { snapshotAssetProject } from './projectSnapshot';
+import {
+  sealCanonicalBoneFrame,
+  isSealedCanonicalTextureRaster,
+  type ProjectDocument,
+} from '../../model';
+import { deepFreeze, isFullyFrozen } from '../../immutable';
+import { registeredExportCompatibilityEntries } from '../compatibility/registry';
+import { PBR_MAP_KEYS, type TextureAsset } from '../../model/texture';
+import { ownedCopy, publishReadonly, type ReadonlyUint8Array } from '../../readonlyBuffer';
+import { validatePbrMapRaster } from '../../validation/document/textures';
 
 interface ExportTargetValidation<TProfileId extends ExportFormatProfile['id']> {
   profileId: TProfileId;
@@ -33,86 +40,7 @@ interface ValidatedExportTarget<TProfileId extends ExportFormatProfile['id']> {
   animationCapabilities: ProjectAnimationCapabilityReport;
 }
 
-interface AdaptedExportValidationResult extends ValidationReport {
-  animationCapabilities: ProjectAnimationCapabilityReport;
-}
-
-const validateAdaptedExportTarget = (
-  snapshot: ExportAdaptedDocument,
-  canonical: ProjectDocument,
-): AdaptedExportValidationResult => {
-  const canonicalReport = validateProjectDocument(canonical);
-  const adapterContext = createValidationContext();
-  const animationCapabilities = validateFormatProfile(snapshot, adapterContext.add);
-  const findings = [...canonicalReport.findings, ...adapterContext.findings].sort(
-    (left, right) => compareText(left.path, right.path) || compareText(left.code, right.code),
-  );
-  return {
-    valid: !findings.some((finding) => finding.severity === 'error'),
-    findings,
-    animationCapabilities,
-  };
-};
-
-/** Preflight one immutable asset project for a delivery target. */
-export function validateAssetProjectExportTarget(
-  project: AssetProject,
-  adapter: ExportAdapterInput,
-): ValidationReport {
-  if (arguments.length !== 2)
-    throw new TypeError(
-      'validateAssetProjectExportTarget expects an AssetProject and adapter input.',
-    );
-  const snapshot = snapshotAssetProject(project);
-  const adapted = adaptProjectForExport(snapshot.document, adapter);
-  const target = snapshotExportTargetDocument(
-    adapted,
-    'Export target preflight could not snapshot the target contract.',
-  );
-  const report = validateAdaptedExportTarget(target, canonicalProjectFromExportAdapter(target));
-  return {
-    valid: report.valid,
-    findings: report.findings,
-  };
-}
-
 const validatedTargetPreset = new WeakMap<object, ExportPreset>();
-
-const validationTargetData = <TProfileId extends ExportFormatProfile['id']>(
-  value: ExportTargetValidation<TProfileId>,
-): ExportTargetValidation<TProfileId> => {
-  if (
-    typeof value !== 'object' ||
-    value === null ||
-    Object.getPrototypeOf(value) !== Object.prototype
-  )
-    throw new TypeError('Export validation target must be one exact plain data object.');
-  const keys = Reflect.ownKeys(value);
-  if (
-    keys.length !== 2 ||
-    keys.some((key) => typeof key !== 'string') ||
-    !keys.includes('profileId') ||
-    !keys.includes('errorMessage')
-  ) {
-    throw new TypeError('Export validation target must contain exactly two current fields.');
-  }
-  const profileId = Object.getOwnPropertyDescriptor(value, 'profileId');
-  const errorMessage = Object.getOwnPropertyDescriptor(value, 'errorMessage');
-  if (
-    profileId === undefined ||
-    !profileId.enumerable ||
-    !('value' in profileId) ||
-    errorMessage === undefined ||
-    !errorMessage.enumerable ||
-    !('value' in errorMessage) ||
-    typeof errorMessage.value !== 'string'
-  )
-    throw new TypeError('Export validation target must contain own enumerable data fields.');
-  return Object.freeze({
-    profileId: profileId.value as TProfileId,
-    errorMessage: errorMessage.value,
-  });
-};
 
 export const assertValidatedExportTargetDocument = (
   document: ExportAdaptedDocument,
@@ -124,38 +52,164 @@ export const assertValidatedExportTargetDocument = (
     throw new TypeError('Target builder requires its exact sealed validated export document.');
 };
 
+const invalidData = (errorMessage: string, path: string, message: string): never => {
+  throw new ProjectExportError(errorMessage, [
+    { code: 'format.unsupported_data', severity: 'error', path, message },
+  ]);
+};
+
+const boundsFields = new Set(['width', 'height', 'offset']);
+const checkVisibleBounds = (profile: ExportFormatProfile, errorMessage: string) => {
+  if (!('visibleBounds' in profile)) return;
+  const bounds = profile.visibleBounds;
+  const path = 'formatProfile.visibleBounds';
+  if (!bounds || typeof bounds !== 'object' || !hasExactContractKeys(bounds, boundsFields))
+    return invalidData(
+      errorMessage,
+      path,
+      'Export profile fields do not match the current target contract.',
+    );
+  if (!Number.isFinite(bounds.width) || !Number.isFinite(bounds.height))
+    invalidData(errorMessage, path, 'Visible bounds width and height must be finite data numbers.');
+  if (!isDenseContractArray(bounds.offset, 3) || !bounds.offset.every(Number.isFinite))
+    invalidData(
+      errorMessage,
+      path + '.offset',
+      'Visible bounds offset must be one plain dense three-number array.',
+    );
+};
+
+const checkProfile = (profile: ExportFormatProfile, errorMessage: string): void => {
+  const reject = (path: string, message: string) => invalidData(errorMessage, path, message);
+  if (!profile || typeof profile !== 'object' || Array.isArray(profile))
+    return reject('formatProfile', 'Export profile data must be one plain object.');
+  const entry = registeredExportCompatibilityEntries().find(
+    ({ profile: base }) => base.id === profile.id,
+  );
+  if (!entry)
+    return reject('formatProfile.id', 'Export profile id has no current target authority.');
+  const required = [...Object.keys(entry.profile).filter((key) => key !== 'parent'), 'modelPath'];
+  if (entry.target !== 'glb') required.push('namespace');
+  if (entry.animationSupport === 'actor') required.push('animationPath', 'geometryIdentifier');
+  const optional =
+    entry.animationSupport === 'actor'
+      ? ['visibleBounds']
+      : entry.target === 'glb'
+        ? ['copyright']
+        : ['parent', 'ambientOcclusion', 'guiLight'];
+  if (
+    required.some((key) => !Object.hasOwn(profile, key)) ||
+    Object.keys(profile).some((key) => !required.includes(key) && !optional.includes(key))
+  )
+    reject('formatProfile', 'Export profile fields do not match the current target contract.');
+  if (typeof profile.modelPath !== 'string')
+    reject('formatProfile.modelPath', 'Expected a model path.');
+  checkVisibleBounds(profile, errorMessage);
+};
+
+// Check every map before allocating pixels. Aliased channels share one owned copy per export.
+const validatePixelMaps = (
+  textures: ProjectDocument['textures'],
+  path: string,
+  errorMessage: string,
+) => {
+  for (const [id, texture] of Object.entries(textures)) {
+    const pbr = texture?.pbr;
+    if (pbr === undefined) continue;
+    if (!pbr || typeof pbr !== 'object')
+      invalidData(errorMessage, `${path}.textures.${id}.pbr`, 'Expected a PBR material.');
+    for (const key of PBR_MAP_KEYS) {
+      if (!Object.hasOwn(pbr, key)) continue;
+      validatePbrMapRaster(pbr[key], `${path}.textures.${id}.pbr.${key}`, {
+        valid: true,
+        add(finding) {
+          throw new ProjectExportError(errorMessage, [finding]);
+        },
+      });
+    }
+  }
+};
+
+const ownTextures = (textures: ProjectDocument['textures']) => {
+  const pixels = new Map<ReadonlyUint8Array, ReadonlyUint8Array>();
+  const own = ({ raster, pbr, ...fields }: TextureAsset) => {
+    const copy: TextureAsset = structuredClone(fields);
+    if (raster !== undefined)
+      copy.raster = isSealedCanonicalTextureRaster(raster) ? raster : structuredClone(raster);
+    if (!pbr) return copy;
+    const material = { ...pbr };
+    for (const key of PBR_MAP_KEYS) {
+      const map = pbr[key];
+      if (!map) continue;
+      const rgba = pixels.get(map.rgba) ?? publishReadonly(ownedCopy(map.rgba));
+      pixels.set(map.rgba, rgba);
+      material[key] = { ...map, rgba };
+    }
+    return { ...copy, pbr: material };
+  };
+  return Object.fromEntries(Object.entries(textures).map(([id, texture]) => [id, own(texture)]));
+};
+
+// Share engine-frozen data while isolating mutable inputs before asynchronous blob resolution.
+const ownDocument = <T extends ProjectDocument>(
+  input: T,
+  path: string,
+  errorMessage: string,
+): T => {
+  const { textures, scene, animations, ...rest } = input;
+  if (!textures) invalidData(errorMessage, path + '.textures', 'Missing texture records.');
+  validatePixelMaps(textures, path, errorMessage);
+  const ownedScene = isFullyFrozen(scene) ? scene : structuredClone(scene);
+  if (ownedScene !== scene) {
+    for (const node of Object.values(ownedScene.nodes)) {
+      if (node.kind === 'bone') sealCanonicalBoneFrame(node);
+    }
+  }
+  return deepFreeze({
+    ...structuredClone(rest),
+    scene: ownedScene,
+    animations: isFullyFrozen(animations) ? animations : structuredClone(animations),
+    textures: ownTextures(textures),
+  } as T);
+};
+
 export const validateExportTarget = <TProfileId extends ExportFormatProfile['id']>(
-  document: ExportAdaptedDocument,
+  input: ExportAdaptedDocument,
   target: ExportTargetValidation<TProfileId>,
 ): ValidatedExportTarget<TProfileId> => {
-  const requested = validationTargetData(target);
-  const snapshot = snapshotExportTargetDocument(document, requested.errorMessage);
-  return validateOwnedTarget(snapshot, canonicalProjectFromExportAdapter(snapshot), requested);
+  checkProfile(input.formatProfile, target.errorMessage);
+  if (!isDenseContractArray(input.scene?.roots))
+    invalidData(
+      target.errorMessage,
+      'document.scene.roots',
+      'Export arrays must be dense and contain no extra fields.',
+    );
+  const document = ownDocument(input, 'document', target.errorMessage);
+  return validateOwnedTarget(document, canonicalProjectFromExportAdapter(document), target);
 };
 
 const validateOwnedTarget = <TProfileId extends ExportFormatProfile['id']>(
-  snapshot: ExportAdaptedDocument,
+  document: ExportAdaptedDocument,
   canonical: ProjectDocument,
-  requested: ExportTargetValidation<TProfileId>,
+  target: ExportTargetValidation<TProfileId>,
 ): ValidatedExportTarget<TProfileId> => {
-  const report = validateAdaptedExportTarget(snapshot, canonical);
-  const findings = report.findings;
-  const valid = report.valid;
-  const preset = exportPresetForProfile(snapshot.formatProfile);
-  if (!valid || snapshot.formatProfile.id !== requested.profileId) {
-    throw new ProjectExportError(requested.errorMessage, findings);
-  }
-  const animationCapabilities = snapshotExportData(
-    report.animationCapabilities,
-    'export.animationCapabilities',
-    requested.errorMessage,
+  const canonicalReport = validateProjectDocument(canonical);
+  const adapterContext = createValidationContext();
+  const animationCapabilities = validateFormatProfile(document, adapterContext.add);
+  const findings = [...canonicalReport.findings, ...adapterContext.findings].sort(
+    (left, right) => compareText(left.path, right.path) || compareText(left.code, right.code),
   );
-  validatedTargetPreset.set(snapshot, preset);
+  if (
+    findings.some((f) => f.severity === 'error') ||
+    document.formatProfile.id !== target.profileId
+  )
+    throw new ProjectExportError(target.errorMessage, findings);
+  validatedTargetPreset.set(document, exportPresetForProfile(document.formatProfile));
   return {
-    document: snapshot,
-    profile: snapshot.formatProfile as Extract<ExportFormatProfile, { id: TProfileId }>,
+    document,
+    profile: document.formatProfile as Extract<ExportFormatProfile, { id: TProfileId }>,
     findings,
-    animationCapabilities,
+    animationCapabilities: deepFreeze(animationCapabilities),
   };
 };
 
@@ -164,15 +218,9 @@ export const gltfValidationTarget = Object.freeze({
   errorMessage: 'glTF 2.0 export validation failed.',
 } as const);
 
-/** The GLB view adds only an engine-created profile to the detached canonical graph. */
 export const validateStructureGltfTarget = (input: ProjectDocument, modelPath: string) => {
-  const canonical = snapshotSealedDocument(
-    input,
-    'structure.document',
-    'Structure document snapshot failed.',
-  );
+  const canonical = ownDocument(input, 'structure.document', 'Structure document snapshot failed.');
   const adapted = adaptCanonicalProjectForExport(canonical, { target: 'glb', modelPath });
-  Object.freeze(adapted.formatProfile);
-  const validation = validateOwnedTarget(Object.freeze(adapted), canonical, gltfValidationTarget);
+  const validation = validateOwnedTarget(deepFreeze(adapted), canonical, gltfValidationTarget);
   return { canonical, validation };
 };

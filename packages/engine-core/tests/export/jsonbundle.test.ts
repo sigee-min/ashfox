@@ -8,7 +8,7 @@ import { canonicalJsonString } from '../../src/canonicalJson';
 import { adaptProjectForExport } from '../../src/export/adapter';
 import { createTextureCopy } from '../../src/export/minecraft';
 import { createCompactJsonExportFile } from '../../src/export/json';
-import { createExportBundle, verifyExportBundleLineage } from '../../src/export/pipeline/bundle';
+import { createExportBundle } from '../../src/export/pipeline/bundle';
 import { exportMinecraftJavaBlock } from '../../src/export/targets/javaBlock/pack';
 import type { AxisCubeNode, ProjectDocument } from '../../src/model';
 import { readExportAdapterInput } from '../../src/project/exportInput';
@@ -254,12 +254,6 @@ withSha256Hashers(null, null, () => {
   const bundleA = withEncodeGuard(() => exportMinecraftJavaBlock(adapted, project.build));
   const bundleB = withEncodeGuard(() => exportMinecraftJavaBlock(adapted, project.build));
 
-  assert.equal(
-    withEncodeGuard(() => verifyExportBundleLineage(bundleA)),
-    true,
-    'lineage verification must succeed without full-buffer UTF-8 encoding',
-  );
-
   const jsonFilesA = bundleA.files.filter((file) => file.kind === 'json');
   const jsonFilesB = bundleB.files.filter((file) => file.kind === 'json');
   assert.ok(jsonFilesA.length >= 5, 'expected java_block json files plus ashfox-lineage.json');
@@ -298,7 +292,7 @@ withSha256Hashers(null, null, () => {
   }
 });
 
-// 3. Bundle mutation isolation and lineage tamper rejection for JSON files.
+// 3. Bundle mutation isolation for JSON files.
 {
   const project = exportProject();
   const adapted = adaptProjectForExport(
@@ -329,28 +323,9 @@ withSha256Hashers(null, null, () => {
   );
 
   mutableFile.text = '{"tampered":true}';
-  assert.equal(
-    verifyExportBundleLineage(bundle),
-    true,
-    'mutating input file must not affect bundle',
-  );
   const stored = bundle.files.find((file) => file.path === mutableFile.path);
   assert.ok(stored && stored.kind === 'json');
   assert.equal(stored.text, '{"elements":[],"textures":{}}');
-
-  const tamperedBundle = {
-    ...bundle,
-    files: bundle.files.map((file) =>
-      file.path === mutableFile.path && file.kind === 'json'
-        ? Object.freeze({ ...file, text: '{"tampered":true}' })
-        : file,
-    ),
-  };
-  assert.equal(
-    verifyExportBundleLineage(tamperedBundle),
-    false,
-    'tampered JSON file text must fail lineage verification',
-  );
 }
 
 // 4. Portable streaming parity & single-authority dispatch, independent of host registration.
@@ -420,12 +395,6 @@ const { portableBundleHash, portableSnapshotHash } = withSha256Hashers(null, nul
     exportRun.maxBytesSeen > 0 && exportRun.maxBytesSeen <= 4096,
     `expected bounded chunk size <= 4096, got ${exportRun.maxBytesSeen}`,
   );
-
-  const verifyRun = withBoundedNodeHashGuard(4096, () =>
-    verifyExportBundleLineage(exportRun.result),
-  );
-  assert.equal(verifyRun.result, true, 'Node path lineage verification must succeed');
-  assert.ok(verifyRun.updateCalls > 10, 'Node path lineage verification must hash via OpenSSL');
 
   const lineageByPath = new Map(exportRun.result.lineage.files.map((entry) => [entry.path, entry]));
   for (const file of exportRun.result.files) {

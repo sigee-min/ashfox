@@ -89,14 +89,6 @@ export const sealCanonicalTextureRaster = (raster: TextureRaster): TextureRaster
   return sealed;
 };
 
-/**
- * Register a freshly constructed, deeply frozen, typed-array-free snapshot
- * raster produced by the export snapshot authority.
- */
-export const registerSealedTextureRasterSnapshot = (raster: object): void => {
-  sealedCanonicalTextureRasters.add(raster);
-};
-
 export const isSealedCanonicalTextureRaster = (value: unknown): value is TextureRaster =>
   typeof value === 'object' && value !== null && sealedCanonicalTextureRasters.has(value);
 
