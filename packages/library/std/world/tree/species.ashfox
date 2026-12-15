@@ -1,7 +1,7 @@
 ashfox 1
 module species {
   export design english_oak : tree_species {
-    seed_offset = 596073076;
+    seed_offset = 131;
     tags = [tree, forest, oak];
     tier = forest;
     branches = [mature, spreading, gnarled, tall, grand_oak];
@@ -18,7 +18,7 @@ module species {
     ];
   }
   export design norway_spruce : tree_species {
-    seed_offset = -1698220926;
+    seed_offset = 8050;
     tags = [tree, forest, conifer];
     tier = forest;
     branches = [tall_spire, broad_alpine, windswept, snow_laden];
@@ -37,7 +37,7 @@ module species {
     ];
   }
   export design scots_pine : tree_species {
-    seed_offset = 830915491;
+    seed_offset = 15969;
     tags = [tree, forest, conifer];
     tier = forest;
     branches = [flat_crown, mountain_tall, wind_crooked, twin_fork];
@@ -55,7 +55,7 @@ module species {
     ];
   }
   export design silver_birch : tree_species {
-    seed_offset = -1290051799;
+    seed_offset = 23888;
     tags = [tree, forest, birch];
     tier = forest;
     branches = [slender, twin_stem, leaning, grove_tall];
@@ -73,7 +73,7 @@ module species {
     ];
   }
   export design weeping_willow : tree_species {
-    seed_offset = 1465880802;
+    seed_offset = 31807;
     tags = [tree, forest, willow];
     tier = forest;
     branches = [weeping_wide, river_arch, gnarled_bank];
@@ -90,7 +90,7 @@ module species {
     ];
   }
   export design alpine_snag : tree_species {
-    seed_offset = 337043122;
+    seed_offset = 39726;
     tags = [tree, forest, leafless];
     tier = forest;
     branches = [larch_gold, lightning_snag, leaning_deadwood];
@@ -107,7 +107,7 @@ module species {
     ];
   }
   export design orchard_tree : tree_species {
-    seed_offset = -1344482478;
+    seed_offset = 47645;
     tags = [tree, courtyard, oak];
     tier = courtyard;
     branches = [apple_full, pear_pyramidal, plum_compact];
@@ -123,7 +123,7 @@ module species {
     ];
   }
   export design blossom_maple : tree_species {
-    seed_offset = -228743426;
+    seed_offset = 55564;
     tags = [tree, courtyard, sakura];
     tier = courtyard;
     branches = [sakura_wide, sakura_graceful, maple_autumn, maple_park];
@@ -140,7 +140,7 @@ module species {
     ];
   }
   export design savanna_cypress : tree_species {
-    seed_offset = -1181144866;
+    seed_offset = 63483;
     tags = [tree, forest, acacia];
     tier = forest;
     branches = [umbrella_acacia, savanna_twin, columnar_cypress, harbor_palm];
@@ -157,7 +157,7 @@ module species {
     ];
   }
   export design urban_street_tree : tree_species {
-    seed_offset = 917890632;
+    seed_offset = 71402;
     tags = [tree, street, linden_urban];
     tier = street;
     branches = [plane_boulevard, linden_plaza, ginkgo_gold, urban_oak_pruned];
