@@ -86,7 +86,7 @@ const verifyStandaloneAudit = async (temp: string) => {
   const inputs = sourceInputs(temp, 'moss_brick.ashfox', tileSource);
   for (const input of inputs) {
     const baseline = run('check', input).result;
-    const strict = run('check', input, { ASHFOX_AUDIT_MAX_TILE_NOISE_RATE: '0' }).result;
+    const strict = (await check(input, { ASHFOX_AUDIT_MAX_TILE_NOISE_RATE: '0' })).result;
     assert.equal(baseline.kind, 'sprite');
     assert.equal(noiseGate(baseline.audit).passed, true);
     assert.equal(noiseGate(strict.audit).passed, false);
