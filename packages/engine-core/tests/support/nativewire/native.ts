@@ -83,7 +83,7 @@ const godot = (
   cases: readonly ManifestCase[],
   gameCount: number,
 ): void => {
-  const script = `extends SceneTree\n${source}\n\nfunc _initialize():\n\tvar cases = JSON.parse_string(FileAccess.get_file_as_string("res://corpus.json"))\n\tvar results := []\n\tfor i in range(cases.size()):\n\t\tvar wire = JSON.parse_string(cases[i])\n\t\tresults.append(AshfoxGameWire.manifest_error(wire) if i < ${gameCount} else AshfoxWorldWire.manifest_error(wire))\n\tprint("${PREFIX}" + JSON.stringify(results))\n\tquit()\n`;
+  const script = `extends SceneTree\n${source}\n\nfunc _initialize():\n\tvar cases = JSON.parse_string(FileAccess.get_file_as_string("res://corpus.json"))\n\tvar results := []\n\tfor i in range(cases.size()):\n\t\tvar wire = JSON.parse_string(cases[i])\n\t\tif i == cases.size() - 1:\n\t\t\tresults.append(MutantGameWire.manifest_error(wire))\n\t\telse:\n\t\t\tresults.append(AshfoxGameWire.manifest_error(wire) if i < ${gameCount} else AshfoxWorldWire.manifest_error(wire))\n\tprint("${PREFIX}" + JSON.stringify(results))\n\tquit()\n`;
   fs.writeFileSync(
     path.join(root, 'project.godot'),
     'config_version=5\n[application]\nconfig/name="Ashfox wire test"\n',
@@ -114,7 +114,7 @@ const unity = (
   );
   fs.writeFileSync(
     path.join(root, 'Program.cs'),
-    `using System;\nusing System.IO;\nusing System.Text.Json;\nusing System.Linq;\nusing Ashfox.Runtime;\nvar corpus = JsonSerializer.Deserialize<string[]>(File.ReadAllText("corpus.json"));\nConsole.WriteLine("${PREFIX}" + JsonSerializer.Serialize(corpus.Select((wire, i) => i < ${gameCount} ? AshfoxGameWire.ManifestError(wire) : AshfoxWorldWire.ManifestError(wire))));\n`,
+    `using System;\nusing System.IO;\nusing System.Text.Json;\nusing System.Linq;\nusing Ashfox.Runtime;\nvar corpus = JsonSerializer.Deserialize<string[]>(File.ReadAllText("corpus.json"));\nConsole.WriteLine("${PREFIX}" + JsonSerializer.Serialize(corpus.Select((wire, i) => i == corpus.Length - 1 ? Ashfox.Runtime.Mutant.AshfoxGameWire.ManifestError(wire) : i < ${gameCount} ? AshfoxGameWire.ManifestError(wire) : AshfoxWorldWire.ManifestError(wire))));\n`,
   );
   run('dotnet', ['run', '--project', 'Wire.csproj'], root, cases);
 };
@@ -125,15 +125,21 @@ export const checkNativeWire = (
   gd: string,
   cs: string,
   game: readonly ManifestCase[],
-  world: readonly ManifestCase[] = [],
+  world: readonly ManifestCase[],
+  { gdMutant, csMutant, unsafe }: { gdMutant: string; csMutant: string; unsafe: ManifestCase },
 ): void => {
   if (!command && !framework) return;
-  const cases = [...game, ...world];
+  // Run both readers in one process. Only the mutant must accept the unsafe dimension.
+  const cases = [...game, ...world, { label: 'mutant accepts ' + unsafe.label, json: unsafe.json }];
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-native-wire-'));
   try {
     fs.writeFileSync(path.join(root, 'corpus.json'), JSON.stringify(cases.map((c) => c.json)));
-    if (command) godot(root, command, gd, cases, game.length);
-    if (framework) unity(root, framework, cs, cases, game.length);
+    if (command) {
+      const mutant = gdMutant.replace(/\bAshfox(?=\w+Wire\b)/g, 'Mutant');
+      godot(root, command, gd + '\n' + mutant, cases, game.length);
+    }
+    if (framework)
+      unity(root, framework, cs + '\nnamespace Mutant {\n' + csMutant + '\n}', cases, game.length);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
