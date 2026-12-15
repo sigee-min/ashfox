@@ -60,7 +60,7 @@ const compileHut = (name: string, core: string) => {
 const settlement = (name: string, hut: string, x: number, z: number): string =>
   `  settlement ${name} {
     at = (${x}, ${z}); radius = 12; center = none; infill = false; dressing = low;
-    buildings { ${hut} as ${hut}_1 { at = (${x}, ${z}); facing = south; } }
+    buildings { use ${hut}_1 : ${hut} { at = (${x}, ${z}); facing = south; } }
   }`;
 
 /** The lantern hut sits 11.5 m west of the chunk seam `x = -32`; the clay hut is far away. */
