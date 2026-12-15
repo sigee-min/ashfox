@@ -152,6 +152,8 @@ const createPoolWorker = (state, compileCacheDir) => {
     cwd: __dirname,
     env: {
       ...process.env,
+      // Injecting ASHFOX_VERSION would otherwise disable source cache mutation checks.
+      NODE_ENV: 'test',
       ASHFOX_CLI_WORKER: '1',
       ASHFOX_JOBS: '1',
       NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE || compileCacheDir,
