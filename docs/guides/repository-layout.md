@@ -67,6 +67,8 @@ one per root. A repository containing both is rejected rather than choosing one
 silently. A source build searches upward for either form, stopping at the Git root.
 Observation commands (`check`, `render`) can pass standalone sources with `--stdin` or `--input-json`.
 
+For relative imports in memory, use `--input-json` and supply each dependency once in `files`. The keys `./module/shared.ashfox` and `module/shared.ashfox` refer to the same file. The same rule applies to in-memory equipment paths. Supplying both keys or repeating the entry in `files` is an error.
+
 ```js
 const items = [
   { name: 'wayfinder_dial', path: 'wayfinder_dial.ashfox' },

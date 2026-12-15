@@ -16,7 +16,9 @@
 
 ## 워크스페이스에 빌드 정책 작성하기
 
-`.ashfoxworkspace`는 이식 가능한 JSON입니다. `.ashfoxworkspace.mjs`는 같은 버전 1 객체를 default export하는 실행 가능한 Node ESM입니다. 루트마다 하나를 선택하세요. 둘 다 있으면 조용히 선택하지 않고 거부합니다. 소스 빌드는 Git 루트까지 위로 탐색하며 두 형식 중 하나를 찾습니다. 관찰 명령은 기존처럼 소스만 다룹니다.
+`.ashfoxworkspace`는 이식 가능한 JSON입니다. `.ashfoxworkspace.mjs`는 같은 버전 1 객체를 default export하는 실행 가능한 Node ESM입니다. 루트마다 하나를 선택하세요. 둘 다 있으면 조용히 선택하지 않고 거부합니다. 소스 빌드는 Git 루트까지 위로 탐색하며 두 형식 중 하나를 찾습니다. 단일 소스를 `check`나 `render`에 전달할 때는 `--stdin` 또는 `--input-json`을 사용할 수 있습니다.
+
+메모리에서 상대 경로로 모듈을 가져오려면 `--input-json`을 사용하고 각 의존 파일을 `files`에 한 번씩 넣으세요. `./module/shared.ashfox`와 `module/shared.ashfox`는 같은 파일을 가리킵니다. 장비 경로에도 같은 규칙이 적용됩니다. 두 키를 함께 지정하거나 진입 파일을 `files`에 다시 넣으면 중복 오류가 발생합니다.
 
 {{source-code:2}}
 
