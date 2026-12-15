@@ -1,4 +1,4 @@
-import {testFixtures} from '../support/fixtures';
+import { testFixtures } from '../support/fixtures';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';

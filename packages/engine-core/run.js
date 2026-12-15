@@ -166,7 +166,7 @@ const main = async () => {
     for (const file of selected) {
       if (
         options.tier === 'standard' &&
-        /^\/\/ @exclusive-cpu\r?\n/.test(fs.readFileSync(file, 'utf8'))
+        /^\/\/ @exclusive-cpu$/m.test(fs.readFileSync(file, 'utf8'))
       ) {
         console.log('Exclusive CPU:', path.relative(testsDir, file));
         await run([file]);

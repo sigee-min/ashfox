@@ -138,7 +138,8 @@ console.log('engine-core runner async contract ok');
 const isolatedBuild = runSuite(
   {
     'program/first.test.ts': "// @exclusive-cpu\nconsole.log('build', process.pid);",
-    'program/other.test.ts': "// @exclusive-cpu\nconsole.log('other', process.pid);",
+    'program/other.test.ts':
+      "import 'node:path';\n// @exclusive-cpu\nconsole.log('other', process.pid);",
     'a.test.ts': "console.log('first', process.pid);",
     'b.test.ts': "console.log('second', process.pid);",
   },

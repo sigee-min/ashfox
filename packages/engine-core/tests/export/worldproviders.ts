@@ -92,7 +92,7 @@ export const benchWorkspace = (worlds: readonly DirectoryFile[], samePackage: bo
   return { config: readDirectoryWorkspace(JSON.stringify(config)), files };
 };
 
-const libraryFiles = [...loadStdLibsCached()].map(([id, source]) => ({
+export const libraryFiles = [...loadStdLibsCached()].map(([id, source]) => ({
   path: `library/${id}.ashfox`,
   source,
 }));
