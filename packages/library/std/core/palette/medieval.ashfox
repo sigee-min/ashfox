@@ -1,4 +1,5 @@
 ashfox 1
+// Medieval palette for guild timber, parchment, wax seals and heraldic banners.
 module medieval {
   export design GuildTimber {
     oak_shadow: color = #4a3222;
