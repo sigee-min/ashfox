@@ -27,7 +27,7 @@ import { attachSingleWorldPropModels, compileDirectoryModels } from './worldProp
 
 export { computeDirectoryBuildIdentity };
 
-export type DirectoryProduct = NonWorldDirectoryProduct | WorldDirectoryProduct;
+type DirectoryProduct = NonWorldDirectoryProduct | WorldDirectoryProduct;
 
 type DirectoryCompilation = DirectoryCompilationOf<DirectoryProduct>;
 type DirectoryFailure = {

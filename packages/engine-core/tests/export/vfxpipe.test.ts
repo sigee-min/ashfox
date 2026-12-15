@@ -1,3 +1,10 @@
+import { exportProducts } from '../../src/export/directoryCore';
+import { compileDirectoryWorkspace } from '../../src/exports/workspace';
+import { compileNonWorldDirectory } from '../../src/exports/nonWorld';
+import { loadStdLibsCached } from '../support/stdlibs';
+import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
+import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
+import { resolveSettings } from '../../src/settings';
 import { collectEntryClosure } from '../../src/project/directory/closure';
 import { inspectNativeSource } from '../../src/project/directory/source';
 import { compileDirectoryVfx } from '../../src/compiler/directory/vfx';
@@ -5,7 +12,6 @@ import { VfxInputError } from '../../src/project/vfx/contract';
 import assert from 'node:assert/strict';
 import {
   auditVfx,
-  compileDirectoryWorkspace,
   compileVfxRecipe,
   emitVfxGlb,
   encodeCanonicalPng,
@@ -153,11 +159,18 @@ for (const [specifier, expected] of [
   }
 }
 
-const compiled = compileDirectoryWorkspace(config, [
+const inputs = [
   { path: 'assets/module/palettes.ashfox', source: palSource },
   { path: 'assets/vfx/spark_probe.ashfox', source: vfxSource },
-]);
-assert.equal(compiled.ok, true, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
+];
+const compiled = compileDirectoryWorkspace(config, inputs);
+const limited = compileNonWorldDirectory(config, inputs);
+assert.deepEqual(limited, compiled);
+assert.ok(limited.ok && Object.isFrozen(limited.products));
+assert.ok(compiled.ok && Object.isFrozen(compiled.products));
+const missing = compileDirectoryWorkspace(config, []);
+assert.ok(!missing.ok && missing.diagnostics.length > 0);
+assert.deepEqual(compileNonWorldDirectory(config, []), missing);
 if (compiled.ok) {
   const product = compiled.products[0]!;
   assert.equal(product.kind, 'vfx');
@@ -262,5 +275,53 @@ const zeroLen = new DataView(glbZero.buffer, glbZero.byteOffset, 16).getUint32(1
 const zeroGltf = JSON.parse(new TextDecoder().decode(glbZero.subarray(20, 20 + zeroLen)));
 assert.equal(zeroGltf.materials[0].pbrMetallicRoughness.baseColorFactor[3], 0);
 assert.ok(assertGlbWindingMatchesNormals(glbZero, 'vfx static glb') > 0);
+
+const runMixed = () => {
+  const workspace = JSON.parse(config);
+  workspace.packages[0].manifest.entries.push({ name: 'island', path: 'worlds/island.ashfox' });
+  workspace.settings = { world: { floraDensity: 0.2 }, blocks: { tilePx: 64 } };
+  const mixed = JSON.stringify(workspace);
+  const files = [
+    ...inputs,
+    {
+      path: 'assets/worlds/island.ashfox',
+      source: `ashfox 1
+world island {
+ terrain { size = 64u; chunk_size = 32u; seed = 2; }
+ region core { landform = continent; at = (0, 0); radius = 26; elevation = 32; climate = temperate; }
+}`,
+    },
+  ];
+  const libs = loadStdLibsCached();
+  const override = { world: { floraDensity: 0.7 } };
+  const rejected = compileNonWorldDirectory(mixed, files, libs, override);
+  assert.ok(!rejected.ok);
+  assert.match(rejected.diagnostics[0]!.message, /World entries require the world build entry/);
+  const full = compileDirectoryWorkspace(mixed, files, libs, override);
+  assert.ok(full.ok, full.ok ? '' : JSON.stringify(full.diagnostics));
+  assert.ok(Object.isFrozen(full.products));
+  const island = full.products.find((p) => p.kind === 'world')!;
+  const spark = full.products.find((p) => p.kind === 'vfx')!;
+  assert.equal(full.products.length, 2);
+  assert.deepEqual(spark.glb, emitVfxGlb(spark.vfx));
+  const baseline = buildWorldGltfBundle(
+    island.world,
+    resolveSettings(full.config.settings, override),
+  );
+  assert.deepEqual(island.bundle, baseline);
+  assert.deepEqual(island.audit, evaluateWorldAudit(island.world, baseline));
+  assert.deepEqual(
+    full.products.map((p) => p.kind),
+    ['world', 'vfx'],
+  );
+  const failed = exportProducts(full, () => {
+    throw new Error('World export failure');
+  });
+  assert.ok(!failed.ok);
+  assert.equal(failed.diagnostics.length, 1);
+  assert.equal(failed.diagnostics[0]!.code, 'workspace.compile');
+  assert.equal(failed.diagnostics[0]!.message, 'World export failure');
+};
+runMixed();
 
 console.log('vfx end-to-end pipeline ok');
