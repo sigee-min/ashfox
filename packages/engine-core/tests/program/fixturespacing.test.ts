@@ -272,6 +272,7 @@ const envAsHeightfield = (env: VillageTerrainEnv): WorldHeightfield => {
     moisture: new Float32Array(n),
     climates: new Uint8Array(n),
     biomeProfiles: testBridgeProfiles.biomes,
+    roadBindings: testBridgeProfiles.roadBindings,
     climateProfiles: testBridgeProfiles.climates,
     primaryClimate: testBridgeProfiles.primary,
     biomes: new Uint8Array(n).fill(

@@ -27,6 +27,7 @@ interface RoadSlabsInput {
   readonly heights: Float32Array;
   readonly roadMask: Float32Array;
   readonly roadSurface: Uint8Array;
+  readonly roadBindings: import('./biomeProfiles').RoadBindings;
   readonly riverMask: Float32Array;
   readonly waterLevel: Float32Array;
   readonly seaLevel: number;
@@ -170,7 +171,7 @@ const tryAddRoadCol = (
     ix,
     iz,
     colY: sampleColY(input, wx, wz),
-    tile: resolveRoadSlopeTile(input.roadSurface[gIdx]!, maskVal),
+    tile: resolveRoadSlopeTile(input.roadBindings, input.roadSurface[gIdx]!, maskVal),
     ownerId,
   });
 };

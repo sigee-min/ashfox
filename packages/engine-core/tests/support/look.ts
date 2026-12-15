@@ -167,12 +167,13 @@ export const compileWithStdLook = (
   },
   ambient = testWorldAmbient(inputs.file),
   civilProfiles = testBridgeProfiles,
+  surfaces = testSurfaces,
 ): WorldProduct =>
   compileWorld(unit, {
     ...inputs,
     civilProfiles,
     stampKits: testStampKits,
-    surfaces: testSurfaces,
+    surfaces,
     models: inputs.models ?? testPropModels(),
     ...testWorldContext(unit, inputs.file),
     ambient,

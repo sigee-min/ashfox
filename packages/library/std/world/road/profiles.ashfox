@@ -1,6 +1,8 @@
 ashfox 1
 module roads {
   import "std/world/surface/terrain" as ground;
+  export design road_arch : terrain_rule { surface = ground.BridgeArchSurface; }
+  export design road_sand : terrain_rule { surface = ground.BeachSandSurface; }
   export design DirtRoad : road_profile {
     lanes = [
       { use = walk; width = 4m; surface = ground.DirtPathSurface; }

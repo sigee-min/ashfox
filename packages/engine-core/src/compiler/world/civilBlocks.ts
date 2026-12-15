@@ -34,6 +34,7 @@ interface CivilBlocksInput {
   readonly baseHeights: Float32Array;
   readonly roadMask: Float32Array;
   readonly roadSurface: Uint8Array;
+  readonly roadBindings: import('./biomeProfiles').RoadBindings;
   readonly riverMask: Float32Array;
   readonly waterLevel: Float32Array;
   readonly seaLevel: number;
@@ -223,13 +224,14 @@ const rasterizeSegmentCells = (
 
 const collectTerraceWallsAndQuays = (
   s: WorldCompiledSettlement,
+  arch: CivilBlocksInput['roadBindings']['arch'],
   terraceWalls: WorldZ3BlockColumn[],
   blocks: WorldZ3VoxelBlock[],
 ): void => {
   for (const w of s.village?.retainingWalls ?? []) {
     const minY = Math.floor(w.bottomY);
     const maxY = Math.max(minY, Math.ceil(w.topY) - 1);
-    const tile: WorldZ3TileRole = w.style === 'quay' ? 'bridge_arch' : 'stone_brick';
+    const tile: WorldZ3TileRole = w.style === 'quay' ? arch : 'stone_brick';
     for (const [ix, iz] of rasterizeSegmentCells(w.start[0], w.start[1], w.end[0], w.end[1])) {
       terraceWalls.push({ x: ix, z: iz, minY, maxY, kind: 'terrace_wall', ownerId: w.id });
       pushColBlocks(blocks, ix, iz, minY, maxY, tile, 'retaining_wall', w.id);
@@ -335,7 +337,7 @@ const collectDoorSteps = (
       const [wx, wy, wz] = placementWorldPoint(p, [lx, 0, lz]);
       const [x, y, z] = [Math.floor(wx), Math.round(wy), Math.floor(wz)];
       const ownerId = `${s.name}.${p.alias}`;
-      pushTread({ x, y, z, facing, ownerId }, 'bridge_arch', stairs, blocks);
+      pushTread({ x, y, z, facing, ownerId }, input.roadBindings.arch, stairs, blocks);
     }
   }
 };
@@ -433,7 +435,7 @@ export const compileWorldCivilBlocks = (
   const civilBlocks: WorldZ3VoxelBlock[] = [];
   collectFoundations(input, foundations, civilBlocks);
   for (const s of input.settlements) {
-    collectTerraceWallsAndQuays(s, terraceWalls, civilBlocks);
+    collectTerraceWallsAndQuays(s, input.roadBindings.arch, terraceWalls, civilBlocks);
     collectStaircases(s, input, stairs, civilBlocks);
     collectDoorSteps(s, input, stairs, civilBlocks);
     collectFortWalls(s, civilBlocks);

@@ -100,9 +100,10 @@ export const resolveCivilProfiles = (records: RecordRegistry) => {
   const styles = new Map<string, BridgeProfile | null>();
   for (const profile of profiles.values())
     styles.set(profile.kit, styles.has(profile.kit) ? null : profile);
+  const terrain = resolveTerrain(records);
   return {
-    ...resolveTerrain(records),
-    themes: resolveThemes(records),
+    ...terrain,
+    themes: resolveThemes(records, terrain.roadBindings),
     cave: resolveCaves(records),
     authored: (owner: string, style?: string) => {
       if (style === undefined) return defaultProfile;

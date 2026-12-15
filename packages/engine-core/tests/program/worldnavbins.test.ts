@@ -33,6 +33,7 @@ const makeFlatHeightfield = (size: number, gridSize: number): WorldHeightfield =
     moisture: new Float32Array(count),
     climates: new Uint8Array(count),
     biomeProfiles: testBridgeProfiles.biomes,
+    roadBindings: testBridgeProfiles.roadBindings,
     climateProfiles: testBridgeProfiles.climates,
     primaryClimate: testBridgeProfiles.primary,
     biomes: new Uint8Array(count),

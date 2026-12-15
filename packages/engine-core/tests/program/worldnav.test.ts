@@ -358,6 +358,7 @@ const makeRetryBarrierHeightfield = (): WorldHeightfield => {
     moisture: new Float32Array(count).fill(0.5),
     climates: new Uint8Array(count),
     biomeProfiles: testBridgeProfiles.biomes,
+    roadBindings: testBridgeProfiles.roadBindings,
     climateProfiles: testBridgeProfiles.climates,
     primaryClimate: testBridgeProfiles.primary,
     biomes: new Uint8Array(count),

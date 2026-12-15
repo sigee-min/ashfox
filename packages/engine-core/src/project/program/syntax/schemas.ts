@@ -172,6 +172,7 @@ export type TypedDesign = {
 type RoadSection = {
   readonly width: number;
   readonly code: number;
+  readonly paintStrips: boolean;
   readonly lanes: readonly (Fields<typeof themeSchemas.road_lane.fields> & {
     readonly offset: number;
   })[];

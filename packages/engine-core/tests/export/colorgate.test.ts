@@ -161,6 +161,7 @@ const mkWorld = (sky: Float32Array) =>
       roadSurface: new Uint8Array(n * n),
       biomes: new Uint8Array(n * n),
       biomeProfiles: testBridgeProfiles.biomes,
+      roadBindings: testBridgeProfiles.roadBindings,
       moisture: field(0.5),
       cavePortalMask: new Uint8Array(n * n),
       skylight: sky,

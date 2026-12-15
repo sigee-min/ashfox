@@ -17,6 +17,42 @@ import { aoQuadUv1 } from '../../src/export/targets/gltf/world/worldTerrainAo';
 import { packTerrainSurfaceLayerUniforms } from '../../../../packages/library/sdk/three/adapters/v185';
 import { packSurfaceAtlas } from '../../src/export/targets/gltf/world/worldAtlas';
 import { decodePngBytesRgba } from '../../src/audit/raster/pngDecode';
+import { surfaceWorld } from '../support/worldsurfaces';
+
+const archRule = 'export design road_arch : terrain_rule { surface = ground.BridgeArchSurface; }';
+const sandRule = 'export design road_sand : terrain_rule { surface = ground.BeachSandSurface; }';
+for (const rule of [archRule, sandRule, 'shore = beach_sand;']) {
+  assert.throws(
+    () =>
+      surfaceWorld('invalid', (s) =>
+        s.replace(rule, rule.replace(/= [^;]+;/u, '= MissingSurface;')),
+      ),
+    /MissingSurface/,
+  );
+}
+assert.throws(
+  () =>
+    surfaceWorld('duplicate', (s) =>
+      s.replace('tiles = [arch_duplicate]', 'tiles = [sand_duplicate]'),
+    ),
+  /Duplicate tile sand_duplicate/,
+);
+assert.throws(() => surfaceWorld('missing', (s) => s.replace(archRule, '')), /road_arch/);
+assert.throws(() => surfaceWorld('duplicate', (s) => s.replace(sandRule, archRule)), /road_arch/);
+assert.throws(
+  () =>
+    surfaceWorld('same', (s) =>
+      s.replace(archRule, archRule.replace('BridgeArchSurface', 'BeachSandSurface')),
+    ),
+  /Ambiguous road core surface/,
+);
+assert.throws(
+  () =>
+    surfaceWorld('conditional', (s) =>
+      s.replace(sandRule, sandRule.replace('}', 'when = { altitude_max = 22; }; }')),
+    ),
+  /unconditional road surface/,
+);
 const trim = surfaceOf(testSurfaceCatalog, 'weathered_stone');
 assert.equal(trim.value.texture, 'blocks.block_weathered_stone');
 assert.equal(trim.value.flags.architecture, true);

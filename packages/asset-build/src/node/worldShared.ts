@@ -86,6 +86,7 @@ type WorldScalarMeta = Omit<WorldProduct, 'heightfield' | 'structures' | 'landUs
     | 'cellSize'
     | 'seaLevel'
     | 'roadTiles'
+    | 'roadBindings'
     | 'biomeProfiles'
     | 'climateProfiles'
     | 'primaryClimate'
@@ -264,6 +265,7 @@ const serializeWorldMeta = (product: WorldProduct, alloc: AllocateSlice): Uint8A
       cellSize: hf.cellSize,
       seaLevel: hf.seaLevel,
       roadTiles: hf.roadTiles,
+      roadBindings: hf.roadBindings,
       biomeProfiles: hf.biomeProfiles,
       climateProfiles: hf.climateProfiles,
       primaryClimate: hf.primaryClimate,

@@ -99,6 +99,7 @@ export interface WorldHeightfield extends TerrainDimensions {
   readonly climateProfiles: import('./biomeProfiles').TerrainProfiles['climates'];
   readonly primaryClimate: number;
   readonly biomeProfiles: BiomeProfiles;
+  readonly roadBindings: import('./biomeProfiles').RoadBindings;
   readonly chunksPerAxis: number;
   readonly gridSize: number;
   readonly cellSize: number;

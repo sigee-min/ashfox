@@ -84,6 +84,12 @@ interface OuterHorizonTarget {
   readonly water: GreedyMeshBuffers;
 }
 
+interface OuterRing extends OuterHorizonTarget {
+  readonly shore: string;
+  readonly exposed: string;
+  readonly index: (tile: string) => number;
+}
+
 const FOREST_FLOOR = 'moss';
 const CLIFF = 'alpine_cliff';
 const pickOuterAlpineSlot = (
@@ -113,20 +119,14 @@ const pickOuterTopSlot = (
   wx: number,
   wz: number,
   seed: number,
-  hf: WorldProduct['heightfield'],
+  ring: OuterRing,
 ): string => {
   const alt = h - seaLevel;
   if (alt <= -1) return 'riverbed_pebble';
-  if (alt <= 2.5) return 'beach_sand';
+  if (alt <= 2.5) return ring.shore;
   const slope = maxDrop / Math.max(1, step);
   const patch = fbm2d(wx * 0.008, wz * 0.008, seed + 3001, 2);
-  return pickOuterAlpineSlot(
-    alt,
-    slope,
-    patch,
-    74 + patch * 14,
-    hf.biomeProfiles[hf.climateProfiles[hf.primaryClimate]!.exposed]!.base,
-  );
+  return pickOuterAlpineSlot(alt, slope, patch, 74 + patch * 14, ring.exposed);
 };
 
 const pushOuterQuad = (
@@ -229,7 +229,7 @@ const emitStitchedWall = (
 
 const emitOuterColumn = (
   product: WorldProduct,
-  dst: OuterHorizonTarget,
+  dst: OuterRing,
   x0: number,
   z0: number,
   step: number,
@@ -252,17 +252,12 @@ const emitOuterColumn = (
   const biome = hf.biomeProfiles[hf.biomes[columnGridIndex(hf, wx, wz)]!]!;
   const topSlot = biome.climate
     ? biome.base
-    : pickOuterTopSlot(h, maxDrop, step, sea, wx, wz, seed, hf);
-  pushOuterQuad(
-    dst,
-    [x0, h, z0, x0, h, z1, x1, h, z1, x1, h, z0],
-    [0, 1, 0],
-    sourceTable(product).index(topSlot),
-  );
+    : pickOuterTopSlot(h, maxDrop, step, sea, wx, wz, seed, dst);
+  pushOuterQuad(dst, [x0, h, z0, x0, h, z1, x1, h, z1, x1, h, z0], [0, 1, 0], dst.index(topSlot));
   const wallSlot =
     biome.strata?.[0] ??
     (topSlot === 'terracotta' ? 'terracotta' : maxDrop > 12 || h - sea > 28 ? CLIFF : 'dirt');
-  for (const seg of segs) emitStitchedWall(dst, seg, h, sourceTable(product).index(wallSlot));
+  for (const seg of segs) emitStitchedWall(dst, seg, h, dst.index(wallSlot));
   if (waterY !== null && isWetColumn(h, waterY)) {
     appendOceanTile(product, dst.water, x0, z0, step);
   }
@@ -270,7 +265,7 @@ const emitOuterColumn = (
 
 const emitOuterChunkTile = (
   product: WorldProduct,
-  dst: OuterHorizonTarget,
+  dst: OuterRing,
   cx: number,
   cz: number,
   half: number,
@@ -296,6 +291,13 @@ export const appendOuterHorizonRings = (product: WorldProduct, dst: OuterHorizon
   const hf = product.heightfield;
   const cs = hf.chunkSize;
   const half = hf.size * 0.5;
+  const primary = hf.climateProfiles[hf.primaryClimate]!;
+  const ring: OuterRing = {
+    ...dst,
+    shore: hf.biomeProfiles[primary.shore ?? primary.submerged]!.base,
+    exposed: hf.biomeProfiles[primary.exposed]!.base,
+    index: sourceTable(product).index,
+  };
   const padChunks = oceanPadding(hf);
   const minC = -padChunks;
   const maxC = hf.chunksPerAxis - 1 + padChunks;
@@ -304,7 +306,7 @@ export const appendOuterHorizonRings = (product: WorldProduct, dst: OuterHorizon
     const insideZ = cz >= 0 && cz < hf.chunksPerAxis;
     for (let cx = minC; cx <= maxC; cx += 1) {
       if (insideZ && cx >= 0 && cx < hf.chunksPerAxis) continue;
-      emitOuterChunkTile(product, dst, cx, cz, half, cs, waterY);
+      emitOuterChunkTile(product, ring, cx, cz, half, cs, waterY);
     }
   }
 };

@@ -2,7 +2,8 @@ import { resolveWindowStyle } from './windowStyle';
 import type { WorldCompiledSettlement, SettlementTheme, WindowStyle } from './contract';
 import type { WorldTimeStage } from '../../../../library/sdk/spec/timeStages';
 import { WORLD_FLOCK_MODEL } from '../../../../library/sdk/spec/lifeModels';
-import { ROAD_SURFACES, roadSurfaceAt } from './roadSurface';
+import { surfaceTile, type RoadBindings } from './biomeProfiles';
+import { ROAD_SURFACES } from './roadSurface';
 import type { RecordRegistry, RecordEntry } from '../../project/stdlib/records';
 import type {
   WorldSettlementSpec,
@@ -83,11 +84,12 @@ const validate = ({ file, value }: RecordEntry<'settlement_theme'>) => {
   }
 };
 
-const resolveRoad = (records: RecordRegistry, { file, value }: RecordEntry<'road_profile'>) => {
-  const tile = (id: string) => {
-    const row = records.get('surface', { file, id });
-    return row.value.tiles[0] ?? row.id;
-  };
+const resolveRoad = (
+  records: RecordRegistry,
+  bindings: RoadBindings,
+  { file, value }: RecordEntry<'road_profile'>,
+) => {
+  const tile = (id: string) => surfaceTile(records, file, id);
   const width = value.lanes.reduce((sum, lane) => sum + lane.width, 0);
   let left = -width / 2;
   const lanes = value.lanes.map((lane) => {
@@ -96,15 +98,15 @@ const resolveRoad = (records: RecordRegistry, { file, value }: RecordEntry<'road
     return { ...lane, offset, surface: tile(lane.surface) };
   });
   const core = lanes.find((lane) => lane.use === 'drive') ?? lanes[0]!;
-  const code =
-    Object.values(ROAD_SURFACES).find(
-      ({ id }) => roadSurfaceAt(id).section.coreTile === core.surface,
-    )?.id ?? 0;
+  const profile =
+    Object.values(ROAD_SURFACES).find(({ coreTile }) => bindings[coreTile] === core.surface) ??
+    ROAD_SURFACES.cobble;
   const edge = value.edge;
   return {
     lanes,
     width,
-    code,
+    code: profile.id,
+    paintStrips: lanes.some((strip) => strip.surface !== bindings[profile.coreTile]),
     wear: value.wear,
     edge: edge.surface ? { ...edge, surface: tile(edge.surface) } : edge,
   };
@@ -142,7 +144,7 @@ const defaultTheme = (
     return value.fortified;
   return tier === 'hamlet' ? value.compact : value.general;
 };
-export const resolveThemes = (records: RecordRegistry) => {
+export const resolveThemes = (records: RecordRegistry, bindings: RoadBindings) => {
   const defaults = records.all('settlement_defaults');
   const row = defaults[0];
   if (!row || defaults.length !== 1)
@@ -160,7 +162,9 @@ export const resolveThemes = (records: RecordRegistry) => {
       throw new SourceFailureError([
         { file, code: 'world.theme', message: 'Expected at least one vehicle paint' },
       ]);
-  const roads = new Map(records.all('road_profile').map((row) => [row, resolveRoad(records, row)]));
+  const roads = new Map(
+    records.all('road_profile').map((row) => [row, resolveRoad(records, bindings, row)]),
+  );
   const themes = new Map(
     records.all('settlement_theme').map((entry) => {
       validate(entry);

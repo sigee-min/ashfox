@@ -45,7 +45,7 @@ import {
 const buildHeightfield = (
   source: WorldSourceUnit,
   macro: ReturnType<typeof generateMacroTerrain>,
-  { roadMask, roadSurface, roadTiles }: ReturnType<typeof compileTerrainLayout>,
+  { roadMask, roadSurface, roadTiles, roadBindings }: ReturnType<typeof compileTerrainLayout>,
   hydro: WorldHydrologyResult,
   bio: ReturnType<typeof compileBiomesAndSplatmap>,
   cavePortalMask: Uint8Array,
@@ -74,6 +74,7 @@ const buildHeightfield = (
   roadMask,
   roadSurface,
   roadTiles,
+  roadBindings,
   riverMask: hydro.riverMask,
   waterLevel: hydro.waterLevel,
   cavePortalMask,
@@ -219,7 +220,7 @@ const createVillageEnv = (
     cellSize,
     seaLevel: source.terrain.seaLevel,
   } satisfies VillageTerrainEnv;
-  return { env, resolved, roadMask, roadSurface };
+  return { env, resolved, roadMask, roadSurface, roadBindings: inputs.civilProfiles.roadBindings };
 };
 const villageAssetOptions = (inputs: WorldCompileInputs) => ({
   growth: inputs.ambient.growth,
@@ -296,6 +297,7 @@ const compileLayoutCivilBlocks = (
     baseHeights: pass.baseHeights,
     roadMask: pass.roadMask,
     roadSurface: pass.roadSurface,
+    roadBindings: pass.roadBindings,
     riverMask: pass.env.riverMask,
     waterLevel: pass.env.waterLevel,
     seaLevel: source.terrain.seaLevel,
@@ -410,6 +412,7 @@ const compileTerrainLayout = (
     settlements: feat.settlements,
     boulevards: feat.boulevards,
     roadTiles: pass.env.roadTiles,
+    roadBindings: pass.roadBindings,
     curbProfile: pass.env.curbProfile,
     fixtures: pass.resolved,
     hydro,

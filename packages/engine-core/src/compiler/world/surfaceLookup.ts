@@ -1,4 +1,3 @@
-import { ROAD_TILES } from './contractWorldEnv';
 import {
   ROAD_MARKINGS,
   type WorldRoadSurface,
@@ -7,12 +6,7 @@ import {
 
 export type Markings = typeof ROAD_MARKINGS;
 
-type RoadTile = (typeof ROAD_TILES)[keyof typeof ROAD_TILES];
-type Surface = Omit<RoadSurfaceDeclaration, 'coreTile' | 'edgeTile' | 'tunnelTile'> & {
-  readonly coreTile: RoadTile;
-  readonly edgeTile: RoadTile;
-  readonly tunnelTile: RoadTile;
-};
+type Surface = Required<RoadSurfaceDeclaration>;
 type Paint = Markings[keyof Markings];
 interface CompiledSurface {
   readonly name: string;
@@ -34,9 +28,7 @@ export const createSurfaceLookup = (
   for (const [name, data] of Object.entries(authored)) {
     const surface = {
       ...data,
-      coreTile: ROAD_TILES[data.coreTile],
-      edgeTile: ROAD_TILES[data.edgeTile],
-      tunnelTile: ROAD_TILES[data.tunnelTile ?? data.coreTile],
+      tunnelTile: data.tunnelTile ?? data.coreTile,
     };
     add(surface.id, { name, slope: surface, section: surface, mapColor: surface.mapColor });
   }

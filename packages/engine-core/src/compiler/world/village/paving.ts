@@ -330,8 +330,7 @@ const paintSection = (
   const { roadTiles } = env;
   if (!roadTiles) return;
   const { code, lanes, width } = section;
-  const core = roadSurfaceAt(code).section.coreTile;
-  if (lanes.every((strip) => strip.surface === core)) return;
+  if (!section.paintStrips) return;
   const paint = (idx: number, _distance: number, _t: number, lateral: number) => {
     if (mask[idx] || env.roadMask[idx]! < 0.9 || env.roadSurface[idx] !== code) return;
     const pos = (lateral * width) / lane.width;

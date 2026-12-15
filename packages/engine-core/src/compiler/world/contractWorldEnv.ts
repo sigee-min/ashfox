@@ -6,7 +6,7 @@ import type {
 } from '../../../../library/sdk/spec/lightFixtures';
 import type { WorldWeatherEffect } from '../../../../library/sdk/spec/ambient';
 import type { WorldPrecipKind } from '../../../../library/sdk/spec/wetness';
-import { ROAD_TILE_ROLES } from '../../../../library/sdk/spec/roadSurfaces';
+import type { ROAD_TILE_ROLES } from '../../../../library/sdk/spec/roadSurfaces';
 import type { WorldStagePolicy } from '../../../../../packages/library/sdk/spec/timeStages';
 import type { WorldTimeStage } from '../../../../../packages/library/sdk/spec/worldManifest';
 import type { CardinalFacing } from '../../project/structure/contract';
@@ -236,14 +236,11 @@ export interface WorldStructureInteriorProp {
 export type WorldZ3BlockShape =
   'full' | 'stair' | 'slab' | 'wall' | 'fence' | typeof hangingEmissions.lantern;
 
-export const ROAD_TILES = {
-  ...ROAD_TILE_ROLES,
-  arch: 'bridge_arch',
-  sand: 'beach_sand',
-} as const;
+export type RegisteredTile = string & { readonly registeredTile: unique symbol };
 
 export type WorldZ3TileRole =
-  | (typeof ROAD_TILES)[keyof typeof ROAD_TILES]
+  | RegisteredTile
+  | (typeof ROAD_TILE_ROLES)[keyof typeof ROAD_TILE_ROLES]
   | 'stone_brick'
   | 'mossy_stone_bricks'
   | 'moss'

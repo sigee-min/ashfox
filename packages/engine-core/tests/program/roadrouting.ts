@@ -1,3 +1,4 @@
+import { surfaceWorld } from '../support/worldsurfaces';
 import { testBridgeProfiles as profiles } from '../support/look';
 import { verifyRoadGuards } from './roadguards';
 import { indexRoadBridges, indexBridgeReach } from '../../src/compiler/world/roadBridges';
@@ -236,6 +237,7 @@ const verifySurfaces = () => {
     assert.equal(id, i + 7);
     assert.equal(roadSurfaceAt(id).name, name);
   }
+  verifyBoundRoads();
   const ctx = context();
   const { roads } = compileRoadNetwork(
     source,
@@ -256,18 +258,57 @@ const verifySurfaces = () => {
   assert.equal(id, 20);
   assert.equal(roadSurfaceAt(id).slope.profile, 'trail');
   assert.deepEqual(roadSurfaceAt(id).mapColor, [178, 105, 78]);
-  const road = resolveTerrainOrRoadCell(profiles.biomes[0]!, ctx.roadMask[center]!, id);
+  const road = resolveTerrainOrRoadCell(
+    profiles.roadBindings,
+    profiles.biomes[0]!,
+    ctx.roadMask[center]!,
+    id,
+  );
   assert.equal(road.tile, 'terracotta');
-  assert.equal(resolveRoadSlopeTile(id, 1), 'terracotta');
-  assert.equal(resolveRoadSlopeTile(id, 0.45), 'dirt');
-  assert.equal(resolveTerrainOrRoadCell(profiles.biomes[0]!, 1, 7).tile, 'asphalt_lane_dashed');
+  assert.equal(resolveRoadSlopeTile(profiles.roadBindings, id, 1), 'terracotta');
+  assert.equal(resolveRoadSlopeTile(profiles.roadBindings, id, 0.45), 'dirt');
+  assert.equal(
+    resolveTerrainOrRoadCell(profiles.roadBindings, profiles.biomes[0]!, 1, 7).tile,
+    'asphalt_lane_dashed',
+  );
   assert.deepEqual(roadSurfaceAt(7).mapColor, [68, 72, 78]);
-  assert.equal(resolveRoadSlopeTile(7, 1), 'asphalt_road');
+  assert.equal(resolveRoadSlopeTile(profiles.roadBindings, 7, 1), 'asphalt_road');
   assert.throws(
     () => createSurfaceLookup({ ...ROAD_SURFACES, clay: { ...ROAD_SURFACES.clay, id: 7 } }),
     RangeError,
   );
   assert.throws(() => roadSurfaceAt(255), RangeError);
+};
+
+const verifyBoundRoads = () => {
+  const west = surfaceWorld('west').profiles;
+  const east = surfaceWorld('east', (s) =>
+    s.replaceAll('shore = beach_sand;', 'shore = temperate_grass;'),
+  ).profiles;
+  for (const [world, suffix] of [
+    [west, 'west'],
+    [east, 'east'],
+    [west, 'west'],
+  ] as const) {
+    const { roadBindings: bindings, biomes } = world;
+    const section = (id: number, mask: number) =>
+      resolveTerrainOrRoadCell(bindings, biomes[0]!, mask, id);
+    for (const [id, mask, tile] of [
+      [0, 0.36, 'arch_' + suffix],
+      [0, 0.52, 'cobble_road'],
+      [2, 1, 'arch_' + suffix],
+      [2, 0.45, 'arch_' + suffix],
+      [4, 0.6, 'sand_' + suffix],
+      [4, 0.59, 'dirt_path'],
+    ] as const) {
+      assert.deepEqual(section(id, mask), { tile, slot: tile, isRoad: true });
+      assert.equal(resolveRoadSlopeTile(bindings, id, mask), tile);
+    }
+    assert.equal(bindings[roadSurfaceAt(2).slope.tunnelTile], 'arch_' + suffix);
+    assert.equal(bindings[roadSurfaceAt(4).slope.tunnelTile], 'dirt_path');
+    assert.equal(section(14, 1).topRot90, true);
+    assert.equal(resolveRoadSlopeTile(bindings, 14, 1), 'asphalt_road');
+  }
 };
 type Point = readonly [number, number];
 const start: Point = [-12, 0],

@@ -1,3 +1,4 @@
+import type { RoadBindings } from './biomeProfiles';
 import {
   ROAD_MARKINGS,
   ROAD_SURFACES,
@@ -14,9 +15,13 @@ export const URBAN_ROAD_SURFACE_CODES = Object.fromEntries(
 ) as { readonly [K in keyof Markings]: Markings[K]['id'] };
 export const roadSurfaceAt: ReturnType<typeof createSurfaceLookup> =
   createSurfaceLookup(ROAD_SURFACES);
-export const resolveRoadSlopeTile = (id: number, mask: number): WorldZ3TileRole => {
+export const resolveRoadSlopeTile = (
+  bindings: RoadBindings,
+  id: number,
+  mask: number,
+): WorldZ3TileRole => {
   const slope = roadSurfaceAt(id).slope;
-  return mask >= slope.coreMin ? slope.coreTile : slope.edgeTile;
+  return bindings[mask >= slope.coreMin ? slope.coreTile : slope.edgeTile];
 };
 
 export const streetSection = (
