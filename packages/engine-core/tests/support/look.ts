@@ -48,9 +48,9 @@ const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
 /** Reads `packages/library/std/**` from the repository; `extra` workspace sources win. */
 const repoSource =
-  (extra: ReadonlyMap<string, string>) =>
+  (extra?: ReadonlyMap<string, string>) =>
   (logicalPath: string): string | undefined => {
-    const own = extra.get(logicalPath);
+    const own = extra?.get(logicalPath);
     if (own !== undefined) return own;
     if (!logicalPath.startsWith('library/std/')) return undefined;
     const file = path.join(REPO_ROOT, 'packages', logicalPath);
@@ -82,38 +82,42 @@ export const STD_LOOK_LIBRARY: ReadonlyMap<string, string> = buildStdLookLibrary
 export const testWorldLook = (
   unit: WorldSourceUnit,
   entryPath = `${unit.id}.ashfox`,
-  extra: ReadonlyMap<string, string> = new Map(),
+  extra?: ReadonlyMap<string, string>,
 ): ResolvedLook => resolveLook(unit.look, entryPath, repoSource(extra)).look;
 
 /** Resolves the repository std ambient presets and rules for test worlds. */
 export const testWorldAmbient = (
   entryPath: string,
-  extra: ReadonlyMap<string, string> = new Map(),
-): ResolvedWorldAmbient => resolveWorldAmbient(entryPath, repoSource(extra)).ambient;
+  extra?: ReadonlyMap<string, string>,
+): ResolvedWorldAmbient =>
+  resolveWorldAmbient(entryPath, repoSource(extra), extra ? undefined : scope).ambient;
 
 /** Resolves the repository std water presets and derivation rules for test worlds. */
 export const testWorldWater = (
   entryPath: string,
-  extra: ReadonlyMap<string, string> = new Map(),
-): ResolvedWorldWaterLibrary => resolveWorldWaterModule(entryPath, repoSource(extra)).water;
+  extra?: ReadonlyMap<string, string>,
+): ResolvedWorldWaterLibrary =>
+  resolveWorldWaterModule(entryPath, repoSource(extra), extra ? undefined : scope).water;
 
 /** Resolves the repository std ambience presets and rules for test worlds. */
 export const testWorldAmbience = (
   entryPath: string,
-  extra: ReadonlyMap<string, string> = new Map(),
-): ResolvedWorldAmbience => resolveWorldAmbience(entryPath, repoSource(extra)).ambience;
+  extra?: ReadonlyMap<string, string>,
+): ResolvedWorldAmbience =>
+  resolveWorldAmbience(entryPath, repoSource(extra), extra ? undefined : scope).ambience;
 
 export const testWorldContext = (unit: WorldSourceUnit, file: string) => ({
   file,
   look: testWorldLook(unit, file),
   cameraResolver: testCameraResolver(),
-  resolvePreset: createPresetLookResolver(file, repoSource(new Map())),
+  resolvePreset: createPresetLookResolver(file, repoSource()),
 });
 
 import { resolveGrowth } from '../../src/compiler/world/growth';
+// Only unmodified standard fixtures share parsed records. Overrides need their own module scope.
 const scope = createRecordScope(
   [...STD_LOOK_LIBRARY.keys()].map(virtualLibraryLogicalPath),
-  repoSource(new Map()),
+  repoSource(),
 );
 const { records } = scope;
 const testGrowth = resolveGrowth(scope);
