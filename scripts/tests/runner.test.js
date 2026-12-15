@@ -138,7 +138,8 @@ console.log('engine-core runner async contract ok');
 const isolatedBuild = runSuite(
   {
     'program/first.test.ts': "// @exclusive-cpu\nconsole.log('build', process.pid);",
-    'program/other.test.ts': "// @exclusive-cpu\nconsole.log('other', process.pid);",
+    'program/other.test.ts':
+      "import 'node:path';\n// @exclusive-cpu\nconsole.log('other', process.pid);",
     'a.test.ts': "console.log('first', process.pid);",
     'b.test.ts': "console.log('second', process.pid);",
   },
@@ -165,3 +166,45 @@ const failedBuild = runSuite(
 assert.notEqual(failedBuild.status, 0);
 assert.match(failedBuild.stderr, /build failed/);
 assert.doesNotMatch(failedBuild.stdout, /unexpected dispatch/);
+
+// Drive the real pool protocol with measured worker durations, without waiting for the deadline.
+const { monitor } = require('./pool');
+const { EventEmitter } = require('node:events');
+const checkDuration = (tier, elapsed, budgets) => {
+  const child = new EventEmitter();
+  child.send = () => {};
+  const file = path.resolve('example.test.ts');
+  let failure;
+  const state = {
+    queue: [file],
+    startupMs: 1000,
+    drainMs: 1000,
+    completed: 0,
+    budgets,
+    fail(error) {
+      failure = error;
+      this.failed = true;
+    },
+    workerClosed() {},
+  };
+  const prev = process.env.ASHFOX_TEST_TIER;
+  try {
+    process.env.ASHFOX_TEST_TIER = tier;
+    monitor(child, state, () => {});
+    child.emit('message', { type: 'ready' });
+    child.emit('message', { type: 'start', file, seq: 1 });
+    child.emit('message', { type: 'done', file, seq: 1, elapsed, ok: true });
+    child.emit('close', 0);
+    assert.equal(state.completed, failure ? 0 : 1);
+    return failure?.message;
+  } finally {
+    if (prev === undefined) delete process.env.ASHFOX_TEST_TIER;
+    else process.env.ASHFOX_TEST_TIER = prev;
+  }
+};
+assert.equal(checkDuration('standard', 120000), undefined);
+assert.match(checkDuration('standard', 120001), /exceeded 120000 ms/);
+assert.equal(checkDuration('nightly', 900000), undefined);
+assert.match(checkDuration('nightly', 900001), /exceeded 900000 ms/);
+assert.equal(checkDuration('standard', 120001, { 'example.test.ts': 121000 }), undefined);
+assert.match(checkDuration('standard', 101, { 'example.test.ts': 100 }), /exceeded 100 ms/);

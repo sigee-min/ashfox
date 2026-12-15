@@ -104,3 +104,62 @@ const physicsOf = (room: InteriorRoomInput) => {
 };
 
 export const solidsOf = (room: InteriorRoomInput) => physicsOf(room).solidAt;
+
+import type { CardinalFacing } from '../../src/project/structure/contract';
+export const emptyHall = (): InteriorRoomInput => ({
+  room_id: 'r',
+  kind: 'hall',
+  style_dna: { arch: 'rustic', furn: 'rustic', mood: 'warm_hearth', organic: 0 },
+  architecture: { floor_pattern: 'plank', baseboard: 'none', wainscot: 'none', ceiling: 'flat' },
+  bounds_from: [0, 0, 0],
+  bounds_to: [10, 5, 10],
+  openings: [],
+  volumes: [],
+  seed: 1,
+});
+
+export const STEP: Readonly<Record<CardinalFacing, readonly [number, number]>> = {
+  north: [0, -1],
+  south: [0, 1],
+  east: [1, 0],
+  west: [-1, 0],
+};
+
+export const ceilingBeam =
+  (top16: number) =>
+  (x: number, z: number, bottom16: number): SubVoxelBoxIR => ({
+    id: `beam_${x}_${z}`,
+    from_16: [x * 16, 16 + bottom16, z * 16],
+    to_16: [(x + 1) * 16, top16, (z + 1) * 16],
+    ...solidBoxFlags,
+    tile_id: 'oak_planks',
+    layer: 'opaque',
+    semantic_tag: 'ceiling_beam',
+  });
+
+export const stairHall = (): InteriorRoomInput => ({
+  ...emptyHall(),
+  openings: [
+    { id: 'south', kind: 'door', wall: 'south', from: [5, 1, 10], to: [5, 2, 10] },
+    { id: 'north', kind: 'door', wall: 'north', from: [8, 1, 0], to: [8, 2, 0] },
+  ],
+  stairs: [
+    {
+      id: 'st',
+      style: 'straight',
+      y_from: 0,
+      y_to: 5,
+      facing: 'east',
+      exit_facing: 'east',
+      step_cells: [
+        [4, 1, 2],
+        [5, 2, 2],
+      ],
+      entry_cells: [
+        [3, 1, 2],
+        [2, 1, 2],
+      ],
+      exit_cells: [[6, 6, 2]],
+    },
+  ],
+});

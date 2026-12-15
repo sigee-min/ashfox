@@ -1,3 +1,4 @@
+import { registerTest } from '../support/pending';
 import { testStructureCatalog } from '../support/look';
 import {
   isInsideEnclosedRoom,
@@ -50,7 +51,7 @@ const toGlbBytes = (doc: GltfLodDocument, bin: Uint8Array): Uint8Array => {
 };
 
 // The showcase models the creature and GLB container cases inspect; structure LODs live in
-// lodstructures1.test.ts and lodstructures2.test.ts.
+// lodstructures.test.ts and lodstructurescale.test.ts.
 const compileLodModels = () =>
   sliceShowcaseWorkspaceCached({ models: ['tideline_heron', 'climbing_gecko', 'gliding_ray'] });
 
@@ -350,10 +351,4 @@ const main = async (): Promise<void> => {
   console.log('ashfox semantic lod tests ok');
 };
 
-const pending = main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
-const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
-  .__ashfoxEngineTestPromises;
-if (Array.isArray(bucket)) bucket.push(pending);
+registerTest(main());

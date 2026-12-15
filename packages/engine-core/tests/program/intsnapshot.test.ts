@@ -1,7 +1,9 @@
-import { diningSeats } from '../support/facing';
-import { socketModel } from '../support/facing';
-import { compileFurnishedRoom } from '../support/camera';
-import { cell } from '../support/./blocks';
+import { diningSeats, socketModel } from '../support/facing';
+import { loadStdLibsCached } from '../support/stdlibs';
+import { createDirectoryWorkspaceCache } from '../../src/compiler/directory/cache';
+import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
+import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
+import { cell } from '../support/blocks';
 import { exportStructureNbt } from '../../src/export/minecraft/nbt';
 import { testStructureCatalog as std } from '../support/look';
 import assert from 'node:assert/strict';
@@ -32,20 +34,14 @@ import type {
 import { resolveStructureUnitDesigns } from '../../src/compiler/structure/designResolve';
 import { createEvalState } from '../../src/compiler/structure/weather/weathering';
 import { decodeStructureNbt, parseStructureSource } from '../../src/index';
-import type { CardinalFacing, IntVec3 } from '../../src/project/structure/contract';
-import { snapshotOf, solidsOf, solveRoom, solidBoxFlags } from '../support/interior';
-import { BASE_ROOM } from '../support/headroomRoom';
+import type { IntVec3 } from '../../src/project/structure/contract';
+import { snapshotOf, solidsOf, solveRoom, STEP, ceilingBeam, stairHall } from '../support/interior';
+const BASE_ROOM = stairHall();
 
 const rel = (owner: string, spec: string): string =>
   path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
 const FILE = 'snap.ashfox';
-const compileInline = (source: string) => compileFurnishedRoom('house', source);
-const STEP: Readonly<Record<CardinalFacing, readonly [number, number]>> = {
-  north: [0, -1],
-  south: [0, 1],
-  east: [1, 0],
-  west: [-1, 0],
-};
+
 const PLACE_AT: Readonly<Record<number, string>> = {
   0: '(1b, 0b, 1b)',
   90: '(17b, 0b, 1b)',
@@ -90,7 +86,27 @@ const rotatedHouse = (
   }
   place wing { at = ${PLACE_AT[rotate]}; rotate = ${rotate}; }
 }`;
-type Product = ReturnType<typeof compileInline>;
+const rotations = Object.keys(PLACE_AT).map(Number);
+const compileHouses = () => {
+  const cache = createDirectoryWorkspaceCache();
+  const files = new Map<string, { path: string; source: string }>();
+  for (const [id, source] of loadStdLibsCached()) {
+    const path = 'library/' + id + '.ashfox';
+    files.set(path, { path, source });
+  }
+  return new Map(
+    rotations.map((rotate) => {
+      const path = 'house_' + rotate + '.ashfox';
+      files.set(path, { path, source: rotatedHouse(rotate) });
+      return [
+        rotate,
+        compileDirectoryStructure(files, path, evaluateStructureQuality, [], cache).structure,
+      ] as const;
+    }),
+  );
+};
+const houses = compileHouses();
+type Product = NonNullable<ReturnType<typeof houses.get>>;
 const assertNbtMatchesWalkableCells = (product: Product, label: string): void => {
   const decoded = decodeStructureNbt(exportStructureNbt(product));
   const nameAt = new Map(
@@ -115,9 +131,10 @@ const assertNbtMatchesWalkableCells = (product: Product, label: string): void =>
 };
 const testRotatedHouseAgreement = (): void => {
   const structuralCounts = new Set<number>();
-  for (const rotate of [0, 90, 180, 270]) {
+  const repeated = compileHouses();
+  for (const rotate of rotations) {
     const label = `rotate=${rotate}`;
-    const product = compileInline(rotatedHouse(rotate));
+    const product = houses.get(rotate)!;
     const interiors = product.grid.interiors!;
     assert.deepEqual(
       interiors.map((r) => r.room_id),
@@ -203,22 +220,14 @@ const testRotatedHouseAgreement = (): void => {
     const anchor = globe.position.map((v, i) => v + offset[i]!);
     assert.deepEqual([lamp.position, lamp.color], [anchor, globe.props.color]);
     assert.deepEqual(
-      exportStructureNbt(compileInline(rotatedHouse(rotate))),
+      exportStructureNbt(repeated.get(rotate)!),
       exportStructureNbt(product),
       'recompile is stable',
     );
   }
   assert.equal(structuralCounts.size, 1, 'partitions and stairs rotate with the placed module');
 };
-const beam = (x: number, z: number, bottom16: number): SubVoxelBoxIR => ({
-  id: `beam_${x}_${z}`,
-  from_16: [x * 16, 16 + bottom16, z * 16],
-  to_16: [(x + 1) * 16, 80, (z + 1) * 16],
-  ...solidBoxFlags,
-  tile_id: 'oak_planks',
-  layer: 'opaque',
-  semantic_tag: 'ceiling_beam',
-});
+const beam = ceilingBeam(80);
 const auditGeometry = (room: InteriorRoomInput, boxes: readonly SubVoxelBoxIR[]) => {
   const circulation = snapshotOf(room, boxes);
   const ir: InteriorSubVoxelIR = {
@@ -433,9 +442,9 @@ const testRoomFixtureIndex = (): void => {
 const testRepeatedRoomKeepsInstanceIdentity = (): void => {
   const unit = parseStructureSource(rotatedHouse(0), FILE);
   const { units } = resolveStructureUnitDesigns(new Map([[FILE, unit]]), rel);
-  const profile = compileInline(rotatedHouse(0)).grid.interiors![0]!.input.props!.find(
-    (p) => p.id === 'lamp',
-  )!.profile!;
+  const profile = houses
+    .get(0)!
+    .grid.interiors![0]!.input.props!.find((p) => p.id === 'lamp')!.profile!;
   const op = {
     op: 'interior',
     room: 'r',

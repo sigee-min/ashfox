@@ -1,4 +1,4 @@
-import { sdkEnvironment } from '../support/environment';
+import { sdkEnvironment } from '../support/look';
 import { environment } from '../../../library/sdk/content/environment';
 import assert from 'node:assert/strict';
 import { evaluateKernel } from '../support/glslkernel';

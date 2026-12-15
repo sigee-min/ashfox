@@ -1,4 +1,3 @@
-// @exclusive-cpu
 import { district } from '../support/district';
 import assert from 'node:assert/strict';
 
@@ -14,7 +13,7 @@ import type { WorldLifeState } from '../../src/compiler/world/village/lifeTypes'
 import { parseWorldSource } from '../../src/project/world';
 import { assertEveryoneWalks } from '../support/lifewalk';
 import { TOWN_SRC } from '../support/towns';
-import { compileTestWorld } from '../support/world';
+import { compileTestWorld, compileTerrain } from '../support/world';
 
 const lifeOf = (w: WorldProduct): WorldLifeState => {
   assert.ok(w.worldState.life, `${w.id} is alive`);
@@ -183,10 +182,10 @@ assert.deepEqual(
 );
 
 const wild = parseWorldSource(
-  'ashfox 1\nworld wild { terrain { size = 128u; chunk_size = 64u; seed = 9; } }',
+  'ashfox 1\nworld wild { terrain { size = 64u; chunk_size = 64u; seed = 9; } }',
   'wild.ashfox',
 );
-const wildProduct = compileTestWorld(wild);
+const wildProduct = compileTerrain(wild);
 const wildLife = lifeOf(wildProduct);
 assert.deepEqual(wildLife.residents, [], 'no settlement residents in the wilderness');
 assert.deepEqual(wildLife.archetypes, []);

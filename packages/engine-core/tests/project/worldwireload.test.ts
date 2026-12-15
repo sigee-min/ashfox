@@ -1,3 +1,4 @@
+import { registerTest } from '../support/pending';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { POM_BOUNDS_ATTRIBUTE } from '../../../library/sdk/spec/surface';
@@ -471,12 +472,4 @@ const run = async (): Promise<void> => {
   await testThreeSdkRejectsTruncatedHeightBin();
 };
 
-const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
-  .__ashfoxEngineTestPromises;
-const pending = run();
-if (Array.isArray(bucket)) bucket.push(pending);
-else
-  pending.catch((error) => {
-    console.error(error);
-    process.exitCode = 1;
-  });
+registerTest(run());

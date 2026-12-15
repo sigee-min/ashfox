@@ -17,8 +17,44 @@ import { createFacingScorer } from '../../src/compiler/structure/interior/facing
 import { placedProps } from '../support/facing';
 import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/solverPath';
 import { boxProfile, solveRoom, structureOf } from '../support/interior';
-import { focalSeat, focalTable, focalBlocker, focalPartition } from '../support/focalFixtures';
-import { makeRoom, suiteHall } from '../support/facingRoom';
+const focalSeat: InteriorPropSpec = {
+  id: 'seat',
+  ...socketModel('std.sit', 2, 1),
+  group_id: 'pair',
+  at: [4, 1, 4],
+  facing: 'north',
+};
+const focalTable: InteriorPropSpec = {
+  id: 'table',
+  ...socketModel('std.station', 1, 1),
+  group_id: 'pair',
+  at: [4, 1, 2],
+  facing: 'north',
+};
+const focalBlocker: InteriorPropSpec = {
+  id: 'cabinet',
+  asset_alias: 'unit',
+  material: 'wood' as const,
+  profile: { ...boxProfile(1, 1.5), access: [] as const },
+  size: [1, 1],
+  at: [4, 1, 3],
+  facing: 'north',
+};
+const focalPartition: InteriorRoomInput['volumes'] = [
+  {
+    kind: 'partition',
+    id: 'screen',
+    style: 'screen',
+    axis: 'x',
+    at_pos: 3,
+    span_from: 4,
+    span_to: 4,
+    doorway_at: 4,
+    doorway_width: 0,
+  },
+];
+
+import { makeBeamedRoom as makeRoom, suiteHall } from '../support/facing';
 
 const testFacingSolverAndExplicitPreservation = (): void => {
   const room = makeRoom([

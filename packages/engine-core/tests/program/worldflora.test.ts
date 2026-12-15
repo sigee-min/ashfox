@@ -1,3 +1,4 @@
+import { registerTest } from '../support/pending';
 import { fullLandUse } from '../../src/compiler/world/landUseView';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -442,12 +443,4 @@ const run = async (): Promise<void> => {
   console.log('worldflora: corner AO, wet-band, cliff strata, and 2.5D ground flora verified');
 };
 
-const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
-  .__ashfoxEngineTestPromises;
-const pending = run();
-if (Array.isArray(bucket)) bucket.push(pending);
-else
-  pending.catch((err) => {
-    console.error(err);
-    process.exitCode = 1;
-  });
+registerTest(run());

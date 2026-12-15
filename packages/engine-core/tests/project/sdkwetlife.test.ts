@@ -6,7 +6,7 @@ import {
   type AshfoxManifest,
   type AshfoxWorldManifest,
 } from '../../../../packages/library/sdk/three/adapters/v185';
-import { checkCrowdWetTicks } from '../support/crowdwet';
+import { checkCrowdWetTicks } from '../support/crowdedits';
 import { gameWireFixture } from '../support/gamewire';
 
 const compileMat = (mat: THREE.MeshStandardMaterial) => {

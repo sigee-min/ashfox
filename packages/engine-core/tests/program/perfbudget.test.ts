@@ -1,3 +1,4 @@
+import { registerTest } from '../support/pending';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { encodeUtf8 } from '@ashfox/internal-contracts';
@@ -347,10 +348,4 @@ const main = async (): Promise<void> => {
   await testSharedTextureDeduplication();
   console.log('ashfox performance budget & shared texture deduplication tests ok');
 };
-const pending = main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
-const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
-  .__ashfoxEngineTestPromises;
-if (Array.isArray(bucket)) bucket.push(pending);
+registerTest(main());

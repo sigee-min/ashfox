@@ -7,7 +7,11 @@ import type { CompiledModel } from '../../src/model/compiled';
 
 import { fixtureModelPath, propSource, markerFile, finishFile, markerPackage } from './propmodel';
 import { compileDirectoryWorkspace } from './camera';
-import { loadStdLibsCached, type DirectorySuccess } from './showcasecache';
+import {
+  compileDirectoryDiskCached,
+  loadStdLibsCached,
+  type DirectorySuccess,
+} from './showcasecache';
 
 export const testPropWorkspace = (extra: readonly string[] = [], textureDensity?: number) =>
   testModelWorkspace([...testFixtureIds, ...extra], false, textureDensity);
@@ -53,15 +57,23 @@ export const testModelWorkspace = (
 
 let cached: ReadonlyMap<string, CompiledModel> | undefined;
 export const testPropModels = (): ReadonlyMap<string, CompiledModel> =>
-  (cached ??= new Map([...compileTestModels(testFixtureIds)].map(([id, p]) => [id, p.model])));
+  (cached ??= new Map(
+    [...compileTestModels(testFixtureIds, compileDirectoryDiskCached)].map(([id, p]) => [
+      id,
+      p.model,
+    ]),
+  ));
 
 type FixtureModelProduct = Extract<DirectorySuccess['products'][number], { kind: 'model' }>;
 
 export const compileTestModels = (
   names: readonly string[],
+  compile:
+    | typeof compileDirectoryDiskCached
+    | typeof compileDirectoryWorkspace = compileDirectoryWorkspace,
 ): ReadonlyMap<string, FixtureModelProduct> => {
   const { cfg, files } = testModelWorkspace(names, true);
-  const res = compileDirectoryWorkspace(cfg, files, loadStdLibsCached());
+  const res = compile(cfg, files, loadStdLibsCached());
   assert.equal(
     res.ok,
     true,

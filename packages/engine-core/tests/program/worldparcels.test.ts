@@ -1,3 +1,4 @@
+import { registerTest } from '../support/pending';
 import { testArchTiles, testLayer } from '../support/atlas';
 import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
@@ -286,12 +287,4 @@ const run = async () => {
   console.log('worldparcels tests ok');
 };
 
-const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
-  .__ashfoxEngineTestPromises;
-const pending = run();
-if (Array.isArray(bucket)) bucket.push(pending);
-else
-  pending.catch((err) => {
-    console.error(err);
-    process.exitCode = 1;
-  });
+registerTest(run());

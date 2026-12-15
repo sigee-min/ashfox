@@ -1,3 +1,4 @@
+import { registerTest } from '../support/pending';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { ASHFOX_WATER_COMPOSITE_LAYER } from '../../src/exports/worldSdk';
@@ -437,12 +438,4 @@ const runOrientMaskTest = (): void => {
 [assertSinglePassWorldPost, runGridTests, runAtmoAttachAndHorizonTest, runOrientMaskTest].forEach(
   (fn) => fn(),
 );
-const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
-  .__ashfoxEngineTestPromises;
-const pending = runMultiChunkDedupTest();
-if (Array.isArray(bucket)) bucket.push(pending);
-else
-  pending.catch((err) => {
-    console.error(err);
-    process.exitCode = 1;
-  });
+registerTest(runMultiChunkDedupTest());

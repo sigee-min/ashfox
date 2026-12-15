@@ -1,4 +1,5 @@
 import { testGrowth, speciesIds, speciesProfiles, testFixtures } from '../support/fixtures';
+import { registerTest } from '../support/pending';
 import assert from 'node:assert/strict';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import type { WorldProduct } from '../../src/compiler/world/contract';
@@ -21,7 +22,7 @@ import { planTreeStamp } from '../../src/compiler/world/treeStamp';
 import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { transitGrid } from '../support/district';
-import { TOWN_SRC } from '../support/towns';
+import { TOWN_SRC as marketTown } from '../support/towns';
 import {
   assertCustomFixtureClearance,
   assertCrownCorners,
@@ -42,6 +43,7 @@ import { VILLAGE_TREE_IMPORTS, compileTestWorld } from '../support/world';
  */
 
 // 1. Fail closed: the town without its village species imports, then with only one of them.
+const TOWN_SRC = marketTown.replace('size = 256u', 'size = 192u');
 const BARE_TOWN = TOWN_SRC.replace(`${VILLAGE_TREE_IMPORTS}\n`, '');
 assert.notEqual(BARE_TOWN, TOWN_SRC, 'the town fixture imports the village species');
 const expectVillageImportFailure = (label: string, source: string): void => {
@@ -462,7 +464,7 @@ const badStreetScatterGate = evaluateWorldAudit({
 assert.equal(badStreetScatterGate?.passed, false);
 assert.match(badStreetScatterGate!.message, /street crown intersects settlement/);
 
-// 4. Chunk GLB budget with the village and street trees stamped; villagetrees2 covers the
+// 4. Chunk GLB budget with the village and street trees stamped; villagetreesdensity covers the
 // medieval districts.
 const run = async (): Promise<void> => {
   await waitForMeshoptEncoder();
@@ -485,12 +487,4 @@ const run = async (): Promise<void> => {
   assert.ok(metroBadGate.targets.includes('station:yard_count_high'));
   console.log('villagetrees: village dressing plants imported catalog species, fail closed');
 };
-const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
-  .__ashfoxEngineTestPromises;
-const pending = run();
-if (Array.isArray(bucket)) bucket.push(pending);
-else
-  pending.catch((error) => {
-    console.error(error);
-    process.exitCode = 1;
-  });
+registerTest(run());

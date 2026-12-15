@@ -23,7 +23,7 @@ import {
 } from '../../src/compiler/structure/interior/zoneRect';
 import { testStructure } from '../support/interior';
 import { packCellKey } from '../../src/compiler/structure/tiles/voxelKey';
-import { referenceFallbackPlacement } from '../support/placementReference';
+import { referenceFallbackPlacement } from '../support/facing';
 
 const EMPTY_SPINE: CirculationSpine = {
   spineCells: new Set<number>(),

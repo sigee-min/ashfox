@@ -1,6 +1,6 @@
 import { testTreePackage } from '../support/trees';
 import assert from 'node:assert/strict';
-import { worldWorkspaceConfig, worldSource, STD_FILES } from './worldproviders';
+import { worldWorkspaceConfig, worldSource, libraryFiles } from './worldproviders';
 import { compileDirectoryWorkspace } from '../support/camera';
 import { propSource, markerFile, finishFile } from '../support/propmodel';
 const asset = 'probe.crashed_probe';
@@ -19,7 +19,7 @@ const modelSource = propSource('wall_lantern')
   );
 const compile = (world: string, model = modelSource) =>
   compileDirectoryWorkspace(worldWorkspaceConfig.replaceAll('wall_lantern', 'crashed_probe'), [
-    ...STD_FILES,
+    ...libraryFiles,
     markerFile(),
     finishFile(['wall_lantern']),
     { path: 'assets/models/props/crashed_probe.ashfox', source: model },
@@ -65,8 +65,10 @@ rejects(source.replace(asset, 'probe.missing'), modelSource, 'world.import', /pr
 rejects(source.replaceAll(asset, 'wall_lantern'), modelSource, 'world.import', /referenced prop/);
 
 const roadside = source
-  .replace('landform = basin', 'landform = continent')
-  .replace('radius = 50', 'radius = 100')
+  .replace(
+    /  terrain .*\n  region .*/,
+    '  terrain { size = 128u; chunk_size = 64u; sea_level = 0; seed = 42; }\n  region meadow { landform = continent; at = (0, 0); radius = 100; elevation = 24; climate = temperate; }',
+  )
   .replace(
     /  scatter wreck.*\n  poi lamp.*/,
     `  road main { from = (-32,-12); to = (32,-12); width = 4; max_slope = 0.8; }
@@ -99,7 +101,7 @@ rejects(roadside.replace('all =', 'only ='), tagged, 'world.syntax', /all, any o
 const config = JSON.parse(worldWorkspaceConfig.replaceAll('wall_lantern', 'crashed_probe'));
 config.packages[0].manifest.entries.push({ name: 'spare', path: 'spare.ashfox' });
 const unused = compileDirectoryWorkspace(JSON.stringify(config), [
-  ...STD_FILES,
+  ...libraryFiles,
   markerFile(),
   finishFile(['wall_lantern', 'spare']),
   { path: 'assets/models/props/crashed_probe.ashfox', source: tagged },
@@ -123,7 +125,7 @@ const tree = testTreePackage(['english_oak']);
 const treeConfig = JSON.parse(worldWorkspaceConfig.replaceAll('wall_lantern', 'crashed_probe'));
 treeConfig.packages.push(tree.package);
 const idleTree = compileDirectoryWorkspace(JSON.stringify(treeConfig), [
-  ...STD_FILES,
+  ...libraryFiles,
   ...tree.files,
   markerFile(),
   finishFile(['wall_lantern']),

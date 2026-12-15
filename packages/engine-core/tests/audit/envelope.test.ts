@@ -1,4 +1,4 @@
-// @exclusive-cpu
+import { evaluateStructure } from '../../src/compiler/structure/eval';
 import { cell, literal } from '../support/blocks';
 
 import { exportStructureNbt } from '../../src/export/minecraft/nbt';
@@ -191,11 +191,10 @@ const compileFootprint = (
     }
     ${afterFloor}
   }`;
-  return compileStructureUnits(
+  return evaluateStructure(
     testStructureCatalog,
     'rooms.ashfox',
     new Map([['rooms.ashfox', parseStructureSource(source, 'rooms.ashfox')]]),
-    {},
     rel,
   ).grid;
 };
