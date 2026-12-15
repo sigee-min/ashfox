@@ -21,7 +21,6 @@ const DEPENDENCIES = [
   ...GREENVALE_PROP_FILES,
   'structures/trees/scots_pine.ashfox',
   'structures/civil/bridge_arch.ashfox',
-  'structures/civil/bridge_timber.ashfox',
 ];
 
 const createInputs = (temp: string) => {

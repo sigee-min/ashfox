@@ -1,4 +1,5 @@
 import { testStructureCatalog } from '../support/look';
+import { testGrowth, testFixtures } from '../support/fixtures';
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 import type { WorldCompiledLane, WorldCompiledRoad } from '../../src/compiler/world/contract';
@@ -10,8 +11,8 @@ import {
 } from '../../src/compiler/world/footprint';
 import { WorldSpatialBins, type WorldXzBounds } from '../../src/compiler/world/spatialBins';
 import { makeCtx } from '../support/dressing';
-import { hangStreetLines } from '../../src/compiler/world/village/overhead';
-import { STANDARD_FIXTURES } from '../../src/compiler/world/village/propCatalog';
+import { hangStreetLines } from '../../src/compiler/world/dressing/overhead';
+
 import {
   streetObstacleShape,
   streetCrownBox,
@@ -99,6 +100,9 @@ const runTown = (side: number): readonly number[][] => {
     lanes,
     () => [],
     protectedBoxes,
+    [],
+    testFixtures,
+    testGrowth,
   );
   const accepted = entries.map(
     ({
@@ -177,6 +181,9 @@ const { clearance } = createDressingClearance(
   [],
   dressingRoads(roadEnv, [ferry, road]),
   [],
+  [],
+  testFixtures,
+  testGrowth,
 );
 const acrossBins = boxAt(0, 0);
 const crossings = clearance.routes(placementBounds(acrossBins));
@@ -204,7 +211,15 @@ const longRouteWork = (half: number, width = road.width): number => {
   const add = mock.method(WorldSpatialBins.prototype, 'add');
   try {
     const queryRoads = dressingRoads(roadEnv, [diagonal]);
-    const { clearance } = createDressingClearance(emptyVillage, [], queryRoads, []);
+    const { clearance } = createDressingClearance(
+      emptyVillage,
+      [],
+      queryRoads,
+      [],
+      [],
+      testFixtures,
+      testGrowth,
+    );
     assert.deepEqual(clearance.routes(placementBounds(boxAt(half - 5, half - 5))), []);
     for (const box of [boxAt(0, 0), boxAt(-half, half), boxAt(half - 1, -half + 4)]) {
       const candidates = clearance.routes(placementBounds(box));
@@ -255,6 +270,9 @@ const testSharedRoads = (): void => {
       [shopLane(lot(0, -4, 0))],
       dressingRoads(roadEnv, roads),
       [],
+      [],
+      testFixtures,
+      testGrowth,
     ).clearance;
     const originHits = origin.routes(placementBounds(boxAt(0, 0)));
     assert.deepEqual(
@@ -268,6 +286,9 @@ const testSharedRoads = (): void => {
       [],
       dressingRoads(roadEnv, roads),
       [],
+      [],
+      testFixtures,
+      testGrowth,
     ).clearance;
     const remoteBox = boxAt(804, 799);
     const remoteHits = remote.routes(placementBounds(remoteBox));
@@ -290,17 +311,34 @@ const testFixedTrees = () => {
   const anchors = Array.from({ length: 128 }, (_, i) => {
     const tree = streetObstacleShape(
       { asset: 'urban_street_tree', position: [i * 32 + 15.5, 0, -0.5] },
-      STANDARD_FIXTURES,
+      testFixtures,
+      testGrowth,
     );
     assert.ok(tree?.kind === 'crownPit');
     return tree;
   });
   const add = mock.method(WorldSpatialBins.prototype, 'add');
   try {
-    const first = createDressingClearance(emptyVillage, [], () => [], [], anchors).clearance;
+    const first = createDressingClearance(
+      emptyVillage,
+      [],
+      () => [],
+      [],
+      anchors,
+      testFixtures,
+      testGrowth,
+    ).clearance;
     const indexed = add.mock.callCount();
     assert.ok(indexed >= anchors.length);
-    const second = createDressingClearance(emptyVillage, [], () => [], [], anchors).clearance;
+    const second = createDressingClearance(
+      emptyVillage,
+      [],
+      () => [],
+      [],
+      anchors,
+      testFixtures,
+      testGrowth,
+    ).clearance;
     assert.equal(add.mock.callCount(), indexed);
     const fresh = createDressingClearance(
       emptyVillage,
@@ -308,6 +346,8 @@ const testFixedTrees = () => {
       () => [],
       [],
       anchors.slice(1),
+      testFixtures,
+      testGrowth,
     ).clearance;
     assert.equal(treeCrownBlocked(fresh, anchors[0]!.at, 'urban_street_tree', 0.1), false);
     for (const [index, c] of [first, second].entries()) {

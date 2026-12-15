@@ -168,9 +168,12 @@ const checkScatterAvoidance = (product: WorldProduct) => {
   let violations = 0;
   const bad = new Set<string>();
   const reasons = new Set<string>();
-  const policyFor = createScatterPolicies(product);
+  const policyFor = createScatterPolicies({
+    ...product,
+    treeSpecies: Object.keys(product.trees ?? {}),
+  });
   const policies = new Map(product.source.scatters.map((rule) => [rule.name, policyFor(rule)]));
-  const streetObstacles = createStreetTreeObstacleIndex(product.fixtures);
+  const streetObstacles = createStreetTreeObstacleIndex(product.fixtures, product.growth);
   const obstacles = product.scatters.map((inst) => scatterStreetObstacle(inst));
   for (let i = 0; i < obstacles.length; i += 1) {
     streetObstacles.add(obstacles[i]!, i);

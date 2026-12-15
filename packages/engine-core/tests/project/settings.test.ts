@@ -78,7 +78,7 @@ assert.equal(merged.audit.maxBlockColors, 10);
 assert.equal(merged.audit.maxTileNoiseRate, 0.35);
 assert.equal(merged.world.floraDensity, 1.5);
 assert.equal(merged.world.aoStrength, 0.4);
-assert.equal(merged.world.village.dressing, 'medium');
+assert.equal(merged.world.village.prop_density, 1);
 assert.equal(resolveSettingsValue(undefined, merged.blocks.normalStrength), 0.9);
 assert.equal(resolveSettingsValue(0, merged.blocks.normalStrength), 0);
 assert.equal(resolveSettingsValue(false, true), false);
@@ -290,17 +290,18 @@ assert.equal(resolveSettingsValue(undefined, merged.blocks.normalStrength), 0.9)
 // 8. SETTINGS_DESCRIPTORS registry & mergeSettingsOverrides generic nested merge.
 assert.ok(
   SETTINGS_DESCRIPTORS.some(
-    (d) => d.path === 'world.village.dressing' && d.envVar === 'ASHFOX_WORLD_VILLAGE_DRESSING',
+    (d) =>
+      d.path === 'world.village.prop_density' && d.envVar === 'ASHFOX_WORLD_VILLAGE_PROP_DENSITY',
   ),
 );
 const mergedOverrides = mergeSettingsOverrides(
-  { blocks: { tilePx: 32 }, world: { aoStrength: 0.3, village: { dressing: 'low' } } },
-  { world: { village: { dressing: 'high' } }, water: { clarity: 0.7 } },
+  { blocks: { tilePx: 32 }, world: { aoStrength: 0.3, village: { prop_density: 0 } } },
+  { world: { village: { prop_density: 2 } }, water: { clarity: 0.7 } },
 );
 assert.deepEqual(mergedOverrides, {
   blocks: { tilePx: 32 },
   water: { clarity: 0.7 },
-  world: { village: { dressing: 'high' }, aoStrength: 0.3 },
+  world: { village: { prop_density: 2 }, aoStrength: 0.3 },
 });
 
 console.log('settings tests ok');

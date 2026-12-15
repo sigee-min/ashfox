@@ -9,8 +9,8 @@ withIdentity((fixture) => {
   const configured = fixture(true, low);
   const reset = compare(configured, DEFAULT_ASHFOX_SETTINGS);
   const dispatch = resolveBuildOptions(configured, { settings: DEFAULT_ASHFOX_SETTINGS });
-  assert.equal(dispatch.settings?.world.village.dressing, reset.dressing);
-  assert.equal(reset.dressing, DEFAULT_ASHFOX_SETTINGS.world.village.dressing);
+  assert.equal(dispatch.settings?.world.village.prop_density, 1);
+  assert.equal(reset.dressing, 'medium');
   assert.notEqual(reset.buildKey, compare(configured).buildKey);
   const invalid = { world: { aoStrength: 2 } };
   assert.throws(() => resolveBuildOptions(snapshot, { settings: invalid }), {

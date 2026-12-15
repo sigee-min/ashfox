@@ -1,9 +1,10 @@
-import { modelFrame } from './modelFrame';
-import { worldPropAssetOfModel, type WorldPropAsset } from '../../project/world/propIds';
+import type { AssetProfile } from '../assets/contract';
+import { projectCardinalBasis } from '../../model/identity';
+import { fixtureVector, modelFrame } from './modelFrame';
 import { measureFixture } from './placementShape';
 import type { WorldSourceUnit } from '../../project/world/contract';
 import { failWorldImport } from '../../project/world/parseSpec';
-import { fixtureSpecOf, STANDARD_FIXTURES, type FixtureCatalog } from './village/propCatalog';
+import { fixtureSpecOf, type PropSpec, type FixtureCatalog } from './village/propCatalog';
 import type { WorldViewContext } from '../camera/views';
 import type { CompiledModel } from '../../model/compiled';
 import type { SpriteProduct } from '../sprite/contract';
@@ -39,6 +40,7 @@ export const serializeLayoutCatalogs = (inputs: WorldCompileInputs) => {
   return {
     structures: structures ?? {},
     catalogs: {
+      growth: inputs.ambient.growth,
       surfaces: inputs.surfaces,
       ...(structures ? { structures } : {}),
       ...(trees ? { trees } : {}),
@@ -48,15 +50,17 @@ export const serializeLayoutCatalogs = (inputs: WorldCompileInputs) => {
 };
 
 export interface WorldCompileInputs extends WorldViewContext {
+  readonly stampKits: import('./stampKits').StampKits;
   readonly structures: WorldStructureCatalog;
   /** Compiled tree-tagged species imports; world tree stamping places nothing else. */
   readonly trees?: WorldTreeCatalog;
   /** Compiled prop-tagged natural family imports (boulders, fallen logs, shrubs/hedges). */
   readonly naturalProps?: WorldNaturalCatalog;
   /** Pre-compiled directory `.ashfox` prop models available to the world without reparsing. */
+  readonly profiles?: ReadonlyMap<string, AssetProfile>;
   readonly models?: ReadonlyMap<string, CompiledModel>;
   /** Generated dressing requests geometry before trying its first placement. */
-  readonly implicitModels?: ReadonlyMap<WorldPropAsset, () => CompiledModel | undefined>;
+  readonly implicitModels?: ReadonlyMap<string, () => CompiledModel | undefined>;
   readonly floraSprites?: ReadonlyMap<FloraCellId, SpriteProduct>;
   readonly settings?: AshfoxSettingsOverride;
   /** Resolved `std/core/vfx/ambient` presets and attachment rules (`resolveWorldAmbient`). */
@@ -68,8 +72,7 @@ export interface WorldCompileInputs extends WorldViewContext {
   readonly ambience: ResolvedWorldAmbience;
 }
 
-const modelFixture = (asset: WorldPropAsset, model: CompiledModel): FixtureCatalog[string] => {
-  const spec = STANDARD_FIXTURES[asset];
+const modelFixture = (spec: PropSpec, model: CompiledModel): PropSpec => {
   const { geometry, bounds } = modelFrame(model, spec.mountHeightM?.[1]);
   if (!spec.hangs) return { ...spec, geometry };
   const {
@@ -85,11 +88,36 @@ const modelFixture = (asset: WorldPropAsset, model: CompiledModel): FixtureCatal
   };
 };
 
-const modelFixtures = (models?: ReadonlyMap<string, CompiledModel>) => {
-  const project = new Map<string, FixtureCatalog[string]>();
+const profileFixture = (profile: AssetProfile, model: CompiledModel): PropSpec => {
+  const { geometry, bounds, localOffsetY } = modelFrame(model);
+  const [w, d] = bounds.footprint;
+  const basis = projectCardinalBasis(model.forward);
+  const lights = profile.sockets
+    .filter((a) => a.schema === 'std.toggle_light' && a.props.default_on !== false)
+    .map(({ id, position, props }) => ({
+      id,
+      position: fixtureVector(
+        position.map((n) => n / model.textureDensity),
+        0,
+        basis,
+        localOffsetY,
+      ),
+      color: String(props.color),
+    }));
+  return {
+    kind: 'model',
+    geometry: { ...geometry, clearance: profile.clearance },
+    half: [w / 2, d / 2],
+    ...(profile.collision === 'solid' ? { solidM: bounds.height } : { underfoot: true }),
+    ...(lights.length ? { lights } : {}),
+  };
+};
+
+const modelFixtures = (fixtures: FixtureCatalog, models?: ReadonlyMap<string, CompiledModel>) => {
+  const project = new Map<string, PropSpec>();
   for (const [name, model] of models ?? []) {
-    const asset = worldPropAssetOfModel(name);
-    if (asset && !project.has(asset)) project.set(asset, modelFixture(asset, model));
+    const spec = fixtureSpecOf(fixtures, name);
+    if (spec) project.set(name, modelFixture(spec, model));
   }
   return project;
 };
@@ -97,13 +125,21 @@ const modelFixtures = (models?: ReadonlyMap<string, CompiledModel>) => {
 /** Imported prop structures use their local block envelope (one block per metre). */
 const worldFixtures = (
   source: WorldSourceUnit,
+  fixtures: FixtureCatalog,
   structures: WorldStructureCatalog,
   file: string,
   models?: ReadonlyMap<string, CompiledModel>,
+  profiles?: ReadonlyMap<string, AssetProfile>,
 ): FixtureCatalog => {
-  const project = modelFixtures(models);
+  const project = modelFixtures(fixtures, models);
   for (const { asset, span } of [...source.pois, ...source.scatters]) {
-    if (project.has(asset) || fixtureSpecOf(STANDARD_FIXTURES, asset)) continue;
+    if (project.has(asset) || fixtureSpecOf(fixtures, asset)) continue;
+    const profile = profiles?.get(asset);
+    if (profile) {
+      if (profile.mount !== 'ground') failWorldImport(file, span, 'ground-mounted model', asset);
+      project.set(asset, profileFixture(profile, models!.get(asset)!));
+      continue;
+    }
     const ref = structures.get(asset);
     if (!ref) continue;
     if (ref.building?.policy?.stamp !== 'prop')
@@ -116,29 +152,37 @@ const worldFixtures = (
       structure: { id: ref.id, heightM: h },
     });
   }
-  return project.size
-    ? { ...STANDARD_FIXTURES, ...Object.fromEntries(project) }
-    : STANDARD_FIXTURES;
+  return { ...fixtures, ...Object.fromEntries(project) };
 };
 
 // Placement can request any candidate, but the published catalog must be plain data
 // and must not retain the workspace or compile unused providers during serialization.
 export const placementFixtures = (
   source: WorldSourceUnit,
-  inputs: Pick<WorldCompileInputs, 'structures' | 'file' | 'models' | 'implicitModels'>,
+  inputs: Pick<
+    WorldCompileInputs,
+    'ambient' | 'structures' | 'file' | 'models' | 'implicitModels' | 'profiles'
+  >,
 ) => {
-  const base = worldFixtures(source, inputs.structures, inputs.file, inputs.models);
+  const base = worldFixtures(
+    source,
+    inputs.ambient.fixtures,
+    inputs.structures,
+    inputs.file,
+    inputs.models,
+    inputs.profiles,
+  );
   if (!inputs.implicitModels?.size) return { fixtures: base, resolved: base };
   const fixtures = { ...base };
   const resolved = { ...base };
   for (const [asset, load] of inputs.implicitModels) {
-    let spec: FixtureCatalog[string] | undefined;
+    let spec: PropSpec | undefined;
     Object.defineProperty(fixtures, asset, {
       enumerable: true,
       get() {
         if (spec) return spec;
         const model = load();
-        spec = model ? modelFixture(asset, model) : base[asset];
+        spec = model ? modelFixture(base[asset]!, model) : base[asset]!;
         resolved[asset] = spec;
         return spec;
       },

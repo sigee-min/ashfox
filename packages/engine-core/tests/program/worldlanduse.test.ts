@@ -399,7 +399,7 @@ for (const n of [32, 64]) {
     yards[n]!.lot,
     villageYards({ ...plan, parcels: [], entries: [entries[n]!] })[0]!.lot,
   );
-  planVillageTrees(plan, 'rural', 97, ['orchard_tree'], yards);
+  planVillageTrees(plan, ctx.env, 97, ['orchard_tree'], yards);
   assert.equal(keys, n, 'one parcel key read per lot including during tree planning');
 }
 
@@ -420,7 +420,7 @@ for (const facing of [0, 90, 180, 270] as const) {
     }
   }
   const seeded = () =>
-    planVillageTrees(plan, 'rural', 79)
+    planVillageTrees(plan, ctx.env, 79)
       .filter((site) => site.space === 'yard')
       .map((site) => [site.asset, [...site.spots]] as const);
   const result = seeded();
@@ -440,7 +440,7 @@ const remotePlan = {
   parcels: [remoteLot],
 };
 assert.ok(
-  !planVillageTrees(remotePlan, 'rural', 79, []).some((site) => site.space === 'yard'),
+  !planVillageTrees(remotePlan, ctx.env, 79, []).some((site) => site.space === 'yard'),
   'empty rings do not request imports',
 );
 
@@ -463,7 +463,7 @@ const firstAttemptReads = (width: number) => {
     parcels: [parcel('wide', width)],
   };
   const yards = villageYards(plan);
-  const yardSites = planVillageTrees(plan, 'rural', 97, [], yards).filter(
+  const yardSites = planVillageTrees(plan, ctx.env, 97, [], yards).filter(
     (site) => site.space === 'yard',
   );
 

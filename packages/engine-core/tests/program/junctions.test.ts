@@ -1,3 +1,4 @@
+import { testGrowth, testFixtures, testKits } from '../support/fixtures';
 type RoadRouteOptions = Parameters<
   ReturnType<typeof import('../../src/compiler/world/astar').createRoadRouter>
 >[0];
@@ -18,7 +19,7 @@ import {
   type Xz,
 } from '../../src/compiler/world/village/contract';
 import { urbanJunctions, JUNCTION_PAD } from '../../src/compiler/world/village/junctions';
-import { dressModernUrban } from '../../src/compiler/world/village/modernDress';
+import { dressModernUrban } from '../../src/compiler/world/dressing/modernDress';
 import { keepRoadway, stampModernUrbanRoadMarkings } from '../../src/compiler/world/village/paving';
 import { URBAN_ROAD_SURFACE_CODES as codes } from '../../src/compiler/world/village/regime';
 import { addBranchLanes, type StreetPlanCtx } from '../../src/compiler/world/village/streetPlans';
@@ -27,7 +28,7 @@ import { makeEnv, makeFixtureVillage } from '../support/worldpaving';
 
 const base = makeFixtureVillage('modern_urban', 0, 0).village;
 for (const limit of [1, 2]) {
-  const env = makeEnv(257, 128);
+  const env = { ...makeEnv(257, 128), growth: testGrowth, kits: testKits };
   const ctx: StreetPlanCtx = {
     env,
     center: [0, 0],
@@ -77,7 +78,15 @@ for (const limit of [1, 2]) {
     );
   }
   env.roadMask.fill(0);
-  const clearance = createDressingClearance(village, [], dressingRoads(env, []), []);
+  const clearance = createDressingClearance(
+    village,
+    [],
+    dressingRoads(env, []),
+    [],
+    [],
+    testFixtures,
+    testGrowth,
+  );
   dressModernUrban(
     {
       village,
@@ -89,7 +98,12 @@ for (const limit of [1, 2]) {
       resolver: new PlacementResolver(env),
       masks: [],
       tally: new Map(),
-      trees: { available: ['urban_street_tree'], shrubs: false, file: 'junction.ashfox' },
+      trees: {
+        growth: testGrowth,
+        available: ['urban_street_tree'],
+        shrubs: false,
+        file: 'junction.ashfox',
+      },
     },
     [],
   );

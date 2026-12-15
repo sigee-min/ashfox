@@ -1,3 +1,7 @@
+import { fixturePath, fixtureSource } from '../support/fixtures';
+import { growthSchemas } from '../../src/project/world/growthSchema';
+import { dressingSchemas } from '../../src/project/world/dressingSchema';
+import { fixtureSchemas } from '../../src/project/world/fixtureSchema';
 import { ambienceSpec, INDEX_SOURCE, INDEX_PATH } from '../support/defaults';
 import assert from 'node:assert/strict';
 import { describeLanguage, virtualLibraryLogicalPath } from '../../src';
@@ -53,7 +57,10 @@ for (const { id, example, fields, kinds } of language.declarations) {
       'water_preset',
       'camera_preset',
       'vfx_palette',
-    ].includes(id)
+    ].includes(id) ||
+    Object.hasOwn(fixtureSchemas, id) ||
+    Object.hasOwn(growthSchemas, id) ||
+    Object.hasOwn(dressingSchemas, id)
   ) {
     assert.ok(parseAshfoxProgram(example.replace(/\w+ = /, 'unexpected = ')).diagnostics.length);
     continue;
@@ -90,9 +97,11 @@ for (const { id, example, fields, kinds } of language.declarations) {
   // Compile with the rest of the ambient module's mandatory exports.
   const compile = (source: string) =>
     resolveWorldAmbience('test', (lookup) =>
-      lookup === INDEX_PATH
-        ? INDEX_SOURCE
-        : source.replace('export design', body + 'export design'),
+      lookup === fixturePath
+        ? fixtureSource
+        : lookup === INDEX_PATH
+          ? INDEX_SOURCE
+          : source.replace('export design', body + 'export design'),
     );
   assert.ok(compile(example).ambience);
   if (id === 'block') {

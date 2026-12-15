@@ -1,18 +1,19 @@
+import { testFixtures, testFixture } from './fixtures';
 import assert from 'node:assert/strict';
 
 import type { WorldProduct } from '../../src/compiler/world';
 import { findBridgeDeckAt } from '../../src/compiler/world/bridgeDeck';
 import { isPointInPlacement } from '../../src/compiler/world/footprint';
 import type { WorldLifeLoop, WorldLifeState } from '../../src/compiler/world/village/lifeTypes';
-import { isWorldPropAsset, propSpecOf } from '../../src/compiler/world/village/propCatalog';
+
 import { MAX_STEP_M, solidSurface } from './ground';
 
 /** Furniture with some height to it; people step through open gates and crops, and over kerbs. */
 const obstaclesOf = (s: WorldProduct['settlements'][number]) => [
   ...s.placements,
   ...(s.village?.props ?? []).flatMap((p) => {
-    if (!isWorldPropAsset(p.asset) || p.kind === 'gate' || p.kind === 'crop') return [];
-    const { half, hangs, underfoot } = propSpecOf(p.asset);
+    if (!Object.hasOwn(testFixtures, p.asset) || p.kind === 'gate' || p.kind === 'crop') return [];
+    const { half, hangs, underfoot } = testFixture(p.asset);
     return hangs || underfoot ? [] : [{ ...p, footprint: [half[0] * 2, half[1] * 2] as const }];
   }),
 ];

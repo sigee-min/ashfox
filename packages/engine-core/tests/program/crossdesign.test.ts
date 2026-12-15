@@ -1,3 +1,4 @@
+import { fixturePath, fixtureSource } from '../support/fixtures';
 import { checkAliasSuggestions } from '../support/aliases';
 import { ambienceSpec, INDEX_SOURCE, INDEX_PATH } from '../support/defaults';
 import { decodeUnitNumber } from '../../src/project/program/syntax/blockLowering';
@@ -242,7 +243,7 @@ if (!badSoundUnevalRes.ok) {
 // Schema-bound designs share both parser entry points.
 const source = loadStdLibsCached().get(ambienceSpec)!;
 const readPreset = (source: string) => (lookup: string) =>
-  lookup === INDEX_PATH ? INDEX_SOURCE : source;
+  lookup === fixturePath ? fixtureSource : lookup === INDEX_PATH ? INDEX_SOURCE : source;
 const { ambience } = resolveWorldAmbience('test', readPreset(source));
 assert.deepEqual(
   ambience.layout.buildings.filter((r) => r.exclusive).flatMap((r) => r.query.any),

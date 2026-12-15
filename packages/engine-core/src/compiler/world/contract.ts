@@ -272,8 +272,9 @@ export interface WorldVillageProp {
   readonly emitsLight?: boolean;
 }
 
+export const fieldMask = 'farm';
 export interface WorldVillageExclusionMask {
-  readonly kind: 'parcel' | 'plaza' | 'lane' | 'garden' | 'wall' | 'farm';
+  readonly kind: 'parcel' | 'plaza' | 'lane' | 'garden' | 'wall' | typeof fieldMask;
   readonly center: readonly [number, number];
   readonly halfSize: readonly [number, number];
   readonly rotationDeg: number;
@@ -368,11 +369,13 @@ interface WorldCompiledVillage {
   readonly placementReport?: WorldVillagePlacementReport;
 }
 
-export interface WorldCompiledSettlement {
+export interface SettlementSite {
   readonly name: string;
   readonly at: readonly [number, number];
   readonly radius: number;
   readonly safeZone: number;
+}
+export interface WorldCompiledSettlement extends SettlementSite {
   readonly padElevation: number;
   readonly regime?: CivilRegime;
   readonly gates?: readonly WorldGatePortal[];
@@ -401,6 +404,8 @@ export interface WorldScatterInstance {
 }
 
 export interface WorldProduct extends WorldFloraProduct {
+  readonly growth: import('./growth').Growth;
+  readonly stampKits: import('./stampKits').StampKits;
   readonly fixtures: FixtureCatalog;
   readonly kind: 'world';
   readonly id: string;

@@ -244,7 +244,8 @@ class SettlementWalk implements VillageWalk {
     }
     const climb = Math.abs(this.levels[to]! - this.levels[from]!);
     if (climb > MAX_STEP_M || this.isFenced(x, z, dx, dz)) return Infinity;
-    return Math.hypot(dx, dz) * (this.cost[to]! + this.cost[from]!) * 0.5 + climb * CLIMB_COST;
+    const length = dx && dz ? Math.SQRT2 : 1;
+    return length * (this.cost[to]! + this.cost[from]!) * 0.5 + climb * CLIMB_COST;
   }
 
   /** A diagonal step brushes both cells beside it, so they must be open and level with it. */
@@ -308,8 +309,10 @@ class SettlementWalk implements VillageWalk {
     const { dist, next, heap } = this;
     for (const [dx, dz] of NEIGHBOURS) {
       const to = cell + dz * this.e.w + dx;
+      // A step costs at least one metre, even on a flat paved lane.
+      if (dist[to]! <= dist[cell]! + 1 || (within && !within.has(to))) continue;
       const total = dist[cell]! + this.stepCost(cell, dx, dz);
-      if (!(total < dist[to]!) || (within && !within.has(to))) continue;
+      if (!(total < dist[to]!)) continue;
       if (dist[to] === Infinity) this.visited.push(to);
       dist[to] = total;
       next[to] = cell;

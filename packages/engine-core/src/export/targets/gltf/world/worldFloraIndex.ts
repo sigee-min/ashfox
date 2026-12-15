@@ -1,3 +1,4 @@
+import { fieldMask } from '../../../../compiler/world/contract';
 import type { WorldCaveOpening, WorldProduct } from '../../../../compiler/world/contract';
 import { placementLocalOffset } from '../../../../compiler/world/footprint';
 import { WorldSpatialBins, type WorldXzBounds } from '../../../../compiler/world/spatialBins';
@@ -62,7 +63,7 @@ const addSettlementExclusions = (
   }
   for (const m of s.village?.exclusionMasks ?? []) {
     // Streets and the square are already kept clear cell by cell, by land use and road mask.
-    if (m.kind === 'wall' || m.kind === 'farm') {
+    if (m.kind === 'wall' || m.kind === fieldMask) {
       add(m.center[0], m.center[1], m.halfSize[0] + 0.5, m.halfSize[1] + 0.5, m.rotationDeg);
     }
   }

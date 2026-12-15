@@ -1,8 +1,10 @@
+import { groundCoverForm } from '../../../../../../library/sdk/language/world';
 import { linearFactor, type LinearRgb } from '../../../../textures/colorSpace';
 import { createVertexColorWriter, type LinearVertexColors } from '../../../../textures/vertexColor';
 import { worldBlockHash } from '../../../../compiler/world/worldBlockHash';
-import { pickSpecies, type BiomeFloraProfile, type FloraSpecies } from './worldFloraData';
-import type { FloraCellId } from '../../../../project/directory/worldFlora';
+import { pickSpecies } from './worldFloraData';
+import type { BiomeFloraProfile, FloraSpecies } from '../../../../compiler/world/flora/contract';
+
 import { floraCellUvRect } from './worldFloraTex';
 
 export interface FloraMeshBuffer {
@@ -50,7 +52,7 @@ const CROSS_ANGLES: readonly number[] = [Math.PI * 0.25, Math.PI * 0.75];
 const WHITE_LIN = linearFactor(1, 1, 1);
 
 interface CrossLayerArgs {
-  readonly cell: FloraCellId;
+  readonly cell: number;
   readonly cx: number;
   readonly cy: number;
   readonly cz: number;
@@ -69,7 +71,7 @@ const resolvePlantColors = (
   terrainLin: LinearRgb,
   tone: number,
 ): readonly [LinearRgb, LinearRgb] => {
-  if (spec.tintByGround) {
+  if (spec.tint) {
     return [
       linearFactor(
         terrainLin[0] * ROOT_GROUND_AO,
@@ -137,8 +139,8 @@ const pushFlowerbedQuad = (
   tipColor: LinearRgb,
 ): void => {
   const [u0, v0, u1, v1] = floraCellUvRect(spec.cell);
-  const hs = FLOWERBED_HALF_SPAN * p.stepM;
-  const color = spec.tintByGround
+  const hs = spec.width ? spec.width / 2 : FLOWERBED_HALF_SPAN * p.stepM;
+  const color = spec.tint
     ? linearFactor(
         Math.min(1, p.terrainLin[0] * 1.06 * tone),
         Math.min(1, p.terrainLin[1] * 1.06 * tone),
@@ -196,24 +198,28 @@ const emitCrossPlant = (
   const ox = (((th & 0xff) / 255) * 2 - 1) * jitter;
   const oz = ((((th >>> 8) & 0xff) / 255) * 2 - 1) * jitter;
   const [cx, cy, cz] = [p.wx + ox, p.h, p.wz + oz];
-  const width = CROSS_WIDTH_RATIO * p.stepM;
+  const height = spec.height
+    ? spec.height[0] + ((spec.height[1] - spec.height[0]) * (th & 65535)) / 65535
+    : p.stepM;
+  const sway = (spec.wind ?? 1) > 0;
+  const width = spec.width ?? CROSS_WIDTH_RATIO * p.stepM;
   const rawPhase = cx * 0.11 + cz * 0.08 + (((th >>> 12) & 0xff) / 255) * 0.18;
   const phase01 = 0.001 + 0.998 * (rawPhase - Math.floor(rawPhase));
-  const shared = { cx, cz, width, height: p.stepM, sway: spec.sway, rootColor, tipColor };
-  if (spec.form === 'double' && spec.upperCell) {
-    const packedUv1X = packFloraUv1X(2 * p.stepM, phase01, spec.sway);
+  const shared = { cx, cz, width, height, sway, rootColor, tipColor };
+  if (spec.upperCell !== undefined) {
+    const packedUv1X = packFloraUv1X(2 * height, phase01, sway);
     pushCrossPair(dst, { ...shared, cell: spec.cell, cy, tBot: 0, tTop: 0.5, packedUv1X });
     pushCrossPair(dst, {
       ...shared,
       cell: spec.upperCell,
-      cy: cy + p.stepM,
+      cy: cy + height,
       tBot: 0.5,
       tTop: 1,
       packedUv1X,
     });
     return;
   }
-  const packedUv1X = packFloraUv1X(p.stepM, phase01, spec.sway);
+  const packedUv1X = packFloraUv1X(height, phase01, sway);
   pushCrossPair(dst, { ...shared, cell: spec.cell, cy, tBot: 0, tTop: 1, packedUv1X });
 };
 
@@ -226,7 +232,7 @@ export const emitFloraPlant = (dst: FloraEmitTarget, p: CellPlantParams): void =
   const spec = pickSpecies(p.profile.species, ((th >>> 16) & 0xff) / 255);
   const tone = 0.95 + (((th >>> 20) & 0xf) / 15) * 0.1;
   const [rootColor, tipColor] = resolvePlantColors(spec, p.terrainLin, tone);
-  if (spec.form === 'flowerbed') {
+  if (spec.form === groundCoverForm) {
     pushFlowerbedQuad(dst, spec, p, (th >>> 28) & 3, tone, tipColor);
     return;
   }

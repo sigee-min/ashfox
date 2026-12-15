@@ -1,25 +1,20 @@
-import { testStructureCatalog } from './look';
+import { speciesIds, familyIds } from './fixtures';
+import { testStructureCatalog, testStampKits } from './look';
 import { treeSource, naturalSource, kitSource } from './stamps';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import type { WorldTreeCatalog } from '../../src/compiler/world';
 import type { WorldStructureCatalog } from '../../src/compiler/world/contract';
-import {
-  NATURAL_PROP_FAMILIES,
-  type WorldNaturalCatalog,
-} from '../../src/compiler/world/naturalCatalog';
-import { TREE_SPECIES_IDS, type TreeSpeciesId } from '../../src/compiler/world/treeCatalog';
+import { type WorldNaturalCatalog } from '../../src/compiler/world/naturalCatalog';
+import { type TreeSpeciesId } from '../../src/compiler/world/treeCatalog';
 import { parseWorldSource } from '../../src/project/world';
-import { WORLD_BRIDGE_STYLES, bridgeKitAlias } from '../../src/project/world/contract';
-import { WORLD_FORT_KITS } from '../../src/project/world/contract';
+import { stampAliases } from '../../src/compiler/world/stampKits';
 import { loadStdLibsCached } from './stdlibs';
 
 let cached: TestStampCatalog | undefined;
 
 /** The catalog species village dressing plants (yards, orchards, the green, boulevards). */
 export const VILLAGE_TREE_SPECIES: readonly TreeSpeciesId[] = [
-  'english_oak',
   'blossom_maple',
-  'silver_birch',
   'orchard_tree',
   'urban_street_tree',
 ];
@@ -74,13 +69,10 @@ export const loadTestStampCatalog = (): TestStampCatalog => {
   const files = new Map<string, string>();
   for (const [spec, source] of loadStdLibsCached()) files.set(`library/${spec}.ashfox`, source);
   const imports = [
-    ...TREE_SPECIES_IDS.map((id) => stampImport(files, 'trees', id, treeSource(id))),
-    ...NATURAL_PROP_FAMILIES.map((id) => stampImport(files, 'nature', id, naturalSource(id))),
-    ...Object.values(WORLD_FORT_KITS).map((alias) =>
+    ...speciesIds.map((id) => stampImport(files, 'trees', id, treeSource(id))),
+    ...familyIds.map((id) => stampImport(files, 'nature', id, naturalSource(id))),
+    ...[...stampAliases(testStampKits)].map((alias) =>
       stampImport(files, 'civil', alias, kitSource(alias)),
-    ),
-    ...WORLD_BRIDGE_STYLES.map((style) =>
-      stampImport(files, 'civil', bridgeKitAlias(style), kitSource(bridgeKitAlias(style))),
     ),
   ];
   const entry = 'assets/worlds/stamp_catalog.ashfox';

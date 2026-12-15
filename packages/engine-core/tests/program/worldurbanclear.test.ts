@@ -1,3 +1,4 @@
+import { testFixture } from '../support/fixtures';
 import { testStructureCatalog } from '../support/look';
 import { testTable } from '../support/atlas';
 import { compileStructureUnits, parseStructureSource } from '../../src';
@@ -8,17 +9,14 @@ import {
   gridCellIndex,
   type PlannedPlacementEntry,
 } from '../../src/compiler/world/village/contract';
-import { dressModernUrban } from '../../src/compiler/world/village/modernDress';
-import { mountUtilityWireSpan } from '../../src/compiler/world/village/overhead';
-import { propSpecOf } from '../../src/compiler/world/village/propCatalog';
+import { dressModernUrban } from '../../src/compiler/world/dressing/modernDress';
+import { mountUtilityWireSpan } from '../../src/compiler/world/dressing/overhead';
+
 import { placeProp, tryMountProp } from '../../src/compiler/world/village/propSite';
 import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/village/regime';
 import type { GltfMesh, GltfNode } from '../../src/export/targets/gltf/contract';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
-import {
-  collectStandingProps,
-  isInstancedWorldProp,
-} from '../../src/export/targets/gltf/world/worldScatterBatch';
+import { collectStandingProps } from '../../src/export/targets/gltf/world/worldScatterBatch';
 import { resolvePropBundle } from '../../src/export/targets/gltf/world/propBundle';
 import { appendCoalescedChunkScatter } from '../../src/export/targets/gltf/world/worldScatterMerge';
 import { testPropModels } from '../support/propbundle';
@@ -279,7 +277,7 @@ const run = (): void => {
     assert.ok(poles.length >= 3, `expected >= 3 poles along alley, got ${poles.length}`);
     assert.equal(wires.length, poles.length - 1, 'exactly N-1 wire spans for N accepted poles');
 
-    const baseHalf = propSpecOf('utility_wire').half[0];
+    const baseHalf = testFixture('utility_wire').half[0];
     let hasSkippedSpan = false;
     let hasSideSwitchSpan = false;
     for (let i = 0; i < wires.length; i += 1) {
@@ -384,7 +382,7 @@ const run = (): void => {
     const meshes: GltfMesh[] = [];
     const nodes: GltfNode[] = [{ name: 't0' }, { name: 't1' }, { name: 't2' }];
     const res = appendCoalescedChunkScatter(
-      placedWires.filter(isInstancedWorldProp),
+      placedWires.map((p) => ({ ...p, mountTop: testFixture(p.asset).mountHeightM?.[1] })),
       'sloped_chunk',
       writer,
       meshes,

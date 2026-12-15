@@ -339,6 +339,18 @@ const declarationReads = (count: number) => {
       numbers.map((i) => '@team/lib/m' + i),
     ),
   );
+  // A paint may be supplied by a variant of a separately declared model.
+  const fixture = (paint: string) =>
+    inspectNativeSource(
+      `ashfox 1
+module vehicles {
+  export design Vehicle : world_fixture {
+    asset = parked_sedan; paints = [${paint}]; role = parked_vehicle; half = (0.88, 1.85);
+  }
+}`,
+      paths[0]!,
+    );
+  meta.set(paths[0]!, fixture('parked_sedan_blue'));
   let selections = 0;
   meta.set('prop.ashfox', {
     ...source('model'),
@@ -364,6 +376,12 @@ const declarationReads = (count: number) => {
   assert.equal(selections, 1, 'select eligible props once across all worlds');
   const changed = new Map(meta).set('prop.ashfox', source('model'));
   assert.deepEqual(collectEntryClosure(worlds[0]!, packages, changed), {
+    ok: true,
+    kind: 'world',
+    paths: [worlds[0]],
+  });
+  const repainted = new Map(meta).set(paths[0]!, fixture('other_paint'));
+  assert.deepEqual(collectEntryClosure(worlds[0]!, packages, repainted), {
     ok: true,
     kind: 'world',
     paths: [worlds[0]],

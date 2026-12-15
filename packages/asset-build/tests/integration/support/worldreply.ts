@@ -12,8 +12,9 @@ import {
   type WorkerTaskInput,
 } from './workerreply';
 
-const WORLD_SOURCE = `ashfox 1
+const worldSource = (declarations: string) => `ashfox 1
 world reply_world {
+  ${declarations}
   terrain { size = 128u; chunk_size = 64u; streaming = true; seed = 9; }
   region core { landform = island; at = (0, 0); radius = 56; elevation = 64; climate = temperate; }
   cave grotto { entrance = (12, 8, 12); path = [(24, 8, 20)]; radius = 3; profile = karst_cavern; }
@@ -59,9 +60,12 @@ export const assertWorldAtlasReplies = async (
   }
 };
 
-export const worldReplyTask = (additionalFiles?: readonly DirectoryFile[]): WorldTask => ({
+export const worldReplyTask = (
+  additionalFiles?: readonly DirectoryFile[],
+  declarations = '',
+): WorldTask => ({
   kind: 'build-world',
-  ...fixture('reply_world', 'reply_world.ashfox', WORLD_SOURCE, additionalFiles),
+  ...fixture('reply_world', 'reply_world.ashfox', worldSource(declarations), additionalFiles),
   targets: [target, secondTarget],
   chunkWorkers: 1,
 });

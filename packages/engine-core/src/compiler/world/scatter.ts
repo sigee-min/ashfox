@@ -1,4 +1,5 @@
-import { STANDARD_FIXTURES, type FixtureCatalog } from './village/propCatalog';
+import { sampleLanePoints } from './village/modernLane';
+import { type FixtureCatalog } from './village/propCatalog';
 import { createMulberry32 } from '../../math/rng';
 import type { WorldScatterSpec, WorldSourceUnit } from '../../project/world/contract';
 import { climateAt } from './biome';
@@ -41,6 +42,7 @@ const resolvePlacedAsset = (
   if (!ctx.palette) return ctx.rule.asset;
   const u = hash2d(Math.floor(sx), Math.floor(sz), ctx.source.terrain.seed + ctx.rule.seedOffset);
   return pickTreePaletteSpecies(
+    ctx.growth,
     biome,
     ctx.palette,
     u,
@@ -82,6 +84,7 @@ const hasTooCloseNeighbor = (
 
 interface ScatterCtx extends ScatterEnvironment {
   readonly resolver: PlacementResolver;
+
   readonly fixtures: FixtureCatalog;
   readonly rule: WorldScatterSpec;
   readonly policy: ScatterPolicy;
@@ -235,6 +238,29 @@ const tryPlaceCandidate = (
   return inst;
 };
 
+const scatterRoad = (
+  ctx: ScatterCtx,
+  place: (x: number, z: number) => WorldScatterInstance | null,
+) => {
+  const results: WorldScatterInstance[] = [];
+  const radius =
+    Math.hypot(...(ctx.fixtures[ctx.rule.asset]?.half ?? [0, 0])) * ctx.policy.maxScale;
+  const bound = ctx.source.terrain.size / 2 - radius;
+  let budget = 8000;
+  for (const road of ctx.roads.filter((r) => r.kind === 'road')) {
+    const offset = road.width / 2 + 2 + radius;
+    for (const { at, dir } of sampleLanePoints(road, ctx.rule.minSpacing)) {
+      if (!budget--) return results;
+      const x = at[0] - dir[1] * offset;
+      const z = at[1] + dir[0] * offset;
+      if (Math.max(Math.abs(x), Math.abs(z)) > bound) continue;
+      const inst = place(x, z);
+      if (inst) results.push(inst);
+    }
+  }
+  return results;
+};
+
 const scatterSingleRule = (ctx: ScatterCtx): WorldScatterInstance[] => {
   if (ctx.rule.density <= 0) return [];
   const { size, seed } = ctx.source.terrain;
@@ -246,6 +272,10 @@ const scatterSingleRule = (ctx: ScatterCtx): WorldScatterInstance[] => {
   const buckets = new Map<string, number[]>();
   const placed: [number, number][] = [];
   const results: WorldScatterInstance[] = [];
+  if (ctx.rule.along)
+    return scatterRoad(ctx, (x, z) =>
+      tryPlaceCandidate(ctx, x, z, buckets, placed, cell, rng, undefined, false),
+    );
   const targetCount = Math.max(1, Math.round((size * size * ctx.rule.density) / 140));
   const maxAttempts = Math.min(8000, Math.max(12, targetCount * 24));
   for (let attempt = 0; attempt < maxAttempts && results.length < targetCount; attempt += 1) {
@@ -293,12 +323,15 @@ export const generateWorldScatter = (
   landUse: WorldLandUseMask,
   caves: readonly WorldCompiledCave[],
   cavePortalMask: Uint8Array,
-  treeSpecies: readonly TreeSpeciesId[] = [],
-  pois: readonly Pick<WorldCompiledPoi, 'asset' | 'position' | 'facingDeg' | 'scale'>[] = [],
-  fixtures: FixtureCatalog = STANDARD_FIXTURES,
+  treeSpecies: readonly TreeSpeciesId[],
+  growth: import('./growth').Growth,
+  pois: readonly Pick<WorldCompiledPoi, 'asset' | 'position' | 'facingDeg' | 'scale'>[],
+  fixtures: FixtureCatalog,
   shared?: PlacementResolver,
 ): readonly WorldScatterInstance[] => {
   const env: ScatterEnvironment = {
+    treeSpecies,
+    growth,
     settlements,
     roads,
     landUse,
@@ -320,7 +353,7 @@ export const generateWorldScatter = (
   };
   const resolver = shared ?? new PlacementResolver(env.heightfield);
   const policyFor = createScatterPolicies(env);
-  const streetObstacles = createStreetTreeObstacleIndex(fixtures);
+  const streetObstacles = createStreetTreeObstacleIndex(fixtures, growth);
   return source.scatters.flatMap((rule) =>
     scatterSingleRule({
       ...env,
@@ -329,7 +362,7 @@ export const generateWorldScatter = (
       rule,
       policy: policyFor(rule),
       retries: { remaining: 8000 },
-      ...(classifyTreeAsset(rule.asset).kind === 'palette' ? { palette: treeSpecies } : {}),
+      ...(classifyTreeAsset(growth, rule.asset).kind === 'palette' ? { palette: treeSpecies } : {}),
       streetObstacles,
       source,
       biomes,

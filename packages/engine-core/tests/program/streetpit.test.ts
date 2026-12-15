@@ -1,3 +1,4 @@
+import { testGrowth } from '../support/fixtures';
 import assert from 'node:assert/strict';
 import type { WorldCompiledRoad } from '../../src/compiler/world/contract';
 import type { PlacementBox } from '../../src/compiler/world/footprint';
@@ -56,7 +57,7 @@ const checkSurface = (name: string, surface: number, mask: number, roadway: bool
   const centre = gridCellIndex(terrain, ...at);
   // This cell lies inside the pit on the far side of the chunk boundary at x = 0.
   const adjacent = gridCellIndex(terrain, 0, at[1]);
-  const site = { roads: [], settlements: [], terrain };
+  const site = { growth: testGrowth, fixtures: {}, roads: [], settlements: [], terrain };
   const violation = roadway ? 'urban roadway' : null;
   terrain.roadSurface[adjacent] = surface;
   terrain.roadMask[adjacent] = mask;
@@ -113,7 +114,7 @@ assert.deepEqual(cellIndices({ ...touching, position: [-4.5, 0, -4.5] }), [0]);
 assert.deepEqual(cellIndices({ ...touching, position: [-7, 0, 0] }), []);
 
 const terrain = makeTerrain(12, 2);
-const site = { roads: [], settlements: [], terrain };
+const site = { growth: testGrowth, fixtures: {}, roads: [], settlements: [], terrain };
 const at = [-2.95, -2.9] as const;
 assert.equal(streetTreeSiteViolation(at, site), null);
 
@@ -142,7 +143,20 @@ const roadAt = (x: number): WorldCompiledRoad => ({
   ],
 });
 assert.equal(
-  streetTreeSiteViolation([0.5, 0.5], { roads: [roadAt(3.59)], settlements: [] }),
+  streetTreeSiteViolation([0.5, 0.5], {
+    growth: testGrowth,
+    fixtures: {},
+    roads: [roadAt(3.59)],
+    settlements: [],
+  }),
   'road carriageway',
 );
-assert.equal(streetTreeSiteViolation([0.5, 0.5], { roads: [roadAt(3.61)], settlements: [] }), null);
+assert.equal(
+  streetTreeSiteViolation([0.5, 0.5], {
+    growth: testGrowth,
+    fixtures: {},
+    roads: [roadAt(3.61)],
+    settlements: [],
+  }),
+  null,
+);

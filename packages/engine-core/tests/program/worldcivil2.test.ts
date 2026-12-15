@@ -1,9 +1,10 @@
+import { testFixtures, testFixture } from '../support/fixtures';
 import { assertBridgeAlignmentAndClearance } from '../support/bridgeclearance';
 import assert from 'node:assert/strict';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { buildChunkBoxColliders } from '../../src/export/targets/gltf/world/worldColliders';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
-import { isWorldPropAsset, propSpecOf } from '../../src/compiler/world/village/propCatalog';
+
 import { VILLAGE_TREE_IMPORTS } from '../support/world';
 import { compileAndAudit } from '../support/worldcivil';
 
@@ -37,7 +38,7 @@ const testModernUrban = (): void => {
   for (const prop of v.props) {
     const modern =
       /^(fountain|tree)$/.test(prop.kind) ||
-      (isWorldPropAsset(prop.asset) && propSpecOf(prop.asset).modernUrban === true);
+      (Object.hasOwn(testFixtures, prop.asset) && testFixture(prop.asset).modern === true);
     assert.ok(modern, `unexpected medieval prop: ${prop.asset}`);
   }
   const viaduct = prod.bridges.find((b) => b.name === 'metro_viaduct')!;

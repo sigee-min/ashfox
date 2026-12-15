@@ -67,6 +67,7 @@ export const SETTLEMENT_TIER_PROFILES: Readonly<
   },
 };
 
+export const FIELD_DISTRICT = 'outskirts_farmland';
 export const DISTRICT_PARCEL_KIND: Readonly<Record<WorldDistrictRole, WorldParcelKind>> = {
   citadel_acropolis: 'citadel_lot',
   civic_plaza: 'civic_lot',
@@ -74,7 +75,7 @@ export const DISTRICT_PARCEL_KIND: Readonly<Record<WorldDistrictRole, WorldParce
   artisan_residential: 'urban_row',
   shoreline: 'harbor_lot',
   rural_homestead: 'rural_homestead',
-  outskirts_farmland: 'farmland_plot',
+  [FIELD_DISTRICT]: 'farmland_plot',
 };
 
 export const inferSettlementTier = (

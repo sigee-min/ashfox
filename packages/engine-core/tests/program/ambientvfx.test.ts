@@ -1,3 +1,4 @@
+import { dressingSource } from '../support/fixtures';
 import {
   cameraSpec,
   lookSpec,
@@ -18,7 +19,6 @@ import { compileBiomesAndSplatmap } from '../../src/compiler/world/biome';
 import { compileLivingWorldState } from '../../src/compiler/world/worldState';
 import { WORLD_CLIMATES } from '../../src/project/world/contract';
 import { testWorldAmbience, testWorldAmbient } from '../support/look';
-
 import { pickWorldAmbientPresets } from '../../src/compiler/world/village/ambient';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
 import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
@@ -29,14 +29,12 @@ import { showcaseEntryNames } from '../support/showcasecache';
 import { district } from '../support/district';
 import { linkedRooms, streamProbe } from '../support/acoustic';
 import { extractSourceImports, virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
-
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const STD_AMBIENT_PATH = virtualLibraryLogicalPath(ambientSpec);
 const STD_AMBIENT_SOURCE = fs.readFileSync(
   path.join(REPO_ROOT, 'packages', STD_AMBIENT_PATH),
   'utf8',
 );
-
 const countByPreset = (
   emitters: readonly WorldAmbientEmitter[],
 ): Readonly<Record<string, number>> => {
@@ -44,7 +42,6 @@ const countByPreset = (
   for (const e of emitters) counts[e.preset] = (counts[e.preset] ?? 0) + 1;
   return counts;
 };
-
 const maxPerChunk = (
   emitters: readonly WorldAmbientEmitter[],
   chunkSize: number,
@@ -69,7 +66,6 @@ const maxPerChunk = (
   }
   return max;
 };
-
 // 1. Canonical implicit world std modules and ambient module resolution.
 const testAmbientModuleResolution = (): void => {
   assert.deepEqual(extractSourceImports(INDEX_SOURCE), [
@@ -78,6 +74,12 @@ const testAmbientModuleResolution = (): void => {
     cameraSpec,
     waterSpec,
     ambienceSpec,
+    'std/world/flora/plants',
+    'std/world/tree/species',
+    'std/world/natural/families',
+    'std/world/kit/civil',
+    'std/world/dressing/kits',
+    'std/world/dressing/fixtures',
     'std/world/surface/terrain',
     'std/world/surface/structure',
   ]);
@@ -89,9 +91,10 @@ const testAmbientModuleResolution = (): void => {
       (i) => i.path === STD_INDEX,
     ),
   );
-
   const { ambient, modulePath } = resolveWorldAmbient('probe.ashfox', (p) =>
-    p === INDEX_PATH ? INDEX_SOURCE : p === STD_AMBIENT_PATH ? STD_AMBIENT_SOURCE : undefined,
+    p === INDEX_PATH
+      ? INDEX_SOURCE
+      : (dressingSource(p) ?? (p === STD_AMBIENT_PATH ? STD_AMBIENT_SOURCE : undefined)),
   );
   assert.equal(modulePath, STD_AMBIENT_PATH);
   for (const id of Object.keys(effectRules) as (keyof typeof effectRules)[]) {
@@ -108,7 +111,7 @@ const testAmbientModuleResolution = (): void => {
   assert.throws(
     () =>
       resolveWorldAmbient('probe.ashfox', (lookup) =>
-        lookup === INDEX_PATH ? INDEX_SOURCE : undefined,
+        lookup === INDEX_PATH ? INDEX_SOURCE : dressingSource(lookup),
       ),
     WorldInputError,
   );
@@ -117,7 +120,8 @@ const testAmbientModuleResolution = (): void => {
       resolveWorldAmbient('probe.ashfox', (lookup) =>
         lookup === INDEX_PATH
           ? INDEX_SOURCE
-          : STD_AMBIENT_SOURCE.replace('village_hearth:', 'nonexistent_prop_id:'),
+          : (dressingSource(lookup) ??
+            STD_AMBIENT_SOURCE.replace('village_hearth:', 'nonexistent_prop_id:')),
       ),
     WorldInputError,
   );
@@ -126,7 +130,8 @@ const testAmbientModuleResolution = (): void => {
       resolveWorldAmbient('probe.ashfox', (lookup) =>
         lookup === INDEX_PATH
           ? INDEX_SOURCE
-          : STD_AMBIENT_SOURCE.replace('stages = [night];', 'stages = [midnight];'),
+          : (dressingSource(lookup) ??
+            STD_AMBIENT_SOURCE.replace('stages = [night];', 'stages = [midnight];')),
       ),
     WorldInputError,
   );

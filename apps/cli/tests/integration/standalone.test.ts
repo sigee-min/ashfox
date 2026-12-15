@@ -73,8 +73,8 @@ const verifyDiamondSnapshots = (directory: string): void => {
   };
   try {
     const before = readSnapshot(entry);
-    // Canonical configuration and source bytes including the standard index and camera and look presets.
-    assert.equal(before.hash, 'ee051d4a913e9b1941107c346675b5b0882a18117663fd06cafc7a98d680a711');
+    // The canonical snapshot includes the standard index with its six world record imports.
+    assert.equal(before.hash, '7cbb9f18a8e03d99cd9bbb142e890f2d205c7ce34744a1bb8238e6401e87b142');
     assert.deepEqual(
       before.files,
       expectedInspected.map((file) => ({

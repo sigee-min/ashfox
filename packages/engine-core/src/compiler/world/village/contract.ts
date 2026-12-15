@@ -10,6 +10,7 @@ import type {
 } from '../../../project/world/contract';
 import { isInsideWorldSquare } from '../../../project/world/validate';
 import type {
+  SettlementSite,
   CivilRegime,
   WorldCompiledParcel,
   WorldCompiledPlacement,
@@ -54,7 +55,10 @@ export type StreetObstacleShape =
 
 export interface VillageTerrainEnv {
   readonly chunkSize: number;
+  readonly growth?: import('../growth').Growth;
   readonly fixtures?: FixtureCatalog;
+  readonly propDensity?: number;
+  readonly kits?: import('../dressing/kits').DressingKits;
   readonly heights: Float32Array;
   readonly baseHeights: Float32Array;
   readonly riverMask: Float32Array;
@@ -125,17 +129,22 @@ export type RoadCoreLock = ArrayLike<number>;
 
 export type BuildingMask = Readonly<Record<number, number | undefined>>;
 
-export interface PlannedVillage {
-  readonly name: string;
+export const settlementSite = ({ name, at, radius, safeZone, plazaElevation }: PlannedVillage) => ({
+  name,
+  at,
+  radius,
+  safeZone,
+  padElevation: plazaElevation,
+});
+export interface PlannedVillage extends SettlementSite {
   /** The authored `settlement` block, where dressing failures point. */
   readonly span: SourceSpan;
-  readonly at: Xz;
-  readonly radius: number;
-  readonly safeZone: number;
+
   readonly regime: CivilRegime;
   readonly plan: WorldVillagePlan;
   readonly center: WorldVillageCenter;
   readonly dressing: WorldVillageDressing;
+  readonly propDensity?: number;
   readonly tier: WorldSettlementTier;
   readonly fortified: boolean;
   readonly palette: WorldSettlementPalette;

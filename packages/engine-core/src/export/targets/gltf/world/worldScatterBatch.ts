@@ -1,9 +1,7 @@
 import { sampleVoxelColumnWater, isWetColumn } from './worldColumns';
 import type { WorldScatterInstance, WorldProduct } from '../../../../compiler/world/contract';
-import { isWorldPropAsset, type WorldPropAsset } from '../../../../compiler/world/village';
 import { fixtureSpecOf } from '../../../../compiler/world/village/propCatalog';
 import { hash2d } from '../../../../compiler/world/noise';
-import { worldPropAssetOfModel } from '../../../../project/world/propIds';
 import { compileStructurePropBundle, type ModelPropBundle } from './worldModelProp';
 import { isBlockStampedAsset } from './worldTreeIndex';
 import { splitInstancedPropPaint, type InstancedPropParts } from './worldScatterPaint';
@@ -14,19 +12,20 @@ export type PlacedWorldProp = Pick<
   'asset' | 'position' | 'rotationY' | 'scale'
 > & {
   readonly scaleVec?: readonly [number, number, number];
+  readonly paints?: readonly string[];
+  readonly mountTop?: number;
   readonly riseY?: number;
 };
 
-type ModelPlacement = PlacedWorldProp & { readonly asset: WorldPropAsset };
-
 export type InstancedWorldProp =
-  ModelPlacement | (PlacedWorldProp & { readonly bundle: ModelPropBundle });
+  PlacedWorldProp | (PlacedWorldProp & { readonly bundle: ModelPropBundle });
 
 type FixtureSource = Pick<WorldProduct, 'fixtures' | 'structures' | 'id' | 'surfaces'>;
 
 function hasFixture(product: FixtureSource, asset: string) {
   const structure = fixtureSpecOf(product.fixtures, asset)?.structure;
-  const ref = structure && product.structures?.[structure.id];
+  if (!structure) return !!fixtureSpecOf(product.fixtures, asset);
+  const ref = product.structures?.[structure.id];
   return ref && compileStructurePropBundle(product, ref);
 }
 const fixtureCaches = new WeakMap<WorldProduct, Map<string, ModelPropBundle>>();
@@ -55,7 +54,13 @@ export const collectInstancedProps = (
 ): InstancedWorldProp[] => {
   const instances: InstancedWorldProp[] = [];
   for (const prop of props) {
-    if (isInstancedWorldProp(prop)) instances.push(prop);
+    const spec = fixtureSpecOf(product.fixtures, prop.asset);
+    if (product.models?.has(prop.asset) || (spec && !spec.structure))
+      instances.push(
+        spec?.mountHeightM || spec?.paints
+          ? { ...prop, mountTop: spec.mountHeightM?.[1], paints: spec.paints }
+          : prop,
+      );
     else {
       const bundle = fixtureBundle(product, prop);
       if (bundle) instances.push({ ...prop, bundle });
@@ -63,9 +68,6 @@ export const collectInstancedProps = (
   }
   return instances;
 };
-
-export const isInstancedWorldProp = (prop: PlacedWorldProp): prop is ModelPlacement =>
-  isWorldPropAsset(prop.asset);
 
 const poseOf = (p: {
   readonly asset: string;
@@ -103,7 +105,7 @@ export const collectStandingProps = (
 
 /** Authored assets with neither a block form nor catalog geometry, as `owner:asset`. */
 export const listUndrawnAssets = (
-  product: FixtureSource & Pick<WorldProduct, 'pois' | 'source'>,
+  product: FixtureSource & Pick<WorldProduct, 'growth' | 'pois' | 'source' | 'models'>,
 ): readonly string[] =>
   [
     ...product.pois.map((p) => ({ owner: p.name, asset: p.asset })),
@@ -111,53 +113,46 @@ export const listUndrawnAssets = (
   ]
     .filter(
       ({ asset }) =>
-        !isWorldPropAsset(asset) && !isBlockStampedAsset(asset) && !hasFixture(product, asset),
+        !product.models?.has(asset) &&
+        !isBlockStampedAsset(product.growth, asset) &&
+        !hasFixture(product, asset),
     )
     .map(({ owner, asset }) => `${owner}:${asset}`);
 
-const sedanIdsByModels = new WeakMap<CompiledPropModels, readonly string[]>();
-const sedanPartsByModels = new WeakMap<CompiledPropModels, InstancedPropParts | null>();
-
-const parkedSedanModelIds = (models: CompiledPropModels): readonly string[] => {
-  const cached = sedanIdsByModels.get(models);
+type PaintGroup = { ids: string[]; parts?: InstancedPropParts };
+const paintCache = new WeakMap<CompiledPropModels, WeakMap<readonly string[], PaintGroup>>();
+const paintGroup = (inst: InstancedWorldProp, models: CompiledPropModels | undefined) => {
+  const { paints, mountTop } = inst;
+  if (!paints || !models) return;
+  const groups = paintCache.get(models) ?? new WeakMap<readonly string[], PaintGroup>();
+  const cached = groups.get(paints);
   if (cached) return cached;
-  const ids = [...models.keys()]
-    .filter((id) => worldPropAssetOfModel(id) === 'parked_sedan')
-    .sort();
-  sedanIdsByModels.set(models, ids);
-  return ids;
+  const ids = paints.filter((id) => models.has(id)).sort();
+  const solids = new Map(ids.map((id) => [id, resolvePropBundle(id, models, mountTop).solid]));
+  const group = { ids, parts: ids.length > 1 ? splitInstancedPropPaint(solids) : undefined };
+  groups.set(paints, group);
+  paintCache.set(models, groups);
+  return group;
 };
-
-/** Chooses the authored paint variant using the same ID for every draw of a placement. */
 export const placedPropModelId = (
   inst: InstancedWorldProp,
   models: CompiledPropModels | undefined,
 ): string => {
-  if (inst.asset !== 'parked_sedan' || !models) return inst.asset;
+  const ids = paintGroup(inst, models)?.ids;
+  if (!ids?.length) return inst.asset;
   const [x, , z] = inst.position;
-  const ids = parkedSedanModelIds(models);
   const sample = hash2d(Math.round(x * 100), Math.round(z * 100), 0);
   return ids[Math.floor(sample * ids.length)] ?? inst.asset;
 };
-
-/** All compatible sedan paint variants reuse the same opaque instanced geometry. */
 export const instancedPropParts = (
-  modelId: string,
+  inst: InstancedWorldProp,
   models: CompiledPropModels | undefined,
-): InstancedPropParts | undefined => {
-  if (modelId !== 'parked_sedan' || !models) return undefined;
-  const cached = sedanPartsByModels.get(models);
-  if (cached !== undefined) return cached ?? undefined;
-  const solids = new Map(
-    parkedSedanModelIds(models).map((id) => [id, resolvePropBundle(id, models).solid]),
-  );
-  const parts = splitInstancedPropPaint(solids);
-  sedanPartsByModels.set(models, parts ?? null);
-  return parts;
-};
+) => paintGroup(inst, models)?.parts;
 
 export const resolvePlacedPropBundle = (
   inst: InstancedWorldProp,
   models: CompiledPropModels | undefined,
 ): ModelPropBundle =>
-  'bundle' in inst ? inst.bundle : resolvePropBundle(placedPropModelId(inst, models), models);
+  'bundle' in inst
+    ? inst.bundle
+    : resolvePropBundle(placedPropModelId(inst, models), models, inst.mountTop);

@@ -1,3 +1,4 @@
+import { dressingSource } from './fixtures';
 import { ambientSpec, INDEX_SOURCE, INDEX_PATH } from './defaults';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -19,7 +20,9 @@ export const STD_AMBIENT_SOURCE = fs.readFileSync(
   'utf8',
 );
 const STD_AMBIENT = resolveWorldAmbient('worldparticles.ashfox', (p) =>
-  p === INDEX_PATH ? INDEX_SOURCE : p === STD_AMBIENT_PATH ? STD_AMBIENT_SOURCE : undefined,
+  p === INDEX_PATH
+    ? INDEX_SOURCE
+    : (dressingSource(p) ?? (p === STD_AMBIENT_PATH ? STD_AMBIENT_SOURCE : undefined)),
 ).ambient;
 
 export const ALL_STD_PRESETS: WorldAmbientPresetMap = pickWorldAmbientPresets(

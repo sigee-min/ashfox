@@ -32,7 +32,7 @@ export interface AshfoxAuditSettings {
 }
 
 interface AshfoxVillageSettings {
-  readonly dressing: VillageDressingLevel;
+  readonly prop_density: number;
 }
 
 interface AshfoxWorldSettings {
@@ -88,7 +88,7 @@ export const DEFAULT_ASHFOX_SETTINGS: AshfoxSettings = deepFreeze({
   },
   world: {
     village: {
-      dressing: 'medium',
+      prop_density: 1,
     },
     floraDensity: 1.0,
     aoStrength: 0.65,

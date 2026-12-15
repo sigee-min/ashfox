@@ -394,5 +394,11 @@
   "parseRadiusPair",
   "parseWeatherPair",
   "parseInterval",
-  "parseLayer"
+  "parseLayer",
+  "NATURAL_PROP_FAMILIES",
+  "POI_LIGHT_ASSETS",
+  "TREE_SPECIES_IDS",
+  "WORLD_PROP_CATALOG",
+  "WORLD_PROP_IDS",
+  "isWorldStampKitAlias"
 ]

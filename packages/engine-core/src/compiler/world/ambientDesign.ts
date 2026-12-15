@@ -1,3 +1,7 @@
+import { resolvePlants } from './flora/product';
+import { resolveGrowth, type Growth } from './growth';
+import { resolveDressingKits, type DressingKits } from './dressing/kits';
+import { resolveFixtures, type FixtureCatalog } from './village/propCatalog';
 import * as attachments from './attachments';
 import { presetScope, ZERO_SPAN } from './presetScope';
 import {
@@ -37,6 +41,10 @@ export interface AmbientAreaRule {
 }
 
 export interface ResolvedWorldAmbient {
+  readonly growth: Growth;
+  readonly plants: ReturnType<typeof resolvePlants>;
+  readonly fixtures: FixtureCatalog;
+  readonly kits: DressingKits;
   readonly presets: Readonly<Record<AmbientPresetId, AmbientPresetSpec>>;
   readonly propRules: Readonly<Record<string, readonly AmbientPropRule[]>>;
   readonly structureChimneyPreset: AmbientPresetId;
@@ -127,9 +135,15 @@ const parseAmbientModule = (scope: RecordScope, modulePath: string): ResolvedWor
   if (!Object.hasOwn(presets, chimneyPreset)) {
     failWorld(modulePath, ZERO_SPAN, 'StructureRules.chimney ambient preset', chimneyPreset);
   }
+  const growth = resolveGrowth(scope);
+  const fixtures = resolveFixtures(scope.records);
   return Object.freeze({
+    fixtures,
+    growth,
+    plants: resolvePlants(scope),
+    kits: resolveDressingKits(scope.records, fixtures, growth),
     presets: Object.freeze(presets),
-    propRules: attachments.propAttachments(rules(layout.props), modulePath, presets),
+    propRules: attachments.propAttachments(scope.records, rules(layout.props), modulePath, presets),
     layout,
     structureChimneyPreset: chimneyPreset as AmbientPresetId,
     areaRules: parseAreaRules(presets, rules(layout.areas), modulePath),

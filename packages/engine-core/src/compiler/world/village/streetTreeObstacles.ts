@@ -1,15 +1,12 @@
+import { streetZone } from '../../../../../library/sdk/language/world';
+import type { Growth } from '../growth';
 import type { WorldScatterInstance } from '../contract';
 import { placementsOverlap, type PlacementBox } from '../footprint';
 import { growPlacementBox, PROP_GAP_M } from '../siteGeometry';
 import { WorldReachTieredBins, WorldSpatialBins } from '../spatialBins';
-import { TREE_SCALE_TIERS, TREE_SPECIES_META, resolveTreeAsset } from '../treeCatalog';
+import { TREE_SCALE_TIERS, resolveTreeAsset } from '../treeCatalog';
 import type { StreetObstacleShape, Xz } from './contract';
-import {
-  blocksStreetCrown,
-  fixtureSpecOf,
-  type FixtureCatalog,
-  type propSpecOf,
-} from './propCatalog';
+import { blocksStreetCrown, fixtureSpecOf, type FixtureCatalog } from './propCatalog';
 
 const STREET_TREE_BIN_SPAN_M = 16;
 const STREET_CROWN_PAD_REACH = TREE_SCALE_TIERS.street.maxSpreadM * 0.5 + PROP_GAP_M;
@@ -25,9 +22,9 @@ export interface StreetTreeObstacle {
 }
 
 /** True when `asset` resolves to a street-tier catalog tree species. */
-export const isStreetTreeAsset = (asset: string): boolean => {
-  const id = resolveTreeAsset(asset);
-  return id !== null && TREE_SPECIES_META[id].tier === 'street';
+export const isStreetTreeAsset = (growth: Growth, asset: string): boolean => {
+  const id = resolveTreeAsset(growth, asset);
+  return id !== null && growth.species[id]!.tier === streetZone;
 };
 
 /** Street-tier tree crown envelope (`4m x 4m`) centred on its snapped voxel column. */
@@ -49,7 +46,7 @@ const unorientedPropWidth = (half: readonly [number, number], scale: number): nu
 
 export const fixtureShape = (
   obs: StreetTreeObstacle,
-  spec: ReturnType<typeof propSpecOf>,
+  spec: FixtureCatalog[string],
 ): Extract<StreetObstacleShape, { kind: 'fixture' }> => {
   const scale = obs.scale ?? 1;
   const width = unorientedPropWidth(spec.half, scale);
@@ -76,12 +73,13 @@ export const fixtureShape = (
 export const streetObstacleShape = (
   obs: StreetTreeObstacle,
   fixtures: FixtureCatalog,
+  growth: Growth,
 ): StreetObstacleShape | null => {
-  const id = resolveTreeAsset(obs.asset);
+  const id = resolveTreeAsset(growth, obs.asset);
   if (id !== null) {
-    const species = TREE_SPECIES_META[id];
+    const species = growth.species[id]!;
     const at = [obs.position[0], obs.position[2]] as const;
-    if (species.tier !== 'street') {
+    if (species.tier !== streetZone) {
       return { kind: 'tree', species, at, radius: species.maxSpreadM / 2 };
     }
     return {
@@ -148,8 +146,9 @@ export const firstStreetTreeObstacleViolation = (
   streetTrees: readonly Xz[],
   obstacle: StreetTreeObstacle,
   fixtures: FixtureCatalog,
+  growth: Growth,
 ): ReturnType<typeof streetTreeObstacleViolation> => {
-  const shape = streetObstacleShape(obstacle, fixtures);
+  const shape = streetObstacleShape(obstacle, fixtures, growth);
   if (!shape) return null;
   for (const at of streetTrees) {
     const violation = streetTreeObstacleViolation(at, shape);
@@ -200,10 +199,11 @@ const addObstacle = (
 export const indexPoiObstacles = (
   pois: readonly StreetTreeObstacle[],
   fixtures: FixtureCatalog,
+  growth: Growth,
 ) => {
   const bins = new WorldReachTieredBins<ObstacleEntry>(STREET_TREE_BIN_SPAN_M);
   for (const [id, poi] of pois.entries()) {
-    const shape = streetObstacleShape(poi, fixtures);
+    const shape = streetObstacleShape(poi, fixtures, growth);
     if (shape) addObstacle(bins, shape, id);
   }
   return (at: Xz, excludeId?: number): ReturnType<typeof streetTreeObstacleViolation> => {
@@ -222,7 +222,7 @@ export const indexPoiObstacles = (
   };
 };
 
-export const createStreetTreePointBins = (fixtures: FixtureCatalog) => {
+export const createStreetTreePointBins = (fixtures: FixtureCatalog, growth: Growth) => {
   const bins = new WorldSpatialBins<{ readonly at: Xz; readonly id?: number }>(
     STREET_TREE_BIN_SPAN_M,
   );
@@ -240,7 +240,7 @@ export const createStreetTreePointBins = (fixtures: FixtureCatalog) => {
     },
     hits: (candidate: StreetTreeObstacle, excludeId?: number): boolean => {
       if (trees.length === 0) return false;
-      const shape = streetObstacleShape(candidate, fixtures);
+      const shape = streetObstacleShape(candidate, fixtures, growth);
       if (!shape) return false;
       const q = streetObstacleQuery(shape);
       // A large authored scale cannot make the query visit bins outside the indexed street trees.
@@ -269,18 +269,19 @@ export interface StreetTreeObstacleIndex {
 /** Shared spatial index for reciprocal inter-scatter street-tree crown and prop clearance. */
 export const createStreetTreeObstacleIndex = (
   fixtures: FixtureCatalog,
+  growth: Growth,
 ): StreetTreeObstacleIndex => {
-  const streetTrees = createStreetTreePointBins(fixtures);
+  const streetTrees = createStreetTreePointBins(fixtures, growth);
   const obstacles = new WorldReachTieredBins<ObstacleEntry>(STREET_TREE_BIN_SPAN_M);
   return {
     add: (obs, id) => {
-      const shape = streetObstacleShape(obs, fixtures);
+      const shape = streetObstacleShape(obs, fixtures, growth);
       if (!shape) return;
       if (shape.kind === 'crownPit') streetTrees.add(shape.at, id);
       addObstacle(obstacles, shape, id);
     },
     hits: (candidate, excludeId) => {
-      if (isStreetTreeAsset(candidate.asset)) {
+      if (isStreetTreeAsset(growth, candidate.asset)) {
         const at = [candidate.position[0], candidate.position[2]] as const;
         return obstacles.someNear(
           at[0],

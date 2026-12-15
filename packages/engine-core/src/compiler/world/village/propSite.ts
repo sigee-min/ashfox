@@ -1,3 +1,5 @@
+import { MODERN_REGIME } from './regime';
+import { streetZone } from '../../../../../library/sdk/language/world';
 import type {
   WorldCompiledLane,
   WorldCompiledRoad,
@@ -18,11 +20,7 @@ import { blockCentre } from '../columnGrid';
 import { columnLevel, type PlacementResolver } from '../placement';
 import { groundGeometry, mountOffset, reserveFixture } from '../placementFacts';
 import { growPlacementBox, intersectingCells, PROP_GAP_M, type GridCellHit } from '../siteGeometry';
-import {
-  TREE_SCALE_TIERS,
-  TREE_SPECIES_META,
-  type StreetOrCourtyardSpeciesId,
-} from '../treeCatalog';
+import { TREE_SCALE_TIERS, type StreetOrCourtyardSpeciesId } from '../treeCatalog';
 import {
   boxHitsPath,
   expandBounds,
@@ -34,7 +32,7 @@ import {
 import { isUrbanRoadwayCell, markStreetTreeGrateCell } from './streetTreeSite';
 import { distToSegment2d, type PlannedVillage, type VillageTerrainEnv, type Xz } from './contract';
 import { crowdsFixture } from './fixtureSpacing';
-import { blocksStreetCrown, type WorldPropAsset } from './propCatalog';
+import { blocksStreetCrown } from './propCatalog';
 import { isUnbuiltGround } from './shell';
 import { assertVillageTree, type VillageTreeScope } from './treeUse';
 
@@ -47,7 +45,7 @@ export interface PropPose {
 }
 
 interface PropRequest extends Pick<WorldVillageProp, 'id' | 'farmDressing' | 'ownerAlias'> {
-  readonly asset: WorldPropAsset;
+  readonly asset: string;
   readonly zone?: PropZone;
   /** Ground the prop must stay level with, usually its building's pad. */
   readonly levelY?: number;
@@ -184,7 +182,7 @@ const isGroundSuitable = (
   levelY: number,
 ): boolean => {
   if (!isBoxInBounds(ctx.env, box, 2)) return false;
-  const checkUrban = ctx.village.regime === 'modern_urban' && zone !== 'center';
+  const checkUrban = ctx.village.regime === MODERN_REGIME && zone !== 'center';
   if (!hasSuitableCells(ctx.env, box, (c) => isCellSuitable(ctx, c, zone, levelY, checkUrban))) {
     return false;
   }
@@ -294,8 +292,8 @@ export const placeProp = (
   req: PropRequest,
   poses: Iterable<PropPose>,
 ): PropPose | null => {
-  const { kind, emitsLight } = ctx.clearance.fixtures[req.asset];
-  if (ctx.clearance.fixtures[req.asset].hangs) return null;
+  const { kind, emitsLight } = ctx.clearance.fixtures[req.asset]!;
+  if (ctx.clearance.fixtures[req.asset]!.hangs) return null;
   const geometry = groundGeometry(ctx.clearance.fixtures, req.asset, req.scale ?? 1);
   const extras = {
     ...propOwnership(req),
@@ -340,7 +338,7 @@ export const tryMountProp = (
   req: MountRequest & { readonly overheadSpan?: true },
   pose: PropPose,
 ): boolean => {
-  const spec = ctx.clearance.fixtures[req.asset];
+  const spec = ctx.clearance.fixtures[req.asset]!;
   const levelY = req.levelY ?? groundY(ctx.env, pose.at);
   const box: PlacementBox = {
     position: [pose.at[0], 0, pose.at[1]],
@@ -356,7 +354,7 @@ export const tryMountProp = (
     box.facingDeg,
     req.stretchX,
   );
-  const { kind, emitsLight } = ctx.clearance.fixtures[req.asset];
+  const { kind, emitsLight } = ctx.clearance.fixtures[req.asset]!;
   const prop: WorldVillageProp = {
     id: req.id,
     kind,
@@ -384,7 +382,7 @@ export const placePlant = (
   ctx: DressingCtx,
   { alongDeg, ...plant }: PlantRequest,
   spots: Iterable<Xz>,
-): void => {
+): PropPose | null => {
   const facingDeg = alongDeg ?? 0;
   const footprint: Xz = alongDeg === undefined ? [2.2, 2.2] : [2.8, 1];
   for (const spot of spots) {
@@ -393,19 +391,20 @@ export const placePlant = (
     if (!isSiteClear(ctx, box, 'ground', groundY(ctx.env, [x, z]))) continue;
     if (!pushProp(ctx, { ...plant, facingDeg }, box)) continue;
     count(ctx, plant.kind, true);
-    return;
+    return { at: [x, z], facingDeg };
   }
+  return null;
 };
 
-const crowdsDressing = (ctx: DressingCtx, asset: WorldPropAsset, box: PlacementBox): boolean =>
+const crowdsDressing = (ctx: DressingCtx, asset: string, box: PlacementBox): boolean =>
   crowdsFixture(ctx.clearance, asset, [box.position[0], box.position[2]]) ||
-  (blocksStreetCrown(ctx.clearance.fixtures[asset], 1) &&
+  (blocksStreetCrown(ctx.clearance.fixtures[asset]!, 1) &&
     lampCrowdsTree(ctx.clearance, box, PROP_GAP_M));
 
 export const placeTree = (ctx: DressingCtx, req: TreeRequest, spots: Iterable<Xz>): Xz | null => {
   assertVillageTree(ctx.village, ctx.trees, req.asset);
   const ownership = req.farmDressing ? { farmDressing: req.farmDressing } : {};
-  const street = TREE_SPECIES_META[req.asset].tier === 'street';
+  const street = ctx.trees.growth.species[req.asset]!.tier === streetZone;
   for (const spot of spots) {
     const [x, z] = blockCentre(ctx.env, spot);
     const width = street ? TREE_SCALE_TIERS.street.pitWidthM : 1;
@@ -432,10 +431,10 @@ export const placeTree = (ctx: DressingCtx, req: TreeRequest, spots: Iterable<Xz
   return null;
 };
 
-export const firstWallWidth = (
-  choices: readonly WorldPropAsset[],
+export const firstWallWidth = <T>(
+  choices: readonly T[],
   turn: number,
-  attempt: (asset: WorldPropAsset) => number,
+  attempt: (asset: T) => number,
 ): number => {
   for (let i = 0; i < choices.length; i += 1) {
     const width = attempt(choices[(turn + i) % choices.length]!);

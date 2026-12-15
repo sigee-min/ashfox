@@ -1,3 +1,4 @@
+import { testFixtures, testFixture } from '../support/fixtures';
 import { verifyDoors } from './doorconnections';
 import { district } from '../support/district';
 import assert from 'node:assert/strict';
@@ -16,7 +17,7 @@ import type { VillageTerrainEnv } from '../../src/compiler/world/village/contrac
 
 import { firstWallWidth } from '../../src/compiler/world/village/propSite';
 import { wearStreets } from '../../src/compiler/world/village/streetWear';
-import { isWorldPropAsset, propSpecOf } from '../../src/compiler/world/village/propCatalog';
+
 import { buildingAt, isUnbuiltGround } from '../../src/compiler/world/village/shell';
 import { worldGridIndex } from '../../src/compiler/world/walkability';
 
@@ -43,7 +44,7 @@ const isWallProp = (p: WorldVillageProp): boolean => p.id.startsWith('wall_');
 
 /** Points over a prop's ground, a hair inside its edge. */
 const groundOf = (p: WorldVillageProp): readonly Xz[] => {
-  const [w, d] = propSpecOf(p.asset as Parameters<typeof propSpecOf>[0]).half;
+  const [w, d] = testFixture(p.asset).half;
   return [-0.95, -0.5, 0, 0.5, 0.95].flatMap((u) =>
     [-0.95, 0, 0.95].map((v): Xz => {
       const at = placementWorldPoint(p, [u * w, 0, v * d]);
@@ -98,8 +99,8 @@ const testWallsAreGroundedWithoutClipping = (w: WorldProduct, s: Settlement): vo
 /** Doors and the middle of every street stay open 1.2 m wide. */
 const testNobodyIsBlocked = (s: Settlement): void => {
   for (const p of s.village!.props) {
-    if (!isWorldPropAsset(p.asset)) continue;
-    const { half, hangs, underfoot } = propSpecOf(p.asset);
+    if (!Object.hasOwn(testFixtures, p.asset)) continue;
+    const { half, hangs, underfoot } = testFixture(p.asset);
     if (hangs || underfoot || p.kind === 'gate') continue;
     const box = { ...p, footprint: [half[0] * 2, half[1] * 2] as const };
     for (const { alias, doorThreshold: door } of s.placements) {
@@ -141,9 +142,11 @@ const testKerbsFrameMainStreets = (w: WorldProduct, s: Settlement): void => {
 };
 
 const heightsOf = (w: WorldProduct, p: WorldVillageProp): readonly number[] =>
-  resolvePropBundle(p.asset as Parameters<typeof propSpecOf>[0], w.models).solid.positions.filter(
-    (_, i) => i % 3 === 1,
-  );
+  resolvePropBundle(
+    p.asset,
+    w.models,
+    w.fixtures[p.asset]?.mountHeightM?.[1],
+  ).solid.positions.filter((_, i) => i % 3 === 1);
 
 const testLinesAreTiedToWallsOverhead = (w: WorldProduct, s: Settlement): number => {
   const entries = entriesOf(w, s);
@@ -151,7 +154,7 @@ const testLinesAreTiedToWallsOverhead = (w: WorldProduct, s: Settlement): number
   for (const p of lines) {
     const ys = heightsOf(w, p);
     assert.ok(Math.min(...ys) >= 3.6 && Math.max(...ys) <= 4.8, `${p.id} hangs clear of heads`);
-    const reach = propSpecOf(p.asset as 'bunting_long').half[0] * p.stretchX!;
+    const reach = testFixture(p.asset as 'bunting_long').half[0] * p.stretchX!;
     const held = [-1, 1].map((end) => {
       const at = placementWorldPoint(p, [end * (reach + 0.02), 0, 0]);
       return entries.find((e) => buildingAt(e, at[0], p.position[1] + 4.55, at[2]) === 'solid');
@@ -182,7 +185,7 @@ const testInstancedGroupsAreCapped = (w: WorldProduct): void => {
   const placed = w.settlements
     .flatMap((s) => s.village?.props ?? [])
     .flatMap(({ asset, position }) =>
-      isWorldPropAsset(asset) ? [{ asset, position, rotationY: 0, scale: 1 }] : [],
+      Object.hasOwn(testFixtures, asset) ? [{ asset, position, rotationY: 0, scale: 1 }] : [],
     );
   const { instancedGroups, coalesced } = partitionScatterByCost(placed, w.models);
   assert.equal(instancedGroups.length, 10);

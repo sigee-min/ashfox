@@ -1,3 +1,4 @@
+import { testFixtures } from '../support/fixtures';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {
@@ -7,8 +8,7 @@ import {
   type ModelPropBundle,
 } from '../../src';
 import { resolveUrbanNightLightProfile } from '../../src/compiler/world/fixtureLights';
-import { type WorldPropAsset } from '../../src/compiler/world/village/propCatalog';
-import { STANDARD_FIXTURES } from '../../src/compiler/world/village/propCatalog';
+
 import {
   assertValidPropGeometry,
   compileTestModels,
@@ -30,7 +30,7 @@ const LIT = [
   'parked_sedan',
   'parked_van',
   'alley_pipes',
-] as const satisfies readonly WorldPropAsset[];
+] as const satisfies readonly string[];
 const UNLIT = [
   'village_well',
   'village_fountain',
@@ -45,12 +45,12 @@ const UNLIT = [
   'ac_outdoor_unit',
   'alley_dumpster',
   'delivery_scooter',
-] as const satisfies readonly WorldPropAsset[];
-const PROPS: readonly WorldPropAsset[] = [...LIT, ...UNLIT];
-const LIT_SET = new Set<WorldPropAsset>(LIT);
+] as const satisfies readonly string[];
+const PROPS: readonly string[] = [...LIT, ...UNLIT];
+const LIT_SET = new Set<string>(LIT);
 
 /** Hero fixtures and vehicles get the larger flattened-vertex budget; other props stay concise. */
-const HERO_PROPS = new Set<WorldPropAsset>([
+const HERO_PROPS = new Set<string>([
   'bus_shelter',
   'parked_sedan',
   'parked_van',
@@ -60,7 +60,7 @@ const STANDARD_VERTEX_BUDGET = 400;
 const HERO_VERTEX_BUDGET = 600;
 
 /** Real-world heights matching the night point-light mount of each lamp fixture. */
-const EXACT_HEIGHT_M: Partial<Record<WorldPropAsset, number>> = {
+const EXACT_HEIGHT_M: Partial<Record<string, number>> = {
   village_lantern: 3.6,
   modern_streetlight: 5.16,
 };
@@ -70,18 +70,18 @@ const vertexCount = (bundle: ModelPropBundle): number =>
   (bundle.solid.positions.length + (bundle.emissive?.positions.length ?? 0)) / 3;
 
 /** Height ceiling from the scatter catalog: mount envelope for hung props, else the solid height. */
-const heightCeilingM = (name: WorldPropAsset): number | undefined => {
+const heightCeilingM = (name: string): number | undefined => {
   const spec: { readonly solidM?: number; readonly mountHeightM?: readonly [number, number] } =
-    STANDARD_FIXTURES[name];
+    testFixtures[name]!;
   if (spec.mountHeightM) return spec.mountHeightM[1] - spec.mountHeightM[0];
   return spec.solidM;
 };
 
-const assertCatalogFit = (name: WorldPropAsset, bundle: ModelPropBundle): void => {
+const assertCatalogFit = (name: string, bundle: ModelPropBundle): void => {
   const [minX, minY, minZ] = bundle.bounds.min;
   const [maxX, , maxZ] = bundle.bounds.max;
   const [, sy] = bundle.bounds.size;
-  const [halfAcross, halfDeep] = STANDARD_FIXTURES[name].half;
+  const [halfAcross, halfDeep] = testFixtures[name]!.half;
   assert.equal(minY, 0, `${name}: expected grounded minY === 0`);
   assert.ok(
     minX >= -halfAcross - EPS && maxX <= halfAcross + EPS,
@@ -119,14 +119,9 @@ const emissiveBounds = (
   return { min, max };
 };
 
-const assertLampAnchorFit = (name: WorldPropAsset, bundle: ModelPropBundle): void => {
+const assertLampAnchorFit = (name: string, bundle: ModelPropBundle): void => {
   if (name !== 'village_lantern' && name !== 'modern_streetlight') return;
-  const profile = resolveUrbanNightLightProfile(
-    name,
-    STANDARD_FIXTURES[name].kind,
-    [0, 0, 0],
-    name,
-  );
+  const profile = resolveUrbanNightLightProfile(testFixtures, name, [0, 0, 0], name);
   assert.ok(profile, `${name}: expected night light profile`);
   assert.ok(bundle.emissive, `${name}: expected emissive geometry`);
   const { min, max } = emissiveBounds(bundle.emissive);
@@ -166,7 +161,7 @@ const geometryDigest = (bundle: ModelPropBundle): string => {
 // 1. Every prop compiles, passes its asset quality gate, fits its catalog envelope and draw budget,
 //    and splits lit fixtures into a non-empty emissive bundle.
 const productsA = compileTestModels(PROPS);
-const digestsA = new Map<WorldPropAsset, string>();
+const digestsA = new Map<string, string>();
 for (const name of PROPS) {
   const product = productsA.get(name)!;
   const audit = evaluateAssetQuality({ model: product.model, telemetry: product.telemetry });

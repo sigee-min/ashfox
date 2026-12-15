@@ -1,17 +1,19 @@
+import { testWorldAmbient } from '../support/look';
+import { testGrowth, testFixtures, testKits } from '../support/fixtures';
 import { yardLandUse } from '../support/dressing';
 import { PlacementResolver } from '../../src/compiler/world/placement';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
-import { WORLD_CROPS } from '../../../library/sdk/content/worldCrops';
+import { STD_LOOK_LIBRARY } from '../support/look';
 import { collectVillageLifeGates } from '../../src/audit/world/villageLife';
 import type { WorldProduct, WorldVillageProp } from '../../src/compiler/world/contract';
 import type { WorldCompiledFarmPlot } from '../../src/compiler/world/contractCivil';
 import { createDressingClearance, dressingRoads } from '../../src/compiler/world/village/clearance';
 import type { PlannedVillage, VillageTerrainEnv } from '../../src/compiler/world/village/contract';
-import { dressFields } from '../../src/compiler/world/village/fieldDress';
+import { dressFields } from '../../src/compiler/world/dressing/fieldDress';
 import type { DressingCtx } from '../../src/compiler/world/village/propSite';
 import { plazaRing } from '../../src/compiler/world/village/plazaRing';
-import { dressPlaza } from '../../src/compiler/world/village/streetDress';
+import { dressPlaza } from '../../src/compiler/world/dressing/streetDress';
 import { planVillageTrees } from '../../src/compiler/world/village/villageTrees';
 import { parseWorldSource } from '../../src/project/world';
 import { compileWithStdLook } from '../support/look';
@@ -91,7 +93,7 @@ const makeVillage = (): PlannedVillage => ({
 });
 
 const makeContext = (village: PlannedVillage, refuseContents: boolean): DressingCtx => {
-  const env = makeEnv();
+  const env = { ...makeEnv(), growth: testGrowth, kits: testKits };
   // Protect the interior only: planting fails, while the fence and hedges still fit.
   const protectedBoxes = refuseContents
     ? village.farmPlots.map((plot) => ({
@@ -106,11 +108,19 @@ const makeContext = (village: PlannedVillage, refuseContents: boolean): Dressing
     lanes: [],
     roads: [],
     landUse: yardLandUse(env),
-    ...createDressingClearance(village, [], dressingRoads(env, []), protectedBoxes),
+    ...createDressingClearance(
+      village,
+      [],
+      dressingRoads(env, []),
+      protectedBoxes,
+      [],
+      testFixtures,
+      testGrowth,
+    ),
     resolver: new PlacementResolver(env),
     masks: [],
     tally: new Map(),
-    trees: { available: ['orchard_tree'], shrubs: true, file: 'farm.ashfox' },
+    trees: { growth: testGrowth, available: ['orchard_tree'], shrubs: true, file: 'farm.ashfox' },
   };
   return ctx;
 };
@@ -171,12 +181,12 @@ const assertBare = (props: readonly WorldVillageProp[]): void => {
   );
 };
 
-const CONTENT_ASSETS = {
+const CONTENT_ASSETS: Record<string, readonly string[]> = {
   grain: ['crop_grain'],
   greens: ['crop_greens'],
   orchard: ['orchard_tree'],
   pasture: ['village_hay', 'village_trough'],
-} satisfies Record<WorldCompiledFarmPlot['cropKind'], readonly string[]>;
+};
 
 const refused = dress(true);
 const planted = dress(false);
@@ -196,7 +206,7 @@ for (const plot of PLOTS) {
   const contents = planted.props.filter(
     (p) => p.farmDressing?.plotId === plot.id && p.farmDressing.role === plot.cropKind,
   );
-  for (const asset of CONTENT_ASSETS[plot.cropKind]) {
+  for (const asset of CONTENT_ASSETS[plot.cropKind]!) {
     assert.ok(
       contents.some((p) => p.asset === asset),
       `${plot.id} plants ${asset}`,
@@ -238,15 +248,21 @@ assertBare([...refused.props, ...wrongContents]);
 // IDs have no authority: correct typed placements with opaque IDs still pass.
 assert.equal(dressingGate(planted.props.map((p, i) => ({ ...p, id: `opaque-${i}` }))).passed, true);
 
-// Simulate a library revision outside the installed crop union without changing the shared catalog.
-const tile = WORLD_CROPS.find((crop) => crop.strategy === 'tiles')!;
-const role = `probe_${tile.role}` as WorldCompiledFarmPlot['cropKind'];
+// A workspace can introduce a crop role without editing engine types.
+const source = STD_LOOK_LIBRARY.get('std/world/dressing/kits')!;
+const role = 'probe_grain';
+const withCrop = (source: string) =>
+  testWorldAmbient('farm.ashfox', new Map([['library/std/world/dressing/kits.ashfox', source]]))
+    .kits;
 const probePlot = { ...PLOTS[0]!, cropKind: role };
 const probeVillage = { ...makeVillage(), farmPlots: [probePlot] };
 const probe = makeContext(probeVillage, false);
-dressFields(probe, new Map([[role, { ...tile, role }]]));
+dressFields({
+  ...probe,
+  env: { ...probe.env, kits: withCrop(source.replace('crop = grain;', `crop = ${role};`)) },
+});
 const originalTiles = planted.props.filter(
-  (prop) => prop.farmDressing?.plotId === probePlot.id && prop.farmDressing.role === tile.role,
+  (prop) => prop.farmDressing?.plotId === probePlot.id && prop.farmDressing.role === 'grain',
 );
 assert.ok(originalTiles.length > 0);
 assert.deepEqual(
@@ -256,8 +272,10 @@ assert.deepEqual(
 );
 
 const invalid = makeContext(probeVillage, false);
-// @ts-expect-error An untyped catalog must also fail closed at runtime.
-dressFields(invalid, new Map([[role, { ...tile, role, strategy: 'unsupported' }]]));
+assert.throws(
+  () => withCrop(source.replace('asset = crop_grain; at = row;', 'asset = crop_grain; at = door;')),
+  /Invalid or repeated field role/,
+);
 assert.deepEqual(invalid.props, [], 'An unknown strategy cannot leave a fence or hedge');
 dressFields(invalid);
 assert.deepEqual(invalid.props, [], 'An unknown crop cannot leave a fence or hedge');
@@ -331,7 +349,7 @@ for (const [plazaRadius, expectedSites, expectedProps] of [
   ],
 ] as const) {
   const village = { ...makeVillage(), plazaRadius, plazaCenter: [3, -4] as const, mainAxisDeg: 27 };
-  const sites = planVillageTrees(village, 'rural', 79, ['orchard_tree']);
+  const sites = planVillageTrees(village, planted.env, 79, ['orchard_tree']);
   const ctx = makeContext(village, false);
   dressPlaza(ctx, sites);
   assert.equal(
@@ -349,5 +367,5 @@ assert.deepEqual(
   plazaRing(makeVillage(), 0, 4, [], (at) => at),
   [],
 );
-assert.deepEqual(planVillageTrees({ ...makeVillage(), dressing: 'low' }, 'rural', 79), []);
+assert.deepEqual(planVillageTrees({ ...makeVillage(), dressing: 'low' }, planted.env, 79), []);
 console.log('farm and plaza dressing tests ok');

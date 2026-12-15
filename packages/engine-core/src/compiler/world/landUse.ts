@@ -1,3 +1,5 @@
+import { forestTier } from '../../../../library/sdk/language/world';
+import type { Growth } from './growth';
 import { croppedLandUse, type LandUseView } from './landUseView';
 import { clamp01 } from '@ashfox/internal-contracts';
 import type {
@@ -23,7 +25,7 @@ import {
   WorldSpatialBins,
   type WorldXzBounds,
 } from './spatialBins';
-import { resolveTreeAsset, TREE_SPECIES_META, treeCrownRadiusM } from './treeCatalog';
+import { resolveTreeAsset, treeCrownRadiusM } from './treeCatalog';
 import { isWaterCell } from './walkability';
 
 const LAND_USE_CODE = Object.fromEntries(
@@ -44,7 +46,11 @@ const LAND_USE_PRIORITY: Readonly<Record<WorldLandUse, number>> = {
  * Unit-scale canopy/footprint exclusion radius in metres for scatter assets: catalog trees reserve half
  * their `TreeSpeciesMeta` crown spread, every other prop `1.5m`.
  */
-export const scatterPropRadius = (asset: string): number => treeCrownRadiusM(asset) ?? 1.5;
+export const scatterPropRadius = (
+  growth: Growth,
+  asset: string,
+  palette?: readonly string[],
+): number => treeCrownRadiusM(growth, asset, palette) ?? 1.5;
 
 export const isVillageOrBuildingLandUse = (lu: WorldLandUse): boolean =>
   lu === 'village_yard' ||
@@ -201,14 +207,11 @@ const pushVillageShapes = (
 };
 
 /** Single geometry owner for both land-use classification and crown-clearance intersection. */
+export const settlementRadius = (s: WorldCompiledSettlement) => Math.max(s.radius, s.safeZone);
 const buildSettlementGeometry = (settlement: WorldCompiledSettlement): SettlementGeometry => {
   const { village, placements } = settlement;
   const landUseShapes: SettlementShape[] = [];
-  const coreCircle = circleShape(
-    'village_yard',
-    settlement.at,
-    Math.max(settlement.radius, settlement.safeZone),
-  );
+  const coreCircle = circleShape('village_yard', settlement.at, settlementRadius(settlement));
   const hasBuiltGeometry = Boolean(village) || placements.length > 0;
   if (hasBuiltGeometry) pushIf(landUseShapes, coreCircle);
   for (const p of placements) {
@@ -274,14 +277,15 @@ export const hitsSettlementFootprint = (
   );
 
 export const forestCrownIntersectsSettlement = (
+  growth: Growth,
   asset: string,
   wx: number,
   wz: number,
   settlements: readonly WorldCompiledSettlement[],
 ): boolean => {
-  const id = resolveTreeAsset(asset);
-  if (id === null || TREE_SPECIES_META[id].tier !== 'forest') return false;
-  return hitsSettlementFootprint(wx, wz, treeCrownRadiusM(id)!, settlements);
+  const id = resolveTreeAsset(growth, asset);
+  if (id === null || growth.species[id]!.tier !== forestTier) return false;
+  return hitsSettlementFootprint(wx, wz, treeCrownRadiusM(growth, id)!, settlements);
 };
 
 const expandBox = (
@@ -297,7 +301,7 @@ const expandBox = (
 };
 
 const computeSettlementAabb = (s: WorldCompiledSettlement): WorldXzBounds => {
-  const rad = Math.max(s.radius, s.safeZone) + 2;
+  const rad = settlementRadius(s) + 2;
   const b = { minX: s.at[0] - rad, maxX: s.at[0] + rad, minZ: s.at[1] - rad, maxZ: s.at[1] + rad };
   for (const p of s.placements) {
     expandBox(

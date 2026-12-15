@@ -114,8 +114,8 @@ export function compare(snapshot: Snapshot, settings?: AshfoxSettingsOverride) {
     count: village?.props.length,
   };
 }
-export const low = { world: { village: { dressing: 'low' } } } as const;
-export const high = { world: { village: { dressing: 'high' } } } as const;
+export const low = { world: { village: { prop_density: 0 } } } as const;
+export const high = { world: { village: { prop_density: 2 } } } as const;
 
 export function withIdentity(
   run: (fixtureFor: (world: boolean, settings?: AshfoxSettingsOverride) => Snapshot) => void,

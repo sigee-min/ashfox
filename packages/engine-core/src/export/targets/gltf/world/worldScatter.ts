@@ -9,18 +9,12 @@ import { CHUNK_ATLAS_TEXTURE_INDICES, type ChunkAtlasTextureIndices } from './te
 import type { PropGeometry } from './worldModelProp';
 import {
   collectStandingProps,
-  isInstancedWorldProp,
   resolvePlacedPropBundle,
   type InstancedWorldProp,
 } from './worldScatterBatch';
 import { type CompiledPropModels } from './propBundle';
 
-export {
-  collectStandingProps,
-  isInstancedWorldProp,
-  type CompiledPropModels,
-  type InstancedWorldProp,
-};
+export { collectStandingProps, type CompiledPropModels, type InstancedWorldProp };
 
 /** Indices of the chunk's opaque `world_scatter` and self-lit `world_scatter_emissive` materials. */
 export interface ScatterMaterialSlots {

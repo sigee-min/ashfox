@@ -1,3 +1,4 @@
+import type { Growth } from './growth';
 import type { WorldSourceUnit } from '../../project/world/contract';
 import { failWorldImport } from '../../project/world/parseSpec';
 import {
@@ -13,6 +14,7 @@ import {
  * stamping draws only `naturalProps`, so such a rule would place nothing.
  */
 export const assertWorldNaturalImports = (
+  growth: Growth,
   source: WorldSourceUnit,
   naturalProps: WorldNaturalCatalog,
   file: string,
@@ -23,7 +25,7 @@ export const assertWorldNaturalImports = (
     ...source.pois.map((p) => ({ kind: 'poi', ...p })),
   ];
   for (const use of uses) {
-    const hit = resolveNaturalPropAsset(use.asset);
+    const hit = resolveNaturalPropAsset(growth, use.asset);
     if (!hit || available.includes(hit.family)) continue;
     failWorldImport(
       file,

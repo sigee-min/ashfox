@@ -3,7 +3,6 @@ import { resolveImportPath, isStdAssetPath, isVirtualLibrarySpecifier } from '..
 import type { WorldBoulevardSpec } from './boulevard/contract';
 import type { SourceSpan } from '../source/contract';
 import {
-  isWorldStampKitAlias,
   type WorldSourceUnit,
   type WorldEntryImport,
   type WorldVillageBuildingSpec,
@@ -172,13 +171,8 @@ const useAlias = (
   used.add(alias);
 };
 
-/**
- * World imports are relative `.ashfox` paths with unique aliases. Each structure import must be
- * consumed by a settlement building, boulevard streetwall or fixture placement, unless its
- * alias names a kit world stamping consumes directly (`isWorldStampKitAlias`: tree species,
- * natural families, fort and bridge kits); every entry must name an imported structure alias.
- * Model imports are consumed by resident planning, which the compiler checks by archetype id.
- */
+// Parsing can only verify direct references. Final stamp consumers are known after
+// terrain generation, including automatic crossings and fortifications.
 export const validateEntryImports = (
   imports: readonly WorldEntryImport[],
   {
@@ -188,27 +182,27 @@ export const validateEntryImports = (
     scatters,
   }: Pick<WorldSourceUnit, 'settlements' | 'boulevards' | 'pois' | 'scatters'>,
   file: string,
+  stamps?: ReadonlySet<string>,
 ): void => {
   assertRelativeImportPaths(imports, file);
   const structureImports = imports.filter((imp) => imp.kind === 'structure');
   const aliases = new Set(imports.filter((i) => i.kind !== 'model').map((imp) => imp.alias));
   const used = new Set([...pois, ...scatters].map(({ asset }) => asset));
-  for (const s of settlements) {
-    for (const b of s.buildings) {
-      for (const alias of buildingImportAliases(b)) useAlias(aliases, used, alias, b.span, file);
-    }
+  for (const b of settlements.flatMap((s) => s.buildings)) {
+    for (const alias of buildingImportAliases(b)) useAlias(aliases, used, alias, b.span, file);
   }
   for (const b of boulevards) {
     for (const alias of streetwallImportAliases(b)) {
       useAlias(aliases, used, alias, b.streetwall!.span, file);
     }
   }
+  if (!stamps) return;
   for (const imp of structureImports) {
-    if (!used.has(imp.alias) && !isWorldStampKitAlias(imp.alias)) {
+    if (!used.has(imp.alias) && !stamps.has(imp.alias)) {
       failWorldImport(
         file,
         imp.span,
-        'structure import consumed by a settlement building or streetwall',
+        'structure import consumed by a settlement building, streetwall, placement or stamp',
         imp.alias,
       );
     }

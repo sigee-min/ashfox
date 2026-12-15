@@ -1,3 +1,4 @@
+import { dressingSource } from '../support/fixtures';
 import { literal } from '../support/blocks';
 import { testStructureCatalog } from '../support/look';
 import { ambientSpec, INDEX_PATH, INDEX_SOURCE } from '../support/defaults';
@@ -39,10 +40,11 @@ structure opal_kiln {
 const { ambient } = resolveWorldAmbient(file, (key) =>
   key === INDEX_PATH
     ? INDEX_SOURCE
-    : fs.readFileSync(
+    : (dressingSource(key) ??
+      fs.readFileSync(
         path.resolve(__dirname, '../../../..', 'packages', virtualLibraryLogicalPath(ambientSpec)),
         'utf8',
-      ),
+      )),
 );
 
 const kilnBuilding = (grid: StructureGrid): LitBuilding => {

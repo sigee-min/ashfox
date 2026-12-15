@@ -304,7 +304,12 @@ export const assembleWorldGltfBundle = (
     ...chunk,
     glbBytes: encodeChunkDraft(draft),
   }));
-  const textures = buildWorldTerrainTextures(registry, settings, product.floraSprites);
+  const textures = buildWorldTerrainTextures(
+    registry,
+    settings,
+    product.floraSprites,
+    product.flora.cells,
+  );
   return {
     surfaceIds: registry.ids,
     chunkSize: product.heightfield.chunkSize,

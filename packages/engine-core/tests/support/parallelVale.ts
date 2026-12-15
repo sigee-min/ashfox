@@ -40,7 +40,7 @@ export const WORLD_ENTRY = 'assets/worlds/parallel_vale.ashfox';
 export const OAK_PATH = 'assets/structures/trees/english_oak.ashfox';
 export const OAK_SOURCE = treeSource('english_oak');
 const BRIDGE_KITS = new Map(
-  ['bridge_arch', 'bridge_timber'].map((name) => {
+  ['bridge_arch', 'bridge_ford'].map((name) => {
     const rel = `assets/structures/civil/${name}.ashfox`;
     return [rel, kitSource(name)];
   }),
@@ -51,7 +51,6 @@ export const readWorldSource = (file: string): string | undefined => {
   const model = livestockFiles.find((entry) => entry.path === file);
   if (model) return model.source;
   if (file === OAK_PATH) return OAK_SOURCE;
-  if (file === 'assets/structures/civil/bridge_ford.ashfox') return kitSource('bridge_ford');
   const kit = BRIDGE_KITS.get(file);
   if (kit !== undefined) return kit;
   const stub = STRUCTURES.find(({ name }) => file === `assets/structures/${name}.ashfox`);
@@ -67,7 +66,6 @@ ${livestockImports}
   import "../structures/blacksmith.ashfox" as blacksmith;
   import "../structures/trees/english_oak.ashfox" as english_oak;
   import "../structures/civil/bridge_arch.ashfox" as bridge_arch;
-  import "../structures/civil/bridge_timber.ashfox" as bridge_timber;
   ${compact ? 'import "../structures/civil/bridge_ford.ashfox" as bridge_ford;' : ''}
   terrain {
     size = ${compact ? 128 : 256}u;
@@ -160,7 +158,11 @@ world tiny_isle {
   region isle { landform = island; at = (0, 0); radius = 28; elevation = 24; climate = temperate; }
 }`;
 
-const worldConfiguration = (name: string, props: ReturnType<typeof testPropWorkspace>) =>
+const worldConfiguration = (
+  name: string,
+  props: ReturnType<typeof testPropWorkspace>,
+  kits: string[],
+) =>
   JSON.stringify({
     format: 'ashfox-workspace',
     version: 1,
@@ -191,7 +193,7 @@ const worldConfiguration = (name: string, props: ReturnType<typeof testPropWorks
             })),
             { name: 'english_oak', path: 'trees/english_oak.ashfox' },
           ],
-          modules: [...BRIDGE_KITS.keys()].map((p) => {
+          modules: kits.map((p) => {
             const rel = p.replace(/^assets\/structures\//, '');
             return { subpath: `./${rel.replace(/\.ashfox$/, '')}`, path: rel };
           }),
@@ -214,7 +216,8 @@ const worldConfiguration = (name: string, props: ReturnType<typeof testPropWorks
 
 export const worldInputs = (name: string, source: string, extraModels: readonly string[]) => {
   const props = testPropWorkspace(extraModels);
-  const configuration = worldConfiguration(name, props);
+  const kits = [...BRIDGE_KITS.keys()].filter((key) => source.includes(path.basename(key)));
+  const configuration = worldConfiguration(name, props, kits);
   return {
     configuration,
     config: readDirectoryWorkspace(configuration),
@@ -227,7 +230,7 @@ export const worldInputs = (name: string, source: string, extraModels: readonly 
       })),
 
       { path: OAK_PATH, source: OAK_SOURCE },
-      ...[...BRIDGE_KITS.entries()].map(([p, s]) => ({ path: p, source: s })),
+      ...kits.map((p) => ({ path: p, source: BRIDGE_KITS.get(p)! })),
     ],
   };
 };

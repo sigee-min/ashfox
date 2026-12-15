@@ -23,7 +23,7 @@ import {
   type Xz,
 } from './contract';
 import { fallbackBuildingDistrict } from './districts';
-import { farmPlotParcel, planFarmPlots } from './farmland';
+import { farmPlotParcel, planFarmPlots } from '../dressing/farmland';
 import { compileSettlementInfrastructure } from './infrastructure';
 import { infillStreetFronts } from './lots';
 import { createStreetProbe, plazaGradeWeight, type PlazaGradeArea } from './plazaGrade';
@@ -71,10 +71,10 @@ const settlementReach = (
 };
 
 interface PlannedVillageBundle {
+  readonly propDensity: number;
   readonly spec: WorldSettlementSpec;
   readonly effectiveVillage: WorldVillageSpec;
   readonly structures: WorldStructureCatalog;
-  readonly defaultDressing: PlannedVillage['dressing'];
   readonly tier: ReturnType<typeof inferSettlementTier>;
   readonly regime: CivilRegime;
   readonly fortified: boolean;
@@ -111,6 +111,13 @@ const buildPlazaGradeArea = (p: PlanStageInput): PlazaGradeArea => {
   };
 };
 
+const densityPlan = (
+  explicit: PlannedVillage['dressing'] | undefined,
+  propDensity: number,
+): Pick<PlannedVillage, 'dressing' | 'propDensity'> => {
+  if (explicit) return { dressing: explicit };
+  return { propDensity, dressing: propDensity < 1 ? 'low' : propDensity > 1 ? 'high' : 'medium' };
+};
 const buildPlannedVillage = (b: PlannedVillageBundle): PlannedVillage => {
   const v = b.effectiveVillage;
   const radius = settlementReach(b.spec, b.gradeArea.plazaCenter, b.entries);
@@ -130,7 +137,7 @@ const buildPlannedVillage = (b: PlannedVillageBundle): PlannedVillage => {
     safeZone,
     regime: b.regime,
     center: v.center,
-    dressing: v.dressing ?? (b.spec.village ? b.defaultDressing : 'low'),
+    ...densityPlan(v.dressing, b.spec.village ? b.propDensity : 0),
     tier: b.tier,
     fortified: b.fortified,
     palette: resolveDistrictPalette(b.spec, b.regime),
@@ -171,7 +178,6 @@ interface PlanStageInput {
   readonly effectiveVillage: WorldVillageSpec;
   readonly env: VillageTerrainEnv;
   readonly structures: WorldStructureCatalog;
-  readonly defaultDressing: PlannedVillage['dressing'];
   readonly tier: ReturnType<typeof inferSettlementTier>;
   readonly regime: CivilRegime;
   readonly fortified: boolean;
@@ -237,7 +243,7 @@ const siteContext = (
   local,
   prior: p.priorPlacements,
   world: p.world,
-  anchors: collectGameplayAnchors(p.source, p.env.fixtures),
+  anchors: collectGameplayAnchors(p.source, p.env.fixtures, p.env.growth),
 });
 
 interface SitePlan {
@@ -331,10 +337,10 @@ const buildVillagePlacementsAndInfra = (p: PlanStageInput): PlannedVillage => {
     entries,
   );
   return buildPlannedVillage({
+    propDensity: p.env.propDensity ?? 1,
     spec: p.spec,
     effectiveVillage: p.effectiveVillage,
     structures: p.structures,
-    defaultDressing: p.defaultDressing,
     tier: p.tier,
     regime: p.regime,
     fortified: p.fortified,
@@ -409,7 +415,6 @@ export const planVillageLayout = (
   spec: WorldSettlementSpec,
   env: VillageTerrainEnv,
   structures: WorldStructureCatalog,
-  defaultDressing: PlannedVillage['dressing'],
   file: string,
   priorPlacements: SitePlanCtx['prior'],
 ): PlannedVillage => {
@@ -432,7 +437,6 @@ export const planVillageLayout = (
     effectiveVillage: v,
     env,
     structures,
-    defaultDressing,
     tier,
     regime,
     fortified,

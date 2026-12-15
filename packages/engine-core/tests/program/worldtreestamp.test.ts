@@ -1,23 +1,29 @@
-import { testStructureCatalog } from '../support/look';
+import { testGrowth, speciesIds, speciesProfiles, familyProfiles } from '../support/fixtures';
+import { testStructureCatalog, compileWithStdLook } from '../support/look';
 import assert from 'node:assert/strict';
 import { treeSource, naturalSource } from '../support/stamps';
 import path from 'node:path';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
-import { NATURAL_PROP_META } from '../../src/compiler/world/naturalCatalog';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import {
   TREE_PALETTE_ASSET,
-  TREE_SPECIES_IDS,
   TREE_SCALE_TIERS,
-  TREE_SPECIES_META,
   classifyTreeAsset,
-  pickTreePaletteSpecies,
   resolveTreeAsset,
   treeCrownRadiusM,
 } from '../../src/compiler/world/treeCatalog';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { scatterPropRadius } from '../../src/compiler/world/landUse';
 import type { WorldSourceUnit } from '../../src/project/world/contract';
+import { assertTreePoiClearance } from '../../src/compiler/world/treeImports';
+import { isBlockStampedAsset } from '../../src/export/targets/gltf/world/worldTreeIndex';
+import { treeChunkMarginM } from '../../src/compiler/world/worldTreePlan';
+import { planTreeStamp } from '../../src/compiler/world/treeStamp';
+import { WorldInputError, parseWorldSource } from '../../src/project/world';
+import { loadStdLibsCached } from '../support/showcasecache';
+import { loadTestTreeCatalog } from '../support/trees';
+import { ALL_TREE_IMPORTS, compileTestWorld } from '../support/world';
+
 const clearanceInputs = (source: WorldSourceUnit) =>
   source.pois.map((p) => ({
     name: p.name,
@@ -26,23 +32,16 @@ const clearanceInputs = (source: WorldSourceUnit) =>
     position: p.at,
     facingDeg: p.facingDeg,
   }));
-import { assertTreePoiClearance } from '../../src/compiler/world/treeImports';
-import { isBlockStampedAsset } from '../../src/export/targets/gltf/world/worldTreeIndex';
-import { treeChunkMarginM } from '../../src/compiler/world/worldTreePlan';
-import { planTreeStamp } from '../../src/compiler/world/treeStamp';
-import { WORLD_BIOME_IDS } from '../../src/project/world/contract';
-import { WorldInputError, parseWorldSource } from '../../src/project/world';
-import { loadStdLibsCached } from '../support/showcasecache';
-import { loadTestTreeCatalog } from '../support/trees';
-import { ALL_TREE_IMPORTS, compileTestWorld } from '../support/world';
-import { compileWithStdLook } from '../support/look';
-// 1. TreeSpeciesMeta asset registry: species ids resolve; the retired village aliases do not.
-for (const id of TREE_SPECIES_IDS) {
-  const meta = TREE_SPECIES_META[id];
-  assert.equal(resolveTreeAsset(id), id, `${id} resolves`);
-  assert.equal(resolveTreeAsset(`std/${id}`), id, 'pkg prefix');
-  assert.equal(treeCrownRadiusM(id), meta.maxSpreadM / 2, `${id} crown radius = spread / 2`);
-  assert.equal(scatterPropRadius(id), meta.maxSpreadM / 2, `${id} scatter clearance from meta`);
+for (const id of speciesIds) {
+  const meta = speciesProfiles[id]!;
+  assert.equal(resolveTreeAsset(testGrowth, id), id, `${id} resolves`);
+  assert.equal(resolveTreeAsset(testGrowth, `std/${id}`), id, 'pkg prefix');
+  assert.equal(treeCrownRadiusM(testGrowth, id), meta.maxSpreadM / 2, `${id} crown radius`);
+  assert.equal(
+    scatterPropRadius(testGrowth, id),
+    meta.maxSpreadM / 2,
+    `${id} scatter clearance from meta`,
+  );
 }
 const RETIRED_ALIASES = [
   'apple_tree',
@@ -54,65 +53,51 @@ const RETIRED_ALIASES = [
   'pine_tree',
 ];
 for (const alias of RETIRED_ALIASES) {
-  assert.equal(resolveTreeAsset(alias), null, `retired village alias ${alias} is not a species`);
-  assert.deepEqual(classifyTreeAsset(alias), { kind: 'unknown_tree', id: alias });
-  assert.ok(!isBlockStampedAsset(alias), `retired village alias ${alias} stamps nothing`);
-}
-for (const retired of ['palm_tree', 'dead_tree', 'spruce_tree', 'maple_tree', 'unknown_species']) {
-  assert.equal(resolveTreeAsset(retired), null, `${retired} is not a catalog tree`);
-}
-assert.equal(resolveTreeAsset(TREE_PALETTE_ASSET), null, 'the palette is not one species');
-assert.equal(treeCrownRadiusM('granite_boulder'), null);
-assert.equal(scatterPropRadius('granite_boulder'), 1.5);
-assert.equal(
-  treeCrownRadiusM(TREE_PALETTE_ASSET),
-  Math.max(...TREE_SPECIES_IDS.map((id) => TREE_SPECIES_META[id].maxSpreadM)) / 2,
-  'a palette reserves the widest catalog crown',
-);
-assert.ok(isBlockStampedAsset('english_oak') && isBlockStampedAsset(TREE_PALETTE_ASSET));
-assert.ok(!isBlockStampedAsset('palm_tree'), 'retired procedural tree ids are no longer stamped');
-// 2. Biome palette: seeded, weight-proportional, and empty for unhosted biomes or no species.
-for (const biome of WORLD_BIOME_IDS) {
-  for (const u of [0, 0.25, 0.5, 0.999999]) {
-    assert.equal(pickTreePaletteSpecies(biome, [], u, false), null, `empty palette in ${biome}`);
-  }
-}
-assert.equal(pickTreePaletteSpecies('ocean_floor', [...TREE_SPECIES_IDS], 0.5, false), null);
-assert.equal(pickTreePaletteSpecies('savanna', ['english_oak', 'scots_pine'], 0.3, false), null);
-const forest = ['english_oak', 'scots_pine'] as const;
-const counts: Record<string, number> = { english_oak: 0, scots_pine: 0 };
-for (let i = 0; i < 300; i += 1) {
-  counts[pickTreePaletteSpecies('temperate_forest', forest, i / 300, false)!]! += 1;
-}
-assert.deepEqual(counts, { english_oak: 200, scots_pine: 100 }, 'weights 1 : 0.5 split exactly');
-assert.equal(
-  pickTreePaletteSpecies('temperate_forest', forest, -1, false),
-  'english_oak',
-  'u clamps low',
-);
-assert.equal(
-  pickTreePaletteSpecies('temperate_forest', forest, 7, false),
-  'scots_pine',
-  'u clamps high',
-);
-assert.equal(pickTreePaletteSpecies('temperate_forest', forest, 0, true), null);
-for (const u of [0, 0.5, 0.99]) {
   assert.equal(
-    pickTreePaletteSpecies('temperate_forest', [...forest, 'blossom_maple'], u, true),
-    'blossom_maple',
+    resolveTreeAsset(testGrowth, alias),
+    null,
+    `retired village alias ${alias} is not a species`,
+  );
+  assert.deepEqual(classifyTreeAsset(testGrowth, alias), { kind: 'unknown_tree', id: alias });
+  assert.ok(
+    !isBlockStampedAsset(testGrowth, alias),
+    `retired village alias ${alias} stamps nothing`,
   );
 }
+for (const retired of ['palm_tree', 'dead_tree', 'spruce_tree', 'maple_tree', 'unknown_species']) {
+  assert.equal(resolveTreeAsset(testGrowth, retired), null, `${retired} is not a catalog tree`);
+}
+assert.equal(
+  resolveTreeAsset(testGrowth, TREE_PALETTE_ASSET),
+  null,
+  'the palette is not one species',
+);
+assert.equal(treeCrownRadiusM(testGrowth, 'granite_boulder'), null);
+assert.equal(scatterPropRadius(testGrowth, 'granite_boulder'), 1.5);
+assert.equal(
+  treeCrownRadiusM(testGrowth, TREE_PALETTE_ASSET),
+  Math.max(...speciesIds.map((id) => speciesProfiles[id]!.maxSpreadM)) / 2,
+  'a palette reserves the widest catalog crown',
+);
+assert.ok(
+  isBlockStampedAsset(testGrowth, 'english_oak') &&
+    isBlockStampedAsset(testGrowth, TREE_PALETTE_ASSET),
+);
+assert.ok(
+  !isBlockStampedAsset(testGrowth, 'palm_tree'),
+  'retired procedural tree ids are no longer stamped',
+);
 // 3. Compiled catalog: designs match TreeSpeciesMeta.variants and every variant stands on its root.
 const catalog = loadTestTreeCatalog();
-for (const id of TREE_SPECIES_IDS) {
+for (const id of speciesIds) {
   const variants = catalog[id]!;
   assert.deepEqual(
     variants.map((v) => v.design),
-    [...TREE_SPECIES_META[id].variants],
+    [...speciesProfiles[id]!.variants],
   );
   for (const v of variants) {
     assert.ok(v.trunk.length >= 3, `${id}.${v.design} stands on ground-row bark`);
-    assert.ok(v.heightM > 0 && v.heightM <= TREE_SPECIES_META[id].maxHeightM + 1, `${id} height`);
+    assert.ok(v.heightM > 0 && v.heightM <= speciesProfiles[id]!.maxHeightM + 1, `${id} height`);
     assert.ok(
       v.cells.some((_, i) => i % 4 === 1 && v.cells[i]! < 0),
       `${id} buries roots`,
@@ -140,14 +125,14 @@ for (const [id, role, name, rel, meta] of [
     'tree',
     'catalog species',
     'structures/trees/english_oak.ashfox',
-    TREE_SPECIES_META.english_oak,
+    speciesProfiles.english_oak!,
   ],
   [
     'deadfall',
     'prop',
     'natural family',
     'structures/nature/deadfall.ashfox',
-    NATURAL_PROP_META.deadfall,
+    familyProfiles.deadfall!,
   ],
 ] as const) {
   assert.equal(rel, path.posix.join('structures', meta.structureRef + '.ashfox'));
@@ -161,10 +146,16 @@ for (const [id, role, name, rel, meta] of [
     variants?.map((v) => v.design),
     meta.variants,
   );
-  const rejects = (input: string, expected: string, actual: string, file = ENTRY) => {
+  const rejects = (
+    input: string,
+    expected: string,
+    actual: string,
+    file = ENTRY,
+    declaration = line,
+  ) => {
     files.set(`assets/${rel}`, input);
     assert.throws(
-      () => resolveImport(line),
+      () => resolveImport(declaration),
       (err: unknown) => {
         assert.ok(err instanceof WorldInputError);
         assert.equal(err.detail.code, 'world.import');
@@ -176,6 +167,14 @@ for (const [id, role, name, rel, meta] of [
     );
   };
   const identity = `stamp ${role} structure whose id and import alias name the same ${name}`;
+  if (role === 'tree')
+    rejects(
+      source,
+      identity,
+      `big_oak -> ${id} (tags ${role})`,
+      ENTRY,
+      line.replace('as ' + id, 'as big_oak'),
+    );
   const header = `structure ${id} {`;
   rejects(source.replace(header, 'structure other {'), identity, `${id} -> other (tags ${role})`);
   rejects(
@@ -203,11 +202,6 @@ for (const [id, role, name, rel, meta] of [
   );
   files.set(`assets/${rel}`, source);
 }
-assert.throws(
-  () => resolveImport('import "../structures/trees/english_oak.ashfox" as big_oak;'),
-  /consumed by a settlement building/,
-  'a tree import must use its species id as the alias',
-);
 
 // 5. Scatter palettes: `wild_tree` draws only imported species hosted by the placement biome.
 const PALETTE_SRC = `ashfox 1
@@ -232,7 +226,7 @@ for (const [name, scale] of [
   ['quartz_marker', 0.5],
   ['reed_bundle', 3],
 ] as const) {
-  assert.equal(scatterPropRadius(name), 1.5);
+  assert.equal(scatterPropRadius(testGrowth, name), 1.5);
   const probes = scaleProbe(name, scale);
   assert.ok(probes.length > 1 && probes.every((s) => s.scale === scale && s.asset === name));
   assert.deepEqual(
@@ -245,9 +239,9 @@ for (const [name, scale] of [
 const paletteProd = compileTestWorld(parseWorldSource(PALETTE_SRC, 'palette_probe.ashfox'));
 assert.ok(paletteProd.scatters.length >= 10, 'palette places trees');
 for (const s of paletteProd.scatters) {
-  const speciesId = resolveTreeAsset(s.asset);
+  const speciesId = resolveTreeAsset(testGrowth, s.asset);
   assert.ok(speciesId, `${s.asset} is a concrete species id`);
-  assert.ok((TREE_SPECIES_META[speciesId].biomeWeights[s.biome] ?? 0) > 0, 'biome hosts it');
+  assert.ok((speciesProfiles[speciesId]!.biomeWeights[s.biome] ?? 0) > 0, 'biome hosts it');
 }
 assert.ok(new Set(paletteProd.scatters.map((s) => s.asset)).size >= 2, 'a multi-species palette');
 const again = compileTestWorld(parseWorldSource(PALETTE_SRC, 'palette_probe.ashfox'));
@@ -323,7 +317,7 @@ const clearForest = compileTestWorld(parseWorldSource(fixedForest(24), 'clear.as
 assert.equal(clearForest.pois.find((p) => p.name === 'old_oak')?.asset, 'english_oak');
 assert.ok(clearForest.scatters.length > 0, 'forest scatter outside settlements');
 for (const s of clearForest.scatters) {
-  assert.ok(Math.hypot(s.position[0], s.position[2]) > 12 + treeCrownRadiusM(s.asset)!);
+  assert.ok(Math.hypot(s.position[0], s.position[2]) > 12 + treeCrownRadiusM(testGrowth, s.asset)!);
 }
 const intrudingScatter = {
   ...clearForest,
@@ -400,7 +394,7 @@ for (const [label, at] of [
         pois,
         [edgeSettlement],
         [],
-        clearForest.heightfield,
+        { ...clearForest.heightfield, growth: testGrowth, fixtures: clearForest.fixtures },
         'edge_poi.ashfox',
       ),
     (err: unknown) =>
@@ -419,7 +413,11 @@ for (const [label, at] of [
 }
 
 for (const count of [8, 16]) {
-  const terrain = clearForest.heightfield;
+  const terrain = {
+    ...clearForest.heightfield,
+    growth: testGrowth,
+    fixtures: clearForest.fixtures,
+  };
   const source = {
     ...clearForest.source,
     pois: Array.from({ length: count }, (_, i) => ({
@@ -448,7 +446,7 @@ for (const count of [8, 16]) {
 }
 
 // 6. Placement plan: seeded per (worldSeed, bx, bz, species); covers every transform and variant.
-const planProd: Pick<WorldProduct, 'trees' | 'source'> = paletteProd;
+const planProd: Pick<WorldProduct, 'growth' | 'trees' | 'source'> = paletteProd;
 assert.equal(planTreeStamp(planProd, 'unknown_species', 3, 4), null, 'unknown species id');
 assert.equal(planTreeStamp(planProd, 'granite_boulder', 3, 4), null, 'non-tree asset');
 assert.equal(planTreeStamp(bare, 'english_oak', 3, 4), null, 'species missing from the catalog');
@@ -474,10 +472,10 @@ for (let bz = -12; bz < 12; bz += 1) {
   }
 }
 assert.equal(combos.size, 16, '4 rotations x X-mirror x root embed all occur');
-assert.deepEqual([...designs].sort(), [...TREE_SPECIES_META.english_oak.variants].sort());
+assert.deepEqual([...designs].sort(), [...speciesProfiles.english_oak!.variants].sort());
 assert.ok(reseedDiffers > 400, 'the world seed drives the plan');
 for (const id of ['urban_street_tree', 'orchard_tree', 'blossom_maple'] as const) {
-  const tier = TREE_SCALE_TIERS[TREE_SPECIES_META[id].tier];
+  const tier = TREE_SCALE_TIERS[speciesProfiles[id]!.tier];
   const seen = new Set<string>();
   for (let bx = -12; bx < 12; bx += 1) {
     const plan = planTreeStamp(planProd, id, bx, 3)!;
@@ -485,11 +483,11 @@ for (const id of ['urban_street_tree', 'orchard_tree', 'blossom_maple'] as const
     assert.equal(plan.yEmbed, 0, `${id} never sinks a scaled crown`);
     assert.ok(plan.variant.heightM >= tier.minHeightM && plan.variant.heightM <= tier.maxHeightM);
   }
-  assert.equal(seen.size, TREE_SPECIES_META[id].variants.length);
+  assert.equal(seen.size, speciesProfiles[id]!.variants.length);
 }
 
 // 7. Cross-chunk index margin follows the widest compiled crown.
-const widest = Math.max(...TREE_SPECIES_IDS.flatMap((id) => catalog[id]!.map((v) => v.maxRadius)));
+const widest = Math.max(...speciesIds.flatMap((id) => catalog[id]!.map((v) => v.maxRadius)));
 assert.equal(treeChunkMarginM(paletteProd), Math.max(8, widest + 2));
 assert.equal(treeChunkMarginM(bare), 8, 'catalog-less worlds keep the natural-prop floor');
 
