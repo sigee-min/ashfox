@@ -76,7 +76,10 @@ const coreSource = (module: ShaderCoreModule): string =>
     const passes = [...sub.matchAll(/\n {8}Pass\n[\s\S]*?ENDHLSL/g)].map((m) => m[0]);
     const urp = sub.includes('UniversalPipeline');
     assert.equal(passes.length, urp ? 2 : 1);
-    if (urp) assert.match(passes[1]!, /DepthNormals[\s\S]*ZWrite On[\s\S]*ashfoxSsrReceiverWeight/);
+    if (urp) {
+      assert.match(passes[1]!, /DepthNormals[\s\S]*ZWrite On[\s\S]*return float4\(n, 0\.0\);/);
+      assert.doesNotMatch(passes[1]!, /ashfoxSsrReceiverWeight/);
+    }
     const pass = passes[0]!;
     for (const state of ['Blend Off', 'ZWrite On', 'Cull Off'])
       assert.match(pass, new RegExp(state));

@@ -332,6 +332,7 @@ export class WorldPostEffects {
     world: THREE.Scene,
     active: ReturnType<typeof getActiveWorldPostLook>,
     source: THREE.WebGLRenderTarget,
+    opaque: THREE.WebGLRenderTarget,
     camera: THREE.Camera,
     underwater: number,
     underwaterTime: number,
@@ -349,7 +350,7 @@ export class WorldPostEffects {
       uniforms.uInverse!.value = camera.projectionMatrixInverse;
       uniforms.uReverse!.value = camera.reversedDepth;
     }
-    this.drawAo(source, camera);
+    this.drawAo(opaque, camera);
     this.drawCameraEffects(source, camera, bloom?.threshold ?? 0, subject, dt);
     uniforms.tDiffuse!.value = source.texture;
     uniforms.tPostEffects!.value = (this.aoTarget ?? this.mips[0]!).texture;

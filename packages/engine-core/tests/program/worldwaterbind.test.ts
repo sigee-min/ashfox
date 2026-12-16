@@ -393,14 +393,14 @@ const testResolvedExtinctionAndFoamControls = (): void => {
         baseBody.foamPersistenceS,
       ]),
     );
-  assert.equal(foamAt(0.05, 0.85, 0), 0, 'none disables shore and crest foam at positive strength');
-  assert.ok(foamAt(0.05, 0, 1) > 0, 'contact produces shore foam');
-  assert.ok(foamAt(5.0, 0.85, 2) > 0, 'surf produces wave-crest foam');
+  assert.equal(foamAt(0.03, 0.85, 0), 0, 'none disables shore and crest foam at positive strength');
+  assert.ok(foamAt(0.03, 0, 1) > 0, 'contact produces shore foam');
   assert.ok(foamAt(5.0, 0.85, 3) > 0, 'rapids produces crest/cascade foam');
-  assert.equal(foamAt(5.0, 0, 1), 0, 'open deep water away from crests produces zero foam');
+  assert.equal(foamAt(5.0, 0, 1), 0, 'open deep water away from cascades produces zero foam');
+  assert.equal(foamAt(5.0, 0, 2), 0, 'surf open deep water away from cascades produces zero foam');
   assert.match(
     fragSrc,
-    /ashfoxWaterFoam\(contactDepthM, flowUv, t, foamCrest, uFoamStyle, uFoamStrength, foamBandM, uFoamPersistenceS\)/,
+    /ashfoxWaterFoam\(vertDepthM, flowUv, t, foamCrest, uFoamStyle, uFoamStrength, foamBandM, uFoamPersistenceS\)/,
   );
 };
 

@@ -74,12 +74,13 @@ function renderRecorder(world: THREE.Scene) {
     getContext: () => gl,
     render: (scene: THREE.Scene, camera: THREE.Camera) => {
       camera.updateMatrixWorld();
-      if (scene !== world) {
+      if (scene !== world && scene.name !== 'ashfoxWaterPass') {
         const mesh = scene.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
         draws.push({ material: mesh.material, target });
         return;
       }
       assert.ok(target);
+      if (scene.name === 'ashfoxWaterPass') assert.notEqual(scene, world);
       sceneDraws.push({ target, postDrawCount: draws.length });
       for (const light of getActiveWorldPostLook(scene)?.volume.csm?.lights ?? []) {
         if (light.shadow.map) continue;
@@ -159,6 +160,7 @@ function checkVolumetricTargets(
   assert.ok(opaque.depthTexture);
   assert.notEqual(water.depthTexture, opaque.depthTexture);
   assert.equal(volume.uniforms.tVolumeDepth!.value, opaque.depthTexture);
+  assert.equal(draws[1 + reflections]!.material.uniforms.tSceneDepth!.value, opaque.depthTexture);
   assert.equal(grade.uniforms.tVolumeDepth!.value, opaque.depthTexture);
   assert.equal(grade.uniforms.tDiffuse!.value, water.texture);
   const prefilter = draws[2 + reflections]!.material;

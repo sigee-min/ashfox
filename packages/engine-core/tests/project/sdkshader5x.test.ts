@@ -27,7 +27,7 @@ const readRepo = (rel: string): string => fs.readFileSync(path.join(REPO_ROOT, r
 
 const ASSET_IDS = ['world.demo'];
 
-// 1. Terrain and water share cloud-free physical fog in the fragment stage.
+// 1. Terrain and water share zero-loop native aerial fog in the fragment stage; sky keeps physical sky.
 {
   for (const vertex of [WORLD_AERIAL_VERT_BODY, WORLD_AERIAL_VERT_PARS, WORLD_WATER_VERTEX_GLSL]) {
     assert.doesNotMatch(
@@ -36,12 +36,17 @@ const ASSET_IDS = ['world.demo'];
     );
   }
   for (const fragment of [WORLD_AERIAL_FRAG_PARS, WORLD_WATER_FRAGMENT_GLSL]) {
-    assert.match(fragment, /skyScatter = ashfoxEvalPhysicalSky\(/);
-    assert.match(fragment, /return ashfoxEvalAerialFog\(/);
-    assert.doesNotMatch(fragment, /ashfoxEvalCloudLayers|ashfoxCloudFbm3/);
+    assert.match(fragment, /return ashfoxEvalNativeAerial\(/);
+    assert.doesNotMatch(fragment, /ashfoxEvalPhysicalSky|ashfoxEvalCloudLayers|ashfoxCloudFbm3/);
   }
+  assert.match(WORLD_SKY_FRAGMENT_GLSL, /ashfoxEvalPhysicalSky\(/);
   assert.match(WORLD_AERIAL_FRAG_BODY, /worldFog\(/);
-  assert.match(WORLD_WATER_FRAGMENT_GLSL, /worldFog\(-V, dist, vWorldPos.y, vSkyAccess\)/);
+  assert.match(WORLD_WATER_FRAGMENT_GLSL, /worldFog\(vWorldPos, vSkyAccess\)/);
+  assert.match(
+    WORLD_WATER_VERTEX_GLSL,
+    /if \(fade > 0\.0\) \{\s+disp = fade \* ashfoxWaterMotion\([\s\S]*ashfoxWaterNormal\(/,
+  );
+  assert.doesNotMatch(WORLD_WATER_FRAGMENT_GLSL, /vertDepthM <= 12\.0|distNormFade >= 0\.05/);
 }
 
 // 2. Single-pass Terrain Surface Setup, Analytic Voxel TBN, bounded POM (5..10m), 0 dihedral math

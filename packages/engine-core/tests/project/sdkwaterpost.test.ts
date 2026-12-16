@@ -6,6 +6,7 @@ import {
   bindWorldRootPom,
   buildWaterElevationGrid,
   createAshfoxRuntime,
+  createAshfoxUnderwaterController,
   createAshfoxWorldAtmosphere,
   createAshfoxWorldPost as createWorldPost,
   deduplicateWorldMaterials,
@@ -97,11 +98,18 @@ export const assertSinglePassWorldPost = (): void => {
     clearDepth: () => passCalls.push({ kind: 'clearDepth', drawn: [] }),
     render: (s: THREE.Scene, c: THREE.Camera) => {
       const drawn: string[] = [];
-      if (s === postScene) collectDrawn(s, c, drawn);
+      if (s === postScene || s.name === 'ashfoxWaterPass') collectDrawn(s, c, drawn);
       else
         for (const ch of s.children)
           drawn.push(`post_tri_${(ch as THREE.Mesh).geometry?.getAttribute('position')?.count}`);
-      const kind = s === postScene ? 'render' : activeTarget ? 'fx' : 'uber_post';
+      const kind =
+        s === postScene
+          ? 'render'
+          : s.name === 'ashfoxWaterPass'
+            ? 'water'
+            : activeTarget
+              ? 'fx'
+              : 'uber_post';
       passCalls.push({ kind, drawn });
     },
     readRenderTargetPixels: noop,
@@ -128,6 +136,11 @@ export const assertSinglePassWorldPost = (): void => {
   assert.equal(opaqueRenders.length, 1, 'opaque world rendered once');
   assert.equal(opaqueRenders[0]!.drawn.includes('c_0_0_lod0_water'), false);
   const waterPassCall = passCalls.find((p) => p.drawn.includes('c_0_0_lod0_water'));
+  assert.equal(
+    waterPassCall?.kind,
+    'water',
+    'water drawn in dedicated pass without full scene traverse',
+  );
   assert.deepEqual(waterPassCall?.drawn, ['c_0_0_lod0_water']);
   const uberPostCalls = passCalls.filter((p) => p.kind === 'uber_post');
   assert.equal(uberPostCalls.length, 1);
@@ -153,10 +166,31 @@ export const assertSinglePassWorldPost = (): void => {
   );
   const waterMeshRef: THREE.Mesh = postWater;
   const waterShaderMat = waterMeshRef.material as THREE.ShaderMaterial;
+  assert.equal(waterShaderMat.depthWrite, true, 'water pass holds depthWrite stably while enabled');
+  assert.equal(waterShaderMat.blending, THREE.NoBlending, 'water pass holds NoBlending stably');
   assert.equal(waterShaderMat.uniforms.uHasSceneDepth?.value, 1);
   assert.ok(waterShaderMat.uniforms.uSceneColorMap?.value !== null);
   assert.ok(waterShaderMat.uniforms.uSceneDepthMap?.value instanceof THREE.DepthTexture);
+  // Hidden parent suppresses water pass even when camera faces water.
+  postCam.position.set(0, 0, 8);
+  postCam.lookAt(0, 0, 0);
+  postCam.updateMatrixWorld(true);
+  postTerrain.visible = false;
+  const passesBeforeHidden = passCalls.length;
+  assert.equal(postChain.render(postCam), true);
+  assert.equal(
+    passCalls.slice(passesBeforeHidden).some((p) => p.kind === 'water'),
+    false,
+    'hidden ancestor suppresses water pass',
+  );
+  postTerrain.visible = true;
   postChain.setEnabled(false);
+  assert.equal(waterShaderMat.depthWrite, false, 'setEnabled(false) restores depthWrite');
+  assert.equal(
+    waterShaderMat.blending,
+    THREE.NormalBlending,
+    'setEnabled(false) restores blending',
+  );
   assert.equal(waterShaderMat.uniforms.uHasSceneDepth?.value, 0);
   assert.equal(waterShaderMat.uniforms.uSceneColorMap?.value, null);
   assert.equal(waterShaderMat.uniforms.uSceneDepthMap?.value, null);
@@ -198,23 +232,94 @@ const runGridTests = (): void => {
   const gx = Math.floor(-triGrid.minX / triGrid.cellSize);
   const gz = Math.floor(-triGrid.minZ / triGrid.cellSize);
   assert.equal(triGrid.wetMask[gz * triGrid.cols + gx], 0, 'dry gap stays unwatered');
+  // Dry interior cave below seaLevel stays dry even when a horizon skirt exists at seaLevel.
+  const skirtGeo = new THREE.PlaneGeometry(2400, 2400).rotateX(-Math.PI / 2);
+  const skirtMesh = new THREE.Mesh(skirtGeo, splitMat);
+  skirtMesh.position.y = 10;
+  const pondMesh = mkW('pond_LOD0', 2);
+  pondMesh.position.set(-16, 2, -16);
+  const { grid: caveGrid } = buildWaterElevationGrid([pondMesh, skirtMesh], {
+    minX: -32,
+    minZ: -32,
+    maxX: 32,
+    maxZ: 32,
+  });
+  const dryCave = resolveCameraWaterSample(
+    caveGrid,
+    new THREE.Vector3(20, 4, 20),
+    new THREE.Vector3(0, 0, -1),
+    10,
+  );
+  assert.equal(dryCave.submerged, false, 'dry cave inside bounds stays dry below horizon skirt');
+  const outerOcean = resolveCameraWaterSample(
+    caveGrid,
+    new THREE.Vector3(200, 4, 200),
+    new THREE.Vector3(0, 0, -1),
+    10,
+  );
+  assert.equal(
+    outerOcean.submerged,
+    true,
+    'camera outside bounds below horizon skirt is submerged',
+  );
+  assert.ok(Math.abs(outerOcean.uwY - 10) < 1e-6);
+  // Underwater controller reuses cached stamps on unchanged batches and invalidates on add/move/remove.
+  const uwCtrl = createAshfoxUnderwaterController(undefined, {
+    minX: -32,
+    minZ: -32,
+    maxX: 32,
+    maxZ: 32,
+  });
+  const meshSet = new Set([pondMesh, skirtMesh]);
+  assert.equal(uwCtrl.refreshMeshes(meshSet, 10), true, 'initial refresh builds grid');
+  assert.equal(uwCtrl.refreshMeshes(meshSet, 10), false, 'unchanged meshes skip rebuild');
+  pondMesh.position.set(16, 3, 16);
+  assert.equal(uwCtrl.refreshMeshes(meshSet, 10), true, 'moved mesh invalidates stamp');
+  assert.equal(
+    resolveCameraWaterSample(
+      uwCtrl.getWaterGrid(),
+      new THREE.Vector3(16, 2, 16),
+      new THREE.Vector3(0, 0, -1),
+      10,
+    ).submerged,
+    true,
+  );
+  meshSet.delete(pondMesh);
+  assert.equal(uwCtrl.refreshMeshes(meshSet, 10), true, 'unloaded mesh clears cells');
+  assert.equal(
+    resolveCameraWaterSample(
+      uwCtrl.getWaterGrid(),
+      new THREE.Vector3(16, 2, 16),
+      new THREE.Vector3(0, 0, -1),
+      10,
+    ).submerged,
+    false,
+  );
+  // Shore DataTexture reuse across updates and disposal on null/dispose.
+  const atmoScene = new THREE.Scene();
+  uwCtrl.dispose(atmoScene);
+  const atmo = createAshfoxWorldAtmosphere(atmoScene);
+  atmo.setShoreGrid(caveGrid);
+  const shoreTex1 = atmo.getWetnessUniforms().uAshfoxShoreMap.value;
+  let disposedCount = 0;
+  shoreTex1.addEventListener('dispose', () => {
+    disposedCount += 1;
+  });
+  atmo.setShoreGrid(caveGrid);
+  assert.equal(
+    atmo.getWetnessUniforms().uAshfoxShoreMap.value,
+    shoreTex1,
+    'setShoreGrid reuses DataTexture across same-dimension batches',
+  );
+  assert.equal(disposedCount, 0, 'reused shore texture is not disposed on update');
+  atmo.setShoreGrid(null);
+  assert.equal(disposedCount, 1, 'setShoreGrid(null) disposes owned shore texture');
+  atmo.dispose();
+  skirtGeo.dispose();
+  pondMesh.geometry.dispose();
+  (pondMesh.material as THREE.Material).dispose();
   poolGeo.dispose();
   splitMat.dispose();
-  const binChunk = {
-    heights: new Float32Array([0, 0, 0, 0]),
-    waterTops: new Float32Array([7.5, 7.5, 7.5, 7.5]),
-    gridSize: 2,
-    size: 16,
-  };
-  for (const input of [binChunk, new Map([['0_0', binChunk]]), { '0_0': binChunk }]) {
-    const s = resolveCameraWaterSample(
-      buildWaterElevationGrid([], input).grid,
-      new THREE.Vector3(0, 5, 0),
-      new THREE.Vector3(0, 0, -1),
-      0,
-    );
-    assert.equal(s.submerged && s.uwY === 7.5, true);
-  }
   [lod0Water, lod1Water].forEach((w) => {
     w.geometry.dispose();
     (w.material as THREE.Material).dispose();

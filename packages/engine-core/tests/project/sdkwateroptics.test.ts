@@ -286,7 +286,7 @@ for (const [rel, dialect] of WATER_SHADERS) {
   );
   assert.match(
     three,
-    /float alpha = ashfoxWaterCompositeAlpha\([^;]*cascadeSheetAlpha, fallMask\), uHasSceneDepth\);/,
+    /if \(alpha < 0\.999\) \{\s+col = ashfoxWaterSceneComposite\(col, texture2D\(uSceneColorMap, screenUv\)\.rgb, alpha\);/,
   );
 
   const gd = generateAllRuntimeSdks(['world.demo']).godot.find(
@@ -324,13 +324,16 @@ for (const [rel, dialect] of WATER_SHADERS) {
   assert.match(unity, /safeRefrUv = validRefr \? refrUv : screenUv;/);
   assert.match(
     unity,
-    /float3 sceneBed = hasSceneColor > 0\.5 \? ashfoxWaterSceneSample\(safeRefrUv, sceneSource\) : inScatter;\s*float3 sceneBehind = hasSceneColor > 0\.5 \? ashfoxWaterSceneSample\(screenUv, sceneSource\) : sceneBed;\s*float3 body = ashfoxBeerLambertBody\(sceneBed, inScatter, transmit\);/,
+    /float3 sceneBed = hasSceneColor > 0\.5 \? ashfoxWaterSceneSample\(safeRefrUv, sceneSource\) : inScatter;\s*float3 body = ashfoxBeerLambertBody\(sceneBed, inScatter, transmit\);/,
   );
   assert.match(
     unity,
     /float3 col = ashfoxWaterComposite\(body, reflCol, transmit, reflWeight, surfaceAlpha, hasSceneColor\);/,
   );
-  assert.match(unity, /return ashfoxWaterSceneComposite\(col, sceneBehind, alpha\);/);
+  assert.match(
+    unity,
+    /if \(alpha < 0\.999\) \{\s+float3 sceneBehind = hasSceneColor > 0\.5 \? ashfoxWaterSceneSample\(screenUv, sceneSource\) : sceneBed;\s+col = ashfoxWaterSceneComposite\(col, sceneBehind, alpha\);\s+\}/,
+  );
   assert.doesNotMatch(unity, /SRPDefaultUnlit|ZWrite Off|Cull Back/);
   assert.doesNotMatch(unity, /^\s*Blend (?!Off\b)/m, 'water blending is disabled');
   assert.match(unity, /ashfoxSchlickFresnel\(dot\(N, V\), _FresnelF0, _FresnelMax\)/);
@@ -428,7 +431,7 @@ for (const [rel, dialect] of WATER_SHADERS) {
       for (const octaves of [1, 2]) {
         const caustics = [[1, -depth, 2], 0, [0, 1, 0], 2];
         compare(
-          'ashfoxWaterSunCausticsOctaves',
+          'ashfoxWaterSunCaustics',
           [...caustics, value('caustics_strength'), value('uWaterAbsorbCoeff'), octaves],
           [...caustics, resolved.causticStrength, resolved.extinctionPerMeter, octaves],
           [...caustics, csValue('_CausticsStrength'), csValue('_Extinction'), octaves],

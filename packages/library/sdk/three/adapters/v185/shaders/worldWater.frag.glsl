@@ -152,7 +152,7 @@ vec3 ashfoxWaterSkyFallback(vec3 dir, vec3 sunDir, vec3 horizonColor, vec3 skyCo
   float h = clamp(dir.y, 0.0, 1.0);
   vec3 skyCol = mix(horizonColor, skyColor, pow(h, 0.55));
   float sunDot = max(dot(normalize(dir), sunDir), 0.0);
-  return skyCol + sunColor * (pow(sunDot, 220.0) * 1.45 + pow(sunDot, 16.0) * 0.16);
+  return skyCol + sunColor * (pow(sunDot, 16.0) * 0.16);
 }
 
 float ashfoxWaterReflectionAccess(float skyAccess) {
@@ -275,7 +275,7 @@ float ashfoxWaterCausticPattern(vec2 surfXZ, float time, float octaves) {
 
 // Sun-driven bed caustics: Snell-projects bedWorld to surfaceY along refracted sunDir (n = 1.333),
 // evaluates 1 or 2 cellular octaves, and scales by sun N.L, daylight, and sun-path Beer-Lambert.
-vec3 ashfoxWaterSunCausticsOctaves(vec3 bedWorld, float surfaceY, vec3 sunDir, float time, float strength, vec3 rgbExtinction, float octaves) {
+vec3 ashfoxWaterSunCaustics(vec3 bedWorld, float surfaceY, vec3 sunDir, float time, float strength, vec3 rgbExtinction, float octaves) {
   float depthM = surfaceY - bedWorld.y;
   if (depthM <= 0.0 || strength <= 0.0 || sunDir.y <= 0.0) {
     return vec3(0.0);
@@ -292,47 +292,31 @@ vec3 ashfoxWaterSunCausticsOctaves(vec3 bedWorld, float surfaceY, vec3 sunDir, f
   return sunTransmit * (pattern * strength * sunNdotL * daylight * shoreFade);
 }
 
-vec3 ashfoxWaterSunCaustics(vec3 bedWorld, float surfaceY, vec3 sunDir, float time, float strength, vec3 rgbExtinction) {
-  return ashfoxWaterSunCausticsOctaves(bedWorld, surfaceY, sunDir, time, strength, rgbExtinction, 2.0);
-}
-
-// Procedural contact, flow-advected trail, and wave-crest foam; zero in open deep water away from crests.
-float ashfoxWaterFoam(float depthDiffM, vec2 flowUv, float time, float crest, float style, float strength, float bandM, float persistenceS) {
+// Procedural vertical-depth contact and cascade/rapids foam; zero in open deep water away from cascades.
+float ashfoxWaterFoam(float vertDepthM, vec2 flowUv, float time, float cascadeMask, float style, float strength, float bandM, float persistenceS) {
   if (style < 0.5 || strength <= 0.0) {
     return 0.0;
   }
-  float depth = max(depthDiffM, 0.0);
+  float depth = max(vertDepthM, 0.0);
   float band = max(bandM, 0.02);
-  float persist = clamp(persistenceS / 1.8, 0.25, 2.5);
-  float drift = 1.0 / persist;
+  float drift = 1.0 / clamp(persistenceS / 1.8, 0.25, 2.5);
   float isSurf = smoothstep(1.0, 2.0, style) * (1.0 - smoothstep(2.0, 3.0, style));
   float isRapids = smoothstep(2.0, 3.0, style);
   float contactMask = 1.0 - smoothstep(0.0, band, depth);
-  float trailMaxM = band * (1.0 + 0.65 * persist);
-  float trailEnv = (1.0 - smoothstep(band * 0.2, trailMaxM, depth)) * smoothstep(0.0, band * 0.15, depth);
-  float crestThresh = 0.48 - isSurf * 0.12 - isRapids * 0.16;
-  float crestEnv = smoothstep(crestThresh, 0.92, clamp(crest, 0.0, 1.0));
-  if (contactMask <= 0.0 && trailEnv <= 0.0 && crestEnv <= 0.0) {
+  float crestThresh = 0.48 - isRapids * 0.16;
+  float crestEnv = smoothstep(crestThresh, 0.92, clamp(cascadeMask, 0.0, 1.0));
+  if (contactMask <= 0.0 && crestEnv <= 0.0) {
     return 0.0;
   }
+  float n1 = ashfoxValueNoise(flowUv * 4.5 + vec2(time * 0.26, -time * 0.19) * drift);
   float contactFoam = 0.0;
-  float crestFoam = 0.0;
-  if (contactMask > 0.0 || crestEnv > 0.0) {
-    float n1 = ashfoxValueNoise(flowUv * 4.5 + vec2(time * 0.26, -time * 0.19) * drift);
-    if (contactMask > 0.0) {
-      float n2 = ashfoxValueNoise(flowUv * 11.0 - vec2(time * 0.17, time * 0.14) * drift);
-      float innerEdge = 1.0 - smoothstep(0.0, band * 0.32, depth);
-      contactFoam = contactMask * smoothstep(0.38, 0.80, n1 * 0.55 + n2 * 0.45 + innerEdge * 0.42);
-    }
-    crestFoam = crestEnv * smoothstep(0.42, 0.78, n1) * (0.45 + isSurf * 0.45 + isRapids * 0.55);
+  if (contactMask > 0.0) {
+    float n2 = ashfoxValueNoise(flowUv * 11.0 - vec2(time * 0.17, time * 0.14) * drift);
+    float innerEdge = 1.0 - smoothstep(0.0, band * 0.32, depth);
+    contactFoam = contactMask * smoothstep(0.38, 0.80, n1 * 0.55 + n2 * 0.45 + innerEdge * 0.42);
   }
-  float trailFoam = 0.0;
-  if (trailEnv > 0.0) {
-    float trailN = ashfoxValueNoise(flowUv * 7.5 - vec2(time * 0.45, time * 0.28));
-    float trailThresh = 0.56 - 0.08 * clamp(persist - 1.0, 0.0, 1.5);
-    trailFoam = trailEnv * smoothstep(trailThresh, 0.88, trailN) * (0.45 + 0.35 * isRapids + 0.20 * isSurf);
-  }
-  float combined = max(max(contactFoam * (1.0 + isSurf * 0.30), trailFoam), crestFoam);
+  float crestFoam = crestEnv > 0.0 ? crestEnv * smoothstep(0.42, 0.78, n1) * (0.45 + isRapids * 0.55) : 0.0;
+  float combined = max(contactFoam * (1.0 + isSurf * 0.30), crestFoam);
   return clamp(combined * strength, 0.0, 1.0);
 }
 
@@ -457,7 +441,6 @@ void main() {
   if (uHasSceneDepth > 0.5) {
     centerDepth = texture2D(uSceneDepthMap, screenUv).r;
     centerSceneZ = linearizeSceneDepth(centerDepth);
-    if (centerSceneZ + 0.025 < vViewZ) discard;
   }
 
   vec3 toCam = cameraPosition - vWorldPos;
@@ -494,8 +477,6 @@ void main() {
   bool ocean = flowSpd < 0.04;
   float footprint = length(fwidth(worldXZ));
   if (ocean) {
-    // Break periodic rows without changing the flow coordinates of rivers or falls.
-    baseUv += 0.38 * vec2(ashfoxValueNoise(baseUv), ashfoxValueNoise(baseUv + vec2(4.2, 7.1)));
     gain *= 1.0 - smoothstep(0.04, 0.32, footprint);
   }
   mat2 turn = mat2(0.8, 0.6, -0.6, 0.8);
@@ -569,25 +550,25 @@ void main() {
     body = ashfoxBeerLambertBody(texture2D(uSceneColorMap, safeRefrUv).rgb, inScatter, transmit);
   }
 
+  float reflAccess = ashfoxWaterReflectionAccess(skyAccess);
+  float fresnel = ashfoxSchlickFresnel(dot(N, V), ASHFOX_FRESNEL_F0, ASHFOX_FRESNEL_MAX);
+  float reflWeight = fresnel * reflAccess;
+
   float clearSkyGate = (1.0 - smoothstep(0.55, 0.80, clamp(uCloudCoverage, 0.0, 1.0))) * (1.0 - rainOvercast * 0.85);
-  if (vertDepthM > 0.0 && vertDepthM <= 12.0 && distNormFade >= 0.05 && clearSkyGate > 0.001) {
-    float causticGain = max(uCausticsStrength, 0.0) / ASHFOX_DEFAULT_CAUSTICS_STRENGTH;
-    vec3 rawCaustics = uWaterCausticOctaves >= 1.5
-      ? ashfoxWaterSunCaustics(bedWorldPos, vWorldPos.y, L, t, causticGain, extinction)
-      : ashfoxWaterSunCausticsOctaves(bedWorldPos, vWorldPos.y, L, t, causticGain, extinction, 1.0);
+  float causticGain = max(uCausticsStrength, 0.0) / ASHFOX_DEFAULT_CAUSTICS_STRENGTH;
+  float causticVis = dot(transmit * sunIrrad, vec3(0.2126, 0.7152, 0.0722)) * (1.0 - reflWeight) * clearSkyGate * (1.0 - fallMask) * causticGain * clamp(L.y, 0.0, 1.0);
+  if (vertDepthM > 0.0 && L.y > 0.0 && causticVis > 0.02) {
+    vec3 rawCaustics = ashfoxWaterSunCaustics(bedWorldPos, vWorldPos.y, L, t, causticGain, extinction, uWaterCausticOctaves);
     body += waterBedCausticLight(rawCaustics, sunIrrad, extinction, viewPathM) * clearSkyGate * (1.0 - fallMask);
   }
 
   float sssWeight = clamp(vWaveCrest * 0.75 + crestMask * 0.95 + fallMask * 0.45, 0.0, 1.2);
   body += ashfoxWaterSss(V, L, sunIrrad, uWaterSssTint, sssWeight * (0.35 + 0.65 * clarity));
 
-  float reflAccess = ashfoxWaterReflectionAccess(skyAccess);
   vec3 R = reflect(-V, N);
   R.y = max(R.y, 0.03);
   vec3 refl = sampleEnvReflection(R, L);
 
-  float fresnel = ashfoxSchlickFresnel(dot(N, V), ASHFOX_FRESNEL_F0, ASHFOX_FRESNEL_MAX);
-  float reflWeight = fresnel * reflAccess;
   float surfaceAlpha = ashfoxWaterSurfaceAlpha(transmit, reflWeight, ASHFOX_WATER_MIN_ALPHA);
   vec3 col = ashfoxWaterComposite(body, refl, transmit, reflWeight, surfaceAlpha, uHasSceneDepth);
 
@@ -600,14 +581,15 @@ void main() {
     vec2(vUv.x * ASHFOX_WATER_UV_METRES * 1.35, fallUvY / (0.85 + 0.25 * gravStretch) - t * 2.15),
     fallMask
   );
-  float foamCrest = clamp(max(vWaveCrest * max(marine, step(1.5, uFoamStyle) * 0.65), max(crestMask, max(fallMask * 0.75, impactMask))), 0.0, 1.0);
-  float foam = ashfoxWaterFoam(contactDepthM, flowUv, t, foamCrest, uFoamStyle, uFoamStrength, foamBandM, uFoamPersistenceS) * (0.35 + 0.65 * distNormFade);
+  float foamCrest = clamp(max(crestMask, max(fallMask * 0.75, impactMask)), 0.0, 1.0);
+  float foam = ashfoxWaterFoam(vertDepthM, flowUv, t, foamCrest, uFoamStyle, uFoamStrength, foamBandM, uFoamPersistenceS) * (0.35 + 0.65 * distNormFade);
   float foamMix = clamp(foam * 0.68, 0.0, 0.68);
-  col = mix(col, vec3(ASHFOX_FOAM_RGB), foamMix);
+  vec3 foamCol = vec3(ASHFOX_FOAM_RGB) * ashfoxWaterIrradiance(ambientIrrad, directSunIrrad, dot(surfN, L));
+  col = mix(col, foamCol, foamMix);
   float cascadeSheetAlpha = clamp(mix(ASHFOX_CASCADE_CORE_ALPHA_MIN, ASHFOX_CASCADE_CORE_ALPHA_MAX, foam), ASHFOX_CASCADE_CORE_ALPHA_MIN, ASHFOX_CASCADE_CORE_ALPHA_MAX);
   float alpha = ashfoxWaterCompositeAlpha(mix(max(surfaceAlpha, foam * 0.52), cascadeSheetAlpha, fallMask), uHasSceneDepth);
 
-  vec4 vAshfoxAerial = worldFog(-V, dist, vWorldPos.y, vSkyAccess);
+  vec4 vAshfoxAerial = worldFog(vWorldPos, vSkyAccess);
   col = mix(col, vAshfoxAerial.rgb, vAshfoxAerial.a);
   if (uIsUnderwater > 0.0) {
     float cosThetaI = max(0.0, dot(-V, N));
@@ -626,7 +608,9 @@ void main() {
 
   col = softShoulderCap(col, ASHFOX_BLOOM_SAFE_MAX_LUM);
   if (uHasSceneDepth > 0.5) {
-    col = ashfoxWaterSceneComposite(col, texture2D(uSceneColorMap, screenUv).rgb, alpha);
+    if (alpha < 0.999) {
+      col = ashfoxWaterSceneComposite(col, texture2D(uSceneColorMap, screenUv).rgb, alpha);
+    }
     alpha = 0.0; // Reflection is already in the fogged surface.
   }
   gl_FragColor = vec4(col, alpha);

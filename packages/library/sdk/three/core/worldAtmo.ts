@@ -100,12 +100,11 @@ export interface AshfoxAerialUniforms {
   readonly uAshfoxReceiverPass: { value: boolean };
   readonly uAerialZenith: { value: THREE.Color };
   readonly uAerialHorizon: { value: THREE.Color };
+  readonly uAerialFogColor: { value: THREE.Color };
   readonly uAerialSunDir: { value: THREE.Vector3 };
   readonly uAerialSunColor: { value: THREE.Color };
   readonly uAerialFogDensity: { value: number };
   readonly uAerialHeightFalloff: { value: number };
-  readonly uAerialMieHalo: { value: number };
-  readonly uAerialAlpenglow: { value: number };
   readonly uAerialRefY: { value: number };
   readonly uAerialMistAltitude: { value: number };
   readonly uAerialMistDensity: { value: number };
@@ -160,12 +159,11 @@ export function createAerialUniforms(t: AtmoTuningSpec): AshfoxAerialUniforms {
     uAshfoxReceiverPass: { value: false },
     uAerialZenith: { value: new THREE.Color(t.fallbackSkyColor) },
     uAerialHorizon: { value: new THREE.Color(t.fallbackHorizonColor) },
+    uAerialFogColor: { value: new THREE.Color(t.fallbackFogColor) },
     uAerialSunDir: { value: new THREE.Vector3(0.45, 0.78, -0.42).normalize() },
     uAerialSunColor: { value: new THREE.Color(1, 0.96, 0.88) },
     uAerialFogDensity: { value: t.fallbackFogDensity },
     uAerialHeightFalloff: { value: t.defaultFogHeightFalloff },
-    uAerialMieHalo: { value: t.defaultMieHalo },
-    uAerialAlpenglow: { value: t.defaultAlpenglow },
     uAerialRefY: { value: 0 },
     uAerialMistAltitude: { value: 0 },
     uAerialMistDensity: { value: 0 },
@@ -173,14 +171,8 @@ export function createAerialUniforms(t: AtmoTuningSpec): AshfoxAerialUniforms {
   };
 }
 
-function createEmptyShoreTexture(): THREE.DataTexture {
-  const tex = new THREE.DataTexture(
-    new Uint8Array([0, 0, 0, 255]),
-    1,
-    1,
-    THREE.RGBAFormat,
-    THREE.UnsignedByteType,
-  );
+function createShoreTexture(data: Uint8Array, width: number, height: number): THREE.DataTexture {
+  const tex = new THREE.DataTexture(data, width, height, THREE.RGBAFormat, THREE.UnsignedByteType);
   tex.minFilter = THREE.NearestFilter;
   tex.magFilter = THREE.NearestFilter;
   tex.wrapS = THREE.ClampToEdgeWrapping;
@@ -201,7 +193,10 @@ const SHORE_NEIGHBORS: readonly (readonly [number, number, number])[] = [
   [1, 1, 0.72],
 ];
 
-function packShoreGridTexture(grid: AshfoxWaterElevationGrid | null): {
+function packShoreGridTexture(
+  grid: AshfoxWaterElevationGrid | null,
+  existing: THREE.DataTexture | null,
+): {
   readonly texture: THREE.DataTexture;
   readonly minH: number;
   readonly spanH: number;
@@ -225,7 +220,14 @@ function packShoreGridTexture(grid: AshfoxWaterElevationGrid | null): {
   minH -= 1;
   maxH += 1;
   const spanH = Math.max(1, maxH - minH);
-  const data = new Uint8Array(total * 4);
+  const reusable =
+    existing &&
+    existing.image.width === grid.cols &&
+    existing.image.height === grid.rows &&
+    existing.image.data instanceof Uint8Array &&
+    existing.image.data.length === total * 4;
+  const data = reusable ? (existing.image.data as Uint8Array) : new Uint8Array(total * 4);
+  let dirty = !reusable;
   for (let gz = 0; gz < grid.rows; gz += 1) {
     for (let gx = 0; gx < grid.cols; gx += 1) {
       const idx = gz * grid.cols + gx;
@@ -242,37 +244,31 @@ function packShoreGridTexture(grid: AshfoxWaterElevationGrid | null): {
           const nIdx = nz * grid.cols + nx;
           if (grid.wetMask[nIdx] !== 1) continue;
           const nw = grid.maxWaterY[nIdx]!;
-          if (!Number.isFinite(nw)) continue;
-          if (w > prox || (w === prox && nw > wy)) {
+          if (Number.isFinite(nw) && (w > prox || (w === prox && nw > wy))) {
             prox = w;
             wy = nw;
           }
         }
       }
       const o = idx * 4;
-      if (prox > 0 && Number.isFinite(wy)) {
-        const t = Math.min(1, Math.max(0, (wy - minH) / spanH));
-        const q = Math.round(t * 65535);
-        data[o] = (q >> 8) & 0xff;
-        data[o + 1] = q & 0xff;
-        data[o + 2] = Math.round(prox * 255);
+      const q =
+        prox > 0 && Number.isFinite(wy)
+          ? Math.round(Math.min(1, Math.max(0, (wy - minH) / spanH)) * 65535)
+          : 0;
+      const r = (q >> 8) & 0xff;
+      const g = q & 0xff;
+      const b = prox > 0 && Number.isFinite(wy) ? Math.round(prox * 255) : 0;
+      if (data[o] !== r || data[o + 1] !== g || data[o + 2] !== b || data[o + 3] !== 255) {
+        data[o] = r;
+        data[o + 1] = g;
+        data[o + 2] = b;
+        data[o + 3] = 255;
+        dirty = true;
       }
-      data[o + 3] = 255;
     }
   }
-  const texture = new THREE.DataTexture(
-    data,
-    grid.cols,
-    grid.rows,
-    THREE.RGBAFormat,
-    THREE.UnsignedByteType,
-  );
-  texture.minFilter = THREE.NearestFilter;
-  texture.magFilter = THREE.NearestFilter;
-  texture.wrapS = THREE.ClampToEdgeWrapping;
-  texture.wrapT = THREE.ClampToEdgeWrapping;
-  texture.generateMipmaps = false;
-  texture.needsUpdate = true;
+  const texture = reusable ? existing : createShoreTexture(data, grid.cols, grid.rows);
+  if (reusable && dirty) texture.needsUpdate = true;
   return {
     texture,
     minH,
@@ -899,7 +895,7 @@ export function createAshfoxWorldAtmosphere(
   const wetnessTuning = options?.wetnessTuning ?? WETNESS_TUNING;
   const wetness =
     options?.wetnessController ?? new WetnessController(DEFAULT_WETNESS_STATE, WETNESS_DYNAMICS);
-  const emptyShoreTex = createEmptyShoreTexture();
+  const emptyShoreTex = createShoreTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
   let ownedShoreTex: THREE.DataTexture | null = null;
   const wetnessUniforms = createWetnessUniforms(wetnessTuning, emptyShoreTex);
   syncWetnessUniforms(wetnessUniforms, wetness);
@@ -1209,6 +1205,7 @@ export function createAshfoxWorldAtmosphere(
     (u.uAlpenglow as { value: number }).value = resolved.alpenglow;
     aerial.uAerialZenith.value.copy(u.uZenith!.value as THREE.Color);
     aerial.uAerialHorizon.value.copy(u.uHorizon!.value as THREE.Color);
+    aerial.uAerialFogColor.value.copy(u.uHaze!.value as THREE.Color);
     aerial.uAerialSunDir.value.copy(sunDir);
     stageDaylight = sun.daylight;
     applyStageFill(resolved, sun);
@@ -1229,8 +1226,6 @@ export function createAshfoxWorldAtmosphere(
       aerialProf.fogDensityScale;
     aerial.uAerialFogDensity.value = density;
     aerial.uAerialHeightFalloff.value = resolved.fogHeightFalloff;
-    aerial.uAerialMieHalo.value = resolved.mieHalo;
-    aerial.uAerialAlpenglow.value = resolved.alpenglow;
     aerial.uAerialRefY.value = typeof meta?.seaLevel === 'number' ? meta.seaLevel : 0;
     aerial.uAerialMistAltitude.value = resolved.valleyMistAltitude;
     aerial.uAerialMistDensity.value = resolved.valleyMistDensity;
@@ -1392,15 +1387,16 @@ export function createAshfoxWorldAtmosphere(
       wetness.setTargetRain(intensity);
     },
     setShoreGrid: (grid: AshfoxWaterElevationGrid | null) => {
-      ownedShoreTex?.dispose();
-      ownedShoreTex = null;
-      const packed = packShoreGridTexture(grid);
+      const packed = packShoreGridTexture(grid, ownedShoreTex);
       if (!packed) {
+        ownedShoreTex?.dispose();
+        ownedShoreTex = null;
         wetnessUniforms.uAshfoxShoreMap.value = emptyShoreTex;
         wetnessUniforms.uAshfoxShoreBounds.value.set(0, 0, 0, 0);
         wetnessUniforms.uAshfoxShoreRange.value.set(0, 1, 0, 0);
         return;
       }
+      if (ownedShoreTex && ownedShoreTex !== packed.texture) ownedShoreTex.dispose();
       ownedShoreTex = packed.texture;
       wetnessUniforms.uAshfoxShoreMap.value = packed.texture;
       wetnessUniforms.uAshfoxShoreBounds.value.set(

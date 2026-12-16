@@ -75,8 +75,25 @@ const testRefractedSampleGeometry = (): void => {
     return new Vector3(x, y, ndcDepth).unproject(camera);
   };
 
-  assert.match(AUTHORED_FRAG, /contactDepthM = .*max\(centerSceneZ - vViewZ, 0\.0\)/);
-  assert.match(AUTHORED_FRAG, /ashfoxWaterFoam\(contactDepthM,/);
+  assert.match(AUTHORED_FRAG, /ashfoxWaterFoam\(vertDepthM,/);
+  // Vertical depth is pitch-invariant (surface.y - bed.y) while view-space depth varies with pitch.
+  const shallowBed = new Vector3(7, -0.25, 0);
+  const pitches: number[] = [];
+  for (const camY of [2, 12]) {
+    const camP = new PerspectiveCamera(60, 16 / 9, 0.1, 100);
+    camP.position.set(-3, camY, 8);
+    camP.lookAt(surface);
+    camP.updateMatrixWorld();
+    const [viewPath, vertDepth] = vec(
+      evaluateKernel(FRAG_KERNEL_SRC, 'waterOpticalDepths', [
+        surface.toArray(),
+        shallowBed.toArray(),
+      ]),
+    );
+    assertNear(vertDepth!, 0.25);
+    pitches.push(viewPath!);
+  }
+  assertNear(pitches[0]!, pitches[1]!);
   for (const [localDepth, refractedDepth] of [
     [0.04, 5],
     [5, 0.04],
@@ -133,8 +150,10 @@ const testCausticLightPaths = (): void => {
   const viewPath = 3;
   const sunPath = 2 / Math.sqrt(1 - (sun[0]! * 0.7501875) ** 2);
   const sample = [bed, 0, sun, 1, 1];
-  const pattern = vec(evaluateKernel(KERNEL_SRC, 'ashfoxWaterSunCaustics', [...sample, [0, 0, 0]]));
-  const caustics = vec(evaluateKernel(KERNEL_SRC, 'ashfoxWaterSunCaustics', [...sample, ext]));
+  const pattern = vec(
+    evaluateKernel(KERNEL_SRC, 'ashfoxWaterSunCaustics', [...sample, [0, 0, 0], 2]),
+  );
+  const caustics = vec(evaluateKernel(KERNEL_SRC, 'ashfoxWaterSunCaustics', [...sample, ext, 2]));
   const combined = vec(
     evaluateKernel(FRAG_KERNEL_SRC, 'waterBedCausticLight', [caustics, irradiance, ext, viewPath]),
   );

@@ -234,8 +234,8 @@ vec4 ashfoxEvalNativeAerial(
   float farMix = smoothstep(midM, farM, dist);
   float sunLen = length(sunDir);
   float sunDot = max(dot(ray / max(dist, 0.0001), sunLen > 0.0001 ? sunDir / sunLen : vec3(0.0, 1.0, 0.0)), 0.0);
-  vec3 midSteel = mix(zenith * 1.12, mix(vec3(0.46, 0.62, 0.82), horizon, 0.28), 0.54);
-  vec3 farHaze = mix(mix(vec3(0.58, 0.74, 0.92), horizon, 0.65), fogColor, 0.42);
+  vec3 midSteel = mix(zenith * 1.12, horizon, 0.54);
+  vec3 farHaze = mix(horizon, fogColor, 0.42);
   vec3 scatter = mix(midSteel, farHaze, farMix) + sunColor * ashfoxAerialMiePhase(sunDot) * 0.28 * farMix;
   return ashfoxEvalAerialFog(
     dist, camPos.y, worldPos.y, refY, density, heightFalloff,

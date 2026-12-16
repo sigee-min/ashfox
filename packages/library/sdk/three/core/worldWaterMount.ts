@@ -18,7 +18,6 @@ import {
 import {
   createAshfoxUnderwaterController,
   type AshfoxUnderwaterController,
-  type AshfoxWaterHeightBinsInput,
 } from './worldUnderwater';
 
 type BeforeRenderHook = (
@@ -59,7 +58,6 @@ interface WaterMountState {
   readonly waterBodies: readonly ResolvedWater[] | undefined;
   readonly quality: LookQualityTier | undefined;
   readonly worldFlowSpeed: number | undefined;
-  readonly heightBins: AshfoxWaterHeightBinsInput | undefined;
   exportedWater: AshfoxExportedWaterConfig | undefined;
   elapsed: number;
   disposed: boolean;
@@ -73,7 +71,6 @@ interface WaterMountState {
 
 type WaterRootUserData = {
   worldMeta?: Partial<Pick<WorldManifestWire, 'seaLevel' | 'water' | 'waterFlowSpeed'>>;
-  heightBins?: AshfoxWaterHeightBinsInput;
   __ashfoxWaterMountChunk?: (chunk: THREE.Object3D) => void;
 };
 
@@ -220,11 +217,7 @@ function mountStreamedWaterChunk(
   if (found.length === 0) return;
   s.exportedWater ??= found.find((f) => f.exportedWater)?.exportedWater;
   bindCollectedWaterMeshes(s, found);
-  s.underwater.refreshMeshes(
-    s.meshes,
-    s.seaLevel,
-    (s.root?.userData as WaterRootUserData | undefined)?.heightBins ?? s.heightBins,
-  );
+  s.underwater.refreshMeshes(s.meshes, s.seaLevel);
   if (s.hookScene) registerWaterPostEntries(s.hookScene, s.meshes, s.mats);
   else s.hookScene = syncMountScene(s.hookScene, s.root, runBeforeRender, s.meshes, s.mats);
 }
@@ -251,7 +244,6 @@ export function mountAshfoxWorldWater(
     waterBodies,
     quality: opts?.quality,
     worldFlowSpeed: udRoot?.worldMeta?.waterFlowSpeed,
-    heightBins: udRoot?.heightBins,
     exportedWater,
     elapsed: 0,
     disposed: false,
@@ -259,7 +251,7 @@ export function mountAshfoxWorldWater(
     lastEnv: undefined,
   };
   if (found.length > 0) bindCollectedWaterMeshes(s, found);
-  s.underwater.refreshMeshes(s.meshes, s.seaLevel, s.heightBins);
+  s.underwater.refreshMeshes(s.meshes, s.seaLevel);
   const prepareCamera: AshfoxMountedWorldWater['prepareCamera'] = (scene, camera) => {
     if (s.disposed) return;
     if (s.mats.size === 0) return;

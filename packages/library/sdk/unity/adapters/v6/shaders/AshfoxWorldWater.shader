@@ -261,8 +261,8 @@ Shader "Ashfox/WorldWater"
               float farMix = smoothstep(midM, farM, dist);
               float sunLen = length(sunDir);
               float sunDot = max(dot(ray / max(dist, 0.0001), sunLen > 0.0001 ? sunDir / sunLen : float3(0.0, 1.0, 0.0)), 0.0);
-              float3 midSteel = lerp(zenith * 1.12, lerp(float3(0.46, 0.62, 0.82), horizon, 0.28), 0.54);
-              float3 farHaze = lerp(lerp(float3(0.58, 0.74, 0.92), horizon, 0.65), fogColor, 0.42);
+              float3 midSteel = lerp(zenith * 1.12, horizon, 0.54);
+              float3 farHaze = lerp(horizon, fogColor, 0.42);
               float3 scatter = lerp(midSteel, farHaze, farMix) + sunColor * ashfoxAerialMiePhase(sunDot) * 0.28 * farMix;
               return ashfoxEvalAerialFog(
                 dist, camPos.y, worldPos.y, refY, density, heightFalloff,
@@ -272,7 +272,6 @@ Shader "Ashfox/WorldWater"
             // @ashfox:generated-end aerial
 
             // @ashfox:water-kernels
-            // @ashfox:ssr-receiver
 
             v2f vert(appdata v)
             {
@@ -435,28 +434,27 @@ Shader "Ashfox/WorldWater"
                 float3 transmit = ashfoxWaterTransmittance(extinction, viewPathM, sunPathM);
                 float3 inScatter = ashfoxWaterSingleScatter(_ScatterAlbedo.rgb, sunIrrad * saturate(L.y), ambientIrrad);
                 float3 sceneBed = hasSceneColor > 0.5 ? ashfoxWaterSceneSample(safeRefrUv, sceneSource) : inScatter;
-                float3 sceneBehind = hasSceneColor > 0.5 ? ashfoxWaterSceneSample(screenUv, sceneSource) : sceneBed;
                 float3 body = ashfoxBeerLambertBody(sceneBed, inScatter, transmit);
 
+                float fresnel = ashfoxSchlickFresnel(dot(N, V), _FresnelF0, _FresnelMax);
+                float vSkyAccess = i.vSkyAccess;
+                float reflAccess = ashfoxWaterReflectionAccess(vSkyAccess);
+                float reflWeight = fresnel * reflAccess;
+
                 float clearSkyGate = (1.0 - smoothstep(0.55, 0.80, saturate(_CloudCoverage))) * (1.0 - rainOvercast * 0.85);
-                if (vertDepthM > 0.0 && vertDepthM <= 12.0 && distNormFade >= 0.05 && clearSkyGate > 0.001) {
-                    float causticGain = max(_CausticsStrength, 0.0) / ASHFOX_DEFAULT_CAUSTICS_STRENGTH;
-                    float3 rawCaustics = _WaterCausticOctaves >= 1.5
-                        ? ashfoxWaterSunCaustics(bedWorldPos, i.worldPos.y, L, t, causticGain, extinction)
-                        : ashfoxWaterSunCausticsOctaves(bedWorldPos, i.worldPos.y, L, t, causticGain, extinction, 1.0);
+                float causticGain = max(_CausticsStrength, 0.0) / ASHFOX_DEFAULT_CAUSTICS_STRENGTH;
+                float causticVis = dot(transmit * sunIrrad, float3(0.2126, 0.7152, 0.0722)) * (1.0 - reflWeight) * clearSkyGate * (1.0 - fallMask) * causticGain * saturate(L.y);
+                if (vertDepthM > 0.0 && L.y > 0.0 && causticVis > 0.02) {
+                    float3 rawCaustics = ashfoxWaterSunCaustics(bedWorldPos, i.worldPos.y, L, t, causticGain, extinction, _WaterCausticOctaves);
                     body += waterBedCausticLight(rawCaustics, sunIrrad, extinction, viewPathM) * clearSkyGate * (1.0 - fallMask);
                 }
                 float sssWeight = clamp(i.waveCrest * 0.75 + crestMask * 0.95 + fallMask * 0.45, 0.0, 1.2) * (0.35 + 0.65 * saturate(_Clarity));
                 body += ashfoxWaterSss(V, L, sunIrrad, float3(ASHFOX_WATER_SSS_TINT_RGB), sssWeight);
 
-                float fresnel = ashfoxSchlickFresnel(dot(N, V), _FresnelF0, _FresnelMax);
                 float3 reflDir = reflect(-V, N);
                 reflDir.y = max(reflDir.y, 0.03);
                 float3 skyReflCol = ashfoxWaterSkyFallback(reflDir, L, _HorizonColor.rgb, _SkyColor.rgb, _SunColor.rgb);
-                float vSkyAccess = i.vSkyAccess;
-                float reflAccess = ashfoxWaterReflectionAccess(vSkyAccess);
                 float3 reflCol = skyReflCol * reflAccess;
-                float reflWeight = fresnel * reflAccess;
                 float surfaceAlpha = ashfoxWaterSurfaceAlpha(transmit, reflWeight, _MinAlpha);
                 float3 col = ashfoxWaterComposite(body, reflCol, transmit, reflWeight, surfaceAlpha, hasSceneColor);
                 float spec = ashfoxGgxToksvigSpec(N, V, L, _Roughness, dist, float2(_ToksvigDistance, _ToksvigGain));
@@ -467,10 +465,11 @@ Shader "Ashfox/WorldWater"
                   float2(i.uv.x * ASHFOX_WATER_UV_METRES * 1.35, fallUvY / (0.85 + 0.25 * gravStretch) - t * 2.15),
                   fallMask
                 );
-                float foamCrest = clamp(max(i.waveCrest * max(marine, step(1.5, _FoamStyle) * 0.65), max(crestMask, max(fallMask * 0.75, impactMask))), 0.0, 1.0);
-                float foam = ashfoxWaterFoam(depth, flowUv, t, foamCrest, _FoamStyle, _FoamStrength, foamBandM, _FoamPersistence) * (0.35 + 0.65 * distNormFade);
+                float foamCrest = saturate(max(crestMask, max(fallMask * 0.75, impactMask)));
+                float foam = ashfoxWaterFoam(vertDepthM, flowUv, t, foamCrest, _FoamStyle, _FoamStrength, foamBandM, _FoamPersistence) * (0.35 + 0.65 * distNormFade);
                 float foamMix = clamp(foam * 0.68, 0.0, 0.68);
-                col = lerp(col, float3(ASHFOX_FOAM_RGB), foamMix);
+                float3 foamCol = float3(ASHFOX_FOAM_RGB) * ashfoxWaterIrradiance(ambientIrrad, sunIrrad, dot(surfN, L));
+                col = lerp(col, foamCol, foamMix);
                 float cascadeSheetAlpha = clamp(lerp(ASHFOX_CASCADE_CORE_ALPHA_MIN, ASHFOX_CASCADE_CORE_ALPHA_MAX, foam), ASHFOX_CASCADE_CORE_ALPHA_MIN, ASHFOX_CASCADE_CORE_ALPHA_MAX);
                 float alpha = ashfoxWaterCompositeAlpha(lerp(max(surfaceAlpha, foam * 0.52), cascadeSheetAlpha, fallMask), hasSceneColor);
                 col = lerp(col, i.vAshfoxAerial.rgb, i.vAshfoxAerial.a);
@@ -490,7 +489,11 @@ Shader "Ashfox/WorldWater"
                 }
 
                 col = softShoulderCap(col, ASHFOX_BLOOM_SAFE_MAX_LUM);
-                return ashfoxWaterSceneComposite(col, sceneBehind, alpha);
+                if (alpha < 0.999) {
+                    float3 sceneBehind = hasSceneColor > 0.5 ? ashfoxWaterSceneSample(screenUv, sceneSource) : sceneBed;
+                    col = ashfoxWaterSceneComposite(col, sceneBehind, alpha);
+                }
+                return col;
             }
 
             float4 fragUrp(v2f i) : SV_Target { return float4(ashfoxWaterShade(i, step(0.5, _HasOpaqueTex)), 1.0); }
@@ -540,7 +543,7 @@ Shader "Ashfox/WorldWater"
                 float fade;
                 float3 n = waterNormal(i, surfN, vertical, fall, i.worldPos.xz, y, stretch,
                     _AshfoxWaterTime * max(_FlowSpeed, 0.0), ripple, fade);
-                return float4(n, ashfoxSsrReceiverWeight(_Roughness, n.y));
+                return float4(n, 0.0);
             }
             ENDHLSL
         }

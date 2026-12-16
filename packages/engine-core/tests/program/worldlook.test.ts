@@ -86,8 +86,7 @@ const verifyFogBinding = (
     THREE.BufferGeometry,
     THREE.ShaderMaterial
   >;
-  assert.equal(shader.uniforms.uAerialAlpenglow?.value, sky.material.uniforms.uAlpenglow?.value);
-  assert.equal(shader.uniforms.uAerialMieHalo?.value, sky.material.uniforms.uMieHalo?.value);
+  assert.deepEqual(shader.uniforms.uAerialFogColor?.value, sky.material.uniforms.uHaze?.value);
   assert.deepEqual(shader.uniforms.uAerialZenith?.value, sky.material.uniforms.uZenith?.value);
   assert.deepEqual(shader.uniforms.uAerialHorizon?.value, sky.material.uniforms.uHorizon?.value);
   assert.deepEqual(shader.uniforms.uAerialSunDir?.value, sky.material.uniforms.uSunDir?.value);

@@ -168,7 +168,7 @@ const emitUnityShaders = (major: SdkMajor<'unity'>) => {
     ssr,
     terrainArrayShader: withReceiver(terrainArrayShader),
     skyShader,
-    waterShader: withReceiver(waterShader),
+    waterShader,
     foliageMaskShader: withReceiver(foliageMaskShader),
     leafBlockShader: withReceiver(leafBlockShader),
   };
