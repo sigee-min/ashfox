@@ -144,11 +144,12 @@ assert.equal(authoredCalls, 2);
 assert.equal(count(aerial.vertexShader, 'uniform sampler2D uBatTex;'), 1);
 assert.match(aerial.vertexShader, /vec3 transformed = ashfoxSkinPos\(position\);/);
 assert.equal(
-  count(aerial.vertexShader, 'uniform float uAerialHeightFalloff;'),
+  count(aerial.fragmentShader, 'uniform float uAerialHeightFalloff;'),
   1,
-  'aerial injected once',
+  'aerial uniforms injected once',
 );
-assert.notEqual(aerial.fragmentShader, FRAGMENT, 'aerial fragment haze applied');
+assert.equal(count(aerial.fragmentShader, 'vec4 fog = worldFog('), 1, 'apply fragment fog once');
+assert.doesNotMatch(aerial.fragmentShader, /#include <fog_fragment>/);
 assert.equal(body!.customDepthMaterial?.customProgramCacheKey(), 'ashfox-crowd-bat-v6|shadow');
 
 // 4. A template already bound by the atmosphere re-clones without stale aerial state.

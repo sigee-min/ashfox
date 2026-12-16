@@ -3,6 +3,7 @@ import type { ResolvedCamera } from '../../spec/camera';
 import type { WorldLightFixture, WorldLightEnclosure } from '../../spec/lightFixtures';
 import type { WorldStagePolicy } from '../../spec/timeStages';
 import type * as THREE from 'three';
+import type { AshfoxAerialUniforms } from './worldAtmo';
 import type { AshfoxCameraTarget } from './types';
 import type { AshfoxWorldLifeMeta } from './worldLife';
 import type { AshfoxSubChunkData } from './worldSubQuery';
@@ -36,8 +37,7 @@ export interface AshfoxWorldWaterEnv {
   readonly sunColor: THREE.Color;
   readonly skyColor: THREE.Color;
   readonly horizonColor: THREE.Color;
-  readonly fogColor: THREE.Color;
-  readonly fogDensity: number;
+  readonly aerial: AshfoxAerialUniforms | null;
   readonly skyIrradiance: THREE.Color;
   readonly daylight: number;
   readonly cloudCoverage?: number;

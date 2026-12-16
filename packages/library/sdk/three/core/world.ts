@@ -9,6 +9,7 @@ import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../spec/look';
 import { readWorldManifest } from '../../spec/worldManifest';
 import { resolveRelUrl } from './helpers';
 import type { AshfoxManifest } from './types';
+import { syncWaterEnvUniforms } from './worldWaterMount';
 import { createAshfoxWorldAtmosphere } from './worldAtmo';
 import {
   bindChunkWaterMeshes,
@@ -179,7 +180,10 @@ function createWorldHandle(
   };
   const ownedWaterMats = new Map<
     number,
-    { readonly surface: THREE.ShaderMaterial; readonly variants: Map<string, THREE.ShaderMaterial> }
+    {
+      readonly surface: THREE.ShaderMaterial;
+      readonly variants: Map<string, THREE.ShaderMaterial>;
+    }
   >();
   let customWaterMat: THREE.Material | null = null;
   const waterTime = new WorldFrameClock();
@@ -287,7 +291,9 @@ function createWorldHandle(
     sunColor: { value: new THREE.Color(1, 1, 1) },
     alphaToCoverage: false,
   };
-  const sunElevation = { value: activeTime === 'night' ? 0 : floraSunDirUniform.value.y };
+  const sunElevation = {
+    value: activeTime === 'night' ? 0 : floraSunDirUniform.value.y,
+  };
   const windVec = {
     x: floraEnvironment.windSpeed * 0.82,
     z: floraEnvironment.windSpeed * 0.57,
@@ -315,16 +321,7 @@ function createWorldHandle(
     if (ownedWaterMats.size === 0) return;
     const env = atmosphere.getWaterEnv();
     for (const entry of ownedWaterMats.values()) {
-      const u = entry.surface.uniforms;
-      (u.uSunDir!.value as THREE.Vector3).copy(env.sunDir);
-      (u.uSunColor!.value as THREE.Color).copy(env.sunColor);
-      (u.uSkyColor!.value as THREE.Color).copy(env.skyColor);
-      (u.uHorizonColor!.value as THREE.Color).copy(env.horizonColor);
-      (u.uFogColor!.value as THREE.Color).copy(env.fogColor);
-      u.uFogDensity!.value = env.fogDensity;
-      (u.uSkyIrradiance!.value as THREE.Color).copy(env.skyIrradiance);
-      u.uDaylight!.value = env.daylight;
-      if (typeof env.cloudCoverage === 'number') u.uCloudCoverage!.value = env.cloudCoverage;
+      syncWaterEnvUniforms(entry.surface, env);
     }
   };
   let initRenderer = worldOpts?.renderer ?? runtimeRenderer;

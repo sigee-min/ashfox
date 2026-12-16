@@ -1,5 +1,4 @@
 import type { AmbientTuningSpec } from '../../../spec/ambient';
-import type { AtmoTuningSpec } from '../../../spec/atmo';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec } from '../../../spec/look';
 import {
   POM_BOUNDS_ATTRIBUTE,
@@ -72,11 +71,7 @@ function defineBlock(entries: readonly (readonly [string, string])[]): string {
   return entries.map(([name, val]) => `#define ${name} ${val}`).join('\n') + '\n';
 }
 
-function buildSkyTuningHeader(_atmo: AtmoTuningSpec): string {
-  return '';
-}
-
-function buildWaterTuningHeader(water: WaterTuningSpec, atmo: AtmoTuningSpec): string {
+function buildWaterTuningHeader(water: WaterTuningSpec): string {
   return defineBlock([
     ['ASHFOX_BLOOM_SAFE_MAX_LUM', fmtFloat(water.bloomSafeMaxLum)],
     ['ASHFOX_FALL_VERT_MIN', fmtFloat(water.fallVertMin)],
@@ -110,11 +105,6 @@ function buildWaterTuningHeader(water: WaterTuningSpec, atmo: AtmoTuningSpec): s
     ['ASHFOX_UW_TINT_RGB', fmtVec3(water.underwaterTint)],
     ['ASHFOX_UW_EXT_RGB', fmtVec3(water.underwaterExtinction)],
     ['ASHFOX_DEFAULT_GOD_RAY_STRENGTH', fmtFloat(water.defaultGodRayStrength)],
-    ['ASHFOX_AERIAL_NEAR_M', fmtFloat(atmo.aerialNearMeters)],
-    ['ASHFOX_AERIAL_MID_M', fmtFloat(atmo.aerialMidMeters)],
-    ['ASHFOX_AERIAL_FAR_M', fmtFloat(atmo.aerialFarMeters)],
-    ['ASHFOX_AERIAL_RAYLEIGH_GAIN', fmtFloat(atmo.aerialRayleighGain)],
-    ['ASHFOX_AERIAL_MIE_GAIN', fmtFloat(atmo.aerialMieGain)],
     ['ASHFOX_WET_DRY_CUTOFF', fmtFloat(WETNESS_TUNING.skyExposureDryCutoff)],
     ['ASHFOX_WET_RIPPLE_FREQ', fmtFloat(WETNESS_TUNING.rippleFrequency)],
     ['ASHFOX_WET_RIPPLE_SPEED', fmtFloat(WETNESS_TUNING.rippleSpeed)],
@@ -260,10 +250,11 @@ const ATLAS_SECTIONS = parseGlslSections(atlasPomGlsl);
 const POM_SECTIONS = parseGlslSections(worldPomGlsl);
 const SHADOW_BAKE_SECTIONS = parseGlslSections(worldShadowBakeGlsl);
 
+const fog = parseGlslSections(worldSkyFragGlsl).physical! + '\n' + AERIAL_SECTIONS.fog! + '\n';
 const SHARED_NOISE = AERIAL_SECTIONS.noise!;
-export const WORLD_AERIAL_VERT_PARS = `${SHARED_NOISE}\n${AERIAL_SECTIONS.vert_pars!}`;
+export const WORLD_AERIAL_VERT_PARS = AERIAL_SECTIONS.vert_pars!;
 export const WORLD_AERIAL_VERT_BODY = AERIAL_SECTIONS.vert_body!;
-export const WORLD_AERIAL_FRAG_PARS = receiverWeight + AERIAL_SECTIONS.frag_pars!;
+export const WORLD_AERIAL_FRAG_PARS = receiverWeight + fog + AERIAL_SECTIONS.frag_pars!;
 export const WORLD_AERIAL_WETNESS_BODY = AERIAL_SECTIONS.wetness_body!;
 export const WORLD_AERIAL_LIGHTS_BODY = AERIAL_SECTIONS.lights_body!;
 export const WORLD_AERIAL_FRAG_BODY = AERIAL_SECTIONS.frag_body!;
@@ -380,7 +371,7 @@ export const THREE_V185_SHADERS: ThreeShaderBridge = Object.freeze({
   worldSkyVert: worldSkyVertGlsl,
   worldSkyFrag: worldSkyFragGlsl,
   worldWaterVert: worldWaterVertGlsl,
-  worldWaterFrag: receiverWeight + worldWaterFragGlsl,
+  worldWaterFrag: fog + worldWaterFragGlsl,
   worldParticlesVert: worldParticlesVertGlsl,
   worldParticlesFrag: worldParticlesFragGlsl,
   worldWeatherVert: worldWeatherVertGlsl,
@@ -415,7 +406,6 @@ export const THREE_V185_SHADERS: ThreeShaderBridge = Object.freeze({
     bakeFragPars: SHADOW_BAKE_SECTIONS.bake_frag_pars!,
     bakeFragBody: SHADOW_BAKE_SECTIONS.bake_frag_body!,
   }),
-  skyHeader: buildSkyTuningHeader,
   waterHeader: buildWaterTuningHeader,
   gradeHeader: buildGradeTuningHeader,
   particlesHeader: buildParticlesTuningHeader,

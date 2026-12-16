@@ -71,6 +71,6 @@
             PushWetnessGlobals();
             Shader.SetGlobalFloat("_AshfoxAerialNear", Atmo.aerialNearMeters);
             Shader.SetGlobalFloat("_AshfoxAerialMid", Atmo.aerialMidMeters);
-            Shader.SetGlobalFloat("_AshfoxAerialFar", Atmo.aerialFarMeters);
+            Shader.SetGlobalFloat("_AshfoxAerialFar", AshfoxSdkTuning.AerialFarMeters);
             DynamicGI.UpdateEnvironment();
         }

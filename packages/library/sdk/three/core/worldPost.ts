@@ -82,17 +82,12 @@ function syncWaterUniforms(
   camera: THREE.Camera,
   opaque: THREE.WebGLRenderTarget,
 ): void {
-  const perspective = camera as THREE.PerspectiveCamera;
-  const near = typeof perspective.near === 'number' ? perspective.near : 0.25;
-  const far = typeof perspective.far === 'number' ? perspective.far : 1000;
   for (const material of mats) {
     if (!material.uniforms?.uSceneColorMap) continue;
     material.uniforms.uSceneColorMap.value = opaque.texture;
     setWaterUniform(material, 'uSceneDepthMap', opaque.depthTexture);
     setWaterUniform(material, 'uHasSceneDepth', 1);
     setWaterUniform(material, 'uSceneProjectionInverse', camera.projectionMatrixInverse);
-    setWaterUniform(material, 'uCameraNear', near);
-    setWaterUniform(material, 'uCameraFar', far);
     const resolution = material.uniforms.uResolution?.value as THREE.Vector2 | undefined;
     resolution?.set(opaque.width, opaque.height);
   }
@@ -104,8 +99,6 @@ function resetWaterUniforms(mats: Set<THREE.ShaderMaterial>): void {
     m.uniforms.uSceneColorMap.value = null;
     if (m.uniforms.uSceneDepthMap) m.uniforms.uSceneDepthMap.value = null;
     if (m.uniforms.uHasSceneDepth) m.uniforms.uHasSceneDepth.value = 0;
-    if (m.uniforms.uCameraNear) m.uniforms.uCameraNear.value = 0.25;
-    if (m.uniforms.uCameraFar) m.uniforms.uCameraFar.value = 1000;
     if (m.uniforms.uResolution?.value) (m.uniforms.uResolution.value as THREE.Vector2).set(1, 1);
   }
 }
@@ -282,7 +275,7 @@ class WorldPostPass implements AshfoxWorldPost {
     const look = getActiveWorldPostLook(scene);
     const intent = this.options?.camera ?? look?.camera;
     const target = this.scaledSceneTarget(intent);
-    // The refraction pass writes SSR weights into alpha. For coverage, blend water
+    // The refraction pass clears the SSR receiver mask. For coverage, blend water
     // with the foreground on its normal scene layer instead.
     const reg = this.coverage ? undefined : ud.__ashfoxWaterPostRegistry;
     const waterVisible = hasVisibleWaterInFrustum(

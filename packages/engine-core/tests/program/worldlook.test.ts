@@ -68,13 +68,16 @@ const verifyFogBinding = (
   root.add(mesh);
   const atmo = createAtmo(scene);
   atmo.attach(root);
-  const shader = { ...THREE.ShaderLib.standard, uniforms: {} as Record<string, THREE.IUniform> };
+  const shader = {
+    ...THREE.ShaderLib.standard,
+    uniforms: {} as Record<string, THREE.IUniform>,
+  };
   mesh.material.onBeforeCompile(
     shader as THREE.WebGLProgramParametersWithUniforms,
     {} as THREE.WebGLRenderer,
   );
   assert.equal(shader.uniforms.uAerialHeightFalloff?.value, product.look.fog.heightFalloff);
-  const fogIndex = shader.fragmentShader.indexOf('mix(gl_FragColor.rgb, vAshfoxAerial.rgb');
+  const fogIndex = shader.fragmentShader.indexOf('mix(gl_FragColor.rgb, fog.rgb');
   assert.ok(
     fogIndex >= 0 && fogIndex < shader.fragmentShader.indexOf('#include <tonemapping_fragment>'),
     'linear aerial radiance composites before tonemapping',
@@ -429,7 +432,10 @@ structure hall {
           ...doc,
           worldState: {
             ...doc.worldState,
-            life: { ...doc.worldState.life, flocks: [{ ...flock, model: '../invalid' }] },
+            life: {
+              ...doc.worldState.life,
+              flocks: [{ ...flock, model: '../invalid' }],
+            },
           },
         }),
       /Invalid flock model/,

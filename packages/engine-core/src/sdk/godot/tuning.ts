@@ -1,4 +1,5 @@
 import {
+  NATIVE_AERIAL_FAR_M,
   godotTerrainBindings,
   godotSurfaceConstants,
   shaderDefines,
@@ -95,6 +96,7 @@ export const buildGodotRuntimeTuningConsts = (): string => {
     `const LOOK_QUALITY_TIERS := ${JSON.stringify(LOOK_QUALITY_TIERS)}`,
     `const WORLD_POINT_LIGHT := ${JSON.stringify(WORLD_POINT_LIGHT)}`,
     `const FIXTURE_WEIGHTS := ${JSON.stringify(Object.fromEntries(worldLightFixtures.entries()))}`,
+    `const AERIAL_FAR_M := ${NATIVE_AERIAL_FAR_M}.0`,
     `const WORLD_ATMO_TUNING := ${JSON.stringify(A)}`,
     `const MAX_SHADOW_LIGHTS := ${maxShadowLights}`,
     `const FACE_SIZE := ${POINT_SHADOW_MAP_SIZE}`,

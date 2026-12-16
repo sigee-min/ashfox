@@ -26,9 +26,6 @@ export interface AtmoTuningSpec {
   readonly hemiGroundWarmHex: string;
   readonly aerialNearMeters: number;
   readonly aerialMidMeters: number;
-  readonly aerialFarMeters: number;
-  readonly aerialRayleighGain: number;
-  readonly aerialMieGain: number;
   readonly fallbackSkyColor: string;
   readonly fallbackHorizonColor: string;
   readonly fallbackFogColor: string;
@@ -72,9 +69,6 @@ export const WORLD_ATMO_TUNING: AtmoTuningSpec = Object.freeze({
   hemiGroundWarmHex: '#564b3c',
   aerialNearMeters: 36,
   aerialMidMeters: 210,
-  aerialFarMeters: 860,
-  aerialRayleighGain: 0.88,
-  aerialMieGain: 0.28,
   fallbackSkyColor: '#4880ca',
   fallbackHorizonColor: '#cfe4f7',
   fallbackFogColor: '#cfe4f7',

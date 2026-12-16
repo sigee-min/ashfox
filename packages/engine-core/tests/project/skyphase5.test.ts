@@ -59,12 +59,12 @@ const valueNoise = (px: number, py: number): number => {
   );
 };
 const cloudFbm3 = (px: number, py: number): number => {
-  const qx = px * 2.04 + 13.7;
-  const qy = py * 2.04 + 7.3;
+  const qx = (0.8 * px - 0.6 * py) * 2.04 + 13.7;
+  const qy = (0.6 * px + 0.8 * py) * 2.04 + 7.3;
   return (
     0.55 * valueNoise(px, py) +
     0.3 * valueNoise(qx, qy) +
-    0.15 * valueNoise(qx * 2.03 + 5.1, qy * 2.03 + 19.4)
+    0.15 * valueNoise((0.8 * qx - 0.6 * qy) * 2.03 + 5.1, (0.6 * qx + 0.8 * qy) * 2.03 + 19.4)
   );
 };
 

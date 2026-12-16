@@ -215,10 +215,13 @@ for (const source of [compute, shaders.ssrTrace]) {
     assert.deepEqual(hit, depth >= 1 ? [0, 0, 0, 0] : [1, 0, 0, 1]);
   }
 }
-for (const source of [shaders.worldWaterFrag, shaders.aerial.fragPars]) {
-  assert.match(source, /float ashfoxSsrReceiverWeight/);
-  assert.doesNotMatch(source, /traceRay|refineHit/);
-}
+assert.match(shaders.aerial.fragPars, /float ashfoxSsrReceiverWeight/);
+assert.doesNotMatch(shaders.worldWaterFrag, /ashfoxSsrReceiverWeight|traceRay|refineHit/);
+assert.match(
+  shaders.worldWaterFrag,
+  /ashfoxWaterComposite\(body, refl,[\s\S]*worldFog\([\s\S]*alpha = 0.0;/,
+);
+assert.doesNotMatch(shaders.aerial.fragPars, /traceRay|refineHit/);
 for (const source of [
   compute,
   shaders.ssrTrace,
@@ -285,7 +288,9 @@ for (const projection of [
   }
 }
 
-const builtins = { vec4: (...args: (number | readonly number[])[]) => args.flat() };
+const builtins = {
+  vec4: (...args: (number | readonly number[])[]) => args.flat(),
+};
 const selectReceiver = (sceneZ: number, roughness: number, eye = [0, -1, -1]) => {
   // Upward bed, roughness 1, packed as in Forward+.
   let sample: readonly number[] = [0.5, 1, 0.5, 127 / 255];
