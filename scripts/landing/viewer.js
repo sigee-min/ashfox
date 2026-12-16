@@ -198,6 +198,12 @@ const createStudioController = (host, initialOptions = {}) => {
     loading = true;
     errorMsg = null;
     delete host.dataset.ready;
+    let disposeUncommitted = null;
+    const releaseUncommitted = () => {
+      const fn = disposeUncommitted;
+      disposeUncommitted = null;
+      fn?.();
+    };
     try {
       viewer.viewport.setAriaLabel(previewAriaLabel(host));
       pendingCameraMode = opts.cameraMode || (domain === 'world' ? 'fly' : 'orbit');
@@ -214,13 +220,17 @@ const createStudioController = (host, initialOptions = {}) => {
       const loaded = isWorldManifestUrl(src)
         ? await loadWorldSource(viewer, src, opts, signal, onProgress)
         : { runtime: null, world: null, gltf: await loadGlbFromCache(src, { onProgress, signal }) };
-      let attached = false;
+      let disposed = false;
+      let committed = false;
       const disposeLoaded = () => {
-        resetHostState();
-        if (attached || !loaded.world) stage.disposeModel(loaded.gltf.scene);
+        if (disposed) return;
+        disposed = true;
+        if (committed || isCurrent()) resetHostState();
+        stage.disposeModel(loaded.gltf.scene, Boolean(loaded.world));
         loaded.runtime?.dispose();
       };
-      if (!isCurrent()) return (disposeLoaded(), null);
+      disposeUncommitted = disposeLoaded;
+      if (!isCurrent()) return (releaseUncommitted(), null);
       const root = loaded.gltf.scene;
       const bounds = computeAssetBounds(root, domain);
       viewer.orbit.frameBounds(bounds, {
@@ -235,7 +245,7 @@ const createStudioController = (host, initialOptions = {}) => {
       if (loaded.world) {
         onProgress?.(0.35);
         await loaded.world.streamAround(viewer.camera);
-        if (!isCurrent()) return (disposeLoaded(), null);
+        if (!isCurrent()) return (releaseUncommitted(), null);
         activeWorld = loaded.world;
         lastStreamPos = viewer.camera.position.clone();
         loadedChunkCount = loaded.world.getLoadedChunks().length;
@@ -249,7 +259,6 @@ const createStudioController = (host, initialOptions = {}) => {
         domain === 'world' ? null : landingLook(loaded.gltf, domain),
         loaded.world,
       );
-      attached = true;
       stage.resize(dims.w, dims.h);
       viewer.viewport.setLocalClipping(domain === 'structure');
       if (domain === 'structure') section.attach(root, bounds);
@@ -259,6 +268,7 @@ const createStudioController = (host, initialOptions = {}) => {
       if (status) status.textContent = siteCopy.dragModel || '';
       loading = false;
       pendingCameraMode = null;
+      committed = true;
       viewer.commitContent({
         root,
         domain,
@@ -269,9 +279,11 @@ const createStudioController = (host, initialOptions = {}) => {
         previewClip: opts.previewClip,
         dispose: disposeLoaded,
       });
+      disposeUncommitted = null;
       emitState();
       return getState();
     } catch (err) {
+      releaseUncommitted();
       if (!isCurrent()) return null;
       viewer.orbit.detachInput();
       loading = false;

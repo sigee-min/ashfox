@@ -257,8 +257,94 @@ export const installDomGlobals = (metrics) => {
   return { doc, setIntersecting, restore };
 };
 
-export const buildLeaseBundle = async (tempDir) => {
+export const buildLeaseBundle = async (tempDir, { instrumentLoad = false } = {}) => {
   const outfile = path.join(tempDir, 'lease-harness.bundle.mjs');
+  const sdkIndexPath = path.join(repoRoot, 'packages/library/sdk/three/adapters/v185/index.ts');
+  const viewportEnvPath = path.join(repoRoot, 'packages/render-core/src/viewportEnvironment.ts');
+  const loadInstrumentPlugin = {
+    name: 'viewer-load-instrument-proxy',
+    setup(b) {
+      b.onResolve({ filter: /adapters\/v185\/index\.ts$/ }, (args) =>
+        args.importer === '<virtual-sdk>'
+          ? { path: sdkIndexPath }
+          : { path: '<virtual-sdk>', namespace: 'viewer-test-proxy' },
+      );
+      b.onResolve({ filter: /viewportEnvironment\.ts$/ }, (args) =>
+        args.importer === '<virtual-env>'
+          ? { path: viewportEnvPath }
+          : { path: '<virtual-env>', namespace: 'viewer-test-proxy' },
+      );
+      b.onLoad({ filter: /^<virtual-sdk>$/, namespace: 'viewer-test-proxy' }, () => ({
+        contents: `
+          export * from ${JSON.stringify(sdkIndexPath)};
+          import { createAshfoxRuntime as realCreateAshfoxRuntime } from ${JSON.stringify(sdkIndexPath)};
+          export const createAshfoxRuntime = (opts) => {
+            const rt = realCreateAshfoxRuntime(opts);
+            const hooks = globalThis.__ashfoxViewerTestHooks;
+            if (!hooks) return rt;
+            const record = { scene: opts.scene, runtimeDisposes: 0, worlds: [] };
+            hooks.runtimes.push(record);
+            const origRtDispose = rt.dispose.bind(rt);
+            rt.dispose = () => {
+              record.runtimeDisposes += 1;
+              origRtDispose();
+            };
+            const origLoadWorld = rt.loadWorld.bind(rt);
+            rt.loadWorld = async (src, worldOpts) => {
+              const world = await origLoadWorld(src, worldOpts);
+              const wRec = { src, scene: opts.scene, root: world.root, worldDisposes: 0, runtime: record };
+              record.worlds.push(wRec);
+              const origWorldDispose = world.dispose.bind(world);
+              world.dispose = () => {
+                wRec.worldDisposes += 1;
+                origWorldDispose();
+              };
+              const origStreamAround = world.streamAround.bind(world);
+              world.streamAround = (...args) =>
+                hooks.onStreamAround
+                  ? hooks.onStreamAround(wRec, worldOpts?.signal, () => origStreamAround(...args))
+                  : origStreamAround(...args);
+              const origAttachAtmo = world.attachAtmosphere.bind(world);
+              world.attachAtmosphere = (...args) =>
+                hooks.onAttachAtmosphere
+                  ? hooks.onAttachAtmosphere(wRec, () => origAttachAtmo(...args))
+                  : origAttachAtmo(...args);
+              return world;
+            };
+            return rt;
+          };
+        `,
+        resolveDir: repoRoot,
+        loader: 'js',
+      }));
+      b.onLoad({ filter: /^<virtual-env>$/, namespace: 'viewer-test-proxy' }, () => ({
+        contents: `
+          export * from ${JSON.stringify(viewportEnvPath)};
+          import { createStudioEnvironment as realCreateStudioEnvironment } from ${JSON.stringify(viewportEnvPath)};
+          export const createStudioEnvironment = (...args) => {
+            const studio = realCreateStudioEnvironment(...args);
+            const hooks = globalThis.__ashfoxViewerTestHooks;
+            if (!hooks) return studio;
+            const sRec = { disposes: 0 };
+            hooks.studios.push(sRec);
+            const origDispose = studio.dispose.bind(studio);
+            studio.dispose = () => {
+              sRec.disposes += 1;
+              origDispose();
+            };
+            const origPrepare = studio.prepare.bind(studio);
+            studio.prepare = (root) => {
+              if (hooks.onPrepareStudio) hooks.onPrepareStudio(root, sRec);
+              return origPrepare(root);
+            };
+            return studio;
+          };
+        `,
+        resolveDir: repoRoot,
+        loader: 'js',
+      }));
+    },
+  };
   const threeProxyPlugin = {
     name: 'three-test-proxy',
     setup(b) {
@@ -362,7 +448,7 @@ export const buildLeaseBundle = async (tempDir) => {
     absWorkingDir: repoRoot,
     loader: SDK_TEXT_LOADERS,
     define: require('./build/inspect.js').landingLookDefines(),
-    plugins: [threeProxyPlugin],
+    plugins: instrumentLoad ? [threeProxyPlugin, loadInstrumentPlugin] : [threeProxyPlugin],
   });
   return import(pathToFileURL(outfile).href);
 };

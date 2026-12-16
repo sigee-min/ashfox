@@ -228,6 +228,270 @@ export const runViewerLeaseTests = async () => {
     await rm(tempDir, { recursive: true, force: true });
   }
   for (const locale of localeRegistry.locales) await testLocalizedLabels(locale);
+  await testStudioLoadCleanup();
+};
+
+const trackObjectDisposal = (root) => {
+  const geoms = new Set();
+  const mats = new Set();
+  const counts = { geoms: 0, mats: 0 };
+  root.traverse((obj) => {
+    if (!obj.isMesh) return;
+    if (obj.geometry && !geoms.has(obj.geometry)) {
+      geoms.add(obj.geometry);
+      obj.geometry.addEventListener('dispose', () => {
+        counts.geoms += 1;
+      });
+    }
+    const list = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
+    for (const mat of list) {
+      if (!mats.has(mat)) {
+        mats.add(mat);
+        mat.addEventListener('dispose', () => {
+          counts.mats += 1;
+        });
+      }
+    }
+  });
+  return { geoms, mats, counts };
+};
+
+const assertWorldDetachedAndDisposedOnce = (wRec, label) => {
+  assert.equal(wRec.runtime.runtimeDisposes, 1, `${label}: runtime disposed once`);
+  assert.equal(wRec.worldDisposes, 1, `${label}: world disposed once`);
+  assert.equal(wRec.root.parent, null, `${label}: world root detached from viewer.scene`);
+  assert.equal(
+    wRec.scene.children.includes(wRec.root),
+    false,
+    `${label}: world root absent from viewer.scene.children`,
+  );
+};
+
+const awaitAbortingStream = (hooks, loadWorld) => {
+  const entered = Promise.withResolvers();
+  let worldRec = null;
+  hooks.onStreamAround = (wRec, signal) => {
+    worldRec = wRec;
+    entered.resolve();
+    return new Promise((_resolve, reject) => {
+      signal.addEventListener(
+        'abort',
+        () => reject(new DOMException('Aborted mid-stream', 'AbortError')),
+        { once: true },
+      );
+    });
+  };
+  const pending = loadWorld();
+  return {
+    pending,
+    waitEntered: async () => {
+      await entered.promise;
+      hooks.onStreamAround = null;
+      assert.ok(worldRec, 'world loaded before streamAround');
+      assert.equal(worldRec.root.parent, worldRec.scene, 'world root enters viewer.scene');
+      assert.equal(worldRec.runtime.runtimeDisposes, 0);
+      return worldRec;
+    },
+  };
+};
+
+const testPreCommitFailureCleanup = async (ctrl, hooks) => {
+  let streamFailWorld = null;
+  hooks.onStreamAround = (wRec) => {
+    streamFailWorld = wRec;
+    return Promise.reject(new Error('streamAround boom'));
+  };
+  const streamFailResult = await ctrl.load(
+    'https://cdn.example/worlds/stream-fail/stream-fail.world.json',
+    { domain: 'world' },
+  );
+  hooks.onStreamAround = null;
+  assert.equal(streamFailResult, null, 'failed streamAround returns null');
+  assert.ok(streamFailWorld, 'world reached streamAround');
+  assert.equal(ctrl.getState().error, 'streamAround boom');
+  assertWorldDetachedAndDisposedOnce(streamFailWorld, 'current streamAround failure');
+
+  let attachFailWorld = null;
+  hooks.onAttachAtmosphere = (wRec) => {
+    attachFailWorld = wRec;
+    throw new Error('attachModel world boom');
+  };
+  const worldResult = await ctrl.load(
+    'https://cdn.example/worlds/attach-fail/attach-fail.world.json',
+    { domain: 'world' },
+  );
+  hooks.onAttachAtmosphere = null;
+  assert.equal(worldResult, null, 'failed world attachModel returns null');
+  assert.ok(attachFailWorld, 'world reached stage.attachModel');
+  assert.equal(ctrl.getState().ready, false);
+  assert.equal(ctrl.getState().loading, false);
+  assert.equal(ctrl.getState().error, 'attachModel world boom');
+  assertWorldDetachedAndDisposedOnce(attachFailWorld, 'world attachModel failure');
+
+  let failedGlbRoot = null;
+  let failedGlbTrack = null;
+  let failedStudioRec = null;
+  hooks.onPrepareStudio = (root, sRec) => {
+    failedGlbRoot = root;
+    failedGlbTrack = trackObjectDisposal(root);
+    failedStudioRec = sRec;
+    throw new Error('attachModel model boom');
+  };
+  const modelResult = await ctrl.load('https://cdn.example/models/attach-fail.glb', {
+    domain: 'model',
+  });
+  hooks.onPrepareStudio = null;
+  assert.equal(modelResult, null, 'failed model attachModel returns null');
+  assert.ok(failedGlbRoot && failedGlbTrack && failedStudioRec);
+  assert.ok(failedGlbTrack.geoms.size > 0 && failedGlbTrack.mats.size > 0);
+  assert.equal(ctrl.getState().error, 'attachModel model boom');
+  assert.equal(failedStudioRec.disposes, 1, 'studio environment disposed once');
+  assert.equal(failedGlbTrack.counts.geoms, failedGlbTrack.geoms.size, 'GLTF geometries disposed');
+  assert.equal(failedGlbTrack.counts.mats, failedGlbTrack.mats.size, 'GLTF materials disposed');
+  assert.equal(failedGlbRoot.parent, null, 'failed GLTF root not left in viewer.scene');
+  return { streamFailWorld, attachFailWorld, failedGlbTrack, failedStudioRec };
+};
+
+const testStreamAbortOnDispose = async (viewer, metrics, hooks) => {
+  const host = makeFakeElement('div', metrics);
+  const ctrl = await viewer.mount(host, 'https://cdn.example/models/seed.glb', {
+    domain: 'model',
+    autoRotate: false,
+  });
+  assert.ok(ctrl);
+  const stream = awaitAbortingStream(hooks, () =>
+    ctrl.load('https://cdn.example/worlds/dispose/dispose.world.json', { domain: 'world' }),
+  );
+  const disposeWorld = await stream.waitEntered();
+  ctrl.dispose();
+  assert.equal(await stream.pending, null, 'dispose-aborted world load returns null');
+  assert.equal(ctrl.disposed, true);
+  assertWorldDetachedAndDisposedOnce(disposeWorld, 'mid-stream dispose()');
+  ctrl.dispose();
+  assert.equal(disposeWorld.runtime.runtimeDisposes, 1, 'second dispose() never double-disposes');
+};
+
+const testStudioLoadCleanup = async () => {
+  const metrics = { getContext2d: 0, clearRects: 0, drawImages: 0 };
+  const dom = installDomGlobals(metrics);
+  const tempDir = await mkdtemp(path.join(tmpdir(), 'ashfox-load-cleanup-'));
+  const hooks = {
+    runtimes: [],
+    studios: [],
+    onStreamAround: null,
+    onAttachAtmosphere: null,
+    onPrepareStudio: null,
+  };
+  globalThis.__ashfoxViewerTestHooks = hooks;
+  try {
+    const { readWorldManifest, WORLD_WIRE_FIXTURE } = await buildLeaseBundle(tempDir, {
+      instrumentLoad: true,
+    });
+    const viewer = globalThis.window.ashfoxViewer;
+    let deferredGlb = null;
+    globalThis.fetch = async (url) => {
+      const s = String(url);
+      if (s.endsWith('slow.glb') && deferredGlb) return deferredGlb.promise;
+      if (s.endsWith('.world.json')) {
+        return new Response(
+          JSON.stringify(
+            readWorldManifest({
+              ...WORLD_WIRE_FIXTURE,
+              id: 'cleanup',
+              size: 64,
+              chunkSize: 64,
+              chunksPerAxis: 1,
+              chunks: [{ cx: 0, cz: 0 }],
+            }),
+          ),
+          { status: 200 },
+        );
+      }
+      if (s.endsWith('.glb')) return new Response(makeMinimalGlb(true), { status: 200 });
+      if (s.endsWith('.height.bin')) {
+        return new Response(new Uint8Array(WORLD_WIRE_FIXTURE.heightBin.samplesPerAxis ** 2 * 2), {
+          status: 200,
+        });
+      }
+      return new Response(new Uint8Array(0), { status: 200 });
+    };
+
+    // 1. Landing viewer reports not ready (and renderedFrames === 0) while a new asset loads.
+    const host = makeFakeElement('div', metrics);
+    const observedLoadingStates = [];
+    const ctrl = await viewer.mount(host, 'https://cdn.example/models/initial.glb', {
+      domain: 'model',
+      autoRotate: false,
+      onState: (s) => observedLoadingStates.push({ ...s }),
+    });
+    assert.ok(ctrl && ctrl.getState().ready === true && ctrl.getState().renderedFrames >= 1);
+    deferredGlb = Promise.withResolvers();
+    observedLoadingStates.length = 0;
+    const slowLoad = ctrl.load('https://cdn.example/models/slow.glb', { domain: 'model' });
+    assert.equal(ctrl.getState().ready, false, 'landing viewer reports not ready while loading');
+    assert.equal(
+      ctrl.getState().loading,
+      true,
+      'landing viewer reports loading=true while loading',
+    );
+    assert.equal(ctrl.getState().renderedFrames, 0, 'clearContent resets renderedFrames on reload');
+    assert.ok(
+      observedLoadingStates.some((s) => s.loading === true && s.ready === false),
+      'emitted loading state reports ready=false',
+    );
+    deferredGlb.resolve(new Response(makeMinimalGlb(true), { status: 200 }));
+    const slowState = await slowLoad;
+    assert.ok(slowState && slowState.ready === true && slowState.loading === false);
+    deferredGlb = null;
+
+    // 2. Abort mid-stream via asset switch: uncommitted world runtime & root are disposed once and leave viewer.scene.
+    const switchStream = awaitAbortingStream(hooks, () =>
+      ctrl.load('https://cdn.example/worlds/switch/switch.world.json', { domain: 'world' }),
+    );
+    const switchWorld = await switchStream.waitEntered();
+    const replacementState = await ctrl.load('https://cdn.example/models/after-switch.glb', {
+      domain: 'model',
+    });
+    assert.equal(await switchStream.pending, null, 'superseded world load returns null');
+    assert.ok(replacementState && replacementState.ready === true, 'replacement asset commits');
+    assertWorldDetachedAndDisposedOnce(switchWorld, 'mid-stream asset switch');
+
+    // 3. streamAround() and stage.attachModel() failures release all resources once.
+    const { streamFailWorld, attachFailWorld, failedGlbTrack, failedStudioRec } =
+      await testPreCommitFailureCleanup(ctrl, hooks);
+
+    // 4. Committed world transfers ownership to viewer and is disposed exactly once on ctrl.dispose().
+    const committedWorldState = await ctrl.load(
+      'https://cdn.example/worlds/committed/committed.world.json',
+      { domain: 'world' },
+    );
+    assert.ok(committedWorldState && committedWorldState.ready === true);
+    const committedWorld = hooks.runtimes.at(-1).worlds.at(-1);
+    assert.equal(committedWorld.runtime.runtimeDisposes, 0, 'committed world stays live');
+    assert.equal(committedWorld.root.parent, committedWorld.scene);
+
+    ctrl.dispose();
+    ctrl.dispose();
+    assertWorldDetachedAndDisposedOnce(committedWorld, 'committed world dispose');
+    assert.equal(switchWorld.runtime.runtimeDisposes, 1, 'aborted world never disposed twice');
+    assert.equal(
+      streamFailWorld.runtime.runtimeDisposes,
+      1,
+      'stream-fail world never disposed twice',
+    );
+    assert.equal(attachFailWorld.runtime.runtimeDisposes, 1, 'failed world never disposed twice');
+    assert.equal(failedStudioRec.disposes, 1, 'failed studio never disposed twice');
+    assert.equal(failedGlbTrack.counts.geoms, failedGlbTrack.geoms.size);
+    assert.equal(failedGlbTrack.counts.mats, failedGlbTrack.mats.size);
+
+    // 5. Abort mid-stream via ctrl.dispose().
+    await testStreamAbortOnDispose(viewer, metrics, hooks);
+  } finally {
+    delete globalThis.__ashfoxViewerTestHooks;
+    delete globalThis.__ashfoxLeaseTestMetrics;
+    dom.restore();
+    await rm(tempDir, { recursive: true, force: true });
+  }
 };
 
 const labelFixture = {

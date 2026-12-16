@@ -352,6 +352,12 @@ const testCommittedScenePreservedOnSupersedingEmptyRefresh = async (): Promise<v
     baseState({ revision: 2, kind: 'model', document: STUB_DOC, inspectRefs: [replacementRef] }),
     null,
     baseState({
+      revision: 3,
+      ok: false,
+      kind: 'error',
+      diagnostics: [{ code: 'E_SYNTAX', message: 'unexpected token' }],
+    }),
+    baseState({
       revision: 4,
       kind: 'structure',
       structure: STUB_STRUCT,
@@ -373,6 +379,8 @@ const testCommittedScenePreservedOnSupersedingEmptyRefresh = async (): Promise<v
   const committedShadows = attachTrackedShadows(committedScene);
   assert.equal(ctx.viewer.scene.getObjectByName('committedVfx'), committedVfxRoot);
   assert.equal(ctx.viewer.playback.getState().playing, true);
+  assert.equal(ctx.viewer.getState().ready, true, 'initial committed scene is ready');
+  assert.equal(ctx.viewer.viewport.canDrawNow(), true, 'initial committed viewport can draw');
   assertInspect(ctx, committedRef, 'committed inspect refs installed');
 
   // 2. Start a deferred replacement load; committed scene and inspect refs stay active while loading.
@@ -381,6 +389,8 @@ const testCommittedScenePreservedOnSupersedingEmptyRefresh = async (): Promise<v
   assert.equal(counts.vfxDisposed, 0, 'committed scene not disposed while replacement loads');
   assert.deepEqual(committedShadows, { map: 0, mapPass: 0 }, 'committed lighting stays active');
   assert.equal(ctx.viewer.scene, committedScene, 'committed scene remains mounted while loading');
+  assert.equal(ctx.viewer.getState().ready, true, 'committed scene stays ready while loading');
+  assert.equal(ctx.viewer.viewport.canDrawNow(), true, 'viewport stays drawable while loading');
   assertInspect(ctx, committedRef, 'committed inspect refs preserved while loading');
 
   // 3. Superseding refresh returns no state (non-OK `/api/state`), invalidating the replacement.
@@ -396,11 +406,52 @@ const testCommittedScenePreservedOnSupersedingEmptyRefresh = async (): Promise<v
   assert.equal(ctx.viewer.scene, committedScene, 'last committed scene remains active');
   assert.equal(ctx.viewer.scene.getObjectByName('committedVfx'), committedVfxRoot);
   assert.equal(ctx.viewer.scene.getObjectByName('staleReplacementModel'), undefined);
+  assert.equal(
+    ctx.viewer.getState().ready,
+    true,
+    'ready stays true after superseding null refresh',
+  );
+  assert.equal(
+    ctx.viewer.viewport.canDrawNow(),
+    true,
+    'viewport.canDrawNow() stays true after superseding null refresh',
+  );
+  const framesBeforeNullRender = ctx.viewer.getState().renderedFrames;
+  ctx.viewer.renderIfLive();
+  assert.equal(
+    ctx.viewer.getState().renderedFrames,
+    framesBeforeNullRender + 1,
+    'preserved scene renders live after superseding null refresh',
+  );
   assertInspect(ctx, committedRef, 'committed inspect refs survive failed refresh');
   assert.doesNotMatch(ctx.dom.inspectEl.textContent, /stalePart/, 'replacement ref never leaked');
   const ticksBefore = counts.vfxTicks;
   ctx.viewer.playback.update(0.5);
   assert.equal(counts.vfxTicks, ticksBefore + 1, 'committed scene still ticks');
+
+  // 3b. Superseding diagnostic (`ok: false`) refresh preserves the live scene without freezing.
+  await refresh();
+  assert.equal(counts.vfxDisposed, 0, 'committed scene stays undisposed on ok:false refresh');
+  assert.deepEqual(committedShadows, { map: 0, mapPass: 0 }, 'shadows undisposed on ok:false');
+  assert.equal(ctx.viewer.scene, committedScene, 'committed scene stays active on ok:false');
+  assert.equal(ctx.viewer.scene.getObjectByName('committedVfx'), committedVfxRoot);
+  assert.equal(ctx.viewer.getState().ready, true, 'ready stays true after ok:false refresh');
+  assert.equal(
+    ctx.viewer.viewport.canDrawNow(),
+    true,
+    'viewport.canDrawNow() stays true after ok:false refresh',
+  );
+  const framesBeforeDiagRender = ctx.viewer.getState().renderedFrames;
+  ctx.viewer.renderIfLive();
+  assert.equal(
+    ctx.viewer.getState().renderedFrames,
+    framesBeforeDiagRender + 1,
+    'preserved scene renders live after ok:false refresh',
+  );
+  assertInspect(ctx, committedRef, 'committed inspect refs survive ok:false refresh');
+  const ticksBeforeDiag = counts.vfxTicks;
+  ctx.viewer.playback.update(0.5);
+  assert.equal(counts.vfxTicks, ticksBeforeDiag + 1, 'committed scene still ticks after ok:false');
 
   // 4. Subsequent valid update swaps cleanly and disposes the previous committed scene.
   await refresh();
@@ -410,10 +461,20 @@ const testCommittedScenePreservedOnSupersedingEmptyRefresh = async (): Promise<v
   assert.notEqual(ctx.viewer.scene, committedScene, 'active scene swapped to new generation');
   assert.equal(ctx.viewer.scene.getObjectByName('nextStruct'), nextStructRoot);
   assert.equal(ctx.viewer.scene.getObjectByName('committedVfx'), undefined);
+  assert.equal(ctx.viewer.getState().ready, true, 'swapped scene is ready');
+  assert.equal(ctx.viewer.viewport.canDrawNow(), true, 'swapped viewport can draw');
+  assert.equal(
+    ctx.viewer.getState().renderedFrames,
+    1,
+    'clearContent reset renderedFrames on swap',
+  );
   assertInspect(ctx, nextStructRef, 'inspect refs updated on successful swap');
 
   disposeDevViewer(ctx);
   assert.equal(counts.nextDisposed, 1, 'new committed scene disposed on viewer teardown');
+  assert.equal(ctx.viewer.getState().ready, false, 'ready cleared on teardown');
+  assert.equal(ctx.viewer.getState().renderedFrames, 0, 'renderedFrames cleared on teardown');
+  assert.equal(ctx.viewer.viewport.canDrawNow(), false, 'viewport stops drawing on teardown');
   assert.deepEqual(ctx.activeRefs, [], 'inspect refs cleared on viewer teardown');
   assert.equal(ctx.dom.inspectEl.textContent, 'Click a part, room, or anchor to inspect.');
 };

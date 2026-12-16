@@ -212,15 +212,14 @@ export const createStudioStage = (scene, renderer, host) => {
     return gridVisible;
   };
 
-  const disposeModel = (root) => {
-    const wasWorld = Boolean(activeWorld && root === activeModelRoot);
+  const disposeModel = (root, isWorld = Boolean(activeWorld && root === activeModelRoot)) => {
     if (root === activeModelRoot) {
       activeModelRoot = null;
       activeWorld = null;
       studio?.dispose();
       studio = null;
     }
-    if (!wasWorld) disposeObjectResources(root);
+    if (!isWorld) disposeObjectResources(root);
   };
 
   applyBackdrop('obsidian');

@@ -164,8 +164,6 @@ export class AssetViewer {
     const token = ++this.loadToken;
     this.abortCtrl?.abort();
     this.abortCtrl = new AbortController();
-    this.ready = false;
-    this.renderedFrames = 0;
     return { token, signal: this.abortCtrl.signal, isCurrent: () => this.isCurrentLoad(token) };
   }
 
@@ -180,6 +178,7 @@ export class AssetViewer {
     prev();
     if (nextScene) this.scene = nextScene;
     this.ready = false;
+    this.renderedFrames = 0;
   }
 
   commitContent(spec: CommitAssetSpec): THREE.Box3 {
