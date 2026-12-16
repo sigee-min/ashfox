@@ -147,7 +147,7 @@ class ModuleAnalysis {
 
 // Bound retained source and token projections even for callers supplying arbitrary libraries.
 const MAX_ANALYSIS_ENTRIES = 1024;
-const MAX_ANALYSIS_CODE_UNITS = 1024 * 1024;
+const MAX_ANALYSIS_CODE_UNITS = 4 * 1024 * 1024;
 const analysisCache = new Map<string, ModuleAnalysis>();
 let cachedCodeUnits = 0;
 

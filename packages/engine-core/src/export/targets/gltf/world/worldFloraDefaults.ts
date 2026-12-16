@@ -14,8 +14,8 @@ export const createDefaultFloraSprites = (
 ): ReadonlyMap<FloraCellId, () => SpriteProduct> => {
   const files = createLazyValue(() => standardFloraFiles(readEmbeddedSource));
   const cache = createSpriteWorkspaceCache();
-  const compileDefault = (path: string): SpriteProduct => {
-    const { result } = compile(files(), path, cache);
+  const compileDefault = (id: FloraCellId, path: string): SpriteProduct => {
+    const { result } = compile(files(), path, cache, id);
     if (!result.ok) {
       throw new Error(
         `Failed to compile flora sprite ${path}: ${result.diagnostics[0]?.actual ?? 'invalid sprite'}`,
@@ -26,7 +26,7 @@ export const createDefaultFloraSprites = (
   return new Map(
     standardFloraSources().map(({ id, stdPath }) => [
       id,
-      createLazyValue(() => compileDefault(stdPath)),
+      createLazyValue(() => compileDefault(id, stdPath)),
     ]),
   );
 };

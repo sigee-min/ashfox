@@ -215,9 +215,6 @@ export const projectModuleDescription = (
       idx += 1;
     }
   }
-  if (exports.length === 0 && header.unitKind === 'sprite' && header.unitId) {
-    exports.push(Object.freeze({ kind: 'sprite', name: header.unitId }));
-  }
   return Object.freeze({
     ...descriptor,
     imports: Object.freeze(imports),

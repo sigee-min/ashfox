@@ -25,9 +25,10 @@ for (const id of [
   try {
     globalThis.ASHFOX_SDK_LIBRARY = {
       ...library,
-      [path]:
-        src.trimEnd().slice(0, -1) +
-        'outline edge { mode = sel_out; strength = 1; inner_rim = true; }}',
+      [path]: src.replace(
+        /\}\s*\}\s*$/u,
+        '  outline edge { mode = sel_out; strength = 1; inner_rim = true; }\n  }\n}\n',
+      ),
     };
     const rim = createDefaultFloraSprites(compileWorkspaceSprite).get(id)!().raster.rgba.copy();
     let extra = 0,

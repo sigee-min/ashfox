@@ -323,16 +323,48 @@ const resolveSpriteGraph = (graph: SpriteGraph): void => {
   resolveSpriteGraphDesigns(graph);
 };
 
+const documentOfTile = (graph: SpriteGraph, entry: string, tileId: string) => {
+  const unit = graph.units.get(entry)!;
+  const tileDecl = unit.tiles?.find((t) => t.id === tileId);
+  if (!tileDecl) throw new Error(`Missing exported tile "${tileId}" in ${entry}`);
+  const unitDesigns = unitDesignLookup(graph, entry);
+  const rawLayers =
+    unitDesigns.size === 0
+      ? tileDecl.layers
+      : (resolveSpriteDesignValue(tileDecl.layers, graph, entry, unitDesigns) as readonly Record<
+          string,
+          unknown
+        >[]);
+  const layers = rawLayers.map((l) => resolveLayer(graph, entry, l));
+  const masks = resolveDeclListDesigns(graph, 'masks');
+  const materials = resolveDeclListDesigns(graph, 'materials');
+  return {
+    tileDecl,
+    raw: {
+      masks,
+      materials,
+      item: {
+        id: tileDecl.id,
+        profile: tileDecl.profile,
+        canvas: tileDecl.canvas,
+        layers,
+      },
+    },
+  };
+};
+
 export const prepareDirectorySprite = (
   files: ReadonlyMap<string, DirectoryFile>,
   entry: string,
   parsed: Map<string, SpriteSourceUnit>,
   cache?: SpriteLookupCache,
+  tileId?: string,
 ) => {
   const graph = createSpriteGraph(files, entry, parsed, cache);
   try {
     resolveSpriteGraph(graph);
-    const raw = documentOf(graph, entry);
+    const raw =
+      tileId === undefined ? documentOf(graph, entry) : documentOfTile(graph, entry, tileId).raw;
     return {
       ok: true as const,
       canvas: raw.item.canvas,
@@ -361,7 +393,7 @@ interface CompiledModuleTile {
   readonly normalStrength: number;
 }
 
-/** Compiles an exported `tile` block from a parsed `std/sprite/tile/*` module using the sprite compiler. */
+/** Compiles an exported `tile` block from a parsed `std/sprite/*` module using the sprite compiler. */
 export const compileExportedModuleTile = (
   files: ReadonlyMap<string, DirectoryFile>,
   modulePath: string,
@@ -371,25 +403,8 @@ export const compileExportedModuleTile = (
 ): CompiledModuleTile => {
   const graph = createSpriteGraph(files, modulePath, parsed, cache);
   resolveSpriteGraph(graph);
-  const unit = graph.units.get(modulePath)!;
-  const tileDecl = unit.tiles?.find((t) => t.id === tileId);
-  if (!tileDecl) throw new Error(`Missing exported tile "${tileId}" in ${modulePath}`);
-  const layers = tileDecl.layers.map((l) => resolveLayer(graph, modulePath, l));
-  const masks = resolveDeclListDesigns(graph, 'masks');
-  const materials = resolveDeclListDesigns(graph, 'materials');
-  const built = compileSpriteDocument(
-    {
-      masks,
-      materials,
-      item: {
-        id: tileDecl.id,
-        profile: tileDecl.profile,
-        canvas: tileDecl.canvas,
-        layers,
-      },
-    },
-    modulePath,
-  );
+  const { tileDecl, raw } = documentOfTile(graph, modulePath, tileId);
+  const built = compileSpriteDocument(raw, modulePath);
   if (!built.ok) {
     throw new SourceFailureError(built.diagnostics.flatMap(inputFailures));
   }

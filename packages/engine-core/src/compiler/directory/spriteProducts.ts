@@ -7,9 +7,11 @@ export const resolveWorkspaceSprite = (
   files: ReadonlyMap<string, DirectoryFile>,
   path: string,
   cache: SpriteWorkspaceCache,
+  tileId?: string,
 ) => {
   const { spriteProducts, spriteUnits } = cache;
-  const cached = spriteProducts.get(path);
+  const key = tileId === undefined ? path : `${path}#${tileId}`;
+  const cached = spriteProducts.get(key);
   if (cached) {
     return {
       ok: true as const,
@@ -18,16 +20,16 @@ export const resolveWorkspaceSprite = (
       compile: () => cached.result,
     };
   }
-  const prepared = prepareDirectorySprite(files, path, spriteUnits, cache);
+  const prepared = prepareDirectorySprite(files, path, spriteUnits, cache, tileId);
   if (!prepared.ok) return prepared;
   const { canvas, paths } = prepared;
   return {
     ...prepared,
     compile: () => {
-      const painted = spriteProducts.get(path);
+      const painted = spriteProducts.get(key);
       if (painted) return painted.result;
       const result = prepared.compile();
-      if (result.ok) spriteProducts.set(path, { result, paths, canvas });
+      if (result.ok) spriteProducts.set(key, { result, paths, canvas });
       return result;
     },
   };

@@ -5,7 +5,6 @@ import type {
   VirtualModuleDescription,
 } from './contract';
 import {
-  expandTokenSet,
   indexedModules,
   tokenizeText,
   tokenVariants,
@@ -99,19 +98,6 @@ const scoreFieldToken = (
   return hasAny(qVariants, variants) ? stemWeight : 0;
 };
 
-const fieldBuckets = (
-  mod: IndexedModule,
-): readonly (readonly [ReadonlySet<string>, number, number])[] => [
-  [mod.moduleTokens, 28, 20],
-  [mod.categoryTokens, 22, 14],
-  [mod.domainTokens, 16, 10],
-  [mod.kindTokens, 14, 9],
-  [mod.paramTokens, 12, 8],
-  [mod.leadingCommentTokens, 12, 8],
-  [mod.inlineCommentTokens, 8, 5],
-  [mod.bodyTokens, 6, 4],
-];
-
 const scoreModuleToken = (
   synonyms: Synonyms,
   mod: IndexedModule,
@@ -121,15 +107,8 @@ const scoreModuleToken = (
 ): { readonly score: number; readonly matched: boolean } => {
   const qVariants = tokenVariants(qToken);
   let directTotal = scoreExportMatch(mod, qToken, qVariants, matchedExports);
-  for (const [tokens, exactWeight, stemWeight] of fieldBuckets(mod)) {
-    directTotal += scoreFieldToken(
-      qToken,
-      qVariants,
-      tokens,
-      expandTokenSet(tokens),
-      exactWeight,
-      stemWeight,
-    );
+  for (const { tokens, variants, exactWeight, stemWeight } of mod.fieldBuckets) {
+    directTotal += scoreFieldToken(qToken, qVariants, tokens, variants, exactWeight, stemWeight);
   }
   if (directTotal > 0) {
     matchedKeywords.add(qToken);

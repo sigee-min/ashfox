@@ -463,12 +463,11 @@ const defaults = resolveWorldFloraSprites(standardFloraFiles(readEmbeddedSource)
 assert.deepEqual([...defaults.keys()], FLORA_CELL_IDS);
 assert.equal(FLORA_CELL_IDS.length, 22);
 assertBytesEqual(buildFloraAtlasPng(defaults).bytes, defaultAtlas, 'default atlas roundtrip');
-const nativeFiles = FLORA_CELL_IDS.map((id) => {
-  const stdFile = path.resolve(__dirname, `../../../library/std/sprite/flora/${id}.ashfox`);
-  return { path: `assets/sprites/flora/${id}.ashfox`, source: fs.readFileSync(stdFile, 'utf8') };
-});
+const diskStdFiles = standardFloraFiles((logicalPath) =>
+  fs.readFileSync(path.resolve(__dirname, '../../../..', 'packages', logicalPath), 'utf8'),
+);
 assertBytesEqual(
-  buildFloraAtlasPng(compileSprites(nativeFiles)).bytes,
+  buildFloraAtlasPng(resolveWorldFloraSprites(diskStdFiles).floraSprites).bytes,
   defaultAtlas,
   'native atlas parity',
 );

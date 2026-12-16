@@ -1,46 +1,47 @@
 ashfox 1
-sprite flowerbed_clover {
+module flowerbed_clover {
   import "std/sprite/tile/flora" as flora;
-  profile = decal;
-  canvas = (64px, 64px);
-  circle cl_a1 {
-    at = (14px, 16px); radius = 6.5px;
-    material = flora.clover_leaf;
-    shade { form = round; light = top_left; contrast = 2; }
-  }
-  circle cl_a2 {
-    at = (22px, 22px); radius = 6px;
-    material = flora.clover_leaf;
-    shade { form = round; light = top_left; contrast = 2; }
-  }
-  circle cl_b1 {
-    at = (44px, 15px); radius = 7px;
-    material = flora.clover_leaf;
-    shade { form = round; light = top_left; contrast = 2; }
-  }
-  circle cl_b2 {
-    at = (50px, 24px); radius = 6px;
-    material = flora.clover_leaf;
-    shade { form = round; light = top_left; contrast = 2; }
-  }
-  circle cl_c1 {
-    at = (32px, 36px); radius = 7.5px;
-    material = flora.clover_leaf;
-    shade { form = round; light = top_left; contrast = 2; }
-  }
-  circle cl_d1 {
-    at = (16px, 48px); radius = 6.5px;
-    material = flora.clover_leaf;
-    shade { form = round; light = top_left; contrast = 2; }
-  }
-  circle cl_e1 {
-    at = (47px, 47px); radius = 7px;
-    material = flora.clover_leaf;
-    shade { form = round; light = top_left; contrast = 2; }
-  }
-  circle bloom_a {
-    at = (32px, 36px); radius = 3px;
-    material = flora.daisy_white;
-    shade { form = round; light = top_left; contrast = 2; }
+  export resource flowerbed_clover : tile {
+    canvas = (64px, 64px);
+    circle cl_a1 {
+      at = (14px, 16px); radius = 6.5px;
+      material = flora.clover_leaf;
+      shade { form = round; light = top_left; contrast = 2; }
+    }
+    circle cl_a2 {
+      at = (22px, 22px); radius = 6px;
+      material = flora.clover_leaf;
+      shade { form = round; light = top_left; contrast = 2; }
+    }
+    circle cl_b1 {
+      at = (44px, 15px); radius = 7px;
+      material = flora.clover_leaf;
+      shade { form = round; light = top_left; contrast = 2; }
+    }
+    circle cl_b2 {
+      at = (50px, 24px); radius = 6px;
+      material = flora.clover_leaf;
+      shade { form = round; light = top_left; contrast = 2; }
+    }
+    circle cl_c1 {
+      at = (32px, 36px); radius = 7.5px;
+      material = flora.clover_leaf;
+      shade { form = round; light = top_left; contrast = 2; }
+    }
+    circle cl_d1 {
+      at = (16px, 48px); radius = 6.5px;
+      material = flora.clover_leaf;
+      shade { form = round; light = top_left; contrast = 2; }
+    }
+    circle cl_e1 {
+      at = (47px, 47px); radius = 7px;
+      material = flora.clover_leaf;
+      shade { form = round; light = top_left; contrast = 2; }
+    }
+    circle bloom_a {
+      at = (32px, 36px); radius = 3px;
+      material = flora.daisy_white;
+      shade { form = round; light = top_left; contrast = 2; }
+    }
   }
 }

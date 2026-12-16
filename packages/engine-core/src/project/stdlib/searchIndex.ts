@@ -36,19 +36,19 @@ interface IndexedExport {
   readonly variants: ReadonlySet<string>;
 }
 
+export interface IndexedFieldBucket {
+  readonly tokens: ReadonlySet<string>;
+  readonly variants: ReadonlySet<string>;
+  readonly exactWeight: number;
+  readonly stemWeight: number;
+}
+
 /** Pre-tokenized search index entry for a single virtual standard-library module. */
 export interface IndexedModule {
   readonly synonyms: Synonyms | undefined;
   readonly desc: VirtualModuleDescription;
   readonly namespace: string;
-  readonly moduleTokens: ReadonlySet<string>;
-  readonly domainTokens: ReadonlySet<string>;
-  readonly categoryTokens: ReadonlySet<string>;
-  readonly kindTokens: ReadonlySet<string>;
-  readonly paramTokens: ReadonlySet<string>;
-  readonly leadingCommentTokens: ReadonlySet<string>;
-  readonly inlineCommentTokens: ReadonlySet<string>;
-  readonly bodyTokens: ReadonlySet<string>;
+  readonly fieldBuckets: readonly IndexedFieldBucket[];
   readonly allDirectTokens: ReadonlySet<string>;
   readonly allVariants: ReadonlySet<string>;
   readonly indexedExports: readonly IndexedExport[];
@@ -110,7 +110,7 @@ export const tokenVariants = (token: string): readonly string[] => {
 };
 
 /** Expands a token iterable into the union of all token stem variants. */
-export const expandTokenSet = (tokens: Iterable<string>): ReadonlySet<string> => {
+const expandTokenSet = (tokens: Iterable<string>): ReadonlySet<string> => {
   const out = new Set<string>();
   for (const token of tokens) {
     for (const variant of tokenVariants(token)) out.add(variant);
@@ -270,18 +270,29 @@ const indexModule = (
     ...bodyTokens,
     ...indexedExports.flatMap((exp) => [exp.normalizedName, ...exp.tokens]),
   ]);
+  const bucketSpecs: readonly (readonly [ReadonlySet<string>, number, number])[] = [
+    [moduleTokens, 28, 20],
+    [categoryTokens, 22, 14],
+    [domainTokens, 16, 10],
+    [kindTokens, 14, 9],
+    [paramTokens, 12, 8],
+    [leadingCommentTokens, 12, 8],
+    [inlineCommentTokens, 8, 5],
+    [bodyTokens, 6, 4],
+  ];
+  const fieldBuckets: readonly IndexedFieldBucket[] = bucketSpecs.map(
+    ([bucketTokens, exactWeight, stemWeight]) => ({
+      tokens: bucketTokens,
+      variants: expandTokenSet(bucketTokens),
+      exactWeight,
+      stemWeight,
+    }),
+  );
   return {
     desc,
     synonyms,
     namespace,
-    moduleTokens,
-    domainTokens,
-    categoryTokens,
-    kindTokens,
-    paramTokens,
-    leadingCommentTokens,
-    inlineCommentTokens,
-    bodyTokens,
+    fieldBuckets,
     allDirectTokens,
     allVariants: expandTokenSet(allDirectTokens),
     indexedExports,

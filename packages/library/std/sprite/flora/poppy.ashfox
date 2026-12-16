@@ -1,44 +1,45 @@
 ashfox 1
-sprite poppy {
+module poppy {
   import "std/sprite/tile/flora" as flora;
-  profile = item;
-  canvas = (64px, 64px);
-  capsule stem {
-    from = (32px, 64px); to = (32px, 32px);
-    radius = 2.6px; r2 = 2px;
-    material = flora.flower_stem;
-    shade { form = cylinder; light = top_left; contrast = 2; }
-  }
-  blade leaf_l {
-    from = (31px, 54px); to = (17px, 43px);
-    base_width = 6px; tip_width = 1.5px; belly = 1.5px; curve = -2px;
-    material = flora.flower_stem;
-    shade { form = round; light = top_left; contrast = 2; }
-  }
-  blade leaf_r {
-    from = (33px, 52px); to = (47px, 41px);
-    base_width = 6px; tip_width = 1.5px; belly = 1.5px; curve = 2px;
-    material = flora.flower_stem;
-    shade { form = round; light = top_left; contrast = 2; }
-  }
-  ellipse petal_l {
-    at = (25px, 28px); rx = 9px; ry = 8px;
-    material = flora.poppy_petal;
-    shade { form = round; light = top_left; contrast = 2; }
-  }
-  ellipse petal_r {
-    at = (39px, 28px); rx = 9px; ry = 8px;
-    material = flora.poppy_petal;
-    shade { form = round; light = top_left; contrast = 2; }
-  }
-  ellipse petal_top {
-    at = (32px, 22px); rx = 10px; ry = 8px;
-    material = flora.poppy_petal;
-    shade { form = round; light = top_left; contrast = 2; }
-  }
-  circle core {
-    at = (32px, 28px); radius = 4.5px;
-    material = flora.poppy_core;
-    shade { form = round; light = top_left; contrast = 2; }
+  export resource poppy : tile {
+    canvas = (64px, 64px);
+    capsule stem {
+      from = (32px, 64px); to = (32px, 32px);
+      radius = 2.6px; r2 = 2px;
+      material = flora.flower_stem;
+      shade { form = cylinder; light = top_left; contrast = 2; }
+    }
+    blade leaf_l {
+      from = (31px, 54px); to = (17px, 43px);
+      base_width = 6px; tip_width = 1.5px; belly = 1.5px; curve = -2px;
+      material = flora.flower_stem;
+      shade { form = round; light = top_left; contrast = 2; }
+    }
+    blade leaf_r {
+      from = (33px, 52px); to = (47px, 41px);
+      base_width = 6px; tip_width = 1.5px; belly = 1.5px; curve = 2px;
+      material = flora.flower_stem;
+      shade { form = round; light = top_left; contrast = 2; }
+    }
+    ellipse petal_l {
+      at = (25px, 28px); rx = 9px; ry = 8px;
+      material = flora.poppy_petal;
+      shade { form = round; light = top_left; contrast = 2; }
+    }
+    ellipse petal_r {
+      at = (39px, 28px); rx = 9px; ry = 8px;
+      material = flora.poppy_petal;
+      shade { form = round; light = top_left; contrast = 2; }
+    }
+    ellipse petal_top {
+      at = (32px, 22px); rx = 10px; ry = 8px;
+      material = flora.poppy_petal;
+      shade { form = round; light = top_left; contrast = 2; }
+    }
+    circle core {
+      at = (32px, 28px); radius = 4.5px;
+      material = flora.poppy_core;
+      shade { form = round; light = top_left; contrast = 2; }
+    }
   }
 }
