@@ -30,6 +30,7 @@ import { compiledModelToProjectDocument } from '../../../../project/create';
 import { effectivelyVisibleSceneNodeIds } from '../../../../sceneVisibility';
 import {
   createSrgbTexelAverage,
+  SRGB_BYTE_TO_LINEAR,
   linearFactor,
   type LinearRgb,
 } from '../../../../textures/colorSpace';
@@ -96,11 +97,9 @@ interface FlattenedPrim {
   readonly emissive: boolean;
 }
 
-type PropRaster = CanonicalTextureRaster | TexturePbrMapRaster;
-
 interface RasterSampleCache {
-  readonly rasterize: (tex: TextureAsset) => PropRaster;
-  readonly rasters: Map<string, PropRaster>;
+  readonly doc: ProjectDocument;
+  readonly rasters: Map<string, CanonicalTextureRaster>;
 }
 
 const DEFAULT_ALBEDO: LinearRgb = linearFactor(0.75, 0.75, 0.75);
@@ -235,10 +234,10 @@ const computePropBounds = (
   };
 };
 
-const getRaster = (cache: RasterSampleCache, tex: TextureAsset): PropRaster => {
+const getRaster = (cache: RasterSampleCache, tex: TextureAsset): CanonicalTextureRaster => {
   const existing = cache.rasters.get(tex.id);
   if (existing) return existing;
-  const raster = cache.rasterize(tex);
+  const raster = rasterizeTexture(cache.doc, tex);
   cache.rasters.set(tex.id, raster);
   return raster;
 };
@@ -249,36 +248,21 @@ const texelIndex = (u: number, v: number, width: number, height: number): number
   return (py * width + px) * 4;
 };
 
-const addTexelSample = (
-  avg: ReturnType<typeof createSrgbTexelAverage>,
-  raster: PropRaster,
+const sampleCorner = (
+  raster: CanonicalTextureRaster | undefined,
   u: number,
   v: number,
-): void => {
-  const off = texelIndex(u, v, raster.width, raster.height);
-  if ((raster.rgba.at(off + 3) ?? 0) <= 0) return;
-  avg.add(raster.rgba.at(off) ?? 0, raster.rgba.at(off + 1) ?? 0, raster.rgba.at(off + 2) ?? 0);
-};
-
-const sampleTriangleAlbedo = (
-  cache: RasterSampleCache,
-  tex: TextureAsset | undefined,
-  uvs: ArrayLike<number> | undefined,
-  tri: readonly [number, number, number],
+  material: ReturnType<typeof createSrgbTexelAverage>,
 ): LinearRgb => {
-  if (!tex || !uvs) return DEFAULT_ALBEDO;
-  const raster = getRaster(cache, tex);
-  const avg = createSrgbTexelAverage();
-  let [su, sv] = [0, 0];
-  for (const vi of tri) {
-    const u = uvs[vi * 2] ?? 0.5;
-    const v = uvs[vi * 2 + 1] ?? 0.5;
-    su += u;
-    sv += v;
-    addTexelSample(avg, raster, u, v);
-  }
-  addTexelSample(avg, raster, su / 3, sv / 3);
-  return avg.result(DEFAULT_ALBEDO);
+  if (!raster) return DEFAULT_ALBEDO;
+  const off = texelIndex(u, v, raster.width, raster.height);
+  const { rgba } = raster;
+  if (!rgba.at(off + 3)) return DEFAULT_ALBEDO;
+  const r = rgba.at(off)!,
+    g = rgba.at(off + 1)!,
+    b = rgba.at(off + 2)!;
+  material.add(r, g, b);
+  return linearFactor(SRGB_BYTE_TO_LINEAR[r]!, SRGB_BYTE_TO_LINEAR[g]!, SRGB_BYTE_TO_LINEAR[b]!);
 };
 
 const samplePbrMap = (
@@ -288,23 +272,6 @@ const samplePbrMap = (
 ): readonly [number, number] => {
   const off = texelIndex(u, v, map.width, map.height);
   return [map.rgba[off + 1]! / 255, map.rgba[off + 2]! / 255];
-};
-
-const sampleTrianglePbr = (
-  tex: TextureAsset | undefined,
-  uvs: ArrayLike<number> | undefined,
-  tri: readonly [number, number, number],
-): readonly [number, number] => {
-  const pbr = tex?.pbr;
-  if (!pbr) return [0.82, 0];
-  if (pbr.metallicRoughness && uvs) {
-    const u = ((uvs[tri[0] * 2] ?? 0.5) + (uvs[tri[1] * 2] ?? 0.5) + (uvs[tri[2] * 2] ?? 0.5)) / 3;
-    const v =
-      ((uvs[tri[0] * 2 + 1] ?? 0.5) + (uvs[tri[1] * 2 + 1] ?? 0.5) + (uvs[tri[2] * 2 + 1] ?? 0.5)) /
-      3;
-    return samplePbrMap(pbr.metallicRoughness, u, v);
-  }
-  return [pbr.roughness, pbr.metallic];
 };
 
 const classifyPropSurfaceRole = (
@@ -335,18 +302,15 @@ const emitFlattenedPrimitive = (
   cache: RasterSampleCache,
 ): void => {
   const { prim, tex, emissive } = item;
+  const raster = tex && prim.uvs ? getRaster(cache, tex) : undefined;
+  const pbr = tex?.pbr;
   for (let i = 0; i + 2 < prim.indices.length; i += 3) {
-    const tri: readonly [number, number, number] = [
-      prim.indices[i]!,
-      prim.indices[i + 1]!,
-      prim.indices[i + 2]!,
-    ];
-    const albedo = sampleTriangleAlbedo(cache, tex, prim.uvs, tri);
-    const [roughness, metallic] = sampleTrianglePbr(tex, prim.uvs, tri);
-    const role = classifyPropSurfaceRole(roughness, metallic, albedo, emissive);
+    const material = createSrgbTexelAverage();
+    let su = 0,
+      sv = 0;
     const base = draft.positions.length / 3;
     for (let c = 0; c < 3; c += 1) {
-      const vi = tri[c]!;
+      const vi = prim.indices[i + c]!;
       draft.positions.push(
         prim.positions[vi * 3]!,
         prim.positions[vi * 3 + 1]! + yOffset,
@@ -357,11 +321,27 @@ const emitFlattenedPrimitive = (
         prim.normals[vi * 3 + 1]!,
         prim.normals[vi * 3 + 2]!,
       );
-      draft.roles.push(role);
-      draft.uvs.push(insetUv(prim.uvs?.[vi * 2] ?? 0.5), insetUv(prim.uvs?.[vi * 2 + 1] ?? 0.5));
-      draft.colors.corner(albedo, 1, 1);
+      const u = prim.uvs?.[vi * 2] ?? 0.5;
+      const v = prim.uvs?.[vi * 2 + 1] ?? 0.5;
+      su += u;
+      sv += v;
+      draft.uvs.push(insetUv(u), insetUv(v));
+      draft.colors.corner(sampleCorner(raster, u, v, material), 1, 1);
       draft.indices.push(base + c);
     }
+    // Keep the atlas role uniform across the face, including its original centroid sample.
+    sampleCorner(raster, su / 3, sv / 3, material);
+    const [roughness, metallic] =
+      pbr?.metallicRoughness && prim.uvs
+        ? samplePbrMap(pbr.metallicRoughness, su / 3, sv / 3)
+        : [pbr?.roughness ?? 0.82, pbr?.metallic ?? 0];
+    const role = classifyPropSurfaceRole(
+      roughness,
+      metallic,
+      material.result(DEFAULT_ALBEDO),
+      emissive,
+    );
+    draft.roles.push(role, role, role);
   }
 };
 
@@ -375,28 +355,19 @@ export const compileModelToPropBundle = (model: CompiledModel): ModelPropBundle 
   const doc = compiledModelToProjectDocument(model);
   const prims = collectFlattenedPrimitives(doc, model);
   const { yOffset, bounds } = computePropBounds(prims, modelFrame(model).localOffsetY);
-  const bundle = flattenProp(prims, bounds, yOffset, (tex) => rasterizeTexture(doc, tex));
-  bundleCache.set(model, bundle);
-  return bundle;
-};
-
-const flattenProp = (
-  prims: readonly FlattenedPrim[],
-  bounds: PropBounds,
-  yOffset: number,
-  rasterize: RasterSampleCache['rasterize'],
-): ModelPropBundle => {
   const solidDraft = createDraft();
   const emissiveDraft = createDraft();
-  const cache: RasterSampleCache = { rasterize, rasters: new Map() };
+  const cache: RasterSampleCache = { doc, rasters: new Map() };
   for (const item of prims) {
     emitFlattenedPrimitive(item, item.emissive ? emissiveDraft : solidDraft, yOffset, cache);
   }
-  return {
+  const bundle = {
     solid: finishDraft(solidDraft),
     ...(emissiveDraft.indices.length > 0 ? { emissive: finishDraft(emissiveDraft) } : {}),
     bounds,
   };
+  bundleCache.set(model, bundle);
+  return bundle;
 };
 
 // Split repeated faces before packing. Structure vertex colors already carry sky and AO.

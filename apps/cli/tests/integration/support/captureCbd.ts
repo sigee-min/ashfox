@@ -5,9 +5,8 @@ import os from 'node:os';
 import {
   actorFiles,
   streetConfig,
+  streetModels,
 } from '../../../../../packages/engine-core/tests/support/streetModels';
-import { testModelWorkspace } from '../../../../../packages/engine-core/tests/support/propbundle';
-import { WORLD_VEHICLE_MODELS } from '../../../../../packages/engine-core/tests/support/propmodel';
 import { readBlock } from '../../../../../packages/engine-core/tests/support/highrise';
 import { STUB_SIZES } from '../../../../../packages/engine-core/tests/support/towerproxy';
 import { streetFile } from './worldgates';
@@ -55,7 +54,7 @@ const cbdFile = (root: string, dressed: boolean) => {
     ),
     'utf8',
   );
-  const models = testModelWorkspace([...Object.values(WORLD_VEHICLE_MODELS), 'flock_bird']);
+  const models = streetModels(['flock_bird']);
   const people = ['npc_commuter_casual', 'npc_commuter_coat', 'npc_commuter_suit'].map((name) => ({
     name,
     path: name + '.ashfox',

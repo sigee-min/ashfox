@@ -1,10 +1,9 @@
 import { testDressingIds } from '../../../../../packages/engine-core/tests/support/fixtures';
-import {
-  WORLD_FAUNA_CLIPS,
-  WORLD_VEHICLE_MODELS,
-} from '../../../../../packages/engine-core/tests/support/propmodel';
+import { WORLD_FAUNA_CLIPS } from '../../../../../packages/engine-core/tests/support/propmodel';
 import {
   districtFiles,
+  localTrees,
+  isStreetAsset,
   districtSource,
   transitSource,
 } from '../../../../../packages/engine-core/tests/support/district';
@@ -12,13 +11,12 @@ import { skylineSource } from '../../../../../packages/engine-core/tests/support
 import {
   actorFiles,
   streetConfig,
+  streetModels,
 } from '../../../../../packages/engine-core/tests/support/streetModels';
 import {
   naturalSource,
   treeSource,
 } from '../../../../../packages/engine-core/tests/support/stamps';
-import { VILLAGE_TREE_SPECIES } from '../../../../../packages/engine-core/tests/support/trees';
-import { testModelWorkspace } from '../../../../../packages/engine-core/tests/support/propbundle';
 
 type Street = 'district' | 'transit';
 const structures = (name: Street) => {
@@ -45,8 +43,7 @@ const structures = (name: Street) => {
     files.set('structures/nature/shrub_hedge.ashfox', naturalSource('shrub_hedge'));
     files.set('structures/trees/english_oak.ashfox', treeSource('english_oak'));
   }
-  for (const id of VILLAGE_TREE_SPECIES)
-    files.set('structures/trees/' + id + '.ashfox', treeSource(id));
+  for (const id of localTrees) files.set('structures/trees/' + id + '.ashfox', treeSource(id));
   return [...files].map(([file, source]) => ({ path: 'assets/' + file, source }));
 };
 
@@ -92,11 +89,7 @@ const writeStreet = (temp: string, name: Street, chunkSize?: 32 | 64) => {
       ? ['farmer', 'guard', 'merchant', 'smith', 'villager']
       : ['commuter_casual', 'commuter_coat', 'commuter_suit'];
   const people = actors.map((role) => ({ name: 'npc_' + role, path: 'npc_' + role + '.ashfox' }));
-  const models = testModelWorkspace([
-    ...testDressingIds,
-    ...Object.keys(WORLD_FAUNA_CLIPS),
-    ...Object.values(WORLD_VEHICLE_MODELS),
-  ]);
+  const models = streetModels([...testDressingIds, ...Object.keys(WORLD_FAUNA_CLIPS)]);
   const buildings = structures(name);
   const world =
     name === 'district'
@@ -107,6 +100,11 @@ const writeStreet = (temp: string, name: Street, chunkSize?: 32 | 64) => {
     ...models.entries,
   ]
     .map((e) => 'import "../' + e.path.slice(7) + '" as ' + e.name + ';')
+    .concat(
+      [...testDressingIds]
+        .filter(isStreetAsset)
+        .map((id) => `import "std/asset/street/${id}" as ${id};`),
+    )
     .join('\n');
   const entry = 'assets/worlds/' + name + '.ashfox';
   const files = [
@@ -225,6 +223,29 @@ const planStreetShots = (
   assert.equal(nightShot.stage, 'night');
   verifyStreetDistance(nightShot, gate.night);
   if (gate.world === 'transit') {
+    assert.equal(prepared.product?.kind, 'world');
+    const world = prepared.product.world;
+    const sedan = world.models!.get('parked_sedan')!;
+    const parts = new Set(Object.values(sedan.scene.nodes).map((n) => n.name));
+    for (const part of [
+      'wheel_fl',
+      'wheel_fr',
+      'wheel_rl',
+      'wheel_rr',
+      'head_l',
+      'head_r',
+      'tail_l',
+      'tail_r',
+    ])
+      assert.ok(parts.has('body/root/' + part), part);
+    const trees = world.trees!.urban_street_tree!;
+    assert.equal(trees.length, 4);
+    for (const { cells, palette, design } of trees) {
+      const layers = new Set<number>();
+      for (let i = 0; i < cells.length; i += 4)
+        if (palette[cells[i + 3]!]!.includes('leaves')) layers.add(cells[i + 1]!);
+      assert.deepEqual([...layers], [3, 4, 5, 6], design);
+    }
     const alley = declaredWorldShot(prepared, 'back_alley');
     assert.equal(alley.stage, 'golden_hour');
     verifyStreetDistance(alley, 'back_alley');

@@ -4,13 +4,16 @@ import { testStructureCatalog } from './look';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import { parseWorldSource } from '../../src/project/world';
 import { compileWithStdLook } from './look';
-import {
-  compileTestWorld,
-  testWorldNaturalProps,
-  VILLAGE_TREE_IMPORTS,
-  testWorldTrees,
-  testWorldKits,
-} from './world';
+import { compileTestWorld, testWorldNaturalProps, testWorldTrees, testWorldKits } from './world';
+
+import { VILLAGE_TREE_SPECIES } from './trees';
+export const isStreetAsset = (id: string) => loadStdLibsCached().has('std/asset/street/' + id);
+export const localTrees = VILLAGE_TREE_SPECIES.filter((id) => !isStreetAsset(id));
+const treeImports = VILLAGE_TREE_SPECIES.map((id) =>
+  isStreetAsset(id)
+    ? `import "std/asset/street/${id}" as ${id};`
+    : `import "../structures/trees/${id}.ashfox" as ${id};`,
+).join('\n');
 
 const trades = {
   lodge: 'inn',
@@ -75,7 +78,7 @@ export const districtFiles = new Map(
 export const districtSource = (plan = 'plaza_ring', chunkSize: 32 | 64 = 64) => `ashfox 1
  world district {
  import "../structures/trees/english_oak.ashfox" as english_oak;
- ${VILLAGE_TREE_IMPORTS}
+ ${treeImports}
  import "../structures/nature/shrub_hedge.ashfox" as shrub_hedge;
  ${buildings.map(([id]) => `import "../structures/${id}.ashfox" as ${id};`).join('\n')}
  terrain { size = 192u; chunk_size = ${chunkSize}u; seed = 21; sea_level = 0; edge = landlocked; hydrology { rivers = 0; lakes = false; } }
@@ -115,7 +118,7 @@ export const district = (plan = 'plaza_ring') => {
 /** Street trees, parked vehicles and commuter loops share this compact grid. */
 export const transitSource = (radius = 62, chunkSize: 32 | 64 = 64) => `ashfox 1
  world transit {
-   ${VILLAGE_TREE_IMPORTS}
+   ${treeImports}
    import "../structures/offices.ashfox" as offices;
    terrain { size = 192u; chunk_size = ${chunkSize}u; seed = 19; sea_level = -20; hydrology { rivers = 0; lakes = false; } }
    region plain { landform = continent; at = (0, 0); radius = 150; elevation = 25; climate = temperate; blend = 0; }
