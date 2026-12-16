@@ -16,7 +16,7 @@ import {
   terrainAtlasSpec,
   type TerrainTilePx,
 } from '../../src/export/targets/gltf/world/worldAtlasSpec';
-import { worldBlockHash } from '../../src/compiler/world/worldBlockHash';
+import { worldBlockHash } from '../../src/math/blockHash';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const NON_WORLD_TILE_MODULES = ['earth', 'stone', 'foliage', 'wood'] as const;

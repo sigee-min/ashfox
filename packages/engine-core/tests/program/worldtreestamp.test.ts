@@ -18,7 +18,7 @@ import type { WorldSourceUnit } from '../../src/project/world/contract';
 import { assertTreePoiClearance } from '../../src/compiler/world/treeImports';
 import { isBlockStampedAsset } from '../../src/export/targets/gltf/world/worldTreeIndex';
 import { treeChunkMarginM } from '../../src/compiler/world/worldTreePlan';
-import { worldBlockHash } from '../../src/compiler/world/worldBlockHash';
+import { worldBlockHash } from '../../src/math/blockHash';
 import { planTreeStamp } from '../../src/compiler/world/treeStamp';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { loadStdLibsCached } from '../support/showcasecache';

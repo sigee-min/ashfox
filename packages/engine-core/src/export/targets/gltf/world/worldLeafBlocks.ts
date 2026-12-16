@@ -2,7 +2,6 @@
  * Species-specific crown-lobe leaf cluster mesher, canopy skylight attenuation,
  * and canonical `world_leaf_block` glTF material & quantized primitive compiler.
  */
-import { FOLIAGE_CUTOFF } from '../../../../../../library/sdk/spec/foliage';
 import { compareText } from '@ashfox/internal-contracts';
 import type { SurfaceCatalog } from '../../../../compiler/surface/surfaceLookup';
 import {
@@ -12,10 +11,10 @@ import {
 } from '../../../../compiler/tree/crownClusterMesh';
 import { transformVariantLobeToWorld, type CrownLobe } from '../../../../compiler/tree/crownLobes';
 import type { WorldProduct } from '../../../../compiler/world/contract';
-import { worldBlockHash } from '../../../../compiler/world/worldBlockHash';
+import { worldBlockHash } from '../../../../math/blockHash';
 import { srgbFromHex, toLinear } from '../../../../textures/colorSpace';
 import type { LinearVertexColors } from '../../../../textures/vertexColor';
-import type { GltfMaterial, GltfPrimitive } from '../contract';
+import type { GltfPrimitive } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { compileGltfPrimitive, lightBakeStream } from '../mesh/primitive';
 import { computeOrthogonalTangents } from '../mesh/tangent';
@@ -420,40 +419,7 @@ export const emitWorldCrownClusters = (
   );
 };
 
-export const foliageMotion = (swayAmplitude: number, swayFrequency: number) => ({
-  windSway: true,
-  swayAmplitude,
-  swayFrequency,
-});
-
-/**
- * Canonical `world_leaf_block` alpha-cutout leaf cluster PBR material shared by streamed chunks
- * and standalone structures.
- */
-export const buildTreeLeafBlockMaterial = (
-  leafBaseTexIdx: number,
-  mrTexIdx?: number,
-  normalTexIdx?: number,
-): GltfMaterial => ({
-  name: 'world_leaf_block',
-  pbrMetallicRoughness: {
-    baseColorTexture: { index: leafBaseTexIdx },
-    ...(mrTexIdx !== undefined ? { metallicRoughnessTexture: { index: mrTexIdx } } : {}),
-    metallicFactor: 0,
-    roughnessFactor: mrTexIdx !== undefined ? 1 : 0.86,
-  },
-  ...(mrTexIdx !== undefined ? { occlusionTexture: { index: mrTexIdx, strength: 1 } } : {}),
-  ...(normalTexIdx !== undefined ? { normalTexture: { index: normalTexIdx, scale: 1 } } : {}),
-  alphaMode: 'MASK',
-  alphaCutoff: FOLIAGE_CUTOFF,
-  doubleSided: true,
-  extras: {
-    ashfoxFlora: foliageMotion(0.045, 1.15),
-    ashfoxSss: { power: 2.2 },
-  },
-});
-
-/** Compiles quantized crown leaf-cluster geometry sharing the parent LOD node's quantization bounds. */
+/** Compiles quantized crown leaf-cluster geometry within `bounds`. */
 export const compileLeafBlocksPrimitive = (
   writer: GltfBinaryWriter,
   buf: LeafBlockMeshBuffer,

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import * as worldScatter from '../../src/export/targets/gltf/world/worldScatter';
 import type { GltfMesh, GltfNode } from '../../src/export/targets/gltf/contract';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
-import { buildTreeLeafBlockMaterial } from '../../src/export/targets/gltf/world/worldLeafBlocks';
+import { buildTreeLeafBlockMaterial } from '../../src/export/targets/gltf/material/material';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { resolvePlacedPropBundle } from '../../src/export/targets/gltf/world/worldScatterBatch';
 import { emitGpuInstancedGroup } from '../../src/export/targets/gltf/world/worldScatterInst';

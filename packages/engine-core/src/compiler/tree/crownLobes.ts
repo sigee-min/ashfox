@@ -1,5 +1,5 @@
 import { compareText } from '@ashfox/internal-contracts';
-import { worldBlockHash } from '../world/worldBlockHash';
+import { worldBlockHash } from '../../math/blockHash';
 
 /** Minimal grid view needed to extract seeded `CrownLobe` records without coupling to structure contracts. */
 interface CrownLobeGrid {

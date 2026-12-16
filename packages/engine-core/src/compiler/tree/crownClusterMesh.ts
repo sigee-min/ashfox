@@ -1,7 +1,7 @@
 import { clamp01, smoothstep } from '@ashfox/internal-contracts';
 import { linearFactor } from '../../textures/colorSpace';
 import { createVertexColorWriter, type LinearVertexColors } from '../../textures/vertexColor';
-import { worldBlockHash } from '../world/worldBlockHash';
+import { worldBlockHash } from '../../math/blockHash';
 import { rotateVecByQuat, type CrownLobe, type Vec3Tuple } from './crownLobes';
 
 export interface CrownSpeciesMaterialInfo {

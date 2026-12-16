@@ -20,10 +20,9 @@ import { resolveAssetTextureFilter } from '../../../../model/textureFilter';
 import type { GltfImage, GltfMaterial, GltfSampler, GltfTexture } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { ensureGltfSampler } from '../material/atlasPack';
-import { buildGltfMaterial } from '../material/material';
+import { buildGltfMaterial, buildTreeLeafBlockMaterial } from '../material/material';
 import type { PackedStructureLayerAsset } from '../structure/atlasSlice';
 import type { UvTransform } from '../mesh/vertexLayout';
-import { buildTreeLeafBlockMaterial } from '../world/worldLeafBlocks';
 
 interface LodMaterialState {
   readonly textures: GltfTexture[];

@@ -1,7 +1,7 @@
 import type { WorldProduct } from './contract';
 import type { WorldTreeVariant } from './treeVariant';
 import { TREE_SCALE_TIERS, resolveTreeAsset, type TreeSpeciesId } from './treeCatalog';
-import { worldBlockHash } from './worldBlockHash';
+import { worldBlockHash } from '../../math/blockHash';
 
 /** One placement of a compiled block variant: design, quarter turn, X mirror, ground embed. */
 export interface BlockStampPlan {

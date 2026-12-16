@@ -1,7 +1,7 @@
 import type { PlacementResolver } from './placement';
 import { deepFreeze } from '../../immutable';
 import { reserveMeasuredSite } from './dressing/solveSite';
-import { worldBlockHash } from './worldBlockHash';
+import { worldBlockHash } from '../../math/blockHash';
 import { siteItems } from './dressing/selection';
 import { streetZone } from '../../../../library/sdk/language/world';
 import { failWorldLayout } from '../../project/world/parseSpec';

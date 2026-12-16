@@ -1,3 +1,4 @@
+import { FOLIAGE_CUTOFF } from '../../../../../../library/sdk/spec/foliage';
 import { PBR_OCCLUSION_STRENGTH, type TextureAsset } from '../../../../model';
 import { resolveMaterialPolicy, type MaterialPolicy } from '../../../../model/materialPolicy';
 import type { GltfMaterial } from '../contract';
@@ -67,7 +68,10 @@ export const buildGltfMaterial = (
     ...(normalInfo ? { normalTexture: normalInfo } : {}),
     ...(mrInfo ? { occlusionTexture: { ...mrInfo, strength: PBR_OCCLUSION_STRENGTH } } : {}),
     ...(emissive
-      ? { emissiveTexture: texInfo, emissiveFactor: [emissive[0], emissive[1], emissive[2]] }
+      ? {
+          emissiveTexture: texInfo,
+          emissiveFactor: [emissive[0], emissive[1], emissive[2]],
+        }
       : {}),
     ...(policy.alphaMode !== 'OPAQUE' ? { alphaMode: policy.alphaMode } : {}),
     ...(policy.alphaCutoff !== undefined ? { alphaCutoff: policy.alphaCutoff } : {}),
@@ -90,7 +94,11 @@ export const createGltfMaterial = (
   normalTexIndex?: number,
 ): GltfMaterial =>
   buildGltfMaterial(
-    resolveMaterialPolicy(texture, { masked, doubleSided, emissive: isEmissive }),
+    resolveMaterialPolicy(texture, {
+      masked,
+      doubleSided,
+      emissive: isEmissive,
+    }),
     name,
     { base: texIndex, mr: mrTexIndex, normal: normalTexIndex },
     uvTransform,
@@ -124,4 +132,37 @@ export const createUnlitMaterial = (
   ...(doubleSided ? { doubleSided: true } : {}),
   extensions: { KHR_materials_unlit: {} },
   extras: { ashfoxBlendMode: blendMode },
+});
+
+export const foliageMotion = (swayAmplitude: number, swayFrequency: number) => ({
+  windSway: true,
+  swayAmplitude,
+  swayFrequency,
+});
+
+/**
+ * Canonical `world_leaf_block` alpha-cutout leaf cluster PBR material shared by streamed chunks
+ * and standalone structures.
+ */
+export const buildTreeLeafBlockMaterial = (
+  leafBaseTexIdx: number,
+  mrTexIdx?: number,
+  normalTexIdx?: number,
+): GltfMaterial => ({
+  name: 'world_leaf_block',
+  pbrMetallicRoughness: {
+    baseColorTexture: { index: leafBaseTexIdx },
+    ...(mrTexIdx !== undefined ? { metallicRoughnessTexture: { index: mrTexIdx } } : {}),
+    metallicFactor: 0,
+    roughnessFactor: mrTexIdx !== undefined ? 1 : 0.86,
+  },
+  ...(mrTexIdx !== undefined ? { occlusionTexture: { index: mrTexIdx, strength: 1 } } : {}),
+  ...(normalTexIdx !== undefined ? { normalTexture: { index: normalTexIdx, scale: 1 } } : {}),
+  alphaMode: 'MASK',
+  alphaCutoff: FOLIAGE_CUTOFF,
+  doubleSided: true,
+  extras: {
+    ashfoxFlora: foliageMotion(0.045, 1.15),
+    ashfoxSss: { power: 2.2 },
+  },
 });

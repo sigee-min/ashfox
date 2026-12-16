@@ -1,4 +1,4 @@
-import { worldBlockHash } from '../../../../compiler/world/worldBlockHash';
+import { worldBlockHash } from '../../../../math/blockHash';
 /**
  * Greedy-mesh faces of a chunk voxel volume: the six face axes, the per-face merge key (layer,
  * corner AO, sky exposure) and the emission of one merged quad.

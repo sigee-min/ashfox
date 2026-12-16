@@ -10,7 +10,7 @@ import { compileGltfPrimitive } from '../mesh/primitive';
 import { sourceTable } from './surfaceRegistry';
 
 import { columnGridIndex, isWetColumn, type ChunkColumnScratch } from './worldColumns';
-import { foliageMotion } from './worldLeafBlocks';
+import { foliageMotion } from '../material/material';
 import { emitFloraPlant, type FloraEmitTarget, type FloraMeshBuffer } from './worldFloraCard';
 import {
   allowedFloraLandUse,

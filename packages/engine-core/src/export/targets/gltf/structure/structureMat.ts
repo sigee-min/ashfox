@@ -4,9 +4,8 @@ import type { CompiledModel } from '../../../../model/compiled';
 import { resolveMaterialPolicy, type MaterialPolicy } from '../../../../model/materialPolicy';
 import type { TextureAsset } from '../../../../model/texture';
 import type { GltfMaterial } from '../contract';
-import { buildGltfMaterial } from '../material/material';
+import { buildGltfMaterial, buildTreeLeafBlockMaterial } from '../material/material';
 import type { UvTransform } from '../mesh/vertexLayout';
-import { buildTreeLeafBlockMaterial } from '../world/worldLeafBlocks';
 
 export interface MaterialRegistry {
   readonly materials: GltfMaterial[];
