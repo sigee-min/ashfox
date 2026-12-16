@@ -1,0 +1,858 @@
+{
+  "variant": "final",
+  "ramps": {
+    "tramCoatWarm": {
+      "shadow": "#5e1f23",
+      "base": "#a45348",
+      "light": "#df957c",
+      "luma": {
+        "shadow": 0.1752,
+        "base": 0.3899,
+        "light": 0.6389,
+        "baseMinusShadow": 0.2147
+      }
+    },
+    "tramCoatExplicit": {
+      "shadow": "#803b35",
+      "base": "#a45348",
+      "light": "#df957c",
+      "luma": {
+        "shadow": 0.2872,
+        "base": 0.3899,
+        "light": 0.6389,
+        "baseMinusShadow": 0.1027
+      }
+    },
+    "tramInkCool": {
+      "shadow": "#0b0b0b",
+      "base": "#383838",
+      "light": "#6f6f6f",
+      "luma": {
+        "shadow": 0.0431,
+        "base": 0.2196,
+        "light": 0.4353,
+        "baseMinusShadow": 0.1765
+      }
+    },
+    "tramShadeWarm": {
+      "shadow": "#2d0a0b",
+      "base": "#693b32",
+      "light": "#a17766",
+      "luma": {
+        "shadow": 0.0687,
+        "base": 0.2672,
+        "light": 0.4969,
+        "baseMinusShadow": 0.1985
+      }
+    },
+    "outpostCarbonMetal": {
+      "shadow": "#000417",
+      "base": "#293653",
+      "light": "#748091",
+      "luma": {
+        "shadow": 0.0177,
+        "base": 0.2091,
+        "light": 0.4968,
+        "baseMinusShadow": 0.1914
+      }
+    },
+    "outpostCarbonExplicit": {
+      "shadow": "#192640",
+      "base": "#293653",
+      "light": "#748091",
+      "luma": {
+        "shadow": 0.1455,
+        "base": 0.2091,
+        "light": 0.4968,
+        "baseMinusShadow": 0.0636
+      }
+    },
+    "outpostPearlWarm": {
+      "shadow": "#a8a89b",
+      "base": "#e5eada",
+      "light": "#ffffff",
+      "luma": {
+        "shadow": 0.6551,
+        "base": 0.9089,
+        "light": 1,
+        "baseMinusShadow": 0.2538
+      }
+    },
+    "outpostPlasmaMetal": {
+      "shadow": "#009ba3",
+      "base": "#47e8db",
+      "light": "#ffffff",
+      "luma": {
+        "shadow": 0.4809,
+        "base": 0.7719,
+        "light": 1,
+        "baseMinusShadow": 0.291
+      }
+    },
+    "outpostFlareWarm": {
+      "shadow": "#ae4036",
+      "base": "#fe784a",
+      "light": "#ffdecd",
+      "luma": {
+        "shadow": 0.3399,
+        "base": 0.5693,
+        "light": 0.8933,
+        "baseMinusShadow": 0.2294
+      }
+    }
+  },
+  "showcase": [
+    {
+      "name": "climbing_gecko",
+      "profile": "creature",
+      "score": 87,
+      "grade": "excellent",
+      "passed": true,
+      "failedGates": [],
+      "lumRange": 0.4979,
+      "lumP10": 0.3733,
+      "lumP90": 0.8713,
+      "clutterPct": 9.47,
+      "noisePct": 0.1,
+      "checkerPct": 0.06,
+      "valueHierarchy": {
+        "score": 7,
+        "max": 7,
+        "detail": "lumRange=0.5, lumP90=0.87."
+      },
+      "coherence": {
+        "score": 5.79,
+        "max": 6,
+        "detail": "noise=0, clutter=0.09, checker=0, sym=0.92."
+      },
+      "topDeductions": [
+        {
+          "id": "rig.rigAndMotion",
+          "lost": 4.57,
+          "summary": "Rig/motion incomplete (8 bones (depth 3), motionAudit=62.98/100, clips=2.)."
+        },
+        {
+          "id": "form.silhouette",
+          "lost": 4.29,
+          "summary": "Cube overlap or Z-fighting (avgFillRatio=0.59, overlap=0.65, solidPlanes=0.)."
+        },
+        {
+          "id": "form.angles",
+          "lost": 1.71,
+          "summary": "Low angled/plane detail (17/33 angled cubes/planes (52%), taper=0.62.)."
+        },
+        {
+          "id": "texture.roleDepth",
+          "lost": 1.2,
+          "summary": "Limited tonal depth or gradient coverage (13.55% coverage from coherent tones or authored gradient bands, 1.03 weighted roles per chart.)."
+        },
+        {
+          "id": "form.balance",
+          "lost": 0.76,
+          "summary": "Weak symmetry or base balance (frontSymmetryIoU=1, groundedBase=true, taper=0.62.)."
+        }
+      ]
+    },
+    {
+      "name": "clockwork_tram",
+      "profile": "prop",
+      "score": 85,
+      "grade": "excellent",
+      "passed": true,
+      "failedGates": [],
+      "lumRange": 0.6612,
+      "lumP10": 0.2196,
+      "lumP90": 0.8808,
+      "clutterPct": 18.47,
+      "noisePct": 0.62,
+      "checkerPct": 0.28,
+      "valueHierarchy": {
+        "score": 8,
+        "max": 8,
+        "detail": "lumRange=0.66, lumP90=0.88."
+      },
+      "coherence": {
+        "score": 3.71,
+        "max": 6,
+        "detail": "noise=0.01, clutter=0.18, checker=0, sym=0.95."
+      },
+      "topDeductions": [
+        {
+          "id": "form.silhouette",
+          "lost": 3.74,
+          "summary": "Cube overlap or Z-fighting (avgFillRatio=0.59, overlap=0.52, solidPlanes=0.)."
+        },
+        {
+          "id": "form.angles",
+          "lost": 3.27,
+          "summary": "Low angled/plane detail (8/24 angled cubes/planes (33%), taper=0.5.)."
+        },
+        {
+          "id": "texture.coherenceAndFocus",
+          "lost": 2.29,
+          "summary": "Focal clarity or coherence lost points (noise=0.01, clutter=0.18, checker=0, sym=0.95.)."
+        },
+        {
+          "id": "form.parts",
+          "lost": 1.98,
+          "summary": "Low part richness (24 structural parts, entropy=0.92, microSpecks=9.)."
+        },
+        {
+          "id": "texture.roleDepth",
+          "lost": 1.4,
+          "summary": "Limited tonal depth or gradient coverage (8.81% coverage from coherent tones or authored gradient bands, 1.01 weighted roles per chart.)."
+        }
+      ]
+    },
+    {
+      "name": "gliding_ray",
+      "profile": "creature",
+      "score": 88,
+      "grade": "excellent",
+      "passed": true,
+      "failedGates": [],
+      "lumRange": 0.441,
+      "lumP10": 0.286,
+      "lumP90": 0.7271,
+      "clutterPct": 7.11,
+      "noisePct": 0.07,
+      "checkerPct": 0.04,
+      "valueHierarchy": {
+        "score": 7,
+        "max": 7,
+        "detail": "lumRange=0.44, lumP90=0.73."
+      },
+      "coherence": {
+        "score": 6,
+        "max": 6,
+        "detail": "noise=0, clutter=0.07, checker=0, sym=0.94."
+      },
+      "topDeductions": [
+        {
+          "id": "rig.rigAndMotion",
+          "lost": 5.42,
+          "summary": "Rig/motion incomplete (7 bones (depth 3), motionAudit=62.43/100, clips=2.)."
+        },
+        {
+          "id": "form.silhouette",
+          "lost": 3.43,
+          "summary": "Cube overlap or Z-fighting (avgFillRatio=0.5, overlap=0.52, solidPlanes=0.)."
+        },
+        {
+          "id": "texture.roleDepth",
+          "lost": 1.2,
+          "summary": "Limited tonal depth or gradient coverage (17.85% coverage from coherent tones or authored gradient bands, 1.03 weighted roles per chart.)."
+        },
+        {
+          "id": "form.angles",
+          "lost": 1.05,
+          "summary": "Low angled/plane detail (18/23 angled cubes/planes (78%), taper=0.77.)."
+        }
+      ]
+    },
+    {
+      "name": "orchard_automaton",
+      "profile": "prop",
+      "score": 90,
+      "grade": "excellent",
+      "passed": true,
+      "failedGates": [],
+      "lumRange": 0.4049,
+      "lumP10": 0.212,
+      "lumP90": 0.6169,
+      "clutterPct": 23.05,
+      "noisePct": 1.05,
+      "checkerPct": 0.53,
+      "valueHierarchy": {
+        "score": 8,
+        "max": 8,
+        "detail": "lumRange=0.4, lumP90=0.62."
+      },
+      "coherence": {
+        "score": 2.96,
+        "max": 6,
+        "detail": "noise=0.01, clutter=0.23, checker=0.01, sym=0.88."
+      },
+      "topDeductions": [
+        {
+          "id": "form.silhouette",
+          "lost": 4.68,
+          "summary": "Cube overlap or Z-fighting (avgFillRatio=0.6, overlap=0.65, solidPlanes=0.)."
+        },
+        {
+          "id": "texture.coherenceAndFocus",
+          "lost": 3.04,
+          "summary": "Focal clarity or coherence lost points (noise=0.01, clutter=0.23, checker=0.01, sym=0.88.)."
+        },
+        {
+          "id": "texture.roleDepth",
+          "lost": 1.4,
+          "summary": "Limited tonal depth or gradient coverage (6.56% coverage from coherent tones or authored gradient bands, 1.09 weighted roles per chart.)."
+        },
+        {
+          "id": "rig.uvEfficiency",
+          "lost": 0.67,
+          "summary": "UV density/packing (meanPpu=2, ppuConsistency=1, atlasUtil=28%.)."
+        }
+      ]
+    },
+    {
+      "name": "tideline_heron",
+      "profile": "creature",
+      "score": 86,
+      "grade": "excellent",
+      "passed": true,
+      "failedGates": [],
+      "lumRange": 0.679,
+      "lumP10": 0.2501,
+      "lumP90": 0.9291,
+      "clutterPct": 13.1,
+      "noisePct": 0.2,
+      "checkerPct": 0.12,
+      "valueHierarchy": {
+        "score": 7,
+        "max": 7,
+        "detail": "lumRange=0.68, lumP90=0.93."
+      },
+      "coherence": {
+        "score": 5.19,
+        "max": 6,
+        "detail": "noise=0, clutter=0.13, checker=0, sym=0.86."
+      },
+      "topDeductions": [
+        {
+          "id": "rig.rigAndMotion",
+          "lost": 6.56,
+          "summary": "Rig/motion incomplete (6 bones (depth 4), motionAudit=59/100, clips=2.)."
+        },
+        {
+          "id": "form.silhouette",
+          "lost": 4.29,
+          "summary": "Cube overlap or Z-fighting (avgFillRatio=0.41, overlap=0.65, solidPlanes=0.)."
+        },
+        {
+          "id": "texture.roleDepth",
+          "lost": 1.2,
+          "summary": "Limited tonal depth or gradient coverage (13.51% coverage from coherent tones or authored gradient bands, 1.03 weighted roles per chart.)."
+        },
+        {
+          "id": "texture.coherenceAndFocus",
+          "lost": 0.81,
+          "summary": "Focal clarity or coherence lost points (noise=0, clutter=0.13, checker=0, sym=0.86.)."
+        }
+      ]
+    }
+  ],
+  "outpost": [
+    {
+      "name": "field_medic",
+      "profile": "prop",
+      "score": 76,
+      "grade": "pass",
+      "passed": true,
+      "failedGates": [],
+      "lumRange": 0.7037,
+      "lumP10": 0.2052,
+      "lumP90": 0.9089,
+      "clutterPct": 25.96,
+      "noisePct": 1.53,
+      "checkerPct": 1.21,
+      "valueHierarchy": {
+        "score": 8,
+        "max": 8,
+        "detail": "lumRange=0.7, lumP90=0.91."
+      },
+      "coherence": {
+        "score": 2.08,
+        "max": 6,
+        "detail": "noise=0.02, clutter=0.26, checker=0.01, sym=0.84."
+      },
+      "topDeductions": [
+        {
+          "id": "form.silhouette",
+          "lost": 7.92,
+          "summary": "Silhouette remains boxy (avgFillRatio=0.88, overlap=0, solidPlanes=0.)."
+        },
+        {
+          "id": "form.angles",
+          "lost": 6.73,
+          "summary": "Low angled/plane detail (0/6 angled cubes/planes (0%), taper=0.56.)."
+        },
+        {
+          "id": "form.parts",
+          "lost": 3.96,
+          "summary": "Low part richness (6 structural parts, entropy=0.92, microSpecks=0.)."
+        },
+        {
+          "id": "texture.coherenceAndFocus",
+          "lost": 3.92,
+          "summary": "Focal clarity or coherence lost points (noise=0.02, clutter=0.26, checker=0.01, sym=0.84.)."
+        },
+        {
+          "id": "form.balance",
+          "lost": 1.23,
+          "summary": "Weak base balance (frontSymmetryIoU=1, groundedBase=true, taper=0.56.)."
+        }
+      ]
+    },
+    {
+      "name": "flux_tower",
+      "profile": "prop",
+      "score": 79,
+      "grade": "pass",
+      "passed": true,
+      "failedGates": [],
+      "lumRange": 0.7077,
+      "lumP10": 0.2052,
+      "lumP90": 0.9129,
+      "clutterPct": 24.2,
+      "noisePct": 1.34,
+      "checkerPct": 1.07,
+      "valueHierarchy": {
+        "score": 8,
+        "max": 8,
+        "detail": "lumRange=0.71, lumP90=0.91."
+      },
+      "coherence": {
+        "score": 2.47,
+        "max": 6,
+        "detail": "noise=0.01, clutter=0.24, checker=0.01, sym=0.83."
+      },
+      "topDeductions": [
+        {
+          "id": "form.angles",
+          "lost": 6.73,
+          "summary": "Low angled/plane detail (0/6 angled cubes/planes (0%), taper=0.56.)."
+        },
+        {
+          "id": "form.parts",
+          "lost": 3.96,
+          "summary": "Low part richness (6 structural parts, entropy=0.92, microSpecks=0.)."
+        },
+        {
+          "id": "texture.coherenceAndFocus",
+          "lost": 3.53,
+          "summary": "Focal clarity or coherence lost points (noise=0.01, clutter=0.24, checker=0.01, sym=0.83.)."
+        },
+        {
+          "id": "texture.roleDepth",
+          "lost": 2.28,
+          "summary": "Limited tonal depth or gradient coverage (4.2% coverage from coherent tones or authored gradient bands, 4 weighted roles per chart.)."
+        },
+        {
+          "id": "form.silhouette",
+          "lost": 2.19,
+          "summary": "Cube overlap or Z-fighting (avgFillRatio=0.68, overlap=0.26, solidPlanes=0.)."
+        }
+      ]
+    },
+    {
+      "name": "helium_vault",
+      "profile": "prop",
+      "score": 75,
+      "grade": "pass",
+      "passed": true,
+      "failedGates": [],
+      "lumRange": 0.7077,
+      "lumP10": 0.2052,
+      "lumP90": 0.9129,
+      "clutterPct": 21.66,
+      "noisePct": 1.34,
+      "checkerPct": 0.84,
+      "valueHierarchy": {
+        "score": 8,
+        "max": 8,
+        "detail": "lumRange=0.71, lumP90=0.91."
+      },
+      "coherence": {
+        "score": 3.02,
+        "max": 6,
+        "detail": "noise=0.01, clutter=0.22, checker=0.01, sym=0.83."
+      },
+      "topDeductions": [
+        {
+          "id": "form.silhouette",
+          "lost": 8.38,
+          "summary": "Silhouette remains boxy (avgFillRatio=0.86, overlap=0, solidPlanes=0.)."
+        },
+        {
+          "id": "form.angles",
+          "lost": 6.9,
+          "summary": "Low angled/plane detail (0/7 angled cubes/planes (0%), taper=0.52.)."
+        },
+        {
+          "id": "form.parts",
+          "lost": 3.3,
+          "summary": "Low part richness (7 structural parts, entropy=0.91, microSpecks=0.)."
+        },
+        {
+          "id": "texture.coherenceAndFocus",
+          "lost": 2.98,
+          "summary": "Focal clarity or coherence lost points (noise=0.01, clutter=0.22, checker=0.01, sym=0.83.)."
+        },
+        {
+          "id": "texture.roleDepth",
+          "lost": 1.95,
+          "summary": "Limited tonal depth or gradient coverage (4.39% coverage from coherent tones or authored gradient bands, 4 weighted roles per chart.)."
+        }
+      ]
+    },
+    {
+      "name": "ion_sled",
+      "profile": "prop",
+      "score": 78,
+      "grade": "pass",
+      "passed": true,
+      "failedGates": [],
+      "lumRange": 0.7037,
+      "lumP10": 0.2052,
+      "lumP90": 0.9089,
+      "clutterPct": 22.29,
+      "noisePct": 1.58,
+      "checkerPct": 1.32,
+      "valueHierarchy": {
+        "score": 8,
+        "max": 8,
+        "detail": "lumRange=0.7, lumP90=0.91."
+      },
+      "coherence": {
+        "score": 2.88,
+        "max": 6,
+        "detail": "noise=0.02, clutter=0.22, checker=0.01, sym=0.84."
+      },
+      "topDeductions": [
+        {
+          "id": "form.angles",
+          "lost": 6.94,
+          "summary": "Low angled/plane detail (0/8 angled cubes/planes (0%), taper=0.56.)."
+        },
+        {
+          "id": "form.silhouette",
+          "lost": 4.74,
+          "summary": "Silhouette remains boxy (avgFillRatio=0.79, overlap=0, solidPlanes=0.)."
+        },
+        {
+          "id": "form.parts",
+          "lost": 3.39,
+          "summary": "Low part richness (8 structural parts, entropy=0.89, microSpecks=1.)."
+        },
+        {
+          "id": "texture.coherenceAndFocus",
+          "lost": 3.12,
+          "summary": "Focal clarity or coherence lost points (noise=0.02, clutter=0.22, checker=0.01, sym=0.84.)."
+        },
+        {
+          "id": "texture.preGrainCoverage",
+          "lost": 1.61,
+          "summary": "Surface is overly busy with too little calm rest area (72% pre-grain delta, 100% crafted charts.)."
+        }
+      ]
+    },
+    {
+      "name": "orbit_stool",
+      "profile": "prop",
+      "score": 77,
+      "grade": "pass",
+      "passed": true,
+      "failedGates": [],
+      "lumRange": 0.7116,
+      "lumP10": 0.2052,
+      "lumP90": 0.9168,
+      "clutterPct": 22.2,
+      "noisePct": 1.29,
+      "checkerPct": 1.07,
+      "valueHierarchy": {
+        "score": 8,
+        "max": 8,
+        "detail": "lumRange=0.71, lumP90=0.92."
+      },
+      "coherence": {
+        "score": 2.9,
+        "max": 6,
+        "detail": "noise=0.01, clutter=0.22, checker=0.01, sym=0.85."
+      },
+      "topDeductions": [
+        {
+          "id": "form.angles",
+          "lost": 6.9,
+          "summary": "Low angled/plane detail (0/7 angled cubes/planes (0%), taper=0.52.)."
+        },
+        {
+          "id": "form.parts",
+          "lost": 6.53,
+          "summary": "Low part richness (7 structural parts, entropy=0.37, microSpecks=0.)."
+        },
+        {
+          "id": "texture.preGrainCoverage",
+          "lost": 4.55,
+          "summary": "Surface is overly busy with too little calm rest area (80% pre-grain delta, 100% crafted charts.)."
+        },
+        {
+          "id": "texture.coherenceAndFocus",
+          "lost": 3.1,
+          "summary": "Focal clarity or coherence lost points (noise=0.01, clutter=0.22, checker=0.01, sym=0.85.)."
+        },
+        {
+          "id": "form.balance",
+          "lost": 1.35,
+          "summary": "Weak base balance (frontSymmetryIoU=1, groundedBase=true, taper=0.52.)."
+        }
+      ]
+    },
+    {
+      "name": "oxygen_bank",
+      "profile": "prop",
+      "score": 79,
+      "grade": "pass",
+      "passed": true,
+      "failedGates": [],
+      "lumRange": 0.7077,
+      "lumP10": 0.2052,
+      "lumP90": 0.9129,
+      "clutterPct": 25.32,
+      "noisePct": 1.57,
+      "checkerPct": 1.33,
+      "valueHierarchy": {
+        "score": 8,
+        "max": 8,
+        "detail": "lumRange=0.71, lumP90=0.91."
+      },
+      "coherence": {
+        "score": 2.22,
+        "max": 6,
+        "detail": "noise=0.02, clutter=0.25, checker=0.01, sym=0.87."
+      },
+      "topDeductions": [
+        {
+          "id": "form.angles",
+          "lost": 6.73,
+          "summary": "Low angled/plane detail (0/7 angled cubes/planes (0%), taper=0.56.)."
+        },
+        {
+          "id": "form.silhouette",
+          "lost": 5.16,
+          "summary": "Silhouette remains boxy (avgFillRatio=0.83, overlap=0, solidPlanes=0.)."
+        },
+        {
+          "id": "texture.coherenceAndFocus",
+          "lost": 3.78,
+          "summary": "Focal clarity or coherence lost points (noise=0.02, clutter=0.25, checker=0.01, sym=0.87.)."
+        },
+        {
+          "id": "form.parts",
+          "lost": 3.3,
+          "summary": "Low part richness (7 structural parts, entropy=0.98, microSpecks=0.)."
+        },
+        {
+          "id": "form.balance",
+          "lost": 1.23,
+          "summary": "Weak base balance (frontSymmetryIoU=0.95, groundedBase=true, taper=0.56.)."
+        }
+      ]
+    },
+    {
+      "name": "phase_console",
+      "profile": "prop",
+      "score": 77,
+      "grade": "pass",
+      "passed": true,
+      "failedGates": [],
+      "lumRange": 0.7037,
+      "lumP10": 0.2052,
+      "lumP90": 0.9089,
+      "clutterPct": 18.51,
+      "noisePct": 1.64,
+      "checkerPct": 1.27,
+      "valueHierarchy": {
+        "score": 8,
+        "max": 8,
+        "detail": "lumRange=0.7, lumP90=0.91."
+      },
+      "coherence": {
+        "score": 3.71,
+        "max": 6,
+        "detail": "noise=0.02, clutter=0.19, checker=0.01, sym=0.86."
+      },
+      "topDeductions": [
+        {
+          "id": "form.angles",
+          "lost": 6.73,
+          "summary": "Low angled/plane detail (0/6 angled cubes/planes (0%), taper=0.56.)."
+        },
+        {
+          "id": "texture.roleDepth",
+          "lost": 5.93,
+          "summary": "Limited tonal depth or gradient coverage (2.11% coverage from coherent tones or authored gradient bands, 3.96 weighted roles per chart.)."
+        },
+        {
+          "id": "form.parts",
+          "lost": 5.79,
+          "summary": "Low part richness (6 structural parts, entropy=0.58, microSpecks=0.)."
+        },
+        {
+          "id": "texture.coherenceAndFocus",
+          "lost": 2.29,
+          "summary": "Focal clarity or coherence lost points (noise=0.02, clutter=0.19, checker=0.01, sym=0.86.)."
+        },
+        {
+          "id": "form.silhouette",
+          "lost": 1.24,
+          "summary": "Silhouette remains boxy (avgFillRatio=0.72, overlap=0, solidPlanes=0.)."
+        }
+      ]
+    },
+    {
+      "name": "probe_pilot",
+      "profile": "prop",
+      "score": 75,
+      "grade": "pass",
+      "passed": true,
+      "failedGates": [],
+      "lumRange": 0.7077,
+      "lumP10": 0.2052,
+      "lumP90": 0.9129,
+      "clutterPct": 18.35,
+      "noisePct": 1.18,
+      "checkerPct": 0.95,
+      "valueHierarchy": {
+        "score": 8,
+        "max": 8,
+        "detail": "lumRange=0.71, lumP90=0.91."
+      },
+      "coherence": {
+        "score": 3.74,
+        "max": 6,
+        "detail": "noise=0.01, clutter=0.18, checker=0.01, sym=0.84."
+      },
+      "topDeductions": [
+        {
+          "id": "form.silhouette",
+          "lost": 7.92,
+          "summary": "Silhouette remains boxy (avgFillRatio=0.88, overlap=0, solidPlanes=0.)."
+        },
+        {
+          "id": "form.angles",
+          "lost": 6.73,
+          "summary": "Low angled/plane detail (0/6 angled cubes/planes (0%), taper=0.56.)."
+        },
+        {
+          "id": "form.parts",
+          "lost": 3.96,
+          "summary": "Low part richness (6 structural parts, entropy=0.92, microSpecks=0.)."
+        },
+        {
+          "id": "texture.roleDepth",
+          "lost": 2.57,
+          "summary": "Limited tonal depth or gradient coverage (4.03% coverage from coherent tones or authored gradient bands, 4 weighted roles per chart.)."
+        },
+        {
+          "id": "texture.coherenceAndFocus",
+          "lost": 2.26,
+          "summary": "Focal clarity or coherence lost points (noise=0.01, clutter=0.18, checker=0.01, sym=0.84.)."
+        }
+      ]
+    },
+    {
+      "name": "stasis_couch",
+      "profile": "prop",
+      "score": 77,
+      "grade": "pass",
+      "passed": true,
+      "failedGates": [],
+      "lumRange": 0.7077,
+      "lumP10": 0.2052,
+      "lumP90": 0.9129,
+      "clutterPct": 22.87,
+      "noisePct": 1.43,
+      "checkerPct": 1.22,
+      "valueHierarchy": {
+        "score": 8,
+        "max": 8,
+        "detail": "lumRange=0.71, lumP90=0.91."
+      },
+      "coherence": {
+        "score": 2.76,
+        "max": 6,
+        "detail": "noise=0.01, clutter=0.23, checker=0.01, sym=0.88."
+      },
+      "topDeductions": [
+        {
+          "id": "form.angles",
+          "lost": 6.73,
+          "summary": "Low angled/plane detail (0/8 angled cubes/planes (0%), taper=0.56.)."
+        },
+        {
+          "id": "texture.preGrainCoverage",
+          "lost": 4.92,
+          "summary": "Surface is overly busy with too little calm rest area (81% pre-grain delta, 100% crafted charts.)."
+        },
+        {
+          "id": "form.silhouette",
+          "lost": 4.14,
+          "summary": "Silhouette remains boxy (avgFillRatio=0.82, overlap=0, solidPlanes=0.)."
+        },
+        {
+          "id": "texture.coherenceAndFocus",
+          "lost": 3.24,
+          "summary": "Focal clarity or coherence lost points (noise=0.01, clutter=0.23, checker=0.01, sym=0.88.)."
+        },
+        {
+          "id": "form.parts",
+          "lost": 2.64,
+          "summary": "Low part richness (8 structural parts, entropy=0.95, microSpecks=0.)."
+        }
+      ]
+    },
+    {
+      "name": "survey_drone",
+      "profile": "prop",
+      "score": 78,
+      "grade": "pass",
+      "passed": true,
+      "failedGates": [],
+      "lumRange": 0.7077,
+      "lumP10": 0.2052,
+      "lumP90": 0.9129,
+      "clutterPct": 21.82,
+      "noisePct": 1.57,
+      "checkerPct": 1.21,
+      "valueHierarchy": {
+        "score": 8,
+        "max": 8,
+        "detail": "lumRange=0.71, lumP90=0.91."
+      },
+      "coherence": {
+        "score": 2.99,
+        "max": 6,
+        "detail": "noise=0.02, clutter=0.22, checker=0.01, sym=0.87."
+      },
+      "topDeductions": [
+        {
+          "id": "form.parts",
+          "lost": 7.77,
+          "summary": "Low part richness (3 structural parts, entropy=0.58, microSpecks=0.)."
+        },
+        {
+          "id": "form.angles",
+          "lost": 6.73,
+          "summary": "Low angled/plane detail (0/3 angled cubes/planes (0%), taper=0.56.)."
+        },
+        {
+          "id": "texture.coherenceAndFocus",
+          "lost": 3.01,
+          "summary": "Focal clarity or coherence lost points (noise=0.02, clutter=0.22, checker=0.01, sym=0.87.)."
+        },
+        {
+          "id": "texture.roleDepth",
+          "lost": 2.35,
+          "summary": "Limited tonal depth or gradient coverage (4.16% coverage from coherent tones or authored gradient bands, 4 weighted roles per chart.)."
+        },
+        {
+          "id": "form.balance",
+          "lost": 1.23,
+          "summary": "Weak base balance (frontSymmetryIoU=1, groundedBase=true, taper=0.56.)."
+        }
+      ]
+    }
+  ]
+}
