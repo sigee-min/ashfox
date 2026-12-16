@@ -71,13 +71,14 @@ const registerTileSlot = (
   dir: CubeFaceDirection,
   cached: CachedBlockState,
   interior: 0 | 1,
+  continuousBark: boolean,
   tileIds: string[],
   layers: BlockRenderLayer[],
   repeatKeys: string[],
   rotated: number[],
   isInterior: number[],
 ): number => {
-  const tileId = tileForFace(desc, dir, cached);
+  const tileId = tileForFace(desc, dir, cached, continuousBark);
   const key = `${desc.layer}:${structureTileTextureId(desc.layer, tileId)}`;
   const rot = isPillarSideRotated(desc, dir, cached.axis) ? 1 : 0;
   const slotKey = `${key}${rot ? ':r' : ''}${interior ? ':i' : ''}`;
@@ -104,6 +105,7 @@ export const buildTileTable = (ctx: MeshCtx): TileTable => {
   const repeatKeys: string[] = [''];
   const rotated: number[] = [0];
   const isInterior: number[] = [0];
+  const continuousBark = ctx.grid.auditProfile === 'tree';
   for (let v = 1; v < count; v += 1) {
     const desc = ctx.descriptors[v]!;
     if (desc.solidOpaque) isOpaque[v] = 1;
@@ -118,6 +120,7 @@ export const buildTileTable = (ctx: MeshCtx): TileTable => {
         DIRS6[d]!,
         cached,
         interior,
+        continuousBark,
         tileIds,
         layers,
         repeatKeys,
@@ -421,7 +424,7 @@ export const emitBoxSpecFaces = (
     const dir = DIRS6[i]!;
     if (isBoxBoundaryOccluded(grid, descriptors, maxY, desc.shape, boxesAt, spec, x, y, z, i))
       continue;
-    const tileId = tileForBoxFace(desc, spec, dir, cached);
+    const tileId = tileForBoxFace(desc, spec, dir, cached, grid.auditProfile === 'tree');
     const shade = computeFaceShade(
       grid,
       descriptors,

@@ -71,6 +71,8 @@ const NO_SHADOW_MATERIALS = new Set([
   'world_water_cascade',
   'world_flora_mask',
   'world_sky',
+  'world_canopy',
+  'world_horizon',
 ]);
 interface ActivePostLook {
   readonly receiverPass: { value: boolean };

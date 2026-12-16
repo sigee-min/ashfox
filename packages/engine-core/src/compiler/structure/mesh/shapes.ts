@@ -422,7 +422,7 @@ const emitGridAxisSlices = (
     cfg,
     origin: [ox, pos[1], oz],
     layer: desc.layer,
-    tileId: tileForFace(desc, cfg.direction, cached),
+    tileId: tileForFace(desc, cfg.direction, cached, ctx.grid.auditProfile === 'tree'),
     scratch,
     run,
   };

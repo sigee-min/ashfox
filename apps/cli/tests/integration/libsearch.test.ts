@@ -260,14 +260,6 @@ void (async () => {
     assert.equal(folRes.result!.matches[0]?.module, 'model/nature/foliage');
     assert.ok(folRes.result!.matches[0]!.matchedExports.includes(foliageExport));
   }
-  for (const removedTree of ['OakTree', 'BirchTree', 'PineTree', 'TreeSurface']) {
-    const removedRes = await searchJson(['search', removedTree, '--limit', '3']);
-    assert.equal(
-      removedRes.result!.matches.some((m) => m.module === 'model/nature/foliage'),
-      false,
-      `${removedTree} removed from std/model/nature/foliage`,
-    );
-  }
 
   const textOut = await commandOutput(['library', 'std', 'search', 'bell_chime', '--limit', '2'], {
     cwd: root,

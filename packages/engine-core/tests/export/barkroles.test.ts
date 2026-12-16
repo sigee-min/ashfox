@@ -4,7 +4,10 @@ import { testArchTiles, testLayer, testSlotCount, testSpec, testRecord } from '.
 import { testTile } from '../support/atlas';
 import assert from 'node:assert/strict';
 
+import { compileStructureUnits, parseStructureSource } from '../../src';
+import { tileForFace } from '../../src/compiler/structure/mesh/faceTexture';
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
+import { testStructureCatalog } from '../support/look';
 import { leafBlocks as TREE_LEAF_BLOCKS } from '../support/blocks';
 import { buildChunkMediaArrays } from '../../src/export/targets/gltf/world/worldLeafTex';
 
@@ -124,26 +127,88 @@ for (const id of speciesIds) {
   );
 }
 
-// 3b. Live tree log blocks wrap continuous bark over branch tips/joints (no cut-ring end caps),
-// while stripped sawn building logs retain cut-ring top/bottom caps.
+// 3b. Building log blocks retain cut-ring top/bottom end caps, while living tree structures
+// (auditProfile === 'tree') wrap continuous bark over branch tips and joints with zero *_log_top.
 for (const log of [
   'minecraft:oak_log',
   'minecraft:spruce_log',
   'minecraft:dark_oak_log',
   'minecraft:birch_log',
-  'palm_log',
-  'pine_log',
-  'willow_log',
-  'cherry_log',
-  'deadwood_log',
+  'minecraft:stripped_oak_log',
+  'minecraft:stripped_spruce_log',
 ]) {
   const desc = describeBlockState(cell(log));
-  assert.equal(desc.top, desc.side, `${log} top wraps continuous live bark`);
-  assert.equal(desc.bottom, desc.side, `${log} bottom wraps continuous live bark`);
+  assert.notEqual(desc.top, desc.side, `${log} retains cut-ring top cap for buildings`);
+  assert.notEqual(desc.bottom, desc.side, `${log} retains cut-ring bottom cap for buildings`);
 }
-for (const sawn of ['minecraft:stripped_oak_log', 'minecraft:stripped_spruce_log']) {
-  const desc = describeBlockState(cell(sawn));
-  assert.notEqual(desc.top, desc.side, `${sawn} retains cut-ring top cap for buildings`);
+{
+  const compileSrc = (source: string) =>
+    compileStructureUnits(
+      testStructureCatalog,
+      'bark_probe.ashfox',
+      new Map([['bark_probe.ashfox', parseStructureSource(source, 'bark_probe.ashfox')]]),
+      {},
+      (_o, s) => s,
+    );
+  const treeProd = compileSrc(`ashfox 1
+structure live_tree_probe {
+  traits { tags = [tree]; }
+  size = (5b, 5b, 5b);
+  palette {
+    oak = oak_log;
+    spruce = spruce_log;
+    birch = birch_log;
+    leaf = oak_leaves;
+  }
+  limb { from = (2b, 0b, 2b); to = (2b, 3b, 2b); radius = 0; block = oak; }
+  limb { from = (2b, 2b, 2b); to = (4b, 2b, 2b); radius = 0; block = spruce; }
+  limb { from = (2b, 2b, 2b); to = (0b, 2b, 2b); radius = 0; block = birch; }
+  set { at = (2b, 4b, 2b); block = leaf; }
+}`);
+  for (const log of [
+    'minecraft:oak_log',
+    'minecraft:spruce_log',
+    'minecraft:dark_oak_log',
+    'minecraft:birch_log',
+    'palm_log',
+    'pine_log',
+    'willow_log',
+    'cherry_log',
+    'deadwood_log',
+  ]) {
+    const desc = describeBlockState(cell(log));
+    for (const axis of ['x', 'y', 'z'] as const) {
+      for (const dir of ['up', 'down', 'north', 'south', 'east', 'west'] as const) {
+        assert.equal(
+          tileForFace(desc, dir, { facing: 'north', axis }, true),
+          desc.side,
+          `${log} (${axis}/${dir}) wraps continuous bark in living trees`,
+        );
+      }
+    }
+  }
+  const treeOpaque = treeProd.bakedMesh.textures.struct_atlas_opaque?.surfaceTiles ?? [];
+  assert.equal(treeOpaque.length, 3, 'live tree opaque atlas carries 3 bark side tiles only');
+  assert.equal(
+    treeOpaque.some((t) => t.layer.architecture),
+    false,
+    'live tree wraps continuous bark without architectural *_log_top end caps',
+  );
+
+  const bldgProd = compileSrc(`ashfox 1
+structure timber_beam_probe {
+  size = (3b, 3b, 3b);
+  palette { post = spruce_log(axis = y); beam = oak_log(axis = x); }
+  set { at = (0b, 0b, 0b); block = post; }
+  set { at = (2b, 0b, 0b); block = beam; }
+}`);
+  const bldgOpaque = bldgProd.bakedMesh.textures.struct_atlas_opaque?.surfaceTiles ?? [];
+  assert.equal(bldgOpaque.length, 4, 'building logs keep both side and cut-ring top tiles');
+  assert.equal(
+    bldgOpaque.filter((t) => t.layer.architecture).length,
+    2,
+    'building post and beam retain architectural spruce_log_top and oak_log_top end caps',
+  );
 }
 
 // 4. World structure placement keeps every species leaf (incl. existing oak/spruce placements)

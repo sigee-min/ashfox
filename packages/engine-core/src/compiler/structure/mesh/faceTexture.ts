@@ -31,12 +31,15 @@ const AXIS_INDEX: Readonly<Record<PillarAxis, 0 | 1 | 2>> = { x: 0, y: 1, z: 2 }
 /**
  * Tile of a whole-block face. A pillar's end faces lie on its `axis` (Minecraft `axis=x|y|z`):
  * the positive end takes `top`, the negative end `bottom`, every other face `side`.
+ * Living tree structures (`continuousBark`) wrap bark logs continuously over branch tips/joints.
  */
 export const tileForFace = (
   d: BlockDescriptor,
   dir: CubeFaceDirection,
   state: Pick<CachedBlockState, 'facing' | 'axis'>,
+  continuousBark = false,
 ): string => {
+  if (continuousBark && d.bark) return d.side;
   if (d.pillar && state.axis !== 'y') {
     const n = CUBE_FACE_FRAMES[dir].normal[AXIS_INDEX[state.axis]];
     return n > 0 ? d.top : n < 0 ? d.bottom : d.side;
@@ -59,7 +62,8 @@ export const tileForBoxFace = (
   s: LocalBoxSpec,
   dir: CubeFaceDirection,
   state: Pick<CachedBlockState, 'facing' | 'axis'>,
-): string => s.tileOverride ?? (s.role ? d[s.role] : tileForFace(d, dir, state));
+  continuousBark = false,
+): string => s.tileOverride ?? (s.role ? d[s.role] : tileForFace(d, dir, state, continuousBark));
 
 /** Writes the four corner UVs in `pushQuad` corner order (bottom-left, bottom-right, top-right, top-left). */
 export const writeQuadUv = (

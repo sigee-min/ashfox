@@ -267,15 +267,40 @@ world canopy_sway_probe {
       lod1.leaves.indices.length > lod2.leaves.indices.length,
     'leaf block tris must decrease strictly across LOD0 -> LOD1 -> LOD2',
   );
-  for (const uv1 of [lod0.leaves.uv1, lod1.leaves.uv1, lod2.leaves.uv1]) {
-    for (let i = 0; i < uv1.length / 2; i += 1) {
-      const x = uv1[i * 2]!;
-      const y = uv1[i * 2 + 1]!;
-      const hQ = Math.floor(x);
-      const p = x - hQ;
-      assert.ok(hQ >= 1, 'leaf block hQ >= 1');
-      assert.ok(p >= 0.0005 && p <= 0.9995, 'leaf block phase01 safe');
-      assert.ok(y >= 0 && y <= 1, 'leaf block uv1.y in [0, 1]');
+  for (const [tier, leaves] of [
+    ['LOD0', lod0.leaves],
+    ['LOD1', lod1.leaves],
+    ['LOD2', lod2.leaves],
+  ] as const) {
+    const byPos = new Map<string, readonly [number, number]>();
+    let rootAnchored = 0;
+    let swaying = 0;
+    let maxSway = 0;
+    for (let i = 0; i < leaves.uv1.length / 2; i += 1) {
+      const x = leaves.uv1[i * 2]!;
+      const y = leaves.uv1[i * 2 + 1]!;
+      assert.equal(x, Math.floor(x), `${tier} leaf uv1.x must carry integer hQ (no phase01)`);
+      assert.ok(x >= 0 && x <= 1024, `${tier} leaf uv1.x in [0, 1024], got ${x}`);
+      assert.ok(y >= 0 && y <= 1, `${tier} leaf uv1.y in [0, 1], got ${y}`);
+      if (y === 0) {
+        assert.equal(x, 0, `${tier} root-anchored leaf vertex must encode [0, 0]`);
+        rootAnchored += 1;
+      } else {
+        assert.ok(x >= 1, `${tier} swaying leaf vertex must encode hQ >= 1`);
+        swaying += 1;
+        maxSway = Math.max(maxSway, y);
+      }
+      const key = `${Math.round(leaves.positions[i * 3]! * 16)},${Math.round(leaves.positions[i * 3 + 1]! * 16)},${Math.round(leaves.positions[i * 3 + 2]! * 16)}`;
+      const prev = byPos.get(key);
+      if (prev) {
+        assert.deepEqual([x, y], prev, `${tier} shared vertex ${key} must have identical uv1`);
+      } else {
+        byPos.set(key, [x, y]);
+      }
+    }
+    assert.ok(swaying > 0 && maxSway > 0.05, `${tier} crown vertices must sway`);
+    if (tier === 'LOD0') {
+      assert.ok(rootAnchored > 0, 'LOD0 ground-touching foliage must include root-anchored [0, 0]');
     }
   }
 };
@@ -404,11 +429,11 @@ const verifySdkShaderParity = (): void => {
   assert.match(unityCs, /\(isLeafBlock \|\| isScatter\) \? leafSh : foliageSh/);
   assert.match(
     unityCs,
-    /\(isGround \|\| isLeafBlock\) \? UnityEngine\.Rendering\.ShadowCastingMode\.Off : UnityEngine\.Rendering\.ShadowCastingMode\.On/,
+    /r\.shadowCastingMode = isGround \? UnityEngine\.Rendering\.ShadowCastingMode\.Off : UnityEngine\.Rendering\.ShadowCastingMode\.On;/,
   );
   assert.match(godotGd, /ashfoxFloraWindDisp\(UV2/);
   assert.match(godotGd, /ASHFOX_WORLD_SCATTER_SHADER/);
-  assert.match(godotGd, /is_ground_flora or is_leaf_block/);
+  assert.match(godotGd, /has_shadow_surface = has_shadow_surface or not is_ground_flora/);
   assert.match(godotGd, /set_surface_override_material/);
   assert.match(godotGd, /get_surface_count/);
   assert.match(godotGd, /sun_dir/);

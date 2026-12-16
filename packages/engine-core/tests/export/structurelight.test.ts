@@ -139,7 +139,7 @@ const assertBounceOcclusion = (): void => {
 // vertices plus 112 shared shelf vertices in the archive, before the LODs.
 const baselines: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   cliff_archive: {
-    COLOR_0: '03a8e7b819c5d3e858454d2d670766230fd081b959a33a3c0da55522cc978288',
+    COLOR_0: '318f201bc85f75354d76c5e07ee018bf18b142d167b9f1273e8a4f400fbe8426',
     NORMAL: 'c3f6ff96bc08da4f26d5f9736466f992b2cd2368123bae88c71fb21cab0967c3',
     POSITION: '923056a4398c68bc3f0afb8e4c7b3f321138afbf7d7d59a4f92f8f423a82a03c',
     TANGENT: '1724e97a4f8c3b65bf0fec92d7d275d3bc92fba7d8e2363aa8e905853c61158a',
@@ -149,7 +149,7 @@ const baselines: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     indices: '8705f999b57943a5f00e35e2688805c8a52eef412cb962cc6a41c2212fa4a5f2',
   },
   kiln_hall: {
-    COLOR_0: '526cc614e2ab967efbad87e2c947e2179c8e4511967dfd8349014f51bd9ea4bf',
+    COLOR_0: '3267d4ebc08d76538269c9c3e784284e0640a4dc420dd8ca20dc8c852bb3d6a7',
     NORMAL: '7d487219da32f1838761ed84c82762d7fc06126b54e900d13970c6f817cfa338',
     POSITION: 'c5fafb4613b9c32bd867a35f9191b48c0e7513d51ea157bcba5c6c5a5ba635ec',
     TANGENT: 'a69e060cfedf473277a8bc5aca655e306b82b0b7ab67e730afba0d62d448128b',
