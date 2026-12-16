@@ -157,10 +157,10 @@ assert.ok(mask?.kind === 'mask' && mask.source.kind === 'inline');
 assert.equal(mask.source.shapes[0]?.shape.kind, 'capsule');
 assert.equal(compileWorkspace(root, { surface: imported }).ok, false);
 
-// Canonical rectangle and capsule PNGs with the neutral metal ramp (#2123).
+// Canonical rectangle and capsule PNGs with SDF metal shading.
 const expectedPngHashes = [
-  'fe45e39efa5d391dd1796f5964d9f4217fe2d6b1bf61e0cae78148e764fe8251',
-  '4cf3f728cb6e3d3740a915914249b262053dd49b25f0f422f088950f314848a7',
+  '649effc40840e36fbf032ce7ad9a157c8c27f923f4e106c4669ee4b8afa8b592',
+  '7b94ea1b06c1e9e7452c7a5bb52df7cec8b7c86b6af5254e087770329b3a7c2a',
 ];
 for (const [i, shape] of [
   'rect stamp { at = (2px, 3px); size = (60px, 58px); radius = 4px;',
