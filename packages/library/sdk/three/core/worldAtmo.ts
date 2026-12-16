@@ -95,7 +95,7 @@ export interface AshfoxAtmoOptions {
   readonly quality?: LookQualityTier;
 }
 
-interface AshfoxAerialUniforms {
+export interface AshfoxAerialUniforms {
   readonly uAshfoxReceiverPass: { value: boolean };
   readonly uAerialZenith: { value: THREE.Color };
   readonly uAerialHorizon: { value: THREE.Color };
@@ -154,7 +154,7 @@ export function resolveAerialPerspectiveProfile(
   };
 }
 
-function createAerialUniforms(t: AtmoTuningSpec): AshfoxAerialUniforms {
+export function createAerialUniforms(t: AtmoTuningSpec): AshfoxAerialUniforms {
   return {
     uAshfoxReceiverPass: { value: false },
     uAerialZenith: { value: new THREE.Color(t.fallbackSkyColor) },
@@ -809,11 +809,7 @@ function setStillCamera(csm: ThreeCsm, camera: THREE.Camera): void {
   });
 }
 
-function createSkyMaterial(
-  t: AtmoTuningSpec,
-  frag: string,
-  cloudLayers: number,
-): THREE.ShaderMaterial {
+function createSkyMaterial(t: AtmoTuningSpec, cloudLayers: number): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     name: 'world_sky',
     side: THREE.BackSide,
@@ -836,7 +832,7 @@ function createSkyMaterial(
       uAlpenglow: { value: DEFAULT_ALPENGLOW },
     },
     vertexShader: threeAdapter().shaders.worldSkyVert,
-    fragmentShader: frag,
+    fragmentShader: threeAdapter().shaders.worldSkyFrag,
   });
 }
 
@@ -861,11 +857,8 @@ export function createAshfoxWorldAtmosphere(
   const tier: LookQualityTier = options?.quality ?? 'balanced';
   const qualitySpec: LookQualitySpec = LOOK_QUALITY_TIERS[tier];
   const cloudLayers = qualitySpec.cloudLayers;
-  const skyFrag = `${threeAdapter().shaders.skyHeader(tuning)}${threeAdapter().shaders.worldSkyFrag}`;
-  const skyMat = createSkyMaterial(tuning, skyFrag, cloudLayers);
-  // Sky radiance and procedural cloud layers are evaluated on this dense angular
-  // mesh, not per pixel; only the sharp solar disc remains fragment-evaluated.
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(tuning.skyRadius, 256, 128), skyMat);
+  const skyMat = createSkyMaterial(tuning, cloudLayers);
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(tuning.skyRadius, 32, 16), skyMat);
   sky.name = 'ashfoxWorldSky';
   sky.frustumCulled = false;
   sky.renderOrder = 900;
@@ -1172,7 +1165,10 @@ export function createAshfoxWorldAtmosphere(
   const applyStage = (plain: AshfoxWorldTimeStage, weatherMult = 1): void => {
     const meta = readWorldAtmoMeta(worldRoot);
     const resolved = resolveWorldAtmoStage(
-      { timeStages: [plain], defaultStage: meta?.worldState?.defaultStage ?? plain.stage },
+      {
+        timeStages: [plain],
+        defaultStage: meta?.worldState?.defaultStage ?? plain.stage,
+      },
       plain.stage,
       tuning,
       meta?.atmosphere,
@@ -1403,8 +1399,7 @@ export function createAshfoxWorldAtmosphere(
         sunColor,
         skyColor: skyMat.uniforms.uZenith!.value as THREE.Color,
         horizonColor: skyMat.uniforms.uHorizon!.value as THREE.Color,
-        fogColor: fog?.color ?? (skyMat.uniforms.uHorizon!.value as THREE.Color),
-        fogDensity: attached && enabled && fog ? fog.density : 0,
+        aerial: attached && enabled ? aerial : null,
         skyIrradiance,
         daylight: stageDaylight,
         cloudCoverage: (skyMat.uniforms.uCloudCover as { value: number }).value,

@@ -1,4 +1,4 @@
-import { shaderDefines, wetnessBindings } from '../shaderDefines';
+import { NATIVE_AERIAL_FAR_M, shaderDefines, wetnessBindings } from '../shaderDefines';
 import { VOLUMETRIC, WORLD_AMBIENT_TUNING } from '../../../../library/sdk/spec/ambient';
 import { LOOK_QUALITY_TIERS, urpQuality } from '../../../../library/sdk/spec/look';
 import { WORLD_FACE_EDGE, WORLD_LIGHT_BAKE } from '../../../../library/sdk/spec/worldManifest';
@@ -109,6 +109,7 @@ const unityAtmoConstLines = (): readonly string[] => {
     `        [Serializable] private sealed class Tiers { ${ids.map((id) => `public Tier ${id};`).join(' ')} }`,
     `        [Serializable] internal sealed class Atmosphere { ${fields([A])} }`,
     `        private static readonly Tiers LOOK_QUALITY_TIERS = JsonUtility.FromJson<Tiers>(${JSON.stringify(JSON.stringify(tiers))});`,
+    `        internal const float AerialFarMeters = ${NATIVE_AERIAL_FAR_M}f;`,
     `        internal static readonly Atmosphere WORLD_ATMO_TUNING = JsonUtility.FromJson<Atmosphere>(${JSON.stringify(JSON.stringify(A))});`,
     '        internal static Tier Quality(string id) { switch(id) {',
     ...ids.map((id) => `            case "${id}": return LOOK_QUALITY_TIERS.${id};`),

@@ -84,7 +84,7 @@ function findAncestorScene(obj?: THREE.Object3D): THREE.Scene | null {
   return null;
 }
 
-function syncWaterEnvUniforms(
+export function syncWaterEnvUniforms(
   mat: THREE.ShaderMaterial,
   env?: Partial<AshfoxWorldWaterEnv> & {
     readonly envMap?: THREE.Texture | null;
@@ -96,8 +96,12 @@ function syncWaterEnvUniforms(
   if (env.sunColor) (u.uSunColor!.value as THREE.Color).copy(env.sunColor);
   if (env.skyColor) (u.uSkyColor!.value as THREE.Color).copy(env.skyColor);
   if (env.horizonColor) (u.uHorizonColor!.value as THREE.Color).copy(env.horizonColor);
-  if (env.fogColor) (u.uFogColor!.value as THREE.Color).copy(env.fogColor);
-  if (typeof env.fogDensity === 'number') u.uFogDensity!.value = env.fogDensity;
+  if (env.aerial) {
+    for (const [name, uniform] of Object.entries(env.aerial)) u[name]!.value = uniform.value;
+  } else if (env.aerial === null) {
+    u.uAerialFogDensity!.value = 0;
+    u.uAerialMistDensity!.value = 0;
+  }
   if (env.skyIrradiance) (u.uSkyIrradiance!.value as THREE.Color).copy(env.skyIrradiance);
   if (typeof env.daylight === 'number') u.uDaylight!.value = env.daylight;
   if (typeof env.cloudCoverage === 'number') u.uCloudCoverage!.value = env.cloudCoverage;
@@ -263,7 +267,10 @@ export function mountAshfoxWorldWater(
       s.waterBodies?.[0]?.underwaterClarity ??
       s.exportedWater?.underwaterClarity ??
       WORLD_WATER_DEFAULT_SETTINGS.underwaterClarity;
-    const ud = scene.userData as { __ashfoxUnderwater?: number; __ashfoxUnderwaterTime?: number };
+    const ud = scene.userData as {
+      __ashfoxUnderwater?: number;
+      __ashfoxUnderwaterTime?: number;
+    };
     ud.__ashfoxUnderwater = s.underwater.updateUnderwater(scene, camera, s.mats, uwClarity);
     ud.__ashfoxUnderwaterTime = s.elapsed;
   };

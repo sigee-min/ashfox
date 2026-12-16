@@ -70,14 +70,12 @@ const REQUIRED_SHADER_BLOCKS = Object.freeze({
   'packages/library/sdk/godot/adapters/v4/shaders/ashfox_camera.gdshaderinc': ['camera'],
 
   'packages/library/sdk/three/adapters/v185/shaders/worldSky.frag.glsl': ['noise', 'sky'],
-  'packages/library/sdk/three/adapters/v185/shaders/worldSky.vert.glsl': ['noise', 'sky'],
   'packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_sky.gdshader': ['noise', 'sky'],
   'packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldSky.shader': ['noise', 'sky'],
   'packages/library/sdk/three/adapters/v185/shaders/worldAerial.glsl': [
     'noise',
     'surface',
     'terrainPom',
-    'sky',
     'aerial',
     'wetness',
   ],

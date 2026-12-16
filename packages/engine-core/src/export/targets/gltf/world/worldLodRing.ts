@@ -212,19 +212,25 @@ const emitStitchedWall = (
 ): void => {
   if (h <= seg.neighborH) return;
   const { axis, sign, fixed, seg0, seg1, neighborH } = seg;
+  // Approximate the slope over coarse cells without moving the silhouette.
+  const rise = h - neighborH;
+  const run = Math.max(0, seg1 - seg0 - 32);
+  const length = Math.hypot(rise, run);
+  const horizontal = (sign * rise) / length;
+  const up = run / length;
   if (axis === 'x') {
     const corners =
       sign > 0
         ? [fixed, neighborH, seg1, fixed, neighborH, seg0, fixed, h, seg0, fixed, h, seg1]
         : [fixed, neighborH, seg0, fixed, neighborH, seg1, fixed, h, seg1, fixed, h, seg0];
-    pushOuterQuad(dst, corners, [sign, 0, 0], wallSlot);
+    pushOuterQuad(dst, corners, [horizontal, up, 0], wallSlot);
     return;
   }
   const corners =
     sign > 0
       ? [seg0, neighborH, fixed, seg1, neighborH, fixed, seg1, h, fixed, seg0, h, fixed]
       : [seg1, neighborH, fixed, seg0, neighborH, fixed, seg0, h, fixed, seg1, h, fixed];
-  pushOuterQuad(dst, corners, [0, 0, sign], wallSlot);
+  pushOuterQuad(dst, corners, [0, up, horizontal], wallSlot);
 };
 
 const emitOuterColumn = (

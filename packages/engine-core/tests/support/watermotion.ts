@@ -7,6 +7,17 @@ import { emitShaderCore } from '../../../library/sdk/shader-core/emit';
 
 const sdk = (file: string) =>
   fs.readFileSync(path.resolve(__dirname, '../../../library/sdk', file), 'utf8');
+const vertex = sdk('three/adapters/v185/shaders/worldWater.vert.glsl');
+assert.match(vertex, /disp = fade \* ashfoxWaterMotion/);
+assert.match(vertex, /mix\(wn, ashfoxWaterNormal\(.*\), fade\)/);
+let previous = 1;
+for (let meters = 0; meters <= 128; meters += 0.25) {
+  const fade = evaluateKernel(vertex, 'waveFade', [meters]) as number;
+  if (meters <= 16) assert.equal(fade, 1);
+  if (meters >= 56) assert.equal(fade, 0);
+  assert.ok(fade <= previous && previous - fade < 0.01);
+  previous = fade;
+}
 const core = sdk('shader-core/waterMotion.core.glsl');
 const close = (a: readonly number[], b: readonly number[]) =>
   a.forEach((x, i) => assert.ok(Math.abs(x - b[i]!) < 1e-7, `${x} vs ${b[i]}`));

@@ -44,7 +44,7 @@
 			_bind_fog(env, _underwater_mix)
 			env.fog_height = manifest.get("seaLevel", 0.0)
 			env.fog_height_density = _look.fogHeightFalloff
-			env.fog_aerial_perspective = clampf(_aerial_fog_density * WORLD_ATMO_TUNING.aerialFarMeters, 0, 1)
+			env.fog_aerial_perspective = clampf(_aerial_fog_density * AERIAL_FAR_M, 0, 1)
 			env.fog_sun_scatter = _look.mieHalo
 			_bind_post(env)
 

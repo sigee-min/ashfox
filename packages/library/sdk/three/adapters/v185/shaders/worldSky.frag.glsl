@@ -1,11 +1,17 @@
 uniform bool uAshfoxReceiverPass;
 uniform vec3 uHaze;
 uniform vec3 uGround;
+uniform vec3 uZenith;
+uniform vec3 uHorizon;
 uniform vec3 uSunDir;
 uniform vec3 uSunColor;
+uniform float uTime;
+uniform float uCloudCover;
+uniform float uCloudAltitude;
+uniform int uCloudLayers;
+uniform float uMieHalo;
+uniform float uAlpenglow;
 varying vec3 vDir;
-varying vec3 vSkyScatter;
-varying vec4 vCloud;
 
 // @ashfox:generated-start noise
 // Generated from packages/library/sdk/shader-core/noise.core.glsl (glsl); do not edit.
@@ -42,6 +48,7 @@ float ashfoxFbm2(vec2 p, float gain) {
 // @ashfox:generated-start sky
 // Generated from packages/library/sdk/shader-core/sky.core.glsl (glsl); do not edit.
 // Physical single-scattering Rayleigh/Mie + ozone sky and tiered 1..3 layer procedural clouds; requires noise.
+// @section physical
 float ashfoxRayleighPhase(float cosTheta) {
   return 0.0596831 * (1.0 + cosTheta * cosTheta);
 }
@@ -143,12 +150,13 @@ vec3 ashfoxEvalPhysicalSky(
   return max(scatter + nightFloor, vec3(0.0));
 }
 
+// @section clouds
 // Fast 3-octave value noise for procedural tiered cloud layers.
 float ashfoxCloudFbm3(vec2 p) {
   float s = 0.55 * ashfoxValueNoise(p);
-  vec2 q = p * 2.04 + vec2(13.7, 7.3);
+  vec2 q = vec2(0.8 * p.x - 0.6 * p.y, 0.6 * p.x + 0.8 * p.y) * 2.04 + vec2(13.7, 7.3);
   s += 0.30 * ashfoxValueNoise(q);
-  q = q * 2.03 + vec2(5.1, 19.4);
+  q = vec2(0.8 * q.x - 0.6 * q.y, 0.6 * q.x + 0.8 * q.y) * 2.03 + vec2(5.1, 19.4);
   s += 0.15 * ashfoxValueNoise(q);
   return s;
 }
@@ -214,7 +222,6 @@ vec4 ashfoxEvalCloudLayers(
   accAlpha = a0 + accAlpha * (1.0 - a0);
 
   float fade = smoothstep(0.015, 0.12, dir.y) * 0.95;
-  // Premultiplied RGBA: also safe to interpolate across sky mesh vertices.
   return vec4(accCol * fade, accAlpha * fade);
 }
 
@@ -229,9 +236,11 @@ vec3 ashfoxEvalSunDisc(vec3 dir, vec3 sunDir, vec3 sunColor) {
 void main() {
   vec3 dir = normalize(vDir);
   float h = dir.y;
+  vec3 scatter = ashfoxEvalPhysicalSky(dir, uSunDir, uSunColor, uZenith, uHorizon, uMieHalo, uAlpenglow);
+  vec4 cloud = ashfoxEvalCloudLayers(uCloudLayers, dir, uSunDir, uSunColor, uHorizon, uZenith, uCloudCover, uCloudAltitude, uTime);
 
-  vec3 col = mix(vSkyScatter, mix(uHaze, uGround, 0.45), 1.0 - smoothstep(-0.18, 0.0, h));
-  col = col * (1.0 - vCloud.a) + vCloud.rgb;
+  vec3 col = mix(scatter, mix(uHaze, uGround, 0.45), 1.0 - smoothstep(-0.18, 0.0, h));
+  col = col * (1.0 - cloud.a) + cloud.rgb;
 
   col += ashfoxEvalSunDisc(dir, uSunDir, uSunColor);
   gl_FragColor = vec4(col, uAshfoxReceiverPass ? 0.0 : 1.0);

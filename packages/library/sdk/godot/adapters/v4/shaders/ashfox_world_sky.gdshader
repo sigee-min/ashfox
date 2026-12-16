@@ -48,6 +48,7 @@ float ashfoxFbm2(vec2 p, float gain) {
 // @ashfox:generated-start sky
 // Generated from packages/library/sdk/shader-core/sky.core.glsl (gdshader); do not edit.
 // Physical single-scattering Rayleigh/Mie + ozone sky and tiered 1..3 layer procedural clouds; requires noise.
+// @section physical
 float ashfoxRayleighPhase(float cosTheta) {
   return 0.0596831 * (1.0 + cosTheta * cosTheta);
 }
@@ -149,12 +150,13 @@ vec3 ashfoxEvalPhysicalSky(
   return max(scatter + nightFloor, vec3(0.0));
 }
 
+// @section clouds
 // Fast 3-octave value noise for procedural tiered cloud layers.
 float ashfoxCloudFbm3(vec2 p) {
   float s = 0.55 * ashfoxValueNoise(p);
-  vec2 q = p * 2.04 + vec2(13.7, 7.3);
+  vec2 q = vec2(0.8 * p.x - 0.6 * p.y, 0.6 * p.x + 0.8 * p.y) * 2.04 + vec2(13.7, 7.3);
   s += 0.30 * ashfoxValueNoise(q);
-  q = q * 2.03 + vec2(5.1, 19.4);
+  q = vec2(0.8 * q.x - 0.6 * q.y, 0.6 * q.x + 0.8 * q.y) * 2.03 + vec2(5.1, 19.4);
   s += 0.15 * ashfoxValueNoise(q);
   return s;
 }
@@ -220,7 +222,6 @@ vec4 ashfoxEvalCloudLayers(
   accAlpha = a0 + accAlpha * (1.0 - a0);
 
   float fade = smoothstep(0.015, 0.12, dir.y) * 0.95;
-  // Premultiplied RGBA: also safe to interpolate across sky mesh vertices.
   return vec4(accCol * fade, accAlpha * fade);
 }
 

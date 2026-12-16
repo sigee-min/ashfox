@@ -7,6 +7,7 @@ import {
 } from '../settings';
 
 const T = WORLD_WATER_TUNING;
+export const NATIVE_AERIAL_FAR_M = 860;
 const A = WORLD_ATMO_TUNING;
 const W = WETNESS_TUNING;
 
@@ -29,7 +30,7 @@ const subterraneanLimits = [
 ] as const;
 const aerialRange = [
   ['AERIAL_MID_M', f(A.aerialMidMeters)],
-  ['AERIAL_FAR_M', f(A.aerialFarMeters)],
+  ['AERIAL_FAR_M', f(NATIVE_AERIAL_FAR_M)],
 ] as const;
 const ripple = [
   ['WET_RIPPLE_FREQ', f(W.rippleFrequency)],
@@ -118,8 +119,8 @@ export const waterDefines = (target: Target) =>
     ['UW_EXT_RGB', rgb(T.underwaterExtinction), 'WATER_UW_EXT'],
     ['AERIAL_NEAR_M', f(A.aerialNearMeters)],
     ...aerialRange,
-    ['AERIAL_RAYLEIGH_GAIN', f(A.aerialRayleighGain)],
-    ['AERIAL_MIE_GAIN', f(A.aerialMieGain)],
+    ['AERIAL_RAYLEIGH_GAIN', f(0.88)],
+    ['AERIAL_MIE_GAIN', f(0.28)],
     ['BLOOM_SAFE_MAX_LUM', f(T.bloomSafeMaxLum), 'WATER_BLOOM_SAFE_MAX_LUM'],
     cutoff,
     ...ripple,

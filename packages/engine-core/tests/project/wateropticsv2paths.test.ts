@@ -34,7 +34,33 @@ const testRefractedSampleGeometry = (): void => {
   );
   assert.match(AUTHORED_FRAG, /waterOpticalDepths\(vWorldPos, bedWorldPos\)/);
   assert.match(AUTHORED_FRAG, /ashfoxWaterSunCaustics\(bedWorldPos, vWorldPos\.y,/);
-  assert.match(AUTHORED_FRAG, /vec4 clip = vec4\(uv \* 2\.0 - 1\.0, depth \* 2\.0 - 1\.0, 1\.0\)/);
+  assert.match(
+    AUTHORED_FRAG,
+    /#ifndef USE_REVERSED_DEPTH_BUFFER\s+depth = depth \* 2.0 - 1.0;\s+#endif/,
+  );
+  assert.match(AUTHORED_FRAG, /projectionInverse \* vec4\(uv \* 2.0 - 1.0, depth, 1.0\)/);
+  for (const reversed of [true, false]) {
+    const view = new PerspectiveCamera(60, 1, 0.25, 7400);
+    view.projectionMatrix.makePerspective(
+      -1,
+      1,
+      1,
+      -1,
+      view.near,
+      view.far,
+      view.coordinateSystem,
+      reversed,
+    );
+    view.projectionMatrixInverse.copy(view.projectionMatrix).invert();
+    for (const distance of [0.25, 16, 64, 128, 7000]) {
+      const z = new Vector3(0, 0, -distance).applyMatrix4(view.projectionMatrix).z;
+      const depth = reversed ? z : z * 0.5 + 0.5;
+      const pos = new Vector3(0, 0, reversed ? depth : depth * 2 - 1).applyMatrix4(
+        view.projectionMatrixInverse,
+      );
+      assertNear(-pos.z / distance, 1);
+    }
+  }
 
   const camera = new PerspectiveCamera(60, 16 / 9, 0.1, 100);
   camera.position.set(-3, 7, 8);

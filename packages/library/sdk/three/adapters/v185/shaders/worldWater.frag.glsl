@@ -20,18 +20,13 @@ uniform float uHasSceneDepth;
 uniform sampler2D uSceneColorMap;
 uniform sampler2D uSceneDepthMap;
 uniform mat4 uSceneProjectionInverse;
-uniform float uCameraNear;
-uniform float uCameraFar;
 uniform vec2 uResolution;
 uniform float uIsUnderwater;
 uniform float uHasDepth;
-uniform float uCameraSubterraneanFactor;
 uniform vec3 uSunDir;
 uniform vec3 uSunColor;
 uniform vec3 uSkyColor;
 uniform vec3 uHorizonColor;
-uniform vec3 uFogColor;
-uniform float uFogDensity;
 uniform vec3 uWaterShallowCol;
 uniform vec3 uWaterDeepCol;
 uniform vec3 uWaterAbsorbCoeff;
@@ -54,7 +49,6 @@ varying float vWaveCrest;
 varying float vMarine;
 varying float vSkyAccess;
 varying float vSkyExposure;
-varying vec4 vAshfoxAerial;
 
 // @ashfox:generated-start noise
 // Generated from packages/library/sdk/shader-core/noise.core.glsl (glsl); do not edit.
@@ -416,15 +410,20 @@ void ashfoxApplyWetnessPbr(inout vec3 albedo, inout float roughness, inout vec3 
 }
 // @ashfox:generated-end wetness
 
-float linearizeSceneDepth(float rawD) {
-  if (isOrthographic) return mix(uCameraNear, uCameraFar, rawD);
-  float ndc = rawD * 2.0 - 1.0;
-  return (2.0 * uCameraNear * uCameraFar) / max(uCameraFar + uCameraNear - ndc * (uCameraFar - uCameraNear), 0.0001);
+vec4 waterViewPosition(vec2 uv, float depth, mat4 projectionInverse) {
+  #ifndef USE_REVERSED_DEPTH_BUFFER
+    depth = depth * 2.0 - 1.0;
+  #endif
+  return projectionInverse * vec4(uv * 2.0 - 1.0, depth, 1.0);
+}
+
+float linearizeSceneDepth(float depth) {
+  vec4 view = waterViewPosition(vec2(0.5), depth, uSceneProjectionInverse);
+  return -view.z / view.w;
 }
 
 vec3 waterScenePosition(vec2 uv, float depth, mat4 projectionInverse) {
-  vec4 clip = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
-  vec4 view = projectionInverse * clip;
+  vec4 view = waterViewPosition(uv, depth, projectionInverse);
   vec3 pos = view.xyz / view.w;
   // Undo the view rotation with its transpose, then restore the camera origin.
   return cameraPosition + vec3(dot(viewMatrix[0].xyz, pos), dot(viewMatrix[1].xyz, pos), dot(viewMatrix[2].xyz, pos));
@@ -454,7 +453,7 @@ vec3 sampleEnvReflection(vec3 reflDir, vec3 sunDir) {
 void main() {
   vec2 screenUv = clamp(gl_FragCoord.xy / max(uResolution, vec2(1.0)), vec2(0.001), vec2(0.999));
   float centerDepth = 1.0;
-  float centerSceneZ = uCameraFar;
+  float centerSceneZ = 0.0;
   if (uHasSceneDepth > 0.5) {
     centerDepth = texture2D(uSceneDepthMap, screenUv).r;
     centerSceneZ = linearizeSceneDepth(centerDepth);
@@ -491,15 +490,24 @@ void main() {
   vec2 flowOffset1 = vFlow * (p1 * 0.55);
   float waveAmp = max(uWaveHeight, 0.0) * (1.0 - fallMask * 0.35);
   float chopGain = clamp(uChoppiness / 0.35, 0.25, 2.5);
-  float gain = (0.36 + 0.64 * distNormFade) * waveAmp * chopGain;
-  vec3 tangN;
-  if (flowSpd < 0.04) {
-    tangN = sampleRipple(baseUv * 1.45 + vec2(t * 0.015, -t * 0.011), gain);
-  } else {
-    vec3 nA = sampleRipple(baseUv * 1.45 - flowOffset0 + vec2(t * 0.015, -t * 0.011), gain);
-    vec3 nB = sampleRipple(baseUv * 1.85 - flowOffset1 + vec2(-t * 0.013, t * 0.018) + vec2(0.37, 0.61), gain);
-    tangN = normalize(mix(nA, nB, pBlend));
+  float gain = distNormFade * waveAmp * chopGain;
+  bool ocean = flowSpd < 0.04;
+  float footprint = length(fwidth(worldXZ));
+  if (ocean) {
+    // Break periodic rows without changing the flow coordinates of rivers or falls.
+    baseUv += 0.38 * vec2(ashfoxValueNoise(baseUv), ashfoxValueNoise(baseUv + vec2(4.2, 7.1)));
+    gain *= 1.0 - smoothstep(0.04, 0.32, footprint);
   }
+  mat2 turn = mat2(0.8, 0.6, -0.6, 0.8);
+  vec2 uvA = ocean ? baseUv * turn : baseUv;
+  vec2 uvB = ocean ? turn * baseUv * 2.37 : baseUv * 1.85 - flowOffset1;
+  vec3 nA = sampleRipple(uvA * 1.45 - (ocean ? vec2(0.0) : flowOffset0) + vec2(t * 0.015, -t * 0.011), gain);
+  vec3 nB = sampleRipple(uvB + vec2(-t * 0.013, t * 0.018) + vec2(0.37, 0.61), gain);
+  if (ocean) {
+    nA.xz = turn * nA.xz;
+    nB.xz = nB.xz * turn;
+  }
+  vec3 tangN = normalize(mix(nA, nB, ocean ? 0.38 : pBlend));
 
   vec3 N = surfN;
   if (isVert < 0.35) {
@@ -513,7 +521,7 @@ void main() {
     N = normalize(surfN * tangN.y + rightVec * tangN.x * 0.55 + downVec * tangN.z * 0.55);
   }
 
-  float rainMask = ashfoxWetSkyMask(vSkyExposure, uRainIntensity, ASHFOX_WET_DRY_CUTOFF) * (1.0 - fallMask) * (1.0 - isVert);
+  float rainMask = distNormFade * ashfoxWetSkyMask(vSkyExposure, uRainIntensity, ASHFOX_WET_DRY_CUTOFF) * (1.0 - fallMask) * (1.0 - isVert);
   if (rainMask > 0.001) {
     float ripT = uAshfoxRippleTime > 0.0 ? uAshfoxRippleTime : uTime;
     vec3 rainRipN = ashfoxWetRippleNormal(worldXZ * 0.85, ripT, uRainIntensity, vec2(ASHFOX_WET_RIPPLE_FREQ, ASHFOX_WET_RIPPLE_SPEED));
@@ -576,8 +584,7 @@ void main() {
   float reflAccess = ashfoxWaterReflectionAccess(skyAccess);
   vec3 R = reflect(-V, N);
   R.y = max(R.y, 0.03);
-  vec3 envRefl = sampleEnvReflection(R, L);
-  vec3 refl = envRefl * reflAccess;
+  vec3 refl = sampleEnvReflection(R, L);
 
   float fresnel = ashfoxSchlickFresnel(dot(N, V), ASHFOX_FRESNEL_F0, ASHFOX_FRESNEL_MAX);
   float reflWeight = fresnel * reflAccess;
@@ -600,6 +607,7 @@ void main() {
   float cascadeSheetAlpha = clamp(mix(ASHFOX_CASCADE_CORE_ALPHA_MIN, ASHFOX_CASCADE_CORE_ALPHA_MAX, foam), ASHFOX_CASCADE_CORE_ALPHA_MIN, ASHFOX_CASCADE_CORE_ALPHA_MAX);
   float alpha = ashfoxWaterCompositeAlpha(mix(max(surfaceAlpha, foam * 0.52), cascadeSheetAlpha, fallMask), uHasSceneDepth);
 
+  vec4 vAshfoxAerial = worldFog(-V, dist, vWorldPos.y, vSkyAccess);
   col = mix(col, vAshfoxAerial.rgb, vAshfoxAerial.a);
   if (uIsUnderwater > 0.0) {
     float cosThetaI = max(0.0, dot(-V, N));
@@ -619,7 +627,7 @@ void main() {
   col = softShoulderCap(col, ASHFOX_BLOOM_SAFE_MAX_LUM);
   if (uHasSceneDepth > 0.5) {
     col = ashfoxWaterSceneComposite(col, texture2D(uSceneColorMap, screenUv).rgb, alpha);
-    alpha = ashfoxSsrReceiverWeight(ASHFOX_WATER_ROUGHNESS, N.y);
+    alpha = 0.0; // Reflection is already in the fogged surface.
   }
   gl_FragColor = vec4(col, alpha);
   #include <tonemapping_fragment>

@@ -3,7 +3,7 @@ export {
   type WorldLightFixture,
 } from '../../../library/sdk/spec/lightFixtures';
 export { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
-import { WORLD_ATMO_TUNING, WORLD_WATER_TUNING } from '../settings';
+import { WORLD_WATER_TUNING } from '../settings';
 import { THREE_V185_SHADERS } from '../../../../packages/library/sdk/three/adapters/v185/shaderAdapter';
 
 export {
@@ -94,12 +94,10 @@ export {
 } from '../../../../packages/library/sdk/three/adapters/v185/shaderAdapter';
 
 export const WORLD_SKY_VERTEX_GLSL = THREE_V185_SHADERS.worldSkyVert;
-export const WORLD_SKY_FRAGMENT_GLSL =
-  THREE_V185_SHADERS.skyHeader(WORLD_ATMO_TUNING) + THREE_V185_SHADERS.worldSkyFrag;
+export const WORLD_SKY_FRAGMENT_GLSL = THREE_V185_SHADERS.worldSkyFrag;
 
 export const WORLD_GRADE_FRAGMENT_GLSL = THREE_V185_SHADERS.worldGradeFrag;
 
 export const WORLD_WATER_VERTEX_GLSL = THREE_V185_SHADERS.worldWaterVert;
 export const WORLD_WATER_FRAGMENT_GLSL =
-  THREE_V185_SHADERS.waterHeader(WORLD_WATER_TUNING, WORLD_ATMO_TUNING) +
-  THREE_V185_SHADERS.worldWaterFrag;
+  THREE_V185_SHADERS.waterHeader(WORLD_WATER_TUNING) + THREE_V185_SHADERS.worldWaterFrag;

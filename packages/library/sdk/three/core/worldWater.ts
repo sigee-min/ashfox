@@ -1,3 +1,4 @@
+import { createAerialUniforms } from './worldAtmo';
 import * as THREE from 'three';
 import { type AtmoTuningSpec, WORLD_ATMO_TUNING } from '../../spec/atmo';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
@@ -155,8 +156,7 @@ export function applyWaterUniformConfig(
 
 function buildWorldWaterFragmentShader(opts?: WaterShaderOptions): string {
   const water = resolveWaterTuning(opts);
-  const atmo = opts?.atmoTuning ?? WORLD_ATMO_TUNING;
-  return `${threeAdapter().shaders.waterHeader(water, atmo)}${threeAdapter().shaders.worldWaterFrag}`;
+  return `${threeAdapter().shaders.waterHeader(water)}${threeAdapter().shaders.worldWaterFrag}`;
 }
 
 export function createAshfoxWaterMaterial(
@@ -203,20 +203,16 @@ export function createAshfoxWaterMaterial(
       uSceneColorMap: { value: null },
       uSceneDepthMap: { value: null },
       uSceneProjectionInverse: { value: new THREE.Matrix4() },
-      uCameraNear: { value: 0.25 },
-      uCameraFar: { value: 1000 },
       uResolution: { value: new THREE.Vector2(1, 1) },
       uIsUnderwater: { value: 0 },
       uHasDepth: { value: hasDepth ? 1 : 0 },
       uHasSkyAccess: { value: hasSkyAccess ? 1 : 0 },
       uHasSkyExposure: { value: hasSkyExposure ? 1 : 0 },
-      uCameraSubterraneanFactor: { value: 0 },
+      ...createAerialUniforms(opts?.atmoTuning ?? WORLD_ATMO_TUNING),
       uSunDir: { value: new THREE.Vector3(0.45, 0.78, -0.42).normalize() },
       uSunColor: { value: new THREE.Color(1.0, 0.96, 0.88) },
       uSkyColor: { value: new THREE.Color('#5c93d4') },
       uHorizonColor: { value: new THREE.Color('#c6dff4') },
-      uFogColor: { value: new THREE.Color('#cfe4f7') },
-      uFogDensity: { value: 0.0012 },
       uSkyIrradiance: { value: new THREE.Color('#91b9e4') },
       uDaylight: { value: 1 },
       uCloudCoverage: { value: 0.32 },
@@ -228,6 +224,15 @@ export function createAshfoxWaterMaterial(
   });
   applyWaterUniformConfig(mat.uniforms, cfg, opts?.resolved, opts?.worldFlowSpeed);
   applyWaterEnvMap(mat.uniforms, extractWaterEnvMap(meshes));
+  mat.onBeforeRender = (renderer) => {
+    const map = mat.uniforms.uRippleMap!.value as THREE.Texture | null;
+    if (!map) return;
+    const limit = Math.max(1, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
+    if (map.anisotropy !== limit) {
+      map.anisotropy = limit;
+      map.needsUpdate = true;
+    }
+  };
   mat.name = 'world_water';
   return mat;
 }
@@ -255,6 +260,7 @@ export function createAshfoxWaterVariant(
       uHasDepth: { value: opts.hasDepth ? 1 : 0 },
     },
   });
+  mat.onBeforeRender = baseMat.onBeforeRender;
   mat.name = cascade ? 'world_water_cascade' : 'world_water';
   return mat;
 }

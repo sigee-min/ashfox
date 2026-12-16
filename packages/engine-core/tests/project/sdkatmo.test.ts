@@ -216,7 +216,7 @@ const run = async (): Promise<void> => {
   assert.equal(scene.background, null);
   assert.ok(scene.fog instanceof THREE.FogExp2);
   assert.notEqual(scene.fog, origFog);
-  assert.ok(atmo.getWaterEnv().fogDensity > 0);
+  assert.ok(atmo.getWaterEnv().aerial!.uAerialFogDensity.value > 0);
   assert.equal(terrain.material.defines?.USE_CSM, 1);
   atmo.setEnabled(false);
   assert.equal(scene.background, origBg);

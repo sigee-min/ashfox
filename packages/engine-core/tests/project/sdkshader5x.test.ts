@@ -26,20 +26,21 @@ const readRepo = (rel: string): string => fs.readFileSync(path.join(REPO_ROOT, r
 
 const ASSET_IDS = ['world.demo'];
 
-// 1. Vertex-hoisted Aerial Perspective (`vAshfoxAerial`) across all 3 engines
+// 1. Terrain and water share cloud-free physical fog in the fragment stage.
 {
-  assert.match(WORLD_AERIAL_VERT_BODY, /vAshfoxAerial\s*=/);
-  assert.match(WORLD_AERIAL_VERT_PARS, /vec3 ashfoxEvalPhysicalSky\(/);
-  assert.match(WORLD_AERIAL_VERT_BODY, /skyScatter = ashfoxEvalPhysicalSky\(/);
-  assert.match(WORLD_AERIAL_VERT_BODY, /ashfoxEvalAerialFog\(/);
-  assert.equal(/\b(?:length|exp|pow)\s*\(/.test(WORLD_AERIAL_FRAG_BODY), false);
-  assert.match(
-    WORLD_AERIAL_FRAG_BODY,
-    /gl_FragColor\.rgb\s*=\s*mix\(gl_FragColor\.rgb,\s*vAshfoxAerial\.rgb,\s*vAshfoxAerial\.a\);/,
-  );
-  assert.match(WORLD_WATER_VERTEX_GLSL, /vAshfoxAerial\s*=/);
-  assert.match(WORLD_WATER_FRAGMENT_GLSL, /mix\(col,\s*vAshfoxAerial\.rgb,\s*vAshfoxAerial\.a\)/);
-  assert.equal(/uAerialRayleighGain/.test(WORLD_WATER_FRAGMENT_GLSL), false);
+  for (const vertex of [WORLD_AERIAL_VERT_BODY, WORLD_AERIAL_VERT_PARS, WORLD_WATER_VERTEX_GLSL]) {
+    assert.doesNotMatch(
+      vertex,
+      /vAshfoxAerial|ashfoxEvalPhysicalSky|ashfoxEvalAerialFog|rayleighT/,
+    );
+  }
+  for (const fragment of [WORLD_AERIAL_FRAG_PARS, WORLD_WATER_FRAGMENT_GLSL]) {
+    assert.match(fragment, /skyScatter = ashfoxEvalPhysicalSky\(/);
+    assert.match(fragment, /return ashfoxEvalAerialFog\(/);
+    assert.doesNotMatch(fragment, /ashfoxEvalCloudLayers|ashfoxCloudFbm3/);
+  }
+  assert.match(WORLD_AERIAL_FRAG_BODY, /worldFog\(/);
+  assert.match(WORLD_WATER_FRAGMENT_GLSL, /worldFog\(-V, dist, vWorldPos.y, vSkyAccess\)/);
 }
 
 // 2. Single-pass Terrain Surface Setup, Analytic Voxel TBN, bounded POM (5..10m), 0 dihedral math
@@ -52,7 +53,7 @@ const ASSET_IDS = ['world.demo'];
   const shared = /#ifndef ASHFOX_SHARED_NOISE[\s\S]*?#endif/;
   const pomNoise = shared.exec(arr.fragmentShader)?.[0];
   assert.ok(pomNoise);
-  assert.equal(pomNoise, shared.exec(WORLD_AERIAL_VERT_PARS)?.[0]);
+  assert.doesNotMatch(WORLD_AERIAL_VERT_PARS, shared);
   assert.equal(pomNoise, shared.exec(WORLD_AERIAL_FRAG_PARS)?.[0]);
   assert.match(arr.fragmentShader, /ashfoxMacroVariation\(vAshfoxWorldPos\)/);
   assert.match(arr.fragmentShader, /ashfoxUvGradX = ashfoxUvTransform \* ashfoxUvDx/);
@@ -205,9 +206,10 @@ const ASSET_IDS = ['world.demo'];
 {
   assert.doesNotMatch(WORLD_SKY_FRAGMENT_GLSL, /sampler2D|texture(?:2D)?\(/);
   assert.doesNotMatch(WORLD_SKY_VERTEX_GLSL, /sampler2D|texture(?:2D)?\(/);
-  assert.match(WORLD_SKY_VERTEX_GLSL, /vSkyScatter = ashfoxEvalPhysicalSky\(/);
-  assert.match(WORLD_SKY_VERTEX_GLSL, /vCloud = ashfoxEvalCloudLayers\(/);
-  assert.match(WORLD_SKY_FRAGMENT_GLSL, /col = col \* \(1.0 - vCloud.a\) \+ vCloud.rgb/);
+  assert.doesNotMatch(WORLD_SKY_VERTEX_GLSL, /vCloud|vSkyScatter|ashfoxEval/);
+  assert.match(WORLD_SKY_FRAGMENT_GLSL, /scatter = ashfoxEvalPhysicalSky\(/);
+  assert.match(WORLD_SKY_FRAGMENT_GLSL, /cloud = ashfoxEvalCloudLayers\(/);
+  assert.match(WORLD_SKY_FRAGMENT_GLSL, /col = col \* \(1.0 - cloud.a\) \+ cloud.rgb/);
   assert.match(WORLD_SKY_VERTEX_GLSL, /gl_Position\s*=\s*pos\.xyww;/);
   const threeAtmo = readRepo('packages/library/sdk/three/core/worldAtmo.ts');
   assert.match(threeAtmo, /uCloudLayers:\s*\{\s*value:\s*cloudLayers\s*\}/);
@@ -326,7 +328,7 @@ const ASSET_IDS = ['world.demo'];
   const blocks = (src: string): string[] =>
     [...src.matchAll(/\/\/ @ashfox:generated-start (\w+)/g)].map((m) => m[1]!);
   const skies = [
-    ['three', 'packages/library/sdk/three/adapters/v185/shaders/worldSky.vert.glsl', 'uHorizon'],
+    ['three', 'packages/library/sdk/three/adapters/v185/shaders/worldSky.frag.glsl', 'uHorizon'],
     [
       'godot',
       'packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_sky.gdshader',
@@ -359,7 +361,7 @@ const ASSET_IDS = ['world.demo'];
     [
       'three-aerial',
       'packages/library/sdk/three/adapters/v185/shaders/worldAerial.glsl',
-      ['noise', 'surface', 'terrainPom', 'sky', 'aerial', 'noise', 'wetness'],
+      ['noise', 'surface', 'terrainPom', 'aerial', 'noise', 'wetness'],
     ],
     [
       'godot',
