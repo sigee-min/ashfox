@@ -92,6 +92,32 @@ func build_chunk_node(bytes: PackedByteArray) -> Node3D:
 	var root_indices: Array = scenes[int(doc.get("scene", 0))].get("nodes", [])
 	return _build_glb_node(gltf_nodes, meshes, accessors, materials, int(root_indices[0]))
 
+func _glb_node_transform(gn: Dictionary) -> Transform3D:
+	if gn.has("matrix"):
+		var m: Array = gn["matrix"]
+		if m.size() == 16:
+			return Transform3D(
+				Basis(
+					Vector3(float(m[0]), float(m[1]), float(m[2])),
+					Vector3(float(m[4]), float(m[5]), float(m[6])),
+					Vector3(float(m[8]), float(m[9]), float(m[10]))
+				),
+				Vector3(float(m[12]), float(m[13]), float(m[14]))
+			)
+	var t := Vector3.ZERO
+	if gn.has("translation"):
+		var tr: Array = gn["translation"]
+		t = Vector3(float(tr[0]), float(tr[1]), float(tr[2]))
+	var q := Quaternion.IDENTITY
+	if gn.has("rotation"):
+		var ro: Array = gn["rotation"]
+		q = Quaternion(float(ro[0]), float(ro[1]), float(ro[2]), float(ro[3])).normalized()
+	var s := Vector3.ONE
+	if gn.has("scale"):
+		var sc: Array = gn["scale"]
+		s = Vector3(float(sc[0]), float(sc[1]), float(sc[2]))
+	return Transform3D(Basis(q).scaled_local(s), t)
+
 func _build_glb_node(gltf_nodes: Array, meshes: Array, accessors: Array, materials: Array, idx: int) -> Node3D:
 	var gn: Dictionary = gltf_nodes[idx]
 	var node: Node3D
@@ -125,6 +151,7 @@ func _build_glb_node(gltf_nodes: Array, meshes: Array, accessors: Array, materia
 	else:
 		node = Node3D.new()
 	node.name = str(gn.get("name", ""))
+	node.transform = _glb_node_transform(gn)
 	for ci in gn.get("children", []):
 		node.add_child(_build_glb_node(gltf_nodes, meshes, accessors, materials, int(ci)))
 	return node
