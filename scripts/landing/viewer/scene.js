@@ -92,12 +92,15 @@ export const createStudioStage = (scene, renderer, host) => {
     return activeBackdrop;
   };
 
+  const disposeGrid = () => {
+    if (!gridHelper) return;
+    scene.remove(gridHelper);
+    disposeObjectResources(gridHelper);
+    gridHelper = null;
+  };
+
   const rebuildGrid = () => {
-    if (gridHelper) {
-      scene.remove(gridHelper);
-      disposeObjectResources(gridHelper);
-      gridHelper = null;
-    }
+    disposeGrid();
     if (!activeBounds || activeBounds.isEmpty()) return;
 
     const center = activeBounds.getCenter(new THREE.Vector3());
@@ -214,11 +217,7 @@ export const createStudioStage = (scene, renderer, host) => {
     }),
     dispose: () => {
       disposeGround();
-      if (gridHelper) {
-        scene.remove(gridHelper);
-        disposeObjectResources(gridHelper);
-        gridHelper = null;
-      }
+      disposeGrid();
       studio?.dispose();
       studio = null;
       activeWorld = null;

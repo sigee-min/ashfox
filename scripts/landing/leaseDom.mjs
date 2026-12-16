@@ -8,6 +8,29 @@ export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)
 const { SDK_TEXT_LOADERS } = require(path.join(repoRoot, 'scripts/shared/sdkLibrary.js'));
 const threeEntry = require.resolve('three');
 
+export const trackObjectDisposal = (root, state) => {
+  const tracker = state ?? {
+    geoms: new Set(),
+    mats: new Set(),
+    texs: new Set(),
+    counts: { geoms: 0, mats: 0, texs: 0 },
+  };
+  const watch = (item, key) => {
+    if (!item || tracker[key].has(item)) return;
+    tracker[key].add(item);
+    item.addEventListener('dispose', () => void (tracker.counts[key] += 1));
+  };
+  root.traverse((obj) => {
+    if (!obj.isMesh) return;
+    watch(obj.geometry, 'geoms');
+    for (const mat of Array.isArray(obj.material) ? obj.material : [obj.material]) {
+      watch(mat, 'mats');
+      watch(mat?.map, 'texs');
+    }
+  });
+  return tracker;
+};
+
 export const makeFakeElement = (tag, metrics) => {
   const children = [];
   const attrs = new Map();
@@ -431,7 +454,13 @@ export const buildLeaseBundle = async (tempDir, { instrumentLoad = false } = {})
           createViewportHost,
           getActiveWebGlContextCount,
         } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/viewer/viewportHost.ts'))};
-        export { createStudioEnvironment } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/viewportEnvironment.ts'))};
+        export {
+          createGroundContactShadow,
+          createStudioEnvironment,
+          groundContactY,
+        } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/viewportEnvironment.ts'))};
+        export { computeRenderedSceneBounds } from ${JSON.stringify(path.join(repoRoot, 'packages/library/sdk/three/adapters/v185/index.ts'))};
+        export { createStudioStage } from ${JSON.stringify(path.join(repoRoot, 'scripts/landing/viewer/scene.js'))};
         export const defaultLook=ASHFOX_DEFAULT_LOOK;
         export { readWorldManifest } from ${JSON.stringify(path.join(repoRoot, 'packages/library/sdk/spec/worldManifest.ts'))};
         export { WORLD_WIRE_FIXTURE } from ${JSON.stringify(path.join(repoRoot, 'packages/engine-core/tests/project/worldwirefix.ts'))};

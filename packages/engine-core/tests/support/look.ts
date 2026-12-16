@@ -49,7 +49,7 @@ import type { WorldSourceUnit } from '../../src/project/world/contract';
 const standard = loadStdLibsCached();
 
 /** Reads `packages/library/std/**` from the repository; `extra` workspace sources win. */
-const repoSource =
+export const repoSource =
   (extra?: ReadonlyMap<string, string>) =>
   (logicalPath: string): string | undefined => {
     const own = extra?.get(logicalPath);

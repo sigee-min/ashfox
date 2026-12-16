@@ -8,9 +8,9 @@ const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-flor
 const world = path.join(root, 'assets/worlds/peak.ashfox');
 const sprite = path.resolve(
   __dirname,
-  '../../../../packages/library/std/sprite/flora/short_grass.ashfox',
+  '../../../../packages/library/std/sprite/flora/grasses.ashfox',
 );
-const copy = path.join(root, 'short_grass.ashfox');
+const copy = path.join(root, 'grasses.ashfox');
 const cache = path.join(root, 'cache');
 const build = (cacheDir: string) =>
   execFileSync(

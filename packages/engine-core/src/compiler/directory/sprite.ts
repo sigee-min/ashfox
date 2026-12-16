@@ -272,22 +272,31 @@ const checkSpriteHygiene = (graph: SpriteGraph): void => {
   }
 };
 
-const documentOf = (graph: SpriteGraph, entry: string) => {
-  const root = graph.units.get(entry)!;
-  if (!root.item) throw new Error('Entry must declare sprite');
-  const rootDesigns = unitDesignLookup(graph, entry);
-  const resolvedRootItem =
-    rootDesigns.size === 0
-      ? root.item
-      : (resolveSpriteDesignValue(root.item, graph, entry, rootDesigns) as Record<string, unknown>);
-  const layers = (resolvedRootItem.layers as Record<string, unknown>[]).map((l) =>
+const buildRawDocument = (
+  graph: SpriteGraph,
+  entry: string,
+  baseItem: Readonly<Record<string, unknown>>,
+  checkHygiene: boolean,
+) => {
+  const designs = unitDesignLookup(graph, entry);
+  const resolved =
+    designs.size === 0
+      ? baseItem
+      : (resolveSpriteDesignValue(baseItem, graph, entry, designs) as Record<string, unknown>);
+  const layers = (resolved.layers as readonly Record<string, unknown>[]).map((l) =>
     resolveLayer(graph, entry, l),
   );
   const masks = resolveDeclListDesigns(graph, 'masks');
   const materials = resolveDeclListDesigns(graph, 'materials');
-  checkSpriteHygiene(graph);
-  const item: Record<string, unknown> = { ...resolvedRootItem, layers };
+  if (checkHygiene) checkSpriteHygiene(graph);
+  const item: Record<string, unknown> = { ...resolved, layers };
   return { masks, materials, item };
+};
+
+const documentOf = (graph: SpriteGraph, entry: string) => {
+  const root = graph.units.get(entry)!;
+  if (!root.item) throw new Error('Entry must declare sprite');
+  return buildRawDocument(graph, entry, root.item, true);
 };
 
 const resolveFailure = (entry: string, error: unknown) =>
@@ -324,32 +333,12 @@ const resolveSpriteGraph = (graph: SpriteGraph): void => {
 };
 
 const documentOfTile = (graph: SpriteGraph, entry: string, tileId: string) => {
-  const unit = graph.units.get(entry)!;
-  const tileDecl = unit.tiles?.find((t) => t.id === tileId);
+  const tileDecl = graph.units.get(entry)!.tiles?.find((t) => t.id === tileId);
   if (!tileDecl) throw new Error(`Missing exported tile "${tileId}" in ${entry}`);
-  const unitDesigns = unitDesignLookup(graph, entry);
-  const rawLayers =
-    unitDesigns.size === 0
-      ? tileDecl.layers
-      : (resolveSpriteDesignValue(tileDecl.layers, graph, entry, unitDesigns) as readonly Record<
-          string,
-          unknown
-        >[]);
-  const layers = rawLayers.map((l) => resolveLayer(graph, entry, l));
-  const masks = resolveDeclListDesigns(graph, 'masks');
-  const materials = resolveDeclListDesigns(graph, 'materials');
+  const { id, profile, canvas, layers } = tileDecl;
   return {
     tileDecl,
-    raw: {
-      masks,
-      materials,
-      item: {
-        id: tileDecl.id,
-        profile: tileDecl.profile,
-        canvas: tileDecl.canvas,
-        layers,
-      },
-    },
+    raw: buildRawDocument(graph, entry, { id, profile, canvas, layers }, false),
   };
 };
 

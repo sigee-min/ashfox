@@ -1,7 +1,5 @@
 import { environment } from '../../../library/sdk/spec/ambient';
 import { projectSdkEnvironment } from '../../src/compiler/world/ambientDesign';
-import { loadStdLibsCached } from '../support/stdlibs';
-import { virtualLibrarySpecifierFromPath } from '../../src/project/stdlib/resolve';
 import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
@@ -12,7 +10,7 @@ import { createWorldWeatherController } from '../../../../packages/library/sdk/t
 import { parseWorldSource, WorldInputError } from '../../src/project/world';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
 import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
-import { compileWithStdLook, testWorldAmbient } from '../support/look';
+import { compileWithStdLook, repoSource, testWorldAmbient } from '../support/look';
 import { ALL_STD_PRESETS, STD_AMBIENT_PATH, STD_AMBIENT_SOURCE } from '../support/worldparticles';
 import { generateRuntimeSdk } from '../../src';
 
@@ -162,11 +160,4 @@ assert.equal(
   false,
   'legacy sdk/content/environment.ts must stay deleted',
 );
-const std = loadStdLibsCached();
-assert.deepEqual(
-  environment,
-  projectSdkEnvironment((logicalPath) => {
-    const spec = virtualLibrarySpecifierFromPath(logicalPath);
-    return spec ? std.get(spec) : undefined;
-  }),
-);
+assert.deepEqual(environment, projectSdkEnvironment(repoSource()));

@@ -9,7 +9,7 @@ export const FLORA_ATLAS_PX = 512;
 export const FLORA_CELL_GUTTER_PX = 8;
 export const FLORA_CELL_STRIDE_PX = FLORA_CELL_PX + FLORA_CELL_GUTTER_PX * 2;
 export const FLORA_ATLAS_COLS = Math.floor(FLORA_ATLAS_PX / FLORA_CELL_STRIDE_PX);
-export const STANDARD_FLORA_CATALOG_PATH = 'library/std/sprite/flora/catalog.ashfox';
+const STANDARD_FLORA_CATALOG_PATH = 'library/std/sprite/flora/catalog.ashfox';
 export const FLORA_CATALOG_PATH = 'assets/sprites/flora/catalog.ashfox';
 
 export const assertFloraCapacity = (count: number): void => {
@@ -27,36 +27,39 @@ export const assertFloraCanvas = (id: string, width: number, height: number): vo
 
 export type FloraCellId = string;
 
-export const standardFloraSources = createLazyValue(() => {
+const standardFloraIndex = createLazyValue(() => {
   const { imports } = parseSpriteSource(
     readEmbeddedSource(STANDARD_FLORA_CATALOG_PATH),
     STANDARD_FLORA_CATALOG_PATH,
   );
-  return Object.freeze(
-    imports.map(({ alias, path }) => {
+  const sources = Object.freeze(
+    imports.flatMap(({ path }) => {
       const stdPath = resolveImportPath(STANDARD_FLORA_CATALOG_PATH, path);
-      if (!stdPath) throw new Error(`Invalid standard flora sprite import "${path}"`);
-      return Object.freeze({
-        id: alias as FloraCellId,
-        path: `assets/sprites/flora/${alias}.ashfox`,
-        stdPath,
-      });
+      if (!stdPath) throw new Error(`Invalid standard flora module import "${path}"`);
+      return (parseSpriteSource(readEmbeddedSource(stdPath), stdPath).tiles ?? []).map(({ id }) =>
+        Object.freeze({
+          id: id as FloraCellId,
+          path: `assets/sprites/flora/${id}.ashfox`,
+          stdPath,
+        }),
+      );
     }),
   );
+  const paths = new Map(sources.map(({ id, path }) => [id, path]));
+  return {
+    sources,
+    ids: Object.freeze(sources.map((cell) => cell.id)),
+    paths,
+    stdPaths: new Map(sources.map(({ id, stdPath }) => [id, stdPath])),
+    roots: Object.freeze([...paths.values(), FLORA_CATALOG_PATH]),
+  };
 });
 
-export const standardFloraCellIds = createLazyValue(() =>
-  Object.freeze(standardFloraSources().map((cell) => cell.id)),
-);
-const standardPaths = createLazyValue(
-  () => new Map(standardFloraSources().map(({ id, path }) => [id, path])),
-);
-export const standardFloraPathMap = createLazyValue<ReadonlyMap<FloraCellId, string>>(
-  () => new Map(standardFloraSources().map(({ id, stdPath }) => [id, stdPath])),
-);
-export const standardFloraRoots = createLazyValue(() =>
-  Object.freeze([...standardPaths().values(), FLORA_CATALOG_PATH]),
-);
+export const standardFloraSources = () => standardFloraIndex().sources;
+export const standardFloraCellIds = () => standardFloraIndex().ids;
+export const standardFloraPathMap = (): ReadonlyMap<FloraCellId, string> =>
+  standardFloraIndex().stdPaths;
+export const standardFloraRoots = () => standardFloraIndex().roots;
 
 /** Standard slots stay fixed. Project declarations append in native import order. */
 export const floraCatalog = <T>(
@@ -77,14 +80,13 @@ export const standardFloraFiles = (
       if (target) add(target);
     }
   };
-  for (const { stdPath } of standardFloraSources()) add(stdPath);
+  add(STANDARD_FLORA_CATALOG_PATH);
   return files;
 };
 
 export const standardFloraAssetPaths = (): readonly string[] => [
-  STANDARD_FLORA_CATALOG_PATH,
   ...standardFloraFiles(readEmbeddedSource).keys(),
 ];
 
 export const floraSourcePaths = (project: ReadonlyMap<FloraCellId, string>) =>
-  floraCatalog(standardPaths(), project);
+  floraCatalog(standardFloraIndex().paths, project);

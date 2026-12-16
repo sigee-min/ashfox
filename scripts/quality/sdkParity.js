@@ -332,39 +332,37 @@ const checkSpecContract = ({ root, contract, adoption, read, output, requiredInt
   return { errors, pending };
 };
 
-const readStdFromRoot = (root) => (logicalPath) => {
-  if (!logicalPath.startsWith('library/std/')) return undefined;
-  const full = path.join(root, 'packages', logicalPath);
-  return fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : undefined;
-};
-
 const checkGeneratedEnvironment = ({ root, write }) => {
   const specFile = path.join(root, AMBIENT_SPEC_PATH);
+  const done = (errors = [], written = [], blockFiles = 0) => ({ errors, written, blockFiles });
   const hasStd = fs.existsSync(path.join(root, 'packages/library/std/core/index.ashfox'));
-  if (root !== REPO_ROOT && (!fs.existsSync(specFile) || !hasStd))
-    return { errors: [], written: [], blockFiles: 0 };
-  const fail = (msg, blockFiles = 0) => ({
-    errors: [`${AMBIENT_SPEC_PATH}: ${msg}`],
-    written: [],
-    blockFiles,
-  });
-  if (!fs.existsSync(specFile)) return fail('required environment target is missing');
+  if (!fs.existsSync(specFile)) {
+    return root === REPO_ROOT
+      ? done([`${AMBIENT_SPEC_PATH}: required environment target is missing`])
+      : done();
+  }
+  if (root !== REPO_ROOT && !hasStd) return done();
   const text = fs.readFileSync(specFile, 'utf8');
-  const startIdx = text.indexOf(ENV_START);
-  const endIdx = text.indexOf(ENV_END);
-  if (startIdx < 0 || endIdx < startIdx)
-    return fail("required generated 'environment' block is missing");
+  const [start, end] = [text.indexOf(ENV_START), text.indexOf(ENV_END)];
+  if (start < 0 || end < start)
+    return done([`${AMBIENT_SPEC_PATH}: required generated 'environment' block is missing`]);
   const { projectSdkEnvironment } = requireViaTsRegister(
     path.join(REPO_ROOT, 'packages/engine-core/src/compiler/world/ambientDesign.ts'),
   );
-  const block = `${ENV_START}\n// prettier-ignore\nexport const environment = ${JSON.stringify(projectSdkEnvironment(readStdFromRoot(root)))} as const;\n${ENV_END}`;
-  const next = `${text.slice(0, startIdx)}${block}${text.slice(endIdx + ENV_END.length)}`;
-  if (next === text) return { errors: [], written: [], blockFiles: 1 };
-  if (!write)
-    return fail('generated environment block drifted; run npm run check:sdk-parity -- --write', 1);
+  const readStd = (p) => {
+    const full = p.startsWith('library/std/') ? path.join(root, 'packages', p) : '';
+    return full && fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : undefined;
+  };
+  const body = `${ENV_START}\n// prettier-ignore\nexport const environment = ${JSON.stringify(projectSdkEnvironment(readStd))} as const;\n${ENV_END}`;
+  const next = `${text.slice(0, start)}${body}${text.slice(end + ENV_END.length)}`;
+  if (next === text) return done([], [], 1);
+  if (!write) {
+    const msg = `${AMBIENT_SPEC_PATH}: generated environment block drifted; run npm run check:sdk-parity -- --write`;
+    return done([msg], [], 1);
+  }
   fs.writeFileSync(specFile, next);
   delete require.cache[specFile];
-  return { errors: [], written: [AMBIENT_SPEC_PATH], blockFiles: 1 };
+  return done([], [AMBIENT_SPEC_PATH], 1);
 };
 
 /** Runs both parity checks; `sourceReads` counts distinct engine files scanned for bindings. */

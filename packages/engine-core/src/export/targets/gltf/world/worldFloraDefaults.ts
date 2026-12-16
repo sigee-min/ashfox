@@ -18,7 +18,7 @@ export const createDefaultFloraSprites = (
     const { result } = compile(files(), path, cache, id);
     if (!result.ok) {
       throw new Error(
-        `Failed to compile flora sprite ${path}: ${result.diagnostics[0]?.actual ?? 'invalid sprite'}`,
+        `Failed to compile flora sprite ${path}#${id}: ${result.diagnostics[0]?.actual ?? 'invalid sprite'}`,
       );
     }
     return result.products[0]!;

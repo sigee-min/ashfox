@@ -58,7 +58,7 @@ const addStdClosure = (repoRoot, entries, initialKey) => {
 };
 
 // Keep SDK discovery scoped to the SDK tree. The engine also needs the canonical
-// std flora catalog, its 22 sprites and their imported std material module.
+// std flora catalog (22 tiles) and its imported std material module.
 const loadEmbeddedLibraryBundle = (repoRoot) => {
   const entries = loadSdkLibraryBundle(repoRoot);
   addStdClosure(repoRoot, entries, STANDARD_FLORA_CATALOG);

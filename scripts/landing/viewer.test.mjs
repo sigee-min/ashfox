@@ -6,14 +6,14 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const require = createRequire(import.meta.url);
-const { build, buildSync } = require('esbuild');
+const { buildSync } = require('esbuild');
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const { SDK_TEXT_LOADERS } = require(path.join(repoRoot, 'scripts/shared/sdkLibrary.js'));
 
-const bundleModule = async (tempDir, name, source, plugins = []) => {
+const bundleModule = async (tempDir, name, source) => {
   const outfile = path.join(tempDir, `${name}.bundle.mjs`);
-  const options = {
+  buildSync({
     stdin: { contents: source, resolveDir: repoRoot, loader: 'js' },
     outfile,
     bundle: true,
@@ -22,10 +22,7 @@ const bundleModule = async (tempDir, name, source, plugins = []) => {
     target: 'node24',
     absWorkingDir: repoRoot,
     loader: SDK_TEXT_LOADERS,
-    ...(plugins.length ? { plugins } : {}),
-  };
-  if (plugins.length) await build(options);
-  else buildSync(options);
+  });
   return import(pathToFileURL(outfile).href);
 };
 
@@ -36,14 +33,12 @@ try {
     collectGltfExpressionVariants,
     resetGltfExpressionVariants,
     loadModelGlbScene,
-    createGroundContactShadow,
     createMotionController,
     computeRenderedSceneBounds,
     framePerspectiveOptically,
     GLTFLoader,
     MeshoptDecoder,
     sharedTexturePlugin,
-    groundContactY,
   } = await bundleModule(
     tempDir,
     'harness',
@@ -55,7 +50,6 @@ try {
         resetGltfExpressionVariants,
       } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/expressionPose.ts'))};
       export { loadModelGlbScene } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/glbModel.ts'))};
-      export { createGroundContactShadow } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/viewportEnvironment.ts'))};
       export { createPlaybackController as createMotionController } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/viewer/playback.ts'))};
       export {
         computeRenderedSceneBounds,
@@ -64,7 +58,6 @@ try {
       export { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
       export { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
       export { sharedTexturePlugin } from ${JSON.stringify(path.join(repoRoot, 'packages/library/sdk/three/adapters/v185/index.ts'))};
-      export { groundContactY } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/viewportEnvironment.ts'))};
     `,
   );
 
@@ -493,42 +486,6 @@ try {
   }
 
   await (await import('./leaseTest.mjs')).runViewerLeaseTests();
-  const { createStudioStage } = await bundleModule(
-    tempDir,
-    'stage',
-    `export { createStudioStage } from ${JSON.stringify(path.join(repoRoot, 'scripts/landing/viewer/scene.js'))};`,
-    [
-      {
-        name: 'stub-studio-env',
-        setup(build) {
-          const vpPath = path.join(repoRoot, 'packages/render-core/src/viewportEnvironment.ts');
-          build.onResolve({ filter: /viewportEnvironment\.ts$/ }, (args) =>
-            args.namespace === 'stub-vp' ? undefined : { path: 'stub-vp', namespace: 'stub-vp' },
-          );
-          build.onLoad({ filter: /.*/, namespace: 'stub-vp' }, () => ({
-            resolveDir: repoRoot,
-            loader: 'ts',
-            contents: `
-              export { createGroundContactShadow, fitDirectionalShadowBounds, groundContactY } from ${JSON.stringify(vpPath)};
-              export const createStudioEnvironment = () => ({
-                prepare() {},
-                setCamera() {},
-                render() {},
-                setBackdrop() {},
-                rebake() {},
-                dispose() {},
-              });
-            `,
-          }));
-        },
-      },
-    ],
-  );
-  (await import('./groundTest.mjs')).runGroundContactShadowTests(THREE, createGroundContactShadow, {
-    groundContactY,
-    createStudioStage,
-    computeRenderedSceneBounds,
-  });
   console.log('viewer expression-variant clip-reset unit tests passed');
 } finally {
   await rm(tempDir, { recursive: true, force: true });

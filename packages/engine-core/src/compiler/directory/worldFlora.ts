@@ -44,30 +44,18 @@ const projectCells = (files: ReadonlyMap<string, DirectoryFile>) => {
   return cells;
 };
 
-interface ActiveFloraSource {
-  readonly path: string;
-  readonly tileId?: string;
-}
-
-const activeFloraSources = (
-  sources: ReadonlyMap<FloraCellId, string>,
+const floraSourceOf = (
+  id: FloraCellId,
+  spritePath: string,
   filesByPath: ReadonlyMap<string, DirectoryFile>,
-): ReadonlyMap<FloraCellId, ActiveFloraSource> => {
-  const stdPaths = standardFloraPathMap();
-  const resolved = new Map<FloraCellId, ActiveFloraSource>();
-  for (const [id, spritePath] of sources) {
-    if (filesByPath.has(spritePath)) {
-      resolved.set(id, { path: spritePath });
-      continue;
-    }
-    const stdPath = stdPaths.get(id);
-    if (stdPath && filesByPath.has(stdPath)) resolved.set(id, { path: stdPath, tileId: id });
-  }
-  return resolved;
+  stdPaths: ReadonlyMap<FloraCellId, string>,
+): readonly [string, string | undefined] | null => {
+  if (filesByPath.has(spritePath)) return [spritePath, undefined];
+  const stdPath = stdPaths.get(id);
+  return stdPath && filesByPath.has(stdPath) ? [stdPath, id] : null;
 };
 
-const floraSourceKey = ({ path, tileId }: ActiveFloraSource): string =>
-  tileId === undefined ? path : `${path}#${tileId}`;
+const floraTargetKey = (path: string, tileId?: string) => (tileId ? `${path}#${tileId}` : path);
 
 export const resolveWorldFloraSprites = (
   filesByPath: ReadonlyMap<string, DirectoryFile>,
@@ -78,32 +66,36 @@ export const resolveWorldFloraSprites = (
 } => {
   const sources = floraSourcePaths(projectCells(filesByPath));
   assertFloraCapacity(sources.size);
-  const resolved = activeFloraSources(sources, filesByPath);
+  const stdPaths = standardFloraPathMap();
   const pending = new Map<
     string,
     Extract<ReturnType<typeof resolveWorkspaceSprite>, { ok: true }>
   >();
   const floraSprites = new Map<FloraCellId, SpriteProduct>();
   const paths: string[] = filesByPath.has(FLORA_CATALOG_PATH) ? [FLORA_CATALOG_PATH] : [];
-  for (const target of resolved.values()) {
-    const key = floraSourceKey(target);
+  for (const [id, spritePath] of sources) {
+    const target = floraSourceOf(id, spritePath, filesByPath, stdPaths);
+    if (!target) continue;
+    const [path, tileId] = target;
+    const key = floraTargetKey(path, tileId);
     if (pending.has(key)) continue;
-    const prepared = resolveWorkspaceSprite(filesByPath, target.path, cache, target.tileId);
+    const prepared = resolveWorkspaceSprite(filesByPath, path, cache, tileId);
     if (!prepared.ok)
       throw new Error(
-        `Failed to compile flora sprite ${target.path}: ${prepared.result.diagnostics[0]?.actual}`,
+        `Failed to compile flora sprite ${path}: ${prepared.result.diagnostics[0]?.actual}`,
       );
-    assertFloraCanvas(target.path, ...readCanvasDims(target.path, prepared.canvas));
+    assertFloraCanvas(path, ...readCanvasDims(path, prepared.canvas));
     pending.set(key, prepared);
     paths.push(...prepared.paths);
   }
-  for (const [id, target] of resolved) {
-    const prepared = pending.get(floraSourceKey(target));
-    if (!prepared) continue;
-    const result = prepared.compile();
+  for (const [id, spritePath] of sources) {
+    const target = floraSourceOf(id, spritePath, filesByPath, stdPaths);
+    if (!target) continue;
+    const [path, tileId] = target;
+    const result = pending.get(floraTargetKey(path, tileId))!.compile();
     if (!result.ok)
       throw new Error(
-        `Failed to compile flora sprite ${target.path}: ${result.diagnostics[0]?.actual ?? 'invalid sprite'}`,
+        `Failed to compile flora sprite ${path}: ${result.diagnostics[0]?.actual ?? 'invalid sprite'}`,
       );
     floraSprites.set(id, result.products[0]!);
   }

@@ -10,7 +10,7 @@ import {
   worldNpcFile,
   type WorldProduct,
 } from '@ashfox/engine-core';
-import { STANDARD_FLORA_CATALOG_PATH } from '@ashfox/engine-core/exports/nonWorld';
+import { standardFloraAssetPaths } from '@ashfox/engine-core/exports/nonWorld';
 import { compileWorldLifeModels } from '@ashfox/asset-build';
 import {
   resolveWorldObservationLook,
@@ -70,9 +70,10 @@ export const declaredWorldShot = (
 
 /** Bundles the world capture harness against the canonical WorldObservationRenderer seam. */
 export const bundleWorldRender = async (): Promise<string> => {
-  const sdkLibrary = (globalThis as { ASHFOX_SDK_LIBRARY?: Readonly<Record<string, string>> })
-    .ASHFOX_SDK_LIBRARY;
-  const catalog = sdkLibrary?.[STANDARD_FLORA_CATALOG_PATH];
+  const sdkLibrary = globalThis.ASHFOX_SDK_LIBRARY;
+  const flora =
+    sdkLibrary &&
+    Object.fromEntries(standardFloraAssetPaths().map((key) => [key, sdkLibrary[key]]));
   const result = await build({
     entryPoints: [
       require.resolve('../../../../../packages/render-core/tests/integration/support/worldharness'),
@@ -82,13 +83,7 @@ export const bundleWorldRender = async (): Promise<string> => {
     format: 'iife',
     globalName: 'WorldTextureTest',
     loader: SDK_TEXT_LOADERS,
-    ...(catalog
-      ? {
-          define: {
-            ASHFOX_SDK_LIBRARY: JSON.stringify({ [STANDARD_FLORA_CATALOG_PATH]: catalog }),
-          },
-        }
-      : {}),
+    ...(flora ? { define: { ASHFOX_SDK_LIBRARY: JSON.stringify(flora) } } : {}),
     write: false,
   });
   return result.outputFiles[0]!.text;
