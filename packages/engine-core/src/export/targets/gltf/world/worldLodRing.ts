@@ -85,48 +85,33 @@ interface OuterHorizonTarget {
 }
 
 interface OuterRing extends OuterHorizonTarget {
-  readonly shore: string;
-  readonly exposed: string;
-  readonly index: (tile: string) => number;
+  readonly surface: ReturnType<typeof sourceTable>;
 }
 
-const FOREST_FLOOR = 'moss';
-const CLIFF = 'alpine_cliff';
-const pickOuterAlpineSlot = (
-  alt: number,
-  slope: number,
-  patch: number,
-  snowLine: number,
-  exposed: string,
-): string => {
-  if (alt >= snowLine && slope < 0.65) return 'snow_top';
-  if (slope >= 0.48 || alt >= snowLine - 14) {
-    return patch > 0.28 ? CLIFF : exposed;
-  }
-  if (alt >= 34) {
-    if (patch > 0.28) return 'dirt';
-    return patch < -0.18 ? FOREST_FLOOR : 'tundra_lichen';
-  }
-  if (patch > 0.3) return 'terracotta';
-  return patch < -0.18 ? FOREST_FLOOR : 'grass_top';
-};
-
-const pickOuterTopSlot = (
+const pickOuterBiome = (
+  product: WorldProduct,
+  idx: number,
   h: number,
   maxDrop: number,
   step: number,
-  seaLevel: number,
   wx: number,
   wz: number,
-  seed: number,
-  ring: OuterRing,
-): string => {
-  const alt = h - seaLevel;
-  if (alt <= -1) return 'riverbed_pebble';
-  if (alt <= 2.5) return ring.shore;
+): number => {
+  const hf = product.heightfield;
+  const edgeIdx = hf.biomes[idx]!;
+  const edgeBiome = hf.biomeProfiles[edgeIdx]!;
+  if (edgeBiome.climate) return edgeIdx;
+  const climate = hf.climateProfiles[hf.primaryClimate]!;
+  const alt = h - hf.seaLevel;
+  if (alt <= -1) return climate.submerged;
+  if (alt <= 2.5) return climate.shore ?? climate.submerged;
   const slope = maxDrop / Math.max(1, step);
-  const patch = fbm2d(wx * 0.008, wz * 0.008, seed + 3001, 2);
-  return pickOuterAlpineSlot(alt, slope, patch, 74 + patch * 14, ring.exposed);
+  const patch = fbm2d(wx * 0.008, wz * 0.008, product.source.terrain.seed + 3001, 2);
+  if (climate.frozen && alt >= climate.frozen.thresholds[0] + patch * 14 && slope < 0.65) {
+    return climate.frozen.index;
+  }
+  if (slope >= 0.48) return climate.exposed;
+  return edgeIdx;
 };
 
 const pushOuterQuad = (
@@ -252,18 +237,15 @@ const emitOuterColumn = (
     collectFaceSegments(product, 'z', -1, z0, x0, step, segs),
   );
   const maxDrop = Math.max(0, h - minNeighbor);
-  const sea = product.heightfield.seaLevel;
-  const seed = product.source.terrain.seed;
   const hf = product.heightfield;
-  const biome = hf.biomeProfiles[hf.biomes[columnGridIndex(hf, wx, wz)]!]!;
-  const topSlot = biome.climate
-    ? biome.base
-    : pickOuterTopSlot(h, maxDrop, step, sea, wx, wz, seed, dst);
-  pushOuterQuad(dst, [x0, h, z0, x0, h, z1, x1, h, z1, x1, h, z0], [0, 1, 0], dst.index(topSlot));
-  const wallSlot =
-    biome.strata?.[0] ??
-    (topSlot === 'terracotta' ? 'terracotta' : maxDrop > 12 || h - sea > 28 ? CLIFF : 'dirt');
-  for (const seg of segs) emitStitchedWall(dst, seg, h, dst.index(wallSlot));
+  const idx = columnGridIndex(hf, wx, wz);
+  const biomeIdx = pickOuterBiome(product, idx, h, maxDrop, step, wx, wz);
+  const biome = hf.biomeProfiles[biomeIdx]!;
+  const topLayer = dst.surface.index(biome.base);
+  pushOuterQuad(dst, [x0, h, z0, x0, h, z1, x1, h, z1, x1, h, z0], [0, 1, 0], topLayer);
+  const strata = dst.surface.biomeStrata?.[biomeIdx] ?? dst.surface.strata[topLayer]!;
+  const wallLayer = maxDrop > 12 || h - hf.seaLevel > 28 ? strata[1] : strata[0];
+  for (const seg of segs) emitStitchedWall(dst, seg, h, wallLayer);
   if (waterY !== null && isWetColumn(h, waterY)) {
     appendOceanTile(product, dst.water, x0, z0, step);
   }
@@ -297,13 +279,7 @@ export const appendOuterHorizonRings = (product: WorldProduct, dst: OuterHorizon
   const hf = product.heightfield;
   const cs = hf.chunkSize;
   const half = hf.size * 0.5;
-  const primary = hf.climateProfiles[hf.primaryClimate]!;
-  const ring: OuterRing = {
-    ...dst,
-    shore: hf.biomeProfiles[primary.shore ?? primary.submerged]!.base,
-    exposed: hf.biomeProfiles[primary.exposed]!.base,
-    index: sourceTable(product).index,
-  };
+  const ring: OuterRing = { ...dst, surface: sourceTable(product) };
   const padChunks = oceanPadding(hf);
   const minC = -padChunks;
   const maxC = hf.chunksPerAxis - 1 + padChunks;

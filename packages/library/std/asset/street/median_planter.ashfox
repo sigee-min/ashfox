@@ -16,7 +16,7 @@ model median_planter {
   surface frame_skin : MedianPlanterFrame {
     material = opaque;
     texture atlas {
-      density = 1; background = void; background_alpha = 255;
+      density = 1; background = void; background_alpha = 255; surface_role = prop_stone_cut;
       palette {
         void = #212936;
         enamel = (#174364, #205a83, #3988b2);
@@ -25,12 +25,12 @@ model median_planter {
         steel = (#626e81, #8d9cb0, #c1cbd6);
       }
       chart plinth { layout = box; fill = rubber; }
-      chart bed { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
-      chart rim { layout = box; fill = enamel; roughness = 0.28; }
-      chart soil { layout = box; fill = rubber; }
-      chart hedge { layout = box; fill = leaf; }
-      chart tuft { layout = box; fill = leaf; }
-      chart bud { layout = box; fill = leaf; }
+      chart bed { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; surface_role = prop_metal; }
+      chart rim { layout = box; fill = enamel; roughness = 0.28; surface_role = prop_metal; }
+      chart soil { layout = box; fill = rubber; surface_role = prop_soil; }
+      chart hedge { layout = box; fill = leaf; surface_role = prop_leaf_broad; }
+      chart tuft { layout = box; fill = leaf; surface_role = prop_leaf_broad; }
+      chart bud { layout = box; fill = leaf; surface_role = prop_leaf_broad; }
     }
   }
   component Fixture {

@@ -12,8 +12,8 @@ const BAR_HALF = 1 / 32;
 
 export const resolveWindowFrameLayer = (
   surface: ChunkVoxelVolume['surface'],
-  style?: Pick<WindowStyle, 'frame'>,
-) => surface.index(style?.frame ?? 'timber_trim');
+  style: Pick<WindowStyle, 'frame'>,
+): number => surface.index(style.frame);
 
 const paneRunsAlongX = (vol: ChunkVoxelVolume, pane: SubVoxelEntry): boolean => {
   const { x, y, z } = pane;
@@ -37,7 +37,12 @@ const emitPane = (
   windowTones?: WindowToneBufferMap,
   exposure?: FaceExposureSampler,
 ): void => {
-  const frameLayer = pane.frameLayer ?? vol.surface.index('timber_trim');
+  if (pane.frameLayer === undefined) {
+    throw new Error(
+      `Missing resolved window frameLayer for glazing pane at (${pane.x}, ${pane.y}, ${pane.z}).`,
+    );
+  }
+  const frameLayer = pane.frameLayer;
   const alongX = paneRunsAlongX(vol, pane);
   const x = vol.originX + pane.x * vol.stepM;
   const y = vol.minY + pane.y * vol.stepY;
@@ -83,10 +88,7 @@ export const emitWorldGlass = (
 ): ChunkVoxelVolume => {
   const opaque: SubVoxelEntry[] = [];
   for (const voxel of vol.subVoxels) {
-    if (
-      voxel.layer === vol.surface.index('glass') ||
-      voxel.layer === vol.surface.index('stained_glass')
-    ) {
+    if (vol.surface.traits[voxel.layer]?.paneLod !== undefined) {
       emitPane(vol, voxel, terrain, windows, windowTones, exposure);
     } else opaque.push(voxel);
   }

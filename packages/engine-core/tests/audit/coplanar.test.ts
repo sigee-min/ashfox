@@ -169,7 +169,13 @@ for (let mask = 0; mask < 16; mask++) {
     directions.map((dir, i) => [dir, String(Boolean(mask & (1 << i)))]),
   );
   for (const glow of [true, false]) {
-    const parts = glassPaneBoxes({ name: 'minecraft:glass_pane', properties }, glow, 'trim');
+    const parts = glassPaneBoxes(
+      { name: 'minecraft:glass_pane', properties },
+      glow,
+      'trim',
+      'glass',
+      'window_glow',
+    );
     clean(parts);
     const glass = parts.filter((piece) => piece.tileOverride !== 'trim');
     assert.equal(parts.length > glass.length, mask !== 0);

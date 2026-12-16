@@ -17,17 +17,17 @@ module metal {
   }
   export style worn_steel {
     fill = ramp(#8a929c, metal);
-    roughness = 0.38; metallic = 0.58; grain = brushed;
+    roughness = 0.38; metallic = 0.58; grain = brushed; surface_role = prop_metal;
     pattern gradient { to = fill.light; axis = y; space = model; soft = 0.35; }
     pattern ao { strength = 0.4; radius = 0.8u; }
   }
   export style rusty_steel : worn_steel { pattern blotch { paint = #7a4a2c; density = 0.2; } }
   export style brass : worn_steel { fill = ramp(#bd8b34,metal); metallic = MetalParams.metallic; }
-  export style buoy_dark { fill = dark; grain = soft; pattern border { paint = patina; width = 2px; edges = top; } }
-  export style buoy_flame { fill = flame; grain = soft; pattern border { paint = gold; width = 2px; edges = bottom; } }
-  export style buoy_patina { fill = patina; grain = clustered; pattern border { paint = brass; width = 1px; edges = bottom; } }
+  export style buoy_dark { fill = dark; grain = soft; surface_role = prop_metal; pattern border { paint = patina; width = 2px; edges = top; } }
+  export style buoy_flame { fill = flame; grain = soft; surface_role = prop_glass_glow; pattern border { paint = gold; width = 2px; edges = bottom; } }
+  export style buoy_patina { fill = patina; grain = clustered; surface_role = prop_metal; pattern border { paint = brass; width = 1px; edges = bottom; } }
   export style enamel_coat {
-    fill = coat; grain = clustered;
+    fill = coat; grain = clustered; surface_role = prop_metal;
     pattern edge { mode = both; strength = 0.8; }
     pattern ao { strength = 0.36; radius = 0.7u; }
   }

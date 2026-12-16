@@ -5,28 +5,28 @@ module enamel {
   }
   export skeleton AxisFrame : PolarFrame { bind root { parent_origin = (0u,0u,0u); } }
   export style casing {
-    fill = pearl; grain = soft; roughness = 0.42;
+    fill = pearl; grain = soft; roughness = 0.42; surface_role = prop_metal;
     pattern ao { strength = 0.5; radius = 1u; }
     pattern stripe { paint = carbon; axis = y; period = 11px; width = 2px; }
     pattern blotch { paint = fill.light; scale = (2px, 2px, 2px); density = 0.2; phase = 0; }
     pattern border { paint = fill.shadow; width = 1px; edges = bottom; }
   }
   export style rail {
-    fill = carbon; grain = brushed; roughness = 0.42;
+    fill = carbon; grain = brushed; roughness = 0.42; surface_role = prop_metal;
     pattern ao { strength = 0.5; radius = 1u; }
     pattern stripe { paint = pearl; axis = y; period = 11px; width = 2px; }
     pattern blotch { paint = fill.light; scale = (2px, 2px, 2px); density = 0.2; phase = 0; }
     pattern border { paint = fill.shadow; width = 1px; edges = bottom; }
   }
   export style diode {
-    fill = plasma; grain = soft; roughness = 0.42;
+    fill = plasma; grain = soft; roughness = 0.42; surface_role = prop_glass_glow;
     pattern ao { strength = 0.5; radius = 1u; }
     pattern stripe { paint = pearl; axis = y; period = 11px; width = 2px; }
     pattern blotch { paint = fill.light; scale = (2px, 2px, 2px); density = 0.2; phase = 0; }
     pattern border { paint = fill.shadow; width = 1px; edges = bottom; }
   }
   export style band {
-    fill = flare; grain = clustered; roughness = 0.42;
+    fill = flare; grain = clustered; roughness = 0.42; surface_role = prop_metal;
     pattern ao { strength = 0.5; radius = 1u; }
     pattern stripe { paint = carbon; axis = y; period = 11px; width = 2px; }
     pattern blotch { paint = fill.light; scale = (2px, 2px, 2px); density = 0.2; phase = 0; }

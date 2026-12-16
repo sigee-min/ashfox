@@ -1,4 +1,5 @@
 import { AIR_STATE } from '../../../project/structure/block';
+import { defaultBlock } from '../tiles/catalog';
 import { type StructureRoomMeta } from '../contract';
 import { voxelAt } from '../gridQuery';
 import { putVoxel } from '../ops/jigsaw';
@@ -64,8 +65,9 @@ const clearTrussCeilingCell = (
     putVoxel(state, ownerPath, [x, y, z], AIR_STATE, null, true);
     return;
   }
+  const suspension = defaultBlock(state.catalog.blocks, 'suspension');
   for (let cy = y; cy < yRoof; cy += 1) {
-    putVoxel(state, ownerPath, [x, cy, z], { block: 'chain' }, null, true);
+    putVoxel(state, ownerPath, [x, cy, z], suspension, null, true);
   }
 };
 

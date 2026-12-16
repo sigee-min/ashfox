@@ -177,7 +177,7 @@ const testProjectedDisplayObstruction = (): void => {
         boxes.some((b) => b.id === 'alc_display_bk' && b.layer === 'opaque'),
         wall,
       );
-      const panes = generateTranslucentWindowPanes(room).map((p) => p.box);
+      const panes = generateTranslucentWindowPanes(room, 'glass').map((p) => p.box);
       const casing = shellOf(room).boxes.filter((b) =>
         b.semantic_tag?.startsWith('molding_window'),
       );

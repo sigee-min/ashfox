@@ -37,7 +37,14 @@ export const STAMP_USE_KEYS = Object.freeze([
   'flip',
   'face_role',
 ]);
-export const CHART_PROPERTY_KEYS = Object.freeze(['at', 'fill', 'grain', 'paint_key', ...PBR_KEYS]);
+export const CHART_PROPERTY_KEYS = Object.freeze([
+  'at',
+  'fill',
+  'grain',
+  'paint_key',
+  'surface_role',
+  ...PBR_KEYS,
+]);
 
 /** Deterministic source-level procedural chart pattern. */
 export interface ProgramTexturePattern {

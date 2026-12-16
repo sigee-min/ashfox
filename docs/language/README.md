@@ -1318,6 +1318,7 @@ Window border
 | `mullion_tile` | `{"kind":"tag"}` | false | — | Surface role. |
 | `arch_tile` | `{"kind":"tag"}` | false | — | Surface role. |
 | `window_accent` | `{"kind":"enum","values":["flower_box","brise_soleil","diagnostic_trim","shutter_bracket","none"]}` | false | — | Construction method. |
+| `accent_tile` | `{"kind":"tag"}` | true | — | Surface role. |
 | `section` | `{"kind":"list","maxItems":2,"of":{"kind":"vec2","unit":"none"}}` | false | — | Two successive depth offsets and elevations above the opening. |
 
 ### `trim_plinth`

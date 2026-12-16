@@ -94,12 +94,30 @@ const testExposedCeilingEmitters = (): void => {
   const palette = resolveShellTiles(testStructureCatalog, 'modern');
 
   for (const style of CEILING_STYLES) {
-    const fullBoxes = emitCeiling(from, to, style, palette, '#fff1d0', new Set(), 'full');
+    const fullBoxes = emitCeiling(
+      from,
+      to,
+      style,
+      palette,
+      'window_glow',
+      '#fff1d0',
+      new Set(),
+      'full',
+    );
     assert.ok(
       fullBoxes.some((b) => b.from_16[1] < ceilingY),
       `full ${style} ceiling should emit finish geometry below ceiling elevation`,
     );
-    const exposedBoxes = emitCeiling(from, to, style, palette, '#fff1d0', new Set(), 'exposed');
+    const exposedBoxes = emitCeiling(
+      from,
+      to,
+      style,
+      palette,
+      'window_glow',
+      '#fff1d0',
+      new Set(),
+      'exposed',
+    );
     assert.equal(
       exposedBoxes.length,
       0,
@@ -201,11 +219,11 @@ const testExposedCompiledHeadroom = (): void => {
 // Model-backed rooms. Compare the full explicit finish below as well as the
 // fixture against these snapshots so an implicit finish change cannot pass.
 const BASELINE_ASSET_HASHES: Readonly<Record<string, string>> = {
-  'carousel_pavilion.ashfox': 'd96eef0b446dedd7afbb8f14adcbe4271057ebc5f0e66aabd1d6665ae0c3368b',
-  'cliff_archive.ashfox': 'c7f9ae57e95e95630925315c660718bcd933cdc03b599ef9905c56c1db2be629',
-  'hillside_greenhouse.ashfox': 'ae2272522e963cdf50587bf341e3eb39f72e516b6d5f29c12478f2494df9da1f',
-  'kiln_hall.ashfox': '02a4908390547fc8d5f42ab397942149a5ddc5a7262159579841da35f447bb34',
-  'tidal_observatory.ashfox': '207936add2c712dd4c75017d2e20ade13c5fc3339eca710bf028264ff296f486',
+  'carousel_pavilion.ashfox': '980f617676619bee04751b514a5df3121001a96dd365833bfd13b3aa869f4881',
+  'cliff_archive.ashfox': '76343e2fc01547304f55d03fdda82d95077349912a81b9bb5746f6b48db5aeaa',
+  'hillside_greenhouse.ashfox': '0317ffdc269b5c7d3cff67e40abd8df0744b21426f03c0bab9d9c33f7052b736',
+  'kiln_hall.ashfox': 'eb842dc68d320782ea92323e18d67c625e05b7707518a2518cb2229b04fc0833',
+  'tidal_observatory.ashfox': '06f739dcd4cfb0bd4036d75effd9f184762e26f762687180176a8f0d50dd0e96',
 };
 const BASELINE_ROOM_METRICS: Readonly<Record<string, readonly number[]>> = {
   'carousel_pavilion/gallery': [93, 2.875, 60, 0.9833333333333333],

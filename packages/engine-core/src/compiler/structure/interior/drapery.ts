@@ -4,6 +4,38 @@ import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import { MAX_DRAPERY_PANELS, MAX_DRAPERY_PLEATS } from '../../../project/structure/interiorItems';
 import type { InteriorDraperySpec, SubVoxelBoxIR } from './contract';
+import { defaultBlock, type StructureCatalog } from '../tiles/catalog';
+
+interface DraperyTiles {
+  readonly trim: string;
+  readonly metal: string;
+  readonly highlight: string;
+  readonly fabric: string;
+  readonly screen: string;
+  readonly foliage: string;
+  readonly emissive: string;
+  readonly pipeAccent: string;
+}
+
+export const resolveDraperyTiles = (catalog: StructureCatalog, arch: string): DraperyTiles => {
+  const style = catalog.style(arch);
+  const trim = catalog.trim.profiles[style.trim_profile];
+  const foliageBlock = defaultBlock(catalog.blocks, 'overgrowth');
+  const foliage = catalog.blocks.get(foliageBlock.block)?.value.surface;
+  if (!trim || !foliage) {
+    throw new Error(`Missing drapery surface metadata for architecture "${arch}".`);
+  }
+  return {
+    trim: style.furnishings.trim,
+    metal: style.furnishings.metal,
+    highlight: style.furnishings.highlight_tile,
+    fabric: style.furnishings.fabric,
+    screen: style.wall_tile,
+    foliage,
+    emissive: trim.slots.opening.paneTile,
+    pipeAccent: trim.slots.details.pipeBracketTile,
+  };
+};
 
 const DRAPERY_STIFFNESS = 1.6;
 const DRAPERY_SAG_DENOM = Math.cosh(DRAPERY_STIFFNESS) - 1;
@@ -209,6 +241,7 @@ const buildCurtainHardware = (
   u1: number,
   fixed: number,
   yTop: number,
+  tiles: DraperyTiles,
 ): SubVoxelBoxIR[] => [
   axisBox(
     `${id}:rod`,
@@ -216,7 +249,7 @@ const buildCurtainHardware = (
     [u0 - 1.2, u1 + 1.2],
     [yTop - 1.0, yTop - 0.1],
     [fixed - 0.5, fixed + 0.5],
-    'timber_trim',
+    tiles.trim,
     'drapery:curtains',
   ),
   ...(
@@ -231,7 +264,7 @@ const buildCurtainHardware = (
       [a, b],
       [yTop - 1.3, yTop + 0.2],
       [fixed - 0.8, fixed + 0.8],
-      'iron_flue',
+      tiles.metal,
       'drapery:curtains',
     ),
   ),
@@ -246,6 +279,7 @@ const buildPanelHardware = (
   fixed: number,
   yTop: number,
   drop: number,
+  tiles: DraperyTiles,
 ): SubVoxelBoxIR[] => {
   const out: SubVoxelBoxIR[] = [];
   const width = panel[1] - panel[0];
@@ -259,7 +293,7 @@ const buildPanelHardware = (
         slicePanel(spec.id, panel, start, start + ring),
         [yTop - 1.3, yTop + 0.1],
         [fixed - 0.7, fixed + 0.7],
-        'iron_flue',
+        tiles.metal,
         'drapery:curtains',
       ),
     );
@@ -273,7 +307,7 @@ const buildPanelHardware = (
         curtainRowSpan(spec.id, panel, true, isLeft),
         [ty - 0.5, ty + 0.5],
         [fixed - 1.2, fixed + 1.2],
-        'gold_block',
+        tiles.highlight,
         'drapery:curtains',
       ),
     );
@@ -281,24 +315,27 @@ const buildPanelHardware = (
   return out;
 };
 
-const buildCurtains = (spec: InteriorDraperySpec): readonly SubVoxelBoxIR[] => {
+const buildCurtains = (
+  spec: InteriorDraperySpec,
+  tiles: DraperyTiles,
+): readonly SubVoxelBoxIR[] => {
   const { alongX, u0, u1, fixed, yTop, yBot } = spanAxes(spec.from_16, spec.to_16, spec.facing);
   const drop = Math.max(12, yTop - yBot);
-  const tile = spec.tile_id ?? (spec.color ? 'plaster_white' : 'carpet_red');
+  const tile = spec.tile_id ?? (spec.color ? tiles.screen : tiles.fabric);
   const panels = resolvePanelSpans(spec, [u0, u1]);
-  const out = buildCurtainHardware(spec.id, alongX, u0, u1, fixed, yTop);
+  const out = buildCurtainHardware(spec.id, alongX, u0, u1, fixed, yTop, tiles);
   for (const [p, panel] of panels.entries()) {
     const isLeft = p < panels.length / 2;
-    out.push(...buildPanelHardware(spec, p, panel, isLeft, alongX, fixed, yTop, drop));
+    out.push(...buildPanelHardware(spec, p, panel, isLeft, alongX, fixed, yTop, drop, tiles));
     out.push(...buildCurtainPanel(spec, p, panel, isLeft, alongX, fixed, yTop, drop, tile));
   }
   return out;
 };
 
-const buildNoren = (spec: InteriorDraperySpec): readonly SubVoxelBoxIR[] => {
+const buildNoren = (spec: InteriorDraperySpec, tiles: DraperyTiles): readonly SubVoxelBoxIR[] => {
   const { alongX, u0, u1, fixed, yTop } = spanAxes(spec.from_16, spec.to_16, spec.facing);
   const panels = resolvePanelSpans(spec, [u0, u1]);
-  const tile = spec.tile_id ?? (spec.color ? 'plaster_white' : 'carpet_blue');
+  const tile = spec.tile_id ?? (spec.color ? tiles.screen : tiles.fabric);
   const drop = Math.max(8, Math.min(14, Math.abs(spec.from_16[1] - spec.to_16[1]) || 10));
   const out: SubVoxelBoxIR[] = [
     axisBox(
@@ -307,7 +344,7 @@ const buildNoren = (spec: InteriorDraperySpec): readonly SubVoxelBoxIR[] => {
       [u0 - 0.5, u1 + 0.5],
       [yTop - 1, yTop],
       [fixed - 0.6, fixed + 0.6],
-      'timber_trim',
+      tiles.trim,
       'drapery:noren',
     ),
   ];
@@ -330,10 +367,13 @@ const buildNoren = (spec: InteriorDraperySpec): readonly SubVoxelBoxIR[] => {
   return out;
 };
 
-const buildTrailingVine = (spec: InteriorDraperySpec): readonly SubVoxelBoxIR[] => {
+const buildTrailingVine = (
+  spec: InteriorDraperySpec,
+  tiles: DraperyTiles,
+): readonly SubVoxelBoxIR[] => {
   const { alongX, u0, fixed, yTop, width } = spanAxes(spec.from_16, spec.to_16, spec.facing);
   const strands = Math.max(3, Math.min(64, Math.floor(width / 4)));
-  const tile = spec.tile_id ?? 'leaves';
+  const tile = spec.tile_id ?? tiles.foliage;
   const out: SubVoxelBoxIR[] = [];
   for (let s = 0; s < strands; s += 1) {
     const u = u0 + ((s + 0.5) * width) / strands;
@@ -363,6 +403,7 @@ const buildTrailingVine = (spec: InteriorDraperySpec): readonly SubVoxelBoxIR[] 
 const buildWallHanging = (
   spec: InteriorDraperySpec,
   isBanner: boolean,
+  tiles: DraperyTiles,
 ): readonly SubVoxelBoxIR[] => {
   const { alongX, u0, u1, fixed, yTop, yBot, width } = spanAxes(
     spec.from_16,
@@ -370,7 +411,7 @@ const buildWallHanging = (
     spec.facing,
   );
   const drop = Math.max(12, yTop - yBot);
-  const tile = spec.tile_id ?? (isBanner ? 'carpet_blue' : 'carpet_red');
+  const tile = spec.tile_id ?? tiles.fabric;
   const out: SubVoxelBoxIR[] = [
     axisBox(
       `${spec.id}:bar`,
@@ -378,7 +419,7 @@ const buildWallHanging = (
       [u0 - 1, u1 + 1],
       [yTop - 1, yTop],
       [fixed - 0.7, fixed + 0.7],
-      'timber_trim',
+      tiles.trim,
       `drapery:${spec.kind}`,
     ),
   ];
@@ -428,8 +469,12 @@ const buildCatenaryStrand = (
   return out;
 };
 
-const buildCables = (spec: InteriorDraperySpec, normal: Vec3): readonly SubVoxelBoxIR[] => {
-  const tile = spec.tile_id ?? 'iron_flue';
+const buildCables = (
+  spec: InteriorDraperySpec,
+  normal: Vec3,
+  tiles: DraperyTiles,
+): readonly SubVoxelBoxIR[] => {
+  const tile = spec.tile_id ?? tiles.metal;
   const main = buildCatenaryStrand(
     `${spec.id}:main`,
     spec.from_16,
@@ -446,15 +491,19 @@ const buildCables = (spec: InteriorDraperySpec, normal: Vec3): readonly SubVoxel
     add3(spec.to_16, subOffset),
     spec.sag_16 + 1.5,
     0.6,
-    'window_glow',
+    tiles.emissive,
     'drapery:cables',
     spec.color ?? '#4ce8ff',
   );
   return [...main, ...sub];
 };
 
-const buildPipes = (spec: InteriorDraperySpec, alongX: boolean): readonly SubVoxelBoxIR[] => {
-  const tile = spec.tile_id ?? 'iron_flue';
+const buildPipes = (
+  spec: InteriorDraperySpec,
+  alongX: boolean,
+  tiles: DraperyTiles,
+): readonly SubVoxelBoxIR[] => {
+  const tile = spec.tile_id ?? tiles.metal;
   const { from_16: from, to_16: to } = spec;
   const axis = alongX ? 0 : 2;
   const mid = (from[axis] + to[axis]) / 2;
@@ -462,28 +511,39 @@ const buildPipes = (spec: InteriorDraperySpec, alongX: boolean): readonly SubVox
   const b: Vec3 = alongX ? [mid, to[1], to[2]] : [to[0], to[1], mid];
   return [
     makePaddedBox(`${spec.id}:run_a`, from, a, 1, tile, 'drapery:pipes', spec.color),
-    makePaddedBox(`${spec.id}:elbow`, a, b, 1.3, 'iron_block', 'drapery:pipes'),
+    makePaddedBox(`${spec.id}:elbow`, a, b, 1.3, tiles.pipeAccent, 'drapery:pipes'),
     makePaddedBox(`${spec.id}:run_b`, b, to, 1, tile, 'drapery:pipes', spec.color),
   ];
 };
 
-const buildCablesOrPipes = (spec: InteriorDraperySpec): readonly SubVoxelBoxIR[] => {
+const buildCablesOrPipes = (
+  spec: InteriorDraperySpec,
+  tiles: DraperyTiles,
+): readonly SubVoxelBoxIR[] => {
   const normal = facingToNormal(resolveRoutingFacing(spec.from_16, spec.to_16, spec.facing));
-  return spec.kind === 'cables' ? buildCables(spec, normal) : buildPipes(spec, normal[0] === 0);
+  return spec.kind === 'cables'
+    ? buildCables(spec, normal, tiles)
+    : buildPipes(spec, normal[0] === 0, tiles);
 };
 
-const openingFabric = (box: SubVoxelBoxIR): SubVoxelBoxIR => ({ ...box, fixture: 'curtain' });
-export const compileDrapery = (spec: InteriorDraperySpec): readonly SubVoxelBoxIR[] => {
-  if (spec.kind === 'curtains') return buildCurtains(spec).map(openingFabric);
-  if (spec.kind === 'noren') return buildNoren(spec).map(openingFabric);
-  if (spec.kind === 'trailing_vine') return buildTrailingVine(spec);
+const openingFabric = (box: SubVoxelBoxIR): SubVoxelBoxIR => ({
+  ...box,
+  fixture: 'curtain',
+});
+export const compileDrapery = (
+  spec: InteriorDraperySpec,
+  tiles: DraperyTiles,
+): readonly SubVoxelBoxIR[] => {
+  if (spec.kind === 'curtains') return buildCurtains(spec, tiles).map(openingFabric);
+  if (spec.kind === 'noren') return buildNoren(spec, tiles).map(openingFabric);
+  if (spec.kind === 'trailing_vine') return buildTrailingVine(spec, tiles);
   if (spec.kind === 'tapestry' || spec.kind === 'banner') {
-    return buildWallHanging(spec, spec.kind === 'banner');
+    return buildWallHanging(spec, spec.kind === 'banner', tiles);
   }
   if (spec.kind === 'chains') {
     const { id, from_16: a, to_16: b, sag_16: sag, color } = spec;
-    const tile = spec.tile_id ?? 'iron_flue';
+    const tile = spec.tile_id ?? tiles.metal;
     return buildCatenaryStrand(id, a, b, sag, 0.85, tile, 'drapery:chains', color, true);
   }
-  return buildCablesOrPipes(spec);
+  return buildCablesOrPipes(spec, tiles);
 };

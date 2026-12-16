@@ -33,16 +33,20 @@ export const corbelStepSpecs = (
   return out;
 };
 
-export const chimneyCapSpecs = (collarTile: string, onSlab: boolean): readonly LocalBoxSpec[] =>
+export const chimneyCapSpecs = (
+  collarTile: string,
+  flueTile: string,
+  onSlab: boolean,
+): readonly LocalBoxSpec[] =>
   onSlab
     ? [
-        bx(4, 8, 4, 12, 15, 12, 'iron_flue', 'opaque', MASK_UD),
-        bx(3.5, 14.5, 3.5, 12.5, 16, 12.5, 'iron_flue', 'opaque', MASK_D),
+        bx(4, 8, 4, 12, 15, 12, flueTile, 'opaque', MASK_UD),
+        bx(3.5, 14.5, 3.5, 12.5, 16, 12.5, flueTile, 'opaque', MASK_D),
       ]
     : [
         bx(2, 0, 2, 14, 3, 14, collarTile, 'opaque', MASK_D),
-        bx(4, 3, 4, 12, 11, 12, 'iron_flue', 'opaque', MASK_UD),
-        bx(3.5, 11, 3.5, 12.5, 12.5, 12.5, 'iron_flue', 'opaque', MASK_D),
+        bx(4, 3, 4, 12, 11, 12, flueTile, 'opaque', MASK_UD),
+        bx(3.5, 11, 3.5, 12.5, 12.5, 12.5, flueTile, 'opaque', MASK_D),
       ];
 
 export const windowMullionSpecs = (
@@ -137,11 +141,7 @@ export const PERP_DIRS = mapCardinals((dir) => {
   return Object.freeze([negative, OPPOSITE[negative]] as const);
 });
 
-const isTimberWallTile = ({ side: t, plank }: BlockDescriptor): boolean =>
-  plank || t === 'plaster_white' || t === 'plaster_cream' || t === 'terracotta';
-
-export const isChimneyBrickTile = (t: string): boolean =>
-  t === 'bricks' || t === 'deepslate_tiles' || t === 'deepslate_bricks';
+const isTimberWallTile = ({ plank, plaster }: BlockDescriptor): boolean => plank || plaster;
 
 const addUpperLevels = <T>(levels: Set<number>, items: readonly T[], yOf: (item: T) => number) => {
   if (items.length === 0) return;

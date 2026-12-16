@@ -11,6 +11,9 @@ import type { Vec3 } from '../../../../model/identity';
 import type { CubeFaceDirection } from '../../../../model/scene';
 import type { CardinalFacing } from '../../../../project/structure/contract';
 import type { GltfMaterial } from '../contract';
+import { describeBlockState } from '../../../../compiler/structure/tiles/blocks';
+import { resolveStructureTrimProfile } from '../../../../compiler/structure/trim/roomTrim';
+import { sourceTable } from './surfaceRegistry';
 import { emitChunkArchFace, faceForNormal } from './worldArchTrims';
 
 import { createTerrainMeshBuffers, type TerrainMeshBuffers } from './worldBuffer';
@@ -105,6 +108,7 @@ interface FacadeWindow {
   readonly sign: number;
   readonly face: CubeFaceDirection;
   readonly tone: WorldWindowTone;
+  readonly layer: number;
 }
 
 const FACADE_WINDOWS = new WeakMap<WorldProduct, WorldSpatialBins<FacadeWindow>>();
@@ -177,8 +181,54 @@ export const buildPlacementWindowToneGrid = (
   return map.size > 0 ? map : undefined;
 };
 
+const glazingLayerAtVoxel = (
+  surface: ReturnType<typeof sourceTable>,
+  grid: StructureGrid,
+  voxel: number,
+): number | undefined => {
+  if (voxel <= 0) return undefined;
+  const desc = describeBlockState(grid.states[voxel]!);
+  if (!desc.glazed && desc.material !== 'glass') return undefined;
+  const layer = surface.index(desc.front);
+  return surface.traits[layer]?.paneLod ?? surface.index(desc.paneGlow);
+};
+
+const findOpeningGlazingLayer = (
+  surface: ReturnType<typeof sourceTable>,
+  grid: StructureGrid,
+  opening: StructureGrid['openings'][number],
+): number | undefined => {
+  const [w, , d] = grid.size;
+  for (let gy = opening.from[1]; gy <= opening.to[1]; gy += 1) {
+    for (let gz = opening.from[2]; gz <= opening.to[2]; gz += 1) {
+      for (let gx = opening.from[0]; gx <= opening.to[0]; gx += 1) {
+        const hit = glazingLayerAtVoxel(surface, grid, grid.voxels[(gy * d + gz) * w + gx]!);
+        if (hit !== undefined) return hit;
+      }
+    }
+  }
+  return undefined;
+};
+
+const resolveOpeningWindowLayer = (
+  surface: ReturnType<typeof sourceTable>,
+  grid: StructureGrid,
+  opening: StructureGrid['openings'][number],
+  style: WindowStyle | undefined,
+): number => {
+  if (style && style.glass !== 'source') {
+    const glassLayer = surface.index(style.glass);
+    return surface.traits[glassLayer]?.paneLod ?? glassLayer;
+  }
+  return (
+    findOpeningGlazingLayer(surface, grid, opening) ??
+    surface.index(resolveStructureTrimProfile(grid).slots.opening.paneTile)
+  );
+};
+
 function indexPlacementWindows(
   index: WorldSpatialBins<FacadeWindow>,
+  surface: ReturnType<typeof sourceTable>,
   placement: WorldCompiledPlacement,
   grid: StructureGrid,
   style: WindowStyle | undefined,
@@ -199,9 +249,10 @@ function indexPlacementWindows(
     const min: Vec3 = [Math.min(a[0], b[0]), a[1], Math.min(a[2], b[2])];
     const max: Vec3 = [Math.max(a[0], b[0]), b[1], Math.max(a[2], b[2])];
     const tone = computeOpeningWindowTone(placement, grid, opening, style);
+    const layer = resolveOpeningWindowLayer(surface, grid, opening, style);
     index.add(
       { minX: min[0], maxX: max[0], minZ: min[2], maxZ: max[2] },
-      { min, max, axis, sign, face, tone },
+      { min, max, axis, sign, face, tone, layer },
     );
   }
 }
@@ -209,12 +260,13 @@ function indexPlacementWindows(
 function facadeWindows(product: WorldProduct): WorldSpatialBins<FacadeWindow> {
   const cached = FACADE_WINDOWS.get(product);
   if (cached) return cached;
+  const surface = sourceTable(product);
   const index = new WorldSpatialBins<FacadeWindow>(product.heightfield.chunkSize);
   for (const settlement of product.settlements) {
     for (const placement of stackedPlacements(settlement.placements)) {
       const grid = product.structures?.[placement.structure]?.grid;
       if (!grid) continue;
-      indexPlacementWindows(index, placement, grid, settlement.windowStyle);
+      indexPlacementWindows(index, surface, placement, grid, settlement.windowStyle);
     }
   }
   FACADE_WINDOWS.set(product, index);
@@ -242,7 +294,7 @@ export function emitDistantWindows(
     maxZ: bounds.maxZ + stepM,
   });
   for (const window of candidates) {
-    const { min, max, axis, sign, face, tone } = window;
+    const { min, max, axis, sign, face, tone, layer } = window;
     const origin = axis === 0 ? originX : originZ;
     const center = (min[axis] + max[axis]) * 0.5;
     const cell = Math.floor((center - origin) / stepM);
@@ -252,6 +304,6 @@ export function emitDistantWindows(
     low[axis] = high[axis] = plane;
     const target =
       tone !== 'amber' && windowTones ? getWindowToneBuffer(windowTones, tone) : windows;
-    emitChunkArchFace(target, vol.surface.index('window_glow'), low, high, face, bounds);
+    emitChunkArchFace(target, layer, low, high, face, bounds);
   }
 }

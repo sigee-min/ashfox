@@ -117,7 +117,7 @@ export const isExt = (
   const nv = ctx.grid.voxels[nIdx]!;
   if (nv <= 0 || ctx.grid.customTags[nIdx] !== null) return false;
   const nD = ctx.descs[nv]!;
-  if (nD.solidOpaque || (desc.top === 'glass' && nv === own)) return false;
+  if (nD.solidOpaque || (desc.material === 'glass' && nv === own)) return false;
   // Distant tiers read foliage as a shell: faces between cutout leaf voxels are never seen.
   if (shadesLeaves(desc) && shadesLeaves(nD) && nD.shape === 'full') return false;
   return nD.shape !== 'pane' && nD.shape !== 'door';

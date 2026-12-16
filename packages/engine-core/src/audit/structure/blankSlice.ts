@@ -39,31 +39,6 @@ const OPENING_OFFSETS: readonly (readonly [number, number])[] = [
   [1, 1],
 ];
 
-const SURFACE_ALIASES: Readonly<Record<string, string>> = {
-  plaster_white: 'plaster',
-  plaster_cream: 'plaster',
-  white_concrete: 'white_concrete',
-  smooth_quartz: 'white_concrete',
-  stone_bricks: 'stone_bricks',
-  mossy_stone_bricks: 'stone_bricks',
-  cobblestone: 'cobblestone',
-  mossy_cobblestone: 'cobblestone',
-  deepslate_bricks: 'deepslate',
-  deepslate_tiles: 'deepslate',
-};
-
-const LIGHT_MONOTONE_GROUPS = new Set([
-  'plaster',
-  'white_concrete',
-  'light_gray_concrete',
-  'terracotta',
-]);
-
-const classifySurface = (side: string): { readonly group: string; readonly isLight: boolean } => {
-  const group = SURFACE_ALIASES[side] ?? side;
-  return { group, isLight: LIGHT_MONOTONE_GROUPS.has(group) };
-};
-
 const readBlankCellGroup = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
@@ -81,7 +56,7 @@ const readBlankCellGroup = (
   const desc = meta.descriptor;
   if (!desc.solidOpaque || desc.framing || desc.light || meta.isOpening) return null;
   if (!isExteriorAir(grid, outdoorMask, x + axis.ox, y, z + axis.oz)) return null;
-  return classifySurface(desc.side);
+  return { group: desc.wallGroup ?? desc.side, isLight: desc.lightWall };
 };
 
 const isOpeningVoxel = (

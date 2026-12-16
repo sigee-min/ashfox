@@ -1,4 +1,5 @@
 import { AIR_STATE } from '../../../project/structure/block';
+import { defaultBlock } from '../tiles/catalog';
 import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
 import type { InteriorRoomOp } from '../../../project/structure/interiorDef';
 import {
@@ -131,6 +132,7 @@ const applyVolumeCarvesToGrid = (
   doorways: readonly IntVec3[],
   sunkenCells: readonly IntVec3[],
   openings: readonly StructureOpeningMeta[],
+  arch: string,
 ): void => {
   for (const c of carves) {
     if (canCarveAlcoveCell(state, c, openings))
@@ -140,17 +142,15 @@ const applyVolumeCarvesToGrid = (
     putVoxel(state, ownerPath, p, AIR_STATE, null, true);
     putVoxel(state, ownerPath, [p[0], p[1] + 1, p[2]], AIR_STATE, null, true);
   }
+  const style = state.catalog.style(arch);
+  const sunkenSlab = {
+    ...defaultBlock(state.catalog.blocks, (style.block_palette ?? style.architecture) + '_slab'),
+    properties: { type: 'bottom' },
+  };
   const [w, h, d] = state.size;
   for (const [x, y, z] of sunkenCells) {
     if (x >= 0 && x < w && y >= 0 && y < h && z >= 0 && z < d) {
-      putVoxel(
-        state,
-        ownerPath,
-        [x, y, z],
-        { block: 'oak_slab', properties: { type: 'bottom' } },
-        null,
-        true,
-      );
+      putVoxel(state, ownerPath, [x, y, z], sunkenSlab, null, true);
     }
   }
 };
@@ -171,6 +171,7 @@ const reconcileRoomVoxels = (
     volumes.doorway_clearances,
     volumes.sunken_cells,
     roomOpenings,
+    input.style_dna.arch,
   );
   const removed = new Map<number, number>();
   clearOpenTrussCeiling(state, ownerPath, room, rooms, input, removed);

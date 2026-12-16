@@ -14,6 +14,7 @@ const roof = {
   ridge: 'minecraft:bricks',
   overhang: 0,
   battlement: true,
+  blocks: testStructureCatalog.blocks,
 } as const;
 
 const render = (width: number, depth: number, height = 3) => {

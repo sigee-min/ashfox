@@ -292,12 +292,12 @@ for (const [kind, projectedDigest, carvedDigest] of [
   ],
   [
     'fireplace',
-    'c761368ef1a5639ee8fa6283ee38dcee48fa616ca52b53ffbf2e84e8c079815e',
-    'c97bf8f9a8ec74915734a7e0ccdea4616235d90fc5be65bb660d9e6011618e43',
+    'b170a57fa12bca346a07a6c992c0959df73ac0f64bb900e264373a3d49f4ad90',
+    'e8bed5f14d8c0d7285852977503591c7e0c0f29b2d6d995771662e72f6d3a334',
   ],
   [
     'altar',
-    'c55f29989a499b6c75b667cffc417805457798a6237f4e305472feb7cabe4809',
+    'e05aff2a5c54544a14a4b51154a041859d914960a24334a20684cd3c8a9cf73c',
     '6712a4f3b68eaba903a2345db6c94e39a94afa2ef611f59953bf461ceb21a6a1',
   ],
 ] as const) {

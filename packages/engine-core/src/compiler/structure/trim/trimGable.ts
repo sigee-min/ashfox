@@ -26,8 +26,7 @@ const isOpeningCell = (t: TrimCtx, x: number, y: number, z: number): boolean => 
     desc.shape === 'door' ||
     desc.shape === 'trapdoor' ||
     desc.shape === 'fence' ||
-    desc.side.includes('glass') ||
-    desc.side === 'iron_bars'
+    desc.material === 'glass'
   );
 };
 
@@ -254,7 +253,13 @@ const emitGableLouverVent = (
   const slatTile = prof.slots.crown.eaveTile;
   let count =
     emitGableFrameAndSill(t, pos, dir, prof, smp) +
-    emitOutwardBox(t, pos, dir, [0, 0.75, 2.8, 13.2, 2.4, 13.6, 'black_concrete', backSkip], smp);
+    emitOutwardBox(
+      t,
+      pos,
+      dir,
+      [0, 0.75, 2.8, 13.2, 2.4, 13.6, prof.slots.details.ventGrilleTile, backSkip],
+      smp,
+    );
   for (const sy of [3.4, 6.2, 9.0, 11.6]) {
     count += emitOutwardBox(
       t,

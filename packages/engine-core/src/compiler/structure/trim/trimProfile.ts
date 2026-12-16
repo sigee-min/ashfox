@@ -277,6 +277,7 @@ function openingSlots(
       mullionTile: value.opening.mullion_tile,
       archTile: value.opening.arch_tile,
       windowAccent: value.opening.window_accent,
+      accentTile: value.opening.accent_tile ?? null,
       section: value.opening.section,
     },
   };

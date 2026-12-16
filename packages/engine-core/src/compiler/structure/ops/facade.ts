@@ -1,3 +1,4 @@
+import { defaultBlock, type BlockCatalog } from '../tiles/catalog';
 import { AIR_STATE } from '../../../project/structure/block';
 import type { BlockState } from '../../../project/structure/block';
 import type {
@@ -187,7 +188,9 @@ const placeDoorCell = (
   col: number,
   spec: FacadeOpeningSpec,
 ): void => {
-  const res = ctx.resolve(spec.block ?? 'oak_door', ctx.ownerPath, [wx, y, wz]);
+  const res = spec.block
+    ? ctx.resolve(spec.block, ctx.ownerPath, [wx, y, wz])
+    : { state: defaultBlock(ctx.blocks, 'default_door'), assetAlias: null };
   const half = y === y0 ? 'lower' : 'upper';
   const facing = OPPOSITE[ctx.wall];
   const state = withBlockProperties(res.state, {
@@ -237,7 +240,9 @@ const emitSingleOpening = (
       ctx.carve(wx, y, wz);
       if (spec.kind === 'door') placeDoorCell(ctx, wx, y, wz, y0, col, spec);
       else if (spec.kind === 'window') {
-        const res = ctx.resolve(spec.glass ?? 'glass_pane', ctx.ownerPath, [wx, y, wz]);
+        const res = spec.glass
+          ? ctx.resolve(spec.glass, ctx.ownerPath, [wx, y, wz])
+          : { state: defaultBlock(ctx.blocks, 'glazing'), assetAlias: null };
         ctx.put(wx, y, wz, res.state, res.assetAlias);
       }
     }
@@ -320,12 +325,11 @@ const inferRoomAcousticSpace = (
   kind: string,
   w: number,
   d: number,
-  wallKey: string | undefined,
+  wallMasonry: boolean,
 ): AcousticSpace => {
   if (kind === 'courtyard') return 'outdoor';
   if ((w - 2) * (d - 2) <= 12) return 'small_chamber';
-  if (kind === 'tower' || (wallKey && /stone|brick|cobble|deepslate/u.test(wallKey)))
-    return 'stone_hall';
+  if (kind === 'tower' || wallMasonry) return 'stone_hall';
   return 'timber_room';
 };
 
@@ -399,6 +403,7 @@ const fillRoomColumn = (
 };
 
 export const emitRoomShell = (
+  blocks: BlockCatalog,
   spec: RoomShellSpec,
   ownerPath: string,
   put: (pos: IntVec3, state: BlockState, assetAlias: string | null) => void,
@@ -414,6 +419,12 @@ export const emitRoomShell = (
       fillRoomColumn(spec, ownerPath, x, z, put, putUnprotected, resolve);
     }
   }
+  const wallRecord = spec.wall
+    ? blocks.get(resolve(spec.wall, ownerPath, spec.from).state.block)?.value
+    : undefined;
+  const wallMasonry = Boolean(
+    wallRecord?.tags.includes('masonry') || wallRecord?.tags.includes('stone'),
+  );
   return {
     name: spec.name,
     kind: spec.kind,
@@ -421,7 +432,7 @@ export const emitRoomShell = (
       spec.kind,
       spec.to[0] - spec.from[0] + 1,
       spec.to[2] - spec.from[2] + 1,
-      spec.wall,
+      wallMasonry,
     ),
     from: spec.from,
     to: spec.to,

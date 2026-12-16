@@ -37,7 +37,11 @@ const ref = (missing?: string) => field({ kind: 'ref', target: 'export' }, !miss
 const tag = field({ kind: 'tag' });
 const text = field({ kind: 'string' });
 // Exact expressions remain source-owned until design elaboration and HIR type checking.
-const expressionField = { ...text, doc: 'Source expression', expression: true } as const;
+const expressionField = {
+  ...text,
+  doc: 'Source expression',
+  expression: true,
+} as const;
 const expressions = (...names: string[]) =>
   Object.fromEntries(names.map((name) => [name, expressionField]));
 const channels = choices(TRANSFORM_CHANNELS, 'invalid-motion-property', false);
@@ -47,7 +51,10 @@ const capacity = choices(
   false,
   'missing-socket-capacity',
 );
-const handedness = { ...choices(['right', 'left'], 'invalid-handedness'), default: 'right' };
+const handedness = {
+  ...choices(['right', 'left'], 'invalid-handedness'),
+  default: 'right',
+};
 const layout = choices(['box', 'flat'], 'invalid-chart-layout', false);
 const compass = ['north', 'south', 'east', 'west'] as const;
 const mode = choices(LAYER_MODES);
@@ -84,7 +91,9 @@ export const geometrySchemas = deepFreeze(
           ...expressions(...Object.keys(fields)),
           ...(role === 'primitive' ? { mirror_x: expressionField } : {}),
           ...(option
-            ? { [option.name]: choices(option.allowed, 'invalid-geometry-property') }
+            ? {
+                [option.name]: choices(option.allowed, 'invalid-geometry-property'),
+              }
             : {}),
         },
         'model',
@@ -97,7 +106,11 @@ export const modelSchemas = deepFreeze({
   assembly: schema('model', {
     skeleton: { ...ref(), duplicate: 'duplicate-skeleton' },
     motions: {
-      ...field({ kind: 'list', of: ref().type, maxItems: Number.MAX_SAFE_INTEGER }),
+      ...field({
+        kind: 'list',
+        of: ref().type,
+        maxItems: Number.MAX_SAFE_INTEGER,
+      }),
       duplicate: 'duplicate-motions',
     },
   }),
@@ -113,7 +126,10 @@ export const modelSchemas = deepFreeze({
   }),
   hitzone: schema('hitzone', {
     bone: ref('missing-hitzone-bone'),
-    shape: { ...choices(['box', 'capsule', 'sphere'], 'invalid-hitzone-shape'), default: 'box' },
+    shape: {
+      ...choices(['box', 'capsule', 'sphere'], 'invalid-hitzone-shape'),
+      default: 'box',
+    },
     multiplier: expressionField,
     tag,
   }),
@@ -167,7 +183,10 @@ export const modelSchemas = deepFreeze({
     mirror: ref(),
   }),
   bind: rig('bind', { parent_origin: expressionField }),
-  socketContract: rig('socket contract', { handedness, role: choices(SOCKET_ROLES) }),
+  socketContract: rig('socket contract', {
+    handedness,
+    role: choices(SOCKET_ROLES),
+  }),
   rig: rig('rig contract', { handedness }),
   chartAbi: surface('surface chart', {
     layout,
@@ -183,7 +202,14 @@ export const modelSchemas = deepFreeze({
   }),
   material: surface('material', expressions(...PBR_KEYS)),
   texture: surface('texture', {
-    ...expressions('atlas', 'background', 'background_alpha', 'density', ...PBR_KEYS),
+    ...expressions(
+      'atlas',
+      'background',
+      'background_alpha',
+      'density',
+      'surface_role',
+      ...PBR_KEYS,
+    ),
     render_mode: choices(['default', 'emissive'], 'texture.invalid-render-mode'),
   }),
   palette: schema('palette', {}, 'surface', open),
@@ -199,7 +225,9 @@ export const modelSchemas = deepFreeze({
       'invalid-grain',
     ),
   }),
-  tone: surface('tone', { mode: choices(['voxel', 'painterly'], 'invalid-tone') }),
+  tone: surface('tone', {
+    mode: choices(['voxel', 'painterly'], 'invalid-tone'),
+  }),
   removal: surface('pattern removal', { value: choices(['none']) }),
   pattern: surface('pattern', {
     algorithm: choices(Object.keys(patterns) as (keyof typeof patterns)[], 'invalid-pattern'),
@@ -234,14 +262,20 @@ export const modelSchemas = deepFreeze({
     ),
   ),
   track: motion('track', { channel: channels }),
-  wave: motion('wave', { axis: choices(['x', 'y', 'z']), kind: choices(WAVE_KINDS) }),
+  wave: motion('wave', {
+    axis: choices(['x', 'y', 'z']),
+    kind: choices(WAVE_KINDS),
+  }),
   curve: motion('curve', {
     name: choices(ASSET_CURVES, 'missing-interpolation'),
   }),
   ik: motion('ik', expressions('foot_lock', 'contact')),
   secondary: motion('secondary', { target: choices(['chain', 'joint']) }),
   cue: motion('cue', { kind: choices(['sound', 'vfx', 'event']) }),
-  squash: motion('squash', { ...timing, ...expressions('duration', 'pivot', 'amount', 'axis') }),
+  squash: motion('squash', {
+    ...timing,
+    ...expressions('duration', 'pivot', 'amount', 'axis'),
+  }),
   smear: motion('smear', { ...timing, ...expressions('stretch', 'axis') }),
   recoil: motion('recoil', { ...timing, ...expressions('impulse', 'decay') }),
   hitstop: motion('hitstop', { ...timing, ...expressions('hold', 'shake') }),

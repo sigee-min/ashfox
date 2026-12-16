@@ -25,5 +25,5 @@ module crystal {
     chart core { layout = box; }
     material = double;
   }
-  export style amethyst { fill = (CrystalParams.amethyst_shadow,CrystalParams.amethyst_base,CrystalParams.amethyst_light); roughness = CrystalParams.roughness; metallic = CrystalParams.metallic; }
+  export style amethyst { fill = (CrystalParams.amethyst_shadow,CrystalParams.amethyst_base,CrystalParams.amethyst_light); roughness = CrystalParams.roughness; metallic = CrystalParams.metallic; surface_role = prop_glass_glow; }
 }

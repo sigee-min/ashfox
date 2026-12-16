@@ -13,7 +13,7 @@ model median_guardrail {
   surface frame_skin : MedianGuardrailFrame {
     material = opaque;
     texture atlas {
-      density = 1; background = void; background_alpha = 255;
+      density = 1; background = void; background_alpha = 255; surface_role = prop_metal;
       palette {
         void = #212936;
         enamel = (#174364, #205a83, #3988b2);
@@ -21,7 +21,7 @@ model median_guardrail {
         steel = (#626e81, #8d9cb0, #c1cbd6);
       }
       chart post { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
-      chart cap { layout = box; fill = rubber; }
+      chart cap { layout = box; fill = rubber; surface_role = prop_stone_cut; }
       chart beam { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
       chart inset { layout = box; fill = enamel; roughness = 0.28; }
     }

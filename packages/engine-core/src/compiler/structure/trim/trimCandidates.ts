@@ -1,7 +1,7 @@
 import type { CardinalFacing } from '../../../project/structure/contract';
 import { CARDINALS, OPPOSITE, nativeVoxelAt } from '../gridQuery';
 import { buildBottomStairMask, buildMaskByPredicate } from '../mesh/greedyMask';
-import { OUTWARD, isChimneyBrickTile } from '../mesh/subvoxelTrim';
+import { OUTWARD } from '../mesh/subvoxelTrim';
 import type { BlockDescriptor } from '../tiles/blocks';
 import type { TrimCtx, V3 } from './context';
 
@@ -120,10 +120,7 @@ export function indexTrimCandidates(
   };
   const { grid, descriptors, parsedStates, maxY } = ctx;
   const slopes = buildMaskByPredicate(descriptors, (d) => isSlope(d.shape));
-  const bricks = buildMaskByPredicate(
-    descriptors,
-    (d) => d.shape === 'full' && isChimneyBrickTile(d.top),
-  );
+  const bricks = buildMaskByPredicate(descriptors, (d) => d.shape === 'full' && d.chimney);
   const roof = slopes.includes(1) || bricks.includes(1);
   const stairs = buildBottomStairMask(descriptors, parsedStates);
   const [w, h, d] = grid.size;

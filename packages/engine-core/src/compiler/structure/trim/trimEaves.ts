@@ -450,7 +450,7 @@ const emitChimneyCell = (t: TrimCtx, x: number, y: number, z: number): number =>
     t.ctx.descriptors[ab]!.shape === 'slab' &&
     trimVox(t, x, y + 2, z) <= 0;
   if (ab > 0 && !onSlab) return 0;
-  const specs = chimneyCapSpecs(desc.top, onSlab);
+  const specs = chimneyCapSpecs(desc.top, t.profile.slots.details.pipeTile, onSlab);
   return emitTrimSpecs(t, [x, y + 1, z], specs, DIR_BIT.down, [x, onSlab ? y + 2 : y + 1, z]);
 };
 

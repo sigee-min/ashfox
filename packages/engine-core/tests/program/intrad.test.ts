@@ -196,7 +196,7 @@ const testSunShaftsPanesAndPlayableHooks = (): void => {
     shafts.every((s) => !('color' in s)),
     'sunlit-opening hints carry no baked light colour',
   );
-  const panes = generateTranslucentWindowPanes(room);
+  const panes = generateTranslucentWindowPanes(room, 'glass');
   assert.equal(panes.length, 2);
   assert.ok(
     panes.every(

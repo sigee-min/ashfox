@@ -277,6 +277,27 @@ const validateTexturePbr = (value: unknown, path: string, context: ContractConte
   }
 };
 
+const validateSurfaceRoles = (value: unknown, path: string, context: ContractContext): void => {
+  const list = expectArray(value, path, context);
+  if (!list) return;
+  for (let i = 0; i < list.length; i += 1) {
+    const entryPath = `${path}[${i}]`;
+    const entry = closedRecord(list[i], entryPath, ['rect', 'role'], [], context);
+    if (!entry) continue;
+    const rect = expectArray(entry.rect, `${entryPath}.rect`, context);
+    if (rect) {
+      if (rect.length !== 4) {
+        reject(context, `${entryPath}.rect`, `${entryPath}.rect must contain 4 numbers.`);
+      } else {
+        for (let j = 0; j < 4; j += 1) {
+          expectFiniteNumber(rect[j], `${entryPath}.rect[${j}]`, context);
+        }
+      }
+    }
+    expectString(entry.role, `${entryPath}.role`, context);
+  }
+};
+
 const validateTexture = (value: unknown, path: string, context: ContractContext): void => {
   const record = closedRecord(
     value,
@@ -293,7 +314,7 @@ const validateTexture = (value: unknown, path: string, context: ContractContext)
       'renderMode',
       'renderSides',
     ],
-    ['pbr', 'raster', 'metadata'],
+    ['pbr', 'raster', 'metadata', 'surfaceRoles', 'defaultSurfaceRole'],
     context,
   );
   if (!record) return;
@@ -320,6 +341,12 @@ const validateTexture = (value: unknown, path: string, context: ContractContext)
   }
   if (hasOwn(record, 'metadata')) {
     validateTextureMetadata(record.metadata, `${path}.metadata`, context);
+  }
+  if (hasOwn(record, 'surfaceRoles')) {
+    validateSurfaceRoles(record.surfaceRoles, `${path}.surfaceRoles`, context);
+  }
+  if (hasOwn(record, 'defaultSurfaceRole')) {
+    expectString(record.defaultSurfaceRole, `${path}.defaultSurfaceRole`, context);
   }
 };
 

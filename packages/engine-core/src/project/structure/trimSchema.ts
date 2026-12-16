@@ -99,6 +99,7 @@ export const trimSchemas = {
         },
         'Construction method.',
       ),
+      accent_tile: optionalTile,
       section: field(
         { kind: 'list', maxItems: 2, of: { kind: 'vec2', unit: 'none' } },
         'Two successive depth offsets and elevations above the opening.',

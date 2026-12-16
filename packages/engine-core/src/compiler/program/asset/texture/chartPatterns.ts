@@ -24,6 +24,7 @@ export interface DraftChart {
   readonly regions: readonly TextureRegion[];
   readonly coverage: string | null;
   readonly pbr: ChartPbrSettings;
+  readonly surfaceRole?: string;
 }
 
 const flatRegion = (width: number, height: number, density: 1 | 2 | 4): TextureRegion =>
@@ -245,9 +246,26 @@ const readChartOriginAndFill = (
     );
     return null;
   }
+  const roleExpr = entries.get('surface_role')?.value;
+  if (roleExpr && roleExpr.kind !== 'name') {
+    report.report(
+      roleExpr.span,
+      'asset.texture.invalid-surface-role',
+      'A surface_role must be an identifier.',
+    );
+    return null;
+  }
   const paintKey = key?.value.replaceAll('__', ':');
   const parsed = parseChartOrigin(entries, chart.span, context, report);
-  return parsed === null ? null : { ...parsed, paintKey, fillRole: selected.name, pbr };
+  return parsed === null
+    ? null
+    : {
+        ...parsed,
+        paintKey,
+        fillRole: selected.name,
+        pbr,
+        surfaceRole: roleExpr?.value,
+      };
 };
 
 /** Validate and resolve regions, coverage, origin, fill, and PBR settings for one chart. */
@@ -261,6 +279,7 @@ export const prepareDraftChart = (
   defaultPbr: ChartPbrSettings,
   report: TextureReporter,
   ordinal: number,
+  defaultSurfaceRole?: string,
 ): DraftChart | null => {
   if (chart.layout !== contractChart.layout) {
     report.report(
@@ -282,6 +301,7 @@ export const prepareDraftChart = (
     report,
   );
   if (coverage === null && contractChart.coverage === 'binary') return null;
+  const surfaceRole = placement.surfaceRole ?? defaultSurfaceRole;
   return {
     chart,
     abiWidth: resolved.width,
@@ -293,5 +313,6 @@ export const prepareDraftChart = (
     regions: resolved.regions,
     coverage,
     pbr: placement.pbr,
+    ...(surfaceRole !== undefined ? { surfaceRole } : {}),
   };
 };

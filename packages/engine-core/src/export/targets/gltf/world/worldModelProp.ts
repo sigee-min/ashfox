@@ -7,7 +7,7 @@ import {
  * Canonical `CompiledModel` -> world scatter `PropGeometry` compiler.
  *
  * Flattens any compiled `.ashfox` model in rest pose into deterministic meter-space
- * `{ solid, emissive?, bounds }` geometry bound to chunk terrain atlas `PropSurfaceRole`
+ * `{ solid, emissive?, bounds }` geometry bound to chunk terrain atlas authored surface role
  * tiles (1 shared `world_scatter` material, 1 shared `world_scatter_emissive` material,
  * zero embedded prop PNGs) with `WeakMap` memoization.
  */
@@ -25,15 +25,10 @@ import type { WorldStructureRef } from '../../../../compiler/world/contract';
 import { clamp, compareText } from '@ashfox/internal-contracts';
 import type { ProjectDocument, SceneNode } from '../../../../model';
 import type { CompiledModel } from '../../../../model/compiled';
-import type { TextureAsset, TexturePbrMapRaster } from '../../../../model/texture';
+import type { TextureAsset } from '../../../../model/texture';
 import { compiledModelToProjectDocument } from '../../../../project/create';
 import { effectivelyVisibleSceneNodeIds } from '../../../../sceneVisibility';
-import {
-  createSrgbTexelAverage,
-  SRGB_BYTE_TO_LINEAR,
-  linearFactor,
-  type LinearRgb,
-} from '../../../../textures/colorSpace';
+import { SRGB_BYTE_TO_LINEAR, linearFactor, type LinearRgb } from '../../../../textures/colorSpace';
 import {
   rasterizeTexture,
   type CanonicalTextureRaster,
@@ -53,11 +48,13 @@ import {
 } from '../mesh/transform';
 import { computeWorldMatrices, restTranslation } from '../scene';
 
-import type { PropSurfaceRole } from './worldAtlasPbr';
 import { TERRAIN_TILE_PX } from './worldAtlasSpec';
 
 export interface PropGeometry {
-  readonly faces?: { readonly edge: readonly number[]; readonly st: readonly number[] };
+  readonly faces?: {
+    readonly edge: readonly number[];
+    readonly st: readonly number[];
+  };
   readonly positions: readonly number[];
   readonly normals: readonly number[];
   readonly uvs: readonly number[];
@@ -220,7 +217,10 @@ const computePropBounds = (
   const hi: [number, number, number] = [-Infinity, -Infinity, -Infinity];
   for (const { prim } of prims) expandBoundsFromPositions(prim.positions, lo, hi);
   if (!Number.isFinite(lo[1])) {
-    return { yOffset: 0, bounds: { min: [0, 0, 0], max: [0, 0, 0], size: [0, 0, 0] } };
+    return {
+      yOffset: 0,
+      bounds: { min: [0, 0, 0], max: [0, 0, 0], size: [0, 0, 0] },
+    };
   }
 
   const maxGroundedY = hi[1] + yOffset;
@@ -252,7 +252,6 @@ const sampleCorner = (
   raster: CanonicalTextureRaster | undefined,
   u: number,
   v: number,
-  material: ReturnType<typeof createSrgbTexelAverage>,
 ): LinearRgb => {
   if (!raster) return DEFAULT_ALBEDO;
   const off = texelIndex(u, v, raster.width, raster.height);
@@ -261,36 +260,21 @@ const sampleCorner = (
   const r = rgba.at(off)!,
     g = rgba.at(off + 1)!,
     b = rgba.at(off + 2)!;
-  material.add(r, g, b);
   return linearFactor(SRGB_BYTE_TO_LINEAR[r]!, SRGB_BYTE_TO_LINEAR[g]!, SRGB_BYTE_TO_LINEAR[b]!);
 };
 
-const samplePbrMap = (
-  map: TexturePbrMapRaster,
-  u: number,
-  v: number,
-): readonly [number, number] => {
-  const off = texelIndex(u, v, map.width, map.height);
-  return [map.rgba[off + 1]! / 255, map.rgba[off + 2]! / 255];
-};
-
-const classifyPropSurfaceRole = (
-  roughness: number,
-  metallic: number,
-  albedo: LinearRgb,
-  emissive: boolean,
-): PropSurfaceRole => {
-  if (emissive) return 'prop_glass_glow';
-  if (metallic >= 0.45) return 'prop_metal';
-  if (roughness < 0.35) return albedo[2] > albedo[0] * 1.15 ? 'prop_water' : 'prop_stone_cut';
-  if (albedo[1] > albedo[0] * 1.15 && albedo[1] > albedo[2] * 1.15 && roughness <= 0.86) {
-    return 'prop_leaf_broad';
+const resolvePropSurfaceRole = (tex: TextureAsset | undefined, u: number, v: number): string => {
+  if (!tex) throw new Error('World scatter prop geometry requires a bound texture asset.');
+  const px = clamp(Math.floor(clamp(u, 0, 1) * tex.width), 0, Math.max(0, tex.width - 1));
+  const py = clamp(Math.floor(clamp(v, 0, 1) * tex.height), 0, Math.max(0, tex.height - 1));
+  if (tex.surfaceRoles) {
+    for (const entry of tex.surfaceRoles) {
+      const [rx, ry, rw, rh] = entry.rect;
+      if (px >= rx && px < rx + rw && py >= ry && py < ry + rh) return entry.role;
+    }
   }
-  if (roughness >= 0.88) return albedo[0] > albedo[2] * 1.25 ? 'prop_cloth' : 'prop_stone_cut';
-  if (albedo[0] >= albedo[1] && albedo[1] >= albedo[2] && albedo[0] > albedo[2] * 1.2) {
-    return 'prop_wood_plank';
-  }
-  return 'prop_stone_cut';
+  if (tex.defaultSurfaceRole) return tex.defaultSurfaceRole;
+  throw new Error(`Missing authored surface_role for texture "${tex.name}" at (${px}, ${py}).`);
 };
 
 const insetUv = (value: number) =>
@@ -301,11 +285,9 @@ const emitFlattenedPrimitive = (
   yOffset: number,
   cache: RasterSampleCache,
 ): void => {
-  const { prim, tex, emissive } = item;
+  const { prim, tex } = item;
   const raster = tex && prim.uvs ? getRaster(cache, tex) : undefined;
-  const pbr = tex?.pbr;
   for (let i = 0; i + 2 < prim.indices.length; i += 3) {
-    const material = createSrgbTexelAverage();
     let su = 0,
       sv = 0;
     const base = draft.positions.length / 3;
@@ -326,28 +308,17 @@ const emitFlattenedPrimitive = (
       su += u;
       sv += v;
       draft.uvs.push(insetUv(u), insetUv(v));
-      draft.colors.corner(sampleCorner(raster, u, v, material), 1, 1);
+      draft.colors.corner(sampleCorner(raster, u, v), 1, 1);
       draft.indices.push(base + c);
     }
-    // Keep the atlas role uniform across the face, including its original centroid sample.
-    sampleCorner(raster, su / 3, sv / 3, material);
-    const [roughness, metallic] =
-      pbr?.metallicRoughness && prim.uvs
-        ? samplePbrMap(pbr.metallicRoughness, su / 3, sv / 3)
-        : [pbr?.roughness ?? 0.82, pbr?.metallic ?? 0];
-    const role = classifyPropSurfaceRole(
-      roughness,
-      metallic,
-      material.result(DEFAULT_ALBEDO),
-      emissive,
-    );
+    const role = resolvePropSurfaceRole(tex, su / 3, sv / 3);
     draft.roles.push(role, role, role);
   }
 };
 
 /**
  * Flattens a `CompiledModel` into deterministic world-scatter geometry bound to chunk
- * terrain atlas `PropSurfaceRole` tiles, grounded at `minY = 0` and memoized by model identity.
+ * terrain atlas authored surface role tiles, grounded at `minY = 0` and memoized by model identity.
  */
 export const compileModelToPropBundle = (model: CompiledModel): ModelPropBundle => {
   const cached = bundleCache.get(model);
@@ -434,7 +405,11 @@ export const compileStructurePropBundle = (
   const bundle: ModelPropBundle = {
     solid: finishDraft(solid),
     ...(glow.indices.length ? { emissive: finishDraft(glow) } : {}),
-    bounds: { min: lo, max: hi, size: [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]] },
+    bounds: {
+      min: lo,
+      max: hi,
+      size: [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]],
+    },
   };
   if (!placement) structureBundles.set(ref, bundle);
   return bundle;

@@ -70,7 +70,7 @@ const isFaceCulled = (
   const nv = g.ctx.grid.voxels[nIdx]!;
   if (nv <= 0 || g.ctx.grid.customTags[nIdx] !== null) return false;
   if (g.tiles.isOpaque[nv] === 1) return true;
-  return ownDesc.top === 'glass' && nv === ownIdx;
+  return ownDesc.material === 'glass' && nv === ownIdx;
 };
 
 interface GreedyState {

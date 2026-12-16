@@ -51,6 +51,7 @@ interface OpeningSlotSpec {
   readonly mullionTile: string;
   readonly archTile: string;
   readonly windowAccent: WindowAccentStyle;
+  readonly accentTile?: string | null;
 }
 
 interface CanopySlotSpec {

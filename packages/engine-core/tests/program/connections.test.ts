@@ -74,6 +74,7 @@ const roofMiter = (existing: string, incoming: string): string | null => {
       pitch: 'standard',
       stair,
       ridge: stone,
+      blocks: testStructureCatalog.blocks,
       access: {
         blocks: testStructureCatalog.blocks,
         canPlace: () => true,

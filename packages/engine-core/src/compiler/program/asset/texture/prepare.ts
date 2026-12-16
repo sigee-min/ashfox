@@ -247,7 +247,22 @@ export interface PreparedTexture {
   readonly grain: ProgramTextureGrain;
   readonly tone: 'none' | 'voxel' | 'painterly';
   readonly defaultPbr: ChartPbrSettings;
+  readonly defaultSurfaceRole?: string;
 }
+
+const readSurfaceRole = (
+  entry: ProgramProperty | undefined,
+  report: TextureReporter,
+): string | undefined | null => {
+  if (entry === undefined) return undefined;
+  if (entry.value.kind === 'name' && entry.value.value.length > 0) return entry.value.value;
+  report.report(
+    entry.value.span,
+    'asset.texture.invalid-surface-role',
+    'A surface_role must be an identifier.',
+  );
+  return null;
+};
 
 const readRequiredHeader = (
   payload: ProgramTextureDecl,
@@ -261,6 +276,7 @@ const readRequiredHeader = (
   readonly density: 1 | 2 | 4;
   readonly renderMode: 'default' | 'emissive';
   readonly defaultPbr: ChartPbrSettings;
+  readonly defaultSurfaceRole?: string;
 }> | null => {
   const top = textureProperties(payload, report);
   if (top === null) return null;
@@ -280,12 +296,14 @@ const readRequiredHeader = (
   const density = readTextureDensity(top.get('density'), context, report);
   const renderMode = readRenderMode(top.get('render_mode'), report);
   const defaultPbr = readPbrProperties(top, materialPbr, context, report);
+  const defaultSurfaceRole = readSurfaceRole(top.get('surface_role'), report);
   if (
     dimensions === null ||
     backgroundAlpha === null ||
     density === null ||
     renderMode === null ||
-    defaultPbr === null
+    defaultPbr === null ||
+    defaultSurfaceRole === null
   ) {
     return null;
   }
@@ -296,6 +314,7 @@ const readRequiredHeader = (
     density,
     renderMode,
     defaultPbr,
+    ...(defaultSurfaceRole !== undefined ? { defaultSurfaceRole } : {}),
   };
 };
 
@@ -376,6 +395,7 @@ export const prepareTexture = (
     inline.palette,
     header.defaultPbr,
     report,
+    header.defaultSurfaceRole,
   );
   if (layout === null || report.bad) return null;
   return Object.freeze({
@@ -393,5 +413,8 @@ export const prepareTexture = (
     grain: blocks.grain,
     tone: blocks.tone,
     defaultPbr: header.defaultPbr,
+    ...(header.defaultSurfaceRole !== undefined
+      ? { defaultSurfaceRole: header.defaultSurfaceRole }
+      : {}),
   });
 };

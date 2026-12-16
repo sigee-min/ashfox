@@ -18,11 +18,12 @@ model parked {
         steel = (prop.ModernUrbanParams.steel_shadow, prop.ModernUrbanParams.steel_base, prop.ModernUrbanParams.steel_highlight);
       }
       // Grain varies with the compiled variant. Keep unpainted charts identical for world instancing.
-      chart wheel { layout = box; fill = rubber; roughness = 0.88; metallic = 0.00; grain = none; pattern gradient { to = steel; axis = y; space = model; soft = 0.35; } pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart body { layout = box; fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart cabin { layout = box; fill = glass; roughness = 0.10; metallic = 0.05; grain = none; pattern gradient { to = enamel; axis = y; space = model; soft = 0.35; } pattern border { paint = enamel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart roof { layout = box; fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart bumper { layout = box; fill = aluminum; roughness = 0.34; metallic = 0.55; grain = none; pattern gradient { to = rubber; axis = y; space = model; soft = 0.35; } pattern border { paint = rubber; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      surface_role = prop_stone_cut;
+      chart wheel { layout = box; fill = rubber; roughness = 0.88; metallic = 0.00; surface_role = prop_stone_cut; grain = none; pattern gradient { to = steel; axis = y; space = model; soft = 0.35; } pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart body { layout = box; fill = paint; roughness = 0.72; metallic = 0.00; surface_role = prop_metal; grain = soft; pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart cabin { layout = box; fill = glass; roughness = 0.10; metallic = 0.05; surface_role = prop_glass_glow; grain = none; pattern gradient { to = enamel; axis = y; space = model; soft = 0.35; } pattern border { paint = enamel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart roof { layout = box; fill = paint; roughness = 0.72; metallic = 0.00; surface_role = prop_metal; grain = soft; pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart bumper { layout = box; fill = aluminum; roughness = 0.34; metallic = 0.55; surface_role = prop_metal; grain = none; pattern gradient { to = rubber; axis = y; space = model; soft = 0.35; } pattern border { paint = rubber; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
       tone painterly;
     }
   }

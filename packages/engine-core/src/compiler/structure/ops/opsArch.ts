@@ -123,6 +123,7 @@ const emitRoom = (
   const prev = state.overlappingRoom(bounds);
   if (prev) ctx.fail('structure.room-overlap', `Room "${op.name}" overlaps room "${prev.name}"`);
   const meta = emitRoomShell(
+    state.catalog.blocks,
     {
       name: op.name,
       kind: op.kind,

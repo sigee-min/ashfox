@@ -22,6 +22,7 @@ const emit = (axis: 'x' | 'z', last: number, hit: number | null) => {
       trim: 'minecraft:oak_stairs',
       ridge: 'minecraft:stone_brick_slab',
       gable: 'minecraft:bricks',
+      blocks: testStructureCatalog.blocks,
       access: {
         blocks: testStructureCatalog.blocks,
         canPlace: () => true,

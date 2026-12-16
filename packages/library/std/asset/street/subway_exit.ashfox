@@ -30,7 +30,7 @@ model subway_exit {
   surface frame_skin : SubwayExitFrame {
     material = opaque;
     texture atlas {
-      density = 1; background = void; background_alpha = 255;
+      density = 1; background = void; background_alpha = 255; surface_role = prop_metal;
       palette {
         void = #212936;
         enamel = (#174364, #205a83, #3988b2);
@@ -38,14 +38,14 @@ model subway_exit {
         rubber = (#1a202c, #262e39, #354357);
         steel = (#626e81, #8d9cb0, #c1cbd6);
       }
-      chart threshold { layout = box; fill = rubber; }
+      chart threshold { layout = box; fill = rubber; surface_role = prop_stone_cut; }
       chart sill { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
       chart back { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
       chart post { layout = box; fill = enamel; roughness = 0.28; }
       chart rear { layout = box; fill = enamel; roughness = 0.28; }
       chart lintel { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
       chart ridge { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
-      chart glass { layout = box; fill = glass; roughness = 0.08; pattern stripe { paint = steel; axis = x; period = 16px; width = 1px; } }
+      chart glass { layout = box; fill = glass; roughness = 0.08; surface_role = prop_glass_glow; pattern stripe { paint = steel; axis = x; period = 16px; width = 1px; } }
       chart rail { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
       chart handrail { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
       chart sign { layout = box; fill = enamel; roughness = 0.28; }

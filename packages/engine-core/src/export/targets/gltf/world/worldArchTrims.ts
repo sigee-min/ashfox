@@ -9,7 +9,7 @@ import { WorldSpatialBins, type WorldXzBounds } from '../../../../compiler/world
 import { stackedPlacements } from '../../../../compiler/world/village/towerStack';
 import type { Vec3 } from '../../../../model/identity';
 import type { CubeFaceDirection } from '../../../../model/scene';
-import { trimSurfaceLayer } from './surfaceRegistry';
+import { sourceTable, trimSurfaceLayer } from './surfaceRegistry';
 import { pushTerrainQuad, type TerrainMeshBuffers } from './worldBuffer';
 import type { FaceExposureSampler } from './worldSkyExposure';
 import { aoQuadUv1 } from './worldTerrainAo';
@@ -56,10 +56,20 @@ const addOrientedTrim = (
   index.add({ minX: x, maxX: x, minZ: z, maxZ: z }, { ...trim, quad });
 };
 
+const isGlassTrimLayer = (surface: ReturnType<typeof sourceTable>, layer: number): boolean => {
+  const rec = surface.records[layer]?.value;
+  return (
+    rec?.material === 'glass' ||
+    rec?.finish === 'emissive_glass' ||
+    surface.traits[layer]?.paneLod !== undefined
+  );
+};
+
 const indexWorldTrims = (product: WorldProduct): WorldSpatialBins<WorldTrim> => {
   const cached = TRIM_INDEX.get(product);
   if (cached) return cached;
   const index = new WorldSpatialBins<WorldTrim>(product.heightfield.chunkSize);
+  const surface = sourceTable(product);
   for (const settlement of product.settlements) {
     for (const placement of stackedPlacements(settlement.placements)) {
       const ref = product.structures?.[placement.structure];
@@ -76,6 +86,8 @@ const indexWorldTrims = (product: WorldProduct): WorldSpatialBins<WorldTrim> => 
         const b = placementWorldPoint(placement, trim.high);
         const low: Vec3 = [Math.min(a[0], b[0]), a[1], Math.min(a[2], b[2])];
         const high: Vec3 = [Math.max(a[0], b[0]), b[1], Math.max(a[2], b[2])];
+        const layer = trimSurfaceLayer(product, trim.tile);
+        const glass = isGlassTrimLayer(surface, layer);
         index.add(
           { minX: low[0], maxX: high[0], minZ: low[2], maxZ: high[2] },
           {
@@ -83,8 +95,8 @@ const indexWorldTrims = (product: WorldProduct): WorldSpatialBins<WorldTrim> => 
             low,
             high,
             faces: directions.filter((_, bit) => (trim.skip & (1 << bit)) === 0),
-            layer: trimSurfaceLayer(product, trim.tile),
-            glass: trim.tile === 'window_glow',
+            layer,
+            glass,
             tone: windowToneAt(
               settlement.windowStyle,
               (low[0] + high[0]) * 0.5,

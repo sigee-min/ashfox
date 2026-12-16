@@ -145,7 +145,8 @@ const DYNAMIC_SHAPES: Partial<Record<BlockDescriptor['shape'], ShapeRecipe>> = {
   fence: recipe((_d, p) => fenceBoxes(p.properties)),
   wall: recipe((_d, p) => wallBoxes(p.properties)),
   pane: recipe(
-    (d, p, _f, glow, t) => (d.glazed ? glassPaneBoxes(p, glow, t) : ironBarsBoxes(p.properties)),
+    (d, p, _f, glow, t) =>
+      d.glazed ? glassPaneBoxes(p, glow, t, d.front, d.paneGlow) : ironBarsBoxes(p.properties),
     (d) => (d.glazed ? REQ_TRIM_GLOW : REQ_NONE),
   ),
   sheet: recipe((d, p) => (d.clinging ? vineBoxes(p.properties) : sheet)),

@@ -17,7 +17,7 @@ model modern_bench {
     material = opaque;
     texture atlas {
       density = 2;
-      background = void; background_alpha = 255;
+      background = void; background_alpha = 255; surface_role = prop_stone_cut;
       palette {
         void = prop.ModernUrbanParams.rubber_base;
         aluminum = (prop.ModernUrbanParams.aluminum_shadow, prop.ModernUrbanParams.aluminum_base, prop.ModernUrbanParams.aluminum_highlight);
@@ -25,15 +25,15 @@ model modern_bench {
         rubber = (prop.ModernUrbanParams.rubber_shadow, prop.ModernUrbanParams.rubber_base, prop.ModernUrbanParams.rubber_highlight);
         steel = (prop.ModernUrbanParams.steel_shadow, prop.ModernUrbanParams.steel_base, prop.ModernUrbanParams.steel_highlight);
       }
-      chart leg { layout = box; fill = aluminum; roughness = 0.34; metallic = 0.55; grain = brushed;
+      chart leg { layout = box; fill = aluminum; roughness = 0.34; metallic = 0.55; grain = brushed; surface_role = prop_metal;
         pattern gradient { to = steel; axis = y; space = model; soft = 0.35; }
         pattern border { paint = steel; width = 1px; edges = all; }
         pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart slat { layout = box; fill = paint; roughness = 0.72; metallic = 0.00; grain = soft;
+      chart slat { layout = box; fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; surface_role = prop_wood_plank;
         pattern gradient { to = steel; axis = y; space = model; soft = 0.35; }
         pattern stripe { paint = aluminum; axis = x; period = 4px; width = 1px; }
         pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart back { layout = box; fill = paint; roughness = 0.72; metallic = 0.00; grain = soft;
+      chart back { layout = box; fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; surface_role = prop_wood_plank;
         pattern gradient { to = steel; axis = y; space = model; soft = 0.35; }
         pattern stripe { paint = aluminum; axis = x; period = 4px; width = 1px; }
         pattern ao { strength = 0.40; radius = 0.8u; } }

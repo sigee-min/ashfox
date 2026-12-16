@@ -40,9 +40,10 @@ module wood {
       }
       chart bark: timber_grain {
         fill = bark;
+        surface_role = prop_bark;
         pattern blotch { paint = oak; scale = (2px, 2px, 2px); density = 0.35; phase = 0; }
       }
     }
   }
-  export style timber_grain { grain = wood; }
+  export style timber_grain { grain = wood; surface_role = prop_wood_plank; }
 }

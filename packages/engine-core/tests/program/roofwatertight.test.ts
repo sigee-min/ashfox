@@ -386,6 +386,7 @@ const testDormerColumns = (): void => {
           stair: 'stair',
           ridge: 'ridge',
           gable: 'wall',
+          blocks: testStructureCatalog.blocks,
           access: {
             blocks: testStructureCatalog.blocks,
             canPlace: () => false,

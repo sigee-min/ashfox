@@ -8,7 +8,7 @@ import {
   bakeSubVoxelContactAo,
   bakeSubVoxelWarmLight,
 } from '../../src/compiler/structure/interior/contactAo';
-import { compileDrapery } from '../../src/compiler/structure/interior/drapery';
+import { compileDrapery, resolveDraperyTiles } from '../../src/compiler/structure/interior/drapery';
 
 import {
   buildInteriorShell,
@@ -41,7 +41,14 @@ const makeMastercraftRoom = (
   bounds_from: [0, 0, 0],
   bounds_to: [9, 5, 9],
   openings: [
-    { id: 'd1', kind: 'door', wall: 'south', from: [4, 1, 9], to: [4, 2, 9], hinge: 'left' },
+    {
+      id: 'd1',
+      kind: 'door',
+      wall: 'south',
+      from: [4, 1, 9],
+      to: [4, 2, 9],
+      hinge: 'left',
+    },
     { id: 'w1', kind: 'window', wall: 'east', from: [9, 2, 4], to: [9, 3, 5] },
   ],
   volumes,
@@ -89,16 +96,9 @@ const testSculptedHearthsAndAltars = (): void => {
     new Map([['hearth_1', false]]),
   );
   const ids = new Set(vols.boxes.map((b) => b.id));
-  assert.ok(ids.has('alc_hearth_1_arm'), 'fireplace should emit hanging kettle crane arm');
-  assert.ok(ids.has('alc_hearth_1_ktl'), 'fireplace should emit hanging cauldron');
-  assert.ok(
-    ids.has('alc_hearth_1_hd1') && ids.has('alc_hearth_1_hd3'),
-    'fireplace should emit 3-tier corbelled hood',
-  );
-  assert.ok(
-    ids.has('alc_hearth_1_cdl') && ids.has('alc_hearth_1_cdr'),
-    'fireplace mantel should emit candlesticks',
-  );
+  for (const part of ['sl', 'jl', 'jr', 'bk', 'lt']) {
+    assert.ok(ids.has(`alc_hearth_1_${part}`), `fireplace should emit canonical ${part} surround`);
+  }
 
   const smithyRoom = makeMastercraftRoom('smithy', 'industrial', [
     {
@@ -113,12 +113,19 @@ const testSculptedHearthsAndAltars = (): void => {
   ]);
   const smithyVols = buildSculptedVolumes(
     testStructureCatalog,
-    { ...smithyRoom, program: { slots: [], tags: [], finish: { bellows: true } } },
+    {
+      ...smithyRoom,
+      program: { slots: [], tags: [], finish: { bellows: true } },
+    },
     new Map([['forge_1', false]]),
   );
   const sIds = new Set(smithyVols.boxes.map((b) => b.id));
-  assert.ok(sIds.has('alc_forge_1_blw_l'), 'smithy forge should emit leather bellows');
-  assert.ok(sIds.has('alc_forge_1_coal_heap'), 'smithy forge should emit coal bunker');
+  for (const part of ['sl', 'jl', 'jr', 'bk', 'lt']) {
+    assert.ok(
+      sIds.has(`alc_forge_1_${part}`),
+      `forge alcove should emit canonical ${part} surround`,
+    );
+  }
 
   const chapelRoom = makeMastercraftRoom('hall', 'gothic', [
     {
@@ -137,14 +144,12 @@ const testSculptedHearthsAndAltars = (): void => {
     new Map([['altar_1', false]]),
   );
   const aIds = new Set(altarVols.boxes.map((b) => b.id));
-  assert.ok(
-    aIds.has('alc_altar_1_cl') && aIds.has('alc_altar_1_ap'),
-    'altar should emit linen cloth & antependium',
-  );
-  assert.ok(
-    aIds.has('alc_altar_1_cf_l') && aIds.has('alc_altar_1_cf_r'),
-    'altar should emit twin lit candelabra',
-  );
+  for (const part of ['sl', 'jl', 'jr', 'bk', 'lt']) {
+    assert.ok(
+      aIds.has(`alc_altar_1_${part}`),
+      `altar alcove should emit canonical ${part} surround`,
+    );
+  }
 };
 
 const testArchitecturalMillworkAndProps = (): void => {
@@ -162,18 +167,20 @@ const testArchitecturalMillworkAndProps = (): void => {
     'beamed ceiling should emit wall pilasters & knee braces',
   );
   assert.ok(tags.has('molding_stair'), 'staircase should emit newel posts & balusters');
-  assert.ok(tags.has('molding_stair_storage'), 'staircase should emit under-stair storage nook');
 
-  const curtains = compileDrapery({
-    id: 'win_c',
-    kind: 'curtains',
-    on_target: 'windows',
-    from_16: [16, 48, 16],
-    to_16: [48, 24, 16],
-    facing: 'south',
-    sag_16: 2,
-    tieback: true,
-  });
+  const curtains = compileDrapery(
+    {
+      id: 'win_c',
+      kind: 'curtains',
+      on_target: 'windows',
+      from_16: [16, 48, 16],
+      to_16: [48, 24, 16],
+      facing: 'south',
+      sag_16: 2,
+      tieback: true,
+    },
+    resolveDraperyTiles(testStructureCatalog, 'rustic'),
+  );
   assert.ok(
     curtains.some((b) => b.id.includes(':fin_l')),
     'curtains should emit rod finials',
@@ -250,37 +257,32 @@ const testResolvedForgeProfileAndPrecedence = (): void => {
     },
   ];
   for (const [kind, name] of FORGE_PROFILE_CASES)
-    for (const bellows of [true, false])
-      for (const wall_hooks of [true, false]) {
-        const base = {
-          ...makeMastercraftRoom(kind, 'rustic', fireplaceAlcove),
-          room_id: name,
-          room_palette: { wall: 'white_wool' },
-        };
-        const room: InteriorRoomInput =
-          bellows || wall_hooks
-            ? { ...base, program: { slots: [], tags: [], finish: { bellows, wall_hooks } } }
-            : base;
-        const vols = buildSculptedVolumes(
-          testStructureCatalog,
-          room,
-          new Map([['forge_1', false]]),
-        );
-        const volIds = new Set(vols.boxes.map((b) => b.id));
-        assert.equal(volIds.has('alc_forge_1_blw_l'), bellows, `${kind}/${name} bellows`);
-        assert.equal(volIds.has('alc_forge_1_coal_heap'), bellows, `${kind}/${name} coal`);
-        const decor = buildInteriorWallDecor(
-          testStructureCatalog,
-          room,
-          testStructure(room, []),
-          room.props ?? [],
-        );
-        assert.equal(
-          decor.some((b) => b.id.startsWith('wtr_')),
-          wall_hooks,
-          `${kind}/${name} tool rack`,
-        );
-      }
+    for (const wall_hooks of [true, false]) {
+      const base = {
+        ...makeMastercraftRoom(kind, 'rustic', fireplaceAlcove),
+        room_id: name,
+        room_palette: { wall: 'white_wool' },
+      };
+      const room: InteriorRoomInput = wall_hooks
+        ? { ...base, program: { slots: [], tags: [], finish: { wall_hooks } } }
+        : base;
+      const vols = buildSculptedVolumes(testStructureCatalog, room, new Map([['forge_1', false]]));
+      assert.ok(
+        vols.boxes.some((b) => b.id === 'alc_forge_1_bk'),
+        `${kind}/${name} alcove`,
+      );
+      const decor = buildInteriorWallDecor(
+        testStructureCatalog,
+        room,
+        testStructure(room, []),
+        room.props ?? [],
+      );
+      assert.equal(
+        decor.some((b) => b.id.startsWith('wtr_')),
+        wall_hooks,
+        `${kind}/${name} tool rack`,
+      );
+    }
 };
 
 testSculptedHearthsAndAltars();

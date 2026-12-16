@@ -344,6 +344,7 @@ for (const style of DECK_ROOF_STYLES) {
     overhang: 0,
     stair: 'minecraft:spruce_stairs',
     ridge: 'minecraft:stone',
+    blocks: testStructureCatalog.blocks,
   } as const;
   const resolve = (state: string) => ({
     state: asState(state),

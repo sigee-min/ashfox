@@ -15,5 +15,5 @@ module stone {
     normal_strength: ratio = 0.48;
     edge_wear: ratio = 0.25;
   }
-  export style basalt_stone { fill = (StoneParams.basalt_shadow,StoneParams.basalt_base,StoneParams.basalt_light); grain = clustered; roughness = StoneParams.roughness; }
+  export style basalt_stone { fill = (StoneParams.basalt_shadow,StoneParams.basalt_base,StoneParams.basalt_light); grain = clustered; roughness = StoneParams.roughness; surface_role = prop_stone_cut; }
 }

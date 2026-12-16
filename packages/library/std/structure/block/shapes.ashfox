@@ -9,6 +9,7 @@ module shapes {
   }
   export design block_spruce_stairs : block {
     palette_key = spruce_stairs;
+    defaults = [default_corbel];
     form = stair; surface = spruce_planks; minecraft = "spruce_stairs";
     tags = [plank, wood];
     backing = spruce_planks;
@@ -83,7 +84,7 @@ module shapes {
   }
   export design block_oak_door : block {
     palette_key = oak_door;
-    defaults = [rustic_door, desert_door];
+    defaults = [default_door, rustic_door, desert_door];
     form = door; surface = oak_door; minecraft = "oak_door";
     corbel = oak_stairs;
     tags = [wood];
@@ -218,7 +219,7 @@ module shapes {
   }
   export design block_stone_brick_slab : block {
     palette_key = stone_brick_slab;
-    defaults = [gothic_slab, industrial_slab];
+    defaults = [gothic_slab, industrial_slab, chimney_cap];
     form = slab; surface = stone_bricks; minecraft = "stone_brick_slab";
     corbel = stone_brick_stairs;
     tags = [masonry, stone];
@@ -286,6 +287,7 @@ module shapes {
     palette_key = glass_pane;
     defaults = [glazing];
     form = pane; surface = glass; minecraft = "glass_pane";
+    window = window_glow;
     tags = [shatterable, glass, glazed];
     layer = cutout;
     keys = [north, east, south, west, waterlogged];

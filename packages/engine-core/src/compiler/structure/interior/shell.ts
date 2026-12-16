@@ -41,19 +41,6 @@ interface InteriorShellResult {
   readonly shell_layer_count: number;
 }
 
-const COMPLEMENT_FLOOR_TILE: Readonly<Record<string, string>> = {
-  oak_planks: 'spruce_planks',
-  spruce_planks: 'dark_oak_planks',
-  dark_oak_planks: 'spruce_planks',
-  birch_planks: 'oak_planks',
-  stone_bricks: 'cobblestone',
-  cobblestone: 'stone_bricks',
-  deepslate_bricks: 'deepslate_tiles',
-  deepslate_tiles: 'stone_bricks',
-  smooth_stone: 'stone_bricks',
-  terracotta: 'plaster_cream',
-};
-
 /** Resolves the 6-slot shell tile tuple, honoring authored room palettes and trim overrides. */
 export const resolveShellTiles = (
   catalog: StructureCatalog,
@@ -70,7 +57,7 @@ export const resolveShellTiles = (
     ceiling_tile: f,
   } = catalog.style(arch);
   const floorA = palette?.floor ?? a;
-  const floorB = palette?.floor ? (COMPLEMENT_FLOOR_TILE[palette.floor] ?? b) : b;
+  const floorB = palette?.floor && palette.floor === b ? a : b;
   const trim = trimTile ?? palette?.trim ?? c;
   const wall = palette?.wall ?? d;
   const plinth = palette?.plinth ?? e;
@@ -212,19 +199,27 @@ export const buildInteriorShell = (
     input,
     structure,
   );
-  const baseboard = resolveBaseboardProfile(arch, p);
+  const style = catalog.style(input.style_dna.arch);
+  const trim = catalog.trim.profiles[style.trim_profile];
+  if (!trim) {
+    throw new Error(`Unknown trim profile "${style.trim_profile}" for room "${input.room_id}".`);
+  }
+  const emissiveTile = trim.slots.opening.paneTile;
+  const metalTile = style.furnishings.metal;
+  const baseboard = resolveBaseboardProfile(arch, p, emissiveTile);
   const boxes: SubVoxelBoxIR[] = [
     ...emitFloorPattern(from, to, arch.floor_pattern, p, collectSunkenMask(input, shaftCells)),
-    ...emitBaseAndMold(walls, ops, from, to, baseboard, arch, p, wallSkipCells),
+    ...emitBaseAndMold(walls, ops, from, to, baseboard, arch, p, emissiveTile, wallSkipCells),
     ...emitWainscot(walls, ops, from[1], to[1], baseboard.height, arch.wainscot, p, wallSkipCells),
     ...emitCornerPosts(from, to, ops, baseboard.height, baseboard.cornerTile, p[2], wallSkipCells),
-    ...emitOpeningMillwork(walls, input, p, wallSkipCells),
+    ...emitOpeningMillwork(walls, input, p, metalTile, wallSkipCells),
     ...emitStaircaseMillwork(input, p),
     ...emitCeiling(
       from,
       to,
       arch.ceiling,
       p,
+      emissiveTile,
       arch.strip_light_color,
       headroomCells,
       arch.ceiling_finish,

@@ -55,7 +55,7 @@ const byPrefix = (boxes: readonly SubVoxelBoxIR[], prefix: string): readonly Sub
   const from: IntVec3 = [0, 0, 0];
   const to: IntVec3 = [6, 4, 6]; // interior x=1..5, z=1..5 -> ix0=16, ix1=96, iz0=16, iz1=96
 
-  const baseline = emitCeiling(from, to, 'coffered', TILES, STRIP);
+  const baseline = emitCeiling(from, to, 'coffered', TILES, 'window_glow', STRIP);
   assert.deepEqual(
     byPrefix(baseline, 'cl_cove_n').map((b) => [b.id, b.from_16[0], b.to_16[0]]),
     [['cl_cove_n', 20, 92]],
@@ -69,7 +69,7 @@ const byPrefix = (boxes: readonly SubVoxelBoxIR[], prefix: string): readonly Sub
 
   // Middle cell of north cove blocked -> splits into two deterministic segments.
   const midCells = [[3, 1]] as const;
-  const midBoxes = emitCeiling(from, to, 'coffered', TILES, STRIP, maskOf(midCells));
+  const midBoxes = emitCeiling(from, to, 'coffered', TILES, 'window_glow', STRIP, maskOf(midCells));
   assertNoHeadroomIntersection(midBoxes, midCells, 'coffered mid');
   assert.deepEqual(
     byPrefix(midBoxes, 'cl_cove_n').map((b) => [b.id, b.from_16[0], b.to_16[0]]),
@@ -90,7 +90,15 @@ const byPrefix = (boxes: readonly SubVoxelBoxIR[], prefix: string): readonly Sub
     [5, 1],
     [5, 5],
   ] as const;
-  const eastBoxes = emitCeiling(from, to, 'coffered', TILES, STRIP, maskOf(eastCells));
+  const eastBoxes = emitCeiling(
+    from,
+    to,
+    'coffered',
+    TILES,
+    'window_glow',
+    STRIP,
+    maskOf(eastCells),
+  );
   assertNoHeadroomIntersection(eastBoxes, eastCells, 'coffered east end');
   assert.deepEqual(
     byPrefix(eastBoxes, 'cl_cove_n').map((b) => [b.id, b.from_16[0], b.to_16[0]]),
@@ -105,7 +113,15 @@ const byPrefix = (boxes: readonly SubVoxelBoxIR[], prefix: string): readonly Sub
 
   // West start cell blocked -> clips cell 1 and preserves cells 2..5.
   const westCells = [[1, 1]] as const;
-  const westBoxes = emitCeiling(from, to, 'coffered', TILES, STRIP, maskOf(westCells));
+  const westBoxes = emitCeiling(
+    from,
+    to,
+    'coffered',
+    TILES,
+    'window_glow',
+    STRIP,
+    maskOf(westCells),
+  );
   assertNoHeadroomIntersection(westBoxes, westCells, 'coffered west start');
   assert.deepEqual(
     byPrefix(westBoxes, 'cl_cove_n').map((b) => [b.id, b.from_16[0], b.to_16[0]]),
@@ -119,7 +135,7 @@ const byPrefix = (boxes: readonly SubVoxelBoxIR[], prefix: string): readonly Sub
   const from: IntVec3 = [0, 0, 0];
   const to: IntVec3 = [6, 5, 6]; // cy - fy = 80 - 16 = 64 >= 48 (tall vault)
 
-  const baseline = emitCeiling(from, to, 'vault', TILES);
+  const baseline = emitCeiling(from, to, 'vault', TILES, 'window_glow');
   const baseIds = new Set(baseline.map((b) => b.id));
   for (const id of ['cl_vcw_2', 'cl_vce_2', 'cl_vcw_4', 'cl_vce_4']) {
     assert.ok(baseIds.has(id), `baseline tall vault emits ${id}`);
@@ -131,7 +147,7 @@ const byPrefix = (boxes: readonly SubVoxelBoxIR[], prefix: string): readonly Sub
     [1, 1],
     [5, 3],
   ] as const;
-  const masked = emitCeiling(from, to, 'vault', TILES, undefined, maskOf(adjCells));
+  const masked = emitCeiling(from, to, 'vault', TILES, 'window_glow', undefined, maskOf(adjCells));
   assertNoHeadroomIntersection(masked, adjCells, 'vault adjacent Z corbels');
   const maskedIds = new Set(masked.map((b) => b.id));
   assert.equal(maskedIds.has('cl_vcw_2'), false, 'west corbel at z=2 masked by adjacent z=1 cell');
@@ -141,7 +157,15 @@ const byPrefix = (boxes: readonly SubVoxelBoxIR[], prefix: string): readonly Sub
 
   // Nominal Z cell (x=1, z=2) also masks cl_vcw_2.
   const nomCells = [[1, 2]] as const;
-  const nomMasked = emitCeiling(from, to, 'vault', TILES, undefined, maskOf(nomCells));
+  const nomMasked = emitCeiling(
+    from,
+    to,
+    'vault',
+    TILES,
+    'window_glow',
+    undefined,
+    maskOf(nomCells),
+  );
   assertNoHeadroomIntersection(nomMasked, nomCells, 'vault nominal Z corbel');
   assert.equal(
     nomMasked.some((b) => b.id === 'cl_vcw_2'),
@@ -159,7 +183,7 @@ const byPrefix = (boxes: readonly SubVoxelBoxIR[], prefix: string): readonly Sub
     [1, 1], // adjacent to z=2 end A (west)
     [4, 3], // adjacent to z=4 end B (east opposite end)
   ] as const;
-  const boxesX = emitCeiling(fromX, toX, 'beamed', TILES, undefined, maskOf(cellsX));
+  const boxesX = emitCeiling(fromX, toX, 'beamed', TILES, 'window_glow', undefined, maskOf(cellsX));
   assertNoHeadroomIntersection(boxesX, cellsX, 'beamed X-primary');
   const idsX = new Set(boxesX.map((b) => b.id));
   assert.equal(idsX.has('cl_cb_a_2'), false, 'X-primary end A corbel masked by adjacent z-1');
@@ -174,7 +198,7 @@ const byPrefix = (boxes: readonly SubVoxelBoxIR[], prefix: string): readonly Sub
     [1, 4], // adjacent to x=2 end B (south opposite end)
     [4, 1], // nominal x=4 end A (north)
   ] as const;
-  const boxesZ = emitCeiling(fromZ, toZ, 'beamed', TILES, undefined, maskOf(cellsZ));
+  const boxesZ = emitCeiling(fromZ, toZ, 'beamed', TILES, 'window_glow', undefined, maskOf(cellsZ));
   assertNoHeadroomIntersection(boxesZ, cellsZ, 'beamed Z-primary');
   const idsZ = new Set(boxesZ.map((b) => b.id));
   assert.equal(idsZ.has('cl_cb_b_2'), false, 'Z-primary opposite end B corbel masked by x-1');
@@ -225,8 +249,8 @@ const byPrefix = (boxes: readonly SubVoxelBoxIR[], prefix: string): readonly Sub
   for (const style of styles) {
     for (const [name, from, to, cells] of rooms) {
       const mask = maskOf(cells);
-      const first = emitCeiling(from, to, style, TILES, STRIP, mask);
-      const second = emitCeiling(from, to, style, TILES, STRIP, mask);
+      const first = emitCeiling(from, to, style, TILES, 'window_glow', STRIP, mask);
+      const second = emitCeiling(from, to, style, TILES, 'window_glow', STRIP, mask);
       assertNoHeadroomIntersection(first, cells, `${style}/${name}`);
       assert.deepEqual(first, second, `${style}/${name}: deterministic output`);
     }

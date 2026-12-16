@@ -110,7 +110,7 @@ structure flue {
 export function assertChimneyMasks() {
   const { t } = trimProbe(bareGrid([1, 2, 1], ['minecraft:bricks']));
   for (const slab of [false, true]) {
-    const specs = chimneyCapSpecs('bricks', slab);
+    const specs = chimneyCapSpecs('bricks', 'iron_flue', slab);
     const masks: number[] = [];
     const ctx: typeof t = {
       ...t,

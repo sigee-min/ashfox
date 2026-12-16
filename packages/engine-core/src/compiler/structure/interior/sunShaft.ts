@@ -126,6 +126,7 @@ const buildPaneForGlazing = (
   glazing: OpeningGlazingBox,
   index: number,
   total: number,
+  glazingTile: string,
 ): TranslucentWindowPane => {
   const color = op.stained_glass_color ?? '#9ad6eb';
   const suffix = total === 1 && glazing.role === 'front' ? '' : `_${glazing.role}_${index}`;
@@ -145,7 +146,7 @@ const buildPaneForGlazing = (
       contactShade: false,
       lightSource: false,
       fixture: 'pane',
-      tile_id: op.stained_glass_color ? 'stained_glass' : 'glass',
+      tile_id: glazingTile,
       layer: 'translucent',
       color_tint: color,
       semantic_tag: 'window_pane_double_sided',
@@ -156,10 +157,11 @@ const buildPaneForGlazing = (
 /** Generates translucent double-sided window panes in 1/16 sub-voxel IR from realized glazing. */
 export const generateTranslucentWindowPanes = (
   room: InteriorRoomInput,
+  glazingTile: string,
 ): readonly TranslucentWindowPane[] =>
   room.openings.flatMap((op) => {
     const boxes = op.glazing ?? flatGlazing(op);
     return boxes.map((glazing, index) =>
-      buildPaneForGlazing(room.room_id, op, glazing, index, boxes.length),
+      buildPaneForGlazing(room.room_id, op, glazing, index, boxes.length, glazingTile),
     );
   });

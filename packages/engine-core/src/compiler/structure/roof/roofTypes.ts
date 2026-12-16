@@ -50,6 +50,7 @@ export interface RoofVoxelAccess {
 }
 
 export interface RoofOpInput {
+  readonly blocks: import('../tiles/catalog').BlockCatalog;
   readonly style: RoofStyle;
   readonly axis: MirrorAxis;
   readonly from: IntVec3;

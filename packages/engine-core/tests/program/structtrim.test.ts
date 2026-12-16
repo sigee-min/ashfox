@@ -104,7 +104,7 @@ function assertSeparateGables(base: Grid) {
     const vents: number[] = [],
       jambs: number[] = [];
     const t = trimFixture(grid, ([u], _, spec, tile) => {
-      if (tile === 'black_concrete') vents.push(u);
+      if (tile === 'iron_flue') vents.push(u);
       if (spec.from[2] === -1.5 && spec.to[1] === 16) jambs.push(u);
       return 1;
     });

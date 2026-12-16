@@ -1,3 +1,4 @@
+import { defaultBlock } from '../tiles/catalog';
 import type { BlockState } from '../../../project/structure/block';
 import { stateParts } from '../../../project/structure/block';
 import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
@@ -41,7 +42,9 @@ export const resolveSolidRoofBacking = (
     if (!isStairOrSlab(gableState.definition?.form)) return gableState.state;
   }
   const ridgeState = resolve(op.ridge, ownerPath, op.from);
-  return isStairOrSlab(ridgeState.definition?.form) ? { block: 'spruce_planks' } : ridgeState.state;
+  return isStairOrSlab(ridgeState.definition?.form)
+    ? defaultBlock(op.blocks, 'valley_plank')
+    : ridgeState.state;
 };
 
 const miterOrthogonalStair = (
