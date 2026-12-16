@@ -1,0 +1,26 @@
+diff --git a/apps/cli/tests/integration/support/worldcapture.ts b/apps/cli/tests/integration/support/worldcapture.ts
+index c8a9c5c14..c29d980aa 100644
+--- a/apps/cli/tests/integration/support/worldcapture.ts
++++ b/apps/cli/tests/integration/support/worldcapture.ts
+@@ -171,6 +171,7 @@ export const renderShot = async (
+   const frame = (await browser.evaluate(
+     `WorldTextureTest.renderWorldObservation(${JSON.stringify(payload)}, ${width}, ${height}, ${withoutLife}, ${atlasAudit}, ${withoutRain})`,
+   )) as Awaited<ReturnType<typeof renderWorldObservation>>;
++  console.log('FRAME',JSON.stringify({view,width,height,quality:frame.quality,metrics:await browser.evaluate('window.metrics')}));
+   assert.ok(typeof frame?.data === 'string', 'world render must return PNG data');
+   assert.equal(frame.quality, view.look.quality);
+   return Buffer.from(frame.data, 'base64');
+diff --git a/packages/render-core/src/worldRender.ts b/packages/render-core/src/worldRender.ts
+index 674597d2e..5ebc46b07 100644
+--- a/packages/render-core/src/worldRender.ts
++++ b/packages/render-core/src/worldRender.ts
+@@ -406,7 +406,9 @@ export class WorldObservationRenderer {
+         const loader = await attachMeshoptDecoder(this.loader);
+         this.world = await ObservationWorld.load(loader, host, payload);
+       }
++      const gl=this.renderer.getContext();this.renderer.info.autoReset=false;this.renderer.info.reset();gl.finish();const start=performance.now();
+       this.world.render(payload, width / height, options);
++      gl.finish();(window as any).metrics={ms:performance.now()-start,draws:this.renderer.info.render.calls,renderer:gl.getParameter(gl.getExtension("WEBGL_debug_renderer_info")!.UNMASKED_RENDERER_WEBGL),version:gl.getParameter(gl.VERSION)};
+       return {
+         mime: 'image/png',
+         data: this.canvas.toDataURL('image/png').split(',')[1]!,
