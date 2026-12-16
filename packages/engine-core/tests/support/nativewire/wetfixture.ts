@@ -17,7 +17,8 @@ import {
   buildWorldGltfBundle,
 } from '../../../src/export/targets/gltf/world/worldGltf';
 import { buildVoxelRegionMesh } from '../../../src/export/targets/gltf/world/worldMesh';
-import type { GltfNode } from '../../../src/export/targets/gltf/contract';
+import type { GltfDocument, GltfNode } from '../../../src/export/targets/gltf/contract';
+import { parseGlbContainer } from '../../../src/export/targets/gltf/mesh/glb';
 import { parseGlb, readAccessor, readAccessorBytes } from '../../program/blockglb';
 import { compileTestWorld } from '../world';
 import { bindStaticScatterWetExposure } from '../../../../../packages/library/sdk/three/core/worldWetExposure';
@@ -272,6 +273,12 @@ const verifyWorldScatter = (
   }
   const glb = compiledChunk!;
   const { doc, bin } = parseGlb(glb);
+  const requiredExtensions = parseGlbContainer<GltfDocument>(glb)?.gltf.extensionsRequired ?? [];
+  assert.ok(
+    requiredExtensions.includes('KHR_mesh_quantization') &&
+      requiredExtensions.includes('EXT_meshopt_compression'),
+    'compiled chunk GLB retains required glTF extensions',
+  );
   const terrainSkyIdx = doc.meshes[0]!.primitives[0]!.attributes._SKY_EDGE!;
   const terrainSkyBytes = readAccessorBytes(doc, bin, terrainSkyIdx);
   const count = doc.accessors[terrainSkyIdx]!.count;

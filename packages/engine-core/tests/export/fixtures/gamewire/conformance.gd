@@ -1,3 +1,6 @@
+# Native Godot wire-conformance suite invoked from wet.gd.
+# Raw GLB inputs are read from res://raw/ (with .gdignore) as unchanged bytes through FileAccess.
+# Wire conformance does not prove Godot scene/mesh import of quantized Meshopt GLBs (tracked in #2609).
 extends RefCounted
 
 static func _near(a: float, b: float, eps: float = 1e-4) -> bool:
@@ -309,14 +312,14 @@ static func _run_camera_and_world(runtime: AshfoxRuntime, data: Dictionary, chec
 	cam.attributes = orig_attr
 	runtime.add_child(cam)
 	world.configure_world_atmosphere(null, host)
-	var cam_bytes := FileAccess.get_file_as_bytes("res://camera.glb")
+	var cam_bytes := FileAccess.get_file_as_bytes("res://raw/camera.glb")
 	check.call(world.apply_glb_camera(cam_bytes), "apply_glb_camera accepts compiled camera.glb")
 	check.call(world.apply_glb_look(cam_bytes), "apply_glb_look accepts compiled camera.glb")
 	world._update_view(0.016, Vector3.ZERO, cam)
 	check.call(_near(cam.fov, float(view_data["fov"]), 1e-4), "apply_glb_camera sets camera FOV")
 	check.call(cam.attributes != orig_attr, "view update installs practical attributes")
 	check.call(not world.apply_glb_camera(PackedByteArray([1, 2, 3])), "reject malformed camera GLB")
-	check.call(not world.apply_glb_camera(FileAccess.get_file_as_bytes("res://chunk.glb")), "reject GLB without extras.ashfox.camera")
+	check.call(not world.apply_glb_camera(FileAccess.get_file_as_bytes("res://raw/chunk.glb")), "reject GLB without extras.ashfox.camera")
 	world._detach_camera()
 	world._restore_lens()
 	check.call(cam.attributes == orig_attr and _near(cam.fov, 75.0, 1e-4), "detach/restore camera lens")
@@ -379,10 +382,8 @@ static func _run_bake_water_ssr_and_depth(runtime: AshfoxRuntime, data: Dictiona
 	check.call(AshfoxRuntime.AshfoxWorldBatch._take_slot(dup_slots, dup_used, "dup", 0, 2) == 0 and AshfoxRuntime.AshfoxWorldBatch._take_slot(dup_slots, dup_used, "dup", 1, 2) == 1, "_take_slot preserves duplicate order")
 	parent.free()
 
-	# BAT schema version check.
+	# BAT schema version acceptance check (v1/v99 push_error rejections run in bat_reject.gd).
 	check.call(AshfoxRuntime.AshfoxLifeModels._valid_bat_version("a.bat.json", 2), "BAT v2 accepted")
-	check.call(not AshfoxRuntime.AshfoxLifeModels._valid_bat_version("a.bat.json", 1), "BAT v1 rejected")
-	check.call(not AshfoxRuntime.AshfoxLifeModels._valid_bat_version("a.bat.json", 99), "BAT v99 rejected")
 
 	# Water ripple material caching.
 	var doc: Dictionary = data["manifest"].duplicate(true)

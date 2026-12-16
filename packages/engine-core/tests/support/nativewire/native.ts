@@ -6,6 +6,7 @@ import { testCamera } from '../worldatmo';
 import { ambienceFixture } from '../worldcases';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -233,7 +234,8 @@ export const nativeFixtureCommand = (
   args: string[],
   cwd: string,
   marker?: string,
-): void => {
+  expectedErrors: readonly RegExp[] = [],
+): string => {
   const result = spawnSync(command, args, {
     cwd,
     encoding: 'utf8',
@@ -243,15 +245,33 @@ export const nativeFixtureCommand = (
   assert.ifError(result.error);
   const output = result.stdout + result.stderr;
   assert.equal(result.status, 0, `${command}: ${output}`);
-  const failures = output
-    .split('\n')
-    .filter((line) =>
-      /SCRIPT ERROR|SHADER ERROR|Shader compilation failed|Failed to load script|ERROR:|at:.*gd:/.test(
-        line,
-      ),
+  const lines = output.split('\n');
+  const isFailure = (line: string): boolean =>
+    /SCRIPT ERROR|SHADER ERROR|Shader compilation failed|Failed to load script|ERROR:|at:.*gd:/.test(
+      line,
     );
-  assert.deepEqual(failures, [], failures.join('\n'));
+  const matchedExpected = new Set<number>();
+  const unexpected: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (!isFailure(line)) continue;
+    const hit = expectedErrors.findIndex((re) => re.test(line));
+    if (hit >= 0) {
+      matchedExpected.add(hit);
+      continue;
+    }
+    if (/^\s+at:.*gd:/.test(line) && i > 0 && expectedErrors.some((re) => re.test(lines[i - 1]!)))
+      continue;
+    unexpected.push(line);
+  }
+  for (let i = 0; i < expectedErrors.length; i++)
+    assert.ok(
+      matchedExpected.has(i),
+      `${command}: missing expected diagnostic ${expectedErrors[i]}\n${output}`,
+    );
+  assert.deepEqual(unexpected, [], unexpected.join('\n'));
   if (marker) assert.ok(output.includes(marker), output);
+  return output;
 };
 
 /** Compile and link the actual generated Three water program in a real WebGL context. */
@@ -413,6 +433,10 @@ function cameraCases() {
   return { valid, invalid };
 }
 
+const sha256Hex = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
+
+const RAW_GLB_PREFIX = 'ASHFOX_RAW_GLB_SHA256:';
+
 function writeSharedFixtures(dir: string, fixture: ReturnType<typeof wetFixture>) {
   const life = {
     residentModels: ['miner'],
@@ -489,7 +513,29 @@ function writeSharedFixtures(dir: string, fixture: ReturnType<typeof wetFixture>
     bufferViews: [],
     accessors: [],
   };
-  fs.writeFileSync(path.join(dir, 'camera.glb'), encodeGlbContainer(cameraDoc, new Uint8Array()));
+  const cameraBytes = encodeGlbContainer(cameraDoc, new Uint8Array());
+  // Wire-only scope: raw GLB byte fixtures live under a fixture-only .gdignore directory
+  // (matching npcs/.gdignore) so both Godot FileAccess and .NET File.ReadAllBytes read the
+  // unchanged compiled bytes while keeping Godot editor import enabled for scripts/shaders.
+  // Canonical Godot GLB scene/mesh import (KHR_mesh_quantization + EXT_meshopt_compression)
+  // is tracked separately in #2609.
+  const rawDir = path.join(dir, 'raw');
+  fs.mkdirSync(rawDir);
+  fs.writeFileSync(path.join(rawDir, '.gdignore'), '');
+  fs.writeFileSync(path.join(rawDir, 'camera.glb'), cameraBytes);
+  fs.writeFileSync(path.join(rawDir, 'chunk.glb'), fixture.glb);
+  assert.ok(
+    fs.readdirSync(dir).every((name) => !name.endsWith('.glb')),
+    'raw GLB fixtures must live under a .gdignore directory, not at the project root',
+  );
+  const rawGlb = {
+    chunkPath: 'raw/chunk.glb',
+    chunkBytes: fixture.glb.byteLength,
+    chunkSha256: sha256Hex(fixture.glb),
+    cameraPath: 'raw/camera.glb',
+    cameraBytes: cameraBytes.byteLength,
+    cameraSha256: sha256Hex(cameraBytes),
+  };
   fs.copyFileSync(
     path.join(__dirname, '../../../../library/sdk/spec/ambience.vectors.json'),
     path.join(dir, 'ambience.json'),
@@ -498,7 +544,6 @@ function writeSharedFixtures(dir: string, fixture: ReturnType<typeof wetFixture>
     path.join(__dirname, '../../../../library/sdk/spec/pointShadowVectors.json'),
     path.join(dir, 'points.json'),
   );
-  fs.writeFileSync(path.join(dir, 'chunk.glb'), fixture.glb);
   fs.writeFileSync(
     path.join(dir, 'wet.json'),
     JSON.stringify({
@@ -507,14 +552,29 @@ function writeSharedFixtures(dir: string, fixture: ReturnType<typeof wetFixture>
       golden: fixture.golden,
       scatterGolden: fixture.scatterGolden,
       meshopt: fixture.meshopt,
+      rawGlb,
       presets: ALL_STD_PRESETS,
       cameraCases: cameraCases(),
       ambienceFixture,
     }),
   );
+  return rawGlb;
 }
 
-/** Executed native conformance path in the existing gamewire CI unit. */
+const extractRawGlbDigest = (output: string, label: string): string => {
+  const line = output
+    .split('\n')
+    .map((entry) => entry.trim())
+    .find((entry) => entry.startsWith(RAW_GLB_PREFIX));
+  assert.ok(line, `${label}: missing ${RAW_GLB_PREFIX} line\n${output}`);
+  return line.slice(RAW_GLB_PREFIX.length);
+};
+
+/**
+ * Executed native wire-conformance path in the existing gamewire CI unit.
+ * Proves wire parsing, sidecar/wet UV binding, and byte-identical GLB inputs across
+ * Godot and .NET. Does not prove Godot scene/mesh import of quantized Meshopt GLBs (#2609).
+ */
 export const checkNativeWetBinding = ({
   command: godot,
   framework,
@@ -523,8 +583,11 @@ export const checkNativeWetBinding = ({
   const fixtureDir = path.join(__dirname, '../../export/fixtures/gamewire');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-native-wet-'));
   try {
-    writeSharedFixtures(dir, fixture);
+    const rawGlb = writeSharedFixtures(dir, fixture);
+    const expectedDigest = `${rawGlb.chunkSha256}:${rawGlb.cameraSha256}`;
     checkThreeWaterCompile(dir);
+    let godotDigest: string | undefined;
+    let dotnetDigest: string | undefined;
     if (godot) {
       for (const file of generateRuntimeSdk('godot'))
         fs.writeFileSync(path.join(dir, file.fileName), file.content);
@@ -534,16 +597,40 @@ export const checkNativeWetBinding = ({
       );
       for (const script of ['wet.gd', 'lighting.gd', 'conformance.gd'])
         fs.copyFileSync(path.join(fixtureDir, script), path.join(dir, script));
+      fs.writeFileSync(
+        path.join(dir, 'bat_reject.gd'),
+        `extends SceneTree
+func _initialize() -> void:
+\tvar ok := AshfoxRuntime.AshfoxLifeModels._valid_bat_version("a.bat.json", 2)
+\tok = ok and not AshfoxRuntime.AshfoxLifeModels._valid_bat_version("a.bat.json", 1)
+\tok = ok and not AshfoxRuntime.AshfoxLifeModels._valid_bat_version("a.bat.json", 99)
+\tif ok:
+\t\tprint("ASHFOX_NATIVE_BAT_REJECT_OK")
+\tquit(0 if ok else 1)
+`,
+      );
       nativeFixtureCommand(
         godot,
         ['--headless', '--editor', '--path', dir, '--import', '--quit'],
         dir,
       );
-      nativeFixtureCommand(
+      const godotOutput = nativeFixtureCommand(
         godot,
         ['--headless', '--path', dir, '--script', 'wet.gd', '--quit-after', '200'],
         dir,
         'ASHFOX_NATIVE_WET_OK',
+      );
+      godotDigest = extractRawGlbDigest(godotOutput, 'godot');
+      assert.equal(godotDigest, expectedDigest, 'Godot raw GLB digest mismatch');
+      nativeFixtureCommand(
+        godot,
+        ['--headless', '--path', dir, '--script', 'bat_reject.gd', '--quit-after', '200'],
+        dir,
+        'ASHFOX_NATIVE_BAT_REJECT_OK',
+        [
+          /(?:USER )?ERROR: BAT sidecar a\.bat\.json received schema version 1, supported version 2\. Re-export the model\./,
+          /(?:USER )?ERROR: BAT sidecar a\.bat\.json received schema version 99, supported version 2\. Re-export the model\./,
+        ],
       );
     }
     if (framework) {
@@ -561,13 +648,17 @@ export const checkNativeWetBinding = ({
         path.join(dir, 'NuGet.Config'),
         '<configuration><packageSources><clear /></packageSources></configuration>',
       );
-      nativeFixtureCommand(
+      const dotnetOutput = nativeFixtureCommand(
         'dotnet',
         ['run', '--project', 'Conformance.csproj'],
         dir,
         'ASHFOX_NATIVE_CONFORMANCE_OK',
       );
+      dotnetDigest = extractRawGlbDigest(dotnetOutput, 'dotnet');
+      assert.equal(dotnetDigest, expectedDigest, '.NET raw GLB digest mismatch');
     }
+    if (godotDigest && dotnetDigest)
+      assert.equal(godotDigest, dotnetDigest, 'Godot and .NET consumed different raw GLB bytes');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

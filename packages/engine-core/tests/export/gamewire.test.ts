@@ -405,6 +405,33 @@ const testNativeToolchainRequirement = (): void => {
     assert.throws(() => nativeFixtureCommand(failMarker, [], root, 'EXPECTED_MARKER'));
     const okMarker = writeProbe('ok_marker', 'echo "EXPECTED_MARKER"');
     assert.doesNotThrow(() => nativeFixtureCommand(okMarker, [], root, 'EXPECTED_MARKER'));
+    const expectedDiag = writeProbe(
+      'expected_diag',
+      'echo "USER ERROR: BAT sidecar a.bat.json received schema version 1, supported version 2. Re-export the model." >&2; echo "   at: _valid_bat_version (res://ashfox_runtime.gd:12)" >&2; echo "EXPECTED_MARKER"',
+    );
+    assert.doesNotThrow(() =>
+      nativeFixtureCommand(expectedDiag, [], root, 'EXPECTED_MARKER', [
+        /(?:USER )?ERROR: BAT sidecar a\.bat\.json received schema version 1, supported version 2\. Re-export the model\./,
+      ]),
+    );
+    assert.throws(
+      () =>
+        nativeFixtureCommand(okMarker, [], root, 'EXPECTED_MARKER', [
+          /ERROR: BAT sidecar a\.bat\.json/,
+        ]),
+      /missing expected diagnostic/,
+    );
+    const mixedDiag = writeProbe(
+      'mixed_diag',
+      'echo "USER ERROR: BAT sidecar a.bat.json received schema version 1, supported version 2. Re-export the model." >&2; echo "ERROR: unexpected import failure" >&2; echo "EXPECTED_MARKER"',
+    );
+    assert.throws(
+      () =>
+        nativeFixtureCommand(mixedDiag, [], root, 'EXPECTED_MARKER', [
+          /(?:USER )?ERROR: BAT sidecar a\.bat\.json received schema version 1, supported version 2\. Re-export the model\./,
+        ]),
+      /unexpected import failure/,
+    );
     const badWire = writeProbe('bad_wire', 'echo "ASHFOX_WIRE_RESULT:[null,null]"');
     assert.throws(() =>
       checkNativeWire(

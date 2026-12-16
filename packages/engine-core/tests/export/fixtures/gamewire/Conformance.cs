@@ -1,10 +1,12 @@
-// Pure .NET conformance harness executing shipped Ashfox C# runtime code directly
-// against shared compiled fixture bytes. Contains zero Unity runtime simulation.
+// Pure .NET wire-conformance harness executing shipped Ashfox C# runtime code directly
+// against the same unchanged compiled fixture bytes under raw/ (matching Godot FileAccess).
+// Contains zero Unity runtime simulation; canonical Godot GLB mesh import is tracked in #2609.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -33,6 +35,33 @@ internal static class Program
         new(e[0].GetDouble(), e[1].GetDouble(), e[2].GetDouble());
 
     static string FormatDouble(double v) => v.ToString("G9", CultureInfo.InvariantCulture);
+
+    static string Sha256Hex(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+
+    static (string chunkSha256, string cameraSha256) VerifyRawGlbs(JsonElement wetRoot)
+    {
+        var raw = wetRoot.GetProperty("rawGlb");
+        byte[] chunk = File.ReadAllBytes("raw/chunk.glb");
+        byte[] camera = File.ReadAllBytes("raw/camera.glb");
+        string chunkSha = Sha256Hex(chunk);
+        string cameraSha = Sha256Hex(camera);
+        Check(chunk.Length == raw.GetProperty("chunkBytes").GetInt32()
+            && chunkSha == raw.GetProperty("chunkSha256").GetString(),
+            "raw/chunk.glb byte identity mismatch");
+        Check(camera.Length == raw.GetProperty("cameraBytes").GetInt32()
+            && cameraSha == raw.GetProperty("cameraSha256").GetString(),
+            "raw/camera.glb byte identity mismatch");
+        Check(chunk.Length >= 20 && BitConverter.ToUInt32(chunk, 0) == 0x46546C67u
+            && BitConverter.ToUInt32(chunk, 16) == 0x4E4F534Au,
+            "raw/chunk.glb must be a valid GLB container");
+        int jsonLen = checked((int)BitConverter.ToUInt32(chunk, 12));
+        using var doc = JsonDocument.Parse(Encoding.UTF8.GetString(chunk, 20, jsonLen));
+        var req = doc.RootElement.GetProperty("extensionsRequired").EnumerateArray()
+            .Select(e => e.GetString()).ToHashSet();
+        Check(req.Contains("KHR_mesh_quantization") && req.Contains("EXT_meshopt_compression"),
+            "unchanged raw/chunk.glb must retain required glTF extensions");
+        return (chunkSha, cameraSha);
+    }
 
     static string RunPoints()
     {
@@ -379,7 +408,7 @@ internal static class Program
         var digest = new StringBuilder();
         using var viewDoc = JsonDocument.Parse(File.ReadAllText("view.json"));
         float expectedFov = viewDoc.RootElement.GetProperty("fov").GetSingle();
-        byte[] glb = File.ReadAllBytes("camera.glb");
+        byte[] glb = File.ReadAllBytes("raw/camera.glb");
         var fromGlb = ResolvedCamera.FromGlb(glb);
         Check(Near(fromGlb.fov, expectedFov, 1e-4) && fromGlb.preset == "portrait_subject" && fromGlb.exposure.mode == "auto",
             "ResolvedCamera.FromGlb mismatch");
@@ -403,7 +432,7 @@ internal static class Program
         ExpectThrows<FormatException>(() => ResolvedCamera.Parse("{}"), "camera accepted empty object");
         ExpectThrows<FormatException>(() => ResolvedCamera.FromGlb(null), "camera accepted null GLB");
         ExpectThrows<FormatException>(() => ResolvedCamera.FromGlb(new byte[8]), "camera accepted truncated GLB");
-        ExpectThrows<FormatException>(() => ResolvedCamera.FromGlb(File.ReadAllBytes("chunk.glb")),
+        ExpectThrows<FormatException>(() => ResolvedCamera.FromGlb(File.ReadAllBytes("raw/chunk.glb")),
             "camera accepted GLB without extras.ashfox.camera");
         digest.Append(validCount);
         return digest.ToString();
@@ -517,9 +546,12 @@ internal static class Program
 
     static void Main()
     {
+        using var wetDoc = JsonDocument.Parse(File.ReadAllText("wet.json"));
+        var (chunkSha, cameraSha) = VerifyRawGlbs(wetDoc.RootElement);
         string first = RunPass();
         string second = RunPass();
         Check(first == second, $"Non-deterministic native C# conformance output:\n{first}\nvs\n{second}");
+        Console.WriteLine("ASHFOX_RAW_GLB_SHA256:" + chunkSha + ":" + cameraSha);
         Console.WriteLine("ASHFOX_NATIVE_CONFORMANCE_OK");
     }
 }

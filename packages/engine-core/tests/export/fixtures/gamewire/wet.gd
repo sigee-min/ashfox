@@ -1,3 +1,8 @@
+# Native Godot wire-conformance harness.
+# Raw GLB byte fixtures live under res://raw/ (with .gdignore, matching npcs/.gdignore) and are
+# read as unchanged bytes through FileAccess to verify sidecar parsing, wet UV binding, and byte
+# identity with the .NET inputs. Wire conformance does not prove Godot scene/mesh import of
+# KHR_mesh_quantization or EXT_meshopt_compression; canonical Godot GLB import is tracked in #2609.
 extends SceneTree
 
 var failures := 0
@@ -9,6 +14,12 @@ func check(condition: bool, label: String) -> void:
 	if not condition:
 		failures += 1
 		push_error("native wet binding: " + label)
+
+func sha256_hex(bytes: PackedByteArray) -> String:
+	var ctx := HashingContext.new()
+	check(ctx.start(HashingContext.HASH_SHA256) == OK, "start sha256")
+	check(ctx.update(bytes) == OK, "update sha256")
+	return ctx.finish().hex_encode()
 
 func prefab(mat: Material, socket: bool) -> PackedScene:
 	var host := Node3D.new()
@@ -428,7 +439,16 @@ func _run() -> void:
 	world.set_water_material(water_mat)
 	world.register_chunk(1,1,Node3D.new())
 	other.register_chunk(0,1,Node3D.new())
-	var chunk_bytes := FileAccess.get_file_as_bytes("res://chunk.glb")
+	var raw_glb: Dictionary = data["rawGlb"]
+	var chunk_bytes := FileAccess.get_file_as_bytes("res://raw/chunk.glb")
+	var chunk_sha256 := sha256_hex(chunk_bytes)
+	check(chunk_bytes.size() == int(raw_glb["chunkBytes"]) and chunk_sha256 == str(raw_glb["chunkSha256"]), "compiled chunk.glb bytes match shared .NET input")
+	var parsed_chunk := AshfoxRuntime.AshfoxWorldBatch._parse_glb_chunks(chunk_bytes)
+	var req_exts: Array = parsed_chunk.get("doc", {}).get("extensionsRequired", [])
+	check(req_exts.has("KHR_mesh_quantization") and req_exts.has("EXT_meshopt_compression"), "unchanged chunk.glb retains required glTF extensions")
+	var cam_bytes := FileAccess.get_file_as_bytes("res://raw/camera.glb")
+	var cam_sha256 := sha256_hex(cam_bytes)
+	check(cam_bytes.size() == int(raw_glb["cameraBytes"]) and cam_sha256 == str(raw_glb["cameraSha256"]), "compiled camera.glb bytes match shared .NET input")
 	var chunk_node := build_chunk_node(chunk_bytes)
 	world.register_chunk(0, 1, chunk_node, PackedByteArray(), PackedByteArray(), PackedByteArray(), chunk_bytes)
 	var first_water_sky := verify_chunk(chunk_node, world, data["scatterGolden"])
@@ -573,5 +593,6 @@ func _run() -> void:
 	runtime.queue_free()
 	await process_frame
 	if failures == 0:
+		print("ASHFOX_RAW_GLB_SHA256:" + chunk_sha256 + ":" + cam_sha256)
 		print("ASHFOX_NATIVE_WET_OK")
 	quit(0 if failures == 0 else 1)
