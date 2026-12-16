@@ -1,0 +1,15 @@
+ashfox 1
+sprite pixel_flag {
+export resource ink : material { ramp { mode = auto; base = #20304f; preset = warm; } }
+export resource red : material { ramp { mode = auto; base = #ea4353; preset = warm; } }
+export resource gold : material { ramp { mode = auto; base = #ffcd46; preset = warm; } }
+profile = icon; canvas = (64px,64px);
+rect block_0 { at = (12px,8px); size = (4px,48px); material = ink; shade { form = flat; } }
+rect block_1 { at = (16px,12px); size = (32px,20px); material = ink; shade { form = flat; } }
+rect block_2 { at = (48px,16px); size = (4px,12px); material = ink; shade { form = flat; } }
+rect block_3 { at = (16px,16px); size = (28px,12px); material = red; shade { form = flat; } }
+rect block_4 { at = (44px,20px); size = (4px,4px); material = red; shade { form = flat; } }
+rect block_5 { at = (24px,20px); size = (8px,4px); material = gold; shade { form = flat; } }
+rect block_6 { at = (8px,52px); size = (12px,4px); material = ink; shade { form = flat; } }
+rect block_7 { at = (12px,8px); size = (4px,4px); material = gold; shade { form = flat; } }
+}
