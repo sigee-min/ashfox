@@ -1,0 +1,53 @@
+{
+  "commitSha": "7488ab1239195633fc3e3ca2cd9d1d32bc5895f5",
+  "shortSha": "7488ab123",
+  "hardware": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "cpu": "Apple M4 Pro",
+    "cpuCount": 12
+  },
+  "viewport": [
+    720,
+    432
+  ],
+  "quality": "balanced",
+  "webgl": {
+    "webgl2": true,
+    "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+    "vendor": "Google Inc. (Apple)",
+    "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4 Pro, Unspecified Version)"
+  },
+  "benchmarks": {
+    "floating_orchard_crossing": {
+      "medianMs": 0.2999999523162842,
+      "p95Ms": 0.3999999761581421,
+      "meanMs": 0.3062499985098839,
+      "calls": 46,
+      "triangles": 189583,
+      "textures": 39,
+      "geometries": 23,
+      "programs": 21
+    },
+    "species_grove_sun": {
+      "medianMs": 0.10000002384185791,
+      "p95Ms": 0.30000007152557373,
+      "meanMs": 0.13750000298023224,
+      "calls": 46,
+      "triangles": 307737,
+      "textures": 32,
+      "geometries": 16,
+      "programs": 18
+    },
+    "oak_close_sun": {
+      "medianMs": 0.10000002384185791,
+      "p95Ms": 0.20000004768371582,
+      "meanMs": 0.13125000149011612,
+      "calls": 38,
+      "triangles": 217775,
+      "textures": 32,
+      "geometries": 16,
+      "programs": 18
+    }
+  }
+}
