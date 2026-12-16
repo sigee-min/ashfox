@@ -1,0 +1,299 @@
+{
+  "phase": "after",
+  "commit": "cd554ab0e",
+  "fullCommit": "cd554ab0efc3b9718c6344bd81f11fb33f643c9b",
+  "hardware": {
+    "webglVersion": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+    "vendor": "Google Inc. (Apple)",
+    "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4 Pro, Unspecified Version)"
+  },
+  "viewport": {
+    "width": 720,
+    "height": 540
+  },
+  "tier": "high",
+  "models": {
+    "tideline_heron": {
+      "file": "docs/showcase/assets/models/tideline_heron.ashfox",
+      "seed": 43,
+      "clip": "fish",
+      "time": 0.5,
+      "glbBytes": 28168,
+      "glbSha256": "cbc9c1f57f0f53b3",
+      "boundsMin": [
+        -0.3438,
+        0,
+        -1.172
+      ],
+      "boundsMax": [
+        0.3438,
+        1.8397,
+        0.6256
+      ],
+      "shots": {
+        "front_key": {
+          "file": "tideline_heron_front_key.png",
+          "camera": {
+            "position": [
+              2.7951,
+              2.465,
+              -4.1203
+            ],
+            "target": [
+              0,
+              0.9199,
+              -0.2732
+            ],
+            "fov": 42,
+            "azimuthDeg": 36,
+            "elevationDeg": 18,
+            "zoom": 2.4
+          },
+          "lighting": {
+            "preset": "sunlit_voxel",
+            "sunAzimuthDeg": 215,
+            "sunElevationDeg": 40
+          }
+        },
+        "side_raking": {
+          "file": "tideline_heron_side_raking.png",
+          "camera": {
+            "position": [
+              2.7951,
+              2.465,
+              -4.1203
+            ],
+            "target": [
+              0,
+              0.9199,
+              -0.2732
+            ],
+            "fov": 42,
+            "azimuthDeg": 36,
+            "elevationDeg": 18,
+            "zoom": 2.4
+          },
+          "lighting": {
+            "preset": "sunlit_voxel",
+            "sunAzimuthDeg": 115,
+            "sunElevationDeg": 24
+          }
+        },
+        "backlight": {
+          "file": "tideline_heron_backlight.png",
+          "camera": {
+            "position": [
+              2.7951,
+              2.465,
+              -4.1203
+            ],
+            "target": [
+              0,
+              0.9199,
+              -0.2732
+            ],
+            "fov": 42,
+            "azimuthDeg": 36,
+            "elevationDeg": 18,
+            "zoom": 2.4
+          },
+          "lighting": {
+            "preset": "sunlit_voxel",
+            "sunAzimuthDeg": 36,
+            "sunElevationDeg": 18
+          }
+        },
+        "closeup_key": {
+          "file": "tideline_heron_closeup_key.png",
+          "camera": {
+            "position": [
+              1.7074,
+              1.7566,
+              -2.2774
+            ],
+            "target": [
+              0,
+              1.2142,
+              -0.3811
+            ],
+            "fov": 42,
+            "azimuthDeg": 42,
+            "elevationDeg": 12,
+            "zoom": 4.6
+          },
+          "lighting": {
+            "preset": "sunlit_voxel",
+            "sunAzimuthDeg": 215,
+            "sunElevationDeg": 38
+          }
+        },
+        "closeup_backlight": {
+          "file": "tideline_heron_closeup_backlight.png",
+          "camera": {
+            "position": [
+              1.7074,
+              1.7566,
+              -2.2774
+            ],
+            "target": [
+              0,
+              1.2142,
+              -0.3811
+            ],
+            "fov": 42,
+            "azimuthDeg": 42,
+            "elevationDeg": 12,
+            "zoom": 4.6
+          },
+          "lighting": {
+            "preset": "sunlit_voxel",
+            "sunAzimuthDeg": 42,
+            "sunElevationDeg": 16
+          }
+        }
+      },
+      "movingLightGif": "tideline_heron_moving_light.gif"
+    },
+    "climbing_gecko": {
+      "file": "docs/showcase/assets/models/climbing_gecko.ashfox",
+      "seed": 43,
+      "clip": "climb",
+      "time": 0.5,
+      "glbBytes": 33184,
+      "glbSha256": "0d89175b2b8b2540",
+      "boundsMin": [
+        -0.619,
+        0,
+        -0.8406
+      ],
+      "boundsMax": [
+        0.6132,
+        0.375,
+        1.322
+      ],
+      "shots": {
+        "front_key": {
+          "file": "climbing_gecko_front_key.png",
+          "camera": {
+            "position": [
+              2.3592,
+              1.7376,
+              -2.7826
+            ],
+            "target": [
+              -0.0029,
+              0.1875,
+              0.2407
+            ],
+            "fov": 42,
+            "azimuthDeg": 38,
+            "elevationDeg": 22,
+            "zoom": 2.9
+          },
+          "lighting": {
+            "preset": "sunlit_voxel",
+            "sunAzimuthDeg": 215,
+            "sunElevationDeg": 40
+          }
+        },
+        "side_raking": {
+          "file": "climbing_gecko_side_raking.png",
+          "camera": {
+            "position": [
+              2.3592,
+              1.7376,
+              -2.7826
+            ],
+            "target": [
+              -0.0029,
+              0.1875,
+              0.2407
+            ],
+            "fov": 42,
+            "azimuthDeg": 38,
+            "elevationDeg": 22,
+            "zoom": 2.9
+          },
+          "lighting": {
+            "preset": "sunlit_voxel",
+            "sunAzimuthDeg": 115,
+            "sunElevationDeg": 24
+          }
+        },
+        "backlight": {
+          "file": "climbing_gecko_backlight.png",
+          "camera": {
+            "position": [
+              2.3592,
+              1.7376,
+              -2.7826
+            ],
+            "target": [
+              -0.0029,
+              0.1875,
+              0.2407
+            ],
+            "fov": 42,
+            "azimuthDeg": 38,
+            "elevationDeg": 22,
+            "zoom": 2.9
+          },
+          "lighting": {
+            "preset": "sunlit_voxel",
+            "sunAzimuthDeg": 36,
+            "sunElevationDeg": 18
+          }
+        },
+        "closeup_key": {
+          "file": "climbing_gecko_closeup_key.png",
+          "camera": {
+            "position": [
+              1.2097,
+              0.9918,
+              -1.8598
+            ],
+            "target": [
+              -0.0029,
+              0.2025,
+              -0.0621
+            ],
+            "fov": 42,
+            "azimuthDeg": 34,
+            "elevationDeg": 20,
+            "zoom": 5.2
+          },
+          "lighting": {
+            "preset": "sunlit_voxel",
+            "sunAzimuthDeg": 215,
+            "sunElevationDeg": 38
+          }
+        },
+        "closeup_backlight": {
+          "file": "climbing_gecko_closeup_backlight.png",
+          "camera": {
+            "position": [
+              1.2097,
+              0.9918,
+              -1.8598
+            ],
+            "target": [
+              -0.0029,
+              0.2025,
+              -0.0621
+            ],
+            "fov": 42,
+            "azimuthDeg": 34,
+            "elevationDeg": 20,
+            "zoom": 5.2
+          },
+          "lighting": {
+            "preset": "sunlit_voxel",
+            "sunAzimuthDeg": 42,
+            "sunElevationDeg": 16
+          }
+        }
+      },
+      "movingLightGif": "climbing_gecko_moving_light.gif"
+    }
+  }
+}
