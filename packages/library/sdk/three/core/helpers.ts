@@ -468,10 +468,10 @@ const SHARED_TEX_SLOTS = [
 ] as const;
 
 export const texTransformSig = (t: THREE.Texture): string =>
-  `${t.repeat.x},${t.repeat.y},${t.offset.x},${t.offset.y},${t.center.x},${t.center.y},${t.rotation},${t.channel}`;
+  `${t.repeat.x},${t.repeat.y},${t.offset.x},${t.offset.y},${t.center.x},${t.center.y},${t.rotation},${t.channel},${t.colorSpace}`;
 
 export const texSamplerSig = (t: THREE.Texture): string =>
-  `${t.magFilter},${t.minFilter},${t.wrapS},${t.wrapT},${t.colorSpace},${t.flipY ? 1 : 0}`;
+  `${t.magFilter},${t.minFilter},${t.wrapS},${t.wrapT},${t.flipY ? 1 : 0}`;
 
 const reconcileSlotTex = (
   mat: THREE.MeshStandardMaterial,
@@ -491,6 +491,7 @@ const reconcileSlotTex = (
     orig.center.copy(val.center);
     orig.rotation = val.rotation;
     orig.channel = val.channel;
+    orig.colorSpace = val.colorSpace;
     orig.matrixAutoUpdate = val.matrixAutoUpdate;
     st.txSig.set(orig, sig);
   }

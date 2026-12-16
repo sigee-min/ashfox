@@ -562,6 +562,57 @@ const testSharedTextureSamplerIsolation = (): void => {
     [0.0625, 0.0625],
     'transformed terrain clone retains its tile repeat',
   );
+
+  // Regression test: glTF loads shared textures with NoColorSpace before assignTexture clones
+  // KHR_texture_transform slots and sets SRGBColorSpace. An unused shared base must adopt both
+  // the transform and SRGBColorSpace, while rejecting later clones with a conflicting colorSpace.
+  const atlasSource = new THREE.Source({ width: 512, height: 512 });
+  const sharedAtlas = new THREE.Texture();
+  sharedAtlas.source = atlasSource;
+  sharedAtlas.magFilter = THREE.LinearFilter;
+  sharedAtlas.minFilter = THREE.LinearFilter;
+  sharedAtlas.colorSpace = THREE.NoColorSpace;
+
+  const srgbClone = sharedAtlas.clone();
+  srgbClone.source = atlasSource;
+  srgbClone.repeat.set(0.25, 0.25);
+  srgbClone.colorSpace = THREE.SRGBColorSpace;
+
+  const linearClone = sharedAtlas.clone();
+  linearClone.source = atlasSource;
+  linearClone.repeat.set(0.25, 0.25);
+  linearClone.colorSpace = THREE.NoColorSpace;
+
+  const srgbMat = new THREE.MeshStandardMaterial({ name: 'world_terrain_srgb', map: srgbClone });
+  const linearMat = new THREE.MeshStandardMaterial({
+    name: 'world_terrain_linear',
+    aoMap: linearClone,
+  });
+  const atlasRoot = new THREE.Group();
+  atlasRoot.add(
+    new THREE.Mesh(new THREE.PlaneGeometry(), srgbMat),
+    new THREE.Mesh(new THREE.PlaneGeometry(), linearMat),
+  );
+
+  const atlasKeyOf = new WeakMap<THREE.Texture, string>([[sharedAtlas, 'atlas_base']]);
+  const atlasBySource = new WeakMap<THREE.Source<unknown>, Map<string, THREE.Texture>>([
+    [atlasSource, new Map([[texSamplerSig(sharedAtlas), sharedAtlas]])],
+  ]);
+  const atlasTxSig = new WeakMap<THREE.Texture, string>();
+
+  reconcileSharedTexClones(atlasRoot, {
+    keyOf: atlasKeyOf,
+    bySource: atlasBySource,
+    txSig: atlasTxSig,
+  });
+  assert.equal(srgbMat.map, sharedAtlas, 'sRGB transform clone reconciles to shared atlas');
+  assert.equal(sharedAtlas.colorSpace, THREE.SRGBColorSpace, 'shared atlas adopts SRGBColorSpace');
+  assert.deepEqual(sharedAtlas.repeat.toArray(), [0.25, 0.25], 'shared atlas adopts UV repeat');
+  assert.equal(
+    linearMat.aoMap,
+    linearClone,
+    'conflicting NoColorSpace clone is not merged into sRGB shared atlas',
+  );
 };
 
 const testCanonicalWiringHardCut = (): void => {
