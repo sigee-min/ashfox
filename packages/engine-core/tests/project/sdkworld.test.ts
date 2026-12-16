@@ -484,7 +484,7 @@ const uToks =
 for (const s of uToks.split(',')) assert.ok(unitySrc.includes(s), `Unity SDK missing ${s}`);
 const unityFoliageSh = sdks.unity.find((f) => f.fileName === 'AshfoxWorldFoliageMask.shader')!;
 assert.match(unityFoliageSh.content, /Shader "Ashfox\/WorldFoliageMask"/);
-assert.match(unityFoliageSh.content, /floor\(v\.uv1\.x\)/);
+assert.match(unityFoliageSh.content, /ashfoxFloraWindDisp\(v\.uv1/);
 const godotSrc = sdks.godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
 const gToks =
   'class AshfoxWorldHandle:,func load_world(,func is_walkable_at(,spawnPoints,func roll_encounter(,func _index_and_share_scope(,world_leaf_block,SHADOW_CASTING_SETTING_OFF,func update_flora(';

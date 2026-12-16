@@ -71,6 +71,7 @@ const defaults: readonly Binding[] = [
   ['WATER_GOD_RAY_STRENGTH', w.godRayStrength.toFixed(2)],
   ['WATER_UNDERWATER_CLARITY', w.underwaterClarity.toFixed(2)],
 ];
+export const aerialDefines = (target: Target) => shaderDefines(target, aerialRange);
 export const wetnessDefines = (target: Target) => shaderDefines(target, wetnessBindings);
 export const waterDefines = (target: Target) =>
   shaderDefines(target, [
@@ -117,10 +118,7 @@ export const waterDefines = (target: Target) =>
     ['SNELL_CRIT_COS', f(T.snellCritCos), 'WATER_SNELL_CRIT_COS'],
     ['UW_TINT_RGB', rgb(T.underwaterTint), 'WATER_UW_TINT'],
     ['UW_EXT_RGB', rgb(T.underwaterExtinction), 'WATER_UW_EXT'],
-    ['AERIAL_NEAR_M', f(A.aerialNearMeters)],
     ...aerialRange,
-    ['AERIAL_RAYLEIGH_GAIN', f(0.88)],
-    ['AERIAL_MIE_GAIN', f(0.28)],
     ['BLOOM_SAFE_MAX_LUM', f(T.bloomSafeMaxLum), 'WATER_BLOOM_SAFE_MAX_LUM'],
     cutoff,
     ...ripple,

@@ -258,11 +258,24 @@ vec4 ashfoxEvalAerialFog(
   return vec4(inscatter, min(fogAlpha, 0.96));
 }
 
-// Terrain-array mid/far scatter palette (Godot 4, Unity 6) with the sun Mie lobe.
-vec3 ashfoxAerialTerrainScatter(vec3 zenith, vec3 horizon, vec3 fogColor, vec3 sunColor, float sunDot, float farMix) {
+// Shared native aerial perspective, height fog, and valley mist (Godot 4, Unity 6).
+vec4 ashfoxEvalNativeAerial(
+  vec3 camPos, vec3 worldPos, float midM, float farM, float refY, float density, float heightFalloff,
+  vec2 valleyMist, vec3 zenith, vec3 horizon, vec3 fogColor, vec3 sunDir, vec3 sunColor,
+  float skyAccess, float cameraSubterranean
+) {
+  vec3 ray = worldPos - camPos;
+  float dist = length(ray);
+  float farMix = smoothstep(midM, farM, dist);
+  float sunLen = length(sunDir);
+  float sunDot = max(dot(ray / max(dist, 0.0001), sunLen > 0.0001 ? sunDir / sunLen : vec3(0.0, 1.0, 0.0)), 0.0);
   vec3 midSteel = mix(zenith * 1.12, mix(vec3(0.46, 0.62, 0.82), horizon, 0.28), 0.54);
   vec3 farHaze = mix(mix(vec3(0.58, 0.74, 0.92), horizon, 0.65), fogColor, 0.42);
-  return mix(midSteel, farHaze, farMix) + sunColor * ashfoxAerialMiePhase(sunDot) * 0.28 * farMix;
+  vec3 scatter = mix(midSteel, farHaze, farMix) + sunColor * ashfoxAerialMiePhase(sunDot) * 0.28 * farMix;
+  return ashfoxEvalAerialFog(
+    dist, camPos.y, worldPos.y, refY, density, heightFalloff,
+    valleyMist.x, valleyMist.y, scatter, skyAccess, cameraSubterranean
+  );
 }
 // @ashfox:generated-end aerial
 
@@ -349,11 +362,9 @@ void vertex() {
 	v_wet_world_pos = world_pos;
 	v_wet_world_norm = wn;
 
-	float far_mix = smoothstep(ASHFOX_AERIAL_MID_M, ASHFOX_AERIAL_FAR_M, dist);
-	float sun_dot = max(dot(-wv, normalize(sun_dir)), 0.0);
-	vec3 scatter_col = ashfoxAerialTerrainScatter(sky_color, horizon_color, fog_color, sun_color, sun_dot, far_mix);
-	vAshfoxAerial = ashfoxEvalAerialFog(dist, cam_pos.y, world_pos.y, fog_ref_y, fog_density,
-		fog_height_falloff, valley_mist.x, valley_mist.y, scatter_col, sky_access, camera_subterranean_factor);
+	vAshfoxAerial = ashfoxEvalNativeAerial(cam_pos, world_pos, ASHFOX_AERIAL_MID_M, ASHFOX_AERIAL_FAR_M,
+		fog_ref_y, fog_density, fog_height_falloff, valley_mist, sky_color, horizon_color, fog_color,
+		sun_dir, sun_color, sky_access, camera_subterranean_factor);
 }
 
 float ashfoxPomFetch(vec2 uv, float layer) {

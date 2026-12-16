@@ -208,6 +208,7 @@
     [Serializable] public sealed class AshfoxGrade { public float[] coolRgb, warmRgb; public float saturation, contrast; }
     [Serializable] public sealed class AshfoxClouds { public float coverage, altitude; }
     [Serializable] public sealed class AshfoxBloom { public float threshold, intensity; }
+    [Serializable] public sealed class AshfoxValleyMist { public float altitude, density; }
     [Serializable] public sealed class AshfoxAtmosphere
     {
         public float exposureEv, nightEmissiveGain, sunElevationDeg, sunAzimuthDeg;
@@ -217,6 +218,7 @@
         public AshfoxGrade grade;
         public AshfoxBloom bloom;
         public AshfoxClouds clouds;
+        public AshfoxValleyMist valleyMist;
     }
     [Serializable] public sealed class AshfoxWorldCameraSpawn { public ResolvedCamera camera { get; internal set; } public float[] position = Array.Empty<float>(); public float[] target = Array.Empty<float>(); public float fovDeg = 46f; public float minDistance = 6f; public float maxDistance = 300f; }
     [Serializable] public sealed class AshfoxWorldManifest
@@ -226,7 +228,7 @@
         public int schemaVersion = 1; public string id = ""; public bool streaming; public float size; public float chunkSize; public int chunksPerAxis;
         public AshfoxAtmosphere atmosphere;
         public AshfoxWorldPlayableBounds playableBounds = new AshfoxWorldPlayableBounds(); public AshfoxWorldCameraSpawn cameraSpawn = new AshfoxWorldCameraSpawn();
-        public float heightMin; public float heightMax; public string horizonFile = ""; public string canopyFile = ""; public AshfoxWorldHeightBinFormat heightBin = new AshfoxWorldHeightBinFormat();
+        public float heightMin; public float heightMax; public float seaLevel; public string horizonFile = ""; public string canopyFile = ""; public AshfoxWorldHeightBinFormat heightBin = new AshfoxWorldHeightBinFormat();
         public AshfoxWorldState worldState = new AshfoxWorldState(); public AshfoxWorldNavGraph navGraph = new AshfoxWorldNavGraph();
         public AshfoxWorldCave[] caves = Array.Empty<AshfoxWorldCave>();
         public AshfoxWorldSettlement[] settlements = Array.Empty<AshfoxWorldSettlement>();
@@ -243,7 +245,7 @@
         private readonly Dictionary<(int, int), AshfoxChunkRecord> _chunks = new Dictionary<(int, int), AshfoxChunkRecord>();
         private readonly List<(int, int)> _chunkKeyScratch = new List<(int, int)>();
         private readonly Action _onDispose; private bool _disposed; private Material _waterMaterial; private float _waterTime;
-        private bool _waterSceneColorWarned; private bool _hasWaterAtmosphere; private Vector3 _waterSunDir; private Color _waterSunColor, _waterSkyColor, _waterHorizonColor;
+        private bool _waterSceneColorWarned; private bool _hasWaterAtmosphere; private Vector3 _waterSunDir; private Color _waterSunColor, _waterSkyColor, _waterHorizonColor, _waterFogColor; private float _waterFogDensity;
         private float _floraTime;
         private float _wetRainIntensity; private float _wetTargetRain; private float _wetSurface; private float _wetPuddle; private float _wetRippleTime;
         private Texture2D _shoreTex; private Vector4 _shoreBounds = Vector4.zero; private Vector4 _shoreRange = new Vector4(0f, 1f, 0f, 0f);
@@ -255,6 +257,7 @@
         private readonly HashSet<Material> _waterMatSet = new HashSet<Material>();
         private readonly List<Renderer> _floraRenderers = new List<Renderer>();
         private readonly List<Material> _floraMaterials = new List<Material>();
+        private readonly Dictionary<Material, float> _floraBaseAmp = new Dictionary<Material, float>();
         private readonly HashSet<Material> _scatterMaterials = new HashSet<Material>();
         private readonly HashSet<Material> _floraMatSet = new HashSet<Material>();
         private readonly HashSet<Material> _terrainArrayMatSet = new HashSet<Material>();

@@ -142,6 +142,17 @@
                 if (m.HasProperty("_FloraTime")) m.SetFloat("_FloraTime", floraTime);
             }
         }
+        private void PushFloraWind()
+        {
+            float maxAmp = AshfoxSdkTuning.WEATHER_TUNING.floraMaxAmp;
+            for (int i = _floraMaterials.Count - 1; i >= 0; i--)
+            {
+                var m = _floraMaterials[i];
+                if (m == null) { _floraMaterials.RemoveAt(i); continue; }
+                if (m.HasProperty("_FloraAmp") && _floraBaseAmp.TryGetValue(m, out float baseAmp))
+                    m.SetFloat("_FloraAmp", Mathf.Clamp(baseAmp * _windSpeed, 0f, maxAmp));
+            }
+        }
         private void PushSkyTime(float skyTime)
         {
             Shader.SetGlobalFloat("_AshfoxSkyTime", skyTime);
@@ -254,6 +265,8 @@
             if (m.HasProperty("_SunColor")) m.SetColor("_SunColor", _waterSunColor);
             if (m.HasProperty("_SkyColor")) m.SetColor("_SkyColor", _waterSkyColor);
             if (m.HasProperty("_HorizonColor")) m.SetColor("_HorizonColor", _waterHorizonColor);
+            if (m.HasProperty("_FogColor")) m.SetColor("_FogColor", _waterFogColor);
+            if (m.HasProperty("_FogDensity")) m.SetFloat("_FogDensity", _waterFogDensity);
         }
         private void PushWaterAtmosphere()
         {

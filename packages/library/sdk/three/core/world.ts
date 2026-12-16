@@ -22,6 +22,7 @@ import {
   unregisterWaterPostEntries,
 } from './worldFlora';
 import { worldModelBindings } from '../../spec/lifeModels';
+import { WEATHER_TUNING } from '../../spec/ambient';
 import { createWorldLifeController } from './worldLife';
 import { createWorldParticleBudget } from './worldParticles';
 import { WorldFrameClock } from './worldFrame';
@@ -387,8 +388,8 @@ function createWorldHandle(
     value: activeTime === 'night' ? 0 : floraSunDirUniform.value.y,
   };
   const windVec = {
-    x: floraEnvironment.windSpeed * 0.82,
-    z: floraEnvironment.windSpeed * 0.57,
+    x: floraEnvironment.windSpeed * WEATHER_TUNING.windDirX,
+    z: floraEnvironment.windSpeed * WEATHER_TUNING.windDirZ,
   };
   let disposed = false;
   let stillLodHeld = false;
@@ -682,8 +683,8 @@ function createWorldHandle(
       activeProfile = hit;
       weatherVfx.setProfile(hit);
       floraEnvironment.windSpeed = hit.windSpeed;
-      windVec.x = floraEnvironment.windSpeed * 0.82;
-      windVec.z = floraEnvironment.windSpeed * 0.57;
+      windVec.x = floraEnvironment.windSpeed * WEATHER_TUNING.windDirX;
+      windVec.z = floraEnvironment.windSpeed * WEATHER_TUNING.windDirZ;
       atmosphere?.syncWetness();
       applyAtmo();
       syncWaterWetness();

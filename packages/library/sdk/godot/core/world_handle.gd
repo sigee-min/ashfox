@@ -72,6 +72,10 @@ class AshfoxWorldHandle:
 		if parent_node != null:
 			parent_node.add_child(root)
 		active_time_stage = str(data.get("worldState", {}).get("defaultStage", ""))
+		var presets: Array = data.get("worldState", {}).get("weatherPresets", [])
+		if not presets.is_empty():
+			_wind_speed = float(presets[0].get("windSpeed", 1.0))
+			_weather_wind = Vector2(WEATHER_TUNING.calmWindX, WEATHER_TUNING.calmWindZ) * _wind_speed
 
 	func _find_chunk_meta(cx: int, cz: int) -> Dictionary:
 		return _chunk_meta_by_key.get("%d_%d" % [cx, cz], {})

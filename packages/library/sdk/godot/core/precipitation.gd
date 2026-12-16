@@ -147,24 +147,25 @@
 		else:
 			_columns.update(_column_pixels)
 
-	const WEATHER_SKY := {"night":Color(0.22,0.26,0.36), "dawn":Color(0.95,0.82,0.74), "golden_hour":Color(1,0.8,0.58)}
 	const WEATHER_LAYERS := ["rain", "snow", "splash"]
 
 	func _weather_layer(kind: String, count: int, intensity: float, eye: Vector3) -> void:
 		var p: Dictionary = _weather_effects[kind]
+		var w := WEATHER_TUNING
 		var node := _vfx_bucket(kind, p, true)
 		_prepare_bucket(node, count, eye)
 		var mat := node.material_override as ShaderMaterial
 		var rain := kind == "rain"
 		var size := Vector2.ONE * float(p.sizeStart)
 		if rain:
-			size = Vector2(maxf(0.012, p.sizeStart * 0.45), 0.55)
+			size = Vector2(maxf(w.rainMinWidth, p.sizeStart * w.rainWidthScale), w.rainHeight)
 		elif kind == "splash":
-			size = Vector2(1, 0.72) * maxf(0.08, p.sizeStart * 1.4)
+			size = Vector2(1, w.splashAspect) * maxf(w.splashMinWidth, p.sizeStart * w.splashWidthScale)
 		var color := Color(p.colorStart).srgb_to_linear()
-		var sky: Color = WEATHER_SKY.get(active_time_stage, Color.WHITE)
+		var rgb: Array = w.skyTintNightRgb if active_time_stage == "night" else (w.skyTintDawnRgb if active_time_stage == "dawn" else (w.skyTintGoldenHourRgb if active_time_stage == "golden_hour" else []))
+		var sky := Color.WHITE if rgb.is_empty() else Color(rgb[0], rgb[1], rgb[2])
 		if _has_aerial_params:
-			sky = sky.lerp(_aerial_sky_color.srgb_to_linear() * maxf(0.3, sky.get_luminance()), 0.45)
+			sky = sky.lerp(_aerial_sky_color.srgb_to_linear() * maxf(w.skyTintMinLuma, sky.get_luminance()), w.skyTintMix)
 		color *= sky
 		color.a = p.alphaStart * intensity
 		_set_particle_param(mat, "mode", WEATHER_LAYERS.find("snow" if kind == "ash" else kind))
@@ -173,7 +174,7 @@
 		var volume_size := Vector3(WEATHER_WIDTH, WEATHER_HEIGHT, WEATHER_WIDTH)
 		_set_particle_param(mat, "volume_size", volume_size)
 		_set_particle_param(mat, "origin", eye - Vector3(volume_size.x * 0.5, WEATHER_BELOW, volume_size.z * 0.5))
-		_set_particle_param(mat, "velocity", Vector3(_weather_wind.x * p.windCoupling, minf(-6.0 if rain else -0.6, p.buoyancy), _weather_wind.y * p.windCoupling))
+		_set_particle_param(mat, "velocity", Vector3(_weather_wind.x * p.windCoupling, minf(w.rainMaxBuoyancy if rain else w.snowMaxBuoyancy, p.buoyancy), _weather_wind.y * p.windCoupling))
 		_set_particle_param(mat, "curl", p.curlStrength)
 		_set_particle_param(mat, "columns", _columns)
 		_set_particle_param(mat, "map_bounds", Vector4(_column_origin.x, _column_origin.y, _column_range.x, _column_range.y))

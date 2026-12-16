@@ -2,6 +2,7 @@ import { ParticleMembership, particleQuad, particleMesh } from './worldParticleP
 import { environment } from '../../content/environment';
 import * as THREE from 'three';
 import {
+  WEATHER_TUNING,
   weatherResponse,
   WORLD_AMBIENT_TUNING,
   WEATHER_VOLUME,
@@ -48,27 +49,7 @@ export interface AshfoxWorldWeatherRuntimeController extends AshfoxWorldWeatherC
   setOcclusionQuery(query: WeatherOcclusionHeightQuery | undefined): void;
 }
 
-const CALM_WIND: LifeGroundPoint = { x: 0.7, z: 0.3 };
-
-const DEFAULT_RAIN = Object.freeze({
-  color: '#c8dcf0',
-  alpha: 0.48,
-  fallSpeed: -14,
-  windCoupling: 0.45,
-  curlStrength: 0.05,
-  width: 0.018,
-  height: 0.55,
-});
-const DEFAULT_SNOW = Object.freeze({
-  color: '#f4f8ff',
-  alpha: 0.82,
-  fallSpeed: -1.4,
-  windCoupling: 0.85,
-  curlStrength: 0.65,
-  width: 0.085,
-  height: 0.085,
-});
-const DEFAULT_SPLASH = Object.freeze({ color: '#e6f4fc', alpha: 0.75, width: 0.14, height: 0.1 });
+const CALM_WIND: LifeGroundPoint = { x: WEATHER_TUNING.calmWindX, z: WEATHER_TUNING.calmWindZ };
 
 interface WeatherLayer {
   readonly geometry: THREE.InstancedBufferGeometry;
@@ -95,18 +76,18 @@ function createWeatherLayer(name: string, shared: WeatherUniforms, mode: number)
     fragmentShader: shaders.worldWeatherFrag,
     uniforms: Object.assign(THREE.UniformsUtils.clone(THREE.UniformsLib.fog), {
       uTime: shared.time,
-      uSoftFade: { value: 0.4 },
+      uSoftFade: { value: WEATHER_TUNING.defaultSoftFade },
       uMode: { value: mode },
       uIntensity: { value: 0 },
       uVolumeOrigin: shared.volumeOrigin,
       uVolumeSize: shared.volumeSize,
       uWind: shared.wind,
-      uFallSpeed: { value: DEFAULT_RAIN.fallSpeed },
-      uWindCoupling: { value: DEFAULT_RAIN.windCoupling },
-      uCurlStrength: { value: DEFAULT_RAIN.curlStrength },
-      uSize: { value: new THREE.Vector2(DEFAULT_RAIN.width, DEFAULT_RAIN.height) },
-      uColor: { value: new THREE.Color(DEFAULT_RAIN.color) },
-      uAlpha: { value: DEFAULT_RAIN.alpha },
+      uFallSpeed: { value: WEATHER_TUNING.rainFallSpeed },
+      uWindCoupling: { value: WEATHER_TUNING.rainWindCoupling },
+      uCurlStrength: { value: WEATHER_TUNING.rainCurlStrength },
+      uSize: { value: new THREE.Vector2(WEATHER_TUNING.rainWidth, WEATHER_TUNING.rainHeight) },
+      uColor: { value: new THREE.Color(WEATHER_TUNING.rainColorHex) },
+      uAlpha: { value: WEATHER_TUNING.rainAlpha },
       uSkyTint: shared.skyTint,
       uOcclusionMap: shared.occlusionMap,
       uOcclusionBounds: shared.occlusionBounds,
@@ -116,22 +97,24 @@ function createWeatherLayer(name: string, shared: WeatherUniforms, mode: number)
   return { geometry, material: mesh.material, mesh };
 }
 
-const STAGE_SKY_TINT: Readonly<Record<string, readonly [number, number, number]>> = {
-  night: [0.22, 0.26, 0.36],
-  dawn: [0.95, 0.82, 0.74],
-  golden_hour: [1, 0.8, 0.58],
-};
-
 function updateSkyTint(out: THREE.Vector3, timeStage: string, skyColor?: THREE.Color): void {
-  const base = STAGE_SKY_TINT[timeStage];
+  const base =
+    timeStage === 'night'
+      ? WEATHER_TUNING.skyTintNightRgb
+      : timeStage === 'dawn'
+        ? WEATHER_TUNING.skyTintDawnRgb
+        : timeStage === 'golden_hour'
+          ? WEATHER_TUNING.skyTintGoldenHourRgb
+          : undefined;
   let r = base ? base[0] : 1;
   let g = base ? base[1] : 1;
   let b = base ? base[2] : 1;
   if (skyColor) {
-    const lum = Math.max(0.3, 0.2126 * r + 0.7152 * g + 0.0722 * b);
-    r = r * 0.55 + skyColor.r * lum * 0.45;
-    g = g * 0.55 + skyColor.g * lum * 0.45;
-    b = b * 0.55 + skyColor.b * lum * 0.45;
+    const lum = Math.max(WEATHER_TUNING.skyTintMinLuma, 0.2126 * r + 0.7152 * g + 0.0722 * b);
+    const k = WEATHER_TUNING.skyTintMix;
+    r = r * (1 - k) + skyColor.r * lum * k;
+    g = g * (1 - k) + skyColor.g * lum * k;
+    b = b * (1 - k) + skyColor.b * lum * k;
   }
   out.set(r, g, b);
 }
@@ -142,22 +125,33 @@ function applyPrecipPreset(
   preset: WorldAmbientPreset | undefined,
 ): void {
   const u = mat.uniforms;
-  u.uSoftFade!.value = preset?.softFade ?? 0.4;
+  const w = WEATHER_TUNING;
+  u.uSoftFade!.value = preset?.softFade ?? w.defaultSoftFade;
   const isRain = kind === 'rain';
-  const def = isRain ? DEFAULT_RAIN : DEFAULT_SNOW;
   u.uMode!.value = isRain ? 0 : 1;
-  u.uFallSpeed!.value = preset ? Math.min(isRain ? -6 : -0.6, preset.buoyancy) : def.fallSpeed;
-  u.uWindCoupling!.value = preset?.windCoupling ?? def.windCoupling;
-  u.uCurlStrength!.value = preset?.curlStrength ?? def.curlStrength;
+  u.uFallSpeed!.value = preset
+    ? Math.min(isRain ? w.rainMaxBuoyancy : w.snowMaxBuoyancy, preset.buoyancy)
+    : isRain
+      ? w.rainFallSpeed
+      : w.snowFallSpeed;
+  u.uWindCoupling!.value =
+    preset?.windCoupling ?? (isRain ? w.rainWindCoupling : w.snowWindCoupling);
+  u.uCurlStrength!.value =
+    preset?.curlStrength ?? (isRain ? w.rainCurlStrength : w.snowCurlStrength);
   const size = u.uSize!.value as THREE.Vector2;
   if (isRain) {
-    size.set(preset ? Math.max(0.012, preset.sizeStart * 0.45) : def.width, def.height);
+    size.set(
+      preset ? Math.max(w.rainMinWidth, preset.sizeStart * w.rainWidthScale) : w.rainWidth,
+      w.rainHeight,
+    );
   } else {
-    const s = preset?.sizeStart ?? def.width;
+    const s = preset?.sizeStart ?? w.snowSize;
     size.set(s, s);
   }
-  (u.uColor!.value as THREE.Color).set(preset?.colorStart ?? def.color);
-  u.uAlpha!.value = preset?.alphaStart ?? def.alpha;
+  (u.uColor!.value as THREE.Color).set(
+    preset?.colorStart ?? (isRain ? w.rainColorHex : w.snowColorHex),
+  );
+  u.uAlpha!.value = preset?.alphaStart ?? (isRain ? w.rainAlpha : w.snowAlpha);
 }
 
 function applySplashPreset(
@@ -165,12 +159,15 @@ function applySplashPreset(
   preset: WorldAmbientPreset | undefined,
 ): void {
   const u = mat.uniforms;
-  u.uSoftFade!.value = preset?.softFade ?? 0.4;
+  const w = WEATHER_TUNING;
+  u.uSoftFade!.value = preset?.softFade ?? w.defaultSoftFade;
   u.uMode!.value = 2;
-  const w = preset ? Math.max(0.08, preset.sizeStart * 1.4) : DEFAULT_SPLASH.width;
-  (u.uSize!.value as THREE.Vector2).set(w, w * 0.72);
-  (u.uColor!.value as THREE.Color).set(preset?.colorStart ?? DEFAULT_SPLASH.color);
-  u.uAlpha!.value = preset?.alphaStart ?? DEFAULT_SPLASH.alpha;
+  const width = preset
+    ? Math.max(w.splashMinWidth, preset.sizeStart * w.splashWidthScale)
+    : w.splashWidth;
+  (u.uSize!.value as THREE.Vector2).set(width, preset ? width * w.splashAspect : w.splashHeight);
+  (u.uColor!.value as THREE.Color).set(preset?.colorStart ?? w.splashColorHex);
+  u.uAlpha!.value = preset?.alphaStart ?? w.splashAlpha;
 }
 
 class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {

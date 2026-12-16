@@ -130,16 +130,17 @@
 		var peak := maxf(key.v, 0.0001)
 		var tint := Color(key.r / peak, key.g / peak, key.b / peak).linear_to_srgb()
 		var warmth := 1.0 - clampf((light_el - 12) / 42, 0, 1)
-		tint = Color("#9ab0e6").lerp(tint.lerp(Color("#ffba73"), warmth * 0.35), day)
+		tint = Color(t.sunNightHex).lerp(tint.lerp(Color(t.sunWarmHex), warmth * t.sunWarmMix), day)
 		if 1 - day > t.nightKeyTintThreshold:
 			tint = tint.lerp(Color(t.nightSkyFillHex), (1 - day) * t.nightKeyTintMix)
 		var twilight := 0.0 if night else 1 - day
 		var fill := float(t.nightFillRatio) if night else 1.0
-		var energy := (lerpf(maxf(0.32, 0.48 * peak / 1.12), peak * 2.65, day) + float(t.twilightKeyBoost) * twilight) * fill
-		_stage_scale = clampf(energy / maxf(peak * 2.65, 0.32), 0, 1)
-		_block_gain = float(_look.nightEmissiveGain) * float({"night": 1, "golden_hour": 0.55, "dawn": 0.25}.get(active_time_stage, 0))
+		var energy := (lerpf(maxf(t.sunNightMin, t.sunNightBase * peak / t.refSunKeyMax), peak * t.sunKeyScale, day) + float(t.twilightKeyBoost) * twilight) * fill
+		_stage_scale = clampf(energy / maxf(peak * t.sunKeyScale, t.sunNightMin), 0, 1)
+		var stage_gain := 1.0 if night else (float(t.emissiveGoldenHourGain) if active_time_stage == "golden_hour" else (float(t.emissiveDawnGain) if active_time_stage == "dawn" else 0.0))
+		_block_gain = float(_look.nightEmissiveGain) * stage_gain
 		_aerial_sun_dir = _direction(az, elevation)
-		_aerial_sun_color = tint * (0.2 + 0.8 * day)
+		_aerial_sun_color = tint * (t.skyNightSunScale + (1.0 - t.skyNightSunScale) * day)
 		return {"direction": _direction(az, light_el), "energy": energy, "color": tint, "day": day, "fill": fill, "twilight": twilight}
 
 	func _resolve_fill(stage: Dictionary, sun: Dictionary) -> Dictionary:
@@ -147,12 +148,12 @@
 		var day := float(sun.day)
 		var ambient := _linear_rgb(stage.get("ambientRgb", t.fallbackAmbientRgb))
 		var sky := _linear_rgb(_look.skyBounceRgb).linear_to_srgb()
-		sky = _aerial_sky_color.lerp(sky, 0.45).lerp(Color.WHITE, t.hemiSkyMixWhite)
+		sky = _aerial_sky_color.lerp(sky, t.hemiSkyBounceMix).lerp(Color.WHITE, t.hemiSkyMixWhite)
 		sky = sky.lerp(ambient.linear_to_srgb(), day * t.hemiDayAmbientMix)
 		sky = sky.lerp(Color(t.nightSkyFillHex), (1 - day) * t.nightHemiSkyMix)
 		var ground := _rgb8(_look.groundBounceRgb).lerp(_aerial_fog_color, t.hemiGroundFogMix)
 		var warm := Color(t.hemiGroundWarmHex).lerp(Color.WHITE, t.hemiGroundWarmWhiteMix)
-		ground = ground.lerp(Color(t.hemiGroundCoolHex).lerp(warm, day), day * 0.25)
+		ground = ground.lerp(Color(t.hemiGroundCoolHex).lerp(warm, day), day * t.hemiGroundDayMix)
 		ground = ground.lerp(Color(t.nightBounceFillHex), (1 - day) * t.nightHemiBounceMix)
 		var boost := float(t.nightHemiBoost if active_time_stage == "night" else t.twilightHemiBoost)
 		var energy := (1 + float(t.hemiDayBoost) * day + boost * (1 - day)) * float(sun.fill)
@@ -178,7 +179,7 @@
 		var sun := _resolve_sun(stage)
 		_aerial_sky_color = Color(stage.get("skyColor", WORLD_ATMO_TUNING.fallbackSkyColor))
 		_aerial_horizon_color = Color(stage.get("horizonColor", WORLD_ATMO_TUNING.fallbackHorizonColor))
-		_aerial_fog_color = Color(stage.get("fogColor", _look.get("fogColor"))).lerp(_aerial_horizon_color, 0.32)
+		_aerial_fog_color = Color(stage.get("fogColor", _look.get("fogColor"))).lerp(_aerial_horizon_color, WORLD_ATMO_TUNING.fogHorizonMix)
 		_aerial_fog_density = maxf(0, stage.get("fogDensity", _look.get("fogDensity"))) * _active_weather_mult()
 		_flora_sun_dir = _aerial_sun_dir
 		_has_aerial_params = true

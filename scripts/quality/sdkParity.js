@@ -88,6 +88,7 @@ const REQUIRED_SHADER_BLOCKS = Object.freeze({
     'aerial',
     'wetness',
   ],
+  'packages/library/sdk/three/adapters/v185/shaders/worldFlora.glsl': ['flora'],
   'packages/library/sdk/godot/adapters/v4/shaders/ashfox_terrain_arr.gdshader': [
     'noise',
     'surface',
@@ -98,10 +99,14 @@ const REQUIRED_SHADER_BLOCKS = Object.freeze({
   'packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_scatter.gdshader': [
     'noise',
     'wetness',
+    'aerial',
+    'flora',
   ],
   'packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_foliage.gdshader': [
     'noise',
     'wetness',
+    'aerial',
+    'flora',
   ],
   'packages/library/sdk/godot/adapters/v4/shaders/ashfox_crowd_skin.gdshader': ['noise', 'wetness'],
   'packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldTerrainArray.shader': [
@@ -114,10 +119,14 @@ const REQUIRED_SHADER_BLOCKS = Object.freeze({
   'packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldFoliageMask.shader': [
     'noise',
     'wetness',
+    'aerial',
+    'flora',
   ],
   'packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldLeafBlock.shader': [
     'noise',
     'wetness',
+    'flora',
+    'aerial',
   ],
   'packages/library/sdk/unity/adapters/v6/shaders/AshfoxCrowdSkin.shader': ['noise', 'wetness'],
   'packages/library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl': [
@@ -149,12 +158,17 @@ const REQUIRED_SHADER_BLOCKS = Object.freeze({
   ],
   'packages/library/sdk/three/adapters/v185/shaders/worldWeather.frag.glsl': ['weatherMask'],
   'packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_water.gdshader': [
+    'waterMotion',
     'noise',
     'waterOptics',
     'waterSurface',
     'wetness',
+    'aerial',
   ],
-  'packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldWater.shader': ['waterMotion'],
+  'packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldWater.shader': [
+    'waterMotion',
+    'aerial',
+  ],
   'packages/library/sdk/unity/adapters/v6/shaders/WaterKernels.hlsl': [
     'noise',
     'waterOptics',

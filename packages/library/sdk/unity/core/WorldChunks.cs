@@ -353,8 +353,11 @@
                             else dst.SetFloat("_IsOpaque", 0f);
                         }
                         if (!isScatter) dst.SetFloat("_Cutoff", 0.5f);
-                        dst.SetFloat("_FloraAmp", isGround ? 0.09f : 0.10f);
-                        dst.SetFloat("_FloraFreq", isGround ? 1.45f : 1.15f);
+                        var wt = AshfoxSdkTuning.WEATHER_TUNING;
+                        float baseAmp = isGround ? wt.floraGroundAmp : wt.floraCanopyAmp;
+                        _floraBaseAmp[dst] = baseAmp;
+                        dst.SetFloat("_FloraAmp", Mathf.Clamp(baseAmp * _windSpeed, 0f, wt.floraMaxAmp));
+                        dst.SetFloat("_FloraFreq", isGround ? wt.floraGroundFreq : wt.floraCanopyFreq);
                         if (dst.HasProperty("_AshfoxHasSkyExposure")) dst.SetFloat("_AshfoxHasSkyExposure", hasSkyExp ? 1f : 0f);
                         _sharedChunkMaterials[floraKey] = dst;
                         _ownedChunkMaterials.Track(dst);

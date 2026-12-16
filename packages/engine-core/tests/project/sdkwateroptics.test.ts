@@ -219,8 +219,8 @@ for (const [rel, dialect] of WATER_SHADERS) {
   const gd = sdks.godot.find((f) => f.fileName === 'ashfox_world_water.gdshader')!.content;
   const cs = sdks.unity.find((f) => f.fileName === 'AshfoxWorldWater.shader')!.content;
   for (const [shader, count, prefix, lo, hi] of [
-    [gd, 62, 'WATER_', 'LO', 'HI'],
-    [cs, 51, '', 'MIN', 'MAX'],
+    [gd, 59, 'WATER_', 'LO', 'HI'],
+    [cs, 48, '', 'MIN', 'MAX'],
   ] as const) {
     const defines = new Map<string, string>();
     for (const [, key, value] of shader.matchAll(/#define ASHFOX_(\w+) ([^\n]+)/g)) {

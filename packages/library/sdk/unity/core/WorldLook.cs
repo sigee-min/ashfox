@@ -15,6 +15,7 @@
             public AshfoxClouds clouds;
             public AshfoxGrade grade;
             public AshfoxBloom bloom;
+            public AshfoxValleyMist valleyMist;
             public float exposureEv, nightEmissiveGain;
             public float[] blockLightRgb;
 
@@ -23,8 +24,8 @@
                 sunKeyRgb = sun.keyRgb, skyBounceRgb = bounce.skyRgb, groundBounceRgb = bounce.groundRgb,
                 fogColor = fog.color, fogDensity = fog.density, fogHeightFalloff = fog.heightFalloff,
                 clouds = clouds, alpenglow = sky.alpenglow, mieHalo = sky.mieHalo,
-                exposureEv = exposureEv, grade = grade, bloom = bloom, blockLightRgb = blockLightRgb,
-                nightEmissiveGain = nightEmissiveGain
+                exposureEv = exposureEv, grade = grade, bloom = bloom, valleyMist = valleyMist,
+                blockLightRgb = blockLightRgb, nightEmissiveGain = nightEmissiveGain
             };
         }
 
@@ -81,6 +82,8 @@
         }
         private static Color Rgb(float[] rgb) => new Color(rgb[0], rgb[1], rgb[2]);
         private static Color Bytes(float[] rgb) => Rgb(rgb) * (1f / byte.MaxValue);
+        private static float LinearToSrgb(float v) { float c = Mathf.Clamp01(v); return c <= 0.0031308f ? c * 12.92f : 1.055f * Mathf.Pow(c, 1f / 2.4f) - 0.055f; }
+        private static Color LinearToSrgbColor(Color c) => new Color(LinearToSrgb(c.r), LinearToSrgb(c.g), LinearToSrgb(c.b));
 
         private (Color zenith, Color horizon) ReadAtmosphereSkyColors(AshfoxWorldTimeStage stage)
         {
@@ -95,4 +98,43 @@
             float az = azimuth * Mathf.Deg2Rad, el = elevation * Mathf.Deg2Rad;
             return new Vector3(AshfoxGltfSpace.ToUnityX(Mathf.Sin(az) * Mathf.Cos(el)),
                 Mathf.Sin(el), Mathf.Cos(az) * Mathf.Cos(el)).normalized;
+        }
+
+        private (Vector3 sunDir, Vector3 lightDir, Color zenith, Color horizon, Color haze, float fogDensity,
+            Color ambient, Color tint, float energy, Color key, Color sky, Color ground, float hemiEnergy)
+            EvaluateAtmosphereLighting(AshfoxWorldTimeStage st)
+        {
+            bool night = st.stage == "night";
+            float elevation = st.sunElevationDeg;
+            float lightEl = elevation >= 0f ? elevation : Mathf.Max(18f, 10f - elevation);
+            float day = Mathf.Clamp01((elevation + 6f) / 24f);
+            float warmth = 1f - Mathf.Clamp01((lightEl - 12f) / 42f);
+            var sunDir = SolarDirection(st.sunAzimuthDeg, elevation);
+            var lightDir = SolarDirection(st.sunAzimuthDeg, lightEl);
+            var (zenith, horizon) = ReadAtmosphereSkyColors(st);
+            var haze = Color.Lerp(ParseHexColor(st.fogColor, horizon), horizon, Atmo.fogHorizonMix);
+            float fogDensity = Mathf.Max(0f, st.fogDensity) * ActiveWeatherFogMultiplier();
+            var ambient = Rgb(st.ambientRgb?.Length == 3 ? st.ambientRgb : Atmo.fallbackAmbientRgb);
+            var rawKey = Rgb(Look?.sunKeyRgb?.Length == 3 ? Look.sunKeyRgb : Atmo.defaultSunKeyRgb);
+            float peak = Mathf.Max(rawKey.r, Mathf.Max(rawKey.g, rawKey.b), 1e-4f);
+            var tint = LinearToSrgbColor(rawKey * (1f / peak));
+            tint = Color.Lerp(ParseHexColor(Atmo.sunNightHex, tint),
+                Color.Lerp(tint, ParseHexColor(Atmo.sunWarmHex, tint), warmth * Atmo.sunWarmMix), day);
+            if (1f - day > Atmo.nightKeyTintThreshold)
+                tint = Color.Lerp(tint, ParseHexColor(Atmo.nightSkyFillHex, tint), (1f - day) * Atmo.nightKeyTintMix);
+            float twilight = night ? 0f : 1f - day, fill = night ? Atmo.nightFillRatio : 1f;
+            float energy = (Mathf.Lerp(Mathf.Max(Atmo.sunNightMin, Atmo.sunNightBase * peak / Atmo.refSunKeyMax),
+                peak * Atmo.sunKeyScale, day) + Atmo.twilightKeyBoost * twilight) * fill;
+            var key = tint * (Atmo.skyNightSunScale + (1f - Atmo.skyNightSunScale) * day);
+            var skyBounce = LinearToSrgbColor(Rgb(Look?.skyBounceRgb?.Length == 3 ? Look.skyBounceRgb : Atmo.defaultSkyBounceRgb));
+            var sky = Color.Lerp(Color.Lerp(zenith, skyBounce, Atmo.hemiSkyBounceMix), Color.white, Atmo.hemiSkyMixWhite);
+            sky = Color.Lerp(sky, LinearToSrgbColor(ambient), day * Atmo.hemiDayAmbientMix);
+            sky = Color.Lerp(sky, ParseHexColor(Atmo.nightSkyFillHex, sky), (1f - day) * Atmo.nightHemiSkyMix);
+            var ground = Color.Lerp(Bytes(Look?.groundBounceRgb?.Length == 3 ? Look.groundBounceRgb : Atmo.defaultGroundBounceRgb),
+                haze, Atmo.hemiGroundFogMix);
+            var warm = Color.Lerp(ParseHexColor(Atmo.hemiGroundWarmHex, ground), Color.white, Atmo.hemiGroundWarmWhiteMix);
+            ground = Color.Lerp(ground, Color.Lerp(ParseHexColor(Atmo.hemiGroundCoolHex, ground), warm, day), day * Atmo.hemiGroundDayMix);
+            ground = Color.Lerp(ground, ParseHexColor(Atmo.nightBounceFillHex, ground), (1f - day) * Atmo.nightHemiBounceMix);
+            float hemiEnergy = (1f + Atmo.hemiDayBoost * day + (night ? Atmo.nightHemiBoost : Atmo.twilightHemiBoost) * (1f - day)) * fill;
+            return (sunDir, lightDir, zenith, horizon, haze, fogDensity, ambient, tint, energy, key, sky, ground, hemiEnergy);
         }

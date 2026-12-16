@@ -8,6 +8,7 @@ import {
 import { WORLD_POINT_LIGHT, worldLightFixtures } from '../../../../library/sdk/spec/lightFixtures';
 import { AMBIENCE_RAIN_REGION } from '../../../../library/sdk/spec/ambienceWire';
 import { WORLD_AMBIENCE_TUNING } from '../../../../library/sdk/spec/ambience';
+import { WEATHER_TUNING } from '../../../../library/sdk/spec/ambient';
 import {
   DEFAULT_ASHFOX_SETTINGS,
   WORLD_ATMO_TUNING,
@@ -98,6 +99,7 @@ export const buildGodotRuntimeTuningConsts = (): string => {
     `const FIXTURE_WEIGHTS := ${JSON.stringify(Object.fromEntries(worldLightFixtures.entries()))}`,
     `const AERIAL_FAR_M := ${NATIVE_AERIAL_FAR_M}.0`,
     `const WORLD_ATMO_TUNING := ${JSON.stringify(A)}`,
+    `const WEATHER_TUNING := ${JSON.stringify(WEATHER_TUNING)}`,
     `const MAX_SHADOW_LIGHTS := ${maxShadowLights}`,
     `const FACE_SIZE := ${POINT_SHADOW_MAP_SIZE}`,
     `const FACE_COUNT := ${POINT_SHADOW_FACE_COUNT}`,

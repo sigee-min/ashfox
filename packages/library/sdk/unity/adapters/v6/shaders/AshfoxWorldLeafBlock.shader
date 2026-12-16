@@ -105,9 +105,14 @@ Shader "Ashfox/WorldLeafBlock"
 
         float _AshfoxFloraTime;
         float4 _AshfoxSunDir;
+        float4 _AshfoxSunColor;
         float4 _AshfoxZenithColor;
         float4 _AshfoxHorizonColor;
-        float _AshfoxAerialNear;
+        float4 _AshfoxFogColor;
+        float _AshfoxFogDensity;
+        float _AshfoxFogHeightFalloff;
+        float _AshfoxFogRefY;
+        float4 _AshfoxValleyMist;
         float _AshfoxAerialMid;
         float _AshfoxAerialFar;
         float _AshfoxCameraSubterranean;
@@ -220,7 +225,138 @@ Shader "Ashfox/WorldLeafBlock"
           normal = normalize(lerp(normal, float3(0.0, 1.0, 0.0), ((float3)(saturate(darkenDropMinFlatten.w * puddleMask)))));
         }
         // @ashfox:generated-end wetness
+        // @ashfox:generated-start flora
+        // Generated from packages/library/sdk/shader-core/flora.core.glsl (hlsl); do not edit.
+        // Pure foliage distance-collapse and cantilever wind-sway kernels.
+        float ashfoxFloraFade(float camDist) {
+          return 1.0 - smoothstep(95.0, 130.0, camDist);
+        }
+
+        float3 ashfoxFloraWindDisp(float2 uv1, float2 originXZ, float time, float amp, float freq, float fade) {
+          float tSway = uv1.y;
+          if (tSway <= 0.0) {
+            return float3(0.0, 0.0, 0.0);
+          }
+          float hPacked = floor(uv1.x);
+          float phase01 = uv1.x - hPacked;
+          float bladeH = max(0.15, hPacked * 0.015625);
+          float instPhase = frac(originXZ.x * 0.11 + originXZ.y * 0.08);
+          float rootPhase = frac(phase01 + instPhase) * 6.2831853;
+          float tWind = time * freq;
+          float gust = (0.32 + 0.68 * sin(tWind + rootPhase)) * (0.72 + 0.28 * sin(tWind * 0.41 + rootPhase * 1.7));
+          float flutter = 0.24 * sin(tWind * 1.73 + rootPhase * 3.17);
+          float f = saturate(fade);
+          float yArm = bladeH * tSway;
+          float yEff = yArm * f;
+          float bendW = tSway * tSway * f;
+          float2 rawDisp = (float2(0.82, 0.57) * gust + float2(-0.57, 0.82) * flutter) * (amp * bladeH * bendW);
+          float maxHoriz = 0.34 * yEff;
+          float rawLen = length(rawDisp);
+          float2 dispXZ = rawDisp * (maxHoriz / max(0.000001, maxHoriz + rawLen));
+          float dyWorld = -yArm + sqrt(max(0.0, yEff * yEff - dot(dispXZ, dispXZ)));
+          return float3(dispXZ.x, dyWorld, dispXZ.y);
+        }
+
+        float3 ashfoxFloraLocalDisp(float3 worldDisp, float3 c0, float3 c1, float3 c2) {
+          return float3(
+            dot(worldDisp, c0) / max(1e-8, dot(c0, c0)),
+            dot(worldDisp, c1) / max(1e-8, dot(c1, c1)),
+            dot(worldDisp, c2) / max(1e-8, dot(c2, c2))
+          );
+        }
+        // @ashfox:generated-end flora
 // @ashfox:actor-input-end
+        // @ashfox:generated-start aerial
+        // Generated from packages/library/sdk/shader-core/aerial.core.glsl (hlsl); do not edit.
+        // Aerial perspective & exponential height fog. Sky access is cave-only: it darkens aerial haze, never gates rain.
+        float ashfoxAerialMiePhase(float sunDot) {
+          float m2 = sunDot * sunDot;
+          float m4 = m2 * m2;
+          float m8 = m4 * m4;
+          return m4 * 0.42 + m8 * m8 * m8 * 0.38;
+        }
+
+        float ashfoxAerialSubMix(float skyAccess, float cameraSubterranean) {
+          return saturate(max(1.0 - skyAccess, cameraSubterranean * 0.85));
+        }
+
+        float3 ashfoxAerialSubShadow(float3 scatter, float subMix) {
+          return lerp(scatter, float3(0.0024, 0.0034, 0.0056), subMix);
+        }
+
+        // Closed-form exponential height-fog optical depth along ray (camY -> worldY) over dist.
+        float ashfoxHeightFogOpticalDepth(
+          float dist,
+          float camY,
+          float worldY,
+          float refY,
+          float density,
+          float heightFalloff
+        ) {
+          float d = max(dist, 0.0);
+          float rho = max(density, 0.0);
+          if (d <= 0.0 || rho <= 0.0) {
+            return 0.0;
+          }
+          // Density is capped at rho below refY. Sort endpoints so the integral
+          // is orientation independent, then integrate the two actual segment lengths.
+          float lo = min(camY, worldY) - refY;
+          float hi = max(camY, worldY) - refY;
+          if (hi <= 0.0) {
+            return rho * d;
+          }
+          float k = max(heightFalloff, 0.0);
+          float below = lo < 0.0 ? -lo / (hi - lo) : 0.0;
+          float h0 = max(lo, 0.0);
+          float x = k * (hi - h0);
+          float hTerm = x > 0.001 ? (1.0 - exp(-x)) / x : 1.0 - 0.5 * x + x * x * 0.1666667;
+          return rho * d * (below + (1.0 - below) * exp(-k * h0) * hTerm);
+        }
+
+        // Exponential height fog + optional valley mist combined with sky Rayleigh/Mie in-scatter.
+        float4 ashfoxEvalAerialFog(
+          float dist,
+          float camY,
+          float worldY,
+          float refY,
+          float density,
+          float heightFalloff,
+          float mistAltitude,
+          float mistDensity,
+          float3 skyScatter,
+          float skyAccess,
+          float cameraSubterranean
+        ) {
+          float od = ashfoxHeightFogOpticalDepth(dist, camY, worldY, refY, density, heightFalloff);
+          od += ashfoxHeightFogOpticalDepth(
+            dist, camY, worldY, mistAltitude, mistDensity, max(heightFalloff * 3.0, 0.04)
+          );
+          float fogAlpha = saturate(1.0 - exp(-od));
+          float subMix = ashfoxAerialSubMix(skyAccess, cameraSubterranean);
+          float3 inscatter = ashfoxAerialSubShadow(skyScatter, subMix);
+          return float4(inscatter, min(fogAlpha, 0.96));
+        }
+
+        // Shared native aerial perspective, height fog, and valley mist (Godot 4, Unity 6).
+        float4 ashfoxEvalNativeAerial(
+          float3 camPos, float3 worldPos, float midM, float farM, float refY, float density, float heightFalloff,
+          float2 valleyMist, float3 zenith, float3 horizon, float3 fogColor, float3 sunDir, float3 sunColor,
+          float skyAccess, float cameraSubterranean
+        ) {
+          float3 ray = worldPos - camPos;
+          float dist = length(ray);
+          float farMix = smoothstep(midM, farM, dist);
+          float sunLen = length(sunDir);
+          float sunDot = max(dot(ray / max(dist, 0.0001), sunLen > 0.0001 ? sunDir / sunLen : float3(0.0, 1.0, 0.0)), 0.0);
+          float3 midSteel = lerp(zenith * 1.12, lerp(float3(0.46, 0.62, 0.82), horizon, 0.28), 0.54);
+          float3 farHaze = lerp(lerp(float3(0.58, 0.74, 0.92), horizon, 0.65), fogColor, 0.42);
+          float3 scatter = lerp(midSteel, farHaze, farMix) + sunColor * ashfoxAerialMiePhase(sunDot) * 0.28 * farMix;
+          return ashfoxEvalAerialFog(
+            dist, camPos.y, worldPos.y, refY, density, heightFalloff,
+            valleyMist.x, valleyMist.y, scatter, skyAccess, cameraSubterranean
+          );
+        }
+        // @ashfox:generated-end aerial
 
         float ashfoxLeafSkyAccess(float3 wp)
         {
@@ -267,62 +403,22 @@ Shader "Ashfox/WorldLeafBlock"
             float tSway = _AshfoxEntitySkyExposure >= 0.0 ? 0.0 : v.texcoord1.y;
             if (tSway > 0.0)
             {
-                float hPacked = floor(v.texcoord1.x);
-                float phase01 = v.texcoord1.x - hPacked;
-                float bladeH = max(0.15, hPacked * 0.015625);
                 float4x4 floraM = unity_ObjectToWorld;
-                float instPhase = frac(floraM._m03 * 0.11 + floraM._m23 * 0.08);
-                float rootPhase = frac(phase01 + instPhase) * 6.2831853;
-                float tWind = _AshfoxFloraTime * _FloraFreq;
-                float gust = (0.32 + 0.68 * sin(tWind + rootPhase)) * (0.72 + 0.28 * sin(tWind * 0.41 + rootPhase * 1.7));
-                float flutter = 0.24 * sin(tWind * 1.73 + rootPhase * 3.17);
-                float bendW = tSway * tSway;
-                float yArm = bladeH * tSway;
-                float2 rawDisp = (float2(0.82, 0.57) * gust + float2(-0.57, 0.82) * flutter) * (_FloraAmp * bladeH * bendW);
-                float maxHoriz = 0.34 * yArm;
-                float rawLen = length(rawDisp);
-                float2 dispXZ = rawDisp * (maxHoriz / (maxHoriz + rawLen));
-                float dyWorld = -yArm + sqrt(max(0.0, yArm * yArm - dot(dispXZ, dispXZ)));
-                float3 worldDisp = float3(dispXZ.x, dyWorld, dispXZ.y);
-                float3 c0 = float3(floraM._m00, floraM._m10, floraM._m20);
-                float3 c1 = float3(floraM._m01, floraM._m11, floraM._m21);
-                float3 c2 = float3(floraM._m02, floraM._m12, floraM._m22);
-                v.vertex.xyz += float3(
-                    dot(worldDisp, c0) / max(1e-8, dot(c0, c0)),
-                    dot(worldDisp, c1) / max(1e-8, dot(c1, c1)),
-                    dot(worldDisp, c2) / max(1e-8, dot(c2, c2))
-                );
+                float3 dispGltf = ashfoxFloraWindDisp(v.texcoord1.xy, float2(-floraM._m03, floraM._m23), _AshfoxFloraTime, _FloraAmp, _FloraFreq, 1.0);
+                float3 worldDisp = float3(-dispGltf.x, dispGltf.y, dispGltf.z);
+                v.vertex.xyz += ashfoxFloraLocalDisp(worldDisp, float3(floraM._m00, floraM._m10, floraM._m20), float3(floraM._m01, floraM._m11, floraM._m21), float3(floraM._m02, floraM._m12, floraM._m22));
             }
 // @ashfox:sway-end
             float3 wp = mul(unity_ObjectToWorld, float4(v.vertex.xyz, 1.0)).xyz;
             float3 camVec = _WorldSpaceCameraPos - wp;
-            float aerialDist = length(camVec);
-            float3 viewDir = camVec / max(aerialDist, 0.0001);
-            o.vViewDir = viewDir;
-            float nearM = _AshfoxAerialNear > 0.5 ? _AshfoxAerialNear : 36.0;
-            float midM = _AshfoxAerialMid > 0.5 ? _AshfoxAerialMid : 210.0;
-            float farM = _AshfoxAerialFar > 0.5 ? _AshfoxAerialFar : 860.0;
-            float fgClear = smoothstep(nearM, midM, aerialDist);
-            float farMix = smoothstep(midM, farM, aerialDist);
-            float fogDen = abs(unity_FogParams.x) * 0.8325546;
-            float rayleighT = clamp(1.0 - exp(-max(aerialDist - nearM, 0.0) * fogDen * 1.15), 0.0, 0.88) * fgClear * 0.88;
-            float3 midSteel = lerp(_AshfoxZenithColor.rgb * 1.12, lerp(float3(0.46, 0.62, 0.82), _AshfoxHorizonColor.rgb, 0.28), 0.54);
-            float3 farHaze = lerp(lerp(float3(0.58, 0.74, 0.92), _AshfoxHorizonColor.rgb, 0.65), unity_FogColor.rgb, 0.42);
-            float3 scatterCol = lerp(midSteel, farHaze, farMix);
-            float3 sunDir = length(_AshfoxSunDir.xyz) > 0.001 ? normalize(_AshfoxSunDir.xyz) : normalize(float3(0.45, 0.78, -0.42));
-            float m = max(dot(-viewDir, sunDir), 0.0);
-            float m2 = m * m;
-            float m4 = m2 * m2;
-            float m8 = m4 * m4;
-            float m24 = m8 * m8 * m8;
-            scatterCol += float3(1.0, 0.96, 0.88) * (m4 * 0.42 + m24 * 0.38) * 0.28 * farMix;
+            o.vViewDir = camVec / max(length(camVec), 0.0001);
+            float midM = _AshfoxAerialMid > 0.5 ? _AshfoxAerialMid : ASHFOX_AERIAL_MID_M;
+            float farM = _AshfoxAerialFar > 0.5 ? _AshfoxAerialFar : ASHFOX_AERIAL_FAR_M;
             float skyAccess = ashfoxLeafSkyAccess(wp);
-            float3 subShadow = float3(0.0024, 0.0034, 0.0056);
-            float subMix = saturate(max(1.0 - skyAccess, _AshfoxCameraSubterranean * 0.85));
-            scatterCol = lerp(scatterCol, subShadow, subMix);
-            float fogFactor = unity_FogParams.x * aerialDist;
-            float expFog = 1.0 - exp2(-(fogFactor * fogFactor));
-            o.vAshfoxAerial = float4(scatterCol, clamp(max(rayleighT, expFog), 0.0, 0.96));
+            o.vAshfoxAerial = ashfoxEvalNativeAerial(_WorldSpaceCameraPos, wp, midM, farM,
+                _AshfoxFogRefY, _AshfoxFogDensity, _AshfoxFogHeightFalloff, _AshfoxValleyMist.xy,
+                _AshfoxZenithColor.rgb, _AshfoxHorizonColor.rgb, _AshfoxFogColor.rgb, _AshfoxSunDir.xyz,
+                _AshfoxSunColor.rgb, skyAccess, _AshfoxCameraSubterranean);
             float instanceExposure = UNITY_ACCESS_INSTANCED_PROP(AshfoxScatter, _AshfoxScatterSkyExposure);
             o.vSkyExposure = _AshfoxEntitySkyExposure >= 0.0 ? _AshfoxEntitySkyExposure : (instanceExposure >= 0.0 ? instanceExposure : ((_IsOpaque >= 0.5 && tSway <= 0.0) ? saturate(v.texcoord1.x) : 1.0));
         }

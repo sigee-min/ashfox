@@ -257,8 +257,10 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 		sm.set_shader_parameter("albedo_col", bm.albedo_color)
 		sm.set_shader_parameter("alpha_cut", 0.5)
 		sm.set_shader_parameter("rough_val", bm.roughness)
-		sm.set_shader_parameter("flora_amp", 0.09 if is_ground else 0.10)
-		sm.set_shader_parameter("flora_freq", 1.45 if is_ground else 1.15)
+		var base_amp := float(WEATHER_TUNING.floraGroundAmp if is_ground else WEATHER_TUNING.floraCanopyAmp)
+		sm.set_meta("ashfox_flora_amp", base_amp)
+		sm.set_shader_parameter("flora_amp", clampf(base_amp * _wind_speed, 0.0, WEATHER_TUNING.floraMaxAmp))
+		sm.set_shader_parameter("flora_freq", WEATHER_TUNING.floraGroundFreq if is_ground else WEATHER_TUNING.floraCanopyFreq)
 		sm.set_shader_parameter("sun_dir", sun_dir.normalized())
 		return sm
 
@@ -284,7 +286,9 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 		sm.set_shader_parameter("fog_height_falloff", _look.fogHeightFalloff)
 		sm.set_shader_parameter("fog_ref_y", manifest.get("seaLevel", 0.0))
 		var mist: Dictionary = _look.get("valleyMist", {})
-		sm.set_shader_parameter("valley_mist", Vector2(mist.get("altitude", 0), mist.get("density", 0) * 0.004))
+		sm.set_shader_parameter("valley_mist", Vector2(mist.get("altitude", 0), mist.get("density", 0) * WORLD_ATMO_TUNING.valleyMistExtinctionScale))
+		if sm.has_meta("ashfox_flora_amp"):
+			sm.set_shader_parameter("flora_amp", clampf(float(sm.get_meta("ashfox_flora_amp")) * _wind_speed, 0.0, WEATHER_TUNING.floraMaxAmp))
 
 	func _apply_wetness_params_to_mat(sm: ShaderMaterial) -> void:
 		sm.set_shader_parameter("uAshfoxRainIntensity", _wet_rain_intensity)
