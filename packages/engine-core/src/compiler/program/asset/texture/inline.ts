@@ -7,10 +7,10 @@ import { readPaletteRole, rampRole, type PaletteRole } from './palette';
 import type { TextureExpressionContext } from './expressions';
 import { propertyIssue, type TextureReporter } from './report';
 
-const tones = new Map<string, 'shadow' | 'light' | 'base'>([
-  ['fill.shadow', 'shadow'],
-  ['fill.base', 'base'],
-  ['fill.light', 'light'],
+const tones = new Map<string, 0 | 2 | 4>([
+  ['fill.shadow', 0],
+  ['fill.base', 2],
+  ['fill.light', 4],
 ] as const);
 const isPatternPaint = (name: string) => name === 'paint' || name === 'from' || name === 'to';
 
@@ -30,21 +30,33 @@ interface Resources {
   readonly context: TextureExpressionContext;
   readonly report: TextureReporter;
 }
+export interface PaintProperty extends ProgramProperty {
+  readonly fillTone?: 0 | 4;
+}
+
 const roleFor = (
   p: ProgramProperty,
-  fill: PaletteRole | undefined,
+  fillName: string | undefined,
   r: Resources,
-): ProgramProperty => {
+  gradient = false,
+): PaintProperty => {
   const { value } = p;
   let role: PaletteRole | null;
   if (value.kind === 'name') {
     const tone = tones.get(value.value);
-    if (!tone) return p;
+    if (tone === undefined) return p;
+    const fill = r.roles.get(fillName ?? '');
     if (fill?.kind !== 'ramp') {
       r.report.report(p.span, 'asset.texture.ramp-required', 'A fill tone requires a ramp.');
       return p;
     }
-    const color = fill[tone];
+    if (gradient && tone !== 2)
+      return {
+        ...p,
+        value: { ...value, value: fillName! },
+        fillTone: tone,
+      };
+    const color = fill.tones[tone];
     role = rampRole(color, color, color);
   } else if (value.kind === 'color' || value.kind === 'call' || value.kind === 'vector') {
     role = readPaletteRole(p, r.context, r.report.path, propertyIssue(r.report));
@@ -56,21 +68,20 @@ const roleFor = (
   return { ...p, value: { kind: 'name', value: name, span: value.span } };
 };
 
-const lower = (
-  statements: readonly ProgramChartStatement[],
-  r: Resources,
-  parent?: PaletteRole,
-) => {
+const lower = (statements: readonly ProgramChartStatement[], r: Resources, parent?: string) => {
   const field = statements.find((s) => s.kind === 'property' && s.name === 'fill');
   const fill = field?.kind === 'property' ? roleFor(field, parent, r) : undefined;
-  const role = fill?.value.kind === 'name' ? r.roles.get(fill.value.value) : parent;
+  const name = fill?.value.kind === 'name' ? fill.value.value : parent;
+
   return statements.map((s): ProgramChartStatement => {
     if (s === field && fill) return fill;
-    if (s.kind === 'face') return { ...s, statements: lower(s.statements, r, role) };
+    if (s.kind === 'face') return { ...s, statements: lower(s.statements, r, name) };
     if (s.kind !== 'pattern') return s;
     return {
       ...s,
-      properties: s.properties.map((p) => (isPatternPaint(p.name) ? roleFor(p, role, r) : p)),
+      properties: s.properties.map((p) =>
+        isPatternPaint(p.name) ? roleFor(p, name, r, s.algorithm === 'gradient') : p,
+      ),
     };
   });
 };

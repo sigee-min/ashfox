@@ -1,4 +1,3 @@
-import { coherentValue } from './cluster';
 import {
   paint,
   type FaceDirection,
@@ -48,33 +47,3 @@ const applyRegionPainterlyTone = (grid: PaintGrid, region: TextureRegion): void 
 export const applyPainterlyTone = (grid: PaintGrid, regions: readonly TextureRegion[]): void => {
   for (const region of regions) applyRegionPainterlyTone(grid, region);
 };
-
-function washTone(point: readonly [number, number, number], seed: number): PaintTone {
-  const wash = coherentValue(point, [5, 5, 5], seed, 907) / 0x100000000;
-  return wash < 0.4 ? 1 : wash > 0.6 ? 3 : 2;
-}
-
-// A broad, isotropic wash in authored surface coordinates. Preserve accents,
-// protected stamps and pre-existing tone extremes. PBR retains its own grid.
-export function painterlyAlbedo(
-  grid: PaintGrid,
-  regions: readonly TextureRegion[],
-  seed: number,
-): PaintGrid {
-  const tones = grid.tones.slice();
-  for (const region of regions) {
-    for (let y = 0; y < region.height; y++) {
-      for (let x = 0; x < region.width; x++) {
-        const index = (region.y + y) * grid.width + region.x + x;
-        if (
-          grid.fixed[index] ||
-          grid.roles[grid.values[index]!]?.kind !== 'ramp' ||
-          tones[index] !== 2
-        )
-          continue;
-        tones[index] = washTone(region.pointAt(x, y), seed);
-      }
-    }
-  }
-  return { ...grid, tones };
-}

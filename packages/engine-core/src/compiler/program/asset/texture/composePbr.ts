@@ -30,7 +30,7 @@ import { propertyIssue, type TextureReporter } from './report';
 import { snapshotChartPreGrain } from './telemetry';
 import type { ChartAuthoringTelemetry, GrainMode } from '../../../../model/telemetry';
 import { tonalArea } from './roleDepth';
-import { applyPainterlyTone, painterlyAlbedo } from './tone';
+import { applyPainterlyTone } from './tone';
 
 export interface ComposeContext {
   readonly createGrid: PaintGridFactory;
@@ -60,7 +60,7 @@ const applyToneAndGrain = (
   chart: PreparedChart,
   modeFor: (region: TextureRegion) => GrainMode,
   compose: ComposeContext,
-): number | null => {
+): boolean => {
   // Directional tone and contact AO are baked into base colour only for unlit (emissive)
   // targets. Lit textures leave face shading to the engine and keep AO in the ORM map.
   if (compose.prepared.renderMode === 'emissive') {
@@ -69,8 +69,8 @@ const applyToneAndGrain = (
     applyAoToGrid(grid);
   }
   const seed = compose.grainSeed();
-  if (seed === null) return null;
-  const ok = applyGrainModes(
+  if (seed === null) return false;
+  return applyGrainModes(
     grid,
     chart.regions,
     modeFor,
@@ -80,27 +80,6 @@ const applyToneAndGrain = (
     compose.prepared.grain.span,
     propertyIssue(compose.report),
   );
-  return ok ? seed : null;
-};
-
-const RELIEF_PATTERNS: ReadonlySet<string> = new Set(['stripe', 'edge']);
-
-const hasReliefStatement = (
-  statements: readonly PreparedChart['chart']['statements'][number][],
-): boolean =>
-  statements.some(
-    (stmt) =>
-      stmt.kind === 'stamp' ||
-      (stmt.kind === 'pattern' && RELIEF_PATTERNS.has(stmt.algorithm)) ||
-      (stmt.kind === 'face' && hasReliefStatement(stmt.statements)),
-  );
-
-const hasChartReliefSignal = (chart: PreparedChart, grid: PaintGrid): boolean => {
-  if (hasReliefStatement(chart.chart.statements)) return true;
-  for (let i = 0; i < grid.fixed.length; i += 1) {
-    if (grid.fixed[i]! > 0) return true;
-  }
-  return false;
 };
 
 const splitDetailWithCurvature = (
@@ -261,14 +240,8 @@ export const finalizeChartResult = (
     baseRoleId,
     modeFor,
   );
-  const hasRelief = hasChartReliefSignal(chart, grid);
-  const seed = applyToneAndGrain(grid, chart, modeFor, compose);
-  if (seed === null) return null;
-  const albedo =
-    compose.prepared.renderMode === 'default' && compose.prepared.tone === 'painterly'
-      ? painterlyAlbedo(grid, chart.regions, seed)
-      : grid;
-  const curvature = composeChartDetailsAndMask(chart, albedo, compose, detailKey);
+  if (!applyToneAndGrain(grid, chart, modeFor, compose)) return null;
+  const curvature = composeChartDetailsAndMask(chart, grid, compose, detailKey);
   if (curvature === null) {
     compose.report.report(
       chart.chart.span,
@@ -278,7 +251,10 @@ export const finalizeChartResult = (
     return null;
   }
   return Object.freeze({
-    telemetry: Object.freeze({ ...telemetry, tonalArea: tonalArea(albedo, chart.regions) }),
+    telemetry: Object.freeze({
+      ...telemetry,
+      tonalArea: tonalArea(grid, chart.regions),
+    }),
     pbrGrid: {
       origin: chart.origin,
       width: chart.abiWidth,
@@ -287,9 +263,6 @@ export const finalizeChartResult = (
       grid,
       regions: chart.regions,
       regionGrainModes: chart.regions.map(modeFor),
-      baseRoleId,
-      seed,
-      hasRelief,
       autoPacked: chart.autoPacked,
       isCutout: isCutoutChart(chart, compose.prepared.backgroundAlpha),
       ...(curvature ? { curvature } : {}),

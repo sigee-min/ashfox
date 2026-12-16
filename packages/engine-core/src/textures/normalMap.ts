@@ -2,9 +2,6 @@ import { clamp01, clampByte } from '@ashfox/internal-contracts';
 import { publishReadonly } from '../readonlyBuffer';
 import type { TexturePbrMapRaster } from '../model/texture';
 
-export type NormalGrainKind =
-  'clustered' | 'soft' | 'fur' | 'wood' | 'cloth' | 'brushed' | 'stone' | 'none';
-
 export interface NormalRegionBounds {
   readonly x: number;
   readonly y: number;
@@ -12,69 +9,6 @@ export interface NormalRegionBounds {
   readonly height: number;
   readonly strength: number;
 }
-
-const NORMAL_GRADIENT_GAIN = 3.2;
-
-const hash3 = (x: number, y: number, z: number, seed: number, stream: number): number => {
-  let h =
-    (Math.imul(x, 0x9e3779b1) ^
-      Math.imul(y, 0x85ebca6b) ^
-      Math.imul(z, 0xc2b2ae35) ^
-      Math.imul(seed ^ stream, 0x27d4eb2f)) >>>
-    0;
-  h ^= h >>> 15;
-  h = Math.imul(h, 0x2c1b3c6d) >>> 0;
-  h ^= h >>> 12;
-  return Math.imul(h, 0x297a2d39) >>> 0;
-};
-
-const coherent01 = (
-  point: readonly [number, number, number],
-  scale: readonly [number, number, number],
-  seed: number,
-  stream: number,
-): number => {
-  const gx = Math.floor(point[0] / Math.max(1, scale[0]));
-  const gy = Math.floor(point[1] / Math.max(1, scale[1]));
-  const gz = Math.floor(point[2] / Math.max(1, scale[2]));
-  return hash3(gx, gy, gz, seed, stream) / 0xffffffff;
-};
-
-/** Compute deterministic micro-height offset in [-0.35, +0.35] for a grain mode. */
-export const grainHeightOffset = (
-  point: readonly [number, number, number],
-  seed: number,
-  grain: NormalGrainKind,
-  lx: number,
-  ly: number,
-): number => {
-  if (grain === 'none') return 0;
-  if (grain === 'cloth') {
-    const weave = (lx & 1) === (ly & 1) ? 0.18 : -0.18;
-    const fold = (coherent01(point, [3, 3, 3], seed, 709) - 0.5) * 0.2;
-    return weave + (coherent01(point, [2, 2, 2], seed, 701) - 0.5) * 0.22 + fold;
-  }
-  if (grain === 'brushed') {
-    const streak = coherent01(point, [4, 1, 4], seed, 809) - 0.5;
-    const scratch = (coherent01(point, [3, 1, 1], seed, 821) - 0.5) * 0.14;
-    return streak * 0.48 + scratch + ((ly & 1) === 0 ? 0.06 : -0.06);
-  }
-  if (grain === 'wood') {
-    const fiber = coherent01(point, [4, 1, 4], seed, 601) - 0.5;
-    return fiber * 0.48 + Math.sin((point[0] + point[2]) * 1.4 + ly * 0.2) * 0.12;
-  }
-  if (grain === 'fur') {
-    const strand = (coherent01(point, [1, 3, 1], seed, 503) - 0.5) * 0.42;
-    const tuft = (coherent01(point, [2, 2, 2], seed, 509) - 0.5) * 0.28;
-    return strand + tuft;
-  }
-  if (grain === 'soft') {
-    return (coherent01(point, [3, 3, 3], seed, 419) - 0.5) * 0.35;
-  }
-  const coarse = coherent01(point, [2, 2, 2], seed, 211) - 0.5;
-  const fine = coherent01(point, [1, 1, 1], seed, 307) - 0.5;
-  return coarse * 0.44 + fine * 0.24;
-};
 
 const sampleClamped = (
   heights: Float32Array,
@@ -170,7 +104,7 @@ const applyRegionNormals = (
   rgba: Uint8Array,
 ): boolean => {
   if (region.strength <= 0 || region.width <= 0 || region.height <= 0) return false;
-  const scale = clamp01(region.strength) * NORMAL_GRADIENT_GAIN;
+  const scale = clamp01(region.strength);
   const xEnd = Math.min(atlasWidth, region.x + region.width);
   const yEnd = Math.min(atlasHeight, region.y + region.height);
   let hasDetail = false;

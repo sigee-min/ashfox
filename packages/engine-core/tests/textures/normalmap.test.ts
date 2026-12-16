@@ -16,7 +16,7 @@ import {
   applyCurvaturePbr,
   bakeChartCurvatureMask,
 } from '../../src/textures/curvature';
-import { grainHeightOffset, synthesizeNormalMapRgba } from '../../src/textures/normalMap';
+import { synthesizeNormalMapRgba } from '../../src/textures/normalMap';
 import { hexToOklch } from '../../src/textures/oklch';
 import { loadSlicedShowcaseWorkspace, loadStdLibsCached } from '../support/showcasecache';
 import { testStructureSource } from '../support/structuresource';
@@ -137,6 +137,7 @@ const testScharrNormalSynthesis = (): void => {
     decoded.rgba[stepOff]! < 120,
     'rising height along +u tilts normal toward -u (R < 128)',
   );
+  assert.ok(decoded.rgba[stepOff]! > 95, 'bounded step response');
   assert.equal(decoded.rgba[stepOff + 1], 128, 'pure horizontal step has neutral G=128');
   assert.ok(decoded.rgba[stepOff + 2]! > 128, 'tangent normal Z stays positive');
   // glTF/OpenGL Y-up: height rising toward image-up (lower rows) tilts the
@@ -148,25 +149,13 @@ const testScharrNormalSynthesis = (): void => {
   ]);
   assert.ok(ramp !== undefined, 'ramp normal map must synthesize');
   const rampOff = (8 * 16 + 8) * 4;
-  assert.ok(ramp.rgba[rampOff + 1]! < 120, 'height rising toward image-up gives G < 128 (Y-up)');
+  assert.equal(ramp.rgba[rampOff + 1], 125, 'a gentle image-up slope produces a small negative Y');
   assert.equal(ramp.rgba[rampOff], 128, 'pure vertical ramp has neutral R=128');
   const flatOff = (8 * 16 + 2) * 4;
   assert.deepEqual(
     [decoded.rgba[flatOff], decoded.rgba[flatOff + 1], decoded.rgba[flatOff + 2]],
     [128, 128, 255],
   );
-};
-
-const testGrainAndPatternHeightDiversity = (): void => {
-  const grains = ['fur', 'wood', 'stone', 'cloth', 'brushed'] as const;
-  const signatures = new Set(
-    grains.map((g) =>
-      [0, 1, 2, 3, 4]
-        .map((i) => grainHeightOffset([i, i * 2, 1], 42, g, i, i + 1).toFixed(3))
-        .join(','),
-    ),
-  );
-  assert.equal(signatures.size, grains.length);
 };
 
 const testCurvatureAndBentAo = (): void => {
@@ -283,6 +272,17 @@ const testZeroOverheadAndActiveNormalGltf = async (): Promise<void> => {
   assert.equal(offParsed.gltf.materials[0]!.normalTexture, undefined);
   assert.equal(offParsed.gltf.meshes[0]!.primitives[0]!.attributes.TANGENT, undefined);
 
+  const maps = new Set<string>();
+  for (const grain of ['soft', 'fur', 'wood', 'cloth', 'brushed', 'clustered']) {
+    const source = offSrc
+      .replace('normal_strength = 0;', 'normal_strength = 0.5;')
+      .replace('grain = brushed;', 'grain = ' + grain + ';');
+    const { prod } = await exportModel(source);
+    const normal = Object.values(prod.model.textures)[0]!.pbr?.normal;
+    assert.ok(normal, grain);
+    maps.add(Buffer.from(normal.rgba).toString('hex'));
+  }
+  assert.equal(maps.size, 6);
   const onSrc = modelTemplate(`
     resource Skin : surface_contract { chart plate { layout = box; coverage = opaque; } material = opaque; }
     surface coat: Skin {
@@ -452,7 +452,7 @@ model main {
 
 const run = async (): Promise<void> => {
   testScharrNormalSynthesis();
-  testGrainAndPatternHeightDiversity();
+
   testCurvatureAndBentAo();
   testOrthogonalTangents();
   await testZeroOverheadAndActiveNormalGltf();

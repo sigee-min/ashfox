@@ -1,7 +1,7 @@
 import type { SourceSpan } from '../../../../project/source/contract';
 import type { AssetTextureIssue } from './contract';
 import type { GrainMode } from '../../../../model/telemetry';
-import { coherentValue, hashText } from './cluster';
+import { coatGrain, coherentValue, hashText } from './cluster';
 import type { PaletteRole } from './palette';
 import {
   paint,
@@ -44,7 +44,8 @@ const rawToneAt = (
   return (range.offset + range.thresholds.length) as PaintTone;
 };
 
-const eligible = (role: PaletteRole | undefined): boolean => role?.kind === 'ramp';
+const eligible = (role: PaletteRole | undefined): boolean =>
+  role?.kind === 'ramp' && role.shadow !== role.light;
 
 const isBoundary = (x: number, y: number, width: number, height: number): boolean =>
   x === 0 || y === 0 || x === width - 1 || y === height - 1;
@@ -134,6 +135,12 @@ const relax = (
 const boundedTone = (anchor: number, value: number): PaintTone =>
   (anchor === 2 ? Math.max(1, Math.min(3, value)) : value) as PaintTone;
 
+// Only the resolved grain displacement contributes height, never the underlying pigment.
+const setGrainTone = (grid: PaintGrid, index: number, tone: PaintTone): void => {
+  grid.relief[index] = tone - grid.tones[index]!;
+  grid.tones[index] = tone;
+};
+
 const grainRegion = (region: TextureRegion, grid: PaintGrid, seed: number): void => {
   const size = region.width * region.height;
   const raw = new Uint8Array(size);
@@ -160,43 +167,20 @@ const grainRegion = (region: TextureRegion, grid: PaintGrid, seed: number): void
       const local = y * region.width + x;
       if (mask[local] === 0) continue;
       const index = (region.y + y) * grid.width + region.x + x;
-      const value = values[local]!;
-      paint(
-        grid,
-        region.x + x,
-        region.y + y,
-        grid.values[index]!,
-        boundedTone(grid.tones[index]!, value),
-      );
-    }
-  }
-};
-
-const softGrainRegion = (region: TextureRegion, grid: PaintGrid, seed: number): void => {
-  for (let y = 0; y < region.height; y += 1) {
-    for (let x = 0; x < region.width; x += 1) {
-      const index = (region.y + y) * grid.width + region.x + x;
-      if (grid.fixed[index] !== 0 || !eligible(grid.roles[grid.values[index]!])) continue;
-      const anchor = grid.tones[index]!;
-      const norm = coherentValue(region.pointAt(x, y), [3, 3, 3], seed, 419) / UINT32;
-      const delta = norm < 0.18 ? -1 : norm > 0.82 ? 1 : 0;
-      const next = Math.max(0, Math.min(4, anchor + delta)) as PaintTone;
-      paint(grid, region.x + x, region.y + y, grid.values[index]!, next);
+      setGrainTone(grid, index, boundedTone(grid.tones[index]!, values[local]!));
     }
   }
 };
 
 const DIRECTIONAL_SCALES: Readonly<
-  Record<'fur' | 'wood' | 'cloth' | 'brushed', readonly [number, number, number]>
+  Record<'wood' | 'cloth' | 'brushed', readonly [number, number, number]>
 > = {
-  fur: [1, 3, 1],
   wood: [4, 1, 4],
   cloth: [2, 2, 2],
   brushed: [3, 1, 3],
 };
 
-const DIRECTIONAL_STREAMS: Readonly<Record<'fur' | 'wood' | 'cloth' | 'brushed', number>> = {
-  fur: 503,
+const DIRECTIONAL_STREAMS: Readonly<Record<'wood' | 'cloth' | 'brushed', number>> = {
   wood: 601,
   cloth: 701,
   brushed: 809,
@@ -207,8 +191,12 @@ const directionalDeltaAt = (
   x: number,
   y: number,
   seed: number,
-  mode: 'fur' | 'wood' | 'cloth' | 'brushed',
+  mode: 'soft' | 'fur' | 'wood' | 'cloth' | 'brushed',
 ): number => {
+  if (mode === 'soft' || mode === 'fur') {
+    const value = coatGrain(region.pointAt(x, y), seed, mode === 'fur');
+    return value < -0.43 ? -1 : value > 0.43 ? 1 : 0;
+  }
   if (mode === 'cloth' && ((x + y) & 1) === 1) return 0;
   const norm =
     coherentValue(region.pointAt(x, y), DIRECTIONAL_SCALES[mode], seed, DIRECTIONAL_STREAMS[mode]) /
@@ -221,7 +209,7 @@ const directionalGrainRegion = (
   region: TextureRegion,
   grid: PaintGrid,
   seed: number,
-  mode: 'fur' | 'wood' | 'cloth' | 'brushed',
+  mode: 'soft' | 'fur' | 'wood' | 'cloth' | 'brushed',
 ): void => {
   for (let y = 0; y < region.height; y += 1) {
     for (let x = 0; x < region.width; x += 1) {
@@ -230,7 +218,7 @@ const directionalGrainRegion = (
       const delta = directionalDeltaAt(region, x, y, seed, mode);
       if (delta === 0) continue;
       const next = Math.max(0, Math.min(4, grid.tones[index]! + delta)) as PaintTone;
-      paint(grid, region.x + x, region.y + y, grid.values[index]!, next);
+      setGrainTone(grid, index, next);
     }
   }
 };
@@ -256,9 +244,8 @@ export const applyGrainModes = (
   const finalSeed = (seed ^ hashText(paintKey)) >>> 0;
   for (const region of active) {
     const mode = modeFor(region);
-    if (mode === 'soft') softGrainRegion(region, grid, finalSeed);
-    else if (mode === 'clustered') grainRegion(region, grid, finalSeed);
-    else if (mode === 'fur' || mode === 'wood' || mode === 'cloth' || mode === 'brushed') {
+    if (mode === 'clustered') grainRegion(region, grid, finalSeed);
+    else if (mode !== 'none') {
       directionalGrainRegion(region, grid, finalSeed, mode);
     }
   }

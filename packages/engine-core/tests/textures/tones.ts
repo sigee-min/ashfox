@@ -8,9 +8,14 @@ import { probeFinishes } from '../audit/namecapture';
 import { DEFAULT_CHART_PBR } from '../../src/compiler/program/asset/texture/pbr';
 import { applyGrainModes } from '../../src/compiler/program/asset/texture/grain';
 import { tonalArea } from '../../src/compiler/program/asset/texture/roleDepth';
-import { painterlyAlbedo } from '../../src/compiler/program/asset/texture/tone';
 
-const region: TextureRegion = { x: 0, y: 0, width: 64, height: 64, pointAt: (x, y) => [x, y, 0] };
+const region: TextureRegion = {
+  x: 0,
+  y: 0,
+  width: 64,
+  height: 64,
+  pointAt: (x, y) => [x, y, 0],
+};
 const make = createPaintGridFactory(
   new Map([
     ['base', rampRole('#454545', '#808080', '#cccccc')],
@@ -54,9 +59,6 @@ export function verifyToneStructure() {
   grid.values.fill(1);
   grid.tones.fill(2);
   assert.equal(tonalArea(grid, [region]), 0);
-  const wash = painterlyAlbedo(grid, [{ ...region, direction: 'up' }], 71);
-  assert.deepEqual(wash.tones, painterlyAlbedo(grid, [{ ...region, direction: 'down' }], 71).tones);
-  assert.ok(tonalArea(wash, [region]) > 0.065 * 4096);
   for (let i = 0; i < 4096; i++)
     if (i % 64 === 0 || i % 64 === 63 || i < 64 || i >= 4032) grid.values[i] = 2;
   assert.equal(tonalArea(grid, [region]), 0);
@@ -69,5 +71,5 @@ export function verifyToneStructure() {
   assert.equal(tonalArea(grid, [region]), 0);
   grid.tones.fill(1, 0, 2048);
   grid.tones.fill(3, 2048);
-  assert.equal(tonalArea(grid, [region]), 31 * 63);
+  assert.equal(tonalArea(grid, [region]), 32 * 64);
 }

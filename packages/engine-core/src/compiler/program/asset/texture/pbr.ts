@@ -7,12 +7,7 @@ import { readBoundedRatio } from './ratio';
 import { srgbLuma } from '../../../../textures/color';
 import { parseHexBytes } from '../../../../textures/colorSpace';
 import { applyCurvaturePbr, type ChartCurvatureMask } from '../../../../textures/curvature';
-import {
-  grainHeightOffset,
-  synthesizeNormalMapRgba,
-  type NormalGrainKind,
-  type NormalRegionBounds,
-} from '../../../../textures/normalMap';
+import { synthesizeNormalMapRgba, type NormalRegionBounds } from '../../../../textures/normalMap';
 import type { GrainMode } from '../../../../model/telemetry';
 import type { TextureExpressionContext } from './expressions';
 import { toneColor, type PaintGrid, type PaintTone, type TextureRegion } from './raster';
@@ -47,9 +42,6 @@ export interface ChartPbrGridEntry {
   readonly grid: PaintGrid;
   readonly regions: readonly TextureRegion[];
   readonly regionGrainModes: readonly GrainMode[];
-  readonly baseRoleId: number;
-  readonly seed: number;
-  readonly hasRelief: boolean;
   readonly autoPacked?: boolean;
   readonly isCutout?: boolean;
   readonly curvature?: ChartCurvatureMask;
@@ -155,9 +147,6 @@ const isUniformPbr = (
 
 const aoChannelByte = (aoStep: number): number => (aoStep <= 0 ? 255 : aoStep === 1 ? 196 : 140);
 
-const edgeProximity = (x: number, y: number, w: number, h: number): number =>
-  x === 0 || y === 0 || x === w - 1 || y === h - 1 ? 1 : 0;
-
 const extrudePbrBorder = (
   rgba: Uint8Array,
   atlasWidth: number,
@@ -192,13 +181,6 @@ const extrudePbrBorder = (
   }
 };
 
-const microRoughnessJitter = (x: number, y: number, seed: number): number => {
-  let h = (Math.imul(x + 11, 0x9e3779b1) ^ Math.imul(y + 23, 0x85ebca6b) ^ seed) >>> 0;
-  h ^= h >>> 15;
-  h = Math.imul(h, 0x2c1b3c6d) >>> 0;
-  return (((h ^ (h >>> 12)) & 0xff) / 255 - 0.5) * 0.7;
-};
-
 const paintChartPbrPixels = (
   rgba: Uint8Array,
   atlasWidth: number,
@@ -216,12 +198,7 @@ const paintChartPbrPixels = (
       const dst = ((oy + y) * atlasWidth + (ox + x)) * 4;
       const aoStep = entry.grid.ao[src] ?? 0;
       const tone = entry.grid.tones[src] ?? 2;
-      const mod =
-        ((2 - tone) * 0.45 +
-          aoStep * 0.35 +
-          microRoughnessJitter(x, y, entry.seed) -
-          edgeProximity(x, y, entry.width, entry.height) * 0.15) *
-        roughnessVariation;
+      const mod = ((2 - tone) * 0.45 + aoStep * 0.35) * roughnessVariation;
       const varied = roughness + mod;
       const convex = entry.curvature?.convex[src] ?? 0;
       const concave = entry.curvature?.concave[src] ?? 0;
@@ -250,10 +227,7 @@ const resolveRegionNormalStrength = (
 ): number => {
   if (entry.pbr.normalStrength !== undefined) return entry.pbr.normalStrength;
   if (renderMode === 'emissive') return 0;
-  const grainDefault = GRAIN_NORMAL_DEFAULT[grain];
-  if (grainDefault > 0) return grainDefault;
-  if (!entry.hasRelief) return 0;
-  return entry.pbr.metallic >= 0.5 ? 0.22 : 0.18;
+  return GRAIN_NORMAL_DEFAULT[grain];
 };
 
 const buildRoleLumaTable = (grid: PaintGrid): Float32Array => {
@@ -278,29 +252,15 @@ const fillRegionHeights = (
   atlasWidth: number,
   entry: ChartPbrGridEntry,
   region: TextureRegion,
-  grain: GrainMode,
-  baseLuma: number,
-  lumaTable: Float32Array,
 ): void => {
   const [ox, oy] = entry.origin;
-  const normalGrain: NormalGrainKind = grain;
+
   for (let ly = 0; ly < region.height; ly += 1) {
     for (let lx = 0; lx < region.width; lx += 1) {
       const gx = region.x + lx;
       const gy = region.y + ly;
       const src = gy * entry.width + gx;
-      const role = entry.grid.values[src] ?? 0;
-      const tone = Math.max(0, Math.min(4, entry.grid.tones[src] ?? 0));
-      const lumaDelta = role === 0 ? 0 : (lumaTable[role * 5 + tone] ?? 0.5) - baseLuma;
-      const stampGain = entry.grid.fixed[src] !== 0 ? 1.35 : 0.85;
-      const grainOffset = grainHeightOffset(
-        region.pointAt(lx, ly),
-        entry.seed,
-        normalGrain,
-        lx,
-        ly,
-      );
-      const h = Math.max(0, Math.min(1, 0.5 + lumaDelta * stampGain + grainOffset));
+      const h = 0.5 + entry.grid.relief[src]! * 0.2;
       heights[(oy + gy) * atlasWidth + (ox + gx)] = h;
     }
   }
@@ -315,16 +275,13 @@ const synthesizeAtlasNormal = (
   const regions: NormalRegionBounds[] = [];
   let heights: Float32Array | undefined;
   for (const entry of entries) {
-    let lumaTable: Float32Array | undefined;
     for (let i = 0; i < entry.regions.length; i += 1) {
       const region = entry.regions[i]!;
       const grain = entry.regionGrainModes[i] ?? 'none';
       const strength = resolveRegionNormalStrength(entry, grain, renderMode);
       if (strength <= 0) continue;
       heights ??= new Float32Array(width * height).fill(0.5);
-      lumaTable ??= buildRoleLumaTable(entry.grid);
-      const baseLuma = lumaTable[entry.baseRoleId * 5 + 2] ?? 0.5;
-      fillRegionHeights(heights, width, entry, region, grain, baseLuma, lumaTable);
+      fillRegionHeights(heights, width, entry, region);
       regions.push({
         x: entry.origin[0] + region.x,
         y: entry.origin[1] + region.y,

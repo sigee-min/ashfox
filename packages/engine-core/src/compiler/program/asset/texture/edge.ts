@@ -54,17 +54,6 @@ const readEdgeMode = (
   return null;
 };
 
-const edgeHash = (x: number, y: number, w: number, h: number): number => {
-  let v =
-    (Math.imul(x + 11, 0x9e3779b1) ^
-      Math.imul(y + 23, 0x85ebca6b) ^
-      Math.imul(w * 31 + h, 0xc2b2ae35)) >>>
-    0;
-  v ^= v >>> 15;
-  v = Math.imul(v, 0x2c1b3c6d) >>> 0;
-  return (v ^ (v >>> 12)) >>> 0;
-};
-
 const edgeDeltaAt = (
   x: number,
   y: number,
@@ -72,12 +61,11 @@ const edgeDeltaAt = (
   h: number,
   width: number,
   mode: EdgeMode,
-  strength: number,
 ): number => {
   const topOrLeft = y < width || (x < width && y < h - width);
   const bottomOrRight = y >= h - width || (x >= w - width && y >= width);
   if (!topOrLeft && !bottomOrRight) return 0;
-  if ((edgeHash(x, y, w, h) & 0xffff) / 0xffff > strength) return 0;
+
   if (topOrLeft && mode !== 'wear') return 1;
   if (bottomOrRight && mode !== 'highlight') return -1;
   return 0;
@@ -88,7 +76,6 @@ const applyRegionEdge = (
   region: TextureRegion,
   width: number,
   mode: EdgeMode,
-  strength: number,
 ): void => {
   if (region.width < 3 || region.height < 3) return;
   for (let y = 0; y < region.height; y += 1) {
@@ -97,7 +84,7 @@ const applyRegionEdge = (
       if (grid.fixed[idx] !== 0) continue;
       const roleId = grid.values[idx]!;
       if (grid.roles[roleId]?.kind !== 'ramp') continue;
-      const delta = edgeDeltaAt(x, y, region.width, region.height, width, mode, strength);
+      const delta = edgeDeltaAt(x, y, region.width, region.height, width, mode);
       if (delta === 0) continue;
       const tone = Math.max(0, Math.min(4, grid.tones[idx]! + delta)) as PaintTone;
       paint(grid, region.x + x, region.y + y, roleId, tone);
@@ -139,6 +126,7 @@ export const applyEdgePattern = (
     );
     return false;
   }
-  for (const region of regions) applyRegionEdge(grid, region, width, mode, strength);
+  const depth = Math.ceil(width * strength);
+  if (depth) for (const region of regions) applyRegionEdge(grid, region, depth, mode);
   return true;
 };

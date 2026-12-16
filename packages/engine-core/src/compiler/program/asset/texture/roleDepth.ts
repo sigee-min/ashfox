@@ -27,7 +27,7 @@ function supportedArea(grid: PaintGrid, roleId: number, bins: Uint32Array): numb
   for (let a = 0; a < 5; a++) {
     for (let b = a + 1; b < 5; b++) {
       if (Math.abs(luma[b]! - luma[a]!) >= 0.035 && coherent(bins, a) && coherent(bins, b))
-        support = Math.max(support, Math.min(bins[a]!, bins[b]!));
+        support = Math.max(support, Math.min(bins[11 + a]!, bins[11 + b]!));
     }
   }
   return support;
@@ -38,21 +38,29 @@ function recordPatch(
   i: number,
   roles: Map<number, Uint32Array>,
   interior: boolean,
+  covered: Uint8Array,
 ): void {
   const role = grid.values[i]!;
   if (!role || grid.roles[role]?.kind !== 'ramp') return;
   let bins = roles.get(role);
   if (!bins) {
-    bins = new Uint32Array(11);
+    bins = new Uint32Array(16);
     roles.set(role, bins);
   }
   const tone = grid.tones[i]!;
   bins[5 + tone] = bins[5 + tone]! + 1;
   bins[10] = bins[10]! + 1;
-  if (interior && patch(grid, i)) bins[tone] = bins[tone]! + 1;
+  if (!interior || !patch(grid, i)) return;
+  // Test coherence with patch origins, but count each covered texel once.
+  bins[tone]!++;
+  for (const j of [i, i + 1, i + grid.width, i + grid.width + 1]) {
+    if (!covered[j]) bins[11 + tone]!++;
+    covered[j] = 1;
+  }
 }
 
 export function tonalArea(grid: PaintGrid, regions: readonly TextureRegion[]): number {
+  const covered = new Uint8Array(grid.values.length);
   const roles = new Map<number, Uint32Array>();
   for (const region of regions) {
     for (let y = 0; y < region.height; y++) {
@@ -62,6 +70,7 @@ export function tonalArea(grid: PaintGrid, regions: readonly TextureRegion[]): n
           (y + region.y) * grid.width + x + region.x,
           roles,
           x + 1 < region.width && y + 1 < region.height,
+          covered,
         );
       }
     }

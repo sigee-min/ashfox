@@ -89,3 +89,53 @@ assert.equal(
 );
 assert.deepEqual(codes, ['asset.texture-budget']);
 assert.deepEqual(rejected.tones, new Uint8Array(25).fill(3));
+
+for (const mode of ['soft', 'fur'] as const) {
+  const size = 96;
+  const counts = Array<number>(mode === 'soft' ? 9 : 3).fill(0);
+  let jumps = 0,
+    along = 0,
+    across = 0;
+  for (const seed of [1, 7, 23, 71, 99, 123, 401, 4117]) {
+    const grid = makeGrid(size, size);
+    grid.tones.fill(2);
+    grid.values.fill(1);
+    const area: TextureRegion = {
+      x: 0,
+      y: 0,
+      width: size,
+      height: size,
+      pointAt: (x, y) => [x, y, 0],
+    };
+    assert.ok(
+      applyGrainModes(
+        grid,
+        [area],
+        () => mode,
+        seed,
+        'coat',
+        'grain',
+        { start: position, end: position },
+        () => assert.fail(),
+      ),
+    );
+    for (let y = 0; y < size; y++)
+      for (let x = 0; x < size; x++) {
+        const i = y * size + x,
+          t = grid.tones[i]!;
+        const phase = mode === 'soft' ? (y % 3) * 3 + (x % 3) : y % 3;
+        if (t !== 2) counts[phase]!++;
+        const dx = x ? Math.abs(t - grid.tones[i - 1]!) : 0;
+        const dy = y ? Math.abs(t - grid.tones[i - size]!) : 0;
+        if (dx === 2 || dy === 2) jumps++;
+        along += dy;
+        across += dx;
+      }
+  }
+  const samples = (8 * size * size) / counts.length;
+  // Equal phase populations. Allow two percentage points of sampling spread.
+  assert.ok(Math.min(...counts) > samples * 0.05);
+  assert.ok(Math.max(...counts) - Math.min(...counts) < samples * 0.02);
+  if (mode === 'soft') assert.equal(jumps, 0);
+  else assert.ok(along < across * 0.6);
+}
