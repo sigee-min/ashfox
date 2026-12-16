@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { compileSpriteDocument } from '../../src/compiler/sprite/compile';
-import { evaluatePattern, preparePattern } from '../../src/compiler/sprite/patterns';
+import { evaluatePattern, preparePattern } from '../../src/compiler/sprite/materialField';
 import type { SpritePatternSpec } from '../../src/project/sprite/contract';
 import { checkTilePeriod } from '../../src/project/sprite/readPattern';
 import { parseSpriteSource } from '../../src/project/sprite/source';

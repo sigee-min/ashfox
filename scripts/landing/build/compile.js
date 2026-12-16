@@ -102,6 +102,7 @@ const buildCompiledRecord = (entry, built) => {
       ...base,
       bytes: fs.readFileSync(path.join(dir, `${entry.id}.png`)),
       spriteProfile: metadata.profile,
+      spriteFilter: built.spriteFilter,
       nineSlice: spriteJson?.nineSlice ?? null,
     };
   }

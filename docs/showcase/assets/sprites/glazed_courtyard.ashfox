@@ -1,64 +1,64 @@
 ashfox 1
 sprite glazed_courtyard {
-  export resource tint_a : material { ramp { mode = auto; base = #349d9f; preset = warm; } }
-  export resource tint_b : material { ramp { mode = auto; base = #397078; preset = warm; } }
-  export resource tint_c : material { ramp { mode = auto; base = #ffcb73; preset = warm; } }
+  export resource tint_a : material { ramp { mode = auto; base = #349d9f; preset = gem; } }
+  export resource tint_b : material { ramp { mode = auto; base = #397078; preset = gem; } }
+  export resource tint_c : material { ramp { mode = auto; base = #ffcb73; preset = gem; } }
 
   profile = tile;
-  canvas = (64px, 64px);
+  canvas = (128px, 128px);
   preview inspect { sheet = inspect; }
 
-  fill grout { material = tint_b; pattern voronoi { cells = 8; jitter = 0.2; edge_width = 1px; seed = 54; edge_material = tint_a; } }
+  fill grout { material = tint_b; pattern voronoi { cells = 8; jitter = 0.2; edge_width = 2px; seed = 54; edge_material = tint_a; } }
   rect block_0_0 {
-    at = (1px, 1px); size = (30px, 30px); radius = 2px;
-    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+    at = (2px, 2px); size = (60px, 60px); radius = 4px;
+    material = tint_a; shade { form = round; model = emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
   }
   rect block_1_0 {
-    at = (33px, 1px); size = (30px, 30px); radius = 2px;
-    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+    at = (66px, 2px); size = (60px, 60px); radius = 4px;
+    material = tint_a; shade { form = round; model = emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
   }
   rect block_0_1 {
-    at = (1px, 33px); size = (30px, 30px); radius = 2px;
-    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+    at = (2px, 66px); size = (60px, 60px); radius = 4px;
+    material = tint_a; shade { form = round; model = emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
   }
   rect block_1_1 {
-    at = (33px, 33px); size = (30px, 30px); radius = 2px;
-    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+    at = (66px, 66px); size = (60px, 60px); radius = 4px;
+    material = tint_a; shade { form = round; model = emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
   }
   pattern vein {
     material = tint_c; alpha = 0.4;
-    pattern blotch { scale = 8px; density = 0.65; seed = 229; to_material = tint_a; }
+    pattern blotch { scale = 16px; density = 0.65; seed = 229; to_material = tint_a; }
   }
   polygon inlay_16_16 {
-    points = [(5px, 16px), (16px, 5px), (27px, 16px), (16px, 27px)];
+    points = [(10px, 32px), (32px, 10px), (54px, 32px), (32px, 54px)];
     material = tint_c; shade { form = flat; }
   }
   ellipse pool_16_16 {
-    at = (16px, 16px); rx = 5px; ry = 5px;
-    material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+    at = (32px, 32px); rx = 10px; ry = 10px;
+    material = tint_b; shade { form = round; model = emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
   }
   polygon inlay_16_48 {
-    points = [(5px, 48px), (16px, 37px), (27px, 48px), (16px, 59px)];
+    points = [(10px, 96px), (32px, 74px), (54px, 96px), (32px, 118px)];
     material = tint_c; shade { form = flat; }
   }
   ellipse pool_16_48 {
-    at = (16px, 48px); rx = 5px; ry = 5px;
-    material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+    at = (32px, 96px); rx = 10px; ry = 10px;
+    material = tint_b; shade { form = round; model = emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
   }
   polygon inlay_48_16 {
-    points = [(37px, 16px), (48px, 5px), (59px, 16px), (48px, 27px)];
+    points = [(74px, 32px), (96px, 10px), (118px, 32px), (96px, 54px)];
     material = tint_c; shade { form = flat; }
   }
   ellipse pool_48_16 {
-    at = (48px, 16px); rx = 5px; ry = 5px;
-    material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+    at = (96px, 32px); rx = 10px; ry = 10px;
+    material = tint_b; shade { form = round; model = emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
   }
   polygon inlay_48_48 {
-    points = [(37px, 48px), (48px, 37px), (59px, 48px), (48px, 59px)];
+    points = [(74px, 96px), (96px, 74px), (118px, 96px), (96px, 118px)];
     material = tint_c; shade { form = flat; }
   }
   ellipse pool_48_48 {
-    at = (48px, 48px); rx = 5px; ry = 5px;
-    material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+    at = (96px, 96px); rx = 10px; ry = 10px;
+    material = tint_b; shade { form = round; model = emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
   }
 }

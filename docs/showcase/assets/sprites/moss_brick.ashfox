@@ -1,56 +1,56 @@
 ashfox 1
 sprite moss_brick {
-  export resource tint_a : material { ramp { mode = auto; base = #ab7061; preset = warm; } }
-  export resource tint_b : material { ramp { mode = auto; base = #68514a; preset = warm; } }
-  export resource tint_c : material { ramp { mode = auto; base = #84aa53; preset = warm; } }
+  export resource tint_a : material { ramp { mode = auto; base = #ab7061; preset = stone; } }
+  export resource tint_b : material { ramp { mode = auto; base = #68514a; preset = stone; } }
+  export resource tint_c : material { ramp { mode = auto; base = #84aa53; preset = organic; } }
 
   profile = tile;
-  canvas = (64px, 64px);
+  canvas = (128px, 128px);
   preview inspect { sheet = inspect; }
 
-  fill grout { material = tint_b; pattern voronoi { cells = 8; jitter = 0.2; edge_width = 1px; seed = 54; edge_material = tint_a; } }
+  fill grout { material = tint_b; pattern voronoi { cells = 8; jitter = 0.2; edge_width = 2px; seed = 54; edge_material = tint_a; } }
   rect block_0_0 {
-    at = (1px, 1px); size = (30px, 14px); radius = 2px;
+    at = (2px, 2px); size = (60px, 28px); radius = 4px;
     material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   rect block_1_0 {
-    at = (33px, 1px); size = (30px, 14px); radius = 2px;
+    at = (66px, 2px); size = (60px, 28px); radius = 4px;
     material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   rect half_1_1 {
-    at = (1px, 17px); size = (14px, 14px); radius = 2px;
+    at = (2px, 34px); size = (28px, 28px); radius = 4px;
     material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   rect half_17_1 {
-    at = (17px, 17px); size = (14px, 14px); radius = 2px;
+    at = (34px, 34px); size = (28px, 28px); radius = 4px;
     material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   rect block_1_1 {
-    at = (33px, 17px); size = (30px, 14px); radius = 2px;
+    at = (66px, 34px); size = (60px, 28px); radius = 4px;
     material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   rect block_0_2 {
-    at = (1px, 33px); size = (30px, 14px); radius = 2px;
+    at = (2px, 66px); size = (60px, 28px); radius = 4px;
     material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   rect block_1_2 {
-    at = (33px, 33px); size = (30px, 14px); radius = 2px;
+    at = (66px, 66px); size = (60px, 28px); radius = 4px;
     material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   rect half_1_3 {
-    at = (1px, 49px); size = (14px, 14px); radius = 2px;
+    at = (2px, 98px); size = (28px, 28px); radius = 4px;
     material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   rect half_17_3 {
-    at = (17px, 49px); size = (14px, 14px); radius = 2px;
+    at = (34px, 98px); size = (28px, 28px); radius = 4px;
     material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   rect block_1_3 {
-    at = (33px, 49px); size = (30px, 14px); radius = 2px;
+    at = (66px, 98px); size = (60px, 28px); radius = 4px;
     material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   pattern vein {
     material = tint_c; alpha = 0.68;
-    pattern blotch { scale = 8px; density = 0.4; seed = 505; to_material = tint_a; }
+    pattern blotch { scale = 16px; density = 0.4; seed = 505; to_material = tint_c; }
   }
 }

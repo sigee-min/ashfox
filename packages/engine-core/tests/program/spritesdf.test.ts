@@ -111,12 +111,12 @@ const fixtureHashes = (variant: BadgeVariant, rotation: number) => {
 };
 
 assert.deepEqual(fixtureHashes('arrow', 33), {
-  productHash: 'sha256:4f3618d7634ff3246ccf3692777ed1b1200303820091b483d4e0ceef7c67f6e7',
-  pngHash: 'sha256:7ea954626d86587b9d3a6a9102603200b90bbcef6106bda5c6d20d0c86d9a806',
+  productHash: 'sha256:d9c52fcabf5a93acaa634d7d39a9bcbd374a5213d9664dc8282dd4a2aa12ec13',
+  pngHash: 'sha256:3ed1ac89b55ed9057230715b651e1cec82862cf9029ede5934d44338099e09b8',
 });
 assert.deepEqual(fixtureHashes('bolt', -57), {
-  productHash: 'sha256:4bc8674ef873f9b2000c935fbb102d0a61d0a161bec2a494b92a90a13838d83a',
-  pngHash: 'sha256:233a0e3ee61e4ddec1546a8f68905ea698a8be76728890165c2bf132083836b3',
+  productHash: 'sha256:eb885865a3990537a6c83a49f1d56b1dfb25bf5eafe29742d5cbd06aeadf1b94',
+  pngHash: 'sha256:65cf6361e25810d59bf268e2f5017f03cc8f4b4777dcfeb1ac6efe93e117aa73',
 });
 
 const countMathCalls = <T>(run: () => T) => {
@@ -381,8 +381,8 @@ assert.deepEqual(
     pngHash: curveBuilt.products[0]!.receipt.pngHash,
   },
   {
-    productHash: 'sha256:bdba778a0e49e18db9deeb7639e52066b529f63a771d65048d639b8ac0ba11d2',
-    pngHash: 'sha256:24146f27d493396e2ad6f248016fb64f4449d712b866e20f9aa617d0dd2fa27c',
+    productHash: 'sha256:b99e2030aab056a51c16b0b7063a9463664f8e023a467a83e0d29b2eeb83cb9f',
+    pngHash: 'sha256:94429a4a3406159942df3d99f68bde7d68b69feba7afffcea9c8e745c88e167d',
   },
 );
 

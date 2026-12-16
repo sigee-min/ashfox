@@ -8,7 +8,6 @@ export type SpriteAuditPillarId = 'silhouette' | 'color' | 'surface';
 
 type SpriteGateId =
   | 'non_empty_canvas'
-  | 'no_crushed_blacks'
   | 'edge_smoothness'
   | 'tonal_contrast_headroom'
   | 'clip_containment'

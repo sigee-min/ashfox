@@ -18,7 +18,6 @@ export interface SpriteRasterStats {
   readonly lumP10: number;
   readonly lumP90: number;
   readonly lumP95: number;
-  readonly darkCrushRate: number;
   readonly topBottomContrast: number;
   readonly hueShiftDegrees: number;
   readonly uniqueColors: number;
@@ -28,7 +27,6 @@ export interface SpriteRasterStats {
 }
 
 const HEX_DIGITS = '0123456789abcdef';
-const DARK_CRUSH_LUMA = 0.14;
 
 const rgb24ToHex = (rgb24: number): string => {
   const r = (rgb24 >>> 16) & 0xff;
@@ -178,7 +176,6 @@ interface PixelAccum {
   sumY: number;
   softAlpha: number;
   borderAlpha: number;
-  crushed: number;
   topSum: number;
   topN: number;
   botSum: number;
@@ -226,7 +223,6 @@ const recordOpaquePixel = (
   acc.lums.push(lum);
   acc.sumX += x + 0.5;
   acc.sumY += y + 0.5;
-  if (lum < DARK_CRUSH_LUMA && alpha >= 128) acc.crushed += 1;
   if (y < midY) {
     acc.topSum += lum;
     acc.topN += 1;
@@ -249,7 +245,6 @@ const collectPixelAccum = (rgba: Uint8Array, w: number, h: number, midY: number)
     sumY: 0,
     softAlpha: 0,
     borderAlpha: 0,
-    crushed: 0,
     topSum: 0,
     topN: 0,
     botSum: 0,
@@ -324,7 +319,6 @@ export const analyzeSpriteRaster = (rgba: Uint8Array, w: number, h: number): Spr
     lumP10: n > 0 ? acc.lums[Math.floor(n * 0.1)]! : 0,
     lumP90: n > 0 ? acc.lums[Math.min(n - 1, Math.floor(n * 0.9))]! : 0,
     lumP95: n > 0 ? acc.lums[Math.min(n - 1, Math.floor(n * 0.95))]! : 0,
-    darkCrushRate: n > 0 ? acc.crushed / n : 0,
     topBottomContrast:
       acc.topN > 0 && acc.botN > 0 ? Math.max(0, acc.topSum / acc.topN - acc.botSum / acc.botN) : 0,
     hueShiftDegrees:

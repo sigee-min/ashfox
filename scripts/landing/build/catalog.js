@@ -81,6 +81,7 @@ const resolveEntryMedia = (entry, asset, { outDir, requirePngThumbs = false }) =
     width: dims.width,
     height: dims.height,
     spriteProfile: asset.spriteProfile || domain,
+    spriteFilter: asset.spriteFilter,
     nineSlice: asset.nineSlice ?? null,
     byteLength: asset.bytes.byteLength,
   };

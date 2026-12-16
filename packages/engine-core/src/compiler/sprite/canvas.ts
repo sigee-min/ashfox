@@ -1,7 +1,7 @@
 import type { SpriteClip, SpriteGrain, SpriteShade } from '../../project/sprite/contract';
 import { blendPixelOver } from './alpha';
 import type { SpritePixelEvidence } from './contract';
-import type { PreparedPattern } from './patterns';
+import type { PreparedPattern } from './materialField';
 import {
   evaluateCellSample,
   resolvePixelRgb,

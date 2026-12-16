@@ -91,11 +91,10 @@ const checkSpriteGallery = async (ctx) => {
   const images = [...sprites.querySelectorAll('.stage-sprites img')];
   check(images.length === 6, 'Sprite gallery must show all six sprites');
   const catalog = await (await w.fetch('/media/catalog/catalog.json')).json();
-  const names = new Map(
-    catalog.map((entry) => [entry.outputHref, entry.name[d.documentElement.lang]]),
-  );
+  const byImage = new Map(catalog.map((entry) => [entry.outputHref, entry]));
   for (const img of images) {
-    check(img.alt === names.get(img.getAttribute('src')), 'Sprite alt must use its localized name');
+    const entry = byImage.get(img.getAttribute('src'));
+    check(img.alt === entry.name[d.documentElement.lang], 'Sprite alt must use its localized name');
     await ctx.until(() => img.complete && img.naturalWidth > 0, `Sprite ${img.alt} did not load`);
     const rect = img.getBoundingClientRect();
     const figure = img.closest('figure').getBoundingClientRect();
@@ -113,8 +112,9 @@ const checkSpriteGallery = async (ctx) => {
       `Sprite ${img.alt} must fit inside the viewport width`,
     );
     check(
-      w.getComputedStyle(img).imageRendering === 'pixelated',
-      'Sprites must render with image-rendering: pixelated',
+      w.getComputedStyle(img).imageRendering ===
+        (entry.meta.spriteFilter === 'nearest' ? 'pixelated' : 'auto'),
+      'Sprite rendering must follow the exported filter',
     );
   }
 };

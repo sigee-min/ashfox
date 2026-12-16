@@ -1,14 +1,7 @@
 import { clampByte } from '@ashfox/internal-contracts';
 import type { SpriteLayer } from '../../project/sprite/contract';
 import { parseSurfaceColor } from '../../textures/color';
-import {
-  hexToOklch,
-  oklchToHex,
-  relativeLuminance,
-  SAFE_SHADOW_LUMA,
-  shiftHueToward,
-  type OklchColor,
-} from '../../textures/oklch';
+import { hexToOklch, oklchToHex, shiftHueToward, type OklchColor } from '../../textures/oklch';
 import { blendPixelOver, blendPixelUnder } from './alpha';
 import { SILHOUETTE_RGB, type Canvas } from './canvas';
 import type { SpritePixelEvidence } from './contract';
@@ -73,12 +66,7 @@ const computeSelOutRgb = (c: OklchColor, strength: number, lit: boolean): RgbTri
   const [target, pull] = outlineTargetHue(c.h);
   const hue = c.c < 0.02 ? 260 : shiftHueToward(c.h, target, pull);
   const chroma = c.c < 0.02 ? 0.02 : Math.min(0.15, c.c * (lit ? 0.78 : 0.68));
-  let l = Math.max(0.26, anchorL - drop);
-  let outHex = oklchToHex({ l, c: chroma, h: hue });
-  for (let i = 0; i < 8 && relativeLuminance(outHex) < SAFE_SHADOW_LUMA; i += 1) {
-    l = Math.min(0.45, l + 0.02);
-    outHex = oklchToHex({ l, c: chroma, h: hue });
-  }
+  const outHex = oklchToHex({ l: Math.max(0, anchorL - drop), c: chroma, h: hue });
   const rgb = parseSurfaceColor(outHex);
   return [rgb.r, rgb.g, rgb.b];
 };

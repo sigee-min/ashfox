@@ -44,7 +44,6 @@ const evaluateStructureGates = (
   const { profile } = s;
   const isTile = profile === 'tile';
   const coverageOk = isCoverageValid(profile, s.opaqueRatio);
-  const crushOk = s.darkCrushRate <= 0.14;
   const edgeOk =
     isTile || (s.strayPixelCount === 0 && s.edgeSpikeCount <= (profile === 'decal' ? 6 : 2));
   const { clipLayerCount, clipOverflowCount } = sprite.telemetry;
@@ -59,20 +58,12 @@ const evaluateStructureGates = (
       isTile ? 'Fill 100% of tile canvas.' : `Keep silhouette within ${profile} canvas bounds.`,
     ),
     spriteGate(
-      'no_crushed_blacks',
-      crushOk,
-      crushOk
-        ? `Crushed dark rate ${(s.darkCrushRate * 100).toFixed(1)}% <= 14%.`
-        : `${(s.darkCrushRate * 100).toFixed(1)}% pixels fall below luminance 0.14.`,
-      'Lift shadow stops and outlines above relative luminance 0.14.',
-    ),
-    spriteGate(
       'edge_smoothness',
       edgeOk,
       edgeOk
         ? `Smooth SDF edges (${s.strayPixelCount} stray, ${s.edgeSpikeCount} spikes).`
         : `Silhouette has ${s.strayPixelCount} stray pixels / ${s.edgeSpikeCount} protruding spikes.`,
-      'Use analytical SDF shapes and smooth outline so edges are free of jaggies and orphan spikes.',
+      'Remove stray pixels and spikes from the silhouette.',
     ),
     spriteGate(
       'clip_containment',
@@ -240,7 +231,7 @@ const silhouetteMetrics = (
     : 1 - ramp(s.centerOffset, 0.25, 0.75);
   const edgeScore = isTile
     ? ramp(sprite.telemetry.authoredPatternPixels / Math.max(1, s.opaqueCount), 0.2, 0.9)
-    : nonTileEdgeDefinitionScore(sprite.telemetry, s);
+    : nonTileEdgeDefinitionScore(s);
   return [
     spriteMetric(
       'Adjust sprite scale/coverage to sit cleanly in canvas.',
@@ -267,14 +258,14 @@ const silhouetteMetrics = (
     spriteMetric(
       isTile
         ? 'Add structured brick/plank/voronoi/blotch layers.'
-        : 'Add sel_out outline with optional inner_rim and smooth SDF edges.',
+        : 'Smooth isolated silhouette spikes.',
       'sprite.definition',
-      isTile ? 'Pattern Structure' : 'SDF Edge & Rim Definition',
+      isTile ? 'Pattern Structure' : 'Silhouette Edge Definition',
       edgeScore,
       12,
-      sprite.telemetry.outlinePixels,
-      24,
-      `outline=${sprite.telemetry.outlinePixels}px, spikes=${s.edgeSpikeCount}`,
+      edgeScore,
+      1,
+      `definition=${edgeScore.toFixed(2)}`,
     ),
   ];
 };
@@ -287,7 +278,7 @@ const evaluateSilhouettePillar = (
   readonly deductions: readonly SpriteAuditDeduction[];
 } => {
   const isTile = s.profile === 'tile';
-  const metrics = specialSilhouetteMetrics(sprite, s) ?? silhouetteMetrics(sprite, s);
+  const metrics = specialSilhouetteMetrics(s) ?? silhouetteMetrics(sprite, s);
   return buildPillar(
     'silhouette',
     isTile ? 'Tile Framing & Seam' : 'Silhouette & Framing',
@@ -312,17 +303,16 @@ const evaluateColorPillar = (
   readonly pillar: SpriteAuditPillarReport;
   readonly deductions: readonly SpriteAuditDeduction[];
 } => {
-  const lumRatio = ramp(s.lumRange, 0.14, 0.48) * (1 - 0.8 * ramp(s.darkCrushRate, 0.04, 0.18));
+  const lumRatio = ramp(s.lumRange, 0.14, 0.48);
   const hierarchyRatio = computeHierarchyRatio(s);
   const hueRatio =
     0.55 * ramp(s.hueShiftDegrees, 4, 28) + 0.45 * ramp(sprite.telemetry.materialCount, 1, 3);
-  const economyRatio =
-    ramp(s.quantizedColors, 4, 12) * (1 - 0.5 * ramp(s.quantizedColors, 64, 140));
+  const economyRatio = ramp(s.quantizedColors, 4, 12);
   const metrics = [
     spriteMetric(
-      'Widen ramp contrast while keeping shadow luma >= 0.14.',
+      'Widen ramp contrast.',
       'sprite.lumRange',
-      'Luminance Contrast & Safe Darks',
+      'Luminance Contrast',
       lumRatio,
       10,
       s.lumRange,

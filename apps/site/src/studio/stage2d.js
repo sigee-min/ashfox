@@ -213,6 +213,10 @@ const showStage2dEntry = (els, state, entry, lang) => {
   applyPreviewMode(els, state, mode);
   const label = entry.name?.[lang] || entry.name?.en || entry.id;
 
+  for (const element of [els.spriteImg, els.tileGrid, els.nineSliceBox, els.crosshairImg]) {
+    if (element)
+      element.style.imageRendering = entry.meta?.spriteFilter === 'nearest' ? 'pixelated' : 'auto';
+  }
   if (els.spriteImg) {
     els.spriteImg.src = entry.outputHref;
     els.spriteImg.alt = label;

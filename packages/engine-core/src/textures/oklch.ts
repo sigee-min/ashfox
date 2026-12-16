@@ -272,24 +272,6 @@ export const PRESET_PROFILES: Readonly<Record<RampPreset, PresetProfile>> = {
   },
 };
 
-/** Minimum target luminance for rendered shadows. */
-export const SAFE_SHADOW_LUMA = 0.145;
-
-/**
- * Lift a derived shadow toward the safe-dark floor, but never to or past the base
- * lightness: a base that is itself near the floor yields a compressed ramp the audit
- * reports, never a rewritten base.
- */
-const liftDerivedShadow = (color: OklchColor, baseL: number): string => {
-  let hex = oklchToHex(color);
-  const ceiling = baseL - 0.04;
-  for (let l = color.l; relativeLuminance(hex) < SAFE_SHADOW_LUMA && l < ceiling;) {
-    l = Math.min(ceiling, l + 0.01);
-    hex = oklchToHex({ l, c: color.c, h: color.h });
-  }
-  return hex;
-};
-
 export const rampFromProfile = (
   baseHex: string,
   p: PresetProfile,
@@ -297,14 +279,11 @@ export const rampFromProfile = (
   const raw = hexToOklch(baseHex);
   const neutral = raw.c < p.hueThreshold;
   const tint = neutral ? 0 : Math.min(p.tintLimit, raw.c * p.tintGain);
-  const shadow = liftDerivedShadow(
-    {
-      l: Math.max(0, raw.l - p.shadowDrop),
-      c: Math.min(0.32, Math.max(tint, raw.c * p.shadowChromaScale)),
-      h: neutral ? raw.h : shiftHueToward(raw.h, p.shadowHueTarget, p.shadowHuePull),
-    },
-    raw.l,
-  );
+  const shadow = oklchToHex({
+    l: Math.max(0, raw.l - p.shadowDrop),
+    c: Math.min(0.32, Math.max(tint, raw.c * p.shadowChromaScale)),
+    h: neutral ? raw.h : shiftHueToward(raw.h, p.shadowHueTarget, p.shadowHuePull),
+  });
   const light = oklchToHex({
     l: Math.min(1, raw.l + p.lightLift),
     c: Math.min(0.32, raw.c * p.lightChromaScale),

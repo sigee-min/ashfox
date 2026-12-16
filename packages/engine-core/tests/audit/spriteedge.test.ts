@@ -50,31 +50,29 @@ const definition = (sprite: SpriteAuditInput, profile: SpriteProfile) => {
   return metric.score;
 };
 
-// Fixed pre-refactor point values, not a second implementation of the formula.
-// Include the spike ramp endpoints, values on either side of its saturation
-// boundary, and both sides (and equality) of the smoothness max.
+// Smoothness and spikes determine definition independently of outline telemetry.
 for (const [opaque, soft, points] of [
-  [0, 0, 5.4],
-  [0, 4, 5.4],
-  [1, 1, 4.8],
-  [2, 2, 4.2],
-  [3, 0, 3.6],
-  [4, 0, 3],
-  [5, 0, 3],
-  [4, 4, 4.2],
+  [0, 0, 12],
+  [0, 4, 12],
+  [1, 1, 9],
+  [2, 2, 6],
+  [3, 0, 3],
+  [4, 0, 0],
+  [5, 0, 0],
+  [4, 4, 6],
 ] as const) {
   const sprite = isolatedPixels(opaque, soft);
-  for (const [outlinePixels, hasRimHighlight, bonus] of [
-    [0, false, 0],
-    [0, true, 2.4],
-    [1, false, 4.2],
-    [1, true, 6.6],
+  for (const [outlinePixels, hasRimHighlight] of [
+    [0, false],
+    [0, true],
+    [1, false],
+    [1, true],
   ] as const) {
     const withEdges = {
       ...sprite,
       telemetry: { ...sprite.telemetry, outlinePixels, hasRimHighlight },
     };
-    const expected = Number((points + bonus).toFixed(2));
+    const expected = points;
     for (const profile of baseProfiles) {
       assert.equal(
         definition(withEdges, profile),
@@ -98,9 +96,9 @@ for (let y = 24; y < 40; y += 1) {
   }
 }
 const contrast = inputFor(rgba, 256);
-// UI and crosshair still elevate the base edge score using their own evidence.
-assert.equal(definition(contrast, 'item'), 5.4);
-assert.equal(definition(contrast, 'hud_bar'), 5.4);
+// Clean silhouettes receive full credit across profiles.
+assert.equal(definition(contrast, 'item'), 12);
+assert.equal(definition(contrast, 'hud_bar'), 12);
 assert.equal(definition(contrast, 'ui_9slice'), 12);
 assert.equal(definition(contrast, 'crosshair'), 12);
 
@@ -124,11 +122,11 @@ assert.equal(definition(isolatedPixels(4, 4), 'decal'), 12);
 
 // Preserve the complete rounded profile scores on both partitions as well.
 for (const [profile, contrastScore, sparseScore] of [
-  ['item', 44, 25],
-  ['icon', 44, 25],
-  ['ui_9slice', 45, 19],
-  ['crosshair', 60, 19],
-  ['hud_bar', 44, 19],
+  ['item', 51, 27],
+  ['icon', 51, 27],
+  ['ui_9slice', 45, 21],
+  ['crosshair', 60, 21],
+  ['hud_bar', 51, 21],
   ['tile', 44, 25],
   ['decal', 39, 33],
 ] as const) {
@@ -164,7 +162,6 @@ const rectangle = (
   return withCraft(inputFor(pixels, (x1 - x0) * (y1 - y0)));
 };
 
-const panel = rectangle(4, 60, 8, 56, (x) => [x < 8 || x >= 56 ? 64 : 190, 255]);
 const splitPanel = rectangle(4, 60, 8, 56, (_, y) => [y < 32 ? 80 : 255, 255]);
 const weakContrast = rectangle(16, 48, 16, 48, (_, y) => [y < 32 ? 160 : 210, 255]);
 const offCenter = rectangle(4, 36, 16, 48, (_, y) => [y < 32 ? 255 : 80, 255]);
@@ -197,20 +194,15 @@ assertSilhouetteFixes(withCraft(contrast), 'ui_9slice', [
   ['sprite.balance', 11, /stretch.*uniform/i],
 ]);
 assertSilhouetteFixes(splitPanel, 'ui_9slice', [['sprite.balance', 11, /stretch.*uniform/i]]);
-assertSilhouetteFixes(panel, 'ui_9slice', [['sprite.definition', 3.4, /frame.*rim/i]]);
 
 assertSilhouetteFixes(withCraft(contrast), 'crosshair', [
   ['sprite.coverage', 7.67, /reticle.*(arm|footprint)/i],
 ]);
 assertSilhouetteFixes(offCenter, 'crosshair', [['sprite.balance', 11, /mirror.*reticle.*center/i]]);
-assertSilhouetteFixes(weakContrast, 'crosshair', [
-  ['sprite.definition', 6.6, /reticle.*contrast.*rim/i],
-]);
-
+assert.equal(definition(weakContrast, 'crosshair'), 12);
 assertSilhouetteFixes(offCenter, 'hud_bar', [
   ['sprite.coverage', 7.5, /bar.*footprint/i],
   ['sprite.balance', 2.75, /frame.*fill.*contrast/i],
-  ['sprite.definition', 6.6, /bevel.*outline/i],
 ]);
 assertSilhouetteFixes(weakContrast, 'hud_bar', [
   ['sprite.balance', 9.58, /frame.*fill.*contrast/i],
@@ -230,7 +222,6 @@ for (const profile of ['item', 'icon'] as const) {
   assertSilhouetteFixes(clipped, profile, [
     ['sprite.coverage', 6.82, /Adjust sprite scale\/coverage/],
     ['sprite.balance', 8.25, /Center silhouette mass/],
-    ['sprite.definition', 6.6, /Add sel_out outline/],
   ]);
 }
 assertSilhouetteFixes(clipped, 'tile', [
@@ -346,7 +337,7 @@ const assertProfileVisits = (
   );
 };
 
-// Fixed pre-change score/gate values on a stretch-invariant panel and on a
+// Fixed score/gate values on a stretch-invariant panel and on a
 // split panel that fails both the wrap and symmetry/stretch gates. The shared
 // read totals exclude all three profile-specific passes. Exercise both the
 // minimum and maximum supported canvas dimensions and effective overrides.
@@ -366,8 +357,8 @@ for (const [canvasSize, split, sharedReads] of [
   // bytes in the two drift passes, plus one alpha read per center texel.
   const stretchReads = 8 * area + area / 4;
   const coverage = ['non_empty_canvas'];
-  assertProfileVisits(sprite, 'item', sharedReads, 50, 0, coverage);
-  assertProfileVisits(sprite, 'icon', sharedReads, 50, 0, coverage);
+  assertProfileVisits(sprite, 'item', sharedReads, 57, 0, coverage);
+  assertProfileVisits(sprite, 'icon', sharedReads, 57, 0, coverage);
   assertProfileVisits(sprite, 'decal', sharedReads, 35, 4 * canvasSize - 4, [
     ...coverage,
     'decal_no_border_clip',
@@ -385,7 +376,7 @@ for (const [canvasSize, split, sharedReads] of [
     sprite,
     'crosshair',
     sharedReads + symmetryReads,
-    split ? 57 : 59,
+    split ? 57 : 62,
     split ? 0.5 : 1,
     split ? [...coverage, 'crosshair_symmetry'] : coverage,
   );
@@ -393,7 +384,7 @@ for (const [canvasSize, split, sharedReads] of [
     sprite,
     'hud_bar',
     sharedReads + frameReads,
-    split ? 52 : 48,
+    split ? 58 : 55,
     split ? 0.3137 : 0.1782,
     coverage,
   );
@@ -401,7 +392,7 @@ for (const [canvasSize, split, sharedReads] of [
     sprite,
     'ui_9slice',
     sharedReads + frameReads + stretchReads,
-    split ? 57 : 63,
+    split ? 57 : 68,
     split ? 0 : 1,
     split ? ['nine_slice_margins', 'nine_slice_stretch_invariance'] : [],
   );
@@ -490,3 +481,12 @@ for (const erase of [false, true]) {
     assert.equal(entry !== null, alpha !== 0, `erase=${erase}, pixel=${i}`);
   }
 }
+
+const rich = new Uint8Array(size * size * 4);
+for (let i = 0; i < size * size; i++)
+  rich.set([(i % 16) * 16, ((i >> 4) % 16) * 16, (i >> 8) * 16, 255], 4 * i);
+const palette = evaluateSpriteQuality(inputFor(rich, size * size))
+  .pillars.flatMap((p) => p.metrics)
+  .find((m) => m.id === 'sprite.paletteEconomy');
+assert.ok(palette && palette.value > 140);
+assert.equal(palette.score, palette.maxScore);

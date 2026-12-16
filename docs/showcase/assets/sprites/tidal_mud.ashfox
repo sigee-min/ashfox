@@ -1,20 +1,20 @@
 ashfox 1
 sprite tidal_mud {
-  export resource tint_a : material { ramp { mode = auto; base = #987460; preset = warm; } }
-  export resource tint_b : material { ramp { mode = auto; base = #594345; preset = warm; } }
-  export resource tint_c : material { ramp { mode = auto; base = #6d9393; preset = warm; } }
+  export resource tint_a : material { ramp { mode = auto; base = #987460; preset = stone; } }
+  export resource tint_b : material { ramp { mode = auto; base = #594345; preset = stone; } }
+  export resource tint_c : material { ramp { mode = auto; base = #6d9393; preset = stone; } }
 
   profile = tile;
-  canvas = (64px, 64px);
+  canvas = (128px, 128px);
   preview inspect { sheet = inspect; }
 
   fill ground {
     material = tint_a;
-    pattern voronoi { cells = 8; jitter = 0.93; edge_width = 1px; seed = 773; edge_material = tint_b; }
+    pattern voronoi { cells = 8; jitter = 0.93; edge_width = 2px; seed = 773; edge_material = tint_b; }
     grain clustered { amount = 1; seed = 227; }
   }
   pattern vein {
     material = tint_c; alpha = 0.68;
-    pattern blotch { scale = 16px; density = 0.35; seed = 89; to_material = tint_b; }
+    pattern blotch { scale = 32px; density = 0.35; seed = 89; to_material = tint_b; }
   }
 }

@@ -3,7 +3,6 @@ import {
   LIGHTS,
   type LitSpriteShade,
   type SpriteGrain,
-  type SpriteMask,
   type SpriteShade,
   type UnlitSpriteShade,
 } from '../../project/sprite/contract';
@@ -19,103 +18,32 @@ import {
   type ShadeSampleInput,
 } from './shaderModels';
 
-const roundNormal = (
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-): readonly [number, number, number] => {
-  let u = (2 * x + 1 - w) / Math.max(1, w);
-  let v = (2 * y + 1 - h) / Math.max(1, h);
-  const r2 = u * u + v * v;
-  if (r2 > 0.96) {
-    const scale = Math.sqrt(0.96 / r2);
-    u *= scale;
-    v *= scale;
+const normalFor = ({ shade, gradX, gradY, sdfDist }: ShadeSampleInput) => {
+  const depth = Math.max(0, -sdfDist);
+  const width = shade.bevel_width ?? (shade.form === 'bevel' ? 3 : 9);
+  let slope = shade.form === 'round' ? Math.exp(-depth / width) : Math.max(0, 1 - depth / width);
+  if (shade.form === 'bevel' && shade.axis) {
+    const [a, b] = shade.axis;
+    const [u, v] = norm3(b[0] - a[0], b[1] - a[1], 0);
+    slope *= 1 - 0.45 * Math.abs(u * gradX + v * gradY);
   }
-  const nz = Math.sqrt(Math.max(0.04, 1 - u * u - v * v));
-  return norm3(u, v, nz);
-};
-
-const bevelNormal = (
-  shade: LitSpriteShade,
-  cx: number,
-  cy: number,
-): readonly [number, number, number] => {
-  const [a, b] = shade.axis!;
-  const dx = b[0] - a[0];
-  const dy = b[1] - a[1];
-  const len = Math.max(1, Math.hypot(dx, dy));
-  const ux = dx / len;
-  const uy = dy / len;
-  const px = -uy;
-  const py = ux;
-  const d = (cx + 0.5 - a[0]) * px + (cy + 0.5 - a[1]) * py;
-  const t = clamp(((cx + 0.5 - a[0]) * ux + (cy + 0.5 - a[1]) * uy) / len, 0, 1);
-  if (Math.abs(d) < 0.7) {
-    return norm3((t - 0.5) * ux * 0.25, (t - 0.5) * uy * 0.25, 0.96);
+  if (shade.form === 'cylinder' && shade.axis) {
+    const [a, b] = shade.axis;
+    const [u, v] = norm3(a[1] - b[1], b[0] - a[0], 0);
+    const radial = (u * gradX + v * gradY) * slope;
+    return norm3(u * radial, v * radial, Math.sqrt(1 - radial * radial + 0.04));
   }
-  const side = Math.sign(d);
-  return norm3(
-    px * side * 0.8 + ux * (t - 0.5) * 0.22,
-    py * side * 0.8 + uy * (t - 0.5) * 0.22,
-    0.56,
-  );
-};
-
-const cylinderNormal = (
-  shade: LitSpriteShade,
-  cx: number,
-  cy: number,
-  w: number,
-  h: number,
-): readonly [number, number, number] => {
-  const [a, b] = shade.axis!;
-  const dx = b[0] - a[0];
-  const dy = b[1] - a[1];
-  const len = Math.max(1, Math.hypot(dx, dy));
-  const px = -dy / len;
-  const py = dx / len;
-  const radius = Math.max(1.4, Math.min(w, h) * 0.45);
-  const signed = clamp(((cx + 0.5 - a[0]) * px + (cy + 0.5 - a[1]) * py) / radius, -0.95, 0.95);
-  const nz = Math.sqrt(Math.max(0.05, 1 - signed * signed));
-  return norm3(signed * px, signed * py, nz);
-};
-
-const facetNormal = (
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-): readonly [number, number, number] => {
-  const u = (2 * x + 1 - w) / Math.max(1, w);
-  const v = (2 * y + 1 - h) / Math.max(1, h);
-  if (v < -0.35 + Math.abs(u) * 0.55) return norm3(u * 0.4, -0.78, 0.56);
-  if (u - 0.22 * v < -0.18) return norm3(-0.78, -0.18, 0.6);
-  if (u + 0.22 * v > 0.18) return norm3(0.78, 0.24, 0.58);
-  if (v > 0.42) return norm3(0.15, 0.78, 0.55);
-  return norm3(-0.12, -0.1, 0.98);
-};
-
-const normalFor = (
-  shade: LitSpriteShade,
-  lx: number,
-  ly: number,
-  bw: number,
-  bh: number,
-  cx: number,
-  cy: number,
-): readonly [number, number, number] => {
-  if (shade.form === 'round') return roundNormal(lx, ly, bw, bh);
-  if (shade.form === 'bevel') return bevelNormal(shade, cx, cy);
-  if (shade.form === 'cylinder') return cylinderNormal(shade, cx, cy, bw, bh);
-  return facetNormal(lx, ly, bw, bh);
+  if (shade.form === 'facet') {
+    const angle = (Math.round((Math.atan2(gradY, gradX) * 4) / Math.PI) * Math.PI) / 4;
+    return slope > 0.25 ? norm3(Math.cos(angle), Math.sin(angle), 0.7) : norm3(0, 0, 1);
+  }
+  return norm3(gradX * slope, gradY * slope, Math.sqrt(1 - slope * slope + 0.04));
 };
 
 const shadeStandardContinuous = (inp: ShadeSampleInput): ShadeResult => {
   if (inp.shade.contrast === 0) return { tone: 2, specBoost: 0 };
   const [L0, L1, L2] = inp.lightVec;
-  const [nx, ny, nz] = normalFor(inp.shade, inp.lx, inp.ly, inp.bw, inp.bh, inp.x, inp.y);
+  const [nx, ny, nz] = normalFor(inp);
   const ndotl = nx * L0 + ny * L1 + nz * L2;
   const spec =
     inp.shade.specular > 0 ? blinnSpec(nx, ny, nz, inp.halfVec, 16) * inp.shade.specular * 0.45 : 0;
@@ -125,25 +53,23 @@ const shadeStandardContinuous = (inp: ShadeSampleInput): ShadeResult => {
 };
 
 const MATERIAL_SHADERS = {
-  metal: { evaluate: shadeMetalOrBlade, needsGradient: true },
-  blade: { evaluate: shadeMetalOrBlade, needsGradient: true },
-  glass: { evaluate: shadeGlass, needsGradient: true },
-  gem: { evaluate: shadeGem, needsGradient: false },
-  crystal: { evaluate: shadeGem, needsGradient: false },
-  emboss: { evaluate: shadeEmboss, needsGradient: true },
-  gold: { evaluate: shadeEmboss, needsGradient: true },
-  ui_9slice: { evaluate: shadeUiFrame, needsGradient: false },
+  metal: shadeMetalOrBlade,
+  blade: shadeMetalOrBlade,
+  glass: shadeGlass,
+  gem: shadeGem,
+  crystal: shadeGem,
+  emboss: shadeEmboss,
+  gold: shadeEmboss,
+  ui_9slice: shadeUiFrame,
 };
 
-export const shadeNeedsSdfGradient = ({ model = 'standard' }: SpriteShade): boolean =>
-  model !== 'standard' && MATERIAL_SHADERS[model].needsGradient;
+export const shadeNeedsSdfGradient = (shade: SpriteShade): boolean => !isUnlitFlatShade(shade);
 
 /** Apply form relief to the material's own tone with the same light and surface normals as standard shading. */
 const formRelief = (inp: ShadeSampleInput): number => {
   if (inp.shade.form === 'flat') return 0;
-  if ((inp.shade.form === 'bevel' || inp.shade.form === 'cylinder') && !inp.shade.axis) return 0;
   const [lx, ly, lz] = inp.lightVec;
-  const [nx, ny, nz] = normalFor(inp.shade, inp.lx, inp.ly, inp.bw, inp.bh, inp.x, inp.y);
+  const [nx, ny, nz] = normalFor(inp);
   return (lx * nx + ly * ny + lz * (nz - 1)) * 0.3;
 };
 
@@ -153,7 +79,6 @@ const isUnlitFlatShade = (shade: SpriteShade): shade is UnlitSpriteShade =>
 export interface PartShadeSpace {
   readonly at: readonly [number, number];
   readonly scale: number;
-  readonly size: Pick<SpriteMask, 'width' | 'height'>;
 }
 
 export interface PreparedShadeLight {
@@ -186,7 +111,7 @@ const prepareShadeSample = (
 ): ShadeSampleInput => {
   const { lightVec, halfVec, partSpace } = light;
   if (!partSpace) return { ...input, shade, lightVec, halfVec };
-  const { at, scale, size } = partSpace;
+  const { at, scale } = partSpace;
   const cx = (input.x + 0.5 - at[0]) / scale;
   const cy = (input.y + 0.5 - at[1]) / scale;
   // Axis coordinates start at the mask origin.
@@ -199,12 +124,8 @@ const prepareShadeSample = (
     halfVec,
     x,
     y,
-    // Spine coordinates already come from the local SDF. Match direct shape
-    // relief and bevel widths against painted bounds, independent of mask padding.
     lx: input.hasSpine ? (input.lx + 0.5) / scale - 0.5 : x,
     ly: input.hasSpine ? (input.ly + 0.5) / scale - 0.5 : y,
-    bw: input.hasSpine ? input.bw / scale : size.width,
-    bh: input.hasSpine ? input.bh / scale : size.height,
     sdfDist: input.sdfDist / scale,
   };
 };
@@ -216,7 +137,7 @@ export const evaluateMaterialShade = (input: MaterialShadeInput): ShadeResult =>
   const full = prepareShadeSample(input, shade, light);
   const model = shade.model ?? 'standard';
   if (model === 'standard') return shadeStandardContinuous(full);
-  return MATERIAL_SHADERS[model].evaluate(full, formRelief(full));
+  return MATERIAL_SHADERS[model](full, formRelief(full));
 };
 
 const hashCell = (cx: number, cy: number, seed: number): number => {

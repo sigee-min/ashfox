@@ -8,13 +8,21 @@ type Recipe = RecordEntry<'surface_texture'>['value'];
 export type Texture = Recipe | RecordEntry<'leaf_texture'>['value'];
 type Layer = Recipe['layers'][number];
 type Field = (u: number, v: number) => number;
-type Kernel = (layer: Layer, seed: number, width: number) => Field;
+type Kernel = (
+  layer: Pick<Layer, 'scale' | 'octaves' | 'phase' | 'pattern' | 'joint_depth'> & {
+    jitter?: number;
+    rows?: number;
+    stagger?: number;
+  },
+  seed: number,
+  width: number,
+) => Field;
 const wave = (phase: number) => 0.5 + 0.5 * Math.cos(phase * Math.PI * 2);
 const edge = (x: number) => Math.abs(fract(x + 0.5) - 0.5);
 const joints = (x: number, y: number, width: number, depth: number) =>
   0.5 - depth * (1 - smoothstep(0, Math.max(0.001, width), Math.min(edge(x), edge(y))));
 
-const kernels: Record<Layer['kernel'], Kernel> = {
+export const surfaceKernels: Record<Layer['kernel'], Kernel> = {
   fbm:
     ({ scale: s, octaves }, seed) =>
     (u, v) =>
@@ -24,18 +32,18 @@ const kernels: Record<Layer['kernel'], Kernel> = {
     (u, v) =>
       1 - clamp01(periodicVoronoi2(u, v, s, s, 0.85, seed).f1),
   cracks:
-    ({ scale: s, joint_depth: depth }, seed, w) =>
+    ({ scale: s, joint_depth: depth, jitter = 0.85 }, seed, w) =>
     (u, v) =>
-      0.5 - depth * (1 - smoothstep(0, w, periodicVoronoi2(u, v, s, s, 0.85, seed).edge)),
+      0.5 - depth * (1 - smoothstep(0, w, periodicVoronoi2(u, v, s, s, jitter, seed).edge)),
   planks:
     ({ scale: s, joint_depth: depth }, seed, w) =>
     (u, v) =>
       joints(u + 0.25 + 0.5 * (Math.floor(v * s + 0.5) % 2), v * s + 0.5, w, depth) +
       0.3 * (periodicFbm2(u, v, 2, s * 6, 2, seed) - 0.5),
   bricks:
-    ({ scale: s, joint_depth: depth }, _seed, w) =>
+    ({ scale: s, joint_depth: depth, rows = 2 * s, stagger = 0.5 }, _seed, w) =>
     (u, v) =>
-      joints(u * s + 0.25 + 0.5 * (Math.floor(v * 2 * s + 0.5) % 2), v * 2 * s + 0.5, w, depth),
+      joints(u * s + 0.25 + stagger * (Math.floor(v * rows + 0.5) % 2), v * rows + 0.5, w, depth),
   tiles:
     ({ scale: s, joint_depth: depth }, _seed, w) =>
     (u, v) =>
@@ -92,7 +100,11 @@ const wrapCoordinate = (value: number, span: number) => {
 const heightSampler = (recipe: Texture): Field => {
   if ('cluster_layout' in recipe) return (u, v) => leafHeight(recipe, u, v);
   const fields = recipe.layers.map((layer, i) =>
-    kernels[layer.kernel](layer, recipe.seed + i * 103, (layer.width * layer.scale) / recipe.size),
+    surfaceKernels[layer.kernel](
+      layer,
+      recipe.seed + i * 103,
+      (layer.width * layer.scale) / recipe.size,
+    ),
   );
   const total = recipe.layers.reduce((sum, layer) => sum + layer.amount, 0);
   return (u, v) => {

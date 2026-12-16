@@ -27,10 +27,14 @@ const show = (meta) => {
   const snippets = buildUseSnippets(entry, 'en', {}, 'https://example.test/agent.md');
   return snippets.find((snippet) => snippet.id === 'godot').code;
 };
+assert.match(show({ spriteFilter: 'nearest' }), /TEXTURE_FILTER_NEAREST/);
+assert.equal(spriteImg.style.imageRendering, 'pixelated');
+assert.match(show({ spriteFilter: 'linear' }), /TEXTURE_FILTER_LINEAR/);
+assert.equal(spriteImg.style.imageRendering, 'auto');
 const asymmetric = { left: 4, top: 6, right: 8, bottom: 10 };
 const ninePatchPrefix = `var panel := NinePatchRect.new()
 panel.texture = preload("res://assets/panel.png")
-panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST`;
+panel.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR`;
 assert.equal(
   show({ spriteProfile: 'ui_9slice', nineSlice: asymmetric }),
   `${ninePatchPrefix}
@@ -59,7 +63,7 @@ assert.equal(nineSliceBox.style.borderImageSlice, '1 2 3 0 fill');
 // Plain sprites and ineligible metadata never create a NinePatchRect in either consumer.
 const spriteCode = `var sprite := Sprite2D.new()
 sprite.texture = preload("res://assets/panel.png")
-sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST`;
+sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR`;
 for (const meta of [
   undefined,
   { spriteProfile: 'sprite' },

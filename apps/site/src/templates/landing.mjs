@@ -63,7 +63,7 @@ const renderSpriteGallery = (locale, item, byId) => {
         ${sprites
           .map(
             (entry, index) =>
-              `<li${index === 0 ? ' class="is-source"' : ''}><img src="${escapeHtml(entry.outputHref)}" alt="${escapeHtml(assetName(entry, locale))}" width="96" height="96" loading="lazy" decoding="async"></li>`,
+              `<li${index === 0 ? ' class="is-source"' : ''}><img data-filter="${entry.meta?.spriteFilter === 'nearest' ? 'nearest' : 'linear'}" src="${escapeHtml(entry.outputHref)}" alt="${escapeHtml(assetName(entry, locale))}" width="96" height="96" loading="lazy" decoding="async"></li>`,
           )
           .join('')}
       </ul>`;

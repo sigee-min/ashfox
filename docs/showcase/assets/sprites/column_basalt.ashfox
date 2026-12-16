@@ -1,16 +1,16 @@
 ashfox 1
 sprite column_basalt {
-  export resource tint_a : material { ramp { mode = auto; base = #586880; preset = warm; } }
-  export resource tint_b : material { ramp { mode = auto; base = #263343; preset = warm; } }
-  export resource tint_c : material { ramp { mode = auto; base = #8a9bad; preset = warm; } }
+  export resource tint_a : material { ramp { mode = auto; base = #586880; preset = stone; } }
+  export resource tint_b : material { ramp { mode = auto; base = #263343; preset = stone; } }
+  export resource tint_c : material { ramp { mode = auto; base = #8a9bad; preset = stone; } }
 
   profile = tile;
-  canvas = (64px, 64px);
+  canvas = (128px, 128px);
   preview inspect { sheet = inspect; }
 
   fill ground {
     material = tint_a;
-    pattern voronoi { cells = 4; jitter = 0.38; edge_width = 2px; seed = 413; edge_material = tint_b; }
+    pattern voronoi { cells = 4; jitter = 0.38; edge_width = 4px; seed = 413; edge_material = tint_b; }
     grain clustered { amount = 1; seed = 227; }
   }
   pattern vein {
