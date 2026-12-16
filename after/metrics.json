@@ -1,0 +1,87 @@
+{
+  "label": "after",
+  "heron_landing": {
+    "size": [
+      640,
+      480
+    ],
+    "crop": [
+      200,
+      300,
+      240,
+      140
+    ],
+    "frameMs": 0.6,
+    "drawCalls": 16,
+    "glInfo": {
+      "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+      "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)"
+    },
+    "sha256": "efa51a8b89c76b13979eb6148cb46c79ace6db7b610e5f4b319f54306d91d16a"
+  },
+  "heron_studio": {
+    "size": [
+      640,
+      480
+    ],
+    "crop": [
+      200,
+      300,
+      240,
+      140
+    ],
+    "frameMs": 0.4,
+    "drawCalls": 16,
+    "glInfo": {
+      "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+      "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)"
+    },
+    "sha256": "efa51a8b89c76b13979eb6148cb46c79ace6db7b610e5f4b319f54306d91d16a"
+  },
+  "worldBundle": {
+    "manifestSha": "027de90862049506715798be390df202877e3ed27b9f13508eb139a669266070",
+    "chunkCount": 4
+  },
+  "world_clear": {
+    "size": [
+      720,
+      432
+    ],
+    "crop": [
+      230,
+      80,
+      240,
+      160
+    ],
+    "weather": "clear",
+    "tier": "high",
+    "frameMs": 353,
+    "drawCalls": 40,
+    "glInfo": {
+      "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+      "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)"
+    },
+    "sha256": "5251689c22c932db43355f8cccc3b6df87357e0d400d7a419d6cd393316abbd3"
+  },
+  "world_rain": {
+    "size": [
+      720,
+      432
+    ],
+    "crop": [
+      230,
+      80,
+      240,
+      160
+    ],
+    "weather": "rain",
+    "tier": "high",
+    "frameMs": 281.7,
+    "drawCalls": 40,
+    "glInfo": {
+      "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+      "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)"
+    },
+    "sha256": "48c101c3d493308153f7684e8a1b2f3cffb02ee0c9d45b2e73e8cea93c5f7f60"
+  }
+}
