@@ -34,7 +34,7 @@ try {
           isAshfoxLoopClip as sdkIsAshfoxLoopClip,
           applyAshfoxLoop as sdkApplyAshfoxLoop,
         } from ${src('packages/library/sdk/three/adapters/v185/index.ts')};
-        export { createMotionController } from ${src('scripts/landing/viewer/controls.js')};
+        export { createPlaybackController as createMotionController } from ${src('packages/render-core/src/viewer/playback.ts')};
         export { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
         export { encodeGlbContainer } from ${src('packages/engine-core/src/export/targets/gltf/mesh/glb.ts')};
         export { parseGlbBytes } from ${src('packages/render-core/src/glbLoad.ts')};

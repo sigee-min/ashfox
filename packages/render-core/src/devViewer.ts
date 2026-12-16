@@ -1,16 +1,15 @@
-import * as THREE from 'three';
-import { createStudioEnvironment } from './viewportEnvironment';
 import type { DevViewerState, ViewerContext } from './devViewer/contract';
 import { createViewerDom } from './devViewer/dom';
 import { subscribeDevViewerState } from './devViewer/events';
 import { createEntryIntent } from './devViewer/intent';
-import {
-  attachOrbitControls,
-  pickAtPointer,
-  resizeViewport,
-  updateCameraView,
-} from './devViewer/orbit';
-import { createDevViewerRefresher, disposeDevViewer } from './devViewer/state';
+import { createDevViewerRefresher, disposeDevViewer, pickAtPointer } from './devViewer/state';
+import { type AssetViewer, createAssetViewer } from './viewer/assetViewer';
+
+declare global {
+  interface Window {
+    __ashfoxDevViewer?: AssetViewer;
+  }
+}
 
 /** Mirrors the session's selection into `?entry=` so a reload reopens what is on screen. */
 const syncEntryParam = (id: string | null): void => {
@@ -33,47 +32,24 @@ const fetchDevViewerState = async (): Promise<DevViewerState | null> => {
   return (await res.json()) as DevViewerState;
 };
 
-const createInitialContext = (
-  dom: ReturnType<typeof createViewerDom>,
-  renderer: THREE.WebGLRenderer,
-): ViewerContext => ({
-  dom,
-  renderer,
-  createStudioEnvironment,
-  camera: new THREE.PerspectiveCamera(42, 1, 0.1, 1000),
-  orbit: { theta: 0.7, phi: 1.05, radius: 24, target: new THREE.Vector3() },
-  activeRefs: [],
-  selectable: [],
-  highlight: null,
-  activeScene: new THREE.Scene(),
-  disposeActive: () => {},
-  environment: null,
-  loadToken: 0,
-  disposed: false,
-  tick: null,
-});
-
 export const mountDevViewer = (): void => {
   const dom = createViewerDom();
-  const renderer = new THREE.WebGLRenderer({ antialias: false });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  dom.viewport.appendChild(renderer.domElement);
-  const ctx = createInitialContext(dom, renderer);
-  let rafId: number | null = null;
-  const events = new EventSource('/events');
-  window.addEventListener('beforeunload', () => {
-    events.close();
-    if (rafId !== null) window.cancelAnimationFrame(rafId);
-    disposeDevViewer(ctx);
-    renderer.dispose();
+  let ctx!: ViewerContext;
+  const viewer = createAssetViewer(dom.viewport, {
+    maxPixelRatio: 2,
+    enableDblClickReset: true,
+    onClick: (x, y) => pickAtPointer(ctx, x, y),
   });
-  window.addEventListener('resize', () => resizeViewport(ctx));
-  attachOrbitControls(
-    renderer.domElement,
-    ctx.orbit,
-    () => updateCameraView(ctx),
-    (x, y) => pickAtPointer(ctx, x, y),
-  );
+  ctx = { dom, viewer, activeRefs: [], selectable: [], highlight: null };
+  window.__ashfoxDevViewer = viewer;
+  const events = new EventSource('/events');
+  const teardown = (): void => {
+    window.removeEventListener('beforeunload', teardown);
+    events.close();
+    disposeDevViewer(ctx);
+    if (window.__ashfoxDevViewer === viewer) delete window.__ashfoxDevViewer;
+  };
+  window.addEventListener('beforeunload', teardown);
   const refresh = createDevViewerRefresher(ctx, {
     fetchState: fetchDevViewerState,
     resolveEntryIntent: createEntryIntent(new URLSearchParams(window.location.search).get('entry')),
@@ -81,14 +57,5 @@ export const mountDevViewer = (): void => {
     syncEntryParam,
   });
   dom.entrySelect.onchange = () => void selectEntry(dom.entrySelect.value);
-  const frame = (ms: number): void => {
-    if (ctx.disposed) return;
-    if (ctx.tick) {
-      ctx.tick(ms / 1000);
-      ctx.environment?.render(ctx.camera);
-    }
-    rafId = window.requestAnimationFrame(frame);
-  };
-  rafId = window.requestAnimationFrame(frame);
   subscribeDevViewerState(events, refresh);
 };

@@ -75,7 +75,7 @@ const read = (rel) => readFile(path.join(repoRoot, rel), 'utf8');
         contents: `
           import * as THREE from 'three';
           export { THREE };
-          export { createMotionController } from ${JSON.stringify(path.join(repoRoot, 'scripts/landing/viewer/motion.js'))};
+          export { createPlaybackController as createMotionController } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/viewer/playback.ts'))};
         `,
         resolveDir: repoRoot,
         loader: 'js',
