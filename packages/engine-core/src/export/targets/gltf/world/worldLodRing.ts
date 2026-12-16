@@ -1,7 +1,7 @@
 import { sourceTable } from './surfaceRegistry';
 import { columnGridIndex, isWetColumn } from './worldColumns';
 import { oceanSurface } from '../../../../compiler/world/waterSurface';
-import { fbm2d } from '../../../../compiler/world/noise';
+import { fbm2d } from '../../../../math/noise';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 
 import { chunkLodBlockSizes } from './worldBorder';

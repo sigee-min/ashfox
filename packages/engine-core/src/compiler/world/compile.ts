@@ -82,10 +82,10 @@ const buildHeightfield = (
 });
 const compileBiomesAndScatter = (
   profiles: WorldCompileInputs['civilProfiles'],
+  bio: ReturnType<typeof compileBiomesAndSplatmap>,
   source: WorldSourceUnit,
   macro: ReturnType<typeof generateMacroTerrain>,
   hydro: WorldHydrologyResult,
-  sediment: Float32Array,
   feat: ReturnType<typeof compileLayoutFeatures>['feat'],
   roadMask: Float32Array,
   growth: WorldProduct['growth'],
@@ -93,19 +93,6 @@ const compileBiomesAndScatter = (
   fixtures: FixtureCatalog,
 ) => {
   const { settlements, roads, caves, cavePortalMask, pois } = feat;
-  const bio = compileBiomesAndSplatmap(
-    profiles,
-    macro.heights,
-    macro.temperature,
-    macro.moisture,
-    macro.climates,
-    hydro.riverMask,
-    macro.erosionField,
-    sediment,
-    macro.gridSize,
-    macro.cellSize,
-    source.terrain.seaLevel,
-  );
   const landUse = buildWorldLandUseMask({
     gridSize: macro.gridSize,
     size: source.terrain.size,
@@ -286,6 +273,7 @@ const compileLayoutCivilBlocks = (
   structures: NonNullable<WorldProduct['structures']>,
   pass: ReturnType<typeof compileSettlementAndRoadPass>,
   feat: ReturnType<typeof compileWorldFeatures>,
+  bio: ReturnType<typeof compileBiomesAndSplatmap>,
 ) =>
   compileWorldCivilBlocks({
     rejectFoundation: rejectWorldBounds(file),
@@ -299,6 +287,8 @@ const compileLayoutCivilBlocks = (
     roadMask: pass.roadMask,
     roadSurface: pass.roadSurface,
     roadBindings: pass.env.roadBindings,
+    biomes: bio.biomes,
+    biomeProfiles: bio.biomeProfiles,
     riverMask: pass.env.riverMask,
     waterLevel: pass.env.waterLevel,
     seaLevel: source.terrain.seaLevel,
@@ -326,6 +316,8 @@ const worldKitLookup = (inputs: WorldCompileInputs) =>
 
 const compileLayoutFeatures = (
   source: WorldSourceUnit,
+  macro: ReturnType<typeof generateMacroTerrain>,
+  sediment: Float32Array,
   hydro: WorldHydrologyResult,
   protection: Pick<VillageTerrainEnv, 'floodFloor'>,
   pass: ReturnType<typeof compileSettlementAndRoadPass>,
@@ -348,12 +340,25 @@ const compileLayoutFeatures = (
   const resolver = new PlacementResolver(pass.env, { source, ...catalogs });
   const kit = worldKitLookup(inputs);
   cutBridgeBanks(raw.bridges, stampKits, pass.env, reject);
+  const bio = compileBiomesAndSplatmap(
+    inputs.civilProfiles,
+    macro.heights,
+    macro.temperature,
+    macro.moisture,
+    macro.climates,
+    hydro.riverMask,
+    macro.erosionField,
+    sediment,
+    macro.gridSize,
+    macro.cellSize,
+    source.terrain.seaLevel,
+  );
   const bridges = attachBridgeKits(raw.bridges, stampKits, pass.env, kit, reject);
   const issues = addStructures(resolver, raw.settlements, structures, bridges);
   if (issues.length) throw new Error(inputs.file + ' ' + issues[0]);
   const settlements = attachFortKits(raw.settlements, kit, pass.env, resolver, stampKits.fort);
   const layout = { ...raw, settlements, bridges };
-  const planned = compileLayoutCivilBlocks(source, inputs.file, structures, pass, layout);
+  const planned = compileLayoutCivilBlocks(source, inputs.file, structures, pass, layout, bio);
   const civil = { ...planned, civilBlocks: resolver.addCivil(planned.civilBlocks).civilBlocks };
   const pois = compileExplicitPois(source, resolver, pass.env.fixtures);
   assertTreePoiClearance(source, pois, settlements, raw.roads, pass.env, inputs.file);
@@ -384,7 +389,7 @@ const compileLayoutFeatures = (
     { ...pass.env, chunkSize: source.terrain.chunkSize },
     inputs.file,
   );
-  return { feat, civil, catalogs };
+  return { feat, civil, catalogs, bio };
 };
 
 const compileTerrainLayout = (
@@ -397,14 +402,14 @@ const compileTerrainLayout = (
   const { hydro, ...protection } = runHydrologyStage(source, macro, highRelief);
   const lockedPads = new Uint8Array(macro.gridSize * macro.gridSize);
   const pass = compileSettlementAndRoadPass(source, macro, hydro, protection, lockedPads, inputs);
-  const layout = compileLayoutFeatures(source, hydro, protection, pass, inputs);
-  const { feat } = layout;
+  const layout = compileLayoutFeatures(source, macro, sediment, hydro, protection, pass, inputs);
+  const { feat, bio } = layout;
   const bioScatter = compileBiomesAndScatter(
     inputs.civilProfiles,
+    bio,
     source,
     macro,
     hydro,
-    sediment,
     feat,
     pass.roadMask,
     inputs.ambient.growth,

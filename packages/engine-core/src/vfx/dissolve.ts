@@ -7,7 +7,8 @@ import type {
   VfxPalette,
   VfxTextureBuffer,
 } from './contract';
-import { fbm2D, voronoi2D } from './noise';
+import { fbm2d } from '../math/noise';
+import { voronoi2D } from './noise';
 import { resolvePaletteHex, writeVfxRgbaPixel } from './oklch';
 
 const computeMaskValue = (
@@ -21,16 +22,16 @@ const computeMaskValue = (
     return clamp01(voronoi2D(u * 5.0, v * 5.0, seed));
   }
   if (mode === 'simplex') {
-    return clamp01(fbm2D(u * 4.5, v * 4.5, seed, 3));
+    return clamp01(fbm2d(u * 4.5, v * 4.5, seed, 3) * 0.5 + 0.5);
   }
   if (mode === 'directional_wipe') {
     const rad = (directionDeg * Math.PI) / 180;
     const proj = (u - 0.5) * Math.cos(rad) + (v - 0.5) * Math.sin(rad) + 0.5;
-    const jitter = (fbm2D(u * 6.0, v * 6.0, seed, 2) - 0.5) * 0.24;
+    const jitter = fbm2d(u * 6.0, v * 6.0, seed, 2) * 0.12;
     return clamp01(proj + jitter);
   }
   const radialDist = Math.hypot(u - 0.5, v - 0.5) * 1.414;
-  const noise = (fbm2D(u * 5.5, v * 5.5, seed, 3) - 0.5) * 0.28;
+  const noise = fbm2d(u * 5.5, v * 5.5, seed, 3) * 0.14;
   return clamp01(1 - radialDist + noise);
 };
 

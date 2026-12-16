@@ -182,21 +182,71 @@ export const stampWorldTrees = (
   return lv;
 };
 
+const mostFrequent = <T>(counts: ReadonlyMap<T, number>): T | null => {
+  let best: T | null = null;
+  let bestCount = 0;
+  for (const [item, count] of counts) {
+    if (count > bestCount) {
+      best = item;
+      bestCount = count;
+    }
+  }
+  return best;
+};
+
+const canopyCache = new WeakMap<SurfaceTable, WeakMap<WorldTreeVariant, number | null>>();
+const horizonCanopyLayer = (surface: SurfaceTable, variant: WorldTreeVariant): number | null => {
+  const cache = canopyCache.get(surface) ?? new WeakMap<WorldTreeVariant, number | null>();
+  canopyCache.set(surface, cache);
+  if (cache.has(variant)) return cache.get(variant)!;
+  const codes = variantCodes(surface, variant);
+  const leafCounts = new Map<number, number>();
+  const solidCounts = new Map<string, number>();
+  for (let i = 3; i < variant.cells.length; i += 4) {
+    const code = codes[variant.cells[i]!]!;
+    if ('leaf' in code) leafCounts.set(code.leaf, (leafCounts.get(code.leaf) ?? 0) + 1);
+    else solidCounts.set(code.solid, (solidCounts.get(code.solid) ?? 0) + 1);
+  }
+  const topLeaf = mostFrequent(leafCounts);
+  const topSolid = topLeaf === null ? mostFrequent(solidCounts) : null;
+  const layer =
+    topLeaf !== null
+      ? surface.leaves.slots[topLeaf - 1]!
+      : topSolid !== null
+        ? surface.index(topSolid)
+        : null;
+  cache.set(variant, layer);
+  return layer;
+};
+
+const stampCanopyDisc = (
+  vol: ChunkVoxelVolume,
+  ax: number,
+  ly: number,
+  az: number,
+  r: number,
+  layer: number,
+): void => {
+  if (ly < 0) return;
+  for (let dz = -r; dz <= r; dz += 1) {
+    for (let dx = -r; dx <= r; dx += 1) {
+      const [cx, cz] = [ax + dx, az + dz];
+      if (dx * dx + dz * dz > r * r || cx < 0 || cx >= vol.n || cz < 0 || cz >= vol.n) continue;
+      setVoxelLocal(vol, cx, ly, cz, layer);
+    }
+  }
+};
+
 /** Horizon helper: one coarse canopy disc per tree at its true variant height and crown width. */
 export const stampHorizonTreeSilhouettes = (vol: ChunkVoxelVolume, product: WorldProduct): void => {
   for (const e of getChunkBlockProps(product, vol.originX, vol.originZ)) {
     if (!e.tree) continue;
+    const layer = horizonCanopyLayer(vol.surface, e.tree.variant);
+    if (layer === null) continue;
     const { heightM, maxRadius } = e.tree.variant;
     const topY = e.groundY + e.tree.yEmbed + heightM - 1;
     const ly = Math.min(vol.height - 1, Math.floor((topY - vol.minY) / vol.stepY));
-    const r = Math.floor(maxRadius / vol.stepM);
     const [ax, , az] = localCell(vol, e.x, topY, e.z);
-    for (let dz = -r; dz <= r && ly >= 0; dz += 1) {
-      for (let dx = -r; dx <= r; dx += 1) {
-        const [cx, cz] = [ax + dx, az + dz];
-        if (dx * dx + dz * dz > r * r || cx < 0 || cx >= vol.n || cz < 0 || cz >= vol.n) continue;
-        setVoxelLocal(vol, cx, ly, cz, vol.surface.index('moss'));
-      }
-    }
+    stampCanopyDisc(vol, ax, ly, az, Math.floor(maxRadius / vol.stepM), layer);
   }
 };

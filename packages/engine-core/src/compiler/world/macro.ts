@@ -2,7 +2,8 @@ import type { TerrainProfiles } from './biomeProfiles';
 import { clamp01, smoothstep } from '@ashfox/internal-contracts';
 import type { WorldSourceUnit } from '../../project/world/contract';
 import { createPhysicalSampler } from './fields';
-import { fbm2d, gridWorldCoord, ridgedMultifractal2d } from './noise';
+import { fbm2d } from '../../math/noise';
+import { gridWorldCoord, ridgedMultifractal2d } from './noise';
 import {
   ALPINE_EROSION_SPLINE,
   ALPINE_PV_SPLINE,

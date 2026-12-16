@@ -1,8 +1,8 @@
 import { oceanSurface } from '../../../../compiler/world/waterSurface';
 import { smoothstep } from '@ashfox/internal-contracts';
 import type { WorldProduct } from '../../../../compiler/world/contract';
+import { fbm2d } from '../../../../math/noise';
 import {
-  fbm2d,
   ridgedMultifractal2d,
   sampleGridBilinear,
   warpedRidged2d,

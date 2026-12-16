@@ -7,12 +7,8 @@ import { hitsGameplayAnchor } from '../village/reservations';
 import type { WorldCompiledParcel } from '../contract';
 import type { WorldCompiledFarmPlot as Plot } from '../contractCivil';
 import { placementCorners, placementsOverlap, type PlacementBox } from '../footprint';
-import {
-  clampAboveNeighborWater,
-  gridCellIndex,
-  hash2d,
-  measureSiteTerrain,
-} from '../village/contract';
+import { hash2d } from '../../../math/noise';
+import { clampAboveNeighborWater, gridCellIndex, measureSiteTerrain } from '../village/contract';
 import { FIELD_DISTRICT } from '../village/profiles';
 
 import type { SitePlanCtx as Plan } from '../village/siteCheck';
@@ -35,7 +31,7 @@ function* fieldCandidates(ctx: Plan, fortified: boolean): Iterable<PlacementBox>
   const outer = ctx.spec.radius + (fortified ? -8 : 14);
 
   const [cx, cz] = ctx.plazaCenter;
-  const phase = hash2d(cx, cz, 313);
+  const phase = hash2d(Math.round(cx * 10), Math.round(cz * 10), 313);
   for (let rad = ctx.spec.radius * 0.5; rad <= outer; rad += 3) {
     for (let a = 0; a < 32; a += 1) {
       const ang = ((a + phase) / 32) * Math.PI * 2;
@@ -60,7 +56,10 @@ export const planFarmPlots = (ctx: Plan, fortified: boolean): readonly Plot[] =>
   if (!roles.length) return [];
   const taken: PlacementBox[] = [];
   const plots: Plot[] = [];
-  const first = Math.floor(hash2d(...ctx.plazaCenter, 331) * roles.length);
+  const first = Math.floor(
+    hash2d(Math.round(ctx.plazaCenter[0] * 10), Math.round(ctx.plazaCenter[1] * 10), 331) *
+      roles.length,
+  );
   for (const box of fieldCandidates(ctx, fortified)) {
     if (plots.length >= tier.fields) break;
     if (!isFieldFree(ctx, box, taken)) continue;

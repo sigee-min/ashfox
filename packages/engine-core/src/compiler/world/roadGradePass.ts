@@ -145,6 +145,7 @@ const alignEntryBridgesAndSwitchbacks = (
   ctx.bridges.reserveAligned(item, ctx.file, plans);
   const guard = {
     buildings: ctx.tightBuildings,
+    riverMask: ctx.water.riverMask,
     gridSize: ctx.gridSize,
     size: ctx.source.terrain.size,
     cellSize: ctx.cellSize,

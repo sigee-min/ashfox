@@ -1,5 +1,9 @@
 import { failDecl } from '../../directory/declTokens';
-import { exactDecimalParts, SHORT_TO_DESIGN_UNIT } from '@ashfox/internal-contracts';
+import {
+  exactDecimalParts,
+  normalizeDesignUnit,
+  SHORT_TO_DESIGN_UNIT,
+} from '@ashfox/internal-contracts';
 import { freeze } from '../../../immutable';
 import { docsHint, suggestUnit } from '../../source/suggest';
 import type {
@@ -47,8 +51,6 @@ const assetUnits: Readonly<Partial<Record<string, ProgramUnit>>> = {
   '%': 'ratio',
 };
 
-const assetDivisor = (suffix: string) => (suffix === 'ms' ? 1000n : suffix === '%' ? 100n : 1n);
-
 const parseNumberExpr = (s: ExpressionState): Expr => {
   const tok = takeTok(s);
   const match = /^([0-9]+(?:\.[0-9]+)?|\.[0-9]+)([A-Za-z%]*)$/.exec(tok.value);
@@ -75,10 +77,12 @@ const parseNumberExpr = (s: ExpressionState): Expr => {
       },
     );
   }
+  const designUnit = SHORT_TO_DESIGN_UNIT[rawUnit] ?? 'plain';
+  const denFactor = s.asset ? normalizeDesignUnit(designUnit, rawUnit).denFactor : 1n;
   return freeze({
     kind: 'number',
     numerator: parsed?.numerator ?? 0n,
-    denominator: (parsed?.denominator ?? 1n) * (s.asset ? assetDivisor(rawUnit) : 1n),
+    denominator: (parsed?.denominator ?? 1n) * denFactor,
     text: match?.[1] ?? '0',
     unit: unit ?? 'plain',
     rawUnit,

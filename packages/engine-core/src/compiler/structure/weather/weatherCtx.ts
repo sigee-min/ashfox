@@ -42,13 +42,6 @@ export interface IndexedWeatheringContext extends WeatheringContext {
   readonly exclusions: () => WeatheringExclusions;
 }
 
-export const seededNoise = (seed: number, x: number, y: number, z: number): number => {
-  let h =
-    (seed ^ Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(z, 2147483647)) >>> 0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-};
-
 export const isCustomTagged = (
   ctx: WeatheringContext,
   x: number,

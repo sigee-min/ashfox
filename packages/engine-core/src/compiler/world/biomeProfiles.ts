@@ -29,8 +29,8 @@ const validate = (file: string, when: Rule['when']) => {
 const defaultTile = (
   file: string,
   id: string,
-  rules: readonly { tile: string; when: Rule['when'] }[],
-) => {
+  rules: readonly { tile: RegisteredTile; when: Rule['when'] }[],
+): RegisteredTile => {
   const last = rules.at(-1);
   if (!last || last.when) return invalid(file, 'Expected an unconditional final surface for ' + id);
   if (rules.slice(0, -1).some((r) => !r.when)) invalid(file, 'Unreachable surface in ' + id);
@@ -81,6 +81,24 @@ const resolveBiomes = (records: RecordRegistry, rows: readonly RecordEntry<'biom
       ? { skip: overlay.value.surfaces.length, river: overlay.value.river }
       : undefined;
     const strata = value.strata?.map((ref) => tile(file, ref));
+    const embankment =
+      rules.find((r) => r.when?.strata_above !== undefined)?.tile ??
+      rules.find((r) => r.when?.normal_below !== undefined)?.tile ??
+      base;
+    const damp =
+      [...rules]
+        .reverse()
+        .find(
+          (r) =>
+            r.when &&
+            r.when.normal_below === undefined &&
+            r.when.normal_min === undefined &&
+            r.when.strata_above === undefined &&
+            r.when.strata_below === undefined &&
+            r.when.river_min === undefined &&
+            r.when.altitude_max === undefined &&
+            (r.when.noise_above !== undefined || r.when.noise_below !== undefined),
+        )?.tile ?? base;
     return {
       id,
       strata,
@@ -90,6 +108,8 @@ const resolveBiomes = (records: RecordRegistry, rows: readonly RecordEntry<'biom
       splat: value.splat ?? 'vegetated',
       base,
       slot,
+      embankment,
+      damp,
       horizon: value.horizon,
       rules,
       grain,
@@ -155,15 +175,20 @@ export const resolveTerrain = (records: RecordRegistry) => {
   const labels = climates.map((c) => c.label);
   if (new Set(labels).size !== labels.length) invalid(file, 'Duplicate climate label');
   const primary = rows.indexOf(records.get('climate_profile', { file, id: value.primary }));
-  const roadTile = (role: 'arch' | 'sand') => {
+  const roadTile = (role: 'arch' | 'sand' | 'masonry' | 'weathered') => {
     const rule = records.get('terrain_rule', { file, id: 'road_' + role });
     if (rule.value.when) invalid(rule.file, 'Expected unconditional road surface for ' + role);
     return surfaceTile(records, rule.file, rule.value.surface);
   };
+  const primaryClimate = climates[primary]!;
   const roadBindings = {
     ...ROAD_TILE_ROLES,
     arch: roadTile('arch'),
     sand: roadTile('sand'),
+    masonry: roadTile('masonry'),
+    weathered: roadTile('weathered'),
+    embankment: biomes[primaryClimate.exposed]!.embankment,
+    damp: biomes[primaryClimate.fallback]!.damp,
   } as const;
   // Lane profiles select a byte code by their core tile.
   const cores = Object.values(ROAD_SURFACES).map(({ coreTile }) => roadBindings[coreTile]);

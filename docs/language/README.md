@@ -1034,10 +1034,6 @@ Design defaults
 | `architecture` | `{"kind":"tag"}` | false | — | Architecture key. |
 | `trim_profile` | `{"kind":"tag"}` | false | — | Facade section key. |
 | `block_palette` | `{"kind":"tag"}` | true | — | Vanilla block role prefix. Defaults to the architecture key. |
-| `proportions` | `{"kind":"vec3","unit":"none"}` | true | — | Relative facade dimensions. |
-| `roof_pitch` | `{"kind":"number","unit":"none","min":0,"max":96}` | true | — | Roof rise per span. |
-| `opening_rhythm` | `{"kind":"number","unit":"none","min":0,"max":96}` | true | — | Opening spacing. |
-| `weathering` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Surface wear. |
 | `default_interior` | `{"kind":"bool"}` | true | `false` | Use when the room omits an architecture. |
 | `mood` | `{"kind":"tag"}` | false | — | Default mood record. |
 | `organic` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Construction variation. |

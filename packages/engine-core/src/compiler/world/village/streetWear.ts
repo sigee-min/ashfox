@@ -1,8 +1,8 @@
 import type { WorldCompiledLane, WorldCompiledRoad, WorldVillageProp } from '../contract';
-import { gridWorldCoord, fbm2d } from '../noise';
+import { fbm2d, hash2d } from '../../../math/noise';
+import { gridWorldCoord } from '../noise';
 import {
   distToSegment2d,
-  hash2d,
   isWetCell,
   type PlannedVillage,
   type BuildingMask,

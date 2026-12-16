@@ -1,5 +1,6 @@
 import type { Request } from './kits';
-import { hash2d, type Xz } from '../village/contract';
+import { hash2d } from '../../../math/noise';
+import type { Xz } from '../village/contract';
 import { signMounts } from '../village/facade';
 
 import { type DressingCtx } from '../village/propSite';
@@ -53,12 +54,16 @@ const dressYard = (
   lit: boolean,
 ): void => {
   const p = yard.entry.placement;
-  const flip = hash2d(p.position[0], p.position[2], 557) < 0.5 ? -1 : 1;
+  const flip =
+    hash2d(Math.round(p.position[0] * 10), Math.round(p.position[2] * 10), 557) < 0.5 ? -1 : 1;
   const all = requests.filter((r) => groundAnchor(r.at) || r.at === 'wall' || r.at === 'corner');
   const items = ctx.village.dressing === 'high' ? all : all.slice(0, MEDIUM_ITEMS);
   items.forEach((it, i) => {
     if (lit && it.unlit) return;
-    if (it.chance !== undefined && hash2d(p.position[0], p.position[2], 607 + i) >= it.chance)
+    if (
+      it.chance !== undefined &&
+      hash2d(Math.round(p.position[0] * 10), Math.round(p.position[2] * 10), 607 + i) >= it.chance
+    )
       return;
     const { kind, half } = ctx.clearance.fixtures[it.asset]!;
     const poses = kitPoses(yard, anchorsFor(it), half, flip);
@@ -112,12 +117,15 @@ const plantYardCorners = (ctx: DressingCtx, yard: BuildingYard): void => {
   [lot.minX, lot.maxX].forEach((edge, i) => {
     const inward = i === 0 ? 1 : -1;
     const at = yardPoint(yard, edge, lot.backZ);
-    if (hash2d(at[0], at[1], 593) < 0.4) return;
+    if (hash2d(Math.round(at[0] * 10), Math.round(at[1] * 10), 593) < 0.4) return;
     const cells = CORNER_OFFSETS.map(([x, z]) => ({
       at: yardPoint(yard, edge + x * inward, lot.backZ + z),
       facingDeg: 0,
     }));
-    const bush = stands[Math.floor(hash2d(...at, 601) * stands.length)]!;
+    const bush =
+      stands[
+        Math.floor(hash2d(Math.round(at[0] * 10), Math.round(at[1] * 10), 601) * stands.length)
+      ]!;
     bush(`bush_${entry.placement.alias}_${i + 1}`, cells);
   });
 };

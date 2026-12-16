@@ -40,7 +40,7 @@ const signatures = Object.freeze({
 } satisfies Readonly<Record<string, RelationDefinition>>);
 
 export type DesignCallName = keyof typeof signatures;
-export type DesignCallSignature = (typeof signatures)[DesignCallName];
+type DesignCallSignature = (typeof signatures)[DesignCallName];
 
 export const isDesignCall = (name: string): name is DesignCallName =>
   Object.hasOwn(signatures, name);

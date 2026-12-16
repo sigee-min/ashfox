@@ -306,7 +306,7 @@ const emitFlankingRetainingCurbs = (
         y,
         z: sz,
         shape: 'full',
-        tile: 'stone_brick',
+        tile: ctx.input.roadBindings.masonry,
         facing: 0,
         kind: 'retaining_wall',
         ownerId: col.ownerId,
@@ -458,7 +458,7 @@ const emitPlannedSlopeCol = (col: RoadColInfo, slope: SlopePlan, ctx: SlopeEmitC
 
 /**
  * Emits matching road-material `0.5m` half-block (`slab`) steps on gentle road/lane slopes
- * and uphill-oriented `stair` blocks flanked by `stone_brick` retaining curbs on steep grades.
+ * and uphill-oriented `stair` blocks flanked by masonry retaining curbs on steep grades.
  */
 export const collectRoadSlopeBlocks = (
   input: RoadSlabsInput,

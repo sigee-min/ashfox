@@ -1,9 +1,9 @@
+import { exactQuotient } from '@ashfox/internal-contracts';
 import { freeze } from '../../../../immutable';
 import type {
   ProgramBinaryOperator,
   ProgramExpr,
 } from '../../../../project/program/syntax/contract';
-import { assetExactQuotient } from './arithmetic';
 import type {
   AssetExpressionScalarType,
   AssetExpressionType,
@@ -187,9 +187,9 @@ const typedScalarDivision = (
     );
     return null;
   }
-  const exact = assetExactQuotient(leftNumber, rightNumber, 'plain');
+  const exact = exactQuotient(leftNumber, rightNumber, 'plain');
   if (!exact.ok) {
-    diagnostics.push(diagnostic(exact.code, exact.message, expression.span));
+    diagnostics.push(diagnostic(`asset.value.${exact.error}`, exact.message, expression.span));
     return null;
   }
   if (exact.value.denominator !== 1n) {

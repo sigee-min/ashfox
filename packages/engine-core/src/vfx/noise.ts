@@ -1,17 +1,6 @@
 import { lerp, smoothstep01 } from '@ashfox/internal-contracts';
-import { fbm2d, hash3d, valueNoise2d } from '../math/noise';
-import { createMulberry32 } from '../math/rng';
+import { hash3d } from '../math/noise';
 import type { Vec3 } from '../model/identity';
-
-/** Deterministic seeded PRNG returning values in [0, 1). */
-export const createSeededRng = (seed: number): (() => number) => createMulberry32(seed >>> 0 || 1);
-
-/** Smooth 2D value noise in [0, 1]. */
-export const noise2D = (x: number, y: number, seed: number): number => valueNoise2d(x, y, seed);
-
-/** 2D fractal Brownian motion noise in [0, 1]. */
-export const fbm2D = (x: number, y: number, seed: number, octaves = 3): number =>
-  fbm2d(x, y, seed, octaves);
 
 /** Deterministic 2D Voronoi normalized distance F1 in [0, 1]. */
 export const voronoi2D = (x: number, y: number, seed: number): number => {

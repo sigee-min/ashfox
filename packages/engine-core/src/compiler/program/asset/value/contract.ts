@@ -1,3 +1,4 @@
+import { exactNumber, isExactWithinBudget } from '@ashfox/internal-contracts';
 import type {
   ProgramBinaryOperator,
   ProgramUnit,
@@ -38,11 +39,6 @@ export interface AssetExactNumber {
   readonly unit: AssetScalarUnit;
 }
 
-/** Exact arithmetic is bounded before any target-side number conversion. */
-const ASSET_EXACT_INTEGER_BITS = 512;
-const ASSET_EXACT_INTEGER_LIMIT = 1n << BigInt(ASSET_EXACT_INTEGER_BITS);
-const ASSET_EXACT_INTEGER_MINIMUM = -ASSET_EXACT_INTEGER_LIMIT;
-
 export class AssetValueNumericLimitError extends Error {
   constructor() {
     super('Exact numeric value exceeds the asset arithmetic budget.');
@@ -65,13 +61,7 @@ export const isAssetExactNumberInput = (
 ): boolean =>
   typeof numerator === 'bigint' && typeof denominator === 'bigint' && isAssetScalarUnit(unit);
 
-export const isAssetExactNumberWithinBudget = (numerator: bigint, denominator: bigint): boolean =>
-  typeof numerator === 'bigint' &&
-  typeof denominator === 'bigint' &&
-  numerator > ASSET_EXACT_INTEGER_MINIMUM &&
-  numerator < ASSET_EXACT_INTEGER_LIMIT &&
-  denominator > ASSET_EXACT_INTEGER_MINIMUM &&
-  denominator < ASSET_EXACT_INTEGER_LIMIT;
+export const isAssetExactNumberWithinBudget = isExactWithinBudget;
 
 export interface AssetNumberValue {
   readonly kind: 'number';
@@ -282,18 +272,6 @@ export interface AssetCanonicalNumberBoundary {
   readonly integral: boolean;
 }
 
-/** Positive greatest common divisor; two zeros share the neutral divisor `1n`. */
-export const assetExactDivisor = (first: bigint, second: bigint): bigint => {
-  let left = first < 0n ? -first : first;
-  let right = second < 0n ? -second : second;
-  while (right !== 0n) {
-    const remainder = left % right;
-    left = right;
-    right = remainder;
-  }
-  return left === 0n ? 1n : left;
-};
-
 /** Construct a normalized, immutable exact number. */
 export const assetExactNumber = (
   numerator: bigint,
@@ -304,22 +282,14 @@ export const assetExactNumber = (
     throw new Error('Exact number has an invalid numeric shape or unit.');
   }
   if (denominator === 0n) throw new Error('Exact number denominator cannot be zero.');
-  if (!isAssetExactNumberWithinBudget(numerator, denominator)) {
-    throw new AssetValueNumericLimitError();
+  const res = exactNumber(numerator, denominator, unit);
+  if (!res.ok) {
+    if (res.error === 'rational-limit') throw new AssetValueNumericLimitError();
+    throw new Error('Exact number has an invalid numeric shape or unit.');
   }
-  const positiveDenominator = denominator < 0n ? -denominator : denominator;
-  const signedNumerator = denominator < 0n ? -numerator : numerator;
-  // Integral inputs are already reduced after sign normalization.
-  if (positiveDenominator === 1n)
-    return Object.freeze({
-      numerator: signedNumerator,
-      denominator: 1n,
-      unit,
-    });
-  const divisor = assetExactDivisor(signedNumerator, positiveDenominator);
   return Object.freeze({
-    numerator: signedNumerator / divisor,
-    denominator: positiveDenominator / divisor,
+    numerator: res.value.numerator,
+    denominator: res.value.denominator,
     unit,
   });
 };

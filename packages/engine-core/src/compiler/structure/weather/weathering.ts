@@ -1,3 +1,4 @@
+import { hash3d } from '../../../math/noise';
 import { defaultBlock } from '../tiles/catalog';
 import type { BlockState } from '../../../project/structure/block';
 import { emptyCell, type GridState } from '../tiles/blocks';
@@ -29,7 +30,6 @@ import { buildWeatheringExclusions } from './exclusions';
 import {
   isCustomTagged,
   replaceWithPreservedProps,
-  seededNoise,
   type IndexedWeatheringContext,
   type WeatheringContext,
 } from './weatherCtx';
@@ -199,7 +199,7 @@ export const prepareWeightedPalette = (
     return options[options.length - 1]!.material;
   };
   return ([x, y, z]) => {
-    const target = seededNoise(seed, x, y, z) * total;
+    const target = hash3d(x, y, z, seed) * total;
     let low = 0;
     let high = options.length - 1;
     while (low < high) {
@@ -235,7 +235,7 @@ const tryReplaceVoxel = (
   if (!matchesBlock(cur, target)) return;
 
   const worldY = y - ctx.groundY;
-  if (seededNoise(ctx.seed + salt, x, worldY, z) < prob) {
+  if (hash3d(x, worldY, z, ctx.seed + salt) < prob) {
     const into = ctx.resolve(intoKey, ctx.ownerPath, [x, worldY, z]);
     ctx.put(x, y, z, replaceWithPreservedProps(ctx.blocks, cur, into.state), into.assetAlias);
   }
@@ -293,7 +293,7 @@ const trySootCell = (
   if (v <= 0 || isCustomTagged(ctx, x, y, z)) return;
   const name = ctx.states[v]!.block;
   if (!ctx.blocks.get(name)?.value.tags.includes('sootable')) return;
-  if (seededNoise(ctx.seed + 37, x, y, z) < rate)
+  if (hash3d(x, y, z, ctx.seed + 37) < rate)
     ctx.put(x, y, z, defaultBlock(ctx.blocks, 'soot'), null);
 };
 

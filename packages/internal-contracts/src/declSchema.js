@@ -1,5 +1,5 @@
 'use strict';
-const { makeDesignNumber, compareDesignNums } = require('./designBuiltins');
+const { normalizeDesignUnit, compareDesignNums } = require('./designBuiltins');
 const { ashfoxNumberRatio, exactDecimalParts } = require('./exact');
 
 const { declFailure, damerauLevenshtein } = require('./diagnostic');
@@ -88,13 +88,13 @@ const numeric = (expr, unit) => {
   if (expr.kind !== 'number') return undefined;
   // A schema that explicitly requests milliseconds or cents keeps that denomination.
   const raw = expr.unit === unit && (unit === 'millisecond' || unit === 'cent');
-  const value = makeDesignNumber(
-    expr.numerator,
-    expr.denominator,
-    raw ? 'plain' : expr.unit,
-    expr.rawUnit,
-  );
-  return value && (value.unit === 'plain' || value.unit === unit) ? value : undefined;
+  const scale = normalizeDesignUnit(raw ? 'plain' : expr.unit, expr.rawUnit);
+  if (expr.denominator === 0n || (scale.unit !== 'plain' && scale.unit !== unit)) return undefined;
+  const den = expr.denominator * scale.denFactor;
+  const num = expr.numerator * scale.numFactor;
+  return den < 0n
+    ? { numerator: -num, denominator: -den, unit: scale.unit }
+    : { numerator: num, denominator: den, unit: scale.unit };
 };
 
 // Schema limits are decimal numbers, including subnormals such as 5e-324.
@@ -113,7 +113,7 @@ const scalarNumber = (type, expr) => {
     return integer && !Number.isInteger(value) ? undefined : value;
   }
   const value = numeric(expr, type.unit);
-  if (!value || (integer && value.denominator !== 1n)) return undefined;
+  if (!value || (integer && value.numerator % value.denominator !== 0n)) return undefined;
   if (type.min !== undefined && compareLimit(value, type.min) < 0) return undefined;
   if (type.max !== undefined && compareLimit(value, type.max) > 0) return undefined;
   const rounded = ashfoxNumberRatio(value);

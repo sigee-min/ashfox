@@ -9,7 +9,7 @@ import type {
   VfxRingSpec,
   VfxSlashArcSpec,
 } from './contract';
-import { createSeededRng } from './noise';
+import { createMulberry32 } from '../math/rng';
 import {
   addCrossedSegmentQuad,
   addFacetedQuad,
@@ -344,7 +344,7 @@ const buildBeam = (spec: VfxBeamSpec): VfxPrimitiveMesh => {
     emitCrossedChain(draft, [spec.start, spec.end], halfW);
     return finalizeMesh('beam', draft);
   }
-  const rng = createSeededRng(spec.seed ?? 701);
+  const rng = createMulberry32((spec.seed ?? 701) >>> 0 || 1);
   const segs = Math.max(4, spec.segments ?? 8);
   const amp = spec.jaggedAmp ?? length3(sub3(spec.end, spec.start)) * 0.12;
   const mainChain = displacePolyline(spec.start, spec.end, segs, amp, rng);

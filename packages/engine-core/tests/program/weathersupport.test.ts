@@ -7,7 +7,7 @@ import { mock } from 'node:test';
 
 import * as context from '../../src/compiler/structure/weather/weatherCtx';
 import { SupportTracker } from '../../src/compiler/structure/weather/support';
-import { seededNoise } from '../../src/compiler/structure/weather/weatherCtx';
+import { hash3d } from '../../src/math/noise';
 import { applyWeatheringRules } from '../../src/compiler/structure/weather/weathering';
 import { DIR_OFFSETS6 } from '../../src/compiler/structure/gridQuery';
 import {
@@ -195,7 +195,7 @@ const testShardSupport = (): void => {
   const resolve = (key: string, [, y]: IntVec3): string =>
     key === 'mix' ? STATES[y === 1 ? AIR : BRICK] : key;
   for (const seed of [0, 1]) {
-    const breaks = seededNoise(seed + 73, 0, 1, 0) < 0.7;
+    const breaks = hash3d(0, 1, 0, seed + 73) < 0.7;
     assert.equal(breaks, seed === 0);
     for (const top of [BRICK, AIR]) {
       const source = Int32Array.of(BRICK, GLASS, top);
@@ -344,7 +344,7 @@ const testRulesWithoutConnectivityChecksSkipTracker = (): void => {
 
   // Panes exist only where the roll replaces them with a shard instead of testing a removal.
   const onlyShards: CellFill = (x, y, z) =>
-    x === 0 && y >= 1 && y <= size[1] - 2 && seededNoise(seed + 73, x, y, z) >= 0.7 ? GLASS : BRICK;
+    x === 0 && y >= 1 && y <= size[1] - 2 && hash3d(x, y, z, seed + 73) >= 0.7 ? GLASS : BRICK;
   const panes = fillGrid(size, onlyShards);
   const shard: WeatheringRule = { ...SHATTER, shard: 'minecraft:gray_stained_glass' };
   const shards = weather(size, panes, [shard], seed, limitReads(1));
