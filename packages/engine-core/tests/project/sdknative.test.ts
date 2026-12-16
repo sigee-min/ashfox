@@ -1,8 +1,5 @@
 import assert from 'node:assert/strict';
-import { verifyPointDepth } from '../support/nativewire/pointdepth';
-import vectors from '../../../../packages/library/sdk/spec/pointShadowVectors.json';
 import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
-import { godotSchedule, godotParticleBudget } from '../support/nativewire/godot';
 import { generateRuntimeSdk } from '../../src';
 const ASSET_IDS = ['creature.goblin', 'sfx.fire_loop'];
 const fileOf = (target: 'unity' | 'godot', name: string): string => {
@@ -285,32 +282,6 @@ assert.match(
 );
 assert.match(bodyOf(gdRuntime, 'func _process_hot_reload_payload('), /_request_latest_event\(\)/);
 
-const schedule = godotSchedule(gdRuntime);
-const { light, initialActivation } = vectors;
-for (const { min, max, mask } of vectors.intersections) {
-  assert.equal(schedule.face_mask(light.position, light.radius, { position: min, end: max }), mask);
-}
-for (const id of initialActivation.lights) schedule.activate(id, light.position, light.radius, 0);
-for (const { frame, jobs, fade } of initialActivation.frames) {
-  const plan = schedule.plan(frame, initialActivation.budget);
-  assert.deepEqual(
-    plan.map((j) => [j.light, j.face]),
-    jobs,
-  );
-  for (const job of plan) schedule.complete(job, frame);
-  assert.deepEqual(
-    initialActivation.lights.map((id) => schedule.fade(id, frame)),
-    fade,
-  );
-}
-schedule.invalidate({ position: [2, 0, 0], end: [3, 1, 1] }, 7);
-assert.deepEqual(
-  schedule.plan(7, 2).map((j) => [j.light, j.face]),
-  [
-    [3, 0],
-    [4, 0],
-  ],
-);
 assert.match(gdRuntime, /_schedule.plan\(frame, _tier.pointShadowFacesPerFrame\)/);
 assert.match(gdRuntime, /_tier.shadowedPointLights/);
 assert.match(gdRuntime, /_tier.maxPointLights/);
@@ -332,7 +303,11 @@ assert.match(gdRuntime, /ashfoxPomAo\(ormh.r\)/);
 
 // Streamed terrain must carry the imported UV2 ramp through the array override.
 const gdBody = (name: string) => bodyOf(gdRuntime, `func ${name}(`);
-verifyPointDepth(gdRuntime, gdBody);
+assert.match(gdRuntime, /const POINT_DEPTH := "shader_type spatial;/);
+assert.match(gdBody('_build_scissor_depth'), /#define ACTOR_SCISSOR/);
+assert.match(gdBody('_build_scissor_depth'), /_bind_actor_coverage\(depth, bm\)/);
+assert.match(gdBody('_surface_depth'), /mat is ScissorMaterial[\s\S]*_build_scissor_depth/);
+assert.match(gdBody('_bind_depth_surfaces'), /_surface_depth/);
 assert.match(
   gdBody('_bind_chunk_mesh'),
   /var mat := _share_surface\(mi, s, owned\)[\s\S]+_bind_lit_surface\(mi, s, role, mat, owned\)/,
@@ -346,7 +321,6 @@ assert.match(gdRuntime, /texture\(ao_lut, vec2\(UV2.x, 0.5\)\).r/);
 
 // A spawn after activation needs the cached cube immediately, even if the next
 // _bind_faces exits early with the same textures and sources.
-assert.ok(schedule.fade(3, 7) > 0);
 assert.match(gdBody('spawn'), /world.bind_actor\(actor\)/);
 assert.match(gdBody('bind_actor'), /sync_actor_wet_exposure\(actor\)/);
 assert.match(
@@ -400,19 +374,6 @@ assert.match(
   gdBody('_sync_caster'),
   /if not _sync_deformation\(entry, source, proxy\) and not changed:\s+return[\s\S]+_schedule.invalidate\(entry.bounds, frame\)[\s\S]+bounds.merge\(source.global_transform \* deformation \* local_bounds\)[\s\S]+_schedule.invalidate\(bounds, frame\)/,
 );
-for (const job of schedule.plan(7, 2)) schedule.complete(job, 7);
-assert.deepEqual(schedule.plan(8, 4), []);
-schedule.invalidate({ position: [2, 0, 0], end: [3, 1, 1] }, 8);
-schedule.invalidate({ position: [2, 0, 0], end: [3, 4, 1] }, 8);
-assert.deepEqual(
-  schedule.plan(8, 4).map((j) => [j.light, j.face]),
-  [
-    [3, 0],
-    [3, 2],
-    [4, 0],
-    [4, 2],
-  ],
-);
 
 const emittedTiers = JSON.parse(
   gdRuntime.split('const LOOK_QUALITY_TIERS := ')[1]!.split('\n')[0]!,
@@ -434,46 +395,6 @@ assert.deepEqual(
     [4096, 8, 1024, 0, 0, 0],
   ],
 );
-const budget = godotParticleBudget(gdRuntime);
-function allocateBuckets(demand: number[], remaining: number, draws: number) {
-  const available = { particles: remaining, draws };
-  return demand.map((wanted) => budget.allocate(available, wanted, true));
-}
-for (const tier of Object.values(LOOK_QUALITY_TIERS)) {
-  for (const rain of [true, false]) {
-    for (const intensity of [0, 0.0001, 0.0002, 0.5, 1, 2]) {
-      const [drops, splash, remaining, draws] = budget.reserve(tier, intensity, rain);
-      const weather = drops + splash;
-      assert.equal(
-        weather,
-        intensity <= 0.0001
-          ? 0
-          : Math.min(
-              tier.weatherParticlesMax,
-              Math.max(1, Math.round(tier.weatherParticlesMax * intensity)),
-            ),
-      );
-      assert.equal(
-        splash,
-        rain && tier.weatherSplashes ? Math.min(2048, Math.floor(weather * 0.2)) : 0,
-      );
-      for (const demand of [
-        [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
-        Array(10).fill(65536),
-        [0, remaining - 1, 0, 3],
-      ]) {
-        const counts = allocateBuckets(demand, remaining, draws);
-        assert.ok(counts.every((n, i) => n >= 0 && n <= demand[i]!));
-        const total = counts.reduce((a, b) => a + b, weather);
-        const calls = counts.filter(Boolean).length + Number(drops > 0) + Number(splash > 0);
-        assert.ok(total <= tier.ambientParticlesMax && calls <= tier.ambientDrawCallsMax);
-        if (demand[1] === 1) assert.equal(calls, tier.ambientDrawCallsMax);
-        else assert.equal(total, tier.ambientParticlesMax);
-      }
-    }
-  }
-}
-assert.deepEqual(allocateBuckets([0, 123, 500, 20], 256, 3), [0, 123, 133, 0]);
 assert.match(
   gdRuntime,
   /w.update_point_lights\(cam_pos, _frame_index, forward\)\s+w.update_ambient\(dt, cam_pos\)/,

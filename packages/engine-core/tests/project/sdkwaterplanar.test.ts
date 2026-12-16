@@ -18,98 +18,10 @@ import {
   resolveAshfoxTerrainArray,
   mountAshfoxWorldWater as mountWorldWater,
 } from '../../../../packages/library/sdk/three/adapters/v185';
-import { bindings, transpileClass } from '../support/nativewire/godot';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
 const ASSET_IDS = ['world.lake'];
-
-// Run the emitted cache logic with numeric texture identities and stub renderer resources.
-function waterSource(runtime: string) {
-  const method = runtime.match(/^\tfunc _body_material\([^\n]+(?:\n\t\t[^\n]*)*/m)![0];
-  const code = method
-    .replace(': Material', ': Variant')
-    .replace('-> Material', '-> Dictionary')
-    .replaceAll(' is BaseMaterial3D', ' instanceof BaseMaterial3D')
-    .replaceAll(' is ShaderMaterial', ' instanceof ShaderMaterial')
-    .replace(' as ShaderMaterial', '')
-    .replace(': Texture2D', ': Variant')
-    .replace(/: ShaderMaterial(?=\n)/, ': Variant = null')
-    .replace(': ShaderMaterial =', ': Variant =')
-    .replaceAll('_set_water_uniforms(', 'var applied := _set_water_uniforms(');
-  return transpileClass('Water', code.split('\n'));
-}
-
-function waterBinding(source: string, water: object[], custom: boolean) {
-  let allocations = 0;
-  class ShaderMaterial {
-    static new() {
-      allocations++;
-      assert.ok(!custom, 'custom templates need only a duplicate');
-      return new ShaderMaterial();
-    }
-    duplicate() {
-      allocations++;
-      return new ShaderMaterial();
-    }
-  }
-  class BaseMaterial3D {
-    constructor(readonly normal_texture: number | null) {}
-  }
-  const fields = {
-    ...bindings,
-    ShaderMaterial,
-    BaseMaterial3D,
-    manifest: { water },
-    _water_material: custom ? new ShaderMaterial() : null,
-    _water_by_body: {},
-    _water_shader: null,
-    Shader: { new: () => ({}) },
-    WATER_SHADER: '',
-    _tier: { waterCausticOctaves: 3 },
-    ResolvedWater: { new: Object },
-    _water_uniforms: () => ({}),
-    _set_water_uniforms: Object.assign,
-  };
-  const bind = new Function(...Object.keys(fields), source + '\nreturn Water._body_material;')(
-    ...Object.values(fields),
-  ) as (
-    index: number,
-    base: BaseMaterial3D,
-  ) => { ripple_map?: number; uHasRippleMap?: number; uWaterCausticOctaves: number };
-  return {
-    material: (texture: number | null, index = 0) => bind(index, new BaseMaterial3D(texture)),
-    allocations: () => allocations,
-  };
-}
-
-function verifyRippleCache(runtime: string) {
-  const source = waterSource(runtime);
-  const bodies = [{}, {}];
-  for (const { water, custom } of [
-    { water: bodies, custom: false },
-    { water: bodies, custom: true },
-    { water: [], custom: true },
-  ]) {
-    for (const order of [
-      [null, 1, 2],
-      [2, 1, null],
-    ]) {
-      const { material, allocations } = waterBinding(source, water, custom);
-      const surfaces = order.map((texture) => material(texture));
-      for (const [i, texture] of order.entries()) {
-        const mat = surfaces[i]!;
-        assert.equal(mat.ripple_map ?? null, texture);
-        assert.equal(mat.uHasRippleMap ?? 0, texture === null ? 0 : 1);
-        assert.equal(mat.uWaterCausticOctaves, 3);
-        assert.equal(material(texture), mat);
-      }
-      assert.equal(material(1, -1), material(1));
-      if (water.length) assert.notEqual(material(1, 1), material(1));
-      assert.equal(allocations(), water.length ? 4 : 3);
-    }
-  }
-}
 
 const run = async (): Promise<void> => {
   const cam = new THREE.PerspectiveCamera(46, 1.5, 0.25, 1000);
@@ -160,8 +72,14 @@ const run = async (): Promise<void> => {
     assert.throws(() => resolveAshfoxTerrainArray(hzOnlyMat, testRoot), /relief depths/);
   }
   hzOnlyMat.userData.ashfoxTerrainArray = arrMeta;
-  const lod1OnlyMat = new THREE.MeshStandardMaterial({ name: 'world_terrain_lod1', map: arrAtlas });
-  const lod2OnlyMat = new THREE.MeshStandardMaterial({ name: 'world_terrain_lod2', map: arrAtlas });
+  const lod1OnlyMat = new THREE.MeshStandardMaterial({
+    name: 'world_terrain_lod1',
+    map: arrAtlas,
+  });
+  const lod2OnlyMat = new THREE.MeshStandardMaterial({
+    name: 'world_terrain_lod2',
+    map: arrAtlas,
+  });
   lod1OnlyMat.userData.ashfoxTerrainArray = arrMeta;
   lod2OnlyMat.userData.ashfoxTerrainArray = arrMeta;
   const hzNode = new THREE.Group();
@@ -236,7 +154,7 @@ const run = async (): Promise<void> => {
   assert.ok(csRuntime.includes(`public const string TerrainArray = ${JSON.stringify(csTerrain)};`));
   assert.doesNotMatch(csWater, /_ReflectionTex|planar/i);
   assert.match(csWater, /_UnderwaterFactor/);
-  verifyRippleCache(gdRuntime);
+  assert.match(gdRuntime, /var key: Array = \[index, ripple\]\s+if _water_by_body\.has\(key\):/);
   assert.match(gdRuntime, /#define ASHFOX_POM_MID_TIER_MAX_M 120\.0/);
   assert.match(gdRuntime, /pom_mid_max\s*=\s*ASHFOX_POM_MID_TIER_MAX_M/);
   assert.match(gdRuntime, /func update_underwater_optics\(/);

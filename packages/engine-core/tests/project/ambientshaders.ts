@@ -5,130 +5,22 @@ import {
   WEATHER_GRID,
   WEATHER_VOLUME,
 } from '../../../../packages/library/sdk/spec/ambient';
-import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
-import { ambientBody, bindings, transpileClass } from '../support/nativewire/godot';
-import { maskLiterals } from '../support/nativewire/source';
-import { godotAmbient } from '../support/nativewire/godotambient';
-import { ALL_STD_PRESETS } from '../support/worldparticles';
 import { evaluateKernel } from '../support/glslkernel';
 
 type Embedded = (key: string) => string;
 
-// Exercise shader selection, replacement and receiver registration on the same nodes.
-function materialProbe(runtime: string, embedded: Embedded) {
-  const source = ['_ambient_lit', '_vfx_shader', '_bind_ambient']
-    .map((name) => ambientBody(runtime, name))
-    .join('\n')
-    .replace('node: MultiMeshInstance3D', 'node: Node')
-    .replace('-> Shader:', '-> String:')
-    .replace(': Shader =', ' =')
-    .replace(' as ShaderMaterial', '')
-    .replace('_receivers.erase(', 'erase(')
-    .replace('PARTICLE_SPRITES.find(', 'PARTICLE_SPRITES.indexOf(');
-  const masked = maskLiterals(source);
-  const script = masked.restore(transpileClass('Probe', masked.code.split('\n')));
-  const receivers = new Set<object>();
-  const tier = { ...LOOK_QUALITY_TIERS.mobile };
-  const shaders = {};
-  const inputs = {
-    ...bindings,
-    _tier: tier,
-    _vfx_shaders: shaders,
-    _vfx_texture: {},
-    _particle_atlas: embedded('PARTICLE_ATLAS'),
-    Shader: { new: () => ({}) },
-    ShaderMaterial: { new: () => ({}) },
-    PARTICLE_SOURCE: embedded('PARTICLE_SOURCE'),
-    PARTICLE_LIT_SOURCE: embedded('PARTICLE_LIT_SOURCE'),
-    PARTICLE_UNLIT_SOURCE: embedded('PARTICLE_UNLIT_SOURCE'),
-    PARTICLE_SPRITES: AMBIENT_SPRITE_SHAPES,
-    PARTICLE_NEAR: embedded('PARTICLE_NEAR'),
-    PARTICLE_CURL: embedded('PARTICLE_CURL'),
-    Vector2: Array,
-    _set_particle_param: (mat: Record<string, unknown>, key: string, value: unknown) => {
-      mat[key] = value;
-    },
-    _track_point_receiver: (mat: object) => receivers.add(mat),
-    erase: (mat: object) => receivers.delete(mat),
-  };
-  const bind = new Function(...Object.keys(inputs), script + '\nreturn Probe._bind_ambient;')(
-    ...Object.values(inputs),
-  );
-  return { bind, receivers, tier, shaders };
-}
-
-function distanceProbe(runtime: string) {
-  const scene = godotAmbient(
+function checkQuality(runtime: string) {
+  assert.match(
     runtime,
-    {
-      ambientPresets: { firefly: ALL_STD_PRESETS.firefly },
-      ambientEmitters: [0, 115].map((x) => ({
-        shape: 'point',
-        preset: 'firefly',
-        position: [x, 0, 0],
-        seed: String(x),
-        rateScale: 1,
-        stageMask: 15,
-      })),
-    },
-    'clear',
-    16384,
-    LOOK_QUALITY_TIERS.mobile.ambientDistanceM,
-  );
-  assert.equal(scene.error, '');
-  assert.deepEqual(scene.visible, [0]);
-  return scene;
-}
-
-function checkQuality(runtime: string, embedded: Embedded) {
-  const { bind, receivers, tier, shaders } = materialProbe(runtime, embedded);
-  const node = () => ({ material_override: null as { shader: { code: string } } | null });
-  const lit = node();
-  const unlit = node();
-  const additive = node();
-  const preset = { sprite: 'puff', blend: 'alpha', lit: true };
-  const scene = distanceProbe(runtime);
-  for (const quality of ['mobile', 'ultra', 'mobile', 'balanced', 'ultra'] as const) {
-    Object.assign(tier, LOOK_QUALITY_TIERS[quality]);
-    scene.changeDistance(tier.ambientDistanceM);
-    // Across x=0 the far emitter only shares the eye's cell under ultra padding.
-    const view = scene.frame(-5, 0);
-    assert.equal(view.visits, quality === 'ultra' ? 2 : 1);
-    assert.deepEqual(
-      view.rows.map((row) => row.x),
-      quality === 'ultra' ? [0, 1] : [0],
-    );
-    bind(lit, preset);
-    bind(unlit, { ...preset, lit: false });
-    bind(additive, { ...preset, blend: 'additive' });
-    assert.equal(receivers.size, Number(tier.ambientLit));
-    assert.equal(receivers.has(lit.material_override!), tier.ambientLit);
-    assert.equal(
-      lit.material_override!.shader.code,
-      embedded(tier.ambientLit ? 'PARTICLE_SOURCE' : 'PARTICLE_UNLIT_SOURCE'),
-    );
-    assert.equal(unlit.material_override!.shader.code, embedded('PARTICLE_UNLIT_SOURCE'));
-    assert.equal(
-      additive.material_override!.shader.code,
-      embedded('PARTICLE_UNLIT_SOURCE').replace('blend_mix', 'blend_add'),
-    );
-  }
-  assert.equal(Object.keys(shaders).length, 3);
-  tier.ambientSoft = false;
-  bind(lit, preset);
-  assert.equal(lit.material_override!.shader.code, embedded('PARTICLE_LIT_SOURCE'));
-  assert.equal(receivers.size, 1);
-  assert.match(
-    ambientBody(runtime, 'set_quality'),
-    /_tier = LOOK_QUALITY_TIERS\[quality\][\s\S]*_sync_ambient_quality\(\)/,
+    /func set_quality\([\s\S]*?_tier = LOOK_QUALITY_TIERS\[quality\][\s\S]*?_sync_ambient_quality\(\)/,
   );
   assert.match(
-    ambientBody(runtime, '_sync_ambient_quality'),
-    /_bind_ambient\(_vfx_nodes\[key\], _vfx_bucket_presets\[key\]\)[\s\S]*update_ambient\(0.0, _vfx_camera\)/,
+    runtime,
+    /func _sync_ambient_quality\(\)[\s\S]*?_bind_ambient\(_vfx_nodes\[key\], _vfx_bucket_presets\[key\]\)[\s\S]*?update_ambient\(0\.0, _vfx_camera\)/,
   );
   assert.match(
-    ambientBody(runtime, '_dispose_ambient'),
-    /_vfx_entries.clear\(\)\s+_vfx_bucket_presets.clear\(\)/,
+    runtime,
+    /func _dispose_ambient\(\)[\s\S]*?_vfx_entries\.clear\(\)\s+_vfx_bucket_presets\.clear\(\)/,
   );
 }
 
@@ -202,5 +94,5 @@ export function checkAmbientShaders(runtime: string, embedded: Embedded) {
     ]),
     [1.4, -1.5, 0],
   );
-  checkQuality(runtime, embedded);
+  checkQuality(runtime);
 }

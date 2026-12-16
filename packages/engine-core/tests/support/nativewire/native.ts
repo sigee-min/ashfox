@@ -3,6 +3,7 @@ import { GAME_WIRE_LIMITS } from '../../../../../packages/library/sdk/spec/gameM
 import { worldModelBindings } from '../../../../../packages/library/sdk/spec/lifeModels';
 import { encodeGlbContainer } from '../../../src/export/targets/gltf/mesh/glb';
 import { testCamera } from '../worldatmo';
+import { ambienceFixture } from '../worldcases';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -11,7 +12,6 @@ import path from 'node:path';
 import { buildSync } from 'esbuild';
 import { generateRuntimeSdk } from '../../../src';
 import { ALL_STD_PRESETS } from '../worldparticles';
-import { unityPointProbe } from './unitypoints';
 import { wetFixture } from './wetfixture';
 import type { ManifestCase } from '../gamecases';
 
@@ -57,7 +57,7 @@ const run = (
 };
 
 const requireOnCi = (value: string | undefined, toolchain: string): string | undefined => {
-  if (process.env.CI !== undefined)
+  if (process.env.CI !== undefined || process.env.ASHFOX_REQUIRE_NATIVE === '1')
     assert.ok(value, `CI native wire conformance requires ${toolchain}`);
   return value;
 };
@@ -79,14 +79,51 @@ export const nativeTools = () => ({
   framework: requireOnCi(dotnetFramework(), '.NET SDK 6 or newer'),
 });
 
+export interface SoundDurationVectors {
+  readonly acceptedJson: string;
+  readonly expectedJson: string;
+  readonly rejectedJsons: readonly string[];
+}
+
 const godot = (
   root: string,
   command: string,
   source: string,
   cases: readonly ManifestCase[],
   gameCount: number,
+  sound: SoundDurationVectors,
 ): void => {
-  const script = `extends SceneTree\n${source}\n\nfunc _initialize():\n\tvar cases = JSON.parse_string(FileAccess.get_file_as_string("res://corpus.json"))\n\tvar results := []\n\tfor i in range(cases.size()):\n\t\tvar wire = JSON.parse_string(cases[i])\n\t\tif i == cases.size() - 1:\n\t\t\tresults.append(MutantGameWire.manifest_error(wire))\n\t\telse:\n\t\t\tresults.append(AshfoxGameWire.manifest_error(wire) if i < ${gameCount} else AshfoxWorldWire.manifest_error(wire))\n\tprint("${PREFIX}" + JSON.stringify(results))\n\tquit()\n`;
+  const script = `extends SceneTree
+${source}
+
+func _initialize():
+\tvar cases = JSON.parse_string(FileAccess.get_file_as_string("res://corpus.json"))
+\tvar results := []
+\tfor i in range(cases.size()):
+\t\tvar wire = JSON.parse_string(cases[i])
+\t\tif i == cases.size() - 1:
+\t\t\tresults.append(MutantGameWire.manifest_error(wire))
+\t\telse:
+\t\t\tresults.append(AshfoxGameWire.manifest_error(wire) if i < ${gameCount} else AshfoxWorldWire.manifest_error(wire))
+\tvar sound = JSON.parse_string(FileAccess.get_file_as_string("res://sound.json"))
+\tvar acc = JSON.parse_string(sound.acceptedJson)
+\tvar exp = JSON.parse_string(sound.expectedJson)
+\tif AshfoxGameWire.manifest_error(acc) != "" or acc != exp:
+\t\tpush_error("Godot sound duration normalization mismatch")
+\t\tquit(1)
+\t\treturn
+\tfor bad_json in sound.rejectedJsons:
+\t\tvar bad = JSON.parse_string(bad_json)
+\t\tvar orig = bad.duplicate(true)
+\t\tvar err := AshfoxGameWire.manifest_error(bad)
+\t\tif not err.ends_with("durationSeconds must equal frames / 48000") or bad != orig:
+\t\t\tpush_error("Godot rejected sound duration mutated or accepted: " + err)
+\t\t\tquit(1)
+\t\t\treturn
+\tprint("${PREFIX}" + JSON.stringify(results))
+\tquit()
+`;
+  fs.writeFileSync(path.join(root, 'sound.json'), JSON.stringify(sound));
   fs.writeFileSync(
     path.join(root, 'project.godot'),
     'config_version=5\n[application]\nconfig/name="Ashfox wire test"\n',
@@ -101,8 +138,10 @@ const unity = (
   source: string,
   cases: readonly ManifestCase[],
   gameCount: number,
+  sound: SoundDurationVectors,
 ): void => {
   // The emitted wire reader has no UnityEngine dependency: compile and run its actual C# on .NET.
+  fs.writeFileSync(path.join(root, 'sound.json'), JSON.stringify(sound));
   fs.writeFileSync(
     path.join(root, 'NuGet.Config'),
     '<configuration><packageSources><clear /></packageSources></configuration>',
@@ -117,7 +156,7 @@ const unity = (
   );
   fs.writeFileSync(
     path.join(root, 'Program.cs'),
-    `using System;\nusing System.IO;\nusing System.Text.Json;\nusing System.Linq;\nusing Ashfox.Runtime;\nvar corpus = JsonSerializer.Deserialize<string[]>(File.ReadAllText("corpus.json"));\nConsole.WriteLine("${PREFIX}" + JsonSerializer.Serialize(corpus.Select((wire, i) => i == corpus.Length - 1 ? Ashfox.Runtime.Mutant.AshfoxGameWire.ManifestError(wire) : i < ${gameCount} ? AshfoxGameWire.ManifestError(wire) : AshfoxWorldWire.ManifestError(wire))));\n`,
+    `using System;\nusing System.IO;\nusing System.Text.Json;\nusing System.Linq;\nusing Ashfox.Runtime;\nvar corpus = JsonSerializer.Deserialize<string[]>(File.ReadAllText("corpus.json"));\nusing var sound = JsonDocument.Parse(File.ReadAllText("sound.json"));\nvar accJson = sound.RootElement.GetProperty("acceptedJson").GetString();\nif (AshfoxGameWire.ManifestError(accJson) != null) throw new Exception("accepted sound duration rejected");\nusing var exp = JsonDocument.Parse(sound.RootElement.GetProperty("expectedJson").GetString());\nforeach (var v in exp.RootElement.GetProperty("assets")[0].GetProperty("variants").EnumerateArray())\n  if (AshfoxGameWire.SoundDurationSeconds(v.GetProperty("frames").GetDouble()) != v.GetProperty("durationSeconds").GetDouble()) throw new Exception("frame-derived duration mismatch");\nforeach (var bad in sound.RootElement.GetProperty("rejectedJsons").EnumerateArray()) {\n  var err = AshfoxGameWire.ManifestError(bad.GetString());\n  if (err == null || !err.EndsWith("durationSeconds must equal frames / 48000")) throw new Exception("expected duration error: " + err);\n}\nConsole.WriteLine("${PREFIX}" + JsonSerializer.Serialize(corpus.Select((wire, i) => i == corpus.Length - 1 ? Ashfox.Runtime.Mutant.AshfoxGameWire.ManifestError(wire) : i < ${gameCount} ? AshfoxGameWire.ManifestError(wire) : AshfoxWorldWire.ManifestError(wire))));\n`,
   );
   run('dotnet', ['run', '--project', 'Wire.csproj'], root, cases);
 };
@@ -129,9 +168,15 @@ export const checkNativeWire = (
   cs: string,
   game: readonly ManifestCase[],
   world: readonly ManifestCase[],
-  { gdMutant, csMutant, unsafe }: { gdMutant: string; csMutant: string; unsafe: ManifestCase },
+  extra: {
+    gdMutant: string;
+    csMutant: string;
+    unsafe: ManifestCase;
+    sound: SoundDurationVectors;
+  },
 ): void => {
   if (!command && !framework) return;
+  const { gdMutant, csMutant, unsafe, sound } = extra;
   // Run both readers in one process. Only the mutant must accept the unsafe dimension.
   const cases = [...game, ...world, { label: 'mutant accepts ' + unsafe.label, json: unsafe.json }];
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-native-wire-'));
@@ -139,16 +184,23 @@ export const checkNativeWire = (
     fs.writeFileSync(path.join(root, 'corpus.json'), JSON.stringify(cases.map((c) => c.json)));
     if (command) {
       const mutant = gdMutant.replace(/\bAshfox(?=\w+Wire\b)/g, 'Mutant');
-      godot(root, command, gd + '\n' + mutant, cases, game.length);
+      godot(root, command, gd + '\n' + mutant, cases, game.length, sound);
     }
     if (framework)
-      unity(root, framework, cs + '\nnamespace Mutant {\n' + csMutant + '\n}', cases, game.length);
+      unity(
+        root,
+        framework,
+        cs + '\nnamespace Mutant {\n' + csMutant + '\n}',
+        cases,
+        game.length,
+        sound,
+      );
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
 };
 
-const nativeFixtureCommand = (
+export const nativeFixtureCommand = (
   command: string,
   args: string[],
   cwd: string,
@@ -211,7 +263,6 @@ const checkThreeWaterCompile = (dir: string): void => {
       scene.add(mesh);
       renderer.compile(scene, camera);
       renderer.render(scene, camera);
-      ${unityPointProbe()}
       marker.textContent = 'ASHFOX_WATER_SHADER_OK';
       mesh.material.dispose(); geometry.dispose(); renderer.dispose();
     } catch (error) { marker.textContent = String(error); }
@@ -296,34 +347,45 @@ function audioFixture() {
   };
 }
 
-function writeView(dir: string) {
-  const spawn = testCamera(0, { preset: 'street_level' });
-  const { camera } = testCamera(0, { preset: 'portrait_subject', fov: 32, exposure_mode: 'auto' });
-  const ambience = audioFixture();
-  fs.writeFileSync(
-    path.join(dir, 'view.json'),
-    JSON.stringify({ spawn, ambience, fov: camera.fov }),
-  );
-  const doc = {
-    asset: { version: '2.0' },
-    extras: { ashfox: { camera } },
-    scene: 0,
-    scenes: [{ nodes: [] }],
-    nodes: [],
-    meshes: [],
-    materials: [],
-    buffers: [],
-    bufferViews: [],
-    accessors: [],
-  };
-  fs.writeFileSync(path.join(dir, 'camera.glb'), encodeGlbContainer(doc, new Uint8Array()));
-  fs.copyFileSync(
-    path.join(__dirname, '../../../../library/sdk/spec/ambience.vectors.json'),
-    path.join(dir, 'ambience.json'),
-  );
+function cameraCases() {
+  const { camera } = testCamera(0, { focus: 'distance', aperture: 2 });
+  const max = new Float32Array(new Uint32Array([0x7f7fffff]).buffer)[0]!;
+  const valid: object[] = [];
+  for (const aperture of [2 ** -64, 2, max])
+    for (const distance of [2 ** -149, 4, max / 2, max])
+      valid.push({ ...camera, distance, aperture });
+  for (const maxCocPx of [0, 2 ** -115]) valid.push({ ...camera, maxCocPx });
+  const invalid: { field: string; record: object }[] = [
+    { field: 'late', record: { ...camera, late: true } },
+    {
+      field: 'first',
+      record: {
+        first: true,
+        ...Object.fromEntries(Array.from({ length: 64 }, (_, i) => ['extra' + i, i])),
+      },
+    },
+    {
+      field: 'targetEv',
+      record: {
+        ...camera,
+        exposure: {
+          ...camera.exposure,
+          targetEv: camera.exposure.targetEv + 1e-13,
+        },
+      },
+    },
+  ];
+  for (const [field, values] of Object.entries({
+    aperture: [2 ** -150, 1e-38, 2 ** -65, max * (1 + Number.EPSILON), 1e40],
+    distance: [2 ** -150, max * (1 + Number.EPSILON), 1e40],
+    maxCocPx: [1e-50, 2 ** -149, 2 ** -116],
+  })) {
+    for (const value of values) invalid.push({ field, record: { ...camera, [field]: value } });
+  }
+  return { valid, invalid };
 }
 
-function writeLifeFixture(dir: string, { manifest, glb }: ReturnType<typeof wetFixture>) {
+function writeSharedFixtures(dir: string, fixture: ReturnType<typeof wetFixture>) {
   const life = {
     residentModels: ['miner'],
     residents: [{ model: 'miner', carry: 'dusk', speedMps: 1.3 }],
@@ -333,10 +395,17 @@ function writeLifeFixture(dir: string, { manifest, glb }: ReturnType<typeof wetF
     ambientEmitters: [],
   };
   const read = (value: unknown) =>
-    readWorldManifest({ ...manifest, worldState: { ...manifest.worldState, life: value } });
+    readWorldManifest({
+      ...fixture.manifest,
+      worldState: { ...fixture.manifest.worldState, life: value },
+    });
   read(life);
   assert.throws(() =>
-    read({ archetypes: ['miner'], residents: [{ archetype: 'miner' }], ambientEmitters: [] }),
+    read({
+      archetypes: ['miner'],
+      residents: [{ archetype: 'miner' }],
+      ambientEmitters: [],
+    }),
   );
   assert.throws(() => read({ ...life, vehicles: [{ kind: 'utility' }] }));
   assert.throws(() => read({ ...life, animals: [{ species: 'elk' }] }));
@@ -346,7 +415,7 @@ function writeLifeFixture(dir: string, { manifest, glb }: ReturnType<typeof wetF
   fs.writeFileSync(path.join(dir, 'npcs/.gdignore'), '');
   for (const { id, clips } of worldModelBindings(life)) {
     const base = path.join(dir, 'npcs', id);
-    fs.writeFileSync(base + '.glb', glb);
+    fs.writeFileSync(base + '.glb', fixture.glb);
     if (!clips.length) continue;
     const meta = {
       schemaVersion: GAME_WIRE_LIMITS.crowdBatVersion,
@@ -357,16 +426,67 @@ function writeLifeFixture(dir: string, { manifest, glb }: ReturnType<typeof wetF
       clips: Object.fromEntries(
         clips.map((name, i) => [
           name,
-          { id: i, startRow: i, frameCount: 1, durationSeconds: 1 / 15, loop: 'loop' },
+          {
+            id: i,
+            startRow: i,
+            frameCount: 1,
+            durationSeconds: 1 / 15,
+            loop: 'loop',
+          },
         ]),
       ),
     };
     fs.writeFileSync(base + '.bat.json', JSON.stringify(meta));
     fs.writeFileSync(base + '.bat.bin', Buffer.alloc(meta.width * meta.height * 8));
   }
+  const spawn = testCamera(0, { preset: 'street_level' });
+  const { camera } = testCamera(0, {
+    preset: 'portrait_subject',
+    fov: 32,
+    exposure_mode: 'auto',
+  });
+  fs.writeFileSync(
+    path.join(dir, 'view.json'),
+    JSON.stringify({ spawn, ambience: audioFixture(), fov: camera.fov }),
+  );
+  const cameraDoc = {
+    asset: { version: '2.0' },
+    extras: { ashfox: { camera, look: fixture.look } },
+    scene: 0,
+    scenes: [{ nodes: [] }],
+    nodes: [],
+    meshes: [],
+    materials: [],
+    buffers: [],
+    bufferViews: [],
+    accessors: [],
+  };
+  fs.writeFileSync(path.join(dir, 'camera.glb'), encodeGlbContainer(cameraDoc, new Uint8Array()));
+  fs.copyFileSync(
+    path.join(__dirname, '../../../../library/sdk/spec/ambience.vectors.json'),
+    path.join(dir, 'ambience.json'),
+  );
+  fs.copyFileSync(
+    path.join(__dirname, '../../../../library/sdk/spec/pointShadowVectors.json'),
+    path.join(dir, 'points.json'),
+  );
+  fs.writeFileSync(path.join(dir, 'chunk.glb'), fixture.glb);
+  fs.writeFileSync(
+    path.join(dir, 'wet.json'),
+    JSON.stringify({
+      manifest: fixture.manifest,
+      look: fixture.look,
+      golden: fixture.golden,
+      scatterGolden: fixture.scatterGolden,
+      meshopt: fixture.meshopt,
+      presets: ALL_STD_PRESETS,
+      cameraCases: cameraCases(),
+      ambienceFixture,
+    }),
+  );
 }
 
-/** Executed adapter path in the existing gamewire CI unit. */
+/** Executed native conformance path in the existing gamewire CI unit. */
 export const checkNativeWetBinding = ({
   command: godot,
   framework,
@@ -375,7 +495,7 @@ export const checkNativeWetBinding = ({
   const fixtureDir = path.join(__dirname, '../../export/fixtures/gamewire');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-native-wet-'));
   try {
-    writeLifeFixture(dir, fixture);
+    writeSharedFixtures(dir, fixture);
     checkThreeWaterCompile(dir);
     if (godot) {
       for (const file of generateRuntimeSdk('godot'))
@@ -384,18 +504,8 @@ export const checkNativeWetBinding = ({
         path.join(dir, 'project.godot'),
         'config_version=5\n[application]\nconfig/name="Ashfox wet binding"\n[rendering]\nrenderer/rendering_method="gl_compatibility"\n',
       );
-      for (const script of ['wet.gd', 'lighting.gd'])
+      for (const script of ['wet.gd', 'lighting.gd', 'conformance.gd'])
         fs.copyFileSync(path.join(fixtureDir, script), path.join(dir, script));
-      fs.writeFileSync(
-        path.join(dir, 'wet.json'),
-        JSON.stringify({
-          manifest: fixture.manifest,
-          look: fixture.look,
-          golden: fixture.golden,
-          scatterGolden: fixture.scatterGolden,
-        }),
-      );
-      fs.writeFileSync(path.join(dir, 'mixed.bin'), fixture.glb);
       nativeFixtureCommand(
         godot,
         ['--headless', '--editor', '--path', dir, '--import', '--quit'],
@@ -409,63 +519,25 @@ export const checkNativeWetBinding = ({
       );
     }
     if (framework) {
-      writeView(dir);
-      // Compile the complete generated SDK (actual core + v6 adapter), not extracted snippets.
+      // Compile the complete generated Unity SDK against minimal compile declarations and run shipped pure C#.
       for (const file of generateRuntimeSdk('unity'))
-        if (file.fileName.endsWith('.cs') || file.fileName.endsWith('.shader'))
+        if (file.fileName.endsWith('.cs'))
           fs.writeFileSync(path.join(dir, file.fileName), file.content);
-      for (const name of [
-        'UnityStubs.cs',
-        'Points.cs',
-        'RenderGraph.cs',
-        'Ambient.cs',
-        'CameraAudio.cs',
-      ])
-        fs.copyFileSync(path.join(fixtureDir, name), path.join(dir, name));
+      fs.copyFileSync(path.join(fixtureDir, 'UnityStubs.cs'), path.join(dir, 'UnityStubs.cs'));
+      fs.copyFileSync(path.join(fixtureDir, 'Conformance.cs'), path.join(dir, 'Program.cs'));
       fs.writeFileSync(
-        path.join(dir, 'Wet.csproj'),
+        path.join(dir, 'Conformance.csproj'),
         `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>${framework}</TargetFramework><RestoreSources></RestoreSources><NuGetAudit>false</NuGetAudit></PropertyGroup></Project>`,
       );
       fs.writeFileSync(
         path.join(dir, 'NuGet.Config'),
         '<configuration><packageSources><clear /></packageSources></configuration>',
       );
-      fs.copyFileSync(
-        path.join(__dirname, '../../../../library/sdk/spec/pointShadowVectors.json'),
-        path.join(dir, 'points.json'),
-      );
-      fs.writeFileSync(
-        path.join(dir, 'ambient.json'),
-        JSON.stringify({
-          residentModels: [],
-          ambientPresets: ALL_STD_PRESETS,
-          ambientEmitters: Array.from({ length: 320 }, (_, i) => ({
-            shape: 'point',
-            preset: i % 2 ? 'firefly' : 'ember',
-            position: [i % 2 ? 1 : -1, 0, 0],
-            stageMask: 15,
-            rateScale: 10000,
-            seed: String(i),
-          })),
-        }),
-      );
-      fs.copyFileSync(path.join(fixtureDir, 'Wet.cs'), path.join(dir, 'Program.cs'));
-      fs.writeFileSync(path.join(dir, 'mixed.bin'), fixture.glb);
-      fs.writeFileSync(
-        path.join(dir, 'wet.json'),
-        JSON.stringify({
-          manifest: fixture.manifest,
-          look: fixture.look,
-          golden: fixture.golden,
-          parts: fixture.parts,
-          scatterGolden: fixture.scatterGolden,
-        }),
-      );
       nativeFixtureCommand(
         'dotnet',
-        ['run', '--project', 'Wet.csproj'],
+        ['run', '--project', 'Conformance.csproj'],
         dir,
-        'ASHFOX_NATIVE_WET_OK',
+        'ASHFOX_NATIVE_CONFORMANCE_OK',
       );
     }
   } finally {

@@ -10,12 +10,15 @@ import { readGameAssetsManifest, readSpriteAtlas } from '../../src/sdk/gameManif
 import { readGameAssetManifest } from '../../../asset-build/src/packs/game/read';
 import { createAshfoxRuntime } from '../../../../packages/library/sdk/three/adapters/v185';
 import { VALID, manifestCases, type ManifestCase } from '../support/gamecases';
-import { godotValidator } from '../support/nativewire/godot';
-import { unityValidator } from '../support/nativewire/csharp';
 import { compiledManifests } from '../support/compiledwire';
-import { nativeTools, checkNativeWire, checkNativeWetBinding } from '../support/nativewire/native';
+import {
+  nativeTools,
+  nativeFixtureCommand,
+  checkNativeWire,
+  checkNativeWetBinding,
+  type SoundDurationVectors,
+} from '../support/nativewire/native';
 import { ambienceManifestCases } from '../support/worldcases';
-import type { ManifestValidator } from '../support/nativewire/source';
 import type { AshfoxSoundVariant } from '../../../../packages/library/sdk/three/core/types';
 import {
   GAME_WIRE_LIMITS,
@@ -238,10 +241,10 @@ const durationManifest = (samples: readonly (readonly [number, number])[]) => {
   };
 };
 
-const testAcceptedSoundDuration = async (
-  validators: readonly ManifestValidator[],
-  godotDocument: () => string,
-): Promise<void> => {
+const testAcceptedSoundDuration = async (): Promise<{
+  acceptedJson: string;
+  expectedJson: string;
+}> => {
   const frames = [1, 2399, 24001, 288000, GAME_WIRE_LIMITS.soundMaxFrames];
   const valid: (readonly [number, number])[] = frames.map((f) => [f, f / RATE]);
   // Model the last-bit disagreement of a decimal parser, not just the JS producer.
@@ -261,8 +264,6 @@ const testAcceptedSoundDuration = async (
   const doc = durationManifest(valid);
   const json = JSON.stringify(doc);
   const expected = durationManifest(valid.map(([f]) => [f, f / RATE]));
-  for (const validate of validators) assert.equal(validate(json), null);
-  assert.equal(godotDocument(), JSON.stringify(expected), 'Godot exposes frame-derived durations');
   assert.deepEqual(readGameAssetsManifest(doc), expected);
   assert.equal(JSON.stringify(doc), json, 'wire reader preserves the supplied document');
   assert.deepEqual(readGameAssetManifest(doc), expected);
@@ -280,6 +281,7 @@ const testAcceptedSoundDuration = async (
   } finally {
     runtime.dispose();
   }
+  return { acceptedJson: json, expectedJson: JSON.stringify(expected) };
 };
 
 const testFrozenSuppliedSoundDuration = async (): Promise<void> => {
@@ -319,10 +321,7 @@ const testPackRejectedSoundDuration = (): void => {
   assert.equal(JSON.stringify(doc), json, 'pack rejection must not normalize the input');
 };
 
-const testRejectedSoundDuration = (
-  validators: readonly ManifestValidator[],
-  godotDocument: () => string,
-): void => {
+const testRejectedSoundDuration = (): readonly string[] => {
   const invalid = [
     [24000, 0.75], // Unchanged conformance corpus mismatch.
     [1, 0.499999 / RATE],
@@ -333,14 +332,14 @@ const testRejectedSoundDuration = (
     [1, Number.MAX_VALUE],
   ] as const;
   const diagnostic = /durationSeconds must equal frames \/ 48000$/;
+  const rejectedJsons: string[] = [];
   for (const [f, seconds] of invalid) {
     const doc = durationManifest([
       [24001, 0.50002083333333],
       [f, seconds],
     ]);
     const json = JSON.stringify(doc);
-    for (const validate of validators) assert.match(validate(json) ?? '', diagnostic);
-    assert.equal(godotDocument(), json, 'Godot does not normalize a rejected manifest');
+    rejectedJsons.push(json);
     assert.throws(() => readGameAssetsManifest(doc), diagnostic);
     assert.throws(() => readGameAssetManifest(doc), diagnostic);
     assert.equal(
@@ -349,49 +348,78 @@ const testRejectedSoundDuration = (
       'a rejected document must retain its original durations',
     );
   }
+  return rejectedJsons;
 };
 
-const testSoundDuration = async (gd: string, cs: string): Promise<void> => {
-  let godotDocument = '';
-  const validators = [
-    godotValidator(gd, (doc) => {
-      godotDocument = JSON.stringify(doc);
-    }),
-    unityValidator(cs),
-  ];
-  await testAcceptedSoundDuration(validators, () => godotDocument);
+const testSoundDuration = async (): Promise<SoundDurationVectors> => {
+  const { acceptedJson, expectedJson } = await testAcceptedSoundDuration();
   await testFrozenSuppliedSoundDuration();
-  testRejectedSoundDuration(validators, () => godotDocument);
+  const rejectedJsons = testRejectedSoundDuration();
   testPackRejectedSoundDuration();
+  return { acceptedJson, expectedJson, rejectedJsons };
 };
 
 const testNativeToolchainRequirement = (): void => {
   // CI runners are POSIX hosts; isolate PATH so developer installations cannot mask a missing tool.
   if (process.platform === 'win32') return;
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-native-probe-'));
-  const previous = { CI: process.env.CI, PATH: process.env.PATH };
-  const writeProbe = (name: string, version: string): void => {
-    fs.writeFileSync(path.join(root, name), '#!/bin/sh\necho "' + version + '"\n', {
-      mode: 0o755,
-    });
+  const previous = {
+    CI: process.env.CI,
+    ASHFOX_REQUIRE_NATIVE: process.env.ASHFOX_REQUIRE_NATIVE,
+    PATH: process.env.PATH,
+  };
+  const writeProbe = (name: string, body: string): string => {
+    const file = path.join(root, name);
+    fs.writeFileSync(file, '#!/bin/sh\n' + body + '\n', { mode: 0o755 });
+    return file;
   };
   const check = nativeTools;
   try {
     process.env.PATH = root;
     delete process.env.CI;
+    delete process.env.ASHFOX_REQUIRE_NATIVE;
     assert.doesNotThrow(check, 'missing toolchains are allowed locally');
+    process.env.ASHFOX_REQUIRE_NATIVE = '1';
+    assert.throws(check, /CI native wire conformance requires Godot 4/);
+    delete process.env.ASHFOX_REQUIRE_NATIVE;
     process.env.CI = '';
     assert.throws(check, /CI native wire conformance requires Godot 4/);
     process.env.CI = 'true';
     assert.throws(check, /CI native wire conformance requires Godot 4/);
-    writeProbe('godot4', '3.5.3.stable');
+    writeProbe('godot4', 'echo "3.5.3.stable"');
     assert.throws(check, /CI native wire conformance requires Godot 4/);
-    writeProbe('godot4', '4.5.1.stable.official');
+    writeProbe('godot4', 'echo "4.5.1.stable.official"');
     assert.throws(check, /CI native wire conformance requires \.NET SDK/);
-    writeProbe('dotnet', '');
+    writeProbe('dotnet', 'echo ""');
     assert.throws(check, /CI native wire conformance requires \.NET SDK/);
-    writeProbe('dotnet', '5.0.408');
+    writeProbe('dotnet', 'echo "5.0.408"');
     assert.throws(check, /CI native wire conformance requires \.NET SDK/);
+
+    // Native harness failure propagation: non-zero exit, Godot log errors, missing marker, wrong wire result.
+    const failExit = writeProbe('fail_exit', 'echo "boom" >&2; exit 2');
+    assert.throws(() => nativeFixtureCommand(failExit, [], root, 'OK'), /boom/);
+    const failLog = writeProbe('fail_log', 'echo "SCRIPT ERROR: bad call"; echo "OK"');
+    assert.throws(() => nativeFixtureCommand(failLog, [], root, 'OK'), /SCRIPT ERROR/);
+    const failMarker = writeProbe('fail_marker', 'echo "ran without marker"');
+    assert.throws(() => nativeFixtureCommand(failMarker, [], root, 'EXPECTED_MARKER'));
+    const okMarker = writeProbe('ok_marker', 'echo "EXPECTED_MARKER"');
+    assert.doesNotThrow(() => nativeFixtureCommand(okMarker, [], root, 'EXPECTED_MARKER'));
+    const badWire = writeProbe('bad_wire', 'echo "ASHFOX_WIRE_RESULT:[null,null]"');
+    assert.throws(() =>
+      checkNativeWire(
+        { command: badWire, framework: undefined },
+        '',
+        '',
+        [{ label: 'bad', json: '{}', diagnostic: /expected error/ }],
+        [],
+        {
+          gdMutant: '',
+          csMutant: '',
+          unsafe: { label: 'unsafe', json: '{}' },
+          sound: { acceptedJson: '{}', expectedJson: '{}', rejectedJsons: [] },
+        },
+      ),
+    );
   } finally {
     for (const [key, value] of Object.entries(previous)) {
       if (value === undefined) delete process.env[key];
@@ -404,7 +432,7 @@ const testNativeToolchainRequirement = (): void => {
 const testManifestParity = async (): Promise<void> => {
   const gd = buildGodotWire();
   const cs = buildUnityWire();
-  await testSoundDuration(gd, cs);
+  const sound = await testSoundDuration();
   // The standalone wire sections are the exact bytes compiled into the SDK runtime.
   const godot = generateRuntimeSdk('godot').find(
     (f) => f.fileName === 'ashfox_runtime.gd',
@@ -419,39 +447,24 @@ const testManifestParity = async (): Promise<void> => {
     unity,
     /variants\[i\]\.durationSeconds = \(float\)AshfoxGameWire\.SoundDurationSeconds\(\(double\)variant\["frames"\]\);/,
   );
-  const validators = [
-    ['godot', godotValidator(gd)],
-    ['unity', unityValidator(cs)],
-  ] as const;
   const cases = [...manifestCases(), ...(await compiledManifests())];
   for (const entry of cases) {
     checkManifest(entry);
-    for (const [engine, validate] of validators) {
-      const error = validate(entry.json);
-      if (entry.diagnostic)
-        assert.match(error ?? '', entry.diagnostic, `${engine}: ${entry.label}`);
-      else assert.equal(error, null, `${engine}: ${entry.label}`);
-    }
     await checkThreeManifest(entry);
   }
-  // Prove that the harness observes the actual predicate, not a duplicate spec implementation.
+  // Prove that the native harness observes the actual predicate, not a duplicate spec implementation.
   const unsafe = cases.find((c) => c.label === 'structure unsafe dimension')!;
   const gdMutant = gd.replace(' and float(v) <= float(9007199254740991)', '');
   const csMutant = cs.replace(' && d <= 9007199254740991d', '');
   assert.notEqual(gdMutant, gd);
   assert.notEqual(csMutant, cs);
-  assert.equal(godotValidator(gdMutant)(unsafe.json), null);
-  assert.equal(unityValidator(csMutant)(unsafe.json), null);
-  assert.throws(
-    () => godotValidator(gd.replace('return _is_num(v) and', 'return unsupported(v) and')),
-    /Unsupported native identifier/,
-  );
-  assert.throws(
-    () => unityValidator(cs.replace('Math.Floor(d)', 'Math.Unsupported(d)')),
-    /Unsupported native member/,
-  );
   const tools = nativeTools();
-  checkNativeWire(tools, gd, cs, cases, ambienceManifestCases, { gdMutant, csMutant, unsafe });
+  checkNativeWire(tools, gd, cs, cases, ambienceManifestCases, {
+    gdMutant,
+    csMutant,
+    unsafe,
+    sound,
+  });
   checkNativeWetBinding(tools);
 };
 
