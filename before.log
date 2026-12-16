@@ -1,0 +1,121 @@
+
+
+
+⚡ Done in 71ms
+Chrome/159.0.8154.59
+lantern_harbor-balanced {
+  p: [ 44, 3, 47 ],
+  t: [ 92, 6, 62 ],
+  near: 0.25,
+  far: 7424.621202458749,
+  stage: 'night',
+  renderer: 'ANGLE (Apple, ANGLE Metal Renderer: Apple M4 Pro, Unspecified Version)'
+}
+lantern_harbor-balanced 0 {"reverse":false,"ms":128.29999995231628,"calls":24,"exp":1.515716566510398,"error":0}
+lantern_harbor-balanced 1 {"reverse":false,"ms":61.60000002384186,"calls":24,"exp":1.515716566510398,"error":0}
+lantern_harbor-balanced 2 {"reverse":false,"ms":4.399999976158142,"calls":24,"exp":1.515716566510398,"error":0}
+lantern_harbor-balanced 3 {"reverse":false,"ms":4.600000023841858,"calls":24,"exp":1.515716566510398,"error":0}
+lantern_harbor-balanced 4 {"reverse":false,"ms":4.299999952316284,"calls":24,"exp":1.515716566510398,"error":0}
+lantern_harbor-balanced 5 {"reverse":false,"ms":4.399999976158142,"calls":24,"exp":1.515716566510398,"error":0}
+lantern_harbor-balanced 6 {"reverse":false,"ms":4.199999928474426,"calls":24,"exp":1.515716566510398,"error":0}
+lantern_harbor-balanced 7 {"reverse":false,"ms":81.60000002384186,"calls":10,"exp":1.515716566510398,"error":0}
+cost balanced [[1,0.8799999952316284],[1,0.8100000023841858],[1,0.7600000023841857],[1,0.7399999976158143],[0.5,0.5199999928474426],[0.5,0.45],[0.5,0.4600000023841858],[0.5,0.46999999284744265],[1,0.7],[1,0.7199999928474426],[1,0.7100000023841858],[1,0.7100000023841858],[0.5,0.4399999976158142],[0.5,0.4299999952316284],[0.5,0.4399999976158142],[0.5,0.41000000238418577]]
+floating_orchard-balanced {
+  p: [ 39, 33, 40 ],
+  t: [ 1, 36, 1 ],
+  near: 0.25,
+  far: 7424.621202458749,
+  stage: 'noon',
+  renderer: 'ANGLE (Apple, ANGLE Metal Renderer: Apple M4 Pro, Unspecified Version)'
+}
+floating_orchard-balanced 0 {"reverse":false,"ms":113,"calls":35,"exp":1,"error":0}
+floating_orchard-balanced 1 {"reverse":false,"ms":69.29999995231628,"calls":35,"exp":1,"error":0}
+floating_orchard-balanced 2 {"reverse":false,"ms":5.5,"calls":35,"exp":1,"error":0}
+floating_orchard-balanced 3 {"reverse":false,"ms":5.400000095367432,"calls":35,"exp":1,"error":0}
+floating_orchard-balanced 4 {"reverse":false,"ms":5.5,"calls":35,"exp":1,"error":0}
+floating_orchard-balanced 5 {"reverse":false,"ms":5.299999952316284,"calls":35,"exp":1,"error":0}
+floating_orchard-balanced 6 {"reverse":false,"ms":5.199999928474426,"calls":35,"exp":1,"error":0}
+floating_orchard-balanced 7 {"reverse":false,"ms":78.70000004768372,"calls":21,"exp":1,"error":0}
+cbd_boulevard-balanced {
+  p: [ -85, 25, -18 ],
+  t: [ -38, 22, -29 ],
+  near: 0.25,
+  far: 3620.3867196751235,
+  stage: 'noon',
+  renderer: 'ANGLE (Apple, ANGLE Metal Renderer: Apple M4 Pro, Unspecified Version)'
+}
+cbd_boulevard-balanced 0 {"reverse":false,"ms":120.30000007152557,"calls":70,"exp":1,"error":0}
+cbd_boulevard-balanced 1 {"reverse":false,"ms":28.899999976158142,"calls":70,"exp":1,"error":0}
+cbd_boulevard-balanced 2 {"reverse":false,"ms":5,"calls":70,"exp":1,"error":0}
+cbd_boulevard-balanced 3 {"reverse":false,"ms":4.700000047683716,"calls":70,"exp":1,"error":0}
+cbd_boulevard-balanced 4 {"reverse":false,"ms":4.699999928474426,"calls":70,"exp":1,"error":0}
+cbd_boulevard-balanced 5 {"reverse":false,"ms":5.099999904632568,"calls":70,"exp":1,"error":0}
+cbd_boulevard-balanced 6 {"reverse":false,"ms":5.600000023841858,"calls":70,"exp":1,"error":0}
+cbd_boulevard-balanced 7 {"reverse":false,"ms":74.09999990463257,"calls":56,"exp":1,"error":0}
+lantern_harbor-mobile {
+  p: [ 44, 3, 47 ],
+  t: [ 92, 6, 62 ],
+  near: 0.25,
+  far: 7424.621202458749,
+  stage: 'night',
+  renderer: 'ANGLE (Apple, ANGLE Metal Renderer: Apple M4 Pro, Unspecified Version)'
+}
+lantern_harbor-mobile 0 {"reverse":false,"ms":86.19999992847443,"calls":16,"exp":1.515716566510398,"error":0}
+lantern_harbor-mobile 1 {"reverse":false,"ms":47.39999997615814,"calls":16,"exp":1.515716566510398,"error":0}
+lantern_harbor-mobile 2 {"reverse":false,"ms":3.399999976158142,"calls":16,"exp":1.515716566510398,"error":0}
+lantern_harbor-mobile 3 {"reverse":false,"ms":2.899999976158142,"calls":16,"exp":1.515716566510398,"error":0}
+lantern_harbor-mobile 4 {"reverse":false,"ms":3,"calls":16,"exp":1.515716566510398,"error":0}
+lantern_harbor-mobile 5 {"reverse":false,"ms":3,"calls":16,"exp":1.515716566510398,"error":0}
+lantern_harbor-mobile 6 {"reverse":false,"ms":2.899999976158142,"calls":16,"exp":1.515716566510398,"error":0}
+lantern_harbor-mobile 7 {"reverse":false,"ms":58.5,"calls":10,"exp":1.515716566510398,"error":0}
+cost mobile [[1,0.7100000023841858],[1,0.6699999928474426],[1,0.6899999976158142],[1,0.6899999976158142],[0.5,0.4299999952316284],[0.5,0.45],[0.5,0.41000000238418577],[0.5,0.42000000476837157],[1,0.6399999976158142],[1,0.6399999976158142],[1,0.6400000095367432],[1,0.6600000023841858],[0.5,0.4299999952316284],[0.5,0.3900000095367432],[0.5,0.4199999928474426],[0.5,0.3800000071525574]]
+lantern_harbor-high {
+  p: [ 44, 3, 47 ],
+  t: [ 92, 6, 62 ],
+  near: 0.25,
+  far: 7424.621202458749,
+  stage: 'night',
+  renderer: 'ANGLE (Apple, ANGLE Metal Renderer: Apple M4 Pro, Unspecified Version)'
+}
+lantern_harbor-high 0 {"reverse":false,"ms":102.70000004768372,"calls":26,"exp":1.515716566510398,"error":0}
+lantern_harbor-high 1 {"reverse":false,"ms":53.39999997615814,"calls":26,"exp":1.515716566510398,"error":0}
+lantern_harbor-high 2 {"reverse":false,"ms":4.899999976158142,"calls":26,"exp":1.515716566510398,"error":0}
+lantern_harbor-high 3 {"reverse":false,"ms":4.5,"calls":26,"exp":1.515716566510398,"error":0}
+lantern_harbor-high 4 {"reverse":false,"ms":5,"calls":26,"exp":1.515716566510398,"error":0}
+lantern_harbor-high 5 {"reverse":false,"ms":4.599999904632568,"calls":26,"exp":1.515716566510398,"error":0}
+lantern_harbor-high 6 {"reverse":false,"ms":4.299999952316284,"calls":26,"exp":1.515716566510398,"error":0}
+lantern_harbor-high 7 {"reverse":false,"ms":62.10000002384186,"calls":10,"exp":1.515716566510398,"error":0}
+cost high [[1,0.6799999952316285],[1,0.5399999976158142],[1,0.5800000071525574],[1,0.5299999952316284],[0.5,0.35],[0.5,0.35],[0.5,0.35],[0.5,0.35],[1,0.5399999976158142],[1,0.5399999976158142],[1,0.5100000023841857],[1,0.5399999976158142],[0.5,0.33999999761581423],[0.5,0.35],[0.5,0.32999999523162843],[0.5,0.35]]
+lantern_harbor-ultra {
+  p: [ 44, 3, 47 ],
+  t: [ 92, 6, 62 ],
+  near: 0.25,
+  far: 7424.621202458749,
+  stage: 'night',
+  renderer: 'ANGLE (Apple, ANGLE Metal Renderer: Apple M4 Pro, Unspecified Version)'
+}
+lantern_harbor-ultra 0 {"reverse":false,"ms":101.70000004768372,"calls":30,"exp":1.515716566510398,"error":0}
+lantern_harbor-ultra 1 {"reverse":false,"ms":54.10000002384186,"calls":30,"exp":1.515716566510398,"error":0}
+lantern_harbor-ultra 2 {"reverse":false,"ms":4.799999952316284,"calls":30,"exp":1.515716566510398,"error":0}
+lantern_harbor-ultra 3 {"reverse":false,"ms":4.699999928474426,"calls":30,"exp":1.515716566510398,"error":0}
+lantern_harbor-ultra 4 {"reverse":false,"ms":4.900000095367432,"calls":30,"exp":1.515716566510398,"error":0}
+lantern_harbor-ultra 5 {"reverse":false,"ms":4.599999904632568,"calls":30,"exp":1.515716566510398,"error":0}
+lantern_harbor-ultra 6 {"reverse":false,"ms":4.399999976158142,"calls":30,"exp":1.515716566510398,"error":0}
+lantern_harbor-ultra 7 {"reverse":false,"ms":61.39999997615814,"calls":10,"exp":1.515716566510398,"error":0}
+cost ultra [[1,0.6899999976158142],[1,0.55],[1,0.5600000023841858],[1,0.5300000071525574],[0.5,0.3799999952316284],[0.5,0.35],[0.5,0.3600000023841858],[0.5,0.35],[1,0.5200000047683716],[1,0.5100000023841857],[1,0.5],[1,0.5399999976158142],[0.5,0.35],[0.5,0.34000000953674314],[0.5,0.35],[0.5,0.32999999523162843]]
+lantern_harbor-balanced-rev {
+  p: [ 44, 3, 47 ],
+  t: [ 92, 6, 62 ],
+  near: 0.25,
+  far: 7424.621202458749,
+  stage: 'night',
+  renderer: 'ANGLE (Apple, ANGLE Metal Renderer: Apple M4 Pro, Unspecified Version)'
+}
+lantern_harbor-balanced-rev 0 {"reverse":true,"ms":115.39999997615814,"calls":24,"exp":1.515716566510398,"error":0}
+lantern_harbor-balanced-rev 1 {"reverse":true,"ms":60.09999990463257,"calls":24,"exp":1.515716566510398,"error":0}
+lantern_harbor-balanced-rev 2 {"reverse":true,"ms":3.600000023841858,"calls":24,"exp":1.515716566510398,"error":0}
+lantern_harbor-balanced-rev 3 {"reverse":true,"ms":3.6999999284744263,"calls":24,"exp":1.515716566510398,"error":0}
+lantern_harbor-balanced-rev 4 {"reverse":true,"ms":3.700000047683716,"calls":24,"exp":1.515716566510398,"error":0}
+lantern_harbor-balanced-rev 5 {"reverse":true,"ms":3.4000000953674316,"calls":24,"exp":1.515716566510398,"error":0}
+lantern_harbor-balanced-rev 6 {"reverse":true,"ms":3.700000047683716,"calls":24,"exp":1.515716566510398,"error":0}
+lantern_harbor-balanced-rev 7 {"reverse":true,"ms":69.39999997615814,"calls":10,"exp":1.515716566510398,"error":0}

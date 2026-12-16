@@ -1,0 +1,26 @@
+before lantern_harbor-balanced 4.40 24 0.740 0.450 1.515716566510398
+before floating_orchard-balanced 5.40 35 0.740 0.450 1
+before cbd_boulevard-balanced 5.00 70 0.740 0.450 1
+before lantern_harbor-mobile 3.00 16 0.670 0.420 1.515716566510398
+before lantern_harbor-high 4.60 26 0.540 0.350 1.515716566510398
+before lantern_harbor-ultra 4.70 30 0.540 0.350 1.515716566510398
+before lantern_harbor-balanced-rev 3.70 24 0.740 0.450 1.515716566510398
+after lantern_harbor-balanced 5.00 24 0.640 0.330 1.515716566510398
+after floating_orchard-balanced 5.80 35 0.640 0.330 1
+after cbd_boulevard-balanced 4.60 70 0.640 0.330 1
+after lantern_harbor-mobile 2.30 16 0.630 0.340 1.515716566510398
+after lantern_harbor-high 5.20 26 0.680 0.350 1.515716566510398
+after lantern_harbor-ultra 5.30 30 0.680 0.340 1.515716566510398
+after lantern_harbor-balanced-rev 5.10 24 0.640 0.330 1.515716566510398
+lantern_harbor [
+  '10.063 9.854 9.792 9.741 9.894 9.533 9.647',
+  '1.823 1.809 1.837 1.782 1.878 1.784 1.811'
+]
+floating_orchard [
+  '3.469 3.499 3.527 3.526 3.507 3.479 3.485',
+  '0.713 0.730 0.732 0.733 0.733 0.734 0.735'
+]
+cbd_boulevard [
+  '2.111 2.135 2.047 2.236 2.536 2.701 2.759',
+  '0.509 0.615 0.552 0.519 0.553 0.597 0.688'
+]

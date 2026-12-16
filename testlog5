@@ -1,0 +1,10 @@
+world look authority tests ok
+worldwaterbind tests ok
+worldcitysky: 5 modern structures, stepped skyline, mixed windows, neon lights, haze ok
+worldwaterlook tests ok
+sdkshader5x: frequency-domain shader law, procedural clouds, and Unity CBuffer verified
+sdkwetness: canonical wetness physics, GLSL kernels & 3-engine shader parity ok
+wateropticsv2 tests ok
+wateropticsv2paths tests ok
+world look-driven sun, IBL & exposure tests ok
+engine-core tests ok (listed: 24 files, 3 workers)

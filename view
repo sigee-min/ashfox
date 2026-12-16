@@ -1,0 +1,35 @@
+import * as THREE from 'three'
+import {computeWorldFrustumPlanes,createAshfoxWorldAtmosphere,createAshfoxWorldPost,mountAshfoxWorldWater} from './packages/library/sdk/three/adapters/v185/index.ts'
+import {loadWorldFromManifestUrl} from './packages/render-core/src/worldLoader.ts'
+import {loadGlbFromCache} from './packages/render-core/src/glbCache.ts'
+window.run=async (src,quality,reverse)=>{
+const renderer=new THREE.WebGLRenderer({preserveDrawingBuffer:true,reversedDepthBuffer:reverse}),scene=new THREE.Scene(),gl=renderer.getContext()
+renderer.setSize(720,432);renderer.info.autoReset=false
+const atmo=createAshfoxWorldAtmosphere(scene,renderer,{quality}),post=createAshfoxWorldPost(renderer,scene,{quality})
+const {scene:root,manifest}=await loadWorldFromManifestUrl(src,{loadGlb:loadGlbFromCache});scene.add(root)
+const {near,far}=computeWorldFrustumPlanes(root),cam=new THREE.PerspectiveCamera(60,720/432,near,far)
+const cbd=src.includes('cbd'),harbor=src.includes('harbor'),p=cbd?[-85,25,-18]:harbor?[44,3,47]:[39,33,40],t=cbd?[-38,22,-29]:harbor?[92,6,62]:[1,36,1]
+cam.position.fromArray(p);cam.lookAt(...t);cam.updateMatrixWorld()
+atmo.attach(root,cam);atmo.setEnabled(true);atmo.update(cam,0)
+const water=mountAshfoxWorldWater(root,{quality});post.setSize(720,432);post.setEnabled(true)
+window.frame=(i,raw)=>{
+cam.lookAt(...t);cam.rotateY(i*.006);cam.updateMatrixWorld()
+atmo.update(cam,i?.25:0);water.update(i?.25:1.2,atmo.getWaterEnv())
+renderer.info.reset();let start=performance.now()
+if(raw||!post.render(cam,0)){cam.layers.enable(2);renderer.render(scene,cam);cam.layers.disable(2)}
+gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4))
+return {reverse:cam.reversedDepth,ms:performance.now()-start,calls:renderer.info.render.calls,exp:renderer.toneMappingExposure,error:gl.getError(),png:renderer.domElement.toDataURL().split(',')[1]}}
+window.cost=()=>{
+cam.layers.enable(2)
+const samples=[]
+for(const scale of [1,0.5,1,0.5]){
+renderer.setSize(720*scale,432*scale)
+for(let i=0;i<5;i++){
+const start=performance.now()
+for(let j=0;j<10;j++)renderer.render(scene,cam)
+gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4))
+if(i)samples.push([scale,(performance.now()-start)/10])
+}}
+return samples
+}
+return {p,t,near,far,stage:manifest.worldState?.defaultStage,renderer:gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL)}}

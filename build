@@ -1,0 +1,7 @@
+set -e
+T=/tmp/h2580
+mkdir -p $T/$1
+for w in show cbd; do
+node apps/cli/dist/ashfox.cjs build $T/$w/.ashfoxworkspace --json >$T/$1-$w.log
+cp -R $T/$w/dist/worlds/* $T/$1/
+done
