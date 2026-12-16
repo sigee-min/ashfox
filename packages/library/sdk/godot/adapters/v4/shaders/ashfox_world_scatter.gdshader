@@ -250,7 +250,7 @@ float ashfoxFloraFade(float camDist) {
   return 1.0 - smoothstep(95.0, 130.0, camDist);
 }
 
-vec3 ashfoxFloraWindDisp(vec2 uv1, vec2 originXZ, float time, float amp, float freq, float fade) {
+vec3 ashfoxFloraWindDisp(vec2 uv1, vec2 worldXZ, float time, float amp, float freq, float fade) {
   float tSway = uv1.y;
   if (tSway <= 0.0) {
     return vec3(0.0, 0.0, 0.0);
@@ -258,11 +258,12 @@ vec3 ashfoxFloraWindDisp(vec2 uv1, vec2 originXZ, float time, float amp, float f
   float hPacked = floor(uv1.x);
   float phase01 = uv1.x - hPacked;
   float bladeH = max(0.15, hPacked * 0.015625);
-  float instPhase = fract(originXZ.x * 0.11 + originXZ.y * 0.08);
-  float rootPhase = fract(phase01 + instPhase) * 6.2831853;
+  float p1 = fract(dot(worldXZ, vec2(0.055, 0.04)) + phase01) * 6.2831853;
+  float p2 = fract(dot(worldXZ, vec2(0.031, -0.024)) + phase01 * 2.0) * 6.2831853;
+  float p3 = fract(dot(worldXZ, vec2(-0.083, 0.067)) + phase01 * 3.0) * 6.2831853;
   float tWind = time * freq;
-  float gust = (0.32 + 0.68 * sin(tWind + rootPhase)) * (0.72 + 0.28 * sin(tWind * 0.41 + rootPhase * 1.7));
-  float flutter = 0.24 * sin(tWind * 1.73 + rootPhase * 3.17);
+  float gust = (0.32 + 0.68 * sin(tWind + p1)) * (0.72 + 0.28 * sin(tWind * 0.41 + p2));
+  float flutter = 0.24 * sin(tWind * 1.73 + p3);
   float f = clamp(fade, 0.0, 1.0);
   float yArm = bladeH * tSway;
   float yEff = yArm * f;
@@ -295,7 +296,8 @@ void vertex() {
 	voxel_face = surfaceFace(CUSTOM3.zw, CUSTOM1);
 	float t_sway = actor_material ? 0.0 : UV2.y;
 	if (t_sway > 0.0) {
-		vec3 world_disp = ashfoxFloraWindDisp(UV2, MODEL_MATRIX[3].xz, flora_time, flora_amp, flora_freq, 1.0);
+		vec3 base_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+		vec3 world_disp = ashfoxFloraWindDisp(UV2, base_world.xz, flora_time, flora_amp, flora_freq, 1.0);
 		VERTEX += ashfoxFloraLocalDisp(world_disp, MODEL_MATRIX[0].xyz, MODEL_MATRIX[1].xyz, MODEL_MATRIX[2].xyz);
 	}
 	vec3 cam_pos = INV_VIEW_MATRIX[3].xyz;

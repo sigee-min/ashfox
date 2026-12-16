@@ -242,6 +242,8 @@ function createWorldHandle(
   const canopy = canopyTpl ? cloneAshfoxScene(canopyTpl.scene) : undefined;
   if (canopy) {
     canopy.name = 'world_canopy';
+    canopy.userData.ashfoxRole = 'canopy_mist';
+    canopy.userData.ashfoxCastShadow = false;
     root.add(canopy);
   }
   const lighting = createWorldLighting(root, manifest.worldState, {

@@ -7,6 +7,7 @@ import {
   compileDirectoryWorkspace,
   compiledModelToProjectDocument,
   compileModelGlbBytes,
+  describeVirtualModule,
   evaluateAssetQuality,
   virtualLibrarySpecifierFromPath,
   type DirectoryFile,
@@ -280,13 +281,23 @@ assertNoFloating(
   'models/hedge_scaled_test.ashfox',
   `ashfox 1\nmodel hedge_scaled_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.HedgeSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart stem { layout = box; fill = tone; } chart leaf_low { layout = flat; fill = tone; } chart leaf_top { layout = flat; fill = tone; } } }\n  use main : fol.Hedge { hedge_scale = 1.5; skeleton = nat.FoliageRig; skin = skin; }\n}`,
 );
-for (const treeComp of ['OakTree', 'BirchTree', 'PineTree'] as const) {
-  assertNoFloating(
-    `std/model/nature/foliage#${treeComp}`,
-    `${treeComp.toLowerCase()}_test`,
-    `models/${treeComp.toLowerCase()}_test.ashfox`,
-    `ashfox 1\nmodel ${treeComp.toLowerCase()}_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.TreeSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart bark { layout = box; fill = tone; } chart crown_low { layout = flat; fill = tone; } chart crown_mid { layout = flat; fill = tone; } chart crown_top { layout = flat; fill = tone; } } }\n  use main : fol.${treeComp} { skeleton = nat.FoliageRig; skin = skin; }\n}`,
-  );
+const foliageMod = virtualLibs.get('std/model/nature/foliage')!;
+const foliageExports = new Set(
+  describeVirtualModule('std/model/nature/foliage', foliageMod).exports.map((e) => e.name),
+);
+for (const kept of [
+  'GrassTuft',
+  'FernCluster',
+  'Reeds',
+  'FallenLog',
+  'Bush',
+  'BerryBush',
+  'Hedge',
+]) {
+  assert.ok(foliageExports.has(kept), `std/model/nature/foliage keeps ${kept}`);
+}
+for (const deleted of ['OakTree', 'BirchTree', 'PineTree', 'TreeSurface']) {
+  assert.equal(foliageExports.has(deleted), false, `std/model/nature/foliage removed ${deleted}`);
 }
 
 const assertOrthogonalCrossGlb = async (

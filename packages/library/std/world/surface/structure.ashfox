@@ -24,9 +24,9 @@ module structure {
   }
   export design ArchBirchLogSurface : surface {
     tiles = [arch_birch_log, birch_log_side];
-    finish = wood; relief_pattern = plank; contact = wood; bark = true;
+    finish = wood; relief_pattern = none; contact = wood; bark = true;
     texture = textures.arch_birch_log_texture; material = wood; variation = none; connect = 5;
-    flags = { wet = true; snow = true; architecture = true; };
+    flags = { wet = true; snow = true; };
   }
   export design ArchBrickUrbanSurface : surface {
     tiles = [arch_brick_urban, urban_brick];
@@ -36,9 +36,9 @@ module structure {
   }
   export design ArchCherryBarkSurface : surface {
     tiles = [arch_cherry_bark, cherry_bark_side];
-    finish = wood; relief_pattern = plank; contact = wood; bark = true;
+    finish = wood; relief_pattern = none; contact = wood; bark = true;
     texture = textures.arch_cherry_bark_texture; material = wood; variation = none; connect = 5;
-    flags = { wet = true; snow = true; architecture = true; };
+    flags = { wet = true; snow = true; };
   }
   export design ArchChimneyBrickSurface : surface {
     tiles = [arch_chimney_brick];
@@ -74,9 +74,9 @@ module structure {
   }
   export design ArchDarkOakLogSurface : surface {
     tiles = [arch_dark_oak_log, dark_oak_log_side];
-    finish = wood; relief_pattern = plank; contact = wood; bark = true;
+    finish = wood; relief_pattern = none; contact = wood; bark = true;
     texture = textures.arch_dark_oak_log_texture; material = wood; variation = none; connect = 5;
-    flags = { wet = true; snow = true; architecture = true; };
+    flags = { wet = true; snow = true; };
   }
   export design ArchDarkOakPlanksSurface : surface {
     tiles = [arch_dark_oak_planks, dark_oak_planks];
@@ -86,9 +86,9 @@ module structure {
   }
   export design ArchDeadwoodBarkSurface : surface {
     tiles = [arch_deadwood_bark, deadwood_bark_side];
-    finish = wood; relief_pattern = plank; contact = wood; bark = true;
+    finish = wood; relief_pattern = none; contact = wood; bark = true;
     texture = textures.arch_deadwood_bark_texture; material = wood; variation = none; connect = 5;
-    flags = { wet = true; snow = true; architecture = true; };
+    flags = { wet = true; snow = true; };
   }
   export design ArchDeepslateBrickSurface : surface {
     tiles = [arch_deepslate_brick, deepslate_bricks];
@@ -167,9 +167,9 @@ module structure {
   }
   export design ArchOakLogSurface : surface {
     tiles = [arch_oak_log, oak_log_side];
-    finish = wood; relief_pattern = plank; contact = wood; bark = true;
+    finish = wood; relief_pattern = none; contact = wood; bark = true;
     texture = textures.arch_oak_log_texture; material = wood; variation = none; connect = 5;
-    flags = { wet = true; snow = true; architecture = true; };
+    flags = { wet = true; snow = true; };
   }
   export design ArchOakPlanksSurface : surface {
     tiles = [arch_oak_planks];
@@ -178,15 +178,15 @@ module structure {
   }
   export design ArchPalmLogSurface : surface {
     tiles = [arch_palm_log, palm_log_side];
-    finish = wood; relief_pattern = plank; contact = wood; bark = true;
+    finish = wood; relief_pattern = none; contact = wood; bark = true;
     texture = textures.arch_palm_log_texture; material = wood; variation = none; connect = 5;
-    flags = { wet = true; snow = true; architecture = true; };
+    flags = { wet = true; snow = true; };
   }
   export design ArchPineBarkSurface : surface {
     tiles = [arch_pine_bark, pine_bark_side];
-    finish = wood; relief_pattern = plank; contact = wood; bark = true;
+    finish = wood; relief_pattern = none; contact = wood; bark = true;
     texture = textures.arch_pine_bark_texture; material = wood; variation = none; connect = 5;
-    flags = { wet = true; snow = true; architecture = true; };
+    flags = { wet = true; snow = true; };
   }
   export design ArchPlasterCleanSurface : surface {
     tiles = [arch_plaster_clean, plaster_white];
@@ -229,6 +229,12 @@ module structure {
     texture = textures.arch_soul_lantern_texture; material = metal; variation = none;
     flags = { wet = true; snow = true; architecture = true; };
   }
+  export design ArchSpruceBarkSurface : surface {
+    tiles = [arch_spruce_bark, spruce_log_side];
+    finish = wood; relief_pattern = none; contact = wood; bark = true;
+    texture = textures.arch_spruce_bark_texture; material = wood; variation = none; connect = 5;
+    flags = { wet = true; snow = true; };
+  }
   export design ArchSprucePlanksSurface : surface {
     tiles = [arch_spruce_planks, spruce_planks];
     finish = wood; relief_pattern = plank; contact = wood;
@@ -259,9 +265,9 @@ module structure {
   }
   export design ArchWillowBarkSurface : surface {
     tiles = [arch_willow_bark, willow_bark_side];
-    finish = wood; relief_pattern = plank; contact = wood; bark = true;
+    finish = wood; relief_pattern = none; contact = wood; bark = true;
     texture = textures.arch_willow_bark_texture; material = wood; variation = none; connect = 5;
-    flags = { wet = true; snow = true; architecture = true; };
+    flags = { wet = true; snow = true; };
   }
   export design ArchWindowGlowSurface : surface {
     tiles = [arch_window_glow, window_glow];

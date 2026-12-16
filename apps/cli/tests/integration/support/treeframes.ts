@@ -32,7 +32,7 @@ export const writeGrove = (temp: string, alpine: boolean) => {
  region hill { landform = continent; at = (0,0); radius = 92; elevation = 14; climate = temperate; blend = 12; ruggedness = 0.04; }
  ${alpine ? 'region ridge { landform = ridged_spire; at = (-12,-20); radius = 46; elevation = 46; climate = tundra; blend = 20; ruggedness = 0.15; }' : ''}
  ${species.map((id) => `scatter stand_${id} { asset = ${id}; biome = any; density = ${alpine ? 1 : 0.32}; min_spacing = 8; avoid = [settlements, roads, water]; }`).join('\n')}
- preview canopy { camera = perspective; at = ${alpine ? '(-16, 40, -36)' : '(-12, 24, 19)'}; target = ${alpine ? '(0, 35, 0)' : '(-24, 36, 38)'}; size = (960, 600); }
+ preview canopy { camera = perspective; at = ${alpine ? '(-16, 40, -36)' : '(-7, 29, 15)'}; target = ${alpine ? '(0, 35, 0)' : '(-24, 35, 35)'}; size = (960, 600); }
  }`,
   );
   return file;

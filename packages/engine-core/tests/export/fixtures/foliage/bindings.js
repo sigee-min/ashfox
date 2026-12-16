@@ -58,13 +58,13 @@ function unityBindings(files) {
     'bool isGround = role == "flora_ground" || matName == "world_flora_mask";',
     'bool isLeafBlock = role == "leaf_shell" || matName == "world_leaf_block";',
     'bool isScatter = matName == "world_scatter";',
-    'r.shadowCastingMode = (isGround || isLeafBlock) ? UnityEngine.Rendering.ShadowCastingMode.Off : UnityEngine.Rendering.ShadowCastingMode.On;',
+    'r.shadowCastingMode = isGround ? UnityEngine.Rendering.ShadowCastingMode.Off : UnityEngine.Rendering.ShadowCastingMode.On;',
     'r.receiveShadows = true;',
     'var targetSh = (isLeafBlock || isScatter) ? leafSh : foliageSh;',
     'dst = src.shader == targetSh ? new Material(src) : new Material(targetSh);',
     'string albedo = src.HasProperty("baseColorTexture") ? "baseColorTexture" : src.HasProperty("_BaseMap") ? "_BaseMap" : "_MainTex";',
     'dst.SetTexture("_MainTex", src.GetTexture(albedo));',
-    'else dst.SetFloat("_IsOpaque", 0f);',
+    'else { dst.SetFloat("_IsOpaque", 0f); dst.SetFloat("_Cull", 0f); }',
     'if (!isScatter) dst.SetFloat("_Cutoff", 0.5f);',
     'r.sharedMaterial = dst;',
   );
@@ -93,7 +93,11 @@ function unityBindings(files) {
     '!actor && _IsOpaque < 0.5 ? ashfoxFoliageSample(baseUv)',
     '_IsOpaque < 0.5) clip(c.a - _Cutoff);',
     '#pragma surface surf Standard fullforwardshadows',
+    'float2(-baseWorld.x, baseWorld.z)',
+    'fixed facing : VFACE;',
   );
+  assert.doesNotMatch(leaf, /float3\(0\.58,\s*0\.74,\s*0\.24\)/);
+  assert.doesNotMatch(ground, /float3\(0\.58,\s*0\.74,\s*0\.24\)/);
 }
 
 function godotBindings(gd) {
@@ -108,7 +112,7 @@ function godotBindings(gd) {
     '_bind_chunk_mesh(mi, scope, flora_out)',
     'var is_ground_flora := role == "flora_ground" or mat_name == "world_flora_mask"',
     'var is_leaf_block := role == "leaf_shell" or mat_name == "world_leaf_block"',
-    'has_shadow_surface = has_shadow_surface or not (is_ground_flora or is_leaf_block)',
+    'has_shadow_surface = has_shadow_surface or not is_ground_flora',
     'if scatter or is_ground_flora or is_leaf_block:',
     '_bind_flora_surface(mi, s, mat, scatter, is_ground_flora, is_leaf_block)',
     'shader_mat = _build_scatter_shader_mat(mat) if scatter else _build_flora_shader_mat(mat, ground, leaf, _flora_sun_dir)',
@@ -121,7 +125,7 @@ function godotBindings(gd) {
     builder,
     'var code := ASHFOX_WORLD_FLORA_SHADER',
     'if _tier.msaaSamples >= 2 and _tier.alphaToCoverage:',
-    'sh.code = code.replace("cull_disabled", "cull_back") if is_leaf_block else code',
+    'sh.code = code',
     'sm.shader = sh',
     'sm.set_shader_parameter("albedo_tex", bm.albedo_texture)',
     'sm.set_shader_parameter("alpha_cut", 0.5)',
@@ -132,6 +136,7 @@ function godotBindings(gd) {
   expect(
     shader,
     'shader_type spatial;',
+    'render_mode cull_disabled',
     'filter_nearest_mipmap, repeat_disable',
     'c = ashfoxFoliageSample(UV)',
     'ALPHA = c.a;',
@@ -139,13 +144,16 @@ function godotBindings(gd) {
     'float ashfoxFloraFade(float camDist)',
     'return 1.0 - smoothstep(95.0, 130.0, camDist);',
     'float flora_collapse = flora_freq > 1.3 ? ashfoxFloraFade(cam_dist) : 1.0;',
-    'ashfoxFloraWindDisp(',
+    'ashfoxFloraWindDisp(UV2, base_world.xz,',
     'ashfoxFloraLocalDisp(',
     'v_flora_fade = flora_collapse;',
     'if (v_flora_fade <= 0.002) {\n\t\tdiscard;',
     'ALBEDO = ',
   );
-  assert.doesNotMatch(shader, /shadows_disabled|unshaded|void light\(/);
+  assert.doesNotMatch(
+    shader,
+    /shadows_disabled|unshaded|void light\(|vec3\(0\.58,\s*0\.74,\s*0\.24\)/,
+  );
 }
 
 module.exports = function verifyNativeBindings(sdks) {

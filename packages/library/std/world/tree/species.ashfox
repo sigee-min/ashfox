@@ -26,7 +26,7 @@ module species {
     crown = (7, 11);
     trunk = (4, 13);
     clearance = 0.5;
-    bark = arch_timber_frame;
+    bark = arch_spruce_bark;
     block = spruce_log;
     leaves = conifer;
     habitats = [

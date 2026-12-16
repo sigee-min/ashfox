@@ -80,6 +80,7 @@ const pushChunkAuxMeshes = (
   writer: GltfBinaryWriter,
   meshes: GltfMesh[],
   name: string,
+  tier: 0 | 1 | 2,
   reg: VoxelRegionMesh,
   bounds: ReturnType<typeof computePositionsBounds>,
   waterSlices: readonly WaterBodySlice[],
@@ -125,7 +126,7 @@ const pushChunkAuxMeshes = (
       ? meshes.push({
           name: `${name}_leaves`,
           primitives: [compileLeafBlocksPrimitive(writer, reg.leaves, bounds, leafMatIdx)],
-          extras: { ashfoxRole: 'leaf_shell', ashfoxCastShadow: false },
+          extras: { ashfoxRole: 'leaf_shell', ashfoxCastShadow: tier < 2 },
         }) - 1
       : -1;
   return { water, flora, leaves };
@@ -225,6 +226,7 @@ export const pushChunkLodMesh = (
     writer,
     meshes,
     name,
+    tier,
     reg,
     bounds,
     waterSlices,

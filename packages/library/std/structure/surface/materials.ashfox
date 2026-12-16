@@ -102,11 +102,6 @@ module materials {
     finish = wood; relief_pattern = plank; contact = wood; texture = blocks.block_cherry_planks; material = wood;
     flags = { wet = true; snow = true; architecture = true; };
   }
-  export design Block_spruce_log_side : surface {
-    tiles = [spruce_log_side];
-    finish = wood; relief_pattern = plank; contact = wood; bark = true; texture = blocks.block_spruce_log_side; material = wood;
-    flags = { wet = true; snow = true; architecture = true; };
-  }
   export design Block_oak_log_top : surface {
     tiles = [oak_log_top];
     finish = wood; relief_pattern = plank; contact = wood; texture = blocks.block_oak_log_top; material = wood;

@@ -5,8 +5,6 @@ module trees {
     form = full; surface = oak_log_side; minecraft = "oak_log";
     corbel = oak_stairs;
     tags = [breachable, plank, wood, bark, framing];
-    top = oak_log_top;
-    bottom = oak_log_top;
     pillar = true;
   }
   export design block_spruce_log : block {
@@ -15,8 +13,6 @@ module trees {
     form = full; surface = spruce_log_side; minecraft = "spruce_log";
     corbel = spruce_stairs;
     tags = [breachable, plank, wood, bark, framing];
-    top = spruce_log_top;
-    bottom = spruce_log_top;
     pillar = true;
   }
   export design block_dark_oak_log : block {
@@ -25,8 +21,6 @@ module trees {
     form = full; surface = dark_oak_log_side; minecraft = "dark_oak_log";
     corbel = dark_oak_stairs;
     tags = [breachable, plank, wood, bark, framing];
-    top = dark_oak_log_top;
-    bottom = dark_oak_log_top;
     pillar = true;
   }
   export design block_birch_log : block {
@@ -34,40 +28,30 @@ module trees {
     form = full; surface = birch_log_side; minecraft = "birch_log";
     corbel = birch_stairs;
     tags = [breachable, plank, wood, bark, framing];
-    top = oak_log_top;
-    bottom = oak_log_top;
     pillar = true;
   }
   export design block_palm_log : block {
     palette_key = palm_log;
     form = full; surface = palm_log_side; minecraft = "jungle_log";
     tags = [breachable, plank, wood, bark, framing];
-    top = oak_log_top;
-    bottom = oak_log_top;
     pillar = true;
   }
   export design block_pine_log : block {
     palette_key = pine_log;
     form = full; surface = pine_bark_side; minecraft = "spruce_log";
     tags = [breachable, plank, wood, bark, framing];
-    top = spruce_log_top;
-    bottom = spruce_log_top;
     pillar = true;
   }
   export design block_willow_log : block {
     palette_key = willow_log;
     form = full; surface = willow_bark_side; minecraft = "mangrove_log";
     tags = [breachable, plank, wood, bark, framing];
-    top = oak_log_top;
-    bottom = oak_log_top;
     pillar = true;
   }
   export design block_cherry_log : block {
     palette_key = cherry_log;
     form = full; surface = cherry_bark_side; minecraft = "cherry_log";
     tags = [breachable, plank, wood, bark, framing];
-    top = oak_log_top;
-    bottom = oak_log_top;
     pillar = true;
   }
   export design block_deadwood_log : block {

@@ -225,7 +225,7 @@ float ashfoxFloraFade(float camDist) {
   return 1.0 - smoothstep(95.0, 130.0, camDist);
 }
 
-vec3 ashfoxFloraWindDisp(vec2 uv1, vec2 originXZ, float time, float amp, float freq, float fade) {
+vec3 ashfoxFloraWindDisp(vec2 uv1, vec2 worldXZ, float time, float amp, float freq, float fade) {
   float tSway = uv1.y;
   if (tSway <= 0.0) {
     return vec3(0.0, 0.0, 0.0);
@@ -233,11 +233,12 @@ vec3 ashfoxFloraWindDisp(vec2 uv1, vec2 originXZ, float time, float amp, float f
   float hPacked = floor(uv1.x);
   float phase01 = uv1.x - hPacked;
   float bladeH = max(0.15, hPacked * 0.015625);
-  float instPhase = fract(originXZ.x * 0.11 + originXZ.y * 0.08);
-  float rootPhase = fract(phase01 + instPhase) * 6.2831853;
+  float p1 = fract(dot(worldXZ, vec2(0.055, 0.04)) + phase01) * 6.2831853;
+  float p2 = fract(dot(worldXZ, vec2(0.031, -0.024)) + phase01 * 2.0) * 6.2831853;
+  float p3 = fract(dot(worldXZ, vec2(-0.083, 0.067)) + phase01 * 3.0) * 6.2831853;
   float tWind = time * freq;
-  float gust = (0.32 + 0.68 * sin(tWind + rootPhase)) * (0.72 + 0.28 * sin(tWind * 0.41 + rootPhase * 1.7));
-  float flutter = 0.24 * sin(tWind * 1.73 + rootPhase * 3.17);
+  float gust = (0.32 + 0.68 * sin(tWind + p1)) * (0.72 + 0.28 * sin(tWind * 0.41 + p2));
+  float flutter = 0.24 * sin(tWind * 1.73 + p3);
   float f = clamp(fade, 0.0, 1.0);
   float yArm = bladeH * tSway;
   float yEff = yArm * f;
@@ -266,7 +267,7 @@ void vertex() {
 	float flora_collapse = flora_freq > 1.3 ? ashfoxFloraFade(cam_dist) : 1.0;
 	v_flora_fade = flora_collapse;
 	if (UV2.y > 0.0) {
-		vec3 world_disp = ashfoxFloraWindDisp(UV2, MODEL_MATRIX[3].xz, flora_time, flora_amp, flora_freq, flora_collapse);
+		vec3 world_disp = ashfoxFloraWindDisp(UV2, base_world.xz, flora_time, flora_amp, flora_freq, flora_collapse);
 		VERTEX += ashfoxFloraLocalDisp(world_disp, MODEL_MATRIX[0].xyz, MODEL_MATRIX[1].xyz, MODEL_MATRIX[2].xyz);
 	}
 	v_vn = normalize(MODELVIEW_NORMAL_MATRIX * NORMAL);
@@ -288,15 +289,15 @@ void fragment() {
 	vec4 c = ashfoxFoliageSample(UV) * albedo_col * COLOR;
 	vec3 sdir = normalize(sun_dir);
 	vec3 vdir = normalize(v_view_dir);
-	vec3 wn = normalize(v_world_norm);
+	float face_sign = FRONT_FACING ? 1.0 : -1.0;
+	vec3 wn = normalize(v_world_norm) * face_sign;
 	vec3 sss_half = normalize(sdir + wn * 0.45);
 	float sss_raw = clamp(dot(vdir, -sss_half), 0.0, 1.0);
 	float back_dot = sss_raw * sss_raw;
 	float wrap_sun = clamp(0.35 - 0.65 * dot(wn, sdir), 0.0, 1.0);
-	float hemi_up = 0.5 + 0.5 * wn.y;
-	float day_fade = max(0.15, clamp(sdir.y * 1.5 + 0.35, 0.0, 1.0));
-	vec3 sss_col = vec3(0.58, 0.74, 0.24);
-	vec3 col = c.rgb;
+	float day_fade = clamp(sdir.y * 1.5 + 0.2, 0.0, 1.0);
+	float back_face = FRONT_FACING ? 1.0 : 0.65;
+	vec3 col = c.rgb * back_face;
 	float rough = rough_val;
 	float wet_mask = ashfoxWetSkyMask(v_sky_exposure, uAshfoxSurfaceWetness, ASHFOX_WET_DRY_CUTOFF);
 	if (wet_mask > 0.0) {
@@ -315,7 +316,7 @@ void fragment() {
 	ALPHA_SCISSOR_THRESHOLD = alpha_cut;
 	// coverage
 	ROUGHNESS = rough;
-	NORMAL = normalize(v_vn);
-	BACKLIGHT = sss_col * 0.48 * day_fade;
-	EMISSION = c.rgb * (sss_col * (back_dot * 0.36 + wrap_sun * 0.07) + mix(vec3(0.04, 0.06, 0.04), vec3(0.10, 0.14, 0.06), hemi_up)) * day_fade;
+	NORMAL = normalize(v_vn) * face_sign;
+	BACKLIGHT = c.rgb * sun_color * 0.42 * day_fade;
+	EMISSION = c.rgb * sun_color * (back_dot * 0.32 + wrap_sun * 0.06) * day_fade;
 }

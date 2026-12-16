@@ -247,10 +247,26 @@ void (async () => {
   assert.equal(withoutNs.result!.matches[0]?.module, 'structure/dungeon/trap_gate');
   assert.ok(withoutNs.result!.matches[0]!.matchedExports.includes('PortcullisGate'));
 
-  for (const foliageExport of ['OakTree', 'BirchTree', 'PineTree', 'Bush', 'Hedge']) {
+  for (const foliageExport of [
+    'GrassTuft',
+    'FernCluster',
+    'Reeds',
+    'FallenLog',
+    'Bush',
+    'BerryBush',
+    'Hedge',
+  ]) {
     const folRes = await searchJson(['search', foliageExport, '--limit', '3']);
     assert.equal(folRes.result!.matches[0]?.module, 'model/nature/foliage');
     assert.ok(folRes.result!.matches[0]!.matchedExports.includes(foliageExport));
+  }
+  for (const removedTree of ['OakTree', 'BirchTree', 'PineTree', 'TreeSurface']) {
+    const removedRes = await searchJson(['search', removedTree, '--limit', '3']);
+    assert.equal(
+      removedRes.result!.matches.some((m) => m.module === 'model/nature/foliage'),
+      false,
+      `${removedTree} removed from std/model/nature/foliage`,
+    );
   }
 
   const textOut = await commandOutput(['library', 'std', 'search', 'bell_chime', '--limit', '2'], {
@@ -443,7 +459,11 @@ void (async () => {
     ['lightning bolt volt arc', ['vfx/element/lightning']],
     ['boulder cliff ore rock formation', ['model/nature/rock']],
     ['campfire foliage grass berry bush', ['model/nature/foliage']],
-    ['oak tree pine birch foliage', ['model/nature/foliage']],
+    ['fern reeds fallen log hedge foliage', ['model/nature/foliage']],
+    [
+      'oak spruce pine birch tree species',
+      ['world/tree/species', 'structure/block/trees', 'structure/tree/palette'],
+    ],
   ];
   assert.ok(AGENT_PROMPTS.length >= 24);
 
