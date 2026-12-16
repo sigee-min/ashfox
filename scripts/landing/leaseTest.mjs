@@ -12,7 +12,9 @@ import {
   makeFakeElement,
   makeMinimalGlb,
   repoRoot,
+  trackObjectDisposal,
 } from './leaseDom.mjs';
+import { runGroundContactShadowTests } from './groundTest.mjs';
 
 export const runViewerLeaseTests = async () => {
   const metrics = { getContext2d: 0, clearRects: 0, drawImages: 0 };
@@ -222,6 +224,7 @@ export const runViewerLeaseTests = async () => {
         viewerSrc.indexOf('viewer.orbit.resize()') < viewerSrc.indexOf('stage.attachModel('),
       'camera framing and resize must precede stage.attachModel so CSM receives new world frustum',
     );
+    runGroundContactShadowTests(mod);
   } finally {
     delete globalThis.__ashfoxLeaseTestMetrics;
     dom.restore();
@@ -229,31 +232,6 @@ export const runViewerLeaseTests = async () => {
   }
   for (const locale of localeRegistry.locales) await testLocalizedLabels(locale);
   await testStudioLoadCleanup();
-};
-
-const trackObjectDisposal = (root) => {
-  const geoms = new Set();
-  const mats = new Set();
-  const counts = { geoms: 0, mats: 0 };
-  root.traverse((obj) => {
-    if (!obj.isMesh) return;
-    if (obj.geometry && !geoms.has(obj.geometry)) {
-      geoms.add(obj.geometry);
-      obj.geometry.addEventListener('dispose', () => {
-        counts.geoms += 1;
-      });
-    }
-    const list = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
-    for (const mat of list) {
-      if (!mats.has(mat)) {
-        mats.add(mat);
-        mat.addEventListener('dispose', () => {
-          counts.mats += 1;
-        });
-      }
-    }
-  });
-  return { geoms, mats, counts };
 };
 
 const assertWorldDetachedAndDisposedOnce = (wRec, label) => {

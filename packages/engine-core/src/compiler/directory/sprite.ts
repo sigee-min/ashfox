@@ -272,22 +272,31 @@ const checkSpriteHygiene = (graph: SpriteGraph): void => {
   }
 };
 
-const documentOf = (graph: SpriteGraph, entry: string) => {
-  const root = graph.units.get(entry)!;
-  if (!root.item) throw new Error('Entry must declare sprite');
-  const rootDesigns = unitDesignLookup(graph, entry);
-  const resolvedRootItem =
-    rootDesigns.size === 0
-      ? root.item
-      : (resolveSpriteDesignValue(root.item, graph, entry, rootDesigns) as Record<string, unknown>);
-  const layers = (resolvedRootItem.layers as Record<string, unknown>[]).map((l) =>
+const buildRawDocument = (
+  graph: SpriteGraph,
+  entry: string,
+  baseItem: Readonly<Record<string, unknown>>,
+  checkHygiene: boolean,
+) => {
+  const designs = unitDesignLookup(graph, entry);
+  const resolved =
+    designs.size === 0
+      ? baseItem
+      : (resolveSpriteDesignValue(baseItem, graph, entry, designs) as Record<string, unknown>);
+  const layers = (resolved.layers as readonly Record<string, unknown>[]).map((l) =>
     resolveLayer(graph, entry, l),
   );
   const masks = resolveDeclListDesigns(graph, 'masks');
   const materials = resolveDeclListDesigns(graph, 'materials');
-  checkSpriteHygiene(graph);
-  const item: Record<string, unknown> = { ...resolvedRootItem, layers };
+  if (checkHygiene) checkSpriteHygiene(graph);
+  const item: Record<string, unknown> = { ...resolved, layers };
   return { masks, materials, item };
+};
+
+const documentOf = (graph: SpriteGraph, entry: string) => {
+  const root = graph.units.get(entry)!;
+  if (!root.item) throw new Error('Entry must declare sprite');
+  return buildRawDocument(graph, entry, root.item, true);
 };
 
 const resolveFailure = (entry: string, error: unknown) =>
@@ -323,16 +332,28 @@ const resolveSpriteGraph = (graph: SpriteGraph): void => {
   resolveSpriteGraphDesigns(graph);
 };
 
+const documentOfTile = (graph: SpriteGraph, entry: string, tileId: string) => {
+  const tileDecl = graph.units.get(entry)!.tiles?.find((t) => t.id === tileId);
+  if (!tileDecl) throw new Error(`Missing exported tile "${tileId}" in ${entry}`);
+  const { id, profile, canvas, layers } = tileDecl;
+  return {
+    tileDecl,
+    raw: buildRawDocument(graph, entry, { id, profile, canvas, layers }, false),
+  };
+};
+
 export const prepareDirectorySprite = (
   files: ReadonlyMap<string, DirectoryFile>,
   entry: string,
   parsed: Map<string, SpriteSourceUnit>,
   cache?: SpriteLookupCache,
+  tileId?: string,
 ) => {
   const graph = createSpriteGraph(files, entry, parsed, cache);
   try {
     resolveSpriteGraph(graph);
-    const raw = documentOf(graph, entry);
+    const raw =
+      tileId === undefined ? documentOf(graph, entry) : documentOfTile(graph, entry, tileId).raw;
     return {
       ok: true as const,
       canvas: raw.item.canvas,
@@ -361,7 +382,7 @@ interface CompiledModuleTile {
   readonly normalStrength: number;
 }
 
-/** Compiles an exported `tile` block from a parsed `std/sprite/tile/*` module using the sprite compiler. */
+/** Compiles an exported `tile` block from a parsed `std/sprite/*` module using the sprite compiler. */
 export const compileExportedModuleTile = (
   files: ReadonlyMap<string, DirectoryFile>,
   modulePath: string,
@@ -371,25 +392,8 @@ export const compileExportedModuleTile = (
 ): CompiledModuleTile => {
   const graph = createSpriteGraph(files, modulePath, parsed, cache);
   resolveSpriteGraph(graph);
-  const unit = graph.units.get(modulePath)!;
-  const tileDecl = unit.tiles?.find((t) => t.id === tileId);
-  if (!tileDecl) throw new Error(`Missing exported tile "${tileId}" in ${modulePath}`);
-  const layers = tileDecl.layers.map((l) => resolveLayer(graph, modulePath, l));
-  const masks = resolveDeclListDesigns(graph, 'masks');
-  const materials = resolveDeclListDesigns(graph, 'materials');
-  const built = compileSpriteDocument(
-    {
-      masks,
-      materials,
-      item: {
-        id: tileDecl.id,
-        profile: tileDecl.profile,
-        canvas: tileDecl.canvas,
-        layers,
-      },
-    },
-    modulePath,
-  );
+  const { tileDecl, raw } = documentOfTile(graph, modulePath, tileId);
+  const built = compileSpriteDocument(raw, modulePath);
   if (!built.ok) {
     throw new SourceFailureError(built.diagnostics.flatMap(inputFailures));
   }

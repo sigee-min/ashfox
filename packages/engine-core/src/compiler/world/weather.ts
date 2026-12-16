@@ -78,4 +78,4 @@ export const resolveWeather = (scope: RecordScope, effects: Effects, standard: s
   return profiles;
 };
 
-export { environment } from '../../../../library/sdk/content/environment';
+export { environment } from '../../../../library/sdk/spec/ambient';

@@ -3,7 +3,7 @@ import {
   FLORA_CELL_GUTTER_PX,
   FLORA_CELL_STRIDE_PX,
   FLORA_CELL_PX,
-  FLORA_CELL_IDS,
+  standardFloraCellIds,
   FLORA_ATLAS_COLS,
   type FloraCellId,
 } from '../../../../project/directory/worldFlora';
@@ -27,7 +27,7 @@ const slots = Array.from({ length: FLORA_ATLAS_COLS ** 2 }, (_, i) => floraSlot(
     ] as const,
 );
 export const floraCellUvRect = (id: FloraCellId | number) => {
-  const uv = slots[typeof id === 'number' ? id : FLORA_CELL_IDS.indexOf(id)];
+  const uv = slots[typeof id === 'number' ? id : standardFloraCellIds().indexOf(id)];
   if (!uv) throw new Error(`Unknown flora cell ${id}`);
   return uv;
 };

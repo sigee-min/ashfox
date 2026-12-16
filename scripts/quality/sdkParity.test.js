@@ -478,4 +478,30 @@ for (const wet of [false, true]) {
   );
 }
 
+// Generated environment projection in sdk/spec/ambient.ts: drift fails, --write regenerates from std.
+{
+  const root = makeFixture();
+  fs.cpSync(path.join(REPO_ROOT, 'packages/library/std'), path.join(root, 'packages/library/std'), {
+    recursive: true,
+  });
+  const specRel = 'packages/library/sdk/spec/ambient.ts';
+  const stdAmbientRel = 'packages/library/std/core/vfx/ambient.ashfox';
+  writeFile(root, specRel, fs.readFileSync(path.join(REPO_ROOT, specRel), 'utf8'));
+  assert.deepEqual(run(root).errors, []);
+
+  // Mutating std ambient record must fail closed until --write regenerates ambient.ts.
+  const stdAmbient = fs.readFileSync(path.join(root, stdAmbientRel), 'utf8');
+  writeFile(root, stdAmbientRel, stdAmbient.replace('wetness = 0.72;', 'wetness = 0.85;'));
+  assert.match(run(root).errors.join('\n'), /ambient\.ts: generated environment block drifted/);
+  const regenerated = run(root, { write: true });
+  assert.deepEqual(regenerated.errors, []);
+  assert.deepEqual(regenerated.written, [specRel]);
+  const updated = fs.readFileSync(path.join(root, specRel), 'utf8');
+  assert.ok(updated.includes('"wetness":0.85') && !updated.includes('"response":'));
+  assert.deepEqual(run(root).errors, []);
+
+  writeFile(root, specRel, 'export const environment = {};\n');
+  assert.match(run(root).errors.join('\n'), /required generated 'environment' block is missing/);
+}
+
 process.stdout.write('sdkParity tests passed\n');

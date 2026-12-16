@@ -8,7 +8,7 @@ import {
 import type { WorkspaceEntrySelector } from '../workspace';
 import type { DirectoryWorkspace } from './contract';
 import type { DeclaredAssetKind } from './previewDecl';
-import { floraRoots } from './worldFlora';
+import { standardFloraRoots } from './worldFlora';
 import type { NativeSourceMetadata } from './source';
 
 export const joinPackagePath = (root: string, rel: string): string =>
@@ -202,7 +202,7 @@ const worldRoots = (packages: Packages, metaByPath: Metadata): readonly ClosureS
     )
       roots.push({ path, meta, allowPkg: true });
   }
-  for (const path of floraRoots) {
+  for (const path of standardFloraRoots()) {
     const meta = metaByPath.get(path);
     if (meta) roots.push({ path, meta, allowPkg: false });
   }

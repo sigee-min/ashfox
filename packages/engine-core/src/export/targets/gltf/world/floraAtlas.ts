@@ -64,15 +64,16 @@ const packFloraAtlasPng = (catalog: ReadonlyMap<FloraCellId, FloraEntry>): Uint8
 };
 
 export const createFloraAtlasBuilder = (compile: typeof compileWorkspaceSprite) => {
-  const defaults = createDefaultFloraSprites(compile);
+  const getDefaults = createLazyValue(() => createDefaultFloraSprites(compile));
   const getDefaultAtlas = createLazyValue<WorldAtlasPng>(() => ({
-    bytes: packFloraAtlasPng(defaults),
+    bytes: packFloraAtlasPng(getDefaults()),
     ownership: 'retained',
   }));
   return (
     sprites?: ReadonlyMap<FloraCellId, SpriteProduct>,
     cells?: readonly string[],
   ): WorldAtlasPng => {
+    const defaults = getDefaults();
     if (!sprites?.size && (!cells || cells.length === defaults.size)) return getDefaultAtlas();
     // Merge before resolving lazy cells so overrides keep their standard slots.
     const catalog = floraCatalog<FloraEntry>(defaults, sprites ?? new Map());

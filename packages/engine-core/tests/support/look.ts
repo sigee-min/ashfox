@@ -49,7 +49,7 @@ import type { WorldSourceUnit } from '../../src/project/world/contract';
 const standard = loadStdLibsCached();
 
 /** Reads `packages/library/std/**` from the repository; `extra` workspace sources win. */
-const repoSource =
+export const repoSource =
   (extra?: ReadonlyMap<string, string>) =>
   (logicalPath: string): string | undefined => {
     const own = extra?.get(logicalPath);
@@ -195,21 +195,3 @@ export const expressionFields = (fields: string) =>
             : 'ratio';
     return key + ': ' + type + ' = ' + value + ';';
   });
-
-// Reproduce the SDK defaults from parsed standard records without a second content reader.
-export const sdkEnvironment = () => {
-  const { presets, weather } = testWorldAmbient('environment.ashfox');
-  const effects = Object.fromEntries(
-    Object.entries(presets).map(([id, { motion, weather, requiresRadius }]) => [
-      id,
-      { motion, weather, requiresRadius },
-    ]),
-  );
-  const profiles = Object.fromEntries(
-    Array.from(weather, ([id, { profile, impact, wetness, cloud }]) => [
-      id,
-      { ...profile, impact, wetness, cloud },
-    ]),
-  );
-  return { effects, profiles };
-};

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import '../../src/sdk/library';
 import { decodePngBytesRgba } from '../../src';
 import { compileWorkspaceSprite } from '../../src/compiler/directory/spriteProducts';
+import { standardFloraPathMap } from '../../src/project/directory/worldFlora';
 import { createDefaultFloraSprites } from '../../src/export/targets/gltf/world/worldFloraDefaults';
 import { buildFloraAtlasPng } from '../../src/export/targets/gltf/world/worldFloraTex';
 import { createCanonicalTextureRaster } from '../../src/textures/textureRecipe/raster';
@@ -10,24 +11,29 @@ import { FOLIAGE_MAX_LOD } from '../../../library/sdk/spec/foliage';
 
 const defaults = createDefaultFloraSprites(compileWorkspaceSprite);
 const library = globalThis.ASHFOX_SDK_LIBRARY!;
+const stdPaths = standardFloraPathMap();
 for (const id of [
   'short_grass',
   'cornflower',
   'double_tall_grass_lower',
   'double_tall_grass_upper',
 ]) {
-  const path = 'assets/sprites/flora/' + id + '.ashfox';
-  const src = library[path]!;
-  assert.doesNotMatch(src, /sel_out|inner_rim/);
+  const stdPath = stdPaths.get(id)!;
+  const src = library[stdPath]!;
+  const blockRe = new RegExp(`(export resource ${id} : tile \\{[\\s\\S]*?)(\\n  \\})`, 'u');
+  const match = src.match(blockRe);
+  assert.ok(match, id);
+  assert.doesNotMatch(match[1]!, /sel_out|inner_rim/);
   // Independently recompile a control with an explicit outline. Verify that
   // covered contours remain the native shape's colours before PNG padding.
   const clean = defaults.get(id)!().raster.rgba.copy();
   try {
     globalThis.ASHFOX_SDK_LIBRARY = {
       ...library,
-      [path]:
-        src.trimEnd().slice(0, -1) +
-        'outline edge { mode = sel_out; strength = 1; inner_rim = true; }}',
+      [stdPath]: src.replace(
+        blockRe,
+        '$1\n    outline edge { mode = sel_out; strength = 1; inner_rim = true; }$2',
+      ),
     };
     const rim = createDefaultFloraSprites(compileWorkspaceSprite).get(id)!().raster.rgba.copy();
     let extra = 0,

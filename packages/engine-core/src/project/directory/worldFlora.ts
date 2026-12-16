@@ -1,5 +1,7 @@
-import standard from '../../../../library/sdk/spec/worldFlora.json';
-import { virtualLibraryLogicalPath } from '../stdlib/resolve';
+import { createLazyValue } from '../../lazy';
+import { readEmbeddedSource } from '../../sdk/library';
+import { parseSpriteSource } from '../sprite/source';
+import { extractSourceImports, resolveImportPath } from '../stdlib/resolve';
 import type { DirectoryFile } from './contract';
 
 export const FLORA_CELL_PX = 64;
@@ -7,6 +9,8 @@ export const FLORA_ATLAS_PX = 512;
 export const FLORA_CELL_GUTTER_PX = 8;
 export const FLORA_CELL_STRIDE_PX = FLORA_CELL_PX + FLORA_CELL_GUTTER_PX * 2;
 export const FLORA_ATLAS_COLS = Math.floor(FLORA_ATLAS_PX / FLORA_CELL_STRIDE_PX);
+const STANDARD_FLORA_CATALOG_PATH = 'library/std/sprite/flora/catalog.ashfox';
+export const FLORA_CATALOG_PATH = 'assets/sprites/flora/catalog.ashfox';
 
 export const assertFloraCapacity = (count: number): void => {
   const capacity = FLORA_ATLAS_COLS ** 2;
@@ -22,9 +26,40 @@ export const assertFloraCanvas = (id: string, width: number, height: number): vo
 };
 
 export type FloraCellId = string;
-export const WORLD_FLORA_SOURCES = Object.freeze(standard.cells);
-export const FLORA_CATALOG_PATH = 'assets/sprites/flora/catalog.ashfox';
-export const FLORA_CELL_IDS = Object.freeze(WORLD_FLORA_SOURCES.map((cell) => cell.id));
+
+const standardFloraIndex = createLazyValue(() => {
+  const { imports } = parseSpriteSource(
+    readEmbeddedSource(STANDARD_FLORA_CATALOG_PATH),
+    STANDARD_FLORA_CATALOG_PATH,
+  );
+  const sources = Object.freeze(
+    imports.flatMap(({ path }) => {
+      const stdPath = resolveImportPath(STANDARD_FLORA_CATALOG_PATH, path);
+      if (!stdPath) throw new Error(`Invalid standard flora module import "${path}"`);
+      return (parseSpriteSource(readEmbeddedSource(stdPath), stdPath).tiles ?? []).map(({ id }) =>
+        Object.freeze({
+          id: id as FloraCellId,
+          path: `assets/sprites/flora/${id}.ashfox`,
+          stdPath,
+        }),
+      );
+    }),
+  );
+  const paths = new Map(sources.map(({ id, path }) => [id, path]));
+  return {
+    sources,
+    ids: Object.freeze(sources.map((cell) => cell.id)),
+    paths,
+    stdPaths: new Map(sources.map(({ id, stdPath }) => [id, stdPath])),
+    roots: Object.freeze([...paths.values(), FLORA_CATALOG_PATH]),
+  };
+});
+
+export const standardFloraSources = () => standardFloraIndex().sources;
+export const standardFloraCellIds = () => standardFloraIndex().ids;
+export const standardFloraPathMap = (): ReadonlyMap<FloraCellId, string> =>
+  standardFloraIndex().stdPaths;
+export const standardFloraRoots = () => standardFloraIndex().roots;
 
 /** Standard slots stay fixed. Project declarations append in native import order. */
 export const floraCatalog = <T>(
@@ -35,12 +70,23 @@ export const floraCatalog = <T>(
 export const standardFloraFiles = (
   readSource: (path: string) => string,
 ): ReadonlyMap<string, DirectoryFile> => {
-  const paths = [...standardPaths.values(), virtualLibraryLogicalPath(standard.materialModule)];
-  return new Map(paths.map((path) => [path, { path, source: readSource(path) }]));
+  const files = new Map<string, DirectoryFile>();
+  const add = (logicalPath: string): void => {
+    if (files.has(logicalPath)) return;
+    const source = readSource(logicalPath);
+    files.set(logicalPath, { path: logicalPath, source });
+    for (const imp of extractSourceImports(source)) {
+      const target = resolveImportPath(logicalPath, imp);
+      if (target) add(target);
+    }
+  };
+  add(STANDARD_FLORA_CATALOG_PATH);
+  return files;
 };
 
-const standardPaths = new Map(WORLD_FLORA_SOURCES.map(({ id, path }) => [id, path]));
-export const floraSourcePaths = (project: ReadonlyMap<FloraCellId, string>) =>
-  floraCatalog(standardPaths, project);
+export const standardFloraAssetPaths = (): readonly string[] => [
+  ...standardFloraFiles(readEmbeddedSource).keys(),
+];
 
-export const floraRoots = Object.freeze([...standardPaths.values(), FLORA_CATALOG_PATH]);
+export const floraSourcePaths = (project: ReadonlyMap<FloraCellId, string>) =>
+  floraCatalog(standardFloraIndex().paths, project);

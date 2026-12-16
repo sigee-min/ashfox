@@ -22,6 +22,7 @@ export {
   type WorldModelBinding,
   worldModelFiles,
 } from '../../../../packages/library/sdk/spec/lifeModels';
+export { standardFloraAssetPaths } from '../project/directory/worldFlora';
 export {
   worldNpcFile,
   type WorldNpcFileKind,

@@ -6,7 +6,8 @@ import {
   assertFloraCapacity,
   FLORA_CATALOG_PATH,
   floraSourcePaths,
-  FLORA_CELL_IDS,
+  standardFloraCellIds,
+  standardFloraPathMap,
   type FloraCellId,
 } from '../../project/directory/worldFlora';
 import { resolveImportPath } from '../../project/stdlib/resolve';
@@ -36,12 +37,25 @@ const projectCells = (files: ReadonlyMap<string, DirectoryFile>) => {
     const target = resolveImportPath(file.path, path);
     if (!target || !files.has(target))
       throw new Error(`Unresolved flora sprite ${path} in ${file.path}`);
-    if (FLORA_CELL_IDS.includes(alias))
+    if (standardFloraCellIds().includes(alias))
       throw new Error(`Duplicate flora cell ${alias} in ${file.path}`);
     cells.set(alias, target);
   }
   return cells;
 };
+
+const floraSourceOf = (
+  id: FloraCellId,
+  spritePath: string,
+  filesByPath: ReadonlyMap<string, DirectoryFile>,
+  stdPaths: ReadonlyMap<FloraCellId, string>,
+): readonly [string, string | undefined] | null => {
+  if (filesByPath.has(spritePath)) return [spritePath, undefined];
+  const stdPath = stdPaths.get(id);
+  return stdPath && filesByPath.has(stdPath) ? [stdPath, id] : null;
+};
+
+const floraTargetKey = (path: string, tileId?: string) => (tileId ? `${path}#${tileId}` : path);
 
 export const resolveWorldFloraSprites = (
   filesByPath: ReadonlyMap<string, DirectoryFile>,
@@ -52,30 +66,36 @@ export const resolveWorldFloraSprites = (
 } => {
   const sources = floraSourcePaths(projectCells(filesByPath));
   assertFloraCapacity(sources.size);
+  const stdPaths = standardFloraPathMap();
   const pending = new Map<
     string,
     Extract<ReturnType<typeof resolveWorkspaceSprite>, { ok: true }>
   >();
   const floraSprites = new Map<FloraCellId, SpriteProduct>();
   const paths: string[] = filesByPath.has(FLORA_CATALOG_PATH) ? [FLORA_CATALOG_PATH] : [];
-  for (const spritePath of sources.values()) {
-    if (pending.has(spritePath) || !filesByPath.has(spritePath)) continue;
-    const prepared = resolveWorkspaceSprite(filesByPath, spritePath, cache);
+  for (const [id, spritePath] of sources) {
+    const target = floraSourceOf(id, spritePath, filesByPath, stdPaths);
+    if (!target) continue;
+    const [path, tileId] = target;
+    const key = floraTargetKey(path, tileId);
+    if (pending.has(key)) continue;
+    const prepared = resolveWorkspaceSprite(filesByPath, path, cache, tileId);
     if (!prepared.ok)
       throw new Error(
-        `Failed to compile flora sprite ${spritePath}: ${prepared.result.diagnostics[0]?.actual}`,
+        `Failed to compile flora sprite ${path}: ${prepared.result.diagnostics[0]?.actual}`,
       );
-    assertFloraCanvas(spritePath, ...readCanvasDims(spritePath, prepared.canvas));
-    pending.set(spritePath, prepared);
+    assertFloraCanvas(path, ...readCanvasDims(path, prepared.canvas));
+    pending.set(key, prepared);
     paths.push(...prepared.paths);
   }
   for (const [id, spritePath] of sources) {
-    const prepared = pending.get(spritePath);
-    if (!prepared) continue;
-    const result = prepared.compile();
+    const target = floraSourceOf(id, spritePath, filesByPath, stdPaths);
+    if (!target) continue;
+    const [path, tileId] = target;
+    const result = pending.get(floraTargetKey(path, tileId))!.compile();
     if (!result.ok)
       throw new Error(
-        `Failed to compile flora sprite ${spritePath}: ${result.diagnostics[0]?.actual ?? 'invalid sprite'}`,
+        `Failed to compile flora sprite ${path}: ${result.diagnostics[0]?.actual ?? 'invalid sprite'}`,
       );
     floraSprites.set(id, result.products[0]!);
   }

@@ -1,5 +1,7 @@
-import { sdkEnvironment } from '../support/look';
-import { environment } from '../../../library/sdk/content/environment';
+import { environment } from '../../../library/sdk/spec/ambient';
+import { projectSdkEnvironment } from '../../src/compiler/world/ambientDesign';
+import fs from 'node:fs';
+import path from 'node:path';
 import assert from 'node:assert/strict';
 import { evaluateKernel } from '../support/glslkernel';
 import * as THREE from 'three';
@@ -8,7 +10,7 @@ import { createWorldWeatherController } from '../../../../packages/library/sdk/t
 import { parseWorldSource, WorldInputError } from '../../src/project/world';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
 import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
-import { compileWithStdLook, testWorldAmbient } from '../support/look';
+import { compileWithStdLook, repoSource, testWorldAmbient } from '../support/look';
 import { ALL_STD_PRESETS, STD_AMBIENT_PATH, STD_AMBIENT_SOURCE } from '../support/worldparticles';
 import { generateRuntimeSdk } from '../../src';
 
@@ -153,4 +155,9 @@ assert.ok(gdRuntime.includes('"ambient_range", Vector2(radius * PARTICLE_FADE, r
   assert.equal(evaluateKernel(shader, 'ambientFade', args), expected);
 });
 
-assert.deepEqual(environment, sdkEnvironment());
+assert.equal(
+  fs.existsSync(path.resolve(__dirname, '../../../library/sdk/content/environment.ts')),
+  false,
+  'legacy sdk/content/environment.ts must stay deleted',
+);
+assert.deepEqual(environment, projectSdkEnvironment(repoSource()));

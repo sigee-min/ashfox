@@ -265,6 +265,10 @@ const groundLayers = (group: THREE.Group, stage: boolean) => {
   return layers;
 };
 
+/** Canonical studio ground contact Y for grounded (|min.y| <= 0.08) vs elevated bounds. */
+export const groundContactY = (bounds: THREE.Box3): number =>
+  bounds.min.y >= -0.08 && bounds.min.y <= 0.08 ? -0.002 : bounds.min.y - 0.003;
+
 /** Keep shadow programs and radial textures alive as the subject changes pose. */
 export const createGroundContactShadow = (
   bounds: THREE.Box3,
@@ -280,7 +284,7 @@ export const createGroundContactShadow = (
     const center = box.getCenter(new THREE.Vector3());
     const size = box.getSize(new THREE.Vector3());
     const footprint = Math.max(size.x, size.z, 1.5);
-    const y = box.min.y >= -0.08 && box.min.y <= 0.08 ? -0.002 : box.min.y - 0.003;
+    const y = groundContactY(box);
     for (const layer of layers) layer.update(center, y, footprint);
   };
   update(bounds);

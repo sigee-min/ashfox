@@ -7,7 +7,7 @@ import type { FloraQuery } from '../../../project/world/contract';
 import type { BiomeFloraProfile } from './contract';
 import { orderedRecords } from '../weather';
 import { tagMatcher } from '../../assets/tagQuery';
-import { FLORA_CELL_IDS, assertFloraCapacity } from '../../../project/directory/worldFlora';
+import { standardFloraCellIds, assertFloraCapacity } from '../../../project/directory/worldFlora';
 
 export const resolvePlants = (scope: RecordScope) => ({
   plants: scope.records.all('flora'),
@@ -50,7 +50,7 @@ const resolveCells = (selected: readonly Share[], sprites?: ReadonlyMap<string, 
     ids.add(value.texture.split('.').pop()!);
     if (value.upper) ids.add(value.upper);
   }
-  const available = new Set([...FLORA_CELL_IDS, ...(sprites?.keys() ?? [])]);
+  const available = new Set([...standardFloraCellIds(), ...(sprites?.keys() ?? [])]);
   const cells = [...available].filter((id) => ids.has(id));
   if (cells.length !== ids.size)
     throw new Error(

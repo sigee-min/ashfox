@@ -196,7 +196,7 @@ const testLibraryAnalysisReuse = async (): Promise<void> => {
     // Exercise both the entry budget and the retained source-size budget independently.
     for (const [count, source] of [
       [1024, 'ashfox 1 module overflow {}'],
-      [64, `ashfox 1 module overflow {} /*${'x'.repeat(17_000)}*/`],
+      [64, `ashfox 1 module overflow {} /*${'x'.repeat(66_000)}*/`],
     ] as const) {
       lex.mock.resetCalls();
       const overflow = new Map(
