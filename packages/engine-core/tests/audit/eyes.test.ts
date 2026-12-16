@@ -25,12 +25,9 @@ import {
   overlappingRays,
   buildWork,
   boundsWork,
-  toneWork,
-  verifyTones,
   queryComparisons,
 } from '../support/eyeprobe';
 import { checkCrops } from '../support/eyepaint';
-import { createEyeProfiles } from '../../src/audit/model/eyeAudit';
 import { eyeFailure } from '../../src/audit/model/eyeEvidence';
 const valid = compile(source);
 assert.ok(valid.ok, JSON.stringify(valid.ok ? null : valid.diagnostics));
@@ -49,7 +46,6 @@ for (const invalid of [
     'face_role = eye; protect = false; } stamp marks { at = (2px,4px);',
   ),
   source.replace('fill = pale; }\n      }', 'fill = dark; }\n      }'),
-  source.replace('dark = ramp(#233140, cool)', 'dark = ramp(#00ff00, cool)'),
   source.replace(
     'cube beta { at = (-2u,1u,-4u); size = (1u,1u,1u); mirror_x = gamma;',
     'cube cover { at = (-3u,1u,-5u); size = (6u,4u,2u);',
@@ -354,7 +350,7 @@ for (const [x, mirror, offset] of [
   const face = accepted(expressionSource(x, mirror));
   assert.deepEqual(
     countDetectors(() => assert.ok(gate(face).passed)),
-    [1, 1, 1, 1],
+    [1, 1, 1],
   );
   const slot = Object.values(face.scene.nodes).find((n) => n.kind === 'plane')!;
   if (x === 0 && !mirror) checkHierarchy(face, slot);
@@ -432,13 +428,7 @@ for (const angle of [0, 90, 180, 270]) {
   }
 }
 
-const geometry = analyzeSceneGeometry(model.scene, model.textures);
-const owner = geometry.obbs[0]!;
-const profiles = createEyeProfiles(model, geometry);
-assert.equal(profiles.profileFor(owner), profiles.profileFor({ ...owner, nodeId: 'other' }));
-assert.notEqual(profiles.profileFor(owner), createEyeProfiles(model, geometry).profileFor(owner));
-
-checkCrops(model, head, geometry);
+checkCrops(model, head);
 
 assert.ok(queryComparisons(512) < 3 * queryComparisons(256));
 assert.ok(rayCounts(model, head, 0) > 0);
@@ -481,8 +471,6 @@ const largeBuild = buildWork(model, head, 512);
 assert.ok(largeBuild.cornersRead < smallBuild.cornersRead * 3);
 assert.ok(largeBuild.boxesRead < smallBuild.boxesRead * 3);
 assert.ok(boundsWork(2048) < 3 * boundsWork(1024));
-assert.ok(toneWork(512) < 3 * toneWork(256));
-verifyTones(model, head);
 checkScale(model);
 const few = emptyCharts(model, 256),
   many = emptyCharts(model, 512);

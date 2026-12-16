@@ -86,7 +86,6 @@ export const evaluateAssetQuality = (
   );
   const hardGates = applyWaivers(measured, input.telemetry?.waivers);
   const singleCubeBlock = profile === 'block' && scene.obbs.length === 1;
-  const neonEyeTargets = hardGates.find((g) => g.id === 'natural_eye_chromaticity')?.targets ?? [];
   const form = evaluateFormPillar(profile, scene, anatomy, model.forward, craft);
   const texture = evaluateTexturePillar(
     profile,
@@ -94,15 +93,12 @@ export const evaluateAssetQuality = (
     telemetryAvailable,
     craft.raster,
     singleCubeBlock,
-    neonEyeTargets,
   );
-  const rig = evaluateRigPillar(profile, model, scene, telemetry, telemetryAvailable, craft.raster);
-  const rawScore =
-    form.pillar.score + texture.pillar.score + rig.pillar.score - craft.texturePenalty;
+  const rig = evaluateRigPillar(profile, model, scene, craft.raster);
+  const rawScore = form.pillar.score + texture.pillar.score + rig.pillar.score;
   const score = Math.max(0, Math.min(100, Math.round(rawScore)));
   const allGatesPassed = hardGates.every((g) => g.passed || !!g.waivedReason);
   const passed = allGatesPassed && score >= threshold;
-  const craftTextureDeductions = craft.deductions.filter((d) => d.pillar === 'texture');
   return deepFreeze({
     schemaVersion: 1 as const,
     profile,
@@ -115,7 +111,6 @@ export const evaluateAssetQuality = (
     pillars: [form.pillar, texture.pillar, rig.pillar],
     topDeductions: buildTopDeductions(hardGates, [
       ...form.deductions,
-      ...craftTextureDeductions,
       ...texture.deductions,
       ...rig.deductions,
     ]),

@@ -7,17 +7,12 @@ import {
 import {
   createColorStatsAcc,
   finalizeColorStats,
-  recordColorPixelWithLuma,
+  recordColorPixel,
   type ColorStatsAcc,
 } from './colorStats';
 import { compareText, ramp } from '@ashfox/internal-contracts';
 import type { AuditSceneGeometry } from '../model/geometry';
 import type { AuditFaceBinding } from '../model/primObb';
-import {
-  createPbrHeadroomCollector,
-  type PbrHeadroomTarget,
-  type PbrTexelSample,
-} from '../model/craftPbr';
 
 export interface AuditRasterStats {
   readonly allFacesCovered: boolean;
@@ -32,10 +27,8 @@ export interface AuditRasterStats {
   readonly ppuConsistency: number;
   readonly highFreqClutterRate: number;
   readonly checkerRate: number;
-  readonly darkCrushRate: number;
   readonly paletteHarmonyScore: number;
   readonly atlasUtilization: number;
-  readonly badPbrHeadroomTargets: readonly string[];
 }
 
 interface RasterBuffer {
@@ -206,23 +199,20 @@ const recordFaceTexel = (
   x: number,
   y: number,
   acc: FaceSampleAcc,
-  samplePbr: PbrTexelSample | undefined,
 ): boolean => {
   const idx = y * buf.width + x;
   buf.usedPixels[idx] = 1;
   const offset = idx * 4;
   if (buf.rgba[offset + 3] !== 255) return false;
   const l = buf.lumas[idx]!;
-  recordColorPixelWithLuma(
+  recordColorPixel(
     acc.color,
     buf.rgba[offset]!,
     buf.rgba[offset + 1]!,
     buf.rgba[offset + 2]!,
-    l,
     buf.isEmissive,
   );
   acc.lumaVisits.set(l, (acc.lumaVisits.get(l) ?? 0) + 1);
-  samplePbr?.(offset, l);
   if (binding.isTop) {
     acc.topSum += l;
     acc.topCount += 1;
@@ -243,14 +233,13 @@ const sampleFacePixels = (
   buf: RasterBuffer,
   acc: FaceSampleAcc,
   faceIndex: number,
-  samplePbr: PbrTexelSample | undefined,
 ): boolean => {
   const bounds = facePixelBounds(binding, buf);
   if (bounds === null) return false;
   let opaqueCount = 0;
   for (let y = bounds.y0; y < bounds.y1; y += 1) {
     for (let x = bounds.x0; x < bounds.x1; x += 1) {
-      if (recordFaceTexel(binding, buf, bounds, x, y, acc, samplePbr)) opaqueCount += 1;
+      if (recordFaceTexel(binding, buf, bounds, x, y, acc)) opaqueCount += 1;
     }
   }
   const worldArea = Math.max(0.25, binding.worldArea);
@@ -299,7 +288,6 @@ interface TextureTotals {
   atlasPixels: number;
   usedAtlasPixels: number;
   readonly noisyTextureIds: string[];
-  readonly badPbrTargets: PbrHeadroomTarget[];
 }
 
 const recordNoise = (id: string, buf: RasterBuffer, totals: TextureTotals): void => {
@@ -340,16 +328,11 @@ const sampleTexture = (
 ): void => {
   const buf = rasterizeTextureBuffer(texture);
   if (buf === null) return;
-  const pbr = buf.isEmissive ? null : createPbrHeadroomCollector(texture);
   for (const index of faceIndices) {
     const binding = pass.faces[index]!;
-    const samplePbr = binding.face.uv ? pbr?.faceSampler(binding.nodeId, index) : undefined;
-    if (sampleFacePixels(binding, buf, pass.acc, index, samplePbr)) pass.covered[index] = 1;
+    if (sampleFacePixels(binding, buf, pass.acc, index)) pass.covered[index] = 1;
   }
   recordNoise(texture.id, buf, pass.totals);
-  if (pbr !== null) {
-    for (const target of pbr.badTargets()) pass.totals.badPbrTargets.push(target);
-  }
 };
 
 const createRasterPass = (faces: readonly AuditFaceBinding[]): RasterPass => ({
@@ -374,7 +357,6 @@ const createRasterPass = (faces: readonly AuditFaceBinding[]): RasterPass => ({
     atlasPixels: 0,
     usedAtlasPixels: 0,
     noisyTextureIds: [],
-    badPbrTargets: [],
   },
 });
 
@@ -410,9 +392,6 @@ export const analyzeRasterStats = (
     isolatedNoiseRate: totals.eligible > 0 ? totals.isolated / totals.eligible : 0,
     noisyTextureIds: totals.noisyTextureIds.sort(),
     atlasUtilization: totals.atlasPixels > 0 ? totals.usedAtlasPixels / totals.atlasPixels : 0,
-    badPbrHeadroomTargets: totals.badPbrTargets
-      .sort((a, b) => a.firstFace - b.firstFace)
-      .map((entry) => entry.target),
     lumP10,
     lumP90,
     lumRange: Math.max(0, lumP90 - lumP10),

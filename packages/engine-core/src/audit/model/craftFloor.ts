@@ -15,11 +15,9 @@ import type { AuditSceneGeometry } from './geometry';
 import type { AuditObb } from './primObb';
 
 type CraftCheckId =
-  | 'craft.primitiveAppropriateness'
   | 'craft.eyePlacement'
   | 'craft.wingedProportions'
   | 'craft.limbCoherence'
-  | 'craft.pbrHeadroom'
   | 'craft.silhouetteLayers';
 
 interface CraftFloorCheck {
@@ -38,18 +36,14 @@ export interface CraftFloorReport {
   readonly raster: AuditRasterStats;
   readonly checks: readonly CraftFloorCheck[];
   readonly formPenalty: number;
-  readonly texturePenalty: number;
   readonly blockingFailures: readonly CraftFloorCheck[];
   readonly deductions: readonly AuditDeduction[];
 }
 
-const isAppropriateWedge = (o: AuditObb) => o.jointRole === 'prop' || o.jointRole === 'wing';
 const torso = (o: AuditObb) =>
   !o.isPlane && (o.jointRole === 'hips' || o.jointRole === 'spine' || o.jointRole === 'chest');
 
-/** True when an OBB contributes valid angled sculpting (filtering inappropriate wedges). */
-export const isRewardedAngledPart = (obb: AuditObb): boolean =>
-  obb.primKind === 'wedge' ? isAppropriateWedge(obb) : obb.angled || obb.isPlane;
+export const isRewardedAngledPart = (obb: AuditObb): boolean => obb.angled || obb.isPlane;
 
 const passCheck = (id: CraftCheckId, summary: string): CraftFloorCheck => ({
   id,
@@ -76,38 +70,6 @@ const failCheck = (
   targets: targets.slice(0, 6),
   fix,
 });
-
-const isBadPrimitive = (o: AuditObb, totalVol: number): boolean => {
-  const share = totalVol > 0 ? o.volume / totalVol : 0;
-  if (o.primKind === 'cylinder') return (torso(o) || o.jointRole === 'tail') && share > 0.015;
-  if (o.primKind !== 'wedge' || isAppropriateWedge(o)) return false;
-  if (torso(o) || o.jointRole === 'head' || o.jointRole === 'end_limb') return share > 0.005;
-  return (o.jointRole === 'lower_limb' || o.jointRole === 'upper_limb') && share > 0.03;
-};
-
-const checkPrimitiveAppropriateness = (
-  profile: AssetQualityProfile,
-  obbs: readonly AuditObb[],
-): CraftFloorCheck => {
-  if (profile !== 'creature') {
-    return passCheck('craft.primitiveAppropriateness', 'Applies to creature profile.');
-  }
-  const totalVol = obbs.reduce((s, o) => s + (o.isPlane ? 0 : o.volume), 0);
-  const badTargets = obbs.filter((o) => isBadPrimitive(o, totalVol)).map((o) => o.nodeId);
-  if (badTargets.length === 0) {
-    return passCheck(
-      'craft.primitiveAppropriateness',
-      'Primitives match organic and armored roles cleanly.',
-    );
-  }
-  return failCheck(
-    'craft.primitiveAppropriateness',
-    Math.min(8, badTargets.length * 3),
-    `Inappropriate wedge/cylinder on organic anatomy: ${badTargets.slice(0, 4).join(', ')}.`,
-    badTargets,
-    'Replace muzzle/chest/boot wedges and furry-tail cylinders with layered angled cubes and plane tufts.',
-  );
-};
 
 const checkEyePlacement = (
   model: CompiledModel,
@@ -270,22 +232,6 @@ const checkLimbCoherence = (
   };
 };
 
-const checkPbrHeadroom = (badTargets: readonly string[]): CraftFloorCheck => {
-  if (badTargets.length === 0) {
-    return passCheck(
-      'craft.pbrHeadroom',
-      'Metallic and matte albedo luminance headroom within PBR range.',
-    );
-  }
-  return failCheck(
-    'craft.pbrHeadroom',
-    4,
-    `PBR luminance headroom violation (metallic L<0.42 crush or large matte L>0.94 clip) at ${badTargets.slice(0, 3).join(', ')}.`,
-    badTargets,
-    'Raise metallic (>=0.6) chart albedo luminance >= 0.42 and keep large matte charts <= 0.94.',
-  );
-};
-
 const checkSilhouetteLayers = (
   profile: AssetQualityProfile,
   model: CompiledModel,
@@ -325,28 +271,21 @@ export const evaluateCraftFloor = (
   const axes = resolveModelViewAxes(model.forward);
   const eyes = createEyeFindings(model, scene);
   const checks: readonly CraftFloorCheck[] = [
-    checkPrimitiveAppropriateness(profile, scene.obbs),
     checkEyePlacement(model, scene, profile, eyes),
     checkWingedProportions(profile, axes, scene, bones),
     checkLimbCoherence(axes, profile, scene, bones),
-    checkPbrHeadroom(raster.badPbrHeadroomTargets),
     checkSilhouetteLayers(profile, model, scene),
   ];
-  const blockingFailures = checks.filter((c) => !c.passed && c.blocking);
-  const formPenalty = checks
-    .filter((c) => !c.passed && c.id !== 'craft.pbrHeadroom')
-    .reduce((s, c) => s + c.lostPoints, 0);
-  const pbr = checks.find((c) => c.id === 'craft.pbrHeadroom');
-  const texturePenalty = pbr && !pbr.passed ? pbr.lostPoints : 0;
-  const deductions: AuditDeduction[] = checks
-    .filter((c) => !c.passed)
-    .map((c) => ({
-      metricId: c.id,
-      pillar: c.id === 'craft.pbrHeadroom' ? ('texture' as const) : ('form' as const),
-      lostPoints: c.lostPoints,
-      summary: c.summary,
-      targets: c.targets,
-      fix: c.fix,
-    }));
-  return { eyes, raster, checks, formPenalty, texturePenalty, blockingFailures, deductions };
+  const failures = checks.filter((c) => !c.passed);
+  const blockingFailures = failures.filter((c) => c.blocking);
+  const formPenalty = failures.reduce((s, c) => s + c.lostPoints, 0);
+  const deductions: AuditDeduction[] = failures.map((c) => ({
+    metricId: c.id,
+    pillar: 'form' as const,
+    lostPoints: c.lostPoints,
+    summary: c.summary,
+    targets: c.targets,
+    fix: c.fix,
+  }));
+  return { eyes, raster, checks, formPenalty, blockingFailures, deductions };
 };

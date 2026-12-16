@@ -8,7 +8,6 @@ export const MODEL_AUDIT_GATES = [
   'no_overhanging_expression_slots',
   'no_occluded_expression_slots',
   'readable_expression_eye_size',
-  'natural_eye_chromaticity',
   'handheld_grip_alignment',
   'no_baked_handheld_weapons',
   'seat_cavity_clearance',

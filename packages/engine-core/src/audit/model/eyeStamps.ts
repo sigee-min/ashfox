@@ -49,8 +49,7 @@ const indexPixels = (source: readonly number[], width: number) => {
     });
     return result;
   };
-  const contains = (pixel: number) => pixels[lowerBound(pixels, pixel)] === pixel;
-  return { pixels, crop, contains };
+  return { pixels, crop };
 };
 
 interface Stamp {
@@ -65,9 +64,6 @@ interface Stamp {
 const selection = (stamp: Stamp, x0: number, y0: number, x1: number, y1: number) => {
   const full = x0 === stamp.x0 && x1 === stamp.x1 && y0 === stamp.y0 && y1 === stamp.y1;
   return {
-    get excluded() {
-      return stamp.index().contains;
-    },
     pixels: () =>
       full
         ? stamp.index().pixels

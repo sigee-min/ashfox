@@ -99,7 +99,6 @@ interface ProfileWeightSpec {
   readonly contactAo: number;
   readonly valueHierarchy: number;
   readonly coherenceAndFocus: number;
-  readonly materialCraft: number;
   readonly rigAndMotion: number;
   readonly uvEfficiency: number;
 }
@@ -118,9 +117,8 @@ export const PROFILE_WEIGHTS: Readonly<Record<AssetQualityProfile, ProfileWeight
     contactAo: 6,
     valueHierarchy: 7,
     coherenceAndFocus: 6,
-    materialCraft: 8,
-    rigAndMotion: 12,
-    uvEfficiency: 5,
+    rigAndMotion: 17,
+    uvEfficiency: 8,
   },
   prop: {
     formMax: 40,
@@ -135,24 +133,22 @@ export const PROFILE_WEIGHTS: Readonly<Record<AssetQualityProfile, ProfileWeight
     contactAo: 7,
     valueHierarchy: 8,
     coherenceAndFocus: 6,
-    materialCraft: 10,
-    rigAndMotion: 4,
-    uvEfficiency: 6,
+    rigAndMotion: 8,
+    uvEfficiency: 12,
   },
   block: {
     formMax: 20,
-    textureMax: 60,
-    rigMax: 20,
+    textureMax: 72,
+    rigMax: 8,
     parts: 5,
     angles: 3,
     silhouette: 6,
     balance: 6,
-    preGrainCoverage: 17,
-    roleDepth: 12,
-    contactAo: 10,
-    valueHierarchy: 12,
-    coherenceAndFocus: 9,
-    materialCraft: 12,
+    preGrainCoverage: 20,
+    roleDepth: 15,
+    contactAo: 12,
+    valueHierarchy: 14,
+    coherenceAndFocus: 11,
     rigAndMotion: 4,
     uvEfficiency: 4,
   },

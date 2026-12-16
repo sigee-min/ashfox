@@ -6,7 +6,9 @@ import type { AssetQualityProfile, CompiledModel } from '../../model/compiled';
 import { isExpressionVariantNode } from '../../model/expression';
 
 import type { CanonicalTextureRaster } from '../../textures/textureRecipe/raster';
-import type { EyeOwners } from './eyeOwners';
+import { indexEyeOwners, type EyeOwners } from './eyeOwners';
+import { indexEyeMasks } from './eyeMasks';
+import { indexStamps } from './eyeStamps';
 import { hexToOklch } from '../../textures/oklch';
 import {
   findOccludedExpressionDetails,
@@ -16,7 +18,6 @@ import {
   MIN_EYE_AREA_U2,
   MIN_EYE_SKULL_RATIO,
 } from './exprAudit';
-import { findNeonEyeSlots, recordEyeColor, naturalEyeColor, createEyeProfiles } from './eyeAudit';
 import { analyzeSceneGeometry, type AuditSceneGeometry } from './geometry';
 import type { AuditFaceBinding, AuditObb } from './primObb';
 
@@ -27,11 +28,7 @@ interface Samples {
   count: number;
   min: number;
   max: number;
-  maxChroma: number;
-  maxLightness: number;
   total: number;
-  glowing: number;
-  profile: ReturnType<EyeFindings['profileFor']>;
   sumY: number;
 }
 
@@ -49,7 +46,7 @@ const sample = (
   stats.sumY += y * area;
   stats.min = Math.min(stats.min, color.l);
   stats.max = Math.max(stats.max, color.l);
-  recordEyeColor(color, stats.profile.bodyL, stats.profile.matchesTone, stats, area);
+  stats.total += area;
 };
 
 const measurePixels = (
@@ -59,18 +56,13 @@ const measurePixels = (
   y0: number,
   w: number,
   h: number,
-  profile: Samples['profile'],
   visible: (s: number, t: number) => number | undefined,
 ) => {
   const stats: Samples = {
     count: 0,
     min: 1,
     max: 0,
-    maxChroma: 0,
-    maxLightness: 0,
     total: 0,
-    glowing: 0,
-    profile,
     sumY: 0,
   };
   const crop = [x0, y0, x0 + w, y0 + h] as const;
@@ -100,34 +92,29 @@ const enoughContrast = (stats: Samples, area: number) =>
   stats.count >= 2 && stats.max - stats.min >= 0.12 && area >= MIN_EYE_AREA_U2;
 
 export const createEyeFindings = (model: CompiledModel, scene: AuditSceneGeometry): EyeFindings => {
-  const profiles = createEyeProfiles(model, scene);
+  const owners = indexEyeOwners(scene, model.faceRig?.heads ?? []);
+  const { lookup, chartFor } = indexEyeMasks(model, scene.paint);
   const restWorld = createLazyValue(() => poseBonesAt(model.scene.nodes, new Map(), 0));
   return {
-    owners: profiles.owners,
-    lookup: profiles.lookup,
-    profileFor: profiles.profileFor,
-    stamps: profiles.stamps,
+    owners,
+    lookup,
+    stamps: indexStamps(model),
     restWorld,
     overhang: createLazyValue(() =>
-      findOverhangingExpressionDetails(scene, undefined, restWorld(), profiles.owners),
+      findOverhangingExpressionDetails(scene, undefined, restWorld(), owners),
     ),
-    occlusion: createLazyValue(() =>
-      findOccludedExpressionDetails(scene, restWorld(), profiles.owners),
-    ),
-    size: createLazyValue(() => findPinprickEyeSlots(model, profiles.owners, profiles.chartFor)),
-    color: createLazyValue(() => findNeonEyeSlots(model, profiles)),
+    occlusion: createLazyValue(() => findOccludedExpressionDetails(scene, restWorld(), owners)),
+    size: createLazyValue(() => findPinprickEyeSlots(model, owners, chartFor)),
   };
 };
 export interface EyeFindings {
   readonly owners: EyeOwners;
-  readonly lookup: ReturnType<typeof createEyeProfiles>['lookup'];
-  readonly stamps: ReturnType<typeof createEyeProfiles>['stamps'];
-  readonly profileFor: ReturnType<typeof createEyeProfiles>['profileFor'];
+  readonly lookup: ReturnType<typeof indexEyeMasks>['lookup'];
+  readonly stamps: ReturnType<typeof indexStamps>;
   readonly restWorld: () => ReturnType<typeof poseBonesAt>;
   readonly overhang: () => ReturnType<typeof findOverhangingExpressionDetails>;
   readonly occlusion: () => ReturnType<typeof findOccludedExpressionDetails>;
   readonly size: () => ReturnType<typeof findPinprickEyeSlots>;
-  readonly color: () => ReturnType<typeof findNeonEyeSlots>;
 }
 
 const readable = (
@@ -163,14 +150,9 @@ const readable = (
   if (pixels?.length === 0) return;
   const raster = findings.lookup(textureId);
   if (!raster) return;
-  const stats = measurePixels(raster, pixels, x0, y0, w, h, findings.profileFor(box), view.visible);
+  const stats = measurePixels(raster, pixels, x0, y0, w, h, view.visible);
   const fraction = stats.total / (w * h);
   if (!enoughContrast(stats, binding.worldArea * fraction)) return false;
-  if (
-    texture.renderMode !== 'emissive' &&
-    !naturalEyeColor(stats.maxChroma, stats.glowing / stats.total)
-  )
-    return;
   const meanY = stats.sumY / stats.total;
   if (!slot)
     return binding.worldArea * fraction >= MIN_EYE_SKULL_RATIO * view.skullArea
@@ -238,7 +220,6 @@ export const eyeFailure = (
   if (band === 'missing') return eyeFix;
   if (findings.overhang().length || findings.occlusion().length)
     return 'An expression is unsupported or occluded. ' + eyeFix;
-  if (findings.size().length || findings.color().length)
-    return 'Eye size or chromaticity failed. ' + eyeFix;
+  if (findings.size().length) return 'Eye size failed. ' + eyeFix;
   return audit && band === 'marginal' ? marginalEyes : undefined;
 };

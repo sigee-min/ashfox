@@ -2,7 +2,6 @@ import { ramp } from '@ashfox/internal-contracts';
 
 export interface ColorStatsAcc {
   totalOpaque: number;
-  darkCrushed: number;
   chromaticTotal: number;
   neonCount: number;
   readonly hueBuckets: Uint32Array;
@@ -10,7 +9,6 @@ export interface ColorStatsAcc {
 
 export const createColorStatsAcc = (): ColorStatsAcc => ({
   totalOpaque: 0,
-  darkCrushed: 0,
   chromaticTotal: 0,
   neonCount: 0,
   hueBuckets: new Uint32Array(12),
@@ -40,24 +38,21 @@ const recordHslSample = (acc: ColorStatsAcc, r: number, g: number, b: number): v
   acc.hueBuckets[bucket] = (acc.hueBuckets[bucket] ?? 0) + 1;
 };
 
-export const recordColorPixelWithLuma = (
+export const recordColorPixel = (
   acc: ColorStatsAcc,
   r: number,
   g: number,
   b: number,
-  luma: number,
   isEmissive: boolean,
 ): void => {
   acc.totalOpaque += 1;
-  if (luma < 0.14) acc.darkCrushed += 1;
   if (!isEmissive) recordHslSample(acc, r, g, b);
 };
 
 export const finalizeColorStats = (
   acc: ColorStatsAcc,
-): { readonly darkCrushRate: number; readonly paletteHarmonyScore: number } => {
-  if (acc.totalOpaque === 0) return { darkCrushRate: 0, paletteHarmonyScore: 0 };
-  const darkCrushRate = acc.darkCrushed / acc.totalOpaque;
+): { readonly paletteHarmonyScore: number } => {
+  if (acc.totalOpaque === 0) return { paletteHarmonyScore: 0 };
   const neonRate = acc.neonCount / acc.totalOpaque;
   let activeBuckets = 0;
   if (acc.chromaticTotal > 0) {
@@ -68,7 +63,6 @@ export const finalizeColorStats = (
   const bucketPenalty = ramp(activeBuckets, 3, 6) * 0.55;
   const neonPenalty = ramp(neonRate, 0.05, 0.3) * 0.45;
   return {
-    darkCrushRate,
     paletteHarmonyScore: Math.max(0, 1 - bucketPenalty - neonPenalty),
   };
 };

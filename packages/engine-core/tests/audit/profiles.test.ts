@@ -265,7 +265,7 @@ for (const [name, score] of [
 
 const asymProp = evaluateInline(asymmetricPropSource);
 assert.equal(asymProp.profile, 'prop');
-assert.equal(metricScore(asymProp, 'rig.rigAndMotion').score, 4);
+assert.equal(metricScore(asymProp, 'rig.rigAndMotion').score, 8);
 const asymSil = metricScore(asymProp, 'form.silhouette');
 assert.equal(asymSil.score, asymSil.maxScore);
 assert.ok(

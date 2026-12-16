@@ -493,4 +493,91 @@ const makeFixture = () => {
   ]);
 }
 
+// The real Three generator must consume each projection. Removing only the
+// executable uses leaves spec declarations and decoy strings in the host.
+{
+  const { loadSpecContract, requireViaTsRegister, REPO_ROOT } = require('./sdkParitySpec');
+  const { generateRuntimeSdk } = requireViaTsRegister(
+    path.join(REPO_ROOT, 'packages/engine-core/src/sdk/index.ts'),
+  );
+  const runtime = generateRuntimeSdk('three').find(
+    (file) => file.fileName === 'ashfox-three.ts',
+  ).content;
+  const specs = loadSpecContract();
+  const keys = {
+    look: ['ambientVoicesMax'],
+    ambience: specs.ambience.symbols.filter((key) => key !== 'crossfadeSeconds'),
+    surfaceTuning: [
+      'bevelHighlightGain',
+      'mossFalloff',
+      'grimeFalloff',
+      'dampFalloff',
+      'dustFalloff',
+    ],
+  };
+  assert.equal(keys.ambience.length, 11);
+  const contract = Object.fromEntries(
+    Object.entries(keys).map(([group, symbols]) => [
+      group,
+      { ...specs[group], symbols, unityProjection: undefined, godotProjection: undefined },
+    ]),
+  );
+  const check = (content, three = {}) => {
+    const root = makeFixture();
+    const sdk = 'packages/library/sdk/';
+    for (const file of [
+      'spec/ambience.ts',
+      'spec/look.ts',
+      'spec/surface.ts',
+      'three/core/worldAmbienceMix.ts',
+      'shader-core/surface.core.glsl',
+    ])
+      writeFile(root, sdk + file, fs.readFileSync(path.join(REPO_ROOT, sdk, file), 'utf8'));
+    writeFile(
+      root,
+      sdk + 'shader-core/emit.ts',
+      'module.exports = require(' +
+        JSON.stringify(path.join(REPO_ROOT, sdk, 'shader-core/emit.ts')) +
+        ');',
+    );
+    writeFile(
+      root,
+      sdk + 'spec/adoption.json',
+      JSON.stringify({ pending: { three, godot: keys, unity: keys } }),
+    );
+    writeFile(
+      root,
+      'packages/engine-core/src/sdk/index.ts',
+      `export const generateRuntimeSdk = target => target === 'three' ? [{fileName:'ashfox-three.ts',content:${JSON.stringify(content)}}] : [];`,
+    );
+    return runSdkParity({ root, contract }).errors;
+  };
+  assert.deepEqual(check(runtime), []);
+  const drift = check(
+    runtime.replace(/max\(band.z, band.w\)\) \* [\d.]+/, 'max(band.z, band.w)) * 99.0'),
+  );
+  assert.equal(drift.length, keys.surfaceTuning.length);
+  assert.ok(drift.every((error) => error.includes('three: spec surfaceTuning key')));
+  const stale = check(runtime, keys);
+  assert.equal(stale.length, 17);
+  assert.ok(stale.every((error) => error.includes('is adopted; remove it from pending')));
+  const unused =
+    runtime
+      .replaceAll(/LOOK_QUALITY_TIERS\[\w+\]\.ambientVoicesMax/g, '32')
+      .replaceAll(
+        /\b(ambienceDistanceGain|ambienceVoicePriority|outdoorBedOcclusion|crossEnclosureOcclusion)\(/g,
+        'unused(',
+      )
+      .replace('parseGlslSections(worldAerialGlsl)', 'parseGlslSections(otherShader)') +
+    '\nconst decoy = "LOOK_QUALITY_TIERS[tier].ambientVoicesMax ambienceVoicePriority() parseGlslSections(worldAerialGlsl)";';
+  const errors = check(unused);
+  assert.equal(errors.length, 17);
+  for (const [group, symbols] of Object.entries(keys))
+    for (const key of symbols)
+      assert.ok(
+        errors.some((error) => error.includes(`three: spec ${group} key '${key}' is not bound`)),
+        key,
+      );
+}
+
 process.stdout.write('sdkParityEmitted tests passed\n');

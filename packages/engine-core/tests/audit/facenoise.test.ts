@@ -123,6 +123,19 @@ const modelFor = (
   animations: {},
 });
 
+// Half the mapped texels are below 0.14. Sufficient spread and
+// highlight should earn the same credit on either side of that cutoff.
+for (const low of ['#111111', '#333333']) {
+  const model = modelFor([cube('a', 'dark', true), cube('b', 'bright', true)], {
+    dark: solid('dark', low),
+    bright: solid('bright', '#fafafa'),
+  });
+  const value = evaluateAssetQuality({ model }).pillars[1]!.metrics.find(
+    (metric) => metric.id === 'texture.valueHierarchy',
+  )!;
+  assert.equal(value.score, value.maxScore);
+}
+
 // Cold mutable recipes ensure a cached second call cannot conceal duplicated work.
 const sharedModel = modelFor(
   [cube('a-dark', 'dark', true), cube('b-bright', 'bright', false), cube('c-dark', 'dark', true)],
@@ -195,7 +208,6 @@ const sharedModel = modelFor(
   assert.equal(weighted.lumP90, lumaDark, 'unique-pixel weighting would incorrectly select bright');
   assert.equal(weighted.atlasUtilization, (2 * 16 * 16) / (2 * 64 * 64));
   assert.equal(weighted.isolatedNoiseRate, 0);
-  assert.deepEqual(weighted.badPbrHeadroomTargets, ['a-dark', 'b-bright', 'c-dark']);
   const craft = evaluateCraftFloor('block', sharedModel, geometry);
   assert.deepEqual(craft.raster, weighted);
   assert.deepEqual(analyzeRasterStats(geometry, { bright, dark }), weighted);
@@ -205,16 +217,10 @@ const sharedModel = modelFor(
     RangeError,
   );
   assert.deepEqual(analyzeRasterStats(geometry, sharedModel.textures), weighted);
-  assert.equal(craft.texturePenalty, 4);
-  assert.deepEqual(craft.checks.find((check) => check.id === 'craft.pbrHeadroom')?.targets, [
-    'a-dark',
-    'b-bright',
-    'c-dark',
-  ]);
 }
 
 // Face coverage and percentile boundaries: alpha != 255 must not enter weighted
-// color/PBR counts, but its mapped pixel still counts once toward atlas utilization.
+// color counts, but its mapped pixel still counts once toward atlas utilization.
 const cutout: TextureAsset = {
   ...solid('cutout', '#000000'),
   raster: {
@@ -267,7 +273,6 @@ const cutout: TextureAsset = {
   assert.equal(boundary.lumP10, lumaDark);
   assert.equal(boundary.lumP90, lumaDark);
   assert.equal(boundary.atlasUtilization, (9 + 7) / (3 * 64 * 64));
-  assert.deepEqual(boundary.badPbrHeadroomTargets, ['dark-a', 'dark-b']);
   const shifted = analyzeRasterStats(
     {
       ...scene,
@@ -301,12 +306,8 @@ const cutout: TextureAsset = {
   assert.equal(empty.lumP10, 0);
   assert.equal(empty.lumP90, 0);
   assert.equal(empty.atlasUtilization, 1 / (64 * 64));
-  assert.deepEqual(empty.badPbrHeadroomTargets, []);
 }
 
-// PBR ORM channels override defaults only when the dimensions match; charts
-// aggregate the same node/texture across faces (including shared UVs) and
-// emissive charts never enter PBR headroom.
 {
   const bytes = new Uint8Array(64 * 64 * 4);
   for (let i = 0; i < bytes.length; i += 4) {
@@ -337,7 +338,8 @@ const cutout: TextureAsset = {
     },
     { mapped, bright, mismatch, emissive },
   );
-  assert.deepEqual(pbr.badPbrHeadroomTargets, ['matte-64', 'rough-metal']);
+  assert.equal(pbr.missingFaceTargets.length, 0);
+  assert.equal(pbr.isolatedNoiseRate, 0);
 }
 
 // Reusing a noisy region affects face-weighted measures but never dilutes

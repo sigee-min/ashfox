@@ -15,8 +15,6 @@ export interface TelemetrySummary {
   readonly aoTexelRatio: number;
   readonly aoChartRatio: number;
   readonly bareChartIds: readonly string[];
-  readonly grainModes: readonly string[];
-  readonly tones: readonly string[];
   readonly hasProtectedFocalTexels: boolean;
   readonly avgForwardSymmetry: number;
 }
@@ -32,8 +30,6 @@ const EMPTY_SUMMARY: TelemetrySummary = {
   aoTexelRatio: 0,
   aoChartRatio: 0,
   bareChartIds: [],
-  grainModes: [],
-  tones: [],
   hasProtectedFocalTexels: false,
   avgForwardSymmetry: 0,
 };
@@ -51,7 +47,6 @@ interface TelemetryAcc {
   symSum: number;
   symCount: number;
   readonly bareChartIds: string[];
-  readonly grainSet: Set<string>;
 }
 
 const isChartCrafted = (c: ChartAuthoringTelemetry): boolean =>
@@ -72,7 +67,6 @@ const recordChartTelemetry = (
   if (c.protectedTexels > 0) acc.hasProtected = true;
   if (isChartCrafted(c)) acc.crafted += 1;
   else acc.bareChartIds.push(c.id);
-  for (const mode of Object.values(c.regionGrainModes)) acc.grainSet.add(mode);
   const sym = c.faceSymmetry[forward] ?? c.faceSymmetry.flat;
   if (sym !== undefined && c.authoredDeltaTexels > 0) {
     acc.symSum += sym;
@@ -101,7 +95,6 @@ export const summarizeTelemetry = (
     symSum: 0,
     symCount: 0,
     bareChartIds: [],
-    grainSet: new Set<string>(),
   };
   for (const chart of charts) recordChartTelemetry(acc, chart, forward);
   const n = charts.length;
@@ -116,8 +109,6 @@ export const summarizeTelemetry = (
     aoTexelRatio: acc.visible > 0 ? acc.ao / acc.visible : 0,
     aoChartRatio: n > 0 ? acc.aoCharts / n : 0,
     bareChartIds: acc.bareChartIds.sort(compareText).slice(0, 6),
-    grainModes: [...acc.grainSet].sort(compareText),
-    tones: [...new Set(textures.map((t) => t.tone))].sort(compareText),
     hasProtectedFocalTexels: acc.hasProtected,
     avgForwardSymmetry: acc.symCount > 0 ? acc.symSum / acc.symCount : 0,
   };

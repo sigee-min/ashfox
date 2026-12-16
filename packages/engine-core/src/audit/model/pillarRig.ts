@@ -12,27 +12,7 @@ import {
   type AuditSubmetric,
 } from '../contract';
 import type { AuditSceneGeometry } from './geometry';
-import type { TelemetrySummary } from './telemetrySum';
 import type { AuditRasterStats } from '../raster/rasterStats';
-
-const materialCraftRatio = (telemetry: TelemetrySummary, available: boolean): number => {
-  if (!available) return 0.35;
-  const bestTone = telemetry.tones.includes('painterly')
-    ? 1.0
-    : telemetry.tones.includes('voxel')
-      ? 0.55
-      : 0.25;
-  const distinctModes = telemetry.grainModes.length;
-  const grainScore =
-    distinctModes >= 2
-      ? 1.0
-      : telemetry.grainModes[0] === 'soft'
-        ? 0.7
-        : telemetry.grainModes[0] === 'none'
-          ? 0.5
-          : 0.45;
-  return 0.5 * bestTone + 0.5 * grainScore;
-};
 
 const toBakedKey = (
   property: 'position' | 'rotation' | 'scale',
@@ -125,12 +105,9 @@ const buildRigMetrics = (
   profile: AssetQualityProfile,
   model: CompiledModel,
   scene: AuditSceneGeometry,
-  telemetry: TelemetrySummary,
-  telemetryAvailable: boolean,
   raster: AuditRasterStats,
 ): { readonly metrics: readonly AuditSubmetric[]; readonly rigDetail: string } => {
   const w = PROFILE_WEIGHTS[profile];
-  const matRatio = materialCraftRatio(telemetry, telemetryAvailable);
   const rigInfo =
     profile === 'creature'
       ? creatureRigRatio(model, scene, model.animations)
@@ -143,15 +120,6 @@ const buildRigMetrics = (
   return {
     rigDetail: rigInfo.detail,
     metrics: [
-      auditSubmetric(
-        'rig.materialCraft',
-        'Tone & Material Grain Differentiation',
-        matRatio,
-        w.materialCraft,
-        matRatio,
-        1.0,
-        `tones=[${telemetry.tones.join(', ')}], grainModes=[${telemetry.grainModes.join(', ')}].`,
-      ),
       auditSubmetric(
         'rig.rigAndMotion',
         profile === 'creature' ? 'Skeleton Depth & Idle Motion' : 'Hierarchy & Rig Cleanliness',
@@ -178,27 +146,13 @@ export const evaluateRigPillar = (
   profile: AssetQualityProfile,
   model: CompiledModel,
   scene: AuditSceneGeometry,
-  telemetry: TelemetrySummary,
-  telemetryAvailable: boolean,
   raster: AuditRasterStats,
 ): { readonly pillar: AuditPillarReport; readonly deductions: readonly AuditDeduction[] } => {
   const w = PROFILE_WEIGHTS[profile];
-  const { metrics, rigDetail } = buildRigMetrics(
-    profile,
-    model,
-    scene,
-    telemetry,
-    telemetryAvailable,
-    raster,
-  );
+  const { metrics, rigDetail } = buildRigMetrics(profile, model, scene, raster);
   const deductions = [
     makeDeduction(
       metrics[0]!,
-      `Material craft (${metrics[0]!.detail}).`,
-      'Enable `tone painterly` and assign per-chart/face `grain soft|none|clustered` per material.',
-    ),
-    makeDeduction(
-      metrics[1]!,
       profile === 'creature'
         ? `Rig/motion incomplete (${rigDetail}).`
         : `Static hierarchy has empty orphan bones or lacks secondary structure (${rigDetail}).`,
@@ -207,14 +161,14 @@ export const evaluateRigPillar = (
         : 'Remove unused empty bones.',
     ),
     makeDeduction(
-      metrics[2]!,
-      `UV density/packing (${metrics[2]!.detail}).`,
+      metrics[1]!,
+      `UV density/packing (${metrics[1]!.detail}).`,
       'Use density = 2 for creature/prop (density = 1 for block) with consistent texel scale and auto-atlas.',
     ),
   ].filter((d): d is AuditDeduction => d !== null);
   const score = round2(metrics.reduce((sum, m) => sum + m.score, 0));
   return {
-    pillar: { id: 'rig', label: 'Materials, Rig & UV Craft', score, maxScore: w.rigMax, metrics },
+    pillar: { id: 'rig', label: 'Rig & UV Craft', score, maxScore: w.rigMax, metrics },
     deductions,
   };
 };

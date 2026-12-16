@@ -2,7 +2,6 @@ import { analyzeSceneGeometry } from '../../src/audit/model/geometry';
 import { parts, checkFinalPaint, checkCoverage, countPaintReads } from './eyepaint';
 import { pointDistanceToObb } from '../../src/audit/model/exprAudit';
 import type { SceneNode } from '../../src/model/scene';
-import * as oklch from '../../src/textures/oklch';
 import assert from 'node:assert/strict';
 import type { CompiledModel } from '../../src/model/compiled';
 import type { AuditSceneGeometry } from '../../src/audit/model/geometry';
@@ -112,13 +111,8 @@ const exercise = (model: CompiledModel, scene: AuditSceneGeometry, n: number, bi
     const sizes = findings.size();
     assert.equal(sizes.length, issues);
     if (issues) assert.equal(sizes[0]!.eyeAreaU2, 0.5);
-    assert.equal(findings.color().length, issues);
   });
-  assert.equal(
-    visits,
-    (issues ? 5 : 2) * n,
-    'read each cropped alpha and visible RGB channel once',
-  );
+  assert.equal(visits, 2 * n, 'read each cropped alpha channel once');
   assert.equal(findings.overhang().length, 0);
   assert.equal(findings.occlusion().length, 0);
   assert.ok(eyeFailure(sample, { profile: 'creature', findings, scene: geometry }));
@@ -182,7 +176,6 @@ export const checkExpressions = (model: CompiledModel, scene: AuditSceneGeometry
   tied(model, scene);
   checkFinalPaint(model);
   checkCoverage(model);
-  checkProfiles(model, scene);
   const a = sharedOwner(model, 32),
     b = sharedOwner(model, 64);
   for (const key of ['masks', 'corners', 'distances'] as const)
@@ -290,8 +283,7 @@ const sharedChart = (
   varied: boolean,
 ) => {
   const { sample, geometry, texture } = fixture(model, scene, n, '10');
-  let reads = 0,
-    conversions = 0;
+  let reads = 0;
   const canvasDetails = Array.from({ length: width }, (_, x) => ({
     id: 'run' + x,
     x,
@@ -323,68 +315,6 @@ const sharedChart = (
     { ...sample, scene: { ...sample.scene, nodes }, textures: { [texture.id]: atlas } },
     { ...geometry, obbs },
   );
-  const original = oklch.hexToOklch;
-  try {
-    Object.assign(oklch, {
-      hexToOklch(color: string) {
-        conversions++;
-        return original(color);
-      },
-    });
-    const results = findings.color();
-    assert.equal(results.length, n);
-    assert.equal(results[0]!.nodeId, 'slot0');
-    assert.equal(results[0]!.glowingRatio, 1);
-    assert.equal(conversions, 1);
-    return { reads, conversions };
-  } finally {
-    Object.assign(oklch, { hexToOklch: original });
-  }
-};
-
-const checkProfiles = (model: CompiledModel, scene: AuditSceneGeometry) => {
-  const { sample, geometry, texture } = fixture(model, scene, 3, '10');
-  const { cube } = parts(model);
-  const nodes = { ...sample.scene.nodes };
-  const uv = [0, 0, 2, 1] as const;
-  for (const box of geometry.obbs) {
-    if (box.isExpression) {
-      const node = nodes[box.nodeId]!;
-      assert.ok(node.kind === 'plane');
-      nodes[box.nodeId] = { ...node, faces: { ...node.faces, front: { ...node.faces.front, uv } } };
-    } else {
-      const x = box.nodeId === 'cube1' ? 2 : 3;
-      const north = { ...cube.faces.north, textureId: texture.id, uv: [x, 0, x + 1, 1] as const };
-      nodes[box.nodeId] = { ...cube, id: box.nodeId, faces: { ...cube.faces, north } };
-    }
-  }
-  const canvasDetails = ['#00ff00', '#000000', '#00ff00', '#000000'].map((color, x) => ({
-    x,
-    y: 0,
-    width: 1,
-    height: 1,
-    color,
-    id: String(x),
-    alpha: 255,
-  }));
-  const alphaMasks = [{ id: 'mask', x: 0, y: 0, width: 2, height: 1, bits: '10' }];
-
-  const color = (fills: typeof canvasDetails) => {
-    const atlas = { ...texture, raster: { ...texture.raster, alphaMasks, canvasDetails: fills } };
-    return createEyeFindings(
-      { ...sample, scene: { ...sample.scene, nodes }, textures: { [texture.id]: atlas } },
-      geometry,
-    ).color();
-  };
-  assert.deepEqual(
-    color(canvasDetails).map((hit) => hit.nodeId),
-    ['slot0', 'slot2'],
-  );
-  const black = { ...canvasDetails[2]!, id: 'cover', color: '#000000' };
-  const flat = color(canvasDetails.map((d) => (d.x === 2 ? black : d)));
-  assert.deepEqual(
-    flat.map((hit) => hit.nodeId),
-    ['slot0', 'slot1', 'slot2'],
-  );
-  assert.deepEqual(color([...canvasDetails, black]), flat);
+  assert.equal(findings.size().length, 0);
+  return { reads };
 };

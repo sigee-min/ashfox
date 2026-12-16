@@ -8,6 +8,7 @@
  */
 
 const fs = require('node:fs');
+const ts = require('typescript');
 const path = require('node:path');
 
 const IDENT = '[A-Za-z_$][A-Za-z0-9_$]*';
@@ -231,19 +232,79 @@ const addCSharpParameterKeys = (code, specType, bound) => {
   }
 };
 
-const addDerivedSpecKeys = (root, libraryCode, specFile, source, bound) => {
-  const abs = specFile ? path.join(root, specFile) : '';
-  if (!abs || !fs.existsSync(abs)) return;
-  const derivedRe =
-    /export const ([A-Z0-9_]+)(?:\s*:[^=]+)?\s*=\s*Object\.freeze\(\{([\s\S]*?)\}\);/g;
-  const accRe = new RegExp(`\\b${escapeRegExp(source)}\\s*\\.\\s*(${IDENT})`, 'g');
-  for (const m of fs.readFileSync(abs, 'utf8').matchAll(derivedRe)) {
-    if (m[1] === source || !new RegExp(`\\b${m[1]}\\b`).test(libraryCode)) continue;
-    for (const k of m[2].matchAll(accRe)) bound.add(k[1]);
+const declarations = (file, exportedOnly = false) => {
+  const result = new Map();
+  for (const statement of file.statements) {
+    if (!ts.isVariableStatement(statement)) continue;
+    if (exportedOnly && !statement.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword))
+      continue;
+    for (const decl of statement.declarationList.declarations)
+      if (decl.initializer) result.set(decl.name.getText(file), decl.initializer);
+  }
+  return result;
+};
+
+// Resolve actual Three host expressions once, excluding declarations, comments
+// and string contents. Keep the shader only when passed to the section parser.
+const threeProjections = (host) => {
+  if (!host) return;
+  const file = ts.createSourceFile(host.fileName, host.content, ts.ScriptTarget.Latest, true);
+  const indexed = new Map(),
+    calls = new Set(),
+    sections = new Set(),
+    bindings = declarations(file);
+  const visit = (node) => {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+      calls.add(node.expression.text);
+      if (node.expression.text === 'parseGlslSections' && node.arguments.length === 1)
+        sections.add(node.arguments[0].getText(file));
+    }
+    if (ts.isPropertyAccessExpression(node) && ts.isElementAccessExpression(node.expression)) {
+      const table = node.expression.expression.getText(file);
+      if (!indexed.has(table)) indexed.set(table, new Set());
+      indexed.get(table).add(node.name.text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  const shaders = [];
+  for (const name of sections) {
+    const value = bindings.get(name);
+    if (value && ts.isStringLiteral(value)) shaders.push(value.text);
+  }
+  return { indexed, calls, bindings, shaders };
+};
+
+const addDerivedSpecKeys = (root, library, specFile, source, host, bound) => {
+  if (!specFile || !fs.existsSync(path.join(root, specFile))) return;
+  const text = fs.readFileSync(path.join(root, specFile), 'utf8');
+  const spec = ts.createSourceFile(specFile, text, ts.ScriptTarget.Latest);
+  const bindings = declarations(spec, true);
+  const emitted = (name) =>
+    host?.bindings.get(name)?.getText() === bindings.get(name)?.getText(spec);
+  const projected = host && bindings.has(source) && emitted(source);
+  if (projected) for (const key of host.indexed.get(source) ?? []) bound.add(key);
+  for (const [name, value] of bindings) {
+    if (name === source) continue;
+    if (ts.isArrowFunction(value)) {
+      if (!projected || !host.calls.has(name) || !emitted(name)) continue;
+      if (!new RegExp(`\\b${escapeRegExp(name)}\\s*\\(`).test(library)) continue;
+    } else {
+      if (
+        !ts.isCallExpression(value) ||
+        value.expression.getText(spec) !== 'Object.freeze' ||
+        !value.arguments.length ||
+        !ts.isObjectLiteralExpression(value.arguments[0])
+      )
+        continue;
+      if (!new RegExp(`\\b${escapeRegExp(name)}\\b`).test(library)) continue;
+    }
+    addAliasKeyAccesses(stripComments(value.getText(spec), '.ts').code, [source], bound);
   }
 };
 
 module.exports = Object.freeze({
+  threeProjections,
   IDENT,
   addAliasKeyAccesses,
   addCSharpParameterKeys,

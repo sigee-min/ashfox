@@ -22,7 +22,7 @@ import { evaluateHandheldGripGate, evaluateNoBakedHandheldWeaponsGate } from './
 const structuralGate = (
   profile: AssetQualityProfile,
   scene: AuditSceneGeometry,
-  craft?: CraftFloorReport,
+  craft: CraftFloorReport,
 ): AuditGateResult => {
   const parts = scene.obbs.length;
   const minOk =
@@ -37,9 +37,7 @@ const structuralGate = (
       : profile === 'prop'
         ? `prop requires >= 3 visible parts (got ${parts}).`
         : `block requires >= 1 visible part (got ${parts}).`;
-  const craftFail = minOk
-    ? craft?.blockingFailures.find((c) => c.id !== 'craft.pbrHeadroom')
-    : undefined;
+  const craftFail = minOk ? craft.blockingFailures[0] : undefined;
   if (craftFail) {
     return {
       id: 'profile_structural_minimum',
@@ -72,7 +70,6 @@ const preGrainGate = (
   telemetry: TelemetrySummary,
   telemetryAvailable: boolean,
   raster: AuditRasterStats,
-  craft?: CraftFloorReport,
 ): AuditGateResult => {
   if (!telemetryAvailable) {
     const ok = raster.lumRange >= 0.06;
@@ -89,23 +86,6 @@ const preGrainGate = (
     };
   }
   const ok = telemetry.globalDeltaRatio >= 0.05 && telemetry.maxDistinctRoles >= 2;
-  const pbrFail = ok
-    ? craft?.blockingFailures.find((c) => c.id === 'craft.pbrHeadroom')
-    : undefined;
-  if (pbrFail) {
-    return {
-      id: 'pre_grain_authored_floor',
-      passed: false,
-      message: `${pbrFail.id}: ${pbrFail.summary}`,
-      targets: pbrFail.targets,
-      fix: pbrFail.fix,
-      suggestedFix: {
-        target: pbrFail.targets[0] ?? 'surface',
-        field: 'pbr',
-        hint: pbrFail.fix,
-      },
-    };
-  }
   const fix =
     'Add multi-role patterns (gradient, border, stripe, ao) or stamps on charts before grain.';
   return {
@@ -354,21 +334,6 @@ const expressionEyeSizeGate = (details: ReturnType<EyeFindings['size']>): AuditG
   };
 };
 
-const expressionNaturalEyeGate = (details: ReturnType<EyeFindings['color']>): AuditGateResult => {
-  const first = details[0];
-  return {
-    id: 'natural_eye_chromaticity',
-    passed: details.length === 0,
-    message:
-      details.length === 0
-        ? 'All non-emissive eye expression_slots use natural OKLCH iris tones.'
-        : `${details.length} non-emissive eye slot(s) contain bright glowing/LED irises (C=${first!.maxChroma.toFixed(2)}, ${Math.round(first!.glowingRatio * 100)}% neon texels).`,
-    targets: details.slice(0, 6).map((d) => d.nodeId),
-    fix: 'Replace bright neon/LED iris hues with natural hazel, deep amber, slate-blue, forest, or charcoal OKLCH tones (unless emissive/magical).',
-    ...(first ? { suggestedFix: first.suggestedFix } : {}),
-  };
-};
-
 /** Evaluate all deterministic hard quality gates across geometry, rigs, expressions, and textures. */
 export const evaluateHardGates = (
   profile: AssetQualityProfile,
@@ -402,13 +367,12 @@ export const evaluateHardGates = (
     expressionOverhangGate(eyes.overhang()),
     expressionOcclusionGate(eyes.occlusion()),
     expressionEyeSizeGate(eyes.size()),
-    expressionNaturalEyeGate(eyes.color()),
     evaluateHandheldGripGate(model, scene, rawTelemetry),
     evaluateNoBakedHandheldWeaponsGate(model, scene, rawTelemetry),
     ...evaluateVehicleCabinGates(model, scene, rawTelemetry),
     evaluateJointIntegrityGate(model, scene),
     textureCoverageGate(raster),
-    preGrainGate(telemetry, telemetryAvailable, raster, craft),
+    preGrainGate(telemetry, telemetryAvailable, raster),
     antiNoiseCoherenceGate(raster),
     structuralGate(profile, scene, craft),
   ];

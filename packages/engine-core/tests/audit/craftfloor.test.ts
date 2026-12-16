@@ -366,6 +366,17 @@ assert.equal(
 );
 assert.ok(hero.score >= 85, `expected high-craft hero >= 85, got ${hero.score}`);
 
+const singleGrain = compileAndAudit(
+  highCraftGriffinSource().map((file) => ({
+    ...file,
+    source: file.source
+      .replaceAll('grain = brushed;', 'grain = soft;')
+      .replace('tone painterly;', 'tone voxel;'),
+  })),
+).report;
+assert.deepEqual(singleGrain.pillars[2], hero.pillars[2]);
+assert.equal(singleGrain.passed, true);
+
 // 2. Allowed wedge on weapon/pauldron/horn/fin still passes cleanly!
 const heroWithArmorWedge = compileAndAudit(
   highCraftGriffinSource({
@@ -374,31 +385,26 @@ const heroWithArmorWedge = compileAndAudit(
 ).report;
 assert.equal(heroWithArmorWedge.passed, true, JSON.stringify(failedGateIds(heroWithArmorWedge)));
 
-// 3. Forbidden large wedge on chest/breast/muzzle/snout/boot fails craft.primitiveAppropriateness!
 const wedgeChest = compileAndAudit(
   highCraftGriffinSource({
     extraTorso: `wedge breast { at = (-4u, 9.5u, -10.5u); size = (8u, 7u, 4u); slope = north; surface = skin.aux; }`,
   }),
 ).report;
-assert.equal(wedgeChest.passed, false);
-assert.equal(hasCraftFailure(wedgeChest, 'craft.primitiveAppropriateness'), true);
+assert.equal(wedgeChest.passed, true, JSON.stringify(failedGateIds(wedgeChest)));
 
 const wedgeSnout = compileAndAudit(
   highCraftGriffinSource({
     extraHead: `wedge muzzle { at = (-2u, 16.5u, -14u); size = (4u, 3u, 4u); slope = north; surface = skin.aux; }`,
   }),
 ).report;
-assert.equal(wedgeSnout.passed, false);
-assert.equal(hasCraftFailure(wedgeSnout, 'craft.primitiveAppropriateness'), true);
+assert.equal(wedgeSnout.passed, true, JSON.stringify(failedGateIds(wedgeSnout)));
 
-// 4. Bare single cylinder on furry/feathered tail fails craft.primitiveAppropriateness!
 const cylTail = compileAndAudit(
   highCraftGriffinSource({
     extraTail: `cylinder tail_stick { at = (0u, 10u, 8u); radius = 2u; radius_top = 2u; height = 7u; sides = 8; axis = z; surface = skin.aux; }`,
   }),
 ).report;
-assert.equal(cylTail.passed, false);
-assert.equal(hasCraftFailure(cylTail, 'craft.primitiveAppropriateness'), true);
+assert.equal(cylTail.passed, true, JSON.stringify(failedGateIds(cylTail)));
 
 // 5. Forehead googly eyes (> 68% skull height) & winged front cross-eyes fail craft.eyePlacement!
 for (const options of [{ foreheadEyes: true }, { frontCrossEyes: true }]) {
@@ -451,13 +457,10 @@ const stickLeg = compileAndAudit(
 assert.equal(stickLeg.passed, false);
 assert.equal(hasCraftFailure(stickLeg, 'craft.limbCoherence'), true);
 
-// 9. Metallic charcoal crush (L < 0.42) & large matte white clip (L > 0.94) fail craft.pbrHeadroom!
 const darkMetal = compileAndAudit(highCraftGriffinSource({ darkMetal: true })).report;
-assert.equal(darkMetal.passed, false);
-assert.equal(hasCraftFailure(darkMetal, 'craft.pbrHeadroom'), true);
+assert.equal(darkMetal.passed, true, JSON.stringify(failedGateIds(darkMetal)));
 
 const whiteClip = compileAndAudit(highCraftGriffinSource({ clippedWhite: true })).report;
-assert.equal(whiteClip.passed, false);
-assert.equal(hasCraftFailure(whiteClip, 'craft.pbrHeadroom'), true);
+assert.equal(whiteClip.passed, true, JSON.stringify(failedGateIds(whiteClip)));
 
 console.log(`craftFloor tests ok (hero=${hero.score})`);
