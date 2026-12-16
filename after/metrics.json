@@ -1,0 +1,309 @@
+{
+  "phase": "new",
+  "commit": "a06bc045a",
+  "width": 720,
+  "height": 432,
+  "quality": "balanced",
+  "gpu": {
+    "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+    "vendor": "Google Inc. (Apple)",
+    "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4 Pro, Unspecified Version)",
+    "hasTimerQuery": true
+  },
+  "pomonaStandalone": {
+    "pomona_standalone_3q": {
+      "timerQueryUsed": true,
+      "samples": 24,
+      "gpuMedianMs": 0.329,
+      "gpuP95Ms": 0.334,
+      "gpuMeanMs": 0.348,
+      "cpuMedianMs": 0.1,
+      "cpuP95Ms": 0.1,
+      "calls": 5,
+      "triangles": 904,
+      "textures": 9,
+      "geometries": 3,
+      "programs": 5,
+      "textureMemoryBytes": 2621439,
+      "overdraw": {
+        "leafMeshes": 1,
+        "coveredPixels": 52881,
+        "coveredPct": 17,
+        "meanOverdraw": 4.7,
+        "p95Overdraw": 12,
+        "maxOverdraw": 18,
+        "viewportOverdraw": 0.799
+      }
+    }
+  },
+  "speciesGrove": {
+    "oak_3q": {
+      "timerQueryUsed": true,
+      "samples": 24,
+      "gpuMedianMs": 2.287,
+      "gpuP95Ms": 2.391,
+      "gpuMeanMs": 2.176,
+      "cpuMedianMs": 0.4,
+      "cpuP95Ms": 0.6,
+      "calls": 38,
+      "triangles": 247713,
+      "textures": 34,
+      "geometries": 16,
+      "programs": 18,
+      "textureMemoryBytes": 14069675,
+      "overdraw": {
+        "leafMeshes": 4,
+        "coveredPixels": 198103,
+        "coveredPct": 63.69,
+        "meanOverdraw": 7.91,
+        "p95Overdraw": 20,
+        "maxOverdraw": 40,
+        "viewportOverdraw": 5.036
+      }
+    },
+    "grove_view": {
+      "timerQueryUsed": true,
+      "samples": 24,
+      "gpuMedianMs": 3.2,
+      "gpuP95Ms": 3.456,
+      "gpuMeanMs": 2.989,
+      "cpuMedianMs": 0.4,
+      "cpuP95Ms": 0.5,
+      "calls": 38,
+      "triangles": 247737,
+      "textures": 34,
+      "geometries": 16,
+      "programs": 18,
+      "textureMemoryBytes": 14069675,
+      "overdraw": {
+        "leafMeshes": 4,
+        "coveredPixels": 112933,
+        "coveredPct": 36.31,
+        "meanOverdraw": 6.41,
+        "p95Overdraw": 16,
+        "maxOverdraw": 33,
+        "viewportOverdraw": 2.328
+      }
+    }
+  },
+  "floatingOrchard": {
+    "fo_near_crossing": {
+      "timerQueryUsed": true,
+      "samples": 24,
+      "gpuMedianMs": 1.667,
+      "gpuP95Ms": 1.746,
+      "gpuMeanMs": 1.727,
+      "cpuMedianMs": 0.4,
+      "cpuP95Ms": 0.5,
+      "calls": 46,
+      "triangles": 191679,
+      "textures": 41,
+      "geometries": 23,
+      "programs": 27,
+      "textureMemoryBytes": 8389887,
+      "overdraw": {
+        "leafMeshes": 4,
+        "coveredPixels": 62874,
+        "coveredPct": 20.21,
+        "meanOverdraw": 5.23,
+        "p95Overdraw": 13,
+        "maxOverdraw": 23,
+        "viewportOverdraw": 1.056
+      }
+    },
+    "fo_distant_vista": {
+      "timerQueryUsed": true,
+      "samples": 24,
+      "gpuMedianMs": 3.415,
+      "gpuP95Ms": 3.777,
+      "gpuMeanMs": 3.154,
+      "cpuMedianMs": 0.4,
+      "cpuP95Ms": 0.5,
+      "calls": 46,
+      "triangles": 168169,
+      "textures": 41,
+      "geometries": 26,
+      "programs": 27,
+      "textureMemoryBytes": 8389887,
+      "overdraw": {
+        "leafMeshes": 4,
+        "coveredPixels": 68805,
+        "coveredPct": 22.12,
+        "meanOverdraw": 4.67,
+        "p95Overdraw": 12,
+        "maxOverdraw": 33,
+        "viewportOverdraw": 1.032
+      }
+    },
+    "fo_far_lod": {
+      "timerQueryUsed": true,
+      "samples": 24,
+      "gpuMedianMs": 2.198,
+      "gpuP95Ms": 2.825,
+      "gpuMeanMs": 2.151,
+      "cpuMedianMs": 0.4,
+      "cpuP95Ms": 0.7,
+      "calls": 36,
+      "triangles": 45511,
+      "textures": 41,
+      "geometries": 38,
+      "programs": 27,
+      "textureMemoryBytes": 8389887,
+      "overdraw": {
+        "leafMeshes": 4,
+        "coveredPixels": 8392,
+        "coveredPct": 2.7,
+        "meanOverdraw": 3.04,
+        "p95Overdraw": 7,
+        "maxOverdraw": 15,
+        "viewportOverdraw": 0.082
+      }
+    }
+  },
+  "lodTrace": [
+    {
+      "frame": "lod_00",
+      "lods": {
+        "c_0_0_1": 0,
+        "c_1_0_1": 0,
+        "c_0_1_1": 0,
+        "c_1_1_1": 0
+      }
+    },
+    {
+      "frame": "lod_01",
+      "lods": {
+        "c_0_0_1": 0,
+        "c_1_0_1": 0,
+        "c_0_1_1": 0,
+        "c_1_1_1": 0
+      }
+    },
+    {
+      "frame": "lod_02",
+      "lods": {
+        "c_0_0_1": 1,
+        "c_1_0_1": 0,
+        "c_0_1_1": 0,
+        "c_1_1_1": 0
+      }
+    },
+    {
+      "frame": "lod_03",
+      "lods": {
+        "c_0_0_1": 1,
+        "c_1_0_1": 1,
+        "c_0_1_1": 1,
+        "c_1_1_1": 0
+      }
+    },
+    {
+      "frame": "lod_04",
+      "lods": {
+        "c_0_0_1": 2,
+        "c_1_0_1": 1,
+        "c_0_1_1": 1,
+        "c_1_1_1": 0
+      }
+    },
+    {
+      "frame": "lod_05",
+      "lods": {
+        "c_0_0_1": 2,
+        "c_1_0_1": 1,
+        "c_0_1_1": 1,
+        "c_1_1_1": 0
+      }
+    },
+    {
+      "frame": "lod_06",
+      "lods": {
+        "c_0_0_1": 2,
+        "c_1_0_1": 2,
+        "c_0_1_1": 2,
+        "c_1_1_1": 0
+      }
+    },
+    {
+      "frame": "lod_07",
+      "lods": {
+        "c_0_0_1": 2,
+        "c_1_0_1": 2,
+        "c_0_1_1": 2,
+        "c_1_1_1": 1
+      }
+    },
+    {
+      "frame": "lod_08",
+      "lods": {
+        "c_0_0_1": 2,
+        "c_1_0_1": 2,
+        "c_0_1_1": 2,
+        "c_1_1_1": 1
+      }
+    },
+    {
+      "frame": "lod_09",
+      "lods": {
+        "c_0_0_1": 2,
+        "c_1_0_1": 2,
+        "c_0_1_1": 2,
+        "c_1_1_1": 2
+      }
+    },
+    {
+      "frame": "lod_10",
+      "lods": {
+        "c_0_0_1": 2,
+        "c_1_0_1": 2,
+        "c_0_1_1": 2,
+        "c_1_1_1": 2
+      }
+    },
+    {
+      "frame": "lod_11",
+      "lods": {
+        "c_0_0_1": 2,
+        "c_1_0_1": 2,
+        "c_0_1_1": 2,
+        "c_1_1_1": 2
+      }
+    },
+    {
+      "frame": "lod_12",
+      "lods": {
+        "c_0_0_1": 2,
+        "c_1_0_1": 2,
+        "c_0_1_1": 2,
+        "c_1_1_1": 2
+      }
+    },
+    {
+      "frame": "lod_13",
+      "lods": {
+        "c_0_0_1": 2,
+        "c_1_0_1": 2,
+        "c_0_1_1": 2,
+        "c_1_1_1": 2
+      }
+    },
+    {
+      "frame": "lod_14",
+      "lods": {
+        "c_0_0_1": 2,
+        "c_1_0_1": 2,
+        "c_0_1_1": 2,
+        "c_1_1_1": 2
+      }
+    },
+    {
+      "frame": "lod_15",
+      "lods": {
+        "c_0_0_1": 2,
+        "c_1_0_1": 2,
+        "c_0_1_1": 2,
+        "c_1_1_1": 2
+      }
+    }
+  ]
+}
