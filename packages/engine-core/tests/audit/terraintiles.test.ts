@@ -286,7 +286,9 @@ for (const tileId of [
 // 6. Plaster and terracotta tiles are C1-continuous across [0, 1] tile boundaries and isotropic.
 const eps = 1 / 65536;
 for (const tileId of ['plaster_white', 'plaster_cream', 'terracotta', 'red_terracotta'] as const) {
-  const fn = surfaceSampler(testRecord(tileId).recipe.value);
+  const rec = testRecord(tileId).recipe;
+  assert.equal(rec.schema, 'surface_texture');
+  const fn = surfaceSampler(rec.value);
   for (const t of [0.1, 0.37, 0.63, 0.9]) {
     const u0 = fn(0, t);
     const u1 = fn(1, t);

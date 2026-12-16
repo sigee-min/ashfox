@@ -23,6 +23,7 @@ import { ensureGltfSampler } from '../material/atlasPack';
 import { buildGltfMaterial } from '../material/material';
 import type { PackedStructureLayerAsset } from '../structure/atlasSlice';
 import type { UvTransform } from '../mesh/vertexLayout';
+import { buildTreeLeafBlockMaterial } from '../world/worldLeafBlocks';
 
 interface LodMaterialState {
   readonly textures: GltfTexture[];
@@ -148,6 +149,25 @@ export const resolveLodMaterial = (
   const hit = mats.get(key);
   if (hit !== undefined) return hit;
   if (uvTx) st.usesTextureTransform = true;
+  const mid = st.materials.push(mat) - 1;
+  mats.set(key, mid);
+  return mid;
+};
+
+/** Resolve or create the canonical `world_leaf_block` material for structure LOD crown batches. */
+export const resolveLodFoliageMaterial = (
+  st: LodMaterialState,
+  tex: TextureAsset | undefined,
+  mats: Map<string, number>,
+  preEncoded?: ReadonlyMap<string, PackedStructureLayerAsset>,
+): number | undefined => {
+  if (!tex) return undefined;
+  const resolved = ensureLodTexture(st, tex, preEncoded);
+  if (resolved === undefined) return undefined;
+  const mat = buildTreeLeafBlockMaterial(resolved.tid, resolved.mrTid, resolved.normalTid);
+  const key = JSON.stringify(mat);
+  const hit = mats.get(key);
+  if (hit !== undefined) return hit;
   const mid = st.materials.push(mat) - 1;
   mats.set(key, mid);
   return mid;

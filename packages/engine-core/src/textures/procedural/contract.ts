@@ -21,6 +21,8 @@ export interface ProceduralSurface {
   readonly reliefDepthM: number;
   readonly ao: Float32Array;
   readonly roughness: Float32Array;
+  /** Optional analytic tangent-space unit normals `[nx, ny, nz]` per texel. */
+  readonly normals?: Float32Array;
   readonly metallic: number;
   readonly regions: readonly string[];
   readonly authored: { readonly height: boolean; readonly roughness: boolean };

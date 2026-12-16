@@ -1,195 +1,184 @@
 ashfox 1
 module canopy {
-  export design crown_oak : leaf_texture {
-    relief = 0.01;
-    ramp = [#284a1c, #3e6c2a, #568a36, #72a644, #000000, #000000];
-    roughness = { base = 0.82; from_height = -0.2; };
-    shape = rect; transform = none; translucency = 0.34;
-    cluster_layout = [
-      "dml.mhl.dml..hd.", "mh.mm.dmlh.dmm.l", ".dmh.dmhl.dmm.l.", "ml.dmh.mmhl.dm.m",
-      "hldm..dmhlmm..hl", "dmh.mhl..dmh.mhd", ".dm.dmh.mhl.dmm.", "mhlmm..dmlmh.mmd",
-      "dmmh.mhl.dmh..ml", ".dmh..dmhldmm.l.", "ml.dmh..dmhlm.dm", "hldmm.lmmd.dm.ld",
-      "dmhl.dmh.mhl.dm.", ".dmmh..dm.dmh.m.", "mhl.dmmh.mhl.dm.", "dm.mhl.dmm.l.mh."
-    ];
+  export design crown_oak : leaf_cluster {
+    seed = 101;
+    shape = lobed;
+    density = 0.78;
+    leaf_scale = 1.05;
+    relief = 0.014;
+    twig_color = #443322;
+    ramp = [#24441a, #396426, #528434, #6ea242];
+    roughness = { base = 0.86; from_height = -0.28; };
+    translucency = 0.34;
   }
-  export design crown_birch : leaf_texture {
-    relief = 0.01;
-    ramp = [#4e722a, #6e9838, #8eb848, #b0d45c, #000000, #000000];
-    roughness = { base = 0.82; from_height = -0.2; };
-    shape = rect; transform = none; translucency = 0.34;
-    cluster_layout = [
-      ".mlh.dml.hlm.dm.", "ml.dm.mlh.dml.md", "dml.hlm.dml.hlm.", ".hlmd..mlhdm.hl.",
-      "ml.dmlh.dmlh.dm.", "hdm.ml.dm.mlhdm.", ".dml.hlmdm.dmlh.", "mlhdm.dmlh.mlh..",
-      "dml.hlm.mlh.dml.", ".mlh.dml.hlmdm..", "hlmdm.mlh.dml.md", "dm.mlh.dmlh.dml.",
-      ".hlm.dml.hlmdm.l", "ml.dm.hlm.ml.dmh", "dml.mlh.dml.hlm.", ".mlh.dm.mlh.dml."
-    ];
+  export design crown_birch : leaf_cluster {
+    seed = 202;
+    shape = ovate;
+    density = 0.66;
+    leaf_scale = 0.78;
+    relief = 0.011;
+    twig_color = #6b5e4c;
+    ramp = [#4a6e28, #6b9536, #8cb646, #aed25a];
+    roughness = { base = 0.86; from_height = -0.28; };
+    translucency = 0.42;
   }
-  export design crown_conifer : leaf_texture {
-    relief = 0.01;
-    ramp = [#18342e, #244c42, #326254, #447864, #000000, #000000];
-    roughness = { base = 0.82; from_height = -0.2; };
-    shape = rect; transform = none; translucency = 0.34;
-    cluster_layout = [
-      "dml.hmd.dml.hmd.", "ml.md.dmlh.d.dml", ".dmlhm.ml.mdm.hd", "mhd.dmlh.dml.md.",
-      "dmlh.d.dml.hmdm.", ".mlh.dmlhmd.dm.h", "dmdmlh..dmlhm.dm", "hlm.dmlh.dml.md.",
-      ".dmlhm.dmlh.dm.h", "mlh.d.dmlh.d.dml", "dml.hmdm..hmd.mh", ".dmlhmd.dmlhmd..",
-      "mhd.dmlh..dmlh.d", "dmlhm.dmlh.dml.h", ".mlhmd.dml.md.dm", "dm.dmlh..dml.hmd"
-    ];
+  export design crown_conifer : leaf_cluster {
+    seed = 303;
+    shape = needle;
+    density = 0.88;
+    leaf_scale = 0.94;
+    relief = 0.016;
+    twig_color = #3b2a1e;
+    ramp = [#143030, #1f4b4a, #2c6560, #3d7d74];
+    roughness = { base = 0.86; from_height = -0.28; };
+    translucency = 0.24;
   }
-  export design crown_palm : leaf_texture {
-    relief = 0.01;
-    ramp = [#325a1a, #4e8426, #6ca634, #8cc444, #000000, #000000];
-    roughness = { base = 0.82; from_height = -0.2; };
-    shape = rect; transform = none; translucency = 0.34;
-    cluster_layout = [
-      "mlh.dmlh.mlh.dm.", "dml..mlh.dmlh.ml", ".mlhd.dmlh.mlhd.", "h.dmlh.mlh.dmlh.",
-      "lh.mlhd.dm.h.mlh", "dml..mlh.dmlh.dm", ".dmlh.dmlh.mlhd.", "mlh.mlh.dm.h.ml.",
-      "dmlh.dm.h.mlh.dm", ".mlhd.mlh.dmlhd.", "lh.dmlh.dml..mlh", "dmlh.mlhd.ml..dm",
-      ".dmlh.mlh.dmlh..", "mlh.dml..mlhd.lh", "dmlh.mlh.dml..dm", ".mlh.dmlh.mlh.d."
-    ];
+  export design crown_palm : leaf_cluster {
+    seed = 404;
+    shape = frond;
+    density = 0.74;
+    leaf_scale = 1.12;
+    relief = 0.014;
+    twig_color = #4f6426;
+    ramp = [#305818, #4b8124, #69a432, #8ac242];
+    roughness = { base = 0.86; from_height = -0.28; };
+    translucency = 0.38;
   }
-  export design crown_shrub : leaf_texture {
-    relief = 0.01;
-    ramp = [#22421c, #345e28, #487a34, #5e9242, #000000, #000000];
-    roughness = { base = 0.82; from_height = -0.2; };
-    shape = rect; transform = none; translucency = 0.34;
-    cluster_layout = [
-      "dmh..dmhl.dmhl.d", "mhlm..mhlmd.mh.m", ".dmhl..dmhlm.dmh", "hlm.dmh.d.dmhlm.",
-      "dmhlm.mh.m.dmh.d", ".mhlm..dmhlm.mh.", "dm.dmhl..dmhl.dm", "mhlm.dmh.m.mhlm.",
-      "dmhl..mhlmd.dmh.", ".dmhld.dmhlm.dm.", "hlm.dmhl.dmhl.hl", "dmhlm.mh.m.dmh.d",
-      ".mhlmd.dmh.m.mhl", "dm.dmhl..dmhl.dm", "mhlm.dmhl.mhlm..", "dmh.mhlm..dmhl.m"
-    ];
+  export design crown_shrub : leaf_cluster {
+    seed = 505;
+    shape = ovate;
+    density = 0.82;
+    leaf_scale = 0.84;
+    relief = 0.012;
+    twig_color = #3b3022;
+    ramp = [#203e1a, #325a26, #467632, #5c9040];
+    roughness = { base = 0.86; from_height = -0.28; };
+    translucency = 0.30;
   }
-  export design crown_berry : leaf_texture {
-    relief = 0.01;
-    ramp = [#22421c, #345e28, #487a34, #5e9242, #ec485a, #b21a2c];
-    roughness = { base = 0.82; from_height = -0.2; };
-    shape = rect; transform = none; translucency = 0.34;
-    cluster_layout = [
-      "dmh..dmhl.dmhl.d", "mhlm..gbmd.mhlm.", ".dmhl..bbhlm.dmh", "hlm.dmh.d.dmhlm.",
-      "dmhlm.mh.m.gbh.d", ".mhlm..dmhlm.bb.", "dm.gbhl..dmhl.dm", "mhlm.bbh.m.mhlm.",
-      "dmhl..mhlmd.dmh.", ".dmhld.dmhlm.gb.", "hlm.dmhl.dmhl.bb", "dmhlm.gb.m.dmh.d",
-      ".mhlmd.bbh.m.mhl", "dm.dmhl..dmhl.dm", "mhlm.dmhl.gbhm..", "dmh.mhlm..bbhl.m"
-    ];
+  export design crown_berry : leaf_cluster {
+    seed = 606;
+    shape = ovate;
+    accent = berry;
+    accent_ramp = [#9e1828, #d82e40, #f45c6c];
+    density = 0.80;
+    leaf_scale = 0.92;
+    relief = 0.015;
+    twig_color = #423121;
+    ramp = [#22421c, #345e28, #487a34, #5e9242];
+    roughness = { base = 0.86; from_height = -0.28; };
+    translucency = 0.34;
   }
-  export design crown_willow : leaf_texture {
-    relief = 0.01;
-    ramp = [#3a6028, #568034, #749e42, #94ba54, #000000, #000000];
-    roughness = { base = 0.82; from_height = -0.2; };
-    shape = rect; transform = transpose; translucency = 0.34;
-    cluster_layout = [
-      "mlh.dmlh.mlh.dm.", "dml..mlh.dmlh.ml", ".mlhd.dmlh.mlhd.", "h.dmlh.mlh.dmlh.",
-      "lh.mlhd.dm.h.mlh", "dml..mlh.dmlh.dm", ".dmlh.dmlh.mlhd.", "mlh.mlh.dm.h.ml.",
-      "dmlh.dm.h.mlh.dm", ".mlhd.mlh.dmlhd.", "lh.dmlh.dml..mlh", "dmlh.mlhd.ml..dm",
-      ".dmlh.mlh.dmlh..", "mlh.dml..mlhd.lh", "dmlh.mlh.dml..dm", ".mlh.dmlh.mlh.d."
-    ];
+  export design crown_willow : leaf_cluster {
+    seed = 707;
+    shape = lanceolate;
+    density = 0.72;
+    leaf_scale = 0.96;
+    relief = 0.012;
+    twig_color = #555232;
+    ramp = [#385e26, #547e32, #729c40, #92b852];
+    roughness = { base = 0.86; from_height = -0.28; };
+    translucency = 0.40;
   }
-  export design crown_sakura : leaf_texture {
-    relief = 0.01;
-    ramp = [#b05c76, #d6849e, #eeaabe, #fcceda, #ffecf2, #7a483e];
-    roughness = { base = 0.82; from_height = -0.2; };
-    shape = rect; transform = mirror; translucency = 0.34;
-    cluster_layout = [
-      "dmh..dmhl.dmhl.d", "mhlm..gbmd.mhlm.", ".dmhl..bbhlm.dmh", "hlm.dmh.d.dmhlm.",
-      "dmhlm.mh.m.gbh.d", ".mhlm..dmhlm.bb.", "dm.gbhl..dmhl.dm", "mhlm.bbh.m.mhlm.",
-      "dmhl..mhlmd.dmh.", ".dmhld.dmhlm.gb.", "hlm.dmhl.dmhl.bb", "dmhlm.gb.m.dmh.d",
-      ".mhlmd.bbh.m.mhl", "dm.dmhl..dmhl.dm", "mhlm.dmhl.gbhm..", "dmh.mhlm..bbhl.m"
-    ];
+  export design crown_sakura : leaf_cluster {
+    seed = 808;
+    shape = blossom;
+    accent_ramp = [#ffecf2, #fcceda, #d46c8a];
+    density = 0.76;
+    leaf_scale = 0.96;
+    relief = 0.012;
+    twig_color = #5b3a34;
+    ramp = [#c86888, #e68aa8, #f8b0c8, #ffd4e2];
+    roughness = { base = 0.86; from_height = -0.28; };
+    translucency = 0.48;
   }
-  export design crown_maple_autumn : leaf_texture {
-    relief = 0.01;
-    ramp = [#802416, #b03a1c, #d46022, #ec9434, #000000, #000000];
-    roughness = { base = 0.82; from_height = -0.2; };
-    shape = rect; transform = mirror; translucency = 0.34;
-    cluster_layout = [
-      "dmh..dmhl.dmhl.d", "mhlm..mhlmd.mh.m", ".dmhl..dmhlm.dmh", "hlm.dmh.d.dmhlm.",
-      "dmhlm.mh.m.dmh.d", ".mhlm..dmhlm.mh.", "dm.dmhl..dmhl.dm", "mhlm.dmh.m.mhlm.",
-      "dmhl..mhlmd.dmh.", ".dmhld.dmhlm.dm.", "hlm.dmhl.dmhl.hl", "dmhlm.mh.m.dmh.d",
-      ".mhlmd.dmh.m.mhl", "dm.dmhl..dmhl.dm", "mhlm.dmhl.mhlm..", "dmh.mhlm..dmhl.m"
-    ];
+  export design crown_maple_autumn : leaf_cluster {
+    seed = 909;
+    shape = palmate;
+    density = 0.76;
+    leaf_scale = 1.05;
+    relief = 0.014;
+    twig_color = #4b2d22;
+    ramp = [#a42814, #ce4218, #ea681e, #fc9a32];
+    roughness = { base = 0.86; from_height = -0.28; };
+    translucency = 0.40;
   }
-  export design crown_spruce_snow : leaf_texture {
-    relief = 0.01;
-    ramp = [#16302c, #22463e, #d6e2e8, #f4f8fc, #000000, #000000];
-    roughness = { base = 0.82; from_height = -0.2; };
-    shape = rect; transform = mirror; translucency = 0.34;
-    cluster_layout = [
-      "dml.hmd.dml.hmd.", "ml.md.dmlh.d.dml", ".dmlhm.ml.mdm.hd", "mhd.dmlh.dml.md.",
-      "dmlh.d.dml.hmdm.", ".mlh.dmlhmd.dm.h", "dmdmlh..dmlhm.dm", "hlm.dmlh.dml.md.",
-      ".dmlhm.dmlh.dm.h", "mlh.d.dmlh.d.dml", "dml.hmdm..hmd.mh", ".dmlhmd.dmlhmd..",
-      "mhd.dmlh..dmlh.d", "dmlhm.dmlh.dml.h", ".mlhmd.dml.md.dm", "dm.dmlh..dml.hmd"
-    ];
+  export design crown_spruce_snow : leaf_cluster {
+    seed = 1010;
+    shape = needle;
+    accent = snow;
+    accent_ramp = [#c8d8e4, #e4eef4, #f7fbff];
+    density = 0.82;
+    leaf_scale = 0.94;
+    relief = 0.018;
+    twig_color = #36281e;
+    ramp = [#142c28, #20443c, #2f5c50, #3f7262];
+    roughness = { base = 0.86; from_height = -0.28; };
+    translucency = 0.22;
   }
-  export design crown_larch_gold : leaf_texture {
-    relief = 0.01;
-    ramp = [#8a6018, #b28422, #d2a634, #ecc854, #000000, #000000];
-    roughness = { base = 0.82; from_height = -0.2; };
-    shape = rect; transform = transpose; translucency = 0.34;
-    cluster_layout = [
-      "dml.hmd.dml.hmd.", "ml.md.dmlh.d.dml", ".dmlhm.ml.mdm.hd", "mhd.dmlh.dml.md.",
-      "dmlh.d.dml.hmdm.", ".mlh.dmlhmd.dm.h", "dmdmlh..dmlhm.dm", "hlm.dmlh.dml.md.",
-      ".dmlhm.dmlh.dm.h", "mlh.d.dmlh.d.dml", "dml.hmdm..hmd.mh", ".dmlhmd.dmlhmd..",
-      "mhd.dmlh..dmlh.d", "dmlhm.dmlh.dml.h", ".mlhmd.dml.md.dm", "dm.dmlh..dml.hmd"
-    ];
+  export design crown_larch_gold : leaf_cluster {
+    seed = 1111;
+    shape = needle;
+    density = 0.74;
+    leaf_scale = 0.88;
+    relief = 0.014;
+    twig_color = #584020;
+    ramp = [#865c16, #b08220, #d0a432, #ecc854];
+    roughness = { base = 0.86; from_height = -0.28; };
+    translucency = 0.36;
   }
-  export design crown_linden_urban : leaf_texture {
-    relief = 0.01;
-    ramp = [#2e5622, #46762e, #62943a, #80b04a, #000000, #000000];
-    roughness = { base = 0.82; from_height = -0.2; };
-    shape = rect; transform = mirror; translucency = 0.34;
-    cluster_layout = [
-      "dml.mhl.dml..hd.", "mh.mm.dmlh.dmm.l", ".dmh.dmhl.dmm.l.", "ml.dmh.mmhl.dm.m",
-      "hldm..dmhlmm..hl", "dmh.mhl..dmh.mhd", ".dm.dmh.mhl.dmm.", "mhlmm..dmlmh.mmd",
-      "dmmh.mhl.dmh..ml", ".dmh..dmhldmm.l.", "ml.dmh..dmhlm.dm", "hldmm.lmmd.dm.ld",
-      "dmhl.dmh.mhl.dm.", ".dmmh..dm.dmh.m.", "mhl.dmmh.mhl.dm.", "dm.mhl.dmm.l.mh."
-    ];
+  export design crown_linden_urban : leaf_cluster {
+    seed = 1212;
+    shape = cordate;
+    density = 0.78;
+    leaf_scale = 0.98;
+    relief = 0.013;
+    twig_color = #483b28;
+    ramp = [#2c5420, #44742c, #609238, #7eae48];
+    roughness = { base = 0.86; from_height = -0.28; };
+    translucency = 0.36;
   }
-  export design crown_cypress : leaf_texture {
-    relief = 0.01;
-    ramp = [#12281e, #1c3a2a, #284c36, #385e42, #000000, #000000];
-    roughness = { base = 0.82; from_height = -0.2; };
-    shape = rect; transform = flip; translucency = 0.34;
-    cluster_layout = [
-      "dml.hmd.dml.hmd.", "ml.md.dmlh.d.dml", ".dmlhm.ml.mdm.hd", "mhd.dmlh.dml.md.",
-      "dmlh.d.dml.hmdm.", ".mlh.dmlhmd.dm.h", "dmdmlh..dmlhm.dm", "hlm.dmlh.dml.md.",
-      ".dmlhm.dmlh.dm.h", "mlh.d.dmlh.d.dml", "dml.hmdm..hmd.mh", ".dmlhmd.dmlhmd..",
-      "mhd.dmlh..dmlh.d", "dmlhm.dmlh.dml.h", ".mlhmd.dml.md.dm", "dm.dmlh..dml.hmd"
-    ];
+  export design crown_cypress : leaf_cluster {
+    seed = 1313;
+    shape = scale;
+    density = 0.84;
+    leaf_scale = 0.88;
+    relief = 0.015;
+    twig_color = #2f2820;
+    ramp = [#11261c, #1a3828, #264a34, #365c40];
+    roughness = { base = 0.86; from_height = -0.28; };
+    translucency = 0.20;
   }
-  export design crown_acacia : leaf_texture {
-    relief = 0.01;
-    ramp = [#4a5c22, #687c2e, #86963c, #a4ae50, #000000, #000000];
-    roughness = { base = 0.82; from_height = -0.2; };
-    shape = rect; transform = mirror; translucency = 0.34;
-    cluster_layout = [
-      "mlh.dmlh.mlh.dm.", "dml..mlh.dmlh.ml", ".mlhd.dmlh.mlhd.", "h.dmlh.mlh.dmlh.",
-      "lh.mlhd.dm.h.mlh", "dml..mlh.dmlh.dm", ".dmlh.dmlh.mlhd.", "mlh.mlh.dm.h.ml.",
-      "dmlh.dm.h.mlh.dm", ".mlhd.mlh.dmlhd.", "lh.dmlh.dml..mlh", "dmlh.mlhd.ml..dm",
-      ".dmlh.mlh.dmlh..", "mlh.dml..mlhd.lh", "dmlh.mlh.dml..dm", ".mlh.dmlh.mlh.d."
-    ];
+  export design crown_acacia : leaf_cluster {
+    seed = 1414;
+    shape = bipinnate;
+    density = 0.68;
+    leaf_scale = 0.90;
+    relief = 0.012;
+    twig_color = #4f402a;
+    ramp = [#485a20, #667a2c, #84943a, #a2ac4e];
+    roughness = { base = 0.86; from_height = -0.28; };
+    translucency = 0.38;
   }
-  export design crown_moss_vine : leaf_texture {
-    relief = 0.01;
-    ramp = [#243e16, #3c5c1e, #587826, #789434, #000000, #000000];
-    roughness = { base = 0.82; from_height = -0.2; };
-    shape = rect; transform = transpose; translucency = 0.34;
-    cluster_layout = [
-      "dmh..dmhl.dmhl.d", "mhlm..mhlmd.mh.m", ".dmhl..dmhlm.dmh", "hlm.dmh.d.dmhlm.",
-      "dmhlm.mh.m.dmh.d", ".mhlm..dmhlm.mh.", "dm.dmhl..dmhl.dm", "mhlm.dmh.m.mhlm.",
-      "dmhl..mhlmd.dmh.", ".dmhld.dmhlm.dm.", "hlm.dmhl.dmhl.hl", "dmhlm.mh.m.dmh.d",
-      ".mhlmd.dmh.m.mhl", "dm.dmhl..dmhl.dm", "mhlm.dmhl.mhlm..", "dmh.mhlm..dmhl.m"
-    ];
+  export design crown_moss_vine : leaf_cluster {
+    seed = 1515;
+    shape = vine;
+    density = 0.72;
+    leaf_scale = 0.86;
+    relief = 0.012;
+    twig_color = #36401e;
+    ramp = [#223c14, #3a5a1c, #567624, #769232];
+    roughness = { base = 0.86; from_height = -0.28; };
+    translucency = 0.34;
   }
-  export design crown_ginkgo_gold : leaf_texture {
-    relief = 0.01;
-    ramp = [#aa8214, #cea822, #e6c63c, #f8e068, #000000, #000000];
-    roughness = { base = 0.82; from_height = -0.2; };
-    shape = rect; transform = mirror; translucency = 0.34;
-    cluster_layout = [
-      ".mlh.dml.hlm.dm.", "ml.dm.mlh.dml.md", "dml.hlm.dml.hlm.", ".hlmd..mlhdm.hl.",
-      "ml.dmlh.dmlh.dm.", "hdm.ml.dm.mlhdm.", ".dml.hlmdm.dmlh.", "mlhdm.dmlh.mlh..",
-      "dml.hlm.mlh.dml.", ".mlh.dml.hlmdm..", "hlmdm.mlh.dml.md", "dm.mlh.dmlh.dml.",
-      ".hlm.dml.hlmdm.l", "ml.dm.hlm.ml.dmh", "dml.mlh.dml.hlm.", ".mlh.dm.mlh.dml."
-    ];
+  export design crown_ginkgo_gold : leaf_cluster {
+    seed = 1616;
+    shape = fan;
+    density = 0.74;
+    leaf_scale = 0.96;
+    relief = 0.013;
+    twig_color = #685024;
+    ramp = [#a67e12, #cca620, #e4c43a, #f8e066];
+    roughness = { base = 0.86; from_height = -0.28; };
+    translucency = 0.44;
   }
 }

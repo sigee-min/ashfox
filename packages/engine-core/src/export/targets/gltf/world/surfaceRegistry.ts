@@ -36,8 +36,8 @@ const expandChoices = (record: Surface): Surface[] =>
     if (!index) return record;
     const suffix = '@' + index;
     const { recipe } = record;
-    const variant =
-      recipe.schema === 'surface_texture'
+    const variant: Surface['recipe'] =
+      recipe.schema === 'leaf_cluster'
         ? {
             ...recipe,
             id: recipe.id + suffix,
@@ -46,13 +46,7 @@ const expandChoices = (record: Surface): Surface[] =>
         : {
             ...recipe,
             id: recipe.id + suffix,
-            value: {
-              ...recipe.value,
-              cluster_layout: recipe.value.cluster_layout.map((row) => {
-                const offset = index % row.length;
-                return row.slice(offset) + row.slice(0, offset);
-              }),
-            },
+            value: { ...recipe.value, seed: recipe.value.seed + index },
           };
     return {
       ...record,
@@ -80,7 +74,7 @@ const traitsOf = ({ value, recipe }: Surface, indices: ReadonlyMap<string, numbe
     emitsLight: value.emits_light,
     local: value.tiling === 'local',
     variants: value.variants,
-    seed: recipe.schema === 'surface_texture' ? recipe.value.seed : 0,
+    seed: recipe.value.seed,
   };
 };
 
@@ -88,7 +82,7 @@ const leafSlots = (records: readonly Surface[], surfaces: Catalog['surfaces']) =
   const slots: number[] = [];
   const codes = new Map<string, number>();
   for (const [slot, record] of records.entries()) {
-    if (record.recipe.schema !== 'leaf_texture') continue;
+    if (record.recipe.schema !== 'leaf_cluster') continue;
     const code = slots.push(slot);
     for (const name of [record.id, ...record.value.tiles]) codes.set(name, code);
   }

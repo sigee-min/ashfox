@@ -17,16 +17,7 @@ import {
   resolveWorldAtmoStage,
 } from '../../../../packages/library/sdk/three/core/worldAtmoMath';
 import { generateAllRuntimeSdks } from '../../src';
-import { emitLeafBlockMesh } from '../../src/export/targets/gltf/world/worldLeafBlocks';
-import {
-  createEmptyLeafVolume,
-  setLeafWorld,
-} from '../../src/export/targets/gltf/world/worldLeafVolume';
-import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldVolumeStamp';
-import {
-  ensureChunkColumnScratch,
-  fillChunkColumnScratch,
-} from '../../src/export/targets/gltf/world/worldColumns';
+import { emitCrownClusterMesh } from '../../src/compiler/tree/crownClusterMesh';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
 import { evaluateKernel, type GlslValue } from '../support/glslkernel';
@@ -245,79 +236,78 @@ const toEvalGlsl = (emitted: string, dialect: ShaderCoreDialect): string =>
     }
   }
 
-  // 2c. Exported leaf blocks share identical uv1 across shared vertices, former 4 m seams,
-  // and chunk boundaries, and anchor root-touching corners at [0, 0].
-  const flatWorld = compileTestWorld(
-    parseWorldSource(
-      `ashfox 1
-world wind_seam_probe {
-  terrain { size = 128u; chunk_size = 64u; sea_level = -8; ocean_floor = -16; seed = 7; hydrology { rivers = 0; lakes = false; } }
-  region meadow { landform = continent; at = (0, 0); radius = 90; elevation = 8; climate = temperate; blend = 0; ruggedness = 0.0; }
-}`,
-      'wind_seam_probe.ashfox',
-    ),
-  );
-  const buildChunkLeaves = (originX: number) => {
-    const scratch = ensureChunkColumnScratch(null, 64 * 64);
-    fillChunkColumnScratch(flatWorld, originX, 0, 1, 64, scratch);
-    const vol = buildChunkVoxelVolume(flatWorld, scratch, originX, 0, 64, 1, 1, {
-      minY: 0,
-      maxY: 28,
-      terrainFloorY: 0,
-    });
-    const lv = createEmptyLeafVolume(vol);
-    // Stamp a continuous canopy straddling the x=4 seam, x=0 chunk boundary, and a root-touching leaf at y=10 (baseY=10).
-    for (let x = 2; x <= 6; x += 1) {
-      for (let z = 3; z <= 5; z += 1) {
-        setLeafWorld(vol, lv, x, 14, z, 1, 10);
-        setLeafWorld(vol, lv, x, 15, z, 1, 10);
-      }
-    }
-    setLeafWorld(vol, lv, 10, 10, 10, 1, 10);
-    for (let x = -2; x <= 1; x += 1) {
-      for (let z = 10; z <= 12; z += 1) {
-        setLeafWorld(vol, lv, x, 15, z, 1, 10);
-      }
-    }
-    return emitLeafBlockMesh(flatWorld, vol, lv, 7)!;
-  };
-  const leftChunk = buildChunkLeaves(-64);
-  const rightChunk = buildChunkLeaves(0);
-  const uvByPos = new Map<string, readonly [number, number]>();
+  // 2c. Exported crown clusters carry continuous uv1 across former 4 m seams and chunk
+  // boundaries, anchor root-level vertices at [0, 0], and emit finite unit outward normals.
+  const cluster = emitCrownClusterMesh(
+    [
+      {
+        center: [4, 15, 4],
+        extent: [2.5, 2.0, 2.5],
+        orientation: [0, 0, 0, 1],
+        species: 'oak_leaves',
+        treeId: 101,
+        lobeIndex: 0,
+        baseY: 10,
+        density: 0.85,
+        droopM: 0,
+      },
+      {
+        center: [0, 15, 11],
+        extent: [2.2, 1.8, 2.2],
+        orientation: [0, 0, 0, 1],
+        species: 'oak_leaves',
+        treeId: 102,
+        lobeIndex: 0,
+        baseY: 10,
+        density: 0.85,
+        droopM: 0,
+      },
+      {
+        center: [10.5, 10.2, 10.5],
+        extent: [1.2, 1.2, 1.2],
+        orientation: [0, 0, 0, 1],
+        species: 'oak_leaves',
+        treeId: 103,
+        lobeIndex: 0,
+        baseY: 10.5,
+        density: 0.85,
+        droopM: 0,
+      },
+    ],
+    {
+      lod: 0,
+      colorChannels: 4,
+      resolveSpecies: () => ({ rect: [0, 0, 0.25, 0.25], meanLinearRgb: [0.09, 0.24, 0.04] }),
+    },
+  )!;
+  assert.ok(cluster && cluster.indices.length > 0, 'emits crown cluster geometry');
   let checkedSeam4 = 0;
+  let checkedBoundary0 = 0;
   let checkedRoot = 0;
-  for (const buf of [leftChunk, rightChunk]) {
-    for (let i = 0; i < buf.positions.length; i += 3) {
-      const [px, py, pz] = [buf.positions[i]!, buf.positions[i + 1]!, buf.positions[i + 2]!];
-      const u = buf.uv1[(i / 3) * 2]!;
-      const v = buf.uv1[(i / 3) * 2 + 1]!;
-      assert.equal(u, Math.floor(u), `leaf vertex uv1.x=${u} carries no quantized grid phase`);
-      if (px === 4 && py >= 14) checkedSeam4 += 1;
-      if (px >= 10 && px <= 11 && pz >= 10 && pz <= 11 && py === 10) {
-        assert.deepEqual([u, v], [0, 0], 'root-touching leaf vertex is anchored');
-        checkedRoot += 1;
-      }
-      const key = `${px},${py},${pz}`;
-      const prev = uvByPos.get(key);
-      if (prev) {
-        assert.deepEqual([u, v], prev, `shared vertex (${key}) has identical sway uv1`);
-      } else {
-        uvByPos.set(key, [u, v]);
-      }
+  for (let i = 0; i < cluster.positions.length; i += 3) {
+    const [px, py, pz] = [
+      cluster.positions[i]!,
+      cluster.positions[i + 1]!,
+      cluster.positions[i + 2]!,
+    ];
+    const [nx, ny, nz] = [cluster.normals[i]!, cluster.normals[i + 1]!, cluster.normals[i + 2]!];
+    assert.ok(
+      Math.abs(Math.hypot(nx, ny, nz) - 1) < 1e-4,
+      `normal must be finite unit length at (${px},${py},${pz})`,
+    );
+    const u = cluster.uv1[(i / 3) * 2]!;
+    const v = cluster.uv1[(i / 3) * 2 + 1]!;
+    assert.equal(u, Math.floor(u), `leaf vertex uv1.x=${u} carries no quantized grid phase`);
+    if (Math.abs(px - 4) <= 2.6 && Math.abs(pz - 4) <= 2.6) checkedSeam4 += 1;
+    if (Math.abs(px) <= 2.5 && Math.abs(pz - 11) <= 2.5) checkedBoundary0 += 1;
+    if (py <= 10.5 && px > 8 && pz > 8) {
+      assert.deepEqual([u, v], [0, 0], 'root-level crown vertex is anchored');
+      checkedRoot += 1;
     }
   }
-  assert.ok(checkedSeam4 >= 4, 'verified vertices on former 4 m seam x=4');
-  assert.ok(checkedRoot >= 4, 'verified root-anchored leaf corners');
-  // Verify chunk-boundary vertices at x=0 exist in both chunks with identical uv1 & identical wind displacement.
-  let sharedBoundaryVerts = 0;
-  for (let i = 0; i < rightChunk.positions.length; i += 3) {
-    if (rightChunk.positions[i]! === 0) {
-      const key = `${rightChunk.positions[i]},${rightChunk.positions[i + 1]},${rightChunk.positions[i + 2]}`;
-      assert.ok(uvByPos.has(key), `chunk boundary vertex (${key}) matches left chunk`);
-      sharedBoundaryVerts += 1;
-    }
-  }
-  assert.ok(sharedBoundaryVerts >= 4, 'verified shared vertices across chunk boundary x=0');
+  assert.ok(checkedSeam4 >= 8, 'verified crown cluster vertices spanning former 4 m seam x=4');
+  assert.ok(checkedBoundary0 >= 8, 'verified crown cluster vertices spanning chunk boundary x=0');
+  assert.ok(checkedRoot >= 4, 'verified root-anchored crown vertices');
 }
 
 // 3. Hard-cut enforcement across all generated native SDKs and Three/Godot/Unity shared spec tables.

@@ -33,6 +33,7 @@ import { collapseStructureBatches } from './structureAtlas';
 import {
   collectUsedTextures,
   createMaterialRegistry,
+  getFoliageMaterialIndex,
   getLayerMaterialIndex,
   type MaterialRegistry,
 } from './structureMat';
@@ -48,17 +49,33 @@ interface GltfBuildCtx {
   usesGpuInstancing: boolean;
 }
 
+const resolveBatchMaterial = (
+  ctx: GltfBuildCtx,
+  tex: TextureAsset | undefined,
+  layer: StructureBakedBatch['layer'],
+  foliage: boolean,
+  uvTx: Parameters<typeof getLayerMaterialIndex>[3],
+): number | undefined => {
+  if (!tex) return undefined;
+  return foliage
+    ? getFoliageMaterialIndex(ctx.matReg, tex)
+    : getLayerMaterialIndex(ctx.matReg, tex, layer, uvTx);
+};
+
 const compileBakedVoxelMesh = (
   id: string,
   batches: readonly StructureBakedBatch[],
   ctx: GltfBuildCtx,
+  foliage = false,
 ): { readonly mesh: GltfMesh; readonly bounds: PositionBounds } | null => {
   const active = batches.filter((b) => b.indices.length > 0 && b.positions.length > 0);
   if (active.length === 0) return null;
   const bounds = computePositionsBounds(active.map((b) => b.positions));
   const primitives = active.map((batch) => {
     const tex = ctx.textures[batch.textureId];
-    const faces = tex?.surfaceTiles?.length ? ctx.sampleFaces(batch) : undefined;
+    const faces = !foliage && tex?.surfaceTiles?.length ? ctx.sampleFaces(batch) : undefined;
+    const pomBounds =
+      !foliage && tex?.pbr?.pomDepthM && batch.pomBounds.length ? batch.pomBounds : undefined;
     return compileQuantizedGltfPrimitive(
       ctx.writer,
       batch.positions,
@@ -66,19 +83,19 @@ const compileBakedVoxelMesh = (
       batch.uvs,
       batch.indices,
       bounds,
-      (uvTx) => (tex ? getLayerMaterialIndex(ctx.matReg, tex, batch.layer, uvTx) : undefined),
+      (uvTx) => resolveBatchMaterial(ctx, tex, batch.layer, foliage, uvTx),
       optionalLinearVertexColors(batch.colors, 3),
       (matIdx) => matIdx !== undefined && ctx.matReg.materials[matIdx]?.normalTexture !== undefined,
-      undefined,
+      foliage ? batch.uv1 : undefined,
       undefined,
       faces?.exposure,
       ctx.sampleLight(batch),
-      tex?.pbr?.pomDepthM && batch.pomBounds.length ? batch.pomBounds : undefined,
+      pomBounds,
       faces?.faceEdge,
       faces?.faceSt,
     );
   });
-  return { mesh: { name: `${id}_voxels`, primitives }, bounds };
+  return { mesh: { name: foliage ? `${id}_leaves` : `${id}_voxels`, primitives }, bounds };
 };
 
 interface BuiltStructureGltf {
@@ -227,20 +244,36 @@ const emitStaticMesh = (
   children: number[],
   shell = false,
 ): void => {
-  const voxel = compileBakedVoxelMesh(id, batches, ctx);
-  if (!voxel) return;
-  const extras = shell
-    ? { ashfoxRole: 'structure_shell' as const, ashfoxCastShadow: true }
-    : { ashfoxCastShadow: false };
-  const mesh = meshes.push({ ...voxel.mesh, extras }) - 1;
-  children.push(nodes.length);
-  nodes.push({
-    name: id + '_mesh',
-    mesh,
-    translation: [...voxel.bounds.center],
-    scale: [...voxel.bounds.halfExtent],
-    extras,
-  });
+  const solidBatches = batches.filter((b) => !b.isFoliage);
+  const leafBatches = batches.filter((b) => b.isFoliage);
+  const voxel = compileBakedVoxelMesh(id, solidBatches, ctx, false);
+  if (voxel) {
+    const extras = shell
+      ? { ashfoxRole: 'structure_shell' as const, ashfoxCastShadow: true }
+      : { ashfoxCastShadow: false };
+    const mesh = meshes.push({ ...voxel.mesh, extras }) - 1;
+    children.push(nodes.length);
+    nodes.push({
+      name: id + '_mesh',
+      mesh,
+      translation: [...voxel.bounds.center],
+      scale: [...voxel.bounds.halfExtent],
+      extras,
+    });
+  }
+  const leaves = compileBakedVoxelMesh(id, leafBatches, ctx, true);
+  if (leaves) {
+    const extras = { ashfoxRole: 'leaf_shell' as const, ashfoxCastShadow: true };
+    const mesh = meshes.push({ ...leaves.mesh, extras }) - 1;
+    children.push(nodes.length);
+    nodes.push({
+      name: id + '_leaves',
+      mesh,
+      translation: [...leaves.bounds.center],
+      scale: [...leaves.bounds.halfExtent],
+      extras,
+    });
+  }
 };
 
 const collectLod1PropTex = (

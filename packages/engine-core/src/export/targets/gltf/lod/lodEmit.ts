@@ -15,7 +15,11 @@ import { computePositionsBounds, type PositionBounds } from '../mesh/vertexLayou
 import { compileGltfScene } from '../scene';
 import { emitLod1PropNodes } from '../structure/propNode';
 import { collapseStructureBatches } from '../structure/structureAtlas';
-import { resolveLodMaterial as resolveMat } from './lodMat';
+import {
+  buildLod1BaseMatMap,
+  resolveLodFoliageMaterial,
+  resolveLodMaterial as resolveMat,
+} from './lodMat';
 import {
   DEFAULT_MODEL_LOD_DISTANCES,
   DEFAULT_STRUCTURE_LOD_DISTANCES,
@@ -31,7 +35,6 @@ import {
   type QMesh,
 } from './lodState';
 import { buildModelLod1Document, buildModelLod2Mesh } from './modelLod';
-import { buildLod1BaseMatMap } from './lodMat';
 
 const resolveLod1Texture = (
   product: StructureProduct,
@@ -65,6 +68,156 @@ const recordLodTexture = (
   if (index >= initialCount) st.additionalTextures.set(index, texture);
 };
 
+const buildStructLodFoliage = (
+  product: StructureProduct,
+  st: StructureLodState,
+  sampleLight: StructureBatchLight,
+  batches: readonly StructureProduct['bakedMesh']['batches'][number][],
+  textures: Readonly<Record<string, TextureAsset>>,
+  tier: 1 | 2,
+): QMesh | undefined => {
+  const leafBatches = batches.filter(
+    (b) => b.isFoliage && b.indices.length > 0 && b.positions.length > 0,
+  );
+  if (leafBatches.length === 0) return undefined;
+  const mats = buildLod1BaseMatMap(st.materials);
+  const bounds = computePositionsBounds(leafBatches.map((b) => b.positions));
+  const prims = leafBatches.map((b) =>
+    compileQuantizedGltfPrimitive(
+      st.writer,
+      b.positions,
+      b.normals,
+      b.uvs,
+      b.indices,
+      bounds,
+      () => {
+        const texture = resolveLod1Texture(product, st, textures, b.textureId);
+        const initialCount = st.textures.length;
+        const material = resolveLodFoliageMaterial(st, texture, mats);
+        recordLodTexture(st, initialCount, texture, material);
+        return material;
+      },
+      optionalLinearVertexColors(b.colors, 3),
+      (matIdx) => matIdx !== undefined && st.materials[matIdx]?.normalTexture !== undefined,
+      b.uv1,
+      undefined,
+      undefined,
+      sampleLight(b),
+    ),
+  );
+  return {
+    meshIdx:
+      st.meshes.push({
+        name: `${product.id}_lod${tier}_leaves`,
+        primitives: prims,
+        extras: { ashfoxRole: 'leaf_shell', ashfoxCastShadow: tier < 2 },
+      }) - 1,
+    bounds,
+  };
+};
+
+interface CombinedLod2Buffers {
+  readonly positions: number[];
+  readonly normals: number[];
+  readonly uvs: number[];
+  readonly uv1: number[];
+  readonly colors: number[];
+  readonly lightBake: number[] | undefined;
+  readonly indices: number[];
+}
+
+const pushNumbers = (dst: number[], src: ArrayLike<number>): void => {
+  for (let i = 0; i < src.length; i += 1) dst.push(src[i]!);
+};
+
+const pushFill = (dst: number[], count: number, value: number): void => {
+  for (let i = 0; i < count; i += 1) dst.push(value);
+};
+
+const appendLod2OpaqueBatch = (
+  buf: CombinedLod2Buffers,
+  b2: StructureProduct['bakedMesh']['batches'][number],
+  sampleLight: StructureBatchLight,
+  texture: TextureAsset | undefined,
+  indexOffset: number,
+): void => {
+  const solidU = texture ? 1 - 64 / texture.width : 0.75;
+  const solidV = texture ? 1 - 64 / texture.height : 0.75;
+  const b2Verts = b2.positions.length / 3;
+  const b2Colors = optionalLinearVertexColors(b2.colors, 3);
+  const b2Light = sampleLight(b2);
+  pushNumbers(buf.positions, b2.positions);
+  pushNumbers(buf.normals, b2.normals);
+  for (let i = 0; i < b2Verts; i += 1) {
+    buf.uvs.push(solidU, solidV);
+    buf.uv1.push(0, 0);
+  }
+  if (b2Colors) pushNumbers(buf.colors, b2Colors.values);
+  else pushFill(buf.colors, b2Verts * 3, 1);
+  if (buf.lightBake) {
+    if (b2Light) pushNumbers(buf.lightBake, b2Light);
+    else pushFill(buf.lightBake, b2Verts, 1);
+  }
+  for (let i = 0; i < b2.indices.length; i += 1) buf.indices.push(b2.indices[i]! + indexOffset);
+};
+
+const buildStructLod2Combined = (
+  product: StructureProduct,
+  st: StructureLodState,
+  sampleLight: StructureBatchLight,
+  b2: StructureProduct['bakedMesh']['batches'][number] | undefined,
+  leafBatch: StructureProduct['bakedMesh']['batches'][number],
+  textures: Readonly<Record<string, TextureAsset>>,
+): QMesh => {
+  const mats = buildLod1BaseMatMap(st.materials);
+  const texture = resolveLod1Texture(product, st, textures, leafBatch.textureId);
+  const leafVerts = leafBatch.positions.length / 3;
+  const leafColors = optionalLinearVertexColors(leafBatch.colors, 3);
+  const leafLight = sampleLight(leafBatch);
+  const buf: CombinedLod2Buffers = {
+    positions: [...leafBatch.positions],
+    normals: [...leafBatch.normals],
+    uvs: [...leafBatch.uvs],
+    uv1: [...(leafBatch.uv1 ?? new Array<number>(leafVerts * 2).fill(0))],
+    colors: leafColors ? Array.from(leafColors.values) : new Array<number>(leafVerts * 3).fill(1),
+    lightBake: leafLight ? [...leafLight] : undefined,
+    indices: [...leafBatch.indices],
+  };
+  if (b2 && b2.indices.length > 0 && b2.positions.length > 0) {
+    appendLod2OpaqueBatch(buf, b2, sampleLight, texture, leafVerts);
+  }
+  const bounds = computePositionsBounds([buf.positions]);
+  const prim = compileQuantizedGltfPrimitive(
+    st.writer,
+    buf.positions,
+    buf.normals,
+    buf.uvs,
+    buf.indices,
+    bounds,
+    () => {
+      const initialCount = st.textures.length;
+      const material = resolveLodFoliageMaterial(st, texture, mats);
+      recordLodTexture(st, initialCount, texture, material);
+      return material;
+    },
+    optionalLinearVertexColors(buf.colors, 3),
+    (matIdx) => matIdx !== undefined && st.materials[matIdx]?.normalTexture !== undefined,
+    buf.uv1,
+    undefined,
+    undefined,
+    buf.lightBake,
+  );
+  return {
+    meshIdx:
+      st.meshes.push({
+        name: `${product.id}_lod2`,
+        primitives: [prim],
+        extras: { ashfoxRole: 'leaf_shell', ashfoxCastShadow: false },
+      }) - 1,
+    bounds,
+  };
+};
+
 const buildStructLod1 = (
   product: StructureProduct,
   st: StructureLodState,
@@ -72,7 +225,8 @@ const buildStructLod1 = (
 ): QMesh | undefined => {
   const lod1 = product.lodLevels?.lod1;
   const rawActive =
-    lod1?.batches.filter((b) => b.indices.length > 0 && b.positions.length > 0) ?? [];
+    lod1?.batches.filter((b) => !b.isFoliage && b.indices.length > 0 && b.positions.length > 0) ??
+    [];
   if (!lod1 || (rawActive.length === 0 && st.bakedLod1Prims.length === 0)) return undefined;
   const collapsed = collapseStructureBatches(
     rawActive,
@@ -135,7 +289,21 @@ const collectStructLod1Kids = (
   const propRes = emitLod1PropNodes(st.nodes, st.meshes, st.writer, product, customBounds);
   if (propRes.usesGpuInstancing) st.usesGpuInstancing = true;
   const l1Voxel = buildStructLod1(product, st, sampleLight);
+  const lod1 = product.lodLevels?.lod1;
+  const l1Leaves = lod1
+    ? buildStructLodFoliage(product, st, sampleLight, lod1.batches, lod1.textures, 1)
+    : undefined;
   const l1Kids = [...propRes.props];
+  if (l1Leaves) {
+    l1Kids.unshift(
+      st.nodes.push({
+        name: `${product.id}_lod1_leaves`,
+        mesh: l1Leaves.meshIdx,
+        ...lodTransformProps(st, l1Leaves.bounds),
+        extras: { ashfoxRole: 'leaf_shell', ashfoxCastShadow: true },
+      }) - 1,
+    );
+  }
   if (l1Voxel) {
     l1Kids.unshift(
       st.nodes.push({
@@ -154,7 +322,8 @@ const assembleStructureHierarchy = (
   st: LodEmitState,
   product: StructureProduct,
   l1Kids: number[],
-  l2Voxel: QMesh | undefined,
+  l2Mesh: QMesh | undefined,
+  l2Role: 'structure_shell' | 'leaf_shell',
   meta: ReturnType<typeof buildLodDocumentMetadata>,
 ): CompiledGltfWithLod => {
   const sceneRoots = compiled.document.scenes[0]?.nodes ?? [0];
@@ -179,8 +348,8 @@ const assembleStructureHierarchy = (
   const l2Idx =
     st.nodes.push({
       name: `${product.id}_LOD2`,
-      ...(l2Voxel ? { mesh: l2Voxel.meshIdx, ...lodTransformProps(st, l2Voxel.bounds) } : {}),
-      extras: { ashfoxTier: 2, ashfoxRole: 'structure_shell', ashfoxCastShadow: false },
+      ...(l2Mesh ? { mesh: l2Mesh.meshIdx, ...lodTransformProps(st, l2Mesh.bounds) } : {}),
+      extras: { ashfoxTier: 2, ashfoxRole: l2Role, ashfoxCastShadow: false },
     }) - 1;
   if (reuseRoot) {
     st.nodes[0] = {
@@ -220,21 +389,29 @@ export const attachStructureLods = (
   const st = Object.assign(initLodState(compiled, options), { additionalTextures, baseTextures });
   const sampleLight = options.sampleLight ?? prepareStructureLightBake(product);
   const l1Kids = collectStructLod1Kids(product, st, sampleLight, options.customBounds);
-  const b2 = lods.lod2.batches.find((b) => b.indices.length > 0 && b.positions.length > 0);
-  const l2Voxel = b2
-    ? buildColorLodMesh(
-        st,
-        `${product.id}_lod2`,
-        `${product.id}_lod2_horizon`,
-        b2.positions,
-        b2.normals,
-        b2.indices,
-        b2.colors,
-        sampleLight(b2),
-      )
-    : undefined;
-  if (l2Voxel) {
-    st.meshes[l2Voxel.meshIdx]!.extras = { ashfoxRole: 'structure_shell', ashfoxCastShadow: false };
+  const b2 = lods.lod2.batches.find(
+    (b) => !b.isFoliage && b.indices.length > 0 && b.positions.length > 0,
+  );
+  const l2LeafBatch = lods.lod2.batches.find(
+    (b) => b.isFoliage && b.indices.length > 0 && b.positions.length > 0,
+  );
+  const l2Mesh = l2LeafBatch
+    ? buildStructLod2Combined(product, st, sampleLight, b2, l2LeafBatch, lods.lod2.textures)
+    : b2
+      ? buildColorLodMesh(
+          st,
+          `${product.id}_lod2`,
+          `${product.id}_lod2_horizon`,
+          b2.positions,
+          b2.normals,
+          b2.indices,
+          b2.colors,
+          sampleLight(b2),
+        )
+      : undefined;
+  const l2Role: 'structure_shell' | 'leaf_shell' = l2LeafBatch ? 'leaf_shell' : 'structure_shell';
+  if (l2Mesh && !l2LeafBatch) {
+    st.meshes[l2Mesh.meshIdx]!.extras = { ashfoxRole: 'structure_shell', ashfoxCastShadow: false };
   }
   const [w, h, d] = product.grid.size;
   const meta = buildLodDocumentMetadata(
@@ -243,7 +420,7 @@ export const attachStructureLods = (
     options.hysteresis,
   );
   return {
-    ...assembleStructureHierarchy(compiled, st, product, l1Kids, l2Voxel, meta),
+    ...assembleStructureHierarchy(compiled, st, product, l1Kids, l2Mesh, l2Role, meta),
     additionalTextures,
   };
 };

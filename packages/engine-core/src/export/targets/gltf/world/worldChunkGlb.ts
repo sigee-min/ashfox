@@ -162,10 +162,18 @@ const allocateChunkExtraMaterials = (
   hasProps: boolean,
   hasGlow: boolean,
 ) => {
-  const texSlots = chunkTextureSlotLayout(hasProps);
+  const texSlots = chunkTextureSlotLayout(hasProps || hasLeaves);
   return {
     floraMatIdx: hasFlora ? materials.push(buildFloraMaterial(texSlots.flora)) - 1 : -1,
-    leafMatIdx: hasLeaves ? materials.push(buildTreeLeafBlockMaterial(texSlots.leaf)) - 1 : -1,
+    leafMatIdx: hasLeaves
+      ? materials.push(
+          buildTreeLeafBlockMaterial(
+            texSlots.leaf,
+            CHUNK_ATLAS_TEXTURE_INDICES.metallicRoughness,
+            CHUNK_ATLAS_TEXTURE_INDICES.normal,
+          ),
+        ) - 1
+      : -1,
     scatterMatIdx: hasProps
       ? materials.push(buildScatterMaterial(CHUNK_ATLAS_TEXTURE_INDICES)) - 1
       : -1,
@@ -327,6 +335,8 @@ const encodeChunkGlbBytes = (
     deferVertexCache: isMeshoptEncoderReady(),
   });
   const lodArr = [lods.lod0, lods.lod1, lods.lod2] as const;
+  const hasLeaves = lodArr.some((r) => Boolean(r.leaves));
+  const includeNormal = hasProps || hasLeaves;
   const waterSlicesByLod = chunkWaterSlices(lods, product);
   const waterPlans = collectWaterBodyMaterialPlans(waterSlicesByLod);
   const slots = buildChunkMaterials(
@@ -335,7 +345,7 @@ const encodeChunkGlbBytes = (
     waterPlans,
     waterSettings,
     aoStrength,
-    hasProps,
+    includeNormal,
   );
   const built = buildLodMeshes(
     writer,
@@ -344,7 +354,7 @@ const encodeChunkGlbBytes = (
     waterSlicesByLod,
     slots,
     Boolean(lods.lod0.flora),
-    lodArr.some((r) => Boolean(r.leaves)),
+    hasLeaves,
     hasProps,
     props.some((inst) => hasScatterGlow(inst, product.models)),
     night,
@@ -362,7 +372,7 @@ const encodeChunkGlbBytes = (
   const doc = buildChunkGltfDoc(cx, cz, writer, nodes, built.meshes, slots, slots.materials, {
     usesInstancing,
     usesTextureTransform: built.usesTextureTransform,
-    includeNormal: hasProps,
+    includeNormal,
   });
   return {
     draft: { document: doc, binary: writer.toUint8Array() },

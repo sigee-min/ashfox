@@ -1,11 +1,10 @@
-import { leafHeight } from './leaf';
 import { clamp01, smoothstep } from '@ashfox/internal-contracts';
 import type { RecordEntry } from '../../project/stdlib/records';
 import { srgbFromHex, toLinear } from '../colorSpace';
 import { fract, mixRgb, periodicFbm2, periodicVoronoi2 } from '../procedural/noise';
 
 type Recipe = RecordEntry<'surface_texture'>['value'];
-export type Texture = Recipe | RecordEntry<'leaf_texture'>['value'];
+export type Texture = Recipe | RecordEntry<'leaf_cluster'>['value'];
 type Layer = Recipe['layers'][number];
 type Field = (u: number, v: number) => number;
 type Kernel = (
@@ -97,8 +96,7 @@ const wrapCoordinate = (value: number, span: number) => {
   const eased = d * (d / span) * (2 - d / span);
   return t < 0.5 ? eased : 1 - eased;
 };
-const heightSampler = (recipe: Texture): Field => {
-  if ('cluster_layout' in recipe) return (u, v) => leafHeight(recipe, u, v);
+const heightSampler = (recipe: Recipe): Field => {
   const fields = recipe.layers.map((layer, i) =>
     surfaceKernels[layer.kernel](
       layer,
@@ -116,7 +114,7 @@ const heightSampler = (recipe: Texture): Field => {
     return clamp01(0.5 + (height / total - 0.5) * recipe.contrast);
   };
 };
-export const surfaceSampler = (recipe: Texture) => {
+export const surfaceSampler = (recipe: Recipe) => {
   const sample = heightSampler(recipe);
   const colors = recipe.ramp.map((c) => toLinear(srgbFromHex(c)));
   const { base, from_height } = recipe.roughness;

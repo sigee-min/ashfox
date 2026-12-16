@@ -113,38 +113,73 @@ const texture = {
     metallic: { type: scalar(0, 1), optional: true, default: 0, doc: 'Metal fraction.' },
   },
 } as const satisfies RegisteredSchema;
-const leaf = {
+const leafCluster = {
   ...base,
-  id: 'leaf_texture',
-  doc: 'Canopy mask',
+  id: 'leaf_cluster',
+  doc: 'Species leaf cluster maps',
   example:
-    'ashfox 1 module example { export design crown : leaf_texture { shape = rect; cluster_layout = ["dm", ".h"]; ramp = [#284a1c, #3e6c2a, #568a36, #72a644, #588831, #6c8834]; roughness = { base = 0.82; }; translucency = 0.34; } }',
+    'ashfox 1 module example { export design crown : leaf_cluster { seed = 11; shape = lobed; ramp = [#284a1c, #3e6c2a, #568a36, #72a644]; roughness = { base = 0.82; from_height = -0.18; }; translucency = 0.34; } }',
   fields: {
+    seed: texture.fields.seed,
+    shape: {
+      type: {
+        kind: 'enum',
+        values: [
+          'lobed',
+          'ovate',
+          'needle',
+          'frond',
+          'lanceolate',
+          'blossom',
+          'palmate',
+          'cordate',
+          'scale',
+          'bipinnate',
+          'fan',
+          'vine',
+        ],
+      },
+      optional: false,
+      doc: 'Botanical cluster silhouette.',
+    },
+    accent: {
+      type: { kind: 'enum', values: ['none', 'berry', 'snow'] },
+      optional: true,
+      default: 'none',
+      doc: 'Optional cluster accent.',
+    },
+    accent_ramp: {
+      type: { kind: 'list', of: { kind: 'color' }, maxItems: 4 },
+      optional: true,
+      default: [],
+      doc: 'Optional accent colours.',
+    },
+    twig_color: {
+      type: { kind: 'color' },
+      optional: true,
+      doc: 'Optional interior shoot and petiole colour.',
+    },
+    density: {
+      type: scalar(0.3, 1),
+      optional: true,
+      default: 0.72,
+      doc: 'Target interior foliage coverage.',
+    },
+    leaf_scale: {
+      type: scalar(0.4, 2),
+      optional: true,
+      default: 1,
+      doc: 'Relative leaf blade size.',
+    },
     ramp: texture.fields.ramp,
     roughness: texture.fields.roughness,
     relief: texture.fields.relief,
     metallic: texture.fields.metallic,
-    shape: {
-      type: { kind: 'enum', values: ['rect', 'ellipse'] },
-      optional: false,
-      doc: 'Cell mask primitive.',
-    },
-    transform: {
-      type: { kind: 'enum', values: ['none', 'mirror', 'flip', 'transpose'] },
-      optional: true,
-      default: 'none',
-      doc: 'Lattice orientation.',
-    },
-    cluster_layout: {
-      type: { kind: 'list', of: { kind: 'string' }, maxItems: 16 },
-      optional: false,
-      doc: 'Square grid with 1, 2, 4, 8 or 16 rows of d, m, l, h, g, b or a dot for air.',
-    },
     translucency: { type: scalar(0, 1), optional: false, doc: 'Transmitted light fraction.' },
   },
 } as const satisfies RegisteredSchema;
 export const textureSchemas = {
-  [leaf.id]: leaf,
+  [leafCluster.id]: leafCluster,
   [layer.id]: layer,
   [roughness.id]: roughness,
   [texture.id]: texture,

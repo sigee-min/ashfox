@@ -359,19 +359,32 @@ globalThis.checkFoliage = async (url) => {
     result.world_leaf_block = verifyCard(renderer, lod0Leaf, false, env);
     result.leafShadow = verifyLeafCutoutShadowAndMotion(renderer, lod0Leaf, timeUniform, env);
 
-    // Chunk reload: reloading the GLB creates a fresh map texture; depth material must bind it live.
-    const reloaded = await loader.loadAsync(url);
-    bindChunkFloraMeshes(reloaded.scene, timeUniform, new Map(), undefined, env);
-    const reloadedLeaf = reloaded.scene
-      .getObjectsByProperty('isMesh', true)
-      .find((o) => o.material.name === 'world_leaf_block' && o.userData?.ashfoxCastShadow === true);
-    check(
-      reloadedLeaf &&
-        reloadedLeaf.customDepthMaterial &&
-        reloadedLeaf.customDepthMaterial.map === reloadedLeaf.material.map &&
-        reloadedLeaf.customDepthMaterial !== lod0Leaf.customDepthMaterial,
-      'chunk reload binds fresh live depth material map',
-    );
+    // Repeated chunk unload & reload: disposing replaced chunk textures must release cached depth
+    // materials so FLORA_DEPTH_MATS never grows unboundedly, and each reload binds its live map.
+    let prevDepth = lod0Leaf.customDepthMaterial;
+    let prevMap = lod0Leaf.material.map;
+    for (let cycle = 0; cycle < 3; cycle++) {
+      prevMap.dispose();
+      const reloaded = await loader.loadAsync(url);
+      bindChunkFloraMeshes(reloaded.scene, timeUniform, new Map(), undefined, env);
+      const reloadedLeaf = reloaded.scene
+        .getObjectsByProperty('isMesh', true)
+        .find(
+          (o) => o.material.name === 'world_leaf_block' && o.userData?.ashfoxCastShadow === true,
+        );
+      check(
+        reloadedLeaf &&
+          reloadedLeaf.customDepthMaterial &&
+          reloadedLeaf.customDepthMaterial.map === reloadedLeaf.material.map &&
+          reloadedLeaf.customDepthMaterial !== prevDepth &&
+          prevDepth.map === null,
+        `chunk unload/reload cycle ${cycle} releases old depth material and binds live map`,
+      );
+      prevDepth = reloadedLeaf.customDepthMaterial;
+      prevMap = reloadedLeaf.material.map;
+    }
+    prevMap.dispose();
+    check(prevDepth.map === null, 'final unload clears depth material map ref');
     result.reloaded = true;
     return result;
   } finally {

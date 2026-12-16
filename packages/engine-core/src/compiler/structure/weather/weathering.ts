@@ -1,4 +1,5 @@
 import { hash3d } from '../../../math/noise';
+import type { AuthoredCanopyLobe } from '../../tree/crownLobes';
 import { defaultBlock } from '../tiles/catalog';
 import type { BlockState } from '../../../project/structure/block';
 import { emptyCell, type GridState } from '../tiles/blocks';
@@ -62,6 +63,7 @@ export interface EvalState extends RoomIndex {
   readonly socketIds: Set<string>;
   readonly chimneyTops: IntVec3[];
   readonly intentionalBreaches: IntVec3[];
+  readonly crownLobes: AuthoredCanopyLobe[];
   readonly interiorSpecs: {
     readonly ownerPath: string;
     readonly op: InteriorRoomOp;
@@ -159,6 +161,7 @@ export const createEvalState = (
     socketIds: new Set(),
     chimneyTops: [],
     intentionalBreaches: [],
+    crownLobes: [],
     interiorSpecs: [],
     currentFloor: null,
     hasRoofTrim: false,

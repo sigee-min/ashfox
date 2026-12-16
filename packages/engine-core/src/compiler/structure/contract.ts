@@ -22,6 +22,7 @@ import type {
   PlayableCollider,
 } from './interior/contract';
 import type { CompiledInteriorRoom } from './interior/types';
+import type { AuthoredCanopyLobe } from '../tree/crownLobes';
 
 type StructureAuditPillarId = 'architecture' | 'facade' | 'interior' | 'craft';
 
@@ -175,6 +176,8 @@ export interface StructureGrid {
   readonly stairs?: readonly StructureStairMeta[];
   readonly intentionalBreaches?: readonly IntVec3[];
   readonly interiors?: readonly CompiledInteriorRoom[];
+  /** Authored crown lobes recorded from `canopy` ops (empty/omitted for non-foliage structures). */
+  readonly crownLobes?: readonly AuthoredCanopyLobe[];
 }
 
 export interface DecodedStructureNbt {
@@ -207,10 +210,14 @@ export interface StructureBakedBatch {
   readonly pomBounds: readonly number[];
   readonly layer: 'opaque' | 'cutout' | 'emissive' | 'translucent';
   readonly role?: 'shell' | 'interior';
+  /** True when this batch emits intersecting crown-lobe leaf clusters (`world_leaf_block`). */
+  readonly isFoliage?: boolean;
   readonly textureId: string;
   readonly positions: readonly number[];
   readonly normals: readonly number[];
   readonly uvs: readonly number[];
+  /** Optional continuous wind-sway stream (`TEXCOORD_1`) for foliage clusters. */
+  readonly uv1?: readonly number[];
   /**
    * Linear 0..1 RGB vertex colors (3 components per vertex): weather albedo tint x sky
    * visibility x voxel AO, multiplied onto the base texture in linear space. Never light.

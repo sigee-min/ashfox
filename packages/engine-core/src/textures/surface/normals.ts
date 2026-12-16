@@ -8,6 +8,8 @@ export interface TileSurface {
   readonly reliefDepthM: number;
   readonly ao: ArrayLike<number>;
   readonly roughness: Float32Array;
+  /** Optional analytic tangent-space unit normals (3 floats/texel, OpenGL +Y). */
+  readonly normals?: Float32Array;
   /** Semantic surface region per pixel. */
   readonly regions: readonly string[];
   /** Whether every pixel carries procedural height and roughness channels. */
@@ -52,7 +54,9 @@ export const tileSurfaceNormals = (
   surfaces: ReadonlyMap<string, TileSurface>,
   strength = 1,
 ): Float32Array => {
-  const n = surfaces.get(tile)!.size;
+  const surface = surfaces.get(tile)!;
+  if (surface.normals) return surface.normals;
+  const n = surface.size;
   const heights = paddedHeights(tile, surfaces);
   const stride = n + 2;
   const scale = strength * n;

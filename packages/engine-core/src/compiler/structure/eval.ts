@@ -110,7 +110,7 @@ const selectStyle = (state: EvalState, file: string, ref: string) => {
 const attachGridExtras = (
   baseGrid: EvaluatedStructureResult['grid'],
   stairs: readonly StructureStairMeta[],
-  { intentionalBreaches: breaches, chimneyTops, catalog, nbtSuspensions }: EvalState,
+  { intentionalBreaches: breaches, chimneyTops, catalog, nbtSuspensions, crownLobes }: EvalState,
   originY: number,
   root: StructureSourceUnit,
 ): EvaluatedStructureResult['grid'] => {
@@ -124,6 +124,7 @@ const attachGridExtras = (
     ...(stairs.length > 0 ? { stairs } : {}),
     ...(breaches.length > 0 ? { intentionalBreaches: breaches } : {}),
     ...(chimneyTops.length > 0 ? { chimneyTops } : {}),
+    ...(crownLobes.length > 0 ? { crownLobes } : {}),
   };
 };
 

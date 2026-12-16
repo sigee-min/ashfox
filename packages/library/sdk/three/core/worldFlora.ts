@@ -191,7 +191,26 @@ export function advanceWaterMaterials(waterMeshes: Set<THREE.Mesh>, elapsed: num
 const FLORA_MATS = new Set(['world_flora_mask', 'world_leaf_block', 'world_scatter']);
 const isFloraMaterial = (m?: THREE.Material | null): m is THREE.Material =>
   Boolean(m && FLORA_MATS.has(m.name));
-const FLORA_DEPTH_MATS = new WeakMap<{ value: number }, Map<string, THREE.MeshDepthMaterial>>();
+
+interface FloraDepthEntry {
+  readonly material: THREE.MeshDepthMaterial;
+  readonly release: () => void;
+}
+const FLORA_DEPTH_MATS = new WeakMap<{ value: number }, Map<string, FloraDepthEntry>>();
+
+/** Disposes and evicts every cached sway depth material owned by `timeUniform`. */
+export function releaseFloraDepthMaterials(timeUniform: { value: number }): void {
+  const byKey = FLORA_DEPTH_MATS.get(timeUniform);
+  if (!byKey) return;
+  for (const entry of [...byKey.values()]) entry.release();
+  byKey.clear();
+  FLORA_DEPTH_MATS.delete(timeUniform);
+}
+
+/** Number of live cached sway depth materials owned by `timeUniform`. */
+export function floraDepthMaterialCacheSize(timeUniform: { value: number }): number {
+  return FLORA_DEPTH_MATS.get(timeUniform)?.size ?? 0;
+}
 
 export function floraCoverage(quality: LookQualitySpec, samples: number): boolean {
   return quality.alphaToCoverage && samples >= 2;
@@ -278,7 +297,7 @@ function getFloraSwayDepthMaterial(
   const cutout = source.name !== 'world_scatter' && alphaTest > 0 && Boolean(map);
   const key = `${base}:${freq}:${alphaTest}:${side}:${cutout ? 1 : 0}:${map?.uuid ?? ''}:${alphaMap?.uuid ?? ''}`;
   const cached = byKey.get(key);
-  if (cached) return cached;
+  if (cached) return cached.material;
   const mat = new THREE.MeshDepthMaterial({
     depthPacking: THREE.RGBADepthPacking,
     ...(map && alphaTest > 0 ? { map } : {}),
@@ -310,7 +329,22 @@ function getFloraSwayDepthMaterial(
       }
     },
   });
-  byKey.set(key, mat);
+  let released = false;
+  const release = (): void => {
+    if (released) return;
+    released = true;
+    byKey!.delete(key);
+    if (map) map.removeEventListener('dispose', release);
+    if (alphaMap && alphaMap !== map) alphaMap.removeEventListener('dispose', release);
+    if (!map && !alphaMap) source.removeEventListener('dispose', release);
+    mat.map = null;
+    mat.alphaMap = null;
+    mat.dispose();
+  };
+  if (map) map.addEventListener('dispose', release);
+  if (alphaMap && alphaMap !== map) alphaMap.addEventListener('dispose', release);
+  if (!map && !alphaMap) source.addEventListener('dispose', release);
+  byKey.set(key, { material: mat, release });
   return mat;
 }
 
@@ -351,7 +385,6 @@ interface FloraSssSpec {
 function patchFloraShader(
   shader: THREE.WebGLProgramParametersWithUniforms,
   isGroundMat: boolean,
-  isLeafBlock: boolean,
   isScatter: boolean,
   windSway: boolean,
   timeUniform: { value: number },
@@ -389,12 +422,10 @@ ${foliageSampler('three')}
     shader.uniforms.uLeafTransmission = { value: transmission };
     shader.uniforms.uFloraSssStrength = { value: sssStrength };
     shader.uniforms.uFloraSssPower = { value: sssPow };
-    if (!isLeafBlock) {
-      shader.fragmentShader = shader.fragmentShader.replace(
-        '#include <normal_fragment_begin>',
-        floraChunks().foliageNormFrag,
-      );
-    }
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <normal_fragment_begin>',
+      floraChunks().foliageNormFrag,
+    );
     shader.fragmentShader = `${floraChunks().foliageSssFragPars}\n${shader.fragmentShader}`.replace(
       '#include <lights_fragment_end>',
       floraChunks().foliageSssFragBody,
@@ -469,7 +500,6 @@ function installFloraCompileHook(
       patchFloraShader(
         shader,
         isGroundMat,
-        isLeafBlock,
         isScatter,
         windSway,
         timeUniform,

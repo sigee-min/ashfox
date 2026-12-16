@@ -272,7 +272,8 @@ world canopy_sway_probe {
     ['LOD1', lod1.leaves],
     ['LOD2', lod2.leaves],
   ] as const) {
-    const byPos = new Map<string, readonly [number, number]>();
+    const byExactPos = new Map<string, readonly [number, number]>();
+    const byNearPos = new Map<string, readonly [number, number]>();
     let rootAnchored = 0;
     let swaying = 0;
     let maxSway = 0;
@@ -290,12 +291,29 @@ world canopy_sway_probe {
         swaying += 1;
         maxSway = Math.max(maxSway, y);
       }
-      const key = `${Math.round(leaves.positions[i * 3]! * 16)},${Math.round(leaves.positions[i * 3 + 1]! * 16)},${Math.round(leaves.positions[i * 3 + 2]! * 16)}`;
-      const prev = byPos.get(key);
-      if (prev) {
-        assert.deepEqual([x, y], prev, `${tier} shared vertex ${key} must have identical uv1`);
+      const px = leaves.positions[i * 3]!;
+      const py = leaves.positions[i * 3 + 1]!;
+      const pz = leaves.positions[i * 3 + 2]!;
+      const exactKey = `${Math.round(px * 1024)},${Math.round(py * 1024)},${Math.round(pz * 1024)}`;
+      const prevExact = byExactPos.get(exactKey);
+      if (prevExact) {
+        assert.deepEqual(
+          [x, y],
+          prevExact,
+          `${tier} coincident vertex ${exactKey} must have identical uv1`,
+        );
       } else {
-        byPos.set(key, [x, y]);
+        byExactPos.set(exactKey, [x, y]);
+      }
+      const nearKey = `${Math.round(px * 16)},${Math.round(py * 16)},${Math.round(pz * 16)}`;
+      const prevNear = byNearPos.get(nearKey);
+      if (prevNear) {
+        assert.ok(
+          Math.abs(x - prevNear[0]) <= 4 && Math.abs(y - prevNear[1]) <= 0.02,
+          `${tier} nearby cluster vertices in cell ${nearKey} must share continuous uv1 (${[x, y]} vs ${prevNear})`,
+        );
+      } else {
+        byNearPos.set(nearKey, [x, y]);
       }
     }
     assert.ok(swaying > 0 && maxSway > 0.05, `${tier} crown vertices must sway`);

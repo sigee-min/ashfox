@@ -1,5 +1,10 @@
 import type { StructureGrid } from '../structure/contract';
 import { isInteriorVoxelDescriptor } from '../structure/tiles/blocks';
+import {
+  extractStructureCrownLobes,
+  structureLobesToVariantSpace,
+  type CrownLobe,
+} from '../tree/crownLobes';
 
 import type { TreeSpeciesId } from '../../project/world/contract';
 
@@ -16,6 +21,8 @@ export interface WorldTreeVariant extends VariantCells {
   readonly palette: readonly string[];
   /** Flat `[lx, lz, topLy]` solid columns standing on the ground plane (trunk/footprint). */
   readonly trunk: readonly number[];
+  /** Variant-local seeded crown lobes anchored at the trunk origin (omitted for leafless props). */
+  readonly lobes?: readonly CrownLobe[];
 }
 
 /**
@@ -174,12 +181,17 @@ const compileBlockVariant = (
   };
   const grounded = (state: Cell | null): boolean => state !== null && isGrounded(state);
 
+  const lobes = structureLobesToVariantSpace(
+    extractStructureCrownLobes(grid, leafBlocks),
+    grid.size,
+  );
   return {
     design,
     palette: palette.names,
     grain: palette.grain,
     ...collectCells(grid, palette, ax, az, leafBlocks),
     trunk: collectTrunk(grid, stateAt, grounded, ax, az),
+    ...(lobes.length > 0 ? { lobes } : {}),
   };
 };
 

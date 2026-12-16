@@ -7,13 +7,9 @@ import {
   fillChunkColumnScratch,
   type ChunkColumnScratch,
 } from './worldColumns';
-import { downsampleLeafVolume } from './worldLeafBlocks';
+import { attenuateSkyLightUnderLeaves } from './worldLeafBlocks';
 import type { RegionDownsample } from './worldPyramid';
-import {
-  stampHorizonTreeSilhouettes,
-  stampWorldTrees,
-  type ChunkLeafVolume,
-} from './worldTreeStamp';
+import { stampHorizonTreeSilhouettes, stampWorldTrees } from './worldTreeStamp';
 import { downsampleChunkVolume, propagateVolumeSkyLight } from './worldVolPyramid';
 
 export type CoarseFeatureSampling =
@@ -23,11 +19,7 @@ export type CoarseFeatureSampling =
 
 type StagedCoarseFeatures =
   | { readonly kind: 'horizon'; readonly volume: ChunkVoxelVolume }
-  | {
-      readonly kind: 'chunk';
-      readonly volume: ChunkVoxelVolume;
-      readonly leaves: ChunkLeafVolume;
-    };
+  | { readonly kind: 'chunk'; readonly volume: ChunkVoxelVolume };
 
 /** How a coarse region samples its features; a light window reuses its chunk's choice. */
 export const resolveCoarseFeatureSampling = (
@@ -94,12 +86,10 @@ export const stageCoarseFeatures = (
   const leaves = stampWorldTrees(sampled, product);
   if (sampling.kind === 'fine') {
     const volume = downsampleChunkVolume(sampled, scratch, product, factor);
-    return {
-      kind: 'chunk',
-      volume,
-      leaves: downsampleLeafVolume(leaves, volume, factor),
-    };
+    attenuateSkyLightUnderLeaves(volume, leaves, factor);
+    return { kind: 'chunk', volume };
   }
   propagateVolumeSkyLight(sampled, product);
-  return { kind: 'chunk', volume: sampled, leaves };
+  attenuateSkyLightUnderLeaves(sampled, leaves, 1);
+  return { kind: 'chunk', volume: sampled };
 };

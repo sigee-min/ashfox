@@ -16,15 +16,16 @@ import { testPropModels } from '../support/propbundle';
 assert.equal('buildTreeFoliageMaterial' in worldScatter, false);
 assert.equal('buildTreeLeafBlockMaterial' in worldScatter, false);
 
-// 2. Canonical world_leaf_block material contract bound directly to single 16x16 cutout leaf atlas.
-const leafMat = buildTreeLeafBlockMaterial(4);
+// 2. Canonical world_leaf_block material contract bound to shared 128px cluster atlas + PBR maps.
+const leafMat = buildTreeLeafBlockMaterial(5, 1, 2);
 assert.equal(leafMat.name, 'world_leaf_block');
 assert.equal(leafMat.alphaMode, 'MASK');
 assert.equal(leafMat.alphaCutoff, 0.5);
 assert.equal(leafMat.doubleSided, true);
-assert.equal(leafMat.pbrMetallicRoughness?.baseColorTexture?.index, 4);
-assert.equal(leafMat.pbrMetallicRoughness?.metallicRoughnessTexture, undefined);
-assert.equal(leafMat.normalTexture, undefined);
+assert.equal(leafMat.pbrMetallicRoughness?.baseColorTexture?.index, 5);
+assert.equal(leafMat.pbrMetallicRoughness?.metallicRoughnessTexture?.index, 1);
+assert.equal(leafMat.occlusionTexture?.index, 1);
+assert.equal(leafMat.normalTexture?.index, 2);
 
 // 3. Terrain-fused Z^3 voxel block trees & cutout leaf blocks across LOD0 / LOD1 / LOD2.
 const speciesAssets = [
@@ -54,24 +55,33 @@ ${NATURAL_PROP_IMPORTS}
   const lod2 = buildVoxelRegionMesh(prod, -32, -32, 64, 4, {
     downsample: { mode: 'ceilMax', layerM: 4, baseStepM: 1 },
   });
-  assert.ok(lod0.leaves !== null, `${asset} missing LOD0 voxel leaf blocks`);
-  assert.ok(lod1.leaves !== null, `${asset} missing LOD1 downsampled leaf blocks`);
+  assert.ok(lod0.leaves !== null, `${asset} missing LOD0 crown leaf clusters`);
+  assert.ok(lod1.leaves !== null, `${asset} missing LOD1 crown leaf clusters`);
+  assert.ok(lod2.leaves !== null, `${asset} missing LOD2 crown leaf clusters (no cube fallback)`);
   const t0 = lod0.leaves.indices.length / 3;
   const t1 = lod1.leaves.indices.length / 3;
-  const t2 = lod2.leaves ? lod2.leaves.indices.length / 3 : 0;
-  assert.ok(t0 > t1 && t1 >= t2, `${asset} expected LOD0 (${t0}) > LOD1 (${t1}) >= LOD2 (${t2})`);
+  const t2 = lod2.leaves.indices.length / 3;
+  assert.ok(
+    t0 > t1 && t1 >= t2 && t2 > 0,
+    `${asset} expected LOD0 (${t0}) > LOD1 (${t1}) >= LOD2 (${t2}) > 0`,
+  );
 
-  // All leaf normals must be strict axis-aligned unit voxel normals.
+  // All leaf normals must be finite unit dome normals (smoothly blended, not axis-aligned cubes).
   const normals = lod0.leaves.normals;
+  let nonAxisCount = 0;
   for (let i = 0; i < normals.length; i += 3) {
     const nx = normals[i]!;
     const ny = normals[i + 1]!;
     const nz = normals[i + 2]!;
     const len = Math.hypot(nx, ny, nz);
-    assert.ok(Math.abs(len - 1) < 1e-4, `${asset} leaf normal unit length`);
-    const axisCount = [nx, ny, nz].filter((v) => Math.abs(v) > 0.5).length;
-    assert.equal(axisCount, 1, `${asset} leaf normal must be axis-aligned`);
+    assert.ok(Number.isFinite(len) && Math.abs(len - 1) < 1e-4, `${asset} leaf normal unit length`);
+    const maxAxis = Math.max(Math.abs(nx), Math.abs(ny), Math.abs(nz));
+    if (maxAxis < 0.995) nonAxisCount += 1;
   }
+  assert.ok(
+    nonAxisCount > (normals.length / 3) * 0.5,
+    `${asset} crown normals must be blended dome normals, not axis-aligned cube normals`,
+  );
 }
 
 // 4. GPU instancing for custom village/POI props stays clean and solid-only.
@@ -118,7 +128,7 @@ for (let i = 0; i < leafSpecies.length; i += 1) {
   const sp = leafSpecies[i]!;
   const pixels = leafPixels(sp);
   let [rSum, gSum, bSum, opaque, bled, redPx] = [0, 0, 0, 0, 0, 0];
-  assert.equal(pixels.length, 16 * 16 * 4);
+  assert.equal(pixels.length, 128 * 128 * 4);
   for (let off = 0; off < pixels.length; off += 4) {
     const [r, g, b, a] = [pixels[off]!, pixels[off + 1]!, pixels[off + 2]!, pixels[off + 3]!];
     assert.ok(a === 0 || a === 255, `${sp} alpha must be binary {0, 255}, got ${a}`);
@@ -128,17 +138,17 @@ for (let i = 0; i < leafSpecies.length; i += 1) {
       bSum += b;
       opaque += 1;
       if (r > g + 60) redPx += 1;
-    } else if (g >= 24) {
+    } else if (r + g + b >= 24) {
       bled += 1;
     }
   }
   const total = pixels.length / 4;
   const cov = opaque / total;
   assert.ok(
-    cov >= 0.64 && cov <= 0.8,
-    `${sp} opaque coverage ${(cov * 100).toFixed(1)}% in [64%, 80%]`,
+    cov >= 0.25 && cov <= 0.88,
+    `${sp} opaque coverage ${(cov * 100).toFixed(1)}% in [25%, 88%]`,
   );
-  assert.equal(bled, total - opaque, `${sp} every transparent pore must carry dilated RGB`);
+  assert.equal(bled, total - opaque, `${sp} every transparent pixel must carry dilated RGB`);
   stats[sp] = {
     rMean: rSum / opaque,
     gMean: gSum / opaque,
@@ -154,8 +164,8 @@ assert.ok(
   stats.conifer!.bMean / stats.conifer!.gMean > stats.birch!.bMean / stats.birch!.gMean + 0.2,
   'conifer cooler blue-spruce hue than birch',
 );
-assert.ok(stats.berry!.redPx >= 12, 'berry leaf tile must feature crimson berry pixel clusters');
+assert.ok(stats.berry!.redPx >= 200, 'berry leaf cluster must feature crimson berry clusters');
 
 console.log(
-  'worldproplod: Z3 voxel block trees, LOD0/1/2 leaf blocks, and 16x16 cutout leaf atlas verified',
+  'worldproplod: crown-lobe clusters across LOD0/1/2, dome normals, and 128px species atlas verified',
 );

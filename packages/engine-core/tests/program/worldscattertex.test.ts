@@ -62,7 +62,7 @@ const propRects = (bundle: WorldGltfBundle) => {
   return registry.ids.flatMap((id, layer) => {
     const surface = testSurfaceCatalog.surfaces.find((s) => s.id === id)!;
     if (
-      surface.recipe.schema !== 'leaf_texture' &&
+      surface.recipe.schema !== 'leaf_cluster' &&
       !surface.value.tiles.some((tile) => roles.has(tile))
     )
       return [];
@@ -114,7 +114,7 @@ const verifyChunkMeshes = (
       const prim = mesh.primitives[primIdx]!;
       const a = prim.attributes;
       const reqs = isLeafMesh
-        ? ['POSITION', 'NORMAL', 'TEXCOORD_0', 'TEXCOORD_1', 'COLOR_0']
+        ? ['POSITION', 'NORMAL', 'TANGENT', 'TEXCOORD_0', 'TEXCOORD_1', 'COLOR_0']
         : ['POSITION', 'NORMAL', 'TEXCOORD_0', 'TANGENT', 'COLOR_0'];
       for (const req of reqs) {
         assert.ok(a[req] !== undefined, `${label} ${mesh.name} missing ${req}`);
@@ -137,7 +137,16 @@ const verifyChunkMeshes = (
         assert.equal(doc.images[tex.source!]?.uri, 'textures/terrain_base.png');
         const sampler = doc.samplers[tex.sampler!]!;
         assert.equal(sampler.magFilter, 9728, 'leaf_base magFilter must be NEAREST');
-        assert.equal(sampler.minFilter, 9986, 'leaf_base samples nearest texels with aligned mips');
+        assert.equal(
+          sampler.minFilter,
+          9986,
+          'leaf_base samples nearest texels with aligned 128px mips',
+        );
+        assert.ok(mat.normalTexture !== undefined, 'world_leaf_block binds cluster normal map');
+        assert.equal(
+          doc.images[doc.textures[mat.normalTexture!.index]!.source!]?.uri,
+          'textures/terrain_normal.png',
+        );
       } else {
         assert.equal(mat.name, isGlowMesh ? 'world_scatter_emissive' : 'world_scatter');
         assert.equal(mat.alphaMode, undefined);
@@ -297,7 +306,7 @@ const run = async (): Promise<void> => {
     'sawn arch_timber_frame remains architectural for buildings',
   );
 
-  console.log('worldscattertex: Z3 voxel trees and 16x16 cutout leaf_base.png verified');
+  console.log('worldscattertex: Z3 voxel trees and 128x128 species leaf cluster atlas verified');
 };
 
 const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })

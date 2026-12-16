@@ -74,8 +74,8 @@ for (const { id, example, fields, kinds } of language.declarations) {
     );
     continue;
   }
-  if (id === 'leaf_texture') {
-    assert.ok(parseAshfoxProgram(example.replace('rect', 'unknown')).diagnostics.length);
+  if (id === 'leaf_cluster') {
+    assert.ok(parseAshfoxProgram(example.replace('lobed', 'unknown')).diagnostics.length);
     continue;
   }
   if (id === 'surface' || id === 'surface_flags') {

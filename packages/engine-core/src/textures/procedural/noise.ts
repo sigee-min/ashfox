@@ -184,11 +184,7 @@ export const writeSobelNormal = (
 };
 
 /** Derives micro-cavity ambient occlusion `[0.44, 1]` from local heightfield concavity. */
-export const computeHeightCavityAo = (
-  height: Float32Array,
-  n: number,
-  strength = 1.0,
-): Float32Array => {
+const computeHeightCavityAo = (height: Float32Array, n: number, strength = 1.0): Float32Array => {
   const ao = new Float32Array(n * n);
   const step = Math.max(1, Math.round(n / 64));
   for (let y = 0; y < n; y += 1) {
@@ -213,7 +209,7 @@ export const computeHeightCavityAo = (
 };
 
 /** Height wear shapes rough materials without turning polished dielectric texels matte. */
-export const wornRoughness = (roughness: number, height: number): number => {
+const wornRoughness = (roughness: number, height: number): number => {
   const worn = clamp(0.72 + 0.26 * roughness - 0.52 * height, 0.35, 0.98);
   return roughness >= 0.5 ? worn : lerp(roughness, worn, smoothstep(0.2, 0.5, roughness));
 };

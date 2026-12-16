@@ -289,8 +289,7 @@ void fragment() {
 	vec4 c = ashfoxFoliageSample(UV) * albedo_col * COLOR;
 	vec3 sdir = normalize(sun_dir);
 	vec3 vdir = normalize(v_view_dir);
-	float face_sign = FRONT_FACING ? 1.0 : -1.0;
-	vec3 wn = normalize(v_world_norm) * face_sign;
+	vec3 wn = normalize(v_world_norm);
 	vec3 sss_half = normalize(sdir + wn * 0.45);
 	float sss_raw = clamp(dot(vdir, -sss_half), 0.0, 1.0);
 	float back_dot = sss_raw * sss_raw;
@@ -316,7 +315,7 @@ void fragment() {
 	ALPHA_SCISSOR_THRESHOLD = alpha_cut;
 	// coverage
 	ROUGHNESS = rough;
-	NORMAL = normalize(v_vn) * face_sign;
+	NORMAL = normalize(v_vn);
 	BACKLIGHT = c.rgb * sun_color * 0.42 * day_fade;
 	EMISSION = c.rgb * sun_color * (back_dot * 0.32 + wrap_sun * 0.06) * day_fade;
 }

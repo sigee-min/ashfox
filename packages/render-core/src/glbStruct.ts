@@ -3,8 +3,10 @@ import * as THREE from 'three';
 import type { StructureProduct } from '@ashfox/engine-core';
 import { reviveTransportBytes } from '@ashfox/internal-contracts';
 import {
+  bindChunkFloraMeshes,
   computeRenderedSceneBounds,
   prepareAshfoxTemplate,
+  releaseFloraDepthMaterials,
 } from '../../../packages/library/sdk/three/adapters/v185';
 import { createObservationDiorama } from './diorama';
 import { disposeGlbTree, parseGlbBytes } from './glbLoad';
@@ -98,10 +100,20 @@ export const buildStructureScene = async (
       ? [new THREE.Plane(new THREE.Vector3(0, -1, 0), options.clipY - 0.05)]
       : null;
   configureStructureGlbScene(gltf.scene, options.twilight ?? false, clipPlanes);
+  const floraTimeUniform = { value: 0 };
+  const floraClones = new Map<THREE.Material, THREE.Material>();
+  bindChunkFloraMeshes(gltf.scene, floraTimeUniform, floraClones);
   const root = new THREE.Group();
   root.name = 'ashfoxStructureScene';
   root.add(gltf.scene);
-  const disposables: (() => void)[] = [() => disposeGlbTree(gltf.scene)];
+  const disposables: (() => void)[] = [
+    () => {
+      for (const m of floraClones.values()) m.dispose();
+      floraClones.clear();
+      releaseFloraDepthMaterials(floraTimeUniform);
+      disposeGlbTree(gltf.scene);
+    },
+  ];
   appendWarmPointLights(root, payload.playableMeta, options);
   const [w, h, d] = payload.size;
   const bounds = computeRenderedSceneBounds(root);

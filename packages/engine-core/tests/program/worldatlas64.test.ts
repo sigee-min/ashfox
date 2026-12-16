@@ -42,11 +42,11 @@ for (const mod of NON_WORLD_TILE_MODULES) {
 }
 
 const atlas = testAtlas();
-// SHA-256 of the cold optimized bake (#2616 living bark relief, birch lenticels, spruce bark), in channel order.
+// SHA-256 of the cold optimized bake (#2617 128px species leaf cluster albedo/ORM/normals), in channel order.
 const coldAtlasHashes = [
-  '9f8377db065d63c304d8bb4323845d39c427d5e54cf424786d5f232a4ae69945',
-  '9fc9a3b82dbc127eb75d10e9a6d1f4eb3398000008e79b9f0868ebc385e2aa1f',
-  'e5f05be6c374ad6c1db16ef9829b966b2ecdaea5e9853d91a93a7eeb547cf8b9',
+  '8f2373ccb2b0e9f90cfaf89d7db3452681878935908fdb3221b7059aea39d0ae',
+  'e8732ae1818b5291a2c930ebcc1e4aa9ce38357f9c7cb8a5b4369549f433d8bc',
+  '1a16d22a56c992aa6b8094f4ddc644e96bdcb80a9f9ccdd1214778f86a94bfae',
 ];
 const hashes = [
   atlas.baseColorPng.bytes,

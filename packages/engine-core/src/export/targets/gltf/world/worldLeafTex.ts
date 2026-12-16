@@ -36,7 +36,7 @@ export const buildChunkMediaArrays = (water: WaterMediaSlot | null, includeNorma
     name,
   }));
   // 0: packed terrain/prop sheets (bilinear within a tile, no cross-tile mips), 1: ground flora (nearest mag + mip), 2: AO LUT (linear clamp),
-  // 3: 16x16 pixel-art cutout leaf block sheet (nearest within aligned mips).
+  // 3: 128x128 leaf cluster cutout tiles (nearest texel centers with aligned mips for ashfoxFoliageSample).
   const samplers: GltfSampler[] = [
     { ...resolvePackedAtlasFilter('linear'), wrapS: 33071, wrapT: 33071 },
     { magFilter: 9728, minFilter: 9986, wrapS: 33071, wrapT: 33071 },
