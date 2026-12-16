@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {
+  bindEffect,
   computeRenderedSceneBounds,
   framePerspectiveOptically,
 } from '../../../packages/library/sdk/three/adapters/v185/index.ts';
@@ -106,11 +107,13 @@ const renderGlbAsset = async (ctx, spec, asDataUrl) => {
   const { canvas, renderer, studioScene, camera } = ctx;
   const gltf = await loadGlbFromCache(spec.src);
   let mixer = null;
+  const effect = bindEffect(gltf.scene);
   let studio = null;
   try {
     studioScene.add(gltf.scene);
     applyWorldInitialLod0(gltf.scene);
     mixer = applyClipPose(gltf.scene, gltf.animations, spec.domain, spec.peakTimeSec);
+    effect.pose(mixer?.time ?? spec.peakTimeSec ?? 0.25);
     const box = computeRenderedSceneBounds(gltf.scene);
     fitDirectionalShadowBounds(studioScene, box);
     framePerspectiveOptically(camera, box, {
@@ -132,6 +135,7 @@ const renderGlbAsset = async (ctx, spec, asDataUrl) => {
     return await snapCanvasOutput(canvas, asDataUrl);
   } finally {
     studio?.dispose();
+    effect.dispose();
     mixer?.stopAllAction();
     mixer?.uncacheRoot(gltf.scene);
     studioScene.remove(gltf.scene);

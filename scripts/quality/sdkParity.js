@@ -50,7 +50,11 @@ const ADOPTION_PATH = 'packages/library/sdk/spec/adoption.json';
  * fails the gate instead of silently dropping the file from byte-parity enforcement.
  */
 const REQUIRED_SHADER_BLOCKS = Object.freeze({
+  'packages/library/sdk/three/adapters/v185/shaders/particleDepth.glsl': ['particleSurface'],
+  'packages/library/sdk/three/adapters/v185/shaders/effect.vert.glsl': ['effect'],
+  'packages/library/sdk/godot/adapters/v4/shaders/effect.gdshader': ['particleSurface', 'effect'],
   'packages/library/sdk/godot/adapters/v4/shaders/particles.gdshader': [
+    'particleSurface',
     'noise',
     'particles',
     'particleIds',
@@ -62,7 +66,12 @@ const REQUIRED_SHADER_BLOCKS = Object.freeze({
   'packages/library/sdk/three/adapters/v185/shaders/worldExposureMeter.frag.glsl': ['camera'],
   'packages/library/sdk/three/adapters/v185/shaders/worldExposureAdapt.frag.glsl': ['camera'],
   'packages/library/sdk/three/adapters/v185/shaders/worldDofLens.glsl': ['camera'],
-  'packages/library/sdk/unity/adapters/v6/shaders/AshfoxParticles.shader': ['noise', 'particles'],
+  'packages/library/sdk/unity/adapters/v6/shaders/AshfoxParticles.shader': [
+    'particleSurface',
+    'noise',
+    'particles',
+    'effect',
+  ],
   'packages/library/sdk/unity/adapters/v6/shaders/AshfoxVolume.shader': ['volume'],
   'packages/library/sdk/unity/adapters/v6/shaders/AshfoxSsr.shader': ['ssr'],
   'packages/library/sdk/unity/adapters/v6/shaders/AshfoxCamera.hlsl': ['camera'],
@@ -130,9 +139,14 @@ const REQUIRED_SHADER_BLOCKS = Object.freeze({
   'packages/library/sdk/godot/adapters/v4/shaders/weather.gdshader': [
     'noise',
     'weather',
+    'particleSurface',
     'weatherMask',
   ],
-  'packages/library/sdk/three/adapters/v185/shaders/worldWeather.vert.glsl': ['noise', 'weather'],
+  'packages/library/sdk/three/adapters/v185/shaders/worldWeather.vert.glsl': [
+    'particleSurface',
+    'noise',
+    'weather',
+  ],
   'packages/library/sdk/three/adapters/v185/shaders/worldWeather.frag.glsl': ['weatherMask'],
   'packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_water.gdshader': [
     'noise',

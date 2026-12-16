@@ -1,8 +1,9 @@
+import { LOOK_QUALITY_TIERS } from '../../../library/sdk/spec/look';
+import { effectAtlasBytes } from '../../src/vfx/texBudget';
 import assert from 'node:assert/strict';
 import { auditVfx } from '../../src/vfx/audit';
 import { compileVfxRecipe } from '../../src/vfx/compile';
 import {
-  DEFAULT_VFX_BUDGET,
   type VfxEmitterSpec,
   type VfxEmitterShape,
   type VfxParticleShape,
@@ -109,7 +110,9 @@ for (let i = 0; i < emitterShapes.length; i += 1) {
     ONCE_1S,
   );
   assert.equal(b.particleCount, 6);
-  assert.ok(b.sharedMesh.triangleCount >= 4);
+  assert.equal(b.particleShape, particleShapes[i % particleShapes.length]);
+  assert.equal(b.tracks.length, 6);
+  assert.equal(b.drawCalls, 1);
 }
 
 // 4. All showcase presets pass VFX quality audit & runtime hard gates.
@@ -119,14 +122,17 @@ for (const [name, recipe] of Object.entries(SHOWCASE_VFX)) {
   const compiledAgain = compileVfxRecipe(recipe);
   assert.deepEqual(compiled, compiledAgain, `${name} compile must be deterministic`);
 
-  assert.ok(compiled.stats.drawCalls <= DEFAULT_VFX_BUDGET.maxDrawCalls, `${name} drawCalls`);
-  assert.ok(compiled.stats.triangles <= DEFAULT_VFX_BUDGET.maxTriangles, `${name} triangles`);
-  assert.ok(
-    compiled.stats.estimatedGlbBytes <= DEFAULT_VFX_BUDGET.maxEstimatedGlbBytes,
-    `${name} estGLB`,
+  for (const tier of Object.values(LOOK_QUALITY_TIERS)) {
+    assert.ok(compiled.stats.drawCalls <= tier.ambientDrawCallsMax);
+    assert.ok(compiled.stats.particleCount <= tier.ambientParticlesMax);
+    assert.ok(compiled.stats.textureBytes <= effectAtlasBytes(tier));
+    assert.deepEqual(auditVfx(compiled, tier).hardGateFailures, []);
+  }
+  assert.equal(
+    compiled.stats.triangles,
+    compiled.elements.reduce((n, el) => n + el.mesh.triangleCount, 0) +
+      2 * compiled.stats.particleCount,
   );
-  assert.ok(compiled.stats.particleCount <= DEFAULT_VFX_BUDGET.maxParticles, `${name} particles`);
-
   const report = auditVfx(compiled);
   assert.equal(report.passed, true, `${name} audit failed: ${JSON.stringify(report)}`);
   assert.equal(report.hardGateFailures.length, 0);

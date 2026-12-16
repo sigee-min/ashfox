@@ -6,7 +6,7 @@ export const VFX_KIND = 'vfx' as const;
 /** Authored VFX distances, sizes and speeds are in pixels; 16 px = 1 block / glTF metre. */
 export const VFX_UNIT_SCALE = 1 / 16;
 
-export type VfxBlendMode = 'additive' | 'blend' | 'premul';
+export type VfxBlendMode = import('../../../library/sdk/spec/vfx').VfxRuntimeBlendMode;
 export type VfxLoopMode = 'once' | 'loop';
 export type VfxPaletteRole = 'core' | 'mid' | 'edge' | 'smoke';
 
@@ -214,17 +214,18 @@ export type VfxQuat = readonly [number, number, number, number];
 interface VfxVec3Track {
   readonly times: readonly number[];
   readonly values: readonly Vec3[];
-  readonly interpolation: 'LINEAR' | 'STEP';
+  readonly interpolation: 'LINEAR';
 }
 
 interface VfxQuatTrack {
   readonly times: readonly number[];
   readonly values: readonly VfxQuat[];
-  readonly interpolation: 'LINEAR' | 'STEP';
+  readonly interpolation: 'LINEAR';
 }
 
 export interface VfxParticleTrack {
   readonly particleIndex: number;
+  readonly spinVelocity: number;
   readonly birthTime: number;
   /** Authored death (`birthTime + life`); may pass the clip end. See `vfxClipSpans`. */
   readonly deathTime: number;
@@ -237,7 +238,6 @@ export interface VfxBakedBurst {
   readonly id: string;
   readonly particleShape: VfxParticleShape;
   readonly blendMode: VfxBlendMode;
-  readonly sharedMesh: VfxPrimitiveMesh;
   readonly paletteColors: readonly string[];
   readonly particleCount: number;
   readonly drawCalls: number;
@@ -269,20 +269,6 @@ export const DEFAULT_VFX_SCALE_CURVE: readonly VfxLifeStop<number>[] = Object.fr
   Object.freeze({ t: 1, value: 1.15 }),
 ]);
 
-export interface VfxBudget {
-  readonly maxDrawCalls: number;
-  readonly maxTriangles: number;
-  readonly maxEstimatedGlbBytes: number;
-  readonly maxParticles: number;
-}
-
-export const DEFAULT_VFX_BUDGET: VfxBudget = Object.freeze({
-  maxDrawCalls: 4,
-  maxTriangles: 2500,
-  maxEstimatedGlbBytes: 150 * 1024,
-  maxParticles: 64,
-});
-
 export interface VfxRecipe {
   readonly schema: typeof VFX_SCHEMA_VERSION;
   readonly kind: typeof VFX_KIND;
@@ -304,6 +290,7 @@ export interface CompiledVfxElement {
   readonly texture: VfxTextureBuffer;
   readonly dissolveAtlas?: VfxDissolveAtlas;
   readonly colorHex: string;
+  readonly tintHex?: string;
   readonly position?: Vec3;
   readonly rotationDeg?: Vec3;
   readonly spinDeg?: number;

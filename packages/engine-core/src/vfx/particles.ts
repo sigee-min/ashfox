@@ -1,3 +1,4 @@
+import { LOOK_QUALITY_TIERS } from '../../../library/sdk/spec/look';
 import { add3, cross3, length3, normalize3, scale3, sub3 } from '../math/vec3';
 import type { Vec3 } from '../model/identity';
 import type {
@@ -9,7 +10,7 @@ import type {
 } from './contract';
 import { createSeededRng, curlNoise3D } from './noise';
 import { paletteRampStops } from './oklch';
-import { buildSharedParticleMesh, evalScalarLifeCurve, particleOrientation } from './particleGeo';
+import { evalScalarLifeCurve, particleOrientation } from './particleCurves';
 import { vfxClipSpans, type VfxParticleClip } from './particleLife';
 import { resolveEmitterShape, type ResolvedEmitterShape } from './emitterShape';
 import { rdpSimplifyQuat, rdpSimplifyVec3 } from './rdp';
@@ -393,6 +394,7 @@ const simulateOneParticle = (
   );
   return Object.freeze({
     particleIndex,
+    spinVelocity: spinVel,
     birthTime,
     deathTime,
     position: Object.freeze({
@@ -438,11 +440,17 @@ const computeBurstBounds = (tracks: readonly VfxParticleTrack[]): { min: Vec3; m
 
 /** Particles one emitter bakes: the single count authority for GLB, preview and Bedrock. */
 export const bakedParticleCount = (spec: Pick<VfxEmitterSpec, 'count'>): number =>
-  Math.max(1, Math.min(64, Math.round(Number.isFinite(spec.count) ? spec.count : 1)));
+  Math.max(
+    1,
+    Math.min(
+      LOOK_QUALITY_TIERS.ultra.ambientParticlesMax,
+      Math.round(Number.isFinite(spec.count) ? spec.count : 1),
+    ),
+  );
 
 /**
  * Simulate and bake a seeded deterministic 120Hz 3D `voxel_burst` particle emitter
- * into 1 shared low-poly mesh + OKLCH palette + RDP-compressed transform tracks.
+ * into an OKLCH palette + RDP-compressed transform tracks.
  */
 export const simulateVoxelBurst = (
   spec: VfxEmitterSpec,
@@ -451,7 +459,6 @@ export const simulateVoxelBurst = (
 ): VfxBakedBurst => {
   const rng = createSeededRng(spec.seed);
   const count = bakedParticleCount(spec);
-  const sharedMesh = buildSharedParticleMesh(spec.particle);
   const tracks: VfxParticleTrack[] = [];
   for (let i = 0; i < count; i += 1) {
     tracks.push(simulateOneParticle(i, count, spec, clip, rng));
@@ -462,7 +469,6 @@ export const simulateVoxelBurst = (
     id: spec.id,
     particleShape: spec.particle,
     blendMode: spec.blendMode ?? 'additive',
-    sharedMesh,
     paletteColors: Object.freeze(rampColors),
     particleCount: count,
     drawCalls: 1,

@@ -311,7 +311,7 @@ export const normalizedShort = (value: number): number =>
 export const normalizedUnsignedShort = (value: number): number =>
   Math.round(Math.max(0, Math.min(1, value)) * 65535);
 
-export const RIGID_WEIGHT_BYTES = Object.freeze(quantizeWeightBytes([1, 0, 0, 0]));
+const RIGID_WEIGHT_BYTES = Object.freeze(quantizeWeightBytes([1, 0, 0, 0]));
 
 const writeUvPair = (
   view: DataView,

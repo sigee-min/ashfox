@@ -152,6 +152,8 @@ export interface ThreeShaderBridge {
   readonly worldSkyFrag: string;
   readonly worldWaterVert: string;
   readonly worldWaterFrag: string;
+  readonly effectVert: string;
+  readonly effectFrag: string;
   readonly worldParticlesVert: string;
   readonly worldParticlesFrag: string;
   readonly worldWeatherVert: string;

@@ -46,7 +46,7 @@ module splinter {
     ground { at = 0u; bounce = 42%; friction = 75%; }
     size_over_life = (1.1u * scale) -> (0.75u * scale) -> 0u;
     color_over_life = core -> mid -> edge;
-    blend = premul;
+    blend = blend;
   }
 
   export recipe WoodSplinter {
@@ -78,7 +78,7 @@ module splinter {
       ground { at = 0u; bounce = 42%; friction = 75%; }
       size_over_life = (1.1u * scale) -> (0.75u * scale) -> 0u;
       color_over_life = core -> mid -> edge;
-      blend = premul;
+      blend = blend;
     }
   }
 }

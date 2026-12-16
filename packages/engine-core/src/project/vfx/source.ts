@@ -85,14 +85,22 @@ export const readPaletteBlockWithEnv = (
 const readPaletteBlock = (stmt: AshfoxNamedBlock, file: string): VfxPalette =>
   readPaletteBlockWithEnv(stmt, file);
 
+const defaultTexture: Record<(typeof VFX_PRIMITIVES)[number], VfxTextureSpec['kind']> = {
+  slash_arc: 'slash_streak',
+  ribbon: 'slash_streak',
+  beam: 'slash_streak',
+  ring: 'ring_wave',
+  dome: 'radial_flare',
+};
 const readElementTexture = (
+  primitive: (typeof VFX_PRIMITIVES)[number],
   stmt: AshfoxNamedBlock | undefined,
   blendMode: VfxBlendMode,
   file: string,
   env?: VfxParamEnv,
 ): VfxTextureSpec => {
   if (!stmt) {
-    return { kind: 'slash_streak', width: 64, height: 64, blendMode, seed: 1 };
+    return { kind: defaultTexture[primitive], width: 64, height: 64, blendMode, seed: 1 };
   }
   const kind = readTextureKind(stmt, file);
   const { props } = readVfxBlock(stmt.block, file, ['texture']);
@@ -173,7 +181,7 @@ export const readVfxElement = (
     endTime,
     blendMode,
     primitive: readVfxPrimitive(primitive, props, file, env),
-    texture: readElementTexture(textureBlock, blendMode, file, env),
+    texture: readElementTexture(primitive, textureBlock, blendMode, file, env),
     ...(dissolveBlock ? { dissolve: readElementDissolve(dissolveBlock, file, env) } : {}),
     colorRole: props.has('color') ? asPaletteRole(props.get('color')!, file, env) : 'core',
     ...(props.has('at') ? { position: asVec3(props.get('at')!, file, env) } : {}),

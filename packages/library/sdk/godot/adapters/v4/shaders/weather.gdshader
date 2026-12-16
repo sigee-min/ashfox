@@ -13,6 +13,17 @@ uniform float span;
 varying float opacity;
 varying float phase;
 
+// @ashfox:generated-start particleSurface
+// Generated from packages/library/sdk/shader-core/particleSurface.core.glsl (gdshader); do not edit.
+vec3 ashfoxSplashNormal(float dx, float dz, float span) {
+  return normalize(vec3(-dx, span, -dz));
+}
+
+float ashfoxDepthFade(float gap, float width) {
+  if (width > 0.0) { return smoothstep(0.0, width, gap); }
+  return step(0.0, gap);
+}
+// @ashfox:generated-end particleSurface
 // @ashfox:generated-start noise
 // Generated from packages/library/sdk/shader-core/noise.core.glsl (gdshader); do not edit.
 // Pure value-noise kernels shared by sky clouds, wetness ripples and terrain detail.
@@ -127,11 +138,18 @@ uniform vec3 volume_size;
 void vertex() {
 	vec4 seed = ashfoxWeatherSeed(uint(INSTANCE_ID));
 	vec3 center;
+	vec3 tangent = vec3(1.0,0.0,0.0);
+	vec3 across = vec3(0.0,0.0,-1.0);
 	float scale;
 	if (mode == 2) {
 		vec3 splash = ashfoxSplashSample(seed, clock_s);
 		vec4 occ = textureLod(columns, splash.xy, 0.0);
 		center = ashfoxSplashCenter(splash, map_bounds.xy, span, ashfoxWeatherHeight(occ, map_bounds.zw));
+		vec2 d = vec2(1.0 / float(textureSize(columns,0).x),0.0);
+		float dx = ashfoxWeatherHeight(textureLod(columns,splash.xy+d,0.0),map_bounds.zw)-ashfoxWeatherHeight(textureLod(columns,splash.xy-d,0.0),map_bounds.zw);
+		float dz = ashfoxWeatherHeight(textureLod(columns,splash.xy+d.yx,0.0),map_bounds.zw)-ashfoxWeatherHeight(textureLod(columns,splash.xy-d.yx,0.0),map_bounds.zw);
+		tangent = normalize(vec3(2.0*d.x*span,dx,0.0));
+		across = normalize(cross(ashfoxSplashNormal(dx,dz,2.0*d.x*span),tangent));
 		phase = splash.z;
 		vec2 envelope = ashfoxSplashEnvelope(phase, occ);
 		scale = envelope.x;
@@ -147,6 +165,7 @@ void vertex() {
 	vec3 view = (MODELVIEW_MATRIX * vec4(center, 1.0)).xyz;
 	vec2 offset = VERTEX.xy * half_size * scale * length(MODEL_MATRIX[1].xyz);
 	vec3 delta = vec3(offset,0.0);
+	if (mode == 2) delta = normalize(mat3(MODELVIEW_MATRIX)*tangent)*offset.x + normalize(mat3(MODELVIEW_MATRIX)*across)*offset.y;
 	if (mode == 0) {
 		vec3 streak = normalize(mat3(MODELVIEW_MATRIX) * -velocity);
 		vec3 side = cross(streak, normalize(-view));

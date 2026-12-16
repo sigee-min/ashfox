@@ -18,7 +18,7 @@ import {
   rasterizeCanonicalTexture,
 } from '../../src';
 import { assertGlbWindingMatchesNormals, assertWindingMatchesNormals } from '../support/winding';
-import { linearChannelToSrgb } from '../../src/textures/colorSpace';
+import { srgbFromHex, toLinear, linearChannelToSrgb } from '../../src/textures/colorSpace';
 
 // 1. Verify 8-bit soft-alpha raster + PNG roundtrip
 const softRaster = rasterizeCanonicalTexture(8, 8, {
@@ -179,7 +179,10 @@ if (compiled.ok) {
     assert.equal(audit.passed, true, JSON.stringify(audit.hardGateFailures));
     assert.ok(product.glb.byteLength > 200 && product.glb.byteLength <= 150 * 1024);
     assertWindingMatchesNormals(product.vfx.elements[0]!.mesh, 'vfx element mesh');
-    assert.equal(assertGlbWindingMatchesNormals(product.glb, 'vfx product'), 0);
+    assert.equal(
+      assertGlbWindingMatchesNormals(product.glb, 'vfx product'),
+      product.vfx.stats.drawCalls,
+    );
     assert.equal(product.spec.kind, 'vfx');
     assert.equal(product.bedrock.particles.length, 1);
     assert.equal(product.bedrock.textures.length, 1);
@@ -199,38 +202,31 @@ if (compiled.ok) {
     assert.equal(gltf.materials[0].extras.ashfoxBlendMode, 'additive');
     const elNode = gltf.nodes.find((n: { name?: string }) => n.name === 'vfx_el_main_slash');
     assert.ok(elNode?.translation && Math.abs(elNode.translation[1] - 2 / 16) < 1e-5);
-    assert.ok(elNode?.rotation && Array.isArray(elNode?.children) && elNode.children.length === 10);
-    const animChannels = gltf.animations[0].channels as Array<{
-      target: { node: number; path: string };
-    }>;
-    assert.ok(animChannels.some((c) => c.target.path === 'rotation'));
+    assert.ok(elNode.rotation && gltf.nodes[elNode.children[0]].mesh !== undefined);
+    assert.equal(elNode.children.length, 1);
+    assert.equal(gltf.skins, undefined);
+    assert.equal(gltf.materials[0].extras.ashfoxEffect.pixels[6], 10);
+    const channels = gltf.animations[0].channels as { target: { node: number; path: string } }[];
+    for (const path of ['rotation', 'scale'])
+      assert.ok(
+        channels.some(
+          (c) => c.target.node === gltf.nodes.indexOf(elNode) && c.target.path === path,
+        ),
+      );
+    const burst = gltf.materials.find((m: { name: string }) => m.name.startsWith('vfx_burst_'))
+      .extras.ashfoxEffect;
+    assert.equal(burst.count, product.vfx.particleBursts[0]!.particleCount);
     assert.ok(
-      animChannels.some((c) => c.target.path === 'scale' && c.target.node === elNode.children[1]),
+      Array.from(
+        { length: burst.pixels[2] },
+        (_, i) => burst.pixels.slice(8 + 4 * i, 11 + 4 * i) as number[],
+      ).some(
+        ([r, g, b]: number[]) =>
+          linearChannelToSrgb(r!) > 0.65 &&
+          linearChannelToSrgb(g!) < 0.25 &&
+          linearChannelToSrgb(b!) < 0.1,
+      ),
     );
-    const skinNode = (
-      gltf.nodes as Array<{
-        mesh?: number;
-        skin?: number;
-        extras?: { ashfoxKind?: string };
-      }>
-    ).find((n) => n.extras?.ashfoxKind === 'vfx_burst_skin');
-    assert.ok(skinNode?.skin !== undefined, 'expected burst to emit a skinned chunk node');
-    const colorAcc = gltf.accessors[gltf.meshes[skinNode!.mesh!].primitives[0].attributes.COLOR_0];
-    const colorView = gltf.bufferViews[colorAcc.bufferView];
-    const binStart = 20 + jsonLen + 8;
-    const colorBytes = product.glb.subarray(
-      binStart + (colorView.byteOffset ?? 0) + (colorAcc.byteOffset ?? 0),
-      binStart + (colorView.byteOffset ?? 0) + (colorAcc.byteOffset ?? 0) + colorAcc.count * 4,
-    );
-    let hasEdgeColor = false;
-    for (let i = 0; i < colorBytes.length; i += 4) {
-      // COLOR_0 is linear; decode to the authored sRGB palette before matching it.
-      const [r, g, b] = [colorBytes[i]!, colorBytes[i + 1]!, colorBytes[i + 2]!].map((c) =>
-        linearChannelToSrgb(c / 255),
-      ) as [number, number, number];
-      if (r > 0.65 && g < 0.25 && b < 0.1) hasEdgeColor = true;
-    }
-    assert.ok(hasEdgeColor, 'expected burst GLB to emit late-life edge palette vertex color');
   }
 }
 
@@ -251,8 +247,15 @@ const makeAlphaVfx = (alphaCurve: { t: number; value: number }[]) =>
         endTime: 0.5,
         blendMode: 'blend',
         primitive: { kind: 'ring', innerRadius: 2, outerRadius: 5 },
-        texture: { kind: 'ring_wave', width: 32, height: 32, blendMode: 'blend', seed: 1 },
-        colorRole: 'core',
+        texture: {
+          kind: 'ring_wave',
+          width: 32,
+          height: 32,
+          blendMode: 'blend',
+          seed: 1,
+          tintRole: 'mid',
+        },
+        colorRole: 'edge',
         scaleCurve: [
           { t: 0, value: 1 },
           { t: 1, value: 1 },
@@ -277,6 +280,11 @@ const glbZero = emitVfxGlb(
 assert.notEqual(Buffer.compare(glbFade, glbZero), 0);
 const zeroLen = new DataView(glbZero.buffer, glbZero.byteOffset, 16).getUint32(12, true);
 const zeroGltf = JSON.parse(new TextDecoder().decode(glbZero.subarray(20, 20 + zeroLen)));
+const tint = toLinear(srgbFromHex('#ff8822'));
+const expected = toLinear(srgbFromHex('#992211')).map((v, i) => v * tint[i]!);
+expected.forEach((v, i) =>
+  assert.ok(Math.abs(zeroGltf.materials[0].pbrMetallicRoughness.baseColorFactor[i] - v) < 0.0001),
+);
 assert.equal(zeroGltf.materials[0].pbrMetallicRoughness.baseColorFactor[3], 0);
 assert.ok(assertGlbWindingMatchesNormals(glbZero, 'vfx static glb') > 0);
 

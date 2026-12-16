@@ -17,13 +17,7 @@ export const createMeshDraft = (): MeshDraft => ({
   indices: new GrowableUint32(),
 });
 
-export const pushVertex = (
-  draft: MeshDraft,
-  pos: Vec3,
-  normal: Vec3,
-  u: number,
-  v: number,
-): number => {
+const pushVertex = (draft: MeshDraft, pos: Vec3, normal: Vec3, u: number, v: number): number => {
   const idx = draft.positions.length / 3;
   draft.positions.push3(pos[0], pos[1], pos[2]);
   draft.normals.push3(normal[0], normal[1], normal[2]);
@@ -31,7 +25,7 @@ export const pushVertex = (
   return idx;
 };
 
-export const pushTri = (draft: MeshDraft, a: number, b: number, c: number): void => {
+const pushTri = (draft: MeshDraft, a: number, b: number, c: number): void => {
   draft.indices.push3(a, b, c);
 };
 
@@ -39,8 +33,7 @@ const pushQuad = (draft: MeshDraft, a: number, b: number, c: number, d: number):
   draft.indices.push6(a, b, c, a, c, d);
 };
 
-export const faceNormal = (a: Vec3, b: Vec3, c: Vec3): Vec3 =>
-  normalize3(cross3(sub3(b, a), sub3(c, a)));
+const faceNormal = (a: Vec3, b: Vec3, c: Vec3): Vec3 => normalize3(cross3(sub3(b, a), sub3(c, a)));
 
 /** Build an X-crossed or 2-strip quad segment between two 3D spine frames. */
 export const addCrossedSegmentQuad = (
@@ -175,10 +168,18 @@ const subdivideOctahedron = (subdiv: 1 | 2, hemisphere: boolean): readonly [Vec3
   return tris;
 };
 
-const sphereUv = (dir: Vec3): readonly [number, number] => [
-  Math.atan2(dir[2], dir[0]) / (Math.PI * 2) + 0.5,
-  Math.acos(Math.max(-1, Math.min(1, dir[1]))) / Math.PI,
-];
+// Octahedron faces never straddle the meridian. Choose the seam endpoint on
+// this face's side, and interpolate pole longitude from its two neighbours.
+const sphereUv = (dir: Vec3, b: Vec3, c: Vec3): readonly [number, number] => {
+  const longitude = (d: Vec3) =>
+    d[0] < 0 && d[2] === 0
+      ? dir[2] + b[2] + c[2] < 0
+        ? 0
+        : 1
+      : Math.atan2(d[2], d[0]) / (2 * Math.PI) + 0.5;
+  const u = Math.abs(dir[1]) === 1 ? (longitude(b) + longitude(c)) / 2 : longitude(dir);
+  return [u, Math.acos(Math.max(-1, Math.min(1, dir[1]))) / Math.PI];
+};
 
 const emitConeDome = (draft: MeshDraft, radius: number, height: number, segs: number): void => {
   const apex: Vec3 = [0, height, 0];
@@ -245,16 +246,16 @@ export const buildDome = (spec: VfxDomeSpec): VfxPrimitiveMesh => {
   }
   const hemisphere = spec.shape === 'hemisphere';
   const tris = subdivideOctahedron(spec.subdiv, hemisphere);
-  const uvForDir = (d: Vec3): readonly [number, number] =>
-    hemisphere ? [0.5 + 0.44 * d[0], 0.5 + 0.44 * d[2]] : sphereUv(d);
+  const uvForDir = (d: Vec3, b: Vec3, c: Vec3): readonly [number, number] =>
+    hemisphere ? [0.5 + 0.44 * d[0], 0.5 + 0.44 * d[2]] : sphereUv(d, b, c);
   for (const [a, b, c] of tris) {
     const pa = scale3(a, radius);
     const pb = scale3(b, radius);
     const pc = scale3(c, radius);
     const n = faceNormal(pa, pb, pc);
-    const uva = uvForDir(a);
-    const uvb = uvForDir(b);
-    const uvc = uvForDir(c);
+    const uva = uvForDir(a, b, c);
+    const uvb = uvForDir(b, c, a);
+    const uvc = uvForDir(c, a, b);
     const ia = pushVertex(draft, pa, n, uva[0], uva[1]);
     const ib = pushVertex(draft, pb, n, uvb[0], uvb[1]);
     const ic = pushVertex(draft, pc, n, uvc[0], uvc[1]);

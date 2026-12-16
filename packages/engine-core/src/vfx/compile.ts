@@ -1,4 +1,5 @@
 import { assertClosedKeys } from '@ashfox/internal-contracts';
+import { SPRITE_SIZE } from '../../../library/sdk/spec/vfx';
 import { deepFreeze } from '../immutable';
 import {
   DEFAULT_VFX_SCALE_CURVE,
@@ -19,7 +20,7 @@ import { planVfxFlipbook } from './flipbook';
 import { resolvePaletteHex } from './oklch';
 import { simulateVoxelBurst } from './particles';
 import { buildVfxPrimitive } from './primitives';
-import { estimateVfxGlbBytes, preflightVfxTextureBudget, vfxTextureBytes } from './texBudget';
+import { preflightVfxTextureBudget } from './texBudget';
 import { synthesizeVfxTexture } from './textures';
 
 const RECIPE_KEYS = new Set([
@@ -222,6 +223,7 @@ const compileElement = (el: VfxElementSpec, palette: VfxPalette): CompiledVfxEle
     texture,
     ...(dissolveAtlas ? { dissolveAtlas } : {}),
     colorHex: resolvePaletteHex(palette, el.colorRole),
+    ...(el.texture.tintRole ? { tintHex: palette[el.texture.tintRole] } : {}),
     ...(el.position ? { position: el.position } : {}),
     ...(el.rotationDeg ? { rotationDeg: el.rotationDeg } : {}),
     ...(el.spinDeg !== undefined ? { spinDeg: el.spinDeg } : {}),
@@ -245,15 +247,14 @@ const computeStats = (
     drawCalls += el.drawCalls;
     triangles += el.mesh.triangleCount;
     meshBytes += el.mesh.vertexCount * 20 + el.mesh.triangleCount * 6;
-    textureBytes += el.dissolveAtlas
-      ? vfxTextureBytes(el.dissolveAtlas.atlasWidth, el.dissolveAtlas.atlasHeight, true)
-      : vfxTextureBytes(el.texture.width, el.texture.height, false);
+    textureBytes += (el.dissolveAtlas ?? el.texture).rgba.byteLength;
   }
   for (const burst of bursts) {
     drawCalls += burst.drawCalls;
+    textureBytes += SPRITE_SIZE * SPRITE_SIZE * 4;
     particleCount += burst.particleCount;
-    triangles += burst.sharedMesh.triangleCount * burst.particleCount;
-    meshBytes += burst.sharedMesh.vertexCount * 20 + burst.sharedMesh.triangleCount * 6;
+    triangles += 2 * burst.particleCount;
+    meshBytes += 4 * 20 + 6 * 2;
     for (const tr of burst.tracks) {
       animBytes +=
         tr.position.times.length * 16 + tr.rotation.times.length * 12 + tr.scale.times.length * 16;
@@ -262,7 +263,7 @@ const computeStats = (
   return Object.freeze({
     drawCalls,
     triangles,
-    estimatedGlbBytes: estimateVfxGlbBytes(meshBytes, textureBytes, animBytes),
+    estimatedGlbBytes: 512 + meshBytes + textureBytes + animBytes,
     particleCount,
     textureBytes,
   });

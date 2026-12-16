@@ -49,6 +49,11 @@ export const environment = {
       weather: 'snowstorm',
       requiresRadius: false,
     },
+    ash: {
+      motion: { initSpeedY: -0.2, spreadSpeed: 0.25 },
+      weather: 'ashfall',
+      requiresRadius: false,
+    },
   },
   profiles: {
     clear: {
@@ -93,8 +98,8 @@ export const environment = {
       fogMultiplier: 1.9,
       windSpeed: 5.5,
       precipIntensity: 0.6,
-      precipKind: 'none',
-      precipPreset: null,
+      precipKind: 'ash',
+      precipPreset: 'ash',
       impact: null,
       wetness: 0,
       cloud: 1,

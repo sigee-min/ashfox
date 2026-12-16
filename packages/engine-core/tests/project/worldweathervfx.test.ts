@@ -31,7 +31,7 @@ const TIERS: readonly LookQualityTier[] = ['ultra', 'high', 'balanced', 'mobile'
   assert.equal(environment.profiles.clear.precipKind, 'none');
   assert.equal(environment.profiles.rain.precipKind, 'rain');
   assert.equal(environment.profiles.snowstorm.precipKind, 'snow');
-  assert.equal(environment.profiles.ashfall.precipKind, 'none');
+  assert.equal(environment.profiles.ashfall.precipKind, 'ash');
 
   assert.equal(weatherRainTarget(environment.profiles.rain), 0.72);
   assert.equal(weatherRainTarget(environment.profiles.snowstorm), 0);
@@ -306,12 +306,17 @@ const runWorldIntegration = async (): Promise<void> => {
   assert.equal(snowStats.drawCalls, 1, 'snow renders 1 draw call without splashes');
   assert.equal(snowStats.visibleSplashes, 0);
 
-  // Ashfall has precipKind: 'none' -> ramps snow down to 0 precipitation draw calls.
+  // Volcanic ash is dry and never generates impacts.
+  world.setWetness({ rainIntensity: 0, surfaceWetness: 0 });
   assert.equal(world.setWeather('ashfall')?.preset, 'ashfall');
   world.update(45, camera);
   const ashStats = world.weather.getStats();
-  assert.equal(ashStats.kind, 'none');
-  assert.equal(ashStats.drawCalls, 0);
+  assert.equal(ashStats.kind, 'ash');
+  assert.equal(ashStats.drawCalls, 1);
+  assert.ok(ashStats.visibleParticles > 0);
+  assert.equal(ashStats.visibleSplashes, 0);
+  assert.equal(world.getWetness().surfaceWetness, 0);
+  assert.equal(world.getWetness().rainIntensity, 0);
 
   // Back to clear -> 0 draw calls.
   assert.equal(world.setWeather('clear')?.preset, 'clear');

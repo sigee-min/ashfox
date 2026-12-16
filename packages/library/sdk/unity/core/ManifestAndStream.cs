@@ -25,7 +25,59 @@ namespace Ashfox.Runtime
     [Serializable] public sealed class AshfoxHookAnchor { public string id = ""; public string schema = ""; public string bone = ""; public float[] position = Array.Empty<float>(); public float[] rotation = Array.Empty<float>(); }
     [Serializable] public sealed class AshfoxHooksDocument { public int schemaVersion = 1; public string assetId = ""; public AshfoxHookAnchor[] anchors = Array.Empty<AshfoxHookAnchor>(); public AshfoxColliderSet colliders; public AshfoxDamageStateMeta damageState; public AshfoxRigMeta rig; public AshfoxArmorMeta armor; }
     [Serializable] public sealed class AshfoxVfxSpec { public string name = ""; public float durationSeconds = 0.5f; public int fps = 30; public string loop = "once"; public AshfoxVfxLayer[] elements = Array.Empty<AshfoxVfxLayer>(); public AshfoxVfxLayer[] bursts = Array.Empty<AshfoxVfxLayer>(); }
-    [Serializable] public sealed class AshfoxVfxLayer { public string id = ""; public string blendMode = ""; }
+    [Serializable] public sealed class AshfoxVfxLayer { public string id = ""; public string blendMode = ""; public AshfoxEffect effect; }
+    [Serializable] public sealed class AshfoxEffect { public int count, width; public float[] pixels, min, max; }
+    internal sealed class EffectDraw
+    {
+        internal Renderer owner;
+        internal Material material;
+        internal Texture2D keys;
+        internal AshfoxEffect data;
+
+        internal void Pose(float time)
+        {
+            material.SetFloat("_EffectTime", time);
+            if (data.count == 0 || !owner.gameObject.activeInHierarchy) return;
+            var matrix = owner.transform.localToWorldMatrix;
+            material.SetMatrix("_Root", matrix);
+            var lo = data.min; var hi = data.max;
+            var center = new Vector3(lo[0]+hi[0],lo[1]+hi[1],lo[2]+hi[2]) * (0.5f * data.pixels[3]);
+            var size = new Vector3(hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2]);
+            var draw = new RenderParams(material) {
+                worldBounds = new Bounds(owner.transform.TransformPoint(center), Vector3.one * ((size.magnitude + 2) * data.pixels[3] * owner.transform.lossyScale.magnitude)) };
+            AshfoxWorldHandle.DrawParticles(draw, data.count);
+        }
+
+        internal static List<EffectDraw> BindEffects(GameObject instance, AshfoxVfxSpec spec)
+        {
+            var layers = new Dictionary<string,AshfoxVfxLayer>();
+            foreach (var layer in spec.elements) layers[AshfoxSdkTuning.VfxElementPrefix + layer.id] = layer;
+            foreach (var layer in spec.bursts) layers[AshfoxSdkTuning.VfxBurstPrefix + layer.id] = layer;
+            var result = new List<EffectDraw>();
+            foreach (var owner in instance.GetComponentsInChildren<Renderer>(true))
+            {
+                var source = owner.sharedMaterial;
+                if (source == null || !layers.TryGetValue(source.name.Replace(" (Instance)", ""), out var layer)) continue;
+                var data = layer.effect;
+                var p = data.pixels;
+                var keys = new Texture2D(data.width, p.Length / (4 * data.width), TextureFormat.RGBAFloat, false, true);
+                keys.SetPixelData(p, 0); keys.Apply(false, true);
+                var mat = new Material(Shader.Find("Ashfox/Particles")) { enableInstancing = true };
+                mat.EnableKeyword(data.count > 0 ? "ASHFOX_BURST" : "ASHFOX_ELEMENT");
+                if (!AshfoxSdkTuning.TryResolveVfxDstBlend(layer.blendMode, out int dst)) throw new FormatException("Unknown effect blend " + layer.blendMode);
+                mat.SetInt("_DstBlend", dst);
+                mat.SetTexture("_EffectMap", source.mainTexture);
+                mat.SetColor("_EffectTint", source.GetColor(source.HasProperty("_BaseColor") ? "_BaseColor" : "_Color"));
+                mat.SetTexture("_EffectKeys", keys);
+                mat.SetVector("_EffectGrid", new Vector4(p[4], p[5], p[6], data.width));
+                var binding = new EffectDraw { owner = owner, material = mat, data = data, keys = keys };
+                if (data.count > 0) owner.enabled = false;
+                else owner.sharedMaterial = mat;
+                result.Add(binding);
+            }
+            return result;
+        }
+    }
     [Serializable] public sealed class AshfoxAssetUpdateEvent { public string type = ""; public string assetId = ""; public string kind = ""; public string url = ""; public string hash = ""; public long timestamp; }
 
     [Serializable] public sealed class AshfoxClipCue { public string kind = "event"; public float time; public string name = ""; public string anchor = ""; [NonSerialized] public string payloadJson = "{}"; }

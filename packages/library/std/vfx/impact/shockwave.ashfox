@@ -55,7 +55,7 @@ module shockwave {
     ground { at = 0u; bounce = 35%; friction = 75%; }
     size_over_life = 1.0u -> 0u;
     color_over_life = core -> mid -> edge;
-    blend = premul;
+    blend = blend;
   }
 
   export recipe ShockwaveRing {
@@ -90,7 +90,7 @@ module shockwave {
       ground { at = 0u; bounce = 35%; friction = 75%; }
       size_over_life = 1.0u -> 0u;
       color_over_life = core -> mid -> edge;
-      blend = premul;
+      blend = blend;
     }
   }
 }

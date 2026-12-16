@@ -283,6 +283,29 @@ module ambient {
     sprite = puff;
   }
 
+  export design Ash : ambient_effect {
+    initial_speed = -0.2; spread = 0.25; condition = ashfall;
+    height = 24;
+    spawn_rate = 24;
+    lifetime = 5.5;
+    size_start = 0.065;
+    size_end = 0.035;
+    color_start = #a99c93;
+    color_end = #605852;
+    alpha_start = 0.82;
+    alpha_end = 0;
+    blend = alpha;
+    buoyancy = -0.8;
+    drag = 0.75;
+    wind_coupling = 0.85;
+    curl_strength = 0.65;
+    lit = true;
+    emissive_gain = 0;
+    soft_fade = 0.4;
+    stages = [day,dusk,night];
+    sprite = shard;
+  }
+
   export design ParticleAttachments : particle_layout {
     props = EffectObjects;
     structures = EffectBuildings;
@@ -333,6 +356,7 @@ module ambient {
   export design AshfallWeather : weather_preset {
     label = ashfall;
     climates = [volcanic];
-    fog = 1.9; wind = 5.5; cloud = 1; precipitation = none; intensity = 0.6; wetness = 0;
+    fog = 1.9; wind = 5.5; cloud = 1; precipitation = ash; intensity = 0.6; wetness = 0;
+    effect = ash;
   }
 }

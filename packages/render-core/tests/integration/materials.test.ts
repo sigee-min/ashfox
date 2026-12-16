@@ -126,7 +126,7 @@ const runChecks = async () => {
   // 3. Additive metadata must use additive unlit blending with depthWrite disabled.
   for (const overrides of [
     { metadata: { ashfoxBlendMode: 'additive' } },
-    { metadata: { ashfoxBlendMode: 'premul' } },
+    { metadata: { ashfoxBlendMode: 'blend' } },
   ]) {
     const mat = await firstMaterial({
       ...overrides,

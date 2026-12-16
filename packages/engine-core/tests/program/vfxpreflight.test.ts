@@ -1,13 +1,10 @@
+import { LOOK_QUALITY_TIERS } from '../../../library/sdk/spec/look';
+import { effectAtlasBytes } from '../../src/vfx/texBudget';
 import assert from 'node:assert/strict';
 import { compileDirectoryVfx } from '../../src/compiler/directory/vfx';
 import { VfxInputError } from '../../src/project/vfx/contract';
 import { compileVfxRecipe } from '../../src/vfx/compile';
-import {
-  DEFAULT_VFX_BUDGET,
-  type VfxElementSpec,
-  type VfxRecipe,
-  type VfxTextureKind,
-} from '../../src/vfx/contract';
+import { type VfxElementSpec, type VfxRecipe, type VfxTextureKind } from '../../src/vfx/contract';
 import { stdVfxPalette } from '../support/vfxpalette';
 import { preflightVfxTextureBudget } from '../../src/vfx/texBudget';
 
@@ -38,24 +35,16 @@ const element = (
   scaleCurve: [],
 });
 
-const max = DEFAULT_VFX_BUDGET.maxEstimatedGlbBytes;
-
-// 1. Boundary on the existing budget: a 4x3 dissolve atlas of 109x133 cells (12 frames) puts the
-//    texture floor (512 + round(436*399*4*0.22)) exactly at the budget; a raw 281x454 raster
-//    (512 + round(281*454*4*0.3)) lands exactly one byte over it.
-assert.equal(preflightVfxTextureBudget([element(109, 133, 12)]), undefined);
+const max = effectAtlasBytes(LOOK_QUALITY_TIERS.mobile);
+assert.equal(preflightVfxTextureBudget([element(256, 512)]), undefined);
 assert.equal(
-  preflightVfxTextureBudget([element(281, 454)]),
-  `estimatedGlbBytes ${max + 1} exceeds max ${max}`,
+  preflightVfxTextureBudget([element(256, 512), element(8, 8)]),
+  `textureBytes ${max + 256} exceeds max ${max}`,
 );
 assert.equal(
-  preflightVfxTextureBudget([element(109, 133, 12)], {
-    ...DEFAULT_VFX_BUDGET,
-    maxEstimatedGlbBytes: max - 1,
-  }),
-  `estimatedGlbBytes ${max} exceeds max ${max - 1}`,
+  preflightVfxTextureBudget([element(256, 512, 2)]),
+  `textureBytes ${2 * max} exceeds max ${max}`,
 );
-
 // 2. Passing recipes keep the planned dimensions and the same texture estimate the stats report.
 const passing: VfxRecipe = {
   schema: 'ashfox 1',
@@ -71,7 +60,7 @@ const passing: VfxRecipe = {
 const compiled = compileVfxRecipe(passing);
 const atlas = compiled.elements[0]!.dissolveAtlas!;
 assert.deepEqual([atlas.atlasWidth, atlas.atlasHeight, atlas.frameCount], [96, 96, 9]);
-assert.equal(compiled.stats.textureBytes, Math.round(96 * 96 * 4 * 0.22));
+assert.equal(compiled.stats.textureBytes, 96 * 96 * 4);
 
 // 3. Rejection happens before any raster synthesis or atlas bake: the first element carries a
 //    texture kind synthesis cannot sample, so reaching compileElement would throw a different
@@ -85,7 +74,7 @@ assert.throws(
   () => compileVfxRecipe(oversized),
   (err: unknown) =>
     err instanceof RangeError &&
-    /^VFX texture budget: estimatedGlbBytes \d+ exceeds max 153600\.$/.test(err.message),
+    /^VFX texture budget: textureBytes \d+ exceeds max 524288\.$/.test(err.message),
 );
 
 // 4. The directory compiler fails closed with the existing `vfx.audit` budget diagnostic.
@@ -105,7 +94,7 @@ assert.throws(
     err instanceof VfxInputError &&
     err.detail.code === 'vfx.audit' &&
     err.detail.pointer === 'budget' &&
-    /^estimatedGlbBytes \d+ exceeds max 153600$/.test(err.detail.actual),
+    /^textureBytes \d+ exceeds max 524288$/.test(err.detail.actual),
 );
 
 console.log('vfx texture budget preflight tests ok');

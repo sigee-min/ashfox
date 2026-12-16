@@ -149,6 +149,20 @@ const mobile = new WorldParticlePass(LOOK_QUALITY_TIERS.mobile);
 mobile.hide(scene, camera);
 mobile.draw(renderer, scene, camera, composite, lighting, target);
 assert.ok(meshes.every((m) => m.visible));
+mobile.restore();
+const limited = new WorldParticlePass({
+  ...LOOK_QUALITY_TIERS.mobile,
+  ambientParticlesMax: 1,
+  ambientDrawCallsMax: 1,
+});
+const geometry = meshes[0]!.geometry as THREE.InstancedBufferGeometry;
+const count = geometry.instanceCount;
+limited.hide(scene, camera);
+assert.equal(geometry.instanceCount, 1);
+assert.ok(!meshes[1]!.visible);
+limited.restore();
+assert.equal(geometry.instanceCount, count);
+assert.ok(meshes.every((m) => m.visible));
 controller.dispose();
 draw();
 assert.equal(draws, 3);

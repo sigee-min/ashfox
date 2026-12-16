@@ -27,7 +27,7 @@ import {
 
 type Same<A, B> = [A, B] extends [B, A] ? true : false;
 type Precip = WorldWeatherPresetSpec['precipKind'];
-const weather = ['none', 'rain', 'snow'] as const;
+const weather = ['none', 'rain', 'snow', 'ash'] as const;
 const coverage: [
   Same<Precip, NonNullable<AshfoxWorldWeatherPreset['precipKind']>>,
   Same<WorldNightLight['fixture'], AshfoxWorldLightFixture>,
@@ -37,11 +37,11 @@ const coverage: [
 assert.ok(coverage.every(Boolean));
 assert.deepEqual(
   weather.map((kind) => weatherRainTarget({ precipKind: kind, precipIntensity: 1 })),
-  [0, 1, 0],
+  [0, 1, 0, 0],
 );
 assert.deepEqual(
   weather.map((kind) => weatherSnowTarget({ precipKind: kind, precipIntensity: 1 })),
-  [0, 0, 1],
+  [0, 0, 1, 0],
 );
 
 const light = (

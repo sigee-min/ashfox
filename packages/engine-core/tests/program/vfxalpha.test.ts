@@ -9,7 +9,7 @@ import type {
   VfxEmitterSpec,
   VfxParticleTrack,
 } from '../../src/vfx/contract';
-import { evalScalarLifeCurve } from '../../src/vfx/particleGeo';
+import { evalScalarLifeCurve } from '../../src/vfx/particleCurves';
 import { vfxClipSpans, vfxParticleLifeAt, type VfxParticleClip } from '../../src/vfx/particleLife';
 import { simulateVoxelBurst } from '../../src/vfx/particles';
 import { stdVfxPalette } from '../support/vfxpalette';
@@ -24,9 +24,8 @@ const texture = (blendMode: VfxBlendMode) =>
     stdVfxPalette('EmberSolar'),
   );
 const straight = texture('blend');
-const premul = texture('premul');
 const additive = texture('additive');
-assert.deepEqual(premul.rgba, straight.rgba, 'premul texels must not be pre-multiplied');
+assert.deepEqual(Object.keys(VFX_RUNTIME_BLEND).sort(), ['additive', 'blend']);
 let softTexel = -1;
 for (let i = 0; i < straight.rgba.length; i += 4) {
   assert.equal(additive.rgba[i], straight.rgba[i], 'additive color must stay straight');
@@ -51,7 +50,7 @@ const composite = (rgba: Uint8Array, i: number, mode: VfxBlendMode): number => {
 };
 const coverage = straight.rgba[softTexel + 3]! / 255;
 const color = straight.rgba[softTexel]! / 255;
-assert.ok(Math.abs(composite(premul.rgba, softTexel, 'premul') - color * coverage) < 1 / 255);
+assert.ok(Math.abs(composite(straight.rgba, softTexel, 'blend') - color * coverage) < 1 / 255);
 assert.ok(
   Math.abs(composite(additive.rgba, softTexel, 'additive') - color * coverage ** 0.72) < 2 / 255,
 );
@@ -85,7 +84,9 @@ for (const [mode, blend] of Object.entries(VFX_RUNTIME_BLEND)) {
 }
 assert.ok(godot.includes('_instantiate_vfx(vfx_id, scene_res)'), 'godot pool applies blend');
 assert.ok(godot.includes('apply_vfx_materials(vfx_id, node)'));
-assert.ok(unity.includes('ApplyVfxBlend(prefab, spec)'), 'unity registration applies blend');
+assert.ok(unity.includes('EffectDraw.BindEffects(instance, spec)'));
+assert.ok(unity.includes('TryResolveVfxDstBlend(layer.blendMode, out int dst)'));
+assert.ok(unity.includes('mat.SetInt("_DstBlend", dst)'));
 const SHOWCASE_VFX = compileShowcaseVfxRecipesCached();
 const compiled = compileVfxRecipe(SHOWCASE_VFX.spore_bloom);
 const spec = emitVfxRuntimeSpec(compiled);
@@ -110,7 +111,7 @@ const sampleLinear = (track: VfxParticleTrack['position'], t: number): number =>
   const { times, values } = track;
   for (let i = 0; i < times.length - 1; i += 1) {
     if (t <= times[i + 1]!) {
-      if (track.interpolation === 'STEP') return values[i]![0];
+      assert.equal(track.interpolation, 'LINEAR');
       const u = (t - times[i]!) / Math.max(1e-9, times[i + 1]! - times[i]!);
       return values[i]![0] + (values[i + 1]![0] - values[i]![0]) * u;
     }

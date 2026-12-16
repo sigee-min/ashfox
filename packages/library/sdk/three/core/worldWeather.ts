@@ -1,3 +1,4 @@
+import { ParticleMembership, particleQuad, particleMesh } from './worldParticlePass';
 import { environment } from '../../content/environment';
 import * as THREE from 'three';
 import {
@@ -86,24 +87,15 @@ interface WeatherUniforms {
   readonly occlusionRange: { readonly value: THREE.Vector2 };
 }
 
-function createWeatherGeometry(): THREE.InstancedBufferGeometry {
-  const quad = new THREE.PlaneGeometry(2, 2);
-  const geometry = new THREE.InstancedBufferGeometry();
-  geometry.setIndex(quad.index);
-  geometry.setAttribute('position', quad.attributes.position!);
-  quad.dispose();
-  geometry.instanceCount = 0;
-  return geometry;
-}
-
 function createWeatherLayer(name: string, shared: WeatherUniforms, mode: number): WeatherLayer {
   const { shaders } = threeAdapter();
-  const geometry = createWeatherGeometry();
-  const material = new THREE.ShaderMaterial({
+  const geometry = particleQuad();
+  const mesh = particleMesh(geometry, name, 6, false, {
     vertexShader: shaders.worldWeatherVert,
     fragmentShader: shaders.worldWeatherFrag,
     uniforms: Object.assign(THREE.UniformsUtils.clone(THREE.UniformsLib.fog), {
       uTime: shared.time,
+      uSoftFade: { value: 0.4 },
       uMode: { value: mode },
       uIntensity: { value: 0 },
       uVolumeOrigin: shared.volumeOrigin,
@@ -120,20 +112,8 @@ function createWeatherLayer(name: string, shared: WeatherUniforms, mode: number)
       uOcclusionBounds: shared.occlusionBounds,
       uOcclusionRange: shared.occlusionRange,
     }),
-    fog: true,
-    transparent: true,
-    depthWrite: false,
-    depthTest: true,
-    blending: THREE.NormalBlending,
   });
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.name = name;
-  mesh.frustumCulled = false;
-  mesh.visible = false;
-  mesh.renderOrder = 6;
-  mesh.userData.ashfoxCastShadow = false;
-  mesh.raycast = () => {};
-  return { geometry, material, mesh };
+  return { geometry, material: mesh.material, mesh };
 }
 
 const STAGE_SKY_TINT: Readonly<Record<string, readonly [number, number, number]>> = {
@@ -158,10 +138,11 @@ function updateSkyTint(out: THREE.Vector3, timeStage: string, skyColor?: THREE.C
 
 function applyPrecipPreset(
   mat: THREE.ShaderMaterial,
-  kind: 'rain' | 'snow',
+  kind: Exclude<WorldPrecipKind, 'none'>,
   preset: WorldAmbientPreset | undefined,
 ): void {
   const u = mat.uniforms;
+  u.uSoftFade!.value = preset?.softFade ?? 0.4;
   const isRain = kind === 'rain';
   const def = isRain ? DEFAULT_RAIN : DEFAULT_SNOW;
   u.uMode!.value = isRain ? 0 : 1;
@@ -184,6 +165,7 @@ function applySplashPreset(
   preset: WorldAmbientPreset | undefined,
 ): void {
   const u = mat.uniforms;
+  u.uSoftFade!.value = preset?.softFade ?? 0.4;
   u.uMode!.value = 2;
   const w = preset ? Math.max(0.08, preset.sizeStart * 1.4) : DEFAULT_SPLASH.width;
   (u.uSize!.value as THREE.Vector2).set(w, w * 0.72);
@@ -194,6 +176,7 @@ function applySplashPreset(
 class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
   readonly group: THREE.Group;
   readonly occlusion: WeatherOcclusionMap;
+  private readonly membership: ParticleMembership;
   private readonly wetness: WetnessController;
   private readonly budget: WorldParticleBudget;
   private readonly unsubscribeBudget: () => void;
@@ -208,8 +191,9 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
   private tierSpec: LookQualitySpec;
   private precipLayer: WeatherLayer | undefined;
   private splashLayer: WeatherLayer | undefined;
+  private ashIntensity = 0;
   private activeKind: WorldPrecipKind = 'none';
-  private appliedKind: 'rain' | 'snow' | '' = '';
+  private appliedKind: Exclude<WorldPrecipKind, 'none'> | '' = '';
   private activeIntensity = 0;
   private visibleParticles = 0;
   private visibleSplashes = 0;
@@ -231,6 +215,7 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
     this.group = new THREE.Group();
     this.group.name = 'ashfoxWorldWeather';
     parent.add(this.group);
+    this.membership = new ParticleMembership(this.group, true);
     this.occlusion = new WeatherOcclusionMap({
       resolution: options.occlusionResolution ?? WEATHER_OCCLUSION_RES,
       spanM: options.occlusionSpanM ?? WEATHER_OCCLUSION_SPAN_M,
@@ -277,6 +262,7 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
 
   setProfile(row: AshfoxWorldWeatherPreset): void {
     this.registerProfile(row);
+    this.ashIntensity = row.precipKind === 'ash' ? (row.precipIntensity ?? 1) : 0;
     const drops = row.precipKind === 'rain' ? (row.precipIntensity ?? 1) : 0;
     this.wetness.setTargetRain(weatherRainTarget(row), drops);
     this.wetness.setTargetSnow(weatherSnowTarget(row));
@@ -313,6 +299,7 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
     precipKindHint?: WorldPrecipKind,
   ): void {
     if (this.disposed) return;
+    this.membership.update();
     this.resolvePrecipState(precipKindHint);
     if (this.activeKind === 'none' || this.effects[this.activeKind] === null) {
       this.hideLayers();
@@ -353,6 +340,7 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.membership.dispose();
     this.unsubscribeBudget();
     this.budget.reserveWeather(0);
     for (const layer of [this.precipLayer, this.splashLayer]) {
@@ -367,6 +355,11 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
   }
 
   private resolvePrecipState(hint: WorldPrecipKind | undefined): void {
+    if (this.ashIntensity > WORLD_AMBIENT_TUNING.intensityEpsilon) {
+      this.activeKind = 'ash';
+      this.activeIntensity = this.ashIntensity;
+      return;
+    }
     const rain = this.wetness.getDropIntensity();
     const snow = this.wetness.getSnowIntensity();
     if (
@@ -447,7 +440,7 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
     }
   }
 
-  private syncLayers(kind: 'rain' | 'snow', intensity: number): void {
+  private syncLayers(kind: Exclude<WorldPrecipKind, 'none'>, intensity: number): void {
     const spec: LookQualitySpec = this.tierSpec;
     const desired = Math.max(1, Math.round(this.budget.weatherMax * intensity));
     const total = this.budget.reserveWeather(desired);

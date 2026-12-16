@@ -1,13 +1,8 @@
+import { particleSprite, SPRITE_SIZE } from '../../../library/sdk/spec/vfx';
 import { BEDROCK_COMPONENT } from '../model/minecraftFormat';
 import { encodeCanonicalPng } from '../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../textures/textureRecipe/raster';
-import {
-  VFX_UNIT_SCALE,
-  type VfxBlendMode,
-  type VfxEmitterSpec,
-  type VfxParticleShape,
-  type VfxRecipe,
-} from './contract';
+import { VFX_UNIT_SCALE, type VfxBlendMode, type VfxEmitterSpec, type VfxRecipe } from './contract';
 import { resolveEmitterShape, type ResolvedEmitterShape } from './emitterShape';
 import { paletteRampStops } from './oklch';
 import { bakedParticleCount } from './particles';
@@ -25,7 +20,7 @@ interface BedrockParticleSpec {
     readonly description: {
       readonly identifier: string;
       readonly basic_render_parameters: {
-        readonly material: 'particles_add' | 'particles_alpha' | 'particles_blend';
+        readonly material: 'particles_add' | 'particles_alpha';
         readonly texture: string;
       };
     };
@@ -57,57 +52,11 @@ export interface BedrockParticlePack {
   readonly losses: readonly BedrockParticleLoss[];
 }
 
-const SPRITE_SIZE = 16;
-
 const safeToken = (value: string): string => value.toLowerCase().replace(/[^a-z0-9_]/g, '_');
 
-const bedrockMaterial = (
-  blend: VfxBlendMode | undefined,
-): 'particles_add' | 'particles_alpha' | 'particles_blend' => {
+const bedrockMaterial = (blend: VfxBlendMode | undefined): 'particles_add' | 'particles_alpha' => {
   if (blend === 'blend') return 'particles_alpha';
-  if (blend === 'premul') return 'particles_blend';
   return 'particles_add';
-};
-
-/** Sprite coverage/brightness for a particle shape at pixel centre (u, v) in [-1, 1]. */
-const spriteSample = (shape: VfxParticleShape, u: number, v: number): readonly [number, number] => {
-  const r = Math.hypot(u, v);
-  if (shape === 'puff') {
-    const a = Math.max(0, 1 - r * r);
-    return [a, 1];
-  }
-  if (shape === 'shard') {
-    const inside = Math.abs(u) * 1.8 + Math.abs(v) <= 0.95;
-    return [inside ? 1 : 0, 0.75 + 0.25 * Math.max(0, -v)];
-  }
-  if (shape === 'cross_card') {
-    const arm =
-      Math.min(Math.abs(u), Math.abs(v)) <= 0.22 && Math.max(Math.abs(u), Math.abs(v)) <= 0.9;
-    return [arm ? 1 : 0, 1];
-  }
-  const inside = Math.max(Math.abs(u), Math.abs(v)) <= 0.78;
-  const lit = u - v < -0.9 ? 1 : u - v > 0.9 ? 0.7 : 0.88;
-  return [inside ? 1 : 0, lit];
-};
-
-/** White luminance sprite: Bedrock tints it with the authored palette gradient. */
-const synthesizeSprite = (shape: VfxParticleShape): Uint8Array => {
-  const rgba = new Uint8Array(SPRITE_SIZE * SPRITE_SIZE * 4);
-  for (let y = 0; y < SPRITE_SIZE; y += 1) {
-    for (let x = 0; x < SPRITE_SIZE; x += 1) {
-      const u = ((x + 0.5) / SPRITE_SIZE) * 2 - 1;
-      const v = ((y + 0.5) / SPRITE_SIZE) * 2 - 1;
-      const [alpha, light] = spriteSample(shape, u, v);
-      const a = Math.round(Math.max(0, Math.min(1, alpha)) * 255);
-      const l = a === 0 ? 0 : Math.round(light * 255);
-      const o = (y * SPRITE_SIZE + x) * 4;
-      rgba[o] = l;
-      rgba[o + 1] = l;
-      rgba[o + 2] = l;
-      rgba[o + 3] = a;
-    }
-  }
-  return encodeCanonicalPng(createCanonicalTextureRaster(SPRITE_SIZE, SPRITE_SIZE, rgba));
 };
 
 const scaleCurve = (curve: string | number, factor: number): string | number =>
@@ -389,7 +338,9 @@ export const lowerBedrockParticles = (recipe: VfxRecipe): BedrockParticlePack =>
   const textures = shapes.map((shape) =>
     Object.freeze({
       path: `textures/particle/${safeName}_${shape}.png`,
-      png: synthesizeSprite(shape),
+      png: encodeCanonicalPng(
+        createCanonicalTextureRaster(SPRITE_SIZE, SPRITE_SIZE, particleSprite(shape)),
+      ),
     }),
   );
   return Object.freeze({

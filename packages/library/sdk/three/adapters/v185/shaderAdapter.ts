@@ -46,6 +46,9 @@ import worldDofBlendGlsl from './shaders/worldDofBlend.glsl';
 import worldBloomFragGlsl from './shaders/worldBloom.frag.glsl';
 import worldVolumeGlsl from './shaders/worldVolume.glsl';
 import worldGradeVertGlsl from './shaders/worldGrade.vert.glsl';
+import effectVert from './shaders/effect.vert.glsl';
+import effectFrag from './shaders/effect.frag.glsl';
+import particleDepth from './shaders/particleDepth.glsl';
 import worldParticlesFragGlsl from './shaders/worldParticles.frag.glsl';
 import worldParticlesVertGlsl from './shaders/worldParticles.vert.glsl';
 import worldWeatherFragGlsl from './shaders/worldWeather.frag.glsl';
@@ -372,10 +375,12 @@ export const THREE_V185_SHADERS: ThreeShaderBridge = Object.freeze({
   worldSkyFrag: worldSkyFragGlsl,
   worldWaterVert: worldWaterVertGlsl,
   worldWaterFrag: fog + worldWaterFragGlsl,
+  effectVert,
+  effectFrag: particleDepth + effectFrag,
   worldParticlesVert: worldParticlesVertGlsl,
-  worldParticlesFrag: worldParticlesFragGlsl,
+  worldParticlesFrag: particleDepth + worldParticlesFragGlsl,
   worldWeatherVert: worldWeatherVertGlsl,
-  worldWeatherFrag: worldWeatherFragGlsl,
+  worldWeatherFrag: particleDepth + worldWeatherFragGlsl,
   patchScatterGrid,
   aerial: Object.freeze({
     vertPars: WORLD_AERIAL_VERT_PARS,

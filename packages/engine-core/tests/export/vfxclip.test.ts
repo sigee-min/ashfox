@@ -91,15 +91,6 @@ for (const sampler of anim.samplers) {
   assert.ok(floats(sampler.input).every((t: number) => t >= 0));
 }
 
-const channelOf = (nodeName: string, path: string) => {
-  const node = gltf.nodes.findIndex((n: { name?: string }) => n.name === nodeName);
-  const channel = anim.channels.find(
-    (c: { target: { node: number; path: string } }) =>
-      c.target.node === node && c.target.path === path,
-  );
-  return anim.samplers[channel.sampler];
-};
-
 /** Evaluator-side LINEAR sample of a baked position track (render-core `sampleVec3Track`). */
 const evalPos = (times: readonly number[], values: readonly (readonly number[])[], t: number) => {
   if (t <= times[0]!) return values[0]!;
@@ -111,27 +102,47 @@ const evalPos = (times: readonly number[], values: readonly (readonly number[])[
   return values[values.length - 1]!;
 };
 
+const effect = gltf.materials.find((m: { name: string }) => m.name === 'vfx_burst_' + burst.id)
+  .extras.ashfoxEffect;
+const data: number[] = effect.pixels;
+assert.equal(data[0], clip.durationSeconds);
+assert.equal(data[1], clip.durationSeconds);
+assert.equal(data[3], VFX_UNIT_SCALE);
+assert.equal(data[2], burst.paletteColors.length);
+assert.equal(gltf.skins, undefined);
 for (const track of early) {
-  const sampler = channelOf(`burst_${burst.id}_${track.particleIndex}`, 'translation');
-  assert.equal(floats(sampler.input)[0], 0, 'clipped track starts at the clip start');
-  const expected = evalPos(track.position.times, track.position.values, 0);
-  const first = floats(sampler.output).slice(0, 3);
-  expected.forEach((v, c) =>
-    near(first[c]!, v * VFX_UNIT_SCALE, `particle ${track.particleIndex}`),
-  );
-
-  // Colour stages: exactly the stage alive at t = 0 is visible at the clip start.
-  const stages = gltf.nodes.filter((n: { name?: string }) =>
-    n.name?.startsWith(`burst_${burst.id}_${track.particleIndex}_c`),
-  ).length;
-  const u = vfxParticleLifeAt(track, 0, clip)!;
-  const alive = Math.min(stages - 1, Math.floor(u * stages));
-  for (let k = 0; k < stages; k += 1) {
-    const stage = channelOf(`burst_${burst.id}_${track.particleIndex}_c${k}`, 'scale');
-    const visible = floats(stage.output)[0]! > 0.5;
-    const boundary = Math.abs(u * stages - Math.round(u * stages)) < 0.05;
-    if (!boundary) assert.equal(visible, k === alive, `particle ${track.particleIndex} stage ${k}`);
+  const offset = 8 + 4 * data[2]! + track.particleIndex * 8;
+  const [start, scale, stop, birthTime, deathTime] = data.slice(offset, offset + 5) as [
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
+  const unpack = (a: number, b: number) => {
+    const frames = Array.from({ length: b - a }, (_, i) =>
+      data.slice((a + i) * 4, (a + i + 1) * 4),
+    );
+    return {
+      times: frames.map((f) => f[3]!),
+      values: frames.map((f) => f.slice(0, 3)),
+      interpolation: 'LINEAR',
+    };
+  };
+  const position = unpack(start, scale);
+  assert.deepEqual(position, track.position);
+  assert.deepEqual(unpack(scale, stop), track.scale);
+  assert.equal(birthTime, track.birthTime);
+  assert.equal(deathTime, track.deathTime);
+  for (const t of [0, 0.0001, 0.45, 0.9999, 1]) {
+    const expected = evalPos(track.position.times, track.position.values, t);
+    const actual = evalPos(position.times, position.values, t);
+    expected.forEach((v, i) =>
+      near(actual[i]! * data[3]!, v * VFX_UNIT_SCALE, 'particle position'),
+    );
+    assert.equal(
+      vfxParticleLifeAt({ birthTime, deathTime }, t, clip),
+      vfxParticleLifeAt(track, t, clip),
+    );
   }
 }
-
-console.log('vfx clip-start tests passed');

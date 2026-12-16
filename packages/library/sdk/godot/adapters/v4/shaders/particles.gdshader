@@ -1,6 +1,17 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_disabled, ambient_light_disabled;
 // @lighting
+// @ashfox:generated-start particleSurface
+// Generated from packages/library/sdk/shader-core/particleSurface.core.glsl (gdshader); do not edit.
+vec3 ashfoxSplashNormal(float dx, float dz, float span) {
+  return normalize(vec3(-dx, span, -dz));
+}
+
+float ashfoxDepthFade(float gap, float width) {
+  if (width > 0.0) { return smoothstep(0.0, width, gap); }
+  return step(0.0, gap);
+}
+// @ashfox:generated-end particleSurface
 // @ashfox:generated-start noise
 // Generated from packages/library/sdk/shader-core/noise.core.glsl (gdshader); do not edit.
 // Pure value-noise kernels shared by sky clouds, wetness ripples and terrain detail.
@@ -187,20 +198,12 @@ vec2 ashfoxParticleCorner(vec2 quad, int spriteId, vec4 h, float phase) {
 // @ashfox:generated-end particleQuad
 // @ashfox:generated-start particleMask
 // Generated from packages/library/sdk/shader-core/particleMask.core.glsl (gdshader); do not edit.
-float ashfoxParticleMask(int spriteId, vec2 p, float h) {
-  if (spriteId == ASHFOX_SPRITE_VOXEL_CUBE) return 1.0 - smoothstep(0.58, 0.95, max(abs(p.x), abs(p.y)));
-  if (spriteId == ASHFOX_SPRITE_CROSS_CARD) {
-    float wave = sin(p.y * 4.5 + h * 12.0) * 0.08;
-    return 1.0 - smoothstep(0.42, 0.95, length(vec2((p.x + wave) * 1.45, p.y)));
-  }
-  if (spriteId == ASHFOX_SPRITE_SHARD) return 1.0 - smoothstep(0.28, 0.98, abs(p.x) * 2.1 + abs(p.y) * 0.85);
-  vec2 q = p * 3.0 + h * 31.0;
-  float lumps = sin(q.x * 1.7 + sin(q.y * 1.3)) * sin(q.y * 1.9 + sin(q.x * 1.1));
-  return 1.0 - smoothstep(0.14, 1.0, length(p) + lumps * 0.15);
+vec2 ashfoxParticleUv(int spriteId, vec2 p) {
+  return (vec2(0.5) + p * 0.46875 + vec2(0.0, float(spriteId))) * vec2(1.0, 0.25);
 }
 
 float ashfoxParticleGain(bool isAdditive, float emissive, float y) {
-  return isAdditive ? max(emissive, 0.25) : 0.88 + 0.12 * y;
+  return isAdditive ? max(emissive, 0.25) : 0.88 + 0.12 * y + emissive;
 }
 // @ashfox:generated-end particleMask
 
@@ -239,9 +242,11 @@ void vertex() {
 	VERTEX = view.xyz;
 }
 
+uniform sampler2D particle_atlas : filter_linear, repeat_disable;
 void fragment() {
 	vec2 p = vec2(UV.x, 1.0 - UV.y) * 2.0 - 1.0;
-	float alpha = tint.a * ashfoxParticleMask(sprite, p, controls.x);
+	vec4 texel = texture(particle_atlas, ashfoxParticleUv(sprite, p));
+	float alpha = tint.a * texel.a;
 // @soft-start
 	if (controls.z > 0.0) {
 		float depth = textureLod(scene_depth, SCREEN_UV, 0.0).r;
@@ -249,11 +254,11 @@ void fragment() {
 			depth = depth * 2.0 - 1.0;
 		#endif
 		vec4 surface = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, depth, 1.0);
-		alpha *= smoothstep(0.0, controls.z, VERTEX.z - surface.z / surface.w);
+		alpha *= ashfoxDepthFade(VERTEX.z - surface.z / surface.w,controls.z);
 	}
 // @soft-end
 	if (alpha < 0.004) discard;
-	vec3 rgb = tint.rgb * ashfoxParticleGain(additive, controls.y, p.y);
+	vec3 rgb = tint.rgb * texel.rgb * ashfoxParticleGain(additive, controls.y, p.y);
 	ALBEDO = rgb;
 // @lit-start
 	EMISSION = rgb * 0.08;

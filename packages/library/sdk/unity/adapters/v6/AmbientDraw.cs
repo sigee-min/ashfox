@@ -1,5 +1,6 @@
         private readonly Material[] _ambientMaterials = new Material[2];
         private MaterialPropertyBlock _ambientProps;
+        private Texture2D _spriteAtlas;
 
         private Material ParticleMaterial(int blend)
         {
@@ -7,6 +8,12 @@
             var material = new Material(Shader.Find("Ashfox/Particles")) { enableInstancing = true };
             material.SetInt("_DstBlend", (int)(blend == 1 ? UnityEngine.Rendering.BlendMode.One :
                 UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha));
+            if (_spriteAtlas == null) {
+                _spriteAtlas = new Texture2D(@SIZE@, @HEIGHT@, TextureFormat.RGBA32, false, true);
+                _spriteAtlas.LoadRawTextureData(Convert.FromBase64String("@ATLAS@"));
+                _spriteAtlas.Apply(false, true);
+            }
+            material.SetTexture("_EffectMap", _spriteAtlas);
             TrackReceiver(material);
             return _ambientMaterials[blend] = material;
         }
@@ -43,13 +50,17 @@
                     camera = camera, matProps = props, receiveShadows = true,
                     worldBounds = new Bounds(camera.transform.position, Vector3.one * (2 * _tier.ambientDistanceM))
                 };
-                Graphics.RenderPrimitives(draw, MeshTopology.Triangles, shape == 1 ? 36 : shape == 2 ? 12 : 6, count);
+                DrawParticles(draw, count);
                 offset += count;
             }
         }
 
+        internal static void DrawParticles(RenderParams draw, int count) =>
+            Graphics.RenderPrimitives(draw, MeshTopology.Triangles, 6, count);
+
         private void ReleaseAmbientMaterials()
         {
+            if (_spriteAtlas != null) UnityEngine.Object.Destroy(_spriteAtlas);
             foreach (var material in _ambientMaterials)
                 if (material != null) UnityEngine.Object.Destroy(material);
         }

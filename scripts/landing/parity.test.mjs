@@ -30,7 +30,7 @@ try {
           applyAshfoxLoop,
         } from ${src('packages/render-core/src/index.ts')};
         export {
-          prepareAshfoxTemplate,
+          bindEffect,prepareAshfoxTemplate,
           isAshfoxLoopClip as sdkIsAshfoxLoopClip,
           applyAshfoxLoop as sdkApplyAshfoxLoop,
         } from ${src('packages/library/sdk/three/adapters/v185/index.ts')};
@@ -70,14 +70,14 @@ try {
       root.add(new THREE.Mesh(new THREE.BoxGeometry(), mat));
     };
     add(new THREE.MeshBasicMaterial(), { ashfoxBlendMode: 'additive' });
-    add(new THREE.MeshBasicMaterial({ transparent: true }), { ashfoxBlendMode: 'premul' });
+    add(new THREE.MeshBasicMaterial({ transparent: true }), { ashfoxBlendMode: 'blend' });
     add(new THREE.MeshStandardMaterial(), { ashfoxBlendMode: 'blend' });
     add(new THREE.MeshStandardMaterial(), { KHR_materials_unlit: {} });
     add(new THREE.MeshStandardMaterial());
-    const burst = new THREE.Group();
-    burst.userData.ashfoxKind = 'vfx_burst_skin';
-    burst.add(new THREE.SkinnedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()));
-    root.add(burst);
+    add(new THREE.MeshBasicMaterial(), {
+      ashfoxBlendMode: 'blend',
+      ashfoxEffect: { count: 0, width: 3, pixels: [0, 1, 1, 0, 1, 1, 1, 0, 0, 1, 0, 0] },
+    });
     return root;
   };
   const snapshot = (root) => {
@@ -103,6 +103,7 @@ try {
     const shipped = fixture();
     P.renderCorePrepareTemplate(preview);
     SDK.prepareAshfoxTemplate(shipped);
+    const bindings = [P.bindEffect(preview), P.bindEffect(shipped)];
     const state = snapshot(preview);
     assert.deepEqual(state, snapshot(shipped), 'preview and SDK material state differ');
     assert.equal(state[0].blending, THREE.AdditiveBlending);
@@ -112,7 +113,8 @@ try {
     assert.equal(state[0].toneMapped, false, 'unlit VFX bypass tone mapping');
     assert.equal(state[3].toneMapped, false, 'KHR_materials_unlit bypasses tone mapping');
     assert.equal(state[4].toneMapped, true, 'lit materials stay tone-mapped');
-    assert.equal(state[5].frustumCulled, false, 'skinned bursts are never culled');
+    assert.equal(state[5].frustumCulled, false, 'effect bounds do not cull live instances');
+    for (const binding of bindings) binding.dispose();
   }
 
   // 2. Clip loop mode: only "loop" repeats; once and hold clamp on the last frame.

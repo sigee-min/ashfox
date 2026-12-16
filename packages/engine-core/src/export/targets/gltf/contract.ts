@@ -131,9 +131,7 @@ interface GltfNodeExtras {
     | 'cylinder'
     | 'locator'
     | 'vfx_element'
-    | 'vfx_burst'
-    | 'vfx_burst_skin'
-    | 'vfx_frame_skin';
+    | 'vfx_burst';
   visible?: boolean;
   ashfoxTags?: string[];
   ashfoxTier?: 0 | 1 | 2;
@@ -236,7 +234,7 @@ export interface GltfMaterial {
     KHR_materials_unlit?: Record<string, never>;
   };
   extras?: {
-    ashfoxBlendMode?: 'additive' | 'blend' | 'premul';
+    ashfoxBlendMode?: 'additive' | 'blend';
     readonly ashfoxWater?: { readonly bodyIndex: number; readonly flowSpeed?: number };
   } & Readonly<Record<string, unknown>>;
 }
