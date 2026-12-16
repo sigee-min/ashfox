@@ -42,19 +42,20 @@ interface MeshStamp {
 }
 
 const BOX = new THREE.Box3();
-const V0 = new THREE.Vector3();
-const V1 = new THREE.Vector3();
-const V2 = new THREE.Vector3();
-const E1 = new THREE.Vector3();
-const E2 = new THREE.Vector3();
-const NORM = new THREE.Vector3();
+const V0 = new THREE.Vector3(),
+  V1 = new THREE.Vector3(),
+  V2 = new THREE.Vector3(),
+  E1 = new THREE.Vector3(),
+  E2 = new THREE.Vector3(),
+  NORM = new THREE.Vector3();
 
 function isLod12WaterMesh(obj: THREE.Object3D): boolean {
   for (let cur: THREE.Object3D | null = obj; cur; cur = cur.parent) {
     const raw = (cur.userData as { ashfoxLod?: unknown } | undefined)?.ashfoxLod;
     if (raw === 1 || raw === 2) return true;
-    const tag = typeof raw === 'string' ? raw.trim() : cur.name || '';
-    const m = /(?:^|_)LOD([0-2])(?:_|$)/i.exec(tag);
+    const m = /(?:^|_)LOD([0-2])(?:_|$)/i.exec(
+      typeof raw === 'string' ? raw.trim() : cur.name || '',
+    );
     if (m && (m[1] === '1' || m[1] === '2')) return true;
   }
   return false;
@@ -69,47 +70,39 @@ function rasterizeMeshTriangles(
   if (!pos) return -Infinity;
   const mw = mesh.matrixWorld;
   const idx = mesh.geometry.index;
-  const triCount = idx ? Math.floor(idx.count / 3) : Math.floor(pos.count / 3);
-  const gridMaxX = grid.minX + grid.cols * grid.cellSize;
-  const gridMaxZ = grid.minZ + grid.rows * grid.cellSize;
+  const triCount = Math.floor((idx ? idx.count : pos.count) / 3);
+  const gMaxX = grid.minX + grid.cols * grid.cellSize;
+  const gMaxZ = grid.minZ + grid.rows * grid.cellSize;
   let skirtY = -Infinity;
   for (let t = 0; t < triCount; t += 1) {
-    V0.fromBufferAttribute(pos, idx ? idx.getX(t * 3) : t * 3).applyMatrix4(mw);
-    V1.fromBufferAttribute(pos, idx ? idx.getX(t * 3 + 1) : t * 3 + 1).applyMatrix4(mw);
-    V2.fromBufferAttribute(pos, idx ? idx.getX(t * 3 + 2) : t * 3 + 2).applyMatrix4(mw);
-    NORM.crossVectors(E1.subVectors(V1, V0), E2.subVectors(V2, V0));
-    const len = NORM.length();
+    const o = t * 3;
+    V0.fromBufferAttribute(pos, idx ? idx.getX(o) : o).applyMatrix4(mw);
+    V1.fromBufferAttribute(pos, idx ? idx.getX(o + 1) : o + 1).applyMatrix4(mw);
+    V2.fromBufferAttribute(pos, idx ? idx.getX(o + 2) : o + 2).applyMatrix4(mw);
+    const len = NORM.crossVectors(E1.subVectors(V1, V0), E2.subVectors(V2, V0)).length();
     if (len < 1e-6 || Math.abs(NORM.y / len) < 0.75) continue;
-    const minX = Math.min(V0.x, V1.x, V2.x);
-    const maxX = Math.max(V0.x, V1.x, V2.x);
-    const minZ = Math.min(V0.z, V1.z, V2.z);
-    const maxZ = Math.max(V0.z, V1.z, V2.z);
-    const avgY = (V0.y + V1.y + V2.y) / 3;
+    const loX = Math.min(V0.x, V1.x, V2.x),
+      hiX = Math.max(V0.x, V1.x, V2.x);
+    const loZ = Math.min(V0.z, V1.z, V2.z),
+      hiZ = Math.max(V0.z, V1.z, V2.z);
+    const y = (V0.y + V1.y + V2.y) / 3;
     if (
-      maxX - minX > WATER_SKIRT_SPAN_M ||
-      maxZ - minZ > WATER_SKIRT_SPAN_M ||
-      maxX < grid.minX ||
-      minX > gridMaxX ||
-      maxZ < grid.minZ ||
-      minZ > gridMaxZ
+      hiX - loX > WATER_SKIRT_SPAN_M ||
+      hiZ - loZ > WATER_SKIRT_SPAN_M ||
+      hiX < grid.minX ||
+      loX > gMaxX ||
+      hiZ < grid.minZ ||
+      loZ > gMaxZ
     ) {
-      if (avgY > skirtY) skirtY = avgY;
-    } else {
-      stampWaterTriCells(grid, V0.x, V0.z, V1.x, V1.z, V2.x, V2.z, avgY, touched);
-    }
+      if (y > skirtY) skirtY = y;
+    } else stampWaterTriCells(grid, V0.x, V0.z, V1.x, V1.z, V2.x, V2.z, y, touched);
   }
   return skirtY;
 }
 
-function collectLod0Meshes(
-  meshes: Iterable<THREE.Mesh>,
-  fixedBounds?: WaterGridBounds,
-): { readonly lod0: THREE.Mesh[]; readonly bounds: WaterGridBounds } {
+function collectLod0Meshes(meshes: Iterable<THREE.Mesh>, fixedBounds?: WaterGridBounds) {
   const lod0: THREE.Mesh[] = [];
-  let minX = Infinity;
-  let minZ = Infinity;
-  let maxX = -Infinity;
-  let maxZ = -Infinity;
+  let [minX, minZ, maxX, maxZ] = [Infinity, Infinity, -Infinity, -Infinity];
   const maxSpan = WATER_GRID_MAX_DIM * WATER_GRID_CELL_M;
   for (const mesh of meshes) {
     if (isLod12WaterMesh(mesh)) continue;
@@ -121,10 +114,10 @@ function collectLod0Meshes(
     if (BOX.isEmpty()) continue;
     lod0.push(mesh);
     if (!fixedBounds && BOX.max.x - BOX.min.x <= maxSpan && BOX.max.z - BOX.min.z <= maxSpan) {
-      if (BOX.min.x < minX) minX = BOX.min.x;
-      if (BOX.min.z < minZ) minZ = BOX.min.z;
-      if (BOX.max.x > maxX) maxX = BOX.max.x;
-      if (BOX.max.z > maxZ) maxZ = BOX.max.z;
+      minX = Math.min(minX, BOX.min.x);
+      minZ = Math.min(minZ, BOX.min.z);
+      maxX = Math.max(maxX, BOX.max.x);
+      maxZ = Math.max(maxZ, BOX.max.z);
     }
   }
   const half = WATER_SKIRT_SPAN_M * 0.5;
@@ -143,11 +136,12 @@ export function buildWaterElevationGrid(
   const { lod0, bounds } = collectLod0Meshes(meshes, fixedBounds);
   const grid = createEmptyElevationGrid(bounds.minX, bounds.minZ, bounds.maxX, bounds.maxZ);
   let skirtY = -Infinity;
-  for (const mesh of lod0) {
-    skirtY = Math.max(skirtY, rasterizeMeshTriangles(grid, mesh));
-  }
+  for (const mesh of lod0) skirtY = Math.max(skirtY, rasterizeMeshTriangles(grid, mesh));
   return { grid: skirtY > -Infinity ? { ...grid, skirtY } : grid };
 }
+
+const stampValid = (hit: MeshStamp | undefined, m: THREE.Mesh): hit is MeshStamp =>
+  Boolean(hit && hit.geometry === m.geometry && hit.matrix.equals(m.matrixWorld));
 
 export function createAshfoxUnderwaterController(
   waterTuning: WaterTuningSpec = WORLD_WATER_TUNING,
@@ -157,24 +151,21 @@ export function createAshfoxUnderwaterController(
   let scratch: AshfoxWaterElevationGrid | null = null;
   let layoutKey = '';
   const meshCache = new Map<THREE.Mesh, MeshStamp>();
-  const activeSet = new Set<THREE.Mesh>();
   const touched: number[] = [];
   let seaFallback = 0;
   const camPos = new THREE.Vector3();
-  const camFwd = new THREE.Vector3();
   const uwColor = new THREE.Color(...waterTuning.underwaterTint);
   let savedFog: THREE.Scene['fog'] | undefined;
   const uwFog = new THREE.FogExp2(uwColor.clone(), 0);
-  const sample = { waterY: 0, submerged: false, uwY: 0, hasBelow: false };
+  const sample = { waterY: 0, submerged: false, uwY: 0 };
   const lastCamWorld = new THREE.Matrix4();
   let sampleValid = false;
   let uwBlend = 0;
 
   const restoreFog = (scene: THREE.Scene): void => {
-    if (savedFog !== undefined) {
-      scene.fog = savedFog;
-      savedFog = undefined;
-    }
+    if (savedFog === undefined) return;
+    scene.fog = savedFog;
+    savedFog = undefined;
   };
 
   return {
@@ -183,25 +174,14 @@ export function createAshfoxUnderwaterController(
       const { lod0, bounds } = collectLod0Meshes(meshes, fixedBounds);
       const nextKey = `${bounds.minX},${bounds.minZ},${bounds.maxX},${bounds.maxZ}`;
       const layoutChanged = nextKey !== layoutKey;
-      activeSet.clear();
-      for (const m of lod0) activeSet.add(m);
-      let dirty = layoutChanged || activeSet.size !== meshCache.size;
-      for (const m of meshCache.keys()) {
-        if (!activeSet.has(m)) {
+      const active = new Set(lod0);
+      let dirty = layoutChanged || active.size !== meshCache.size;
+      for (const m of meshCache.keys())
+        if (!active.has(m)) {
           meshCache.delete(m);
           dirty = true;
         }
-      }
-      if (!dirty) {
-        for (const m of lod0) {
-          const hit = meshCache.get(m);
-          if (!hit || hit.geometry !== m.geometry || !hit.matrix.equals(m.matrixWorld)) {
-            dirty = true;
-            break;
-          }
-        }
-      }
-      if (!dirty) return false;
+      if (!dirty && lod0.every((m) => stampValid(meshCache.get(m), m))) return false;
       if (layoutChanged) {
         grid = createEmptyElevationGrid(bounds.minX, bounds.minZ, bounds.maxX, bounds.maxZ);
         scratch = createEmptyElevationGrid(bounds.minX, bounds.minZ, bounds.maxX, bounds.maxZ);
@@ -214,7 +194,7 @@ export function createAshfoxUnderwaterController(
       let skirtY = -Infinity;
       for (const m of lod0) {
         let stamp = meshCache.get(m);
-        if (!stamp || stamp.geometry !== m.geometry || !stamp.matrix.equals(m.matrixWorld)) {
+        if (!stampValid(stamp, m)) {
           touched.length = 0;
           const meshSkirt = rasterizeMeshTriangles(scratch!, m, touched);
           const cells = new Int32Array(touched.length);
@@ -252,8 +232,7 @@ export function createAshfoxUnderwaterController(
       refreshWorldTransform(camera);
       if (!sampleValid || !lastCamWorld.equals(camera.matrixWorld)) {
         camPos.setFromMatrixPosition(camera.matrixWorld);
-        camFwd.setFromMatrixColumn(camera.matrixWorld, 2).normalize().negate();
-        resolveCameraWaterSample(grid, camPos, camFwd, seaFallback, sample);
+        resolveCameraWaterSample(grid, camPos, seaFallback, sample);
         uwBlend = computeUnderwaterBlend(camPos.y, sample.uwY, sample.submerged);
         lastCamWorld.copy(camera.matrixWorld);
         sampleValid = true;
@@ -263,18 +242,15 @@ export function createAshfoxUnderwaterController(
         if (savedFog === undefined) savedFog = scene.fog;
         const baseCol = savedFog && 'color' in savedFog ? savedFog.color : uwColor;
         const baseDen = savedFog instanceof THREE.FogExp2 ? savedFog.density : 0.0012;
-        const targetDen = 0.075 - Math.max(0, Math.min(1, uwClarity)) * 0.045;
         uwFog.color.copy(baseCol).lerp(uwColor, uwBlend);
-        uwFog.density = baseDen + (targetDen - baseDen) * uwBlend;
+        uwFog.density =
+          baseDen + (0.075 - Math.max(0, Math.min(1, uwClarity)) * 0.045 - baseDen) * uwBlend;
         scene.fog = uwFog;
-      } else {
-        restoreFog(scene);
-      }
+      } else restoreFog(scene);
       return uwBlend;
     },
     dispose(scene) {
       meshCache.clear();
-      activeSet.clear();
       scratch = null;
       layoutKey = '';
       restoreFog(scene);

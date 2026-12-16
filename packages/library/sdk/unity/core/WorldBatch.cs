@@ -244,7 +244,7 @@
         private readonly Dictionary<(int, int), AshfoxChunkRecord> _chunks = new Dictionary<(int, int), AshfoxChunkRecord>();
         private readonly List<(int, int)> _chunkKeyScratch = new List<(int, int)>();
         private readonly Action _onDispose; private bool _disposed; private Material _waterMaterial; private float _waterTime;
-        private bool _waterSceneColorWarned; private bool _hasWaterAtmosphere; private Vector3 _waterSunDir; private Color _waterSunColor, _waterSkyColor, _waterHorizonColor, _waterFogColor; private float _waterFogDensity;
+        private bool _waterSceneColorWarned; private bool _hasWaterAtmosphere; private Vector3 _waterSunDir; private Color _waterSunColor, _waterSkyColor, _waterHorizonColor; private float _waterFogDensity;
         private float _floraTime;
         private float _wetRainIntensity; private float _wetTargetRain; private float _wetSurface; private float _wetPuddle; private float _wetRippleTime;
         private Texture2D _shoreTex; private Vector4 _shoreBounds = Vector4.zero; private Vector4 _shoreRange = new Vector4(0f, 1f, 0f, 0f);

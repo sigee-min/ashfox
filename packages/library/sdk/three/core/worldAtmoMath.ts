@@ -227,6 +227,90 @@ export function computeWorldFogDensity(
   return Math.max(0, fogDensity) * Math.max(0.1, weatherMultiplier);
 }
 
+type Vec3 = readonly [number, number, number];
+export type PhysicalSkyHorizonBasis = readonly [Vec3, Vec3, Vec3, Vec3];
+
+const smooth01 = (a: number, b: number, x: number): number => {
+  const t = clamp01((x - a) / (b - a));
+  return t * t * (3 - 2 * t);
+};
+const rayDist = (r: number, mu: number): number =>
+  Math.max(-r * mu + Math.sqrt(Math.max(r * r * (mu * mu - 1) + 41216400, 0)), 0);
+const BETA_R: Vec3 = [0.005802, 0.013558, 0.0331];
+const BETA_O: Vec3 = [0.00065, 0.001881, 0.000085];
+
+function evalSkySlice(mu: number, sunY: number, s: Vec3, mie: number, lift: number): [Vec3, Vec3] {
+  const tMax = rayDist(6360.2, mu);
+  const mSc = 0.65 + Math.min(2, Math.max(0, mie)) * 1.45;
+  const muS = Math.min(1, Math.max(-1, sunY));
+  const muSC = Math.max(muS, -0.25);
+  const sumR = [0, 0, 0];
+  const sumM = [0, 0, 0];
+  const odV = [0, 0, 0];
+  for (let i = 0; i < 8; i += 1) {
+    const t0 = tMax * (i / 8) ** 2;
+    const t1 = tMax * ((i + 1) / 8) ** 2;
+    const tm = 0.5 * (t0 + t1);
+    const ds = t1 - t0;
+    const r = Math.sqrt(Math.max(40452144.04 + 12720.4 * tm * mu + tm * tm, 40449600));
+    const alt = Math.max(r - 6360, 0);
+    const dR = Math.exp(-alt / 8) * ds;
+    const dM = Math.exp(-alt / 1.2) * ds;
+    odV[0]! += dR;
+    odV[1]! += dM;
+    odV[2]! += Math.max(0, 1 - Math.abs(alt - 25) / 15) * ds;
+    const muH = -Math.sqrt(Math.max(1 - (6360 / r) ** 2, 0));
+    const vis = smooth01(muH - 0.06, muH + 0.03, muS);
+    const tS = rayDist(r, muSC);
+    let [sR, sM, sO] = [odV[0]!, odV[1]!, odV[2]!];
+    for (let j = 0; j < 3; j += 1) {
+      const u = (j + 0.5) / 3;
+      const t = tS * u * u;
+      const dS = (tS * 2 * u) / 3;
+      const a = Math.max(Math.sqrt(Math.max(r * r + 2 * r * t * muSC + t * t, 40449600)) - 6360, 0);
+      sR += Math.exp(-a / 8) * dS;
+      sM += Math.exp(-a / 1.2) * dS;
+      sO += Math.max(0, 1 - Math.abs(a - 25) / 15) * dS;
+    }
+    for (let k = 0; k < 3; k += 1) {
+      const tau = BETA_R[k]! * sR + 0.0044 * mSc * sM + BETA_O[k]! * sO;
+      const tr = Math.exp(-Math.min(tau, 40)) * vis;
+      sumR[k]! += tr * dR;
+      sumM[k]! += tr * dM;
+    }
+  }
+  const sc = 18 * lift;
+  return [
+    sumR.map((v, k) => v * BETA_R[k]! * sc * s[k]!) as unknown as Vec3,
+    sumM.map((v, k) => v * 0.003996 * mSc * sc * s[k]!) as unknown as Vec3,
+  ];
+}
+
+/** Precomputes `[horizonBase, horizonRayleigh, horizonMie, upperRayleigh]` matching `ashfoxEvalPhysicalSky`. */
+export function evalPhysicalSkyHorizonBasis(
+  sunY: number,
+  sunCol: Vec3,
+  zenTint: Vec3,
+  horTint: Vec3,
+  mieHalo: number,
+  alpenglow: number,
+): PhysicalSkyHorizonBasis {
+  const lift = smooth01(-0.18, 0.06, sunY);
+  const lowH =
+    lift > 0 ? 0.69616 * smooth01(-0.08, 0.04, sunY) * Math.min(1.5, Math.max(0, alpenglow)) : 0;
+  const nb: Vec3 = [0.052, 0.068, 0.11];
+  const ng: Vec3 = [0.024, 0.036, 0.068];
+  const gl: Vec3 = [0.24, 0.11, 0.03];
+  const base = [0, 1, 2].map((k) => {
+    const floor =
+      lerpNum(nb[k]!, ng[k]!, 0.00349388) + lerpNum(horTint[k]!, zenTint[k]!, 0.003992) * 0.18;
+    return floor + sunCol[k]! * gl[k]! * lowH;
+  }) as unknown as Vec3;
+  if (lift <= 0) return [base, [0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  const [hR, hM] = evalSkySlice(0.001, sunY, sunCol, mieHalo, lift);
+  return [base, hR, hM, evalSkySlice(0.14, sunY, sunCol, mieHalo, lift)[0]];
+}
+
 /** Computes 1..4 cascade split fractions (2-cascade keeps 32 m hero; 3/4 scale geometrically). */
 export function computeCsmSplits(
   amount: number,

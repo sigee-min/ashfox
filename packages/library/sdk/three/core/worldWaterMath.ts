@@ -58,7 +58,6 @@ interface AshfoxWaterCameraSample {
   readonly waterY: number;
   readonly submerged: boolean;
   readonly uwY: number;
-  readonly hasBelow: boolean;
 }
 
 export const WATER_GRID_CELL_M = 4;
@@ -196,43 +195,19 @@ export function stampWaterTriCells(
   y: number,
   touched?: number[],
 ): void {
-  markWaterGridCell(
-    grid,
-    Math.floor((x0 - grid.minX) / grid.cellSize),
-    Math.floor((z0 - grid.minZ) / grid.cellSize),
-    y,
-    touched,
-  );
-  markWaterGridCell(
-    grid,
-    Math.floor((x1 - grid.minX) / grid.cellSize),
-    Math.floor((z1 - grid.minZ) / grid.cellSize),
-    y,
-    touched,
-  );
-  markWaterGridCell(
-    grid,
-    Math.floor((x2 - grid.minX) / grid.cellSize),
-    Math.floor((z2 - grid.minZ) / grid.cellSize),
-    y,
-    touched,
-  );
-  const gx0 = Math.max(0, Math.floor((Math.min(x0, x1, x2) - grid.minX) / grid.cellSize));
-  const gx1 = Math.min(
-    grid.cols - 1,
-    Math.floor((Math.max(x0, x1, x2) - grid.minX) / grid.cellSize),
-  );
-  const gz0 = Math.max(0, Math.floor((Math.min(z0, z1, z2) - grid.minZ) / grid.cellSize));
-  const gz1 = Math.min(
-    grid.rows - 1,
-    Math.floor((Math.max(z0, z1, z2) - grid.minZ) / grid.cellSize),
-  );
+  const cell = (v: number, min: number) => Math.floor((v - min) / grid.cellSize);
+  markWaterGridCell(grid, cell(x0, grid.minX), cell(z0, grid.minZ), y, touched);
+  markWaterGridCell(grid, cell(x1, grid.minX), cell(z1, grid.minZ), y, touched);
+  markWaterGridCell(grid, cell(x2, grid.minX), cell(z2, grid.minZ), y, touched);
+  const gx0 = Math.max(0, cell(Math.min(x0, x1, x2), grid.minX));
+  const gx1 = Math.min(grid.cols - 1, cell(Math.max(x0, x1, x2), grid.minX));
+  const gz0 = Math.max(0, cell(Math.min(z0, z1, z2), grid.minZ));
+  const gz1 = Math.min(grid.rows - 1, cell(Math.max(z0, z1, z2), grid.minZ));
   if (gx1 <= gx0 && gz1 <= gz0) return;
   for (let cz = gz0; cz <= gz1; cz += 1) {
     const zMid = grid.minZ + (cz + 0.5) * grid.cellSize;
     for (let cx = gx0; cx <= gx1; cx += 1) {
-      const xMid = grid.minX + (cx + 0.5) * grid.cellSize;
-      if (pointInTriXZ(xMid, zMid, x0, z0, x1, z1, x2, z2)) {
+      if (pointInTriXZ(grid.minX + (cx + 0.5) * grid.cellSize, zMid, x0, z0, x1, z1, x2, z2)) {
         markWaterGridCell(grid, cx, cz, y, touched);
       }
     }
@@ -249,39 +224,6 @@ function sampleGridSubmergedY(grid: AshfoxWaterElevationGrid, wx: number, wz: nu
   return grid.skirtY;
 }
 
-function probeGridNeighborhood(
-  grid: AshfoxWaterElevationGrid,
-  camY: number,
-  probeX: number,
-  probeZ: number,
-): number {
-  const px = Math.floor((probeX - grid.minX) / grid.cellSize);
-  const pz = Math.floor((probeZ - grid.minZ) / grid.cellSize);
-  const minGx = Math.max(0, px - 4);
-  const maxGx = Math.min(grid.cols - 1, px + 4);
-  const minGz = Math.max(0, pz - 4);
-  const maxGz = Math.min(grid.rows - 1, pz + 4);
-  let bestScore = Infinity;
-  let bestY = -Infinity;
-  for (let cz = minGz; cz <= maxGz; cz += 1) {
-    const dz = grid.minZ + (cz + 0.5) * grid.cellSize - probeZ;
-    const rowOff = cz * grid.cols;
-    for (let cx = minGx; cx <= maxGx; cx += 1) {
-      const idx = rowOff + cx;
-      if (grid.wetMask[idx] === 0) continue;
-      const wy = grid.maxWaterY[idx]!;
-      if (wy >= camY - 0.05) continue;
-      const dx = grid.minX + (cx + 0.5) * grid.cellSize - probeX;
-      const score = dx * dx + dz * dz;
-      if (score < bestScore) {
-        bestScore = score;
-        bestY = wy;
-      }
-    }
-  }
-  return bestY;
-}
-
 export interface Vec3Like {
   readonly x: number;
   readonly y: number;
@@ -291,7 +233,6 @@ export interface Vec3Like {
 export function resolveCameraWaterSample(
   grid: AshfoxWaterElevationGrid,
   camPos: Vec3Like,
-  lookDir: Vec3Like,
   fallbackY: number,
   target: {
     -readonly [K in keyof AshfoxWaterCameraSample]: AshfoxWaterCameraSample[K];
@@ -299,35 +240,13 @@ export function resolveCameraWaterSample(
     waterY: 0,
     submerged: false,
     uwY: 0,
-    hasBelow: false,
   },
 ): AshfoxWaterCameraSample {
   const cellY = sampleGridSubmergedY(grid, camPos.x, camPos.z);
   const submerged = cellY > -Infinity && camPos.y < cellY + 0.08;
   const uwY = submerged ? cellY : fallbackY;
-  let probe = probeGridNeighborhood(
-    grid,
-    camPos.y,
-    camPos.x + lookDir.x * 16,
-    camPos.z + lookDir.z * 16,
-  );
-  if (probe === -Infinity) {
-    probe = probeGridNeighborhood(
-      grid,
-      camPos.y,
-      camPos.x + lookDir.x * 48,
-      camPos.z + lookDir.z * 48,
-    );
-  }
-  let hasBelow = probe > -Infinity;
-  let bestY = hasBelow ? probe : fallbackY;
-  if (!hasBelow && grid.skirtY > -Infinity && grid.skirtY < camPos.y - 0.05) {
-    hasBelow = true;
-    bestY = grid.skirtY;
-  }
-  target.waterY = submerged ? uwY : bestY;
+  target.waterY = cellY > -Infinity ? cellY : fallbackY;
   target.submerged = submerged;
   target.uwY = uwY;
-  target.hasBelow = hasBelow;
   return target;
 }

@@ -1,4 +1,4 @@
-import { aerialDefines, waterDefines, wetnessDefines } from '../shaderDefines';
+import { waterDefines, wetnessDefines } from '../shaderDefines';
 import { nativeSurface, surfaceKernel, surfaceIds, surfaceVariation } from '../nativeSurface';
 import { WEATHERING_CLASSES } from '../../../../library/sdk/spec/surface';
 import {
@@ -66,13 +66,12 @@ const buildGodotShaderConsts = (major: SdkMajor<'godot'>): string => {
       )
       .replace('// @ashfox:surface-host', host) + direct;
   const wetDefines = wetnessDefines('godot');
-  const surfaceDefines = wetDefines + '\n' + aerialDefines('godot');
   const floraShader = readSdkAdapterFile('godot', major, 'shaders/ashfox_world_foliage.gdshader')
     .replace('// @ashfox:foliage', foliageSampler('godot'))
-    .replace('// @ashfox:tuning', surfaceDefines);
+    .replace('// @ashfox:tuning', wetDefines);
   const scatterShader =
     readSdkAdapterFile('godot', major, 'shaders/ashfox_world_scatter.gdshader')
-      .replace('// @ashfox:tuning', surfaceDefines + '\n' + bake)
+      .replace('// @ashfox:tuning', wetDefines + '\n' + bake)
       .replace('// @ashfox:surface-host', surfaceKernel(terrainArrShader) + '\n' + host) + direct;
   const crowdBase = extractCrowdBase(
     readSdkAdapterFile('godot', major, 'shaders/ashfox_crowd_skin.gdshader'),

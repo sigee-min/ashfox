@@ -48,28 +48,40 @@ function collectVisibleWaterMeshes(
   reg: AshfoxWaterPostRegistry | undefined,
   camera: THREE.Camera,
   frustum: THREE.Frustum,
-  projScreenMatrix: THREE.Matrix4,
-  boxScratch: THREE.Box3,
+  proj: THREE.Matrix4,
+  box: THREE.Box3,
   out: THREE.Object3D[],
 ): number {
   out.length = 0;
   if (!reg || reg.meshes.size === 0) return 0;
   camera.updateMatrixWorld();
-  projScreenMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-  frustum.setFromProjectionMatrix(projScreenMatrix);
+  frustum.setFromProjectionMatrix(
+    proj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+  );
   for (const mesh of reg.meshes) {
     if (!isPostObjectVisible(mesh) || !mesh.layers.test(camera.layers)) continue;
     mesh.updateWorldMatrix(true, false);
     if (mesh.frustumCulled) {
       const geo = mesh.geometry;
       if (geo && !geo.boundingBox) geo.computeBoundingBox();
-      if (geo?.boundingBox) boxScratch.copy(geo.boundingBox).applyMatrix4(mesh.matrixWorld);
-      else boxScratch.setFromObject(mesh);
-      if (boxScratch.isEmpty() || !frustum.intersectsBox(boxScratch)) continue;
+      if (geo?.boundingBox) box.copy(geo.boundingBox).applyMatrix4(mesh.matrixWorld);
+      else box.setFromObject(mesh);
+      if (box.isEmpty() || !frustum.intersectsBox(box)) continue;
     }
     out.push(mesh);
   }
   return out.length;
+}
+
+function pruneWaterPassState(
+  mats: Set<THREE.ShaderMaterial> | undefined,
+  passState: Map<THREE.ShaderMaterial, WaterPassMaterialState>,
+): void {
+  for (const [m, [depthWrite, blending]] of passState) {
+    if (mats?.has(m)) continue;
+    [m.depthWrite, m.blending] = [depthWrite, blending];
+    passState.delete(m);
+  }
 }
 
 function syncWaterUniforms(
@@ -78,17 +90,11 @@ function syncWaterUniforms(
   opaque: THREE.WebGLRenderTarget,
   passState: Map<THREE.ShaderMaterial, WaterPassMaterialState>,
 ): void {
-  for (const [m, [depthWrite, blending]] of passState) {
-    if (mats.has(m)) continue;
-    m.depthWrite = depthWrite;
-    m.blending = blending;
-    passState.delete(m);
-  }
+  pruneWaterPassState(mats, passState);
   for (const m of mats) {
     if (!passState.has(m)) {
       passState.set(m, [m.depthWrite, m.blending]);
-      m.depthWrite = true;
-      m.blending = THREE.NoBlending;
+      [m.depthWrite, m.blending] = [true, THREE.NoBlending];
     }
     const u = m.uniforms;
     if (!u?.uSceneColorMap) continue;
@@ -104,13 +110,8 @@ function resetWaterUniforms(
   mats: Set<THREE.ShaderMaterial> | undefined,
   passState: Map<THREE.ShaderMaterial, WaterPassMaterialState>,
 ): void {
-  for (const [m, [depthWrite, blending]] of passState) {
-    m.depthWrite = depthWrite;
-    m.blending = blending;
-  }
-  passState.clear();
-  if (!mats) return;
-  for (const m of mats) {
+  pruneWaterPassState(undefined, passState);
+  for (const m of mats ?? []) {
     const u = m.uniforms;
     if (!u?.uSceneColorMap) continue;
     u.uSceneColorMap.value = null;
@@ -125,18 +126,14 @@ function isolateWaterLayer(
   out: [THREE.Mesh, number][],
 ): void {
   out.length = 0;
-  if (!reg) return;
-  for (const m of reg.meshes) {
+  for (const m of reg?.meshes ?? []) {
     out.push([m, m.layers.mask]);
     m.layers.set(WATER_COMPOSITE_LAYER);
   }
 }
 
 function restoreWaterLayer(saved: [THREE.Mesh, number][]): void {
-  for (let i = 0; i < saved.length; i += 1) {
-    const [m, mask] = saved[i]!;
-    m.layers.mask = mask;
-  }
+  for (const [m, mask] of saved) m.layers.mask = mask;
   saved.length = 0;
 }
 
@@ -291,6 +288,9 @@ class WorldPostPass implements AshfoxWorldPost {
     // The refraction pass clears the SSR receiver mask. For coverage, blend water
     // with the foreground on its normal scene layer instead.
     const reg = this.coverage ? undefined : ud.__ashfoxWaterPostRegistry;
+    if (this.waterPassState.size > 0 && (!reg || reg.mats.size === 0)) {
+      pruneWaterPassState(undefined, this.waterPassState);
+    }
     const waterVisible =
       collectVisibleWaterMeshes(
         reg,

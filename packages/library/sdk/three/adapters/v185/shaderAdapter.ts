@@ -7,7 +7,6 @@ import {
   WEATHERING_CLASSES,
   type SurfaceClassSpec,
 } from '../../../spec/surface';
-import { WORLD_ATMO_TUNING } from '../../../spec/atmo';
 import { WORLD_WATER_TUNING, type WaterTuningSpec } from '../../../spec/water';
 import { WETNESS_TUNING } from '../../../spec/wetness';
 import {
@@ -254,13 +253,7 @@ const ATLAS_SECTIONS = parseGlslSections(atlasPomGlsl);
 const POM_SECTIONS = parseGlslSections(worldPomGlsl);
 const SHADOW_BAKE_SECTIONS = parseGlslSections(worldShadowBakeGlsl);
 
-const fog =
-  defineBlock([
-    ['ASHFOX_AERIAL_MID_M', fmtFloat(WORLD_ATMO_TUNING.aerialMidMeters)],
-    ['ASHFOX_AERIAL_FAR_M', '860.0'],
-  ]) +
-  AERIAL_SECTIONS.fog! +
-  '\n';
+const fog = AERIAL_SECTIONS.fog! + '\n';
 const SHARED_NOISE = AERIAL_SECTIONS.noise!;
 export const WORLD_AERIAL_VERT_PARS = AERIAL_SECTIONS.vert_pars!;
 export const WORLD_AERIAL_VERT_BODY = AERIAL_SECTIONS.vert_body!;

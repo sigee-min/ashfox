@@ -556,10 +556,11 @@ void main() {
 
   float clearSkyGate = (1.0 - smoothstep(0.55, 0.80, clamp(uCloudCoverage, 0.0, 1.0))) * (1.0 - rainOvercast * 0.85);
   float causticGain = max(uCausticsStrength, 0.0) / ASHFOX_DEFAULT_CAUSTICS_STRENGTH;
-  float causticVis = dot(transmit * sunIrrad, vec3(0.2126, 0.7152, 0.0722)) * (1.0 - reflWeight) * clearSkyGate * (1.0 - fallMask) * causticGain * clamp(L.y, 0.0, 1.0);
-  if (vertDepthM > 0.0 && L.y > 0.0 && causticVis > 0.02) {
+  vec3 causticRgb = transmit * sunIrrad;
+  float causticVis = max(causticRgb.r, max(causticRgb.g, causticRgb.b)) * (1.0 - reflWeight) * clearSkyGate * (1.0 - fallMask) * causticGain * clamp(L.y, 0.0, 1.0);
+  if (vertDepthM > 0.0 && L.y > 0.0 && causticVis > 0.002) {
     vec3 rawCaustics = ashfoxWaterSunCaustics(bedWorldPos, vWorldPos.y, L, t, causticGain, extinction, uWaterCausticOctaves);
-    body += waterBedCausticLight(rawCaustics, sunIrrad, extinction, viewPathM) * clearSkyGate * (1.0 - fallMask);
+    body += waterBedCausticLight(rawCaustics, sunIrrad, extinction, viewPathM) * (clearSkyGate * (1.0 - fallMask) * smoothstep(0.002, 0.012, causticVis));
   }
 
   float sssWeight = clamp(vWaveCrest * 0.75 + crestMask * 0.95 + fallMask * 0.45, 0.0, 1.2);
@@ -584,7 +585,7 @@ void main() {
   float foamCrest = clamp(max(crestMask, max(fallMask * 0.75, impactMask)), 0.0, 1.0);
   float foam = ashfoxWaterFoam(vertDepthM, flowUv, t, foamCrest, uFoamStyle, uFoamStrength, foamBandM, uFoamPersistenceS) * (0.35 + 0.65 * distNormFade);
   float foamMix = clamp(foam * 0.68, 0.0, 0.68);
-  vec3 foamCol = vec3(ASHFOX_FOAM_RGB) * ashfoxWaterIrradiance(ambientIrrad, directSunIrrad, dot(surfN, L));
+  vec3 foamCol = vec3(ASHFOX_FOAM_RGB) * ashfoxWaterIrradiance(ambientIrrad, directSunIrrad, max(dot(surfN, L), L.y * fallMask));
   col = mix(col, foamCol, foamMix);
   float cascadeSheetAlpha = clamp(mix(ASHFOX_CASCADE_CORE_ALPHA_MIN, ASHFOX_CASCADE_CORE_ALPHA_MAX, foam), ASHFOX_CASCADE_CORE_ALPHA_MIN, ASHFOX_CASCADE_CORE_ALPHA_MAX);
   float alpha = ashfoxWaterCompositeAlpha(mix(max(surfaceAlpha, foam * 0.52), cascadeSheetAlpha, fallMask), uHasSceneDepth);

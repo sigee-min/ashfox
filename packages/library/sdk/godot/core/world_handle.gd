@@ -22,6 +22,10 @@ class AshfoxWorldHandle:
 	var _aerial_sky_color: Color
 	var _aerial_horizon_color: Color
 	var _aerial_fog_color: Color
+	var _aerial_horizon_base: Vector3 = Vector3(0.18, 0.22, 0.28)
+	var _aerial_horizon_rayleigh: Vector3 = Vector3.ZERO
+	var _aerial_horizon_mie: Vector3 = Vector3.ZERO
+	var _aerial_upper_rayleigh: Vector3 = Vector3.ZERO
 	var _aerial_fog_density: float
 	var _wet_rain_intensity: float = 0.0
 	var _wet_target_rain: float = 0.0

@@ -265,7 +265,6 @@
             if (m.HasProperty("_SunColor")) m.SetColor("_SunColor", _waterSunColor);
             if (m.HasProperty("_SkyColor")) m.SetColor("_SkyColor", _waterSkyColor);
             if (m.HasProperty("_HorizonColor")) m.SetColor("_HorizonColor", _waterHorizonColor);
-            if (m.HasProperty("_FogColor")) m.SetColor("_FogColor", _waterFogColor);
             if (m.HasProperty("_FogDensity")) m.SetFloat("_FogDensity", _waterFogDensity);
         }
         private void PushWaterAtmosphere()

@@ -219,8 +219,8 @@ for (const [rel, dialect] of WATER_SHADERS) {
   const gd = sdks.godot.find((f) => f.fileName === 'ashfox_world_water.gdshader')!.content;
   const cs = sdks.unity.find((f) => f.fileName === 'AshfoxWorldWater.shader')!.content;
   for (const [shader, count, prefix, lo, hi] of [
-    [gd, 59, 'WATER_', 'LO', 'HI'],
-    [cs, 48, '', 'MIN', 'MAX'],
+    [gd, 57, 'WATER_', 'LO', 'HI'],
+    [cs, 46, '', 'MIN', 'MAX'],
   ] as const) {
     const defines = new Map<string, string>();
     for (const [, key, value] of shader.matchAll(/#define ASHFOX_(\w+) ([^\n]+)/g)) {
@@ -366,7 +366,9 @@ for (const [rel, dialect] of WATER_SHADERS) {
       godRayStrength: WORLD_WATER_TUNING.defaultGodRayStrength,
       underwaterClarity: WORLD_WATER_TUNING.defaultUnderwaterClarity,
     };
-    const material = createAshfoxWaterMaterial(new Set(), undefined, { resolved });
+    const material = createAshfoxWaterMaterial(new Set(), undefined, {
+      resolved,
+    });
     const bindings = new Map(
       [...runtime.matchAll(/"(\w+)": resolved\.(\w+)/g)].map((m) => [m[1], m[2]]),
     );

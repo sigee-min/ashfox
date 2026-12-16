@@ -98,7 +98,7 @@ const testStreamedWindows = async () => {
         THREE.Material['onBeforeCompile']
       >[0];
       material.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
-      assert.ok(shader.uniforms.uAerialZenith);
+      assert.ok(shader.uniforms.uAerialHorizonBase);
       assert.ok(shader.uniforms.CSM_cascades);
       assert.equal(material.emissive.r, 0.85);
     }

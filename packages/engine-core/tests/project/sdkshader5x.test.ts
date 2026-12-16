@@ -310,7 +310,7 @@ const ASSET_IDS = ['world.demo'];
     'sun_color',
     'sky_color',
     'horizon_color',
-    'fog_color',
+    'aerial_horizon_base',
     'fog_density',
   ]) {
     assert.match(

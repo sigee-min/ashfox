@@ -74,10 +74,10 @@
                 o.worldNorm = wn;
                 o.vSkyExposure = _AshfoxHasSkyExposure > 0.5 && v.uv2.x >= 0.0 ? saturate(v.uv2.x) : 1.0;
 
-                o.vAshfoxAerial = ashfoxEvalNativeAerial(_WorldSpaceCameraPos, worldPos, _AshfoxAerialMid, _AshfoxAerialFar,
+                o.vAshfoxAerial = ashfoxEvalNativeAerial(_WorldSpaceCameraPos, worldPos,
                     _AshfoxFogRefY, _AshfoxFogDensity, _AshfoxFogHeightFalloff, _AshfoxValleyMist.xy,
-                    _AshfoxZenithColor.rgb, _AshfoxHorizonColor.rgb, _AshfoxFogColor.rgb, _AshfoxSunDir.xyz,
-                    _AshfoxSunColor.rgb, skyAccess, _AshfoxCameraSubterranean);
+                    _AshfoxHorizonBase.rgb, _AshfoxHorizonRayleigh.rgb, _AshfoxHorizonMie.rgb,
+                    _AshfoxUpperRayleigh.rgb, _AshfoxSunDir.xyz, skyAccess, _AshfoxCameraSubterranean);
                 return o;
             }
 

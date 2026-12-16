@@ -172,6 +172,59 @@
 		_push_sky_param("mie_halo", _look.mieHalo)
 		_push_sky_param("alpenglow", _look.alpenglow)
 
+	static func _ray_dist(r: float, mu: float) -> float:
+		return maxf(-r * mu + sqrt(maxf(r * r * (mu * mu - 1.0) + 41216400.0, 0.0)), 0.0)
+
+	static func _eval_sky_slice(mu: float, sun_y: float, s: Color, mie: float, lift: float) -> Array:
+		var t_max := _ray_dist(6360.2, mu)
+		var m_sc := 0.65 + clampf(mie, 0.0, 2.0) * 1.45
+		var b_r := Vector3(0.005802, 0.013558, 0.0331)
+		var b_o := Vector3(0.00065, 0.001881, 0.000085)
+		var sum_r := Vector3.ZERO
+		var sum_m := Vector3.ZERO
+		var od_v := Vector3.ZERO
+		var mu_s := clampf(sun_y, -1.0, 1.0)
+		var mu_sc := maxf(mu_s, -0.25)
+		for i in range(8):
+			var t0 := t_max * pow(float(i) / 8.0, 2.0)
+			var t1 := t_max * pow(float(i + 1) / 8.0, 2.0)
+			var tm := 0.5 * (t0 + t1)
+			var ds := t1 - t0
+			var r := sqrt(maxf(40452144.04 + 12720.4 * tm * mu + tm * tm, 40449600.0))
+			var alt := maxf(r - 6360.0, 0.0)
+			var d_r := exp(-alt / 8.0) * ds
+			var d_m := exp(-alt / 1.2) * ds
+			od_v += Vector3(d_r, d_m, maxf(0.0, 1.0 - absf(alt - 25.0) / 15.0) * ds)
+			var mu_h := -sqrt(maxf(1.0 - pow(6360.0 / r, 2.0), 0.0))
+			var vis := smoothstep(mu_h - 0.06, mu_h + 0.03, mu_s)
+			var ts := _ray_dist(r, mu_sc)
+			var od := od_v
+			for j in range(3):
+				var u := (float(j) + 0.5) / 3.0
+				var t := ts * u * u
+				var a := maxf(sqrt(maxf(r * r + 2.0 * r * t * mu_sc + t * t, 40449600.0)) - 6360.0, 0.0)
+				od += Vector3(exp(-a / 8.0), exp(-a / 1.2), maxf(0.0, 1.0 - absf(a - 25.0) / 15.0)) * (ts * 2.0 * u / 3.0)
+			var tau := b_r * od.x + Vector3.ONE * (0.0044 * m_sc * od.y) + b_o * od.z
+			var tr := Vector3(exp(-minf(tau.x, 40.0)), exp(-minf(tau.y, 40.0)), exp(-minf(tau.z, 40.0))) * vis
+			sum_r += tr * d_r
+			sum_m += tr * d_m
+		var sv := Vector3(s.r, s.g, s.b) * (18.0 * lift)
+		return [sum_r * b_r * sv, sum_m * (0.003996 * m_sc) * sv]
+
+	func _update_physical_horizon_basis() -> void:
+		var s := _aerial_sun_color.srgb_to_linear()
+		var z := _aerial_sky_color.srgb_to_linear()
+		var h := _aerial_horizon_color.srgb_to_linear()
+		var lift := smoothstep(-0.18, 0.06, _aerial_sun_dir.y)
+		var low_h := exp(-0.0055) * smoothstep(-0.08, 0.04, _aerial_sun_dir.y) * clampf(float(_look.alpenglow), 0.0, 1.5) * 0.7 if lift > 0.0 else 0.0
+		_aerial_horizon_base = Vector3(0.052, 0.068, 0.11).lerp(Vector3(0.024, 0.036, 0.068), 1.0 - exp(-0.0035)) + Vector3(h.r, h.g, h.b).lerp(Vector3(z.r, z.g, z.b), 1.0 - exp(-0.004)) * 0.18 + Vector3(s.r * 0.24, s.g * 0.11, s.b * 0.03) * low_h
+		if lift <= 0.0:
+			_aerial_horizon_rayleigh = Vector3.ZERO; _aerial_horizon_mie = Vector3.ZERO; _aerial_upper_rayleigh = Vector3.ZERO
+			return
+		var h0 := _eval_sky_slice(0.001, _aerial_sun_dir.y, s, float(_look.mieHalo), lift)
+		_aerial_horizon_rayleigh = h0[0]; _aerial_horizon_mie = h0[1]
+		_aerial_upper_rayleigh = _eval_sky_slice(0.14, _aerial_sun_dir.y, s, float(_look.mieHalo), lift)[0]
+
 	func _apply_atmosphere_stage() -> void:
 		if _look.is_empty() or _disposed:
 			return
@@ -181,6 +234,7 @@
 		_aerial_horizon_color = Color(stage.get("horizonColor", WORLD_ATMO_TUNING.fallbackHorizonColor))
 		_aerial_fog_color = Color(stage.get("fogColor", _look.get("fogColor"))).lerp(_aerial_horizon_color, WORLD_ATMO_TUNING.fogHorizonMix)
 		_aerial_fog_density = maxf(0, stage.get("fogDensity", _look.get("fogDensity"))) * _active_weather_mult()
+		_update_physical_horizon_basis()
 		_flora_sun_dir = _aerial_sun_dir
 		_has_aerial_params = true
 		var fill := _resolve_fill(stage, sun)

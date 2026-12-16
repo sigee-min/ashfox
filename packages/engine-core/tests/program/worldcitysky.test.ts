@@ -369,14 +369,8 @@ const checkAtmosphere = ({ hydrated, urbanWorldSrc }: Probe) => {
   const ruralAerial = resolveAerialPerspectiveProfile(WORLD_ATMO_TUNING, 'night');
   const urbanAerialNight = resolveAerialPerspectiveProfile(WORLD_ATMO_TUNING, 'night', true);
   const urbanAerialNoon = resolveAerialPerspectiveProfile(WORLD_ATMO_TUNING, 'noon', true);
-  assert.ok(
-    urbanAerialNight.aerialMidMeters < ruralAerial.aerialMidMeters,
-    'urban night softens coarse LOD',
-  );
-  assert.ok(
-    urbanAerialNoon.aerialMidMeters < ruralAerial.aerialMidMeters,
-    'urban noon softens coarse LOD',
-  );
+  assert.ok(urbanAerialNight.fogDensityScale > ruralAerial.fogDensityScale);
+  assert.ok(urbanAerialNoon.fogDensityScale > ruralAerial.fogDensityScale);
 };
 const checkLights = ({ hydrated }: Probe) => {
   // Verify compileLivingWorldState directly on a modern settlement with urban props.
