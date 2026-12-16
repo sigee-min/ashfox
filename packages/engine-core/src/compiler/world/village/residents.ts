@@ -4,7 +4,8 @@ import type {
   WorldCompiledSettlement,
   WorldVillageProp,
 } from '../contract';
-import { hash2d, type Xz } from './contract';
+import { hash2d } from '../../../math/noise';
+import type { Xz } from './contract';
 import type { ResidentPursuit, Destination, WorldLifeLoop, WorldResident } from './lifeTypes';
 import { cellsBeside, headingDeg, traceLoop, type LifeSpot } from './lifeLoop';
 import { BENCH_SEAT, fixtureSpecOf, type FixtureCatalog } from './propCatalog';
@@ -264,7 +265,8 @@ const homesOf = (s: WorldCompiledSettlement, budget: number): readonly WorldComp
   );
   // Trades first; beyond the limit, chance picks which cottages stay quiet.
   const rank = (p: WorldCompiledPlacement): number =>
-    (p.building?.policy?.residential ? 1 : 0) + hash2d(p.position[0], p.position[2], 701) * 0.9;
+    (p.building?.policy?.residential ? 1 : 0) +
+    hash2d(p.position[0], p.position[2], 701, 'decimeter') * 0.9;
   return [...homes].sort((a, b) => rank(a) - rank(b)).slice(0, budget);
 };
 

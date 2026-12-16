@@ -5,7 +5,8 @@ import { streetZone } from '../../../../../library/sdk/language/world';
 import { ground, zoneItems, street } from './selection';
 import { groundGeometry } from '../placementFacts';
 import { TREE_SCALE_TIERS } from '../treeCatalog';
-import { snapCardinalDeg, hash2d, type StreetEdge, type Xz } from '../village/contract';
+import { hash2d } from '../../../math/noise';
+import { snapCardinalDeg, type StreetEdge, type Xz } from '../village/contract';
 import { isLampCovered } from '../village/fixtureSpacing';
 import { plazaRing } from '../village/plazaRing';
 import { type DressingCtx, type PropPose } from '../village/propSite';
@@ -129,7 +130,7 @@ export const dressGates = (ctx: DressingCtx) => {
 };
 /** Ring poses around a street end, each looking back at the corner it lights. */
 const junctionLampPoses = (edge: StreetEdge, at: Xz): readonly PropPose[] => {
-  const turn = hash2d(at[0], at[1], 571) * Math.PI;
+  const turn = hash2d(at[0], at[1], 571, 'decimeter') * Math.PI;
   return [edge.width * 0.5 + 0.8, edge.width * 0.5 + 1.8, edge.width + 2, edge.width + 3].flatMap(
     (r) =>
       Array.from({ length: 12 }, (_, i): PropPose => {
@@ -165,7 +166,7 @@ export const lightStreets = (ctx: DressingCtx): void => {
   const place = ground(ctx, lamp, { optional: true });
   let seq = 0;
   for (const edge of ctx.village.streetGraph.edges) {
-    const pitch = 10 + hash2d(...edge.points[0]!, 587) * 2;
+    const pitch = 10 + hash2d(...edge.points[0]!, 587, 'decimeter') * 2;
     const points = edge.points.map(([x, z]) => [x, 0, z] as const);
     sampleLanePoints({ points }, pitch, 0.5).forEach(({ at, dir }, i) => {
       if (isLampCovered(ctx.clearance, at)) return;

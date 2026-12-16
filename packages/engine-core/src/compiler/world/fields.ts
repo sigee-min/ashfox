@@ -8,7 +8,8 @@ import {
   warpedRegionDist,
   type CompiledRegionField,
 } from './landformBias';
-import { fbm2d, ridgedMultifractal2d, warpedRidged2d } from './noise';
+import { fbm2d } from '../../math/noise';
+import { ridgedMultifractal2d, warpedRidged2d } from './noise';
 import { foldPeaksValleys } from './splines';
 
 const evalRimLift = (

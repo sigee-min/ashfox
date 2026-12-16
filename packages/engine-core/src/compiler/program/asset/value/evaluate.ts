@@ -21,8 +21,7 @@ import {
   isAssetExactNumberWithinBudget,
   isAssetScalarUnit,
 } from './contract';
-import { succeed, type AssetOperationResult } from './arithmetic';
-import { evaluateAssetBinary } from './binary';
+import { evaluateAssetBinary, succeed, type AssetOperationResult } from './binary';
 import { evaluateAssetCall } from './call';
 import { childrenOf, walkExpression, type Branch } from './children';
 import { diagnostic } from './diagnostic';

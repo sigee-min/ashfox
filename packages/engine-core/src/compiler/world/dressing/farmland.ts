@@ -7,12 +7,8 @@ import { hitsGameplayAnchor } from '../village/reservations';
 import type { WorldCompiledParcel } from '../contract';
 import type { WorldCompiledFarmPlot as Plot } from '../contractCivil';
 import { placementCorners, placementsOverlap, type PlacementBox } from '../footprint';
-import {
-  clampAboveNeighborWater,
-  gridCellIndex,
-  hash2d,
-  measureSiteTerrain,
-} from '../village/contract';
+import { hash2d } from '../../../math/noise';
+import { clampAboveNeighborWater, gridCellIndex, measureSiteTerrain } from '../village/contract';
 import { FIELD_DISTRICT } from '../village/profiles';
 
 import type { SitePlanCtx as Plan } from '../village/siteCheck';
@@ -35,13 +31,13 @@ function* fieldCandidates(ctx: Plan, fortified: boolean): Iterable<PlacementBox>
   const outer = ctx.spec.radius + (fortified ? -8 : 14);
 
   const [cx, cz] = ctx.plazaCenter;
-  const phase = hash2d(cx, cz, 313);
+  const phase = hash2d(cx, cz, 313, 'decimeter');
   for (let rad = ctx.spec.radius * 0.5; rad <= outer; rad += 3) {
     for (let a = 0; a < 32; a += 1) {
       const ang = ((a + phase) / 32) * Math.PI * 2;
       const x = Math.round(cx + Math.sin(ang) * rad),
         z = Math.round(cz + Math.cos(ang) * rad);
-      const h = hash2d(x, z, 317);
+      const h = hash2d(x, z, 317, 'decimeter');
       const size = [8 + Math.floor(h * 3) * 2, 8 + (Math.floor(h * 7) % 3)] as const;
       const facingDeg = Math.abs(Math.sin(ang)) > 0.7 ? 90 : 0;
       yield { position: [x, 0, z], facingDeg, footprint: size };
@@ -60,7 +56,7 @@ export const planFarmPlots = (ctx: Plan, fortified: boolean): readonly Plot[] =>
   if (!roles.length) return [];
   const taken: PlacementBox[] = [];
   const plots: Plot[] = [];
-  const first = Math.floor(hash2d(...ctx.plazaCenter, 331) * roles.length);
+  const first = Math.floor(hash2d(...ctx.plazaCenter, 331, 'decimeter') * roles.length);
   for (const box of fieldCandidates(ctx, fortified)) {
     if (plots.length >= tier.fields) break;
     if (!isFieldFree(ctx, box, taken)) continue;

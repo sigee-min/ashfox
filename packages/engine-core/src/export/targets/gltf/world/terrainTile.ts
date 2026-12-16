@@ -1,5 +1,5 @@
 import type { WorldHeightfield } from '../../../../compiler/world/contract';
-import { fbm2d } from '../../../../compiler/world/noise';
+import { fbm2d } from '../../../../math/noise';
 import { visitNearest } from '../../../../textures/procedural/cutout';
 import type { SurfaceBlock } from './worldSurfaceTable';
 

@@ -2,12 +2,8 @@ import type { Request } from './kits';
 import { placementBounds } from '../footprint';
 import { WorldSpatialBins } from '../spatialBins';
 import { expandBounds, pointBounds, segmentBounds } from '../village/clearance';
-import {
-  distToSegment2d,
-  hash2d,
-  type PlannedPlacementEntry as Entry,
-  type Xz,
-} from '../village/contract';
+import { hash2d } from '../../../math/noise';
+import { distToSegment2d, type PlannedPlacementEntry as Entry, type Xz } from '../village/contract';
 import { groundY, type DressingCtx } from '../village/propSite';
 import { mountSite, zoneItems, yardTags } from './selection';
 import { buildingAt } from '../village/shell';
@@ -102,7 +98,7 @@ const tryLine = (ctx: DressingCtx, hung: WorldSpatialBins<Xz>, at: Xz, dir: Xz, 
     (i) =>
       i.at === 'crossing' &&
       line.length <= (i.reach ?? Infinity) &&
-      hash2d(...a, 761) < (i.chance ?? 1),
+      hash2d(...a, 761, 'decimeter') < (i.chance ?? 1),
   );
   if (!item) return;
   const id = ctx.clearance.fixtures[item.asset]!.kind + '_' + ctx.props.length;

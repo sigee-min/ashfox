@@ -1,14 +1,56 @@
+import {
+  compareDesignNums,
+  exactScalarBinary,
+  type ExactErrorCode,
+} from '@ashfox/internal-contracts';
+import { freeze } from '../../../../immutable';
 import type { ProgramBinaryOperator } from '../../../../project/program/syntax/contract';
 import {
   assetBooleanValue,
   assetVectorValue,
+  isAssetExactNumberInput,
+  isAssetExactNumberWithinBudget,
   type AssetExactNumber,
   type AssetNumberValue,
+  type AssetScalarUnit,
   type AssetValue,
+  type AssetValueDiagnosticCode,
   type AssetVectorValue,
 } from './contract';
-import { assetExactOperation, fail, succeed, type AssetOperationResult } from './arithmetic';
 import { valueFromExact } from './runtime';
+
+export type AssetOperationResult<T> =
+  | Readonly<{ readonly ok: true; readonly value: T }>
+  | Readonly<{
+      readonly ok: false;
+      readonly code: AssetValueDiagnosticCode;
+      readonly message: string;
+    }>;
+
+export const succeed = <T>(value: T): AssetOperationResult<T> => freeze({ ok: true, value });
+
+export const fail = (
+  code: AssetValueDiagnosticCode,
+  message: string,
+): AssetOperationResult<never> => freeze({ ok: false, code, message });
+
+export const exactFailure = (error: ExactErrorCode, message: string): AssetOperationResult<never> =>
+  fail(`asset.value.${error}`, message);
+
+const validExact = (value: AssetExactNumber): AssetOperationResult<never> | null => {
+  if (
+    value === null ||
+    typeof value !== 'object' ||
+    !isAssetExactNumberInput(value.numerator, value.denominator, value.unit) ||
+    value.denominator <= 0n ||
+    (value.unit === 'plain' && value.denominator !== 1n)
+  ) {
+    return fail('asset.value.invalid-number', 'Arithmetic operand has an invalid exact shape.');
+  }
+  return isAssetExactNumberWithinBudget(value.numerator, value.denominator)
+    ? null
+    : fail('asset.value.rational-limit', 'Exact arithmetic exceeds the numeric budget.');
+};
 
 const equalEntry = (
   a: AssetValue,
@@ -18,14 +60,9 @@ const equalEntry = (
   if (a.kind !== b.kind) return false;
   if (a.kind === 'number') {
     const right = b as AssetNumberValue;
-    return (
-      a.value.unit === right.value.unit &&
-      a.value.numerator * right.value.denominator === right.value.numerator * a.value.denominator
-    );
+    return a.value.unit === right.value.unit && compareDesignNums(a.value, right.value) === 0;
   }
-  if (a.kind === 'boolean') return b.kind === 'boolean' && a.value === b.value;
-  if (a.kind === 'color') return b.kind === 'color' && a.value === b.value;
-  if (a.kind === 'string') return b.kind === 'string' && a.value === b.value;
+  if (a.kind !== 'vector') return a.value === (b as typeof a).value;
   const right = b as AssetVectorValue;
   if (a.type !== right.type || a.values.length !== right.values.length) return false;
   for (let index = 0; index < a.values.length; index += 1) {
@@ -43,80 +80,44 @@ const equalValue = (left: AssetValue, right: AssetValue): boolean => {
   return true;
 };
 
-const RELATION_PREDICATES: ReadonlyMap<ProgramBinaryOperator, (relation: bigint) => boolean> =
-  new Map([
-    ['==', (relation) => relation === 0n],
-    ['!=', (relation) => relation !== 0n],
-    ['<', (relation) => relation < 0n],
-    ['<=', (relation) => relation <= 0n],
-    ['>', (relation) => relation > 0n],
-    ['>=', (relation) => relation >= 0n],
-  ]);
-
-export const compareNumber = (
+const evaluateRelation = (
   operator: ProgramBinaryOperator,
-  left: AssetExactNumber,
-  right: AssetExactNumber,
-): boolean | null => {
-  if (left.unit !== right.unit) return null;
-  const predicate = RELATION_PREDICATES.get(operator);
-  if (predicate === undefined) return null;
-  return predicate(left.numerator * right.denominator - right.numerator * left.denominator);
-};
-
-const evaluateEquality = (
-  operator: '==' | '!=',
   left: AssetValue,
   right: AssetValue,
 ): AssetOperationResult<AssetValue> => {
+  const equality = operator === '==' || operator === '!=';
   if (left.kind === 'number' && right.kind === 'number') {
-    const compared = compareNumber(operator, left.value, right.value);
-    return compared === null
-      ? fail('asset.value.unit-mismatch', 'Comparison operands must use compatible units.')
-      : succeed(assetBooleanValue(compared));
+    const res = exactScalarBinary(operator, left.value, right.value);
+    if (!res.ok) return exactFailure(res.error, res.message);
+    return res.value.kind === 'bool'
+      ? succeed(assetBooleanValue(res.value.value))
+      : fail('asset.value.invalid-operator', 'Comparison must produce a boolean.');
   }
+  if (!equality)
+    return fail('asset.value.invalid-operator', 'Ordered comparisons require numbers.');
   const same = equalValue(left, right);
   return succeed(assetBooleanValue(operator === '==' ? same : !same));
 };
 
-const evaluateOrderedComparison = (
-  operator: ProgramBinaryOperator,
-  left: AssetValue,
-  right: AssetValue,
-): AssetOperationResult<AssetValue> => {
-  if (left.kind !== 'number' || right.kind !== 'number') {
-    return fail('asset.value.invalid-operator', 'Ordered comparisons require numbers.');
-  }
-  const compared = compareNumber(operator, left.value, right.value);
-  return compared === null
-    ? fail('asset.value.unit-mismatch', 'Comparison operands must use compatible units.')
-    : succeed(assetBooleanValue(compared));
-};
-
-const evaluateNumberBinary = (
-  operator: ProgramBinaryOperator,
-  left: AssetNumberValue,
-  right: AssetNumberValue,
-): AssetOperationResult<AssetValue> => {
-  const result = assetExactOperation(operator, left.value, right.value);
-  if (!result.ok) return result;
-  const value = valueFromExact(result.value);
-  return value === null
-    ? fail('asset.value.invalid-type', 'Plain arithmetic must produce an exact integer.')
-    : succeed(value);
-};
-
-const toVectorComponent = (
+const evaluateScalar = (
   operator: ProgramBinaryOperator,
   left: AssetExactNumber,
   right: AssetExactNumber,
+  plainMessage: string,
 ): AssetOperationResult<AssetNumberValue> => {
-  const result = assetExactOperation(operator, left, right);
-  if (!result.ok) return result;
-  const value = valueFromExact(result.value);
-  return value === null
-    ? fail('asset.value.invalid-type', 'Vector arithmetic must remain in the closed value ABI.')
-    : succeed(value);
+  const bad = validExact(left) ?? validExact(right);
+  if (bad !== null) return bad;
+  const res = exactScalarBinary(operator, left, right);
+  if (!res.ok) return exactFailure(res.error, res.message);
+  if (res.value.kind !== 'number') {
+    return fail('asset.value.invalid-operator', 'Operator is not valid for exact scalar operands.');
+  }
+  const value = valueFromExact({
+    numerator: res.value.numerator,
+    denominator: res.value.denominator,
+    unit: res.value.unit as AssetScalarUnit,
+  });
+  return value === null ? fail('asset.value.invalid-type', plainMessage) : succeed(value);
 };
 
 const evaluateVectorPair = (
@@ -129,10 +130,11 @@ const evaluateVectorPair = (
   }
   const values: AssetNumberValue[] = [];
   for (let index = 0; index < left.values.length; index += 1) {
-    const component = toVectorComponent(
+    const component = evaluateScalar(
       operator,
       left.values[index]!.value,
       right.values[index]!.value,
+      'Vector arithmetic must remain in the closed value ABI.',
     );
     if (!component.ok) return component;
     values.push(component.value);
@@ -159,10 +161,11 @@ const evaluateVectorScale = (
   }
   const values: AssetNumberValue[] = [];
   for (const entry of vector.values) {
-    const component = toVectorComponent(
+    const component = evaluateScalar(
       operator,
       left.kind === 'vector' ? entry.value : scalar.value,
       left.kind === 'vector' ? scalar.value : entry.value,
+      'Vector arithmetic must remain in the closed value ABI.',
     );
     if (!component.ok) return component;
     values.push(component.value);
@@ -170,17 +173,20 @@ const evaluateVectorScale = (
   return succeed(assetVectorValue(values, vector.type));
 };
 
+const RELATIONS = new Set<ProgramBinaryOperator>(['==', '!=', '<', '<=', '>', '>=']);
+
 export const evaluateAssetBinary = (
   operator: ProgramBinaryOperator,
   left: AssetValue,
   right: AssetValue,
 ): AssetOperationResult<AssetValue> => {
-  if (operator === '==' || operator === '!=') return evaluateEquality(operator, left, right);
-  if (operator === '<' || operator === '<=' || operator === '>' || operator === '>=') {
-    return evaluateOrderedComparison(operator, left, right);
-  }
+  if (RELATIONS.has(operator)) return evaluateRelation(operator, left, right);
   if (left.kind === 'number' && right.kind === 'number') {
-    return evaluateNumberBinary(operator, left, right);
+    const msg =
+      operator === '/'
+        ? 'A plain division result must be an exact integer.'
+        : 'Plain arithmetic must produce an exact integer.';
+    return evaluateScalar(operator, left.value, right.value, msg);
   }
   if (left.kind === 'vector' && right.kind === 'vector') {
     return evaluateVectorPair(operator, left, right);

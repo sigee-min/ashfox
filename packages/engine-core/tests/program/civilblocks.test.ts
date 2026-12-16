@@ -454,7 +454,7 @@ const walls = compileWorldCivilBlocks({
 });
 for (const [id, tile] of [
   ['quay', 'arch_port'],
-  ['masonry', 'stone_brick'],
+  ['masonry', masonry.profiles.roadBindings.masonry],
 ]) {
   const blocks = walls.civilBlocks.filter((b) => b.ownerId === id);
   assert.ok(blocks.length && blocks.every((b) => b.tile === tile));

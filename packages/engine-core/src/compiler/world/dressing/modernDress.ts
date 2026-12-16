@@ -2,7 +2,8 @@ import type { Request } from './kits';
 import { streetZone } from '../../../../../library/sdk/language/world';
 import { ground, zoneItems, mountSite, street } from './selection';
 import type { WorldCompiledLane } from '../contract';
-import { hash2d, type Xz } from '../village/contract';
+import { hash2d } from '../../../math/noise';
+import type { Xz } from '../village/contract';
 import { frontFaces } from '../village/facade';
 import { urbanJunctions, JUNCTION_PAD as pad, type UrbanJunctions } from '../village/junctions';
 import type { DressingCtx, PropPose } from '../village/propSite';
@@ -183,7 +184,7 @@ const mountUrbanStorefrontSigns = (ctx: DressingCtx, yard: BuildingYard, flip: 1
 const dressUrbanYard = (ctx: DressingCtx, yard: BuildingYard): void => {
   const { alias, position, padElevation: levelY } = yard.entry.placement;
   const [x, , z] = position;
-  const flip = hash2d(x, z, 701) < 0.5 ? 1 : -1;
+  const flip = hash2d(x, z, 701, 'decimeter') < 0.5 ? 1 : -1;
   const opp = flip === 1 ? -1 : 1;
   const stand = (at: Request['at'], prefix: string, ...anchors: [YardAnchor, Side][]) => {
     const item = street(ctx, at);

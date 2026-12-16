@@ -8,7 +8,8 @@ import type {
   WorldVillagePlacementReport,
 } from '../contract';
 import { placementsOverlap } from '../footprint';
-import { hash2d, measureSiteTerrain, type StreetEdge, type Xz } from './contract';
+import { hash2d } from '../../../math/noise';
+import { measureSiteTerrain, type StreetEdge, type Xz } from './contract';
 import { districtAt } from './districts';
 import {
   FRONT_JOGS,
@@ -74,7 +75,7 @@ const rankMix = (run: InfillRun, st: FrontageStation): readonly WorldStructureRe
   const score = (ref: WorldStructureRef, i: number): number =>
     districtPenalty(ref.building, district, run.ctx.zoning.theme) * 2 +
     (run.used.get(ref.id) ?? 0) * 0.7 +
-    hash2d(at[0], at[1], 103 + i * 17) * 1.4;
+    hash2d(at[0], at[1], 103 + i * 17, 'decimeter') * 1.4;
   return run.pool
     .map((ref, i) => ({ ref, score: score(ref, i) }))
     .sort((a, b) => a.score - b.score)

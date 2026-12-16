@@ -241,14 +241,6 @@ export type RegisteredTile = string & { readonly registeredTile: unique symbol }
 export type WorldZ3TileRole =
   | RegisteredTile
   | (typeof ROAD_TILE_ROLES)[keyof typeof ROAD_TILE_ROLES]
-  | 'stone_brick'
-  | 'mossy_stone_bricks'
-  | 'moss'
-  | 'bridge_timber'
-  | 'spruce_timber'
-  | 'spruce_planks'
-  | 'oak_planks'
-  | 'alpine_cliff'
   | typeof hangingEmissions.lantern;
 
 export type WorldZ3AssemblyKind =

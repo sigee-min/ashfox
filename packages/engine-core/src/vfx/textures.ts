@@ -1,7 +1,7 @@
 import { clamp01, smoothstep } from '@ashfox/internal-contracts';
 import { hexToRgb01, mixOklabHex } from '../textures/oklch';
 import type { VfxPalette, VfxTextureBuffer, VfxTextureSpec } from './contract';
-import { fbm2D, noise2D } from './noise';
+import { fbm2d, valueNoise2d } from '../math/noise';
 import { encodeVfxCoverageAlpha, writeVfxRgbaPixel } from './oklch';
 
 const posterizeValue = (v: number, bands: number | undefined): number => {
@@ -38,7 +38,11 @@ const evalSlashStreak = (
   const tailTaper = Math.pow(clamp01(1 - Math.max(0, u - 0.1) / 0.9), 0.72);
   const widthAtU = 0.25 + 0.75 * headMask * tailTaper;
   const radial = clamp01(1 - distFromCenter / Math.max(0.08, widthAtU));
-  const brush = fbm2D(u * 6.5, v * 22, spec.seed, 3);
+  const brush = fbm2d(u * 6.5, v * 22, spec.seed, 3, 2.03, 0.5, {
+    lattice: 'hash3d',
+    signed: false,
+    seedStep: 101,
+  });
   const bristleMod = 1 - bristles * 0.65 * (1 - brush);
   const rawEnergy = radial * bristleMod * (0.45 + 0.55 * tailTaper);
   const energy = posterizeValue(rawEnergy, spec.posterize);
@@ -65,7 +69,7 @@ const evalRadialFlare = (
   const radialFalloff = clamp01(1 - r / anisoScale);
   const halo = Math.exp(-r * r * 5.2);
   const rimBand = smoothstep(0.45, 0.72, r) * (1 - smoothstep(0.72, 0.96, r));
-  const noiseBreak = 0.85 + 0.15 * noise2D(dx * 5, dy * 5, spec.seed);
+  const noiseBreak = 0.85 + 0.15 * valueNoise2d(dx * 5, dy * 5, spec.seed, { lattice: 'hash3d' });
   const rawEnergy = clamp01((halo * 0.75 + radialFalloff * 0.55 * spikeWave) * noiseBreak);
   const energy = posterizeValue(rawEnergy, spec.posterize);
   const baseHex = mixOklabHex(palette.mid, palette.core, smoothstep(0.35, 0.9, energy));
@@ -110,8 +114,14 @@ const evalStylizedSmoke = (
   const curlScale = spec.curlScale ?? 2.8;
   const dx = (u - 0.5) * 2;
   const dy = (v - 0.5) * 2;
-  const warpX = (noise2D(dx * curlScale, dy * curlScale, spec.seed) - 0.5) * 0.42;
-  const warpY = (noise2D(dx * curlScale + 7.1, dy * curlScale + 3.7, spec.seed + 59) - 0.5) * 0.42;
+  const warpX =
+    (valueNoise2d(dx * curlScale, dy * curlScale, spec.seed, { lattice: 'hash3d' }) - 0.5) * 0.42;
+  const warpY =
+    (valueNoise2d(dx * curlScale + 7.1, dy * curlScale + 3.7, spec.seed + 59, {
+      lattice: 'hash3d',
+    }) -
+      0.5) *
+    0.42;
   const r = Math.hypot(dx + warpX, dy + warpY);
   const lobeDist = r - 0.16 * Math.sin(Math.atan2(dy + warpY, dx + warpX) * 3 + spec.seed);
   const contour = 1 - smoothstep(0.56, 0.72, lobeDist);

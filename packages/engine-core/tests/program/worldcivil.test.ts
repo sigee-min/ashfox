@@ -294,7 +294,9 @@ const testDiagonalCrossSectionAndSlopeStepping = (): void => {
   const blocks = prod.civilBlocks ?? [];
   const slabs = blocks.filter((b) => b.kind === 'road_slope' && b.shape === 'slab');
   const stairs = blocks.filter((b) => b.kind === 'staircase' && b.shape === 'stair');
-  const curbs = blocks.filter((b) => b.kind === 'retaining_wall' && b.tile === 'stone_brick');
+  const curbs = blocks.filter(
+    (b) => b.kind === 'retaining_wall' && b.tile === prod.heightfield.roadBindings.masonry,
+  );
   assert.ok(slabs.length > 0, 'gentle road slopes emit 0.5m bottom road-material slabs');
   assert.ok(
     slabs.every((b) => b.half === 'bottom'),

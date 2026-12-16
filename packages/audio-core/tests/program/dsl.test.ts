@@ -171,19 +171,19 @@ const squares = (seed: string, count: number) =>
 const designSource = (fields: string, imports = '') =>
   `ashfox 1 module growth { ${imports} export design D {\n${fields}\n} }`;
 
-// x11 = 2^-2048 is finite after conversion. Squaring its 2049-bit denominator
-// again must fail even when nothing references the final field.
-const small = parseSoundUnit(designSource(squares('0.5', 11)));
-assert.deepEqual(small.designs?.D?.x11, { value: 0 });
+// x8 = 2^-256 fits inside the 512-bit rational budget. Squaring it to 2^-512
+// must fail at the authoring site even when nothing references the final field.
+const small = parseSoundUnit(designSource(squares('0.5', 8)));
+assert.deepEqual(small.designs?.D?.x8, { value: 2 ** -256 });
 for (const seed of ['0.5', '2']) {
   assert.throws(
-    () => parseSoundUnit(designSource(squares(seed, 12)), 'unused.ashfox'),
-    /unused\.ashfox:14:14: sound\.design-budget: Product/,
+    () => parseSoundUnit(designSource(squares(seed, 9)), 'unused.ashfox'),
+    /unused\.ashfox:11:13: sound\.design-budget:/,
   );
 }
 
-const importedChain = designSource(squares('base.D.x0', 12), 'import "base" as base;');
-const consumer = designSource('check valid = chain.D.x12 > 0%;', 'import "chain" as chain;');
+const importedChain = designSource(squares('base.D.x0', 9), 'import "base" as base;');
+const consumer = designSource('check valid = chain.D.x9 > 0%;', 'import "chain" as chain;');
 assert.throws(
   () =>
     resolveCrossModuleSoundDesigns(
@@ -196,16 +196,15 @@ assert.throws(
       () => {},
       (file, offset, message) => {
         assert.equal(file, 'chain');
-        assert.equal(offset, importedChain.indexOf('x11 * x11'));
+        assert.equal(offset, importedChain.indexOf('x8 * x8'));
         throw new Error(message);
       },
     ),
-  /sound\.design-budget: Product/,
+  /sound\.design-budget:/,
 );
 
-// Multiplication by the reciprocal fits. Comparing the same operands would
-// require a 4098-bit cross product.
-const wide = 1n << 2048n;
+// Cross-cancelled products and comparisons stay exact inside the 512-bit kernel.
+const wide = 1n << 300n;
 const reciprocal = `(1 / ${wide})`;
 const exact = parseSoundUnit(
   designSource(`
@@ -216,52 +215,21 @@ const exact = parseSoundUnit(
   check gt = 2 / 3 > 1 / 3;
   check eq = 1 / 3 == 2 / 6;
   check ne = 1 / 3 != 2 / 3;
+  check cmp_wide = ${reciprocal} < ${wide};
+  check min_wide = min(${wide}, ${reciprocal}) == ${reciprocal};
 `),
 );
 assert.deepEqual(exact.designs?.D?.one, { value: 1 });
 for (const expr of [
-  `${wide} < ${reciprocal}`,
-  `${wide} == ${reciprocal}`,
-  `min(${wide}, ${reciprocal}) == 0`,
+  `${wide} * ${wide} > 0`,
+  `(1 / ${wide}) * (1 / ${wide}) > 0`,
+  `${1n << 512n} == 0`,
 ]) {
   assert.throws(
     () => parseSoundUnit(designSource(`check bound = ${expr};`), 'check.ashfox'),
-    /check\.ashfox:2:15: sound\.design-budget: Product/,
+    /check\.ashfox:2:15: sound\.design-budget:/,
   );
 }
-
-// Each square costs 2048² + 1 bit pairs, just over one sixteenth of the
-// shared budget. Remainder keeps every result small.
-const edge = 1n << 2047n;
-const workload = (count: number) =>
-  designSource(
-    Array.from({ length: count }, (_, i) => `v${i}: ratio = (${edge} * ${edge}) % 2;`).join('\n'),
-  );
-assert.deepEqual(parseSoundUnit(workload(15)).designs?.D?.v14, { value: 0 });
-assert.throws(
-  () => parseSoundUnit(workload(16), 'work.ashfox'),
-  /work\.ashfox:17:14: sound\.design-budget: Cumulative/,
-);
-
-// Each unit fits its own parse pass. The graph pass shares one allowance.
-const half = workload(8);
-assert.throws(
-  () =>
-    resolveCrossModuleSoundDesigns(
-      new Map([
-        ['first', parseSoundUnit(half)],
-        ['second', parseSoundUnit(half)],
-      ]),
-      (_, path) => path,
-      () => {},
-      (file, offset, message) => {
-        assert.equal(file, 'second');
-        assert.equal(offset, half.lastIndexOf('('));
-        throw new Error(message);
-      },
-    ),
-  /sound\.design-budget: Cumulative/,
-);
 
 const litMod = parseSoundUnit(
   `ashfox 1

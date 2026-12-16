@@ -2,7 +2,7 @@ import {
   ashfoxNumberRatio,
   compareDesignNums,
   exactDecimalParts,
-  makeDesignNumber,
+  normalizeDesignUnit,
   SHORT_TO_DESIGN_UNIT,
   literalExpression,
   type DeclarationExpression,
@@ -57,10 +57,10 @@ export const scaleDecimal = (
   const parts = exactDecimalParts(text.replace(/^[+-]/, ''), 324);
   if (!parts) return fail('expected a decimal with exponent within ±324');
   const signed = text.startsWith('-') ? -parts.numerator : parts.numerator;
-  const base = makeDesignNumber(signed, parts.denominator, SHORT_TO_DESIGN_UNIT[unit]!, unit)!;
-  const scale = makeDesignNumber(1n, 1n, SHORT_TO_DESIGN_UNIT[target]!, target)!;
-  const numerator = base.numerator * scale.denominator;
-  const denominator = base.denominator * scale.numerator;
+  const base = normalizeDesignUnit(SHORT_TO_DESIGN_UNIT[unit]!, unit);
+  const scale = normalizeDesignUnit(SHORT_TO_DESIGN_UNIT[target]!, target);
+  const numerator = signed * base.numFactor * scale.denFactor;
+  const denominator = parts.denominator * base.denFactor * scale.numFactor;
   const rounded = ashfoxNumberRatio({ numerator, denominator });
   const decimal = exactDecimalParts(String(Math.abs(rounded)), 324);
   if (

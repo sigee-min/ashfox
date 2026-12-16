@@ -1,3 +1,4 @@
+import { hash3d } from '../../../math/noise';
 import { defaultBlock } from '../tiles/catalog';
 import { AIR_STATE } from '../../../project/structure/block';
 import type { BlockState } from '../../../project/structure/block';
@@ -16,7 +17,6 @@ import {
   matchesOptionalTarget,
   replaceWithPreservedProps,
   scanCells,
-  seededNoise,
   type IndexedWeatheringContext,
   type WeatheringContext,
 } from './weatherCtx';
@@ -73,8 +73,8 @@ const applyRustColumn = (
     if (!matchesOptionalTarget(ctx.blocks, ctx.states[v]!, targetState, 'rustable')) continue;
     const above = voxelAt(ctx, x, y + 1, z);
     const triggerChance = above <= 0 || above !== v ? rule.rate : rule.rate * 0.35;
-    if (seededNoise(ctx.seed + 53, x, y, z) >= triggerChance) continue;
-    const len = 1 + Math.floor(seededNoise(ctx.seed + 59, x, y, z) * rule.length);
+    if (hash3d(x, y, z, ctx.seed + 53) >= triggerChance) continue;
+    const len = 1 + Math.floor(hash3d(x, y, z, ctx.seed + 59) * rule.length);
     dripRustDown(ctx, x, y, z, targetState, intoKey, len);
   }
 };
@@ -145,8 +145,8 @@ const breachPatchCells = (
   spanX: boolean,
   rule: WallBreachRule,
 ): readonly IntVec3[] => {
-  const bw = 1 + Math.floor(seededNoise(ctx.seed + 67, x, y, z) * rule.maxWidth);
-  const bh = 1 + Math.floor(seededNoise(ctx.seed + 71, x, y, z) * rule.height);
+  const bw = 1 + Math.floor(hash3d(x, y, z, ctx.seed + 67) * rule.maxWidth);
+  const bh = 1 + Math.floor(hash3d(x, y, z, ctx.seed + 71) * rule.height);
   const cells: IntVec3[] = [];
   for (let dy = 0; dy < bh; dy += 1) {
     for (let du = 0; du < bw; du += 1) {
@@ -201,7 +201,7 @@ const applyWallBreach = (ctx: IndexedWeatheringContext, rule: WallBreachRule): v
   if (rule.rate === 0) return;
   const steps: IntVec3[] = [];
   scanCells(ctx.size, 1, ctx.size[1] - 2, 2, 2, (x, y, z) => {
-    if (seededNoise(ctx.seed + 61, x, y, z) >= rule.rate * 0.35) return;
+    if (hash3d(x, y, z, ctx.seed + 61) >= rule.rate * 0.35) return;
     if (!mayHoldRubble(ctx, x, y, z) && !canBreachCell(ctx, x, y, z, targetState)) return;
     steps.push([x, y, z]);
   });
@@ -218,7 +218,7 @@ const applyWallBreach = (ctx: IndexedWeatheringContext, rule: WallBreachRule): v
 };
 
 const shatterRoll = (ctx: WeatheringContext, x: number, y: number, z: number): number =>
-  seededNoise(ctx.seed + 73, x, y, z);
+  hash3d(x, y, z, ctx.seed + 73);
 
 const canShatterCell = (
   ctx: WeatheringContext,
@@ -315,10 +315,10 @@ const stepVineCell = (
   const v = voxelAt(ctx, x, y, z);
   if (v <= 0 || isCustomTagged(ctx, x, y, z)) return;
   if (!matchesOptionalTarget(ctx.blocks, ctx.states[v]!, targetState, 'breachable')) return;
-  if (seededNoise(ctx.seed + 83, x, y, z) >= rule.rate * 0.45) return;
+  if (hash3d(x, y, z, ctx.seed + 83) >= rule.rate * 0.45) return;
   const outDir = findExteriorOutward(ctx, x, y, z, 'growth');
   if (!outDir) return;
-  const len = 1 + Math.floor(seededNoise(ctx.seed + 89, x, y, z) * rule.height);
+  const len = 1 + Math.floor(hash3d(x, y, z, ctx.seed + 89) * rule.height);
   growVineStrand(ctx, x + outDir[0], y, z + outDir[1], intoKey, len);
 };
 

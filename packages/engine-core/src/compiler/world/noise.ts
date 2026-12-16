@@ -1,4 +1,4 @@
-import { hash2d } from '../../math/noise';
+import { fbm2d, valueNoise2d } from '../../math/noise';
 import { clamp01 } from '@ashfox/internal-contracts';
 import { lodColumnCentre, worldLod0ColumnGrid } from './columnGrid';
 
@@ -9,41 +9,6 @@ const smin = (a: number, b: number, k: number): number => {
 };
 
 export const smax = (a: number, b: number, k: number): number => -smin(-a, -b, k);
-
-const valueNoise2d = (sx: number, sz: number, oSeed: number): number => {
-  const ix = Math.floor(sx);
-  const iz = Math.floor(sz);
-  const fx = sx - ix;
-  const fz = sz - iz;
-  const ux = fx * fx * (3 - 2 * fx);
-  const uz = fz * fz * (3 - 2 * fz);
-  const a = hash2d(ix, iz, oSeed);
-  const b = hash2d(ix + 1, iz, oSeed);
-  const c = hash2d(ix, iz + 1, oSeed);
-  const d = hash2d(ix + 1, iz + 1, oSeed);
-  return (a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz) * 2 - 1;
-};
-
-export const fbm2d = (
-  x: number,
-  z: number,
-  seed: number,
-  octaves = 4,
-  lacunarity = 2.02,
-  gain = 0.5,
-): number => {
-  let sum = 0;
-  let amp = 0.5;
-  let freq = 1;
-  let norm = 0;
-  for (let i = 0; i < octaves; i += 1) {
-    sum += amp * valueNoise2d(x * freq, z * freq, seed + i * 1013);
-    norm += amp;
-    amp *= gain;
-    freq *= lacunarity;
-  }
-  return norm > 0 ? sum / norm : 0;
-};
 
 /** Musgrave ridged multifractal noise in [0, 1] for sharp alpine arêtes and drainage divides. */
 export const ridgedMultifractal2d = (
@@ -60,7 +25,7 @@ export const ridgedMultifractal2d = (
   let weight = 1;
   let norm = 0;
   for (let i = 0; i < octaves; i += 1) {
-    const n = valueNoise2d(x * freq, z * freq, seed + i * 1619);
+    const n = valueNoise2d(x * freq, z * freq, seed + i * 1619, { signed: true });
     let signal = 1 - Math.abs(n);
     signal = signal * signal * weight;
     weight = clamp01(signal * 1.9);

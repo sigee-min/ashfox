@@ -307,12 +307,6 @@ export const distToSegment2d = (p: Xz, a: Xz, b: Xz): number => {
   return Math.hypot(p[0] - (a[0] + vx * t), p[1] - (a[1] + vz * t));
 };
 
-export const hash2d = (x: number, z: number, seed = 17): number => {
-  const h =
-    Math.imul(Math.round(x * 10) ^ Math.imul(Math.round(z * 10), 374761393), 668265263) ^ seed;
-  return ((h ^ (h >>> 13)) >>> 0) / 4294967295;
-};
-
 interface SiteTerrainStats {
   readonly meanH: number;
   readonly minH: number;

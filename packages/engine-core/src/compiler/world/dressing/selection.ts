@@ -1,6 +1,7 @@
 import { streetZone } from '../../../../../library/sdk/language/world';
 import { solveSite } from './solveSite';
-import { hash2d, type Xz, type PlannedPlacementEntry } from '../village/contract';
+import { hash2d } from '../../../math/noise';
+import type { Xz, PlannedPlacementEntry } from '../village/contract';
 import * as site from '../village/propSite';
 import type { DressingCtx, PropPose } from '../village/propSite';
 import { siteProfile } from '../village/roles';
@@ -13,7 +14,7 @@ const allocate = (items: readonly Request[], budget: number, site: Xz) => {
   return items.flatMap((item, index) => {
     if (!budget) return [];
     const [lo, hi] = item.count ?? [1, 1];
-    const sample = hash2d(site[0] + index, site[1], 631);
+    const sample = hash2d(site[0] + index, site[1], 631, 'decimeter');
     const count = Math.min(budget, hi, lo + Math.floor(sample * (hi - lo + 1)));
     budget -= count;
     if (!count) return [];

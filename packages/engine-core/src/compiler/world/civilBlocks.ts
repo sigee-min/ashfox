@@ -17,9 +17,9 @@ import type {
   WorldZ3VoxelStep,
 } from './contract';
 import { placementWorldDirection, placementWorldPoint } from './footprint';
-import { fbm2d, gridWorldCoord, sampleGridBilinear, sampleVoxelColumnElevation } from './noise';
+import { fbm2d, hash2d } from '../../math/noise';
+import { gridWorldCoord, sampleGridBilinear, sampleVoxelColumnElevation } from './noise';
 import { collectRoadSlopeBlocks } from './roadSlabs';
-import { hash2d } from './village/contract';
 import { missingDoorSteps } from './village/facade';
 import { isUnbuiltGround } from './village/shell';
 
@@ -35,6 +35,8 @@ interface CivilBlocksInput {
   readonly roadMask: Float32Array;
   readonly roadSurface: Uint8Array;
   readonly roadBindings: import('./biomeProfiles').RoadBindings;
+  readonly biomes?: Uint8Array;
+  readonly biomeProfiles?: import('./biomeProfiles').BiomeProfiles;
   readonly riverMask: Float32Array;
   readonly waterLevel: Float32Array;
   readonly seaLevel: number;
@@ -68,23 +70,36 @@ const pushColBlocks = (
 
 type TopTile = (x: number, z: number) => WorldZ3TileRole;
 
-const plainTop: TopTile = () => 'stone_brick';
+const biomeAt = (input: CivilBlocksInput, idx: number) =>
+  input.biomes && input.biomeProfiles ? input.biomeProfiles[input.biomes[idx]!] : undefined;
+
+const dampTileAt = (input: CivilBlocksInput, x: number, z: number): WorldZ3TileRole => {
+  if (!input.biomes || !input.biomeProfiles) return input.roadBindings.damp;
+  const half = input.size * 0.5;
+  const maxG = input.gridSize - 1;
+  const cellSize = input.size / maxG;
+  const gx = Math.max(0, Math.min(maxG, Math.round((x + 0.5 + half) / cellSize)));
+  const gz = Math.max(0, Math.min(maxG, Math.round((z + 0.5 + half) / cellSize)));
+  return biomeAt(input, gz * input.gridSize + gx)?.damp ?? input.roadBindings.damp;
+};
 
 /** Paving left open round a medieval house: mossy where its walls keep it damp, worn further out. */
 const wornApron = (
   placement: WorldCompiledPlacement,
   structureRef: WorldStructureRef | undefined,
+  input: CivilBlocksInput,
 ): TopTile => {
+  const { masonry, weathered, path, cobble } = input.roadBindings;
   const isOpen = (x: number, z: number): boolean =>
     isUnbuiltGround({ placement, ...(structureRef ? { structureRef } : {}) }, [x + 0.5, z + 0.5]);
   return (x, z) => {
-    if (!isOpen(x, z)) return 'stone_brick';
+    if (!isOpen(x, z)) return masonry;
     const patch = fbm2d(x * 0.27, z * 0.27, 6211, 2);
-    const grain = hash2d(x, z, 6217);
+    const grain = hash2d(x, z, 6217, 'decimeter');
     const damp = !isOpen(x + 1, z) || !isOpen(x - 1, z) || !isOpen(x, z + 1) || !isOpen(x, z - 1);
-    if (damp && patch > 0) return grain < 0.2 ? 'moss' : 'mossy_stone_bricks';
-    if (patch < -0.2) return 'dirt_path';
-    return grain < 0.15 ? 'stone_brick' : 'cobble_road';
+    if (damp && patch > 0) return grain < 0.2 ? dampTileAt(input, x, z) : weathered;
+    if (patch < -0.2) return path;
+    return grain < 0.15 ? masonry : cobble;
   };
 };
 
@@ -147,6 +162,7 @@ const planFortFoundations = (
   foundations: WorldZ3BlockColumn[],
   pads: { start: number; end: number; top: TopTile }[],
   remaining: number,
+  plainTop: TopTile,
 ) => {
   for (const [i, stamp] of (s.village?.fortification?.kit ?? []).entries()) {
     const start = foundations.length;
@@ -170,10 +186,12 @@ const collectFoundations = (
   foundations: WorldZ3BlockColumn[],
   blocks: WorldZ3VoxelBlock[],
 ): void => {
+  const masonry = input.roadBindings.masonry;
+  const plainTop: TopTile = () => masonry;
   let remaining = WORLD_MAX_FOUNDATION_BLOCKS;
   const pads: { start: number; end: number; top: TopTile }[] = [];
   for (const s of input.settlements) {
-    remaining = planFortFoundations(s, input, foundations, pads, remaining);
+    remaining = planFortFoundations(s, input, foundations, pads, remaining, plainTop);
     const isWorn = s.village?.theme?.road.wear;
     for (const p of s.placements) {
       const start = foundations.length;
@@ -187,14 +205,14 @@ const collectFoundations = (
         foundations,
         remaining,
       );
-      const top = isWorn ? wornApron(p, input.structures[p.structure]) : plainTop;
+      const top = isWorn ? wornApron(p, input.structures[p.structure], input) : plainTop;
       pads.push({ start, end: foundations.length, top });
     }
   }
   for (const { start, end, top } of pads) {
     for (let i = start; i < end; i++) {
       const { x, z, minY, maxY, ownerId } = foundations[i]!;
-      pushColBlocks(blocks, x, z, minY, maxY - 1, 'stone_brick', 'foundation', ownerId!);
+      pushColBlocks(blocks, x, z, minY, maxY - 1, masonry, 'foundation', ownerId!);
       pushColBlocks(blocks, x, z, maxY, maxY, top(x, z), 'foundation', ownerId!);
     }
   }
@@ -224,14 +242,14 @@ const rasterizeSegmentCells = (
 
 const collectTerraceWallsAndQuays = (
   s: WorldCompiledSettlement,
-  arch: CivilBlocksInput['roadBindings']['arch'],
+  bindings: CivilBlocksInput['roadBindings'],
   terraceWalls: WorldZ3BlockColumn[],
   blocks: WorldZ3VoxelBlock[],
 ): void => {
   for (const w of s.village?.retainingWalls ?? []) {
     const minY = Math.floor(w.bottomY);
     const maxY = Math.max(minY, Math.ceil(w.topY) - 1);
-    const tile: WorldZ3TileRole = w.style === 'quay' ? arch : 'stone_brick';
+    const tile: WorldZ3TileRole = w.style === 'quay' ? bindings.arch : bindings.masonry;
     for (const [ix, iz] of rasterizeSegmentCells(w.start[0], w.start[1], w.end[0], w.end[1])) {
       terraceWalls.push({ x: ix, z: iz, minY, maxY, kind: 'terrace_wall', ownerId: w.id });
       pushColBlocks(blocks, ix, iz, minY, maxY, tile, 'retaining_wall', w.id);
@@ -241,7 +259,7 @@ const collectTerraceWallsAndQuays = (
     const minY = Math.floor(q.bottomY);
     const maxY = Math.max(minY, Math.round(q.topY) - 1);
     for (const [ix, iz] of rasterizeSegmentCells(q.start[0], q.start[1], q.end[0], q.end[1])) {
-      pushColBlocks(blocks, ix, iz, minY, maxY, 'stone_brick', 'quay', q.id);
+      pushColBlocks(blocks, ix, iz, minY, maxY, bindings.masonry, 'quay', q.id);
     }
   }
 };
@@ -287,6 +305,7 @@ const isTreadReachable = (
 const pushTread = (
   t: WorldZ3VoxelStep,
   tile: WorldZ3TileRole,
+  baseTile: WorldZ3TileRole,
   stairs: WorldZ3VoxelStep[],
   blocks: WorldZ3VoxelBlock[],
 ): void => {
@@ -299,7 +318,7 @@ const pushTread = (
   stairs.push(t);
   blocks.push(
     { ...cell, y: t.y, shape: 'stair', tile, facing: FACING_DEG[t.facing] },
-    { ...cell, y: t.y - 1, shape: 'full', tile: 'stone_brick', facing: 0 },
+    { ...cell, y: t.y - 1, shape: 'full', tile: baseTile, facing: 0 },
   );
 };
 
@@ -317,7 +336,7 @@ const collectStaircases = (
     const key = `${t.x},${t.z}`;
     if (laid.has(key) || !isTreadReachable(t, laid, colY)) continue;
     laid.set(key, t);
-    pushTread(t, 'cobble_road', stairs, blocks);
+    pushTread(t, input.roadBindings.cobble, input.roadBindings.masonry, stairs, blocks);
   }
 };
 
@@ -337,19 +356,29 @@ const collectDoorSteps = (
       const [wx, wy, wz] = placementWorldPoint(p, [lx, 0, lz]);
       const [x, y, z] = [Math.floor(wx), Math.round(wy), Math.floor(wz)];
       const ownerId = `${s.name}.${p.alias}`;
-      pushTread({ x, y, z, facing, ownerId }, input.roadBindings.arch, stairs, blocks);
+      pushTread(
+        { x, y, z, facing, ownerId },
+        input.roadBindings.arch,
+        input.roadBindings.masonry,
+        stairs,
+        blocks,
+      );
     }
   }
 };
 
-const collectFortWalls = (s: WorldCompiledSettlement, blocks: WorldZ3VoxelBlock[]): void => {
+const collectFortWalls = (
+  s: WorldCompiledSettlement,
+  masonry: WorldZ3TileRole,
+  blocks: WorldZ3VoxelBlock[],
+): void => {
   const v = s.village;
   if (!v) return;
   for (const w of v.fortification?.wallSegments ?? []) {
     const minY = Math.floor(w.baseY);
     const maxY = Math.max(minY, Math.ceil(w.topY) - 1);
     for (const [ix, iz] of rasterizeSegmentCells(w.start[0], w.start[1], w.end[0], w.end[1])) {
-      pushColBlocks(blocks, ix, iz, minY, maxY, 'stone_brick', gateAssembly, w.id);
+      pushColBlocks(blocks, ix, iz, minY, maxY, masonry, gateAssembly, w.id);
     }
   }
 };
@@ -380,7 +409,9 @@ const emitShoulderNeighbors = (
       iz,
       minY,
       maxY,
-      isSteepCut ? 'stone_brick' : 'alpine_cliff',
+      isSteepCut
+        ? input.roadBindings.masonry
+        : (biomeAt(input, nIdx)?.embankment ?? input.roadBindings.embankment),
       isSteepCut ? 'retaining_wall' : 'road_shoulder',
       'road',
     );
@@ -435,10 +466,10 @@ export const compileWorldCivilBlocks = (
   const civilBlocks: WorldZ3VoxelBlock[] = [];
   collectFoundations(input, foundations, civilBlocks);
   for (const s of input.settlements) {
-    collectTerraceWallsAndQuays(s, input.roadBindings.arch, terraceWalls, civilBlocks);
+    collectTerraceWallsAndQuays(s, input.roadBindings, terraceWalls, civilBlocks);
     collectStaircases(s, input, stairs, civilBlocks);
     collectDoorSteps(s, input, stairs, civilBlocks);
-    collectFortWalls(s, civilBlocks);
+    collectFortWalls(s, input.roadBindings.masonry, civilBlocks);
   }
   collectRoadShoulders(input, roadShoulders, civilBlocks);
   collectRoadSlopeBlocks(

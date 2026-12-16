@@ -237,7 +237,7 @@ export interface DesignCheckEntry<TSpan = LineTableSpan> {
 }
 
 export interface DesignEvalContext {
-  readonly productAt?: (file: string, offset: number) => (a: bigint, b: bigint) => bigint;
+  readonly onLimit?: (file: string, offset: number) => never;
   readonly deferUnresolvedChecks?: boolean;
   readonly external?: (path: string) => DesignValue | null;
   readonly unitKey?: string;
@@ -252,6 +252,25 @@ export interface CrossDesignModuleInput<TSpan = LineTableSpan> {
   readonly designChecks?: Readonly<Record<string, readonly DesignCheckEntry<TSpan>[]>>;
 }
 
+export type ExactErrorCode =
+  | 'invalid-number'
+  | 'invalid-vector'
+  | 'invalid-type'
+  | 'unit-mismatch'
+  | 'unknown-call'
+  | 'invalid-call'
+  | 'invalid-operator'
+  | 'division-by-zero'
+  | 'rational-limit';
+
+export type ExactResult<T> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly error: ExactErrorCode; readonly message: string };
+
+export type DesignNumberValue = Extract<DesignValue, { readonly kind: 'number' }>;
+
+export declare const EXACT_INTEGER_BITS: 512;
+export declare const EXACT_INTEGER_LIMIT: bigint;
 export declare const NUMERIC_DESIGN_BUILTINS: ReadonlySet<string>;
 export declare const DECLARED_DESIGN_UNITS: Readonly<Record<string, DesignUnit>>;
 export declare const DESIGN_UNIT_TO_SHORT: Readonly<Record<DesignUnit, string>>;
@@ -260,13 +279,53 @@ export declare const SHORT_TO_DESIGN_UNIT: Readonly<Record<string, DesignUnit>>;
 type Rational = { readonly numerator: bigint; readonly denominator: bigint };
 export declare function exactDecimalParts(text: string, maxExponent?: number): Rational | null;
 export declare const ashfoxNumberRatio: (value: Rational) => number;
+export declare const gcdBigInt: (a: bigint, b: bigint) => bigint;
+export declare const isExactWithinBudget: (numerator: bigint, denominator: bigint) => boolean;
+export declare const normalizeDesignUnit: (
+  unit: DesignUnit,
+  rawUnit?: string,
+) => {
+  readonly unit: DesignUnit;
+  readonly numFactor: bigint;
+  readonly denFactor: bigint;
+};
+export declare const exactNumber: (
+  numerator: bigint,
+  denominator: bigint,
+  unit: DesignUnit,
+  rawUnit?: string,
+) => ExactResult<DesignNumberValue>;
+export declare const exactProduct: (
+  left: Rational,
+  right: Rational,
+  unit: DesignUnit,
+) => ExactResult<DesignNumberValue>;
+export declare const exactQuotient: (
+  left: Rational,
+  right: Rational,
+  unit: DesignUnit,
+) => ExactResult<DesignNumberValue>;
+export declare const exactSum: (
+  left: Rational,
+  right: Rational,
+  unit: DesignUnit,
+) => ExactResult<DesignNumberValue>;
+export declare const exactScalarBinary: (
+  operator: string,
+  left: Rational & { readonly unit: DesignUnit },
+  right: Rational & { readonly unit: DesignUnit },
+) => ExactResult<DesignNumberValue | Extract<DesignValue, { readonly kind: 'bool' }>>;
+export declare const evalDesignBuiltin: (
+  callee: string,
+  args: readonly DesignValue[],
+) => ExactResult<DesignValue>;
 export declare const compareDesignNums: (a: Rational, b: Rational) => number;
 export declare const makeDesignNumber: (
   numerator: bigint,
   denominator: bigint,
   unit: DesignUnit,
   rawUnit?: string,
-) => Extract<DesignValue, { readonly kind: 'number' }> | null;
+) => DesignNumberValue | null;
 
 export declare const evalDesignBuiltinCall: (
   callee: string,
@@ -315,7 +374,7 @@ export declare const resolveCrossModuleDesigns: <TSpan = LineTableSpan>(
   resolveImport: (ownerPath: string, specifier: string) => string,
   onImportUsed?: (ownerPath: string, alias: string) => void,
   onCheckFailure?: (filePath: string, designName: string, checkName: string, span: TSpan) => never,
-  productAt?: DesignEvalContext['productAt'],
+  onLimit?: DesignEvalContext['onLimit'],
 ) => ReadonlyMap<string, Readonly<Record<string, Readonly<Record<string, DesignAstExpr>>>>>;
 
 export declare const numberParts: (token: ProgramToken) => {

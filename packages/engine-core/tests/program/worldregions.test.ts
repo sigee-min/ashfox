@@ -196,8 +196,8 @@ const seededCases = [
   ['landlocked', true, '7f57856a46c9402f', 'c1c80bf3a7d4c384'],
 ] as const;
 const noise: {
-  fbm2d: typeof import('../../src/compiler/world/noise').fbm2d;
-} = require('../../src/compiler/world/noise');
+  fbm2d: typeof import('../../src/math/noise').fbm2d;
+} = require('../../src/math/noise');
 const bias: {
   warpedRegionDist: typeof import('../../src/compiler/world/landformBias').warpedRegionDist;
 } = require('../../src/compiler/world/landformBias');

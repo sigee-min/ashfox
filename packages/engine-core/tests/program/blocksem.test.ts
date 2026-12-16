@@ -4,7 +4,7 @@ import { cell } from '../support/blocks';
 import { blockNames } from '../support/blocks';
 import { resolveStructureUnitDesigns } from '../../src/compiler/structure/designResolve';
 import { preparePaletteEntry, resolvePaletteEntry } from '../../src/compiler/structure/ops/jigsaw';
-import { seededNoise } from '../../src/compiler/structure/weather/weatherCtx';
+import { hash3d } from '../../src/math/noise';
 import { testSurfaceCatalog, testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -113,7 +113,7 @@ structure mixed {
 }`);
   const seen = new Set<string>();
   for (let i = 0; i < 32; i++) {
-    const noise = seededNoise(404, i % 8, Math.floor(i / 16), Math.floor(i / 8) % 2);
+    const noise = hash3d(i % 8, Math.floor(i / 16), Math.floor(i / 8) % 2, 404);
     const expected = noise <= 0.5 ? 'minecraft:stone' : 'minecraft:tuff';
     assert.equal(literal(grid.states[grid.voxels[i]!]!), expected);
     seen.add(expected);
@@ -144,7 +144,7 @@ structure mixed {
     assert.ok(typeof sample === 'function');
     for (let i = 0; i < volume; i++) {
       const pos: IntVec3 = [i % 64, i >>> 12, (i >>> 6) % 64];
-      const bucket = Math.ceil(seededNoise(state.seed, ...pos) * 256);
+      const bucket = Math.ceil(hash3d(pos[0], pos[1], pos[2], state.seed) * 256);
       const expected = bucket > 0 && bucket % 2 === 0 ? 'stone' : 'tuff';
       assert.equal(sample(pos).state.block, expected);
     }
@@ -155,7 +155,7 @@ structure mixed {
 }
 // The third cumulative limit equals the sample, but subtraction leaves a positive remainder.
 {
-  const target = seededNoise(2, 0, 0, 0);
+  const target = hash3d(0, 0, 0, 2);
   const entries = [0.1, 0.2, target - (0.1 + 0.2), 1 - target].map((weight, i) => ({
     state: { block: String(i) },
     weight,

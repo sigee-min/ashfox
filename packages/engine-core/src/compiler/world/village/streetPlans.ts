@@ -1,13 +1,13 @@
 import type { SettlementTheme } from '../contract';
 import { isPointInPlacement } from '../footprint';
-import {
-  hash2d,
-  type GateAnchor,
-  type PlannedPlacementEntry,
-  type StreetEdge,
-  type StreetNode,
-  type VillageTerrainEnv,
-  type Xz,
+import { hash2d } from '../../../math/noise';
+import type {
+  GateAnchor,
+  PlannedPlacementEntry,
+  StreetEdge,
+  StreetNode,
+  VillageTerrainEnv,
+  Xz,
 } from './contract';
 
 import { streetLevels } from './plazaGrade';
@@ -57,9 +57,9 @@ export const laneSurface = (ctx: StreetPlanCtx): number => ctx.theme.road.code;
 /** Seeded bow of a street leaving `at` toward `dir`: which way it bends and how far. */
 const bowOf = (ctx: StreetPlanCtx, at: Xz, dir: Xz, length: number): number => {
   if (ctx.theme.features.straight_streets) return 0;
-  const h = hash2d(at[0] + dir[0] * 7, at[1] + dir[1] * 7, 811);
+  const h = hash2d(at[0] + dir[0] * 7, at[1] + dir[1] * 7, 811, 'decimeter');
   const size = Math.min(6, length * (0.08 + h * 0.08));
-  return hash2d(at[0] - dir[1] * 5, at[1] + dir[0] * 5, 977) < 0.5 ? -size : size;
+  return hash2d(at[0] - dir[1] * 5, at[1] + dir[0] * 5, 977, 'decimeter') < 0.5 ? -size : size;
 };
 
 const JOIN_M = 2.5;
@@ -296,7 +296,7 @@ const junctionSlots = (
 /** Adds side lanes off the main streets, nearest the plaza first, up to the tier's density. */
 export const addBranchLanes = (ctx: StreetPlanCtx, limit: number): void => {
   const order = (s: { readonly at: Xz; readonly dir: Xz }) =>
-    hash2d(s.at[0] + s.dir[0] * 3, s.at[1] + s.dir[1] * 3, 433);
+    hash2d(s.at[0] + s.dir[0] * 3, s.at[1] + s.dir[1] * 3, 433, 'decimeter');
   let added = 0;
   for (let pass = 0; pass < 2; pass += 1) {
     const origins = new Map(ctx.nodes.map((n) => [n.id, n]));
@@ -333,7 +333,8 @@ export const roundedSquarePoint = (center: Xz, radius: number, ang: number): Xz 
 /** Rounded-square loop: long fronts stay near cardinal while the corners and radius wander. */
 const ringPoint = (ctx: StreetPlanCtx, radius: number, i: number): Xz => {
   const ang = (i / RING_SIDES) * Math.PI * 2;
-  const wander = Math.sin(ang * 2 + hash2d(ctx.center[0], ctx.center[1], 59) * 6) * 0.06;
+  const wander =
+    Math.sin(ang * 2 + hash2d(ctx.center[0], ctx.center[1], 59, 'decimeter') * 6) * 0.06;
   return roundedSquarePoint(ctx.center, radius * (1 + wander), ang);
 };
 

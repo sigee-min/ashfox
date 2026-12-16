@@ -1,104 +1,75 @@
+import { evalDesignBuiltin, type DesignValue } from '@ashfox/internal-contracts';
 import {
-  assetExactNumber,
   assetVectorValue,
-  type AssetExactNumber,
+  isAssetScalarUnit,
   type AssetNumberValue,
+  type AssetScalarUnit,
   type AssetTypedCallExpression,
   type AssetValue,
 } from './contract';
-import { fail, succeed, type AssetOperationResult } from './arithmetic';
-import { compareNumber } from './binary';
-import { evaluateDesignCall } from './relation';
+import { exactFailure, fail, succeed, type AssetOperationResult } from './binary';
 import { valueFromExact } from './runtime';
-import { hasValidNumericCallArity, isDesignCall, type NumericCallName } from './signatures';
 import { assetVectorComponent, assetVectorType } from './types';
 
 type CallName = AssetTypedCallExpression['name'];
 
-const exactResult = (exact: AssetExactNumber): AssetOperationResult<AssetValue> => {
-  const result = valueFromExact(exact);
-  return result === null
-    ? fail('asset.value.invalid-type', 'Plain arithmetic must produce an exact integer.')
-    : succeed(result);
+const toDesignValue = (value: AssetValue): DesignValue => {
+  if (value.kind === 'number') {
+    return {
+      kind: 'number',
+      numerator: value.value.numerator,
+      denominator: value.value.denominator,
+      unit: value.value.unit,
+    };
+  }
+  if (value.kind === 'boolean') return { kind: 'bool', value: value.value };
+  if (value.kind === 'vector') return { kind: 'tuple', items: value.values.map(toDesignValue) };
+  return value;
 };
 
-const evaluateVectorCall = (
-  name: 'vec2' | 'vec3',
-  args: readonly AssetValue[],
-): AssetOperationResult<AssetValue> => {
-  const arity = name === 'vec2' ? 2 : 3;
-  if (args.length !== arity || args.some((value) => value.kind !== 'number')) {
-    return fail('asset.value.invalid-call', `${name} requires exactly ${arity} numeric arguments.`);
+const fromDesignNumber = (
+  value: Extract<DesignValue, { readonly kind: 'number' }>,
+): AssetOperationResult<AssetNumberValue> => {
+  const unit = value.unit as AssetScalarUnit;
+  if (!isAssetScalarUnit(unit)) {
+    return fail('asset.value.invalid-type', 'Call result unit is outside the closed value ABI.');
   }
-  const numbers = args as readonly AssetNumberValue[];
+  const number = valueFromExact({
+    numerator: value.numerator,
+    denominator: value.denominator,
+    unit,
+  });
+  return number === null
+    ? fail('asset.value.invalid-type', 'Plain arithmetic must produce an exact integer.')
+    : succeed(number);
+};
+
+const fromDesignValue = (value: DesignValue): AssetOperationResult<AssetValue> => {
+  if (value.kind === 'number') return fromDesignNumber(value);
+  if (value.kind !== 'tuple') {
+    return fail('asset.value.invalid-type', 'Call result is outside the closed value ABI.');
+  }
+  const numbers: AssetNumberValue[] = [];
+  for (const item of value.items) {
+    if (item.kind !== 'number') {
+      return fail('asset.value.invalid-vector', 'Vector components must be numeric.');
+    }
+    const converted = fromDesignNumber(item);
+    if (!converted.ok) return converted;
+    numbers.push(converted.value);
+  }
   const component = assetVectorComponent(numbers.map((entry) => entry.type));
   const type =
-    component === null || component === 'plain' ? null : assetVectorType(arity, component);
+    component === null || component === 'plain' ? null : assetVectorType(numbers.length, component);
   return type === null
     ? fail('asset.value.invalid-vector', 'Vector arguments must use one supported shared unit.')
     : succeed(assetVectorValue(numbers, type));
-};
-
-const evaluateAbs = (first: AssetExactNumber): AssetOperationResult<AssetValue> =>
-  exactResult(
-    assetExactNumber(
-      first.numerator < 0n ? -first.numerator : first.numerator,
-      first.denominator,
-      first.unit,
-    ),
-  );
-
-const evaluateMinMax = (
-  operator: '<' | '>',
-  numbers: readonly AssetNumberValue[],
-): AssetOperationResult<AssetValue> => {
-  let selected = numbers[0]!.value;
-  for (const entry of numbers.slice(1)) {
-    const relation = compareNumber(operator, entry.value, selected);
-    if (relation === null) {
-      return fail('asset.value.unit-mismatch', 'Function arguments must use one shared unit.');
-    }
-    if (relation) selected = entry.value;
-  }
-  return exactResult(selected);
-};
-
-const evaluateClamp = (numbers: readonly AssetNumberValue[]): AssetOperationResult<AssetValue> => {
-  const target = numbers[0]!.value;
-  const lower = compareNumber('<', target, numbers[1]!.value);
-  const upper = compareNumber('>', target, numbers[2]!.value);
-  if (lower === null || upper === null) {
-    return fail('asset.value.unit-mismatch', 'Clamp arguments must use one shared unit.');
-  }
-  const selected = lower ? numbers[1]!.value : upper ? numbers[2]!.value : target;
-  return exactResult(selected);
-};
-
-const evaluateNumericCall = (
-  name: NumericCallName,
-  args: readonly AssetValue[],
-): AssetOperationResult<AssetValue> => {
-  if (!hasValidNumericCallArity(name, args.length)) {
-    return fail('asset.value.invalid-call', 'Function received an invalid argument count.');
-  }
-  if (args.some((value) => value.kind !== 'number')) {
-    return fail('asset.value.invalid-type', `${name} requires numeric arguments.`);
-  }
-  const numbers = args as readonly AssetNumberValue[];
-  const first = numbers[0]!;
-  if (numbers.some((value) => value.value.unit !== first.value.unit)) {
-    return fail('asset.value.unit-mismatch', 'Function arguments must use one shared unit.');
-  }
-  if (name === 'abs') return evaluateAbs(first.value);
-  if (name === 'clamp') return evaluateClamp(numbers);
-  return evaluateMinMax(name === 'min' ? '<' : '>', numbers);
 };
 
 export const evaluateAssetCall = (
   name: CallName,
   args: readonly AssetValue[],
 ): AssetOperationResult<AssetValue> => {
-  if (isDesignCall(name)) return evaluateDesignCall(name, args);
-  if (name === 'vec2' || name === 'vec3') return evaluateVectorCall(name, args);
-  return evaluateNumericCall(name, args);
+  const res = evalDesignBuiltin(name, args.map(toDesignValue));
+  return res.ok ? fromDesignValue(res.value) : exactFailure(res.error, res.message);
 };

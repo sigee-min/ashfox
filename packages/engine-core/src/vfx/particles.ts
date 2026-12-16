@@ -8,7 +8,8 @@ import type {
   VfxParticleTrack,
   VfxQuat,
 } from './contract';
-import { createSeededRng, curlNoise3D } from './noise';
+import { createMulberry32 } from '../math/rng';
+import { curlNoise3D } from './noise';
 import { paletteRampStops } from './oklch';
 import { evalScalarLifeCurve, particleOrientation } from './particleCurves';
 import { vfxClipSpans, type VfxParticleClip } from './particleLife';
@@ -457,7 +458,7 @@ export const simulateVoxelBurst = (
   palette: VfxPalette,
   clip: VfxParticleClip,
 ): VfxBakedBurst => {
-  const rng = createSeededRng(spec.seed);
+  const rng = createMulberry32(spec.seed >>> 0 || 1);
   const count = bakedParticleCount(spec);
   const tracks: VfxParticleTrack[] = [];
   for (let i = 0; i < count; i += 1) {

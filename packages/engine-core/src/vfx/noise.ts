@@ -1,17 +1,6 @@
 import { lerp, smoothstep01 } from '@ashfox/internal-contracts';
-import { fbm2d, hash3d, valueNoise2d } from '../math/noise';
-import { createMulberry32 } from '../math/rng';
+import { hash3d } from '../math/noise';
 import type { Vec3 } from '../model/identity';
-
-/** Deterministic seeded PRNG returning values in [0, 1). */
-export const createSeededRng = (seed: number): (() => number) => createMulberry32(seed >>> 0 || 1);
-
-/** Smooth 2D value noise in [0, 1]. */
-export const noise2D = (x: number, y: number, seed: number): number => valueNoise2d(x, y, seed);
-
-/** 2D fractal Brownian motion noise in [0, 1]. */
-export const fbm2D = (x: number, y: number, seed: number, octaves = 3): number =>
-  fbm2d(x, y, seed, octaves);
 
 /** Deterministic 2D Voronoi normalized distance F1 in [0, 1]. */
 export const voronoi2D = (x: number, y: number, seed: number): number => {
@@ -22,8 +11,8 @@ export const voronoi2D = (x: number, y: number, seed: number): number => {
     for (let dx = -1; dx <= 1; dx += 1) {
       const cx = ix + dx;
       const cy = iy + dy;
-      const px = cx + hash3d(cx, cy, 17, seed);
-      const py = cy + hash3d(cx, cy, 53, seed);
+      const px = cx + hash3d(cx, cy, 17, seed, true);
+      const py = cy + hash3d(cx, cy, 53, seed, true);
       const dist = Math.hypot(px - x, py - y);
       if (dist < minDist) minDist = dist;
     }
@@ -39,14 +28,14 @@ const noise3D = (x: number, y: number, z: number, seed: number): number => {
   const fx = smoothstep01(x - ix);
   const fy = smoothstep01(y - iy);
   const fz = smoothstep01(z - iz);
-  const c000 = hash3d(ix, iy, iz, seed);
-  const c100 = hash3d(ix + 1, iy, iz, seed);
-  const c010 = hash3d(ix, iy + 1, iz, seed);
-  const c110 = hash3d(ix + 1, iy + 1, iz, seed);
-  const c001 = hash3d(ix, iy, iz + 1, seed);
-  const c101 = hash3d(ix + 1, iy, iz + 1, seed);
-  const c011 = hash3d(ix, iy + 1, iz + 1, seed);
-  const c111 = hash3d(ix + 1, iy + 1, iz + 1, seed);
+  const c000 = hash3d(ix, iy, iz, seed, true);
+  const c100 = hash3d(ix + 1, iy, iz, seed, true);
+  const c010 = hash3d(ix, iy + 1, iz, seed, true);
+  const c110 = hash3d(ix + 1, iy + 1, iz, seed, true);
+  const c001 = hash3d(ix, iy, iz + 1, seed, true);
+  const c101 = hash3d(ix + 1, iy, iz + 1, seed, true);
+  const c011 = hash3d(ix, iy + 1, iz + 1, seed, true);
+  const c111 = hash3d(ix + 1, iy + 1, iz + 1, seed, true);
   const x00 = lerp(c000, c100, fx);
   const x10 = lerp(c010, c110, fx);
   const x01 = lerp(c001, c101, fx);
