@@ -17,6 +17,7 @@ const chart = (
 ): ChartPbrGridEntry => {
   const grid = makeGrid(2, 1);
   grid.values[reversed ? 0 : 1] = 1;
+  if (pbr.normalStrength) grid.relief[reversed ? 0 : 1] = 1;
   return {
     origin: [x, 0],
     width: 2,
@@ -25,9 +26,6 @@ const chart = (
     grid,
     regions: [{ x: 0, y: 0, width: 2, height: 1, pointAt: (lx, ly) => [lx, ly, 0] }],
     regionGrainModes: [grain],
-    baseRoleId: 0,
-    seed: 42,
-    hasRelief: false,
   };
 };
 
@@ -41,7 +39,7 @@ assert.equal(normal.width, 6);
 assert.equal(normal.height, 1);
 assert.equal(
   Buffer.from(normal.rgba).toString('hex'),
-  '8080ffff8080ffff2380d6ff2380d6ffdd80d6ffdd80d6ff',
+  '8080ffff8080ffff7680ffff7680ffff8a80ffff8a80ffff',
 );
 assert.deepEqual(readMixedNormal(), normal);
 

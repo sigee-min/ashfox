@@ -8,6 +8,7 @@ import { applySmoothOutline } from '../../src/compiler/sprite/outline';
 import { createTelemetryDraft } from '../../src/compiler/sprite/track';
 import {
   PRESET_PROFILES,
+  relativeLuminance,
   rampFromProfile,
   RAMP_PRESETS,
   hexToOklch,
@@ -438,4 +439,12 @@ for (let target = 0; target < 360; target += 15) {
       assert.deepEqual(Array.from(pixels.subarray(offset, offset + 4)), [...expected], mode);
     }
   }
+}
+
+for (const base of ['#82adc5', '#438462', '#a85835']) {
+  const ramp = expandRampFive(generateHueShiftedRamp(base, 'organic'));
+  const luma = ramp.map(relativeLuminance);
+  assert.equal(ramp[2], base);
+  assert.ok(luma[4]! - luma[0]! > 0.3);
+  for (let i = 1; i < 5; i++) assert.ok(luma[i]! - luma[i - 1]! < 0.09);
 }

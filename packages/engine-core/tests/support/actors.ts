@@ -37,7 +37,7 @@ model ${skelName.toLowerCase()} {
   use body : body_kit.HumanBody { skeleton = biped.BipedRig; skin = skin; face_surf = face_s; }
 }`;
 
-const quadrupedSource = (name: string, kit: string, component: string) => `ashfox 1
+export const quadrupedSource = (name: string, kit: string, component: string) => `ashfox 1
 model ${name} {
  import "std/model/rig/quadruped" as rig;
  import "std/model/anatomy/quadruped_body" as coat;

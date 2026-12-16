@@ -134,10 +134,10 @@ const controlModel = compileModel(roleSource.replace('tone painterly;', ''));
 const controlTex = Object.values(controlModel.model.textures)[0]!;
 
 const roleTex = Object.values(finishedModel.model.textures)[0]!;
-assert.notDeepEqual(roleTex.raster?.canvasDetails, controlTex.raster?.canvasDetails);
+assert.deepEqual(roleTex.raster?.canvasDetails, controlTex.raster?.canvasDetails);
 assert.deepEqual(roleTex.pbr?.metallicRoughness, controlTex.pbr?.metallicRoughness);
 assert.deepEqual(roleTex.pbr?.normal, controlTex.pbr?.normal);
-assert.ok(roleTex.pbr?.normal, 'Declared finishes must synthesize shared normal map');
+assert.equal(roleTex.pbr?.normal, undefined, 'Pigment alone has no height');
 const coatMr = sampleChartCenterMr(finishedModel.model, 'k/root/coat_b');
 const leatherMr = sampleChartCenterMr(finishedModel.model, 'k/root/belt_b');
 const bladeMr = sampleChartCenterMr(finishedModel.model, 'k/root/blade_b');

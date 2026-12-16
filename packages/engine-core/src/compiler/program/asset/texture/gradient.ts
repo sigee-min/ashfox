@@ -4,6 +4,7 @@ import type {
   ProgramTextureChart,
 } from '../../../../project/program/syntax/contract';
 import { properties, type TextureExpressionContext } from './expressions';
+import type { PaintProperty } from './inline';
 import type { PreparedTexture } from './prepare';
 import { readRole } from './palette';
 import {
@@ -12,6 +13,7 @@ import {
   roleId,
   sampleBudget,
   type PaintGrid,
+  type PaintTone,
   type TextureRegion,
   type TextureSceneContext,
 } from './raster';
@@ -75,15 +77,16 @@ const computeModelRatio = (
   return Math.max(0, Math.min(1, (worldPoint[idx]! - min) / (max - min)));
 };
 
-const thresholdAt = (x: number, y: number, soft: number): number =>
-  0.5 + Math.sin((x >> 1) * 1.7 + (y >> 1) * 2.3) * 0.5 * soft;
-
 interface GradientSpec {
-  readonly fromId: number | null;
-  readonly toId: number;
+  readonly from: GradientStop | null;
+  readonly to: GradientStop;
   readonly axis: GradientAxis;
   readonly space: GradientSpace;
   readonly soft: number;
+}
+interface GradientStop {
+  readonly id: number;
+  readonly tone: PaintTone;
 }
 
 const paintGradientTexel = (
@@ -100,12 +103,30 @@ const paintGradientTexel = (
     spec.space === 'model' && spec.axis !== 'u' && spec.axis !== 'v'
       ? computeModelRatio(chartId, region, spec.axis, x, y, scene)
       : computeLocalRatio(region, spec.axis, x, y);
-  const thresh = thresholdAt(x, y, spec.soft);
-  if (t >= thresh) {
-    paint(grid, region.x + x, region.y + y, spec.toId, t - thresh < band ? 1 : 2);
-  } else if (spec.fromId !== null) {
-    paint(grid, region.x + x, region.y + y, spec.fromId, thresh - t < band ? 3 : 2);
+  const { from, to } = spec;
+  if (to.tone !== 2 && (!from || from.id === to.id)) {
+    const start = from?.tone ?? 2;
+    const ratio = Math.max(0, Math.min(1, (t - 0.5) / (0.5 + spec.soft * 0.5) + 0.5));
+    paint(
+      grid,
+      region.x + x,
+      region.y + y,
+      to.id,
+      Math.round(start + ratio * (to.tone - start)) as PaintTone,
+    );
+    return;
   }
+  const stop = t < 0.5 ? from : to;
+  // An implicit start retains the underlying fill. Later paint clears the evidence.
+  const sides = (grid.gradientSide ??= new Uint8Array(grid.values.length));
+  const index = (region.y + y) * grid.width + region.x + x;
+  if (!stop) {
+    sides[index] = 1;
+    return;
+  }
+  const middle = Math.abs(t - 0.5) < band && stop.tone === 2;
+  paint(grid, region.x + x, region.y + y, stop.id, middle ? (t < 0.5 ? 3 : 1) : stop.tone);
+  sides[index] = t < 0.5 ? 1 : 2;
 };
 
 const paintGradientRegion = (
@@ -123,36 +144,23 @@ const paintGradientRegion = (
   }
 };
 
-const resolveRoleIds = (
+const readStop = (
   grid: PaintGrid,
-  fromProp: ProgramProperty | undefined,
-  toProp: ProgramProperty,
+  prop: PaintProperty,
   prepared: PreparedTexture,
   report: TextureReporter,
-): Readonly<{ readonly fromId: number | null; readonly toId: number }> | null => {
-  const toRole = readRole(
-    toProp.value,
+): GradientStop | null => {
+  const role = readRole(
+    prop.value,
     prepared.palette,
     true,
     report.path,
     propertyIssue(report),
-    toProp.span,
+    prop.span,
   );
-  if (toRole === null) return null;
-  const toId = roleId(grid, toRole.name);
-  if (toId === null) return null;
-  if (fromProp === undefined) return { fromId: null, toId };
-  const fromRole = readRole(
-    fromProp.value,
-    prepared.palette,
-    true,
-    report.path,
-    propertyIssue(report),
-    fromProp.span,
-  );
-  if (fromRole === null) return null;
-  const fromId = roleId(grid, fromRole.name);
-  return fromId === null ? null : { fromId, toId };
+  if (!role) return null;
+  const id = roleId(grid, role.name);
+  return id === null ? null : { id, tone: prop.fillTone ?? 2 };
 };
 
 const readGradientSpec = (
@@ -171,6 +179,7 @@ const readGradientSpec = (
   );
   if (entries === null) return null;
   const toProp = entries.get('to');
+  const fromProp = entries.get('from');
   const axisProp = entries.get('axis');
   if (toProp === undefined || axisProp === undefined) {
     report.report(
@@ -188,12 +197,14 @@ const readGradientSpec = (
       : readNameOption(spaceProp, SPACES, report, 'Gradient space must be local or model.');
   const soft = readBoundedRatio(entries.get('soft'), 0.25, 'Gradient soft', context, report);
   if (axis === null || space === null || soft === null) return null;
-  const roles = resolveRoleIds(grid, entries.get('from'), toProp, prepared, report);
-  if (roles === null) return null;
-  return { ...roles, axis, space, soft };
+  const to = readStop(grid, toProp, prepared, report);
+  if (!to) return null;
+  const from = fromProp ? readStop(grid, fromProp, prepared, report) : null;
+  if (fromProp && !from) return null;
+  return { from, to, axis, space, soft };
 };
 
-/** Apply ordered-dithered gradient transitions along face or 3D axes. */
+/** Apply palette gradient transitions along face or 3D axes. */
 export const applyGradientPattern = (
   statement: PatternStatement,
   chartId: string,

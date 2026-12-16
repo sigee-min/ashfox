@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 
 import { rasterizeCanonicalTexture } from '../../../src';
+import { compileActors, quadrupedSource } from '../../support/actors';
 import { compileDirectoryWorkspace } from '../../support/camera';
 
 const workspaceConfig = (): string =>
@@ -425,3 +426,61 @@ for (const [properties, expectedCode, invalidToken] of [
     [[expectedCode, invalidToken ?? pattern]],
   );
 }
+
+const resolved = (source: string) => {
+  const result = compileSingle(source);
+  assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
+  const product = result.products[0]!;
+  assert.equal(product.kind, 'model');
+  const tex = Object.values(product.model.textures)[0]!;
+  const node = product.model.scene.nodes['body/root/bare_cube']!;
+  assert.equal(node.kind, 'cube');
+  const [x, y] = node.faces.north.uv!;
+  const pixels = rasterBytes(tex.width, tex.height, tex.raster!);
+  return {
+    pixels,
+    normal: tex.pbr?.normal?.rgba,
+    orm: tex.pbr?.metallicRoughness?.rgba,
+    face: Array.from({ length: 6 }, (_, j) =>
+      Array.from({ length: 6 }, (_, i) => pixelAt(pixels, tex.width, x + i, y + j)),
+    ),
+    area: product.telemetry?.textures[tex.id]?.charts.find((c) => c.id === 'bare')?.tonalArea,
+  };
+};
+
+const marked = painterlySource({ ao: true });
+const repeat = resolved(marked);
+assert.ok(repeat.normal && repeat.orm);
+assert.deepEqual(repeat, resolved(marked));
+assert.deepEqual(repeat, resolved(marked.replace('tone painterly;', '')));
+const clean = marked
+  .replace('grain clustered { seed = 99; }', '')
+  .replace('grain = soft;', 'grain = none;');
+const plain = resolved(clean);
+assert.equal(plain.area, 0);
+assert.equal(plain.normal, undefined);
+assert.deepEqual(new Set(plain.face.flat()), new Set(['#804020']));
+const facePattern = (pattern: string) =>
+  resolved(clean.replace('fill = coat;', 'fill = coat; ' + pattern)).face;
+const rim = facePattern('pattern edge { mode = both; strength = 0.55; }');
+assert.equal(new Set(rim[0]).size, 1);
+assert.equal(new Set(rim[5]).size, 1);
+assert.notEqual(rim[0]![0], rim[5]![0]);
+for (const stop of ['light', 'shadow']) {
+  const rows = facePattern('pattern gradient { to = fill.' + stop + '; axis = u; soft = 0.35; }');
+  for (const row of rows) assert.deepEqual(row, rows[0]);
+  assert.equal(new Set(rows[0]).size, 3);
+  assert.equal(rows[0]![0], '#804020');
+  assert.equal(rows[0]![5], stop === 'light' ? '#c06030' : '#402010');
+}
+
+const wolfMaps = () => {
+  const [wolf] = compileActors({ stride: quadrupedSource('stride', 'quadruped', 'CanineBody') });
+  const coat = Object.values(wolf!.model.textures)[0]!;
+  assert.equal(coat.pbr?.normal, undefined);
+  assert.ok(
+    wolf!.telemetry?.textures[coat.id]?.charts.some((chart) => chart.authoredDeltaTexels > 0),
+  );
+  return rasterBytes(coat.width, coat.height, coat.raster!);
+};
+assert.deepEqual(wolfMaps(), wolfMaps());

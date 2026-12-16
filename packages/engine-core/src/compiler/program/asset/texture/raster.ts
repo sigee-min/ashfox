@@ -43,6 +43,8 @@ export interface PaintGrid {
   readonly roleIds: Readonly<Pick<ReadonlyMap<string, number>, 'get'>>;
   readonly values: Uint16Array;
   readonly tones: Uint8Array;
+  gradientSide?: Uint8Array;
+  readonly relief: Int8Array;
   readonly eyePixels: Set<number>;
   eyeDeclared: boolean;
   readonly fixed: Uint8Array;
@@ -82,6 +84,7 @@ export const createPaintGridFactory = (
     roleIds: lookup,
     values: new Uint16Array(width * height),
     tones: new Uint8Array(width * height),
+    relief: new Int8Array(width * height),
     eyePixels: new Set<number>(),
     eyeDeclared: false,
     fixed: new Uint8Array(width * height),
@@ -157,6 +160,7 @@ export const paint = (
   if (!inBounds(grid, x, y) || role <= 0 || role >= grid.roles.length) return;
   const index = y * grid.width + x;
   if (grid.eyePixels.size) grid.eyePixels.delete(index);
+  if (grid.gradientSide) grid.gradientSide[index] = 0;
   grid.values[index] = role;
   grid.tones[index] = tone;
 };
@@ -241,7 +245,11 @@ export const boxRegions = (
   };
   return Object.freeze(
     ['north', 'south', 'east', 'west', 'up', 'down'].map((id) =>
-      Object.freeze({ ...regions[id as FaceDirection]!, density, boxSize: size }),
+      Object.freeze({
+        ...regions[id as FaceDirection]!,
+        density,
+        boxSize: size,
+      }),
     ),
   );
 };

@@ -25,6 +25,23 @@ const modulo = (value: number, divisor: number): number => ((value % divisor) + 
 const interpolate = (left: number, right: number, offset: number, scale: number): number =>
   Math.floor((left * (scale - offset) + right * offset) / scale);
 
+// A stationary triangular kernel in surface coordinates. Every sample sees
+// the same weights, including at multiples of the strand length.
+export function coatGrain([x, y, z]: Point, seed: number, fur: boolean): number {
+  const radius = fur ? 0 : 2;
+  let sum = 0;
+  for (let i = -radius; i <= radius; i++) {
+    for (let j = -2; j <= 2; j++) {
+      for (let k = -radius; k <= radius; k++) {
+        const weight = (radius + 1 - Math.abs(i)) * (3 - Math.abs(j)) * (radius + 1 - Math.abs(k));
+        sum += weight * (hash(x + i, y + j, z + k, seed, fur ? 503 : 419) / 0x100000000 - 0.5);
+      }
+    }
+  }
+  // Sum of squared weights along each filtered axis is 19.
+  return sum / Math.sqrt(fur ? 19 : 19 ** 3);
+}
+
 /** Bounded integer value noise shared by macro blotches and clustered grain. */
 export const coherentValue = (
   point: Point,
