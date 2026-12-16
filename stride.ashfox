@@ -1,0 +1,12 @@
+ashfox 1
+model stride {
+ import "std/model/rig/quadruped" as rig;
+ import "std/model/anatomy/quadruped_body" as coat;
+ 
+ import "std/model/motion/quadruped" as moves;
+ settings { density = 16; forward = north; profile = creature; }
+ skeleton = rig.QuadrupedSkeleton;
+ motions = [moves.quad_walk,moves.quad_trot,moves.quad_run,moves.quad_bite,moves.quad_death];
+ use body : coat.CanineBody { skeleton = rig.QuadrupedRig; skin = coat.wolf_coat; }
+preview portrait { azimuth = 36; elevation = 18; }
+}
