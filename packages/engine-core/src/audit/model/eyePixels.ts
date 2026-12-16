@@ -79,76 +79,26 @@ const rectangles = <T>(
   };
 };
 
-const packedRgb = (raster: CanonicalTextureRaster, offset: number) => {
+export const pixelColor = (raster: CanonicalTextureRaster, offset: number) => {
   const bytes = raster.rgba;
-  return bytes.at(offset)! * 65536 + bytes.at(offset + 1)! * 256 + bytes.at(offset + 2)!;
-};
-const hex = (rgb: number) => '#' + rgb.toString(16).padStart(6, '0');
-export const pixelColor = (raster: CanonicalTextureRaster, offset: number) =>
-  hex(packedRgb(raster, offset));
-
-const pixels = (
-  width: number,
-  Row: Uint8ArrayConstructor | Uint32ArrayConstructor,
-  read: (offset: number) => number,
-) => {
-  const rows: (Uint8Array | Uint32Array)[] = [];
-  return (x: number, y: number) => {
-    const row = (rows[y] ??= new Row(width));
-    // Reserve zero for unread texels.
-    if (!row[x]) row[x] = read((y * width + x) * 4) + 1;
-    return row[x]! - 1;
-  };
+  const rgb = bytes.at(offset)! * 65536 + bytes.at(offset + 1)! * 256 + bytes.at(offset + 2)!;
+  return '#' + rgb.toString(16).padStart(6, '0');
 };
 
-type Histogram = Map<number, number>;
-const increment = (out: Histogram, color: number, count: number) => {
-  out.set(color, (out.get(color) ?? 0) + count);
-};
-
-type Exclusion = (pixel: number) => boolean;
-const colorIndex = (
-  atlas: UvRect,
-  alpha: (x: number, y: number) => number,
-  rgb: (x: number, y: number) => number,
-) => {
-  const make = (excluded?: Exclusion) =>
-    rectangles(
-      atlas,
-      (): Histogram => new Map(),
-      (out, x, y, area) => {
-        if (alpha(x, y) && !excluded?.(y * atlas[2] + x)) increment(out, rgb(x, y), area);
-      },
-      (out, part) => {
-        for (const [key, n] of part) increment(out, key, n);
-      },
-    );
-  const all = make();
-  // A stamp keeps its own summaries because the first containing declaration
-  // can differ between crops. All summaries share the same decoded texels.
-  const indexes = new WeakMap<Exclusion, typeof all>();
-  const histogramFor = (excluded?: Exclusion) => {
-    if (!excluded) return all;
-    let histogram = indexes.get(excluded);
-    if (!histogram) indexes.set(excluded, (histogram = make(excluded)));
-    return histogram;
-  };
-  return (uv: UvRect, excluded?: Exclusion): ReadonlyMap<string, number> => {
-    const result = new Map<string, number>();
-    for (const [color, n] of histogramFor(excluded)(uv)) result.set(hex(color), n);
-    return result;
-  };
-};
-
-export const indexPaintPixels = (raster: CanonicalTextureRaster) => {
+export const indexCoverage = (raster: CanonicalTextureRaster) => {
   const { width, height } = raster;
   const atlas: UvRect = [0, 0, width, height];
-  const alpha = pixels(width, Uint8Array, (offset) => {
-    const value = raster.rgba.at(offset + 3)!;
-    return value === 255 ? 2 : value >= 128 ? 1 : 0;
-  });
-  const rgb = pixels(width, Uint32Array, (offset) => packedRgb(raster, offset));
-  const coverage = rectangles(
+  const rows: Uint8Array[] = [];
+  const alpha = (x: number, y: number) => {
+    const row = (rows[y] ??= new Uint8Array(width));
+    // Reserve zero for unread texels.
+    if (!row[x]) {
+      const value = raster.rgba.at((y * width + x) * 4 + 3)!;
+      row[x] = value === 255 ? 3 : value >= 128 ? 2 : 1;
+    }
+    return row[x]! - 1;
+  };
+  return rectangles(
     atlas,
     () => ({ ones: 0, opaque: true }),
     (out, x, y) => {
@@ -161,5 +111,4 @@ export const indexPaintPixels = (raster: CanonicalTextureRaster) => {
       out.opaque &&= part.opaque;
     },
   );
-  return { coverage, colors: colorIndex(atlas, alpha, rgb) };
 };

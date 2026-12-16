@@ -15,6 +15,7 @@ const {
   escapeRegExp,
   sourceAliases,
   stripComments,
+  threeProjections,
 } = require('./sdkParitySources');
 const { requireViaTsRegister } = require('./sdkParitySpec');
 
@@ -103,6 +104,7 @@ const engineSources = (root, engine, read, output) => {
     };
   };
   return {
+    host: engine === 'three' ? output.three : undefined,
     generators: corpus(ENGINES[engine].generators),
     shared: emittedBindings(root, engine, output, read),
     library: corpus(`packages/library/sdk/${engine}`),
@@ -152,7 +154,7 @@ const boundTuningKeys = (sources, { source, specType, specFile }, root) => {
     addAliasKeyAccesses(code, sourceAliases(code, source, specType), bound);
     if (ext === '.cs' && specType) addCSharpParameterKeys(code, specType, bound);
   }
-  addDerivedSpecKeys(root, library, specFile, source, bound);
+  addDerivedSpecKeys(root, library, specFile, source, sources.host, bound);
   const projection = new RegExp(
     `\\bpickKnownKeys\\s*\\(\\s*${escapeRegExp(source)}\\s*,\\s*(${IDENT})\\s*\\)`,
     'g',
@@ -163,14 +165,36 @@ const boundTuningKeys = (sources, { source, specType, specFile }, root) => {
   return bound;
 };
 
-const nativeSurfaceKeys = (root, engine, files) => {
+const surfaceKeys = (root, engine, files, three) => {
+  const core = path.join(root, 'packages/library/sdk/shader-core');
+  if (!fs.existsSync(path.join(core, 'surface.core.glsl'))) return {};
+  const source = fs.readFileSync(path.join(core, 'surface.core.glsl'), 'utf8');
+  const { emitShaderCore } = requireViaTsRegister(path.join(core, 'emit.ts'));
+  const dialect = ENGINES[engine].dialect;
+  const kernel = emitShaderCore('surface', source, dialect);
+  const reads = { surfaceTuning: new Set() };
+  if (engine === 'three') {
+    const expected = stripComments(kernel, '.glsl').code.trim();
+    if (
+      !expected ||
+      !three?.shaders.some((shader) => stripComments(shader, '.glsl').code.includes(expected))
+    )
+      return {};
+  } else if (!nativeSurfaceBound(root, engine, files, reads, kernel, dialect)) return {};
+  const glsl = stripComments(source, '.glsl').code;
+  for (const [, key] of glsl.matchAll(/\bashfoxSurfaceTuning\((\w+)\)/g))
+    reads.surfaceTuning.add(key);
+  return reads;
+};
+
+const nativeSurfaceBound = (root, engine, files, reads, kernel, dialect) => {
   const entry = path.join(root, 'packages/engine-core/src/sdk/nativeSurface.ts');
-  if (engine === 'three' || !fs.existsSync(entry)) return {};
+  if (!fs.existsSync(entry)) return false;
   const { nativeSurface } = requireViaTsRegister(entry);
   const spec = path.join(root, 'packages/library/sdk/spec');
   const { SURFACE_CLASSES, SURFACE_TUNING } = requireViaTsRegister(path.join(spec, 'surface.ts'));
   const { WORLD_FACE_EDGE } = requireViaTsRegister(path.join(spec, 'worldManifest.ts'));
-  const reads = {};
+
   const track = (group, value) =>
     new Proxy(
       { ...value },
@@ -187,21 +211,12 @@ const nativeSurfaceKeys = (root, engine, files) => {
       track('surfaceClassProperties', row),
     ]),
   );
-  const dialect = ENGINES[engine].dialect;
   const host = nativeSurface(
     dialect,
     track('surfaceTuning', SURFACE_TUNING),
     track('faceEdge', WORLD_FACE_EDGE),
     track('surfaceClasses', classes),
   );
-  const source = fs.readFileSync(
-    path.join(root, 'packages/library/sdk/shader-core/surface.core.glsl'),
-    'utf8',
-  );
-  const { emitShaderCore } = requireViaTsRegister(
-    path.join(root, 'packages/library/sdk/shader-core/emit.ts'),
-  );
-  const kernel = emitShaderCore('surface', source, dialect);
   const outputs =
     engine === 'unity'
       ? ['AshfoxWorldTerrainArray.shader', 'AshfoxWorldLeafBlock.shader'].map(
@@ -211,10 +226,7 @@ const nativeSurfaceKeys = (root, engine, files) => {
           embeddedShader(files, name),
         );
   const flat = (text) => text.replace(/^ +/gm, '');
-  if (!outputs.every((text) => text.includes(host) && flat(text).includes(flat(kernel)))) return {};
-  for (const [, key] of source.matchAll(/ashfoxSurfaceTuning\((\w+)\)/g))
-    reads.surfaceTuning.add(key);
-  return reads;
+  return outputs.every((text) => text.includes(host) && flat(text).includes(flat(kernel)));
 };
 
 const UNIFORM_SETTERS = [
@@ -269,7 +281,7 @@ const emittedSdkOutputs = (root) => {
   }
   const errors = [];
   const surface = {};
-  let generateRuntimeSdk;
+  let generateRuntimeSdk, three;
   try {
     ({ generateRuntimeSdk } = requireViaTsRegister(entry));
     if (typeof generateRuntimeSdk !== 'function')
@@ -284,7 +296,7 @@ const emittedSdkOutputs = (root) => {
   for (const engine of Object.keys(ENGINES)) {
     try {
       const emitted = generateRuntimeSdk(engine);
-      surface[engine] = nativeSurfaceKeys(root, engine, emitted);
+
       shaders[engine] = emitted
         .filter((file) => SHADER_FILE_EXTENSIONS.has(path.extname(file.fileName)))
         .map((file) => stripComments(file.content, path.extname(file.fileName)).text)
@@ -296,11 +308,14 @@ const emittedSdkOutputs = (root) => {
           content: file.content,
           code: stripComments(file.content, path.extname(file.fileName)).code,
         }));
+      if (engine === 'three')
+        three = threeProjections(files.three.find((f) => f.fileName === 'ashfox-three.ts'));
+      surface[engine] = surfaceKeys(root, engine, emitted, three);
     } catch (error) {
       errors.push(`${engine}: SDK generator failed: ${error.message}`);
     }
   }
-  return { shaders, files, errors, surface };
+  return { shaders, files, errors, surface, three };
 };
 
 /**

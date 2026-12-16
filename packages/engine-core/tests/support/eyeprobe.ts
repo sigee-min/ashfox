@@ -1,13 +1,10 @@
 import { indexEyeOwners } from '../../src/audit/model/eyeOwners';
-import { indexBodyTones } from '../../src/audit/model/eyeTones';
-import { hexToOklch } from '../../src/textures/oklch';
 import assert from 'node:assert/strict';
 import { indexEyeBounds } from '../../src/audit/model/eyeBounds';
 import { surfaceBlocker } from '../../src/audit/model/eyeSurface';
 import { visibleTexel, indexEyeScene } from '../../src/audit/model/eyeVisibility';
 import { sealCanonicalRgba } from '../../src/textures/textureRecipe/raster';
 import * as expr from '../../src/audit/model/exprAudit';
-import * as eye from '../../src/audit/model/eyeAudit';
 import { analyzeSceneGeometry } from '../../src/audit/model/geometry';
 import { eyeFailure, createEyeFindings } from '../../src/audit/model/eyeEvidence';
 import type { CompiledModel } from '../../src/model/compiled';
@@ -143,7 +140,7 @@ export const animated = (model: CompiledModel): CompiledModel => {
 };
 
 export const countDetectors = (run: () => void) => {
-  const calls = [0, 0, 0, 0];
+  const calls = [0, 0, 0];
   const restore: Array<() => void> = [];
   function track<T extends object, K extends keyof T>(obj: T, key: K, i: number) {
     const original = obj[key];
@@ -160,7 +157,7 @@ export const countDetectors = (run: () => void) => {
     track(expr, 'findOverhangingExpressionDetails', 0);
     track(expr, 'findOccludedExpressionDetails', 1);
     track(expr, 'findPinprickEyeSlots', 2);
-    track(eye, 'findNeonEyeSlots', 3);
+
     run();
     return calls;
   } finally {
@@ -363,98 +360,4 @@ export const boundsWork = (size: number) => {
   assert.ok(visit({ x0: size, x1: size, y0: size, y1: size }, () => ++calls === 1));
   assert.equal(calls, 1);
   return buildReads;
-};
-
-export const toneWork = (size: number) => {
-  let reads = 0;
-  const tones = Array.from({ length: size }, (_, i) => ({
-    l: 0.4 + (i / size) * 0.2,
-    c: i % 2 === 0 ? 0.08 : 0.3,
-    get h() {
-      reads++;
-      return (i / size) * 360;
-    },
-  }));
-  const matches = indexBodyTones(tones);
-  for (let i = 0; i < size; i++) {
-    const sample = { l: 0.5, c: 0.2, h: (i / size) * 360 };
-    assert.equal(matches(sample), false);
-    const first = reads;
-    assert.equal(matches({ ...sample }), false);
-    assert.equal(reads, first);
-  }
-  return reads;
-};
-
-export const verifyTones = (model: CompiledModel, head: CubeNode) => {
-  const match = indexBodyTones(Array.from({ length: 16 }, (_, i) => ({ l: 0, c: 0, h: 359 - i })));
-  for (const h of [1, 24, 359]) assert.ok(match({ l: 0.1, c: 0.04, h }));
-  for (const [l, c, h] of [
-    [0.10001, 0, 1],
-    [0, 0.04001, 1],
-    [0, 0, 24.001],
-  ] as const)
-    assert.ok(!match({ l, c, h }));
-  const tex = model.textures[head.faces.north.textureId!]!;
-  const geometry = analyzeSceneGeometry(model.scene, model.textures);
-  const box = geometry.obbs.find((o) => o.nodeId === head.id)!;
-  const nodes = { ...model.scene.nodes };
-  const obbs = [0, 1, 2].map((i) => {
-    const id = 'test' + i;
-    const x = i === 2 ? 2 : 0;
-    nodes[id] = {
-      ...head,
-      id,
-      faces: { ...head.faces, north: { ...head.faces.north, uv: [x, 0, x + 2, 1] } },
-    };
-    return { ...box, nodeId: id, parentId: i === 1 ? 'child' : box.parentId };
-  });
-  let visits = 0;
-  const details = ['#ffffff', '#ffffff', '#000000'].map((color, i) => ({
-    id: String(i),
-    get color() {
-      visits++;
-      return color;
-    },
-    x: i === 2 ? 2 : 0,
-    y: 0,
-    width: 2,
-    height: 1,
-    alpha: 255,
-  }));
-  const atlas = { ...tex, raster: { ...tex.raster!, canvasDetails: details } };
-  const profiles = eye.createEyeProfiles(
-    { ...model, scene: { ...model.scene, nodes }, textures: { [tex.id]: atlas } },
-    { ...geometry, obbs, boneParents: new Map([['child', box.parentId]]) },
-  );
-  const child = profiles.profileFor(obbs[1]!);
-  assert.ok(Math.abs(child.bodyL - hexToOklch('#ffffff').l) < 1e-9);
-  assert.ok(!child.matchesTone(hexToOklch('#000000')));
-  const profile = profiles.profileFor(box);
-  assert.ok(profile.matchesTone(hexToOklch('#000000')));
-  assert.equal(visits, 3);
-  assert.ok(Math.abs(profile.bodyL - (hexToOklch('#ffffff').l * 2) / 3) < 1e-9);
-  // Stamping both copies of the white face leaves only the visible black texel.
-  const stamp = { ...model.faceRig!.eyes[0]!, bounds: [0, 0, 4, 1] as const, pixels: [0, 1] };
-  const masked = {
-    ...atlas,
-    raster: {
-      ...atlas.raster,
-      canvasDetails: [...details, { ...details[2]!, id: 'hidden', width: 1, color: '#00ff00' }],
-      alphaMasks: [{ id: 'erase', x: 2, y: 0, width: 1, height: 1, bits: '0' }],
-    },
-  };
-  const stamped = eye.createEyeProfiles(
-    {
-      ...model,
-      faceRig: { ...model.faceRig!, eyes: [stamp] },
-      scene: { ...model.scene, nodes },
-      textures: { [tex.id]: masked },
-    },
-    { ...geometry, obbs, boneParents: new Map([['child', box.parentId]]) },
-  );
-  assert.equal(stamped.profileFor(box).bodyL, 0);
-  assert.ok(!stamped.profileFor(box).matchesTone(hexToOklch('#00ff00')));
-  assert.ok(!stamped.profileFor(box).matchesTone(hexToOklch('#ffffff')));
-  assert.ok(profile.matchesTone(hexToOklch('#ffffff')));
 };

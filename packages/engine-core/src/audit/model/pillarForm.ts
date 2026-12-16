@@ -217,7 +217,7 @@ export const evaluateFormPillar = (
   const axes = resolveModelViewAxes(forward);
   const metrics = computeFormMetrics(profile, scene, anatomy, axes, craft);
   const overlapDominates = anatomy.overlapPenalty > 0.25;
-  const craftDeductions = craft ? craft.deductions.filter((d) => d.pillar === 'form') : [];
+  const craftDeductions = craft?.deductions ?? [];
   const deductions = [
     ...craftDeductions,
     makeDeduction(

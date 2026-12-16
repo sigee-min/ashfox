@@ -1,64 +1,14 @@
 import { checkExpressions } from './eyeexpressions';
 import * as sceneIndex from '../../src/compiler/program/asset/sceneIndex';
 import assert from 'node:assert/strict';
-import { compile, source, expressionSource } from './eyeprobe';
+import { compile, source } from './eyeprobe';
 import { createGltfMaterial } from '../../src/export/targets/gltf/material/material';
 
-import { indexBodyTones } from '../../src/audit/model/eyeTones';
-import { createEyeProfiles, findNeonEyeSlots } from '../../src/audit/model/eyeAudit';
 import { analyzeSceneGeometry } from '../../src/audit/model/geometry';
 import { indexStamps } from '../../src/audit/model/eyeStamps';
 import { eyeFailure, createEyeFindings } from '../../src/audit/model/eyeEvidence';
 import type { CompiledModel } from '../../src/model/compiled';
 import * as raster from '../../src/textures/textureRecipe/raster';
-
-const hostile = (n: number, ties = false) => {
-  const ranks: number[] = [];
-  for (let size = 1; size <= n; size++) ranks.splice(Math.floor(size / 2), 0, size);
-  let reads = 0;
-  const tones = ranks.map((rank) => ({
-    l: 0,
-    c: 0,
-    get h() {
-      reads++;
-      return ties ? (rank % 2 ? 359 : 240) : (rank * 120) / n + 239;
-    },
-  }));
-  const match = indexBodyTones(tones);
-  const work = reads;
-  for (const h of [0, 24, 24.001, 90, 214, 215, 359])
-    for (const l of [0.1, 0.10001])
-      for (const c of [0.04, 0.04001]) {
-        const expected = tones.some((t) => {
-          const d = Math.abs(t.h - h);
-          return l <= 0.1 && c <= 0.04 && Math.min(d, 360 - d) <= 25;
-        });
-        assert.equal(match({ l, c, h }), expected);
-      }
-  return work;
-};
-
-const siblings = (model: CompiledModel, n: number) => {
-  const scene = analyzeSceneGeometry(model.scene, model.textures);
-  const box = scene.obbs.find((b) => b.nodeId === 'c/a/alpha')!;
-  let reads = 0;
-  const boneParents = new Map<string, string | null>();
-  const obbs = Array.from({ length: n }, (_, i) => {
-    const id = String(i);
-    boneParents.set(id, 'root');
-    return {
-      ...box,
-      get parentId() {
-        reads++;
-        return id;
-      },
-    };
-  });
-  const profiles = createEyeProfiles(model, { ...scene, obbs, boneParents });
-  for (let i = 0; i < n; i++)
-    assert.notEqual(profiles.profileFor({ ...box, parentId: String(i) }).bodyL, 0.55);
-  return reads;
-};
 
 export const emptyCharts = (model: CompiledModel, n: number) => {
   const geometry = analyzeSceneGeometry(model.scene, model.textures);
@@ -191,57 +141,12 @@ const sparseCharts = (model: CompiledModel) => {
   );
 };
 
-const nestedDiagnostics = () => {
-  const result = compile(expressionSource(0, 'mirror = x;'));
-  assert.ok(result.ok);
-  const product = result.products[0]!;
-  assert.ok(product.kind === 'model');
-  const model = product.model;
-  const scene = analyzeSceneGeometry(model.scene, model.textures);
-  checkExpressions(model, scene);
-  const slot = scene.obbs.find((o) => o.isExpression)!;
-  const plane = model.scene.nodes[slot.nodeId]!;
-  assert.ok(plane.kind === 'plane');
-  const id = plane.faces.front.textureId!;
-  const tex = model.textures[id]!;
-  const uv = plane.faces.front.uv!;
-  const details = tex.raster!.canvasDetails.map((d) =>
-    d.x >= Math.min(uv[0], uv[2]) &&
-    d.y >= Math.min(uv[1], uv[3]) &&
-    d.x < Math.max(uv[0], uv[2]) &&
-    d.y < Math.max(uv[1], uv[3])
-      ? { ...d, color: '#00ff00' }
-      : d,
-  );
-  const neon = {
-    ...model,
-    textures: {
-      ...model.textures,
-      [id]: { ...tex, raster: { ...tex.raster!, canvasDetails: details } },
-    },
-  };
-  const diagnostics = (geometry: typeof scene) =>
-    findNeonEyeSlots(neon, createEyeProfiles(neon, geometry));
-  const expected = diagnostics(scene);
-  assert.equal(expected.length, 1);
-  const nested = {
-    ...scene,
-    boneParents: new Map([['child', slot.parentId]]),
-    obbs: scene.obbs.map((o) => (o.isPlane ? o : { ...o, parentId: 'child' })),
-  };
-  assert.deepEqual(diagnostics(nested), expected);
-};
-
 export const checkScale = (model: CompiledModel) => {
-  hostile(64, true);
-  assert.ok(hostile(2048) < 3 * hostile(1024));
-  assert.ok(siblings(model, 512) < 3 * siblings(model, 256));
   sparseCharts(model);
   denseCharts(model, 64);
   denseCharts(model, 128);
   deferredEvidence(model);
   checkCovers();
-  nestedDiagnostics();
 };
 
 const denseCharts = (model: CompiledModel, n: number) => {

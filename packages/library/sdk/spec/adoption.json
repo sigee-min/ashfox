@@ -2,13 +2,6 @@
   "description": "Staged adoption manifest for check:sdk-parity: spec symbols each engine SDK has not adopted yet. Remove entries as Phases adopt them; the gate fails on stale entries.",
   "pending": {
     "three": {
-      "surfaceTuning": [
-        "bevelHighlightGain",
-        "mossFalloff",
-        "grimeFalloff",
-        "dampFalloff",
-        "dustFalloff"
-      ],
       "water": [
         "pomHeightScale",
         "ior",
@@ -36,20 +29,6 @@
         "streakAcrossFreq",
         "cascadeThicknessM",
         "boilApronMeters"
-      ],
-      "look": ["ambientVoicesMax"],
-      "ambience": [
-        "indoorOutdoorBedAttenDb",
-        "indoorOutdoorBedLpfHz",
-        "unoccludedLpfHz",
-        "crossEnclosureAttenDb",
-        "crossEnclosureLpfHz",
-        "indirectEnclosureAttenDb",
-        "indirectEnclosureLpfHz",
-        "distanceRolloffPower",
-        "audibleGainFloor",
-        "enclosurePriorityBonus",
-        "weatherPriorityBonus"
       ],
       "resolvedWater": ["id", "kind", "preset"],
       "ambient": ["maxEmittersPerChunk"],

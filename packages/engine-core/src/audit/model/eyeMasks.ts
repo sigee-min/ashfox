@@ -5,11 +5,11 @@ import type { UvRect } from '../../model/identity';
 import type { TextureAsset } from '../../model/texture';
 import { rasterizeTextureSpec } from '../../textures/textureRecipe/raster';
 import { indexEyeBounds } from './eyeBounds';
-import { indexPaintPixels } from './eyePixels';
+import { indexCoverage } from './eyePixels';
 
 const indexTexture = (tex: TextureAsset) => {
   const raster = createLazyValue(() => rasterizeTextureSpec(tex.width, tex.height, tex.raster!));
-  const pixels = createLazyValue(() => indexPaintPixels(raster()));
+  const coverage = createLazyValue(() => indexCoverage(raster()));
   const detailsOpaque = createLazyValue(
     () =>
       tex.raster!.backgroundAlpha === 255 &&
@@ -26,10 +26,8 @@ const indexTexture = (tex: TextureAsset) => {
     ),
   );
   const sampleChart = (uv: UvRect) => ({
-    tex,
     total: (uv[2] - uv[0]) * (uv[3] - uv[1]),
-    ...pixels().coverage(uv),
-    colors: createLazyValue(() => pixels().colors(uv)),
+    ...coverage()(uv),
   });
   const charts = new Map<
     string,
@@ -53,7 +51,7 @@ const indexTexture = (tex: TextureAsset) => {
     charts.set(key, result);
     return result;
   };
-  return { raster, chart, detailsOpaque, pixels };
+  return { raster, chart, detailsOpaque };
 };
 
 // The geometry owns the cache for one audit. Texture identity distinguishes

@@ -34,9 +34,9 @@ for (const name of [
   'finger',
   'head/muzzle',
 ]) {
-  for (const role of ['prop', 'wing'] as const)
-    assert.equal(isRewardedAngledPart(wedge(name, role)), true, name);
-  for (const role of ['head', 'chest', 'upper_limb'] as const)
-    assert.equal(isRewardedAngledPart(wedge(name, role)), false, name);
+  for (const role of ['prop', 'wing', 'head', 'chest', 'upper_limb'] as const) {
+    const part = wedge(name, role);
+    assert.equal(isRewardedAngledPart(part), true, name);
+    assert.equal(isRewardedAngledPart({ ...part, angled: false }), false, name);
+  }
 }
-assert.equal(isRewardedAngledPart(wedge('head/muzzle', 'head')), false);
