@@ -1,8 +1,7 @@
 import { registerTest } from '../support/pending';
-import { hostImport, BIPED_ARMOR_SLOTS, QUADRUPED_ARMOR_SLOTS } from '../support/armor';
+import { rigImport, armorJoints, compileActors } from '../support/actors';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
+
 import {
   encodeCanonicalPng,
   exportProductionProjectResolved,
@@ -20,7 +19,6 @@ import { compileGamePack } from '../../../asset-build/src/packs/game/compile';
 import { readGameAssetManifest } from '../../../asset-build/src/packs/game/read';
 import { digest } from '../../../asset-build/src/shared/digest';
 import type { CatalogAsset } from '../../../asset-build/src/bundle/contract';
-import { compileActors } from '../support/actors';
 
 const validator = require('gltf-validator') as {
   validateBytes(
@@ -33,25 +31,10 @@ const validator = require('gltf-validator') as {
   }>;
 };
 
-const REPO_ROOT = path.resolve(__dirname, '../../../..');
+import { loadStdLibsCached } from '../support/stdlibs';
 
-const loadStdFiles = (): { path: string; source: string }[] => {
-  const out: { path: string; source: string }[] = [];
-  const walk = (dir: string, relPrefix: string): void => {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      const full = path.join(dir, entry.name);
-      const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
-      if (entry.isDirectory()) walk(full, rel);
-      else if (entry.name.endsWith('.ashfox')) {
-        out.push({ path: `library/std/${rel}`, source: fs.readFileSync(full, 'utf8') });
-      }
-    }
-  };
-  walk(path.join(REPO_ROOT, 'packages/library/std'), '');
-  return out;
-};
-
-const STD_FILES = loadStdFiles();
+const bipedSlots = armorJoints('biped'),
+  quadSlots = armorJoints('quadruped');
 
 const exportModelProductToGlb = async (
   prod: Extract<
@@ -118,10 +101,11 @@ const compileModelToGlb = async (
     build: { directory: 'dist/build' },
     exports: [],
   });
-  const compiled = compileDirectoryWorkspace(cfg, [
-    ...STD_FILES,
-    { path: `assets/models/${entryPath}`, source },
-  ]);
+  const compiled = compileDirectoryWorkspace(
+    cfg,
+    [{ path: `assets/models/${entryPath}`, source }],
+    loadStdLibsCached(),
+  );
   if (!compiled.ok) assert.fail(JSON.stringify(compiled.diagnostics));
   const prod = compiled.products.find((p) => p.kind === 'model');
   assert.ok(prod?.kind === 'model');
@@ -185,7 +169,7 @@ const armorPieceSource = (
 ): string => `ashfox 1
 model test_piece {
   import "std/model/armor/slots" as armor_slots;
-  ${hostImport(rig)}
+  ${rigImport(rig)}
   resource PieceSurface : surface_contract { chart plate { layout = box; coverage = opaque; } material = opaque; }
   surface plate_skin: PieceSurface {
     material = opaque;
@@ -216,7 +200,7 @@ const main = async (): Promise<void> => {
   const footman = await exportActor('bipedskeleton');
   assert.ok(footman);
   assertNoDuplicateAnchors(footman.gltf, 'bipedskeleton');
-  for (const [slotId, boneId] of Object.entries(BIPED_ARMOR_SLOTS)) {
+  for (const [slotId, boneId] of Object.entries(bipedSlots)) {
     assertBoneParentedAnchor(footman.gltf, slotId, boneId, 'rig.socket', 'bipedskeleton');
   }
   for (const [slotId, boneId] of [
@@ -239,7 +223,7 @@ const main = async (): Promise<void> => {
     const quad = await exportActor(quadName);
     assert.ok(quad);
     assertNoDuplicateAnchors(quad.gltf, quadName);
-    for (const [slotId, boneId] of Object.entries(QUADRUPED_ARMOR_SLOTS)) {
+    for (const [slotId, boneId] of Object.entries(quadSlots)) {
       assertBoneParentedAnchor(quad.gltf, slotId, boneId, 'rig.socket', quadName);
     }
     assertBoneParentedAnchor(quad.gltf, 'saddle', 'spine', 'rig.socket', quadName);

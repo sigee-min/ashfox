@@ -22,7 +22,7 @@ import {
 import { collectMergedCaveAndBasementIntervals } from '../../src/export/targets/gltf/world/worldSubCuts';
 import { parseWorldSource } from '../../src/project/world';
 import {
-  testWorldStructures,
+  worldStructures,
   testWorldKits,
   testWorldTrees,
   VILLAGE_TREE_IMPORTS,
@@ -50,10 +50,9 @@ world reedbank {
 }`,
   'reedbank.ashfox',
 );
-const structures = new Map(testWorldStructures(source, { quillery: [9, 8, 7] }));
+const structures = new Map(worldStructures(source));
 structures.set('cellar', {
-  id: 'cellar',
-  size: [9, 8, 7],
+  ...structures.get('cellar')!,
   subterraneanVolumes: [{ id: 'basement', min: [-4, -3, -3], max: [4, 0, 3] }],
 });
 const world = compileWithStdLook(source, { file: 'reedbank.ashfox', structures });

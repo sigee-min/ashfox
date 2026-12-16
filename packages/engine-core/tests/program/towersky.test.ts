@@ -1,5 +1,4 @@
-import { testStructureCatalog } from '../support/look';
-import { cell } from '../support/blocks';
+import { basename } from 'node:path';
 import assert from 'node:assert/strict';
 import type { WorldCompiledParcel } from '../../src/compiler/world/contract';
 import { auditSkylineHierarchy } from '../../src/compiler/world/village/audit';
@@ -7,26 +6,28 @@ import { keepsSkyline, standingSkyline } from '../../src/compiler/world/village/
 import { placementHeight, placementRoofY } from '../../src/compiler/world/village/towerStack';
 import { buildTowerProxyMesh } from '../../src/export/targets/gltf/world/worldTowerProxy';
 import { parseWorldSource } from '../../src/project/world';
-import { publishReadonly } from '../../src/readonlyBuffer';
-import type { StructureGrid } from '../../src/compiler/structure/contract';
+
 import { compileWithStdLook } from '../support/look';
 import {
-  testWorldStructures,
+  shelter,
+  worldStructures,
   testWorldTrees,
   testWorldNaturalProps,
   VILLAGE_TREE_IMPORTS,
 } from '../support/world';
 
-const sizes = {
-  basalt_base: [8, 4, 8],
-  copper_repeat: [8, 3, 8],
-  quartz_cap: [8, 5, 8],
-  print_house: [8, 14, 8],
-} as const;
+import { withBasement } from '../support/highrise';
+const modules = {
+  'structures/basalt_base.ashfox': shelter('basalt_base', 8, 4, 8),
+  'structures/copper_repeat.ashfox': shelter('copper_repeat', 8, 3, 8),
+  'structures/quartz_cap.ashfox': shelter('quartz_cap', 8, 5, 8),
+  'structures/print_house.ashfox': shelter('print_house', 8, 14, 8),
+};
 const source = `ashfox 1
 world mesa {
   ${VILLAGE_TREE_IMPORTS}
-  ${Object.keys(sizes)
+  ${Object.keys(modules)
+    .map((path) => basename(path, '.ashfox'))
     .map((id) => `import "../structures/${id}.ashfox" as ${id};`)
     .join('\n')}
   terrain { size = 256u; chunk_size = 64u; seed = 5; hydrology { rivers = 0; lakes = false; } }
@@ -42,38 +43,11 @@ world mesa {
   }
 }`;
 // Two basement rows occupy grid space below the frame and never lift the shaft.
-const voxels = new Int32Array(8 * 6 * 8).fill(1);
-const grid: StructureGrid = {
-  id: 'basalt_base',
-  trim: testStructureCatalog.trim,
-  dataVersion: 1,
-  density: 1,
-  seed: 1,
-  size: [8, 6, 8],
-  originY: -2,
-  states: ['minecraft:air', 'minecraft:stone'].map(cell),
-  voxels: publishReadonly(voxels),
-  customTags: Array.from({ length: voxels.length }, () => null),
-  customPlacements: [],
-  floors: [],
-  rooms: [],
-  openings: [],
-  sockets: [],
-  hasRoofTrim: false,
-  roofCount: 0,
-  dormerCount: 0,
-  chimneyCount: 0,
-  semanticStats: {
-    roomCount: 0,
-    facadeCount: 0,
-    stairCount: 0,
-    weatheringCount: 0,
-    rawSetCount: 0,
-  },
-};
 const unit = parseWorldSource(source, 'mesa.ashfox');
-const catalog = new Map(testWorldStructures(unit, sizes));
-catalog.set(grid.id, { ...catalog.get(grid.id)!, emissiveAliases: {}, grid });
+const catalog = new Map(worldStructures(unit, modules));
+const base = withBasement(catalog.get('basalt_base')!, 2);
+catalog.set(base.id, base);
+const grid = base.grid!;
 const product = compileWithStdLook(unit, {
   file: 'mesa.ashfox',
   structures: catalog,

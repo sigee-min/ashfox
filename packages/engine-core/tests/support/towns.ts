@@ -1,5 +1,5 @@
 import { parseWorldSource } from '../../src/project/world';
-import { compileTestWorld, VILLAGE_TREE_IMPORTS } from './world';
+import { shelter, compileTestWorld, VILLAGE_TREE_IMPORTS } from './world';
 /** A stucco market town across a river from its outpost. */
 export const TOWN_SRC = `ashfox 1
 world medieval_town {
@@ -87,9 +87,14 @@ ${VILLAGE_TREE_IMPORTS}
   }
 }`;
 
+export const townFiles = {
+  'structures/tavern.ashfox': shelter('tavern', 8, 8, 8, 'inn'),
+  'structures/thatch_cottage.ashfox': shelter('thatch_cottage', 8, 8, 8, 'dwelling'),
+};
+export const cityFiles = {
+  'structures/tavern.ashfox': shelter('tavern', 14, 16, 12, 'inn'),
+  'structures/stone_chapel.ashfox': shelter('stone_chapel', 12, 16, 14, 'chapel'),
+  'structures/thatch_cottage.ashfox': shelter('thatch_cottage', 7, 11, 8, 'row_house'),
+};
 export const compileWalledCity = () =>
-  compileTestWorld(
-    parseWorldSource(WALLED_CITY_WORLD, 'walled_city.ashfox'),
-    { tavern: [14, 16, 12], stone_chapel: [12, 16, 14], thatch_cottage: [7, 11, 8] },
-    { tavern: 'inn', stone_chapel: 'chapel', thatch_cottage: 'row_house' },
-  );
+  compileTestWorld(parseWorldSource(WALLED_CITY_WORLD, 'walled_city.ashfox'), cityFiles);

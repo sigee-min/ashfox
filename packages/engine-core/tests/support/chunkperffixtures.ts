@@ -17,19 +17,12 @@ import { worldChunkFile } from '../../src/export/targets/gltf/world/worldManifes
 import { parseWorldSource } from '../../src/project/world';
 import {
   ALIAS_COLLISION_SRC,
-  ALIAS_ROLES,
-  ALIAS_SIZES,
+  aliasFiles,
   VILLAGE_PLANS,
-  VILLAGE_SIZES,
+  villageFiles,
   villagePlanSource,
 } from './sealvillages';
-import {
-  RIVER_PROBE_WORLD,
-  modernCitySource,
-  PERF_VILLAGE_SIZES,
-  PLAYABLE_WORLD,
-  VILLAGE_SRC,
-} from './sealworlds';
+import { RIVER_PROBE_WORLD, modernCitySource, PLAYABLE_WORLD, VILLAGE_SRC } from './sealworlds';
 import { livestockEntries } from './livestock';
 import { compileShowcaseWorld } from './showworld';
 import { THROUGH_WORLD } from './subworld';
@@ -53,10 +46,9 @@ const inline = (
   id: string,
   file: string,
   source: string,
-  sizes?: Parameters<typeof compileTestWorld>[1],
-  roles?: Parameters<typeof compileTestWorld>[2],
+  files?: Parameters<typeof compileTestWorld>[1],
 ): TerrainFixture =>
-  fixture(id, () => compileTestWorld(parseWorldSource(source, file + '.ashfox'), sizes, roles));
+  fixture(id, () => compileTestWorld(parseWorldSource(source, file + '.ashfox'), files));
 
 const parallelValley = (): WorldProduct => {
   const { config, files } = worldInputs(
@@ -77,7 +69,7 @@ const parallelValley = (): WorldProduct => {
 };
 
 const villagePlans = VILLAGE_PLANS.map(([plan, center]) =>
-  inline('village_probe', plan, villagePlanSource(plan, center), VILLAGE_SIZES),
+  inline('village_probe', plan, villagePlanSource(plan, center), villageFiles),
 );
 const midpoint = Math.ceil(villagePlans.length / 2);
 
@@ -90,15 +82,9 @@ const groups = {
     fixture('parallel_vale', parallelValley),
   ],
   settlement: [
-    inline('perf_village', 'perf_village', VILLAGE_SRC, PERF_VILLAGE_SIZES),
+    inline('perf_village', 'perf_village', VILLAGE_SRC, villageFiles),
     inline('urban_phase2_probe', 'urban_phase2_probe', modernCitySource(96)),
-    inline(
-      'village_alias_probe',
-      'explicit_auto_collision',
-      ALIAS_COLLISION_SRC,
-      ALIAS_SIZES,
-      ALIAS_ROLES,
-    ),
+    inline('village_alias_probe', 'explicit_auto_collision', ALIAS_COLLISION_SRC, aliasFiles),
   ],
   plans: villagePlans.slice(0, midpoint),
   layouts: villagePlans.slice(midpoint),

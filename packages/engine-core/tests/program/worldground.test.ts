@@ -29,7 +29,7 @@ import {
 } from '../../src/compiler/world/village/siteCheck';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { WORLD_SETTLEMENT_RADIUS_MAX } from '../../src/project/world/limits';
-import { testWorldStructures } from '../support/world';
+import { worldStructures } from '../support/world';
 
 const otherVillage = (at: Xz, radius: number) => {
   const keepouts = new SettlementKeepouts();
@@ -122,7 +122,7 @@ const flatContext = (radius: number, x: number) => {
 };
 const planOnFlatGround = (radius: number, x: number) => {
   const { ctx, source } = flatContext(radius, x);
-  const catalog = testWorldStructures(source, { hut: [4, 5, 2] }, { hut: 'dwelling' });
+  const catalog = worldStructures(source);
   assert.equal(
     placeRequestedBuildings(ctx, catalog, file, 'last', () => {}),
     null,
@@ -428,7 +428,7 @@ for (const count of [32, 64]) {
 // Compare complete plans across cold and shared contexts, with and without remote geometry.
 {
   const { ctx, source } = flatContext(26, 0);
-  const catalog = testWorldStructures(source, { hut: [4, 5, 2] }, { hut: 'dwelling' });
+  const catalog = worldStructures(source);
   const plan = (unit: typeof source) =>
     planVillageLayout(
       unit,

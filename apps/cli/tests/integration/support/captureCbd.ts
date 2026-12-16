@@ -7,8 +7,10 @@ import {
   streetConfig,
   streetModels,
 } from '../../../../../packages/engine-core/tests/support/streetModels';
-import { readBlock } from '../../../../../packages/engine-core/tests/support/highrise';
-import { STUB_SIZES } from '../../../../../packages/engine-core/tests/support/towerproxy';
+import {
+  readBlock,
+  blockDimensions,
+} from '../../../../../packages/engine-core/tests/support/highrise';
 import { streetFile } from './worldgates';
 import { captureWorldFrames, declaredWorldShot, type WorldShot } from './worldcapture';
 
@@ -59,7 +61,7 @@ const cbdFile = (root: string, dressed: boolean) => {
     name,
     path: name + '.ashfox',
   }));
-  const buildings = (dressed ? Object.keys(STUB_SIZES) : []).map((id) => {
+  const buildings = (dressed ? Object.keys(blockDimensions) : []).map((id) => {
     const file = 'assets/structures/blocks/' + id + '.ashfox';
     const source = readBlock(file);
     assert.ok(source);

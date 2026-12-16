@@ -33,6 +33,7 @@ import {
 } from '../../src/exports/worldSdk';
 import { parseWorldSource } from '../../src/project/world';
 import { TOWN_SRC } from '../support/towns';
+import { houses } from '../support/worldcivil';
 import { compileTestWorld, VILLAGE_TREE_IMPORTS } from '../support/world';
 
 const URBAN_TERRAIN_TILES = [
@@ -230,13 +231,11 @@ for (const id of blocks)
 // 3. modern_urban emits oriented E-W & N-S road paint, 0.18m curb profile, and recessed drains.
 const urbanA = compileTestWorld(
   parseWorldSource(MODERN_CITY_SRC, 'urban_phase1_probe.ashfox'),
-  {},
-  { timber_house: 'row_house' },
+  houses,
 );
 const urbanB = compileTestWorld(
   parseWorldSource(MODERN_CITY_SRC, 'urban_phase1_probe.ashfox'),
-  {},
-  { timber_house: 'row_house' },
+  houses,
 );
 assert.deepEqual(urbanA.heightfield.roadSurface, urbanB.heightfield.roadSurface, 'deterministic');
 
@@ -311,13 +310,7 @@ assert.ok(raisedSidewalkQuads > 0, `0.18m raised sidewalk quads emitted (${raise
 assert.ok(recessedDrainQuads > 0, `0.06m recessed drain quads emitted (${recessedDrainQuads})`);
 
 // 4. Non-modern regimes emit ZERO modern urban road tiles (zero regression on medieval & district).
-const medieval = compileTestWorld(
-  parseWorldSource(TOWN_SRC, 'medieval_town.ashfox'),
-  {},
-  {
-    timber_house: 'row_house',
-  },
-);
+const medieval = compileTestWorld(parseWorldSource(TOWN_SRC, 'medieval_town.ashfox'));
 const medievalTileCounts = countResolvedTiles(medieval);
 for (const tile of URBAN_TERRAIN_TILES) {
   assert.equal(medievalTileCounts.get(tile) ?? 0, 0, `medieval_town omits ${tile}`);

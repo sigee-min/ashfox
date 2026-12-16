@@ -4,7 +4,7 @@ import { livestockEntries, livestockFiles, livestockImports } from './livestock'
 import type { DirectoryFile, DirectoryWorkspace } from '../../src/project/directory/contract';
 import { readDirectoryWorkspace } from '../../src/project/directory/read';
 import { VILLAGE_TREE_SPECIES } from './trees';
-import { VILLAGE_TREE_IMPORTS } from './world';
+import { COTTAGE, VILLAGE_TREE_IMPORTS } from './world';
 
 // A non-showcase world whose dwellings house villagers, rendered by the hamlet's own small
 // `npc_villager` archetype model; the model takes its rig and clips from a workspace package.
@@ -29,15 +29,6 @@ ${modelImport}
       cottage as west_home;
     }
   }
-}
-`;
-
-const COTTAGE = `ashfox 1
-structure cottage {
-  size = (7b, 5b, 7b);
-  traits { tags = [dwelling]; }
-  palette { plank = oak_planks; }
-  box { from = (0b, 0b, 0b); to = (6b, 0b, 6b); block = plank; }
 }
 `;
 

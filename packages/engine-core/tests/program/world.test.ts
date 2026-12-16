@@ -44,7 +44,7 @@ const assertResidentImports = (): void => {
     );
   assert.equal(resolve('people').byArchetype.get('miner'), models.byArchetype.get('npc_villager'));
   assert.throws(() => resolve('others'), /model providing/);
-  const world = compileTestWorld(unit, { cottage: [7, 5, 7] }, { cottage: 'dwelling' });
+  const world = compileTestWorld(unit);
   assert.ok(world.worldState.life?.residentModels.length, 'residents consume model imports');
   const { stamps } = kitReferences(testKits);
   assertWorldResidentModels(unit, world, HAMLET_WORLD_PATH, models, stamps);

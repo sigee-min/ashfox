@@ -23,7 +23,7 @@ import { districtSelector } from '../../src/compiler/world/village/districts';
 import { createRecordScope } from '../../src/project/stdlib/records';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { parseWorldSource } from '../../src/project/world';
-import { testWorldStructures, testWorldTrees, VILLAGE_TREE_IMPORTS } from '../support/world';
+import { shelter, worldStructures, testWorldTrees, VILLAGE_TREE_IMPORTS } from '../support/world';
 import { compileWithStdLook, STD_LOOK_LIBRARY } from '../support/look';
 import { makeCtx } from '../support/dressing';
 
@@ -219,7 +219,10 @@ const build = (tag: string) =>
     {
       file,
       trees: testWorldTrees(unit),
-      structures: testWorldStructures(unit, { warehouse: [8, 8, 8] }, { warehouse: tag }),
+      structures: worldStructures(
+        { ...unit, entryImports: unit.entryImports.filter((i) => i.alias !== 'custom') },
+        { 'worlds/warehouse.ashfox': shelter('warehouse', 8, 8, 8, tag) },
+      ),
     },
     ambient,
     profiles,

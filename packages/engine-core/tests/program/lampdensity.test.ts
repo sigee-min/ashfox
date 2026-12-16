@@ -313,13 +313,16 @@ assert.equal(
   JSON.stringify(modern.settlements[0]!.village!.props),
   'lamp placement is deterministic',
 );
+// Each of the four masonry facades supports an awning and both neon sign orientations.
+for (const asset of ['shop_awning', 'neon_sign_vertical', 'neon_sign_horizontal'])
+  assert.equal(modern.settlements[0]!.village!.props.filter((p) => p.asset === asset).length, 4);
 // Pin accepted grid poses and the corresponding grate surface together.
 assert.equal(
   createHash('sha256')
     .update(JSON.stringify(modern.settlements[0]!.village!.props))
     .update(modern.heightfield.roadSurface)
     .digest('hex'),
-  'bac0152176f1ec845107bc9c9c3d41f42831e5b01993dede7da4c7484aaa24cf',
+  '7c61a2d8deb32396ca19442fe9f310bdf55f4f30f55ba845db3dc2ad7105eee5',
 );
 
 for (const count of [64, 128]) {

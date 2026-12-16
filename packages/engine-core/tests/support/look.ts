@@ -15,7 +15,7 @@ export const fixtureProfile = (
   );
 import { resolveCivilProfiles } from '../../src/compiler/world/civilProfiles';
 import { resolveStampKits } from '../../src/compiler/world/stampKits';
-import { resolveStructureCatalog } from '../../src/compiler/structure/tiles/catalog';
+import { resolveWorldStructureCatalog } from '../../src/compiler/directory/world';
 import { createRecordScope } from '../../src/project/stdlib/records';
 import { STD_INDEX } from './defaults';
 import { testCameraResolver } from './camera';
@@ -115,22 +115,18 @@ export const testWorldContext = (unit: WorldSourceUnit, file: string) => ({
   resolvePreset: createPresetLookResolver(file, repoSource()),
 });
 
-import { resolveGrowth } from '../../src/compiler/world/growth';
+import { testGrowth } from './fixtures';
 // Only unmodified standard fixtures share parsed records. Overrides need their own module scope.
 const scope = createRecordScope(
   [...STD_LOOK_LIBRARY.keys()].map(virtualLibraryLogicalPath),
   repoSource(),
 );
 const { records } = scope;
-const testGrowth = resolveGrowth(scope);
+
 export const testBridgeProfiles = resolveCivilProfiles(records);
 export const testBiomes = testBridgeProfiles.biomes.map((b) => b.id);
 export const testClimates = testBridgeProfiles.labels;
-export const testStructureCatalog = {
-  ...resolveStructureCatalog(records),
-  growth: testGrowth,
-  biomeIds: new Set(testBiomes),
-};
+export const testStructureCatalog = resolveWorldStructureCatalog(records, testGrowth);
 import { compileSubterraneanCaves } from '../../src/compiler/world/subterranean';
 export const compileTestCaves = compileSubterraneanCaves.bind(null, testBridgeProfiles.cave);
 export const testThemes = Object.freeze({

@@ -1,3 +1,4 @@
+import { townFiles, TOWN_SRC } from '../support/towns';
 import { district } from '../support/district';
 import assert from 'node:assert/strict';
 
@@ -12,7 +13,6 @@ import {
 import type { WorldLifeState } from '../../src/compiler/world/village/lifeTypes';
 import { parseWorldSource } from '../../src/project/world';
 import { assertEveryoneWalks } from '../support/lifewalk';
-import { TOWN_SRC } from '../support/towns';
 import { compileTestWorld, compileTerrain } from '../support/world';
 
 const lifeOf = (w: WorldProduct): WorldLifeState => {
@@ -164,8 +164,7 @@ assertEveryoneWalks(millbank, lifeOf(millbank));
 const roughTown = (): WorldProduct =>
   compileTestWorld(
     parseWorldSource(TOWN_SRC.replace(/seed = \d+/, 'seed = 259'), 'rough_town.ashfox'),
-    {},
-    { tavern: 'inn', thatch_cottage: 'dwelling' },
+    townFiles,
   );
 const rough = roughTown();
 assertEveryoneWalks(rough, lifeOf(rough));

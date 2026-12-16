@@ -1,8 +1,6 @@
 import { registerTest } from '../support/pending';
 import { testArchTiles, testLayer } from '../support/atlas';
-import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
-import { compileStructureUnits, parseStructureSource } from '../../src';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { distToSegment2d } from '../../src/compiler/world/village/contract';
 
@@ -10,13 +8,7 @@ import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldG
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { parseWorldSource } from '../../src/project/world';
 import { compileWalledCity } from '../support/towns';
-import {
-  VILLAGE_TREE_IMPORTS,
-  compileTestWorld,
-  testWorldKits,
-  testWorldTrees,
-} from '../support/world';
-import { compileWithStdLook } from '../support/look';
+import { VILLAGE_TREE_IMPORTS, compileTestWorld } from '../support/world';
 
 const validator = require('gltf-validator') as {
   validateBytes: (
@@ -141,43 +133,15 @@ ${VILLAGE_TREE_IMPORTS}
     buildings { tower_block as sector_core; }
   }
 }`;
-const towerStruct = compileStructureUnits(
-  testStructureCatalog,
-  'tower_block.ashfox',
-  new Map([
-    [
-      'tower_block.ashfox',
-      parseStructureSource(
-        `ashfox 1
+const metroUnit = parseWorldSource(SCIFI_METROPOLIS, 'metro.ashfox');
+const metroProd = compileTestWorld(metroUnit, {
+  'structures/tower_block.ashfox': `ashfox 1
 structure tower_block {
+  traits { tags = [row_house]; }
   size = (7b, 8b, 7b);
   palette { wall = stone_bricks; }
   box { from = (0b, 0b, 0b); to = (6b, 7b, 6b); block = wall; }
 }`,
-        'tower_block.ashfox',
-      ),
-    ],
-  ]),
-  {},
-  (_o, spec) => spec,
-);
-const metroUnit = parseWorldSource(SCIFI_METROPOLIS, 'metro.ashfox');
-const metroProd = compileWithStdLook(metroUnit, {
-  trees: testWorldTrees(metroUnit),
-  structures: new Map([
-    ...testWorldKits(),
-    [
-      'tower_block',
-      {
-        id: 'tower_block',
-        building: testStructureCatalog.building(['row_house']),
-        size: towerStruct.grid.size,
-        emissiveAliases: {},
-        grid: towerStruct.grid,
-      },
-    ],
-  ]),
-  file: 'metro.ashfox',
 });
 const metroAudit = evaluateWorldAudit(metroProd);
 assert.equal(

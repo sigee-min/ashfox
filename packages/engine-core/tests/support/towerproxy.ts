@@ -4,14 +4,9 @@ import { compileTestWorld } from './world';
 
 // Shared by the tower proxy units (towerproxy, towerbudget).
 
-export const STUB_SIZES = {
-  foyer: [16, 9, 16],
-  concourse: [32, 9, 16],
-  storey: [16, 5, 16],
-  attic: [16, 9, 16],
-} as const;
+import { blockDimensions } from './highrise';
 
-const MODULES = Object.keys(STUB_SIZES);
+const MODULES = Object.keys(blockDimensions);
 
 export const WALL =
   'streetwall { podiums = [concourse, foyer]; variants = [storey]; crown = attic; floors = (20, 40); }';
@@ -32,7 +27,7 @@ export const compileBareTowerProxyWorld = (extent = 320): WorldProduct =>
   compileTestWorld(parseWorldSource(towerProxyWorld('', extent), 'w.ashfox'));
 
 export const compileTowerProxyWorld = (extent = 320): WorldProduct =>
-  compileTestWorld(parseWorldSource(towerProxyWorld(WALL, extent), 'w.ashfox'), STUB_SIZES);
+  compileTestWorld(parseWorldSource(towerProxyWorld(WALL, extent), 'w.ashfox'));
 
 export const glbJson = (glb: Uint8Array) => {
   const view = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);

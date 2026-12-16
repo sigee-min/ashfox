@@ -23,14 +23,19 @@ ${body}
 const SCATTER = (asset: string, biome = 'any'): string =>
   `  scatter grove { asset = ${asset}; biome = ${biome}; density = 0.3; min_spacing = 8; avoid = [settlements]; }`;
 
-const expectImportFailure = (label: string, source: string, fragments: readonly string[]): void => {
+const expectImportFailure = (
+  label: string,
+  source: string,
+  fragments: readonly string[],
+  diagnosticFile = 'tree_gate.ashfox',
+): void => {
   const unit = parseWorldSource(source, 'tree_gate.ashfox');
   assert.throws(
     () => compileTestWorld(unit),
     (err: unknown) => {
       assert.ok(err instanceof WorldInputError, `${label}: WorldInputError`);
       assert.equal(err.detail.code, 'world.import', `${label}: code`);
-      assert.equal(err.detail.file, 'tree_gate.ashfox', `${label}: file`);
+      assert.equal(err.detail.file, diagnosticFile, `${label}: file`);
       assert.ok(err.detail.span, `${label}: points at the authored rule`);
       for (const f of fragments)
         assert.ok(err.message.includes(f), `${label}: ${f} in ${err.message}`);
@@ -116,6 +121,15 @@ const unit = parseWorldSource(
   'tree_gate.ashfox',
 );
 assert.deepEqual(Object.keys(testWorldTrees(unit)).sort(), ['english_oak', 'scots_pine']);
+expectImportFailure(
+  'missing file with a known species alias',
+  treeWorld(['english_oak'], SCATTER('english_oak')).replace(
+    'trees/english_oak.ashfox',
+    'trees/missing.ashfox',
+  ),
+  ['trees/missing.ashfox'],
+  'assets/worlds/tree_gate.ashfox',
+);
 const product = compileTestWorld(unit);
 const oak = product.pois.find((poi) => poi.name === 'old_oak');
 assert.deepEqual(oak?.position, [2.5, 0, 3.5]);

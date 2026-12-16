@@ -47,6 +47,7 @@ export const testTreePackage = (ids: readonly TreeSpeciesId[] = VILLAGE_TREE_SPE
 });
 
 interface TestStampCatalog {
+  readonly imports: ReadonlyMap<string, string>;
   readonly trees: WorldTreeCatalog;
   readonly naturalProps: WorldNaturalCatalog;
   /** Every fort and bridge kit structure and its `alias.design` slices, keyed by alias. */
@@ -77,13 +78,10 @@ export const loadTestStampCatalog = (): TestStampCatalog => {
   ];
   const entry = 'assets/worlds/stamp_catalog.ashfox';
   const source = `ashfox 1\nworld stamp_catalog {\n${imports.join('\n')}\n  terrain { size = 64u; chunk_size = 64u; }\n}\n`;
-  const resolved = resolveWorldStructures(
-    testStructureCatalog,
-    parseWorldSource(source, entry),
-    entry,
-    (p) => files.get(p),
-  );
+  const unit = parseWorldSource(source, entry);
+  const resolved = resolveWorldStructures(testStructureCatalog, unit, entry, (p) => files.get(p));
   cached = {
+    imports: new Map(unit.entryImports.map((i) => [i.alias, i.path])),
     trees: resolved.trees,
     naturalProps: resolved.naturalProps,
     kits: resolved.structures,

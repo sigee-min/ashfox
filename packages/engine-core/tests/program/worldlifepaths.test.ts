@@ -1,3 +1,4 @@
+import { townFiles, WALLED_CITY_WORLD } from '../support/towns';
 import { testThemes } from '../support/look';
 import { testStructureCatalog } from '../support/look';
 import { testFixtures } from '../support/fixtures';
@@ -17,7 +18,6 @@ import {
 } from '../../src/compiler/world/village/walkGrid';
 import { parseWorldSource } from '../../src/project/world';
 import { assertEveryoneWalks, checkedRoutes } from '../support/lifewalk';
-import { WALLED_CITY_WORLD } from '../support/towns';
 import { compileTestWorld } from '../support/world';
 
 const MIN_CANDIDATES = 150;
@@ -344,11 +344,7 @@ const testResidentProps = (s: WorldCompiledSettlement): void => {
   }
 };
 
-const city = compileTestWorld(
-  parseWorldSource(WALLED_CITY_WORLD, 'walled_city.ashfox'),
-  {},
-  { tavern: 'inn', thatch_cottage: 'dwelling' },
-);
+const city = compileTestWorld(parseWorldSource(WALLED_CITY_WORLD, 'walled_city.ashfox'), townFiles);
 const dressing = city.settlements.flatMap((s) => s.village?.props ?? []);
 for (const [kind, minimum] of Object.entries({
   kerb: 178,

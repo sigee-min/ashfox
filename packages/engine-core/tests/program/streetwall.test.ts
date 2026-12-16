@@ -1,5 +1,5 @@
 import { registerTest } from '../support/pending';
-import { STUB_SIZES } from '../support/towerproxy';
+import { blockDimensions } from '../support/highrise';
 import assert from 'node:assert/strict';
 
 import type { WorldStructureRef } from '../../src/compiler/world/contract';
@@ -18,7 +18,7 @@ import { compileTestWorld } from '../support/world';
 
 // #503: a boulevard `streetwall` lines both frontages with stacked towers on 16b and 32b podiums.
 
-const MODULES = Object.keys(STUB_SIZES);
+const MODULES = Object.keys(blockDimensions);
 
 const failsWith = (code: string) => (error: unknown) =>
   error instanceof WorldInputError && error.detail.code === code;
@@ -167,9 +167,9 @@ const testBoundaries = (section: BoulevardSection): void => {
   assert.deepEqual(empty.continuity, [0, 0]);
   testCrossingContinuity(section, spec);
   const tall = parseWorldSource(world(AXIS, `${WALL} floors = (100, 110);`), 'w.ashfox');
-  assert.throws(() => compileTestWorld(tall, STUB_SIZES), failsWith('world.layout'), 'height');
+  assert.throws(() => compileTestWorld(tall), failsWith('world.layout'), 'height');
   const diagonal = parseWorldSource(world('from = (-48, -48); to = (48, 48);', WALL), 'w.ashfox');
-  assert.throws(() => compileTestWorld(diagonal, STUB_SIZES), failsWith('world.layout'), 'axis');
+  assert.throws(() => compileTestWorld(diagonal), failsWith('world.layout'), 'axis');
   const bad: readonly [string, string][] = [
     [`${WALL} height = 3;`, 'world.syntax'],
     [`${WALL} floors = (30, 30);`, 'world.syntax'],

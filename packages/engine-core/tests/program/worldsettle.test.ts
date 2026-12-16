@@ -38,7 +38,6 @@ ${body}
 }`;
 
 const bodyLine = world('').split('\n').length - 1;
-const HALL = { hall: [12, 6, 4] as const };
 
 // Imports are structure sources consumed by `buildings`; footprints are never authored.
 assert.throws(
@@ -74,14 +73,28 @@ assert.throws(
 );
 
 // The footprint is the structure size, oriented by facing, and every consumer shares the test.
-const eastHall = compileTestWorld(
-  parseWorldSource(
-    world(
-      'settlement s { at = (0, 0); radius = 10; buildings { use a : hall { offset = (0, 0, 0); facing = east; } } }',
-    ),
-    'w.ashfox',
+const hallUnit = parseWorldSource(
+  world(
+    'settlement s { at = (0, 0); radius = 10; buildings { use a : hall { offset = (0, 0, 0); facing = east; } } }',
   ),
-  HALL,
+  'w.ashfox',
+);
+const eastHall = compileTestWorld(hallUnit);
+const hallGrid = eastHall.structures!.hall!.grid!;
+assert.deepEqual(hallGrid.size, [12, 6, 4]);
+assert.ok(hallGrid.voxels.some((v) => v > 0));
+const repeat = compileTestWorld(hallUnit);
+assert.deepEqual(repeat.structures!.hall!.grid!.voxels, hallGrid.voxels);
+assert.deepEqual(repeat.settlements, eastHall.settlements);
+assert.throws(
+  () =>
+    compileTestWorld({
+      ...hallUnit,
+      entryImports: hallUnit.entryImports.map((i) =>
+        i.alias === 'hall' ? { ...i, path: '../structures/missing.ashfox' } : i,
+      ),
+    }),
+  failsWith('world.import'),
 );
 const placed = eastHall.settlements[0]!.placements[0]!;
 assert.deepEqual(placed.footprint, [12, 4]);
@@ -108,7 +121,6 @@ assert.throws(
   }`),
         'w.ashfox',
       ),
-      HALL,
     ),
   failsWith('world.layout', `line:${bodyLine + 4}:7`),
 );
@@ -126,7 +138,6 @@ const roadWorld = compileTestWorld(
   road high { from = town; to = (40, 0); width = 4; max_slope = 0.4; surface = dirt; }`),
     'w.ashfox',
   ),
-  HALL,
 );
 const town = roadWorld.settlements[0]!;
 const road = roadWorld.roads[0]!;
@@ -155,7 +166,6 @@ assert.throws(
         ),
         'w.ashfox',
       ),
-      HALL,
     ),
   failsWith('world.bounds'),
   'a footprint corner past the map edge fails',

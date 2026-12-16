@@ -1,19 +1,11 @@
-import { VILLAGE_TREE_IMPORTS } from './world';
+import { shelter, VILLAGE_TREE_IMPORTS } from './world';
 
-export const ALIAS_SIZES = {
-  tavern: [12, 14, 10] as const,
-  blacksmith: [10, 12, 10] as const,
-  timber_house: [8, 12, 8] as const,
-  thatch_cottage: [8, 10, 8] as const,
+export const aliasFiles = {
+  'structures/tavern.ashfox': shelter('tavern', 12, 14, 10, 'inn'),
+  'structures/blacksmith.ashfox': shelter('blacksmith', 10, 12, 10, 'forge'),
+  'structures/timber_house.ashfox': shelter('timber_house', 8, 12, 8, 'dwelling'),
+  'structures/thatch_cottage.ashfox': shelter('thatch_cottage', 8, 10, 8, 'dwelling'),
 };
-
-export const ALIAS_ROLES = {
-  tavern: 'inn' as const,
-  blacksmith: 'forge' as const,
-  timber_house: 'dwelling' as const,
-  thatch_cottage: 'dwelling' as const,
-};
-
 const BASE_IMPORTS = `
   import "../structures/tavern.ashfox" as tavern;
   import "../structures/blacksmith.ashfox" as blacksmith;
@@ -46,11 +38,11 @@ export const ALIAS_COLLISION_SRC = wrapInfillWorld(`
     }
   }`);
 
-export const VILLAGE_SIZES = {
-  tavern: [14, 16, 12] as const,
-  blacksmith: [12, 14, 10] as const,
-  timber_house: [10, 14, 10] as const,
-  thatch_cottage: [10, 12, 9] as const,
+export const villageFiles = {
+  'structures/tavern.ashfox': shelter('tavern', 14, 16, 12),
+  'structures/blacksmith.ashfox': shelter('blacksmith', 12, 14, 10),
+  'structures/timber_house.ashfox': shelter('timber_house', 10, 14, 10),
+  'structures/thatch_cottage.ashfox': shelter('thatch_cottage', 10, 12, 9),
 };
 
 export const wrapWorld = (

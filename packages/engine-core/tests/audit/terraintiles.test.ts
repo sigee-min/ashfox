@@ -1,9 +1,6 @@
-import { terrainTiles } from '../support/atlas';
-import { testLayer } from '../support/atlas';
-import { testRecord, testTiles } from '../support/atlas';
+import { terrainTiles, testLayer, testRecord, testTiles, leafSpecies } from '../support/atlas';
 import { testSurfaceCatalog } from '../support/look';
 import assert from 'node:assert/strict';
-import { LEAF_SPECIES_IDS } from '../support/species';
 
 import { buildPackedStructureAtlases } from '../../src/compiler/structure/mesh/atlasLayers';
 
@@ -319,7 +316,7 @@ const reliefCases = [
   { id: 'cobblestone', baseline: 0.28334563, joint: 0x464a50 },
   { id: 'bricks', baseline: 0.275053315, joint: 0xafa392 },
   { id: 'oak_planks', joint: 0x5a3e1f },
-  ...LEAF_SPECIES_IDS.map((species) => ({ id: 'leaf_' + species })),
+  ...leafSpecies.map((species) => ({ id: 'leaf_' + species })),
   { id: 'leaves' },
   { id: 'spruce_log_side' },
   { id: 'timber_trim' },

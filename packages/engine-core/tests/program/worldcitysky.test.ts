@@ -16,7 +16,7 @@ const gltfValidator = require('gltf-validator') as {
 };
 import { resolveAerialPerspectiveProfile } from '../../../../packages/library/sdk/three/adapters/v185';
 import { WORLD_ATMO_TUNING } from '../../../../packages/library/sdk/spec';
-import { buildStructureGlbBytes, parseStructureSource } from '../../src';
+import { buildStructureGlbBytes } from '../../src';
 import { deriveTimeStages } from '../../src/compiler/world/atmoLook';
 import { districtAt, type DistrictZoning } from '../../src/compiler/world/village/districts';
 import {
@@ -76,11 +76,7 @@ const checkDistricts = (): void => {
   for (const seed of [41, 73]) {
     assert.throws(() => districtWorld(seed, ''), /non-empty district/);
     const plan = (districts?: string, required = false) =>
-      compileTestWorld(
-        districtWorld(seed, districts, required),
-        { house: [6, 5, 6] },
-        { house: 'row_house' },
-      ).settlements[0]!;
+      compileTestWorld(districtWorld(seed, districts, required)).settlements[0]!;
     assert.throws(() => plan('outskirts_farmland', true), /building district.*home/);
     for (const [allowed, buildings, farms] of [
       [undefined, true, true],
@@ -113,17 +109,9 @@ const compileSkyline = async () => {
   // 1. All 5 modular skyline structures compile deterministically & pass Khronos glTF.
   const first = roomSeries();
   const second = roomSeries();
-  const compiledByName = new Map<
-    string,
-    {
-      readonly product: ReturnType<typeof first>;
-      readonly role: string | undefined;
-    }
-  >();
+  const compiledByName = new Map<string, ReturnType<typeof first>>();
   for (const name of MODERN_STRUCTS) {
-    const file = `${name}.ashfox`;
     const src = skylineSource(name);
-    const ast = parseStructureSource(src, file);
     const a = first(src);
     const b = second(src);
     const glbA = withNodeBytes(() => buildStructureGlbBytes(a));
@@ -134,11 +122,11 @@ const compileSkyline = async () => {
     assert.ok(a.grid.openings.length >= 2, `${name} must declare facade openings`);
     const report = await gltfValidator.validateBytes(glbA);
     assert.equal(report.issues.numErrors, 0, `${name} GLB failed Khronos validation`);
-    compiledByName.set(name, { product: a, role: ast.traits.tags[0] });
+    compiledByName.set(name, a);
   }
 
   // Verify stepped height progression across the 5 modular structures.
-  const h = (n: (typeof MODERN_STRUCTS)[number]) => compiledByName.get(n)!.product.grid.size[1];
+  const h = (n: (typeof MODERN_STRUCTS)[number]) => compiledByName.get(n)!.grid.size[1];
   assert.ok(h('offices') > h('suites'), 'tower > midrise');
   assert.ok(h('suites') > h('kiosk'), 'midrise > corner cafe');
   assert.ok(h('suites') > h('deli'), 'midrise > alley shophouse');
@@ -274,26 +262,9 @@ ${VILLAGE_TREE_IMPORTS}
   }
 }`;
   const worldAst = parseWorldSource(urbanWorldSrc, 'modern_skyline_probe.ashfox');
-  const sizes = Object.fromEntries(
-    MODERN_STRUCTS.map((n) => [n, compiledByName.get(n)!.product.grid.size]),
-  );
-  const roles = Object.fromEntries(MODERN_STRUCTS.map((n) => [n, compiledByName.get(n)!.role!]));
-  const compiledWorld = compileTestWorld(worldAst, sizes, roles);
-  const hydrated = {
-    ...compiledWorld,
-    structures: Object.fromEntries(
-      MODERN_STRUCTS.map((n) => [
-        n,
-        {
-          id: n,
-          size: compiledByName.get(n)!.product.grid.size,
-          building: testStructureCatalog.building([compiledByName.get(n)!.role!]),
-          emissiveAliases: {},
-          grid: compiledByName.get(n)!.product.grid,
-        },
-      ]),
-    ),
-  };
+  const hydrated = compileTestWorld(worldAst);
+  for (const name of MODERN_STRUCTS)
+    assert.deepEqual(hydrated.structures![name]!.grid!.size, compiledByName.get(name)!.grid.size);
   assert.equal(hydrated.worldState.urbanStageLighting, true);
   assert.equal(hydrated.worldState.maxPointLights, 24);
 

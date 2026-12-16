@@ -198,18 +198,14 @@ ${VILLAGE_TREE_IMPORTS}
   }
 }`;
 
-const VILLAGE_SIZES = {
-  tavern: [14, 16, 12] as const,
-  blacksmith: [12, 14, 10] as const,
-  timber_house: [10, 14, 10] as const,
-};
+import { villageFiles } from '../support/sealvillages';
 
 const run = async (): Promise<void> => {
   const forestBundle = buildWorldGltfBundle(
     compileTestWorld(parseWorldSource(FOREST_WORLD, 'forest.ashfox')),
   );
   const villageBundle = buildWorldGltfBundle(
-    compileTestWorld(parseWorldSource(VILLAGE_WORLD, 'village.ashfox'), VILLAGE_SIZES),
+    compileTestWorld(parseWorldSource(VILLAGE_WORLD, 'village.ashfox'), villageFiles),
   );
 
   const checkBundle = async (

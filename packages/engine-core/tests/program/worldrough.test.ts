@@ -6,7 +6,7 @@ import { distToPlacementBox } from '../../src/compiler/world/footprint';
 import { distToPolyline2d } from '../../src/compiler/world/landUse';
 import { parseWorldSource } from '../../src/project/world';
 import { MAX_STEP_M, solidSurface } from '../support/ground';
-import { TOWN_SRC, WALLED_CITY_WORLD } from '../support/towns';
+import { TOWN_SRC, WALLED_CITY_WORLD, townFiles, cityFiles } from '../support/towns';
 import { compileTestWorld } from '../support/world';
 
 type Xz = readonly [number, number];
@@ -89,19 +89,15 @@ const withSeed = (src: string, seed: number): string => src.replace(/seed = \d+/
 // street, a wall or a stair standing across somebody's way.
 for (const seed of [259, 444]) {
   const unit = parseWorldSource(withSeed(TOWN_SRC, seed), 'rough_town.ashfox');
-  const roles = { tavern: 'inn', thatch_cottage: 'dwelling' } as const;
-  assertWalkable(`town ${seed}`, compileTestWorld(unit, {}, roles));
+
+  assertWalkable(`town ${seed}`, compileTestWorld(unit, townFiles));
 }
 
 let flights = 0;
 // 666 squeezes a house between two party walls on different levels.
 for (const seed of [37, 185, 296, 370, 666]) {
   const unit = parseWorldSource(withSeed(WALLED_CITY_WORLD, seed), 'rough_city.ashfox');
-  const city = compileTestWorld(
-    unit,
-    { tavern: [14, 16, 12], stone_chapel: [12, 16, 14], thatch_cottage: [7, 11, 8] },
-    { tavern: 'inn', stone_chapel: 'chapel', thatch_cottage: 'row_house' },
-  );
+  const city = compileTestWorld(unit, cityFiles);
   assertWalkable(`city ${seed}`, city);
   flights += (city.civilBlocks ?? []).filter(
     (b) => b.kind === 'staircase' && b.shape === 'stair',

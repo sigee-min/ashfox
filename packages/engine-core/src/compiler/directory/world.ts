@@ -10,7 +10,7 @@ import {
 } from '../../project/directory/declarations';
 import { resolveStructureCatalog, type StructureCatalog } from '../structure/tiles/catalog';
 import { resolveWorkspaceImport } from '../../project/directory/closure';
-import { createRecordScope } from '../../project/stdlib/records';
+import { createRecordScope, type RecordRegistry } from '../../project/stdlib/records';
 import { createCameraLookup } from './resources';
 import { resolveWorldCameraViews } from '../camera/views';
 import type { WorldCompileInputs } from '../world/compileCatalogs';
@@ -195,6 +195,12 @@ const validateSurfaceBindings = (
   return leafBlocks;
 };
 
+export const resolveWorldStructureCatalog = (records: RecordRegistry, growth: Growth) => ({
+  ...resolveStructureCatalog(records),
+  growth,
+  biomeIds: new Set(records.all('biome').map((b) => b.id)),
+});
+
 export const resolveWorldStructures = (
   catalog: StructureCatalog & { growth: Growth; biomeIds: ReadonlySet<string> },
   unit: WorldSourceUnit,
@@ -297,11 +303,7 @@ const readWorldEntry = (
       request,
       { unit, ...viewContext },
     );
-  const catalog = {
-    ...resolveStructureCatalog(scope.records),
-    growth,
-    biomeIds: new Set(scope.records.all('biome').map((b) => b.id)),
-  };
+  const catalog = resolveWorldStructureCatalog(scope.records, growth);
   const stampKits = resolveStampKits(scope.records);
   const resolved = resolveWorldStructures(
     catalog,

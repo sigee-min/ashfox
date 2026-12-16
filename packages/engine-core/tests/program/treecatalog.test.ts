@@ -17,7 +17,7 @@ import { evaluateGlbPerformance } from '../../src/audit/model/performance';
 import { assertSourceBudget } from '../../src/compiler/directory/checks';
 import { barkBlocks as TREE_BARK_BLOCKS } from '../support/blocks';
 import { TREE_SCALE_TIERS, type TreeSpeciesId } from '../../src/compiler/world/treeCatalog';
-import { LEAF_SPECIES_IDS } from '../support/species';
+import { leafSpecies } from '../support/atlas';
 import { loadShowcaseWorkspaceCached, loadStdLibsCached } from '../support/showcasecache';
 import { testStructureSource } from '../support/structuresource';
 
@@ -59,7 +59,7 @@ for (const id of speciesIds) {
     assert.equal(meta.barkBlock, 'deadwood_log', 'only deadwood snags are leafless');
   } else {
     assert.ok(
-      LEAF_SPECIES_IDS.some((id) => id === meta.defaultLeafSpecies),
+      leafSpecies.some((id) => id === meta.defaultLeafSpecies),
       `${id} leaf tile`,
     );
   }

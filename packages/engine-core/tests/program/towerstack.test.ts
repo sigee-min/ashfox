@@ -6,7 +6,7 @@ import { collectStructureLighting } from '../../src/compiler/world/worldState';
 import { compileWorldLife } from '../../src/compiler/world/village/life';
 import { placementWorldPoint } from '../../src/compiler/world/footprint';
 import { roomFrameBox, placedBox } from '../../src/compiler/world/lightEnclosure';
-import { STUB_SIZES } from '../support/towerproxy';
+
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { checkWorldChunkByteBudget } from '../../src/audit/world/chunkPerf';
@@ -18,7 +18,7 @@ import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/world
 import { buildPlacementWindowToneGrid } from '../../src/export/targets/gltf/world/worldWindowLod';
 import { waitForMeshoptEncoder } from '../../src/index';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
-import { compileTestWorld } from '../support/world';
+import { shelter, compileTestWorld } from '../support/world';
 import {
   compileWithStdLook,
   testWorldAmbient,
@@ -92,10 +92,10 @@ const testGrammar = (): void => {
 const towerPlacement = (product: WorldProduct): WorldCompiledPlacement =>
   product.settlements[0]!.placements.find((p) => p.alias === 'spire_one')!;
 
-const testStubComposition = (): void => {
+const testStackComposition = (): void => {
   const unit = parseWorldSource(world(tower(40)), 'w.ashfox');
-  const a = compileTestWorld(unit, STUB_SIZES);
-  const b = compileTestWorld(unit, STUB_SIZES);
+  const a = compileTestWorld(unit);
+  const b = compileTestWorld(unit);
   assert.equal(JSON.stringify(a.settlements), JSON.stringify(b.settlements), 'deterministic');
   const podium = towerPlacement(a);
   assert.equal(podium.stack?.levels.length, 41, '40 shaft repeats plus a crown');
@@ -110,15 +110,15 @@ const testStubComposition = (): void => {
   assert.equal(modules.at(-1)!.position[1], podium.position[1] + 209);
   assert.ok(modules.every((p) => p.position[0] === podium.position[0]));
   assert.equal(stackedPlacements(a.settlements[0]!.placements), expanded, 'one cached expansion');
-  const mismatch = { ...STUB_SIZES, attic: [12, 9, 16] as const };
+  const mismatch = { 'structures/blocks/attic.ashfox': shelter('attic', 12, 9, 16) };
   assert.throws(() => compileTestWorld(unit, mismatch), failsWith('world.layout'), 'footprint');
   const tall = parseWorldSource(world(tower(120)), 'w.ashfox');
-  assert.throws(() => compileTestWorld(tall, STUB_SIZES), failsWith('world.layout'), 'height');
+  assert.throws(() => compileTestWorld(tall), failsWith('world.layout'), 'height');
   const noDesign = parseWorldSource(world(tower(2, 'storey.mauve')), 'w.ashfox');
-  assert.throws(() => compileTestWorld(noDesign, STUB_SIZES), failsWith('world.import'), 'design');
+  assert.throws(() => compileTestWorld(noDesign), failsWith('world.import'), 'design');
 };
 const testStackLights = () => {
-  const product = compileTestWorld(parseWorldSource(world(tower(2)), 'w.ashfox'), STUB_SIZES);
+  const product = compileTestWorld(parseWorldSource(world(tower(2)), 'w.ashfox'));
   const base = towerPlacement(product);
   const room = fixture.interiors![0]!;
   const hook = room.playable_meta.hooks.find((h) => h.kind === 'toggle_light')!;
@@ -270,16 +270,16 @@ const testPlacementHeightLimit = (): void => {
   // 9 + 96*5 + 9 = 498 <= 512 alone, but padElevation 24 pushes top Y to 522 > 512.
   const padOverflow = parseWorldSource(world(tower(96)), 'w.ashfox');
   assert.throws(
-    () => compileTestWorld(padOverflow, STUB_SIZES),
+    () => compileTestWorld(padOverflow),
     failsWith('world.layout'),
     'padElevation + stackTotalHeight > WORLD_HEIGHT_LIMIT fails closed',
   );
   // 9 + 90*5 + 9 = 468; at pad 24 + offsetY 0 => 492 <= 512 succeeds, offsetY 24 => 516 fails.
   const fits = parseWorldSource(world(tower(90)), 'w.ashfox');
-  assert.equal(towerPlacement(compileTestWorld(fits, STUB_SIZES)).position[1], 24);
+  assert.equal(towerPlacement(compileTestWorld(fits)).position[1], 24);
   const offsetOverflow = parseWorldSource(world(tower(90, 'storey', '', '(0, 24, 0)')), 'w.ashfox');
   assert.throws(
-    () => compileTestWorld(offsetOverflow, STUB_SIZES),
+    () => compileTestWorld(offsetOverflow),
     failsWith('world.layout'),
     'padElevation + offset[1] + stackTotalHeight > WORLD_HEIGHT_LIMIT fails closed',
   );
@@ -477,7 +477,7 @@ const run = async (): Promise<void> => {
   await waitForMeshoptEncoder();
   testDesignModuleReads();
   testGrammar();
-  testStubComposition();
+  testStackComposition();
   testStackLights();
   testAuthoredModules();
   testDesignCatalog();
