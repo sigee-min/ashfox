@@ -54,6 +54,8 @@ export interface WorldStreamerDeps {
   readonly worldBaseUrl: string | undefined;
   readonly templates: AshfoxTemplateCache;
   readonly fetchFn: typeof fetch | undefined;
+  readonly signal?: AbortSignal;
+  readonly now?: () => number;
   readonly scene?: THREE.Scene;
   readonly root: THREE.Group;
   readonly waterMeshes: Set<THREE.Mesh>;
@@ -74,11 +76,44 @@ export interface WorldStreamerDeps {
   readonly quality?: LookQualityTier;
 }
 
+const CHUNK_RETRY_BASE_MS = 1000;
+const CHUNK_RETRY_MAX_MS = 30_000;
+
+function normalizeChunkMeta(
+  meta: AshfoxWorldChunkMeta,
+  manifest: AshfoxWorldManifest,
+): AshfoxWorldChunkMeta {
+  if (meta.boundsMin && meta.boundsMax) return meta;
+  const origin = -manifest.size * 0.5;
+  const minX = origin + meta.cx * manifest.chunkSize;
+  const minZ = origin + meta.cz * manifest.chunkSize;
+  return {
+    ...meta,
+    boundsMin: [minX, meta.heightMin ?? manifest.heightMin, minZ],
+    boundsMax: [
+      minX + manifest.chunkSize,
+      meta.heightMax ?? manifest.heightMax,
+      minZ + manifest.chunkSize,
+    ],
+    heightMin: meta.heightMin ?? manifest.heightMin,
+    heightMax: meta.heightMax ?? manifest.heightMax,
+  };
+}
+
 export function createWorldStreamer(deps: WorldStreamerDeps) {
   const { manifest, worldBaseUrl, templates, fetchFn, root, waterMeshes, underwater } = deps;
   const loaded = new Map<string, LoadedChunkRecord>();
-  const chunkByKey = new Map(manifest.chunks.map((meta) => [`${meta.cx}_${meta.cz}`, meta]));
-  const hasSubSidecars = manifest.chunks.some((meta) => !!meta.subBinPath);
+  const normalizedChunks = manifest.chunks.map((meta) => normalizeChunkMeta(meta, manifest));
+  const chunkByKey = new Map(normalizedChunks.map((meta) => [`${meta.cx}_${meta.cz}`, meta]));
+  const hasSubSidecars = normalizedChunks.some((meta) => !!meta.subBinPath);
+  const now = deps.now ?? (() => Date.now());
+  const retryBackoff = new Map<string, { attempts: number; retryAtMs: number }>();
+  const recordFailure = (key: string): void => {
+    if (deps.isDisposed() || deps.signal?.aborted) return;
+    const attempts = (retryBackoff.get(key)?.attempts ?? 0) + 1;
+    const delayMs = Math.min(CHUNK_RETRY_MAX_MS, CHUNK_RETRY_BASE_MS * 2 ** (attempts - 1));
+    retryBackoff.set(key, { attempts, retryAtMs: now() + delayMs });
+  };
   const shelterSampler = (subAt: (key: string) => AshfoxSubChunkData | undefined) =>
     createWetShelterSampler(manifest, (cx, cz) => {
       const key = `${cx}_${cz}`;
@@ -110,7 +145,8 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     return queryChunkOccluderTop(occluderChunkScratch, manifest, x, z);
   };
 
-  const fetchSub = (path: string) => fetchOptBytes(fetchFn, resolveRelUrl(path, worldBaseUrl));
+  const fetchSub = (path: string) =>
+    fetchOptBytes(fetchFn, resolveRelUrl(path, worldBaseUrl), deps.signal);
   // A quantized translation can land across the owner chunk's seam. Resolve
   // its cave data directly, even when that neighbor's scene is not mounted.
   const loadScatterShelter = async (
@@ -254,7 +290,8 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     if (!meta) return Promise.resolve(undefined);
     const glbUrl = resolveRelUrl(worldChunkFile(cx, cz, 'glb'), worldBaseUrl);
     const gen = chunkGen.next(key);
-    const current = () => !deps.isDisposed() && chunkGen.isCurrent(key, gen);
+    const current = () =>
+      !deps.isDisposed() && !deps.signal?.aborted && chunkGen.isCurrent(key, gen);
     const load = async () => {
       let acquiredTpl: AshfoxTemplate | undefined;
       try {
@@ -264,10 +301,18 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
             return t;
           });
           const navPromise = deps.streamSidecars
-            ? fetchOptBytes(fetchFn, resolveRelUrl(worldChunkFile(cx, cz, 'nav'), worldBaseUrl))
+            ? fetchOptBytes(
+                fetchFn,
+                resolveRelUrl(worldChunkFile(cx, cz, 'nav'), worldBaseUrl),
+                deps.signal,
+              )
             : Promise.resolve(undefined);
           const hPromise = deps.streamSidecars
-            ? fetchOptBytes(fetchFn, resolveRelUrl(worldChunkFile(cx, cz, 'height'), worldBaseUrl))
+            ? fetchOptBytes(
+                fetchFn,
+                resolveRelUrl(worldChunkFile(cx, cz, 'height'), worldBaseUrl),
+                deps.signal,
+              )
             : Promise.resolve(undefined);
           const subPromise =
             deps.streamSidecars && meta.subBinPath
@@ -305,6 +350,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
           if (!current()) return;
           const result = commitSingleChunk(task);
           acquiredTpl = undefined;
+          retryBackoff.delete(key);
           return result;
         });
       } catch (error) {
@@ -326,6 +372,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     const key = `${cx}_${cz}`;
     chunkGen.invalidate(key);
     inFlight.delete(key);
+    retryBackoff.delete(key);
     scheduler.cancel(key);
     const entry = loaded.get(key);
     if (!entry) return false;
@@ -350,11 +397,16 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     cameraOrPos: AshfoxCameraTarget,
     viewRadius = 152,
   ): Promise<readonly AshfoxWorldChunkHandle[]> => {
-    if (deps.isDisposed()) return [];
+    if (deps.isDisposed() || deps.signal?.aborted) return [];
     const pos = resolveWorldPos(cameraOrPos, CAM_SCRATCH);
     const rSq = viewRadius * viewRadius;
     const dropSq = Math.pow(viewRadius + manifest.chunkSize * 0.5, 2);
     const score = chunkPriority(pos, cameraOrPos);
+    const nowMs = now();
+    for (const key of retryBackoff.keys()) {
+      const meta = chunkByKey.get(key);
+      if (!meta || chunkDistSq(meta, pos) > dropSq) retryBackoff.delete(key);
+    }
     for (const entry of [...loaded.values()]) {
       if (chunkDistSq(entry.handle.meta, pos) > dropSq) {
         unloadChunk(entry.handle.cx, entry.handle.cz);
@@ -364,12 +416,17 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
       if (chunkDistSq(entry.meta, pos) > dropSq) unloadChunk(entry.meta.cx, entry.meta.cz);
     }
     const candidates: {
+      readonly key: string;
       readonly meta: AshfoxWorldChunkMeta;
       readonly priority: number;
     }[] = [];
-    for (const meta of manifest.chunks) {
+    for (const meta of normalizedChunks) {
       if (chunkDistSq(meta, pos) > rSq) continue;
+      const key = `${meta.cx}_${meta.cz}`;
+      const backoff = retryBackoff.get(key);
+      if (backoff && nowMs < backoff.retryAtMs) continue;
       candidates.push({
+        key,
         meta,
         priority: score(
           (meta.boundsMin[0] + meta.boundsMax[0]) * 0.5,
@@ -378,7 +435,12 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
       });
     }
     candidates.sort((a, b) => a.priority - b.priority);
-    const loads = candidates.map((c) => loadChunk(c.meta.cx, c.meta.cz, c.priority));
+    const loads = candidates.map((c) =>
+      loadChunk(c.meta.cx, c.meta.cz, c.priority).catch(() => {
+        recordFailure(c.key);
+        return undefined;
+      }),
+    );
     return (await Promise.all(loads)).filter((h): h is AshfoxWorldChunkHandle => h !== undefined);
   };
 
@@ -392,6 +454,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     dispose() {
       chunkGen.invalidateAll();
       inFlight.clear();
+      retryBackoff.clear();
       scheduler.dispose();
       for (const e of [...loaded.values()]) {
         deps.getAtmosphere()?.releaseRoot(e.handle.root);

@@ -110,6 +110,18 @@ export class LifeWalker implements AshfoxWorldLifeAgent {
     this.tracks = loops.filter((l) => l.points.length > 1).map((l) => createLifeTrack(l, pace));
   }
 
+  reset(): void {
+    this.heading = 0;
+    this.activity = LIFE_INDOORS;
+    this.present = false;
+    this.shown = 0;
+    this.stride = 0;
+    this.sit = 0;
+    this.track = undefined;
+    this.clock = 0;
+    this.leg = 0;
+  }
+
   /** The walk for this time of day, or none when the agent keeps indoors. */
   private trackFor(stage: string): LifeTrack | undefined {
     for (let i = 0; i < this.tracks.length; i += 1) {

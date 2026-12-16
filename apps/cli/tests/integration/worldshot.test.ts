@@ -20,7 +20,8 @@ import { runInThisContext } from 'node:vm';
 import * as THREE from 'three';
 import type { AssetDeclarations, DeclaredPreviewSpec } from '@ashfox/engine-core';
 import type { WorldObservationLook } from '@ashfox/render-core/observation/contract';
-import type { ObservationStage } from '../../../../packages/render-core/src/worldLook';
+import type { createAshfoxRuntime } from '../../../../packages/library/sdk/three/adapters/v185';
+import { WORLD_WIRE_FIXTURE } from '../../../../packages/engine-core/tests/project/worldwirefix';
 import { bundleWorldRender, declaredWorldShot, renderShot } from './support/worldcapture';
 
 const framing = {
@@ -91,41 +92,44 @@ const png = Buffer.from(
   ),
 );
 
-/** The actual browser bundle must not capture render-only audit state in its life updater. */
+/** The actual browser bundle uses the canonical SDK runtime with one weather system and life group. */
 const verifyBundledLifeUpdate = async (): Promise<void> => {
   const source = await bundleWorldRender();
+  assert.equal(source.includes('createRainStreaks'), false, 'no CPU rain in browser bundle');
   const observer = runInThisContext(`(() => { ${source}\nreturn WorldTextureTest; })()`) as {
-    readonly ObservationStage: typeof ObservationStage;
+    readonly createAshfoxRuntime: typeof createAshfoxRuntime;
   };
-  const group = new THREE.Group();
-  const calls: string[] = [];
-  new observer.ObservationStage().apply(
-    {
-      setStage() {},
-      resetStage: () => true,
-      setEnabled: () => true,
-      getSkyColor: () => new THREE.Color(),
-      updateStill: () => {
-        calls.push('atmosphere');
-      },
+  const scene = new THREE.Scene();
+  const runtime = observer.createAshfoxRuntime({
+    scene,
+    loader: {
+      loadAsync: async () => ({ scene: new THREE.Group(), animations: [] }) as never,
     },
-    undefined,
-    undefined,
-    cases[0]!.expectedLook,
-    {
-      group,
-      agents: [],
-      update: () => {
-        calls.push('life');
-      },
-      reset() {},
-      dispose() {},
-    },
-    new THREE.PerspectiveCamera(),
-    () => false,
-  );
-  assert.deepEqual(calls, ['life', 'atmosphere']);
-  assert.equal(group.visible, true);
+  });
+  try {
+    const world = await runtime.loadWorld('bundled_probe', {
+      manifest: {
+        ...WORLD_WIRE_FIXTURE,
+        id: 'bundled_probe',
+        size: 64,
+        chunkSize: 64,
+        chunksPerAxis: 1,
+        chunks: [{ cx: 0, cz: 0 }],
+      } as never,
+      streamSidecars: false,
+      enableAtmosphere: true,
+      enablePost: false,
+    });
+    const camera = new THREE.PerspectiveCamera();
+    world.updateStill(camera, 1);
+    const lifeGroup = world.root.getObjectByName('ashfoxWorldLife');
+    const weatherGroup = world.root.getObjectByName('ashfoxWorldWeather');
+    assert.ok(lifeGroup && lifeGroup.visible);
+    assert.ok(weatherGroup && weatherGroup === world.weather?.group);
+    assert.equal(world.root.getObjectByName('ashfoxWorldRain'), undefined);
+  } finally {
+    runtime.dispose();
+  }
 };
 
 // Preserve the complete lens across the view boundary.

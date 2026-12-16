@@ -127,10 +127,10 @@ try {
     assert.throws(() => collectWorldPackage(built, world.outputRelDir), /terrain_base.png/u);
   }
 
-  // Regression guard: neither site world publication nor render-core hardcodes chunks/c_.
+  // Regression guard: neither site world publication nor Three SDK streaming hardcodes chunks/c_.
   for (const rel of [
     'scripts/landing/build/compile.js',
-    'packages/render-core/src/worldLoader.ts',
+    'packages/library/sdk/three/core/worldStream.ts',
   ]) {
     const source = fs.readFileSync(path.join(repoRoot, rel), 'utf8');
     assert.equal(

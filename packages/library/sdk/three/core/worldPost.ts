@@ -297,7 +297,7 @@ class WorldPostPass implements AshfoxWorldPost {
       this.effects.renderVolume(target, camera, look?.volume);
       const composite = waterVisible && reg ? this.renderWaterPass(reg, camera, target) : target;
       camera.layers.mask = prevCamMask;
-      this.particles.draw(renderer, scene, camera, composite, look?.volume, target);
+      this.particles.draw(renderer, scene, camera, composite, look?.volume, target, this.coverage);
       this.effects.render(
         scene,
         look,

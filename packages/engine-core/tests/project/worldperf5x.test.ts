@@ -6,12 +6,10 @@ import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
 import { WORLD_GRADE_FRAGMENT_GLSL } from '../../src/exports/worldSdk';
 import {
   buildChunkLodGroup,
+  createAshfoxRuntime,
   createAshfoxWorldAtmosphere,
   createAshfoxWorldPost,
-  mountAshfoxWorldWater as mountWorldWater,
 } from '../../../../packages/library/sdk/three/adapters/v185';
-import { createLodController } from '../../../render-core/src/lodController';
-import { loadWorldFromManifestUrl } from '../../../render-core/src/worldLoader';
 import { mockFramebufferBlit } from '../support/csmrenderer';
 import { assertVolumetricPost } from '../support/worldvolume';
 import { WORLD_WIRE_FIXTURE } from './worldwirefix';
@@ -192,7 +190,6 @@ const assertCsmTexelSnapAndDeclarativeShadow = (): void => {
 };
 
 const assertRadiusStreamingAndInstancing = async (): Promise<void> => {
-  const prevFetch = globalThis.fetch;
   const loadedUrls: string[] = [];
   const manifest = {
     ...WORLD_WIRE_FIXTURE,
@@ -215,101 +212,101 @@ const assertRadiusStreamingAndInstancing = async (): Promise<void> => {
       },
     ],
   };
-  globalThis.fetch = async (url) => {
-    if (String(url).endsWith('perf5x.world.json')) {
-      return new Response(JSON.stringify(manifest), { status: 200 });
-    }
-    return new Response(null, { status: 404 });
-  };
+  const worldScene = new THREE.Scene();
+  const runtime = createAshfoxRuntime({
+    scene: worldScene,
+    fetchFn: async (url) =>
+      String(url).endsWith('perf5x.world.json')
+        ? new Response(JSON.stringify(manifest), { status: 200 })
+        : new Response(null, { status: 404 }),
+    loader: {
+      loadAsync: async (url: string) => {
+        loadedUrls.push(url);
+        const g = new THREE.Group();
+        if (url.includes('world_horizon.glb')) {
+          const pos = new Float32Array([
+            -60, 0, -60, -4, 0, -60, -4, 0, -4, -60, 0, -4, -250, 0, -250, -196, 0, -250, -196, 0,
+            -196, -250, 0, -196,
+          ]);
+          const geo = new THREE.BufferGeometry();
+          geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+          geo.setIndex([0, 2, 1, 0, 3, 2, 4, 6, 5, 4, 7, 6]);
+          g.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial()));
+          return { scene: g, animations: [] } as never;
+        }
+        if (url.includes('cottage.glb')) {
+          const shellLod0 = new THREE.Group();
+          shellLod0.name = 'cottage_LOD0';
+          shellLod0.userData.ashfoxTier = 0;
+          shellLod0.add(
+            Object.assign(
+              new THREE.Mesh(
+                new THREE.BoxGeometry(4, 3, 4),
+                new THREE.MeshStandardMaterial({ name: 'cot_wall' }),
+              ),
+              { name: 'cottage_mesh' },
+            ),
+          );
+          const shellLod1 = new THREE.Group();
+          shellLod1.name = 'cottage_LOD1';
+          shellLod1.userData.ashfoxTier = 1;
+          shellLod1.add(
+            Object.assign(
+              new THREE.Mesh(
+                new THREE.BoxGeometry(4, 3, 4),
+                new THREE.MeshStandardMaterial({ name: 'cot_wall' }),
+              ),
+              { name: 'cottage_lod1_voxels' },
+            ),
+          );
+          const interior = new THREE.Group();
+          interior.name = 'cottage_interior_props';
+          interior.userData = { ashfoxRole: 'interior_props', cullDistanceM: 64 };
+          const intMesh = new THREE.Mesh(
+            new THREE.BoxGeometry(1, 1, 1),
+            new THREE.MeshStandardMaterial({ name: 'table', vertexColors: true }),
+          );
+          intMesh.name = 'cottage_interior_mesh';
+          interior.add(intMesh);
+          g.add(shellLod0, shellLod1, interior);
+          return { scene: g, animations: [] } as never;
+        }
+        if (url.includes('c_0_0.glb')) {
+          g.userData.ashfoxLod = { sphere: [-224, 0, -224, 32] };
+          const water = Object.assign(
+            new THREE.Mesh(
+              new THREE.PlaneGeometry(8, 8),
+              new THREE.MeshBasicMaterial({ name: 'world_water' }),
+            ),
+            { name: 'c_0_0_water' },
+          );
+          g.add(water);
+        }
+        for (const t of [0, 1, 2]) {
+          const tier = new THREE.Mesh(
+            new THREE.BoxGeometry(4, 1, 4),
+            new THREE.MeshBasicMaterial(),
+          );
+          tier.userData.ashfoxTier = t;
+          g.add(tier);
+        }
+        return { scene: g, animations: [] } as never;
+      },
+    },
+  });
   try {
     const cam = new THREE.PerspectiveCamera(46, 1, 0.25, 1000);
     cam.position.set(-20, 10, -20);
     cam.updateMatrixWorld(true);
-    const bundle = await loadWorldFromManifestUrl(
-      'https://cdn.example/worlds/p/perf5x.world.json',
-      {
-        camera: cam,
-        structures: { cottage: 'https://cdn.example/structures/cottage.glb' },
-        loadGlb: async (url) => {
-          loadedUrls.push(url);
-          const g = new THREE.Group();
-          if (url.includes('world_horizon.glb')) {
-            // One quad in chunk 3_3 ([-64..0]) and one in chunk 0_0 ([-256..-192])
-            const pos = new Float32Array([
-              -60, 0, -60, -4, 0, -60, -4, 0, -4, -60, 0, -4, -250, 0, -250, -196, 0, -250, -196, 0,
-              -196, -250, 0, -196,
-            ]);
-            const geo = new THREE.BufferGeometry();
-            geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-            geo.setIndex([0, 2, 1, 0, 3, 2, 4, 6, 5, 4, 7, 6]);
-            g.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial()));
-            return { scene: g };
-          }
-          if (url.includes('cottage.glb')) {
-            const shellLod0 = new THREE.Group();
-            shellLod0.name = 'cottage_LOD0';
-            shellLod0.userData.ashfoxTier = 0;
-            shellLod0.add(
-              Object.assign(
-                new THREE.Mesh(
-                  new THREE.BoxGeometry(4, 3, 4),
-                  new THREE.MeshStandardMaterial({ name: 'cot_wall' }),
-                ),
-                { name: 'cottage_mesh' },
-              ),
-            );
-            const shellLod1 = new THREE.Group();
-            shellLod1.name = 'cottage_LOD1';
-            shellLod1.userData.ashfoxTier = 1;
-            shellLod1.add(
-              Object.assign(
-                new THREE.Mesh(
-                  new THREE.BoxGeometry(4, 3, 4),
-                  new THREE.MeshStandardMaterial({ name: 'cot_wall' }),
-                ),
-                { name: 'cottage_lod1_voxels' },
-              ),
-            );
-            const interior = new THREE.Group();
-            interior.name = 'cottage_interior_props';
-            interior.userData = { ashfoxRole: 'interior_props', cullDistanceM: 64 };
-            const intMesh = new THREE.Mesh(
-              new THREE.BoxGeometry(1, 1, 1),
-              new THREE.MeshStandardMaterial({ name: 'table', vertexColors: true }),
-            );
-            intMesh.name = 'cottage_interior_mesh';
-            interior.add(intMesh);
-            g.add(shellLod0, shellLod1, interior);
-            return { scene: g };
-          }
-          // Chunk GLB with direct [LOD0, LOD1, LOD2] extras.ashfoxTier + water in streamed c_0_0
-          if (url.includes('c_0_0.glb')) {
-            g.userData.ashfoxLod = { sphere: [-224, 0, -224, 32] };
-            const water = Object.assign(
-              new THREE.Mesh(
-                new THREE.PlaneGeometry(8, 8),
-                new THREE.MeshBasicMaterial({ name: 'world_water' }),
-              ),
-              { name: 'c_0_0_water' },
-            );
-            g.add(water);
-          }
-          for (const t of [0, 1, 2]) {
-            const tier = new THREE.Mesh(
-              new THREE.BoxGeometry(4, 1, 4),
-              new THREE.MeshBasicMaterial(),
-            );
-            tier.userData.ashfoxTier = t;
-            g.add(tier);
-          }
-          return { scene: g };
-        },
-      },
-    );
-    const root = bundle.scene;
-    const worldScene = new THREE.Scene();
-    worldScene.add(root);
-    const waterCtrl = mountWorldWater(root);
+    const world = await runtime.loadWorld('https://cdn.example/worlds/p/perf5x.world.json', {
+      camera: cam,
+      structures: { cottage: 'https://cdn.example/structures/cottage.glb' },
+      streamSidecars: false,
+      enableAtmosphere: false,
+      enablePost: false,
+    });
+    await world.streamAround(cam, 152);
+    const root = world.root;
     assert.equal(
       loadedUrls.some((u) => u.includes('c_3_3.glb')),
       true,
@@ -331,26 +328,26 @@ const assertRadiusStreamingAndInstancing = async (): Promise<void> => {
     assert.equal(instMeshes.length, 0, 'no detached exterior shell instanced meshes');
     const cotHost = root.getObjectByName('structure_cot_a')!;
     assert.equal(cotHost.getObjectByName('cottage_LOD0'), undefined, 'shell omitted');
-    const lod = createLodController();
-    lod.attachModel(root, new THREE.Box3().setFromObject(root));
-    lod.update(new THREE.Vector3(0, 1, 0));
     const cotA = cotHost.getObjectByName('cottage_interior_props')!;
     assert.ok(cotA.getObjectByName('cottage_interior_mesh'), 'mounts full interior mesh');
+    cam.position.set(0, 1, 0);
+    world.update(0.016, cam);
     assert.equal(cotA.visible, true, 'interior_props visible at origin');
-    lod.update(new THREE.Vector3(60, 1, 0));
+    cam.position.set(60, 1, 0);
+    world.update(0.016, cam);
     assert.equal(cotA.visible, true, 'interior_props stays visible <= 64m');
-    lod.update(new THREE.Vector3(66, 1, 0));
+    cam.position.set(66, 1, 0);
+    world.update(0.016, cam);
     assert.equal(cotA.visible, false, 'interior_props culled > 64m');
 
-    // Moving camera into c_0_0 streams c_0_0, binds its water, culls c_3_3 (> 152m), and keeps XZ sphere chunks visible
-    lod.update(new THREE.Vector3(-224, 10, -224));
-    await new Promise((r) => setTimeout(r, 15));
-    lod.update(new THREE.Vector3(-224, 10, -224));
+    // Moving camera into c_0_0 streams c_0_0, binds its water, and unloads c_3_3 (> 152m + 32m)
+    cam.position.set(-224, 10, -224);
+    await world.streamAround(cam, 152);
     assert.ok(
       loadedUrls.some((u) => u.includes('c_0_0.glb')),
       'streamed c_0_0 on approach',
     );
-    assert.equal(root.getObjectByName('c_3_3')?.visible, false, 'c_3_3 hidden beyond 152m');
+    assert.equal(root.getObjectByName('c_3_3'), undefined, 'c_3_3 unloaded beyond drop radius');
     const streamedWater = root.getObjectByName('c_0_0_water') as THREE.Mesh;
     assert.ok(
       (streamedWater.material as THREE.ShaderMaterial).isShaderMaterial,
@@ -360,19 +357,10 @@ const assertRadiusStreamingAndInstancing = async (): Promise<void> => {
       worldScene.userData as { __ashfoxWaterPostRegistry?: { meshes: Set<THREE.Mesh> } }
     ).__ashfoxWaterPostRegistry;
     assert.ok(postReg?.meshes.has(streamedWater), 'streamed water registered in waterPost');
-    lod.update(new THREE.Vector3(-224, 300, -224));
-    assert.equal(root.getObjectByName('c_0_0')?.visible, true, 'XZ sphere cull ignores high Y');
 
-    // Observation callers without opts.camera load all chunks unfiltered
-    const obsUrls: string[] = [];
-    await loadWorldFromManifestUrl('https://cdn.example/worlds/p/perf5x.world.json', {
-      loadGlb: async (url) => (obsUrls.push(url), { scene: new THREE.Group() }),
-    });
-    assert.ok(
-      obsUrls.some((u) => u.includes('c_3_3.glb')) && obsUrls.some((u) => u.includes('c_0_0.glb')),
-      'no-camera load preserves all chunks for observation',
-    );
-    waterCtrl.dispose();
+    // Explicit chunk loading preserves all chunks for observation
+    await Promise.all(world.manifest.chunks.map((c) => world.loadChunk(c.cx, c.cz)));
+    assert.equal(world.getLoadedChunks().length, 2, 'all chunks loaded for observation');
 
     // buildChunkLodGroup handles direct extras.ashfoxTier root children
     const directChunk = new THREE.Group();
@@ -384,9 +372,8 @@ const assertRadiusStreamingAndInstancing = async (): Promise<void> => {
     }
     const chunkLod = buildChunkLodGroup(directChunk);
     assert.ok(chunkLod && chunkLod.levels.length === 3, 'supports direct extras.ashfoxTier');
-    lod.reset();
   } finally {
-    globalThis.fetch = prevFetch;
+    runtime.dispose();
   }
 };
 

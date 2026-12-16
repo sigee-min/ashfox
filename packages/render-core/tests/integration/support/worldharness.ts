@@ -1,19 +1,24 @@
 import * as THREE from 'three';
 import type { WorldObservationPayload } from '@ashfox/render-core/observation/contract';
 import {
+  DEFAULT_WETNESS_STATE,
+  WETNESS_DYNAMICS,
+  WetnessController,
+} from '../../../../../packages/library/sdk/spec/wetness';
+import {
   createAshfoxWorldPost,
+  createWorldWeatherController,
   isWorldWaterMesh,
   mountAshfoxWorldWater,
 } from '../../../../../packages/library/sdk/three/adapters/v185';
-import { createRainStreaks } from '../../../../../packages/render-core/src/worldLook';
 import { ObservationOutput } from '../../../../../packages/render-core/src/worldOutput';
 import { WorldObservationRenderer } from '../../../../../packages/render-core/src/worldRender';
 import { renderSky, skyModes } from '../../../../../packages/engine-core/tests/support/skypixels';
 import { auditWorldAtlas } from './terrainpixels';
 
-export { ObservationStage } from '../../../../../packages/render-core/src/worldLook';
 export { verifyTerrainPixels } from './terrainpixels';
 export { auditLifeShadow } from './worldlifeshadow';
+export { createAshfoxRuntime } from '../../../../../packages/library/sdk/three/adapters/v185';
 
 let renderer: WorldObservationRenderer | undefined;
 
@@ -32,16 +37,12 @@ export const renderWorldObservation = async (
 }> => {
   renderer ??= new WorldObservationRenderer(width, height);
   const frame = await renderer.capture(payload, width, height, {
-    onRain: withoutRain
-      ? (rain) => {
-          rain.visible = false;
-        }
-      : undefined,
     onPrepared:
-      !withoutLife && !atlasAudit
+      !withoutLife && !atlasAudit && !withoutRain
         ? undefined
-        : ({ worldRoot, lifeGroup }) => {
+        : ({ worldRoot, lifeGroup, weatherGroup }) => {
             if (withoutLife) lifeGroup.visible = false;
+            if (withoutRain && weatherGroup) weatherGroup.visible = false;
             if (atlasAudit) auditWorldAtlas(worldRoot);
           },
   });
@@ -132,14 +133,12 @@ export const verifyFoggedRainCoverage = (): {
   camera.updateMatrixWorld(true);
   camera.updateProjectionMatrix();
 
-  const material = new THREE.LineBasicMaterial({
-    color: 0xd8e4f0,
-    transparent: true,
-    depthWrite: false,
-  });
-  const rain = createRainStreaks(camera, 0.85, 5, material, () => false);
-  if (!rain) throw new Error('expected rain streaks');
-  scene.add(rain);
+  const wetness = new WetnessController(DEFAULT_WETNESS_STATE, WETNESS_DYNAMICS);
+  wetness.setWetness({ rainIntensity: 0.85, surfaceWetness: 0.85, puddleCoverage: 0.5 });
+  const weather = createWorldWeatherController(scene, { quality: 'high', wetness });
+  weather.update(1, 'noon', { x: 4.1, z: 2.85 }, camera, new THREE.Color('#7c98b8'), 'rain');
+  const stats = weather.getStats();
+  if (stats.visibleParticles <= 0) throw new Error('expected GPU rain particles');
 
   const output = new ObservationOutput(glRenderer, scene, 'high');
   const post = createAshfoxWorldPost(glRenderer, scene, { quality: 'high', alpha: 'coverage' });
@@ -169,8 +168,7 @@ export const verifyFoggedRainCoverage = (): {
   } finally {
     output.dispose();
     post.dispose();
-    rain.geometry.dispose();
-    material.dispose();
+    weather.dispose();
     glRenderer.dispose();
   }
 };

@@ -1,10 +1,7 @@
 import * as THREE from 'three';
 import { attachMeshoptDecoder } from './meshoptDecoder';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import {
-  getWorldLighting,
-  registerSharedTextures,
-} from '../../../packages/library/sdk/three/adapters/v185';
+import { registerSharedTextures } from '../../../packages/library/sdk/three/adapters/v185';
 import { isThreeInstancedMesh, isThreeTexture } from './threeGuards';
 import { registerHeadlessImageSource } from './headlessImage';
 
@@ -86,13 +83,8 @@ const TEXTURE_KEYS = [
   'emissiveMap',
 ] as const;
 
-/** Releases world lighting, chunk streamer state, and GPU resources owned by a scene tree. */
+/** Releases GPU resources owned by a standalone GLB scene tree. */
 export const disposeGlbTree = (root: THREE.Object3D): void => {
-  getWorldLighting(root)?.dispose();
-  const streamer = (
-    root.userData as { __ashfoxChunkStreamer?: { readonly dispose?: () => void } } | undefined
-  )?.__ashfoxChunkStreamer;
-  streamer?.dispose?.();
   const textures = new Set<THREE.Texture>();
   const disposeMaterialWithTextures = (mat: THREE.Material): void => {
     for (const key of TEXTURE_KEYS) {

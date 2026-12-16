@@ -1,16 +1,12 @@
 import * as THREE from 'three';
 import {
+  applyWorldInitialLod0,
   bindEffect,
   computeRenderedSceneBounds,
+  computeWorldFrustumPlanes,
+  createAshfoxRuntime,
   framePerspectiveOptically,
 } from '../../../packages/library/sdk/three/adapters/v185/index.ts';
-import {
-  applyWorldInitialLod0,
-  computeWorldFrustumPlanes,
-} from '../../../packages/library/sdk/three/adapters/v185/index.ts';
-import { createAshfoxWorldAtmosphere } from '../../../packages/library/sdk/three/adapters/v185/index.ts';
-import { createAshfoxWorldPost } from '../../../packages/library/sdk/three/adapters/v185/index.ts';
-import { mountAshfoxWorldWater } from '../../../packages/library/sdk/three/adapters/v185/index.ts';
 import {
   clipAnimatedScaleNodeNames,
   collectGltfExpressionVariants,
@@ -22,7 +18,6 @@ import {
   createStudioEnvironment,
   fitDirectionalShadowBounds,
 } from '../../../packages/render-core/src/viewportEnvironment.ts';
-import { loadWorldFromManifestUrl } from '../../../packages/render-core/src/worldLoader.ts';
 import { disposeObjectResources } from './scene.js';
 import { normalizeThumbSpec, parseThumbSpec, thumbSpecKey } from './thumbSpec.js';
 
@@ -53,14 +48,6 @@ const applyClipPose = (sceneRoot, animations, domain, peakTimeSec) => {
   mixer.setTime(seekTime);
   resetUnanimatedExpressionVariants(variants, clipAnimatedScaleNodeNames(preferred));
   return mixer;
-};
-
-const loadWorldPreviewRoot = async (manifestUrl, structures) => {
-  const bundle = await loadWorldFromManifestUrl(manifestUrl, {
-    structures,
-    loadGlb: loadGlbFromCache,
-  });
-  return { root: bundle.scene, manifest: bundle.manifest };
 };
 
 const snapCanvasOutput = (canvas, asDataUrl) => {
@@ -146,16 +133,23 @@ const renderGlbAsset = async (ctx, spec, asDataUrl) => {
 const renderWorldAsset = async (ctx, spec, asDataUrl) => {
   const { canvas, renderer } = ctx;
   const worldScene = new THREE.Scene();
-  const atmo = createAshfoxWorldAtmosphere(worldScene, renderer);
-  const post = createAshfoxWorldPost(renderer, worldScene);
-  let worldRoot = null;
-  let water = null;
+  const runtime = createAshfoxRuntime({
+    scene: worldScene,
+    renderer,
+    quality: 'balanced',
+    loader: { loadAsync: (url) => loadGlbFromCache(url) },
+    fetchFn: fetch,
+  });
   try {
-    const loaded = await loadWorldPreviewRoot(spec.src, spec.structures);
-    worldRoot = loaded.root;
-    worldScene.add(worldRoot);
-    const frustum = computeWorldFrustumPlanes(worldRoot);
-    const spawn = loaded.manifest.cameraSpawn;
+    const world = await runtime.loadWorld(spec.src, {
+      structures: spec.structures,
+      enableAtmosphere: false,
+      enablePost: true,
+      streamSidecars: true,
+    });
+    await Promise.all(world.manifest.chunks.map((c) => world.loadChunk(c.cx, c.cz)));
+    const frustum = computeWorldFrustumPlanes(world.root);
+    const spawn = world.manifest.cameraSpawn;
     const camera = new THREE.PerspectiveCamera(
       spawn?.fovDeg ?? 46,
       THUMB_WIDTH / THUMB_HEIGHT,
@@ -168,33 +162,22 @@ const renderWorldAsset = async (ctx, spec, asDataUrl) => {
       camera.updateMatrixWorld(true);
       camera.updateProjectionMatrix();
     } else {
-      const box = computeRenderedSceneBounds(worldRoot, { excludeHorizon: true });
+      const box = computeRenderedSceneBounds(world.root, { excludeHorizon: true });
       framePerspectiveOptically(camera, box, { azimuth: 0.66, elevation: 0.34, padding: 1.14 });
     }
 
-    atmo.attach(worldRoot, camera);
-    atmo.setEnabled(true);
-    atmo.update(camera, 0);
-    water = mountAshfoxWorldWater(worldRoot);
-    water.update(1.2, atmo.getWaterEnv());
-    post.setSize(THUMB_WIDTH, THUMB_HEIGHT);
-    post.setEnabled(true);
-    if (!post.render(camera)) {
+    world.attachAtmosphere(renderer, camera);
+    world.post?.setSize(THUMB_WIDTH, THUMB_HEIGHT);
+    world.updateStill(camera, 1.2);
+    if (!world.render(camera)) {
       camera.layers.enable(2);
       renderer.render(worldScene, camera);
       camera.layers.disable(2);
     }
     return await snapCanvasOutput(canvas, asDataUrl);
   } finally {
-    water?.dispose();
-    post.setEnabled(false);
-    post.dispose();
-    atmo.dispose();
+    runtime.dispose();
     renderer.setRenderTarget(null);
-    if (worldRoot) {
-      worldScene.remove(worldRoot);
-      disposeObjectResources(worldRoot);
-    }
   }
 };
 

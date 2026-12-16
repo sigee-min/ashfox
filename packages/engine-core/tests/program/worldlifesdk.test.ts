@@ -1,15 +1,17 @@
 import { worldLifeModels } from '../../../../packages/library/sdk/spec/lifeModels';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { createWorldLifeController } from '../../../../packages/library/sdk/three/adapters/v185';
-import { ObservationStage } from '../../../render-core/src/worldLook';
-import { resolveWorldObservationLook } from '../../../render-core/src/observation/contract';
+import {
+  createAshfoxRuntime,
+  createWorldLifeController,
+} from '../../../../packages/library/sdk/three/adapters/v185';
 import { environment } from '../../src/exports/worldSdk';
+import { WORLD_WIRE_FIXTURE } from '../project/worldwirefix';
 import { syntheticNpcKit } from '../support/npckit';
 import { LIFE, meshOf, uniformsOf, crowdOf, clipOf, lifeOf, run } from '../support/worldlife';
 
-/** Exercise the exact observation update used before drawing the capture. */
-const testObservationLife = (): void => {
+/** Exercise canonical loadWorld + updateStill for fixed-time life and sheltered weather fog. */
+const testObservationLife = async (): Promise<void> => {
   const night = {
     stage: 'night',
     sunElevationDeg: -14,
@@ -20,78 +22,105 @@ const testObservationLife = (): void => {
     fogDensity: 0.0034,
     ambientRgb: [0.26, 0.31, 0.5] as const,
   };
-  const look = resolveWorldObservationLook({
-    weather: 'clear',
-    rain: 0,
-    wetness: 0,
+  const clearPreset = {
+    preset: 'clear',
+    climates: ['temperate'],
+    fogMultiplier: environment.profiles.clear.fogMultiplier,
+    windSpeed: environment.profiles.clear.windSpeed,
+    precipIntensity: 0,
+    precipKind: 'none' as const,
+  };
+  const rainPreset = {
+    preset: 'rain',
+    climates: ['temperate'],
+    fogMultiplier: environment.profiles.rain.fogMultiplier,
+    windSpeed: environment.profiles.rain.windSpeed,
+    precipIntensity: 0.8,
+    precipKind: 'rain' as const,
+  };
+  const scene = new THREE.Scene();
+  const runtime = createAshfoxRuntime({
+    scene,
+    loader: {
+      loadAsync: async () => ({ scene: new THREE.Group(), animations: [] }) as never,
+    },
   });
-  const weather = environment.profiles[look.weather];
-  const camera = new THREE.PerspectiveCamera(46, 1, 0.1, 100);
-  camera.position.set(0, 12, 25);
-  camera.lookAt(0, 12, 0);
-  camera.updateMatrixWorld(true);
-  for (const meta of [undefined, LIFE]) {
-    const root = new THREE.Group();
-    const life = meta ? lifeOf(meta, {}, root) : createWorldLifeController(root, undefined);
-    const state = {
-      ...(meta ? { life: meta } : {}),
-      defaultStage: 'night',
-      timeStages: [night],
-      weatherPresets: [],
-      nightLights: [],
-    };
-    const calls: string[] = [];
-    const atmo: Parameters<ObservationStage['apply']>[0] = {
-      setStage(stage, opts) {
-        assert.equal(stage, night);
-        assert.deepEqual(opts, { weatherMultiplier: weather.fogMultiplier, bake: true });
-        calls.push('stage');
-      },
-      resetStage: () => true,
-      setEnabled(enabled) {
-        assert.equal(enabled, true);
-        calls.push('enable');
-        return true;
-      },
-      getSkyColor() {
-        calls.push('sky');
-        return new THREE.Color(night.skyColor);
-      },
-      updateStill(view) {
-        assert.equal(view, camera);
-        calls.push('update');
-      },
-    };
-    const observer = new ObservationStage();
+  try {
+    const world = await runtime.loadWorld('obs_life', {
+      manifest: {
+        ...WORLD_WIRE_FIXTURE,
+        id: 'obs_life',
+        size: 64,
+        chunkSize: 64,
+        chunksPerAxis: 1,
+        chunks: [
+          {
+            cx: 0,
+            cz: 0,
+            boundsMin: [-32, 0, -32],
+            boundsMax: [32, 32, 32],
+            heightMin: 0,
+            heightMax: 32,
+            boxColliders: [{ kind: 'structure', min: [-4, 0, -4], max: [4, 16, 4] }],
+          },
+        ],
+        worldState: {
+          defaultStage: 'night',
+          timeStages: [night],
+          weatherPresets: [clearPreset, rainPreset],
+          nightLights: [],
+          life: {
+            ambientEmitters: LIFE.ambientEmitters,
+            ambientPresets: LIFE.ambientPresets,
+            residentModels: [],
+            residents: [],
+            animals: [],
+            flocks: [],
+          },
+        },
+      } as never,
+      streamSidecars: false,
+      enableAtmosphere: true,
+      enablePost: false,
+    });
+    const camera = new THREE.PerspectiveCamera(46, 1, 0.1, 100);
+    camera.position.set(0, 12, 25);
+    camera.lookAt(0, 12, 0);
+    camera.updateMatrixWorld(true);
+    world.setTimeStage('night');
+    world.setWeather('clear');
+    world.updateStill(camera, 1);
+    const lifeGroup = world.root.getObjectByName('ashfoxWorldLife') as THREE.Group;
+    const { uStage, uWind } = uniformsOf(meshOf(lifeGroup, 'ashfoxWorldParticles_puff_alpha'));
+    assert.deepEqual(uStage!.value.toArray(), [0, 0, 0, 1]);
+    assert.deepEqual(uWind!.value.toArray(), [
+      clearPreset.windSpeed * 0.82,
+      clearPreset.windSpeed * 0.57,
+    ]);
+    const clearDensity = (scene.fog as THREE.FogExp2).density;
+
+    // Rain outdoors multiplies fog; moving under a roof collider suppresses the weather multiplier.
+    world.setWeather('rain');
+    world.updateStill(camera, 1);
+    const outdoorRainDensity = (scene.fog as THREE.FogExp2).density;
+    assert.ok(outdoorRainDensity > clearDensity * 1.1, 'outdoor rain thickens fog');
+
+    camera.position.set(0, 2, 0);
+    camera.updateMatrixWorld(true);
+    world.updateStill(camera, 1);
+    const indoorRainDensity = (scene.fog as THREE.FogExp2).density;
+    assert.equal(indoorRainDensity, clearDensity, 'sheltered camera suppresses weather fog');
+
+    camera.position.set(0, 12, 25);
+    camera.updateMatrixWorld(true);
+    world.updateStill(camera, 1);
     assert.equal(
-      observer.apply(atmo, state, 'night', look, life, camera, () => false).windSpeed,
-      weather.windSpeed,
+      (scene.fog as THREE.FogExp2).density,
+      outdoorRainDensity,
+      'leaving shelter restores weather fog',
     );
-    assert.deepEqual(calls, ['stage', 'enable', 'sky', 'update']);
-    if (meta) {
-      const { uStage, uWind } = uniformsOf(meshOf(life.group, 'ashfoxWorldParticles_puff_alpha'));
-      assert.deepEqual(uStage!.value.toArray(), [0, 0, 0, 1]);
-      assert.deepEqual(uWind!.value.toArray(), [
-        weather.windSpeed * 0.82,
-        weather.windSpeed * 0.57,
-      ]);
-    } else {
-      assert.equal(life.agents.length, 0);
-      const rainy = resolveWorldObservationLook({ weather: 'rain' });
-      const multipliers: (number | undefined)[] = [];
-      atmo.setStage = (_, options) => {
-        multipliers.push(options?.weatherMultiplier);
-      };
-      for (const indoors of [false, true, false]) {
-        observer.apply(atmo, state, 'night', rainy, life, camera, (...probe) => {
-          assert.deepEqual(probe, [0, 12, 25, 0, 0]);
-          return indoors;
-        });
-      }
-      const outside = environment.profiles.rain.fogMultiplier;
-      assert.deepEqual(multipliers, [outside, 1, outside]);
-    }
-    life.dispose();
+  } finally {
+    runtime.dispose();
   }
 };
 
@@ -311,7 +340,6 @@ const testResetRestoresInitialState = (): void => {
 };
 
 testSeatedResidentPlaysSit();
-testObservationLife();
 testSmokeFollowsHourAndWind();
 testResidentKeepsTheirDay();
 testChangeOfRouteIsNeverSeen();
@@ -320,4 +348,12 @@ testProxiesAreOptionalAndCulled();
 testResetRestoresInitialState();
 testDisposeLeavesNothing();
 testResidentsFailClosed();
-console.log('worldlifesdk tests ok');
+const pending = testObservationLife().then(() => console.log('worldlifesdk tests ok'));
+const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
+  .__ashfoxEngineTestPromises;
+if (Array.isArray(bucket)) bucket.push(pending);
+else
+  pending.catch((err: unknown) => {
+    console.error(err);
+    process.exitCode = 1;
+  });

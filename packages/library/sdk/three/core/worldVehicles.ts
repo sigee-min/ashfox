@@ -148,6 +148,7 @@ interface VehicleTrack {
   readonly cycleLen: number;
   readonly fadeLen: number;
   readonly closed: boolean;
+  readonly initDist: number;
   dist: number;
 }
 
@@ -179,6 +180,8 @@ function createVehicleTrack(loop: AshfoxWorldVehicleLoop): VehicleTrack {
   const safeTotal = Math.max(0.01, totalLen);
   const resetPad = closed ? 0 : Math.max(OPEN_RESET_PAD_MIN_M, loop.speedMps * 1.0);
   const cycleLen = safeTotal + (delays.get(points.length - 1) ?? 0) + resetPad;
+  const initDist =
+    loop.phase === undefined ? lifeHash(loop.id, 2) * safeTotal : loop.phase * cycleLen;
   return {
     loop,
     points,
@@ -188,7 +191,8 @@ function createVehicleTrack(loop: AshfoxWorldVehicleLoop): VehicleTrack {
     cycleLen,
     fadeLen: closed ? 0 : Math.min(OPEN_FADE_MAX_M, safeTotal * 0.15),
     closed,
-    dist: loop.phase === undefined ? lifeHash(loop.id, 2) * safeTotal : loop.phase * cycleLen,
+    initDist,
+    dist: initDist,
   };
 }
 
@@ -274,6 +278,10 @@ class VehicleFleet {
     this.mesh.instanceMatrix.needsUpdate = true;
   }
 
+  reset(): void {
+    for (let i = 0; i < this.tracks.length; i += 1) this.tracks[i]!.dist = this.tracks[i]!.initDist;
+  }
+
   dispose(): void {
     this.mesh.geometry.dispose();
     (this.mesh.material as THREE.Material).dispose();
@@ -318,6 +326,10 @@ export class LifeVehicles {
     for (let i = 0; i < this.fleets.length; i += 1) {
       this.fleets[i]!.draw(dt, timeStage, viewer, reach);
     }
+  }
+
+  reset(): void {
+    for (let i = 0; i < this.fleets.length; i += 1) this.fleets[i]!.reset();
   }
 
   dispose(): void {

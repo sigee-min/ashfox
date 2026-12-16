@@ -168,11 +168,15 @@ export function updateChunkLodByBounds(
 export function fetchOptBytes(
   fetchFn: typeof fetch | undefined,
   url: string,
+  signal?: AbortSignal,
 ): Promise<Uint8Array | undefined> {
   if (!fetchFn) return Promise.resolve(undefined);
-  return fetchFn(url)
+  return fetchFn(url, signal ? { signal } : undefined)
     .then((r) => (r.ok ? r.arrayBuffer().then((b) => new Uint8Array(b)) : undefined))
-    .catch(() => undefined);
+    .catch((err) => {
+      if (err instanceof Error && err.name === 'AbortError') throw err;
+      return undefined;
+    });
 }
 
 export function runWorldNavSearch(

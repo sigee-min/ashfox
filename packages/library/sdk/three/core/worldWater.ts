@@ -224,7 +224,16 @@ export function createAshfoxWaterMaterial(
   });
   applyWaterUniformConfig(mat.uniforms, cfg, opts?.resolved, opts?.worldFlowSpeed);
   applyWaterEnvMap(mat.uniforms, extractWaterEnvMap(meshes));
-  mat.onBeforeRender = (renderer) => {
+  mat.onBeforeRender = function (renderer, scene, camera, geometry, object, group) {
+    THREE.Material.prototype.onBeforeRender.call(
+      this,
+      renderer,
+      scene,
+      camera,
+      geometry,
+      object,
+      group,
+    );
     const map = mat.uniforms.uRippleMap!.value as THREE.Texture | null;
     if (!map) return;
     const limit = Math.max(1, Math.min(8, renderer.capabilities.getMaxAnisotropy()));

@@ -7,8 +7,6 @@ import {
   createAshfoxRuntime,
   getWorldLighting,
 } from '../../../../packages/library/sdk/three/adapters/v185';
-import { disposeGlbTree } from '../../../render-core/src/glbLoad';
-import { loadWorldFromManifestUrl } from '../../../render-core/src/worldLoader';
 
 const manifest: AshfoxWorldManifest = {
   schemaVersion: 1,
@@ -110,19 +108,29 @@ const testStreamedWindows = async () => {
 };
 
 const testLoadedWorldDisposal = async () => {
-  const oldFetch = globalThis.fetch;
-  globalThis.fetch = async (url) =>
-    String(url).endsWith('.world.json')
-      ? new Response(JSON.stringify(manifest))
-      : new Response(null, { status: 404 });
-  try {
-    const loadGlb = await fixtureLoader();
-    for (let i = 0; i < 2; i += 1) {
-      const { scene } = await loadWorldFromManifestUrl('https://example.test/lit.world.json', {
-        camera: new THREE.PerspectiveCamera(),
-        loadGlb,
+  const loadGlb = await fixtureLoader();
+  for (let i = 0; i < 2; i += 1) {
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera();
+    const runtime = createAshfoxRuntime({
+      scene,
+      camera,
+      loader: { loadAsync: loadGlb },
+      fetchFn: async (url) =>
+        String(url).endsWith('.world.json')
+          ? new Response(JSON.stringify(manifest))
+          : new Response(null, { status: 404 }),
+    });
+    try {
+      const world = await runtime.loadWorld('https://example.test/lit.world.json', {
+        camera,
+        streamSidecars: false,
+        enableAtmosphere: false,
+        enablePost: false,
       });
-      const light = scene
+      await Promise.all(world.manifest.chunks.map((c) => world.loadChunk(c.cx, c.cz)));
+      world.update(0, camera);
+      const light = world.root
         .getObjectsByProperty('type', 'PointLight')
         .find(
           (point): point is THREE.PointLight =>
@@ -134,15 +142,15 @@ const testLoadedWorldDisposal = async () => {
       light.shadow.map.addEventListener('dispose', () => {
         disposed += 1;
       });
-      disposeGlbTree(scene);
+      world.dispose();
       assert.equal(disposed, 1);
-      assert.equal(getWorldLighting(scene), undefined);
-      assert.equal(scene.getObjectsByProperty('type', 'PointLight').length, 0);
-      disposeGlbTree(scene);
+      assert.equal(getWorldLighting(world.root), undefined);
+      assert.equal(world.root.getObjectsByProperty('type', 'PointLight').length, 0);
+      world.dispose();
       assert.equal(disposed, 1);
+    } finally {
+      runtime.dispose();
     }
-  } finally {
-    globalThis.fetch = oldFetch;
   }
 };
 

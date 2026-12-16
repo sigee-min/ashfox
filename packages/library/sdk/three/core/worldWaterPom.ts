@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec } from '../../spec/look';
 import { validPomDepth } from '../../spec/surface';
 import { MAX_ASHFOX_SURFACE_LAYERS, threeAdapter } from './adapter';
+import { hasSharedTextureSource, isSharedTexture } from './assets';
 import { WORLD_WATER_TUNING, type WaterTuningSpec } from '../../spec/water';
 import {
   ASHFOX_SURFACE_CLASS_UNIFORMS,
@@ -344,8 +345,8 @@ function disposeDuplicateAtlasTextures(
       std[slot] = null;
     }
     const img = tex.image as { close?: () => void } | undefined;
-    if (!ownerBase || tex.source !== ownerBase.source) {
-      if (!protectedResources.has(img)) img?.close?.();
+    if ((!ownerBase || tex.source !== ownerBase.source) && !isSharedTexture(tex)) {
+      if (!protectedResources.has(img) && !hasSharedTextureSource(tex)) img?.close?.();
       tex.dispose();
     }
     if (slot === 'map' && !ownerBase) std.map = null;

@@ -228,15 +228,15 @@ assert.equal(sawArchLayerInLod0, true, 'LOD0 chunks bake architectural/bridge la
 assert.equal(sawArchLayerInLod1, true, 'LOD1 chunks downsample architectural/bridge layers');
 assert.equal(sawArchLayerInLod2, true, 'LOD2 chunks downsample architectural/bridge layers');
 
-// 4. Placed StructureGrid furniture=true cleared cleanly without baking furniture voxels into shell, and worldSettle strips exterior shells.
+// 4. Placed StructureGrid furniture=true cleared cleanly without baking furniture voxels into shell, and canonical SDK world.ts mounts only interior_props.
 const villageReg = buildVoxelRegionMesh(prod, -64, -64, 64, 1);
 assert.ok(villageReg.terrain.indices.length > 0);
-const settleTs = fs.readFileSync(
-  path.join(REPO_ROOT, 'packages/render-core/src/worldSettle.ts'),
+const worldSdkTs = fs.readFileSync(
+  path.join(REPO_ROOT, 'packages/library/sdk/three/core/world.ts'),
   'utf8',
 );
-assert.equal(/buildInstancedShellGroup|mountSingleStructure/.test(settleTs), false);
-assert.match(settleTs, /INTERIOR_PROP_CULL_M = 64/);
+assert.equal(/buildInstancedShellGroup|mountSingleStructure/.test(worldSdkTs), false);
+assert.match(worldSdkTs, /INTERIOR_PROP_CULL_M = 64/);
 
 // 5. world_horizon encodes architectural skyline palette layers in its vertex UVs.
 const horizonGlb = buildWorldHorizonGlb(prod);

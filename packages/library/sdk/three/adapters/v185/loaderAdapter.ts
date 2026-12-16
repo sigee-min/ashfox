@@ -10,6 +10,7 @@ let meshoptWorkersInitialized = false;
 function initMeshoptWorkers(): void {
   if (meshoptWorkersInitialized) return;
   if (typeof Worker === 'undefined' || typeof navigator === 'undefined') return;
+  if (globalThis.location?.protocol === 'about:') return;
   meshoptWorkersInitialized = true;
   meshoptDecoder?.useWorkers?.(Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 4) >> 1)));
 }

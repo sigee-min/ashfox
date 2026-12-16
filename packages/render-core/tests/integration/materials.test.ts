@@ -1,4 +1,5 @@
-import { WorldSceneScope } from '../../src/worldSceneScope';
+import { createAshfoxRuntime } from '../../../library/sdk/three/adapters/v185';
+import { WORLD_WIRE_FIXTURE } from '../../../engine-core/tests/project/worldwirefix';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {
@@ -219,13 +220,12 @@ const runChecks = async () => {
     assert.deepEqual(Array.from(decodedMr.rgba), Array.from(mrBytes));
     assert.deepEqual(Array.from(decodedNormal.rgba), Array.from(normalBytes));
   }
+  await checkWaterReplacement();
   console.log('render-core binary cutout depthWrite tests ok');
 };
 void runChecks();
 
-const checkWaterReplacement = () => {
-  const scope = new WorldSceneScope();
-  const wet = new THREE.Group();
+const checkWaterReplacement = async () => {
   const counts = [0, 0];
   const maps = counts.map((_, i) => {
     const map = new THREE.Texture();
@@ -234,23 +234,61 @@ const checkWaterReplacement = () => {
     });
     return map;
   });
-  for (const normalMap of [maps[0]!, maps[1]!, maps[0]!]) {
-    const material = new THREE.MeshStandardMaterial({ normalMap });
-    material.name = 'world_water';
-    wet.add(new THREE.Mesh(new THREE.PlaneGeometry(), material));
-  }
-  scope.replace(wet);
-  const water = scope.mount('high');
-  assert.ok(water);
-  scope.replace(wet);
-  assert.equal(scope.mount('high'), water);
+  const makeWorld = async (wet: boolean) => {
+    const scene = new THREE.Scene();
+    const runtime = createAshfoxRuntime({
+      scene,
+      loader: {
+        loadAsync: async (url: string) => {
+          const group = new THREE.Group();
+          if (wet && !url.endsWith('horizon.glb')) {
+            for (const normalMap of [maps[0]!, maps[1]!, maps[0]!]) {
+              const material = new THREE.MeshStandardMaterial({ normalMap });
+              material.name = 'world_water';
+              group.add(new THREE.Mesh(new THREE.PlaneGeometry(), material));
+            }
+          } else {
+            group.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()));
+          }
+          return { scene: group, animations: [] } as never;
+        },
+      },
+    });
+    const world = await runtime.loadWorld('water_scope', {
+      manifest: {
+        ...WORLD_WIRE_FIXTURE,
+        id: 'water_scope',
+        size: 64,
+        chunkSize: 64,
+        chunksPerAxis: 1,
+        horizonFile: 'horizon.glb',
+        chunks: [
+          {
+            cx: 0,
+            cz: 0,
+            boundsMin: [-32, 0, -32],
+            boundsMax: [32, 16, 32],
+            heightMin: 0,
+            heightMax: 16,
+          },
+        ],
+      },
+      streamSidecars: false,
+      enableAtmosphere: false,
+      enablePost: false,
+    });
+    return { runtime, world };
+  };
+  const wet = await makeWorld(true);
+  await wet.world.loadChunk(0, 0);
   assert.deepEqual(counts, [0, 0]);
-  const dry = new THREE.Group();
-  dry.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()));
-  scope.replace(dry);
+  wet.world.dispose();
   assert.deepEqual(counts, [1, 1]);
-  assert.equal(scope.mount('high'), undefined);
-  scope.replace();
+  wet.world.dispose();
+  assert.deepEqual(counts, [1, 1]);
+  wet.runtime.dispose();
+  const dry = await makeWorld(false);
+  await dry.world.loadChunk(0, 0);
+  dry.runtime.dispose();
   assert.deepEqual(counts, [1, 1]);
 };
-checkWaterReplacement();
