@@ -2,30 +2,6 @@ import { readLookHex } from '../../spec/lookWire';
 import { type AtmoTuningSpec, WORLD_ATMO_TUNING } from '../../spec/atmo';
 import type { WorldAtmosphereWire } from '../../spec/worldManifest';
 
-export const DEFAULT_CLOUD_COVERAGE = 0.32;
-export const DEFAULT_CLOUD_ALTITUDE = 220;
-export const DEFAULT_ALPENGLOW = 0.25;
-export const DEFAULT_MIE_HALO = 0.34;
-export const DEFAULT_FOG_HEIGHT_FALLOFF = 0.01;
-/**
- * Converts authored dimensionless `valley_mist.density` ([0, 1] strength ratio) into
- * exponential extinction per meter (`m^-1`) for `ashfoxEvalAerialFog`.
- */
-export const VALLEY_MIST_EXTINCTION_SCALE = 0.004;
-
-const DEFAULT_SUN_KEY_RGB: readonly [number, number, number] = [1.12, 1.02, 0.86];
-const DEFAULT_SKY_BOUNCE_RGB: readonly [number, number, number] = [0.28, 0.4, 0.64];
-const DEFAULT_GROUND_BOUNCE_RGB: readonly [number, number, number] = [122, 138, 82];
-const DEFAULT_BLOCK_LIGHT_RGB: readonly [number, number, number] = [255, 194, 122];
-const DEFAULT_NIGHT_EMISSIVE_GAIN = 1;
-
-const SUN_KEY_SCALE = 2.65;
-const SUN_NIGHT_BASE = 0.48;
-const REF_SUN_KEY_MAX = 1.12;
-export const HEMI_DAY_BASE = 0.92;
-const HEMI_NIGHT_BASE = 0.42;
-const REF_SKY_BOUNCE_LUMA = 0.392;
-
 export interface WorldAtmoStageInput {
   readonly stage?: string;
   readonly skyColor?: string;
@@ -139,7 +115,7 @@ export function resolveWorldAtmoStage(
     stage,
     skyColor,
     horizonColor,
-    fogColor: mixSrgbHex(rawFog, horizonColor, 0.32),
+    fogColor: mixSrgbHex(rawFog, horizonColor, tuning.fogHorizonMix),
     fogDensity: pickNum(s?.fogDensity, atmosphere?.fogDensity, tuning.fallbackFogDensity),
     ambientRgb: [amb[0] ?? 0.88, amb[1] ?? 0.91, amb[2] ?? 0.96],
     sunAzimuthDeg: pickNum(
@@ -152,20 +128,20 @@ export function resolveWorldAtmoStage(
       atmosphere?.sunElevationDeg,
       tuning.fallbackSunElevationDeg,
     ),
-    sunKeyRgb: (anchorLook ? atmosphere?.sunKeyRgb : undefined) ?? DEFAULT_SUN_KEY_RGB,
-    skyBounceRgb: (anchorLook ? atmosphere?.skyBounceRgb : undefined) ?? DEFAULT_SKY_BOUNCE_RGB,
+    sunKeyRgb: (anchorLook ? atmosphere?.sunKeyRgb : undefined) ?? tuning.defaultSunKeyRgb,
+    skyBounceRgb: (anchorLook ? atmosphere?.skyBounceRgb : undefined) ?? tuning.defaultSkyBounceRgb,
     groundBounceRgb:
-      (anchorLook ? atmosphere?.groundBounceRgb : undefined) ?? DEFAULT_GROUND_BOUNCE_RGB,
-    blockLightRgb: atmosphere?.blockLightRgb ?? DEFAULT_BLOCK_LIGHT_RGB,
-    nightEmissiveGain: atmosphere?.nightEmissiveGain ?? DEFAULT_NIGHT_EMISSIVE_GAIN,
-    cloudCoverage: atmosphere?.clouds.coverage ?? DEFAULT_CLOUD_COVERAGE,
-    cloudAltitude: atmosphere?.clouds.altitude ?? DEFAULT_CLOUD_ALTITUDE,
-    alpenglow: atmosphere?.alpenglow ?? DEFAULT_ALPENGLOW,
-    mieHalo: atmosphere?.mieHalo ?? DEFAULT_MIE_HALO,
-    fogHeightFalloff: atmosphere?.fogHeightFalloff ?? DEFAULT_FOG_HEIGHT_FALLOFF,
+      (anchorLook ? atmosphere?.groundBounceRgb : undefined) ?? tuning.defaultGroundBounceRgb,
+    blockLightRgb: atmosphere?.blockLightRgb ?? tuning.defaultBlockLightRgb,
+    nightEmissiveGain: atmosphere?.nightEmissiveGain ?? tuning.defaultNightEmissiveGain,
+    cloudCoverage: atmosphere?.clouds.coverage ?? tuning.defaultCloudCoverage,
+    cloudAltitude: atmosphere?.clouds.altitude ?? tuning.defaultCloudAltitude,
+    alpenglow: atmosphere?.alpenglow ?? tuning.defaultAlpenglow,
+    mieHalo: atmosphere?.mieHalo ?? tuning.defaultMieHalo,
+    fogHeightFalloff: atmosphere?.fogHeightFalloff ?? tuning.defaultFogHeightFalloff,
     valleyMistAltitude: atmosphere?.valleyMist?.altitude ?? 0,
     valleyMistDensity:
-      Math.max(0, atmosphere?.valleyMist?.density ?? 0) * VALLEY_MIST_EXTINCTION_SCALE,
+      Math.max(0, atmosphere?.valleyMist?.density ?? 0) * tuning.valleyMistExtinctionScale,
   };
 }
 
@@ -181,11 +157,15 @@ function dirFromAngles(azDeg: number, elDeg: number): readonly [number, number, 
 }
 
 /** Stage gain for baked `_LIGHT_ST.y` emissive block light: 0 at noon, full at night. */
-export function computeStageEmissiveGain(stage: string, nightEmissiveGain = 1): number {
+export function computeStageEmissiveGain(
+  stage: string,
+  nightEmissiveGain = 1,
+  tuning: AtmoTuningSpec = WORLD_ATMO_TUNING,
+): number {
   const gain = Math.max(0, nightEmissiveGain);
   if (stage === 'night') return gain;
-  if (stage === 'golden_hour') return 0.55 * gain;
-  if (stage === 'dawn') return 0.25 * gain;
+  if (stage === 'golden_hour') return tuning.emissiveGoldenHourGain * gain;
+  if (stage === 'dawn') return tuning.emissiveDawnGain * gain;
   return 0;
 }
 
@@ -198,22 +178,25 @@ export function computeWorldSunParams(
   const lightEl =
     stage.sunElevationDeg >= 0 ? stage.sunElevationDeg : Math.max(18, -stage.sunElevationDeg + 10);
   const warmth = 1 - clamp01((lightEl - 12) / 42);
-  const [kr, kg, kb] = stage.sunKeyRgb ?? DEFAULT_SUN_KEY_RGB;
+  const [kr, kg, kb] = stage.sunKeyRgb ?? tuning.defaultSunKeyRgb;
   const keyMax = Math.max(kr, kg, kb, 1e-4);
   const lookSunHex = toHexColor(
     linearToSrgbByte(kr / keyMax),
     linearToSrgbByte(kg / keyMax),
     linearToSrgbByte(kb / keyMax),
   );
-  let sunHex = mixSrgbHex(lookSunHex, '#ffba73', warmth * 0.35);
-  if (daylight < 1) sunHex = mixSrgbHex('#9ab0e6', sunHex, daylight);
+  let sunHex = mixSrgbHex(lookSunHex, tuning.sunWarmHex, warmth * tuning.sunWarmMix);
+  if (daylight < 1) sunHex = mixSrgbHex(tuning.sunNightHex, sunHex, daylight);
   const [ax, ay, az] = stage.ambientRgb;
   const ambLuma = clamp01(0.2126 * ax + 0.7152 * ay + 0.0722 * az);
-  const [sr, sg, sb] = stage.skyBounceRgb ?? DEFAULT_SKY_BOUNCE_RGB;
+  const [sr, sg, sb] = stage.skyBounceRgb ?? tuning.defaultSkyBounceRgb;
   const bounceLuma = 0.2126 * sr + 0.7152 * sg + 0.0722 * sb;
-  const bounceScale = Math.min(1.6, Math.max(0.45, bounceLuma / REF_SKY_BOUNCE_LUMA));
-  const nightIntensity = Math.max(0.32, SUN_NIGHT_BASE * (keyMax / REF_SUN_KEY_MAX));
-  const dayIntensity = keyMax * SUN_KEY_SCALE;
+  const bounceScale = Math.min(1.6, Math.max(0.45, bounceLuma / tuning.refSkyBounceLuma));
+  const nightIntensity = Math.max(
+    tuning.sunNightMin,
+    tuning.sunNightBase * (keyMax / tuning.refSunKeyMax),
+  );
+  const dayIntensity = keyMax * tuning.sunKeyScale;
   const isNight = stage.stage === 'night';
   const twilightness = isNight ? 0 : 1 - daylight;
   const sunIntensity =
@@ -228,7 +211,7 @@ export function computeWorldSunParams(
     sunIntensity,
     stageLightScale: clamp01(sunIntensity / Math.max(dayIntensity, nightIntensity)),
     hemiIntensity:
-      lerpNum(HEMI_NIGHT_BASE, HEMI_DAY_BASE, daylight) *
+      lerpNum(tuning.hemiNightBase, tuning.hemiDayBase, daylight) *
       (0.72 + 0.32 * ambLuma) *
       (0.75 + 0.25 * bounceScale),
     bounceScale,

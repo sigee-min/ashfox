@@ -1,45 +1,8 @@
-/** Canonical engine-agnostic atmosphere tuning contract (Layer 1 spec SSOT). */
-export interface AtmoTuningSpec {
-  readonly skyRadius: number;
-  readonly nightFillRatio: number;
-  readonly twilightKeyBoost: number;
-  readonly hemiDayBoost: number;
-  readonly twilightHemiBoost: number;
-  readonly nightHemiBoost: number;
-  readonly twilightEnvBoost: number;
-  readonly outdoorLightGain: number;
-  readonly outdoorNightLevel: number;
-  readonly outdoorUrbanNightLevel: number;
-  readonly outdoorGoldenHourLevel: number;
-  readonly outdoorDawnLevel: number;
-  readonly nightSkyFillHex: string;
-  readonly nightBounceFillHex: string;
-  readonly nightKeyTintMix: number;
-  readonly nightKeyTintThreshold: number;
-  readonly nightHemiSkyMix: number;
-  readonly nightHemiBounceMix: number;
-  readonly hemiDayAmbientMix: number;
-  readonly hemiGroundFogMix: number;
-  readonly hemiGroundWarmWhiteMix: number;
-  readonly hemiSkyMixWhite: number;
-  readonly hemiGroundCoolHex: string;
-  readonly hemiGroundWarmHex: string;
-  readonly aerialNearMeters: number;
-  readonly aerialMidMeters: number;
-  readonly fallbackSkyColor: string;
-  readonly fallbackHorizonColor: string;
-  readonly fallbackFogColor: string;
-  readonly fallbackFogDensity: number;
-  readonly fallbackAmbientRgb: readonly [number, number, number];
-  readonly fallbackSunAzimuthDeg: number;
-  readonly fallbackSunElevationDeg: number;
-}
-
 /**
  * Single cross-engine tuning authority for sky dome, multi-layered cumulus clouds,
  * Rayleigh/Mie aerial perspective, and CSM sunlight + cool GI bounce across Three.js, Unity, and Godot runtime SDKs.
  */
-export const WORLD_ATMO_TUNING: AtmoTuningSpec = Object.freeze({
+const ATMO_TUNING_DATA = {
   skyRadius: 2200,
   // Night uses a reduced key, hemisphere and environment fill. Twilight keeps its lift.
   nightFillRatio: 0.72,
@@ -67,6 +30,33 @@ export const WORLD_ATMO_TUNING: AtmoTuningSpec = Object.freeze({
   hemiSkyMixWhite: 0.36,
   hemiGroundCoolHex: '#48566a',
   hemiGroundWarmHex: '#564b3c',
+  hemiSkyBounceMix: 0.45,
+  hemiGroundDayMix: 0.25,
+  hemiDayBase: 0.92,
+  hemiNightBase: 0.42,
+  refSkyBounceLuma: 0.392,
+  sunKeyScale: 2.65,
+  sunNightBase: 0.48,
+  sunNightMin: 0.32,
+  refSunKeyMax: 1.12,
+  sunWarmHex: '#ffba73',
+  sunWarmMix: 0.35,
+  sunNightHex: '#9ab0e6',
+  skyNightSunScale: 0.2,
+  fogHorizonMix: 0.32,
+  valleyMistExtinctionScale: 0.004,
+  emissiveGoldenHourGain: 0.55,
+  emissiveDawnGain: 0.25,
+  defaultCloudCoverage: 0.32,
+  defaultCloudAltitude: 220,
+  defaultAlpenglow: 0.25,
+  defaultMieHalo: 0.34,
+  defaultFogHeightFalloff: 0.01,
+  defaultSunKeyRgb: Object.freeze([1.12, 1.02, 0.86] as const),
+  defaultSkyBounceRgb: Object.freeze([0.28, 0.4, 0.64] as const),
+  defaultGroundBounceRgb: Object.freeze([122, 138, 82] as const),
+  defaultBlockLightRgb: Object.freeze([255, 194, 122] as const),
+  defaultNightEmissiveGain: 1,
   aerialNearMeters: 36,
   aerialMidMeters: 210,
   fallbackSkyColor: '#4880ca',
@@ -76,4 +66,9 @@ export const WORLD_ATMO_TUNING: AtmoTuningSpec = Object.freeze({
   fallbackAmbientRgb: Object.freeze([0.88, 0.91, 0.96] as const),
   fallbackSunAzimuthDeg: 210,
   fallbackSunElevationDeg: 52,
-});
+};
+
+export const WORLD_ATMO_TUNING: Readonly<typeof ATMO_TUNING_DATA> = Object.freeze(ATMO_TUNING_DATA);
+
+/** Canonical engine-agnostic atmosphere tuning contract (Layer 1 spec SSOT). */
+export type AtmoTuningSpec = typeof WORLD_ATMO_TUNING;

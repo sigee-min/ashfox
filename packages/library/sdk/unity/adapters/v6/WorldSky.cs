@@ -13,14 +13,13 @@
             _skyboxMat.SetFloat("_Alpenglow", Look.alpenglow);
         }
 
-        private void BindSun(Vector3 sunDir, Color key)
+        private void BindSun(Vector3 sunDir, Color tint, float energy)
         {
             if (_sunLight == null) return;
             _sunLight.type = LightType.Directional;
             _sunLight.shadows = SoftShadows ? LightShadows.Soft : LightShadows.Hard;
-            float peak = Math.Max(key.r, Math.Max(key.g, key.b));
-            _sunLight.color = peak > 0 ? key * (1f / peak) : Color.black;
-            _sunLight.intensity = peak;
+            _sunLight.color = tint;
+            _sunLight.intensity = energy;
             _sunLight.shadowBias = _tier.shadowDepthBias;
             _sunLight.shadowNormalBias = _tier.shadowNormalBias;
             _sunLight.transform.rotation = Quaternion.LookRotation(-sunDir, Vector3.up);
@@ -31,33 +30,18 @@
             BindQuality();
             BindGrade();
             var st = ResolveActiveTimeStage();
-            bool night = st.stage == "night";
             float gain = AshfoxSdkTuning.EmissiveGain(st.stage);
-            var sunDir = SolarDirection(st.sunAzimuthDeg, st.sunElevationDeg);
-            var lightDir = SolarDirection(st.sunAzimuthDeg, Mathf.Abs(st.sunElevationDeg));
-            var (zenith, horizon) = ReadAtmosphereSkyColors(st);
-            var haze = ParseHexColor(st.fogColor, horizon);
-            var ambient = Rgb(st.ambientRgb?.Length == 3 ? st.ambientRgb : Atmo.fallbackAmbientRgb);
-            var key = Look == null ? ambient : Rgb(Look.sunKeyRgb);
-            var sky = Look == null ? zenith : Rgb(Look.skyBounceRgb);
-            var ground = Look == null ? haze : Bytes(Look.groundBounceRgb);
-            if (night)
-            {
-                sky = Color.Lerp(sky, ParseHexColor(Atmo.nightSkyFillHex, sky), Atmo.nightHemiSkyMix);
-                ground = Color.Lerp(ground, ParseHexColor(Atmo.nightBounceFillHex, ground), Atmo.nightHemiBounceMix);
-                key = Color.Lerp(key, sky, Atmo.nightKeyTintMix) * Atmo.nightFillRatio;
-            }
-            else key *= 1f + gain * Atmo.twilightKeyBoost;
+            var (sunDir, lightDir, zenith, horizon, haze, fogDensity, ambient, tint, energy, key, sky, ground, hemiEnergy) =
+                EvaluateAtmosphereLighting(st);
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = Color.Lerp(sky, ambient, Atmo.hemiDayAmbientMix) *
-                (1f + (night ? Atmo.nightHemiBoost : Atmo.hemiDayBoost + gain * Atmo.twilightHemiBoost));
+            RenderSettings.ambientSkyColor = sky * hemiEnergy;
             RenderSettings.ambientEquatorColor = ambient;
-            RenderSettings.ambientGroundColor = Color.Lerp(ground, haze, Atmo.hemiGroundFogMix);
+            RenderSettings.ambientGroundColor = ground;
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
             RenderSettings.fogColor = haze;
-            RenderSettings.fogDensity = Mathf.Max(0f, st.fogDensity) * ActiveWeatherFogMultiplier();
-            BindSun(lightDir, key);
+            RenderSettings.fogDensity = fogDensity;
+            BindSun(lightDir, tint, energy);
             BindSky(zenith, horizon, sunDir, key, ground);
             var block = Look == null ? Color.black : Bytes(Look.blockLightRgb).linear * (gain * Look.nightEmissiveGain);
             Shader.SetGlobalColor("_AshfoxBlockLight", block);
@@ -65,9 +49,18 @@
             Shader.SetGlobalVector("_AshfoxSunDir", sunDir);
             Shader.SetGlobalColor("_AshfoxZenithColor", zenith);
             Shader.SetGlobalColor("_AshfoxHorizonColor", horizon);
+            Shader.SetGlobalColor("_AshfoxFogColor", haze);
+            Shader.SetGlobalFloat("_AshfoxFogDensity", fogDensity);
+            Shader.SetGlobalFloat("_AshfoxFogHeightFalloff", Look?.fogHeightFalloff ?? Atmo.defaultFogHeightFalloff);
+            Shader.SetGlobalFloat("_AshfoxFogRefY", Manifest.seaLevel);
+            var mist = Look?.valleyMist;
+            Shader.SetGlobalVector("_AshfoxValleyMist", new Vector4(mist?.altitude ?? 0f,
+                Mathf.Max(0f, mist?.density ?? 0f) * Atmo.valleyMistExtinctionScale, 0f, 0f));
+            _waterFogColor = haze; _waterFogDensity = fogDensity;
             _hasWaterAtmosphere = true; _waterSunDir = sunDir; _waterSunColor = key;
             _waterSkyColor = zenith; _waterHorizonColor = horizon;
             PushWaterAtmosphere();
+            PushFloraWind();
             PushWetnessGlobals();
             Shader.SetGlobalFloat("_AshfoxAerialNear", Atmo.aerialNearMeters);
             Shader.SetGlobalFloat("_AshfoxAerialMid", Atmo.aerialMidMeters);

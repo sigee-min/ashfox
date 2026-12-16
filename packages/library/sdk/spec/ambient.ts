@@ -176,6 +176,54 @@ export const VOLUMETRIC: VolumetricSpec = Object.freeze({
   haloRadiusMaxM: 5,
 });
 
+/** Tier-invariant precipitation, sky tint, and foliage wind coefficients shared across SDKs. */
+const WEATHER_TUNING_DATA = {
+  calmWindX: 0.7,
+  calmWindZ: 0.3,
+  windDirX: 0.82,
+  windDirZ: 0.57,
+  floraGroundAmp: 0.09,
+  floraGroundFreq: 1.45,
+  floraCanopyAmp: 0.1,
+  floraCanopyFreq: 1.15,
+  floraMaxAmp: 0.34,
+  rainFallSpeed: -14,
+  rainMaxBuoyancy: -6,
+  rainWindCoupling: 0.45,
+  rainCurlStrength: 0.05,
+  rainWidth: 0.018,
+  rainMinWidth: 0.012,
+  rainWidthScale: 0.45,
+  rainHeight: 0.55,
+  rainColorHex: '#c8dcf0',
+  rainAlpha: 0.48,
+  snowFallSpeed: -1.4,
+  snowMaxBuoyancy: -0.6,
+  snowWindCoupling: 0.85,
+  snowCurlStrength: 0.65,
+  snowSize: 0.085,
+  snowColorHex: '#f4f8ff',
+  snowAlpha: 0.82,
+  splashMinWidth: 0.08,
+  splashWidthScale: 1.4,
+  splashAspect: 0.72,
+  splashWidth: 0.14,
+  splashHeight: 0.1,
+  splashColorHex: '#e6f4fc',
+  splashAlpha: 0.75,
+  defaultSoftFade: 0.4,
+  skyTintNightRgb: Object.freeze([0.22, 0.26, 0.36] as const),
+  skyTintDawnRgb: Object.freeze([0.95, 0.82, 0.74] as const),
+  skyTintGoldenHourRgb: Object.freeze([1, 0.8, 0.58] as const),
+  skyTintMinLuma: 0.3,
+  skyTintMix: 0.45,
+};
+
+export const WEATHER_TUNING: Readonly<typeof WEATHER_TUNING_DATA> =
+  Object.freeze(WEATHER_TUNING_DATA);
+
+export type WeatherTuningSpec = typeof WEATHER_TUNING;
+
 // Void-and-cluster ranks on a periodic 8×8 tile, seed 806.
 export const VOLUME_NOISE_RANKS = Object.freeze([
   2, 38, 20, 9, 41, 5, 48, 19, 32, 11, 57, 50, 18, 55, 15, 62, 53, 43, 26, 1, 34, 27, 39, 8, 21, 13,

@@ -346,8 +346,8 @@ const verifyGodotFloraSun = (runtime: string): void => {
 };
 
 const verifySdkShaderParity = (): void => {
-  assert.match(WORLD_FLORA_VERT_BODY, /floor\(uv1\.x\)/);
-  assert.match(WORLD_FLORA_VERT_BODY, /0\.34 \* yArm/);
+  assert.match(WORLD_FLORA_VERT_BODY, /ashfoxFloraWindDisp\(/);
+  assert.match(WORLD_FLORA_VERT_BODY, /ashfoxFloraLocalDisp\(/);
   const sdks = generateAllRuntimeSdks(['world.demo']);
   const threeTs = sdks.three[0]!.content;
   const unitySh = sdks.unity.find((f) => f.fileName === 'AshfoxWorldFoliageMask.shader')!.content;
@@ -358,12 +358,15 @@ const verifySdkShaderParity = (): void => {
   for (const shader of [threeTs, unitySh, unityLeafSh, godotGd]) {
     assert.match(shader, /ashfoxFoliageSample/);
     assert.match(shader, /ashfoxFoliageLevel/);
+    assert.match(shader, /ashfoxFloraWindDisp/);
+    assert.match(shader, /ashfoxFloraLocalDisp/);
+    assert.match(shader, /floor\(uv1\.x\)/);
+    assert.match(shader, /0\.34 \* yEff/);
     assert.doesNotMatch(shader, /@ashfox:foliage/);
   }
   assert.match(threeTs, /FOLIAGE_MAX_LOD = 4/);
   for (const shader of [unitySh, unityLeafSh, godotGd])
     assert.match(shader, /log2\(max\(footprint, 1\.0\)\), 4\.0/);
-  assert.match(threeTs, /floor\(uv1\.x\)/);
   assert.match(threeTs, /ashfoxBackDot/);
   assert.match(threeTs, /uSunDir/);
   assert.match(threeTs, /syncWorldFloraSunDir/);
@@ -371,8 +374,7 @@ const verifySdkShaderParity = (): void => {
   assert.match(threeTs, /customDepthMaterial/);
   assert.match(threeTs, /RGBADepthPacking/);
   assert.match(unitySh, /Shader "Ashfox\/WorldFoliageMask"/);
-  assert.match(unitySh, /floor\(v\.uv1\.x\)/);
-  assert.match(unitySh, /0\.34 \* yArm/);
+  assert.match(unitySh, /ashfoxFloraWindDisp\(v\.uv1/);
   assert.match(unitySh, /_AshfoxSunDir/);
   assert.match(unitySh, /backDot/);
   assert.match(unitySh, /"LightMode"="ForwardBase"/);
@@ -397,16 +399,14 @@ const verifySdkShaderParity = (): void => {
   assert.match(unityLeafSh, /_Cull \("Cull", Float\) = 2/);
   assert.match(unityLeafSh, /Cull \[_Cull\]/);
   assert.match(unityLeafSh, /_IsOpaque/);
-  assert.match(unityLeafSh, /floor\(v\.texcoord1\.x\)/);
-  assert.match(unityLeafSh, /0\.34 \* yArm/);
+  assert.match(unityLeafSh, /ashfoxFloraWindDisp\(v\.texcoord1\.xy/);
   assert.match(unityCs, /Shader\.Find\("Ashfox\/WorldLeafBlock"\)/);
   assert.match(unityCs, /\(isLeafBlock \|\| isScatter\) \? leafSh : foliageSh/);
   assert.match(
     unityCs,
     /\(isGround \|\| isLeafBlock\) \? UnityEngine\.Rendering\.ShadowCastingMode\.Off : UnityEngine\.Rendering\.ShadowCastingMode\.On/,
   );
-  assert.match(godotGd, /floor\(UV2\.x\)/);
-  assert.match(godotGd, /0\.34 \* y_arm/);
+  assert.match(godotGd, /ashfoxFloraWindDisp\(UV2/);
   assert.match(godotGd, /ASHFOX_WORLD_SCATTER_SHADER/);
   assert.match(godotGd, /is_ground_flora or is_leaf_block/);
   assert.match(godotGd, /set_surface_override_material/);

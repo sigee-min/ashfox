@@ -5,7 +5,7 @@
         private readonly List<Camera> _expired = new List<Camera>();
         private readonly Dictionary<(string, bool), (int source, int bucket)> _precipitation =
             new Dictionary<(string, bool), (int, int)>();
-        private float _dryIntensity, _windSpeed, _drops, _dropTarget;
+        private float _dryIntensity, _windSpeed = 1f, _drops, _dropTarget;
         private string _rainProfile, _dryProfile;
         private static readonly Dictionary<string, WeatherResponse> Responses =
             new Dictionary<string, WeatherResponse> {

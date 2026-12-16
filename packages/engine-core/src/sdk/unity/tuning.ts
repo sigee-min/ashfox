@@ -1,5 +1,9 @@
 import { NATIVE_AERIAL_FAR_M, shaderDefines, wetnessBindings } from '../shaderDefines';
-import { VOLUMETRIC, WORLD_AMBIENT_TUNING } from '../../../../library/sdk/spec/ambient';
+import {
+  VOLUMETRIC,
+  WEATHER_TUNING,
+  WORLD_AMBIENT_TUNING,
+} from '../../../../library/sdk/spec/ambient';
 import { LOOK_QUALITY_TIERS, urpQuality } from '../../../../library/sdk/spec/look';
 import { WORLD_FACE_EDGE, WORLD_LIGHT_BAKE } from '../../../../library/sdk/spec/worldManifest';
 import {
@@ -101,10 +105,12 @@ const unityAtmoConstLines = (): readonly string[] => {
   );
   const ids = Object.keys(tiers);
   return [
-    ...Object.entries({ WORLD_AMBIENT_TUNING, VOLUMETRIC }).flatMap(([key, value]) => [
-      `        [Serializable] internal sealed class ${key}Spec { ${fields([value])} }`,
-      `        internal static readonly ${key}Spec ${key} = JsonUtility.FromJson<${key}Spec>(${JSON.stringify(JSON.stringify(value))});`,
-    ]),
+    ...Object.entries({ WORLD_AMBIENT_TUNING, VOLUMETRIC, WEATHER_TUNING }).flatMap(
+      ([key, value]) => [
+        `        [Serializable] internal sealed class ${key}Spec { ${fields([value])} }`,
+        `        internal static readonly ${key}Spec ${key} = JsonUtility.FromJson<${key}Spec>(${JSON.stringify(JSON.stringify(value))});`,
+      ],
+    ),
     `        [Serializable] internal sealed class Tier { ${fields(Object.values(tiers))} }`,
     `        [Serializable] private sealed class Tiers { ${ids.map((id) => `public Tier ${id};`).join(' ')} }`,
     `        [Serializable] internal sealed class Atmosphere { ${fields([A])} }`,

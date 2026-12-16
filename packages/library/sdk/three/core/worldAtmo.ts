@@ -23,12 +23,6 @@ import type { WorldVolumeLighting } from './worldVolume';
 import { WorldCascades } from './worldCascades';
 import { WorldFrameClock } from './worldFrame';
 import {
-  DEFAULT_ALPENGLOW,
-  DEFAULT_CLOUD_ALTITUDE,
-  DEFAULT_CLOUD_COVERAGE,
-  DEFAULT_FOG_HEIGHT_FALLOFF,
-  DEFAULT_MIE_HALO,
-  HEMI_DAY_BASE,
   computeCsmSplits,
   computeStageEmissiveGain,
   computeWorldFogDensity,
@@ -53,7 +47,6 @@ import { splitAerialMaterialState, type AshfoxAerialMaterialState } from './help
 
 const SKY_ZENITH_SCALE = 0.94;
 const SKY_GROUND_SCALE = 0.55;
-const SKY_NIGHT_SUN_SCALE = 0.2;
 const CSM_LIGHT_FAR = 900;
 const CSM_LIGHT_MARGIN = 120;
 const CSM_SHADOW_BIAS = -0.00035;
@@ -162,9 +155,9 @@ export function createAerialUniforms(t: AtmoTuningSpec): AshfoxAerialUniforms {
     uAerialSunDir: { value: new THREE.Vector3(0.45, 0.78, -0.42).normalize() },
     uAerialSunColor: { value: new THREE.Color(1, 0.96, 0.88) },
     uAerialFogDensity: { value: t.fallbackFogDensity },
-    uAerialHeightFalloff: { value: DEFAULT_FOG_HEIGHT_FALLOFF },
-    uAerialMieHalo: { value: DEFAULT_MIE_HALO },
-    uAerialAlpenglow: { value: DEFAULT_ALPENGLOW },
+    uAerialHeightFalloff: { value: t.defaultFogHeightFalloff },
+    uAerialMieHalo: { value: t.defaultMieHalo },
+    uAerialAlpenglow: { value: t.defaultAlpenglow },
     uAerialRefY: { value: 0 },
     uAerialMistAltitude: { value: 0 },
     uAerialMistDensity: { value: 0 },
@@ -825,11 +818,11 @@ function createSkyMaterial(t: AtmoTuningSpec, cloudLayers: number): THREE.Shader
       uSunDir: { value: new THREE.Vector3(0, 1, 0) },
       uSunColor: { value: new THREE.Color('#fff5e4') },
       uTime: new WorldFrameClock(),
-      uCloudCover: { value: DEFAULT_CLOUD_COVERAGE },
-      uCloudAltitude: { value: DEFAULT_CLOUD_ALTITUDE },
+      uCloudCover: { value: t.defaultCloudCoverage },
+      uCloudAltitude: { value: t.defaultCloudAltitude },
       uCloudLayers: { value: cloudLayers },
-      uMieHalo: { value: DEFAULT_MIE_HALO },
-      uAlpenglow: { value: DEFAULT_ALPENGLOW },
+      uMieHalo: { value: t.defaultMieHalo },
+      uAlpenglow: { value: t.defaultAlpenglow },
     },
     vertexShader: threeAdapter().shaders.worldSkyVert,
     fragmentShader: threeAdapter().shaders.worldSkyFrag,
@@ -862,7 +855,7 @@ export function createAshfoxWorldAtmosphere(
   sky.name = 'ashfoxWorldSky';
   sky.frustumCulled = false;
   sky.renderOrder = 900;
-  const hemi = new THREE.HemisphereLight('#bcd6f5', tuning.hemiGroundCoolHex, HEMI_DAY_BASE);
+  const hemi = new THREE.HemisphereLight('#bcd6f5', tuning.hemiGroundCoolHex, tuning.hemiDayBase);
   hemi.name = 'ashfoxWorldSkyFill';
   const group = new THREE.Group();
   group.name = 'ashfoxWorldAtmosphere';
@@ -1123,7 +1116,7 @@ export function createAshfoxWorldAtmosphere(
       sunColor.lerp(nightSkyFill, nightness * tuning.nightKeyTintMix);
     hemi.color
       .copy(skyMat.uniforms.uZenith!.value as THREE.Color)
-      .lerp(skyBounceColor, 0.45)
+      .lerp(skyBounceColor, tuning.hemiSkyBounceMix)
       .lerp(neutralFill, tuning.hemiSkyMixWhite * 0.65)
       .lerp(fillColor.setRGB(...resolved.ambientRgb), sun.daylight * tuning.hemiDayAmbientMix)
       .lerp(nightSkyFill, nightness * tuning.nightHemiSkyMix);
@@ -1137,7 +1130,7 @@ export function createAshfoxWorldAtmosphere(
       )
       .lerp(
         fillColor.set(tuning.hemiGroundWarmHex).lerp(neutralFill, tuning.hemiGroundWarmWhiteMix),
-        sun.daylight * 0.25,
+        sun.daylight * tuning.hemiGroundDayMix,
       )
       .lerp(nightBounceFill, nightness * tuning.nightHemiBounceMix);
     hemi.intensity =
@@ -1197,7 +1190,7 @@ export function createAshfoxWorldAtmosphere(
     (u.uSunDir!.value as THREE.Vector3).copy(sunDir);
     (u.uSunColor!.value as THREE.Color)
       .copy(sunColor)
-      .multiplyScalar(SKY_NIGHT_SUN_SCALE + (1 - SKY_NIGHT_SUN_SCALE) * sun.daylight);
+      .multiplyScalar(tuning.skyNightSunScale + (1 - tuning.skyNightSunScale) * sun.daylight);
     aerial.uAerialSunColor.value.copy(u.uSunColor!.value as THREE.Color);
     const metaProfile = meta?.worldState?.urbanStageLighting;
     const aerialProf = resolveAerialPerspectiveProfile(tuning, resolved.stage, metaProfile);

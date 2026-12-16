@@ -10,6 +10,7 @@ import {
   WORLD_AERIAL_VERT_PARS,
   WORLD_FLORA_FADE_FRAG_BODY,
   WORLD_FLORA_FADE_VERT_BODY,
+  WORLD_FLORA_VERT_PARS,
   WORLD_SKY_FRAGMENT_GLSL,
   WORLD_SKY_VERTEX_GLSL,
   WORLD_WATER_FRAGMENT_GLSL,
@@ -139,25 +140,31 @@ const ASSET_IDS = ['world.demo'];
 
 // 3. Ground flora vertex distance collapse (95m..130m -> height 0) across all 3 SDKs
 {
-  assert.match(WORLD_FLORA_FADE_VERT_BODY, /smoothstep\(95\.0,\s*130\.0,/);
+  assert.match(
+    WORLD_FLORA_VERT_PARS,
+    /float ashfoxFloraFade\(float camDist\)[\s\S]*smoothstep\(95\.0,\s*130\.0,\s*camDist\)/,
+  );
+  assert.match(WORLD_FLORA_FADE_VERT_BODY, /ashfoxFloraFade\(/);
   assert.equal(/smoothstep\(26\.0,\s*36\.0,/.test(WORLD_FLORA_FADE_VERT_BODY), false);
   assert.equal(/ashfoxDither|sin\(/.test(WORLD_FLORA_FADE_FRAG_BODY), false);
   const csFoliage = readRepo(
     'packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldFoliageMask.shader',
   );
   assert.match(csFoliage, /smoothstep\(95\.0,\s*130\.0,\s*camDist\)/);
+  assert.match(csFoliage, /ashfoxFloraFade\(/);
   assert.equal(/smoothstep\(26\.0,\s*36\.0,/.test(csFoliage), false);
-  assert.match(csFoliage, /vAshfoxAerial\s*=/);
+  assert.match(csFoliage, /vAshfoxAerial\s*=\s*ashfoxEvalNativeAerial\(/);
   const gdFoliage = readRepo(
     'packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_foliage.gdshader',
   );
-  assert.match(gdFoliage, /flora_freq > 1\.3[\s\S]*smoothstep\(95\.0,\s*130\.0,\s*cam_dist\)/);
+  assert.match(gdFoliage, /smoothstep\(95\.0,\s*130\.0,\s*camDist\)/);
+  assert.match(gdFoliage, /flora_freq > 1\.3 \? ashfoxFloraFade\(cam_dist\) : 1\.0/);
   assert.equal(/smoothstep\(26\.0,\s*36\.0,/.test(gdFoliage), false);
-  assert.match(gdFoliage, /vAshfoxAerial\s*=/);
+  assert.match(gdFoliage, /vAshfoxAerial\s*=\s*ashfoxEvalNativeAerial\(/);
   const gdScatter = readRepo(
     'packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_scatter.gdshader',
   );
-  assert.match(gdScatter, /vAshfoxAerial\s*=/);
+  assert.match(gdScatter, /vAshfoxAerial\s*=\s*ashfoxEvalNativeAerial\(/);
 
   // Three runtime chunk LOD keeps sibling ground flora visible at 80m & 120m and culls past 132m
   const worldRoot = new THREE.Group();

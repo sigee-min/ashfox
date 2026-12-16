@@ -28,7 +28,9 @@ const keySpec = (source, specType, specFile, obj) => ({
 
 const loadSpecContract = () => {
   const { WORLD_AMBIENCE_TUNING } = loadTs('packages/library/sdk/spec/ambience.ts');
-  const { VOLUMETRIC, WORLD_AMBIENT_TUNING } = loadTs('packages/library/sdk/spec/ambient.ts');
+  const { VOLUMETRIC, WEATHER_TUNING, WORLD_AMBIENT_TUNING } = loadTs(
+    'packages/library/sdk/spec/ambient.ts',
+  );
   const { WORLD_ATMO_TUNING } = loadTs('packages/library/sdk/spec/atmo.ts');
   const { WORLD_WATER_TUNING } = loadTs('packages/library/sdk/spec/water.ts');
   const { WETNESS_TUNING, WETNESS_UNIFORMS } = loadTs('packages/library/sdk/spec/wetness.ts');
@@ -63,6 +65,16 @@ const loadSpecContract = () => {
         'VolumetricSpec',
         'packages/library/sdk/spec/ambient.ts',
         VOLUMETRIC,
+      ),
+    },
+    weather: {
+      godotProjection: WEATHER_TUNING,
+      unityProjection: WEATHER_TUNING,
+      ...keySpec(
+        'WEATHER_TUNING',
+        'WeatherTuningSpec',
+        'packages/library/sdk/spec/ambient.ts',
+        WEATHER_TUNING,
       ),
     },
     atmo: {

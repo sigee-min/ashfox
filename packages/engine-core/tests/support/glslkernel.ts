@@ -18,6 +18,7 @@ type GlslFunctions = Readonly<Record<string, (...args: GlslValue[]) => GlslValue
 
 const BUILTINS: GlslFunctions = {
   dot: (a, b) => (a as number[]).reduce((sum, x, i) => sum + x * (b as number[])[i]!, 0),
+  length: (a) => (typeof a === 'number' ? Math.abs(a) : Math.sqrt(BUILTINS.dot!(a, a) as number)),
   sqrt: (a) => zip(a, 0, Math.sqrt),
   exp: (a) => zip(a, 0, Math.exp),
   abs: (a) => zip(a, 0, Math.abs),
@@ -51,6 +52,10 @@ const BUILTINS: GlslFunctions = {
   vec3: (...a) => {
     const flat = flattenNums(a);
     return flat.length === 1 ? [flat[0]!, flat[0]!, flat[0]!] : flat;
+  },
+  vec4: (...a) => {
+    const flat = flattenNums(a);
+    return flat.length === 1 ? [flat[0]!, flat[0]!, flat[0]!, flat[0]!] : flat;
   },
   ashfoxVec3: (a) => [num(a), num(a), num(a)],
 };
@@ -86,7 +91,7 @@ const extractFunction = (kernel: string, name: string) => {
   for (; depth > 0; end += 1) depth += clean[end] === '{' ? 1 : clean[end] === '}' ? -1 : 0;
   const body = clean.slice(head.index + head[0].length, end - 1);
   const tokens =
-    body.match(/\d+\.\d*|\d+|[A-Za-z_]\w*|\|\||&&|\+\+|[<>=!+\-*/]=|[-+*/(){}<>,;=.]/g) ?? [];
+    body.match(/\d+\.\d*|\d+|[A-Za-z_]\w*|\|\||&&|\+\+|[<>=!+\-*/]=|[-+*/(){}<>,;=.?:]/g) ?? [];
   const params = head[1]!
     .split(',')
     .map((p) => p.trim())
@@ -162,7 +167,16 @@ export const evaluateKernel = (
   const add = binary(['+', '-'], mul);
   const cmp = binary(['<=', '>=', '<', '>'], add);
   const and = binary(['&&'], cmp);
-  const orExpr: () => GlslValue = binary(['||'], and);
+  const orOp: () => GlslValue = binary(['||'], and);
+  const orExpr = (): GlslValue => {
+    const value = orOp();
+    if (peek() !== '?') return value;
+    take('?');
+    const whenTrue = orExpr();
+    take(':');
+    const whenFalse = orExpr();
+    return num(value) ? whenTrue : whenFalse;
+  };
 
   const assignStmt = (first: string): void => {
     const target = /^(float|int|vec[234])$/.test(first) ? take() : first;

@@ -46,6 +46,11 @@ Shader "Ashfox/WorldTerrainArray"
             float4 _AshfoxSunDir;
             float4 _AshfoxZenithColor;
             float4 _AshfoxHorizonColor;
+            float4 _AshfoxFogColor;
+            float _AshfoxFogDensity;
+            float _AshfoxFogHeightFalloff;
+            float _AshfoxFogRefY;
+            float4 _AshfoxValleyMist;
             float _AshfoxAerialNear;
             float _AshfoxAerialMid;
             float _AshfoxAerialFar;
@@ -335,11 +340,24 @@ Shader "Ashfox/WorldTerrainArray"
               return float4(inscatter, min(fogAlpha, 0.96));
             }
 
-            // Terrain-array mid/far scatter palette (Godot 4, Unity 6) with the sun Mie lobe.
-            float3 ashfoxAerialTerrainScatter(float3 zenith, float3 horizon, float3 fogColor, float3 sunColor, float sunDot, float farMix) {
+            // Shared native aerial perspective, height fog, and valley mist (Godot 4, Unity 6).
+            float4 ashfoxEvalNativeAerial(
+              float3 camPos, float3 worldPos, float midM, float farM, float refY, float density, float heightFalloff,
+              float2 valleyMist, float3 zenith, float3 horizon, float3 fogColor, float3 sunDir, float3 sunColor,
+              float skyAccess, float cameraSubterranean
+            ) {
+              float3 ray = worldPos - camPos;
+              float dist = length(ray);
+              float farMix = smoothstep(midM, farM, dist);
+              float sunLen = length(sunDir);
+              float sunDot = max(dot(ray / max(dist, 0.0001), sunLen > 0.0001 ? sunDir / sunLen : float3(0.0, 1.0, 0.0)), 0.0);
               float3 midSteel = lerp(zenith * 1.12, lerp(float3(0.46, 0.62, 0.82), horizon, 0.28), 0.54);
               float3 farHaze = lerp(lerp(float3(0.58, 0.74, 0.92), horizon, 0.65), fogColor, 0.42);
-              return lerp(midSteel, farHaze, farMix) + sunColor * ashfoxAerialMiePhase(sunDot) * 0.28 * farMix;
+              float3 scatter = lerp(midSteel, farHaze, farMix) + sunColor * ashfoxAerialMiePhase(sunDot) * 0.28 * farMix;
+              return ashfoxEvalAerialFog(
+                dist, camPos.y, worldPos.y, refY, density, heightFalloff,
+                valleyMist.x, valleyMist.y, scatter, skyAccess, cameraSubterranean
+              );
             }
             // @ashfox:generated-end aerial
 

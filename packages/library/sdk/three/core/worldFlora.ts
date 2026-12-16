@@ -1,4 +1,5 @@
 import { atlasMaterialKey, shareWorldAtlas } from './atlasPom';
+import { WEATHER_TUNING } from '../../spec/ambient';
 import { foliageSampler } from '../../spec/foliage';
 import type { LookQualitySpec } from '../../spec/look';
 import * as THREE from 'three';
@@ -205,7 +206,11 @@ function floraAmplitude(
   if (existing) return existing;
   const uniform = {
     get value() {
-      return THREE.MathUtils.clamp(base * (environment?.windSpeed ?? 1), 0, 0.34);
+      return THREE.MathUtils.clamp(
+        base * (environment?.windSpeed ?? 1),
+        0,
+        WEATHER_TUNING.floraMaxAmp,
+      );
     },
   };
   amps.set(base, uniform);
@@ -229,9 +234,14 @@ function readFloraSwayConfig(mat: THREE.Material): {
       typeof cfg?.swayAmplitude === 'number'
         ? cfg.swayAmplitude
         : scatterOrLeaf || mat.name !== 'world_flora_mask'
-          ? 0.1
-          : 0.09,
-    freq: typeof cfg?.swayFrequency === 'number' ? cfg.swayFrequency : scatterOrLeaf ? 1.15 : 1.45,
+          ? WEATHER_TUNING.floraCanopyAmp
+          : WEATHER_TUNING.floraGroundAmp,
+    freq:
+      typeof cfg?.swayFrequency === 'number'
+        ? cfg.swayFrequency
+        : scatterOrLeaf
+          ? WEATHER_TUNING.floraCanopyFreq
+          : WEATHER_TUNING.floraGroundFreq,
   };
 }
 
@@ -361,7 +371,8 @@ ${foliageSampler('three')}
     }
   }
   const vertPars =
-    (windSway ? `${floraChunks().vertPars}\n` : '') +
+    (windSway || isGroundMat ? `${floraChunks().vertPars}\n` : '') +
+    (windSway ? '#define ASHFOX_HAS_FLORA_SWAY 1\n' : '') +
     (isGroundMat ? `${floraChunks().fadeVertPars}\n` : '');
   if (vertPars) shader.vertexShader = vertPars + shader.vertexShader;
   if (windSway) {

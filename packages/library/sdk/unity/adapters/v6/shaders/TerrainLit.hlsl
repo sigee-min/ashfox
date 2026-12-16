@@ -74,21 +74,10 @@
                 o.worldNorm = wn;
                 o.vSkyExposure = _AshfoxHasSkyExposure > 0.5 && v.uv2.x >= 0.0 ? saturate(v.uv2.x) : 1.0;
 
-                float nearM = _AshfoxAerialNear;
-                float midM = _AshfoxAerialMid;
-                float farM = _AshfoxAerialFar;
-                float fgClear = smoothstep(nearM, midM, dist);
-                float farMix = smoothstep(midM, farM, dist);
-                float fogDen = abs(unity_FogParams.x) * 0.8325546;
-                float rayleighT = clamp(1.0 - exp(-max(dist - nearM, 0.0) * fogDen * 1.15), 0.0, 0.88) * fgClear * 0.88;
-                float3 sunDir = _AshfoxSunDir.xyz;
-                float3 scatterCol = ashfoxAerialTerrainScatter(_AshfoxZenithColor.rgb, _AshfoxHorizonColor.rgb, unity_FogColor.rgb, _AshfoxSunColor.rgb, max(dot(-wv, sunDir), 0.0), farMix);
-                float subMix = ashfoxAerialSubMix(skyAccess, _AshfoxCameraSubterranean);
-                scatterCol = ashfoxAerialSubShadow(scatterCol, subMix);
-                float fogFactor = unity_FogParams.x * dist;
-                float expFog = 1.0 - exp2(-(fogFactor * fogFactor));
-                float subFog = subMix * smoothstep(8.0, 52.0, dist);
-                o.vAshfoxAerial = float4(scatterCol, clamp(max(max(rayleighT, expFog), subFog), 0.0, 0.96));
+                o.vAshfoxAerial = ashfoxEvalNativeAerial(_WorldSpaceCameraPos, worldPos, _AshfoxAerialMid, _AshfoxAerialFar,
+                    _AshfoxFogRefY, _AshfoxFogDensity, _AshfoxFogHeightFalloff, _AshfoxValleyMist.xy,
+                    _AshfoxZenithColor.rgb, _AshfoxHorizonColor.rgb, _AshfoxFogColor.rgb, _AshfoxSunDir.xyz,
+                    _AshfoxSunColor.rgb, skyAccess, _AshfoxCameraSubterranean);
                 return o;
             }
 
