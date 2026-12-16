@@ -163,7 +163,6 @@ rect panel1{mirror=x;at=(0.5px, 1px);size=(1.5px, 1.5px);}
 fill=c;
 stamp ea{at=(1px,2px);protect=true;}
 }
-tone painterly;
 }
 }
 export component CanineBody { param body_scale:ratio=1; param muzzle_len:ratio=1; param ear_height:ratio=1; param tail_fluff:ratio=1;

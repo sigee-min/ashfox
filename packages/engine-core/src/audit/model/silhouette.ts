@@ -9,7 +9,6 @@ interface SilhouetteSummary {
   readonly views: readonly [Readonly<Uint8Array>, Readonly<Uint8Array>, Readonly<Uint8Array>];
   readonly avgFillRatio: number;
   readonly avgCompactness: number;
-  readonly frontSymmetryIoU: number;
   readonly baseStability: boolean;
 }
 
@@ -227,37 +226,6 @@ const gridStats = (grid: Uint8Array): { readonly fill: number; readonly compactn
   };
 };
 
-const occupiedXSpan = (grid: Uint8Array): readonly [number, number] | null => {
-  let minX = GRID;
-  let maxX = -1;
-  for (let i = 0; i < GRID * GRID; i += 1) {
-    if (grid[i] !== 1) continue;
-    const x = i % GRID;
-    minX = Math.min(minX, x);
-    maxX = Math.max(maxX, x);
-  }
-  return maxX < minX ? null : [minX, maxX];
-};
-
-const symmetryIoU = (grid: Uint8Array): number => {
-  const bounds = occupiedXSpan(grid);
-  if (bounds === null) return 1;
-  const [minX, maxX] = bounds;
-  const span = minX + maxX;
-  let inter = 0;
-  let union = 0;
-  for (let i = 0; i < GRID * GRID; i += 1) {
-    const x = i % GRID;
-    if (x < minX || x > maxX) continue;
-    const mx = span - x;
-    const a = grid[i]!;
-    const b = mx >= 0 && mx < GRID ? grid[i - x + mx]! : 0;
-    inter += a & b;
-    union += a | b;
-  }
-  return union === 0 ? 1 : inter / union;
-};
-
 const renderViewGrid = (
   obbs: readonly AuditObb[],
   axisU: ModelViewAxis,
@@ -326,7 +294,6 @@ export const analyzeSilhouettes = (
     views: [front, side, top],
     avgFillRatio: stats.reduce((s, v) => s + v.fill, 0) / 3,
     avgCompactness: stats.reduce((s, v) => s + v.compactness, 0) / 3,
-    frontSymmetryIoU: obbs.length === 0 ? 0 : symmetryIoU(front),
     baseStability: checkBaseStability(obbs, worldMin, worldMax),
   };
 };

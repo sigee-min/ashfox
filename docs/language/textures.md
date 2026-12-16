@@ -47,7 +47,7 @@ coverage; `optional` relaxes required coverage. Choose material and coverage
 together. `cutout` and `double` are explicit material choices, not aliases for
 arbitrary fractional-alpha blending.
 
-A chart inherits its finish from its style or texture. Its name has no effect. Replace `metallic` with `luma_metallic` to limit dark metal highlights. For values of at least 0.6 and mean opaque luminance below 0.44, the compiler sets metallic to 0.52 and raises roughness to at least 0.34.
+A chart inherits its finish from its style or texture. Its name has no effect. Authored `metallic` and `roughness` values are preserved as written.
 
 Use a unique `paint_key` on each chart to keep atlas placement, grain and paint detail IDs stable when renaming a model or chart. For example, `chart frame:enamel { paint_key=vehicle__panel; }` keeps the paint ID `vehicle:panel`. Two underscores separate namespace segments. Without a key, the order of first geometry use supplies the identity. Renaming the chart preserves it. Use explicit keys when reordering parts.
 

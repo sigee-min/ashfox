@@ -148,10 +148,9 @@ const assertOverflow = (charts: readonly PreparedChart[]) => {
 };
 assertOverflow([...panels, panel(count, height)]);
 
-// Four raw rows would fit exactly. Edge wear splits them into more than four runs.
+// Edge wear only affects PBR roughness/AO, not RGB detail runs.
 const curved = panel(count, 4, 16, 1);
-assert.ok(compose([curved]).attempts > 4);
-assertOverflow([...panels.slice(0, -1), panel(count - 1, height - 4), curved]);
+assert.equal(compose([curved]).attempts, 4);
 
 const layers = raster.createAtlasLayers();
 const mask = raster.maskFor('mask', [0, 0], 1, 1, '1');

@@ -1,8 +1,5 @@
 import * as axis from '../../src/audit/model/weaponGripAxis';
-import {
-  evaluateHandheldGripGate,
-  evaluateNoBakedHandheldWeaponsGate,
-} from '../../src/audit/model/weaponGrip';
+import { evaluateHandheldGripGate } from '../../src/audit/model/weaponGrip';
 import { analyzeSceneGeometry } from '../../src/audit/model/geometry';
 import { poseBonesAt, rotateVec } from '../../src/audit/model/poseObb';
 import { worldPointOf, IDENTITY_WORLD } from '../../src/animation/worldPose';
@@ -88,6 +85,5 @@ export function grip(model: CompiledModel, telemetry: AssetAuthoringTelemetry) {
       },
     () => evaluateHandheldGripGate(model, scene, telemetry),
   );
-  const baked = evaluateNoBakedHandheldWeaponsGate(model, scene, telemetry);
-  return { frame, alignment: check.targets, baked: baked.targets };
+  return { frame, alignment: check.targets };
 }

@@ -1,6 +1,6 @@
 import { createLazyValue } from '../../lazy';
 import type { CompiledModel } from '../../model/compiled';
-import type { CubeFace, PlaneNode } from '../../model/scene';
+import type { CubeFace } from '../../model/scene';
 import type { UvRect } from '../../model/identity';
 import type { TextureAsset } from '../../model/texture';
 import { rasterizeTextureSpec } from '../../textures/textureRecipe/raster';
@@ -80,19 +80,3 @@ export const faceCoverage = (textures: CompiledModel['textures'], paint: PaintIn
     return { cutout, solid, opaque: solid && (chart?.opaque ?? index.detailsOpaque()) };
   };
 };
-
-export const indexEyeMasks = (model: CompiledModel, paint: PaintIndex) => {
-  const lookup = (id: string) => {
-    const tex = model.textures[id];
-    return tex?.raster ? paint.get(tex).raster() : undefined;
-  };
-  const chartFor = (node: PlaneNode) => {
-    const { enabled, textureId, uv } = node.faces.front;
-    if (!enabled || !textureId || !uv) return;
-    const tex = model.textures[textureId];
-    const chart = tex?.raster ? paint.get(tex).chart(uv) : undefined;
-    return chart?.masked ? chart.sample() : undefined;
-  };
-  return { lookup, chartFor };
-};
-export type MaskedChartLookup = ReturnType<typeof indexEyeMasks>['chartFor'];

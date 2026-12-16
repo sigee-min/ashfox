@@ -13,8 +13,8 @@ import type {
   AuditProfileSource,
   AuditReport,
 } from '../contract';
+import { analyzeRasterStats } from '../raster/rasterStats';
 import { analyzeAnatomy } from './anatomy';
-import { evaluateCraftFloor } from './craftFloor';
 import { analyzeSceneGeometry, type AuditSceneGeometry } from './geometry';
 import { evaluateHardGates } from './hardGates';
 import { auditModel, summarizeTelemetry } from './telemetrySum';
@@ -73,28 +73,12 @@ export const evaluateAssetQuality = (
   const threshold = options.threshold ?? DEFAULT_AUDIT_THRESHOLD;
   const telemetryAvailable = input.telemetry !== undefined;
   const telemetry = summarizeTelemetry(input.telemetry, model.forward);
-  const craft = evaluateCraftFloor(profile, model, scene);
-  const measured = evaluateHardGates(
-    profile,
-    scene,
-    craft.raster,
-    telemetry,
-    telemetryAvailable,
-    craft,
-    model,
-    input.telemetry,
-  );
+  const raster = analyzeRasterStats(scene, model.textures);
+  const measured = evaluateHardGates(profile, scene, raster, model, input.telemetry);
   const hardGates = applyWaivers(measured, input.telemetry?.waivers);
-  const singleCubeBlock = profile === 'block' && scene.obbs.length === 1;
-  const form = evaluateFormPillar(profile, scene, anatomy, model.forward, craft);
-  const texture = evaluateTexturePillar(
-    profile,
-    telemetry,
-    telemetryAvailable,
-    craft.raster,
-    singleCubeBlock,
-  );
-  const rig = evaluateRigPillar(profile, model, scene, craft.raster);
+  const form = evaluateFormPillar(profile, scene, anatomy, model.forward);
+  const texture = evaluateTexturePillar(profile, telemetry, telemetryAvailable, raster);
+  const rig = evaluateRigPillar(profile, model, scene, raster);
   const rawScore = form.pillar.score + texture.pillar.score + rig.pillar.score;
   const score = Math.max(0, Math.min(100, Math.round(rawScore)));
   const allGatesPassed = hardGates.every((g) => g.passed || !!g.waivedReason);

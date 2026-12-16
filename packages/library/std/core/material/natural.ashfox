@@ -1,11 +1,9 @@
 ashfox 1
 module natural {
-  // Each variant takes its own palette ramp, including both edge tones.
+  // Each variant takes its own palette ramp for organic coats.
   export style natural_coat {
-    fill = coat; grain = soft; metallic = 0; roughness = 0.82; surface_role = prop_stone_cut;
-    pattern edge { mode = both; strength = 0.55; }
+    fill = coat; grain = soft; metallic = 0; roughness = 0.82; surface_role = prop_cloth;
     pattern ao { strength = 0.36; radius = 0.7u; }
-    face down { pattern gradient { to = fill.shadow; axis = z; space = model; soft = 0.35; } }
   }
   export style natural_ink : natural_coat { fill = ink; }
   export style natural_light : natural_coat { fill = light; }

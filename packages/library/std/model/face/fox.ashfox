@@ -79,7 +79,6 @@ grain=none;
 stamp eyes_hurt{at=(2px,2px);protect=true;}
 }
 grain none;
-tone painterly;
 }
 }
 }

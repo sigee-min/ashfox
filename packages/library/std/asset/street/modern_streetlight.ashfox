@@ -43,7 +43,6 @@ model modern_streetlight {
         pattern gradient { to = aluminum; axis = y; space = model; soft = 0.35; }
         pattern border { paint = aluminum; width = 1px; edges = all; }
         pattern ao { strength = 0.40; radius = 0.8u; } }
-      tone painterly;
     }
   }
 

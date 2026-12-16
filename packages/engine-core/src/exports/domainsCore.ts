@@ -33,7 +33,6 @@ export {
 } from '../audit/sprite';
 export {
   evaluateAssetQuality,
-  evaluateCraftFloor,
   formatDeliveryGateFailure,
   type AuditFinding,
   type AuditReport,

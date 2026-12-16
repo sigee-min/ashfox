@@ -90,13 +90,10 @@ interface ProfileWeightSpec {
   readonly formMax: number;
   readonly textureMax: number;
   readonly rigMax: number;
-  readonly parts: number;
-  readonly angles: number;
   readonly silhouette: number;
   readonly balance: number;
   readonly preGrainCoverage: number;
   readonly roleDepth: number;
-  readonly contactAo: number;
   readonly valueHierarchy: number;
   readonly coherenceAndFocus: number;
   readonly rigAndMotion: number;
@@ -105,51 +102,42 @@ interface ProfileWeightSpec {
 
 export const PROFILE_WEIGHTS: Readonly<Record<AssetQualityProfile, ProfileWeightSpec>> = {
   creature: {
-    formMax: 40,
-    textureMax: 35,
-    rigMax: 25,
-    parts: 11,
-    angles: 10,
-    silhouette: 11,
-    balance: 8,
-    preGrainCoverage: 10,
-    roleDepth: 6,
-    contactAo: 6,
-    valueHierarchy: 7,
-    coherenceAndFocus: 6,
-    rigAndMotion: 17,
-    uvEfficiency: 8,
+    formMax: 26,
+    textureMax: 40,
+    rigMax: 34,
+    silhouette: 15,
+    balance: 11,
+    preGrainCoverage: 14,
+    roleDepth: 8,
+    valueHierarchy: 10,
+    coherenceAndFocus: 8,
+    rigAndMotion: 23,
+    uvEfficiency: 11,
   },
   prop: {
-    formMax: 40,
-    textureMax: 40,
-    rigMax: 20,
-    parts: 11,
-    angles: 9,
-    silhouette: 12,
-    balance: 8,
-    preGrainCoverage: 12,
-    roleDepth: 7,
-    contactAo: 7,
-    valueHierarchy: 8,
-    coherenceAndFocus: 6,
-    rigAndMotion: 8,
-    uvEfficiency: 12,
+    formMax: 27,
+    textureMax: 45,
+    rigMax: 28,
+    silhouette: 16,
+    balance: 11,
+    preGrainCoverage: 16,
+    roleDepth: 10,
+    valueHierarchy: 11,
+    coherenceAndFocus: 8,
+    rigAndMotion: 11,
+    uvEfficiency: 17,
   },
   block: {
-    formMax: 20,
-    textureMax: 72,
-    rigMax: 8,
-    parts: 5,
-    angles: 3,
-    silhouette: 6,
-    balance: 6,
-    preGrainCoverage: 20,
-    roleDepth: 15,
-    contactAo: 12,
-    valueHierarchy: 14,
-    coherenceAndFocus: 11,
-    rigAndMotion: 4,
-    uvEfficiency: 4,
+    formMax: 15,
+    textureMax: 75,
+    rigMax: 10,
+    silhouette: 8,
+    balance: 7,
+    preGrainCoverage: 25,
+    roleDepth: 19,
+    valueHierarchy: 17,
+    coherenceAndFocus: 14,
+    rigAndMotion: 5,
+    uvEfficiency: 5,
   },
 };

@@ -22,21 +22,13 @@ export type {
 export const PBR_PROPERTY = Object.freeze({
   roughness: 'roughness',
   metallic: 'metallic',
-  lumaMetallic: 'luma_metallic',
   roughnessVariation: 'roughness_variation',
   normalStrength: 'normal_strength',
   edgeWear: 'edge_wear',
 } as const);
 
 export const PBR_KEYS = Object.freeze(Object.values(PBR_PROPERTY));
-export const STAMP_USE_KEYS = Object.freeze([
-  'at',
-  'anchor',
-  'offset',
-  'protect',
-  'flip',
-  'face_role',
-]);
+export const STAMP_USE_KEYS = Object.freeze(['at', 'anchor', 'offset', 'protect', 'flip']);
 export const CHART_PROPERTY_KEYS = Object.freeze([
   'at',
   'fill',

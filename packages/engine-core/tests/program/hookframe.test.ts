@@ -63,7 +63,7 @@ model knight {
     texture atlas {
       density = 2; background = shade; background_alpha = 255;
       palette { shade = #2b303a; steel = (#5c6678, #8d9bb0, #c8d4e6); }
-      stamp pair { size = (4px, 2px); rect iris { at = (0px, 0px); size = (2px, 2px); mirror = x; fill = shade; } dot glint { at = (0px, 0px); mirror = x; fill = steel; } } chart body { layout = box; fill = steel; grain = soft; } chart helmet { layout = box; fill = steel; grain = soft; face north { stamp pair { face_role = eye; at = (2px, 3px); } } }
+      stamp pair { size = (4px, 2px); rect iris { at = (0px, 0px); size = (2px, 2px); mirror = x; fill = shade; } dot glint { at = (0px, 0px); mirror = x; fill = steel; } } chart body { layout = box; fill = steel; grain = soft; } chart helmet { layout = box; fill = steel; grain = soft; face north { stamp pair { at = (2px, 3px); } } }
     }
   }
   component KnightBody {

@@ -1,4 +1,3 @@
-import { indexBonePath } from './bonePath';
 import { indexSolids, type SolidIndex } from './eyeSolids';
 import { createLazyValue } from '../../lazy';
 import type { AuditSceneGeometry } from './geometry';
@@ -36,19 +35,7 @@ const indexOwnedSolids = (scene: AuditSceneGeometry) => {
   };
 };
 
-// Head priority follows declaration order, including nested head bones.
-const indexHeads = (heads: readonly string[], parents: AuditSceneGeometry['boneParents']) => {
-  const priority = new Map<string, number>();
-  heads.forEach((id, i) => {
-    priority.set(id, priority.get(id) ?? i);
-  });
-  const head = indexBonePath(parents, Infinity, (best, id) =>
-    Math.min(best, priority.get(id) ?? Infinity),
-  );
-  return (parent: string | null) => heads[head(parent)];
-};
-
-export const indexEyeOwners = (scene: AuditSceneGeometry, heads: readonly string[]) => {
+export const indexEyeOwners = (scene: AuditSceneGeometry) => {
   const solids = createLazyValue(() => indexOwnedSolids(scene));
   const expressions = createLazyValue(() => scene.obbs.filter((o) => o.isExpression === true));
   const groups = new Map<string | null, SolidIndex>();
@@ -57,12 +44,9 @@ export const indexEyeOwners = (scene: AuditSceneGeometry, heads: readonly string
     if (!result) groups.set(parent, (result = indexSolids(solids()(parent))));
     return result;
   };
-  const head = createLazyValue(() => indexHeads(heads, scene.boneParents));
   return {
     expressions,
     spatial,
     solids: (parent: string | null) => solids()(parent),
-    head: (parent: string | null) => head()(parent),
   };
 };
-export type EyeOwners = ReturnType<typeof indexEyeOwners>;

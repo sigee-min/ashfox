@@ -35,12 +35,7 @@ Styled charts default to box layout. Use `chart badge : bright { layout = flat;}
 A pattern replaces the inherited pattern of that kind in place. Use `fill.shadow`,
 `fill.base` and `fill.light` in paint fields to sample the final ramp.
 
-For skin and wings, import `natural_coat` from `std/core/material/natural` and
-provide a `coat` ramp. Its soft grain, edge tones and underside shadow follow
-that ramp. Metallic stays at zero. For painted hardware, `enamel_coat` from
-`std/core/material/metal` bevels the existing color. The edge pattern skips
-faces narrower or shorter than three texels. Use `polished_trim` with a
-`trim` ramp for exposed metal.
+For organic coats such as skin, feathers, or fur, import `natural_coat` from `std/core/material/natural` and provide a `coat` ramp. Its soft grain, matte roughness (`0.82`), zero metallic, and contact AO follow that ramp without baked directional lighting. For painted hardware, `enamel_coat` from `std/core/material/metal` applies clustered grain and contact AO; use `polished_trim` with a `trim` ramp for brushed exposed metal.
 
 For a single finish, write `surface paint { ... }` and `requires surface skin: paint;`.
 The compiler infers the chart layout and binary coverage for masked charts. For
@@ -77,17 +72,13 @@ for shared design variables and exact resize relationships.
 
 Standard library kits under `std/model/` also provide `rig/{biped,quadruped,winged,winged_quadruped,slime,mushroom}`, `motion/{humanoid/*,quadruped,winged,monster_cute,nature}`, `armor/{helm,cuirass,shield}`, `weapon/{sword,axe,bow,staff,shield,polearm,dagger}`, and `nature/{foliage,rock}` — inspect them via `ashfox library std list model`.
 
-## Creature art direction (Do / Don't)
+## Cubic model contracts
 
-Use `ashfox library std list model` (`std/model/rig/*`, `std/model/anatomy/*`, `std/model/face/*`) as your craft baseline so every creature preserves heroic Hytale-grade voxel proportions:
+Every model preserves integer cubic box nets, rigid single-bone skinning, nearest-neighbor pixel albedo, and runtime PBR shading:
 
-| Rule                        | DO                                                                                                                                                                                                                         | DON'T                                                                                                                                            |
-| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Silhouette & primitives** | Sculpt organic anatomy with hierarchical `cube` volumes, subtle `15deg`–`22.5deg` rotations, and thin `plane` accents (`cheek_tuft`, `tail_plume`, `crest_plume`, feather fringes, fins).                                  | Never place large 45° `wedge` blocks on creature muzzles, snouts, jaws, chests, or boots/shoes.                                                  |
-| **Specialty primitives**    | Reserve `taper` for horns, claws, weapon tips, and cuffs; `wedge` for axe blades, pauldrons, armor horns, and roofs; `cylinder` for potions, pillars, shields, barrels, and wheels.                                        | Never use a bare `cylinder` for a furry or feathered tail.                                                                                       |
-| **Eyes & expressions**      | Keep eye centers at `38%–64%` (`45%–55%` ideal) of skull height, and set `placement = lateral_pair` on `expression_slot` for birds, griffins, and dragons.                                                                 | Never place eyes above `68%` skull height (forehead googly eyes) or crowd avian/griffin eyes onto the front face.                                |
-| **Rig & limb fidelity**     | Match the rig to real anatomy (`std/model/rig/winged_quadruped` for 4-legged winged beasts, `quadruped` for 4-legged beasts, `biped` for humanoids) with 4 grounded feet on quadrupeds and multi-segment articulated legs. | Never amputate legs, wings, or joints just to squeeze a creature onto the wrong rig, and never collapse wings into flat horizontal T-pose stubs. |
-| **PBR albedo headroom**     | Keep metallic (`>= 0.6`) base albedo luminance `>= 0.42` so steel/gold gleam under studio IBL, and keep matte (`< 0.2`) surfaces below `0.94` luminance.                                                                   | Never author dark charcoal (`L < 0.42`) high-metallic steel blades or blown-out pure-white (`L > 0.94`) matte chests.                            |
+- **Primitives & connectivity**: combine `cube`, `plane`, `taper`, `wedge`, and `cylinder` freely as geometry requires. Keep all visible parts connected within `0.15u`, grounded cleanly, and free of overlapping coplanar faces or buried cubes.
+- **Optional expressions**: eyes and `expression_slot` geometry are optional. When authored, keep every `expression_slot` supported within `0.5u` of its owning solid geometry and clear of occluding cubes in front of it.
+- **Explicit PBR surfaces**: author base albedo and physical `roughness`/`metallic` values directly (avoid baking directional lighting into lit albedo) and let runtime PBR illuminate the model.
 
 ## Create an animated creature
 

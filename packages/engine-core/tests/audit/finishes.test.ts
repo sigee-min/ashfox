@@ -68,7 +68,7 @@ function checkCharts(texture: PreparedTexture, natural: boolean) {
     checkPaint(chart.statements, texture, fillRole);
     thin += regions.filter((r) => Math.min(r.width, r.height) < 3).length;
     const patterns = chart.statements.flatMap((s) => (s.kind === 'pattern' ? [s.algorithm] : []));
-    assert.ok(patterns.includes('edge') && patterns.includes('ao'), chart.id);
+    assert.ok(!patterns.includes('edge') && patterns.includes('ao'), chart.id);
     if (natural) {
       assert.equal(pbr.metallic, 0);
       assert.ok(chart.statements.some((s) => s.kind === 'property' && s.name === 'metallic'));
@@ -82,9 +82,10 @@ function checkCharts(texture: PreparedTexture, natural: boolean) {
         ),
       );
       assert.ok(
-        chart.statements.some(
+        !chart.statements.some(
           (s) =>
             s.kind === 'face' &&
+            s.direction === 'down' &&
             s.statements.some((p) => p.kind === 'pattern' && p.algorithm === 'gradient'),
         ),
       );

@@ -6,7 +6,7 @@ export const eyeStamp = `stamp gaze {
   dot gleam { at = (0px, 0px); mirror = x; fill = sparkle; }
 }`;
 export const eyeFace = (x: number, y: number) =>
-  `face north { stamp gaze { face_role = eye; at = (${x}px, ${y}px); } }`;
+  `face north { stamp gaze { at = (${x}px, ${y}px); } }`;
 
 export const wideEyeStamp = `stamp gaze {
   size = (8px, 4px);
@@ -19,10 +19,10 @@ export const smallFace = `stamp pair {
   rect iris { at = (0px, 0px); size = (2px, 2px); mirror = x; fill = pupil; }
   dot shine { at = (0px, 0px); mirror = x; fill = sparkle; }
 }`;
-export const smallHead = `chart portrait { layout = box; fill = tone; face east { stamp pair { face_role = eye; at = (0px, 1px); } } }`;
+export const smallHead = `chart portrait { layout = box; fill = tone; face east { stamp pair { at = (0px, 1px); } } }`;
 
 export const rigChart = (joint: string) =>
-  `chart b_${joint} { layout = box; fill = tone; ${joint === 'head' ? 'face east { stamp pair { face_role = eye; at = (0px,1px); } }' : ''} }`;
+  `chart b_${joint} { layout = box; fill = tone; ${joint === 'head' ? 'face east { stamp pair { at = (0px,1px); } }' : ''} }`;
 
 export const rigPortrait = (rig: string, joint = 'head', atlasSize?: number) => `
   resource Portrait : surface_contract { chart portrait { layout = box; coverage = opaque; } material = opaque; }

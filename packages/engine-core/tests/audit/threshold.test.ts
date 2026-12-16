@@ -63,7 +63,7 @@ model threshold_block {
       chart body { layout = box;
         fill = base;
         grain = clustered;
-        pattern border { paint = trim; width = 1px; edges = all; }
+        pattern border { paint = trim; width = 1px; edges = ${detailed ? 'all' : 'top'}; }
         pattern ao { strength = 0.25; radius = 0.5u; }
         ${detailed ? 'face north { stamp crest { at = (5px, 6px); protect = true; } }' : ''}
       }

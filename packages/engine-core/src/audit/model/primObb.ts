@@ -46,10 +46,6 @@ export interface AuditObb {
   readonly solidPlane: boolean;
   readonly opaque: boolean;
   readonly solidOccluder?: boolean;
-  readonly eyeSurface?: { readonly chain: readonly SceneNode[] } & (
-    | { readonly node: CylinderNode | WedgeNode | TaperNode }
-    | { readonly node: CubeNode; readonly from: Vec3; readonly to: Vec3 }
-  );
   readonly primRotation?: Vec3;
   readonly isExpression?: boolean;
   readonly expressionPlacement?: ExpressionPlacement;
@@ -219,7 +215,6 @@ export const customPrimObb = (
       opaque,
       node.kind,
     ),
-    eyeSurface: { node, chain },
     primRotation: node.transform.rotation,
   };
 };

@@ -2,7 +2,6 @@ import { createPaintIndex } from '../../src/audit/model/eyeMasks';
 import assert from 'node:assert/strict';
 import {
   evaluateAssetQuality,
-  evaluateCraftFloor,
   type CompiledModel,
   type CubeFace,
   type CubeNode,
@@ -208,8 +207,6 @@ const sharedModel = modelFor(
   assert.equal(weighted.lumP90, lumaDark, 'unique-pixel weighting would incorrectly select bright');
   assert.equal(weighted.atlasUtilization, (2 * 16 * 16) / (2 * 64 * 64));
   assert.equal(weighted.isolatedNoiseRate, 0);
-  const craft = evaluateCraftFloor('block', sharedModel, geometry);
-  assert.deepEqual(craft.raster, weighted);
   assert.deepEqual(analyzeRasterStats(geometry, { bright, dark }), weighted);
   // A failure after consuming the first atlas must not leak its evidence into a retry.
   assert.throws(

@@ -225,18 +225,4 @@ assert.equal(
   'backward-pointing staff_cast (+Z dir > 0.20) must fail',
 );
 
-for (const [ok, extraImp, extraUse] of [
-  [true, '', ''],
-  [
-    false,
-    '',
-    `${wpnSurf} ${bowComp} use w : TestBow { skin = wpn_s; } connect body.off_hand -> w.grip;`,
-  ],
-] as const) {
-  const rep = compileAndAudit(
-    `ashfox 1\nmodel main { import "std/model/rig/biped" as biped; import "std/model/anatomy/human_body" as body_kit; ${extraImp} ${humanSurfs} settings { density = 16; forward = north; profile = creature; } skeleton = biped.BipedSkeleton; use body : body_kit.HumanBody { skeleton = biped.BipedRig; skin = body_surf; face_surf = face_s; } ${extraUse} }`,
-  );
-  assert.equal(rep.hardGates.find((g) => g.id === 'no_baked_handheld_weapons')?.passed, ok);
-}
-
 console.log('handheld grip canonical -Z axis checks passed');

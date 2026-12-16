@@ -36,7 +36,6 @@ module enamel {
     material opaque { edge_wear = 0.08; }
     texture shell {
       density = 2; background = carbon; background_alpha = 255;
-      tone painterly;
       palette {
         carbon = ramp(#293653, metal); pearl = ramp(#e5eada, warm);
         plasma = ramp(#47e8db, metal); flare = ramp(#fe784a, warm);
@@ -53,7 +52,6 @@ module enamel {
     material opaque { edge_wear = 0.08; }
     texture shell {
       density = 2; background = carbon; background_alpha = 255;
-      tone painterly;
       palette {
         carbon = ramp(#293653, metal); pearl = ramp(#e5eada, warm);
         plasma = ramp(#47e8db, metal); flare = ramp(#fe784a, warm);
@@ -70,7 +68,6 @@ module enamel {
     material opaque { edge_wear = 0.08; }
     texture shell {
       density = 2; background = carbon; background_alpha = 255;
-      tone painterly;
       palette {
         carbon = ramp(#293653, metal); pearl = ramp(#e5eada, warm);
         plasma = ramp(#47e8db, metal); flare = ramp(#fe784a, warm);
@@ -88,7 +85,6 @@ module enamel {
     material opaque { edge_wear = 0.08; }
     texture shell {
       density = 2; background = carbon; background_alpha = 255;
-      tone painterly;
       palette {
         carbon = ramp(#293653, metal); pearl = ramp(#e5eada, warm);
         plasma = ramp(#47e8db, metal); flare = ramp(#fe784a, warm);
@@ -116,7 +112,6 @@ module enamel {
     material opaque { edge_wear = 0.08; }
     texture shell {
       density = 2; background = carbon; background_alpha = 255;
-      tone painterly;
       palette {
         carbon = ramp(#293653, metal); pearl = ramp(#e5eada, warm);
         plasma = ramp(#47e8db, metal); flare = ramp(#fe784a, warm);
@@ -134,7 +129,6 @@ module enamel {
     material opaque { edge_wear = 0.08; }
     texture shell {
       density = 2; background = carbon; background_alpha = 255;
-      tone painterly;
       palette {
         carbon = ramp(#293653, metal); pearl = ramp(#e5eada, warm);
         plasma = ramp(#47e8db, metal); flare = ramp(#fe784a, warm);
@@ -152,7 +146,6 @@ module enamel {
     material opaque { edge_wear = 0.08; }
     texture shell {
       density = 2; background = carbon; background_alpha = 255;
-      tone painterly;
       palette {
         carbon = (#192640, #293653, #748091); pearl = ramp(#e5eada, warm);
         plasma = ramp(#47e8db, metal); flare = ramp(#fe784a, warm);
@@ -169,7 +162,6 @@ module enamel {
     material opaque { edge_wear = 0.08; }
     texture shell {
       density = 2; background = carbon; background_alpha = 255;
-      tone painterly;
       palette {
         carbon = (#192640, #293653, #748091); pearl = ramp(#e5eada, warm);
         plasma = ramp(#47e8db, metal); flare = ramp(#fe784a, warm);
@@ -186,7 +178,6 @@ module enamel {
     material opaque { edge_wear = 0.08; }
     texture shell {
       density = 2; background = carbon; background_alpha = 255;
-      tone painterly;
       palette {
         carbon = ramp(#293653, metal); pearl = ramp(#e5eada, warm);
         plasma = ramp(#47e8db, metal); flare = ramp(#fe784a, warm);
@@ -205,7 +196,6 @@ module enamel {
     material opaque { edge_wear = 0.08; }
     texture shell {
       density = 2; background = carbon; background_alpha = 255;
-      tone painterly;
       palette {
         carbon = ramp(#293653, metal); pearl = ramp(#e5eada, warm);
         plasma = ramp(#47e8db, metal); flare = ramp(#fe784a, warm);

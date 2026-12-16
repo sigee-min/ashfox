@@ -3,11 +3,7 @@ import type {
   TextureCanvasDetail,
   TexturePbrMaterial,
 } from '../../../../model/texture';
-import {
-  applyCurvatureOklch,
-  bakeChartCurvatureMask,
-  type ChartCurvatureMask,
-} from '../../../../textures/curvature';
+import { bakeChartCurvatureMask, type ChartCurvatureMask } from '../../../../textures/curvature';
 import { computeBentAoForChart } from './ao';
 import type { PreparedChart } from './chart';
 import { createChartDetailEmitter, emitGutterAlphaMasks, isCutoutChart } from './bleed';
@@ -19,7 +15,6 @@ import type { PreparedTexture } from './prepare';
 import {
   applyAoToGrid,
   type AtlasLayers,
-  type EmitDetail,
   gridDetails,
   type PaintGrid,
   type PaintGridFactory,
@@ -49,7 +44,6 @@ const applyChartCoverage = (grid: PaintGrid, coverage: string): void => {
     if (coverage[index] === '0') {
       grid.fixed[index] = 1;
       grid.values[index] = 0;
-      if (grid.eyePixels.size) grid.eyePixels.delete(index);
       grid.tones[index] = 0;
     }
   }
@@ -79,60 +73,6 @@ const applyToneAndGrain = (
     compose.report.path,
     compose.prepared.grain.span,
     propertyIssue(compose.report),
-  );
-};
-
-const splitDetailWithCurvature = (
-  detail: TextureCanvasDetail,
-  origin: readonly [number, number],
-  chartWidth: number,
-  grid: PaintGrid,
-  curvature: ChartCurvatureMask,
-  edgeWear: number,
-  emit: EmitDetail,
-): boolean => {
-  const lx0 = detail.x - origin[0];
-  const ly = detail.y - origin[1];
-  let runStart = 0;
-  let runColor = '';
-  for (let dx = 0; dx < detail.width; dx += 1) {
-    const idx = ly * chartWidth + lx0 + dx;
-    const color =
-      grid.fixed[idx] !== 0
-        ? detail.color
-        : applyCurvatureOklch(
-            detail.color,
-            curvature.convex[idx]!,
-            curvature.concave[idx]!,
-            edgeWear,
-          );
-    if (dx === 0) {
-      runColor = color;
-    } else if (color !== runColor) {
-      if (
-        !emit(
-          Object.freeze({
-            ...detail,
-            id: `${detail.id}:${runStart}`,
-            color: runColor,
-            x: detail.x + runStart,
-            width: dx - runStart,
-          }),
-        )
-      )
-        return false;
-      runStart = dx;
-      runColor = color;
-    }
-  }
-  return emit(
-    Object.freeze({
-      ...detail,
-      id: runStart === 0 ? detail.id : `${detail.id}:${runStart}`,
-      color: runColor,
-      x: detail.x + runStart,
-      width: detail.width - runStart,
-    }),
   );
 };
 
@@ -188,21 +128,7 @@ const composeChartDetailsAndMask = (
     compose.scene,
     compose.prepared.renderMode,
   );
-  const wear = chart.pbr.edgeWear;
-  const emit: EmitDetail =
-    curvature && wear > 0
-      ? (detail) =>
-          splitDetailWithCurvature(
-            detail,
-            chart.origin,
-            chart.abiWidth,
-            grid,
-            curvature,
-            wear,
-            emitDetail,
-          )
-      : emitDetail;
-  if (!gridDetails(grid, paintKey, chart.origin[0], chart.origin[1], emit)) return null;
+  if (!gridDetails(grid, paintKey, chart.origin[0], chart.origin[1], emitDetail)) return null;
   if (!emitGutter()) return null;
   return emitGutterAlphaMasks(
     `${paintKey}:coverage`,

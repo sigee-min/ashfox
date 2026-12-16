@@ -1,7 +1,6 @@
 import type { CompiledModel } from '../../model/compiled';
 import type { AuditSuggestedFix } from '../contract';
 import { ramp, round2 } from '@ashfox/internal-contracts';
-import { isRewardedAngledPart } from './craftFloor';
 import { forEachCandidatePair } from './broadPhase';
 import type { AuditSceneGeometry } from './geometry';
 import type { AuditObb } from './primObb';
@@ -55,8 +54,7 @@ const groupVolumesScore = (group: readonly AuditObb[]): number => {
   if (group.length < 2) return 0;
   const vols = group.map((o) => Math.max(0.01, o.volume));
   const taperRatio = Math.max(...vols) / Math.min(...vols);
-  const angledBonus = group.some(isRewardedAngledPart) ? 0.35 : 0;
-  return Math.min(1, 0.65 * ramp(taperRatio, 1.25, 2.2) + angledBonus);
+  return ramp(taperRatio, 1.25, 2.2);
 };
 
 const evaluateTaperAndArticulation = (

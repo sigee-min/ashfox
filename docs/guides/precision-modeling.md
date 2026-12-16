@@ -91,23 +91,23 @@ model study {
       stamp eye { size = (1px, 2px); dot iris { at = (0px, 1px); fill = eye; } dot glint { at = (0px, 0px); fill = cream; } }
       chart snout { layout = box;
         at = (0px, 16px); fill = muzzle; grain = clustered;
-        pattern ao { strength = 0.4; radius = 0.7u; }
+        pattern border { paint = cream; width = 1px; edges = bottom; }
+        face north { fill = dark; }
       }
       chart head { layout = box;
-        at = Dimensions.chart_origin; fill = coat; grain = soft;
+        at = Dimensions.chart_origin; fill = coat; grain = clustered;
         pattern border { paint = cream; width = 1px; edges = bottom; }
-        pattern ao { strength = 0.35; radius = 0.6u; }
+        face up { fill = dark; }
         face north {
-          stamp eye { face_role = eye; anchor = top_left; offset = (0px, 1px); protect = true; }
-          stamp eye { face_role = eye; anchor = top_right; offset = (0px, 1px); protect = true; }
+          stamp eye { anchor = top_left; offset = (0px, 1px); protect = true; }
+          stamp eye { anchor = top_right; offset = (0px, 1px); protect = true; }
         }
       }
       chart plume { layout = box;
         at = (24px, 16px); fill = cream; grain = none;
-        pattern ao { strength = 0.35; radius = 0.6u; }
+        pattern border { paint = dark; width = 1px; edges = bottom; }
       }
       grain clustered { seed = 8923; }
-      tone painterly;
     }
   }
   export component Head {

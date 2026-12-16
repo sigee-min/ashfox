@@ -14,13 +14,13 @@ import {
   type PosedTransform,
 } from './poseObb';
 import { obbPenetrationDepth, obbsTouchWithin } from './shearedBox';
-import { findQuadrupedLegIssue } from './quadLeg';
 
 const MAX_SEAM_GAP = 0.4;
 const MAX_DISTAL_TORSO_CLIP = 0.7;
 const MAX_PROXIMAL_PARENT_CLIP = 2.2;
 const MAX_PROXIMAL_OTHER_CLIP = 1.2;
 const MIN_FLOOR_Y = -0.5;
+const MAX_PAW_GROUND_Y = 0.6;
 
 interface SeamPair {
   readonly parentId: string;
@@ -264,6 +264,22 @@ const collectClipIssues = (clips: readonly AnimationClip[], ctx: AuditContext): 
   return issues;
 };
 
+const findUngroundedPawIssue = (
+  bones: readonly BoneNode[],
+  solidsByBone: ReadonlyMap<string, readonly AuditObb[]>,
+): string | null => {
+  for (const bone of bones) {
+    if (bone.limb !== 'leg' || bone.role !== 'end_limb') continue;
+    const solids = solidsByBone.get(bone.id);
+    if (!solids?.length) continue;
+    const footMinY = Math.min(...solids.map(obbWorldMinY));
+    if (footMinY > MAX_PAW_GROUND_Y) {
+      return `Leg end "${bone.id}" paw is ungrounded (minY=${footMinY.toFixed(2)}u > ${MAX_PAW_GROUND_Y}u).`;
+    }
+  }
+  return null;
+};
+
 /** Evaluate joint-seam continuity, limb-torso clearance, and floor contact across bent frames. */
 export const evaluateJointIntegrityGate = (
   model: CompiledModel | undefined,
@@ -295,8 +311,8 @@ export const evaluateJointIntegrityGate = (
     restWorld: poseBonesAt(model.scene.nodes, new Map(), 0),
   };
   const issues = collectClipIssues(clips, ctx);
-  const legIssue = findQuadrupedLegIssue(model, solidsByBone);
-  if (legIssue) issues.push(legIssue);
+  const pawIssue = findUngroundedPawIssue(bones, solidsByBone);
+  if (pawIssue) issues.push(pawIssue);
   const passed = issues.length === 0;
   return {
     id: 'articulated_joint_integrity',

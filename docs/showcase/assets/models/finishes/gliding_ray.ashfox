@@ -26,7 +26,7 @@ export surface hero_paint{
   chart keel:natural_light{paint_key=hero_paint_45743fad5169__keel;}
   chart mantle:natural_coat{paint_key=hero_paint_45743fad5169__mantle;}
   chart ridge:natural_shade{paint_key=hero_paint_45743fad5169__ridge;}
-  chart gaze { layout = flat;paint_key=hero_paint_45743fad5169__gaze;fill=ink;stamp glance{face_role=eye;at=(0px,0px);protect=true;}}
+  chart gaze { layout = flat;paint_key=hero_paint_45743fad5169__gaze;fill=ink;stamp glance{at=(0px,0px);protect=true;}}
   chart lowered { layout = flat;paint_key=hero_paint_45743fad5169__lowered;
     fill = ink;
     stamp glance { at = (0px, 0px); protect = true; }
@@ -64,7 +64,6 @@ export surface hero_paint{
   chart starboard_tip:natural_trim{paint_key=hero_paint_45743fad5169__starboard_tip;}
   chart tail:natural_coat{paint_key=hero_paint_45743fad5169__tail;}
   chart tip:natural_trim{paint_key=hero_paint_45743fad5169__tip;}
-  tone painterly;
   grain soft{seed=43;}
  }
 }
