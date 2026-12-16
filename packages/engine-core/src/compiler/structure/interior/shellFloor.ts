@@ -143,17 +143,6 @@ const emitPackedEarthCell = (
   const roll = hashSeed01(x * 31 + z * 97, 'packed_earth');
   const baseTile = roll > 0.72 ? p[4] : p[0];
   push('pe', [x0, fy, z0, x0 + 16, fy + 0.3, z0 + 16], baseTile, 'floor_packed_earth');
-  if (roll > 0.62) {
-    const sx = x0 + 2 + Math.floor(roll * 6);
-    const sz = z0 + 3 + Math.floor(((x * 13 + z * 7) % 5) * 1.4);
-    push(
-      'hay',
-      [sx, fy + 0.3, sz, sx + 5.5, fy + 0.6, sz + 2.2],
-      'oak_planks',
-      'floor_packed_earth',
-      '#d4b464',
-    );
-  }
 };
 
 /** Keep the intentional N/S/E/W micro-sliver budget for thin herringbone parquet only. */
@@ -166,14 +155,10 @@ const emitStoneSlabCell = (
   p: TileTuple,
   push: BoxPush,
 ): void => {
-  const stoneTile =
-    p[0].includes('stone') || p[0].includes('cobble') || p[0].includes('slate')
-      ? p[0]
-      : 'smooth_stone';
   push(
     'c',
     [x0 + 0.2, fy - 0.5, z0 + 0.2, x0 + 15.8, fy + 0.25, z0 + 15.8],
-    stoneTile,
+    p[0],
     'floor_stone_slab',
   );
 };
@@ -223,24 +208,18 @@ const emitFloorCell = (
   const push = makeFloorPush(`${opts.idPrefix ?? 'fl'}_${x}_${z}`, pat, out, opts);
   if (pat === 'tatami') {
     const tint = (x + z) % 2 === 0 ? '#cfd69c' : '#c6ce92';
-    push(
-      'm',
-      [x0 + 0.5, fy, z0 + 0.5, x0 + 15.5, fy + 1, z0 + 15.5],
-      'birch_planks',
-      'floor_tatami',
-      tint,
-    );
-    push('r', [x0, fy, z0, x0 + 16, fy + 0.8, z0 + 0.5], 'dark_oak_planks', 'floor_tatami_border');
+    push('m', [x0 + 0.5, fy, z0 + 0.5, x0 + 15.5, fy + 1, z0 + 15.5], p[0], 'floor_tatami', tint);
+    push('r', [x0, fy, z0, x0 + 16, fy + 0.8, z0 + 0.5], p[2], 'floor_tatami_border');
     return;
   }
   if (pat === 'grate') {
     // Sculpted zones recess the grate into the deck. Room trim sits above the voxel floor.
     const railTop = opts.zoneId ? fy : fy + 0.5;
-    push('s', [x0, fy - 1, z0, x0 + 16, fy - 0.2, z0 + 16], 'deepslate_tiles', 'floor_grate_base');
+    push('s', [x0, fy - 1, z0, x0 + 16, fy - 0.2, z0 + 16], p[1], 'floor_grate_base');
     push(
       'a',
       [x0 + 2, fy - 0.2, z0, x0 + 4, railTop, z0 + 16],
-      'iron_flue',
+      p[0],
       'floor_grate',
       undefined,
       true,
@@ -248,7 +227,7 @@ const emitFloorCell = (
     push(
       'b',
       [x0 + 10, fy - 0.2, z0, x0 + 12, railTop, z0 + 16],
-      'iron_flue',
+      p[0],
       'floor_grate',
       undefined,
       true,

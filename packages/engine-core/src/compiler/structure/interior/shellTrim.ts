@@ -274,19 +274,19 @@ const emitWainscotCell = (
   out: SubVoxelBoxIR[],
 ): void => {
   const [u0, u1] = [u * U, (u + 1) * U];
-  const dado = style === 'stone_dado' ? 'stone_bricks' : style === 'brick_dado' ? 'bricks' : p[3];
+  const dado = style === 'stone_dado' || style === 'brick_dado' ? p[4] : p[3];
   const rows: readonly [string, number, number, number, number, number, string, Layer?, string?][] =
     style === 'shoji_lattice'
       ? [
-          ['b', u0, u1, fy + baseH, cy - 3, 0.6, 'plaster_white', 'translucent', '#f6eedc'],
+          ['b', u0, u1, fy + baseH, cy - 3, 0.6, p[3], 'translucent', '#f6eedc'],
           ['s', u0, u0 + 1.5, fy + baseH, cy - 3, 1.4, p[2]],
           ['t', u0, u1, fy + 15, fy + 16.5, 1.4, p[2]],
         ]
       : style === 'tech_ribbed'
         ? [
-            ['1', u0 + 1, u0 + 3, fy + baseH, cy - 3, 1.5, 'iron_flue'],
-            ['2', u0 + 9, u0 + 11, fy + baseH, cy - 3, 1.5, 'iron_flue'],
-            ['h', u0, u1, fy + 16, fy + 17.5, 1.8, 'iron_block'],
+            ['1', u0 + 1, u0 + 3, fy + baseH, cy - 3, 1.5, p[0]],
+            ['2', u0 + 9, u0 + 11, fy + baseH, cy - 3, 1.5, p[0]],
+            ['h', u0, u1, fy + 16, fy + 17.5, 1.8, p[2]],
           ]
         : [
             ['l', u0, u1, fy + baseH, fy + baseH + 1.5, 1.5, p[2]],
@@ -342,6 +342,7 @@ type BaseboardProfile =
 export const resolveBaseboardProfile = (
   arch: InteriorArchitectureSpec,
   p: TileTuple,
+  emissiveTile: string,
 ): BaseboardProfile => {
   switch (arch.baseboard) {
     case 'none':
@@ -374,7 +375,7 @@ export const resolveBaseboardProfile = (
         height: 1.5,
         depth: 1.25,
         cornerRise: 1.3,
-        tile: 'stained_glass',
+        tile: emissiveTile,
         cornerTile: p[2],
         layer: 'emissive',
         tint: arch.strip_light_color,
@@ -400,12 +401,17 @@ const baseboardBand = (fromY: number, profile: BaseboardProfile): BandTuple | nu
 
 type MoldingAppearance = Pick<InteriorArchitectureSpec, 'molding' | 'strip_light_color'>;
 
-const moldingBand = (toY: number, arch: MoldingAppearance, p: TileTuple): BandTuple | null => {
+const moldingBand = (
+  toY: number,
+  arch: MoldingAppearance,
+  p: TileTuple,
+  emissiveTile: string,
+): BandTuple | null => {
   const mold = arch.molding ?? 'none';
   if (mold === 'none') return null;
   const cy = toY * U;
   const em = mold === 'strip_light' || mold === 'neon_channel';
-  const tl = em ? 'stained_glass' : mold === 'stone_cornice' ? 'stone_bricks' : p[2];
+  const tl = em ? emissiveTile : mold === 'stone_cornice' ? p[4] : p[2];
   return [
     'md',
     cy - 2.5,
@@ -469,11 +475,12 @@ export const emitBaseAndMold = (
   profile: BaseboardProfile,
   arch: MoldingAppearance,
   p: TileTuple,
+  emissiveTile: string,
   wallSkipCells: ReadonlySet<number> = new Set(),
 ): readonly SubVoxelBoxIR[] => {
   const fromY = from[1];
   const base = baseboardBand(fromY, profile);
-  const mold = moldingBand(to[1], arch, p);
+  const mold = moldingBand(to[1], arch, p, emissiveTile);
   const bands = [
     ...(base ? emitPerimeterBand(walls, ops, base, true, wallSkipCells) : []),
     ...(mold ? emitPerimeterBand(walls, ops, mold, false, wallSkipCells) : []),

@@ -73,7 +73,7 @@ module trees {
   export design block_deadwood_log : block {
     palette_key = deadwood_log;
     form = full; surface = deadwood_bark_side; minecraft = "stripped_oak_log";
-    tags = [breachable, plank, wood, bark, framing];
+    tags = [breachable, plank, wood, bark, framing, deadwood];
     pillar = true;
   }
   export design block_oak_leaves : block {

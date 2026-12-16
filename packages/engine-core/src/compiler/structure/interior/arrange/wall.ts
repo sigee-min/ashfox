@@ -55,7 +55,7 @@ const emitSconce = (
   u: number,
   fy: number,
   p: TileTuple,
-  lampColor: string,
+  input: WallInput,
   out: SubVoxelBoxIR[],
 ): void => {
   const u0 = u * U;
@@ -66,23 +66,23 @@ const emitSconce = (
       `${id}_arm`,
       wc,
       [u0 + 7.3, u0 + 8.7, fy + 35, fy + 36.2, 1.75, 0.85],
-      'iron_flue',
+      input.metal,
       'wall_sconce',
     ),
     strip(
       `${id}_gl`,
       wc,
       [u0 + 6.7, u0 + 9.3, fy + 36.2, fy + 39.5, 1.95, 0.9],
-      'stained_glass',
+      input.emissive,
       'wall_sconce',
       'emissive',
-      lampColor,
+      input.fixture_tint,
     ),
     strip(
       `${id}_cp`,
       wc,
       [u0 + 6.3, u0 + 9.7, fy + 39.5, fy + 40.5, 1.98, 0.75],
-      'iron_flue',
+      input.metal,
       'wall_sconce',
     ),
   ];
@@ -94,7 +94,7 @@ const emitFocalTapestry = (
   u: number,
   fy: number,
   p: TileTuple,
-  art: string,
+  input: WallInput,
   out: SubVoxelBoxIR[],
 ): void => {
   const u0 = u * U;
@@ -104,7 +104,7 @@ const emitFocalTapestry = (
       `${id}_rod`,
       wc,
       [u0 + 2.0, u0 + 14.0, fy + 43.0, fy + 44.2, 1.4],
-      'iron_flue',
+      input.metal,
       'wall_frame',
     ),
     strip(`${id}_fr`, wc, [u0 + 3.0, u0 + 13.0, fy + 31.0, fy + 43.0, 1.1], p[2], 'wall_frame'),
@@ -112,25 +112,25 @@ const emitFocalTapestry = (
       `${id}_art`,
       wc,
       [u0 + 4.2, u0 + 11.8, fy + 32.2, fy + 41.8, 1.5, 1.0],
-      art,
+      input.art,
       'wall_frame',
     ),
     strip(
       `${id}_crest`,
       wc,
       [u0 + 6.5, u0 + 9.5, fy + 35.5, fy + 38.5, 1.8, 1.4],
-      'gold_block',
+      input.highlight,
       'wall_frame',
     ),
   );
 };
 
-const emitKitchenRack = (
-  utilityTag: string,
+const emitHangingRail = (
   wc: WallSpan,
   u: number,
   fy: number,
   p: TileTuple,
+  input: WallInput,
   out: SubVoxelBoxIR[],
 ): void => {
   const u0 = u * U;
@@ -140,86 +140,77 @@ const emitKitchenRack = (
       `${id}_bar`,
       wc,
       [u0 + 1.5, u0 + 14.5, fy + 39.5, fy + 40.8, 2.2],
-      'iron_flue',
-      utilityTag,
+      input.metal,
+      input.utilityTag,
     ),
-    strip(`${id}_pl`, wc, [u0 + 1.5, u0 + 14.5, fy + 34.0, fy + 35.4, 3.8], p[2], utilityTag),
+    strip(`${id}_pl`, wc, [u0 + 1.5, u0 + 14.5, fy + 34.0, fy + 35.4, 3.8], p[2], input.utilityTag),
     strip(
-      `${id}_pot1`,
-      wc,
-      [u0 + 3.2, u0 + 6.2, fy + 36.2, fy + 39.5, 2.4, 0.8],
-      'copper_block',
-      utilityTag,
-    ),
-    strip(
-      `${id}_pot2`,
-      wc,
-      [u0 + 9.5, u0 + 12.2, fy + 36.5, fy + 39.5, 2.4, 0.8],
-      'iron_flue',
-      utilityTag,
-    ),
-    strip(
-      `${id}_jar`,
+      `${id}_it`,
       wc,
       [u0 + 6.8, u0 + 8.8, fy + 35.4, fy + 38.4, 3.2, 1.0],
-      'terracotta',
-      utilityTag,
+      input.display_tile,
+      input.utilityTag,
     ),
   );
 };
 
-const emitToolHookRack = (
-  utilityTag: string,
+const emitHookRack = (
   wc: WallSpan,
   u: number,
   fy: number,
   p: TileTuple,
+  input: WallInput,
   out: SubVoxelBoxIR[],
 ): void => {
   const u0 = u * U;
   const id = `wtr_${wc.wall}_${u}`;
   out.push(
-    strip(`${id}_bd`, wc, [u0 + 1.5, u0 + 14.5, fy + 34.5, fy + 37.5, 1.2], p[2], utilityTag),
+    strip(`${id}_bd`, wc, [u0 + 1.5, u0 + 14.5, fy + 34.5, fy + 37.5, 1.2], p[2], input.utilityTag),
     strip(
       `${id}_t1`,
       wc,
       [u0 + 3.0, u0 + 4.2, fy + 29.5, fy + 36.5, 1.8, 1.0],
-      'iron_flue',
-      utilityTag,
+      input.metal,
+      input.utilityTag,
     ),
     strip(
       `${id}_t2`,
       wc,
       [u0 + 7.4, u0 + 8.6, fy + 30.0, fy + 36.5, 1.8, 1.0],
-      'iron_flue',
-      utilityTag,
+      input.metal,
+      input.utilityTag,
     ),
     strip(
       `${id}_t3`,
       wc,
       [u0 + 11.4, u0 + 12.8, fy + 31.0, fy + 36.5, 1.8, 1.0],
-      'iron_flue',
-      utilityTag,
+      input.metal,
+      input.utilityTag,
     ),
   );
 };
 
 const emitShelf = (
-  utilityTag: string,
   wc: WallSpan,
   u: number,
   sy: number,
   p: TileTuple,
-  itemTile: string,
+  input: WallInput,
   out: SubVoxelBoxIR[],
 ): void => {
   const u0 = u * U;
   const id = `wsh_${wc.wall}_${u}`;
   out.push(
-    strip(`${id}_bl`, wc, [u0 + 2.6, u0 + 3.8, sy, sy + 1.8, 3.4], 'iron_flue', utilityTag),
-    strip(`${id}_br`, wc, [u0 + 12.2, u0 + 13.4, sy, sy + 1.8, 3.4], 'iron_flue', utilityTag),
-    strip(`${id}_pl`, wc, [u0 + 2.0, u0 + 14.0, sy + 1.8, sy + 3.2, 4.2], p[2], utilityTag),
-    strip(`${id}_it`, wc, [u0 + 4.2, u0 + 6.6, sy + 3.2, sy + 6.4, 3.6, 1.0], itemTile, utilityTag),
+    strip(`${id}_bl`, wc, [u0 + 2.6, u0 + 3.8, sy, sy + 1.8, 3.4], input.metal, input.utilityTag),
+    strip(`${id}_br`, wc, [u0 + 12.2, u0 + 13.4, sy, sy + 1.8, 3.4], input.metal, input.utilityTag),
+    strip(`${id}_pl`, wc, [u0 + 2.0, u0 + 14.0, sy + 1.8, sy + 3.2, 4.2], p[2], input.utilityTag),
+    strip(
+      `${id}_it`,
+      wc,
+      [u0 + 4.2, u0 + 6.6, sy + 3.2, sy + 6.4, 3.6, 1.0],
+      input.display_tile,
+      input.utilityTag,
+    ),
   );
 };
 
@@ -258,6 +249,9 @@ type WallInput = InteriorRoomInput & {
   readonly fixture_tint: string;
   readonly art: string;
   readonly display_tile: string;
+  readonly metal: string;
+  readonly highlight: string;
+  readonly emissive: string;
 };
 const emitFlankingSconces = (
   wc: WallSpan,
@@ -274,7 +268,7 @@ const emitFlankingSconces = (
   for (const flank of cells) {
     if (count >= 2) break;
     if (!isWallCellFree(wc, flank, input, wallSkipCells, used)) continue;
-    emitSconce(wc, flank, fy, p, input.fixture_tint, out);
+    emitSconce(wc, flank, fy, p, input, out);
     used.add(flank);
     count += 1;
   }
@@ -298,8 +292,8 @@ const placePropFocalDecor = (
     const cu = propCenterUOnWall(prop, wc, input.bounds_from, input.bounds_to);
     if (cu === null) continue;
     if (finish?.focal_art !== false && isWallCellFree(wc, cu, input, wallSkipCells, used)) {
-      if (finish?.hanging_rail) emitKitchenRack(input.utilityTag, wc, cu, fy, p, out);
-      else emitFocalTapestry(wc, cu, fy, p, input.art, out);
+      if (finish?.hanging_rail) emitHangingRail(wc, cu, fy, p, input, out);
+      else emitFocalTapestry(wc, cu, fy, p, input, out);
       used.add(cu);
     }
     sconces = emitFlankingSconces(
@@ -357,7 +351,7 @@ const emitWallFixtureAt = (
 ): 'sconce' | 'other' | 'skip' => {
   const finish = input.program?.finish;
   if (finish?.hanging_rail) {
-    emitKitchenRack(input.utilityTag, wc, u, fy, p, out);
+    emitHangingRail(wc, u, fy, p, input, out);
     return 'other';
   }
   if (finish?.loft_access && placedUtil === 0 && wc.wall === 'north') {
@@ -365,23 +359,23 @@ const emitWallFixtureAt = (
     return 'other';
   }
   if (finish?.wall_hooks) {
-    emitToolHookRack(input.utilityTag, wc, u, fy, p, out);
+    emitHookRack(wc, u, fy, p, input, out);
     return 'other';
   }
   if (finish?.wall_lighting || (placedUtil > 0 && sconces === 0)) {
-    emitSconce(wc, u, fy, p, input.fixture_tint, out);
+    emitSconce(wc, u, fy, p, input, out);
     return 'sconce';
   }
   if (placedUtil === 0 && (wc.wall === 'north' || wc.wall === 'west')) {
-    emitFocalTapestry(wc, u, fy, p, input.art, out);
+    emitFocalTapestry(wc, u, fy, p, input, out);
     return 'other';
   }
   if (sconces === 0) {
-    emitSconce(wc, u, fy, p, input.fixture_tint, out);
+    emitSconce(wc, u, fy, p, input, out);
     return 'sconce';
   }
   if (input.bounds_to[1] * U - fy < 56) return 'skip';
-  emitShelf(input.utilityTag, wc, u, fy + 38, p, input.display_tile, out);
+  emitShelf(wc, u, fy + 38, p, input, out);
   return 'other';
 };
 
@@ -433,13 +427,29 @@ export const emitWallDecor = (
   const [from, to] = [input.bounds_from, input.bounds_to];
   if (to[1] * U - (from[1] + 1) * U < 48) return [];
   const out: SubVoxelBoxIR[] = [];
+  const style = catalog.style(input.style_dna.arch);
+  const trim = catalog.trim.profiles[style.trim_profile];
+  if (!trim) {
+    throw new Error(`Unknown trim profile "${style.trim_profile}" for room "${input.room_id}".`);
+  }
   const {
     art,
     display_tile,
+    metal,
+    highlight_tile: highlight,
     utility_tag: utilityTag,
-  } = catalog.style(input.style_dna.arch).furnishings;
+  } = style.furnishings;
   const { fixture_tint } = catalog.mood(input.style_dna.mood, input.room_id);
-  const wallInput = { ...input, art, display_tile, fixture_tint, utilityTag };
+  const wallInput: WallInput = {
+    ...input,
+    art,
+    display_tile,
+    metal,
+    highlight,
+    emissive: trim.slots.opening.paneTile,
+    fixture_tint,
+    utilityTag,
+  };
   for (const wc of walls) {
     placeWallFocalAndFlanks(wc, wallInput, props, p, wallSkipCells, out);
   }

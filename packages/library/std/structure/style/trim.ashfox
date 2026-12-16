@@ -10,7 +10,7 @@ ashfox 1 module trim {
     opening = { pane_tile = window_glow; pane_layer = emissive; header_style = timber_lintel; jamb_depth = 2; header_accent = false;
       header_depth = 2.6; sill_depth = 2.8; recess_depth = 5.5; jamb_tile = timber_trim; header_tile = timber_trim;
       keystone_tile = chiseled_stone_bricks; sill_tile = stone_bricks; mullion_tile = timber_trim; arch_tile = stone_bricks;
-      window_accent = flower_box; section = [(0, 4.2), (0.7, 6.2)]; };
+      window_accent = flower_box; accent_tile = flower_box; section = [(0, 4.2), (0.7, 6.2)]; };
     canopy = { style = bracketed_eave; roof_tile = dark_oak_planks; trim_tile = timber_trim; bracket_tile = iron_flue; projection = 11;
       accent_layer = opaque; };
     crown = { eave_style = rafter_tails; ridge_beam_tile = dark_oak_planks; finial_tile = chiseled_stone_bricks; eave_tile = dark_oak_planks;
@@ -29,7 +29,7 @@ ashfox 1 module trim {
     opening = { pane_tile = soul_lantern; pane_layer = emissive; header_style = timber_lintel; jamb_depth = 2; header_accent = false;
       header_depth = 2.6; sill_depth = 2.8; recess_depth = 5.5; jamb_tile = timber_trim; header_tile = timber_trim;
       keystone_tile = chiseled_stone_bricks; sill_tile = stone_bricks; mullion_tile = timber_trim; arch_tile = stone_bricks;
-      window_accent = flower_box; section = [(0, 4.2), (0.7, 6.2)]; };
+      window_accent = flower_box; accent_tile = flower_box; section = [(0, 4.2), (0.7, 6.2)]; };
     canopy = { style = bracketed_eave; roof_tile = dark_oak_planks; trim_tile = timber_trim; bracket_tile = iron_flue; projection = 11;
       accent_layer = opaque; };
     crown = { eave_style = rafter_tails; ridge_beam_tile = dark_oak_planks; finial_tile = gold_block; eave_tile = dark_oak_planks;

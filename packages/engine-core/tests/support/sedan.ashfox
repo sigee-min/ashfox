@@ -13,6 +13,7 @@ module sedan {
     texture atlas {
       density = 2;
       render_mode = emissive;
+      surface_role = prop_glass_glow;
       background = void; background_alpha = 255;
       palette {
         void = prop.ModernUrbanParams.led_base;

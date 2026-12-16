@@ -1,6 +1,6 @@
 import { gateAssembly } from '../../../../../../library/sdk/language/world';
 import { hangingEmissions } from '../../../../../../library/sdk/language/interior';
-import { exteriorTile } from '../../../../compiler/world/silhouette';
+import { exteriorTile, measureSilhouette } from '../../../../compiler/world/silhouette';
 import { structureFrameOffset } from '../../../../compiler/structure/meta/frame';
 import {
   cacheBlockState,
@@ -43,6 +43,7 @@ interface Glazing {
   paneGrid?: readonly [number, number];
   glass?: number;
 }
+import { resolveStructureTrimProfile } from '../../../../compiler/structure/trim/roomTrim';
 import { resolveWindowFrameLayer } from './worldWindows';
 import { buildPlacementWindowToneGrid, type WorldWindowTone } from './worldWindowLod';
 
@@ -349,7 +350,11 @@ const indexKitStamp = (index: ArchIndex, product: WorldProduct, stamp: WorldKitS
   if (!ref?.grid) return;
   const bounds = placementBounds(stamp);
   const baseY = stamp.position[1] + (ref.grid.originY ?? 0);
-  index.skylines.add(bounds, { bounds, topY: baseY + ref.grid.size[1], surface: 'stone_bricks' });
+  const surface =
+    ref.distantProxy?.surface ??
+    measureSilhouette(ref.grid, ref.blockDescriptors ?? ref.grid.states.map(describeBlockState))
+      ?.surface;
+  if (surface) index.skylines.add(bounds, { bounds, topY: baseY + ref.grid.size[1], surface });
   indexStructureStamp(index, ref, bounds, (vol, promote) => {
     stampStructurePlacement(vol, stamp, ref, promote);
   });
@@ -365,13 +370,13 @@ const indexSettlement = (
   }
   const { windowStyle } = settlement;
   const surface = sourceTable(product);
-  const glazing: Glazing = {
-    frameLayer: resolveWindowFrameLayer(surface, windowStyle),
-    paneGrid: windowStyle?.grid,
-    ...(windowStyle && windowStyle.glass !== 'source'
-      ? { glass: surface.index(windowStyle.glass) }
-      : {}),
-  };
+  const baseGlazing: Glazing | undefined = windowStyle
+    ? {
+        frameLayer: resolveWindowFrameLayer(surface, windowStyle),
+        paneGrid: windowStyle.grid,
+        ...(windowStyle.glass !== 'source' ? { glass: surface.index(windowStyle.glass) } : {}),
+      }
+    : undefined;
   // Stacked towers (host and modules) read in the horizon as the tower proxy draw only.
   for (const p of settlement.placements) {
     if (p.stack) continue;
@@ -382,6 +387,9 @@ const indexSettlement = (
     const ref = product.structures?.[p.structure];
     const bounds = placementBounds(p);
     if (ref?.grid) {
+      const glazing: Glazing = baseGlazing ?? {
+        frameLayer: surface.index(resolveStructureTrimProfile(ref.grid).mullionTile),
+      };
       const toneMap = buildPlacementWindowToneGrid(p, ref.grid, windowStyle);
       indexStructureStamp(index, ref, bounds, (vol, promote) =>
         stampStructurePlacement(vol, p, ref, promote, glazing, toneMap),
@@ -456,7 +464,7 @@ export const stampHorizonVolumeSkylines = (vol: ChunkVoxelVolume, product: World
     );
   }
   for (const { bounds, topY, surface } of index.skylines.query(stampBounds(vol, 0))) {
-    paintVolumeTopBox(vol, bounds, topY, vol.surface.index(surface ?? 'stone_bricks'));
+    if (surface) paintVolumeTopBox(vol, bounds, topY, vol.surface.index(surface));
   }
 };
 

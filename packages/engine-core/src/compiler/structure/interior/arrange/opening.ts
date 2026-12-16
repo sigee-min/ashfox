@@ -1,4 +1,3 @@
-import type { IntVec3 } from '../../../../project/structure/contract';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorOpeningSpan,
@@ -6,7 +5,6 @@ import {
   type InteriorStairSpan,
   type SubVoxelBoxIR,
 } from '../contract';
-import { hashSeed01 } from '../seed';
 import {
   collectUnreservedWallRuns,
   isWallCellReserved,
@@ -18,7 +16,6 @@ import {
   type TileTuple,
   type WallSpan,
 } from '../shellTrim';
-import { packCellKey } from '../../tiles/voxelKey';
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;
 
@@ -96,53 +93,12 @@ const emitOpeningJambs = (
   }
 };
 
-const emitWindowSillProps = (
-  op: InteriorOpeningSpan,
-  wc: WallSpan,
-  runs: readonly (readonly [number, number])[],
-  sillTop: number,
-  seed: number,
-  wallSkipCells: ReadonlySet<number>,
-  out: SubVoxelBoxIR[],
-): void => {
-  const host = runs.find(([r0, r1]) => (r1 - r0 + 1) * U >= 14);
-  if (!host) return;
-  const px = host[0] * U + 3.2;
-  if (!isWallSpanUnreserved(wc, px, px + 2.4, wallSkipCells)) return;
-  const pick = hashSeed01(seed, `sill:${op.id}`);
-  const tag = 'molding_window_sill';
-  const add = (
-    suf: string,
-    s: readonly [number, number, number, number, number, number?],
-    tile: string,
-    layer: SubVoxelBoxIR['layer'] = 'opaque',
-    tint?: string,
-  ) => out.push(strip(`op_${op.id}_${suf}`, wc, s, tile, tag, layer, tint));
-  if (pick < 0.45) {
-    add('pot', [px, px + 2.4, sillTop, sillTop + 2.2, 2.6, 0.3], 'terracotta');
-    add('hrb', [px + 0.3, px + 2.1, sillTop + 2.2, sillTop + 4.0, 2.4, 0.5], 'leaves');
-  } else if (pick < 0.8) {
-    add('cd', [px, px + 1.6, sillTop, sillTop + 2.0, 2.2, 0.4], 'plaster_cream');
-    add(
-      'fl',
-      [px + 0.4, px + 1.2, sillTop + 2.0, sillTop + 3.1, 2.0, 0.6],
-      'hearth_ember',
-      'emissive',
-      '#ffe680',
-    );
-  } else {
-    add('mg', [px, px + 2.0, sillTop, sillTop + 2.4, 2.3, 0.4], 'terracotta');
-  }
-};
-
 const emitWindowMillwork = (
   op: InteriorOpeningSpan,
   wc: WallSpan,
   clipped: ClippedOpening,
   p: TileTuple,
   finish: NonNullable<InteriorRoomInput['program']>['finish'],
-  seed: number,
-  wallSkipCells: ReadonlySet<number>,
   out: SubVoxelBoxIR[],
 ): void => {
   const [y0, y1] = openingVerticalSpan(op);
@@ -186,9 +142,6 @@ const emitWindowMillwork = (
     'molding_window',
     out,
   );
-  if (finish?.sill_detail !== false) {
-    emitWindowSillProps(op, wc, clipped.runs, y0 + 0.6, seed, wallSkipCells, out);
-  }
 };
 
 const emitDoorMillwork = (
@@ -197,6 +150,7 @@ const emitDoorMillwork = (
   clipped: ClippedOpening,
   fy: number,
   p: TileTuple,
+  metalTile: string,
   finish: NonNullable<InteriorRoomInput['program']>['finish'],
   wallSkipCells: ReadonlySet<number>,
   out: SubVoxelBoxIR[],
@@ -217,7 +171,7 @@ const emitDoorMillwork = (
     out,
   );
   if (op.kind === 'door') {
-    // Raised threshold strip & indivisible iron hinge straps
+    // Raised threshold strip & hinge hardware
     emitRunStrips(`op_${op.id}_thr`, wc, clipped, 0, fy, fy + 0.7, 2.6, p[4], 'molding_door', out);
     const u0 = clipped.opU0 * U;
     const u1 = (clipped.opU1 + 1) * U;
@@ -229,7 +183,7 @@ const emitDoorMillwork = (
             `op_${op.id}_hg${idx}`,
             wc,
             [hingeU, hingeU + 2.0, hy, hy + 1.0, 2.1, 1.5],
-            'iron_flue',
+            metalTile,
             'molding_door',
           ),
         );
@@ -238,11 +192,12 @@ const emitDoorMillwork = (
   }
 };
 
-/** Emits deep interior window alcoves, sills, sill micro-props, and full doorway jambs/lintels/thresholds. */
+/** Emits interior window sills/jambs/headers and doorway jambs/lintels/thresholds/hinges. */
 export const emitOpeningMillwork = (
   walls: readonly WallSpan[],
   input: InteriorRoomInput,
   p: TileTuple,
+  metalTile: string,
   wallSkipCells: ReadonlySet<number>,
 ): readonly SubVoxelBoxIR[] => {
   const wallMap = new Map(walls.map((w) => [w.wall, w]));
@@ -255,9 +210,9 @@ export const emitOpeningMillwork = (
     const clipped = resolveClippedOpening(op, wc, wallSkipCells);
     if (!clipped) continue;
     if (op.kind === 'window' || op.kind === 'bay_window') {
-      emitWindowMillwork(op, wc, clipped, p, finish, input.seed, wallSkipCells, out);
+      emitWindowMillwork(op, wc, clipped, p, finish, out);
     } else if (op.kind === 'door' || op.kind === 'arch') {
-      emitDoorMillwork(op, wc, clipped, fy, p, finish, wallSkipCells, out);
+      emitDoorMillwork(op, wc, clipped, fy, p, metalTile, finish, wallSkipCells, out);
     }
   }
   return out;
@@ -310,76 +265,14 @@ const emitStairNewelAndRail = (
   }
 };
 
-const emitUnderStairStorage = (
-  stair: InteriorStairSpan,
-  floorY: number,
-  from: IntVec3,
-  to: IntVec3,
-  p: TileTuple,
-  out: SubVoxelBoxIR[],
-): void => {
-  const blocked = new Set<number>();
-  for (const c of [...stair.entry_cells, ...stair.exit_cells]) {
-    blocked.add(packCellKey(c[0], c[2]));
-  }
-  const seen = new Set<number>();
-  let placed = 0;
-  for (const [sx, sy, sz] of stair.step_cells) {
-    if (placed >= 2 || sy - floorY < 2) continue;
-    if (sx <= from[0] || sx >= to[0] || sz <= from[2] || sz >= to[2]) continue;
-    const key = packCellKey(sx, sz);
-    if (blocked.has(key) || seen.has(key)) continue;
-    seen.add(key);
-    const [x0, y0, z0] = [sx * U, floorY * U, sz * U];
-    if (placed === 0) {
-      // Banded storage barrel & crate tucked cleanly under upper stair steps
-      out.push(
-        box(
-          `st_st_${stair.id}_cr`,
-          [x0 + 2.0, y0, z0 + 2.0, x0 + 13.5, y0 + 11.0, z0 + 13.5],
-          p[1],
-          'molding_stair_storage',
-        ),
-        box(
-          `st_st_${stair.id}_bd`,
-          [x0 + 1.8, y0 + 4.5, z0 + 1.8, x0 + 13.7, y0 + 5.6, z0 + 13.7],
-          'iron_flue',
-          'molding_stair_storage',
-        ),
-      );
-    } else {
-      // Neat stacked firewood logs under stair
-      out.push(
-        box(
-          `st_st_${stair.id}_lg1`,
-          [x0 + 2.5, y0, z0 + 2.5, x0 + 13.5, y0 + 5.0, z0 + 13.5],
-          p[2],
-          'molding_stair_storage',
-        ),
-        box(
-          `st_st_${stair.id}_lg2`,
-          [x0 + 3.5, y0 + 5.0, z0 + 3.5, x0 + 12.5, y0 + 9.2, z0 + 12.5],
-          p[0],
-          'molding_stair_storage',
-        ),
-      );
-    }
-    placed += 1;
-  }
-};
-
-/** Emits interior staircase newel posts, balusters, handrail caps, and under-stair storage nooks. */
+/** Emits interior staircase newel posts, balusters, and handrail caps. */
 export const emitStaircaseMillwork = (
   input: InteriorRoomInput,
   p: TileTuple,
 ): readonly SubVoxelBoxIR[] => {
   const stairs = input.stairs ?? [];
   if (stairs.length === 0) return [];
-  const floorY = input.bounds_from[1] + 1;
   const out: SubVoxelBoxIR[] = [];
-  for (const stair of stairs) {
-    emitStairNewelAndRail(stair, p, out);
-    emitUnderStairStorage(stair, floorY, input.bounds_from, input.bounds_to, p, out);
-  }
+  for (const stair of stairs) emitStairNewelAndRail(stair, p, out);
   return out;
 };

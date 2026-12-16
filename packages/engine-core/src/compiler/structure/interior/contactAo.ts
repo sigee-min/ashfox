@@ -257,7 +257,9 @@ const collectEmissiveLights = (ir: InteriorSubVoxelIR): readonly EmissiveLightSo
   const out: EmissiveLightSource[] = [];
   for (const box of ir.boxes) {
     if (!box.lightSource) continue;
-    const isHearth = box.tile_id === 'hearth_ember';
+    const isHearth =
+      Boolean(box.semantic_tag?.includes('hearth')) ||
+      Boolean(box.semantic_tag?.startsWith('alcove_'));
     out.push({
       cx: (box.from_16[0] + box.to_16[0]) * 0.5,
       cy: (box.from_16[1] + box.to_16[1]) * 0.5,

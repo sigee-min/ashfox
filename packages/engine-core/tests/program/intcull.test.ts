@@ -307,7 +307,7 @@ const testFloorPatternCulling = (): void => {
     ['tile', 160],
     ['flagstone', 160],
     ['stone_slab', 72],
-    ['packed_earth', 40], // Ten uncovered base quads plus two raised hay pieces.
+    ['packed_earth', 20], // Ten uncovered base quads.
     ['tatami', 68],
     ['herringbone', 32], // Retain the intentional thin parquet optimization.
   ] as const) {
@@ -315,7 +315,11 @@ const testFloorPatternCulling = (): void => {
     assert.equal(countBatchTris(batches), tris, pattern);
     for (const sign of [-1, 1]) {
       assert.equal(hasNormalDir(batches, sign, 0, 0), pattern !== 'herringbone', pattern);
-      assert.equal(hasNormalDir(batches, 0, 0, sign), pattern !== 'herringbone', pattern);
+      assert.equal(
+        hasNormalDir(batches, 0, 0, sign),
+        pattern !== 'herringbone' && !(pattern === 'packed_earth' && sign === -1),
+        pattern,
+      );
     }
   }
 
@@ -323,7 +327,7 @@ const testFloorPatternCulling = (): void => {
   // and against the north wall omit their ends; an open edge or cut exposes them.
   for (const cut of [false, true]) {
     const batches = bakePattern('grate', new Set(cut ? [packCellKey(1, 2)] : []));
-    const rails = batches.get('opaque', 'iron_flue');
+    const rails = batches.get('opaque', tiles[0]);
     const normals = rails.normals.toArray();
     const positions = rails.positions.toArray();
     const southEnds: number[] = [];

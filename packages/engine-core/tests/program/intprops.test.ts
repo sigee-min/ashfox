@@ -9,7 +9,7 @@ import type {
   InteriorStoryKind,
   StyleDna,
 } from '../../src/compiler/structure/interior/contract';
-import { compileDrapery } from '../../src/compiler/structure/interior/drapery';
+import { compileDrapery, resolveDraperyTiles } from '../../src/compiler/structure/interior/drapery';
 
 import { compileStoryVignette } from '../../src/compiler/structure/interior/arrange/story';
 import { boxProfile, snapshotOf, solveRoom } from '../support/interior';
@@ -91,13 +91,17 @@ const testUniversalDrapery = (): void => {
     tieback: kind === 'curtains',
     split_panels: kind === 'noren' ? 3 : 2,
   }));
+  const draperyTiles = resolveDraperyTiles(testStructureCatalog, 'rustic');
   // Strip each segment's radial padding using the constant-Z cross section.
-  const strand = compileDrapery({
-    ...specs.find((s) => s.kind === 'cables')!,
-    from_16: [16, 64, 16],
-    to_16: [80, 64, 16],
-    sag_16: 12,
-  }).filter((b) => b.id.startsWith('d_cables:main_'));
+  const strand = compileDrapery(
+    {
+      ...specs.find((s) => s.kind === 'cables')!,
+      from_16: [16, 64, 16],
+      to_16: [80, 64, 16],
+      sag_16: 12,
+    },
+    draperyTiles,
+  ).filter((b) => b.id.startsWith('d_cables:main_'));
   const radius = (strand[0]!.to_16[2] - strand[0]!.from_16[2]) / 2;
   assert.equal(strand[0]!.to_16[1] - radius, 64);
   assert.equal(strand.at(-1)!.to_16[1] - radius, 64);
@@ -106,10 +110,13 @@ const testUniversalDrapery = (): void => {
     Math.abs(mid.from_16[1] + radius - 52) < 0.01,
     'catenary midpoint is 12 units below the anchors',
   );
-  const all = specs.flatMap(compileDrapery);
+  const all = specs.flatMap((spec) => compileDrapery(spec, draperyTiles));
   for (const kind of kinds) {
     assert.ok(
-      compileDrapery(specs.find((s) => s.kind === kind)!).length >= 3,
+      compileDrapery(
+        specs.find((s) => s.kind === kind)!,
+        draperyTiles,
+      ).length >= 3,
       `drapery ${kind} must emit >=3 subvoxel boxes`,
     );
   }
@@ -251,7 +258,12 @@ const testBfsSolverAndClearPath = (): void => {
       },
     ],
     props: [
-      { id: 'trapped_chair', ...socketModel('std.sit', 1, 1), at: [2, 1, 2], facing: 'south' },
+      {
+        id: 'trapped_chair',
+        ...socketModel('std.sit', 1, 1),
+        at: [2, 1, 2],
+        facing: 'south',
+      },
     ],
     stories: [],
     draperies: [],
@@ -276,7 +288,14 @@ const testBfsSolverAndClearPath = (): void => {
         doorway_width: 0,
       },
     ],
-    props: [{ id: 'north_chair', ...socketModel('std.sit', 1, 1), at: [2, 1, 2], facing: 'south' }],
+    props: [
+      {
+        id: 'north_chair',
+        ...socketModel('std.sit', 1, 1),
+        at: [2, 1, 2],
+        facing: 'south',
+      },
+    ],
     stories: [],
     draperies: [],
   };
@@ -294,7 +313,10 @@ const testBfsSolverAndClearPath = (): void => {
       {
         id: 'meal_tbl',
         asset_alias: 'meal',
-        profile: { ...boxProfile(1, 0.5), bounds: { min: [-0.5, 0, -0.5], max: [0.5, 0.5, 0.5] } },
+        profile: {
+          ...boxProfile(1, 0.5),
+          bounds: { min: [-0.5, 0, -0.5], max: [0.5, 0.5, 0.5] },
+        },
         at: [5, 1, 8],
         size: [1, 1],
         facing: 'north',

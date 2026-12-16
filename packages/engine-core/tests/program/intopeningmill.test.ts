@@ -151,11 +151,6 @@ const testWideWindowAndSillPropsClipped = (): void => {
   assert.equal(byId.get('op_w_end_sill')!.from_16[0], 5 * U);
   assert.equal(byId.get('op_w_end_apron')!.from_16[0], 5 * U);
   assert.equal(byId.get('op_w_end_hd')!.from_16[0], 5 * U);
-  const sillProps = mill.filter((b) => b.semantic_tag === 'molding_window_sill');
-  assert.ok(sillProps.length > 0, 'sill props relocate to the unreserved sill run');
-  for (const prop of sillProps) {
-    assert.ok(prop.from_16[0] >= 5 * U && prop.to_16[0] <= 6 * U, 'sill prop stays in safe cell 5');
-  }
 };
 
 const testFlankingOverhangClampedAndFullSkip = (): void => {

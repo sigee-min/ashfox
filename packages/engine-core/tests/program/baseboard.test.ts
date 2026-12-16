@@ -147,7 +147,11 @@ for (const baseboard of BASEBOARD_STYLES) {
 const testTunedDatum = (): void => {
   const room = makeRoom('trim', 'paneled', false);
   const tiles = resolveShellTiles(testStructureCatalog, room.style_dna.arch);
-  const profile = resolveBaseboardProfile(room.architecture, tiles);
+  const emissiveTile =
+    testStructureCatalog.trim.profiles[
+      testStructureCatalog.style(room.style_dna.arch).trim_profile
+    ]!.slots.opening.paneTile;
+  const profile = resolveBaseboardProfile(room.architecture, tiles, emissiveTile);
   assert.ok(profile.style === 'trim');
   const tuned = { ...profile, height: 6.25 };
   const boxes = emitBaseAndMold(
@@ -158,6 +162,7 @@ const testTunedDatum = (): void => {
     tuned,
     room.architecture,
     tiles,
+    emissiveTile,
   );
   const band = boxes.find((b) => b.id === 'bb_north_1');
   const corner = boxes.find((b) => b.id === 'bb_cnr_nw');

@@ -136,6 +136,7 @@ const emitBeamCorbels = (
 
 const emitCofferedCoves = (
   [ix0, ix1, iz0, iz1, cy]: readonly [number, number, number, number, number],
+  emissiveTile: string,
   stripColor: string,
   stairHeadroomCells: ReadonlySet<number>,
   out: SubVoxelBoxIR[],
@@ -150,7 +151,7 @@ const emitCofferedCoves = (
       id,
       true,
       [ix0 + 4, cy - 1.2, zLo, ix1 - 4, cy - 0.5, zHi],
-      'stained_glass',
+      emissiveTile,
       cv,
       stairHeadroomCells,
       'emissive',
@@ -189,6 +190,7 @@ const emitBeamedOrCoffered = (
   p: TileTuple,
   tall: boolean,
   stairHeadroomCells: ReadonlySet<number>,
+  emissiveTile: string,
   stripColor?: string,
 ): readonly SubVoxelBoxIR[] => {
   const [ix0, ix1, iz0, iz1, cy] = rect;
@@ -214,7 +216,7 @@ const emitBeamedOrCoffered = (
   }
   emitCrossBeams(from, to, cy, ax, style, p, stairHeadroomCells, out);
   if (style === 'coffered' && stripColor) {
-    emitCofferedCoves(rect, stripColor, stairHeadroomCells, out);
+    emitCofferedCoves(rect, emissiveTile, stripColor, stairHeadroomCells, out);
   }
   return out;
 };
@@ -322,11 +324,22 @@ const emitCeilingRibs = (
   style: CeilingStyle,
   p: TileTuple,
   stairHeadroomCells: ReadonlySet<number>,
+  emissiveTile: string,
   stripColor?: string,
 ): readonly SubVoxelBoxIR[] => {
   const tall = rect[4] - (from[1] + 1) * U >= 48;
   if (style === 'beamed' || style === 'coffered') {
-    return emitBeamedOrCoffered(from, to, rect, style, p, tall, stairHeadroomCells, stripColor);
+    return emitBeamedOrCoffered(
+      from,
+      to,
+      rect,
+      style,
+      p,
+      tall,
+      stairHeadroomCells,
+      emissiveTile,
+      stripColor,
+    );
   }
   if (style === 'slatted') return emitSlattedCeiling(rect, p, stairHeadroomCells);
   if (style === 'vault') return emitVaultRibs(from, to, rect, p, tall, stairHeadroomCells);
@@ -386,6 +399,7 @@ export const emitCeiling = (
   to: IntVec3,
   style: CeilingStyle,
   p: TileTuple,
+  emissiveTile: string,
   stripColor?: string,
   stairHeadroomCells: ReadonlySet<number> = new Set(),
   ceilingFinish: CeilingFinish = 'full',
@@ -395,6 +409,6 @@ export const emitCeiling = (
   if (style === 'open_truss') return emitOpenTrussPlates(rect, p, stairHeadroomCells);
   return [
     ...emitCeilingSkin(from, to, rect, style, p, stairHeadroomCells),
-    ...emitCeilingRibs(from, to, rect, style, p, stairHeadroomCells, stripColor),
+    ...emitCeilingRibs(from, to, rect, style, p, stairHeadroomCells, emissiveTile, stripColor),
   ].map((box) => ({ ...box, contactShade: style === 'beamed' }));
 };

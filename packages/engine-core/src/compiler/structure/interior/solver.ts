@@ -1,4 +1,4 @@
-import type { StructureCatalog } from '../tiles/catalog';
+import { defaultBlock, type StructureCatalog } from '../tiles/catalog';
 import { isPassable } from './facingEnv';
 import { failEval } from '../weather/weathering';
 import type { Vec3 } from '../../../model/identity';
@@ -9,7 +9,7 @@ import type {
   PlayableInteriorHook,
   SubVoxelBoxIR,
 } from './contract';
-import { compileDrapery } from './drapery';
+import { compileDrapery, resolveDraperyTiles } from './drapery';
 import { type CompiledPropSurfacePose } from './props';
 import { interactionForAnchor, mountAnchors } from './instanceHooks';
 import { scatterOnSupports } from './scatter';
@@ -199,10 +199,18 @@ export const solveInteriorLayout = (
     boxes,
     hooks,
   );
-  for (const box of (room.draperies ?? []).flatMap(compileDrapery)) {
+  const draperyTiles = room.draperies?.length
+    ? resolveDraperyTiles(catalog, room.style_dna.arch)
+    : undefined;
+  for (const box of (room.draperies ?? []).flatMap((d) => compileDrapery(d, draperyTiles!))) {
     boxes.push(box);
   }
-  const window_panes = generateTranslucentWindowPanes(room);
+  const glazingBlock = defaultBlock(catalog.blocks, 'glazing');
+  const glazingTile = catalog.blocks.get(glazingBlock.block)?.value.surface;
+  if (!glazingTile) {
+    throw new Error(`Missing glazing surface for room "${room.room_id}".`);
+  }
+  const window_panes = generateTranslucentWindowPanes(room, glazingTile);
   boxes.push(...window_panes.map((w) => w.box));
   const finalBoxes = [...shellBoxes, ...wallDecorBoxes, ...structure.volumeBoxes, ...boxes];
   const resolved_room = {

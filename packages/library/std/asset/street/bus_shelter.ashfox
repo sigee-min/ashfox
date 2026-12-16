@@ -21,7 +21,7 @@ model bus_shelter {
     material = opaque;
     texture atlas {
       density = 2;
-      background = void; background_alpha = 255;
+      background = void; background_alpha = 255; surface_role = prop_metal;
       palette {
         void = prop.ModernUrbanParams.rubber_base;
         aluminum = (prop.ModernUrbanParams.aluminum_shadow, prop.ModernUrbanParams.aluminum_base, prop.ModernUrbanParams.aluminum_highlight);
@@ -39,15 +39,15 @@ model bus_shelter {
         pattern gradient { to = steel; axis = y; space = model; soft = 0.35; }
         pattern border { paint = steel; width = 1px; edges = all; }
         pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart roof { layout = box; fill = paint; roughness = 0.72; metallic = 0.00; grain = soft;
+      chart roof { layout = box; fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; surface_role = prop_stone_cut;
         pattern gradient { to = aluminum; axis = y; space = model; soft = 0.35; }
         pattern border { paint = aluminum; width = 1px; edges = all; }
         pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart back_glass { layout = box; fill = glass; roughness = 0.10; metallic = 0.05; grain = soft;
+      chart back_glass { layout = box; fill = glass; roughness = 0.10; metallic = 0.05; grain = soft; surface_role = prop_glass_glow;
         pattern gradient { to = aluminum; axis = y; space = model; soft = 0.35; }
         pattern border { paint = aluminum; width = 1px; edges = all; }
         pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart side_glass { layout = box; fill = glass; roughness = 0.10; metallic = 0.05; grain = soft;
+      chart side_glass { layout = box; fill = glass; roughness = 0.10; metallic = 0.05; grain = soft; surface_role = prop_glass_glow;
         pattern gradient { to = aluminum; axis = y; space = model; soft = 0.35; }
         pattern border { paint = aluminum; width = 1px; edges = all; }
         pattern ao { strength = 0.40; radius = 0.8u; } }

@@ -24,7 +24,9 @@ const definitionFor = (blocks: BlockCatalog, source: BlockState) => blocks.get(s
 const inferCorbelStair = (blocks: BlockCatalog, source: BlockState) => {
   const record = blocks.get(source.block);
   if (record?.value.form === 'stair') return { block: record.id };
-  return { block: record?.value.corbel ?? 'spruce_stairs' };
+  return record?.value.corbel
+    ? { block: record.value.corbel }
+    : defaultBlock(blocks, 'default_corbel');
 };
 const beamWithAxis = (
   blocks: BlockCatalog,
@@ -187,10 +189,9 @@ const emitJettyStrip = (
 export const emitJettyApronAndCorbels = (ctx: JettyEmitCtx): void => {
   const strips = jettyDirStrips(ctx.from, ctx.to, ctx.edges);
   if (strips.length === 0) return;
-  const sample = ctx.beamKey
-    ? ctx.resolve(ctx.beamKey, ctx.ownerPath, ctx.from).state
-    : { block: 'spruce' };
-  const corbelStair = inferCorbelStair(ctx.blocks, sample);
+  const corbelStair = ctx.beamKey
+    ? inferCorbelStair(ctx.blocks, ctx.resolve(ctx.beamKey, ctx.ownerPath, ctx.from).state)
+    : defaultBlock(ctx.blocks, 'default_corbel');
   for (const strip of strips) emitJettyStrip(ctx, strip, corbelStair);
 };
 
@@ -341,7 +342,7 @@ export const emitBayWindow = (
   y1: number,
   spec: FacadeOpeningSpec,
 ): readonly BayGlazingFootprint[] => {
-  const glassKey = spec.glass ?? 'glass_pane';
+  const glassKey = spec.glass ?? defaultBlock(ctx.blocks, 'glazing').block;
   const sillKey = spec.sill ?? spec.frame;
   const hoodKey = spec.lintel ?? spec.sill;
   const sideGlazing: BayGlazingFootprint[] = [];
@@ -392,10 +393,12 @@ export const emitArcadeOpening = (
     const [wx, wz] = ctx.cellAt(u0 + col, 0);
     for (let y = y0; y <= y1; y += 1) ctx.carve(wx, y, wz);
   }
-  const archSampleKey = spec.frame ?? spec.lintel ?? 'stone_bricks';
+  const archSampleKey = spec.frame ?? spec.lintel;
   const archStair = inferCorbelStair(
     ctx.blocks,
-    ctx.resolve(archSampleKey, ctx.ownerPath, [0, y1, 0]).state,
+    archSampleKey
+      ? ctx.resolve(archSampleKey, ctx.ownerPath, [0, y1, 0]).state
+      : defaultBlock(ctx.blocks, 'default_frame'),
   );
   if (spec.height >= 3 && spec.width >= 2) {
     const ns = ctx.wall === 'north' || ctx.wall === 'south';

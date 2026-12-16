@@ -1,4 +1,4 @@
-import type { StructureCatalog } from '../tiles/catalog';
+import { defaultBlock, type StructureCatalog } from '../tiles/catalog';
 import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
 import type {
   InteriorRoomInput,
@@ -218,10 +218,25 @@ export const buildSculptedVolumes = (
   room: InteriorRoomInput,
   alcoveThickWall?: ReadonlyMap<string, boolean>,
 ): InteriorVolumeResult => {
+  const style = catalog.style(room.style_dna.arch);
+  const trim = catalog.trim.profiles[style.trim_profile];
+  const glazingBlock = defaultBlock(catalog.blocks, 'glazing');
+  const glazingTile = catalog.blocks.get(glazingBlock.block)?.value.surface;
+  if (!trim || !glazingTile) {
+    throw new InteriorContractError({
+      pointer: `rooms.${room.room_id}.style_dna.arch`,
+      expected: 'registered trim profile and glazing block',
+      actual: style.trim_profile,
+    });
+  }
   const c: VolCtx = {
     room,
-    bellowsTile: catalog.style(room.style_dna.arch).bellows_tile,
-    tile: catalog.style(room.style_dna.arch).timber,
+    tile: style.timber,
+    metalTile: style.furnishings.metal,
+    stoneTile: style.furnishings.stone,
+    screenTile: style.wall_tile,
+    glazingTile,
+    emissiveTile: trim.slots.opening.paneTile,
     boxes: [],
     carveSpecs: [],
     doorways: [],

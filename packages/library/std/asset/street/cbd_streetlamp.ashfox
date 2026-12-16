@@ -16,14 +16,14 @@ model cbd_streetlamp {
   surface frame_skin : CbdStreetlampFrame {
     material = opaque;
     texture atlas {
-      density = 1; background = void; background_alpha = 255;
+      density = 1; background = void; background_alpha = 255; surface_role = prop_metal;
       palette {
         void = #212936;
         enamel = (#174364, #205a83, #3988b2);
         rubber = (#1a202c, #262e39, #354357);
         steel = (#626e81, #8d9cb0, #c1cbd6);
       }
-      chart shoe { layout = box; fill = rubber; }
+      chart shoe { layout = box; fill = rubber; surface_role = prop_stone_cut; }
       chart base { layout = box; fill = enamel; roughness = 0.28; }
       chart mast { layout = box; fill = steel; metallic = 0.55; roughness = 0.42; grain = brushed; }
       chart collar { layout = box; fill = enamel; roughness = 0.28; }

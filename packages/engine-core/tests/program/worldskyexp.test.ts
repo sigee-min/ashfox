@@ -227,6 +227,7 @@ const addSub = (
   addSubVoxelLocal(vol, {
     ...{ x: x - vol.originX, y, z: z - vol.originZ, kind, facing: 0 },
     layer: kind === 'pane' ? testGlassLayer : STONE,
+    ...(kind === 'pane' ? { frameLayer: STONE } : {}),
     ...{ half, connMask: 0 },
   });
 

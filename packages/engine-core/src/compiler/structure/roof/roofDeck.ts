@@ -1,9 +1,11 @@
+import { defaultBlock, type BlockCatalog } from '../tiles/catalog';
 import type { BlockState } from '../../../project/structure/block';
 import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
 import { visitRoomPerimeter, withStairFacing, type VoxelPut } from '../ops/octagon';
 
 import type { StateResolver as StateResolve } from './roofTypes';
 interface DeckRoofSpec {
+  readonly blocks: BlockCatalog;
   readonly axis: 'x' | 'z';
   readonly stair: string;
   readonly trim?: string;
@@ -82,18 +84,25 @@ const isSkylightCell = (x: number, z: number, min: IntVec3, max: IntVec3): boole
   );
 };
 
-const emitParapetMechanical = (min: IntVec3, max: IntVec3, y: number, put: VoxelPut): void => {
+const emitParapetMechanical = (
+  blocks: BlockCatalog,
+  min: IntVec3,
+  max: IntVec3,
+  y: number,
+  put: VoxelPut,
+): void => {
   const w = max[0] - min[0] + 1;
   const d = max[2] - min[2] + 1;
   if (w < 6 || d < 6 || y > max[1]) return;
   const mx = min[0] + 2;
   const mz = min[2] + 2;
   const mw = w >= 8 ? 2 : 1;
+  const curb = defaultBlock(blocks, 'deck_curb');
   for (let dx = 0; dx < mw; dx += 1) {
-    put(mx + dx, y, mz, { block: 'smooth_stone' }, null);
+    put(mx + dx, y, mz, curb, null);
   }
   if (y + 1 <= max[1]) {
-    put(mx, y + 1, mz, { block: 'iron_bars' }, null);
+    put(mx, y + 1, mz, defaultBlock(blocks, 'metal_rail'), null);
   }
 };
 
@@ -107,10 +116,11 @@ const emitParapetDeck = (
 ): void => {
   const y0 = min[1];
   const deckKey = op.gable ?? op.ridge;
+  const skylight = defaultBlock(op.blocks, 'skylight');
   for (let z = min[2]; z <= max[2]; z += 1) {
     for (let x = min[0]; x <= max[0]; x += 1) {
       if (isSkylightCell(x, z, min, max)) {
-        put(x, y0, z, { block: 'glass' }, null);
+        put(x, y0, z, skylight, null);
       } else {
         const res = resolve(deckKey, owner, [x, y0, z]);
         const state =
@@ -155,7 +165,7 @@ export const emitFlatParapetRoof = (
   emitParapetDeck(op, min, max, put, resolve, owner);
   if (min[1] + 1 > max[1]) return;
   emitParapetRim(op, min, max, put, resolve, owner);
-  emitParapetMechanical(min, max, min[1] + 1, put);
+  emitParapetMechanical(op.blocks, min, max, min[1] + 1, put);
 };
 
 const emitCantileverFin = (
@@ -262,9 +272,10 @@ const emitBulkheadVentsAndAntenna = (
   }
   const ax = min[0] + 2;
   const az = min[2] + 2;
-  put(ax, y, az, { block: 'iron_bars' }, null);
+  const rail = defaultBlock(op.blocks, 'metal_rail');
+  put(ax, y, az, rail, null);
   if (y + 1 <= max[1]) {
-    put(ax, y + 1, az, { block: 'iron_bars' }, null);
+    put(ax, y + 1, az, rail, null);
   }
 };
 

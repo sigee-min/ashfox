@@ -248,7 +248,7 @@ const testOpeningMillAndWallDecorShareWallCellKey = (): void => {
     const entryKey = wallCellKey(wc, 4);
     const exitKey = wallCellKey(wc, 5);
     const ids = (skip: ReadonlySet<number>) =>
-      emitOpeningMillwork(walls, openingInput, TILE_TUPLE, skip).map(({ id }) => id);
+      emitOpeningMillwork(walls, openingInput, TILE_TUPLE, 'iron_block', skip).map(({ id }) => id);
     assert.ok(ids(new Set()).includes(`op_${opening.id}_jl`));
     assert.deepEqual(ids(new Set([entryKey])), [
       `op_${opening.id}_jr`,

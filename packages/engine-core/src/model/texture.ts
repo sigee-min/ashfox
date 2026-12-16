@@ -133,8 +133,15 @@ export interface SurfaceTile {
       >
     >;
 }
+export interface TextureSurfaceRole {
+  readonly rect: readonly [number, number, number, number];
+  readonly role: string;
+}
+
 export interface TextureAsset {
   readonly surfaceTiles?: readonly SurfaceTile[];
+  readonly surfaceRoles?: readonly TextureSurfaceRole[];
+  readonly defaultSurfaceRole?: string;
   id: AssetId;
   name: string;
   width: number;

@@ -16,6 +16,7 @@ import {
   worldWorkspaceConfig,
   worldSource,
 } from './worldproviders';
+import { buildStandaloneWorkspace } from '../../src/project/directory/slice';
 import { compileDirectoryWorkspace } from '../support/camera';
 
 import { resolvePropBundle } from '../../src/export/targets/gltf/world/propBundle';
@@ -510,4 +511,79 @@ for (const [bottom, top] of [
       assert.ok(Math.abs((edge + middle) / 2 - expected) < 1e-6);
     }
   }
+}
+
+// AC 2: Authored surface_role metadata drives prop role binding instead of color/PBR guessing.
+{
+  const propBox = (name: string, fillHex: string, role?: string) => `ashfox 1
+model ${name} {
+  resource R : rig_contract { joint root { parent = none; role = root; channels = (position, rotation, scale); } }
+  skeleton S : R { bind root { parent_origin = (0u, 0u, 0u); } }
+  resource C : surface_contract { chart face { layout = box; coverage = opaque; } material = opaque; }
+  surface s : C {
+    material = opaque;
+    texture t {
+      density = 2; background = bg; background_alpha = 255;
+      palette { bg = ${fillHex}; base = ramp(${fillHex}, warm); }
+      chart face { layout = box; fill = base; roughness = 0.5; metallic = 0.2; ${role ? `surface_role = ${role};` : ''} }
+    }
+  }
+  component Body {
+    requires rig r: R; requires surface skin: C;
+    bind bone root to r.root;
+    geometry { bone root { cube b { at = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.face; } } }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = S;
+  use body : Body { r = R; skin = s; }
+}`;
+  const compileOne = (name: string, fillHex: string, role?: string) => {
+    const filePath = `assets/models/${name}.ashfox`;
+    const cfg = buildStandaloneWorkspace({
+      entries: [{ name, path: filePath }],
+      filePaths: [filePath],
+    });
+    const res = compileDirectoryWorkspace(
+      cfg.configJson,
+      [{ path: filePath, source: propBox(name, fillHex, role) }],
+      loadStdLibsCached(),
+    );
+    assert.ok(res.ok, res.ok ? '' : JSON.stringify(res.diagnostics));
+    const out = res.products.find((p) => p.kind === 'model');
+    assert.ok(out?.kind === 'model');
+    return out.model;
+  };
+
+  // Identical RGB colors & PBR with distinct authored surface_roles retain distinct roles.
+  const greyMetal = compileModelToPropBundle(compileOne('g_metal', '#787878', 'prop_metal')).solid;
+  const greyStone = compileModelToPropBundle(
+    compileOne('g_stone', '#787878', 'prop_stone_cut'),
+  ).solid;
+  assert.ok(greyMetal.roles.length > 0 && greyMetal.roles.every((r) => r === 'prop_metal'));
+  assert.ok(greyStone.roles.length > 0 && greyStone.roles.every((r) => r === 'prop_stone_cut'));
+  assert.notDeepEqual(greyMetal.roles, greyStone.roles);
+
+  const greenWood = compileModelToPropBundle(
+    compileOne('gr_wood', '#3c8a40', 'prop_wood_plank'),
+  ).solid;
+  const greenLeaf = compileModelToPropBundle(
+    compileOne('gr_leaf', '#3c8a40', 'prop_leaf_broad'),
+  ).solid;
+  assert.ok(greenWood.roles.every((r) => r === 'prop_wood_plank'));
+  assert.ok(greenLeaf.roles.every((r) => r === 'prop_leaf_broad'));
+
+  // Recoloring preserves authored surface_role identically.
+  const brownWood = compileModelToPropBundle(
+    compileOne('br_wood', '#7a4c28', 'prop_wood_plank'),
+  ).solid;
+  const cyanWood = compileModelToPropBundle(
+    compileOne('cy_wood', '#18d8f0', 'prop_wood_plank'),
+  ).solid;
+  assert.deepEqual(brownWood.roles, cyanWood.roles);
+  assert.ok(cyanWood.roles.every((r) => r === 'prop_wood_plank'));
+  assert.notDeepEqual(Array.from(brownWood.colors.values), Array.from(cyanWood.colors.values));
+
+  // Missing authored surface_role fails closed.
+  const unauthored = compileOne('no_role', '#787878');
+  assert.throws(() => compileModelToPropBundle(unauthored), /Missing authored surface_role/);
 }

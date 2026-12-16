@@ -135,6 +135,16 @@ const buildTextureAsset = (
   });
   const raster = operations.rasterizeTextureSpec(width, height, rasterSpec);
   const { byteLength, contentHash } = operations.encodeCanonicalPngSummary(raster);
+  const surfaceRoles = prepared.charts
+    .filter((chart): chart is typeof chart & { readonly surfaceRole: string } =>
+      Boolean(chart.surfaceRole),
+    )
+    .map((chart) =>
+      freeze({
+        rect: freeze([chart.origin[0], chart.origin[1], chart.abiWidth, chart.abiHeight] as const),
+        role: chart.surfaceRole,
+      }),
+    );
   return freeze({
     id: textureId as AssetId,
     name: surface.symbol.name,
@@ -152,6 +162,10 @@ const buildTextureAsset = (
     colorSpace: 'srgb',
     renderMode: prepared.renderMode,
     renderSides: surface.material === 'double' ? 'double' : 'auto',
+    ...(surfaceRoles.length > 0 ? { surfaceRoles: freeze(surfaceRoles) } : {}),
+    ...(prepared.defaultSurfaceRole !== undefined
+      ? { defaultSurfaceRole: prepared.defaultSurfaceRole }
+      : {}),
     ...(composed.pbr ? { pbr: composed.pbr } : {}),
     raster: rasterSpec,
   });

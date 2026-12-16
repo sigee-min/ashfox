@@ -5,7 +5,7 @@ import { isInteriorRoomAirCell } from '../interior/roomMask';
 import { orderedRows, type RoofCandidates } from './trimCandidates';
 import { slabBoxSpec } from '../mesh/shapes';
 import type { LocalBoxSpec } from '../mesh/subvoxelBox';
-import { OUTWARD, isChimneyBrickTile } from '../mesh/subvoxelTrim';
+import { OUTWARD } from '../mesh/subvoxelTrim';
 import { packVoxelKey } from '../tiles/voxelKey';
 import { DIR_BIT, emitTrimBox, trimSolid, trimVox, type TrimCtx, type V3 } from './trimEaves';
 import { type TrimProfile } from './trimProfile';
@@ -209,7 +209,7 @@ const isParapetCandidate = (t: TrimCtx, x: number, y: number, z: number): TrimPr
   if (!trimSolid(t, x, y, z) || trimVox(t, x, y + 1, z) > 0 || !trimSolid(t, x, y - 1, z))
     return null;
   const desc = t.ctx.descriptors[trimVox(t, x, y, z)]!;
-  if (isChimneyBrickTile(desc.top)) return null;
+  if (desc.chimney) return null;
   for (const dir of CARDINALS) {
     const nv = nativeVoxelAt(t.ctx.grid, x + OUTWARD[dir][0], y, z + OUTWARD[dir][1]);
     if (nv > 0 && t.ctx.descriptors[nv]!.shape === 'stair') return null;

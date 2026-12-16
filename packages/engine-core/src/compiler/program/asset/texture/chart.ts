@@ -27,6 +27,7 @@ export interface PreparedChart {
   readonly regions: readonly TextureRegion[];
   readonly coverage: string | null;
   readonly pbr: ChartPbrSettings;
+  readonly surfaceRole?: string;
 }
 
 interface PreparedChartLayout {
@@ -124,6 +125,7 @@ const placedChart = (draft: DraftChart, origin: PreparedChart['origin']): Prepar
     regions: draft.regions,
     coverage: draft.coverage,
     pbr: draft.pbr,
+    ...(draft.surfaceRole !== undefined ? { surfaceRole: draft.surfaceRole } : {}),
   });
 
 const finalizeChartPlacement = (
@@ -195,6 +197,7 @@ export const prepareCharts = (
   palette: ReadonlyMap<string, PaletteRole>,
   defaultPbr: ChartPbrSettings,
   report: TextureReporter,
+  defaultSurfaceRole?: string,
 ): PreparedChartLayout | null => {
   const sources = payload.statements.filter(
     (entry): entry is ProgramTextureChart => entry.kind === 'chart',
@@ -224,6 +227,7 @@ export const prepareCharts = (
       defaultPbr,
       report,
       ordinals.get(id)!,
+      defaultSurfaceRole,
     );
     if (draft !== null) drafts.push(draft);
   }

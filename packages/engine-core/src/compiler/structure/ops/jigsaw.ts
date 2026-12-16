@@ -155,6 +155,7 @@ export const runRoofOp = (
   const { from, to } = target;
   return emitRoof(
     {
+      blocks: catalog.blocks,
       style: op.style,
       axis: op.axis,
       from,

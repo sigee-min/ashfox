@@ -106,6 +106,12 @@ const emitWindowFlowerBox = (
       );
     },
     (u0, u1) => {
+      const boxTile = o.accentTile;
+      if (!boxTile) {
+        throw new Error(
+          `Trim profile "${prof.arch}" uses flower_box window_accent without opening.accent_tile.`,
+        );
+      }
       const span = (u1 - u0 + 1) * 16;
       const pos: V3 = [op.from[0] + u0 * tx, sy, op.from[2] + u0 * tz];
       return (
@@ -116,7 +122,7 @@ const emitWindowFlowerBox = (
           span - 1,
           8,
           13,
-          'flower_box',
+          boxTile,
           backSkip,
         ]) +
         emitOutwardBox(t, pos, op.wall, [

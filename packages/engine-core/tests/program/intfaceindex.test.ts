@@ -54,20 +54,26 @@ const roomCtx = (boxes: readonly SubVoxelBoxIR[], maxY = 6): RoomMeshCtx => ({
   faceNeighbors: indexOpaqueBoxFaces(boxes),
 });
 
-const countPackedEarthComparisons = (side: number) => {
-  const boxes = emitFloorPattern(
+const countOverlayComparisons = (side: number) => {
+  const bases = emitFloorPattern(
     [0, 0, 0],
     [side + 1, 5, side + 1],
     'packed_earth',
     resolveShellTiles(testStructureCatalog, 'rustic'),
     new Set(),
   );
-  const bases = boxes.filter((box) => box.from_16[1] === U);
-  const hay = boxes.filter((box) => box.from_16[1] > U);
+  const overlays: SubVoxelBoxIR[] = bases
+    .filter((_, i) => i % 3 === 0)
+    .map((base, i) => ({
+      ...base,
+      id: `ov_${i}`,
+      from_16: [base.from_16[0] + 2, base.to_16[1], base.from_16[2] + 2],
+      to_16: [base.to_16[0] - 2, base.to_16[1] + 0.5, base.to_16[2] - 2],
+    }));
   let comparisons = 0;
   // An upward subquad tests the opposing lower plane first, once per candidate.
-  // Count that read on the actual hay IR during queries, not during index construction.
-  const trackedHay = hay.map((box): SubVoxelBoxIR => {
+  // Count that read on the actual overlay IR during queries, not during index construction.
+  const trackedOverlays = overlays.map((box): SubVoxelBoxIR => {
     const from: [number, number, number] = [...box.from_16];
     const y = from[1];
     Object.defineProperty(from, 1, {
@@ -78,7 +84,7 @@ const countPackedEarthComparisons = (side: number) => {
     });
     return { ...box, from_16: from };
   });
-  const ctx = roomCtx([...bases, ...trackedHay]);
+  const ctx = roomCtx([...bases, ...trackedOverlays]);
   comparisons = 0;
   for (const box of bases) {
     const [x0, , z0] = box.from_16;
@@ -86,25 +92,29 @@ const countPackedEarthComparisons = (side: number) => {
     assert.equal(
       isSubQuadOccluded(ctx, box, 'up', y1, x0, x1, z0, z1),
       false,
-      'A partial hay overlay must not cull the full base tile',
+      'A partial overlay must not cull the full base tile',
     );
   }
-  assert.equal(comparisons, hay.length, 'Each hay patch is tested only by its own base tile');
-  for (const box of hay) {
+  assert.equal(
+    comparisons,
+    overlays.length,
+    'Each overlay patch is tested only by its own base tile',
+  );
+  for (const box of overlays) {
     const [x0, , z0] = box.from_16;
     const [x1, y1, z1] = box.to_16;
     assert.equal(
       isSubQuadOccluded(ctx, box, 'down', y1, x0, x1, z0, z1),
       true,
-      'The base tile still culls the underside of its hay patch',
+      'The base tile still culls the underside of its overlay patch',
     );
   }
-  return hay.length;
+  return overlays.length;
 };
 
-const smallHayCount = countPackedEarthComparisons(6);
-const largeHayCount = countPackedEarthComparisons(48);
-assert.ok(smallHayCount > 0 && largeHayCount > 16 * smallHayCount);
+const smallOverlayCount = countOverlayComparisons(6);
+const largeOverlayCount = countOverlayComparisons(48);
+assert.ok(smallOverlayCount > 0 && largeOverlayCount > 16 * smallOverlayCount);
 
 type Axis = 0 | 1 | 2;
 type Range = readonly [number, number];

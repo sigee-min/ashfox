@@ -193,6 +193,8 @@ export const glassPaneBoxes = (
   parsed: ParsedBlockState,
   glow: boolean,
   trimTile: string,
+  paneTile: string,
+  glowTile: string,
 ): readonly LocalBoxSpec[] => {
   const p = parsed.properties;
   const [n, s, e, w] = [
@@ -201,7 +203,7 @@ export const glassPaneBoxes = (
     p.east === 'true',
     p.west === 'true',
   ];
-  const gTile = glow ? 'window_glow' : 'glass';
+  const gTile = glow ? glowTile : paneTile;
   const g = (x0: number, z0: number, x1: number, z1: number) =>
     paneCullBox(x0, 0, z0, x1, 16, z1, gTile, 'cutout', glow);
   // An isolated pane is all glazing. A central mullion would enclose it entirely.

@@ -400,7 +400,7 @@ const assertBayAndFlatGlazing = (wall: CardinalFacing, width: number): void => {
   for (const pane of bayPanes) {
     assert.equal(pane.color, '#ffb347');
     assert.equal(pane.alpha, 0.48);
-    assert.equal(pane.box.tile_id, 'stained_glass');
+    assert.equal(pane.box.tile_id, 'glass');
   }
 
   const cov = buildWindowCoverage(grid, grid.size[1]);
@@ -459,7 +459,7 @@ const syntheticRoom: InteriorRoomInput = {
     { id: 'flat_no_glazing', kind: 'window', wall: 'north', from: [2, 2, 0], to: [3, 3, 0] },
   ],
 };
-const syntheticPanes = generateTranslucentWindowPanes(syntheticRoom);
+const syntheticPanes = generateTranslucentWindowPanes(syntheticRoom, 'glass');
 assert.equal(syntheticPanes.length, 1);
 assert.equal(syntheticPanes[0]!.opening_id, 'flat_no_glazing');
 assert.equal(syntheticPanes[0]!.id, 'synthetic_pane_flat_no_glazing');

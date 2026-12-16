@@ -1,3 +1,4 @@
+import { defaultBlock, type BlockCatalog } from '../tiles/catalog';
 import { failEval } from '../weather/weathering';
 import type {
   CardinalFacing,
@@ -270,6 +271,7 @@ const chimneyBounds = (
 };
 
 const emitChimney = (
+  blocks: BlockCatalog,
   c: RoofChimneySpec,
   [cx, cz, baseY]: IntVec3,
   peakY: number,
@@ -287,7 +289,13 @@ const emitChimney = (
     }
   }
   if (c.cap)
-    put(cx, topY + 1, cz, { block: 'stone_brick_slab', properties: { type: 'bottom' } }, null);
+    put(
+      cx,
+      topY + 1,
+      cz,
+      { ...defaultBlock(blocks, 'chimney_cap'), properties: { type: 'bottom' } },
+      null,
+    );
   return [cx, topY, cz];
 };
 
@@ -403,7 +411,9 @@ export const emitRoof = (
     emitDormer(d, op, min, max, put, carve, resolve, ownerPath, valley.sealDormerCell);
 
   const chimneyTops =
-    chimneys?.map(({ c, bounds }) => emitChimney(c, bounds, peakY, put, resolve, ownerPath)) ?? [];
+    chimneys?.map(({ c, bounds }) =>
+      emitChimney(op.blocks, c, bounds, peakY, put, resolve, ownerPath),
+    ) ?? [];
   return {
     min,
     max,

@@ -318,9 +318,7 @@ export const emitInteriorBakedMeshes = (
       const ao = contactAo.get(box.id);
       if (!ao) continue;
       const layer = box.layer as StructureBakedBatch['layer'];
-      const tileId =
-        layer === 'translucent' && box.tile_id === 'glass' ? 'stained_glass' : box.tile_id;
-      emitBoxQuads(batches.get(layer, tileId), box, ao, warmLight.get(box.id), roomCtx);
+      emitBoxQuads(batches.get(layer, box.tile_id), box, ao, warmLight.get(box.id), roomCtx);
     }
     emitRoomMounts(room, customModels, hw, hd, maxY, extraInstances);
   }

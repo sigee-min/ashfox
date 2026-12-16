@@ -13,8 +13,6 @@ import {
 } from './contract';
 import {
   alcoveFixture,
-  emitSculptedAltarAlcove,
-  emitSculptedFireplaceAlcove,
   resolveProjectedAlcoveSpan,
   type ProjectedAlcoveSpan,
 } from './alcoveProjection';
@@ -36,7 +34,11 @@ export interface AlcoveCarveSpec {
 export interface VolCtx {
   readonly room: InteriorRoomInput;
   readonly tile: string;
-  readonly bellowsTile?: string | undefined;
+  readonly metalTile?: string;
+  readonly stoneTile?: string;
+  readonly screenTile?: string;
+  readonly glazingTile?: string;
+  readonly emissiveTile?: string;
   readonly boxes: SubVoxelBoxIR[];
   readonly carveSpecs: AlcoveCarveSpec[];
   readonly doorways: IntVec3[];
@@ -46,9 +48,13 @@ export interface VolCtx {
 export type B6 = BoxBounds6;
 export const U = SUBVOXEL_UNITS_PER_BLOCK;
 
-const ALCOVE_TILE: Partial<Record<AlcoveKind, readonly [string, SubVoxelBoxIR['layer']]>> = {
-  [alcoveForms.firebox]: ['deepslate_bricks', 'opaque'],
-  cryo_pod: ['soul_lantern', 'emissive'],
+const alcoveBackSurface = (
+  c: VolCtx,
+  kind: AlcoveKind,
+): readonly [string, SubVoxelBoxIR['layer']] => {
+  if (kind === alcoveForms.firebox) return [c.stoneTile ?? c.tile, 'opaque'];
+  if (kind === 'cryo_pod') return [c.emissiveTile ?? c.tile, 'emissive'];
+  return [c.tile, 'opaque'];
 };
 
 export const pushBox = (
@@ -85,7 +91,11 @@ export const emitRailing = (
 ): void => {
   if (style === 'none') return;
   const railTile =
-    style === 'iron' || style === 'cable' ? 'iron_flue' : style === 'glass' ? 'glass' : c.tile;
+    style === 'iron' || style === 'cable'
+      ? (c.metalTile ?? c.tile)
+      : style === 'glass'
+        ? (c.glazingTile ?? c.tile)
+        : c.tile;
   const layer: SubVoxelBoxIR['layer'] = style === 'glass' ? 'translucent' : 'opaque';
   const top = yBase + 14;
   pushBox(c, 'rail', `${id}_t`, [r[0], top - 2, r[1], r[2], top, r[3]], `railing_${style}`);
@@ -215,12 +225,13 @@ const emitProjectedNiche = (
   const { u0, u1, y0, y1, uMin, uMax, projDepth } = projected;
   const fixture = alcoveFixture(spec.alcove_kind);
   const tag = `alcove_${spec.alcove_kind}`;
-  const [bTile, bLayer] = ALCOVE_TILE[spec.alcove_kind] ?? [c.tile, 'opaque'];
+  const [bTile, bLayer] = alcoveBackSurface(c, spec.alcove_kind);
   const span = (p0: number, p1: number) => projectInwardSpan(frame, p0, p1);
   const [s0, s1] = span(0, projDepth + 1);
   const [j0, j1] = span(0, projDepth);
   const [p0, p1] = span(0, 2);
-  const [trimU0, trimU1] = [Math.max(uMin, u0 - 1), Math.min(uMax, u1 + 1)];
+  const [trimU0, trimU1] =
+    fixture === 'inset' ? [u0, u1] : [Math.max(uMin, u0 - 1), Math.min(uMax, u1 + 1)];
   const bodyTop = Math.max(y0 + 3, y1 - 3);
   pushBox(c, fixture, `alc_${spec.id}_sl`, axialBox(ax, trimU0, y0, s0, trimU1, y0 + 2, s1), tag);
   pushBox(c, fixture, `alc_${spec.id}_jl`, axialBox(ax, u0, y0 + 2, j0, u0 + 2, bodyTop, j1), tag);
@@ -258,14 +269,6 @@ const emitProjectedAlcove = (
 ): void => {
   const projected = resolveProjectedAlcoveSpan(c.room, spec, frame.alongX, u0, u1, y0, y1);
   if (!projected) return;
-  if (projected.form === 'firebox') {
-    emitSculptedFireplaceAlcove(c, spec, frame, projected);
-    return;
-  }
-  if (projected.form === 'altar') {
-    emitSculptedAltarAlcove(c, spec, frame, projected);
-    return;
-  }
   emitProjectedNiche(c, spec, frame, projected);
 };
 
@@ -285,7 +288,7 @@ export const emitAlcove = (
   for (const carve of alcoveCarveCells(geometry)) c.carveSpecs.push(carve);
   const [d0, d1] = projectInwardSpan(frame, -depth, 0);
   const [bk0, bk1] = projectInwardSpan(frame, -depth, -depth + 2);
-  const [bTile, bLayer] = ALCOVE_TILE[spec.alcove_kind] ?? [c.tile, 'opaque'];
+  const [bTile, bLayer] = alcoveBackSurface(c, spec.alcove_kind);
   const fixture = alcoveFixture(spec.alcove_kind);
   const tag = `alcove_${spec.alcove_kind}`;
   pushBox(
@@ -306,13 +309,13 @@ export const emitAlcove = (
   );
 };
 
-const PARTITION_STYLE_PROPS: Record<PartitionStyle, readonly [string, SubVoxelBoxIR['layer']]> = {
-  colonnade: ['', 'opaque'],
-  sliding_shoji: ['plaster_white', 'translucent'],
-  fusuma: ['', 'opaque'],
-  glass_wall: ['glass', 'translucent'],
-  booth: ['', 'opaque'],
-  screen: ['', 'opaque'],
+const partitionAppearance = (
+  c: VolCtx,
+  style: PartitionStyle,
+): readonly [string, SubVoxelBoxIR['layer']] => {
+  if (style === 'sliding_shoji') return [c.screenTile ?? c.tile, 'translucent'];
+  if (style === 'glass_wall') return [c.glazingTile ?? c.tile, 'translucent'];
+  return [c.tile, 'opaque'];
 };
 
 interface PartitionDoorway {
@@ -373,7 +376,7 @@ const emitPartitionDoor = (
     `pt_${spec.id}_s${u}`,
     doorway.slide.leafAt(u),
     `partition_door_${spec.style}`,
-    'plaster_white',
+    c.screenTile ?? c.tile,
     'translucent',
   );
 };
@@ -400,14 +403,14 @@ const emitPartitionSolid = (
     return;
   }
   const top = spec.style === 'booth' ? fy + 18 : spec.style === 'screen' ? fy + 24 : cy;
-  const [pTile, pLayer] = PARTITION_STYLE_PROPS[spec.style];
+  const [pTile, pLayer] = partitionAppearance(c, spec.style);
   pushBox(
     c,
     'divider',
     `pt_${spec.id}_${u}`,
     axialBox(ax, u0, fy, fx, u1, top, fx + 2),
     `partition_${spec.style}`,
-    pTile || c.tile,
+    pTile,
     pLayer,
   );
 };

@@ -1,7 +1,8 @@
 import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { parseStructureSource } from '../../src/index';
-import { compileDrapery } from '../../src/compiler/structure/interior/drapery';
+import { compileDrapery, resolveDraperyTiles } from '../../src/compiler/structure/interior/drapery';
+const DRAPERY_TILES = resolveDraperyTiles(testStructureCatalog, 'rustic');
 import { transformInteriorOpByFrame } from '../../src/compiler/structure/interior/frameOp';
 import { expandDraperyForRoom } from '../../src/compiler/structure/interior/lowerProps';
 import type { StructureRoomMeta } from '../../src/compiler/structure/contract';
@@ -48,7 +49,9 @@ const placedDrapery = (
     frame,
     room,
   );
-  return op.draperies.flatMap((d) => expandDraperyForRoom(d, room, []).flatMap(compileDrapery));
+  return op.draperies.flatMap((d) =>
+    expandDraperyForRoom(d, room, []).flatMap((spec) => compileDrapery(spec, DRAPERY_TILES)),
+  );
 };
 
 const placeRoom = (room: StructureRoomMeta, frame: FrameTransform): StructureRoomMeta => {
@@ -107,7 +110,7 @@ const xPipe: InteriorDraperySpec = {
 };
 
 const assertCompanionOffset = (spec: InteriorDraperySpec, dx: number, dz: number): void => {
-  const cable = compileDrapery({ ...spec, kind: 'cables' });
+  const cable = compileDrapery({ ...spec, kind: 'cables' }, DRAPERY_TILES);
   const count = cable.length / 2;
   assert.ok(Number.isInteger(count) && count > 1);
   for (let i = 0; i < count; i += 1) {
@@ -122,7 +125,7 @@ const assertCompanionOffset = (spec: InteriorDraperySpec, dx: number, dz: number
 };
 
 const testRoutingTopology = (): void => {
-  const pipe = compileDrapery(xPipe);
+  const pipe = compileDrapery(xPipe, DRAPERY_TILES);
   assert.deepEqual(
     pipe.map((b) => [b.id, b.from_16, b.to_16]),
     [
@@ -137,7 +140,7 @@ const testRoutingTopology = (): void => {
 };
 
 const assertRoutingFrames = (spec: InteriorDraperySpec): void => {
-  const base = compileDrapery(spec);
+  const base = compileDrapery(spec, DRAPERY_TILES);
   const horizontalSpan = spec.from_16[0] !== spec.to_16[0] || spec.from_16[2] !== spec.to_16[2];
   for (const rotate of [0, 90, 180, 270] as const) {
     for (const mirrorX of [false, true]) {
@@ -146,11 +149,14 @@ const assertRoutingFrames = (spec: InteriorDraperySpec): void => {
       const message = `${spec.id} ${spec.kind}, rotate ${rotate}, mirror ${mirrorX}`;
       assert.deepEqual(placedDrapery(spec, frame).map(roundBox), expected, message);
       if (!mirrorX && !spec.facing && horizontalSpan) {
-        const direct = compileDrapery({
-          ...spec,
-          from_16: placePoint16(spec.from_16, frame),
-          to_16: placePoint16(spec.to_16, frame),
-        });
+        const direct = compileDrapery(
+          {
+            ...spec,
+            from_16: placePoint16(spec.from_16, frame),
+            to_16: placePoint16(spec.to_16, frame),
+          },
+          DRAPERY_TILES,
+        );
         assert.deepEqual(direct.map(roundBox), expected, `direct ${message}`);
       }
     }
@@ -189,7 +195,9 @@ const testImplicitCeilingSpanFrames = (): void => {
     { id: 'imp_cable_sag', kind: 'cables', on_target: 'ceiling_span', sag_16: 2 },
   ];
   for (const ast of variants) {
-    const base = expandDraperyForRoom(ast, implicitRoom, []).flatMap(compileDrapery);
+    const base = expandDraperyForRoom(ast, implicitRoom, []).flatMap((spec) =>
+      compileDrapery(spec, DRAPERY_TILES),
+    );
     for (const rotate of [0, 90, 180, 270] as const) {
       for (const mirrorX of [false, true]) {
         const frame: FrameTransform = { rotate, mirrorX, offset: [12, 3, 18] };
@@ -238,11 +246,11 @@ const testCurtainPleatGeometry = (): void => {
     tieback: true,
     split_panels: 2,
   };
-  const omitBoxes = compileDrapery(baseSpec);
-  assert.deepEqual(omitBoxes, compileDrapery({ ...baseSpec, pleats: 1 }));
+  const omitBoxes = compileDrapery(baseSpec, DRAPERY_TILES);
+  assert.deepEqual(omitBoxes, compileDrapery({ ...baseSpec, pleats: 1 }, DRAPERY_TILES));
 
   const counts = [1, 2, 4, 8, 64] as const;
-  const compiled = counts.map((pleats) => compileDrapery({ ...baseSpec, pleats }));
+  const compiled = counts.map((pleats) => compileDrapery({ ...baseSpec, pleats }, DRAPERY_TILES));
   for (let i = 0; i < counts.length; i += 1) {
     const pleats = counts[i]!;
     const fabric = panelBoxes(compiled[i]!);
@@ -284,8 +292,12 @@ const testAuthoredCurtainPleats = (): void => {
   const d6 = parseSingleDrapery('drapery curtains { on = windows; pleats = 6; }', 'pleats6.ashfox');
   assert.equal(d2.pleats, 2);
   assert.equal(d6.pleats, 6);
-  const geo2 = expandDraperyForRoom(d2, implicitRoom, [winOpening]).flatMap(compileDrapery);
-  const geo6 = expandDraperyForRoom(d6, implicitRoom, [winOpening]).flatMap(compileDrapery);
+  const geo2 = expandDraperyForRoom(d2, implicitRoom, [winOpening]).flatMap((spec) =>
+    compileDrapery(spec, DRAPERY_TILES),
+  );
+  const geo6 = expandDraperyForRoom(d6, implicitRoom, [winOpening]).flatMap((spec) =>
+    compileDrapery(spec, DRAPERY_TILES),
+  );
   assert.notDeepEqual(geo2, geo6, 'authored curtain pleats must change opening geometry');
 
   const exp2 = parseSingleDrapery(
@@ -296,8 +308,12 @@ const testAuthoredCurtainPleats = (): void => {
     'drapery curtains { from = (16, 64, 16); to = (48, 32, 16); pleats = 5; }',
     'exp5.ashfox',
   );
-  const expGeo2 = expandDraperyForRoom(exp2, implicitRoom, []).flatMap(compileDrapery);
-  const expGeo5 = expandDraperyForRoom(exp5, implicitRoom, []).flatMap(compileDrapery);
+  const expGeo2 = expandDraperyForRoom(exp2, implicitRoom, []).flatMap((spec) =>
+    compileDrapery(spec, DRAPERY_TILES),
+  );
+  const expGeo5 = expandDraperyForRoom(exp5, implicitRoom, []).flatMap((spec) =>
+    compileDrapery(spec, DRAPERY_TILES),
+  );
   assert.notDeepEqual(expGeo2, expGeo5, 'authored curtain pleats must change explicit geometry');
 };
 
@@ -369,8 +385,8 @@ const assertSubdivision = (kind: 'curtains' | 'noren', width: number, count: num
   );
   const [spec] = expandDraperyForRoom(d, implicitRoom, []);
   assert.ok(spec);
-  const boxes = compileDrapery(spec);
-  assert.deepEqual(boxes, compileDrapery(spec));
+  const boxes = compileDrapery(spec, DRAPERY_TILES);
+  assert.deepEqual(boxes, compileDrapery(spec, DRAPERY_TILES));
   const fabric =
     kind === 'curtains' ? panelBoxes(boxes) : boxes.filter((b) => b.id.includes(':slit_'));
   const boxesPerPanel = kind === 'curtains' ? 16 : 1;
@@ -412,9 +428,12 @@ const testImpossiblePanelSpans = (): void => {
     );
     const [spec] = expandDraperyForRoom(d, implicitRoom, []);
     assert.ok(spec);
-    assert.throws(() => compileDrapery(spec), /split_panels cannot fit positive widths/);
     assert.throws(
-      () => compileDrapery({ ...spec, to_16: [16 + Number.EPSILON * 16, 32, 16] }),
+      () => compileDrapery(spec, DRAPERY_TILES),
+      /split_panels cannot fit positive widths/,
+    );
+    assert.throws(
+      () => compileDrapery({ ...spec, to_16: [16 + Number.EPSILON * 16, 32, 16] }, DRAPERY_TILES),
       /split_panels cannot fit positive widths/,
     );
   }

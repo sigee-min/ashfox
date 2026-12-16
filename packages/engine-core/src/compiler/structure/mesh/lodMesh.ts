@@ -251,7 +251,7 @@ const nonFullSpec = (ctx: LodCtx, pos: P3, desc: BlockDescriptor, st: CachedBloc
     const glow = desc.glazed && isNearEnclosedRoom(ctx.grid, pos[0], pos[1], pos[2]);
     return {
       layer: (glow ? 'emissive' : desc.layer) as BlockRenderLayer,
-      tile: glow ? 'window_glow' : desc.front,
+      tile: glow ? desc.paneGlow : desc.front,
       dirs: CARDINALS,
     };
   }

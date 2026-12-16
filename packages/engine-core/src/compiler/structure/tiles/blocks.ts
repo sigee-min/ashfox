@@ -23,7 +23,12 @@ export interface BlockDescriptor extends BlockPhysicsFlags {
   readonly clinging: boolean;
   readonly masonry: boolean;
   readonly plank: boolean;
+  readonly plaster: boolean;
+  readonly chimney: boolean;
+  readonly lightWall: boolean;
+  readonly wallGroup: string | null;
   readonly bark: boolean;
+  readonly deadwood: boolean;
   readonly foliage: boolean;
   readonly hanging: boolean;
   readonly keys: readonly string[];
@@ -50,6 +55,7 @@ export interface BlockDescriptor extends BlockPhysicsFlags {
   readonly bottom: string;
   readonly side: string;
   readonly front: string;
+  readonly paneGlow: string;
 }
 
 export const AIR = 'air';
@@ -73,6 +79,7 @@ const empty: BlockDescriptor = {
   bottom: '',
   side: '',
   front: '',
+  paneGlow: '',
   passable: true,
   climbable: false,
   standable: false,
@@ -82,7 +89,12 @@ const empty: BlockDescriptor = {
   foliage: false,
   masonry: false,
   plank: false,
+  plaster: false,
+  chimney: false,
+  lightWall: false,
+  wallGroup: null,
   bark: false,
+  deadwood: false,
   hanging: false,
 };
 export const emptyCell: GridState = Object.freeze({ block: AIR, descriptor: Object.freeze(empty) });
@@ -121,6 +133,7 @@ const surfaceFaces = (v: Definition, lit: boolean) => ({
   bottom: v.bottom ?? v.surface,
   side: v.surface,
   front: lit ? v.lit_front! : (v.front ?? v.surface),
+  paneGlow: v.window ?? v.surface,
 });
 const descriptorFor = (v: Definition, state: BlockState): BlockDescriptor => {
   const has = (key: string) => v.tags.some((tag) => tag === key);
@@ -156,7 +169,12 @@ const descriptorFor = (v: Definition, state: BlockState): BlockDescriptor => {
     foliage: v.form === 'foliage',
     masonry: has('masonry'),
     plank: has('plank'),
+    plaster: has('plaster'),
+    chimney: has('chimney'),
+    lightWall: has('light_wall'),
+    wallGroup: v.tags.find((t) => t.startsWith('group_'))?.slice(6) ?? null,
     bark: has('bark'),
+    deadwood: has('deadwood'),
     hanging: v.alternate === 'hanging',
   };
 };

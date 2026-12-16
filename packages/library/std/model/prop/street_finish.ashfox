@@ -6,6 +6,7 @@ module street_finish {
     texture atlas {
       density = 2;
       render_mode = emissive;
+      surface_role = prop_glass_glow;
       background = void; background_alpha = 255;
       palette { void = urban.ModernUrbanParams.led_base; led = (urban.ModernUrbanParams.led_shadow, urban.ModernUrbanParams.led_base, urban.ModernUrbanParams.led_highlight); }
       chart led { layout = box; fill = led; roughness = 0.18; metallic = 0.0; grain = soft; pattern gradient { to = led; axis = y; space = local; soft = 0.30; } }
