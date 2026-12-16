@@ -9,7 +9,12 @@ import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import { parseWorldSource } from '../../src/project/world';
 import { treeSource } from './stamps';
 import { loadStdLibsCached } from './stdlibs';
-import { STUB_SIZES } from './towerproxy';
+export const blockDimensions = {
+  foyer: [16, 9, 16],
+  concourse: [32, 9, 16],
+  storey: [16, 5, 16],
+  attic: [16, 9, 16],
+} as const;
 
 const palette = `palette {
  stone = stone_bricks;
@@ -66,7 +71,7 @@ export const skylineSource = (name: keyof typeof skyline) => {
 };
 
 const blocks = new Map(
-  Object.entries(STUB_SIZES).map(([id, [width, height, depth]]) => {
+  Object.entries(blockDimensions).map(([id, [width, height, depth]]) => {
     const path = 'structures/blocks/' + id + '.ashfox';
     const source = `ashfox 1
  structure ${id} {
@@ -122,8 +127,9 @@ export const compileBlock = (name: string): ReturnType<typeof compileDirectorySt
 
 export const readBlock = (logical: string) => {
   if (logical.startsWith('library/')) return loadStdLibsCached().get(logical.slice(8, -7));
-  if (logical.endsWith('/urban_street_tree.ashfox')) return treeSource('urban_street_tree');
-  return blocks.get(logical.replace(/^assets\//, ''))?.source;
+  const local = logical.replace(/^assets\//, '');
+  if (local === 'structures/trees/urban_street_tree.ashfox') return treeSource('urban_street_tree');
+  return blocks.get(local)?.source;
 };
 
 export const boulevardProbe = (extent = 320) => {
@@ -131,7 +137,7 @@ export const boulevardProbe = (extent = 320) => {
   const unit = parseWorldSource(
     `ashfox 1
  world avenue {
- ${Object.keys(STUB_SIZES)
+ ${Object.keys(blockDimensions)
    .map((id) => `import "../structures/blocks/${id}.ashfox" as ${id};`)
    .join('\n')}
  import "../structures/trees/urban_street_tree.ashfox" as urban_street_tree;

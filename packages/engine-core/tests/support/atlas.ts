@@ -12,6 +12,9 @@ import { sourceTable } from '../../src/export/targets/gltf/world/surfaceRegistry
 const table = sourceTable(testSurfaceCatalog);
 export const testLayer = table.index;
 export const records = testSurfaceCatalog.surfaces.map((_, i) => testRecord(table.id(i)));
+export const leafSpecies = records
+  .filter((r) => r.value.leaf_blocks.length > 0)
+  .flatMap((r) => r.value.tiles.map((tile) => tile.slice('leaf_'.length)));
 export const testArchTiles = records
   .filter((r) => r.value.flags.architecture)
   .flatMap((r) => r.value.tiles);

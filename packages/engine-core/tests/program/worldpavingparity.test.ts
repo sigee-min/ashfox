@@ -14,7 +14,7 @@ import {
   STONE_SURFACE,
 } from '../../src/compiler/world/village/paving';
 import { parseWorldSource } from '../../src/project/world';
-import { compileTestWorld, VILLAGE_TREE_IMPORTS } from '../support/world';
+import { shelter, compileTestWorld, VILLAGE_TREE_IMPORTS } from '../support/world';
 import {
   compileStreetFixture,
   cloneEnv,
@@ -167,14 +167,17 @@ ${VILLAGE_TREE_IMPORTS}
   road trade_link { from = old_town; to = metro_hub; width = 6; max_slope = 0.3; surface = cobble; }
 }`;
   const unit = parseWorldSource(src, 'paving_parity.ashfox');
-  const sizes = { tavern: [12, 14, 10] as const, timber_house: [10, 12, 10] as const };
-  const first = compileTestWorld(unit, sizes);
+  const files = {
+    'structures/tavern.ashfox': shelter('tavern', 12, 14, 10),
+    'structures/timber_house.ashfox': shelter('timber_house', 10, 12, 10),
+  };
+  const first = compileTestWorld(unit, files);
   // Seed 31, captured before sharing the road lock across settlements.
   assert.equal(
     sha256Of(first.heightfield.heights),
     '5bcfa75853a83291861a3af4937aad2bf4d81657dbb35d0b4bd454da3a6f5a46',
   );
-  const empty = compileTestWorld({ ...unit, roads: [] }, sizes);
+  const empty = compileTestWorld({ ...unit, roads: [] }, files);
   assert.equal(
     sha256Of(empty.heightfield.heights),
     '8c951ab4ad3ad07f8ad07670c24f71e0ae4123358182eb3dc2a2773df1135914',
@@ -188,7 +191,7 @@ ${VILLAGE_TREE_IMPORTS}
     },
     'multi-village without roads',
   );
-  const second = compileTestWorld(unit, sizes);
+  const second = compileTestWorld(unit, files);
   assertGoldenBuffers(
     first.heightfield.roadMask,
     first.heightfield.roadSurface,

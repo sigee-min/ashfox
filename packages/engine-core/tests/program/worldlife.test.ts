@@ -13,7 +13,7 @@ import { resolvePropBundle } from '../../src/export/targets/gltf/world/propBundl
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { testPropModels } from '../support/propbundle';
 import { FLAT_TEST_TERRAIN, assertTierPlanShapes } from '../support/villageplans';
-import { compileTestWorld } from '../support/world';
+import { shelter, compileTestWorld } from '../support/world';
 
 const testEveryCatalogPropIsDrawnInsideItsFootprint = (): void => {
   const propModels = testPropModels();
@@ -67,7 +67,10 @@ const testOverfullVillageIsDiagnosed = (): void => {
   const src = `ashfox 1\nworld full_probe { import "../structures/tavern.ashfox" as tavern; ${FLAT_TEST_TERRAIN}
   settlement v { at = (0, 0); radius = 16; tier = village; buildings { tavern as inn; } } }`;
   assert.throws(
-    () => compileTestWorld(parseWorldSource(src, 'full_probe.ashfox'), { tavern: [19, 22, 17] }),
+    () =>
+      compileTestWorld(parseWorldSource(src, 'full_probe.ashfox'), {
+        'structures/tavern.ashfox': shelter('tavern', 19, 22, 17),
+      }),
     (err: unknown) =>
       err instanceof WorldInputError && /room for inn \(19x17\) inside the 16m/.test(err.message),
   );

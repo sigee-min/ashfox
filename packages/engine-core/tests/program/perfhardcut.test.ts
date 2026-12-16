@@ -12,7 +12,8 @@ import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldG
 import { prepareAshfoxTemplate } from '../../../../packages/library/sdk/three/adapters/v185';
 import { compileTestWorld } from '../support/world';
 import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
-import { PERF_VILLAGE_SIZES, VILLAGE_SRC } from '../support/sealworlds';
+import { villageFiles } from '../support/sealvillages';
+import { VILLAGE_SRC } from '../support/sealworlds';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -45,7 +46,7 @@ const readGlbJson = (bytes: Uint8Array): GltfJsonDoc => {
 
 // 1. High-dressing village + forest world: chunk scatter coalesces to <=3 prims/tier & flora is LOD0-only
 const unit = parseWorldSource(VILLAGE_SRC, 'perf_village.ashfox');
-const prod = compileTestWorld(unit, PERF_VILLAGE_SIZES);
+const prod = compileTestWorld(unit, villageFiles);
 const bundle = buildWorldGltfBundle(prod);
 const audit = evaluateWorldAudit(prod, bundle);
 assert.equal(audit.passed, true, `world audit failed: ${JSON.stringify(audit.hardGates)}`);

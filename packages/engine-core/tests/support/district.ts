@@ -1,11 +1,7 @@
 import { loadStdLibsCached } from './stdlibs';
 import { virtualLibrarySpecifierFromPath } from '../../src/project/stdlib/resolve';
-import { testStructureCatalog } from './look';
-import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import { parseWorldSource } from '../../src/project/world';
-import { compileWithStdLook } from './look';
-import { compileTestWorld, testWorldNaturalProps, testWorldTrees, testWorldKits } from './world';
-
+import { shelter, compileTestWorld } from './world';
 import { VILLAGE_TREE_SPECIES } from './trees';
 export const isStreetAsset = (id: string) => loadStdLibsCached().has('std/asset/street/' + id);
 export const localTrees = VILLAGE_TREE_SPECIES.filter((id) => !isStreetAsset(id));
@@ -95,24 +91,7 @@ export const districtSource = (plan = 'plaza_ring', chunkSize: 32 | 64 = 64) => 
 export const district = (plan = 'plaza_ring') => {
   const file = 'worlds/district.ashfox';
   const unit = parseWorldSource(districtSource(plan), file);
-  const houses = {
-    ...unit,
-    entryImports: unit.entryImports.filter((i) =>
-      districtFiles.has('structures/' + i.alias + '.ashfox'),
-    ),
-  };
-  const { structures } = resolveWorldStructures(
-    testStructureCatalog,
-    houses,
-    file,
-    (path) => districtFiles.get(path) ?? standard(path),
-  );
-  return compileWithStdLook(unit, {
-    structures: new Map([...testWorldKits(), ...structures]),
-    naturalProps: testWorldNaturalProps(unit),
-    trees: testWorldTrees(unit),
-    file,
-  });
+  return compileTestWorld(unit, Object.fromEntries(districtFiles));
 };
 
 /** Street trees, parked vehicles and commuter loops share this compact grid. */
@@ -132,5 +111,7 @@ export const transitSource = (radius = 62, chunkSize: 32 | 64 = 64) => `ashfox 1
 export const transitGrid = (radius = 62) => {
   const file = 'transit.ashfox';
   const unit = parseWorldSource(transitSource(radius), file);
-  return compileTestWorld(unit, { offices: [10, 16, 10] }, { offices: 'dwelling' });
+  return compileTestWorld(unit, {
+    'structures/offices.ashfox': shelter('offices', 10, 16, 10, 'dwelling'),
+  });
 };

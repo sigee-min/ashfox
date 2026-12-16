@@ -3,12 +3,7 @@ import { LocalSites } from '../../src/compiler/world/village/localSites';
 import { SettlementKeepouts } from '../../src/compiler/world/village/planningContext';
 import { ClearanceIndex } from '../../src/compiler/world/village/siteClearance';
 import assert from 'node:assert/strict';
-import {
-  ALIAS_COLLISION_SRC,
-  ALIAS_ROLES,
-  ALIAS_SIZES,
-  wrapInfillWorld,
-} from '../support/sealvillages';
+import { ALIAS_COLLISION_SRC, aliasFiles, wrapInfillWorld } from '../support/sealvillages';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import type { WorldCompiledPlacement, WorldProduct } from '../../src/compiler/world/contract';
 import { assertPlacementLayout } from '../../src/compiler/world/layout';
@@ -21,7 +16,7 @@ import { makeStreetEdge } from '../../src/compiler/world/village/streetContext';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { createSettlementAliasAllocator } from '../../src/project/world/parseVillage';
-import { compileTestWorld, testWorldStructures } from '../support/world';
+import { compileTestWorld, worldStructures } from '../support/world';
 
 const assertSettlementIdentityInvariants = (
   prod: WorldProduct,
@@ -98,8 +93,8 @@ const snapshotIdentity = (prod: WorldProduct, settlementName: string) => {
 // 2. Explicitly positioned and auto-positioned authored buildings named lot_* never collide with infill.
 {
   const unit = parseWorldSource(ALIAS_COLLISION_SRC, 'explicit_auto_collision.ashfox');
-  const prodA = compileTestWorld(unit, ALIAS_SIZES, ALIAS_ROLES);
-  const prodB = compileTestWorld(unit, ALIAS_SIZES, ALIAS_ROLES);
+  const prodA = compileTestWorld(unit, aliasFiles);
+  const prodB = compileTestWorld(unit, aliasFiles);
   const authored: readonly string[] = ['lot_1', 'lot_2', 'lot_3', 'lot_4', 'vacant_1'];
   assertSettlementIdentityInvariants(prodA, 'oakford', authored);
 
@@ -144,7 +139,7 @@ const snapshotIdentity = (prod: WorldProduct, settlementName: string) => {
   import "../structures/timber_house.ashfox" as timber_house;`,
   );
   const unit = parseWorldSource(src, 'auto_only_collision.ashfox');
-  const prod = compileTestWorld(unit, ALIAS_SIZES, ALIAS_ROLES);
+  const prod = compileTestWorld(unit, aliasFiles);
   assertSettlementIdentityInvariants(prod, 'millford', ['inn', 'lot_3']);
 
   const millford = prod.settlements[0]!;
@@ -252,7 +247,7 @@ const snapshotIdentity = (prod: WorldProduct, settlementName: string) => {
     world: { keepouts: new SettlementKeepouts(), corridors },
     anchors: [],
   };
-  const structures = testWorldStructures(unit, ALIAS_SIZES, ALIAS_ROLES);
+  const structures = worldStructures(unit, aliasFiles);
   assert.equal(
     placeRequestedBuildings(ctx, structures, file, 'last', () => {}),
     null,

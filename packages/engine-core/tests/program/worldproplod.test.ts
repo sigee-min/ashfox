@@ -1,4 +1,4 @@
-import { testTable } from '../support/atlas';
+import { testTable, leafSpecies } from '../support/atlas';
 import { leafPixels } from '../support/recipes';
 import assert from 'node:assert/strict';
 import * as worldScatter from '../../src/export/targets/gltf/world/worldScatter';
@@ -8,7 +8,6 @@ import { buildTreeLeafBlockMaterial } from '../../src/export/targets/gltf/world/
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { resolvePlacedPropBundle } from '../../src/export/targets/gltf/world/worldScatterBatch';
 import { emitGpuInstancedGroup } from '../../src/export/targets/gltf/world/worldScatterInst';
-import { LEAF_SPECIES_IDS, type LeafBlockSpecies } from '../support/species';
 import { parseWorldSource } from '../../src/project/world';
 import { ALL_TREE_IMPORTS, NATURAL_PROP_IMPORTS, compileTestWorld } from '../support/world';
 import { testPropModels } from '../support/propbundle';
@@ -111,12 +110,12 @@ assert.equal(lodNodes[tierChildren[2][0]!]!.extras?.ashfoxCastShadow, false);
 
 // Per-species coverage and colour.
 const stats = {} as Record<
-  LeafBlockSpecies,
+  string,
   { rMean: number; gMean: number; bMean: number; cov: number; redPx: number }
 >;
 
-for (let i = 0; i < LEAF_SPECIES_IDS.length; i += 1) {
-  const sp = LEAF_SPECIES_IDS[i]!;
+for (let i = 0; i < leafSpecies.length; i += 1) {
+  const sp = leafSpecies[i]!;
   const pixels = leafPixels(sp);
   let [rSum, gSum, bSum, opaque, bled, redPx] = [0, 0, 0, 0, 0, 0];
   assert.equal(pixels.length, 16 * 16 * 4);
@@ -149,13 +148,13 @@ for (let i = 0; i < LEAF_SPECIES_IDS.length; i += 1) {
   };
 }
 
-assert.ok(stats.birch.rMean > stats.oak.rMean + 25, 'birch golden-lime brighter than oak');
-assert.ok(stats.oak.rMean > stats.conifer.rMean + 15, 'oak warmer than boreal conifer');
+assert.ok(stats.birch!.rMean > stats.oak!.rMean + 25, 'birch golden-lime brighter than oak');
+assert.ok(stats.oak!.rMean > stats.conifer!.rMean + 15, 'oak warmer than boreal conifer');
 assert.ok(
-  stats.conifer.bMean / stats.conifer.gMean > stats.birch.bMean / stats.birch.gMean + 0.2,
+  stats.conifer!.bMean / stats.conifer!.gMean > stats.birch!.bMean / stats.birch!.gMean + 0.2,
   'conifer cooler blue-spruce hue than birch',
 );
-assert.ok(stats.berry.redPx >= 12, 'berry leaf tile must feature crimson berry pixel clusters');
+assert.ok(stats.berry!.redPx >= 12, 'berry leaf tile must feature crimson berry pixel clusters');
 
 console.log(
   'worldproplod: Z3 voxel block trees, LOD0/1/2 leaf blocks, and 16x16 cutout leaf atlas verified',

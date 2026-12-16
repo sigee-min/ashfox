@@ -1,9 +1,7 @@
-import { testStructureCatalog } from './look';
 import { boulevardProbe } from './highrise';
 import { compileWithStdLook } from './look';
 import { PLAYABLE_WORLD } from './sealworlds';
-import { compileTestWorld, VILLAGE_TREE_IMPORTS, testWorldTrees, testWorldKits } from './world';
-import { resolveWorldStructures } from '../../src/compiler/directory/world';
+import { compileTestWorld, VILLAGE_TREE_IMPORTS } from './world';
 import { parseWorldSource } from '../../src/project/world';
 
 const annex = (id: string, role: string, wall: string) => `ashfox 1
@@ -67,18 +65,7 @@ export const linkedRooms = () => {
  }`,
     file,
   );
-  const imports = unit.entryImports.filter((i) => files.has('structures/' + i.alias + '.ashfox'));
-  const { structures } = resolveWorldStructures(
-    testStructureCatalog,
-    { ...unit, entryImports: imports },
-    file,
-    (path) => files.get(path),
-  );
-  return compileWithStdLook(unit, {
-    file,
-    structures: new Map([...testWorldKits(), ...structures]),
-    trees: testWorldTrees(unit),
-  });
+  return compileTestWorld(unit, Object.fromEntries(files));
 };
 
 export const streamProbe = () =>

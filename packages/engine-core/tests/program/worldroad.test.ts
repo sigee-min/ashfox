@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { RIVER_PROBE_WORLD, PLAYABLE_WORLD } from '../support/sealworlds';
 
-import { compileTestWorld, testWorldStructures, VILLAGE_TREE_IMPORTS } from '../support/world';
+import { compileTestWorld, VILLAGE_TREE_IMPORTS } from '../support/world';
 import { createRoadProfile, resolveRoadProfileKind } from '../../src/compiler/world/roadGrade';
 import { applyTerrainErosion } from '../../src/compiler/world/erosion';
 import { compileHydrology } from '../../src/compiler/world/hydrology';

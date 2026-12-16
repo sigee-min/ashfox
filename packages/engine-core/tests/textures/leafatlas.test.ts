@@ -2,35 +2,34 @@ import { leafPixels } from '../support/recipes';
 import { testSurfaceCatalog } from '../support/look';
 import { decodePngBytesRgba } from '../../src';
 import { packSurfaceAtlas } from '../../src/export/targets/gltf/world/worldAtlas';
-import { testRecord } from '../support/atlas';
+import { testRecord, leafSpecies, testTile } from '../support/atlas';
 import { FOLIAGE_CUTOFF, FOLIAGE_MAX_LOD } from '../../../library/sdk/spec/foliage';
 
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { LEAF_SPECIES_IDS, leafStructureTileId } from '../support/species';
 
 import { bakeStructureTile } from '../../src/compiler/structure/mesh/tileBake';
-import { testTile } from '../support/atlas';
-const atlasTile = (slot: number) => testTile(leafStructureTileId(LEAF_SPECIES_IDS[slot]!), 16).rgba;
+const atlasTile = (slot: number) => testTile('leaf_' + leafSpecies[slot]!, 16).rgba;
 // Pin visible colours and coverage independently of transparent padding.
-const LEGACY_TILE_SHA = [
-  '91c7d883f4e5a913',
-  '045a6c2e7753a898',
-  'dc6938f75b2777c4',
-  '2f1a51da1479ac2b',
-  '18c74f79f2735bcc',
-  'ca77e7b9a0fd3c2e',
-];
-LEGACY_TILE_SHA.forEach((sha, slot) => {
-  const visible = atlasTile(slot).slice();
+const LEGACY_TILE_SHA = {
+  oak: '91c7d883f4e5a913',
+  birch: '045a6c2e7753a898',
+  conifer: 'dc6938f75b2777c4',
+  palm: '2f1a51da1479ac2b',
+  shrub: '18c74f79f2735bcc',
+  berry: 'ca77e7b9a0fd3c2e',
+};
+assert.equal(leafSpecies.length, 16);
+for (const [species, sha] of Object.entries(LEGACY_TILE_SHA)) {
+  const visible = testTile('leaf_' + species, 16).rgba.slice();
   for (let i = 0; i < visible.length; i += 4) if (!visible[i + 3]) visible.fill(0, i, i + 3);
   const digest = createHash('sha256').update(visible).digest('hex');
-  assert.equal(digest.slice(0, 16), sha, `${LEAF_SPECIES_IDS[slot]} legacy tile unchanged`);
-});
+  assert.equal(digest.slice(0, 16), sha, `${species} legacy tile unchanged`);
+}
 
 // 3. Every tile: binary alpha, ~25-30% pores, dilated pore RGB, distinct pixels.
 const digests = new Set<string>();
-LEAF_SPECIES_IDS.forEach((species, slot) => {
+leafSpecies.forEach((species, slot) => {
   const tile = leafPixels(species);
   assert.deepEqual(atlasTile(slot), tile, `${species} atlas slot matches the shared generator`);
   let pores = 0;
@@ -45,13 +44,13 @@ LEAF_SPECIES_IDS.forEach((species, slot) => {
   assert.ok(ratio >= 0.22 && ratio <= 0.32, `${species} pore ratio ${ratio}`);
   digests.add(createHash('sha256').update(tile).digest('hex'));
 });
-assert.equal(digests.size, LEAF_SPECIES_IDS.length, 'every species tile is distinct');
+assert.equal(digests.size, leafSpecies.length, 'every species tile is distinct');
 
 // 4. Structure cutout tiles replay the exact leafBlockAtlas pixels (nearest upscale, binary alpha).
-for (const species of LEAF_SPECIES_IDS) {
+for (const species of leafSpecies) {
   const tile = leafPixels(species);
   for (const size of [16, 128] as const) {
-    const surf = bakeStructureTile(testSurfaceCatalog, leafStructureTileId(species), size);
+    const surf = bakeStructureTile(testSurfaceCatalog, 'leaf_' + species, size);
     const side = Math.sqrt(tile.length / 4);
     const scale = size / side;
     for (let y = 0; y < size; y += 1) {
@@ -70,7 +69,7 @@ for (const species of LEAF_SPECIES_IDS) {
 // encoded sheet against each isolated source, including every transparent pore.
 const png = decodePngBytesRgba(
   packSurfaceAtlas(
-    LEAF_SPECIES_IDS.map((id) => testRecord(leafStructureTileId(id))),
+    leafSpecies.map((id) => testRecord('leaf_' + id)),
     { blocks: { tilePx: 16 } },
   ).baseColorPng.bytes,
 )!;
@@ -81,9 +80,9 @@ const sample = (data: Uint8Array, width: number, x: number, y: number, span: num
       for (let c = 0; c < 4; c++) sums[c] = sums[c]! + data[4 * ((y + j) * width + x + i) + c]!;
   return sums;
 };
-for (const species of LEAF_SPECIES_IDS) {
+for (const species of leafSpecies) {
   const source = leafPixels(species);
-  const slot = LEAF_SPECIES_IDS.indexOf(species);
+  const slot = leafSpecies.indexOf(species);
   const u0 = ((slot % 4) * 16 + 0.5) / png.width,
     v0 = (Math.floor(slot / 4) * 16 + 0.5) / png.height;
   const u1 = u0 + 15 / png.width,

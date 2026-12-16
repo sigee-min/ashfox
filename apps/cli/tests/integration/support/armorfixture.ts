@@ -1,43 +1,52 @@
 import {
-  hostImport,
-  ARMOR_RIG_SLOTS,
-} from '../../../../../packages/engine-core/tests/support/armor';
-import {
-  smallFace,
-  smallHead,
-  eyePalette,
-} from '../../../../../packages/engine-core/tests/support/eyes';
+  rigImport,
+  bipedSource,
+  quadrupedSource,
+} from '../../../../../packages/engine-core/tests/support/actors';
 import { prepare, sealObservation } from '../../../src/observe/prepare';
 import fs from 'node:fs';
 import path from 'node:path';
 
+const charts = ['breastplate', 'trim', 'strap', 'pauldron', 'rim'];
+const vector = (...v: number[]) => v.map((x) => Number(x.toFixed(4)) + 'u').join(',');
 export const makeArmorPieceSrc = (
   name: string,
   rigName: string,
   slot: string,
   setId = 'test_set',
-  bounds = 'at = (-4u, -1u, -4u); size = (8u, 7u, 8u);',
+  [x, y, z, w, h]: readonly [number, number, number, number, number] = [-4, -1, -4, 8, 7],
 ) => `ashfox 1
 model ${name} {
   import "std/model/armor/slots" as armor_slots;
-  ${hostImport(rigName)}
+  ${rigImport(rigName)}
+ import "std/model/armor/cuirass" as armor;
   settings { density = 16; forward = north; profile = prop; }
   skeleton = armor_slots.ArmorPieceSkeleton;
-  resource S : surface_contract { chart plate { layout = box; coverage = opaque; } material = opaque; }
-  surface steel: S {
-    material = opaque;
+  surface steel: armor.CuirassSurface {
+    material = double;
     texture atlas {
       density = 1; background = bg; background_alpha = 255;
       palette { bg = #181a1f; base = (#8d96a6, #a7b1c2, #c2ccdd); }
-      chart plate { layout = box; fill = base; roughness = 0.45; metallic = 0.85; grain = soft; }
+      ${charts.map((chart) => `chart ${chart} { layout = box; fill = base; roughness = 0.45; metallic = 0.85; grain = soft; }`).join(' ')}
     }
   }
   component Shell {
     requires rig s: armor_slots.ArmorPieceRig;
-    requires surface k: S;
+    requires surface k: armor.CuirassSurface;
     bind bone root to s.root;
     geometry {
-      bone root { cube shell { ${bounds} surface = k.plate; } }
+      bone root { ${[
+        [1, 1, w - 2, h - 2],
+        [0, 0, w, 1],
+        [0, 1, 1, h - 2],
+        [w - 1, 1, 1, h - 2],
+        [0, h - 1, w, 1],
+      ]
+        .map(
+          ([dx, dy, width, height], i) =>
+            `cube ${charts[i]} { at = (${vector(x + dx!, y + dy!, z)}); size = (${vector(width!, height!, 1)}); surface = k.${charts[i]}; }`,
+        )
+        .join(' ')} }
     }
   }
   use shell : Shell { s = armor_slots.ArmorPieceRig; k = steel; }
@@ -49,10 +58,10 @@ model ${name} {
   }
 }`;
 
-type Rig = keyof typeof ARMOR_RIG_SLOTS;
+type Rig = 'BipedRig' | 'QuadrupedRig';
 
 const clipSource = (rig: Rig, joint: string, motion: string, angle: number) => `
-  motion ${motion} : rig.${rig} {
+  motion ${motion} : ${rig === 'BipedRig' ? 'biped' : 'rig'}.${rig} {
     duration = 1s; fps = 24; loop = loop; rest_relative = true;
     track ${joint}.rotation {
       key 0s = (0deg, 0deg, 0deg) smooth;
@@ -63,42 +72,18 @@ const clipSource = (rig: Rig, joint: string, motion: string, angle: number) => `
   preview ${motion}_flipbook { sheet = flipbook; clip = "${motion}"; size = (512, 512); }
 `;
 
-// Each distinct socket joint carries a two-unit reference cube for the clearance rays.
-const hostSource = (rig: Rig, name: string, corners = new Map<string, string>()) => {
-  const joints = [...new Set(Object.values(ARMOR_RIG_SLOTS[rig]))];
-  const kind = rig === 'BipedRig' ? 'Biped' : 'Quadruped';
-  const second = kind === 'Biped' ? 'reach' : 'gallop';
-  return `ashfox 1
-model ${name} {
-  import "std/model/rig/${kind.toLowerCase()}" as rig;
-  settings { density = 16; forward = north; profile = creature; }
-  skeleton = rig.${kind}Skeleton;
-  resource S : surface_contract { chart portrait { layout = box; coverage = opaque; } chart body { layout = box; coverage = opaque; } material = opaque; }
-  surface skin: S {
-    material = opaque;
-    texture atlas {
-      density = 2; background = bg; background_alpha = 255;
-      palette { ${eyePalette} bg = #181a1f; tone = (#872b21, #c44928, #fc8941); }
-      ${smallFace} ${smallHead}
-      chart body { layout = box; fill = tone; roughness = 0.85; grain = soft; }
-    }
-  }
-  component Body {
-    requires rig s: rig.${rig};
-    requires surface k: S;
-    ${joints.map((j) => `bind bone ${j} to s.${j};`).join(' ')}
-    geometry {
-      ${joints.map((j, i) => `bone ${j} { cube ref_${j} { at = (${corners.get(j) ?? `-1u,${3 * i}u,-1u`}); size = (2u,2u,2u); surface = k.${j === 'head' ? 'portrait' : 'body'}; } }`).join(' ')}
-    }
-  }
-  use body : Body { s = rig.${rig}; k = skin; }
-  ${clipSource(rig, 'spine', 'walk', 15)}
-  ${clipSource(rig, 'chest', second, -25)}
-  motions = [walk, ${second}];
-  preview turnaround { sheet = turnaround; size = (1024, 1024); }
-}`;
+const hostSource = (rig: Rig, name: string) => {
+  const human = rig === 'BipedRig';
+  const second = human ? 'reach' : 'gallop';
+  const motions = `
+ ${clipSource(rig, 'spine', 'walk', 15)}
+ ${clipSource(rig, 'chest', second, -25)}
+ motions = [walk,${second}];
+ preview turnaround { sheet = turnaround; size = (1024, 1024); }`;
+  return human
+    ? bipedSource('BipedSkeleton', name, motions)
+    : quadrupedSource(name, 'quadruped', 'CanineBody', motions);
 };
-
 export const writeArmorFixture = (dir: string, rig: Rig, setId: string) => {
   const write = (name: string, source: string) => {
     const file = path.join(dir, name + '.ashfox');
@@ -107,23 +92,29 @@ export const writeArmorFixture = (dir: string, rig: Rig, setId: string) => {
   };
   const name = setId + '_host';
   const host = write(name, hostSource(rig, name));
-  const { document } = prepare(sealObservation({ file: host }));
-  if (!document) throw new Error('Missing host geometry');
-  const corners = new Map<string, string>();
-  for (const node of Object.values(document.scene.nodes)) {
-    if (node.kind !== 'bone') continue;
-    const corner = node.transform.pivot
-      .map((value) => `${Number((value - 1).toFixed(5))}u`)
-      .join(',');
-    corners.set(node.name, corner);
-  }
-  fs.writeFileSync(host, hostSource(rig, name, corners));
+  const { document, product } = prepare(sealObservation({ file: host }));
+  if (!document || product?.kind !== 'model' || !product.telemetry?.rigSockets)
+    throw new Error('Missing host geometry');
   const slots: Record<string, string> = {};
-  for (const slot of Object.keys(ARMOR_RIG_SLOTS[rig])) {
+  const nodes = Object.values(document.scene.nodes);
+  for (const { id: slot, jointId } of product.telemetry.rigSockets) {
+    if (!slot.startsWith('armor_')) continue;
     const id = setId + '_' + slot;
-    // Separate front and back plates for sockets sharing a joint.
-    const z = slot === 'armor_back' || slot === 'armor_saddle' ? '1.25' : '-2.25';
-    const bounds = `at = (-1u,-1u,${z}u); size = (2u,2u,1u);`;
+    const joint = nodes.find((n) => n.kind === 'bone' && n.name === jointId)!;
+    const parts = nodes.flatMap((n) =>
+      n.parentId === joint.id && 'bounds' in n && n.bounds ? [n.bounds] : [],
+    );
+    if (!parts.length) throw new Error('Missing geometry for ' + jointId);
+    const low = joint.transform.pivot.map((v, i) => Math.min(...parts.map((p) => p.from[i]!)) - v);
+    const high = joint.transform.pivot.map((v, i) => Math.max(...parts.map((p) => p.to[i]!)) - v);
+    const z = slot === 'armor_back' || slot === 'armor_saddle' ? high[2]! + 0.625 : low[2]! - 1.625;
+    const bounds = [
+      low[0]! - 0.15,
+      low[1]! - 0.15,
+      z,
+      Math.max(3, Math.ceil(high[0]! - low[0]!)),
+      Math.max(3, Math.ceil(high[1]! - low[1]!)),
+    ] as const;
     slots[slot] = write(id, makeArmorPieceSrc(id, rig, slot, setId, bounds));
   }
   return { host, slots };

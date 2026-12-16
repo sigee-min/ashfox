@@ -1,5 +1,8 @@
 import { commandOutput, worker } from './support/observecheck';
-import { eyeStamp, eyeFace, eyePalette } from '../../../../packages/engine-core/tests/support/eyes';
+import {
+  bipedSource,
+  quadrupedSource,
+} from '../../../../packages/engine-core/tests/support/actors';
 import { makeArmorPieceSrc } from './support/armorfixture';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -17,95 +20,28 @@ import { collectMemoryDependencies, sealObservation } from '../../src/observe/pr
 import { resolveRenderEquipment } from '../../src/observe/equipment';
 import { readInput } from '../../src/observe/read';
 
-const REPO_ROOT = path.resolve(__dirname, '../../../..');
+import { loadStdLibsCached } from '../../../../packages/engine-core/tests/support/stdlibs';
 
-const loadStdFiles = (): { path: string; source: string }[] => {
-  const out: { path: string; source: string }[] = [];
-  const walk = (dir: string, relPrefix: string): void => {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      const full = path.join(dir, entry.name);
-      const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
-      if (entry.isDirectory()) walk(full, rel);
-      else if (entry.name.endsWith('.ashfox')) {
-        out.push({ path: `library/std/${rel}`, source: fs.readFileSync(full, 'utf8') });
-      }
-    }
-  };
-  walk(path.join(REPO_ROOT, 'packages/library/std'), '');
-  return out;
-};
-
-const STD_FILES = loadStdFiles();
-
-const BIPED_HOST_SRC = `ashfox 1
-model guard_host {
-  import "std/model/rig/biped" as rig;
-  settings { density = 16; forward = north; profile = creature; }
-  skeleton = rig.BipedSkeleton;
-  resource S : surface_contract { chart body { layout = box; coverage = opaque; } chart skull { layout = box; coverage = opaque; } material = opaque; }
-  surface skin: S {
-    material = opaque;
-    texture atlas {
-      density = 1; background = bg; background_alpha = 255;
-      palette { ${eyePalette}  bg = #181a1f; base = (#5b6472, #737e8f, #8e99ab); }
-      chart body { layout = box; fill = base; roughness = 0.85; grain = soft; }
-      ${eyeStamp}
-      chart skull { layout = box; fill = base; roughness = 0.85; grain = soft; ${eyeFace(1, 2)} }
-    }
-  }
-  component Body {
-    requires rig s: rig.BipedRig;
-    requires surface k: S;
-    bind bone chest to s.chest;
-    bind bone head to s.head;
-    geometry {
-      bone chest { cube torso { at = (-4u, 15u, -2u); size = (8u, 10u, 4u); surface = k.body; } }
-      bone head { cube skull { at = (-3u, 25u, -3u); size = (6u, 6u, 6u); surface = k.skull; } }
-    }
-  }
-  use body : Body { s = rig.BipedRig; k = skin; }
-  motion walk : rig.BipedRig {
+const BIPED_HOST_SRC = bipedSource(
+  'BipedSkeleton',
+  'guard_host',
+  `  motion walk : biped.BipedRig {
     duration = 1.0s; fps = 24; loop = loop; rest_relative = true;
     track chest.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.5s = (0deg, 45deg, 0deg) smooth; key 1s = (0deg, 0deg, 0deg) smooth; }
     track head.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.5s = (0deg, 30deg, 0deg) smooth; key 1s = (0deg, 0deg, 0deg) smooth; }
   }
-  motions = [walk];
-}`;
-
-const QUADRUPED_HOST_SRC = `ashfox 1
-model horse_host {
-  import "std/model/rig/quadruped" as rig;
-  settings { density = 16; forward = north; profile = creature; }
-  skeleton = rig.QuadrupedSkeleton;
-  resource S : surface_contract { chart body { layout = box; coverage = opaque; } chart muzzle { layout = box; coverage = opaque; } material = opaque; }
-  surface coat: S {
-    material = opaque;
-    texture atlas {
-      density = 1; background = bg; background_alpha = 255;
-      palette { ${eyePalette}  bg = #181a1f; base = (#6e4d34, #876043, #a17655); }
-      chart body { layout = box; fill = base; roughness = 0.85; grain = soft; }
-      ${eyeStamp}
-      chart muzzle { layout = box; fill = base; roughness = 0.85; grain = soft; ${eyeFace(0, 1)} }
-    }
-  }
-  component Body {
-    requires rig s: rig.QuadrupedRig;
-    requires surface k: S;
-    bind bone spine to s.spine;
-    bind bone head to s.head;
-    geometry {
-      bone spine { cube trunk { at = (-4u, 7.5u, -6u); size = (8u, 6u, 12u); surface = k.body; } }
-      bone head { cube muzzle { at = (-2u, 13.5u, -14.5u); size = (4u, 4u, 6u); surface = k.muzzle; } }
-    }
-  }
-  use body : Body { s = rig.QuadrupedRig; k = coat; }
-  motion gallop : rig.QuadrupedRig {
+  motions = [walk];`,
+);
+const QUADRUPED_HOST_SRC = quadrupedSource(
+  'horse_host',
+  'quadruped',
+  'CanineBody',
+  `  motion gallop : rig.QuadrupedRig {
     duration = 1.0s; fps = 24; loop = loop; rest_relative = true;
     track spine.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.5s = (25deg, 0deg, 0deg) smooth; key 1s = (0deg, 0deg, 0deg) smooth; }
   }
-  motions = [gallop];
-}`;
-
+  motions = [gallop];`,
+);
 interface CompiledModelFixture {
   readonly document: ProjectDocument;
   readonly glbMeta: ModelGlbMetaOptions;
@@ -139,10 +75,11 @@ const compileModelFixture = async (
     build: { directory: 'dist' },
     exports: [],
   });
-  const compiled = compileDirectoryWorkspace(configuration, [
-    { path: filePath, source },
-    ...STD_FILES,
-  ]);
+  const compiled = compileDirectoryWorkspace(
+    configuration,
+    [{ path: filePath, source }],
+    loadStdLibsCached(),
+  );
   assert.equal(compiled.ok, true, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
   if (!compiled.ok) throw new Error('compile failed');
   const prod = compiled.products[0];

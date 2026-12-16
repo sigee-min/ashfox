@@ -1,13 +1,12 @@
 import {
-  hostImport,
-  ARMOR_RIG_SLOTS,
-  BIPED_ARMOR_SLOTS,
-  QUADRUPED_ARMOR_SLOTS,
-} from '../../support/armor';
+  rigImport,
+  armorJoints,
+  compileActors,
+  bipedSource,
+  quadrupedSource,
+} from '../../support/actors';
 import assert from 'node:assert/strict';
 import { rigPortrait } from '../../support/eyes';
-import fs from 'node:fs';
-import path from 'node:path';
 
 import { compileDirectoryWorkspace } from '../../support/camera';
 import {
@@ -19,17 +18,10 @@ import {
   validateHooksUnit,
 } from '../../../src/hooks';
 
-const REPO_ROOT = path.resolve(__dirname, '../../../../..');
-const readStd = (rel: string): { path: string; source: string } => ({
-  path: `library/std/${rel}`,
-  source: fs.readFileSync(path.join(REPO_ROOT, 'packages/library/std', rel), 'utf8'),
-});
+import { loadStdLibsCached } from '../../support/stdlibs';
 
-const STD_FILES = [
-  readStd('model/armor/slots.ashfox'),
-  readStd('model/rig/biped.ashfox'),
-  readStd('model/rig/quadruped.ashfox'),
-];
+const bipedSlots = armorJoints('biped'),
+  quadSlots = armorJoints('quadruped');
 
 const compileWithStd = (entry: string, files: readonly { path: string; source: string }[]) => {
   const entryFile = files.find((f) => f.path === entry);
@@ -58,10 +50,11 @@ const compileWithStd = (entry: string, files: readonly { path: string; source: s
     build: { directory: 'dist/build' },
     exports: [],
   });
-  return compileDirectoryWorkspace(cfg, [
-    ...STD_FILES,
-    ...files.map((f) => ({ path: `assets/models/${f.path}`, source: f.source })),
-  ]);
+  return compileDirectoryWorkspace(
+    cfg,
+    [...files.map((f) => ({ path: `assets/models/${f.path}`, source: f.source }))],
+    loadStdLibsCached(),
+  );
 };
 
 const diagCodes = (res: ReturnType<typeof compileWithStd>): string[] =>
@@ -84,18 +77,22 @@ const assertArmorParity = (
     .map((sock) => [sock.id, sock.jointId] as const)
     .sort(([a], [b]) => a.localeCompare(b));
   const canonical = Object.entries(table).sort(([a], [b]) => a.localeCompare(b));
-  assert.deepEqual(declared, canonical, `${rig} armor_* sockets drift from ARMOR_RIG_SLOTS.${rig}`);
+  assert.deepEqual(
+    declared,
+    canonical,
+    `${rig} compiled armor sockets differ from their declarations`,
+  );
   for (const [slotId] of canonical) assert.deepEqual(sockets.get(slotId)?.origin, [0, 0, 0]);
 };
 // 1. Std fixture inventory and schema verification.
 assert.equal(ARMOR_MIN_CLEARANCE_U, 0.25);
-assert.equal(Object.keys(BIPED_ARMOR_SLOTS).length, 14);
-assert.equal(Object.keys(QUADRUPED_ARMOR_SLOTS).length, 9);
-assert.deepEqual(Object.keys(ARMOR_RIG_SLOTS).sort(), ['BipedRig', 'QuadrupedRig']);
-assert.ok('armor_chest' in BIPED_ARMOR_SLOTS);
-assert.ok(!('armor_saddle' in BIPED_ARMOR_SLOTS));
-assert.ok('armor_saddle' in QUADRUPED_ARMOR_SLOTS);
-assert.ok(!('armor_hand_l' in QUADRUPED_ARMOR_SLOTS));
+assert.equal(Object.keys(bipedSlots).length, 14);
+assert.equal(Object.keys(quadSlots).length, 9);
+
+assert.ok('armor_chest' in bipedSlots);
+assert.ok(!('armor_saddle' in bipedSlots));
+assert.ok('armor_saddle' in quadSlots);
+assert.ok(!('armor_hand_l' in quadSlots));
 assert.equal(getStdSchema(ARMOR_PIECE_META_SCHEMA_ID), STD_ARMOR_PIECE_META_SCHEMA);
 
 const SURFACE_DEF = `
@@ -109,71 +106,29 @@ const SURFACE_DEF = `
     }
   }
 `;
-// 2. BipedRig armor_* sockets match BIPED_ARMOR_SLOTS exactly (both directions) + 4 existing sockets.
-const bipedHost = `ashfox 1
-model biped_host {
-  import "std/model/rig/biped" as biped;
-  ${SURFACE_DEF}
-  component Body {
-    requires rig skeleton: biped.BipedRig;
-    requires surface skin: PieceSurface;
-    bind bone root to skeleton.root;
-    geometry { bone root { cube torso { at = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.plate; } } }
-  }
-  settings { density = 16; forward = north; profile = prop; }
-  skeleton = biped.BipedSkeleton;
-  ${rigPortrait(`biped.BipedRig`)}
-  use body : Body { skeleton = biped.BipedRig; skin = plate_skin; }
-}
-`;
-const bipedRes = compileWithStd('biped_host.ashfox', [
-  { path: 'biped_host.ashfox', source: bipedHost },
-]);
-assert.equal(bipedRes.ok, true, JSON.stringify(bipedRes.ok ? [] : bipedRes.diagnostics));
-const bipedSockets = new Map(
-  (bipedRes.products[0]?.kind === 'model'
-    ? (bipedRes.products[0].telemetry?.rigSockets ?? [])
-    : []
-  ).map((s) => [s.id, s]),
+// 2. BipedRig armor_* sockets match bipedSlots exactly (both directions) + 4 existing sockets.
+const [biped, quad] = compileActors({
+  biped_host: bipedSource('BipedSkeleton', 'biped_host'),
+  quad_host: quadrupedSource('quad_host', 'quadruped', 'CanineBody'),
+});
+assert.deepEqual(
+  [biped!.telemetry?.rigContract, quad!.telemetry?.rigContract],
+  ['BipedRig', 'QuadrupedRig'],
 );
+const bipedSockets = new Map(biped!.telemetry!.rigSockets!.map((s) => [s.id, s]));
 for (const existing of ['main_hand', 'off_hand', 'back_mount', 'head_mount']) {
   assert.ok(bipedSockets.has(existing), `BipedRig lost existing socket "${existing}"`);
 }
-assertArmorParity('BipedRig', bipedSockets, BIPED_ARMOR_SLOTS);
-// 3. QuadrupedRig armor_* sockets match QUADRUPED_ARMOR_SLOTS exactly + existing saddle socket.
-const quadHost = `ashfox 1
-model quad_host {
-  import "std/model/rig/quadruped" as quad;
-  ${SURFACE_DEF}
-  component Body {
-    requires rig skeleton: quad.QuadrupedRig;
-    requires surface skin: PieceSurface;
-    bind bone root to skeleton.root;
-    geometry { bone root { cube torso { at = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.plate; } } }
-  }
-  settings { density = 16; forward = north; profile = prop; }
-  skeleton = quad.QuadrupedSkeleton;
-  ${rigPortrait(`quad.QuadrupedRig`)}
-  use body : Body { skeleton = quad.QuadrupedRig; skin = plate_skin; }
-}
-`;
-const quadRes = compileWithStd('quad_host.ashfox', [
-  { path: 'quad_host.ashfox', source: quadHost },
-]);
-assert.equal(quadRes.ok, true, JSON.stringify(quadRes.ok ? [] : quadRes.diagnostics));
-const quadSockets = new Map(
-  (quadRes.products[0]?.kind === 'model'
-    ? (quadRes.products[0].telemetry?.rigSockets ?? [])
-    : []
-  ).map((s) => [s.id, s]),
-);
+assertArmorParity('BipedRig', bipedSockets, bipedSlots);
+// 3. QuadrupedRig armor_* sockets match quadSlots exactly + existing saddle socket.
+const quadSockets = new Map(quad!.telemetry!.rigSockets!.map((s) => [s.id, s]));
 assert.ok(quadSockets.has('saddle'), 'QuadrupedRig lost existing socket "saddle"');
-assertArmorParity('QuadrupedRig', quadSockets, QUADRUPED_ARMOR_SLOTS);
+assertArmorParity('QuadrupedRig', quadSockets, quadSlots);
 // 4. Standalone ArmorPieceRig models compile validly for both BipedRig and QuadrupedRig.
 const standalonePiece = (rig: string, slot: string, clearance: string, extra = '') => `ashfox 1
 model piece {
   import "std/model/armor/slots" as armor_slots;
-  ${hostImport(rig)}
+  ${rigImport(rig)}
   ${SURFACE_DEF}
   component Shell {
     requires rig skeleton: armor_slots.ArmorPieceRig;

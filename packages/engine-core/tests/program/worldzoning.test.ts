@@ -1,3 +1,4 @@
+import { villageFiles } from '../support/sealvillages';
 import { testGrowth } from '../support/fixtures';
 import { fullLandUse } from '../../src/compiler/world/landUseView';
 import { district } from '../support/district';
@@ -121,6 +122,6 @@ ${VILLAGE_TREE_IMPORTS}
   scatter unguarded { asset = orchard_tree; biome = any; density = 0.8; min_spacing = 4; avoid = [water]; }
 }`;
 const noAvoidUnit = parseWorldSource(noAvoidSrc, 'noavoid.ashfox');
-assertZoningClean(compileTestWorld(noAvoidUnit, { tavern: [14, 16, 12] }), 'noavoid');
+assertZoningClean(compileTestWorld(noAvoidUnit, villageFiles), 'noavoid');
 
 console.log('worldzoning tests ok');

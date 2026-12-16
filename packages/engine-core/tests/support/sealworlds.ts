@@ -298,8 +298,3 @@ ${VILLAGE_TREE_IMPORTS}
   }
   scatter pines { asset = scots_pine; biome = any; density = 0.7; min_spacing = 5; avoid = [settlements, water]; }
 }`;
-
-export const PERF_VILLAGE_SIZES = {
-  tavern: [14, 16, 12],
-  timber_house: [10, 14, 10],
-} as const;

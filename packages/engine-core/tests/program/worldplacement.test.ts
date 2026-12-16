@@ -1,4 +1,4 @@
-import { testStructureCatalog } from '../support/look';
+import { worldStructures } from '../support/world';
 import { testWorldAmbient } from '../support/look';
 import { house, checkHouseTextures } from './placementhouse';
 import { testLayer } from '../support/atlas';
@@ -351,9 +351,14 @@ import { groundGeometry } from '../../src/compiler/world/placementFacts';
   );
   const { fixtures: catalog } = placementFixtures(source, {
     ambient: testWorldAmbient(file),
-    structures: new Map([
-      ['reed', { id: 'reed', size: [2, 4, 3], building: testStructureCatalog.building(['prop']) }],
-    ]),
+    structures: worldStructures(source, {
+      'worlds/reed.ashfox': `ashfox 1
+structure reed {
+ traits { tags = [prop]; } size = (4b, 4b, 5b);
+ palette { stem = oak_log; }
+ box { from = (1b, 0b, 1b); to = (2b, 3b, 3b); block = stem; }
+}`,
+    }),
     file,
   });
   const facts = groundGeometry(catalog, 'reed', source.pois[0]!.scale);

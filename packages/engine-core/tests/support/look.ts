@@ -115,14 +115,14 @@ export const testWorldContext = (unit: WorldSourceUnit, file: string) => ({
   resolvePreset: createPresetLookResolver(file, repoSource()),
 });
 
-import { resolveGrowth } from '../../src/compiler/world/growth';
+import { testGrowth } from './fixtures';
 // Only unmodified standard fixtures share parsed records. Overrides need their own module scope.
 const scope = createRecordScope(
   [...STD_LOOK_LIBRARY.keys()].map(virtualLibraryLogicalPath),
   repoSource(),
 );
 const { records } = scope;
-const testGrowth = resolveGrowth(scope);
+
 export const testBridgeProfiles = resolveCivilProfiles(records);
 export const testBiomes = testBridgeProfiles.biomes.map((b) => b.id);
 export const testClimates = testBridgeProfiles.labels;

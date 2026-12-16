@@ -22,7 +22,7 @@ import type { WorldStructureRef } from '../../src/compiler/world/contract';
 import { placementWorldPoint } from '../../src/compiler/world/footprint';
 import { makeTestChunkVolume } from '../support/chunkvolume';
 import { showcaseEntryNames } from '../support/showcasecache';
-import { VILLAGE_TREE_IMPORTS, testWorldTrees } from '../support/world';
+import { VILLAGE_TREE_IMPORTS, testWorldTrees, worldStructures, shelter } from '../support/world';
 import { compileWithStdLook } from '../support/look';
 
 import {
@@ -237,13 +237,6 @@ ${VILLAGE_TREE_IMPORTS}
 const INTERIOR_STRUCTURES = showcaseEntryNames('structures');
 
 const testInfillCatalogKeyAndBasements = (): void => {
-  const ref: WorldStructureRef = {
-    id: 'thatch_cottage',
-    building: testStructureCatalog.building(['dwelling']),
-    size: [6, 6, 6],
-    subterraneanVolumes: [{ id: 'cellar_0', min: [-2, -4, -2], max: [2, 0, 2] }],
-    subterraneanSockets: [{ id: 'cellar_door', position: [0, -3, 2], normal: [0, 0, 1] }],
-  };
   const unit = parseWorldSource(
     `ashfox 1
 world alias_hamlet {
@@ -255,6 +248,14 @@ ${VILLAGE_TREE_IMPORTS}
 }`,
     'alias_hamlet.ashfox',
   );
+  const catalog = worldStructures(unit, {
+    'structures/thatch_cottage.ashfox': shelter('thatch_cottage', 6, 6, 6, 'dwelling'),
+  });
+  const ref: WorldStructureRef = {
+    ...catalog.get('cottage_alias')!,
+    subterraneanVolumes: [{ id: 'cellar_0', min: [-2, -4, -2], max: [2, 0, 2] }],
+    subterraneanSockets: [{ id: 'cellar_door', position: [0, -3, 2], normal: [0, 0, 1] }],
+  };
   const { settlements, structures } = compileWithStdLook(unit, {
     trees: testWorldTrees(unit),
     structures: new Map([['cottage_alias', ref]]),

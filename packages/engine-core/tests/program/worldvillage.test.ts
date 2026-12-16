@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {
   SINGLE_IMPORT,
   VILLAGE_PLANS,
-  VILLAGE_SIZES,
+  villageFiles,
   villagePlanSource,
   wrapWorld,
 } from '../support/sealvillages';
@@ -30,6 +30,7 @@ import {
   VILLAGE_TREE_IMPORTS,
   compileTerrain,
   compileTestWorld,
+  worldStructures,
   testWorldTrees,
 } from '../support/world';
 import { compileWithStdLook } from '../support/look';
@@ -151,7 +152,7 @@ assert.throws(
 for (const [plan, center] of VILLAGE_PLANS) {
   const src = villagePlanSource(plan, center, 128);
   const unit = parseWorldSource(src, `${plan}.ashfox`);
-  const prod = compileTestWorld(unit, VILLAGE_SIZES);
+  const prod = compileTestWorld(unit, villageFiles);
   const bundle = buildWorldGltfBundle(prod, { blocks: { tilePx: 16 } });
   const audit = evaluateWorldAudit(prod, bundle);
   assert.equal(audit.passed, true, `${plan} failed audit: ${JSON.stringify(audit.hardGates)}`);
@@ -241,9 +242,7 @@ const slopeUnit = parseWorldSource(
 const compileSlope = (dressing: 'low' | 'high') =>
   compileWithStdLook(slopeUnit, {
     trees: testWorldTrees(slopeUnit),
-    structures: new Map(
-      Object.entries(VILLAGE_SIZES).map(([k, size]) => [k, { id: k, size: [...size] }]),
-    ),
+    structures: worldStructures(slopeUnit, villageFiles),
     file: 'slope.ashfox',
     settings: { world: { village: { prop_density: dressing === 'low' ? 0 : 2 } } },
   });
