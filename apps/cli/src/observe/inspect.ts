@@ -12,6 +12,7 @@ import {
   rasterizeTexture,
   structurePerformanceKind,
   type AuditReport,
+  type SpriteProduct,
 } from '@ashfox/engine-core';
 import type { Prepared } from './contract';
 
@@ -203,6 +204,23 @@ const inspectCompiledProduct = (
   throw new BuildFailure('observe.kind', 'Unsupported asset', 2);
 };
 
+// Store each distinct ownership record once, in first-pixel order.
+const indexEvidence = (pixels: SpriteProduct['evidence']) => {
+  const indices = new Map<string, number>();
+  const evidenceRecords: NonNullable<(typeof pixels)[number]>[] = [];
+  const evidence = pixels.map((pixel) => {
+    if (pixel === null) return null;
+    const key = JSON.stringify(pixel);
+    const existing = indices.get(key);
+    if (existing !== undefined) return existing;
+    const index = evidenceRecords.length;
+    indices.set(key, index);
+    evidenceRecords.push(pixel);
+    return index;
+  });
+  return { evidence, evidenceRecords };
+};
+
 export const inspect = async (asset: Prepared): Promise<unknown> => {
   const summary = asset.products ? { sourceHash: asset.revision, products: asset.products } : {};
   if (asset.document) return inspectDocument(asset, asset.document, summary);
@@ -215,7 +233,7 @@ export const inspect = async (asset: Prepared): Promise<unknown> => {
       revision: asset.revision,
       declarations: asset.declarations,
       receipt: asset.sprite.receipt,
-      evidence: asset.sprite.evidence,
+      ...indexEvidence(asset.sprite.evidence),
       audit: asset.sprite.audit,
     };
   }
