@@ -1,16 +1,19 @@
 import assert from 'node:assert/strict';
-import { compileShowcaseVfxRecipesCached } from '../support/showcasecache';
+import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 import {
-  compileVfxRecipe,
-  emitVfxGlb,
+  buildStructureGlbBytes,
   evaluateGlbPerformance,
   modelPerformanceKind,
 } from '../../src/index';
 import { BuildFailure } from '../../../asset-build/src/bundle/contract';
 import { evaluateGlbBudget } from '../../../asset-build/src/bundle/delivery/contract';
 
-// A GLB over the prop budget (many draw calls) and one inside it.
-const heavy = emitVfxGlb(compileVfxRecipe(compileShowcaseVfxRecipesCached().aurora_pulse));
+// The same GLB exceeds the prop budget but fits the structure budget.
+const [hall] = sliceShowcaseWorkspaceCached({
+  structures: ['kiln_hall'],
+}).products;
+assert.ok(hall && hall.kind === 'structure');
+const heavy = buildStructureGlbBytes(hall.structure);
 for (const [profile, expected] of [
   ['creature', 'creature'],
   ['prop', 'prop'],
