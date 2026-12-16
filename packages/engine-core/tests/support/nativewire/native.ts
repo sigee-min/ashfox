@@ -85,6 +85,24 @@ export interface SoundDurationVectors {
   readonly rejectedJsons: readonly string[];
 }
 
+/**
+ * Preserves the exact IEEE-754 `0.5 / soundSampleRate` half-frame boundary across Godot's
+ * `built_in_strtod`, which caps mantissa parsing at 18 digits including leading zeros
+ * (truncating `0.000010416666666666666` below `0.5 / 48000`). Fixed-point producer vectors
+ * (`1 / 48000`, `2399 / 48000`) stay untouched so Godot still exercises normalizing lossy
+ * parsed decimals back to `float(frames) / rate`.
+ */
+export const godotSoundVectors = (sound: SoundDurationVectors): SoundDurationVectors => {
+  const halfFrame = 0.5 / GAME_WIRE_LIMITS.soundSampleRate;
+  return {
+    ...sound,
+    acceptedJson: sound.acceptedJson.replaceAll(
+      JSON.stringify(halfFrame),
+      halfFrame.toExponential(),
+    ),
+  };
+};
+
 const godot = (
   root: string,
   command: string,
@@ -108,7 +126,17 @@ func _initialize():
 \tvar sound = JSON.parse_string(FileAccess.get_file_as_string("res://sound.json"))
 \tvar acc = JSON.parse_string(sound.acceptedJson)
 \tvar exp = JSON.parse_string(sound.expectedJson)
-\tif AshfoxGameWire.manifest_error(acc) != "" or acc != exp:
+\tvar rate := float(AshfoxGameWire.GAME_LIMITS["soundSampleRate"])
+\tfor asset in exp["assets"]:
+\t\tif asset.get("kind") == "sound":
+\t\t\tfor v in asset["variants"]:
+\t\t\t\tv["durationSeconds"] = float(v["frames"]) / rate
+\tvar acc_err := AshfoxGameWire.manifest_error(acc)
+\tif acc_err != "":
+\t\tpush_error("Godot sound duration rejected: " + acc_err)
+\t\tquit(1)
+\t\treturn
+\tif acc != exp:
 \t\tpush_error("Godot sound duration normalization mismatch")
 \t\tquit(1)
 \t\treturn
@@ -123,7 +151,7 @@ func _initialize():
 \tprint("${PREFIX}" + JSON.stringify(results))
 \tquit()
 `;
-  fs.writeFileSync(path.join(root, 'sound.json'), JSON.stringify(sound));
+  fs.writeFileSync(path.join(root, 'sound.json'), JSON.stringify(godotSoundVectors(sound)));
   fs.writeFileSync(
     path.join(root, 'project.godot'),
     'config_version=5\n[application]\nconfig/name="Ashfox wire test"\n',

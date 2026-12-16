@@ -16,6 +16,7 @@ import {
   nativeFixtureCommand,
   checkNativeWire,
   checkNativeWetBinding,
+  godotSoundVectors,
   type SoundDurationVectors,
 } from '../support/nativewire/native';
 import { ambienceManifestCases } from '../support/worldcases';
@@ -429,10 +430,88 @@ const testNativeToolchainRequirement = (): void => {
   }
 };
 
+const roundAwayFromZero = (value: number): number => Math.sign(value) * Math.round(Math.abs(value));
+
+const parseGodotDecimal = (token: string): number => {
+  const [mantissa, expPart] = token.toLowerCase().split('e');
+  const dot = mantissa!.indexOf('.');
+  const digits = dot < 0 ? mantissa! : mantissa!.slice(0, dot) + mantissa!.slice(dot + 1);
+  const decPt = dot < 0 ? digits.length : dot;
+  // Mirrors Godot core/string/ustring.cpp built_in_strtod: caps mantissa at 18 digits (including leading zeros).
+  const kept = digits.slice(0, 18);
+  const exp = decPt - kept.length + (expPart ? Number(expPart) : 0);
+  return Number(`${kept}e${exp}`);
+};
+
+const testNativeSoundDurationNormalization = (
+  gd: string,
+  cs: string,
+  sound: SoundDurationVectors,
+): void => {
+  assert.ok(gd.includes('if roundf(float(raw["durationSeconds"]) * rate) != float(frames):'));
+  assert.ok(gd.includes('variant["durationSeconds"] = float(variant["frames"]) / rate'));
+  assert.ok(
+    cs.includes(
+      'if (Math.Round((double)d["durationSeconds"] * rate, MidpointRounding.AwayFromZero) != frames)',
+    ),
+  );
+  assert.ok(
+    cs.includes(
+      'internal static double SoundDurationSeconds(double frames) => frames / GameLimits["soundSampleRate"];',
+    ),
+  );
+
+  const godotSound = godotSoundVectors(sound);
+  assert.deepEqual(JSON.parse(godotSound.acceptedJson), JSON.parse(sound.acceptedJson));
+  assert.ok(godotSound.acceptedJson.includes((0.5 / RATE).toExponential()));
+  assert.ok(godotSound.acceptedJson.includes(JSON.stringify(1 / RATE)));
+  assert.ok(godotSound.acceptedJson.includes(JSON.stringify(2399 / RATE)));
+
+  // Fixed-point 1/48000 and 2399/48000 lose trailing digits in Godot's 18-digit decimal parser,
+  // yet still round to the authoritative frame count and normalize back to exact frames / 48000.
+  for (const frames of [1, 2399]) {
+    const parsed = parseGodotDecimal(JSON.stringify(frames / RATE));
+    assert.notEqual(parsed, frames / RATE);
+    assert.equal(roundAwayFromZero(parsed * RATE), frames);
+  }
+  assert.equal(parseGodotDecimal((0.5 / RATE).toExponential()), 0.5 / RATE);
+  assert.equal(roundAwayFromZero(parseGodotDecimal((0.5 / RATE).toExponential()) * RATE), 1);
+
+  type VariantRow = { readonly frames: number; readonly durationSeconds: number };
+  const extractDurationTokens = (json: string): readonly string[] =>
+    Array.from(json.matchAll(/"durationSeconds":([^,}\]]+)/g), (m) => m[1]!);
+  const accDoc = JSON.parse(godotSound.acceptedJson) as {
+    assets: [{ variants: VariantRow[] }];
+  };
+  const expDoc = JSON.parse(godotSound.expectedJson) as {
+    assets: [{ variants: VariantRow[] }];
+  };
+  const accTokens = extractDurationTokens(godotSound.acceptedJson);
+  assert.equal(accTokens.length, accDoc.assets[0].variants.length);
+  accDoc.assets[0].variants.forEach((variant, i) => {
+    const parsed = parseGodotDecimal(accTokens[i]!);
+    assert.equal(roundAwayFromZero(parsed * RATE), variant.frames, `accepted variant ${i}`);
+    assert.equal(variant.frames / RATE, expDoc.assets[0].variants[i]!.durationSeconds);
+  });
+  for (const badJson of godotSound.rejectedJsons) {
+    const badDoc = JSON.parse(badJson) as { assets: [{ variants: VariantRow[] }] };
+    const tokens = extractDurationTokens(badJson);
+    assert.equal(
+      roundAwayFromZero(parseGodotDecimal(tokens[0]!) * RATE),
+      badDoc.assets[0].variants[0]!.frames,
+    );
+    assert.notEqual(
+      roundAwayFromZero(parseGodotDecimal(tokens[1]!) * RATE),
+      badDoc.assets[0].variants[1]!.frames,
+    );
+  }
+};
+
 const testManifestParity = async (): Promise<void> => {
   const gd = buildGodotWire();
   const cs = buildUnityWire();
   const sound = await testSoundDuration();
+  testNativeSoundDurationNormalization(gd, cs, sound);
   // The standalone wire sections are the exact bytes compiled into the SDK runtime.
   const godot = generateRuntimeSdk('godot').find(
     (f) => f.fileName === 'ashfox_runtime.gd',
