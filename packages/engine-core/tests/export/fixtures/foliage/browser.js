@@ -102,10 +102,12 @@ function verifyMips(renderer, scene, material) {
   }
 }
 
-function verifyShadows(renderer, scene, card) {
+function verifyShadows(renderer, scene, card, env) {
   const sun = new THREE.DirectionalLight(0xffffff, 3);
   sun.position.set(0, 5, 5);
   sun.castShadow = true;
+  sun.shadow.bias = -0.002;
+  const ambient = new THREE.HemisphereLight(0xdce8ff, 0x606060, 0.55);
   const blocker = new THREE.Mesh(
     new THREE.BoxGeometry(2.2, 2.2, 0.2),
     new THREE.MeshBasicMaterial(),
@@ -115,7 +117,7 @@ function verifyShadows(renderer, scene, card) {
   card.position.x = -1;
   const twin = card.clone();
   twin.position.x = 1;
-  scene.add(sun, blocker, twin);
+  scene.add(sun, ambient, blocker, twin);
   function measure() {
     const pixels = draw(renderer, scene, 6, 128, 2);
     const light = [0, 0];
@@ -129,11 +131,20 @@ function verifyShadows(renderer, scene, card) {
     const [left, right] = measure();
     check(left > 0 && Math.abs(left - right) < right * 0.01, 'unequal control cards');
     check(shade > 0 && shade < lit * 0.8 && lit > right * 0.95, 'shadow did not isolate left card');
+    // Without scene ambient or sun light, foliage must not self-glow with hardcoded green ambient.
+    const prevSun = env.sunColor.value.clone();
+    ambient.intensity = 0;
+    sun.intensity = 0;
+    env.sunColor.value.setRGB(0, 0, 0);
+    const [darkShade] = measure();
+    env.sunColor.value.copy(prevSun);
+    check(darkShade === 0, `hardcoded green ambient remained: dark=${darkShade}`);
     return shade / lit;
   } finally {
-    scene.remove(sun, blocker, twin);
+    scene.remove(sun, ambient, blocker, twin);
     card.position.x = 0;
     sun.dispose();
+    ambient.dispose();
     blocker.geometry.dispose();
     blocker.material.dispose();
   }
@@ -155,9 +166,140 @@ function verifyFade(renderer, scene, geometry) {
   return counts;
 }
 
-function verifyCard(renderer, mesh, ground) {
+function verifyLeafCutoutShadowAndMotion(renderer, mesh, timeUniform, env) {
+  const { material, customDepthMaterial } = mesh;
+  check(customDepthMaterial && customDepthMaterial.isMeshDepthMaterial, 'missing sway depth mat');
+  check(customDepthMaterial.map === material.map, 'depth mat shares live atlas map');
+  check(customDepthMaterial.alphaTest === material.alphaTest, 'depth mat shares alphaTest');
+  check(customDepthMaterial.side === THREE.DoubleSide, 'depth mat is double-sided');
+
+  const scene = new THREE.Scene();
+  const sun = new THREE.DirectionalLight(0xffffff, 3);
+  sun.position.set(0, 0, 8);
+  sun.castShadow = true;
+  sun.shadow.camera.left = -2;
+  sun.shadow.camera.right = 2;
+  sun.shadow.camera.top = 2;
+  sun.shadow.camera.bottom = -2;
+  sun.shadow.camera.near = 0.5;
+  sun.shadow.camera.far = 20;
+  sun.shadow.mapSize.set(256, 256);
+  const receiver = new THREE.Mesh(
+    new THREE.PlaneGeometry(4, 4),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 }),
+  );
+  receiver.receiveShadow = true;
+  const casterGeo = new THREE.PlaneGeometry(1.4, 1.4);
+  // Sample a single leaf tile rect from the exported mesh geometry so pores are genuine leaf cutouts.
+  const srcUv = mesh.geometry.getAttribute('uv');
+  let u0 = 1,
+    v0 = 1,
+    u1 = 0,
+    v1 = 0;
+  for (let i = 0; i < Math.min(4, srcUv.count); i++) {
+    u0 = Math.min(u0, srcUv.getX(i));
+    v0 = Math.min(v0, srcUv.getY(i));
+    u1 = Math.max(u1, srcUv.getX(i));
+    v1 = Math.max(v1, srcUv.getY(i));
+  }
+  casterGeo.setAttribute(
+    'uv',
+    new THREE.Float32BufferAttribute([u0, v1, u1, v1, u0, v0, u1, v0], 2),
+  );
+  casterGeo.setAttribute(
+    'uv1',
+    new THREE.Float32BufferAttribute([512, 0.35, 512, 0.35, 512, 0.35, 512, 0.35], 2),
+  );
+  casterGeo.setAttribute(
+    'color',
+    new THREE.Float32BufferAttribute(new Float32Array(12).fill(1), 3),
+  );
+  const caster = new THREE.Mesh(casterGeo, material);
+  caster.customDepthMaterial = customDepthMaterial;
+  caster.castShadow = true;
+  caster.position.z = 2;
+  scene.add(sun, receiver, caster);
+
+  const measureShadow = () => {
+    caster.visible = true;
+    const withCaster = draw(renderer, scene, 5, 128);
+    // Hide caster only from color pass via off-camera check? Measure shadow on receiver by reading
+    // receiver pixels outside vs inside caster footprint, or hide caster after shadow map update:
+    renderer.shadowMap.autoUpdate = false;
+    caster.visible = false;
+    const shadowOnly = draw(renderer, scene, 5, 128);
+    renderer.shadowMap.autoUpdate = true;
+    caster.visible = true;
+    return { withCaster, shadowOnly };
+  };
+
+  try {
+    env.windSpeed = 3.0;
+    timeUniform.value = 0.0;
+    const t0 = measureShadow().shadowOnly;
+    timeUniform.value = 1.6;
+    const t1 = measureShadow().shadowOnly;
+
+    let dark0 = 0;
+    let lit0 = 0;
+    let movedPx = 0;
+    for (let i = 0; i < t0.length; i += 4) {
+      const l0 = t0[i] + t0[i + 1] + t0[i + 2];
+      const l1 = t1[i] + t1[i + 1] + t1[i + 2];
+      if (l0 < 120) dark0++;
+      else lit0++;
+      if (Math.abs(l0 - l1) > 40) movedPx++;
+    }
+    check(
+      dark0 > 80 && lit0 > 80,
+      `leaf cutout shadow missing or solid: dark=${dark0} lit=${lit0}`,
+    );
+    check(movedPx > 10, `leaf shadow did not sway with wind: movedPx=${movedPx}`);
+
+    // Double-sided back-face attenuation check: front face brighter than back face, back face visible.
+    const backScene = new THREE.Scene();
+    const fill = new THREE.HemisphereLight(0xffffff, 0x808080, 1.2);
+    const key = new THREE.DirectionalLight(0xffffff, 2.0);
+    key.position.set(0, 0, 5);
+    const card = new THREE.Mesh(casterGeo, material);
+    backScene.add(fill, key, card);
+    timeUniform.value = 0;
+    env.windSpeed = 0;
+    const frontPx = draw(renderer, backScene, 4, 64);
+    card.rotation.y = Math.PI;
+    const backPx = draw(renderer, backScene, 4, 64);
+    const sumLum = (px) => {
+      let s = 0;
+      for (let i = 0; i < px.length; i += 4) if (px[i + 3] > 0) s += px[i] + px[i + 1] + px[i + 2];
+      return s;
+    };
+    const frontLum = sumLum(frontPx);
+    const backLum = sumLum(backPx);
+    check(
+      frontLum > 0 && backLum > 0,
+      `double-sided leaf culled: front=${frontLum} back=${backLum}`,
+    );
+    check(backLum < frontLum * 0.9, `back face not attenuated: back=${backLum} front=${frontLum}`);
+    return { dark0, movedPx, backRatio: backLum / frontLum };
+  } finally {
+    env.windSpeed = 0;
+    timeUniform.value = 0;
+    casterGeo.dispose();
+    receiver.geometry.dispose();
+    receiver.material.dispose();
+    sun.dispose();
+  }
+}
+
+function verifyCard(renderer, mesh, ground, env) {
   const { material } = mesh;
-  check(mesh.receiveShadow && !mesh.castShadow, 'receive without casting');
+  if (ground) {
+    check(mesh.receiveShadow && !mesh.castShadow, 'ground flora receives without casting');
+    check(!mesh.customDepthMaterial, 'ground flora has no depth material');
+  } else {
+    check(mesh.receiveShadow && mesh.castShadow, 'LOD0 leaf block receives and casts shadows');
+    check(material.side === THREE.DoubleSide, 'leaf block material is double-sided');
+  }
   check(material.alphaTest === 0.5 && !material.transparent, 'mask cutoff');
   check(material.map.image.width === 512 && material.map.image.height === 512, 'wrong atlas');
   check(
@@ -174,7 +316,7 @@ function verifyCard(renderer, mesh, ground) {
   scene.add(card);
   try {
     const mips = verifyMips(renderer, scene, material);
-    const shadowRatio = verifyShadows(renderer, scene, card);
+    const shadowRatio = verifyShadows(renderer, scene, card, env);
     const fade = ground ? verifyFade(renderer, scene, geometry) : undefined;
     return { mips, shadowRatio, fade };
   } finally {
@@ -185,14 +327,13 @@ function verifyCard(renderer, mesh, ground) {
 globalThis.checkFoliage = async (url) => {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptModule.MeshoptDecoder);
   const { scene } = await loader.loadAsync(url);
-  scene.traverse((mesh) => {
-    if (mesh.isMesh) mesh.castShadow = true;
-  });
-  bindChunkFloraMeshes(scene, { value: 0 }, new Map(), undefined, {
+  const timeUniform = { value: 0 };
+  const env = {
     windSpeed: 0,
-    sunColor: { value: new THREE.Color() },
+    sunColor: { value: new THREE.Color(1, 1, 1) },
     alphaToCoverage: false,
-  });
+  };
+  bindChunkFloraMeshes(scene, timeUniform, new Map(), undefined, env);
   const renderer = new THREE.WebGLRenderer({ alpha: true });
   renderer.shadowMap.enabled = true;
   renderer.debug.onShaderError = (gl, program, vert, frag) => {
@@ -202,11 +343,36 @@ globalThis.checkFoliage = async (url) => {
   };
   const result = {};
   try {
-    for (const name of ['world_flora_mask', 'world_leaf_block']) {
-      const mesh = scene.getObjectsByProperty('isMesh', true).find((o) => o.material.name === name);
-      check(mesh, 'missing GLB material ' + name);
-      result[name] = verifyCard(renderer, mesh, name === 'world_flora_mask');
-    }
+    const allMeshes = scene.getObjectsByProperty('isMesh', true);
+    const groundMesh = allMeshes.find((o) => o.material.name === 'world_flora_mask');
+    const lod0Leaf = allMeshes.find(
+      (o) => o.material.name === 'world_leaf_block' && o.userData?.ashfoxCastShadow === true,
+    );
+    const lod2Leaf = allMeshes.find(
+      (o) => o.material.name === 'world_leaf_block' && o.userData?.ashfoxCastShadow === false,
+    );
+    check(groundMesh, 'missing GLB material world_flora_mask');
+    check(lod0Leaf, 'missing shadow-casting LOD0/LOD1 world_leaf_block');
+    check(lod2Leaf && !lod2Leaf.castShadow && !lod2Leaf.customDepthMaterial, 'LOD2 leaf excluded');
+
+    result.world_flora_mask = verifyCard(renderer, groundMesh, true, env);
+    result.world_leaf_block = verifyCard(renderer, lod0Leaf, false, env);
+    result.leafShadow = verifyLeafCutoutShadowAndMotion(renderer, lod0Leaf, timeUniform, env);
+
+    // Chunk reload: reloading the GLB creates a fresh map texture; depth material must bind it live.
+    const reloaded = await loader.loadAsync(url);
+    bindChunkFloraMeshes(reloaded.scene, timeUniform, new Map(), undefined, env);
+    const reloadedLeaf = reloaded.scene
+      .getObjectsByProperty('isMesh', true)
+      .find((o) => o.material.name === 'world_leaf_block' && o.userData?.ashfoxCastShadow === true);
+    check(
+      reloadedLeaf &&
+        reloadedLeaf.customDepthMaterial &&
+        reloadedLeaf.customDepthMaterial.map === reloadedLeaf.material.map &&
+        reloadedLeaf.customDepthMaterial !== lod0Leaf.customDepthMaterial,
+      'chunk reload binds fresh live depth material map',
+    );
+    result.reloaded = true;
     return result;
   } finally {
     renderer.dispose();

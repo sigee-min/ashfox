@@ -32,6 +32,7 @@ import {
   fillChunkColumnScratch,
 } from '../../src/export/targets/gltf/world/worldColumns';
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
+import { sourceTable } from '../../src/export/targets/gltf/world/surfaceRegistry';
 
 import { district } from './district';
 interface ChunkLightingHeader {
@@ -388,6 +389,14 @@ const testPoiLights = (product: WorldProduct): void => {
 };
 
 const testExpandedAtlasLayers = (product: WorldProduct): void => {
+  const table = sourceTable(product);
+  const probes = table.records.flatMap((record, layer) =>
+    layer > 63 && table.flags[layer]?.architecture ? [record.value.tiles[0] ?? record.id] : [],
+  );
+  assert.ok(
+    probes.length >= 2,
+    `${product.id} must register architecture surfaces above atlas layer 63`,
+  );
   const { size, chunkSize } = product.heightfield;
   for (const origin of [-size / 2, -size / 2 + chunkSize]) {
     const scratch = ensureChunkColumnScratch(null, 4);
@@ -396,9 +405,9 @@ const testExpandedAtlasLayers = (product: WorldProduct): void => {
       minY: 0,
       maxY: 1,
     });
-    for (const tile of ['arch_chiseled_stone', 'arch_glass']) {
-      const layer = testLayer(tile);
-      assert.ok(layer > 63);
+    for (const tile of probes) {
+      const layer = table.index(tile);
+      assert.ok(layer > 63, `${tile} layer ${layer} must stay above 63`);
       setVoxelLocal(volume, 0, 0, 0, layer);
       assert.equal(getLayerLocal(volume, 0, 0, 0), layer, tile);
     }

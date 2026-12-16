@@ -224,7 +224,7 @@
 			var is_ground_flora := role == "flora_ground" or mat_name == "world_flora_mask"
 			var is_leaf_block := role == "leaf_shell" or mat_name == "world_leaf_block"
 			var scatter := mat_name == "world_scatter"
-			has_shadow_surface = has_shadow_surface or not (is_ground_flora or is_leaf_block)
+			has_shadow_surface = has_shadow_surface or not is_ground_flora
 			if scatter or is_ground_flora or is_leaf_block:
 				if mat == null:
 					continue

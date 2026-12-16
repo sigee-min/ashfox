@@ -12,7 +12,7 @@ float ashfoxFloraFade(float camDist) {
   return 1.0 - smoothstep(95.0, 130.0, camDist);
 }
 
-vec3 ashfoxFloraWindDisp(vec2 uv1, vec2 originXZ, float time, float amp, float freq, float fade) {
+vec3 ashfoxFloraWindDisp(vec2 uv1, vec2 worldXZ, float time, float amp, float freq, float fade) {
   float tSway = uv1.y;
   if (tSway <= 0.0) {
     return vec3(0.0, 0.0, 0.0);
@@ -20,11 +20,12 @@ vec3 ashfoxFloraWindDisp(vec2 uv1, vec2 originXZ, float time, float amp, float f
   float hPacked = floor(uv1.x);
   float phase01 = uv1.x - hPacked;
   float bladeH = max(0.15, hPacked * 0.015625);
-  float instPhase = fract(originXZ.x * 0.11 + originXZ.y * 0.08);
-  float rootPhase = fract(phase01 + instPhase) * 6.2831853;
+  float p1 = fract(dot(worldXZ, vec2(0.055, 0.04)) + phase01) * 6.2831853;
+  float p2 = fract(dot(worldXZ, vec2(0.031, -0.024)) + phase01 * 2.0) * 6.2831853;
+  float p3 = fract(dot(worldXZ, vec2(-0.083, 0.067)) + phase01 * 3.0) * 6.2831853;
   float tWind = time * freq;
-  float gust = (0.32 + 0.68 * sin(tWind + rootPhase)) * (0.72 + 0.28 * sin(tWind * 0.41 + rootPhase * 1.7));
-  float flutter = 0.24 * sin(tWind * 1.73 + rootPhase * 3.17);
+  float gust = (0.32 + 0.68 * sin(tWind + p1)) * (0.72 + 0.28 * sin(tWind * 0.41 + p2));
+  float flutter = 0.24 * sin(tWind * 1.73 + p3);
   float f = clamp(fade, 0.0, 1.0);
   float yArm = bladeH * tSway;
   float yEff = yArm * f;
@@ -59,7 +60,8 @@ if (uv1.y > 0.0) {
   #else
     float ashfoxFade = 1.0;
   #endif
-  vec3 worldDisp = ashfoxFloraWindDisp(uv1, floraM[3].xz, uFloraTime, uFloraAmp, uFloraFreq, ashfoxFade);
+  vec3 ashfoxWorldPos = (floraM * vec4(transformed, 1.0)).xyz;
+  vec3 worldDisp = ashfoxFloraWindDisp(uv1, ashfoxWorldPos.xz, uFloraTime, uFloraAmp, uFloraFreq, ashfoxFade);
   transformed += ashfoxFloraLocalDisp(worldDisp, floraM[0].xyz, floraM[1].xyz, floraM[2].xyz);
 }
 
@@ -134,13 +136,11 @@ uniform vec3 uFloraSunColor;
 uniform float uFloraSssStrength;
 uniform vec2 uLeafGrid;
 uniform vec4 uLeafTransmission[64];
-uniform vec3 uFloraSssColor;
 uniform float uFloraSssPower;
 
 // @section foliage_sss_frag_body
 #include <lights_fragment_end>
 vec3 ashfoxSunV = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
-vec3 ashfoxUpV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
 float ashfoxTransmission = uFloraSssStrength;
 #ifdef USE_MAP
 if (uLeafGrid.x > 0.0) {
@@ -149,11 +149,12 @@ if (uLeafGrid.x > 0.0) {
   ashfoxTransmission = uLeafTransmission[slot / 4][slot % 4];
 }
 #endif
+float ashfoxBackFace = gl_FrontFacing ? 1.0 : 0.65;
+reflectedLight.directDiffuse *= ashfoxBackFace;
+reflectedLight.indirectDiffuse *= ashfoxBackFace;
 vec3 ashfoxSssHalf = normalize(ashfoxSunV + geometryNormal * 0.45);
 float ashfoxBackDot = pow(clamp(dot(geometryViewDir, -ashfoxSssHalf), 0.0, 1.0), uFloraSssPower);
 float ashfoxWrap = mix(0.25, 0.5, clamp(uFloraSunColor.r - uFloraSunColor.b, 0.0, 1.0));
 float ashfoxWrapSun = clamp(ashfoxWrap - (1.0 - ashfoxWrap) * dot(geometryNormal, ashfoxSunV), 0.0, 1.0);
-float ashfoxHemiUp = 0.5 + 0.5 * dot(geometryNormal, ashfoxUpV);
-float ashfoxDay = clamp(uSunDir.y * 1.5 + 0.35, 0.15, 1.0);
-reflectedLight.directDiffuse += diffuseColor.rgb * uFloraSssColor * uFloraSunColor * (ashfoxBackDot * 1.15 + 0.22 * ashfoxWrapSun) * ashfoxTransmission * ashfoxDay;
-reflectedLight.indirectDiffuse += diffuseColor.rgb * mix(vec3(0.18, 0.28, 0.16), vec3(0.42, 0.58, 0.26), ashfoxHemiUp) * mix(0.14, 0.28, ashfoxHemiUp) * ashfoxDay;
+float ashfoxDay = clamp(uSunDir.y * 1.5 + 0.2, 0.0, 1.0);
+reflectedLight.directDiffuse += diffuseColor.rgb * uFloraSunColor * (ashfoxBackDot * 0.95 + 0.16 * ashfoxWrapSun) * ashfoxTransmission * ashfoxDay;

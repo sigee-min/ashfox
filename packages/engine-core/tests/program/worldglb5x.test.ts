@@ -96,8 +96,10 @@ const verifyChunkRolesAndFlora = (doc: ParsedGlbDoc): boolean => {
   let checkedFlora = false;
   for (const n of doc.nodes) {
     const role = n.extras?.ashfoxRole;
-    if (role === 'water' || role === 'flora_ground' || role === 'leaf_shell') {
+    if (role === 'water' || role === 'flora_ground') {
       assert.equal(n.extras?.ashfoxCastShadow, false);
+    } else if (role === 'leaf_shell') {
+      assert.equal(n.extras?.ashfoxCastShadow, Number(n.extras?.ashfoxTier ?? 0) < 2);
     }
     if (n.name?.endsWith('_flora') && n.mesh !== undefined) {
       const fp = doc.meshes[n.mesh]!.primitives[0]!;

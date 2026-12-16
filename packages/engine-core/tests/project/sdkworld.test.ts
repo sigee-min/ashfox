@@ -413,7 +413,11 @@ const runThreeWorldRuntimeTest = async (
     pineTrunk.customDepthMaterial instanceof THREE.MeshDepthMaterial,
     'swaying shadow depth mat',
   );
-  assert.ok(pineLeaf && !pineLeaf.castShadow, 'MASK world_leaf_block castShadow = false');
+  assert.ok(pineLeaf && pineLeaf.castShadow, 'MASK world_leaf_block castShadow = true');
+  assert.ok(
+    pineLeaf.customDepthMaterial instanceof THREE.MeshDepthMaterial,
+    'MASK world_leaf_block binds swaying cutout shadow depth mat',
+  );
   const pineTrunkTime = extractTimeUniform(pineTrunk.material as THREE.MeshStandardMaterial);
   const pineDepthTime = extractTimeUniform(pineTrunk.customDepthMaterial);
   const pineLeafBlockTime = extractTimeUniform(pineLeaf.material as THREE.MeshStandardMaterial);

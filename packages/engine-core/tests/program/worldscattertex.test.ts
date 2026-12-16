@@ -124,9 +124,14 @@ const verifyChunkMeshes = (
         assert.equal(mat.name, 'world_leaf_block');
         assert.equal(mat.alphaMode, 'MASK');
         assert.equal(mat.alphaCutoff, 0.5);
-        assert.equal(mat.doubleSided, false);
+        assert.equal(mat.doubleSided, true);
         assert.equal(mat.extras?.ashfoxFlora?.windSway, true);
         assert.ok(mat.extras?.ashfoxSss !== undefined);
+        assert.equal(
+          (mat.extras?.ashfoxSss as { color?: unknown } | undefined)?.color,
+          undefined,
+          'world_leaf_block has no fixed lime SSS tint',
+        );
         const texIdx = mat.pbrMetallicRoughness?.baseColorTexture?.index!;
         const tex = doc.textures[texIdx]!;
         assert.equal(doc.images[tex.source!]?.uri, 'textures/terrain_base.png');
@@ -256,14 +261,21 @@ const run = async (): Promise<void> => {
   );
 
   // Species bark layers live cleanly inside the Terrain Texture2DArray with crisp contrast.
+  // Living barks are organic (bark=true, architecture=false); arch_timber_frame stays architectural.
   const atlas = testAtlas();
   const baseImg = decodePngBytesRgba(atlas.baseColorPng.bytes)!;
   const normImg = decodePngBytesRgba(atlas.normalPng.bytes)!;
-  for (const bark of ['arch_oak_log', 'arch_birch_log', 'arch_palm_log', 'arch_timber_frame']) {
+  for (const bark of ['arch_oak_log', 'arch_birch_log', 'arch_spruce_bark', 'arch_palm_log']) {
     const slot = testLayer(bark);
-    assert.ok(
+    assert.equal(
+      sourceTable(testSurfaceCatalog).bark.has(slot),
+      true,
+      `${bark} slot ${slot} is living bark`,
+    );
+    assert.equal(
       sourceTable(testSurfaceCatalog).flags[slot]?.architecture,
-      `${bark} slot ${slot} is architectural`,
+      false,
+      `${bark} slot ${slot} is not architectural masonry/planks`,
     );
     const x0 = Math.round(testRects[slot * 4]! * baseImg.width);
     const y0 = Math.round(testRects[slot * 4 + 1]! * baseImg.height);
@@ -279,6 +291,11 @@ const run = async (): Promise<void> => {
     }
     assert.ok(maxSlope >= 0.08, `${bark} normal relief ${maxSlope.toFixed(3)} >= 0.08`);
   }
+  assert.equal(
+    sourceTable(testSurfaceCatalog).flags[testLayer('arch_timber_frame')]?.architecture,
+    true,
+    'sawn arch_timber_frame remains architectural for buildings',
+  );
 
   console.log('worldscattertex: Z3 voxel trees and 16x16 cutout leaf_base.png verified');
 };

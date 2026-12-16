@@ -40,7 +40,7 @@ const makeCell = (ctx: LodCtx, dir: CubeFaceDirection, p: P3): LodCell | null =>
   const n = FACE_BASIS[dir].normal;
   if (!isExt(ctx, vox, desc, x + n[0], y + n[1], z + n[2])) return null;
   const state = ctx.states[vox]!;
-  const tile = tileForFace(desc, dir, state);
+  const tile = tileForFace(desc, dir, state, ctx.grid.auditProfile === 'tree');
   const rotated = isPillarSideRotated(desc, dir, state.axis);
   const sh = shOf(ctx, p, dir, desc.layer === 'emissive', true);
   fillCols(ctx, tile, sh.colors);

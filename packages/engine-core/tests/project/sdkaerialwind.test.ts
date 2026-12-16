@@ -17,6 +17,18 @@ import {
   resolveWorldAtmoStage,
 } from '../../../../packages/library/sdk/three/core/worldAtmoMath';
 import { generateAllRuntimeSdks } from '../../src';
+import { emitLeafBlockMesh } from '../../src/export/targets/gltf/world/worldLeafBlocks';
+import {
+  createEmptyLeafVolume,
+  setLeafWorld,
+} from '../../src/export/targets/gltf/world/worldLeafVolume';
+import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldVolumeStamp';
+import {
+  ensureChunkColumnScratch,
+  fillChunkColumnScratch,
+} from '../../src/export/targets/gltf/world/worldColumns';
+import { parseWorldSource } from '../../src/project/world';
+import { compileTestWorld } from '../support/world';
 import { evaluateKernel, type GlslValue } from '../support/glslkernel';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
@@ -204,6 +216,108 @@ const toEvalGlsl = (emitted: string, dialect: ShaderCoreDialect): string =>
       }
     }
   }
+
+  // 2b. Continuous vertex motion across former 4 m grid seams and phase wrap boundaries.
+  for (const seam of [0, 4, 8, 12, 64, 1 / 0.055, 1 / 0.031, 1 / 0.083]) {
+    for (const d of [0, 1, 2]) {
+      const a = vec(
+        evaluateKernel(emitted[d]!, 'ashfoxFloraWindDisp', [
+          [512, 0.28],
+          [seam - 1e-3, 7.5],
+          3.1,
+          0.045,
+          1.15,
+          1,
+        ]),
+      );
+      const b = vec(
+        evaluateKernel(emitted[d]!, 'ashfoxFloraWindDisp', [
+          [512, 0.28],
+          [seam + 1e-3, 7.5],
+          3.1,
+          0.045,
+          1.15,
+          1,
+        ]),
+      );
+      const jump = Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!);
+      assert.ok(jump < 1e-3, `${DIALECTS[d]} wind jump ${jump} at x=${seam}`);
+    }
+  }
+
+  // 2c. Exported leaf blocks share identical uv1 across shared vertices, former 4 m seams,
+  // and chunk boundaries, and anchor root-touching corners at [0, 0].
+  const flatWorld = compileTestWorld(
+    parseWorldSource(
+      `ashfox 1
+world wind_seam_probe {
+  terrain { size = 128u; chunk_size = 64u; sea_level = -8; ocean_floor = -16; seed = 7; hydrology { rivers = 0; lakes = false; } }
+  region meadow { landform = continent; at = (0, 0); radius = 90; elevation = 8; climate = temperate; blend = 0; ruggedness = 0.0; }
+}`,
+      'wind_seam_probe.ashfox',
+    ),
+  );
+  const buildChunkLeaves = (originX: number) => {
+    const scratch = ensureChunkColumnScratch(null, 64 * 64);
+    fillChunkColumnScratch(flatWorld, originX, 0, 1, 64, scratch);
+    const vol = buildChunkVoxelVolume(flatWorld, scratch, originX, 0, 64, 1, 1, {
+      minY: 0,
+      maxY: 28,
+      terrainFloorY: 0,
+    });
+    const lv = createEmptyLeafVolume(vol);
+    // Stamp a continuous canopy straddling the x=4 seam, x=0 chunk boundary, and a root-touching leaf at y=10 (baseY=10).
+    for (let x = 2; x <= 6; x += 1) {
+      for (let z = 3; z <= 5; z += 1) {
+        setLeafWorld(vol, lv, x, 14, z, 1, 10);
+        setLeafWorld(vol, lv, x, 15, z, 1, 10);
+      }
+    }
+    setLeafWorld(vol, lv, 10, 10, 10, 1, 10);
+    for (let x = -2; x <= 1; x += 1) {
+      for (let z = 10; z <= 12; z += 1) {
+        setLeafWorld(vol, lv, x, 15, z, 1, 10);
+      }
+    }
+    return emitLeafBlockMesh(flatWorld, vol, lv, 7)!;
+  };
+  const leftChunk = buildChunkLeaves(-64);
+  const rightChunk = buildChunkLeaves(0);
+  const uvByPos = new Map<string, readonly [number, number]>();
+  let checkedSeam4 = 0;
+  let checkedRoot = 0;
+  for (const buf of [leftChunk, rightChunk]) {
+    for (let i = 0; i < buf.positions.length; i += 3) {
+      const [px, py, pz] = [buf.positions[i]!, buf.positions[i + 1]!, buf.positions[i + 2]!];
+      const u = buf.uv1[(i / 3) * 2]!;
+      const v = buf.uv1[(i / 3) * 2 + 1]!;
+      assert.equal(u, Math.floor(u), `leaf vertex uv1.x=${u} carries no quantized grid phase`);
+      if (px === 4 && py >= 14) checkedSeam4 += 1;
+      if (px >= 10 && px <= 11 && pz >= 10 && pz <= 11 && py === 10) {
+        assert.deepEqual([u, v], [0, 0], 'root-touching leaf vertex is anchored');
+        checkedRoot += 1;
+      }
+      const key = `${px},${py},${pz}`;
+      const prev = uvByPos.get(key);
+      if (prev) {
+        assert.deepEqual([u, v], prev, `shared vertex (${key}) has identical sway uv1`);
+      } else {
+        uvByPos.set(key, [u, v]);
+      }
+    }
+  }
+  assert.ok(checkedSeam4 >= 4, 'verified vertices on former 4 m seam x=4');
+  assert.ok(checkedRoot >= 4, 'verified root-anchored leaf corners');
+  // Verify chunk-boundary vertices at x=0 exist in both chunks with identical uv1 & identical wind displacement.
+  let sharedBoundaryVerts = 0;
+  for (let i = 0; i < rightChunk.positions.length; i += 3) {
+    if (rightChunk.positions[i]! === 0) {
+      const key = `${rightChunk.positions[i]},${rightChunk.positions[i + 1]},${rightChunk.positions[i + 2]}`;
+      assert.ok(uvByPos.has(key), `chunk boundary vertex (${key}) matches left chunk`);
+      sharedBoundaryVerts += 1;
+    }
+  }
+  assert.ok(sharedBoundaryVerts >= 4, 'verified shared vertices across chunk boundary x=0');
 }
 
 // 3. Hard-cut enforcement across all generated native SDKs and Three/Godot/Unity shared spec tables.

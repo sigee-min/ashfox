@@ -151,6 +151,7 @@ const accumulateMacroCol = (
       const l = v - 1;
       if (
         vol0.surfaceFlags[l]?.architecture ||
+        vol0.surface.bark.has(l) ||
         (architectureOnly && vol0.sharedArchitectureVoxels?.has(idx))
       ) {
         stats[0] = stats[0]! + 1;

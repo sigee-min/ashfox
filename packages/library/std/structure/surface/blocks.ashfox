@@ -120,12 +120,6 @@ module blocks {
     layers = [{ kernel = planks; scale = 4; width = 2px; amount = 0.6; }, { kernel = fbm; scale = 24; octaves = 1; amount = 0.25; }];
     roughness = { base = 0.762; from_height = -0.1; };
   }
-  export design block_spruce_log_side : surface_texture {
-    contrast = 3.5; size = 128px; seed = 339; relief = 0.015; metallic = 0;
-    ramp = [#2a1605, #3e2a19, #523e2d];
-    layers = [{ kernel = bark; scale = 8; width = 2px; amount = 0.6; }, { kernel = fbm; scale = 24; octaves = 1; amount = 0.25; }];
-    roughness = { base = 0.628; from_height = -0.1; };
-  }
   export design block_oak_log_top : surface_texture {
     contrast = 3.5; size = 128px; seed = 345; relief = 0.015; metallic = 0;
     ramp = [#654621, #795a35, #8d6e49];

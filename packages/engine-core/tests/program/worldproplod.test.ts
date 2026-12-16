@@ -21,7 +21,7 @@ const leafMat = buildTreeLeafBlockMaterial(4);
 assert.equal(leafMat.name, 'world_leaf_block');
 assert.equal(leafMat.alphaMode, 'MASK');
 assert.equal(leafMat.alphaCutoff, 0.5);
-assert.equal(leafMat.doubleSided, false);
+assert.equal(leafMat.doubleSided, true);
 assert.equal(leafMat.pbrMetallicRoughness?.baseColorTexture?.index, 4);
 assert.equal(leafMat.pbrMetallicRoughness?.metallicRoughnessTexture, undefined);
 assert.equal(leafMat.normalTexture, undefined);

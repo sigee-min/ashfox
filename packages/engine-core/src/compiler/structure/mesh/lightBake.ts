@@ -10,7 +10,7 @@ import { srgbChannelToLinear } from '../../../textures/colorSpace';
 import type { StructureBakedBatch, StructureProduct } from '../contract';
 import { SUBVOXEL_UNITS_PER_BLOCK } from '../interior/contract';
 import { structureFrameOffset } from '../meta/frame';
-import { describeBlockState } from '../tiles/blocks';
+import { describeBlockState, type BlockDescriptor } from '../tiles/blocks';
 import { tileMeanSrgb } from '../tiles/tileSemantics';
 
 type Cell = readonly [number, number, number];
@@ -74,6 +74,9 @@ const collectSeeds = (
   return seeds;
 };
 
+const shellAlbedoTile = (desc: BlockDescriptor, continuousBark: boolean): string =>
+  continuousBark && desc.bark ? desc.side : desc.top;
+
 const projectShell = (
   product: LightInputs,
   cells: ReturnType<typeof makeGrid>,
@@ -100,8 +103,9 @@ const projectShell = (
     }
   }
   const albedo = new Float64Array((descs.length - 1) * 3);
+  const continuousBark = grid.auditProfile === 'tree';
   for (const state of solidStates) {
-    const rgb = tileMeanSrgb(descs[state]!.top, product);
+    const rgb = tileMeanSrgb(shellAlbedoTile(descs[state]!, continuousBark), product);
     if (rgb) albedo.set(rgb.map(srgbChannelToLinear), (state - 1) * 3);
   }
   return albedo;

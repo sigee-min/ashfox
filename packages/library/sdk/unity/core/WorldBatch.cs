@@ -63,7 +63,6 @@
                 IsUnderRole(r.transform, stop, "horizon") ||
                 IsUnderRole(r.transform, stop, "interior_props") ||
                 IsUnderRole(r.transform, stop, "flora_ground") ||
-                IsUnderRole(r.transform, stop, "leaf_shell") ||
                 IsUnderLodTier(r.transform, stop, 2)
             )
                 return true;
@@ -71,7 +70,7 @@
             {
                 if (m == null) continue;
                 string n = NormalizeMaterialName(m.name);
-                if (n == "world_flora_mask" || n == "world_leaf_block")
+                if (n == "world_flora_mask")
                     return true;
             }
             return false;

@@ -1,10 +1,10 @@
 import { testGrowth } from '../support/fixtures';
-import * as fs from 'node:fs';
-import * as path from 'node:path';
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
 import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
+import { createAshfoxWorldAtmosphere } from '../../../../packages/library/sdk/three/adapters/v185';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { isBlockStampedAsset } from '../../src/export/targets/gltf/world/worldTreeIndex';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
@@ -207,20 +207,104 @@ world vista_probe {
   assert.equal(vistaProd.source.previews[0]?.name, 'vista');
 }
 
-// world_leaf_block MUST be matched by SHADOW_EXCLUDE (0 discard in shadows), while world_scatter casts CSM shadows.
-const renderAtmoSrc = fs.readFileSync(
-  path.resolve(__dirname, '../../../../packages/library/sdk/three/core/worldAtmo.ts'),
-  'utf8',
-);
-const shadowReMatch = /const SHADOW_EXCLUDE\s*=\s*(\/[^;]+\/i?);/.exec(renderAtmoSrc);
-assert.ok(shadowReMatch, 'packages/library/sdk/three/core/worldAtmo.ts defines SHADOW_EXCLUDE');
-const shadowExclude = new RegExp(
-  shadowReMatch[1]!.slice(1, shadowReMatch[1]!.lastIndexOf('/')),
-  'i',
-);
-assert.equal(shadowExclude.test('scatter_oak_tree world_leaf_block'), true);
-assert.equal(shadowExclude.test('scatter_oak_tree world_scatter'), false);
-assert.equal(shadowExclude.test('c_0_0_LOD0_flora world_flora_mask'), true);
+// Runtime shadow casting: LOD0/LOD1 tree canopies and solid scatter cast shadows; water, ground
+// flora, VFX, sky, canopy mist, horizon impostors, and LOD2 remain excluded.
+{
+  const scene = new THREE.Scene();
+  const root = new THREE.Group();
+  scene.add(root);
+  const geo = new THREE.BoxGeometry(1, 1, 1);
+  const mkMesh = (
+    name: string,
+    mat: THREE.Material,
+    userData: Record<string, unknown> = {},
+    parent: THREE.Object3D = root,
+  ) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.name = name;
+    Object.assign(m.userData, userData);
+    parent.add(m);
+    return m;
+  };
+  const leafMat = new THREE.MeshStandardMaterial({ name: 'world_leaf_block', alphaTest: 0.5 });
+  const leafLod0 = mkMesh('c_0_0_LOD0_leaves', leafMat, {
+    ashfoxTier: 0,
+    ashfoxRole: 'leaf_shell',
+    ashfoxCastShadow: true,
+  });
+  const leafLod1 = mkMesh('c_0_0_LOD1_leaves', leafMat, {
+    ashfoxTier: 1,
+    ashfoxRole: 'leaf_shell',
+    ashfoxCastShadow: true,
+  });
+  const leafLod2 = mkMesh('c_0_0_LOD2_leaves', leafMat, {
+    ashfoxTier: 2,
+    ashfoxRole: 'leaf_shell',
+    ashfoxCastShadow: false,
+  });
+  const leafRoleOnlyLod0 = mkMesh('c_0_0_role_leaves', leafMat, {
+    ashfoxTier: 0,
+    ashfoxRole: 'leaf_shell',
+  });
+  const scatter = mkMesh('scatter_oak', new THREE.MeshStandardMaterial({ name: 'world_scatter' }), {
+    ashfoxRole: 'scatter_solid',
+  });
+  const groundFlora = mkMesh(
+    'c_0_0_LOD0_flora',
+    new THREE.MeshStandardMaterial({ name: 'world_flora_mask', alphaTest: 0.5 }),
+    { ashfoxRole: 'flora_ground', ashfoxCastShadow: false },
+  );
+  const water = mkMesh(
+    'c_0_0_LOD0_water',
+    new THREE.MeshStandardMaterial({ name: 'world_water' }),
+    {
+      ashfoxRole: 'water',
+      ashfoxCastShadow: false,
+    },
+  );
+  const vfxAdd = mkMesh(
+    'firefly_vfx',
+    new THREE.MeshBasicMaterial({ blending: THREE.AdditiveBlending }),
+  );
+  const vfxTrans = mkMesh(
+    'smoke_vfx',
+    new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, opacity: 1 }),
+  );
+  const horizonGroup = new THREE.Group();
+  horizonGroup.name = 'world_horizon';
+  horizonGroup.userData.ashfoxRole = 'horizon';
+  root.add(horizonGroup);
+  const horizonMesh = mkMesh('horizon_ring', new THREE.MeshStandardMaterial(), {}, horizonGroup);
+  const mistGroup = new THREE.Group();
+  mistGroup.name = 'world_canopy';
+  mistGroup.userData.ashfoxRole = 'canopy_mist';
+  mistGroup.userData.ashfoxCastShadow = false;
+  root.add(mistGroup);
+  const mistMesh = mkMesh('valley_mist', new THREE.MeshStandardMaterial(), {}, mistGroup);
+  const skyMesh = mkMesh('sky_dome', new THREE.MeshBasicMaterial({ name: 'world_sky' }));
+
+  const atmo = createAshfoxWorldAtmosphere(scene);
+  atmo.attach(root);
+
+  assert.equal(leafLod0.castShadow, true, 'LOD0 leaf_shell casts shadows');
+  assert.equal(leafLod1.castShadow, true, 'LOD1 leaf_shell casts shadows');
+  assert.equal(leafRoleOnlyLod0.castShadow, true, 'LOD0 leaf_shell role casts shadows');
+  assert.equal(scatter.castShadow, true, 'solid scatter casts shadows');
+  assert.equal(leafLod2.castShadow, false, 'LOD2 leaf_shell excluded from shadows');
+  assert.equal(groundFlora.castShadow, false, 'ground flora excluded from shadows');
+  assert.equal(water.castShadow, false, 'water excluded from shadows');
+  assert.equal(vfxAdd.castShadow, false, 'additive VFX excluded from shadows');
+  assert.equal(
+    vfxTrans.castShadow,
+    false,
+    'transparent depthWrite=false VFX excluded from shadows',
+  );
+  assert.equal(horizonMesh.castShadow, false, 'distant horizon impostor excluded from shadows');
+  assert.equal(mistMesh.castShadow, false, 'canopy valley mist excluded from shadows');
+  assert.equal(skyMesh.castShadow, false, 'sky excluded from shadows');
+  atmo.dispose();
+  geo.dispose();
+}
 
 // Balanced real-time CSM defaults (owned by LOOK_QUALITY_TIERS)
 assert.equal(LOOK_QUALITY_TIERS.balanced.csmCascades, 2);

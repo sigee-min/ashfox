@@ -118,8 +118,6 @@ const CORNER_UV_SIGNS: readonly (readonly [number, number])[] = [
   [-1, 1],
 ];
 
-const fract01 = (v: number): number => v - Math.floor(v);
-
 /** Every catalog bark layer: canopy shade passes down through trunks and limbs. */
 const attenuateSkyColumn = (
   wood: ReadonlySet<number>,
@@ -275,21 +273,37 @@ interface LeafMeshDraft {
   readonly indices: number[];
 }
 
-const packLeafSwayUv1 = (
-  wx: number,
-  wy: number,
-  wz: number,
-  baseY: number,
-  centerShift: number,
-): readonly [number, number] => {
-  const relH = Math.max(1, Math.round(wy - baseY));
-  const hQ = Math.min(1024, Math.max(64, Math.min(16, relH) * 64));
-  const gx = Math.floor(wx * 0.25);
-  const gz = Math.floor(wz * 0.25);
-  const phaseStep = Math.round(fract01(gx * 0.37 + gz * 0.23 - centerShift) * 8) / 8;
-  const uv1X = hQ + Math.min(7 / 8, Math.max(1 / 8, phaseStep));
-  const tSway = Math.round(clamp01((relH / 10) * 0.35) * 16) / 16;
-  return [uv1X, tSway];
+const cornerLeafBaseY = (
+  lv: ChunkLeafVolume,
+  vx: number,
+  vy: number,
+  vz: number,
+  fallback: number,
+): number => {
+  const pzMin = Math.max(0, vz);
+  const pzMax = Math.min(lv.stride - 1, vz + 1);
+  const pxMin = Math.max(0, vx);
+  const pxMax = Math.min(lv.stride - 1, vx + 1);
+  const lyMin = Math.max(0, vy - 1);
+  const lyMax = Math.min(lv.height - 1, vy);
+  let minBase = Infinity;
+  for (let pz = pzMin; pz <= pzMax; pz += 1) {
+    for (let px = pxMin; px <= pxMax; px += 1) {
+      const col = (pz * lv.stride + px) * lv.height;
+      for (let ly = lyMin; ly <= lyMax; ly += 1) {
+        if (lv.cells[col + ly]! > 0) minBase = Math.min(minBase, lv.baseY[col + ly]!);
+      }
+    }
+  }
+  return Number.isFinite(minBase) ? minBase : fallback;
+};
+
+const packLeafSwayUv1 = (wy: number, baseY: number): readonly [number, number] => {
+  const relH = wy - baseY;
+  if (relH <= 0) return [0, 0];
+  const hQ = Math.min(1024, Math.max(1, Math.round(Math.min(16, relH) * 64)));
+  const tSway = clamp01((relH / 10) * 0.35);
+  return [hQ, tSway];
 };
 
 /** Bakes `_LIGHT_ST` for the leaf quad whose first vertex is `base`. */
@@ -319,7 +333,6 @@ const emitLeafFace = (
   idx: number,
   face: LeafFaceAxis,
   seed: number,
-  centerShift: number,
 ): void => {
   const column = Math.floor(idx / lv.height);
   const cx = (column % lv.stride) - 1;
@@ -349,7 +362,6 @@ const emitLeafFace = (
   const normal = leafNormal(face, worldBlockHash(wx0, wy0, wz0, seed));
   const base = draft.positions.length / 3;
   const aoLvls: [number, number, number, number] = [0, 0, 0, 0];
-  const [su1, sv1] = packLeafSwayUv1(wx0, wy0 + vol.stepY, wz0, baseY, centerShift);
   for (let i = 0; i < 4; i += 1) {
     const [dx, dy, dz] = face.corners[i]!;
     const [su, sv] = CORNER_UV_SIGNS[i]!;
@@ -357,6 +369,7 @@ const emitLeafFace = (
     aoLvls[i] = aoLvl;
     const aoVal = 0.58 + 0.42 * VOXEL_AO_CURVE[aoLvl]!;
     const [px, py, pz] = [wx0 + dx * vol.stepM, wy0 + dy * vol.stepY, wz0 + dz * vol.stepM];
+    const [su1, sv1] = packLeafSwayUv1(py, cornerLeafBaseY(lv, cx + dx, ly + dy, cz + dz, baseY));
     draft.positions.push(px, py, pz);
     draft.normals.push(...normal);
     draft.uvs.push(uvCorners[i]![0], uvCorners[i]![1]);
@@ -422,12 +435,9 @@ export const emitLeafBlockMesh = (
     light,
     indices: [],
   };
-  const centerX = vol.originX + vol.n * vol.stepM * 0.5;
-  const centerZ = vol.originZ + vol.n * vol.stepM * 0.5;
-  const centerShift = fract01(centerX * 0.11 + centerZ * 0.08);
   const occupied = leafIndices(lv);
   for (const face of LEAF_FACES) {
-    for (const idx of occupied) emitLeafFace(vol, lv, draft, idx, face, seed, centerShift);
+    for (const idx of occupied) emitLeafFace(vol, lv, draft, idx, face, seed);
   }
   if (draft.indices.length === 0) return null;
   return {
@@ -456,10 +466,10 @@ export const buildTreeLeafBlockMaterial = (leafBaseTexIdx: number): GltfMaterial
   },
   alphaMode: 'MASK',
   alphaCutoff: FOLIAGE_CUTOFF,
-  doubleSided: false,
+  doubleSided: true,
   extras: {
     ashfoxFlora: foliageMotion(0.045, 1.15),
-    ashfoxSss: { color: [0.58, 0.74, 0.24], power: 2.2 },
+    ashfoxSss: { power: 2.2 },
   },
 });
 

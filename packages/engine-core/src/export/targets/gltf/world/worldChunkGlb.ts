@@ -87,7 +87,7 @@ const pushLodNode = (nodes: GltfNode[], name: string, lod: ChunkLodMeshes): Gltf
         extras: {
           ashfoxTier: lod.tier,
           ashfoxRole: 'leaf_shell',
-          ashfoxCastShadow: false,
+          ashfoxCastShadow: lod.tier < 2,
         },
       }) - 1,
     );

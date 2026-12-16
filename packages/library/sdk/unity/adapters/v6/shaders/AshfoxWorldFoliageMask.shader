@@ -250,7 +250,7 @@ Shader "Ashfox/WorldFoliageMask"
               return 1.0 - smoothstep(95.0, 130.0, camDist);
             }
 
-            float3 ashfoxFloraWindDisp(float2 uv1, float2 originXZ, float time, float amp, float freq, float fade) {
+            float3 ashfoxFloraWindDisp(float2 uv1, float2 worldXZ, float time, float amp, float freq, float fade) {
               float tSway = uv1.y;
               if (tSway <= 0.0) {
                 return float3(0.0, 0.0, 0.0);
@@ -258,11 +258,12 @@ Shader "Ashfox/WorldFoliageMask"
               float hPacked = floor(uv1.x);
               float phase01 = uv1.x - hPacked;
               float bladeH = max(0.15, hPacked * 0.015625);
-              float instPhase = frac(originXZ.x * 0.11 + originXZ.y * 0.08);
-              float rootPhase = frac(phase01 + instPhase) * 6.2831853;
+              float p1 = frac(dot(worldXZ, float2(0.055, 0.04)) + phase01) * 6.2831853;
+              float p2 = frac(dot(worldXZ, float2(0.031, -0.024)) + phase01 * 2.0) * 6.2831853;
+              float p3 = frac(dot(worldXZ, float2(-0.083, 0.067)) + phase01 * 3.0) * 6.2831853;
               float tWind = time * freq;
-              float gust = (0.32 + 0.68 * sin(tWind + rootPhase)) * (0.72 + 0.28 * sin(tWind * 0.41 + rootPhase * 1.7));
-              float flutter = 0.24 * sin(tWind * 1.73 + rootPhase * 3.17);
+              float gust = (0.32 + 0.68 * sin(tWind + p1)) * (0.72 + 0.28 * sin(tWind * 0.41 + p2));
+              float flutter = 0.24 * sin(tWind * 1.73 + p3);
               float f = saturate(fade);
               float yArm = bladeH * tSway;
               float yEff = yArm * f;
@@ -340,7 +341,7 @@ Shader "Ashfox/WorldFoliageMask"
                 if (v.uv1.y > 0.0)
                 {
                     float4x4 floraM = UNITY_MATRIX_M;
-                    float3 dispGltf = ashfoxFloraWindDisp(v.uv1, float2(-floraM._m03, floraM._m23), _AshfoxFloraTime, _FloraAmp, _FloraFreq, floraCollapse);
+                    float3 dispGltf = ashfoxFloraWindDisp(v.uv1, float2(-baseWorld.x, baseWorld.z), _AshfoxFloraTime, _FloraAmp, _FloraFreq, floraCollapse);
                     float3 worldDisp = float3(-dispGltf.x, dispGltf.y, dispGltf.z);
                     v.vertex.xyz += ashfoxFloraLocalDisp(worldDisp, float3(floraM._m00, floraM._m10, floraM._m20), float3(floraM._m01, floraM._m11, floraM._m21), float3(floraM._m02, floraM._m12, floraM._m22));
                 }
@@ -391,11 +392,9 @@ Shader "Ashfox/WorldFoliageMask"
                 float3 sssHalf = normalize(sunDir + n * 0.45);
                 float sssRaw = saturate(dot(viewDirW, -sssHalf));
                 float backDot = sssRaw * sssRaw;
-                float dayFade = max(0.15, saturate(sunDir.y * 1.5 + 0.35));
-                float3 sssTint = float3(0.58, 0.74, 0.24);
-                float3 shade = float3(0.46, 0.54, 0.48);
-                float3 ambient = shade + lerp(float3(0.04, 0.06, 0.04), float3(0.10, 0.14, 0.06), hemiUp) * dayFade;
-                float3 direct = (float3(1.05, 1.02, 0.94) - shade) * ndl + sssTint * (backDot * 0.45 * dayFade);
+                float dayFade = saturate(sunDir.y * 1.5 + 0.2);
+                float3 ambient = lerp(_AshfoxHorizonColor.rgb * 0.45, _AshfoxZenithColor.rgb * 0.55, hemiUp) * max(0.15, dayFade);
+                float3 direct = _AshfoxSunColor.rgb * (0.65 * ndl + backDot * 0.36 * dayFade);
                 float3 lit = col.rgb * (ambient + direct * SHADOW_ATTENUATION(i));
                 lit = lerp(lit, i.vAshfoxAerial.rgb, i.vAshfoxAerial.a);
                 return fixed4(lit, col.a);

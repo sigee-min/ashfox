@@ -232,7 +232,7 @@ Shader "Ashfox/WorldLeafBlock"
           return 1.0 - smoothstep(95.0, 130.0, camDist);
         }
 
-        float3 ashfoxFloraWindDisp(float2 uv1, float2 originXZ, float time, float amp, float freq, float fade) {
+        float3 ashfoxFloraWindDisp(float2 uv1, float2 worldXZ, float time, float amp, float freq, float fade) {
           float tSway = uv1.y;
           if (tSway <= 0.0) {
             return float3(0.0, 0.0, 0.0);
@@ -240,11 +240,12 @@ Shader "Ashfox/WorldLeafBlock"
           float hPacked = floor(uv1.x);
           float phase01 = uv1.x - hPacked;
           float bladeH = max(0.15, hPacked * 0.015625);
-          float instPhase = frac(originXZ.x * 0.11 + originXZ.y * 0.08);
-          float rootPhase = frac(phase01 + instPhase) * 6.2831853;
+          float p1 = frac(dot(worldXZ, float2(0.055, 0.04)) + phase01) * 6.2831853;
+          float p2 = frac(dot(worldXZ, float2(0.031, -0.024)) + phase01 * 2.0) * 6.2831853;
+          float p3 = frac(dot(worldXZ, float2(-0.083, 0.067)) + phase01 * 3.0) * 6.2831853;
           float tWind = time * freq;
-          float gust = (0.32 + 0.68 * sin(tWind + rootPhase)) * (0.72 + 0.28 * sin(tWind * 0.41 + rootPhase * 1.7));
-          float flutter = 0.24 * sin(tWind * 1.73 + rootPhase * 3.17);
+          float gust = (0.32 + 0.68 * sin(tWind + p1)) * (0.72 + 0.28 * sin(tWind * 0.41 + p2));
+          float flutter = 0.24 * sin(tWind * 1.73 + p3);
           float f = saturate(fade);
           float yArm = bladeH * tSway;
           float yEff = yArm * f;
@@ -391,6 +392,7 @@ Shader "Ashfox/WorldLeafBlock"
             float4 vActorUv;
             float4 vAshfoxAerial;
             float vSkyExposure;
+            fixed facing : VFACE;
             INTERNAL_DATA
         };
 
@@ -404,7 +406,8 @@ Shader "Ashfox/WorldLeafBlock"
             if (tSway > 0.0)
             {
                 float4x4 floraM = unity_ObjectToWorld;
-                float3 dispGltf = ashfoxFloraWindDisp(v.texcoord1.xy, float2(-floraM._m03, floraM._m23), _AshfoxFloraTime, _FloraAmp, _FloraFreq, 1.0);
+                float3 baseWorld = mul(floraM, float4(v.vertex.xyz, 1.0)).xyz;
+                float3 dispGltf = ashfoxFloraWindDisp(v.texcoord1.xy, float2(-baseWorld.x, baseWorld.z), _AshfoxFloraTime, _FloraAmp, _FloraFreq, 1.0);
                 float3 worldDisp = float3(-dispGltf.x, dispGltf.y, dispGltf.z);
                 v.vertex.xyz += ashfoxFloraLocalDisp(worldDisp, float3(floraM._m00, floraM._m10, floraM._m20), float3(floraM._m01, floraM._m11, floraM._m21), float3(floraM._m02, floraM._m12, floraM._m22));
             }
@@ -496,16 +499,18 @@ Shader "Ashfox/WorldLeafBlock"
             o.Albedo = albedo;
             if (_IsOpaque < 0.5 && _AshfoxEntitySkyExposure < 0.0)
             {
+                float faceSign = IN.facing >= 0.0 ? 1.0 : -1.0;
+                o.Normal *= faceSign;
+                float3 orientedN = worldN * faceSign;
+                o.Albedo = albedo * (IN.facing >= 0.0 ? 1.0 : 0.65);
                 float3 viewDirW = normalize(IN.vViewDir);
                 float3 sunDir = length(_AshfoxSunDir.xyz) > 0.001 ? normalize(_AshfoxSunDir.xyz) : normalize(float3(0.45, 0.78, -0.42));
-                float3 sssHalf = normalize(sunDir + worldN * 0.45);
+                float3 sssHalf = normalize(sunDir + orientedN * 0.45);
                 float sssRaw = saturate(dot(viewDirW, -sssHalf));
                 float backDot = sssRaw * sssRaw;
-                float wrapSun = saturate(0.35 - 0.65 * dot(worldN, sunDir));
-                float hemiUp = 0.5 + 0.5 * worldN.y;
-                float dayFade = max(0.15, saturate(sunDir.y * 1.5 + 0.35));
-                float3 sssCol = float3(0.58, 0.74, 0.24);
-                o.Emission = albedo * (sssCol * (backDot * 0.42 + wrapSun * 0.08) + lerp(float3(0.03, 0.05, 0.03), float3(0.08, 0.12, 0.05), hemiUp)) * dayFade;
+                float wrapSun = saturate(0.35 - 0.65 * dot(orientedN, sunDir));
+                float dayFade = saturate(sunDir.y * 1.5 + 0.2);
+                o.Emission = albedo * _AshfoxSunColor.rgb * (backDot * 0.36 + wrapSun * 0.07) * dayFade;
             }
             if (_ActorMaterial > 0.5)
             {

@@ -59,12 +59,20 @@ const ENV_MAP_DEFAULT = 0.78;
 const LIGHT_BAKE_ATTR = WORLD_LIGHT_ST_ATTRIBUTE.toLowerCase();
 const SKY_EDGE_ATTR = WORLD_SKY_EDGE_ATTRIBUTE.toLowerCase();
 
-const SHADOW_EXCLUDE = /water|canopy|vfx|sky|flora|world_leaf_block|horizon|_lod2/i;
 const SHADOW_CAST_ROLES = new Set([
   'structure_shell',
   'scatter_solid',
   'terrain_lod0',
   'terrain_lod1',
+]);
+const NO_SHADOW_ROLES = new Set(['water', 'flora_ground', 'horizon', 'sky', 'vfx', 'canopy_mist']);
+const NO_SHADOW_MATERIALS = new Set([
+  'world_water',
+  'world_water_cascade',
+  'world_flora_mask',
+  'world_sky',
+  'world_canopy',
+  'world_horizon',
 ]);
 interface ActivePostLook {
   readonly receiverPass: { value: boolean };
@@ -758,29 +766,52 @@ function resolveWorldMaterialVariants(
   return out;
 }
 
-function resolveMeshCastShadow(
-  mesh: THREE.Mesh,
-  mats: readonly THREE.Material[],
-  names: string,
-): boolean {
-  const ud = mesh.userData as {
-    __ashfoxNoCastShadow?: boolean;
-    ashfoxCastShadow?: unknown;
-    ashfoxRole?: unknown;
-  };
-  if (
-    ud.__ashfoxNoCastShadow ||
-    mats.some((m) => m?.blending === THREE.AdditiveBlending || (m?.transparent && m.opacity < 0.95))
-  )
-    return false;
-  const pUd = mesh.parent?.userData as
-    { ashfoxCastShadow?: unknown; ashfoxRole?: unknown } | undefined;
-  const castFlag = ud.ashfoxCastShadow ?? pUd?.ashfoxCastShadow;
+function isShadowExcludedMaterial(m: THREE.Material | undefined): boolean {
+  if (!m) return false;
+  return (
+    m.blending === THREE.AdditiveBlending ||
+    (m.transparent && (m.opacity < 0.95 || m.depthWrite === false)) ||
+    NO_SHADOW_MATERIALS.has(m.name)
+  );
+}
+
+function readShadowAncestry(mesh: THREE.Mesh): {
+  readonly blocked: boolean;
+  readonly castFlag: boolean | undefined;
+  readonly role: string | undefined;
+  readonly tier: number | undefined;
+} {
+  let castFlag: boolean | undefined;
+  let role: string | undefined;
+  let tier: number | undefined;
+  for (let cur: THREE.Object3D | null = mesh; cur; cur = cur.parent) {
+    const ud = cur.userData as {
+      __ashfoxNoCastShadow?: boolean;
+      ashfoxCastShadow?: unknown;
+      ashfoxRole?: unknown;
+      ashfoxTier?: unknown;
+    };
+    if (ud.__ashfoxNoCastShadow) return { blocked: true, castFlag, role, tier };
+    if (castFlag === undefined && typeof ud.ashfoxCastShadow === 'boolean') {
+      castFlag = ud.ashfoxCastShadow;
+    }
+    if (role === undefined && typeof ud.ashfoxRole === 'string') role = ud.ashfoxRole;
+    if (tier === undefined && typeof ud.ashfoxTier === 'number') tier = ud.ashfoxTier;
+  }
+  return { blocked: false, castFlag, role, tier };
+}
+
+function resolveMeshCastShadow(mesh: THREE.Mesh, mats: readonly THREE.Material[]): boolean {
+  if (mats.some(isShadowExcludedMaterial)) return false;
+  const { blocked, castFlag, role, tier } = readShadowAncestry(mesh);
+  if (blocked) return false;
   if (typeof castFlag === 'boolean') return castFlag;
-  const role = ud.ashfoxRole ?? pUd?.ashfoxRole;
-  if (typeof role === 'string')
-    return SHADOW_CAST_ROLES.has(role) || (role === 'terrain' && !/_lod2/i.test(names));
-  return !SHADOW_EXCLUDE.test(names);
+  if (role !== undefined) {
+    if (NO_SHADOW_ROLES.has(role)) return false;
+    if (role === 'terrain' || role === 'leaf_shell') return tier !== 2;
+    return SHADOW_CAST_ROLES.has(role) && tier !== 2;
+  }
+  return tier !== 2;
 }
 
 /** Independent stills use the same shadow bounds as a newly constructed CSM. */
@@ -1007,8 +1038,7 @@ export function createAshfoxWorldAtmosphere(
         findEntityWetExposureOwner(mesh) ?? root,
         variantStore,
       );
-      const names = `${mesh.parent?.name || ''} ${mesh.name} ${mats.map((m) => m?.name || '').join(' ')}`;
-      mesh.castShadow = resolveMeshCastShadow(mesh, mats, names);
+      mesh.castShadow = resolveMeshCastShadow(mesh, mats);
       mesh.receiveShadow = !mats.some((m) => m?.blending === THREE.AdditiveBlending);
       for (const m of mats) {
         if (!m) continue;

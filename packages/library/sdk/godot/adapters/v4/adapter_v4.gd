@@ -249,7 +249,7 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 			# ShaderMaterial equivalent of BaseMaterial3D.alpha_antialiasing_mode.
 			code = code.replace("render_mode ", "render_mode alpha_to_coverage, ")
 			code = code.replace("// coverage", "ALPHA_ANTIALIASING_EDGE = alpha_cut * 0.5; ALPHA_TEXTURE_COORDINATE = UV * vec2(textureSize(albedo_tex, 0));")
-		sh.code = code.replace("cull_disabled", "cull_back") if is_leaf_block else code
+		sh.code = code
 		var sm := ShaderMaterial.new()
 		sm.shader = sh
 		sm.resource_name = bm.resource_name

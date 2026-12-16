@@ -322,7 +322,7 @@
                 bool isLeafBlock = role == "leaf_shell" || matName == "world_leaf_block";
                 bool isScatter = matName == "world_scatter";
                 if (!IsUnderInteriorProps(r.transform, scope.transform) && !IsHorizonOrLod2(r, scope.transform))
-                    r.shadowCastingMode = (isGround || isLeafBlock) ? UnityEngine.Rendering.ShadowCastingMode.Off : UnityEngine.Rendering.ShadowCastingMode.On;
+                    r.shadowCastingMode = isGround ? UnityEngine.Rendering.ShadowCastingMode.Off : UnityEngine.Rendering.ShadowCastingMode.On;
                 r.receiveShadows = true;
                 var targetSh = (isLeafBlock || isScatter) ? leafSh : foliageSh;
                 if (targetSh != null && r.sharedMaterial != null && (r.sharedMaterial.shader != targetSh || isScatter))
@@ -350,7 +350,7 @@
                             if (src.HasProperty("_Glossiness")) dst.SetFloat("_Glossiness", src.GetFloat("_Glossiness")); else if (src.HasProperty("_Smoothness")) dst.SetFloat("_Glossiness", src.GetFloat("_Smoothness"));
                             if (src.HasProperty("_Metallic")) dst.SetFloat("_Metallic", src.GetFloat("_Metallic"));
                             if (isScatter) { dst.SetFloat("_IsOpaque", 1f); dst.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Geometry; dst.SetOverrideTag("RenderType", "Opaque"); _scatterMaterials.Add(dst); ApplyScatterReflection(dst); }
-                            else dst.SetFloat("_IsOpaque", 0f);
+                            else { dst.SetFloat("_IsOpaque", 0f); dst.SetFloat("_Cull", 0f); }
                         }
                         if (!isScatter) dst.SetFloat("_Cutoff", 0.5f);
                         var wt = AshfoxSdkTuning.WEATHER_TUNING;
