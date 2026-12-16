@@ -1,0 +1,564 @@
+// Pure .NET wire-conformance harness executing shipped Ashfox C# runtime code directly
+// against the same unchanged compiled fixture bytes under raw/ (matching Godot FileAccess).
+// Contains zero Unity runtime simulation; canonical Godot GLB mesh import is tracked in #2609.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Ashfox.Runtime;
+using UnityEngine;
+
+internal static class Program
+{
+    static void Check(bool ok, string message)
+    {
+        if (!ok) throw new Exception(message);
+    }
+
+    static bool Near(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
+
+    static void ExpectThrows<TException>(Action action, string message) where TException : Exception
+    {
+        try { action(); }
+        catch (TException) { return; }
+        throw new Exception(message);
+    }
+
+    static Vector3 Vec3(JsonElement e) => new(e[0].GetSingle(), e[1].GetSingle(), e[2].GetSingle());
+
+    static AmbienceMath.Point Point3(JsonElement e) =>
+        new(e[0].GetDouble(), e[1].GetDouble(), e[2].GetDouble());
+
+    static string FormatDouble(double v) => v.ToString("G9", CultureInfo.InvariantCulture);
+
+    static string Sha256Hex(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+
+    static (string chunkSha256, string cameraSha256) VerifyRawGlbs(JsonElement wetRoot)
+    {
+        var raw = wetRoot.GetProperty("rawGlb");
+        byte[] chunk = File.ReadAllBytes("raw/chunk.glb");
+        byte[] camera = File.ReadAllBytes("raw/camera.glb");
+        string chunkSha = Sha256Hex(chunk);
+        string cameraSha = Sha256Hex(camera);
+        Check(chunk.Length == raw.GetProperty("chunkBytes").GetInt32()
+            && chunkSha == raw.GetProperty("chunkSha256").GetString(),
+            "raw/chunk.glb byte identity mismatch");
+        Check(camera.Length == raw.GetProperty("cameraBytes").GetInt32()
+            && cameraSha == raw.GetProperty("cameraSha256").GetString(),
+            "raw/camera.glb byte identity mismatch");
+        Check(chunk.Length >= 20 && BitConverter.ToUInt32(chunk, 0) == 0x46546C67u
+            && BitConverter.ToUInt32(chunk, 16) == 0x4E4F534Au,
+            "raw/chunk.glb must be a valid GLB container");
+        int jsonLen = checked((int)BitConverter.ToUInt32(chunk, 12));
+        using var doc = JsonDocument.Parse(Encoding.UTF8.GetString(chunk, 20, jsonLen));
+        var req = doc.RootElement.GetProperty("extensionsRequired").EnumerateArray()
+            .Select(e => e.GetString()).ToHashSet();
+        Check(req.Contains("KHR_mesh_quantization") && req.Contains("EXT_meshopt_compression"),
+            "unchanged raw/chunk.glb must retain required glTF extensions");
+        return (chunkSha, cameraSha);
+    }
+
+    static string RunPoints()
+    {
+        using var doc = JsonDocument.Parse(File.ReadAllText("points.json"));
+        var root = doc.RootElement;
+        var digest = new StringBuilder();
+        var lightPos = Vec3(root.GetProperty("light").GetProperty("position"));
+        float lightRadius = root.GetProperty("light").GetProperty("radius").GetSingle();
+        foreach (var item in root.GetProperty("intersections").EnumerateArray())
+        {
+            var min = Vec3(item.GetProperty("min"));
+            var max = Vec3(item.GetProperty("max"));
+            int expected = item.GetProperty("mask").GetInt32();
+            int actual = AshfoxWorldHandle.PointSchedule.Mask(lightPos, lightRadius, min, max);
+            Check(actual == expected, $"PointSchedule.Mask mismatch: {actual} != {expected}");
+            digest.Append(actual).Append(',');
+        }
+
+        var init = root.GetProperty("initialActivation");
+        var sched = new AshfoxWorldHandle.PointSchedule();
+        int budget = init.GetProperty("budget").GetInt32();
+        var lightIds = init.GetProperty("lights").EnumerateArray().Select(e => e.GetInt32()).ToArray();
+        foreach (int id in lightIds)
+            sched.Activate(id, lightPos, lightRadius, 0);
+        int lastFrame = 0;
+        foreach (var expectedFrame in init.GetProperty("frames").EnumerateArray())
+        {
+            int frame = expectedFrame.GetProperty("frame").GetInt32();
+            lastFrame = frame;
+            var jobs = sched.Plan(frame, budget);
+            var expectedJobs = expectedFrame.GetProperty("jobs").EnumerateArray().ToArray();
+            Check(jobs.Count == expectedJobs.Length, $"PointSchedule frame {frame} count mismatch");
+            for (int i = 0; i < jobs.Count; i++)
+            {
+                int expLight = expectedJobs[i][0].GetInt32();
+                int expFace = expectedJobs[i][1].GetInt32();
+                Check(jobs[i].light == expLight && jobs[i].face == expFace,
+                    $"PointSchedule frame {frame} job {i} mismatch");
+                Check(jobs[i].activating && jobs[i].staticDirty,
+                    $"PointSchedule frame {frame} initial job must be activating+staticDirty");
+                sched.Complete(jobs[i], frame);
+                digest.Append(jobs[i].light).Append(':').Append(jobs[i].face).Append(';');
+            }
+            var expectedFades = expectedFrame.GetProperty("fade").EnumerateArray().ToArray();
+            for (int i = 0; i < lightIds.Length; i++)
+            {
+                double fade = sched.Fade(lightIds[i], frame);
+                Check(Near(fade, expectedFades[i].GetDouble(), 1e-5),
+                    $"PointSchedule frame {frame} fade[{i}]={fade}");
+            }
+        }
+        int nextFrame = lastFrame + 1;
+        Check(sched.Plan(nextFrame, budget).Count == 0, "drained schedule must emit zero jobs");
+
+        // Dynamic invalidation on light 3 (+X face) and starvation prevention against a newly activated cube.
+        sched.Invalidate(new Bounds(new Vector3(2f, 0f, 0f), Vector3.one), nextFrame, false);
+        sched.Activate(9, new Vector3(50f, 0f, 0f), 10f, nextFrame);
+        bool sawStarvedDynamic = false;
+        for (int step = 0; step < AshfoxSdkTuning.MaxAge + 2; step++)
+        {
+            var jobs = sched.Plan(nextFrame + step, 2);
+            foreach (var job in jobs)
+            {
+                if (job.light == lightIds[0] && !job.staticDirty) sawStarvedDynamic = true;
+                sched.Complete(job, nextFrame + step);
+                digest.Append(job.light).Append('/').Append(job.face).Append(job.staticDirty ? 'S' : 'D').Append(',');
+            }
+        }
+        Check(sawStarvedDynamic, "PointSchedule must schedule dynamic invalidation within MaxAge");
+        sched.Deactivate(9);
+        Check(sched.Fade(9, nextFrame + 10) == 0f, "deactivated light fade must be 0");
+        return digest.ToString();
+    }
+
+    static string RunWetAndMeshopt(JsonElement wetRoot)
+    {
+        var manifestJson = wetRoot.GetProperty("manifest").GetRawText();
+        Check(AshfoxWorldWire.ManifestError(manifestJson) == null, "valid wet fixture manifest rejected");
+        var manifest = JsonUtility.FromJson<AshfoxWorldManifest>(manifestJson);
+        Check(manifest != null && manifest.chunks.Length > 0, "manifest chunks deserialized");
+
+        var grids = new Dictionary<(int cx, int cz), AshfoxShelterGrid>();
+        foreach (var chunk in manifest.chunks)
+        {
+            var grid = AshfoxWetBinding.Build(
+                chunk.boxColliders.Select(c => (c.min, c.max, c.kind)));
+            if (grid != null) grids[(chunk.cx, chunk.cz)] = grid;
+        }
+        Check(grids.Count > 0, "shelter grids built from compiled box colliders");
+        Check(AshfoxWetBinding.Build(null) == null, "null colliders return null grid");
+
+        float half = manifest.size * 0.5f;
+        AshfoxShelterGrid GridAt(float wx, float wz)
+        {
+            int cx = (int)Math.Floor((wx + half) / manifest.chunkSize);
+            int cz = (int)Math.Floor((wz + half) / manifest.chunkSize);
+            return grids.TryGetValue((cx, cz), out var g) ? g : null;
+        }
+        float QueryExposure(float wx, float wy, float wz) =>
+            AshfoxWetBinding.RoofExposure(GridAt(wx, wz), wx, wy, wz, GridAt);
+
+        var digest = new StringBuilder();
+        foreach (var sample in wetRoot.GetProperty("golden").EnumerateArray())
+        {
+            float x = sample.GetProperty("x").GetSingle();
+            float y = sample.GetProperty("y").GetSingle();
+            float z = sample.GetProperty("z").GetSingle();
+            float expected = sample.GetProperty("exposure").GetSingle();
+            float actual = QueryExposure(x, y, z);
+            Check(Near(actual, expected, 1e-5), $"RoofExposure({x},{y},{z})={actual} != {expected}");
+            digest.Append(FormatDouble(actual)).Append(',');
+        }
+        foreach (var sample in wetRoot.GetProperty("scatterGolden").EnumerateArray())
+        {
+            float x = sample.GetProperty("x").GetSingle();
+            float y = sample.GetProperty("y").GetSingle();
+            float z = sample.GetProperty("z").GetSingle();
+            float expected = sample.GetProperty("exposure").GetSingle();
+            float actual = QueryExposure(x, y + AshfoxSdkTuning.ScatterWetProbeY, z);
+            Check(Near(actual, expected, 1e-5), $"Scatter roof exposure({x},{y},{z})={actual} != {expected}");
+            digest.Append(FormatDouble(actual)).Append(',');
+        }
+        Check(Near(AshfoxWetBinding.EntityExposure(0f, 1f, 8f, QueryExposure), QueryExposure(0f, 1.9f, 8f), 1e-5),
+            "EntityExposure offsets Y by +0.9m");
+        Check(AshfoxWetBinding.EntityExposure(0f, 0f, 0f, (_, _, _) => 2.5f) == 1f, "EntityExposure clamps high");
+        Check(AshfoxWetBinding.EntityExposure(0f, 0f, 0f, (_, _, _) => -0.5f) == 0f, "EntityExposure clamps low");
+
+        var merged = AshfoxWetBinding.MergeExposureParts(
+            new[] { (2, new[] { 0f, 1f }), (2, (float[])null) }, 4);
+        Check(merged != null && merged.SequenceEqual(new[] { 0f, 1f, -1f, -1f }), "MergeExposureParts mixed");
+        Check(AshfoxWetBinding.MergeExposureParts(new[] { (2, (float[])null) }, 2) == null, "MergeExposureParts all null");
+        Check(AshfoxWetBinding.MergeExposureParts(new[] { (2, new[] { 0f }) }, 2) == null, "MergeExposureParts length mismatch");
+        Check(AshfoxWetBinding.MergeExposureParts(new[] { (-1, new[] { 0f }) }, 1) == null, "MergeExposureParts negative count");
+        Check(AshfoxWetBinding.MergeExposureParts(new[] { (3, new[] { 0f, 0f, 0f }) }, 2) == null, "MergeExposureParts overflow");
+
+        var owned = new AshfoxOwnedVariants<string>();
+        Check(AshfoxWetBinding.BindChunkMaterial("shared", false, true, () => "clone", owned) == "shared", "no exposure keeps borrowed");
+        Check(AshfoxWetBinding.BindChunkMaterial("shared", true, false, () => "clone", owned) == "shared", "unsupported shader keeps borrowed");
+        string bound = AshfoxWetBinding.BindChunkMaterial("shared", true, true, () => "clone", owned);
+        Check(bound == "clone" && owned.Contains("clone"), "supported exposure tracks owned clone");
+        var released = new List<string>();
+        owned.Release(released.Add);
+        Check(released.SequenceEqual(new[] { "clone" }) && !owned.Contains("clone"), "owned release destroys tracked items");
+
+        float[] transitions = AshfoxWorldBatch.ComputeLodScreenHeights(3, new[] { 0f, 40f, 120f }, 16f);
+        Check(transitions.Length == 3 && transitions[0] > transitions[1] && transitions[2] == 0f, "ComputeLodScreenHeights monotonic");
+        Check(AshfoxWetBinding.LodTier(transitions, 0.8f, 0) == 0, "LodTier 0");
+        Check(AshfoxWetBinding.LodTier(transitions, transitions[1] + 0.01f, 0) == 1, "LodTier 1");
+        Check(AshfoxWetBinding.LodTier(transitions, 0.8f, 2) == 2, "LodTier respects maxLevel");
+        Check(AshfoxWetBinding.LodTier(new[] { 0.5f, 0.2f }, 0.05f, 0) == -1, "LodTier culled");
+        float distSq = AshfoxWorldBatch.ChunkDistanceSq(manifest.chunks[0], 0, 0, manifest.size, manifest.chunkSize, 0f, 0f);
+        Check(distSq >= 0f, "ChunkDistanceSq non-negative");
+
+        // Real compiled meshopt v0 attributes decode + malformed rejections.
+        var meshopt = wetRoot.GetProperty("meshopt");
+        int count = meshopt.GetProperty("count").GetInt32();
+        int stride = meshopt.GetProperty("stride").GetInt32();
+        byte[] raw = Convert.FromBase64String(meshopt.GetProperty("rawBase64").GetString());
+        byte[] encoded = Convert.FromBase64String(meshopt.GetProperty("encodedBase64").GetString());
+        byte[] decoded = AshfoxWorldBatch.DecodeMeshoptAttributesV0(encoded, 0, encoded.Length, count, stride);
+        Check(decoded != null && decoded.SequenceEqual(raw), "DecodeMeshoptAttributesV0 must match compiled bytes");
+        byte[] padded = new byte[encoded.Length + 7];
+        Buffer.BlockCopy(encoded, 0, padded, 5, encoded.Length);
+        byte[] decodedSlice = AshfoxWorldBatch.DecodeMeshoptAttributesV0(padded, 5, encoded.Length, count, stride);
+        Check(decodedSlice != null && decodedSlice.SequenceEqual(raw), "DecodeMeshoptAttributesV0 non-zero offset");
+        byte[] wrongVersion = (byte[])encoded.Clone();
+        wrongVersion[0] = 0xa1;
+        Check(AshfoxWorldBatch.DecodeMeshoptAttributesV0(wrongVersion, 0, wrongVersion.Length, count, stride) == null, "reject v1 header");
+        byte[] wrongMagic = (byte[])encoded.Clone();
+        wrongMagic[0] = 0x90;
+        Check(AshfoxWorldBatch.DecodeMeshoptAttributesV0(wrongMagic, 0, wrongMagic.Length, count, stride) == null, "reject bad magic");
+        Check(AshfoxWorldBatch.DecodeMeshoptAttributesV0(null, 0, 10, count, stride) == null, "reject null meshopt");
+        Check(AshfoxWorldBatch.DecodeMeshoptAttributesV0(encoded, 0, stride, count, stride) == null, "reject truncated meshopt");
+        Check(AshfoxWorldBatch.DecodeMeshoptAttributesV0(encoded, 0, encoded.Length, 0, stride) == null, "reject zero count");
+        Check(AshfoxWorldBatch.DecodeMeshoptAttributesV0(encoded, 0, encoded.Length, count, 0) == null, "reject zero stride");
+        Check(AshfoxWorldBatch.DecodeMeshoptAttributesV0(encoded, 1, encoded.Length, count, stride) == null, "reject out-of-bounds offset");
+        digest.Append(decoded.Length).Append(':').Append(decoded.Sum(b => (int)b)).Append(';');
+        return digest.ToString();
+    }
+
+    static string RunAmbience(JsonElement wetRoot)
+    {
+        var digest = new StringBuilder();
+        using var vecDoc = JsonDocument.Parse(File.ReadAllText("ambience.json"));
+        var root = vecDoc.RootElement;
+        double tol = root.GetProperty("tolerance").GetDouble();
+        foreach (var item in root.GetProperty("distanceGain").EnumerateArray())
+        {
+            double actual = AmbienceMath.DistanceGain(
+                item.GetProperty("distanceM").GetDouble(),
+                item.GetProperty("innerRadiusM").GetDouble(),
+                item.GetProperty("outerRadiusM").GetDouble());
+            Check(Near(actual, item.GetProperty("expected").GetDouble(), tol), "AmbienceMath.DistanceGain");
+            digest.Append(FormatDouble(actual)).Append(',');
+        }
+        foreach (var item in root.GetProperty("polylineProjection").EnumerateArray())
+        {
+            var path = item.GetProperty("points").EnumerateArray().Select(Point3).ToArray();
+            var got = AmbienceMath.Project(Point3(item.GetProperty("point")), path);
+            var exp = item.GetProperty("expected");
+            var expC = Point3(exp.GetProperty("closest"));
+            Check(Near(got.closest.x, expC.x, tol) && Near(got.closest.y, expC.y, tol) && Near(got.closest.z, expC.z, tol)
+                && Near(got.distance, exp.GetProperty("distance").GetDouble(), tol)
+                && got.segmentIndex == exp.GetProperty("segmentIndex").GetInt32()
+                && Near(got.t, exp.GetProperty("t").GetDouble(), tol), "AmbienceMath.Project");
+            digest.Append(FormatDouble(got.distance)).Append(',');
+        }
+        foreach (var item in root.GetProperty("outdoorBedOcclusion").EnumerateArray())
+        {
+            double? open = item.GetProperty("openness").ValueKind == JsonValueKind.Null
+                ? null : item.GetProperty("openness").GetDouble();
+            var got = AmbienceMath.Bed(open);
+            var exp = item.GetProperty("expected");
+            Check(Near(got.gainDb, exp.GetProperty("gainDb").GetDouble(), tol)
+                && Near(got.gain, exp.GetProperty("gain").GetDouble(), tol)
+                && Near(got.lowPassHz, exp.GetProperty("lowPassHz").GetDouble(), 1e-2), "AmbienceMath.Bed");
+            digest.Append(FormatDouble(got.gain)).Append(',');
+        }
+        foreach (var item in root.GetProperty("crossEnclosureOcclusion").EnumerateArray())
+        {
+            var rooms = item.GetProperty("enclosures").EnumerateArray().Select(r => new AmbienceMath.Boundary(
+                r.GetProperty("openness").GetDouble(),
+                r.GetProperty("adjacent").EnumerateArray().Select(n => n.GetInt32()).ToArray())).ToArray();
+            var got = AmbienceMath.Cross(
+                item.GetProperty("listenerEnclosure").GetInt32(),
+                item.GetProperty("emitterEnclosure").GetInt32(), rooms);
+            var exp = item.GetProperty("expected");
+            Check(Near(got.gainDb, exp.GetProperty("gainDb").GetDouble(), tol)
+                && Near(got.gain, exp.GetProperty("gain").GetDouble(), tol)
+                && Near(got.lowPassHz, exp.GetProperty("lowPassHz").GetDouble(), 1e-2), "AmbienceMath.Cross");
+            digest.Append(FormatDouble(got.lowPassHz)).Append(',');
+        }
+        foreach (var item in root.GetProperty("crossfadeAlpha").EnumerateArray())
+        {
+            double actual = AmbienceMath.Crossfade(
+                item.GetProperty("dtSeconds").GetDouble(),
+                item.GetProperty("crossfadeSeconds").GetDouble());
+            Check(Near(actual, item.GetProperty("expected").GetDouble(), tol), "AmbienceMath.Crossfade");
+            digest.Append(FormatDouble(actual)).Append(',');
+        }
+        foreach (var item in root.GetProperty("voicePriority").EnumerateArray())
+        {
+            var inp = item.GetProperty("input");
+            double actual = AmbienceMath.Priority(
+                inp.GetProperty("effectiveGain").GetDouble(),
+                inp.GetProperty("distanceM").GetDouble(),
+                inp.GetProperty("outerRadiusM").GetDouble(),
+                inp.GetProperty("sameEnclosure").GetBoolean(),
+                inp.GetProperty("weatherCoupled").GetBoolean(),
+                inp.GetProperty("isBed").GetBoolean());
+            Check(Near(actual, item.GetProperty("expected").GetDouble(), tol), "AmbienceMath.Priority");
+            digest.Append(FormatDouble(actual)).Append(',');
+        }
+
+        // Spatial AmbienceGrid evaluation on view.json ambience section.
+        var viewParsed = (Dictionary<string, object>)new AshfoxWorldWire.JsonCursor(File.ReadAllText("view.json")).ReadDocument();
+        var section = (Dictionary<string, object>)viewParsed["ambience"];
+        Check(AshfoxAmbienceWire.SectionError(section) == null, "valid view.json ambience section");
+        var grid = new AmbienceGrid(section);
+        int indoorRoom = grid.RoomAt(new AmbienceMath.Point(0, 0, 0));
+        int outdoorRoom = grid.RoomAt(new AmbienceMath.Point(5, 0, 0));
+        Check(indoorRoom == 0 && grid.Space(indoorRoom) == "stone_hall", "indoor enclosure space");
+        Check(outdoorRoom == -1 && grid.Space(outdoorRoom) == "outdoor", "outdoor space");
+        // AmbienceGrid.Rank reuses its internal scratch list to avoid per-frame allocations;
+        // snapshot each pass before issuing the next Rank query.
+        var indoorRank = grid.Rank(new AmbienceMath.Point(0, 0, 0), indoorRoom, 15, 0, 0).ToArray();
+        var outdoorRank = grid.Rank(new AmbienceMath.Point(5, 0, 0), outdoorRoom, 15, 0, 0).ToArray();
+        Check(indoorRank.Length == 2 && outdoorRank.Length == 2, "AmbienceGrid ranks both emitters");
+        Check(indoorRank[0].priority > indoorRank[1].priority && outdoorRank[0].priority > outdoorRank[1].priority,
+            "AmbienceGrid priorities descend");
+        Check(grid.Filter(indoorRoom, indoorRank[0].track).gainDb < -10 && grid.Filter(outdoorRoom, outdoorRank[0].track).gainDb == 0,
+            "AmbienceGrid cross-enclosure occlusion");
+        var boxPos = indoorRank[0].track.Position(new AmbienceMath.Point(0, 0, 0));
+        var linePos = indoorRank[1].track.Position(new AmbienceMath.Point(0, 0, 0));
+        Check(Near(boxPos.x, 2) && Near(linePos.x, 4), "AmbienceGrid emitter nearest positions");
+        var outLinePos = outdoorRank[0].track.Position(new AmbienceMath.Point(5, 0, 0));
+        var outBoxPos = outdoorRank[1].track.Position(new AmbienceMath.Point(5, 0, 0));
+        Check(Near(outLinePos.x, 4) && Near(outBoxPos.x, 3), "AmbienceGrid outdoor emitter nearest positions");
+        digest.Append(FormatDouble(indoorRank[0].priority)).Append(':').Append(FormatDouble(outdoorRank[0].priority)).Append(';');
+
+        // AmbienceWire enclosure graph + 3-axis bed overlap validation.
+        string DenseGraphJson(bool asymmetric, bool duplicate)
+        {
+            var enclosures = new JsonArray();
+            for (int i = 0; i < 16; i++)
+            {
+                var adj = new JsonArray();
+                for (int j = 0; j < 16; j++)
+                {
+                    if (j == i) continue;
+                    if (asymmetric && i == 15 && j == 0) continue;
+                    adj.Add(j);
+                }
+                if (duplicate && i == 0) adj.Add(1);
+                enclosures.Add(new JsonObject
+                {
+                    ["id"] = $"r{i}",
+                    ["min"] = new JsonArray(i * 4, 0, 0),
+                    ["max"] = new JsonArray(i * 4 + 2, 3, 2),
+                    ["space"] = "stone_hall",
+                    ["openness"] = 0.25,
+                    ["adjacent"] = adj,
+                });
+            }
+            return new JsonObject
+            {
+                ["emitters"] = new JsonArray(),
+                ["enclosures"] = enclosures,
+                ["beds"] = new JsonArray(),
+                ["presets"] = new JsonObject(),
+            }.ToJsonString();
+        }
+        Check(AshfoxAmbienceWire.SectionError(new AshfoxWorldWire.JsonCursor(DenseGraphJson(false, false)).ReadDocument()) == null,
+            "dense symmetric enclosure graph accepted");
+        Check(AshfoxAmbienceWire.SectionError(new AshfoxWorldWire.JsonCursor(DenseGraphJson(true, false)).ReadDocument()) != null,
+            "asymmetric enclosure graph rejected");
+        Check(AshfoxAmbienceWire.SectionError(new AshfoxWorldWire.JsonCursor(DenseGraphJson(false, true)).ReadDocument()) != null,
+            "duplicate adjacent index rejected");
+
+        var ambFix = wetRoot.GetProperty("ambienceFixture");
+        var baseAmb = JsonNode.Parse(ambFix.GetProperty("base").GetRawText()).AsObject();
+        var sampleBed = JsonNode.Parse(ambFix.GetProperty("bed").GetRawText()).AsObject();
+        var sampleEnc = JsonNode.Parse(ambFix.GetProperty("enclosure").GetRawText()).AsObject();
+        Check(AshfoxAmbienceWire.SectionError(new AshfoxWorldWire.JsonCursor(baseAmb.ToJsonString()).ReadDocument()) == null,
+            "base ambienceFixture accepted");
+        foreach (var (bedMin, bedMax, expectOverlap) in new[] {
+            (new[] { 10, 0, 10 }, new[] { 12, 2, 12 }, true),
+            (new[] { 0, 0, 10 }, new[] { 9, 2, 12 }, false),
+            (new[] { 10, 3, 10 }, new[] { 12, 5, 12 }, false),
+            (new[] { 10, 0, 0 }, new[] { 12, 2, 9 }, false),
+        })
+        {
+            var probe = JsonNode.Parse(baseAmb.ToJsonString()).AsObject();
+            var b = JsonNode.Parse(sampleBed.ToJsonString()).AsObject();
+            b["min"] = new JsonArray(bedMin[0], bedMin[1], bedMin[2]);
+            b["max"] = new JsonArray(bedMax[0], bedMax[1], bedMax[2]);
+            probe["beds"] = new JsonArray(b);
+            probe["enclosures"] = new JsonArray(sampleEnc.DeepClone());
+            string err = AshfoxAmbienceWire.SectionError(new AshfoxWorldWire.JsonCursor(probe.ToJsonString()).ReadDocument());
+            Check((err != null) == expectOverlap, $"3-axis bed overlap check expected={expectOverlap} got={err}");
+        }
+        var missingPreset = JsonNode.Parse(baseAmb.ToJsonString()).AsObject();
+        missingPreset["presets"].AsObject().Clear();
+        Check(AshfoxAmbienceWire.SectionError(new AshfoxWorldWire.JsonCursor(missingPreset.ToJsonString()).ReadDocument()) != null,
+            "missing ambience preset rejected");
+        return digest.ToString();
+    }
+
+    static string RunCamera(JsonElement wetRoot)
+    {
+        var digest = new StringBuilder();
+        using var viewDoc = JsonDocument.Parse(File.ReadAllText("view.json"));
+        float expectedFov = viewDoc.RootElement.GetProperty("fov").GetSingle();
+        byte[] glb = File.ReadAllBytes("raw/camera.glb");
+        var fromGlb = ResolvedCamera.FromGlb(glb);
+        Check(Near(fromGlb.fov, expectedFov, 1e-4) && fromGlb.preset == "portrait_subject" && fromGlb.exposure.mode == "auto",
+            "ResolvedCamera.FromGlb mismatch");
+        digest.Append(fromGlb.preset).Append(':').Append(FormatDouble(fromGlb.fov)).Append(';');
+
+        var cases = wetRoot.GetProperty("cameraCases");
+        int validCount = 0;
+        foreach (var valid in cases.GetProperty("valid").EnumerateArray())
+        {
+            var cam = ResolvedCamera.Parse(valid.GetRawText());
+            Check(cam != null && cam.fov >= 15f && cam.fov <= 110f, "valid camera parsed");
+            validCount++;
+        }
+        Check(validCount > 0, "expected valid camera cases");
+        foreach (var bad in cases.GetProperty("invalid").EnumerateArray())
+        {
+            string field = bad.GetProperty("field").GetString();
+            string json = bad.GetProperty("record").GetRawText();
+            ExpectThrows<FormatException>(() => ResolvedCamera.Parse(json), $"camera accepted invalid {field}");
+        }
+        ExpectThrows<FormatException>(() => ResolvedCamera.Parse("{}"), "camera accepted empty object");
+        ExpectThrows<FormatException>(() => ResolvedCamera.FromGlb(null), "camera accepted null GLB");
+        ExpectThrows<FormatException>(() => ResolvedCamera.FromGlb(new byte[8]), "camera accepted truncated GLB");
+        ExpectThrows<FormatException>(() => ResolvedCamera.FromGlb(File.ReadAllBytes("raw/chunk.glb")),
+            "camera accepted GLB without extras.ashfox.camera");
+        digest.Append(validCount);
+        return digest.ToString();
+    }
+
+    static string RunAmbientAndPopulation(JsonElement wetRoot)
+    {
+        var digest = new StringBuilder();
+        var presets = JsonUtility.FromJson<WorldAmbientPresets>(wetRoot.GetProperty("presets").GetRawText());
+        var customDoc = (Dictionary<string, object>)new AshfoxWorldWire.JsonCursor(
+            "{\"worldState\":{\"life\":{\"ambientPresets\":{\"custom_mist\":{\"spawnRate\":8,\"lifetime\":2,\"sizeStart\":0.2,\"sizeEnd\":0.5,\"colorStart\":\"#ffffff\",\"colorEnd\":\"#88aaff\",\"alphaStart\":0.5,\"alphaEnd\":0.0,\"blend\":\"alpha\",\"buoyancy\":0.1,\"drag\":0.2,\"windCoupling\":0.4,\"curlStrength\":0.3,\"lit\":true,\"emissiveGain\":0.1,\"softFade\":0.5,\"sprite\":\"puff\",\"initSpeedY\":0.2,\"spreadSpeed\":0.1,\"condition\":\"rain\"}}}}}").ReadDocument();
+        presets.Bind(customDoc);
+        var customRule = presets.Resolve("custom_mist");
+        Check(customRule.weather == "rain" && Near(customRule.vertical, 0.2), "custom ambient preset bound");
+        foreach (var id in new[] { "hearth_flame", "ember", "chimney_smoke", "firefly", "sun_dust", "leaf_fall", "petal_fall", "fountain_mist", "shore_mist", "splash", "rain", "snow", "ash" })
+            Check(presets.Resolve(id).preset != null, $"standard preset {id} resolved");
+        ExpectThrows<FormatException>(() => presets.Resolve("unknown_preset"), "unknown ambient preset rejected");
+
+        var pointRule = presets.Resolve("hearth_flame");
+        var boxRule = presets.Resolve("firefly");
+        var pointEmitter = new WorldAmbientEmitter { preset = "hearth_flame", shape = "point", position = new[] { 1f, 2f, 3f }, rateScale = 1f, radius = 0.5f, stageMask = 15, seed = "hearth" };
+        var boxEmitter = new WorldAmbientEmitter { preset = "firefly", shape = "box", min = new[] { 0f, 0f, 0f }, max = new[] { 8f, 4f, 8f }, rateScale = 1f, stageMask = 15, seed = "garden" };
+        var hugeEmitter = new WorldAmbientEmitter { preset = "firefly", shape = "surface", min = new[] { -100f, 0f, -100f }, max = new[] { 100f, 1f, 100f }, rateScale = 50f, stageMask = 15, seed = "meadow" };
+        var rows = new List<AmbientRow>
+        {
+            new AmbientRow(pointRule, pointEmitter, 0),
+            new AmbientRow(boxRule, boxEmitter, 1),
+            new AmbientRow(boxRule, hugeEmitter, 2),
+        };
+        Check(rows[0].count >= 1 && rows[0].count <= AshfoxSdkTuning.WORLD_AMBIENT_TUNING.pointParticleCap, "point emitter count capped");
+        Check(rows[2].count == AshfoxSdkTuning.WORLD_AMBIENT_TUNING.volumeParticleCap, "volume emitter count capped");
+        var tree = new AmbientTree(new List<AmbientRow>(rows), 0, rows.Count);
+        Check(tree.left != null && tree.right != null && tree.bounds.size.x >= 200f, "AmbientTree encapsulates rows");
+
+        var srcA = new ParticleSource(pointRule, rows[0].bounds, "hearth", 0);
+        var srcB = new ParticleSource(pointRule, rows[0].bounds, "hearth", 0);
+        var srcC = new ParticleSource(pointRule, rows[0].bounds, "other", 0);
+        Check(srcA.origin.w == srcB.origin.w && srcA.origin.w != srcC.origin.w, "ParticleSource FNV-1a seed hash deterministic");
+        ExpectThrows<FormatException>(() =>
+        {
+            var bad = new WorldAmbientPreset { colorStart = "not-a-color", colorEnd = "#ffffff", blend = "blend", sprite = "puff" };
+            _ = new ParticleSource(new AmbientRule(bad, 0f, 0f, ""), rows[0].bounds, "bad", 0);
+        }, "ParticleSource rejects invalid hex color");
+        ExpectThrows<FormatException>(() => AmbientRow.Bucket(new WorldAmbientPreset { sprite = "bad", blend = "blend" }),
+            "AmbientRow.Bucket rejects unknown sprite");
+
+        foreach (var tierName in new[] { "mobile", "balanced", "high", "ultra" })
+        {
+            var tier = AshfoxSdkTuning.Quality(tierName);
+            Check(tier.ambientParticlesMax > 0 && tier.ambientDrawCallsMax > 0, $"tier {tierName} budgets");
+            digest.Append(tier.ambientParticlesMax).Append(',');
+        }
+        ExpectThrows<ArgumentOutOfRangeException>(() => AshfoxSdkTuning.Quality("invalid"), "reject unknown quality tier");
+
+        // WorldManifest wire rejections for malformed weatherPresets & open ambientEmitters.
+        var badWeather = JsonNode.Parse(wetRoot.GetProperty("manifest").GetRawText()).AsObject();
+        badWeather["worldState"]["weatherPresets"] = JsonNode.Parse("[{\"preset\":\"hail\",\"precipKind\":\"hail\",\"precipPreset\":\"rain\",\"precipIntensity\":1}]");
+        string weatherErr = AshfoxWorldWire.ManifestError(badWeather.ToJsonString());
+        Check(weatherErr != null && weatherErr.Contains("precipKind"), $"reject invalid precipKind: {weatherErr}");
+        var badEmitter = JsonNode.Parse(wetRoot.GetProperty("manifest").GetRawText()).AsObject();
+        var fireflyPreset = JsonNode.Parse(wetRoot.GetProperty("presets").GetProperty("firefly").GetRawText());
+        var emitterRow = JsonNode.Parse("{\"shape\":\"point\",\"preset\":\"firefly\",\"position\":[0,0,0],\"rateScale\":1,\"stageMask\":15,\"seed\":\"s\"}").AsObject();
+        badEmitter["worldState"]["life"] = new JsonObject
+        {
+            ["residentModels"] = new JsonArray(),
+            ["ambientPresets"] = new JsonObject { ["firefly"] = fireflyPreset },
+            ["ambientEmitters"] = new JsonArray(emitterRow),
+        };
+        Check(AshfoxWorldWire.ManifestError(badEmitter.ToJsonString()) == null, "valid ambientEmitter accepted");
+        emitterRow["invalid"] = 1;
+        string emitterErr = AshfoxWorldWire.ManifestError(badEmitter.ToJsonString());
+        Check(emitterErr != null && emitterErr.Contains("invalid"), $"reject open ambientEmitter: {emitterErr}");
+
+        // Life population sidecars & strict schema rejection.
+        var life = JsonUtility.FromJson<AshfoxWorldLife>(File.ReadAllText("population.json"));
+        var models = AshfoxLifeModel.Load(life, ".");
+        Check(models.Count == 5 && models["wagon"].Bat == null
+            && models["elk"].Clips.ContainsKey("browse") && models["miner"].Clips.ContainsKey("work")
+            && models["swift"].Clips.ContainsKey("glide") && models["swift"].Clips.ContainsKey("flap")
+            && models["tern"].Clips.ContainsKey("glide") && models["tern"].Clips.ContainsKey("flap"),
+            "Resolved population sidecars");
+        foreach (var invalid in new[] {
+            "{\"residentModels\":[],\"flocks\":[{}]}",
+            "{\"residentModels\":[],\"flocks\":[{\"model\":\"../bad\"}]}",
+            "{\"residentModels\":[],\"flocks\":[{\"model\":\"elk\"}],\"animals\":[{\"species\":\"elk\",\"feed\":\"browse\",\"scale\":1.5}]}",
+            "{\"residentModels\":[null]}",
+            "{\"archetypes\":[\"miner\"]}",
+            "{\"residentModels\":[],\"animals\":[{\"species\":\"elk\"}]}",
+            "{\"residentModels\":[],\"vehicles\":[{\"kind\":\"utility\"}]}"
+        })
+        {
+            ExpectThrows<InvalidDataException>(
+                () => AshfoxLifeModel.Load(JsonUtility.FromJson<AshfoxWorldLife>(invalid), "."),
+                "Accepted retired life record");
+        }
+        digest.Append(rows[0].count).Append(':').Append(FormatDouble(srcA.origin.w)).Append(':').Append(models.Count);
+        return digest.ToString();
+    }
+
+    static string RunPass()
+    {
+        using var wetDoc = JsonDocument.Parse(File.ReadAllText("wet.json"));
+        var wetRoot = wetDoc.RootElement;
+        return string.Join("|",
+            RunPoints(),
+            RunWetAndMeshopt(wetRoot),
+            RunAmbience(wetRoot),
+            RunCamera(wetRoot),
+            RunAmbientAndPopulation(wetRoot));
+    }
+
+    static void Main()
+    {
+        using var wetDoc = JsonDocument.Parse(File.ReadAllText("wet.json"));
+        var (chunkSha, cameraSha) = VerifyRawGlbs(wetDoc.RootElement);
+        string first = RunPass();
+        string second = RunPass();
+        Check(first == second, $"Non-deterministic native C# conformance output:\n{first}\nvs\n{second}");
+        Console.WriteLine("ASHFOX_RAW_GLB_SHA256:" + chunkSha + ":" + cameraSha);
+        Console.WriteLine("ASHFOX_NATIVE_CONFORMANCE_OK");
+    }
+}

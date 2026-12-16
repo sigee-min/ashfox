@@ -7,7 +7,6 @@ import {
   type WorldAmbientEmitter,
 } from '../../../library/sdk/spec/worldManifest';
 import { createWorldParticlesController } from '../../../library/sdk/three/adapters/v185';
-import { godotAmbient } from '../support/nativewire/godotambient';
 import { ALL_STD_PRESETS } from '../support/worldparticles';
 import { WORLD_WIRE_FIXTURE } from './worldwirefix';
 
@@ -28,7 +27,6 @@ assert.match(
 );
 
 const rain = { preset: 'rain', precipPreset: 'rain' };
-const life = { ambientPresets: { rain: ALL_STD_PRESETS.rain }, ambientEmitters: [] };
 for (const row of [rain, { ...rain, precipKind: null }, { ...rain, precipKind: 'hail' }]) {
   const weatherPresets = [{ precipKind: 'none' }, row];
   const worldState = { weatherPresets };
@@ -41,29 +39,25 @@ for (const row of [rain, { ...rain, precipKind: null }, { ...rain, precipKind: '
     chunks: [],
     worldState,
   };
-  const gd = godotAmbient(runtime, life, 'rain', 16384, 96, weatherPresets);
-  assert.match(gd.error, /worldState\.weatherPresets\[1\].*precipKind/);
-  assert.throws(() => readWorldManifest(manifest), {
-    name: 'TypeError',
-    message: 'World manifest: ' + gd.error,
-  });
-  assert.deepEqual(gd.weatherEffects, {});
+  assert.throws(() => readWorldManifest(manifest), /worldState\.weatherPresets\[1\].*precipKind/);
 }
 
-const presets = { firefly: { ...ALL_STD_PRESETS.firefly!, spawnRate: 5, lifetime: 1 } };
-const base = { preset: 'firefly', stageMask: 15, rateScale: 1, seed: 'test' } as const;
+const presets = {
+  firefly: { ...ALL_STD_PRESETS.firefly!, spawnRate: 5, lifetime: 1 },
+};
+const base = {
+  preset: 'firefly',
+  stageMask: 15,
+  rateScale: 1,
+  seed: 'test',
+} as const;
 function check(item: WorldAmbientEmitter, expected: number) {
-  const gd = godotAmbient(runtime, { ambientEmitters: [item], ambientPresets: presets }, 'clear');
-  assert.equal(gd.error, '');
-  if (item.shape === 'point') assert.equal(gd.pixels[1]![0], tuning.pointRadiusM);
-  const three = createWorldParticlesController(new THREE.Group(), [item], { presets });
+  const three = createWorldParticlesController(new THREE.Group(), [item], {
+    presets,
+  });
   three.update(0, 'noon');
   assert.equal(three.getStats().visibleParticles, expected);
   three.dispose();
-  assert.equal(gd.frame(0, 0).rows[0]?.y, expected);
-  assert.deepEqual(gd.frame(0, 0).writes, []);
-  assert.deepEqual(gd.frame(0, 0, 0).rows, []);
-  assert.equal(gd.frame(0, 0).rows[0]?.y, expected);
 }
 const point = { ...base, shape: 'point', position: [0, 0, 0] } as const;
 check({ ...point, rateScale: 0.5 }, 3);

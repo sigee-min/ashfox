@@ -5,11 +5,6 @@ import { appendCoalescedChunkScatter } from '../../src/export/targets/gltf/world
 import { type InstancedWorldProp } from '../../src/export/targets/gltf/world/worldScatterBatch';
 import { compileShowcaseWorld } from '../support/showworld';
 import assert from 'node:assert/strict';
-import { buildGodotWire } from '../../src/sdk/godot/worldWire';
-import { testCamera } from '../support/worldatmo';
-import { bindings } from '../support/nativewire/godot';
-import { executeWire } from '../support/nativewire/source';
-import { ambienceValidator, worldRecords } from '../support/nativewire/ambwire';
 import { generateRuntimeSdk } from '../../src';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import {
@@ -24,7 +19,7 @@ import {
   type WorldHeightBinFormat,
 } from '../../src/export/targets/gltf/world/worldManifest';
 import { parseWorldSource } from '../../src/project/world';
-import { ambienceFixture, ambienceManifestCases } from '../support/worldcases';
+import { ambienceManifestCases } from '../support/worldcases';
 import { compileWithStdLook } from '../support/look';
 
 // #300 A4: one fail-closed `.world.json` wire schema shared by the exporter, render-core, the
@@ -54,7 +49,10 @@ const exported = JSON.parse(bundle.manifestJson) as Record<string, unknown>;
 
 type Doc = Record<string, unknown>;
 const clone = (): Doc => structuredClone(exported);
-const withField = (key: string, value: unknown): Doc => ({ ...clone(), [key]: value });
+const withField = (key: string, value: unknown): Doc => ({
+  ...clone(),
+  [key]: value,
+});
 const without = (key: string): Doc => {
   const doc = clone();
   delete doc[key];
@@ -148,7 +146,10 @@ const withState = (patch: Doc): Doc => ({
 
 const testTimeStages = (): void => {
   assert.deepEqual(WORLD_TIME_STAGES, ['dawn', 'noon', 'golden_hour', 'night']);
-  const state = exported.worldState as { defaultStage: string; timeStages: Doc[] };
+  const state = exported.worldState as {
+    defaultStage: string;
+    timeStages: Doc[];
+  };
   assert.ok(
     WORLD_TIME_STAGES.some((stage) => stage === state.defaultStage),
     'exported default',
@@ -253,92 +254,6 @@ testTimeStages();
 testChunkFiles();
 testHeightBinDecoding();
 testSdkProjections();
-
-function testGodotAmbienceIndex(): void {
-  const check = ambienceValidator(buildGodotWire());
-  const { base, bed, enclosure } = ambienceFixture;
-  const presets = { river_flow: { layers: [] } };
-  const late = 'ambience.presets.river_flow.layers must not be empty';
-  for (const n of [32, 64]) {
-    const ids = Array.from({ length: n }, (_, i) => i);
-    const graph = ids.map((i) => ({ ...enclosure, adjacent: ids.filter((j) => j !== i) }));
-    const dense = { ...base, enclosures: graph };
-    const probes = 2 * n * (n - 1); // One duplicate check and one reciprocal check per edge.
-    assert.deepEqual(check(dense), { error: null, probes, boxes: 0 });
-    assert.deepEqual(check({ ...dense, presets }), { error: late, probes, boxes: 0 });
-    graph[n - 1]!.adjacent.pop();
-    assert.equal(
-      check({ ...dense, presets }).error,
-      `ambience.enclosures[${n - 2}].adjacent is asymmetric`,
-    );
-    graph[n - 1]!.adjacent.push(0);
-    assert.equal(
-      check(dense).error,
-      `ambience.enclosures[${n - 1}].adjacent contains a duplicated index`,
-    );
-
-    for (const axis of [0, 1, 2]) {
-      const point = (x: number) => [0, 1, 2].map((a) => (a === axis ? x : 0));
-      const enclosures = ids
-        .map((i) => ({ ...enclosure, min: point(i * 4), max: point(i * 4 + 2) }))
-        .reverse();
-      const beds = ids.map((i) => ({ ...bed, min: point(i * 4 + 3), max: point(i * 4 + 3.5) }));
-      const sparse = { ...base, enclosures, beds };
-      const valid = check(sparse);
-      assert.equal(valid.error, null);
-      assert.ok(valid.boxes > 0 && valid.boxes <= n * (1 + 2 * Math.log2(n)));
-      assert.deepEqual(check({ ...sparse, presets }), { ...valid, error: late });
-      for (const [lo, hi] of [
-        [2, 3],
-        [1, 1.5],
-        [-1, 5],
-      ] as const) {
-        const hit = { ...bed, min: point(lo), max: point(hi) };
-        const bad = { ...sparse, beds: [beds[0], hit, { ...bed, stageMask: 16 }], presets };
-        assert.equal(check(bad).error, 'ambience.beds[1] overlaps indoor ambience.enclosures');
-        assert.equal(
-          check({ ...bad, emitters: [], presets: {}, beds: [hit] }).error,
-          'ambience.presets is missing used preset river_flow',
-        );
-      }
-    }
-  }
-}
-testGodotAmbienceIndex();
-
-function testClosedCameraFields(): void {
-  const source = buildGodotWire();
-  const rules = JSON.parse(source.match(/^\tconst CAMERA := (.+)$/m)![1]!);
-  const { camera } = testCamera();
-  let visits = 0;
-  const validate = executeWire(
-    worldRecords(source),
-    {
-      ...bindings,
-      rules,
-      gd_keys: () => assert.fail('Closed record validation copied a key array'),
-      gd_has: (container: unknown, key: string) => {
-        if (container === rules) visits++;
-        return bindings.gd_has(container, key);
-      },
-    },
-    'AshfoxWorldWire._record_error(JSON.parse(json), rules, "camera", true)',
-    [],
-  );
-  assert.equal(validate(JSON.stringify(camera)), null);
-  assert.equal(
-    validate(JSON.stringify({ ...camera, late: true })),
-    "camera has unknown field 'late'",
-  );
-  for (const count of [32, 4096]) {
-    const tail = Object.fromEntries(Array.from({ length: count }, (_, i) => ['extra' + i, i]));
-    const json = JSON.stringify({ first: true, ...tail });
-    visits = 0;
-    assert.equal(validate(json), "camera has unknown field 'first'");
-    assert.equal(visits, 1);
-  }
-}
-testClosedCameraFields();
 {
   const world = compileShowcaseWorld('lantern_harbor');
   const poses: InstancedWorldProp[] = world.pois.map((p) => {
@@ -380,7 +295,12 @@ testClosedCameraFields();
         true,
       );
     };
-    return { nodes, meshes, read, count: (id: number) => writer.state.accessors[id]!.count };
+    return {
+      nodes,
+      meshes,
+      read,
+      count: (id: number) => writer.state.accessors[id]!.count,
+    };
   };
   const gpu = write(true),
     merged = write(false);

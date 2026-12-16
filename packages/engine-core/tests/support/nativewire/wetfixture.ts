@@ -1,7 +1,7 @@
-import { testTable } from '../atlas';
 import { testStructureCatalog } from '../look';
 import { createWetShelterSampler } from '../../../../../packages/library/sdk/spec/wetness';
 import assert from 'node:assert/strict';
+import { MeshoptEncoder } from 'meshoptimizer';
 import * as THREE from 'three';
 import { compileStructureUnits, parseStructureSource } from '../../../src';
 import { buildTestChunk } from '../chunk';
@@ -16,17 +16,10 @@ import {
   buildWorldChunkArtifact,
   buildWorldGltfBundle,
 } from '../../../src/export/targets/gltf/world/worldGltf';
-import { GltfBinaryWriter } from '../../../src/export/targets/gltf/mesh/binary';
-import { encodeGlbContainer } from '../../../src/export/targets/gltf/mesh/glb';
-import {
-  compileWaterBodyPrimitives,
-  splitWaterBuffersByBody,
-} from '../../../src/export/targets/gltf/world/worldWaterLook';
 import { buildVoxelRegionMesh } from '../../../src/export/targets/gltf/world/worldMesh';
-import { appendCoalescedChunkScatter } from '../../../src/export/targets/gltf/world/worldScatterMerge';
-import type { GltfMesh, GltfNode } from '../../../src/export/targets/gltf/contract';
+import type { GltfDocument, GltfNode } from '../../../src/export/targets/gltf/contract';
+import { parseGlbContainer } from '../../../src/export/targets/gltf/mesh/glb';
 import { parseGlb, readAccessor, readAccessorBytes } from '../../program/blockglb';
-import { testPropModels } from '../propbundle';
 import { compileTestWorld } from '../world';
 import { bindStaticScatterWetExposure } from '../../../../../packages/library/sdk/three/core/worldWetExposure';
 import type { AshfoxWorldManifest } from '../../../../../packages/library/sdk/three/core/worldTypes';
@@ -74,7 +67,12 @@ world wet_fixture {
       waterLevel: new Float32Array(h.waterLevel.length).fill(1.5),
     },
     structures: {
-      roof: { id: 'roof', size: roof.grid.size, emissiveAliases: {}, grid: roof.grid },
+      roof: {
+        id: 'roof',
+        size: roof.grid.size,
+        emissiveAliases: {},
+        grid: roof.grid,
+      },
     },
     settlements: [
       {
@@ -147,10 +145,17 @@ const assertOnlyScatterUvBytesChange = (actual: Uint8Array, baseline: Uint8Array
 const verifyWorldScatter = (
   product: WorldProduct,
   query: (x: number, y: number, z: number) => number,
-): void => {
+) => {
   // The compiled barrel model uses fewer vertices than the old voxel mesh. Keep enough
   // placements per chunk to exercise GPU instancing without changing the exporter cost policy.
   const instanced = scattered(product, Array.from({ length: 12 }, () => scatterPoints).flat());
+  let compiledChunk: Uint8Array | undefined;
+  let scatterGolden: readonly {
+    x: number;
+    y: number;
+    z: number;
+    exposure: number;
+  }[] = [];
   for (const cx of [0, 1]) {
     const chunk = buildWorldChunkArtifact(instanced, cx, 1, settings);
     const { doc, bin } = parseGlb(chunk.glbBytes);
@@ -165,6 +170,15 @@ const verifyWorldScatter = (
     const props = instanced.scatters
       .filter((p): p is typeof p & InstancedWorldProp => !!product.models?.has(p.asset))
       .filter((p) => (p.position[0] < 0 ? 0 : 1) === cx);
+    if (cx === 0) {
+      compiledChunk = chunk.glbBytes;
+      scatterGolden = props.map((p) => ({
+        x: Math.fround(p.position[0]),
+        y: Math.fround(p.position[1]),
+        z: Math.fround(p.position[2]),
+        exposure: samplePropSkyExposure(p, query),
+      }));
+    }
     const h = encodeChunkHeightBin(instanced, cx * 32 - 32, 0);
     const baseline = buildTestChunk(
       instanced,
@@ -257,6 +271,29 @@ const verifyWorldScatter = (
       assertOnlyScatterUvBytesChange(chunk.glbBytes, original.glbBytes);
     }
   }
+  const glb = compiledChunk!;
+  const { doc, bin } = parseGlb(glb);
+  const requiredExtensions = parseGlbContainer<GltfDocument>(glb)?.gltf.extensionsRequired ?? [];
+  assert.ok(
+    requiredExtensions.includes('KHR_mesh_quantization') &&
+      requiredExtensions.includes('EXT_meshopt_compression'),
+    'compiled chunk GLB retains required glTF extensions',
+  );
+  const terrainSkyIdx = doc.meshes[0]!.primitives[0]!.attributes._SKY_EDGE!;
+  const terrainSkyBytes = readAccessorBytes(doc, bin, terrainSkyIdx);
+  const count = doc.accessors[terrainSkyIdx]!.count;
+  const encoded = MeshoptEncoder.encodeGltfBuffer(terrainSkyBytes, count, 4, 'ATTRIBUTES');
+  assert.equal(encoded[0], 0xa0);
+  return {
+    glb,
+    scatterGolden,
+    meshopt: {
+      count,
+      stride: 4,
+      rawBase64: Buffer.from(terrainSkyBytes).toString('base64'),
+      encodedBase64: Buffer.from(encoded).toString('base64'),
+    },
+  };
 };
 
 /** Same real exporter output serves TS, GDScript and .NET golden vectors. */
@@ -355,94 +392,6 @@ export const wetFixture = () => {
       );
     }
   }
-  verifyWorldScatter(product, query);
-  return { manifest, look: product.look, golden, ...mixedWater(query) };
-};
-
-const mixedWater = (query: (x: number, y: number, z: number) => number) => {
-  const writer = new GltfBinaryWriter();
-  // Surface under roof plus a fully open cascade: the actual exporter intentionally omits the latter accessor.
-  const prims = compileWaterBodyPrimitives(
-    writer,
-    splitWaterBuffersByBody({
-      positions: [-4, 1.5, 7, -3, 1.5, 7, -4, 1.5, 8, -10, 2, 7, -10, 1, 7, -10, 2, 8],
-      normals: [0, 1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0],
-      uvs: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1],
-      colors: [],
-      indices: [0, 2, 1, 3, 4, 5],
-      cascade: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0],
-      skyExposure: [0, 0, 0, 1, 1, 1],
-    }),
-    new Map([[0, { surface: 0, cascade: 1 }]]),
-  );
-  assert.equal(prims.length, 2);
-  assert.notEqual(prims[0]!.attributes._SKY_EDGE, undefined);
-  assert.equal(prims[1]!.attributes._SKY_EDGE, undefined);
-  const meshes: GltfMesh[] = [
-    { name: 'mixed_water', primitives: prims, extras: { ashfoxRole: 'water' } },
-  ];
-  const nodes: GltfNode[] = [
-    { name: 'mixed_water', mesh: 0, extras: { ashfoxRole: 'water' } },
-    { name: 'l0', extras: { ashfoxTier: 0 } },
-    { name: 'l1', extras: { ashfoxTier: 1 } },
-    { name: 'l2', extras: { ashfoxTier: 2 } },
-  ];
-  const props: InstancedWorldProp[] = Array.from({ length: 12 }, (_, i) => ({
-    asset: 'village_lantern',
-    position: [scatterPoints[i % scatterPoints.length]!, 1.5, 8],
-    rotationY: (i * Math.PI) / 3,
-    scale: 1,
-    scaleVec: [0.5 + i * 0.1, 0.7, 1.2],
-  }));
-  appendCoalescedChunkScatter(
-    props,
-    'scatter',
-    writer,
-    meshes,
-    nodes,
-    [1, 2, 3],
-    { surface: testTable, solid: 2, emissive: -1 },
-    testPropModels(),
-    true,
-    query,
-  );
-  const scatterGolden = props.map((p) => ({
-    x: Math.fround(p.position[0]),
-    y: Math.fround(p.position[1]),
-    z: Math.fround(p.position[2]),
-    exposure: samplePropSkyExposure(p, query),
-  }));
-  const binary = writer.toUint8Array();
-  const glb = encodeGlbContainer(
-    {
-      asset: { version: '2.0' },
-      scene: 0,
-      scenes: [{ nodes: [0, 1, 2, 3] }],
-      nodes,
-      meshes,
-      materials: [
-        { name: 'world_water' },
-        { name: 'world_water_cascade' },
-        { name: 'world_scatter' },
-      ],
-      extensionsUsed: ['KHR_mesh_quantization', 'EXT_mesh_gpu_instancing'],
-      extensionsRequired: ['KHR_mesh_quantization', 'EXT_mesh_gpu_instancing'],
-      accessors: writer.state.accessors,
-      bufferViews: writer.state.bufferViews,
-      buffers: [{ byteLength: binary.length }],
-    },
-    binary,
-  );
-  const { doc, bin } = parseGlb(glb);
-  const parts = doc.meshes[0]!.primitives.map((prim) => ({
-    vertexCount: doc.accessors[prim.attributes.POSITION!]!.count,
-    exposure:
-      prim.attributes._SKY_EDGE === undefined
-        ? null
-        : (() => {
-            const raw = readAccessor(doc, bin, prim.attributes._SKY_EDGE);
-            return Array.from({ length: raw.length / 4 }, (_, i) => raw[i * 4 + 1]!);
-          })(),
-  }));
-  return { glb, parts, scatterGolden };
+  const compiled = verifyWorldScatter(product, query);
+  return { manifest, look: product.look, golden, ...compiled };
 };

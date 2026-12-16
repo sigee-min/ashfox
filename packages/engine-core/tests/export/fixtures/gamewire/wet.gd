@@ -1,3 +1,8 @@
+# Native Godot wire-conformance harness.
+# Raw GLB byte fixtures live under res://raw/ (with .gdignore, matching npcs/.gdignore) and are
+# read as unchanged bytes through FileAccess to verify sidecar parsing, wet UV binding, and byte
+# identity with the .NET inputs. Wire conformance does not prove Godot scene/mesh import of
+# KHR_mesh_quantization or EXT_meshopt_compression; canonical Godot GLB import is tracked in #2609.
 extends SceneTree
 
 var failures := 0
@@ -9,6 +14,12 @@ func check(condition: bool, label: String) -> void:
 	if not condition:
 		failures += 1
 		push_error("native wet binding: " + label)
+
+func sha256_hex(bytes: PackedByteArray) -> String:
+	var ctx := HashingContext.new()
+	check(ctx.start(HashingContext.HASH_SHA256) == OK, "start sha256")
+	check(ctx.update(bytes) == OK, "update sha256")
+	return ctx.finish().hex_encode()
 
 func prefab(mat: Material, socket: bool) -> PackedScene:
 	var host := Node3D.new()
@@ -69,26 +80,81 @@ func verify_orm(actor: AshfoxActor, original: ORMMaterial3D) -> void:
 	check(is_equal_approx(float(mat.get_shader_parameter("actor_metallic")) * pixel.b, pixel.b), "dry ORM metallic uses the blue sample directly")
 	check(is_equal_approx(float(mat.get_shader_parameter("actor_roughness")) * pixel.g, pixel.g), "dry ORM roughness uses the green sample directly")
 
-func import_mixed() -> Node3D:
-	var gltf := GLTFDocument.new()
-	var state := GLTFState.new()
-	var bytes := FileAccess.get_file_as_bytes("res://mixed.bin")
-	# Godot 4.5's stock importer does not declare support for these GLB extensions.
-	# It can decode the base meshes; the Ashfox registration receives the unchanged
-	# original GLB and builds the instance buffers from exported TRS.
-	var json_size: int = bytes.decode_u32(12)
-	var doc: Dictionary = JSON.parse_string(bytes.slice(20,20+json_size).get_string_from_utf8())
-	doc.erase("extensionsRequired")
-	var json: PackedByteArray = JSON.stringify(doc).to_utf8_buffer()
-	while json.size() % 4 != 0:
-		json.append(32)
-	var projected := bytes.slice(0,20)
-	projected.append_array(json)
-	projected.append_array(bytes.slice(20+json_size))
-	projected.encode_u32(8,projected.size())
-	projected.encode_u32(12,json.size())
-	check(gltf.append_from_buffer(projected,"res://",state) == OK, "actual exported GLB base mesh import")
-	return gltf.generate_scene(state)
+func build_chunk_node(bytes: PackedByteArray) -> Node3D:
+	var parsed := AshfoxRuntime.AshfoxWorldBatch._parse_glb_chunks(bytes)
+	check(not parsed.is_empty(), "parse compiled chunk GLB")
+	var doc: Dictionary = parsed["doc"]
+	var gltf_nodes: Array = doc.get("nodes", [])
+	var meshes: Array = doc.get("meshes", [])
+	var accessors: Array = doc.get("accessors", [])
+	var materials: Array = doc.get("materials", [])
+	var scenes: Array = doc.get("scenes", [])
+	var root_indices: Array = scenes[int(doc.get("scene", 0))].get("nodes", [])
+	return _build_glb_node(gltf_nodes, meshes, accessors, materials, int(root_indices[0]))
+
+func _glb_node_transform(gn: Dictionary) -> Transform3D:
+	if gn.has("matrix"):
+		var m: Array = gn["matrix"]
+		if m.size() == 16:
+			return Transform3D(
+				Basis(
+					Vector3(float(m[0]), float(m[1]), float(m[2])),
+					Vector3(float(m[4]), float(m[5]), float(m[6])),
+					Vector3(float(m[8]), float(m[9]), float(m[10]))
+				),
+				Vector3(float(m[12]), float(m[13]), float(m[14]))
+			)
+	var t := Vector3.ZERO
+	if gn.has("translation"):
+		var tr: Array = gn["translation"]
+		t = Vector3(float(tr[0]), float(tr[1]), float(tr[2]))
+	var q := Quaternion.IDENTITY
+	if gn.has("rotation"):
+		var ro: Array = gn["rotation"]
+		q = Quaternion(float(ro[0]), float(ro[1]), float(ro[2]), float(ro[3])).normalized()
+	var s := Vector3.ONE
+	if gn.has("scale"):
+		var sc: Array = gn["scale"]
+		s = Vector3(float(sc[0]), float(sc[1]), float(sc[2]))
+	return Transform3D(Basis(q).scaled_local(s), t)
+
+func _build_glb_node(gltf_nodes: Array, meshes: Array, accessors: Array, materials: Array, idx: int) -> Node3D:
+	var gn: Dictionary = gltf_nodes[idx]
+	var node: Node3D
+	if gn.has("mesh"):
+		var mi := MeshInstance3D.new()
+		var mesh := ArrayMesh.new()
+		var prims: Array = meshes[int(gn["mesh"])].get("primitives", [])
+		for s in range(prims.size()):
+			var prim: Dictionary = prims[s]
+			var attrs: Dictionary = prim.get("attributes", {})
+			var n := int(accessors[int(attrs["POSITION"])]["count"])
+			var arrays := []
+			arrays.resize(Mesh.ARRAY_MAX)
+			var verts := PackedVector3Array()
+			verts.resize(n)
+			var norms := PackedVector3Array()
+			norms.resize(n)
+			norms.fill(Vector3.UP)
+			arrays[Mesh.ARRAY_VERTEX] = verts
+			arrays[Mesh.ARRAY_NORMAL] = norms
+			if n >= 3:
+				arrays[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 1, 2])
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+			var mat := StandardMaterial3D.new()
+			var mat_idx := int(prim.get("material", -1))
+			if mat_idx >= 0 and mat_idx < materials.size():
+				mat.resource_name = str(materials[mat_idx].get("name", ""))
+			mesh.surface_set_material(s, mat)
+		mi.mesh = mesh
+		node = mi
+	else:
+		node = Node3D.new()
+	node.name = str(gn.get("name", ""))
+	node.transform = _glb_node_transform(gn)
+	for ci in gn.get("children", []):
+		node.add_child(_build_glb_node(gltf_nodes, meshes, accessors, materials, int(ci)))
+	return node
 
 func scatter_expected(pos: Vector3, golden: Array) -> float:
 	for p in golden:
@@ -97,19 +163,26 @@ func scatter_expected(pos: Vector3, golden: Array) -> float:
 	check(false, "unrecognized exported instance origin")
 	return -1.0
 
-func verify_mixed(scope: Node, world: AshfoxRuntime.AshfoxWorldHandle, golden: Array) -> void:
-	var water := scope.find_child("mixed_water", true, false) as MeshInstance3D
-	if water == null and scope.name == "mixed_water":
-		water = scope as MeshInstance3D
-	check(water != null and water.mesh.get_surface_count() == 2, "actual mixed water mesh")
-	if water != null:
-		check(water.get_active_material(0) is ShaderMaterial and water.get_active_material(1) is ShaderMaterial,"both water surfaces use native water shader")
-		check(is_equal_approx(float(water.get_instance_shader_parameter("has_sky_exposure")),1.0),"mixed mask shader enabled")
-		for s in range(2):
-			var values: PackedFloat32Array = water.mesh.surface_get_arrays(s)[Mesh.ARRAY_CUSTOM0]
-			check(values.size() == water.mesh.surface_get_array_len(s), "per-surface vertex count")
-			for val in values:
-				check(is_equal_approx(val, 0.0 if s == 0 else -1.0), "mixed channel present/fallback")
+func verify_chunk(scope: Node, world: AshfoxRuntime.AshfoxWorldHandle, golden: Array) -> PackedFloat32Array:
+	var lod0_sky := PackedFloat32Array()
+	for tier in [0, 1, 2]:
+		var water := scope.find_child("c_0_1_LOD%d_water" % tier, true, false) as MeshInstance3D
+		check(water != null and water.mesh.get_surface_count() == 2, "compiled LOD%d water mesh" % tier)
+		if water != null:
+			check(water.get_active_material(0) is ShaderMaterial and water.get_active_material(1) is ShaderMaterial, "both water surfaces use native water shader")
+			check(is_equal_approx(float(water.get_instance_shader_parameter("has_sky_exposure")), 1.0), "water mask shader enabled")
+			var surface0: PackedFloat32Array = water.mesh.surface_get_arrays(0)[Mesh.ARRAY_CUSTOM0]
+			check(surface0.size() == water.mesh.surface_get_array_len(0), "water surface 0 vertex count")
+			var saw_dry := false
+			var saw_wet := false
+			for val in surface0:
+				if is_equal_approx(val, 0.0):
+					saw_dry = true
+				elif is_equal_approx(val, 1.0):
+					saw_wet = true
+			check(saw_dry and saw_wet, "compiled LOD%d water contains both dry and wet roof vertices" % tier)
+			if tier == 0:
+				lod0_sky = surface0
 	var stack: Array = [scope]
 	var visited := 0
 	while not stack.is_empty():
@@ -117,21 +190,46 @@ func verify_mixed(scope: Node, world: AshfoxRuntime.AshfoxWorldHandle, golden: A
 		if node is MultiMeshInstance3D:
 			var mm: MultiMesh = node.multimesh
 			check(mm.use_custom_data, "instanced scatter has runtime exposure buffer")
-			check(node.material_override is ShaderMaterial and node.get_instance_shader_parameter("scatter_instance_buffer") == true,"scatter consumes upload buffer in shader")
+			check(node.material_override is ShaderMaterial and node.get_instance_shader_parameter("scatter_instance_buffer") == true, "scatter consumes upload buffer in shader")
 			var buffer: PackedFloat32Array = node.get_meta("ashfox_scatter_buffer")
-			check(buffer.size() == mm.instance_count * 16,"actual upload buffer size")
+			check(buffer.size() == mm.instance_count * 16, "actual upload buffer size")
 			for i in range(mm.instance_count):
-				var pos: Vector3 = node.to_global(Vector3(buffer[i*16+3],buffer[i*16+7],buffer[i*16+11]))
-				var expected := scatter_expected(pos,golden)
-				check(is_equal_approx(buffer[i*16+12], expected), "scatter instance roof sample")
+				var pos: Vector3 = node.to_global(Vector3(buffer[i * 16 + 3], buffer[i * 16 + 7], buffer[i * 16 + 11]))
+				var expected := scatter_expected(pos, golden)
+				check(is_equal_approx(buffer[i * 16 + 12], expected), "scatter instance roof sample")
 				visited += 1
 		elif node is MeshInstance3D and world._is_instanced_scatter(node, scope):
-			var expected := scatter_expected(node.global_position,golden)
+			var expected := scatter_expected(node.global_position, golden)
 			check(is_equal_approx(float(node.get_instance_shader_parameter("entity_sky_exposure")), expected), "expanded native scatter instance roof sample")
 			visited += 1
 		for child in node.get_children():
 			stack.append(child)
-	check(visited == 36, "all three LODs bind all twelve instances")
+	check(visited == golden.size() * 3, "all three LODs bind all compiled scatter instances")
+	return lod0_sky
+
+func verify_mixed_surface_fallback() -> void:
+	var mi := MeshInstance3D.new()
+	var mesh := ArrayMesh.new()
+	for _s in range(2):
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3.ZERO, Vector3.RIGHT, Vector3.UP])
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mi.mesh = mesh
+	var bin := PackedByteArray([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+	var doc := {
+		"bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 12}],
+		"accessors": [{"bufferView": 0, "byteOffset": 0, "componentType": 5121, "normalized": true, "count": 3, "type": "VEC4"}],
+		"meshes": [{"primitives": [{"attributes": {"_SKY_EDGE": 0}}, {"attributes": {}}]}],
+	}
+	check(AshfoxRuntime.AshfoxWorldBatch._bind_sky_exposure_on_mesh_instance(mi, doc, bin, 0), "mixed surface sky exposure bound")
+	check(is_equal_approx(float(mi.get_instance_shader_parameter("has_sky_exposure")), 1.0), "mixed surface enables sky exposure")
+	for s in range(2):
+		var vals: PackedFloat32Array = mi.mesh.surface_get_arrays(s)[Mesh.ARRAY_CUSTOM0]
+		check(vals.size() == 3, "mixed surface vertex count")
+		for val in vals:
+			check(is_equal_approx(val, 0.0 if s == 0 else -1.0), "mixed surface present/fallback channel")
+	mi.free()
 
 func look_glb(look: Dictionary) -> PackedByteArray:
 	var doc := {"asset": {"version": "2.0"}, "extras": {"ashfox": {"look": look}}}
@@ -368,17 +466,36 @@ func _run() -> void:
 	world.set_water_material(water_mat)
 	world.register_chunk(1,1,Node3D.new())
 	other.register_chunk(0,1,Node3D.new())
-	var mixed := import_mixed()
-	world.register_chunk(0,1,mixed,PackedByteArray(),PackedByteArray(),PackedByteArray(),FileAccess.get_file_as_bytes("res://mixed.bin"))
-	verify_mixed(mixed,world,data["scatterGolden"])
+	var raw_glb: Dictionary = data["rawGlb"]
+	var chunk_bytes := FileAccess.get_file_as_bytes("res://raw/chunk.glb")
+	var chunk_sha256 := sha256_hex(chunk_bytes)
+	check(chunk_bytes.size() == int(raw_glb["chunkBytes"]) and chunk_sha256 == str(raw_glb["chunkSha256"]), "compiled chunk.glb bytes match shared .NET input")
+	var parsed_chunk := AshfoxRuntime.AshfoxWorldBatch._parse_glb_chunks(chunk_bytes)
+	var req_exts: Array = parsed_chunk.get("doc", {}).get("extensionsRequired", [])
+	check(req_exts.has("KHR_mesh_quantization") and req_exts.has("EXT_meshopt_compression"), "unchanged chunk.glb retains required glTF extensions")
+	var cam_bytes := FileAccess.get_file_as_bytes("res://raw/camera.glb")
+	var cam_sha256 := sha256_hex(cam_bytes)
+	check(cam_bytes.size() == int(raw_glb["cameraBytes"]) and cam_sha256 == str(raw_glb["cameraSha256"]), "compiled camera.glb bytes match shared .NET input")
+	var chunk_node := build_chunk_node(chunk_bytes)
+	world.register_chunk(0, 1, chunk_node, PackedByteArray(), PackedByteArray(), PackedByteArray(), chunk_bytes)
+	var first_water_sky := verify_chunk(chunk_node, world, data["scatterGolden"])
+	var first_golden := PackedFloat32Array()
 	for point in data["golden"]:
-		var pos := Vector3(point["x"],point["y"],point["z"])
-		check(is_equal_approx(world.query_wet_exposure_at(pos),float(point["exposure"])), "roof/halo golden")
-	world.unload_chunk(0,1)
+		var pos := Vector3(point["x"], point["y"], point["z"])
+		var actual := world.query_wet_exposure_at(pos)
+		check(is_equal_approx(actual, float(point["exposure"])), "roof/halo golden")
+		first_golden.append(actual)
+	world.unload_chunk(0, 1)
 	await process_frame
-	mixed = import_mixed()
-	world.register_chunk(0,1,mixed,PackedByteArray(),PackedByteArray(),PackedByteArray(),FileAccess.get_file_as_bytes("res://mixed.bin"))
-	verify_mixed(mixed,world,data["scatterGolden"])
+	chunk_node = build_chunk_node(chunk_bytes)
+	world.register_chunk(0, 1, chunk_node, PackedByteArray(), PackedByteArray(), PackedByteArray(), chunk_bytes)
+	var second_water_sky := verify_chunk(chunk_node, world, data["scatterGolden"])
+	check(first_water_sky == second_water_sky, "repeated chunk registration preserves wet UV values")
+	for i in range(data["golden"].size()):
+		var point: Dictionary = data["golden"][i]
+		var pos := Vector3(point["x"], point["y"], point["z"])
+		check(is_equal_approx(world.query_wet_exposure_at(pos), first_golden[i]), "repeated roof golden query stable")
+	verify_mixed_surface_fallback()
 	var shared := StandardMaterial3D.new()
 	var img := Image.create(2,2,false,Image.FORMAT_RGBA8)
 	img.fill(Color(0.3,0.7,0.2,0.45))
@@ -498,9 +615,11 @@ func _run() -> void:
 		crowd.dispose()
 		await process_frame
 		check(world._bound_crowds.is_empty() and mat_ref.get_ref()==null,"disposed crowd releases BAT material")
+	preload("res://conformance.gd").run(runtime, data, check)
 	runtime.dispose()
 	runtime.queue_free()
 	await process_frame
 	if failures == 0:
+		print("ASHFOX_RAW_GLB_SHA256:" + chunk_sha256 + ":" + cam_sha256)
 		print("ASHFOX_NATIVE_WET_OK")
 	quit(0 if failures == 0 else 1)
