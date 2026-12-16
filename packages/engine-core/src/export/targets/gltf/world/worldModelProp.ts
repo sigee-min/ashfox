@@ -97,11 +97,9 @@ interface FlattenedPrim {
   readonly emissive: boolean;
 }
 
-type PropRaster = CanonicalTextureRaster | TexturePbrMapRaster;
-
 interface RasterSampleCache {
-  readonly rasterize: (tex: TextureAsset) => PropRaster;
-  readonly rasters: Map<string, PropRaster>;
+  readonly doc: ProjectDocument;
+  readonly rasters: Map<string, CanonicalTextureRaster>;
 }
 
 const DEFAULT_ALBEDO: LinearRgb = linearFactor(0.75, 0.75, 0.75);
@@ -236,10 +234,10 @@ const computePropBounds = (
   };
 };
 
-const getRaster = (cache: RasterSampleCache, tex: TextureAsset): PropRaster => {
+const getRaster = (cache: RasterSampleCache, tex: TextureAsset): CanonicalTextureRaster => {
   const existing = cache.rasters.get(tex.id);
   if (existing) return existing;
-  const raster = cache.rasterize(tex);
+  const raster = rasterizeTexture(cache.doc, tex);
   cache.rasters.set(tex.id, raster);
   return raster;
 };
@@ -251,7 +249,7 @@ const texelIndex = (u: number, v: number, width: number, height: number): number
 };
 
 const sampleCorner = (
-  raster: PropRaster | undefined,
+  raster: CanonicalTextureRaster | undefined,
   u: number,
   v: number,
   material: ReturnType<typeof createSrgbTexelAverage>,
@@ -357,28 +355,19 @@ export const compileModelToPropBundle = (model: CompiledModel): ModelPropBundle 
   const doc = compiledModelToProjectDocument(model);
   const prims = collectFlattenedPrimitives(doc, model);
   const { yOffset, bounds } = computePropBounds(prims, modelFrame(model).localOffsetY);
-  const bundle = flattenProp(prims, bounds, yOffset, (tex) => rasterizeTexture(doc, tex));
-  bundleCache.set(model, bundle);
-  return bundle;
-};
-
-export const flattenProp = (
-  prims: readonly FlattenedPrim[],
-  bounds: PropBounds,
-  yOffset: number,
-  rasterize: RasterSampleCache['rasterize'],
-): ModelPropBundle => {
   const solidDraft = createDraft();
   const emissiveDraft = createDraft();
-  const cache: RasterSampleCache = { rasterize, rasters: new Map() };
+  const cache: RasterSampleCache = { doc, rasters: new Map() };
   for (const item of prims) {
     emitFlattenedPrimitive(item, item.emissive ? emissiveDraft : solidDraft, yOffset, cache);
   }
-  return {
+  const bundle = {
     solid: finishDraft(solidDraft),
     ...(emissiveDraft.indices.length > 0 ? { emissive: finishDraft(emissiveDraft) } : {}),
     bounds,
   };
+  bundleCache.set(model, bundle);
+  return bundle;
 };
 
 // Split repeated faces before packing. Structure vertex colors already carry sky and AO.

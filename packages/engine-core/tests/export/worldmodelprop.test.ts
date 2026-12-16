@@ -1,5 +1,3 @@
-import { flattenProp } from '../../src/export/targets/gltf/world/worldModelProp';
-import { publishReadonly } from '../../src/readonlyBuffer';
 import { srgbChannelToLinear } from '../../src/textures/colorSpace';
 import { testFixtures } from '../support/fixtures';
 import assert from 'node:assert/strict';
@@ -189,7 +187,10 @@ const village = (center: 'none' | 'well', provider?: string) => {
   const { config, files } = benchWorkspace([{ ...world, source }], true);
   const providers = files.map((file) =>
     file.path === benchA || file.path === benchB
-      ? { ...file, source: file.source.replace('model village_bench', 'model village_lantern') }
+      ? {
+          ...file,
+          source: file.source.replace('model village_bench', 'model village_lantern'),
+        }
       : file,
   );
   return prepareWorldWorkspaceEntry(JSON.stringify(config), providers, loadStdLibsCached());
@@ -415,66 +416,98 @@ console.log(
   `worldmodelprop: 5 POI models, 4 std/model/prop/* props, WorldProduct.models, ${MEDIEVAL_PROPS.length} medieval props and ${catalogAssets.length}/${catalogAssets.length} catalog props passed`,
 );
 
-// Opposite diagonals of the same upright quad must interpolate the same linear-light ramp.
-const quad = (indices: number[], bottom: number, top: number) => {
-  const tex = Object.values(everyProp.get('wall_lantern')!.textures)[0]!;
-  const prim = {
-    indices,
-    positions: [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 0],
-    normals: Array(5).fill([0, 0, 1]).flat(),
-    // Vertex 4 duplicates vertex 0 across a UV seam.
-    uvs: [0, 0, 1, 0, 1, 1, 0, 1, 0, 1],
-  };
-  let reads = 0;
-  const result = flattenProp(
-    [{ prim, tex, emissive: false }],
-    { min: [0, 0, 0], max: [1, 1, 0], size: [1, 1, 0] },
-    0,
-    () => {
-      reads++;
-      return {
-        width: 1,
-        height: 2,
-        rgba: publishReadonly(new Uint8Array([bottom, 0, 0, 255, top, 0, 0, 255])),
-      };
-    },
-  ).solid;
-  assert.equal(reads, 1);
-  assert.deepEqual(
-    result.positions,
-    indices.flatMap((i) => prim.positions.slice(3 * i, 3 * i + 3)),
-  );
-  assert.deepEqual(result.indices, [0, 1, 2, 3, 4, 5]);
-  const colors = Array.from(result.colors.values);
-  for (const [i, v] of indices.entries()) {
-    assert.deepEqual(colors.slice(i * 4 + 1, i * 4 + 4), [0, 0, 1]);
-    assert.ok(Math.abs(colors[i * 4]! - srgbChannelToLinear((v < 2 ? bottom : top) / 255)) < 1e-6);
-  }
-  return colors.filter((_, i) => i % 4 === 0);
+// Opposite faces split the vertical ramp along opposite diagonals in world space.
+// The east face reverses the ramp at the shared edge to exercise UV seams.
+const model: import('../../src/model/compiled').CompiledModel = modelProd.model;
+const texture = Object.values(model.textures)[0]!;
+const face = {
+  enabled: true,
+  textureId: texture.id,
+  uv: [0, 0, 2, 2] as const,
 };
+const off = { enabled: false, textureId: null };
+const box: import('../../src/model').SceneNode = {
+  id: 'box',
+  name: 'box',
+  kind: 'cube',
+  parentId: null,
+  visible: true,
+  boxUv: false,
+  geometryMode: 'axis-box',
+  bounds: { from: [0, 0, 0], to: [16, 16, 16] },
+  inflate: 0,
+  mirror: false,
+  transform: {
+    position: [0, 0, 0],
+    rotation: [0, 0, 0],
+    scale: [1, 1, 1],
+    pivot: [0, 0, 0],
+  },
+  faces: {
+    north: face,
+    south: face,
+    east: { ...face, rotation: 180 as const },
+    west: off,
+    up: off,
+    down: off,
+  },
+};
+const red = (byte: number) => '#' + byte.toString(16) + '0000';
 for (const [bottom, top] of [
   [64, 192],
   [128, 128],
 ] as const) {
-  const a = quad([0, 1, 2, 0, 2, 3], bottom, top);
-  const b = quad([0, 1, 3, 1, 2, 3], bottom, top);
-  // Sample (0.5,y) on both sides of both diagonals.
-  for (const y of [0.25, 0.75]) {
-    const left =
-      y < 0.5
-        ? 0.5 * a[0]! + (0.5 - y) * a[1]! + y * a[2]!
-        : (1 - y) * a[3]! + 0.5 * a[4]! + (y - 0.5) * a[5]!;
-    const right =
-      y < 0.5
-        ? (0.5 - y) * b[0]! + 0.5 * b[1]! + y * b[2]!
-        : (1 - y) * b[3]! + (y - 0.5) * b[4]! + 0.5 * b[5]!;
-    assert.ok(Math.abs(left - right) < 1e-6);
-    assert.ok(
-      Math.abs(
-        left - ((1 - y) * srgbChannelToLinear(bottom / 255) + y * srgbChannelToLinear(top / 255)),
-      ) < 1e-6,
-    );
+  const result: ModelPropBundle['solid'] = compileModelToPropBundle({
+    ...model,
+    scene: { roots: [box.id], nodes: { [box.id]: box } },
+    textures: {
+      [texture.id]: {
+        ...texture,
+        width: 2,
+        height: 2,
+        renderMode: 'default',
+        raster: {
+          background: red(bottom),
+          backgroundAlpha: 255,
+          canvasDetails: [
+            {
+              id: 'top',
+              color: red(top),
+              alpha: 255,
+              x: 0,
+              y: 0,
+              width: 2,
+              height: 1,
+            },
+          ],
+        },
+      },
+    },
+  }).solid;
+  assert.deepEqual(
+    result.indices,
+    Array.from({ length: 18 }, (_, i) => i),
+  );
+  const colors = Array.from(result.colors.values);
+  for (const i of result.indices) {
+    const y = result.positions[3 * i + 1]!;
+    const reversed = result.normals[3 * i] === 1;
+    const byte = (y === 1) !== reversed ? top : bottom;
+    assert.deepEqual(colors.slice(i * 4 + 1, i * 4 + 4), [0, 0, 1]);
+    assert.ok(Math.abs(colors[i * 4]! - srgbChannelToLinear(byte / 255)) < 1e-6);
+  }
+  // At x = 0.5 the midpoint of each triangle's horizontal edge lies above
+  // or below the diagonal midpoint. Interpolate halfway between them.
+  for (const start of [0, 6]) {
+    const r = (corner: number) => colors[(start + corner) * 4]!;
+    const middle = (r(0) + r(2)) / 2;
+    for (const [edge, y] of [
+      [(r(0) + r(1)) / 2, 0.25],
+      [(r(4) + r(5)) / 2, 0.75],
+    ] as const) {
+      const expected =
+        (1 - y) * srgbChannelToLinear(bottom / 255) + y * srgbChannelToLinear(top / 255);
+      assert.ok(Math.abs((edge + middle) / 2 - expected) < 1e-6);
+    }
   }
 }
-const seam = quad([0, 1, 2, 4, 2, 3], 64, 192);
-assert.notEqual(seam[0], seam[3]);
