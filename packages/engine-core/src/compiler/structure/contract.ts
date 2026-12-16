@@ -23,6 +23,7 @@ import type {
 } from './interior/contract';
 import type { CompiledInteriorRoom } from './interior/types';
 import type { AuthoredCanopyLobe } from '../tree/crownLobes';
+import type { TreeHierarchy } from '../tree/treeHierarchy';
 
 type StructureAuditPillarId = 'architecture' | 'facade' | 'interior' | 'craft';
 
@@ -178,6 +179,10 @@ export interface StructureGrid {
   readonly interiors?: readonly CompiledInteriorRoom[];
   /** Authored crown lobes recorded from `canopy` ops (empty/omitted for non-foliage structures). */
   readonly crownLobes?: readonly AuthoredCanopyLobe[];
+  /** Deterministic subvoxel tapered tree hierarchy built from `limb` and `canopy` ops. */
+  readonly treeHierarchy?: TreeHierarchy;
+  /** Sparse linear voxel indices reserved as carved/protected air (honored by `.nbt` rasterization). */
+  readonly protectedAirIndices?: readonly number[];
 }
 
 export interface DecodedStructureNbt {

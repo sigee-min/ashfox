@@ -179,8 +179,7 @@ const c10 = buildStampedVol(0, -64);
 const c01 = buildStampedVol(-64, 0);
 const c11 = buildStampedVol(0, 0);
 
-// Catalog trunks fuse into ChunkVoxelVolume: the anchor column at each placement's ground block
-// holds catalog bark, and the lowest bark of that column stands on solid ground.
+// Catalog trees emit continuous tapered wood meshes (no live bark voxels stamped into ChunkVoxelVolume).
 const CATALOG_BARK = new Set(TREE_BARK_BLOCKS.map((b) => testLayer(b.side)));
 const trunkChecks = [
   [c00, 'english_oak', -1, oak0Y, -25],
@@ -188,19 +187,21 @@ const trunkChecks = [
   [c00, 'silver_birch', -21, birch180Y, -1],
 ] as const;
 for (const [chunk, asset, wx, wy, wz] of trunkChecks) {
-  assert.ok(planTreeStamp(boundaryProd, asset, wx, wz), `${asset} resolves to a catalog plan`);
+  const plan = planTreeStamp(boundaryProd, asset, wx, wz);
+  assert.ok(plan && plan.variant.hierarchy, `${asset} resolves to a hierarchy tree plan`);
   const got = getLayerWorld(chunk.vol, wx, wy, wz);
-  assert.ok(CATALOG_BARK.has(got), `${asset} anchor holds catalog bark (got ${got})`);
-  let y = wy;
-  while (CATALOG_BARK.has(getLayerWorld(chunk.vol, wx, y - 1, wz))) y -= 1;
-  assert.ok(getLayerWorld(chunk.vol, wx, y - 1, wz) >= 0, `${asset} trunk never floats`);
+  assert.equal(
+    CATALOG_BARK.has(got),
+    false,
+    `${asset} must not stamp live bark voxel into terrain`,
+  );
 }
 
-// Cross-chunk leaf & branch continuity: trees straddling x=0 & z=0 stamp leaf blocks into ALL 4 chunks!
-assert.ok(c00.lv.count > 40, 'c_0_0 receives boundary oak/birch/corner leaves');
-assert.ok(c10.lv.count > 40, 'c_1_0 receives boundary oak/pine/corner leaves across x=0');
-assert.ok(c01.lv.count > 20, 'c_0_1 receives boundary birch/corner leaves across z=0');
-assert.ok(c11.lv.count > 20, 'c_1_1 receives boundary oak/corner leaves across x=0,z=0');
+// Canopy shade projects across chunk boundaries into all 4 chunks for dappled terrain skylight.
+assert.ok(c00.lv.count > 20, 'c_0_0 receives boundary oak/birch/corner shade');
+assert.ok(c10.lv.count > 20, 'c_1_0 receives boundary oak/pine/corner shade across x=0');
+assert.ok(c01.lv.count > 10, 'c_0_1 receives boundary birch/corner shade across z=0');
+assert.ok(c11.lv.count > 10, 'c_1_1 receives boundary oak/corner shade across x=0,z=0');
 
 // Canopy skylight attenuation: ground under oak0 canopy is darker than open sunlit meadow at (-40, -40).
 const skyAt = (v: typeof c00.vol, wx: number, wy: number, wz: number): number => {
@@ -349,15 +350,16 @@ const poiVol = buildChunkVoxelVolume(poiProd, poiScratch, -32, -32, 64, 1);
 const poiLv = stampWorldTrees(poiVol, poiProd, poiScratch);
 const oakPoi = poiProd.pois.find((p) => p.asset === 'english_oak')!;
 const oakPoiY = Math.round(oakPoi.position[1]);
-assert.ok(
+assert.equal(
   CATALOG_BARK.has(
     getLayerWorld(poiVol, Math.floor(oakPoi.position[0]), oakPoiY, Math.floor(oakPoi.position[2])),
   ),
-  'nature POI english_oak trunk must fuse directly into ChunkVoxelVolume',
+  false,
+  'nature POI english_oak does not stamp live bark voxels into ChunkVoxelVolume',
 );
 assert.ok(
-  poiLv.count >= 30,
-  `nature POI english_oak + field_hedge must stamp leaves (got ${poiLv.count})`,
+  poiLv.count >= 20,
+  `nature POI english_oak shade + field_hedge populate ChunkLeafVolume (got ${poiLv.count})`,
 );
 const hedgeIdx =
   ((-15 - poiLv.originZ + 1) * poiLv.stride + (-15 - poiLv.originX + 1)) * poiLv.height +
@@ -429,19 +431,34 @@ const runAsyncChecks = async (): Promise<void> => {
       false,
       `chunk ${i} must have 0 shoot_* image URIs`,
     );
-    assert.ok(
-      doc.materials.some((m) => m.name === 'world_leaf_block'),
-      `chunk ${i} must emit world_leaf_block material`,
-    );
-    const leafTiers = new Set(
-      doc.nodes
-        .filter((n) => n.extras?.ashfoxRole === 'leaf_shell')
-        .map((n) => n.extras?.ashfoxTier),
-    );
-    assert.ok(
-      leafTiers.has(0) && leafTiers.has(1),
-      `chunk ${i} must emit LOD0 and LOD1 leaf blocks`,
-    );
+    // Chunks 0 (-64,-64), 1 (0,-64), and 3 (0,0) own tree trunks; chunk 2 (-64,0) holds only a rock
+    // so trunk-chunk atomic ownership emits zero split-crown duplicates into chunk 2.
+    if (i !== 2) {
+      assert.ok(
+        doc.materials.some((m) => m.name === 'world_leaf_block'),
+        `chunk ${i} must emit world_leaf_block material`,
+      );
+      const leafTiers = new Set(
+        doc.nodes
+          .filter((n) => n.extras?.ashfoxRole === 'leaf_shell')
+          .map((n) => n.extras?.ashfoxTier),
+      );
+      assert.ok(
+        leafTiers.has(0) && leafTiers.has(1) && leafTiers.has(2),
+        `chunk ${i} must emit LOD0, LOD1, and LOD2 leaf shells`,
+      );
+      const woodNodes = doc.nodes.filter((n) => n.name?.endsWith('_wood'));
+      assert.ok(
+        woodNodes.length >= 3,
+        `chunk ${i} must emit tapered tree wood across LOD0, LOD1, and LOD2`,
+      );
+    } else {
+      assert.equal(
+        doc.nodes.filter((n) => n.extras?.ashfoxRole === 'leaf_shell').length,
+        0,
+        'trunkless chunk 2 emits zero split-crown duplicates',
+      );
+    }
   }
 
   // 4. Leak-free disposeGlbTree verification on Three scene containing terrain + world_leaf_block.

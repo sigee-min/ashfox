@@ -2,6 +2,7 @@ import { lookPresets } from '../support/defaults';
 import { lookSpec, STD_INDEX } from '../support/defaults';
 import { propSource } from '../support/propmodel';
 import { treeSource } from '../support/stamps';
+import { loadStdLibsCached } from '../support/showcasecache';
 import { mock } from 'node:test';
 const sourceLexer: typeof import('../../src/project/source/lexer') = require('../../src/project/source/lexer');
 import assert from 'node:assert/strict';
@@ -353,6 +354,10 @@ assert.equal(falloffs.size, lookPresets.length, 'each authored std falloff is di
   // Imported anchor stage values stay authoritative in modern urban worlds, including a fog
   // override below the urban non-anchor density floor. Test the product and its runtime manifest.
   const urban = new Map(files);
+  for (const [spec, source] of loadStdLibsCached()) {
+    const p = virtualLibraryLogicalPath(spec);
+    if (!urban.has(p)) urban.set(p, { path: p, source });
+  }
   const structurePath = 'assets/structures/hall.ashfox';
   urban.set(structurePath, {
     path: structurePath,

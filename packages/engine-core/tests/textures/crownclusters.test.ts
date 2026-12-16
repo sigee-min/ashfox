@@ -33,7 +33,7 @@ structure crown_probe {
     bark = oak_log;
     leaf = oak_leaves;
   }
-  limb { from = (5b, -2b, 5b); to = (5b, 8b, 5b); radius = 1; end_radius = 0; block = bark; }
+  limb { from = (5b, -2b, 5b); to = (5b, 8b, 5b); radius = 0.52; end_radius = 0.22; block = bark; }
   canopy { at = (5b, 9b, 5b); radii = (3, 2, 3); block = leaf; density = 86; hollow = 24; }
   canopy { at = (3b, 8b, 5b); radii = (2, 2, 2); block = leaf; density = 82; hollow = 26; }
 }`;
@@ -212,6 +212,11 @@ world lod2_crown_coverage_probe {
   const lod0 = buildVoxelRegionMesh(world, -32, -32, 64, 1);
   const lod2 = buildVoxelRegionMesh(world, -32, -32, 64, 4, { downsample });
   assert.ok(lod0.leaves && lod2.leaves, 'both LOD0 and LOD2 emit crown cluster meshes');
+  assert.ok(lod0.treeWood && lod2.treeWood, 'both LOD0 and LOD2 emit tapered tree wood');
+  assert.ok(
+    lod0.treeWood.indices.length > lod2.treeWood.indices.length && lod2.treeWood.indices.length > 0,
+    'LOD2 wood simplifies while keeping visible trunks/boughs',
+  );
 
   // Inspect the exact coarse LOD2 voxel volume for any coarse bark voxels sticking out of crowns.
   const coarseVol = coarsePipeline(world, 16, 4, downsample).prepare(-32, -32).vol;
@@ -305,25 +310,13 @@ world lod2_crown_coverage_probe {
       Math.abs(cy2 - cy0) <= 1.2,
       `${poi.name} LOD2 crown centroid Y (${cy2.toFixed(2)}) stays aligned with LOD0 (${cy0.toFixed(2)})`,
     );
-    for (const box of barkBoxes) {
-      const nearTree =
-        box.x1 > b0.minX - 4 &&
-        box.x0 < b0.maxX + 4 &&
-        box.z1 > b0.minZ - 4 &&
-        box.z0 < b0.maxZ + 4;
-      if (!nearTree) continue;
-      const protrudesOutsideCrown =
-        box.x0 < b2.minX ||
-        box.x1 > b2.maxX ||
-        box.z0 < b2.minZ ||
-        box.z1 > b2.maxZ ||
-        box.y1 > b2.minY + (b2.maxY - b2.minY) * 0.5;
-      assert.equal(
-        protrudesOutsideCrown,
-        false,
-        `${poi.name} coarse LOD2 bark box [${box.x0}..${box.x1}, ${box.y0}..${box.y1}, ${box.z0}..${box.z1}] must not protrude outside crown`,
-      );
-    }
+    const w2 = boundsFor(lod2.treeWood.positions, tx, tz, 9);
+    assert.ok(w2.count > 0, `${poi.name} emits visible LOD2 trunk/limb wood`);
+    assert.ok(
+      w2.maxY >= b2.minY - 0.5,
+      `${poi.name} LOD2 trunk/limb (${w2.maxY.toFixed(2)}) reaches its crown (${b2.minY.toFixed(2)})`,
+    );
+    assert.equal(barkBoxes.length, 0, 'live hierarchy trees stamp zero coarse voxel bark boxes');
   }
 }
 

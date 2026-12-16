@@ -64,7 +64,9 @@ type TreeUseResolution =
   | null;
 
 const importHint = (id: TreeSpeciesId): string =>
-  `add import "../structures/trees/${id}.ashfox" as ${id}`;
+  id === 'urban_street_tree'
+    ? `add import "std/asset/street/${id}" as ${id}`
+    : `add import "std/asset/tree/${id}" as ${id}`;
 
 const paletteSpecies = (
   growth: Growth,

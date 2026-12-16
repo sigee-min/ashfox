@@ -487,8 +487,9 @@ const slope = evaluateWorldAudit(archWorld).hardGates.find((gate) => gate.id ===
 assert.ok(slope.passed, slope.message);
 const arch = terrainMetrics(archWorld);
 assert.ok(arch.gate.passed, arch.gate.message);
-// Pin each tier independently for the integer west_tradeway approach ramps and LOD2 coarse-bark culling.
-assert.deepEqual(arch.unlitSkirtsByLod, [37, 97, 46]);
+// Pin each tier independently for the integer west_tradeway approach ramps; live trees no longer
+// stamp bark voxels into ChunkVoxelVolume, eliminating the 37 LOD0 and 56 LOD1 bark-seam skirts.
+assert.deepEqual(arch.unlitSkirtsByLod, [0, 41, 46]);
 assert.ok(arch.indices.after > arch.indices.before);
 assert.ok(arch.positions.after > arch.positions.before);
 assert.ok((arch.indices.after - arch.indices.before) * 200 <= arch.indices.before);

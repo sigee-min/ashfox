@@ -4,6 +4,7 @@ import { compareText } from '@ashfox/internal-contracts';
 import type { CompiledModel } from '../../../model/compiled';
 import { packStructureBatches } from './atlas';
 import { emitStructureCrownBatch } from './structureCrown';
+import { emitStructureTreeWood } from './structureTreeWood';
 import { BatchStore, finalizeBatchDraft } from './batch';
 import { describeBlockState, type BlockDescriptor } from '../tiles/blocks';
 import type {
@@ -107,6 +108,15 @@ const buildTier = (
   const vol = grid.size[0] * grid.size[1] * grid.size[2];
   const vis = new Uint8Array(vol);
   for (let i = 0; i < vol; i += 1) other += emitNonFull(ctx, vis, i);
+  const woodQuads = emitStructureTreeWood(
+    grid,
+    light,
+    ctx.nonRep,
+    horizon ? 2 : 1,
+    grid.size[1],
+    horizon,
+    catalog,
+  );
   const packed = packTier(ctx, tileTextureCache);
   const crown = emitStructureCrownBatch(catalog, grid, light, horizon ? 2 : 1);
   const allBatches = crown.batch ? [...packed.batches, crown.batch] : packed.batches;
@@ -117,8 +127,8 @@ const buildTier = (
     batches: sortedBatches,
     textures: crown.batch ? { ...packed.textures, ...crown.textures } : packed.textures,
     instances: buildInstances(grid, light, models, horizon),
-    rawFaceCount: raw + other,
-    mergedQuadCount: merged + other,
+    rawFaceCount: raw + other + woodQuads,
+    mergedQuadCount: merged + other + woodQuads,
     trimCount: 0,
   };
 };

@@ -48,7 +48,7 @@ const expectImportFailure = (
 // A species id without its species import names the missing import.
 expectImportFailure('species without import', treeWorld([], SCATTER('scots_pine')), [
   'scatter grove asset scots_pine',
-  'import "../structures/trees/scots_pine.ashfox" as scots_pine',
+  'import "std/asset/tree/scots_pine" as scots_pine',
   'scots_pine not imported',
 ]);
 expectImportFailure(

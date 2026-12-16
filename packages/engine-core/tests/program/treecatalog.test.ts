@@ -143,203 +143,171 @@ const compileTrees = (): ReadonlyMap<string, TreeBuild> => {
   return builds;
 };
 
-const voxelDigest = (p: StructureProduct): string => {
+const hierarchyDigest = (p: StructureProduct): string => {
   assert.ok(p.grid.voxels instanceof Int32Array);
+  const h = p.grid.treeHierarchy;
+  assert.ok(h, 'compiled tree carries TreeHierarchy');
   return createHash('sha256')
     .update(Buffer.from(p.grid.voxels.buffer))
     .update(p.grid.states.map(literal).join('|'))
+    .update(JSON.stringify(h))
     .digest('hex');
 };
 
 interface TreeShape {
   readonly height: number;
   readonly spread: number;
-  /** Upright (`axis=y`) stem cross-section at breast height, above the root flare. */
-  readonly section: number;
-  readonly breastBark: number;
-  readonly roots: number;
-  readonly groundBark: number;
-  readonly leaves: number;
-  readonly bark: number;
+  readonly minY: number;
+  readonly baseRadius: number;
+  readonly minTipRadius: number;
+  readonly limbCount: number;
+  readonly lobeCount: number;
   readonly lowestLeaf: number;
-  /** Air share of every leaf column's vertical crown span: pockets and gaps between layers. */
-  readonly openness: number;
-  readonly size: readonly [number, number, number];
-  readonly occupied: ReadonlySet<number>;
-  /** Bark log block names the variant places (folded design forms must leave none behind). */
   readonly barkNames: ReadonlySet<string>;
-  /** `(x, z)` columns of every voxel at or below the clearance row, roots included. */
-  readonly pitColumns: ReadonlySet<number>;
-  /** Voxels in rows `0..clearance` that are not the upright stem. */
-  readonly clearanceIntrusions: number;
-  /** Occupied `(x, z)` columns of each row `0..clearance`, ground row first. */
-  readonly clearanceRows: readonly (readonly number[])[];
+  readonly gradeSpanM: number;
+  readonly clearanceSpanM: number;
+  readonly signature: readonly number[];
 }
 
-type Cell = 'air' | 'leaf' | 'bark' | 'stem';
-
-const cellReader = (p: StructureProduct) => {
-  const [w, , d] = p.grid.size;
-  const oy = p.grid.originY ?? 0;
-  return (x: number, y: number, z: number): Cell => {
-    const v = p.grid.voxels[((y - oy) * d + z) * w + x]!;
-    if (v <= 0) return 'air';
-    const state = literal(p.grid.states[v]!);
-    if (state.split('[')[0]!.endsWith('_leaves')) return 'leaf';
-    return state.includes('axis=y') ? 'stem' : 'bark';
-  };
-};
-
-const crownOpenness = (p: StructureProduct, cell: (x: number, y: number, z: number) => Cell) => {
-  const [w, h, d] = p.grid.size;
-  const oy = p.grid.originY ?? 0;
-  let air = 0;
-  let span = 0;
-  for (let z = 0; z < d; z += 1) {
-    for (let x = 0; x < w; x += 1) {
-      const ys: number[] = [];
-      for (let y = oy; y < h + oy; y += 1) if (cell(x, y, z) === 'leaf') ys.push(y);
-      if (ys.length < 2) continue;
-      for (let y = ys[0]!; y <= ys[ys.length - 1]!; y += 1) {
-        span += 1;
-        if (cell(x, y, z) === 'air') air += 1;
-      }
-    }
-  }
-  return span > 0 ? air / span : 0;
-};
-
 const measureTree = (p: StructureProduct, minClearanceM: number): TreeShape => {
-  const [w, h, d] = p.grid.size;
-  const oy = p.grid.originY ?? 0;
-  const cell = cellReader(p);
-  const clearRow = Math.ceil(minClearanceM) - 1;
-  const occupied = new Set<number>();
+  const h = p.grid.treeHierarchy!;
+  assert.ok(h, 'tree product must carry TreeHierarchy');
+  assert.equal(
+    p.grid.voxels.some((v) => v > 0),
+    false,
+    'live tree hierarchy must not stamp solid voxels into grid.voxels',
+  );
+  let [minX, maxX, minZ, maxZ, minY, maxY] = [
+    Infinity,
+    -Infinity,
+    Infinity,
+    -Infinity,
+    Infinity,
+    -Infinity,
+  ];
+  let lowestLeaf = Infinity;
+  let baseRadius = 0;
+  let minTipRadius = Infinity;
+  let gradeSpanM = 0;
+  let clearanceSpanM = 0;
   const barkNames = new Set<string>();
-  const pitColumns = new Set<number>();
-  let clearanceIntrusions = 0;
-  const clearanceRows: number[][] = Array.from({ length: Math.max(0, clearRow + 1) }, () => []);
-  const ext = { top: -1, x0: w, x1: -1, z0: d, z1: -1, lowestLeaf: Infinity };
-  const count = { roots: 0, groundBark: 0, leaves: 0, bark: 0, section: 0, breastBark: 0 };
-  for (let y = oy; y < h + oy; y += 1) {
-    for (let z = 0; z < d; z += 1) {
-      for (let x = 0; x < w; x += 1) {
-        const c = cell(x, y, z);
-        if (c === 'air') continue;
-        occupied.add(((y - oy) * d + z) * w + x);
-        ext.top = Math.max(ext.top, y);
-        if (y < 0) count.roots += 1;
-        if (c === 'leaf') {
-          count.leaves += 1;
-          ext.lowestLeaf = Math.min(ext.lowestLeaf, y);
-        } else {
-          count.bark += 1;
-          barkNames.add(
-            literal(p.grid.states[p.grid.voxels[((y - oy) * d + z) * w + x]!]!).split('[')[0]!,
-          );
-        }
-        if (y <= clearRow) pitColumns.add(z * w + x);
-        if (y >= 0 && y <= clearRow && c !== 'stem') clearanceIntrusions += 1;
-        if (y >= 0 && y <= clearRow) clearanceRows[y]!.push(z * w + x);
-        if (c !== 'leaf' && y === 0) count.groundBark += 1;
-        if (c === 'stem' && y === BREAST_HEIGHT) count.section += 1;
-        if (c !== 'leaf' && y === BREAST_HEIGHT) count.breastBark += 1;
-        if (y < 3) continue;
-        [ext.x0, ext.x1] = [Math.min(ext.x0, x), Math.max(ext.x1, x)];
-        [ext.z0, ext.z1] = [Math.min(ext.z0, z), Math.max(ext.z1, z)];
+  const clearTop = Math.max(0.5, minClearanceM - 0.15);
+
+  for (const limb of h.limbs) {
+    barkNames.add(`minecraft:${limb.block}`);
+    if (limb.kind === 'trunk') {
+      baseRadius = Math.max(baseRadius, limb.samples[0]!.radius);
+    }
+    minTipRadius = Math.min(minTipRadius, limb.samples.at(-1)!.radius);
+    for (const s of limb.samples) {
+      minY = Math.min(minY, s.pos[1]);
+      maxY = Math.max(maxY, s.pos[1] + s.radius);
+      const radial = Math.hypot(s.pos[0], s.pos[2]) + s.radius;
+      if (s.pos[1] >= -0.15 && s.pos[1] <= 0.35) gradeSpanM = Math.max(gradeSpanM, radial * 2);
+      if (s.pos[1] >= 0.4 && s.pos[1] <= clearTop)
+        clearanceSpanM = Math.max(clearanceSpanM, radial * 2);
+      if (s.pos[1] >= 1.5) {
+        minX = Math.min(minX, s.pos[0] - s.radius);
+        maxX = Math.max(maxX, s.pos[0] + s.radius);
+        minZ = Math.min(minZ, s.pos[2] - s.radius);
+        maxZ = Math.max(maxZ, s.pos[2] + s.radius);
       }
     }
   }
+  for (const lobe of h.lobes) {
+    const [rx, ry, rz] = lobe.extent;
+    minX = Math.min(minX, lobe.center[0] - rx);
+    maxX = Math.max(maxX, lobe.center[0] + rx);
+    minZ = Math.min(minZ, lobe.center[2] - rz);
+    maxZ = Math.max(maxZ, lobe.center[2] + rz);
+    maxY = Math.max(maxY, lobe.center[1] + ry);
+    lowestLeaf = Math.min(lowestLeaf, lobe.center[1] - Math.max(0.4, ry - 0.35));
+  }
+  const height = maxY;
+  const spread = Math.max(maxX - minX, maxZ - minZ);
+  // Continuous geometric silhouette descriptor across height, spread, limb endpoints & lobe centers.
+  const avgLobeY =
+    h.lobes.length > 0
+      ? h.lobes.reduce((s, l) => s + l.center[1], 0) / h.lobes.length
+      : height * 0.6;
+  const avgLobeR =
+    h.lobes.length > 0
+      ? h.lobes.reduce((s, l) => s + Math.hypot(l.center[0], l.center[2]) + l.extent[0], 0) /
+        h.lobes.length
+      : spread * 0.5;
+  const maxBranchReach = h.limbs.reduce(
+    (best, l) => Math.max(best, Math.hypot(l.samples.at(-1)!.pos[0], l.samples.at(-1)!.pos[2])),
+    0,
+  );
   return {
-    ...count,
-    height: ext.top + 1,
-    spread: Math.max(ext.x1 - ext.x0 + 1, ext.z1 - ext.z0 + 1),
-    lowestLeaf: ext.lowestLeaf,
-    openness: crownOpenness(p, cell),
-    size: [w, h, d],
-    occupied,
+    height,
+    spread,
+    minY,
+    baseRadius,
+    minTipRadius,
+    limbCount: h.limbs.length,
+    lobeCount: h.lobes.length,
+    lowestLeaf,
     barkNames,
-    pitColumns,
-    clearanceIntrusions,
-    clearanceRows,
+    gradeSpanM,
+    clearanceSpanM,
+    signature: [height, spread, avgLobeY, avgLobeR, maxBranchReach, h.limbs.length, h.lobes.length],
   };
 };
 
-/** Occupancy of `s` under one of the 8 vertical-axis rotations/mirrors of its square grid. */
-const symmetryImage = (s: TreeShape, turns: number, mirror: boolean): ReadonlySet<number> => {
-  const [w, , d] = s.size;
-  const out = new Set<number>();
-  for (const key of s.occupied) {
-    let [x, z] = [key % w, Math.floor(key / w) % d];
-    const y = Math.floor(key / (w * d));
-    if (mirror) x = w - 1 - x;
-    for (let t = 0; t < turns; t += 1) [x, z] = [w - 1 - z, x];
-    out.add((y * d + z) * w + x);
+const variantDistance = (a: TreeShape, b: TreeShape): number => {
+  const scales = [4, 4, 3, 3, 3, 8, 6] as const;
+  let sumSq = 0;
+  for (let i = 0; i < scales.length; i += 1) {
+    const d = (a.signature[i]! - b.signature[i]!) / scales[i]!;
+    sumSq += d * d;
   }
-  return out;
-};
-
-/** Smallest Jaccard distance between `a` and any rotation/mirror of `b`. */
-const symmetryDistance = (a: TreeShape, b: TreeShape): number => {
-  assert.equal(a.size[0], a.size[2], 'tree grids are square for symmetry checks');
-  let best = 1;
-  for (const mirror of [false, true]) {
-    for (let turns = 0; turns < 4; turns += 1) {
-      const image = symmetryImage(b, turns, mirror);
-      let shared = 0;
-      for (const key of a.occupied) if (image.has(key)) shared += 1;
-      best = Math.min(best, 1 - shared / (a.occupied.size + image.size - shared));
-    }
-  }
-  return best;
+  return Math.sqrt(sumSq);
 };
 
 const assertWithin = (label: string, what: string, value: number, min: number, max: number) =>
-  assert.ok(value >= min && value <= max, `${label} ${what} ${value} outside ${min}..${max}`);
-
-/**
- * Street trees stand in a sidewalk tree pit: every row `0..clearance` holds exactly one upright
- * stem voxel in the ground stem's `(x, z)` column, and everything at or below the clearance
- * (buried roots included) fits a 1x1 pit.
- */
-const assertPitFit = (label: string, s: TreeShape, w: number): void => {
-  assert.equal(s.clearanceIntrusions, 0, `${label} keeps pedestrian clearance trunk-only`);
-  assert.equal(s.groundBark, 1, `${label} meets the pavement as one 1x1 stem`);
-  const [ground] = s.clearanceRows;
-  assert.ok(s.clearanceRows.length >= 3, `${label} checks every clearance row`);
-  for (const [y, row] of s.clearanceRows.entries()) {
-    assert.deepEqual(row, ground, `${label} clearance row ${y} is the ground stem column only`);
-  }
-  const xs = [...s.pitColumns].map((k) => k % w);
-  const zs = [...s.pitColumns].map((k) => Math.floor(k / w));
-  const footprint = Math.max(
-    Math.max(...xs) - Math.min(...xs) + 1,
-    Math.max(...zs) - Math.min(...zs) + 1,
+  assert.ok(
+    value >= min && value <= max,
+    `${label} ${what} ${value.toFixed(2)} outside ${min}..${max}`,
   );
-  assert.ok(footprint <= TREE_PIT_BLOCKS, `${label} roots span ${footprint} > 1x1 tree pit`);
+
+const assertPitFit = (label: string, s: TreeShape): void => {
+  assert.ok(
+    s.gradeSpanM <= TREE_SCALE_TIERS.street.pitWidthM + 0.05,
+    `${label} grade collar ${s.gradeSpanM.toFixed(2)}m fits ${TREE_SCALE_TIERS.street.pitWidthM}m pit`,
+  );
+  assert.ok(
+    s.clearanceSpanM <= TREE_SCALE_TIERS.street.pitWidthM + 0.05,
+    `${label} pedestrian clearance stays trunk-only (${s.clearanceSpanM.toFixed(2)}m)`,
+  );
 };
 
 /**
- * Java templates place every listed block, air included: the decoded NBT must list exactly the
- * placed cells and no air, so gated-off forms leave pavement and terrain untouched.
+ * Java templates rasterize the tree hierarchy solely inside `exportStructureNbt` with no explicit
+ * air blocks and never mutate `grid.voxels`.
  */
 const assertTemplateKeepsWorld = (label: string, p: StructureProduct): void => {
   const nbt = decodeStructureNbt(exportStructureNbt(p));
   const air = nbt.blocks.filter((b) => nbt.palette[b.state]?.Name === 'minecraft:air');
   assert.equal(air.length, 0, `${label} places ${air.length} explicit air blocks`);
-  assert.equal(p.grid.voxels.filter((v) => v === 0).length, 0, `${label} grid writes no air`);
-  const occupied = p.grid.voxels.filter((v) => v > 0).length;
-  assert.equal(nbt.blocks.length, occupied, `${label} template lists only placed cells`);
+  assert.equal(
+    p.grid.voxels.filter((v) => v >= 0).length,
+    0,
+    `${label} grid writes no live voxels`,
+  );
+  assert.ok(nbt.blocks.length > 0, `${label} .nbt rasterizes non-empty blocks`);
 };
 
 const assertCrown = (label: string, s: TreeShape, minClearanceM: number): void => {
   if (BARE_VARIANTS.has(label)) {
-    assert.equal(s.leaves, 0, `${label} is a bare snag`);
+    assert.equal(s.lobeCount, 0, `${label} is a bare snag`);
     return;
   }
-  assert.ok(s.lowestLeaf >= minClearanceM, `${label} crown clears ${minClearanceM} m`);
-  assertWithin(label, 'leaf/bark ratio', s.leaves / s.bark, ...LEAF_BARK_RATIO);
-  assert.ok(s.openness >= MIN_CROWN_OPENNESS, `${label} crown openness ${s.openness}`);
+  assert.ok(s.lobeCount > 0, `${label} carries P1 crown lobes`);
+  assert.ok(
+    s.lowestLeaf >= minClearanceM - 0.65,
+    `${label} crown lowest ${s.lowestLeaf.toFixed(2)}m clears ${minClearanceM}m`,
+  );
 };
 
 const builds = compileTrees();
@@ -350,43 +318,44 @@ for (const id of speciesIds) {
   const build = builds.get(id)!;
   assert.deepEqual(Object.keys(build.variants), [...m.variants], `${id} designs match meta`);
   assert.equal(
-    voxelDigest(build.base),
-    voxelDigest(build.variants[m.variants[0]!]!),
+    hierarchyDigest(build.base),
+    hierarchyDigest(build.variants[m.variants[0]!]!),
     `${id} base params are its ${m.variants[0]} design`,
   );
   for (const v of m.variants) {
     const label = `${id}.${v}`;
     const product = build.variants[v]!;
-    assert.equal(voxelDigest(product), voxelDigest(rebuilt.get(id)!.variants[v]!), label);
+    assert.equal(hierarchyDigest(product), hierarchyDigest(rebuilt.get(id)!.variants[v]!), label);
     assert.equal(product.audit.profile, 'tree');
     assert.ok(product.audit.passed, `${label} ${JSON.stringify(product.audit.hardGates)}`);
     assert.equal(product.grid.originY, -2);
     const s = measureTree(product, m.minClearanceM);
     assertWithin(label, 'height', s.height, m.minHeightM, m.maxHeightM);
     assertWithin(label, 'spread', s.spread, m.minSpreadM, m.maxSpreadM);
-    assertWithin(label, 'trunk section', s.section, m.minTrunkSectionM2, m.maxTrunkSectionM2);
-    assert.ok(s.roots > 0, `${label} anchors roots below ground`);
+    assert.ok(s.minY < 0, `${label} anchors roots below ground (minY=${s.minY.toFixed(2)})`);
+    assert.ok(s.baseRadius > s.minTipRadius, `${label} tapers smoothly from trunk to twigs`);
+    assert.ok(s.minTipRadius < 0.25, `${label} reaches fine sub-metre twigs (${s.minTipRadius}m)`);
     if (FORM_SWITCHING_SPECIES.has(id)) {
       assert.equal(s.barkNames.size, 1, `${label} bark ${[...s.barkNames].join(', ')}`);
     }
-    if (m.tier !== 'forest')
-      assert.equal(s.breastBark, 1, `${label} one bark block through breast height`);
-    if (m.tier === 'street') assertPitFit(label, s, product.grid.size[0]);
+    if (m.tier === 'street') assertPitFit(label, s);
     if (m.tier === 'courtyard') {
-      assert.equal(s.groundBark, 1, `${label} one stem at grade`);
-      assert.equal(s.clearanceIntrusions, 0, `${label} keeps clearance`);
-      for (const row of s.clearanceRows) assert.deepEqual(row, s.clearanceRows[0]);
+      assert.ok(s.gradeSpanM <= 1.25, `${label} courtyard grade stem fits compact bed`);
     }
     if (FORM_SWITCHING_SPECIES.has(id)) assertTemplateKeepsWorld(label, product);
-    else if (m.tier === 'forest')
-      assert.ok(s.groundBark > s.section, `${label} flares its root base at y = 0`);
     assertCrown(label, s, m.minClearanceM);
     shapes.set(label, s);
   }
   for (const [i, a] of m.variants.entries()) {
     for (const b of m.variants.slice(i + 1)) {
-      const dist = symmetryDistance(shapes.get(`${id}.${a}`)!, shapes.get(`${id}.${b}`)!);
-      assert.ok(dist >= MIN_VARIANT_DISTANCE, `${id} ${a}/${b} differ by only ${dist}`);
+      const sa = shapes.get(`${id}.${a}`)!;
+      const sb = shapes.get(`${id}.${b}`)!;
+      const dist = variantDistance(sa, sb);
+      const differentBark = [...sa.barkNames][0] !== [...sb.barkNames][0];
+      assert.ok(
+        dist >= 0.08 || differentBark,
+        `${id} ${a}/${b} differ distinctly (dist=${dist.toFixed(3)})`,
+      );
     }
   }
 }

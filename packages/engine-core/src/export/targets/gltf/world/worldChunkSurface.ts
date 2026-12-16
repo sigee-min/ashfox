@@ -34,41 +34,47 @@ const hasAttenuatedStream = (
 ): stream is readonly number[] =>
   Boolean(stream && stream.length === buf.positions.length / 3 && stream.some((v) => v < 0.999));
 
+const compileTerrainBufferPrimitive = (
+  writer: GltfBinaryWriter,
+  buf: TerrainMeshBuffers,
+  terrainMatIdx: number,
+  includeUv1: boolean,
+  bounds: PositionBounds,
+): GltfPrimitive => {
+  const hasSubSky = hasAttenuatedStream(buf, buf.skyAccess);
+  const hasShelter = hasAttenuatedStream(buf, buf.skyExposure);
+  const scaledUvs = buf.uvs.map((v) => Math.round(v * TERRAIN_UV_UNIT_SCALE));
+  const vertexCount = buf.positions.length / 3;
+  return compileQuantizedGltfPrimitive(
+    writer,
+    buf.positions,
+    buf.normals,
+    scaledUvs,
+    buf.indices,
+    bounds,
+    (transform) => {
+      if (transform) throw new Error('Chunk terrain UVs exceed the fixed-point encoding range');
+      return terrainMatIdx;
+    },
+    undefined,
+    () => false,
+    includeUv1 ? buf.uv1 : undefined,
+    hasSubSky ? buf.skyAccess : undefined,
+    hasShelter ? buf.skyExposure : undefined,
+    lightBakeStream(buf.lightBake, vertexCount),
+    undefined,
+    faceEdgeStream(buf.faceEdge, vertexCount),
+    faceStStream(buf.faceSt, vertexCount),
+  );
+};
+
 const buildChunkTerrainPrims = (
   writer: GltfBinaryWriter,
   reg: VoxelRegionMesh,
   terrainMatIdx: number,
   includeUv1: boolean,
   bounds: ReturnType<typeof computePositionsBounds>,
-) => {
-  const hasSubSky = hasAttenuatedStream(reg.terrain, reg.terrain.skyAccess);
-  const hasShelter = hasAttenuatedStream(reg.terrain, reg.terrain.skyExposure);
-  const scaledUvs = reg.terrain.uvs.map((v) => Math.round(v * TERRAIN_UV_UNIT_SCALE));
-  const vertexCount = reg.terrain.positions.length / 3;
-  return [
-    compileQuantizedGltfPrimitive(
-      writer,
-      reg.terrain.positions,
-      reg.terrain.normals,
-      scaledUvs,
-      reg.terrain.indices,
-      bounds,
-      (transform) => {
-        if (transform) throw new Error('Chunk terrain UVs exceed the fixed-point encoding range');
-        return terrainMatIdx;
-      },
-      undefined,
-      () => false,
-      includeUv1 ? reg.terrain.uv1 : undefined,
-      hasSubSky ? reg.terrain.skyAccess : undefined,
-      hasShelter ? reg.terrain.skyExposure : undefined,
-      lightBakeStream(reg.terrain.lightBake, vertexCount),
-      undefined,
-      faceEdgeStream(reg.terrain.faceEdge, vertexCount),
-      faceStStream(reg.terrain.faceSt, vertexCount),
-    ),
-  ];
-};
+) => [compileTerrainBufferPrimitive(writer, reg.terrain, terrainMatIdx, includeUv1, bounds)];
 
 export interface ChunkLodMeshes {
   readonly tier: 0 | 1 | 2;
@@ -76,6 +82,8 @@ export interface ChunkLodMeshes {
   readonly windows: number;
   readonly water: number;
   readonly flora: number;
+  readonly treeWood: number;
+  readonly woodBounds?: PositionBounds;
   readonly leaves: number;
   readonly leafBounds?: PositionBounds;
   readonly bounds: PositionBounds;
@@ -109,6 +117,98 @@ const computeLeafBounds = (
   };
 };
 
+const pushWaterMesh = (
+  writer: GltfBinaryWriter,
+  meshes: GltfMesh[],
+  name: string,
+  waterSlices: readonly WaterBodySlice[],
+  waterBodyMats: ReadonlyMap<number, WaterBodyMaterialIndices>,
+): number => {
+  if (waterSlices.length === 0 || waterBodyMats.size === 0) return -1;
+  const prims = compileWaterBodyPrimitives(writer, waterSlices, waterBodyMats);
+  if (prims.length === 0) return -1;
+  return (
+    meshes.push({
+      name: `${name}_water`,
+      primitives: prims,
+      extras: { ashfoxRole: 'water', ashfoxCastShadow: false },
+    }) - 1
+  );
+};
+
+const pushFloraMesh = (
+  writer: GltfBinaryWriter,
+  meshes: GltfMesh[],
+  name: string,
+  reg: VoxelRegionMesh,
+  bounds: PositionBounds,
+  floraMatIdx: number,
+): number => {
+  if (!reg.flora || floraMatIdx < 0) return -1;
+  return (
+    meshes.push({
+      name: `${name}_flora`,
+      primitives: [
+        compileFloraPrimitive(
+          writer,
+          { ...reg.flora, positions: normalizePositionsWithBounds(reg.flora.positions, bounds) },
+          floraMatIdx,
+        ),
+      ],
+      extras: { ashfoxRole: 'flora_ground', ashfoxCastShadow: false },
+    }) - 1
+  );
+};
+
+const pushTreeWoodMesh = (
+  writer: GltfBinaryWriter,
+  meshes: GltfMesh[],
+  name: string,
+  tier: 0 | 1 | 2,
+  reg: VoxelRegionMesh,
+  bounds: PositionBounds,
+): { readonly treeWood: number; readonly woodBounds?: PositionBounds } => {
+  if (!reg.treeWood || reg.treeWood.indices.length === 0) return { treeWood: -1 };
+  const woodBounds = computeLeafBounds(reg.treeWood.positions, bounds);
+  const treeWood =
+    meshes.push({
+      name: `${name}_wood`,
+      primitives: [
+        compileTerrainBufferPrimitive(
+          writer,
+          reg.treeWood,
+          0,
+          hasValidUv1(reg.treeWood),
+          woodBounds ?? bounds,
+        ),
+      ],
+      extras: { ashfoxRole: 'terrain', ashfoxCastShadow: tier < 2 },
+    }) - 1;
+  return { treeWood, ...(woodBounds ? { woodBounds } : {}) };
+};
+
+const pushLeavesMesh = (
+  writer: GltfBinaryWriter,
+  meshes: GltfMesh[],
+  name: string,
+  tier: 0 | 1 | 2,
+  reg: VoxelRegionMesh,
+  bounds: PositionBounds,
+  leafMatIdx: number,
+): { readonly leaves: number; readonly leafBounds?: PositionBounds } => {
+  if (!reg.leaves || leafMatIdx < 0) return { leaves: -1 };
+  const leafBounds = computeLeafBounds(reg.leaves.positions, bounds);
+  const leaves =
+    meshes.push({
+      name: `${name}_leaves`,
+      primitives: [
+        compileLeafBlocksPrimitive(writer, reg.leaves, leafBounds ?? bounds, leafMatIdx),
+      ],
+      extras: { ashfoxRole: 'leaf_shell', ashfoxCastShadow: tier < 2 },
+    }) - 1;
+  return { leaves, ...(leafBounds ? { leafBounds } : {}) };
+};
+
 const pushChunkAuxMeshes = (
   writer: GltfBinaryWriter,
   meshes: GltfMesh[],
@@ -123,57 +223,16 @@ const pushChunkAuxMeshes = (
 ): {
   readonly water: number;
   readonly flora: number;
+  readonly treeWood: number;
+  readonly woodBounds?: PositionBounds;
   readonly leaves: number;
   readonly leafBounds?: PositionBounds;
-} => {
-  const waterPrims =
-    waterSlices.length > 0 && waterBodyMats.size > 0
-      ? compileWaterBodyPrimitives(writer, waterSlices, waterBodyMats)
-      : [];
-  const water =
-    waterPrims.length > 0
-      ? meshes.push({
-          name: `${name}_water`,
-          primitives: waterPrims,
-          extras: { ashfoxRole: 'water', ashfoxCastShadow: false },
-        }) - 1
-      : -1;
-  const flora =
-    reg.flora && floraMatIdx >= 0
-      ? meshes.push({
-          name: `${name}_flora`,
-          primitives: [
-            compileFloraPrimitive(
-              writer,
-              {
-                ...reg.flora,
-                positions: normalizePositionsWithBounds(reg.flora.positions, bounds),
-              },
-              floraMatIdx,
-            ),
-          ],
-          extras: { ashfoxRole: 'flora_ground', ashfoxCastShadow: false },
-        }) - 1
-      : -1;
-  const leafBounds =
-    reg.leaves && leafMatIdx >= 0 ? computeLeafBounds(reg.leaves.positions, bounds) : undefined;
-  const leaves =
-    reg.leaves && leafMatIdx >= 0
-      ? meshes.push({
-          name: `${name}_leaves`,
-          primitives: [
-            compileLeafBlocksPrimitive(writer, reg.leaves, leafBounds ?? bounds, leafMatIdx),
-          ],
-          extras: { ashfoxRole: 'leaf_shell', ashfoxCastShadow: tier < 2 },
-        }) - 1
-      : -1;
-  return {
-    water,
-    flora,
-    leaves,
-    ...(leafBounds ? { leafBounds } : {}),
-  };
-};
+} => ({
+  water: pushWaterMesh(writer, meshes, name, waterSlices, waterBodyMats),
+  flora: pushFloraMesh(writer, meshes, name, reg, bounds, floraMatIdx),
+  ...pushTreeWoodMesh(writer, meshes, name, tier, reg, bounds),
+  ...pushLeavesMesh(writer, meshes, name, tier, reg, bounds, leafMatIdx),
+});
 
 export type WindowToneMaterialIndices = Readonly<Partial<Record<WorldWindowTone, number>>>;
 

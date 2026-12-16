@@ -73,11 +73,11 @@ structure gated_test {
   export design birch_form { sk = 0; }
   palette { oak = oak_log; oak_leaf = oak_leaves; birch = birch_log; birch_leaf = birch_leaves;${extraPalette} }
   repeat { axis = y; count = ${gate};
-    limb { from = (4b, -2b, 4b); to = (4b, 6b, 4b); radius = 0; block = oak; }
+    limb { from = (4b, -2b, 4b); to = (4b, 6b, 4b); radius = 0.34; end_radius = 0.16; block = oak; }
     canopy { at = (4b, 6b, 4b); radii = (2, 2, 2); block = oak_leaf; density = 90; }
   }
   repeat { axis = y; count = mk;
-    limb { from = (4b, -2b, 4b); to = (4b, 5b, 4b); radius = 0; block = birch; }
+    limb { from = (4b, -2b, 4b); to = (4b, 5b, 4b); radius = 0.3; end_radius = 0.14; block = birch; }
     canopy { at = (4b, 5b, 4b); radii = (3, 2, 3); block = birch_leaf; density = 90; }
   }
 }`;
@@ -94,9 +94,12 @@ for (const [design, kept, gone] of [
   ['birch_form', 'minecraft:birch', 'minecraft:oak'],
 ] as const) {
   const p = gated.get(design)!;
-  const placed = new Set(
-    [...p.grid.voxels].filter((v) => v > 0).map((v) => literal(p.grid.states[v]!)),
-  );
+  const h = p.grid.treeHierarchy!;
+  assert.ok(h, `${design} builds TreeHierarchy`);
+  const placed = new Set<string>([
+    ...h.limbs.map((l) => `minecraft:${l.block}`),
+    ...h.lobes.map((l) => `minecraft:${l.species}`),
+  ]);
   assert.ok(
     [...placed].some((st) => st.startsWith(kept)),
     `${design} grows its own form`,
@@ -104,8 +107,12 @@ for (const [design, kept, gone] of [
   assert.ok(![...placed].some((st) => st.startsWith(gone)), `${design} emits no gated-off form`);
   assert.equal([...p.grid.voxels].filter((v) => v === 0).length, 0, `${design} writes no air`);
   const nbt = decodeStructureNbt(exportStructureNbt(p));
+  assert.ok(nbt.blocks.length > 0, `${design} rasterizes blocks in .nbt export`);
   assert.ok(nbt.blocks.every((b) => nbt.palette[b.state]!.Name !== 'minecraft:air'));
-  assert.equal(nbt.blocks.length, [...p.grid.voxels].filter((v) => v > 0).length);
+  assert.ok(
+    nbt.palette.every((e) => !e.Name.startsWith(gone)),
+    `${design} .nbt omits gated-off form`,
+  );
 }
 // A zero count is a deterministic no-op: recompiling the gated-off design is byte-identical.
 const regated = compileStructureDesignVariants(
@@ -194,11 +201,11 @@ structure gated_test {
   palette { oak = oak_log; birch = birch_log; birch_leaf = birch_leaves; }
   prefab birch_crown { canopy { at = (4b, 5b, 4b); radii = (3, 2, 3); block = birch_leaf; density = 90; } }
   prefab birch_stem {
-    limb { from = (4b, -2b, 4b); to = (4b, 5b, 4b); radius = 0; block = birch; }
+    limb { from = (4b, -2b, 4b); to = (4b, 5b, 4b); radius = 0.3; end_radius = 0.14; block = birch; }
     place birch_crown { at = (0b, 0b, 0b); rotate = 0; }
   }${extraPrefab}
   repeat { axis = y; count = sk;
-    limb { from = (4b, -2b, 4b); to = (4b, 6b, 4b); radius = 0; block = oak; }
+    limb { from = (4b, -2b, 4b); to = (4b, 6b, 4b); radius = 0.34; end_radius = 0.16; block = oak; }
   }
   repeat { axis = y; count = mk; place birch_stem { at = (0b, 0b, 0b); rotate = 0; } }
 }`;
@@ -214,7 +221,11 @@ for (const [design, gone] of [
   ['birch_form', 'minecraft:oak'],
 ] as const) {
   const p = prefabGated.get(design)!;
-  const placed = [...p.grid.voxels].filter((v) => v > 0).map((v) => literal(p.grid.states[v]!));
+  const h = p.grid.treeHierarchy!;
+  const placed = [
+    ...h.limbs.map((l) => `minecraft:${l.block}`),
+    ...h.lobes.map((l) => `minecraft:${l.species}`),
+  ];
   assert.ok(placed.length > 0, `${design} with a gated prefab compiles and grows`);
   assert.ok(!placed.some((st) => st.startsWith(gone)), `${design} skips its gated-off prefab`);
 }

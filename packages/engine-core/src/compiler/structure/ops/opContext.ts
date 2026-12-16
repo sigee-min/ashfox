@@ -11,6 +11,7 @@ import type {
 import {
   evaluateExprVec2,
   evaluateExprVec3,
+  evaluateScalarExpr,
   evaluateScalarInt,
 } from '../../../project/structure/expr';
 import { putUnprotected, putVoxel, resolvePaletteEntry } from './jigsaw';
@@ -27,8 +28,13 @@ export interface StructureOpContext {
   readonly ownerPath: string;
   readonly frame: FrameTransform;
   readonly evalScalar: (expr: StructureScalarExpr, targetOwner?: string) => number;
+  readonly evalFloat: (expr: StructureScalarExpr, targetOwner?: string) => number;
   readonly evalVec2: (vec: ExprVec2, targetOwner?: string) => IntVec2;
   readonly evalVec3: (vec: ExprVec3, targetOwner?: string) => IntVec3;
+  readonly evalVec3Float: (
+    vec: ExprVec3,
+    targetOwner?: string,
+  ) => readonly [number, number, number];
   readonly resolvePalette: (
     keyOrState: string,
     pos?: IntVec3,
@@ -75,10 +81,17 @@ export const createOpContext = (
     frame,
     evalScalar: (expr, targetOwner = ownerPath) =>
       evaluateScalarInt(expr, paramsOf(state, targetOwner), targetOwner),
+    evalFloat: (expr, targetOwner = ownerPath) =>
+      evaluateScalarExpr(expr, paramsOf(state, targetOwner), targetOwner),
     evalVec2: (vec, targetOwner = ownerPath) =>
       evaluateExprVec2(vec, paramsOf(state, targetOwner), targetOwner),
     evalVec3: (vec, targetOwner = ownerPath) =>
       evaluateExprVec3(vec, paramsOf(state, targetOwner), targetOwner),
+    evalVec3Float: (vec, targetOwner = ownerPath) => [
+      evaluateScalarExpr(vec[0], paramsOf(state, targetOwner), targetOwner, 'vec3'),
+      evaluateScalarExpr(vec[1], paramsOf(state, targetOwner), targetOwner, 'vec3'),
+      evaluateScalarExpr(vec[2], paramsOf(state, targetOwner), targetOwner, 'vec3'),
+    ],
     resolvePalette: (keyOrState, pos = [0, 0, 0], targetOwner = ownerPath) =>
       resolvePaletteEntry(state, keyOrState, targetOwner, pos),
     putVoxel: (pos, blockState, assetAlias, protectAir = false) =>

@@ -51,32 +51,37 @@ const planNaturalStamp = (
   };
 };
 
-/** World `(dx, dz)` of a variant's local `(lx, lz)` under the plan's mirror then quarter turn. */
+/** World `(dx, dz)` of a variant's local `(lx, lz)` under continuous yaw/scale or prop quarter-turn. */
 export const placeTreeOffset = (
   plan: BlockStampPlan,
   lx: number,
   lz: number,
 ): readonly [number, number] => {
-  const [x, , z] = placementWorldDirection({ facingDeg: plan.rotSteps * 90 }, [
-    plan.mirrorX ? -lx : lx,
-    0,
-    lz,
-  ]);
+  const mx = plan.mirrorX ? -lx : lx;
+  if (plan.yawRad !== undefined && plan.variant.hierarchy) {
+    const scale = plan.scale ?? 1;
+    const sx = mx * scale;
+    const sz = lz * scale;
+    const c = Math.cos(plan.yawRad);
+    const s = Math.sin(plan.yawRad);
+    return [sx * c + sz * s, -sx * s + sz * c];
+  }
+  const [x, , z] = placementWorldDirection({ facingDeg: plan.rotSteps * 90 }, [mx, 0, lz]);
   return [x, z];
 };
 
 /**
- * Cross-chunk index margin: `max(8, widest catalog crown or prop + 2)` so every chunk (and its one-block
- * apron) sees each tree whose canopy reaches it and wide crowns stamp with zero seams.
+ * Cross-chunk index margin: `max(8, widest scaled catalog crown or prop + 2)` so every chunk (and
+ * its one-block apron) sees each tree whose canopy reaches it with zero seams.
  */
 export const treeChunkMarginM = (product: WorldProduct): number => {
   const hit = MARGIN_CACHE.get(product);
   if (hit !== undefined) return hit;
   let reach = 0;
-  for (const variants of [
-    ...Object.values(product.trees ?? {}),
-    ...Object.values(product.naturalProps ?? {}),
-  ]) {
+  for (const variants of Object.values(product.trees ?? {})) {
+    for (const v of variants ?? []) reach = Math.max(reach, Math.ceil(v.maxRadius * 1.16));
+  }
+  for (const variants of Object.values(product.naturalProps ?? {})) {
     for (const v of variants ?? []) reach = Math.max(reach, v.maxRadius);
   }
   const margin = Math.max(MIN_CHUNK_MARGIN_M, reach + 2);

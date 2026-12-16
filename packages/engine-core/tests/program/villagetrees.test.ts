@@ -52,7 +52,7 @@ const expectVillageImportFailure = (label: string, source: string): void => {
       assert.ok(err instanceof WorldInputError, `${label}: WorldInputError`);
       assert.equal(err.detail.code, 'world.import', `${label}: code`);
       assert.match(err.message, /village aldwick asset [a-z_]+ to resolve through an imported/);
-      assert.match(err.message, /add import "\.\.\/structures\/trees\/[a-z_]+\.ashfox" as/);
+      assert.match(err.message, /add import "std\/asset\/(?:tree|street)\/[a-z_]+" as/);
       assert.match(err.message, /[a-z_]+ not imported/);
       assert.equal(err.diagnostics[0]?.location?.line, settlementLine, `${label}: settlement span`);
       return true;

@@ -1,104 +1,17 @@
-import { speciesProfiles, familyProfiles } from './fixtures';
+import { familyProfiles } from './fixtures';
+import { loadStdLibsCached } from './stdlibs';
 import { type TreeSpeciesId } from '../../src/compiler/world/treeCatalog';
 import { type NaturalPropFamily } from '../../src/compiler/world/naturalCatalog';
 
-// Independent structure inputs for the closed world stamp contracts. The names and
-// design order belong to the compiler, even in workspaces without public tree entries.
-const barkOverrides: Readonly<Record<string, string>> = {
-  maple_park: 'oak',
-  maple_autumn: 'oak',
-  columnar_cypress: 'pine',
-  harbor_palm: 'palm',
-  ginkgo_gold: 'birch',
-};
+export const canonicalTreeSpecifier = (id: TreeSpeciesId): string =>
+  id === 'urban_street_tree' ? 'std/asset/street/urban_street_tree' : `std/asset/tree/${id}`;
 
-const spreadOverrides: Readonly<Record<string, number>> = {
-  urban_oak_pruned: 4,
-  linden_plaza: 4,
-  grand_oak: 15,
-  umbrella_acacia: 11,
-  savanna_twin: 9,
-  columnar_cypress: 5,
-  harbor_palm: 7,
-};
-
-// Leave room for a leaning willow crown to cross a seam nine cells from its trunk.
-const stampWidth = (id: TreeSpeciesId) =>
-  speciesProfiles[id]!.maxSpreadM + (id === 'weeping_willow' ? 4 : 0);
-
-const treeForm = (id: TreeSpeciesId, name: string, i: number) => {
-  const m = speciesProfiles[id]!;
-  const center = Math.floor(stampWidth(id) / 2);
-  const stem = Math.ceil(Math.sqrt(m.minTrunkSectionM2));
-  const forest = m.tier === 'forest';
-  const width =
-    spreadOverrides[name] ?? (id === 'weeping_willow' ? 13 + i : Math.ceil(m.minSpreadM));
-  const start = center - Math.floor(width / 2) - (name === 'gnarled_bank' ? 2 : 0);
-  const end = start + width - 1;
-  const height =
-    name === 'tall_spire'
-      ? 25
-      : id === 'weeping_willow'
-        ? 11 + i
-        : Math.min(Math.floor(m.maxHeightM), Math.max(6, Math.ceil(m.minHeightM)) + i);
-  const top = height - 1;
-  const low = top - (i === 3 || (m.tier === 'street' && i === 2) ? 3 : 2);
-  const bark = barkOverrides[name] ? barkOverrides[name] + '_log' : m.barkBlock;
-  const box = (
-    x: number,
-    y: number,
-    z: number,
-    a: number,
-    b: number,
-    c: number,
-    block = name === 'maple_autumn' ? 'russet' : 'leaf',
-  ) => `box { from = (${x}b,${y}b,${z}b); to = (${a}b,${b}b,${c}b); block = ${block}; }`;
-  const trunk = 'stem_' + i;
-  const ops = [];
-  if (name === 'tall_spire') {
-    for (let y = 3; y < top; y += 4) {
-      const radius = y < 10 ? 4 : y < 19 ? 3 : 2;
-      ops.push(
-        `canopy { at = (${center}b, ${y}b, ${center}b); radii = (${radius}, 2, ${radius}); block = leaf; }`,
-      );
-    }
-  } else if (id === 'alpine_snag' && i > 0) {
-    const y = i === 1 ? 5 : 8;
-    ops.push(box(start, y, center, end, y, center, trunk));
-    ops.push(box(start, y, center, start, y + 2, center, trunk));
-  } else {
-    const depth = Math.min(width, Math.floor(((height + 2) * stem * stem * 3.5) / width));
-    const back = center - Math.floor(depth / 2);
-    const front = back + depth - 1;
-    ops.push(box(start, low, back, end, low, front));
-    ops.push(box(start, top, back, end, top, front));
-  }
-  if (forest) ops.push(box(center - 1, 0, center - 1, center + stem, 0, center + stem, trunk));
-  ops.push(box(center, -2, center, center + stem - 1, top, center + stem - 1, trunk));
-  return { palette: `${trunk} = ${bark}(axis = y);`, ops };
-};
-
+/** Loads the canonical `packages/library/std/asset/` source for a shipped tree species. */
 export const treeSource = (id: TreeSpeciesId): string => {
-  const m = speciesProfiles[id]!;
-  const width = stampWidth(id);
-  const leaves = id === 'orchard_tree' ? 'berry' : (m.defaultLeafSpecies ?? 'oak');
-  const forms = m.variants.map((name, i) => treeForm(id, name, i));
-  const flags = (active: number, type: string) =>
-    forms.map((_, i) => `use_${i}${type} = ${Number(active === i)};`).join(' ');
-  const designs = m.variants
-    .map((name, i) => `export design ${name} { ${flags(i, ': int')} }`)
-    .join('\n');
-  return `ashfox 1
-structure ${id} {
- traits { tags = [tree]; }
- size = (${width}b, ${Math.floor(m.maxHeightM) + 2}b, ${width}b);
- origin_y = -2;
- outputs = [glb, java_structure];
- params { ${flags(0, '')} }
- ${designs}
- palette { ${id === 'blossom_maple' ? 'russet = maple_autumn_leaves;' : ''} ${forms.map((f) => f.palette).join(' ')} leaf = ${leaves}_leaves; }
- ${forms.map((f, i) => `repeat { axis = y; count = use_${i}; ${f.ops.join('\n')} }`).join('\n')}
-}`;
+  const spec = canonicalTreeSpecifier(id);
+  const src = loadStdLibsCached().get(spec);
+  if (!src) throw new Error(`Missing canonical tree asset ${spec}`);
+  return src;
 };
 
 export const naturalSource = (id: NaturalPropFamily): string => {

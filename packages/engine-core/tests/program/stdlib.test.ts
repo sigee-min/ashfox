@@ -433,7 +433,7 @@ for (const [prefab, species] of treeCases) {
     'std/structure/tree/anatomy',
     'st',
     'structures/st.ashfox',
-    `ashfox 1\nstructure st {\n  import "std/structure/tree/anatomy" as kit;\n  import "std/structure/tree/palette" as pal;\n  traits { tags = [tree]; } density = 1; seed = 11; size = (11b, 12b, 11b);\n  palette { bark = pal.${species}.bark; leaves = pal.${species}.leaves; }\n  limb { from = (5b, 0b, 5b); to = (5b, 7b, 5b); radius = 1; end_radius = 0; block = bark; }\n  place kit.${prefab} { at = (5b, 1b, 5b); rotate = 90; }\n  canopy { at = (5b, 8b, 5b); radii = (4, 3, 4); block = leaves; }\n}`,
+    `ashfox 1\nstructure st {\n  import "std/structure/tree/anatomy" as kit;\n  import "std/structure/tree/palette" as pal;\n  traits { tags = [tree]; } density = 1; seed = 11; size = (11b, 12b, 11b);\n  palette { bark = pal.${species}.bark; leaves = pal.${species}.leaves; }\n  limb { from = (5b, 0b, 5b); to = (5b, 7b, 5b); radius = 0.45; end_radius = 0.22; block = bark; }\n  place kit.${prefab} { at = (5b, 1b, 5b); rotate = 90; }\n  canopy { at = (5b, 8b, 5b); radii = (4, 3, 4); block = leaves; }\n}`,
   );
 }
 

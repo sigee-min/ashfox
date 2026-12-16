@@ -140,6 +140,21 @@ const meanLinearForSurface = (
   return toLinear(srgbFromHex(hex));
 };
 
+const limbContactDark = (
+  hierarchy: NonNullable<StructureGrid['treeHierarchy']>,
+  px: number,
+  py: number,
+  pz: number,
+): number => {
+  for (const limb of hierarchy.limbs) {
+    for (const s of limb.samples) {
+      const d2 = (px - s.pos[0]) ** 2 + (py - s.pos[1]) ** 2 + (pz - s.pos[2]) ** 2;
+      if (d2 <= (s.radius + 0.65) ** 2) return 0.82;
+    }
+  }
+  return 1;
+};
+
 const sampleGridOcclusion = (
   grid: StructureGrid,
   lighting: StructureLightingField,
@@ -177,6 +192,9 @@ const sampleGridOcclusion = (
       contactDark = 0.8;
       break;
     }
+  }
+  if (contactDark === 1 && grid.treeHierarchy) {
+    contactDark = limbContactDark(grid.treeHierarchy, px, py, pz);
   }
   return { sky, contactDark, blocked: false };
 };
@@ -231,6 +249,9 @@ export const emitStructureCrownBatch = (
   readonly batch: StructureBakedBatch | null;
   readonly textures: Readonly<Record<string, TextureAsset>>;
 } => {
+  if (lod === 2 && !grid.treeHierarchy && grid.auditProfile !== 'tree') {
+    return { batch: null, textures: {} };
+  }
   const rawLobes = extractStructureCrownLobes(grid);
   if (rawLobes.length === 0) return { batch: null, textures: {} };
   const clipMaxY = maxY + (grid.originY ?? 0);

@@ -1,0 +1,99 @@
+ashfox 1
+// Savanna & warm-coast trees: flat umbrella acacia, twin savanna, columnar cypress and harbor palm.
+structure savanna_cypress {
+  import "std/world/tree/species" as species;
+  import "std/structure/tree/palette" as pal;
+
+  density = 1;
+  seed = 63483;
+  size = (17b, 19b, 17b);
+  traits { tags = [tree, forest, acacia]; }
+  origin_y = -2;
+
+  outputs = [glb, java_structure];
+
+  params {
+    use_acacia = 1;
+    use_twin = 0;
+    use_cypress = 0;
+    use_palm = 0;
+  }
+
+  export design umbrella_acacia {}
+  export design savanna_twin { use_acacia: int = 0; use_twin: int = 1; }
+  export design columnar_cypress { use_acacia: int = 0; use_cypress: int = 1; }
+  export design harbor_palm { use_acacia: int = 0; use_palm: int = 1; }
+
+  palette {
+    acacia_bark = species.savanna_cypress.block;
+    pine_bark = pal.Pine.bark;
+    palm_bark = pal.Accent.palm_bark;
+    acacia = pal.Savanna.leaves;
+    cypress = pal.Savanna.tall;
+    palm = pal.Accent.palm;
+  }
+
+  // Umbrella acacia: ~12.4 m tall, ~13.2 m flat-topped savanna parasol.
+  repeat { axis = y; count = use_acacia;
+    limb { from = (8b, -1.8b, 8b); to = (8.4b, 6.2b, 7.85b); mid = (8.25b, 2.8b, 7.92b); radius = 0.5; end_radius = 0.24; block = acacia_bark; }
+    limb { from = (8.1b, 1.25b, 7.96b); to = (10.1b, -0.35b, 8.5b); mid = (9.15b, 0.35b, 8.24b); radius = 0.28; end_radius = 0.09; block = acacia_bark; }
+    limb { from = (8.1b, 1.2b, 7.96b); to = (6.05b, -0.35b, 7.45b); mid = (7.05b, 0.32b, 7.7b); radius = 0.27; end_radius = 0.088; block = acacia_bark; }
+    limb { from = (8.1b, 1.15b, 7.96b); to = (7.6b, -0.35b, 10.05b); mid = (7.85b, 0.3b, 9.02b); radius = 0.26; end_radius = 0.085; block = acacia_bark; }
+    limb { from = (8.36b, 5.2b, 7.87b); to = (13.4b, 9.8b, 8.8b); mid = (11.2b, 7.9b, 8.4b); radius = 0.24; end_radius = 0.08; block = acacia_bark; }
+    limb { from = (8.38b, 5.5b, 7.86b); to = (2.8b, 10.1b, 7.3b); mid = (5.3b, 8.2b, 7.55b); radius = 0.23; end_radius = 0.078; block = acacia_bark; }
+    limb { from = (8.4b, 5.8b, 7.85b); to = (7.4b, 10.3b, 13.0b); mid = (7.85b, 8.4b, 10.7b); radius = 0.21; end_radius = 0.075; block = acacia_bark; }
+    limb { from = (8.4b, 6.0b, 7.85b); to = (9.2b, 10.5b, 2.9b); mid = (8.85b, 8.6b, 5.1b); radius = 0.2; end_radius = 0.072; block = acacia_bark; }
+    limb { from = (11.2b, 7.9b, 8.4b); to = (12.4b, 10.8b, 5.8b); radius = 0.11; end_radius = 0.042; block = acacia_bark; }
+    limb { from = (5.3b, 8.2b, 7.55b); to = (4.2b, 10.9b, 10.3b); radius = 0.11; end_radius = 0.042; block = acacia_bark; }
+    canopy { at = (12.0b, 10.4b, 8.5b); radii = (2.7, 1.35, 2.6); block = acacia; density = 82; hollow = 26; }
+    canopy { at = (4.1b, 10.6b, 7.5b); radii = (2.7, 1.35, 2.6); block = acacia; density = 82; hollow = 26; }
+    canopy { at = (7.6b, 10.8b, 11.7b); radii = (2.6, 1.3, 2.5); block = acacia; density = 82; hollow = 26; }
+    canopy { at = (9.0b, 10.9b, 4.2b); radii = (2.6, 1.3, 2.5); block = acacia; density = 82; hollow = 26; }
+    canopy { at = (8.1b, 11.1b, 8.0b); radii = (3.4, 1.35, 3.3); block = acacia; density = 84; hollow = 22; }
+  }
+
+  // Savanna twin: ~11.8 m tall, ~10.6 m twin-forked acacia.
+  repeat { axis = y; count = use_twin;
+    limb { from = (8b, -1.8b, 8b); to = (8.0b, 4.2b, 8.0b); radius = 0.52; end_radius = 0.34; block = acacia_bark; }
+    limb { from = (8.0b, 1.25b, 8.0b); to = (10.0b, -0.35b, 8.4b); mid = (9.05b, 0.35b, 8.2b); radius = 0.28; end_radius = 0.09; block = acacia_bark; }
+    limb { from = (8.0b, 1.2b, 8.0b); to = (6.0b, -0.35b, 7.6b); mid = (6.95b, 0.32b, 7.8b); radius = 0.27; end_radius = 0.088; block = acacia_bark; }
+    limb { from = (8.0b, 3.8b, 8.0b); to = (11.2b, 9.4b, 8.8b); mid = (9.8b, 6.8b, 8.45b); radius = 0.24; end_radius = 0.082; block = acacia_bark; }
+    limb { from = (8.0b, 3.8b, 8.0b); to = (4.9b, 9.8b, 7.2b); mid = (6.2b, 7.0b, 7.55b); radius = 0.23; end_radius = 0.08; block = acacia_bark; }
+    limb { from = (10.5b, 8.0b, 8.6b); to = (12.0b, 10.2b, 6.2b); radius = 0.12; end_radius = 0.045; block = acacia_bark; }
+    limb { from = (5.5b, 8.2b, 7.4b); to = (4.2b, 10.4b, 9.8b); radius = 0.12; end_radius = 0.045; block = acacia_bark; }
+    canopy { at = (11.1b, 9.9b, 8.2b); radii = (2.6, 1.35, 2.5); block = acacia; density = 82; hollow = 26; }
+    canopy { at = (5.0b, 10.3b, 7.8b); radii = (2.6, 1.35, 2.5); block = acacia; density = 82; hollow = 26; }
+    canopy { at = (8.0b, 10.6b, 8.0b); radii = (2.4, 1.3, 2.3); block = acacia; density = 83; hollow = 24; }
+  }
+
+  // Columnar cypress: ~15.4 m tall, ~4.1 m tight Tuscan flame column (<= 5 m spread).
+  repeat { axis = y; count = use_cypress;
+    limb { from = (8b, -1.6b, 8b); to = (8.05b, 14.0b, 7.98b); mid = (8.02b, 6.8b, 7.99b); radius = 0.32; end_radius = 0.06; block = pine_bark; }
+    limb { from = (8.01b, 0.95b, 8.0b); to = (9.15b, -0.3b, 8.35b); mid = (8.6b, 0.25b, 8.18b); radius = 0.18; end_radius = 0.06; block = pine_bark; }
+    limb { from = (8.01b, 0.9b, 8.0b); to = (6.85b, -0.3b, 7.65b); mid = (7.4b, 0.22b, 7.82b); radius = 0.175; end_radius = 0.06; block = pine_bark; }
+    limb { from = (8.02b, 3.8b, 7.99b); to = (9.0b, 6.8b, 8.4b); radius = 0.11; end_radius = 0.04; block = pine_bark; }
+    limb { from = (8.02b, 4.2b, 7.99b); to = (7.0b, 7.2b, 7.6b); radius = 0.11; end_radius = 0.04; block = pine_bark; }
+    limb { from = (8.03b, 7.8b, 7.99b); to = (8.8b, 10.6b, 7.5b); radius = 0.095; end_radius = 0.036; block = pine_bark; }
+    limb { from = (8.03b, 8.2b, 7.99b); to = (7.2b, 11.0b, 8.5b); radius = 0.095; end_radius = 0.036; block = pine_bark; }
+    canopy { at = (8.0b, 4.4b, 8.0b); radii = (2.0, 2.6, 1.95); block = cypress; density = 88; hollow = 18; }
+    canopy { at = (8.02b, 8.2b, 8.0b); radii = (1.85, 2.7, 1.8); block = cypress; density = 88; hollow = 18; }
+    canopy { at = (8.04b, 11.6b, 7.99b); radii = (1.45, 2.5, 1.45); block = cypress; density = 90; hollow = 14; }
+    canopy { at = (8.05b, 14.0b, 7.98b); radii = (0.95, 1.4, 0.95); block = cypress; density = 92; hollow = 10; }
+  }
+
+  // Harbor palm: ~13.4 m tall, ~7.4 m curved coastal palm with arching crown fronds.
+  repeat { axis = y; count = use_palm;
+    limb { from = (8b, -1.8b, 8b); to = (9.2b, 11.4b, 8.3b); mid = (8.9b, 5.4b, 8.2b); radius = 0.34; end_radius = 0.16; block = palm_bark; }
+    limb { from = (8.15b, 0.95b, 8.04b); to = (6.8b, -0.3b, 7.7b); mid = (7.45b, 0.28b, 7.86b); radius = 0.2; end_radius = 0.07; block = palm_bark; }
+    limb { from = (8.15b, 0.9b, 8.04b); to = (9.45b, -0.3b, 8.4b); mid = (8.82b, 0.25b, 8.22b); radius = 0.19; end_radius = 0.068; block = palm_bark; }
+    limb { from = (9.2b, 11.2b, 8.3b); to = (12.4b, 11.1b, 8.8b); mid = (10.9b, 12.1b, 8.6b); radius = 0.12; end_radius = 0.04; block = palm_bark; }
+    limb { from = (9.2b, 11.2b, 8.3b); to = (6.1b, 11.2b, 7.8b); mid = (7.5b, 12.2b, 8.0b); radius = 0.12; end_radius = 0.04; block = palm_bark; }
+    limb { from = (9.2b, 11.2b, 8.3b); to = (8.8b, 11.3b, 11.4b); mid = (9.0b, 12.2b, 9.95b); radius = 0.115; end_radius = 0.038; block = palm_bark; }
+    limb { from = (9.2b, 11.2b, 8.3b); to = (9.6b, 11.3b, 5.2b); mid = (9.4b, 12.2b, 6.65b); radius = 0.115; end_radius = 0.038; block = palm_bark; }
+    canopy { at = (11.1b, 11.6b, 8.6b); radii = (1.85, 1.25, 1.55); block = palm; density = 82; hollow = 26; droop = 1.6; }
+    canopy { at = (7.4b, 11.7b, 8.0b); radii = (1.85, 1.25, 1.55); block = palm; density = 82; hollow = 26; droop = 1.6; }
+    canopy { at = (9.0b, 11.8b, 10.2b); radii = (1.55, 1.25, 1.8); block = palm; density = 82; hollow = 26; droop = 1.6; }
+    canopy { at = (9.4b, 11.8b, 6.4b); radii = (1.55, 1.25, 1.8); block = palm; density = 82; hollow = 26; droop = 1.6; }
+    canopy { at = (9.2b, 12.3b, 8.3b); radii = (1.7, 1.15, 1.7); block = palm; density = 85; hollow = 22; }
+  }
+}

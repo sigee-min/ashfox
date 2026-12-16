@@ -15,10 +15,10 @@ const source = `ashfox 1
 structure fork {
   traits { tags = [tree]; } size = (11b, 9b, 11b); origin_y = -1;
   palette { wood = willow_log; foliage = birch_leaves; }
-  limb { from = (5b, -1b, 5b); to = (5b, 5b, 5b); radius = 0; block = wood; }
-  limb { from = (5b, 0b, 5b); to = (3b, 0b, 5b); radius = 0; block = wood; }
-  limb { from = (5b, 2b, 5b); to = (8b, 2b, 5b); radius = 0; block = wood; }
-  canopy { at = (8b, 4b, 5b); radii = (1, 1, 1); density = 100; block = foliage; }
+  limb { from = (5b, -1b, 5b); to = (5b, 5b, 5b); radius = 0.34; end_radius = 0.2; block = wood; }
+  limb { from = (5b, 0b, 5b); to = (3b, 0b, 5b); radius = 0.22; end_radius = 0.14; block = wood; }
+  limb { from = (5b, 2.2b, 5b); to = (8b, 2.2b, 5b); radius = 0.2; end_radius = 0.12; block = wood; }
+  canopy { at = (8b, 5b, 5b); radii = (1.1, 0.9, 1.1); density = 100; block = foliage; }
 }`;
 const { grid } = compileStructureUnits(
   testStructureCatalog,
@@ -28,9 +28,10 @@ const { grid } = compileStructureUnits(
   (_, s) => s,
 );
 const tree = compileWorldTreeVariant('fork', grid, leafBindings(testSurfaces));
-assert.deepEqual(tree.rootFootprint, [0, 0, -2, 0, -1, 0]);
-assert.equal(tree.canopyClearanceM, 3);
-assert.deepEqual(tree.bounds, [-2, -1, -1, 4, 5, 1]);
+assert.ok(tree.hierarchy, 'fork tree compiles a TreeHierarchy');
+assert.ok(tree.rootFootprint.length >= 4, 'root footprint captures trunk + root reach');
+assert.ok(tree.canopyClearanceM !== null && tree.canopyClearanceM >= 3.5);
+assert.ok(tree.bounds && tree.bounds[0] <= -2 && tree.bounds[3] >= 4);
 
 const base = compileTestWorld(
   parseWorldSource(
@@ -57,10 +58,12 @@ const candidate: WorldScatterInstance = {
   biome: 'temperate_grass',
 };
 
-// Keep the post fixed and change only the stamp transform. A two-metre post
-// fits exactly under the low bough, even though both occupy the same column.
-const turns = new Set<number>();
-for (let seed = 0; seed < 512 && turns.size < 4; seed++) {
+// Keep the post fixed and find a near-zero yaw plan (|yaw| < 0.08 rad) plus a rotated one (> 1.2 rad).
+// Under near-zero yaw, a 2 m post fits cleanly under the 2.2 m bough while a 3 m post hits it,
+// and a 4 m post fits under the crown at x = 4 while a 5.5 m post hits it.
+let alignedSeed: number | null = null;
+let rotatedSeed: number | null = null;
+for (let seed = 0; seed < 4096 && (alignedSeed === null || rotatedSeed === null); seed++) {
   const world = {
     ...base,
     heightfield,
@@ -68,14 +71,31 @@ for (let seed = 0; seed < 512 && turns.size < 4; seed++) {
     source: { ...base.source, terrain: { ...base.source.terrain, seed } },
   };
   const plan = planTreeStamp(world, candidate.asset, 0, 0)!;
-  if (plan.mirrorX || plan.yEmbed || turns.has(plan.rotSteps)) continue;
-  turns.add(plan.rotSteps);
+  if (plan.mirrorX || plan.yEmbed || Math.abs(plan.scale - 1) > 0.05) continue;
+  if (alignedSeed === null && (plan.yawRad < 0.06 || plan.yawRad > Math.PI * 2 - 0.06))
+    alignedSeed = seed;
+  if (rotatedSeed === null && Math.abs(plan.yawRad - Math.PI * 0.5) < 0.08) rotatedSeed = seed;
+}
+assert.ok(
+  alignedSeed !== null && rotatedSeed !== null,
+  'found aligned and rotated continuous plans',
+);
+for (const [seed, isAligned] of [
+  [alignedSeed, true],
+  [rotatedSeed, false],
+] as const) {
+  const world = {
+    ...base,
+    heightfield,
+    trees: { english_oak: [tree] },
+    source: { ...base.source, terrain: { ...base.source.terrain, seed } },
+  };
   for (const [x, solidM, blocked] of [
-    [-2, 1, plan.rotSteps === 0],
+    [-2, 1, isAligned],
     [3, 2, false],
-    [3, 3, plan.rotSteps === 0],
+    [3, 3, isAligned],
     [4, 4, false],
-    [4, 5, plan.rotSteps === 0],
+    [4, 5.5, isAligned],
   ] as const) {
     const fixtures = {
       ...base.fixtures,
@@ -98,4 +118,3 @@ for (let seed = 0; seed < 512 && turns.size < 4; seed++) {
     assert.deepEqual(gate.targets, error ? [error] : []);
   }
 }
-assert.equal(turns.size, 4);

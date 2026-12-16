@@ -5,6 +5,7 @@ import {
   structureLobesToVariantSpace,
   type CrownLobe,
 } from '../tree/crownLobes';
+import { shiftTreeHierarchyXZ, type TreeHierarchy } from '../tree/treeHierarchy';
 
 import type { TreeSpeciesId } from '../../project/world/contract';
 
@@ -23,6 +24,8 @@ export interface WorldTreeVariant extends VariantCells {
   readonly trunk: readonly number[];
   /** Variant-local seeded crown lobes anchored at the trunk origin (omitted for leafless props). */
   readonly lobes?: readonly CrownLobe[];
+  /** Variant-local deterministic subvoxel tree hierarchy (present for all tapered tree variants). */
+  readonly hierarchy?: TreeHierarchy;
 }
 
 /**
@@ -195,23 +198,87 @@ const compileBlockVariant = (
   };
 };
 
+const collectHierarchyPalette = (
+  hierarchy: TreeHierarchy,
+): { readonly palette: readonly string[]; readonly grain: readonly number[] } => {
+  const palette: string[] = [];
+  const grain: number[] = [];
+  const seen = new Set<string>();
+  const add = (name: string, axis: number): void => {
+    if (seen.has(name)) return;
+    seen.add(name);
+    palette.push(name);
+    grain.push(axis);
+  };
+  for (const limb of hierarchy.limbs) add(limb.barkSurface, 1);
+  for (const lobe of hierarchy.lobes) add(lobe.species, -1);
+  return { palette, grain };
+};
+
+const collectHierarchyRootFootprint = (hierarchy: TreeHierarchy): readonly number[] => {
+  const rootSet = new Set<string>();
+  const rootFootprint: number[] = [];
+  const pushRoot = (rx: number, rz: number): void => {
+    const key = `${rx},${rz}`;
+    if (rootSet.has(key)) return;
+    rootSet.add(key);
+    rootFootprint.push(rx, rz);
+  };
+  pushRoot(0, 0);
+  for (const [rx, rz] of hierarchy.rootAnchors) pushRoot(Math.round(rx), Math.round(rz));
+  for (const limb of hierarchy.limbs) {
+    for (const s of limb.samples) {
+      if (s.pos[1] <= 0.25) pushRoot(Math.round(s.pos[0]), Math.round(s.pos[2]));
+    }
+  }
+  return rootFootprint;
+};
+
+const compileHierarchyTreeVariant = (design: string, grid: StructureGrid): WorldTreeVariant => {
+  const [w, , d] = grid.size;
+  const dx = w * 0.5 - Math.floor(w / 2) - 0.5;
+  const dz = d * 0.5 - Math.floor(d / 2) - 0.5;
+  const hierarchy = shiftTreeHierarchyXZ(grid.treeHierarchy!, dx, dz);
+  const { palette, grain } = collectHierarchyPalette(hierarchy);
+  const rootFootprint = collectHierarchyRootFootprint(hierarchy);
+  const trunkTop = hierarchy.limbs
+    .filter((l) => l.kind === 'trunk')
+    .reduce((top, l) => Math.max(top, ...l.samples.map((s) => s.pos[1])), 0);
+  const trunk = trunkTop > 0 ? [0, 0, Math.floor(trunkTop)] : [];
+  return {
+    design,
+    palette,
+    grain,
+    cells: [],
+    bounds: hierarchy.limbs.length > 0 || hierarchy.lobes.length > 0 ? hierarchy.bounds : null,
+    heightM: hierarchy.heightM,
+    maxRadius: hierarchy.maxRadius,
+    canopyClearanceM: hierarchy.canopyClearanceM,
+    rootFootprint,
+    trunk,
+    ...(hierarchy.lobes.length > 0 ? { lobes: hierarchy.lobes } : {}),
+    hierarchy,
+  };
+};
+
 /**
- * Compacts one evaluated tree-tagged design grid into the sparse block list world stamping
- * places: offsets from the trunk anchor (the grid's centre column, `ly = 0` the authored
- * ground plane), bark logs and cutout leaves only, in deterministic `(y, z, x)` order.
+ * Compiles one evaluated tree-tagged design grid into a canonical `WorldTreeVariant` backed by
+ * its continuous `TreeHierarchy` (with zero live voxel block stamping).
  */
 export const compileWorldTreeVariant = (
   design: string,
   grid: StructureGrid,
   leafBlocks: ReadonlyMap<string, string>,
-): WorldTreeVariant =>
-  compileBlockVariant(
+): WorldTreeVariant => {
+  if (grid.treeHierarchy) return compileHierarchyTreeVariant(design, grid);
+  return compileBlockVariant(
     design,
     grid,
     leafBlocks,
     (state) => state.descriptor.bark || leafBlocks.has(state.block),
     (state) => state.descriptor.bark,
   );
+};
 
 /**
  * Compacts one evaluated prop-tagged natural design grid (boulder, fallen log, shrub/hedge)
