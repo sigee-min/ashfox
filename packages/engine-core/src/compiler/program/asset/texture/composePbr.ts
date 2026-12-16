@@ -240,6 +240,8 @@ export const finalizeChartResult = (
     baseRoleId,
     modeFor,
   );
+  const authoredSides = grid.gradientSide;
+  delete grid.gradientSide;
   if (!applyToneAndGrain(grid, chart, modeFor, compose)) return null;
   const curvature = composeChartDetailsAndMask(chart, grid, compose, detailKey);
   if (curvature === null) {
@@ -253,7 +255,7 @@ export const finalizeChartResult = (
   return Object.freeze({
     telemetry: Object.freeze({
       ...telemetry,
-      tonalArea: tonalArea(grid, chart.regions),
+      tonalArea: tonalArea(grid, chart.regions, authoredSides),
     }),
     pbrGrid: {
       origin: chart.origin,

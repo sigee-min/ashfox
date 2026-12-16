@@ -132,7 +132,7 @@ const computeTextureMetrics = (
       w.roleDepth,
       round2(telemetry.tonalCoverage),
       0.055,
-      `${round2(100 * telemetry.tonalCoverage)}% secondary tone coverage, ${round2(telemetry.weightedDistinctRoles)} weighted roles per chart.`,
+      `${round2(100 * telemetry.tonalCoverage)}% coverage from coherent tones or authored gradient bands, ${round2(telemetry.weightedDistinctRoles)} weighted roles per chart.`,
     ),
     contactAoMetric(r.ao, w.contactAo, telemetry, raster, singleCubeBlock),
     auditSubmetric(
@@ -189,9 +189,9 @@ const buildTextureDeductions = (
     ),
     makeDeduction(
       metrics[1]!,
-      `Low within-role depth or palette variety (${metrics[1]!.detail}).`,
+      `Limited tonal depth or gradient coverage (${metrics[1]!.detail}).`,
       telemetry.bareChartIds,
-      'Use broad light and shade clusters within ramp roles and distinct accent roles.',
+      'Use broad light and shade clusters within a ramp or a visible gradient between ramp roles on the same face.',
     ),
     makeDeduction(
       metrics[2]!,

@@ -117,9 +117,16 @@ const paintGradientTexel = (
     return;
   }
   const stop = t < 0.5 ? from : to;
-  if (!stop) return;
+  // An implicit start retains the underlying fill. Later paint clears the evidence.
+  const sides = (grid.gradientSide ??= new Uint8Array(grid.values.length));
+  const index = (region.y + y) * grid.width + region.x + x;
+  if (!stop) {
+    sides[index] = 1;
+    return;
+  }
   const middle = Math.abs(t - 0.5) < band && stop.tone === 2;
   paint(grid, region.x + x, region.y + y, stop.id, middle ? (t < 0.5 ? 3 : 1) : stop.tone);
+  sides[index] = t < 0.5 ? 1 : 2;
 };
 
 const paintGradientRegion = (

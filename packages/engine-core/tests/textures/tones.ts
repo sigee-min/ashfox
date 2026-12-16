@@ -19,6 +19,7 @@ const region: TextureRegion = {
 const make = createPaintGridFactory(
   new Map([
     ['base', rampRole('#454545', '#808080', '#cccccc')],
+    ['twin', rampRole('#454545', '#808080', '#cccccc')],
     ['trim', rampRole('#345678', '#456789', '#abcdef')],
   ]),
 );
@@ -42,7 +43,37 @@ function histogram(seed: number) {
   return [0, 1, 2, 3, 4].map((i) => grid.tones.filter((v) => v === i).length);
 }
 
+function verifyGradientDepth() {
+  const grid = make(64, 64);
+  const sides = new Uint8Array(4096).fill(1).fill(2, 2048);
+  grid.tones.fill(2);
+  grid.values.fill(1);
+  assert.equal(tonalArea(grid, [region], sides), 0);
+  grid.values.fill(2, 2048);
+  assert.equal(tonalArea(grid, [region]), 0, 'two roles without a gradient');
+  assert.equal(tonalArea(grid, [region], sides), 2048);
+  const half = { ...region, height: 32 };
+  assert.equal(tonalArea(grid, [half, { ...half, y: 32 }], sides), 0, 'separate faces');
+  grid.values.fill(3, 2048);
+  assert.equal(tonalArea(grid, [region], sides), 0, 'equal luminance');
+  grid.values.fill(2, 2048);
+  grid.tones.fill(4, 0, 1024);
+  assert.equal(tonalArea(grid, [region], sides), 1024, 'overlapping tone and gradient evidence');
+  grid.tones.fill(2);
+  grid.values.fill(1, 0, 4032);
+  assert.equal(tonalArea(grid, [region], sides), 0, 'one row');
+  let state = 17;
+  for (let i = 0; i < 4096; i++) {
+    state = (Math.imul(1664525, state) + 1013904223) >>> 0;
+    grid.values[i] = sides[i] = 1 + (state >>> 31);
+  }
+  assert.equal(tonalArea(grid, [region], sides), 0, 'random specks');
+  for (let i = 0; i < 4096; i++) grid.values[i] = sides[i] = 1 + ((i + (i >> 6)) & 1);
+  assert.equal(tonalArea(grid, [region], sides), 0, 'checker');
+}
+
 export function verifyToneStructure() {
+  verifyGradientDepth();
   const ids =
     'heart rear port_blade steelhead eyeshadow forearm xeno7 metallic metal steel dark_IRON_trim'.split(
       ' ',
