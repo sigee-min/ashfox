@@ -13,4 +13,4 @@ export const seededCatalog = (tile: string, seed: number) => {
   };
 };
 export const leafPixels = (species: string) =>
-  bakeSurfaceTexture(surfaceOf(testSurfaceCatalog, 'leaf_' + species).recipe.value, 16).rgba;
+  bakeSurfaceTexture(surfaceOf(testSurfaceCatalog, 'leaf_' + species).recipe.value, 128).rgba;

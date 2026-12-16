@@ -320,6 +320,24 @@ const handleCanopyOp = (ctx: StructureOpContext, op: StructureCanopyOp): void =>
   for (const local of [...cells.values()].sort(compareCells)) {
     writeCanopyCell(ctx, op.block, applyFrame(local, ctx.frame));
   }
+  const worldCenter = applyFrame(center, ctx.frame);
+  const [w, , d] = ctx.state.size;
+  const resolved = ctx.resolvePalette(op.block, worldCenter);
+  const extent =
+    ctx.frame.rotate === 90 || ctx.frame.rotate === 270
+      ? ([shape.radii[2], shape.radii[1], shape.radii[0]] as const)
+      : shape.radii;
+  ctx.state.crownLobes.push({
+    center: [
+      worldCenter[0] - w * 0.5 + 0.5,
+      worldCenter[1] - ctx.state.groundY + 0.5,
+      worldCenter[2] - d * 0.5 + 0.5,
+    ],
+    extent,
+    species: resolved.state.block,
+    density: shape.density / 100,
+    droopM: shape.droop,
+  });
 };
 
 export const TREE_OP_HANDLERS: Readonly<Record<TreeOpKind, StructureOpHandler>> = {

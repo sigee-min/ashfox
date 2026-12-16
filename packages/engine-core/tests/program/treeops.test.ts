@@ -463,13 +463,28 @@ const main = async (): Promise<void> => {
       leafColors.add(`${leafTile[i]},${leafTile[i + 1]},${leafTile[i + 2]}`);
   }
   let opaque = 0;
-  for (let i = 0; i < png.rgba.length; i += 4) {
-    if (png.rgba[i + 3] === 0) continue;
-    assert.equal(png.rgba[i + 3], 255, 'cutout leaf alpha stays binary');
-    assert.ok(leafColors.has(`${png.rgba[i]},${png.rgba[i + 1]},${png.rgba[i + 2]}`));
-    opaque += 1;
+  let solidWhite = 0;
+  for (let y = 0; y < png.height; y += 1) {
+    for (let x = 0; x < png.width; x += 1) {
+      const off: number = (y * png.width + x) * 4;
+      if (png.rgba[off + 3] === 0) continue;
+      assert.equal(png.rgba[off + 3], 255, 'cutout leaf alpha stays binary');
+      const inReservedSolidCell = x >= png.width - 128 && y >= png.height - 128;
+      if (inReservedSolidCell) {
+        assert.deepEqual(
+          [png.rgba[off], png.rgba[off + 1], png.rgba[off + 2]],
+          [255, 255, 255],
+          'reserved LOD2 solid cell stays pure white',
+        );
+        solidWhite += 1;
+      } else {
+        assert.ok(leafColors.has(`${png.rgba[off]},${png.rgba[off + 1]},${png.rgba[off + 2]}`));
+        opaque += 1;
+      }
+    }
   }
   assert.ok(opaque > 0, 'cutout atlas carries the oak leaf tile');
+  assert.ok(solidWhite > 0, 'cutout atlas reserves the LOD2 solid-white cell');
   console.log('treeops: tree-tagged limb/canopy/designs, tree audit and cutout GLB verified');
 };
 

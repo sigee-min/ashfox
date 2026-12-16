@@ -1,7 +1,7 @@
 import { groundCoverForm } from '../../../../../../library/sdk/language/world';
 import { linearFactor, type LinearRgb } from '../../../../textures/colorSpace';
 import { createVertexColorWriter, type LinearVertexColors } from '../../../../textures/vertexColor';
-import { worldBlockHash } from '../../../../compiler/world/worldBlockHash';
+import { worldBlockHash } from '../../../../math/blockHash';
 import { pickSpecies } from './worldFloraData';
 import type { BiomeFloraProfile, FloraSpecies } from '../../../../compiler/world/flora/contract';
 

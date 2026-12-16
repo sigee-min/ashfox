@@ -210,10 +210,10 @@ import { resolveSurfaces } from '../../src/compiler/surface/surfaces';
 import { textureSchemas } from '../../src/project/world/textureSchema';
 const kernels = new Set<string>();
 for (const { recipe } of testSurfaces) {
+  if (recipe.schema !== 'surface_texture') continue;
   const sample = surfaceSampler(recipe.value);
   const field = (u: number, v: number) => sample(u, v).height;
-  if (recipe.schema === 'surface_texture')
-    for (const layer of recipe.value.layers) kernels.add(layer.kernel);
+  for (const layer of recipe.value.layers) kernels.add(layer.kernel);
   for (let i = 0; i < 128; i++) {
     const t = i / 128;
     for (const edge of [-1 / 256, 0, 1 / 256]) {
@@ -256,12 +256,13 @@ const blocks =
 const declarations = Array.from({ length: 20 }, (_, i) => {
   const ramp = '#' + (0x123400 + i).toString(16);
   return (
-    textureSchemas.leaf_texture.example
+    textureSchemas.leaf_cluster.example
       .split('{')
       .slice(1)
       .join('{')
       .slice(0, -1)
       .replace('design crown', 'design crown' + i)
+      .replace('seed = 11;', `seed = ${11 + i * 7};`)
       .replace('#284a1c', ramp)
       .replace('0.34', String(i / 20)) +
     ' export design Foliage' +
@@ -278,8 +279,11 @@ const leaves = resolveSurfaces(createRecordScope(['leaves.ashfox'], () => canopy
 assert.equal(leaves.length, 20);
 assert.throws(
   () =>
-    resolveSurfaces(createRecordScope(['bad.ashfox'], () => canopy.replace('"dm"', '"d"')).records),
-  /square power-of-two/,
+    resolveSurfaces(
+      createRecordScope(['bad.ashfox'], () => canopy.replace('shape = lobed;', 'shape = boxy;'))
+        .records,
+    ),
+  /Expected enum/,
 );
 import { leafBindings } from '../../src/compiler/surface/surfaceLookup';
 import { compileWorldTreeVariant } from '../../src/compiler/world/treeVariant';
@@ -334,25 +338,25 @@ const packedIds = (uvs: Float64Array, registry: ReturnType<typeof buildSurfaceRe
   }
   return seen;
 };
-const forestTable = buildSurfaceRegistry(canopyWorld, forest.surfaceIds, 16);
+const forestTable = buildSurfaceRegistry(canopyWorld, forest.surfaceIds, 128);
 for (const lod of [0, 1, 2]) {
   const uv = packedUvs(forest, 'c_1_1_LOD' + lod + '_leaves');
   assert.deepEqual(packedIds(uv, forestTable), new Set(leaves.map((r) => r.id)));
 }
-const sheet = packSurfaceAtlas(leaves, { blocks: { tilePx: 16 } });
+const sheet = packSurfaceAtlas(leaves, { blocks: { tilePx: 128 } });
 const pixels = decodePngBytesRgba(sheet.baseColorPng.bytes)!;
 const grid = buildSurfaceRegistry(
   { id: 'canopy', surfaces: leaves },
   leaves.map((r) => r.id),
-  16,
+  128,
 ).spec;
 const hashes = new Set<string>();
 for (let layer = 0; layer < 20; layer++) {
-  const bytes = [];
-  for (let y = 0; y < 16; y++) {
+  const bytes: number[] = [];
+  for (let y = 0; y < 128; y++) {
     const off =
-      ((Math.floor(layer / grid.cols) * 16 + y) * pixels.width + (layer % grid.cols) * 16) * 4;
-    bytes.push(...pixels.rgba.subarray(off, off + 64));
+      ((Math.floor(layer / grid.cols) * 128 + y) * pixels.width + (layer % grid.cols) * 128) * 4;
+    for (let k = 0; k < 128 * 4; k += 16) bytes.push(pixels.rgba[off + k]!);
   }
   hashes.add(Buffer.from(bytes).toString('hex'));
 }

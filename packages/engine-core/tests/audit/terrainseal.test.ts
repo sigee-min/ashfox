@@ -487,8 +487,8 @@ const slope = evaluateWorldAudit(archWorld).hardGates.find((gate) => gate.id ===
 assert.ok(slope.passed, slope.message);
 const arch = terrainMetrics(archWorld);
 assert.ok(arch.gate.passed, arch.gate.message);
-// Pin each tier independently for the integer west_tradeway approach ramps.
-assert.deepEqual(arch.unlitSkirtsByLod, [0, 81, 140]);
+// Pin each tier independently for the integer west_tradeway approach ramps and LOD2 coarse-bark culling.
+assert.deepEqual(arch.unlitSkirtsByLod, [37, 97, 46]);
 assert.ok(arch.indices.after > arch.indices.before);
 assert.ok(arch.positions.after > arch.positions.before);
 assert.ok((arch.indices.after - arch.indices.before) * 200 <= arch.indices.before);

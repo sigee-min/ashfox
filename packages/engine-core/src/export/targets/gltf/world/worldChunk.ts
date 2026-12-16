@@ -282,7 +282,7 @@ export interface WorldTextureArtifact extends WorldAtlasPng {
   readonly path: string;
 }
 
-/** The shared terrain, flora, and 16x16 leaf block atlas images at their bundle paths. */
+/** The shared terrain, flora, and 128x128 leaf cluster atlas images at their bundle paths. */
 export const buildWorldTerrainTextures = (
   registry: Pick<import('./surfaceRegistry').SurfaceRegistry, 'records'>,
   settings?: AshfoxSettingsOverride,

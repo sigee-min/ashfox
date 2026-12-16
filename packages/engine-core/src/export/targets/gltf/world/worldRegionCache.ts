@@ -8,12 +8,10 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import type { ChunkVoxelVolume } from './worldChunkVolume';
 import type { ChunkColumnScratch } from './worldColumns';
-import type { ChunkLeafVolume } from './worldTreeStamp';
 
 /** A region stamped by its LOD pipeline, sky lit and attenuated under its canopy. */
 export interface PreparedRegion {
   readonly vol: ChunkVoxelVolume;
-  readonly leaves: ChunkLeafVolume | null;
   /** Column samples the region was stamped from; water and flora read them too. */
   readonly scratch: ChunkColumnScratch;
 }

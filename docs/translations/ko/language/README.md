@@ -663,19 +663,23 @@ Indoor lighting
 | `shaft_length_b` | `{"kind":"number","unit":"none","min":0,"max":96}` | false | — | Shaft length in blocks. |
 | `contact_ao` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Contact shadow strength. |
 
-### `leaf_texture`
+### `leaf_cluster`
 
-Canopy mask
+Species leaf cluster maps
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
+| `seed` | `{"kind":"number","unit":"none","min":0,"max":2147483647,"integer":true}` | false | — | Repeatable pattern seed. |
+| `shape` | `{"kind":"enum","values":["lobed","ovate","needle","frond","lanceolate","blossom","palmate","cordate","scale","bipinnate","fan","vine"]}` | false | — | Botanical cluster silhouette. |
+| `accent` | `{"kind":"enum","values":["none","berry","snow"]}` | true | `"none"` | Optional cluster accent. |
+| `accent_ramp` | `{"kind":"list","of":{"kind":"color"},"maxItems":4}` | true | `[]` | Optional accent colours. |
+| `twig_color` | `{"kind":"color"}` | true | — | Optional interior shoot and petiole colour. |
+| `density` | `{"kind":"number","unit":"none","min":0.3,"max":1,"integer":false}` | true | `0.72` | Target interior foliage coverage. |
+| `leaf_scale` | `{"kind":"number","unit":"none","min":0.4,"max":2,"integer":false}` | true | `1` | Relative leaf blade size. |
 | `ramp` | `{"kind":"list","of":{"kind":"color"},"maxItems":16}` | false | — | Shadow to highlight colours. |
 | `roughness` | `{"kind":"record","schema":"texture_roughness"}` | false | — | Roughness parameters. |
 | `relief` | `{"kind":"number","unit":"none","min":0.0001,"max":0.05,"integer":false}` | true | `0.02` | Relief in metres. |
 | `metallic` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | true | `0` | Metal fraction. |
-| `shape` | `{"kind":"enum","values":["rect","ellipse"]}` | false | — | Cell mask primitive. |
-| `transform` | `{"kind":"enum","values":["none","mirror","flip","transpose"]}` | true | `"none"` | Lattice orientation. |
-| `cluster_layout` | `{"kind":"list","of":{"kind":"string"},"maxItems":16}` | false | — | Square grid with 1, 2, 4, 8 or 16 rows of d, m, l, h, g, b or a dot for air. |
 | `translucency` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | false | — | Transmitted light fraction. |
 
 ### `look_preset`

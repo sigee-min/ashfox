@@ -1,6 +1,6 @@
 import { hangingEmissions } from '../../../../../../library/sdk/language/interior';
 import type { WorldProduct } from '../../../../compiler/world/contract';
-import { worldBlockHash } from '../../../../compiler/world/worldBlockHash';
+import { worldBlockHash } from '../../../../math/blockHash';
 import {
   addSubVoxelLocal,
   addSubVoxelWorld,

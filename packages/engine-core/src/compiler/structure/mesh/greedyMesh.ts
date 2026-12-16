@@ -1,5 +1,6 @@
 import type { SurfaceCatalog } from '../../surface/surfaceLookup';
 import { packGreedyMesh } from './atlas';
+import { emitStructureCrownBatch } from './structureCrown';
 import type { StructureBakedMesh } from '../contract';
 
 import { consumeGreedyRectangle } from '../../../math/greedyRectangle';
@@ -153,7 +154,13 @@ const fillSliceRow = (
   let rowFaces = 0;
   for (let u = 0; u < dims.uLen; u += 1, vIdx += vStep) {
     const voxel = voxels[vIdx]!;
-    if (voxel <= 0 || isFull[voxel] === 0 || customTags[vIdx] !== null) continue;
+    if (
+      voxel <= 0 ||
+      isFull[voxel] === 0 ||
+      g.ctx.descriptors[voxel]!.foliage ||
+      customTags[vIdx] !== null
+    )
+      continue;
     const x = x0 + u * uX;
     const z = z0 + u * uZ;
     if (fillSliceCell(g, dir, dirIdx, voxel, n[0], n[1], n[2], x, y, z, rowBase + u, slice))
@@ -430,9 +437,19 @@ export const buildStructureBakedMesh = (
   ...args: Parameters<typeof buildStructureDraft>
 ): StructureBakedMesh => {
   const { g, ...mesh } = buildStructureDraft(...args);
-  const options = args[3];
+  const [grid, lighting, , options] = args;
+  const packed = packGreedyMesh(catalog, g, grid, options?.tileTextureCache, options?.trimProfiles);
+  const crown = emitStructureCrownBatch(
+    catalog,
+    grid,
+    lighting,
+    0,
+    Math.min(grid.size[1], options?.cutawayY ?? grid.size[1]),
+  );
+  if (!crown.batch) return { ...mesh, ...packed };
   return {
     ...mesh,
-    ...packGreedyMesh(catalog, g, args[0], options?.tileTextureCache, options?.trimProfiles),
+    batches: [...packed.batches, crown.batch],
+    textures: { ...packed.textures, ...crown.textures },
   };
 };

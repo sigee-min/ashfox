@@ -4,7 +4,7 @@ import type { CompiledModel } from '../../../../model/compiled';
 import { resolveMaterialPolicy, type MaterialPolicy } from '../../../../model/materialPolicy';
 import type { TextureAsset } from '../../../../model/texture';
 import type { GltfMaterial } from '../contract';
-import { buildGltfMaterial } from '../material/material';
+import { buildGltfMaterial, buildTreeLeafBlockMaterial } from '../material/material';
 import type { UvTransform } from '../mesh/vertexLayout';
 
 export interface MaterialRegistry {
@@ -69,6 +69,21 @@ export const getLayerMaterialIndex = (
   layer: StructureLayer,
   uvTransform?: UvTransform,
 ): number => registerMaterial(reg, tex, resolveStructureLayerMaterial(layer, tex), uvTransform);
+
+/** Canonical `world_leaf_block` foliage material index for standalone structure crown batches. */
+export const getFoliageMaterialIndex = (reg: MaterialRegistry, tex: TextureAsset): number => {
+  const mat = buildTreeLeafBlockMaterial(
+    reg.texIndexById.get(tex.id)!,
+    reg.mrTexIndexById.get(tex.id),
+    reg.normalTexIndexById.get(tex.id),
+  );
+  const key = JSON.stringify(mat);
+  const hit = reg.cache.get(key);
+  if (hit !== undefined) return hit;
+  const idx = reg.materials.push(mat) - 1;
+  reg.cache.set(key, idx);
+  return idx;
+};
 
 /** Material index for a custom prop texture, which follows the plain texture policy. */
 export const getModelMaterialIndex = (

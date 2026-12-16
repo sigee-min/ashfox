@@ -1,8 +1,8 @@
 /**
- * The one terrain selection hash. Inputs are the integer world block (x, y, z) and the world seed:
- * never chunk-local coordinates and never a neighbour, so a block keeps its look across chunks,
- * LODs and later edits of the blocks around it. Disjoint bit fields pick the independent choices:
- * bits 0-9 the tile variant, bits 10-12 the orientation, bits 13-31 the road palette draw.
+ * Deterministic 3D integer coordinate hash. Inputs are integer coordinates (x, y, z) and a seed:
+ * never chunk-local coordinates and never a neighbour, so a block or crown keeps its choices
+ * across chunks, LODs, and later edits. Disjoint bit fields pick independent choices:
+ * bits 0-9 tile variant, bits 10-12 orientation, bits 13-31 palette/road draw.
  */
 export const worldBlockHash = (x: number, y: number, z: number, seed: number): number => {
   let h =

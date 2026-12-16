@@ -1,7 +1,7 @@
 import type { LandUseView } from '../../../../compiler/world/landUseView';
 import type { WorldLandUse, WorldProduct } from '../../../../compiler/world/contract';
 import { isFloraHardExcludedLandUse } from '../../../../compiler/world/landUse';
-import { worldBlockHash } from '../../../../compiler/world/worldBlockHash';
+import { worldBlockHash } from '../../../../math/blockHash';
 import { getChunkTreeCentersIndexed } from './worldTreeIndex';
 
 import type { FloraSpecies } from '../../../../compiler/world/flora/contract';

@@ -8,6 +8,7 @@ import {
   setVoxelLocal,
   type ChunkVoxelVolume,
 } from './worldChunkVolume';
+import type { ChunkLeafVolume } from './worldLeafVolume';
 import { buildChunkVoxelVolume } from './worldVolumeStamp';
 
 const HORIZON_DIRS: readonly (readonly [number, number])[] = Array.from({ length: 8 }, (_, k) => [
@@ -132,8 +133,36 @@ const recordSubVote = (vol0: ChunkVoxelVolume, subKey: number, stats: Int32Array
   stats[4] = -1;
 };
 
+const recordMacroSolidVoxel = (
+  vol0: ChunkVoxelVolume,
+  idx: number,
+  layer: number,
+  architectureOnly: boolean,
+  stats: Int32Array,
+): void => {
+  if (
+    vol0.surfaceFlags[layer]?.architecture ||
+    (architectureOnly && vol0.sharedArchitectureVoxels?.has(idx))
+  ) {
+    stats[0] = stats[0]! + 1;
+    stats[1] = layer;
+    return;
+  }
+  if (vol0.surface.bark.has(layer)) {
+    stats[5] = stats[5]! + 1;
+    stats[6] = layer;
+    stats[4] = vol0.barkAxes.get(idx) ?? -1;
+    return;
+  }
+  if (!architectureOnly) {
+    stats[2] = stats[2]! + 1;
+    stats[3] = layer;
+  }
+};
+
 const accumulateMacroCol = (
   vol0: ChunkVoxelVolume,
+  leaves: ChunkLeafVolume | undefined,
   x: number,
   y0: number,
   z: number,
@@ -146,29 +175,29 @@ const accumulateMacroCol = (
   const subBase = hasSub ? (z * vol0.n + x) * vol0.height + y0 : 0;
   for (let dy = 0; dy < yCount; dy += 1) {
     const idx = base + dy;
+    if (leaves && leaves.cells[idx]! > 0) stats[7] = stats[7]! + 1;
     const v = vol0.layers[idx]!;
-    if (v > 0) {
-      const l = v - 1;
-      if (
-        vol0.surfaceFlags[l]?.architecture ||
-        vol0.surface.bark.has(l) ||
-        (architectureOnly && vol0.sharedArchitectureVoxels?.has(idx))
-      ) {
-        stats[0] = stats[0]! + 1;
-        stats[1] = l;
-        stats[4] = vol0.barkAxes.get(idx) ?? -1;
-      } else if (!architectureOnly) {
-        stats[2] = stats[2]! + 1;
-        stats[3] = l;
-      }
-    } else if (hasSub) {
-      recordSubVote(vol0, subBase + dy, stats);
-    }
+    if (v > 0) recordMacroSolidVoxel(vol0, idx, v - 1, architectureOnly, stats);
+    else if (hasSub) recordSubVote(vol0, subBase + dy, stats);
   }
+};
+
+/**
+ * Only keeps coarse bark when a macro cell is genuinely dominated by trunk wood below the canopy.
+ * Thin 1m-2m trunks and branches inside crowns otherwise inflate into 2m/4m brown blocks that
+ * protrude beyond the cluster-card crown outline at LOD1/LOD2.
+ */
+const shouldKeepCoarseBark = (barkCount: number, leafCount: number, f: number): boolean => {
+  if (barkCount <= 0) return false;
+  const halfCell = Math.ceil(f * f * f * 0.5);
+  if (f >= 4) return leafCount === 0 && barkCount >= halfCell;
+  if (leafCount > 0) return barkCount >= halfCell && barkCount > leafCount;
+  return barkCount >= f;
 };
 
 const pickMacroLayer = (
   vol0: ChunkVoxelVolume,
+  leaves: ChunkLeafVolume | undefined,
   x0: number,
   y0: number,
   z0: number,
@@ -180,22 +209,29 @@ const pickMacroLayer = (
   stats.fill(0);
   stats[1] = -1;
   stats[3] = -1;
+  stats[4] = -1;
+  stats[6] = -1;
   const xEnd = Math.min(vol0.n, x0 + f);
   const zEnd = Math.min(vol0.n, z0 + f);
   const yCount = Math.min(f, vol0.height - y0);
   if (yCount <= 0) return -1;
   for (let z = z0; z < zEnd; z += 1) {
     for (let x = x0; x < xEnd; x += 1) {
-      accumulateMacroCol(vol0, x, y0, z, yCount, hasSub, architectureOnly, stats);
+      accumulateMacroCol(vol0, leaves, x, y0, z, yCount, hasSub, architectureOnly, stats);
     }
   }
-  if (stats[0]! >= Math.max(1, Math.floor(f * 0.5))) return stats[1]!;
+  if (stats[0]! >= Math.max(1, Math.floor(f * 0.5))) {
+    stats[4] = -1;
+    return stats[1]!;
+  }
+  if (shouldKeepCoarseBark(stats[5]!, stats[7]!, f)) return stats[6]!;
   stats[4] = -1;
   return stats[2]! >= 1 ? stats[3]! : -1;
 };
 
 const poolMacroColumn = (
   vol0: ChunkVoxelVolume,
+  leaves: ChunkLeafVolume | undefined,
   out: ChunkVoxelVolume,
   cx: number,
   cz: number,
@@ -210,6 +246,7 @@ const poolMacroColumn = (
     const architectureOnly = ly > openingCap;
     const l = pickMacroLayer(
       vol0,
+      leaves,
       cx * factor,
       ly * factor,
       cz * factor,
@@ -264,6 +301,7 @@ export const downsampleChunkVolume = (
   scratch: ChunkColumnScratch,
   product: WorldProduct,
   factor: number,
+  leaves?: ChunkLeafVolume,
 ): ChunkVoxelVolume => {
   const n = Math.max(1, Math.floor(vol0.n / factor));
   const stepM = vol0.stepM * factor;
@@ -274,7 +312,7 @@ export const downsampleChunkVolume = (
     terrainFloorY: vol0.terrainFloorY,
   });
   const hasSub = vol0.subMap.size > 0;
-  const stats = new Int32Array(5);
+  const stats = new Int32Array(8);
   for (let cz = 0; cz < n; cz += 1) {
     for (let cx = 0; cx < n; cx += 1) {
       const i = cz * n + cx;
@@ -283,7 +321,7 @@ export const downsampleChunkVolume = (
         (scratch.flags[i]! & PORTAL_OR_SKYLIGHT_FLAG) !== 0
           ? Math.ceil((scratch.heights[i]! - out.minY) / out.stepY) - 1
           : out.height;
-      poolMacroColumn(vol0, out, cx, cz, factor, openingCap, hasSub, stats);
+      poolMacroColumn(vol0, leaves, out, cx, cz, factor, openingCap, hasSub, stats);
     }
   }
   poolLightEmitters(vol0, out, factor);

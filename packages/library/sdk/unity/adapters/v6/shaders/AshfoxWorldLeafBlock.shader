@@ -499,9 +499,7 @@ Shader "Ashfox/WorldLeafBlock"
             o.Albedo = albedo;
             if (_IsOpaque < 0.5 && _AshfoxEntitySkyExposure < 0.0)
             {
-                float faceSign = IN.facing >= 0.0 ? 1.0 : -1.0;
-                o.Normal *= faceSign;
-                float3 orientedN = worldN * faceSign;
+                float3 orientedN = worldN;
                 o.Albedo = albedo * (IN.facing >= 0.0 ? 1.0 : 0.65);
                 float3 viewDirW = normalize(IN.vViewDir);
                 float3 sunDir = length(_AshfoxSunDir.xyz) > 0.001 ? normalize(_AshfoxSunDir.xyz) : normalize(float3(0.45, 0.78, -0.42));

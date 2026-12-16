@@ -16,7 +16,7 @@ export const resolveSurfaces = (records: RecordRegistry): readonly WorldSurface[
   }
   const leaves = new Set<string>();
   const textures = new Map(records.all('surface_texture').map((r) => [r.id, r.file]));
-  for (const { file, id, value } of records.all('leaf_texture')) {
+  for (const { file, id, value } of records.all('leaf_cluster')) {
     if (textures.has(id))
       throw new SourceFailureError([
         {
@@ -25,24 +25,27 @@ export const resolveSurfaces = (records: RecordRegistry): readonly WorldSurface[
           message: 'Ambiguous texture ' + id + ' in ' + file + ' and ' + textures.get(id),
         },
       ]);
-    const n = value.cluster_layout.length;
-    if (
-      value.ramp.length !== 6 ||
-      ![1, 2, 4, 8, 16].includes(n) ||
-      value.cluster_layout.some((row) => row.length !== n || !/^[dmlhgb.]+$/.test(row))
-    )
+    if (value.ramp.length < 2)
       throw new SourceFailureError([
         {
           file,
           code: 'surface.leaf',
-          message: id + ' requires a six-colour ramp and square power-of-two cluster.',
+          message: id + ' requires at least two ramp colours.',
+        },
+      ]);
+    if (value.accent !== 'none' && value.accent_ramp.length < 2)
+      throw new SourceFailureError([
+        {
+          file,
+          code: 'surface.leaf',
+          message: id + ' accent ' + value.accent + ' requires at least two accent_ramp colours.',
         },
       ]);
     leaves.add(id);
   }
   const surfaces = records.all('surface').map((record) => {
     const id = record.value.texture;
-    const schema = leaves.has(id.slice(id.indexOf('.') + 1)) ? 'leaf_texture' : 'surface_texture';
+    const schema = leaves.has(id.slice(id.indexOf('.') + 1)) ? 'leaf_cluster' : 'surface_texture';
     return { ...record, recipe: records.get(schema, { file: record.file, id }) };
   });
   surfaceIndex({ id: 'surfaces', surfaces });

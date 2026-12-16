@@ -9,7 +9,7 @@ import { placementWorldDirection } from './footprint';
 import { columnAddress, worldLod0ColumnGrid, type ColumnGrid } from './columnGrid';
 import type { WorldProduct } from './contract';
 import { resolveNaturalPropAsset, type NaturalPropSpecies } from './naturalCatalog';
-import { worldBlockHash } from './worldBlockHash';
+import { worldBlockHash } from '../../math/blockHash';
 import { type BlockStampPlan, planTreeStamp } from './treeStamp';
 
 interface NaturalStampPlan extends BlockStampPlan {

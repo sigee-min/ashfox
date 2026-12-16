@@ -36,7 +36,8 @@ const makeCell = (ctx: LodCtx, dir: CubeFaceDirection, p: P3): LodCell | null =>
   const vox = ctx.grid.voxels[idx]!;
   if (vox <= 0 || ctx.grid.customTags[idx] !== null) return null;
   const desc = ctx.descs[vox]!;
-  if (desc.shape !== 'full' || desc.furniture || desc.zone === 'interior') return null;
+  if (desc.shape !== 'full' || desc.foliage || desc.furniture || desc.zone === 'interior')
+    return null;
   const n = FACE_BASIS[dir].normal;
   if (!isExt(ctx, vox, desc, x + n[0], y + n[1], z + n[2])) return null;
   const state = ctx.states[vox]!;

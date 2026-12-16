@@ -415,6 +415,22 @@ function resolveAtlasRepeats(
 const combinedLayer = (combine: boolean, layer: StructureBakedBatch['layer'], masked: boolean) =>
   combine && layer === 'emissive' && !masked ? 'opaque' : layer;
 
+const isActiveStructureBatch = (b: StructureBakedBatch): boolean =>
+  b.indices.length > 0 && b.positions.length > 0;
+
+const appendPassThroughBatches = (
+  batches: readonly StructureBakedBatch[],
+  out: StructureBakedBatch[],
+): void => {
+  for (const b of batches) {
+    if (b.isFoliage && isActiveStructureBatch(b)) {
+      out.push(b);
+    } else if (b.layer !== 'opaque' && b.layer !== 'cutout' && b.layer !== 'emissive') {
+      out.push(standaloneBatch(b));
+    }
+  }
+};
+
 /** Collapse per-layer structure batches and unique static props into single packed layer atlases. */
 export const collapseStructureBatches = (
   batches: readonly StructureBakedBatch[],
@@ -432,13 +448,13 @@ export const collapseStructureBatches = (
     const lb = batches
       .filter(
         (b) =>
+          !b.isFoliage &&
+          isActiveStructureBatch(b) &&
           combinedLayer(
             combineEmission,
             b.layer,
             textures[b.textureId]?.renderSides === 'double',
-          ) === layer &&
-          b.indices.length > 0 &&
-          b.positions.length > 0,
+          ) === layer,
       )
       .map((b) => resolveAtlasRepeats(b, textures));
     const lp = uniqueProps.filter(
@@ -477,10 +493,6 @@ export const collapseStructureBatches = (
       );
     }
   }
-  for (const b of batches) {
-    if (b.layer !== 'opaque' && b.layer !== 'cutout' && b.layer !== 'emissive') {
-      outBatches.push(standaloneBatch(b));
-    }
-  }
+  appendPassThroughBatches(batches, outBatches);
   return { batches: outBatches, textures: nextTextures, preEncoded };
 };

@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 
 import { surfaceSampler } from '../../src/textures/surface/surfaceField';
 import { testRecord } from '../support/atlas';
-const sampler = (id: string) => surfaceSampler(testRecord(id).recipe.value);
+const sampler = (id: string) => {
+  const rec = testRecord(id).recipe;
+  assert.equal(rec.schema, 'surface_texture');
+  return surfaceSampler(rec.value);
+};
 // Periodic boundary continuity: natural ground samplers wrap seamlessly across u=0/1 and v=0/1.
 const assertPeriodicContinuity = (): void => {
   const samplers = [

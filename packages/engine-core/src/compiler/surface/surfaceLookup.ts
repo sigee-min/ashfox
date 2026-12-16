@@ -1,6 +1,6 @@
 import type { RecordEntry } from '../../project/stdlib/records';
 export type WorldSurface = RecordEntry<'surface'> & {
-  readonly recipe: RecordEntry<'surface_texture' | 'leaf_texture'>;
+  readonly recipe: RecordEntry<'surface_texture' | 'leaf_cluster'>;
 };
 
 import { SourceFailureError } from '../../project/source/failure';
@@ -29,7 +29,7 @@ export const leafBindings = (surfaces: SurfaceCatalog['surfaces']) => {
   for (const { value, recipe, id, file } of surfaces) {
     for (const name of value.leaf_blocks) {
       const block = name;
-      if (recipe.schema !== 'leaf_texture' || !value.flags.foliage || map.has(block))
+      if (recipe.schema !== 'leaf_cluster' || !value.flags.foliage || map.has(block))
         throw new SourceFailureError([
           {
             code: 'surface.leaf',

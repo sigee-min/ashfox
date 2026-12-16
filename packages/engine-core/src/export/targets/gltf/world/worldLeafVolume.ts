@@ -1,4 +1,4 @@
-import { worldBlockHash } from '../../../../compiler/world/worldBlockHash';
+import { worldBlockHash } from '../../../../math/blockHash';
 /**
  * Chunk-aligned Z^3 cutout leaf-block volume. Leaves soft-stamp strictly into air: any solid
  * voxel or core sub-voxel already in the cell wins, so trunks, branches, walls and lamps stay

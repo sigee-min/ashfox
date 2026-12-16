@@ -32,7 +32,7 @@ import { emitBitboardGreedyMesh, TERRAIN_AO_STEPS } from './worldGreedyMesh';
 import { collectTerrainSeal, type ChunkTerrainSeal } from './worldSeal';
 import {
   attenuateSkyLightUnderLeaves,
-  emitLeafBlockMesh,
+  emitWorldCrownClusters,
   type LeafBlockMeshBuffer,
 } from './worldLeafBlocks';
 import { bakeLightField, sampleQuadLightBake, type LightBakeField } from './worldLightBake';
@@ -110,9 +110,7 @@ export const coarsePipeline = (
       downsample,
       sampling,
     );
-    if (staged.kind === 'horizon') return { vol: staged.volume, leaves: null, scratch };
-    attenuateSkyLightUnderLeaves(staged.volume, staged.leaves);
-    return { vol: staged.volume, leaves: staged.leaves, scratch };
+    return { vol: staged.volume, scratch };
   },
 });
 
@@ -127,7 +125,7 @@ export const finePipeline = (product: WorldProduct, n: number, step: number): Re
     const { vol, leafVol } = stampFineVolume(product, scratch, originX, originZ, n, step);
     propagateVolumeSkyLight(vol, product);
     attenuateSkyLightUnderLeaves(vol, leafVol);
-    return { vol, leaves: leafVol, scratch };
+    return { vol, scratch };
   },
 });
 
@@ -199,9 +197,9 @@ const emitLodVolumeMesh = (
     sampling.kind === 'horizon'
       ? pipeline.prepare(originX, originZ)
       : preparedRegion(product, pipeline, originX, originZ);
-  const { vol, leaves, scratch } = region;
+  const { vol, scratch } = region;
   const field = bakeSkyExposureField(vol, product);
-  if (!leaves) {
+  if (sampling.kind === 'horizon') {
     emitBitboardGreedyMesh(vol, product, terrain, TERRAIN_AO_STEPS, false, field);
     return { scratch, leaves: null, seal: null, skirts: null };
   }
@@ -218,10 +216,11 @@ const emitLodVolumeMesh = (
     light,
   );
   emitDistantWindows(product, vol, windows, windowTones);
+  const clusterLod: 1 | 2 = stepM >= downsample.baseStepM * 3.5 ? 2 : 1;
   return {
     scratch,
     ...boundary,
-    leaves: emitLeafBlockMesh(product, vol, leaves, product.source.terrain.seed, light),
+    leaves: emitWorldCrownClusters(product, vol, clusterLod, light),
   };
 };
 
@@ -325,7 +324,6 @@ const emitFineVolumeMesh = (
   const pipeline = finePipeline(product, n, actualStep);
   const region = preparedRegion(product, pipeline, originX, originZ);
   const { vol, scratch } = region;
-  const leafVol = region.leaves!;
   const ring = lazySeamRing(() => buildSeamRing(product, vol, n));
   const skyExposure = bakeSkyExposureField(vol, product, ring);
   const light =
@@ -345,7 +343,7 @@ const emitFineVolumeMesh = (
     ...boundary,
     overhangColliders: vol.overhangColliders,
     trimCount,
-    leaves: emitLeafBlockMesh(product, vol, leafVol, product.source.terrain.seed, light),
+    leaves: emitWorldCrownClusters(product, vol, 0, light),
     skyExposureSampler: pointSkyExposureSampler(vol, skyExposure),
   };
 };

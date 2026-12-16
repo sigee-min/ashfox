@@ -85,7 +85,7 @@ const bindSurfaceMaterial = (material: GltfMaterial, registry: SurfaceRegistry) 
   const array = material.extras?.ashfoxTerrainArray;
   if (material.extras?.ashfoxSss) {
     const transmission = registry.records.map(({ recipe }) =>
-      recipe.schema === 'leaf_texture' ? recipe.value.translucency : 0,
+      recipe.schema === 'leaf_cluster' ? recipe.value.translucency : 0,
     );
     material.extras = {
       ...material.extras,

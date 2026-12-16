@@ -172,12 +172,15 @@ export const stampWorldTrees = (
   vol: ChunkVoxelVolume,
   product: WorldProduct,
   scratch?: ChunkColumnScratch,
+  stampSolids = true,
 ): ChunkLeafVolume => {
   const lv = createEmptyLeafVolume(vol);
   const entries = getChunkBlockProps(product, vol.originX, vol.originZ);
   if (entries.length === 0) return lv;
 
-  for (const e of entries) stampBlockSolid(vol, e, product.heightfield, scratch);
+  if (stampSolids) {
+    for (const e of entries) stampBlockSolid(vol, e, product.heightfield, scratch);
+  }
   for (const e of entries) stampBlockLeaves(vol, lv, e, product.heightfield);
   return lv;
 };

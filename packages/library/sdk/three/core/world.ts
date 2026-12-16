@@ -18,6 +18,7 @@ import {
   initPartTextures,
   readMeshWaterConfig,
   registerWaterPostEntries,
+  releaseFloraDepthMaterials,
   resolveWaterBody,
   unregisterWaterPostEntries,
 } from './worldFlora';
@@ -936,6 +937,7 @@ function createWorldHandle(
       ownedWaterMats.clear();
       for (const m of floraClones.values()) m.dispose();
       floraClones.clear();
+      releaseFloraDepthMaterials(floraTimeUniform);
       horizon.removeFromParent();
       horizonTiles?.dispose();
       canopy?.removeFromParent();

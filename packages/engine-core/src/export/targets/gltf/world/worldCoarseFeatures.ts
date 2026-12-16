@@ -7,13 +7,9 @@ import {
   fillChunkColumnScratch,
   type ChunkColumnScratch,
 } from './worldColumns';
-import { downsampleLeafVolume } from './worldLeafBlocks';
+import { attenuateSkyLightUnderLeaves } from './worldLeafBlocks';
 import type { RegionDownsample } from './worldPyramid';
-import {
-  stampHorizonTreeSilhouettes,
-  stampWorldTrees,
-  type ChunkLeafVolume,
-} from './worldTreeStamp';
+import { stampHorizonTreeSilhouettes, stampWorldTrees } from './worldTreeStamp';
 import { downsampleChunkVolume, propagateVolumeSkyLight } from './worldVolPyramid';
 
 export type CoarseFeatureSampling =
@@ -23,11 +19,7 @@ export type CoarseFeatureSampling =
 
 type StagedCoarseFeatures =
   | { readonly kind: 'horizon'; readonly volume: ChunkVoxelVolume }
-  | {
-      readonly kind: 'chunk';
-      readonly volume: ChunkVoxelVolume;
-      readonly leaves: ChunkLeafVolume;
-    };
+  | { readonly kind: 'chunk'; readonly volume: ChunkVoxelVolume };
 
 /** How a coarse region samples its features; a light window reuses its chunk's choice. */
 export const resolveCoarseFeatureSampling = (
@@ -91,15 +83,18 @@ export const stageCoarseFeatures = (
     return { kind: 'horizon', volume: sampled };
   }
   stampWorldArchBlocks(sampled, product, sampling.kind === 'direct');
-  const leaves = stampWorldTrees(sampled, product);
+  const leaves = stampWorldTrees(
+    sampled,
+    product,
+    undefined,
+    sampling.kind === 'fine' || sampleStep < 4,
+  );
   if (sampling.kind === 'fine') {
-    const volume = downsampleChunkVolume(sampled, scratch, product, factor);
-    return {
-      kind: 'chunk',
-      volume,
-      leaves: downsampleLeafVolume(leaves, volume, factor),
-    };
+    const volume = downsampleChunkVolume(sampled, scratch, product, factor, leaves);
+    attenuateSkyLightUnderLeaves(volume, leaves, factor);
+    return { kind: 'chunk', volume };
   }
   propagateVolumeSkyLight(sampled, product);
-  return { kind: 'chunk', volume: sampled, leaves };
+  attenuateSkyLightUnderLeaves(sampled, leaves, 1);
+  return { kind: 'chunk', volume: sampled };
 };

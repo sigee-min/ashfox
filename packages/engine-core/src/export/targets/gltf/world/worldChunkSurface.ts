@@ -6,7 +6,11 @@ import {
   faceStStream,
   lightBakeStream,
 } from '../mesh/primitive';
-import { computePositionsBounds, normalizePositionsWithBounds } from '../mesh/vertexLayout';
+import {
+  computePositionsBounds,
+  normalizePositionsWithBounds,
+  type PositionBounds,
+} from '../mesh/vertexLayout';
 import type { TerrainMeshBuffers } from './worldBuffer';
 import { type WorldWindowTone } from './worldChunk';
 import { TERRAIN_UV_UNIT_SCALE } from './terrainMaterial';
@@ -73,8 +77,37 @@ export interface ChunkLodMeshes {
   readonly water: number;
   readonly flora: number;
   readonly leaves: number;
-  readonly bounds: ReturnType<typeof computePositionsBounds>;
+  readonly leafBounds?: PositionBounds;
+  readonly bounds: PositionBounds;
 }
+
+/**
+ * Quantization bounds for crown leaf cluster cards. When every leaf vertex already lies inside the
+ * parent LOD node's bounds, shares them directly (zero extra node transform); otherwise wraps the
+ * leaves in a box whose half-extents stay strictly proportional to the parent LOD scale so the
+ * composed world normal matrix stays unchanged while voxel terrain keeps its exact chunk grid.
+ */
+const computeLeafBounds = (
+  positions: readonly number[],
+  parent: PositionBounds,
+): PositionBounds | undefined => {
+  const raw = computePositionsBounds([positions]);
+  const fitsParent = ([0, 1, 2] as const).every(
+    (axis) =>
+      Math.abs(raw.center[axis] - parent.center[axis]) + raw.halfExtent[axis] <=
+      parent.halfExtent[axis],
+  );
+  if (fitsParent) return undefined;
+  const k = Math.max(
+    raw.halfExtent[0] / parent.halfExtent[0],
+    raw.halfExtent[1] / parent.halfExtent[1],
+    raw.halfExtent[2] / parent.halfExtent[2],
+  );
+  return {
+    center: raw.center,
+    halfExtent: [parent.halfExtent[0] * k, parent.halfExtent[1] * k, parent.halfExtent[2] * k],
+  };
+};
 
 const pushChunkAuxMeshes = (
   writer: GltfBinaryWriter,
@@ -82,7 +115,7 @@ const pushChunkAuxMeshes = (
   name: string,
   tier: 0 | 1 | 2,
   reg: VoxelRegionMesh,
-  bounds: ReturnType<typeof computePositionsBounds>,
+  bounds: PositionBounds,
   waterSlices: readonly WaterBodySlice[],
   waterBodyMats: ReadonlyMap<number, WaterBodyMaterialIndices>,
   floraMatIdx: number,
@@ -91,6 +124,7 @@ const pushChunkAuxMeshes = (
   readonly water: number;
   readonly flora: number;
   readonly leaves: number;
+  readonly leafBounds?: PositionBounds;
 } => {
   const waterPrims =
     waterSlices.length > 0 && waterBodyMats.size > 0
@@ -121,15 +155,24 @@ const pushChunkAuxMeshes = (
           extras: { ashfoxRole: 'flora_ground', ashfoxCastShadow: false },
         }) - 1
       : -1;
+  const leafBounds =
+    reg.leaves && leafMatIdx >= 0 ? computeLeafBounds(reg.leaves.positions, bounds) : undefined;
   const leaves =
     reg.leaves && leafMatIdx >= 0
       ? meshes.push({
           name: `${name}_leaves`,
-          primitives: [compileLeafBlocksPrimitive(writer, reg.leaves, bounds, leafMatIdx)],
+          primitives: [
+            compileLeafBlocksPrimitive(writer, reg.leaves, leafBounds ?? bounds, leafMatIdx),
+          ],
           extras: { ashfoxRole: 'leaf_shell', ashfoxCastShadow: tier < 2 },
         }) - 1
       : -1;
-  return { water, flora, leaves };
+  return {
+    water,
+    flora,
+    leaves,
+    ...(leafBounds ? { leafBounds } : {}),
+  };
 };
 
 export type WindowToneMaterialIndices = Readonly<Partial<Record<WorldWindowTone, number>>>;
@@ -204,7 +247,6 @@ export const pushChunkLodMesh = (
     ...tonePositions,
     ...(reg.water ? [reg.water.positions] : []),
     ...(reg.flora ? [reg.flora.positions] : []),
-    ...(reg.leaves ? [reg.leaves.positions] : []),
   ]);
   const xzHalf = Math.max(rawBounds.halfExtent[0], rawBounds.halfExtent[2]);
   const bounds = {

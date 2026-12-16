@@ -11,6 +11,7 @@ import { GltfBinaryWriter } from '../mesh/binary';
 import { buildGlb } from '../mesh/glb';
 import { compressGltfWithMeshoptSync, isMeshoptEncoderReady } from '../mesh/meshopt';
 import { quantizeGltfDocument } from '../mesh/quantize';
+import type { PositionBounds } from '../mesh/vertexLayout';
 import {
   buildChunkGltfDoc,
   buildChunkMaterials,
@@ -26,7 +27,7 @@ import {
 } from './worldChunkSurface';
 import { MODERN_WINDOW_TONES, worldWindowNight } from './worldWindowLod';
 import { buildFloraMaterial } from './worldFlora';
-import { buildTreeLeafBlockMaterial } from './worldLeafBlocks';
+import { buildTreeLeafBlockMaterial } from '../material/material';
 import { measureChunkBoundsFromLods } from './worldLodRing';
 import { type VoxelRegionMesh } from './worldMesh';
 import {
@@ -46,6 +47,25 @@ import {
 import { buildChunkLods, chunkTerrainSeal } from './chunkLods';
 
 const FLORA_CULL_DISTANCE_M = 132;
+
+const relativeBoundsTransform = (
+  child: PositionBounds,
+  parent: PositionBounds,
+): {
+  readonly translation: [number, number, number];
+  readonly scale: [number, number, number];
+} => ({
+  translation: [
+    (child.center[0] - parent.center[0]) / parent.halfExtent[0],
+    (child.center[1] - parent.center[1]) / parent.halfExtent[1],
+    (child.center[2] - parent.center[2]) / parent.halfExtent[2],
+  ],
+  scale: [
+    child.halfExtent[0] / parent.halfExtent[0],
+    child.halfExtent[1] / parent.halfExtent[1],
+    child.halfExtent[2] / parent.halfExtent[2],
+  ],
+});
 
 /** One LOD level: quantized terrain node with optional water and cutout leaf-block child nodes. */
 const pushLodNode = (nodes: GltfNode[], name: string, lod: ChunkLodMeshes): GltfNode => {
@@ -84,6 +104,7 @@ const pushLodNode = (nodes: GltfNode[], name: string, lod: ChunkLodMeshes): Gltf
       nodes.push({
         name: `${name}_leaves`,
         mesh: lod.leaves,
+        ...(lod.leafBounds ? relativeBoundsTransform(lod.leafBounds, lod.bounds) : {}),
         extras: {
           ashfoxTier: lod.tier,
           ashfoxRole: 'leaf_shell',
@@ -162,10 +183,18 @@ const allocateChunkExtraMaterials = (
   hasProps: boolean,
   hasGlow: boolean,
 ) => {
-  const texSlots = chunkTextureSlotLayout(hasProps);
+  const texSlots = chunkTextureSlotLayout(hasProps || hasLeaves);
   return {
     floraMatIdx: hasFlora ? materials.push(buildFloraMaterial(texSlots.flora)) - 1 : -1,
-    leafMatIdx: hasLeaves ? materials.push(buildTreeLeafBlockMaterial(texSlots.leaf)) - 1 : -1,
+    leafMatIdx: hasLeaves
+      ? materials.push(
+          buildTreeLeafBlockMaterial(
+            texSlots.leaf,
+            CHUNK_ATLAS_TEXTURE_INDICES.metallicRoughness,
+            CHUNK_ATLAS_TEXTURE_INDICES.normal,
+          ),
+        ) - 1
+      : -1,
     scatterMatIdx: hasProps
       ? materials.push(buildScatterMaterial(CHUNK_ATLAS_TEXTURE_INDICES)) - 1
       : -1,
@@ -327,6 +356,8 @@ const encodeChunkGlbBytes = (
     deferVertexCache: isMeshoptEncoderReady(),
   });
   const lodArr = [lods.lod0, lods.lod1, lods.lod2] as const;
+  const hasLeaves = lodArr.some((r) => Boolean(r.leaves));
+  const includeNormal = hasProps || hasLeaves;
   const waterSlicesByLod = chunkWaterSlices(lods, product);
   const waterPlans = collectWaterBodyMaterialPlans(waterSlicesByLod);
   const slots = buildChunkMaterials(
@@ -335,7 +366,7 @@ const encodeChunkGlbBytes = (
     waterPlans,
     waterSettings,
     aoStrength,
-    hasProps,
+    includeNormal,
   );
   const built = buildLodMeshes(
     writer,
@@ -344,7 +375,7 @@ const encodeChunkGlbBytes = (
     waterSlicesByLod,
     slots,
     Boolean(lods.lod0.flora),
-    lodArr.some((r) => Boolean(r.leaves)),
+    hasLeaves,
     hasProps,
     props.some((inst) => hasScatterGlow(inst, product.models)),
     night,
@@ -362,7 +393,7 @@ const encodeChunkGlbBytes = (
   const doc = buildChunkGltfDoc(cx, cz, writer, nodes, built.meshes, slots, slots.materials, {
     usesInstancing,
     usesTextureTransform: built.usesTextureTransform,
-    includeNormal: hasProps,
+    includeNormal,
   });
   return {
     draft: { document: doc, binary: writer.toUint8Array() },

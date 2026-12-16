@@ -16,7 +16,7 @@ import {
   terrainAtlasSpec,
   type TerrainTilePx,
 } from '../../src/export/targets/gltf/world/worldAtlasSpec';
-import { worldBlockHash } from '../../src/compiler/world/worldBlockHash';
+import { worldBlockHash } from '../../src/math/blockHash';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const NON_WORLD_TILE_MODULES = ['earth', 'stone', 'foliage', 'wood'] as const;
@@ -42,11 +42,11 @@ for (const mod of NON_WORLD_TILE_MODULES) {
 }
 
 const atlas = testAtlas();
-// SHA-256 of the cold optimized bake (#2616 living bark relief, birch lenticels, spruce bark), in channel order.
+// SHA-256 of the cold optimized bake (#2617 128px species leaf cluster albedo/ORM/normals), in channel order.
 const coldAtlasHashes = [
-  '9f8377db065d63c304d8bb4323845d39c427d5e54cf424786d5f232a4ae69945',
-  '9fc9a3b82dbc127eb75d10e9a6d1f4eb3398000008e79b9f0868ebc385e2aa1f',
-  'e5f05be6c374ad6c1db16ef9829b966b2ecdaea5e9853d91a93a7eeb547cf8b9',
+  '2c13e2a13e2617ebd4c808414c05cf21607fc809d399fb043511c90cf3b84838',
+  'b01bcc697808e09a38f8404acbf84f02af1c8777effba68988596c02dd69c9fa',
+  'af2d77053ee6ea05b612b440df4ca9a7c62969dc9c2ca92a25f2ec03dcc79190',
 ];
 const hashes = [
   atlas.baseColorPng.bytes,

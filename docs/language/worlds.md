@@ -138,10 +138,10 @@ binding fails compilation.
 
 - A `surface_texture` combines periodic height layers with a colour ramp and roughness.
   Structure meshes and world chunks use the same texture design for a given surface.
-- A `leaf_texture` combines a shape, a six-colour ramp and translucency with a square
-  `cluster_layout`. Supply 1, 2, 4, 8 or 16 equal-length rows, each as wide as the row
-  count. Use a dot for air and `d`, `m`, `l`, `h`, `g` or `b` for a ramp colour.
-  See `std/world/leaf/canopy` for complete designs.
+- A `leaf_cluster` generates a deterministic 128×128 species leaf cluster with albedo,
+  cutout alpha, tangent-space normal, cavity AO, and roughness from a botanical `shape`,
+  colour `ramp`, `twig_color`, `density`, `leaf_scale`, `seed`, optional `accent`
+  (`berry` or `snow`), and `translucency`. See `std/world/leaf/canopy` for complete designs.
 
 Each world packs its used surfaces and required border surfaces in sorted design ID
 order. The limit is 255 layers. Numeric layer indices can change between worlds or builds.

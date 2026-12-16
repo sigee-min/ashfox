@@ -3,6 +3,7 @@ import type { TextureAsset } from '../../../model/texture';
 import { compareText } from '@ashfox/internal-contracts';
 import type { CompiledModel } from '../../../model/compiled';
 import { packStructureBatches } from './atlas';
+import { emitStructureCrownBatch } from './structureCrown';
 import { BatchStore, finalizeBatchDraft } from './batch';
 import { describeBlockState, type BlockDescriptor } from '../tiles/blocks';
 import type {
@@ -107,12 +108,14 @@ const buildTier = (
   const vis = new Uint8Array(vol);
   for (let i = 0; i < vol; i += 1) other += emitNonFull(ctx, vis, i);
   const packed = packTier(ctx, tileTextureCache);
-  const sortedBatches = [...packed.batches].sort(
+  const crown = emitStructureCrownBatch(catalog, grid, light, horizon ? 2 : 1);
+  const allBatches = crown.batch ? [...packed.batches, crown.batch] : packed.batches;
+  const sortedBatches = [...allBatches].sort(
     (a, b) => compareText(a.layer, b.layer) || compareText(a.textureId, b.textureId),
   );
   return {
     batches: sortedBatches,
-    textures: packed.textures,
+    textures: crown.batch ? { ...packed.textures, ...crown.textures } : packed.textures,
     instances: buildInstances(grid, light, models, horizon),
     rawFaceCount: raw + other,
     mergedQuadCount: merged + other,
