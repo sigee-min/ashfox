@@ -1,5 +1,28 @@
 import path from 'node:path';
+import { readFileSync } from 'node:fs';
+import { testModelWorkspace } from './propbundle';
+import { WORLD_VEHICLE_MODELS } from './propmodel';
+import { isStreetAsset } from './district';
+
 import { actorParts, actorSkeleton, KIT, pkg } from './hamlet';
+
+const sedanModules = ['parked', 'sedan'];
+export const streetModels = (ids: readonly string[]) => {
+  const { sedan, ...vehicles } = WORLD_VEHICLE_MODELS;
+  const models = testModelWorkspace(
+    [...ids, ...Object.values(vehicles)].filter((id) => !isStreetAsset(id) && id !== sedan),
+  );
+  for (const name of sedanModules) {
+    const file = name + '.ashfox';
+    models.files.push({
+      path: 'assets/models/' + file,
+      source: readFileSync(path.join(__dirname, file), 'utf8'),
+    });
+  }
+  models.entries.push({ name: sedan, path: 'assets/models/parked.ashfox' });
+  return models;
+};
+
 const costume = `ashfox 1
 module costume {
   import "./motion.ashfox" as kit;
@@ -35,6 +58,10 @@ export const streetConfig = (
   const config = JSON.parse(cfg);
   config.packages[0].manifest.dependencies.push({ name: 'kit' });
   config.packages[0].manifest.modules.push(
+    ...sedanModules.map((id) => ({
+      subpath: './' + id,
+      path: id + '.ashfox',
+    })),
     ...people.map((p) => ({ subpath: './' + p.name, path: 'npc/' + p.path })),
   );
   config.packages.push(

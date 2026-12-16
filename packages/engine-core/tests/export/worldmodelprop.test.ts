@@ -1,3 +1,6 @@
+import { flattenProp } from '../../src/export/targets/gltf/world/worldModelProp';
+import { publishReadonly } from '../../src/readonlyBuffer';
+import { srgbChannelToLinear } from '../../src/textures/colorSpace';
 import { testFixtures } from '../support/fixtures';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -411,3 +414,67 @@ assert.throws(
 console.log(
   `worldmodelprop: 5 POI models, 4 std/model/prop/* props, WorldProduct.models, ${MEDIEVAL_PROPS.length} medieval props and ${catalogAssets.length}/${catalogAssets.length} catalog props passed`,
 );
+
+// Opposite diagonals of the same upright quad must interpolate the same linear-light ramp.
+const quad = (indices: number[], bottom: number, top: number) => {
+  const tex = Object.values(everyProp.get('wall_lantern')!.textures)[0]!;
+  const prim = {
+    indices,
+    positions: [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 0],
+    normals: Array(5).fill([0, 0, 1]).flat(),
+    // Vertex 4 duplicates vertex 0 across a UV seam.
+    uvs: [0, 0, 1, 0, 1, 1, 0, 1, 0, 1],
+  };
+  let reads = 0;
+  const result = flattenProp(
+    [{ prim, tex, emissive: false }],
+    { min: [0, 0, 0], max: [1, 1, 0], size: [1, 1, 0] },
+    0,
+    () => {
+      reads++;
+      return {
+        width: 1,
+        height: 2,
+        rgba: publishReadonly(new Uint8Array([bottom, 0, 0, 255, top, 0, 0, 255])),
+      };
+    },
+  ).solid;
+  assert.equal(reads, 1);
+  assert.deepEqual(
+    result.positions,
+    indices.flatMap((i) => prim.positions.slice(3 * i, 3 * i + 3)),
+  );
+  assert.deepEqual(result.indices, [0, 1, 2, 3, 4, 5]);
+  const colors = Array.from(result.colors.values);
+  for (const [i, v] of indices.entries()) {
+    assert.deepEqual(colors.slice(i * 4 + 1, i * 4 + 4), [0, 0, 1]);
+    assert.ok(Math.abs(colors[i * 4]! - srgbChannelToLinear((v < 2 ? bottom : top) / 255)) < 1e-6);
+  }
+  return colors.filter((_, i) => i % 4 === 0);
+};
+for (const [bottom, top] of [
+  [64, 192],
+  [128, 128],
+] as const) {
+  const a = quad([0, 1, 2, 0, 2, 3], bottom, top);
+  const b = quad([0, 1, 3, 1, 2, 3], bottom, top);
+  // Sample (0.5,y) on both sides of both diagonals.
+  for (const y of [0.25, 0.75]) {
+    const left =
+      y < 0.5
+        ? 0.5 * a[0]! + (0.5 - y) * a[1]! + y * a[2]!
+        : (1 - y) * a[3]! + 0.5 * a[4]! + (y - 0.5) * a[5]!;
+    const right =
+      y < 0.5
+        ? (0.5 - y) * b[0]! + 0.5 * b[1]! + y * b[2]!
+        : (1 - y) * b[3]! + (y - 0.5) * b[4]! + 0.5 * b[5]!;
+    assert.ok(Math.abs(left - right) < 1e-6);
+    assert.ok(
+      Math.abs(
+        left - ((1 - y) * srgbChannelToLinear(bottom / 255) + y * srgbChannelToLinear(top / 255)),
+      ) < 1e-6,
+    );
+  }
+}
+const seam = quad([0, 1, 2, 4, 2, 3], 64, 192);
+assert.notEqual(seam[0], seam[3]);

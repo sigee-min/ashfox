@@ -3,9 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { compileDirectoryWorkspace } from '../support/camera';
-import { actorFiles, streetConfig } from '../support/streetModels';
-import { testModelWorkspace } from '../support/propbundle';
-import { WORLD_VEHICLE_MODELS } from '../support/propmodel';
+import { actorFiles, streetConfig, streetModels } from '../support/streetModels';
 import { loadStdLibsCached } from '../support/stdlibs';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 
@@ -24,7 +22,7 @@ import { gridCellIndex } from '../../src/compiler/world/village/contract';
 const name = 'cbd_boulevard';
 const source = readFileSync(resolve(__dirname, '../support/cbd_boulevard.ashfox'), 'utf8');
 const compile = (library = loadStdLibsCached()) => {
-  const vehicles = testModelWorkspace(Object.values(WORLD_VEHICLE_MODELS));
+  const vehicles = streetModels([]);
   const people = ['npc_commuter_casual', 'npc_commuter_coat', 'npc_commuter_suit'].map((name) => ({
     name,
     path: name + '.ashfox',
@@ -42,6 +40,24 @@ const compile = (library = loadStdLibsCached()) => {
   return product.world;
 };
 const world = compile();
+for (const [asset, part] of Object.entries({
+  bus_shelter: 'ad_panel',
+  cbd_streetlamp: 'lens_right',
+  median_guardrail: 'post_right',
+  median_planter: 'hedge',
+  modern_bench: 'slat_mid',
+  modern_bollard: 'strip',
+  modern_streetlight: 'lens',
+  ped_signal: 'visor',
+  subway_exit: 'handrail',
+  traffic_signal: 'lens_go',
+})) {
+  const model = world.models!.get(asset)!;
+  assert.ok(
+    Object.values(model.scene.nodes).some((n) => n.name === 'body/root/' + part),
+    asset,
+  );
+}
 
 const audit = evaluateWorldAudit(world);
 assert.ok(audit.passed, JSON.stringify(audit.hardGates.filter((g) => !g.passed)));
