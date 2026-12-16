@@ -39,10 +39,13 @@ const {
   walkFiles,
 } = require('./sdkParityBindings');
 const { REQUIRED_INTERFACE_METHODS, checkInterfaceMethods } = require('./sdkParityInterface');
-const { REPO_ROOT, loadSpecContract, loadTs } = require('./sdkParitySpec');
+const { REPO_ROOT, loadSpecContract, loadTs, requireViaTsRegister } = require('./sdkParitySpec');
 
 const MARKER_PROBE = '@ashfox:generated-';
 const ADOPTION_PATH = 'packages/library/sdk/spec/adoption.json';
+const AMBIENT_SPEC_PATH = 'packages/library/sdk/spec/ambient.ts';
+const ENV_START = '// @ashfox:generated-start environment';
+const ENV_END = '// @ashfox:generated-end environment';
 
 /**
  * Shader targets whose generated blocks are mandatory (#356 sky & terrain-array,
@@ -329,9 +332,45 @@ const checkSpecContract = ({ root, contract, adoption, read, output, requiredInt
   return { errors, pending };
 };
 
+const readStdFromRoot = (root) => (logicalPath) => {
+  if (!logicalPath.startsWith('library/std/')) return undefined;
+  const full = path.join(root, 'packages', logicalPath);
+  return fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : undefined;
+};
+
+const checkGeneratedEnvironment = ({ root, write }) => {
+  const specFile = path.join(root, AMBIENT_SPEC_PATH);
+  const hasStd = fs.existsSync(path.join(root, 'packages/library/std/core/index.ashfox'));
+  if (root !== REPO_ROOT && (!fs.existsSync(specFile) || !hasStd))
+    return { errors: [], written: [], blockFiles: 0 };
+  const fail = (msg, blockFiles = 0) => ({
+    errors: [`${AMBIENT_SPEC_PATH}: ${msg}`],
+    written: [],
+    blockFiles,
+  });
+  if (!fs.existsSync(specFile)) return fail('required environment target is missing');
+  const text = fs.readFileSync(specFile, 'utf8');
+  const startIdx = text.indexOf(ENV_START);
+  const endIdx = text.indexOf(ENV_END);
+  if (startIdx < 0 || endIdx < startIdx)
+    return fail("required generated 'environment' block is missing");
+  const { projectSdkEnvironment } = requireViaTsRegister(
+    path.join(REPO_ROOT, 'packages/engine-core/src/compiler/world/ambientDesign.ts'),
+  );
+  const block = `${ENV_START}\n// prettier-ignore\nexport const environment = ${JSON.stringify(projectSdkEnvironment(readStdFromRoot(root)))} as const;\n${ENV_END}`;
+  const next = `${text.slice(0, startIdx)}${block}${text.slice(endIdx + ENV_END.length)}`;
+  if (next === text) return { errors: [], written: [], blockFiles: 1 };
+  if (!write)
+    return fail('generated environment block drifted; run npm run check:sdk-parity -- --write', 1);
+  fs.writeFileSync(specFile, next);
+  delete require.cache[specFile];
+  return { errors: [], written: [AMBIENT_SPEC_PATH], blockFiles: 1 };
+};
+
 /** Runs both parity checks; `sourceReads` counts distinct engine files scanned for bindings. */
 const runSdkParity = (options = {}) => {
   const root = options.root ?? REPO_ROOT;
+  const envBlock = checkGeneratedEnvironment({ root, write: options.write === true });
   const emitter = options.emitter ?? loadTs('packages/library/sdk/shader-core/emit.ts');
   const contract = options.contract ?? loadSpecContract();
   const adoption = readAdoption(root);
@@ -364,9 +403,9 @@ const runSdkParity = (options = {}) => {
     pendingSet,
   });
   return {
-    errors: [...blocks.errors, ...required, ...spec.errors, ...iface.errors],
-    written: blocks.written,
-    blockFiles: blocks.blockFiles,
+    errors: [...envBlock.errors, ...blocks.errors, ...required, ...spec.errors, ...iface.errors],
+    written: [...envBlock.written, ...blocks.written],
+    blockFiles: envBlock.blockFiles + blocks.blockFiles,
     pending: spec.pending + iface.pending,
     sourceReads: read.reads(),
   };

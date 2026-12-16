@@ -16,7 +16,7 @@ for (const id of [
   'double_tall_grass_lower',
   'double_tall_grass_upper',
 ]) {
-  const path = 'assets/sprites/flora/' + id + '.ashfox';
+  const path = 'library/std/sprite/flora/' + id + '.ashfox';
   const src = library[path]!;
   assert.doesNotMatch(src, /sel_out|inner_rim/);
   // Independently recompile a control with an explicit outline. Verify that

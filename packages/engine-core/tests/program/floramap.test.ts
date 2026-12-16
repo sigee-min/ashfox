@@ -12,7 +12,8 @@ import { createSpriteWorkspaceCache } from '../../src/compiler/directory/cache';
 import { compileDirectoryWorkspace } from '../../src/compiler/directory/compile';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { prepareDirectoryWorld } from '../support/directoryworld';
-import { FLORA_CATALOG_PATH, WORLD_FLORA_SOURCES } from '../../src/project/directory/worldFlora';
+import { FLORA_CATALOG_PATH, standardFloraSources } from '../../src/project/directory/worldFlora';
+const WORLD_FLORA_SOURCES = standardFloraSources();
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { compileWithStdLook, STD_LOOK_LIBRARY } from '../support/look';
 

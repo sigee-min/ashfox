@@ -185,7 +185,7 @@ export function verifyTerrainPixels() {
   }
 }
 
-import { FLORA_CELL_IDS } from '../../../../../packages/engine-core/src/project/directory/worldFlora';
+import { standardFloraCellIds } from '../../../../../packages/engine-core/src/project/directory/worldFlora';
 import { floraCellUvRect } from '../../../../../packages/engine-core/src/export/targets/gltf/world/worldFloraTex';
 import { requireArrayBinding } from '../../../../../scripts/tests/terrainArray';
 
@@ -197,7 +197,7 @@ const EPSILON = 0.00003;
 const contains = ([left, top, right, bottom]: Rect, u: number, v: number): boolean =>
   u >= left - EPSILON && u <= right + EPSILON && v >= top - EPSILON && v <= bottom + EPSILON;
 
-const floraRects = FLORA_CELL_IDS.map(floraCellUvRect);
+const floraRects = standardFloraCellIds().map(floraCellUvRect);
 
 const terrainRect =
   (cols: number, rows: number): RectLookup =>

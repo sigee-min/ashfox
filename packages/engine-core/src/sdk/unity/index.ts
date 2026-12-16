@@ -3,7 +3,7 @@ import { particleAtlas, SPRITE_SIZE } from '../../../../library/sdk/spec/vfx';
 import { aerialDefines, waterDefines, wetnessDefines } from '../shaderDefines';
 import { nativeSurface, surfaceKernel, surfaceIds, surfaceVariation } from '../nativeSurface';
 import { WEATHERING_CLASSES } from '../../../../library/sdk/spec/surface';
-import { environment } from '../../../../library/sdk/content/environment';
+import { environment } from '../../../../library/sdk/spec/ambient';
 import { WORLD_POINT_LIGHT, worldLightFixtures } from '../../../../library/sdk/spec/lightFixtures';
 import { LOOK_QUALITY_TIERS } from '../../../../library/sdk/spec/look';
 import { ambienceModels, ambientModels } from './ambient';

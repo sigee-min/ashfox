@@ -23,6 +23,10 @@ export {
   worldModelFiles,
 } from '../../../../packages/library/sdk/spec/lifeModels';
 export {
+  STANDARD_FLORA_CATALOG_PATH,
+  standardFloraAssetPaths,
+} from '../project/directory/worldFlora';
+export {
   worldNpcFile,
   type WorldNpcFileKind,
 } from '../../../../packages/library/sdk/spec/worldManifest';

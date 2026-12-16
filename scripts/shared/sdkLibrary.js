@@ -2,8 +2,10 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const flora = require('../../packages/library/sdk/spec/worldFlora.json');
 const { collectDirectoryFiles } = require('./index');
+
+const STANDARD_FLORA_CATALOG = 'library/std/sprite/flora/catalog.ashfox';
+const STD_IMPORT_RE = /\bimport\s+"(std\/[a-z][a-z0-9_]*(?:\/[a-z][a-z0-9_]*){1,3})"/gu;
 
 const SDK_TEXT_EXTENSIONS = Object.freeze([
   '.glsl',
@@ -41,15 +43,25 @@ const loadSdkLibraryBundle = (repoRoot) => {
   return entries;
 };
 
-// Keep SDK discovery scoped to the SDK tree. The engine also needs the native
-// sprites and their material module in the same injected text map.
+const addStdClosure = (repoRoot, entries, initialKey) => {
+  const queue = [initialKey];
+  while (queue.length > 0) {
+    const key = queue.pop();
+    if (Object.hasOwn(entries, key)) continue;
+    const text = readText(path.join(repoRoot, 'packages', key));
+    entries[key] = text;
+    for (const [, spec] of text.matchAll(STD_IMPORT_RE)) {
+      const target = `library/${spec}.ashfox`;
+      if (!Object.hasOwn(entries, target)) queue.push(target);
+    }
+  }
+};
+
+// Keep SDK discovery scoped to the SDK tree. The engine also needs the canonical
+// std flora catalog, its 22 sprites and their imported std material module.
 const loadEmbeddedLibraryBundle = (repoRoot) => {
   const entries = loadSdkLibraryBundle(repoRoot);
-  const modulePath = `library/${flora.materialModule}.ashfox`;
-  entries[modulePath] = readText(path.join(repoRoot, 'packages', modulePath));
-  for (const { path: spritePath } of flora.cells) {
-    entries[spritePath] = readText(path.join(repoRoot, 'packages/engine-core', spritePath));
-  }
+  addStdClosure(repoRoot, entries, STANDARD_FLORA_CATALOG);
   return entries;
 };
 

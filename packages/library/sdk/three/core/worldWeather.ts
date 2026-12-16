@@ -1,7 +1,7 @@
 import { ParticleMembership, particleQuad, particleMesh } from './worldParticlePass';
-import { environment } from '../../content/environment';
 import * as THREE from 'three';
 import {
+  environment,
   WEATHER_TUNING,
   weatherResponse,
   WORLD_AMBIENT_TUNING,

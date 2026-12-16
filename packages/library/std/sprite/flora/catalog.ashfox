@@ -1,0 +1,48 @@
+ashfox 1
+module catalog {
+  import "std/sprite/flora/short_grass" as short_grass;
+  import "std/sprite/flora/tall_grass" as tall_grass;
+  import "std/sprite/flora/double_tall_grass_lower" as double_tall_grass_lower;
+  import "std/sprite/flora/double_tall_grass_upper" as double_tall_grass_upper;
+  import "std/sprite/flora/fern" as fern;
+  import "std/sprite/flora/large_fern_lower" as large_fern_lower;
+  import "std/sprite/flora/large_fern_upper" as large_fern_upper;
+  import "std/sprite/flora/arid_scrub" as arid_scrub;
+  import "std/sprite/flora/alpine_sedge" as alpine_sedge;
+  import "std/sprite/flora/cattail_reeds_lower" as cattail_reeds_lower;
+  import "std/sprite/flora/cattail_reeds_upper" as cattail_reeds_upper;
+  import "std/sprite/flora/poppy" as poppy;
+  import "std/sprite/flora/dandelion" as dandelion;
+  import "std/sprite/flora/cornflower" as cornflower;
+  import "std/sprite/flora/oxeye_daisy" as oxeye_daisy;
+  import "std/sprite/flora/allium" as allium;
+  import "std/sprite/flora/lilac_lower" as lilac_lower;
+  import "std/sprite/flora/lilac_upper" as lilac_upper;
+  import "std/sprite/flora/flowerbed_clover" as flowerbed_clover;
+  import "std/sprite/flora/flowerbed_petals" as flowerbed_petals;
+  import "std/sprite/flora/red_mushroom" as red_mushroom;
+  import "std/sprite/flora/brown_mushroom" as brown_mushroom;
+
+  export design ShortGrass : asset_ref { source = short_grass; }
+  export design TallGrass : asset_ref { source = tall_grass; }
+  export design DoubleTallGrassLower : asset_ref { source = double_tall_grass_lower; }
+  export design DoubleTallGrassUpper : asset_ref { source = double_tall_grass_upper; }
+  export design Fern : asset_ref { source = fern; }
+  export design LargeFernLower : asset_ref { source = large_fern_lower; }
+  export design LargeFernUpper : asset_ref { source = large_fern_upper; }
+  export design AridScrub : asset_ref { source = arid_scrub; }
+  export design AlpineSedge : asset_ref { source = alpine_sedge; }
+  export design CattailReedsLower : asset_ref { source = cattail_reeds_lower; }
+  export design CattailReedsUpper : asset_ref { source = cattail_reeds_upper; }
+  export design Poppy : asset_ref { source = poppy; }
+  export design Dandelion : asset_ref { source = dandelion; }
+  export design Cornflower : asset_ref { source = cornflower; }
+  export design OxeyeDaisy : asset_ref { source = oxeye_daisy; }
+  export design Allium : asset_ref { source = allium; }
+  export design LilacLower : asset_ref { source = lilac_lower; }
+  export design LilacUpper : asset_ref { source = lilac_upper; }
+  export design FlowerbedClover : asset_ref { source = flowerbed_clover; }
+  export design FlowerbedPetals : asset_ref { source = flowerbed_petals; }
+  export design RedMushroom : asset_ref { source = red_mushroom; }
+  export design BrownMushroom : asset_ref { source = brown_mushroom; }
+}

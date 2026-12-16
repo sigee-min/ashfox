@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { FLORA_CELL_IDS } from '../../src/project/directory/worldFlora';
+import { standardFloraCellIds } from '../../src/project/directory/worldFlora';
+const FLORA_CELL_IDS = standardFloraCellIds();
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { attachStructureLods } from '../../src/export/targets/gltf/lod/lodEmit';
 import { buildStructureGltf } from '../../src/export/targets/gltf/structure/structureGltf';

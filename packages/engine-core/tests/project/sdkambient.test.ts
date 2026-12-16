@@ -1,5 +1,9 @@
-import { sdkEnvironment } from '../support/look';
-import { environment } from '../../../library/sdk/content/environment';
+import { environment } from '../../../library/sdk/spec/ambient';
+import { projectSdkEnvironment } from '../../src/compiler/world/ambientDesign';
+import { loadStdLibsCached } from '../support/stdlibs';
+import { virtualLibrarySpecifierFromPath } from '../../src/project/stdlib/resolve';
+import fs from 'node:fs';
+import path from 'node:path';
 import assert from 'node:assert/strict';
 import { evaluateKernel } from '../support/glslkernel';
 import * as THREE from 'three';
@@ -153,4 +157,16 @@ assert.ok(gdRuntime.includes('"ambient_range", Vector2(radius * PARTICLE_FADE, r
   assert.equal(evaluateKernel(shader, 'ambientFade', args), expected);
 });
 
-assert.deepEqual(environment, sdkEnvironment());
+assert.equal(
+  fs.existsSync(path.resolve(__dirname, '../../../library/sdk/content/environment.ts')),
+  false,
+  'legacy sdk/content/environment.ts must stay deleted',
+);
+const std = loadStdLibsCached();
+assert.deepEqual(
+  environment,
+  projectSdkEnvironment((logicalPath) => {
+    const spec = virtualLibrarySpecifierFromPath(logicalPath);
+    return spec ? std.get(spec) : undefined;
+  }),
+);

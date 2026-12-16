@@ -1,4 +1,3 @@
-import { environment } from '../../../../library/sdk/content/environment';
 import {
   CAMERA_LENS_LIMITS,
   CAMERA_LENS_WIRE,
@@ -8,6 +7,7 @@ import { WORLD_SPAWN_WIRE, WORLD_PREVIEW_WIRE } from '../../../../library/sdk/sp
 import { wireRequired } from '../../../../library/sdk/spec/wire';
 import {
   effectRules,
+  environment,
   type AmbientPresetRule,
 } from '../../../../../packages/library/sdk/spec/ambient';
 import {

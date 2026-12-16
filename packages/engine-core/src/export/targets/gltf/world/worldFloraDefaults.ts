@@ -1,7 +1,7 @@
 import { readEmbeddedSource } from '../../../../sdk/library';
 import {
   standardFloraFiles,
-  WORLD_FLORA_SOURCES,
+  standardFloraSources,
   type FloraCellId,
 } from '../../../../project/directory/worldFlora';
 import { createSpriteWorkspaceCache } from '../../../../compiler/directory/cache';
@@ -24,6 +24,9 @@ export const createDefaultFloraSprites = (
     return result.products[0]!;
   };
   return new Map(
-    WORLD_FLORA_SOURCES.map(({ id, path }) => [id, createLazyValue(() => compileDefault(path))]),
+    standardFloraSources().map(({ id, stdPath }) => [
+      id,
+      createLazyValue(() => compileDefault(stdPath)),
+    ]),
   );
 };

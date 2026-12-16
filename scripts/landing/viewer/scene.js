@@ -4,6 +4,8 @@ import { disposeGlbTree as disposeObjectResources } from '../../../packages/rend
 import {
   createStudioEnvironment,
   fitDirectionalShadowBounds,
+  createGroundContactShadow,
+  groundContactY,
 } from '../../../packages/render-core/src/viewportEnvironment.ts';
 
 export { disposeObjectResources };
@@ -26,30 +28,11 @@ const BACKDROP_CONFIG = Object.freeze({
   },
 });
 
-const createRadialContactTexture = () => {
-  const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-  const grad = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
-  grad.addColorStop(0, 'rgba(6, 9, 14, 0.28)');
-  grad.addColorStop(0.55, 'rgba(6, 9, 14, 0.11)');
-  grad.addColorStop(1, 'rgba(6, 9, 14, 0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 128, 128);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.generateMipmaps = false;
-  tex.minFilter = THREE.LinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  return tex;
-};
-
 export const createStudioStage = (scene, renderer, host) => {
   let studio = null;
   let activeWorld = null;
-  let groundGroup = null;
+  let groundShadow = null;
+  let groundStage = false;
   let gridHelper = null;
   let activeBounds = null;
   let activeDomain = 'model';
@@ -66,6 +49,34 @@ export const createStudioStage = (scene, renderer, host) => {
     if (mode !== 'sky') renderer.setClearColor(0, 0);
   };
 
+  const disposeGround = () => {
+    if (!groundShadow) return;
+    scene.remove(groundShadow.object);
+    groundShadow.dispose();
+    groundShadow = null;
+  };
+
+  const syncGround = () => {
+    if (
+      !activeBounds ||
+      activeBounds.isEmpty() ||
+      activeDomain === 'vfx' ||
+      activeDomain === 'world'
+    ) {
+      disposeGround();
+      return;
+    }
+    const studioStage = BACKDROP_CONFIG[activeBackdrop].background === null;
+    if (!groundShadow || groundStage !== studioStage) {
+      disposeGround();
+      groundShadow = createGroundContactShadow(activeBounds, { studioStage });
+      groundStage = studioStage;
+      scene.add(groundShadow.object);
+    } else {
+      groundShadow.update(activeBounds);
+    }
+  };
+
   const applyBackdrop = (preset) => {
     const next = BACKDROP_CONFIG[preset] ? preset : 'obsidian';
     activeBackdrop = next;
@@ -76,59 +87,9 @@ export const createStudioStage = (scene, renderer, host) => {
     const color = cfg.background ? new THREE.Color(cfg.background) : undefined;
     if (studio) studio.setBackdrop(mode, color);
     else if (activeWorld) applyWorldBackdrop(mode, color);
+    syncGround();
     rebuildGrid();
     return activeBackdrop;
-  };
-
-  const resolveGroundY = (bounds) =>
-    bounds.min.y >= -0.08 && bounds.min.y <= 0.08 ? -0.002 : bounds.min.y - 0.002;
-
-  const rebuildGround = (bounds) => {
-    if (groundGroup) {
-      scene.remove(groundGroup);
-      disposeObjectResources(groundGroup);
-      groundGroup = null;
-    }
-    if (!bounds || bounds.isEmpty()) return;
-
-    const center = bounds.getCenter(new THREE.Vector3());
-    const size = bounds.getSize(new THREE.Vector3());
-    const footprint = Math.max(size.x, size.z, 1.4);
-    const y = resolveGroundY(bounds);
-
-    const group = new THREE.Group();
-    group.name = 'ashfoxStudioGround';
-    group.visible = activeDomain !== 'vfx' && activeDomain !== 'world';
-
-    const contactTex = createRadialContactTexture();
-    if (contactTex) {
-      const discGeo = new THREE.CircleGeometry(footprint * 0.75, 48);
-      const discMat = new THREE.MeshBasicMaterial({
-        map: contactTex,
-        transparent: true,
-        depthWrite: false,
-        toneMapped: false,
-      });
-      const disc = new THREE.Mesh(discGeo, discMat);
-      disc.rotation.x = -Math.PI / 2;
-      disc.position.set(center.x, y - 0.001, center.z);
-      group.add(disc);
-    }
-
-    const catcherGeo = new THREE.PlaneGeometry(footprint * 3.4, footprint * 3.4);
-    const catcherMat = new THREE.ShadowMaterial({
-      color: 0x05080d,
-      opacity: 0.32,
-      depthWrite: false,
-    });
-    const catcher = new THREE.Mesh(catcherGeo, catcherMat);
-    catcher.rotation.x = -Math.PI / 2;
-    catcher.position.set(center.x, y, center.z);
-    catcher.receiveShadow = true;
-    group.add(catcher);
-
-    groundGroup = group;
-    scene.add(groundGroup);
   };
 
   const rebuildGrid = () => {
@@ -146,7 +107,7 @@ export const createStudioStage = (scene, renderer, host) => {
     const divisions = Math.min(24, Math.max(8, Math.round(gridSize * 2)));
     const cfg = BACKDROP_CONFIG[activeBackdrop];
     const grid = new THREE.GridHelper(gridSize, divisions, cfg.gridMain, cfg.gridSub);
-    grid.position.set(center.x, resolveGroundY(activeBounds) + 0.001, center.z);
+    grid.position.set(center.x, groundContactY(activeBounds) + 0.001, center.z);
     grid.visible = gridVisible;
     const mats = Array.isArray(grid.material) ? grid.material : [grid.material];
     for (const mat of mats) {
@@ -200,7 +161,6 @@ export const createStudioStage = (scene, renderer, host) => {
       studio.prepare(modelRoot);
       fitDirectionalShadowBounds(scene, activeBounds);
     }
-    rebuildGround(activeBounds);
     applyBackdrop(activeBackdrop);
     applyWireframe(wireframeEnabled);
     return activeBounds;
@@ -216,6 +176,8 @@ export const createStudioStage = (scene, renderer, host) => {
     if (root === activeModelRoot) {
       activeModelRoot = null;
       activeWorld = null;
+      activeBounds = null;
+      if (groundShadow) groundShadow.object.visible = false;
       studio?.dispose();
       studio = null;
     }
@@ -251,11 +213,7 @@ export const createStudioStage = (scene, renderer, host) => {
       wireframe: wireframeEnabled,
     }),
     dispose: () => {
-      if (groundGroup) {
-        scene.remove(groundGroup);
-        disposeObjectResources(groundGroup);
-        groundGroup = null;
-      }
+      disposeGround();
       if (gridHelper) {
         scene.remove(gridHelper);
         disposeObjectResources(gridHelper);

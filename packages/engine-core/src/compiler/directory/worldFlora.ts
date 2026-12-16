@@ -6,7 +6,8 @@ import {
   assertFloraCapacity,
   FLORA_CATALOG_PATH,
   floraSourcePaths,
-  FLORA_CELL_IDS,
+  standardFloraCellIds,
+  standardFloraPathMap,
   type FloraCellId,
 } from '../../project/directory/worldFlora';
 import { resolveImportPath } from '../../project/stdlib/resolve';
@@ -36,11 +37,24 @@ const projectCells = (files: ReadonlyMap<string, DirectoryFile>) => {
     const target = resolveImportPath(file.path, path);
     if (!target || !files.has(target))
       throw new Error(`Unresolved flora sprite ${path} in ${file.path}`);
-    if (FLORA_CELL_IDS.includes(alias))
+    if (standardFloraCellIds().includes(alias))
       throw new Error(`Duplicate flora cell ${alias} in ${file.path}`);
     cells.set(alias, target);
   }
   return cells;
+};
+
+const activeFloraSources = (
+  sources: ReadonlyMap<FloraCellId, string>,
+  filesByPath: ReadonlyMap<string, DirectoryFile>,
+): ReadonlyMap<FloraCellId, string> => {
+  const stdPaths = standardFloraPathMap();
+  const resolved = new Map<FloraCellId, string>();
+  for (const [id, spritePath] of sources) {
+    const active = filesByPath.has(spritePath) ? spritePath : stdPaths.get(id);
+    if (active && filesByPath.has(active)) resolved.set(id, active);
+  }
+  return resolved;
 };
 
 export const resolveWorldFloraSprites = (
@@ -52,14 +66,15 @@ export const resolveWorldFloraSprites = (
 } => {
   const sources = floraSourcePaths(projectCells(filesByPath));
   assertFloraCapacity(sources.size);
+  const resolved = activeFloraSources(sources, filesByPath);
   const pending = new Map<
     string,
     Extract<ReturnType<typeof resolveWorkspaceSprite>, { ok: true }>
   >();
   const floraSprites = new Map<FloraCellId, SpriteProduct>();
   const paths: string[] = filesByPath.has(FLORA_CATALOG_PATH) ? [FLORA_CATALOG_PATH] : [];
-  for (const spritePath of sources.values()) {
-    if (pending.has(spritePath) || !filesByPath.has(spritePath)) continue;
+  for (const spritePath of resolved.values()) {
+    if (pending.has(spritePath)) continue;
     const prepared = resolveWorkspaceSprite(filesByPath, spritePath, cache);
     if (!prepared.ok)
       throw new Error(
@@ -69,7 +84,7 @@ export const resolveWorldFloraSprites = (
     pending.set(spritePath, prepared);
     paths.push(...prepared.paths);
   }
-  for (const [id, spritePath] of sources) {
+  for (const [id, spritePath] of resolved) {
     const prepared = pending.get(spritePath);
     if (!prepared) continue;
     const result = prepared.compile();
