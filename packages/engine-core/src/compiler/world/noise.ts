@@ -25,7 +25,7 @@ export const ridgedMultifractal2d = (
   let weight = 1;
   let norm = 0;
   for (let i = 0; i < octaves; i += 1) {
-    const n = valueNoise2d(x * freq, z * freq, seed + i * 1619) * 2 - 1;
+    const n = valueNoise2d(x * freq, z * freq, seed + i * 1619, { signed: true });
     let signal = 1 - Math.abs(n);
     signal = signal * signal * weight;
     weight = clamp01(signal * 1.9);

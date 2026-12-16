@@ -21,17 +21,18 @@ const computeMaskValue = (
   if (mode === 'voronoi') {
     return clamp01(voronoi2D(u * 5.0, v * 5.0, seed));
   }
+  const vfxFbm = { lattice: 'hash3d', signed: false, seedStep: 101 } as const;
   if (mode === 'simplex') {
-    return clamp01(fbm2d(u * 4.5, v * 4.5, seed, 3) * 0.5 + 0.5);
+    return clamp01(fbm2d(u * 4.5, v * 4.5, seed, 3, 2.03, 0.5, vfxFbm));
   }
   if (mode === 'directional_wipe') {
     const rad = (directionDeg * Math.PI) / 180;
     const proj = (u - 0.5) * Math.cos(rad) + (v - 0.5) * Math.sin(rad) + 0.5;
-    const jitter = fbm2d(u * 6.0, v * 6.0, seed, 2) * 0.12;
+    const jitter = (fbm2d(u * 6.0, v * 6.0, seed, 2, 2.03, 0.5, vfxFbm) - 0.5) * 0.24;
     return clamp01(proj + jitter);
   }
   const radialDist = Math.hypot(u - 0.5, v - 0.5) * 1.414;
-  const noise = fbm2d(u * 5.5, v * 5.5, seed, 3) * 0.14;
+  const noise = (fbm2d(u * 5.5, v * 5.5, seed, 3, 2.03, 0.5, vfxFbm) - 0.5) * 0.28;
   return clamp01(1 - radialDist + noise);
 };
 

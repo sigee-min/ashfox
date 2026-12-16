@@ -14,7 +14,7 @@ const allocate = (items: readonly Request[], budget: number, site: Xz) => {
   return items.flatMap((item, index) => {
     if (!budget) return [];
     const [lo, hi] = item.count ?? [1, 1];
-    const sample = hash2d(Math.round((site[0] + index) * 10), Math.round(site[1] * 10), 631);
+    const sample = hash2d(site[0] + index, site[1], 631, 'decimeter');
     const count = Math.min(budget, hi, lo + Math.floor(sample * (hi - lo + 1)));
     budget -= count;
     if (!count) return [];

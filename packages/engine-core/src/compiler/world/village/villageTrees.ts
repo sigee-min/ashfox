@@ -142,11 +142,7 @@ const buildPlazaSite = (
 ): VillageTreeSite => {
   const r = plan.plazaRadius;
   const [px, pz] = plan.plazaCenter;
-  const roll = hash2d(
-    Math.round((px + index * 7) * 10),
-    Math.round((pz - index * 11) * 10),
-    seed + 577,
-  );
+  const roll = hash2d(px + index * 7, pz - index * 11, seed + 577, 'decimeter');
   const asset = pickSpecies(pool, plan.plazaElevation, available, roll);
   const radii = index === 0 ? [r - 1, r, r + 1] : [r + 0.5, r + 1.5, r + 2.5, r - 0.5];
   const slotOrder = index === 0 ? [0.5, 1.5, 2.5, 3.5] : [index + 0.5, index, index + 2];
@@ -201,8 +197,7 @@ const edgeSampleAt = (
 
 const alleyBaySpots = (edge: StreetEdge, seed: number): readonly Xz[] => {
   const [x0, z0] = edge.points[0]!;
-  const firstSide: 1 | -1 =
-    hash2d(Math.round(x0 * 10), Math.round(z0 * 10), seed + 613) < 0.5 ? 1 : -1;
+  const firstSide: 1 | -1 = hash2d(x0, z0, seed + 613, 'decimeter') < 0.5 ? 1 : -1;
   const spots: Xz[] = [];
   for (const frac of [0.5, 0.35, 0.65]) {
     const sample = edgeSampleAt(edge, frac);
@@ -238,7 +233,7 @@ const planAlleySites = (
       pool,
       plan.plazaElevation,
       available,
-      hash2d(Math.round(x0 * 10), Math.round(z0 * 10), seed + 619 + i),
+      hash2d(x0, z0, seed + 619 + i, 'decimeter'),
     );
     sites.push({
       id: `tree_alley_${i + 1}`,
@@ -268,7 +263,7 @@ const sitesForYard = (
   if (!spots) return [];
   const [x, , z] = yard.entry.placement.position;
   return Array.from({ length: target }, (_, k): VillageTreeSite => {
-    const roll = hash2d(Math.round((x + k * 5) * 10), Math.round((z - k * 3) * 10), seed + 569);
+    const roll = hash2d(x + k * 5, z - k * 3, seed + 569, 'decimeter');
     const asset = pickSpecies(pool, plan.plazaElevation, available, roll);
     return {
       id: `tree_yard_${yard.entry.placement.alias}_${k + 1}`,

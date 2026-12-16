@@ -266,7 +266,7 @@ const homesOf = (s: WorldCompiledSettlement, budget: number): readonly WorldComp
   // Trades first; beyond the limit, chance picks which cottages stay quiet.
   const rank = (p: WorldCompiledPlacement): number =>
     (p.building?.policy?.residential ? 1 : 0) +
-    hash2d(Math.round(p.position[0] * 10), Math.round(p.position[2] * 10), 701) * 0.9;
+    hash2d(p.position[0], p.position[2], 701, 'decimeter') * 0.9;
   return [...homes].sort((a, b) => rank(a) - rank(b)).slice(0, budget);
 };
 

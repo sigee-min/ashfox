@@ -81,9 +81,9 @@ const PRE_CHANGE_REPAVE_GOLDENS: Readonly<Record<string, GoldenBufferDigests>> =
 };
 
 const PRE_CHANGE_MULTI_VILLAGE_GOLDEN: GoldenBufferDigests = {
-  // Reseeded for #2604: village hash2d unified onto math/noise.ts; verified with matched WebGL2 renders.
-  roadMaskSha256: '2098704a990180386565d9a3f9ab3cf1f4776f56df92e862ff99f74a85a2ecb7',
-  roadSurfaceSha256: '59fc5ad7a50424a16801b6c882cfe71a94b61b3d7777379b50cbc86c4bc9118a',
+  // Reseeded for #1164: generated street-tree grates now elevate roadMask to 0.82 atomically.
+  roadMaskSha256: '7d89405711cdb5d1a6ee043cec8f68a5e1d2c4cc29bbc2c3f7e84a551b82222d',
+  roadSurfaceSha256: 'e4204a563bc5d035f4db9b65599e8f113c4ef94fbefac976248f59018db8870b',
 };
 
 // Byte-identical parity through the real reassertVillagePlazaSurface entry point against
@@ -172,22 +172,22 @@ ${VILLAGE_TREE_IMPORTS}
     'structures/timber_house.ashfox': shelter('timber_house', 10, 12, 10),
   };
   const first = compileTestWorld(unit, files);
-  // Seed 31, reseeded for #2604 after unifying village hash2d onto math/noise.ts.
+  // Seed 31, captured before sharing the road lock across settlements.
   assert.equal(
     sha256Of(first.heightfield.heights),
-    '58f5beb1fc072beb36522d4db915a33c051988395397285ff61f15e506e608de',
+    '5bcfa75853a83291861a3af4937aad2bf4d81657dbb35d0b4bd454da3a6f5a46',
   );
   const empty = compileTestWorld({ ...unit, roads: [] }, files);
   assert.equal(
     sha256Of(empty.heightfield.heights),
-    '6a421a7dcfd8f91b47079d874214e0711a0732cccd2205ada45672ac1eef00a4',
+    '8c951ab4ad3ad07f8ad07670c24f71e0ae4123358182eb3dc2a2773df1135914',
   );
   assertGoldenBuffers(
     empty.heightfield.roadMask,
     empty.heightfield.roadSurface,
     {
-      roadMaskSha256: 'f4d59cde3bc2ba9aefb672d25430da9e40e1fce3f622989cb23fb6262eacfd13',
-      roadSurfaceSha256: '97c7b5761f4a7ecce00cf94a36990231474827c0d8f702876431bc4050a82057',
+      roadMaskSha256: '4fa0557fd9200a0af98f5bfd60194978b11b96e643ff56491fe4e3fc7ff83d53',
+      roadSurfaceSha256: 'fc66d611e40f84fbe65b1b4df9f782becb47d581cb6cd7ffa852c621f4d99254',
     },
     'multi-village without roads',
   );

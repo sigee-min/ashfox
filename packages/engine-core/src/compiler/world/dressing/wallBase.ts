@@ -30,15 +30,11 @@ const clutter = (site: Site) => {
   if (!items.length) return;
   const [least, most] = GAPS[face(run)];
   const [x, z] = yardPoint(yard, run.faceM, run.from);
-  let turn = Math.floor(hash2d(Math.round(x * 10), Math.round(z * 10), 701) * items.length);
-  let along = run.from + hash2d(Math.round(x * 10), Math.round(z * 10), 709) * 0.8;
+  let turn = Math.floor(hash2d(x, z, 701, 'decimeter') * items.length);
+  let along = run.from + hash2d(x, z, 709, 'decimeter') * 0.8;
   while (along < run.to) {
     const wide = firstWallWidth(items, turn++, (item) => stand(site, along, item));
-    along += wide
-      ? wide +
-        least +
-        hash2d(Math.round((x + along) * 10), Math.round(z * 10), 719) * (most - least)
-      : 0.5;
+    along += wide ? wide + least + hash2d(x + along, z, 719, 'decimeter') * (most - least) : 0.5;
   }
 };
 const seam = (site: Site) => {
@@ -47,8 +43,8 @@ const seam = (site: Site) => {
   if (!items.length) return;
   for (let along = run.from; along < run.to; along += 0.95) {
     const [x, z] = yardPoint(yard, along, run.faceM + TURN[run.side]);
-    if (hash2d(Math.round(x * 10), Math.round(z * 10), 727) > 0.62) continue;
-    const roll = hash2d(Math.round(x * 10), Math.round(z * 10), 733);
+    if (hash2d(x, z, 727, 'decimeter') > 0.62) continue;
+    const roll = hash2d(x, z, 733, 'decimeter');
     stand(site, along, items.find((i) => roll < (i.chance ?? 1)) ?? items[0]!);
   }
 };

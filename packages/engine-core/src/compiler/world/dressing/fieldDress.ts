@@ -68,14 +68,7 @@ const plantHedgerow = (ctx: DressingCtx, plot: Plot, at: PlotPoint): void => {
     { ...hedge, spacing: undefined },
     { farmDressing: { plotId: plot.id, role: hedge.role! } },
   );
-  let placed = 0;
-  gridOffsets(hw * 2, hedge.spacing).forEach((x, i) => {
-    if (place(`hedge_${plot.id}_${i + 1}`, [{ at: at(x, far), facingDeg: plot.facingDeg }]))
-      placed += 1;
-  });
-  if (placed > 0) return;
-  const side = away(at(hw, 0)) < away(at(-hw, 0)) ? hw : -hw;
-  gridOffsets(hd * 2, hedge.spacing).forEach((z, i) =>
-    place(`hedge_${plot.id}_s_${i + 1}`, [{ at: at(side, z), facingDeg: plot.facingDeg + 90 }]),
+  gridOffsets(hw * 2, hedge.spacing).forEach((x, i) =>
+    place(`hedge_${plot.id}_${i + 1}`, [{ at: at(x, far), facingDeg: plot.facingDeg }]),
   );
 };

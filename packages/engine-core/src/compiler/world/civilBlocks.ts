@@ -95,7 +95,7 @@ const wornApron = (
   return (x, z) => {
     if (!isOpen(x, z)) return masonry;
     const patch = fbm2d(x * 0.27, z * 0.27, 6211, 2);
-    const grain = hash2d(x, z, 6217);
+    const grain = hash2d(x, z, 6217, 'decimeter');
     const damp = !isOpen(x + 1, z) || !isOpen(x - 1, z) || !isOpen(x, z + 1) || !isOpen(x, z - 1);
     if (damp && patch > 0) return grain < 0.2 ? dampTileAt(input, x, z) : weathered;
     if (patch < -0.2) return path;

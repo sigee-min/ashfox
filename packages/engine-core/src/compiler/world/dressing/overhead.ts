@@ -98,7 +98,7 @@ const tryLine = (ctx: DressingCtx, hung: WorldSpatialBins<Xz>, at: Xz, dir: Xz, 
     (i) =>
       i.at === 'crossing' &&
       line.length <= (i.reach ?? Infinity) &&
-      hash2d(Math.round(a[0] * 10), Math.round(a[1] * 10), 761) < (i.chance ?? 1),
+      hash2d(...a, 761, 'decimeter') < (i.chance ?? 1),
   );
   if (!item) return;
   const id = ctx.clearance.fixtures[item.asset]!.kind + '_' + ctx.props.length;

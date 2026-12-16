@@ -42,7 +42,7 @@ const householdYards = (s: WorldCompiledSettlement): readonly AnimalYard[] => {
   return s.placements.flatMap((p): readonly AnimalYard[] => {
     const kit = siteProfile(p.building).yard;
     const [x, , z] = p.position;
-    const profile = selectHerd(s, kit, hash2d(Math.round(x * 10), Math.round(z * 10), 719));
+    const profile = selectHerd(s, kit, hash2d(x, z, 719, 'decimeter'));
     if (!profile) return [];
     const isOwnGround = (cx: number, cz: number): boolean => {
       if (placementLocalOffset(p, cx, cz)[1] >= p.footprint[1] * 0.5) return false;
@@ -66,11 +66,7 @@ const householdYards = (s: WorldCompiledSettlement): readonly AnimalYard[] => {
 
 const pastures = (s: WorldCompiledSettlement): readonly AnimalYard[] =>
   (s.village?.farmPlots ?? []).flatMap((f): readonly AnimalYard[] => {
-    const profile = selectHerd(
-      s,
-      f.cropKind,
-      hash2d(Math.round(f.center[0] * 10), Math.round(f.center[1] * 10), 743),
-    );
+    const profile = selectHerd(s, f.cropKind, hash2d(f.center[0], f.center[1], 743, 'decimeter'));
     if (!profile) return [];
     return [
       {
@@ -109,13 +105,12 @@ const wander = (
 ): WorldLifeLoop | null => {
   const [x, , z] = yard.box.position;
   const spot = (k: number): LifeSpot => {
-    const roll = hash2d(Math.round((x + k * 3.1) * 10), Math.round((z - nth * 7.7) * 10), 733);
+    const roll = hash2d(x + k * 3.1, z - nth * 7.7, 733, 'decimeter');
     const cell = ground[Math.floor(roll * ground.length) % ground.length]!;
     return {
       cell,
       activity: 'forage',
-      facingDeg:
-        Math.floor(hash2d(Math.round((x - k) * 10), Math.round((z + nth) * 10), 739) * 360) % 360,
+      facingDeg: Math.floor(hash2d(x - k, z + nth, 739, 'decimeter') * 360) % 360,
       dwellS: Math.round(yard.profile.dwell * (1 + roll)),
     };
   };

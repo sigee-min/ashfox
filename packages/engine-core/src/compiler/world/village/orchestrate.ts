@@ -159,20 +159,9 @@ export const finalizeCivilSettlements = (
     const levelAt = (x: number, z: number) =>
       Math.round(sampleGridBilinear(env.heights, env.gridSize, env.size, x, z));
     const retainingWalls = fitRetainingWalls(plan.retainingWalls, s.village.lanes, levelAt);
-    const farmPlots = plan.farmPlots.filter(
-      (f) => (env.roadMask[gridCellIndex(env, f.center[0], f.center[1])] ?? 0) < 0.5,
-    );
-    const pavedFarms = new Set(
-      plan.farmPlots.filter((f) => !farmPlots.includes(f)).map((f) => f.parcelId),
-    );
-    const parcels = pavedFarms.size
-      ? (s.village.parcels ?? []).filter((p) => !pavedFarms.has(p.id))
-      : s.village.parcels;
     const { props, exclusionMasks, report } = compileVillageDressing(
       {
         ...plan,
-        farmPlots,
-        ...(pavedFarms.size ? { parcels: plan.parcels.filter((p) => !pavedFarms.has(p.id)) } : {}),
         retainingWalls,
         ...(s.village.fortification ? { fortification: s.village.fortification } : {}),
       },
@@ -189,8 +178,6 @@ export const finalizeCivilSettlements = (
       gates: buildGatePortals(plan, env),
       village: {
         ...s.village,
-        farmPlots,
-        ...(parcels ? { parcels } : {}),
         props,
         exclusionMasks,
         placementReport: {

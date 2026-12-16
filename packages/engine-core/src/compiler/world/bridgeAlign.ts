@@ -9,7 +9,6 @@ interface BridgeDeckSpec {
 
 interface AlignBuildingGuard {
   readonly buildings: Uint8Array;
-  readonly riverMask?: Float32Array;
   readonly gridSize: number;
   readonly size: number;
   readonly cellSize: number;
@@ -30,28 +29,12 @@ const footprint = (plan: BridgeDeckSpec) => ({
 type IndexedPlan = BridgeDeckFootprint & { readonly plan: BridgeDeckSpec };
 type Candidates = ReturnType<typeof deckCandidates<IndexedPlan>>;
 
-const isDryBankPt = (gx: number, gz: number, guard: AlignBuildingGuard): boolean => {
-  if (!guard.riverMask) return true;
-  for (let dz = -1; dz <= 1; dz += 1) {
-    const nz = gz + dz;
-    if (nz < 0 || nz >= guard.gridSize) continue;
-    for (let dx = -1; dx <= 1; dx += 1) {
-      const nx = gx + dx;
-      if (nx < 0 || nx >= guard.gridSize) continue;
-      if ((guard.riverMask[nz * guard.gridSize + nx] ?? 0) >= 0.22) return false;
-    }
-  }
-  return true;
-};
-
-const isPtClear = (pt: Pt2, guard?: AlignBuildingGuard, avoidRiver = false): boolean => {
+const isPtClear = (pt: Pt2, guard?: AlignBuildingGuard): boolean => {
   if (!guard) return true;
   const half = guard.size * 0.5;
   const gx = Math.max(0, Math.min(guard.gridSize - 1, Math.round((pt[0] + half) / guard.cellSize)));
   const gz = Math.max(0, Math.min(guard.gridSize - 1, Math.round((pt[1] + half) / guard.cellSize)));
-  return (
-    guard.buildings[gz * guard.gridSize + gx] === 0 && (!avoidRiver || isDryBankPt(gx, gz, guard))
-  );
+  return guard.buildings[gz * guard.gridSize + gx] === 0;
 };
 
 const projectPtToBridgeDeck = (pt: Pt2, near: Candidates, guard?: AlignBuildingGuard): Pt2 => {
@@ -90,7 +73,7 @@ const pickClearDeckEnd = (
       Math.round(b.at[0] + b.direction[0] * sign * (halfSpan + extra)),
       Math.round(b.at[1] + b.direction[1] * sign * (halfSpan + extra)),
     ];
-    if (!blocked(pt) && isPtClear(pt, guard, true)) return pt;
+    if (!blocked(pt) && isPtClear(pt, guard)) return pt;
   }
   return null;
 };

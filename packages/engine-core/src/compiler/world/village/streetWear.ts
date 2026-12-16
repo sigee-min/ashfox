@@ -161,11 +161,11 @@ interface Wear {
 }
 
 const worn = (fraction: number, idx: number, n: number) =>
-  fraction === 1 || hash2d(idx % n, Math.floor(idx / n), 11987139) < fraction;
+  fraction === 1 || hash2d(idx % n, Math.floor(idx / n), 11987139, 'decimeter') < fraction;
 
 const wearAt = (x: number, z: number): Wear => ({
   patch: fbm2d(x * 0.27, z * 0.27, 6113, 2),
-  grain: hash2d(x, z, 6121),
+  grain: hash2d(x, z, 6121, 'decimeter'),
 });
 
 /** Cobbled crown, flagged wheel tracks either side of it, and a pebble gutter under the kerb. */

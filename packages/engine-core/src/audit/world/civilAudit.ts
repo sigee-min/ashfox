@@ -237,16 +237,6 @@ const tallySettlementTrees = (
   return { counts, canopies };
 };
 
-const isCoverageOutOfBounds = (
-  coverage: number,
-  count: number,
-  rule: {
-    readonly counts: readonly [number, number];
-    readonly coverage: readonly [number, number];
-  },
-): boolean =>
-  coverage < rule.coverage[0] || (coverage > rule.coverage[1] && count > rule.counts[0]);
-
 const checkSettlementTreeDensity = (
   growth: Growth,
   s: WorldCompiledSettlement,
@@ -267,7 +257,7 @@ const checkSettlementTreeDensity = (
     const coverage = area > 0 ? Math.min(1, canopies[space] / area) : 0;
     if (counts[space] > rule.counts[1]) bad.push(`${s.name}:${space}_count_high`);
     if (area > 0 && counts[space] < rule.counts[0]) bad.push(`${s.name}:${space}_count_low`);
-    if (area > 0 && isCoverageOutOfBounds(coverage, counts[space], rule)) {
+    if (area > 0 && (coverage < rule.coverage[0] || coverage > rule.coverage[1])) {
       bad.push(`${s.name}:${space}_coverage`);
     }
   }

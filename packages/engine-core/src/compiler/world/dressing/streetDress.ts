@@ -92,7 +92,7 @@ export const dressPlaza = (ctx: DressingCtx, trees: readonly VillageTreeSite[]) 
   if (!defer) stampVillageTrees(ctx, 'plaza', trees);
   if (modern) ring('edge', 'planter_plaza_', slots, [0.5], [-0.8, 0.2]);
   else {
-    ring('post', '', 1, [0.75, 1.75, 2.75, 3.75], [-0.7, 0.3, 1.3, -1.7]);
+    ring('post', '', 1, [0.75, 1.75, 2.75, 3.75], [-0.7, 0.3]);
     const rows = dressing === 'high' ? 3 : 1;
     ring('row', 'market_stall_', rows, [0.5, 1.5, 2.5, 3.5], [-1.6, -0.8, 0, 1, 2, 3]);
     if (dressing === 'high') ring('edge', 'planter_plaza_', 4, [0], [-3.2, -2.6, -2]);
@@ -130,7 +130,7 @@ export const dressGates = (ctx: DressingCtx) => {
 };
 /** Ring poses around a street end, each looking back at the corner it lights. */
 const junctionLampPoses = (edge: StreetEdge, at: Xz): readonly PropPose[] => {
-  const turn = hash2d(Math.round(at[0] * 10), Math.round(at[1] * 10), 571) * Math.PI;
+  const turn = hash2d(at[0], at[1], 571, 'decimeter') * Math.PI;
   return [edge.width * 0.5 + 0.8, edge.width * 0.5 + 1.8, edge.width + 2, edge.width + 3].flatMap(
     (r) =>
       Array.from({ length: 12 }, (_, i): PropPose => {
@@ -166,8 +166,7 @@ export const lightStreets = (ctx: DressingCtx): void => {
   const place = ground(ctx, lamp, { optional: true });
   let seq = 0;
   for (const edge of ctx.village.streetGraph.edges) {
-    const [ex, ez] = edge.points[0]!;
-    const pitch = 10 + hash2d(Math.round(ex * 10), Math.round(ez * 10), 587) * 2;
+    const pitch = 10 + hash2d(...edge.points[0]!, 587, 'decimeter') * 2;
     const points = edge.points.map(([x, z]) => [x, 0, z] as const);
     sampleLanePoints({ points }, pitch, 0.5).forEach(({ at, dir }, i) => {
       if (isLampCovered(ctx.clearance, at)) return;

@@ -105,18 +105,17 @@ const planLife = (world: WorldProduct, s: WorldCompiledSettlement) => {
 };
 
 // Full resident schedules after resolving every obstacle to supported cells, including side rotation and yard ownership.
-// Reseeded for #2604 after unifying village hash2d onto math/noise.ts.
 const residentDigests = new Map([
   [
     'high_citadel castle_citadel',
-    '05b20b02763b9afd18f2db5c115ae8f66c7d0a62510ad82f670e51d0cd1aa353',
+    '0e776054a7150089f0e24989a03d7ea0edc26bf6349c210df558ca135741330c',
   ],
-  ['high_citadel modern_urban', '0682195ecfe9b1dc593617d59518563e830736a10133564c291672a8b121ac2e'],
+  ['high_citadel modern_urban', 'a9351a0560b13f80d32f0c0f223f3e6c4f92302214a104af32d6a49d0ed3f273'],
   [
     'river_hamlet medieval_town',
-    '2bf894a0d7978d55120c67fbee67266a2e3a7e2464965de435bde79cbfd53136',
+    '9e39e2d14373bd43279a7c37129c45b227f5dedc6c312cc8370374087af43d1d',
   ],
-  ['river_hamlet modern_urban', '3b655a83d11804a2cc120f7c4f7bb747467aa80c1e0790abab059a35513e51cc'],
+  ['river_hamlet modern_urban', 'fde06d8e2d4705e4aa086421e783e76939bc3602b296c2c7030a372ea01b20ee'],
 ]);
 
 const testOnlyChosenWalksAreSearched = (world: WorldProduct, s: WorldCompiledSettlement): void => {
@@ -351,7 +350,7 @@ for (const [kind, minimum] of Object.entries({
   kerb: 178,
   fence: 128,
   gate: 8,
-  crop: 21,
+  crop: 25,
   lantern: 45,
   bench: 22,
   bunting: 2,
@@ -378,10 +377,9 @@ for (const s of crowded) {
 }
 
 // Exact cell obstacles change routes while retaining all homes, animals and market stalls.
-// Reseeded for #2604 after unifying village hash2d onto math/noise.ts.
 const { animals, residents } = city.worldState.life!;
-assert.equal(residents.length, 17);
-assert.equal(animals.length, 24);
+assert.equal(residents.length, 13);
+assert.equal(animals.length, 20);
 assert.equal(
   city.settlements.flatMap((s) => s.village?.props ?? []).filter((p) => p.kind === 'market_stall')
     .length,
@@ -391,7 +389,7 @@ assert.equal(
   createHash('sha256')
     .update(JSON.stringify([checkedRoutes(animals), checkedRoutes(residents)]))
     .digest('hex'),
-  'a110e0334ab9cf72880cc1dc0a042dfa8e96b67c98170dfed1f5e793b3607f37',
+  'ff8dc5f9b227772ac1f0362e8bddb04d70c426aacb60dfaab3fdecb9efb447ff',
 );
 
 // Inactive streetwalls have no village, but can still have tower placements.
