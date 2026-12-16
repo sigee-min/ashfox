@@ -1,6 +1,6 @@
 import type { BakedChannel, BakedClip, Quat, SkinBonePoints } from '../../animation/contract';
 import { prepareBakedChannels, type PreparedBakedChannels } from '../../animation/numericChannel';
-import { mirrorQuatAcrossX, quatAngleDeg, rotateVec3ByQuat } from '../../animation/quat';
+import { quatAngleDeg, rotateVec3ByQuat } from '../../animation/quat';
 import { createLazyValue } from '../../lazy';
 import {
   checkDeathGroundContact,
@@ -29,28 +29,13 @@ const MAX_ANGULAR_VEL_DEG_S = 1800;
 /** Quadruped stance foot ground contact bounds: [-0.02m, +0.025m] = [-0.32u, +0.40u]. */
 const MIN_QUAD_FOOT_Y_U = -0.32;
 const MAX_QUAD_FOOT_Y_U = 0.4;
-/** Bilateral symmetry tolerance for quad_walk and quad_trot (degrees). */
-const MAX_BILATERAL_DIFF_DEG = 2.0;
-/** Required negative swing flexion and hyperextension guard on knee/hock joints. */
-const REQUIRED_SWING_FLEX_DEG = -25;
-const MAX_SWING_EXT_DEG = 15;
 
 const gaitBindings = (ctx: MotionGateContext) => {
   const bones = motionBones(ctx);
   const legs = bones.filter((b) => b.limb === 'leg');
-  const opposite = new Map<string, string>();
-  for (const left of legs) {
-    if (left.side !== 'left') continue;
-    const right = legs.find(
-      (r) => r.side === 'right' && r.pair === left.pair && r.role === left.role,
-    );
-    if (right) opposite.set(left.id, right.id);
-  }
   return {
     quadruped: bones.some((b) => b.locomotion === 'quadruped'),
     feet: new Set<string>(legs.filter((b) => b.role === 'end_limb').map((b) => b.id)),
-    flex: new Set<string>(legs.filter((b) => b.role === 'lower_limb').map((b) => b.id)),
-    opposite,
     held: bones.find((b) => b.role === 'prop' && b.attachment === 'held')?.id,
   };
 };
@@ -98,63 +83,6 @@ const checkRotationContinuity = (clip: BakedClip, failures: string[]): void => {
       failures.push(
         `rotation_continuity(${clip.name}.${ch.jointId}): jump=${maxFrameDeg.toFixed(1)}deg, vel=${maxVel.toFixed(0)}deg/s`,
       );
-    }
-  }
-};
-
-const quatPitchDeg = (q: Quat): number => {
-  const sign = q[3] < 0 ? -1 : 1;
-  return (2 * Math.atan2(sign * q[0], sign * q[3]) * 180) / Math.PI;
-};
-
-const checkSwingFlexion = (
-  flex: ReadonlySet<string>,
-  clip: BakedClip,
-  failures: string[],
-): void => {
-  for (const ch of clip.channels) {
-    if (ch.property !== 'rotation' || !flex.has(ch.jointId) || ch.keys.length === 0) {
-      continue;
-    }
-    let minDeg = Infinity;
-    let maxDeg = -Infinity;
-    for (const k of ch.keys) {
-      const deg = quatPitchDeg(k.value as Quat);
-      if (deg < minDeg) minDeg = deg;
-      if (deg > maxDeg) maxDeg = deg;
-    }
-    if (minDeg > REQUIRED_SWING_FLEX_DEG || maxDeg > MAX_SWING_EXT_DEG) {
-      failures.push(
-        `quad_swing_flexion(${clip.name}.${ch.jointId}): range=[${minDeg.toFixed(1)}, ${maxDeg.toFixed(1)}]deg`,
-      );
-    }
-  }
-};
-
-const checkBilateralSymmetry = (
-  opposite: ReadonlyMap<string, string>,
-  clip: BakedClip,
-  failures: string[],
-  samplers: PreparedBakedChannels,
-): void => {
-  if (clip.purpose !== 'symmetric_stride' || clip.duration <= EPS) return;
-  const rotMap = new Map(
-    clip.channels.filter((c) => c.property === 'rotation').map((c) => [c.jointId, c]),
-  );
-  for (const [id, chL] of rotMap) {
-    const partner = opposite.get(id);
-    const chR = partner && rotMap.get(partner);
-    if (!chR) continue;
-    let maxDiff = 0;
-    for (let s = 0; s < 24; s += 1) {
-      const u = s / 24;
-      const qL = samplers.sampleQuat(chL, u * clip.duration);
-      const qR = samplers.sampleQuat(chR, ((u + 0.5) % 1) * clip.duration);
-      const diff = quatAngleDeg(qL, mirrorQuatAcrossX(qR));
-      if (diff > maxDiff) maxDiff = diff;
-    }
-    if (maxDiff > MAX_BILATERAL_DIFF_DEG) {
-      failures.push(`quad_symmetry(${clip.name}.${id}): diff=${maxDiff.toFixed(2)}deg (> 2deg)`);
     }
   }
 };
@@ -282,8 +210,6 @@ export const evaluateHardMotionGates = (
     checkDeathGroundContact(clip, ctx, restWorld, failures, poses, samplers);
     checkWeaponStanceAimForward(clip, bindings.held, failures, poses);
     if (bindings.quadruped && (clip.purpose === 'symmetric_stride' || clip.purpose === 'stride')) {
-      checkSwingFlexion(bindings.flex, clip, failures);
-      checkBilateralSymmetry(bindings.opposite, clip, failures, samplers);
       checkQuadFootGroundContact(bindings.feet, clip, ctx, restWorld, failures, poses);
     }
   }

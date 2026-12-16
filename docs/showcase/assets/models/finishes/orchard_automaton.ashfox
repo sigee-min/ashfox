@@ -35,7 +35,7 @@ export surface hero_paint{
   chart band:polished_trim{paint_key=hero_paint_4a7637d4885d__band;}
   chart apple:enamel_signal{paint_key=hero_paint_4a7637d4885d__apple;}
   chart hood:finish.shaded_cloth{paint_key=hero_paint_4a7637d4885d__hood;fill=coat;grain=clustered;}
-  chart gaze { layout = flat;paint_key=hero_paint_4a7637d4885d__gaze;fill=ink;stamp glance{face_role=eye;at=(0px,0px);protect=true;}}
+  chart gaze { layout = flat;paint_key=hero_paint_4a7637d4885d__gaze;fill=ink;stamp glance{at=(0px,0px);protect=true;}}
   chart lowered { layout = flat;paint_key=hero_paint_4a7637d4885d__lowered;
     fill = ink;
     stamp glance { at = (0px, 0px); protect = true; }
@@ -72,7 +72,6 @@ export surface hero_paint{
   chart cuff:polished_trim{paint_key=hero_paint_4a7637d4885d__cuff;}
   chart arm:finish.shaded_cloth{paint_key=hero_paint_4a7637d4885d__arm;fill=shade;}
   chart mitt:enamel_coat{paint_key=hero_paint_4a7637d4885d__mitt;}
-  tone painterly;
   grain soft{seed=43;}
  }
 }

@@ -289,7 +289,7 @@ module surface {
         coat = (#5c3324, #8c4f37, #bf7252);
       }
       stamp glance { size = (4px,2px); rect iris { at = (0px, 0px); size = (1px, 2px); mirror = x; fill = ink; } dot shine { at = (0px,0px); mirror = x; fill = glint; } }
-      chart head { layout = box; at = (0px, 0px); fill = coat; face north { stamp glance { at = (0px,1px); face_role = eye; } } }
+      chart head { layout = box; at = (0px, 0px); fill = coat; face north { stamp glance { at = (0px,1px); } } }
       chart ear { layout = flat; at = (0px, 16px); fill = coat; }
     }
   }

@@ -45,8 +45,6 @@ export interface PaintGrid {
   readonly tones: Uint8Array;
   gradientSide?: Uint8Array;
   readonly relief: Int8Array;
-  readonly eyePixels: Set<number>;
-  eyeDeclared: boolean;
   readonly fixed: Uint8Array;
   readonly ao: Uint8Array;
 }
@@ -58,7 +56,7 @@ export interface PatternSettings {
   readonly phase: number;
 }
 
-export const toneColor = (role: PaletteRole, tone: PaintTone): string => {
+const toneColor = (role: PaletteRole, tone: PaintTone): string => {
   if (role.kind === 'color') return role.color;
   return role.tones[tone];
 };
@@ -85,8 +83,6 @@ export const createPaintGridFactory = (
     values: new Uint16Array(width * height),
     tones: new Uint8Array(width * height),
     relief: new Int8Array(width * height),
-    eyePixels: new Set<number>(),
-    eyeDeclared: false,
     fixed: new Uint8Array(width * height),
     ao: new Uint8Array(width * height),
   });
@@ -159,7 +155,6 @@ export const paint = (
 ): void => {
   if (!inBounds(grid, x, y) || role <= 0 || role >= grid.roles.length) return;
   const index = y * grid.width + x;
-  if (grid.eyePixels.size) grid.eyePixels.delete(index);
   if (grid.gradientSide) grid.gradientSide[index] = 0;
   grid.values[index] = role;
   grid.tones[index] = tone;

@@ -10,10 +10,7 @@ import type { AnimationClip } from '../../src/model/motion';
 import type { CompiledModel } from '../../src/model/compiled';
 import { buildObbFromBasisPoints } from '../../src/audit/model/primObb';
 import { analyzeSceneGeometry } from '../../src/audit/model/geometry';
-import {
-  evaluateHandheldGripGate,
-  evaluateNoBakedHandheldWeaponsGate,
-} from '../../src/audit/model/weaponGrip';
+import { evaluateHandheldGripGate } from '../../src/audit/model/weaponGrip';
 import {
   checkWeaponForwardInStanceClips,
   isPrimaryAxisMainHandWeapon,
@@ -207,29 +204,7 @@ function sockets(model: CompiledModel) {
     id,
     check('right_hand', 'hand', 'mount', 'chest', 'solid2', 'grip', 'chest', false, id, i < 2),
   ]);
-  const baked = ['left_hand', 'weapon', 'right_forearm', 'other'].flatMap((id) =>
-    ['sword', 'plain'].map((name) => [
-      id,
-      name,
-      evaluateNoBakedHandheldWeaponsGate(
-        {
-          ...model,
-          scene: {
-            ...model.scene,
-            nodes: {
-              ...model.scene.nodes,
-              sword: { ...bone('sword', id), tags: ['grip_contact'] },
-            },
-          },
-        },
-        {
-          ...scene,
-          obbs: [box(name, id)],
-        },
-      ).targets,
-    ]),
-  );
-  return { ports, from, bodies, ancestry, baked };
+  return { ports, from, bodies, ancestry };
 }
 
 function aim(model: CompiledModel) {

@@ -98,12 +98,20 @@ model overhang_demo {
 }`,
   );
   const res = await commandOutput(['check', badExprPath, '--json']);
-  assert.notEqual(res.status, 0, res.stdout + res.stderr);
+  assert.equal(res.status, 0, res.stdout + res.stderr);
   const parsed = JSON.parse(res.stdout);
-  assert.equal(parsed.ok, false);
-  assert.equal(parsed.result, null);
-  assert.equal(parsed.diagnostics[0].code, 'asset.missing-visible-eyes');
-  assert.match(parsed.diagnostics[0].message, /expression_slot/);
+  assert.equal(parsed.ok, true);
+  const audit = parsed.result.audit;
+  assert.equal(audit.passed, false);
+  const overhang = audit.hardGates.find(
+    (g: { id: string; passed: boolean; message: string }) =>
+      g.id === 'no_overhanging_expression_slots',
+  );
+  assert.equal(overhang?.passed, false);
+  assert.match(overhang?.message ?? '', /expression_slot/);
+  const buildRes = await commandOutput(['build', badExprPath, '--json']);
+  assert.notEqual(buildRes.status, 0, buildRes.stdout + buildRes.stderr);
+  assert.match(buildRes.stdout + buildRes.stderr, /no_overhanging_expression_slots/);
 };
 
 const testDevHotReloadDistAndLatest = async (temp: string): Promise<void> => {

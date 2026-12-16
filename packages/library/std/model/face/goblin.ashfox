@@ -80,7 +80,6 @@ rect panel4{mirror=x;at=(2px, 1.5px);size=(0.5px, 0.5px);}
 stamp face_hurt{at=(1px,2px);protect=true;}
 }
 grain soft{seed=4111;}
-tone painterly;
 }
 }
 }

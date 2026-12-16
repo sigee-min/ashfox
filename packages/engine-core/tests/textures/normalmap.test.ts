@@ -11,13 +11,8 @@ import {
   virtualLibrarySpecifierFromPath,
 } from '../../src';
 import { computeOrthogonalTangents } from '../../src/export/targets/gltf/mesh/tangent';
-import {
-  applyCurvatureOklch,
-  applyCurvaturePbr,
-  bakeChartCurvatureMask,
-} from '../../src/textures/curvature';
+import { applyCurvaturePbr, bakeChartCurvatureMask } from '../../src/textures/curvature';
 import { synthesizeNormalMapRgba } from '../../src/textures/normalMap';
-import { hexToOklch } from '../../src/textures/oklch';
 import { loadSlicedShowcaseWorkspace, loadStdLibsCached } from '../support/showcasecache';
 import { testStructureSource } from '../support/structuresource';
 
@@ -169,10 +164,6 @@ const testCurvatureAndBentAo = (): void => {
   );
   assert.ok(mask.convex[0]! > 0.4, 'box border texel has convex curvature');
   assert.ok(mask.concave[3 * 8 + 3]! > 0.5, 'AO texel has concave crease weight');
-  const wornHex = applyCurvatureOklch('#727e8a', mask.convex[0]!, 0, 0.6);
-  const creaseHex = applyCurvatureOklch('#727e8a', 0, mask.concave[3 * 8 + 3]!, 0.6);
-  assert.ok(hexToOklch(wornHex).l > hexToOklch('#727e8a').l, 'convex wear boosts OKLCH lightness');
-  assert.ok(hexToOklch(creaseHex).l < hexToOklch('#727e8a').l, 'concave crease darkens lightness');
   const wornPbr = applyCurvaturePbr(0.4, 255, 1, 0, 0.5);
   const creasePbr = applyCurvaturePbr(0.4, 255, 0, 1, 0.5);
   assert.ok(wornPbr.roughness < 0.4, 'convex wear reduces roughness');

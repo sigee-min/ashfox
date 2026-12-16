@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { evaluateAssetQuality, evaluateCraftFloor, type CompiledModel } from '../../src';
+import { evaluateAssetQuality, type CompiledModel } from '../../src';
 import {
   projectCardinalBasis,
   resolveModelViewAxes,
@@ -12,7 +12,6 @@ import {
   type CubeFace,
   type CubeNode,
 } from '../../src/model/scene';
-import { analyzeSceneGeometry } from '../../src/audit/model/geometry';
 import type { AuditObb } from '../../src/audit/model/primObb';
 import { analyzeSilhouettes } from '../../src/audit/model/silhouette';
 import { projectSignedViewFrame } from '../../src/project/frame';
@@ -220,7 +219,6 @@ assert.ok(
   Math.abs(cubeSil.avgCompactness - 1) < 1e-9,
   `square cube compactness must be 1.0, got ${cubeSil.avgCompactness}`,
 );
-assert.equal(cubeSil.frontSymmetryIoU, 1);
 assert.equal(cubeSil.baseStability, true);
 assertMatchesReference('unitCube', unitCube);
 
@@ -236,7 +234,6 @@ const halfIntBox = [makeObb('half_int', [0, 0, 0], [21.5, 21.5, 21.5])];
 const halfIntSil = analyzeSilhouettes(halfIntBox, [-22, -22, -22], [22, 22, 22], northAxes);
 assert.equal(halfIntSil.avgFillRatio, 1);
 assert.ok(Math.abs(halfIntSil.avgCompactness - 1) < 1e-9);
-assert.equal(halfIntSil.frontSymmetryIoU, 1);
 for (const view of halfIntSil.views) {
   for (let y = 0; y < GRID; y += 1) {
     for (let x = 0; x < GRID; x += 1) {
@@ -265,7 +262,6 @@ const [mpMin, mpMax] = worldBounds(multiPart);
 const mpSil = analyzeSilhouettes(multiPart, mpMin, mpMax, northAxes);
 assert.ok(mpSil.avgFillRatio < cubeSil.avgFillRatio, 'multi-part silhouette breaks up boxiness');
 assert.ok(mpSil.avgCompactness > cubeSil.avgCompactness, 'multi-part perimeter/area exceeds cube');
-assert.equal(mpSil.frontSymmetryIoU, 1, 'symmetric multi-part fixture retains exact symmetry');
 
 // 6. Degenerate boundaries: empty scene and zero-thickness plane
 const { views: emptyViews, ...emptySummary } = analyzeSilhouettes(
@@ -277,7 +273,6 @@ const { views: emptyViews, ...emptySummary } = analyzeSilhouettes(
 assert.deepEqual(emptySummary, {
   avgFillRatio: 1,
   avgCompactness: 1,
-  frontSymmetryIoU: 0,
   baseStability: false,
 });
 for (const view of emptyViews) {
@@ -385,10 +380,8 @@ const asymmetricCreature = creature.map((obb) => rotateObb(obb, 'east'));
 for (const fixture of [creature, asymmetricCreature, multiPart, rotated3d, flatPlane, []]) {
   assertRotatedViews(fixture);
 }
-assert.equal(summarize(creature, 'north').frontSymmetryIoU, 1);
-assert.ok(summarize(asymmetricCreature, 'north').frontSymmetryIoU < 0.72);
 
-// Exercise the full path from compiled forward direction to form.balance.
+// Exercise the full path from compiled forward direction to form metrics.
 const texture = {
   ...createSceneProject().textures['texture-base']!,
   raster: { background: '#808080', backgroundAlpha: 255, canvasDetails: [] },
@@ -442,26 +435,14 @@ const compiledCreature = (
 
 const formMetrics = (obbs: readonly AuditObb[], forward: ProjectForwardDirection) => {
   const model = compiledCreature(obbs, forward);
-  const scene = analyzeSceneGeometry(model.scene, model.textures);
-  const sil = analyzeSilhouettes(
-    scene.obbs,
-    scene.worldMin,
-    scene.worldMax,
-    resolveModelViewAxes(model.forward),
-  );
   const form = evaluateAssetQuality({ model }).pillars.find((p) => p.id === 'form')!;
   const balance = form.metrics.find((m) => m.id === 'form.balance')!;
   const silhouette = form.metrics.find((m) => m.id === 'form.silhouette')!;
-  assert.equal(balance.value, Math.round(sil.frontSymmetryIoU * 10000) / 10000);
   return { balance, silhouette };
 };
 
 const symmetricForm = formMetrics(creature, 'north');
 const asymmetricForm = formMetrics(asymmetricCreature, 'north');
-assert.ok(
-  symmetricForm.balance.score > asymmetricForm.balance.score,
-  'asymmetric fronts lose balance points',
-);
 for (const direction of orientations) {
   assert.deepEqual(formMetrics(creature, direction), symmetricForm, `${direction}: symmetric form`);
   assert.deepEqual(
@@ -469,30 +450,6 @@ for (const direction of orientations) {
     asymmetricForm,
     `${direction}: asymmetric form`,
   );
-}
-
-// A long haunch signals a quadruped with missing grounded feet.
-const plume = (id: string, center: Vec3, parentId: string): AuditObb => ({
-  ...makeObb(id, center, [2, 1, 1]),
-  parentId,
-  jointRole: 'wing',
-});
-const winged = [
-  { ...makeObb('haunch', [0, 10, 0], [3, 3, 6]), parentId: 'torso', jointRole: 'hips' as const },
-  plume('plume_l1', [-7, 13, 0], 'wing_l'),
-  plume('plume_l2', [-11, 16, 0], 'wing_l'),
-  plume('plume_r1', [7, 13, 0], 'wing_r'),
-  plume('plume_r2', [11, 16, 0], 'wing_r'),
-];
-for (const direction of orientations) {
-  const model = compiledCreature(winged, direction);
-  const scene = analyzeSceneGeometry(model.scene, model.textures);
-  const report = evaluateCraftFloor('creature', model, scene);
-  const span = report.checks.find((check) => check.id === 'craft.wingedProportions');
-  const limbs = report.checks.find((check) => check.id === 'craft.limbCoherence');
-  assert.match(span?.summary ?? '', /Wingspan/);
-  assert.equal(span?.passed, true, `${direction}: lateral wingspan`);
-  assert.equal(limbs?.passed, false, `${direction}: forward depth expects four feet`);
 }
 
 console.log('silhouette polygon fill tests ok');

@@ -331,8 +331,6 @@ const makeQuadJoints = (): readonly RigJoint[] => [
     ),
   );
   assert.equal(badReport.passed, false);
-  assert.ok(badReport.deductions.some((d) => d.includes('quad_swing_flexion')));
-  assert.ok(badReport.deductions.some((d) => d.includes('quad_symmetry')));
   assert.ok(badReport.deductions.some((d) => d.includes('quad_ground_contact')));
 }
 

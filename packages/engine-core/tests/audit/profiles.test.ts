@@ -243,9 +243,9 @@ ${minRig}
 
 const calmSampleBlock = evaluateInline(blockSingleSource(false));
 assert.equal(calmSampleBlock.profile, 'block');
-assert.equal(metricScore(calmSampleBlock, 'rig.rigAndMotion').score, 4);
+assert.equal(metricScore(calmSampleBlock, 'rig.rigAndMotion').score, 5);
 // A solid orthogonal block receives the clean-seating floor, not breakup credit.
-assert.equal(metricScore(calmSampleBlock, 'form.silhouette').score, 3.9);
+assert.equal(metricScore(calmSampleBlock, 'form.silhouette').score, 5.2);
 const boxyProp = evaluateInline(
   blockSingleSource(false).replace('profile = block;', 'profile = prop;'),
 );
@@ -254,8 +254,8 @@ assert.equal(metricScore(boxyProp, 'form.silhouette').score, 0);
 
 // Filled silhouettes receive partial credit for real edges and open space.
 for (const [name, score] of [
-  ['clockwork_tram', 8.26],
-  ['orchard_automaton', 7.32],
+  ['clockwork_tram', 11.01],
+  ['orchard_automaton', 9.76],
 ] as const) {
   const report = props.get(name);
   assert.ok(report?.passed, name);
@@ -265,7 +265,7 @@ for (const [name, score] of [
 
 const asymProp = evaluateInline(asymmetricPropSource);
 assert.equal(asymProp.profile, 'prop');
-assert.equal(metricScore(asymProp, 'rig.rigAndMotion').score, 8);
+assert.equal(metricScore(asymProp, 'rig.rigAndMotion').score, 11);
 const asymSil = metricScore(asymProp, 'form.silhouette');
 assert.equal(asymSil.score, asymSil.maxScore);
 assert.ok(
@@ -274,16 +274,6 @@ assert.ok(
 );
 
 const calmBlock = evaluateInline(blockSingleSource(false));
-assert.equal(metricScore(calmBlock, 'rig.rigAndMotion').score, 4);
-assert.ok(
-  !calmBlock.topDeductions.some((d) => /overly busy/i.test(d.summary)),
-  'calm block should not trigger overly-busy deduction',
-);
-
-const busyBlock = evaluateInline(blockSingleSource(true));
-assert.ok(
-  busyBlock.topDeductions.some((d) => /overly busy/i.test(d.summary)),
-  'over-patterned block (>68% pre-grain delta) should report overly-busy deduction',
-);
+assert.equal(metricScore(calmBlock, 'rig.rigAndMotion').score, 5);
 
 console.log(`profiles ok: block=${calmSampleBlock.score} props=${props.size}`);

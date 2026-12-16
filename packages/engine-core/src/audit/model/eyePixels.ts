@@ -25,7 +25,7 @@ type Sample<T> = (
   centerY: number,
 ) => void;
 
-export const sampleTexel = <T>(target: T, crop: UvRect, x: number, y: number, add: Sample<T>) => {
+const sampleTexel = <T>(target: T, crop: UvRect, x: number, y: number, add: Sample<T>) => {
   const left = Math.max(x, crop[0]),
     top = Math.max(y, crop[1]);
   const right = Math.min(x + 1, crop[2]),
@@ -34,7 +34,7 @@ export const sampleTexel = <T>(target: T, crop: UvRect, x: number, y: number, ad
   add(target, x, y, (right - left) * (bottom - top), (left + right) / 2, (top + bottom) / 2);
 };
 
-export const scanTexels = <T>(target: T, crop: UvRect, add: Sample<T>) => {
+const scanTexels = <T>(target: T, crop: UvRect, add: Sample<T>) => {
   for (let row = Math.floor(crop[1]); row < crop[3]; row++)
     for (let col = Math.floor(crop[0]); col < crop[2]; col++)
       sampleTexel(target, crop, col, row, add);
@@ -77,12 +77,6 @@ const rectangles = <T>(
     visit(result, 1, atlas, crop);
     return result;
   };
-};
-
-export const pixelColor = (raster: CanonicalTextureRaster, offset: number) => {
-  const bytes = raster.rgba;
-  const rgb = bytes.at(offset)! * 65536 + bytes.at(offset + 1)! * 256 + bytes.at(offset + 2)!;
-  return '#' + rgb.toString(16).padStart(6, '0');
 };
 
 export const indexCoverage = (raster: CanonicalTextureRaster) => {

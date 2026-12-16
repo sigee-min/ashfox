@@ -51,8 +51,12 @@ async function main() {
   assert.equal(typeof report.score, 'number');
   assert.equal(report.telemetryAvailable, true);
   assert.equal(report.pillars.length, 3);
-  assert.equal(report.hardGates.length, 18);
-  for (const id of ['no_coplanar_overlap', 'visible_texture_eyes']) {
+  assert.equal(report.hardGates.length, 14);
+  for (const id of [
+    'no_coplanar_overlap',
+    'no_overhanging_expression_slots',
+    'no_occluded_expression_slots',
+  ]) {
     assert.ok(
       report.hardGates.some(
         (gate: { id: string; passed: boolean }) => gate.id === id && gate.passed,

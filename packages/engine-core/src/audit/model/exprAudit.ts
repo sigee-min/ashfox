@@ -1,9 +1,7 @@
 import { OCCLUSION_NEAR, OCCLUSION_FAR, type SolidIndex } from './eyeSolids';
 import { compareText } from '@ashfox/internal-contracts';
-import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
-import { indexEyeOwners, type EyeOwners } from './eyeOwners';
-import type { MaskedChartLookup } from './eyeMasks';
+import { indexEyeOwners } from './eyeOwners';
 import type { AuditSuggestedFix } from '../contract';
 import type { AuditSceneGeometry } from './geometry';
 import type { AuditObb } from './primObb';
@@ -152,7 +150,7 @@ export const findOverhangingExpressionDetails = (
   scene: AuditSceneGeometry,
   margin = 0.5,
   restWorld: ReadonlyMap<string, PosedTransform> = new Map(),
-  owners = indexEyeOwners(scene, []),
+  owners = indexEyeOwners(scene),
 ): readonly OverhangingExpressionDetail[] => {
   const exprObbs = owners.expressions();
   if (exprObbs.length === 0) return [];
@@ -293,7 +291,7 @@ const findWorstExprOccluder = (
 export const findOccludedExpressionDetails = (
   scene: AuditSceneGeometry,
   restWorld: ReadonlyMap<string, PosedTransform> = new Map(),
-  owners = indexEyeOwners(scene, []),
+  owners = indexEyeOwners(scene),
 ): readonly OccludedExpressionDetail[] => {
   const exprObbs = owners.expressions();
   if (exprObbs.length === 0) return [];
@@ -305,108 +303,4 @@ export const findOccludedExpressionDetails = (
     if (hit) details.set(expr.nodeId, hit);
   }
   return [...details.values()].sort((a, b) => compareText(a.nodeId, b.nodeId));
-};
-
-interface PinprickEyeDetail {
-  readonly nodeId: string;
-  readonly eyeAreaU2: number;
-  readonly skullAreaU2: number;
-  readonly ratio: number;
-  readonly suggestedFix: AuditSuggestedFix;
-}
-
-export const MIN_EYE_AREA_U2 = 2.0;
-export const MIN_EYE_SKULL_RATIO = 0.04;
-
-const selectSkull = (
-  preferred: string | null,
-  expr: AuditObb,
-  cubes: readonly AuditObb[],
-  eligible: (cube: AuditObb) => boolean,
-) => {
-  let best: (ExprLocalBox & { readonly area: number; readonly cube: AuditObb }) | undefined;
-  for (const cube of cubes) {
-    if (!eligible(cube)) continue;
-    const box = projectCubeOntoExpr(cube, expr);
-    const area = (box.u1 - box.u0) * (box.v1 - box.v0);
-    if (!best || area > best.area || (area === best.area && cube.nodeId === preferred))
-      best = { ...box, area, cube };
-  }
-  return best;
-};
-
-export const largestSkullProjection = (
-  expr: AuditObb,
-  cubes: readonly AuditObb[],
-  eligible: (cube: AuditObb) => boolean = () => true,
-) => selectSkull(expr.nodeId, expr, cubes, eligible);
-
-// Translation preserves projected area. Cache the first maximum for this
-// orientation, then reproject relative to the stamp and prefer itself on ties.
-export const indexSkulls = (
-  owners: EyeOwners,
-  eligible: (box: AuditObb) => boolean = () => true,
-) => {
-  const winners = new Map<string, AuditObb | undefined>();
-  return (frame: AuditObb, source?: AuditObb) => {
-    const key = JSON.stringify([frame.parentId, frame.ax, frame.ay]);
-    let winner = winners.get(key);
-    if (!winners.has(key)) {
-      winner = selectSkull(null, frame, owners.solids(frame.parentId), eligible)?.cube;
-      winners.set(key, winner);
-    }
-    if (!winner) return;
-    if (!source) return largestSkullProjection(frame, [winner]);
-    return largestSkullProjection(frame, winner === source ? [source] : [winner, source]);
-  };
-};
-
-const evaluatePinprickEyeSlot = (
-  expr: AuditObb,
-  model: CompiledModel,
-  skull: ReturnType<typeof indexSkulls>,
-  chartFor: MaskedChartLookup,
-): PinprickEyeDetail | null => {
-  const node = model.scene.nodes[expr.nodeId];
-  if (!node || node.kind !== 'plane') return null;
-  const chart = chartFor(node);
-  if (!chart) return null;
-  const { total, ones } = chart;
-  if (total <= 0 || ones <= 0 || ones >= total) return null;
-  const eyeAreaU2 = expr.half[0] * expr.half[1] * 4 * (ones / total);
-  const skullAreaU2 = skull(expr)?.area ?? 0;
-  if (skullAreaU2 <= 1e-4) return null;
-  const ratio = eyeAreaU2 / skullAreaU2;
-  if (eyeAreaU2 >= MIN_EYE_AREA_U2 && ratio >= MIN_EYE_SKULL_RATIO) return null;
-  return {
-    nodeId: expr.nodeId,
-    eyeAreaU2,
-    skullAreaU2,
-    ratio,
-    suggestedFix: {
-      target: expr.nodeId,
-      field: 'surface',
-      hint: `Enlarge eye stamp and coverage on "${expr.nodeId}" to >= ${MIN_EYE_AREA_U2}u^2 and >= ${(MIN_EYE_SKULL_RATIO * 100).toFixed(0)}% of skull face area (got ${eyeAreaU2.toFixed(2)}u^2, ${(ratio * 100).toFixed(1)}%).`,
-    },
-  };
-};
-
-/** Detect masked eye `expression_slot` panels whose painted eye glyphs are tiny pinpricks relative to the skull face. */
-export const findPinprickEyeSlots = (
-  model: CompiledModel,
-  owners: EyeOwners,
-  chartFor: MaskedChartLookup,
-): readonly PinprickEyeDetail[] => {
-  const exprObbs = owners.expressions();
-  if (exprObbs.length === 0) return [];
-  const seen = new Set<string>();
-  const out: PinprickEyeDetail[] = [];
-  const skull = indexSkulls(owners, isOpaqueCubeOccluder);
-  for (const expr of exprObbs) {
-    if (seen.has(expr.nodeId)) continue;
-    seen.add(expr.nodeId);
-    const detail = evaluatePinprickEyeSlot(expr, model, skull, chartFor);
-    if (detail) out.push(detail);
-  }
-  return out.sort((a, b) => compareText(a.nodeId, b.nodeId));
 };

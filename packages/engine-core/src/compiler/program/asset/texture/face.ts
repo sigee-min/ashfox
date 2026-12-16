@@ -103,7 +103,6 @@ export const copyMirroredFace = (
       const srcIdx =
         (sourceRegion.y + y) * grid.width + (sourceRegion.x + sourceRegion.width - 1 - x);
       const dstIdx = (targetRegion.y + y) * grid.width + (targetRegion.x + x);
-      if (grid.eyePixels.has(srcIdx)) grid.eyePixels.add(dstIdx);
       if (grid.gradientSide) grid.gradientSide[dstIdx] = grid.gradientSide[srcIdx]!;
       grid.values[dstIdx] = grid.values[srcIdx]!;
       grid.tones[dstIdx] = grid.tones[srcIdx]!;

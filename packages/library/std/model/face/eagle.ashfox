@@ -73,7 +73,6 @@ rect panel2{at=(1px, 1px);size=(2px, 0.5px);}
 stamp eye_hurt{at=(1px,2px);protect=true;}
 }
 grain soft{seed=7301;}
-tone painterly;
 }
 }
 }

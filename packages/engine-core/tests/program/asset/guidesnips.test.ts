@@ -58,7 +58,7 @@ model snippet {
       atlas = (32px, 32px); density = 1; background = fur; background_alpha = 255;
       palette { ink = #151921; glint = #f8f3eb; fur = (#6e4219, #8b5a2b, #ab7644); }
       stamp glance { size = (4px,2px); rect iris { at = (0px, 0px); size = (1px, 2px); mirror = x; fill = ink; } dot shine { at = (0px,0px); mirror = x; fill = glint; } }
-      chart skull { layout = box; fill = fur; face east { stamp glance { at = (0px,1px); face_role = eye; } } }
+      chart skull { layout = box; fill = fur; face east { stamp glance { at = (0px,1px); } } }
       chart body { layout = box; fill = fur; grain = none; }
     }
   }

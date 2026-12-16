@@ -1,7 +1,7 @@
 ashfox 1
 module clockwork_tram_finish{
 import "std/core/material/finish" as finish;
-import "std/core/material/metal"{enamel_coat,enamel_ink,enamel_light,enamel_shade,enamel_signal,polished_band,polished_trim};
+import "std/core/material/metal"{enamel_coat,enamel_ink,enamel_light,enamel_shade,enamel_signal,polished_trim};
 export surface hero_paint{
  material=opaque;
  texture atlas{
@@ -28,15 +28,14 @@ export surface hero_paint{
   chart sign:enamel_ink{paint_key=hero_paint_c57416ed87bc__sign;}
   chart route:enamel_light{paint_key=hero_paint_c57416ed87bc__route;}
   chart forward_wheel:enamel_ink{paint_key=hero_paint_c57416ed87bc__forward_wheel;}
-  chart forward_hub:polished_band{paint_key=hero_paint_c57416ed87bc__forward_hub;}
+  chart forward_hub:polished_trim{paint_key=hero_paint_c57416ed87bc__forward_hub;}
   chart forward_spoke:enamel_light{paint_key=hero_paint_c57416ed87bc__forward_spoke;}
   chart rear_wheel:enamel_ink{paint_key=hero_paint_c57416ed87bc__rear_wheel;}
-  chart rear_hub:polished_band{paint_key=hero_paint_c57416ed87bc__rear_hub;}
+  chart rear_hub:polished_trim{paint_key=hero_paint_c57416ed87bc__rear_hub;}
   chart rear_spoke:enamel_light{paint_key=hero_paint_c57416ed87bc__rear_spoke;}
   chart armature:polished_trim{paint_key=hero_paint_c57416ed87bc__armature;}
   chart bracket:enamel_ink{paint_key=hero_paint_c57416ed87bc__bracket;}
   chart shoe:polished_trim{paint_key=hero_paint_c57416ed87bc__shoe;}
-  tone painterly;
   grain soft{seed=43;}
  }
 }

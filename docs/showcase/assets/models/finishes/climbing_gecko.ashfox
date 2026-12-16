@@ -35,7 +35,7 @@ export surface hero_paint{
   chart skull:dorsal_coat{paint_key=hero_paint_0d92a7eaca6e__skull;}
   chart jaw:natural_light{paint_key=hero_paint_0d92a7eaca6e__jaw;}
   chart snout:natural_coat{paint_key=hero_paint_0d92a7eaca6e__snout;}
-  chart gaze { layout = flat;paint_key=hero_paint_0d92a7eaca6e__gaze;fill=ink;stamp glance{face_role=eye;at=(0px,0px);protect=true;}}
+  chart gaze { layout = flat;paint_key=hero_paint_0d92a7eaca6e__gaze;fill=ink;stamp glance{at=(0px,0px);protect=true;}}
   chart lowered { layout = flat;paint_key=hero_paint_0d92a7eaca6e__lowered;
     fill = ink;
     stamp glance { at = (0px, 0px); protect = true; }
@@ -79,7 +79,6 @@ export surface hero_paint{
   chart tail:dorsal_coat{paint_key=hero_paint_0d92a7eaca6e__tail;}
   chart tip:natural_shade{paint_key=hero_paint_0d92a7eaca6e__tip;}
   chart flag:natural_signal{paint_key=hero_paint_0d92a7eaca6e__flag;}
-  tone painterly;
   grain soft{seed=43;}
  }
 }

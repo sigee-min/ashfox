@@ -59,7 +59,6 @@ model bus_shelter {
         pattern gradient { to = enamel; axis = y; space = model; soft = 0.35; }
         pattern border { paint = enamel; width = 1px; edges = all; }
         pattern ao { strength = 0.40; radius = 0.8u; } }
-      tone painterly;
     }
   }
 

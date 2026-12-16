@@ -4,13 +4,11 @@ import type { TexturePbrMapRaster, TexturePbrMaterial } from '../../../../model/
 import type { ProgramProperty } from '../../../../project/program/syntax/contract';
 import { PBR_KEYS, PBR_PROPERTY } from '../../../../project/program/syntax/contract';
 import { readBoundedRatio } from './ratio';
-import { srgbLuma } from '../../../../textures/color';
-import { parseHexBytes } from '../../../../textures/colorSpace';
 import { applyCurvaturePbr, type ChartCurvatureMask } from '../../../../textures/curvature';
 import { synthesizeNormalMapRgba, type NormalRegionBounds } from '../../../../textures/normalMap';
 import type { GrainMode } from '../../../../model/telemetry';
 import type { TextureExpressionContext } from './expressions';
-import { toneColor, type PaintGrid, type PaintTone, type TextureRegion } from './raster';
+import type { PaintGrid, TextureRegion } from './raster';
 import type { TextureReporter } from './report';
 
 const DEFAULT_PBR_ROUGHNESS = 0.88;
@@ -24,7 +22,6 @@ export interface ChartPbrSettings {
   readonly roughnessVariation: number;
   readonly normalStrength?: number;
   readonly edgeWear: number;
-  readonly autoMetallic?: boolean;
 }
 
 export const DEFAULT_CHART_PBR: ChartPbrSettings = Object.freeze({
@@ -57,22 +54,6 @@ const GRAIN_NORMAL_DEFAULT: Readonly<Record<GrainMode, number>> = {
   none: 0,
 };
 
-const metalMode = (
-  entries: ReadonlyMap<string, ProgramProperty>,
-  defaults: ChartPbrSettings,
-  report: TextureReporter,
-) => {
-  const adaptive = entries.get(PBR_PROPERTY.lumaMetallic);
-  if (!entries.has(PBR_PROPERTY.metallic)) return adaptive !== undefined || defaults.autoMetallic;
-  if (!adaptive) return false;
-  report.report(
-    adaptive.span,
-    'asset.texture.invalid-pbr',
-    'Choose either metallic or luma_metallic.',
-  );
-  return null;
-};
-
 /** Read optional PBR properties from a property map, inheriting defaults when omitted. */
 export const readPbrProperties = (
   entries: ReadonlyMap<string, ProgramProperty>,
@@ -83,12 +64,7 @@ export const readPbrProperties = (
   const scalar = <T extends number | undefined>(key: (typeof PBR_KEYS)[number], defaultValue: T) =>
     readBoundedRatio(entries.get(key), defaultValue, 'PBR', context, report);
   const roughness = scalar(PBR_PROPERTY.roughness, defaults.roughness);
-  const adaptive = metalMode(entries, defaults, report);
-  if (adaptive === null) return null;
-  const metallic = scalar(
-    adaptive ? PBR_PROPERTY.lumaMetallic : PBR_PROPERTY.metallic,
-    defaults.metallic,
-  );
+  const metallic = scalar(PBR_PROPERTY.metallic, defaults.metallic);
   const roughnessVariation = scalar(PBR_PROPERTY.roughnessVariation, defaults.roughnessVariation);
   const edgeWear = scalar(PBR_PROPERTY.edgeWear, defaults.edgeWear);
   const normalStrength = scalar(PBR_PROPERTY.normalStrength, defaults.normalStrength);
@@ -106,7 +82,6 @@ export const readPbrProperties = (
     metallic,
     roughnessVariation,
     edgeWear,
-    ...(adaptive ? { autoMetallic: true } : {}),
     ...(normalStrength !== undefined ? { normalStrength } : {}),
   });
 };
@@ -230,23 +205,6 @@ const resolveRegionNormalStrength = (
   return GRAIN_NORMAL_DEFAULT[grain];
 };
 
-const buildRoleLumaTable = (grid: PaintGrid): Float32Array => {
-  const table = new Float32Array(Math.max(1, grid.roles.length) * 5);
-  for (let roleId = 0; roleId < grid.roles.length; roleId += 1) {
-    const role = grid.roles[roleId];
-    for (let tone = 0; tone < 5; tone += 1) {
-      const idx = roleId * 5 + tone;
-      if (!role) {
-        table[idx] = 0.5;
-        continue;
-      }
-      const bytes = parseHexBytes(toneColor(role, tone as PaintTone));
-      table[idx] = bytes ? srgbLuma(bytes[0], bytes[1], bytes[2]) : 0;
-    }
-  }
-  return table;
-};
-
 const fillRegionHeights = (
   heights: Float32Array,
   atlasWidth: number,
@@ -315,36 +273,6 @@ const synthesizeMetallicRoughness = (
   return createPbrMapRaster(width, height, rgba);
 };
 
-const meanOpaqueEntryLuma = (grid: PaintGrid, lumaTable: Float32Array): number => {
-  let sum = 0;
-  let count = 0;
-  for (let i = 0; i < grid.values.length; i += 1) {
-    const role = grid.values[i] ?? 0;
-    if (role === 0) continue;
-    const tone = Math.max(0, Math.min(4, grid.tones[i] ?? 2));
-    sum += lumaTable[role * 5 + tone] ?? 0.5;
-    count += 1;
-  }
-  return count > 0 ? sum / count : 0.5;
-};
-
-const calibrateAutoMetallicEntries = (
-  entries: readonly ChartPbrGridEntry[],
-): readonly ChartPbrGridEntry[] =>
-  entries.map((entry) => {
-    if (!entry.pbr.autoMetallic || entry.pbr.metallic < 0.6) return entry;
-    const lumaTable = buildRoleLumaTable(entry.grid);
-    if (meanOpaqueEntryLuma(entry.grid, lumaTable) >= 0.44) return entry;
-    return {
-      ...entry,
-      pbr: Object.freeze({
-        ...entry.pbr,
-        metallic: 0.52,
-        roughness: Math.max(entry.pbr.roughness, 0.34),
-      }),
-    };
-  });
-
 /** Synthesize scalar PBR factors, optional MetallicRoughness+AO raster, and optional Normal raster. */
 export const synthesizeAtlasPbr = (
   width: number,
@@ -353,16 +281,15 @@ export const synthesizeAtlasPbr = (
   defaults: ChartPbrSettings,
   renderMode: 'default' | 'emissive' = 'default',
 ): TexturePbrMaterial | undefined => {
-  const calibrated = calibrateAutoMetallicEntries(entries);
-  const sample = calibrated[0]?.pbr ?? defaults;
+  const sample = entries[0]?.pbr ?? defaults;
   const metallicRoughness = synthesizeMetallicRoughness(
     width,
     height,
-    calibrated,
+    entries,
     defaults,
     renderMode,
   );
-  const normal = synthesizeAtlasNormal(width, height, calibrated, renderMode);
+  const normal = synthesizeAtlasNormal(width, height, entries, renderMode);
   const roughness = metallicRoughness ? defaults.roughness : sample.roughness;
   const metallic = metallicRoughness ? defaults.metallic : sample.metallic;
   if (

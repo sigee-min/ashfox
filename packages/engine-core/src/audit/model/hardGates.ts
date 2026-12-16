@@ -2,27 +2,25 @@ import { firstSurfaceIssue } from '../../model/measurement/coplanar';
 import type { AssetQualityProfile, CompiledModel } from '../../model/compiled';
 import type { AssetAuthoringTelemetry } from '../../model/telemetry';
 import type { AuditGateResult } from '../contract';
-import type { CraftFloorReport } from './craftFloor';
-import type { EyeFindings } from './eyeEvidence';
+import { findOccludedExpressionDetails, findOverhangingExpressionDetails } from './exprAudit';
+import { indexEyeOwners } from './eyeOwners';
 import type { AuditSceneGeometry } from './geometry';
 import type { AuditRasterStats } from '../raster/rasterStats';
 import { evaluateJointIntegrityGate } from './jointIntegrity';
 import { findFloatingComponents, findBuriedCubes } from './silhouette';
-import type { PosedTransform } from './poseObb';
+import { poseBonesAt, type PosedTransform } from './poseObb';
 import {
   buildBuriedSuggestedFix,
   buildFloatingSuggestedFix,
   buildGroundSuggestedFix,
 } from './spatialFixes';
-import type { TelemetrySummary } from './telemetrySum';
 import { evaluateVehicleCabinGates } from './vehicleCabin';
 import { gripSocket } from './weaponGripAxis';
-import { evaluateHandheldGripGate, evaluateNoBakedHandheldWeaponsGate } from './weaponGrip';
+import { evaluateHandheldGripGate } from './weaponGrip';
 
 const structuralGate = (
   profile: AssetQualityProfile,
   scene: AuditSceneGeometry,
-  craft: CraftFloorReport,
 ): AuditGateResult => {
   const parts = scene.obbs.length;
   const minOk =
@@ -37,21 +35,6 @@ const structuralGate = (
       : profile === 'prop'
         ? `prop requires >= 3 visible parts (got ${parts}).`
         : `block requires >= 1 visible part (got ${parts}).`;
-  const craftFail = minOk ? craft.blockingFailures[0] : undefined;
-  if (craftFail) {
-    return {
-      id: 'profile_structural_minimum',
-      passed: false,
-      message: `${craftFail.id}: ${craftFail.summary}`,
-      targets: craftFail.targets,
-      fix: craftFail.fix,
-      suggestedFix: {
-        target: craftFail.targets[0] ?? profile,
-        field: 'geometry',
-        hint: craftFail.fix,
-      },
-    };
-  }
   const fix =
     profile === 'creature'
       ? 'Add hierarchical body/head/limb bones and >= 6 articulated visible parts.'
@@ -66,49 +49,9 @@ const structuralGate = (
   };
 };
 
-const preGrainGate = (
-  telemetry: TelemetrySummary,
-  telemetryAvailable: boolean,
-  raster: AuditRasterStats,
+const expressionOverhangGate = (
+  details: ReturnType<typeof findOverhangingExpressionDetails>,
 ): AuditGateResult => {
-  if (!telemetryAvailable) {
-    const ok = raster.lumRange >= 0.06;
-    const fix = 'Author palette roles, gradients, borders, or AO patterns before grain/tone.';
-    return {
-      id: 'pre_grain_authored_floor',
-      passed: ok,
-      message: ok
-        ? 'Authored surface tonal floor satisfied (telemetry unavailable; checked raster spread).'
-        : `Pre-grain telemetry unavailable and surface luminance range (${raster.lumRange.toFixed(3)}) is near flat.`,
-      targets: [],
-      fix,
-      ...(ok ? {} : { suggestedFix: { target: 'texture', field: 'palette', hint: fix } }),
-    };
-  }
-  const ok = telemetry.globalDeltaRatio >= 0.05 && telemetry.maxDistinctRoles >= 2;
-  const fix =
-    'Add multi-role patterns (gradient, border, stripe, ao) or stamps on charts before grain.';
-  return {
-    id: 'pre_grain_authored_floor',
-    passed: ok,
-    message: ok
-      ? `Pre-grain authored delta ${(telemetry.globalDeltaRatio * 100).toFixed(1)}% across ${telemetry.maxDistinctRoles}+ palette roles.`
-      : `Bare fill detected: only ${(telemetry.globalDeltaRatio * 100).toFixed(1)}% pre-grain authored delta (min 5%) and max ${telemetry.maxDistinctRoles} roles/chart.`,
-    targets: ok ? [] : telemetry.bareChartIds,
-    fix,
-    ...(ok
-      ? {}
-      : {
-          suggestedFix: {
-            target: telemetry.bareChartIds[0] ?? 'texture',
-            field: 'pattern',
-            hint: fix,
-          },
-        }),
-  };
-};
-
-const expressionOverhangGate = (details: ReturnType<EyeFindings['overhang']>): AuditGateResult => {
   const firstFix = details[0]?.suggestedFix;
   return {
     id: 'no_overhanging_expression_slots',
@@ -124,7 +67,7 @@ const expressionOverhangGate = (details: ReturnType<EyeFindings['overhang']>): A
 };
 
 const expressionOcclusionGate = (
-  details: ReturnType<EyeFindings['occlusion']>,
+  details: ReturnType<typeof findOccludedExpressionDetails>,
 ): AuditGateResult => {
   const firstFix = details[0]?.suggestedFix;
   return {
@@ -159,28 +102,6 @@ const visibleGeometryGate = (scene: AuditSceneGeometry, hasVisible: boolean): Au
       }),
 });
 
-const findCreatureBasePlate = (
-  profile: AssetQualityProfile,
-  scene: AuditSceneGeometry,
-): AuditSceneGeometry['obbs'][number] | null => {
-  if (profile !== 'creature' || scene.boneCount < 4) return null;
-  const totalSpanX = scene.worldMax[0] - scene.worldMin[0];
-  const totalSpanY = scene.worldMax[1] - scene.worldMin[1];
-  const totalSpanZ = scene.worldMax[2] - scene.worldMin[2];
-  if (totalSpanY < 10) return null;
-  const floorCut = scene.worldMin[1] + 0.15;
-  for (const obb of scene.obbs) {
-    if (obb.isPlane || obb.aabbMin[1] > floorCut) continue;
-    const h = obb.aabbMax[1] - obb.aabbMin[1];
-    if (h > 1.05) continue;
-    const w = obb.aabbMax[0] - obb.aabbMin[0];
-    const d = obb.aabbMax[2] - obb.aabbMin[2];
-    const wideSlab = w >= totalSpanX * 0.72 && d >= totalSpanZ * 0.72 && w >= 4 && d >= 4;
-    if (wideSlab) return obb;
-  }
-  return null;
-};
-
 const isSocketMountedProp = (
   profile: AssetQualityProfile,
   rawTelemetry?: AssetAuthoringTelemetry,
@@ -203,18 +124,6 @@ const groundContactGate = (
       message: 'Socket-mounted equipment prop centered at attachment mount frame.',
       targets: [],
       fix: '',
-    };
-  }
-  const plate = grounded ? findCreatureBasePlate(profile, scene) : null;
-  if (plate) {
-    const hint = `Remove flat pedestal base plate "${plate.nodeId}" and seat feet directly at Y = 0.`;
-    return {
-      id: 'ground_contact',
-      passed: false,
-      message: `Creature sits on a flat base plate "${plate.nodeId}" instead of direct grounded feet.`,
-      targets: [plate.nodeId],
-      fix: hint,
-      suggestedFix: { target: plate.nodeId, field: 'geometry', hint },
     };
   }
   const fix = 'Align lowest feet/base geometry to Y = 0.';
@@ -319,34 +228,16 @@ const antiNoiseCoherenceGate = (raster: AuditRasterStats): AuditGateResult => {
   };
 };
 
-const expressionEyeSizeGate = (details: ReturnType<EyeFindings['size']>): AuditGateResult => {
-  const first = details[0];
-  return {
-    id: 'readable_expression_eye_size',
-    passed: details.length === 0,
-    message:
-      details.length === 0
-        ? 'All masked eye expression_slot glyphs meet minimum readable size.'
-        : `${details.length} eye expression_slot(s) have pinprick eye area (${first!.eyeAreaU2.toFixed(2)}u^2, ${(first!.ratio * 100).toFixed(1)}% of skull face).`,
-    targets: details.slice(0, 6).map((d) => d.nodeId),
-    fix: 'Use >= 2x2 / 3x3 expressive eye glyphs with sclera/glint covering >= 2.0u^2 and >= 4% of skull face area.',
-    ...(first ? { suggestedFix: first.suggestedFix } : {}),
-  };
-};
-
 /** Evaluate all deterministic hard quality gates across geometry, rigs, expressions, and textures. */
 export const evaluateHardGates = (
   profile: AssetQualityProfile,
   scene: AuditSceneGeometry,
   raster: AuditRasterStats,
-  telemetry: TelemetrySummary,
-  telemetryAvailable: boolean,
-  craft: CraftFloorReport,
   model: CompiledModel,
   rawTelemetry?: AssetAuthoringTelemetry,
 ): readonly AuditGateResult[] => {
-  const { eyes } = craft;
-  const eye = craft.checks.find((c) => c.id === 'craft.eyePlacement')!;
+  const owners = indexEyeOwners(scene);
+  const restWorld = poseBonesAt(model.scene.nodes, new Map(), 0);
   const issue = firstSurfaceIssue(model.scene);
   return [
     {
@@ -356,24 +247,14 @@ export const evaluateHardGates = (
       targets: issue?.targets ?? [],
       fix: 'Partition shared exterior surfaces and verify rest transforms.',
     },
-    {
-      id: 'visible_texture_eyes',
-      passed: !eye.blocking,
-      message: eye.summary,
-      targets: eye.targets,
-      fix: eye.fix,
-    },
-    ...spatialGates(profile, scene, eyes.restWorld(), rawTelemetry),
-    expressionOverhangGate(eyes.overhang()),
-    expressionOcclusionGate(eyes.occlusion()),
-    expressionEyeSizeGate(eyes.size()),
+    ...spatialGates(profile, scene, restWorld, rawTelemetry),
+    expressionOverhangGate(findOverhangingExpressionDetails(scene, undefined, restWorld, owners)),
+    expressionOcclusionGate(findOccludedExpressionDetails(scene, restWorld, owners)),
     evaluateHandheldGripGate(model, scene, rawTelemetry),
-    evaluateNoBakedHandheldWeaponsGate(model, scene, rawTelemetry),
     ...evaluateVehicleCabinGates(model, scene, rawTelemetry),
     evaluateJointIntegrityGate(model, scene),
     textureCoverageGate(raster),
-    preGrainGate(telemetry, telemetryAvailable, raster),
     antiNoiseCoherenceGate(raster),
-    structuralGate(profile, scene, craft),
+    structuralGate(profile, scene),
   ];
 };

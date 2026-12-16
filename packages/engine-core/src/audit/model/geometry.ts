@@ -80,7 +80,6 @@ const cubeObb = (
       'cube',
     ),
     ...(solidOccluder ? { solidOccluder: true } : {}),
-    ...(!opaque ? { eyeSurface: { node, from: f, to: t, chain } } : {}),
     primRotation: cubeGeometryRotation(node),
   };
 };

@@ -38,21 +38,20 @@ model tideline_heron {
     chart skull:natural_light{paint_key=hero_paint_bf4650437ee2__skull;}
     chart crown:natural_ink{paint_key=hero_paint_bf4650437ee2__crown;}
     chart crest:natural_shade{paint_key=hero_paint_bf4650437ee2__crest;}
-    chart gaze { layout = flat;paint_key=hero_paint_bf4650437ee2__gaze;fill=ink;stamp glance{face_role=eye;at=(0px,0px);protect=true;}}
+    chart gaze { layout = flat;paint_key=hero_paint_bf4650437ee2__gaze;fill=ink;stamp glance{at=(0px,0px);protect=true;}}
     chart lowered { layout = flat;paint_key=hero_paint_bf4650437ee2__lowered; fill = ink; stamp glance { at = (0px, 0px); protect = true; } stamp row { at = (1px, 0px); protect = true; } }
     chart half { layout = flat;paint_key=hero_paint_bf4650437ee2__half; fill = ink; stamp glance { at = (0px, 0px); protect = true; } stamp half { at = (1px, 0px); protect = true; } }
     chart slit { layout = flat;paint_key=hero_paint_bf4650437ee2__slit; fill = ink; stamp glance { at = (0px, 0px); protect = true; } stamp half { at = (1px, 0px); protect = true; } stamp row { at = (1px, 3px); protect = true; } }
     chart shut { layout = flat;paint_key=hero_paint_bf4650437ee2__shut; fill = ink; stamp contact { at = (1px, 0px); protect = true; } }
     chart beak:natural_trim{paint_key=hero_paint_bf4650437ee2__beak;}
     chart point:natural_signal{paint_key=hero_paint_bf4650437ee2__point;}
-    tone painterly;
     grain soft{seed=43;}
    }
   }
   export resource HeroRig : rig_contract {
     joint root { parent = none; role = root; channels = rotation; }
     joint fan { parent = root; role = tail; channels = rotation; }
-    joint wings { parent = root; role=chest; channels = rotation; }
+    joint wings { parent = root; role = wing; channels = rotation; }
     joint neck { parent = root; role = neck; channels = rotation; }
     joint head { parent = neck; role = head; channels = rotation; }
     joint bill { parent = head; role = head; channels = rotation; }

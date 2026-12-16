@@ -64,40 +64,7 @@ const baseSkeleton = `
   }
 `;
 
-// 1. Grain-only illusion fails pre_grain_authored_floor
-const grainOnly = `ashfox 1
-model main {
-  ${baseSkeleton}
-  resource Skin : surface_contract { chart a { layout = box; coverage = opaque; } chart b { layout = box; coverage = opaque; } chart c { layout = box; coverage = opaque; } material = opaque; }
-  surface s: Skin {
-    material = opaque;
-    texture t {
-      background = x; background_alpha = 255;
-      palette { x = #202020; coat = (#503020, #885030, #c87848); trim = (#203050, #406088, #7098c8); foot = (#303030, #606060, #909090); }
-      chart a { layout = box; fill = coat; }
-      chart b { layout = box; fill = trim; }
-      chart c { layout = box; fill = foot; }
-      grain clustered { seed = 1; }
-      tone painterly;
-    }
-  }
-  component C {
-    requires rig skeleton: R;
-    requires surface skin: Skin;
-    bind bone root to skeleton.root;
-    geometry {
-      bone root {
-        cube p0 { at = (-4u, 0u, -4u); size = (8u, 6u, 8u); surface = skin.a; }
-        cube p1 { at = (-2u, 6u, -2u); size = (4u, 4u, 4u); surface = skin.b; }
-        cube p2 { at = (-3u, 0u, 4u); size = (6u, 4u, 4u); surface = skin.c; }
-      }
-    }
-  }
-  settings { density = 16; forward = north; profile = prop; } skeleton = S; use c : C { skeleton = R; skin = s; }
-}`;
-assert.equal(gateFailed(grainOnly, 'pre_grain_authored_floor'), true);
-
-// 2. High-frequency 1px checkerboard stamp spam fails anti_noise_coherence
+// 1. High-frequency 1px checkerboard stamp spam fails anti_noise_coherence
 const confetti = `ashfox 1
 model main {
   ${baseSkeleton}
@@ -252,13 +219,7 @@ model main {
 }`;
 
 const checkOverhang = (source: string) => {
-  const res = compileDirectoryWorkspace(workspaceConfig(), [
-    { path: 'assets/models/main.ashfox', source },
-  ]);
-  assert.ok(
-    !res.ok && res.diagnostics.some((d) => d.code === 'asset.missing-visible-eyes'),
-    JSON.stringify(res.ok ? null : res.diagnostics),
-  );
+  assert.equal(gateFailed(source, 'no_overhanging_expression_slots'), true);
 };
 checkOverhang(
   exprModel(

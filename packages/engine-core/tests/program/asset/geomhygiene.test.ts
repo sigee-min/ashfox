@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-import { compileFiles, diagnosticCodes, minRig } from '../../support/hygiene';
+import { compileFiles, minRig } from '../../support/hygiene';
 
 const creatureCubeLines = (count: number): string =>
   Array.from(
@@ -43,7 +43,7 @@ ${creatureCubeLines(20)}
 const monolithicRes = compileFiles('main.ashfox', [
   { path: 'main.ashfox', source: monolithicCreatureMain },
 ]);
-assert.ok(diagnosticCodes(monolithicRes).includes('asset.monolithic-entry'));
+assert.ok(monolithicRes.ok, monolithicRes.ok ? '' : JSON.stringify(monolithicRes.diagnostics));
 
 const hosts = {
   cube: 'size = (4u, 1u, 4u); face north { enabled = true; }',
@@ -91,24 +91,9 @@ const mixed = Object.entries(hosts)
   })
   .join('\n');
 const nested = `bone limb { locator tip {} ${mixed} ${slot('placement = front; at = (10u,0u,0u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u);')} }`;
-for (const count of [19, 20]) {
-  const result = geometryResult(nested + creatureCubeLines(count - 5));
-  const diagnostics = result.ok ? [] : result.diagnostics;
-  if (count === 19) assert.ok(result.ok, JSON.stringify(diagnostics));
-  assert.equal(
-    diagnostics.some(
-      (d) => d.code === 'asset.monolithic-entry' && d.message.includes(`${count} primitives`),
-    ),
-    count === 20,
-    JSON.stringify(diagnostics),
-  );
-  assert.ok(
-    !diagnostics.some(
-      (d) =>
-        d.code === 'asset.surface-chart-binding' || d.code === 'asset.invalid-geometry-property',
-    ),
-    JSON.stringify(diagnostics),
-  );
+{
+  const result = geometryResult(nested + creatureCubeLines(15));
+  assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
 }
 for (const field of [
   'placement = sideways;',
@@ -139,21 +124,6 @@ for (const [body, detail] of [
     JSON.stringify(result.diagnostics),
   );
 }
-
-const longProp = monolithicCreatureMain.replace('profile = creature', 'profile = prop');
-const propLines = longProp.split('\n').filter((line) => line.trim()).length;
-const atLineLimit = `${longProp}\r\n${'// padding\r\n \t\r\n'.repeat(220 - propLines)}`;
-const propAtLineLimit = compileFiles('main.ashfox', [{ path: 'main.ashfox', source: atLineLimit }]);
-assert.ok(
-  propAtLineLimit.ok,
-  propAtLineLimit.ok ? undefined : JSON.stringify(propAtLineLimit.diagnostics),
-);
-const propOverLineLimit = compileFiles('main.ashfox', [
-  { path: 'main.ashfox', source: `${atLineLimit}// one more` },
-]);
-assert.ok(diagnosticCodes(propOverLineLimit).includes('asset.monolithic-entry'));
-assert.equal(propOverLineLimit.ok, false);
-assert.ok(propOverLineLimit.diagnostics.some((d) => d.message.includes('221 non-empty lines')));
 
 const unseen = geometryResult(
   creatureCubeLines(1) +

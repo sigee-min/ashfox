@@ -1,5 +1,4 @@
 import { clamp01 } from '@ashfox/internal-contracts';
-import { hexToOklch, oklchToHex } from './oklch';
 
 interface CurvatureRegionSpec {
   readonly x: number;
@@ -77,25 +76,6 @@ export const bakeChartCurvatureMask = (
     bakeRegionCurvature(region, chartWidth, aoGrid, bentAo, mask);
   }
   return mask;
-};
-
-/** Apply convex edge-wear OKLCH lightness lift and concave Bent-AO darkening to a hex color. */
-export const applyCurvatureOklch = (
-  hex: string,
-  convex: number,
-  concave: number,
-  edgeWear: number,
-): string => {
-  if (edgeWear <= 0 || (convex <= 0 && concave <= 0)) return hex;
-  const color = hexToOklch(hex);
-  const lLift = 0.085 * edgeWear * convex;
-  const lDrop = 0.055 * edgeWear * concave;
-  const cScale = 1 - 0.1 * edgeWear * convex;
-  return oklchToHex({
-    l: clamp01(color.l + lLift - lDrop),
-    c: Math.max(0, color.c * cScale),
-    h: color.h,
-  });
 };
 
 /** Adjust roughness and AO byte from convex edge wear and concave Bent-AO crease mask. */

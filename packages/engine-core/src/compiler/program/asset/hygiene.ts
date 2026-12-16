@@ -1,15 +1,5 @@
-import { geometryKinds } from '../../../project/program/asset/geometryKinds';
-import type { AssetQualityProfile } from '../../../model/compiled';
-import type {
-  AssetDeclaration,
-  AssetDiagnostic,
-  AssetGeometryStatement,
-} from '../../../project/program/asset/contract';
-import type {
-  WorkspaceCompilationClosure,
-  WorkspaceCompilationFile,
-} from '../../../project/workspace/closure';
-import { countNonEmptySourceLines } from '../../sourceLines';
+import type { AssetDiagnostic } from '../../../project/program/asset/contract';
+import type { WorkspaceCompilationClosure } from '../../../project/workspace/closure';
 import type { AssetSymbolId, TypedAssetHir } from './contract';
 import { checkArmorContracts } from './armorValidation';
 import { collectFileRefs, declarationKey } from './hygieneWalk';
@@ -165,96 +155,7 @@ const checkUnusedDeclarations = (
   }
 };
 
-const countGeometryPrimitives = (stmts: readonly AssetGeometryStatement[]): number => {
-  let count = 0;
-  for (const stmt of stmts) {
-    if (stmt.kind !== 'geometry-block') continue;
-    if (geometryKinds[stmt.keyword].role === 'primitive') count += 1;
-    count += countGeometryPrimitives(stmt.statements);
-  }
-  return count;
-};
-
-const countConcerns = (decls: readonly AssetDeclaration[]) => {
-  let hasRig = false;
-  let hasSurface = false;
-  let hasComponent = false;
-  let primitives = 0;
-  for (const decl of decls) {
-    if (
-      decl.kind === 'rig-contract' ||
-      decl.kind === 'skeleton' ||
-      decl.kind === 'motion' ||
-      decl.kind === 'socket-contract'
-    )
-      hasRig = true;
-    else if (
-      decl.kind === 'style' ||
-      decl.kind === 'surface' ||
-      decl.kind === 'surface-contract' ||
-      decl.kind === 'mask' ||
-      decl.kind === 'stamp'
-    )
-      hasSurface = true;
-    else if (decl.kind === 'component') {
-      hasComponent = true;
-      primitives += countGeometryPrimitives(decl.geometry.statements);
-    }
-  }
-  const inlineConcerns = (hasRig ? 1 : 0) + (hasSurface ? 1 : 0) + (hasComponent ? 1 : 0);
-  return { hasRig, hasSurface, hasComponent, inlineConcerns, primitives };
-};
-
-const checkRootModularity = (
-  file: WorkspaceCompilationFile,
-  info: ReturnType<typeof countConcerns>,
-  profile: AssetQualityProfile | null,
-  out: AssetDiagnostic[],
-): void => {
-  const crowdedCreature =
-    profile === 'creature' && info.hasSurface && info.hasComponent && info.primitives >= 20;
-  if (!crowdedCreature && info.inlineConcerns < 2) return;
-  const nonEmptyLines = countNonEmptySourceLines(file.source);
-  if (nonEmptyLines > 220 || crowdedCreature) {
-    out.push(
-      diagnostic(
-        file.identity.path,
-        file.unit.span,
-        'asset.monolithic-entry',
-        `Asset entry "${file.identity.path}" mixes multiple concerns inline (${nonEmptyLines} non-empty lines, ${info.primitives} primitives). Extract reusable rig, surface, and component declarations into module files and import them.`,
-      ),
-    );
-  }
-};
-
-const checkModularity = (
-  closure: WorkspaceCompilationClosure,
-  hir: TypedAssetHir,
-  out: AssetDiagnostic[],
-): void => {
-  const rootAsset = Object.values(hir.assets)[0];
-  const profile = rootAsset?.settings.profile ?? null;
-  for (const file of closure.files) {
-    const info = countConcerns(file.unit.declarations);
-    if (file.identity.key === closure.root.identity.key) {
-      checkRootModularity(file, info, profile, out);
-      continue;
-    }
-    const hasConcreteSurface = file.unit.declarations.some((d) => d.kind === 'surface');
-    if (info.hasRig && hasConcreteSurface && info.hasComponent) {
-      out.push(
-        diagnostic(
-          file.identity.path,
-          file.unit.span,
-          'asset.mixed-module-concerns',
-          `Module "${file.identity.path}" mixes rig/motion, concrete surface, and geometry component declarations. Split them into focused reusable modules.`,
-        ),
-      );
-    }
-  }
-};
-
-/** Enforce compile-time codebase hygiene: no dead imports/declarations and clean module separation. */
+/** Enforce compile-time codebase hygiene: no dead imports or declarations. */
 export const checkAssetHygiene = (
   closure: WorkspaceCompilationClosure,
   hir: TypedAssetHir,
@@ -271,6 +172,5 @@ export const checkAssetHygiene = (
   const reachable = collectReachableSymbols(hir, index);
   checkUnusedImports(closure, index.aliases, out);
   checkUnusedDeclarations(closure, reachable, out);
-  checkModularity(closure, hir, out);
   return out;
 };

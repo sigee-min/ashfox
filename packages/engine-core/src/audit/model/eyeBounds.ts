@@ -8,7 +8,7 @@ interface EyeBounds {
 
 type Visit<T> = (bounds: EyeBounds, accept: (item: T) => boolean) => boolean;
 
-export const eyeBoundsOverlap = (a: EyeBounds, b: EyeBounds) =>
+const eyeBoundsOverlap = (a: EyeBounds, b: EyeBounds) =>
   a.x0 <= b.x1 && a.x1 >= b.x0 && a.y0 <= b.y1 && a.y1 >= b.y0;
 
 type Axis<T> = readonly [(item: T) => number, (item: T) => number, number];

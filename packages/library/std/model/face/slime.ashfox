@@ -76,7 +76,6 @@ rect panel5{mirror=x;at=(2px, 2px);size=(0.5px, 0.5px);}
 stamp face_hurt{at=(1px,2px);protect=true;}
 }
 grain soft{seed=6101;}
-tone painterly;
 }
 }
 }

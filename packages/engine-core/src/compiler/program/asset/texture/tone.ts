@@ -43,7 +43,7 @@ const applyRegionPainterlyTone = (grid: PaintGrid, region: TextureRegion): void 
   }
 };
 
-/** Apply form-following Hytale painterly shading tones to unfixed ramp texels. */
+/** Apply form-following painterly shading tones to unfixed ramp texels. */
 export const applyPainterlyTone = (grid: PaintGrid, regions: readonly TextureRegion[]): void => {
   for (const region of regions) applyRegionPainterlyTone(grid, region);
 };

@@ -1,4 +1,3 @@
-import { eyeFailure } from '../../../audit/model/eyeEvidence';
 import type { AssetTexturePlan } from './texture/contract';
 import { firstSurfaceIssue } from '../../../model/measurement/coplanar';
 import { canonicalJsonString } from '../../../canonicalJson';
@@ -248,34 +247,6 @@ const surfaceDiagnostics = (
   return [rootDiagnostic(location, 'asset.invalid-surface-overlap', issue.message)];
 };
 
-const faceRigOf = (
-  ir: InstantiatedAssetIr,
-  plans: readonly AssetTexturePlan[],
-  face: boolean,
-): CompiledModel['faceRig'] => {
-  const heads = ir.bones.filter((b) => b.role === 'head').map((b) => b.id);
-  const winged = ir.bones.some((b) => b.role === 'wing');
-  const eyes = plans.flatMap((plan) =>
-    Object.values(plan.charts).flatMap((chart) => {
-      if (!chart.eyePixels) return [];
-      const [x, y] = chart.origin;
-      const pixels: number[] = [];
-      for (const i of chart.eyePixels())
-        pixels.push((y + Math.floor(i / chart.width)) * plan.texture.width + x + (i % chart.width));
-      return [
-        {
-          textureId: plan.texture.id,
-          bounds: [x, y, x + chart.width, y + chart.height] as const,
-          pixels,
-        },
-      ];
-    }),
-  );
-  return heads.length || eyes.length || winged || face
-    ? { heads, winged, eyes, ...(face && { face }) }
-    : undefined;
-};
-
 /** Index scene nodes, check parent cycles and bindings, and assemble the frozen CompiledModel. */
 export const finalizeCompiledModel = (
   ir: InstantiatedAssetIr,
@@ -287,7 +258,6 @@ export const finalizeCompiledModel = (
   resolution: readonly [number, number],
   location: RootLocation,
   expressionPlans: ReadonlyMap<string, ExpressionPlan>,
-  face = false,
 ): FinalizeModelResult => {
   const orderedNodes = [...rigNodes, ...geometryNodes].sort((l, r) => compareText(l.id, r.id));
   const texResult = buildTextureRecord(
@@ -309,13 +279,11 @@ export const finalizeCompiledModel = (
   const scene = { roots: Object.freeze([...roots].sort(compareText)), nodes: nodeRecord };
   if (!allDiagnostics.length) allDiagnostics.push(...surfaceDiagnostics(scene, ir, location));
   if (allDiagnostics.length) return deepFreeze({ ok: false as const, diagnostics: allDiagnostics });
-  const faceRig = faceRigOf(ir, plans, face);
   const hitzones = hzResolved.hitzones;
   const model: CompiledModel = {
     id: `model:${sha256Digest(ir.asset.key).slice('sha256:'.length)}`,
     name: ir.asset.name,
     forward: ir.settings.forward,
-    ...(faceRig ? { faceRig } : {}),
     ...(ir.settings.profile !== null && ir.settings.profile !== undefined
       ? { profile: ir.settings.profile }
       : {}),
@@ -327,11 +295,5 @@ export const finalizeCompiledModel = (
     animations: animationRecord,
     ...(hitzones.length > 0 ? { hitzones: Object.freeze(hitzones) } : {}),
   };
-  const failure = eyeFailure(model);
-  return failure
-    ? deepFreeze({
-        ok: false as const,
-        diagnostics: [rootDiagnostic(location, 'asset.missing-visible-eyes', failure)],
-      })
-    : deepFreeze({ ok: true as const, model });
+  return deepFreeze({ ok: true as const, model });
 };

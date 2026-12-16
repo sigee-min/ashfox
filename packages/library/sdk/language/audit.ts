@@ -1,5 +1,4 @@
 export const MODEL_AUDIT_GATES = [
-  'visible_texture_eyes',
   'no_coplanar_overlap',
   'visible_geometry',
   'ground_contact',
@@ -7,14 +6,11 @@ export const MODEL_AUDIT_GATES = [
   'no_buried_hidden_cubes',
   'no_overhanging_expression_slots',
   'no_occluded_expression_slots',
-  'readable_expression_eye_size',
   'handheld_grip_alignment',
-  'no_baked_handheld_weapons',
   'seat_cavity_clearance',
   'door_hinge_flush',
   'articulated_joint_integrity',
   'texture_coverage_complete',
-  'pre_grain_authored_floor',
   'anti_noise_coherence',
   'profile_structural_minimum',
 ] as const;

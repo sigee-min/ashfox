@@ -196,7 +196,6 @@ const lowerClosure = (closure: WorkspaceEntryCompilation['closure']): LoweringRe
     textures.resolution,
     location,
     expressions.plans,
-    closure.root.unit.kind === 'asset' && closure.root.unit.traits.face === true,
   );
   if (!finalized.ok) return { ok: false, result: failWithDiagnostics(finalized.diagnostics) };
   const telemetry = collectAuthoringTelemetry(

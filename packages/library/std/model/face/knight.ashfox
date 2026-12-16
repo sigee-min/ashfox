@@ -55,7 +55,6 @@ chart hurt:expression { layout = flat;
 stamp visor_hurt{at=(1px,2px);protect=true;}
 }
 grain brushed{seed=5101;}
-tone painterly;
 }
 }
 }

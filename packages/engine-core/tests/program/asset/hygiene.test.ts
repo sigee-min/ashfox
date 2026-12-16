@@ -119,45 +119,6 @@ ${minRig}
     use body : Body { skel = R; skin = Stone; }
 }`;
 
-const mixedModule = `ashfox 1
-module mixed {
-  export resource R : rig_contract {
-    handedness = right;
-    frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
-    joint root { parent = none; role = root; frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } channels = rotation; mirror = none; }
-  }
-  export skeleton Skel : R {
-    bind root { parent_origin = (0u, 0u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
-  }
-  export resource S : surface_contract { chart c { layout = box; coverage = opaque; } material = opaque; }
-  export surface Mat: S {
-    material = opaque;
-    texture atlas {
-      atlas = (32px, 32px);
-      density = 1;
-      background = base;
-      background_alpha = 255;
-      palette { base = (#555555, #777777, #999999); }
-      chart c { layout = box; fill = base; grain = none; }
-      tone painterly;
-    }
-  }
-  export component Part {
-    requires rig skel: R;
-    requires surface skin: S;
-    bind bone root to skel.root;
-    geometry { bone root { cube c { at = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.c; } } }
-  }
-}`;
-
-const mixedEntry = `ashfox 1
-model uses_mixed {
-  import "./mixed.ashfox" as m;
-  settings { density = 16; forward = north; profile = prop; }
-    skeleton = m.Skel;
-    use p : m.Part { skel = m.R; skin = m.Mat; }
-}`;
-
 const modularOk = compileFiles('main.ashfox', [
   { path: 'mat.ashfox', source: surfaceModule },
   { path: 'main.ashfox', source: validMain },
@@ -225,12 +186,6 @@ const unusedStampRes = compileFiles('main.ashfox', [
   { path: 'main.ashfox', source: unusedStampSource },
 ]);
 assert.ok(diagnosticCodes(unusedStampRes).includes('asset.texture.unused-stamp'));
-
-const mixedModuleRes = compileFiles('main.ashfox', [
-  { path: 'mixed.ashfox', source: mixedModule },
-  { path: 'main.ashfox', source: mixedEntry },
-]);
-assert.ok(diagnosticCodes(mixedModuleRes).includes('asset.mixed-module-concerns'));
 
 const importedDesign = (checked: boolean) =>
   compileFiles('main.ashfox', [

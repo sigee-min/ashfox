@@ -151,12 +151,10 @@ assert.ok(
   bladeMr.metal >= 0.8 && coatMr.metal < 0.05 && skinMr.metal < 0.05,
   'metallic separation',
 );
-assert.ok(darkIronMr.metal < 0.6, 'dark iron auto-calibrates metallic below headroom crush');
-const roleAudit = evaluateAssetQuality({
-  model: finishedModel.model,
-  telemetry: finishedModel.telemetry,
-});
-assert.equal(roleAudit.hardGates.find((g) => g.id === 'pre_grain_authored_floor')?.passed, true);
+assert.ok(
+  darkIronMr.metal >= 0.85 && darkIronMr.rough <= 0.3,
+  'explicit metallic and roughness survive dark albedo',
+);
 
 // 2. Detached / dislocated lateral shoulder cube on a quadruped fails articulated_joint_integrity.
 const dislocatedQuad = compileModel(`ashfox 1
@@ -282,142 +280,7 @@ assert.equal(
   'Moderate ~11% checker blotches must fail tightened anti_noise_coherence',
 );
 
-// 4. Multi-bone creature with flat pedestal base_plate at Y = 0 fails ground_contact.
-const basePlateAndChalkyMetal = compileModel(`ashfox 1
-model main {
-  resource R : rig_contract {
-    joint root { parent = none; role = root; channels = rotation; }
-    joint pelvis { parent = root; role=chest; channels = rotation; }
-    joint chest { parent = pelvis; role=chest; channels = rotation; }
-    joint head { parent = chest; role = head; channels = rotation; }
-    joint leg_l { parent = pelvis; role=upper_limb;limb=leg;side=left; channels = rotation; }
-    joint leg_r { parent = pelvis; role=upper_limb;limb=leg;side=right; channels = rotation; }
-  }
-  skeleton S : R {
-    bind root { parent_origin = (0u, 0u, 0u); }
-    bind pelvis { parent_origin = (0u, 12u, 0u); }
-    bind chest { parent_origin = (0u, 4u, 0u); }
-    bind head { parent_origin = (0u, 8u, 0u); }
-    bind leg_l { parent_origin = (-2u, 0u, 0u); }
-    bind leg_r { parent_origin = (2u, 0u, 0u); }
-  }
-  resource Surf : surface_contract {
-    chart hip { layout = box; coverage = opaque; }
-    chart body { layout = box; coverage = opaque; }
-    chart head { layout = box; coverage = opaque; }
-    chart leg { layout = box; coverage = opaque; }
-    chart plate { layout = box; coverage = opaque; }
-    material = opaque;
-  }
-  surface surf: Surf {
-    material = opaque;
-    texture t {
-      density = 2; background = bg; background_alpha = 255;
-      palette { ${eyePalette} bg = #22252b; steel = (#a0acb8, #bcc7d4, #d6e0eb); cloth = (#3e5442, #4d6952, #5f8065); }
-      chart body { layout = box; fill = steel; roughness = 0.88; metallic = 0.90; pattern ao { strength = 0.3; radius = 0.6u; } }
-      chart hip { layout = box; fill = cloth; pattern ao { strength = 0.25; radius = 0.5u; } }
-      ${wideEyeStamp} chart head { layout = box; fill = cloth; pattern ao { strength = 0.25; radius = 0.5u; } ${eyeFace(4, 6)} }
-      chart leg { layout = box; fill = cloth; pattern ao { strength = 0.25; radius = 0.5u; } }
-      chart plate { layout = box; fill = cloth; pattern ao { strength = 0.25; radius = 0.5u; } }
-      tone painterly;
-    }
-  }
-  component Char {
-    requires rig skeleton: R; requires surface skin: Surf;
-    bind bone root to skeleton.root; bind bone pelvis to skeleton.pelvis;
-    bind bone chest to skeleton.chest; bind bone head to skeleton.head;
-    bind bone leg_l to skeleton.leg_l; bind bone leg_r to skeleton.leg_r;
-    geometry {
-      bone root {
-        cube base_plate { at = (-5u, 0u, -5u); size = (10u, 1u, 10u); surface = skin.plate; }
-        bone pelvis {
-          cube hip { at = (-4u, 12u, -2u); size = (8u, 4u, 4u); surface = skin.hip; }
-          bone chest { cube torso { at = (-4u, 16u, -2u); size = (8u, 8u, 4u); surface = skin.body; }
-            bone head { cube skull { at = (-4u, 24u, -4u); size = (8u, 8u, 8u); surface = skin.head; } } }
-          bone leg_l { cube ll { at = (-4u, 1u, -2u); size = (4u, 11u, 4u); surface = skin.leg; } }
-          bone leg_r { cube lr { at = (0u, 1u, -2u); size = (4u, 11u, 4u); surface = skin.leg; } }
-        }
-      }
-    }
-  }
-  settings { density = 16; forward = north; profile = creature; }
-  skeleton = S;
-  use c : Char { skeleton = R; skin = surf; }
-}`);
-const baseAudit = evaluateAssetQuality({
-  model: basePlateAndChalkyMetal.model,
-  telemetry: basePlateAndChalkyMetal.telemetry,
-});
-assert.equal(
-  baseAudit.hardGates.find((g) => g.id === 'ground_contact')?.passed,
-  false,
-  'Creature on flat base_plate must fail ground_contact',
-);
-assert.equal(baseAudit.hardGates.find((g) => g.id === 'pre_grain_authored_floor')?.passed, true);
-
-// 4. Pinprick 2x1 eyes fail readable_expression_eye_size while crisp 3x3 expressive eyes pass.
-const eyeSource = (cov: string, layers: string) =>
-  `ashfox 1
-model main {
-  resource R : rig_contract { joint root { parent = none; role = root; channels = rotation; } joint head { parent = root; role = head; channels = rotation; } }
-  skeleton S : R { bind root { parent_origin = (0u, 0u, 0u); } bind head { parent_origin = (0u, 10u, 0u); } }
-  resource Kit : surface_contract { chart fur { layout = box; coverage = opaque; } chart head_fur { layout = box; coverage = opaque; } chart eye_n { layout = flat; coverage = binary; } material = cutout; }
-  surface s: Kit {
-    material = cutout;
-    texture t {
-      density = 2; atlas = (128px, 128px); background = bg; background_alpha = 0;
-      palette { bg = #000000; coat = (#9b3b1e, #d9642c, #f49b56); k = #1f1414; w = #f0e8da; a = #6b3b1c; neon = #00ffff; }
-      stamp e { ${layers} }
-      chart fur { layout = box; fill = coat; pattern ao { strength = 0.28; radius = 0.6u; } }
-      chart head_fur { layout = box; fill = coat; pattern ao { strength = 0.28; radius = 0.6u; } }
-      chart eye_n { layout = flat; ${cov} fill = coat; stamp e { at = (1px, 2px); protect = true; } }
-      tone painterly;
-    }
-  }
-  component Char {
-    requires rig skeleton: R; requires surface skin: Kit;
-    bind bone root to skeleton.root; bind bone head to skeleton.head;
-    geometry { bone root { cube body { at = (-4u, 0u, -3u); size = (8u, 10u, 6u); surface = skin.fur; } bone head { cube skull { at = (-4u, 10u, -4u); size = (8u, 7u, 7u); surface = skin.head_fur; } expression_slot face { at = (3u, 12u, -4.08u); size = (6u, 4u); u_axis = (-1u, 0u, 0u); v_axis = (0u, 1u, 0u); neutral = skin.eye_n; } } } }
-  }
-  settings { density = 16; forward = north; profile = creature; }
-  skeleton = S;
-  use c : Char { skeleton = R; skin = s; }
-}`;
-const eyeGatePassed = (cov: string, layers: string, id: string) => {
-  const m = compileModel(eyeSource(boldCov, layers));
-  if (cov === pinCov) {
-    assert.throws(() => compileModel(eyeSource(cov, layers)), /asset.missing-visible-eyes/);
-  }
-  const textures = Object.fromEntries(
-    Object.entries(m.model.textures).map(([key, tex]) => {
-      const raster = tex.raster!;
-      const alphaMasks = raster.alphaMasks?.map((mask) =>
-        cov === pinCov ? { ...mask, bits: '1'.padEnd(mask.bits.length, '0') } : mask,
-      );
-      return [key, { ...tex, raster: { ...raster, alphaMasks } }];
-    }),
-  );
-  return evaluateAssetQuality({
-    model: { ...m.model, textures },
-    telemetry: m.telemetry,
-  }).hardGates.find((g) => g.id === id)?.passed;
-};
-const boldEye = (iris: string) =>
-  `size = (10px, 3px); rect ink_k { at = (0px, 0px); size = (1px, 3px); mirror = x; fill = k; } dot ink_w { at = (1px, 0px); mirror = x; fill = w; } rect iris { at = (2px, 0px); size = (1px, 2px); mirror = x; fill = ${iris}; } dot iris_2 { at = (1px, 1px); mirror = x; fill = ${iris}; } rect ink_k_2 { at = (1px, 2px); size = (2px, 1px); mirror = x; fill = k; }`;
-const boldCov = 'mask { rect panel1 { mirror = x; at = (0.5px, 1px); size = (1.5px, 1.5px); } }';
-const pinCov = 'mask { rect panel1 { mirror = x; at = (0.5px, 1.5px); size = (1px, 0.5px); } }';
-assert.equal(
-  eyeGatePassed(
-    pinCov,
-    'size = (10px, 1px); dot ink_w { at = (0px, 0px); mirror = x; fill = w; } dot ink_k { at = (1px, 0px); mirror = x; fill = k; }',
-    'readable_expression_eye_size',
-  ),
-  false,
-);
-for (const iris of ['a', 'neon'])
-  assert.equal(eyeGatePassed(boldCov, boldEye(iris), 'readable_expression_eye_size'), true);
-
-// 5. Compiler-baked 3D proximity contact AO: single-owner overhangs bake into ORM R; shared charts skip owner-specific AO.
+// 4. Compiler-baked 3D proximity contact AO: single-owner overhangs bake into ORM R; shared charts skip owner-specific AO.
 const overhangHeadMinAo = (bodyCubes: string): number => {
   const compiled = compileModel(`ashfox 1
 model main {

@@ -50,60 +50,31 @@ const computeTextureRatios = (
   telemetry: TelemetrySummary,
   telemetryAvailable: boolean,
   raster: AuditRasterStats,
-  singleCubeBlock: boolean,
 ) => {
   const preRise = telemetryAvailable
     ? 0.55 * ramp(telemetry.globalDeltaRatio, 0.05, 0.3) +
       0.45 * ramp(telemetry.craftedChartRatio, 0.15, 0.85)
     : 0;
-  const preRestGuard = 1 - 0.85 * ramp(telemetry.globalDeltaRatio, 0.68, 0.94);
   const roleBase = telemetryAvailable ? ramp(telemetry.weightedDistinctRoles, 1.1, 2.8) : 0;
-  // Lit textures carry no baked top-down light (the engine shades each face from its
-  // normal), so value hierarchy scores authored luminance spread only.
+  // Lit textures carry no baked directional light (runtime PBR shades each face from
+  // its normal), so value hierarchy scores authored albedo luminance spread only.
   const valueBase = 0.7 * ramp(raster.lumRange, 0.08, 0.34) + 0.3 * ramp(raster.lumP90, 0.25, 0.58);
-  const aoRatio = !telemetryAvailable
-    ? 0
-    : singleCubeBlock
-      ? 0.5 * ramp(raster.upDownContrast, 0.02, 0.12) +
-        0.5 * ramp(telemetry.globalDeltaRatio, 0.12, 0.35)
-      : 0.6 * ramp(telemetry.aoTexelRatio, 0.0, 0.1) + 0.4 * ramp(telemetry.aoChartRatio, 0.0, 0.5);
   return {
-    pre: preRise * preRestGuard,
+    pre: preRise,
     role: ramp(telemetry.tonalCoverage, 0.015, 0.055) * (0.8 + 0.2 * roleBase),
-    ao: aoRatio,
     value: valueBase,
     focus: computeFocusRatio(profile, telemetry, telemetryAvailable, raster),
   };
 };
-
-const contactAoMetric = (
-  aoRatio: number,
-  maxScore: number,
-  telemetry: TelemetrySummary,
-  raster: AuditRasterStats,
-  singleCubeBlock: boolean,
-): AuditSubmetric =>
-  auditSubmetric(
-    'texture.contactAo',
-    singleCubeBlock ? 'Directional Block Contrast' : '3D Contact AO Shading',
-    aoRatio,
-    maxScore,
-    singleCubeBlock ? raster.upDownContrast : telemetry.aoTexelRatio,
-    singleCubeBlock ? 0.12 : 0.1,
-    singleCubeBlock
-      ? `Single-cube block surface shading: upDownContrast=${round2(raster.upDownContrast)}, preDelta=${Math.round(telemetry.globalDeltaRatio * 100)}%.`
-      : `${Math.round(telemetry.aoTexelRatio * 100)}% AO texels across ${Math.round(telemetry.aoChartRatio * 100)}% charts.`,
-  );
 
 const computeTextureMetrics = (
   profile: AssetQualityProfile,
   telemetry: TelemetrySummary,
   telemetryAvailable: boolean,
   raster: AuditRasterStats,
-  singleCubeBlock: boolean,
-): readonly AuditSubmetric[] => {
+): readonly [AuditSubmetric, AuditSubmetric, AuditSubmetric, AuditSubmetric] => {
   const w = PROFILE_WEIGHTS[profile];
-  const r = computeTextureRatios(profile, telemetry, telemetryAvailable, raster, singleCubeBlock);
+  const r = computeTextureRatios(profile, telemetry, telemetryAvailable, raster);
   return [
     auditSubmetric(
       'texture.preGrainCoverage',
@@ -123,7 +94,6 @@ const computeTextureMetrics = (
       0.055,
       `${round2(100 * telemetry.tonalCoverage)}% coverage from coherent tones or authored gradient bands, ${round2(telemetry.weightedDistinctRoles)} weighted roles per chart.`,
     ),
-    contactAoMetric(r.ao, w.contactAo, telemetry, raster, singleCubeBlock),
     auditSubmetric(
       'texture.valueHierarchy',
       'Luminance Value Hierarchy',
@@ -147,66 +117,47 @@ const computeTextureMetrics = (
 
 const buildTextureDeductions = (
   profile: AssetQualityProfile,
-  metrics: readonly AuditSubmetric[],
+  metrics: readonly [AuditSubmetric, AuditSubmetric, AuditSubmetric, AuditSubmetric],
   telemetry: TelemetrySummary,
   raster: AuditRasterStats,
-): readonly AuditDeduction[] => {
-  const overBusy = telemetry.globalDeltaRatio > 0.68;
-  return [
+): readonly AuditDeduction[] =>
+  [
     makeDeduction(
-      metrics[0]!,
-      overBusy
-        ? `Surface is overly busy with too little calm rest area (${metrics[0]!.detail}).`
-        : `Pre-grain authored coverage is low (${metrics[0]!.detail}).`,
+      metrics[0],
+      `Pre-grain authored coverage is low (${metrics[0].detail}).`,
       telemetry.bareChartIds,
-      overBusy
-        ? 'Reduce competing patterns so >= 32% of texels remain calm base fill.'
-        : 'Replace bare fill charts with gradient, border, stripe, ao, and stamp details.',
+      'Author multi-role markings, stamps, or material detail on charts before grain.',
     ),
     makeDeduction(
-      metrics[1]!,
-      `Limited tonal depth or gradient coverage (${metrics[1]!.detail}).`,
+      metrics[1],
+      `Limited tonal depth or gradient coverage (${metrics[1].detail}).`,
       telemetry.bareChartIds,
-      'Use broad light and shade clusters within a ramp or a visible gradient between ramp roles on the same face.',
+      'Use broad light and shade clusters within a ramp or authored color transitions across charts.',
     ),
     makeDeduction(
-      metrics[2]!,
-      `Contact AO is sparse (${metrics[2]!.detail}).`,
+      metrics[2],
+      `Weak value hierarchy (${metrics[2].detail}).`,
       [],
-      'Add `pattern ao` inside charts to shade 3D joint crevices and overhangs.',
+      'Increase authored albedo luminance contrast between primary, trim, and accent palette roles.',
     ),
     makeDeduction(
-      metrics[3]!,
-      `Weak value hierarchy (${metrics[3]!.detail}).`,
-      [],
-      'Apply vertical gradients (`space = model; axis = y;`) and brighter upward-facing tones.',
-    ),
-    makeDeduction(
-      metrics[4]!,
-      `Focal clarity or coherence lost points (${metrics[4]!.detail}).`,
+      metrics[3],
+      `Focal clarity or coherence lost points (${metrics[3].detail}).`,
       raster.noisyTextureIds,
       profile === 'creature'
-        ? 'Use symmetric face stamps (`protect = true`) and avoid raw 1px noise.'
+        ? 'Use clean focal stamps (`protect = true`) and avoid raw 1px noise.'
         : 'Avoid raw 1px noise/clutter and protect focal stamps with `protect = true`.',
     ),
   ].filter((d): d is AuditDeduction => d !== null);
-};
 
 export const evaluateTexturePillar = (
   profile: AssetQualityProfile,
   telemetry: TelemetrySummary,
   telemetryAvailable: boolean,
   raster: AuditRasterStats,
-  singleCubeBlock = false,
 ): { readonly pillar: AuditPillarReport; readonly deductions: readonly AuditDeduction[] } => {
   const w = PROFILE_WEIGHTS[profile];
-  const metrics = computeTextureMetrics(
-    profile,
-    telemetry,
-    telemetryAvailable,
-    raster,
-    singleCubeBlock,
-  );
+  const metrics = computeTextureMetrics(profile, telemetry, telemetryAvailable, raster);
   const score = round2(metrics.reduce((sum, m) => sum + m.score, 0));
   return {
     pillar: {

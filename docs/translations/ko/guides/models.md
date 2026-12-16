@@ -18,7 +18,7 @@ GLB는 엔진용 모델이고 PNG는 그 모델의 관찰 이미지입니다. �
 
 텍스처에서 `chart rim : bright { roughness = 0.3; }`으로 필드 하나를 덮어씁니다. 기본 레이아웃은 box입니다. 평면에는 `chart badge : bright { layout = flat;}`를 쓰세요. 같은 종류의 패턴을 선언하면 기존 위치에서 교체하고 `pattern ao = none;`은 상속한 AO를 제거합니다. 색상 필드에서 `fill.shadow`, `fill.base`, `fill.light`로 최종 램프의 세 색을 참조하세요.
 
-피부와 날개에는 `std/core/material/natural`에서 `natural_coat`를 가져오고 `coat` 램프를 지정하세요. 부드러운 질감과 모서리 명암, 아래쪽 그림자에 이 램프를 쓰며 금속성은 0입니다. 도장한 부품에는 `std/core/material/metal`의 `enamel_coat`를 쓰면 기존 색으로 모서리에 명암을 줍니다. 너비나 높이가 3텍셀 미만인 면에는 모서리 패턴을 적용하지 않습니다. 노출된 금속에는 `trim` 램프와 `polished_trim`을 쓰세요.
+피부·깃털·털 같은 유기적 외피에는 `std/core/material/natural`에서 `natural_coat`를 가져오고 `coat` 램프를 지정하세요. 방향성 조명을 굽지 않고 부드러운 질감, 무광 거칠기(`0.82`), 금속성 0, ORM 접촉 AO를 적용합니다. 도장한 부품에는 `std/core/material/metal`의 `enamel_coat`를, 브러시 처리된 노출 금속에는 `trim` 램프와 `polished_trim`을 쓰세요.
 
 표면이 하나라면 `surface paint { ... }`로 정의하고 `requires surface skin: paint;`로 요구하세요. 컴파일러가 차트 레이아웃과 커버리지를 추론합니다. 마스크가 있으면 `binary`, 없으면 `opaque`입니다. 여러 표면을 교체해서 쓸 때는 공유 `surface contract`를 선언하고 각 표면 이름 뒤에 콜론과 계약 이름을 붙이세요.
 
@@ -48,17 +48,13 @@ GLB는 엔진용 모델이고 PNG는 그 모델의 관찰 이미지입니다. �
 
 `std/model/` 아래 표준 키트(`rig/{biped,quadruped,winged,winged_quadruped,slime,mushroom}`, `motion/{humanoid/*,quadruped,winged,monster_cute,nature}`, `armor/{helm,cuirass,shield}`, `weapon/{sword,axe,bow,staff,shield,polearm,dagger}`, `nature/{foliage,rock}`)도 함께 제공되며 `ashfox library std list model`로 전체를 조회할 수 있습니다.
 
-## 크리처 아트 디렉션 원칙 (Do / Don't)
+## 큐빅 모델 계약
 
-`ashfox library std list model` (`std/model/rig/*`, `std/model/anatomy/*`, `std/model/face/*`)을 기준 키트로 삼아 Hytale급 복셀 비례와 실루엣을 유지하세요.
+모든 모델은 정수 큐브 전개도, 단일 본 리지드 스키닝, 최근접(nearest) 픽셀 알베도, 런타임 PBR 셰이딩을 유지합니다.
 
-| 구분                    | DO (권장)                                                                                                                                                | DON'T (금지)                                                                                                     |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| **실루엣과 프리미티브** | 유기적 해부학은 `cube` 계층 + `15deg`–`22.5deg` 미세 각도 + 얇은 `plane` 액센트(볼털·꼬리 털·볏·깃털·지느러미)로 조각합니다.                             | 크리처 주둥이·턱·가슴·부츠/신발에 대형 45° `wedge`를 절대 배치하지 마세요.                                       |
-| **특수 프리미티브**     | `taper`는 뿔 끝·발톱·검날 끝·부츠 통에, `wedge`는 도끼날·견갑·갑옷 뿔·지붕에, `cylinder`는 물약병·기둥·방패·통·바퀴에만 사용합니다.                      | 동물 털 꼬리나 깃털 꼬리에 단일 `cylinder` 막대를 절대 쓰지 마세요.                                              |
-| **눈 위치와 표정**      | 눈 중심을 두개골 높이의 `38%–64%`(권장 `45%–55%`)에 두고, 조류·그리핀·드래곤은 `expression_slot`에 `placement = lateral_pair`를 지정합니다.              | 두개골 상단 `68%` 이상(이마 고글 눈)에 눈을 두거나 조류·그리핀 눈을 정면 사시로 몰지 마세요.                     |
-| **리그와 사지 일관성**  | 실제 해부학에 맞는 리그(`winged_quadruped`, `quadruped`, `biped`)를 선택해 사족 접지 발 4개와 다관절 다리·상향 날개를 유지합니다.                        | 잘못된 리그에 맞추려고 다리·날개·관절을 절단하거나 날개를 수평 T-포즈 상자로 축소하지 마세요.                    |
-| **PBR 알베도 여유폭**   | 금속(`>= 0.6`) 차트의 베이스 명도 `L >= 0.42`를 유지해 스튜디오 IBL 반사를 살리고, 무광(`metallic < 0.2`) 대형 차트는 `L <= 0.94`로 클리핑을 방지합니다. | 검은 숯처럼 어두운(`L < 0.42`) 고금속 강철검이나 눈부시게 하얗게 날아가는(`L > 0.94`) 무광 가슴을 만들지 마세요. |
+- **프리미티브와 연결성**: 형상에 맞게 `cube`, `plane`, `taper`, `wedge`, `cylinder`를 자유롭게 조합하세요. 보이는 모든 부품은 `0.15u` 이내로 연결하고 지면에 안정적으로 맞추며, 동일 평면 겹침이나 완전히 파묻힌 큐브가 없도록 합니다.
+- **선택적 표정**: 눈과 `expression_slot` 형상은 선택 사항입니다. `expression_slot`을 작성할 때는 모든 모서리가 소유 고체 형상에서 `0.5u` 이내에 지지되고 앞쪽 큐브에 가려지지 않도록 배치하세요.
+- **명시적 PBR 표면**: 조명 대상 알베도에 방향성 명암을 굽지 말고 기본 알베도와 물리적 `roughness`/`metallic` 값을 직접 지정해 런타임 PBR이 조명을 담당하게 하세요.
 
 ## 애니메이션 크리처 만들기
 
