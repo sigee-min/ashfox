@@ -1,0 +1,134 @@
+{
+  "phase": "after",
+  "gpu": {
+    "glVersion": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+    "unmaskedRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4 Pro, Unspecified Version)",
+    "hasTimerQuery": true
+  },
+  "harborHorizonWaterTris": 14410,
+  "views": [
+    {
+      "name": "inland_start_day",
+      "stage": "noon",
+      "gpuMedianMs": 5.075333,
+      "gpuP95Ms": 5.227458,
+      "cpuMedianMs": 0.6000000238418579,
+      "cpuP95Ms": 0.7000000476837158,
+      "samples": 96,
+      "drawCalls": 43,
+      "triangles": 95251
+    },
+    {
+      "name": "coast_day",
+      "stage": "noon",
+      "gpuMedianMs": 5.075999,
+      "gpuP95Ms": 7.675958,
+      "cpuMedianMs": 0.5,
+      "cpuP95Ms": 0.6999999284744263,
+      "samples": 96,
+      "drawCalls": 43,
+      "triangles": 112783
+    },
+    {
+      "name": "coast_night",
+      "stage": "night",
+      "gpuMedianMs": 5.410124,
+      "gpuP95Ms": 11.994208,
+      "cpuMedianMs": 0.6999999284744263,
+      "cpuP95Ms": 0.8000000715255737,
+      "samples": 96,
+      "drawCalls": 43,
+      "triangles": 112783
+    },
+    {
+      "name": "open_ocean_day",
+      "stage": "noon",
+      "gpuMedianMs": 4.908416,
+      "gpuP95Ms": 5.980041,
+      "cpuMedianMs": 0.5,
+      "cpuP95Ms": 0.6000000238418579,
+      "samples": 96,
+      "drawCalls": 33,
+      "triangles": 84097
+    },
+    {
+      "name": "open_ocean_night",
+      "stage": "night",
+      "gpuMedianMs": 3.889291,
+      "gpuP95Ms": 6.032083,
+      "cpuMedianMs": 0.6000000238418579,
+      "cpuP95Ms": 0.7000000476837158,
+      "samples": 96,
+      "drawCalls": 31,
+      "triangles": 73747
+    },
+    {
+      "name": "occlusion_refract_day",
+      "stage": "noon",
+      "gpuMedianMs": 6.67625,
+      "gpuP95Ms": 6.981875,
+      "cpuMedianMs": 0.5,
+      "cpuP95Ms": 0.7000000476837158,
+      "samples": 96,
+      "drawCalls": 43,
+      "triangles": 112783
+    },
+    {
+      "name": "shallow_caustics_day",
+      "stage": "noon",
+      "gpuMedianMs": 4.870999,
+      "gpuP95Ms": 7.489291,
+      "cpuMedianMs": 0.5,
+      "cpuP95Ms": 0.6000000238418579,
+      "samples": 96,
+      "drawCalls": 43,
+      "triangles": 112783
+    },
+    {
+      "name": "waterfall_rapids_day",
+      "stage": "noon",
+      "gpuMedianMs": 5.775374,
+      "gpuP95Ms": 5.912,
+      "cpuMedianMs": 0.5,
+      "cpuP95Ms": 0.6999999284744263,
+      "samples": 96,
+      "drawCalls": 32,
+      "triangles": 57229
+    }
+  ],
+  "moveGpuMedianMs": 4.740916,
+  "moveGpuP95Ms": 6.081874,
+  "streaming": {
+    "horizonWaterTris": 34270,
+    "streamSteps": 20,
+    "streamCpuMedianMs": 16.399999976158142,
+    "streamCpuP95Ms": 43.89999997615814,
+    "streamCpuMaxMs": 43.90000009536743,
+    "streamCpuAllMs": [
+      0.2,
+      41,
+      7.6,
+      43.9,
+      16.4,
+      1.1,
+      0.9,
+      36.9,
+      39.5,
+      33.6,
+      1,
+      7.2,
+      13.8,
+      43.9,
+      22,
+      1,
+      0.8,
+      36.7,
+      27.3,
+      27
+    ],
+    "renderGpuMedianMs": 6.250874,
+    "renderGpuP95Ms": 7.858416,
+    "renderCpuMedianMs": 0.6999999284744263,
+    "renderCpuP95Ms": 1
+  }
+}
