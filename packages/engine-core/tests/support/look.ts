@@ -15,7 +15,7 @@ export const fixtureProfile = (
   );
 import { resolveCivilProfiles } from '../../src/compiler/world/civilProfiles';
 import { resolveStampKits } from '../../src/compiler/world/stampKits';
-import { resolveWorldStructureCatalog } from '../../src/compiler/directory/world';
+import { resolveStructureCatalog } from '../../src/compiler/structure/tiles/catalog';
 import { createRecordScope } from '../../src/project/stdlib/records';
 import { STD_INDEX } from './defaults';
 import { testCameraResolver } from './camera';
@@ -126,7 +126,11 @@ const { records } = scope;
 export const testBridgeProfiles = resolveCivilProfiles(records);
 export const testBiomes = testBridgeProfiles.biomes.map((b) => b.id);
 export const testClimates = testBridgeProfiles.labels;
-export const testStructureCatalog = resolveWorldStructureCatalog(records, testGrowth);
+export const testStructureCatalog = {
+  ...resolveStructureCatalog(records),
+  growth: testGrowth,
+  biomeIds: new Set(testBiomes),
+};
 import { compileSubterraneanCaves } from '../../src/compiler/world/subterranean';
 export const compileTestCaves = compileSubterraneanCaves.bind(null, testBridgeProfiles.cave);
 export const testThemes = Object.freeze({
