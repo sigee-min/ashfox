@@ -274,10 +274,24 @@ export interface AshfoxWorldPlayableBounds {
 
 export type AshfoxWorldCameraSpawn = NonNullable<WorldManifestWire['cameraSpawn']>;
 
+export interface AshfoxWorldSettlementPlacement {
+  readonly structure: string;
+  readonly settlement?: string;
+  readonly alias?: string;
+  readonly position: readonly [number, number, number];
+  readonly facingDeg: number;
+}
+
+export interface AshfoxWorldSettlement {
+  readonly name?: string;
+  readonly placements?: readonly AshfoxWorldSettlementPlacement[];
+}
+
 /** Typed SDK view of a world manifest validated by `readWorldManifest` (`spec/worldManifest.ts`). */
 export interface AshfoxWorldManifest extends WorldManifestWire {
   readonly playableBounds?: AshfoxWorldPlayableBounds;
   readonly worldState?: AshfoxWorldStateMeta;
+  readonly settlements?: readonly AshfoxWorldSettlement[];
   readonly navGraph?: AshfoxWorldNavGraph;
   readonly caves?: readonly AshfoxWorldCaveMeta[];
   readonly zones?: readonly AshfoxWorldZone[];
@@ -314,6 +328,9 @@ export interface AshfoxWorldChunkHandle {
 export interface AshfoxWorldLoadOptions {
   readonly parent?: THREE.Object3D;
   readonly manifest?: AshfoxWorldManifest;
+  readonly structures?: Readonly<Record<string, string>>;
+  readonly signal?: AbortSignal;
+  readonly now?: () => number;
   /** Stream navigation, height and cave query data. Static scatter loads any cave masks it needs. */
   readonly streamSidecars?: boolean;
   readonly renderer?: THREE.WebGLRenderer;
@@ -361,6 +378,8 @@ export interface AshfoxWorldHandle {
   attachAtmosphere(renderer?: THREE.WebGLRenderer, camera?: THREE.Camera): AshfoxWorldAtmosphere;
   render(camera: THREE.Camera): boolean;
   update(dt: number, camera?: THREE.Camera): void;
+  /** Reset world clocks and step to a deterministic still instant for capture. */
+  updateStill(camera: THREE.Camera, time?: number): void;
   findPath(
     fromPt: readonly [number, number] | readonly [number, number, number],
     toPt: readonly [number, number] | readonly [number, number, number],

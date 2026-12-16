@@ -1,60 +1,19 @@
-import { setWorldCamera, setWorldQuality } from '../../library/sdk/three/core/worldIntent';
-import { atmosphereFromLook } from '../../../packages/library/sdk/spec/lookAtmosphere';
-import { captureWorldState } from './captureStages';
-import { puddleTargetFor } from '../../../packages/library/sdk/spec/wetness';
 import * as THREE from 'three';
-import { attachMeshoptDecoder } from './meshoptDecoder';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { atmosphereFromLook } from '../../../packages/library/sdk/spec/lookAtmosphere';
+import { puddleTargetFor } from '../../../packages/library/sdk/spec/wetness';
+import { setWorldCamera, setWorldQuality } from '../../library/sdk/three/core/worldIntent';
 import {
-  bindReceiverMask,
   computeWorldFrustumPlanes,
-  createAshfoxWorldAtmosphere,
-  createWorldLifeController,
-  worldModelBindings,
-  loadWorldNpcKit,
-  prepareAshfoxTemplate,
-  resolveRelUrl,
-  type AshfoxWorldLifeMeta,
-  type AshfoxWorldNpcKit,
+  createAshfoxRuntime,
+  type AshfoxRuntime,
+  type AshfoxWorldHandle,
   type AshfoxWorldStateMeta,
 } from '../../../packages/library/sdk/three/adapters/v185';
-import { WorldSceneScope } from './worldSceneScope';
-import { disposeGlbTree } from './glbLoad';
+import { captureWorldState } from './captureStages';
+import { attachMeshoptDecoder } from './meshoptDecoder';
 import type { WorldObservationLook, WorldObservationPayload } from './observation/contract';
-import { loadWorldFromManifestUrl } from './worldLoader';
-import { ObservationStage, createRainStreaks, rainShelter } from './worldLook';
 import { ObservationOutput } from './worldOutput';
-
-const loadGlb = (loader: GLTFLoader, url: string): Promise<{ readonly scene: THREE.Group }> =>
-  new Promise((resolve, reject) => {
-    loader.load(
-      url,
-      (gltf) => {
-        prepareAshfoxTemplate(gltf.scene);
-        resolve({ scene: gltf.scene });
-      },
-      undefined,
-      (err) => reject(err instanceof Error ? err : new Error(String(err))),
-    );
-  });
-
-/** Loads the world's `npcs/<archetype>.*` sidecars beside its manifest; missing ones fail closed. */
-const loadObservationNpcs = async (
-  loader: GLTFLoader,
-  manifestUrl: string,
-  life: AshfoxWorldLifeMeta | undefined,
-): Promise<AshfoxWorldNpcKit | undefined> =>
-  life
-    ? loadWorldNpcKit(worldModelBindings(life), {
-        resolve: (path) => resolveRelUrl(path, manifestUrl),
-        fetchFn: fetch,
-        acquire: async (url) => ({
-          ...(await loadGlb(loader, url)),
-          animations: [],
-        }),
-        release: (template) => disposeGlbTree(template.scene),
-      })
-    : undefined;
 
 const createWorldRenderer = (
   canvas: HTMLCanvasElement,
@@ -110,26 +69,6 @@ const buildObservationCamera = (
   return camera;
 };
 
-type Atmosphere = ReturnType<typeof createAshfoxWorldAtmosphere>;
-type WorldPreparedHook = (frame: {
-  readonly worldRoot: THREE.Group;
-  readonly lifeGroup: THREE.Group;
-}) => void;
-
-interface WorldRenderHost {
-  readonly scope: WorldSceneScope;
-  readonly quality: WorldObservationLook['quality'];
-  readonly scene: THREE.Scene;
-  readonly renderer: THREE.WebGLRenderer;
-  readonly atmo: Atmosphere;
-  readonly output: ObservationOutput;
-}
-
-interface CaptureHooks {
-  readonly onPrepared?: WorldPreparedHook;
-  readonly onRain?: (rain: THREE.LineSegments) => void;
-}
-
 // Three carries the last explicit material precision into subsequent program
 // lookups. A mediump post pass must not change the next still's world shaders.
 const pinWorldPrecision = (root: THREE.Object3D): void => {
@@ -144,226 +83,145 @@ const pinWorldPrecision = (root: THREE.Object3D): void => {
   });
 };
 
+type WorldPreparedHook = (frame: {
+  readonly worldRoot: THREE.Group;
+  readonly lifeGroup: THREE.Group;
+  readonly weatherGroup?: THREE.Group;
+  readonly world: AshfoxWorldHandle;
+}) => void;
+
+interface CaptureHooks {
+  readonly onPrepared?: WorldPreparedHook;
+}
+
+interface WorldRenderHost {
+  readonly quality: WorldObservationLook['quality'];
+  readonly scene: THREE.Scene;
+  readonly renderer: THREE.WebGLRenderer;
+  readonly runtime: AshfoxRuntime;
+  readonly output: ObservationOutput;
+}
+
+const structureKey = (payload: WorldObservationPayload): string =>
+  JSON.stringify(Object.entries(payload.structures ?? {}).sort(([a], [b]) => a.localeCompare(b)));
+
 class ObservationWorld {
-  private stage = new ObservationStage();
   private activeLook?: string;
   private readonly originalMeta: Readonly<Record<string, unknown>>;
   private activeState?: AshfoxWorldStateMeta;
-  private readonly rainMaterial = new THREE.LineBasicMaterial({
-    color: 0xd8e4f0,
-    transparent: true,
-    depthWrite: false,
-  });
   private attached = false;
   private lastShadowView?: string;
   private readonly staticShadows: boolean;
-  private staticLife?: ReturnType<typeof createWorldLifeController>;
 
   constructor(
     readonly manifestUrl: string,
     readonly structuresKey: string,
     private readonly host: WorldRenderHost,
-    private readonly root: THREE.Group,
-    private readonly state: AshfoxWorldStateMeta | undefined,
-    private readonly npcs: AshfoxWorldNpcKit | undefined,
-    private readonly sheltered: ReturnType<typeof rainShelter>,
+    private readonly handle: AshfoxWorldHandle,
   ) {
-    this.originalMeta = root.userData.worldMeta;
-    this.activeState = state;
-    const life = state?.life;
-    // Residents, animals and vehicles can animate shadow-casting geometry.
-    // Only reuse a static world's exact shadow view.
+    this.originalMeta = handle.root.userData.worldMeta;
+    this.activeState = handle.manifest.worldState;
+    const life = this.activeState?.life;
     this.staticShadows =
       !life?.residents.length && !life?.animals.length && !life?.vehicles?.length;
   }
 
   static async load(
-    loader: GLTFLoader,
     host: WorldRenderHost,
     payload: WorldObservationPayload,
   ): Promise<ObservationWorld> {
-    const bundle = await loadWorldFromManifestUrl(payload.manifestUrl, {
+    const handle = await host.runtime.loadWorld(payload.manifestUrl, {
       quality: host.quality,
       structures: payload.structures,
-      loadGlb: (url) => loadGlb(loader, url),
+      enableAtmosphere: false,
+      enablePost: false,
+      streamSidecars: true,
     });
-    host.scope.replace(bundle.scene);
     try {
-      const state = bundle.manifest.worldState;
-      const npcs = await loadObservationNpcs(loader, payload.manifestUrl, state?.life);
-      return new ObservationWorld(
-        payload.manifestUrl,
-        structureKey(payload),
-        host,
-        bundle.scene,
-        state,
-        npcs,
-        rainShelter(bundle.manifest),
-      );
+      await Promise.all(handle.manifest.chunks.map((c) => handle.loadChunk(c.cx, c.cz)));
+      return new ObservationWorld(payload.manifestUrl, structureKey(payload), host, handle);
     } catch (error) {
-      host.scope.replace();
+      handle.dispose();
       throw error;
     }
   }
 
-  // Keep the loaded chunks and life controller when a sequence changes lighting.
-  private selectLook(payload: WorldObservationPayload): void {
+  private selectLook(payload: WorldObservationPayload): boolean {
     const look = payload.resolvedLook;
     const key = JSON.stringify(look);
-    if (this.activeLook === key) return;
+    if (this.activeLook === key) return false;
     this.activeLook = key;
-    this.activeState = this.state && captureWorldState(this.state, look);
-    this.root.userData.worldMeta = {
+    const baseState = this.handle.manifest.worldState;
+    this.activeState = baseState && captureWorldState(baseState, look);
+    this.handle.root.userData.worldMeta = {
       ...this.originalMeta,
       atmosphere: atmosphereFromLook(look),
       worldState: this.activeState,
     };
-    this.stage = new ObservationStage();
     this.lastShadowView = undefined;
-    // An explicit stage is applied and baked by ObservationStage immediately below.
-    if (this.attached && !payload.stage) this.host.atmo.resetStage();
+    if (this.attached) this.handle.atmosphere?.resetStage();
+    return true;
+  }
+
+  private applyStageAndWeather(payload: WorldObservationPayload, lookChanged: boolean): string {
+    const targetStage = payload.stage ?? this.activeState?.defaultStage ?? '';
+    if (targetStage) {
+      const stage = this.handle.setTimeStage(targetStage);
+      if (lookChanged && stage) this.handle.atmosphere?.setStage(stage, { bake: true });
+    }
+    const { look } = payload;
+    this.handle.setWeather(look.weather);
+    this.handle.setWetness({
+      surfaceWetness: look.wetness,
+      rainIntensity: look.rain,
+      puddleCoverage: puddleTargetFor(look.wetness),
+    });
+    return targetStage;
   }
 
   render(payload: WorldObservationPayload, aspect: number, hooks?: CaptureHooks): void {
     const onPrepared = hooks?.onPrepared;
-    const { scene, renderer, atmo } = this.host;
-    if (!this.attached) scene.add(this.root);
-    const { look } = payload;
-    this.selectLook(payload);
-    const camera = buildObservationCamera(this.root, payload, aspect);
-    setWorldCamera(this.root, payload.resolvedCamera, camera, payload.lookAt);
-    const life = this.acquireLife();
+    const { renderer, output } = this.host;
+    const lookChanged = this.selectLook(payload);
+    const camera = buildObservationCamera(this.handle.root, payload, aspect);
+    this.handle.setCamera(payload.resolvedCamera);
+    setWorldCamera(this.handle.root, payload.resolvedCamera, camera, payload.lookAt);
+    const first = !this.attached;
+    if (first) {
+      this.handle.attachAtmosphere(renderer, camera);
+      this.attached = true;
+    }
+    const stageName = this.applyStageAndWeather(payload, lookChanged);
+    this.handle.updateStill(camera, 1);
+    const lifeGroup =
+      (this.handle.root.getObjectByName('ashfoxWorldLife') as THREE.Group | undefined) ??
+      new THREE.Group();
+    const weatherGroup = this.handle.weather?.group;
+    const prevLifeVis = lifeGroup.visible;
+    const prevWeatherVis = weatherGroup?.visible;
     try {
-      const first = !this.attached;
-      this.attachScene(camera, life, first);
-      const water = this.host.scope.mount(this.host.quality);
-      const { stageName, windSpeed } = this.stage.apply(
-        atmo,
-        this.activeState,
-        payload.stage,
-        look,
-        life,
-        camera,
-        this.sheltered,
-      );
-      atmo.setWetness({
-        surfaceWetness: look.wetness,
-        rainIntensity: look.rain,
-        puddleCoverage: puddleTargetFor(look.wetness),
-      });
-      water?.update(first ? 1.2 : 0, atmo.getWaterEnv());
-      onPrepared?.({ worldRoot: this.root, lifeGroup: life.group });
-      this.pinPrecision(life, first, onPrepared);
-      const shadowView = this.prepareShadows(camera, stageName, onPrepared);
-      this.draw(payload, camera, look, windSpeed, hooks?.onRain);
+      onPrepared?.({ worldRoot: this.handle.root, lifeGroup, weatherGroup, world: this.handle });
+      if (first || onPrepared) pinWorldPrecision(this.handle.root);
+      const shadowView = JSON.stringify([
+        camera.matrixWorld.elements,
+        camera.projectionMatrix.elements,
+        stageName,
+      ]);
+      renderer.shadowMap.autoUpdate =
+        Boolean(onPrepared) || !this.staticShadows || shadowView !== this.lastShadowView;
+      output.render(camera, Boolean(payload.transparent));
       this.lastShadowView = shadowView;
     } finally {
+      lifeGroup.visible = prevLifeVis;
+      if (weatherGroup && prevWeatherVis !== undefined) weatherGroup.visible = prevWeatherVis;
       renderer.shadowMap.autoUpdate = true;
-      if (!this.staticShadows) life.dispose();
-    }
-  }
-
-  // Each still starts at the same simulation instant. Stateless GPU life (particles and
-  // circling birds) resets in place so its shaders stay compiled across views; worlds with
-  // moving residents, animals or vehicles rebuild a fresh controller per still while keeping
-  // the shared NPC templates owned by this loaded scope.
-  private acquireLife(): ReturnType<typeof createWorldLifeController> {
-    const npcs = this.npcs && {
-      archetypes: this.npcs.archetypes,
-      vehicles: this.npcs.vehicles,
-      release() {},
-    };
-    if (!this.staticShadows)
-      return createWorldLifeController(this.root, this.state?.life, {
-        npcs,
-        quality: this.host.quality,
-      });
-    if (this.staticLife) {
-      this.staticLife.reset();
-    } else {
-      this.staticLife = createWorldLifeController(this.root, this.state?.life, {
-        npcs,
-        quality: this.host.quality,
-      });
-    }
-    return this.staticLife;
-  }
-
-  private attachScene(
-    camera: THREE.PerspectiveCamera,
-    life: ReturnType<typeof createWorldLifeController>,
-    first: boolean,
-  ): void {
-    const { atmo } = this.host;
-    if (first) {
-      atmo.attach(this.root, camera);
-
-      this.attached = true;
-    } else if (!this.staticShadows && life.group.children.length > 0) {
-      atmo.prepareRoot(life.group);
-    }
-  }
-
-  private pinPrecision(
-    life: ReturnType<typeof createWorldLifeController>,
-    first: boolean,
-    onPrepared?: WorldPreparedHook,
-  ): void {
-    const root = first || onPrepared ? this.root : life.group;
-    if (root === life.group && (this.staticShadows || !root.children.length)) return;
-    pinWorldPrecision(root);
-  }
-
-  private prepareShadows(
-    camera: THREE.PerspectiveCamera,
-    stageName: string,
-    onPrepared?: WorldPreparedHook,
-  ): string {
-    const shadowView = JSON.stringify([
-      camera.matrixWorld.elements,
-      camera.projectionMatrix.elements,
-      stageName,
-    ]);
-    this.host.renderer.shadowMap.autoUpdate =
-      Boolean(onPrepared) || !this.staticShadows || shadowView !== this.lastShadowView;
-    return shadowView;
-  }
-
-  private draw(
-    payload: WorldObservationPayload,
-    camera: THREE.PerspectiveCamera,
-    look: WorldObservationLook,
-    windSpeed: number,
-    onRain: CaptureHooks['onRain'],
-  ): void {
-    const { scene, output } = this.host;
-    const rain = createRainStreaks(camera, look.rain, windSpeed, this.rainMaterial, this.sheltered);
-    if (rain) {
-      bindReceiverMask(this.rainMaterial);
-      scene.add(rain);
-    }
-    try {
-      if (rain) onRain?.(rain);
-      output.render(camera, Boolean(payload.transparent));
-    } finally {
-      if (rain) {
-        rain.removeFromParent();
-        rain.geometry.dispose();
-      }
     }
   }
 
   dispose(): void {
-    this.staticLife?.dispose();
-    this.staticLife = undefined;
-    this.rainMaterial.dispose();
-    this.npcs?.release();
-    this.host.scope.replace();
+    this.handle.dispose();
   }
 }
-
-const structureKey = (payload: WorldObservationPayload): string =>
-  JSON.stringify(Object.entries(payload.structures ?? {}).sort(([a], [b]) => a.localeCompare(b)));
 
 /** Owns WebGL resources for consecutive captures; the tier and asset URLs identify a scope. */
 export class WorldObservationRenderer {
@@ -381,10 +239,15 @@ export class WorldObservationRenderer {
     if (this.host?.quality === quality) return this.host;
     this.releaseHost();
     const scene = new THREE.Scene();
-    const renderer = this.renderer;
-    const atmo = createAshfoxWorldAtmosphere(scene, renderer, { quality });
-    const output = new ObservationOutput(renderer, scene, quality);
-    this.host = { scope: new WorldSceneScope(), quality, scene, renderer, atmo, output };
+    const runtime = createAshfoxRuntime({
+      scene,
+      renderer: this.renderer,
+      quality,
+      loader: this.loader,
+      fetchFn: fetch,
+    });
+    const output = new ObservationOutput(this.renderer, scene, quality);
+    this.host = { quality, scene, renderer: this.renderer, runtime, output };
     return this.host;
   }
 
@@ -403,8 +266,8 @@ export class WorldObservationRenderer {
         this.world.structuresKey !== structureKey(payload)
       ) {
         this.releaseWorld();
-        const loader = await attachMeshoptDecoder(this.loader);
-        this.world = await ObservationWorld.load(loader, host, payload);
+        await attachMeshoptDecoder(this.loader);
+        this.world = await ObservationWorld.load(host, payload);
       }
       this.world.render(payload, width / height, options);
       return {
@@ -419,7 +282,6 @@ export class WorldObservationRenderer {
 
   private releaseWorld(): void {
     if (!this.host || !this.world) return;
-    this.host.atmo.detach();
     this.world.dispose();
     this.world = undefined;
     this.host.scene.userData = {};
@@ -429,7 +291,7 @@ export class WorldObservationRenderer {
     if (!this.host) return;
     this.releaseWorld();
     this.host.output.dispose();
-    this.host.atmo.dispose();
+    this.host.runtime.dispose();
     this.host = undefined;
   }
 

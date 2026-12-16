@@ -55,7 +55,7 @@ export interface StudioEnvironment {
   readonly dispose: () => void;
 }
 
-export const createViewportAtmosphere = (
+const createViewportAtmosphere = (
   scene: THREE.Scene,
   renderer: THREE.WebGLRenderer,
   quality: LookQualityTier,

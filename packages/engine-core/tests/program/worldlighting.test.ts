@@ -4,11 +4,7 @@ import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { STD_LOOK_LIBRARY, testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import {
-  createWorldLighting,
-  type AshfoxWorldNightLight,
-} from '../../../library/sdk/three/adapters/v185';
-import { localFixtures, mountLights } from '../../../render-core/src/mountedLights';
+import { createWorldLighting } from '../../../library/sdk/three/adapters/v185';
 import { testModelWorkspace } from '../support/propbundle';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
@@ -130,44 +126,36 @@ const testBuildingEffects = () => {
     lights.map((light) => light.kind),
     ['hearth', 'torch', 'lantern', 'emissive_prop'],
   );
-  const fixtures = localFixtures({ lights });
-  const root = new THREE.Group();
-  const lighting = createWorldLighting(root);
-  const mounted: AshfoxWorldNightLight[] = [];
-  lighting.addInteriorLights = (batch) => {
-    mounted.push(...batch);
-  };
-  const effects = ({
-    id,
-    shadow,
-    flicker,
-  }: Pick<AshfoxWorldNightLight, 'id' | 'shadow' | 'flicker'>) => ({ id, shadow, flicker });
-  try {
-    for (const regime of ['modern_urban', 'medieval_town'] as const) {
-      const { interiorLights } = collectStructureLighting(
-        [{ name: 'town', theme: testThemes[regime], placements }],
-        {
-          hall: { id: 'hall', size: grid.size, grid, emissiveAliases },
-        },
-      );
-      mounted.length = 0;
-      for (const placement of placements) {
-        const holder = new THREE.Group();
-        holder.rotation.y = THREE.MathUtils.degToRad(placement.facingDeg);
-        mountLights(holder, { ...placement, theme: testThemes[regime] }, fixtures, root);
+  for (const regime of ['modern_urban', 'medieval_town'] as const) {
+    const { interiorLights } = collectStructureLighting(
+      [{ name: 'town', theme: testThemes[regime], placements }],
+      {
+        hall: { id: 'hall', size: grid.size, grid, emissiveAliases },
+      },
+    );
+    assert.deepEqual(
+      interiorLights.slice(0, 4).map((light) => light.flicker),
+      regime === 'modern_urban' ? Array(4).fill(undefined) : [0.1, 0.045, undefined, 0.045],
+    );
+    assert.deepEqual(
+      interiorLights.slice(0, 4).map((light) => light.shadow),
+      [true, undefined, undefined, undefined],
+    );
+    const root = new THREE.Group();
+    const lighting = createWorldLighting(root, {
+      defaultStage: 'night',
+      timeStages: [],
+      weatherPresets: [],
+      nightLights: [],
+      interiorLights,
+    });
+    try {
+      for (const l of interiorLights) {
+        assert.equal(lighting.hasBuildingLight(l.id), true, l.id);
       }
-      assert.deepEqual(mounted.map(effects), interiorLights.map(effects), regime);
-      assert.deepEqual(
-        mounted.slice(0, 4).map((light) => light.flicker),
-        regime === 'modern_urban' ? Array(4).fill(undefined) : [0.1, 0.045, undefined, 0.045],
-      );
-      assert.deepEqual(
-        mounted.slice(0, 4).map((light) => light.shadow),
-        [true, undefined, undefined, undefined],
-      );
+    } finally {
+      lighting.dispose();
     }
-  } finally {
-    lighting.dispose();
   }
 };
 

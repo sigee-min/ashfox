@@ -191,6 +191,7 @@ export class WorldParticlePass {
     target: THREE.WebGLRenderTarget,
     lighting: WorldVolumeLighting | undefined,
     opaque: THREE.WebGLRenderTarget,
+    coverage = false,
   ): void {
     if (!this.sources.length) return;
     const tier: LookQualitySpec = this.tier;
@@ -212,7 +213,7 @@ export class WorldParticlePass {
     this.uniforms.uParticlePost.value = true;
     this.layer.fog = scene.fog;
     for (const source of this.sources) this.bind(source);
-    setReceiverPass(this.layer, true);
+    if (!coverage) setReceiverPass(this.layer, true);
     threeAdapter().renderer.drawResolvedColor(
       renderer,
       target,

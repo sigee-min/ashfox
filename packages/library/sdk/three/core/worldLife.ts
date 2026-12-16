@@ -204,6 +204,8 @@ function lifePlayback(
     },
     reset() {
       if (isDisposed) return;
+      for (let i = 0; i < agents.length; i += 1) agents[i]!.reset();
+      vehicles?.reset();
       cast?.reset();
       frame.dt = 0;
       frame.stage = '';

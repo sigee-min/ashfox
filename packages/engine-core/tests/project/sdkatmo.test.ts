@@ -128,21 +128,18 @@ const run = async (): Promise<void> => {
   assert.ok(gdAtmo.includes('env.ssr_enabled = false'));
   assert.ok(csRuntime.includes(String(WORLD_WATER_TUNING.pomMidTierMaxM)));
 
-  // 2. Thin SDK imports in render-core
+  // 2. Thin SDK imports in render-core (no parallel world runtime or CPU rain)
   const renderWorldSrc = fs.readFileSync(
     path.join(REPO_ROOT, 'packages/render-core/src/worldRender.ts'),
     'utf8',
   );
   assert.match(renderWorldSrc, /packages\/library\/sdk\/three\/adapters\/v185/);
-  assert.match(renderWorldSrc, /\bcreateAshfoxWorldAtmosphere\b/);
-  assert.match(renderWorldSrc, /\bnew WorldSceneScope\(/);
-  assert.match(renderWorldSrc, /this\.host\.scope\.mount\(this\.host\.quality\)/);
-  const scopeSrc = fs.readFileSync(
-    path.join(REPO_ROOT, 'packages/render-core/src/worldSceneScope.ts'),
-    'utf8',
+  assert.match(renderWorldSrc, /\bcreateAshfoxRuntime\b/);
+  assert.match(renderWorldSrc, /\.loadWorld\(/);
+  assert.doesNotMatch(
+    renderWorldSrc,
+    /\b(?:rainShelter|createRainStreaks|WorldSceneScope|loadWorldFromManifestUrl|ObservationStage)\b/,
   );
-  assert.match(scopeSrc, /library\/sdk\/three\/adapters\/v185/);
-  assert.match(scopeSrc, /\bmountAshfoxWorldWater\(this\.root, \{ quality \}\)/);
 
   // Perspective previews delegate both alpha modes to the same SDK post pass.
   assert.match(renderWorldSrc, /import \{ ObservationOutput \} from '\.\/worldOutput'/);

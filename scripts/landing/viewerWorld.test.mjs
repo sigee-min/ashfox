@@ -33,7 +33,7 @@ try {
     GLTFLoader,
     MeshoptDecoder,
     sharedTexturePlugin,
-    loadWorldFromManifestUrl,
+    createAshfoxRuntime,
     readWorldManifest,
     WORLD_WIRE_FIXTURE,
     fetchGlbBuffer,
@@ -48,10 +48,12 @@ try {
     export { THREE };
     export { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
     export { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-    export { sharedTexturePlugin } from ${JSON.stringify(path.join(repoRoot, 'packages/library/sdk/three/adapters/v185/index.ts'))};
+    export {
+      sharedTexturePlugin,
+      createAshfoxRuntime,
+    } from ${JSON.stringify(path.join(repoRoot, 'packages/library/sdk/three/adapters/v185/index.ts'))};
     export { fetchGlbBuffer } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/glbBuffers.ts'))};
     export { createLodController } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/lodController.ts'))};
-    export { loadWorldFromManifestUrl } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/worldLoader.ts'))};
     export { readWorldManifest } from ${JSON.stringify(path.join(repoRoot, 'packages/library/sdk/spec/worldManifest.ts'))};
     export { WORLD_WIRE_FIXTURE } from ${JSON.stringify(path.join(repoRoot, 'packages/engine-core/tests/project/worldwirefix.ts'))};
     export { createAshfoxWorldPost as createWorldPost } from ${JSON.stringify(path.join(repoRoot, 'packages/library/sdk/three/adapters/v185/index.ts'))};
@@ -72,8 +74,9 @@ try {
 
   const seenFetch = [];
   const seenGlb = [];
-  const bundleRes = await withMockFetch(
-    async (url) => {
+  const rtA = createAshfoxRuntime({
+    scene: new THREE.Scene(),
+    fetchFn: async (url) => {
       seenFetch.push(String(url));
       if (String(url).includes('a.world.json')) {
         return worldManifestResponse('a', 1, [{ cx: 0, cz: 0 }], {
@@ -82,38 +85,46 @@ try {
       }
       return heightBinResponse();
     },
-    () =>
-      loadWorldFromManifestUrl('https://cdn.example/worlds/a/a.world.json?v=hash999', {
-        loadGlb: async (url) => {
-          seenGlb.push(url);
-          const g = new THREE.Group();
-          if (url.includes('world_horizon.glb')) {
-            // Quantized normalized [-1..1] mesh with node scale=96 (world span [-96..96], interior half=32).
-            const geom = new THREE.BufferGeometry();
-            geom.setAttribute(
-              'position',
-              new THREE.Float32BufferAttribute(
-                [-0.1, 0, -0.1, 0.1, 0, -0.1, 0.1, 0, 0.1, 0.5, 0, 0.5, 1.0, 0, 0.5, 1.0, 0, 1.0],
-                3,
-              ),
-            );
-            geom.setIndex([0, 1, 2, 3, 4, 5]);
-            const m = new THREE.Mesh(geom, new THREE.MeshBasicMaterial());
-            m.scale.set(96, 1, 96);
-            g.add(m);
-          }
-          return { scene: g };
-        },
-      }),
-  );
-  const hzMesh = bundleRes.scene.getObjectByName('world_horizon')?.children[0];
-  assert.ok(
-    hzMesh && hzMesh.visible === true && hzMesh.geometry.drawRange.count === 3,
-    'quantized scaled horizon keeps exterior tri via bindHorizonTiles drawRange',
-  );
-  assert.ok(seenGlb.includes('https://cdn.example/worlds/a/world_horizon.glb?v=hash999'));
-  assert.ok(seenGlb.includes('https://cdn.example/worlds/a/chunks/c_0_0.glb?v=hash999'));
-  assert.ok(seenFetch.includes('https://cdn.example/worlds/a/chunks/c_0_0.height.bin?v=hash999'));
+    loader: {
+      loadAsync: async (url) => {
+        seenGlb.push(url);
+        const g = new THREE.Group();
+        if (url.includes('world_horizon.glb')) {
+          const geom = new THREE.BufferGeometry();
+          geom.setAttribute(
+            'position',
+            new THREE.Float32BufferAttribute(
+              [-0.1, 0, -0.1, 0.1, 0, -0.1, 0.1, 0, 0.1, 0.5, 0, 0.5, 1.0, 0, 0.5, 1.0, 0, 1.0],
+              3,
+            ),
+          );
+          geom.setIndex([0, 1, 2, 3, 4, 5]);
+          const m = new THREE.Mesh(geom, new THREE.MeshBasicMaterial());
+          m.scale.set(96, 1, 96);
+          g.add(m);
+        }
+        return { scene: g, animations: [] };
+      },
+    },
+  });
+  try {
+    const worldA = await rtA.loadWorld('https://cdn.example/worlds/a/a.world.json?v=hash999', {
+      streamSidecars: true,
+      enableAtmosphere: false,
+      enablePost: false,
+    });
+    await worldA.loadChunk(0, 0);
+    const hzMesh = worldA.root.getObjectByName('world_horizon')?.children[0];
+    assert.ok(
+      hzMesh && hzMesh.visible === true && hzMesh.geometry.drawRange.count === 3,
+      'quantized scaled horizon keeps exterior tri via bindHorizonTiles drawRange',
+    );
+    assert.ok(seenGlb.includes('https://cdn.example/worlds/a/world_horizon.glb?v=hash999'));
+    assert.ok(seenGlb.includes('https://cdn.example/worlds/a/chunks/c_0_0.glb?v=hash999'));
+    assert.ok(seenFetch.includes('https://cdn.example/worlds/a/chunks/c_0_0.height.bin?v=hash999'));
+  } finally {
+    rtA.dispose();
+  }
 
   globalThis.self ??= globalThis;
   const vDecoded = [];
@@ -142,30 +153,19 @@ try {
     vDecoded.includes('https://cdn.example/worlds/a/chunks/textures/terrain_base.png?v=hash999'),
   );
 
-  // Pillar 3 & Layer 1 / flora fade checks in worldLoader.ts
+  // Pillar 3 & flora fade checks in canonical Three SDK worldStream
   {
-    const prevFetch2 = globalThis.fetch;
     const prevRaf = globalThis.requestAnimationFrame;
     const manifestChunks = [];
     for (let cx = 0; cx < 3; cx += 1) {
       for (let cz = 0; cz < 2; cz += 1) manifestChunks.push({ cx, cz });
     }
-    globalThis.fetch = async (url) => {
-      if (String(url).includes('stream.world.json')) {
-        return worldManifestResponse('stream', 3, manifestChunks, {
-          horizonFile: 'world_horizon.glb',
-          canopyFile: 'world_canopy.glb',
-        });
-      }
-      return heightBinResponse();
-    };
     const cam = new THREE.PerspectiveCamera(50, 1, 0.1, 500);
     cam.position.set(-64, 10, -64);
     cam.lookAt(128, 0, -64);
     cam.updateMatrixWorld(true);
     let activeLoads = 0;
     let peakLoads = 0;
-    let partialMounted = false;
     const chunkUrls = [];
     const initTextures = new Set();
     const rafCalls = [];
@@ -173,26 +173,25 @@ try {
       rafCalls.push(1);
       return Number(setTimeout(() => cb(performance.now()), 2));
     };
-    try {
-      const res = await loadWorldFromManifestUrl('https://cdn.example/worlds/s/stream.world.json', {
-        camera: cam,
-        renderer: { initTexture: (t) => initTextures.add(t) },
-        onPartialMount: (partialRoot) => {
-          partialMounted = Boolean(
-            partialRoot.getObjectByName('world_horizon') &&
-            partialRoot.getObjectByName('world_canopy'),
-          );
-        },
-        loadGlb: async (url) => {
+    const rtStream = createAshfoxRuntime({
+      scene: new THREE.Scene(),
+      renderer: { initTexture: (t) => initTextures.add(t) },
+      camera: cam,
+      fetchFn: async (url) => {
+        if (String(url).includes('stream.world.json')) {
+          return worldManifestResponse('stream', 3, manifestChunks, {
+            horizonFile: 'world_horizon.glb',
+            canopyFile: 'world_canopy.glb',
+          });
+        }
+        return heightBinResponse();
+      },
+      loader: {
+        loadAsync: async (url) => {
           const g = new THREE.Group();
           if (url.includes('world_horizon.glb') || url.includes('world_canopy.glb')) {
-            return { scene: g };
+            return { scene: g, animations: [] };
           }
-          assert.equal(
-            partialMounted,
-            true,
-            'horizon+canopy must partial-mount before chunk loads complete',
-          );
           chunkUrls.push(url);
           activeLoads += 1;
           peakLoads = Math.max(peakLoads, activeLoads);
@@ -204,18 +203,23 @@ try {
           const floraMesh = Object.assign(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), floraMat), {
             name: 'chunk_flora',
           });
-          const microProp = Object.assign(
-            new THREE.Mesh(
-              new THREE.BoxGeometry(0.4, 0.6, 0.4),
-              new THREE.MeshStandardMaterial({ name: 'world_scatter' }),
-            ),
-            { name: 'fixture_light' },
-          );
-          g.add(floraMesh, microProp);
-          return { scene: g };
+          g.add(floraMesh);
+          return { scene: g, animations: [] };
         },
+      },
+    });
+    try {
+      const world = await rtStream.loadWorld('https://cdn.example/worlds/s/stream.world.json', {
+        camera: cam,
+        streamSidecars: true,
+        enableAtmosphere: false,
+        enablePost: false,
       });
-      assert.ok(peakLoads <= 4, `worldLoader concurrency ${peakLoads} exceeded 4`);
+      assert.ok(
+        world.root.getObjectByName('world_horizon') && world.root.getObjectByName('world_canopy'),
+      );
+      await world.streamAround(cam, 240);
+      assert.ok(peakLoads <= 4, `worldStream concurrency ${peakLoads} exceeded 4`);
       assert.ok(
         rafCalls.length >= 3,
         `6 chunks must commit <= 2 per rAF (got ${rafCalls.length} rAFs)`,
@@ -224,11 +228,7 @@ try {
       const ahead = chunkUrls.findIndex((u) => u.includes('c_2_0.glb'));
       const behind = chunkUrls.findIndex((u) => u.includes('c_0_1.glb'));
       assert.ok(ahead >= 0 && behind >= 0);
-      assert.equal(cam.layers.mask & (1 << 1), 1 << 1, 'camera enables Layer 1 detail mask');
-      const floraMesh = res.scene.getObjectByName('chunk_flora');
-      const microProp = res.scene.getObjectByName('fixture_light');
-      assert.equal(floraMesh.layers.mask, 1 << 1, 'flora assigned to Layer 1');
-      assert.equal(microProp.layers.mask, 1 << 1, 'micro prop assigned to Layer 1');
+      const floraMesh = world.root.getObjectByName('chunk_flora');
       const shader = {
         uniforms: {},
         vertexShader: '#include <common>\n#include <begin_vertex>',
@@ -240,7 +240,7 @@ try {
       assert.match(shader.vertexShader, /130\.0/);
       assert.match(shader.fragmentShader, /vAshfoxFloraFade/);
     } finally {
-      globalThis.fetch = prevFetch2;
+      rtStream.dispose();
       globalThis.requestAnimationFrame = prevRaf;
     }
   }
@@ -399,48 +399,55 @@ try {
     assert.match(postSrc, /WATER_COMPOSITE_LAYER/);
   }
 
-  // Foundational Pillar 1 regression: loadWorldFromManifestUrl self-binds __ashfoxTerrainArr BEFORE createWorldAtmosphere is attached
-  await withMockFetch(
-    async (url) =>
-      String(url).endsWith('pillar1.world.json')
-        ? worldManifestResponse('pillar1', 2, [{ cx: 0, cz: 0, file: 'c_0_0.glb' }])
-        : new Response(null, { status: 404 }),
-    async () => {
-      const atlas = new THREE.DataTexture(
-        new Uint8Array(32 * 16 * 4).fill(180),
-        32,
-        16,
-        THREE.RGBAFormat,
-      );
-      atlas.needsUpdate = true;
-      const arrMeta = { cols: 2, rows: 1, tilePx: 16, pomDepthM: [0.03, 0.03], layerCount: 2 };
-      const terrainMats = [0, 1, 2].map(() =>
-        Object.assign(new THREE.MeshStandardMaterial({ name: 'world_terrain', map: atlas }), {
-          userData: { ashfoxTerrainArray: arrMeta },
-        }),
-      );
-      const leafMat = new THREE.MeshStandardMaterial({ name: 'world_leaf_block' });
-      const mk = (name, geo, mat) => Object.assign(new THREE.Mesh(geo, mat), { name });
-      const loaded = await loadWorldFromManifestUrl(
-        'https://cdn.example/worlds/p/pillar1.world.json',
-        {
-          loadGlb: async () => {
-            const g = new THREE.Group();
-            [0, 1, 2].forEach((t) => {
-              const tier = Object.assign(new THREE.Group(), {
-                name: `c_0_0_LOD${t}`,
-                userData: { ashfoxTier: t },
-              });
-              tier.add(mk(`c_0_0_lod${t}`, new THREE.PlaneGeometry(4, 4), terrainMats[t]));
-              g.add(tier);
+  // Foundational Pillar 1 regression: canonical loadWorld + loadChunk self-binds __ashfoxTerrainArr BEFORE atmosphere is attached
+  {
+    const atlas = new THREE.DataTexture(
+      new Uint8Array(32 * 16 * 4).fill(180),
+      32,
+      16,
+      THREE.RGBAFormat,
+    );
+    atlas.needsUpdate = true;
+    const arrMeta = { cols: 2, rows: 1, tilePx: 16, pomDepthM: [0.03, 0.03], layerCount: 2 };
+    const terrainMats = [0, 1, 2].map(() =>
+      Object.assign(new THREE.MeshStandardMaterial({ name: 'world_terrain', map: atlas }), {
+        userData: { ashfoxTerrainArray: arrMeta },
+      }),
+    );
+    const leafMat = new THREE.MeshStandardMaterial({ name: 'world_leaf_block' });
+    const mk = (name, geo, mat) => Object.assign(new THREE.Mesh(geo, mat), { name });
+    const atmoScene = new THREE.Scene();
+    const rtPillar = createAshfoxRuntime({
+      scene: atmoScene,
+      fetchFn: async (url) =>
+        String(url).endsWith('pillar1.world.json')
+          ? worldManifestResponse('pillar1', 2, [{ cx: 0, cz: 0, file: 'c_0_0.glb' }])
+          : new Response(null, { status: 404 }),
+      loader: {
+        loadAsync: async () => {
+          const g = new THREE.Group();
+          [0, 1, 2].forEach((t) => {
+            const tier = Object.assign(new THREE.Group(), {
+              name: `c_0_0_LOD${t}`,
+              userData: { ashfoxTier: t },
             });
-            g.add(mk('oak_tree_LOD0', new THREE.BoxGeometry(1, 1, 1), leafMat));
-            return { scene: g };
-          },
+            tier.add(mk(`c_0_0_lod${t}`, new THREE.PlaneGeometry(4, 4), terrainMats[t]));
+            g.add(tier);
+          });
+          g.add(mk('oak_tree_LOD0', new THREE.BoxGeometry(1, 1, 1), leafMat));
+          return { scene: g, animations: [] };
         },
-      );
+      },
+    });
+    try {
+      const world = await rtPillar.loadWorld('https://cdn.example/worlds/p/pillar1.world.json', {
+        streamSidecars: false,
+        enableAtmosphere: false,
+        enablePost: false,
+      });
+      await world.loadChunk(0, 0);
       const lodMats = [0, 1, 2].map((t) => {
-        const mesh = loaded.scene.getObjectByName(`c_0_0_lod${t}`);
+        const mesh = world.root.getObjectByName(`c_0_0_lod${t}`);
         assert.ok(
           mesh?.material?.userData?.__ashfoxTerrainArr instanceof THREE.DataArrayTexture,
           `LOD${t} terrain arr bound`,
@@ -449,18 +456,16 @@ try {
       });
       assert.equal(lodMats[1], lodMats[2], 'LOD1 and LOD2 share canonical material');
       assert.notEqual(lodMats[0], lodMats[1], 'LOD0 keeps distinct material from LOD1/2');
-      assert.ok(loaded.scene.getObjectByName('c_0_0_lod0'));
+      assert.ok(world.root.getObjectByName('c_0_0_lod0'));
+      const leafMesh = world.root.getObjectByName('oak_tree_LOD0');
       const floraShader = {
         uniforms: {},
         vertexShader: '#include <beginnormal_vertex>\n#include <begin_vertex>',
         fragmentShader: '#include <normal_fragment_begin>\n#include <lights_fragment_end>',
       };
-      leafMat.onBeforeCompile(floraShader, {});
+      leafMesh.material.onBeforeCompile(floraShader, {});
       assert.ok(floraShader.uniforms.uSunDir?.value instanceof THREE.Vector3);
-      const atmoScene = new THREE.Scene();
-      atmoScene.add(loaded.scene);
-      const atmo = createWorldAtmosphere(atmoScene);
-      atmo.attach(loaded.scene, new THREE.PerspectiveCamera());
+      const atmo = world.attachAtmosphere(undefined, new THREE.PerspectiveCamera());
       const noonDir = atmo.getSunDirection().clone();
       assert.ok(floraShader.uniforms.uSunDir.value.distanceTo(noonDir) < 1e-5);
       atmo.setStage({
@@ -478,9 +483,10 @@ try {
         sunsetDir.distanceTo(noonDir) > 0.1 &&
           floraShader.uniforms.uSunDir.value.distanceTo(sunsetDir) < 1e-5,
       );
-      atmo.dispose();
-    },
-  );
+    } finally {
+      rtPillar.dispose();
+    }
+  }
 
   console.log('viewer world cache-busting & horizon test passed');
 } finally {

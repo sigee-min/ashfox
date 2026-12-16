@@ -24,39 +24,20 @@ interface LodController {
 
 interface LodGroupSet {
   readonly parent: THREE.Object3D;
-  readonly isChunk: boolean;
-  readonly chunkKey: string;
+  readonly lodNode: THREE.LOD | null;
   readonly tiers: Map<string, THREE.Object3D[]>;
   readonly floraNodes: THREE.Object3D[];
   tierStats: Map<string, MeshGeomStats>;
   active: string | null;
-  culled: boolean;
   sphere?: THREE.Sphere;
   box?: THREE.Box3;
   distances: readonly number[];
   hysteresis?: number;
 }
 
-interface InteriorPropEntry {
-  readonly obj: THREE.Object3D;
-  readonly pos: THREE.Vector3;
-  readonly cullDistSq?: number;
-}
-
-interface WorldHorizonHandle {
-  refresh(loaded: ReadonlySet<string>): void;
-}
-
-interface WorldChunkStreamerHandle {
-  readonly viewRadius?: number;
-  readonly activeKeys?: Set<string>;
-  requestInRadius?(cameraPos: THREE.Vector3, onMounted?: (scene: THREE.Object3D) => void): void;
-}
-
 interface LodInternalState {
   worldRoot: THREE.Object3D | null;
   isWorld: boolean;
-  viewRadius: number;
   tiers: Map<string, THREE.Object3D[]>;
   singleTierStats: Map<string, MeshGeomStats>;
   availableLods: string[];
@@ -66,17 +47,10 @@ interface LodInternalState {
   radius: number;
   stats: MeshGeomStats;
   groupSets: LodGroupSet[] | null;
-  interiorProps: InteriorPropEntry[] | null;
-  horizonTiles: WorldHorizonHandle | null;
-  chunkActiveKeys: Set<string> | null;
-  chunkStreamer: WorldChunkStreamerHandle | null;
   readonly lastCameraPos: THREE.Vector3;
 }
 
 const HYSTERESIS = 0.35;
-const INTERIOR_PROP_CULL_SQ = 64 * 64;
-const WORLD_VIEW_RADIUS_M = 152;
-const CHUNK_NAME_RE = /^c_(-?\d+_-?\d+)$/;
 const GROUP_HYSTERESIS = 8;
 const SCALE_SCRATCH = new THREE.Vector3();
 
@@ -134,29 +108,29 @@ const collectLodGroupSets = (
   const byParent = new Map<THREE.Object3D, LodGroupSet>();
   visitTierRoots(root, (obj, tier) => {
     if (!obj.parent) return;
-    const chunkMatch = CHUNK_NAME_RE.exec(obj.parent.name);
-    const set = byParent.get(obj.parent) ?? {
-      parent: obj.parent,
-      isChunk: Boolean(chunkMatch),
-      chunkKey: chunkMatch ? chunkMatch[1]! : '',
+    const lodNode = obj.parent instanceof THREE.LOD ? obj.parent : null;
+    const owner = lodNode?.parent ?? obj.parent;
+    const set = byParent.get(owner) ?? {
+      parent: owner,
+      lodNode,
       tiers: new Map(),
       floraNodes: [],
       tierStats: new Map(),
       active: null,
-      culled: false,
       distances: [],
     };
     const label = `LOD${tier}`;
     const list = set.tiers.get(label) ?? [];
     list.push(obj);
     set.tiers.set(label, list);
-    byParent.set(obj.parent, set);
+    byParent.set(owner, set);
   });
   root.updateMatrixWorld(true);
   const sets: LodGroupSet[] = [];
   const tierRoots = new Set<THREE.Object3D>();
   for (const [parent, set] of byParent) {
     if (set.tiers.size === 0) continue;
+    if (set.lodNode) set.lodNode.autoUpdate = false;
     configureGroupSet(parent, set, tierRoots);
     sets.push(set);
   }
@@ -211,40 +185,12 @@ const adjustStats = (
 
 const showGroupTier = (s: LodInternalState, set: LodGroupSet, tier: string): boolean => {
   if (set.active === tier) return false;
-  if (set.active && !set.culled) adjustStats(s.stats, set.tierStats.get(set.active), -1);
+  if (set.active) adjustStats(s.stats, set.tierStats.get(set.active), -1);
   for (const [label, nodes] of set.tiers) {
     for (const node of nodes) node.visible = label === tier;
   }
-  if (!set.culled) adjustStats(s.stats, set.tierStats.get(tier), 1);
+  adjustStats(s.stats, set.tierStats.get(tier), 1);
   set.active = tier;
-  return true;
-};
-
-const chunkHorizDistance = (set: LodGroupSet, cameraPos: THREE.Vector3): number => {
-  if (set.box) {
-    const dx = Math.max(set.box.min.x - cameraPos.x, 0, cameraPos.x - set.box.max.x);
-    const dz = Math.max(set.box.min.z - cameraPos.z, 0, cameraPos.z - set.box.max.z);
-    return Math.hypot(dx, dz);
-  }
-  if (!set.sphere) return 0;
-  const dx = set.sphere.center.x - cameraPos.x;
-  const dz = set.sphere.center.z - cameraPos.z;
-  return Math.max(0, Math.hypot(dx, dz) - set.sphere.radius);
-};
-
-const setChunkCulled = (s: LodInternalState, set: LodGroupSet, cull: boolean): boolean => {
-  if (set.culled === cull) return false;
-  if (cull) {
-    if (set.active) adjustStats(s.stats, set.tierStats.get(set.active), -1);
-    set.parent.visible = false;
-    set.culled = true;
-    s.chunkActiveKeys?.delete(set.chunkKey);
-    return true;
-  }
-  set.parent.visible = true;
-  set.culled = false;
-  if (set.active) adjustStats(s.stats, set.tierStats.get(set.active), 1);
-  s.chunkActiveKeys?.add(set.chunkKey);
   return true;
 };
 
@@ -258,17 +204,7 @@ const updateGroupSetEntry = (
   set: LodGroupSet,
   cameraPos: THREE.Vector3,
   forced: string | null,
-): {
-  readonly changed: boolean;
-  readonly horizonDirty: boolean;
-  readonly distance: number | null;
-} => {
-  let horizonDirty = false;
-  if (s.isWorld && set.isChunk) {
-    const shouldCull = !forced && chunkHorizDistance(set, cameraPos) > s.viewRadius;
-    horizonDirty = setChunkCulled(s, set, shouldCull);
-    if (shouldCull) return { changed: horizonDirty, horizonDirty, distance: null };
-  }
+): { readonly changed: boolean; readonly distance: number } => {
   const distance = setDistance(set, cameraPos);
   for (const fn of set.floraNodes) {
     const ud = fn.userData as { cullDistanceM?: unknown } | undefined;
@@ -276,8 +212,7 @@ const updateGroupSetEntry = (
     fn.visible = forced ? forced === 'LOD0' : distance <= cullM;
   }
   const tier = forced && set.tiers.has(forced) ? forced : pickGroupTier(set, distance);
-  const tierChanged = showGroupTier(s, set, tier);
-  return { changed: tierChanged || horizonDirty, horizonDirty, distance };
+  return { changed: showGroupTier(s, set, tier), distance };
 };
 
 const updateGroups = (
@@ -287,19 +222,14 @@ const updateGroups = (
 ): boolean => {
   if (!s.groupSets) return false;
   let changed = false;
-  let horizonDirty = false;
   let nearest = Infinity;
   for (const set of s.groupSets) {
     const res = updateGroupSetEntry(s, set, cameraPos, forced);
     if (res.changed) changed = true;
-    if (res.horizonDirty) horizonDirty = true;
-    if (res.distance !== null && res.distance < nearest) {
+    if (res.distance < nearest) {
       nearest = res.distance;
       s.activeLod = set.active;
     }
-  }
-  if (horizonDirty && s.horizonTiles && s.chunkActiveKeys) {
-    s.horizonTiles.refresh(s.chunkActiveKeys);
   }
   return changed;
 };
@@ -343,45 +273,13 @@ const readStateSnapshot = (s: LodInternalState): LodState => ({
 const resetInternalState = (s: LodInternalState): void => {
   s.worldRoot = null;
   s.isWorld = false;
-  s.viewRadius = WORLD_VIEW_RADIUS_M;
   s.groupSets = null;
-  s.interiorProps = null;
-  s.horizonTiles = null;
-  s.chunkActiveKeys = null;
-  s.chunkStreamer = null;
   s.tiers = new Map();
   s.singleTierStats = new Map();
   s.availableLods = [];
   s.lodMode = 'auto';
   s.activeLod = null;
   s.stats = { triangles: 0, vertices: 0 };
-};
-
-const updateInteriorPropCulling = (
-  props: readonly InteriorPropEntry[] | null,
-  cameraPos: THREE.Vector3,
-): void => {
-  if (!props || props.length === 0) return;
-  for (const p of props) {
-    const rawSq = p.cullDistSq ?? INTERIOR_PROP_CULL_SQ;
-    const limitSq = Math.min(rawSq, INTERIOR_PROP_CULL_SQ);
-    p.obj.visible = p.pos.distanceToSquared(cameraPos) <= limitSq;
-  }
-};
-
-const appendStreamedChunk = (s: LodInternalState, chunkScene: THREE.Object3D): void => {
-  if (!s.groupSets) return;
-  const collected = collectLodGroupSets(chunkScene);
-  for (const set of collected.sets) {
-    s.groupSets.push(set);
-    for (const label of set.tiers.keys()) {
-      if (!s.availableLods.includes(label)) s.availableLods.push(label);
-    }
-  }
-  s.availableLods = ['LOD0', 'LOD1', 'LOD2'].filter((l) => s.availableLods.includes(l));
-  const extra = measureBaseGeometry(chunkScene, collected.tierRoots);
-  adjustStats(s.stats, extra, 1);
-  updateGroups(s, s.lastCameraPos, s.lodMode === 'auto' ? null : s.lodMode);
 };
 
 const attachModelToState = (
@@ -396,32 +294,14 @@ const attachModelToState = (
   s.radius = Math.max(0.25, bounds.getSize(new THREE.Vector3()).length() * 0.5);
   s.lodMode = 'auto';
   s.activeLod = null;
-  const ud = root?.userData as
-    | {
-        worldMeta?: unknown;
-        __ashfoxInteriorProps?: InteriorPropEntry[];
-        __ashfoxHorizonTiles?: WorldHorizonHandle;
-        __ashfoxChunkStreamer?: WorldChunkStreamerHandle;
-      }
-    | undefined;
-  s.interiorProps =
-    Array.isArray(ud?.__ashfoxInteriorProps) && ud.__ashfoxInteriorProps.length > 0
-      ? ud.__ashfoxInteriorProps
-      : null;
+  const ud = root?.userData as { worldMeta?: unknown } | undefined;
   s.isWorld = Boolean(ud?.worldMeta);
   if (s.isWorld) {
-    s.horizonTiles = ud?.__ashfoxHorizonTiles ?? null;
-    s.chunkStreamer = ud?.__ashfoxChunkStreamer ?? null;
-    s.viewRadius = s.chunkStreamer?.viewRadius ?? WORLD_VIEW_RADIUS_M;
     const collected = collectLodGroupSets(root);
     s.groupSets = collected.sets;
-    s.chunkActiveKeys =
-      s.chunkStreamer?.activeKeys ??
-      new Set(collected.sets.filter((g) => g.isChunk && g.chunkKey).map((g) => g.chunkKey));
     s.stats = measureBaseGeometry(root, collected.tierRoots);
     const initialCam = s.center.clone().add(new THREE.Vector3(0, s.radius, 0));
     updateGroups(s, initialCam, null);
-    updateInteriorPropCulling(s.interiorProps, initialCam);
     return;
   }
   attachSingleModel(s, root);
@@ -440,10 +320,6 @@ const setLodModeOnState = (s: LodInternalState, mode: string | null | undefined)
 
 const updateLodOnState = (s: LodInternalState, cameraPos: THREE.Vector3): boolean => {
   s.lastCameraPos.copy(cameraPos);
-  updateInteriorPropCulling(s.interiorProps, cameraPos);
-  if (s.chunkStreamer?.requestInRadius) {
-    s.chunkStreamer.requestInRadius(cameraPos, (chunkScene) => appendStreamedChunk(s, chunkScene));
-  }
   if (s.groupSets) return s.lodMode === 'auto' ? updateGroups(s, cameraPos, null) : false;
   if (s.lodMode !== 'auto' || s.availableLods.length <= 1) return false;
   const ratio = cameraPos.distanceTo(s.center) / Math.max(s.radius, 0.001);
@@ -451,12 +327,11 @@ const updateLodOnState = (s: LodInternalState, cameraPos: THREE.Vector3): boolea
   return next && next !== s.activeLod ? applyTierVisibility(s, next) : false;
 };
 
-/** Creates an O(1) incremental LOD visibility, radius-streaming, and geometry stats controller. */
+/** Creates an O(1) incremental LOD visibility and geometry stats controller. */
 export const createLodController = (): LodController => {
   const s: LodInternalState = {
     worldRoot: null,
     isWorld: false,
-    viewRadius: WORLD_VIEW_RADIUS_M,
     tiers: new Map(),
     singleTierStats: new Map(),
     availableLods: [],
@@ -466,10 +341,6 @@ export const createLodController = (): LodController => {
     radius: 1,
     stats: { triangles: 0, vertices: 0 },
     groupSets: null,
-    interiorProps: null,
-    horizonTiles: null,
-    chunkActiveKeys: null,
-    chunkStreamer: null,
     lastCameraPos: new THREE.Vector3(),
   };
   return {

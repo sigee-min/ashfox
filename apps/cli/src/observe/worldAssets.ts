@@ -26,6 +26,10 @@ export const startPreparedWorldAssetServer = async (
   for (const chunk of bundle.chunks) {
     files.set(chunk.glbPath, chunk.glbBytes);
     files.set(chunk.heightBinPath, chunk.heightBinBytes);
+    files.set(chunk.navBinPath, chunk.navBinBytes);
+    if (chunk.subBinPath && chunk.subBinBytes) {
+      files.set(chunk.subBinPath, chunk.subBinBytes);
+    }
   }
 
   for (const [id, bytes] of structureGlbs) files.set(structureGlbPath(id), bytes);

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { AshfoxGltfLoaderLike, ThreeGltfLoaderPlugin, ThreeGltfParser } from './adapter';
 import { prepareAshfoxTemplate } from './glbPrepare';
-import { reconcileSharedTexClones, texTransformSig } from './helpers';
+import { reconcileSharedTexClones, texSamplerSig, texTransformSig } from './helpers';
 import type { AshfoxHooksDoc, AshfoxInstancedGroup } from './types';
 
 export interface AshfoxTemplate {
@@ -95,7 +95,7 @@ interface SharedTexture {
 
 interface SharedTexStore {
   readonly claims: Set<SharedTexture>;
-  readonly bySource: WeakMap<THREE.Source<unknown>, THREE.Texture>;
+  readonly bySource: WeakMap<THREE.Source<unknown>, Map<string, THREE.Texture>>;
   readonly byKey: Map<string, SharedTexture>;
   readonly keyOf: WeakMap<THREE.Texture, string>;
   readonly pathQueries: Map<string, string>;
@@ -123,7 +123,16 @@ function claimTexture(store: SharedTexStore, key: string, load: () => Promise<TH
 function cacheSharedTexture(store: SharedTexStore, key: string, pending: Promise<THREE.Texture>) {
   const { byKey, keyOf, bySource } = store;
   const evict = (event?: { target: THREE.Texture }) => {
-    event?.target.removeEventListener('dispose', evict);
+    const tex = event?.target;
+    tex?.removeEventListener('dispose', evict);
+    if (tex?.source) {
+      const bucket = bySource.get(tex.source);
+      const sig = texSamplerSig(tex);
+      if (bucket?.get(sig) === tex) {
+        bucket.delete(sig);
+        if (bucket.size === 0) bySource.delete(tex.source);
+      }
+    }
     if (byKey.get(key) === entry) byKey.delete(key);
   };
   const loaded = (tex: THREE.Texture) => {
@@ -133,7 +142,14 @@ function cacheSharedTexture(store: SharedTexStore, key: string, pending: Promise
     }
     entry.texture = tex;
     keyOf.set(tex, key);
-    if (tex.source) bySource.set(tex.source, tex);
+    if (tex.source) {
+      let bucket = bySource.get(tex.source);
+      if (!bucket) {
+        bucket = new Map();
+        bySource.set(tex.source, bucket);
+      }
+      bucket.set(texSamplerSig(tex), tex);
+    }
     tex.addEventListener('dispose', evict);
     disposeUnused(entry);
     return tex;
@@ -223,7 +239,7 @@ function loadSharedTexture(store: SharedTexStore, parser: ThreeGltfParser, index
 
 function createSharedTextures() {
   const keyOf = new WeakMap<THREE.Texture, string>();
-  const bySource = new WeakMap<THREE.Source<unknown>, THREE.Texture>();
+  const bySource = new WeakMap<THREE.Source<unknown>, Map<string, THREE.Texture>>();
   const txSig = new WeakMap<THREE.Texture, string>();
   const byKey = new Map<string, SharedTexture>();
   const pathQueries = new Map<string, string>();
@@ -266,11 +282,21 @@ function createSharedTextures() {
   };
   const release = (root: THREE.Object3D) => releaseClaims(owned.get(root) ?? new Set());
   const isShared = (tex: THREE.Texture): boolean => keyOf.has(tex);
-  return { plugin, recordTransforms, release, trackUrlQuery, isShared };
+  const hasSharedSource = (tex: THREE.Texture): boolean =>
+    Boolean(tex.source && bySource.has(tex.source));
+  return { plugin, recordTransforms, release, trackUrlQuery, isShared, hasSharedSource };
 }
 
 const ashfoxSharedTextures = createSharedTextures();
 export const sharedTexturePlugin = ashfoxSharedTextures.plugin;
+
+export function isSharedTexture(tex: THREE.Texture): boolean {
+  return ashfoxSharedTextures.isShared(tex);
+}
+
+export function hasSharedTextureSource(tex: THREE.Texture): boolean {
+  return ashfoxSharedTextures.hasSharedSource(tex);
+}
 
 export function registerSharedTextures<T extends AshfoxGltfLoaderLike>(loader: T): T {
   loader.register?.(ashfoxSharedTextures.plugin);
@@ -309,6 +335,7 @@ export function createTemplateCache(loader: AshfoxGltfLoaderLike) {
   const refs = new Map<AshfoxTemplate, number>();
   const waiters = new Map<Promise<AshfoxTemplate>, number>();
   const pendingOf = new Map<AshfoxTemplate, Promise<AshfoxTemplate>>();
+  const resolved = new Map<Promise<AshfoxTemplate>, AshfoxTemplate>();
   let disposed = false;
   const maybeReclaim = (template: AshfoxTemplate): void => {
     const owner = pendingOf.get(template);
@@ -320,6 +347,7 @@ export function createTemplateCache(loader: AshfoxGltfLoaderLike) {
     ) {
       refs.delete(template);
       pendingOf.delete(template);
+      if (owner) resolved.delete(owner);
       releaseSceneResources(template.scene);
     }
   };
@@ -352,6 +380,7 @@ export function createTemplateCache(loader: AshfoxGltfLoaderLike) {
       const template: AshfoxTemplate = { scene: gltf.scene, animations: gltf.animations, hooks };
       ready.add(template);
       pendingOf.set(template, pending);
+      resolved.set(pending, template);
       if (entries.get(url) === pending) active.add(template);
       return template;
     });
@@ -388,6 +417,12 @@ export function createTemplateCache(loader: AshfoxGltfLoaderLike) {
   };
   const retireEntry = (pending: Promise<AshfoxTemplate> | undefined): void => {
     if (!pending) return;
+    const settled = resolved.get(pending);
+    if (settled) {
+      active.delete(settled);
+      maybeReclaim(settled);
+      return;
+    }
     void pending.then(
       (tpl) => {
         active.delete(tpl);
@@ -416,6 +451,7 @@ export function createTemplateCache(loader: AshfoxGltfLoaderLike) {
     refs.clear();
     waiters.clear();
     pendingOf.clear();
+    resolved.clear();
     entries.clear();
   };
   return { acquire, instantiate, retain, release, invalidate, dispose, size: () => entries.size };

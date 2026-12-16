@@ -3,8 +3,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { LineBasicMaterial, PerspectiveCamera } from 'three';
-import { createRainStreaks, rainShelter } from '../../../../packages/render-core/src/worldLook';
+import { Group, PerspectiveCamera } from 'three';
+import {
+  DEFAULT_WETNESS_STATE,
+  WETNESS_DYNAMICS,
+  WetnessController,
+  queryChunkOccluderTop,
+  wetShelterChunkAt,
+} from '../../../../packages/library/sdk/spec/wetness';
+import { createWorldWeatherController } from '../../../../packages/library/sdk/three/adapters/v185';
 import { decodePngBytesRgba } from '@ashfox/engine-core';
 import { checkWorldChunkByteBudget } from '../../../../packages/engine-core/src/audit/world/chunkPerf';
 import { resolveWorldObservationLook } from '@ashfox/render-core/observation/contract';
@@ -289,42 +296,49 @@ const shelter = async () => {
   verifyParticles(wet, hidden);
 };
 
-const verifyStreakCoordinates = () => {
-  const camera = new PerspectiveCamera(72, 1.6);
-  camera.position.set(18.2, 42.65, -24.3);
-  camera.lookAt(23.9, 41.65, -35);
-  const material = new LineBasicMaterial();
-  const checked: number[] = [];
-  const rain = createRainStreaks(camera, 0.8, 5, material, (x, y, z, dx, drop) => {
-    checked.push(x, y, z, x + dx, y - drop, z);
-    return false;
+const verifyGpuWeatherOcclusion = () => {
+  const partition = { size: 16, chunkSize: 8 };
+  const chunks = new Map([
+    ['0_1', { cx: 0, cz: 1, boxColliders: [] as const }],
+    [
+      '1_1',
+      {
+        cx: 1,
+        cz: 1,
+        boxColliders: [{ kind: 'structure', min: [0, 2, 1], max: [2, 3, 3] }] as const,
+      },
+    ],
+  ]);
+  const queryHeight = (wx: number, wz: number) => {
+    const [cx, cz] = wetShelterChunkAt(partition, wx, wz);
+    return queryChunkOccluderTop(chunks.get(`${cx}_${cz}`), partition, wx, wz);
+  };
+  const root = new Group();
+  const wetness = new WetnessController(DEFAULT_WETNESS_STATE, WETNESS_DYNAMICS);
+  wetness.setWetness({ rainIntensity: 0.8, surfaceWetness: 0.8, puddleCoverage: 0.5 });
+  const weather = createWorldWeatherController(root, {
+    quality: 'high',
+    wetness,
+    heightRange: [0, 10],
+    queryColumnHeight: queryHeight,
   });
-  assert.ok(rain);
+  const camera = new PerspectiveCamera(72, 1.6);
+  camera.position.set(1, 2.5, 2);
+  camera.lookAt(5, 2.5, 2);
+  camera.updateMatrixWorld(true);
   try {
-    assert.ok(checked.length > 0);
-    assert.deepEqual(Array.from(rain.geometry.getAttribute('position').array), checked);
+    weather.update(1, 'noon', { x: 4, z: 2 }, camera, undefined, 'rain');
+    assert.ok(weather.getStats().visibleParticles > 0);
+    assert.equal(weather.isOccludedAt(1, 2.5, 2), true, 'point under roof collider is occluded');
+    assert.equal(weather.isOccludedAt(1, 4.5, 2), false, 'point above roof collider is open');
+    assert.equal(weather.isOccludedAt(-2, 2.5, 2), false, 'open neighboring chunk is not occluded');
   } finally {
-    rain.geometry.dispose();
-    material.dispose();
+    weather.dispose();
   }
 };
 
 const particleBoundaries = () => {
-  verifyStreakCoordinates();
-  const blocked = rainShelter({
-    size: 16,
-    chunkSize: 8,
-    chunks: [
-      { cx: 0, cz: 1, boxColliders: [] },
-      { cx: 1, cz: 1, boxColliders: [{ kind: 'structure', min: [0, 2, 1], max: [0.5, 3, 2] }] },
-    ],
-  });
-  // Only the tip crosses the seam. A center sample would miss the roof.
-  assert.ok(blocked(-0.2, 4, 1, 0.3, 1.2));
-  assert.ok(blocked(0.1, 3.5, 1.5, 0, 1));
-  assert.ok(!blocked(-0.2, 5, 1, 0.3, 1.2));
-  assert.ok(!blocked(-0.2, 4, 2, 0.3, 1.2));
-  assert.ok(!blocked(0.45, 3.5, 1.5, 0.3, 1));
+  verifyGpuWeatherOcclusion();
 
   const blank = { width: 640, height: 400, rgba: new Uint8Array(640 * 400 * 4) };
   const wet = { ...blank, rgba: blank.rgba.slice() };

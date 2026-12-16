@@ -1,11 +1,9 @@
 import * as THREE from 'three';
 import { computeRenderedSceneBounds } from '../../../packages/library/sdk/three/adapters/v185/index.ts';
 import { computePlayableWorldBounds } from '../../../packages/library/sdk/three/adapters/v185/index.ts';
-import { createAshfoxWorldPost } from '../../../packages/library/sdk/three/adapters/v185/index.ts';
 import { disposeGlbTree as disposeObjectResources } from '../../../packages/render-core/src/glbLoad.ts';
 import {
   createStudioEnvironment,
-  createViewportAtmosphere,
   fitDirectionalShadowBounds,
 } from '../../../packages/render-core/src/viewportEnvironment.ts';
 
@@ -51,9 +49,7 @@ const createRadialContactTexture = () => {
 
 export const createStudioStage = (scene, renderer, host) => {
   let studio = null;
-  let atmosphere = null;
-  let worldBackdrop = null;
-  let post = null;
+  let activeWorld = null;
   let groundGroup = null;
   let gridHelper = null;
   let activeBounds = null;
@@ -64,17 +60,23 @@ export const createStudioStage = (scene, renderer, host) => {
   let activeModelRoot = null;
   const originalWireframes = new WeakMap();
 
+  const applyWorldBackdrop = (mode, color) => {
+    const sky = scene.getObjectByName('ashfoxWorldSky');
+    if (sky) sky.visible = mode === 'sky';
+    scene.background = mode === 'sky' ? null : (color ?? null);
+    if (mode !== 'sky') renderer.setClearColor(0, 0);
+  };
+
   const applyBackdrop = (preset) => {
     const next = BACKDROP_CONFIG[preset] ? preset : 'obsidian';
     activeBackdrop = next;
     const cfg = BACKDROP_CONFIG[next];
     host.dataset.viewerBackdrop = next;
 
-    const setBackdrop = studio?.setBackdrop ?? worldBackdrop;
-    setBackdrop?.(
-      cfg.background === null ? 'sky' : 'neutral',
-      cfg.background ? new THREE.Color(cfg.background) : undefined,
-    );
+    const mode = cfg.background === null ? 'sky' : 'neutral';
+    const color = cfg.background ? new THREE.Color(cfg.background) : undefined;
+    if (studio) studio.setBackdrop(mode, color);
+    else if (activeWorld) applyWorldBackdrop(mode, color);
     rebuildGrid();
     return activeBackdrop;
   };
@@ -189,6 +191,7 @@ export const createStudioStage = (scene, renderer, host) => {
     camera = undefined,
     precomputedBounds,
     look,
+    world = null,
   ) => {
     activeModelRoot = modelRoot;
     activeDomain = domain || 'model';
@@ -197,13 +200,9 @@ export const createStudioStage = (scene, renderer, host) => {
     modelRoot.updateMatrixWorld(true);
     activeBounds = precomputedBounds ?? computeBounds(modelRoot, activeDomain);
 
-    if (isWorld) {
-      const sky = createViewportAtmosphere(scene, renderer, 'balanced');
-      atmosphere = sky.atmosphere;
-      worldBackdrop = sky.setBackdrop;
-      post = createAshfoxWorldPost(renderer, scene);
-      atmosphere.attach(modelRoot, camera);
-      atmosphere.setEnabled(true);
+    if (isWorld && world) {
+      activeWorld = world;
+      world.attachAtmosphere(renderer, camera);
     } else {
       studio = createStudioEnvironment(renderer, scene, camera, {
         look,
@@ -226,17 +225,14 @@ export const createStudioStage = (scene, renderer, host) => {
   };
 
   const disposeModel = (root) => {
+    const wasWorld = Boolean(activeWorld && root === activeModelRoot);
     if (root === activeModelRoot) {
       activeModelRoot = null;
-      atmosphere?.dispose();
-      atmosphere = null;
-      worldBackdrop = null;
-      post?.dispose();
-      post = null;
+      activeWorld = null;
       studio?.dispose();
       studio = null;
     }
-    disposeObjectResources(root);
+    if (!wasWorld) disposeObjectResources(root);
   };
 
   applyBackdrop('obsidian');
@@ -248,20 +244,21 @@ export const createStudioStage = (scene, renderer, host) => {
     setBackdrop: applyBackdrop,
     setGrid,
     setWireframe: applyWireframe,
-    update: (camera, delta) => atmosphere?.update(camera, delta),
-    rebakeAtmosphere: () => (studio ? studio.rebake() : atmosphere?.rebake()),
+    update: (camera, delta) => activeWorld?.update(delta, camera),
+    rebakeAtmosphere: () => (studio ? studio.rebake() : activeWorld?.atmosphere?.rebake()),
     /** Draw studio assets and outdoor worlds through the SDK post chain. */
     render: (camera) => {
       if (studio) {
         studio.render(camera);
         return true;
       }
-      if (!post) return false;
-      post.setEnabled(atmosphere.isActive() && !wireframeEnabled);
-      return post.render(camera);
+      if (!activeWorld) return false;
+      activeWorld.post?.setEnabled(
+        Boolean(activeWorld.atmosphere?.isActive()) && !wireframeEnabled,
+      );
+      return activeWorld.render(camera);
     },
-    getWaterEnv: () => atmosphere?.getWaterEnv(),
-    resize: (w, h) => post?.setSize(w, h),
+    resize: (w, h) => activeWorld?.post?.setSize(w, h),
     getState: () => ({
       backdrop: activeBackdrop,
       grid: gridVisible,
@@ -280,8 +277,7 @@ export const createStudioStage = (scene, renderer, host) => {
       }
       studio?.dispose();
       studio = null;
-      atmosphere?.dispose();
-      post?.dispose();
+      activeWorld = null;
       activeModelRoot = null;
       activeBounds = null;
     },

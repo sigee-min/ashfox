@@ -454,7 +454,7 @@ export function computeWorldFrustumPlanes(root?: THREE.Object3D | null): {
 
 export interface SharedTexSourceMap {
   readonly keyOf: WeakMap<THREE.Texture, string>;
-  readonly bySource: WeakMap<THREE.Source<unknown>, THREE.Texture>;
+  readonly bySource: WeakMap<THREE.Source<unknown>, Map<string, THREE.Texture>>;
   readonly txSig: WeakMap<THREE.Texture, string>;
 }
 
@@ -468,7 +468,10 @@ const SHARED_TEX_SLOTS = [
 ] as const;
 
 export const texTransformSig = (t: THREE.Texture): string =>
-  `${t.repeat.x},${t.repeat.y},${t.offset.x},${t.offset.y},${t.center.x},${t.center.y},${t.rotation},${t.channel}`;
+  `${t.repeat.x},${t.repeat.y},${t.offset.x},${t.offset.y},${t.center.x},${t.center.y},${t.rotation},${t.channel},${t.colorSpace}`;
+
+export const texSamplerSig = (t: THREE.Texture): string =>
+  `${t.magFilter},${t.minFilter},${t.wrapS},${t.wrapT},${t.flipY ? 1 : 0}`;
 
 const reconcileSlotTex = (
   mat: THREE.MeshStandardMaterial,
@@ -477,7 +480,7 @@ const reconcileSlotTex = (
 ): void => {
   const val = mat[slot];
   if (!val?.isTexture || st.keyOf.has(val) || !val.source) return;
-  const orig = st.bySource.get(val.source);
+  const orig = st.bySource.get(val.source)?.get(texSamplerSig(val));
   if (!orig) return;
   const sig = texTransformSig(val);
   const prev = st.txSig.get(orig);
@@ -488,6 +491,7 @@ const reconcileSlotTex = (
     orig.center.copy(val.center);
     orig.rotation = val.rotation;
     orig.channel = val.channel;
+    orig.colorSpace = val.colorSpace;
     orig.matrixAutoUpdate = val.matrixAutoUpdate;
     st.txSig.set(orig, sig);
   }
@@ -500,6 +504,20 @@ export function reconcileSharedTexClones(
   st: SharedTexSourceMap,
 ): void {
   if (!scene) return;
+  // Pass 1: lock transforms of textures used directly so KHR_texture_transform clones cannot overwrite them.
+  scene.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      for (const slot of SHARED_TEX_SLOTS) {
+        const val = (mat as THREE.MeshStandardMaterial)[slot];
+        if (val?.isTexture && st.keyOf.has(val) && !st.txSig.has(val)) {
+          st.txSig.set(val, texTransformSig(val));
+        }
+      }
+    }
+  });
+  // Pass 2: deduplicate cloned texture wrappers only when source, sampler and UV transform match.
   scene.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;

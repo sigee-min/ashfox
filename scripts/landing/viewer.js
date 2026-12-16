@@ -9,9 +9,7 @@ import { createSectionCut } from './viewer/section.js';
 import { loadGlbFromCache } from '../../packages/render-core/src/glbCache.ts';
 import { createThumbnailController } from './viewer/thumbs.js';
 import { createViewportHost } from './viewer/viewportHost.js';
-import { loadWorldFromManifestUrl } from '../../packages/render-core/src/worldLoader.ts';
-import { createWorldLifeController } from '../../packages/library/sdk/three/adapters/v185/index.ts';
-import { mountAshfoxWorldWater } from '../../packages/library/sdk/three/adapters/v185/index.ts';
+import { createAshfoxRuntime } from '../../packages/library/sdk/three/adapters/v185/index.ts';
 import {
   previewLabel as defaultPreviewLabel,
   previewAssetLabel as defaultPreviewAssetLabel,
@@ -58,10 +56,10 @@ const createStudioController = (host, initialOptions = {}) => {
   let abortCtrl = null;
   let lastTimelineEmit = 0;
   let stateEmitSeq = 0;
-  let worldWater = null;
-  let worldLife = null;
-  let worldTime = '';
-  let worldWind = { x: 0, z: 0 };
+  let worldRuntime = null;
+  let activeWorld = null;
+  let lastStreamPos = null;
+  let loadedChunkCount = 0;
   let renderedFrames = 0;
   let stage = null;
   let studioControls = null;
@@ -101,9 +99,19 @@ const createStudioController = (host, initialOptions = {}) => {
       section.update(animDelta);
       studioControls.update(delta);
       const cam = studioControls.camera;
-      if (worldWater) worldWater.update(animDelta, stage.getWaterEnv?.());
-      worldLife?.update(animDelta, worldTime, worldWind, cam.position);
-      currentModel?.userData?.updateFlora?.(animDelta);
+      if (activeWorld) {
+        if (!lastStreamPos || lastStreamPos.distanceToSquared(cam.position) >= 16) {
+          lastStreamPos = (lastStreamPos ?? new THREE.Vector3()).copy(cam.position);
+          void activeWorld.streamAround(cam).then(() => {
+            if (!activeWorld || disposed) return;
+            const nextCount = activeWorld.getLoadedChunks().length;
+            if (nextCount !== loadedChunkCount) {
+              loadedChunkCount = nextCount;
+              lod.attachModel(activeWorld.root, stage.computeBounds(activeWorld.root, 'world'));
+            }
+          });
+        }
+      }
       stage.update(cam, animDelta);
       const lodChanged = lod.update(cam.position);
       drawScene(cam, renderer);
@@ -178,18 +186,21 @@ const createStudioController = (host, initialOptions = {}) => {
   };
 
   const clearCurrentModel = () => {
-    worldLife?.dispose();
-    worldLife = null;
-    worldWater?.dispose();
-    worldWater = null;
+    const ownedWorld = activeWorld;
+    activeWorld = null;
+    lastStreamPos = null;
+    loadedChunkCount = 0;
     motion.dispose();
     lod.reset();
     section.attach(null);
     vp.setLocalClipping(false);
-    if (!currentModel) return;
-    scene.remove(currentModel);
-    stage.disposeModel(currentModel);
-    currentModel = null;
+    if (currentModel) {
+      if (!ownedWorld) scene.remove(currentModel);
+      stage.disposeModel(currentModel);
+      currentModel = null;
+    }
+    worldRuntime?.dispose();
+    worldRuntime = null;
   };
 
   const load = async (src, opts = {}) => {
@@ -229,23 +240,47 @@ const createStudioController = (host, initialOptions = {}) => {
       if (typeof opts.autoRotate === 'boolean') studioControls.setAutoRotate(opts.autoRotate);
       vp.setPaused(false);
       emitState();
-      const gltf = isWorldManifestUrl(src)
-        ? await loadWorldFromManifestUrl(src, {
-            onProgress,
+      let gltf = null;
+      let loadedRuntime = null;
+      let loadedWorld = null;
+      if (isWorldManifestUrl(src)) {
+        onProgress?.(0.08);
+        loadedRuntime = createAshfoxRuntime({
+          scene,
+          renderer,
+          quality: 'balanced',
+          loader: { loadAsync: (url) => loadGlbFromCache(url, { signal: abortCtrl.signal }) },
+          fetchFn: fetch,
+        });
+        try {
+          loadedWorld = await loadedRuntime.loadWorld(src, {
             signal: abortCtrl.signal,
             structures: opts.structures,
-            camera: studioControls.camera,
-            renderer,
-            loadGlb: loadGlbFromCache,
-          })
-        : await loadGlbFromCache(src, { onProgress, signal: abortCtrl.signal });
-      if (disposed || seq !== loadSeq) {
-        stage.disposeModel(gltf.scene);
-        return null;
+            enableAtmosphere: false,
+            enablePost: true,
+            streamSidecars: true,
+          });
+        } catch (err) {
+          loadedRuntime.dispose();
+          throw err;
+        }
+        if (disposed || seq !== loadSeq) {
+          loadedRuntime.dispose();
+          return null;
+        }
+        gltf = { scene: loadedWorld.root, animations: [] };
+      } else {
+        gltf = await loadGlbFromCache(src, { onProgress, signal: abortCtrl.signal });
+        if (disposed || seq !== loadSeq) {
+          stage.disposeModel(gltf.scene);
+          return null;
+        }
       }
       clearCurrentModel();
+      worldRuntime = loadedRuntime;
+      activeWorld = loadedWorld;
       currentModel = gltf.scene;
-      scene.add(currentModel);
+      if (!loadedWorld) scene.add(currentModel);
 
       const bounds = stage.computeBounds(currentModel, domain);
       studioControls.frameBounds(bounds, {
@@ -257,23 +292,28 @@ const createStudioController = (host, initialOptions = {}) => {
         worldMeta: currentModel.userData?.worldMeta,
       });
       const dims = studioControls.resize();
+      if (loadedWorld) {
+        onProgress?.(0.35);
+        await loadedWorld.streamAround(studioControls.camera);
+        if (disposed || seq !== loadSeq) {
+          clearCurrentModel();
+          return null;
+        }
+        lastStreamPos = studioControls.camera.position.clone();
+        loadedChunkCount = loadedWorld.getLoadedChunks().length;
+        onProgress?.(1);
+      }
       stage.attachModel(
         currentModel,
         domain,
         studioControls.camera,
         bounds,
         domain === 'world' ? null : landingLook(gltf, domain),
+        loadedWorld,
       );
       stage.resize(dims.w, dims.h);
       vp.setLocalClipping(domain === 'structure');
       if (domain === 'structure') section.attach(currentModel, bounds);
-      worldWater = domain === 'world' ? mountAshfoxWorldWater(currentModel) : null;
-      const worldState = gltf.manifest?.worldState;
-      if (worldState?.life) {
-        worldTime = worldState.defaultStage;
-        worldWind = { x: worldState.weatherPresets[0]?.windSpeed ?? 0, z: 0 };
-        worldLife = createWorldLifeController(currentModel, worldState.life);
-      }
       lod.attachModel(currentModel, bounds);
       motion.attach(currentModel, gltf.animations, opts.previewClip);
 

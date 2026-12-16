@@ -1,11 +1,9 @@
 import * as THREE from 'three';
-import { computeWorldFrustumPlanes } from '../../../packages/library/sdk/three/adapters/v185/index.ts';
-import { createAshfoxWorldAtmosphere } from '../../../packages/library/sdk/three/adapters/v185/index.ts';
-import { createAshfoxWorldPost } from '../../../packages/library/sdk/three/adapters/v185/index.ts';
-import { mountAshfoxWorldWater } from '../../../packages/library/sdk/three/adapters/v185/index.ts';
+import {
+  computeWorldFrustumPlanes,
+  createAshfoxRuntime,
+} from '../../../packages/library/sdk/three/adapters/v185/index.ts';
 import { loadGlbFromCache } from '../../../packages/render-core/src/glbCache.ts';
-import { disposeGlbTree } from '../../../packages/render-core/src/glbLoad.ts';
-import { loadWorldFromManifestUrl } from '../../../packages/render-core/src/worldLoader.ts';
 import { createViewportHost } from './viewportHost.js';
 
 /**
@@ -21,16 +19,12 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
   const baseAzimuth = options.azimuth ?? 2.3;
   let azimuth = baseAzimuth;
   let elapsed = 0;
-  let root = null;
-  let water = null;
+  let world = null;
   let disposed = false;
   let ready = false;
   let shadowFrames = 0;
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(38, 1, 0.5, 4000);
-
-  let atmo = null;
-  let post = null;
   let target = new THREE.Vector3();
   let worldSize = 0;
 
@@ -46,17 +40,15 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
   };
 
   const drawFrame = (delta, renderer) => {
-    if (!ready) return;
+    if (!ready || !world) return;
     if (delta > 0) {
       elapsed += delta;
       azimuth = baseAzimuth + Math.sin((elapsed * Math.PI * 2) / swaySeconds) * swayRange;
     }
     if (shadowFrames++ % 30 === 0) renderer.shadowMap.needsUpdate = true;
     place();
-    atmo.update(camera, delta);
-    root.userData.updateFlora?.(delta);
-    water.update(delta, atmo.getWaterEnv());
-    if (!post.render(camera)) {
+    world.update(delta, camera);
+    if (!world.render(camera)) {
       camera.layers.enable(2);
       renderer.render(scene, camera);
       camera.layers.disable(2);
@@ -70,7 +62,7 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
     clearAlpha: 1,
     canDraw: () => ready && !reduced.matches,
     onResize: (w, h) => {
-      post?.setSize(w, h);
+      world?.post?.setSize(w, h);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
     },
@@ -81,43 +73,42 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
   vp.setShadowAutoUpdate(false);
   vp.setMinIntervalMs(1000 / 30);
 
-  atmo = createAshfoxWorldAtmosphere(scene, vp.renderer);
-  post = createAshfoxWorldPost(vp.renderer, scene);
   const abort = new AbortController();
+  const runtime = createAshfoxRuntime({
+    scene,
+    renderer: vp.renderer,
+    camera,
+    quality: 'balanced',
+    loader: { loadAsync: (url) => loadGlbFromCache(url, { signal: abort.signal }) },
+    fetchFn: fetch,
+  });
 
   const dispose = () => {
     if (disposed) return;
     disposed = true;
     abort.abort();
     vp.dispose();
-    water?.dispose();
-    post.dispose();
-    atmo.dispose();
-    if (root) disposeGlbTree(root);
+    runtime.dispose();
+    world = null;
   };
 
   try {
-    const bundle = await loadWorldFromManifestUrl(src, {
+    world = await runtime.loadWorld(src, {
       signal: abort.signal,
       structures: options.structures,
-      camera,
-      renderer: vp.renderer,
-      loadGlb: loadGlbFromCache,
+      enableAtmosphere: false,
+      enablePost: true,
+      streamSidecars: true,
     });
-    if (disposed) {
-      disposeGlbTree(bundle.scene);
-      return null;
-    }
-    root = bundle.scene;
-    scene.add(root);
+    if (disposed) return null;
   } catch (error) {
     dispose();
     if (error?.name !== 'AbortError') host.dataset.failed = 'true';
     return null;
   }
 
-  const meta = root.userData.worldMeta ?? {};
-  const frustum = computeWorldFrustumPlanes(root);
+  const meta = world.root.userData.worldMeta ?? {};
+  const frustum = computeWorldFrustumPlanes(world.root);
   camera.near = frustum.near;
   camera.far = frustum.far;
   worldSize = frustum.size;
@@ -128,14 +119,19 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
   }
   target = new THREE.Vector3(spawnTarget[0], spawnTarget[1], spawnTarget[2]);
   const { w, h } = vp.getSize();
-  post.setSize(w, h);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   place();
-  atmo.attach(root, camera);
-  atmo.setEnabled(true);
-  post.setEnabled(true);
-  water = mountAshfoxWorldWater(root);
+  try {
+    await world.streamAround(camera);
+    if (disposed) return null;
+  } catch (error) {
+    dispose();
+    if (error?.name !== 'AbortError') host.dataset.failed = 'true';
+    return null;
+  }
+  world.attachAtmosphere(vp.renderer, camera);
+  world.post?.setSize(w, h);
   ready = true;
   vp.renderNow(0);
   host.dataset.ready = 'true';

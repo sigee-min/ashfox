@@ -5,6 +5,7 @@ import { ASHFOX_WATER_COMPOSITE_LAYER } from '../../src/exports/worldSdk';
 import {
   bindWorldRootPom,
   buildWaterElevationGrid,
+  createAshfoxRuntime,
   createAshfoxWorldAtmosphere,
   createAshfoxWorldPost as createWorldPost,
   deduplicateWorldMaterials,
@@ -13,7 +14,6 @@ import {
   resolveAshfoxTerrainArray,
   resolveCameraWaterSample,
 } from '../../../../packages/library/sdk/three/adapters/v185';
-import { loadWorldFromManifestUrl } from '../../../render-core/src/worldLoader';
 import { mockFramebufferBlit } from '../support/csmrenderer';
 import { WORLD_WIRE_FIXTURE } from './worldwirefix';
 
@@ -222,26 +222,19 @@ const runGridTests = (): void => {
 };
 
 const runMultiChunkDedupTest = async (): Promise<void> => {
-  const prevFetch = globalThis.fetch;
-  globalThis.fetch = async (url) =>
-    String(url).endsWith('.world.json')
-      ? new Response(
-          JSON.stringify({
-            ...WORLD_WIRE_FIXTURE,
-            id: 'mc',
-            size: 128,
-            chunkSize: 64,
-            chunksPerAxis: 2,
-            chunks: [
-              { cx: 0, cz: 0 },
-              { cx: 1, cz: 0 },
-              { cx: 0, cz: 1 },
-              { cx: 1, cz: 1 },
-            ],
-          }),
-          { status: 200 },
-        )
-      : new Response(null, { status: 404 });
+  const manifest = {
+    ...WORLD_WIRE_FIXTURE,
+    id: 'mc',
+    size: 128,
+    chunkSize: 64,
+    chunksPerAxis: 2,
+    chunks: [
+      { cx: 0, cz: 0 },
+      { cx: 1, cz: 0 },
+      { cx: 0, cz: 1 },
+      { cx: 1, cz: 1 },
+    ],
+  };
   const disposedTexs: THREE.Texture[] = [];
   const disposedMats: THREE.Material[] = [];
   const closedBitmaps: THREE.Texture[] = [];
@@ -278,9 +271,15 @@ const runMultiChunkDedupTest = async (): Promise<void> => {
     orientableLayers: [],
     lipLayers: [],
   };
-  try {
-    const loaded = await loadWorldFromManifestUrl('https://cdn.example/worlds/p/mc.world.json', {
-      loadGlb: async () => {
+  const scene = new THREE.Scene();
+  const runtime = createAshfoxRuntime({
+    scene,
+    fetchFn: async (url) =>
+      String(url).endsWith('.world.json')
+        ? new Response(JSON.stringify(manifest), { status: 200 })
+        : new Response(null, { status: 404 }),
+    loader: {
+      loadAsync: async () => {
         const g = new THREE.Group();
         const tMat = trackDispose(
           new THREE.MeshStandardMaterial({
@@ -304,15 +303,23 @@ const runMultiChunkDedupTest = async (): Promise<void> => {
             name: 'oak_tree_LOD0',
           }),
         );
-        return { scene: g };
+        return { scene: g, animations: [] } as never;
       },
+    },
+  });
+  try {
+    const world = await runtime.loadWorld('https://cdn.example/worlds/p/mc.world.json', {
+      streamSidecars: false,
+      enableAtmosphere: false,
+      enablePost: false,
     });
+    await Promise.all(world.manifest.chunks.map((c) => world.loadChunk(c.cx, c.cz)));
     const cache = (
-      loaded.scene.userData as { __ashfoxArrCache?: Map<string, THREE.DataArrayTexture> }
+      world.root.userData as { __ashfoxArrCache?: Map<string, THREE.DataArrayTexture> }
     ).__ashfoxArrCache;
     assert.equal(cache?.size, 3, 'allocates 1 DataArrayTexture bundle (base/ormh/normal)');
     const [tMats, lMats] = [new Set<unknown>(), new Set<unknown>()];
-    loaded.scene.traverse((o) => {
+    world.root.traverse((o) => {
       if (o.name === 'chunk_terrain') tMats.add((o as THREE.Mesh).material);
       if (o.name === 'oak_tree_LOD0') lMats.add((o as THREE.Mesh).material);
     });
@@ -362,8 +369,8 @@ const runMultiChunkDedupTest = async (): Promise<void> => {
       ),
     );
     [u0!, u1!].forEach((u) => {
-      bindWorldRootPom(u, loaded.scene);
-      deduplicateWorldMaterials(u, loaded.scene);
+      bindWorldRootPom(u, world.root);
+      deduplicateWorldMaterials(u, world.root);
     });
     const m0 = (u0!.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial;
     const m1 = (u1!.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial;
@@ -371,7 +378,7 @@ const runMultiChunkDedupTest = async (): Promise<void> => {
     assert.equal(m0.map?.offset.x, 0.25);
     assert.equal(m1.map?.offset.x, 0.75);
   } finally {
-    globalThis.fetch = prevFetch;
+    runtime.dispose();
   }
 };
 
