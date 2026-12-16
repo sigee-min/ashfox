@@ -1,6 +1,6 @@
 {
-  "commitSha": "7488ab1239195633fc3e3ca2cd9d1d32bc5895f5",
-  "shortSha": "7488ab123",
+  "commitSha": "097841cc371d95114fe6ada992ff113f95b44aec",
+  "shortSha": "097841cc3",
   "hardware": {
     "platform": "darwin",
     "arch": "arm64",
@@ -49,5 +49,26 @@
       "geometries": 16,
       "programs": 18
     }
+  },
+  "birchRecapture": {
+    "beforeSha": "52ac1a44a",
+    "afterSha": "097841cc3",
+    "scene": "species_grove (seed=42, temperate meadow, silver_birch + english_oak + norway_spruce + pomona)",
+    "viewport": [
+      720,
+      432
+    ],
+    "quality": "balanced",
+    "views": [
+      "bark_birch",
+      "birch_close_sun",
+      "birch_close_backlight",
+      "birch_close_dusk",
+      "grove_sun",
+      "grove_backlight",
+      "grove_dusk",
+      "birch_distant_sun",
+      "cliff_archive_exterior"
+    ]
   }
 }
