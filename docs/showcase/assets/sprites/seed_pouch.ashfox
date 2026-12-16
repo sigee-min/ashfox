@@ -1,51 +1,51 @@
 ashfox 1
 sprite seed_pouch {
-  export resource tint_a : material { ramp { mode = auto; base = #964933; preset = warm; } }
-  export resource tint_b : material { ramp { mode = auto; base = #cc8050; preset = warm; } }
-  export resource tint_c : material { ramp { mode = auto; base = #ffd573; preset = warm; } }
-  export resource tint_d : material { ramp { mode = auto; base = #426043; preset = warm; } }
-  export resource tint_e : material { ramp { mode = auto; base = #a8cd60; preset = warm; } }
-  export resource tint_f : material { ramp { mode = auto; base = #fff4b3; preset = warm; } }
+  export resource tint_a : material { ramp { mode = auto; base = #964933; preset = cloth; } }
+  export resource tint_b : material { ramp { mode = auto; base = #cc8050; preset = cloth; } }
+  export resource tint_c : material { ramp { mode = auto; base = #ffd573; preset = cloth; } }
+  export resource tint_d : material { ramp { mode = auto; base = #426043; preset = cloth; } }
+  export resource tint_e : material { ramp { mode = auto; base = #a8cd60; preset = cloth; } }
+  export resource tint_f : material { ramp { mode = auto; base = #fff4b3; preset = cloth; } }
 
   profile = item;
-  canvas = (64px, 64px);
+  canvas = (128px, 128px);
   preview inspect { sheet = inspect; }
 
   polygon pleats {
-    points = [(12px, 9px), (25px, 12px), (31px, 6px), (40px, 11px), (51px, 8px), (41px, 24px), (21px, 24px)];
+    points = [(24px, 18px), (50px, 24px), (62px, 12px), (80px, 22px), (102px, 16px), (82px, 48px), (42px, 48px)];
     material = tint_b; shade { form = flat; }
   }
   ellipse bag {
-    at = (32px, 39px); rx = 23px; ry = 19px;
+    at = (64px, 78px); rx = 46px; ry = 38px;
     material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   ellipse patch {
-    at = (32px, 39px); rx = 14px; ry = 14px;
+    at = (64px, 78px); rx = 28px; ry = 28px;
     material = tint_a; shade { form = flat; }
   }
   capsule sprout {
-    from = (32px, 48px); to = (32px, 37px); radius = 1px;
+    from = (64px, 96px); to = (64px, 74px); radius = 2px;
     material = tint_f; shade { form = flat; }
   }
   polygon bud {
-    points = [(32px, 42px), (22px, 38px), (21px, 32px), (28px, 34px)];
+    points = [(64px, 84px), (44px, 76px), (42px, 64px), (56px, 68px)];
     material = tint_e; shade { form = flat; }
   }
   polygon leaf {
-    points = [(32px, 41px), (34px, 32px), (44px, 29px), (41px, 36px)];
+    points = [(64px, 82px), (68px, 64px), (88px, 58px), (82px, 72px)];
     material = tint_e; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   capsule rope {
-    from = (19px, 21px); to = (45px, 21px); radius = 3px;
+    from = (38px, 42px); to = (90px, 42px); radius = 6px;
     material = tint_c; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   capsule loose {
-    from = (43px, 22px); to = (53px, 32px); radius = 2px;
+    from = (86px, 44px); to = (106px, 64px); radius = 4px;
     material = tint_d; shade { form = flat; }
   }
   ellipse knot {
-    at = (45px, 22px); rx = 4px; ry = 4px;
+    at = (90px, 44px); rx = 8px; ry = 8px;
     material = tint_c; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
-  outline edge { mode = sel_out; strength = 2; inner_rim = true; }
+  outline edge { mode = sel_out; strength = 2; inner_rim = false; }
 }

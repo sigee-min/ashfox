@@ -63,8 +63,8 @@ src.start();`;
   return `import * as THREE from '${THREE_PKG}';
 
 const tex = new THREE.TextureLoader().load('${entry.outputHref}');
-tex.magFilter = THREE.NearestFilter;
-tex.minFilter = THREE.NearestFilter;
+tex.magFilter = THREE.${entry.meta?.spriteFilter === 'nearest' ? 'Nearest' : 'Linear'}Filter;
+tex.minFilter = THREE.${entry.meta?.spriteFilter === 'nearest' ? 'Nearest' : 'LinearMipmapLinear'}Filter;
 tex.colorSpace = THREE.SRGBColorSpace;`;
 };
 
@@ -89,7 +89,7 @@ source.clip = Resources.Load<AudioClip>("${fileStem(file)}");${loopLine}
 source.Play();`;
   }
   return `Texture2D tex = Resources.Load<Texture2D>("${fileStem(file)}");
-tex.filterMode = FilterMode.Point;
+tex.filterMode = FilterMode.${entry.meta?.spriteFilter === 'nearest' ? 'Point' : 'Bilinear'};
 var sprite = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 16f);`;
 };
 
@@ -133,7 +133,7 @@ func _ready() -> void:
   if (ns) {
     return `var panel := NinePatchRect.new()
 panel.texture = preload("res://assets/${file}")
-panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+panel.texture_filter = CanvasItem.TEXTURE_FILTER_${entry.meta?.spriteFilter === 'nearest' ? 'NEAREST' : 'LINEAR'}
 panel.patch_margin_left = ${ns.left}
 panel.patch_margin_top = ${ns.top}
 panel.patch_margin_right = ${ns.right}
@@ -141,7 +141,7 @@ panel.patch_margin_bottom = ${ns.bottom}`;
   }
   return `var sprite := Sprite2D.new()
 sprite.texture = preload("res://assets/${file}")
-sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST`;
+sprite.texture_filter = CanvasItem.TEXTURE_FILTER_${entry.meta?.spriteFilter === 'nearest' ? 'NEAREST' : 'LINEAR'}`;
 };
 
 export const buildUseSnippets = (entry, lang, copy, agentGuideUrl) => {

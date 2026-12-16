@@ -343,14 +343,12 @@ const grainPixels = painted.stages.grain.rgba.copy();
 for (const x of [12, 32, 51]) {
   const idx = 8 * 64 + x;
   const tone = bare.final.evidence[idx]?.baseTone;
-  assert.ok(tone != null && (x === 12 ? tone > 2 : tone < 2), `x=${x} tone=${tone}`);
+  assert.ok(
+    tone != null && tone === bare.final.evidence[8 * 64 + 32]?.baseTone,
+    `x=${x} tone=${tone}`,
+  );
   assert.equal(highlighted.final.evidence[idx]?.layer, 'edge');
   assert.equal(highlighted.final.evidence[idx]?.baseTone, tone);
-  if (x === 51) {
-    assert.equal(tone, 0);
-    assert.equal(painted.final.evidence[idx]?.layer, 'edge');
-    continue;
-  }
   assert.ok(tone > 0);
   assert.equal(painted.final.evidence[idx]?.layer, 'finish');
   assert.equal(painted.final.evidence[idx]?.baseTone, tone);

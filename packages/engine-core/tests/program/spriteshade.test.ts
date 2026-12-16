@@ -254,3 +254,32 @@ const frame = render(
 );
 const pixel = (x: number, y: number) => frame.subarray((y * 64 + x) * 4, (y * 64 + x) * 4 + 4);
 assert.deepEqual(pixel(26, 26), pixel(37, 37), 'frame center remains uniform');
+
+// Concave notch: the inner wall faces right even on the left half of the canvas.
+for (const form of ['round', 'bevel', 'emboss']) {
+  const shade =
+    form === 'bevel'
+      ? `form = bevel; ${axis}`
+      : form === 'emboss'
+        ? 'form = round; model = emboss;'
+        : 'form = round;';
+  const source = `ashfox 1
+sprite notch {
+ export resource ink : material { ramp { mode = explicit; colors = [#040508, #747474, #f0f0f0]; } }
+ profile = icon; canvas = (64px,64px);
+ rect ground { at = (4px,4px); size = (56px,56px); material = ink; shade {form = flat;} }
+ polygon ledge {
+   points = [(10px,10px),(54px,10px),(54px,20px),(22px,20px),(22px,52px),(10px,52px)];
+   material = ink; shade { ${shade} light = left; contrast = 2; }
+ }
+}`;
+  const { item, masks, materials } = parseSpriteSource(source, 'notch.ashfox');
+  const build = compileSpriteDocument({ item, masks, materials });
+  if (!build.ok) assert.fail(JSON.stringify(build.diagnostics));
+  const rgba = build.products[0]!.raster.rgba.copy();
+  const red = (x: number) => rgba[(32 * 64 + x) * 4]!;
+  assert.ok(red(10) > red(21), form);
+  assert.ok(red(22) < red(23) && red(23) < red(24) && red(24) < red(25), form);
+  assert.equal(red(25), red(40));
+  assert.equal(rgba[3], 0);
+}

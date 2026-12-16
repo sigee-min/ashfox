@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { compileSpriteDocument } from '../../src/compiler/sprite/compile';
-import { evaluatePattern, preparePattern } from '../../src/compiler/sprite/patterns';
+import { evaluatePattern, preparePattern } from '../../src/compiler/sprite/materialField';
 
 const SIZE = 64;
 

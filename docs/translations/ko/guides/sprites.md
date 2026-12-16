@@ -39,7 +39,7 @@
 
 ## 월드 식물 셀 등록하기
 
-다음 64×64 스프라이트를 `assets/sprites/flora/frond.ashfox`로 저장합니다.
+잎은 y축을 따라 노란색에서 녹색으로 바뀝니다. 가느다란 캡슐로 중앙 잎맥을 그립니다. 다음 64×64 스프라이트를 `assets/sprites/flora/frond.ashfox`로 저장합니다.
 
 {{source-code:3}}
 

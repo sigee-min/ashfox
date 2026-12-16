@@ -66,10 +66,9 @@ for (const preset of RAMP_PRESETS) {
   }
 }
 
-// A lifted shadow reaches the rendering floor when the base leaves room. A dark
-// base caps the lift and keeps its authored color.
-assert.deepEqual(generateHueShiftedRamp('#50565f', 'stone'), ['#1d2735', '#50565f', '#848a91']);
-assert.deepEqual(generateHueShiftedRamp('#252525', 'stone'), ['#1c1c1c', '#252525', '#545454']);
+// Shadows retain their full authored profile drop.
+assert.deepEqual(generateHueShiftedRamp('#50565f', 'stone'), ['#1b2533', '#50565f', '#848a91']);
+assert.deepEqual(generateHueShiftedRamp('#252525', 'stone'), ['#010101', '#252525', '#545454']);
 
 const unseen = { shale: { ...PRESET_PROFILES.stone } };
 for (const base of ['#50565f', '#80817f', '#252525', '#808080']) {
@@ -88,12 +87,11 @@ for (const base of ['#727982', '#8e8279']) {
   assert.ok(hueGap(dark.h, hexToOklch(light).h) > 4);
 }
 
-// The cyan seed would stop at [0, 44, 69] with the audit tolerance as its floor.
-// The pale seed already clears the rendering floor without a lift.
+// Selective outlines retain the derived dark color.
 for (const [seed, expected] of [
   [
     [0, 115, 161],
-    [0, 49, 77, 255],
+    [0, 14, 26, 255],
   ],
   [
     [195, 205, 220],
@@ -126,18 +124,10 @@ for (const [seed, expected] of [
   assert.deepEqual(Array.from(rgba.subarray(outlineOffset, outlineOffset + 4)), expected);
 }
 
-// Values on either side of the audit tolerance and the rendering floor, plus
-// the alpha cutoff. The gray at 36 also pins normalization before weighting.
-for (const [pixel, luminance, crushRate] of [
-  [[35, 35, 35, 127], 0.13725490196078433, 0],
-  [[35, 35, 35, 128], 0.13725490196078433, 1],
-  [[36, 36, 36, 255], 0.1411764705882353, 0],
-  [[0, 44, 69, 255], 0.1429435294117647, 0],
-  [[37, 37, 37, 255], 0.1450980392156863, 0],
-] as const) {
-  const stats = analyzeSpriteRaster(Uint8Array.from(pixel), 1, 1);
-  assert.equal(stats.lumP10, luminance);
-  assert.equal(stats.darkCrushRate, crushRate);
+// Dark authored pixels retain their original luminance at either alpha.
+for (const alpha of [127, 128, 255]) {
+  const stats = analyzeSpriteRaster(Uint8Array.of(35, 35, 35, alpha), 1, 1);
+  assert.equal(stats.lumP10, 0.13725490196078433);
 }
 
 // #R5-29: a 1-degree hue sweep yields continuous shadow and light hues for every preset,
@@ -416,8 +406,8 @@ for (let target = 0; target < 360; target += 15) {
 
   // The dark outer edge skips OKLCH, so rim conversion is exercised on a cold cache.
   for (const [green, hex, edge, rim] of [
-    [55.49, '#0037ff', [8, 39, 125, 128], [29, 88, 255, 255]],
-    [55.5, '#0038ff', [8, 39, 126, 128], [30, 89, 255, 255]],
+    [55.49, '#0037ff', [1, 18, 106, 128], [29, 88, 255, 255]],
+    [55.5, '#0038ff', [1, 19, 107, 128], [30, 89, 255, 255]],
   ] as const) {
     for (const [mode, innerRim, x, y, expected] of [
       ['sel_out', false, 5, 2, edge],

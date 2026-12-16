@@ -1,5 +1,5 @@
 import type { SpriteGrain, SpriteShade } from '../../project/sprite/contract';
-import { evaluatePattern, type PatternSample, type PreparedPattern } from './patterns';
+import { evaluatePattern, type PatternSample, type PreparedPattern } from './materialField';
 import { sampleRampLut } from './ramp';
 import { type RampLut } from './rampLut';
 import { evaluateMaterialShade, finalTone, grainDelta, type PreparedShadeLight } from './shade';
@@ -112,8 +112,6 @@ export const evaluateCellSample = (
       y: input.shadeY,
       lx: input.lx,
       ly: input.ly,
-      bw: input.bw,
-      bh: input.bh,
       sdfDist: input.sdfDist,
       gradX: input.gradX,
       gradY: input.gradY,

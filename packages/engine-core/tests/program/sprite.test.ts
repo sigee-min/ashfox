@@ -70,7 +70,7 @@ if (!built.ok) throw new Error('expected sprite build');
 const prod = built.products[0]!;
 assert.equal(
   createHash('sha256').update(prod.raster.rgba.copy()).digest('hex'),
-  'b4d2c392cd421be32444a14b9e8b82e11cd0563f1954ce7e0b466485ea9a970e',
+  'dbd896c0d427df52f6e36808d7999a201de640179ce8bd0be403f65997dd00ce',
 );
 assert.equal(prod.receipt.width, 128);
 assert.equal(prod.receipt.height, 128);
@@ -135,10 +135,6 @@ if (tileBuilt.ok) {
 const round = { form: 'round' as const, light: 'top_left' as const, contrast: 2, specular: 0 };
 const evalTone = (
   shade: Parameters<typeof evaluateMaterialShade>[0]['shade'],
-  lx: number,
-  ly: number,
-  bw: number,
-  bh: number,
   x: number,
   y: number,
 ) =>
@@ -147,22 +143,20 @@ const evalTone = (
       shade,
       x,
       y,
-      lx,
-      ly,
-      bw,
-      bh,
-      sdfDist: -2,
-      gradX: 0,
-      gradY: 0,
+      lx: x,
+      ly: y,
+      sdfDist: -0.5,
+      gradX: Math.sign(x - 2) * Math.SQRT1_2,
+      gradY: Math.sign(y - 2) * Math.SQRT1_2,
       spineT: 0.5,
       spinePerp: 0,
       hasSpine: false,
     }).tone,
   );
-assert.ok(evalTone(round, 0, 0, 5, 5, 0, 0) >= 3);
-assert.equal(evalTone(round, 4, 4, 5, 5, 4, 4), 0);
-assert.equal(evalTone({ ...round, light: 'bottom_right' }, 0, 0, 5, 5, 0, 0), 0);
-assert.equal(evalTone({ ...round, contrast: 0 }, 0, 0, 5, 5, 0, 0), 2);
+assert.ok(evalTone(round, 0, 0) >= 3);
+assert.equal(evalTone(round, 4, 4), 0);
+assert.equal(evalTone({ ...round, light: 'bottom_right' }, 0, 0), 0);
+assert.equal(evalTone({ ...round, contrast: 0 }, 0, 0), 2);
 assert.equal(
   grainDelta({ mode: 'clustered', amount: 1, seed: 23 }, 0, 0),
   grainDelta({ mode: 'clustered', amount: 1, seed: 23 }, 1, 1),
@@ -177,8 +171,6 @@ const bladeShadeLeft = evaluateMaterialShade({
   y: 40,
   lx: 10,
   ly: 10,
-  bw: 60,
-  bh: 60,
   sdfDist: -3,
   gradX: -0.7,
   gradY: -0.7,
@@ -192,8 +184,6 @@ const bladeShadeRight = evaluateMaterialShade({
   y: 40,
   lx: 10,
   ly: 10,
-  bw: 60,
-  bh: 60,
   sdfDist: -3,
   gradX: 0.7,
   gradY: 0.7,
@@ -388,7 +378,7 @@ for (const [form, model] of [
   const original = renderShadedPartAt(form, model, 12, 16, 1);
   const scaled = renderShadedPartAt(form, model, 16, 20, 3);
   const cropped = renderShadedPartAt(form, model, -25, 68, 3);
-  assert.ok(original(8, 12)[0]! > original(24, 15)[0]!, `${form}/${model} has directional light`);
+  assert.ok(original(3, 12)[0]! > original(28, 12)[0]!, `${form}/${model} has directional light`);
   for (const [x, y] of [
     [8, 12],
     [16, 9],

@@ -7,8 +7,6 @@ export interface ShadeSampleInput {
   readonly y: number;
   readonly lx: number;
   readonly ly: number;
-  readonly bw: number;
-  readonly bh: number;
   readonly sdfDist: number;
   readonly gradX: number;
   readonly gradY: number;
@@ -80,23 +78,16 @@ const bladeNormalAndRidge = (
 export const shadeMetalOrBlade = (inp: ShadeSampleInput, relief: number): ShadeResult => {
   const [L0, L1, L2] = inp.lightVec;
   const edgeD = Math.max(0, -inp.sdfDist);
-  const bevelW = inp.shade.bevel_width ?? Math.max(2.5, Math.min(inp.bw, inp.bh) * 0.14);
+  const bevelW = inp.shade.bevel_width ?? 4;
   const { n, ridgeCatch } = bladeNormalAndRidge(inp, edgeD, bevelW);
   const [nx, ny, nz] = n;
   const ndotl = nx * L0 + ny * L1 + nz * L2;
   const spec = blinnSpec(nx, ny, nz, inp.halfVec, 24) * (0.45 + 0.35 * inp.shade.specular);
   const anisoCoord = inp.hasSpine ? inp.spineT * 18 : (inp.lx * 0.7 + inp.ly * 0.7) * 0.25;
   const anisoBand = Math.pow(Math.abs(Math.sin(anisoCoord)), 3) * 0.28;
-  const edgeRim = edgeD > 0.3 && edgeD < 2.4 && nx * L0 + ny * L1 > 0.1 ? 0.36 : 0;
   const contrastScale = 0.65 + 0.28 * inp.shade.contrast;
-  const tone = clamp(
-    2.0 + (ndotl - 0.45) * 3.1 * contrastScale + anisoBand + edgeRim + relief,
-    0,
-    4,
-  );
-  const specBoost = clamp01(
-    ridgeCatch * 0.75 + spec * (0.55 + 0.22 * inp.shade.specular) + (edgeRim > 0 ? 0.32 : 0),
-  );
+  const tone = clamp(2.0 + (ndotl - 0.45) * 3.1 * contrastScale + anisoBand + relief, 0, 4);
+  const specBoost = clamp01(ridgeCatch * 0.75 + spec * (0.55 + 0.22 * inp.shade.specular));
   return { tone, specBoost };
 };
 
@@ -105,30 +96,16 @@ const materialSpecular = (shade: LitSpriteShade): number => 0.4 + 0.3 * shade.sp
 export const shadeGlass = (inp: ShadeSampleInput, relief: number): ShadeResult => {
   const [L0, L1, L2] = inp.lightVec;
   const edgeD = Math.max(0, -inp.sdfDist);
-  const radHint = Math.max(4, Math.min(inp.bw, inp.bh) * 0.48);
-  const depth = clamp01(edgeD / radHint);
-  const rimSlope = 1 - smoothstep01(clamp01(edgeD / Math.max(4, radHint * 0.45)));
-  const [nx, ny, nz] = norm3(
-    inp.gradX * rimSlope * 0.88,
-    inp.gradY * rimSlope * 0.88,
-    Math.max(0.25, 1 - rimSlope * 0.55),
-  );
+  const depth = 1 - Math.exp(-edgeD / 10);
+  const slope = 1 - depth;
+  const [nx, ny, nz] = norm3(inp.gradX * slope, inp.gradY * slope, 1 - 0.55 * slope);
   const fresnel = Math.pow(1 - nz, 1.55);
-  const u = (inp.lx + 0.5) / Math.max(1, inp.bw) - 0.5;
-  const v = (inp.ly + 0.5) / Math.max(1, inp.bh) - 0.5;
-  const rDist = Math.hypot(u, v);
-  const arcAngle = Math.atan2(v, u);
-  const streak =
-    Math.exp(-Math.pow((rDist - 0.33) / 0.065, 2)) *
-    Math.exp(-Math.pow((arcAngle + Math.PI * 0.72) / 0.45, 2));
-  const causticBounce =
-    Math.exp(-Math.pow((rDist - 0.36) / 0.08, 2)) *
-    Math.exp(-Math.pow((arcAngle - Math.PI * 0.28) / 0.55, 2));
-  const contactDark = (v > 0.32 ? (v - 0.32) * 2.2 : 0) + (v < -0.36 ? (-0.36 - v) * 1.4 : 0);
+  const streak = blinnSpec(nx, ny, nz, inp.halfVec, 32);
+  const causticBounce = Math.max(0, -nx * L0 - ny * L1) * fresnel;
   const ndotl = nx * L0 + ny * L1 + nz * L2;
   const interior = 1.4 + ndotl * 0.9 - (1 - depth) * 0.25;
   const contrastScale = 0.6 + 0.2 * inp.shade.contrast;
-  const rawTone = interior + fresnel * 1.9 + causticBounce * 1.15 - contactDark;
+  const rawTone = interior + fresnel * 1.9 + causticBounce * 1.15;
   const tone = clamp(2.0 + (rawTone - 2.0) * contrastScale + relief, 0.15, 4);
   const specBoost = clamp01(
     (streak * 0.95 + fresnel * 0.42 + causticBounce * 0.32) * materialSpecular(inp.shade),
@@ -138,19 +115,11 @@ export const shadeGlass = (inp: ShadeSampleInput, relief: number): ShadeResult =
 
 export const shadeGem = (inp: ShadeSampleInput, relief: number): ShadeResult => {
   const [L0, L1, L2] = inp.lightVec;
-  const u = (2 * inp.lx + 1 - inp.bw) / Math.max(1, inp.bw);
-  const v = (2 * inp.ly + 1 - inp.bh) / Math.max(1, inp.bh);
-  const r = Math.hypot(u, v);
-  let nx = 0;
-  let ny = 0;
-  let nz = 1;
-  if (r < 0.36) {
-    [nx, ny, nz] = norm3(-0.08, -0.08, 0.99);
-  } else {
-    const sector = Math.floor((Math.atan2(v, u) + Math.PI) / (Math.PI / 4)) & 7;
-    const fa = ((sector + 0.5) * Math.PI) / 4 - Math.PI;
-    [nx, ny, nz] = norm3(Math.cos(fa) * 0.82, Math.sin(fa) * 0.82, 0.57);
-  }
+  const r = Math.exp(Math.min(0, inp.sdfDist) / 8);
+  const u = inp.gradX * r,
+    v = inp.gradY * r;
+  const angle = (Math.round((Math.atan2(v, u) * 4) / Math.PI) * Math.PI) / 4;
+  const [nx, ny, nz] = r < 0.36 ? norm3(0, 0, 1) : norm3(Math.cos(angle), Math.sin(angle), 0.7);
   const ndotl = nx * L0 + ny * L1 + nz * L2;
   const caustic = clamp01((u * L0 + v * L1) * 1.2 + 0.15) * (r > 0.2 && r < 0.8 ? 1 : 0.4);
   const spec = blinnSpec(nx, ny, nz, inp.halfVec, 48);
@@ -166,15 +135,14 @@ export const shadeGem = (inp: ShadeSampleInput, relief: number): ShadeResult => 
 export const shadeEmboss = (inp: ShadeSampleInput, relief: number): ShadeResult => {
   const [L0, L1, L2] = inp.lightVec;
   const edgeD = Math.max(0, -inp.sdfDist);
-  const bevelW = inp.shade.bevel_width ?? Math.max(3, Math.min(inp.bw, inp.bh) * 0.16);
+  const bevelW = inp.shade.bevel_width ?? 4;
   const t = clamp01(edgeD / bevelW);
   const slope = Math.cos(t * Math.PI * 0.5);
   const [nx, ny, nz] = norm3(inp.gradX * slope * 0.86, inp.gradY * slope * 0.86, 0.52 + 0.48 * t);
   const ndotl = nx * L0 + ny * L1 + nz * L2;
-  const creviceAo = edgeD < 1.8 ? (1 - edgeD / 1.8) * 0.85 : 0;
   const spec = blinnSpec(nx, ny, nz, inp.halfVec, 20) * (0.45 + 0.3 * inp.shade.specular);
   const contrastScale = 0.65 + 0.26 * inp.shade.contrast;
-  const tone = clamp(2.1 + (ndotl - 0.48) * 3.0 * contrastScale - creviceAo + relief, 0.1, 4);
+  const tone = clamp(2.1 + (ndotl - 0.48) * 3.0 * contrastScale + relief, 0.1, 4);
   const specBoost = clamp01(
     spec * (0.5 + 0.2 * inp.shade.specular) + (slope > 0.65 && ndotl > 0.7 ? 0.25 : 0),
   );
@@ -183,22 +151,12 @@ export const shadeEmboss = (inp: ShadeSampleInput, relief: number): ShadeResult 
 
 export const shadeUiFrame = (inp: ShadeSampleInput, relief: number): ShadeResult => {
   const [L0, L1, L2] = inp.lightVec;
-  const bevelW = inp.shade.bevel_width ?? Math.max(4, Math.min(inp.bw, inp.bh) * 0.14);
-  const dL = inp.lx;
-  const dR = inp.bw - 1 - inp.lx;
-  const dT = inp.ly;
-  const dB = inp.bh - 1 - inp.ly;
-  const dMin = Math.min(dL, dR, dT, dB);
-  if (dMin >= bevelW) return { tone: 2.0, specBoost: 0 };
+  const bevelW = inp.shade.bevel_width ?? 4;
+  const dMin = Math.max(0, -inp.sdfDist);
+  if (dMin >= bevelW) return { tone: 2, specBoost: 0 };
   const groove = dMin >= bevelW - 2.2 ? 0.85 : 0;
-  const rimEdge = dMin < 2.0 ? 0.55 : 0.28;
-  let nx = 0;
-  let ny = 0;
-  if (dL === dMin) nx = -rimEdge;
-  else if (dR === dMin) nx = rimEdge;
-  if (dT === dMin) ny = -rimEdge;
-  else if (dB === dMin) ny = rimEdge;
-  const [fnx, fny, fnz] = norm3(nx, ny, 0.78);
+  const slope = 1 - smoothstep01(dMin / bevelW);
+  const [fnx, fny, fnz] = norm3(inp.gradX * slope, inp.gradY * slope, 0.78);
   const ndotl = fnx * L0 + fny * L1 + fnz * L2;
   const contrastScale = 0.6 + 0.2 * inp.shade.contrast;
   const tone = clamp(2.05 + ((ndotl - 0.45) * 2.4 - groove) * contrastScale + relief, 0.25, 3.85);

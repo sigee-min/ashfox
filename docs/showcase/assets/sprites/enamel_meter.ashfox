@@ -1,82 +1,82 @@
 ashfox 1
 sprite enamel_meter {
-  export resource tint_a : material { ramp { mode = auto; base = #334456; preset = warm; } }
-  export resource tint_b : material { ramp { mode = auto; base = #2eb4aa; preset = warm; } }
-  export resource tint_c : material { ramp { mode = auto; base = #fff3cd; preset = warm; } }
-  export resource tint_d : material { ramp { mode = auto; base = #f4b448; preset = warm; } }
-  export resource tint_e : material { ramp { mode = auto; base = #e95135; preset = warm; } }
+  export resource tint_a : material { ramp { mode = auto; base = #334456; preset = metal; } }
+  export resource tint_b : material { ramp { mode = auto; base = #2eb4aa; preset = metal; } }
+  export resource tint_c : material { ramp { mode = auto; base = #fff3cd; preset = cool; } }
+  export resource tint_d : material { ramp { mode = auto; base = #f4b448; preset = metal; } }
+  export resource tint_e : material { ramp { mode = auto; base = #e95135; preset = vivid; } }
 
   profile = icon;
-  canvas = (64px, 64px);
+  canvas = (128px, 128px);
   preview inspect { sheet = inspect; }
 
   rect body {
-    at = (5px, 11px); size = (54px, 43px); radius = 10px;
-    material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+    at = (10px, 22px); size = (108px, 86px); radius = 20px;
+    material = tint_b; shade { form = round; model = emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
   }
   rect inset {
-    at = (9px, 15px); size = (46px, 32px); radius = 7px;
+    at = (18px, 30px); size = (92px, 64px); radius = 14px;
     material = tint_a; shade { form = flat; }
   }
   rect face {
-    at = (11px, 17px); size = (42px, 28px); radius = 6px;
+    at = (22px, 34px); size = (84px, 56px); radius = 12px;
     material = tint_c; shade { form = flat; }
   }
   capsule marker_0 {
-    from = (18.25px, 34.01px); to = (14.58px, 32.41px); radius = 1px;
+    from = (36.5px, 68.02px); to = (29.16px, 64.82px); radius = 2px;
     material = tint_a; shade { form = flat; }
   }
   capsule marker_1 {
-    from = (20.54px, 30.33px); to = (17.48px, 27.75px); radius = 1px;
+    from = (41.08px, 60.66px); to = (34.96px, 55.5px); radius = 2px;
     material = tint_a; shade { form = flat; }
   }
   capsule marker_2 {
-    from = (23.78px, 27.45px); to = (21.59px, 24.11px); radius = 1px;
+    from = (47.56px, 54.9px); to = (43.18px, 48.22px); radius = 2px;
     material = tint_a; shade { form = flat; }
   }
   capsule marker_3 {
-    from = (27.71px, 25.63px); to = (26.57px, 21.79px); radius = 1px;
+    from = (55.42px, 51.26px); to = (53.14px, 43.58px); radius = 2px;
     material = tint_a; shade { form = flat; }
   }
   capsule marker_4 {
-    from = (32.0px, 25.0px); to = (32.0px, 21.0px); radius = 1px;
+    from = (64px, 50px); to = (64px, 42px); radius = 2px;
     material = tint_a; shade { form = flat; }
   }
   capsule marker_5 {
-    from = (36.29px, 25.63px); to = (37.43px, 21.79px); radius = 1px;
+    from = (72.58px, 51.26px); to = (74.86px, 43.58px); radius = 2px;
     material = tint_a; shade { form = flat; }
   }
   capsule marker_6 {
-    from = (40.22px, 27.45px); to = (42.41px, 24.11px); radius = 1px;
+    from = (80.44px, 54.9px); to = (84.82px, 48.22px); radius = 2px;
     material = tint_e; shade { form = flat; }
   }
   capsule marker_7 {
-    from = (43.46px, 30.33px); to = (46.52px, 27.75px); radius = 1px;
+    from = (86.92px, 60.66px); to = (93.04px, 55.5px); radius = 2px;
     material = tint_e; shade { form = flat; }
   }
   capsule marker_8 {
-    from = (45.75px, 34.01px); to = (49.42px, 32.41px); radius = 1px;
+    from = (91.5px, 68.02px); to = (98.84px, 64.82px); radius = 2px;
     material = tint_e; shade { form = flat; }
   }
   polygon pointer {
-    points = [(29px, 39px), (45px, 22px), (35px, 41px)];
+    points = [(58px, 78px), (90px, 44px), (70px, 82px)];
     material = tint_e; shade { form = flat; }
   }
   ellipse hub {
-    at = (32px, 40px); rx = 5px; ry = 5px;
-    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+    at = (64px, 80px); rx = 10px; ry = 10px;
+    material = tint_a; shade { form = round; model = emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
   }
   rect lamp_0 {
-    at = (23px, 49px); size = (4px, 2px); radius = 1px;
-    material = tint_d; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+    at = (46px, 98px); size = (8px, 4px); radius = 2px;
+    material = tint_d; shade { form = round; model = emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
   }
   rect lamp_1 {
-    at = (30px, 49px); size = (4px, 2px); radius = 1px;
-    material = tint_d; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+    at = (60px, 98px); size = (8px, 4px); radius = 2px;
+    material = tint_d; shade { form = round; model = emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
   }
   rect lamp_2 {
-    at = (37px, 49px); size = (4px, 2px); radius = 1px;
-    material = tint_d; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+    at = (74px, 98px); size = (8px, 4px); radius = 2px;
+    material = tint_d; shade { form = round; model = emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
   }
-  outline edge { mode = sel_out; strength = 2; inner_rim = true; }
+  outline edge { mode = sel_out; strength = 2; inner_rim = false; }
 }

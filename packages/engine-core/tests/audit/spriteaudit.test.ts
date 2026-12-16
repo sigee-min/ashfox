@@ -129,7 +129,7 @@ for (const [decoded, x, y, rgba] of [
   assert.deepEqual([...decoded.rgba.subarray(i, i + 4)], rgba, `sheet pixel at ${x},${y}`);
 }
 
-// 3. Flat crushed-black single square fails hard gates & quality threshold.
+// 3. Flat low-contrast square fails hard gates & quality threshold.
 const badSprite = compileFromSource(`ashfox 1
 sprite bad_box {
   export resource pitch : material { ramp { mode = explicit; colors = [#050505, #080808, #0c0c0c]; } }
@@ -143,7 +143,7 @@ sprite bad_box {
 }`);
 const badAudit = evaluateSpriteQuality(badSprite);
 assert.equal(badAudit.passed, false);
-assert.ok(badAudit.hardGates.some((g) => g.id === 'no_crushed_blacks' && !g.passed));
+assert.equal(badSprite.raster.rgba.at((32 * 64 + 32) * 4), 8);
 assert.ok(badAudit.hardGates.some((g) => g.id === 'tonal_contrast_headroom' && !g.passed));
 assert.match(formatSpriteGateFailure('bad_box', badAudit), /failed quality gate/);
 
@@ -185,7 +185,7 @@ sprite skewed_panel {
     at = (4px, 4px); size = (120px, 120px);
     material = bezel;
     shade { form = bevel; light = top_left; contrast = 3; axis = [(4px, 64px), (124px, 64px)]; }
-    pattern gradient { axis = x; dither = false; }
+    pattern gradient { axis = x; dither = true; }
   }
 }`);
 const skewedUiAudit = evaluateSpriteQuality(skewedUiPanel);

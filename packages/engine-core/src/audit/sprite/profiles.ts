@@ -5,7 +5,6 @@ import {
   type CanonicalTextureRaster,
 } from '../../textures/textureRecipe/raster';
 import type { AuditSubmetric } from '../contract';
-import type { SpriteAuditInput } from './contract';
 import { nonTileEdgeDefinitionScore } from './metrics';
 import { analyzeSpriteRaster, colorDist, type SpriteRasterStats } from './stats';
 
@@ -300,10 +299,7 @@ export const isCoverageValid = (profile: SpriteProfile, ratio: number): boolean 
   return ratio >= min && ratio <= max;
 };
 
-const uiNineSliceMetrics = (
-  sprite: Pick<SpriteAuditInput, 'telemetry'>,
-  s: ProfileStats<'ui_9slice'>,
-): readonly SpriteMetricSpec[] => {
+const uiNineSliceMetrics = (s: ProfileStats<'ui_9slice'>): readonly SpriteMetricSpec[] => {
   const ns = s.nineSliceCenter;
   return [
     spriteMetric(
@@ -327,13 +323,10 @@ const uiNineSliceMetrics = (
       `uniformity=${ns.uniformity.toFixed(2)}`,
     ),
     spriteMetric(
-      'Separate the panel frame from fill with clear value/hue contrast and define the rim with a clean outline.',
+      'Separate frame and fill with clear contrast and smooth the silhouette.',
       'sprite.definition',
-      'Frame & Rim Definition',
-      Math.max(
-        nonTileEdgeDefinitionScore(sprite.telemetry, s),
-        ramp(s.frameFillSeparation, 0.08, 0.25),
-      ),
+      'Frame Definition',
+      Math.max(nonTileEdgeDefinitionScore(s), ramp(s.frameFillSeparation, 0.08, 0.25)),
       12,
       s.frameFillSeparation,
       0.2,
@@ -342,10 +335,7 @@ const uiNineSliceMetrics = (
   ];
 };
 
-const crosshairMetrics = (
-  sprite: Pick<SpriteAuditInput, 'telemetry'>,
-  s: ProfileStats<'crosshair'>,
-): readonly SpriteMetricSpec[] => [
+const crosshairMetrics = (s: ProfileStats<'crosshair'>): readonly SpriteMetricSpec[] => [
   spriteMetric(
     'Adjust reticle arm width and length for a readable footprint without filling the canvas.',
     'sprite.coverage',
@@ -367,21 +357,18 @@ const crosshairMetrics = (
     `sym=${s.symmetryScore.toFixed(2)}`,
   ),
   spriteMetric(
-    'Increase reticle contrast with a bright core or define the rim with a clean outline.',
+    'Increase reticle contrast and remove stray spikes.',
     'sprite.definition',
-    'Reticle Contrast & Rim',
-    Math.max(nonTileEdgeDefinitionScore(sprite.telemetry, s), ramp(s.lumRange, 0.22, 0.55)),
+    'Reticle Contrast & Edges',
+    Math.max(nonTileEdgeDefinitionScore(s), ramp(s.lumRange, 0.22, 0.55)),
     12,
-    sprite.telemetry.outlinePixels,
-    12,
-    `outline=${sprite.telemetry.outlinePixels}px`,
+    s.lumRange,
+    0.55,
+    `range=${s.lumRange.toFixed(2)}`,
   ),
 ];
 
-const hudBarMetrics = (
-  sprite: Pick<SpriteAuditInput, 'telemetry'>,
-  s: ProfileStats<'hud_bar'>,
-): readonly SpriteMetricSpec[] => [
+const hudBarMetrics = (s: ProfileStats<'hud_bar'>): readonly SpriteMetricSpec[] => [
   spriteMetric(
     'Adjust bar footprint to occupy enough canvas without crowding its edges.',
     'sprite.coverage',
@@ -403,14 +390,14 @@ const hudBarMetrics = (
     `sep=${s.frameFillSeparation.toFixed(2)}`,
   ),
   spriteMetric(
-    'Use a readable bevel or outline to define bar edges.',
+    'Smooth spikes along bar edges.',
     'sprite.definition',
-    'Bevel & Outline Read',
-    nonTileEdgeDefinitionScore(sprite.telemetry, s),
+    'Bar Edges',
+    nonTileEdgeDefinitionScore(s),
     12,
-    sprite.telemetry.outlinePixels,
-    12,
-    `outline=${sprite.telemetry.outlinePixels}px`,
+    s.edgeSpikeCount,
+    0,
+    `spikes=${s.edgeSpikeCount}`,
   ),
 ];
 
@@ -451,12 +438,11 @@ const decalMetrics = (s: SpriteRasterStats): readonly SpriteMetricSpec[] => {
 };
 
 export const specialSilhouetteMetrics = (
-  sprite: Pick<SpriteAuditInput, 'telemetry'>,
   s: SpriteAuditRasterStats,
 ): readonly SpriteMetricSpec[] | null => {
-  if (s.profile === 'ui_9slice') return uiNineSliceMetrics(sprite, s);
-  if (s.profile === 'crosshair') return crosshairMetrics(sprite, s);
-  if (s.profile === 'hud_bar') return hudBarMetrics(sprite, s);
+  if (s.profile === 'ui_9slice') return uiNineSliceMetrics(s);
+  if (s.profile === 'crosshair') return crosshairMetrics(s);
+  if (s.profile === 'hud_bar') return hudBarMetrics(s);
   if (s.profile === 'decal') return decalMetrics(s);
   return null;
 };

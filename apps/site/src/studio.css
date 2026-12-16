@@ -293,10 +293,13 @@
   animation: studio-shimmer 1.4s linear infinite;
 }
 
+.asset-card-media img[data-filter="nearest"] {
+  image-rendering: pixelated;
+}
+
 .asset-card-media img.thumb-pixel {
   width: 46%;
   height: 46%;
-  image-rendering: pixelated;
 }
 
 .asset-card-media img.thumb-wave {
@@ -927,13 +930,11 @@
 
 .inspector-sprite-preview {
   display: block;
-  image-rendering: pixelated;
 }
 
 .inspector-tile-grid {
   outline: 1px solid var(--line-strong);
   background-repeat: repeat;
-  image-rendering: pixelated;
 }
 
 .nineslice-stage,
@@ -956,7 +957,6 @@
   display: grid;
   place-items: center;
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
-  image-rendering: pixelated;
 }
 
 .nineslice-caption {
@@ -1033,7 +1033,6 @@
 .crosshair-preview img {
   width: 64px;
   height: 64px;
-  image-rendering: pixelated;
 }
 
 /* ---------- Audio stage ---------- */

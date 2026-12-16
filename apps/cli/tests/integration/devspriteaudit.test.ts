@@ -92,6 +92,18 @@ const verifyFixture = async (fixture: (typeof FIXTURES)[number]): Promise<void> 
 
   const inspected = await tracePreparation(rgbaBytes, () => inspect(cloned));
   assert.deepEqual((inspected.value as { readonly audit: unknown }).audit, expectedAudit);
+  const { evidence, evidenceRecords } = inspected.value as {
+    evidence: (number | null)[];
+    evidenceRecords: typeof sprite.evidence;
+  };
+  assert.deepEqual(
+    evidence.map((index) => (index === null ? null : evidenceRecords[index])),
+    sprite.evidence,
+  );
+  assert.equal(
+    new Set(evidenceRecords.map((record) => JSON.stringify(record))).size,
+    evidenceRecords.length,
+  );
   assert.equal(inspected.encodes, 0);
   assert.equal(inspected.audits, 0);
   assert.equal(inspected.allocations, 0);

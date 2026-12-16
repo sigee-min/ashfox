@@ -11,7 +11,7 @@ import { clearRgbaCell, paintSdfRegion, SILHOUETTE_RGB, type Canvas, type Stage 
 import type { SpritePixelEvidence } from './contract';
 import { applySmoothOutline } from './outline';
 import { rasterizePartMaskSdf } from './partMask';
-import { preparePattern, type PreparedPattern } from './patterns';
+import { preparePattern, type PreparedPattern } from './materialField';
 
 import type { RampLut } from './rampLut';
 import { evalShapeSdf } from '../../textures/shape/sdf';
@@ -200,6 +200,44 @@ const rasterizeShapeOrPart = (
   );
 };
 
+const overlapsPaint = (
+  { width, sdf, bounds: [left, top, right, bottom] }: RasterizedSdf,
+  receiver: Float32Array,
+): boolean => {
+  for (let y = top; y < bottom; y++) {
+    for (let i = y * width + left; i < y * width + right; i++) {
+      if (sdf[i]! < 0 && receiver[4 * i + 3]! > 0) return true;
+    }
+  }
+  return false;
+};
+
+// Use the layer SDF before the next rasterization reuses its storage.
+const shadeContact = (canvases: readonly Canvas[], region: RasterizedSdf, alpha: number): void => {
+  const {
+    width,
+    height,
+    sdf,
+    bounds: [left, top, right, bottom],
+  } = region;
+  const receiver = canvases[0]!.rgba;
+  if (!overlapsPaint(region, receiver)) return;
+  const shaded = canvases.filter((canvas) => canvas.stage !== 'silhouette');
+  for (let y = Math.max(0, top - 3); y < Math.min(height, bottom + 3); y++) {
+    for (let x = Math.max(0, left - 3); x < Math.min(width, right + 3); x++) {
+      const i = y * width + x;
+      const d = sdf[i]!;
+      if (d < 0 || d >= 3 || !receiver[i * 4 + 3]) continue;
+      const visibility = 1 - 0.24 * alpha * (1 - d / 3) ** 2;
+      for (const { rgba } of shaded) {
+        rgba[i * 4] *= visibility;
+        rgba[i * 4 + 1] *= visibility;
+        rgba[i * 4 + 2] *= visibility;
+      }
+    }
+  }
+};
+
 const applyShapeOrPartLayer = (
   geo: GeometryState,
   canvases: readonly Canvas[],
@@ -213,12 +251,11 @@ const applyShapeOrPartLayer = (
   const inset = layer.inset ?? 0;
   const retainSdf = shouldRetainLayerSdf(geo, layer.id, idx);
   const fullSdfDomain = retainSdf && geo.fullSdfClipTargets.has(layer.id);
+  const contact = idx > 0 && shadeNeedsSdfGradient(layer.shade);
   const region = rasterizeShapeOrPart(geo, layer, clipField, inset, retainSdf, fullSdfDomain);
+  if (contact) shadeContact(canvases, region, layer.alpha ?? 1);
   if (retainSdf) geo.layerSdfs.set(layer.id, region.sdf);
-  const partSpace =
-    layer.op === 'part'
-      ? { at: layer.at, scale: layer.scale ?? 1, size: geo.masks.get(layer.mask)! }
-      : undefined;
+  const partSpace = layer.op === 'part' ? { at: layer.at, scale: layer.scale ?? 1 } : undefined;
   paintSdfRegion(
     canvases,
     region,

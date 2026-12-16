@@ -238,7 +238,7 @@ const main = async () => {
       );
     }
     if (asset.kind === 'sprite') {
-      assert.equal(asset.width, 64);
+      assert.equal(asset.width, 128);
       assert.equal(asset.pixelsPerUnit, 16);
       assert.equal(asset.filter, 'nearest');
     }

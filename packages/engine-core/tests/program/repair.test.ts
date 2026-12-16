@@ -43,9 +43,9 @@ mistakes('sounds', 'glass_chime', [
 mistakes('sprites', 'column_basalt', [
   ['profile = tile;', ''],
   ['cells = 4;', ''],
-  ['64px', '64u'],
-  ['2px', '2b'],
-  ['canvas = (64px', 'canvs = (64u'],
+  ['128px', '128u'],
+  ['edge_width = 4px', 'edge_width = 4b'],
+  ['canvas = (128px', 'canvs = (128u'],
 ]);
 mistakes('vfx', 'sand_eddy', [
   ['core = #ffe9ac;', ''],

@@ -601,7 +601,7 @@
       "audio": "wav",
       "unitsPerMeter": 1,
       "pixelsPerUnit": 16,
-      "spriteFilter": "nearest",
+      "spriteFilter": "linear",
       "assets": [
         {
           "id": "models.climbing_gecko",
@@ -763,7 +763,7 @@
       "audio": "ogg",
       "unitsPerMeter": 1,
       "pixelsPerUnit": 16,
-      "spriteFilter": "nearest",
+      "spriteFilter": "linear",
       "assets": [
         {
           "id": "sounds.evening_marsh",
@@ -800,7 +800,7 @@
       "audio": "wav",
       "unitsPerMeter": 1,
       "pixelsPerUnit": 16,
-      "spriteFilter": "nearest",
+      "spriteFilter": "linear",
       "assets": [
         {
           "id": "models.tideline_heron",

@@ -247,7 +247,8 @@ const paintWithTrackingCounts = <T>(paint: () => T) => {
     });
     const shade: Record<string, unknown> = require('../../src/compiler/sprite/shade');
     for (const [target, fn] of [
-      [require('../../src/compiler/sprite/patterns'), 'evaluatePattern'],
+      [require('../../src/compiler/sprite/materialField'), 'evaluatePattern'],
+      [require('../../src/compiler/sprite/pixel'), 'evaluateCellSample'],
       [shade, 'prepareShadeLight'],
       [shade, 'evaluateMaterialShade'],
       [shade, 'grainDelta'],
@@ -301,7 +302,10 @@ assert.equal(staged.final.telemetry.clipLayerCount, 2);
 // per covered cell across all 4 stages; RGB never resolved for silhouette and shared by grain/final.
 assert.equal(evals.get('paintSdfRegion'), 5);
 assert.equal(evals.get('prepareShadeLight'), 3);
-assert.ok(evals.get('evaluatePattern')! > 0 && evals.get('evaluatePattern')! <= finalShadedPixels);
+assert.ok(
+  evals.get('evaluatePattern')! > 0 &&
+    evals.get('evaluatePattern')! <= evals.get('evaluateCellSample')!,
+);
 assert.ok(
   evals.get('evaluateMaterialShade')! > 0 &&
     evals.get('evaluateMaterialShade')! <= finalShadedPixels,
@@ -366,18 +370,18 @@ assert.deepEqual(coverage({ ...fill, alpha: 0.0015 }), [0, 0, 0]);
 //    and blade ridge width). `sheen` and `occupied_speck` are overlay patterns that shade from the
 //    preceding layer's tone, so all four rasters depend on each stage tracking base tones correctly.
 const expectedProduct = {
-  final: 'sha256:ae6c518222c053c0620c7052da54f5220f61455244530542ec6b84a8e71fc60d',
-  silhouette: 'sha256:ef0e5effcba8f3984f33e5674eec9d9c0ebee5c59aa347dad02c920f95b20b5e',
-  shade: 'sha256:24c192ecc398ae9b7464d72500efb281793f0d54c37ae9269122dab20fdc1d93',
-  grain: 'sha256:f7c73b2d15849f735a27d6f9acb5c41b275583e1374f6982a3f334164c2fd505',
-  evidence: 'sha256:283c46fcea26d1838b5248cd069e8258a7140a8479f02a13a1da0297cdd1df19',
+  final: 'sha256:36924bce93aa1addceda5f933aded9202ad36d31ebfe79a47702f643c22ecebf',
+  silhouette: 'sha256:8e4e79b69227a4fa7c7ec47500aed56dac231b695aae5d4d1f98c9a3d38f3fc6',
+  shade: 'sha256:eca914fc1a8b23a6d6f4ba7e01b935ebda52f9d6e6721a8a87d2313648873738',
+  grain: 'sha256:6bb9294932d33399f7b9cdebda2821019217e9f175b18eff0e8fe06cf5773adb',
+  evidence: 'sha256:482295f6c1b1fa2baa7afc704419de8ff11bb230b436b0a7756761b0df5c8f21',
   telemetry: {
     width: 64,
     height: 64,
     profile: 'item',
-    opaquePixels: 1419,
+    opaquePixels: 1418,
     layerCount: 7,
-    authoredPatternPixels: 635,
+    authoredPatternPixels: 292,
     outlinePixels: 164,
     materialCount: 3,
     hasRimHighlight: true,

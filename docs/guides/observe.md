@@ -78,6 +78,8 @@ npx --no-install ashfox render fox.ashfox --view wag --output wag.gif
 
 Use new filenames when repeating these commands. Sound checking returns compiled variant metadata plus a quantitative `audit` report; declaring `preview inspect { sheet = inspect; }` renders a pure-CPU 800×520 4-panel sheet without Chrome, while single-variant `render` captures a peak-envelope waveform. Sprite checking returns the receipt, pixel ownership evidence, and a quantitative `audit` report; declaring `preview inspect { sheet = inspect; }` renders a pure-CPU 512×512 4-panel sheet without Chrome. Use `build` to produce playable WAV files and final PNG/GLB/NBT outputs.
 
+For sprite checks, `evidence[y * receipt.width + x]` is either `null` for an unowned pixel or a zero-based index into `evidenceRecords`. Pixels with identical ownership data share one record.
+
 | Preview field                       | Accepted values and asset compatibility                                                                                                                                                                   |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `kind`                              | `still` (default PNG) or `gif` (animated GIF)                                                                                                                                                             |

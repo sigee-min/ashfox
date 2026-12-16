@@ -29,7 +29,7 @@ const renderThumbImg = (entry, lang) => {
     : is3d
       ? ` data-thumb-png="${escapeHtml(src)}" hidden`
       : ` src="${escapeHtml(src)}" loading="lazy"`;
-  return `<img class="thumb-${preview}"${srcAttr} alt="${alt}"${threeDAttrs}>`;
+  return `<img class="thumb-${preview}"${entry.meta?.spriteFilter === 'nearest' ? ' data-filter="nearest"' : ''}${srcAttr} alt="${alt}"${threeDAttrs}>`;
 };
 
 const renderDomainTabs = (t, counts) =>

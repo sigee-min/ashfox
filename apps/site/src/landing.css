@@ -383,7 +383,6 @@
   display: block;
   width: 100%;
   height: auto;
-  image-rendering: pixelated;
 }
 
 /* Live view loading: landing.js opts in with .has-live. Until the scene is ready the view shows a
@@ -748,4 +747,8 @@
   .hero-caption {
     display: none;
   }
+}
+
+.stage-sprites img[data-filter="nearest"] {
+  image-rendering: pixelated;
 }

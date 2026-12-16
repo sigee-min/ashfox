@@ -1,78 +1,78 @@
 ashfox 1
 sprite stitched_panel {
-  export resource tint_a : material { ramp { mode = auto; base = #48283e; preset = warm; } }
-  export resource tint_b : material { ramp { mode = auto; base = #9d4455; preset = warm; } }
-  export resource tint_c : material { ramp { mode = auto; base = #e99c71; preset = warm; } }
-  export resource tint_d : material { ramp { mode = auto; base = #193f53; preset = warm; } }
-  export resource tint_e : material { ramp { mode = auto; base = #fff6c9; preset = warm; } }
+  export resource tint_a : material { ramp { mode = auto; base = #48283e; preset = cloth; } }
+  export resource tint_b : material { ramp { mode = auto; base = #9d4455; preset = cloth; } }
+  export resource tint_c : material { ramp { mode = auto; base = #e99c71; preset = cloth; } }
+  export resource tint_d : material { ramp { mode = auto; base = #193f53; preset = cloth; } }
+  export resource tint_e : material { ramp { mode = auto; base = #fff6c9; preset = cloth; } }
 
   profile = ui_9slice;
-  canvas = (64px, 64px);
+  canvas = (128px, 128px);
   preview inspect { sheet = inspect; }
 
-  slice = (18px, 18px, 18px, 18px);
+  slice = (36px, 36px, 36px, 36px);
   rect welt_0 {
-    at = (1px, 1px); size = (62px, 62px); radius = 7px;
+    at = (2px, 2px); size = (124px, 124px); radius = 14px;
     material = tint_a; shade { form = flat; }
   }
   rect welt_1 {
-    at = (3px, 3px); size = (58px, 58px); radius = 6px;
+    at = (6px, 6px); size = (116px, 116px); radius = 12px;
     material = tint_b; shade { form = flat; }
   }
   rect welt_2 {
-    at = (8px, 8px); size = (48px, 48px); radius = 4px;
+    at = (16px, 16px); size = (96px, 96px); radius = 8px;
     material = tint_c; shade { form = flat; }
   }
   rect welt_3 {
-    at = (10px, 10px); size = (44px, 44px); radius = 3px;
+    at = (20px, 20px); size = (88px, 88px); radius = 6px;
     material = tint_d; shade { form = flat; }
   }
   capsule hem_6_13 {
-    from = (6px, 10.5px); to = (6px, 15.5px); radius = 0.75px;
+    from = (12px, 21px); to = (12px, 31px); radius = 1.5px;
     material = tint_e; shade { form = flat; }
   }
   capsule seam_6_13 {
-    from = (10.5px, 6px); to = (15.5px, 6px); radius = 0.75px;
+    from = (21px, 12px); to = (31px, 12px); radius = 1.5px;
     material = tint_e; shade { form = flat; }
   }
   capsule hem_6_51 {
-    from = (6px, 48.5px); to = (6px, 53.5px); radius = 0.75px;
+    from = (12px, 97px); to = (12px, 107px); radius = 1.5px;
     material = tint_e; shade { form = flat; }
   }
   capsule seam_6_51 {
-    from = (48.5px, 6px); to = (53.5px, 6px); radius = 0.75px;
+    from = (97px, 12px); to = (107px, 12px); radius = 1.5px;
     material = tint_e; shade { form = flat; }
   }
   capsule hem_58_13 {
-    from = (58px, 10.5px); to = (58px, 15.5px); radius = 0.75px;
+    from = (116px, 21px); to = (116px, 31px); radius = 1.5px;
     material = tint_e; shade { form = flat; }
   }
   capsule seam_58_13 {
-    from = (10.5px, 58px); to = (15.5px, 58px); radius = 0.75px;
+    from = (21px, 116px); to = (31px, 116px); radius = 1.5px;
     material = tint_e; shade { form = flat; }
   }
   capsule hem_58_51 {
-    from = (58px, 48.5px); to = (58px, 53.5px); radius = 0.75px;
+    from = (116px, 97px); to = (116px, 107px); radius = 1.5px;
     material = tint_e; shade { form = flat; }
   }
   capsule seam_58_51 {
-    from = (48.5px, 58px); to = (53.5px, 58px); radius = 0.75px;
+    from = (97px, 116px); to = (107px, 116px); radius = 1.5px;
     material = tint_e; shade { form = flat; }
   }
   ellipse stud_7_7 {
-    at = (7px, 7px); rx = 2px; ry = 2px;
+    at = (14px, 14px); rx = 4px; ry = 4px;
     material = tint_c; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   ellipse stud_7_57 {
-    at = (7px, 57px); rx = 2px; ry = 2px;
+    at = (14px, 114px); rx = 4px; ry = 4px;
     material = tint_c; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   ellipse stud_57_7 {
-    at = (57px, 7px); rx = 2px; ry = 2px;
+    at = (114px, 14px); rx = 4px; ry = 4px;
     material = tint_c; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   ellipse stud_57_57 {
-    at = (57px, 57px); rx = 2px; ry = 2px;
+    at = (114px, 114px); rx = 4px; ry = 4px;
     material = tint_c; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
 }

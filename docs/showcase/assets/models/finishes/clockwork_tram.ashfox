@@ -8,7 +8,7 @@ export surface hero_paint{
   density=2;background=ink;background_alpha=255;
   palette{
    ink=ramp(#383838,cool);
-   coat=ramp(#a45348,warm);
+   coat=(#803b35,#a45348,#df957c);
    light=ramp(#eae0cb,warm);
    trim=ramp(#bc884d,metal);
    signal=ramp(#d79949,vivid);

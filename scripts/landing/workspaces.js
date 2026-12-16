@@ -106,6 +106,11 @@ const collectExportDirectories = async (workspaces, temp) => {
         directory: exp.directory,
         files: catalogAsset.files.map((file) => file.path.slice(`assets/${exp.id}/`.length)),
         kind: catalogAsset.kind,
+        spriteFilter:
+          ws.packs?.find(
+            (pack) =>
+              pack.format === 'game_assets' && pack.assets.some((asset) => asset.source === exp.id),
+          )?.spriteFilter ?? 'linear',
         metadata: catalogAsset.metadata,
         sourcePath: resolveExportSourcePath(wsDirRel, ws, wsExp, temp),
       });
