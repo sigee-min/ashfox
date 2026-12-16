@@ -66,7 +66,7 @@ vec3 ashfoxWaterSkyFallback(vec3 dir, vec3 sunDir, vec3 horizonColor, vec3 skyCo
   float h = clamp(dir.y, 0.0, 1.0);
   vec3 skyCol = mix(horizonColor, skyColor, pow(h, 0.55));
   float sunDot = max(dot(normalize(dir), sunDir), 0.0);
-  return skyCol + sunColor * (pow(sunDot, 220.0) * 1.45 + pow(sunDot, 16.0) * 0.16);
+  return skyCol + sunColor * (pow(sunDot, 16.0) * 0.16);
 }
 
 float ashfoxWaterReflectionAccess(float skyAccess) {

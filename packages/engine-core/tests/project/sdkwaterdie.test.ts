@@ -238,7 +238,7 @@ const run = async (): Promise<void> => {
   assert.match(gdWaterShader, /hint_depth_texture/);
   assert.match(gdWaterShader, /ashfoxGgxToksvigSpec\(N, V, L, ggx_roughness/);
   assert.match(gdWaterShader, /sampleRipple/);
-  assert.match(gdWaterShader, /ashfoxWaterFoam\(contactDepthM/);
+  assert.match(gdWaterShader, /ashfoxWaterFoam\(vertDepthM/);
   assert.match(gdWaterShader, /ashfoxWaterSunCaustics\(/);
   assert.match(gdWaterShader, /void vertex\(\)/);
 

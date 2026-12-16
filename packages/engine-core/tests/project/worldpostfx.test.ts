@@ -216,23 +216,33 @@ function testExplicitResolveWaterPixels(): void {
   const opaqueColor = [0.25, 0.5, 1.5];
   const opaqueDepth = [0.6, 0.3, 0.8];
   let graded: ScenePixels | undefined;
+  let opaqueTarget: THREE.WebGLRenderTarget | undefined;
+  let waterTarget: THREE.WebGLRenderTarget | undefined;
+  let gtaoDepthTex: THREE.DepthTexture | undefined;
   renderer.render = (s) => {
     if (s === scene) {
       const target = renderer.getRenderTarget()!;
       const resolved = attachment(target);
-      if (renderer.autoClear) {
-        assert.equal(target.samples, 4);
-        resolved.color = [...opaqueColor];
-        resolved.depth = [...opaqueDepth];
-      } else {
-        assert.equal(water.material.depthWrite, true);
-        assert.equal(water.material.blending, THREE.NoBlending);
-        const refraction = textures.get(water.material.uniforms.uSceneColorMap!.value);
-        assert.deepEqual(refraction?.color, opaqueColor);
-        drawWaterPixels(resolved, target.samples);
-      }
+      assert.equal(renderer.autoClear, true);
+      assert.equal(target.samples, 4);
+      opaqueTarget = target;
+      resolved.color = [...opaqueColor];
+      resolved.depth = [...opaqueDepth];
+    } else if (s.name === 'ashfoxWaterPass') {
+      const target = renderer.getRenderTarget()!;
+      const resolved = attachment(target);
+      waterTarget = target;
+      assert.equal(renderer.autoClear, false);
+      assert.equal(water.material.depthWrite, true);
+      assert.equal(water.material.blending, THREE.NoBlending);
+      const refraction = textures.get(water.material.uniforms.uSceneColorMap!.value);
+      assert.deepEqual(refraction?.color, opaqueColor);
+      drawWaterPixels(resolved, target.samples);
     } else {
       const { material } = s.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+      if (material.name === 'AshfoxWorldGtao') {
+        gtaoDepthTex = material.uniforms.tSceneDepth!.value as THREE.DepthTexture;
+      }
       if (material.name === 'AshfoxWorldGradeShader') {
         graded = textures.get(material.uniforms.tDiffuse!.value);
       }
@@ -241,6 +251,10 @@ function testExplicitResolveWaterPixels(): void {
   const post = createAshfoxWorldPost(renderer, scene, { quality: 'high' });
   post.setEnabled(true);
   assert.equal(post.render(new THREE.PerspectiveCamera()), true);
+  assert.equal(water.material.blending, THREE.NoBlending);
+  assert.equal(gtaoDepthTex, opaqueTarget?.depthTexture, 'GTAO reads opaque sceneRT depth');
+  assert.notEqual(gtaoDepthTex, waterTarget?.depthTexture, 'GTAO excludes water depth');
+  post.setEnabled(false);
   assert.equal(water.material.blending, THREE.NormalBlending);
   assert.deepEqual(graded, {
     color: [0.25, 0.5, 0.75],

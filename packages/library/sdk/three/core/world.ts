@@ -62,7 +62,7 @@ import {
   waterMaterialForGeometry,
   extractWaterRippleMap,
 } from './worldWater';
-import { createAshfoxUnderwaterController, type AshfoxWaterHeightBins } from './worldUnderwater';
+import { createAshfoxUnderwaterController } from './worldUnderwater';
 import { updateWorldPomQuality } from './worldPomTier';
 import { bindWorldRootPom } from './worldWaterPom';
 import { createWorldAmbience } from './worldAmbience';
@@ -284,7 +284,12 @@ function createWorldHandle(
   let customWaterMat: THREE.Material | null = null;
   const waterTime = new WorldFrameClock();
   const dynamicEntities = new Set<THREE.Object3D>();
-  const underwater = createAshfoxUnderwaterController();
+  const underwater = createAshfoxUnderwaterController(undefined, {
+    minX: -half,
+    minZ: -half,
+    maxX: half,
+    maxZ: half,
+  });
   rollback.push(() => underwater.dispose(scene));
   const activeWaterMats = new Set<THREE.ShaderMaterial>();
   const floraTimeUniform = new WorldFrameClock();
@@ -310,8 +315,9 @@ function createWorldHandle(
         activeWaterMats.add(customWaterMat as THREE.ShaderMaterial);
       }
       registerWaterPostEntries(scene, waterMeshes, activeWaterMats);
-      const heightBins = (root.userData as { heightBins?: AshfoxWaterHeightBins }).heightBins;
-      underwater.refreshMeshes(waterMeshes, manifest.seaLevel, heightBins);
+      if (underwater.refreshMeshes(waterMeshes, manifest.seaLevel)) {
+        atmosphere?.setShoreGrid(waterMeshes.size > 0 ? underwater.getWaterGrid() : null);
+      }
       return;
     }
     const groups = new Map<
@@ -370,9 +376,9 @@ function createWorldHandle(
       }
     }
     registerWaterPostEntries(scene, waterMeshes, activeWaterMats);
-    const heightBins = (root.userData as { heightBins?: AshfoxWaterHeightBins }).heightBins;
-    underwater.refreshMeshes(waterMeshes, manifest.seaLevel, heightBins);
-    atmosphere?.setShoreGrid(waterMeshes.size > 0 ? underwater.getWaterGrid() : null);
+    if (underwater.refreshMeshes(waterMeshes, manifest.seaLevel)) {
+      atmosphere?.setShoreGrid(waterMeshes.size > 0 ? underwater.getWaterGrid() : null);
+    }
   };
 
   let activeTime = manifest.worldState?.defaultStage ?? '';
@@ -525,7 +531,6 @@ function createWorldHandle(
     scene,
     root,
     waterMeshes,
-    underwater,
     floraTimeUniform,
     floraSunDirUniform,
     floraClones,

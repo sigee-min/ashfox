@@ -143,14 +143,15 @@ const before = Material.prototype.onBeforeRender;
 Material.prototype.onBeforeRender = function(renderer, scene, ...args) {
   before.call(this, renderer, scene, ...args);
   if (this.uniforms?.uWaterCausticOctaves) {
+    const owner = scene.userData?.__ashfoxOwnerScene ?? scene;
     renderers.add(renderer);
-    frame.active = getActiveWorldPostLook(scene)?.atmosphere?.preset;
-    frame.activeStage = scene.userData.__ashfoxStage;
-    const world = scene.children.find(group => group.userData.worldMeta);
+    frame.active = getActiveWorldPostLook(owner)?.atmosphere?.preset;
+    frame.activeStage = owner.userData.__ashfoxStage;
+    const world = owner.children.find(group => group.userData.worldMeta);
     state = world.userData.worldMeta.worldState;
     frame.urbanStageLighting = state.urbanStageLighting;
     frame.water = this.uniforms.uWaterCausticOctaves.value;
-    frame.shadows = scene.children.flatMap(group => group.children).filter(light => light.isDirectionalLight && light.castShadow)
+    frame.shadows = owner.children.flatMap(group => group.children).filter(light => light.isDirectionalLight && light.castShadow)
       .map(light => light.shadow.mapSize.x);
   }
   if (this.name === 'AshfoxSsr') {

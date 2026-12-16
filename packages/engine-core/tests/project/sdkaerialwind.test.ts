@@ -14,6 +14,7 @@ import {
 import {
   computeStageEmissiveGain,
   computeWorldSunParams,
+  evalPhysicalSkyHorizonBasis,
   resolveWorldAtmoStage,
 } from '../../../../packages/library/sdk/three/core/worldAtmoMath';
 import { generateAllRuntimeSdks } from '../../src';
@@ -28,6 +29,7 @@ const vec = (value: GlslValue): readonly number[] => value as readonly number[];
 const scalar = (value: GlslValue): number => value as number;
 
 const aerialCore = readRepo('packages/library/sdk/shader-core/aerial.core.glsl');
+const skyCore = readRepo('packages/library/sdk/shader-core/sky.core.glsl');
 const floraCore = readRepo('packages/library/sdk/shader-core/flora.core.glsl');
 const DIALECTS: readonly ShaderCoreDialect[] = ['glsl', 'gdshader', 'hlsl'];
 
@@ -40,114 +42,183 @@ const toEvalGlsl = (emitted: string, dialect: ShaderCoreDialect): string =>
         .replace(/\bfrac\(/g, 'fract(')
     : emitted;
 
-// 1. Deterministic aerial fog samples across day, dusk, night, altitude, and valley mist.
+// 1. Far-distance fog equals physical sky at the horizon for noon, dusk, night, and rain across all 3 dialects.
 {
-  const stages = [
-    {
-      name: 'day',
-      zenith: [0.28, 0.5, 0.79],
-      horizon: [0.81, 0.89, 0.97],
-      fog: [0.76, 0.86, 0.95],
-      sunDir: [0.35, 0.78, 0.52],
-      sunColor: [1.0, 0.96, 0.88],
-      density: 0.0012,
-      falloff: 0.01,
-      refY: 0,
-      mist: [0, 0],
-    },
-    {
-      name: 'dusk',
-      zenith: [0.24, 0.25, 0.42],
-      horizon: [0.95, 0.58, 0.34],
-      fog: [0.88, 0.56, 0.36],
-      sunDir: [0.94, 0.14, 0.31],
-      sunColor: [1.0, 0.62, 0.32],
-      density: 0.0018,
-      falloff: 0.014,
-      refY: 12,
-      mist: [8, 0.002],
-    },
-    {
-      name: 'night',
-      zenith: [0.04, 0.06, 0.12],
-      horizon: [0.09, 0.12, 0.2],
-      fog: [0.08, 0.11, 0.18],
-      sunDir: [-0.42, 0.58, -0.69],
-      sunColor: [0.16, 0.2, 0.32],
-      density: 0.0016,
-      falloff: 0.012,
-      refY: 4,
-      mist: [6, 0.003],
-    },
-  ] as const;
-
   const emitted = DIALECTS.map((d) => toEvalGlsl(emitShaderCore('aerial', aerialCore, d), d));
+  const skyEval = emitShaderCore('sky', skyCore, 'glsl').split('// @section clouds')[0]!;
+  type V3 = readonly [number, number, number];
+  const st = (
+    name: string,
+    z: V3,
+    h: V3,
+    sunDir: V3,
+    sunCol: V3,
+    mie: number,
+    alp: number,
+    density: number,
+    falloff: number,
+    refY: number,
+    mist: readonly [number, number],
+  ) => ({ name, z, h, sunDir, sunCol, mie, alp, density, falloff, refY, mist });
+  const stages = [
+    st(
+      'noon',
+      [0.06, 0.21, 0.56],
+      [0.62, 0.78, 0.93],
+      [0.35, 0.78, 0.52],
+      [1, 0.96, 0.88],
+      0.34,
+      0.25,
+      0.0012,
+      0.01,
+      0,
+      [0, 0],
+    ),
+    st(
+      'dusk',
+      [0.08, 0.12, 0.26],
+      [0.95, 0.55, 0.28],
+      [0.94, 0.14, 0.31],
+      [1, 0.62, 0.32],
+      0.5,
+      0.6,
+      0.0018,
+      0.014,
+      12,
+      [8, 0.002],
+    ),
+    st(
+      'night',
+      [0.006, 0.01, 0.025],
+      [0.018, 0.03, 0.084],
+      [-0.86, 0.225, -0.46],
+      [0.45, 0.52, 0.78],
+      0.2,
+      0.1,
+      0.0028,
+      0.014,
+      0,
+      [12, 0.00048],
+    ),
+    st(
+      'night_deep',
+      [0.006, 0.01, 0.025],
+      [0.018, 0.03, 0.084],
+      [-0.42, -0.26, -0.87],
+      [0.08, 0.1, 0.16],
+      0.2,
+      0.1,
+      0.0028,
+      0.014,
+      0,
+      [6, 0.003],
+    ),
+    st(
+      'rain',
+      [0.14, 0.18, 0.24],
+      [0.35, 0.4, 0.48],
+      [0.35, 0.62, 0.7],
+      [0.65, 0.68, 0.72],
+      0.85,
+      0.05,
+      0.0042,
+      0.016,
+      0,
+      [10, 0.004],
+    ),
+  ];
   for (const s of stages) {
+    const sl = Math.hypot(...s.sunDir);
+    const sunN: [number, number, number] = [s.sunDir[0] / sl, s.sunDir[1] / sl, s.sunDir[2] / sl];
+    const b = evalPhysicalSkyHorizonBasis(sunN[1], s.sunCol, s.z, s.h, s.mie, s.alp);
     for (const [camPos, worldPos, skyAccess, camSub] of [
-      [[0, 20, 0], [320, 20, 0], 1, 0],
-      [[0, 4, 0], [420, 2, 0], 1, 0],
+      [[0, 20, 0], [2000, 20, 0], 1, 0],
+      [[0, 20, 0], [-2000, 20, 0], 1, 0],
+      [[0, 4, 0], [0, 4, 2000], 1, 0],
       [[0, 140, 0], [420, 160, 0], 1, 0],
       [[0, 10, 0], [260, 10, 0], 0.1, 0.8],
     ] as const) {
       const args: GlslValue[] = [
         [...camPos],
         [...worldPos],
-        WORLD_ATMO_TUNING.aerialMidMeters,
-        860,
         s.refY,
         s.density,
         s.falloff,
         [...s.mist],
-        [...s.zenith],
-        [...s.horizon],
-        [...s.fog],
-        [...s.sunDir],
-        [...s.sunColor],
+        ...b.map((v) => [...v]),
+        sunN,
         skyAccess,
         camSub,
       ];
       const base = vec(evaluateKernel(emitted[0]!, 'ashfoxEvalNativeAerial', args));
       for (let i = 1; i < emitted.length; i += 1) {
         const other = vec(evaluateKernel(emitted[i]!, 'ashfoxEvalNativeAerial', args));
-        for (let c = 0; c < 4; c += 1) {
-          assert.ok(
-            Math.abs(base[c]! - other[c]!) < 1e-6,
-            `${s.name} dialect ${DIALECTS[i]} channel ${c} drifted`,
-          );
-        }
+        for (let c = 0; c < 4; c += 1) assert.ok(Math.abs(base[c]! - other[c]!) < 1e-6);
       }
       assert.ok(base[3]! >= 0 && base[3]! <= 0.96, `${s.name} fog alpha bounded`);
+      if (skyAccess === 1 && camSub === 0 && worldPos[1] === camPos[1]) {
+        const rx = worldPos[0] - camPos[0];
+        const rz = worldPos[2] - camPos[2];
+        const rl = Math.hypot(rx, rz);
+        const sky = vec(
+          evaluateKernel(skyEval, 'ashfoxEvalPhysicalSky', [
+            [rx / rl, 0, rz / rl],
+            sunN,
+            [...s.sunCol],
+            [...s.z],
+            [...s.h],
+            s.mie,
+            s.alp,
+          ]),
+        );
+        for (let c = 0; c < 3; c += 1)
+          assert.ok(
+            Math.abs(base[c]! - sky[c]!) < 0.05,
+            `${s.name} ch${c}: ${base[c]} vs ${sky[c]}`,
+          );
+      }
     }
   }
-
-  // Height falloff thins fog at altitude; valley mist thickens low rays; live sunColor drives Mie lobe.
-  const lowArgs: GlslValue[] = [
-    [0, 2, 0],
-    [450, 2, 0],
-    210,
-    860,
-    0,
-    0.0015,
-    0.02,
-    [0, 0],
-    [0.25, 0.4, 0.7],
-    [0.8, 0.85, 0.92],
-    [0.75, 0.82, 0.9],
-    [1, 0, 0],
-    [1.0, 0.5, 0.2],
-    1,
-    0,
+  // Height falloff thins fog at altitude; valley mist thickens low rays; warm sun biases Mie redder than cool sun.
+  const bW = evalPhysicalSkyHorizonBasis(
+    0.14,
+    [1, 0.5, 0.2],
+    [0.1, 0.15, 0.3],
+    [0.8, 0.6, 0.4],
+    0.5,
+    0.4,
+  );
+  const bC = evalPhysicalSkyHorizonBasis(
+    0.14,
+    [0.15, 0.25, 0.9],
+    [0.1, 0.15, 0.3],
+    [0.8, 0.6, 0.4],
+    0.5,
+    0.4,
+  );
+  const evalA = (camY: number, mist: [number, number], b: typeof bW) =>
+    vec(
+      evaluateKernel(emitted[0]!, 'ashfoxEvalNativeAerial', [
+        [0, camY, 0],
+        [450, camY, 0],
+        0,
+        0.0015,
+        0.02,
+        mist,
+        ...b.map((v) => [...v]),
+        [0.99, 0.14, 0],
+        1,
+        0,
+      ]),
+    );
+  const [lowFog, highFog, mistFog, coolFog] = [
+    evalA(2, [0, 0], bW),
+    evalA(140, [0, 0], bW),
+    evalA(2, [12, 0.003], bW),
+    evalA(2, [0, 0], bC),
   ];
-  const highArgs: GlslValue[] = [[0, 140, 0], [450, 140, 0], ...lowArgs.slice(2)];
-  const mistArgs: GlslValue[] = [...lowArgs.slice(0, 7), [12, 0.003], ...lowArgs.slice(8)];
-  const coolSunArgs: GlslValue[] = [...lowArgs.slice(0, 12), [0.15, 0.25, 0.9], 1, 0];
-  const lowFog = vec(evaluateKernel(emitted[0]!, 'ashfoxEvalNativeAerial', lowArgs));
-  const highFog = vec(evaluateKernel(emitted[0]!, 'ashfoxEvalNativeAerial', highArgs));
-  const mistFog = vec(evaluateKernel(emitted[0]!, 'ashfoxEvalNativeAerial', mistArgs));
-  const coolFog = vec(evaluateKernel(emitted[0]!, 'ashfoxEvalNativeAerial', coolSunArgs));
-  assert.ok(highFog[3]! < lowFog[3]!, 'height falloff reduces fog density at altitude');
-  assert.ok(mistFog[3]! > lowFog[3]!, 'valley mist increases optical depth below mist altitude');
-  assert.ok(lowFog[0]! - lowFog[2]! > coolFog[0]! - coolFog[2]!, 'live sunColor drives Mie tint');
+  assert.ok(highFog[3]! < lowFog[3]! && mistFog[3]! > lowFog[3]!);
+  assert.ok(lowFog[0]! - lowFog[2]! > coolFog[0]! - coolFog[2]!);
 }
 
 // 2. Deterministic flora fade and wind displacement samples across distance, wind, and dialect.
@@ -330,7 +401,7 @@ const toEvalGlsl = (emitted: string, dialect: ShaderCoreDialect): string =>
     assert.doesNotMatch(sh, /float3\(1\.0,\s*0\.96,\s*0\.88\)/);
     assert.doesNotMatch(sh, /fogDensity \* 1\.04/);
     assert.doesNotMatch(sh, /float rayleighT =/);
-    assert.match(sh, /(_AshfoxSunColor|_SunColor)/);
+    assert.match(sh, /_AshfoxHorizonBase/);
     assert.match(sh, /_AshfoxFogHeightFalloff/);
     assert.match(sh, /_AshfoxFogRefY/);
     assert.match(sh, /_AshfoxValleyMist/);
@@ -345,7 +416,7 @@ const toEvalGlsl = (emitted: string, dialect: ShaderCoreDialect): string =>
     const body = sh.slice(sh.indexOf('void vertex('));
     assert.match(body, /ashfoxEvalNativeAerial\(/);
     assert.match(body, /ashfoxFloraWindDisp\(/);
-    assert.match(body, /\bsun_color\b/);
+    assert.match(body, /aerial_horizon_base/);
     assert.doesNotMatch(body, /vec3\(1\.0,\s*0\.96,\s*0\.88\)/);
     assert.doesNotMatch(sh, /float rayleigh_t =/);
   }

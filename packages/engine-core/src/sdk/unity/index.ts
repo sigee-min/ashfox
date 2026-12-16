@@ -1,6 +1,6 @@
 import { encodeBase64Bytes } from '@ashfox/internal-contracts';
 import { particleAtlas, SPRITE_SIZE } from '../../../../library/sdk/spec/vfx';
-import { aerialDefines, waterDefines, wetnessDefines } from '../shaderDefines';
+import { waterDefines, wetnessDefines } from '../shaderDefines';
 import { nativeSurface, surfaceKernel, surfaceIds, surfaceVariation } from '../nativeSurface';
 import { WEATHERING_CLASSES } from '../../../../library/sdk/spec/surface';
 import { environment } from '../../../../library/sdk/spec/ambient';
@@ -120,7 +120,7 @@ const emitUnityShaders = (major: SdkMajor<'unity'>) => {
   const ssr = ssrShader(major);
   const withReceiver = receiverBinder(ssr);
   const wetDefines = wetnessDefines('unity');
-  const surfaceDefines = wetDefines + '\n' + aerialDefines('unity');
+  const surfaceDefines = wetDefines;
   const lighting = unityLighting(major);
   const crowdShader = injectMarker(
     readSdkAdapterFile('unity', major, 'shaders/AshfoxCrowdSkin.shader'),
@@ -168,7 +168,7 @@ const emitUnityShaders = (major: SdkMajor<'unity'>) => {
     ssr,
     terrainArrayShader: withReceiver(terrainArrayShader),
     skyShader,
-    waterShader: withReceiver(waterShader),
+    waterShader,
     foliageMaskShader: withReceiver(foliageMaskShader),
     leafBlockShader: withReceiver(leafBlockShader),
   };

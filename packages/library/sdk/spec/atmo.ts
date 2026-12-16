@@ -57,8 +57,6 @@ const ATMO_TUNING_DATA = {
   defaultGroundBounceRgb: Object.freeze([122, 138, 82] as const),
   defaultBlockLightRgb: Object.freeze([255, 194, 122] as const),
   defaultNightEmissiveGain: 1,
-  aerialNearMeters: 36,
-  aerialMidMeters: 210,
   fallbackSkyColor: '#4880ca',
   fallbackHorizonColor: '#cfe4f7',
   fallbackFogColor: '#cfe4f7',

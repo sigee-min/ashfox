@@ -6,6 +6,7 @@ import {
   bindWorldRootPom,
   buildWaterElevationGrid,
   createAshfoxRuntime,
+  createAshfoxUnderwaterController,
   createAshfoxWorldAtmosphere,
   createAshfoxWorldPost as createWorldPost,
   deduplicateWorldMaterials,
@@ -97,11 +98,18 @@ export const assertSinglePassWorldPost = (): void => {
     clearDepth: () => passCalls.push({ kind: 'clearDepth', drawn: [] }),
     render: (s: THREE.Scene, c: THREE.Camera) => {
       const drawn: string[] = [];
-      if (s === postScene) collectDrawn(s, c, drawn);
+      if (s === postScene || s.name === 'ashfoxWaterPass') collectDrawn(s, c, drawn);
       else
         for (const ch of s.children)
           drawn.push(`post_tri_${(ch as THREE.Mesh).geometry?.getAttribute('position')?.count}`);
-      const kind = s === postScene ? 'render' : activeTarget ? 'fx' : 'uber_post';
+      const kind =
+        s === postScene
+          ? 'render'
+          : s.name === 'ashfoxWaterPass'
+            ? 'water'
+            : activeTarget
+              ? 'fx'
+              : 'uber_post';
       passCalls.push({ kind, drawn });
     },
     readRenderTargetPixels: noop,
@@ -128,6 +136,11 @@ export const assertSinglePassWorldPost = (): void => {
   assert.equal(opaqueRenders.length, 1, 'opaque world rendered once');
   assert.equal(opaqueRenders[0]!.drawn.includes('c_0_0_lod0_water'), false);
   const waterPassCall = passCalls.find((p) => p.drawn.includes('c_0_0_lod0_water'));
+  assert.equal(
+    waterPassCall?.kind,
+    'water',
+    'water drawn in dedicated pass without full scene traverse',
+  );
   assert.deepEqual(waterPassCall?.drawn, ['c_0_0_lod0_water']);
   const uberPostCalls = passCalls.filter((p) => p.kind === 'uber_post');
   assert.equal(uberPostCalls.length, 1);
@@ -153,10 +166,26 @@ export const assertSinglePassWorldPost = (): void => {
   );
   const waterMeshRef: THREE.Mesh = postWater;
   const waterShaderMat = waterMeshRef.material as THREE.ShaderMaterial;
+  assert.equal(waterShaderMat.depthWrite, true, 'water pass holds depthWrite stably while enabled');
+  assert.equal(waterShaderMat.blending, THREE.NoBlending, 'water pass holds NoBlending stably');
   assert.equal(waterShaderMat.uniforms.uHasSceneDepth?.value, 1);
   assert.ok(waterShaderMat.uniforms.uSceneColorMap?.value !== null);
   assert.ok(waterShaderMat.uniforms.uSceneDepthMap?.value instanceof THREE.DepthTexture);
+  // Hidden parent suppresses water pass; setEnabled(false) restores material state and clears scene taps.
+  postCam.position.set(0, 0, 8);
+  postCam.lookAt(0, 0, 0);
+  postCam.updateMatrixWorld(true);
+  postTerrain.visible = false;
+  const n0 = passCalls.length;
+  assert.equal(postChain.render(postCam), true);
+  assert.equal(
+    passCalls.slice(n0).some((p) => p.kind === 'water'),
+    false,
+  );
+  postTerrain.visible = true;
   postChain.setEnabled(false);
+  assert.equal(waterShaderMat.depthWrite, false);
+  assert.equal(waterShaderMat.blending, THREE.NormalBlending);
   assert.equal(waterShaderMat.uniforms.uHasSceneDepth?.value, 0);
   assert.equal(waterShaderMat.uniforms.uSceneColorMap?.value, null);
   assert.equal(waterShaderMat.uniforms.uSceneDepthMap?.value, null);
@@ -181,12 +210,7 @@ const runGridTests = (): void => {
   };
   const [lod0Water, lod1Water] = [mkW('c_0_0_LOD0_water', 4), mkW('c_0_0_LOD1_water', 99)];
   const { grid: lodGrid } = buildWaterElevationGrid([lod0Water, lod1Water]);
-  const lodSample = resolveCameraWaterSample(
-    lodGrid,
-    new THREE.Vector3(0, 8, 10),
-    new THREE.Vector3(0, -0.3, -1).normalize(),
-    0,
-  );
+  const lodSample = resolveCameraWaterSample(lodGrid, new THREE.Vector3(0, 8, 10), 0);
   assert.equal(lodSample.waterY, 4, 'O(1) grid stamps LOD0 water bounds and skips _LOD1/_LOD2');
   const verts = [-20, 2, -20, -12, 2, -20, -12, 2, -12, 12, 12, 12, 20, 12, 12, 20, 12, 20];
   const poolGeo = new THREE.BufferGeometry().setAttribute(
@@ -198,23 +222,58 @@ const runGridTests = (): void => {
   const gx = Math.floor(-triGrid.minX / triGrid.cellSize);
   const gz = Math.floor(-triGrid.minZ / triGrid.cellSize);
   assert.equal(triGrid.wetMask[gz * triGrid.cols + gx], 0, 'dry gap stays unwatered');
+  // Dry interior cave below seaLevel stays dry; outer ocean submerges; controller caches & invalidates; shore texture reuses/disposes.
+  const bounds = { minX: -32, minZ: -32, maxX: 32, maxZ: 32 };
+  const skirtMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(2400, 2400).rotateX(-Math.PI / 2),
+    splitMat,
+  );
+  skirtMesh.position.y = 10;
+  const pondMesh = mkW('pond_LOD0', 2);
+  pondMesh.position.set(-16, 2, -16);
+  const { grid: caveGrid } = buildWaterElevationGrid([pondMesh, skirtMesh], bounds);
+  assert.equal(
+    resolveCameraWaterSample(caveGrid, new THREE.Vector3(20, 4, 20), 10).submerged,
+    false,
+  );
+  const outerOcean = resolveCameraWaterSample(caveGrid, new THREE.Vector3(200, 4, 200), 10);
+  assert.ok(outerOcean.submerged && Math.abs(outerOcean.uwY - 10) < 1e-6);
+  const uwCtrl = createAshfoxUnderwaterController(undefined, bounds);
+  const meshSet = new Set([pondMesh, skirtMesh]);
+  assert.equal(uwCtrl.refreshMeshes(meshSet, 10), true);
+  assert.equal(uwCtrl.refreshMeshes(meshSet, 10), false);
+  pondMesh.position.set(16, 3, 16);
+  assert.equal(uwCtrl.refreshMeshes(meshSet, 10), true);
+  assert.equal(
+    resolveCameraWaterSample(uwCtrl.getWaterGrid(), new THREE.Vector3(16, 2, 16), 10).submerged,
+    true,
+  );
+  meshSet.delete(pondMesh);
+  assert.equal(uwCtrl.refreshMeshes(meshSet, 10), true);
+  assert.equal(
+    resolveCameraWaterSample(uwCtrl.getWaterGrid(), new THREE.Vector3(16, 2, 16), 10).submerged,
+    false,
+  );
+  const atmoScene = new THREE.Scene();
+  uwCtrl.dispose(atmoScene);
+  const atmo = createAshfoxWorldAtmosphere(atmoScene);
+  atmo.setShoreGrid(caveGrid);
+  const shoreTex1 = atmo.getWetnessUniforms().uAshfoxShoreMap.value;
+  let disposedCount = 0;
+  shoreTex1.addEventListener('dispose', () => {
+    disposedCount += 1;
+  });
+  atmo.setShoreGrid(caveGrid);
+  assert.equal(atmo.getWetnessUniforms().uAshfoxShoreMap.value, shoreTex1);
+  assert.equal(disposedCount, 0);
+  atmo.setShoreGrid(null);
+  assert.equal(disposedCount, 1);
+  atmo.dispose();
+  skirtMesh.geometry.dispose();
+  pondMesh.geometry.dispose();
+  (pondMesh.material as THREE.Material).dispose();
   poolGeo.dispose();
   splitMat.dispose();
-  const binChunk = {
-    heights: new Float32Array([0, 0, 0, 0]),
-    waterTops: new Float32Array([7.5, 7.5, 7.5, 7.5]),
-    gridSize: 2,
-    size: 16,
-  };
-  for (const input of [binChunk, new Map([['0_0', binChunk]]), { '0_0': binChunk }]) {
-    const s = resolveCameraWaterSample(
-      buildWaterElevationGrid([], input).grid,
-      new THREE.Vector3(0, 5, 0),
-      new THREE.Vector3(0, 0, -1),
-      0,
-    );
-    assert.equal(s.submerged && s.uwY === 7.5, true);
-  }
   [lod0Water, lod1Water].forEach((w) => {
     w.geometry.dispose();
     (w.material as THREE.Material).dispose();
@@ -291,7 +350,10 @@ const runMultiChunkDedupTest = async (): Promise<void> => {
         );
         tMat.userData.ashfoxTerrainArray = TERRAIN_ARR_2X1;
         const lMat = trackDispose(
-          new THREE.MeshStandardMaterial({ name: 'world_leaf_block', alphaTest: 0.5 }),
+          new THREE.MeshStandardMaterial({
+            name: 'world_leaf_block',
+            alphaTest: 0.5,
+          }),
         );
         g.add(
           Object.assign(new THREE.Mesh(new THREE.PlaneGeometry(4, 4), tMat), {
@@ -315,7 +377,9 @@ const runMultiChunkDedupTest = async (): Promise<void> => {
     });
     await Promise.all(world.manifest.chunks.map((c) => world.loadChunk(c.cx, c.cz)));
     const cache = (
-      world.root.userData as { __ashfoxArrCache?: Map<string, THREE.DataArrayTexture> }
+      world.root.userData as {
+        __ashfoxArrCache?: Map<string, THREE.DataArrayTexture>;
+      }
     ).__ashfoxArrCache;
     assert.equal(cache?.size, 3, 'allocates 1 DataArrayTexture bundle (base/ormh/normal)');
     const [tMats, lMats] = [new Set<unknown>(), new Set<unknown>()];
@@ -330,8 +394,16 @@ const runMultiChunkDedupTest = async (): Promise<void> => {
     const [sMatA, sMatB, sMatC, sMatD] = [
       new THREE.MeshStandardMaterial({ name: 'cm_0_0', map: texA }),
       new THREE.MeshStandardMaterial({ name: 'cm_0_0', map: texB }),
-      new THREE.MeshStandardMaterial({ name: 'cm_0_0', color: 0xff0000, roughness: 0.2 }),
-      new THREE.MeshStandardMaterial({ name: 'cm_0_0', color: 0x00ff00, roughness: 0.9 }),
+      new THREE.MeshStandardMaterial({
+        name: 'cm_0_0',
+        color: 0xff0000,
+        roughness: 0.2,
+      }),
+      new THREE.MeshStandardMaterial({
+        name: 'cm_0_0',
+        color: 0x00ff00,
+        roughness: 0.9,
+      }),
     ].map(trackDispose);
     const [g1, g2] = [new THREE.Group(), new THREE.Group()];
     g1.add(
@@ -357,7 +429,10 @@ const runMultiChunkDedupTest = async (): Promise<void> => {
     assert.equal(disposedTexs.length, 9, '9 duplicate chunk atlas textures disposed');
     assert.equal(closedBitmaps.length, 9, '9 duplicate atlas ImageBitmaps closed');
     const [uvA, uvB] = [0.25, 0.75].map((offX) => {
-      const m = new THREE.MeshStandardMaterial({ name: 'world_terrain', map: mkAtlas() });
+      const m = new THREE.MeshStandardMaterial({
+        name: 'world_terrain',
+        map: mkAtlas(),
+      });
       m.map!.offset.set(offX, 0);
       m.map!.repeat.set(0.5, 0.5);
       m.userData.ashfoxTerrainArray = TERRAIN_ARR_2X1;

@@ -89,7 +89,7 @@ const assertDirectFboAndFrustumGate = (): void => {
     },
     render: (s: THREE.Scene) => {
       assert.equal(renderer.toneMapping, THREE.NoToneMapping, 'the post stack owns tone mapping');
-      if (s !== scene) {
+      if (s !== scene && s.name !== 'ashfoxWaterPass') {
         const mesh = s.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
         triVertexCounts.push(mesh.geometry.getAttribute('position').count);
         assert.equal(activeRt === null, mesh.material.name === 'AshfoxWorldGradeShader');

@@ -36,7 +36,6 @@ import type {
   AshfoxWorldChunkMeta,
   AshfoxWorldManifest,
 } from './worldTypes';
-import type { AshfoxUnderwaterController } from './worldUnderwater';
 import { bindWorldRootPom } from './worldWaterPom';
 import { bindStaticScatterWetExposure, forEachStaticScatter } from './worldWetExposure';
 
@@ -59,7 +58,6 @@ export interface WorldStreamerDeps {
   readonly scene?: THREE.Scene;
   readonly root: THREE.Group;
   readonly waterMeshes: Set<THREE.Mesh>;
-  readonly underwater: AshfoxUnderwaterController;
   readonly floraEnvironment?: Parameters<typeof bindChunkFloraMeshes>[4];
   readonly sunElevation?: { value: number };
   readonly floraTimeUniform: { value: number };
@@ -101,7 +99,7 @@ function normalizeChunkMeta(
 }
 
 export function createWorldStreamer(deps: WorldStreamerDeps) {
-  const { manifest, worldBaseUrl, templates, fetchFn, root, waterMeshes, underwater } = deps;
+  const { manifest, worldBaseUrl, templates, fetchFn, root, waterMeshes } = deps;
   const loaded = new Map<string, LoadedChunkRecord>();
   const normalizedChunks = manifest.chunks.map((meta) => normalizeChunkMeta(meta, manifest));
   const chunkByKey = new Map(normalizedChunks.map((meta) => [`${meta.cx}_${meta.cz}`, meta]));
@@ -247,16 +245,6 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     deps.bindWindowMaterials(chunkRoot);
     initPartTextures(chunkRoot, deps.getRenderer(), root);
     const subData = decodeAshfoxSubSpans(task.subBytes);
-    if (task.heightField) {
-      const bins = (root.userData as { heightBins?: unknown }).heightBins;
-      if (!bins || bins instanceof Map) {
-        const map =
-          bins instanceof Map
-            ? bins
-            : ((root.userData as { heightBins?: Map<string, unknown> }).heightBins = new Map());
-        map.set(task.key, task.heightField);
-      }
-    }
     const handle: AshfoxWorldChunkHandle = {
       cx: task.cx,
       cz: task.cz,
@@ -368,7 +356,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     return pending;
   };
 
-  const unloadChunk = (cx: number, cz: number): boolean => {
+  const unloadChunkInternal = (cx: number, cz: number, commit: boolean): boolean => {
     const key = `${cx}_${cz}`;
     chunkGen.invalidate(key);
     inFlight.delete(key);
@@ -377,11 +365,6 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     const entry = loaded.get(key);
     if (!entry) return false;
     unbindChunkWaterMeshes(entry.handle.root, waterMeshes, deps.scene);
-    underwater.refreshMeshes(
-      waterMeshes,
-      manifest.seaLevel,
-      (root.userData as { heightBins?: never }).heightBins,
-    );
     loaded.delete(key);
     deps.unbindWindowMaterials(entry.handle.root);
     deps.getAtmosphere()?.releaseRoot(entry.handle.root);
@@ -389,9 +372,10 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     entry.handle.root.removeFromParent();
     templates.release(entry.template);
     templates.invalidate(entry.url);
-    deps.onCommitBatch(new Set(loaded.keys()));
+    if (commit) deps.onCommitBatch(new Set(loaded.keys()));
     return true;
   };
+  const unloadChunk = (cx: number, cz: number): boolean => unloadChunkInternal(cx, cz, true);
 
   const streamAround = async (
     cameraOrPos: AshfoxCameraTarget,
@@ -407,14 +391,17 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
       const meta = chunkByKey.get(key);
       if (!meta || chunkDistSq(meta, pos) > dropSq) retryBackoff.delete(key);
     }
+    let unloadedAny = false;
     for (const entry of [...loaded.values()]) {
       if (chunkDistSq(entry.handle.meta, pos) > dropSq) {
-        unloadChunk(entry.handle.cx, entry.handle.cz);
+        if (unloadChunkInternal(entry.handle.cx, entry.handle.cz, false)) unloadedAny = true;
       }
     }
     for (const entry of [...inFlight.values()]) {
-      if (chunkDistSq(entry.meta, pos) > dropSq) unloadChunk(entry.meta.cx, entry.meta.cz);
+      if (chunkDistSq(entry.meta, pos) > dropSq)
+        unloadChunkInternal(entry.meta.cx, entry.meta.cz, false);
     }
+    if (unloadedAny) deps.onCommitBatch(new Set(loaded.keys()));
     const candidates: {
       readonly key: string;
       readonly meta: AshfoxWorldChunkMeta;

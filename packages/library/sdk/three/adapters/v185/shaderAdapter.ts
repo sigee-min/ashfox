@@ -253,7 +253,7 @@ const ATLAS_SECTIONS = parseGlslSections(atlasPomGlsl);
 const POM_SECTIONS = parseGlslSections(worldPomGlsl);
 const SHADOW_BAKE_SECTIONS = parseGlslSections(worldShadowBakeGlsl);
 
-const fog = parseGlslSections(worldSkyFragGlsl).physical! + '\n' + AERIAL_SECTIONS.fog! + '\n';
+const fog = AERIAL_SECTIONS.fog! + '\n';
 const SHARED_NOISE = AERIAL_SECTIONS.noise!;
 export const WORLD_AERIAL_VERT_PARS = AERIAL_SECTIONS.vert_pars!;
 export const WORLD_AERIAL_VERT_BODY = AERIAL_SECTIONS.vert_body!;

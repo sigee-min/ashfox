@@ -78,9 +78,12 @@ void main() {
   vec3 wn = normalize(mat3(modelMatrix) * normal);
   float seconds = uTime * uMotionSpeed;
   float fade = waveFade(distance(cameraPosition, wp.xyz));
-  vec3 disp = fade * ashfoxWaterMotion(wp.xz, uv1, _water_depth, _water_cascade.xy, _water_motion, seconds, vec3(1.0, 0.0, 0.0));
-  wn = normalize(mix(wn, ashfoxWaterNormal(wn, wp.xz, uv1, _water_depth, _water_cascade.xy, _water_motion, seconds), fade));
-  wp.xyz += disp;
+  vec3 disp = vec3(0.0);
+  if (fade > 0.0) {
+    disp = fade * ashfoxWaterMotion(wp.xz, uv1, _water_depth, _water_cascade.xy, _water_motion, seconds, vec3(1.0, 0.0, 0.0));
+    wn = normalize(mix(wn, ashfoxWaterNormal(wn, wp.xz, uv1, _water_depth, _water_cascade.xy, _water_motion, seconds), fade));
+    wp.xyz += disp;
+  }
   vWaveCrest = clamp(disp.y / max(0.032 * _water_motion.x, 0.001), 0.0, 1.0);
   vWorldPos = wp.xyz;
   vWorldNormal = wn;

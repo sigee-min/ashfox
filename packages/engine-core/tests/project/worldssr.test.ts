@@ -26,10 +26,15 @@ const unity = generateRuntimeSdk('unity');
 const unityShader = (name: string) => unity.find((file) => file.fileName === name)!.content;
 const hlsl = unityShader('AshfoxSsr.shader');
 assert.ok(hlsl.replace(/^        /gm, '').includes(emitShaderCore('ssr', core, 'hlsl')));
-for (const name of ['TerrainArray', 'LeafBlock', 'Water', 'FoliageMask']) {
+for (const name of ['TerrainArray', 'LeafBlock', 'FoliageMask']) {
   const shader = unityShader('AshfoxWorld' + name + '.shader');
   assert.match(shader, /"LightMode"="DepthNormals"/);
   assert.equal(shader.match(/ashfoxSsrReceiverWeight\(/g)!.length >= 2, true);
+}
+{
+  const waterShader = unityShader('AshfoxWorldWater.shader');
+  assert.match(waterShader, /"LightMode"="DepthNormals"[\s\S]*return float4\(n, 0\.0\);/);
+  assert.doesNotMatch(waterShader, /ashfoxSsrReceiverWeight/);
 }
 const feature = unityShader('AshfoxVolumeFeature.cs');
 assert.match(feature, /EnqueuePass\(_ssr\)[\s\S]*EnqueuePass\(_dof\)/);

@@ -137,10 +137,10 @@ const testSunDrivenCausticsAndTiers = (): void => {
     for (let gz = 0; gz < 5; gz += 1) {
       const bed = [gx * 0.6 + 0.3, -1.5, gz * 0.6 + 0.3];
       const a = vec(
-        evaluateKernel(KERNEL_SRC, 'ashfoxWaterSunCaustics', [bed, 0, sunA, 1.0, 1, ext]),
+        evaluateKernel(KERNEL_SRC, 'ashfoxWaterSunCaustics', [bed, 0, sunA, 1.0, 1, ext, 2]),
       );
       const b = vec(
-        evaluateKernel(KERNEL_SRC, 'ashfoxWaterSunCaustics', [bed, 0, sunB, 1.0, 1, ext]),
+        evaluateKernel(KERNEL_SRC, 'ashfoxWaterSunCaustics', [bed, 0, sunB, 1.0, 1, ext, 2]),
       );
       energyA += a[1]!;
       diffSum += Math.abs(a[1]! - b[1]!);
@@ -152,7 +152,7 @@ const testSunDrivenCausticsAndTiers = (): void => {
   // AC 2: night (sun below horizon) fades caustics to exactly 0.
   const nightSun = norm([0.5, -0.24, -0.5]);
   const atNight = vec(
-    evaluateKernel(KERNEL_SRC, 'ashfoxWaterSunCaustics', [[1, -1, 1], 0, nightSun, 1.0, 1, ext]),
+    evaluateKernel(KERNEL_SRC, 'ashfoxWaterSunCaustics', [[1, -1, 1], 0, nightSun, 1.0, 1, ext, 2]),
   );
   assert.deepEqual(atNight, [0, 0, 0], 'caustics are exactly zero at night');
 
@@ -203,10 +203,59 @@ const testProceduralFoamAndTombstones = (): void => {
     assert.equal(evalFoam(5.0, 0, style), 0, `style ${style} is zero in open deep water`);
   }
   assert.equal(evalFoam(0.04, 0.9, 0), 0, 'style none produces zero foam');
-  assert.ok(evalFoam(5.0, 0.9, 2) > 0, 'surf style couples wave crests to foam');
+  assert.ok(evalFoam(5.0, 0.9, 3) > 0, 'rapids/waterfall cascade mask produces foam');
+  assert.doesNotMatch(
+    AUTHORED_FRAG,
+    /vWaveCrest.*foamCrest|foamCrest.*vWaveCrest/,
+    'open-ocean wave crest does not drive foam',
+  );
+  assert.doesNotMatch(
+    readRepo('packages/library/sdk/shader-core/waterSurface.core.glsl'),
+    /\btrailFoam\b|\btrailEnv\b/,
+    'trailFoam envelope deleted',
+  );
+  // Foam is lit by scene irradiance (dark at night, bright in daylight).
+  assert.match(
+    AUTHORED_FRAG,
+    /foamCol\s*=\s*vec3\(ASHFOX_FOAM_RGB\)\s*\*\s*ashfoxWaterIrradiance\(/,
+  );
+  const dayIrrad = vec(
+    evaluateKernel(KERNEL_SRC, 'ashfoxWaterIrradiance', [
+      [0.45, 0.62, 0.82],
+      [1.0, 0.96, 0.88],
+      0.7,
+    ]),
+  );
+  const nightIrrad = vec(
+    evaluateKernel(KERNEL_SRC, 'ashfoxWaterIrradiance', [
+      [0.015, 0.025, 0.05],
+      [0.0, 0.0, 0.0],
+      0.0,
+    ]),
+  );
+  assert.ok(
+    nightIrrad[0]! < 0.06 && dayIrrad[0]! > nightIrrad[0]! * 10,
+    'night foam irradiance stays dark compared to daylight',
+  );
+  // Sky fallback removes duplicate 220-power sun-disc peak (GGX owns specular).
+  const optics = readRepo('packages/library/sdk/shader-core/waterOptics.core.glsl');
+  assert.doesNotMatch(
+    optics,
+    /pow\(sunDot,\s*220\.0\)/,
+    'no duplicate sun-disc peak in sky fallback',
+  );
+  assert.doesNotMatch(
+    AUTHORED_FRAG,
+    /centerSceneZ\s*\+\s*0\.025\s*<\s*vViewZ/,
+    'no redundant manual depth discard',
+  );
+  assert.doesNotMatch(
+    AUTHORED_FRAG,
+    /baseUv\s*\+=\s*0\.38\s*\*\s*vec2\(ashfoxValueNoise/,
+    'no Three-only static ripple UV warp',
+  );
 
   // AC 4: tombstones — no legacy foam or caustic code remains in worldWater.frag.glsl.
-  const optics = readRepo('packages/library/sdk/shader-core/waterOptics.core.glsl');
   for (const legacy of [
     /\bashfoxWaterCaustics\b/,
     /\bashfoxWaterFoamScale\b/,

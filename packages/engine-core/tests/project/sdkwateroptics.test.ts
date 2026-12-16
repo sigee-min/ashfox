@@ -219,8 +219,8 @@ for (const [rel, dialect] of WATER_SHADERS) {
   const gd = sdks.godot.find((f) => f.fileName === 'ashfox_world_water.gdshader')!.content;
   const cs = sdks.unity.find((f) => f.fileName === 'AshfoxWorldWater.shader')!.content;
   for (const [shader, count, prefix, lo, hi] of [
-    [gd, 59, 'WATER_', 'LO', 'HI'],
-    [cs, 48, '', 'MIN', 'MAX'],
+    [gd, 57, 'WATER_', 'LO', 'HI'],
+    [cs, 46, '', 'MIN', 'MAX'],
   ] as const) {
     const defines = new Map<string, string>();
     for (const [, key, value] of shader.matchAll(/#define ASHFOX_(\w+) ([^\n]+)/g)) {
@@ -286,7 +286,7 @@ for (const [rel, dialect] of WATER_SHADERS) {
   );
   assert.match(
     three,
-    /float alpha = ashfoxWaterCompositeAlpha\([^;]*cascadeSheetAlpha, fallMask\), uHasSceneDepth\);/,
+    /if \(alpha < 0\.999\) \{\s+col = ashfoxWaterSceneComposite\(col, texture2D\(uSceneColorMap, screenUv\)\.rgb, alpha\);/,
   );
 
   const gd = generateAllRuntimeSdks(['world.demo']).godot.find(
@@ -324,13 +324,16 @@ for (const [rel, dialect] of WATER_SHADERS) {
   assert.match(unity, /safeRefrUv = validRefr \? refrUv : screenUv;/);
   assert.match(
     unity,
-    /float3 sceneBed = hasSceneColor > 0\.5 \? ashfoxWaterSceneSample\(safeRefrUv, sceneSource\) : inScatter;\s*float3 sceneBehind = hasSceneColor > 0\.5 \? ashfoxWaterSceneSample\(screenUv, sceneSource\) : sceneBed;\s*float3 body = ashfoxBeerLambertBody\(sceneBed, inScatter, transmit\);/,
+    /float3 sceneBed = hasSceneColor > 0\.5 \? ashfoxWaterSceneSample\(safeRefrUv, sceneSource\) : inScatter;\s*float3 body = ashfoxBeerLambertBody\(sceneBed, inScatter, transmit\);/,
   );
   assert.match(
     unity,
     /float3 col = ashfoxWaterComposite\(body, reflCol, transmit, reflWeight, surfaceAlpha, hasSceneColor\);/,
   );
-  assert.match(unity, /return ashfoxWaterSceneComposite\(col, sceneBehind, alpha\);/);
+  assert.match(
+    unity,
+    /if \(alpha < 0\.999\) \{\s+float3 sceneBehind = hasSceneColor > 0\.5 \? ashfoxWaterSceneSample\(screenUv, sceneSource\) : sceneBed;\s+col = ashfoxWaterSceneComposite\(col, sceneBehind, alpha\);\s+\}/,
+  );
   assert.doesNotMatch(unity, /SRPDefaultUnlit|ZWrite Off|Cull Back/);
   assert.doesNotMatch(unity, /^\s*Blend (?!Off\b)/m, 'water blending is disabled');
   assert.match(unity, /ashfoxSchlickFresnel\(dot\(N, V\), _FresnelF0, _FresnelMax\)/);
@@ -363,7 +366,9 @@ for (const [rel, dialect] of WATER_SHADERS) {
       godRayStrength: WORLD_WATER_TUNING.defaultGodRayStrength,
       underwaterClarity: WORLD_WATER_TUNING.defaultUnderwaterClarity,
     };
-    const material = createAshfoxWaterMaterial(new Set(), undefined, { resolved });
+    const material = createAshfoxWaterMaterial(new Set(), undefined, {
+      resolved,
+    });
     const bindings = new Map(
       [...runtime.matchAll(/"(\w+)": resolved\.(\w+)/g)].map((m) => [m[1], m[2]]),
     );
@@ -428,7 +433,7 @@ for (const [rel, dialect] of WATER_SHADERS) {
       for (const octaves of [1, 2]) {
         const caustics = [[1, -depth, 2], 0, [0, 1, 0], 2];
         compare(
-          'ashfoxWaterSunCausticsOctaves',
+          'ashfoxWaterSunCaustics',
           [...caustics, value('caustics_strength'), value('uWaterAbsorbCoeff'), octaves],
           [...caustics, resolved.causticStrength, resolved.extinctionPerMeter, octaves],
           [...caustics, csValue('_CausticsStrength'), csValue('_Extinction'), octaves],

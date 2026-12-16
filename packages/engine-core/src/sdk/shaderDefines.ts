@@ -1,14 +1,8 @@
 import { WETNESS_TUNING } from '../../../library/sdk/spec/wetness';
-import {
-  DEFAULT_ASHFOX_SETTINGS,
-  WORLD_ATMO_TUNING,
-  WORLD_WATER_TUNING,
-  formatShaderFloat as f,
-} from '../settings';
+import { DEFAULT_ASHFOX_SETTINGS, WORLD_WATER_TUNING, formatShaderFloat as f } from '../settings';
 
 const T = WORLD_WATER_TUNING;
 export const NATIVE_AERIAL_FAR_M = 860;
-const A = WORLD_ATMO_TUNING;
 const W = WETNESS_TUNING;
 
 type Target = 'unity' | 'godot';
@@ -27,10 +21,6 @@ const rgb = (channels: readonly number[]) => channels.map(f).join(', ');
 const subterraneanLimits = [
   ['SUB_MAX_OPENINGS', '32'],
   ['SUB_MAX_ZONES', '16'],
-] as const;
-const aerialRange = [
-  ['AERIAL_MID_M', f(A.aerialMidMeters)],
-  ['AERIAL_FAR_M', f(NATIVE_AERIAL_FAR_M)],
 ] as const;
 const ripple = [
   ['WET_RIPPLE_FREQ', f(W.rippleFrequency)],
@@ -61,7 +51,7 @@ const surfaceDefaults: readonly Binding[] = [
 export const godotSurfaceConstants = surfaceDefaults.map(
   ([key, value, godot = key]) => 'const ASHFOX_' + godot + ' := ' + value,
 );
-export const godotTerrainBindings = [...subterraneanLimits, ...aerialRange];
+export const godotTerrainBindings = [...subterraneanLimits];
 const defaults: readonly Binding[] = [
   ...surfaceDefaults,
   ['WATER_CLARITY', w.clarity.toFixed(2)],
@@ -71,7 +61,6 @@ const defaults: readonly Binding[] = [
   ['WATER_GOD_RAY_STRENGTH', w.godRayStrength.toFixed(2)],
   ['WATER_UNDERWATER_CLARITY', w.underwaterClarity.toFixed(2)],
 ];
-export const aerialDefines = (target: Target) => shaderDefines(target, aerialRange);
 export const wetnessDefines = (target: Target) => shaderDefines(target, wetnessBindings);
 export const waterDefines = (target: Target) =>
   shaderDefines(target, [
@@ -118,7 +107,6 @@ export const waterDefines = (target: Target) =>
     ['SNELL_CRIT_COS', f(T.snellCritCos), 'WATER_SNELL_CRIT_COS'],
     ['UW_TINT_RGB', rgb(T.underwaterTint), 'WATER_UW_TINT'],
     ['UW_EXT_RGB', rgb(T.underwaterExtinction), 'WATER_UW_EXT'],
-    ...aerialRange,
     ['BLOOM_SAFE_MAX_LUM', f(T.bloomSafeMaxLum), 'WATER_BLOOM_SAFE_MAX_LUM'],
     cutoff,
     ...ripple,

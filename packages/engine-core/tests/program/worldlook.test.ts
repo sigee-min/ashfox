@@ -86,12 +86,9 @@ const verifyFogBinding = (
     THREE.BufferGeometry,
     THREE.ShaderMaterial
   >;
-  assert.equal(shader.uniforms.uAerialAlpenglow?.value, sky.material.uniforms.uAlpenglow?.value);
-  assert.equal(shader.uniforms.uAerialMieHalo?.value, sky.material.uniforms.uMieHalo?.value);
-  assert.deepEqual(shader.uniforms.uAerialZenith?.value, sky.material.uniforms.uZenith?.value);
-  assert.deepEqual(shader.uniforms.uAerialHorizon?.value, sky.material.uniforms.uHorizon?.value);
+  assert.ok((shader.uniforms.uAerialHorizonBase?.value as THREE.Vector3)?.length() > 0);
+  assert.ok(shader.uniforms.uAerialHorizonRayleigh?.value instanceof THREE.Vector3);
   assert.deepEqual(shader.uniforms.uAerialSunDir?.value, sky.material.uniforms.uSunDir?.value);
-  assert.deepEqual(shader.uniforms.uAerialSunColor?.value, sky.material.uniforms.uSunColor?.value);
   atmo.dispose();
   mesh.geometry.dispose();
   mesh.material.dispose();
