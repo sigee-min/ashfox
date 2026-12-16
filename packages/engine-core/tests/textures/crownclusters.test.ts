@@ -13,7 +13,11 @@ import {
 } from '../../src';
 import { emitCrownClusterMesh } from '../../src/compiler/tree/crownClusterMesh';
 import { extractStructureCrownLobes } from '../../src/compiler/tree/crownLobes';
-import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
+import { getLayerLocal } from '../../src/export/targets/gltf/world/worldChunkVolume';
+import {
+  buildVoxelRegionMesh,
+  coarsePipeline,
+} from '../../src/export/targets/gltf/world/worldMesh';
 import { parseWorldSource } from '../../src/project/world';
 import { parseGlb } from '../program/blockglb';
 import { testStructureCatalog } from '../support/look';
@@ -189,6 +193,140 @@ world seam_ownership_probe {
   assert.ok(totalLeafTris > 0, 'straddling tree lobes are owned across adjacent chunks');
 }
 
+// 5. Far LOD2 crown coverage over bark seen from outside: coarse 4m bark never protrudes outside
+//    or swallows the crown, and LOD2 crown clusters preserve the LOD0 outline and center.
+{
+  const worldSrc = `ashfox 1
+world lod2_crown_coverage_probe {
+  import "../structures/trees/english_oak.ashfox" as english_oak;
+  import "../structures/trees/silver_birch.ashfox" as silver_birch;
+  import "../structures/trees/norway_spruce.ashfox" as norway_spruce;
+  terrain { size = 64u; chunk_size = 64u; seed = 17; hydrology { rivers = 0; lakes = false; } }
+  region flat { landform = continent; at = (0, 0); radius = 90; elevation = 12; climate = temperate; blend = 0; ruggedness = 0; }
+  poi oak_p { asset = english_oak; at = (-10.5, -10.5); facing = 0; }
+  poi birch_p { asset = silver_birch; at = (10.5, -10.5); facing = 0; }
+  poi spruce_p { asset = norway_spruce; at = (0.5, 10.5); facing = 0; }
+}`;
+  const world = compileTestWorld(parseWorldSource(worldSrc, 'lod2_crown_coverage.ashfox'));
+  const downsample = { mode: 'ceilMax' as const, layerM: 4, baseStepM: 1 };
+  const lod0 = buildVoxelRegionMesh(world, -32, -32, 64, 1);
+  const lod2 = buildVoxelRegionMesh(world, -32, -32, 64, 4, { downsample });
+  assert.ok(lod0.leaves && lod2.leaves, 'both LOD0 and LOD2 emit crown cluster meshes');
+
+  // Inspect the exact coarse LOD2 voxel volume for any coarse bark voxels sticking out of crowns.
+  const coarseVol = coarsePipeline(world, 16, 4, downsample).prepare(-32, -32).vol;
+  const barkBoxes: {
+    readonly x0: number;
+    readonly x1: number;
+    readonly y0: number;
+    readonly y1: number;
+    readonly z0: number;
+    readonly z1: number;
+  }[] = [];
+  for (let cz = 0; cz < coarseVol.n; cz += 1) {
+    for (let cx = 0; cx < coarseVol.n; cx += 1) {
+      for (let ly = 0; ly < coarseVol.height; ly += 1) {
+        const layer = getLayerLocal(coarseVol, cx, ly, cz);
+        if (layer >= 0 && coarseVol.surface.bark.has(layer)) {
+          barkBoxes.push({
+            x0: coarseVol.originX + cx * coarseVol.stepM,
+            x1: coarseVol.originX + (cx + 1) * coarseVol.stepM,
+            y0: coarseVol.minY + ly * coarseVol.stepY,
+            y1: coarseVol.minY + (ly + 1) * coarseVol.stepY,
+            z0: coarseVol.originZ + cz * coarseVol.stepM,
+            z1: coarseVol.originZ + (cz + 1) * coarseVol.stepM,
+          });
+        }
+      }
+    }
+  }
+
+  // Verify each tree's LOD2 crown outline matches LOD0 and dominates exterior top-down & angled views.
+  const boundsFor = (
+    positions: readonly number[],
+    tx: number,
+    tz: number,
+    radius: number,
+  ): {
+    minX: number;
+    maxX: number;
+    minY: number;
+    maxY: number;
+    minZ: number;
+    maxZ: number;
+    sumX: number;
+    sumY: number;
+    sumZ: number;
+    count: number;
+  } => {
+    const b = {
+      minX: Infinity,
+      maxX: -Infinity,
+      minY: Infinity,
+      maxY: -Infinity,
+      minZ: Infinity,
+      maxZ: -Infinity,
+      sumX: 0,
+      sumY: 0,
+      sumZ: 0,
+      count: 0,
+    };
+    for (let i = 0; i < positions.length; i += 3) {
+      const [px, py, pz] = [positions[i]!, positions[i + 1]!, positions[i + 2]!];
+      if (Math.hypot(px - tx, pz - tz) > radius) continue;
+      b.minX = Math.min(b.minX, px);
+      b.maxX = Math.max(b.maxX, px);
+      b.minY = Math.min(b.minY, py);
+      b.maxY = Math.max(b.maxY, py);
+      b.minZ = Math.min(b.minZ, pz);
+      b.maxZ = Math.max(b.maxZ, pz);
+      b.sumX += px;
+      b.sumY += py;
+      b.sumZ += pz;
+      b.count += 1;
+    }
+    return b;
+  };
+
+  for (const poi of world.pois) {
+    const [tx, , tz] = poi.position;
+    const b0 = boundsFor(lod0.leaves.positions, tx, tz, 9);
+    const b2 = boundsFor(lod2.leaves.positions, tx, tz, 9);
+    assert.ok(b0.count > 0 && b2.count > 0, `${poi.name} emits crown vertices at LOD0 and LOD2`);
+    const span0 = Math.max(b0.maxX - b0.minX, b0.maxZ - b0.minZ);
+    const span2 = Math.max(b2.maxX - b2.minX, b2.maxZ - b2.minZ);
+    assert.ok(
+      span2 >= span0 * 0.72 && span2 <= span0 * 1.4,
+      `${poi.name} LOD2 crown span (${span2.toFixed(2)}m) matches LOD0 (${span0.toFixed(2)}m)`,
+    );
+    const cy0 = b0.sumY / b0.count;
+    const cy2 = b2.sumY / b2.count;
+    assert.ok(
+      Math.abs(cy2 - cy0) <= 1.2,
+      `${poi.name} LOD2 crown centroid Y (${cy2.toFixed(2)}) stays aligned with LOD0 (${cy0.toFixed(2)})`,
+    );
+    for (const box of barkBoxes) {
+      const nearTree =
+        box.x1 > b0.minX - 4 &&
+        box.x0 < b0.maxX + 4 &&
+        box.z1 > b0.minZ - 4 &&
+        box.z0 < b0.maxZ + 4;
+      if (!nearTree) continue;
+      const protrudesOutsideCrown =
+        box.x0 < b2.minX ||
+        box.x1 > b2.maxX ||
+        box.z0 < b2.minZ ||
+        box.z1 > b2.maxZ ||
+        box.y1 > b2.minY + (b2.maxY - b2.minY) * 0.5;
+      assert.equal(
+        protrudesOutsideCrown,
+        false,
+        `${poi.name} coarse LOD2 bark box [${box.x0}..${box.x1}, ${box.y0}..${box.y1}, ${box.z0}..${box.z1}] must not protrude outside crown`,
+      );
+    }
+  }
+}
+
 // 4. Carry-over #2624: FLORA_DEPTH_MATS releases depth materials when chunk textures are disposed across repeated unload/reload.
 {
   const timeUniform = { value: 0 };
@@ -202,7 +340,11 @@ world seam_ownership_probe {
       alphaTest: 0.5,
       side: THREE.DoubleSide,
     });
-    mat.userData.ashfoxFlora = { windSway: true, swayAmplitude: 0.045, swayFrequency: 1.15 };
+    mat.userData.ashfoxFlora = {
+      windSway: true,
+      swayAmplitude: 0.045,
+      swayFrequency: 1.15,
+    };
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
     mesh.userData.ashfoxRole = 'leaf_shell';
     mesh.userData.ashfoxCastShadow = true;
@@ -253,7 +395,11 @@ world seam_ownership_probe {
     alphaTest: 0.5,
     side: THREE.DoubleSide,
   });
-  sharedMat.userData.ashfoxFlora = { windSway: true, swayAmplitude: 0.045, swayFrequency: 1.15 };
+  sharedMat.userData.ashfoxFlora = {
+    windSway: true,
+    swayAmplitude: 0.045,
+    swayFrequency: 1.15,
+  };
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), sharedMat);
   mesh.userData.ashfoxRole = 'leaf_shell';
   mesh.userData.ashfoxCastShadow = true;

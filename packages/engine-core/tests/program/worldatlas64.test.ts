@@ -44,9 +44,9 @@ for (const mod of NON_WORLD_TILE_MODULES) {
 const atlas = testAtlas();
 // SHA-256 of the cold optimized bake (#2617 128px species leaf cluster albedo/ORM/normals), in channel order.
 const coldAtlasHashes = [
-  '8f2373ccb2b0e9f90cfaf89d7db3452681878935908fdb3221b7059aea39d0ae',
-  'e8732ae1818b5291a2c930ebcc1e4aa9ce38357f9c7cb8a5b4369549f433d8bc',
-  '1a16d22a56c992aa6b8094f4ddc644e96bdcb80a9f9ccdd1214778f86a94bfae',
+  '2c13e2a13e2617ebd4c808414c05cf21607fc809d399fb043511c90cf3b84838',
+  'b01bcc697808e09a38f8404acbf84f02af1c8777effba68988596c02dd69c9fa',
+  'af2d77053ee6ea05b612b440df4ca9a7c62969dc9c2ca92a25f2ec03dcc79190',
 ];
 const hashes = [
   atlas.baseColorPng.bytes,

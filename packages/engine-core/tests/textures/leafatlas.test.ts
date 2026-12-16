@@ -34,18 +34,34 @@ for (const species of leafSpecies) {
   let normalTiltCount = 0;
   let minAo = 1;
   let maxAo = 0;
+  let minX = 128;
+  let maxX = -1;
+  let minY = 128;
+  let maxY = -1;
+  const rowMin = new Int32Array(128).fill(-1);
+  const rowMax = new Int32Array(128).fill(-1);
+  const colMin = new Int32Array(128).fill(-1);
+  const colMax = new Int32Array(128).fill(-1);
   for (let y = 0; y < 128; y += 1) {
     for (let x = 0; x < 128; x += 1) {
       const i = y * 128 + x;
       const a = tile.rgba[i * 4 + 3]!;
       assert.ok(a === 0 || a === 255, `${species} binary alpha at (${x},${y})`);
-      if (x <= 1 || x >= 126 || y <= 1 || y >= 126) {
-        assert.equal(a, 0, `${species} clean transparent atlas edge at (${x},${y})`);
+      if (x < 8 || x >= 120 || y < 8 || y >= 120) {
+        assert.equal(a, 0, `${species} clean 8px transparent margin at (${x},${y})`);
       }
       if (a === 255) {
         opaque += 1;
         minAo = Math.min(minAo, tile.ao[i]!);
         maxAo = Math.max(maxAo, tile.ao[i]!);
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+        if (rowMin[y] === -1) rowMin[y] = x;
+        rowMax[y] = x;
+        if (colMin[x] === -1) colMin[x] = y;
+        colMax[x] = y;
       } else {
         assert.ok(
           tile.rgba[i * 4]! + tile.rgba[i * 4 + 1]! + tile.rgba[i * 4 + 2]! > 0,
@@ -62,6 +78,42 @@ for (const species of leafSpecies) {
       assert.ok(tile.ao[i]! >= 0 && tile.ao[i]! <= 1, `${species} AO in [0,1]`);
       assert.ok(tile.roughness[i]! > 0 && tile.roughness[i]! <= 1, `${species} roughness in (0,1]`);
     }
+  }
+  const maxFlatRun = (profile: Int32Array, extreme: number) => {
+    let best = 0;
+    let cur = 0;
+    for (let k = 0; k < profile.length; k += 1) {
+      if (profile[k]! >= 0 && Math.abs(profile[k]! - extreme) <= 1) {
+        cur += 1;
+        if (cur > best) best = cur;
+      } else {
+        cur = 0;
+      }
+    }
+    return best;
+  };
+  assert.ok(
+    minX >= 8 && maxX < 120 && minY >= 8 && maxY < 120,
+    `${species} silhouette inset >=8px`,
+  );
+  assert.ok(
+    maxFlatRun(rowMin, minX) <= 24 &&
+      maxFlatRun(rowMax, maxX) <= 24 &&
+      maxFlatRun(colMin, minY) <= 16 &&
+      maxFlatRun(colMax, maxY) <= 16,
+    `${species} silhouette terminates in organic leaf tips without straight clipped edges`,
+  );
+  for (const [cx, cy] of [
+    [minX, minY],
+    [maxX, minY],
+    [minX, maxY],
+    [maxX, maxY],
+  ] as const) {
+    assert.equal(
+      tile.rgba[(cy * 128 + cx) * 4 + 3],
+      0,
+      `${species} bounding box corner (${cx},${cy}) is transparent (no square card corner)`,
+    );
   }
   const cov = opaque / (128 * 128);
   assert.ok(cov >= 0.25 && cov <= 0.88, `${species} coverage ${(cov * 100).toFixed(1)}%`);
@@ -119,6 +171,20 @@ for (const species of leafSpecies) {
         );
         const expected = blockSum(source, 128, gx * span, gy * span, span);
         assert.deepEqual(actual, expected, `${species} mip ${level} (${gx},${gy}) has zero bleed`);
+        if (gx === 0 || gx === gridN - 1 || gy === 0 || gy === gridN - 1) {
+          if (span <= 8) {
+            assert.equal(
+              actual[3],
+              0,
+              `${species} mip ${level} border texel (${gx},${gy}) remains fully transparent`,
+            );
+          } else {
+            assert.ok(
+              actual[3]! < FOLIAGE_CUTOFF * 255 * span * span,
+              `${species} mip ${level} border texel (${gx},${gy}) stays below cutout threshold`,
+            );
+          }
+        }
         if (actual[3]! >= FOLIAGE_CUTOFF * 255 * span * span) passed += 1;
       }
     }

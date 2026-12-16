@@ -15,7 +15,13 @@ interface BladeSample {
   readonly vein: number;
 }
 
-const MISS: BladeSample = { inside: false, edge: 0, cross: 0, along: 0, vein: 0 };
+const MISS: BladeSample = {
+  inside: false,
+  edge: 0,
+  cross: 0,
+  along: 0,
+  vein: 0,
+};
 
 const polarBlade = (
   u: number,
@@ -31,7 +37,13 @@ const polarBlade = (
   if (r > limit || limit <= 0.02) return MISS;
   const edge = clamp01((limit - r) / limit);
   const vein = Math.cos(theta * veinFreq) * 0.45 * (1 - edge * 0.5);
-  return { inside: true, edge, cross: clamp01(Math.abs(cy) * 2) * Math.sign(cy), along: u, vein };
+  return {
+    inside: true,
+    edge,
+    cross: clamp01(Math.abs(cy) * 2) * Math.sign(cy),
+    along: u,
+    vein,
+  };
 };
 
 const axialBlade = (u: number, v: number, halfWidth: number, veinScale: number): BladeSample => {
@@ -40,43 +52,44 @@ const axialBlade = (u: number, v: number, halfWidth: number, veinScale: number):
   if (av > halfWidth) return MISS;
   const cross = v / halfWidth;
   const edge = clamp01(1 - av / halfWidth);
-  const midrib = Math.exp(-av * av * 180) * 0.7;
-  const lateral = Math.sin((u * 8 - av * 3.5) * Math.PI) * 0.25 * (1 - midrib) * veinScale;
+  const midrib = Math.exp(-av * av * 160) * 0.72;
+  const lateral = Math.sin((u * 7.5 - av * 3.2) * Math.PI) * 0.24 * (1 - midrib) * veinScale;
   return { inside: true, edge, cross, along: u, vein: midrib + lateral };
 };
 
-const evalNeedleSpray = (u: number, v: number): BladeSample => {
+/** Evaluates a slender conifer needle shoot with individual forward-angled needles along a stem. */
+const evalNeedleSpray = (u: number, v: number, densityBias: number): BladeSample => {
   if (u < 0 || u > 1 || Math.abs(v) > 1) return MISS;
   const av = Math.abs(v);
-  const stem = av < 0.06 && u < 0.9;
-  const envelope = Math.sin(Math.pow(u, 0.65) * Math.PI) * 0.96 + 0.04;
+  const stem = av < 0.1 && u < 0.92;
+  const envelope = Math.sin(Math.pow(u, 0.58) * Math.PI) * 0.94 + 0.06;
   if (av > envelope) return MISS;
-  const splay = u * 13.5 - av * 4.4;
+  const splay = u * 16.5 - av * 3.6;
   const tooth = Math.abs(splay - Math.round(splay));
-  const needleWidth = 0.21 + (1 - av / Math.max(0.1, envelope)) * 0.14;
+  const needleWidth = densityBias + (1 - av / Math.max(0.12, envelope)) * 0.14;
   if (!stem && tooth > needleWidth) return MISS;
-  const edge = stem ? 1 : clamp01(1 - tooth / needleWidth);
+  const edge = stem ? 1 : clamp01(1 - tooth / Math.max(0.05, needleWidth));
   return {
     inside: true,
     edge,
-    cross: Math.sign(v) * (av / Math.max(0.1, envelope)),
+    cross: Math.sign(v) * (av / Math.max(0.12, envelope)),
     along: u,
-    vein: stem ? 0.85 : 0.35,
+    vein: stem ? 0.85 : 0.32,
   };
 };
 
 const evalPinnate = (u: number, v: number, pairs: number, widthRatio: number): BladeSample => {
   if (u < 0 || u > 1 || Math.abs(v) > 1) return MISS;
   const av = Math.abs(v);
-  const envelope = Math.sin(Math.pow(u, 0.7) * Math.PI);
-  if (av < 0.055 && u < 0.96) {
-    return { inside: true, edge: 0.9, cross: v / 0.055, along: u, vein: 0.7 };
+  const envelope = Math.sin(Math.pow(u, 0.68) * Math.PI);
+  if (av < 0.065 && u < 0.95) {
+    return { inside: true, edge: 0.9, cross: v / 0.065, along: u, vein: 0.72 };
   }
   if (av > envelope) return MISS;
-  const local = u * pairs - av * 1.4;
+  const local = u * pairs - av * 1.65;
   const d = Math.abs(local - Math.round(local));
   if (d > widthRatio) return MISS;
-  const edge = clamp01(1 - d / widthRatio) * clamp01(1 - av / Math.max(0.05, envelope));
+  const edge = clamp01(1 - d / widthRatio) * clamp01(1 - av / Math.max(0.06, envelope));
   return {
     inside: true,
     edge,
@@ -88,8 +101,8 @@ const evalPinnate = (u: number, v: number, pairs: number, widthRatio: number): B
 
 const evalFan = (u: number, v: number): BladeSample => {
   if (u < 0.06 || u > 1) return MISS;
-  const halfW = Math.min(1, u * 1.05) * Math.sin(Math.pow(u, 0.55) * Math.PI * 0.88 + 0.15);
-  const notch = u > 0.76 ? Math.exp(-v * v * 28) * 0.22 : 0;
+  const halfW = Math.min(1, u * 1.08) * Math.sin(Math.pow(u, 0.55) * Math.PI * 0.86 + 0.15);
+  const notch = u > 0.72 ? Math.exp(-v * v * 26) * 0.26 : 0;
   if (u > 1 - notch) return MISS;
   const base = axialBlade(u, v, halfW, 0.4);
   if (!base.inside) return MISS;
@@ -101,39 +114,42 @@ const evalFan = (u: number, v: number): BladeSample => {
 export const sampleLeafBlade = (shape: LeafShapeKind, u: number, v: number): BladeSample => {
   switch (shape) {
     case 'lobed': {
-      const env = Math.sin(Math.pow(clamp01(u), 0.74) * Math.PI);
-      const lobe = 0.56 + 0.44 * Math.sin(u * 5.6 * Math.PI - 0.55);
-      return axialBlade(u, v, env * lobe, 1);
+      // Classic obovate rounded-lobed English oak silhouette (wider toward apex, deep sinuses).
+      const env = Math.sin(Math.pow(clamp01(u), 0.78) * Math.PI) * (0.68 + 0.44 * u);
+      const wave = 0.5 + 0.5 * Math.sin(u * 6.4 * Math.PI - 0.85);
+      const lobe = 0.46 + 0.54 * Math.pow(wave, 0.75);
+      return axialBlade(u, v, Math.min(1, env * lobe), 1);
     }
     case 'ovate': {
-      const env = Math.sin(Math.pow(clamp01(u), 0.62) * Math.PI) * (1 - 0.18 * u);
-      const serr = 1 + 0.08 * Math.sin(u * 16 * Math.PI);
-      return axialBlade(u, v, env * serr, 0.85);
+      // Clean pointed deltoid-ovate silhouette (distinct from lobed oak or palmate maple).
+      const env = Math.sin(Math.pow(clamp01(u), 0.56) * Math.PI) * (1.06 - 0.34 * u);
+      const serr = 1 + 0.03 * Math.sin(u * 14 * Math.PI);
+      return axialBlade(u, v, Math.min(1, env * serr), 0.8);
     }
     case 'cordate': {
-      const cleft = u < 0.16 ? 0.16 * (1 - u / 0.16) : 0;
+      const cleft = u < 0.18 ? 0.2 * (1 - u / 0.18) : 0;
       if (Math.abs(v) < cleft) return MISS;
-      const env = Math.sin(Math.pow(clamp01(u), 0.52) * Math.PI) * 1.05;
-      return axialBlade(u, v, env, 0.9);
+      const env = Math.sin(Math.pow(clamp01(u), 0.5) * Math.PI) * 1.04;
+      return axialBlade(u, v, env, 0.88);
     }
     case 'lanceolate': {
-      const bend = v - 0.18 * (u - 0.5) * (u - 0.5);
-      const env = Math.sin(Math.pow(clamp01(u), 0.72) * Math.PI) * 0.52;
+      const bend = v - 0.16 * (u - 0.5) * (u - 0.5);
+      const env = Math.sin(Math.pow(clamp01(u), 0.68) * Math.PI) * 0.78;
       return axialBlade(u, bend, env, 0.65);
     }
     case 'needle':
-      return evalNeedleSpray(u, v);
+      return evalNeedleSpray(u, v, 0.26);
     case 'scale':
-      return evalNeedleSpray(u, v * 1.25);
+      return evalNeedleSpray(u, v * 1.15, 0.32);
     case 'frond':
-      return evalPinnate(u, v, 8.5, 0.32);
+      return evalPinnate(u, v, 10.5, 0.3);
     case 'bipinnate':
-      return evalPinnate(u, v, 11, 0.25);
+      return evalPinnate(u, v, 12.5, 0.24);
     case 'palmate':
       return polarBlade(
         u,
         v,
-        (t) => 0.62 + 0.36 * Math.pow(0.5 + 0.5 * Math.cos(t * 5 - Math.PI * 0.5), 1.4),
+        (t) => 0.46 + 0.52 * Math.pow(0.5 + 0.5 * Math.cos(t * 5 - Math.PI * 0.5), 1.65),
         5,
       );
     case 'blossom':
@@ -141,18 +157,18 @@ export const sampleLeafBlade = (shape: LeafShapeKind, u: number, v: number): Bla
         u,
         v,
         (t) => {
-          const lobe = Math.pow(0.5 + 0.5 * Math.cos(t * 5), 0.65);
-          const notch = Math.pow(Math.max(0, Math.cos(t * 5)), 10) * 0.14;
-          return 0.42 + 0.56 * lobe - notch;
+          const lobe = Math.pow(0.5 + 0.5 * Math.cos(t * 5), 0.62);
+          const notch = Math.pow(Math.max(0, Math.cos(t * 5)), 10) * 0.16;
+          return 0.36 + 0.62 * lobe - notch;
         },
         5,
       );
     case 'fan':
       return evalFan(u, v);
     case 'vine': {
-      const wave = v + 0.22 * Math.sin(u * Math.PI * 2);
-      const env = Math.sin(Math.pow(clamp01(u), 0.65) * Math.PI) * 0.68;
-      return axialBlade(u, wave, env, 0.75);
+      const wave = v + 0.2 * Math.sin(u * Math.PI * 2);
+      const env = Math.sin(Math.pow(clamp01(u), 0.64) * Math.PI) * 0.82;
+      return axialBlade(u, wave, env, 0.72);
     }
   }
 };

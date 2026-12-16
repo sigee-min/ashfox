@@ -83,9 +83,14 @@ export const stageCoarseFeatures = (
     return { kind: 'horizon', volume: sampled };
   }
   stampWorldArchBlocks(sampled, product, sampling.kind === 'direct');
-  const leaves = stampWorldTrees(sampled, product);
+  const leaves = stampWorldTrees(
+    sampled,
+    product,
+    undefined,
+    sampling.kind === 'fine' || sampleStep < 4,
+  );
   if (sampling.kind === 'fine') {
-    const volume = downsampleChunkVolume(sampled, scratch, product, factor);
+    const volume = downsampleChunkVolume(sampled, scratch, product, factor, leaves);
     attenuateSkyLightUnderLeaves(volume, leaves, factor);
     return { kind: 'chunk', volume };
   }
