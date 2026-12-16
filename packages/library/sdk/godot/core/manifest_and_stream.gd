@@ -24,7 +24,6 @@ var _actors: Array = []
 var _crowds: Array = []
 var _worlds: Dictionary = {}
 var _manifest_dir: String = ""
-var _vfx_blend_applied: Dictionary = {}
 var _clip_meta: Dictionary = {}
 var _vfx_specs: Dictionary = {}
 var _active_vfx: Array = []
@@ -52,7 +51,6 @@ func load_manifest(path: String) -> Dictionary:
 	manifest = parsed
 	_manifest_dir = path.get_base_dir()
 	_loaded_audio.clear()
-	_vfx_blend_applied.clear()
 	_assets_by_id.clear()
 	for entry in manifest["assets"]:
 		_assets_by_id[entry["id"]] = entry
@@ -113,49 +111,59 @@ func load_audio_stream(sound_id: String, base_dir: String) -> AudioStream:
 	_loaded_audio[sound_id] = stream
 	return stream
 
-# Material name -> blend mode for one VFX, read from its manifest `.vfx.json`.
-func _vfx_material_blends(vfx_id: String) -> Dictionary:
-	var rel: String = str(_assets_by_id.get(vfx_id, {}).get("vfxSpec", ""))
-	var table := {}
-	if rel.is_empty() or _manifest_dir.is_empty():
-		push_warning("Ashfox: no .vfx.json for %s (load_manifest first); VFX blend modes not applied" % vfx_id)
-		return table
-	var spec := load_json_doc(_manifest_dir.path_join(rel))
-	for el in spec.get("elements", []):
-		table[ASHFOX_VFX_ELEMENT_PREFIX + str(el.get("id", ""))] = str(el.get("blendMode", ""))
-	for burst in spec.get("bursts", []):
-		table[ASHFOX_VFX_BURST_PREFIX + str(burst.get("id", ""))] = str(burst.get("blendMode", ""))
-	return table
-
-# Straight-alpha texels: alpha is applied once by the blend mode, never premultiplied again.
 func apply_vfx_materials(vfx_id: String, root: Node) -> void:
-	var table := _vfx_material_blends(vfx_id)
-	var meshes: Array = root.find_children("*", "MeshInstance3D", true, false)
+	var spec: Dictionary = _vfx_specs[vfx_id]
+	var layers := {}
+	for el in spec.elements:
+		layers[ASHFOX_VFX_ELEMENT_PREFIX + el.id] = el
+	for b in spec.bursts:
+		layers[ASHFOX_VFX_BURST_PREFIX + b.id] = b
+	var materials := []
+	var meshes := root.find_children("*", "MeshInstance3D", true, false)
 	if root is MeshInstance3D:
 		meshes.append(root)
-	for node in meshes:
-		var mi := node as MeshInstance3D
-		if mi.mesh == null:
+	for mi in meshes:
+		var source := mi.get_active_material(0) as BaseMaterial3D
+		if source == null or not layers.has(source.resource_name):
 			continue
-		for s in range(mi.mesh.get_surface_count()):
-			var mat := mi.get_active_material(s) as BaseMaterial3D
-			if mat == null or not table.has(mat.resource_name):
-				continue
-			var mode: String = table[mat.resource_name]
-			if not VFX_BLEND_MODES.has(mode):
-				push_error("Ashfox: unknown VFX blend mode \"%s\" on %s" % [mode, mat.resource_name])
-				continue
-			mat.blend_mode = VFX_BLEND_MODES[mode]
-			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		var layer: Dictionary = layers[source.resource_name]
+		var data: Dictionary = layer.effect
+		var pixels := PackedFloat32Array(data.pixels)
+		var width := int(data.width)
+		var image := Image.create_from_data(width, pixels.size() / (4 * width), false, Image.FORMAT_RGBAF, pixels.to_byte_array())
+		var mat := ShaderMaterial.new()
+		mat.shader = Shader.new()
+		mat.shader.code = EFFECT_SOURCE.replace("blend_mix", "blend_add" if VFX_BLEND_MODES[layer.blendMode] == BaseMaterial3D.BLEND_MODE_ADD else "blend_mix")
+		AshfoxWorldHandle._set_particle_param(mat, "keys", ImageTexture.create_from_image(image))
+		AshfoxWorldHandle._set_particle_param(mat, "atlas", source.albedo_texture)
+		AshfoxWorldHandle._set_particle_param(mat, "grid", Vector3(pixels[4], pixels[5], pixels[6]))
+		var tint := source.albedo_color.srgb_to_linear()
+		AshfoxWorldHandle._set_particle_param(mat, "tint", Vector3(tint.r, tint.g, tint.b))
+		AshfoxWorldHandle._set_particle_param(mat, "burst", data.count > 0)
+		materials.append(mat)
+		if data.count == 0:
+			mi.material_override = mat
+			continue
+		var batch := MultiMeshInstance3D.new()
+		var stream := MultiMesh.new()
+		stream.transform_format = MultiMesh.TRANSFORM_3D
+		stream.mesh = mi.mesh
+		stream.instance_count = int(data.count)
+		for i in range(stream.instance_count):
+			stream.set_instance_transform(i, Transform3D.IDENTITY)
+		batch.multimesh = stream
+		batch.material_override = mat
+		var lo := Vector3(data.min[0], data.min[1], data.min[2])
+		var hi := Vector3(data.max[0], data.max[1], data.max[2])
+		batch.custom_aabb = AABB(lo * pixels[3], (hi - lo) * pixels[3]).grow(pixels[3])
+		mi.get_parent().add_child(batch)
+		mi.visible = false
+	root.set_meta("ashfox_effects", materials)
 
-# Instantiate one pooled VFX; materials are shared per scene, so the blend pass runs once.
 func _instantiate_vfx(vfx_id: String, scene_res: PackedScene) -> Node3D:
 	var node := scene_res.instantiate() as Node3D
-	if node != null and not _vfx_blend_applied.has(vfx_id):
+	if node != null:
 		apply_vfx_materials(vfx_id, node)
-		_vfx_blend_applied[vfx_id] = true
 	return node
 
 func register_model_glb(asset_id: String, glb_path: String) -> void:
@@ -191,7 +199,6 @@ func register_vfx_scene(vfx_id: String, scene_res: PackedScene, spec: Dictionary
 		return
 	_vfx_scenes[vfx_id] = scene_res
 	_vfx_specs[vfx_id] = spec
-	_vfx_blend_applied.erase(vfx_id)
 
 func is_vfx_loop(vfx_id: String) -> bool:
 	return str(_vfx_specs.get(vfx_id, {}).get("loop", "")) == "loop"
@@ -234,6 +241,8 @@ func spawn_vfx(vfx_id: String, anchor: Node3D) -> Node3D:
 	instance.visible = true
 	var loop: bool = str(spec.get("loop", "")) == "loop"
 	_restart_vfx_clip(instance, loop)
+	for mat in instance.get_meta("ashfox_effects"):
+		AshfoxWorldHandle._set_particle_param(mat, "clock_time", 0.0)
 	_active_vfx.append({ "id": vfx_id, "node": instance, "elapsed": 0.0, "duration": float(spec.get("durationSeconds", 0.0)), "loop": loop })
 	return instance
 
@@ -289,6 +298,8 @@ func _tick_vfx(dt: float) -> void:
 			_active_vfx.remove_at(i)
 			continue
 		entry["elapsed"] = float(entry["elapsed"]) + dt
+		for mat in entry.node.get_meta("ashfox_effects"):
+			AshfoxWorldHandle._set_particle_param(mat, "clock_time", fmod(entry.elapsed, entry.duration))
 		if float(entry["elapsed"]) < float(entry["duration"]):
 			continue
 		if bool(entry["loop"]):

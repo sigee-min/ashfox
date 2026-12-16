@@ -167,7 +167,7 @@
 			sky = sky.lerp(_aerial_sky_color.srgb_to_linear() * maxf(0.3, sky.get_luminance()), 0.45)
 		color *= sky
 		color.a = p.alphaStart * intensity
-		_set_particle_param(mat, "mode", WEATHER_LAYERS.find(kind))
+		_set_particle_param(mat, "mode", WEATHER_LAYERS.find("snow" if kind == "ash" else kind))
 		_set_particle_param(mat, "tint", color)
 		_set_particle_param(mat, "half_size", size)
 		var volume_size := Vector3(WEATHER_WIDTH, WEATHER_HEIGHT, WEATHER_WIDTH)
@@ -181,12 +181,12 @@
 
 	func _draw_weather(eye: Vector3) -> Vector4i:
 		var rain := _drops >= _snow
-		if _precip_kind == "snow" and _snow > AMBIENT_TUNING.intensityEpsilon:
+		if _precip_kind == _dry_kind and _snow > AMBIENT_TUNING.intensityEpsilon:
 			rain = false
 		elif _precip_kind == "rain" and _drops > AMBIENT_TUNING.intensityEpsilon:
 			rain = true
 		var intensity := _drops if rain else _snow
-		var kind := "rain" if rain else "snow"
+		var kind := "rain" if rain else _dry_kind
 		if not _weather_effects.has(kind):
 			intensity = 0.0
 		var plan := ParticleBudget.reserve(_tier, intensity, _impacts.has(kind))

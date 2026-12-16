@@ -1,4 +1,8 @@
 uniform float uTime;
+uniform float uSoftFade;
+#ifdef ASHFOX_PARTICLE_LIGHTS
+varying vec2 vParticleDepth;
+#endif
 uniform float uMode;
 uniform float uIntensity;
 uniform vec3 uVolumeOrigin;
@@ -21,6 +25,17 @@ varying float vPhase;
 
 #include <fog_pars_vertex>
 
+// @ashfox:generated-start particleSurface
+// Generated from packages/library/sdk/shader-core/particleSurface.core.glsl (glsl); do not edit.
+vec3 ashfoxSplashNormal(float dx, float dz, float span) {
+  return normalize(vec3(-dx, span, -dz));
+}
+
+float ashfoxDepthFade(float gap, float width) {
+  if (width > 0.0) { return smoothstep(0.0, width, gap); }
+  return step(0.0, gap);
+}
+// @ashfox:generated-end particleSurface
 // @ashfox:generated-start noise
 // Generated from packages/library/sdk/shader-core/noise.core.glsl (glsl); do not edit.
 // Pure value-noise kernels shared by sky clouds, wetness ripples and terrain detail.
@@ -156,8 +171,13 @@ void main() {
     vec3 localCenter = ashfoxSplashCenter(splash, uOcclusionBounds.xy, span, ashfoxWeatherHeight(occ, uOcclusionRange));
     vec3 worldCenter = (modelMatrix * vec4(localCenter, 1.0)).xyz;
     float scale = envelope.x * length(modelMatrix[1].xyz);
-    vec3 halfX = camRight * (uSize.x * scale);
-    vec3 halfY = camUp * (uSize.y * scale);
+    vec2 d = vec2(1.0 / float(textureSize(uOcclusionMap, 0).x), 0.0);
+    float dx = ashfoxWeatherHeight(texture2D(uOcclusionMap, splash.xy+d),uOcclusionRange) - ashfoxWeatherHeight(texture2D(uOcclusionMap, splash.xy-d),uOcclusionRange);
+    float dz = ashfoxWeatherHeight(texture2D(uOcclusionMap, splash.xy+d.yx),uOcclusionRange) - ashfoxWeatherHeight(texture2D(uOcclusionMap, splash.xy-d.yx),uOcclusionRange);
+    vec3 tangent = normalize(vec3(2.0*d.x*span,dx,0.0));
+    vec3 normal = ashfoxSplashNormal(dx,dz,2.0*d.x*span);
+    vec3 halfX = normalize(mat3(modelMatrix)*tangent) * (uSize.x * scale);
+    vec3 halfY = normalize(mat3(modelMatrix)*cross(normal,tangent)) * (uSize.y * scale);
     if (isWeatherQuadOutsideFrustum(worldCenter, halfX, halfY)) {
       collapseWeatherVertex();
       return;
@@ -168,7 +188,10 @@ void main() {
     vAlpha = uAlpha * envelope.y * clamp(uIntensity, 0.0, 1.0);
     vPhase = splash.z;
     vec4 mvPosition = viewMatrix * vec4(worldPos, 1.0);
-    gl_Position = projectionMatrix * mvPosition;
+    #ifdef ASHFOX_PARTICLE_LIGHTS
+    vParticleDepth = vec2(-mvPosition.z, uSoftFade);
+  #endif
+  gl_Position = projectionMatrix * mvPosition;
     #include <fog_vertex>
     return;
   }
@@ -218,6 +241,9 @@ void main() {
   vAlpha = uAlpha * edgeFade * clamp(uIntensity, 0.0, 1.0);
   vPhase = seed.w;
   vec4 mvPosition = viewMatrix * vec4(worldPos, 1.0);
+  #ifdef ASHFOX_PARTICLE_LIGHTS
+    vParticleDepth = vec2(-mvPosition.z, uSoftFade);
+  #endif
   gl_Position = projectionMatrix * mvPosition;
   #include <fog_vertex>
 }

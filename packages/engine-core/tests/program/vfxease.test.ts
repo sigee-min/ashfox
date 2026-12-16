@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { emitVfxGlb } from '../../src/export/targets/gltf/vfx/vfxGltf';
 import { parseVfxSource } from '../../src/project/vfx/source';
 import { compileVfxRecipe } from '../../src/vfx/compile';
-import { evalScalarLifeCurve } from '../../src/vfx/particleGeo';
+import { evalScalarLifeCurve } from '../../src/vfx/particleCurves';
 
 // The evaluator owns easing: ease_in_out is smoothstep.
 const smooth = evalScalarLifeCurve(

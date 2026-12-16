@@ -1,4 +1,4 @@
-import { clamp01 } from '@ashfox/internal-contracts';
+import { clamp01, smoothstep } from '@ashfox/internal-contracts';
 import { hexToRgb01 } from '../textures/oklch';
 import type {
   VfxDissolveAtlas,
@@ -68,19 +68,16 @@ const blitDissolveCell = (
       const dstOffset = ((cellY * h + y) * atlasWidth + (cellX * w + x)) * 4;
       const baseAlpha = base.rgba[srcOffset + 3]! / 255;
       const m = mask[idx]!;
-      if (m < threshold || baseAlpha <= 0) {
-        atlas[dstOffset] = base.rgba[srcOffset]!;
-        atlas[dstOffset + 1] = base.rgba[srcOffset + 1]!;
-        atlas[dstOffset + 2] = base.rgba[srcOffset + 2]!;
-        atlas[dstOffset + 3] = 0;
-      } else if (m < threshold + edgeWidth) {
-        writeVfxRgbaPixel(atlas, dstOffset, edgeRgb, baseAlpha);
-      } else {
-        atlas[dstOffset] = base.rgba[srcOffset]!;
-        atlas[dstOffset + 1] = base.rgba[srcOffset + 1]!;
-        atlas[dstOffset + 2] = base.rgba[srcOffset + 2]!;
-        atlas[dstOffset + 3] = base.rgba[srcOffset + 3]!;
-      }
+      const coverage = smoothstep(threshold, threshold + edgeWidth, m);
+      const rgb =
+        m < threshold + edgeWidth
+          ? edgeRgb
+          : ([
+              base.rgba[srcOffset]! / 255,
+              base.rgba[srcOffset + 1]! / 255,
+              base.rgba[srcOffset + 2]! / 255,
+            ] as const);
+      writeVfxRgbaPixel(atlas, dstOffset, rgb, baseAlpha * coverage);
     }
   }
 };
@@ -101,8 +98,7 @@ export const planDissolveAtlas = (cellWidth: number, cellHeight: number, frames:
 
 /**
  * Pre-bake shader-free alpha-dissolve flipbook erosion atlas (8..16 frames).
- * Pixels with mask < d become alpha=0; [d, d + w_edge) glow with hot OKLCH edge color;
- * >= d + w_edge retain the base texture.
+ * Coverage rises smoothly through the glowing edge from zero to the source alpha.
  */
 export const bakeDissolveFlipbook = (
   base: VfxTextureBuffer,

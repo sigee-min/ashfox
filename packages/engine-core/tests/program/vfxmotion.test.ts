@@ -10,7 +10,7 @@ import {
   evalScalarLifeCurve,
   particleOrientation,
   scaleStopsToTrack,
-} from '../../src/vfx/particleGeo';
+} from '../../src/vfx/particleCurves';
 import { rdpSimplifyVec3 } from '../../src/vfx/rdp';
 
 const rotate = (q: VfxQuat, v: Vec3): Vec3 => {

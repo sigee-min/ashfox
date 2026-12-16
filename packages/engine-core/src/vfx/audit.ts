@@ -1,12 +1,9 @@
 import { clamp01, round2 } from '@ashfox/internal-contracts';
-import {
-  DEFAULT_VFX_BUDGET,
-  type CompiledVfx,
-  type CompiledVfxElement,
-  type VfxBudget,
-} from './contract';
+import { LOOK_QUALITY_TIERS, type LookQualitySpec } from '../../../library/sdk/spec/look';
+import type { CompiledVfx, CompiledVfxElement } from './contract';
+import { effectAtlasBytes } from './texBudget';
 import { measurePaletteContrast } from './oklch';
-import { evalScalarLifeCurve } from './particleGeo';
+import { evalScalarLifeCurve } from './particleCurves';
 import { vfxParticleLifeAt } from './particleLife';
 
 type VfxAuditMetricId =
@@ -159,31 +156,19 @@ const evaluateSilhouetteClarity = (compiled: CompiledVfx): VfxAuditMetric => {
   };
 };
 
-/** The single estimated-GLB budget gate message, shared by the audit and the pre-bake preflight. */
-export const vfxGlbBudgetFailure = (
-  estimatedGlbBytes: number,
-  budget: VfxBudget,
-): string | undefined =>
-  estimatedGlbBytes > budget.maxEstimatedGlbBytes
-    ? `estimatedGlbBytes ${estimatedGlbBytes} exceeds max ${budget.maxEstimatedGlbBytes}`
-    : undefined;
-
 const evaluateRuntimeBudget = (
   compiled: CompiledVfx,
-  budget: VfxBudget,
+  budget: LookQualitySpec,
 ): { readonly metric: VfxAuditMetric; readonly failures: readonly string[] } => {
   const s = compiled.stats;
   const failures: string[] = [];
-  if (s.drawCalls > budget.maxDrawCalls) {
-    failures.push(`drawCalls ${s.drawCalls} exceeds max ${budget.maxDrawCalls}`);
+  if (s.drawCalls > budget.ambientDrawCallsMax) {
+    failures.push(`drawCalls ${s.drawCalls} exceeds max ${budget.ambientDrawCallsMax}`);
   }
-  if (s.triangles > budget.maxTriangles) {
-    failures.push(`triangles ${s.triangles} exceeds max ${budget.maxTriangles}`);
-  }
-  const glbFailure = vfxGlbBudgetFailure(s.estimatedGlbBytes, budget);
-  if (glbFailure) failures.push(glbFailure);
-  if (s.particleCount > budget.maxParticles) {
-    failures.push(`particleCount ${s.particleCount} exceeds max ${budget.maxParticles}`);
+  const max = effectAtlasBytes(budget);
+  if (s.textureBytes > max) failures.push(`textureBytes ${s.textureBytes} exceeds max ${max}`);
+  if (s.particleCount > budget.ambientParticlesMax) {
+    failures.push(`particleCount ${s.particleCount} exceeds max ${budget.ambientParticlesMax}`);
   }
   const ok = failures.length === 0;
   return {
@@ -192,22 +177,21 @@ const evaluateRuntimeBudget = (
       score: ok ? 20 : 0,
       maxScore: 20,
       passed: ok,
-      detail: `draws=${s.drawCalls}/${budget.maxDrawCalls}, tris=${s.triangles}/${budget.maxTriangles}, estGlb=${s.estimatedGlbBytes}/${budget.maxEstimatedGlbBytes}, particles=${s.particleCount}/${budget.maxParticles}`,
+      detail: `draws=${s.drawCalls}/${budget.ambientDrawCallsMax}, tris=${s.triangles}, atlas=${s.textureBytes}/${max}, particles=${s.particleCount}/${budget.ambientParticlesMax}`,
     },
     failures,
   };
 };
 
-/**
- * Evaluate VFX quality audit across 5 pillars + hard runtime budget gates
- * (`draws <= 4`, `tris <= 2500`, `estimatedGlb <= 150KB`, `particles <= 64`).
- */
-export const auditVfx = (compiled: CompiledVfx): VfxAuditReport => {
+export const auditVfx = (
+  compiled: CompiledVfx,
+  tier: LookQualitySpec = LOOK_QUALITY_TIERS.mobile,
+): VfxAuditReport => {
   const m1 = evaluateTimingReadability(compiled);
   const m2 = evaluateValueContrast(compiled);
   const m3 = evaluateCleanEnvelope(compiled);
   const m4 = evaluateSilhouetteClarity(compiled);
-  const budgetResult = evaluateRuntimeBudget(compiled, DEFAULT_VFX_BUDGET);
+  const budgetResult = evaluateRuntimeBudget(compiled, tier);
   const metrics = Object.freeze([m1, m2, m3, m4, budgetResult.metric]);
   const score = round2(metrics.reduce((sum, m) => sum + m.score, 0));
   const passed = budgetResult.failures.length === 0 && metrics.every((m) => m.passed);

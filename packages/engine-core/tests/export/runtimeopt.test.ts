@@ -1,15 +1,6 @@
 import assert from 'node:assert/strict';
-import { MeshoptDecoder } from 'meshoptimizer';
 import { compileVfxRecipe, emitVfxGlb, inspectGlbPerformance } from '../../src';
-import { createVfxGlbState } from '../../src/export/targets/gltf/vfx/vfxState';
-import { linearFactor } from '../../src/textures/colorSpace';
-import {
-  MAX_VFX_SKIN_JOINTS,
-  emitVfxSkinnedChunks,
-  weldVfxPositions,
-} from '../../src/export/targets/gltf/vfx/vfxSkin';
 import { compileShowcaseVfxRecipesCached } from '../support/showcasecache';
-import { selectStageColorIndices } from '../../src/vfx/particleGeo';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import { buildGlb } from '../../src/export/targets/gltf/mesh/glb';
 import { compileGltfPrimitive } from '../../src/export/targets/gltf/mesh/primitive';
@@ -80,53 +71,20 @@ const readGlb = (glb: Uint8Array): { doc: Doc; bin: Uint8Array } => {
   return { doc, bin: glb.subarray(20 + jsonLength + 8) };
 };
 
-const accessorBytes = (doc: Doc, bin: Uint8Array, index: number, size: number): Uint8Array => {
-  const acc = doc.accessors[index]!;
-  const bv = doc.bufferViews[acc.bufferView]!;
-  const meshopt = bv.extensions?.EXT_meshopt_compression;
-  let data = bin;
-  let base = (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0);
-  let stride = bv.byteStride ?? size;
-  if (meshopt) {
-    const src = bin.subarray(
-      meshopt.byteOffset ?? 0,
-      (meshopt.byteOffset ?? 0) + meshopt.byteLength,
-    );
-    data = new Uint8Array(meshopt.count * meshopt.byteStride);
-    MeshoptDecoder.decodeGltfBuffer(
-      data,
-      meshopt.count,
-      meshopt.byteStride,
-      src,
-      meshopt.mode,
-      meshopt.filter,
-    );
-    base = acc.byteOffset ?? 0;
-    stride = meshopt.byteStride;
-  }
-  if (stride === size) return data.subarray(base, base + acc.count * size);
-  const out = new Uint8Array(acc.count * size);
-  for (let i = 0; i < acc.count; i += 1) {
-    out.set(data.subarray(base + i * stride, base + i * stride + size), i * size);
-  }
-  return out;
-};
-
-// 1. Particle bursts collapse into chunked rigid skinned meshes (<= 64 joints per draw call).
 const SHOWCASE_VFX = compileShowcaseVfxRecipesCached();
 const eddy = compileVfxRecipe(SHOWCASE_VFX.sand_eddy);
 const eddyGlb = emitVfxGlb(eddy);
-assert.deepEqual(emitVfxGlb(eddy), eddyGlb, 'skinned VFX GLB must be byte-stable');
-const { doc, bin } = readGlb(eddyGlb);
-const skinNodes = doc.nodes.filter((n) => n.extras?.ashfoxKind === 'vfx_burst_skin');
+assert.deepEqual(emitVfxGlb(eddy), eddyGlb, 'instanced VFX GLB must be byte-stable');
+const { doc } = readGlb(eddyGlb);
+const instances = doc.nodes.filter((n) => n.extras?.ashfoxKind === 'vfx_burst');
 const legacyBurstDrawCalls = eddy.particleBursts.reduce(
-  (sum, b) => sum + b.tracks.length * selectStageColorIndices(b.paletteColors.length).length,
+  (sum, b) => sum + b.tracks.length * Math.min(3, b.paletteColors.length),
   0,
 );
-assert.ok(skinNodes.length > 0 && legacyBurstDrawCalls >= 20);
+assert.ok(instances.length > 0 && legacyBurstDrawCalls >= 20);
 assert.ok(
-  skinNodes.length <= Math.ceil(legacyBurstDrawCalls * 0.05),
-  `burst draw calls ${skinNodes.length} must be <= 5% of legacy ${legacyBurstDrawCalls}`,
+  instances.length <= Math.ceil(legacyBurstDrawCalls * 0.05),
+  `burst draw calls ${instances.length} must be <= 5% of legacy ${legacyBurstDrawCalls}`,
 );
 const parents = new Map<number, number>();
 doc.nodes.forEach((n, i) =>
@@ -135,25 +93,16 @@ doc.nodes.forEach((n, i) =>
     parents.set(c, i);
   }),
 );
-for (const node of skinNodes) {
-  const nodeIndex = doc.nodes.indexOf(node);
-  assert.ok(doc.scenes[0]!.nodes.includes(nodeIndex), 'skinned nodes are scene roots');
-  assert.equal(node.translation ?? node.rotation ?? node.scale, undefined);
-  const skin = doc.skins![node.skin!]!;
-  assert.ok(skin.joints.length <= MAX_VFX_SKIN_JOINTS);
+assert.equal(doc.skins, undefined);
+assert.equal(instances.length, eddy.particleBursts.length);
+for (const node of instances) {
+  assert.ok(doc.scenes[0]!.nodes.includes(doc.nodes.indexOf(node)));
   const prim = doc.meshes[node.mesh!]!.primitives[0]!;
-  assert.equal(doc.accessors[prim.attributes.JOINTS_0!]!.componentType, 5121);
-  const weights = doc.accessors[prim.attributes.WEIGHTS_0!]!;
-  assert.equal(weights.componentType, 5121);
-  assert.equal(weights.normalized, true);
-  const wBytes = accessorBytes(doc, bin, prim.attributes.WEIGHTS_0!, 4);
-  for (let i = 0; i < wBytes.length; i += 4) {
-    assert.equal(wBytes[i]! + wBytes[i + 1]! + wBytes[i + 2]! + wBytes[i + 3]!, 255);
-  }
-  assert.equal(doc.accessors[prim.attributes.COLOR_0!]!.componentType, 5121);
-  assert.equal(prim.attributes.NORMAL, undefined, 'unlit skinned particles carry no normals');
+  assert.equal(doc.accessors[prim.attributes.POSITION!]!.count, 4);
+  assert.equal(prim.attributes.JOINTS_0, undefined);
+  assert.equal(prim.attributes.WEIGHTS_0, undefined);
 }
-const burstMaterials = new Set(skinNodes.map((n) => doc.meshes[n.mesh!]!.primitives[0]!.material));
+const burstMaterials = new Set(instances.map((n) => doc.meshes[n.mesh!]!.primitives[0]!.material));
 assert.equal(burstMaterials.size, eddy.particleBursts.length, 'one material per burst');
 const animatedPaths = new Map<number, Set<string>>();
 for (const ch of doc.animations[0]!.channels) {
@@ -163,21 +112,15 @@ for (const ch of doc.animations[0]!.channels) {
   animatedPaths.set(ch.target.node, set);
 }
 
-// 2. Dissolve and alpha-staged frames are one skinned primitive per element (one draw call and
-//    one material): each frame is a STEP-switched joint, never a separate mesh node.
-const frameSkin = (d: Doc, id: string): Node => {
-  const nodes = d.nodes.filter((n) => n.mesh !== undefined && n.name?.startsWith(`vfx_el_${id}`));
-  assert.equal(nodes.length, 1, `${id} must draw as one mesh node`);
-  assert.equal(nodes[0]!.extras?.ashfoxKind, 'vfx_frame_skin');
-  assert.equal(d.meshes[nodes[0]!.mesh!]!.primitives.length, 1);
-  assert.equal(d.meshes[nodes[0]!.mesh!]!.primitives[0]!.attributes.NORMAL, undefined);
-  return nodes[0]!;
+const assertSingleMesh = (d: Doc, id: string, vertices: number) => {
+  const nodes = d.nodes.filter((n) => n.name === 'vfx_el_' + id);
+  assert.equal(nodes.length, 1);
+  const primitives = d.meshes[d.nodes[nodes[0]!.children![0]!]!.mesh!]!.primitives;
+  assert.equal(primitives.length, 1);
+  assert.equal(d.accessors[primitives[0]!.attributes.POSITION!]!.count, vertices);
+  assert.equal(d.skins, undefined);
 };
-const slashSkin = frameSkin(doc, 'curl');
-const slashJoints = doc.skins![slashSkin.skin!]!.joints;
-assert.ok(slashJoints.length >= 2, 'dissolve frames bind one joint each');
-assert.ok(slashJoints.every((j) => doc.nodes[j]!.mesh === undefined));
-assert.ok(doc.scenes[0]!.nodes.includes(doc.nodes.indexOf(slashSkin)), 'frame skin is a root');
+assertSingleMesh(doc, 'curl', eddy.elements.find((el) => el.id === 'curl')!.mesh.vertexCount);
 const fade = compileVfxRecipe({
   schema: 'ashfox 1',
   kind: 'vfx',
@@ -209,41 +152,30 @@ const fade = compileVfxRecipe({
 });
 const fadeGlb = readGlb(emitVfxGlb(fade));
 assert.equal(fadeGlb.doc.materials.length, 1, 'alpha frames must share one material');
-const ringSkin = frameSkin(fadeGlb.doc, 'ring');
-const ringPrim = fadeGlb.doc.meshes[ringSkin.mesh!]!.primitives[0]!;
-const ringFrames = fadeGlb.doc.skins![ringSkin.skin!]!.joints.length;
-assert.ok(ringFrames >= 4);
-const ringColors = accessorBytes(fadeGlb.doc, fadeGlb.bin, ringPrim.attributes.COLOR_0!, 4);
-const ringJoints = accessorBytes(fadeGlb.doc, fadeGlb.bin, ringPrim.attributes.JOINTS_0!, 4);
-const perFrame = ringColors.length / 4 / ringFrames;
-const frameAlphas = Array.from({ length: ringFrames }, (_, f) => {
-  assert.equal(ringJoints[f * perFrame * 4], f, 'frame copy binds its own joint');
-  return ringColors[f * perFrame * 4 + 3]!;
-});
-assert.ok(frameAlphas[0]! > frameAlphas[frameAlphas.length - 1]!, 'vertex alpha fades out');
+assertSingleMesh(fadeGlb.doc, 'ring', fade.elements[0]!.mesh.vertexCount);
+const fadePacket = (fadeGlb.doc.materials[0] as { extras: { ashfoxEffect: { pixels: number[] } } })
+  .extras.ashfoxEffect.pixels;
+assert.equal(fadePacket[2], fade.elements[0]!.alphaCurve.length);
+fade.elements[0]!.alphaCurve.forEach(({ t, value }, i) =>
+  assert.deepEqual(fadePacket.slice(8 + i * 4, 10 + i * 4), [t, value]),
+);
 assert.equal(inspectGlbPerformance(emitVfxGlb(fade)).drawCalls, 1, 'a fading element is 1 draw');
-const elementDraws = eddy.elements.length + skinNodes.length;
+const elementDraws = eddy.elements.length + instances.length;
 assert.equal(inspectGlbPerformance(eddyGlb).drawCalls, elementDraws, 'one draw per element');
 
-// 3. Chunking keeps every particle's stages together and reuses equal chunk meshes.
-const chunkState = createVfxGlbState();
-const tri = weldVfxPositions([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0], [0, 1, 2, 2, 3, 0], 1);
-assert.equal(tri.positions.length, 9, 'duplicate positions weld');
-const copies = Array.from({ length: 64 * 3 }, (_, i) => ({
-  joint: i,
-  color: linearFactor((i % 3) / 255, 0, 0),
-}));
-const chunkNodes = emitVfxSkinnedChunks(chunkState, tri, copies, {
-  name: 'stress',
-  ownerId: 'stress',
-  material: 0,
-  skeleton: 0,
-  groupSize: 3,
+const stress = compileVfxRecipe({
+  ...SHOWCASE_VFX.sand_eddy,
+  emitters: [{ ...SHOWCASE_VFX.sand_eddy.emitters[0]!, count: 97 }],
 });
-assert.equal(chunkNodes.length, 4);
-assert.ok(chunkState.skins.every((s) => s.joints.length <= 64 && s.joints.length % 3 === 0));
-assert.equal(chunkState.meshes.length, 1, 'balanced equal chunks share one mesh');
-
+const stressDoc = readGlb(emitVfxGlb(stress)).doc;
+assert.equal(stressDoc.meshes.length, stress.elements.length + 1);
+assert.equal(stressDoc.nodes.length, 2 * stress.elements.length + 1);
+assert.equal(stressDoc.skins, undefined);
+assert.equal(
+  (stressDoc.materials.at(-1) as { extras: { ashfoxEffect: { count: number } } }).extras
+    .ashfoxEffect.count,
+  97,
+);
 // 4. Parent + child quantized mesh nodes preserve child world coordinates independently of parent TRS.
 const assertParentChildQuantizeHierarchy = async (): Promise<void> => {
   await windingDecoderReady;

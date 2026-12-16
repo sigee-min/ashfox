@@ -218,15 +218,20 @@ const makeKnight = () => {
 
 const makeBurst = () => {
   const scene = new THREE.Group();
-  const chunk = new THREE.SkinnedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
-  const bone = new THREE.Bone();
-  chunk.add(bone);
-  chunk.bind(new THREE.Skeleton([bone]));
-  chunk.userData = { ashfoxKind: 'vfx_burst_skin' };
-  scene.add(chunk);
-  const frames = chunk.clone();
-  frames.userData = { ashfoxKind: 'vfx_frame_skin' };
-  scene.add(frames);
+  for (const id of ['spark', 'flash']) {
+    const material = new THREE.MeshBasicMaterial();
+    material.userData = {
+      ashfoxBlendMode: 'additive',
+      ashfoxEffect: {
+        count: 0,
+        width: 4,
+        pixels: [0, 0.3, 2, 0, 1, 1, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0],
+      },
+    };
+    const layer = new THREE.Mesh(new THREE.PlaneGeometry(), material);
+    layer.name = id;
+    scene.add(layer);
+  }
   return { scene, animations: [new THREE.AnimationClip('burst', 0.3, [])] };
 };
 
@@ -386,7 +391,7 @@ const runRuntimeChecks = async (): Promise<void> => {
   assert.equal(audio.counters.decodes, decodesBeforeStream, 'streamed never decoded');
   assert.ok(audio.elements.at(-1)!.loop && !audio.elements.at(-1)!.paused);
 
-  // 7. Damage swaps and VFX reuse cached templates; burst skins are never culled.
+  // 7. Damage swaps and VFX reuse cached templates; effect layers are never culled.
   await actors[4]!.setDamageState('damaged');
   await actors[5]!.setDamageState('damaged');
   assert.equal(loads.get('models/knight_damaged.glb'), 1);
@@ -420,14 +425,19 @@ const runRuntimeChecks = async (): Promise<void> => {
   await flush();
   assert.equal(loads.get('vfx/burst.glb'), 1, '3 concurrent VFX spawns share 1 load');
   assert.equal(runtime.getStats().vfx.active, 3);
-  let [culled, skinnedVfx] = [0, 0];
+  let [culled, effectLayers] = [0, 0];
   scene.traverse((o) => {
-    const kind = o.userData.ashfoxKind;
-    if (!(o as THREE.SkinnedMesh).isSkinnedMesh || !String(kind).startsWith('vfx_')) return;
-    skinnedVfx += 1;
+    if (!(
+      o instanceof THREE.Mesh &&
+      o.geometry instanceof THREE.InstancedBufferGeometry &&
+      o.material.userData.ashfoxEffect
+    ))
+      return;
+    assert.equal(o.geometry.instanceCount, 1);
+    effectLayers += 1;
     if (o.frustumCulled) culled += 1;
   });
-  assert.equal(skinnedVfx, 6, 'burst and frame skins of 3 spawns are present');
+  assert.equal(effectLayers, 6, 'both layers of 3 spawns are present');
   assert.equal(culled, 0);
   runtime.update(0.5);
   assert.deepEqual(runtime.getStats().vfx, { active: 0, pooled: 3 });

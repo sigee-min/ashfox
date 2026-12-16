@@ -310,7 +310,7 @@ const readGround = (block: AshfoxNamedBlock | undefined, file: string, env?: Vfx
   };
 };
 
-export const VFX_BLENDS: readonly VfxBlendMode[] = ['additive', 'blend', 'premul'];
+export const VFX_BLENDS: readonly VfxBlendMode[] = ['additive', 'blend'];
 
 const readBlendMode = (
   expr: AshfoxExpr | undefined,

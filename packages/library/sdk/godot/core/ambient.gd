@@ -17,6 +17,7 @@
 	var _vfx_stats := {}
 	var _vfx_quad := QuadMesh.new()
 	var _vfx_shaders := {}
+	var _particle_atlas: ImageTexture
 
 	static func _vfx_position(p: Array) -> Vector3:
 		return Vector3(p[0], p[1], p[2])
@@ -177,6 +178,9 @@
 		var mat := ShaderMaterial.new()
 		mat.shader = shader
 		_set_particle_param(mat, "emitters", _vfx_texture)
+		if _particle_atlas == null:
+			_particle_atlas = ImageTexture.create_from_image(Image.create_from_data(PARTICLE_SIZE, PARTICLE_SIZE * PARTICLE_SPRITES.size(), false, Image.FORMAT_RGBA8, PackedByteArray(PARTICLE_ATLAS)))
+		_set_particle_param(mat, "particle_atlas", _particle_atlas)
 		_set_particle_param(mat, "sprite", PARTICLE_SPRITES.find(preset.sprite))
 		_set_particle_param(mat, "additive", additive)
 		_set_particle_param(mat, "near_fade", Vector2(PARTICLE_NEAR[0], PARTICLE_NEAR[1]))

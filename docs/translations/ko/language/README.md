@@ -1466,7 +1466,7 @@ Climate response
 | `fog` | `{"kind":"number","unit":"none","min":0}` | false | — | Fog multiplier. |
 | `wind` | `{"kind":"number","unit":"none","min":0}` | false | — | Wind speed. |
 | `cloud` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Cloud cover. |
-| `precipitation` | `{"kind":"enum","values":["none","rain","snow"]}` | false | — | Particle simulation mode. |
+| `precipitation` | `{"kind":"enum","values":["none","rain","snow","ash"]}` | false | — | Particle simulation mode. |
 | `intensity` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Precipitation intensity. |
 | `wetness` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Liquid wetting target. |
 | `effect` | `{"kind":"tag"}` | true | — | Precipitation effect. |

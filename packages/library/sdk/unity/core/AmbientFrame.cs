@@ -5,8 +5,8 @@
         private readonly List<Camera> _expired = new List<Camera>();
         private readonly Dictionary<(string, bool), (int source, int bucket)> _precipitation =
             new Dictionary<(string, bool), (int, int)>();
-        private float _snowIntensity, _windSpeed, _drops, _dropTarget;
-        private string _rainProfile, _snowProfile;
+        private float _dryIntensity, _windSpeed, _drops, _dropTarget;
+        private string _rainProfile, _dryProfile;
         private static readonly Dictionary<string, WeatherResponse> Responses =
             new Dictionary<string, WeatherResponse> {
                 // @ashfox:weather
@@ -36,9 +36,9 @@
             _windSpeed = w.windSpeed;
             _wetTargetRain = Mathf.Clamp01(Response(w)?.wetness ?? 0f);
             if (w.precipKind == "rain") _rainProfile = w.preset;
-            if (w.precipKind == "snow") _snowProfile = w.preset;
+            if ((w.precipKind == "snow" || w.precipKind == "ash")) _dryProfile = w.preset;
             _dropTarget = w.precipKind == "rain" ? Mathf.Clamp01(w.precipIntensity) : 0f;
-            _snowIntensity = w.precipKind == "snow" ? Mathf.Clamp01(w.precipIntensity) : 0f;
+            _dryIntensity = (w.precipKind == "snow" || w.precipKind == "ash") ? Mathf.Clamp01(w.precipIntensity) : 0f;
         }
 
         private void BuildAmbient(AshfoxWorldLife life)
@@ -186,9 +186,9 @@
 
         private int ReserveWeather(AmbientView view)
         {
-            bool rain = _snowIntensity <= 0;
-            string profile = rain ? _rainProfile : _snowProfile;
-            float intensity = rain ? _drops : _snowIntensity;
+            bool rain = _dryIntensity <= 0;
+            string profile = rain ? _rainProfile : _dryProfile;
+            float intensity = rain ? _drops : _dryIntensity;
             var tuning = AshfoxSdkTuning.WORLD_AMBIENT_TUNING;
             if (intensity <= tuning.intensityEpsilon || profile == null || !_precipitation.TryGetValue((profile, false), out var drops))
                 return 0;

@@ -5,8 +5,6 @@ import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe
 import { VFX_UNIT_SCALE, type VfxBlendMode } from '../../../../vfx/contract';
 import { GltfBinaryWriter } from '../mesh/binary';
 import { isMeshoptEncoderReady } from '../mesh/meshopt';
-import type { VertexColorAttribute } from '../mesh/primitive';
-import type { PositionBounds } from '../mesh/vertexLayout';
 import type {
   GltfAnimation,
   GltfImage,
@@ -14,7 +12,6 @@ import type {
   GltfMesh,
   GltfNode,
   GltfSampler,
-  GltfSkin,
 } from '../contract';
 import { createUnlitMaterial } from '../material/material';
 import { clipTrackToClipStart } from './clipStart';
@@ -29,7 +26,6 @@ export interface VfxGlbState {
   readonly images: GltfImage[];
   readonly samplers: GltfSampler[];
   readonly materials: GltfMaterial[];
-  readonly skins: GltfSkin[];
   readonly animations: GltfAnimation[];
   readonly floatCache: Map<string, number>;
 }
@@ -42,7 +38,6 @@ export const createVfxGlbState = (): VfxGlbState => ({
   images: [],
   samplers: [],
   materials: [],
-  skins: [],
   animations: [],
   floatCache: new Map(),
 });
@@ -105,13 +100,6 @@ export const addUnlitMaterial = (
   return matIndex;
 };
 
-/**
- * Start of a visibility timeline whose first switch lands at `firstSwitch`: clip start when
- * the switch is later, otherwise a moment before it (clipped back to 0 by the channel writer).
- */
-export const visibilityTrackStart = (firstSwitch: number): number =>
-  firstSwitch > 0 ? 0 : firstSwitch - 1;
-
 export const addAnimatedChannel = (
   state: VfxGlbState,
   anim: GltfAnimation,
@@ -120,13 +108,12 @@ export const addAnimatedChannel = (
   rawTimes: readonly number[],
   rawValues: readonly number[],
   componentCount: 3 | 4,
-  interpolation: 'LINEAR' | 'STEP',
 ): void => {
   const clipped = clipTrackToClipStart(
     rawTimes,
     rawValues,
     componentCount,
-    interpolation,
+    'LINEAR',
     path === 'rotation',
   );
   const { times, values } = clipped;
@@ -148,36 +135,8 @@ export const addAnimatedChannel = (
       ? state.writer.addNormalizedShortAccessor(cleanValues, 4)
       : getOrAddFloatAccessor(state, cleanValues, componentCount, false);
   const sampler = anim.samplers.length;
-  anim.samplers.push({ input, output, interpolation });
+  anim.samplers.push({ input, output, interpolation: 'LINEAR' });
   anim.channels.push({ sampler, target: { node, path } });
-};
-
-export const addUnsignedByteVec4Accessor = (
-  writer: GltfBinaryWriter,
-  values: ArrayLike<number>,
-  normalized: boolean,
-): number => {
-  if (values.length % 4 !== 0) {
-    throw new Error('glTF UNSIGNED_BYTE vertex values must be VEC4 tuples.');
-  }
-  const bytes = new Uint8Array(values.length);
-  for (let index = 0; index < values.length; index += 1) {
-    const value = values[index]!;
-    if (!Number.isInteger(value) || value < 0 || value > 255) {
-      throw new Error('glTF UNSIGNED_BYTE vertex values must be integers in 0..255.');
-    }
-    bytes[index] = value;
-  }
-  const bufferView = writer.addBufferView(bytes);
-  writer.state.bufferViews[bufferView]!.target = 34962;
-  writer.state.accessors.push({
-    bufferView,
-    componentType: 5121,
-    ...(normalized ? { normalized: true } : {}),
-    count: values.length / 4,
-    type: 'VEC4',
-  });
-  return writer.state.accessors.length - 1;
 };
 
 export const addStaticElementMesh = (
@@ -188,7 +147,6 @@ export const addStaticElementMesh = (
   uvAcc: number | undefined,
   indices: number,
   matIndex: number,
-  colorAttr?: VertexColorAttribute,
 ): number => {
   const meshIndex = state.meshes.length;
   state.meshes.push({
@@ -199,7 +157,6 @@ export const addStaticElementMesh = (
           POSITION: posAcc,
           NORMAL: normAcc,
           ...(uvAcc !== undefined ? { TEXCOORD_0: uvAcc } : {}),
-          ...colorAttr,
         },
         indices,
         material: matIndex,
@@ -208,26 +165,4 @@ export const addStaticElementMesh = (
     ],
   });
   return meshIndex;
-};
-
-/** Writes `jointCount` identical dequantizing `inverseBindMatrices` (`T(center) * S(halfExtent)`). */
-export const addVfxSkinDequantIbmAccessor = (
-  writer: GltfBinaryWriter,
-  bounds: PositionBounds,
-  jointCount: number,
-): number => {
-  const [cx, cy, cz] = bounds.center;
-  const [hx, hy, hz] = bounds.halfExtent;
-  const ibm = new Float32Array(jointCount * 16);
-  for (let j = 0; j < jointCount; j += 1) {
-    const o = j * 16;
-    ibm[o] = hx;
-    ibm[o + 5] = hy;
-    ibm[o + 10] = hz;
-    ibm[o + 12] = cx;
-    ibm[o + 13] = cy;
-    ibm[o + 14] = cz;
-    ibm[o + 15] = 1;
-  }
-  return writer.addFloatMatrixAccessor(ibm);
 };

@@ -15,6 +15,7 @@ Shader "Ashfox/Particles"
             #pragma vertex Vert
             #pragma fragment Frag
             #pragma multi_compile_instancing
+            #pragma multi_compile_local _ ASHFOX_ELEMENT ASHFOX_BURST
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #pragma multi_compile_fragment _ _SHADOWS_SOFT
             #pragma multi_compile _ _ADDITIONAL_LIGHTS
@@ -22,6 +23,17 @@ Shader "Ashfox/Particles"
             #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
             // @ashfox:point-light
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
+            // @ashfox:generated-start particleSurface
+            // Generated from packages/library/sdk/shader-core/particleSurface.core.glsl (hlsl); do not edit.
+            float3 ashfoxSplashNormal(float dx, float dz, float span) {
+              return normalize(float3(-dx, span, -dz));
+            }
+
+            float ashfoxDepthFade(float gap, float width) {
+              if (width > 0.0) { return smoothstep(0.0, width, gap); }
+              return step(0.0, gap);
+            }
+            // @ashfox:generated-end particleSurface
             // @ashfox:generated-start noise
             // Generated from packages/library/sdk/shader-core/noise.core.glsl (hlsl); do not edit.
             // Pure value-noise kernels shared by sky clouds, wetness ripples and terrain detail.
@@ -185,28 +197,119 @@ Shader "Ashfox/Particles"
                 return float3(_Grid.x + uv.x * _Grid.z, height, _Grid.y + uv.y * _Grid.z);
             }
 
-            float3 Sprite(uint vertex, float2 uv, float mode)
-            {
-                float3 right = UNITY_MATRIX_V[0].xyz, up = UNITY_MATRIX_V[1].xyz;
-                uint face = vertex / 6;
-                if (_Shape == 1)
-                {
-                    float3 side = float3(uv, (face & 1) ? 1.0 : -1.0);
-                    return face < 2 ? side : face < 4 ? side.yzx : side.zxy;
-                }
-                if (_Shape == 2) return face == 0 ? float3(uv, 0) : float3(0, uv.y, uv.x);
-                if (mode == 1)
-                {
-                    up = normalize(float3(-_Motion.y, 14, 0));
-                    right = normalize(cross(UNITY_MATRIX_V[2].xyz, up) + right * 0.0001);
-                    uv.y *= 12;
-                }
-                else if (_Shape == 3) uv.x *= 0.5;
-                return right * uv.x + up * uv.y;
+            TEXTURE2D(_EffectKeys);
+            TEXTURE2D(_EffectMap);
+            SAMPLER(sampler_EffectMap);
+            float4 _EffectGrid, _EffectTint, _EffectMap_TexelSize;
+            float _EffectTime;
+            float4 ashfoxKey(int i) {
+                int w = (int)_EffectGrid.w;
+                return LOAD_TEXTURE2D(_EffectKeys, int2(i % w, i / w));
+            }
+            // @ashfox:generated-start effect
+            // Generated from packages/library/sdk/shader-core/effect.core.glsl (hlsl); do not edit.
+            // Bindings fetch immutable RGBA32F keys. Only clip time changes during playback.
+            float3 ashfoxTrack(int lo, int stopIndex, float t, out float3 velocity) {
+              int hi = stopIndex - 1;
+              while (hi - lo > 1) {
+                int mid = (lo + hi) / 2;
+                if (ashfoxKey(mid).w <= t) lo = mid;
+                else hi = mid;
+              }
+              float4 a = ashfoxKey(lo);
+              float4 b = ashfoxKey(hi);
+              velocity = b.xyz - a.xyz;
+              return lerp(a.xyz, b.xyz, clamp((t - a.w) / max(1e-7, b.w - a.w), 0.0, 1.0));
             }
 
-            Varyings Vert(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
+            float ashfoxEase(float t, float code) {
+              if (code == 1.0) return t * t;
+              if (code == 2.0) return t * (2.0 - t);
+              if (code == 3.0) return smoothstep(0.0, 1.0, t);
+              if (code == 4.0) return pow(t, 0.38);
+              return t;
+            }
+
+            float ashfoxOpacity(float age, int count) {
+              if (count == 0) return 1.0;
+              float3 a = ashfoxKey(2).xyz;
+              for (int i = 1; i < count; i++) {
+                float3 b = ashfoxKey(i + 2).xyz;
+                if (age <= b.x) {
+                  float t = clamp((age - a.x) / max(1e-7, b.x - a.x), 0.0, 1.0);
+                  return lerp(a.y, b.y, ashfoxEase(t, b.z));
+                }
+                a = b;
+              }
+              return a.y;
+            }
+
+            float4 ashfoxEffect(float clockTime, int slot, out float3 center, out float2 extent, out float3 velocity, out float phase, out float roll) {
+              roll = 0.0;
+              float4 header = ashfoxKey(0);
+              int count = int(header.z);
+              if (header.w == 0.0) {
+                center = float3(0.0, 0.0, 0.0);
+                extent = float2(0.0, 0.0);
+                velocity = center;
+                phase = clamp((clockTime - header.x) / max(1e-7, header.y - header.x), 0.0, 1.0);
+                float alpha = clockTime >= header.x && clockTime <= header.y ? ashfoxOpacity(phase, count) : 0.0;
+                return float4(1.0, 1.0, 1.0, alpha);
+              }
+              int index = 2 + count + slot * 2;
+              float4 row = ashfoxKey(index);
+              float life = ashfoxKey(index + 1).x - row.w;
+              float t = header.x > 0.0 ? fmod(clockTime, header.x) : clockTime;
+              float age = t - row.w;
+              if (age < 0.0) age += header.x;
+              phase = clamp(age / max(1e-7, life), 0.0, 1.0);
+              roll = age * ashfoxKey(index + 1).y;
+              float colorKey = phase * float(count - 1);
+              int i = int(colorKey);
+              float3 rgb = lerp(ashfoxKey(i + 2).rgb, ashfoxKey(min(i + 1, count - 1) + 2).rgb, frac(colorKey));
+              float3 unused;
+              center = ashfoxTrack(int(row.x), int(row.y), t, velocity) * header.w;
+              extent = ashfoxTrack(int(row.y), int(row.z), t, unused).xy * (0.5 * header.w);
+              return float4(rgb, age >= 0.0 && age < life ? 1.0 : 0.0);
+            }
+
+            float2 ashfoxStreak(float2 dir, float2 p, float roll) {
+              p = cos(roll) * p + sin(roll) * float2(-p.y, p.x);
+              float2 up = length(dir) > 0.00001 ? normalize(dir) : float2(0.0, 1.0);
+              return up * p.y + float2(up.y, -up.x) * p.x;
+            }
+            // @ashfox:generated-end effect
+            float4 Cell(float f, float2 uv)
             {
+                float2 margin = 0.5 * _EffectGrid.xy * _EffectMap_TexelSize.xy;
+                float2 origin = float2(fmod(f,_EffectGrid.x), _EffectGrid.y - 1 - floor(f/_EffectGrid.x));
+                return SAMPLE_TEXTURE2D(_EffectMap, sampler_EffectMap, (origin+clamp(uv,margin,1-margin))/_EffectGrid.xy);
+            }
+
+            Varyings Vert(uint vertex : SV_VertexID, uint instance : SV_InstanceID
+                #ifdef ASHFOX_ELEMENT
+                , float3 position : POSITION, float2 texcoord : TEXCOORD0
+                #endif
+            )
+            {
+                static const float2 corners[6] = {float2(-1,-1),float2(1,-1),float2(1,1),
+                    float2(-1,-1),float2(1,1),float2(-1,1)};
+                Varyings o;
+                o.uv = corners[vertex % 6];
+                #if defined(ASHFOX_ELEMENT) || defined(ASHFOX_BURST)
+                float3 center,velocity; float2 extent; float phase;
+                float roll;
+                o.tint = ashfoxEffect(_EffectTime,instance,center,extent,velocity,phase, roll);
+                #ifdef ASHFOX_ELEMENT
+                o.world = TransformObjectToWorld(position);
+                o.uv = texcoord;
+                #else
+                float2 p = ashfoxStreak(mul((float3x3)UNITY_MATRIX_V,mul((float3x3)_Root,velocity)).xy,o.uv*extent, roll);
+                o.world = mul(_Root,float4(center,1)).xyz + (UNITY_MATRIX_V[0].xyz*p.x+UNITY_MATRIX_V[1].xyz*p.y)*length(mul((float3x3)_Root,float3(0,1,0)));
+                o.uv = o.uv*0.5+0.5;
+                #endif
+                o.shading = float3(phase,0,0.08);
+                #else
                 uint2 slot = _Slots[_Offset + instance];
                 ParticleSource p = _Sources[slot.x];
                 float seed = p.origin.w;
@@ -219,7 +322,6 @@ Shader "Ashfox/Particles"
                 float3 delta = ashfoxParticleIntegrate(velocity, wind, p.physics.x, p.physics.y, life.y);
                 delta += ashfoxParticleCurl(spawn + rnd.xyz, _Motion.x, _Motion.z, p.physics.w, life.y);
                 float size = ashfoxParticleSize(p.motion.z, p.motion.w, life.x);
-                Varyings o;
                 o.tint = ashfoxParticleColor(p.start.rgb, p.end.rgb, p.start.a, p.end.a, life.x);
                 float mode = p.appearance.w;
                 float3 center = spawn + delta;
@@ -232,12 +334,24 @@ Shader "Ashfox/Particles"
                 else if (mode == 3) center = Weather(mode, rnd.xyz, delta, o.tint.a);
                 float farM = min(_Motion.w, _Fade.w);
                 o.tint.a *= 1 - smoothstep(min(_Fade.z, farM * 0.9), farM, distance(center, _Eye.xyz));
-                static const float2 corners[6] = {float2(-1,-1),float2(1,-1),float2(1,1),
-                    float2(-1,-1),float2(1,1),float2(-1,1)};
-                o.uv = corners[vertex % 6];
-                o.world = mul(_Root, float4(center, 1)).xyz + Sprite(vertex, o.uv, mode) * size * 0.5;
-                o.pos = TransformWorldToHClip(o.world);
+                float3 right = UNITY_MATRIX_V[0].xyz, up = UNITY_MATRIX_V[1].xyz;
+                if (mode == 3) {
+                    float2 uv = (center.xz - _Grid.xy) / _Grid.z;
+                    float2 d = float2(_Grid.w / _Grid.z, 0);
+                    float dx = Roof(uv+d)-Roof(uv-d), dz = Roof(uv+d.yx)-Roof(uv-d.yx);
+                    float3 tangent = normalize(float3(2*_Grid.w,dx,0));
+                    right = normalize(mul((float3x3)_Root,tangent));
+                    up = normalize(mul((float3x3)_Root,cross(ashfoxSplashNormal(dx,dz,2*_Grid.w),tangent)));
+                } else if (mode == 1) {
+                    up = normalize(float3(-wind.x,14,0));
+                    right = normalize(cross(UNITY_MATRIX_V[2].xyz,up)+right*0.0001);
+                    o.uv.y *= 12;
+                }
+                o.world = mul(_Root,float4(center,1)).xyz + (right*o.uv.x+up*o.uv.y)*size*0.5;
+                if(mode==1)o.uv.y/=12;
                 o.shading = p.appearance.xyz;
+                #endif
+                o.pos = TransformWorldToHClip(o.world);
                 return o;
             }
 
@@ -261,16 +375,24 @@ Shader "Ashfox/Particles"
             half4 Frag(Varyings input) : SV_Target
             {
                 float2 uv = GetNormalizedScreenSpaceUV(input.pos);
-                if (_Shape == 0) input.tint.a *= 1 - smoothstep(0.1, 1, dot(input.uv, input.uv));
+                #if defined(ASHFOX_ELEMENT) || defined(ASHFOX_BURST)
+                float f = input.shading.x*(_EffectGrid.z-1);
+                input.tint *= lerp(Cell(floor(f),input.uv),Cell(ceil(f),input.uv),frac(f))*float4(_EffectTint.rgb,1);
+                float gap = LinearEyeDepth(SampleSceneDepth(uv),_ZBufferParams)+TransformWorldToView(input.world).z;
+                input.tint.a *= ashfoxDepthFade(gap,input.shading.z);
+                return input.tint;
+                #else
+                input.tint *= SAMPLE_TEXTURE2D(_EffectMap,sampler_EffectMap,(float2(0.5,0.5+_Shape)+input.uv*0.46875)*float2(1,0.25));
                 if (_Flags.x > 0 && input.shading.z > 0)
                 {
                     float scene = LinearEyeDepth(SampleSceneDepth(uv), _ZBufferParams);
                     float depth = -TransformWorldToView(input.world).z;
-                    input.tint.a *= saturate((scene - depth) / input.shading.z) * smoothstep(_Fade.x, _Fade.y, depth);
+                    input.tint.a *= ashfoxDepthFade(scene-depth,input.shading.z) * smoothstep(_Fade.x, _Fade.y, depth);
                 }
                 half3 light = 1;
                 if (_Flags.y * input.shading.x > 0) light = Illumination(input.world, uv);
                 return half4(input.tint.rgb * (light + input.shading.y), input.tint.a);
+                #endif
             }
             ENDHLSL
         }

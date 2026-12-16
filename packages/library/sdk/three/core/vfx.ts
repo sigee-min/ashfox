@@ -1,4 +1,3 @@
-import * as THREE from 'three';
 import { type AshfoxTemplate, type AshfoxTemplateCache } from './assets';
 import { resolveRelUrl } from './helpers';
 import { createSoundService } from './soundPool';
@@ -11,7 +10,110 @@ import type {
   AshfoxVfxHandle,
 } from './types';
 
+import * as THREE from 'three';
+import { particleQuad, particleMesh, ParticleMembership } from './worldParticlePass';
+import { threeAdapter } from './adapter';
+import type { EffectLayer } from '../../spec/vfx';
+export function bindEffect(root: THREE.Object3D) {
+  const layers: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[] = [];
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+    if (mesh.isMesh && mesh.material.userData?.ashfoxEffect) layers.push(mesh);
+  });
+  const clock = { value: 0 };
+  const bindings = layers.map((source) => {
+    const mat = source.material;
+    const effect: EffectLayer = mat.userData.ashfoxEffect;
+    const burst = effect.count > 0;
+    const unit = effect.pixels[3]!;
+    const geometry = particleQuad();
+    if (burst) {
+      geometry.instanceCount = effect.count;
+      geometry.boundingBox = new THREE.Box3(
+        new THREE.Vector3().fromArray(effect.min!).multiplyScalar(unit),
+        new THREE.Vector3().fromArray(effect.max!).multiplyScalar(unit),
+      ).expandByScalar(unit);
+    } else {
+      geometry.setIndex(source.geometry.index);
+      geometry.setAttribute('position', source.geometry.getAttribute('position'));
+      geometry.setAttribute('uv', source.geometry.getAttribute('uv'));
+      geometry.instanceCount = 1;
+    }
+    const keys = new THREE.DataTexture(
+      new Float32Array(effect.pixels),
+      effect.width,
+      effect.pixels.length / (4 * effect.width),
+      THREE.RGBAFormat,
+      THREE.FloatType,
+    );
+    keys.needsUpdate = true;
+    const shaders = threeAdapter().shaders;
+    const mesh = particleMesh(
+      geometry,
+      source.name,
+      mat.blending === THREE.AdditiveBlending ? 5 : 4,
+      mat.blending === THREE.AdditiveBlending,
+      {
+        vertexShader: shaders.effectVert,
+        fragmentShader: shaders.effectFrag,
+        side: THREE.DoubleSide,
+        uniforms: {
+          ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
+          uTime: clock,
+          uKeys: { value: keys },
+          uMap: { value: mat.map },
+          uTint: { value: mat.color },
+          uBurst: { value: burst },
+          uAtlas: { value: new THREE.Vector3().fromArray(effect.pixels, 4) },
+        },
+      },
+    );
+    mesh.material.userData = mat.userData;
+    mesh.visible = true;
+    const group = new THREE.Group();
+    const parent = source.parent!;
+    if (!burst) {
+      group.position.copy(source.position);
+      group.quaternion.copy(source.quaternion);
+      group.scale.copy(source.scale);
+    }
+    group.add(mesh);
+    parent.add(group);
+    source.removeFromParent();
+    const membership = new ParticleMembership(group);
+    return { mesh, source, parent, membership, keys };
+  });
+  return {
+    clips(animations: THREE.AnimationClip[]) {
+      // Pure GPU bursts have no transform channels in glTF.
+      if (animations.length || !layers.length) return animations;
+      const effect: EffectLayer = layers[0]!.material.userData.ashfoxEffect;
+      const clip = new THREE.AnimationClip(root.name, effect.pixels[1]!, []);
+      clip.userData.ashfoxLoop = effect.pixels[0] ? 'loop' : 'once';
+      return [clip];
+    },
+    pose(time: number) {
+      clock.value = time;
+      for (const b of bindings) b.membership.update();
+    },
+    detach() {
+      for (const b of bindings) b.membership.dispose();
+    },
+    dispose() {
+      for (const b of bindings) {
+        b.membership.dispose();
+        b.mesh.parent!.removeFromParent();
+        b.parent.add(b.source);
+        b.keys.dispose();
+        b.mesh.geometry.dispose();
+        b.mesh.material.dispose();
+      }
+    },
+  };
+}
+
 interface VfxInstance {
+  effect: ReturnType<typeof bindEffect>;
   root: THREE.Object3D;
   mixer: THREE.AnimationMixer;
   action: THREE.AnimationAction | null;
@@ -44,6 +146,7 @@ function createVfxService(
   let disposed = false;
   let generation = 0;
   const releaseVfxInst = (inst: VfxInstance): void => {
+    inst.effect.dispose();
     inst.mixer.stopAllAction();
     templates.release(inst.template);
   };
@@ -88,6 +191,7 @@ function createVfxService(
     return {
       root,
       mixer,
+      effect: bindEffect(root),
       action,
       elapsed: 0,
       duration: asset.durationSeconds!,
@@ -101,6 +205,7 @@ function createVfxService(
   };
   const retire = (index: number): void => {
     const inst = activeVfx[index]!;
+    inst.effect.detach();
     inst.root.visible = false;
     inst.root.removeFromParent();
     const last = activeVfx.pop()!;
@@ -140,6 +245,7 @@ function createVfxService(
       inst.mixer.update(0);
       inst.root.visible = true;
       anchor.add(inst.root);
+      inst.effect.pose(0);
       activeVfx.push(inst);
       opts.onVfxSpawn?.({ id, anchor: anchor.name, object: inst.root, loop: inst.loop });
       return {
@@ -172,6 +278,7 @@ function createVfxService(
           continue;
         }
         inst.mixer.update(dt);
+        inst.effect.pose(inst.elapsed % inst.duration);
       }
     },
     retireOwner: (owner: object): void => {

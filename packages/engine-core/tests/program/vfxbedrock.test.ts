@@ -9,7 +9,7 @@ import {
   type VfxEmitterSpec,
   type VfxRecipe,
 } from '../../src/vfx/contract';
-import { evalScalarLifeCurve } from '../../src/vfx/particleGeo';
+import { evalScalarLifeCurve } from '../../src/vfx/particleCurves';
 import { bakedParticleCount } from '../../src/vfx/particles';
 import { compileShowcaseVfxRecipesCached } from '../support/showcasecache';
 

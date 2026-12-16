@@ -1,3 +1,4 @@
+import { LOOK_QUALITY_TIERS } from '../../../library/sdk/spec/look';
 import assert from 'node:assert/strict';
 import { auditVfx } from '../../src/vfx/audit';
 import { compileVfxRecipe, readVfxRecipe } from '../../src/vfx/compile';
@@ -70,6 +71,7 @@ for (const mode of ['voronoi', 'simplex', 'directional_wipe', 'radial_noise'] as
   assert.equal(atlas.atlasWidth, atlas.columns * 32);
   assert.equal(atlas.atlasHeight, atlas.rows * 32);
   const counts: number[] = [];
+  let feathered = false;
   let sawHotEdge = false;
   for (let f = 0; f < atlas.frameCount; f += 1) {
     const col = f % atlas.columns;
@@ -79,6 +81,7 @@ for (const mode of ['voronoi', 'simplex', 'directional_wipe', 'radial_noise'] as
       for (let x = 0; x < 32; x += 1) {
         const off = ((row * 32 + y) * atlas.atlasWidth + (col * 32 + x)) * 4;
         const a = atlas.rgba[off + 3]!;
+        if (a > 0 && a < baseTex.rgba[(y * 32 + x) * 4 + 3]!) feathered = true;
         if (a > 0) visible += 1;
         if (
           a > 120 &&
@@ -91,6 +94,7 @@ for (const mode of ['voronoi', 'simplex', 'directional_wipe', 'radial_noise'] as
     }
     counts.push(visible);
   }
+  assert.ok(feathered, mode);
   for (let i = 1; i < counts.length; i += 1) {
     assert.ok(counts[i]! <= counts[i - 1]!, `${mode} dissolve must erode monotonically`);
   }
@@ -200,6 +204,16 @@ const meshes: readonly VfxPrimitiveMesh[] = [
 for (const m of meshes) assertValidMesh(m, m.kind);
 
 // Check outward winding on sphere dome (normal dot position > 0) and ring (+Y normal).
+for (const subdiv of [1, 2] as const) {
+  const sphere = buildVfxPrimitive({ kind: 'dome', shape: 'sphere', radius: 5, subdiv });
+  for (let i = 0; i < sphere.indices.length; i += 3) {
+    const u = Array.from(sphere.indices.slice(i, i + 3), (index) => sphere.uvs[index * 2]!);
+    assert.ok(
+      Math.max(...u) - Math.min(...u) <= 0.25,
+      'sphere triangle spans at most one quadrant',
+    );
+  }
+}
 const sphereMesh = meshes[7]!;
 for (let i = 0; i < sphereMesh.positions.length; i += 3) {
   const dot =
@@ -229,7 +243,11 @@ assert.equal(goodAudit.hardGateFailures.length, 0);
 // Hard-gate failures: exceed draws / triangles / GLB / particles & dim core contrast.
 const overBudgetAudit = auditVfx({
   ...compiled,
-  stats: { ...compiled.stats, drawCalls: 5, particleCount: 65 },
+  stats: {
+    ...compiled.stats,
+    drawCalls: LOOK_QUALITY_TIERS.mobile.ambientDrawCallsMax + 1,
+    particleCount: LOOK_QUALITY_TIERS.mobile.ambientParticlesMax + 1,
+  },
 });
 assert.equal(overBudgetAudit.passed, false);
 assert.ok(overBudgetAudit.hardGateFailures.length >= 2);

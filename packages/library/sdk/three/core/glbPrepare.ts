@@ -45,7 +45,7 @@ function applyAshfoxMaterials(root: THREE.Object3D): void {
   });
 }
 
-/** One-time template preparation shared by every clone: material flags, initial LOD0 visibility, InstancedMesh bounds, and skinned VFX culling. */
+/** One-time template preparation shared by every clone: material flags, initial LOD0 visibility, and InstancedMesh bounds. */
 export function prepareAshfoxTemplate(root: THREE.Object3D): void {
   applyAshfoxMaterials(root);
   applyWorldInitialLod0(root);
@@ -55,11 +55,6 @@ export function prepareAshfoxTemplate(root: THREE.Object3D): void {
       inst.computeBoundingBox();
       inst.computeBoundingSphere();
     }
-    const kind = (obj.userData as { ashfoxKind?: string } | undefined)?.ashfoxKind;
-    if (kind !== 'vfx_burst_skin' && kind !== 'vfx_frame_skin') return;
-    obj.traverse((child) => {
-      if ((child as THREE.SkinnedMesh).isSkinnedMesh) child.frustumCulled = false;
-    });
   });
 }
 

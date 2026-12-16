@@ -112,7 +112,7 @@ const runChecks = async () => {
     }
   }
 
-  // #R2-27: looping VFX GLB wraps lives over the seam identically on AnimationMixer playback.
+  // #R2-27: looping VFX GLB wraps lives over the seam identically in the uploaded GPU tracks.
   const loop = compileVfxRecipe({
     schema: 'ashfox 1',
     kind: 'vfx',
@@ -151,22 +151,35 @@ const runChecks = async () => {
   assert.equal(loop.loop, 'loop');
   const loopHandle = await loadVfxGlbScene(emitVfxGlb(loop));
   try {
-    const liveJointsAt = (t: number): number => {
+    let keys: THREE.DataTexture | undefined;
+    const liveAt = (t: number) => {
       loopHandle.poseAt(t);
-      let live = 0;
+      let count = 0;
       loopHandle.root.traverse((obj) => {
-        if (/^burst_rising_sparks_\d+$/.test(obj.name) && obj.scale.x > 1e-4) live += 1;
+        if (!isThreeMesh(obj) || !(obj.material instanceof THREE.ShaderMaterial)) return;
+        const { uKeys, uTime } = obj.material.uniforms;
+        const texture = uKeys!.value as THREE.DataTexture;
+        if (keys) assert.equal(texture, keys, 'one immutable track texture');
+        keys = texture;
+        assert.equal(uTime!.value, t);
+        const data = texture.image.data;
+        assert.ok(data instanceof Float32Array);
+        assert.ok(obj.geometry instanceof THREE.InstancedBufferGeometry);
+        assert.equal(obj.geometry.instanceCount, 24);
+        for (let i = 0; i < obj.geometry.instanceCount; i++) {
+          const birth = data[8 + 4 * data[2]! + i * 8 + 3]!,
+            death = data[8 + 4 * data[2]! + i * 8 + 4]!;
+          const age = (t - birth + data[0]!) % data[0]!;
+          if (age < death - birth) count++;
+        }
       });
-      return live;
+      assert.ok(count > 0);
+      return count;
     };
     const end = loop.durationSeconds;
     const wrapped = loop.particleBursts.flatMap((b) => b.tracks).filter((tr) => tr.deathTime > end);
     assert.ok(wrapped.length > 0, 'wrap_probe has lives that cross the seam');
-    assert.equal(
-      liveJointsAt(1e-3),
-      liveJointsAt(end - 1e-3),
-      'seam keeps the same live particles',
-    );
+    assert.equal(liveAt(1e-3), liveAt(end - 1e-3), 'seam keeps the same live particles');
     for (const tr of wrapped) {
       const u = vfxParticleLifeAt(tr, 1e-3, loop);
       assert.ok(u !== undefined && u > 0, 'wrapped particle is alive after the seam');

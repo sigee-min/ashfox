@@ -1,3 +1,5 @@
+import { encodeBase64Bytes } from '@ashfox/internal-contracts';
+import { particleAtlas, SPRITE_SIZE } from '../../../../library/sdk/spec/vfx';
 import { waterDefines, wetnessDefines } from '../shaderDefines';
 import { nativeSurface, surfaceKernel, surfaceIds, surfaceVariation } from '../nativeSurface';
 import { WEATHERING_CLASSES } from '../../../../library/sdk/spec/surface';
@@ -214,7 +216,10 @@ const composeWorldAdapter = (major: SdkMajor<'unity'>, source: string): string =
     ),
     readSdkCoreFile('unity', 'WeatherGrid.cs'),
     readSdkCoreFile('unity', 'VolumeFrame.cs'),
-    readSdkAdapterFile('unity', major, 'AmbientDraw.cs'),
+    readSdkAdapterFile('unity', major, 'AmbientDraw.cs')
+      .replace('@SIZE@', String(SPRITE_SIZE))
+      .replace('@HEIGHT@', String(particleAtlas().length / 4 / SPRITE_SIZE))
+      .replace('@ATLAS@', encodeBase64Bytes(particleAtlas())),
   ].join('\n');
 
 const composeManifest = (

@@ -4,6 +4,7 @@ import type { CompiledVfx } from '@ashfox/engine-core';
 import { reviveTransportBytes } from '@ashfox/internal-contracts';
 import { captureNodeRests, disposeGlbTree, parseGlbBytes, restoreNodeRests } from './glbLoad';
 import {
+  bindEffect,
   applyAshfoxLoop,
   isAshfoxLoopClip,
   prepareAshfoxTemplate,
@@ -34,22 +35,25 @@ export const loadVfxGlbScene = async (glbBytes: Uint8Array): Promise<VfxGlbHandl
   const root = new THREE.Group();
   root.name = 'ashfoxVfxGlbRoot';
   root.add(gltf.scene);
+  const effect = bindEffect(gltf.scene);
   const rests = captureNodeRests(gltf.scene);
   const mixer = new THREE.AnimationMixer(gltf.scene);
-  const clip = gltf.animations[0];
+  const clips = effect.clips(gltf.animations);
+  const clip = clips[0];
   const action = clip ? mixer.clipAction(clip) : null;
   const loop = clip ? isAshfoxLoopClip(clip) : false;
   if (action) applyAshfoxLoop(action, loop);
 
   const poseAt = (timeSeconds: number): void => {
+    const dur = clip?.duration ?? 0;
+    const t =
+      loop && dur > 0
+        ? timeSeconds - Math.floor(timeSeconds / dur) * dur
+        : Math.max(0, timeSeconds);
+    effect.pose(t);
     mixer.stopAllAction();
     restoreNodeRests(rests);
     if (clip && action) {
-      const dur = clip.duration;
-      const t =
-        loop && dur > 0
-          ? ((timeSeconds % dur) + dur) % dur
-          : Math.max(0, Math.min(timeSeconds, dur));
       action.reset();
       action.play();
       mixer.setTime(t);
@@ -61,10 +65,11 @@ export const loadVfxGlbScene = async (glbBytes: Uint8Array): Promise<VfxGlbHandl
 
   return {
     root,
-    clips: gltf.animations,
+    clips,
     poseAt,
     dispose: () => {
       mixer.stopAllAction();
+      effect.dispose();
       mixer.uncacheRoot(gltf.scene);
       disposeGlbTree(gltf.scene);
     },

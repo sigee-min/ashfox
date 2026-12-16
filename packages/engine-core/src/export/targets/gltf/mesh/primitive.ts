@@ -168,38 +168,13 @@ const preparePrimitiveStreams = (
 };
 
 /** A `COLOR_0` attribute entry; only this module names the attribute. */
-export interface VertexColorAttribute {
+interface VertexColorAttribute {
   readonly COLOR_0?: number;
 }
 
 /** The single place a `COLOR_0` attribute is named; accessors carry linear vertex colors. */
 export const vertexColorAttribute = (accessor: number | undefined): VertexColorAttribute =>
   accessor === undefined ? {} : { COLOR_0: accessor };
-
-/**
- * Writes a linear vertex color stream as a normalized UNSIGNED_BYTE VEC4 accessor (used by
- * primitives that do not go through the interleaved writer) and returns its attribute.
- */
-export const addVertexColorAttribute = (
-  writer: GltfBinaryWriter,
-  colors: LinearVertexColors,
-): VertexColorAttribute => {
-  if (colors.stride !== 4) throw new Error('Standalone COLOR_0 accessors must be VEC4.');
-  const bytes = new Uint8Array(colors.values.length);
-  for (let i = 0; i < bytes.length; i += 1) {
-    bytes[i] = Math.round(Math.max(0, Math.min(1, colors.values[i]!)) * 255);
-  }
-  const bufferView = writer.addBufferView(bytes);
-  writer.state.bufferViews[bufferView]!.target = 34962;
-  writer.state.accessors.push({
-    bufferView,
-    componentType: 5121,
-    normalized: true,
-    count: bytes.length / 4,
-    type: 'VEC4',
-  });
-  return vertexColorAttribute(writer.state.accessors.length - 1);
-};
 
 const addFloatAttribute = (
   writer: GltfBinaryWriter,

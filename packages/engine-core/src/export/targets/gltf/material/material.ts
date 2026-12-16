@@ -100,7 +100,7 @@ export const createGltfMaterial = (
 export const createUnlitMaterial = (
   name: string,
   imageIndex: number | undefined,
-  blendMode: 'additive' | 'blend' | 'premul',
+  blendMode: 'additive' | 'blend',
   doubleSided: boolean,
   baseColorFactor?: readonly [number, number, number, number],
 ): GltfMaterial => ({

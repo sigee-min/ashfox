@@ -6,11 +6,13 @@ import {
   resetUnanimatedExpressionVariants,
 } from '../../../packages/render-core/src/expressionPose.ts';
 import {
+  bindEffect,
   applyAshfoxLoop,
   isAshfoxLoopClip,
 } from '../../../packages/library/sdk/three/adapters/v185/index.ts';
 
 export const createMotionController = (reducedQuery) => {
+  let effect = null;
   let mixer = null;
   let clips = [];
   let action = null;
@@ -42,6 +44,8 @@ export const createMotionController = (reducedQuery) => {
       if (mixer.getRoot()) mixer.uncacheRoot(mixer.getRoot());
       mixer = null;
     }
+    effect?.dispose();
+    effect = null;
     trackedActions.clear();
     expressionVariants = [];
     activeClipScaleNames = new Set();
@@ -89,6 +93,7 @@ export const createMotionController = (reducedQuery) => {
     mixer.timeScale = speed;
     if (!isPlaying(playback) || !shouldCrossfade) {
       mixer.update(0);
+      effect.pose(action.time);
       resetUnanimatedExpressionVariants(expressionVariants, activeClipScaleNames);
     }
     return activeClip;
@@ -101,9 +106,11 @@ export const createMotionController = (reducedQuery) => {
 
   const attach = (root, animations, previewClip = undefined) => {
     dispose();
+    effect = bindEffect(root);
+    effect.pose(0);
     expressionVariants = collectGltfExpressionVariants(root);
     mixer = new THREE.AnimationMixer(root);
-    clips = Array.isArray(animations) ? animations : [];
+    clips = effect.clips(Array.isArray(animations) ? animations : []);
     if (!clips.length) return;
     const requested =
       typeof previewClip === 'string' && previewClip.length > 0
@@ -151,6 +158,7 @@ export const createMotionController = (reducedQuery) => {
       // A finished one-shot clip is paused by three.js; scrubbing resumes it if playing.
       action.paused = !isPlaying(playback);
       mixer.update(0);
+      effect.pose(action.time);
       mixer.timeScale = prev;
       resetUnanimatedExpressionVariants(expressionVariants, activeClipScaleNames);
     },
@@ -170,11 +178,13 @@ export const createMotionController = (reducedQuery) => {
       action.play();
       mixer.timeScale = speed;
       mixer.update(0);
+      effect.pose(action.time);
       resetUnanimatedExpressionVariants(expressionVariants, activeClipScaleNames);
     },
     update: (delta) => {
       if (!mixer || !isPlaying(playback)) return;
       mixer.update(delta);
+      effect.pose(action.time);
       resetUnanimatedExpressionVariants(expressionVariants, activeClipScaleNames);
       // A one-shot clip that reached its end holds the last frame and stops playing.
       if (isFinished()) setPlayback('finished');

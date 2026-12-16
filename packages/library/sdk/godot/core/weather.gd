@@ -10,6 +10,7 @@
 	var _drops := 0.0
 	var _drops_target := 0.0
 	var _impacts := {}
+	var _dry_kind := "snow"
 	var _snow := 0.0
 	var _snow_target := 0.0
 	var _weather_wind := Vector2(0.7, 0.3)
@@ -33,7 +34,9 @@
 						_weather_effects[kind] = _vfx_presets[effect]
 						if impact != null and _vfx_presets.has(impact):
 							_impacts[kind] = _vfx_presets[impact]
-				_snow_target = precip if kind == "snow" else 0.0
+				if kind in ["snow", "ash"]:
+					_dry_kind = kind
+				_snow_target = precip if kind == _dry_kind else 0.0
 				_weather_wind = Vector2(0.7, 0.3) * float(w.get("windSpeed", 1.0))
 				_apply_atmosphere_stage()
 				_push_wetness_params()

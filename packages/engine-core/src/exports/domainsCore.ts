@@ -111,7 +111,6 @@ export const compileStructureDesignVariants = (
     evaluateStructureQuality,
   );
 export {
-  DEFAULT_VFX_BUDGET,
   VFX_UNIT_SCALE,
   type CompiledVfx,
   type CompiledVfxElement,
@@ -121,7 +120,7 @@ export {
 export { compileVfxRecipe, readVfxRecipe } from '../vfx/compile';
 export { vfxFlipbookFrameTime } from '../vfx/flipbook';
 export { auditVfx } from '../vfx/audit';
-export { evalScalarLifeCurve } from '../vfx/particleGeo';
+export { evalScalarLifeCurve } from '../vfx/particleCurves';
 export { resolveVfxBlendMode } from '../vfx/blendRuntime';
 export { VFX_RUNTIME_BLEND, type VfxRuntimeBlend } from '../../../../packages/library/sdk/spec/vfx';
 export { vfxClipSpans, vfxParticleLifeAt, type VfxParticleClip } from '../vfx/particleLife';

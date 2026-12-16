@@ -240,7 +240,7 @@ const compileGatedVfx = (recipe: VfxRecipe, entryPath: string): CompiledVfx => {
       code: 'vfx.audit',
       file: entryPath,
       pointer: 'budget',
-      expected: 'texture estimate within the VFX GLB budget',
+      expected: 'texture bytes within the effect atlas budget',
       actual: textureBudget,
     });
   }

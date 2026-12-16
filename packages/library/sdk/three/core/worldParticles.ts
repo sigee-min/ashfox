@@ -1,5 +1,5 @@
-import { ParticleMembership } from './worldParticlePass';
-import { bindReceiverMask } from './worldSsr';
+import { particleAtlas, SPRITE_SIZE } from '../../spec/vfx';
+import { ParticleMembership, particleQuad, particleMesh } from './worldParticlePass';
 import * as THREE from 'three';
 import {
   WORLD_AMBIENT_TUNING,
@@ -390,12 +390,7 @@ function createParticleGeometry(capacity: number): {
   readonly metaAttr: THREE.InstancedBufferAttribute;
   readonly capacity: number;
 } {
-  const quad = new THREE.PlaneGeometry(2, 2);
-  const geometry = new THREE.InstancedBufferGeometry();
-  geometry.setIndex(quad.index);
-  geometry.setAttribute('position', quad.attributes.position!);
-  quad.dispose();
-
+  const geometry = particleQuad();
   const safeCap = Math.max(1, capacity);
   const metaArray = new Float32Array(safeCap * 2);
   const metaAttr = new THREE.InstancedBufferAttribute(metaArray, 2);
@@ -417,17 +412,18 @@ function createParticleBucket(
   const { geometry, metaArray, metaAttr, capacity: safeCap } = createParticleGeometry(capacity);
 
   const isAdditive = blend === 'additive';
-  const material = new THREE.ShaderMaterial({
-    vertexShader,
-    fragmentShader,
-    uniforms: THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
-    fog: true,
-    transparent: true,
-    depthWrite: false,
-    depthTest: true,
-    blending: isAdditive ? THREE.AdditiveBlending : THREE.NormalBlending,
-  });
-  bindReceiverMask(material);
+  const mesh = particleMesh(
+    geometry,
+    `ashfoxWorldParticles_${sprite}_${blend}`,
+    isAdditive ? 5 : 4,
+    isAdditive,
+    {
+      vertexShader,
+      fragmentShader,
+      uniforms: THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
+    },
+  );
+  const { material } = mesh;
   material.uniforms.uTime = uniforms.time;
   material.uniforms.uStage = uniforms.stage;
   material.uniforms.uWind = uniforms.wind;
@@ -436,14 +432,6 @@ function createParticleBucket(
   material.uniforms.uEmitterTexSize = uniforms.emitterTexSize;
   material.uniforms.uSpriteShape = { value: AMBIENT_SPRITE_SHAPES.indexOf(sprite) };
   material.uniforms.uIsAdditive = { value: isAdditive ? 1 : 0 };
-
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.name = `ashfoxWorldParticles_${sprite}_${blend}`;
-  mesh.frustumCulled = false;
-  mesh.visible = false;
-  mesh.renderOrder = isAdditive ? 5 : 4;
-  mesh.userData.ashfoxCastShadow = false;
-  mesh.raycast = () => {};
 
   return {
     geometry,
@@ -937,6 +925,13 @@ export function createWorldParticlesController(
   const shaders = threeAdapter().shaders;
   const vertexShader = `${shaders.particlesHeader(tuning)}${shaders.worldParticlesVert}`;
   const fragmentShader = shaders.worldParticlesFrag;
+  const atlas = new THREE.DataTexture(
+    particleAtlas(),
+    SPRITE_SIZE,
+    SPRITE_SIZE * AMBIENT_SPRITE_SHAPES.length,
+  );
+  atlas.minFilter = atlas.magFilter = THREE.LinearFilter;
+  atlas.needsUpdate = true;
   const buckets: ParticleBucket[] = [];
   for (let i = 0; i < bucketSpecs.length && i < tierSpec.ambientDrawCallsMax; i += 1) {
     const spec = bucketSpecs[i]!;
@@ -950,6 +945,7 @@ export function createWorldParticlesController(
       vertexShader,
       fragmentShader,
     );
+    bucket.material.uniforms.uParticleAtlas = { value: atlas };
     buckets.push(bucket);
     group.add(bucket.mesh);
   }
@@ -1124,6 +1120,7 @@ export function createWorldParticlesController(
         bucket.geometry.dispose();
         bucket.material.dispose();
       }
+      atlas.dispose();
       emitterTex.dispose();
       group.removeFromParent();
       group.clear();

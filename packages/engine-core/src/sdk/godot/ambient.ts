@@ -7,6 +7,7 @@ import {
   AMBIENT_EMITTER_SHAPES,
   VOLUMETRIC,
 } from '../../../../../packages/library/sdk/spec/ambient';
+import { particleAtlas, SPRITE_SIZE } from '../../../../library/sdk/spec/vfx';
 import { LOOK_QUALITY_TIERS } from '../../../../../packages/library/sdk/spec/look';
 import { injectRequiredMarker } from '../worldWire';
 import type { SdkMajor } from '../contract';
@@ -39,6 +40,7 @@ export const ambientTypes = (major: SdkMajor<'godot'>, bake: string): string => 
     WEATHER_WIDTH: WEATHER_VOLUME.width,
     WEATHER_HEIGHT: WEATHER_VOLUME.height,
     WEATHER_BELOW: WEATHER_VOLUME.belowCamera,
+    EFFECT_SOURCE: shader('effect.gdshader'),
     WEATHER_SOURCE: shader('weather.gdshader'),
     VOLUME_SOURCE: shader('volume.glsl'),
     HALO_CAP: Math.max(...Object.values(LOOK_QUALITY_TIERS).map((t) => t.haloLightsMax)),
@@ -60,6 +62,8 @@ export const ambientTypes = (major: SdkMajor<'godot'>, bake: string): string => 
       splashMaxCount: a.splashMaxCount,
     },
     PARTICLE_SHAPES: AMBIENT_EMITTER_SHAPES,
+    PARTICLE_ATLAS: Array.from(particleAtlas()),
+    PARTICLE_SIZE: SPRITE_SIZE,
     PARTICLE_SPRITES: AMBIENT_SPRITE_SHAPES,
     PARTICLE_STAGES: AMBIENT_STAGE_BITS,
     PARTICLE_WIND: a.windCouplingScale,

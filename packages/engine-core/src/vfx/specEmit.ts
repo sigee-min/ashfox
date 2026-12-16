@@ -1,3 +1,11 @@
+import type { EffectLayer } from '../../../library/sdk/spec/vfx';
+import { srgbFromHex, toLinear } from '../textures/colorSpace';
+import {
+  VFX_UNIT_SCALE,
+  type VfxBakedBurst,
+  type CompiledVfxElement,
+  type VfxParticleTrack,
+} from './contract';
 import { hexToOklch, type OklchColor } from '../textures/oklch';
 import {
   VFX_KIND,
@@ -41,6 +49,7 @@ export interface VfxRuntimeSpec {
       readonly rows: number;
     };
     readonly colorHex: string;
+    readonly effect: EffectLayer;
     readonly drawCalls: number;
   }[];
   readonly bursts: readonly {
@@ -49,6 +58,7 @@ export interface VfxRuntimeSpec {
     readonly blendMode: VfxBlendMode;
     readonly particleCount: number;
     readonly paletteColors: readonly string[];
+    readonly effect: EffectLayer;
     readonly drawCalls: number;
   }[];
   readonly flipbook: VfxFlipbookManifest;
@@ -93,6 +103,7 @@ export const emitVfxRuntimeSpec = (compiled: CompiledVfx): VfxRuntimeSpec => {
           }
         : {}),
       colorHex: el.colorHex,
+      effect: elementEffect(el),
       drawCalls: el.drawCalls,
     })),
     bursts: compiled.particleBursts.map((burst) => ({
@@ -101,9 +112,70 @@ export const emitVfxRuntimeSpec = (compiled: CompiledVfx): VfxRuntimeSpec => {
       blendMode: burst.blendMode,
       particleCount: burst.particleCount,
       paletteColors: burst.paletteColors,
+      effect: burstEffect(burst, compiled),
       drawCalls: burst.drawCalls,
     })),
     flipbook: compiled.flipbookManifest,
     stats: compiled.stats,
   });
 };
+
+function packet(count: number, pixels: number[]): EffectLayer {
+  const width = Math.min(1024, pixels.length / 4);
+  while (pixels.length % (4 * width)) pixels.push(0);
+  return { count, width, pixels };
+}
+
+export function elementEffect(el: CompiledVfxElement): EffectLayer {
+  const atlas = el.dissolveAtlas;
+  const pixels = [
+    el.startTime,
+    el.endTime,
+    el.alphaCurve.length,
+    0,
+    atlas?.columns ?? 1,
+    atlas?.rows ?? 1,
+    atlas?.frameCount ?? 1,
+    0,
+  ];
+  el.alphaCurve.forEach((a, i) =>
+    pixels.push(
+      a.t,
+      a.value,
+      ['linear', 'ease_in', 'ease_out', 'ease_in_out', 'snap'].indexOf(
+        a.easing ?? el.alphaCurve[i - 1]?.easing ?? 'linear',
+      ),
+      0,
+    ),
+  );
+  return packet(0, pixels);
+}
+
+export function burstEffect(burst: VfxBakedBurst, clip: CompiledVfx): EffectLayer {
+  const pixels = [
+    clip.loop === 'loop' ? clip.durationSeconds : 0,
+    clip.durationSeconds,
+    burst.paletteColors.length,
+    VFX_UNIT_SCALE,
+    1,
+    1,
+    1,
+    0,
+  ];
+  for (const hex of burst.paletteColors) pixels.push(...toLinear(srgbFromHex(hex)), 1);
+  const base = pixels.length;
+  for (const tr of burst.tracks)
+    pixels.push(0, 0, 0, tr.birthTime, tr.deathTime, tr.spinVelocity, 0, 0);
+  const append = (keys: VfxParticleTrack['position']) => {
+    const first = pixels.length / 4;
+    keys.times.forEach((t, i) => pixels.push(...keys.values[i]!, t));
+    return first;
+  };
+  burst.tracks.forEach((tr, i) => {
+    const offset = base + 8 * i;
+    pixels[offset] = append(tr.position);
+    pixels[offset + 1] = append(tr.scale);
+    pixels[offset + 2] = pixels.length / 4;
+  });
+  return { ...packet(burst.particleCount, pixels), min: burst.boundsMin, max: burst.boundsMax };
+}
