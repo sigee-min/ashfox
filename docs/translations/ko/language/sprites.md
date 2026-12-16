@@ -37,6 +37,8 @@
 
 `export resource name : mask { size = (128px, 128px); capsule base { ... } }`로 SDF 도형들을 묶어 재사용 실루엣을 만듭니다. 모든 도형/패턴/파트 레이어는 `clip_to = layer_id;`와 선택적 `inset`으로 이전 레이어 내부에 100% 밀착 클리핑됩니다.
 
+차가운 색조의 슬레이트 위에서 줄눈이 잘 보이도록 보로노이 경계에 따뜻한 색조의 줄눈 재질을 사용합니다.
+
 {{source-code:0}}
 
 스프라이트 `module` 안의 `export resource name : tile`은 `canvas`(기본 `64×64`), 단일 값 `roughness`, `metallic`, `normal_strength`를 받습니다. 월드 블록 지형 텍스처는 월드 아틀라스에서 `128×128` PBR(`BaseColor`, `Normal`, `ORM`, `Height`)로 수학적 합성됩니다.

@@ -37,16 +37,19 @@ In a `blotch` pattern, `density = 0%;` leaves the base material visible. At `den
 
 `export resource name : mask { size = (128px, 128px); capsule base { ... } }` builds reusable analytical silhouettes from any SDF primitive. Layers may clip cleanly inside any earlier layer's interior using `clip_to = layer_id;` and optional `inset = 3px;` without edge bleeding.
 
+Use warm grout for the Voronoi edges so the joints stand out against the cool slate.
+
 ```ashfox
 ashfox 1
 sprite slab {
   export resource slate : material { ramp { mode = auto; base = #6a7078; preset = stone; } }
+  export resource grout : material { ramp { mode = auto; base = #e2c795; preset = warm; } }
   profile = tile;
   canvas = (64px, 64px);
   fill base {
     material = slate;
-    pattern voronoi { cells = 5; jitter = 0.6; edge_width = 1px; seed = 7; edge_material = slate; }
-    grain clustered { amount = 1; seed = 3; }
+    pattern voronoi { cells = 5; jitter = 0.6; edge_width = 1px; seed = 7; edge_material = grout; }
+    grain { mode = clustered; amount = 1; seed = 3; }
   }
 }
 ```

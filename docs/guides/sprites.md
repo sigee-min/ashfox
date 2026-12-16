@@ -76,7 +76,7 @@ See [observation controls](observe.md) for `stage` (`final`, `silhouette`, `shad
 
 ## Register world flora cells
 
-Save this 64×64 sprite as `assets/sprites/flora/frond.ashfox`.
+The leaf blends from yellow to green along the y-axis. A narrow capsule draws the central vein. Save this 64×64 sprite as `assets/sprites/flora/frond.ashfox`.
 
 ```ashfox
 ashfox 1
@@ -84,10 +84,17 @@ sprite frond {
   profile = item;
   canvas = (64px, 64px);
   export resource jade : material { ramp { mode = auto; base = #509a44; preset = organic; } }
+  export resource sunlight : material { ramp { mode = auto; base = #ebdc60; preset = warm; } }
   capsule leaf {
     from = (32px, 54px); to = (22px, 12px); radius = 8px;
-    material = jade;
-    shade { form = round; light = top_left; contrast = 2; }
+    material = sunlight;
+    shade { form = round; light = top_left; contrast = 3; }
+    pattern gradient { axis = y; to_material = jade; dither = false; }
+  }
+  capsule vein {
+    from = (32px, 54px); to = (23px, 16px); radius = 1px;
+    material = sunlight;
+    shade { form = flat; }
   }
 }
 ```
