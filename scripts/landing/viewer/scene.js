@@ -1,6 +1,5 @@
 import * as THREE from 'three';
-import { computeRenderedSceneBounds } from '../../../packages/library/sdk/three/adapters/v185/index.ts';
-import { computePlayableWorldBounds } from '../../../packages/library/sdk/three/adapters/v185/index.ts';
+import { computeAssetBounds } from '../../../packages/render-core/src/viewer/assetViewer.ts';
 import { disposeGlbTree as disposeObjectResources } from '../../../packages/render-core/src/glbLoad.ts';
 import {
   createStudioEnvironment,
@@ -174,17 +173,6 @@ export const createStudioStage = (scene, renderer, host) => {
     return wireframeEnabled;
   };
 
-  const computeBounds = (modelRoot, domain = 'model') => {
-    modelRoot.updateMatrixWorld(true);
-    const bounds =
-      domain === 'world'
-        ? computePlayableWorldBounds(modelRoot)
-        : computeRenderedSceneBounds(modelRoot);
-    return bounds.isEmpty()
-      ? new THREE.Box3(new THREE.Vector3(-0.5, 0, -0.5), new THREE.Vector3(0.5, 1, 0.5))
-      : bounds;
-  };
-
   const attachModel = (
     modelRoot,
     domain = 'model',
@@ -198,7 +186,7 @@ export const createStudioStage = (scene, renderer, host) => {
     const isWorld = activeDomain === 'world';
 
     modelRoot.updateMatrixWorld(true);
-    activeBounds = precomputedBounds ?? computeBounds(modelRoot, activeDomain);
+    activeBounds = precomputedBounds ?? computeAssetBounds(modelRoot, activeDomain);
 
     if (isWorld && world) {
       activeWorld = world;
@@ -238,7 +226,6 @@ export const createStudioStage = (scene, renderer, host) => {
   applyBackdrop('obsidian');
 
   return {
-    computeBounds,
     attachModel,
     disposeModel,
     setBackdrop: applyBackdrop,

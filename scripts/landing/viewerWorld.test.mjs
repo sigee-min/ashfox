@@ -382,7 +382,7 @@ try {
   {
     const rText = (p) => readFile(path.join(repoRoot, p), 'utf8');
     const [controlsSrc, loadHelpSrc, viewerSrc, postSrc, rendererAdapterSrc] = await Promise.all([
-      rText('scripts/landing/viewer/controls.js'),
+      rText('packages/render-core/src/viewer/orbit.ts'),
       rText('packages/library/sdk/three/core/helpers.ts'),
       rText('scripts/landing/viewer.js'),
       rText('packages/library/sdk/three/core/worldPost.ts'),

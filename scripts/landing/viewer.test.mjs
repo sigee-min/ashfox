@@ -52,7 +52,7 @@ try {
       } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/expressionPose.ts'))};
       export { loadModelGlbScene } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/glbModel.ts'))};
       export { createGroundContactShadow } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/viewportEnvironment.ts'))};
-      export { createMotionController } from ${JSON.stringify(path.join(repoRoot, 'scripts/landing/viewer/controls.js'))};
+      export { createPlaybackController as createMotionController } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/viewer/playback.ts'))};
       export {
         computeRenderedSceneBounds,
         framePerspectiveOptically,

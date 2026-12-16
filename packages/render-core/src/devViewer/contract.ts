@@ -1,8 +1,9 @@
 import type * as THREE from 'three';
 import type { ProjectDocument, SourceLocation } from '@ashfox/engine-core';
-import type { ModelGlbMetaOptions } from '../glbModel';
-import type { StructureObservationPayload } from '../glbStruct';
-import type { VfxObservationPayload } from '../glbVfx';
+import type { loadModelGlbScene, ModelGlbMetaOptions } from '../glbModel';
+import type { buildStructureScene, StructureObservationPayload } from '../glbStruct';
+import type { loadVfxGlbScene, VfxObservationPayload } from '../glbVfx';
+import type { AssetViewer } from '../viewer/assetViewer';
 
 export interface DevInspectRef {
   readonly id: string;
@@ -57,6 +58,7 @@ export interface DevViewerState {
   readonly structure?: StructureObservationPayload;
   readonly vfx?: VfxObservationPayload;
   readonly png?: string;
+  readonly spriteFilter?: 'nearest' | 'linear';
   readonly sounds?: readonly DevSoundPreview[];
 }
 
@@ -72,28 +74,16 @@ export interface ViewerDom {
   readonly playback: HTMLElement;
 }
 
-export interface OrbitState {
-  theta: number;
-  phi: number;
-  radius: number;
-  target: THREE.Vector3;
+export interface SceneMountLoaders {
+  readonly loadModel: typeof loadModelGlbScene;
+  readonly buildStructure: typeof buildStructureScene;
+  readonly loadVfx: typeof loadVfxGlbScene;
 }
 
 export interface ViewerContext {
   readonly dom: ViewerDom;
-  readonly renderer: THREE.WebGLRenderer;
-  readonly createStudioEnvironment: typeof import('../viewportEnvironment').createStudioEnvironment;
-  readonly camera: THREE.PerspectiveCamera;
-  readonly orbit: OrbitState;
+  readonly viewer: AssetViewer;
   activeRefs: readonly DevInspectRef[];
   selectable: THREE.Object3D[];
   highlight: THREE.BoxHelper | null;
-  activeScene: THREE.Scene;
-  disposeActive: () => void;
-  environment: import('../viewportEnvironment').StudioEnvironment | null;
-  /** Monotonic generation token for in-flight async viewer loads; incremented on every load and teardown. */
-  loadToken: number;
-  disposed: boolean;
-  /** Per-frame timeline callback for authored motion (clips, VFX); null for static content. */
-  tick: ((seconds: number) => void) | null;
 }

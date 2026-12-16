@@ -1,7 +1,12 @@
 import * as THREE from 'three';
-import type { ViewerContext } from '../../../../../packages/render-core/src/devViewer/contract';
+import type { createStudioEnvironment } from '../../../../../packages/render-core/src/viewportEnvironment';
+import type {
+  ViewerContext,
+  ViewerDom,
+} from '../../../../../packages/render-core/src/devViewer/contract';
+import { createAssetViewer } from '../../../../../packages/render-core/src/viewer/assetViewer';
 
-export const stubStudio: ViewerContext['createStudioEnvironment'] = (_renderer, scene) => {
+export const stubStudio: typeof createStudioEnvironment = (_renderer, scene) => {
   const key = new THREE.DirectionalLight();
   scene.add(key);
   return {
@@ -14,6 +19,133 @@ export const stubStudio: ViewerContext['createStudioEnvironment'] = (_renderer, 
       key.dispose();
     },
   };
+};
+
+export interface StubElement {
+  textContent: string;
+  value: string;
+  type?: string;
+  min?: string;
+  max?: string;
+  tabIndex?: number;
+  style: Record<string, string>;
+  clientWidth: number;
+  clientHeight: number;
+  isConnected: boolean;
+  parentNode: StubElement | null;
+  children: StubElement[];
+  replaceChildren: (...items: StubElement[]) => void;
+  appendChild: (item: StubElement) => StubElement;
+  append: (...items: StubElement[]) => void;
+  prepend: (...items: StubElement[]) => void;
+  remove: () => void;
+  querySelectorAll: () => StubElement[];
+  setAttribute: () => void;
+  removeAttribute: () => void;
+  addEventListener: () => void;
+  removeEventListener: () => void;
+  getRootNode: () => StubElement;
+  ownerDocument: {
+    addEventListener: () => void;
+    removeEventListener: () => void;
+  };
+  getBoundingClientRect: () => {
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  };
+}
+
+export const makeStubEl = (): StubElement => {
+  const el: StubElement = {
+    textContent: '',
+    value: '',
+    style: { display: '' },
+    clientWidth: 400,
+    clientHeight: 400,
+    isConnected: true,
+    parentNode: null,
+    children: [],
+    replaceChildren: (...items) => void (el.children = [...items]),
+    appendChild: (item) => {
+      item.parentNode = el;
+      el.children.push(item);
+      return item;
+    },
+    append: (...items) => {
+      for (const item of items) {
+        item.parentNode = el;
+        el.children.push(item);
+      }
+    },
+    prepend: (...items) => {
+      for (const item of items) {
+        item.parentNode = el;
+        el.children.unshift(item);
+      }
+    },
+    remove: () => {
+      if (!el.parentNode) return;
+      el.parentNode.children = el.parentNode.children.filter((c) => c !== el);
+      el.parentNode = null;
+    },
+    querySelectorAll: () => [],
+    setAttribute: () => {},
+    removeAttribute: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    getRootNode: () => el,
+    ownerDocument: {
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    },
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 400 }),
+  };
+  return el;
+};
+
+const makeStubRenderer = (): THREE.WebGLRenderer => {
+  let dpr = 1;
+  const domElement = makeStubEl();
+  return {
+    domElement,
+    outputColorSpace: THREE.SRGBColorSpace,
+    toneMapping: THREE.NoToneMapping,
+    toneMappingExposure: 1,
+    localClippingEnabled: false,
+    shadowMap: { enabled: true, autoUpdate: true, type: THREE.PCFShadowMap },
+    getPixelRatio: () => dpr,
+    setPixelRatio: (v: number) => void (dpr = v),
+    setSize: () => {},
+    setClearColor: () => {},
+    render: () => {},
+    dispose: () => {},
+  } as unknown as THREE.WebGLRenderer;
+};
+
+export const createStubViewerContext = (): ViewerContext => {
+  const dom = {
+    viewport: makeStubEl(),
+    preview2d: makeStubEl(),
+    titleEl: makeStubEl(),
+    auditEl: makeStubEl(),
+    inspectEl: makeStubEl(),
+    copyBtn: makeStubEl(),
+    diagEl: makeStubEl(),
+    entrySelect: makeStubEl(),
+    playback: makeStubEl(),
+  } as unknown as ViewerDom;
+  const viewer = createAssetViewer(dom.viewport, {
+    createRenderer: makeStubRenderer,
+    createStudioEnvironment: stubStudio,
+    enableDblClickReset: false,
+  });
+  viewer.camera.position.set(0, 0, 10);
+  viewer.camera.lookAt(0, 0, 0);
+  viewer.camera.updateMatrixWorld();
+  viewer.camera.updateProjectionMatrix();
+  return { dom, viewer, activeRefs: [], selectable: [], highlight: null };
 };
 
 import assert from 'node:assert/strict';

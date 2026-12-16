@@ -1,4 +1,4 @@
-import { stubStudio, observeDevEvents } from './support/devstudio';
+import { createStubViewerContext, makeStubEl, observeDevEvents } from './support/devstudio';
 import { presetLook } from '../../src/observe/studioLook';
 import assert from 'node:assert/strict';
 import { BEDROCK_ACTOR_SOURCE } from '../../../../packages/asset-build/tests/integration/support/actor';
@@ -16,10 +16,8 @@ import {
 } from '../../../../packages/render-core/src/devViewer/state';
 import type {
   DevViewerState,
-  ViewerContext,
-  ViewerDom,
+  SceneMountLoaders,
 } from '../../../../packages/render-core/src/devViewer/contract';
-import type { SceneMountLoaders } from '../../../../packages/render-core/src/devViewer/scene';
 import type {
   GlbModelHandle,
   ModelGlbMetaOptions,
@@ -27,63 +25,6 @@ import type {
 import { buildDevView } from '../../src/dev/viewerState';
 import { extractModelGlbMeta, renderMedia } from '../../src/observe/operations';
 import { prepare, sealObservation } from '../../src/observe/prepare';
-
-const makeStubEl = () => {
-  const el = {
-    textContent: '',
-    value: '',
-    style: { display: '' },
-    clientWidth: 400,
-    clientHeight: 400,
-    children: [] as unknown[],
-    replaceChildren: (...items: unknown[]) => void (el.children = [...items]),
-    appendChild: (item: unknown) => (el.children.push(item), item),
-    append: (...items: unknown[]) => void el.children.push(...items),
-    getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 400 }),
-  };
-  return el;
-};
-
-const createStubContext = (): ViewerContext => {
-  const canvas = makeStubEl();
-  const dom = {
-    viewport: makeStubEl(),
-    preview2d: makeStubEl(),
-    titleEl: makeStubEl(),
-    auditEl: makeStubEl(),
-    inspectEl: makeStubEl(),
-    copyBtn: makeStubEl(),
-    diagEl: makeStubEl(),
-    entrySelect: makeStubEl(),
-    playback: makeStubEl(),
-  } as unknown as ViewerDom;
-  const renderer = {
-    domElement: canvas,
-    setSize: () => {},
-    render: () => {},
-  } as unknown as THREE.WebGLRenderer;
-  const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 1000);
-  camera.position.set(0, 0, 10);
-  camera.lookAt(0, 0, 0);
-  camera.updateMatrixWorld();
-  camera.updateProjectionMatrix();
-  return {
-    dom,
-    renderer,
-    createStudioEnvironment: stubStudio,
-    camera,
-    orbit: { theta: 0, phi: Math.PI / 2, radius: 10, target: new THREE.Vector3() },
-    activeRefs: [],
-    selectable: [],
-    highlight: null,
-    activeScene: new THREE.Scene(),
-    disposeActive: () => {},
-    environment: null,
-    loadToken: 0,
-    disposed: false,
-    tick: null,
-  };
-};
 
 const makeStubModel = (): GlbModelHandle => {
   const root = new THREE.Group();
@@ -150,7 +91,7 @@ const mountDevModelMeta = async (
   readonly doc: ProjectDocument | undefined;
   readonly meta: ModelGlbMetaOptions | undefined;
 }> => {
-  const ctx = createStubContext();
+  const ctx = createStubViewerContext();
   let capturedMeta: ModelGlbMetaOptions | undefined;
   let capturedDoc: ProjectDocument | undefined;
   const state: DevViewerState = {
@@ -251,7 +192,7 @@ const assertReleasedAudio = (
 };
 
 const verifyDevSoundPlaybackLifecycle = async (document: ProjectDocument): Promise<void> => {
-  const ctx = createStubContext();
+  const ctx = createStubViewerContext();
   const overlay = ctx.dom.preview2d;
   const audio: ReturnType<typeof makeStubAudio>[] = [];
   const createElement = (tag: string): object => {

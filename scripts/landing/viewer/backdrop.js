@@ -4,7 +4,7 @@ import {
   createAshfoxRuntime,
 } from '../../../packages/library/sdk/three/adapters/v185/index.ts';
 import { loadGlbFromCache } from '../../../packages/render-core/src/glbCache.ts';
-import { createViewportHost } from './viewportHost.js';
+import { createViewportHost } from '../../../packages/render-core/src/viewer/viewportHost.ts';
 
 /**
  * Non-interactive world backdrop rendered through the shared Flyweight ViewportHost:
@@ -60,6 +60,10 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
     prepend: true,
     ariaHidden: true,
     clearAlpha: 1,
+    pixelRatio: 0.75,
+    shadowEnabled: true,
+    shadowAutoUpdate: false,
+    minIntervalMs: 1000 / 30,
     canDraw: () => ready && !reduced.matches,
     onResize: (w, h) => {
       world?.post?.setSize(w, h);
@@ -68,10 +72,6 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
     },
     onFrame: drawFrame,
   });
-  vp.setPixelRatio(0.75);
-  vp.setShadowEnabled(true);
-  vp.setShadowAutoUpdate(false);
-  vp.setMinIntervalMs(1000 / 30);
 
   const abort = new AbortController();
   const runtime = createAshfoxRuntime({

@@ -183,7 +183,7 @@ function checkStudio() {
 checkStudio();
 
 const devSceneSrc = fs.readFileSync(
-  path.resolve(__dirname, '../../../../packages/render-core/src/devViewer/scene.ts'),
+  path.resolve(__dirname, '../../../../packages/render-core/src/devViewer/state.ts'),
   'utf8',
 );
 assert.match(

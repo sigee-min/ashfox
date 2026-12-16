@@ -17,7 +17,7 @@ export const createViewerMounts = (createController) => {
       const mySeq = ++seq;
       releaseSignal?.();
       releaseSignal = null;
-      if (!active || active.host !== host) {
+      if (!active || active.disposed || active.host !== host) {
         active?.dispose();
         active = null;
         active = createController(host, loadOptions);

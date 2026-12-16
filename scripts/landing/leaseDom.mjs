@@ -344,7 +344,7 @@ export const buildLeaseBundle = async (tempDir) => {
         export {
           createViewportHost,
           getActiveWebGlContextCount,
-        } from ${JSON.stringify(path.join(repoRoot, 'scripts/landing/viewer/viewportHost.js'))};
+        } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/viewer/viewportHost.ts'))};
         export { createStudioEnvironment } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/viewportEnvironment.ts'))};
         export const defaultLook=ASHFOX_DEFAULT_LOOK;
         export { readWorldManifest } from ${JSON.stringify(path.join(repoRoot, 'packages/library/sdk/spec/worldManifest.ts'))};

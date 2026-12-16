@@ -1,0 +1,265 @@
+import * as THREE from 'three';
+import {
+  computePlayableWorldBounds,
+  computeRenderedSceneBounds,
+} from '../../../../packages/library/sdk/three/adapters/v185';
+import {
+  type StudioEnvironment,
+  type StudioOptions,
+  createStudioEnvironment as defaultCreateStudioEnvironment,
+  fitDirectionalShadowBounds,
+} from '../viewportEnvironment';
+import {
+  type FrameBoundsOptions,
+  type OrbitControllerOptions,
+  type ReducedMotionLike,
+  createOrbitController,
+} from './orbit';
+import {
+  type ExternalTimelineSpec,
+  type PlaybackState,
+  createPlaybackController,
+} from './playback';
+import { type ViewportHostOptions, createViewportHost } from './viewportHost';
+
+interface MediaQueryLike extends ReducedMotionLike {
+  readonly addEventListener?: (type: 'change', fn: () => void) => void;
+  readonly removeEventListener?: (type: 'change', fn: () => void) => void;
+}
+
+type AssetViewerOptions = Partial<
+  Omit<ViewportHostOptions, 'canDraw' | 'onFrame' | 'onContextLost'>
+> &
+  Partial<Omit<OrbitControllerOptions, 'host' | 'eventTarget' | 'reducedMotionQuery'>> & {
+    readonly createStudioEnvironment?: typeof defaultCreateStudioEnvironment;
+    readonly reducedMotionQuery?: MediaQueryLike;
+    readonly onBeforeRender?: (animDelta: number, camera: THREE.PerspectiveCamera) => void;
+    readonly renderScene?: (
+      scene: THREE.Scene,
+      camera: THREE.PerspectiveCamera,
+      r: THREE.WebGLRenderer,
+    ) => void;
+    readonly onAfterRender?: (info: {
+      readonly wasPlaying: boolean;
+      readonly playback: PlaybackState;
+    }) => void;
+  };
+
+export interface CommitAssetSpec {
+  readonly root: THREE.Object3D;
+  readonly scene?: THREE.Scene;
+  readonly addToScene?: boolean;
+  readonly framed?: boolean;
+  readonly domain?: string;
+  readonly bounds?: THREE.Box3;
+  readonly look?: StudioOptions['look'];
+  readonly animations?: readonly THREE.AnimationClip[];
+  readonly animationRoot?: THREE.Object3D;
+  readonly previewClip?: string | null;
+  readonly externalTimeline?: ExternalTimelineSpec;
+  readonly frameOptions?: FrameBoundsOptions;
+  readonly dispose?: () => void;
+}
+
+/** Computes canonical rendered or playable world bounds with a unit fallback for empty scenes. */
+export const computeAssetBounds = (root: THREE.Object3D, domain = 'model'): THREE.Box3 => {
+  root.updateMatrixWorld(true);
+  const b =
+    domain === 'world' ? computePlayableWorldBounds(root) : computeRenderedSceneBounds(root);
+  return b.isEmpty()
+    ? new THREE.Box3(new THREE.Vector3(-0.5, 0, -0.5), new THREE.Vector3(0.5, 1, 0.5))
+    : b;
+};
+
+/** Single live render-core asset viewer owning viewport, orbit camera, playback clock, resize, and teardown. */
+export class AssetViewer {
+  readonly viewport: ReturnType<typeof createViewportHost>;
+  readonly orbit: ReturnType<typeof createOrbitController>;
+  readonly playback: ReturnType<typeof createPlaybackController>;
+  private readonly rq: MediaQueryLike;
+  scene = new THREE.Scene();
+  disposed = false;
+  private activeRoot: THREE.Object3D | null = null;
+  private environment: StudioEnvironment | null = null;
+  private disposeContent: () => void = () => {};
+  private ready = false;
+  private contextLost = false;
+  private loadToken = 0;
+  private abortCtrl: AbortController | null = null;
+  private renderedFrames = 0;
+
+  constructor(
+    readonly host: HTMLElement,
+    private readonly opts: AssetViewerOptions = {},
+  ) {
+    this.rq =
+      opts.reducedMotionQuery ??
+      (typeof matchMedia === 'function'
+        ? matchMedia('(prefers-reduced-motion: reduce)')
+        : { matches: false });
+    this.playback = createPlaybackController(this.rq);
+    this.viewport = createViewportHost(host, {
+      ...opts,
+      canDraw: () => !this.contextLost && this.ready,
+      onResize: (w, h) => {
+        const next = this.orbit.resize(w, h);
+        opts.onResize?.(next.w, next.h);
+        this.renderIfLive();
+      },
+      onFrame: (delta, r) => this.renderFrame(delta, r),
+      onContextLost: () => {
+        this.contextLost = true;
+        opts.onStateChange?.();
+      },
+      onContextRestored: () => {
+        this.contextLost = false;
+        this.environment?.rebake();
+        opts.onContextRestored?.();
+        opts.onStateChange?.();
+      },
+    });
+    try {
+      this.orbit = createOrbitController({ ...opts, host, reducedMotionQuery: this.rq });
+    } catch (error) {
+      this.viewport.dispose();
+      throw error;
+    }
+    this.rq.addEventListener?.('change', this.onReducedChange);
+  }
+
+  private readonly onReducedChange = (): void => {
+    this.orbit.syncAutoRotate();
+    this.playback.syncReducedMotion();
+    this.opts.onStateChange?.();
+  };
+
+  private renderFrame(delta: number, r: THREE.WebGLRenderer): void {
+    const cam = this.orbit.camera;
+    const dt = Math.min(delta, 0.05);
+    const wasPlaying = this.playback.getState().playing;
+    this.playback.update(dt);
+    this.orbit.update(delta);
+    this.opts.onBeforeRender?.(dt, cam);
+    if (this.opts.renderScene) this.opts.renderScene(this.scene, cam, r);
+    else if (this.environment) this.environment.render(cam, dt);
+    else r.render(this.scene, cam);
+    this.renderedFrames += 1;
+    this.opts.onAfterRender?.({ wasPlaying, playback: this.playback.getState() });
+  }
+
+  get renderer() {
+    return this.viewport.renderer;
+  }
+  get camera() {
+    return this.orbit.camera;
+  }
+  renderIfLive = (): void => {
+    if (!this.disposed && !this.contextLost && this.ready) this.viewport.renderNow(0);
+  };
+  isCurrentLoad = (token: number): boolean => !this.disposed && this.loadToken === token;
+  renderNow = (delta = 0): void => this.viewport.renderNow(delta);
+  getPose = () => this.orbit.getPose();
+
+  beginLoad() {
+    const token = ++this.loadToken;
+    this.abortCtrl?.abort();
+    this.abortCtrl = new AbortController();
+    this.ready = false;
+    this.renderedFrames = 0;
+    return { token, signal: this.abortCtrl.signal, isCurrent: () => this.isCurrentLoad(token) };
+  }
+
+  clearContent(nextScene?: THREE.Scene, nextDispose?: () => void): void {
+    this.playback.dispose();
+    this.environment?.dispose();
+    this.environment = null;
+    if (this.activeRoot) this.scene.remove(this.activeRoot);
+    this.activeRoot = null;
+    const prev = this.disposeContent;
+    this.disposeContent = nextDispose ?? (() => {});
+    prev();
+    if (nextScene) this.scene = nextScene;
+    this.ready = false;
+  }
+
+  commitContent(spec: CommitAssetSpec): THREE.Box3 {
+    const domain = spec.domain ?? 'model';
+    const scene = spec.scene ?? this.scene;
+    const bounds = spec.bounds ?? computeAssetBounds(spec.root, domain);
+    let nextEnv: StudioEnvironment | null = null;
+    if (spec.look) {
+      const makeStudio = this.opts.createStudioEnvironment ?? defaultCreateStudioEnvironment;
+      try {
+        nextEnv = makeStudio(this.viewport.renderer, scene, this.orbit.camera, {
+          look: spec.look,
+          backdrop: 'sky',
+          quality: 'balanced',
+        });
+        nextEnv.prepare(spec.root);
+        fitDirectionalShadowBounds(scene, bounds);
+      } catch (error) {
+        nextEnv?.dispose();
+        spec.dispose?.();
+        throw error;
+      }
+    }
+    this.clearContent(scene, spec.dispose);
+    this.environment = nextEnv;
+    if (spec.addToScene !== false) scene.add((this.activeRoot = spec.root));
+    if (!spec.framed) {
+      this.orbit.frameBounds(bounds, { domain, ...spec.frameOptions });
+      this.orbit.resize();
+    }
+    if (spec.externalTimeline) this.playback.attachExternal(spec.externalTimeline);
+    else this.playback.attach(spec.animationRoot ?? spec.root, spec.animations, spec.previewClip);
+    this.ready = true;
+    this.orbit.attachInput();
+    this.viewport.setPaused(false);
+    this.viewport.renderNow(0);
+    return bounds;
+  }
+
+  private mutate<T>(fn: () => T): T {
+    const res = fn();
+    this.renderIfLive();
+    return res;
+  }
+  setCameraPreset = (preset: string, instant = false): string =>
+    this.mutate(() => this.orbit.setPreset(preset, instant));
+  setClip = (name: string | null, start = true, instant = false): string | null =>
+    this.mutate(() => this.playback.select(name, start, instant));
+  setPlaying = (playing: boolean): void => this.mutate(() => this.playback.setPlaying(playing));
+  seek = (norm01: number): void => this.mutate(() => this.playback.seek(norm01));
+  seekTime = (seconds: number): void => this.mutate(() => this.playback.seekTime(seconds));
+
+  getState = () => ({
+    ready: this.ready,
+    contextLost: this.contextLost,
+    renderedFrames: this.renderedFrames,
+    ...this.playback.getState(),
+    ...this.orbit.getState(),
+  });
+
+  stop(): void {
+    if (this.disposed) return;
+    this.loadToken += 1;
+    this.abortCtrl?.abort();
+    this.orbit.detachInput();
+    this.playback.setPlaying(false);
+    this.viewport.setPaused(true);
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.loadToken += 1;
+    this.abortCtrl?.abort();
+    this.rq.removeEventListener?.('change', this.onReducedChange);
+    this.viewport.dispose();
+    this.clearContent();
+    this.orbit.dispose();
+  }
+}
+
+export const createAssetViewer = (host: HTMLElement, options: AssetViewerOptions = {}) =>
+  new AssetViewer(host, options);

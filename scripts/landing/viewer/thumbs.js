@@ -1,18 +1,12 @@
 import * as THREE from 'three';
 import {
   applyWorldInitialLod0,
-  bindEffect,
   computeRenderedSceneBounds,
   computeWorldFrustumPlanes,
   createAshfoxRuntime,
   framePerspectiveOptically,
 } from '../../../packages/library/sdk/three/adapters/v185/index.ts';
-import {
-  clipAnimatedScaleNodeNames,
-  collectGltfExpressionVariants,
-  resetGltfExpressionVariants,
-  resetUnanimatedExpressionVariants,
-} from '../../../packages/render-core/src/expressionPose.ts';
+import { poseAssetForThumbnail } from '../../../packages/render-core/src/viewer/playback.ts';
 import { loadGlbFromCache } from '../../../packages/render-core/src/glbCache.ts';
 import {
   createStudioEnvironment,
@@ -30,24 +24,6 @@ const applyThumbUrl = (img, url) => {
   img.dataset.thumbReady = 'true';
   delete img.dataset.thumbPending;
   img.classList.add('is-rendered');
-};
-
-const applyClipPose = (sceneRoot, animations, domain, peakTimeSec) => {
-  if (!animations?.length) return null;
-  const variants = collectGltfExpressionVariants(sceneRoot);
-  resetGltfExpressionVariants(variants);
-  const mixer = new THREE.AnimationMixer(sceneRoot);
-  const previewClip = sceneRoot?.userData?.ashfoxPreviewClip;
-  const preferred =
-    (previewClip && animations.find((c) => c.name === previewClip)) ||
-    animations.find((c) => /idle|hover|sway|shamble/i.test(c.name)) ||
-    animations[0];
-  const action = mixer.clipAction(preferred);
-  action.play();
-  const seekTime = Number.isFinite(peakTimeSec) ? peakTimeSec : domain === 'vfx' ? 0.25 : 0.15;
-  mixer.setTime(seekTime);
-  resetUnanimatedExpressionVariants(variants, clipAnimatedScaleNodeNames(preferred));
-  return mixer;
 };
 
 const snapCanvasOutput = (canvas, asDataUrl) => {
@@ -93,14 +69,12 @@ const createSharedThumbContext = () => {
 const renderGlbAsset = async (ctx, spec, asDataUrl) => {
   const { canvas, renderer, studioScene, camera } = ctx;
   const gltf = await loadGlbFromCache(spec.src);
-  let mixer = null;
-  const effect = bindEffect(gltf.scene);
+  let pose = null;
   let studio = null;
   try {
     studioScene.add(gltf.scene);
     applyWorldInitialLod0(gltf.scene);
-    mixer = applyClipPose(gltf.scene, gltf.animations, spec.domain, spec.peakTimeSec);
-    effect.pose(mixer?.time ?? spec.peakTimeSec ?? 0.25);
+    pose = poseAssetForThumbnail(gltf.scene, gltf.animations, spec.domain, spec.peakTimeSec);
     const box = computeRenderedSceneBounds(gltf.scene);
     fitDirectionalShadowBounds(studioScene, box);
     framePerspectiveOptically(camera, box, {
@@ -122,9 +96,7 @@ const renderGlbAsset = async (ctx, spec, asDataUrl) => {
     return await snapCanvasOutput(canvas, asDataUrl);
   } finally {
     studio?.dispose();
-    effect.dispose();
-    mixer?.stopAllAction();
-    mixer?.uncacheRoot(gltf.scene);
+    pose?.dispose();
     studioScene.remove(gltf.scene);
     disposeObjectResources(gltf.scene);
   }

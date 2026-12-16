@@ -193,6 +193,12 @@ export const runViewerLeaseTests = async () => {
     assert.ok(worldState, `world load succeeds (error=${lastErr})`);
     assert.equal(vpA.renderer.getPixelRatio(), 1.5);
     ctrl.dispose();
+    const remountCtrl = await mountUrl(studioHost, 'https://cdn.example/models/fox.glb', 'model');
+    assert.ok(
+      remountCtrl && remountCtrl !== ctrl && remountCtrl.getState().ready,
+      'remount after dispose replaces disposed controller',
+    );
+    remountCtrl.dispose();
 
     // 5. Mounting world first never triggers Studio IBL bake, and framing precedes stage.attachModel
     pmremMetrics.pmremCount = 0;
@@ -212,8 +218,8 @@ export const runViewerLeaseTests = async () => {
 
     const viewerSrc = await readFile(path.join(repoRoot, 'scripts/landing/viewer.js'), 'utf8');
     assert.ok(
-      viewerSrc.indexOf('studioControls.frameBounds(') < viewerSrc.indexOf('stage.attachModel(') &&
-        viewerSrc.indexOf('studioControls.resize()') < viewerSrc.indexOf('stage.attachModel('),
+      viewerSrc.indexOf('viewer.orbit.frameBounds(') < viewerSrc.indexOf('stage.attachModel(') &&
+        viewerSrc.indexOf('viewer.orbit.resize()') < viewerSrc.indexOf('stage.attachModel('),
       'camera framing and resize must precede stage.attachModel so CSM receives new world frustum',
     );
   } finally {

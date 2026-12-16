@@ -102,7 +102,12 @@ const errorState = (
         inspectRefs: [],
       };
 
-const composeState = (memory: SessionMemory, selected: string, view: DevView): DevViewerState => {
+const composeState = (
+  memory: SessionMemory,
+  selected: string,
+  view: DevView,
+  spriteFilter?: 'nearest' | 'linear',
+): DevViewerState => {
   const previous = memory.scores.get(selected) ?? null;
   const auditDelta =
     view.auditScore !== null && previous !== null
@@ -110,6 +115,7 @@ const composeState = (memory: SessionMemory, selected: string, view: DevView): D
       : null;
   return {
     ...view,
+    ...(spriteFilter ? { spriteFilter } : {}),
     revision: memory.revision,
     auditDelta,
     selected,
@@ -174,6 +180,18 @@ const exportIdsForEntry = (snapshot: Snapshot, selected: string): readonly strin
     .filter((target) => `${target.entry.packageName}/${target.entry.entryName}` === selected)
     .map((target) => target.name);
 
+const spriteFilterForEntry = (
+  snapshot: Snapshot,
+  exportIds: readonly string[],
+): 'nearest' | 'linear' | undefined => {
+  if (exportIds.length === 0) return undefined;
+  const ids = new Set(exportIds);
+  const pack = (snapshot.config.packs ?? []).find(
+    (item) => item.format === 'game_assets' && item.assets.some((asset) => ids.has(asset.source)),
+  );
+  return pack?.format === 'game_assets' ? pack.spriteFilter : undefined;
+};
+
 const compileRevision = async (
   ctx: DevSessionContext,
   started: number,
@@ -187,13 +205,16 @@ const compileRevision = async (
   const narrowed = narrowToDevEntry(snapshot, memory.entries, selected);
   const [view, dist] = await Promise.all([ctx.views.get(narrowed), ctx.bundles.get(snapshot)]);
   if (!view.ok) return failRevision(ctx, view.diagnostics, started);
+  const exportIds = exportIdsForEntry(snapshot, selected);
+  const spriteFilter =
+    view.value.kind === 'sprite' ? spriteFilterForEntry(snapshot, exportIds) : undefined;
   return publishRevision(
     ctx,
-    composeState(memory, selected, view.value),
+    composeState(memory, selected, view.value, spriteFilter),
     dist,
     snapshot.hash,
     started,
-    exportIdsForEntry(snapshot, selected),
+    exportIds,
   );
 };
 
