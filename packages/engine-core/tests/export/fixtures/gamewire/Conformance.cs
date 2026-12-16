@@ -325,14 +325,21 @@ internal static class Program
         int outdoorRoom = grid.RoomAt(new AmbienceMath.Point(5, 0, 0));
         Check(indoorRoom == 0 && grid.Space(indoorRoom) == "stone_hall", "indoor enclosure space");
         Check(outdoorRoom == -1 && grid.Space(outdoorRoom) == "outdoor", "outdoor space");
-        var indoorRank = grid.Rank(new AmbienceMath.Point(0, 0, 0), indoorRoom, 15, 0, 0);
-        var outdoorRank = grid.Rank(new AmbienceMath.Point(5, 0, 0), outdoorRoom, 15, 0, 0);
-        Check(indoorRank.Count == 2 && outdoorRank.Count == 2, "AmbienceGrid ranks both emitters");
+        // AmbienceGrid.Rank reuses its internal scratch list to avoid per-frame allocations;
+        // snapshot each pass before issuing the next Rank query.
+        var indoorRank = grid.Rank(new AmbienceMath.Point(0, 0, 0), indoorRoom, 15, 0, 0).ToArray();
+        var outdoorRank = grid.Rank(new AmbienceMath.Point(5, 0, 0), outdoorRoom, 15, 0, 0).ToArray();
+        Check(indoorRank.Length == 2 && outdoorRank.Length == 2, "AmbienceGrid ranks both emitters");
+        Check(indoorRank[0].priority > indoorRank[1].priority && outdoorRank[0].priority > outdoorRank[1].priority,
+            "AmbienceGrid priorities descend");
         Check(grid.Filter(indoorRoom, indoorRank[0].track).gainDb < -10 && grid.Filter(outdoorRoom, outdoorRank[0].track).gainDb == 0,
             "AmbienceGrid cross-enclosure occlusion");
         var boxPos = indoorRank[0].track.Position(new AmbienceMath.Point(0, 0, 0));
         var linePos = indoorRank[1].track.Position(new AmbienceMath.Point(0, 0, 0));
         Check(Near(boxPos.x, 2) && Near(linePos.x, 4), "AmbienceGrid emitter nearest positions");
+        var outLinePos = outdoorRank[0].track.Position(new AmbienceMath.Point(5, 0, 0));
+        var outBoxPos = outdoorRank[1].track.Position(new AmbienceMath.Point(5, 0, 0));
+        Check(Near(outLinePos.x, 4) && Near(outBoxPos.x, 3), "AmbienceGrid outdoor emitter nearest positions");
         digest.Append(FormatDouble(indoorRank[0].priority)).Append(':').Append(FormatDouble(outdoorRank[0].priority)).Append(';');
 
         // AmbienceWire enclosure graph + 3-axis bed overlap validation.
