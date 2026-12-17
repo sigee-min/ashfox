@@ -22,8 +22,7 @@ import {
   type ChunkLeafVolume,
 } from '../../src/export/targets/gltf/world/worldLeafVolume';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
-import { placeTreeOffset } from '../../src/compiler/world/worldTreePlan';
-import { planTreeStamp, type TreeStampPlan } from '../../src/compiler/world/treeStamp';
+import { planTreeStamp } from '../../src/compiler/world/treeStamp';
 import { stampWorldTrees } from '../../src/export/targets/gltf/world/worldTreeStamp';
 import { parseWorldSource } from '../../src/project/world';
 import { ALL_TREE_IMPORTS, compileTestWorld } from '../support/world';
@@ -76,25 +75,6 @@ const stampChunk = (
 
 const leafAt = (s: Stamped, wx: number, wy: number, wz: number): number =>
   getLeafLocal(s.lv, wx - s.lv.originX, wy - s.lv.minY, wz - s.lv.originZ);
-
-const LEAF_NAMES: ReadonlySet<string> = new Set(TREE_LEAF_BLOCKS.map((b) => b.name));
-
-/** World cells a plan stamps, split into bark and leaf, keyed `x,y,z`. */
-const plannedCells = (plan: TreeStampPlan, e: WorldScatterInstance) => {
-  const [bx, gy, bz] = [Math.floor(e.position[0]), e.position[1], Math.floor(e.position[2])];
-  const bark = new Map<string, readonly [number, number, number]>();
-  const leaf = new Map<string, readonly [number, number, number]>();
-  const { cells, palette } = plan.variant;
-  for (let i = 0; i < cells.length; i += 4) {
-    const [dx, dz] = placeTreeOffset(plan, cells[i]!, cells[i + 2]!);
-    const p = [bx + dx, gy + plan.yEmbed + cells[i + 1]!, bz + dz] as const;
-    (LEAF_NAMES.has(palette[cells[i + 3]!]!) ? leaf : bark).set(p.join(','), p);
-  }
-  return { bark, leaf };
-};
-
-const inCore = (s: Stamped, wx: number, wz: number): boolean =>
-  wx >= s.vol.originX && wx < s.vol.originX + 64 && wz >= s.vol.originZ && wz < s.vol.originZ + 64;
 
 const ORIGINS = [
   [-64, -64],
@@ -251,6 +231,11 @@ assert.deepEqual(
   lod0.treeWood?.positions,
   warmLod0.treeWood?.positions,
   'tree wood is deterministic',
+);
+assert.deepEqual(
+  lod0.leaves?.positions,
+  warmLod0.leaves?.positions,
+  'tree leaves are deterministic',
 );
 
 console.log(

@@ -240,11 +240,12 @@ const planStreetShots = (
       assert.ok(parts.has('body/root/' + part), part);
     const trees = world.trees!.urban_street_tree!;
     assert.equal(trees.length, 4);
-    for (const { cells, palette, design } of trees) {
-      const layers = new Set<number>();
-      for (let i = 0; i < cells.length; i += 4)
-        if (palette[cells[i + 3]!]!.includes('leaves')) layers.add(cells[i + 1]!);
-      assert.deepEqual([...layers], [3, 4, 5, 6], design);
+    for (const { hierarchy, design } of trees) {
+      assert.ok(hierarchy && hierarchy.lobes.length > 0, `${design} carries crown lobes`);
+      const minY = Math.min(...hierarchy.lobes.map((l) => l.center[1] - l.extent[1]));
+      const maxY = Math.max(...hierarchy.lobes.map((l) => l.center[1] + l.extent[1]));
+      assert.ok(minY >= 3 && minY < 4, `${design} crown starts in [3, 4)m (${minY})`);
+      assert.ok(maxY >= 6.5 && maxY <= 7.5, `${design} crown reaches 6.5..7.5m (${maxY})`);
     }
     const alley = declaredWorldShot(prepared, 'back_alley');
     assert.equal(alley.stage, 'golden_hour');

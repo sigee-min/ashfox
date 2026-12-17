@@ -108,14 +108,14 @@ const planLife = (world: WorldProduct, s: WorldCompiledSettlement) => {
 const residentDigests = new Map([
   [
     'high_citadel castle_citadel',
-    '0e776054a7150089f0e24989a03d7ea0edc26bf6349c210df558ca135741330c',
+    '773a609a8ff33ed91819db750625fc5152b0bd0183f43629bc8d0e6b9dad2c57',
   ],
-  ['high_citadel modern_urban', 'a9351a0560b13f80d32f0c0f223f3e6c4f92302214a104af32d6a49d0ed3f273'],
+  ['high_citadel modern_urban', '5fc4f3c8529b7eac10114ef34fcf05ab4fdf875cd188dbbc7b83541902d50268'],
   [
     'river_hamlet medieval_town',
-    '9e39e2d14373bd43279a7c37129c45b227f5dedc6c312cc8370374087af43d1d',
+    'f3138f8e5046af62a5a22205223e086b08d219bb05131a8106ab3fb76c534bd5',
   ],
-  ['river_hamlet modern_urban', 'fde06d8e2d4705e4aa086421e783e76939bc3602b296c2c7030a372ea01b20ee'],
+  ['river_hamlet modern_urban', '62d2a7cd18cc36cd66f7734b75aed39c81255036b7453075d25fc821eeb2b57a'],
 ]);
 
 const testOnlyChosenWalksAreSearched = (world: WorldProduct, s: WorldCompiledSettlement): void => {
@@ -389,7 +389,7 @@ assert.equal(
   createHash('sha256')
     .update(JSON.stringify([checkedRoutes(animals), checkedRoutes(residents)]))
     .digest('hex'),
-  'ff8dc5f9b227772ac1f0362e8bddb04d70c426aacb60dfaab3fdecb9efb447ff',
+  'b3254736527c7e877a3b6b88b50fdc5672308c5990b56f2614bee48ffa4bdd62',
 );
 
 // Inactive streetwalls have no village, but can still have tower placements.
