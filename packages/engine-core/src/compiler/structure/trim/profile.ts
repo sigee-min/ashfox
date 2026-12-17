@@ -1,8 +1,6 @@
 import { parseHexBytes } from '../../../textures/colorSpace';
 import { surfaceIndex } from '../../surface/surfaceLookup';
 
-const positiveWallCoordinate = (depth: number): number => 16 + depth;
-
 export const headerSection = (o: FacadeCraftSlots['opening']) => {
   const [a, b] = o.section;
   if (!a || !b || o.section.length !== 2 || a[1] <= 0 || a[1] >= b[1])
@@ -250,8 +248,7 @@ export const resolveHeaderAccent = (profile: TrimProfile) => {
 };
 
 // South and east translate both endpoints, which can round distinct depths to the same coordinate.
-const hasDepth = (start: number, end: number): boolean =>
-  positiveWallCoordinate(start) < positiveWallCoordinate(end);
+const hasDepth = (start: number, end: number): boolean => 16 + start < 16 + end;
 
 const validateHeader = (profile: TrimProfile): void => {
   const { opening, canopy } = profile.slots;

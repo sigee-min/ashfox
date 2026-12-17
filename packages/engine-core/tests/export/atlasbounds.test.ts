@@ -9,7 +9,7 @@ import {
 import { POM_BOUNDS_ATTRIBUTE, POM_BOUNDS_LAYOUT } from '../../../library/sdk/spec/surface';
 import { buildStructureGlbBytes, compileStructureUnits, parseStructureSource } from '../../src';
 import { decodePngBytesRgba } from '../../src/audit/raster/pngDecode';
-import { appendQuadBounds, propFaceBounds } from '../../src/compiler/structure/mesh/atlas';
+import { appendQuadBounds, propFaceBounds } from '../../src/compiler/structure';
 import type { GltfDocument } from '../../src/export/targets/gltf/contract';
 import {
   decodeMeshoptGltfView,

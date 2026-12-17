@@ -7,7 +7,7 @@ import {
   type StructureGrid,
   type StructureLightingField,
 } from '../../src';
-import { buildStructureLodLevels } from '../../src/compiler/structure/mesh/greedy';
+import { buildStructureLodLevels } from '../../src/compiler/structure';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import type { CardinalFacing, IntVec3 } from '../../src/project/structure/contract';
 import { cell } from '../support/blocks';

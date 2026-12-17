@@ -56,7 +56,7 @@ export interface StructureCatalog {
 type Definition = BlockRecord['value'];
 type SurfaceMaterial = BlockDescriptor['material'];
 
-export const AIR = 'air';
+const AIR = 'air';
 const EMPTY_DESCRIPTOR: BlockDescriptor = Object.freeze({
   shape: 'air',
   layer: 'opaque',

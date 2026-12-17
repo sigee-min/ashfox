@@ -1,3 +1,21 @@
+import { openingInwardCell } from './zoneMask';
+import { effectivePropFacing, propCellRect } from './propFootprint';
+import { type CirculationSnapshot } from './circulationSnapshot';
+import { regionAt } from './circulation';
+import {
+  type CellRect,
+  FacingIndex,
+  findFocalAlongRay,
+  frontCellsOfRect,
+  type InteriorAccessContext,
+  isFocalProp,
+  isSeat,
+  isWalkableForAccess,
+  isWallBackedFrontBlockedWithOpenBack,
+  isWallOrPartitionCell,
+} from './facingSolver';
+import { matchingPlacements } from './placementAssets';
+import { countFloatingBoxes } from './support';
 import { deepFreeze } from '../../../immutable';
 import { type CardinalFacing, type IntVec3 } from '../../../project/structure/contract';
 import {
@@ -23,29 +41,8 @@ import {
   type PlayableInteriorMeta,
   type VanillaNbtLoweringIR,
 } from '../contract';
-import { type CellSolids } from '../meta';
+import { type CellSolids } from '../meta/physics';
 import { type StructureCatalog } from '../tiles';
-export type { InteriorBounds, StructuralOccupancy } from './shell';
-import { openingInwardCell } from './volume';
-
-import { regionAt } from './occupancy';
-import {
-  countFloatingBoxes,
-  effectivePropFacing,
-  FacingIndex,
-  findFocalAlongRay,
-  frontCellsOfRect,
-  isFocalProp,
-  isSeat,
-  isWalkableForAccess,
-  isWallBackedFrontBlockedWithOpenBack,
-  isWallOrPartitionCell,
-  matchingPlacements,
-  propCellRect,
-  type CellRect,
-  type CirculationSnapshot,
-  type InteriorAccessContext,
-} from './place';
 
 export const SEMANTIC_INTERIOR_GATE_IDS = [
   'chair_facing_wall',

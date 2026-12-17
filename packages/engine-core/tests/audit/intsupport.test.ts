@@ -12,12 +12,15 @@ import type {
   PlayableInteriorMeta,
   SubVoxelBoxIR,
 } from '../../src/compiler/structure/contract';
+import { countFloatingBoxes } from '../../src/compiler/structure/interior/support';
 import {
-  countFloatingBoxes,
-  solveInteriorLayout,
-} from '../../src/compiler/structure/interior/place';
-import { modelPivot, modelVolumes } from '../../src/compiler/structure/interior/volume';
-import { gridOccupancyQuery } from '../../src/compiler/structure/meta';
+  matchingPlacements,
+  placementResolver,
+  resolvePropSurfacePose,
+} from '../../src/compiler/structure/interior/placementAssets';
+import { solveInteriorLayout } from '../../src/compiler/structure/interior/solver';
+import { modelPivot, modelVolumes } from '../../src/compiler/structure/interior/propFootprint';
+import { gridOccupancyQuery } from '../../src/compiler/structure';
 import {
   buildStructureGlbBytes,
   compileStructureUnits,

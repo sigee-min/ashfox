@@ -4,7 +4,7 @@ import { testSurfaceCatalog } from '../support/look';
 import { testTile } from '../support/atlas';
 import assert from 'node:assert/strict';
 
-import { buildStructureTileTextures } from '../../src/compiler/structure/mesh/atlas';
+import { buildStructureTileTextures } from '../../src/compiler/structure';
 
 import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
 import { setVoxelLocal } from '../../src/export/targets/gltf/world/worldChunkVolume';
@@ -17,7 +17,7 @@ import { resolveTerrainOrRoadCell } from '../../src/export/targets/gltf/world/wo
 import { compileTestWorld } from '../support/world';
 import { parseWorldSource } from '../../src/project/world';
 
-import { bakeStructureTile } from '../../src/compiler/structure/mesh/atlas';
+import { bakeStructureTile } from '../../src/compiler/structure';
 
 const EDGE_DELTA_LIMIT = 0.04;
 

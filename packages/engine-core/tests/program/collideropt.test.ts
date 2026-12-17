@@ -11,7 +11,7 @@ import {
   type StructureGrid,
 } from '../../src';
 import { describeBlockState } from '../../src/compiler/structure/tiles';
-import { buildPlayableStructureMeta } from '../../src/compiler/structure/meta';
+import { buildPlayableStructureMeta } from '../../src/compiler/structure';
 import {
   buildGroupGrid,
   forEachClusterNeighbor,

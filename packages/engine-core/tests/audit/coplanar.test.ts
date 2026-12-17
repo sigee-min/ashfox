@@ -1,6 +1,6 @@
 import { cell } from '../support/blocks';
 import { testStructureCatalog, testSurfaceCatalog } from '../support/look';
-import { shapeBoxSpecs } from '../../src/compiler/structure/mesh/subvoxel';
+import { shapeBoxSpecs } from '../../src/compiler/structure';
 import assert from 'node:assert/strict';
 import { compiledModelToProjectDocument } from '../../src/project/create';
 import {
@@ -20,9 +20,9 @@ import {
   type SceneGraph,
 } from '../../src/model/scene';
 import type { Vec3 } from '../../src/model/identity';
-import { ironBarsBoxes, type LocalBoxSpec } from '../../src/compiler/structure/mesh/subvoxel';
+import { ironBarsBoxes, type LocalBoxSpec } from '../../src/compiler/structure';
 import { describeBlockState } from '../../src/compiler/structure/tiles';
-import { collectStaticBlockColliders } from '../../src/compiler/structure/meta';
+import { collectStaticBlockColliders } from '../../src/compiler/structure';
 import type { StructureGrid } from '../../src/compiler/structure/contract';
 import { modelWorkspaceConfig } from './harness';
 

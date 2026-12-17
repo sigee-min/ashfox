@@ -1,21 +1,11 @@
 import { WORLD_FACE_EDGE as edge } from '../../../../../library/sdk/spec/worldManifest';
-import {
-  appendLightRgba,
-  bakeVoxelBounce,
-  createVoxelScratch,
-  type VoxelColumn,
-  type VoxelFrame,
-} from '../../../lighting/voxelBounce';
-import { propagateBlockLight } from '../../../lighting/voxelLight';
 import { classifyContact, packFaceEdgeWord, remapFaceEdgeToUv } from '../../../math/faceEdge';
-import { aoQuadFlip, VOXEL_AO_CURVE, voxelAoLevel } from '../../../math/voxelAo';
+import { VOXEL_AO_CURVE, voxelAoLevel } from '../../../math/voxelAo';
 import type { CompiledModel } from '../../../model/compiled';
-import { CUBE_FACE_FRAMES, mapCubeFaces, type CubeFaceDirection } from '../../../model/scene';
+import { CUBE_FACE_FRAMES, mapCubeFaces } from '../../../model/scene';
 import type { IntVec3 } from '../../../project/structure/contract';
-import { srgbChannelToLinear } from '../../../textures/colorSpace';
 import { clamp01 } from '@ashfox/internal-contracts';
 import {
-  SUBVOXEL_UNITS_PER_BLOCK,
   type EmissiveAliases,
   type PlayableLight,
   type StructureBakedBatch,
@@ -23,7 +13,7 @@ import {
   type StructureLightingField,
   type StructureProduct,
 } from '../contract';
-import { collectInteriorLights } from '../meta';
+import { collectInteriorLights } from '../meta/playable';
 import {
   DIR_OFFSETS6,
   nativeVoxelAt,
@@ -32,15 +22,7 @@ import {
   roomFlagsAt,
   structureFrameOffset,
 } from '../spatial';
-import { describeBlockState, type BlockDescriptor } from '../tiles';
-import {
-  createMeshBatchBuffers,
-  finalizeMeshBatchBuffers,
-  structureTileTextureId,
-  tileMeanSrgb,
-  type CachedBlockState,
-} from './atlas';
-import type { GrowableFloat64, GrowableUint32 } from '../../../math/typedBuffer';
+import { type BlockDescriptor } from '../tiles';
 
 export const isInsideEnclosedRoom = (
   grid: StructureGrid,
@@ -83,7 +65,7 @@ const aoCorner = (
 ): number =>
   s1 === 1 && s2 === 1 ? 3 : voxelAoLevel(s1, s2, occluderAt(grid, descs, cx, cy, cz, maxY));
 
-const faceAo4 = (
+export const faceAo4 = (
   grid: StructureGrid,
   descs: readonly BlockDescriptor[],
   sx: number,
@@ -111,7 +93,7 @@ const faceAo4 = (
 };
 
 /** Writes one linear vertex color: the face occlusion factor times the corner AO factor. */
-const writeVertexShade = (
+export const writeVertexShade = (
   out: number[],
   offset: number,
   fr: number,
@@ -447,7 +429,7 @@ export const computeStructureLighting = (
 const SKY_OCCLUSION_FLOOR = 0.4;
 
 /** Linear sky-visibility occlusion in [SKY_OCCLUSION_FLOOR, 1]: a scalar, never a colour. */
-const sampleSkyVisibility = (
+export const sampleSkyVisibility = (
   lighting: StructureLightingField,
   x: number,
   y: number,
@@ -489,422 +471,9 @@ export const sampleSkyVisibilitySmooth = (
   return c0 * (1 - fz) + c1 * fz;
 };
 
-interface FaceShadeInfo {
+export interface FaceShadeInfo {
   readonly aoCode: number;
   readonly flip: boolean;
   readonly skyByte: number;
   readonly colors: readonly number[];
 }
-
-export interface MutableFaceShadeInfo {
-  aoCode: number;
-  flip: boolean;
-  skyByte: number;
-  colors: number[];
-}
-
-export const SHARED_FACE_SHADE: MutableFaceShadeInfo = {
-  aoCode: 0,
-  flip: false,
-  skyByte: 255,
-  colors: [],
-};
-
-const EMISSIVE_FACE_SHADE: FaceShadeInfo = Object.freeze({
-  aoCode: 0,
-  flip: false,
-  skyByte: 255,
-  colors: Object.freeze([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]),
-});
-
-const writeShadeOut = (
-  aoCode: number,
-  flip: boolean,
-  skyByte: number,
-  colors: number[],
-  outShade?: MutableFaceShadeInfo,
-): FaceShadeInfo => {
-  if (!outShade) return { aoCode, flip, skyByte, colors };
-  outShade.aoCode = aoCode;
-  outShade.flip = flip;
-  outShade.skyByte = skyByte;
-  outShade.colors = colors;
-  return outShade;
-};
-
-export const computeFaceShade = (
-  grid: StructureGrid,
-  descs: readonly BlockDescriptor[],
-  lighting: StructureLightingField,
-  x: number,
-  y: number,
-  z: number,
-  dir: CubeFaceDirection,
-  isEmissive: boolean,
-  maxY: number,
-  useSampleCell = true,
-  outColors?: number[],
-  outShade?: MutableFaceShadeInfo,
-): FaceShadeInfo => {
-  if (isEmissive) {
-    if (!outColors) return EMISSIVE_FACE_SHADE;
-    outColors.fill(1, 0, 12);
-    return writeShadeOut(0, false, 255, outColors, outShade);
-  }
-  const basis = FACE_BASIS[dir];
-  const sx = x + basis.normal[0];
-  const sy = y + basis.normal[1];
-  const sz = z + basis.normal[2];
-  const packedAo = faceAo4(grid, descs, sx, sy, sz, basis.uAxis, basis.vAxis, maxY);
-  const ao0 = (packedAo >> 12) & 3;
-  const ao1 = (packedAo >> 8) & 3;
-  const ao2 = (packedAo >> 4) & 3;
-  const ao3 = packedAo & 3;
-  const sky = useSampleCell
-    ? sampleSkyVisibility(lighting, sx, sy, sz)
-    : sampleSkyVisibility(lighting, x, y, z);
-  const colors = outColors ?? new Array<number>(12);
-  writeVertexShade(colors, 0, sky, sky, sky, ao0);
-  writeVertexShade(colors, 3, sky, sky, sky, ao1);
-  writeVertexShade(colors, 6, sky, sky, sky, ao2);
-  writeVertexShade(colors, 9, sky, sky, sky, ao3);
-  return writeShadeOut(
-    (ao0 << 6) | (ao1 << 4) | (ao2 << 2) | ao3,
-    aoQuadFlip(ao0, ao1, ao2, ao3),
-    Math.round(sky * 255),
-    colors,
-    outShade,
-  );
-};
-
-type Cell = readonly [number, number, number];
-
-const HALO = 1;
-
-type LightInputs = Pick<StructureProduct, 'id' | 'surfaces' | 'grid' | 'lighting' | 'playableMeta'>;
-
-const makeGrid = (size: Cell) => {
-  const [w, h, d] = size;
-  const width = w + HALO * 2;
-  const height = h + HALO * 2;
-  const depth = d + HALO * 2;
-  const materials = new Uint32Array(width * height * depth);
-  const sky = new Uint8Array(materials.length).fill(255);
-  const lightOccluders = new Uint8Array(materials.length);
-  const index = (x: number, y: number, z: number): number => (z * width + x) * height + y;
-  const columnAt = (x: number, z: number): VoxelColumn | undefined =>
-    x >= 0 && x < width && z >= 0 && z < depth
-      ? { materials, sky, x, z, width, height, depth, base: index(x, 0, z), y0: 0 }
-      : undefined;
-  return { materials, sky, lightOccluders, index, columnAt, size: [width, height, depth] as const };
-};
-
-const seedCell = (
-  seeds: number[],
-  cells: ReturnType<typeof makeGrid>,
-  x: number,
-  y: number,
-  z: number,
-): void => {
-  const [w, h, d] = cells.size;
-  if (x >= 0 && x < w && y >= 0 && y < h && z >= 0 && z < d) seeds.push(cells.index(x, y, z));
-};
-
-const collectSeeds = (
-  product: LightInputs,
-  cells: ReturnType<typeof makeGrid>,
-  origin: Cell,
-): number[] => {
-  const seeds: number[] = [];
-  for (const {
-    position: [x, y, z],
-  } of product.playableMeta.lights) {
-    seedCell(
-      seeds,
-      cells,
-      Math.floor(x - origin[0]) + HALO,
-      Math.floor(y - origin[1]) + HALO,
-      Math.floor(z - origin[2]) + HALO,
-    );
-  }
-  for (const room of product.grid.interiors ?? []) {
-    for (const box of room.ir.boxes) {
-      if (!box.lightSource) continue;
-      const [x, y, z] = box.from_16.map(
-        (lo, axis) => Math.floor((lo + box.to_16[axis]!) / (2 * SUBVOXEL_UNITS_PER_BLOCK)) + HALO,
-      );
-      seedCell(seeds, cells, x!, y!, z!);
-    }
-  }
-  return seeds;
-};
-
-const shellAlbedoTile = (desc: BlockDescriptor, continuousBark: boolean): string =>
-  continuousBark && desc.bark ? desc.side : desc.top;
-
-const projectShell = (
-  product: LightInputs,
-  cells: ReturnType<typeof makeGrid>,
-  seeds: number[],
-): Float64Array => {
-  const { grid, lighting } = product;
-  const descs = grid.states.map(describeBlockState);
-  const [w, h, d] = grid.size;
-  const solidStates = new Set<number>();
-  for (let i = 0; i < w * h * d; i += 1) {
-    const state = grid.voxels[i]!;
-    const x = i % w;
-    const z = Math.floor(i / w) % d;
-    const y = Math.floor(i / (w * d));
-    const cell = cells.index(x + HALO, y + HALO, z + HALO);
-    cells.sky[cell] = lighting.sky[i]!;
-    if (state <= 0 || grid.customTags[i] !== null) continue;
-    const desc = descs[state]!;
-    if (desc.emissive || desc.layer === 'emissive') seeds.push(cell);
-    if (desc.solidOpaque || desc.doorOpen === false) cells.lightOccluders[cell] = 1;
-    if (desc.solidOpaque) {
-      cells.materials[cell] = state;
-      solidStates.add(state);
-    }
-  }
-  const albedo = new Float64Array((descs.length - 1) * 3);
-  const continuousBark = grid.auditProfile === 'tree';
-  for (const state of solidStates) {
-    const rgb = tileMeanSrgb(shellAlbedoTile(descs[state]!, continuousBark), product);
-    if (rgb) albedo.set(rgb.map(srgbChannelToLinear), (state - 1) * 3);
-  }
-  return albedo;
-};
-
-export type StructureBatchLight = (
-  batch: Pick<StructureBakedBatch, 'positions' | 'normals'>,
-) => readonly number[];
-
-/** Projects the shell, playable lights and interior emissive materials into one voxel field. */
-export const prepareStructureLightBake = (product: LightInputs): StructureBatchLight => {
-  const origin = structureFrameOffset(product.grid);
-  const frame: VoxelFrame = { origin, step: [1, 1, 1], padding: [HALO, HALO, HALO] };
-  const cells = makeGrid(product.grid.size);
-  const seeds = collectSeeds(product, cells, origin);
-  const albedo = projectShell(product, cells, seeds);
-  const block =
-    seeds.length > 0 ? propagateBlockLight(cells.size, cells.lightOccluders, seeds, 1) : null;
-  const sampler = bakeVoxelBounce(
-    {
-      size: cells.size,
-      columnAt: cells.columnAt,
-      albedo,
-      groundAlbedo: [0.16, 0.12, 0.08],
-      skyAt: (column, idx) => column.sky[idx]!,
-      blockAt: (x, y, z) => {
-        const [w, h, d] = cells.size;
-        return block && x >= 0 && x < w && y >= 0 && y < h && z >= 0 && z < d
-          ? block[cells.index(x, y, z)]!
-          : 0;
-      },
-    },
-    createVoxelScratch(product.grid.states.length - 1),
-  );
-  return ({ positions, normals }) => {
-    const out: number[] = [];
-    for (let i = 0; i < positions.length; i += 3) {
-      const normal: Cell = [normals[i]!, normals[i + 1]!, normals[i + 2]!];
-      appendLightRgba(sampler.vertexRgba(positions, i, normal, frame), out);
-    }
-    return out;
-  };
-};
-
-type BakedBatchLayer = StructureBakedBatch['layer'];
-
-export interface BatchDraft {
-  readonly layer: BakedBatchLayer;
-  readonly tileId: string;
-  readonly textureId: string;
-  readonly positions: GrowableFloat64;
-  readonly normals: GrowableFloat64;
-  readonly uvs: GrowableFloat64;
-  readonly colors: GrowableFloat64;
-  readonly indices: GrowableUint32;
-}
-
-export const createBatchDraft = (
-  layer: BakedBatchLayer,
-  tileId: string,
-  textureId: string,
-): BatchDraft => ({
-  layer,
-  tileId,
-  textureId,
-  ...createMeshBatchBuffers(),
-});
-
-export const finalizeBatchDraft = (batch: BatchDraft, originY = 0): StructureBakedBatch => ({
-  layer: batch.layer,
-  textureId: batch.textureId,
-  ...finalizeMeshBatchBuffers(batch, originY),
-  pomBounds: [],
-});
-
-export interface NonFullScratch {
-  readonly from: [number, number, number];
-  readonly to: [number, number, number];
-  readonly uvs: number[];
-  readonly colors: number[];
-}
-
-export const writeSpecBoxBounds = (
-  from: [number, number, number],
-  to: [number, number, number],
-  pos: readonly [number, number, number],
-  spec: {
-    readonly from: readonly [number, number, number];
-    readonly to: readonly [number, number, number];
-  },
-  hw: number,
-  hd: number,
-): void => {
-  from[0] = pos[0] + spec.from[0] / 16 - hw;
-  from[1] = pos[1] + spec.from[1] / 16;
-  from[2] = pos[2] + spec.from[2] / 16 - hd;
-  to[0] = pos[0] + spec.to[0] / 16 - hw;
-  to[1] = pos[1] + spec.to[1] / 16;
-  to[2] = pos[2] + spec.to[2] / 16 - hd;
-};
-
-export interface MeshCtx {
-  readonly grid: StructureGrid;
-  readonly descriptors: readonly BlockDescriptor[];
-  readonly parsedStates: readonly CachedBlockState[];
-  readonly lighting: StructureLightingField;
-  readonly maxY: number;
-  readonly batches: BatchStore;
-}
-
-/** Owns the primary key-indexed batch map and per-layer tile lookup index. */
-export class BatchStore {
-  readonly batches = new Map<string, BatchDraft>();
-  private readonly byLayer: Record<BakedBatchLayer, Map<string, BatchDraft>> = {
-    opaque: new Map(),
-    cutout: new Map(),
-    emissive: new Map(),
-    translucent: new Map(),
-  };
-
-  get(layer: BakedBatchLayer, tileId: string): BatchDraft {
-    const byTile = this.byLayer[layer];
-    let batch = byTile.get(tileId);
-    if (batch) return batch;
-    const textureId = structureTileTextureId(layer, tileId);
-    const key = `${layer}:${textureId}`;
-    batch = this.batches.get(key);
-    if (!batch) {
-      batch = createBatchDraft(layer, tileId, textureId);
-      this.batches.set(key, batch);
-    }
-    byTile.set(tileId, batch);
-    return batch;
-  }
-
-  getOrCreateRaw(key: string, create: () => BatchDraft): BatchDraft {
-    let batch = this.batches.get(key);
-    if (!batch) {
-      batch = create();
-      this.batches.set(key, batch);
-    }
-    return batch;
-  }
-
-  values(): IterableIterator<BatchDraft> {
-    return this.batches.values();
-  }
-}
-
-export const pushQuad = (
-  batch: BatchDraft,
-  dir: CubeFaceDirection,
-  from: readonly [number, number, number],
-  to: readonly [number, number, number],
-  uvs: readonly number[],
-  colors: readonly number[],
-  flip: boolean,
-): void => {
-  const base = batch.positions.length / 3;
-  const { corners: t, normal: n } = CUBE_FACE_FRAMES[dir];
-  const [fx, fy, fz] = from;
-  const [tx, ty, tz] = to;
-  const [nx, ny, nz] = n;
-  batch.positions.push3(t[0]! ? tx : fx, t[1]! ? ty : fy, t[2]! ? tz : fz);
-  batch.positions.push3(t[3]! ? tx : fx, t[4]! ? ty : fy, t[5]! ? tz : fz);
-  batch.positions.push3(t[6]! ? tx : fx, t[7]! ? ty : fy, t[8]! ? tz : fz);
-  batch.positions.push3(t[9]! ? tx : fx, t[10]! ? ty : fy, t[11]! ? tz : fz);
-  for (let i = 0; i < 4; i += 1) batch.normals.push3(nx, ny, nz);
-  for (let i = 0; i < 8; i += 2) batch.uvs.push2(uvs[i]!, uvs[i + 1]!);
-  for (let i = 0; i < 12; i += 3) batch.colors.push3(colors[i]!, colors[i + 1]!, colors[i + 2]!);
-  batch.indices.pushQuadIndices(base, flip);
-};
-
-export const pushOrientedQuad = (
-  batch: BatchDraft,
-  v0: readonly [number, number, number],
-  v1: readonly [number, number, number],
-  v2: readonly [number, number, number],
-  v3: readonly [number, number, number],
-  normal: readonly [number, number, number],
-  uvs: readonly number[],
-  colors: readonly number[],
-): void => {
-  const base = batch.positions.length / 3;
-  batch.positions.push3(v0[0], v0[1], v0[2]);
-  batch.positions.push3(v1[0], v1[1], v1[2]);
-  batch.positions.push3(v2[0], v2[1], v2[2]);
-  batch.positions.push3(v3[0], v3[1], v3[2]);
-  for (let i = 0; i < 4; i += 1) batch.normals.push3(normal[0], normal[1], normal[2]);
-  for (let i = 0; i < 8; i += 2) batch.uvs.push2(uvs[i]!, uvs[i + 1]!);
-  for (let i = 0; i < 12; i += 3) batch.colors.push3(colors[i]!, colors[i + 1]!, colors[i + 2]!);
-  batch.indices.pushQuadIndices(base, false);
-};
-
-export const buildBottomStairMask = (
-  descriptors: readonly BlockDescriptor[],
-  parsedStates: readonly CachedBlockState[],
-): Uint8Array => {
-  const out = new Uint8Array(descriptors.length);
-  for (let v = 1; v < out.length; v += 1) {
-    if (descriptors[v]!.shape === 'stair' && parsedStates[v]!.parsed.properties.half !== 'top') {
-      out[v] = 1;
-    }
-  }
-  return out;
-};
-
-export const buildMaskByPredicate = (
-  descriptors: readonly BlockDescriptor[],
-  pred: (desc: BlockDescriptor) => boolean,
-): Uint8Array => {
-  const out = new Uint8Array(descriptors.length);
-  for (let v = 1; v < out.length; v += 1) {
-    if (pred(descriptors[v]!)) out[v] = 1;
-  }
-  return out;
-};
-
-export const emitRuns = (
-  u0: number,
-  uLimit: number,
-  ok: (u: number) => boolean,
-  emit: (a: number, b: number) => number,
-): number => {
-  let count = 0;
-  for (let u = u0; u < uLimit;) {
-    if (!ok(u)) {
-      u += 1;
-      continue;
-    }
-    let u1 = u;
-    while (u1 + 1 < uLimit && ok(u1 + 1)) u1 += 1;
-    count += emit(u, u1);
-    u = u1 + 1;
-  }
-  return count;
-};

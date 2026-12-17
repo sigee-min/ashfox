@@ -14,13 +14,12 @@ import { cell } from './blocks';
 import type { InteriorRoomInput, SubVoxelBoxIR } from '../../src/compiler/structure/contract';
 import { resolveStructuralOccupancy } from '../../src/compiler/structure/interior/occupancy';
 import { buildInteriorShell } from '../../src/compiler/structure/interior/shell';
-import {
-  solveInteriorLayout,
-  type CirculationSnapshot,
-} from '../../src/compiler/structure/interior/place';
+import type { CirculationSnapshot } from '../../src/compiler/structure/interior/circulationSnapshot';
+import { placementResolver } from '../../src/compiler/structure/interior/placementAssets';
+import { solveInteriorLayout } from '../../src/compiler/structure/interior/solver';
 import { evaluateInteriorAudit } from '../../src/compiler/structure/interior/audit';
-import { buildSculptedVolumes } from '../../src/compiler/structure/interior/volume';
-import { gridOccupancyQuery } from '../../src/compiler/structure/meta';
+import { buildSculptedVolumes } from '../../src/compiler/structure/interior/partition';
+import { gridOccupancyQuery } from '../../src/compiler/structure';
 
 export const solidBoxFlags = { collides: true, contactShade: false, lightSource: false };
 export const lampFlags = { ...solidBoxFlags, lightSource: true };

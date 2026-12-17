@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { isStandCell } from '../../src/compiler/structure/meta';
+import { isStandCell } from '../../src/compiler/structure';
 import { describeBlockState } from '../../src/compiler/structure/tiles';
 import {
   compileAssetWorkspaceEntry,

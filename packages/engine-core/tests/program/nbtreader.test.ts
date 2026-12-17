@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
-import { decodeStructureNbt } from '../../src/compiler/structure/meta';
+import { decodeStructureNbt } from '../../src/compiler/structure';
 
 // Build independent stored envelopes so corrupt payloads reach the NBT reader.
 const int = (n: number) => [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];

@@ -1,3 +1,6 @@
+import { boxYawCosSin, rotateBoxCorner, rotatedBoxBounds16 } from './propFootprint';
+import { bakeSubVoxelContactAo, bakeSubVoxelWarmLight } from './contactAo';
+import { type BatchDraft, BatchStore } from '../mesh/batch';
 import type { CompiledModel } from '../../../model/compiled';
 import {
   CUBE_FACE_DIRECTIONS,
@@ -15,14 +18,9 @@ import {
   type StructurePropInstance,
   type SubVoxelBoxIR,
 } from '../contract';
-import { bakeSubVoxelContactAo, bakeSubVoxelWarmLight } from './occupancy';
-import { boxYawCosSin, rotateBoxCorner, rotatedBoxBounds16 } from './volume';
-import { BatchStore, type BatchDraft } from '../mesh/lighting';
-import { failEval } from '../opsCore';
+import { failEval } from '../spatial';
 import { DIRS6, northForwardInstanceYaw } from '../spatial';
 import { describeBlockState } from '../tiles';
-
-const U = SUBVOXEL_UNITS_PER_BLOCK;
 
 const EPS = 1e-6;
 
@@ -70,12 +68,12 @@ const isRotatedDownOccluded = (
   floorY: number,
 ): boolean => {
   if (box.from_16[1] > floorY + FLUSH_EPS || box.from_16[1] < floorY - 1.5) return false;
-  const yb = Math.floor((floorY - 0.5) / U);
+  const yb = Math.floor((floorY - 0.5) / SUBVOXEL_UNITS_PER_BLOCK);
   const [rx0, rz0, rx1, rz1] = rotatedBoxBounds16(box);
-  const x0 = Math.floor((rx0 + EPS) / U);
-  const x1 = Math.floor((rx1 - EPS) / U);
-  const z0 = Math.floor((rz0 + EPS) / U);
-  const z1 = Math.floor((rz1 - EPS) / U);
+  const x0 = Math.floor((rx0 + EPS) / SUBVOXEL_UNITS_PER_BLOCK);
+  const x1 = Math.floor((rx1 - EPS) / SUBVOXEL_UNITS_PER_BLOCK);
+  const z0 = Math.floor((rz0 + EPS) / SUBVOXEL_UNITS_PER_BLOCK);
+  const z1 = Math.floor((rz1 - EPS) / SUBVOXEL_UNITS_PER_BLOCK);
   for (let z = z0; z <= z1; z += 1) {
     for (let x = x0; x <= x1; x += 1) {
       if (!isSolidOpaqueVoxel(occ, x, yb, z)) return false;
@@ -111,7 +109,15 @@ const indexOpaqueBoxFaces = (boxes: readonly SubVoxelBoxIR[]): FaceNeighborLooku
     }
   }
   return (axis, front, at, u, v) =>
-    index.get(faceCellKey(axis, front, at, Math.floor(u / U), Math.floor(v / U))) ?? empty;
+    index.get(
+      faceCellKey(
+        axis,
+        front,
+        at,
+        Math.floor(u / SUBVOXEL_UNITS_PER_BLOCK),
+        Math.floor(v / SUBVOXEL_UNITS_PER_BLOCK),
+      ),
+    ) ?? empty;
 };
 
 const indexBoxFace = (
@@ -125,10 +131,10 @@ const indexBoxFace = (
   const at = front ? box.from_16[axis] : box.to_16[axis];
   // Conservative cell bounds preserve the exact EPS-tolerant containment test
   // even for fractional edges at tile boundaries.
-  const u0 = Math.floor((box.from_16[uAxis] - EPS) / U);
-  const u1 = Math.floor((box.to_16[uAxis] + EPS) / U);
-  const v0 = Math.floor((box.from_16[vAxis] - EPS) / U);
-  const v1 = Math.floor((box.to_16[vAxis] + EPS) / U);
+  const u0 = Math.floor((box.from_16[uAxis] - EPS) / SUBVOXEL_UNITS_PER_BLOCK);
+  const u1 = Math.floor((box.to_16[uAxis] + EPS) / SUBVOXEL_UNITS_PER_BLOCK);
+  const v0 = Math.floor((box.from_16[vAxis] - EPS) / SUBVOXEL_UNITS_PER_BLOCK);
+  const v1 = Math.floor((box.to_16[vAxis] + EPS) / SUBVOXEL_UNITS_PER_BLOCK);
   for (let v = v0; v <= v1; v += 1) {
     for (let u = u0; u <= u1; u += 1) {
       const key = faceCellKey(axis, front, at, u, v);
@@ -156,8 +162,8 @@ const isBoxCoveringSubQuad = (
   } = CUBE_FACE_FRAMES[dir];
   const front = normalSign > 0;
   const at = front ? (axis === 1 ? clampedToY : box.to_16[axis]) : box.from_16[axis];
-  if (front && axis === 1 && at >= ctx.maxY * U) return false;
-  // Mesh emission splits each subquad at the U-sized tile boundaries, so
+  if (front && axis === 1 && at >= ctx.maxY * SUBVOXEL_UNITS_PER_BLOCK) return false;
+  // Mesh emission splits each subquad at the SUBVOXEL_UNITS_PER_BLOCK-sized tile boundaries, so
   // its lower in-plane corner identifies the single cell to query.
   return ctx
     .faceNeighbors(axis, front, at, a0, b0)
@@ -181,19 +187,19 @@ const isVerticalSubQuadOccluded = (
   midX: number,
   midZ: number,
 ): boolean => {
-  const bx = Math.floor(midX / U);
-  const bz = Math.floor(midZ / U);
+  const bx = Math.floor(midX / SUBVOXEL_UNITS_PER_BLOCK);
+  const bz = Math.floor(midZ / SUBVOXEL_UNITS_PER_BLOCK);
   if (dir === 'down') {
     if (box.from_16[1] <= floorY + FLUSH_EPS && box.from_16[1] >= floorY - 1.5) {
-      return isSolidOpaqueVoxel(occ, bx, Math.floor((floorY - 0.5) / U), bz);
+      return isSolidOpaqueVoxel(occ, bx, Math.floor((floorY - 0.5) / SUBVOXEL_UNITS_PER_BLOCK), bz);
     }
-    const snap = Math.round(box.from_16[1] / U);
-    if (Math.abs(box.from_16[1] - snap * U) > FLUSH_EPS) return false;
+    const snap = Math.round(box.from_16[1] / SUBVOXEL_UNITS_PER_BLOCK);
+    if (Math.abs(box.from_16[1] - snap * SUBVOXEL_UNITS_PER_BLOCK) > FLUSH_EPS) return false;
     return isSolidOpaqueVoxel(occ, bx, snap - 1, bz);
   }
   if (clampedToY <= floorY + FLUSH_EPS) return false;
-  const snap = Math.round(clampedToY / U);
-  if (Math.abs(clampedToY - snap * U) > FLUSH_EPS) return false;
+  const snap = Math.round(clampedToY / SUBVOXEL_UNITS_PER_BLOCK);
+  if (Math.abs(clampedToY - snap * SUBVOXEL_UNITS_PER_BLOCK) > FLUSH_EPS) return false;
   return isSolidOpaqueVoxel(occ, bx, snap, bz);
 };
 
@@ -219,11 +225,11 @@ const isSubQuadOccluded = (
   } = CUBE_FACE_FRAMES[dir];
   const posSide = normalSign > 0;
   const pos16 = posSide ? box.to_16[axis] : box.from_16[axis];
-  const snap = Math.round(pos16 / U);
-  if (Math.abs(pos16 - snap * U) > FLUSH_EPS) return false;
+  const snap = Math.round(pos16 / SUBVOXEL_UNITS_PER_BLOCK);
+  if (Math.abs(pos16 - snap * SUBVOXEL_UNITS_PER_BLOCK) > FLUSH_EPS) return false;
   const nb = snap + (posSide ? 0 : -1);
-  const uCell = Math.floor(midU / U);
-  const yCell = Math.floor(midV / U);
+  const uCell = Math.floor(midU / SUBVOXEL_UNITS_PER_BLOCK);
+  const yCell = Math.floor(midV / SUBVOXEL_UNITS_PER_BLOCK);
   return isSolidOpaqueVoxel(ctx.occ, axis === 2 ? uCell : nb, yCell, axis === 2 ? nb : uCell);
 };
 
@@ -264,9 +270,9 @@ const splitTileIntervals = (
   const out: [number, number, number][] = [];
   let cur = min16;
   while (cur < max16 - EPS) {
-    const tileIdx = Math.floor(cur / U);
-    const tileBase = tileIdx * U;
-    const next = Math.min(max16, (tileIdx + 1) * U);
+    const tileIdx = Math.floor(cur / SUBVOXEL_UNITS_PER_BLOCK);
+    const tileBase = tileIdx * SUBVOXEL_UNITS_PER_BLOCK;
+    const next = Math.min(max16, (tileIdx + 1) * SUBVOXEL_UNITS_PER_BLOCK);
     if (next - cur > EPS) out.push([cur, next, tileBase]);
     cur = next;
   }
@@ -334,9 +340,9 @@ const buildFaceBuffers = (
     const cy16 = tbl[k + 1]! ? clampedToY : box.from_16[1];
     const cz16 = tbl[k + 2]! ? box.to_16[2] : box.from_16[2];
     const [rx, ry, rz] = rotateBoxCorner(cx16, cy16, cz16, box.pivot_16, cos, sin);
-    pos12[k] = rx / U - hw;
-    pos12[k + 1] = ry / U;
-    pos12[k + 2] = rz / U - hd;
+    pos12[k] = rx / SUBVOXEL_UNITS_PER_BLOCK - hw;
+    pos12[k + 1] = ry / SUBVOXEL_UNITS_PER_BLOCK;
+    pos12[k + 2] = rz / SUBVOXEL_UNITS_PER_BLOCK - hd;
     const ao = ao24[f * 4 + c]!;
     const w = warm24 ? warm24[f * 4 + c]! : 0;
     col12[k] = clamp01((ao + w * 0.72) * tr);
@@ -357,15 +363,15 @@ const tileSpanV = (
     return [
       (proj.vMax - b1) / dv,
       (proj.vMax - b0) / dv,
-      clamp01((b1 - tileB) / U),
-      clamp01((b0 - tileB) / U),
+      clamp01((b1 - tileB) / SUBVOXEL_UNITS_PER_BLOCK),
+      clamp01((b0 - tileB) / SUBVOXEL_UNITS_PER_BLOCK),
     ];
   }
   return [
     (b0 - proj.vMin) / dv,
     (b1 - proj.vMin) / dv,
-    clamp01((U - (b0 - tileB)) / U),
-    clamp01((U - (b1 - tileB)) / U),
+    clamp01((SUBVOXEL_UNITS_PER_BLOCK - (b0 - tileB)) / SUBVOXEL_UNITS_PER_BLOCK),
+    clamp01((SUBVOXEL_UNITS_PER_BLOCK - (b1 - tileB)) / SUBVOXEL_UNITS_PER_BLOCK),
   ];
 };
 
@@ -380,15 +386,15 @@ const tileSpanU = (
     return [
       (proj.uMax - a1) / du,
       (proj.uMax - a0) / du,
-      clamp01((U - (a1 - tileA)) / U),
-      clamp01((U - (a0 - tileA)) / U),
+      clamp01((SUBVOXEL_UNITS_PER_BLOCK - (a1 - tileA)) / SUBVOXEL_UNITS_PER_BLOCK),
+      clamp01((SUBVOXEL_UNITS_PER_BLOCK - (a0 - tileA)) / SUBVOXEL_UNITS_PER_BLOCK),
     ];
   }
   return [
     (a0 - proj.uMin) / du,
     (a1 - proj.uMin) / du,
-    clamp01((a0 - tileA) / U),
-    clamp01((a1 - tileA) / U),
+    clamp01((a0 - tileA) / SUBVOXEL_UNITS_PER_BLOCK),
+    clamp01((a1 - tileA) / SUBVOXEL_UNITS_PER_BLOCK),
   ];
 };
 
@@ -452,8 +458,8 @@ const emitBoxQuads = (
   warm24: Float32Array | undefined,
   ctx: RoomMeshCtx,
 ): void => {
-  if (box.from_16[1] / U >= ctx.maxY) return;
-  const clampedToY = Math.min(box.to_16[1], ctx.maxY * U);
+  if (box.from_16[1] / SUBVOXEL_UNITS_PER_BLOCK >= ctx.maxY) return;
+  const clampedToY = Math.min(box.to_16[1], ctx.maxY * SUBVOXEL_UNITS_PER_BLOCK);
   if (clampedToY <= box.from_16[1] + EPS) return;
   const [cos, sin] = boxYawCosSin(box.rotation_y_deg);
   const tint = linearTintFromHex(box.color_tint);
@@ -482,10 +488,14 @@ const emitRoomMounts = (
         'structure.missing-model',
         `Room ${room.room_id} mount ${m.id} requires model ${m.asset_alias}`,
       );
-    if (m.at_16[1] / U >= maxY) continue;
+    if (m.at_16[1] / SUBVOXEL_UNITS_PER_BLOCK >= maxY) continue;
     out.push({
       assetKey: m.asset_alias,
-      translation: [m.at_16[0] / U - hw, m.at_16[1] / U, m.at_16[2] / U - hd],
+      translation: [
+        m.at_16[0] / SUBVOXEL_UNITS_PER_BLOCK - hw,
+        m.at_16[1] / SUBVOXEL_UNITS_PER_BLOCK,
+        m.at_16[2] / SUBVOXEL_UNITS_PER_BLOCK - hd,
+      ],
       rotation: northForwardInstanceYaw(m.facing, m.rotation_y_deg),
     });
   }
@@ -512,7 +522,7 @@ export const emitInteriorBakedMeshes = (
       hw,
       hd,
       maxY,
-      floorY: (room.input.bounds_from[1] + 1) * U,
+      floorY: (room.input.bounds_from[1] + 1) * SUBVOXEL_UNITS_PER_BLOCK,
       faceNeighbors: indexOpaqueBoxFaces(room.ir.boxes),
     };
     for (const box of room.ir.boxes) {

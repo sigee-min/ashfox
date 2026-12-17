@@ -43,55 +43,73 @@ export type {
 } from './contract';
 export { qualifyCustomAssetKey } from './contract';
 export { SEMANTIC_INTERIOR_GATE_IDS } from './interior/audit';
-export { DIRS_4 } from './interior/volume';
+export { DIRS4 as DIRS_4 } from './spatial';
 export {
   appendDemotedFullBatch,
   appendPackedBatch,
-  appendPackedBounds,
-  appendQuadBounds,
-  bakeStructureTile,
-  buildPackedStructureAtlases,
-  buildStructureTileTextures,
-  cacheBlockState,
   countMultiQuadSavings,
   createMeshBatchBuffers,
   DEMOTE_UV_EPS,
   finalizeMeshBatchBuffers,
-  propFaceBounds,
   readableMeshBatch,
   splitRepeatEdges,
+} from './mesh/atlasDemote';
+export { packStructureBatches } from './mesh/atlasPack';
+export {
+  buildPackedStructureAtlases,
+  buildStructureTileTextures,
+  structureTileTextureId,
+} from './mesh/atlasSheet';
+export {
+  appendPackedBounds,
+  appendQuadBounds,
+  bakeStructureTile,
+  cacheBlockState,
+  propFaceBounds,
+  tileForFace,
   type CachedBlockState,
   type UvRemapRect,
-} from './mesh/atlas';
-export { buildStructureBakedMesh, buildStructureDraft } from './mesh/greedy';
+} from './mesh/atlasTiles';
+export { createBatchDraft, writeSpecBoxBounds } from './mesh/batch';
+export { buildStructureBakedMesh, buildStructureDraft } from './mesh/greedyMesh';
+export {
+  computeFaceShade,
+  prepareStructureLightBake,
+  type StructureBatchLight,
+} from './mesh/lightBake';
 export {
   collectEmissiveAliases,
   collectStructureLights,
   computeStructureLighting,
   FACE_BASIS,
   FACE_CORNER_TABLE,
-  prepareStructureLightBake,
+  isInsideEnclosedRoom,
+  isNearEnclosedRoom,
+  sampleSkyVisibilitySmooth,
   structureFaceSampler,
-  writeSpecBoxBounds,
-  type StructureBatchLight,
   type SurfaceContact,
 } from './mesh/lighting';
-export { collectBeltCourseLevels, doorPanelTile, rotateBox } from './mesh/subvoxel';
+export { buildStructureLodLevels } from './mesh/lod';
+export { ironBarsBoxes, rotateBox, type LocalBoxSpec } from './mesh/shapes';
+export { collectBeltCourseLevels, doorPanelTile, shapeBoxSpecs } from './mesh/subvoxel';
+export { collectStaticBlockColliders, collectStaticInteriorColliders } from './meta/colliders';
 export {
-  collectStaticBlockColliders,
-  collectStaticInteriorColliders,
   decodeStructureNbt,
-  isStandCell,
-  MAX_STEP_HEIGHT,
-  physicsStates,
-  stepRise,
   TAG_COMPOUND,
   TAG_END,
   TAG_INT,
   TAG_LIST,
   TAG_STRING,
+} from './meta/nbtRead';
+export {
+  gridOccupancyQuery,
+  isStandCell,
+  MAX_STEP_HEIGHT,
+  physicsStates,
+  stepRise,
   type PhysicsState,
-} from './meta';
+} from './meta/physics';
+export { buildPlayableStructureMeta, collectInteriorLights } from './meta/playable';
 export {
   CARDINALS,
   classifyFootprintCell,
@@ -122,23 +140,24 @@ export {
 } from './tiles';
 export {
   extractStructureCrownLobes,
-  shiftTreeHierarchyXZ,
   structureLobesToVariantSpace,
-  transformTreeHierarchyToWorld,
   transformVariantLobeToWorld,
   type AuthoredCanopyLobe,
   type CrownLobe,
-  type TreeHierarchy,
-  type TreeLimb,
-} from './tree/hierarchy';
+} from './tree/crownLobes';
 export {
   emitCrownClusterMesh,
-  emitTreeWoodQuads,
   type CrownSpeciesMaterialInfo,
   type CrownVertexOcclusion,
-  type TreeWoodQuad,
-} from './tree/mesh';
-export { emitTrimBoxes, resolveStructureTrimProfile, type TrimOrientedQuad } from './trim/roof';
+} from './tree/crownMesh';
+export { shiftTreeHierarchyXZ, transformTreeHierarchyToWorld } from './tree/hierarchy';
+export type { TreeHierarchy, TreeLimb } from './tree/limbSample';
+export { emitTreeWoodQuads, type TreeWoodQuad } from './tree/woodMesh';
+export {
+  emitTrimBoxes,
+  resolveStructureTrimProfile,
+  type TrimOrientedQuad,
+} from './trim/gableTruss';
 export {
   resolveTrimProfile,
   type StructureTrimOptions,

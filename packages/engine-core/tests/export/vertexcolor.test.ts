@@ -23,12 +23,12 @@ import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
 import { VOXEL_AO_CURVE, aoQuadFlip, voxelAoLevel } from '../../src/math/voxelAo';
 import { DIRS6 } from '../../src/compiler/structure/spatial';
-import { bakeSubVoxelContactAo } from '../../src/compiler/structure/interior/occupancy';
+import { bakeSubVoxelContactAo } from '../../src/compiler/structure/interior/contactAo';
 import {
   FACE_BASIS,
   computeFaceShade,
   computeStructureLighting,
-} from '../../src/compiler/structure/mesh/lighting';
+} from '../../src/compiler/structure';
 import { describeBlockState } from '../../src/compiler/structure/tiles';
 import {
   linearChannelToSrgb,

@@ -1,569 +1,59 @@
+import { mergeInteriorHooks } from './interior/hooksBridge';
+import { buildStructureLodLevels } from './mesh/lod';
 import type { HooksDocument } from '../../hooks/contract';
 import { hasHooksContent } from '../../hooks/resolve';
 import { deepFreeze } from '../../immutable';
 import type { CompiledModel } from '../../model/compiled';
 import type { ProjectDocument } from '../../model/document';
-import {
-  CUBE_FACE_FRAMES,
-  sealCanonicalBoneFrame,
-  type BoneNode,
-  type SceneNode,
-} from '../../model/scene';
+import { sealCanonicalBoneFrame, type BoneNode, type SceneNode } from '../../model/scene';
 import type { TextureAsset } from '../../model/texture';
 import { createProjectDocument } from '../../project/create';
-import type { AshfoxExpr } from '../../project/program/syntax/blockAst';
-import { assertClosedChoice } from '../../project/program/syntax/blockLowering';
-import { lowerDesignValue } from '../../project/program/syntax/designBuiltins';
-import { resolveCrossModuleDesignGraph } from '../../project/program/syntax/designResolve';
-import { stateParts, toBlockState, type BlockState } from '../../project/structure/block';
 import {
-  OPENING_MATERIALS,
-  OPTIONAL_ROOF_MATERIALS,
-  ROOM_MATERIALS,
   StructureInputError,
-  type CardinalFacing,
-  type IntVec3,
-  type MaterialFields,
   type ResolvedStructureUnit,
-  type StructureDesignRef,
   type StructureOp,
-  type StructurePaletteEntry,
   type StructureParamValue,
-  type StructureSourceOp,
   type StructureSourceUnit,
 } from '../../project/structure/contract';
 import { evaluateScalarExpr, evaluateScalarInt } from '../../project/structure/expr';
-import { ROOF_STYLES } from '../../project/structure/featureInterior';
-import { failAst } from '../../project/structure/grammar';
 import { readonlyCache } from '../../readonlyBuffer';
 import { buildAssetProfile, createPropMeasure } from '../assets/assetProfile';
-import { buildTreeHierarchy } from './tree/hierarchy';
 import type {
   EvaluatedStructureResult,
   StructureAuditEvaluator,
   StructureFloorMeta,
   StructureGrid,
-  StructureOpeningMeta,
   StructureProduct,
   StructureRoomMeta,
   StructureStairMeta,
 } from './contract';
+import {
+  resolveStructureUnitDesigns,
+  type Designs,
+  type Relative,
+  type ResolvedStructureDesigns,
+} from './designResolve';
 import { compileEvaluatedInteriors } from './interior/compile';
-import { mergeInteriorHooks } from './interior/compile';
-import { buildStructureBakedMesh } from './mesh/greedy';
+import { buildStructureBakedMesh } from './mesh/greedyMesh';
 import { collectEmissiveAliases, computeStructureLighting } from './mesh/lighting';
-import { buildStructureLodLevels } from './mesh/greedy';
+import { bodyObstruction, evaluationBlockAt, hasStandSupport } from './meta/physics';
+import { buildPlayableStructureMeta } from './meta/playable';
+import { ARCH_OP_HANDLERS, getStairMetas } from './ops/archOps';
+import { CORE_OP_HANDLERS, createOpContext, type StructureOpHandler } from './ops/coreOps';
+import { createEvalState, finalizeEvaluatedGrid, type EvalState } from './ops/evalState';
+import { verifyReachableHygiene } from './ops/hygiene';
+import { IDENTITY_FRAME } from './ops/transform';
+import { isRoomEnclosed, solveBlockConnections, resolveOpeningConnections } from './solver';
 import {
-  bodyObstruction,
-  buildPlayableStructureMeta,
-  evaluationBlockAt,
-  hasStandSupport,
-} from './meta';
-import { ARCH_OP_HANDLERS, getStairMetas } from './opsArch';
-import {
-  CORE_OP_HANDLERS,
-  createEvalState,
-  createOpContext,
   failEval,
-  finalizeEvaluatedGrid,
-  IDENTITY_FRAME,
-  verifyReachableHygiene,
-  type EvalState,
-  type StructureOpHandler,
-} from './opsCore';
-import {
-  classifyFootprintCell,
-  classifyRoomCell,
   isOctagonOutside,
   isOctagonPerimeter,
-  OPPOSITE,
-  readFacing,
   resolveSocketAnchors,
   toStructureFrame,
-  TURN_LEFT,
-  TURN_RIGHT,
   voxelAt,
 } from './spatial';
-import {
-  describeBlockState,
-  internGridState,
-  type BlockCatalog,
-  type BlockDescriptor,
-  type GridState,
-  type StructureCatalog,
-} from './tiles';
-
-// --- Cross-module design resolution & design variants ---
-
-type Fields = Readonly<Record<string, StructureParamValue>>;
-type Designs = Readonly<Record<string, Fields>>;
-type DesignMap = ReadonlyMap<string, Designs>;
-type Relative = (owner: string, spec: string) => string;
-type MarkImport = (owner: string, alias: string) => void;
-
-interface ResolvedStructureDesigns {
-  readonly units: ReadonlyMap<string, ResolvedStructureUnit>;
-  readonly designs: DesignMap;
-  readonly usedImports: ReadonlyMap<string, ReadonlySet<string>>;
-}
-
-interface DesignScope {
-  readonly block: (state: BlockState) => BlockState;
-  readonly file: string;
-  readonly lookup: (ref: StructureDesignRef, expected?: string) => StructureParamValue;
-}
-
-const checkDesignReferences = (
-  file: string,
-  expr: AshfoxExpr,
-  fields: Readonly<Record<string, AshfoxExpr>>,
-): void => {
-  const visit = (child: AshfoxExpr) => checkDesignReferences(file, child, fields);
-  if (expr.kind === 'path') {
-    if (expr.segments.length > 1 || Object.hasOwn(fields, expr.value))
-      failAst(file, expr.span, 'resolvable acyclic design reference', expr.value);
-  } else if (expr.kind === 'binary') {
-    visit(expr.left);
-    visit(expr.right);
-  } else if (expr.kind === 'unary') visit(expr.operand);
-  else if (expr.kind === 'member') visit(expr.object);
-  else if (expr.kind === 'call') expr.args.forEach(visit);
-  else if (expr.kind === 'tuple') expr.elements.forEach(visit);
-};
-
-const lowerFields = (file: string, fields: Readonly<Record<string, AshfoxExpr>>): Fields => {
-  const rec: Record<string, StructureParamValue> = Object.create(null);
-  for (const [field, expr] of Object.entries(fields)) {
-    checkDesignReferences(file, expr, fields);
-    const val = lowerDesignValue(expr);
-    if (typeof val === 'number' || typeof val === 'boolean' || typeof val === 'string')
-      rec[field] = val;
-  }
-  return rec;
-};
-
-const lookupRecordScalar = (
-  units: ReadonlyMap<string, StructureSourceUnit>,
-  target: string,
-  design: string,
-  field: string,
-): StructureParamValue | undefined => {
-  const recVal = (
-    units.get(target)?.records?.[design]?.value as Record<string, unknown> | undefined
-  )?.[field];
-  return typeof recVal === 'string' || typeof recVal === 'number' || typeof recVal === 'boolean'
-    ? recVal
-    : undefined;
-};
-
-const createDesignScope = (
-  file: string,
-  unit: StructureSourceUnit,
-  designs: DesignMap,
-  units: ReadonlyMap<string, StructureSourceUnit>,
-  relative: Relative,
-  mark: MarkImport,
-): DesignScope => {
-  const imports = new Map(unit.imports.map(({ alias, path }) => [alias, path]));
-  return {
-    file,
-    block(state) {
-      const [alias, id, extra] = state.block.split('.');
-      if (!id) return state;
-      const spec = imports.get(alias!);
-      const record = spec && units.get(relative(file, spec))?.records?.[id];
-      if (extra || !record || record.schema !== 'block')
-        throw new StructureInputError({
-          code: 'structure.syntax',
-          file,
-          span: unit.imports.find((i) => i.alias === alias)?.pathSpan,
-          expected: 'imported block',
-          actual: state.block,
-        });
-      mark(file, alias!);
-      return { ...state, block: record.value.palette_key ?? id };
-    },
-    lookup(ref, expected = 'known design field') {
-      const { alias, design, field, span } = ref;
-      const spec = imports.get(alias);
-      const target = spec === undefined ? undefined : relative(file, spec);
-      const value =
-        target === undefined
-          ? undefined
-          : (designs.get(target)?.[design]?.[field] ??
-            lookupRecordScalar(units, target, design, field));
-      if (value === undefined) return failAst(file, span, expected, `${alias}.${design}.${field}`);
-      mark(file, alias);
-      return value;
-    },
-  };
-};
-
-const resolveMat = (
-  scope: DesignScope,
-  key: string,
-  entry: string | StructureDesignRef,
-): string => {
-  if (typeof entry === 'string') return entry;
-  const value = scope.lookup(entry);
-  if (typeof value !== 'string')
-    return failAst(scope.file, entry.span, `material for ${key}`, String(value));
-  return value;
-};
-
-const resolveMats = <K extends string, T extends MaterialFields<K, StructureDesignRef>>(
-  scope: DesignScope,
-  fields: T,
-  keys: readonly K[],
-): Omit<T, K> & MaterialFields<K> => {
-  const materials: Partial<Record<K, string>> = {};
-  for (const key of keys) {
-    const entry = fields[key];
-    if (entry !== undefined) materials[key] = resolveMat(scope, key, entry);
-  }
-  return { ...fields, ...materials };
-};
-
-const resolvePalette = (
-  unit: StructureSourceUnit,
-  scope: DesignScope,
-): ResolvedStructureUnit['palette'] => {
-  const out: Record<string, StructurePaletteEntry> = {};
-  for (const [key, entry] of Object.entries(unit.palette)) {
-    if (entry.kind === 'design-ref') {
-      const block = resolveMat(scope, key, entry);
-      if (!/^[a-z][a-z0-9_]*$/u.test(block))
-        return failAst(scope.file, entry.span, 'block reference', block);
-      out[key] = { kind: 'block', state: { block } };
-    } else if (entry.kind === 'mix') {
-      out[key] = {
-        kind: 'mix',
-        entries: entry.entries.map(({ state, weight }) => ({ state: scope.block(state), weight })),
-      };
-    } else if (entry.kind === 'asset') {
-      out[key] = { ...entry, fallback: scope.block(entry.fallback) };
-    } else {
-      out[key] = { kind: 'block', state: scope.block(entry.state) };
-    }
-  }
-  return out;
-};
-
-const resolveRoofOp = (
-  scope: DesignScope,
-  op: Extract<StructureSourceOp, { op: 'roof' }>,
-): StructureOp => {
-  const { dormers, chimneys, ...roof } = op;
-  const style =
-    typeof op.style === 'string'
-      ? op.style
-      : assertClosedChoice(
-          String(scope.lookup(op.style, 'Invalid resolved roof style')),
-          ROOF_STYLES,
-          scope.file,
-          op.style.span,
-          'Invalid resolved roof style',
-          failAst,
-        );
-  return {
-    ...resolveMats(scope, roof, OPTIONAL_ROOF_MATERIALS),
-    style,
-    stair: resolveMat(scope, 'stair', op.stair),
-    ridge: resolveMat(scope, 'ridge', op.ridge),
-    ...(dormers && { dormers: dormers.map((d) => resolveMats(scope, d, ['windowBlock'])) }),
-    ...(chimneys && {
-      chimneys: chimneys.map((c) => ({ ...c, block: resolveMat(scope, 'block', c.block) })),
-    }),
-  };
-};
-
-const resolveOps = (
-  ops: readonly StructureSourceOp[],
-  scope: DesignScope,
-): readonly StructureOp[] =>
-  ops.map((op): StructureOp => {
-    if (op.op === 'floor' || op.op === 'repeat' || op.op === 'mirror')
-      return { ...op, ops: resolveOps(op.ops, scope) };
-    if (op.op === 'room') return resolveMats(scope, op, ROOM_MATERIALS);
-    if (op.op === 'facade')
-      return { ...op, openings: op.openings.map((o) => resolveMats(scope, o, OPENING_MATERIALS)) };
-    if ('block' in op) return { ...op, block: resolveMat(scope, 'block', op.block) };
-    return op.op === 'roof' ? resolveRoofOp(scope, op) : op;
-  });
-
-const resolveStructureUnitDesigns = (
-  units: ReadonlyMap<string, StructureSourceUnit>,
-  relative: Relative,
-): ResolvedStructureDesigns => {
-  const usedImports = new Map<string, Set<string>>();
-  const mark: MarkImport = (owner, alias) => {
-    const set = usedImports.get(owner) ?? new Set<string>();
-    set.add(alias);
-    usedImports.set(owner, set);
-  };
-  const resolvedAst = resolveCrossModuleDesignGraph(units, relative, mark, (f, d, c, span) =>
-    failAst(f, span, `passing design check "${d}.${c}"`, 'failed'),
-  );
-  const designs = new Map<string, Designs>();
-  for (const [file, rawDesigns] of resolvedAst) {
-    const out: Record<string, Fields> = Object.create(null);
-    for (const [name, fields] of Object.entries(rawDesigns)) out[name] = lowerFields(file, fields);
-    designs.set(file, out);
-  }
-  const next = new Map<string, ResolvedStructureUnit>();
-  for (const [file, unit] of units) {
-    const scope = createDesignScope(file, unit, designs, units, relative, mark);
-    const params: Record<string, StructureParamValue> = {};
-    for (const [name, value] of Object.entries(unit.params))
-      params[name] = typeof value === 'object' ? scope.lookup(value) : value;
-    next.set(file, {
-      ...unit,
-      params,
-      palette: resolvePalette(unit, scope),
-      ops: resolveOps(unit.ops, scope),
-      prefabs: unit.prefabs.map((p) => ({ ...p, ops: resolveOps(p.ops, scope) })),
-    });
-  }
-  return { units: next, designs, usedImports };
-};
-
-// --- Post-eval block connection, opening & room enclosure solver ---
-
-interface SolverPaletteEntry {
-  readonly name: string;
-  readonly sourceNamespace: BlockState['sourceNamespace'];
-  readonly properties: Readonly<Record<string, string>>;
-  readonly facing: CardinalFacing;
-  readonly half: string;
-  readonly descriptor: BlockDescriptor;
-}
-
-const paletteAt = (
-  voxels: Int32Array,
-  palette: readonly (SolverPaletteEntry | null)[],
-  [w, h, d]: IntVec3,
-  x: number,
-  y: number,
-  z: number,
-): SolverPaletteEntry | null => {
-  if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) return null;
-  const idx = voxels[(y * d + z) * w + x]!;
-  return idx > 0 ? palette[idx]! : null;
-};
-
-const isDiffStair = (nb: SolverPaletteEntry | null, facing: CardinalFacing, half: string) =>
-  !nb || nb.descriptor.shape !== 'stair' || nb.half !== half || nb.facing !== facing;
-
-const stairNbFacing = (
-  voxels: Int32Array,
-  palette: readonly (SolverPaletteEntry | null)[],
-  size: IntVec3,
-  x: number,
-  y: number,
-  z: number,
-  dir: CardinalFacing,
-  half: string,
-): CardinalFacing | null => {
-  const [dx, , dz] = CUBE_FACE_FRAMES[dir].normal;
-  const nb = paletteAt(voxels, palette, size, x + dx, y, z + dz);
-  return nb && nb.descriptor.shape === 'stair' && nb.half === half ? nb.facing : null;
-};
-
-const isDiffOrCoveredStair = (
-  voxels: Int32Array,
-  palette: readonly (SolverPaletteEntry | null)[],
-  size: IntVec3,
-  x: number,
-  y: number,
-  z: number,
-  facing: CardinalFacing,
-  half: string,
-): boolean => {
-  if (isDiffStair(paletteAt(voxels, palette, size, x, y, z), facing, half)) return true;
-  if (half !== 'bottom') return false;
-  const above = paletteAt(voxels, palette, size, x, y + 1, z);
-  return Boolean(
-    above && (above.descriptor.shape === 'stair' || above.descriptor.shape === 'slab'),
-  );
-};
-
-const resolveStairShape = (
-  voxels: Int32Array,
-  palette: readonly (SolverPaletteEntry | null)[],
-  size: IntVec3,
-  x: number,
-  y: number,
-  z: number,
-  facing: CardinalFacing,
-  half: string,
-): 'straight' | 'inner_left' | 'inner_right' | 'outer_left' | 'outer_right' => {
-  const [left, right] = [TURN_LEFT[facing], TURN_RIGHT[facing]];
-  const front = stairNbFacing(voxels, palette, size, x, y, z, OPPOSITE[facing], half);
-  if (front === left || front === right) {
-    const [dx, , dz] = CUBE_FACE_FRAMES[front].normal;
-    return isDiffOrCoveredStair(voxels, palette, size, x + dx, y, z + dz, facing, half)
-      ? front === left
-        ? 'inner_left'
-        : 'inner_right'
-      : 'straight';
-  }
-  const back = stairNbFacing(voxels, palette, size, x, y, z, facing, half);
-  if (back !== left && back !== right) return 'straight';
-  const [dx, , dz] = CUBE_FACE_FRAMES[OPPOSITE[back]].normal;
-  if (!isDiffStair(paletteAt(voxels, palette, size, x + dx, y, z + dz), facing, half))
-    return 'straight';
-  return back === left ? 'outer_left' : 'outer_right';
-};
-
-type ConnShape = 'fence' | 'wall' | 'pane';
-
-const connMatches = (shape: ConnShape, nb: SolverPaletteEntry | null): boolean => {
-  if (!nb) return false;
-  const desc = nb.descriptor;
-  if (desc.solidOpaque || desc.shape === shape) return true;
-  if (shape === 'wall') return desc.shape === 'pane';
-  return shape === 'pane' && desc.material === 'glass' && desc.shape === 'full';
-};
-
-const connArmVal = (
-  voxels: Int32Array,
-  palette: readonly (SolverPaletteEntry | null)[],
-  size: IntVec3,
-  x: number,
-  y: number,
-  z: number,
-  entry: SolverPaletteEntry,
-  shape: ConnShape,
-  aboveSolid: boolean,
-  dir: CardinalFacing,
-): string => {
-  if (entry.properties[dir] !== undefined) return entry.properties[dir]!;
-  const [dx, , dz] = CUBE_FACE_FRAMES[dir].normal;
-  const ok = connMatches(shape, paletteAt(voxels, palette, size, x + dx, y, z + dz));
-  return shape !== 'wall' ? String(ok) : ok ? (aboveSolid ? 'tall' : 'low') : 'none';
-};
-
-const resolveConnState = (
-  voxels: Int32Array,
-  palette: readonly (SolverPaletteEntry | null)[],
-  size: IntVec3,
-  x: number,
-  y: number,
-  z: number,
-  entry: SolverPaletteEntry,
-  shape: ConnShape,
-): BlockState => {
-  const aboveSolid = shape === 'wall' && paletteAt(voxels, palette, size, x, y + 1, z) !== null;
-  const arm = (dir: CardinalFacing) =>
-    connArmVal(voxels, palette, size, x, y, z, entry, shape, aboveSolid, dir);
-  const [north, east, south, west] = [arm('north'), arm('east'), arm('south'), arm('west')];
-  const properties = { ...entry.properties, north, east, south, west };
-  if (shape !== 'wall')
-    return toBlockState({ name: entry.name, properties }, entry.sourceNamespace);
-  const on = (v: string) => v === 'low' || v === 'tall';
-  const straight = on(north) === on(south) && on(east) === on(west) && on(north) !== on(east);
-  const up = entry.properties.up ?? String(aboveSolid || !straight);
-  return toBlockState(
-    { name: entry.name, properties: { ...properties, up } },
-    entry.sourceNamespace,
-  );
-};
-
-const solverShapeOf = (entry: SolverPaletteEntry | null): 'stair' | ConnShape | null => {
-  if (!entry) return null;
-  const { shape } = entry.descriptor;
-  if (shape === 'stair')
-    return entry.properties.shape && entry.properties.shape !== 'straight' ? null : shape;
-  return shape === 'fence' || shape === 'wall' || shape === 'pane' ? shape : null;
-};
-
-const solveBlockConnections = (
-  blocks: BlockCatalog,
-  voxels: Int32Array,
-  states: GridState[],
-  stateToIdx: Map<string, number>,
-  size: IntVec3,
-): void => {
-  const palette = states.map((raw, idx): SolverPaletteEntry | null => {
-    if (idx === 0) return null;
-    const { name, properties } = stateParts(raw);
-    return {
-      name,
-      sourceNamespace: raw.sourceNamespace,
-      properties,
-      facing: readFacing(properties),
-      half: properties.half ?? 'bottom',
-      descriptor: describeBlockState(raw),
-    };
-  });
-  if (!palette.some(solverShapeOf)) return;
-  const [w, , d] = size;
-  const orig = voxels.slice();
-  for (let idx = 0; idx < orig.length; idx += 1) {
-    const v = orig[idx]!;
-    const entry = v > 0 ? palette[v]! : null;
-    const shape = solverShapeOf(entry);
-    if (!entry || !shape) continue;
-    const [x, z, y] = [idx % w, Math.floor(idx / w) % d, Math.floor(idx / (w * d))];
-    const next =
-      shape === 'stair'
-        ? toBlockState(
-            {
-              name: entry.name,
-              properties: {
-                ...entry.properties,
-                facing: entry.facing,
-                half: entry.half,
-                shape: resolveStairShape(orig, palette, size, x, y, z, entry.facing, entry.half),
-              },
-            },
-            entry.sourceNamespace,
-          )
-        : resolveConnState(orig, palette, size, x, y, z, entry, shape);
-    voxels[idx] = internGridState(blocks, states, stateToIdx, next);
-  }
-};
-
-const resolveOpeningConnections = (
-  openings: readonly StructureOpeningMeta[],
-  rooms: readonly StructureRoomMeta[],
-): readonly StructureOpeningMeta[] =>
-  openings.map((opening) => {
-    if (opening.kind === 'window' || opening.kind === 'bay_window' || opening.connectsRooms)
-      return opening;
-    const [dx, , dz] = CUBE_FACE_FRAMES[opening.wall].normal;
-    const [px, py, pz] = [
-      Math.floor((opening.from[0] + opening.to[0]) / 2) + dx,
-      opening.from[1],
-      Math.floor((opening.from[2] + opening.to[2]) / 2) + dz,
-    ];
-    const other = rooms.find(
-      (room) => room.name !== opening.room && classifyRoomCell(room, px, py, pz) !== 'outside',
-    );
-    return other ? { ...opening, connectsRooms: [opening.room, other.name] } : opening;
-  });
-
-const isRoomEnclosed = (
-  room: StructureRoomMeta,
-  voxels: Int32Array,
-  [w, h, d]: IntVec3,
-): boolean => {
-  if (room.kind === 'courtyard') return false;
-  let [covered, total] = [0, 0];
-  for (let z = room.from[2] + 1; z <= room.to[2] - 1; z += 1) {
-    for (let x = room.from[0] + 1; x <= room.to[0] - 1; x += 1) {
-      if (classifyFootprintCell(x, z, room.from, room.to, room.shape) !== 'interior') continue;
-      total += 1;
-      for (let y = room.to[1]; y < h; y += 1) {
-        if (voxels[(y * d + z) * w + x]! > 0) {
-          covered += 1;
-          break;
-        }
-      }
-    }
-  }
-  return total > 0 && covered / total >= 0.85;
-};
+import { describeBlockState, type StructureCatalog } from './tiles';
+import { buildTreeHierarchy } from './tree/hierarchy';
 
 // --- Structure evaluation ---
 

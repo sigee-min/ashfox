@@ -21,7 +21,7 @@ import {
 } from '../../../../packages/library/sdk/three/adapters/v185';
 
 import { checkWorldChunkByteBudget } from '../../src/audit/world/chunkPerf';
-import { collectInteriorLights } from '../../src/compiler/structure/meta';
+import { collectInteriorLights } from '../../src/compiler/structure';
 import type { PlayableInteriorHook } from '../../src/compiler/structure/contract';
 import { isTreeAsset } from '../../src/compiler/world/treeCatalog';
 import type { WorldPlacementFacing, WorldProduct } from '../../src/compiler/world/contract';

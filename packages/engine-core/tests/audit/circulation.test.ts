@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { analyzeCirculation } from '../../src/audit/structure/circulation';
 import { analyzeEnclosure } from '../../src/audit/structure/enclosure';
 import { buildPaletteMeta } from '../../src/audit/structure/paletteMeta';
-import { buildPlayableStructureMeta } from '../../src/compiler/structure/meta';
+import { buildPlayableStructureMeta } from '../../src/compiler/structure';
 import type { StructureGrid } from '../../src/index';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import { cell } from '../support/blocks';
