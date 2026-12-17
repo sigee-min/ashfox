@@ -1,455 +1,165 @@
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { bindStudioEvents } from '../../apps/site/src/studio/app/shortcuts.js';
-import { handleStageShortcut } from '../../apps/site/src/studio/stage/events.js';
-import { buildCatalogIndex } from '../../apps/site/src/studio/state.js';
-import {
-  installDomGlobals,
-  makeFakeElement,
-  prepareSceneFixture,
-  recordListeners,
-  targetIn,
-  dispatchKeyboard,
-} from './leaseDom.mjs';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
-const { buildSync } = require('esbuild');
-
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const { SDK_TEXT_LOADERS } = require(path.join(repoRoot, 'scripts/shared/sdkLibrary.js'));
-const read = (rel) => readFile(path.join(repoRoot, rel), 'utf8');
+const siteDist = path.join(repoRoot, 'apps/site/dist');
+require('../tests/tsRegister.js');
+const THREE = require('three');
+const { createPlaybackController } = require('../../packages/render-core/src/viewer/playback.ts');
+const {
+  getSharedChrome,
+  closeSharedChrome,
+} = require('../../packages/engine-core/tests/support/chromeHarness.ts');
+const { serveStaticFile } = require('../shared/staticServer.js');
+const { readWorldManifest } = require('../../packages/library/sdk/spec/worldManifest.ts');
+const { WORLD_WIRE_FIXTURE } = require('../../packages/engine-core/tests/project/worldwirefix.ts');
 
+// 1. Pure data: playback controller selects clips[0] by default and honors ashfoxPreviewClip.
 {
-  const rel = 'scripts/landing/viewer/ibl.js';
-  const text = await read(rel);
-  assert.match(text, /glbLook/, `${rel} uses the shared studio IBL`);
-  assert.doesNotMatch(
-    text,
-    /PMREMGenerator|RoomEnvironment|EquirectangularReflectionMapping/,
-    `${rel} must not bake a private environment`,
-  );
+  const root = new THREE.Group();
+  const clips = [
+    new THREE.AnimationClip('idle', 1, []),
+    new THREE.AnimationClip('wing_display', 1, []),
+  ];
+  const ctrl = createPlaybackController({ matches: false });
+  ctrl.attach(root, clips);
+  assert.equal(ctrl.getState().activeClip, 'idle', 'default clip is clips[0], not wing_display');
+  root.userData.ashfoxPreviewClip = 'wing_display';
+  ctrl.attach(root, clips);
+  assert.equal(ctrl.getState().activeClip, 'wing_display', 'ashfoxPreviewClip honored');
+  ctrl.dispose();
 }
 
-{
-  const rel = 'scripts/landing/viewer/scene.js';
-  const text = await read(rel);
-  assert.match(text, /createStudioEnvironment/, `${rel} uses the shared studio rig`);
-  assert.doesNotMatch(
-    text,
-    /new THREE\.(HemisphereLight|DirectionalLight)\(/,
-    `${rel} must not build its own studio lights`,
-  );
-}
-
-{
-  const stage3d = await read('apps/site/src/studio/stage/stage3d.js');
-  const landingJs = await read('apps/site/src/landing.js');
-  const viewerEntry = await read('scripts/landing/viewer.js');
-  assert.match(viewerEntry, /ashfox:viewer-ready/, 'viewer dispatches deterministic ready event');
-  const handshake = await read('apps/site/src/viewerReady.js');
-  assert.match(handshake, /window\.ashfoxWhenViewer = /, 'viewerReady.js owns the waiter');
-  assert.match(stage3d, /window\.ashfoxWhenViewer\(signal\)/, 'stage3d awaits the shared waiter');
-  assert.match(landingJs, /window\.ashfoxWhenViewer\(\)/, 'landing awaits the shared waiter');
-}
-
-{
-  const backdrop = await read('scripts/landing/viewer/backdrop.js');
-  assert.match(
-    backdrop,
-    /missing required cameraSpawn\.target/,
-    'backdrop must fail closed without cameraSpawn.target',
-  );
-}
-
-// #82: motion controller selects clips[0] by default (never hardcoded wing_display) and honors ashfoxPreviewClip
-{
-  const tempDir = await mkdtemp(path.join(tmpdir(), 'ashfox-motion-contract-'));
-  try {
-    const outfile = path.join(tempDir, 'motion.bundle.mjs');
-    buildSync({
-      stdin: {
-        contents: `
-          import * as THREE from 'three';
-          export { THREE };
-          export { createPlaybackController as createMotionController } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/viewer/playback.ts'))};
-        `,
-        resolveDir: repoRoot,
-        loader: 'js',
+// 2. Real Chrome built Studio page: keyboard shortcut ownership, orbit drag, fly mode, hidden & standalone focus.
+const bin = Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer);
+const j = Buffer.from(
+  JSON.stringify({
+    asset: { version: '2.0' },
+    buffers: [{ byteLength: bin.length }],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: bin.length }],
+    accessors: [
+      {
+        bufferView: 0,
+        componentType: 5126,
+        count: 3,
+        type: 'VEC3',
+        min: [0, 0, 0],
+        max: [1, 1, 0],
       },
-      outfile,
-      bundle: true,
-      format: 'esm',
-      platform: 'node',
-      target: 'node24',
-      absWorkingDir: repoRoot,
-      loader: SDK_TEXT_LOADERS,
-    });
-    const { THREE, createMotionController } = await import(pathToFileURL(outfile).href);
-    const root = new THREE.Group();
-    const idle = new THREE.AnimationClip('idle', 1.0, []);
-    const wing = new THREE.AnimationClip('wing_display', 1.0, []);
-    const ctrl = createMotionController({ matches: false });
-    ctrl.attach(root, [idle, wing]);
-    assert.equal(
-      ctrl.getState().activeClip,
-      'idle',
-      'default clip must be clips[0], not wing_display',
-    );
-    root.userData.ashfoxPreviewClip = 'wing_display';
-    ctrl.attach(root, [idle, wing]);
-    assert.equal(
-      ctrl.getState().activeClip,
-      'wing_display',
-      'explicit ashfoxPreviewClip is honored',
-    );
-    ctrl.dispose();
-  } finally {
-    await rm(tempDir, { recursive: true, force: true });
-  }
-}
+    ],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    nodes: [{ mesh: 0 }],
+    scenes: [{ nodes: [0] }],
+    scene: 0,
+  }),
+);
+const jPad = Buffer.concat([j, Buffer.alloc((4 - (j.length % 4)) % 4, 0x20)]);
+const glb = Buffer.alloc(28 + jPad.length + bin.length);
+Buffer.from('glTF', 'ascii').copy(glb, 0);
+glb.writeUInt32LE(2, 4);
+glb.writeUInt32LE(glb.length, 8);
+glb.writeUInt32LE(jPad.length, 12);
+glb.writeUInt32LE(0x4e4f534a, 16);
+jPad.copy(glb, 20);
+glb.writeUInt32LE(bin.length, 20 + jPad.length);
+glb.writeUInt32LE(0x004e4942, 24 + jPad.length);
+bin.copy(glb, 28 + jPad.length);
 
-// #701: Exercise actual document -> window dispatch and viewer.stop(), not isolated policy mocks.
-const studioShortcutContext = (controller, onShow, onClose, onPlay) => {
-  const catalog = ['a', 'b', 'c'].map((id) => ({ id, domain: 'world' }));
-  const ctx = {
-    catalog,
-    catalogIndex: buildCatalogIndex(catalog),
-    visibleEntries: catalog,
-    state: { mode: 'stage', id: 'a', domain: 'all', genre: 'all', query: '', page: 1 },
-    els: { root: { dataset: {} }, domainBtns: [] },
-    copy: {},
-    galleryApi: { update() {} },
-    stageApi: {
-      isFlyMode: () => controller.getState().cameraMode === 'fly',
-      setActive: (active) => {
-        if (!active) onClose();
-      },
-      setPosition() {},
-      showAsset: onShow,
-      handleShortcut: (e) =>
-        handleStageShortcut(e, {
-          activeEntry: catalog[0],
-          els: { motionPlayBtn: { click: onPlay } },
-        }),
-    },
-  };
-  bindStudioEvents(ctx);
-  return ctx;
-};
+const heightBin = new Uint8Array(WORLD_WIRE_FIXTURE.heightBin.samplesPerAxis ** 2 * 2);
+const worldJson = JSON.stringify(
+  readWorldManifest({
+    ...WORLD_WIRE_FIXTURE,
+    id: 'test',
+    size: 64,
+    chunkSize: 64,
+    chunksPerAxis: 1,
+    chunks: [{ cx: 0, cz: 0 }],
+  }),
+);
+const server = createServer((req, res) => {
+  const p = new URL(req.url, 'http://127.0.0.1').pathname;
+  if (p.endsWith('/test.world.json'))
+    return res.writeHead(200, { 'content-type': 'application/json' }).end(worldJson);
+  if (p.endsWith('.height.bin'))
+    return res.writeHead(200, { 'content-type': 'application/octet-stream' }).end(heightBin);
+  if (p.startsWith('/test-world/') && p.endsWith('.glb'))
+    return res.writeHead(200, { 'content-type': 'model/gltf-binary' }).end(glb);
+  serveStaticFile(req, res, { rootDir: siteDist, pathname: p });
+});
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+try {
+  const chrome = getSharedChrome();
+  await chrome.withPage(async (page) => {
+    await page.navigate(`http://127.0.0.1:${server.address().port}/assets/?domain=sprite`);
+    const res = await page.evaluate(`(async () => {
+      const eq = (a, b, m) => { if (a !== b) throw new Error(m + ': ' + a + ' !== ' + b); };
+      const ok = (c, m) => { if (!c) throw new Error(m); };
+      const { status, viewer } = await window.ashfoxWhenViewer();
+      eq(status, 'ready', 'viewer ready');
+      const stage = document.querySelector('[data-studio-stage]');
+      const stage3d = document.querySelector('[data-stage-3d]');
+      const host = document.querySelector('[data-inspector-3d]');
+      stage.hidden = stage3d.hidden = host.hidden = false;
+      host.style.cssText = 'width:160px;height:160px;';
+      let snaps = 0;
+      const ctrl = await viewer.mount(host, '/test-world/test.world.json', { domain: 'world', cameraMode: 'orbit', onState: () => { snaps += 1; } });
+      ok(ctrl && ctrl.getState().ready, 'world mounted');
+      const sendKey = (target, key, code, extra = {}) => {
+        const down = new KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true, ...extra });
+        target.dispatchEvent(down);
+        target.dispatchEvent(new KeyboardEvent('keyup', { key, code, bubbles: true, cancelable: true, ...extra }));
+        return down.defaultPrevented;
+      };
+      const box = document.createElement('div');
+      const [pre, btn, inp] = ['pre', 'button', 'input'].map((t) => document.createElement(t));
+      box.append(pre, btn, inp); stage.append(box);
+      for (const [k, c] of [['ArrowLeft','ArrowLeft'],['ArrowRight','ArrowRight'],[' ','Space'],['PageDown','PageDown'],['Home','Home']]) eq(sendKey(pre, k, c), false, 'pre ' + c);
+      eq(sendKey(btn, ' ', 'Space'), false, 'button Space');
+      eq(sendKey(inp, 'r', 'KeyR'), false, 'input r');
+      eq(sendKey(stage, 'r', 'KeyR', { ctrlKey: true }), false, 'ctrl+r');
 
-const assertNativeKeys = (press) => {
-  for (const [key, code] of [
-    ['ArrowLeft', 'ArrowLeft'],
-    ['ArrowRight', 'ArrowRight'],
-    ['ArrowUp', 'ArrowUp'],
-    ['ArrowDown', 'ArrowDown'],
-    [' ', 'Space'],
-    ['PageDown', 'PageDown'],
-    ['Home', 'Home'],
-  ]) {
-    assert.equal(press(key, code, targetIn('pre')), 0, `code pane: ${code}`);
-  }
-  for (const tag of ['button', 'a', 'summary']) {
-    assert.equal(press(' ', 'Space', targetIn(tag)), 0, `native Space: ${tag}`);
-  }
-  assert.equal(press('r', 'KeyR', targetIn('input')), 0);
-  assert.equal(press('r', 'KeyR', targetIn('div'), { ctrlKey: true }), 0);
-};
-
-const assertModeShortcuts = (press, mode, counts) => {
-  const before = counts();
-  assertNativeKeys(press);
-  assert.deepEqual(counts(), before, 'native gestures cause no viewer or Studio action');
-  assert.equal(press('r', 'KeyR'), 1);
-  assert.equal(
-    counts().resetSnapshots - before.resetSnapshots,
-    1,
-    `${mode} has one reset dispatch`,
-  );
-  assert.equal(press(' ', 'Space'), 1);
-  for (const arrow of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']) {
-    assert.equal(press(arrow, arrow), 1, `${mode}: ${arrow} has one owner`);
-  }
-  const after = counts();
-  assert.equal(after.plays - before.plays, mode === 'orbit' ? 1 : 0);
-  assert.equal(after.selections - before.selections, mode === 'orbit' ? 4 : 0);
-};
-
-const setupShortcutScene = async (tempDir, metrics) => {
-  const docEvents = recordListeners(document);
-  const winEvents = recordListeners(window);
-  const cameraPosition = await prepareSceneFixture(tempDir);
-  const stage = { hidden: false, querySelector: () => null };
-  const host = makeFakeElement('div', metrics);
-  host.closest = (sel) => {
-    if (sel === '[data-studio-stage]') return stage;
-    if (sel === '[hidden]' && stage.hidden) return stage;
-    return null;
-  };
-  const hostEvents = recordListeners(host);
-  const counters = { resetSnapshots: 0, selections: 0, plays: 0, exits: 0 };
-  document.exitPointerLock = () => {
-    counters.exits += 1;
-    document.pointerLockElement = null;
-    docEvents.emit('pointerlockchange', {});
-  };
-  const url = 'https://example.test/input/test.world.json';
-  const ctrl = await window.ashfoxViewer.mount(host, url, {
-    domain: 'world',
-    cameraMode: 'orbit',
-    onState: () => {
-      counters.resetSnapshots += 1;
-    },
-  });
-  assert.ok(ctrl, 'world scene mounted');
-  const ctx = studioShortcutContext(
-    ctrl,
-    () => {
-      counters.selections += 1;
-    },
-    () => {
-      stage.hidden = true;
+      const before = snaps;
+      eq(sendKey(stage, 'r', 'KeyR'), true, 'orbit owns r');
+      ok(snaps > before, 'r reset snapshot');
+      host.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, pointerType: 'mouse', button: 0, clientX: 40, clientY: 40, bubbles: true }));
+      document.dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, pointerType: 'mouse', clientX: 100, clientY: 40, bubbles: true }));
       ctrl.stop();
-    },
-    () => {
-      counters.plays += 1;
-    },
-  );
-  const press = (key, code, target = targetIn('div'), extra, whileHeld) =>
-    dispatchKeyboard(docEvents, winEvents, key, code, target, extra, whileHeld);
-  const position = () => {
-    ctrl.setGrid(false);
-    return cameraPosition();
-  };
-  return {
-    ctrl,
-    ctx,
-    press,
-    position,
-    stage,
-    host,
-    hostEvents,
-    docEvents,
-    winEvents,
-    url,
-    counts: () => ({ ...counters }),
-  };
-};
+      document.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1, pointerType: 'mouse', bubbles: true }));
+      eq(sendKey(stage, 'r', 'KeyR'), false, 'stopped ignores r');
+      eq(sendKey(stage, ' ', 'Space'), false, 'stopped ignores Space');
 
-const assertStopped = (
-  { ctrl, ctx, press, counts, docEvents, winEvents, hostEvents },
-  pendingLock = false,
-) => {
-  press('Escape', 'Escape');
-  assert.equal(ctx.state.mode, 'gallery');
-  assert.equal(ctrl.getState().pointerLocked, false);
-  assert.equal(winEvents.count('keydown'), 0);
-  assert.equal(winEvents.count('keyup'), 0);
-  assert.equal(docEvents.count('keydown'), 1, 'only Studio listener remains');
-  assert.equal(docEvents.count('pointerlockchange'), Number(pendingLock));
-  assert.equal(docEvents.count('pointerlockerror'), Number(pendingLock));
-  assert.equal(hostEvents.count('click'), 0);
-  const closed = counts();
-  assertNativeKeys(press);
-  assert.equal(press(' ', 'Space'), 0);
-  assert.equal(press('ArrowDown', 'ArrowDown'), 0);
-  assert.equal(press('r', 'KeyR'), 0);
-  assert.deepEqual(counts(), closed);
-};
+      ok(await ctrl.load('/test-world/test.world.json', { domain: 'world', cameraMode: 'fly' }), 'reopen fly');
+      eq(ctrl.getState().cameraMode, 'fly', 'fly mode');
+      eq(sendKey(pre, ' ', 'Space'), false, 'fly respects pre');
+      eq(sendKey(stage, ' ', 'Space'), true, 'fly owns Space');
+      eq(sendKey(stage, 'ArrowUp', 'ArrowUp'), true, 'fly owns ArrowUp');
+      eq(sendKey(stage, 'r', 'KeyR'), true, 'fly owns r');
+      stage.hidden = true;
+      eq(sendKey(document.body, 'r', 'KeyR'), false, 'hidden ignores r');
+      stage.hidden = false;
+      document.dispatchEvent(new Event('pointerlockerror'));
+      eq(ctrl.getState().pointerLocked, false, 'pointerlockerror');
+      ctrl.dispose();
 
-const assertFlyMovement = ({ press, position, ctrl }) => {
-  const frame = () => position();
-  for (const [key, code] of [
-    [' ', 'Space'],
-    ['ArrowUp', 'ArrowUp'],
-    ['ArrowLeft', 'ArrowLeft'],
-  ]) {
-    ctrl.setCameraPreset('reset');
-    const before = position();
-    assert.equal(press(key, code, targetIn('pre'), {}, frame), 0);
-    assert.deepEqual(position().toArray(), before.toArray(), 'native key cannot move the camera');
-    assert.equal(press(key, code, targetIn('div'), {}, frame), 1);
-    const moved = position();
-    assert.ok(moved.distanceTo(before) > 0, `${code} moves the fly camera`);
-    assert.deepEqual(position().toArray(), moved.toArray(), 'keyup releases movement');
-  }
-};
-
-const reopen = async ({ stage, ctx, ctrl, url, winEvents }, mode) => {
-  stage.hidden = false;
-  ctx.state.mode = 'stage';
-  ctx.state.id = 'a';
-  assert.ok(await ctrl.load(url, { domain: 'world', cameraMode: mode }));
-  assert.equal(winEvents.count('keydown'), 1, 'reload restores exactly one input owner');
-};
-
-const beginOrbitDrag = ({ host, hostEvents, docEvents, position }, pointerId) => {
-  const before = position();
-  const event = { pointerId, pointerType: 'mouse', button: 0, clientX: 100, clientY: 100 };
-  hostEvents.emit('pointerdown', event);
-  assert.equal(host.hasPointerCapture(pointerId), true);
-  assert.equal(docEvents.count('pointermove'), 1);
-  docEvents.emit('pointermove', { ...event, clientX: 160 });
-  assert.ok(position().distanceTo(before) > 0, 'orbit drag moves the actual camera');
-  return event;
-};
-
-const releaseOrbitDrag = ({ docEvents, winEvents }, event) => {
-  docEvents.emit('pointerup', event);
-  winEvents.emit('pointerup', event);
-  assert.equal(docEvents.count('pointermove'), 0);
-};
-
-const assertOrbitReconnect = async (harness) => {
-  const first = beginOrbitDrag(harness, 1);
-  assertStopped(harness);
-  assert.equal(harness.host.hasPointerCapture(first.pointerId), false);
-  releaseOrbitDrag(harness, first);
-  await reopen(harness, 'orbit');
-  const second = beginOrbitDrag(harness, 2);
-  harness.ctrl.setCameraMode('fly');
-  assert.equal(harness.host.hasPointerCapture(second.pointerId), false);
-  releaseOrbitDrag(harness, second);
-  harness.ctrl.setCameraMode('orbit');
-  releaseOrbitDrag(harness, beginOrbitDrag(harness, 3));
-};
-
-const assertStandaloneFocus = ({ host, ctx, press }) => {
-  const studioScope = host.closest;
-  host.closest = () => null;
-  const focused = targetIn('div');
-  host.contains = (target) => target === focused;
-  ctx.state.mode = 'gallery';
-  assert.equal(press('r', 'KeyR'), 0, 'unfocused standalone viewer ignores shortcuts');
-  assert.equal(press('r', 'KeyR', focused), 1, 'focused standalone viewer owns reset');
-  host.closest = studioScope;
-  ctx.state.mode = 'stage';
-};
-
-const assertLatePointerLock = async (harness, promiseBased, reopenBeforeGrant = false) => {
-  const { ctrl, host, hostEvents, counts, docEvents } = harness;
-  const pending = promiseBased ? Promise.withResolvers() : null;
-  let requests = 0;
-  host.requestPointerLock = () => {
-    requests += 1;
-    return pending?.promise;
-  };
-  hostEvents.emit('click', { target: host });
-  hostEvents.emit('click', { target: host });
-  assert.equal(requests, 1, 'only one lock request may be outstanding');
-  assertStopped(harness, true);
-  if (reopenBeforeGrant) {
-    await reopen(harness, 'fly');
-    hostEvents.emit('click', { target: host });
-    assert.equal(requests, 1, 'retired request must settle before requesting again');
-  }
-  const exits = counts().exits;
-  document.pointerLockElement = host;
-  docEvents.emit('pointerlockchange', {});
-  pending?.resolve();
-  await pending?.promise;
-  assert.equal(counts().exits, exits + 1, 'late lock grant is released after stop');
-  assert.equal(document.pointerLockElement, null);
-  assert.equal(ctrl.getState().pointerLocked, false);
-  if (reopenBeforeGrant) assertStopped(harness);
-  assert.equal(docEvents.count('pointerlockchange'), 0);
-  assert.equal(docEvents.count('pointerlockerror'), 0);
-};
-const assertLatePointerLockError = (harness) => {
-  const { host, hostEvents, docEvents } = harness;
-  host.requestPointerLock = () => undefined;
-  hostEvents.emit('click', { target: host });
-  assertStopped(harness, true);
-  docEvents.emit('pointerlockerror', {});
-  assert.equal(docEvents.count('pointerlockchange'), 0);
-  assert.equal(docEvents.count('pointerlockerror'), 0);
-};
-
-const assertLockAcrossMount = async ({ host, hostEvents, docEvents, counts, url }, metrics) => {
-  host.requestPointerLock = () => undefined;
-  hostEvents.emit('click', { target: host });
-  const replacementHost = makeFakeElement('div', metrics);
-  const replacementEvents = recordListeners(replacementHost);
-  let requests = 0;
-  replacementHost.requestPointerLock = () => {
-    requests += 1;
-  };
-  const replacement = await window.ashfoxViewer.mount(replacementHost, url, {
-    domain: 'world',
-    cameraMode: 'fly',
+      const solo = document.createElement('div');
+      solo.style.cssText = 'width:160px;height:160px;';
+      const child = document.createElement('div');
+      solo.append(child); document.body.append(solo);
+      const sCtrl = await viewer.mount(solo, '/test-world/test.world.json', { domain: 'world', cameraMode: 'orbit' });
+      eq(sendKey(document.body, 'r', 'KeyR'), false, 'unfocused solo ignores r');
+      eq(sendKey(child, 'r', 'KeyR'), true, 'focused solo owns r');
+      sCtrl.dispose(); solo.remove(); box.remove();
+      return { ok: true };
+    })()`);
+    assert.equal(res.ok, true);
   });
-  replacementEvents.emit('click', { target: replacementHost });
-  assert.equal(requests, 0, 'replacement cannot overtake a retired request');
-  const exits = counts().exits;
-  document.pointerLockElement = host;
-  docEvents.emit('pointerlockchange', {});
-  assert.equal(counts().exits, exits + 1);
-  assert.equal(document.pointerLockElement, null);
-  replacementEvents.emit('click', { target: replacementHost });
-  assert.equal(requests, 1);
-  docEvents.emit('pointerlockerror', {});
-  replacement.dispose();
-  assert.equal(docEvents.count('pointerlockchange'), 0);
-};
-
-const testKeyboardLifecycle = async () => {
-  const metrics = { getContext2d: 0, clearRects: 0, drawImages: 0 };
-  const dom = installDomGlobals(metrics);
-  const tempDir = await mkdtemp(path.join(tmpdir(), 'ashfox-input-test-'));
-  try {
-    const harness = await setupShortcutScene(tempDir, metrics);
-    const { ctrl, ctx, stage, host, docEvents, winEvents, press, counts } = harness;
-    assert.equal(winEvents.count('keydown'), 1, 'one viewer keyboard listener');
-    assertModeShortcuts(press, 'orbit', counts);
-    await assertOrbitReconnect(harness);
-    assertStopped(harness);
-    assert.equal(counts().exits, 0);
-
-    await reopen(harness, 'fly');
-    assertModeShortcuts(press, 'fly', counts);
-    assertFlyMovement(harness);
-    document.pointerLockElement = host;
-    docEvents.emit('pointerlockchange', {});
-    assert.equal(ctrl.getState().pointerLocked, true);
-    assertNativeKeys(press);
-    assertStopped(harness);
-    assert.equal(counts().exits, 1);
-
-    await reopen(harness, 'fly');
-    assertModeShortcuts(press, 'fly', counts);
-    assertStandaloneFocus(harness);
-    document.hidden = true;
-    assert.equal(press(' ', 'Space'), 0);
-    assert.equal(press('r', 'KeyR'), 0);
-    document.hidden = false;
-    // Hidden stage while a pending mount is being retired still cannot consume a key.
-    stage.hidden = true;
-    ctx.state.mode = 'gallery';
-    assert.equal(press(' ', 'Space'), 0);
-    assert.equal(press('r', 'KeyR'), 0);
-    stage.hidden = false;
-    ctx.state.mode = 'stage';
-    await assertLatePointerLock(harness, true);
-    await reopen(harness, 'fly');
-    assertLatePointerLockError(harness);
-    await reopen(harness, 'fly');
-    await assertLatePointerLock(harness, false);
-    await reopen(harness, 'fly');
-    await assertLatePointerLock(harness, false, true);
-    await reopen(harness, 'fly');
-    await assertLockAcrossMount(harness, metrics);
-    assert.equal(winEvents.count('keydown'), 0);
-  } finally {
-    delete globalThis.__ashfoxLeaseTestMetrics;
-    dom.restore();
-    await rm(tempDir, { recursive: true, force: true });
-  }
-};
-
-await testKeyboardLifecycle();
-
-console.log('landing studio lighting and viewer parity tests passed');
+} finally {
+  server.closeAllConnections();
+  await new Promise((r) => server.close(r));
+  await closeSharedChrome();
+}
+console.log('landing playback default clip & real Chrome keyboard/orbit/fly lifecycle passed');

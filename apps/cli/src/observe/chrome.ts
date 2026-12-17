@@ -28,8 +28,18 @@ export const requireChromeExecutable = (): string => {
 
 interface Reply {
   id?: number;
+  method?: string;
+  sessionId?: string;
   result?: Record<string, unknown>;
   error?: { message: string };
+}
+interface ChromePageSession {
+  readonly evaluate: <T = unknown>(expression: string) => Promise<T>;
+  readonly navigate: (url: string) => Promise<void>;
+  readonly cdp: (
+    method: string,
+    params?: Record<string, unknown>,
+  ) => Promise<Record<string, unknown>>;
 }
 interface ChromeRendererOptions {
   /** Pass `null` to skip injecting the CLI observer bundle and run isolated pages via `runPage`. */
@@ -79,6 +89,14 @@ export class ChromeRenderer {
     number,
     {
       resolve: (v: Record<string, unknown>) => void;
+      reject: (e: Error) => void;
+      timer: ReturnType<typeof setTimeout>;
+    }
+  >();
+  private readonly eventWaiters = new Map<
+    string,
+    {
+      resolve: () => void;
       reject: (e: Error) => void;
       timer: ReturnType<typeof setTimeout>;
     }
@@ -169,7 +187,10 @@ export class ChromeRenderer {
       return;
     }
     const reply = parsed as Reply;
-    if (reply.id === undefined) return;
+    if (reply.id === undefined) {
+      this.resolveEvent(reply);
+      return;
+    }
     const pending = this.pending.get(reply.id);
     if (!pending) return;
     clearTimeout(pending.timer);
@@ -190,12 +211,42 @@ export class ChromeRenderer {
     await this.evaluate(SET_CSP_EXPRESSION);
     await this.evaluate(this.options?.observerBundle ?? ASHFOX_OBSERVER_BUNDLE);
   }
+  private resolveEvent(reply: Reply): void {
+    if (!reply.method || !reply.sessionId) return;
+    const key = `${reply.sessionId}:${reply.method}`;
+    const waiter = this.eventWaiters.get(key);
+    if (!waiter) return;
+    clearTimeout(waiter.timer);
+    this.eventWaiters.delete(key);
+    waiter.resolve();
+  }
+  private waitForEvent(sessionId: string, method: string): Promise<void> {
+    const key = `${sessionId}:${method}`;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.eventWaiters.delete(key);
+        reject(
+          new BuildFailure(
+            'capture.timeout',
+            `Chrome event ${method} exceeded ${CHROME_COMMAND_TIMEOUT_SECONDS} seconds`,
+            3,
+          ),
+        );
+      }, CHROME_COMMAND_TIMEOUT_SECONDS * 1000);
+      this.eventWaiters.set(key, { resolve, reject, timer });
+    });
+  }
   private fail(error: Error): void {
     for (const pending of this.pending.values()) {
       clearTimeout(pending.timer);
       pending.reject(error);
     }
     this.pending.clear();
+    for (const waiter of this.eventWaiters.values()) {
+      clearTimeout(waiter.timer);
+      waiter.reject(error);
+    }
+    this.eventWaiters.clear();
   }
   private call(
     method: string,
@@ -250,7 +301,7 @@ export class ChromeRenderer {
   evaluate(expression: string): Promise<unknown> {
     return this.evaluateIn(this.session, expression);
   }
-  async runPage<T = unknown>(scripts: readonly string[], expression: string): Promise<T> {
+  async withPage<T = unknown>(fn: (page: ChromePageSession) => Promise<T>): Promise<T> {
     await this.start();
     const target = await this.call('Target.createTarget', {
       url: 'about:blank',
@@ -263,12 +314,29 @@ export class ChromeRenderer {
       });
       const sessionId = String(attached.sessionId);
       await this.call('Runtime.enable', {}, sessionId);
-      await this.evaluateIn(sessionId, SET_CSP_EXPRESSION);
-      for (const script of scripts) await this.evaluateIn(sessionId, script);
-      return (await this.evaluateIn(sessionId, expression)) as T;
+      const page: ChromePageSession = {
+        evaluate: <R = unknown>(expression: string) =>
+          this.evaluateIn(sessionId, expression) as Promise<R>,
+        cdp: (method: string, params: Record<string, unknown> = {}) =>
+          this.call(method, params, sessionId),
+        navigate: async (url: string) => {
+          await this.call('Page.enable', {}, sessionId);
+          const loaded = this.waitForEvent(sessionId, 'Page.loadEventFired');
+          await this.call('Page.navigate', { url }, sessionId);
+          await loaded;
+        },
+      };
+      return await fn(page);
     } finally {
       await this.call('Target.closeTarget', { targetId }).catch(() => {});
     }
+  }
+  async runPage<T = unknown>(scripts: readonly string[], expression: string): Promise<T> {
+    return this.withPage(async (page) => {
+      await page.evaluate(SET_CSP_EXPRESSION);
+      for (const script of scripts) await page.evaluate(script);
+      return page.evaluate<T>(expression);
+    });
   }
   interrupt(): void {
     this.fail(new BuildFailure('capture.cancelled', 'Renderer stopped', 130));

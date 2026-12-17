@@ -63,6 +63,7 @@ export async function runBrowserModule<TResult, TPayload = unknown>(
   source: string,
   payload?: TPayload,
   resolveDir = REPO_ROOT,
+  define?: Record<string, string>,
 ): Promise<TResult> {
   const entry = `${source}\nglobalThis.__ashfoxRun = run;`;
   const bundle = buildSync({
@@ -72,6 +73,7 @@ export async function runBrowserModule<TResult, TPayload = unknown>(
     format: 'iife',
     platform: 'browser',
     loader: { '.glsl': 'text' },
+    ...(define ? { define } : {}),
   }).outputFiles[0]!.text;
   const arg = payload === undefined ? 'undefined' : JSON.stringify(payload);
   return getSharedChrome().runPage<TResult>([bundle], `globalThis.__ashfoxRun(${arg})`);

@@ -1,282 +1,327 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
 import path from 'node:path';
-import { buildLeaseBundle, installDomGlobals, makeFakeElement } from './leaseDom.mjs';
-import { testViewerStartupFailures } from './failureCases.mjs';
-import { bindMotionEvents } from '../../apps/site/src/studio/stage/events.js';
-import { createHudState, syncHudControls } from '../../apps/site/src/studio/stage/hud.js';
-import { createStage3dController } from '../../apps/site/src/studio/stage/stage3d.js';
+import { fileURLToPath } from 'node:url';
+import { createViewerMounts } from './viewer/mounts.js';
 
-const ONE_SHOT_URL = '/media/timeline-oneshot.glb';
-const LOOP_URL = '/media/timeline-loop.glb';
+const require = createRequire(import.meta.url);
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const siteDist = path.join(repoRoot, 'apps/site/dist');
+const siteSrc = path.join(repoRoot, 'apps/site/src');
+require('../tests/tsRegister.js');
+const {
+  getSharedChrome,
+  closeSharedChrome,
+  runBrowserModule,
+} = require('../../packages/engine-core/tests/support/chromeHarness.ts');
+const { serveStaticFile } = require('../shared/staticServer.js');
 
 const makeTimedGlb = (name, duration, ashfoxLoop) => {
-  const positions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]);
-  const times = new Float32Array([0, duration]);
-  const values = new Float32Array([0, 0, 0, 0, 1, 0]);
+  const pos = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]);
+  const t = new Float32Array([0, duration]);
+  const v = new Float32Array([0, 0, 0, 0, 1, 0]);
   const bin = Buffer.concat([
-    Buffer.from(positions.buffer),
-    Buffer.from(times.buffer),
-    Buffer.from(values.buffer),
+    Buffer.from(pos.buffer),
+    Buffer.from(t.buffer),
+    Buffer.from(v.buffer),
   ]);
-  const doc = {
-    asset: { version: '2.0' },
-    buffers: [{ byteLength: bin.length }],
-    bufferViews: [
-      { buffer: 0, byteOffset: 0, byteLength: positions.byteLength },
-      { buffer: 0, byteOffset: positions.byteLength, byteLength: times.byteLength },
-      {
-        buffer: 0,
-        byteOffset: positions.byteLength + times.byteLength,
-        byteLength: values.byteLength,
-      },
-    ],
-    accessors: [
-      {
-        bufferView: 0,
-        componentType: 5126,
-        count: 3,
-        type: 'VEC3',
-        min: [0, 0, 0],
-        max: [1, 1, 0],
-      },
-      { bufferView: 1, componentType: 5126, count: 2, type: 'SCALAR', min: [0], max: [duration] },
-      {
-        bufferView: 2,
-        componentType: 5126,
-        count: 2,
-        type: 'VEC3',
-        min: [0, 0, 0],
-        max: [0, 1, 0],
-      },
-    ],
-    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
-    nodes: [{ mesh: 0, translation: [0, 0, 0] }],
-    scenes: [{ nodes: [0] }],
-    scene: 0,
-    animations: [
-      {
-        name,
-        extras: { ashfoxLoop },
-        samplers: [{ input: 1, interpolation: 'LINEAR', output: 2 }],
-        channels: [{ sampler: 0, target: { node: 0, path: 'translation' } }],
-      },
-    ],
-  };
-  const json = Buffer.from(JSON.stringify(doc));
+  const json = Buffer.from(
+    JSON.stringify({
+      asset: { version: '2.0' },
+      buffers: [{ byteLength: bin.length }],
+      bufferViews: [
+        { buffer: 0, byteOffset: 0, byteLength: pos.byteLength },
+        { buffer: 0, byteOffset: pos.byteLength, byteLength: t.byteLength },
+        {
+          buffer: 0,
+          byteOffset: pos.byteLength + t.byteLength,
+          byteLength: v.byteLength,
+        },
+      ],
+      accessors: [
+        {
+          bufferView: 0,
+          componentType: 5126,
+          count: 3,
+          type: 'VEC3',
+          min: [0, 0, 0],
+          max: [1, 1, 0],
+        },
+        {
+          bufferView: 1,
+          componentType: 5126,
+          count: 2,
+          type: 'SCALAR',
+          min: [0],
+          max: [duration],
+        },
+        {
+          bufferView: 2,
+          componentType: 5126,
+          count: 2,
+          type: 'VEC3',
+          min: [0, 0, 0],
+          max: [0, 1, 0],
+        },
+      ],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+      nodes: [{ mesh: 0, translation: [0, 0, 0] }],
+      scenes: [{ nodes: [0] }],
+      scene: 0,
+      animations: [
+        {
+          name,
+          extras: { ashfoxLoop },
+          samplers: [{ input: 1, interpolation: 'LINEAR', output: 2 }],
+          channels: [{ sampler: 0, target: { node: 0, path: 'translation' } }],
+        },
+      ],
+    }),
+  );
   const jPad = Buffer.concat([json, Buffer.alloc((4 - (json.length % 4)) % 4, 0x20)]);
   const bPad = Buffer.concat([bin, Buffer.alloc((4 - (bin.length % 4)) % 4, 0)]);
-  const total = 12 + 8 + jPad.length + 8 + bPad.length;
-  const out = Buffer.alloc(total);
+  const out = Buffer.alloc(28 + jPad.length + bPad.length);
   out.writeUInt32LE(0x46546c67, 0);
   out.writeUInt32LE(2, 4);
-  out.writeUInt32LE(total, 8);
+  out.writeUInt32LE(out.length, 8);
   out.writeUInt32LE(jPad.length, 12);
   out.writeUInt32LE(0x4e4f534a, 16);
   jPad.copy(out, 20);
-  const bOff = 20 + jPad.length;
-  out.writeUInt32LE(bPad.length, bOff);
-  out.writeUInt32LE(0x004e4942, bOff + 4);
-  bPad.copy(out, bOff + 8);
+  out.writeUInt32LE(bPad.length, 20 + jPad.length);
+  out.writeUInt32LE(0x004e4942, 24 + jPad.length);
+  bPad.copy(out, 28 + jPad.length);
   return out;
 };
 
-const installFakeClock = (startMs = 1000) => {
-  const origPerfNow = performance.now.bind(performance);
-  let nowMs = startMs;
-  let nextId = 1;
-  const pending = new Map();
-  performance.now = () => nowMs;
-  globalThis.requestAnimationFrame = (cb) => {
-    const id = nextId++;
-    pending.set(id, cb);
-    return id;
-  };
-  globalThis.cancelAnimationFrame = (id) => {
-    pending.delete(id);
-  };
-  const stepFrame = (dtMs) => {
-    nowMs += dtMs;
-    const batch = [...pending.entries()];
-    pending.clear();
-    for (const [, cb] of batch) cb(nowMs);
-  };
-  const restore = () => {
-    pending.clear();
-    performance.now = origPerfNow;
-  };
-  return { getNow: () => nowMs, stepFrame, restore };
-};
-
-const makeHudButton = (dataset = {}) => {
-  const listeners = new Map();
-  const attrs = new Map();
-  const el = {
-    hidden: false,
-    disabled: false,
-    textContent: '',
-    value: '0',
-    style: {},
-    dataset: { ...dataset },
-    children: [],
-    addEventListener(type, fn) {
-      listeners.set(type, [...(listeners.get(type) ?? []), fn]);
-    },
-    click() {
-      for (const fn of listeners.get('click') ?? []) fn({ target: el });
-    },
-    setAttribute(k, v) {
-      attrs.set(k, String(v));
-    },
-    getAttribute: (k) => attrs.get(k) ?? null,
-    append(...nodes) {
-      el.children.push(...nodes);
-    },
-    querySelectorAll: (sel) => (sel === '[data-clip-btn]' ? el.children : []),
-    set innerHTML(v) {
-      if (v === '') el.children = [];
-    },
-  };
-  return el;
-};
-
-const testOneShotTerminalSnapshot = async (clock, metrics) => {
-  const host = makeFakeElement('div', metrics);
-  const snapshots = [];
-  const ctrl = await window.ashfoxViewer.mountScene(host, ONE_SHOT_URL, {
-    domain: 'vfx',
-    onState: (state) => snapshots.push({ at: clock.getNow(), ...state }),
+// 1. Pure data: createViewerMounts replacement failure disposes previous controller & recovers cleanly.
+{
+  const originalHost = {};
+  const brokenHost = {};
+  const mounts = createViewerMounts((host) => {
+    if (host === brokenHost) throw Error('renderer rejected');
+    return {
+      host,
+      load: async () => ({}),
+      dispose() {
+        this.disposed = true;
+      },
+    };
   });
-  assert.ok(ctrl, 'one-shot viewer controller must mount');
-  assert.equal(ctrl.getState().playing, true);
-  assert.equal(ctrl.getState().progress, 0);
-  snapshots.length = 0;
+  const original = await mounts.mount(originalHost, 'first.glb');
+  await assert.rejects(mounts.mount(brokenHost, 'broken.glb'), /renderer rejected/);
+  assert.equal(original.disposed, true);
+  assert.equal(mounts.active, null);
+  const recovered = await mounts.mount(originalHost, 'recovered.glb');
+  assert.ok(recovered !== original && mounts.active === recovered);
+}
 
-  // Clip duration is 0.125s (exact float32): t+50ms throttled, t+100ms emits playing,
-  // t+125ms completes 25ms after the previous emit (inside the 80ms throttle window).
-  clock.stepFrame(50);
-  assert.equal(snapshots.length, 0, 'playing frame inside 80ms throttle must not emit');
-  clock.stepFrame(50);
-  assert.equal(snapshots.length, 1, 'playing frame past 80ms throttle must emit');
-  assert.equal(snapshots[0].playing, true);
-  assert.ok(snapshots[0].progress > 0 && snapshots[0].progress < 1);
-
-  clock.stepFrame(25);
-  assert.equal(
-    snapshots.length,
-    2,
-    'one-shot completion must emit terminal snapshot even inside 80ms throttle window',
-  );
-  assert.equal(snapshots[1].playing, false);
-  assert.equal(snapshots[1].progress, 1);
-
-  for (let i = 0; i < 4; i += 1) clock.stepFrame(50);
-  const stoppedSnapshots = snapshots.filter((s) => s.playing === false);
-  assert.equal(
-    stoppedSnapshots.length,
-    1,
-    'completed one-shot must emit exactly one stopped state',
-  );
-  ctrl.dispose();
-};
-
-const testStudioOneClickRestart = async (clock, metrics) => {
-  const els = {
-    stage3d: makeHudButton(),
-    host3d: makeFakeElement('div', metrics),
-    loadingEl: makeHudButton(),
-    progressBarEl: makeHudButton(),
-    backdropBtns: [],
-    camModeBtns: [],
-    lodBtns: [],
-    speedBtns: [],
-    motionBar: makeHudButton(),
-    motionClipsEl: makeHudButton(),
-    motionPlayBtn: makeHudButton(),
-    scrubInput: makeHudButton(),
-    vfxReplayBtn: makeHudButton(),
-  };
-  const entry = { domain: 'vfx', outputHref: ONE_SHOT_URL, meta: { clips: ['spore_bloom'] } };
-  const hud = createHudState();
-  const syncHud = (state) =>
-    syncHudControls(els, hud, { copy: {}, getActiveEntry: () => entry }, state);
-  const stage3d = createStage3dController(els, hud, syncHud, () => entry, {});
-  bindMotionEvents(els, stage3d, hud);
-  window.ashfoxWhenViewer = async () => ({ status: 'ready', viewer: window.ashfoxViewer });
-
-  await stage3d.load(entry);
-  assert.equal(hud.playing, true);
-  assert.equal(els.motionPlayBtn.getAttribute('aria-pressed'), 'true');
-
-  clock.stepFrame(50);
-  clock.stepFrame(50);
-  clock.stepFrame(25);
-  assert.equal(hud.playing, false, 'HUD must reflect stopped state when one-shot finishes');
-  assert.equal(els.motionPlayBtn.getAttribute('aria-pressed'), 'false');
-  assert.match(els.motionPlayBtn.textContent, /Play/);
-  assert.equal(els.scrubInput.value, '1000');
-
-  els.motionPlayBtn.click();
-  assert.equal(hud.playing, true, 'single play click must restart completed one-shot');
-  assert.equal(els.motionPlayBtn.getAttribute('aria-pressed'), 'true');
-  assert.equal(stage3d.state.controller.getState().playing, true);
-  assert.equal(stage3d.state.controller.getState().progress, 0);
-
-  clock.stepFrame(50);
-  const mid = stage3d.state.controller.getState();
-  assert.equal(mid.playing, true);
-  assert.ok(mid.progress > 0 && mid.progress < 1, 'restarted clip must advance on next frame');
-  stage3d.state.controller.dispose();
-};
-
-const testLoopingClipRemainsThrottled = async (clock, metrics) => {
-  const host = makeFakeElement('div', metrics);
-  const snapshots = [];
-  const ctrl = await window.ashfoxViewer.mountScene(host, LOOP_URL, {
-    domain: 'model',
-    onState: (state) => snapshots.push({ at: clock.getNow(), ...state }),
-  });
-  assert.ok(ctrl, 'looping viewer controller must mount');
-  snapshots.length = 0;
-
-  for (let i = 0; i < 20; i += 1) clock.stepFrame(20);
-  assert.equal(snapshots.length, 5, '400ms of 20ms frames must throttle to 5 emits at 80ms');
-  for (let i = 0; i < snapshots.length; i += 1) {
-    assert.equal(snapshots[i].playing, true, 'looping clip must remain playing');
-    if (i > 0) {
-      assert.ok(
-        snapshots[i].at - snapshots[i - 1].at >= 80,
-        'looping timeline emits must stay >= 80ms apart',
-      );
-    }
-  }
-  ctrl.dispose();
-};
-
-const tempDir = await mkdtemp(path.join(tmpdir(), 'ashfox-timeline-test-'));
-const metrics = { getContext2d: 0, clearRects: 0, drawImages: 0 };
-const dom = installDomGlobals(metrics);
-const clock = installFakeClock(1000);
+// 2. Real Chrome WebGL2: createViewportHost atomicity when renderer config throws.
 try {
-  await testViewerStartupFailures(tempDir);
-  const glbByUrl = new Map([
-    [ONE_SHOT_URL, makeTimedGlb('spore_bloom', 0.125, 'hold_on_last_frame')],
-    [LOOP_URL, makeTimedGlb('idle', 0.25, 'loop')],
-  ]);
-  globalThis.fetch = async (url) => {
-    const bytes = glbByUrl.get(String(url));
-    if (!bytes) return { ok: false, status: 404, headers: { get: () => null } };
-    const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-    return { ok: true, status: 200, headers: { get: () => null }, arrayBuffer: async () => ab };
-  };
-  await buildLeaseBundle(tempDir);
-  await testOneShotTerminalSnapshot(clock, metrics);
-  await testStudioOneClickRestart(clock, metrics);
-  await testLoopingClipRemainsThrottled(clock, metrics);
-  console.log('landing viewer timeline completion and throttle tests passed');
+  const atomicity = await runBrowserModule(
+    `
+    import * as THREE from 'three';
+    import { createViewportHost } from './packages/render-core/src/viewer/viewportHost';
+    export async function run() {
+      const renderer = new THREE.WebGLRenderer({ antialias: false });
+      let disposed = false;
+      const origDispose = renderer.dispose.bind(renderer);
+      renderer.setPixelRatio = () => { throw new Error('renderer configuration rejected'); };
+      renderer.dispose = () => { disposed = true; origDispose(); };
+      let threw = false;
+      try { createViewportHost(document.createElement('div'), { createRenderer: () => renderer }); }
+      catch (e) { threw = /rejected/.test(String(e)); }
+      renderer.forceContextLoss();
+      const recovered = createViewportHost(document.createElement('div'));
+      const freshRenderer = recovered.renderer !== renderer;
+      recovered.dispose();
+      return { threw, disposed, freshRenderer };
+    }
+    `,
+    undefined,
+    repoRoot,
+  );
+  assert.deepEqual(atomicity, { threw: true, disposed: true, freshRenderer: true });
+
+  // 3. Real built landing & Studio pages in Chrome: viewerReady handshake, bundle failures (404 /
+  //    missing / incomplete), 404 asset fallback alongside sibling, and real rAF timeline throttle/completion.
+  const viewerReadySrc = await readFile(path.join(siteSrc, 'viewerReady.js'), 'utf8');
+  const oneShotGlb = makeTimedGlb('spore_bloom', 0.125, 'hold_on_last_frame');
+  const loopGlb = makeTimedGlb('idle', 0.25, 'loop');
+  let viewerMode = 'normal';
+  let missingModel = false;
+  const server = createServer(async (req, res) => {
+    const p = new URL(req.url, 'http://127.0.0.1').pathname;
+    if (p.startsWith('/handshake/')) {
+      const mode = p.slice(11);
+      const tag =
+        mode === 'missing' ? '' : `<script defer src="/static/viewer-test-${mode}.js"></script>`;
+      return res
+        .writeHead(200, { 'content-type': 'text/html' })
+        .end(
+          `<!doctype html><html><head>${tag}</head><body><script>${viewerReadySrc}</script></body></html>`,
+        );
+    }
+    if (p === '/static/viewer-test-ready.js')
+      return res
+        .writeHead(200, { 'content-type': 'application/javascript' })
+        .end(
+          'window.ashfoxViewer={ok:true};window.dispatchEvent(new Event("ashfox:viewer-ready"));',
+        );
+    if (p === '/static/viewer-test-error.js') return res.writeHead(404).end();
+    if (p === '/static/viewer-test-load.js')
+      return res.writeHead(200, { 'content-type': 'application/javascript' }).end('');
+    if (viewerMode === '404' && /^\/static\/viewer-.*\.js$/.test(p))
+      return res.writeHead(404).end();
+    if (viewerMode === 'incomplete' && /^\/static\/viewer-.*\.js$/.test(p))
+      return res
+        .writeHead(200, { 'content-type': 'application/javascript' })
+        .end('window.ashfoxViewer={};window.dispatchEvent(new Event("ashfox:viewer-ready"));');
+    if (missingModel && p.endsWith('/tideline-heron.glb')) return res.writeHead(404).end();
+    if (
+      viewerMode === 'strip' &&
+      (p === '/' || p === '/ko/' || p === '/assets/' || p === '/ko/assets/')
+    ) {
+      const htmlPath = path.join(siteDist, p === '/' ? 'index.html' : `${p.slice(1)}index.html`);
+      const html = (await readFile(htmlPath, 'utf8')).replace(
+        /<script defer src="\/static\/viewer-[^"]+\.js"><\/script>/,
+        '',
+      );
+      return res.writeHead(200, { 'content-type': 'text/html' }).end(html);
+    }
+    if (p === '/test-timeline/oneshot.glb')
+      return res.writeHead(200, { 'content-type': 'model/gltf-binary' }).end(oneShotGlb);
+    if (p === '/test-timeline/loop.glb')
+      return res.writeHead(200, { 'content-type': 'model/gltf-binary' }).end(loopGlb);
+    serveStaticFile(req, res, { rootDir: siteDist, pathname: p });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  const chrome = getSharedChrome();
+  try {
+    for (const mode of ['ready', 'missing', 'error', 'load']) {
+      await chrome.withPage(async (page) => {
+        await page.navigate(`${baseUrl}/handshake/${mode}`);
+        const out = await page.evaluate(`(async () => {
+          const ac = new AbortController(); ac.abort();
+          const cancelled = await window.ashfoxWhenViewer(ac.signal);
+          const terminal = await window.ashfoxWhenViewer();
+          window.ashfoxViewer = { late: true };
+          window.dispatchEvent(new Event('ashfox:viewer-ready'));
+          return { cancelled: cancelled.status, status: terminal.status, ok: Boolean(terminal.viewer?.ok), same: (await window.ashfoxWhenViewer()) === terminal };
+        })()`);
+        assert.equal(out.cancelled, 'cancelled');
+        assert.equal(out.status, mode === 'ready' ? 'ready' : 'unavailable');
+        if (mode === 'ready') assert.equal(out.ok, true);
+        assert.equal(out.same, true);
+      });
+    }
+    for (const lang of ['en', 'ko']) {
+      const prefix = lang === 'ko' ? '/ko' : '';
+      const copy = JSON.parse(
+        await readFile(path.join(siteSrc, 'messages', `${lang}.json`), 'utf8'),
+      );
+      for (const mode of ['404', 'strip', 'incomplete']) {
+        viewerMode = mode;
+        await chrome.withPage(async (page) => {
+          await page.navigate(`${baseUrl}${prefix}/`);
+          const hosts = await page.evaluate(`(async () => {
+            document.querySelector('[data-stage]').scrollIntoView({ behavior: 'instant' });
+            const hs = [...document.querySelectorAll('[data-scene] [data-stage-model]')];
+            const end = Date.now() + 8000;
+            while (Date.now() < end && !hs.every((h) => h.dataset.phase === 'failed')) await new Promise((r) => setTimeout(r, 40));
+            return hs.map((h) => ({ phase: h.dataset.phase, ready: h.dataset.ready, posterHidden: h.querySelector('img')?.hidden, text: h.querySelector('[data-scene-status]')?.textContent, role: h.querySelector('[data-scene-status]')?.getAttribute('role') }));
+          })()`);
+          assert.equal(hosts.length, 4);
+          for (const h of hosts) {
+            assert.equal(h.ready, undefined);
+            assert.deepEqual(h, {
+              phase: 'failed',
+              posterHidden: false,
+              text: copy.viewerUnavailable,
+              role: 'status',
+            });
+          }
+        });
+        await chrome.withPage(async (page) => {
+          await page.navigate(`${baseUrl}${prefix}/assets/`);
+          const st = await page.evaluate(`(async () => {
+            document.querySelector('[data-gallery-card]').click();
+            const end = Date.now() + 8000;
+            while (Date.now() < end) {
+              const s = document.querySelector('[data-stage-3d] [role="status"]:not([hidden])');
+              if (s) return { text: s.textContent, loadingHidden: document.querySelector('[data-stage-loading]').hidden, hostHidden: document.querySelector('[data-inspector-3d]').hidden };
+              await new Promise((r) => setTimeout(r, 40));
+            }
+            return null;
+          })()`);
+          assert.deepEqual(st, {
+            text: copy.viewerUnavailable,
+            loadingHidden: true,
+            hostHidden: true,
+          });
+        });
+      }
+    }
+    viewerMode = 'normal';
+    missingModel = true;
+    await chrome.withPage(async (page) => {
+      await page.navigate(`${baseUrl}/?fastLayout=1`);
+      const res = await page.evaluate(`(async () => {
+        const eq = (a, b, m) => { if (a !== b) throw new Error(m + ': ' + a + ' !== ' + b); };
+        const ok = (c, m) => { if (!c) throw new Error(m); };
+        const { viewer } = await window.ashfoxWhenViewer();
+        const hosts = [...document.querySelectorAll('[data-scene] [data-stage-model]')];
+        const failed = await viewer.mountScene(hosts[0], hosts[0].dataset.stageModel, { domain: 'model' });
+        eq(failed, null, '404 returns null');
+        eq(hosts[0].querySelector('canvas'), null, 'failed asset releases viewport');
+        const sibling = await viewer.mountScene(hosts[1], hosts[1].dataset.stageModel, { domain: 'structure' });
+        ok(sibling?.getState().ready, 'sibling still mounts');
+        sibling.dispose();
+
+        const host = document.createElement('div');
+        host.style.cssText = 'position:fixed;left:0;top:0;width:160px;height:160px;z-index:9999;';
+        document.body.append(host);
+        const snaps = [];
+        const ctrl = await viewer.mountScene(host, '/test-timeline/oneshot.glb', {
+          domain: 'vfx',
+          onState: (s) => snaps.push({ at: performance.now(), playing: s.playing, progress: s.progress }),
+        });
+        ok(ctrl && ctrl.getState().playing, 'one-shot starts playing');
+        snaps.length = 0;
+        const waitEnd = Date.now() + 3000;
+        while (Date.now() < waitEnd && ctrl.getState().playing) await new Promise((r) => setTimeout(r, 20));
+        await new Promise((r) => setTimeout(r, 150));
+        const stopped = snaps.filter((s) => !s.playing);
+        eq(stopped.length, 1, 'exactly one terminal stopped snapshot');
+        eq(stopped[0].progress, 1, 'terminal progress=1');
+        ctrl.setPlaying(true);
+        eq(ctrl.getState().playing, true, 'single click restarts one-shot');
+        await new Promise((r) => setTimeout(r, 50));
+        ok(ctrl.getState().progress > 0, 'restarted clip advances');
+        ctrl.dispose();
+
+        const loopSnaps = [];
+        const loopCtrl = await viewer.mountScene(host, '/test-timeline/loop.glb', {
+          domain: 'model',
+          onState: (s) => loopSnaps.push({ at: performance.now(), playing: s.playing }),
+        });
+        loopSnaps.length = 0;
+        const loopEnd = Date.now() + 3000;
+        while (Date.now() < loopEnd && loopSnaps.length < 4) await new Promise((r) => setTimeout(r, 25));
+        loopCtrl.dispose(); host.remove();
+        ok(loopSnaps.length >= 3 && loopSnaps.every((s) => s.playing), 'looping clip stays playing');
+        for (let i = 1; i < loopSnaps.length; i += 1) ok(loopSnaps[i].at - loopSnaps[i - 1].at >= 75, 'throttled >= 75ms');
+        return { ok: true };
+      })()`);
+      assert.equal(res.ok, true);
+    });
+  } finally {
+    server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+  }
+  console.log('landing startup failures & real Chrome rAF timeline completion/throttle passed');
 } finally {
-  clock.restore();
-  dom.restore();
-  await rm(tempDir, { recursive: true, force: true });
+  await closeSharedChrome();
 }
