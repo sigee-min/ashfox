@@ -58,7 +58,11 @@ export interface SpriteProduct {
 }
 
 export type SpriteBuild =
-  | { readonly ok: true; readonly sourceHash: string; readonly products: readonly SpriteProduct[] }
+  | {
+      readonly ok: true;
+      readonly sourceHash: string;
+      readonly products: readonly SpriteProduct[];
+    }
   | { readonly ok: false; readonly diagnostics: readonly SpriteDiagnostic[] };
 
 export interface TelemetryDraft {

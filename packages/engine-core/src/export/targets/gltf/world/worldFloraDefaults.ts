@@ -5,7 +5,7 @@ import {
   type FloraCellId,
 } from '../../../../project/directory/worldFlora';
 import { createSpriteWorkspaceCache } from '../../../../compiler/directory/workspace';
-import type { compileWorkspaceSprite } from '../../../../compiler/directory/models';
+import type { compileWorkspaceSprite } from '../../../../compiler/directory/sprite';
 import type { SpriteProduct } from '../../../../compiler/sprite/contract';
 import { createLazyValue } from '../../../../lazy';
 

@@ -18,7 +18,7 @@ import { SPRITE_SIZES as spriteSizes } from '../project/sprite/contract';
 
 export { readSpriteDocument } from '../project/sprite/read';
 export { compileSpriteDocument, spritePreviewPng } from '../compiler/sprite/compile';
-export { compileExportedModuleTile, type SpriteLookupCache } from '../compiler/directory/models';
+export { compileExportedModuleTile, type SpriteLookupCache } from '../compiler/directory/sprite';
 export { SPRITE_POLICY, SPRITE_PROFILES, SpriteInputError } from '../project/sprite/contract';
 export const SPRITE_SIZES: ReadonlySet<number> = spriteSizes;
 export type { SpriteProfile } from '../project/sprite/contract';
@@ -131,7 +131,7 @@ export { emitVfxRuntimeSpec } from '../vfx/specEmit';
 export { VfxInputError } from '../project/vfx/contract';
 export { parseVfxSource } from '../project/vfx/source';
 export { rollWorldEncounter } from '../sdk/encounterRoll';
-export { vfxExportWarnings } from '../compiler/directory/models';
+export { vfxExportWarnings } from '../compiler/directory/vfx';
 export { parseWorldSource, WorldInputError } from '../project/world';
 export {
   solveArmTwoBoneIk,

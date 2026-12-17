@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import * as rig from '../../src/compiler/program/asset/rig';
 import * as retarget from '../../src/animation/retarget';
 import * as sprawl from '../../src/animation/deathSprawl';
-import * as charts from '../../src/compiler/program/asset/textureCompose';
+import * as charts from '../../src/compiler/program/asset/texture/compose';
 import {
   DEFAULT_CHART_PBR,
   type ChartPbrSettings,
-} from '../../src/compiler/program/asset/textureCompose';
-import { readGrainModeProperty } from '../../src/compiler/program/asset/textureRaster';
+} from '../../src/compiler/program/asset/texture/ao';
+import { readGrainModeProperty } from '../../src/compiler/program/asset/texture/raster';
 import {
   showcaseEntryNames,
   loadSlicedShowcaseWorkspace,

@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { createWorldLighting } from '../../../library/sdk/three/adapters/v185';
 import { testModelWorkspace } from '../support/propbundle';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
-import { compileDirectoryStructure } from '../../src/compiler/directory/models';
+import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import { parseWorldSource } from '../../src/project/world';
 import { bareGrid, fixture } from '../support/trimprobe';
@@ -195,9 +195,18 @@ const testLocalLighting = () => {
   raw.voxels[0] = 1;
   raw.voxels[4] = 1;
   raw.voxels[raw.voxels.length - 1] = 1;
-  const outer = { ...fixture.rooms[0]!, from: [0, 0, 0] as const, to: [10, 5, 10] as const };
+  const outer = {
+    ...fixture.rooms[0]!,
+    from: [0, 0, 0] as const,
+    to: [10, 5, 10] as const,
+  };
   const porch = { ...outer, to: [1, 1, 1] as const, enclosed: false };
-  const tie = { ...porch, from: [4, 0, 0] as const, to: [5, 1, 1] as const, enclosed: true };
+  const tie = {
+    ...porch,
+    from: [4, 0, 0] as const,
+    to: [5, 1, 1] as const,
+    enclosed: true,
+  };
   let reads = 0;
   const grid = {
     ...raw,

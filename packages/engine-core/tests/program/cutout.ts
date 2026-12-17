@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import '../../src/sdk/library';
 import { decodePngBytesRgba } from '../../src';
-import { compileWorkspaceSprite } from '../../src/compiler/directory/models';
+import { compileWorkspaceSprite } from '../../src/compiler/directory/sprite';
 import { standardFloraPathMap } from '../../src/project/directory/worldFlora';
 import { createDefaultFloraSprites } from '../../src/export/targets/gltf/world/worldFloraDefaults';
 import { buildFloraAtlasPng } from '../../src/export/targets/gltf/world/worldFloraTex';
@@ -65,7 +65,10 @@ const thin = (red: number, green: number) => {
         ((x - 32) ** 2 + (y - 32) ** 2 < 196 && (x - 32) ** 2 + (y - 32) ** 2 > 25);
       p.set(blade ? [red, green, 0, y === 1 ? 123 : 255] : [0, 0, 255, 0], 4 * (64 * y + x));
     }
-  return { ...defaults.get('short_grass')!(), raster: createCanonicalTextureRaster(64, 64, p) };
+  return {
+    ...defaults.get('short_grass')!(),
+    raster: createCanonicalTextureRaster(64, 64, p),
+  };
 };
 const sprites = new Map([
   ['short_grass', thin(255, 0)],

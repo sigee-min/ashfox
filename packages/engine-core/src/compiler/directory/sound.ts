@@ -48,7 +48,13 @@ interface SoundGraphState {
       Record<
         string,
         Readonly<
-          Record<string, { readonly value: number | string | boolean; readonly unit?: string }>
+          Record<
+            string,
+            {
+              readonly value: number | string | boolean;
+              readonly unit?: string;
+            }
+          >
         >
       >
     >
@@ -172,7 +178,11 @@ const resolveNamedDecl = (
     );
   }
   state.usedDecls.add(`${targetPath}\u0000${declKind}\u0000${hit.id}`);
-  return { ...importScope(state, scope, imp, targetPath), id: hit.id, value: hit.value };
+  return {
+    ...importScope(state, scope, imp, targetPath),
+    id: hit.id,
+    value: hit.value,
+  };
 };
 
 const allocateVoiceId = (state: SoundGraphState, decl: ResolvedSoundDecl): string => {
@@ -297,7 +307,11 @@ const resolveRecipeGraph = (state: SoundGraphState) => {
     state.usedDecls.add(`${state.entryPath}\u0000sequence\u0000${seq.id}`);
     const ref = seq.value.$seq;
     if (typeof ref !== 'string') {
-      const local = resolveSequenceSteps(state, { ...scope, id: seq.id, value: seq.value });
+      const local = resolveSequenceSteps(state, {
+        ...scope,
+        id: seq.id,
+        value: seq.value,
+      });
       return { ...local, id: seq.id };
     }
     // Each reference is qualified by its import alias in this entry's scope.

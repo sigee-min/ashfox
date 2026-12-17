@@ -1,7 +1,7 @@
 import { diningSeats, socketModel } from '../support/facing';
 import { houseFiles, rotations } from './snapshothouse';
 import { createDirectoryWorkspaceCache } from '../../src/compiler/directory/workspace';
-import { compileDirectoryStructure } from '../../src/compiler/directory/models';
+import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { cell } from '../support/blocks';
 import { exportStructureNbt } from '../../src/export/minecraft/nbt';
@@ -296,7 +296,12 @@ const testHeadroomAndReachabilityShareOneAnswer = (): void => {
   assert.deepEqual(gate.targets, ['south->st']);
 };
 const testDiningSeatsSurroundTable = (): void => {
-  const room = { ...BASE_ROOM, bounds_to: [14, 5, 14] as const, openings: [], stairs: [] };
+  const room = {
+    ...BASE_ROOM,
+    bounds_to: [14, 5, 14] as const,
+    openings: [],
+    stairs: [],
+  };
   for (const facing of ['north', 'east', 'south', 'west'] as const) {
     for (const [size, seat_count, sides] of [
       [[3, 1], 8, 4],
@@ -317,7 +322,12 @@ const testDiningSeatsSurroundTable = (): void => {
         props: [
           table,
           ...diningSeats(table, seat_count),
-          { id: 'lone', ...socketModel('std.sit', 1, 1), at: [2, 1, 11], facing: 'north' },
+          {
+            id: 'lone',
+            ...socketModel('std.sit', 1, 1),
+            at: [2, 1, 11],
+            facing: 'north',
+          },
         ],
       });
       const placed = solved.resolved_room.props!.find((p) => p.id === 't')!;

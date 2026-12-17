@@ -4,7 +4,7 @@ import { publishReadonly } from '../../src/readonlyBuffer';
 import type { WorldStructureRef } from '../../src/compiler/world/contract';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { createDirectoryWorkspaceCache } from '../../src/compiler/directory/workspace';
-import { compileDirectoryStructure } from '../../src/compiler/directory/models';
+import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import { parseWorldSource } from '../../src/project/world';
 import { treeSource } from './stamps';

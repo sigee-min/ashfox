@@ -7,9 +7,9 @@ import {
 } from '../../src';
 import { createSpriteWorkspaceCache } from '../../src/compiler/directory/workspace';
 import { prepareDirectorySound } from '../../src/compiler/directory/sound';
-import { compileWorkspaceSprite } from '../../src/compiler/directory/models';
-import { compileDirectoryStructure } from '../../src/compiler/directory/models';
-import { compileDirectoryVfx } from '../../src/compiler/directory/models';
+import { compileWorkspaceSprite } from '../../src/compiler/directory/sprite';
+import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
+import { compileDirectoryVfx } from '../../src/compiler/directory/vfx';
 import { analyzeModularityFile } from '../../src/hooks/modularityScan';
 import type { DirectoryFile } from '../../src/project/directory/contract';
 import { parseAssetSource } from '../../src/project/program/asset/parse';

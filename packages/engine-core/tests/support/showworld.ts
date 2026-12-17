@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
-import { compileDirectoryStructure } from '../../src/compiler/directory/models';
+import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
 import { prepareWorldWorkspaceEntry } from '../../src/compiler/directory/compileWorld';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { readDirectoryWorkspace } from '../../src/project/directory/read';

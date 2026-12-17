@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { evaluateAssetQuality } from '../../src';
-import * as compose from '../../src/compiler/program/asset/textureCompose';
-import type { PreparedTexture } from '../../src/compiler/program/asset/textureCompose';
+import type { PreparedTexture } from '../../src/compiler/program/asset/texture/ao';
+import * as compose from '../../src/compiler/program/asset/texture/compose';
 import type { ProgramChartStatement } from '../../src/project/program/syntax/contract';
 import { parseSurfaceColor } from '../../src/textures/color';
 import { hexToOklch } from '../../src/textures/oklch';

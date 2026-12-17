@@ -56,7 +56,10 @@ import type { SpriteBuild } from '../sprite/contract';
 import type { EvaluatedStructureResult } from '../structure/contract';
 
 export type FilesByPath = ReadonlyMap<string, DirectoryFile>;
-export type DirectoryEntry = { readonly entry: WorkspaceEntrySelector; readonly path: string };
+export type DirectoryEntry = {
+  readonly entry: WorkspaceEntrySelector;
+  readonly path: string;
+};
 
 export interface DirectoryFailure {
   readonly ok: false;
@@ -177,7 +180,12 @@ export const entryKey = (entry: {
 }): string => JSON.stringify([entry.packageName, entry.entryName]);
 
 export const sortDirectoryProducts = <
-  T extends { readonly entry: { readonly packageName: string; readonly entryName: string } },
+  T extends {
+    readonly entry: {
+      readonly packageName: string;
+      readonly entryName: string;
+    };
+  },
 >(
   products: T[],
 ): T[] => products.sort((a, b) => compareText(entryKey(a.entry), entryKey(b.entry)));
@@ -222,7 +230,10 @@ export const assertSourceBudget = (
 ): ((bundledSource: string) => void) => {
   if (files.length > MAX_WORKSPACE_FILES + MAX_STD_FILES) budgetExceeded();
   if (files.length > MAX_WORKSPACE_FILES) assertWorkspacePathCount(files, bundledLibraries);
-  const remainingFiles = { workspace: MAX_WORKSPACE_FILES, stdlib: MAX_STD_FILES };
+  const remainingFiles = {
+    workspace: MAX_WORKSPACE_FILES,
+    stdlib: MAX_STD_FILES,
+  };
   let remainingBytes = MAX_WORKSPACE_SOURCE_BYTES;
   const consume = (source: string, budget: 'workspace' | 'stdlib') => {
     if (remainingFiles[budget] === 0) budgetExceeded();
@@ -507,7 +518,9 @@ export const directoryCompilationExportsCheck = (
   config: DirectoryWorkspace,
   productsByEntry: ReadonlyMap<
     string,
-    { readonly kind: 'sprite' | 'model' | 'sound' | 'structure' | 'vfx' | 'world' }
+    {
+      readonly kind: 'sprite' | 'model' | 'sound' | 'structure' | 'vfx' | 'world';
+    }
   >,
   soundsOf: (entry: WorkspaceEntrySelector) => readonly { readonly variant: string }[] | undefined,
 ): void => {
@@ -553,7 +566,12 @@ export const resolveDirectoryHooks = (
   const res = compileHooksForWorkspaceFile(entryPath, filesByPath, context, moduleAliases);
   for (const p of res.referencedPaths) nonModelPaths?.add(p);
   if (!res.ok)
-    return { failure: { ok: false, diagnostics: res.diagnostics.map(hookSourceFailure) } };
+    return {
+      failure: {
+        ok: false,
+        diagnostics: res.diagnostics.map(hookSourceFailure),
+      },
+    };
   return { hooks: hasHooksContent(res.document) ? res.document : undefined };
 };
 

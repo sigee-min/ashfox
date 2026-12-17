@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { describeVirtualModule, virtualLibraryLogicalPath, type DirectoryFile } from '../../src';
 import { decodePngBytesRgba } from '../../src/audit/raster/pngDecode';
-import { compileExportedModuleTile } from '../../src/compiler/directory/models';
+import { compileExportedModuleTile } from '../../src/compiler/directory/sprite';
 import { sourceTable } from '../../src/export/targets/gltf/world/surfaceRegistry';
 import {
   TERRAIN_TILE_PX,

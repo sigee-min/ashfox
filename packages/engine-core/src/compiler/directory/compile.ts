@@ -23,15 +23,10 @@ import { attachPreviewCameras, resolveCameraViews } from '../camera/views';
 import { createPresetLookResolver, resolveLook } from '../look/resolve';
 import type { SpriteProduct } from '../sprite/contract';
 import type { StructureAuditEvaluator, StructureProduct } from '../structure/contract';
-import {
-  compileDirectoryStructure,
-  compileDirectoryVfx,
-  compileModels,
-  compileWorkspaceSprite,
-  vfxExportWarnings,
-  type ModelCompileFailure,
-  type ModelCompileProduct,
-} from './models';
+import { compileModels, type ModelCompileFailure, type ModelCompileProduct } from './models';
+import { compileWorkspaceSprite } from './sprite';
+import { compileDirectoryStructure } from './structure';
+import { compileDirectoryVfx, vfxExportWarnings } from './vfx';
 import { compilePreparedSound, prepareSoundGraph } from './sound';
 import {
   assertSoundWorkspaceBudget,
@@ -161,6 +156,33 @@ const validateEntryDeclarations = (
   );
 };
 
+const finishSimpleEntry = <TW extends EntryProductBase & { readonly kind: 'world' }>(
+  kind: 'sprite' | 'sound',
+  id: string,
+  outputs: Parameters<typeof validateAssetDeclarations>[1],
+  previews: Parameters<typeof validateAssetDeclarations>[2],
+  entry: DirectoryEntry,
+  filesByPath: FilesByPath,
+  paths: Iterable<string>,
+  payload:
+    | { readonly kind: 'sprite'; readonly sprite: SpriteProduct }
+    | { readonly kind: 'sound'; readonly sounds: readonly SoundProduct[] },
+  output: EntryLoopOutput<TW>,
+): DirectoryFailure | null => {
+  const declarations = validateEntryDeclarations(kind, id, outputs, previews, entry, filesByPath);
+  const resolvedHooks = resolveDirectoryHooks(entry.path, filesByPath, output.nonModelPaths);
+  if (resolvedHooks.failure) return resolvedHooks.failure;
+  output.products.push({
+    ...payload,
+    entry: entry.entry,
+    sourcePath: entry.path,
+    declarations,
+    ...(resolvedHooks.hooks ? { hooks: resolvedHooks.hooks } : {}),
+  });
+  for (const p of paths) output.nonModelPaths.add(p);
+  return null;
+};
+
 const compileSpriteOrSound = <TW extends EntryProductBase & { readonly kind: 'world' }>(
   kind: 'sprite' | 'sound',
   entry: DirectoryEntry,
@@ -172,51 +194,37 @@ const compileSpriteOrSound = <TW extends EntryProductBase & { readonly kind: 'wo
   if (kind === 'sprite') {
     const spriteCache = cache ?? createSpriteWorkspaceCache();
     const { result, paths } = compileWorkspaceSprite(filesByPath, entry.path, spriteCache);
-    if (!result.ok) return { ok: false, diagnostics: result.diagnostics.flatMap(inputFailures) };
+    if (!result.ok)
+      return {
+        ok: false,
+        diagnostics: result.diagnostics.flatMap(inputFailures),
+      };
     const sprite = result.products[0]!;
     const unit = spriteCache.spriteUnits.get(entry.path)!;
-    const declarations = validateEntryDeclarations(
+    return finishSimpleEntry(
       'sprite',
       sprite.id,
       unit.outputs,
       unit.previews,
       entry,
       filesByPath,
+      paths,
+      { kind: 'sprite', sprite },
+      output,
     );
-    const resolvedHooks = resolveDirectoryHooks(entry.path, filesByPath, output.nonModelPaths);
-    if (resolvedHooks.failure) return resolvedHooks.failure;
-    output.products.push({
-      kind: 'sprite',
-      entry: entry.entry,
-      sourcePath: entry.path,
-      sprite,
-      declarations,
-      ...(resolvedHooks.hooks ? { hooks: resolvedHooks.hooks } : {}),
-    });
-    for (const p of paths) output.nonModelPaths.add(p);
-    return null;
   }
   const compiled = compilePreparedSound(preparedSounds.get(entry.path)!, entry.path);
-  const declarations = validateEntryDeclarations(
+  return finishSimpleEntry(
     'sound',
     compiled.unit.id,
     compiled.unit.outputs,
     compiled.unit.previews,
     entry,
     filesByPath,
+    compiled.soundPaths,
+    { kind: 'sound', sounds: compiled.sounds },
+    output,
   );
-  const resolvedHooks = resolveDirectoryHooks(entry.path, filesByPath, output.nonModelPaths);
-  if (resolvedHooks.failure) return resolvedHooks.failure;
-  output.products.push({
-    kind: 'sound',
-    entry: entry.entry,
-    sourcePath: entry.path,
-    sounds: compiled.sounds,
-    declarations,
-    ...(resolvedHooks.hooks ? { hooks: resolvedHooks.hooks } : {}),
-  });
-  for (const p of compiled.soundPaths) output.nonModelPaths.add(p);
-  return null;
 };
 
 const compileStructureOrWorld = <TW extends EntryProductBase & { readonly kind: 'world' }>(
@@ -354,29 +362,25 @@ const evaluateCueLinks = <TW extends EntryProductBase & { readonly kind: 'world'
       );
     }
   }
-  const diagnostics = validateDirectoryCueLinks(config, { sounds, vfx, models });
+  const diagnostics = validateDirectoryCueLinks(config, {
+    sounds,
+    vfx,
+    models,
+  });
+  const mapCue = (d: (typeof diagnostics)[number]) => ({
+    ...diagnosticDetails(d),
+    code: d.code,
+    file: d.source?.path ?? '.ashfoxworkspace',
+    message: d.message,
+    ...(d.hint !== undefined ? { hint: d.hint } : {}),
+  });
   const errors = diagnostics.filter((d) => d.severity === 'error');
-  if (errors.length > 0) {
-    return {
-      ok: false,
-      diagnostics: errors.map((d) => ({
-        ...diagnosticDetails(d),
-        code: d.code,
-        file: d.source?.path ?? '.ashfoxworkspace',
-        message: d.message,
-        ...(d.hint !== undefined ? { hint: d.hint } : {}),
-      })),
-    };
-  }
+  if (errors.length > 0) return { ok: false, diagnostics: errors.map(mapCue) };
   return {
     ok: true,
     warnings: diagnostics.map((d) => ({
       severity: 'warning' as const,
-      ...diagnosticDetails(d),
-      code: d.code,
-      file: d.source?.path ?? '.ashfoxworkspace',
-      message: d.message,
-      ...(d.hint !== undefined ? { hint: d.hint } : {}),
+      ...mapCue(d),
     })),
   };
 };

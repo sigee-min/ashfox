@@ -13,8 +13,8 @@ import {
   virtualLibraryLogicalPath,
   type DirectoryFile,
 } from '../../src';
-import { resolveWorldFloraSprites } from '../../src/compiler/directory/models';
-import { compileWorkspaceSprite } from '../../src/compiler/directory/models';
+import { resolveWorldFloraSprites } from '../../src/compiler/directory/worldFlora';
+import { compileWorkspaceSprite } from '../../src/compiler/directory/sprite';
 import type { SpriteProduct } from '../../src/compiler/sprite/contract';
 import { createCanonicalTextureRaster } from '../../src/textures/textureRecipe/raster';
 import { encodeCanonicalPng } from '../../src/textures/textureRecipe/png';
@@ -171,7 +171,10 @@ const verifyWorkspaceFloraCompileParity = (
   expectedFlora: ReadonlyMap<FloraCellId, SpriteProduct>,
 ): void => {
   const repoRoot = path.resolve(__dirname, '../../../..');
-  const floraEntries = FLORA_CELL_IDS.map((name) => ({ name, path: `flora/${name}.ashfox` }));
+  const floraEntries = FLORA_CELL_IDS.map((name) => ({
+    name,
+    path: `flora/${name}.ashfox`,
+  }));
   const floraExports = floraEntries.map(({ name }) => ({
     name,
     entry: { packageName: 'sprites', entryName: name },

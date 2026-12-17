@@ -17,13 +17,8 @@ import {
   type DirectoryCompilationOf,
   type DirectoryFailure,
 } from './workspace';
-import {
-  attachSingleWorldPropModels,
-  compileDirectoryModelsWithWorlds,
-  planDirectoryWorld,
-  type PendingWorld,
-  type WorldDirectoryProduct,
-} from './world';
+import { planDirectoryWorld, type PendingWorld, type WorldDirectoryProduct } from './world';
+import { attachSingleWorldPropModels, compileDirectoryModelsWithWorlds } from './worldProps';
 
 export type { WorldDirectoryProduct };
 

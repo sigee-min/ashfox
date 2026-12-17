@@ -12,13 +12,13 @@ import {
   type CanonicalTextureRaster,
 } from '../../textures/textureRecipe/raster';
 import type { SpriteBuild, SpriteProduct } from './contract';
-import * as raster from './raster';
+import * as canvas from './canvas';
 import {
   bleedTransparentRgb,
   buildMaterialRamps,
   createCanonicalRaster,
   isVisibleSpriteAlphaByte,
-} from './raster';
+} from './pixel';
 
 const SPRITE_HASH_CHUNK_BYTES = 1024;
 
@@ -84,8 +84,11 @@ export const compileSpriteDocument = (raw: unknown, file = 'sprite.ashfox'): Spr
     const doc = readSpriteDocument(raw, file);
     const [width, height] = doc.item.canvas;
     const sourceHash = digest(doc);
-    const painted = raster.paintSpriteStages(doc, buildMaterialRamps(doc.materials));
-    const final = { ...painted.final, raster: bleedTransparentRgb(painted.final.raster) };
+    const painted = canvas.paintSpriteStages(doc, buildMaterialRamps(doc.materials));
+    const final = {
+      ...painted.final,
+      raster: bleedTransparentRgb(painted.final.raster),
+    };
     const bytes = canonicalRgbaBackingBuffer(final.raster.rgba) ?? final.raster.rgba.copy();
     const summary = summarizeReceiptCoverage(bytes, width, height);
     if (summary.visible === 0) {
@@ -120,7 +123,11 @@ export const compileSpriteDocument = (raw: unknown, file = 'sprite.ashfox'): Spr
         bounds: summary.bounds,
       }),
     });
-    return Object.freeze({ ok: true, sourceHash, products: Object.freeze([product]) });
+    return Object.freeze({
+      ok: true,
+      sourceHash,
+      products: Object.freeze([product]),
+    });
   } catch (error) {
     if (error instanceof SpriteInputError) {
       return { ok: false, diagnostics: [locateInputDetail(raw, error.detail)] };

@@ -11,7 +11,7 @@ import {
   spritePreviewPng,
 } from '../../src/index';
 import { decodePngBytesRgba } from '../../src/audit/raster/pngDecode';
-import { bleedTransparentRgb, createCanonicalRaster } from '../../src/compiler/sprite/raster';
+import { bleedTransparentRgb, createCanonicalRaster } from '../../src/compiler/sprite/pixel';
 import { encodeCanonicalPng } from '../../src/textures/textureRecipe/png';
 import type { CanonicalTextureRaster } from '../../src/textures/textureRecipe/raster';
 
@@ -324,12 +324,26 @@ const runtime = createRuntime({
         pixelsPerUnit: 64,
         filter: 'nearest',
         nineSlice,
-        files: [{ path: 'sprites/ui/panel.png', sha256: '0'.repeat(64), byteLength: 0 }],
+        files: [
+          {
+            path: 'sprites/ui/panel.png',
+            sha256: '0'.repeat(64),
+            byteLength: 0,
+          },
+        ],
       },
     ],
     spriteAtlas: {
-      image: { path: 'sprites/atlas.png', sha256: '0'.repeat(64), byteLength: 0 },
-      manifest: { path: 'sprites/atlas.json', sha256: '0'.repeat(64), byteLength: 0 },
+      image: {
+        path: 'sprites/atlas.png',
+        sha256: '0'.repeat(64),
+        byteLength: 0,
+      },
+      manifest: {
+        path: 'sprites/atlas.json',
+        sha256: '0'.repeat(64),
+        byteLength: 0,
+      },
     },
   },
   textureLoader: { loadAsync: async () => new THREE.Texture() },
@@ -361,12 +375,26 @@ const run = async (): Promise<void> => {
           pixelsPerUnit: 64,
           filter: 'nearest',
           nineSlice,
-          files: [{ path: 'sprites/ui/panel.png', sha256: '0'.repeat(64), byteLength: 0 }],
+          files: [
+            {
+              path: 'sprites/ui/panel.png',
+              sha256: '0'.repeat(64),
+              byteLength: 0,
+            },
+          ],
         },
       ],
       spriteAtlas: {
-        image: { path: 'sprites/atlas.png', sha256: '0'.repeat(64), byteLength: 0 },
-        manifest: { path: 'sprites/atlas.json', sha256: '0'.repeat(64), byteLength: 0 },
+        image: {
+          path: 'sprites/atlas.png',
+          sha256: '0'.repeat(64),
+          byteLength: 0,
+        },
+        manifest: {
+          path: 'sprites/atlas.json',
+          sha256: '0'.repeat(64),
+          byteLength: 0,
+        },
       },
     },
     textureLoader: {

@@ -14,7 +14,7 @@ import {
 import { createLazyValue } from '../../../../lazy';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { sealCanonicalRgba } from '../../../../textures/textureRecipe/raster';
-import { compileWorkspaceSprite } from '../../../../compiler/directory/models';
+import { compileWorkspaceSprite } from '../../../../compiler/directory/sprite';
 import { createDefaultFloraSprites } from './worldFloraDefaults';
 import type { WorldAtlasPng } from './worldAtlasCustom';
 
@@ -59,7 +59,11 @@ const packFloraAtlasPng = (catalog: ReadonlyMap<FloraCellId, FloraEntry>): Uint8
     }
   }
   return encodeCanonicalPng(
-    Object.freeze({ width: FLORA_ATLAS_PX, height: FLORA_ATLAS_PX, rgba: sealCanonicalRgba(rgba) }),
+    Object.freeze({
+      width: FLORA_ATLAS_PX,
+      height: FLORA_ATLAS_PX,
+      rgba: sealCanonicalRgba(rgba),
+    }),
   );
 };
 

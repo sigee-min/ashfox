@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { compileDirectoryVfx } from '../../src/compiler/directory/models';
+import { compileDirectoryVfx } from '../../src/compiler/directory/vfx';
 import { declarationSchemas } from '../../src/project/program/syntax/schemas';
 import { VfxInputError } from '../../src/project/vfx/contract';
 import { parseVfxSource } from '../../src/project/vfx/source';
@@ -230,7 +230,11 @@ assert.throws(
     err.detail.expected === 'unique key',
 );
 assert.throws(
-  () => compileVfxRecipe({ ...recipe, palette: { ...recipe.palette, core: '#fff7d6cc' } }),
+  () =>
+    compileVfxRecipe({
+      ...recipe,
+      palette: { ...recipe.palette, core: '#fff7d6cc' },
+    }),
   /opaque 6-digit #rrggbb/,
 );
 

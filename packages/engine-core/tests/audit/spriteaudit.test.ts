@@ -10,7 +10,8 @@ import {
 import { createCanonicalTextureRaster } from '../../src/textures/textureRecipe/raster';
 import { decodePngBytesRgba } from '../../src/audit/raster/pngDecode';
 import { beginClipLayer, createTelemetryDraft } from '../../src/compiler/sprite/contract';
-import { buildMaterialRamps, paintSpriteStages } from '../../src/compiler/sprite/raster';
+import { paintSpriteStages } from '../../src/compiler/sprite/canvas';
+import { buildMaterialRamps } from '../../src/compiler/sprite/pixel';
 import {
   DISABLED_GRAIN,
   type SpriteDocument,
@@ -177,7 +178,12 @@ sprite ui_panel {
   circle rivets { at = (12px, 12px); radius = 4px; material = accent; shade { form = round; model = emboss; light = top_left; contrast = 2; specular = 2; } mirror = xy; }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }
 }`);
-assert.deepEqual(uiPanel.nineSlice, { left: 24, right: 24, top: 24, bottom: 24 });
+assert.deepEqual(uiPanel.nineSlice, {
+  left: 24,
+  right: 24,
+  top: 24,
+  bottom: 24,
+});
 const uiAudit = evaluateSpriteQuality(uiPanel);
 assert.equal(uiAudit.passed, true, formatSpriteGateFailure('ui_panel', uiAudit));
 assert.ok(uiAudit.score >= 85, `expected ui_9slice >= 85, got ${uiAudit.score}`);
@@ -243,7 +249,12 @@ const assertOrientationInvariant = (paint: PanelPaint) => {
   const evidence = stretchEvidence(paint);
   const { left, right, top, bottom } = panelSlice;
   assert.deepEqual(
-    stretchEvidence((x, y) => paint(y, x), { left: top, right: bottom, top: left, bottom: right }),
+    stretchEvidence((x, y) => paint(y, x), {
+      left: top,
+      right: bottom,
+      top: left,
+      bottom: right,
+    }),
     evidence,
     'transposed panel',
   );
@@ -480,7 +491,9 @@ assert.ok(itemAsTile.hardGates.some((g) => g.id === 'non_empty_canvas' && !g.pas
 const tileAsItem = evaluateSpriteQuality(craftedTile, { profile: 'item' });
 assert.equal(tileAsItem.passed, false);
 assert.ok(tileAsItem.hardGates.some((g) => g.id === 'non_empty_canvas' && !g.passed));
-const itemAsPanel = evaluateSpriteQuality(craftedItem, { profile: 'ui_9slice' });
+const itemAsPanel = evaluateSpriteQuality(craftedItem, {
+  profile: 'ui_9slice',
+});
 assert.ok(itemAsPanel.hardGates.some((g) => g.id === 'nine_slice_margins' && !g.passed));
 
 // 9. The complete PNG (panel geometry, content, labels and score) matches the
@@ -579,7 +592,13 @@ const testSpriteClipContainment = (): void => {
   const consumers: readonly SpriteLayer[] = [
     { ...paint, ...clip, id: 'rect', op: 'shape', shape },
     { ...paint, ...clip, id: 'part', op: 'part', mask: mask.id, at: [0, 0] },
-    { ...clip, id: 'pattern', op: 'pattern', material: 'base', pattern: { kind: 'solid' } },
+    {
+      ...clip,
+      id: 'pattern',
+      op: 'pattern',
+      material: 'base',
+      pattern: { kind: 'solid' },
+    },
     { ...clip, id: 'erase', op: 'erase', shape, mirror: 'none' },
   ];
   const render = (layers: readonly SpriteLayer[]) =>
@@ -587,7 +606,12 @@ const testSpriteClipContainment = (): void => {
       {
         materials,
         masks: [mask],
-        item: { id: 'clipping', canvas: [64, 64], profile: 'item', layers: [target, ...layers] },
+        item: {
+          id: 'clipping',
+          canvas: [64, 64],
+          profile: 'item',
+          layers: [target, ...layers],
+        },
       },
       ramps,
     ).final;
@@ -604,15 +628,23 @@ const testSpriteClipContainment = (): void => {
     );
   }
   const empty = render([
-    { ...paint, ...clip, id: 'outside', op: 'shape', shape: { ...shape, width: 8 } },
+    {
+      ...paint,
+      ...clip,
+      id: 'outside',
+      op: 'shape',
+      shape: { ...shape, width: 8 },
+    },
   ]);
   assert.equal(empty.telemetry.clipLayerCount, 1);
   assert.equal(empty.telemetry.clipOverflowCount, 0);
   const { raster, telemetry } = render(consumers);
   const gate = (stats: typeof telemetry) =>
-    evaluateSpriteQuality({ profile: 'item', raster, telemetry: stats }).hardGates.find(
-      (g) => g.id === 'clip_containment',
-    );
+    evaluateSpriteQuality({
+      profile: 'item',
+      raster,
+      telemetry: stats,
+    }).hardGates.find((g) => g.id === 'clip_containment');
   assert.equal(telemetry.clipLayerCount, 4);
   assert.equal(gate(telemetry)?.passed, true);
   assert.match(gate(telemetry)!.message, /4 clipped, 0 overflow/);

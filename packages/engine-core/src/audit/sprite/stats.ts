@@ -1,4 +1,4 @@
-import { isVisibleSpriteAlphaByte } from '../../compiler/sprite/raster';
+import { isVisibleSpriteAlphaByte } from '../../compiler/sprite/pixel';
 import { weightedSrgbLuminance } from '../../textures/oklch';
 
 export interface SpriteRasterStats {
@@ -85,7 +85,12 @@ const computeEdgeQuality = (
   readonly edgeSpikeCount: number;
   readonly edgeSmoothnessRatio: number;
 } => {
-  const acc: EdgeCounts = { stray: 0, spikes: 0, boundary: 0, smoothBoundary: 0 };
+  const acc: EdgeCounts = {
+    stray: 0,
+    spikes: 0,
+    boundary: 0,
+    smoothBoundary: 0,
+  };
   for (let y = 0; y < h; y += 1) {
     for (let x = 0; x < w; x += 1) recordPixelEdge(rgba, w, h, x, y, acc);
   }

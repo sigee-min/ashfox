@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mock } from 'node:test';
 import { createSpriteWorkspaceCache } from '../../src/compiler/directory/workspace';
-import { compileExportedModuleTile } from '../../src/compiler/directory/models';
-import { compileWorkspaceSprite } from '../../src/compiler/directory/models';
-import { resolveWorldFloraSprites } from '../../src/compiler/directory/models';
+import { compileExportedModuleTile } from '../../src/compiler/directory/sprite';
+import { compileWorkspaceSprite } from '../../src/compiler/directory/sprite';
+import { resolveWorldFloraSprites } from '../../src/compiler/directory/worldFlora';
 import {
   compileSpriteDocument,
   parseSpriteSource,

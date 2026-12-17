@@ -7,7 +7,7 @@ import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { resolveSettings } from '../../src/settings';
 import { collectEntryClosure } from '../../src/project/directory/closure';
 import { inspectNativeSource } from '../../src/project/directory/source';
-import { compileDirectoryVfx } from '../../src/compiler/directory/models';
+import { compileDirectoryVfx } from '../../src/compiler/directory/vfx';
 import { VfxInputError } from '../../src/project/vfx/contract';
 import assert from 'node:assert/strict';
 import {
@@ -33,7 +33,17 @@ const softRaster = rasterizeCanonicalTexture(8, 8, {
   background: '#ffffff',
   backgroundAlpha: 64,
   alphaMode: 'soft',
-  canvasDetails: [{ id: 'core', color: '#ff8a24', alpha: 180, x: 2, y: 2, width: 4, height: 4 }],
+  canvasDetails: [
+    {
+      id: 'core',
+      color: '#ff8a24',
+      alpha: 180,
+      x: 2,
+      y: 2,
+      width: 4,
+      height: 4,
+    },
+  ],
   alphaMasks: [],
 });
 assert.equal(softRaster.rgba.at(3), 64);
@@ -214,7 +224,9 @@ if (compiled.ok) {
     assert.equal(elNode.children.length, 1);
     assert.equal(gltf.skins, undefined);
     assert.equal(gltf.materials[0].extras.ashfoxEffect.pixels[6], 10);
-    const channels = gltf.animations[0].channels as { target: { node: number; path: string } }[];
+    const channels = gltf.animations[0].channels as {
+      target: { node: number; path: string };
+    }[];
     for (const path of ['rotation', 'scale'])
       assert.ok(
         channels.some(
@@ -247,7 +259,13 @@ const makeAlphaVfx = (alphaCurve: { t: number; value: number }[]) =>
     durationSeconds: 0.5,
     fps: 30,
     loop: 'once',
-    palette: { name: 'P', core: '#ffffff', mid: '#ff8822', edge: '#992211', smoke: '#332222' },
+    palette: {
+      name: 'P',
+      core: '#ffffff',
+      mid: '#ff8822',
+      edge: '#992211',
+      smoke: '#332222',
+    },
     elements: [
       {
         id: 'ring',
@@ -298,7 +316,10 @@ assert.ok(assertGlbWindingMatchesNormals(glbZero, 'vfx static glb') > 0);
 
 const runMixed = () => {
   const workspace = JSON.parse(config);
-  workspace.packages[0].manifest.entries.push({ name: 'island', path: 'worlds/island.ashfox' });
+  workspace.packages[0].manifest.entries.push({
+    name: 'island',
+    path: 'worlds/island.ashfox',
+  });
   workspace.settings = { world: { floraDensity: 0.2 }, blocks: { tilePx: 64 } };
   const mixed = JSON.stringify(workspace);
   const files = [
@@ -405,7 +426,12 @@ const testVfxClipWrapping = (): void => {
     speedMax: 20,
     count: 32,
   };
-  const recipe: VfxRecipe = { ...base, loop: 'loop', durationSeconds: 1, emitters: [emitter] };
+  const recipe: VfxRecipe = {
+    ...base,
+    loop: 'loop',
+    durationSeconds: 1,
+    emitters: [emitter],
+  };
   const compiled = compileVfxRecipe(recipe);
   const burst = compiled.particleBursts[0]!;
   const clip = { durationSeconds: recipe.durationSeconds, loop: recipe.loop };
@@ -421,7 +447,10 @@ const testVfxClipWrapping = (): void => {
     }[];
     bufferViews: { byteOffset?: number; byteStride?: number }[];
     animations: { samplers: { input: number }[] }[];
-    materials: { name: string; extras: { ashfoxEffect: { pixels: number[] } } }[];
+    materials: {
+      name: string;
+      extras: { ashfoxEffect: { pixels: number[] } };
+    }[];
     skins?: unknown;
   }>(emitVfxGlb(compiled))!;
   const view = new DataView(
@@ -506,7 +535,9 @@ const testVfxRuntimeOpt = async (): Promise<void> => {
       children?: number[];
       extras?: { ashfoxKind?: string };
     }[];
-    meshes: { primitives: { attributes: Record<string, number>; material?: number }[] }[];
+    meshes: {
+      primitives: { attributes: Record<string, number>; material?: number }[];
+    }[];
     skins?: unknown;
     accessors: { count: number }[];
     materials: unknown[];
@@ -570,7 +601,13 @@ const testVfxRuntimeOpt = async (): Promise<void> => {
     durationSeconds: 0.5,
     fps: 30,
     loop: 'once',
-    palette: { name: 'P', core: '#ffffff', mid: '#ff8822', edge: '#992211', smoke: '#332222' },
+    palette: {
+      name: 'P',
+      core: '#ffffff',
+      mid: '#ff8822',
+      edge: '#992211',
+      smoke: '#332222',
+    },
     elements: [
       {
         id: 'ring',
@@ -578,7 +615,13 @@ const testVfxRuntimeOpt = async (): Promise<void> => {
         endTime: 0.5,
         blendMode: 'blend',
         primitive: { kind: 'ring', innerRadius: 2, outerRadius: 5 },
-        texture: { kind: 'ring_wave', width: 32, height: 32, blendMode: 'blend', seed: 1 },
+        texture: {
+          kind: 'ring_wave',
+          width: 32,
+          height: 32,
+          blendMode: 'blend',
+          seed: 1,
+        },
         colorRole: 'core',
         scaleCurve: [
           { t: 0, value: 1 },
@@ -613,13 +656,18 @@ const testVfxRuntimeOpt = async (): Promise<void> => {
   assert.equal(stressDoc.nodes.length, 2 * stress.elements.length + 1);
   assert.equal(stressDoc.skins, undefined);
   assert.equal(
-    (stressDoc.materials.at(-1) as { extras: { ashfoxEffect: { count: number } } }).extras
-      .ashfoxEffect.count,
+    (
+      stressDoc.materials.at(-1) as {
+        extras: { ashfoxEffect: { count: number } };
+      }
+    ).extras.ashfoxEffect.count,
     97,
   );
 
   for (const [name, recipe] of Object.entries(showcaseVfx)) {
-    await assertValidGlb(emitVfxGlb(compileVfxRecipe(recipe)), name, { allowWarnings: false });
+    await assertValidGlb(emitVfxGlb(compileVfxRecipe(recipe)), name, {
+      allowWarnings: false,
+    });
   }
 };
 

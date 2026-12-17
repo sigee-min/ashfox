@@ -2,7 +2,7 @@ import { LOOK_QUALITY_TIERS } from '../../../library/sdk/spec/look';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { compileDirectoryVfx } from '../../src/compiler/directory/models';
+import { compileDirectoryVfx } from '../../src/compiler/directory/vfx';
 import { VfxInputError, type VfxSourceUnit } from '../../src/project/vfx/contract';
 import { auditVfx } from '../../src/vfx/audit';
 import { compileVfxRecipe, readVfxRecipe } from '../../src/vfx/compile';
@@ -67,7 +67,13 @@ for (const kind of kinds) {
 
 // 2. Dissolve erosion monotonicity & hot OKLCH burning edge band across all 4 modes.
 const baseTex = synthesizeVfxTexture(
-  { kind: 'radial_flare', width: 32, height: 32, blendMode: 'additive', seed: 11 },
+  {
+    kind: 'radial_flare',
+    width: 32,
+    height: 32,
+    blendMode: 'additive',
+    seed: 11,
+  },
   stdVfxPalette('EmberSolar'),
 );
 const edgeRgb = hexToRgb01(stdVfxPalette('EmberSolar').mid).map((v) => Math.round(v * 255));
@@ -206,16 +212,38 @@ const meshes: readonly VfxPrimitiveMesh[] = [
     forkDepth: 2,
     seed: 7,
   }),
-  buildVfxPrimitive({ kind: 'dome', shape: 'hemisphere', radius: 6, subdiv: 2 }),
+  buildVfxPrimitive({
+    kind: 'dome',
+    shape: 'hemisphere',
+    radius: 6,
+    subdiv: 2,
+  }),
   buildVfxPrimitive({ kind: 'dome', shape: 'sphere', radius: 5, subdiv: 1 }),
-  buildVfxPrimitive({ kind: 'dome', shape: 'cone', radius: 4, height: 8, subdiv: 1 }),
-  buildVfxPrimitive({ kind: 'dome', shape: 'torus', radius: 5, innerRadius: 3.5, subdiv: 2 }),
+  buildVfxPrimitive({
+    kind: 'dome',
+    shape: 'cone',
+    radius: 4,
+    height: 8,
+    subdiv: 1,
+  }),
+  buildVfxPrimitive({
+    kind: 'dome',
+    shape: 'torus',
+    radius: 5,
+    innerRadius: 3.5,
+    subdiv: 2,
+  }),
 ];
 for (const m of meshes) assertValidMesh(m, m.kind);
 
 // Check outward winding on sphere dome (normal dot position > 0) and ring (+Y normal).
 for (const subdiv of [1, 2] as const) {
-  const sphere = buildVfxPrimitive({ kind: 'dome', shape: 'sphere', radius: 5, subdiv });
+  const sphere = buildVfxPrimitive({
+    kind: 'dome',
+    shape: 'sphere',
+    radius: 5,
+    subdiv,
+  });
   for (let i = 0; i < sphere.indices.length; i += 3) {
     const u = Array.from(sphere.indices.slice(i, i + 3), (index) => sphere.uvs[index * 2]!);
     assert.ok(
@@ -264,7 +292,13 @@ assert.ok(overBudgetAudit.hardGateFailures.length >= 2);
 
 const dimCompiled = compileVfxRecipe({
   ...SHOWCASE_VFX.spore_bloom,
-  palette: { name: 'Dim', core: '#666666', mid: '#555555', edge: '#444444', smoke: '#222222' },
+  palette: {
+    name: 'Dim',
+    core: '#666666',
+    mid: '#555555',
+    edge: '#444444',
+    smoke: '#222222',
+  },
 });
 const dimAudit = auditVfx(dimCompiled);
 assert.equal(dimAudit.passed, false);
@@ -388,7 +422,10 @@ assert.equal(dimAudit.metrics.find((m) => m.id === 'vfx.valueContrast')?.passed,
   const warm = compile(
     ['import "./palettes.ashfox" as colors;', 'import "./smoke.ashfox" as smoke;'],
     'palette = colors.HearthGold; use smoke.SmokePlume();',
-    { palettes: readStd('palettes.ashfox'), smoke: readStd('hazard/smoke_plume.ashfox') },
+    {
+      palettes: readStd('palettes.ashfox'),
+      smoke: readStd('hazard/smoke_plume.ashfox'),
+    },
   );
   assert.deepEqual(warm.palette, {
     name: 'HearthGold',

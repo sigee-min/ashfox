@@ -7,7 +7,7 @@ import {
   FLORA_ATLAS_COLS,
   type FloraCellId,
 } from '../../../../project/directory/worldFlora';
-import { compileWorkspaceSprite } from '../../../../compiler/directory/models';
+import { compileWorkspaceSprite } from '../../../../compiler/directory/sprite';
 import { createFloraAtlasBuilder, floraSlot } from './floraAtlas';
 
 export { FLORA_CELL_PX, FLORA_ATLAS_PX, FLORA_CELL_GUTTER_PX, FLORA_CELL_STRIDE_PX };
