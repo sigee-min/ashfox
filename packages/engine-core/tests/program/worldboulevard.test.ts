@@ -13,8 +13,15 @@ import { gridCellIndex, type VillageTerrainEnv } from '../../src/compiler/world/
 import { stampBoulevardPaving } from '../../src/compiler/world/village/boulevardPaving';
 import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/roadSurface';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
-import { makeWorldSource } from './boulevardsrc';
 import { compileWithStdLook } from '../support/look';
+
+const makeWorldSource = (boulevardBody: string, size = 256): string => `ashfox 1
+world boulevard_test {
+  outputs = [glb];
+  terrain { size = ${size}u; chunk_size = 64u; sea_level = 0; ocean_floor = -16; edge = landlocked; seed = 501; erosion { hydraulic = 0.2; thermal = 0.2; } hydrology { rivers = 0; lakes = false; } }
+  region flat_cbd { landform = continent; at = (0, 0); radius = ${Math.round(size * 0.45)}; elevation = 20; climate = temperate; blend = 16; coastal_plain = 0.98; ruggedness = 0.02; }
+  boulevard main_ave { ${boulevardBody} }
+}`;
 
 const dressing = { theme: testThemes.modern_urban, ...testWorldAmbient('test.ashfox') };
 const planBoulevard = (
@@ -491,4 +498,50 @@ testMultipleBoulevardsAcrossAxes();
 testBoulevardProbe();
 testCrossing58BothSidesAndAnchorMatch();
 testBoulevardGradingExclusionsAndEndCapBlend();
+
+// Boulevard grammar parsing and validation bounds.
+{
+  const parsed = parseWorldSource(
+    makeWorldSource(
+      'from = (0, -100); to = (0, 100); lanes = 6; lane_width = 3.25; median = planted; median_width = 3.0; sidewalk_width = 5.5; tree_pitch = 9.0; crossings = [140, 60]; frontage_setback = 2.0;',
+    ),
+    'boulevard.ashfox',
+  );
+  assert.equal(parsed.boulevards.length, 1);
+  assert.deepEqual(parsed.boulevards[0]!.crossings, [60, 140]);
+  assert.equal(Object.isFrozen(parsed.boulevards), true);
+  const validPrefix = 'from = (0, -80); to = (0, 80); lanes = 6;';
+  for (const [body, code] of [
+    [`${validPrefix} bogus = 1;`, 'world.syntax'],
+    [`${validPrefix} lanes = 8;`, 'world.syntax'],
+    ['to = (0, 80); lanes = 6;', 'world.syntax'],
+    ['from = (0, -80); lanes = 6;', 'world.syntax'],
+    ['from = (0, -80); to = (0, 80);', 'world.syntax'],
+    ['from = (0, 0); to = (0, 0); lanes = 6;', 'world.syntax'],
+    ['from = (0, -80); to = (0, 80); lanes = 4;', 'world.syntax'],
+    ['from = (0, -80); to = (0, 80); lanes = 7;', 'world.syntax'],
+    ['from = (0, -80); to = (0, 80); lanes = 10;', 'world.syntax'],
+    [`${validPrefix} median = concrete;`, 'world.syntax'],
+    [`${validPrefix} median_width = 1.5;`, 'world.syntax'],
+    [`${validPrefix} median_width = 4.5;`, 'world.syntax'],
+    [`${validPrefix} sidewalk_width = 4.5;`, 'world.syntax'],
+    [`${validPrefix} sidewalk_width = 6.5;`, 'world.syntax'],
+    [`${validPrefix} tree_pitch = 7.5;`, 'world.syntax'],
+    [`${validPrefix} tree_pitch = 10.5;`, 'world.syntax'],
+    [`${validPrefix} frontage_setback = -0.5;`, 'world.syntax'],
+    [`${validPrefix} frontage_setback = 3.5;`, 'world.syntax'],
+    [`${validPrefix} crossings = [0];`, 'world.syntax'],
+    [`${validPrefix} crossings = [160];`, 'world.syntax'],
+    [`${validPrefix} crossings = [80, 80];`, 'world.syntax'],
+    ['from = (0, -200); to = (0, 80); lanes = 6;', 'world.bounds'],
+  ] as const) {
+    assert.throws(
+      () => parseWorldSource(makeWorldSource(body, 256), 'boulevard.ashfox'),
+      (err: unknown) =>
+        err instanceof WorldInputError &&
+        err.detail.code === code &&
+        (err.detail.span?.start.line ?? 0) >= 1,
+    );
+  }
+}
 console.log('world boulevard tests ok');

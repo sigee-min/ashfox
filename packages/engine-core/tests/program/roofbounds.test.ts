@@ -1,12 +1,34 @@
-import { asState } from '../support/blocks';
-import { literal as toLiteral } from '../support/blocks';
+import { asState, literal as toLiteral } from '../support/blocks';
 import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
-import { compileStructureUnits, parseStructureSource } from '../../src/index';
+import { mock } from 'node:test';
+import { compileStructureUnits, parseStructureSource, StructureInputError } from '../../src/index';
 import { resolveStructureUnitDesigns } from '../../src/compiler/structure/designResolve';
+import { evaluateStructure } from '../../src/compiler/structure/eval';
 import { createRoomIndex } from '../../src/compiler/structure/ops/roomIndex';
 import { runRoofOp } from '../../src/compiler/structure/ops/jigsaw';
-import type { IntVec3 } from '../../src/project/structure/contract';
+import {
+  classifyFootprintCell,
+  emitSpireRoof,
+  withStairFacing,
+  type VoxelPut,
+} from '../../src/compiler/structure/ops/octagon';
+import { emitRoof } from '../../src/compiler/structure/roof/roof';
+import { emitFlatParapetRoof } from '../../src/compiler/structure/roof/roofDeck';
+import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
+import { collectGableChains } from '../../src/compiler/structure/trim/gableChains';
+import { getRoofGuard } from '../../src/compiler/structure/ops/frameOps';
+import { applyFrame, createEvalState } from '../../src/compiler/structure/weather/weathering';
+import type { IntVec3, RoofPitch, RoofStyle } from '../../src/project/structure/contract';
+import { parseBlockState } from '../../src/project/structure/state';
+import { compileStruct, resolveRel } from './structfixture';
+
+const resolveRoofBlock = (state: string) => ({
+  state: asState(state),
+  assetAlias: null,
+  definition: testStructureCatalog.blocks.get(state.replace('minecraft:', '').split('[')[0]!)
+    ?.value,
+});
 
 const index = createRoomIndex([24, 32, 24]);
 const add = (name: string, from: IntVec3, to: IntVec3) =>
@@ -28,12 +50,7 @@ const roof = (on?: string, from: IntVec3 | null = null, to: IntVec3 | null = nul
     { ...index, catalog: testStructureCatalog },
     () => {},
     () => {},
-    (state) => ({
-      state: asState(state),
-      assetAlias: null,
-      definition: testStructureCatalog.blocks.get(state.replace('minecraft:', '').split('[')[0]!)
-        ?.value,
-    }),
+    resolveRoofBlock,
     (code, message) => {
       throw new Error(`${code} ${message}`);
     },
@@ -98,9 +115,6 @@ const explicit = compile('from = (2b, 4b, 2b); to = (16b, 23b, 11b);');
 assert.deepEqual(all.states, explicit.states);
 assert.deepEqual(all.voxels, explicit.voxels);
 
-import { emitRoof } from '../../src/compiler/structure/roof/roof';
-import type { RoofPitch } from '../../src/project/structure/contract';
-
 function gableWrites(axis: 'x' | 'z', pitch: RoofPitch, span: number) {
   const writes: unknown[] = [];
   const alongX = axis === 'x';
@@ -126,12 +140,7 @@ function gableWrites(axis: 'x' | 'z', pitch: RoofPitch, span: number) {
           : [z, y, x, toLiteral(state).replace('east', 'south').replace('west', 'north')],
       ),
     () => {},
-    (state) => ({
-      state: asState(state),
-      assetAlias: null,
-      definition: testStructureCatalog.blocks.get(state.replace('minecraft:', '').split('[')[0]!)
-        ?.value,
-    }),
+    resolveRoofBlock,
     'fixture',
   );
   assert.ok(writes.some((row) => String(row).includes('bricks')));
@@ -143,17 +152,14 @@ for (const pitch of ['shallow', 'standard', 'steep'] as const) {
     assert.deepEqual(gableWrites('x', pitch, span), gableWrites('z', pitch, span));
 }
 
-import { applyFrame, createEvalState } from '../../src/compiler/structure/weather/weathering';
-import { getRoofGuard } from '../../src/compiler/structure/ops/frameOps';
 function roofState() {
   const file = 'roof.ashfox';
   const unit = parseStructureSource(
     'ashfox 1\nstructure shelter { density = 2; seed = 1; size = (9b, 12b, 9b); palette { stone = stone; } set { at = (0b, 0b, 0b); block = stone; } }',
     file,
   );
-  const relative = (_owner: string, specifier: string) => specifier;
-  const { units } = resolveStructureUnitDesigns(new Map([[file, unit]]), relative);
-  return createEvalState(testStructureCatalog, file, units, relative);
+  const { units } = resolveStructureUnitDesigns(new Map([[file, unit]]), resolveRel);
+  return createEvalState(testStructureCatalog, file, units, resolveRel);
 }
 function checkSoffits() {
   const state = roofState();
@@ -184,19 +190,13 @@ function checkSoffits() {
       if (y === 1 && z === 2) eaves.push(x);
     },
     () => {},
-    (state) => ({
-      state: asState(state),
-      assetAlias: null,
-      definition: testStructureCatalog.blocks.get(state.replace('minecraft:', '').split('[')[0]!)
-        ?.value,
-    }),
+    resolveRoofBlock,
     'fixture',
   );
   assert.deepEqual(eaves, [2, 5, 6]);
 }
 checkSoffits();
 
-import { StructureInputError } from '../../src/index';
 function translatedRoof(offset: number, last: number, overhang = 0) {
   const state = roofState();
   const { access } = getRoofGuard(state, 'fixture', false, {
@@ -225,12 +225,7 @@ function translatedRoof(offset: number, last: number, overhang = 0) {
     () => {},
     (state) => {
       assert.ok(++calls < 32);
-      return {
-        state: asState(state),
-        assetAlias: null,
-        definition: testStructureCatalog.blocks.get(state.replace('minecraft:', '').split('[')[0]!)
-          ?.value,
-      };
+      return resolveRoofBlock(state);
     },
     'fixture',
   );
@@ -265,12 +260,7 @@ for (const base of [0, 4]) {
       if (y < base) below.set([x, y, z].join(','), toLiteral(state));
     },
     () => {},
-    (state) => ({
-      state: asState(state),
-      assetAlias: null,
-      definition: testStructureCatalog.blocks.get(state.replace('minecraft:', '').split('[')[0]!)
-        ?.value,
-    }),
+    resolveRoofBlock,
     'fixture',
   );
   assert.deepEqual(below, expected);
@@ -305,12 +295,7 @@ function checkChimneyRoom() {
         writes++;
       },
       () => {},
-      (state) => ({
-        state: asState(state),
-        assetAlias: null,
-        definition: testStructureCatalog.blocks.get(state.replace('minecraft:', '').split('[')[0]!)
-          ?.value,
-      }),
+      resolveRoofBlock,
       'fixture',
     );
   assert.throws(
@@ -358,12 +343,7 @@ for (const rotate of [0, 90, 180, 270] as const) {
         state.voxels[(wy * 9 + wz) * 9 + wx] = 1;
       },
       () => {},
-      (state) => ({
-        state: asState(state),
-        assetAlias: null,
-        definition: testStructureCatalog.blocks.get(state.replace('minecraft:', '').split('[')[0]!)
-          ?.value,
-      }),
+      resolveRoofBlock,
       'repeated',
     );
     assert.equal(result.peakY, 0);
@@ -372,5 +352,503 @@ for (const rotate of [0, 90, 180, 270] as const) {
     assert.equal(guard.access.prevRoofMaxY(-4, 4), 0);
     assert.equal(guard.access.prevRoofMaxY(-5, 4), -Infinity);
     assert.ok(!('roofCells' in state));
+  }
+}
+
+// Roof pitch rise profiles (shallow/standard/steep + clipped maxY + invalid pitch).
+{
+  const src = (style: RoofStyle, pitch: string, maxY: number) => `ashfox 1
+structure quartz_lantern {
+  size = (12b, 16b, 12b);
+  palette { moonstep = quartz_stairs; mooncap = quartz_slab(type = bottom); }
+  roof { from = (0b, 3b, 0b); to = (11b, ${maxY}b, 11b); style = ${style}; axis = z; pitch = ${pitch}; overhang = 0b; stair = moonstep; ridge = mooncap; }
+}`;
+  const profile = (style: RoofStyle, pitch: RoofPitch, maxY = 15) => {
+    const { grid } = compileStruct(src(style, pitch, maxY), 'quartz_lantern.ashfox');
+    const [width, height, depth] = grid.size;
+    return Array.from({ length: 6 }, (_, x) => {
+      for (let y = 0; y < height; y++) {
+        const idx = grid.voxels[(y * depth + 5) * width + x]!;
+        if (idx === -1) continue;
+        const st = toLiteral(grid.states[idx]!);
+        if (st?.startsWith('minecraft:quartz_') && !st.includes('half=top')) return y - 3;
+      }
+      return null;
+    });
+  };
+  for (const style of ['gable', 'hip', 'pyramid'] as const) {
+    assert.deepEqual(profile(style, 'shallow'), [0, 0, 1, 1, 2, 2], style);
+    assert.deepEqual(profile(style, 'standard'), [0, 1, 2, 3, 4, 5], style);
+    assert.deepEqual(profile(style, 'steep'), [0, 2, 4, 6, 8, 10], style);
+    assert.deepEqual(profile(style, 'steep', 7), [0, 2, 4, null, null, null], style);
+  }
+  assert.throws(
+    () => parseStructureSource(src('gable', 'vertical', 15), 'quartz_lantern.ashfox'),
+    StructureInputError,
+  );
+}
+
+// Cantilever under-eave materials, facing and missing-trim rejection.
+{
+  const compileEaves = (materials: string, overhang = 1) => {
+    const { grid } = compileStruct(
+      `ashfox 1 structure indigo_canopy {
+        size = (7b, 5b, 7b);
+        palette {
+          keystone = stone;
+          ${materials.includes('sky_ribbon') ? 'sky_ribbon = oak_stairs(facing = west, half = bottom);' : ''}
+          ${materials.includes('inset_band') ? 'inset_band = smooth_quartz_slab(type = bottom);' : ''}
+        }
+        roof { from = (1b, 1b, 1b); to = (5b, 3b, 5b); style = cantilever; axis = x; ridge = keystone; under_eave = true; overhang = ${overhang}b; ${materials} }
+      }`,
+      'indigo_canopy.ashfox',
+    );
+    return {
+      stateAt: (x: number, z: number) => grid.states[grid.voxels[z * 7 + x]!]!,
+      voxels: grid.voxels,
+    };
+  };
+  const { stateAt: stone } = compileEaves('');
+  const { stateAt: stairs } = compileEaves('stair = sky_ribbon;');
+  const { stateAt: slab } = compileEaves('stair = sky_ribbon; trim = inset_band;');
+  const noOverhang = compileEaves('stair = sky_ribbon;', 0);
+  for (let z = 0; z < 7; z += 1) {
+    for (let x = 0; x < 7; x += 1) {
+      assert.ok(noOverhang.voxels[z * 7 + x]! <= 0);
+      if (x !== 0 && x !== 6 && z !== 0 && z !== 6) continue;
+      assert.equal(toLiteral(stone(x, z)), 'minecraft:stone');
+      assert.equal(describeBlockState(stone(x, z)).shape, 'full');
+      assert.equal(toLiteral(slab(x, z)), 'minecraft:smooth_quartz_slab[type=bottom]');
+      assert.equal(describeBlockState(slab(x, z)).shape, 'slab');
+      const st = stairs(x, z);
+      assert.equal(describeBlockState(st).shape, 'stair');
+      const { name, properties } = parseBlockState(toLiteral(st));
+      assert.equal(name, 'minecraft:oak_stairs');
+      assert.equal(properties.half, 'top');
+      assert.equal(
+        properties.facing,
+        z === 0 ? 'south' : z === 6 ? 'north' : x === 0 ? 'east' : 'west',
+      );
+      assert.deepEqual(Object.keys(properties).sort(), ['facing', 'half', 'shape']);
+    }
+  }
+  assert.throws(() => compileEaves('trim = missing_band;'), /missing_band/);
+}
+
+// Roof abutment centerline probing and gable end-trim joining.
+{
+  const emit = (axis: 'x' | 'z', last: number, hit: number | null) => {
+    const probes: number[] = [];
+    const blocks = new Map<string, string>();
+    const uv = (x: number, z: number) => (axis === 'x' ? ([x, z] as const) : ([z, x] as const));
+    let probing = true;
+    emitRoof(
+      {
+        style: 'gable',
+        axis,
+        from: [0, 2, 0],
+        to: axis === 'x' ? [4, 6, last] : [last, 6, 4],
+        overhang: 1,
+        pitch: 'standard',
+        underEave: true,
+        stair: 'minecraft:stone_brick_stairs',
+        trim: 'minecraft:oak_stairs',
+        ridge: 'minecraft:stone_brick_slab',
+        gable: 'minecraft:bricks',
+        blocks: testStructureCatalog.blocks,
+        access: {
+          blocks: testStructureCatalog.blocks,
+          canPlace: () => true,
+          inBounds: () => true,
+          isInsideRoom: () => false,
+          readVoxel: () => null,
+          forcePut: () => {},
+          prevRoofMaxY: (x, z) => {
+            const [u, v] = uv(x, z);
+            if (v === -1) probing = false;
+            if (probing) probes.push(u);
+            return u === hit && v === Math.ceil(last / 2) ? 2 : -Infinity;
+          },
+        },
+      },
+      new Map(),
+      (x, y, z, state) => {
+        const [u, v] = uv(x, z);
+        blocks.set(`${u},${y},${v}`, toLiteral(state));
+      },
+      () => {},
+      resolveRoofBlock,
+      'ember:kiln',
+    );
+    return { blocks, probes };
+  };
+  for (const [axis, last, hit, expected] of [
+    ['x', 2, null, [-1, -2, 5, 6]],
+    ['x', 2, -1, [-1, 5, 6]],
+    ['z', 3, 5, [-1, -2, -1, -2, 5, 6, 5]],
+  ] as const) {
+    const { blocks, probes } = emit(axis, last, hit);
+    for (const [end, wall] of [
+      [-1, 0],
+      [5, 4],
+    ] as const) {
+      const joined = end === hit;
+      assert.equal(
+        blocks.get(`${end},2,-1`)?.split('[')[0],
+        joined ? 'minecraft:stone_brick_stairs' : 'minecraft:oak_stairs',
+      );
+      assert.equal(blocks.get(`${wall},2,1`), 'minecraft:bricks');
+      assert.equal(blocks.get(`${end},2,0`)?.includes('half=top') ?? false, !joined);
+    }
+    assert.deepEqual(probes, expected);
+  }
+}
+
+// Flat parapet rim layout and O(perimeter) bounds-read scaling.
+{
+  const parapet = {
+    style: 'flat_parapet',
+    axis: 'x',
+    stair: 'minecraft:stone_brick_stairs',
+    trim: 'minecraft:stone_brick_stairs',
+    gable: 'minecraft:stone',
+    ridge: 'minecraft:bricks',
+    overhang: 0,
+    battlement: true,
+    blocks: testStructureCatalog.blocks,
+  } as const;
+  const render = (width: number, depth: number, height = 3) => {
+    let written = 0,
+      visits = 0,
+      reads = 0;
+    const voxels: [number, number, number, string, string | null][] = [];
+    const max = new Proxy<IntVec3>([width - 1, height - 1, depth - 1], {
+      get(target, key) {
+        if (key === '0' && written >= width * depth) reads++;
+        return Reflect.get(target, key);
+      },
+    });
+    emitFlatParapetRoof(
+      parapet,
+      [0, 0, 0],
+      max,
+      (x, y, z, state, alias) => {
+        written++;
+        if (y > 0) voxels.push([x, y, z, toLiteral(state), alias]);
+      },
+      (key) => {
+        if (key === parapet.trim) visits++;
+        return {
+          definition: testStructureCatalog.blocks.get(asState(key).block)?.value,
+          state: asState(key),
+          assetAlias: key,
+        };
+      },
+      'roof',
+    );
+    return { visits, reads, voxels };
+  };
+  const dirs = new Map(Object.entries({ S: 'south', N: 'north', E: 'east', W: 'west' }));
+  for (const rows of [
+    ['#SSS#', 'E...W', 'E...W', '#NNN#'],
+    ['#SSS#'],
+    ['#', 'E', 'E', 'E', '#'],
+    ['#'],
+  ]) {
+    const { visits, voxels } = render(rows[0]!.length, rows.length);
+    const expected: typeof voxels = [];
+    let count = 0;
+    rows.forEach((row, z) => {
+      [...row].forEach((tile, x) => {
+        if (tile === '.') return;
+        count++;
+        if (tile === '#') expected.push([x, 1, z, parapet.gable, parapet.gable]);
+        else
+          expected.push([x, 1, z, `${parapet.trim}[facing=${dirs.get(tile)},half=bottom]`, null]);
+        if (tile === '#' || (x + z) % 2 === 0)
+          expected.push([x, 2, z, parapet.ridge, parapet.ridge]);
+      });
+    });
+    assert.equal(visits, count);
+    assert.deepEqual(voxels, expected);
+  }
+  assert.deepEqual(render(5, 4, 1).voxels, []);
+  const large = render(96, 96);
+  assert.equal(large.visits, 380);
+  const rim = large.voxels.filter(
+    ([, y, , state]) => y === 1 && state !== 'minecraft:smooth_stone',
+  );
+  assert.equal(rim.length, 380);
+  assert.equal(new Set(rim.map(([x, , z]) => x + 96 * z)).size, 380);
+  assert.ok(large.reads < 4 * large.visits);
+}
+
+// Gable chain collection: O(n log n) overlap, shared-run consumption, widening and suffix memoization.
+{
+  for (const n of [128, 256]) {
+    let reads = 0;
+    const lower = Array.from({ length: n }, (_, i) => ({ y: 1, u0: i * 8, u1: i * 8 + 6 }));
+    const upper = lower.map(({ u0, u1 }) => ({
+      y: 2,
+      get u0() {
+        reads++;
+        return u0 + 1;
+      },
+      get u1() {
+        reads++;
+        return u1 - 1;
+      },
+    }));
+    const chains = collectGableChains(
+      new Map([
+        [1, lower],
+        [2, upper],
+      ]),
+      4,
+    );
+    assert.ok(reads <= n * (Math.ceil(Math.log2(n)) + 8));
+    assert.deepEqual(
+      chains,
+      lower.map((row) => [row, { y: 2, u0: row.u0 + 1, u1: row.u1 - 1 }]),
+    );
+  }
+  const [a, b, c, d] = [
+    { y: 1, u0: 0, u1: 5 },
+    { y: 1, u0: 7, u1: 12 },
+    { y: 2, u0: 5, u1: 7 },
+    { y: 2, u0: 12, u1: 14 },
+  ];
+  assert.deepEqual(
+    collectGableChains(
+      new Map([
+        [1, [a, b]],
+        [2, [c, d]],
+      ]),
+      4,
+    ),
+    [
+      [a, c],
+      [b, d],
+    ],
+  );
+  const widening = [
+    { y: 1, u0: 0, u1: 2 },
+    { y: 2, u0: 0, u1: 3 },
+    { y: 3, u0: 0, u1: 3 },
+  ];
+  assert.deepEqual(collectGableChains(new Map(widening.map((row) => [row.y, [row]])), 5), [
+    widening.slice(1),
+  ]);
+  for (const n of [40, 80]) {
+    let probes = 0;
+    const rows = Array.from({ length: n }, (_, i) => ({
+      y: i + 1,
+      u0: 0,
+      get u1() {
+        probes++;
+        return i + 2;
+      },
+    }));
+    assert.deepEqual(collectGableChains(new Map(rows.map((row) => [row.y, [row]])), n + 2), []);
+    assert.ok(probes <= 8 * n);
+  }
+  const [l, r, ml, mr, sh] = [
+    { y: 1, u0: 0, u1: 2 },
+    { y: 1, u0: 6, u1: 10 },
+    { y: 2, u0: 2, u1: 5 },
+    { y: 2, u0: 8, u1: 11 },
+    { y: 3, u0: 5, u1: 8 },
+  ];
+  assert.deepEqual(
+    collectGableChains(
+      new Map([
+        [1, [l, r]],
+        [2, [ml, mr]],
+        [3, [sh]],
+      ]),
+      5,
+    ),
+    [[r, mr, sh]],
+  );
+}
+
+// Spire roof tier oracle across footprints and O(perimeter) chamfer evaluation scaling.
+{
+  const stair = 'minecraft:stone_stairs',
+    ridge = 'minecraft:stone',
+    min: IntVec3 = [-9, 3, -7];
+  const render = (width: number, depth: number, height: number, pitch: 'shallow' | 'steep') => {
+    const writes: Parameters<VoxelPut>[] = [];
+    emitSpireRoof(
+      testStructureCatalog.blocks,
+      { pitch, stair, ridge },
+      min,
+      [min[0] + width - 1, min[1] + height - 1, min[2] + depth - 1],
+      (...args) => writes.push(args),
+      (state) => ({ state: asState(state), assetAlias: null }),
+      'roof',
+    );
+    return writes;
+  };
+  const checkTier = (width: number, depth: number, steepHeight = 0) => {
+    const actual = render(width, depth, steepHeight || 1, steepHeight ? 'steep' : 'shallow');
+    const expected: Parameters<VoxelPut>[] = [];
+    const [left, bottom, front] = min;
+    const right = left + width - 1,
+      back = front + depth - 1;
+    const max: IntVec3 = [right, bottom, back];
+    const innerMin: IntVec3 = [left + 1, bottom, front + 1],
+      innerMax: IntVec3 = [right - 1, bottom, back - 1];
+    for (let y = bottom; y < bottom + (steepHeight || 1); y++) {
+      const top = !steepHeight || y > bottom;
+      for (let z = front; z <= back; z++)
+        for (let x = left; x <= right; x++) {
+          const role = classifyFootprintCell(x, z, min, max, 'octagon');
+          if (role === 'outside') continue;
+          if (
+            role === 'interior' &&
+            !(top && classifyFootprintCell(x, z, innerMin, innerMax, 'octagon') === 'perimeter')
+          )
+            continue;
+          const facing =
+            z === front
+              ? 'south'
+              : z === back
+                ? 'north'
+                : x === left
+                  ? 'east'
+                  : x === right
+                    ? 'west'
+                    : null;
+          expected.push([
+            x,
+            y,
+            z,
+            top && facing ? withStairFacing(asState(stair), facing) : asState(ridge),
+            null,
+          ]);
+        }
+    }
+    assert.deepEqual(actual, expected);
+  };
+  for (const [w, d] of [
+    [9, 9],
+    [16, 16],
+    [12, 7],
+    [7, 12],
+    [1, 8],
+    [8, 2],
+    [3, 3],
+    [4, 4],
+    [0, 5],
+  ] as const) {
+    checkTier(w, d);
+    checkTier(w, d, 1);
+    checkTier(w, d, 2);
+  }
+  const measure = (size: number) => {
+    const floor = Math.floor;
+    let evaluations = 0;
+    Math.floor = (v) => {
+      evaluations++;
+      return floor(v);
+    };
+    try {
+      return { count: render(size, size, size, 'shallow').length, evaluations };
+    } finally {
+      Math.floor = floor;
+    }
+  };
+  const small = measure(24),
+    large = measure(48);
+  assert.deepEqual([small.count, large.count], [796, 3316]);
+  assert.ok(small.evaluations > 0 && large.evaluations <= 5 * small.evaluations);
+}
+
+// Floor jetty prefab placement parity, recursion budget, and out-of-bounds zero-traversal guard.
+{
+  const evaluate = (body: string) =>
+    evaluateStructure(
+      testStructureCatalog,
+      'jetty.ashfox',
+      new Map([
+        [
+          'jetty.ashfox',
+          parseStructureSource(
+            `ashfox 1 structure jetty_test { size = (20b, 12b, 12b); palette { stone = stone_bricks; plank = oak_planks; } ${body} }`,
+            'jetty.ashfox',
+          ),
+        ],
+      ]),
+      resolveRel,
+    );
+  const rm = (name: string, from: string, size: string) =>
+    `room ${name} { from = (${from}); size = (${size}); floor = plank; wall = stone; ceiling = plank; }`;
+  const fl = (children: string) =>
+    `floor upper { at = 4b; height = 4b; jetty_w = 1b; jetty_e = 2b; ${children} }`;
+  for (const [rotation, offset, west] of [
+    [90, '15b, 0b, 1b', ''],
+    [270, '7b, 0b, 6b', rm('west', '2b, 3b', '4b, 4b')],
+  ] as const) {
+    const direct = evaluate(fl(`${west} ${rm('east', '10b, 3b', '5b, 4b')}`));
+    const placed = evaluate(
+      `prefab chamber { ${rm('east', '1b, 2b', '4b, 5b')} } prefab wing { place chamber { at = (${offset}); rotate = ${rotation}; } } ${fl(`${west} place wing { at = (1b, 0b, 1b); rotate = 0; }`)}`,
+    );
+    assert.equal(placed.prefabUses, 2);
+    assert.deepEqual(placed.grid.rooms, direct.grid.rooms);
+    const east = placed.grid.rooms.find((e) => e.name === 'east');
+    assert.deepEqual(east?.from, [west ? 10 : 9, 4, 3]);
+    assert.deepEqual(east?.to, [16, 8, 6]);
+    const [w, , d] = placed.grid.size;
+    const at = (x: number, y: number, z: number) =>
+      toLiteral(placed.grid.states[placed.grid.voxels[(y * d + z) * w + x]!]!);
+    assert.equal(at(16, 4, 3), 'minecraft:oak_planks');
+    assert.equal(at(16, 3, 3), 'minecraft:oak_stairs[facing=west,half=top,shape=straight]');
+    assert.deepEqual(placed.grid.states, direct.grid.states);
+    assert.deepEqual(Array.from(placed.grid.voxels), Array.from(direct.grid.voxels));
+  }
+  assert.throws(
+    () =>
+      evaluate(
+        `prefab recursive { place recursive { at = (0b, 0b, 0b); } } ${fl('place recursive { at = (0b, 0b, 0b); }')}`,
+      ),
+    (e: unknown) =>
+      e instanceof StructureInputError && e.diagnostics[0]?.code === 'structure.budget',
+  );
+  const bare = (from: string, size: string) => `room hall { from = (${from}); size = (${size}); }`;
+  const ground = (child: string) => `floor ground { at = 0b; height = 4b; ${child} }`;
+  const footprint: typeof import('../../src/compiler/structure/ops/octagon') = require('../../src/compiler/structure/ops/octagon');
+  const classify = footprint.classifyFootprintCell;
+  let visits = 0;
+  const counter = mock.getter(
+    footprint,
+    'classifyFootprintCell',
+    () =>
+      (...args: Parameters<typeof classify>) => {
+        visits += 1;
+        assert.ok(visits <= 32);
+        return classify(...args);
+      },
+  );
+  try {
+    evaluate(ground(rm('edge', '17b, 9b', '3b, 3b')));
+    assert.ok(visits >= 9);
+    visits = 0;
+    for (const source of [
+      ground(bare('0b, 0b', '1000000000b, 3b')),
+      ground(bare('17b, 10b', '3b, 3b')),
+      `prefab wing { ${bare('0b, 0b', '3b, 4b')} } ${ground('place wing { at = (2b, 0b, 0b); rotate = 90; }')}`,
+      fl(bare('16b, 1b', '3b, 3b')),
+      fl(bare('0b, 1b', '3b, 3b')),
+    ]) {
+      assert.throws(
+        () => evaluate(source),
+        (e: unknown) =>
+          e instanceof StructureInputError && e.diagnostics[0]?.code === 'structure.out-of-bounds',
+      );
+      assert.equal(visits, 0, source);
+    }
+  } finally {
+    counter.mock.restore();
   }
 }

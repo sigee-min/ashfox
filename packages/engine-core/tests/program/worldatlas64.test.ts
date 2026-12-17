@@ -1,161 +1,88 @@
-import { terrainTiles } from '../support/atlas';
-import { propRoles } from '../support/atlas';
-import { testLayer, testSlotCount, testRects, testSpec, records } from '../support/atlas';
-import { testTile, testAtlas, testTiles } from '../support/atlas';
-import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { describeVirtualModule, virtualLibraryLogicalPath, type DirectoryFile } from '../../src';
-import { compileExportedModuleTile } from '../../src/compiler/directory/sprite';
 import { decodePngBytesRgba } from '../../src/audit/raster/pngDecode';
-type DecodedPngRgba = NonNullable<ReturnType<typeof decodePngBytesRgba>>;
-
+import { compileExportedModuleTile } from '../../src/compiler/directory/sprite';
+import { sourceTable } from '../../src/export/targets/gltf/world/surfaceRegistry';
 import {
   TERRAIN_TILE_PX,
   terrainAtlasSpec,
   type TerrainTilePx,
 } from '../../src/export/targets/gltf/world/worldAtlasSpec';
+import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
 import { worldBlockHash } from '../../src/math/blockHash';
+import {
+  propRoles,
+  records,
+  terrainTiles,
+  testAtlas,
+  testLayer,
+  testRects,
+  testSlotCount,
+  testSpec,
+  testTile,
+  testTiles,
+} from '../support/atlas';
+import { testSurfaceCatalog } from '../support/look';
+import { showcaseEntryNames } from '../support/showcasecache';
+import { compileShowcaseWorld } from '../support/showworld';
+import { parseGlbJson, sha256 } from '../support/worldgltf';
 
+type DecodedPngRgba = NonNullable<ReturnType<typeof decodePngBytesRgba>>;
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
-const NON_WORLD_TILE_MODULES = ['earth', 'stone', 'foliage', 'wood'] as const;
 
-const files = new Map<string, DirectoryFile>();
-for (const mod of NON_WORLD_TILE_MODULES) {
-  const spec = `std/sprite/tile/${mod}`;
-  const logicalPath = virtualLibraryLogicalPath(spec);
-  const source = fs.readFileSync(path.join(REPO_ROOT, 'packages', logicalPath), 'utf8');
-  files.set(logicalPath, { path: logicalPath, source });
-}
-
-for (const mod of NON_WORLD_TILE_MODULES) {
-  const spec = `std/sprite/tile/${mod}`;
-  const file = files.get(virtualLibraryLogicalPath(spec))!;
-  const desc = describeVirtualModule(spec, file.source);
-  assert.ok(desc.exports.length >= 1, `Expected exports in ${spec}`);
-  for (const exp of desc.exports.filter((e) => e.kind === 'tile')) {
-    const compiled = compileExportedModuleTile(files, desc.logicalPath, exp.name);
-    assert.equal(compiled.product.raster.width, 64, `${spec}#${exp.name} width`);
-    assert.equal(compiled.product.raster.height, 64, `${spec}#${exp.name} height`);
+// 1. Non-world tile modules compile to 64x64
+{
+  const files = new Map<string, DirectoryFile>();
+  for (const mod of ['earth', 'stone', 'foliage', 'wood'] as const) {
+    const lp = virtualLibraryLogicalPath(`std/sprite/tile/${mod}`);
+    files.set(lp, {
+      path: lp,
+      source: fs.readFileSync(path.join(REPO_ROOT, 'packages', lp), 'utf8'),
+    });
+  }
+  for (const mod of ['earth', 'stone', 'foliage', 'wood'] as const) {
+    const spec = `std/sprite/tile/${mod}`,
+      lp = virtualLibraryLogicalPath(spec);
+    const desc = describeVirtualModule(spec, files.get(lp)!.source);
+    assert.ok(desc.exports.length >= 1);
+    for (const exp of desc.exports.filter((e) => e.kind === 'tile')) {
+      const c = compileExportedModuleTile(files, desc.logicalPath, exp.name);
+      assert.deepEqual([c.product.raster.width, c.product.raster.height], [64, 64]);
+    }
   }
 }
 
+// 2. Cold 128px atlas SHA-256, tile inventory, UV rects, prop roles, ORM & mip isolation
 const atlas = testAtlas();
-// SHA-256 of the cold optimized bake (#2617 128px species leaf cluster albedo/ORM/normals), in channel order.
-const coldAtlasHashes = [
-  '2c13e2a13e2617ebd4c808414c05cf21607fc809d399fb043511c90cf3b84838',
-  'b01bcc697808e09a38f8404acbf84f02af1c8777effba68988596c02dd69c9fa',
-  'af2d77053ee6ea05b612b440df4ca9a7c62969dc9c2ca92a25f2ec03dcc79190',
-];
-const hashes = [
-  atlas.baseColorPng.bytes,
-  atlas.metallicRoughnessPng.bytes,
-  atlas.normalPng.bytes,
-].map((data) => createHash('sha256').update(data).digest('hex'));
-assert.deepEqual(hashes, coldAtlasHashes, 'cold optimized atlas PNGs are byte-identical');
-assert.ok(atlas.baseColorPng.bytes.byteLength > 8192);
-assert.ok(atlas.normalPng.bytes.byteLength > 8192);
-assert.ok(atlas.metallicRoughnessPng.bytes.byteLength > 4096);
-assert.equal(terrainTiles.includes('dirt'), true);
-assert.equal(terrainTiles.includes('dirt_path'), true);
-assert.equal(terrainTiles.includes('asphalt_road'), true);
-assert.equal(terrainTiles.includes('concrete_slab'), true);
-assert.equal(
-  terrainTiles.some((t) => t.endsWith('_lip')),
-  false,
-  'no *_lip tiles remain in terrainTiles',
+assert.deepEqual(
+  [atlas.baseColorPng.bytes, atlas.metallicRoughnessPng.bytes, atlas.normalPng.bytes].map((d) =>
+    createHash('sha256').update(d).digest('hex'),
+  ),
+  [
+    '2c13e2a13e2617ebd4c808414c05cf21607fc809d399fb043511c90cf3b84838',
+    'b01bcc697808e09a38f8404acbf84f02af1c8777effba68988596c02dd69c9fa',
+    'af2d77053ee6ea05b612b440df4ca9a7c62969dc9c2ca92a25f2ec03dcc79190',
+  ],
 );
-for (const purged of ['prop_bark_top', 'prop_leaf_birch', 'prop_leaf_needle', 'prop_leaf_frond']) {
-  assert.equal(
-    (propRoles as readonly string[]).includes(purged),
-    false,
-    `${purged} purged from propRoles`,
-  );
-}
-
-const decodedAtlas = decodePngBytesRgba(atlas.baseColorPng.bytes)!;
-const tileUvRect = (
-  tile: (typeof terrainTiles)[number],
-): readonly [number, number, number, number] => {
-  const off = testLayer(tile) * 4;
-  return [testRects[off]!, testRects[off + 1]!, testRects[off + 2]!, testRects[off + 3]!];
-};
-
-const sampleDecodedTile = (
-  tile: (typeof terrainTiles)[number],
-  uLocal: number,
-  vLocal: number,
-): readonly [number, number, number] => {
-  const [tu0, tv0, tu1, tv1] = tileUvRect(tile);
-  const px = Math.floor((tu0 + (tu1 - tu0) * uLocal) * decodedAtlas.width);
-  const py = Math.floor((tv0 + (tv1 - tv0) * vLocal) * decodedAtlas.height);
-  const off = (py * decodedAtlas.width + px) * 4;
-  return [decodedAtlas.rgba[off]!, decodedAtlas.rgba[off + 1]!, decodedAtlas.rgba[off + 2]!];
-};
-const topGrass = sampleDecodedTile('grass_top', 0.5, 0.5);
-const botSoil = sampleDecodedTile('dirt', 0.5, 0.5);
-assert.ok(topGrass[1] > topGrass[0], 'grass_top should be natural green');
-assert.ok(botSoil[0] > botSoil[2], 'dirt should be warm textured earth');
+assert.ok(
+  atlas.baseColorPng.bytes.byteLength > 8192 &&
+    atlas.normalPng.bytes.byteLength > 8192 &&
+    atlas.metallicRoughnessPng.bytes.byteLength > 4096,
+);
+for (const t of ['dirt', 'dirt_path', 'asphalt_road', 'concrete_slab', 'grass_top'] as const)
+  assert.ok(terrainTiles.includes(t), t);
+assert.ok(!terrainTiles.some((t) => t.endsWith('_lip')));
+for (const purged of ['prop_bark_top', 'prop_leaf_birch', 'prop_leaf_needle', 'prop_leaf_frond'])
+  assert.ok(!(propRoles as readonly string[]).includes(purged));
 
 const SPEC = testSpec;
-for (const tile of terrainTiles) {
-  const [u0, v0, u1, v1] = tileUvRect(tile);
-  assert.ok(Math.abs((u1 - u0) * SPEC.width - SPEC.tilePx) < 1e-9, `${tile} rect width`);
-  assert.ok(Math.abs((v1 - v0) * SPEC.height - SPEC.tilePx) < 1e-9, `${tile} rect height`);
-}
-assert.equal(terrainTiles.includes('grass_top'), true);
-
-assert.equal(SPEC.tilePx, 128);
-assert.equal(SPEC.tilePx, TERRAIN_TILE_PX);
-const isPow2 = (v: number): boolean => v > 0 && (v & (v - 1)) === 0;
-const ormhDifference = (first: Uint8Array, second: Uint8Array, px: TerrainTilePx): string => {
-  const a = decodePngBytesRgba(first);
-  const b = decodePngBytesRgba(second);
-  if (!a || !b) return 'an independently baked PNG did not decode';
-  if (a.width !== b.width || a.height !== b.height) return 'decoded dimensions differ';
-  const index = a.rgba.findIndex((value, i) => value !== b.rgba[i]);
-  if (index === -1) return 'decoded RGBA is identical; PNG encoding differs';
-  const pixel = Math.floor(index / 4);
-  const x = pixel % a.width;
-  const y = Math.floor(pixel / a.width);
-  const slot = Math.floor(y / px) * (a.width / px) + Math.floor(x / px);
-  const channel = ['AO', 'roughness', 'metallic', 'height'][index % 4];
-  return `slot ${slot} texel (${x % px}, ${y % px}) ${channel}: ${a.rgba[index]} !== ${b.rgba[index]}`;
-};
-for (const px of [16, 32, 64, 128] as TerrainTilePx[]) {
-  const spec = terrainAtlasSpec(px, testSlotCount);
-  assert.equal(spec.slotPx, px, `${px}px Texture2DArray cell`);
-  assert.equal(spec.gutterPx, 0, `${px}px zero-gutter array packing`);
-  assert.ok(
-    isPow2(spec.width) && isPow2(spec.height),
-    `${px}px atlas ${spec.width}x${spec.height}`,
-  );
-  assert.ok(spec.cols * spec.rows >= testSlotCount, `${px}px atlas holds every slot`);
-  assert.ok(spec.cols * spec.rows < testSlotCount * 2, `${px}px atlas smallest POT grid`);
-  const scaled = px === TERRAIN_TILE_PX ? atlas : testAtlas({ blocks: { tilePx: px } });
-  if (px !== TERRAIN_TILE_PX) {
-    const rebuilt = testAtlas({ blocks: { tilePx: px } });
-    const first = scaled.metallicRoughnessPng.bytes;
-    const second = rebuilt.metallicRoughnessPng.bytes;
-    const comparison = Buffer.compare(first, second);
-    assert.equal(
-      comparison,
-      0,
-      `${px}px independently baked ORMH PNG bytes${comparison === 0 ? '' : `: ${ormhDifference(first, second, px)}`}`,
-    );
-  }
-  const dec = decodePngBytesRgba(scaled.baseColorPng.bytes)!;
-  assert.deepEqual([dec.width, dec.height], [spec.width, spec.height]);
-}
-const originalGrid = terrainAtlasSpec(128, 92);
-assert.deepEqual([originalGrid.width, originalGrid.height], [1024, 2048]);
-assert.equal(SPEC.width * SPEC.height, 128 ** 2 * 2 ** Math.ceil(Math.log2(testSlotCount)));
-
+assert.ok(SPEC.tilePx === 128 && SPEC.tilePx === TERRAIN_TILE_PX);
 const decoded = (png: Uint8Array): DecodedPngRgba => {
   const img = decodePngBytesRgba(png);
-  assert.ok(img, 'atlas PNG decodes');
-  assert.deepEqual([img.width, img.height], [SPEC.width, SPEC.height]);
+  assert.ok(img && img.width === SPEC.width && img.height === SPEC.height);
   return img;
 };
 const images = {
@@ -163,18 +90,48 @@ const images = {
   mr: decoded(atlas.metallicRoughnessPng.bytes),
   normal: decoded(atlas.normalPng.bytes),
 };
+const tileUvRect = (tile: (typeof terrainTiles)[number]) => {
+  const o = testLayer(tile) * 4;
+  return [testRects[o]!, testRects[o + 1]!, testRects[o + 2]!, testRects[o + 3]!] as const;
+};
+const sampleTile = (tile: (typeof terrainTiles)[number], u: number, v: number) => {
+  const [u0, v0, u1, v1] = tileUvRect(tile);
+  const off =
+    (Math.floor((v0 + (v1 - v0) * v) * images.base.height) * images.base.width +
+      Math.floor((u0 + (u1 - u0) * u) * images.base.width)) *
+    4;
+  return [images.base.rgba[off]!, images.base.rgba[off + 1]!, images.base.rgba[off + 2]!] as const;
+};
+assert.ok(
+  sampleTile('grass_top', 0.5, 0.5)[1] > sampleTile('grass_top', 0.5, 0.5)[0] &&
+    sampleTile('dirt', 0.5, 0.5)[0] > sampleTile('dirt', 0.5, 0.5)[2],
+);
+assert.ok(
+  sampleTile('grass_side', 0.5, 0.08)[1] > sampleTile('grass_side', 0.5, 0.08)[0] &&
+    sampleTile('grass_side', 0.5, 0.8)[0] > sampleTile('grass_side', 0.5, 0.8)[1],
+);
+for (const tile of terrainTiles) {
+  const [u0, v0, u1, v1] = tileUvRect(tile);
+  assert.ok(
+    Math.abs((u1 - u0) * SPEC.width - SPEC.tilePx) < 1e-9 &&
+      Math.abs((v1 - v0) * SPEC.height - SPEC.tilePx) < 1e-9 &&
+      records[testLayer(tile)]!.value.tiles.includes(tile),
+  );
+}
+assert.ok(new Set(records.map((r) => r.id)).size === testSlotCount && testSlotCount <= 255);
+assert.deepEqual([terrainAtlasSpec(128, 92).width, terrainAtlasSpec(128, 92).height], [1024, 2048]);
+assert.equal(SPEC.width * SPEC.height, 128 ** 2 * 2 ** Math.ceil(Math.log2(testSlotCount)));
 
-const innerTile = (img: DecodedPngRgba, slot: number, dx = 0, dy = 0): Uint8Array => {
-  const T = SPEC.tilePx;
-  const x0 = Math.round(testRects[slot * 4]! * img.width);
-  const y0 = Math.round(testRects[slot * 4 + 1]! * img.height);
+const innerTile = (img: DecodedPngRgba, slot: number): Uint8Array => {
+  const T = SPEC.tilePx,
+    x0 = Math.round(testRects[slot * 4]! * img.width),
+    y0 = Math.round(testRects[slot * 4 + 1]! * img.height);
   const out = new Uint8Array(T * T * 4);
-  for (let y = 0; y < T; y += 1) {
-    for (let x = 0; x < T; x += 1) {
-      const src = ((y0 + ((y + dy) % T)) * img.width + x0 + ((x + dx) % T)) * 4;
-      out.set(img.rgba.subarray(src, src + 4), (y * T + x) * 4);
-    }
-  }
+  for (let y = 0; y < T; y += 1)
+    out.set(
+      img.rgba.subarray(((y0 + y) * img.width + x0) * 4, ((y0 + y) * img.width + x0 + T) * 4),
+      y * T * 4,
+    );
   return out;
 };
 for (const tile of [
@@ -190,174 +147,244 @@ for (const tile of [
   'oak_planks',
   'spruce_log_side',
 ]) {
-  const pixels = innerTile(images.base, testLayer(tile));
-  const reds = pixels.filter((_, i) => i % 4 === 0);
-  const mean = reds.reduce((sum, channel) => sum + channel, 0) / reds.length;
-  const variance = reds.reduce((sum, channel) => sum + (channel - mean) ** 2, 0) / reds.length;
-  assert.ok(variance > 4, `${tile} exported albedo variance: ${variance}`);
+  const reds = innerTile(images.base, testLayer(tile)).filter((_, i) => i % 4 === 0);
+  const mean = reds.reduce((s, c) => s + c, 0) / reds.length;
+  assert.ok(reds.reduce((s, c) => s + (c - mean) ** 2, 0) / reds.length > 4, tile);
+}
+for (const role of propRoles) {
+  const slot = testLayer(role),
+    [u0, v0, u1, v1] = testRects.slice(slot * 4, slot * 4 + 4);
+  assert.ok(
+    Math.abs((u1 - u0) * SPEC.width - SPEC.tilePx) < 1e-9 &&
+      Math.abs((v1 - v0) * SPEC.height - SPEC.tilePx) < 1e-9,
+  );
+  const base = innerTile(images.base, slot),
+    mr = innerTile(images.mr, slot),
+    norm = innerTile(images.normal, slot);
+  let minL = 255,
+    maxL = 0,
+    maxSlope = 0,
+    metal = 0,
+    rough = 0,
+    minAo = 255,
+    minH = 255,
+    maxH = 0;
+  for (let i = 0; i < base.length; i += 4) {
+    minL = Math.min(minL, base[i]!);
+    maxL = Math.max(maxL, base[i]!);
+    minAo = Math.min(minAo, mr[i]!);
+    rough += mr[i + 1]! / 255;
+    metal += mr[i + 2]! / 255;
+    minH = Math.min(minH, mr[i + 3]!);
+    maxH = Math.max(maxH, mr[i + 3]!);
+    maxSlope = Math.max(maxSlope, Math.hypot(norm[i]! / 255 - 0.5, norm[i + 1]! / 255 - 0.5));
+  }
+  const n = base.length / 4;
+  assert.ok(
+    minL >= 120 &&
+      maxL <= 255 &&
+      maxSlope > 0.02 &&
+      maxH - minH > 20 &&
+      (role === 'prop_water' || minAo < 252),
+  );
+  assert.ok(role === 'prop_metal' ? metal / n > 0.7 && rough / n < 0.55 : metal / n < 0.1);
+}
+const pebbleMr = innerTile(images.mr, testLayer('riverbed_pebble')),
+  pebble = testTile('riverbed_pebble', 128);
+let pebbleMinAo = 255;
+for (const [i, r] of pebble.roughness.entries()) {
+  assert.equal(pebbleMr[i * 4 + 1], Math.round(r * 255));
+  pebbleMinAo = Math.min(pebbleMinAo, pebbleMr[i * 4]!);
+}
+assert.ok(pebbleMinAo < 225);
+
+// 3. Mip isolation across 7 mip levels
+{
+  const S = SPEC.slotPx;
+  const boxMip = (src: Float64Array, w: number, h: number) => {
+    const out = new Float64Array((w / 2) * (h / 2) * 4);
+    for (let y = 0; y < h / 2; y += 1)
+      for (let x = 0; x < w / 2; x += 1)
+        for (let c = 0; c < 4; c += 1) {
+          const at = (yy: number, xx: number) => src[(yy * w + xx) * 4 + c]!;
+          out[(y * (w / 2) + x) * 4 + c] =
+            (at(2 * y, 2 * x) +
+              at(2 * y, 2 * x + 1) +
+              at(2 * y + 1, 2 * x) +
+              at(2 * y + 1, 2 * x + 1)) /
+            4;
+        }
+    return out;
+  };
+  const crop = (src: Float64Array, w: number, x0: number, y0: number, size: number) => {
+    const out = new Float64Array(size * size * 4);
+    for (let y = 0; y < size; y += 1)
+      out.set(src.subarray(((y0 + y) * w + x0) * 4, ((y0 + y) * w + x0 + size) * 4), y * size * 4);
+    return out;
+  };
+  let sheet: Float64Array = Float64Array.from(images.base.rgba);
+  let slots = Array.from({ length: testSlotCount }, (_, s) =>
+    crop(sheet, SPEC.width, (s % SPEC.cols) * S, Math.floor(s / SPEC.cols) * S, S),
+  );
+  for (let level = 1, w = SPEC.width, size = S; level <= 7; level += 1) {
+    sheet = boxMip(sheet, w, SPEC.height >> (level - 1));
+    w /= 2;
+    size /= 2;
+    slots = slots.map((own) => boxMip(own, size * 2, size * 2));
+    for (let s = 0; s < testSlotCount; s += 1)
+      assert.deepEqual(
+        crop(sheet, w, (s % SPEC.cols) * size, Math.floor(s / SPEC.cols) * size, size),
+        slots[s],
+      );
+  }
 }
 
-for (const tile of terrainTiles) assert.ok(records[testLayer(tile)]!.value.tiles.includes(tile));
-assert.equal(new Set([...records.map((r) => r.id)]).size, testSlotCount);
-assert.ok(
-  testSlotCount <= 255,
-  `atlas slot count ${testSlotCount} must fit in the greedy face key`,
-);
+// 4. Block hash uniformity, luma/chroma bounds & periodic wrap height seams
+{
+  let sum = 0;
+  for (let x = -64; x < 64; x += 1)
+    for (let z = -64; z < 64; z += 1)
+      for (const y of [-3, 0, 7, 21]) sum += (worldBlockHash(x, y, z, 12) >>> 13) / 524288;
+  assert.ok(Math.abs(sum / (128 * 128 * 4) - 0.5) < 0.01);
+  assert.notEqual(worldBlockHash(3, 4, 5, 12), worldBlockHash(3, 4, 5, 13));
+  assert.notEqual(worldBlockHash(3, 4, 5, 12), worldBlockHash(3, 5, 5, 12));
+  const surfaces = testTiles(128);
+  for (const tile of ['grass_top', 'dirt', 'dirt_path']) {
+    const px = surfaces.get(tile)!.rgba,
+      luma: number[] = [];
+    for (let i = 0; i < px.length; i += 4) {
+      luma.push(0.2126 * px[i]! + 0.7152 * px[i + 1]! + 0.0722 * px[i + 2]!);
+      if (tile === 'grass_top') assert.ok(px[i + 1]! < 195);
+    }
+    const mean = luma.reduce((a, b) => a + b, 0) / luma.length;
+    assert.ok(Math.sqrt(luma.reduce((a, b) => a + (b - mean) ** 2, 0) / luma.length) / mean < 0.16);
+  }
+  for (const tile of ['grass_top', 'moss', 'grass_top_tropical']) {
+    const rgba = innerTile(images.base, testLayer(tile));
+    let greens = 0;
+    for (let i = 0; i < rgba.length; i += 4) {
+      greens += rgba[i + 1]!;
+      assert.ok(rgba[i + 1]! - rgba[i]! < 55);
+    }
+    assert.ok(greens / (rgba.length / 4) > 70);
+  }
+  for (const [name, cur] of surfaces) {
+    let hJ = 0,
+      hI = 0,
+      vJ = 0,
+      vI = 0;
+    for (let i = 0; i < 128; i += 1) {
+      hJ += Math.abs(cur.height[i * 128 + 127]! - cur.height[i * 128]!);
+      hI += Math.abs(cur.height[i * 128 + 127]! - cur.height[i * 128 + 126]!);
+      vJ += Math.abs(cur.height[i]! - cur.height[127 * 128 + i]!);
+      vI += Math.abs(cur.height[i]! - cur.height[128 + i]!);
+    }
+    assert.ok((hJ - hI) / 128 < 0.04 && (vJ - vI) / 128 < 0.04, name);
+  }
+}
 
-for (const role of propRoles) {
-  const slot = testLayer(role);
-  const [u0, v0, u1, v1] = testRects.slice(slot * 4, slot * 4 + 4);
-  assert.ok(Math.abs((u1 - u0) * SPEC.width - SPEC.tilePx) < 1e-9, `${role} rect width`);
-  assert.ok(Math.abs((v1 - v0) * SPEC.height - SPEC.tilePx) < 1e-9, `${role} rect height`);
-  const baseTile = innerTile(images.base, slot);
-  const mrTile = innerTile(images.mr, slot);
-  const normTile = innerTile(images.normal, slot);
-  let [minLum, maxLum, maxSlope, metalSum, roughSum, minAo, minH, maxH] = [
-    255, 0, 0, 0, 0, 255, 255, 0,
-  ];
-  for (let i = 0; i < baseTile.length; i += 4) {
-    minLum = Math.min(minLum, baseTile[i]!);
-    maxLum = Math.max(maxLum, baseTile[i]!);
-    minAo = Math.min(minAo, mrTile[i]!);
-    roughSum += mrTile[i + 1]! / 255;
-    metalSum += mrTile[i + 2]! / 255;
-    minH = Math.min(minH, mrTile[i + 3]!);
-    maxH = Math.max(maxH, mrTile[i + 3]!);
-    maxSlope = Math.max(
-      maxSlope,
-      Math.hypot(normTile[i]! / 255 - 0.5, normTile[i + 1]! / 255 - 0.5),
+// 5. Interleaved non-default tile sizes (16/32/64px) determinism, POT packing & height normalization
+{
+  const isPow2 = (v: number) => v > 0 && (v & (v - 1)) === 0;
+  const PNG_KEYS = ['baseColorPng', 'metallicRoughnessPng', 'normalPng'] as const;
+  const BAKE_PAIRS = process.env.ASHFOX_TEST_TIER === 'standard' ? 2 : 15;
+  const firstBakes = new Map<number, readonly string[]>();
+  for (const px of [16, 32, 64, 128] as TerrainTilePx[]) {
+    const spec = terrainAtlasSpec(px, testSlotCount);
+    assert.ok(
+      spec.slotPx === px &&
+        spec.gutterPx === 0 &&
+        isPow2(spec.width) &&
+        isPow2(spec.height) &&
+        spec.cols * spec.rows >= testSlotCount &&
+        spec.cols * spec.rows < testSlotCount * 2,
     );
   }
-  const pxCount = baseTile.length / 4;
-  assert.ok(minLum >= 120 && maxLum <= 255, `${role} luminance [${minLum}, ${maxLum}] neutral`);
-  assert.ok(maxSlope > 0.02, `${role} normal map must have non-flat relief (slope=${maxSlope})`);
-  assert.ok(maxH - minH > 20, `${role} height map has relief`);
-  if (role !== 'prop_water') assert.ok(minAo < 252, `${role} ORM R channel encodes cavity AO`);
-  const meanMetal = metalSum / pxCount;
-  const meanRough = roughSum / pxCount;
-  if (role === 'prop_metal') assert.ok(meanMetal > 0.7 && meanRough < 0.55, `${role} metallic`);
-  else assert.ok(meanMetal < 0.1, `${role} non-metallic (got ${meanMetal})`);
-}
-
-// Verify ORM AO & height range on riverbed_pebble and grass_top.
-const pebbleMr = innerTile(images.mr, testLayer('riverbed_pebble'));
-const pebble = testTile('riverbed_pebble', 128);
-for (const [i, r] of pebble.roughness.entries())
-  assert.equal(pebbleMr[i * 4 + 1], Math.round(r * 255), 'packed roughness matches baked recipe');
-let pebbleMinAo = 255;
-for (let i = 0; i < pebbleMr.length; i += 4) pebbleMinAo = Math.min(pebbleMinAo, pebbleMr[i]!);
-assert.ok(pebbleMinAo < 225, `riverbed_pebble ORM R cavity AO expected < 225, got ${pebbleMinAo}`);
-
-const T = SPEC.tilePx;
-const S = SPEC.slotPx;
-const boxMip = (src: Float64Array, w: number, h: number): Float64Array => {
-  const out = new Float64Array((w / 2) * (h / 2) * 4);
-  for (let y = 0; y < h / 2; y += 1) {
-    for (let x = 0; x < w / 2; x += 1) {
-      for (let c = 0; c < 4; c += 1) {
-        const at = (yy: number, xx: number) => src[(yy * w + xx) * 4 + c]!;
-        out[(y * (w / 2) + x) * 4 + c] =
-          (at(2 * y, 2 * x) +
-            at(2 * y, 2 * x + 1) +
-            at(2 * y + 1, 2 * x) +
-            at(2 * y + 1, 2 * x + 1)) /
-          4;
+  for (let bake = 1; bake <= BAKE_PAIRS * 2; bake += 1) {
+    for (const tilePx of [16, 32, 64] as const) {
+      const a = testAtlas({ blocks: { tilePx } });
+      const hashes = PNG_KEYS.map((k) => createHash('sha256').update(a[k].bytes).digest('hex'));
+      const expected = firstBakes.get(tilePx);
+      if (!expected) {
+        firstBakes.set(tilePx, hashes);
+        const dec = decodePngBytesRgba(a.baseColorPng.bytes)!;
+        const spec = terrainAtlasSpec(tilePx, testSlotCount);
+        assert.deepEqual([dec.width, dec.height], [spec.width, spec.height]);
+        continue;
+      }
+      assert.deepEqual(hashes, expected, `${tilePx}px bake ${bake}`);
+      if (bake === BAKE_PAIRS * 2) {
+        const dec = decodePngBytesRgba(a.metallicRoughnessPng.bytes)!,
+          spec = terrainAtlasSpec(tilePx, testSlotCount);
+        for (const tile of ['moss', 'prop_metal', 'arch_stone_brick', 'arch_neon_cyan']) {
+          const slot = testLayer(tile),
+            x0 = (slot % spec.cols) * spec.slotPx,
+            y0 = Math.floor(slot / spec.cols) * spec.slotPx;
+          const { height, reliefDepthM } = testTile(records[slot]!.id, tilePx);
+          assert.equal(records[slot]!.recipe.value.relief, reliefDepthM);
+          for (let y = 0; y < tilePx; y += 1)
+            for (let x = 0; x < tilePx; x += 1) {
+              assert.equal(
+                dec.rgba[((y0 + y) * spec.width + x0 + x) * 4 + 3]!,
+                Math.round(Math.max(0, Math.min(1, height[y * tilePx + x]! / reliefDepthM)) * 255),
+              );
+            }
+        }
       }
     }
   }
-  return out;
-};
-const crop = (src: Float64Array, w: number, x0: number, y0: number, size: number): Float64Array => {
-  const out = new Float64Array(size * size * 4);
-  for (let y = 0; y < size; y += 1)
-    out.set(src.subarray(((y0 + y) * w + x0) * 4, ((y0 + y) * w + x0 + size) * 4), y * size * 4);
-  return out;
-};
-let sheet: Float64Array = Float64Array.from(images.base.rgba);
-let slotLevels: Float64Array[] = Array.from({ length: testSlotCount }, (_, slot) =>
-  crop(sheet, SPEC.width, (slot % SPEC.cols) * S, Math.floor(slot / SPEC.cols) * S, S),
-);
-for (let slot = 0; slot < testSlotCount; slot += 1) {
-  assert.ok(slotLevels[slot]!.length === S * S * 4, `slot ${slot} array tile size`);
 }
-for (let level = 1, w = SPEC.width, size = S; level <= 7; level += 1) {
-  sheet = boxMip(sheet, w, SPEC.height >> (level - 1));
-  w /= 2;
-  size /= 2;
-  slotLevels = slotLevels.map((own) => boxMip(own, size * 2, size * 2));
-  for (let slot = 0; slot < testSlotCount; slot += 1) {
-    const region = crop(
-      sheet,
-      w,
-      (slot % SPEC.cols) * size,
-      Math.floor(slot / SPEC.cols) * size,
-      size,
+
+// 6. Showcase world chunk surface tables & deterministic GLB bytes
+{
+  const src = sourceTable(testSurfaceCatalog);
+  const compileChunk = (id: string) => {
+    const w = compileShowcaseWorld(id),
+      c = Math.floor(w.heightfield.chunksPerAxis / 2);
+    return buildWorldChunkArtifact(w, c, c);
+  };
+  for (const id of showcaseEntryNames('worlds')) {
+    const { glbBytes: first, surfaceIds } = compileChunk(id);
+    const json = parseGlbJson(first) as {
+      materials: {
+        extras?: {
+          ashfoxTerrainArray?: {
+            layerCount: number;
+            pomDepthM: readonly number[];
+            layers: typeof src.layers;
+          };
+        };
+      }[];
+    };
+    const tables = json.materials.flatMap((m) =>
+      m.extras?.ashfoxTerrainArray ? [m.extras.ashfoxTerrainArray] : [],
     );
-    assert.deepEqual(region, slotLevels[slot], `slot ${slot} mip ${level} mixes another slot`);
+    assert.equal(tables.length, 1);
+    const tbl = tables[0]!;
+    assert.ok(
+      tbl.layers.length === tbl.layerCount &&
+        tbl.layerCount === surfaceIds.length &&
+        surfaceIds.length > 0 &&
+        surfaceIds.length < testSlotCount,
+    );
+    assert.deepEqual(surfaceIds, [...new Set(surfaceIds)].sort());
+    const slots = surfaceIds.map(src.index);
+    assert.deepEqual(
+      tbl.layers,
+      slots.map((s) => {
+        const l = src.layers[s]!,
+          b = slots.indexOf(l.borderLayer);
+        if (l.borderLayer >= 0) assert.ok(b >= 0);
+        return { ...l, borderLayer: b };
+      }),
+    );
+    assert.deepEqual(
+      tbl.pomDepthM,
+      slots.map((s) => src.pomDepthM[s]),
+    );
+    assert.equal(sha256(first), sha256(compileChunk(id).glbBytes));
   }
 }
-
-let paletteSum = 0;
-for (let x = -64; x < 64; x += 1) {
-  for (let z = -64; z < 64; z += 1) {
-    for (const y of [-3, 0, 7, 21]) {
-      const h = worldBlockHash(x, y, z, 12);
-      const p = (h >>> 13) / 524288;
-      paletteSum += p;
-    }
-  }
-}
-const draws = 128 * 128 * 4;
-assert.ok(Math.abs(paletteSum / draws - 0.5) < 0.02, 'palette hash centered around 0.5');
-assert.ok(Math.abs(paletteSum / draws - 0.5) < 0.01, 'palette draw mean');
-assert.notEqual(worldBlockHash(3, 4, 5, 12), worldBlockHash(3, 4, 5, 13), 'seed enters hash');
-assert.notEqual(worldBlockHash(3, 4, 5, 12), worldBlockHash(3, 5, 5, 12), 'y enters hash');
-
-// Walkable ground tiles stay low-contrast (luma CV < 0.16) and free of neon greens.
-const surfaces = testTiles(128);
-for (const tile of ['grass_top', 'dirt', 'dirt_path']) {
-  const px = surfaces.get(tile)!.rgba;
-  const luma: number[] = [];
-  for (let i = 0; i < px.length; i += 4) {
-    luma.push(0.2126 * px[i]! + 0.7152 * px[i + 1]! + 0.0722 * px[i + 2]!);
-    if (tile === 'grass_top') assert.ok(px[i + 1]! < 195, 'no neon green in grass_top');
-  }
-  const mean = luma.reduce((a, b) => a + b, 0) / luma.length;
-  const sd = Math.sqrt(luma.reduce((a, b) => a + (b - mean) ** 2, 0) / luma.length);
-  assert.ok(sd / mean < 0.16, `${tile} luma CV ${(sd / mean).toFixed(3)} must stay < 0.16`);
-}
-
-for (const tile of ['grass_top', 'moss', 'grass_top_tropical']) {
-  const rgba = innerTile(images.base, testLayer(tile));
-  let greens = 0;
-  for (let i = 0; i < rgba.length; i += 4) {
-    greens += rgba[i + 1]!;
-    assert.ok(rgba[i + 1]! - rgba[i]! < 55, `${tile} keeps natural olive chroma`);
-  }
-  assert.ok(greens / (rgba.length / 4) > 70, `${tile} retains sunlit turf detail`);
-}
-const grassSide = sampleDecodedTile('grass_side', 0.5, 0.08);
-const grassRoots = sampleDecodedTile('grass_side', 0.5, 0.8);
-assert.ok(grassSide[1] > grassSide[0], 'grass crowns sit above the ground transition');
-assert.ok(grassRoots[0] > grassRoots[1], 'exposed soil occupies the lower side face');
-
-// The packed texture array wraps independently at each layer.
-for (const [name, cur] of surfaces) {
-  const right = cur,
-    above = cur;
-  let [sumHJoin, sumHInner, sumVJoin, sumVInner] = [0, 0, 0, 0];
-  for (let i = 0; i < 128; i += 1) {
-    sumHJoin += Math.abs(cur.height[i * 128 + 127]! - right.height[i * 128]!);
-    sumHInner += Math.abs(cur.height[i * 128 + 127]! - cur.height[i * 128 + 126]!);
-    sumVJoin += Math.abs(cur.height[i]! - above.height[127 * 128 + i]!);
-    sumVInner += Math.abs(cur.height[i]! - cur.height[128 + i]!);
-  }
-  const hSeamExcess = (sumHJoin - sumHInner) / 128;
-  const vSeamExcess = (sumVJoin - sumVInner) / 128;
-  assert.ok(hSeamExcess < 0.04, `${name}->right height seam excess ${hSeamExcess.toFixed(3)}`);
-  assert.ok(vSeamExcess < 0.04, `${name}->above height seam excess ${vSeamExcess.toFixed(3)}`);
-}
-
 console.log(
   `worldatlas64: ${terrainTiles.length} terrain + ${propRoles.length} prop roles (${testSlotCount} slots, ${SPEC.width}x${SPEC.height}) verified`,
 );

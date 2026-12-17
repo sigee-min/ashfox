@@ -1,15 +1,30 @@
+import '../support/waterjoins';
 import { resolveTriangleWaterBody } from '../../src/export/targets/gltf/world/worldWaterBody';
 import { computeFloodFloorGrid } from '../../src/compiler/world/hydroSite';
 import assert from 'node:assert/strict';
 import { parseWorldSource } from '../../src/project/world';
 import { compileHydrology } from '../../src/compiler/world/hydrology';
 import type { WorldProduct } from '../../src/compiler/world/contract';
+import { waterSurface } from '../../src/compiler/world/waterSurface';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
+import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
-import { sampleVoxelColumnWater } from '../../src/export/targets/gltf/world/worldColumns';
+import {
+  fillDownsampledColumnScratch,
+  type RegionDownsample,
+} from '../../src/export/targets/gltf/world/worldPyramid';
+import {
+  columnGridIndex,
+  ensureChunkColumnScratch,
+  sampleVoxelColumnWater,
+  WATER_FLUSH_OFFSET,
+} from '../../src/export/targets/gltf/world/worldColumns';
+import { sampleMarineBlend } from '../../src/export/targets/gltf/world/worldWaterHalo';
 import { emitWaterSurfaceFromArrays } from '../../src/export/targets/gltf/world/worldWater';
 import type { GreedyMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
 import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
+import { worldHorizonStep } from '../../src/project/world/limits';
+import { decodePrimitive, parseGlb } from './blockglb';
 import {
   assertGlbWindingMatchesNormals,
   assertWindingMatchesNormals,
@@ -487,4 +502,121 @@ for (const nested of [false, true]) {
     normals: [],
   };
   assert.equal(resolveTriangleWaterBody(mesh, product, 0, 1, 2, false, 3), 1);
+}
+
+// Coarse water downsampling modes, sea-level horizon water & deterministic horizon GLB.
+{
+  const w = compileWithStdLook(
+    parseWorldSource(
+      'ashfox 1\nworld coarse_water { terrain { size = 128u; chunk_size = 64u; chunk_quads = 64; seed = 9; } region basin { landform = basin; at = (0, 0); radius = 60; elevation = -12; climate = temperate; } }',
+      'coarse_water.ashfox',
+    ),
+  );
+  const dry = -1e6,
+    bed = -12,
+    step = worldHorizonStep(w.heightfield.size),
+    origin = -step,
+    side = 3;
+  const cases = [
+    { rows: [], winner: dry },
+    { rows: [1], winner: 1 },
+    { rows: [9, 9, 3, 3, 3, 3, 3, 3], winner: 3 },
+    { rows: [2, 2, 2, 2, 5, 5, 5, 5], winner: 5 },
+    { rows: [5, 5, 5, 5, 2, 2, 2, 2], winner: 5 },
+    { rows: [], winner: dry },
+    { rows: [], winner: dry },
+    { rows: [], winner: dry },
+    { rows: [], winner: dry },
+  ] as const;
+  const cellOrigin = (i: number) =>
+    [origin + (i % side) * step, origin + Math.floor(i / side) * step] as const;
+  const hf = {
+    ...w.heightfield,
+    heights: new Float32Array(w.heightfield.heights.length).fill(bed),
+    waterLevel: new Float32Array(w.heightfield.waterLevel.length).fill(dry),
+  };
+  for (const [i, { rows }] of cases.entries()) {
+    if (!rows.length) continue;
+    const [ox, oz] = cellOrigin(i);
+    for (let z = 0; z < step; z += 1)
+      for (let x = 0; x < step; x += 1)
+        hf.waterLevel[columnGridIndex(hf, ox + x + 0.5, oz + z + 0.5)] =
+          rows[z % rows.length]! + 0.5;
+  }
+  const prod = { ...w, heightfield: hf };
+  const resolved = (win: number) => (win === dry ? dry : win + WATER_FLUSH_OFFSET);
+  for (const mode of ['min', 'ceilMax'] as const) {
+    const ds: RegionDownsample = { baseStepM: 1, layerM: step, mode },
+      single = ensureChunkColumnScratch(null, 1),
+      sc = ensureChunkColumnScratch(null, side * side);
+    fillDownsampledColumnScratch(prod, origin, origin, step, side, ds, sc);
+    for (const [i, { winner }] of cases.entries()) {
+      const [x, z] = cellOrigin(i),
+        wl = Math.fround(resolved(winner));
+      fillDownsampledColumnScratch(prod, x, z, step, 1, ds, single);
+      assert.ok(single.waterTops[0] === wl && sc.waterTops[i] === wl);
+    }
+  }
+  for (const seaLevel of [0.25, -1.75, 0, -2]) {
+    const exp = Math.ceil(seaLevel) + WATER_FLUSH_OFFSET;
+    const ocean = {
+      ...w,
+      source: { ...w.source, terrain: { ...w.source.terrain, edge: 'ocean' as const, seaLevel } },
+      heightfield: {
+        ...hf,
+        seaLevel,
+        waterLevel: new Float32Array(hf.waterLevel.length).fill(seaLevel + WATER_FLUSH_OFFSET),
+      },
+    };
+    assert.ok(
+      waterSurface(dry, bed, seaLevel) === exp &&
+        sampleVoxelColumnWater(ocean, -63.5, -63.5).waterLevel === exp &&
+        sampleMarineBlend(ocean, -63.5, -63.5, exp + 0.5, false) === 1,
+    );
+    const { doc, bin } = parseGlb(buildWorldHorizonGlb(ocean)),
+      node = doc.nodes.find((n) => n.name === `${ocean.id}_horizon_water`)!;
+    let outer = 0;
+    for (const i of doc.meshes[node.mesh!]!.primitives.keys()) {
+      const { positions, normals } = decodePrimitive(doc, bin, node, i);
+      for (let j = 0; j < positions.length; j += 3) {
+        if (normals[j + 1]! < 0.99) continue;
+        if (Math.abs(positions[j]!) > 64) outer++;
+        assert.ok(Math.abs(positions[j + 1]! - exp) < 0.005);
+      }
+    }
+    assert.ok(outer > 0);
+    const empty = {
+      ...ocean,
+      heightfield: {
+        ...ocean.heightfield,
+        waterLevel: new Float32Array(hf.waterLevel.length).fill(dry),
+      },
+    };
+    assert.ok(
+      sampleVoxelColumnWater(empty, -63.5, -63.5).waterLevel === dry &&
+        sampleMarineBlend(empty, -63.5, -63.5, exp, false) === 0 &&
+        waterSurface(7.4, bed, null) === 7.88,
+    );
+  }
+  const cold = { ...prod },
+    bytes = buildWorldHorizonGlb(cold);
+  assert.deepEqual(buildWorldHorizonGlb(cold), bytes);
+  assert.deepEqual(buildWorldHorizonGlb({ ...prod }), bytes);
+  const { doc, bin } = parseGlb(bytes),
+    wNode = doc.nodes.find((n) => n.name === `${prod.id}_horizon_water`)!;
+  const levels = new Set<number>();
+  for (let i = 0; i < doc.meshes[wNode.mesh!]!.primitives.length; i += 1) {
+    const { positions, normals } = decodePrimitive(doc, bin, wNode, i);
+    for (let j = 0; j < positions.length; j += 3)
+      if (
+        normals[j + 1]! > 0.99 &&
+        Math.abs(positions[j]!) < step * 3 &&
+        Math.abs(positions[j + 2]!) < step * 3
+      )
+        levels.add(Math.round(positions[j + 1]! * 100) / 100);
+  }
+  assert.deepEqual(
+    [...levels].sort((a, b) => a - b),
+    [1.88, 2.88, 3.88, 5.88, 9.88],
+  );
 }

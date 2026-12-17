@@ -7,34 +7,7 @@ import { lowerAssetTextures } from '../../../src/compiler/program/asset/textureB
 import { textureOperations } from '../../../src/compiler/program/asset/texturePlan';
 import { resolveWorkspaceEntryCompilation } from '../../../src/project/workspace/graph';
 import { workspaceFixture } from '../../project/workspace/fixtures';
-import { compileDirectoryWorkspace } from '../../support/camera';
-
-const workspaceConfig = (entryName = 'main', path = 'main.ashfox'): string =>
-  JSON.stringify({
-    format: 'ashfox-workspace',
-    version: 1,
-    name: 'demo',
-    packages: [
-      {
-        name: 'demo',
-        root: 'assets/models',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          dependencies: [],
-          entries: [{ name: entryName, path }],
-          modules: [],
-        },
-      },
-    ],
-    include: ['assets/**/*.ashfox'],
-    ignore: [],
-    build: { directory: 'dist/build' },
-    exports: [],
-  });
-
-const compileSingle = (source: string) =>
-  compileDirectoryWorkspace(workspaceConfig(), [{ path: 'assets/models/main.ashfox', source }]);
+import { compileDemoModel as compileSingle, MINIMAL_RIG_SKELETON } from './fixture';
 
 const autoPackedSource = (chartsOrder: 'normal' | 'reversed'): string => {
   const cA = `chart body { layout = box; coverage = opaque; }`;
@@ -45,18 +18,7 @@ const autoPackedSource = (chartsOrder: 'normal' | 'reversed'): string => {
   const textureCharts = chartsOrder === 'normal' ? `${tA}\n      ${tB}` : `${tB}\n      ${tA}`;
   return `ashfox 1
 model main {
-  resource R : rig_contract {
-    handedness = right;
-    frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
-    joint root {
-      parent = none; role = root;
-      frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
-      channels = rotation; mirror = none;
-    }
-  }
-  skeleton S : R {
-    bind root { parent_origin = (0u, 0u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
-  }
+${MINIMAL_RIG_SKELETON}
   resource Skin : surface_contract {
     ${contractCharts}
     material = opaque;

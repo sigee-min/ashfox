@@ -38,9 +38,21 @@ interface GlbDoc {
   }[];
   readonly materials?: readonly {
     readonly name?: string;
-    readonly extras?: { readonly ashfoxTerrainArray?: { readonly uvScale: number } };
+    readonly alphaMode?: string;
+    readonly alphaCutoff?: number;
+    readonly doubleSided?: boolean;
+    readonly occlusionTexture?: {
+      readonly index: number;
+      readonly texCoord?: number;
+      readonly strength?: number;
+    };
+    readonly extras?: {
+      readonly ashfoxTerrainArray?: { readonly uvScale: number };
+      readonly ashfoxFlora?: { readonly windSway?: boolean };
+    };
     readonly pbrMetallicRoughness?: {
       readonly baseColorTexture?: {
+        readonly index?: number;
         readonly extensions?: {
           readonly KHR_texture_transform?: {
             readonly offset?: readonly [number, number];
@@ -49,6 +61,26 @@ interface GlbDoc {
         };
       };
     };
+  }[];
+  readonly textures?: readonly { readonly source?: number; readonly sampler?: number }[];
+  readonly images?: readonly { readonly uri?: string; readonly name?: string }[];
+  readonly samplers?: readonly {
+    readonly magFilter?: number;
+    readonly minFilter?: number;
+    readonly wrapS?: number;
+    readonly wrapT?: number;
+  }[];
+  readonly animations?: readonly {
+    readonly name?: string;
+    readonly channels: readonly {
+      readonly sampler: number;
+      readonly target: { readonly node: number; readonly path: string };
+    }[];
+    readonly samplers: readonly {
+      readonly input: number;
+      readonly output: number;
+      readonly interpolation?: string;
+    }[];
   }[];
   readonly accessors: readonly GlbAccessor[];
   readonly bufferViews: readonly {

@@ -7,78 +7,20 @@ import {
 } from '../../../src/compiler/program/asset/texture/raster';
 import { MAX_TEXTURE_WORK } from '../../../src/textures/limits';
 import { rasterizeCanonicalTexture } from '../../../src';
-import { compileDirectoryWorkspace } from '../../support/camera';
+import { compileDemoModel, minimalModel } from './fixture';
 
-const wsConfig = JSON.stringify({
-  format: 'ashfox-workspace',
-  version: 1,
-  name: 'border_cap_demo',
-  packages: [
-    {
-      name: 'demo',
-      root: 'assets/models',
-      manifest: {
-        format: 'ashfox-package',
-        version: 1,
-        dependencies: [],
-        entries: [{ name: 'main', path: 'main.ashfox' }],
-        modules: [],
-      },
-    },
-  ],
-  include: ['assets/**/*.ashfox'],
-  ignore: [],
-  build: { directory: 'dist/build' },
-  exports: [],
-});
-
-const buildSource = (contractDecls: string, chartDecls: string, cubes: string): string => `ashfox 1
-model main {
-  resource R : rig_contract {
-    handedness = right;
-    frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
-    joint root { parent = none; role = root; frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } channels = rotation; mirror = none; }
-  }
-  skeleton S : R {
-    bind root { parent_origin = (0u, 0u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
-  }
-  resource Skin : surface_contract {
-    ${contractDecls}
-    material = opaque;
-  }
-  surface coat: Skin {
-    material = opaque;
-    texture tex {
-      density = 2;
-      atlas = (128px, 128px);
-      background = bg; background_alpha = 255;
-      palette {
-        bg = #101010;
-        fill_c = (#203040, #304050, #405060);
-        trim_c = (#c09010, #f0c020, #ffe060);
-      }
-      ${chartDecls}
-    }
-  }
-  component Body {
-    requires rig skeleton: R;
-    requires surface skin: Skin;
-    bind bone root to skeleton.root;
-    geometry {
-      bone root {
-        ${cubes}
-      }
-    }
-  }
-  settings { density = 16; forward = north; profile = prop; }
-  skeleton = S;
-  use body : Body { skeleton = R; skin = coat; }
-}`;
+const buildSource = (contractDecls: string, chartDecls: string, cubes: string): string =>
+  minimalModel({
+    settings: 'density = 16; forward = north; profile = prop;',
+    contractCharts: contractDecls,
+    textureBody: `density = 2; atlas = (128px, 128px); background = bg; background_alpha = 255;
+      palette { bg = #101010; fill_c = (#203040, #304050, #405060); trim_c = (#c09010, #f0c020, #ffe060); }
+      ${chartDecls}`,
+    geometry: cubes,
+  });
 
 const compileTex = (contractDecls: string, chartDecls: string, cubes: string) => {
-  const res = compileDirectoryWorkspace(wsConfig, [
-    { path: 'assets/models/main.ashfox', source: buildSource(contractDecls, chartDecls, cubes) },
-  ]);
+  const res = compileDemoModel(buildSource(contractDecls, chartDecls, cubes));
   assert.equal(res.ok, true, res.ok ? '' : JSON.stringify(res.diagnostics));
   if (!res.ok) throw new Error('compile failed');
   const prod = res.products[0]!;

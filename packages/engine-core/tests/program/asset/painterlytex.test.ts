@@ -2,34 +2,7 @@ import assert from 'node:assert/strict';
 
 import { rasterizeCanonicalTexture } from '../../../src';
 import { compileActors, quadrupedSource } from '../../support/actors';
-import { compileDirectoryWorkspace } from '../../support/camera';
-
-const workspaceConfig = (): string =>
-  JSON.stringify({
-    format: 'ashfox-workspace',
-    version: 1,
-    name: 'demo',
-    packages: [
-      {
-        name: 'demo',
-        root: 'assets/models',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          dependencies: [],
-          entries: [{ name: 'main', path: 'main.ashfox' }],
-          modules: [],
-        },
-      },
-    ],
-    include: ['assets/**/*.ashfox'],
-    ignore: [],
-    build: { directory: 'dist/build' },
-    exports: [],
-  });
-
-const compileSingle = (source: string) =>
-  compileDirectoryWorkspace(workspaceConfig(), [{ path: 'assets/models/main.ashfox', source }]);
+import { compileDemoModel as compileSingle, MINIMAL_RIG_SKELETON, minimalModel } from './fixture';
 
 const rasterBytes = (
   width: number,
@@ -69,18 +42,7 @@ const painterlySource = (opts?: {
   readonly stripe?: { readonly period: number; readonly phase: bigint };
 }): string => `ashfox 1
 model main {
-  resource R : rig_contract {
-    handedness = right;
-    frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
-    joint root {
-      parent = none; role = root;
-      frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
-      channels = rotation; mirror = none;
-    }
-  }
-  skeleton S : R {
-    bind root { parent_origin = (0u, 0u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
-  }
+${MINIMAL_RIG_SKELETON}
   resource Skin : surface_contract {
     chart bare { layout = box; coverage = opaque; }
     chart styled { layout = box; coverage = opaque; }
@@ -271,51 +233,20 @@ if (boneRotated.ok && boneRotated.products[0]?.kind === 'model') {
 }
 
 // Verify non-default-axis plane maps texels via its u_axis/v_axis/normal for model gradient and AO.
-const planeBasisSource = `ashfox 1
-model main {
-  resource R : rig_contract {
-    handedness = right;
-    frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
-    joint root { parent = none; role = root; frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } channels = rotation; mirror = none; }
-  }
-  skeleton S : R { bind root { parent_origin = (0u, 0u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } } }
-  resource Skin : surface_contract {
-    chart blk { layout = box; coverage = opaque; }
-    chart fin { layout = flat; coverage = opaque; }
-    material = opaque;
-  }
-  surface surf: Skin {
-    material = opaque;
-    texture tex {
-      background = bg; background_alpha = 255;
-      palette {
-        bg = #101010;
-        coat = (#402010, #804020, #c06030);
-        cream = (#705030, #b09060, #ffe0a0);
-      }
+const planeBasisSource = minimalModel({
+  surfaceName: 'surf',
+  contractCharts: `chart blk { layout = box; coverage = opaque; }
+    chart fin { layout = flat; coverage = opaque; }`,
+  textureBody: `background = bg; background_alpha = 255;
+      palette { bg = #101010; coat = (#402010, #804020, #c06030); cream = (#705030, #b09060, #ffe0a0); }
       chart blk { layout = box; fill = coat; }
-      chart fin { layout = flat;
-        fill = coat;
+      chart fin { layout = flat; fill = coat;
         pattern gradient { from = cream; to = coat; axis = z; space = model; soft = 0.0; }
         pattern ao { strength = 0.9; radius = 2u; }
-      }
-    }
-  }
-  component Body {
-    requires rig skeleton: R;
-    requires surface skin: Skin;
-    bind bone root to skeleton.root;
-    geometry {
-      bone root {
-        cube blk { at = (6u, 0u, 0u); size = (4u, 4u, 4u); surface = skin.blk; }
-        plane fin { at = (10u, 0u, 0u); size = (4u, 4u); u_axis = (0u, 0u, 1u); v_axis = (0u, 1u, 0u); surface = skin.fin; }
-      }
-    }
-  }
-  settings { density = 16; forward = north; }
-    skeleton = S;
-    use body : Body { skeleton = R; skin = surf; }
-}`;
+      }`,
+  geometry: `cube blk { at = (6u, 0u, 0u); size = (4u, 4u, 4u); surface = skin.blk; }
+        plane fin { at = (10u, 0u, 0u); size = (4u, 4u); u_axis = (0u, 0u, 1u); v_axis = (0u, 1u, 0u); surface = skin.fin; }`,
+});
 const planeRes = compileSingle(planeBasisSource);
 assert.equal(planeRes.ok, true, planeRes.ok ? '' : JSON.stringify(planeRes.diagnostics));
 if (planeRes.ok && planeRes.products[0]?.kind === 'model') {

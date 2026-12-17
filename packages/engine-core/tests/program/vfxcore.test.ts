@@ -1,8 +1,18 @@
 import { LOOK_QUALITY_TIERS } from '../../../library/sdk/spec/look';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { compileDirectoryVfx } from '../../src/compiler/directory/vfx';
+import { VfxInputError, type VfxSourceUnit } from '../../src/project/vfx/contract';
 import { auditVfx } from '../../src/vfx/audit';
 import { compileVfxRecipe, readVfxRecipe } from '../../src/vfx/compile';
-import type { VfxPrimitiveMesh, VfxTextureKind } from '../../src/vfx/contract';
+import type {
+  VfxElementSpec,
+  VfxPrimitiveMesh,
+  VfxRecipe,
+  VfxTextureKind,
+} from '../../src/vfx/contract';
+import { effectAtlasBytes, preflightVfxTextureBudget } from '../../src/vfx/texBudget';
 import { bakeDissolveFlipbook } from '../../src/vfx/dissolve';
 import { hexToRgb01 } from '../../src/textures/oklch';
 import { stdVfxPalette } from '../support/vfxpalette';
@@ -259,3 +269,197 @@ const dimCompiled = compileVfxRecipe({
 const dimAudit = auditVfx(dimCompiled);
 assert.equal(dimAudit.passed, false);
 assert.equal(dimAudit.metrics.find((m) => m.id === 'vfx.valueContrast')?.passed, false);
+
+// Texture budget preflight before raster allocation & directory fail-closed vfx.audit diagnostic.
+{
+  const el = (
+    w: number,
+    h: number,
+    frames?: number,
+    kind: VfxTextureKind = 'radial_flare',
+  ): VfxElementSpec => ({
+    id: `el_${w}x${h}`,
+    startTime: 0,
+    endTime: 0.4,
+    blendMode: 'additive',
+    primitive: { kind: 'ring', innerRadius: 2, outerRadius: 6, segments: 12 },
+    texture: { kind, width: w, height: h, blendMode: 'additive', seed: 1 },
+    ...(frames === undefined
+      ? {}
+      : {
+          dissolve: {
+            mode: 'directional_wipe',
+            frames,
+            edgeWidth: 0.08,
+            edgeGlowRole: 'core',
+            seed: 1,
+          },
+        }),
+    colorRole: 'core',
+    scaleCurve: [],
+  });
+  const max = effectAtlasBytes(LOOK_QUALITY_TIERS.mobile);
+  assert.equal(preflightVfxTextureBudget([el(256, 512)]), undefined);
+  assert.equal(
+    preflightVfxTextureBudget([el(256, 512), el(8, 8)]),
+    `textureBytes ${max + 256} exceeds max ${max}`,
+  );
+  assert.equal(
+    preflightVfxTextureBudget([el(256, 512, 2)]),
+    `textureBytes ${2 * max} exceeds max ${max}`,
+  );
+  const passing: VfxRecipe = {
+    schema: 'ashfox 1',
+    kind: 'vfx',
+    name: 'preflight_ok',
+    durationSeconds: 0.6,
+    fps: 30,
+    loop: 'once',
+    palette: stdVfxPalette('EmberSolar'),
+    elements: [el(32, 32, 9)],
+    emitters: [],
+  };
+  const ok = compileVfxRecipe(passing);
+  const atlas = ok.elements[0]!.dissolveAtlas!;
+  assert.deepEqual(
+    [atlas.atlasWidth, atlas.atlasHeight, atlas.frameCount, ok.stats.textureBytes],
+    [96, 96, 9, 96 * 96 * 4],
+  );
+  assert.throws(
+    () =>
+      compileVfxRecipe({
+        ...passing,
+        name: 'preflight_reject',
+        elements: [el(8, 8, undefined, 'not_a_texture' as VfxTextureKind), el(512, 512, 24)],
+      }),
+    (e: unknown) =>
+      e instanceof RangeError &&
+      /^VFX texture budget: textureBytes \d+ exceeds max 524288\.$/.test(e.message),
+  );
+  const big =
+    'ashfox 1\nvfx big_fx { duration = 0.6s; fps = 30; loop = once; palette { core = #fff7d6; mid = #ff8a24; edge = #b8250e; smoke = #3d2824; } element arc : slash_arc { time = 0s..0.4s; blend = additive; radius = 6u..14u; texture slash_streak { size = (512, 512); seed = 3; } dissolve directional_wipe { frames = 24; edge_glow = core; } } }';
+  assert.throws(
+    () =>
+      compileDirectoryVfx(
+        new Map([['vfx/big.ashfox', { path: 'vfx/big.ashfox', source: big }]]),
+        'vfx/big.ashfox',
+      ),
+    (e: unknown) =>
+      e instanceof VfxInputError &&
+      e.detail.code === 'vfx.audit' &&
+      e.detail.pointer === 'budget' &&
+      /^textureBytes \d+ exceeds max 524288$/.test(e.detail.actual),
+  );
+}
+
+// Directory VFX import alias scoping, duplicate/nested imports and caller param isolation.
+{
+  const readStd = (rel: string) =>
+    readFileSync(resolve(__dirname, '../../../../packages/library/std/vfx', rel), 'utf8');
+  const dust = readStd('impact/dust.ashfox');
+  const other = dust
+    .replace('module dust', 'module other')
+    .replace('count = 20;', 'count = 24;')
+    .replace('duration = 0.75s;', 'duration = 0.6s;')
+    .replace('#fff6e0', '#fff6ee');
+  const wrapper =
+    'ashfox 1\nmodule wrapper { import "./other.ashfox" as shared; export recipe combo { duration = 1s; fps = 30; loop = once; palette = shared.DesertDust; element ring : shared.dust_ring {} emitter puffs : shared.dust_puffs {} } }';
+  const direct = 'import "./dust.ashfox" as shared;',
+    duplicate = 'import "./dust.ashfox" as second;',
+    nested = 'import "./wrapper.ashfox" as wrap;';
+  const params = 'duration = 1s; fps = 30; loop = once; palette = shared.DesertDust;';
+  const blocks = (alias: string) =>
+    `${params} element ring : ${alias}.dust_ring {} emitter puffs : ${alias}.dust_puffs {}`;
+  const compile = (imports: string[], body: string, modules: Record<string, string> = {}) => {
+    const files = new Map(
+      Object.entries({
+        entry: `ashfox 1\nvfx fx { ${imports.join('\n')} ${body} }`,
+        dust,
+        other,
+        wrapper,
+        ...modules,
+      }).map(([id, source]) => [`${id}.ashfox`, { path: `${id}.ashfox`, source }] as const),
+    );
+    const parsed = new Map<string, VfxSourceUnit>();
+    const res = compileDirectoryVfx(files, 'entry.ashfox', parsed);
+    assert.equal(parsed.size, res.paths.size);
+    return res.recipe;
+  };
+  const warm = compile(
+    ['import "./palettes.ashfox" as colors;', 'import "./smoke.ashfox" as smoke;'],
+    'palette = colors.HearthGold; use smoke.SmokePlume();',
+    { palettes: readStd('palettes.ashfox'), smoke: readStd('hazard/smoke_plume.ashfox') },
+  );
+  assert.deepEqual(warm.palette, {
+    name: 'HearthGold',
+    core: '#fffbeb',
+    mid: '#f59e0b',
+    edge: '#7c2d12',
+    smoke: '#2e2420',
+  });
+  assert.ok(warm.emitters.some((e) => e.id === 'rising_column'));
+  const expected = compile([direct], blocks('shared'));
+  const recipe = compile([direct], 'use shared.DustBillow();');
+  for (const reverse of [false, true]) {
+    const order = (a: string, b: string) => (reverse ? [b, a] : [a, b]);
+    const repeated = order(direct, duplicate);
+    assert.deepEqual(compile(repeated, blocks('second')), expected);
+    assert.deepEqual(compile(repeated, 'use second.DustBillow();'), recipe);
+    const used = compile(
+      repeated,
+      `${params} use second.dust_ring(); use second.dust_puffs { count = 28; }`,
+    );
+    assert.equal(used.emitters[0]?.count, 28);
+    assert.equal(used.elements[0]?.endTime, expected.elements[0]?.endTime);
+    const imports = order(direct, nested);
+    assert.deepEqual(compile(imports, blocks('shared')), expected);
+    assert.deepEqual(compile(imports, 'use shared.DustBillow();'), recipe);
+    const combo = compile(imports, 'use wrap.combo();');
+    assert.deepEqual(
+      [combo.palette.core, combo.emitters[0]?.count, combo.elements[0]?.endTime],
+      ['#fff6ee', 24, 0.6 * 0.72],
+    );
+  }
+  for (const body of [blocks('shared'), 'use shared.DustBillow();', 'use DustBillow();']) {
+    assert.throws(
+      () => compile([nested], body),
+      (e: unknown) => e instanceof VfxInputError && e.detail.code === 'vfx.syntax',
+    );
+  }
+  assert.throws(
+    () => compile([direct, 'import "./other.ashfox" as shared;'], blocks('shared')),
+    (e: unknown) => e instanceof VfxInputError && e.detail.code === 'vfx.import',
+  );
+  const settings = (amount: number) =>
+    `ashfox 1\nmodule settings { export design Settings { amount: number = ${amount}; } }`;
+  const scoped = {
+    dust: dust
+      .replace('module dust {', 'module dust { import "./private.ashfox" as hidden;')
+      .replace('duration = 0.75s;', 'base_time = 0.75s; duration = base_time;'),
+    private: settings(32),
+    caller: settings(26),
+  };
+  for (const override of [
+    'use shared.dust_puffs { count = hidden.Settings.amount; }',
+    'emitter puffs : shared.dust_puffs { count = hidden.Settings.amount; }',
+  ]) {
+    const body = `${params} use shared.dust_ring(); ${override}`;
+    assert.equal(
+      compile([direct, 'import "./caller.ashfox" as hidden;'], body, scoped).emitters[0]?.count,
+      26,
+    );
+    assert.throws(
+      () => compile([direct], body, scoped),
+      (e: unknown) =>
+        e instanceof VfxInputError &&
+        e.detail.code === 'vfx.syntax' &&
+        e.detail.file === 'entry.ashfox' &&
+        e.detail.actual === 'hidden.Settings.amount',
+    );
+  }
+  for (const entryParams of ['', 'params { base_time = 2s; }']) {
+    const inherited = compile([direct], `${entryParams} use shared.DustBillow();`, scoped);
+    assert.equal(inherited.durationSeconds, 0.75);
+    assert.deepEqual(inherited, recipe);
+  }
+}

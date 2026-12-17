@@ -261,3 +261,109 @@ for (const count of [0, 0.4, 200, 7.6]) {
   assert.equal(rate.max_particles, bakedParticleCount(emitter));
   assert.ok(Number.isInteger(rate.max_particles) && rate.max_particles >= 1);
 }
+
+// 9. Bedrock/glTF unit scale, speed, gravity, timing window and loop phase parity.
+{
+  const emitterOf = (patch: Partial<VfxEmitterSpec>): VfxEmitterSpec =>
+    ({
+      ...base.emitters[0]!,
+      shape: 'point',
+      shapeParams: undefined,
+      startTime: 0,
+      endTime: 1.2,
+      lifeMin: 1,
+      lifeMax: 1,
+      speedMin: 0,
+      speedMax: 0,
+      gravity: 0,
+      drag: 0,
+      turbulence: undefined,
+      vortex: undefined,
+      ground: undefined,
+      count: 64,
+      ...patch,
+    }) as VfxEmitterSpec;
+  const both = (emitter: VfxEmitterSpec, loop: VfxRecipe['loop'] = base.loop) => {
+    const recipe: VfxRecipe = {
+      ...base,
+      loop,
+      durationSeconds: 3,
+      elements: [],
+      emitters: [emitter],
+    };
+    return {
+      burst: compileVfxRecipe(recipe).particleBursts[0]!,
+      c: lowerBedrockParticles(recipe).particles[0]!.spec.particle_effect.components as Record<
+        string,
+        any
+      >,
+    };
+  };
+  const blocks = (v: readonly number[]) => v.map((x) => x * VFX_UNIT_SCALE);
+  const range = (expr: string): [number, number] => {
+    const m = /^math\.random\(([-\d.e]+), ([-\d.e]+)\)$/.exec(expr);
+    assert.ok(m, expr);
+    return [Number(m[1]), Number(m[2])];
+  };
+  const within = (a: number, b: number, rel: number) =>
+    assert.ok(Math.abs(a - b) <= Math.abs(b) * rel + 1e-6);
+
+  const s = both(emitterOf({ shape: 'sphere', shapeParams: { radius: 24 } }));
+  const edge = Math.hypot(
+    ...s.c['minecraft:emitter_shape_custom'].offset.map((e: string) => evalShape(e, [0.5, 0, 1])),
+  );
+  within(edge, 24 * VFX_UNIT_SCALE, 1e-6);
+  const reachS = Math.max(...blocks(s.burst.boundsMax), ...blocks(s.burst.boundsMin).map(Math.abs));
+  assert.ok(reachS <= edge + 1e-6 && reachS >= edge * 0.8);
+
+  const sp = both(emitterOf({ speedMin: 32, speedMax: 32 }));
+  assert.deepEqual(
+    [
+      ...range(sp.c['minecraft:particle_initial_speed']),
+      ...range(sp.c['minecraft:particle_lifetime_expression'].max_lifetime),
+    ],
+    [2, 2, 1, 1],
+  );
+  const maxReach = Math.max(
+    ...sp.burst.tracks.flatMap((t) => t.position.values.map((p) => Math.hypot(...blocks(p)))),
+  );
+  within(maxReach, 2, 0.02);
+
+  const g = both(emitterOf({ gravity: -40 }));
+  const accel = g.c['minecraft:particle_motion_dynamic'].linear_acceleration as number[];
+  assert.deepEqual(accel, [0, -40 * VFX_UNIT_SCALE, 0]);
+  within(blocks(g.burst.boundsMin)[1]!, 0.5 * accel[1]!, 0.02);
+
+  const timed = emitterOf({ startTime: 0.5, endTime: 2.5, lifeMin: 0.4, lifeMax: 0.9 });
+  const t = both(timed);
+  const win = bedrockSpawnWindow(timed);
+  assert.equal(
+    t.c['minecraft:emitter_lifetime_expression'].activation_expression,
+    `variable.emitter_age >= 0.5 && variable.emitter_age < ${Math.round((0.5 + win) * 1e6) / 1e6}`,
+  );
+  assert.deepEqual(range(t.c['minecraft:particle_lifetime_expression'].max_lifetime), [0.4, 0.9]);
+  const births = t.burst.tracks.map((tr) => tr.birthTime);
+  for (const tr of t.burst.tracks) {
+    assert.ok(tr.birthTime >= 0.5 && tr.birthTime <= 0.5 + win + 1e-9);
+    const life = tr.deathTime - tr.birthTime;
+    assert.ok(life >= 0.4 - 1e-9 && life <= 0.9 + 1e-9);
+  }
+  within(births.reduce((a, b) => a + b, 0) / births.length, 0.5 + win / 2, 0.08);
+  assert.equal(t.c['minecraft:emitter_rate_steady'].max_particles, t.burst.particleCount);
+
+  const looped = emitterOf({ startTime: 1, endTime: 2, lifeMin: 0.2, lifeMax: 0.2 });
+  const lp = both(looped, 'loop');
+  const act = lp.c['minecraft:emitter_lifetime_expression'].activation_expression as string;
+  const activeAt = (age: number): boolean =>
+    new Function(
+      'mod',
+      `return ${act.replaceAll('math.mod(', 'mod(').replaceAll('variable.emitter_age', String(age))};`,
+    )((x: number, m: number) => ((x % m) + m) % m) as boolean;
+  assert.ok(lp.burst.tracks.length > 0);
+  const center = looped.startTime + bedrockSpawnWindow(looped) / 2;
+  for (const tr of lp.burst.tracks) {
+    const birth = tr.birthTime + (center - tr.birthTime) * 1e-3;
+    assert.ok(activeAt(birth) && activeAt(birth + 3));
+  }
+  assert.ok(!activeAt(0.5) && !activeAt(2.5));
+}

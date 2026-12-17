@@ -1,6 +1,12 @@
-import { testBridgeProfiles } from '../support/look';
+import { testBridgeProfiles, testStructureCatalog } from '../support/look';
 import { cell } from '../support/blocks';
 import assert from 'node:assert/strict';
+import { resolveWorldStructures } from '../../src/compiler/directory/world';
+import { compileDirectoryWorkspace } from '../support/camera';
+import { livestockEntries, livestockImports } from '../support/livestock';
+import { testModelWorkspace, testPropWorkspace } from '../support/propbundle';
+import { testTreePackage } from '../support/trees';
+import { VILLAGE_TREE_IMPORTS } from '../support/world';
 import { indexAuthoredCrossings, fitBridgeBends } from '../../src/compiler/world/bridgeColumns';
 import type { ResolvedBridgePlan } from '../../src/compiler/world/bridgeSynth';
 import type { WorldCompiledBridge, WorldProduct } from '../../src/compiler/world/contract';
@@ -466,4 +472,125 @@ for (const settlement of walled.settlements) {
     assert.equal(rows.get(row) ?? across, across, row);
     rows.set(row, across);
   }
+}
+
+// Declared structure kit module reachability & transitive structure-import resolution.
+{
+  const TREES = testTreePackage();
+  const sSrc = (id: string) =>
+    `ashfox 1\nstructure ${id} { size = (12b, 6b, 4b); palette { stone = stone_bricks; } box { from = (0b, 0b, 0b); to = (11b, 0b, 3b); block = stone; } }`;
+  const wSrc = `ashfox 1\nworld kit_probe { import "../structures/hall.ashfox" as hall;\n${VILLAGE_TREE_IMPORTS}\n${livestockImports}\n  terrain { size = 128u; chunk_size = 64u; seed = 3; hydrology { rivers = 0; lakes = false; } }\n  region core { landform = continent; at = (0, 0); radius = 60; elevation = 30; climate = temperate; blend = 12; }\n  settlement s { at = (0, 0); radius = 10; dressing = low; buildings { use a : hall { offset = (0, 0, 0); facing = west; } } }\n}`;
+  const compileKit = (
+    ids: readonly string[],
+    props = testModelWorkspace(livestockEntries.map((e) => e.name)),
+  ) =>
+    compileDirectoryWorkspace(
+      JSON.stringify({
+        format: 'ashfox-workspace',
+        version: 1,
+        name: 'kit_ws',
+        packages: [
+          ...props.packages,
+          {
+            name: 'kit_ws',
+            root: 'assets/worlds',
+            manifest: {
+              format: 'ashfox-package',
+              version: 1,
+              dependencies: [],
+              entries: [{ name: 'kit_probe', path: 'kit_probe.ashfox' }],
+              modules: [],
+            },
+          },
+          {
+            ...TREES.package,
+            manifest: {
+              ...TREES.package.manifest,
+              modules: [
+                ...TREES.package.manifest.modules,
+                ...ids.map((id) => ({ subpath: `./${id}`, path: `${id}.ashfox` })),
+              ],
+            },
+          },
+        ],
+        include: ['assets/**/*.ashfox'],
+        ignore: [],
+        build: { directory: 'dist/build' },
+        exports: [],
+      }),
+      [
+        ...ids.map((id) => ({
+          path: `assets/structures/${id}.ashfox`,
+          source: sSrc(`long_${id}`),
+        })),
+        ...TREES.files,
+        ...props.files,
+        { path: 'assets/worlds/kit_probe.ashfox', source: wSrc },
+      ],
+      TREES.libs,
+    );
+  const reached = compileKit(['hall'], testPropWorkspace(livestockEntries.map((e) => e.name)));
+  assert.ok(
+    reached.ok &&
+      reached.products.length === 1 &&
+      reached.products[0]!.kind === 'world' &&
+      reached.products[0]!.world.settlements[0]!.placements[0]!.structure === 'long_hall',
+  );
+  const unreached = compileKit(['hall', 'annex']);
+  assert.ok(
+    !unreached.ok &&
+      /Every declared module must be reachable/.test(JSON.stringify(unreached.diagnostics)),
+  );
+
+  const entry = 'worlds/probe.ashfox',
+    root = 'structures/root.ashfox',
+    parts = 'structures/modules/parts.ashfox';
+  const mkFix = (id: string, role: string) => {
+    const world = parseWorldSource(
+      `ashfox 1\nworld probe { import "../structures/root.ashfox" as ${id}; terrain { size = 64u; chunk_size = 64u; } ${role === 'hall' ? 'settlement town { at = (0, 0); radius = 16; buildings { hallway as home; } }' : ''} }`,
+      entry,
+    );
+    const files = new Map([
+      [
+        root,
+        `ashfox 1\nstructure ${id} { import "./modules/parts.ashfox" as parts; traits { tags = [${role}]; } size = (3b, 3b, 3b); export design small {} place parts.Post { at = (0b, 0b, 0b); } }`,
+      ],
+    ]);
+    const reads: string[] = [];
+    return {
+      files,
+      reads,
+      resolve: () =>
+        resolveWorldStructures(testStructureCatalog, world, entry, (p) => {
+          reads.push(p);
+          return files.get(p);
+        }),
+    };
+  };
+  const miss = (file: string, spec: string) => (err: unknown) =>
+    err instanceof WorldInputError &&
+    err.detail.code === 'world.import' &&
+    err.detail.file === file &&
+    err.detail.actual === spec;
+  for (const [id, role] of [
+    ['hallway', 'hall'],
+    ['english_oak', 'tree'],
+    ['natural_boulder', 'prop'],
+  ] as const) {
+    const { files, resolve } = mkFix(id, role);
+    assert.throws(resolve, miss(root, './modules/parts.ashfox'), id);
+    files.set(
+      parts,
+      'ashfox 1\nmodule parts { import "../missing.ashfox" as absent; export prefab Post { place absent.Block { at = (0b, 0b, 0b); } } }',
+    );
+    assert.throws(resolve, miss(parts, '../missing.ashfox'), id);
+  }
+  const okFix = mkFix('hallway', 'hall');
+  okFix.files.set(
+    parts,
+    'ashfox 1\nmodule parts { palette { stone = stone; } export prefab Post { set { at = (0b, 0b, 0b); block = stone; } } }',
+  );
+  const { structures } = okFix.resolve();
+  assert.ok(structures.get('hallway')?.grid && structures.get('hallway.small')?.grid);
+  assert.deepEqual(okFix.reads, [root, parts]);
 }

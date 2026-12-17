@@ -3,9 +3,20 @@ import { fullLandUse } from '../../src/compiler/world/landUseView';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { decodePngBytesRgba } from '../../src';
+import { voxelAt } from '../../src/compiler/structure/gridQuery';
+import { structureFrameOffset } from '../../src/compiler/structure/meta/frame';
 import type { WorldProduct } from '../../src/compiler/world/contract';
-import { isPointInPlacement } from '../../src/compiler/world/footprint';
+import { kitReferences } from '../../src/compiler/world/dressing/kits';
+import { zoneItems } from '../../src/compiler/world/dressing/selection';
+import { solveSite } from '../../src/compiler/world/dressing/solveSite';
+import { isPointInPlacement, placementLocalOffset } from '../../src/compiler/world/footprint';
 import { isFloraHardExcludedLandUse } from '../../src/compiler/world/landUse';
+import { missingDoorSteps } from '../../src/compiler/world/village/facade';
+import type { PropPose } from '../../src/compiler/world/village/propSite';
+import { district } from '../support/district';
+import { makeCtx } from '../support/dressing';
+import { testWorldAmbient } from '../support/look';
+import { WorldInputError } from '../../src/project/world';
 import {
   buildWorldGltfBundle,
   type WorldGltfBundle,
@@ -23,7 +34,7 @@ import {
 } from '../../src/export/targets/gltf/world/worldColumns';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
-import { decodePrimitive } from './blockglb';
+import { decodePrimitive, parseGlb } from './blockglb';
 
 const validator = require('gltf-validator') as {
   validateBytes: (
@@ -36,66 +47,6 @@ const validator = require('gltf-validator') as {
   }>;
 };
 
-interface GlbDoc {
-  nodes: {
-    name?: string;
-    mesh?: number;
-    children?: number[];
-    translation?: number[];
-    scale?: number[];
-    rotation?: number[];
-  }[];
-  meshes: {
-    name?: string;
-    primitives: {
-      attributes: Record<string, number>;
-      indices?: number;
-      material?: number;
-    }[];
-  }[];
-  materials: {
-    name?: string;
-    alphaMode?: string;
-    alphaCutoff?: number;
-    doubleSided?: boolean;
-    pbrMetallicRoughness?: { baseColorTexture?: { index: number } };
-    occlusionTexture?: { index: number; texCoord?: number; strength?: number };
-    extras?: { ashfoxFlora?: { windSway?: boolean } };
-  }[];
-  textures: { source?: number; sampler?: number }[];
-  images: { uri?: string; name?: string }[];
-  samplers: {
-    magFilter?: number;
-    minFilter?: number;
-    wrapS?: number;
-    wrapT?: number;
-  }[];
-  accessors: {
-    bufferView: number;
-    byteOffset?: number;
-    componentType: number;
-    count: number;
-  }[];
-  bufferViews: {
-    byteOffset?: number;
-    byteLength: number;
-    byteStride?: number;
-  }[];
-}
-
-const parseGlb = (glb: Uint8Array): { doc: GlbDoc; bin: DataView } => {
-  const dv = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
-  const jsonLen = dv.getUint32(12, true);
-  const doc = JSON.parse(
-    Buffer.from(glb.buffer, glb.byteOffset + 20, jsonLen).toString('utf8'),
-  ) as GlbDoc;
-  const binStart = 20 + jsonLen + 8;
-  return {
-    doc,
-    bin: new DataView(glb.buffer, glb.byteOffset + binStart, dv.getUint32(20 + jsonLen, true)),
-  };
-};
-
 const decodePngRgba = (png: Uint8Array) => {
   const dec = decodePngBytesRgba(png);
   assert.ok(dec, 'valid PNG bytes');
@@ -105,39 +56,12 @@ const decodePngRgba = (png: Uint8Array) => {
 const worldSource = (sunElev: string, sunAzim: string): string => `ashfox 1
 world flora_ao_probe {
   import "../structures/tavern.ashfox" as tavern;
-  terrain {
-    size = 128u;
-    chunk_size = 64u;
-    streaming = true;
-    sea_level = 0;
-    ocean_floor = -16;
-    seed = 23;
-    erosion { hydraulic = 0.5; thermal = 0.35; }
-    hydrology { rivers = 3; lakes = true; }
-  }
+  terrain { size = 128u; chunk_size = 64u; streaming = true; sea_level = 0; ocean_floor = -16; seed = 23; erosion { hydraulic = 0.5; thermal = 0.35; } hydrology { rivers = 3; lakes = true; } }
   look { preset = golden_hour; sun_elevation = ${sunElev}; sun_azimuth = ${sunAzim}; }
   region meadow { landform = basin; at = (-18, 12); radius = 78; elevation = 26; climate = temperate; blend = 16; }
   region highland { landform = ridged_spire; at = (32, -26); radius = 38; elevation = 58; climate = tundra; blend = 12; }
-  settlement hamlet {
-    at = (-26, 22);
-    radius = 16;
-    safe_zone = 20;
-    flatten { blend = 10; }
-    plan = main_street;
-    center = none;
-    dressing = low;
-    infill = false;
-    buildings {
-      use inn : tavern { offset = (0, 0, 0); facing = south; }
-    }
-  }
-  road trade_road {
-    from = hamlet;
-    to = (36, 20);
-    width = 5;
-    max_slope = 0.3;
-    surface = cobble;
-  }
+  settlement hamlet { at = (-26, 22); radius = 16; safe_zone = 20; flatten { blend = 10; } plan = main_street; center = none; dressing = low; infill = false; buildings { use inn : tavern { offset = (0, 0, 0); facing = south; } } }
+  road trade_road { from = hamlet; to = (36, 20); width = 5; max_slope = 0.3; surface = cobble; }
 }`;
 
 const validateAllChunks = async (bundle: WorldGltfBundle, label: string): Promise<void> => {
@@ -197,25 +121,20 @@ const verifyFloraAndAo = (product: WorldProduct, bundle: WorldGltfBundle): void 
 
   for (const chunk of bundle.chunks) {
     const { doc, bin } = parseGlb(chunk.glbBytes);
-    const terrainMat = doc.materials.find((m) => m.name === 'world_voxel_terrain_pbr');
+    const terrainMat = doc.materials!.find((m) => m.name === 'world_voxel_terrain_pbr');
     assert.ok(terrainMat?.occlusionTexture, `${chunk.glbPath} terrain has occlusionTexture`);
     assert.equal(terrainMat.occlusionTexture.texCoord, 1);
     assert.equal(terrainMat.occlusionTexture.strength, 0.65);
-    const occTex = doc.textures[terrainMat.occlusionTexture.index]!;
-    assert.equal(doc.images[occTex.source!]?.uri, 'textures/terrain_ao_lut.png');
-    assert.equal(doc.samplers[occTex.sampler!]?.wrapS, 33071);
-    assert.equal(doc.samplers[occTex.sampler!]?.magFilter, 9729);
+    const occTex = doc.textures![terrainMat.occlusionTexture.index]!;
+    assert.equal(doc.images![occTex.source!]?.uri, 'textures/terrain_ao_lut.png');
+    assert.equal(doc.samplers![occTex.sampler!]?.wrapS, 33071);
+    assert.equal(doc.samplers![occTex.sampler!]?.magFilter, 9729);
 
     const lod0 = doc.nodes.find((n) => n.name === `c_${chunk.cx}_${chunk.cz}_LOD0`)!;
     const lod0Prim = doc.meshes[lod0.mesh!]!.primitives[0]!;
     assert.ok(lod0Prim.attributes.TEXCOORD_1 !== undefined, 'LOD0 terrain carries TEXCOORD_1');
     assert.equal(lod0Prim.attributes.COLOR_0, undefined, 'LOD0 terrain carries no COLOR_0');
-    const tMesh = decodePrimitive(
-      doc as unknown as Parameters<typeof decodePrimitive>[0],
-      bin,
-      lod0 as Parameters<typeof decodePrimitive>[2],
-      0,
-    );
+    const tMesh = decodePrimitive(doc, bin, lod0, 0);
     const tPos = tMesh.positions;
     const tNrm = tMesh.normals;
     const tUv1 = tMesh.uv1;
@@ -259,28 +178,24 @@ const verifyFloraAndAo = (product: WorldProduct, bundle: WorldGltfBundle): void 
     );
     const floraMesh = doc.meshes[floraNode.mesh!]!;
     const floraPrim = floraMesh.primitives[0]!;
-    const floraMat = doc.materials[floraPrim.material!]!;
+    const floraMat = doc.materials![floraPrim.material!]!;
     assert.equal(floraMat.name, 'world_flora_mask');
     assert.equal(floraMat.alphaMode, 'MASK');
     assert.equal(floraMat.alphaCutoff, 0.5);
     assert.equal(floraMat.doubleSided, true);
     assert.equal(floraMat.extras?.ashfoxFlora?.windSway, true);
-    const floraTexRef = doc.textures[floraMat.pbrMetallicRoughness!.baseColorTexture!.index]!;
+    const floraTexRef = doc.textures![floraMat.pbrMetallicRoughness!.baseColorTexture!.index!]!;
     assert.equal(
-      doc.samplers[floraTexRef.sampler!]?.magFilter,
+      doc.samplers![floraTexRef.sampler!]?.magFilter,
       9728,
       'flora atlas sampler uses NEAREST magFilter',
     );
     assert.ok(floraPrim.attributes.COLOR_0 !== undefined, 'flora carries linear COLOR_0 tint');
 
     const fMesh = decodePrimitive(
-      doc as unknown as Parameters<typeof decodePrimitive>[0],
+      doc,
       bin,
-      {
-        ...floraNode,
-        translation: lod0.translation,
-        scale: lod0.scale,
-      } as Parameters<typeof decodePrimitive>[2],
+      { ...floraNode, translation: lod0.translation, scale: lod0.scale },
       0,
     );
     const fPos = fMesh.positions;
@@ -405,10 +320,10 @@ const run = async (): Promise<void> => {
       'floraDensity=0 emits no flora',
     );
     assert.equal(
-      doc.materials.some((m) => m.name === 'world_flora_mask'),
+      doc.materials!.some((m) => m.name === 'world_flora_mask'),
       false,
     );
-    const tMat = doc.materials.find((m) => m.name === 'world_voxel_terrain_pbr')!;
+    const tMat = doc.materials!.find((m) => m.name === 'world_voxel_terrain_pbr')!;
     assert.equal(tMat.occlusionTexture?.strength, 0, 'aoStrength=0 sets occlusion strength to 0');
   }
 
@@ -444,3 +359,171 @@ const run = async (): Promise<void> => {
 };
 
 registerTest(run());
+
+// Scatter scale validation, dressing kits/site solver & crossroads village craft checks.
+{
+  const wScale = (scale?: string) =>
+    `ashfox 1\nworld scatter_scale { terrain { size = 128u; chunk_size = 64u; } scatter trees { asset = oak_tree; ${scale === undefined ? '' : `scale = ${scale};`} } }`;
+  for (const [scale, range] of [
+    [undefined, [0.85, 1.15]],
+    ['1.5', [1.5, 1.5]],
+    ['(0.5, 1.5)', [0.5, 1.5]],
+    ['(1, 1)', [1, 1]],
+  ] as const) {
+    assert.deepEqual(
+      parseWorldSource(wScale(scale), 'scatter_scale.ashfox').scatters[0]?.scaleRange,
+      range,
+    );
+  }
+  const ovf = '9'.repeat(310);
+  for (const [scale, loc, exp] of [
+    ['0', '0', 'positive scale'],
+    ['(0, 1)', '0', 'positive scale minimum'],
+    ['(1, 0)', '0', 'positive scale maximum'],
+    ['(-1, 1)', '-1', 'positive scale minimum'],
+    ['(1, -1)', '-1', 'positive scale maximum'],
+    ['(NaN, 1)', 'NaN', 'finite numeric literal'],
+    [`(1, ${ovf})`, ovf, 'positive scale maximum'],
+    ['(1.5, 0.5)', '(1.5, 0.5)', 'scale minimum <= maximum'],
+    ['(1, 2, 3)', '(1, 2, 3)', 'scale (min, max) tuple'],
+  ] as const) {
+    const src = wScale(scale);
+    assert.throws(
+      () => parseWorldSource(src, 'scatter_scale.ashfox'),
+      (e: unknown) => {
+        assert.ok(e instanceof WorldInputError && e.detail.expected === exp);
+        const d = e.diagnostics[0]!;
+        assert.ok(
+          d.code === 'world.syntax' &&
+            d.file === 'scatter_scale.ashfox' &&
+            src.slice(d.location!.span!.start.offset, d.location!.span!.end.offset) === loc,
+        );
+        return true;
+      },
+    );
+  }
+
+  const kitSrc =
+    'ashfox 1\nmodule kits { export design Supply : dressing_kit { zone = yard; when = { tags = { any = [dwelling]; }; tier = (1, 3); }; items = [{ query = { all = [crates]; }; at = wall; spacing = 2.5m; chance = 0.4; }, { asset = village_woodpile; at = corner; count = (0, 1); }]; budget = { per_site = 1; }; } export design Local : dressing_theme { kits = [Supply]; } }';
+  const readKit = (text: string) =>
+    testWorldAmbient('local.ashfox', new Map([['library/std/world/dressing/kits.ashfox', text]]));
+  const { kits } = readKit(kitSrc),
+    { env, village } = makeCtx();
+  const site = {
+    env: { ...env, kits },
+    village: { ...village, theme: { ...village.theme, dressing: [...kits.keys()] } },
+  };
+  const items = zoneItems(site, 'yard', ['dwelling']);
+  assert.deepEqual(
+    [items.length, items[0]!.asset, items[0]!.spacing, items[0]!.count],
+    [1, 'village_crates', 2.5, [1, 1]],
+  );
+  assert.deepEqual(zoneItems(site, 'yard', ['workshop']), []);
+  assert.deepEqual(
+    zoneItems({ ...site, village: { ...site.village, tier: 'metropolis' } }, 'yard', ['dwelling']),
+    [],
+  );
+  assert.deepEqual([...kitReferences(kits).fixtures], ['village_crates', 'village_woodpile']);
+  for (const [b, a, rx] of [
+    ['[Supply]', '[Supply, Supply]', /Repeated dressing kit/],
+    ['(0, 1)', '(2, 1)', /Invalid dressing range/],
+    ['[crates]', '[no_inventory]', /no matching fixture/],
+    ['at = wall;', 'at = wall; mount = span;', /span mounts/],
+    ['query =', 'asset = village_crates; query =', /one asset or query/],
+  ] as const) {
+    assert.throws(() => readKit(kitSrc.replace(b, a)), rx);
+  }
+  const [req] = zoneItems(
+    {
+      ...site,
+      env: {
+        ...env,
+        kits: readKit(
+          kitSrc.replace('chance = 0.4', 'count = (4, 4)').replace('per_site = 1', 'per_site = 3'),
+        ).kits,
+      },
+    },
+    'yard',
+    ['dwelling'],
+  );
+  assert.deepEqual(req!.count, [3, 3]);
+  const accepted: number[] = [],
+    cells = [0, 1, 2, 3.5, 5, 6, 9].map((x) => ({ at: [x, 0] as const, facingDeg: 90 }));
+  assert.equal(
+    solveSite(req!)(
+      cells,
+      (avail) => {
+        for (const p of avail) {
+          if (p.at[0] === 0) continue;
+          accepted.push(p.at[0]);
+          return p;
+        }
+        return null;
+      },
+      Infinity,
+    ),
+    3,
+  );
+  assert.deepEqual(accepted, [1, 3.5, 6]);
+  const group = solveSite(req!),
+    first = (poses: Iterable<PropPose>) => poses[Symbol.iterator]().next().value ?? null;
+  assert.deepEqual(
+    [
+      group(cells.slice(0, 3), first, Infinity),
+      group(cells.slice(2), first, Infinity),
+      group(cells.slice(-1), first),
+    ],
+    [1, 2, 0],
+  );
+
+  const w = district('crossroads'),
+    millbank = w.settlements.find((s) => s.name === 'millbank')!,
+    vil = millbank.village!;
+  const ofKind = (k: string) => vil.props.filter((p) => p.kind === k);
+  for (const [role, asset] of Object.entries({
+    inn: 'sign_tavern',
+    forge: 'sign_forge',
+    shop: 'sign_shop',
+  })) {
+    const b = millbank.placements.find((p) => p.building?.tags.includes(role))!;
+    const sign = vil.props.find((p) => p.id === `shop_sign_${b.alias}`)!;
+    assert.ok(sign.asset === asset && sign.facingDeg === b.facingDeg);
+    const grid = w.structures![b.structure]!.grid!,
+      [ox, , oz] = structureFrameOffset(grid),
+      [lx, lz] = placementLocalOffset(b, sign.position[0], sign.position[2]);
+    const [x, front] = [Math.floor(lx - ox), Math.round(lz - 0.5 - oz)];
+    assert.ok(voxelAt(grid, x, 3, front - 1) > 0 && voxelAt(grid, x, 3, front) < 1);
+  }
+  const treads = (w.civilBlocks ?? []).filter((b) => b.kind === 'staircase' && b.shape === 'stair');
+  let raised = 0;
+  for (const p of millbank.placements) {
+    const c = missingDoorSteps(w.structures![p.structure]!),
+      steps = treads.filter((b) => b.ownerId === `millbank.${p.alias}`);
+    assert.equal(steps.length, c.length);
+    for (const b of steps) {
+      assert.equal(b.y, p.padElevation);
+      const [lx, lz] = placementLocalOffset(p, b.x + 0.5, b.z + 0.5);
+      assert.ok(c.some(([x, z]) => Math.hypot(x - lx, z - lz) < 0.01));
+      const climb = { 0: [0, -1], 90: [1, 0], 180: [0, 1], 270: [-1, 0] }[b.facing]!;
+      assert.ok(placementLocalOffset(p, b.x + 0.5 + climb[0]!, b.z + 0.5 + climb[1]!)[1] < lz);
+    }
+    raised += c.length;
+  }
+  assert.ok(raised >= 5);
+  const stalls = ofKind('market_stall').map((p) => p.asset);
+  assert.ok(
+    stalls.length >= 3 &&
+      new Set(stalls).size === stalls.length &&
+      ofKind('notice_board').length === 1,
+  );
+  assert.ok(
+    ['orchard_tree', 'blossom_maple'].includes(vil.props.find((p) => p.id === 'tree_plaza')!.asset),
+  );
+  for (const kind of ['herb_pots', 'laundry', 'wheelbarrow', 'hitching_rail', 'bush', 'hedge'])
+    assert.ok(ofKind(kind).length > 0, kind);
+  assert.ok(
+    ofKind('hitching_rail').some((p) =>
+      p.id.includes(`_${millbank.placements.find((x) => x.alias === 'lot_lodge')!.alias}_`),
+    ),
+  );
+}

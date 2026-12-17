@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 
+import { measureSceneGeometry, openAssetProject } from '../../../src';
+import { rasterizeCanonicalTexture } from '../../../src/textures/textureRecipe/raster';
+import { workspaceFixture } from '../../project/workspace/fixtures';
 import { compileDirectoryWorkspace } from '../../support/camera';
 
 // Gate: every Ashfox source snippet in the user guides (en + ko) and every motion snippet in
@@ -178,3 +181,95 @@ for (const label of ELIDED) {
   );
 }
 console.log(`guide snippets ok (${checked.length} compiled)`);
+
+// Executable guide examples (precision-modeling.md & language/model.md) compile and preserve UV/pixel invariants.
+{
+  const guide = readFileSync(resolve(ROOT, 'docs/guides/precision-modeling.md'), 'utf8');
+  const source = /```text\n([\s\S]*?)\n```/u.exec(guide)?.[1];
+  assert.ok(source, 'guide includes a complete executable source');
+  const syntaxGuide = readFileSync(resolve(ROOT, 'docs/language/model.md'), 'utf8');
+  const completeExample = [...syntaxGuide.matchAll(/```ashfox\n([\s\S]*?)\n```/gu)]
+    .map((m) => m[1])
+    .find((ex) => ex.startsWith('ashfox 1\nmodel sample {'));
+  assert.ok(completeExample, 'language reference provides a complete starting asset');
+  const startingAsset = openAssetProject({
+    workspace: workspaceFixture([{ path: 'sample/main.ashfox', source: completeExample }], {
+      root: 'sample',
+      packageName: 'sample',
+      entries: [{ name: 'sample', path: 'main.ashfox' }],
+    }),
+    entry: { packageName: 'sample', entryName: 'sample' },
+    identity: {
+      id: 'project:syntax-guide',
+      revision: 'revision:1',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    },
+  });
+  assert.ok(startingAsset.ok, startingAsset.ok ? '' : JSON.stringify(startingAsset.diagnostics));
+  if (startingAsset.ok) {
+    assert.deepEqual(
+      Object.values(startingAsset.project.document.animations).map((c) => c.name),
+      ['idle'],
+    );
+  }
+  for (const width of [4, 6]) {
+    const candidate = source.replace('width: unit = 4u;', `width: unit = ${width}u;`);
+    const result = openAssetProject({
+      workspace: workspaceFixture([{ path: 'study/main.ashfox', source: candidate }], {
+        root: 'study',
+        packageName: 'study',
+        entries: [{ name: 'study', path: 'main.ashfox' }],
+      }),
+      entry: { packageName: 'study', entryName: 'study' },
+      identity: {
+        id: 'project:guide',
+        revision: 'revision:1',
+        createdAt: '2026-01-01T00:00:00.000Z',
+      },
+    });
+    assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
+    if (!result.ok) continue;
+    const document = result.project.document;
+    const node = Object.values(document.scene.nodes).find((item) => item.kind === 'cube');
+    assert.ok(node?.kind === 'cube');
+    const measured = measureSceneGeometry(document, {
+      nodeId: node.id,
+      scope: 'node',
+      groundY: 0,
+      tolerance: 0,
+    });
+    assert.ok(measured.ok);
+    if (measured.ok) {
+      assert.deepEqual(measured.value.dimensions, [width, 4, 4]);
+      assert.equal(measured.value.ground.relation, 'touching');
+    }
+    const face = node.faces.north;
+    assert.ok(face.enabled && face.textureId && face.uv && (face.rotation ?? 0) === 0);
+    const texture = document.textures[face.textureId];
+    assert.ok(texture?.raster && texture.sampling === 'nearest');
+    const image = rasterizeCanonicalTexture(texture.width, texture.height, {
+      background: texture.raster.background,
+      backgroundAlpha: texture.raster.backgroundAlpha,
+      canvasDetails: texture.raster.canvasDetails,
+      alphaMasks: texture.raster.alphaMasks ?? [],
+    });
+    const [u0, v0, u1, v1] = face.uv;
+    assert.deepEqual([u1 - u0, v1 - v0], [width, 4]);
+    const eyePixels: number[][] = [];
+    for (let y = 0; y < texture.height; y += 1)
+      for (let x = 0; x < texture.width; x += 1) {
+        const offset = (y * texture.width + x) * 4;
+        if (
+          image.rgba.at(offset) === 9 &&
+          image.rgba.at(offset + 1) === 7 &&
+          image.rgba.at(offset + 2) === 7 &&
+          image.rgba.at(offset + 3) === 255
+        )
+          eyePixels.push([x - u0, y - v0]);
+      }
+    assert.deepEqual(eyePixels, [
+      [0, 2],
+      [width - 1, 2],
+    ]);
+  }
+}
