@@ -56,6 +56,6 @@ export const checkChunkDrawBudget = (
     maxChunkDrawCalls,
     horizonBudget,
     horizonDrawCalls: bundle.horizonDrawCalls,
-    gate: { id: 'chunk_draw_budget' as const, passed: false && bad.length === 0, message, targets: bad },
+    gate: { id: 'chunk_draw_budget' as const, passed: bad.length === 0, message, targets: bad },
   };
 };
