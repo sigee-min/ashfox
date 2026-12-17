@@ -460,17 +460,9 @@ View settings
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `fov` | `{"kind":"number","unit":"ratio"}` | false | — | Fov. |
-| `aperture` | `{"kind":"number","unit":"ratio"}` | false | — | Aperture. |
 | `focus` | `{"kind":"enum","values":["auto_center","subject","distance"]}` | false | — | Focus. |
 | `distance` | `{"kind":"number","unit":"ratio"}` | false | — | Distance. |
-| `max_coc_px` | `{"kind":"number","unit":"ratio"}` | false | — | Max coc px. |
-| `exposure_mode` | `{"kind":"enum","values":["auto","manual"]}` | false | — | Exposure mode. |
 | `ev_compensation` | `{"kind":"number","unit":"ratio"}` | false | — | Ev compensation. |
-| `min_ev` | `{"kind":"number","unit":"ratio"}` | false | — | Min ev. |
-| `max_ev` | `{"kind":"number","unit":"ratio"}` | false | — | Max ev. |
-| `brighten_ev_per_sec` | `{"kind":"number","unit":"ratio"}` | false | — | Brighten ev per sec. |
-| `darken_ev_per_sec` | `{"kind":"number","unit":"ratio"}` | false | — | Darken ev per sec. |
-| `metering` | `{"kind":"enum","values":["center_weighted","average"]}` | false | — | Metering. |
 
 ### `cave_profile`
 
@@ -727,10 +719,6 @@ Look settings
 | `exposure_ev` | `{"kind":"number","unit":"ratio"}` | false | — | Exposure ev. |
 | `grade_warm` | `{"kind":"color"}` | false | — | Grade warm. |
 | `grade_cool` | `{"kind":"color"}` | false | — | Grade cool. |
-| `grade_contrast` | `{"kind":"number","unit":"ratio"}` | false | — | Grade contrast. |
-| `grade_saturation` | `{"kind":"number","unit":"ratio"}` | false | — | Grade saturation. |
-| `bloom_threshold` | `{"kind":"number","unit":"ratio"}` | false | — | Bloom threshold. |
-| `bloom_intensity` | `{"kind":"number","unit":"ratio"}` | false | — | Bloom intensity. |
 | `block_light` | `{"kind":"color"}` | false | — | Block light. |
 | `night_emissive_gain` | `{"kind":"number","unit":"ratio","min":0}` | false | — | Night emissive gain. |
 | `anchor_stage` | `{"kind":"enum","values":["dawn","noon","golden_hour","night"]}` | false | — | Anchor stage. |

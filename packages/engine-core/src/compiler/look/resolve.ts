@@ -63,10 +63,7 @@ const buildResolvedLook = (
   grade: {
     warmRgb: design.rgb8('grade_warm'),
     coolRgb: design.rgb8('grade_cool'),
-    contrast: design.num('grade_contrast'),
-    saturation: design.num('grade_saturation'),
   },
-  bloom: { threshold: design.num('bloom_threshold'), intensity: design.num('bloom_intensity') },
   blockLightRgb: design.rgb8('block_light'),
   nightEmissiveGain: design.num('night_emissive_gain'),
   anchorStage: design.anchorStage,

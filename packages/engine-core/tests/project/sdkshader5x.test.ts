@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
+import { WORLD_SKY_FRAGMENT_GLSL } from '../../src/exports/worldSdk';
 import {
   buildChunkLodGroup,
   updateChunkLodByBounds,
@@ -88,7 +89,7 @@ const runShader5xWebgl = async (): Promise<void> => {
     },
     {
       label: 'sdkshader5x-sky-aerial',
-      glsl: emitGlslCore('noise', 'sky', 'aerial'),
+      glsl: `${WORLD_SKY_FRAGMENT_GLSL.slice(WORLD_SKY_FRAGMENT_GLSL.indexOf('// @ashfox:generated-start noise'), WORLD_SKY_FRAGMENT_GLSL.indexOf('\nvoid main()'))}\n${emitGlslCore('aerial')}`,
       main: probeSwitch(skyProbes),
       count: skyProbes.length,
     },

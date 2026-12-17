@@ -358,7 +358,7 @@ const finalizeGamePack = (
     ...transformed.files,
     ...sharedFiles,
     ...(spritePacked ? spritePacked.files : []),
-    { path: 'assets.json', bytes: encodeUtf8(json(normalizedManifest)) },
+    { path: 'manifest.json', bytes: encodeUtf8(json(normalizedManifest)) },
   ];
   return archivePack(pack.name, 'game-assets', pack.archive, outputFiles, precedingAssetFiles);
 };
@@ -462,7 +462,7 @@ export const compileGamePack = async (
   const queue = createSoundEncodeQueue(encoder);
   const builder = createPackBuilder(pack.name, assets, artifacts);
   const sortedBindings = [...pack.assets].sort((a, b) => compareText(a.id, b.id));
-  const minimumSoundFiles: Artifact[] = [{ path: 'assets.json', bytes: EMPTY_BYTES }];
+  const minimumSoundFiles: Artifact[] = [{ path: 'manifest.json', bytes: EMPTY_BYTES }];
   const plannedAmbience = planWorldAmbienceSounds(
     sortedBindings,
     pack.audio,

@@ -74,7 +74,7 @@ SIGINT·SIGTERM은 진행 작업을 취소하고 이전 선택 빌드를 보존�
 
 ## 미디어 뷰 렌더링
 
-3D 월드에서는 `--camera portrait_subject`로 카메라를 선택하세요. `fov`, `focus`, `aperture`, `ev`를 설정하려면 필드마다 `--camera-set key=value`를 지정합니다. 카메라 사용 예시는 [렌더링과 확인](observe.md)을 참고하세요.
+3D 월드에서는 `--camera portrait_subject`로 카메라를 선택하세요. `fov`, `focus`, `ev`를 설정하려면 필드마다 `--camera-set key=value`를 지정합니다. 카메라 사용 예시는 [렌더링과 확인](observe.md)을 참고하세요.
 
 3D 뷰에서는 `--look <preset>`으로 조명 프리셋을, `--quality <tier>`로 렌더링 품질(`ultra`, `high`, `balanced`, `mobile`)을 지정합니다. 각 옵션은 이번 렌더링에서만 해당 `preview` 필드의 값을 덮어씁니다. 옵션과 `preview` 모두에서 품질을 지정하지 않으면 `high`가 적용됩니다. 예를 들어 `ashfox render fox.ashfox --look golden_hour --quality balanced --output fox.png` 명령을 실행하세요.
 

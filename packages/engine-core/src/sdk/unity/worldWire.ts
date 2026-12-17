@@ -24,7 +24,6 @@ import {
   LOOK_CLOUDS_WIRE,
   LOOK_VALLEY_MIST_WIRE,
   LOOK_GRADE_WIRE,
-  LOOK_BLOOM_WIRE,
 } from '../../../../../packages/library/sdk/spec/lookWire';
 import { readSdkCoreFile } from '../library';
 import {
@@ -117,7 +116,6 @@ const buildMainUnityWire = (): string =>
           Clouds: LOOK_CLOUDS_WIRE,
           Valley: LOOK_VALLEY_MIST_WIRE,
           Grade: LOOK_GRADE_WIRE,
-          Bloom: LOOK_BLOOM_WIRE,
         }),
       ])}\n        ${ambientWire()}\n        private static readonly string[] TimeStages = { ${worldWireTimeStages()
         .map((s) => JSON.stringify(s))

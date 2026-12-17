@@ -1,97 +1,48 @@
 ashfox 1
 // Lens intent presets and view-kind defaults: camera values are authored only here.
 // World or preview camera blocks select these IDs, or override fields directly.
-// FOV is in degrees; distance is in metres; EV adaptation speeds are EV/s.
-// The compiler rejects max_coc_px above 12 pixels at 1080p.
+// FOV is in degrees; distance is in metres; ev_compensation is in stops (EV).
 module presets {
   export design NaturalEye : camera_preset {
     fov = 46;
-    aperture = 16;
     focus = auto_center;
     distance = 20;
-    max_coc_px = 0;
-    exposure_mode = auto;
     ev_compensation = 0;
-    min_ev = -4;
-    max_ev = 4;
-    brighten_ev_per_sec = 2;
-    darken_ev_per_sec = 1;
-    metering = center_weighted;
   }
 
   export design CinematicVista : camera_preset {
     fov = 55;
-    aperture = 8;
     focus = auto_center;
     distance = 35;
-    max_coc_px = 5;
-    exposure_mode = auto;
     ev_compensation = 0;
-    min_ev = -4;
-    max_ev = 4;
-    brighten_ev_per_sec = 2;
-    darken_ev_per_sec = 1;
-    metering = average;
   }
 
   export design StreetLevel : camera_preset {
     fov = 50;
-    aperture = 5.6;
     focus = auto_center;
     distance = 12;
-    max_coc_px = 6;
-    exposure_mode = auto;
     ev_compensation = 0;
-    min_ev = -4;
-    max_ev = 4;
-    brighten_ev_per_sec = 2;
-    darken_ev_per_sec = 1;
-    metering = center_weighted;
   }
 
   export design PortraitSubject : camera_preset {
     fov = 38;
-    aperture = 2.8;
     focus = subject;
     distance = 4;
-    max_coc_px = 10;
-    exposure_mode = auto;
     ev_compensation = 0;
-    min_ev = -4;
-    max_ev = 4;
-    brighten_ev_per_sec = 2;
-    darken_ev_per_sec = 1;
-    metering = center_weighted;
   }
 
   export design ProductStudio : camera_preset {
     fov = 42;
-    aperture = 11;
     focus = subject;
     distance = 5;
-    max_coc_px = 3;
-    exposure_mode = auto;
     ev_compensation = 0;
-    min_ev = -3;
-    max_ev = 3;
-    brighten_ev_per_sec = 2;
-    darken_ev_per_sec = 1;
-    metering = center_weighted;
   }
 
   export design FixedExposure : camera_preset {
     fov = 46;
-    aperture = 16;
     focus = auto_center;
     distance = 20;
-    max_coc_px = 0;
-    exposure_mode = manual;
     ev_compensation = 0;
-    min_ev = -4;
-    max_ev = 4;
-    brighten_ev_per_sec = 2;
-    darken_ev_per_sec = 1;
-    metering = average;
   }
 
   export design ViewKinds {

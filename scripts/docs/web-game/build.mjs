@@ -15,4 +15,4 @@ if (!pack) throw new Error('Missing voxel_game pack');
 mkdirSync('public', { recursive: true });
 rmSync('public/game-assets', { recursive: true, force: true });
 cpSync(`${pack.directory}/game-assets`, 'public/game-assets', { recursive: true, force: true });
-process.stdout.write('Ready: public/game-assets/assets.json\n');
+process.stdout.write('Ready: public/game-assets/manifest.json\n');

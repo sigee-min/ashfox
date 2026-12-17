@@ -28,7 +28,7 @@ import type { AshfoxWorldHandle } from './worldTypes';
  * Validates a game asset manifest (envelope and all closed nested kind
  * payloads) through the canonical wire schema before any asset is resolved.
  * A caller-supplied manifest may carry the host-only `baseUrl`; every other
- * key must match the `assets.json` wire.
+ * key must match the `manifest.json` wire.
  */
 function readAshfoxManifest(doc: unknown, supplied: boolean): AshfoxManifest {
   if (supplied && typeof doc === 'object' && doc !== null) {

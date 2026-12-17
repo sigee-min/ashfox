@@ -38,7 +38,7 @@ const readAssetFilePaths = (
     const lower = f.path.toLowerCase();
     if (
       !isDeliveryPath(f.path) ||
-      f.path === 'assets.json' ||
+      f.path === 'manifest.json' ||
       allPaths.has(lower) ||
       !SHA256_HEX.test(f.sha256)
     )

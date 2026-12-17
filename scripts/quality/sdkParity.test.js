@@ -105,7 +105,7 @@ const run = (root, extra = {}) => runSdkParity({ root, contract, ...extra });
   writeFile(
     root,
     shaderFiles.three,
-    '// @ashfox:generated-start sky\n// @ashfox:generated-end sky\n',
+    '// @ashfox:generated-start wetness\n// @ashfox:generated-end wetness\n',
   );
   writeFile(root, shaderFiles.godot, '// @ashfox:generated-start noise\n');
   writeFile(

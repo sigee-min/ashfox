@@ -318,7 +318,7 @@ const verify = async (replace: Identity, reverse: Identity) => {
     assert.ok(entries.some((e) => e.id === 'ambience/signal/' + replace('oscillator')));
     const runtime = loadThreeSdk(sdk)({
       scene: new THREE.Scene(),
-      manifestUrl: path.join(dir, 'assets.json'),
+      manifestUrl: path.join(dir, 'manifest.json'),
       fetchFn: fileFetch,
       loader: createFileLoader(),
     });

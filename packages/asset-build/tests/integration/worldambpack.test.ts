@@ -72,7 +72,7 @@ const inspectPack = (bundle: Awaited<ReturnType<typeof compileNodeBundle>>) => {
     assert.ok(bytes?.length, relative);
     return Buffer.from(bytes);
   };
-  const pack = readGameAssetManifest(JSON.parse(file('assets.json').toString('utf8')));
+  const pack = readGameAssetManifest(JSON.parse(file('manifest.json').toString('utf8')));
   const world = pack.assets.find((asset) => asset.kind === 'world');
   assert.ok(world?.kind === 'world');
   const meta = file(world.meta);

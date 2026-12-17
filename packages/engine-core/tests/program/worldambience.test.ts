@@ -241,9 +241,9 @@ const testWorldManifestAndPack = async (): Promise<void> => {
     ambienceSources: STD_FILES,
   });
   const gameManifestFile = packFiles.find(
-    (f) => f.path.endsWith('/assets.json') || f.path === 'assets.json',
+    (f) => f.path.endsWith('/manifest.json') || f.path === 'manifest.json',
   );
-  assert.ok(gameManifestFile, 'assets.json emitted');
+  assert.ok(gameManifestFile, 'manifest.json emitted');
   const gameManifest = readGameAssetManifest(
     JSON.parse(new TextDecoder().decode(gameManifestFile.bytes)),
   );

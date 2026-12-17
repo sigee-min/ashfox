@@ -1,6 +1,6 @@
 // Runtime SDKs against REAL exported products (model + VFX half): a CLI build of showcase sources
 // into a game pack, loaded through the generated three.js SDK with the real GLTFLoader, plus the
-// Unity VFX data contract checked against the same assets.json and .vfx.json. The world half is
+// Unity VFX data contract checked against the same manifest.json and .vfx.json. The world half is
 // checked against one shared build in sdkworld.test.ts.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -34,7 +34,7 @@ const checkVfxRuntime = async (packDir: string, sdkDir: string, manifest: any) =
   const scene = new THREE.Scene();
   const runtime = createAshfoxRuntime({
     scene,
-    manifestUrl: path.join(packDir, 'assets.json'),
+    manifestUrl: path.join(packDir, 'manifest.json'),
     fetchFn: fileFetch,
     loader: createFileLoader(),
     onDiagnostic: (d: { code: string; assetId?: string }) => diagnostics.push(d),
@@ -120,13 +120,13 @@ const checkWorldContractsAndRuntime = async (packDir: string, sdkDir: string, ma
   for (const [, key] of gd.matchAll(/manifest\.get\("(\w+)"/g)) {
     assert.ok(key! in world, `Godot reads world key "${key}" absent from .world.json`);
   }
-  assert.match(gd, /AshfoxGameWire\.manifest_error\(parsed\)/, 'Godot validates assets.json');
+  assert.match(gd, /AshfoxGameWire\.manifest_error\(parsed\)/, 'Godot validates manifest.json');
   assert.match(gd, /for entry in manifest\["assets"\]:/);
 
   const createAshfoxRuntime = loadThreeSdk(sdkDir);
   const runtime = createAshfoxRuntime({
     scene: new THREE.Scene(),
-    manifestUrl: path.join(packDir, 'assets.json'),
+    manifestUrl: path.join(packDir, 'manifest.json'),
     fetchFn: fileFetch,
     loader: createFileLoader(),
     onDiagnostic: () => {},

@@ -235,7 +235,6 @@ export interface WorldAtmosphereWire {
   /** Exposure compensation in stops (EV) from the resolved look. */
   readonly exposureEv: number;
   readonly grade: ResolvedLook['grade'];
-  readonly bloom: ResolvedLook['bloom'];
   /** sRGB byte triple (0..255) for emissive block light (`ResolvedLook.blockLightRgb`). */
   readonly blockLightRgb: readonly [number, number, number];
   /** Night emissive multiplier for `_LIGHT_ST.y` (`ResolvedLook.nightEmissiveGain`). */

@@ -1,5 +1,5 @@
 /**
- * Canonical engine-agnostic `assets.json` (`ashfox-game-assets`) wire and
+ * Canonical engine-agnostic `manifest.json` (`ashfox-game-assets`) wire and
  * nested semantic contract (Layer 1 spec SSOT).
  *
  * Shared by `packages/asset-build` and every engine SDK (Three.js inlines this
@@ -469,7 +469,7 @@ function assertGameAssetsManifest(
 }
 
 /**
- * Validates `assets.json` against the canonical wire and nested semantic
+ * Validates `manifest.json` against the canonical wire and nested semantic
  * schema, then normalizes delivered sound durations from authoritative frame
  * counts without mutating the supplied document.
  */

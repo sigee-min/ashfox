@@ -89,7 +89,7 @@ const checkBoundedGameAudio = async () => {
   assert.equal(calls, 4, 'the repeated source must reuse its two encodes');
   const files = new Map(compiled.map(({ path, bytes }) => [path, bytes]));
   const manifest = readGameAssetManifest(
-    JSON.parse(Buffer.from(files.get('game-assets/assets.json')!).toString()),
+    JSON.parse(Buffer.from(files.get('game-assets/manifest.json')!).toString()),
   );
   assert.deepEqual(
     manifest.assets.map((a) => a.id),
@@ -143,7 +143,7 @@ const checkGameAudioCodecModes = async () => {
   const wavOnly = await compileGamePack(single, assets, artifacts);
   const files = new Map(wavOnly.map(({ path, bytes }) => [path, bytes]));
   const manifest = readGameAssetManifest(
-    JSON.parse(Buffer.from(files.get('game-assets/assets.json')!).toString()),
+    JSON.parse(Buffer.from(files.get('game-assets/manifest.json')!).toString()),
   );
   const asset = manifest.assets[0]!;
   assert.equal(asset.kind, 'sound');
@@ -161,7 +161,7 @@ const checkGameAudioCodecModes = async () => {
   const oggManifest = readGameAssetManifest(
     JSON.parse(
       Buffer.from(
-        oggFiles.find(({ path }) => path === 'game-assets/assets.json')!.bytes,
+        oggFiles.find(({ path }) => path === 'game-assets/manifest.json')!.bytes,
       ).toString(),
     ),
   );

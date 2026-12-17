@@ -106,7 +106,7 @@ class AshfoxWorldWire:
 		var err := _record_error(doc, RESOLVED_LOOK if nested else WORLD_ATMOSPHERE, label, true)
 		if err != "":
 			return err
-		var sections := {"grade": LOOK_GRADE, "bloom": LOOK_BLOOM, "clouds": LOOK_CLOUDS}
+		var sections := {"grade": LOOK_GRADE, "clouds": LOOK_CLOUDS}
 		if doc.has("valleyMist"):
 			sections.valleyMist = LOOK_VALLEY_MIST
 		if nested:

@@ -204,9 +204,8 @@
     [Serializable] public sealed class AshfoxWorldEncounterSpec { public float cooldown = 30f; public int maxActive = 4; public AshfoxWorldEncounterEntry[] entries = Array.Empty<AshfoxWorldEncounterEntry>(); }
     [Serializable] public sealed class AshfoxWorldZone { public string name = ""; public string kind = ""; public AshfoxWorldZoneBounds bounds = new AshfoxWorldZoneBounds(); public float danger; public AshfoxWorldEncounterSpec encounter; [NonSerialized] public readonly List<Vector3> spawnPoints = new List<Vector3>(); }
     [Serializable] public sealed class AshfoxWorldPlayableBounds { public float[] min = Array.Empty<float>(); public float[] max = Array.Empty<float>(); }
-    [Serializable] public sealed class AshfoxGrade { public float[] coolRgb, warmRgb; public float saturation, contrast; }
+    [Serializable] public sealed class AshfoxGrade { public float[] coolRgb, warmRgb; }
     [Serializable] public sealed class AshfoxClouds { public float coverage, altitude; }
-    [Serializable] public sealed class AshfoxBloom { public float threshold, intensity; }
     [Serializable] public sealed class AshfoxValleyMist { public float altitude, density; }
     [Serializable] public sealed class AshfoxAtmosphere
     {
@@ -215,7 +214,6 @@
         public string fogColor;
         public float[] blockLightRgb, sunKeyRgb, skyBounceRgb, groundBounceRgb;
         public AshfoxGrade grade;
-        public AshfoxBloom bloom;
         public AshfoxClouds clouds;
         public AshfoxValleyMist valleyMist;
     }

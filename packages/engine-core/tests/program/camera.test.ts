@@ -20,7 +20,6 @@ import {
   readCameraOverrides,
   readResolvedCamera,
 } from '../../../../packages/library/sdk/spec/camera';
-import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
 import { readWorldManifest } from '../../../../packages/library/sdk/spec/worldManifest';
 import { createCameraLookup } from '../../src/compiler/directory/resources';
 import { resolveLook } from '../../src/compiler/look/resolve';
@@ -58,27 +57,8 @@ for (const preset of cameraPresets) {
   assert.equal(camera.preset, preset);
   assert.equal(camera.viewKind, 'world_spawn');
   assert.equal(camera.exposure.exposureEv, 1.25);
-  assert.ok(camera.maxCocPx <= 12);
   assert.deepEqual(readResolvedCamera(JSON.parse(JSON.stringify(camera))), camera);
 }
-assert.equal(
-  resolver.resolve('world_spawn', 0, { preset: 'fixed_exposure' }).exposure.mode,
-  'manual',
-);
-assert.equal(resolver.resolve('world_spawn', 0).exposure.mode, 'auto');
-assert.deepEqual(
-  Object.values(LOOK_QUALITY_TIERS).map((tier) => [
-    tier.dofScale,
-    tier.dofTaps,
-    tier.exposureMeterScale,
-  ]),
-  [
-    [0.5, 48, 1 / 16],
-    [0.5, 32, 1 / 16],
-    [0.25, 16, 1 / 32],
-    [0, 0, 1 / 32],
-  ],
-);
 {
   const source = getCameraStdSource();
   const file = virtualLibraryLogicalPath(cameraSpec);
@@ -112,20 +92,15 @@ const testCameraValidation = (): void => {
   assert.throws(
     () =>
       createCameraResolver(
-        getCameraStdSource().replace('max_coc_px = 0;', 'max_coc_px = 12.01;'),
+        getCameraStdSource().replace('fov = 46;', 'fov = 111;'),
         virtualLibraryLogicalPath(cameraSpec),
       ),
-    /maxCocPx/,
+    /fov/,
   );
-  const edge = createCameraResolver(
-    getCameraStdSource().replace('max_coc_px = 0;', 'max_coc_px = 12;'),
-    virtualLibraryLogicalPath(cameraSpec),
-  );
-  assert.equal(edge.resolve('world_spawn', 0).maxCocPx, 12);
   assert.throws(
     () =>
       createCameraResolver(
-        getCameraStdSource().replace('max_coc_px =', 'unknown_key ='),
+        getCameraStdSource().replace('distance = 20;', 'unknown_key = 20;'),
         virtualLibraryLogicalPath(cameraSpec),
       ),
     /unknown_key/,
@@ -173,7 +148,6 @@ for (const ev of [1024, -1024, Number.MAX_VALUE, -Number.MAX_VALUE]) {
   const camera = resolver.resolve('world_spawn', 0);
   const exposure = { ...camera.exposure, evCompensation: ev, targetEv: ev };
   assert.throws(() => readResolvedCamera({ ...camera, exposure }), /targetEv/);
-  assert.throws(() => resolver.resolve('world_spawn', 0, { min_ev: ev, max_ev: ev }), /targetEv/);
 }
 for (const [base, sign] of [
   [126, 1],
@@ -184,13 +158,6 @@ for (const [base, sign] of [
   assert.equal(camera.exposure.targetEv, base + sign);
   assert.deepEqual(readResolvedCamera(JSON.parse(JSON.stringify(camera))), camera);
   assert.throws(() => resolver.resolve('world_spawn', base + sign * 0.01, fixed), /targetEv/);
-  const auto = { min_ev: -0.5, max_ev: 0.5, ev_compensation: sign * 0.5 };
-  const adapted = resolver.resolve('world_spawn', base, auto);
-  assert.equal(adapted.exposure.targetEv, base + sign * 0.5);
-  assert.throws(
-    () => resolver.resolve('world_spawn', base + sign * 0.01, auto),
-    sign > 0 ? /maxEv/ : /minEv/,
-  );
 }
 const testWorldRecords = (): void => {
   const unit = parseWorldSource(
@@ -204,7 +171,6 @@ const testWorldRecords = (): void => {
   const product = compileWithStdLook(unit);
   const views = product.cameraViews;
   assert.equal(views.camera.fov, 15);
-  assert.equal(views.camera.exposure.mode, 'manual');
   assert.equal(views.camera.exposure.exposureEv, product.look.exposureEv);
   assert.equal(views.camera.exposure.targetEv, product.look.exposureEv - 0.5);
   assert.equal(views.previews[0]?.camera.fov, 110);
@@ -329,7 +295,7 @@ testDirectoryCameras();
 countResolvers(() => {
   const lookup = createCameraLookup();
   const original = getCameraStdSource();
-  const changed = original.replace('max_coc_px = 0;', 'max_coc_px = 12;');
+  const changed = original.replace('fov = 46;', 'fov = 52;');
   const files = (source: string) => {
     const path = virtualLibraryLogicalPath(cameraSpec);
     return new Map([
@@ -338,8 +304,8 @@ countResolvers(() => {
     ]);
   };
   const first = lookup(files(original));
-  assert.equal(first.resolve('world_spawn', 0).maxCocPx, 0);
-  assert.equal(lookup(files(changed)).resolve('world_spawn', 0).maxCocPx, 12);
+  assert.equal(first.resolve('world_spawn', 0).fov, 46);
+  assert.equal(lookup(files(changed)).resolve('world_spawn', 0).fov, 52);
   assert.equal(lookup(files(original)), first);
   assert.notEqual(createCameraLookup()(files(original)), first);
 }, 3);
@@ -422,13 +388,10 @@ const testCameraExposure = async () => {
   const invalid = compileDirectoryWorkspace(
     cfg,
     files,
-    new Map([
-      ...libraries,
-      [cameraSpec, getCameraStdSource().replace('max_coc_px = 0;', 'max_coc_px = 13;')],
-    ]),
+    new Map([...libraries, [cameraSpec, getCameraStdSource().replace('fov = 46;', 'fov = 111;')]]),
   );
   assert.equal(invalid.ok, false);
-  assert.match(JSON.stringify(invalid), /maxCocPx/);
+  assert.match(JSON.stringify(invalid), /fov/);
   await testAssetGlbs('moonlit_lantern', 0.6);
   await testAssetGlbs('sunlit_voxel', 0);
   await testAssetGlbs('moonlit_lantern', -0.6);
@@ -455,13 +418,7 @@ globalThis.__ashfoxEngineTestPromises?.push(testCameraExposure());
   assert.equal(valid.camera?.fov, 60);
 }
 
-for (const camera of [
-  { fov: 40 },
-  { aperture: 8 },
-  { distance: 4 },
-  { focus: 'subject' as const },
-  { max_coc_px: 3 },
-]) {
+for (const camera of [{ fov: 40 }, { distance: 4 }, { focus: 'subject' as const }]) {
   assert.throws(
     () =>
       validateSinglePreview(

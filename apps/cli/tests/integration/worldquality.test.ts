@@ -12,7 +12,6 @@ import { LOOK_QUALITY_TIERS } from '@ashfox/engine-core/exports/worldSdk';
 import { build, type BuildOptions } from 'esbuild';
 import { NeutralToneMapping, SRGBColorSpace } from 'three';
 import { deriveTimeStages } from '../../../../packages/engine-core/src/compiler/world/atmoLook';
-import { gradeTint } from '../../../../packages/library/sdk/spec/grade';
 import { captureWorldState } from '../../../../packages/render-core/src/captureStages';
 import { presetLook } from '../../src/observe/studioLook';
 import { validateSinglePreview } from '../../../../packages/engine-core/src/project/directory/previewDecl';
@@ -41,7 +40,7 @@ const preview = (name: string, options: string) => `
 const transparentPreview = (name: string, ev: number) =>
   preview(name, 'background = transparent;').replace(
     'fov = 52;',
-    `fov = 52; exposure_mode = manual; ev_compensation = ${ev};`,
+    `fov = 52; ev_compensation = ${ev};`,
   );
 
 const source = `ashfox 1
@@ -61,7 +60,7 @@ world tidal_glass {
   ${preview(views[3], '')}
   ${preview(views[4], 'look = overcast_moody; quality = mobile;')}
   ${preview(views[5], '')}
-  ${preview(views[6], '').replace('fov = 52;', 'fov = 52; exposure_mode = manual; ev_compensation = -2;')}
+  ${preview(views[6], '').replace('fov = 52;', 'fov = 52; ev_compensation = -2;')}
   ${transparentPreview(transparentViews[0], 0)}
   ${transparentPreview(transparentViews[1], -2)}
   region island {
@@ -255,24 +254,17 @@ async function verifyShots(file: string, browser: ChromeRenderer): Promise<strin
     )!;
     const expectedExposure =
       2 ** (previewDecl.resolvedCamera?.exposure.targetEv ?? expectedLook.exposureEv);
-    const cool = { r: 1, g: 1, b: 1 };
-    const warm = { r: 1, g: 1, b: 1 };
-    gradeTint(
-      {
-        r: expectedLook.grade.coolRgb[0],
-        g: expectedLook.grade.coolRgb[1],
-        b: expectedLook.grade.coolRgb[2],
-      },
-      cool,
-    );
-    gradeTint(
-      {
-        r: expectedLook.grade.warmRgb[0],
-        g: expectedLook.grade.warmRgb[1],
-        b: expectedLook.grade.warmRgb[2],
-      },
-      warm,
-    );
+    const linear = (c: number) => {
+      const v = c / 255;
+      return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    };
+    const tint = ([r, g, b]: readonly [number, number, number]) => {
+      const [lr, lg, lb] = [linear(r), linear(g), linear(b)];
+      const w = 0.35 / Math.max(0.2126 * lr + 0.7152 * lg + 0.0722 * lb, 0.001);
+      return [0.65 + lr * w, 0.65 + lg * w, 0.65 + lb * w];
+    };
+    const gradeCool = tint(expectedLook.grade.coolRgb);
+    const gradeWarm = tint(expectedLook.grade.warmRgb);
     assert.deepEqual(await browser.evaluate('AshfoxObserver.report()'), {
       stage: 'golden_hour',
       activeStage: 'golden_hour',
@@ -286,8 +278,8 @@ async function verifyShots(file: string, browser: ChromeRenderer): Promise<strin
       shadows: Array(spec.csmCascades).fill(spec.csmMapSize),
       shadowFilter: spec.shadowFilter,
       clouds: spec.cloudLayers,
-      gradeCool: [cool.r, cool.g, cool.b],
-      gradeWarm: [warm.r, warm.g, warm.b],
+      gradeCool,
+      gradeWarm,
       toneMapping: NeutralToneMapping,
       outputColorSpace: SRGBColorSpace,
       exposure: expectedExposure,
@@ -297,7 +289,6 @@ async function verifyShots(file: string, browser: ChromeRenderer): Promise<strin
       renderers: 1,
     });
   }
-  assert.equal(LOOK_QUALITY_TIERS.balanced.ssrScale, 0.25);
   assert.equal(frames[2], frames[0]);
   assert.notEqual(frames[1], frames[0]);
   assert.notEqual(frames[3], frames[0]);

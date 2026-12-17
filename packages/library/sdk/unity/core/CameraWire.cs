@@ -2,25 +2,17 @@
     public sealed class ResolvedCamera
     {
         public readonly string viewKind, preset, focus;
-        public readonly float fov, aperture, distance, maxCocPx;
+        public readonly float fov, distance;
         public readonly Exposure exposure;
         public sealed class Exposure
         {
-            public readonly string mode, metering;
-            public readonly double exposureEv, evCompensation, targetEv, minEv, maxEv;
-            public readonly double brightenEvPerSec, darkenEvPerSec;
+            public readonly double exposureEv, evCompensation, targetEv;
 
             internal Exposure(Dictionary<string, object> e)
             {
-                mode = (string)e["mode"];
-                metering = (string)e["metering"];
                 exposureEv = (double)e["exposureEv"];
                 evCompensation = (double)e["evCompensation"];
                 targetEv = (double)e["targetEv"];
-                minEv = (double)e["minEv"];
-                maxEv = (double)e["maxEv"];
-                brightenEvPerSec = (double)e["brightenEvPerSec"];
-                darkenEvPerSec = (double)e["darkenEvPerSec"];
             }
         }
 
@@ -32,21 +24,16 @@
             preset = (string)lens["preset"];
             focus = (string)lens["focus"];
             fov = (float)(double)lens["fov"];
-            aperture = (float)(double)lens["aperture"];
             distance = (float)(double)lens["distance"];
-            maxCocPx = (float)(double)lens["maxCocPx"];
             exposure = new Exposure((Dictionary<string, object>)lens["exposure"]);
         }
 
         private static string ExposureError(Dictionary<string, object> e)
         {
             double target = (double)e["targetEv"];
-            double lo = (double)e["minEv"], hi = (double)e["maxEv"];
-            if (lo > hi || target != (double)e["exposureEv"] + (double)e["evCompensation"])
-                return "camera.exposure invalid range or targetEv";
+            if (target != (double)e["exposureEv"] + (double)e["evCompensation"])
+                return "camera.exposure invalid targetEv";
             if (target < -126 || target > 127) return "camera.exposure.targetEv out of bounds";
-            if ((string)e["mode"] == "auto" && (target + lo < -126 || target + hi > 127))
-                return "camera.exposure auto range out of bounds";
             return null;
         }
 
@@ -57,13 +44,9 @@
             var lens = (Dictionary<string, object>)raw;
             err = AshfoxWorldWire.RecordError(lens["exposure"], Meter, "camera.exposure", true);
             if (err != null) return err;
-            double d = (double)lens["distance"], a = (double)lens["aperture"];
-            double radius = (double)lens["maxCocPx"], angle = (double)lens["fov"];
+            double d = (double)lens["distance"], angle = (double)lens["fov"];
             if (d < Limits.minDistance || d > Limits.maxFinite) return "camera.distance out of bounds";
-            if (a < Limits.minAperture || a > Limits.maxFinite) return "camera.aperture out of bounds";
             if (angle < Limits.minFov || angle > Limits.maxFov) return "camera.fov out of bounds";
-            if (radius > Limits.maxCocPx || (radius > 0 && radius < Limits.minCocPx))
-                return "camera.maxCocPx out of bounds";
             return ExposureError((Dictionary<string, object>)lens["exposure"]);
         }
 

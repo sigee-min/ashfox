@@ -91,7 +91,7 @@ interface VariantOut {
 }
 const build = async (audio: 'wav' | 'ogg', encoder?: PackEncoder) => {
   const files = await compileGamePack(pack(audio), [asset], artifacts, encoder);
-  const json = files.find((f) => f.path === 'game-assets/assets.json')!.bytes;
+  const json = files.find((f) => f.path === 'game-assets/manifest.json')!.bytes;
   const manifest = JSON.parse(new TextDecoder().decode(json));
   const byPath = new Map(files.map((f) => [f.path, f.bytes]));
   const variants = manifest.assets[0].variants as VariantOut[];

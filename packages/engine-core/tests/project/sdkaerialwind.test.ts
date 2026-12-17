@@ -12,6 +12,7 @@ import {
   resolveWorldAtmoStage,
 } from '../../../../packages/library/sdk/three/core/worldAtmoMath';
 import { emitCrownClusterMesh } from '../../src/compiler/tree/crownClusterMesh';
+import { WORLD_SKY_FRAGMENT_GLSL } from '../../src/exports/worldSdk';
 import { emitGlslCore, gf, gv, probeSwitch, runWebgl2Probes } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
 
@@ -335,10 +336,11 @@ const runAerialFloraWebgl = async (): Promise<void> => {
     );
   }
 
+  const skyAerialGlsl = `${WORLD_SKY_FRAGMENT_GLSL.slice(WORLD_SKY_FRAGMENT_GLSL.indexOf('// @ashfox:generated-start noise'), WORLD_SKY_FRAGMENT_GLSL.indexOf('\nvoid main()'))}\n${emitGlslCore('aerial')}`;
   const [aerialRows, floraRows] = await runWebgl2Probes([
     {
       label: 'aerial-sky',
-      glsl: emitGlslCore('noise', 'sky', 'aerial'),
+      glsl: skyAerialGlsl,
       main: probeSwitch(aerialExprs),
       count: aerialExprs.length,
     },
@@ -397,7 +399,7 @@ const runAerialFloraWebgl = async (): Promise<void> => {
   const [skyRows] = await runWebgl2Probes([
     {
       label: 'sky-phase5',
-      glsl: emitGlslCore('noise', 'sky', 'aerial'),
+      glsl: skyAerialGlsl,
       main: probeSwitch(skyExprs),
       count: skyExprs.length,
     },

@@ -8,7 +8,6 @@ import {
   type ShaderCoreDialect,
   type ShaderCoreModule,
 } from '../../../../packages/library/sdk/shader-core/emit';
-import { VOLUME_NOISE_RANKS } from '../../../../packages/library/sdk/spec/ambient';
 import { SURFACE_CLASSES, SURFACE_TUNING } from '../../../../packages/library/sdk/spec/surface';
 import { emitGlslCore, gf, gv, probeSwitch, runWebgl2Probes } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
@@ -20,7 +19,7 @@ const DIALECTS: readonly ShaderCoreDialect[] = ['glsl', 'gdshader', 'hlsl'];
 
 // 1. Pure data: shader-core module inventory, deterministic lowering across all 3 dialects, splicing & spec tables.
 const EXPECTED_MODULES =
-  'noise sky aerial flora waterMotion waterOptics waterSurface wetness surface terrainPom particles particleIds particleQuad particleSurface effect particleMask weather weatherMask'.split(
+  'noise aerial flora waterMotion waterOptics waterSurface wetness surface terrainPom particles particleIds particleQuad particleSurface effect particleMask weather weatherMask'.split(
     ' ',
   );
 assert.deepEqual([...SHADER_CORE_MODULES], EXPECTED_MODULES);
@@ -86,7 +85,7 @@ assert.equal(
   'vec3 f(ivec2 c, mat3 m) { return mix(vec3(clamp(fract(mod(1.0, 2.0)), 0.0, 1.0)), vec3(0.0), 0.5); }',
 );
 assert.throws(
-  () => emitShaderCore('noise', 'float x() { return 1.0; }', 'wgsl'),
+  () => emitShaderCore('noise', 'float x() { return 1.0; }', 'unknown' as ShaderCoreDialect),
   /no registered translator/,
 );
 for (const impure of [
@@ -100,7 +99,7 @@ for (const impure of [
 
 const emitStub = (module: ShaderCoreModule): string => `// ${module}\nbody();`;
 const host =
-  'pre\n  // @ashfox:generated-start noise\n  old\n  // @ashfox:generated-end noise\n\n// @ashfox:generated-start sky\n// @ashfox:generated-end sky\npost';
+  'pre\n  // @ashfox:generated-start noise\n  old\n  // @ashfox:generated-end noise\n\n// @ashfox:generated-start wetness\n// @ashfox:generated-end wetness\npost';
 const spliced = spliceGeneratedBlocks(host, emitStub);
 assert.equal(spliceGeneratedBlocks(spliced, emitStub), spliced);
 assert.equal(spliceGeneratedBlocks('no markers', emitStub), 'no markers');
@@ -135,7 +134,7 @@ assert.throws(
 assert.throws(
   () =>
     spliceGeneratedBlocks(
-      '// @ashfox:generated-start noise\n// @ashfox:generated-start sky',
+      '// @ashfox:generated-start noise\n// @ashfox:generated-start wetness',
       emitStub,
     ),
   /nested block/,
@@ -143,10 +142,10 @@ assert.throws(
 assert.throws(
   () =>
     spliceGeneratedBlocks(
-      '// @ashfox:generated-start noise\n// @ashfox:generated-end sky',
+      '// @ashfox:generated-start noise\n// @ashfox:generated-end wetness',
       emitStub,
     ),
-  /closed by 'sky'/,
+  /closed by 'wetness'/,
 );
 assert.throws(
   () => emitShaderCore('surface', 'float f() { return ashfoxSurfaceTuning(typo); }', 'glsl'),
@@ -169,10 +168,6 @@ for (const [name, spec] of Object.entries(SURFACE_CLASSES)) {
       spec.clearcoatRoughness <= 1,
   );
 }
-assert.deepEqual(
-  [...VOLUME_NOISE_RANKS].sort((a, b) => a - b),
-  Array.from({ length: 64 }, (_, i) => i),
-);
 
 // 2. Real Chrome WebGL2 execution of shipped particles, weather, surface, block hash & volume GLSL kernels.
 const runCoreWebgl = async (): Promise<void> => {

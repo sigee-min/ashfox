@@ -332,7 +332,7 @@ const testSharedTextureDeduplication = async (): Promise<void> => {
   ]);
   assert.ok(packed.some((f) => f.path === `game-assets/${texEntry.path}`));
   const manifest = JSON.parse(
-    new TextDecoder().decode(packed.find((f) => f.path === 'game-assets/assets.json')!.bytes),
+    new TextDecoder().decode(packed.find((f) => f.path === 'game-assets/manifest.json')!.bytes),
   );
   assert.equal(manifest.sharedTextures.length, 1);
   const glbOut = packed.find((f) => f.path === 'game-assets/models/a/a.glb')!.bytes;

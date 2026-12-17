@@ -279,7 +279,7 @@ if (godot) {
         '[rendering]\nrenderer/rendering_method="gl_compatibility"\n',
     );
     fs.copyFileSync(path.join(fixtureDir, 'armor.gd'), path.join(project, 'armor.gd'));
-    write(project, 'assets.json', manifest);
+    write(project, 'manifest.json', manifest);
     const imported = nativeCommand(godot, [
       '--headless',
       '--editor',
@@ -314,7 +314,7 @@ const prepareUnityProject = (project: string): void => {
     path.join(fixtureDir, 'ArmorTests.cs'),
     path.join(project, 'Assets/Tests/ArmorTests.cs'),
   );
-  write(project, 'Assets/Tests/assets.json', manifest);
+  write(project, 'Assets/Tests/manifest.json', manifest);
   write(project, 'Assets/Tests/world.json', JSON.stringify(wetFixture().manifest));
   const modules = [
     'animation',

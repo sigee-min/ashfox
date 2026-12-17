@@ -19,7 +19,7 @@
 | 대상 | 사용할 것 | 프로젝트에서 추가할 것 |
 | --- | --- | --- |
 | 일반 게임·뷰어 | Portable GLB, PNG, WAV/OGG | 임포터, 게임 장면·동작 |
-| 런타임 ID가 있는 여러 에셋 | `game_assets` 팩 | `assets.json`과 참조 파일 로딩 |
+| 런타임 ID가 있는 여러 에셋 | `game_assets` 팩 | `manifest.json`과 참조 파일 로딩 |
 | Minecraft Java 시청각 교체 | `minecraft_java` 리소스 팩 | 호환 팩 설정, 게임 이벤트 실행 |
 | Minecraft 정적 블록 | `java_block` | 기존 블록 ID 또는 모드 등록 |
 | GeckoLib 엔티티 | `geckolib5` | 모드·엔티티 등록 |

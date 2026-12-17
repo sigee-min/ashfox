@@ -19,7 +19,7 @@ export const isHash = (value: unknown): value is string =>
   typeof value === 'string' && /^[0-9a-f]{64}$/u.test(value);
 
 const shouldCacheBytes = (file: string): boolean =>
-  file.endsWith('.wav') || path.basename(file) === 'assets.json';
+  file.endsWith('.wav') || path.basename(file) === 'manifest.json';
 
 export const readCachedBytes = (file: string, cache: Map<string, Buffer>): Buffer => {
   if (!shouldCacheBytes(file)) return fs.readFileSync(file);

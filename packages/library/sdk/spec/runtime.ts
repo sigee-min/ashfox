@@ -3,7 +3,7 @@ import type { ResolvedWater } from './worldManifest.ts';
 import type { AshfoxWetnessState } from './wetness.ts';
 
 /** Shader dialects the shader-core emitter can target. */
-export type AshfoxShaderDialect = 'glsl' | 'gdshader' | 'hlsl' | 'wgsl';
+export type AshfoxShaderDialect = 'glsl' | 'gdshader' | 'hlsl';
 
 /** Uniform payload accepted by every engine adapter. */
 export type AshfoxUniformValue = number | readonly number[];

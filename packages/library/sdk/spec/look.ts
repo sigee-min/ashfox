@@ -25,33 +25,17 @@ export interface LookQualitySpec {
   readonly pomSteps: number;
   readonly pomShadowSteps: number;
   readonly cloudLayers: 1 | 2 | 3;
-  /** Screen-space reflection resolution and traversal limits. */
-  readonly ssrScale: 0 | 0.25 | 0.5;
-  readonly ssrHizLevels: number;
-  readonly ssrMaxIterations: number;
-  readonly ssrRefineSteps: number;
-  /** GTAO render scale; 0 = off (baked AO only). */
-  readonly gtaoScale: 0 | 0.5 | 0.25;
-  readonly volumetricScale: 0 | 0.25 | 0.5;
-  readonly volumetricSteps: 0 | 12 | 24;
-  readonly haloLightsMax: 0 | 8 | 12 | 16;
-  readonly bloomMips: number;
   readonly msaaSamples: 0 | 2 | 4;
-  readonly postBudgetMiB: number;
   readonly alphaToCoverage: boolean;
   readonly maxPointLights: number;
   readonly shadowedPointLights: 0 | 1 | 2;
   /** Maximum dirty cube faces rendered per frame, across the point-light pool. */
   readonly pointShadowFacesPerFrame: number;
-  readonly renderScale: number;
   readonly ambientParticlesMax: number;
   readonly ambientDrawCallsMax: number;
   readonly ambientSoft: boolean;
   readonly ambientLit: boolean;
   readonly ambientDistanceM: number;
-  readonly dofScale: 0 | 0.25 | 0.5;
-  readonly dofTaps: 0 | 16 | 32 | 48;
-  readonly exposureMeterScale: number;
   readonly ambientVoicesMax: number;
   readonly surfaceBevel: boolean;
   readonly surfaceBorders: boolean;
@@ -79,30 +63,16 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       pomSteps: 16,
       pomShadowSteps: 8,
       cloudLayers: 3,
-      ssrScale: 0.5,
-      ssrHizLevels: 5,
-      ssrMaxIterations: 48,
-      ssrRefineSteps: 4,
-      gtaoScale: 0.5,
-      volumetricScale: 0.5,
-      volumetricSteps: 24,
-      haloLightsMax: 16,
-      bloomMips: 5,
       msaaSamples: 4,
-      postBudgetMiB: 256,
       alphaToCoverage: true,
       maxPointLights: 32,
       shadowedPointLights: 2,
       pointShadowFacesPerFrame: 6,
-      renderScale: 1,
       ambientParticlesMax: 65536,
       ambientDrawCallsMax: 8,
       ambientSoft: true,
       ambientLit: true,
       ambientDistanceM: 128,
-      dofScale: 0.5,
-      dofTaps: 48,
-      exposureMeterScale: 1 / 16,
       surfaceBevel: true,
       surfaceBorders: true,
       surfaceWeathering: true,
@@ -122,30 +92,16 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       pomSteps: 8,
       pomShadowSteps: 6,
       cloudLayers: 2,
-      ssrScale: 0.5,
-      ssrHizLevels: 5,
-      ssrMaxIterations: 28,
-      ssrRefineSteps: 3,
-      gtaoScale: 0.5,
-      volumetricScale: 0.5,
-      volumetricSteps: 24,
-      haloLightsMax: 12,
-      bloomMips: 3,
       msaaSamples: 4,
-      postBudgetMiB: 160,
       alphaToCoverage: true,
       maxPointLights: 24,
       shadowedPointLights: 2,
       pointShadowFacesPerFrame: 3,
-      renderScale: 1,
       ambientParticlesMax: 32768,
       ambientDrawCallsMax: 8,
       ambientSoft: true,
       ambientLit: true,
       ambientDistanceM: 96,
-      dofScale: 0.5,
-      dofTaps: 32,
-      exposureMeterScale: 1 / 16,
       surfaceBevel: true,
       surfaceBorders: true,
       surfaceWeathering: true,
@@ -165,30 +121,16 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       pomSteps: 4,
       pomShadowSteps: 0,
       cloudLayers: 2,
-      ssrScale: 0.25,
-      ssrHizLevels: 3,
-      ssrMaxIterations: 12,
-      ssrRefineSteps: 2,
-      gtaoScale: 0.25,
-      volumetricScale: 0.25,
-      volumetricSteps: 12,
-      haloLightsMax: 8,
-      bloomMips: 3,
       msaaSamples: 2,
-      postBudgetMiB: 96,
       alphaToCoverage: true,
       maxPointLights: 16,
       shadowedPointLights: 1,
       pointShadowFacesPerFrame: 2,
-      renderScale: 1,
       ambientParticlesMax: 16384,
       ambientDrawCallsMax: 8,
       ambientSoft: true,
       ambientLit: true,
       ambientDistanceM: 72,
-      dofScale: 0.25,
-      dofTaps: 16,
-      exposureMeterScale: 1 / 32,
       surfaceBevel: true,
       surfaceBorders: true,
       surfaceWeathering: true,
@@ -208,30 +150,16 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       pomSteps: 0,
       pomShadowSteps: 0,
       cloudLayers: 1,
-      ssrScale: 0,
-      ssrHizLevels: 0,
-      ssrMaxIterations: 0,
-      ssrRefineSteps: 0,
-      gtaoScale: 0,
-      volumetricScale: 0,
-      volumetricSteps: 0,
-      haloLightsMax: 0,
-      bloomMips: 2,
       msaaSamples: 0,
-      postBudgetMiB: 48,
       alphaToCoverage: false,
       maxPointLights: 8,
       shadowedPointLights: 0,
       pointShadowFacesPerFrame: 0,
-      renderScale: 0.75,
       ambientParticlesMax: 4096,
       ambientDrawCallsMax: 8,
       ambientSoft: false,
       ambientLit: false,
       ambientDistanceM: 48,
-      dofScale: 0,
-      dofTaps: 0,
-      exposureMeterScale: 1 / 32,
       surfaceBevel: false,
       surfaceBorders: false,
       surfaceWeathering: false,
@@ -293,25 +221,8 @@ export interface ResolvedLook {
   readonly grade: {
     readonly warmRgb: LookRgb8;
     readonly coolRgb: LookRgb8;
-    readonly contrast: number;
-    readonly saturation: number;
   };
-  readonly bloom: { readonly threshold: number; readonly intensity: number };
   readonly blockLightRgb: LookRgb8;
   readonly nightEmissiveGain: number;
   readonly anchorStage: LookAnchorStage;
-}
-
-/** Engine-specific projection of the shared shadow and post budgets. */
-export function urpQuality(tier: LookQualitySpec, splits: readonly number[]) {
-  return {
-    ...tier,
-    splits,
-    shadowDepthBias: 0.02,
-    shadowNormalBias: 0.45,
-    ssaoIntensity: tier.gtaoScale * 2,
-    ssaoRadius: tier.gtaoScale,
-    bloomScatter: 1 - 1 / tier.bloomMips,
-    vignette: 0.18,
-  };
 }

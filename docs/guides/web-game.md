@@ -2,7 +2,7 @@
 
 This complete Three.js example displays an animated creature,
 lets you select motions, shows an item PNG and plays sound variants on a button
-press. It uses the same `assets.json` contract as your game. It is an asset-import
+press. It uses the same `manifest.json` contract as your game. It is an asset-import
 sample, not a terrain engine or a complete gameplay project.
 
 ## Download and run

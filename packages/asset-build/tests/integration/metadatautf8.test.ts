@@ -51,7 +51,7 @@ const verifyReceiptEncoding = (): void => {
 };
 
 const verifyMetadataEncoding = (): void => {
-  for (const name of ['receipt.json', 'assets.json']) {
+  for (const name of ['receipt.json', 'manifest.json']) {
     const file = path.join(temp, name);
     for (const cached of [false, true]) {
       const value = { text: '한글 café 🦊 \uFFFD' };
@@ -77,7 +77,7 @@ const verifyMetadataEncoding = (): void => {
 
 const verifyBudgetsAndCache = (): void => {
   const limit = 4 * 1024 * 1024;
-  for (const name of ['receipt.json', 'assets.json']) {
+  for (const name of ['receipt.json', 'manifest.json']) {
     const file = path.join(temp, name);
     for (const cached of [false, true]) {
       const cache = cached ? new Map<string, Buffer>() : undefined;
@@ -86,7 +86,7 @@ const verifyBudgetsAndCache = (): void => {
       assert.equal(fs.statSync(file).size, limit);
       assert.deepEqual(readJson(file, cache), value);
       const retained = cache?.get(file);
-      assert.equal(cache?.size ?? 0, cached && name === 'assets.json' ? 1 : 0);
+      assert.equal(cache?.size ?? 0, cached && name === 'manifest.json' ? 1 : 0);
       fs.writeFileSync(file, json({ text: 'changed' }));
       assert.deepEqual(readJson(file, cache), retained ? value : { text: 'changed' });
       assert.equal(cache?.get(file), retained);
@@ -98,7 +98,7 @@ const verifyBudgetsAndCache = (): void => {
       });
     }
   }
-  const file = path.join(temp, 'assets.json');
+  const file = path.join(temp, 'manifest.json');
   const invalid = corruptReplacement(json({ text: '\uFFFD' }), [0xff]);
   fs.writeFileSync(file, invalid);
   const cache = new Map<string, Buffer>();

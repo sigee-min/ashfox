@@ -21,7 +21,7 @@ See [render and check](observe.md) and [workspace settings](workspace.md).
 | Destination | Use | What you still supply |
 | --- | --- | --- |
 | General game or viewer | Portable GLB; PNG; WAV/OGG | Importer, game scene and behavior |
-| Several assets with runtime IDs | `game_assets` pack | Read `assets.json` and load the referenced files |
+| Several assets with runtime IDs | `game_assets` pack | Read `manifest.json` and load the referenced files |
 | Minecraft Java visual/audio replacement | `minecraft_java` resource pack | Compatible pack settings; game-side event triggers |
 | Minecraft static block | `java_block` | Existing block ID or mod registration |
 | GeckoLib entity | `geckolib5` | Mod and entity registration |

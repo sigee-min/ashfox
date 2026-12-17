@@ -8,18 +8,12 @@
 			return err
 		if value.distance < LENS.minDistance or value.distance > LENS.maxFinite:
 			return "camera.distance must fit positive Float32"
-		if value.aperture < LENS.minAperture or value.aperture > LENS.maxFinite:
-			return "camera.aperture out of bounds"
-		if value.maxCocPx > 0 and value.maxCocPx < LENS.minCocPx:
-			return "camera.maxCocPx too small"
-		if value.fov < LENS.minFov or value.fov > LENS.maxFov or value.maxCocPx > LENS.maxCocPx:
+		if value.fov < LENS.minFov or value.fov > LENS.maxFov:
 			return "camera lens out of bounds"
-		if e.minEv > e.maxEv or e.targetEv != float(e.exposureEv) + float(e.evCompensation):
-			return "camera.exposure invalid range or targetEv"
+		if e.targetEv != float(e.exposureEv) + float(e.evCompensation):
+			return "camera.exposure invalid targetEv"
 		if e.targetEv < -126 or e.targetEv > 127:
 			return "camera.exposure.targetEv out of bounds"
-		if e.mode == "auto" and (e.targetEv + e.minEv < -126 or e.targetEv + e.maxEv > 127):
-			return "camera.exposure auto range out of bounds"
 		return ""
 
 	static func _camera_records_error(doc: Dictionary) -> String:

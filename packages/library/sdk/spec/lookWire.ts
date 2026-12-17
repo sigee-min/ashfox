@@ -13,14 +13,6 @@ import {
 export const LOOK_GRADE_WIRE = {
   warmRgb: wireRequired('vec3'),
   coolRgb: wireRequired('vec3'),
-  contrast: wireRequired('finite'),
-  saturation: wireRequired('finite'),
-} as const satisfies WireTable;
-
-/** Closed key set of `bloom` shared by `ResolvedLook` and world manifest `atmosphere`. */
-export const LOOK_BLOOM_WIRE = {
-  threshold: wireRequired('finite'),
-  intensity: wireRequired('finite'),
 } as const satisfies WireTable;
 
 /** Closed key set of `clouds` shared by `ResolvedLook` and world manifest `atmosphere`. */
@@ -73,7 +65,6 @@ export const RESOLVED_LOOK_WIRE = {
   valleyMist: wireOptional('record'),
   exposureEv: wireRequired('finite'),
   grade: wireRequired('record'),
-  bloom: wireRequired('record'),
   blockLightRgb: wireRequired('vec3'),
   nightEmissiveGain: wireRequired('nonneg'),
   anchorStage: wireRequired('enum', LOOK_ANCHOR_STAGES),
@@ -141,7 +132,6 @@ function assertResolvedLook(value: unknown): asserts value is ResolvedLook {
   const grade = checkLookRecord(doc.grade, LOOK_GRADE_WIRE, 'look.grade');
   checkLookRgb8(grade.warmRgb, 'look.grade.warmRgb');
   checkLookRgb8(grade.coolRgb, 'look.grade.coolRgb');
-  checkLookRecord(doc.bloom, LOOK_BLOOM_WIRE, 'look.bloom');
   checkLookRgb8(doc.blockLightRgb, 'look.blockLightRgb');
 }
 
@@ -172,7 +162,6 @@ export const WORLD_ATMOSPHERE_WIRE = {
   mieHalo: wireRequired('finite'),
   exposureEv: wireRequired('finite'),
   grade: wireRequired('record'),
-  bloom: wireRequired('record'),
   blockLightRgb: wireRequired('vec3'),
   nightEmissiveGain: wireRequired('nonneg'),
 } as const satisfies WireTable;
@@ -184,7 +173,6 @@ export const checkWorldAtmosphere = (atmosphere: unknown): void => {
   const grade = checkWireRecord(atmo.grade, LOOK_GRADE_WIRE, 'atmosphere.grade', true);
   checkLookRgb8(grade.warmRgb, 'atmosphere.grade.warmRgb', failWorldWire);
   checkLookRgb8(grade.coolRgb, 'atmosphere.grade.coolRgb', failWorldWire);
-  checkWireRecord(atmo.bloom, LOOK_BLOOM_WIRE, 'atmosphere.bloom', true);
   checkWireRecord(atmo.clouds, LOOK_CLOUDS_WIRE, 'atmosphere.clouds', true);
   if (atmo.valleyMist !== undefined)
     checkWireRecord(atmo.valleyMist, LOOK_VALLEY_MIST_WIRE, 'atmosphere.valleyMist', true);

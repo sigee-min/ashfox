@@ -106,7 +106,7 @@ sprite apple {
     assert.equal(first.exports.length, count + 2);
     const output = (id: string) => first.exports.find((e: { id: string }) => e.id === id).directory;
     const manifest = JSON.parse(
-      String(fs.readFileSync(path.join(output('game'), 'game-assets/assets.json'))),
+      String(fs.readFileSync(path.join(output('game'), 'game-assets/manifest.json'))),
     );
     assert.deepEqual(manifest.assets.map((a: { id: string }) => a.id).sort(), names);
     for (const name of names) {

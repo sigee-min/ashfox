@@ -384,15 +384,12 @@ assert.deepEqual(
     tier.ambientParticlesMax,
     tier.ambientDrawCallsMax,
     tier.weatherParticlesMax,
-    tier.volumetricScale,
-    tier.volumetricSteps,
-    tier.haloLightsMax,
   ]),
   [
-    [65536, 8, 16384, 0.5, 24, 16],
-    [32768, 8, 8192, 0.5, 24, 12],
-    [16384, 8, 4096, 0.25, 12, 8],
-    [4096, 8, 1024, 0, 0, 0],
+    [65536, 8, 16384],
+    [32768, 8, 8192],
+    [16384, 8, 4096],
+    [4096, 8, 1024],
   ],
 );
 assert.match(

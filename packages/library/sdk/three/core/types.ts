@@ -172,7 +172,7 @@ export interface AshfoxManifestAsset {
 /**
  * Typed SDK view of a game asset manifest validated by `readGameAssetsManifest`
  * (`spec/gameManifest.ts`). `baseUrl` is a host-only option for caller-supplied
- * manifests and is never part of the `assets.json` wire.
+ * manifests and is never part of the `manifest.json` wire.
  */
 export interface AshfoxManifest extends GameAssetsWire {
   readonly baseUrl?: string;

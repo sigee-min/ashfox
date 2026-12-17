@@ -291,7 +291,7 @@ const main = async () => {
     (e: { id: string }) => e.id === 'engine',
   );
   const manifest = JSON.parse(
-    String(fs.readFileSync(path.join(engine.directory, 'game-assets/assets.json'))),
+    String(fs.readFileSync(path.join(engine.directory, 'game-assets/manifest.json'))),
   );
   assert.equal(manifest.assets[0].codec, 'ogg');
   assert.equal(manifest.assets[0].variants.length, 2);
@@ -330,7 +330,7 @@ const main = async () => {
   const loopManifest = readGameAssetManifest(
     JSON.parse(
       fs.readFileSync(
-        path.join(loopBuilt.bundlePath, 'assets/game/game-assets/assets.json'),
+        path.join(loopBuilt.bundlePath, 'assets/game/game-assets/manifest.json'),
         'utf8',
       ),
     ),

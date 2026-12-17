@@ -31,7 +31,7 @@
         private readonly List<AshfoxActiveVfx> _activeVfx = new List<AshfoxActiveVfx>();
         public AshfoxManifest Manifest { get; private set; }
 
-        /// <summary>Loads <c>assets.json</c> through the canonical game asset wire schema, throwing <see cref="FormatException"/> on any violation.</summary>
+        /// <summary>Loads <c>manifest.json</c> through the canonical game asset wire schema, throwing <see cref="FormatException"/> on any violation.</summary>
         public AshfoxManifest LoadManifestFromJson(string json)
         {
             string wireError = AshfoxGameWire.ManifestError(json);
@@ -51,7 +51,7 @@
             foreach (var entry in Manifest.assets) { _assets[entry.id] = entry; IndexManifestCrowdClips(json, entry); }
             return Manifest;
         }
-        public AshfoxManifest LoadManifestFromStreamingAssets(string relativePath = "assets.json")
+        public AshfoxManifest LoadManifestFromStreamingAssets(string relativePath = "manifest.json")
         {
             string full = Path.Combine(Application.streamingAssetsPath, relativePath);
             _manifestDir = Path.GetDirectoryName(full) ?? "";

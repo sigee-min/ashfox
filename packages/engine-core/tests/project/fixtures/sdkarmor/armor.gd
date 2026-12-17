@@ -43,7 +43,7 @@ func _check_slot(host: AshfoxActor, scene: PackedScene, socket: String) -> void:
 func _run() -> void:
 	var runtime := AshfoxRuntime.new()
 	root.add_child(runtime)
-	_check(not runtime.load_manifest("res://assets.json").is_empty(), "load manifest fixture")
+	_check(not runtime.load_manifest("res://manifest.json").is_empty(), "load manifest fixture")
 	var host := AshfoxActor.new()
 	root.add_child(host)
 	for socket in ["armor_head", "armor_chest"]:

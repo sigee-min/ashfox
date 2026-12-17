@@ -14,7 +14,7 @@ import {
 
 const assertPackStructures = (zipPath: string, expected: number): void => {
   const packZip = unzipSync(fs.readFileSync(zipPath));
-  const manifest = JSON.parse(String(Buffer.from(packZip['assets.json']!)));
+  const manifest = JSON.parse(String(Buffer.from(packZip['manifest.json']!)));
   assert.equal(
     manifest.assets.filter((a: { kind: string }) => a.kind === 'structure').length,
     expected,

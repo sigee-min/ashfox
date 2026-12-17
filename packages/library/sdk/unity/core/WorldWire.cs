@@ -179,7 +179,7 @@ namespace Ashfox.Runtime
             var record = (Dictionary<string, object>)value;
             string Nested(string key, (string Key, string Kind, bool Required, object Value)[] rules) =>
                 record.TryGetValue(key, out object child) ? RecordError(child, rules, root + "." + key, true) : null;
-            error = Nested("grade", Grade) ?? Nested("bloom", Bloom) ?? Nested("clouds", Clouds) ?? Nested("valleyMist", Valley);
+            error = Nested("grade", Grade) ?? Nested("clouds", Clouds) ?? Nested("valleyMist", Valley);
             if (glb) error = error ?? Nested("sky", Sky) ?? Nested("sun", Sun) ?? Nested("bounce", Bounce) ?? Nested("fog", Fog);
             if (error != null) return error;
             string fog = glb ? (string)((Dictionary<string, object>)record["fog"])["color"] : (string)record["fogColor"];
@@ -284,7 +284,7 @@ namespace Ashfox.Runtime
             return ChunksError((List<object>)m["chunks"], (int)(double)m["chunksPerAxis"]);
         }
     }
-    /// <summary>Validates raw <c>assets.json</c> text against the canonical game asset wire schema before any typed read.</summary>
+    /// <summary>Validates raw <c>manifest.json</c> text against the canonical game asset wire schema before any typed read.</summary>
     public static class AshfoxGameWire
     {
         // @ashfox:game-wire-rules

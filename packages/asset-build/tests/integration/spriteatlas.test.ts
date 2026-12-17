@@ -213,7 +213,7 @@ sprite coin {
   });
   const getArt = (p: string) => bundle.artifacts.find((a) => a.path === p)!.bytes;
   const gameManifest = readGameAssetManifest(
-    JSON.parse(Buffer.from(getArt('assets/ui_game/game-assets/assets.json')).toString('utf8')),
+    JSON.parse(Buffer.from(getArt('assets/ui_game/game-assets/manifest.json')).toString('utf8')),
   );
   assert.ok(gameManifest.spriteAtlas, 'game pack emits spriteAtlas manifest record');
   assert.equal(gameManifest.spriteAtlas.image.path, 'sprites/atlas.png');
@@ -371,9 +371,9 @@ sprite coin {
   );
   const colManifest = readGameAssetManifest(
     JSON.parse(
-      Buffer.from(collisionFiles.find((f) => f.path === 'game-assets/assets.json')!.bytes).toString(
-        'utf8',
-      ),
+      Buffer.from(
+        collisionFiles.find((f) => f.path === 'game-assets/manifest.json')!.bytes,
+      ).toString('utf8'),
     ),
   );
   assert.equal(colManifest.spriteAtlas?.image.path, 'sprites/atlas_1.png');
@@ -471,9 +471,9 @@ sprite coin {
   );
   const ovfManifest = readGameAssetManifest(
     JSON.parse(
-      Buffer.from(overflowFiles.find((f) => f.path === 'game-assets/assets.json')!.bytes).toString(
-        'utf8',
-      ),
+      Buffer.from(
+        overflowFiles.find((f) => f.path === 'game-assets/manifest.json')!.bytes,
+      ).toString('utf8'),
     ),
   );
   assert.equal(ovfManifest.spriteAtlas, undefined, 'overflow falls back to individual delivery');

@@ -21,7 +21,7 @@ const findExactOrSuffix = (
 const selectPrimaryRelPath = (asset: CatalogAsset, rels: readonly string[]): string | undefined => {
   switch (asset.kind) {
     case 'pack':
-      return rels.includes('game-assets/assets.json') ? 'assets.json' : undefined;
+      return rels.includes('game-assets/manifest.json') ? 'manifest.json' : undefined;
     case 'world':
       return findExactOrSuffix(rels, `${asset.id}.world.json`, '.world.json');
     case 'model':
@@ -71,7 +71,7 @@ export const collectDistFiles = (
   bundle: CompiledBundle,
 ): {
   readonly files: ReadonlyMap<string, Uint8Array>;
-  /** Catalog asset id -> its primary `/dist/` URL (export artifact, or a game pack's assets.json). */
+  /** Catalog asset id -> its primary `/dist/` URL (export artifact, or a game pack's manifest.json). */
   readonly urls: ReadonlyMap<string, string>;
 } => {
   const files = new Map<string, Uint8Array>();
