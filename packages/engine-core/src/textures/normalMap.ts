@@ -10,50 +10,29 @@ export interface NormalRegionBounds {
   readonly strength: number;
 }
 
-const sampleClamped = (
-  heights: Float32Array,
-  atlasWidth: number,
-  x: number,
-  y: number,
-  xMin: number,
-  xMax: number,
-  yMin: number,
-  yMax: number,
-): number => {
-  const cx = Math.max(xMin, Math.min(xMax, x));
-  const cy = Math.max(yMin, Math.min(yMax, y));
-  return heights[cy * atlasWidth + cx] ?? 0.5;
-};
-
 const scharrAt = (
   heights: Float32Array,
-  atlasWidth: number,
+  stride: number,
   x: number,
   y: number,
-  bounds: NormalRegionBounds,
+  b: NormalRegionBounds,
 ): readonly [number, number] => {
-  const xMin = bounds.x;
-  const xMax = bounds.x + bounds.width - 1;
-  const yMin = bounds.y;
-  const yMax = bounds.y + bounds.height - 1;
-  const h00 = sampleClamped(heights, atlasWidth, x - 1, y - 1, xMin, xMax, yMin, yMax);
-  const h01 = sampleClamped(heights, atlasWidth, x, y - 1, xMin, xMax, yMin, yMax);
-  const h02 = sampleClamped(heights, atlasWidth, x + 1, y - 1, xMin, xMax, yMin, yMax);
-  const h10 = sampleClamped(heights, atlasWidth, x - 1, y, xMin, xMax, yMin, yMax);
-  const h12 = sampleClamped(heights, atlasWidth, x + 1, y, xMin, xMax, yMin, yMax);
-  const h20 = sampleClamped(heights, atlasWidth, x - 1, y + 1, xMin, xMax, yMin, yMax);
-  const h21 = sampleClamped(heights, atlasWidth, x, y + 1, xMin, xMax, yMin, yMax);
-  const h22 = sampleClamped(heights, atlasWidth, x + 1, y + 1, xMin, xMax, yMin, yMax);
-  const du = (3 * (h02 - h00) + 10 * (h12 - h10) + 3 * (h22 - h20)) / 32;
-  const dv = (3 * (h20 - h00) + 10 * (h21 - h01) + 3 * (h22 - h02)) / 32;
+  const xl = Math.max(b.x, x - 1);
+  const xr = Math.min(b.x + b.width - 1, x + 1);
+  const yt = Math.max(b.y, y - 1) * stride;
+  const ym = y * stride;
+  const yb = Math.min(b.y + b.height - 1, y + 1) * stride;
+  const du =
+    (3 * (heights[yt + xr]! - heights[yt + xl]!) +
+      10 * (heights[ym + xr]! - heights[ym + xl]!) +
+      3 * (heights[yb + xr]! - heights[yb + xl]!)) /
+    32;
+  const dv =
+    (3 * (heights[yb + xl]! - heights[yt + xl]!) +
+      10 * (heights[yb + x]! - heights[yt + x]!) +
+      3 * (heights[yb + xr]! - heights[yt + xr]!)) /
+    32;
   return [du, dv];
-};
-
-const quantizeNormalComponent = (value: number): number => {
-  const clamped = Math.max(-1, Math.min(1, value));
-  const bin = Math.round(Math.sign(clamped) * Math.sqrt(Math.abs(clamped)) * 7);
-  const unit = bin / 7;
-  return Math.sign(unit) * unit * unit;
 };
 
 /**
@@ -80,15 +59,10 @@ const encodeNormalPixel = (
   dv: number,
   scale: number,
 ): boolean => {
-  const [nx, ny] = tangentNormalFromHeightGradient(du, dv, scale);
-  // Quantize to <= 15x15 = 225 unit pairs so encodeCanonicalPng emits indexed PLTE PNGs.
-  const qx = quantizeNormalComponent(nx);
-  const qy = quantizeNormalComponent(ny);
-  const qz = Math.sqrt(Math.max(0.04, 1 - qx * qx - qy * qy));
-  const invLen = 1 / Math.hypot(qx, qy, qz);
-  const r = clampByte(qx * invLen * 127 + 128);
-  const g = clampByte(qy * invLen * 127 + 128);
-  const b = clampByte(qz * invLen * 127 + 128);
+  const [nx, ny, nz] = tangentNormalFromHeightGradient(du, dv, scale);
+  const r = clampByte(nx * 127 + 128);
+  const g = clampByte(ny * 127 + 128);
+  const b = clampByte(nz * 127 + 128);
   rgba[offset] = r;
   rgba[offset + 1] = g;
   rgba[offset + 2] = b;

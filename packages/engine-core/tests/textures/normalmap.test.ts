@@ -1,19 +1,21 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import {
   compileDirectoryWorkspace,
+  decodePngBytesRgba,
   encodeCanonicalPng,
   exportProductionProjectResolved,
   exportStructureGltfResolved,
   openAssetProject,
+  parseGlbContainer,
   rasterizeTexture,
-  virtualLibrarySpecifierFromPath,
 } from '../../src';
 import { computeOrthogonalTangents } from '../../src/export/targets/gltf/mesh/tangent';
 import { applyCurvaturePbr, bakeChartCurvatureMask } from '../../src/textures/curvature';
 import { synthesizeNormalMapRgba } from '../../src/textures/normalMap';
-import { loadSlicedShowcaseWorkspace, loadStdLibsCached } from '../support/showcasecache';
+import { resolvePbrMapPngBytes } from '../../src/textures/pbrMaps';
+import { modelSurfaceField, modelSurfaceRoughness } from '../../src/textures/surface/surfaceField';
+import { registerTest } from '../support/pending';
+import { loadStdLibsCached, sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 import { testStructureSource } from '../support/structuresource';
 
 const validator = require('gltf-validator') as {
@@ -23,17 +25,6 @@ const validator = require('gltf-validator') as {
       messages: { severity: number; message: string }[];
     };
   }>;
-};
-
-const loadStdLibs = (): Map<string, string> => {
-  const stdDir = path.resolve(__dirname, '../../../../packages/library/std');
-  const out = new Map<string, string>();
-  for (const rel of fs.readdirSync(stdDir, { recursive: true }) as string[]) {
-    if (!rel.endsWith('.ashfox')) continue;
-    const spec = virtualLibrarySpecifierFromPath(`library/std/${rel.replaceAll(path.sep, '/')}`);
-    if (spec) out.set(spec, fs.readFileSync(path.join(stdDir, rel), 'utf8'));
-  }
-  return out;
 };
 
 const wsConfig = JSON.stringify({
@@ -63,44 +54,29 @@ const compileOne = (source: string) =>
   compileDirectoryWorkspace(
     wsConfig,
     [{ path: 'assets/models/main.ashfox', source }],
-    loadStdLibs(),
+    loadStdLibsCached(),
   );
 
+interface TestGltfDoc {
+  samplers?: Array<{ magFilter?: number; minFilter?: number }>;
+  textures?: Array<{ sampler?: number; source?: number }>;
+  images?: Array<{ bufferView?: number }>;
+  materials: Array<{
+    pbrMetallicRoughness?: {
+      baseColorTexture?: { index: number };
+      metallicRoughnessTexture?: { index: number };
+    };
+    normalTexture?: { index: number };
+  }>;
+  meshes: Array<{ primitives: Array<{ attributes: Record<string, number>; material?: number }> }>;
+  accessors: Array<{ type: string }>;
+  bufferViews: Array<{ byteOffset?: number; byteLength: number }>;
+}
+
 const parseGlb = (glb: Uint8Array) => {
-  const view = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
-  const jsonLen = view.getUint32(12, true);
-  const gltf = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + jsonLen))) as {
-    materials: Array<{
-      pbrMetallicRoughness?: {
-        metallicFactor?: number;
-        roughnessFactor?: number;
-      };
-      normalTexture?: { index: number; scale?: number };
-    }>;
-    meshes: Array<{
-      primitives: Array<{
-        attributes: Record<string, number>;
-        material?: number;
-      }>;
-    }>;
-    accessors: Array<{
-      bufferView: number;
-      byteOffset?: number;
-      componentType: number;
-      count: number;
-      type: string;
-    }>;
-    bufferViews: Array<{
-      buffer: number;
-      byteOffset?: number;
-      byteLength: number;
-      byteStride?: number;
-    }>;
-  };
-  const binStart = 20 + jsonLen;
-  const binLen = view.getUint32(binStart, true);
-  const bin = glb.subarray(binStart + 8, binStart + 8 + binLen);
-  return { gltf, bin };
+  const parsed = parseGlbContainer<TestGltfDoc>(glb);
+  assert.ok(parsed);
+  return { gltf: parsed.gltf, bin: parsed.binChunk };
 };
 
 const testScharrNormalSynthesis = (): void => {
@@ -144,12 +120,51 @@ const testScharrNormalSynthesis = (): void => {
   ]);
   assert.ok(ramp !== undefined, 'ramp normal map must synthesize');
   const rampOff = (8 * 16 + 8) * 4;
-  assert.equal(ramp.rgba[rampOff + 1], 125, 'a gentle image-up slope produces a small negative Y');
+  assert.equal(ramp.rgba[rampOff + 1], 123, 'direct 8-bit encoding of gentle image-up slope');
   assert.equal(ramp.rgba[rampOff], 128, 'pure vertical ramp has neutral R=128');
   const flatOff = (8 * 16 + 2) * 4;
   assert.deepEqual(
     [decoded.rgba[flatOff], decoded.rgba[flatOff + 1], decoded.rgba[flatOff + 2]],
     [128, 128, 255],
+  );
+
+  // Smooth wave spans > 15 levels per component in decoded PNG and stays unit-length.
+  const dome = new Float32Array(64 * 64);
+  for (let y = 0; y < 64; y += 1) {
+    for (let x = 0; x < 64; x += 1) {
+      dome[y * 64 + x] =
+        0.5 + 0.5 * Math.sin((Math.PI * 10 * x) / 63) * Math.sin((Math.PI * 10 * y) / 63);
+    }
+  }
+  const domeMap = synthesizeNormalMapRgba(64, 64, dome, [
+    { x: 0, y: 0, width: 64, height: 64, strength: 1 },
+  ]);
+  assert.ok(domeMap);
+  const pngBytes = resolvePbrMapPngBytes(domeMap);
+  assert.ok(pngBytes);
+  const pngDecoded = decodePngBytesRgba(pngBytes);
+  assert.ok(pngDecoded);
+  const rLevels = new Set<number>();
+  const gLevels = new Set<number>();
+  for (let i = 0; i < pngDecoded.rgba.length; i += 4) {
+    const r = pngDecoded.rgba[i]!;
+    const g = pngDecoded.rgba[i + 1]!;
+    const b = pngDecoded.rgba[i + 2]!;
+    rLevels.add(r);
+    gLevels.add(g);
+    const len = Math.hypot((r / 255) * 2 - 1, (g / 255) * 2 - 1, (b / 255) * 2 - 1);
+    assert.ok(Math.abs(len - 1) <= 0.025, `normal unit length within byte tolerance: ${len}`);
+  }
+  assert.ok(
+    rLevels.size > 15 && gLevels.size > 15,
+    `expected >15 levels, got ${rLevels.size}/${gLevels.size}`,
+  );
+  // Deterministic shared surfaceField outputs and bounded roughness.
+  const fieldA = modelSurfaceField('brushed', 17);
+  const fieldB = modelSurfaceField('brushed', 17);
+  assert.equal(fieldA(0.25, 0.75), fieldB(0.25, 0.75));
+  assert.ok(
+    modelSurfaceRoughness(0.3, 0, 0.1) <= 0.3501 && modelSurfaceRoughness(0.3, 1, 0.1) >= 0.2499,
   );
 };
 
@@ -190,8 +205,9 @@ const testOrthogonalTangents = (): void => {
   }
 };
 
-const modelTemplate = (surfaceBlock: string): string => `ashfox 1
+const modelTemplate = (surfaceBlock: string, header = ''): string => `ashfox 1
 model main {
+  ${header}
   resource R : rig_contract {
     joint root { parent = none; role = root; channels = rotation; }
   }
@@ -299,21 +315,53 @@ const testZeroOverheadAndActiveNormalGltf = async (): Promise<void> => {
     assert.equal(parsed.gltf.meshes[0]!.primitives.length, 1, '0 extra draw calls');
     const prim = parsed.gltf.meshes[0]!.primitives[0]!;
     assert.ok(prim.attributes.TANGENT !== undefined, 'emits TANGENT attribute');
-    assert.ok(parsed.gltf.materials[prim.material!]!.normalTexture !== undefined);
+    const mat = parsed.gltf.materials[prim.material!]!;
+    assert.ok(
+      mat.normalTexture !== undefined && mat.pbrMetallicRoughness?.metallicRoughnessTexture,
+    );
+    const readGlbPng = (texIdx: number) => {
+      const img = parsed.gltf.images![parsed.gltf.textures![texIdx]!.source!]!;
+      const bv = parsed.gltf.bufferViews[img.bufferView!]!;
+      return decodePngBytesRgba(
+        parsed.bin.subarray(bv.byteOffset ?? 0, (bv.byteOffset ?? 0) + bv.byteLength),
+      );
+    };
+    const baseTexIdx = mat.pbrMetallicRoughness.baseColorTexture!.index;
+    const mrTexIdx = mat.pbrMetallicRoughness.metallicRoughnessTexture.index;
+    const normTexIdx = mat.normalTexture.index;
+    for (const tid of [baseTexIdx, mrTexIdx, normTexIdx]) {
+      const s = parsed.gltf.samplers![parsed.gltf.textures![tid]!.sampler!]!;
+      assert.deepEqual([s.magFilter, s.minFilter], [9728, 9984]);
+    }
+    const decodedNorm = readGlbPng(normTexIdx);
+    const decodedMr = readGlbPng(mrTexIdx);
+    assert.ok(decodedNorm && decodedMr);
     const tanAcc = parsed.gltf.accessors[prim.attributes.TANGENT!]!;
     assert.equal(tanAcc.type, 'VEC4');
     const rep = await validator.validateBytes(on.glb);
     assert.equal(rep.issues.numErrors, 0, JSON.stringify(rep.issues.messages));
   }
 
-  const bad = compileOne(
-    modelTemplate(`
-      resource Skin : surface_contract { chart plate { layout = box; coverage = opaque; } material = opaque; }
-      surface coat: Skin {
-        material opaque { normal_strength = 1.5; }
-        texture tex { background = bg; background_alpha = 255; palette { bg = #222222; c = (#444444, #666666, #888888); } chart plate { layout = box; fill = c; } }
-      }`),
+  // Uniform single-color material retains continuous normal relief & bounded roughness with unchanged albedo.
+  const flatBaseSrc = offSrc
+    .replace('normal_strength = 0;', 'roughness_variation = 0.12; normal_strength = 0.5;')
+    .replace('grain = brushed;', 'grain = none;');
+  const flatOn = await exportModel(flatBaseSrc);
+  const flatOff = await exportModel(
+    flatBaseSrc.replace('normal_strength = 0.5;', 'normal_strength = 0;'),
   );
+  const flatOnTex = Object.values(flatOn.prod.model.textures)[0]!;
+  const flatOffTex = Object.values(flatOff.prod.model.textures)[0]!;
+  assert.ok(flatOnTex.pbr?.normal, 'uniform painted color retains continuous surfaceField relief');
+  assert.deepEqual(flatOnTex.raster, flatOffTex.raster, 'surfaceField PBR never repaints albedo');
+  const flatOrm = flatOnTex.pbr?.metallicRoughness;
+  assert.ok(flatOrm);
+  for (let i = 1; i < flatOrm.rgba.length; i += 4) {
+    const r = flatOrm.rgba[i]! / 255;
+    assert.ok(r >= 0.28 && r <= 0.42, `roughness within authored variation bounds: ${r}`);
+  }
+
+  const bad = compileOne(offSrc.replace('normal_strength = 0;', 'normal_strength = 1.5;'));
   assert.equal(bad.ok, false);
   assert.ok(
     !bad.ok &&
@@ -326,62 +374,35 @@ const testZeroOverheadAndActiveNormalGltf = async (): Promise<void> => {
 
 const testStdMaterialImportsAndStructure = async (): Promise<void> => {
   const stdParamCases = [
-    {
-      mod: 'metal',
-      imp: 'std/core/material/metal',
-      params: 'MetalParams',
-      ramp: ['iron_shadow', 'iron_base', 'iron_light'],
-    },
-    {
-      mod: 'stone',
-      imp: 'std/core/material/stone',
-      params: 'StoneParams',
-      ramp: ['cobble_shadow', 'cobble_base', 'cobble_light'],
-    },
-    {
-      mod: 'fabric',
-      imp: 'std/core/material/fabric',
-      params: 'FabricParams',
-      ramp: ['linen_shadow', 'linen_base', 'linen_light'],
-    },
+    ['metal', 'MetalParams', ['iron_shadow', 'iron_base', 'iron_light']],
+    ['stone', 'StoneParams', ['cobble_shadow', 'cobble_base', 'cobble_light']],
+    ['fabric', 'FabricParams', ['linen_shadow', 'linen_base', 'linen_light']],
   ] as const;
-  for (const c of stdParamCases) {
-    const stdSrc = `ashfox 1
-model main {
-  import "${c.imp}" as ${c.mod};
-  resource R : rig_contract { joint root { parent = none; role = root; channels = rotation; } }
-  skeleton S : R { bind root { parent_origin = (0u, 0u, 0u); } }
-  resource SC : surface_contract { chart a { layout = box; coverage = opaque; } material = opaque; }
-  surface surf: SC {
-    material opaque {
-      roughness = ${c.mod}.${c.params}.roughness;
-      normal_strength = ${c.mod}.${c.params}.normal_strength;
-      edge_wear = ${c.mod}.${c.params}.edge_wear;
-    }
-    texture atlas {
-      density = 2; background = void; background_alpha = 255;
-      palette { void = #282828; tone = (${c.mod}.${c.params}.${c.ramp[0]}, ${c.mod}.${c.params}.${c.ramp[1]}, ${c.mod}.${c.params}.${c.ramp[2]}); }
-      chart a { layout = box; fill = tone; grain = brushed; pattern ao { strength = 0.4; radius = 0.7u; } }
-    }
-  }
-  component Body {
-    requires rig skeleton: R;
-    requires surface skin: SC;
-    bind bone root to skeleton.root;
-    geometry { bone root { cube b1 { at = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.a; } } }
-  }
-  settings { density = 16; forward = north; profile = prop; }
-  skeleton = S;
-  use body : Body { skeleton = R; skin = surf; }
-}`;
+  for (const [mod, params, ramp] of stdParamCases) {
+    const stdSrc = modelTemplate(
+      `resource Skin : surface_contract { chart plate { layout = box; coverage = opaque; } material = opaque; }
+      surface coat: Skin {
+        material opaque {
+          roughness = ${mod}.${params}.roughness;
+          normal_strength = ${mod}.${params}.normal_strength;
+          edge_wear = ${mod}.${params}.edge_wear;
+        }
+        texture atlas {
+          density = 2; background = void; background_alpha = 255;
+          palette { void = #282828; tone = (${mod}.${params}.${ramp[0]}, ${mod}.${params}.${ramp[1]}, ${mod}.${params}.${ramp[2]}); }
+          chart plate { layout = box; fill = tone; grain = brushed; pattern ao { strength = 0.4; radius = 0.7u; } }
+        }
+      }`,
+      `import "std/core/material/${mod}" as ${mod};`,
+    );
     const res = compileOne(stdSrc);
     assert.equal(res.ok, true, res.ok ? '' : JSON.stringify(res.diagnostics));
     if (res.ok && res.products[0]?.kind === 'model') {
       const tex = Object.values(res.products[0].model.textures)[0]!;
-      assert.ok(tex.pbr?.normal, `std ${c.mod}.${c.params} carries calibrated normal map`);
+      assert.ok(tex.pbr?.normal, `std ${mod}.${params} carries calibrated normal map`);
       assert.ok(
         tex.pbr?.metallicRoughness,
-        `std ${c.mod}.${c.params} carries calibrated edge_wear MR+AO`,
+        `std ${mod}.${params} carries calibrated edge_wear MR+AO`,
       );
     }
   }
@@ -414,36 +435,27 @@ model main {
   }
 
   // Structure GLB with tile normals + TANGENT
-  const hallSlice = loadSlicedShowcaseWorkspace({ structures: ['kiln_hall'] });
-  const sc = compileDirectoryWorkspace(hallSlice.cfg, hallSlice.files, loadStdLibsCached());
-  assert.equal(sc.ok, true, sc.ok ? '' : JSON.stringify(sc.diagnostics));
-  if (sc.ok) {
-    const prod = sc.products.find((p) => p.kind === 'structure');
-    assert.ok(prod, 'expected a compiled structure');
-    if (prod.kind === 'structure') {
-      const bundle = await exportStructureGltfResolved(
-        prod.structure,
-        'kiln_hall',
-        testStructureSource('kiln_hall'),
-      );
-      const glbFile = bundle.files.find((f) => f.path.endsWith('.glb'));
-      assert.ok(glbFile && glbFile.kind === 'binary');
-      const parsed = parseGlb(glbFile.data);
-      assert.ok(parsed.gltf.materials.some((m) => m.normalTexture !== undefined));
-      assert.ok(
-        parsed.gltf.meshes.some((m) =>
-          m.primitives.some((p) => p.attributes.TANGENT !== undefined),
-        ),
-      );
-      const rep = await validator.validateBytes(glbFile.data);
-      assert.equal(rep.issues.numErrors, 0, JSON.stringify(rep.issues.messages));
-    }
-  }
+  const sc = sliceShowcaseWorkspaceCached({ structures: ['kiln_hall'] });
+  const prod = sc.products.find((p) => p.kind === 'structure');
+  assert.ok(prod && prod.kind === 'structure', 'expected a compiled structure');
+  const bundle = await exportStructureGltfResolved(
+    prod.structure,
+    'kiln_hall',
+    testStructureSource('kiln_hall'),
+  );
+  const glbFile = bundle.files.find((f) => f.path.endsWith('.glb'));
+  assert.ok(glbFile && glbFile.kind === 'binary');
+  const parsed = parseGlb(glbFile.data);
+  assert.ok(parsed.gltf.materials.some((m) => m.normalTexture !== undefined));
+  assert.ok(
+    parsed.gltf.meshes.some((m) => m.primitives.some((p) => p.attributes.TANGENT !== undefined)),
+  );
+  const rep = await validator.validateBytes(glbFile.data);
+  assert.equal(rep.issues.numErrors, 0, JSON.stringify(rep.issues.messages));
 };
 
 const run = async (): Promise<void> => {
   testScharrNormalSynthesis();
-
   testCurvatureAndBentAo();
   testOrthogonalTangents();
   await testZeroOverheadAndActiveNormalGltf();
@@ -451,7 +463,4 @@ const run = async (): Promise<void> => {
   console.log('normalMap, 3D curvature, and glTF TANGENT tests ok');
 };
 
-const pending = run();
-(
-  globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] }
-).__ashfoxEngineTestPromises?.push(pending);
+registerTest(run());

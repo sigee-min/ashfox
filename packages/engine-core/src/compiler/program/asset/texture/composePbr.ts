@@ -10,6 +10,7 @@ import { createChartDetailEmitter, emitGutterAlphaMasks, isCutoutChart } from '.
 import type { AssetTextureChartPlan } from './contract';
 import type { TextureExpressionContext } from './expressions';
 import { applyGrainModes, applyVoxelTone } from './grain';
+import { hashText } from './cluster';
 import { synthesizeAtlasPbr, type ChartPbrGridEntry } from './pbr';
 import type { PreparedTexture } from './prepare';
 import {
@@ -53,6 +54,7 @@ const applyToneAndGrain = (
   grid: PaintGrid,
   chart: PreparedChart,
   modeFor: (region: TextureRegion) => GrainMode,
+  seed: number,
   compose: ComposeContext,
 ): boolean => {
   // Directional tone and contact AO are baked into base colour only for unlit (emissive)
@@ -62,8 +64,6 @@ const applyToneAndGrain = (
     else if (compose.prepared.tone === 'painterly') applyPainterlyTone(grid, chart.regions);
     applyAoToGrid(grid);
   }
-  const seed = compose.grainSeed();
-  if (seed === null) return false;
   return applyGrainModes(
     grid,
     chart.regions,
@@ -168,7 +168,8 @@ export const finalizeChartResult = (
   );
   const authoredSides = grid.gradientSide;
   delete grid.gradientSide;
-  if (!applyToneAndGrain(grid, chart, modeFor, compose)) return null;
+  const seed = compose.grainSeed();
+  if (seed === null || !applyToneAndGrain(grid, chart, modeFor, seed, compose)) return null;
   const curvature = composeChartDetailsAndMask(chart, grid, compose, detailKey);
   if (curvature === null) {
     compose.report.report(
@@ -191,6 +192,7 @@ export const finalizeChartResult = (
       grid,
       regions: chart.regions,
       regionGrainModes: chart.regions.map(modeFor),
+      seed: (seed ^ hashText(chart.paintKey)) >>> 0,
       autoPacked: chart.autoPacked,
       isCutout: isCutoutChart(chart, compose.prepared.backgroundAlpha),
       ...(curvature ? { curvature } : {}),

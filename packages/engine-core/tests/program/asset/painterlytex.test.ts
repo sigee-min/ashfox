@@ -477,7 +477,7 @@ for (const stop of ['light', 'shadow']) {
 const wolfMaps = () => {
   const [wolf] = compileActors({ stride: quadrupedSource('stride', 'quadruped', 'CanineBody') });
   const coat = Object.values(wolf!.model.textures)[0]!;
-  assert.equal(coat.pbr?.normal, undefined);
+  assert.ok(coat.pbr?.normal, 'wolf_coat finishes synthesize shared normal relief');
   assert.ok(
     wolf!.telemetry?.textures[coat.id]?.charts.some((chart) => chart.authoredDeltaTexels > 0),
   );
