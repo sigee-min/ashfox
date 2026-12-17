@@ -3,39 +3,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { startDevSession } from '../../src/dev/watch';
+import {
+  bumpHexColor,
+  editSource,
+  readDevState,
+  replaceText,
+  waitForRevision,
+} from './support/dev';
 
 const root = path.resolve(__dirname, '../../../..');
 const cli = path.join(root, 'apps/cli/dist/ashfox.cjs');
-
-interface State {
-  readonly revision: number;
-  readonly ok: boolean;
-  readonly selected: string;
-  readonly png?: string;
-}
-
-const readState = async (url: string): Promise<State> =>
-  (await (await fetch(`${url}/api/state`)).json()) as State;
-
-const waitForRevision = async (
-  url: string,
-  after: number,
-  ready: () => boolean = () => true,
-): Promise<State> => {
-  const deadline = Date.now() + 180_000;
-  while (Date.now() < deadline) {
-    const state = await readState(url);
-    if (state.revision > after && ready()) return state;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  throw new Error(`dev revision did not advance past ${after}`);
-};
-
-const edit = (file: string, from: string, to: string): void => {
-  const source = fs.readFileSync(file, 'utf8');
-  assert.ok(source.includes(from), `${file} lacks ${from}`);
-  fs.writeFileSync(file, source.replace(from, to));
-};
 
 const makePkg = (name: string, rootDir: string, file: string, entry: string) => ({
   name,
@@ -120,7 +97,7 @@ const verifyConfigAndNewDirWatch = async (
   fs.mkdirSync(path.join(temp, 'extra_ignored'), { recursive: true });
   fs.writeFileSync(path.join(temp, 'extra_ignored/out.txt'), 'ignored\n');
   await new Promise((resolve) => setTimeout(resolve, 400));
-  assert.equal((await readState(session.url)).revision, afterConfigEdit.revision);
+  assert.equal((await readDevState(session.url)).revision, afterConfigEdit.revision);
 
   // Finding 2: Creating a directory matching non-subtree ignore must attach a watcher.
   const extraDir = path.join(temp, 'assets/sprites/extra');
@@ -142,7 +119,7 @@ const verifyConfigAndNewDirWatch = async (
   assert.equal(afterNewFile.ok, true);
   assert.equal(session.stats().bundleCompiles, beforeNewFileCompiles + 1);
 
-  edit(extraSprite, '#a63e65', '#a63e66');
+  editSource(extraSprite, bumpHexColor);
   const afterNewFileEdit = await waitForRevision(
     session.url,
     afterNewFile.revision,
@@ -159,7 +136,7 @@ const main = async (): Promise<void> => {
   const controller = new AbortController();
   const session = await startDevSession(files.buildSprite, 0, controller.signal, cli);
   try {
-    const initial = await readState(session.url);
+    const initial = await readDevState(session.url);
     assert.equal(initial.ok, true);
     assert.equal(initial.selected, 'sprites/seed_pouch');
     assert.ok(initial.png);
@@ -168,12 +145,12 @@ const main = async (): Promise<void> => {
     // Changes inside configured generated/ignored paths must not trigger a rebuild.
     writeGeneratedOutputs(temp);
     await new Promise((resolve) => setTimeout(resolve, 400));
-    const afterGenerated = await readState(session.url);
+    const afterGenerated = await readDevState(session.url);
     assert.equal(afterGenerated.revision, initial.revision);
     assert.deepEqual(session.stats(), { viewCompiles: 1, bundleCompiles: 1 });
 
     // Editing the declared source under assets/build must update preview.
-    edit(files.buildSprite, '#964933', '#964934');
+    editSource(files.buildSprite, bumpHexColor);
     const afterBuildEdit = await waitForRevision(
       session.url,
       initial.revision,
@@ -186,7 +163,7 @@ const main = async (): Promise<void> => {
     assert.deepEqual(session.stats(), { viewCompiles: 2, bundleCompiles: 2 });
 
     // Editing a valid source under assets/dist must also trigger a bundle rebuild.
-    edit(files.distVfx, 'duration = 1.2s;', 'duration = 1.22s;');
+    replaceText(files.distVfx, 'duration = 1.2s;', 'duration = 1.22s;');
     const afterDistEdit = await waitForRevision(
       session.url,
       afterBuildEdit.revision,

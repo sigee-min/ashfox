@@ -9,19 +9,17 @@ import { createEntryIntent } from '@ashfox/render-core';
 import { createDevEvaluator } from '../../src/dev/evaluate';
 import { listDevEntries, narrowToDevEntry } from '../../src/dev/select';
 import { startDevSession } from '../../src/dev/watch';
+import {
+  bumpHexColor,
+  editSource,
+  readDevState,
+  replaceText,
+  waitForRevision,
+  type DevState,
+} from './support/dev';
 
 const root = path.resolve(__dirname, '../../../..');
 const cli = path.join(root, 'apps/cli/dist/ashfox.cjs');
-
-interface State {
-  readonly revision: number;
-  readonly ok: boolean;
-  readonly kind: string;
-  readonly selected: string;
-  readonly products: readonly { readonly id: string }[];
-  readonly png?: string;
-  readonly vfx?: unknown;
-}
 
 const writeWorkspace = (dir: string): { config: string; sprite: string; vfx: string } => {
   const sprite = path.join(dir, 'assets/sprites/seed_pouch.ashfox');
@@ -77,23 +75,6 @@ const writeWorkspace = (dir: string): { config: string; sprite: string; vfx: str
   return { config, sprite, vfx };
 };
 
-const readState = async (url: string): Promise<State> =>
-  (await (await fetch(`${url}/api/state`)).json()) as State;
-
-const waitForRevision = async (
-  url: string,
-  after: number,
-  ready: () => boolean = () => true,
-): Promise<State> => {
-  const deadline = Date.now() + 180_000;
-  while (Date.now() < deadline) {
-    const state = await readState(url);
-    if (state.revision > after && ready()) return state;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  throw new Error(`dev revision did not advance past ${after}`);
-};
-
 const latestUrl = async (url: string): Promise<string> =>
   ((await (await fetch(`${url}/events/latest.json`)).json()) as { url: string }).url;
 
@@ -106,22 +87,10 @@ const entryRecords = (dir: string): Map<string, number> =>
       .map((name) => [name, fs.statSync(path.join(dir, name)).ino]),
   );
 
-const edit = (file: string, from: string, to: string): void => {
-  const source = fs.readFileSync(file, 'utf8');
-  assert.ok(source.includes(from), `${file} lacks ${from}`);
-  fs.writeFileSync(file, source.replace(from, to));
-};
-
 type Session = Awaited<ReturnType<typeof startDevSession>>;
-const verifyRebuild = async (
-  { url, stats }: Session,
-  sprite: string,
-  state: State,
-  from: string,
-  to: string,
-) => {
+const verifyRebuild = async ({ url, stats }: Session, sprite: string, state: DevState) => {
   const count = stats().bundleCompiles;
-  edit(sprite, from, to);
+  editSource(sprite, bumpHexColor);
   const rebuilt = await waitForRevision(url, state.revision, () => stats().bundleCompiles > count);
   assert.equal(rebuilt.ok, true);
 };
@@ -129,7 +98,7 @@ const verifyDirectoryRemoval = async (session: Session, sprite: string): Promise
   const { url } = session;
   const parent = path.dirname(sprite);
   const ephemeral = path.join(parent, 'ephemeral');
-  const state = await readState(url);
+  const state = await readDevState(url);
   const readDir = fs.readdirSync;
   let removed = false;
   const read = mock.method(
@@ -145,7 +114,7 @@ const verifyDirectoryRemoval = async (session: Session, sprite: string): Promise
       return entries;
     },
   );
-  let revision: State;
+  let revision: DevState;
   try {
     fs.mkdirSync(ephemeral);
     revision = await waitForRevision(url, state.revision);
@@ -154,7 +123,7 @@ const verifyDirectoryRemoval = async (session: Session, sprite: string): Promise
   } finally {
     read.mock.restore();
   }
-  await verifyRebuild(session, sprite, revision, '#964934', '#964935');
+  await verifyRebuild(session, sprite, revision);
 };
 
 const verifyDirectoryReplacedWithFile = async (session: Session, sprite: string): Promise<void> => {
@@ -162,7 +131,7 @@ const verifyDirectoryReplacedWithFile = async (session: Session, sprite: string)
   const parent = path.dirname(sprite);
   const replaced = path.join(parent, 'replaced');
   const child = path.join(replaced, 'child');
-  const state = await readState(url);
+  const state = await readDevState(url);
   const readDir = fs.readdirSync;
   let swappedOnRead = false;
   let swappedOnAttach = false;
@@ -195,7 +164,7 @@ const verifyDirectoryReplacedWithFile = async (session: Session, sprite: string)
     assert.ok(swappedOnAttach, 'the scan must read the child before its ancestor becomes a file');
     assert.equal(second.ok, true);
 
-    await verifyRebuild(session, sprite, second, '#964935', '#964936');
+    await verifyRebuild(session, sprite, second);
   } finally {
     read.mock.restore();
     fs.rmSync(replaced, { recursive: true, force: true });
@@ -205,7 +174,7 @@ const verifyDirectoryReplacedWithFile = async (session: Session, sprite: string)
 const verifyTransientWatchLimit = async (session: Session, sprite: string): Promise<void> => {
   const { url } = session;
   const transient = path.join(path.dirname(sprite), 'transient');
-  const state = await readState(url);
+  const state = await readDevState(url);
   const watchDir = fs.watch;
   let attempts = 0;
   const watch = mock.method(fs, 'watch', (...args: Parameters<typeof fs.watch>) => {
@@ -223,7 +192,7 @@ const verifyTransientWatchLimit = async (session: Session, sprite: string): Prom
     assert.equal(attempts, 1);
     assert.equal(afterLimit.ok, true);
 
-    await verifyRebuild(session, sprite, afterLimit, '#964936', '#964937');
+    await verifyRebuild(session, sprite, afterLimit);
     assert.ok(attempts >= 2, 'live reconciliation must retry attaching the watcher');
   } finally {
     watch.mock.restore();
@@ -318,7 +287,7 @@ const verifyDeclaredImportFailures = async (): Promise<void> => {
       const source = fs.readFileSync(file, 'utf8');
       if (to === null) fs.unlinkSync(file);
       else if (from === null) fs.writeFileSync(file, to);
-      else edit(file, from, to);
+      else replaceText(file, from, to);
       assert.equal(evaluator.select(id), true);
       const failed = await evaluator.evaluate();
       const rel = path.relative(temp, file).split(path.sep).join('/');
@@ -374,7 +343,7 @@ const main = async (): Promise<void> => {
     let slowest = 0;
     for (const deadline = Date.now() + 180_000; Date.now() < deadline;) {
       const t = performance.now();
-      const state = await readState(session.url);
+      const state = await readDevState(session.url);
       const elapsed = performance.now() - t;
       if (state.revision > after) return { state, inFlight, slowest };
       if (stats() !== statsBefore) {
@@ -387,7 +356,7 @@ const main = async (): Promise<void> => {
   };
   try {
     // Every declared entry is listed; the workspace previews its first entry by default.
-    let state = await readState(session.url);
+    let state = await readDevState(session.url);
     assert.deepEqual(
       state.products.map((p) => p.id),
       ['sprites/seed_pouch', 'vfx/prismatic_ripple'],
@@ -425,7 +394,7 @@ const main = async (): Promise<void> => {
     const recordsBefore = entryRecords(cacheDir);
     assert.ok(recordsBefore.size > 0, 'cold bundle wrote no per-entry cache records');
     let before = stats();
-    edit(files.vfx, 'duration = 1.2s;', 'duration = 1.22s;');
+    replaceText(files.vfx, 'duration = 1.2s;', 'duration = 1.22s;');
     let waited = await waitResponsive(state.revision, before);
     state = waited.state;
     assert.equal(state.ok, true);
@@ -440,7 +409,7 @@ const main = async (): Promise<void> => {
 
     // Saving the selected entry compiles its closure once for the view and once for the bundle.
     before = stats();
-    edit(files.sprite, '#964933', '#964934');
+    editSource(files.sprite, bumpHexColor);
     waited = await waitResponsive(state.revision, before);
     state = waited.state;
     assert.equal(state.ok, true);
@@ -460,7 +429,7 @@ const main = async (): Promise<void> => {
     let selects = 0;
     for (let round = 0; round < 3; round += 1) {
       for (const tab of tabs) {
-        const current = await readState(session.url);
+        const current = await readDevState(session.url);
         const requested = tab(current.selected);
         if (!requested) continue;
         selects += 1;
@@ -471,7 +440,7 @@ const main = async (): Promise<void> => {
     assert.equal(selects, 1);
     assert.equal(state.selected, 'vfx/prismatic_ripple');
     await new Promise((resolve) => setTimeout(resolve, 300));
-    assert.equal((await readState(session.url)).revision, state.revision);
+    assert.equal((await readDevState(session.url)).revision, state.revision);
 
     await verifyDirectoryRemoval(session, files.sprite);
     await verifyDirectoryReplacedWithFile(session, files.sprite);
