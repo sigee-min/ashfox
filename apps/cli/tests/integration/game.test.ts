@@ -83,7 +83,7 @@ const write = (c: unknown) => fs.writeFileSync(config, JSON.stringify(c));
 const load = (result: ReturnType<typeof success>) => {
   const output = result.exports.find((e: { id: string }) => e.id === 'voxel_game').directory;
   const files = unzipSync(fs.readFileSync(path.join(output, 'voxel_game.zip')));
-  return { output, files, manifest: JSON.parse(String(Buffer.from(files['assets.json']))) };
+  return { output, files, manifest: JSON.parse(String(Buffer.from(files['manifest.json']))) };
 };
 const main = async () => {
   const first = success(await workspaceReport('build', config)),
@@ -199,7 +199,7 @@ const main = async () => {
   assert.deepEqual(
     names.sort(),
     Object.keys(files)
-      .filter((n) => n !== 'assets.json')
+      .filter((n) => n !== 'manifest.json')
       .sort(),
   );
   assert.equal(
@@ -354,7 +354,7 @@ const main = async () => {
   assert.equal(batBin.length, batMeta.width * batMeta.height * 8);
   assert.ok(Object.keys(batMeta.clips).length > 0);
   const unzipped = unzipSync(fs.readFileSync(path.join(gameDir, 'voxel_game.zip')));
-  const batManifest = JSON.parse(Buffer.from(unzipped['assets.json']!).toString('utf8'));
+  const batManifest = JSON.parse(Buffer.from(unzipped['manifest.json']!).toString('utf8'));
   const heronAsset = batManifest.assets.find(
     (a: { id: string }) => a.id === 'creature.tideline_heron',
   );

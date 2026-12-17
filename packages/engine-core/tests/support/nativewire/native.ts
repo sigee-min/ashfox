@@ -396,13 +396,10 @@ function audioFixture() {
 }
 
 function cameraCases() {
-  const { camera } = testCamera(0, { focus: 'distance', aperture: 2 });
+  const { camera } = testCamera(0, { focus: 'distance' });
   const max = new Float32Array(new Uint32Array([0x7f7fffff]).buffer)[0]!;
   const valid: object[] = [];
-  for (const aperture of [2 ** -64, 2, max])
-    for (const distance of [2 ** -149, 4, max / 2, max])
-      valid.push({ ...camera, distance, aperture });
-  for (const maxCocPx of [0, 2 ** -115]) valid.push({ ...camera, maxCocPx });
+  for (const distance of [2 ** -149, 4, max / 2, max]) valid.push({ ...camera, distance });
   const invalid: { field: string; record: object }[] = [
     { field: 'late', record: { ...camera, late: true } },
     {
@@ -423,12 +420,8 @@ function cameraCases() {
       },
     },
   ];
-  for (const [field, values] of Object.entries({
-    aperture: [2 ** -150, 1e-38, 2 ** -65, max * (1 + Number.EPSILON), 1e40],
-    distance: [2 ** -150, max * (1 + Number.EPSILON), 1e40],
-    maxCocPx: [1e-50, 2 ** -149, 2 ** -116],
-  })) {
-    for (const value of values) invalid.push({ field, record: { ...camera, [field]: value } });
+  for (const value of [2 ** -150, max * (1 + Number.EPSILON), 1e40]) {
+    invalid.push({ field: 'distance', record: { ...camera, distance: value } });
   }
   return { valid, invalid };
 }
@@ -495,7 +488,6 @@ function writeSharedFixtures(dir: string, fixture: ReturnType<typeof wetFixture>
   const { camera } = testCamera(0, {
     preset: 'portrait_subject',
     fov: 32,
-    exposure_mode: 'auto',
   });
   fs.writeFileSync(
     path.join(dir, 'view.json'),

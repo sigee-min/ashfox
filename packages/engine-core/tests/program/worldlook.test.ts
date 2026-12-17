@@ -109,7 +109,6 @@ for (const id of lookPresets) {
   assert.equal(manifest.atmosphere?.preset, id);
   assert.equal(manifest.atmosphere?.mieHalo, product.look.sky.mieHalo);
   assert.deepEqual(manifest.atmosphere?.grade, product.look.grade);
-  assert.deepEqual(manifest.atmosphere?.bloom, product.look.bloom);
   verifyFogBinding(product, manifest);
   assert.deepEqual(
     deriveTimeStages(product.look).map((s) => s.stage),
@@ -135,7 +134,7 @@ assert.equal(falloffs.size, lookPresets.length, 'each authored std falloff is di
     { ...doc.atmosphere, grade: { ...grade, coolRgb: [0, 256, 1] } },
     /atmosphere.grade.coolRgb/,
   );
-  reject({ ...doc.atmosphere, bloom: { threshold: 1, intensity: Infinity } }, /atmosphere.bloom/);
+  reject({ ...doc.atmosphere, bloom: { threshold: 1, intensity: 0.2 } }, /unknown field 'bloom'/);
   reject({ ...doc.atmosphere, clouds: { ...doc.atmosphere.clouds, layers: 2 } }, /clouds/);
   for (const key of ['alpenglow', 'fogHeightFalloff', 'sunKeyRgb', 'exposureEv']) {
     const { [key]: omitted, ...rest } = doc.atmosphere;

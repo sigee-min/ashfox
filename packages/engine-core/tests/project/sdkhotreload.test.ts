@@ -97,7 +97,7 @@ const buildClientBundle = (sdkSource: string): string =>
         (globalThis as Record<string, unknown>).__runHotReload = async () => {
           await MeshoptDecoder.ready;
           const origin = location.origin;
-          const manifestUrl = origin + '/dist/game/assets.json';
+          const manifestUrl = origin + '/dist/game/manifest.json';
           const manifest = await (await fetch(manifestUrl)).json();
           const makeLoader = () => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
           const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
@@ -353,7 +353,7 @@ const run = async (): Promise<void> => {
         .end(latestPayload ? JSON.stringify(latestPayload) : '{}');
       return;
     }
-    if (pathname === '/dist/game/assets.json') {
+    if (pathname === '/dist/game/manifest.json') {
       manifestFetches += 1;
       res.writeHead(200, { 'content-type': 'application/json' }).end(manifestJson);
       return;

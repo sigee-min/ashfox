@@ -219,7 +219,6 @@ preview lifted { look = moonlit_lantern; camera { ev_compensation = 0.25; } }
   );
   for (const p of wire.previews) {
     const view = buildPreviewView(plain.declarations.previews.find((v) => v.name === p.name));
-    assert.equal(view.resolvedCamera?.exposure.mode, 'manual');
     assert.deepEqual(view.resolvedCamera, p.camera);
   }
   const flagged = capture(readRenderControls({ look: 'sunlit_voxel', cameraSet: ['ev=-0.5'] }));

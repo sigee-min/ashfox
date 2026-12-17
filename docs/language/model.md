@@ -371,7 +371,7 @@ model fox {
 `west`. The optional `profile` (`creature`, `prop`, or `block`) declares the
 asset quality audit rubric weighting used by `ashfox check` and automatically fits
 physics `colliders` (`capsule` + root AABB for `creature`, tight `box` colliders
-for `prop`/`block`) emitted into `.hooks.json`, `assets.json`, and `--sdk`.
+for `prop`/`block`) emitted into `.hooks.json`, `manifest.json`, and `--sdk`.
 Optional `crowd = true;` (with optional `crowd_fps = 30;`, range `1..120`) bakes
 every skinned animation clip into a deterministic little-endian RGBA16F 3x4 affine
 Bone Animation Texture (`<name>.bat.bin` + `<name>.bat.json`) for GPU-instanced
@@ -532,7 +532,7 @@ model traveler {
 
 Models support bone-bound combat hitzones, progressive damage state metadata, and modular armor sockets:
 
-- **`hitzone <id>`**: binds a localized `box`, `capsule`, or `sphere` hitbox volume to a skeleton `bone` with a damage `multiplier` (`> 0`) and semantic `tag` (e.g. `headshot`, `body`, `critical`, `weakpoint`). Compiled hitzone coordinates and bounds are exported to `.hooks.json`, `assets.json`, GLTF `hitzone_<id>` nodes, and runtime SDKs (`getHitZone`).
+- **`hitzone <id>`**: binds a localized `box`, `capsule`, or `sphere` hitbox volume to a skeleton `bone` with a damage `multiplier` (`> 0`) and semantic `tag` (e.g. `headshot`, `body`, `critical`, `weakpoint`). Compiled hitzone coordinates and bounds are exported to `.hooks.json`, `manifest.json`, GLTF `hitzone_<id>` nodes, and runtime SDKs (`getHitZone`).
 - **Damage states**: declare `state = intact | damaged | destroyed;` inside `variant <name> { ... }` (optionally with `break_vfx = "...";` and `break_sound = "...";`) to elaborate multi-state destructible/damaged entries (`<modelId>_damaged`, `<modelId>_destroyed`) consumable by runtime `setDamageState(state)`.
 - **Armor & gear kits (`std/model/armor/*`)**: socket contracts such as `HeadHelmSocket` (`head_helm` in `std/model/armor/helm`), `std/model/armor/cuirass`, and `std/model/armor/shield` plug cleanly into `equip(socket, assetId)` at runtime.
 

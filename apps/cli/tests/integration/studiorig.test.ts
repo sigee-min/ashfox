@@ -38,8 +38,6 @@ const evening = presetLook('golden_hour');
 const night = presetLook('moonlit_lantern');
 const mist = { altitude: 22, density: 0.028 };
 assert.deepEqual(noon.bounce.skyRgb, [0.4, 0.4, 0.4]);
-assert.equal(noon.grade.contrast, 1);
-assert.equal(noon.grade.saturation, 1);
 const dry = atmosphereFromLook(noon);
 assert.ok(!Object.hasOwn(dry, 'valleyMist'));
 assert.deepEqual(atmosphereFromLook({ ...noon, valleyMist: mist }), {
@@ -345,7 +343,14 @@ async function checkRenderArguments(): Promise<void> {
     assert.match(diagnostic, /camera/i);
     await assert.rejects(render(flag, value), { message: diagnostic });
   }
-  for (const key of ['distance', 'max_coc_px', 'preset', 'ev_compensation', 'constructor']) {
+  for (const key of [
+    'distance',
+    'aperture',
+    'max_coc_px',
+    'preset',
+    'ev_compensation',
+    'constructor',
+  ]) {
     await assert.rejects(render('--camera-set', key + '=1'), /Unknown camera field/);
   }
   await assert.rejects(
@@ -356,8 +361,6 @@ async function checkRenderArguments(): Promise<void> {
     render(
       '--camera',
       'portrait_subject',
-      '--camera-set',
-      'aperture=2',
       '--camera-set',
       'ev=-1',
       '--camera-set',

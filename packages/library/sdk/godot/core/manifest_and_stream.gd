@@ -39,7 +39,7 @@ var _sse_streaming: bool = false
 var _hot_reload_in_flight: bool = false
 var _disposed: bool = false
 
-## Loads `assets.json` through the canonical game asset wire schema; an invalid manifest is
+## Loads `manifest.json` through the canonical game asset wire schema; an invalid manifest is
 ## reported with push_error, leaves the loaded manifest untouched and returns {}.
 func load_manifest(path: String) -> Dictionary:
 	var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))

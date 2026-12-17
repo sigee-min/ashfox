@@ -151,7 +151,7 @@ const buildWebGame = async (packagedCli) => {
     },
   });
   const webManifest = JSON.parse(
-    fs.readFileSync(path.join(webGameDir, 'public/game-assets/assets.json'), 'utf8'),
+    fs.readFileSync(path.join(webGameDir, 'public/game-assets/manifest.json'), 'utf8'),
   );
   assert.equal(webManifest.format, 'ashfox-game-assets');
   assert.ok(webManifest.assets.some((a) => a.id === 'models.tideline_heron'));

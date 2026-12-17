@@ -58,7 +58,7 @@ const readCameraControls = (
   for (const assignment of assignments) {
     const [key, raw, ...rest] = assignment.split('=').map((value) => value.trim());
     if (!key || !raw || rest.length) throw new Error('Expected --camera-set key=value');
-    if (!['fov', 'aperture', 'focus', 'ev'].includes(key)) throw new Error(unknownCameraField(key));
+    if (!['fov', 'focus', 'ev'].includes(key)) throw new Error(unknownCameraField(key));
     const field = key === 'ev' ? 'ev_compensation' : key;
     if (Object.hasOwn(fields, field)) throw new Error('Duplicate camera field "' + field + '"');
     fields[field] = key === 'focus' ? raw : Number(raw);

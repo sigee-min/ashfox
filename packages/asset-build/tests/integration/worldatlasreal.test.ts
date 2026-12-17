@@ -86,7 +86,7 @@ const main = async () => {
       .map((a) => ({ path: a.path.slice(pfx.length), bytes: a.bytes }));
     const manifest = readGameAssetManifest(
       JSON.parse(
-        Buffer.from(packFiles.find((f) => f.path === 'assets.json')!.bytes).toString('utf8'),
+        Buffer.from(packFiles.find((f) => f.path === 'manifest.json')!.bytes).toString('utf8'),
       ),
     );
     assert.ok(

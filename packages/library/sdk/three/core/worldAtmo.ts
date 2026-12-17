@@ -1,7 +1,23 @@
 import * as THREE from 'three';
 import { WORLD_ATMO_TUNING, type AtmoTuningSpec } from '../../spec/atmo';
-import { gradeTint } from '../../spec/grade';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
+
+const linearTint = (channel: number): number => {
+  const v = channel / 255.0;
+  return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+};
+const gradeTint = (
+  rgb: { readonly r: number; readonly g: number; readonly b: number },
+  result: { r: number; g: number; b: number },
+): void => {
+  const r = linearTint(rgb.r);
+  const g = linearTint(rgb.g);
+  const b = linearTint(rgb.b);
+  const weight = 0.35 / Math.max(0.2126 * r + 0.7152 * g + 0.0722 * b, 0.001);
+  result.r = 0.65 + r * weight;
+  result.g = 0.65 + g * weight;
+  result.b = 0.65 + b * weight;
+};
 import { WORLD_WATER_TUNING, type WaterTuningSpec } from '../../spec/water';
 import {
   DEFAULT_WETNESS_STATE,

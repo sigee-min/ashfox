@@ -137,7 +137,7 @@ arrives. The CLI never rolls back a completed successful publication.
 
 ## Render media views
 
-For 3D worlds, choose a camera with `--camera portrait_subject`. Repeat `--camera-set key=value` for `fov`, `focus`, `aperture` or `ev`. See [observation](observe.md) for camera examples.
+For 3D worlds, choose a camera with `--camera portrait_subject`. Repeat `--camera-set key=value` for `fov`, `focus` or `ev`. See [observation](observe.md) for camera examples.
 
 For 3D views, use `--look <preset>` to override the lighting preset and `--quality <tier>` to override the rendering quality (`ultra`, `high`, `balanced`, or `mobile`). Each flag overrides the corresponding `preview` field for this render. Quality defaults to `high`. For example, run `ashfox render fox.ashfox --look golden_hour --quality balanced --output fox.png`.
 

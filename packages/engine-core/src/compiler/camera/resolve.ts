@@ -31,34 +31,17 @@ const resolveRecord = (
   lookEv: number,
   file: string,
 ): ResolvedCamera => {
-  const {
-    exposure_mode,
-    ev_compensation,
-    min_ev,
-    max_ev,
-    brighten_ev_per_sec,
-    darken_ev_per_sec,
-    metering,
-    max_coc_px,
-    ...lens
-  } = fields;
+  const { ev_compensation, ...lens } = fields;
   try {
     return deepFreeze(
       readResolvedCamera({
         ...lens,
-        maxCocPx: max_coc_px,
         preset,
         viewKind,
         exposure: {
-          mode: exposure_mode,
           exposureEv: lookEv,
           evCompensation: ev_compensation,
           targetEv: lookEv + Number(ev_compensation),
-          minEv: min_ev,
-          maxEv: max_ev,
-          brightenEvPerSec: brighten_ev_per_sec,
-          darkenEvPerSec: darken_ev_per_sec,
-          metering,
         },
       }),
     );

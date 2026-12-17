@@ -9,16 +9,16 @@ import { registerTest } from '../support/pending';
 
 // 1. Pure data: per-tier quality specs.
 {
-  for (const [tier, msaa, ao, bloom, volSteps] of [
-    ['ultra', 4, 0.5, 5, 24],
-    ['high', 4, 0.5, 3, 24],
-    ['balanced', 2, 0.25, 3, 12],
-    ['mobile', 0, 0, 2, 0],
+  for (const [tier, msaa, csmCascades, cloudLayers, waterCaustics] of [
+    ['ultra', 4, 4, 3, 2],
+    ['high', 4, 3, 2, 2],
+    ['balanced', 2, 2, 2, 1],
+    ['mobile', 0, 1, 1, 1],
   ] as [LookQualityTier, number, number, number, number][]) {
     const spec = LOOK_QUALITY_TIERS[tier];
     assert.deepEqual(
-      [spec.msaaSamples, spec.gtaoScale, spec.bloomMips, spec.volumetricSteps],
-      [msaa, ao, bloom, volSteps],
+      [spec.msaaSamples, spec.csmCascades, spec.cloudLayers, spec.waterCausticOctaves],
+      [msaa, csmCascades, cloudLayers, waterCaustics],
     );
   }
 }

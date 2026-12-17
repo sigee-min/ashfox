@@ -27,7 +27,6 @@ const THREE_SPEC_MODULES: readonly string[] = [
   'ambient.ts',
   'atmo.ts',
   'look.ts',
-  'grade.ts',
   'lightFixtures.ts',
   'pointShadows.ts',
   'surface.ts',

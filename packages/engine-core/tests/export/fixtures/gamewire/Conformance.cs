@@ -417,7 +417,8 @@ internal static class Program
         float expectedFov = viewDoc.RootElement.GetProperty("fov").GetSingle();
         byte[] glb = File.ReadAllBytes("raw/camera.glb");
         var fromGlb = ResolvedCamera.FromGlb(glb);
-        Check(Near(fromGlb.fov, expectedFov, 1e-4) && fromGlb.preset == "portrait_subject" && fromGlb.exposure.mode == "auto",
+        Check(Near(fromGlb.fov, expectedFov, 1e-4) && fromGlb.preset == "portrait_subject"
+            && fromGlb.exposure != null && Near(fromGlb.exposure.targetEv, fromGlb.exposure.exposureEv + fromGlb.exposure.evCompensation, 1e-6),
             "ResolvedCamera.FromGlb mismatch");
         digest.Append(fromGlb.preset).Append(':').Append(FormatDouble(fromGlb.fov)).Append(';');
 

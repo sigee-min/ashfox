@@ -18,7 +18,7 @@ const isSafeAssetPath = (value: unknown): value is string => {
   if (typeof value !== 'string' || value.length > 160 || !/^[a-z0-9_./-]+$/.test(value)) {
     return false;
   }
-  if (value === 'assets.json' || value.startsWith('assets.json/')) return false;
+  if (value === 'manifest.json' || value.startsWith('manifest.json/')) return false;
   return !value.split('/').some((segment) => !segment || segment === '.' || segment === '..');
 };
 
@@ -50,7 +50,7 @@ const readGameAsset = (
   if (!isSafeAssetPath(asset.path)) {
     failWorkspaceConfig(
       `${pointer}/path`,
-      'safe relative directory outside assets.json',
+      'safe relative directory outside manifest.json',
       asset.path,
     );
   }

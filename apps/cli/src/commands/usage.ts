@@ -164,7 +164,7 @@ export const CLI_USAGE: Readonly<Record<CliVerb, VerbUsage>> = Object.freeze({
       },
       {
         flag: '--camera-set key=value',
-        description: 'Override fov, focus, aperture or ev (repeatable)',
+        description: 'Override fov, focus or ev (repeatable)',
       },
       { flag: '--look <preset>', description: 'Override the 3D preview lighting preset' },
       {

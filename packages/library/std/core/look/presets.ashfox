@@ -1,6 +1,6 @@
 ashfox 1
 // Std look presets: the single authority for what a world looks like (sky, sun, bounce, fog,
-// clouds, exposure, grade, bloom, block light and anchor stage). A world picks one with
+// clouds, exposure, grade tint, block light and anchor stage). A world picks one with
 // `look { preset = <id>; }`; the bare id `golden_hour` selects design GoldenHour.
 module presets {
   // Default look: warm noon sun over neutral sky bounce.
@@ -33,10 +33,6 @@ module presets {
     exposure_ev = 0;
     grade_warm = #ffffff;
     grade_cool = #ffffff;
-    grade_contrast = 1;
-    grade_saturation = 1;
-    bloom_threshold = 0.88;
-    bloom_intensity = 0.25;
     block_light = #ffc27a;
     night_emissive_gain = 0.8;
     anchor_stage = noon;
@@ -71,10 +67,6 @@ module presets {
     exposure_ev = 0;
     grade_warm = #ffd9a8;
     grade_cool = #9fb4d8;
-    grade_contrast = 1.05;
-    grade_saturation = 1.08;
-    bloom_threshold = 0.82;
-    bloom_intensity = 0.35;
     block_light = #ffb46a;
     night_emissive_gain = 1;
     anchor_stage = golden_hour;
@@ -109,10 +101,6 @@ module presets {
     exposure_ev = 0;
     grade_warm = #fff0dc;
     grade_cool = #b4c8e4;
-    grade_contrast = 1.04;
-    grade_saturation = 1;
-    bloom_threshold = 0.9;
-    bloom_intensity = 0.2;
     block_light = #ffe0b0;
     night_emissive_gain = 1.2;
     anchor_stage = noon;
@@ -147,10 +135,6 @@ module presets {
     exposure_ev = 0.6;
     grade_warm = #ffb870;
     grade_cool = #6c80c0;
-    grade_contrast = 1.08;
-    grade_saturation = 0.92;
-    bloom_threshold = 0.7;
-    bloom_intensity = 0.5;
     block_light = #ffa850;
     night_emissive_gain = 1.6;
     anchor_stage = night;
@@ -185,10 +169,6 @@ module presets {
     exposure_ev = 0.2;
     grade_warm = #e8dcc8;
     grade_cool = #9aa8b8;
-    grade_contrast = 0.96;
-    grade_saturation = 0.86;
-    bloom_threshold = 0.95;
-    bloom_intensity = 0.12;
     block_light = #ffc890;
     night_emissive_gain = 1.1;
     anchor_stage = noon;

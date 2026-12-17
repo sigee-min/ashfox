@@ -1,11 +1,7 @@
 import type { RegisteredSchema, FieldType } from '@ashfox/internal-contracts';
 import { WATER_FOAM_STYLES } from '../../../../library/sdk/spec/water';
 import { LOOK_ANCHOR_STAGES } from '../../../../library/sdk/spec/look';
-import {
-  CAMERA_FOCUS_MODES,
-  CAMERA_EXPOSURE_MODES,
-  CAMERA_METERING_MODES,
-} from '../../../../library/sdk/spec/camera';
+import { CAMERA_FOCUS_MODES } from '../../../../library/sdk/spec/camera';
 const field = <const T extends FieldType>(type: T, doc: string) =>
   ({ type, optional: false, doc }) as const;
 const numberField = (doc: string) => field({ kind: 'number', unit: 'ratio' }, doc);
@@ -17,31 +13,15 @@ export const presetSchemas = {
     doc: 'View settings',
     example: `ashfox 1 module sample { export design Example : camera_preset {
     fov = 46;
-    aperture = 16;
     focus = auto_center;
     distance = 20;
-    max_coc_px = 0;
-    exposure_mode = auto;
     ev_compensation = 0;
-    min_ev = -4;
-    max_ev = 4;
-    brighten_ev_per_sec = 2;
-    darken_ev_per_sec = 1;
-    metering = center_weighted;
   } }`,
     fields: {
       fov: numberField('Fov.'),
-      aperture: numberField('Aperture.'),
       focus: field({ kind: 'enum', values: CAMERA_FOCUS_MODES }, 'Focus.'),
       distance: numberField('Distance.'),
-      max_coc_px: numberField('Max coc px.'),
-      exposure_mode: field({ kind: 'enum', values: CAMERA_EXPOSURE_MODES }, 'Exposure mode.'),
       ev_compensation: numberField('Ev compensation.'),
-      min_ev: numberField('Min ev.'),
-      max_ev: numberField('Max ev.'),
-      brighten_ev_per_sec: numberField('Brighten ev per sec.'),
-      darken_ev_per_sec: numberField('Darken ev per sec.'),
-      metering: field({ kind: 'enum', values: CAMERA_METERING_MODES }, 'Metering.'),
     },
   },
   look_preset: {
@@ -77,10 +57,6 @@ export const presetSchemas = {
     exposure_ev = 0;
     grade_warm = #ffffff;
     grade_cool = #ffffff;
-    grade_contrast = 1;
-    grade_saturation = 1;
-    bloom_threshold = 0.88;
-    bloom_intensity = 0.25;
     block_light = #ffc27a;
     night_emissive_gain = 0.8;
     anchor_stage = noon;
@@ -122,10 +98,6 @@ export const presetSchemas = {
       exposure_ev: numberField('Exposure ev.'),
       grade_warm: field({ kind: 'color' }, 'Grade warm.'),
       grade_cool: field({ kind: 'color' }, 'Grade cool.'),
-      grade_contrast: numberField('Grade contrast.'),
-      grade_saturation: numberField('Grade saturation.'),
-      bloom_threshold: numberField('Bloom threshold.'),
-      bloom_intensity: numberField('Bloom intensity.'),
       block_light: field({ kind: 'color' }, 'Block light.'),
       night_emissive_gain: field({ kind: 'number', unit: 'ratio', min: 0 }, 'Night emissive gain.'),
       anchor_stage: field({ kind: 'enum', values: LOOK_ANCHOR_STAGES }, 'Anchor stage.'),

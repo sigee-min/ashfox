@@ -36,7 +36,7 @@ import { createAshfoxRuntime } from './dist/build/sdk/ashfox-three';
 const runtime = createAshfoxRuntime({
   scene,
   audioListener,
-  manifestUrl: './dist/game/game-assets/assets.json',
+  manifestUrl: './dist/game/game-assets/manifest.json',
 });
 
 const world = await runtime.loadWorld('world.valley');
@@ -51,7 +51,7 @@ runtime.update(dt);
 ```
 
 - `actor.anchors`와 `actor.getAnchor(id)`는 GLB의 `anchor_<id>` 노드를 반환합니다([엔진 계약](#engine-contract) 참고).
-- `actor.colliders`는 `.hooks.json` 또는 `assets.json`의 `capsule` / `box` 콜라이더 세트를 노출합니다.
+- `actor.colliders`는 `.hooks.json` 또는 `manifest.json`의 `capsule` / `box` 콜라이더 세트를 노출합니다.
 - `actor.getHitZone(collider)`는 본에 바인딩된 치명타·헤드샷 판정용 `hitzone` 메타데이터(`id`, `bone`, `multiplier`, `tag`)를 반환합니다.
 - `actor.setDamageState(state)`(`"intact" | "damaged" | "destroyed"`)는 손상 상태 노드·변형을 전환하고 `"damage_state"` 이벤트 큐를 발생시킵니다. 요청한 변형이 생성 당시의 모델이면 액터에 그 모델을 다시 연결합니다.
 - `runtime.update(dt, cameraOrPos?)`는 거리 기반 LOD 스로틀링(LOD0 매 프레임, LOD1 2프레임마다, LOD2 4프레임마다, 컬링 거리 이상은 스키닝 생략)으로 믹서를 갱신하면서 큐 타이머는 항상 실제 `dt`로 진행합니다.
@@ -72,7 +72,7 @@ runtime.update(dt);
 - **앵커와 히트존**: 배치의 유일한 기준은 내보낸 GLB 노드입니다. 익스포터는 `anchor_<id>`와 `hitzone_<id>`를 본 아래에 본 로컬 포즈 `inverse(boneWorld) * 모델공간포즈`로 기록합니다. 히트존 노드는 기본 자세에서 모델 축을 유지하므로 `size`는 모델 축 기준입니다. `.hooks.json`의 `position`, `center`, `localCenter` 값은 모델 공간 메타데이터일 뿐 배치 대체값으로 쓰지 않습니다. `.hooks.json`에 선언됐지만 GLB 노드가 없는 앵커나 히트존은 오류(`has no GLB node`)로 보고하고 임의로 만들지 않습니다.
 - **애니메이션 큐와 루프 모드**: 각 클립의 glTF `extras`(`ashfoxLoop`, `ashfoxDurationSeconds`, `ashfoxCues`)가 유일한 기준입니다. Three.js는 `GLTFLoader`로 읽고, Unity와 Godot의 glTF 임포터는 extras를 버리므로 같은 `.glb` 바이트를 `RegisterModelGlb(assetId, bytes)`(Unity, 예: `TextAsset` `.bytes` 사본 또는 `StreamingAssets`)나 `register_model_glb(asset_id, path)`(Godot, 내보내기의 비리소스 파일에 `.glb` 포함)로 등록합니다. 그러면 액터의 재생 헤드가 `vfx`, `sound`, `event` 큐를 발생시키고 `loop` 클립을 반복하며 포즈를 적용합니다. 메타데이터 없이 `Play`를 호출하면 오류를 기록합니다.
 - **VFX 수명**: 각 VFX는 `.vfx.json` 스펙과 함께 등록합니다(`RegisterVfxPrefab(id, prefab, spec)` / `register_vfx_scene(id, scene, spec)`). 생성된 인스턴스는 클립을 처음부터 재생하고, `once`는 `durationSeconds` 뒤 풀로 돌아가며, `loop`는 `StopVfx` / `stop_vfx`를 호출할 때까지 유지됩니다.
-- **Unity 좌표**: glTFast와 UnityGLTF는 X를 반전해 glTF를 가져옵니다. `AshfoxGltfSpace`는 `assets.json`, `.hooks.json`, `.world.json`에서 읽는 모든 위치에 같은 규칙을 적용합니다. 월드 쿼리는 Unity 좌표를 받고 돌려주며, 야간 조명 `position` 같은 원본 매니페스트 배열은 glTF 좌표 그대로입니다.
+- **Unity 좌표**: glTFast와 UnityGLTF는 X를 반전해 glTF를 가져옵니다. `AshfoxGltfSpace`는 `manifest.json`, `.hooks.json`, `.world.json`에서 읽는 모든 위치에 같은 규칙을 적용합니다. 월드 쿼리는 Unity 좌표를 받고 돌려주며, 야간 조명 `position` 같은 원본 매니페스트 배열은 glTF 좌표 그대로입니다.
 
 **Three.js와 Godot 월드 점광원 그림자** 품질 단계는 프레임마다 다시 렌더링할 큐브 맵 면 수를 제한합니다
 (mobile 0, balanced 2, high 3, ultra 6). 정적인 면은 재사용하고, 이동하거나 스트리밍 또는 LOD가
@@ -114,7 +114,7 @@ public class EncounterSpawner : MonoBehaviour
 
     void Start()
     {
-        runtime.LoadManifestFromStreamingAssets("assets.json");
+        runtime.LoadManifestFromStreamingAssets("manifest.json");
         runtime.RegisterModelGlb("models.tideline_heron", heronGlb.bytes);
         var world = runtime.LoadWorldFromStreamingAssets("world/valley.world.json");
         var actor = runtime.Spawn("models.tideline_heron", heronPrefab, world, new Vector3(4, 0, -2), Quaternion.identity);
@@ -157,7 +157,7 @@ extends Node3D
 
 func _ready() -> void:
 	add_child(runtime)
-	runtime.load_manifest("res://game-assets/assets.json")
+	runtime.load_manifest("res://game-assets/manifest.json")
 	runtime.register_model_glb("models.tideline_heron", "res://heron.glb")
 	var world := runtime.load_world("res://game-assets/world/valley.world.json")
 	var heron := runtime.spawn("models.tideline_heron", preload("res://heron.tscn"), world, Vector3(4, 0, -2))

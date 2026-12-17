@@ -1,25 +1,27 @@
 # 엔진 중립적인 게임 에셋
 
-Minecraft 팩은 여러 전달 대상 중 하나입니다. 일반 복셀·로우폴리 게임은 `packs[].format: game_assets`로 GLB 모델, PNG 스프라이트, WAV·OGG 변형, 엔진 중립적인 런타임 매니페스트 `assets.json`을 생성합니다. 게임은 빌드 경로를 추측하지 않고 설정된 ID로 에셋을 찾습니다.
+Minecraft 팩은 여러 전달 대상 중 하나입니다. 일반 복셀·로우폴리 게임은 `packs[].format: game_assets`로 GLB 모델, PNG 스프라이트, WAV·OGG 변형, 엔진 중립적인 런타임 매니페스트 `manifest.json`을 생성합니다. 게임은 빌드 경로를 추측하지 않고 설정된 ID로 에셋을 찾습니다.
 
 같은 `.ashfox` 원본과 이름 있는 `exports`를 한 번의 원자적 빌드에서 여러 게임 팩·Minecraft 팩에 전달할 수 있습니다. 새 소스 언어를 도입하거나 컴파일러를 특정 엔진에 결합하지 않습니다.
 
-## 색상과 재질 설정
+## 색상·재질과 호스트 기능 요구 사항
 
-알베도는 sRGB로 작성합니다. 월드 색 보정은 선형 HDR 색상에 카메라의 목표 노출값(EV)을 적용합니다. 카메라가 없으면 룩의 EV를 사용합니다. 이어서 Khronos PBR Neutral 톤 매핑과 지정한 차가운 색조·따뜻한 색조를 적용하고, 18% 회색을 기준으로 휘도 대비를 조정합니다. 화면에 표시하기 전에 채도를 압축합니다. 디스플레이 전송 함수는 한 번만 적용합니다.
+일반 게임 팩 에셋(모델, 구조물, 스프라이트, 타일, 사운드)은 `manifest.json`으로 색인되는 표준 glTF 2.0/GLB, PNG, WAV/OGG 파일입니다. 호환되는 glTF 2.0, PNG, WAV/OGG 리더는 Ashfox SDK 없이도 이를 열 수 있습니다. 스트리밍 월드(`*.world.json`과 청크 GLB)는 유지되는 SDK 런타임 하니스로 로드합니다.
 
-- Three.js는 월드 후처리 패스와 65³ 반정밀도 부동소수점 LUT를 사용합니다. 캔버스 패스에서 sRGB로 인코딩합니다.
-- Unity 6에서는 선형 색 공간과 HDR을 사용하고 카메라 후처리를 켠 뒤 전역 URP Volume을 설정합니다. 추가 광원은 픽셀 단위로 계산하도록 설정하고 렌더러에 Screen Space Ambient Occlusion을 추가합니다. `world.SetQuality("high")`와 `world.ConfigureWorldAtmosphere(sun, skyMaterial, volume)`을 호출합니다. SDK는 전용 프로파일에 ACES, Bloom, Color Adjustments, Split Toning, Vignette를 적용합니다. 색 보정이 두 번 적용되지 않도록 기존 WorldGrade 전체 화면 패스를 제거합니다.
-  플레이어 빌드에 `Hidden/Ashfox/PointDepth`를 비롯한 생성된 셰이더를 포함합니다. 청크와 구조물을 등록할 때 GLB 바이트를 전달합니다. 임포터는 정점 순서를 유지하고 Unity UV 채널 5(`TEXCOORD5`)를 `_LIGHT_ST` 원본 바이트 전용으로 남겨 두어야 합니다. SDK는 보간 전에 색조와 블록 조명을 디코딩합니다. `world.ApplyGlbLook(bytes)`로 GLB의 룩을 선택합니다. 매 프레임 `runtime.Update(delta, camera)`를 호출해 표면의 젖은 정도와 그림자를 갱신합니다.
-  이 호출로 대기와 표면의 젖은 정도가 한 번씩 갱신되므로 별도로 다시 갱신하지 마세요.
-  주변 시각 효과(VFX)를 사용하려면 Depth Texture와 Render Graph를 켜고 URP 렌더러에 `AshfoxVolumeFeature`를 하나만 추가합니다. 플레이어 빌드에는 `Ashfox/Particles`와 `Hidden/Ashfox/Volume`을 포함합니다. 임포터는 `worldState.life`에서 이미터와 프리셋을 읽습니다. `world.SetWeather("rain")`을 호출하거나 매니페스트에 정의된 다른 날씨 프리셋을 선택합니다. 로드된 높이 및 차폐 열 데이터에 따라 비나 눈이 차단됩니다.
-  갱신할 때마다 `world.GetAmbientStats(camera)`로 렌더링에 제출한 파티클 수와 드로 콜 수, 날씨 파티클 수와 물보라 수를 확인합니다. 날씨 효과도 파티클 수와 드로 콜 수 제한에 포함됩니다. 모바일에서는 산란, 광륜, 부드러운 교차 처리와 파티클 조명을 생략합니다.
-  각 월드는 자체 지형과 액터의 머티리얼에 해당 월드의 점광원 그림자를 바인딩합니다. 카메라 이동으로 선택된 조명 기구의 우선순위가 바뀌어도 캐시된 그림자 큐브맵의 각 면은 유지됩니다. 컷아웃 액터는 태양광과 점광원의 그림자를 계산할 때 동일한 알파 테스트를 사용합니다.
-- Godot 4.3 이상에서는 Forward+를 사용하고 `configure_world_atmosphere`에 WorldEnvironment를 전달합니다. 컴포지터가 투명도 처리 후 리졸브된 HDR 색상을 보정합니다. Unity와 Godot은 화면에 표시할 때 디스플레이 전송 함수를 적용합니다.
+알베도는 sRGB로 작성하며 픽셀 아트 알베도 텍스처의 nearest 필터링을 유지합니다. 입방체 형상, PBR metallic-roughness/occlusion/emissive 채널, 알파 컷아웃/블렌드 모드, 스킨, 애니메이션 클립은 표준 glTF 2.0 형식으로 보존됩니다. 톤 매핑, 단일 sRGB 디스플레이 출력, 선택적 후처리는 호스트 엔진이 담당합니다.
 
-Unity와 Godot용 어댑터는 모두 색 보정 전에 선형 HDR 공간에서 블룸을 추출하고 합성합니다. Godot Glow와 추가 톤 매퍼는 꺼 둡니다. 모델과 SDK를 함께 다시 빌드합니다.
+- **Three.js**: `NeutralToneMapping`과 `SRGBColorSpace` 출력의 포워드 WebGL2 렌더링.
+- **Unity 6**: 선형 색 공간, HDR, 픽셀 단위 추가 광원, 플레이어 빌드에 포함된 생성 월드 셰이더. 청크와 구조물을 등록할 때 GLB 바이트를 전달하고 정점 순서와 Unity UV 채널 5(`TEXCOORD5`)의 `_LIGHT_ST` 원본 바이트를 유지합니다. 매 프레임 `runtime.Update(delta, camera)`를 한 번 호출해 젖음, 주변 파티클, 날씨, 점광원 그림자를 갱신합니다.
+- **Godot 4.3+**: 생성된 월드 셰이더를 사용하는 Forward+ 렌더러. 태양·하늘·조명 바인딩을 위해 `configure_world_atmosphere`에 `WorldEnvironment`를 전달합니다.
 
-조명을 받는 `painterly` 표면에서는 보호되지 않은 색상 램프의 알베도에 변화를 줍니다. 오클루전은 ORM에 유지합니다. 명시한 PBR 설정은 차트 이름에서 독립된 토큰으로 쓰인 `steel` 등의 재질 단서보다 우선합니다. 차트 이름이 `blade`뿐이면 중립 기본값을 사용합니다. 팔레트 역할별 색조 깊이 감사에서는 같은 역할 안에 눈에 띄게 구분되는 색조가 모여 일관된 영역을 이루는지 확인합니다.
+### 필수 glTF 확장과 호스트 기능 제한
+
+모든 모델·구조물·VFX·월드 청크 GLB는 `extensionsRequired`와 `manifest.json`의 `requiredExtensions` 배열에 필수 확장을 기록합니다.
+
+- `KHR_mesh_quantization`: 정점 위치·법선·UV를 압축 정수형(`SHORT`/`UNSIGNED_SHORT`/`BYTE`)으로 정량화합니다. 호스트는 정량화된 접근자를 지원해야 합니다(Three.js `GLTFLoader`, Godot 4, Unity glTFast 기본 지원).
+- `EXT_meshopt_compression`: 지오메트리 버퍼가 Meshopt로 압축됩니다. 호스트는 Meshopt 디코더를 활성화해야 합니다(Three.js `MeshoptDecoder`, Godot 4 내장, glTFast `meshoptimizer`).
+
+`KHR_mesh_quantization` 또는 `EXT_meshopt_compression`을 지원하지 않는 호스트는 Ashfox GLB를 디코딩할 수 없습니다. 조명을 받는 `painterly` 표면에서는 보호되지 않은 색상 램프의 알베도에 변화를 주며, 오클루전은 ORM에 유지되고 명시한 PBR 설정이 `steel` 같은 차트 토큰보다 우선합니다.
 
 ## 설정
 
@@ -27,11 +29,11 @@ Unity와 Godot용 어댑터는 모두 색 보정 전에 선형 HDR 공간에서 
 
 {{source-code:0}}
 
-표시한 필드는 모두 필수입니다. `source`는 export 이름, `id`는 런타임 ID, `path`는 패키지 안 상대 디렉터리입니다. 패키지 안 ID는 고유해야 합니다. 바이트가 같아도 파일·폴더 충돌과 중복 출력 경로는 실패합니다. 경로는 팩 밖으로 나가거나 예약 `assets.json`을 차지할 수 없습니다. 연결은 `glb`, `png`, `wav` export만 받으며 Minecraft 전용 파일 트리를 일반 모델로 해석하지 않습니다.
+표시한 필드는 모두 필수입니다. `source`는 export 이름, `id`는 런타임 ID, `path`는 패키지 안 상대 디렉터리입니다. 패키지 안 ID는 고유해야 합니다. 바이트가 같아도 파일·폴더 충돌과 중복 출력 경로는 실패합니다. 경로는 팩 밖으로 나가거나 예약 `manifest.json`을 차지할 수 없습니다. 연결은 `glb`, `png`, `wav` export만 받으며 Minecraft 전용 파일 트리를 일반 모델로 해석하지 않습니다.
 
 `audio`에는 `wav` 또는 `ogg`를, `spriteFilter`에는 `nearest` 또는 `linear`를 문자열 하나로 지정하세요. 값이 하나만 들어 있는 배열도 허용하지 않습니다.
 
-`audio: wav`에는 외부 인코더가 필요 없습니다. `audio: ogg`는 외부 도구 없이 내장 WebAssembly OGG Vorbis 인코더로 사운드를 변환합니다. 사운드가 없으면 오디오 인코딩을 실행하지 않습니다. WAV 원본 export는 별도로 유지됩니다. 항상 폴더를 출력하며 `archive: true`는 그 파일만 포함하고 루트에 `assets.json`을 두는 안정적인 ZIP을 추가합니다.
+`audio: wav`에는 외부 인코더가 필요 없습니다. `audio: ogg`는 외부 도구 없이 내장 WebAssembly OGG Vorbis 인코더로 사운드를 변환합니다. 사운드가 없으면 오디오 인코딩을 실행하지 않습니다. WAV 원본 export는 별도로 유지됩니다. 항상 폴더를 출력하며 `archive: true`는 그 파일만 포함하고 루트에 `manifest.json`을 두는 안정적인 ZIP을 추가합니다.
 
 ## GLB 인코딩과 임포트 설정
 
@@ -53,7 +55,7 @@ GLB는 기존 glTF exporter와 같이 원본 `u` 하나를 1/16미터로 인코�
 
 {{source-code:2}}
 
-`assets.json`은 `format: ashfox-game-assets`, `version: 1`, ID순 `assets`를 가집니다. 파일 경로는 매니페스트 폴더 기준입니다. 팩에 GLB 에셋이 두 개 이상 포함되면 동일한 내장 PNG 텍스처는 SHA-256 콘텐츠 해시 기준으로 `textures/<hash12>.png`에 한 번만 저장되고(`assets.json`의 `sharedTextures`에 기록), 각 GLB는 상대 URI로 공유 PNG를 참조하며 불필요한 이미지 바이너리를 제거합니다. 단일 GLB 팩은 단독 배포 편의를 위해 텍스처를 GLB 내부에 유지합니다. 게임 폴더에는 절대 경로·컴파일 영수증·Minecraft 등록 파일이 없습니다. 영수증은 정식 빌드 번들에 남습니다.
+`manifest.json`은 `format: ashfox-game-assets`, `version: 1`, ID순 `assets`를 가집니다. 파일 경로는 매니페스트 폴더 기준입니다. 팩에 GLB 에셋이 두 개 이상 포함되면 동일한 내장 PNG 텍스처는 SHA-256 콘텐츠 해시 기준으로 `textures/<hash12>.png`에 한 번만 저장되고(`manifest.json`의 `sharedTextures`에 기록), 각 GLB는 상대 URI로 공유 PNG를 참조하며 불필요한 이미지 바이너리를 제거합니다. 단일 GLB 팩은 단독 배포 편의를 위해 텍스처를 GLB 내부에 유지합니다. 게임 폴더에는 절대 경로·컴파일 영수증·Minecraft 등록 파일이 없습니다. 영수증은 정식 빌드 번들에 남습니다.
 
 | 종류        | 런타임 필드                                                                                                                                                                                                                                                                                                                                    |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -64,7 +66,7 @@ GLB는 기존 glTF exporter와 같이 원본 `u` 하나를 1/16미터로 인코�
 
 ### 스프라이트 아틀라스
 
-팩에 스프라이트가 두 개 이상이고 `packAtlases`가 `false`가 아니면 `sprites/atlas.png`와 `sprites/atlas.json`도 생성하고 `assets.json`의 `spriteAtlas`에 기록합니다. 읽을 수 없는 스프라이트 PNG나 맞지 않는 9-슬라이스 여백은 빌드를 실패시킵니다. 스프라이트가 2048 x 2048 아틀라스 하나에 들어가지 않으면 아틀라스를 만들지 않으며, 각 스프라이트 레코드는 여전히 자체 이미지와 `nineSlice`를 가집니다. `atlas.json`은 `format: ashfox-sprite-atlas`, `version: 1`, `uvOrigin: top-left`, `image`, `width`, `height`, `padding`, ID별 `sprites`를 가집니다. 각 스프라이트에는 픽셀 `frame`(`x`, `y`, `w`, `h`), `uv` 사각형 `[u0, v0, u1, v1]`, 선언한 경우 `nineSlice`가 있습니다. `frame`과 `uv`는 모두 왼쪽 위 텍셀 기준이며 V는 아래로 커집니다. 텍스처 원점이 왼쪽 아래인 엔진(`flipY`를 쓰는 three.js, Unity)은 `1 - v`를 사용하며 생성된 SDK가 이 변환을 처리합니다. 각 프레임은 가장자리에서 복사한 `padding` 텍셀로 둘러싸이고 완전히 투명한 텍셀은 가장 가까운 보이는 색을 가지므로 선형 필터링에서도 스프라이트 가장자리가 어두워지지 않습니다.
+팩에 스프라이트가 두 개 이상이고 `packAtlases`가 `false`가 아니면 `sprites/atlas.png`와 `sprites/atlas.json`도 생성하고 `manifest.json`의 `spriteAtlas`에 기록합니다. 읽을 수 없는 스프라이트 PNG나 맞지 않는 9-슬라이스 여백은 빌드를 실패시킵니다. 스프라이트가 2048 x 2048 아틀라스 하나에 들어가지 않으면 아틀라스를 만들지 않으며, 각 스프라이트 레코드는 여전히 자체 이미지와 `nineSlice`를 가집니다. `atlas.json`은 `format: ashfox-sprite-atlas`, `version: 1`, `uvOrigin: top-left`, `image`, `width`, `height`, `padding`, ID별 `sprites`를 가집니다. 각 스프라이트에는 픽셀 `frame`(`x`, `y`, `w`, `h`), `uv` 사각형 `[u0, v0, u1, v1]`, 선언한 경우 `nineSlice`가 있습니다. `frame`과 `uv`는 모두 왼쪽 위 텍셀 기준이며 V는 아래로 커집니다. 텍스처 원점이 왼쪽 아래인 엔진(`flipY`를 쓰는 three.js, Unity)은 `1 - v`를 사용하며 생성된 SDK가 이 변환을 처리합니다. 각 프레임은 가장자리에서 복사한 `padding` 텍셀로 둘러싸이고 완전히 투명한 텍셀은 가장 가까운 보이는 색을 가지므로 선형 필터링에서도 스프라이트 가장자리가 어두워지지 않습니다.
 
 구조물 `.structure.json`의 `colliders`가 그 구조물의 충돌체입니다. 블록 단위 로컬 축 정렬 상자(x·z는 바닥 면적 중심, y는 패드에서 위로)이며 블록 모양별로 만들어집니다. 계단은 한 칸 높이가 `0.5` 블록 이하인 디딤판, 반 블록은 반 높이, 울타리와 담은 `1.5` 블록 높이이고, 문·사다리·카펫·횃불·랜턴·화분·덩굴은 충돌체가 없습니다. 런타임은 배치 변환(패드로 이동한 뒤 배치 방향만큼 Y축 회전)을 적용해 배치하고, 입구 칸과 층 높이는 `navigation`에서 읽습니다. 바닥 면적 상자 하나로 대체하지 마세요. 문과 실내가 막힙니다.
 
@@ -92,6 +94,6 @@ GLB는 기존 glTF exporter와 같이 원본 `u` 하나를 1/16미터로 인코�
 
 {{source-code:4}}
 
-반환된 팩 폴더를 사용하거나 ZIP을 게임 에셋 폴더에 풉니다. `assets.json`을 읽고 ID를 찾으며 위 메타데이터로 임포터를 설정하세요. 복사 전에 정식 빌드를 검증하고 게임 빌드 전체에서 선택 번들을 고정합니다. [자동화](automation.md)를 참고하세요.
+반환된 팩 폴더를 사용하거나 ZIP을 게임 에셋 폴더에 풉니다. `manifest.json`을 읽고 ID를 찾으며 위 메타데이터로 임포터를 설정하세요. 복사 전에 정식 빌드를 검증하고 게임 빌드 전체에서 선택 번들을 고정합니다. [자동화](automation.md)를 참고하세요.
 
 팩은 렌더·오디오 에셋과 임포트 메타데이터를 담습니다. 복셀 청크 저장, 지형 메시, 충돌체, 게임 동작 정의, 엔진 프리팹·장면, 엔진별 런타임 로더는 생성하지 않습니다. 대상 엔진은 GLB·PNG·오디오 임포트를 지원해야 합니다. 포맷 테스트가 특정 엔진의 렌더링을 인증하지는 않습니다.

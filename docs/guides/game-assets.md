@@ -2,56 +2,31 @@
 
 Minecraft resource packs are one delivery target. General voxel and low-poly
 games use `packs[].format: game_assets`, which emits GLB models, PNG sprites,
-WAV or OGG sound variants, and an engine-neutral `assets.json` runtime manifest.
+WAV or OGG sound variants, and an engine-neutral `manifest.json` runtime manifest.
 A game addresses assets by configured IDs instead of guessing build paths.
 
 The same `.ashfox` sources and named `exports` can feed several game packs and
 Minecraft packs in one atomic build. This does not introduce another source
 language or couple the source compiler to a particular game engine.
 
-## Color and material setup
+## Color, material, and host capability requirements
 
-Author albedo in sRGB. The world grade takes linear HDR color, applies the camera
-target EV (or look EV without a camera), Khronos PBR Neutral, the authored cool
-and warm tints, and luminance contrast around 18% gray. Chroma is compressed
-before presentation. Keep a single display transfer.
+Ordinary game-pack assets (models, structures, sprites, tiles, and sounds) are standard glTF 2.0/GLB, PNG, and WAV/OGG files indexed by `manifest.json`. Any compatible glTF 2.0, PNG, or WAV/OGG reader can open them without the Ashfox SDK. Streamed worlds (`*.world.json` plus chunk GLBs) use the retained SDK runtime harness.
 
-- Three.js uses the world post pass and its 65³ half-float LUT. The canvas pass
-  encodes sRGB.
-- In Unity 6 use linear color space, HDR, camera post-processing and a global
-  URP Volume. Enable additional lights per pixel. Add Screen Space Ambient
-  Occlusion on the renderer. Call `world.SetQuality("high")` and
-  `world.ConfigureWorldAtmosphere(sun, skyMaterial, volume)`. The SDK binds
-  ACES, Bloom, Color Adjustments, Split Toning and Vignette on the private
-  profile. Remove the old WorldGrade full-screen pass to avoid double grading.
-  Keep the generated shaders in the player build, including Hidden/Ashfox/PointDepth.
-  Supply the GLB bytes when registering chunks and structures. The importer
-  must preserve vertex order and reserve Unity UV channel 5 (TEXCOORD5)
-  for raw `_LIGHT_ST` bytes. The SDK decodes tint and block light before
-  interpolation. Use `world.ApplyGlbLook(bytes)` to select a GLB look.
-  Call `runtime.Update(delta, camera)` each frame for wetness and shadow updates.
-  The update advances atmosphere and wetness once. Avoid calling those updates again.
-  For ambient VFX, enable Depth Texture and Render Graph, add one
-  `AshfoxVolumeFeature` to the URP renderer and include `Ashfox/Particles` and
-  `Hidden/Ashfox/Volume` in the player build. The importer reads emitters and
-  presets from `worldState.life`. Use `world.SetWeather("rain")` or another
-  manifest weather preset. Loaded height and shelter columns block precipitation.
-  Inspect `world.GetAmbientStats(camera)` after each update for submitted particles,
-  draws, weather particles and splashes. Weather counts toward the particle and
-  draw limits. Mobile skips scattering, halos, soft intersections and particle lighting.
-  Each world binds its point shadows to its own terrain and actor materials.
-  Selected fixtures keep their cached faces when camera movement changes their
-  rank. Cutout actors use the same alpha test for sun and point shadows.
-- In Godot 4.3+ use Forward+ and pass a WorldEnvironment to
-  `configure_world_atmosphere`. Its compositor grades resolved HDR color after
-  transparency. Unity and Godot supply the display transfer at presentation.
+Author albedo in sRGB and preserve nearest-neighbor filtering on pixel-art albedo textures. Cubic geometry, PBR metallic-roughness/occlusion/emissive channels, alpha cutout/blend modes, skins, and animation clips are preserved in standard glTF 2.0 form. Host engines own tone mapping, display transfer (single sRGB output), and any optional post-processing:
 
-Both native adapters extract and composite bloom in linear HDR before grading.
-Keep Godot Glow and extra tone mappers disabled. Rebuild
-models and SDKs together. Lit painterly surfaces vary the albedo of unprotected
-ramps. Occlusion stays in ORM. Explicit PBR settings take precedence over whole
-chart tokens such as `steel`. A chart named `blade` alone uses neutral defaults.
-The role-depth audit looks for coherent, visible tone clusters within a role.
+- **Three.js**: forward WebGL2 rendering with `NeutralToneMapping` and `SRGBColorSpace` output.
+- **Unity 6**: linear color space, HDR, additional lights per pixel, and generated world shaders in the player build. Supply GLB bytes when registering chunks and structures; preserve vertex order and Unity UV channel 5 (`TEXCOORD5`) for raw `_LIGHT_ST` bytes. Call `runtime.Update(delta, camera)` once per frame for wetness, ambient particles, weather, and point-shadow updates.
+- **Godot 4.3+**: Forward+ renderer with generated world shaders. Pass a `WorldEnvironment` to `configure_world_atmosphere` for sun, sky, and lighting bindings.
+
+### Required glTF extensions and host capability limits
+
+Every model, structure, VFX, and world-chunk GLB declares its required extensions in `extensionsRequired` and in the `manifest.json` `requiredExtensions` array:
+
+- `KHR_mesh_quantization`: vertex positions, normals, and UVs are quantized to compact integer types (`SHORT`/`UNSIGNED_SHORT`/`BYTE`). Hosts must support quantized accessors (standard in Three.js `GLTFLoader`, Godot 4, and glTFast/Unity).
+- `EXT_meshopt_compression`: geometry buffers are Meshopt-compressed. Hosts must enable a Meshopt decoder (e.g. `MeshoptDecoder` in Three.js, built-in in Godot 4, or `meshoptimizer` in glTFast).
+
+Hosts without `KHR_mesh_quantization` or `EXT_meshopt_compression` support cannot decode Ashfox GLBs. Lit painterly surfaces vary the albedo of unprotected ramps; occlusion stays in ORM; explicit PBR settings take precedence over whole chart tokens such as `steel`.
 
 ## Configuration
 
@@ -81,7 +56,7 @@ All fields shown are required. `source` is an export name; `id` is the runtime
 asset ID; `path` is a relative directory inside the package. IDs must be unique
 within the package. File/directory conflicts and duplicate emitted paths fail,
 even when the bytes match. Paths cannot escape the package or occupy the reserved
-`assets.json` path. Bindings accept only `glb`, `png`, and `wav` source exports.
+`manifest.json` path. Bindings accept only `glb`, `png`, and `wav` source exports.
 Minecraft-specific file trees are not interpreted as generic models.
 
 Set `audio` to a single string (`wav` or `ogg`) and `spriteFilter` to a single string
@@ -91,7 +66,7 @@ Set `audio` to a single string (`wav` or `ogg`) and `spriteFilter` to a single s
 the built-in WebAssembly OGG Vorbis encoder with no external tools required. A pack with no sounds
 never invokes audio encoding. The original WAV exports remain available separately.
 The package always emits a folder; `archive: true` adds a stable ZIP containing
-exactly that folder's files, with `assets.json` at the archive root.
+exactly that folder's files, with `manifest.json` at the archive root.
 
 ## GLB encoding and import settings
 
@@ -139,18 +114,18 @@ The returned pack destination contains:
 
 ```text
 game-assets/
-  assets.json
+  manifest.json
   models/tideline_heron/tideline_heron.glb
   sprites/wayfinder_dial/wayfinder_dial.png
   sounds/glass_chime/<variant>.wav
 voxel_game.zip
 ```
 
-`assets.json` has `format: ashfox-game-assets`, `version: 1`, and `assets` ordered
+`manifest.json` has `format: ashfox-game-assets`, `version: 1`, and `assets` ordered
 by ID. Every file path is relative to the folder containing that manifest.
 When a pack bundles two or more GLB assets, identical embedded PNG textures are
 deduplicated by SHA-256 content hash into `textures/<hash12>.png` (recorded in
-`sharedTextures` in `assets.json`), and each GLB references the shared PNG via
+`sharedTextures` in `manifest.json`), and each GLB references the shared PNG via
 relative URI with orphaned image bytes stripped from its binary chunk. Single-GLB
 packs keep textures embedded inside the GLB for standalone drop-in use.
 There are no absolute paths, compiler receipts or Minecraft registration files
@@ -169,7 +144,7 @@ inside the game folder. Build receipts remain in the canonical build bundle.
 
 When a pack holds two or more sprites and `packAtlases` is not `false`, the pack also
 writes `sprites/atlas.png` and `sprites/atlas.json`, recorded as `spriteAtlas` in
-`assets.json`. An unreadable sprite PNG or 9-slice margins that do not fit fail
+`manifest.json`. An unreadable sprite PNG or 9-slice margins that do not fit fail
 the build. When the sprites do not fit one 2048 x 2048 atlas, the pack writes no
 atlas; each sprite record still carries its own image and `nineSlice`.
 `atlas.json` has `format: ashfox-sprite-atlas`, `version: 1`, `uvOrigin: top-left`,
@@ -213,7 +188,7 @@ interval, checked by the encoding adapter.
 A web game can resolve the file to hand to its own GLB loader as follows:
 
 ```js
-const manifestUrl = new URL('./game-assets/assets.json', document.baseURI);
+const manifestUrl = new URL('./game-assets/manifest.json', document.baseURI);
 const response = await fetch(manifestUrl);
 if (!response.ok) throw new Error(`Asset manifest: HTTP ${response.status}`);
 const manifest = await response.json();
@@ -237,7 +212,7 @@ npx --no-install ashfox check dist/build
 ```
 
 Use the returned pack directory, or unpack its ZIP into your game’s asset
-folder. Read `assets.json`, resolve IDs, and configure your importer using the
+folder. Read `manifest.json`, resolve IDs, and configure your importer using the
 metadata above. Verify the canonical build before copying; keep the selected
 bundle fixed for the entire game build. See [automation](automation.md).
 

@@ -14,7 +14,7 @@ const asset = (manifest, id) => {
 };
 
 try {
-  const url = new URL('/game-assets/assets.json', location.href);
+  const url = new URL('/game-assets/manifest.json', location.href);
   const response = await fetch(url);
   if (!response.ok) throw new Error('Build the assets first with npm run assets');
   const manifest = await response.json();

@@ -244,7 +244,7 @@ const main = async () => {
   fs.writeFileSync(configPath, JSON.stringify(config));
   const built = (await success('build', configPath, '--json')).result;
   const manifest = JSON.parse(
-    fs.readFileSync(path.join(built.bundlePath, 'assets/game/game-assets/assets.json'), 'utf8'),
+    fs.readFileSync(path.join(built.bundlePath, 'assets/game/game-assets/manifest.json'), 'utf8'),
   );
   const sound = readGameAssetManifest(manifest).assets[0];
   assert.equal(sound.kind, 'sound');
@@ -277,7 +277,10 @@ const main = async () => {
   fs.writeFileSync(configPath, JSON.stringify(config));
   const builtOgg = (await success('build', configPath, '--json')).result;
   const oggManifest = JSON.parse(
-    fs.readFileSync(path.join(builtOgg.bundlePath, 'assets/game/game-assets/assets.json'), 'utf8'),
+    fs.readFileSync(
+      path.join(builtOgg.bundlePath, 'assets/game/game-assets/manifest.json'),
+      'utf8',
+    ),
   );
   const oggSound = readGameAssetManifest(oggManifest).assets[0];
   assert.equal(oggSound.kind, 'sound');

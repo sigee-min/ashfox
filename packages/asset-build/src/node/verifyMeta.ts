@@ -24,11 +24,11 @@ const isArchiveField = (archive: unknown): archive is string | null =>
 const verifyPackMetadata = (value: unknown): MetadataByKind['pack'] => {
   if (isClosedContractRecord(value) && value.resourceRoot === 'game-assets') {
     const r = record(value, ['resourceRoot', 'manifest', 'archive']);
-    if (r.manifest !== 'assets.json' || !isArchiveField(r.archive))
+    if (r.manifest !== 'manifest.json' || !isArchiveField(r.archive))
       fail('Invalid game pack metadata');
     return {
       resourceRoot: 'game-assets',
-      manifest: 'assets.json',
+      manifest: 'manifest.json',
       archive: r.archive as string | null,
     };
   }

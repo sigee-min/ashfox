@@ -82,10 +82,7 @@ const manifest: AshfoxWorldManifest = {
     grade: {
       warmRgb: [255, 226, 184],
       coolRgb: [168, 196, 236],
-      contrast: 1.1,
-      saturation: 1.1,
     },
-    bloom: { threshold: 0.88, intensity: 0.25 },
     blockLightRgb: [255, 194, 122],
     nightEmissiveGain: 1,
   },

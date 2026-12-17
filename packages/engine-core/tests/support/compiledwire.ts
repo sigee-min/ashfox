@@ -92,9 +92,9 @@ export const compiledManifests = async (): Promise<readonly ManifestCase[]> => {
     });
     return ['wav', 'ogg'].map((audio) => {
       const file = bundle.artifacts.find(
-        (a) => a.path === `assets/wire_${audio}/game-assets/assets.json`,
+        (a) => a.path === `assets/wire_${audio}/game-assets/manifest.json`,
       );
-      assert.ok(file, `Compiler did not produce ${audio} assets.json`);
+      assert.ok(file, `Compiler did not produce ${audio} manifest.json`);
       const json = new TextDecoder().decode(file.bytes);
       const manifest = readGameAssetManifest(JSON.parse(json));
       assert.deepEqual(

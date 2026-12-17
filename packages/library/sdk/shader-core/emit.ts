@@ -12,11 +12,10 @@
 import { AMBIENT_EMITTER_SHAPES, AMBIENT_SPRITE_SHAPES } from '../spec/ambient.ts';
 import { SURFACE_TUNING } from '../spec/surface.ts';
 
-export type ShaderCoreDialect = 'glsl' | 'gdshader' | 'hlsl' | 'wgsl';
+export type ShaderCoreDialect = 'glsl' | 'gdshader' | 'hlsl';
 
 export type ShaderCoreModule =
   | 'noise'
-  | 'sky'
   | 'aerial'
   | 'flora'
   | 'waterMotion'
@@ -36,7 +35,6 @@ export type ShaderCoreModule =
 
 const DEPENDENCIES: Readonly<Record<ShaderCoreModule, readonly ShaderCoreModule[]>> = {
   noise: [],
-  sky: ['noise'],
   aerial: [],
   flora: [],
   waterMotion: [],
@@ -123,7 +121,7 @@ export const translateHlsl = (source: string): string =>
     replaceCalls(source, 'ashfoxVec3', (args) => `((vec3)(${args}))`),
   );
 
-const TRANSLATORS: Readonly<Partial<Record<ShaderCoreDialect, (source: string) => string>>> = {
+const TRANSLATORS: Readonly<Record<ShaderCoreDialect, (source: string) => string>> = {
   glsl: translateGlsl,
   gdshader: translateGlsl,
   hlsl: translateHlsl,

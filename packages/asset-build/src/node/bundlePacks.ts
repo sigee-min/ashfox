@@ -30,7 +30,7 @@ const buildPackAssetMetadata = (
       }
     : {
         resourceRoot: 'game-assets',
-        manifest: 'assets.json',
+        manifest: 'manifest.json',
         archive: pack.archive ? `${pack.name}.zip` : null,
       };
 

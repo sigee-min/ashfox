@@ -49,9 +49,7 @@ float ashfoxFbm2(vec2 p, float gain) {
   return sum;
 }
 // @ashfox:generated-end noise
-// @ashfox:generated-start sky
-// Generated from packages/library/sdk/shader-core/sky.core.glsl (glsl); do not edit.
-// Physical single-scattering Rayleigh/Mie + ozone sky and tiered 1..3 layer procedural clouds; requires noise.
+// Local preview-only physical single-scattering Rayleigh/Mie + ozone sky and tiered 1..3 layer procedural clouds.
 // @section physical
 float ashfoxRayleighPhase(float cosTheta) {
   return 0.0596831 * (1.0 + cosTheta * cosTheta);
@@ -235,7 +233,6 @@ vec3 ashfoxEvalSunDisc(vec3 dir, vec3 sunDir, vec3 sunColor) {
   float disc = smoothstep(0.99955, 0.99978, sd) * smoothstep(-0.02, 0.04, sunDir.y);
   return sunColor * disc * 5.5;
 }
-// @ashfox:generated-end sky
 
 void main() {
   vec3 dir = normalize(vDir);

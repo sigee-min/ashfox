@@ -55,7 +55,7 @@
 			"sunKeyRgb": value.sun.keyRgb, "skyBounceRgb": value.bounce.skyRgb,
 			"groundBounceRgb": value.bounce.groundRgb, "fogHeightFalloff": value.fog.heightFalloff,
 			"alpenglow": value.sky.alpenglow, "mieHalo": value.sky.mieHalo,
-			"clouds": value.clouds, "grade": value.grade, "bloom": value.bloom,
+			"clouds": value.clouds, "grade": value.grade,
 			"blockLightRgb": value.blockLightRgb, "nightEmissiveGain": value.nightEmissiveGain,
 			"exposureEv": value.exposureEv
 		}

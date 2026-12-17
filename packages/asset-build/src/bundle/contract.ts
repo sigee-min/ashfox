@@ -32,7 +32,7 @@ export interface MetadataByKind {
   readonly pack:
     | {
         readonly resourceRoot: 'game-assets';
-        readonly manifest: 'assets.json';
+        readonly manifest: 'manifest.json';
         readonly archive: string | null;
       }
     | {

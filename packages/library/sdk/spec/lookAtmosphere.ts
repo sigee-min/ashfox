@@ -18,7 +18,6 @@ export const atmosphereFromLook = (look: ResolvedLook): WorldAtmosphereWire => (
   mieHalo: look.sky.mieHalo,
   exposureEv: look.exposureEv,
   grade: look.grade,
-  bloom: look.bloom,
   blockLightRgb: look.blockLightRgb,
   nightEmissiveGain: look.nightEmissiveGain,
 });

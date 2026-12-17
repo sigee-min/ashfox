@@ -73,7 +73,7 @@ public sealed class ArmorTests
     {
         _runtime = new GameObject("AshfoxArmorRuntime");
         var runtime = _runtime.AddComponent<AshfoxRuntime>();
-        runtime.LoadManifestFromJson(File.ReadAllText(Path.Combine(Application.dataPath, "Tests/assets.json")));
+        runtime.LoadManifestFromJson(File.ReadAllText(Path.Combine(Application.dataPath, "Tests/manifest.json")));
         Assert.That(runtime.GetAssetEntry("item"), Is.Not.Null);
         Assert.That(runtime.GetAssetEntry("item").armor, Is.Null);
         return runtime;

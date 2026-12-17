@@ -64,7 +64,7 @@ const domainMap = new Map([
   ['assets/voxel_game/', 'packs'],
 ]);
 assert.equal(classifyReceiptFile('assets/frost_world/chunk_0.glb', domainMap), 'worlds');
-assert.equal(classifyReceiptFile('assets/voxel_game/assets.json', domainMap), 'packs');
+assert.equal(classifyReceiptFile('assets/voxel_game/manifest.json', domainMap), 'packs');
 assert.equal(classifyReceiptFile('catalog.json', domainMap), 'structures');
 assert.throws(() => classifyReceiptFile('assets/unknown/file.bin', domainMap), /cannot classify/);
 const world = productDigest({

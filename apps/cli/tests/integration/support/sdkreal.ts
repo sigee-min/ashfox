@@ -43,7 +43,7 @@ export const findPackDir = (wsDir: string): string => {
   const root = path.join(wsDir, 'dist/game');
   const manifests = fs
     .readdirSync(root, { recursive: true, encoding: 'utf8' })
-    .filter((file) => path.basename(file) === 'assets.json');
+    .filter((file) => path.basename(file) === 'manifest.json');
   assert.equal(manifests.length, 1);
   return path.dirname(path.join(root, manifests[0]!));
 };
@@ -166,7 +166,7 @@ export const withRealPack = async (
     const build = await commandOutput(['build', wsPath, '--json'], { timeout: 300000 });
     assert.equal(build.status, 0, build.stdout + build.stderr);
     const packDir = findPackDir(wsDir);
-    const manifest = JSON.parse(fs.readFileSync(path.join(packDir, 'assets.json'), 'utf8'));
+    const manifest = JSON.parse(fs.readFileSync(path.join(packDir, 'manifest.json'), 'utf8'));
     assert.deepEqual(
       manifest.assets.map((a: { id: string; kind: string }) => `${a.kind}:${a.id}`),
       expectedPackAssetKeys(packDir, manifest, assets),

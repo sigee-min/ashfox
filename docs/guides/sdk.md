@@ -36,7 +36,7 @@ import { createAshfoxRuntime } from './dist/build/sdk/ashfox-three';
 const runtime = createAshfoxRuntime({
   scene,
   audioListener,
-  manifestUrl: './dist/game/game-assets/assets.json',
+  manifestUrl: './dist/game/game-assets/manifest.json',
 });
 
 const world = await runtime.loadWorld('world.valley');
@@ -51,7 +51,7 @@ runtime.update(dt);
 ```
 
 - `actor.anchors` and `actor.getAnchor(id)` resolve the GLB `anchor_<id>` nodes (see [Engine contract](#engine-contract)).
-- `actor.colliders` exposes the fitted `capsule` or `box` collider set from `.hooks.json` or `assets.json`.
+- `actor.colliders` exposes the fitted `capsule` or `box` collider set from `.hooks.json` or `manifest.json`.
 - `actor.getHitZone(collider)` resolves the matching `hitzone` metadata (`id`, `bone`, `multiplier`, `tag`) for bone-bound critical/headshot hit detection.
 - `actor.setDamageState(state)` (`"intact" | "damaged" | "destroyed"`) swaps damage-state nodes/variants and emits the `"damage_state"` event cue. If the requested variant is the original model, the actor mounts it again.
 - `runtime.update(dt, cameraOrPos?)` advances actor animation mixers with distance-based LOD throttling (LOD0 every frame, LOD1 every 2nd frame, LOD2 every 4th frame, culled skips skinning) while always advancing cue timers on true `dt`.
@@ -72,7 +72,7 @@ All three SDKs follow the same rules, so one asset behaves the same in every eng
 - **Anchors and hitzones**: the exported GLB nodes are the only placement authority. The exporter writes `anchor_<id>` and `hitzone_<id>` under their bone with the bone-local pose `inverse(boneWorld) * modelSpacePose`; a hitzone node keeps model axes at rest, so `size` is in model axes. The `.hooks.json` `position`, `center` and `localCenter` values are model-space metadata, never a placement fallback. An anchor or hitzone declared in `.hooks.json` without its GLB node is reported as an error (`has no GLB node`) and is not synthesized.
 - **Animation cues and loop mode**: each clip's glTF `extras` (`ashfoxLoop`, `ashfoxDurationSeconds`, `ashfoxCues`) is the only authority. Three.js reads it through `GLTFLoader`; glTF importers in Unity and Godot drop extras, so register the same `.glb` bytes with `RegisterModelGlb(assetId, bytes)` (Unity, for example a `TextAsset` `.bytes` copy or `StreamingAssets`) or `register_model_glb(asset_id, path)` (Godot; keep the `.glb` in the export's non-resource files). The actor's playhead then fires `vfx`, `sound` and `event` cues, loops `loop` clips and poses the animation. `Play` without registered metadata logs an error.
 - **VFX lifetime**: register each VFX with its `.vfx.json` spec (`RegisterVfxPrefab(id, prefab, spec)` / `register_vfx_scene(id, scene, spec)`). Spawned instances restart their clip, `once` instances return to the pool after `durationSeconds`, and `loop` instances live until `StopVfx` / `stop_vfx`.
-- **Unity coordinates**: glTFast and UnityGLTF import glTF by negating X. `AshfoxGltfSpace` applies the same rule to every position read from `assets.json`, `.hooks.json` and `.world.json`: world queries take and return Unity-space positions, while raw manifest arrays such as night-light `position` stay in glTF space.
+- **Unity coordinates**: glTFast and UnityGLTF import glTF by negating X. `AshfoxGltfSpace` applies the same rule to every position read from `manifest.json`, `.hooks.json` and `.world.json`: world queries take and return Unity-space positions, while raw manifest arrays such as night-light `position` stay in glTF space.
 
 **Three.js and Godot world point shadows** the quality tier limits dirty cube-face renders per frame (mobile
 0, balanced 2, high 3, ultra 6). Static faces are reused; moving or streamed/LOD-changed casters
@@ -115,7 +115,7 @@ public class EncounterSpawner : MonoBehaviour
 
     void Start()
     {
-        runtime.LoadManifestFromStreamingAssets("assets.json");
+        runtime.LoadManifestFromStreamingAssets("manifest.json");
         runtime.RegisterModelGlb("models.tideline_heron", heronGlb.bytes);
         var world = runtime.LoadWorldFromStreamingAssets("world/valley.world.json");
         var actor = runtime.Spawn("models.tideline_heron", heronPrefab, world, new Vector3(4, 0, -2), Quaternion.identity);
@@ -155,7 +155,7 @@ extends Node3D
 
 func _ready() -> void:
 	add_child(runtime)
-	runtime.load_manifest("res://game-assets/assets.json")
+	runtime.load_manifest("res://game-assets/manifest.json")
 	runtime.register_model_glb("models.tideline_heron", "res://heron.glb")
 	var world := runtime.load_world("res://game-assets/world/valley.world.json")
 	var heron := runtime.spawn("models.tideline_heron", preload("res://heron.tscn"), world, Vector3(4, 0, -2))

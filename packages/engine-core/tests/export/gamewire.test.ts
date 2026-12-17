@@ -27,7 +27,7 @@ import {
 } from '../../../../packages/library/sdk/spec/gameManifest';
 
 type Doc = Record<string, unknown>;
-const MANIFEST_URL = 'https://fixture.invalid/assets.json';
+const MANIFEST_URL = 'https://fixture.invalid/manifest.json';
 
 type Assert<T extends true> = T;
 type Rejects<T> = T extends AshfoxSoundVariant ? false : true;

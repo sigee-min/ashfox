@@ -189,7 +189,7 @@ const testDevHotReloadAndInspect = async (temp: string): Promise<void> => {
     );
     assert.ok(latestBefore.hash.length > 0 && typeof latestBefore.timestamp === 'number');
 
-    const manifestRes = await fetch(`${baseUrl}/dist/game/assets.json`);
+    const manifestRes = await fetch(`${baseUrl}/dist/game/manifest.json`);
     assert.equal(manifestRes.status, 200);
     assert.match(manifestRes.headers.get('content-type') ?? '', /application\/json/);
     const glbRel = ((await manifestRes.json()) as { assets: readonly { model?: string }[] })
@@ -200,7 +200,7 @@ const testDevHotReloadAndInspect = async (temp: string): Promise<void> => {
     assert.equal(glbRes.headers.get('content-type'), 'model/gltf-binary');
     assert.ok((await glbRes.arrayBuffer()).byteLength > 0);
 
-    const preflight = await fetch(`${baseUrl}/dist/game/assets.json`, {
+    const preflight = await fetch(`${baseUrl}/dist/game/manifest.json`, {
       method: 'OPTIONS',
       headers: { origin: 'http://127.0.0.1:5173' },
     });
@@ -237,7 +237,7 @@ const testDevHotReloadAndInspect = async (temp: string): Promise<void> => {
     const sdkEvents: AssetEvent[] = [];
     const runtime = createAshfoxRuntime({
       scene: new THREE.Scene(),
-      manifestUrl: `${baseUrl}/dist/game/assets.json`,
+      manifestUrl: `${baseUrl}/dist/game/manifest.json`,
       fetchFn: fetch,
     });
     const hrHandle = runtime.enableHotReload({
@@ -292,7 +292,7 @@ model tideline_heron {
     assert.equal(errState.ok, false);
     assert.ok(errState.diagnostics.length > 0);
     assert.equal(((await (await fetch(latestUrl)).json()) as AssetEvent).hash, latestAfter.hash);
-    assert.equal((await fetch(`${baseUrl}/dist/game/assets.json`)).status, 200);
+    assert.equal((await fetch(`${baseUrl}/dist/game/manifest.json`)).status, 200);
 
     const exitCode = await new Promise<number | null>((resolve) => {
       child.once('exit', resolve);

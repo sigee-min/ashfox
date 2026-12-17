@@ -370,7 +370,7 @@ const main = async (): Promise<void> => {
     ],
   );
   const manifestArtifact = packed.find(
-    (f) => f.path === 'assets.json' || f.path.endsWith('/assets.json'),
+    (f) => f.path === 'manifest.json' || f.path.endsWith('/manifest.json'),
   );
   assert.ok(manifestArtifact);
   const manifestJson = JSON.parse(Buffer.from(manifestArtifact.bytes).toString('utf8'));

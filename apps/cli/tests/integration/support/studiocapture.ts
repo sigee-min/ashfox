@@ -122,7 +122,7 @@ async function checkSheetFocus(browser: ChromeRenderer, name: string, source: st
   const capture = async (options: string, scale = 1) => {
     const block = `preview sample {
       size = (${192 * scale}, ${160 * scale}); background = transparent;
-      camera { preset = portrait_subject; focus = subject; aperture = 0.5; max_coc_px = 12; exposure_mode = auto; }
+      camera { preset = portrait_subject; focus = subject; }
       ${options}
     }`;
     const fixture = { name: name + '.ashfox', files: {}, source: source.replace('{', '{' + block) };
@@ -165,7 +165,7 @@ export async function testStudioLooks(root: string, browser: ChromeRenderer) {
           ...fixture,
           source: fixture.source.replace(
             'preview sample {',
-            `preview sample { camera { fov = ${fov}; exposure_mode = manual; ev_compensation = ${ev}; }`,
+            `preview sample { camera { fov = ${fov}; ev_compensation = ${ev}; }`,
           ),
         },
         'sample',

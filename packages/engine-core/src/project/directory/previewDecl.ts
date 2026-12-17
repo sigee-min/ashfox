@@ -409,9 +409,7 @@ const assertCameraBlockKind = (
   file: string,
 ): void => {
   if (kind === 'world' && raw.properties.camera === 'top' && raw.camera) {
-    const field = ['fov', 'aperture', 'focus', 'distance', 'max_coc_px'].find((key) =>
-      Object.hasOwn(raw.camera!, key),
-    );
+    const field = ['fov', 'focus', 'distance'].find((key) => Object.hasOwn(raw.camera!, key));
     if (field)
       failDecl(file, `Top-down maps do not support camera.${field}`, previewSpan(raw, 'camera'));
   }
