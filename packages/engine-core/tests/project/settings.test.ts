@@ -17,6 +17,7 @@ import {
   type TileStyleSurface,
 } from '../../src';
 import { WORLD_WATER_TUNING } from '../../src/settings';
+import { makeDirectoryConfig } from './harness';
 
 // 1. Defaults & deep immutability.
 assert.equal(DEFAULT_ASHFOX_SETTINGS.blocks.tilePx, 128);
@@ -137,28 +138,11 @@ for (const [layer, ptr] of invalidLayers) {
 
 // 4. Workspace .ashfoxworkspace settings parsing & /settings/... pointer error wrapping.
 const makeWorkspaceJson = (settings: unknown): string =>
-  JSON.stringify({
-    format: 'ashfox-workspace',
-    version: 1,
+  makeDirectoryConfig({
     name: 'settings-test',
-    packages: [
-      {
-        name: 'app',
-        root: 'assets',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          dependencies: [],
-          entries: [{ name: 'tile', path: 'tile.ashfox' }],
-          modules: [],
-        },
-      },
-    ],
-    include: ['assets/**/*.ashfox'],
-    ignore: [],
-    build: { directory: 'build' },
-    exports: [],
-    ...(settings !== undefined ? { settings } : {}),
+    entries: [{ name: 'tile', path: 'tile.ashfox' }],
+    buildDir: 'build',
+    extra: settings !== undefined ? { settings } : undefined,
   });
 
 const parsedWs = readDirectoryWorkspace(makeWorkspaceJson(wsLayer));

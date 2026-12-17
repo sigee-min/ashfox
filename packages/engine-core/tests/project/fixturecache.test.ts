@@ -11,8 +11,9 @@ import {
   type FixtureCodec,
   type FixtureStats,
 } from '../support/fixturecache';
+import { registerTest } from '../support/pending';
+import { REPO_ROOT } from './harness';
 
-const REPO_ROOT = path.resolve(__dirname, '..', '..', '..', '..');
 const MODULE = path.join(REPO_ROOT, 'packages/engine-core/tests/support/fixturecache.ts');
 const REGISTER = path.join(REPO_ROOT, 'scripts/tests/tsRegister.js');
 const JSON_CODEC: FixtureCodec<{ readonly n: number }> = {
@@ -158,7 +159,4 @@ const run = async (): Promise<void> => {
   console.log('fixturecache: single-flight, failure, dead-holder and key-scope checks ok');
 };
 
-const pending = run();
-(
-  globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] }
-).__ashfoxEngineTestPromises?.push(pending);
+registerTest(run());

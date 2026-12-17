@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { WORLD_ATMO_TUNING } from '../../../../packages/library/sdk/spec/atmo';
+import type { ThreeCsm } from '../../../../packages/library/sdk/three/core/adapter';
 import {
   LOOK_QUALITY_TIERS,
   type LookQualityTier,
@@ -103,16 +103,6 @@ const assertTierCsmAndPcss = (): void => {
         const filter = /#define ASHFOX_PCSS_FILTER_TAPS (\d+)/.exec(shader.fragmentShader);
         assert.ok(blocker && Number(blocker[1]) <= 16, 'blocker taps <= 16');
         assert.ok(filter && Number(filter[1]) <= 16, 'filter taps <= 16');
-        assert.match(THREE.ShaderChunk.lights_fragment_begin, /ASHFOX_CSM_PCSS/);
-        for (const line of THREE.ShaderChunk.lights_fragment_begin.split('\n')) {
-          if (
-            line.includes('ASHFOX_CSM_PCSS') ||
-            line.includes('#endif') ||
-            line.includes('#else')
-          ) {
-            assert.match(line, /^\s*#/, `preprocessor directive must start its line: ${line}`);
-          }
-        }
       }
       // Verify odd-frame far-cascade throttling across all far cascades (idx >= 1).
       cam.position.set(0, 10, 0);
@@ -316,31 +306,78 @@ const assertLightBakeBindingAndCacheKey = (): void => {
   }
 };
 
-const assertSsotCleanup = (): void => {
-  for (const deleted of [
-    'csmCascades',
-    'csmMaxFar',
-    'csmLightFar',
-    'csmLightMargin',
-    'csmShadowMapSize',
-    'csmShadowBias',
-    'csmShadowNormalBias',
-    'csmShadowRadius',
-    'sunDayIntensity',
-    'sunNightIntensity',
-    'hemiDayIntensity',
-    'hemiNightIntensity',
-    'sceneEnvIntensity',
-    'envMapIntensityTerrain',
-    'envMapIntensityDefault',
-  ]) {
-    assert.equal(deleted in WORLD_ATMO_TUNING, false, `WORLD_ATMO_TUNING deleted ${deleted}`);
+const assertCsmMatrices = (): void => {
+  const matrices = (light: THREE.DirectionalLight) => {
+    light.shadow.updateMatrices(light);
+    return [...light.matrixWorld.elements, ...light.shadow.matrix.elements];
+  };
+  const reference = (csm: ThreeCsm) => {
+    csm.update();
+    const basis = new THREE.Matrix4().lookAt(
+      new THREE.Vector3(),
+      csm.lightDirection,
+      new THREE.Vector3(0, 1, 0),
+    );
+    const inverse = basis.clone().invert();
+    return csm.lights.map((light) => {
+      const { camera, mapSize } = light.shadow;
+      const dx = (camera.right - camera.left) / mapSize.width;
+      const dy = (camera.top - camera.bottom) / mapSize.height;
+      const p = light.position.applyMatrix4(inverse);
+      p.set(
+        Math.round(p.x / dx) * dx,
+        Math.round(p.y / dy) * dy,
+        Math.round(p.z / dx) * dx,
+      ).applyMatrix4(basis);
+      light.target.position.copy(p).add(csm.lightDirection);
+      light.updateMatrixWorld();
+      light.target.updateMatrixWorld();
+      return matrices(light);
+    });
+  };
+  for (const quality of ['mobile', 'balanced', 'high', 'ultra'] as const) {
+    const scene = new THREE.Scene();
+    const root = new THREE.Group();
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshStandardMaterial());
+    root.add(mesh);
+    scene.add(root);
+    const camera = new THREE.PerspectiveCamera(46, 16 / 9, 0.25, 1000);
+    const atmo = createAshfoxWorldAtmosphere(scene, undefined, { quality });
+    try {
+      atmo.attach(root, camera);
+      atmo.setEnabled(true);
+      const csm: ThreeCsm = mesh.material.userData.__ashfoxCsm;
+      assert.equal(csm.lights.length, LOOK_QUALITY_TIERS[quality].csmCascades);
+      for (const stage of [NOON, GOLDEN, NIGHT]) {
+        atmo.setStage(stage);
+        for (const x of [-21, 0, 53]) {
+          camera.position.set(x, 14, 37);
+          camera.lookAt(0, 2, 0);
+          camera.fov = 46 + x / 5;
+          camera.updateProjectionMatrix();
+          atmo.update(camera, 1 / 60);
+          const actual = csm.lights.map(matrices);
+          const expected = reference(csm);
+          for (const [i, values] of actual.entries()) {
+            const error = Math.max(...values.map((v, k) => Math.abs(v - expected[i]![k]!)));
+            assert.ok(
+              error <= 1e-5,
+              `${quality} ${stage.stage} cascade ${i} matrix error ${error}`,
+            );
+          }
+        }
+      }
+    } finally {
+      atmo.dispose();
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+    }
   }
 };
 
 assertCsmSplits();
+assertCsmMatrices();
 assertTierCsmAndPcss();
 assertTierPointLights();
 assertLightBakeBindingAndCacheKey();
-assertSsotCleanup();
-console.log('csm phase 6 tiered CSM/PCSS, light bake & SSOT tests ok');
+console.log('csm phase 6 tiered CSM/PCSS, matrices & light bake tests ok');

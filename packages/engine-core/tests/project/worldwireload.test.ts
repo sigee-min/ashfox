@@ -1,34 +1,26 @@
 import { registerTest } from '../support/pending';
 import assert from 'node:assert/strict';
+import { mock } from 'node:test';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import * as THREE from 'three';
 import { POM_BOUNDS_ATTRIBUTE } from '../../../library/sdk/spec/surface';
 import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../../library/sdk/spec/look';
-import { createAshfoxRuntime } from '../../../../packages/library/sdk/three/adapters/v185';
+import {
+  createAshfoxRuntime,
+  getWorldLighting,
+  type AshfoxWorldHandle,
+} from '../../../../packages/library/sdk/three/adapters/v185';
 import { worldChunkFile } from '../../src/exports/worldSdk';
+import { makeWorldWire, withFakeRaf } from './harness';
 
 // #300 A4: the canonical Three.js SDK world loader validates the wire schema
 // before fetching any horizon, chunk or height bin, and rejects corrupt `.height.bin` sidecars.
-const VALID = {
-  schemaVersion: 1,
+const VALID = makeWorldWire({
   id: 'wire_world',
-  size: 128,
-  chunkSize: 64,
-  chunksPerAxis: 2,
-  seaLevel: 0,
-  heightMin: 0,
-  heightMax: 16,
-  horizonFile: 'world_horizon.glb',
-  heightBin: {
-    layout: 'column_top_u16',
-    samplesPerAxis: 2,
-    spacing: 32,
-    decodeMin: 0,
-    decodeMax: 16,
-  },
   chunks: [
     { cx: 0, cz: 0, boundsMin: [-64, 0, -64], boundsMax: [0, 16, 0], heightMin: 0, heightMax: 16 },
   ],
-};
+});
 
 type Doc = Record<string, unknown>;
 const INVALID: readonly (readonly [string, Doc, RegExp])[] = [
@@ -131,86 +123,55 @@ const testThreeSdkRejectsTruncatedHeightBin = async (): Promise<void> => {
     ],
   };
   let corruptChunk0 = true;
-  const rafState = globalThis as {
-    requestAnimationFrame?: (cb: (t: number) => void) => number;
-    cancelAnimationFrame?: (id: number) => void;
-  };
-  const prevRaf = rafState.requestAnimationFrame;
-  const prevCancelRaf = rafState.cancelAnimationFrame;
-  let nextRafId = 1;
-  const cancelledRafs = new Set<number>();
-  rafState.requestAnimationFrame = (cb) => {
-    const id = nextRafId;
-    nextRafId += 1;
-    queueMicrotask(() => {
-      if (!cancelledRafs.has(id)) cb(0);
-    });
-    return id;
-  };
-  rafState.cancelAnimationFrame = (id) => {
-    cancelledRafs.add(id);
-  };
-
-  const scene = new THREE.Scene();
-  const runtime = createAshfoxRuntime({
-    scene,
-    loader: {
-      loadAsync: async () => {
-        const group = new THREE.Group();
-        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial());
-        mesh.position.set(-32, 0, -32);
-        group.add(mesh);
-        return { scene: group, animations: [] } as never;
+  await withFakeRaf(async () => {
+    const scene = new THREE.Scene();
+    const runtime = createAshfoxRuntime({
+      scene,
+      loader: {
+        loadAsync: async () => {
+          const group = new THREE.Group();
+          const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial());
+          mesh.position.set(-32, 0, -32);
+          group.add(mesh);
+          return { scene: group, animations: [] } as never;
+        },
       },
-    },
-    fetchFn: async (input) => {
-      const url = String(input);
-      if (url.endsWith('c_0_0.height.bin')) {
-        return new Response(corruptChunk0 ? new Uint8Array(6) : validBin);
-      }
-      if (url.endsWith('c_1_0.height.bin')) return new Response(validBin);
-      return new Response(null, { status: 404 });
-    },
-  });
-  try {
-    const world = await runtime.loadWorld('wire_world', {
-      manifest: manifest as never,
-      streamSidecars: true,
-      enableAtmosphere: false,
+      fetchFn: async (input) => {
+        const url = String(input);
+        if (url.endsWith('c_0_0.height.bin')) {
+          return new Response(corruptChunk0 ? new Uint8Array(6) : validBin);
+        }
+        if (url.endsWith('c_1_0.height.bin')) return new Response(validBin);
+        return new Response(null, { status: 404 });
+      },
     });
-    const baseChildren = world.root.children.length;
+    try {
+      const world = await runtime.loadWorld('wire_world', {
+        manifest: manifest as never,
+        streamSidecars: true,
+        enableAtmosphere: false,
+      });
+      const baseChildren = world.root.children.length;
+      await assert.rejects(world.loadChunk(0, 0), /height bin holds 6 bytes, expected 8/);
+      assert.equal(world.root.children.length, baseChildren);
+      assert.equal(world.root.getObjectByName('c_0_0'), undefined);
+      assert.equal(world.getLoadedChunks().length, 0);
 
-    await assert.rejects(
-      world.loadChunk(0, 0),
-      /height bin holds 6 bytes, expected 8/,
-      'truncated height bin rejects loadChunk',
-    );
-    assert.equal(world.root.children.length, baseChildren, 'rejected chunk adds nothing to root');
-    assert.equal(world.root.getObjectByName('c_0_0'), undefined, 'no c_0_0 node leaked into root');
-    assert.equal(world.getLoadedChunks().length, 0, 'rejected chunk is not recorded as loaded');
+      const chunk1 = await world.loadChunk(1, 0);
+      assert.ok(chunk1?.heightField);
+      assert.deepEqual(
+        Array.from(chunk1.heightField.heights),
+        [0, 16, (256 / 65535) * 16, (1 / 65535) * 16].map(Math.fround),
+      );
+      assert.ok(world.root.getObjectByName('c_1_0'));
 
-    const chunk1 = await world.loadChunk(1, 0);
-    assert.ok(chunk1?.heightField, 'commit queue keeps processing a subsequent valid chunk');
-    assert.deepEqual(
-      Array.from(chunk1.heightField.heights),
-      [0, 16, (256 / 65535) * 16, (1 / 65535) * 16].map(Math.fround),
-    );
-    assert.ok(world.root.getObjectByName('c_1_0'), 'valid chunk commits to root');
-
-    corruptChunk0 = false;
-    const retried = await world.loadChunk(0, 0);
-    assert.ok(
-      retried?.heightField,
-      'cleared inFlight allows retrying the previously rejected chunk',
-    );
-    assert.ok(world.root.getObjectByName('c_0_0'), 'retried chunk commits to root');
-  } finally {
-    runtime.dispose();
-    if (prevRaf === undefined) delete rafState.requestAnimationFrame;
-    else rafState.requestAnimationFrame = prevRaf;
-    if (prevCancelRaf === undefined) delete rafState.cancelAnimationFrame;
-    else rafState.cancelAnimationFrame = prevCancelRaf;
-  }
+      corruptChunk0 = false;
+      const retried = await world.loadChunk(0, 0);
+      assert.ok(retried?.heightField && world.root.getObjectByName('c_0_0'));
+    } finally {
+      runtime.dispose();
+    }
+  }, true);
 };
 
 const makeWorldDoc = (
@@ -461,6 +422,294 @@ async function testInitialQuality() {
   await testAtlasStream('high', undefined, true);
 }
 
+const testWorldStreamBackoff = async (): Promise<void> => {
+  const manifest = makeWorldWire({
+    id: 'backoff_world',
+    chunks: [
+      { cx: 0, cz: 0 },
+      { cx: 1, cz: 0 },
+      { cx: 0, cz: 1 },
+      { cx: 1, cz: 1 },
+    ],
+  });
+  let clock = 5000;
+  const attempts = new Map<string, number>();
+  let shouldFailChunk00 = true;
+  const runtime = createAshfoxRuntime({
+    scene: new THREE.Scene(),
+    fetchFn: async (url) =>
+      String(url).endsWith('.world.json')
+        ? new Response(JSON.stringify(manifest))
+        : new Response(null, { status: 404 }),
+    loader: {
+      loadAsync: async (url: string) => {
+        const key = url.match(/c_(\d+_\d+)\.glb/)?.[1] ?? 'unknown';
+        attempts.set(key, (attempts.get(key) ?? 0) + 1);
+        if (key === '0_0' && shouldFailChunk00) throw new Error('transient network error');
+        if (key === '1_0') throw new Error('persistent 404');
+        const group = new THREE.Group();
+        group.name = `chunk_${key}`;
+        return { scene: group, animations: [] } as never;
+      },
+    },
+  });
+  try {
+    const world = await runtime.loadWorld('https://example.test/backoff.world.json', {
+      now: () => clock,
+      streamSidecars: false,
+      enableAtmosphere: false,
+    });
+    const near00 = new THREE.Vector3(-32, 0, -32);
+    await world.streamAround(near00, 30);
+    assert.equal(attempts.get('0_0'), 1);
+    for (const dt of [16, 100, 500, 999]) {
+      clock = 5000 + dt;
+      await world.streamAround(near00, 30);
+    }
+    assert.equal(attempts.get('0_0'), 1);
+    clock = 6000;
+    await world.streamAround(near00, 30);
+    assert.equal(attempts.get('0_0'), 2);
+    clock = 7500;
+    await world.streamAround(near00, 30);
+    assert.equal(attempts.get('0_0'), 2);
+    shouldFailChunk00 = false;
+    clock = 8000;
+    await world.streamAround(near00, 30);
+    assert.equal(attempts.get('0_0'), 3);
+    assert.equal(
+      world.getLoadedChunks().some((c) => c.cx === 0 && c.cz === 0),
+      true,
+    );
+
+    const near10 = new THREE.Vector3(32, 0, -32);
+    await world.streamAround(near10, 30);
+    assert.equal(attempts.get('1_0'), 1);
+    await world.streamAround(new THREE.Vector3(500, 0, 500), 30);
+    await world.streamAround(near10, 30);
+    assert.equal(attempts.get('1_0'), 2);
+    world.dispose();
+    clock = 100_000;
+    await world.streamAround(near10, 30);
+    assert.equal(attempts.get('1_0'), 2);
+  } finally {
+    runtime.dispose();
+  }
+};
+
+const testScheduledCommits = async (): Promise<void> => {
+  const commitManifest = {
+    ...VALID,
+    id: 'commit_world',
+    chunks: [
+      { cx: 0, cz: 0 },
+      { cx: 1, cz: 0 },
+      { cx: 0, cz: 1 },
+      { cx: 1, cz: 1 },
+    ],
+  };
+  const settlesThisTurn = <T>(result: Promise<T>) =>
+    Promise.race([result, nextTurn().then(() => assert.fail('commit frame did not settle'))]);
+  const withScheduledLoad = async (
+    onChunkMount: (count: number) => number,
+    verify: (s: {
+      world: AshfoxWorldHandle;
+      load: Promise<unknown>;
+      abort: () => void;
+      dispose: () => void;
+      releases: () => number;
+      mountCount: () => number;
+      runFrame: () => Promise<void>;
+    }) => Promise<void>,
+  ) =>
+    withFakeRaf(async (frames) => {
+      const controller = new AbortController();
+      let releases = 0;
+      let now = 0;
+      const clock = mock.method(performance, 'now', () => now);
+      let mounted = 0;
+      const runtime = createAshfoxRuntime({
+        scene: new THREE.Scene(),
+        fetchFn: async (url) =>
+          String(url).endsWith('.height.bin')
+            ? new Response(null, { status: 404 })
+            : Response.json(commitManifest),
+        loader: {
+          loadAsync: async (url: string) => {
+            const scene = new THREE.Group();
+            if (url.includes('/chunks/')) {
+              const mesh = new THREE.Mesh();
+              mesh.geometry.addEventListener('dispose', () => (releases += 1));
+              scene.add(mesh);
+            }
+            return { scene, animations: [] } as never;
+          },
+        },
+      });
+      try {
+        const world = await runtime.loadWorld('https://example.test/commit.world.json', {
+          signal: controller.signal,
+          streamSidecars: false,
+          enableAtmosphere: false,
+        });
+        const origAdd = world.root.add.bind(world.root);
+        world.root.add = (...objects: THREE.Object3D[]) => {
+          for (const obj of objects) {
+            if (obj.name.startsWith('c_')) {
+              mounted += 1;
+              now += onChunkMount(mounted);
+            }
+          }
+          return origAdd(...objects);
+        };
+        const load = Promise.all(world.manifest.chunks.map((c) => world.loadChunk(c.cx, c.cz)));
+        await verify({
+          world,
+          load,
+          abort: () => controller.abort(),
+          dispose: () => runtime.dispose(),
+          releases: () => releases,
+          mountCount: () => mounted,
+          runFrame: async () => {
+            await nextTurn();
+            assert.equal(frames.size, 1);
+            const [id, cb] = frames.entries().next().value!;
+            frames.delete(id);
+            cb(now);
+          },
+        });
+        assert.equal(frames.size, 0);
+      } finally {
+        runtime.dispose();
+        clock.mock.restore();
+      }
+    });
+
+  // Failed commit stops cleanly & clears lighting on dispose.
+  const failure = new Error('chunk mount failed');
+  await withScheduledLoad(
+    (count) => {
+      if (count === 3) throw failure;
+      return 0;
+    },
+    async ({ world, load, mountCount, dispose, runFrame }) => {
+      const rejection = assert.rejects(load, (e) => e === failure);
+      await runFrame();
+      assert.equal(mountCount(), 2);
+      assert.ok(getWorldLighting(world.root));
+      await runFrame();
+      await settlesThisTurn(rejection);
+      assert.equal(mountCount(), 3);
+      dispose();
+      assert.equal(getWorldLighting(world.root), undefined);
+    },
+  );
+  // Time/chunk commit budgets per frame.
+  await withScheduledLoad(
+    (count) => (count === 1 ? 2.5 : 0),
+    async ({ load, mountCount, runFrame }) => {
+      await runFrame();
+      assert.equal(mountCount(), 1);
+      await runFrame();
+      assert.equal(mountCount(), 3);
+      await runFrame();
+      await settlesThisTurn(load);
+      assert.equal(mountCount(), 4);
+    },
+  );
+  // Abort + dispose releases pending chunks without mounting.
+  await withScheduledLoad(
+    () => 0,
+    async ({ world, load, abort, dispose, mountCount, releases }) => {
+      await nextTurn();
+      abort();
+      dispose();
+      await settlesThisTurn(load);
+      assert.equal(mountCount(), 0);
+      assert.equal(releases(), 4);
+      assert.equal(getWorldLighting(world.root), undefined);
+    },
+  );
+  // Abort during manifest fetch.
+  const controller = new AbortController();
+  const abortRt = createAshfoxRuntime({
+    scene: new THREE.Scene(),
+    fetchFn: async (_url, init) => {
+      if (init?.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      return new Promise((_, reject) =>
+        init?.signal?.addEventListener('abort', () =>
+          reject(new DOMException('Aborted', 'AbortError')),
+        ),
+      );
+    },
+    loader: { loadAsync: async () => ({ scene: new THREE.Group(), animations: [] }) as never },
+  });
+  try {
+    const p = abortRt.loadWorld('https://example.test/commit.world.json', {
+      signal: controller.signal,
+    });
+    controller.abort();
+    await assert.rejects(p, { name: 'AbortError' });
+  } finally {
+    abortRt.dispose();
+  }
+  // Independent roots share decode concurrency slots per world & release late decodes once.
+  const gridManifest = {
+    ...VALID,
+    size: 192,
+    chunksPerAxis: 3,
+    chunks: Array.from({ length: 9 }, (_, i) => ({ cx: 2 - (i % 3), cz: 2 - Math.floor(i / 3) })),
+  };
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  const started: string[] = [];
+  let freed = 0;
+  const makeRt = () =>
+    createAshfoxRuntime({
+      scene: new THREE.Scene(),
+      fetchFn: async (url) =>
+        String(url).endsWith('.height.bin')
+          ? new Response(null, { status: 404 })
+          : Response.json(gridManifest),
+      loader: {
+        loadAsync: async (url: string) => {
+          const scene = new THREE.Group();
+          if (url.includes('/chunks/')) {
+            started.push(url.split('/').pop()!);
+            await gate;
+            const mesh = new THREE.Mesh();
+            mesh.geometry.addEventListener('dispose', () => (freed += 1));
+            scene.add(mesh);
+          }
+          return { scene, animations: [] } as never;
+        },
+      },
+    });
+  const rtA = makeRt();
+  const rtB = makeRt();
+  try {
+    const url = 'https://example.test/grid.world.json';
+    const wA = await rtA.loadWorld(url, { streamSidecars: false, enableAtmosphere: false });
+    const wB = await rtB.loadWorld(url, { streamSidecars: false, enableAtmosphere: false });
+    const pA = wA.streamAround(new THREE.Vector3(), 200);
+    const pB1 = wB.streamAround(new THREE.Vector3(), 200);
+    const pB2 = wB.streamAround(new THREE.Vector3(), 200);
+    assert.equal(started.length, 8);
+    rtA.dispose();
+    release();
+    await Promise.all([pA, pB1, pB2]);
+    await nextTurn();
+    assert.equal(freed, 4);
+    assert.equal(started.length, 13);
+    assert.equal(wB.getLoadedChunks().length, 9);
+    rtB.dispose();
+    assert.equal(freed, 13);
+  } finally {
+    rtA.dispose();
+    rtB.dispose();
+  }
+};
+
 const run = async (): Promise<void> => {
   await testInitialQuality();
   await testThreeSdkRejects();
@@ -468,6 +717,9 @@ const run = async (): Promise<void> => {
   await testSdkDecodesHeightBins();
   await testRenderCoreChunkUrlsUseWorldChunkFile();
   await testThreeSdkRejectsTruncatedHeightBin();
+  await testWorldStreamBackoff();
+  await testScheduledCommits();
+  console.log('worldwireload: wire validation, height bins, backoff & scheduled commits ok');
 };
 
 registerTest(run());

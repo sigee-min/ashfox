@@ -1,27 +1,14 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import type { AshfoxCrowdHandle, AshfoxCrowdOptions } from '../../../library/sdk/three/core/types';
-import ts from 'typescript';
 import * as THREE from 'three';
-import { generateRuntimeSdk, type GameSoundVariant } from '../../src';
+import { generateRuntimeSdk } from '../../src';
 import { dryWorld, gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 import { runBrowserModule } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
+import { loadThreeSdk, soundVariant as variant } from './harness';
 
-const REPO_ROOT = path.resolve(__dirname, '../../../..');
 type Vec3 = readonly [number, number, number];
-
-const variant = (id: string, file: string, loop: boolean, stream: boolean): GameSoundVariant => ({
-  id,
-  file,
-  durationSeconds: loop ? 8 : 0.25,
-  sampleRate: 48000,
-  channels: 1,
-  frames: loop ? 384000 : 12000,
-  playback: loop ? { kind: 'loop', startFrame: 0, endFrame: 384000 } : { kind: 'oneshot' },
-  stream,
-});
 
 const MANIFEST: RuntimeManifestFixture = {
   assets: [
@@ -114,27 +101,8 @@ const MANIFEST: RuntimeManifestFixture = {
 
 const assetIds = MANIFEST.assets.map((a) => a.id);
 const source = generateRuntimeSdk('three', assetIds)[0]!.content;
-
-const loadSdk = (): {
-  createAshfoxRuntime: (opts: Record<string, unknown>) => Runtime;
-} => {
-  const js = ts.transpileModule(source, {
-    compilerOptions: {
-      target: ts.ScriptTarget.ES2022,
-      module: ts.ModuleKind.CommonJS,
-      esModuleInterop: true,
-    },
-  }).outputText;
-  const mod = { exports: {} as Record<string, unknown> };
-  new Function('exports', 'require', 'module', js)(
-    mod.exports,
-    createRequire(path.join(REPO_ROOT, 'package.json')),
-    mod,
-  );
-  return mod.exports as {
-    createAshfoxRuntime: (opts: Record<string, unknown>) => Runtime;
-  };
-};
+const loadSdk = () =>
+  loadThreeSdk<{ createAshfoxRuntime: (opts: Record<string, unknown>) => Runtime }>(assetIds);
 
 interface Actor {
   root: THREE.Object3D;

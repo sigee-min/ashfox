@@ -21,8 +21,7 @@ import {
 } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
 
-const REPO_ROOT = path.resolve(__dirname, '../../../..');
-const readRepo = (rel: string): string => fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
+import { readRepo } from './harness';
 const near = (a: number, b: number, eps = 1e-4, label = ''): void => {
   assert.ok(Number.isFinite(a) && Math.abs(a - b) <= eps, `${label}: ${a} vs ${b} (eps=${eps})`);
 };

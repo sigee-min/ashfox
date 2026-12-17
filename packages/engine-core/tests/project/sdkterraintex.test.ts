@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { registerTest } from '../support/pending';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { registerSharedTextures } from '../../../../packages/library/sdk/three/adapters/v185';
@@ -297,6 +298,4 @@ async function run(): Promise<void> {
   }
 }
 
-(
-  globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] }
-).__ashfoxEngineTestPromises?.push(run());
+registerTest(run());

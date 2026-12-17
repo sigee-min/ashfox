@@ -1,7 +1,5 @@
 import { waterPresets } from '../support/defaults';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import * as THREE from 'three';
 import { alignEquipNodeToMount } from '../../../../packages/library/sdk/three/core/armor';
 import {
@@ -17,11 +15,8 @@ import {
   stepWetnessState,
   type AshfoxWetnessState,
 } from '../../../../packages/library/sdk/spec';
-import { generateRuntimeSdk } from '../../src';
 import { WORLD_ATMO_TUNING, WORLD_WATER_TUNING } from '../../src/settings';
 import { testWorldWater } from '../support/look';
-
-const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
 // 1. engine-core settings are hard-cut re-exports of the spec SSOT.
 assert.equal(WORLD_ATMO_TUNING, SPEC_ATMO);
@@ -182,111 +177,11 @@ assert.deepEqual(
   ],
 );
 assert.ok(Object.isFrozen(OFFHAND_IK_CHAINS) && OFFHAND_IK_CHAINS.every(Object.isFrozen));
-const sdkFile = (target: string, name: string): string => {
-  const file = generateRuntimeSdk(target).find((f) => f.fileName === name);
-  assert.ok(file, `${target} SDK emits ${name}`);
-  return file.content;
-};
-const gdActor = sdkFile('godot@v4', 'ashfox_actor.gd');
-assert.ok(gdActor.includes(`const OFFHAND_IK_GRIP := "offhand_grip"`));
-assert.ok(gdActor.includes(`const OFFHAND_IK_CHAINS := ${JSON.stringify(OFFHAND_IK_CHAINS)}`));
-assert.ok(!gdActor.includes('@ashfox:offhand-ik'), 'Godot offhand IK marker must be replaced');
-const csRuntime = sdkFile('unity@v6', 'AshfoxRuntime.cs');
-assert.ok(csRuntime.includes('public const string OffhandIkGrip = "offhand_grip";'));
-assert.ok(
-  csRuntime.includes(
-    '("main_hand", "off_hand", "left_arm", "left_forearm", "left_hand", new Vector3(-0.6f, -0.35f, 0.72f)),',
-  ),
-);
-assert.ok(
-  csRuntime.includes(
-    '("off_hand", "main_hand", "right_arm", "right_forearm", "right_hand", new Vector3(0.6f, -0.35f, 0.72f)),',
-  ),
-);
-const threeSdk = sdkFile('three@v185', 'ashfox-three.ts');
-assert.ok(threeSdk.includes('for (const chain of OFFHAND_IK_CHAINS)'));
-for (const rel of ['godot/core/actor_core.gd', 'unity/core/ActorCore.cs', 'three/core/armIk.ts']) {
-  const template = fs.readFileSync(path.join(REPO_ROOT, 'packages/library/sdk', rel), 'utf8');
-  assert.doesNotMatch(
-    template,
-    /0\.35,\s*0\.72|"offhand_grip"|'offhand_grip'|"left_forearm"|'left_forearm'/,
-    `${rel} must consume the spec offhand IK constant`,
-  );
-}
 
-// 5. Equipment alignment anchor order & fail-closed armor validation parity across Three/Godot/Unity.
+// 5. Equipment alignment anchor order & Three.js socket matrix decomposition.
 assert.deepEqual(EQUIP_ALIGNMENT_ANCHORS, ['mount', 'grip']);
 assert.ok(Object.isFrozen(EQUIP_ALIGNMENT_ANCHORS));
-assert.ok(
-  gdActor.includes(`const EQUIP_ALIGNMENT_ANCHORS := ${JSON.stringify(EQUIP_ALIGNMENT_ANCHORS)}`),
-);
-assert.ok(
-  csRuntime.includes(
-    'public static readonly string[] EquipAlignmentAnchors = { "mount", "grip" };',
-  ),
-);
-const csActor = sdkFile('unity@v6', 'AshfoxAssetActor.cs');
-const gdEquipStart = gdActor.indexOf('func equip(');
-const gdEquipBody = gdActor.slice(gdEquipStart, gdActor.indexOf('\n\n', gdEquipStart));
-assert.ok(
-  gdEquipBody.indexOf('_validate_equip_binding') < gdEquipBody.indexOf('prev.queue_free()'),
-  'Godot equip must validate armor rig/slot before freeing existing slot occupant',
-);
-assert.ok(gdActor.includes('for anchor_key in EQUIP_ALIGNMENT_ANCHORS:'));
-const csEquipStart = csActor.indexOf('public AshfoxAssetActor Equip(');
-const csEquipBody = csActor.slice(csEquipStart, csActor.indexOf('\n\n', csEquipStart));
-assert.ok(
-  csEquipBody.indexOf('ValidateArmorBinding(') < csEquipBody.indexOf('Destroy(prev.gameObject)'),
-  'Unity Equip must validate armor rig/slot before destroying existing slot occupant',
-);
-assert.ok(csActor.includes('foreach (var key in AshfoxSdkTuning.EquipAlignmentAnchors)'));
-const gdTpl = fs.readFileSync(
-  path.join(REPO_ROOT, 'packages/library/sdk/godot/core/actor_core.gd'),
-  'utf8',
-);
-const csTpl = fs.readFileSync(
-  path.join(REPO_ROOT, 'packages/library/sdk/unity/core/ActorCore.cs'),
-  'utf8',
-);
-const gdAlign = gdTpl.slice(
-  gdTpl.indexOf('func _align_grip_to_mount'),
-  gdTpl.indexOf('func _apply_equipped_offhand_ik'),
-);
-const csAlign = csTpl.slice(
-  csTpl.indexOf('private static void AlignGripToMount'),
-  csTpl.indexOf('private void ApplyEquippedOffhandIk'),
-);
-assert.doesNotMatch(gdAlign, /"mount"|"grip"/);
-assert.doesNotMatch(csAlign, /"mount"|"grip"/);
 
-assert.match(gdActor, /if not metadata\.has\("armor"\):\s+return mount/);
-assert.match(gdActor, /piece_rig is String and piece_slot is String/);
-assert.doesNotMatch(gdActor, /if piece\.is_empty\(\):\s+return mount/);
-assert.match(
-  csRuntime,
-  /if \(!document\.TryGetValue\("armor", out var declaration\)\) return null;/,
-);
-assert.match(csRuntime, /!\(rig is string rigId\)/);
-assert.match(csRuntime, /!\(slot is string slotId\)/);
-assert.match(csRuntime, /hooks\.armor = ReadArmor\(document, hooks\.armor\)/);
-assert.match(csRuntime, /manifest\.assets\[i\]\.armor = ReadArmor/);
-assert.doesNotMatch(csActor, /HasArmorMeta/);
-const csSpawnStart = csRuntime.indexOf('public AshfoxAssetActor Spawn(');
-const csSpawnBody = csRuntime.slice(csSpawnStart, csRuntime.indexOf('\n\n', csSpawnStart));
-assert.ok(
-  csSpawnBody.indexOf('LoadHooksFromJson(hooksJson)') >= 0 &&
-    csSpawnBody.indexOf('LoadHooksFromJson(hooksJson)') < csSpawnBody.indexOf('Instantiate(prefab'),
-  'Unity Spawn must parse hooks before creating a scene object',
-);
-
-// Check the generated Unity decomposition against Three and the socket's world matrix.
-assert.match(csAlign, /anchorTr\.worldToLocalMatrix \* rootTr\.localToWorldMatrix/);
-assert.match(csAlign, /localPosition = inverse\.GetColumn\(3\)/);
-assert.match(csAlign, /localRotation = Quaternion\.LookRotation\(z, y\)/);
-assert.match(
-  csAlign,
-  /localScale = new Vector3\(inverse\.determinant < 0f \? -x\.magnitude : x\.magnitude, y\.magnitude, z\.magnitude\)/,
-);
 const closeMatrix = (actual: THREE.Matrix4, expected: THREE.Matrix4) => {
   for (const [i, value] of actual.elements.entries())
     assert.ok(

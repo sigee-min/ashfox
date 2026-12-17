@@ -368,6 +368,70 @@ const runAerialFloraWebgl = async (): Promise<void> => {
   assert.ok(highFog[3] < lowFog[3] && mistFog[3] > lowFog[3]);
   assert.ok(lowFog[0] - lowFog[2] > coolFog[0] - coolFog[2]);
 
+  // Physical sky zenith/horizon tint, monotonicity, night floor, tiered clouds (0..3) & height fog optical depth on real WebGL2.
+  const sunDir = (elDeg: number, azDeg = 210): V3 => {
+    const el = (elDeg * Math.PI) / 180;
+    const az = (azDeg * Math.PI) / 180;
+    return [Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)];
+  };
+  const lum = (r: readonly number[]) => r[0]! * 0.2126 + r[1]! * 0.7152 + r[2]! * 0.0722;
+  const skyExprs: string[] = [
+    `vec4(ashfoxEvalPhysicalSky(vec3(0.0,1.0,0.0), ${gv(sunDir(55))}, vec3(1.0,0.96,0.9), vec3(0.065,0.216,0.584), vec3(0.624,0.776,0.929), 0.25, 0.35), 1.0)`,
+    `vec4(ashfoxEvalPhysicalSky(normalize(vec3(-0.5,0.04,-0.866)), ${gv(sunDir(55))}, vec3(1.0,0.96,0.9), vec3(0.065,0.216,0.584), vec3(0.624,0.776,0.929), 0.25, 0.35), 1.0)`,
+    `vec4(ashfoxEvalPhysicalSky(vec3(0.0,1.0,0.0), ${gv(sunDir(2, 235))}, vec3(1.0,0.96,0.9), vec3(0.065,0.107,0.262), vec3(1.0,0.539,0.216), 0.35, 0.65), 1.0)`,
+    `vec4(ashfoxEvalPhysicalSky(normalize(vec3(-0.819,0.04,-0.574)), ${gv(sunDir(2, 235))}, vec3(1.0,0.96,0.9), vec3(0.065,0.107,0.262), vec3(1.0,0.539,0.216), 0.35, 0.65), 1.0)`,
+    ...[-14, 0, 25, 70].map(
+      (el) =>
+        `vec4(ashfoxEvalPhysicalSky(vec3(0.0,1.0,0.0), ${gv(sunDir(el))}, vec3(1.0,0.96,0.9), vec3(0.02,0.03,0.05), vec3(0.02,0.03,0.05), 0.25, 0.35), 1.0)`,
+    ),
+    `ashfoxEvalCloudLayers(2, vec3(0.0,-0.1,1.0), ${gv(sunDir(40))}, vec3(1.0,0.95,0.88), vec3(0.6,0.72,0.85), vec3(0.18,0.38,0.72), 0.6, 220.0, 10.0)`,
+    `ashfoxEvalCloudLayers(0, vec3(0.0,0.5,0.86), ${gv(sunDir(40))}, vec3(1.0,0.95,0.88), vec3(0.6,0.72,0.85), vec3(0.18,0.38,0.72), 0.6, 220.0, 10.0)`,
+    ...[1, 2, 3].map(
+      (l) =>
+        `ashfoxEvalCloudLayers(${l}, normalize(vec3(0.35,0.55,0.75)), ${gv(sunDir(40))}, vec3(1.0,0.95,0.88), vec3(0.6,0.72,0.85), vec3(0.18,0.38,0.72), 0.65, 220.0, 12.0)`,
+    ),
+    `vec4(ashfoxHeightFogOpticalDepth(0.0,10.0,10.0,0.0,0.002,0.015), ashfoxHeightFogOpticalDepth(100.0,10.0,10.0,0.0,0.002,0.015), ashfoxHeightFogOpticalDepth(200.0,-20.0,40.0,0.0,0.002,0.01), ashfoxHeightFogOpticalDepth(200.0,40.0,-20.0,0.0,0.002,0.01))`,
+    `ashfoxEvalAerialFog(120.0, 2.0, 2.0, 0.0, 0.002, 0.015, 0.0, 0.0, vec3(0.45,0.58,0.75), 1.0, 0.0)`,
+    `ashfoxEvalAerialFog(120.0, 2.0, 2.0, 0.0, 0.002, 0.015, 0.0, 0.0, vec3(0.45,0.58,0.75), 0.0, 1.0)`,
+  ];
+  const [skyRows] = await runWebgl2Probes([
+    {
+      label: 'sky-phase5',
+      glsl: emitGlslCore('noise', 'sky', 'aerial'),
+      main: probeSwitch(skyExprs),
+      count: skyExprs.length,
+    },
+  ]);
+  const [
+    zNoon,
+    hNoon,
+    zLow,
+    hLow,
+    mNight,
+    mHor,
+    mMid,
+    mHigh,
+    cBelow,
+    cZero,
+    c1,
+    c2,
+    c3,
+    fogOd,
+    dryAir,
+    caveAir,
+  ] = skyRows!;
+  assert.ok(zNoon![2]! / zNoon![0]! > hNoon![2]! / hNoon![0]!, 'zenith bluer than horizon at noon');
+  assert.ok(hLow![0]! / hLow![2]! > zLow![0]! / zLow![2]!, 'horizon redder than zenith at low sun');
+  assert.ok(lum(mNight!) >= 0.03 && lum(mNight!) <= 0.12, `night sky lum ${lum(mNight!)}`);
+  assert.ok(lum(mHigh!) >= lum(mMid!) && lum(mMid!) >= lum(mHor!) && lum(mHor!) >= lum(mNight!));
+  assert.deepEqual([...cBelow!], [0, 0, 0, 0]);
+  assert.deepEqual([...cZero!], [0, 0, 0, 0]);
+  assert.ok(c1![3]! >= 0 && c2![3]! >= c1![3]! && c3![3]! >= c2![3]! && c3![3]! > 0);
+  assert.equal(fogOd![0], 0);
+  assert.ok(Math.abs(fogOd![1]! - 0.2 * Math.exp(-0.15)) < 1e-4);
+  assert.ok(Math.abs(fogOd![2]! - fogOd![3]!) < 1e-5, 'height fog optical depth symmetric');
+  assert.ok(lum(caveAir!) < lum(dryAir!) * 0.2, 'cave aerial fog attenuated');
+
   const expectedFades = [1, 1, 0.5, 0, 0];
   fadeDists.forEach((d, i) => {
     assert.ok(Math.abs(floraRows![i]![0] - expectedFades[i]!) < 1e-5, `fade at ${d}m`);

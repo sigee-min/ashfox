@@ -10,6 +10,7 @@ import {
 } from '../../../library/sdk/three/adapters/v185';
 import { worldModelBindings } from '../../../../packages/library/sdk/spec/lifeModels';
 import assert from 'node:assert/strict';
+import { registerTest } from '../support/pending';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -601,6 +602,4 @@ const pending = (async () => {
   await testParallelWorldBuild();
   await testStandaloneModelBucket();
 })();
-const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
-  .__ashfoxEngineTestPromises;
-if (Array.isArray(bucket)) bucket.push(pending);
+registerTest(pending);

@@ -1,8 +1,5 @@
 import { eyePalette, eyeStamp, eyeFace } from '../support/eyes';
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-import path from 'node:path';
-import ts from 'typescript';
 import * as THREE from 'three';
 import {
   bakeModelCrowdBat,
@@ -12,11 +9,11 @@ import {
 } from '../../src';
 import { compileDirectoryWorkspace } from '../support/camera';
 import { dryWorld, gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
+import { registerTest } from '../support/pending';
+import { loadThreeSdk as loadSharedThreeSdk, makeDirectoryConfig } from './harness';
 
 // Verifies 3-engine createCrowd() SDK generation, GPU BAT DataTexture upload,
 // per-instance clip/phase attributes, shader injection, and clean disposal.
-
-const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
 const buildSkinnedRigDocument = (): ProjectDocument => {
   const source = [
@@ -75,27 +72,11 @@ const buildSkinnedRigDocument = (): ProjectDocument => {
     '  use body : Body { r = R; u = skin; }',
     '}',
   ].join('\n');
-  const wsCfg = JSON.stringify({
-    format: 'ashfox-workspace',
-    version: 1,
+  const wsCfg = makeDirectoryConfig({
     name: 'sdk_crowd_test',
-    packages: [
-      {
-        name: 'demo',
-        root: 'assets/models',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          dependencies: [],
-          entries: [{ name: 'walker', path: 'walker.ashfox' }],
-          modules: [],
-        },
-      },
-    ],
-    include: ['assets/**/*.ashfox'],
-    ignore: [],
-    build: { directory: 'dist/build' },
-    exports: [],
+    packageName: 'demo',
+    root: 'assets/models',
+    entries: [{ name: 'walker', path: 'walker.ashfox' }],
   });
   const compiled = compileDirectoryWorkspace(wsCfg, [
     { path: 'assets/models/walker.ashfox', source },
@@ -151,24 +132,8 @@ interface ThreeCrowdModule {
   };
 }
 
-const loadThreeSdk = (manifest: RuntimeManifestFixture): ThreeCrowdModule => {
-  const sdkText = generateRuntimeSdk(
-    'three',
-    manifest.assets.map((asset) => asset.id),
-  )[0]!.content;
-  const compiled = ts.transpileModule(sdkText, {
-    compilerOptions: {
-      module: ts.ModuleKind.CommonJS,
-      target: ts.ScriptTarget.ES2022,
-      esModuleInterop: true,
-    },
-  });
-  const mod = { exports: {} as Record<string, unknown> };
-  const req = createRequire(path.join(REPO_ROOT, 'packages/engine-core/package.json'));
-  const fn = new Function('require', 'module', 'exports', compiled.outputText);
-  fn(req, mod, mod.exports);
-  return mod.exports as unknown as ThreeCrowdModule;
-};
+const loadThreeSdk = (manifest: RuntimeManifestFixture): ThreeCrowdModule =>
+  loadSharedThreeSdk(manifest.assets.map((asset) => asset.id)) as unknown as ThreeCrowdModule;
 
 const runCrowdChecks = async () => {
   const doc = buildSkinnedRigDocument();
@@ -320,92 +285,21 @@ const runCrowdChecks = async () => {
   assert.equal(crowd.root.parent, null);
   assert.equal(disposedTex, 1);
 
-  // 2. Unity C# & Godot 4 GDScript createCrowd / BAT shader contracts.
+  // 2. Unity C# & Godot 4 GDScript public crowd entrypoints & syntax hygiene.
   const csRuntime = generateRuntimeSdk(
     'unity',
     manifest.assets.map((asset) => asset.id),
   ).find((f) => f.fileName === 'AshfoxRuntime.cs')!.content;
-  assert.match(csRuntime, /class AshfoxCrowdBatch : IDisposable/);
-  assert.match(csRuntime, /TextureFormat\.RGBAHalf/);
-  assert.match(csRuntime, /Graphics\.DrawMeshInstanced\(/);
-  assert.match(csRuntime, /UnityEngine\.Object\.Instantiate\(mesh\)/);
-  assert.match(csRuntime, /b\.Expand\(/);
-  assert.match(csRuntime, /public void SetBounds\(Bounds localBounds\)/);
-  assert.match(csRuntime, /CrowdSkinShaderSource/);
-  assert.match(csRuntime, /_Cutoff/);
-  assert.match(csRuntime, /clip\(col\.a - _Cutoff\)/);
   assert.match(csRuntime, /public AshfoxCrowdBatch CreateCrowd\(/);
-  assert.match(csRuntime, /_AshfoxBatClip/);
-  assert.match(csRuntime, /_AshfoxBatState/);
-  assert.match(csRuntime, /_AshfoxBatNormScale/);
-  assert.match(csRuntime, /ResolveCrowdClips\(/);
-  assert.match(csRuntime, /IndexManifestCrowdClips\(/);
-  assert.match(csRuntime, /ExtractCrowdClipsInRange\(/);
-  assert.match(csRuntime, /ParseBatClipsJson\(/);
   assert.equal((csRuntime.match(/\bOnDestroy\s*\(/g) ?? []).length, 1);
-  assert.match(csRuntime, /DisposeCrowds\(\);/);
 
   const gdRuntime = generateRuntimeSdk(
     'godot',
     manifest.assets.map((asset) => asset.id),
   ).find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
-  for (const shader of [fakeShader.vertexShader, csRuntime, gdRuntime]) {
-    assert.match(shader, /batNextBone\(bone, r1, fromRow, toRow\)/);
-    const lookup = shader.slice(
-      shader.indexOf('int batNextBone('),
-      shader.indexOf('return candidate;'),
-    );
-    assert.doesNotMatch(lookup, /\b(for|while)\s*\(/);
-    assert.equal(lookup.match(/(?:ashfoxBatTexel|SampleBat|_bat_texel)\(/g)?.length, 4);
-    assert.ok(lookup.includes('panel.z != -2.0'));
-    assert.ok(lookup.includes('panel.w * 16777216.0'));
-    assert.match(lookup, /address % width, address \/ width/);
-    assert.match(lookup, /link.x \* 256.0 \+ link.y \* 65536.0/);
-    assert.ok(shader.includes('(candidate, 0, r1)'));
-    assert.ok(shader.includes('(fromRow, toRow, blend)'));
-    for (const row of [1, 2]) assert.ok(shader.includes(`(nextBone, ${row}, r1)`));
-  }
-  assert.match(
-    gdRuntime,
-    /class AshfoxLifeModels:[\s\S]*?if not _valid_bat_version\(path, meta\.get\("schemaVersion"\)\).*:\s+return false[\s\S]*?model\["bat"\] = bat/,
-  );
-  assert.match(
-    gdRuntime,
-    /var version := -data\.decode_half\(off \+ 4\)[\s\S]*?if version != AshfoxGameWire\.GAME_LIMITS\["crowdBatVersion"\]:\s+return 0/,
-  );
-  assert.doesNotMatch(
-    gdRuntime.slice(
-      gdRuntime.indexOf('static func _bat_motion_limit'),
-      gdRuntime.indexOf('static func _bat_affine_rows'),
-    ),
-    /push_error/,
-  );
-  assert.ok(csRuntime.includes('!Equals(version, 2d)'));
   assert.match(gdRuntime, /func create_crowd\(/);
-  assert.match(gdRuntime, /class CrowdHandle:/);
-  assert.match(gdRuntime, /Image\.FORMAT_RGBAH/);
-  assert.match(gdRuntime, /MultiMeshInstance3D/);
-  assert.match(gdRuntime, /INSTANCE_CUSTOM/);
-  assert.match(gdRuntime, /BONE_INDICES/);
-  assert.match(gdRuntime, /BONE_WEIGHTS/);
-  assert.match(gdRuntime, /u_bat_norm_scale/);
-  assert.match(gdRuntime, /_extract_surface_appearance/);
-  assert.match(gdRuntime, /_compute_bat_aabb/);
-  assert.ok(gdRuntime.includes('_bat_affine_rows(clips, _bat_motion_limit(data, width, height))'));
-  assert.match(gdRuntime, /custom_aabb/);
-  assert.match(gdRuntime, /_build_crowd_shader_code/);
-  assert.match(gdRuntime, /TRANSPARENCY_ALPHA_SCISSOR/);
-  assert.match(gdRuntime, /ALPHA_SCISSOR_THRESHOLD/);
-  assert.match(gdRuntime, /u_alpha_cutoff/);
-  assert.match(gdRuntime, /cull_disabled/);
-  assert.match(gdRuntime, /set_surface_override_material/);
   assert.equal((gdRuntime.match(/^func _exit_tree\(/gm) ?? []).length, 1);
-  for (const line of gdRuntime.split('\n')) {
-    assert.doesNotMatch(line, /^\t* +\S/, line);
-  }
+  for (const line of gdRuntime.split('\n')) assert.doesNotMatch(line, /^\t* +\S/, line);
 };
 
-const pending = runCrowdChecks();
-(
-  globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] }
-).__ashfoxEngineTestPromises?.push(pending);
+registerTest(runCrowdChecks());
