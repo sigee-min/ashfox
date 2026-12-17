@@ -17,7 +17,7 @@ import {
   WORLD_SKY_EDGE_ATTRIBUTE,
   type WorldAtmosphereWire,
 } from '../../spec/worldManifest';
-import { threeAdapter, type ThreeCsm } from './adapter';
+import { threeAdapter, type ThreeCsm, type ThreeSkyEnvironmentBaker } from './adapter';
 import { getWorldLighting } from './worldLights';
 import type { WorldVolumeLighting } from './worldVolume';
 import { WorldCascades } from './worldCascades';
@@ -893,7 +893,9 @@ export function createAshfoxWorldAtmosphere(
   let enabled = false;
   let fog: THREE.FogExp2 | null = null;
   let envRT: THREE.WebGLRenderTarget | null = null;
+  let envBaker: ThreeSkyEnvironmentBaker | null = null;
   let lastBakedKey: string | null = null;
+  let pendingBake = false;
   let stateSaved = false;
   let savedEnv: THREE.Texture | null = null;
   let savedEnvIntensity = 1;
@@ -962,7 +964,10 @@ export function createAshfoxWorldAtmosphere(
       ['skyBounce', skyBounceColor.toArray()],
       ['groundBounce', groundBounceColor.toArray()],
     ]);
-    if (!force && lastBakedKey === key && envRT) return;
+    if (!force && lastBakedKey === key && envRT) {
+      pendingBake = false;
+      return;
+    }
     envRT?.dispose();
     envRT = null;
     const envScene = new THREE.Scene();
@@ -979,8 +984,10 @@ export function createAshfoxWorldAtmosphere(
       time.value = 0;
       uZenith.lerp(skyBounceColor, 0.35);
       uGround.lerp(groundBounceColor, 0.45);
-      envRT = threeAdapter().materialHooks.bakeSkyEnvironment(renderer, envScene);
+      envBaker ??= threeAdapter().materialHooks.createSkyEnvironmentBaker(renderer);
+      envRT = envBaker.bake(envScene);
       lastBakedKey = key;
+      pendingBake = false;
     } finally {
       time.value = savedTime;
       uZenith.copy(savedZenith);
@@ -1237,6 +1244,7 @@ export function createAshfoxWorldAtmosphere(
         savedExposure = renderer ? renderer.toneMappingExposure : null;
         stateSaved = true;
       }
+      if (pendingBake || !envRT) bakeEnvironment();
       if (envRT) {
         scene.environment = envRT.texture;
         scene.environmentIntensity = environmentIntensity;
@@ -1268,10 +1276,12 @@ export function createAshfoxWorldAtmosphere(
       const meta = readWorldAtmoMeta(root);
       worldSize = typeof meta?.size === 'number' && meta.size > 0 ? meta.size : 0;
       fog = null;
+      envRT?.dispose();
+      envRT = null;
       lastBakedKey = null;
+      pendingBake = true;
       applyStage(resolveWorldAtmoStage(meta?.worldState, undefined, tuning, meta?.atmosphere));
       if (camera) ensureCsm(camera);
-      bakeEnvironment(true);
       prepareMeshes(root);
       attached = true;
       if (enabled) applyEnabled();
@@ -1291,7 +1301,10 @@ export function createAshfoxWorldAtmosphere(
       fog = null;
       envRT?.dispose();
       envRT = null;
+      envBaker?.dispose();
+      envBaker = null;
       lastBakedKey = null;
+      pendingBake = false;
       csm?.remove();
       for (const light of csm?.lights ?? []) light.dispose();
       csm?.dispose();
@@ -1335,8 +1348,12 @@ export function createAshfoxWorldAtmosphere(
       if (worldRoot && plain.stage) getWorldLighting(worldRoot)?.setStage(plain.stage);
       syncVariantEmissive(variantStore);
       if (opts?.bake) {
-        bakeEnvironment();
-        if (enabled) applyEnabled();
+        if (enabled) {
+          bakeEnvironment();
+          applyEnabled();
+        } else {
+          pendingBake = true;
+        }
       }
     },
     resetStage() {
@@ -1346,14 +1363,22 @@ export function createAshfoxWorldAtmosphere(
       applyStage(stage, 1);
       if (worldRoot) getWorldLighting(worldRoot)?.setStage(stage.stage);
       syncVariantEmissive(variantStore);
-      bakeEnvironment();
-      if (enabled) applyEnabled();
+      if (enabled) {
+        bakeEnvironment();
+        applyEnabled();
+      } else {
+        pendingBake = true;
+      }
       return true;
     },
     rebake: () => {
-      if (attached) {
+      if (!attached) return;
+      if (enabled) {
         bakeEnvironment(true);
-        if (enabled) applyEnabled();
+        applyEnabled();
+      } else {
+        lastBakedKey = null;
+        pendingBake = true;
       }
     },
     isAttached: () => attached,

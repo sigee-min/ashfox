@@ -76,12 +76,18 @@ export interface ThreeRendererBridge {
   setColorSpace(texture: THREE.Texture, srgb: boolean): void;
 }
 
+/** Reusable sky-environment cubemap + PMREM baker owned by one atmosphere instance. */
+export interface ThreeSkyEnvironmentBaker {
+  bake(scene: THREE.Scene): THREE.WebGLRenderTarget;
+  dispose(): void;
+}
+
 /** Material program hooks, environment prefiltering, cascaded shadows and array textures. */
 export interface ThreeMaterialHookBridge {
   read(material: THREE.Material): ThreeProgramHook;
   readDefaults(): ThreeProgramHook;
   install(material: THREE.Material, hook: ThreeProgramHook): void;
-  bakeSkyEnvironment(renderer: THREE.WebGLRenderer, scene: THREE.Scene): THREE.WebGLRenderTarget;
+  createSkyEnvironmentBaker(renderer: THREE.WebGLRenderer): ThreeSkyEnvironmentBaker;
   createCsm(params: ConstructorParameters<typeof CSM>[0]): CSM;
   createArrayTexture(data: Uint8Array, size: number, layers: number): THREE.DataArrayTexture;
 }
