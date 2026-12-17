@@ -18,7 +18,6 @@ Shader "Ashfox/WorldTerrainArray"
     {
         Tags { "RenderType"="Opaque" "RenderPipeline"="UniversalPipeline" }
         HLSLINCLUDE
-            // @ashfox:ssr-receiver
             // @ashfox:tuning
             TEXTURE2D_ARRAY(_BaseArr); SAMPLER(sampler_BaseArr);
             TEXTURE2D_ARRAY(_OrmhArr); SAMPLER(sampler_OrmhArr);

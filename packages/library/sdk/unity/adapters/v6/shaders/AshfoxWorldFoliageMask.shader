@@ -15,7 +15,6 @@ Shader "Ashfox/WorldFoliageMask"
         Cull Off
         AlphaToMask On
         HLSLINCLUDE
-            // @ashfox:ssr-receiver
             #include "UnityCG.cginc"
             #include "AutoLight.cginc"
             // @ashfox:tuning
@@ -350,7 +349,7 @@ Shader "Ashfox/WorldFoliageMask"
                         float4(ASHFOX_WET_POROSITY_DARKEN, ASHFOX_WET_ROUGHNESS_DROP, ASHFOX_WET_MIN_ROUGHNESS, ASHFOX_WET_NORMAL_FLATTEN)
                     );
                 }
-                if (receiver) return float4(n, ashfoxSsrReceiverWeight(wetRough, n.y));
+                if (receiver) return float4(n, 0.0);
                 float ndl = saturate(dot(n, sunDir) * 0.5 + 0.5);
                 float hemiUp = 0.5 + 0.5 * n.y;
                 float3 sssHalf = normalize(sunDir + n * 0.45);

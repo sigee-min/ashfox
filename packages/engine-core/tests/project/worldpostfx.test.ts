@@ -4,17 +4,11 @@ import {
   LOOK_QUALITY_TIERS,
   type LookQualityTier,
 } from '../../../../packages/library/sdk/spec/look';
-import { gradeShader } from '../../src/sdk/grade';
 import { runBrowserModule } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
 
-// 1. Pure data: float3/vec3 gradeShader projection parity & per-tier quality specs.
+// 1. Pure data: per-tier quality specs.
 {
-  assert.equal(
-    gradeShader('float3').replaceAll('float3', 'vec3'),
-    gradeShader('vec3'),
-    'HLSL/GLSL grade projection parity',
-  );
   for (const [tier, msaa, ao, bloom, volSteps] of [
     ['ultra', 4, 0.5, 5, 24],
     ['high', 4, 0.5, 3, 24],
@@ -68,7 +62,7 @@ const runSkyWebgl = async (): Promise<void> => {
     assert.equal(px[3], 255, `sky mode ${mode} opaque`);
     assert.ok(px[0]! + px[1]! + px[2]! > 30, `sky mode ${mode} non-black`);
   }
-  console.log('worldpostfx: gradeShader parity + quality specs + direct WebGL2 sky verified');
+  console.log('worldpostfx: quality specs + direct WebGL2 sky verified');
 };
 
 registerTest(runSkyWebgl());

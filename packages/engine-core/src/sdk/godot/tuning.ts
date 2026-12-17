@@ -1,5 +1,4 @@
 import {
-  NATIVE_AERIAL_FAR_M,
   godotTerrainBindings,
   godotSurfaceConstants,
   shaderDefines,
@@ -85,7 +84,6 @@ export const buildGodotRuntimeTuningConsts = (): string => {
   const blendEntries = Object.entries(VFX_RUNTIME_BLEND)
     .map(([mode, b]) => `"${mode}": BaseMaterial3D.${b.godot}`)
     .join(', ');
-  const uwTint = T.underwaterTint.map(f).join(', ');
   return [
     `const VFX_BLEND_MODES := { ${blendEntries} }`,
     `const ASHFOX_VFX_ELEMENT_PREFIX := ${JSON.stringify(VFX_ELEMENT_MATERIAL_PREFIX)}`,
@@ -97,7 +95,6 @@ export const buildGodotRuntimeTuningConsts = (): string => {
     `const LOOK_QUALITY_TIERS := ${JSON.stringify(LOOK_QUALITY_TIERS)}`,
     `const WORLD_POINT_LIGHT := ${JSON.stringify(WORLD_POINT_LIGHT)}`,
     `const FIXTURE_WEIGHTS := ${JSON.stringify(Object.fromEntries(worldLightFixtures.entries()))}`,
-    `const AERIAL_FAR_M := ${NATIVE_AERIAL_FAR_M}.0`,
     `const WORLD_ATMO_TUNING := ${JSON.stringify(A)}`,
     `const WEATHER_TUNING := ${JSON.stringify(WEATHER_TUNING)}`,
     `const MAX_SHADOW_LIGHTS := ${maxShadowLights}`,
@@ -106,7 +103,6 @@ export const buildGodotRuntimeTuningConsts = (): string => {
     `const FACE_NEAR := ${f(POINT_SHADOW_NEAR_M)}`,
     `const FACE_AGE := ${POINT_SHADOW_MAX_AGE}`,
     `const FADE_FRAMES := ${POINT_SHADOW_FADE_FRAMES}`,
-    `const ASHFOX_UW_TINT_COLOR := Color(${uwTint})`,
     `const ASHFOX_ENCOUNTER_SEED_MIX: int = 0x${ENCOUNTER_SEED_MIX.toString(16).toUpperCase()}`,
     `const ASHFOX_ENCOUNTER_XA: int = ${xa}`,
     `const ASHFOX_ENCOUNTER_XB: int = ${xb}`,

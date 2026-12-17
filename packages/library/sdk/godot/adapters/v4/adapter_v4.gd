@@ -1,4 +1,4 @@
-# Layer 3 Godot 4 adapter bridge: ShaderMaterial, SubViewport, DirectionalLight3D, WorldEnvironment, Texture2DArray, MultiMeshInstance3D, AudioStreamPlayer3D, and Skeleton3D/AnimationPlayer pose hooks.
+# Layer 3 Godot 4 adapter bridge: ShaderMaterial, SubViewport, DirectionalLight3D, Texture2DArray, MultiMeshInstance3D, AudioStreamPlayer3D, and Skeleton3D/AnimationPlayer pose hooks.
 # @ashfox:adapter-runtime-start
 func configure_audio_player(sound_id: String, player: AudioStreamPlayer3D, one_shot: bool = false) -> bool:
 	var stream: AudioStream = _audio_stream(sound_id)
@@ -264,12 +264,6 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 		sm.set_shader_parameter("sun_dir", sun_dir.normalized())
 		return sm
 
-	func _ensure_cloud_lut() -> void:
-		if _cloud_lut == null:
-			_cloud_lut = AshfoxWorldBatch.build_cloud_lut_texture()
-		if _sky_mat != null:
-			_sky_mat.set_shader_parameter("cloud_lut", _cloud_lut)
-
 	func _apply_aerial_params_to_mat(sm: ShaderMaterial) -> void:
 		sm.set_shader_parameter("uCloudCoverage", _look.clouds.coverage)
 		sm.set_shader_parameter("uSkyIrradiance", Vector3(_look.skyBounceRgb[0], _look.skyBounceRgb[1], _look.skyBounceRgb[2]))
@@ -340,24 +334,12 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 	func _push_water_param(param: String, val: Variant) -> void:
 		_deliver(_water_shader_mats, Callable(), param, val)
 
-	func _push_sky_param(param: String, val: Variant) -> void:
-		if _sky_mat != null:
-			_sky_mat.set_shader_parameter(param, val)
-
 	static func _apply_subterranean_params_to_mat(sm: ShaderMaterial, info: Dictionary) -> void:
 		sm.set_shader_parameter("sub_opening_count", info["oc"])
 		sm.set_shader_parameter("sub_openings", info["openings"])
 		sm.set_shader_parameter("sub_zone_count", info["zc"])
 		sm.set_shader_parameter("sub_zones_xz", info["xz"])
 		sm.set_shader_parameter("sub_zones_y", info["y"])
-
-	func _apply_underwater_fog(uw: float) -> void:
-		var mix := uw if uw > 0.01 else 0.0
-		if mix == _underwater_mix:
-			return
-		_underwater_mix = mix
-		if _world_env != null and _world_env.environment != null:
-			_bind_fog(_world_env.environment, mix)
 
 # @ashfox:terrain
 # @ashfox:adapter-world-end

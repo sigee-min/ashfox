@@ -28,7 +28,7 @@
             props.SetBuffer("_Slots", view.instances);
             props.SetMatrix("_Root", Root.transform.localToWorldMatrix);
             props.SetVector("_Eye", view.eye);
-            props.SetVector("_Motion", new Vector4(_skyTime, -_windSpeed * tuning.windCouplingScale,
+            props.SetVector("_Motion", new Vector4(_ambientTime, -_windSpeed * tuning.windCouplingScale,
                 tuning.curlFrequency, _tier.ambientDistanceM));
             props.SetVector("_Fade", new Vector4(tuning.softFadeStartM, tuning.softFadeEndM,
                 tuning.distanceFadeStartM, tuning.distanceFadeEndM));

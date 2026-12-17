@@ -364,8 +364,6 @@
 	func update_atmosphere(dt: float) -> void:
 		if _disposed or dt <= 0.0:
 			return
-		_sky_time += dt
-		_push_sky_param("sky_time", _sky_time)
 		update_wetness(dt)
 
 	func update_underwater_optics(main_cam: Camera3D, water_y: float = NAN) -> float:
@@ -378,7 +376,6 @@
 		var t: float = clampf((_water_plane_y + 0.08 - main_cam.global_position.y) / 0.20, 0.0, 1.0)
 		var uw: float = t * t * (3.0 - 2.0 * t)
 		_push_water_param("underwater_factor", uw)
-		_apply_underwater_fog(uw)
 		return uw
 
 	func _bind_surface_layers(sm: ShaderMaterial, atlas: Dictionary) -> void:

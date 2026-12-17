@@ -138,14 +138,8 @@ const run = async (): Promise<void> => {
   assert.match(csRuntime, /120\.0/);
   assert.match(csRuntime, /UpdateUnderwaterOptics/);
   assert.match(csRuntime, /BindTerrainPom/);
-  assert.match(
-    csRuntime,
-    /_savedFogEnabled = RenderSettings\.fog; _savedFogMode = RenderSettings\.fogMode;/,
-  );
-  assert.match(
-    csRuntime,
-    /RenderSettings\.fog = _savedFogEnabled; RenderSettings\.fogMode = _savedFogMode;/,
-  );
+  assert.match(csRuntime, /Shader\.SetGlobalFloat\("_AshfoxUnderwater", uw\)/);
+  assert.doesNotMatch(csRuntime, /RenderSettings\.fog/);
   const csTerrain = sdks.unity.find(
     (f) => f.fileName === 'AshfoxWorldTerrainArray.shader',
   )!.content;

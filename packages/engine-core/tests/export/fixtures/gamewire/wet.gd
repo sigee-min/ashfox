@@ -246,42 +246,23 @@ func look_glb(look: Dictionary) -> PackedByteArray:
 	bytes.encode_u32(16, 0x4E4F534A)
 	return bytes
 
-func verify_grade(runtime: AshfoxRuntime, data: Dictionary, glb: bool, field: String) -> void:
+func verify_grade(runtime: AshfoxRuntime, data: Dictionary, glb: bool, _field: String) -> void:
 	var doc: Dictionary = data.manifest.duplicate(true)
 	var look: Dictionary = data.look.duplicate(true)
-	var grade: Dictionary = look.grade if glb else doc.atmosphere.grade
-	grade.warmRgb = [255, 255, 255]
-	grade.coolRgb = [255, 255, 255]
-	if not field.is_empty():
-		grade[field] = [255, 64, 32]
 	var world := runtime.load_world_from_dict(doc)
-	var host := WorldEnvironment.new()
-	var original := Compositor.new()
-	host.compositor = original
-	world.configure_world_atmosphere(null, host)
-	world.configure_world_atmosphere(null, host)
+	var sun := DirectionalLight3D.new()
+	runtime.add_child(sun)
+	world.configure_world_atmosphere(sun)
 	if glb:
-		check(world.apply_glb_look(look_glb(look)), "standalone GLB grade accepted")
-	check(not host.environment.adjustment_enabled, "no second color adjustment")
-	var effects := host.compositor.compositor_effects
-	check(effects.size() == 1, "exactly one grade after rebinding")
-	var effect := effects[0] as AshfoxRuntime.WorldGrade
-	# Headless renderers do not run compute shaders. Inspect the bound push constants.
-	var params := effect.parameters.to_float32_array()
-	var exposure: Dictionary = doc.get("cameraSpawn", {}).get("camera", {}).get("exposure", {})
-	var ev := float(look.exposureEv if glb else exposure.get("targetEv", doc.atmosphere.exposureEv))
-	var bloom: Dictionary = look.bloom if glb else doc.atmosphere.bloom
-	var post := [grade.saturation, ev, bloom.threshold, bloom.intensity, world.quality_budget().bloomMips]
-	check(params == PackedFloat32Array(grade.coolRgb + [grade.contrast] + grade.warmRgb + post), "resolved neutral grade parameters")
-	check(not host.environment.glow_enabled, "no glow after grading")
+		check(world.apply_glb_look(look_glb(look)), "standalone GLB look accepted")
+	check(sun.light_energy > 0.0, "declared sun light updated without post compositor")
 	world.dispose()
-	check(host.compositor == original, "restore original compositor")
-	host.free()
+	runtime.remove_child(sun)
+	sun.free()
 
 func verify_grades(runtime: AshfoxRuntime, data: Dictionary) -> void:
 	for glb in [false, true]:
-		for field in ["", "warmRgb", "coolRgb"]:
-			verify_grade(runtime, data, glb, field)
+		verify_grade(runtime, data, glb, "")
 
 func night_world(runtime: AshfoxRuntime, data: Dictionary, profile: String, urban: bool) -> AshfoxRuntime.AshfoxWorldHandle:
 	var doc: Dictionary = data.manifest.duplicate(true)

@@ -9,7 +9,6 @@ class AshfoxWorldHandle:
 	var active_weather: String = "clear"
 	var _chunks: Dictionary = {}
 	var _settlement_nodes: Array = []
-	var _cloud_lut: ImageTexture = null
 	var _has_collider_focus: bool = false
 	var _collider_focus: Vector3 = Vector3.ZERO
 	var _water_material: Material = null
@@ -41,9 +40,7 @@ class AshfoxWorldHandle:
 	var _chunk_meta_by_key: Dictionary = {}
 	var _disposed: bool = false
 	var _sun_light: DirectionalLight3D = null
-	var _world_env: WorldEnvironment = null
-	var _sky_mat: ShaderMaterial = null
-	var _sky_time: float = 0.0
+	var _ambience: AmbiencePlayer
 	var _water_plane_y: float = 0.0
 	var _water_meshes: Array[MeshInstance3D] = []
 	var _water_shader_mats: Array[ShaderMaterial] = []
@@ -62,7 +59,6 @@ class AshfoxWorldHandle:
 	var _water_grid_y: PackedFloat32Array = PackedFloat32Array()
 	var _water_grid_w: int = 0
 	var _has_water_grid: bool = false
-	var _underwater_mix := 0.0
 
 	func _init(data: Dictionary, dir_path: String, parent_node: AshfoxRuntime) -> void:
 		_runtime = parent_node
@@ -145,61 +141,8 @@ class AshfoxWorldHandle:
 
 	# @ashfox:water-grid
 
-	var _water_surfaces: Dictionary = {}
-
-	func _sync_water_receivers() -> void:
-		if _ssr == null:
+	func _update_view(dt: float, point: Vector3, _candidate: Variant) -> void:
+		if _disposed or not root.is_inside_tree() or not is_finite(dt) or dt < 0:
 			return
-		var current: Dictionary = {}
-		var visible: Array[WaterSurface] = []
-		for source in _water_meshes:
-			if not is_instance_valid(source) or not source.is_inside_tree():
-				continue
-			for surface in range(_surface_count(source)):
-				var sm: ShaderMaterial = source.get_active_material(surface) as ShaderMaterial
-				if sm == null or sm.get_shader_parameter("ggx_roughness") == null:
-					continue
-				var key: String = "%d/%d" % [source.get_instance_id(), surface]
-				var entry: WaterSurface = _water_surfaces.get(key)
-				if entry == null or entry.mesh != source.mesh or entry.material != sm or entry.transform != source.global_transform:
-					entry = WaterSurface.new(source, surface, sm)
-				current[key] = entry
-				if entry.count > 0 and source.is_visible_in_tree():
-					visible.append(entry)
-		_water_surfaces = current
-		var clock: Vector3 = Vector3(_motion_seconds(), _wet_rain_intensity, _wet_ripple_time)
-		RenderingServer.call_on_render_thread(_ssr.sync.bind(visible, clock))
-
-	var _ssr: WaterSsr
-	var _ssr_stack: Compositor
-
-	func _detach_ssr() -> void:
-		if _ssr == null:
-			return
-		var effects: Array[CompositorEffect] = _ssr_stack.compositor_effects
-		effects.erase(_ssr)
-		_ssr_stack.compositor_effects = effects
-		RenderingServer.frame_pre_draw.disconnect(_sync_water_receivers)
-		_ssr.enabled = false
-		RenderingServer.call_on_render_thread(_ssr.release)
-		_water_surfaces.clear()
-		_ssr = null
-		_ssr_stack = null
-
-	func _bind_ssr(env: Environment) -> void:
-		env.ssr_enabled = false
-		if _tier.ssrScale <= 0 or RenderingServer.get_current_rendering_method() != "forward_plus":
-			return
-		if _post_compositor != _world_env.compositor:
-			_attach_post()
-		if _ssr_stack == _world_env.compositor:
-			return
-		_detach_ssr()
-		_ssr_stack = _world_env.compositor
-		_ssr = WaterSsr.new()
-		_ssr.tier = _tier
-		# Snapshot after all water, weather and transform updates for this frame.
-		RenderingServer.frame_pre_draw.connect(_sync_water_receivers)
-		var effects: Array[CompositorEffect] = _ssr_stack.compositor_effects
-		effects.push_front(_ssr)
-		_ssr_stack.compositor_effects = effects
+		if _ambience != null:
+			_ambience.update(self, point, dt)

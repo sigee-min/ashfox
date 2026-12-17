@@ -352,19 +352,15 @@
 			_draw_ambient(key, groups[key], eye)
 			particles += groups[key].count
 			draws += 1
-		_update_volume()
 		_vfx_stats.particles = particles
 		_vfx_stats.drawCalls = draws
 		_vfx_stats.precipitation = plan[0]
 		_vfx_stats.splashes = plan[1]
 
 	func ambient_stats() -> Dictionary:
-		var stats := _vfx_stats.duplicate()
-		stats.volumeDispatches = _volume.dispatches() if _volume != null else 0
-		return stats
+		return _vfx_stats.duplicate()
 
 	func _dispose_ambient() -> void:
-		_detach_volume()
 		_vfx_bins.clear()
 		_vfx_presets = {}
 		_weather_effects.clear()

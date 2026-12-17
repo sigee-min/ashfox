@@ -5,7 +5,7 @@
         private readonly List<Camera> _expired = new List<Camera>();
         private readonly Dictionary<(string, bool), (int source, int bucket)> _precipitation =
             new Dictionary<(string, bool), (int, int)>();
-        private float _dryIntensity, _windSpeed = 1f, _drops, _dropTarget;
+        private float _dryIntensity, _windSpeed = 1f, _drops, _dropTarget, _ambientTime;
         private string _rainProfile, _dryProfile;
         private static readonly Dictionary<string, WeatherResponse> Responses =
             new Dictionary<string, WeatherResponse> {
@@ -97,13 +97,6 @@
         {
             internal readonly Dictionary<int, ParticleBucket> buckets =
                 new Dictionary<int, ParticleBucket>();
-            private readonly Camera camera;
-            private CameraFrame lens;
-
-            internal AmbientView(Camera camera) => this.camera = camera;
-            internal CameraFrame Lens => lens ??= new CameraFrame(camera);
-            internal void ResetLens() => lens?.Reset();
-
             internal readonly WeatherGrid grid = new WeatherGrid();
             internal GraphicsBuffer instances;
             internal AmbientStats stats;
@@ -162,7 +155,6 @@
             public void Dispose()
             {
                 instances?.Dispose();
-                lens?.Dispose();
                 grid.Dispose();
             }
         }
@@ -202,9 +194,8 @@
 
         private void RenderAmbient(Camera camera)
         {
-            BindVolume(camera);
-            if (!_views.TryGetValue(camera, out var view)) _views.Add(camera, view = new AmbientView(camera));
-            if (HasLens) view.Lens.ApplyFov(_camera.fov);
+            if (_waterRenderers.Count > 0) UpdateUnderwaterOptics(camera, ResolveWaterYAt(camera.transform.position));
+            if (!_views.TryGetValue(camera, out var view)) _views.Add(camera, view = new AmbientView());
             view.Begin(Root.transform.InverseTransformPoint(camera.transform.position),
                 AshfoxWorldWire.StageMask(ActiveTimeStage));
             if (_particleSources == null || _particleSources.Length == 0) return;
@@ -233,7 +224,6 @@
                 if (pair.Key == null || pair.Value.frame < Time.frameCount - 1) _expired.Add(pair.Key);
             foreach (var camera in _expired)
             {
-                ForgetVolume(camera);
                 _views[camera].Dispose();
                 _views.Remove(camera);
             }
@@ -241,7 +231,7 @@
 
         private void DisposeAmbient()
         {
-            foreach (var pair in _views) { ForgetVolume(pair.Key); pair.Value.Dispose(); }
+            foreach (var pair in _views) pair.Value.Dispose();
             _views.Clear();
             _sourceBuffer?.Dispose();
             ReleaseAmbientMaterials();

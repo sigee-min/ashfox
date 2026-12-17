@@ -267,13 +267,11 @@
         private readonly List<(Transform tr, Vector3 pos)> _interiorPropNodes = new List<(Transform, Vector3)>();
         private readonly Dictionary<(int, int), (List<Renderer> water, List<Renderer> flora)> _chunkCachedRenderers = new Dictionary<(int, int), (List<Renderer>, List<Renderer>)>();
         private Texture2DArray _sharedBaseArr; private Texture2DArray _sharedOrmhArr; private Texture2DArray _sharedNormArr;
-        private Texture2D _cloudLut;
         private float[] _waterGridY; private int _waterGridW; private bool _hasWaterGridData;
-        private Light _sunLight; private Material _skyboxMat; private float _skyTime;
+        private Light _sunLight;
         public const int AshfoxInteriorPropLayer = 30;
         private const float AshfoxInteriorCullDistM = AshfoxWorldBatch.InteriorCullDistanceM;
         private float _waterPlaneY;
-        private bool _uwFogSaved; private bool _savedFogEnabled; private FogMode _savedFogMode; private Color _savedFogColor; private float _savedFogDensity;
         public const string AshfoxWorldTerrainArrayShader = AshfoxSdkShaders.TerrainArray;
         public const string AshfoxWorldTerrainPomShader = AshfoxWorldTerrainArrayShader;
         private readonly Dictionary<string, AshfoxLifeModel> _lifeModels;
@@ -286,7 +284,6 @@
         public GameObject Root { get; }
         internal AshfoxWorldHandle(AshfoxWorldManifest manifest, string baseDir, Transform parent, Action onDispose)
         {
-            _camera = manifest.cameraSpawn?.camera;
             Manifest = manifest; BaseDir = baseDir ?? ""; _onDispose = onDispose;
             _lifeModels = AshfoxLifeModel.Load(manifest.worldState?.life, BaseDir);
             if (manifest.chunks != null) foreach (var cm in manifest.chunks) _chunkMetaByKey[(cm.cx, cm.cz)] = cm;

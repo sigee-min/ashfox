@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import * as THREE from 'three';
 import {
   SHADER_CORE_MODULES,
   emitShaderCore,
@@ -21,7 +20,7 @@ const DIALECTS: readonly ShaderCoreDialect[] = ['glsl', 'gdshader', 'hlsl'];
 
 // 1. Pure data: shader-core module inventory, deterministic lowering across all 3 dialects, splicing & spec tables.
 const EXPECTED_MODULES =
-  'ssr noise sky aerial flora waterMotion waterOptics waterSurface wetness surface terrainPom volume particles particleIds particleQuad particleSurface effect particleMask weather weatherMask camera'.split(
+  'noise sky aerial flora waterMotion waterOptics waterSurface wetness surface terrainPom particles particleIds particleQuad particleSurface effect particleMask weather weatherMask'.split(
     ' ',
   );
 assert.deepEqual([...SHADER_CORE_MODULES], EXPECTED_MODULES);
@@ -200,20 +199,6 @@ const runCoreWebgl = async (): Promise<void> => {
     `vec4(ashfoxWeatherGradient(0.0, ${gf(SURFACE_TUNING.mossHeightM)}, ${gf(SURFACE_TUNING.mossFalloff)}), ashfoxWeatherGradient(${gf(SURFACE_TUNING.mossHeightM)}, ${gf(SURFACE_TUNING.mossHeightM)}, ${gf(SURFACE_TUNING.mossFalloff)}), ashfoxWeatherGradient(${gf(SURFACE_TUNING.dampHeightM)}, ${gf(SURFACE_TUNING.dampHeightM)}, ${gf(SURFACE_TUNING.dampFalloff)}), 0.0)`,
   ];
 
-  // Volume: jitter (over real 8x8 tile), clipFog, haloIntegral, haloWeight, volumeStep.
-  const volumeHelper = `
-float clipHelper(float y, float slope, float len) {
-  vec3 p = vec3(0.0, y, 0.0);
-  return ashfoxVolumeClipFog(p, vec3(0.0, slope, 0.0), len, vec4(0.0, 1.0, 0.0, 0.0), 1.0);
-}`;
-  const volumeProbes = [
-    `vec4(ashfoxVolumeJitter(ivec2(0, 0), 0.03125), ashfoxVolumeJitter(ivec2(7, 7), 0.96875), ashfoxVolumeJitter(ivec2(3, 5), 0.5), 0.0)`,
-    `vec4(clipHelper(0.0, 1.0, 0.0), clipHelper(8.0, 0.0, 4.0), clipHelper(0.0, 0.0, 4.0), clipHelper(0.0, 1.0, 10.0) - clipHelper(10.0, -1.0, 10.0))`,
-    `vec4(ashfoxVolumeHaloIntegral(vec3(2.0, 0.0, 3.0), vec3(0.0, 0.0, 1.0), 6.0, 2.0), ashfoxVolumeHaloIntegral(vec3(0.0, 0.0, 3.0), vec3(0.0, 0.0, 1.0), 1.0, 2.0), ashfoxVolumeHaloIntegral(vec3(0.0, 0.0, 3.0), vec3(0.0, 0.0, 1.0), 3.0, 2.0), ashfoxVolumeHaloIntegral(vec3(0.0, 0.0, 3.0), vec3(0.0, 0.0, 1.0), 6.0, 2.0))`,
-    `vec4(ashfoxVolumeStep(1.0, -1.0, 1.0, 0.0), ashfoxVolumeStep(1.0, -1.0, 1.0, 1.0))`,
-    `vec4(ashfoxVolumeHaloWeight(ashfoxVolumeHaloIntegral(vec3(0.0, 0.0, 3.0), vec3(0.0, 0.0, 1.0), 6.0, 2.0), 0.125 * exp(-1.0 * 0.25), vec3(0.0, 0.0, 3.0)), ashfoxVolumeHaloWeight(0.0, 0.125, vec3(2.0, 0.0, 3.0)), 0.0, 0.0)`,
-  ];
-
   // Block hash uniformity & determinism on real WebGL2 uint arithmetic (1024 cells).
   const hashMain = `
   int x = (id & 15) - 8;
@@ -223,7 +208,7 @@ float clipHelper(float y, float slope, float len) {
   _ashfoxOut = vec4(float(h & 3u), float(h) / 4294967296.0, 0.0, 1.0);
   `;
 
-  const [pRows, sRows, vRows, hRows] = await runWebgl2Probes([
+  const [pRows, sRows, hRows] = await runWebgl2Probes([
     {
       label: 'core-particles-weather',
       glsl: emitGlslCore('noise', 'particles', 'particleSurface', 'weather'),
@@ -235,12 +220,6 @@ float clipHelper(float y, float slope, float len) {
       glsl: emitGlslCore('noise', 'surface'),
       main: probeSwitch(surfaceProbes),
       count: surfaceProbes.length,
-    },
-    {
-      label: 'core-volume',
-      glsl: `${emitGlslCore('volume')}\n${volumeHelper}`,
-      main: probeSwitch(volumeProbes),
-      count: volumeProbes.length,
     },
     {
       label: 'core-block-hash',
@@ -291,48 +270,12 @@ float clipHelper(float y, float slope, float len) {
   assert.ok(Math.abs(sRows![1]![1] - Math.exp(-SURFACE_TUNING.mossFalloff)) < 1e-5);
   assert.ok(Math.abs(sRows![1]![2] - Math.exp(-SURFACE_TUNING.dampFalloff)) < 1e-5);
 
-  // Verify volume
-  const expectedJitter = (x: number, y: number, phase: number) => {
-    const rank = VOLUME_NOISE_RANKS[(y & 7) * 8 + (x & 7)]!;
-    const noise = (rank * 4 + 2) / 255;
-    return 0.08 + 0.84 * noise + 0.12 * (((noise + phase) % 1) - 0.5);
-  };
-  assert.ok(Math.abs(vRows![0]![0] - expectedJitter(0, 0, 0.03125)) < 1e-4);
-  assert.ok(Math.abs(vRows![0]![1] - expectedJitter(7, 7, 0.96875)) < 1e-4);
-  assert.ok(Math.abs(vRows![0]![2] - expectedJitter(3, 5, 0.5)) < 1e-4);
-  assert.equal(vRows![1]![0], 0);
-  assert.equal(vRows![1]![1], 0);
-  assert.equal(vRows![1]![2], 4);
-  assert.ok(Math.abs(vRows![1]![3]) < 1e-5);
-  assert.equal(vRows![2]![0], 0);
-  assert.equal(vRows![2]![1], 0);
-  assert.ok(Math.abs(vRows![2]![3] - (10 * Math.atan(10) - 4 / 4.04)) < 1e-3);
-  assert.ok(Math.abs(vRows![2]![2] * 2 - vRows![2]![3]) < 1e-4);
-  assert.ok(Math.abs(vRows![3]![0]) < 1e-5 && Math.abs(vRows![3]![1] - 0.6) < 1e-5);
-  assert.ok(Math.abs(vRows![3]![2] - 0.4) < 1e-5 && Math.abs(vRows![3]![3] - 0.6) < 1e-5);
-  assert.ok(vRows![4]![0] > 0 && vRows![4]![1] === 0);
-
   // Verify block hash rotation balance on real GPU uint arithmetic
   const rotCounts = [0, 0, 0, 0];
   for (const row of hRows!) rotCounts[Math.round(row[0])]! += 1;
   for (const count of rotCounts)
     assert.ok(Math.abs(count / 1024 - 0.25) < 0.06, `hash buckets: ${rotCounts}`);
-
-  // Pure projection check for volume view_z unprojection across perspective, ortho, and oblique matrices.
-  const perspective = new THREE.PerspectiveCamera(58, 1.6, 0.1, 200).projectionMatrixInverse;
-  const ortho = new THREE.OrthographicCamera(-2, 3, 4, -1, 0.5, 80).projectionMatrixInverse;
-  const oblique = perspective.clone();
-  oblique.elements[2] = 0.05;
-  oblique.elements[7] = 0.1;
-  for (const matrix of [perspective, ortho, oblique]) {
-    for (const depth of [0, 0.25, 1]) {
-      const p = new THREE.Vector4(-0.5, 0.75, 1 - 2 * depth, 1).applyMatrix4(matrix);
-      assert.ok(Number.isFinite(p.z / p.w));
-    }
-  }
-  console.log(
-    'shadercore: dialect lowering + real WebGL2 particles/weather/surface/volume/hash verified',
-  );
+  console.log('shadercore: dialect lowering + real WebGL2 particles/weather/surface/hash verified');
 };
 
 registerTest(runCoreWebgl());

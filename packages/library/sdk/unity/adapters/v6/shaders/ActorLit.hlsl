@@ -57,7 +57,6 @@
             if (_ActorMaterial > 0.5 ? _AlphaClip > 0.5 : _IsOpaque < 0.5) clip(c.a - _Cutoff);
             return c;
         }
-            // @ashfox:ssr-receiver
             float3 LitNormal(Pixel i, float2 dx, float2 dy)
             {
                 float3 n = normalize(i.normal);
@@ -181,7 +180,7 @@
                 InputData data;
                 SurfaceData surface;
                 PrepareLit(i, data, surface);
-                return float4(data.normalWS, ashfoxSsrReceiverWeight(1 - surface.smoothness, data.normalWS.y));
+                return float4(data.normalWS, 0.0);
             }
             ENDHLSL
         }

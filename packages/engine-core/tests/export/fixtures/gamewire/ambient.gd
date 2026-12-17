@@ -32,9 +32,6 @@ static func capture(world, camera: Camera3D, tier: String, view: String, directo
 		calls = maxi(calls, stats.drawCalls)
 	var fps := SAMPLES * 1000000.0 / float(Time.get_ticks_usec() - start)
 	var last: Dictionary = world.ambient_stats()
-	var integrated: bool = last.volumeDispatches > first.volumeDispatches
-	if view == "B4" and integrated != (budget.volumetricScale > 0):
-		return false
 	if view == "B5" and last.precipitation == 0:
 		return false
 	if view != "B4" and peak == 0:

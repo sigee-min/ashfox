@@ -36,8 +36,8 @@ assert.deepEqual(parseSdkTargetSpec('godot@v4'), {
   major: 'v4',
 });
 assert.equal(generateRuntimeSdk('three@v185')[0]!.fileName, 'ashfox-three.ts');
-assert.equal(generateRuntimeSdk('unity@v6').length, 14);
-assert.equal(generateRuntimeSdk('godot@v4').length, 4);
+assert.equal(generateRuntimeSdk('unity@v6').length, 8);
+assert.equal(generateRuntimeSdk('godot@v4').length, 3);
 
 for (const bad of ['unity@v5', 'godot@v3', 'three@v150', 'three@', 'unknown@v1']) {
   assert.throws(() => parseSdkTargetSpec(bad), /Unsupported/);
@@ -226,7 +226,7 @@ const unityAdapterSrc = fs.readFileSync(
   'utf8',
 );
 assert.match(unityAdapterSrc, /\bShader\.SetGlobal/);
-assert.match(unityAdapterSrc, /\bRenderSettings\./);
+assert.doesNotMatch(unityAdapterSrc, /\bRenderSettings\./);
 assert.match(unityAdapterSrc, /\bMaterialPropertyBlock\b/);
 assert.match(unityAdapterSrc, /\bGraphics\.DrawMeshInstanced\b/);
 
@@ -239,13 +239,12 @@ for (const file of [...godot, ...unity]) {
 }
 const gdRuntime = godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
 const csRuntime = unity.find((f) => f.fileName === 'AshfoxRuntime.cs')!.content;
-for (const sym of ['func set_time_stage(', 'func set_weather(', 'func _bind_ssr(']) {
+for (const sym of ['func set_time_stage(', 'func set_weather(']) {
   assert.ok(gdRuntime.includes(sym), `composed ashfox_runtime.gd includes ${sym}`);
 }
 for (const sym of [
   'public AshfoxWorldTimeStage SetTimeStage(',
   'public AshfoxWorldWeatherPreset SetWeather(',
-  'public void ConfigureWorldPostVolume(',
 ]) {
   assert.ok(csRuntime.includes(sym), `composed AshfoxRuntime.cs includes ${sym}`);
 }

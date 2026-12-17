@@ -1,15 +1,8 @@
 import { shaderDefines, wetnessBindings } from '../shaderDefines';
-import {
-  VOLUMETRIC,
-  WEATHER_TUNING,
-  WORLD_AMBIENT_TUNING,
-} from '../../../../library/sdk/spec/ambient';
-import { LOOK_QUALITY_TIERS, urpQuality } from '../../../../library/sdk/spec/look';
+import { WEATHER_TUNING, WORLD_AMBIENT_TUNING } from '../../../../library/sdk/spec/ambient';
+import { LOOK_QUALITY_TIERS } from '../../../../library/sdk/spec/look';
 import { WORLD_FACE_EDGE, WORLD_LIGHT_BAKE } from '../../../../library/sdk/spec/worldManifest';
-import {
-  computeCsmSplits,
-  computeStageEmissiveGain,
-} from '../../../../library/sdk/three/core/worldAtmoMath';
+import { computeStageEmissiveGain } from '../../../../library/sdk/three/core/worldAtmoMath';
 import { WORLD_TIME_STAGES } from '../../../../library/sdk/spec/timeStages';
 import {
   POINT_SHADOW_NEAR_M,
@@ -96,21 +89,13 @@ const fields = (values: readonly object[]): string =>
     .join(' ');
 
 const unityAtmoConstLines = (): readonly string[] => {
-  const tiers = Object.fromEntries(
-    Object.entries(LOOK_QUALITY_TIERS).map(([id, tier]) => {
-      const splits: number[] = [];
-      computeCsmSplits(tier.csmCascades, 0, tier.csmMaxFar, splits);
-      return [id, urpQuality(tier, splits)] as const;
-    }),
-  );
+  const tiers = LOOK_QUALITY_TIERS;
   const ids = Object.keys(tiers);
   return [
-    ...Object.entries({ WORLD_AMBIENT_TUNING, VOLUMETRIC, WEATHER_TUNING }).flatMap(
-      ([key, value]) => [
-        `        [Serializable] internal sealed class ${key}Spec { ${fields([value])} }`,
-        `        internal static readonly ${key}Spec ${key} = JsonUtility.FromJson<${key}Spec>(${JSON.stringify(JSON.stringify(value))});`,
-      ],
-    ),
+    ...Object.entries({ WORLD_AMBIENT_TUNING, WEATHER_TUNING }).flatMap(([key, value]) => [
+      `        [Serializable] internal sealed class ${key}Spec { ${fields([value])} }`,
+      `        internal static readonly ${key}Spec ${key} = JsonUtility.FromJson<${key}Spec>(${JSON.stringify(JSON.stringify(value))});`,
+    ]),
     `        [Serializable] internal sealed class Tier { ${fields(Object.values(tiers))} }`,
     `        [Serializable] private sealed class Tiers { ${ids.map((id) => `public Tier ${id};`).join(' ')} }`,
     `        [Serializable] internal sealed class Atmosphere { ${fields([A])} }`,
@@ -124,8 +109,7 @@ const unityAtmoConstLines = (): readonly string[] => {
       (id) => `            case "${id}": return ${cFloat(computeStageEmissiveGain(id))};`,
     ),
     '            default: throw new ArgumentOutOfRangeException(nameof(stage)); } }',
-    `        internal const int MaxDofTaps = ${Math.max(...Object.values(tiers).map((t) => t.dofTaps))};`,
-    `        public const int MaxHalos = ${Math.max(...Object.values(tiers).map((t) => t.haloLightsMax))};\n        public const int MaxCubes = ${Math.max(...Object.values(tiers).map((tier) => tier.shadowedPointLights))}, Faces = ${POINT_SHADOW_FACE_COUNT}, FadeFrames = ${POINT_SHADOW_FADE_FRAMES}, MaxAge = ${POINT_SHADOW_MAX_AGE}, FaceSize = ${POINT_SHADOW_MAP_SIZE};`,
+    `        public const int MaxCubes = ${Math.max(...Object.values(tiers).map((tier) => tier.shadowedPointLights))}, Faces = ${POINT_SHADOW_FACE_COUNT}, FadeFrames = ${POINT_SHADOW_FADE_FRAMES}, MaxAge = ${POINT_SHADOW_MAX_AGE}, FaceSize = ${POINT_SHADOW_MAP_SIZE};`,
     `        public const float ShadowNear = ${cFloat(POINT_SHADOW_NEAR_M)}, PomFadeStartM = ${cFloat(T.pomFadeStartM)};`,
   ];
 };

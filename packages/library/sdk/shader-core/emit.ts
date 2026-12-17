@@ -9,17 +9,12 @@
  * `// @ashfox:generated-end <module>` markers inside engine shader files.
  */
 
-import {
-  AMBIENT_EMITTER_SHAPES,
-  AMBIENT_SPRITE_SHAPES,
-  VOLUME_NOISE_RANKS,
-} from '../spec/ambient.ts';
+import { AMBIENT_EMITTER_SHAPES, AMBIENT_SPRITE_SHAPES } from '../spec/ambient.ts';
 import { SURFACE_TUNING } from '../spec/surface.ts';
 
 export type ShaderCoreDialect = 'glsl' | 'gdshader' | 'hlsl' | 'wgsl';
 
 export type ShaderCoreModule =
-  | 'ssr'
   | 'noise'
   | 'sky'
   | 'aerial'
@@ -30,7 +25,6 @@ export type ShaderCoreModule =
   | 'wetness'
   | 'surface'
   | 'terrainPom'
-  | 'volume'
   | 'particles'
   | 'particleIds'
   | 'particleQuad'
@@ -38,11 +32,9 @@ export type ShaderCoreModule =
   | 'effect'
   | 'particleMask'
   | 'weather'
-  | 'weatherMask'
-  | 'camera';
+  | 'weatherMask';
 
 const DEPENDENCIES: Readonly<Record<ShaderCoreModule, readonly ShaderCoreModule[]>> = {
-  ssr: [],
   noise: [],
   sky: ['noise'],
   aerial: [],
@@ -53,7 +45,6 @@ const DEPENDENCIES: Readonly<Record<ShaderCoreModule, readonly ShaderCoreModule[
   wetness: ['noise'],
   surface: ['noise'],
   terrainPom: ['surface'],
-  volume: [],
   particles: ['noise'],
   particleIds: [],
   particleQuad: ['particleIds'],
@@ -62,7 +53,6 @@ const DEPENDENCIES: Readonly<Record<ShaderCoreModule, readonly ShaderCoreModule[
   particleMask: ['particleIds'],
   weather: ['noise'],
   weatherMask: [],
-  camera: [],
 };
 
 export const SHADER_CORE_MODULES = Object.freeze(
@@ -157,17 +147,7 @@ const projectSurfaceTuning = (source: string): string =>
     return Number.isInteger(value) ? `${value}.0` : String(value);
   });
 
-const volumeRanks = (dialect: ShaderCoreDialect): string[] => {
-  const values = VOLUME_NOISE_RANKS.join(',');
-  const declaration =
-    dialect === 'hlsl'
-      ? `static const int ranks[64] = { ${values} };`
-      : `const int ranks[64] = int[64](${values});`;
-  return [declaration, ''];
-};
-
 const declarations = (module: ShaderCoreModule, dialect: ShaderCoreDialect): string[] => {
-  if (module === 'volume') return volumeRanks(dialect);
   if (module !== 'particleIds') return [];
   const prefix = dialect === 'hlsl' ? 'static const int' : 'const int';
   const ids = (kind: string, names: readonly string[]) =>
@@ -189,14 +169,7 @@ export const emitShaderCore = (
   const header = `// Generated from packages/library/sdk/shader-core/${module}.core.glsl (${dialect}); do not edit.`;
   const projected = module === 'surface' ? projectSurfaceTuning(source) : source;
   const tile = declarations(module, dialect);
-  const translated = translate(projected);
-  const body =
-    module === 'ssr' && dialect === 'hlsl'
-      ? translated
-          .replace(/\bfloat([24])\(([\d.]+)\)/g, '((float$1)($2))')
-          .replace('lessThan(first, ((float3)(0.0)))', 'first < ((float3)(0.0))')
-          .replace('greaterThan(first, float3(size, 1.0))', 'first > float3(size, 1.0)')
-      : translated;
+  const body = translate(projected);
   return [header, ...tile, ...normalizeLines(body)].join('\n');
 };
 
