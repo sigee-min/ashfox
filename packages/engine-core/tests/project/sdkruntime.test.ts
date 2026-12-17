@@ -327,7 +327,11 @@ const runSceneChecks = async (): Promise<void> => {
   knight.animations.push(vfxCue);
   for (const a of [actors[0]!, actors[6]!, actors[7]!]) a.play('vfx');
   runtime.update(0.1);
-  await vfxBatchReady;
+  const vfxSettled = await Promise.race([
+    vfxBatchReady.then(() => true),
+    new Promise<boolean>((resolve) => setImmediate(() => resolve(false))),
+  ]);
+  assert.ok(vfxSettled, `Expected 3 VFX cues to spawn before next turn, got ${spawnedVfx}`);
   assert.equal(loads.get('vfx/burst.glb'), 1);
   assert.equal(runtime.getStats().vfx.active, 3);
   let effectLayers = 0;
@@ -407,10 +411,38 @@ function rms(samples: Float32Array, a: number, b: number): number {
 export async function run(manifest: Record<string, unknown>) {
   const hitWav = wavBytes(440, 0.25);
   const fetches = new Map<string, number>();
-  const fetchFn = async (url: string) => {
-    fetches.set(url, (fetches.get(url) ?? 0) + 1);
-    return new Response(hitWav.slice().buffer, { status: 200 });
+  const inFlightAudio = new Set<Promise<unknown>>();
+  let audioLoadError: unknown = null;
+  const trackAudio = <T>(promise: Promise<T>): Promise<T> => {
+    const settled = promise.then(
+      () => undefined,
+      (err: unknown) => {
+        if (audioLoadError === null) audioLoadError = err;
+      },
+    );
+    inFlightAudio.add(settled);
+    void settled.finally(() => inFlightAudio.delete(settled));
+    return promise;
   };
+  const flushMicrotasks = async (): Promise<void> => {
+    for (let i = 0; i < 4; i++) await Promise.resolve();
+  };
+  const nextMacrotask = (): Promise<void> =>
+    new Promise((resolve) => {
+      const channel = new MessageChannel();
+      channel.port1.onmessage = () => resolve();
+      channel.port2.postMessage(0);
+    });
+  const fetchFn = (url: string) =>
+    trackAudio(
+      Promise.resolve().then(() => {
+        fetches.set(url, (fetches.get(url) ?? 0) + 1);
+        const res = new Response(hitWav.slice().buffer, { status: 200 });
+        const origArrayBuffer = res.arrayBuffer.bind(res);
+        res.arrayBuffer = () => trackAudio(origArrayBuffer());
+        return res;
+      }),
+    );
   const makeTemplate = () => {
     const scene = new THREE.Group();
     scene.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial()));
@@ -428,16 +460,22 @@ export async function run(manifest: Record<string, unknown>) {
   const loader = { setMeshoptDecoder: () => loader, loadAsync: async () => tpl };
 
   const ctx = new OfflineAudioContext(1, RATE, RATE);
-  const startWaiters: {
-    resolve: (handle: { readonly ended: Promise<void> }) => void;
-    reject: (err: unknown) => void;
-  }[] = [];
-  const origDecodeAudioData = ctx.decodeAudioData.bind(ctx);
-  ctx.decodeAudioData = (raw: ArrayBuffer) =>
-    origDecodeAudioData(raw).catch((err: unknown) => {
-      while (startWaiters.length) startWaiters.shift()!.reject(err);
-      throw err;
+  // Keep the mono offline panner on equalpower: THREE.PositionalAudio selects HRTF
+  // by default, which races with Chromium's async HRTFDatabaseLoader during
+  // OfflineAudioContext rendering/resume under CPU load and can stall forever.
+  const origCreatePanner = ctx.createPanner.bind(ctx);
+  ctx.createPanner = () => {
+    const panner = origCreatePanner();
+    Object.defineProperty(panner, 'panningModel', {
+      get: () => 'equalpower',
+      set: () => {},
+      configurable: true,
     });
+    return panner;
+  };
+  const startedSources: { readonly ended: Promise<void> }[] = [];
+  const origDecodeAudioData = ctx.decodeAudioData.bind(ctx);
+  ctx.decodeAudioData = (raw: ArrayBuffer) => trackAudio(origDecodeAudioData(raw));
   const origCreateBufferSource = ctx.createBufferSource.bind(ctx);
   ctx.createBufferSource = () => {
     const source = origCreateBufferSource();
@@ -447,28 +485,20 @@ export async function run(manifest: Record<string, unknown>) {
         source.addEventListener('ended', () => resolve(), { once: true });
       });
       origStart(...args);
-      startWaiters.shift()?.resolve({ ended });
+      startedSources.push({ ended });
     };
     return source;
   };
-  const nextBufferStart = (): Promise<{ readonly ended: Promise<void> }> =>
-    new Promise((resolve, reject) => {
-      startWaiters.push({ resolve, reject });
-    });
 
   THREE.AudioContext.setContext(ctx);
   const listener = new THREE.AudioListener();
   const scene = new THREE.Scene();
-  const mediaPlayWaiters: ((el: HTMLAudioElement) => void)[] = [];
-  const nextMediaPlay = (): Promise<HTMLAudioElement> =>
-    new Promise((resolve) => {
-      mediaPlayWaiters.push(resolve);
-    });
+  const playedMedia: HTMLAudioElement[] = [];
   const createMediaElement = (url: string) => {
     const el = document.createElement('audio');
     el.src = url;
     el.play = () => {
-      mediaPlayWaiters.shift()?.(el);
+      playedMedia.push(el);
       return Promise.resolve();
     };
     return el;
@@ -481,6 +511,36 @@ export async function run(manifest: Record<string, unknown>) {
     fetchFn: fetchFn as typeof fetch,
     createMediaElement,
   });
+  const drainBufferStart = async (label: string): Promise<{ readonly ended: Promise<void> }> => {
+    await runtime.getManifest();
+    await flushMicrotasks();
+    while (inFlightAudio.size > 0) {
+      await Promise.all([...inFlightAudio]);
+      await flushMicrotasks();
+    }
+    if (audioLoadError !== null) {
+      const err = audioLoadError;
+      audioLoadError = null;
+      throw err instanceof Error ? err : new Error(String(err));
+    }
+    const handle = startedSources.shift();
+    if (!handle) {
+      throw new Error(\`\${label}: expected AudioBufferSourceNode.start() to fire after decode\`);
+    }
+    return handle;
+  };
+  const expectEnded = async (
+    shot: { readonly ended: Promise<void> },
+    label: string,
+  ): Promise<void> => {
+    const ended = await Promise.race([
+      shot.ended.then(() => true),
+      nextMacrotask().then(() => false),
+    ]);
+    if (!ended) {
+      throw new Error(\`\${label}: expected AudioBufferSourceNode ended event before suspend\`);
+    }
+  };
   const a0 = await runtime.spawn('crowd.knight', { world: dryWorld });
 
   // Schedule: t=0.05 oneshot #1 (0.25s), silent gap [0.33..0.42], t=0.45 oneshot #2 (reuses pool).
@@ -490,22 +550,20 @@ export async function run(manifest: Record<string, unknown>) {
   const rendering = ctx.startRendering();
 
   await s1;
-  const shot1Pending = nextBufferStart();
   a0.play('attack');
   runtime.update(0.05);
-  const shot1 = await shot1Pending;
+  const shot1 = await drainBufferStart('oneshot #1');
   await ctx.resume();
 
   await s2;
-  await shot1.ended;
-  const shot2Pending = nextBufferStart();
+  await expectEnded(shot1, 'oneshot #1');
   a0.play('attack');
   runtime.update(0.05);
-  const shot2 = await shot2Pending;
+  const shot2 = await drainBufferStart('oneshot #2');
   await ctx.resume();
 
   await s3;
-  await shot2.ended;
+  await expectEnded(shot2, 'oneshot #2');
   const soundStatsAfterOneshot = { ...runtime.getStats().sounds };
   await ctx.resume();
 
@@ -517,11 +575,7 @@ export async function run(manifest: Record<string, unknown>) {
   const liveCtx = new AudioContext();
   THREE.AudioContext.setContext(liveCtx);
   const liveListener = new THREE.AudioListener();
-  const soundPlayWaiters: (() => void)[] = [];
-  const nextSoundPlay = (): Promise<void> =>
-    new Promise((resolve) => {
-      soundPlayWaiters.push(resolve);
-    });
+  let soundPlayCount = 0;
   const liveRuntime = createAshfoxRuntime({
     scene: new THREE.Scene(),
     manifest: manifest as never,
@@ -530,34 +584,43 @@ export async function run(manifest: Record<string, unknown>) {
     fetchFn: fetchFn as typeof fetch,
     createMediaElement,
     onSoundPlay: () => {
-      soundPlayWaiters.shift()?.();
+      soundPlayCount += 1;
     },
   });
+  const drainMediaPlay = async (label: string): Promise<HTMLAudioElement> => {
+    await liveRuntime.getManifest();
+    await flushMicrotasks();
+    const el = playedMedia.shift();
+    if (!el) throw new Error(\`\${label}: expected HTMLAudioElement.play() to fire\`);
+    return el;
+  };
   const l1 = await liveRuntime.spawn('crowd.knight', { world: dryWorld });
   const l2 = await liveRuntime.spawn('crowd.knight', { world: dryWorld });
   const l3 = await liveRuntime.spawn('crowd.knight', { world: dryWorld });
 
-  const fireStarted = nextMediaPlay();
   l1.play('burn');
   liveRuntime.update(0.05);
-  const fireEl = await fireStarted;
+  const fireEl = await drainMediaPlay('sfx.fire');
   const loopStartedActive = liveRuntime.getStats().sounds.active;
   l1.dispose();
   const loopPausedOnDispose = fireEl.paused;
   const activeAfterActorDispose = liveRuntime.getStats().sounds.active;
 
-  const lateCue = nextSoundPlay();
+  const playsBeforeLate = soundPlayCount;
   l2.play('burn');
   liveRuntime.update(0.05);
   l2.dispose();
-  await lateCue;
+  await liveRuntime.getManifest();
+  await flushMicrotasks();
+  if (soundPlayCount <= playsBeforeLate) {
+    throw new Error('late-dispose sfx.fire: expected onSoundPlay to fire');
+  }
   const activeAfterLateDispose = liveRuntime.getStats().sounds.active;
 
   // Streamed OGG uses media element without fetching into buffer cache.
-  const streamStarted = nextMediaPlay();
   l3.play('ambient');
   liveRuntime.update(0.05);
-  const streamEl = await streamStarted;
+  const streamEl = await drainMediaPlay('sfx.ambience');
   const streamElementLoop = streamEl.loop;
   const streamDidNotFetchBuffer = (fetches.get('audio/amb.ogg') ?? 0) === 0;
 
