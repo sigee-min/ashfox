@@ -100,12 +100,11 @@ function createCsm(params: ConstructorParameters<typeof CSM>[0]): CSM {
 }
 
 /**
- * Capture the procedural sky at 64px per cube face (1.4 deg/texel) for PBR IBL.
- * The sky dome renders directly at full viewport resolution, so PMREM only feeds
- * low-frequency diffuse/glossy ambient lighting and has no overlapping geometry
- * needing a depth attachment. Reuse the scratch cubemap target and PMREMGenerator
- * across rebakes so Three.js does not recompile the PMREM filter shaders on every
- * stage change, and dispose both when the owner tears down.
+ * Capture the sky at the same 256px angular resolution as PMREM.fromScene.
+ * The sky has no overlapping geometry, so neither the capture nor the final
+ * filtered atlas needs a depth attachment. Reuse the scratch cubemap target and
+ * PMREMGenerator across rebakes so Three.js does not recompile the PMREM filter
+ * shaders on every stage change, and dispose both when the owner tears down.
  */
 function createSkyEnvironmentBaker(renderer: THREE.WebGLRenderer): ThreeSkyEnvironmentBaker {
   let cube: THREE.WebGLCubeRenderTarget | null = null;
@@ -114,7 +113,7 @@ function createSkyEnvironmentBaker(renderer: THREE.WebGLRenderer): ThreeSkyEnvir
   return {
     bake(scene: THREE.Scene): THREE.WebGLRenderTarget {
       if (!cube || !camera || !pmrem) {
-        cube = new THREE.WebGLCubeRenderTarget(64, {
+        cube = new THREE.WebGLCubeRenderTarget(256, {
           type: THREE.HalfFloatType,
           colorSpace: THREE.LinearSRGBColorSpace,
           depthBuffer: false,
