@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { mock } from 'node:test';
 import ts from 'typescript';
 import * as THREE from 'three';
 import { generateRuntimeSdk, type GameSoundVariant } from '../../src';
@@ -49,15 +50,20 @@ export const makeWorldWire = (overrides: Readonly<Record<string, unknown>> = {})
   ...overrides,
 });
 
-/** Install a deterministic requestAnimationFrame / cancelAnimationFrame pair for the duration of `fn`. */
+/** Install a deterministic requestAnimationFrame, cancelAnimationFrame, and performance.now clock for `fn`. */
 export const withFakeRaf = async <T>(
-  fn: (frames: Map<number, FrameRequestCallback>) => Promise<T>,
+  fn: (
+    frames: Map<number, FrameRequestCallback>,
+    clock: { readonly now: () => number; readonly advance: (ms: number) => void },
+  ) => Promise<T>,
   autoFlush = false,
 ): Promise<T> => {
   const frames = new Map<number, FrameRequestCallback>();
   let nextId = 1;
+  let now = 0;
   const raf = Object.getOwnPropertyDescriptor(globalThis, 'requestAnimationFrame');
   const caf = Object.getOwnPropertyDescriptor(globalThis, 'cancelAnimationFrame');
+  const perfNow = mock.method(performance, 'now', () => now);
   Object.defineProperty(globalThis, 'requestAnimationFrame', {
     configurable: true,
     value: (cb: FrameRequestCallback) => {
@@ -68,7 +74,7 @@ export const withFakeRaf = async <T>(
           const fnCb = frames.get(id);
           if (fnCb) {
             frames.delete(id);
-            fnCb(0);
+            fnCb(now);
           }
         });
       }
@@ -80,8 +86,14 @@ export const withFakeRaf = async <T>(
     value: (id: number) => void frames.delete(id),
   });
   try {
-    return await fn(frames);
+    return await fn(frames, {
+      now: () => now,
+      advance: (ms) => {
+        now += ms;
+      },
+    });
   } finally {
+    perfNow.mock.restore();
     if (raf) Object.defineProperty(globalThis, 'requestAnimationFrame', raf);
     else Reflect.deleteProperty(globalThis, 'requestAnimationFrame');
     if (caf) Object.defineProperty(globalThis, 'cancelAnimationFrame', caf);

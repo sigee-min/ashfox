@@ -1,6 +1,5 @@
 import { registerTest } from '../support/pending';
 import assert from 'node:assert/strict';
-import { mock } from 'node:test';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import * as THREE from 'three';
 import { POM_BOUNDS_ATTRIBUTE } from '../../../library/sdk/spec/surface';
@@ -522,11 +521,9 @@ const testScheduledCommits = async (): Promise<void> => {
       runFrame: () => Promise<void>;
     }) => Promise<void>,
   ) =>
-    withFakeRaf(async (frames) => {
+    withFakeRaf(async (frames, clock) => {
       const controller = new AbortController();
       let releases = 0;
-      let now = 0;
-      const clock = mock.method(performance, 'now', () => now);
       let mounted = 0;
       const runtime = createAshfoxRuntime({
         scene: new THREE.Scene(),
@@ -557,7 +554,7 @@ const testScheduledCommits = async (): Promise<void> => {
           for (const obj of objects) {
             if (obj.name.startsWith('c_')) {
               mounted += 1;
-              now += onChunkMount(mounted);
+              clock.advance(onChunkMount(mounted));
             }
           }
           return origAdd(...objects);
@@ -575,13 +572,12 @@ const testScheduledCommits = async (): Promise<void> => {
             assert.equal(frames.size, 1);
             const [id, cb] = frames.entries().next().value!;
             frames.delete(id);
-            cb(now);
+            cb(clock.now());
           },
         });
         assert.equal(frames.size, 0);
       } finally {
         runtime.dispose();
-        clock.mock.restore();
       }
     });
 
