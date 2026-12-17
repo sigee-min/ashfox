@@ -2,7 +2,7 @@ import { windowNightLevel } from '../../../../../../library/sdk/spec/timeStages'
 import { windowToneAt } from '../../../../compiler/world/windowStyle';
 import type { WindowStyle } from '../../../../compiler/world/contract';
 import type { StructureGrid } from '../../../../compiler/structure/contract';
-import { structureFrameOffset } from '../../../../compiler/structure/meta/frame';
+import { structureFrameOffset } from '../../../../compiler/structure/spatial';
 import type { WorldCompiledPlacement, WorldProduct } from '../../../../compiler/world/contract';
 import { placementWorldDirection, placementWorldPoint } from '../../../../compiler/world/footprint';
 import { WorldSpatialBins } from '../../../../compiler/world/spatialBins';
@@ -11,8 +11,8 @@ import type { Vec3 } from '../../../../model/identity';
 import type { CubeFaceDirection } from '../../../../model/scene';
 import type { CardinalFacing } from '../../../../project/structure/contract';
 import type { GltfMaterial } from '../contract';
-import { describeBlockState } from '../../../../compiler/structure/tiles/blocks';
-import { resolveStructureTrimProfile } from '../../../../compiler/structure/trim/roomTrim';
+import { describeBlockState } from '../../../../compiler/structure/tiles';
+import { resolveStructureTrimProfile } from '../../../../compiler/structure/trim/gableTruss';
 import { sourceTable } from './surfaceRegistry';
 import { emitChunkArchFace, faceForNormal } from './worldArchTrims';
 

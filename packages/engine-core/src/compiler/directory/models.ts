@@ -143,7 +143,7 @@ import {
   type EvaluatedStructureResult,
   type StructureGrid,
 } from '../structure/contract';
-import { resolveStructureCatalog } from '../structure/tiles/catalog';
+import { resolveStructureCatalog } from '../structure/tiles';
 import { assetImportResolver, ImportDepth } from './imports';
 import {
   buildModuleAliasMap,

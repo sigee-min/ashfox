@@ -23,13 +23,13 @@ import type {
 } from '../../project/world/contract';
 import type { FixtureCatalog } from './village/propCatalog';
 import type { CompiledModel } from '../../model/compiled';
-import type { BuildingTraits } from '../structure/tiles/catalog';
+import type { BuildingTraits } from '../structure/tiles';
 import type {
   EmissiveAliases,
   StructureCustomPlacement,
   StructureGrid,
 } from '../structure/contract';
-import type { BlockDescriptor } from '../structure/tiles/blocks';
+import type { BlockDescriptor } from '../structure/tiles';
 import type { WorldTreeCatalog } from './treeVariant';
 import type { WorldNaturalCatalog } from './naturalCatalog';
 import type { BoulevardSection } from './village/boulevard/contract';

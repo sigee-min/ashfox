@@ -1,7 +1,5 @@
-import {
-  transformTreeHierarchyToWorld,
-  type TreeHierarchy,
-} from '../../../../compiler/tree/treeHierarchy';
+import { transformTreeHierarchyToWorld } from '../../../../compiler/structure/tree/hierarchy';
+import type { TreeHierarchy } from '../../../../compiler/structure/tree/limbSample';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { sampleGridBilinear } from '../../../../compiler/world/noise';
 import { worldBlockHash } from '../../../../math/blockHash';

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import type { PlayableInteriorHook } from '../../src/compiler/structure/interior/contract';
+import type { PlayableInteriorHook } from '../../src/compiler/structure/contract';
 import { mergeInteriorHooks } from '../../src/compiler/structure/interior/hooksBridge';
 import {
   STD_SCHEMAS,

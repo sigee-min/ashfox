@@ -1,7 +1,7 @@
-import type { AuditQualityGrade, AuditSubmetricShape } from '@ashfox/internal-contracts';
-import type { RoomProgram } from '../../../project/program/syntax/schemas';
 import type { interiorKinds } from '../../../../../library/sdk/language/interior';
+import type { AuditQualityGrade, AuditSubmetricShape } from '@ashfox/internal-contracts';
 import type { Vec2, Vec3 } from '../../../model/identity';
+import type { RoomProgram } from '../../../project/program/syntax/schemas';
 import type {
   AcousticSpace,
   CardinalFacing,
@@ -27,12 +27,17 @@ import {
 
 export type VolumeAnchor =
   'north' | 'south' | 'east' | 'west' | 'nw' | 'ne' | 'sw' | 'se' | 'center';
+
 export type RailingStyle = (typeof interiorKinds.railing)[number];
+
 export type TrussStyle = (typeof interiorKinds.truss)[number];
+
 export type AlcoveKind = (typeof interiorKinds.alcove)[number];
+
 export type PartitionStyle = (typeof interiorKinds.partition)[number];
 
 type PlatformEdgePlan = Readonly<{ step: CardinalFacing; rail: CardinalFacing }>;
+
 export const PARTITION_FRAME = Symbol('partition-frame');
 
 /** Compiler-only volume ASTs resolved in the placement frame. */
@@ -40,7 +45,9 @@ export type FramedPlatformVolume = Omit<
   Extract<InteriorVolumeAst, { kind: 'platform' | 'sunken' }>,
   'step_facing'
 > & { readonly edge_plan: PlatformEdgePlan };
+
 export type FramedPartitionVolume = PartitionVolumeSpec & { readonly [PARTITION_FRAME]: true };
+
 export type FramedInteriorVolume =
   | FramedPlatformVolume
   | FramedPartitionVolume
@@ -125,11 +132,15 @@ export {
 };
 
 export const STATION_HOOK = 'station';
+
 export const SUBVOXEL_UNITS_PER_BLOCK = 16 as const;
+
 export const VANILLA_NBT_DATA_VERSION = 3955 as const;
+
 export const MIN_VANILLA_HEADROOM_BLOCKS = 2 as const;
 
 export type StyleDnaArch = string;
+
 export type StyleDnaMood = string;
 
 export interface StyleDna {
@@ -195,6 +206,7 @@ export interface FramedWallLineAnchor {
     | { readonly item: 'prop'; readonly spec: LoweredInteriorProp }
   )[];
 }
+
 export type FramedInteriorRoomOp = Omit<InteriorRoomOp, 'op' | 'volumes' | 'groups' | 'dna'> & {
   readonly dna: StyleDna;
   readonly volumes: readonly FramedInteriorVolume[];
@@ -217,6 +229,7 @@ export interface InteriorStorySpec {
 }
 
 export type InteriorDraperyKind = (typeof interiorKinds.drapery)[number];
+
 export type InteriorDraperyTarget = 'windows' | 'doors' | 'ceiling_span' | 'wall' | 'shelf';
 
 export interface InteriorDraperySpec {
@@ -287,6 +300,7 @@ export type ClearanceBox = Pick<
   'collides' | 'fixture' | 'from_16' | 'to_16' | 'rotation_y_deg' | 'pivot_16'
 > &
   Partial<Pick<SubVoxelBoxIR, 'layer'>>;
+
 export interface SubVoxelBoxIR {
   readonly collides: boolean;
   readonly contactShade: boolean;
@@ -514,4 +528,17 @@ export interface CompiledInteriorRoom {
   readonly audit: InteriorAuditReport;
   readonly anchors?: readonly import('../../../hooks/contract').CompiledAnchor[];
   readonly custom_mounts: readonly CustomPropMount[];
+}
+
+export class InteriorContractError extends Error {
+  constructor(
+    readonly detail: Readonly<{
+      pointer: string;
+      expected: string;
+      actual: string;
+    }>,
+  ) {
+    super(`${detail.pointer}: expected ${detail.expected}; got ${detail.actual}`);
+    this.name = 'InteriorContractError';
+  }
 }

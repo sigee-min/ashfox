@@ -1,44 +1,26 @@
-import { CLOCKWISE_FACING } from '../../../project/structure/facings';
-import type { CardinalFacing } from '../../../project/structure/contract';
-import { MAX_STEP_HEIGHT } from '../meta/blockPhysics';
-import { OPPOSITE } from '../gridQuery';
-import { packCellKey } from '../tiles/voxelKey';
-import {
-  SUBVOXEL_UNITS_PER_BLOCK,
-  type InteriorPropSpec,
-  type InteriorRoomInput,
-  type InteriorVolumeSpec,
-} from './contract';
-import {
-  isGridAccessCell,
-  isInsideBounds,
-  isPassable,
-  type StructuralOccupancy,
-} from './occupancy';
+import { DIRS4, OPPOSITE, OUTWARD } from '../spatial';
+import { isCellBlockedAt, resolveZoneRect } from './zoneMask';
+import type { ZoneFootprint, StructuralOccupancy } from './shellTypes';
 import {
   effectiveFacingFor,
   effectivePropFacing,
   propCellRect,
   propFootprintCoords,
+  walkingSurfaceY,
 } from './propFootprint';
+import { isGridAccessCell, isInsideBounds, isPassable } from './occupancy';
+import { STEP_TOLERANCE_B } from './circulation';
+import { type CardinalFacing } from '../../../project/structure/contract';
 import {
-  DIRS_4,
-  isCellBlockedAt,
-  resolveMezzanineYOffset,
-  resolveZoneRect,
-  type ZoneFootprint,
-} from './zoneRect';
+  type InteriorPropSpec,
+  type InteriorRoomInput,
+  SUBVOXEL_UNITS_PER_BLOCK,
+} from '../contract';
+import { packCellKey } from '../tiles';
+import type { TypedDesign } from '../../../project/program/syntax/schemas';
+import { CLOCKWISE_FACING } from '../../../project/structure/facings';
 
 export type CellRect = ZoneFootprint;
-
-const FACING_DIR: Readonly<Record<CardinalFacing, readonly [number, number]>> = {
-  north: [0, -1],
-  south: [0, 1],
-  east: [1, 0],
-  west: [-1, 0],
-};
-
-const STEP_TOLERANCE_B = MAX_STEP_HEIGHT + 1 / SUBVOXEL_UNITS_PER_BLOCK;
 
 export const isSeat = (spec: InteriorPropSpec): boolean =>
   Boolean(spec.profile?.sockets.some((s) => s.schema === 'std.sit'));
@@ -237,7 +219,7 @@ export const findFocalAlongRay = (
   index: FacingIndex,
   maxDist = 2,
 ): { readonly prop: InteriorPropSpec; readonly dist: number } | null => {
-  const [dx, dz] = FACING_DIR[facing];
+  const [dx, dz] = OUTWARD[facing];
   let openRays = frontCellsOfRect(rect, facing);
   for (let dist = 1; dist <= maxDist && openRays.length > 0; dist += 1) {
     const step = dist - 1;
@@ -278,15 +260,6 @@ export interface InteriorAccessReport {
 
 export const elevatedLevelKey = (y: number, zoneId?: string): string =>
   `${Math.round(y * SUBVOXEL_UNITS_PER_BLOCK)}:${zoneId ?? ''}`;
-
-export const walkingSurfaceY = (room: InteriorRoomInput, zone?: InteriorVolumeSpec): number => {
-  const floorY = room.bounds_from[1] + 1;
-  if (zone?.kind === 'platform' || zone?.kind === 'sunken') {
-    return floorY + zone.height_16 / SUBVOXEL_UNITS_PER_BLOCK;
-  }
-  if (zone?.kind === 'mezzanine') return floorY + resolveMezzanineYOffset(room, zone.y_offset_b);
-  return floorY;
-};
 
 export const storyAccessSurface = (room: InteriorRoomInput, target: string) => {
   const zone = room.volumes.find((v) => v.id === target);
@@ -381,7 +354,7 @@ const isStoryBlocked = (
   const z = Math.floor(story.center_xz_16[1] / SUBVOXEL_UNITS_PER_BLOCK);
   const { y, zoneId } = storyAccessSurface(ctx.env.room, story.on_target);
   const open = (cx: number, cz: number): boolean => isWalkableForAccess(ctx, cx, cz, y, zoneId);
-  return !open(x, z) && !DIRS_4.some(([dx, dz]) => open(x + dx, z + dz));
+  return !open(x, z) && !DIRS4.some(([dx, dz]) => open(x + dx, z + dz));
 };
 
 /** Seating uses the full resolved footprint; tabletop interactions inherit their support's access. */
@@ -449,7 +422,7 @@ const isCellOpenForFacing = (
 };
 
 const roomCenterDot = (rect: CellRect, facing: CardinalFacing, env: FacingSolveEnv): number => {
-  const [dx, dz] = FACING_DIR[facing];
+  const [dx, dz] = OUTWARD[facing];
   return (
     (env.bounds.x0 + env.bounds.x1 - (rect.x0 + rect.x1)) * 0.5 * dx +
     (env.bounds.z0 + env.bounds.z1 - (rect.z0 + rect.z1)) * 0.5 * dz
@@ -539,3 +512,5 @@ export const createFacingScorer = (
     },
   };
 };
+
+export type Item = Extract<TypedDesign, { schema: 'arrangement' }>['value']['items'][number];

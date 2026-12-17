@@ -1,9 +1,8 @@
 import {
   appendQuadBounds,
   appendPackedBounds,
-  type UvRemapRect,
-} from '../../../../compiler/structure/mesh/faceBounds';
-import type { StructureBakedBatch } from '../../../../compiler/structure/contract';
+} from '../../../../compiler/structure/mesh/atlasTiles';
+import type { StructureBakedBatch, UvRemapRect } from '../../../../compiler/structure/contract';
 import {
   appendDemotedFullBatch,
   appendPackedBatch,

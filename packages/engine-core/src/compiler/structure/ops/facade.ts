@@ -1,33 +1,356 @@
-import { defaultBlock, type BlockCatalog } from '../tiles/catalog';
-import { AIR_STATE } from '../../../project/structure/block';
-import type { BlockState } from '../../../project/structure/block';
-import type {
-  AcousticSpace,
-  FacadeOpeningSpec,
-  IntVec3,
-} from '../../../project/structure/contract';
-import { mirrorHinge, withBlockProperties } from '../../../project/structure/state';
-import type { BayGlazingFootprint, StructureOpeningMeta, StructureRoomMeta } from '../contract';
-import { OPPOSITE } from '../gridQuery';
 import {
-  emitArcadeOpening,
-  emitBayWindow,
-  emitPorchStructure,
-  type MassingOpeningCtx,
+  buildWallFrame,
+  doorHinge,
+  inferCorbelStair,
+  type WallOrientation,
+  type WallFrame,
 } from './massing';
-import { classifyFootprintCell, isFootprintCorner } from './octagon';
-import type { OpeningDelta } from './openingPlan';
-import { buildWallFrame, doorHinge, type WallFrame, type WallOrientation } from './wallFrame';
+import type {
+  BayGlazingFootprint,
+  BlockCatalog,
+  StructureOpeningMeta,
+  StructureRoomMeta,
+} from '../contract';
+import type { PorchSpec, FacadeOpeningSpec, IntVec3 } from '../../../project/structure/contract';
+import { type BlockState } from '../../../project/structure/block';
+import { mirrorHinge, withBlockProperties } from '../../../project/structure/state';
+import { OPPOSITE } from '../spatial';
+import { defaultBlock } from '../tiles';
+import type { OpeningDelta, PaletteResolution } from './evalState';
 
-interface FacadeEvalContext
-  extends
-    WallOrientation,
-    Pick<MassingOpeningCtx, 'blocks' | 'ownerPath' | 'put' | 'carve' | 'resolve'> {
+// --- Facade openings ---
+
+interface FacadeEvalContext extends WallOrientation {
+  readonly blocks: BlockCatalog;
+  readonly ownerPath: string;
   readonly room: StructureRoomMeta;
+  readonly resolve: (key: string, owner: string, pos: IntVec3) => PaletteResolution;
+  readonly put: (x: number, y: number, z: number, state: BlockState, alias: string | null) => void;
+  readonly carve: (x: number, y: number, z: number) => void;
   readonly fail: (code: string, message: string) => never;
 }
-
 type FacadeTarget = Omit<FacadeEvalContext, 'put' | 'carve'>;
+
+const putResolvedFacade = (
+  ctx: FacadeEvalContext,
+  x: number,
+  y: number,
+  z: number,
+  key: string,
+) => {
+  const res = ctx.resolve(key, ctx.ownerPath, [x, y, z]);
+  ctx.put(x, y, z, res.state, res.assetAlias);
+};
+
+const emitPorchPillars = (
+  ctx: FacadeEvalContext,
+  frame: WallFrame,
+  uStart: number,
+  uEnd: number,
+  yBase: number,
+  yTop: number,
+  porch: PorchSpec,
+): void => {
+  if (!porch.pillars) return;
+  for (const pu of [uStart, uEnd]) {
+    const [px, pz] = frame.cellAt(pu, porch.depth);
+    for (let py = yBase; py <= yTop + 1; py += 1) putResolvedFacade(ctx, px, py, pz, porch.pillars);
+    if (porch.lamps) putResolvedFacade(ctx, px, yTop + 2, pz, porch.lamps);
+  }
+  for (let d = 1; d <= porch.depth; d += 1)
+    for (let u = uStart; u <= uEnd; u += 1) {
+      const [cx, cz] = frame.cellAt(u, d);
+      putResolvedFacade(ctx, cx, yTop + 1, cz, porch.floor);
+    }
+};
+
+const emitPorchStructure = (
+  ctx: FacadeEvalContext,
+  frame: WallFrame,
+  u0: number,
+  yBase: number,
+  yTop: number,
+  width: number,
+  porch: PorchSpec,
+): void => {
+  const minU = ctx.room.shape === 'octagon' ? 0 : -1;
+  const maxU = ctx.room.shape === 'octagon' ? frame.spanLen - 1 : frame.spanLen;
+  const [uStart, uEnd] = [Math.max(minU, u0 - 1), Math.min(maxU, u0 + width)];
+  const floorY = ctx.room.from[1];
+  for (let d = 1; d <= porch.depth; d += 1)
+    for (let u = uStart; u <= uEnd; u += 1) {
+      const [px, pz] = frame.cellAt(u, d);
+      putResolvedFacade(ctx, px, floorY, pz, porch.floor);
+    }
+  if (porch.steps) {
+    for (let u = u0; u < u0 + width; u += 1) {
+      const [sx, sz] = frame.cellAt(u, porch.depth);
+      const res = ctx.resolve(porch.steps, ctx.ownerPath, [sx, floorY, sz]);
+      ctx.put(
+        sx,
+        floorY,
+        sz,
+        withBlockProperties(res.state, { facing: OPPOSITE[ctx.wall], half: 'bottom' }),
+        res.assetAlias,
+      );
+    }
+  }
+  emitPorchPillars(ctx, frame, uStart, uEnd, yBase, yTop, porch);
+};
+
+const emitBayColumn = (
+  ctx: FacadeEvalContext,
+  frame: WallFrame,
+  u: number,
+  y0: number,
+  y1: number,
+  isSideGlass: boolean,
+  glassKey: string,
+  sillKey: string | undefined,
+  hoodKey: string | undefined,
+): void => {
+  const [wx, wz] = frame.cellAt(u, 0);
+  const [bx, bz] = frame.cellAt(u, 1);
+  for (let y = y0; y <= y1; y += 1) {
+    ctx.carve(wx, y, wz);
+    if (isSideGlass) putResolvedFacade(ctx, wx, y, wz, glassKey);
+    putResolvedFacade(ctx, bx, y, bz, glassKey);
+  }
+  if (y0 - 1 >= ctx.room.from[1]) {
+    const s = sillKey
+      ? ctx.resolve(sillKey, ctx.ownerPath, [bx, y0 - 1, bz])
+      : {
+          state: { ...defaultBlock(ctx.blocks, 'bay_slab'), properties: { type: 'top' } },
+          assetAlias: null,
+        };
+    ctx.put(bx, y0 - 1, bz, s.state, s.assetAlias);
+  }
+  if (y1 + 1 <= ctx.room.to[1]) {
+    const h = hoodKey
+      ? ctx.resolve(hoodKey, ctx.ownerPath, [bx, y1 + 1, bz])
+      : {
+          state: { ...defaultBlock(ctx.blocks, 'bay_slab'), properties: { type: 'bottom' } },
+          assetAlias: null,
+        };
+    const hoodState =
+      ctx.blocks.get(h.state.block)?.value.form === 'stair'
+        ? withBlockProperties(h.state, { facing: OPPOSITE[ctx.wall], half: 'bottom' })
+        : h.state;
+    ctx.put(bx, y1 + 1, bz, hoodState, h.assetAlias);
+  }
+};
+
+const emitBayWindow = (
+  ctx: FacadeEvalContext,
+  frame: WallFrame,
+  u0: number,
+  y0: number,
+  y1: number,
+  spec: FacadeOpeningSpec,
+): readonly BayGlazingFootprint[] => {
+  const glassKey = spec.glass ?? defaultBlock(ctx.blocks, 'glazing').block;
+  const sideGlazing: BayGlazingFootprint[] = [];
+  for (let col = 0; col < spec.width; col += 1) {
+    const u = u0 + col;
+    const isSideGlass = spec.width >= 3 && (col === 0 || col === spec.width - 1);
+    emitBayColumn(
+      ctx,
+      frame,
+      u,
+      y0,
+      y1,
+      isSideGlass,
+      glassKey,
+      spec.sill ?? spec.frame,
+      spec.lintel ?? spec.sill,
+    );
+    if (isSideGlass) {
+      const [wx, wz] = frame.cellAt(u, 0);
+      sideGlazing.push({ role: 'side', from: [wx, y0, wz], to: [wx, y1, wz] });
+    }
+  }
+  const [fx0, fz0] = frame.cellAt(u0, 1);
+  const [fx1, fz1] = frame.cellAt(u0 + spec.width - 1, 1);
+  return [
+    {
+      role: 'front',
+      from: [Math.min(fx0, fx1), y0, Math.min(fz0, fz1)],
+      to: [Math.max(fx0, fx1), y1, Math.max(fz0, fz1)],
+    },
+    ...sideGlazing,
+  ];
+};
+
+const emitArcadeLintel = (
+  ctx: FacadeEvalContext,
+  frame: WallFrame,
+  u0: number,
+  u1: number,
+  yTop: number,
+  lintel: string | undefined,
+): void => {
+  if (!lintel || yTop > ctx.room.to[1]) return;
+  for (let u = u0 - 1; u <= u1 + 1; u += 1) {
+    if (u < -1 || u > frame.spanLen) continue;
+    const [bx, bz] = frame.cellAt(u, 1);
+    putResolvedFacade(ctx, bx, yTop, bz, lintel);
+  }
+};
+
+const emitArcadeOpening = (
+  ctx: FacadeEvalContext,
+  frame: WallFrame,
+  u0: number,
+  y0: number,
+  y1: number,
+  spec: FacadeOpeningSpec,
+): void => {
+  const u1 = u0 + spec.width - 1;
+  for (let col = 0; col < spec.width; col += 1) {
+    const [wx, wz] = frame.cellAt(u0 + col, 0);
+    for (let y = y0; y <= y1; y += 1) ctx.carve(wx, y, wz);
+  }
+  const sampleKey = spec.frame ?? spec.lintel;
+  const archStair = inferCorbelStair(
+    ctx.blocks,
+    sampleKey
+      ? ctx.resolve(sampleKey, ctx.ownerPath, [0, y1, 0]).state
+      : defaultBlock(ctx.blocks, 'default_frame'),
+  );
+  if (spec.height >= 3 && spec.width >= 2) {
+    const ns = ctx.wall === 'north' || ctx.wall === 'south';
+    const [lx, lz] = frame.cellAt(u0, 0);
+    const [rx, rz] = frame.cellAt(u1, 0);
+    ctx.put(
+      lx,
+      y1,
+      lz,
+      withBlockProperties(archStair, { facing: ns ? 'west' : 'north', half: 'top' }),
+      null,
+    );
+    ctx.put(
+      rx,
+      y1,
+      rz,
+      withBlockProperties(archStair, { facing: ns ? 'east' : 'south', half: 'top' }),
+      null,
+    );
+  }
+  emitArcadeLintel(ctx, frame, u0, u1, y1 + 1, spec.lintel);
+};
+
+const emitSillAndLintel = (
+  ctx: FacadeEvalContext,
+  frame: WallFrame,
+  u0: number,
+  y0: number,
+  y1: number,
+  spec: FacadeOpeningSpec,
+): void => {
+  if (spec.sill && y0 - 1 >= ctx.room.from[1]) {
+    for (let u = u0; u < u0 + spec.width; u += 1) {
+      const [sx, sz] = frame.cellAt(u, 1);
+      putResolvedFacade(ctx, sx, y0 - 1, sz, spec.sill);
+    }
+  }
+  if (spec.lintel && y1 + 1 <= ctx.room.to[1]) {
+    for (let u = u0 - 1; u <= u0 + spec.width; u += 1) {
+      if (u < -1 || u > frame.spanLen) continue;
+      const [lx, lz] = frame.cellAt(u, spec.recess ? 0 : 1);
+      putResolvedFacade(ctx, lx, y1 + 1, lz, spec.lintel);
+    }
+  }
+};
+
+const emitShuttersAndFrame = (
+  ctx: FacadeEvalContext,
+  frame: WallFrame,
+  u0: number,
+  y0: number,
+  y1: number,
+  spec: FacadeOpeningSpec,
+): void => {
+  const minU = ctx.room.shape === 'octagon' ? 0 : -1;
+  const maxU = ctx.room.shape === 'octagon' ? frame.spanLen - 1 : frame.spanLen;
+  for (const sideU of [u0 - 1, u0 + spec.width]) {
+    if (spec.shutter && sideU >= 0 && sideU < frame.spanLen) {
+      const [bx, bz] = frame.cellAt(sideU, 1);
+      for (let y = y0; y <= y1; y += 1) {
+        const res = ctx.resolve(spec.shutter, ctx.ownerPath, [bx, y, bz]);
+        ctx.put(
+          bx,
+          y,
+          bz,
+          withBlockProperties(res.state, { facing: ctx.wall, open: 'true' }),
+          res.assetAlias,
+        );
+      }
+    }
+    if (spec.frame && sideU >= minU && sideU <= maxU) {
+      const [fx, fz] = frame.cellAt(sideU, 0);
+      for (let y = y0; y <= y1; y += 1) putResolvedFacade(ctx, fx, y, fz, spec.frame);
+    }
+  }
+};
+
+const placeOpeningCell = (
+  ctx: FacadeEvalContext,
+  wx: number,
+  y: number,
+  wz: number,
+  y0: number,
+  col: number,
+  spec: FacadeOpeningSpec,
+): void => {
+  ctx.carve(wx, y, wz);
+  if (spec.kind === 'door') {
+    const res = spec.block
+      ? ctx.resolve(spec.block, ctx.ownerPath, [wx, y, wz])
+      : { state: defaultBlock(ctx.blocks, 'default_door'), assetAlias: null };
+    ctx.put(
+      wx,
+      y,
+      wz,
+      withBlockProperties(res.state, {
+        facing: OPPOSITE[ctx.wall],
+        half: y === y0 ? 'lower' : 'upper',
+        hinge: doorHinge(spec, ctx, col),
+        open: 'false',
+      }),
+      res.assetAlias,
+    );
+  } else if (spec.kind === 'window') {
+    const res = spec.glass
+      ? ctx.resolve(spec.glass, ctx.ownerPath, [wx, y, wz])
+      : { state: defaultBlock(ctx.blocks, 'glazing'), assetAlias: null };
+    ctx.put(wx, y, wz, res.state, res.assetAlias);
+  }
+};
+
+const emitSingleOpening = (
+  ctx: FacadeEvalContext,
+  frame: WallFrame,
+  u0: number,
+  y0: number,
+  spec: FacadeOpeningSpec,
+): readonly BayGlazingFootprint[] => {
+  const y1 = y0 + spec.height - 1;
+  if (spec.kind === 'bay_window' || spec.kind === 'arcade') {
+    const glazing = spec.kind === 'bay_window' ? emitBayWindow(ctx, frame, u0, y0, y1, spec) : [];
+    if (spec.kind === 'arcade') emitArcadeOpening(ctx, frame, u0, y0, y1, spec);
+    emitShuttersAndFrame(ctx, frame, u0, y0, y1, spec);
+    return glazing;
+  }
+  for (let col = 0; col < spec.width; col += 1) {
+    const [wx, wz] = frame.cellAt(u0 + col, 0);
+    for (let y = y0; y <= y1; y += 1) placeOpeningCell(ctx, wx, y, wz, y0, col, spec);
+  }
+  emitSillAndLintel(ctx, frame, u0, y0, y1, spec);
+  emitShuttersAndFrame(ctx, frame, u0, y0, y1, spec);
+  if (spec.kind === 'door' && spec.porch)
+    emitPorchStructure(ctx, frame, u0, y0, y1, spec.width, spec.porch);
+  return [];
+};
 
 const resolveUOffsets = (ctx: FacadeTarget, frame: WallFrame, spec: FacadeOpeningSpec) => {
   const p = spec.placement;
@@ -36,8 +359,7 @@ const resolveUOffsets = (ctx: FacadeTarget, frame: WallFrame, spec: FacadeOpenin
     return { start: base + (p.offset ?? 0), step: 0, count: 1 };
   }
   if (p.mode === 'symmetric') {
-    const left = p.offset;
-    const right = frame.spanLen - spec.width - p.offset;
+    const [left, right] = [p.offset, frame.spanLen - spec.width - p.offset];
     if (left === right) return { start: left, step: 0, count: 1 };
     if (left + spec.width > right)
       ctx.fail('structure.opening-overlap', `Symmetric overlap on ${ctx.room.name}.${ctx.wall}`);
@@ -54,218 +376,58 @@ const resolveUOffsets = (ctx: FacadeTarget, frame: WallFrame, spec: FacadeOpenin
   return { start: p.margin, step, count: p.count };
 };
 
-const worldRunStart = (
-  ctx: FacadeTarget,
-  frame: WallFrame,
-  u0: number,
-  last: number,
-  y0: number,
-  spec: FacadeOpeningSpec,
-): number => {
-  const u1 = last + spec.width - 1;
-  const y1 = y0 + spec.height - 1;
-  if (u0 < 0 || u1 >= frame.spanLen || y0 < frame.minY || y1 > frame.maxY) {
-    ctx.fail(
-      'structure.facade-out-of-bounds',
-      `Opening out of bounds on ${ctx.room.name}.${ctx.wall}`,
-    );
-  }
-  // Map the last local endpoint first when the transformed wall runs backwards.
-  return ctx.reverse ? frame.spanLen - 1 - u1 : u0;
-};
-
-const openingMeta = (
+const makeOpeningMeta = (
   ctx: FacadeTarget,
   frame: WallFrame,
   u0: number,
   y0: number,
   spec: FacadeOpeningSpec,
 ): StructureOpeningMeta => {
-  const u1 = u0 + spec.width - 1;
-  const y1 = y0 + spec.height - 1;
   const [sx0, sz0] = frame.cellAt(u0);
-  const [sx1, sz1] = frame.cellAt(u1);
+  const [sx1, sz1] = frame.cellAt(u0 + spec.width - 1);
   return {
     kind: spec.kind,
     room: ctx.room.name,
     wall: ctx.wall,
     from: [Math.min(sx0, sx1), y0, Math.min(sz0, sz1)],
-    to: [Math.max(sx0, sx1), y1, Math.max(sz0, sz1)],
+    to: [Math.max(sx0, sx1), y0 + spec.height - 1, Math.max(sz0, sz1)],
     ...(spec.hinge ? { hinge: ctx.mirrored ? mirrorHinge(spec.hinge) : spec.hinge } : {}),
     ...(spec.stainedGlassColor ? { stainedGlassColor: spec.stainedGlassColor } : {}),
   };
 };
 
-const emitSillAndLintel = (
-  ctx: FacadeEvalContext,
-  frame: WallFrame,
-  u0: number,
-  y0: number,
-  y1: number,
-  spec: FacadeOpeningSpec,
-): void => {
-  if (spec.sill && y0 - 1 >= ctx.room.from[1]) {
-    for (let u = u0; u < u0 + spec.width; u += 1) {
-      const [sx, sz] = frame.cellAt(u, 1);
-      const res = ctx.resolve(spec.sill, ctx.ownerPath, [sx, y0 - 1, sz]);
-      ctx.put(sx, y0 - 1, sz, res.state, res.assetAlias);
-    }
-  }
-  if (spec.lintel && y1 + 1 <= ctx.room.to[1]) {
-    for (let u = u0 - 1; u <= u0 + spec.width; u += 1) {
-      if (u < -1 || u > frame.spanLen) continue;
-      const [lx, lz] = frame.cellAt(u, spec.recess ? 0 : 1);
-      const res = ctx.resolve(spec.lintel, ctx.ownerPath, [lx, y1 + 1, lz]);
-      ctx.put(lx, y1 + 1, lz, res.state, res.assetAlias);
-    }
-  }
+type FacadeRun = {
+  spec: FacadeOpeningSpec;
+  y0: number;
+  step: number;
+  count: number;
+  order: number;
 };
 
-const emitShutterPair = (
-  ctx: FacadeEvalContext,
+const collectFacadeRuns = (
+  ctx: FacadeTarget,
   frame: WallFrame,
-  su: number,
-  y0: number,
-  y1: number,
-  shutter: string,
-): void => {
-  if (su < 0 || su >= frame.spanLen) return;
-  for (let y = y0; y <= y1; y += 1) {
-    const [bx, bz] = frame.cellAt(su, 1);
-    const res = ctx.resolve(shutter, ctx.ownerPath, [bx, y, bz]);
-    ctx.put(
-      bx,
-      y,
-      bz,
-      withBlockProperties(res.state, { facing: ctx.wall, open: 'true' }),
-      res.assetAlias,
-    );
-  }
-};
-
-const emitFramePair = (
-  ctx: FacadeEvalContext,
-  frame: WallFrame,
-  fu: number,
-  y0: number,
-  y1: number,
-  frameKey: string,
-): void => {
-  const minU = ctx.room.shape === 'octagon' ? 0 : -1;
-  const maxU = ctx.room.shape === 'octagon' ? frame.spanLen - 1 : frame.spanLen;
-  if (fu < minU || fu > maxU) return;
-  for (let y = y0; y <= y1; y += 1) {
-    const [fx, fz] = frame.cellAt(fu, 0);
-    const res = ctx.resolve(frameKey, ctx.ownerPath, [fx, y, fz]);
-    ctx.put(fx, y, fz, res.state, res.assetAlias);
-  }
-};
-
-const emitShuttersAndFrame = (
-  ctx: FacadeEvalContext,
-  frame: WallFrame,
-  u0: number,
-  y0: number,
-  y1: number,
-  spec: FacadeOpeningSpec,
-): void => {
-  if (spec.shutter) {
-    emitShutterPair(ctx, frame, u0 - 1, y0, y1, spec.shutter);
-    emitShutterPair(ctx, frame, u0 + spec.width, y0, y1, spec.shutter);
-  }
-  if (spec.frame) {
-    emitFramePair(ctx, frame, u0 - 1, y0, y1, spec.frame);
-    emitFramePair(ctx, frame, u0 + spec.width, y0, y1, spec.frame);
-  }
-};
-
-const placeDoorCell = (
-  ctx: FacadeEvalContext,
-  wx: number,
-  y: number,
-  wz: number,
-  y0: number,
-  col: number,
-  spec: FacadeOpeningSpec,
-): void => {
-  const res = spec.block
-    ? ctx.resolve(spec.block, ctx.ownerPath, [wx, y, wz])
-    : { state: defaultBlock(ctx.blocks, 'default_door'), assetAlias: null };
-  const half = y === y0 ? 'lower' : 'upper';
-  const facing = OPPOSITE[ctx.wall];
-  const state = withBlockProperties(res.state, {
-    facing,
-    half,
-    hinge: doorHinge(spec, ctx, col),
-    open: 'false',
-  });
-  ctx.put(wx, y, wz, state, res.assetAlias);
-};
-
-const emitMassingOpening = (
-  ctx: FacadeEvalContext,
-  frame: WallFrame,
-  u0: number,
-  y0: number,
-  y1: number,
-  spec: FacadeOpeningSpec,
-): readonly BayGlazingFootprint[] => {
-  const mCtx: MassingOpeningCtx = {
-    ...ctx,
-    roomFromY: ctx.room.from[1],
-    roomToY: ctx.room.to[1],
-    spanLen: frame.spanLen,
-    cellAt: frame.cellAt,
-  };
-  const glazing = spec.kind === 'bay_window' ? emitBayWindow(mCtx, u0, y0, y1, spec) : [];
-  if (spec.kind === 'arcade') emitArcadeOpening(mCtx, u0, y0, y1, spec);
-  emitShuttersAndFrame(ctx, frame, u0, y0, y1, spec);
-  return glazing;
-};
-
-const emitSingleOpening = (
-  ctx: FacadeEvalContext,
-  frame: WallFrame,
-  u0: number,
-  y0: number,
-  spec: FacadeOpeningSpec,
-): readonly BayGlazingFootprint[] => {
-  const y1 = y0 + spec.height - 1;
-  if (spec.kind === 'bay_window' || spec.kind === 'arcade') {
-    return emitMassingOpening(ctx, frame, u0, y0, y1, spec);
-  }
-  for (let col = 0; col < spec.width; col += 1) {
-    const [wx, wz] = frame.cellAt(u0 + col, 0);
-    for (let y = y0; y <= y1; y += 1) {
-      ctx.carve(wx, y, wz);
-      if (spec.kind === 'door') placeDoorCell(ctx, wx, y, wz, y0, col, spec);
-      else if (spec.kind === 'window') {
-        const res = spec.glass
-          ? ctx.resolve(spec.glass, ctx.ownerPath, [wx, y, wz])
-          : { state: defaultBlock(ctx.blocks, 'glazing'), assetAlias: null };
-        ctx.put(wx, y, wz, res.state, res.assetAlias);
-      }
-    }
-  }
-  emitSillAndLintel(ctx, frame, u0, y0, y1, spec);
-  emitShuttersAndFrame(ctx, frame, u0, y0, y1, spec);
-  if (spec.kind === 'door' && spec.porch) {
-    emitPorchStructure(
-      {
-        ...ctx,
-        roomFromY: ctx.room.from[1],
-        shape: ctx.room.shape,
-        spanLen: frame.spanLen,
-        cellAt: frame.cellAt,
-      },
-      u0,
+  openings: readonly FacadeOpeningSpec[],
+): FacadeRun[][] => {
+  const pending: FacadeRun[][] = [];
+  openings.forEach((spec, order) => {
+    const y0 = frame.minY + (spec.yOffset ?? (spec.kind === 'window' ? 1 : 0));
+    const { start, step, count } = resolveUOffsets(ctx, frame, spec);
+    const u1 = start + (count - 1) * step + spec.width - 1;
+    if (start < 0 || u1 >= frame.spanLen || y0 < frame.minY || y0 + spec.height - 1 > frame.maxY)
+      ctx.fail(
+        'structure.facade-out-of-bounds',
+        `Opening out of bounds on ${ctx.room.name}.${ctx.wall}`,
+      );
+    (pending[ctx.reverse ? frame.spanLen - 1 - u1 : start] ??= []).push({
+      spec,
       y0,
-      y1,
-      spec.width,
-      spec.porch,
-    );
-  }
-  return [];
+      step,
+      count,
+      order,
+    });
+  });
+  return pending;
 };
 
 export const stageFacadeTarget = (
@@ -274,15 +436,7 @@ export const stageFacadeTarget = (
   plan: OpeningDelta,
 ): void => {
   const frame = buildWallFrame(ctx.room, ctx.wall);
-  // Merge ordered runs by wall position. Only the next offset of each run is pending.
-  type Run = { spec: FacadeOpeningSpec; y0: number; step: number; count: number; order: number };
-  const pending: Run[][] = [];
-  openings.forEach((spec, order) => {
-    const y0 = frame.minY + (spec.yOffset ?? (spec.kind === 'window' ? 1 : 0));
-    const { start, step, count } = resolveUOffsets(ctx, frame, spec);
-    const first = worldRunStart(ctx, frame, start, start + (count - 1) * step, y0, spec);
-    (pending[first] ??= []).push({ spec, y0, step, count, order });
-  });
+  const pending = collectFacadeRuns(ctx, frame, openings);
   const expanded: {
     meta: StructureOpeningMeta;
     spec: FacadeOpeningSpec;
@@ -294,149 +448,14 @@ export const stageFacadeTarget = (
     if (!runs) continue;
     runs.sort((a, b) => a.y0 - b.y0 || a.order - b.order);
     for (const run of runs) {
-      const { spec, y0, step } = run;
-      const meta = openingMeta(ctx, frame, u0, y0, spec);
+      const meta = makeOpeningMeta(ctx, frame, u0, run.y0, run.spec);
       plan.reserve(meta);
-      expanded.push({ meta, spec, u0, y0 });
-      if (--run.count > 0) (pending[u0 + step] ??= []).push(run);
+      expanded.push({ meta, spec: run.spec, u0, y0: run.y0 });
+      if (--run.count > 0) (pending[u0 + run.step] ??= []).push(run);
     }
   }
   for (const { meta, spec, u0, y0 } of expanded) {
     const { put, carve, finish } = plan.stage(meta);
-    const bayGlazingFootprint = emitSingleOpening({ ...ctx, put, carve }, frame, u0, y0, spec);
-    finish(bayGlazingFootprint);
+    finish(emitSingleOpening({ ...ctx, put, carve }, frame, u0, y0, spec));
   }
-};
-
-interface RoomShellSpec {
-  readonly name: string;
-  readonly kind: string;
-  readonly shape?: 'rect' | 'octagon';
-  readonly from: IntVec3;
-  readonly to: IntVec3;
-  readonly plinth?: string;
-  readonly floor?: string;
-  readonly wall?: string;
-  readonly frame?: string;
-  readonly ceiling?: string;
-}
-
-const inferRoomAcousticSpace = (
-  kind: string,
-  w: number,
-  d: number,
-  wallMasonry: boolean,
-): AcousticSpace => {
-  if (kind === 'courtyard') return 'outdoor';
-  if ((w - 2) * (d - 2) <= 12) return 'small_chamber';
-  if (kind === 'tower' || wallMasonry) return 'stone_hall';
-  return 'timber_room';
-};
-
-const fillRoomVertical = (
-  spec: RoomShellSpec,
-  ownerPath: string,
-  x: number,
-  z: number,
-  onPerim: boolean,
-  wallKey: string | undefined,
-  put: (pos: IntVec3, state: BlockState, assetAlias: string | null) => void,
-  putUnprotected: (pos: IntVec3, state: BlockState, assetAlias: string | null) => void,
-  resolve: (
-    keyOrState: string,
-    ownerPath: string,
-    pos: IntVec3,
-  ) => { readonly state: BlockState; readonly assetAlias: string | null },
-): void => {
-  for (let y = spec.from[1] + 1; y <= spec.to[1] - 1; y += 1) {
-    if (!onPerim) putUnprotected([x, y, z], AIR_STATE, null);
-    else if (wallKey) {
-      const res = resolve(wallKey, ownerPath, [x, y, z]);
-      put([x, y, z], res.state, res.assetAlias);
-    }
-  }
-};
-
-const roomCellRoles = (
-  spec: RoomShellSpec,
-  x: number,
-  z: number,
-): { readonly onPerim: boolean; readonly isCorner: boolean } | null => {
-  const role = classifyFootprintCell(x, z, spec.from, spec.to, spec.shape);
-  if (role === 'outside') return null;
-  return {
-    onPerim: role === 'perimeter',
-    isCorner: role === 'perimeter' && isFootprintCorner(x, z, spec.from, spec.to, spec.shape),
-  };
-};
-
-const fillRoomColumn = (
-  spec: RoomShellSpec,
-  ownerPath: string,
-  x: number,
-  z: number,
-  put: (pos: IntVec3, state: BlockState, assetAlias: string | null) => void,
-  putUnprotected: (pos: IntVec3, state: BlockState, assetAlias: string | null) => void,
-  resolve: (
-    keyOrState: string,
-    ownerPath: string,
-    pos: IntVec3,
-  ) => { readonly state: BlockState; readonly assetAlias: string | null },
-): void => {
-  const roles = roomCellRoles(spec, x, z);
-  if (!roles) return;
-  const { onPerim, isCorner } = roles;
-  const y0 = spec.from[1];
-  const y1 = spec.to[1];
-  const baseKey = onPerim ? (spec.plinth ?? spec.wall ?? spec.floor) : spec.floor;
-  if (baseKey) {
-    const res = resolve(baseKey, ownerPath, [x, y0, z]);
-    putUnprotected([x, y0, z], res.state, res.assetAlias);
-  }
-  const wallKey = isCorner && spec.frame ? spec.frame : spec.wall;
-  fillRoomVertical(spec, ownerPath, x, z, onPerim, wallKey, put, putUnprotected, resolve);
-  const topKey = onPerim ? (spec.frame ?? spec.wall ?? spec.ceiling) : spec.ceiling;
-  if (spec.kind !== 'courtyard' && topKey) {
-    const res = resolve(topKey, ownerPath, [x, y1, z]);
-    putUnprotected([x, y1, z], res.state, res.assetAlias);
-  }
-};
-
-export const emitRoomShell = (
-  blocks: BlockCatalog,
-  spec: RoomShellSpec,
-  ownerPath: string,
-  put: (pos: IntVec3, state: BlockState, assetAlias: string | null) => void,
-  putUnprotected: (pos: IntVec3, state: BlockState, assetAlias: string | null) => void,
-  resolve: (
-    keyOrState: string,
-    ownerPath: string,
-    pos: IntVec3,
-  ) => { readonly state: BlockState; readonly assetAlias: string | null },
-): StructureRoomMeta => {
-  for (let z = spec.from[2]; z <= spec.to[2]; z += 1) {
-    for (let x = spec.from[0]; x <= spec.to[0]; x += 1) {
-      fillRoomColumn(spec, ownerPath, x, z, put, putUnprotected, resolve);
-    }
-  }
-  const wallRecord = spec.wall
-    ? blocks.get(resolve(spec.wall, ownerPath, spec.from).state.block)?.value
-    : undefined;
-  const wallMasonry = Boolean(
-    wallRecord?.tags.includes('masonry') || wallRecord?.tags.includes('stone'),
-  );
-  return {
-    name: spec.name,
-    kind: spec.kind,
-    acousticSpace: inferRoomAcousticSpace(
-      spec.kind,
-      spec.to[0] - spec.from[0] + 1,
-      spec.to[2] - spec.from[2] + 1,
-      wallMasonry,
-    ),
-    from: spec.from,
-    to: spec.to,
-    enclosed: spec.kind !== 'courtyard',
-    ...(spec.shape ? { shape: spec.shape } : {}),
-  };
 };

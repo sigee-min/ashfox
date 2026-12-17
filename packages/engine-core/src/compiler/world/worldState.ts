@@ -4,7 +4,7 @@ import type { WorldAmbienceWire } from '../../../../../packages/library/sdk/spec
 import type { ResolvedLook } from '../../../../../packages/library/sdk/spec/look';
 import type { WorldClimate } from '../../project/world/contract';
 import { collectStructureLights } from '../structure/mesh/lighting';
-import { describeBlockState } from '../structure/tiles/blocks';
+import { describeBlockState } from '../structure/tiles';
 import type { ResolvedWorldAmbience } from './ambienceDesign';
 import type { ResolvedWorldAmbient } from './ambientDesign';
 

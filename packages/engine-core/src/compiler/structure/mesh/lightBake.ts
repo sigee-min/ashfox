@@ -1,4 +1,11 @@
 import {
+  FACE_BASIS,
+  faceAo4,
+  type FaceShadeInfo,
+  sampleSkyVisibility,
+  writeVertexShade,
+} from './lighting';
+import {
   appendLightRgba,
   bakeVoxelBounce,
   createVoxelScratch,
@@ -6,16 +13,105 @@ import {
   type VoxelFrame,
 } from '../../../lighting/voxelBounce';
 import { propagateBlockLight } from '../../../lighting/voxelLight';
+import { aoQuadFlip } from '../../../math/voxelAo';
+import { type CubeFaceDirection } from '../../../model/scene';
 import { srgbChannelToLinear } from '../../../textures/colorSpace';
-import type { StructureBakedBatch, StructureProduct } from '../contract';
-import { SUBVOXEL_UNITS_PER_BLOCK } from '../interior/contract';
-import { structureFrameOffset } from '../meta/frame';
-import { describeBlockState, type BlockDescriptor } from '../tiles/blocks';
-import { tileMeanSrgb } from '../tiles/tileSemantics';
+import {
+  SUBVOXEL_UNITS_PER_BLOCK,
+  type StructureBakedBatch,
+  type StructureGrid,
+  type StructureLightingField,
+  type StructureProduct,
+} from '../contract';
+import { structureFrameOffset } from '../spatial';
+import { describeBlockState, type BlockDescriptor } from '../tiles';
+import { tileMeanSrgb } from './atlasTiles';
+
+export interface MutableFaceShadeInfo {
+  aoCode: number;
+  flip: boolean;
+  skyByte: number;
+  colors: number[];
+}
+
+export const SHARED_FACE_SHADE: MutableFaceShadeInfo = {
+  aoCode: 0,
+  flip: false,
+  skyByte: 255,
+  colors: [],
+};
+
+const EMISSIVE_FACE_SHADE: FaceShadeInfo = Object.freeze({
+  aoCode: 0,
+  flip: false,
+  skyByte: 255,
+  colors: Object.freeze([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]),
+});
+
+const writeShadeOut = (
+  aoCode: number,
+  flip: boolean,
+  skyByte: number,
+  colors: number[],
+  outShade?: MutableFaceShadeInfo,
+): FaceShadeInfo => {
+  if (!outShade) return { aoCode, flip, skyByte, colors };
+  outShade.aoCode = aoCode;
+  outShade.flip = flip;
+  outShade.skyByte = skyByte;
+  outShade.colors = colors;
+  return outShade;
+};
+
+export const computeFaceShade = (
+  grid: StructureGrid,
+  descs: readonly BlockDescriptor[],
+  lighting: StructureLightingField,
+  x: number,
+  y: number,
+  z: number,
+  dir: CubeFaceDirection,
+  isEmissive: boolean,
+  maxY: number,
+  useSampleCell = true,
+  outColors?: number[],
+  outShade?: MutableFaceShadeInfo,
+): FaceShadeInfo => {
+  if (isEmissive) {
+    if (!outColors) return EMISSIVE_FACE_SHADE;
+    outColors.fill(1, 0, 12);
+    return writeShadeOut(0, false, 255, outColors, outShade);
+  }
+  const basis = FACE_BASIS[dir];
+  const sx = x + basis.normal[0];
+  const sy = y + basis.normal[1];
+  const sz = z + basis.normal[2];
+  const packedAo = faceAo4(grid, descs, sx, sy, sz, basis.uAxis, basis.vAxis, maxY);
+  const ao0 = (packedAo >> 12) & 3;
+  const ao1 = (packedAo >> 8) & 3;
+  const ao2 = (packedAo >> 4) & 3;
+  const ao3 = packedAo & 3;
+  const sky = useSampleCell
+    ? sampleSkyVisibility(lighting, sx, sy, sz)
+    : sampleSkyVisibility(lighting, x, y, z);
+  const colors = outColors ?? new Array<number>(12);
+  writeVertexShade(colors, 0, sky, sky, sky, ao0);
+  writeVertexShade(colors, 3, sky, sky, sky, ao1);
+  writeVertexShade(colors, 6, sky, sky, sky, ao2);
+  writeVertexShade(colors, 9, sky, sky, sky, ao3);
+  return writeShadeOut(
+    (ao0 << 6) | (ao1 << 4) | (ao2 << 2) | ao3,
+    aoQuadFlip(ao0, ao1, ao2, ao3),
+    Math.round(sky * 255),
+    colors,
+    outShade,
+  );
+};
 
 type Cell = readonly [number, number, number];
 
 const HALO = 1;
+
 type LightInputs = Pick<StructureProduct, 'id' | 'surfaces' | 'grid' | 'lighting' | 'playableMeta'>;
 
 const makeGrid = (size: Cell) => {

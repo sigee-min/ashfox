@@ -5,9 +5,9 @@ import type {
   StructureGrid,
   StructureLightingField,
 } from '../../compiler/structure/contract';
-import { DIR_OFFSETS6 } from '../../compiler/structure/gridQuery';
+import { DIR_OFFSETS6 } from '../../compiler/structure/spatial';
 import { SEMANTIC_INTERIOR_GATE_IDS } from '../../compiler/structure/interior/audit';
-import { structureFrameOffset } from '../../compiler/structure/meta/frame';
+import { structureFrameOffset } from '../../compiler/structure/spatial';
 import type { CirculationResult } from './circulation';
 import type { PaletteStateMeta } from './paletteMeta';
 import { scoreStructureSpecs, structureScoreSpec } from './scoreSpec';

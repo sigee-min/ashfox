@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { isStandCell } from '../../src/compiler/structure/meta/blockPhysics';
-import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
+import { isStandCell } from '../../src/compiler/structure/meta/physics';
+import { describeBlockState } from '../../src/compiler/structure/tiles';
 import {
   compileAssetWorkspaceEntry,
   compileStructureUnits,

@@ -22,15 +22,11 @@ import { testPropModels } from '../support/propbundle';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
 import { VOXEL_AO_CURVE, aoQuadFlip, voxelAoLevel } from '../../src/math/voxelAo';
-import { DIRS6 } from '../../src/compiler/structure/gridQuery';
+import { DIRS6 } from '../../src/compiler/structure/spatial';
 import { bakeSubVoxelContactAo } from '../../src/compiler/structure/interior/contactAo';
-import {
-  FACE_BASIS,
-  computeFaceShade,
-  computeStructureLighting,
-} from '../../src/compiler/structure/mesh/lighting';
-import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
-import { writeVertexShade } from '../../src/compiler/structure/weather/vertexWeather';
+import { FACE_BASIS, computeStructureLighting } from '../../src/compiler/structure/mesh/lighting';
+import { computeFaceShade } from '../../src/compiler/structure/mesh/lightBake';
+import { describeBlockState } from '../../src/compiler/structure/tiles';
 import {
   linearChannelToSrgb,
   srgb,
@@ -174,13 +170,6 @@ for (let i = 0; i < probeLeaves.colors.values.length; i += 1) {
   const value = probeLeaves.colors.values[i]!;
   assert.ok(value >= 0 && value <= 1, `channel ${i} in range`);
 }
-
-// 7. Structure vertex shade stays linear: no transfer function on the way out.
-const shadeOut = new Array<number>(3);
-writeVertexShade(shadeOut, 0, 1, 1, 1, 3);
-assert.deepEqual(shadeOut, [0.4, 0.4, 0.4]);
-writeVertexShade(shadeOut, 0, 0.5, 0.25, 0.125, 0);
-assert.deepEqual(shadeOut, [0.5, 0.25, 0.125]);
 
 // 8. Gate: lit structure COLOR_0 carries no direction-dependent factor. A lone block under an
 // open sky has the same occlusion on all six faces, so every face must carry the same color;

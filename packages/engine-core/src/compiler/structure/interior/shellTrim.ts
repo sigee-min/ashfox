@@ -1,4 +1,14 @@
-import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
+import {
+  wallStripBox,
+  type BandTuple,
+  type BoxBounds6,
+  type Layer,
+  subvoxelBox,
+  type TileTuple,
+  type VerticalSpan,
+  wallAlongX,
+  type WallSpan,
+} from './shellTypes';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type BaseboardStyle,
@@ -6,90 +16,9 @@ import {
   type InteriorOpeningSpan,
   type SubVoxelBoxIR,
   type WainscotStyle,
-} from './contract';
-import { packCellKey } from '../tiles/voxelKey';
-
-export type BoxBounds6 = readonly [number, number, number, number, number, number];
-export type TileTuple = readonly [string, string, string, string, string, string];
-type Layer = SubVoxelBoxIR['layer'];
-type BandTuple = readonly [string, number, number, number, number, string, string, Layer, string?];
-type VerticalSpan = readonly [number, number];
-
-export interface WallFrame {
-  readonly fixed: number;
-  readonly inward: 1 | -1;
-  readonly alongX: boolean;
-}
-
-export interface WallSpan extends WallFrame {
-  readonly wall: CardinalFacing;
-  readonly uMin: number;
-  readonly uMax: number;
-}
-
-const U = SUBVOXEL_UNITS_PER_BLOCK;
-
-const wallAlongX = (wall: CardinalFacing): boolean => wall === 'north' || wall === 'south';
-
-/** The interior-face datum and axes for a wall at a block coordinate. */
-export const resolveWallFrame = (wall: CardinalFacing, wallB: number): WallFrame => {
-  const inward = wall === 'north' || wall === 'west' ? 1 : -1;
-  return {
-    fixed: inward > 0 ? (wallB + 1) * U : wallB * U,
-    inward,
-    alongX: wallAlongX(wall),
-  };
-};
-
-/** Maps an ordered along-wall/height/normal box to world X/Y/Z bounds. */
-export const axialBox = (
-  alongX: boolean,
-  u0: number,
-  y0: number,
-  d0: number,
-  u1: number,
-  y1: number,
-  d1: number,
-): BoxBounds6 => (alongX ? [u0, y0, d0, u1, y1, d1] : [d0, y0, u0, d1, y1, u1]);
-
-/** Projects ordered signed depth offsets from the interior face to ordered world bounds. */
-export const projectInwardSpan = (
-  frame: WallFrame,
-  p0: number,
-  p1: number,
-): readonly [number, number] =>
-  frame.inward > 0 ? [frame.fixed + p0, frame.fixed + p1] : [frame.fixed - p1, frame.fixed - p0];
-
-export const subvoxelBox = (
-  id: string,
-  b: BoxBounds6,
-  tile_id: string,
-  semantic_tag?: string,
-  layer: SubVoxelBoxIR['layer'] = 'opaque',
-  color_tint?: string,
-): SubVoxelBoxIR => ({
-  id,
-  from_16: [b[0], b[1], b[2]],
-  to_16: [b[3], b[4], b[5]],
-  tile_id,
-  layer,
-  collides: false,
-  contactShade: true,
-  lightSource: layer === 'emissive',
-  fixture: 'trim',
-  ...(semantic_tag ? { semantic_tag } : {}),
-  ...(color_tint ? { color_tint } : {}),
-});
-
-export const roomWallCoords = (from: IntVec3, to: IntVec3): readonly WallSpan[] => {
-  const [xMin, xMax, zMin, zMax] = [from[0] + 1, to[0] - 1, from[2] + 1, to[2] - 1];
-  return [
-    { wall: 'north', ...resolveWallFrame('north', from[2]), uMin: xMin, uMax: xMax },
-    { wall: 'south', ...resolveWallFrame('south', to[2]), uMin: xMin, uMax: xMax },
-    { wall: 'west', ...resolveWallFrame('west', from[0]), uMin: zMin, uMax: zMax },
-    { wall: 'east', ...resolveWallFrame('east', to[0]), uMin: zMin, uMax: zMax },
-  ];
-};
+} from '../contract';
+import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
+import { packCellKey } from '../tiles';
 
 export const openingWallCellSpan = (
   op: InteriorOpeningSpan,
@@ -99,7 +28,10 @@ export const openingWallCellSpan = (
 export const openingVerticalSpan = (
   op: InteriorOpeningSpan,
   minY = -Infinity,
-): readonly [number, number] => [Math.max(minY, op.from[1] * U), (op.to[1] + 1) * U];
+): readonly [number, number] => [
+  Math.max(minY, op.from[1] * SUBVOXEL_UNITS_PER_BLOCK),
+  (op.to[1] + 1) * SUBVOXEL_UNITS_PER_BLOCK,
+];
 
 export const isOpeningAt = (
   openings: readonly InteriorOpeningSpan[],
@@ -116,23 +48,11 @@ export const isOpeningAt = (
   });
 };
 
-export const wallStripBox = (
-  id: string,
-  wc: WallSpan,
-  s: readonly [number, number, number, number, number, number?],
-  tile: string,
-  tag: string,
-  layer: SubVoxelBoxIR['layer'] = 'opaque',
-  tint?: string,
-): SubVoxelBoxIR => {
-  const [u0, u1, y0, y1, depth, off = 0] = s;
-  const [d0, d1] = projectInwardSpan(wc, off, depth);
-  const b = axialBox(wc.alongX, u0, y0, d0, u1, y1, d1);
-  return subvoxelBox(id, b, tile, tag, layer, tint);
-};
-
 export const wallCellKey = (wc: WallSpan, u: number): number => {
-  const cellFixed = wc.inward > 0 ? Math.floor(wc.fixed / U) : Math.floor(wc.fixed / U) - 1;
+  const cellFixed =
+    wc.inward > 0
+      ? Math.floor(wc.fixed / SUBVOXEL_UNITS_PER_BLOCK)
+      : Math.floor(wc.fixed / SUBVOXEL_UNITS_PER_BLOCK) - 1;
   return wc.alongX ? packCellKey(u, cellFixed) : packCellKey(cellFixed, u);
 };
 
@@ -177,8 +97,8 @@ export const isWallSpanUnreserved = (
 ): boolean => {
   if (b <= a) return false;
   if (wallSkipCells.size === 0) return true;
-  const c0 = Math.floor(a / U);
-  const c1 = Math.ceil(b / U) - 1;
+  const c0 = Math.floor(a / SUBVOXEL_UNITS_PER_BLOCK);
+  const c1 = Math.ceil(b / SUBVOXEL_UNITS_PER_BLOCK) - 1;
   for (let u = c0; u <= c1; u += 1) {
     if (isWallCellReserved(wc, u, wallSkipCells)) return false;
   }
@@ -198,7 +118,13 @@ const emitPerimeterBand = (
       if (isWallCellReserved(wc, u, wallSkipCells)) continue;
       if (!isOpeningAt(openings, wc.wall, u, openY, openY)) {
         const id = `${px}_${wc.wall}_${u}`;
-        const span = [u * U, (u + 1) * U, y0, y1, depth] as const;
+        const span = [
+          u * SUBVOXEL_UNITS_PER_BLOCK,
+          (u + 1) * SUBVOXEL_UNITS_PER_BLOCK,
+          y0,
+          y1,
+          depth,
+        ] as const;
         const band = wallStripBox(id, wc, span, tile, tag, layer, tint);
         out.push({ ...band, contactShade });
       }
@@ -273,7 +199,7 @@ const emitWainscotCell = (
   blocked: readonly VerticalSpan[] | undefined,
   out: SubVoxelBoxIR[],
 ): void => {
-  const [u0, u1] = [u * U, (u + 1) * U];
+  const [u0, u1] = [u * SUBVOXEL_UNITS_PER_BLOCK, (u + 1) * SUBVOXEL_UNITS_PER_BLOCK];
   const dado = style === 'stone_dado' || style === 'brick_dado' ? p[4] : p[3];
   const rows: readonly [string, number, number, number, number, number, string, Layer?, string?][] =
     style === 'shoji_lattice'
@@ -314,7 +240,11 @@ export const emitWainscot = (
   wallSkipCells: ReadonlySet<number> = new Set(),
 ): readonly SubVoxelBoxIR[] => {
   if (style === 'none') return [];
-  const [fy, cy, out] = [(fromY + 1) * U, toY * U, [] as SubVoxelBoxIR[]];
+  const [fy, cy, out] = [
+    (fromY + 1) * SUBVOXEL_UNITS_PER_BLOCK,
+    toY * SUBVOXEL_UNITS_PER_BLOCK,
+    [] as SubVoxelBoxIR[],
+  ];
   for (const wc of walls) {
     const wallMask = buildWallCellMask(wc, openings);
     for (let u = wc.uMin; u <= wc.uMax; u += 1) {
@@ -385,7 +315,7 @@ export const resolveBaseboardProfile = (
 
 const baseboardBand = (fromY: number, profile: BaseboardProfile): BandTuple | null => {
   if (profile.style === 'none') return null;
-  const fy = (fromY + 1) * U;
+  const fy = (fromY + 1) * SUBVOXEL_UNITS_PER_BLOCK;
   return [
     'bb',
     fy,
@@ -409,7 +339,7 @@ const moldingBand = (
 ): BandTuple | null => {
   const mold = arch.molding ?? 'none';
   if (mold === 'none') return null;
-  const cy = toY * U;
+  const cy = toY * SUBVOXEL_UNITS_PER_BLOCK;
   const em = mold === 'strip_light' || mold === 'neon_channel';
   const tl = em ? emissiveTile : mold === 'stone_cornice' ? p[4] : p[2];
   return [
@@ -449,7 +379,12 @@ const cnr = (
 ): CornerSpec => ({ key, x0, x1: x0 + sz, z0, z1: z0 + sz, wx, wz, ux, uz });
 
 export const roomCorners = (from: IntVec3, to: IntVec3, sz: number): readonly CornerSpec[] => {
-  const [ix0, ix1, iz0, iz1] = [(from[0] + 1) * U, to[0] * U, (from[2] + 1) * U, to[2] * U];
+  const [ix0, ix1, iz0, iz1] = [
+    (from[0] + 1) * SUBVOXEL_UNITS_PER_BLOCK,
+    to[0] * SUBVOXEL_UNITS_PER_BLOCK,
+    (from[2] + 1) * SUBVOXEL_UNITS_PER_BLOCK,
+    to[2] * SUBVOXEL_UNITS_PER_BLOCK,
+  ];
   const [ux0, ux1, uz0, uz1] = [from[0] + 1, to[0] - 1, from[2] + 1, to[2] - 1];
   return [
     cnr('nw', ix0, iz0, sz, 'north', 'west', ux0, uz0),
@@ -486,7 +421,7 @@ export const emitBaseAndMold = (
     ...(mold ? emitPerimeterBand(walls, ops, mold, false, wallSkipCells) : []),
   ];
   if (profile.style === 'none') return bands;
-  const fy = (fromY + 1) * U;
+  const fy = (fromY + 1) * SUBVOXEL_UNITS_PER_BLOCK;
   const cornerTop = fy + (profile.height + profile.cornerRise);
   for (const c of roomCorners(from, to, 2.0)) {
     if (!wallSkipCells.has(packCellKey(c.ux, c.uz)) && cornerClear(c, ops, fromY + 1, fromY + 1)) {
@@ -501,4 +436,75 @@ export const emitBaseAndMold = (
     }
   }
   return bands;
+};
+
+const boundsOverlapHeadroom = (b: BoxBounds6, stairHeadroomCells: ReadonlySet<number>): boolean => {
+  if (stairHeadroomCells.size === 0) return false;
+  const cx0 = Math.floor(b[0] / SUBVOXEL_UNITS_PER_BLOCK);
+  const cx1 = Math.floor((b[3] - 0.01) / SUBVOXEL_UNITS_PER_BLOCK);
+  const cz0 = Math.floor(b[2] / SUBVOXEL_UNITS_PER_BLOCK);
+  const cz1 = Math.floor((b[5] - 0.01) / SUBVOXEL_UNITS_PER_BLOCK);
+  for (let cx = cx0; cx <= cx1; cx += 1) {
+    for (let cz = cz0; cz <= cz1; cz += 1) {
+      if (stairHeadroomCells.has(packCellKey(cx, cz))) return true;
+    }
+  }
+  return false;
+};
+
+export const pushMaskedBox = (
+  out: SubVoxelBoxIR[],
+  id: string,
+  bounds: BoxBounds6,
+  tile: string,
+  tag: string,
+  stairHeadroomCells: ReadonlySet<number>,
+  pilaster = false,
+): void => {
+  if (!boundsOverlapHeadroom(bounds, stairHeadroomCells)) {
+    out.push({ ...subvoxelBox(id, bounds, tile, tag), fixture: pilaster ? 'trim' : 'overhead' });
+  }
+};
+
+export const pushClippedSpan = (
+  out: SubVoxelBoxIR[],
+  id: string,
+  alongX: boolean,
+  bounds: BoxBounds6,
+  tile: string,
+  tag: string,
+  stairHeadroomCells: ReadonlySet<number>,
+  layer: SubVoxelBoxIR['layer'] = 'opaque',
+  tint?: string,
+): void => {
+  const [spanLo, spanHi] = alongX ? [bounds[0], bounds[3]] : [bounds[2], bounds[5]];
+  if (spanHi <= spanLo) return;
+  if (stairHeadroomCells.size === 0) {
+    out.push({ ...subvoxelBox(id, bounds, tile, tag, layer, tint), fixture: 'overhead' });
+    return;
+  }
+  const u0 = Math.floor(spanLo / SUBVOXEL_UNITS_PER_BLOCK);
+  const u1 = Math.floor((spanHi - 0.01) / SUBVOXEL_UNITS_PER_BLOCK);
+  let runStart: number | null = null;
+  for (let u = u0; u <= u1 + 1; u += 1) {
+    const segLo = Math.max(spanLo, u * SUBVOXEL_UNITS_PER_BLOCK);
+    const segHi = Math.min(spanHi, (u + 1) * SUBVOXEL_UNITS_PER_BLOCK);
+    const slice: BoxBounds6 = alongX
+      ? [segLo, bounds[1], bounds[2], segHi, bounds[4], bounds[5]]
+      : [bounds[0], bounds[1], segLo, bounds[3], bounds[4], segHi];
+    const blocked = u > u1 || boundsOverlapHeadroom(slice, stairHeadroomCells);
+    if (!blocked && runStart === null) runStart = u;
+    else if (blocked && runStart !== null) {
+      const lo = Math.max(spanLo, runStart * SUBVOXEL_UNITS_PER_BLOCK);
+      const hi = Math.min(spanHi, u * SUBVOXEL_UNITS_PER_BLOCK);
+      const b: BoxBounds6 = alongX
+        ? [lo, bounds[1], bounds[2], hi, bounds[4], bounds[5]]
+        : [bounds[0], bounds[1], lo, bounds[3], bounds[4], hi];
+      out.push({
+        ...subvoxelBox(`${id}_${runStart}`, b, tile, tag, layer, tint),
+        fixture: 'overhead',
+      });
+      runStart = null;
+    }
+  }
 };

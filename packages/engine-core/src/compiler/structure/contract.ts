@@ -1,29 +1,35 @@
-import type { RoomProgram } from '../../project/program/syntax/schemas';
-import type { AssetProfile } from '../assets/contract';
-import type { ReadonlyInt32Array } from '../../readonlyBuffer';
-import type { AuditQualityGrade, AuditSubmetricShape } from '@ashfox/internal-contracts';
+import { type AuthoredCanopyLobe } from './tree/crownLobes';
+import { type TreeHierarchy } from './tree/limbSample';
 import type { AuditSuggestedFix } from '../../audit/contract';
-import type { Vec3 } from '../../model/identity';
+import type { HooksDocument } from '../../hooks/contract';
 import type { CompiledModel } from '../../model/compiled';
 import type { ProjectDocument } from '../../model/document';
+import type { Vec3 } from '../../model/identity';
 import type { TextureAsset } from '../../model/texture';
-import type { HooksDocument } from '../../hooks/contract';
+import type { RecordEntry } from '../../project/stdlib/records';
+import type { BlockId, BlockState } from '../../project/structure/block';
 import type {
-  AcousticSpace,
   BlockRotation,
   CardinalFacing,
   IntVec3,
+  AcousticSpace,
   StructureDensity,
   StructureSourceUnit,
 } from '../../project/structure/contract';
+import type { RoomProgram } from '../../project/program/syntax/schemas';
+import type { ReadonlyInt32Array } from '../../readonlyBuffer';
+import type { AuditQualityGrade, AuditSubmetricShape } from '@ashfox/internal-contracts';
+import type { AssetProfile } from '../assets/contract';
+import type { WorldSurface } from '../surface/surfaceLookup';
 import type {
+  CompiledInteriorRoom,
   InteriorAuditReport,
-  PlayableInteriorMeta,
   PlayableCollider,
+  PlayableInteriorMeta,
 } from './interior/contract';
-import type { CompiledInteriorRoom } from './interior/contract';
-import type { AuthoredCanopyLobe } from '../tree/crownLobes';
-import type { TreeHierarchy } from '../tree/treeHierarchy';
+import type { TrimLibrary } from './trim/profile';
+
+export * from './interior/contract';
 
 type StructureAuditPillarId = 'architecture' | 'facade' | 'interior' | 'craft';
 
@@ -145,7 +151,7 @@ export interface NbtSuspension {
 }
 
 export interface StructureGrid {
-  readonly trim: import('./trim/trimProfile').TrimLibrary;
+  readonly trim: TrimLibrary;
   readonly nbtSuspensions?: readonly NbtSuspension[];
   readonly id: string;
   readonly dataVersion: number;
@@ -157,7 +163,7 @@ export interface StructureGrid {
   /** Audit profile selected by the structure audit record (`tree` skips building-only checks). */
   readonly auditProfile?: StructureAuditProfile;
   /** Distinct canonical block states; index 0 is always air. */
-  readonly states: readonly import('./tiles/blocks').GridState[];
+  readonly states: readonly GridState[];
   /** Dense XYZ-indexed voxel buffer (-1 = untouched outside air, 0 = carved air, >=1 = state index). */
   readonly voxels: ReadonlyInt32Array;
   /** Asset alias tag per voxel index when placed via an `asset` palette entry, else null. */
@@ -205,8 +211,10 @@ export interface AtlasRepeat {
   readonly localUvs: readonly number[];
   readonly start: number;
   readonly end: number;
-  readonly rect: import('./mesh/faceBounds').UvRemapRect;
+  readonly rect: UvRemapRect;
 }
+
+export type BatchLayer = StructureBakedBatch['layer'];
 
 export interface StructureBakedBatch {
   /** Half-open quad ranges retaining tile-local UVs separately for export subdivision. */
@@ -255,8 +263,6 @@ export interface StructureLodLevels {
   readonly lod2: StructureBakedMesh;
 }
 
-export type { PlayableCollider } from './interior/contract';
-
 export interface PlayableZone {
   readonly id: string;
   readonly kind: string;
@@ -277,7 +283,7 @@ export interface PlayableLight {
 
 export interface PlayableInteractable {
   readonly id: string;
-  readonly kind: NonNullable<import('./tiles/blocks').BlockDescriptor['interact']>;
+  readonly kind: NonNullable<BlockDescriptor['interact']>;
   readonly position: Vec3;
   readonly facing: CardinalFacing;
   readonly hingePivot?: Vec3;
@@ -367,7 +373,7 @@ export interface StructureProduct {
   readonly id: string;
   readonly grid: StructureGrid;
   readonly customModels: Readonly<Record<string, CompiledModel>>;
-  readonly blocks: import('./tiles/catalog').BlockCatalog;
+  readonly blocks: BlockCatalog;
   readonly gridHooks: HooksDocument | undefined;
   readonly lighting: StructureLightingField;
   readonly bakedMesh: StructureBakedMesh;
@@ -377,4 +383,81 @@ export interface StructureProduct {
   readonly document: ProjectDocument;
   readonly audit: StructureAuditReport;
   readonly interiorAudits?: readonly InteriorAuditReport[];
+}
+
+export interface UvRemapRect {
+  readonly u0: number;
+  readonly v0: number;
+  readonly uSpan: number;
+  readonly vSpan: number;
+}
+
+export interface DoorParts {
+  readonly panel: string;
+  readonly window: string;
+  readonly handle: string;
+  readonly trim: string | null;
+}
+
+export interface BlockPhysicsFlags {
+  readonly passable: boolean;
+  readonly climbable: boolean;
+  readonly standable: boolean;
+}
+
+export type BlockRecord = RecordEntry<'block'>;
+export type BlockCatalog = ReadonlyMap<BlockId, BlockRecord>;
+
+export type BuildingTraits = {
+  readonly activities?: readonly string[];
+  readonly tags: readonly string[];
+  readonly policy?: RecordEntry<'structure_audit'>['value'];
+};
+
+export type SurfaceMaterial = NonNullable<WorldSurface['value']['contact']>;
+type BlockDefinition = BlockRecord['value'];
+export type BlockShapeKind = BlockDefinition['form'] | 'air';
+export interface GridState extends BlockState {
+  readonly descriptor: BlockDescriptor;
+}
+export type BlockRenderLayer = 'opaque' | 'cutout' | 'emissive';
+type BlockZoneKind = 'exterior' | 'interior';
+type BlockEmissiveKind = 'soul' | 'lantern' | 'hearth' | 'furnace' | 'torch';
+export type BlockInteractKind =
+  Exclude<BlockDefinition['interact'], 'sleep' | 'repair' | undefined> | 'bed' | 'anvil' | null;
+
+export interface BlockDescriptor extends BlockPhysicsFlags {
+  readonly boxes: BlockDefinition['boxes'];
+  readonly overlay: boolean;
+  readonly clinging: boolean;
+  readonly masonry: boolean;
+  readonly plank: boolean;
+  readonly plaster: boolean;
+  readonly chimney: boolean;
+  readonly lightWall: boolean;
+  readonly wallGroup: string | null;
+  readonly bark: boolean;
+  readonly deadwood: boolean;
+  readonly foliage: boolean;
+  readonly hanging: boolean;
+  readonly keys: readonly string[];
+  readonly shape: BlockShapeKind;
+  readonly layer: BlockRenderLayer;
+  readonly zone: BlockZoneKind;
+  readonly solidOpaque: boolean;
+  readonly doorParts: DoorParts | null;
+  readonly doorOpen: boolean | null;
+  readonly furniture: boolean;
+  readonly light: boolean;
+  readonly emissive: BlockEmissiveKind | null;
+  readonly material: SurfaceMaterial;
+  readonly interact: BlockInteractKind;
+  readonly framing: boolean;
+  readonly glazed: boolean;
+  readonly pillar: boolean;
+  readonly top: string;
+  readonly bottom: string;
+  readonly side: string;
+  readonly front: string;
+  readonly paneGlow: string;
 }

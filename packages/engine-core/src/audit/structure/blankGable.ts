@@ -1,4 +1,4 @@
-import { gableCellKey } from '../../compiler/structure/gableCoverage';
+import { gableCellKey } from '../../compiler/structure/spatial';
 import type { CardinalFacing } from '../../project/structure/contract';
 import type { GableCellKey, StructureGrid } from '../../compiler/structure/contract';
 import type { PaletteStateMeta } from './paletteMeta';

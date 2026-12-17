@@ -1,5 +1,15 @@
-import { clamp01, clampByte } from '@ashfox/internal-contracts';
+import type { BatchLayer, BlockRenderLayer, UvRemapRect } from '../contract';
+import {
+  cachedStructureTile,
+  createSheetBuffers,
+  packUnit,
+  renderModeForLayer,
+  renderSidesForLayer,
+  type SheetBuffers,
+  tileIdentity,
+} from './atlasTiles';
 import { deepFreeze } from '../../../immutable';
+import { GrowableFloat64, GrowableUint32 } from '../../../math/typedBuffer';
 import {
   sealCanonicalTextureRaster,
   type TextureAsset,
@@ -7,54 +17,12 @@ import {
   type TextureRaster,
 } from '../../../model/texture';
 import { sha256ByteDigest } from '../../../provenance/digest';
-import { publishReadonly } from '../../../readonlyBuffer';
-import type { cachedStructureTile } from './tile';
-import type { StructureBakedBatch } from '../contract';
-
-type AtlasBatchLayer = StructureBakedBatch['layer'];
-
-const renderModeForLayer = (layer: AtlasBatchLayer): TextureAsset['renderMode'] => {
-  if (layer === 'emissive') return 'emissive';
-  if (layer === 'translucent') return 'layered';
-  return 'default';
-};
-
-const renderSidesForLayer = (layer: AtlasBatchLayer): TextureAsset['renderSides'] =>
-  layer === 'cutout' || layer === 'translucent' ? 'double' : 'auto';
-
-const packUnit = (v: number): number => Math.round((v * 0.5 + 0.5) * 255);
-
-interface SheetBuffers {
-  readonly pomDepthM: number;
-  readonly width: number;
-  readonly height: number;
-  readonly baseRgba: Uint8Array;
-  readonly mrRgba: Uint8Array;
-  readonly normRgba: Uint8Array;
-}
-
-const createSheetBuffers = (
-  width: number,
-  height: number,
-  alpha: 0 | 255,
-  pomDepthM: number,
-): SheetBuffers => {
-  const len = width * height * 4;
-  const baseRgba = new Uint8Array(len);
-  const mrRgba = new Uint8Array(len);
-  const normRgba = new Uint8Array(len);
-  for (let i = 0; i < len; i += 4) {
-    baseRgba[i + 3] = alpha;
-    mrRgba[i] = 255;
-    mrRgba[i + 1] = 220;
-    mrRgba[i + 3] = 128;
-    normRgba[i] = 128;
-    normRgba[i + 1] = 128;
-    normRgba[i + 2] = 255;
-    normRgba[i + 3] = 255;
-  }
-  return { pomDepthM, width, height, baseRgba, mrRgba, normRgba };
-};
+import { publishReadonly, readonlyByteCache, readonlyCache } from '../../../readonlyBuffer';
+import { DEFAULT_ASHFOX_SETTINGS, type BlockTilePx } from '../../../settings/index';
+import { packTileGrid } from '../../../textures/atlas/pack';
+import { clamp01, clampByte, compareText } from '@ashfox/internal-contracts';
+import { layerMetadata } from '../../surface/layer';
+import { surfaceOf, type SurfaceCatalog } from '../../surface/surfaceLookup';
 
 const blitSurface = (
   dst: SheetBuffers,
@@ -90,7 +58,7 @@ const blitSurface = (
 
 const encodeSheetAsset = (
   id: string,
-  layer: AtlasBatchLayer,
+  layer: BatchLayer,
   sheet: SheetBuffers,
   packedAtlas: boolean,
 ): TextureAsset => {
@@ -144,7 +112,7 @@ export const createStructureTextureSheet = (
     py0: number,
     pad: number,
   ) => void;
-  readonly encode: (id: string, layer: AtlasBatchLayer, packedAtlas: boolean) => TextureAsset;
+  readonly encode: (id: string, layer: BatchLayer, packedAtlas: boolean) => TextureAsset;
 } => {
   const sheet = createSheetBuffers(width, height, alpha, pomDepthM);
   return {
@@ -152,3 +120,242 @@ export const createStructureTextureSheet = (
     encode: (id, layer, packedAtlas) => encodeSheetAsset(id, layer, sheet, packedAtlas),
   };
 };
+
+export interface AtlasSubRect extends UvRemapRect {
+  readonly textureId: string;
+}
+
+interface PackedStructureAtlasBundle {
+  readonly textures: Readonly<Record<string, TextureAsset>>;
+  readonly rects: ReadonlyMap<string, AtlasSubRect>;
+}
+
+const STRUCTURE_TILE_PX: BlockTilePx = DEFAULT_ASHFOX_SETTINGS.blocks.tilePx;
+
+export const tileLayerKey = (layer: BatchLayer, tileId: string): string => `${layer}:${tileId}`;
+
+export const structureTileTextureId = (layer: BatchLayer, tileId: string): string =>
+  `struct_${layer}_${tileId}`;
+
+const structureAtlasTextureId = (layer: BlockRenderLayer, prefix = 'struct_atlas'): string =>
+  `${prefix}_${layer}`;
+
+const TILE_TEXTURE_CACHE_BYTES = 48 * 1024 * 1024;
+
+const PACKED_ATLAS_CACHE_BYTES = 64 * 1024 * 1024;
+
+const textureViews = (asset: TextureAsset) =>
+  [asset.pbr?.baseColor?.rgba, asset.pbr?.metallicRoughness?.rgba, asset.pbr?.normal?.rgba].filter(
+    (view) => view !== undefined,
+  );
+
+const tileCacheBoundary = readonlyByteCache(TILE_TEXTURE_CACHE_BYTES, textureViews);
+
+const packedCacheBoundary = readonlyByteCache<{
+  readonly asset: TextureAsset;
+  readonly rects: readonly (readonly [string, AtlasSubRect])[];
+}>(PACKED_ATLAS_CACHE_BYTES, ({ asset }) => textureViews(asset));
+
+const cloneTex = (asset: TextureAsset): TextureAsset => ({ ...asset, source: { ...asset.source } });
+
+// Tile aliases and border references share the same raster and layer record.
+const atlasSlots = (tileIds: readonly string[], catalog: SurfaceCatalog) => {
+  const visible = new Set(tileIds);
+  for (const id of visible) {
+    const border = surfaceOf(catalog, id).value.border;
+    if (border) visible.add(border);
+  }
+  const sorted: string[] = [];
+  const slots = new Map<string, number>();
+  const aliases = new Map<string, string>();
+  const bySurface = new Map<string, number>();
+  for (const id of [...visible].sort(compareText)) {
+    const surface = surfaceOf(catalog, id).id;
+    const slot = bySurface.get(surface) ?? sorted.length;
+    if (slot === sorted.length) {
+      bySurface.set(surface, slot);
+      sorted.push(id);
+    } else aliases.set(id, sorted[slot]!);
+    slots.set(id, slot);
+  }
+  return { sorted, slots, aliases };
+};
+
+const structureAtlasLayout = (sorted: readonly string[], tilePx: BlockTilePx) => {
+  const layout = packTileGrid(sorted, tilePx, { gutterPx: 2, borderMarginPx: 1, minDim: tilePx });
+  if (!layout) throw new RangeError('Structure surface atlas exceeds texture limits.');
+  return layout;
+};
+
+const buildPackedLayerAtlas = (
+  layer: BlockRenderLayer,
+  tileIds: readonly string[],
+  catalog: SurfaceCatalog,
+  rects: Map<string, AtlasSubRect>,
+  atlasPrefix = 'struct_atlas',
+): TextureAsset => {
+  const tilePx = STRUCTURE_TILE_PX;
+  const { sorted, slots, aliases } = atlasSlots(tileIds, catalog);
+  const identity = sorted.map((id) => tileIdentity(catalog, id));
+  const cacheKey = `${atlasPrefix}|${layer}|${tilePx}|${JSON.stringify([sorted, identity, [...aliases]])}`;
+  const cached = packedCacheBoundary.get(cacheKey);
+  if (cached) {
+    for (const [k, v] of cached.rects) rects.set(k, v);
+    return cloneTex(cached.asset);
+  }
+  const layout = structureAtlasLayout(sorted, tilePx);
+  const { width, height } = layout;
+  const textureId = structureAtlasTextureId(layer, atlasPrefix);
+  const sheet = createStructureTextureSheet(
+    width,
+    height,
+    layer === 'cutout' ? 0 : 255,
+    Math.max(...sorted.map((id) => surfaceOf(catalog, id).recipe.value.relief)),
+  );
+  const layerRects: [string, AtlasSubRect][] = [];
+  for (const tileId of sorted) {
+    const { x: px0, y: py0 } = layout.placements.get(tileId)!;
+    const rectKey = tileLayerKey(layer, tileId);
+    const subRect: AtlasSubRect = {
+      textureId,
+      u0: px0 / width,
+      v0: py0 / height,
+      uSpan: tilePx / width,
+      vSpan: tilePx / height,
+    };
+    rects.set(rectKey, subRect);
+    layerRects.push([rectKey, subRect]);
+    sheet.blit(cachedStructureTile(catalog, tileId, tilePx), px0, py0, 1);
+  }
+  for (const [id, source] of aliases) {
+    const key = tileLayerKey(layer, id);
+    const rect = rects.get(tileLayerKey(layer, source))!;
+    rects.set(key, rect);
+    layerRects.push([key, rect]);
+  }
+  const surfaceTiles = sorted.map((id) => {
+    const { x, y } = layout.placements.get(id)!;
+    return {
+      rect: [x / width, y / height, tilePx / width, tilePx / height] as const,
+      layer: layerMetadata(surfaceOf(catalog, id), slots),
+    };
+  });
+  const asset = { ...sheet.encode(textureId, layer, true), surfaceTiles };
+  packedCacheBoundary.set(cacheKey, { asset, rects: layerRects });
+  return cloneTex(asset);
+};
+
+/** Packs non-repeating 0..1 structure tiles into up to 3 padded 128px-per-tile layer atlases. */
+export const buildPackedStructureAtlases = (
+  requests: readonly { readonly layer: BlockRenderLayer; readonly tileId: string }[],
+  catalog: SurfaceCatalog,
+  atlasPrefix = 'struct_atlas',
+): PackedStructureAtlasBundle => {
+  const byLayer: Record<BlockRenderLayer, string[]> = { opaque: [], cutout: [], emissive: [] };
+  for (const req of requests) byLayer[req.layer].push(req.tileId);
+  const textures: Record<string, TextureAsset> = {};
+  const rects = new Map<string, AtlasSubRect>();
+  for (const layer of ['opaque', 'cutout', 'emissive'] as const) {
+    if (byLayer[layer].length === 0) continue;
+    const asset = buildPackedLayerAtlas(layer, byLayer[layer], catalog, rects, atlasPrefix);
+    textures[asset.id] = asset;
+  }
+  return { textures, rects };
+};
+
+const buildSingleTileTexture = (
+  layer: BatchLayer,
+  tileId: string,
+  catalog: SurfaceCatalog,
+): TextureAsset => {
+  const identity = tileIdentity(catalog, tileId);
+  const cacheKey = `${layer}|${tileId}|${STRUCTURE_TILE_PX}|${identity}`;
+  const cached = tileCacheBoundary.get(cacheKey);
+  if (cached) return cloneTex(cached);
+  const tilePx = STRUCTURE_TILE_PX;
+  const textureId = structureTileTextureId(layer, tileId);
+  const surface = cachedStructureTile(catalog, tileId, tilePx);
+  const sheet = createStructureTextureSheet(
+    tilePx,
+    tilePx,
+    layer === 'cutout' ? 0 : 255,
+    surface.reliefDepthM,
+  );
+  sheet.blit(surface, 0, 0, 0);
+  const asset = {
+    ...sheet.encode(textureId, layer, false),
+    surfaceTiles: [
+      {
+        rect: [0, 0, 1, 1] as const,
+        layer: layerMetadata(
+          surfaceOf(catalog, tileId),
+          new Map([[surfaceOf(catalog, tileId).value.border ?? '', -1]]),
+        ),
+      },
+    ],
+  };
+  tileCacheBoundary.set(cacheKey, asset);
+  return cloneTex(asset);
+};
+
+/** Builds 1x1 toroidal periodic 128px-per-meter PBR + Height tile textures for repeating structure batches. */
+export const buildStructureTileTextures = (
+  requests: readonly {
+    readonly layer: BatchLayer;
+    readonly tileId: string;
+  }[],
+  catalog: SurfaceCatalog,
+  cache?: Map<string, TextureAsset>,
+): Readonly<Record<string, TextureAsset>> => {
+  const unique = new Map<string, { readonly layer: BatchLayer; readonly tileId: string }>();
+  for (const req of requests) {
+    const id = structureTileTextureId(req.layer, req.tileId);
+    if (!unique.has(id)) unique.set(id, req);
+  }
+  const textures: Record<string, TextureAsset> = {};
+  const boundary = readonlyCache(cache, textureViews);
+  for (const [id, req] of [...unique.entries()].sort(([a], [b]) => compareText(a, b))) {
+    const identity = tileIdentity(catalog, req.tileId);
+    const key = `${id}\u0000${STRUCTURE_TILE_PX}\u0000${identity}`;
+    let asset = boundary.get(key);
+    if (!asset) {
+      asset = deepFreeze(buildSingleTileTexture(req.layer, req.tileId, catalog));
+      boundary.set(key, asset);
+    }
+    textures[id] = asset;
+  }
+  return textures;
+};
+
+export interface DemotableBatch {
+  readonly positions: GrowableFloat64;
+  readonly normals: GrowableFloat64;
+  readonly uvs: GrowableFloat64;
+  readonly colors: GrowableFloat64;
+  readonly indices: GrowableUint32;
+}
+
+export interface ReadableMeshBatch {
+  readonly positions: ArrayLike<number>;
+  readonly normals: ArrayLike<number>;
+  readonly uvs: ArrayLike<number>;
+  readonly colors: ArrayLike<number>;
+  readonly indices: ArrayLike<number>;
+}
+
+export interface AxisSplit {
+  readonly count: number;
+  readonly start: number;
+  readonly end: number;
+  readonly delta: number;
+  readonly firstTile: number;
+  readonly step: -1 | 0 | 1;
+}
+
+export interface QuadUvPlan<T = AxisSplit> {
+  readonly rotated: boolean;
+  readonly alpha: T;
+  readonly beta: T;
+}
+
+/** Tolerance outside [0, 1] before UV tiling demotion splits or wraps a quad. */

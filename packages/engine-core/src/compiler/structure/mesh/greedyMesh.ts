@@ -1,60 +1,55 @@
-import type { SurfaceCatalog } from '../../surface/surfaceLookup';
-import { packGreedyMesh } from './atlas';
-import { emitStructureCrownBatch } from './structureCrown';
-import { emitStructureTreeWood } from './structureTreeWood';
-import type { StructureBakedMesh } from '../contract';
-
-import { consumeGreedyRectangle } from '../../../math/greedyRectangle';
-import type { CompiledModel } from '../../../model/compiled';
-import type { TextureAsset } from '../../../model/texture';
-import type { CubeFaceDirection } from '../../../model/scene';
-
-import {
-  BatchStore,
-  collectPropInstances,
-  pushQuad,
-  shiftInstanceOriginY,
-  sliceDimsFor,
-  type BatchDraft,
-  type MeshCtx,
-  type NonFullScratch,
-  type SliceDims,
-} from './batch';
-import {
-  describeBlockState,
-  isGlazedPane,
-  isInteriorVoxelDescriptor,
-  type BlockDescriptor,
-} from '../tiles/blocks';
-import type { GableCellKey, StructureGrid, StructureLightingField } from '../contract';
+import { type BatchDraft, BatchStore, type MeshCtx, type NonFullScratch, pushQuad } from './batch';
+import { computeFaceShade, type MutableFaceShadeInfo } from './lightBake';
+import { packGreedyMesh } from './atlasPack';
 import {
   buildTileTable,
+  collectPropInstances,
   copySpanColors,
+  createShapeLookup,
   emitBoxSpecFaces,
   ensureSliceScratch,
   samePerpNeighbors,
-  sliceRowStart,
-  writeSliceBounds,
-  writeSpanColors,
   type ShapeLookup,
+  shiftInstanceOriginY,
+  type SliceDims,
+  sliceDimsFor,
+  sliceRowStart,
   type SliceScratch,
   type TileTable,
+  writeSliceBounds,
+  writeSpanColors,
 } from './greedyMask';
-import { computeFaceShade, FACE_BASIS, type MutableFaceShadeInfo } from './lighting';
+import { emitCulledGridShape, type EmitCulledQuadFn } from './culledShape';
+import { consumeGreedyRectangle } from '../../../math/greedyRectangle';
+import type { CompiledModel } from '../../../model/compiled';
+import { type CubeFaceDirection } from '../../../model/scene';
+import type { TextureAsset } from '../../../model/texture';
+import type {
+  GableCellKey,
+  StructureBakedMesh,
+  StructureGrid,
+  StructureLightingField,
+} from '../contract';
+import { emitInteriorBakedMeshes } from '../interior/mesh';
+import { buildWindowCoverage } from '../interior/glazing';
 import {
   cacheBlockState,
   writeQuadUv,
   writeQuadUvRotated,
   type CachedBlockState,
-} from './faceTexture';
-import { emitCulledGridShape, type EmitCulledQuadFn } from './shapes';
-import { DIRS6 } from '../gridQuery';
-import { emitArchitecturalTrims } from '../trim/trim';
-import { type StructureTrimOptions } from '../trim/trimProfile';
-import { resolveStructureTrimProfile } from '../trim/roomTrim';
-import { emitInteriorBakedMeshes } from '../interior/mesh';
-import { buildWindowCoverage } from '../interior/windowCoverage';
-import { createShapeLookup } from './greedyMask';
+} from './atlasTiles';
+import { FACE_BASIS } from './lighting';
+import { DIRS6 } from '../spatial';
+import {
+  describeBlockState,
+  isGlazedPane,
+  isInteriorVoxelDescriptor,
+  type BlockDescriptor,
+} from '../tiles';
+import { emitStructureCrownBatch, emitStructureTreeWood } from '../tree/structureTree';
+import { emitArchitecturalTrims, resolveStructureTrimProfile } from '../trim/gableTruss';
+import type { StructureTrimOptions } from '../trim/profile';
+import type { SurfaceCatalog } from '../../surface/surfaceLookup';
 
 const isFaceCulled = (
   g: GreedyState,
@@ -434,6 +429,7 @@ export const buildStructureDraft = (
     ...(articulatedGables.size > 0 ? { articulatedGables: [...articulatedGables].sort() } : {}),
   };
 };
+
 export const buildStructureBakedMesh = (
   catalog: SurfaceCatalog,
   ...args: Parameters<typeof buildStructureDraft>

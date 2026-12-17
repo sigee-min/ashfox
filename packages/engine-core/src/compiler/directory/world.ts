@@ -48,11 +48,13 @@ import {
   type EvaluatedStructureResult,
   type StructureGrid,
 } from '../structure/contract';
-import { evaluateStructureDesigns } from '../structure/designVariants';
-import { evaluateStructure } from '../structure/eval';
+import { evaluateStructure, evaluateStructureDesigns } from '../structure/compile';
 import { collectEmissiveAliases } from '../structure/mesh/lighting';
-import { describeBlockState } from '../structure/tiles/blocks';
-import { resolveStructureCatalog, type StructureCatalog } from '../structure/tiles/catalog';
+import {
+  describeBlockState,
+  resolveStructureCatalog,
+  type StructureCatalog,
+} from '../structure/tiles';
 import { leafBindings } from '../surface/surfaceLookup';
 import {
   compileWorld,

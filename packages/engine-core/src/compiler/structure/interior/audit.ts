@@ -1,18 +1,34 @@
-import type { StructureCatalog } from '../tiles/catalog';
-import type { CellSolids } from '../meta/blockPhysics';
-import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
+import { openingInwardCell } from './zoneMask';
+import { effectivePropFacing, propCellRect } from './propFootprint';
+import { type CirculationSnapshot } from './circulationSnapshot';
+import { regionAt } from './circulation';
 import {
-  DEFAULT_AUDIT_THRESHOLD,
+  type CellRect,
+  FacingIndex,
+  findFocalAlongRay,
+  frontCellsOfRect,
+  type InteriorAccessContext,
+  isFocalProp,
+  isSeat,
+  isWalkableForAccess,
+  isWallBackedFrontBlockedWithOpenBack,
+  isWallOrPartitionCell,
+} from './facingSolver';
+import { matchingPlacements } from './placementAssets';
+import { countFloatingBoxes } from './support';
+import { deepFreeze } from '../../../immutable';
+import { type CardinalFacing, type IntVec3 } from '../../../project/structure/contract';
+import {
   auditSubmetric,
+  type AuditSubmetricShape,
   clamp01,
+  DEFAULT_AUDIT_THRESHOLD,
   gradeForAudit,
   ramp,
   round4,
-  type AuditSubmetricShape,
 } from '@ashfox/internal-contracts';
-import { deepFreeze } from '../../../immutable';
+import { tagMatcher } from '../../assets/tagQuery';
 import {
-  MIN_VANILLA_HEADROOM_BLOCKS,
   type CustomPropMount,
   type InteriorAuditGate,
   type InteriorAuditMetrics,
@@ -21,27 +37,12 @@ import {
   type InteriorRoomInput,
   type InteriorSubVoxelIR,
   type InteriorSunShaftQuad,
+  MIN_VANILLA_HEADROOM_BLOCKS,
   type PlayableInteriorMeta,
   type VanillaNbtLoweringIR,
-} from './contract';
-import { regionAt, type CirculationSnapshot } from './circulation';
-import {
-  findFocalAlongRay,
-  frontCellsOfRect,
-  isFocalProp,
-  isSeat,
-  isWalkableForAccess,
-  isWallBackedFrontBlockedWithOpenBack,
-  isWallOrPartitionCell,
-  type CellRect,
-  type FacingIndex,
-  type InteriorAccessContext,
-} from './facingSolver';
-import { effectivePropFacing, propCellRect } from './propFootprint';
-import { tagMatcher } from '../../assets/tagQuery';
-import { matchingPlacements } from './placementAssets';
-import { countFloatingBoxes } from './support';
-import { openingInwardCell } from './zoneRect';
+} from '../contract';
+import { type CellSolids } from '../meta/physics';
+import { type StructureCatalog } from '../tiles';
 
 export const SEMANTIC_INTERIOR_GATE_IDS = [
   'chair_facing_wall',

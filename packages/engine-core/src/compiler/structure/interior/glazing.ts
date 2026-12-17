@@ -1,16 +1,106 @@
+import { addScaled3, normalize3 } from '../../../math/vec3';
+import type { Vec3 } from '../../../model/identity';
 import { CUBE_FACE_FRAMES } from '../../../model/scene';
-import type { CardinalFacing } from '../../../project/structure/contract';
-import type { BayGlazingFootprint, StructureGrid, StructureOpeningMeta } from '../contract';
-import { voxelAt } from '../gridQuery';
-import { describeBlockState, isGlazedPane } from '../tiles/blocks';
+import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
+import { clamp01 } from '@ashfox/internal-contracts';
 import {
-  SUBVOXEL_UNITS_PER_BLOCK as U,
+  SUBVOXEL_UNITS_PER_BLOCK,
+  type BayGlazingFootprint,
   type InteriorOpeningSpan,
   type InteriorRoomInput,
+  type InteriorSunShaftConfig,
+  type InteriorSunShaftQuad,
   type OpeningGlazingBox,
-} from './contract';
+  type StructureGrid,
+  type StructureOpeningMeta,
+  type SubVoxelBoxIR,
+  type TranslucentWindowPane,
+} from '../contract';
+import { OPPOSITE, OUTWARD, voxelAt } from '../spatial';
+import { describeBlockState, isGlazedPane, type StructureCatalog } from '../tiles';
+
+const U = SUBVOXEL_UNITS_PER_BLOCK;
+const firstCell = (from: number): number => Math.max(0, Math.floor(from / U));
+
+const endCell = (to: number, limit: number): number =>
+  Math.min(limit, Math.floor((to - 0.01) / U) + 1);
+
+const addPane = (deltas: Int32Array, size: IntVec3, box: SubVoxelBoxIR): void => {
+  const [w, h, d] = size;
+  const [fx, fy, fz] = box.from_16;
+  const [tx, ty, tz] = box.to_16;
+  const x0 = firstCell(fx);
+  const x1 = endCell(tx, w);
+  const y0 = firstCell(fy);
+  const y1 = endCell(ty, h);
+  const z0 = firstCell(fz);
+  const z1 = endCell(tz, d);
+  if (!(x0 < x1 && y0 < y1 && z0 < z1)) return;
+
+  // The leading sentinel on each axis holds the zero prefix before the grid.
+  const rowStride = w + 2;
+  const layerStride = rowStride * (d + 2);
+  const nearBottom = (y0 + 1) * layerStride + (z0 + 1) * rowStride + 1;
+  const farBottom = nearBottom + (z1 - z0) * rowStride;
+  const nearTop = nearBottom + (y1 - y0) * layerStride;
+  const farTop = nearTop + (z1 - z0) * rowStride;
+  deltas[nearBottom + x0]! += 1;
+  deltas[nearBottom + x1]! -= 1;
+  deltas[farBottom + x0]! -= 1;
+  deltas[farBottom + x1]! += 1;
+  deltas[nearTop + x0]! -= 1;
+  deltas[nearTop + x1]! += 1;
+  deltas[farTop + x0]! += 1;
+  deltas[farTop + x1]! -= 1;
+};
+
+const accumulateCoverage = (deltas: Int32Array, [w, h, d]: IntVec3): Uint8Array => {
+  const coverage = new Uint8Array(w * h * d);
+  const rowStride = w + 2;
+  const layerStride = rowStride * (d + 2);
+  let voxel = 0;
+  for (let y = 1; y <= h; y += 1) {
+    for (let z = 1; z <= d; z += 1) {
+      const rowStart = y * layerStride + z * rowStride;
+      let xPrefix = 0;
+      for (let x = 1; x <= w; x += 1) {
+        const i = rowStart + x;
+        xPrefix += deltas[i]!;
+        // Integrate the current X prefix with the already integrated rows and layers.
+        const count =
+          xPrefix +
+          deltas[i - rowStride]! +
+          deltas[i - layerStride]! -
+          deltas[i - layerStride - rowStride]!;
+        deltas[i] = count;
+        coverage[voxel++] = count > 0 ? 1 : 0;
+      }
+    }
+  }
+  return coverage;
+};
+
+/** Marks the union of pane bounds in voxel order in O(panes + visible grid volume). */
+export const buildWindowCoverage = (
+  grid: Pick<StructureGrid, 'size' | 'interiors'>,
+  maxY: number,
+): ArrayLike<number> | undefined => {
+  if (!grid.interiors?.length || !(maxY > 0)) return undefined;
+  const [w, , d] = grid.size;
+  const h = Math.ceil(maxY);
+  const size: IntVec3 = [w, h, d];
+  let deltas: Int32Array | undefined;
+  for (const room of grid.interiors) {
+    for (const pane of room.window_panes) {
+      deltas ??= new Int32Array((w + 2) * (h + 2) * (d + 2));
+      addPane(deltas, size, pane.box);
+    }
+  }
+  return deltas && accumulateCoverage(deltas, size);
+};
 
 type HorizontalAxis = 0 | 2;
+
 type GlazingGrid = Omit<
   Pick<StructureGrid, 'size' | 'states' | 'customTags' | 'voxels'>,
   'voxels'
@@ -19,9 +109,12 @@ type GlazingGrid = Omit<
 };
 
 const FRAME_INSET = 1;
+
 const PANE_INSET = U / 2 - 1;
+
 const wallAxis = (wall: CardinalFacing): HorizontalAxis =>
   CUBE_FACE_FRAMES[wall].axes[0] === 0 ? 0 : 2;
+
 const across = (axis: HorizontalAxis): HorizontalAxis => (axis === 0 ? 2 : 0);
 
 interface PaneRun {
@@ -59,7 +152,7 @@ const paneBox = (
   return { role: footprint.role, from_16: from, to_16: to };
 };
 
-export const flatGlazing = (op: InteriorOpeningSpan): readonly OpeningGlazingBox[] => {
+const flatGlazing = (op: InteriorOpeningSpan): readonly OpeningGlazingBox[] => {
   if (op.kind !== 'window') return [];
   const axis = across(wallAxis(op.wall));
   const rect = {
@@ -148,3 +241,151 @@ export const resolveRoomGlazing = (
     };
   }),
 });
+
+const inwardVec = (wall: CardinalFacing): Vec3 => {
+  const [x, z] = OUTWARD[OPPOSITE[wall]];
+  return [x, 0, z];
+};
+
+const tangentVec = (wall: CardinalFacing): Vec3 =>
+  wall === 'north' || wall === 'south' ? [1, 0, 0] : [0, 0, 1];
+
+const normalize = (v: Vec3): Vec3 => normalize3(v, 1e-6, [0, -1, 0]);
+
+const isLitOpening = (op: InteriorOpeningSpan): boolean =>
+  op.kind === 'window' || op.kind === 'bay_window' || op.kind === 'arch' || op.kind === 'arcade';
+
+const defaultSunForRoom = (room: InteriorRoomInput, cfg: InteriorSunShaftConfig): Vec3 => {
+  const win = room.openings.find(isLitOpening);
+  if (!win) return normalize(cfg.sun_dir);
+  const inward = inwardVec(win.wall);
+  return normalize([inward[0] * 0.65 + 0.12, -0.72, inward[2] * 0.65 + 0.12]);
+};
+
+const buildShaftSliceQuad = (
+  room: InteriorRoomInput,
+  op: InteriorOpeningSpan,
+  rayDir: Vec3,
+  cfg: InteriorSunShaftConfig,
+  sliceIdx: number,
+): InteriorSunShaftQuad => {
+  const inward = inwardVec(op.wall);
+  const tangent = tangentVec(op.wall);
+  const cx = (op.from[0] + op.to[0] + 1) * 0.5;
+  const cy = (op.from[1] + op.to[1] + 1) * 0.5;
+  const cz = (op.from[2] + op.to[2] + 1) * 0.5;
+  const span =
+    op.wall === 'north' || op.wall === 'south'
+      ? op.to[0] - op.from[0] + 1
+      : op.to[2] - op.from[2] + 1;
+  const halfW = Math.max(0.35, span * 0.42);
+  const originCenter: Vec3 = [
+    cx + inward[0] * 0.35,
+    cy + (sliceIdx === 1 ? 0.25 : 0),
+    cz + inward[2] * 0.35,
+  ];
+  const floorY = room.bounds_from[1] + 1.02;
+  const downward = rayDir[1] < 0;
+  const patchDistance = downward ? (floorY - originCenter[1]) / rayDir[1] : cfg.shaft_length_b;
+  const floorPatch: Vec3 = [
+    originCenter[0] + rayDir[0] * patchDistance,
+    floorY,
+    originCenter[2] + rayDir[2] * patchDistance,
+  ];
+  const endCenter =
+    downward && patchDistance <= cfg.shaft_length_b
+      ? floorPatch
+      : addScaled3(originCenter, rayDir, cfg.shaft_length_b);
+  // Keep both slices parallel to the floor across their width, including the raised slice.
+  const spread = halfW * 1.28;
+  return {
+    id: `${room.room_id}_shaft_${op.id}_${sliceIdx}`,
+    opening_id: op.id,
+    corners: [
+      addScaled3(originCenter, tangent, -halfW),
+      addScaled3(originCenter, tangent, halfW),
+      addScaled3(endCenter, tangent, spread),
+      addScaled3(endCenter, tangent, -spread),
+    ],
+    alpha_top: clamp01(cfg.intensity * (sliceIdx === 0 ? 0.55 : 0.38)),
+    alpha_bottom: 0.02,
+    floor_patch_center: floorPatch,
+  };
+};
+
+/**
+ * Sunlit-opening hints: one volume per sunlit opening slice, aimed along the authored sun
+ * direction. They are descriptors only and never reach the baked mesh or `COLOR_0`; the
+ * engine renders daylight from its own sun through the compiled openings.
+ */
+export const generateInteriorSunShafts = (
+  catalog: StructureCatalog,
+  room: InteriorRoomInput,
+  config?: Partial<InteriorSunShaftConfig>,
+): readonly InteriorSunShaftQuad[] => {
+  const { mood } = room.style_dna;
+  const { sun_dir, intensity, shaft_length_b } = catalog.mood(mood, room.room_id);
+  const cfg = { sun_dir, intensity, shaft_length_b, mood, ...config };
+  const effectiveSun = config?.sun_dir ? normalize(config.sun_dir) : defaultSunForRoom(room, cfg);
+  const quads: InteriorSunShaftQuad[] = [];
+  for (const opening of room.openings) {
+    if (!isLitOpening(opening)) continue;
+    const inward = inwardVec(opening.wall);
+    if (
+      effectiveSun[0] * inward[0] + effectiveSun[1] * inward[1] + effectiveSun[2] * inward[2] <=
+      0.05
+    )
+      continue;
+    quads.push(
+      buildShaftSliceQuad(room, opening, effectiveSun, cfg, 0),
+      buildShaftSliceQuad(room, opening, effectiveSun, cfg, 1),
+    );
+  }
+  return quads;
+};
+
+const buildPaneForGlazing = (
+  roomId: string,
+  op: InteriorOpeningSpan,
+  glazing: OpeningGlazingBox,
+  index: number,
+  total: number,
+  glazingTile: string,
+): TranslucentWindowPane => {
+  const color = op.stained_glass_color ?? '#9ad6eb';
+  const suffix = total === 1 && glazing.role === 'front' ? '' : `_${glazing.role}_${index}`;
+  const id = `${roomId}_pane_${op.id}${suffix}`;
+  return {
+    id,
+    opening_id: op.id,
+    ...(op.glazing ? { role: glazing.role } : {}),
+    double_sided: true,
+    alpha: op.stained_glass_color ? 0.48 : 0.28,
+    color,
+    box: {
+      id: `${id}_box`,
+      from_16: glazing.from_16,
+      to_16: glazing.to_16,
+      collides: false,
+      contactShade: false,
+      lightSource: false,
+      fixture: 'pane',
+      tile_id: glazingTile,
+      layer: 'translucent',
+      color_tint: color,
+      semantic_tag: 'window_pane_double_sided',
+    },
+  };
+};
+
+/** Generates translucent double-sided window panes in 1/16 sub-voxel IR from realized glazing. */
+export const generateTranslucentWindowPanes = (
+  room: InteriorRoomInput,
+  glazingTile: string,
+): readonly TranslucentWindowPane[] =>
+  room.openings.flatMap((op) => {
+    const boxes = op.glazing ?? flatGlazing(op);
+    return boxes.map((glazing, index) =>
+      buildPaneForGlazing(room.room_id, op, glazing, index, boxes.length, glazingTile),
+    );
+  });

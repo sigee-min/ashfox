@@ -1,4 +1,4 @@
-import type { BlockCatalog } from '../../compiler/structure/tiles/catalog';
+import type { BlockCatalog } from '../../compiler/structure/tiles';
 import { blockProperties, type BlockState } from '../../project/structure/block';
 import type { ParsedBlockState } from '../../project/structure/state';
 

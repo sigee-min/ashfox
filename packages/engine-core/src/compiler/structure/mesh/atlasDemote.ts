@@ -1,39 +1,14 @@
-import { packedU, packedV, type UvRemapRect } from './faceBounds';
-import { clamp01 } from '@ashfox/internal-contracts';
+import {
+  type AxisSplit,
+  type DemotableBatch,
+  type QuadUvPlan,
+  type ReadableMeshBatch,
+} from './atlasSheet';
+import { packedU, packedV } from './atlasTiles';
 import { GrowableFloat64, GrowableUint32 } from '../../../math/typedBuffer';
+import { clamp01 } from '@ashfox/internal-contracts';
+import type { UvRemapRect } from '../contract';
 
-interface DemotableBatch {
-  readonly positions: GrowableFloat64;
-  readonly normals: GrowableFloat64;
-  readonly uvs: GrowableFloat64;
-  readonly colors: GrowableFloat64;
-  readonly indices: GrowableUint32;
-}
-
-interface ReadableMeshBatch {
-  readonly positions: ArrayLike<number>;
-  readonly normals: ArrayLike<number>;
-  readonly uvs: ArrayLike<number>;
-  readonly colors: ArrayLike<number>;
-  readonly indices: ArrayLike<number>;
-}
-
-interface AxisSplit {
-  readonly count: number;
-  readonly start: number;
-  readonly end: number;
-  readonly delta: number;
-  readonly firstTile: number;
-  readonly step: -1 | 0 | 1;
-}
-
-interface QuadUvPlan<T = AxisSplit> {
-  readonly rotated: boolean;
-  readonly alpha: T;
-  readonly beta: T;
-}
-
-/** Tolerance outside [0, 1] before UV tiling demotion splits or wraps a quad. */
 export const DEMOTE_UV_EPS = 1e-4;
 
 export const createMeshBatchBuffers = (): DemotableBatch => ({

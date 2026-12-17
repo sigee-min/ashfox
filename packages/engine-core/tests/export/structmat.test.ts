@@ -4,15 +4,15 @@ import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
 import { buildStructureGlbBytes, compileStructureUnits, parseStructureSource } from '../../src';
 import { decodePngBytesRgba } from '../../src/audit/raster/pngDecode';
-import { resolveStructureLayerMaterial } from '../../src/compiler/structure/layerMaterial';
+import { resolveStructureLayerMaterial } from '../../src/compiler/structure/spatial';
 import type { StructureBakedBatch } from '../../src/compiler/structure/contract';
 import type { TextureAsset } from '../../src/model/texture';
 import { PBR_OCCLUSION_STRENGTH } from '../../src/model';
-import { packStructureBatches } from '../../src/compiler/structure/mesh/atlas';
+import { packStructureBatches } from '../../src/compiler/structure/mesh/atlasPack';
 import {
   buildPackedStructureAtlases,
   structureTileTextureId,
-} from '../../src/compiler/structure/mesh/atlasLayers';
+} from '../../src/compiler/structure/mesh/atlasSheet';
 import { createBatchDraft } from '../../src/compiler/structure/mesh/batch';
 import { collectLayerSources } from '../../src/export/targets/gltf/structure/atlasSlice';
 import { collapseStructureBatches } from '../../src/export/targets/gltf/structure/structureAtlas';

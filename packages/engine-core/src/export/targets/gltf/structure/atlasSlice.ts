@@ -1,4 +1,4 @@
-import { propFaceBounds } from '../../../../compiler/structure/mesh/faceBounds';
+import { propFaceBounds } from '../../../../compiler/structure/mesh/atlasTiles';
 import type { StructureBakedBatch } from '../../../../compiler/structure/contract';
 import { DEMOTE_UV_EPS } from '../../../../compiler/structure/mesh/atlasDemote';
 import {

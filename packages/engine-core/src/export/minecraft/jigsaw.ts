@@ -1,6 +1,6 @@
 import type { StructureGrid, StructureSocketMeta } from '../../compiler/structure/contract';
 import type { IntVec3, CardinalFacing } from '../../project/structure/contract';
-import { packVoxelKey } from '../../compiler/structure/tiles/voxelKey';
+import { packVoxelKey } from '../../compiler/structure/tiles';
 export interface JigsawBlockEntity {
   readonly pos: IntVec3;
   readonly stateString: string;

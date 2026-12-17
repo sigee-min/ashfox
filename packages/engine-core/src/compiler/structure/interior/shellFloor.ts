@@ -1,14 +1,19 @@
+import {
+  type BoxBounds6,
+  hashSeed01,
+  resolvePlatformRect,
+  subvoxelBox,
+  type TileTuple,
+  type ZoneFootprint,
+} from './shellTypes';
 import type { IntVec3 } from '../../../project/structure/contract';
-import { packCellKey } from '../tiles/voxelKey';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type FloorPatternStyle,
   type InteriorRoomInput,
   type SubVoxelBoxIR,
-} from './contract';
-import { hashSeed01 } from './zoneRect';
-import { subvoxelBox as box, type BoxBounds6, type TileTuple } from './shellTrim';
-import { resolvePlatformRect, type ZoneFootprint } from './zoneRect';
+} from '../contract';
+import { packCellKey } from '../tiles';
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;
 
@@ -186,7 +191,7 @@ const makeFloorPush =
     const clipped = clipBoxXZ(b, opts.clipXZ);
     if (!clipped) return;
     const base: SubVoxelBoxIR = {
-      ...box(`${id}_${k}`, clipped, tl, tg, 'opaque', tn),
+      ...subvoxelBox(`${id}_${k}`, clipped, tl, tg, 'opaque', tn),
       contactShade: false,
       fixture: grate ? 'grate' : 'trim',
     };

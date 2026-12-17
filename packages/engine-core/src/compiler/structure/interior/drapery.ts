@@ -3,8 +3,8 @@ import { add3 } from '../../../math/vec3';
 import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import { MAX_DRAPERY_PANELS, MAX_DRAPERY_PLEATS } from '../../../project/structure/interiorItems';
-import type { InteriorDraperySpec, SubVoxelBoxIR } from './contract';
-import { defaultBlock, type StructureCatalog } from '../tiles/catalog';
+import { type InteriorDraperySpec, type SubVoxelBoxIR } from '../contract';
+import { defaultBlock, type StructureCatalog } from '../tiles';
 
 interface DraperyTiles {
   readonly trim: string;
@@ -38,6 +38,7 @@ export const resolveDraperyTiles = (catalog: StructureCatalog, arch: string): Dr
 };
 
 const DRAPERY_STIFFNESS = 1.6;
+
 const DRAPERY_SAG_DENOM = Math.cosh(DRAPERY_STIFFNESS) - 1;
 
 /** Computes a true hyperbolic catenary sag displacement at t in [0, 1]. */
@@ -530,6 +531,7 @@ const openingFabric = (box: SubVoxelBoxIR): SubVoxelBoxIR => ({
   ...box,
   fixture: 'curtain',
 });
+
 export const compileDrapery = (
   spec: InteriorDraperySpec,
   tiles: DraperyTiles,

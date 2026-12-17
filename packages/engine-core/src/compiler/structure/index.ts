@@ -1,8 +1,12 @@
-export { collectStructureCutBands, compileStructureUnits } from './compile';
-export { compileStructureDesignVariants, evaluateStructureDesigns } from './designVariants';
+export {
+  collectStructureCutBands,
+  compileStructureDesignVariants,
+  compileStructureUnits,
+  evaluateStructureDesigns,
+} from './compile';
 export { buildStructureBakedMesh } from './mesh/greedyMesh';
-export { resolveStructureLayerMaterial } from './layerMaterial';
 export { decodeStructureNbt } from './meta/nbtRead';
+export { resolveStructureLayerMaterial } from './spatial';
 export type {
   PlayableStructureMeta,
   StructureAuditEvaluator,

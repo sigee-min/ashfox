@@ -1,9 +1,6 @@
 import { posix } from 'node:path';
 import type { StructureGrid } from '../../src/compiler/structure/contract';
-import type {
-  InteriorRoomInput,
-  InteriorSubVoxelIR,
-} from '../../src/compiler/structure/interior/contract';
+import type { InteriorRoomInput, InteriorSubVoxelIR } from '../../src/compiler/structure/contract';
 import {
   compileStructureUnits,
   parseStructureSource,

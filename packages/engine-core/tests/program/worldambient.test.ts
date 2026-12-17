@@ -2,8 +2,8 @@ import { townFiles, TOWN_SRC } from '../support/towns';
 import { district } from '../support/district';
 import assert from 'node:assert/strict';
 
-import { voxelAt } from '../../src/compiler/structure/gridQuery';
-import { structureFrameOffset } from '../../src/compiler/structure/meta/frame';
+import { voxelAt } from '../../src/compiler/structure/spatial';
+import { structureFrameOffset } from '../../src/compiler/structure/spatial';
 import type { WorldProduct } from '../../src/compiler/world';
 import {
   distToPlacementBox,

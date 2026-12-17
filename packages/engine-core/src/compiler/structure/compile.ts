@@ -1,30 +1,263 @@
-import type { StructureCatalog } from './tiles/catalog';
-import { createPropMeasure, buildAssetProfile } from '../assets/assetProfile';
-import { hasHooksContent } from '../../hooks/resolve';
+import { mergeInteriorHooks } from './interior/hooksBridge';
+import { buildStructureLodLevels } from './mesh/lod';
 import type { HooksDocument } from '../../hooks/contract';
+import { hasHooksContent } from '../../hooks/resolve';
+import { deepFreeze } from '../../immutable';
 import type { CompiledModel } from '../../model/compiled';
 import type { ProjectDocument } from '../../model/document';
 import { sealCanonicalBoneFrame, type BoneNode, type SceneNode } from '../../model/scene';
 import type { TextureAsset } from '../../model/texture';
 import { createProjectDocument } from '../../project/create';
-import { StructureInputError, type StructureSourceUnit } from '../../project/structure/contract';
-
-import { describeBlockState } from './tiles/blocks';
+import {
+  StructureInputError,
+  type ResolvedStructureUnit,
+  type StructureOp,
+  type StructureParamValue,
+  type StructureSourceUnit,
+} from '../../project/structure/contract';
+import { evaluateScalarExpr, evaluateScalarInt } from '../../project/structure/expr';
+import { readonlyCache } from '../../readonlyBuffer';
+import { buildAssetProfile, createPropMeasure } from '../assets/assetProfile';
 import type {
   EvaluatedStructureResult,
   StructureAuditEvaluator,
   StructureFloorMeta,
   StructureGrid,
   StructureProduct,
+  StructureRoomMeta,
+  StructureStairMeta,
 } from './contract';
-import { evaluateStructure } from './eval';
+import {
+  resolveStructureUnitDesigns,
+  type Designs,
+  type Relative,
+  type ResolvedStructureDesigns,
+} from './designResolve';
+import { compileEvaluatedInteriors } from './interior/compile';
 import { buildStructureBakedMesh } from './mesh/greedyMesh';
 import { collectEmissiveAliases, computeStructureLighting } from './mesh/lighting';
-import { buildStructureLodLevels } from './mesh/lod';
+import { bodyObstruction, evaluationBlockAt, hasStandSupport } from './meta/physics';
+import { buildPlayableStructureMeta } from './meta/playable';
+import { ARCH_OP_HANDLERS, getStairMetas } from './ops/archOps';
+import { CORE_OP_HANDLERS, createOpContext, type StructureOpHandler } from './ops/coreOps';
+import { createEvalState, finalizeEvaluatedGrid, type EvalState } from './ops/evalState';
+import { verifyReachableHygiene } from './ops/hygiene';
+import { IDENTITY_FRAME } from './ops/transform';
+import { isRoomEnclosed, solveBlockConnections, resolveOpeningConnections } from './solver';
+import {
+  failEval,
+  classifyFootprintCell,
+  resolveSocketAnchors,
+  toStructureFrame,
+  voxelAt,
+} from './spatial';
+import { describeBlockState, type StructureCatalog } from './tiles';
+import { buildTreeHierarchy } from './tree/hierarchy';
 
-import { resolveSocketAnchors, toStructureFrame } from './meta/frame';
-import { buildPlayableStructureMeta } from './meta/playableMeta';
-import { mergeInteriorHooks } from './interior/hooksBridge';
+// --- Structure evaluation ---
+
+const STRUCTURE_OP_HANDLERS: Readonly<Record<StructureOp['op'], StructureOpHandler>> =
+  Object.freeze({
+    ...CORE_OP_HANDLERS,
+    ...ARCH_OP_HANDLERS,
+  });
+
+const dispatchOp: StructureOpHandler = (ctx, op) => STRUCTURE_OP_HANDLERS[op.op](ctx, op);
+
+const assertExitCellValid = (
+  rootPath: string,
+  state: EvalState,
+  upperRooms: readonly StructureRoomMeta[],
+  yTo: number,
+  [tx, ty, tz]: readonly [number, number, number],
+): void => {
+  const [w, h, d] = state.size;
+  if (tx < 0 || tx >= w || ty < 1 || ty + 1 >= h || tz < 0 || tz >= d)
+    failEval(
+      rootPath,
+      'structure.stair-exit-blocked',
+      `Stair top exit (${tx}, ${ty}, ${tz}) out of bounds`,
+    );
+  const inUpper = upperRooms.some(
+    (r) =>
+      tx > r.from[0] &&
+      tx < r.to[0] &&
+      tz > r.from[2] &&
+      tz < r.to[2] &&
+      (r.shape !== 'octagon' ||
+        classifyFootprintCell(tx, tz, r.from, r.to, 'octagon') === 'interior'),
+  );
+  if (!inUpper)
+    failEval(
+      rootPath,
+      'structure.stair-exit-blocked',
+      `Stair top exit (${tx}, ${ty}, ${tz}) outside upper room interior bounds (${upperRooms.map((r) => r.name).join(', ')})`,
+    );
+  const feet = evaluationBlockAt(state, tx, ty, tz);
+  if (!hasStandSupport(evaluationBlockAt(state, tx, yTo, tz), feet))
+    failEval(
+      rootPath,
+      'structure.stair-exit-blocked',
+      `Stair top exit (${tx}, ${ty}, ${tz}) missing floor below at y=${yTo}`,
+    );
+  const obs = bodyObstruction(feet, evaluationBlockAt(state, tx, ty + 1, tz));
+  if (obs !== undefined)
+    failEval(
+      rootPath,
+      'structure.stair-exit-blocked',
+      `Stair top exit (${tx}, ${ty}, ${tz}) headroom blocked by ${state.states[voxelAt(state, tx, ty + obs, tz)]!.block}`,
+    );
+};
+
+const collectProtectedAir = (state: EvalState): readonly number[] => {
+  const out: number[] = [];
+  for (let i = 0; i < state.voxels.length; i += 1)
+    if (state.carvedAir[i] || state.protectedAir[i]) out.push(i);
+  return out;
+};
+
+const attachGridExtras = (
+  baseGrid: StructureGrid,
+  stairs: readonly StructureStairMeta[],
+  state: EvalState,
+  originY: number,
+  root: ResolvedStructureUnit,
+): StructureGrid => {
+  const hasTreeGeom = state.treeLimbs.length > 0 || state.crownLobes.length > 0;
+  const treeHierarchy = hasTreeGeom
+    ? buildTreeHierarchy(state.seed, state.treeLimbs, state.crownLobes)
+    : undefined;
+  const protectedAirIndices = hasTreeGeom ? collectProtectedAir(state) : [];
+  return {
+    ...baseGrid,
+    ...(state.nbtSuspensions.length ? { nbtSuspensions: state.nbtSuspensions } : {}),
+    ...(originY < 0 ? { originY } : {}),
+    ...(state.catalog.building(root.traits.tags).policy?.stamp === 'tree'
+      ? { auditProfile: 'tree' as const }
+      : {}),
+    ...(stairs.length > 0 ? { stairs } : {}),
+    ...(state.intentionalBreaches.length > 0
+      ? { intentionalBreaches: state.intentionalBreaches }
+      : {}),
+    ...(state.chimneyTops.length > 0 ? { chimneyTops: state.chimneyTops } : {}),
+    ...(state.crownLobes.length > 0 ? { crownLobes: state.crownLobes } : {}),
+    ...(treeHierarchy ? { treeHierarchy } : {}),
+    ...(protectedAirIndices.length > 0 ? { protectedAirIndices } : {}),
+  };
+};
+
+const finalizeEvalResult = (
+  rootPath: string,
+  root: ResolvedStructureUnit,
+  state: EvalState,
+  originY: number,
+): EvaluatedStructureResult => {
+  solveBlockConnections(
+    state.catalog.blocks,
+    state.voxels,
+    state.states,
+    state.stateToIdx,
+    state.size,
+  );
+  const rooms = [...state.rooms.values()].map((r) => ({
+    ...r,
+    enclosed: isRoomEnclosed(r, state.voxels, state.size),
+  }));
+  const openings = resolveOpeningConnections(state.openingPlan.committed, rooms);
+  const stairs = getStairMetas(state);
+  for (const stair of stairs) {
+    const upperRooms = rooms.filter((r) => r.from[1] <= stair.yTo && r.to[1] > stair.yTo);
+    if (upperRooms.length > 0)
+      for (const cell of stair.exitCells)
+        assertExitCellValid(rootPath, state, upperRooms, stair.yTo, cell);
+  }
+  const interiors =
+    state.interiorSpecs.length > 0
+      ? compileEvaluatedInteriors(state, state.interiorSpecs, rooms, openings, stairs)
+      : [];
+  verifyReachableHygiene(state);
+  const baseGrid = finalizeEvaluatedGrid(
+    root,
+    state,
+    rooms,
+    openings,
+    interiors.length > 0 ? interiors : undefined,
+  );
+  return {
+    unit: root,
+    grid: attachGridExtras(baseGrid, stairs, state, originY, root),
+    prefabUses: state.prefabUses,
+  };
+};
+
+const applyRootStyle = (state: EvalState, rootPath: string, styleRef: string): void => {
+  const [alias, id] = styleRef.split('.');
+  const imp = state.units.get(rootPath)!.imports.find((i) => i.alias === alias);
+  const rec = imp && state.units.get(state.relative(rootPath, imp.path))?.records?.[id!];
+  if (!imp || rec?.schema !== 'structure_style')
+    return failEval(rootPath, 'structure.unknown-style', 'Unknown structure style ' + styleRef);
+  state.usedImports.get(rootPath)?.add(imp.alias);
+  state.catalog = {
+    ...state.catalog,
+    defaultInterior: rec.value.architecture,
+    trim: { ...state.catalog.trim, defaultArch: rec.value.trim_profile },
+  };
+};
+
+const evaluateResolvedStructure = (
+  catalog: StructureCatalog,
+  rootPath: string,
+  { units: resolvedUnits, usedImports: designUsedImports }: ResolvedStructureDesigns,
+  relative: (owner: string, specifier: string) => string,
+  evaluatedGridCache?: Map<string, EvaluatedStructureResult>,
+): EvaluatedStructureResult => {
+  const root = resolvedUnits.get(rootPath)!;
+  let originY = root.originY ?? 0;
+  for (const op of root.ops)
+    if (op.op === 'floor')
+      originY = Math.min(originY, evaluateScalarInt(op.y, root.params, rootPath));
+  const state = createEvalState(
+    catalog,
+    rootPath,
+    resolvedUnits,
+    relative,
+    evaluatedGridCache,
+    originY,
+  );
+  for (const [owner, aliases] of designUsedImports) {
+    const target = state.usedImports.get(owner);
+    if (target) for (const a of aliases) target.add(a);
+  }
+  if (root.style) applyRootStyle(state, rootPath, root.style);
+  const rootFrame =
+    originY < 0 ? { ...IDENTITY_FRAME, offset: [0, -originY, 0] as const } : IDENTITY_FRAME;
+  const rootCtx = createOpContext(state, rootPath, rootFrame, 0, dispatchOp);
+  for (const op of root.ops) rootCtx.evalOp(op);
+  return finalizeEvalResult(rootPath, root, state, originY);
+};
+
+export const evaluateStructure = (
+  catalog: StructureCatalog,
+  rootPath: string,
+  units: ReadonlyMap<string, StructureSourceUnit>,
+  relative: (owner: string, specifier: string) => string,
+  evaluatedGridCache?: Map<string, EvaluatedStructureResult>,
+): EvaluatedStructureResult => {
+  const cache = readonlyCache(evaluatedGridCache, (result) => [result.grid.voxels]);
+  const cached = cache.get(rootPath);
+  if (cached) return cached;
+  const result = evaluateResolvedStructure(
+    catalog,
+    rootPath,
+    resolveStructureUnitDesigns(units, relative),
+    relative,
+    evaluatedGridCache,
+  );
+  if (evaluatedGridCache) cache.set(rootPath, deepFreeze(result));
+  return result;
+};
+
+// --- Top-level compilation, design variants & cut bands ---
 
 const makeStubBone = (id: string, parentId: string | null): BoneNode => {
   const bone: BoneNode = {
@@ -32,12 +265,7 @@ const makeStubBone = (id: string, parentId: string | null): BoneNode => {
     kind: 'bone',
     name: id,
     parentId,
-    transform: {
-      position: [0, 0, 0],
-      rotation: [0, 0, 0],
-      scale: [1, 1, 1],
-      pivot: [0, 0, 0],
-    },
+    transform: { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], pivot: [0, 0, 0] },
     visible: true,
     canonicalFrame: {
       origin: [0, 0, 0],
@@ -86,12 +314,12 @@ const buildStubStructureDocument = (
   return doc;
 };
 
-export const requireStructureEntry = (
+const requireStructureEntry = (
   rootPath: string,
   units: ReadonlyMap<string, StructureSourceUnit>,
 ): StructureSourceUnit => {
   const root = units.get(rootPath);
-  if (!root || root.kind !== 'structure' || root.size === null) {
+  if (!root || root.kind !== 'structure' || root.size === null)
     throw new StructureInputError({
       code: 'structure.entry',
       file: rootPath,
@@ -99,8 +327,62 @@ export const requireStructureEntry = (
       expected: 'structure entry with size and operations',
       actual: root?.kind ?? 'missing',
     });
-  }
   return root;
+};
+
+const compileEvaluatedStructure = (
+  catalog: StructureCatalog,
+  rootPath: string,
+  root: StructureSourceUnit,
+  { grid, prefabUses }: EvaluatedStructureResult,
+  customModels: Readonly<Record<string, CompiledModel>>,
+  evaluateAudit: StructureAuditEvaluator,
+  resolveHooks?: (grid: StructureGrid) => HooksDocument | undefined,
+  tileTextureCache?: Map<string, TextureAsset>,
+  profileId = rootPath,
+  measureProp: ReturnType<typeof createPropMeasure> = createPropMeasure(),
+): StructureProduct => {
+  const gridHooks = resolveSocketAnchors(grid, mergeInteriorHooks(grid, resolveHooks?.(grid)));
+  const hooks = toStructureFrame(grid, gridHooks);
+  const descriptors = grid.states.map(describeBlockState);
+  const { lighting, lights } = computeStructureLighting(
+    grid,
+    descriptors,
+    collectEmissiveAliases(customModels),
+  );
+  const surfaceCatalog = { id: rootPath, surfaces: catalog.surfaces };
+  const options = { descriptors, tileTextureCache };
+  const bakedMesh = buildStructureBakedMesh(surfaceCatalog, grid, lighting, customModels, options);
+  const lodLevels = buildStructureLodLevels(surfaceCatalog, grid, lighting, customModels, options);
+  const playableMeta = buildPlayableStructureMeta(surfaceCatalog, grid, lights, descriptors);
+  return {
+    id: root.id,
+    assetProfile: buildAssetProfile(
+      profileId,
+      root.traits,
+      {
+        kind: 'structure',
+        mesh: bakedMesh,
+        models: customModels,
+        measure: measureProp,
+        file: rootPath,
+      },
+      hooks,
+    ),
+    surfaces: catalog.surfaces,
+    grid,
+    customModels,
+    blocks: catalog.blocks,
+    gridHooks,
+    lighting,
+    bakedMesh,
+    lodLevels,
+    playableMeta,
+    ...(hasHooksContent(hooks) ? { hooks } : {}),
+    document: buildStubStructureDocument(grid, customModels),
+    audit: evaluateAudit(grid, prefabUses, lighting, bakedMesh, playableMeta.lights),
+    ...(grid.interiors?.length ? { interiorAudits: grid.interiors.map((i) => i.audit) } : {}),
+  };
 };
 
 export const compileStructureUnits = (
@@ -131,71 +413,102 @@ export const compileStructureUnits = (
   );
 };
 
-export const compileEvaluatedStructure = (
+const buildVariantUnit = (
+  rootPath: string,
+  resolvedRoot: ResolvedStructureUnit,
+  designs: Designs,
+  name: string,
+): ResolvedStructureUnit => {
+  const design =
+    designs[name] ?? failEval(rootPath, 'structure.syntax', `unknown design "${name}"`);
+  for (const [field, value] of Object.entries(design)) {
+    const base = resolvedRoot.params[field];
+    if (base === undefined)
+      failEval(rootPath, 'structure.syntax', `design "${name}.${field}" names no param`);
+    if (typeof base !== typeof value)
+      failEval(
+        rootPath,
+        'structure.syntax',
+        `design "${name}.${field}" is ${typeof value}, param is ${typeof base}`,
+      );
+  }
+  const params: Record<string, StructureParamValue> = {};
+  for (const key of Object.keys(resolvedRoot.params)) {
+    const override = design[key];
+    const source = resolvedRoot.paramSources?.[key];
+    params[key] =
+      override !== undefined
+        ? override
+        : source !== undefined
+          ? evaluateScalarExpr(source, params, rootPath, 'params')
+          : resolvedRoot.params[key]!;
+  }
+  return { ...resolvedRoot, params };
+};
+
+function* designVariants(
+  rootPath: string,
+  units: ReadonlyMap<string, StructureSourceUnit>,
+  relative: Relative,
+): IterableIterator<readonly [string, ResolvedStructureDesigns]> {
+  const root = units.get(rootPath);
+  const names = root ? Object.keys(root.rawDesigns ?? {}) : [];
+  if (!root || names.length === 0) return;
+  const resolved = resolveStructureUnitDesigns(units, relative);
+  const resolvedRoot = resolved.units.get(rootPath)!;
+  const designs =
+    resolved.designs.get(rootPath) ??
+    failEval(rootPath, 'structure.syntax', 'missing resolved designs');
+  const batch = { ...resolved, units: new Map(resolved.units) };
+  for (const name of names) {
+    batch.units.set(rootPath, buildVariantUnit(rootPath, resolvedRoot, designs, name));
+    yield [name, batch];
+  }
+}
+
+export const compileStructureDesignVariants = (
   catalog: StructureCatalog,
   rootPath: string,
-  root: StructureSourceUnit,
-  { grid, prefabUses }: EvaluatedStructureResult,
+  units: ReadonlyMap<string, StructureSourceUnit>,
   customModels: Readonly<Record<string, CompiledModel>>,
+  relative: (owner: string, specifier: string) => string,
   evaluateAudit: StructureAuditEvaluator,
   resolveHooks?: (grid: StructureGrid) => HooksDocument | undefined,
   tileTextureCache?: Map<string, TextureAsset>,
   profileId = rootPath,
   measureProp: ReturnType<typeof createPropMeasure> = createPropMeasure(),
-): StructureProduct => {
-  const gridHooks = resolveSocketAnchors(grid, mergeInteriorHooks(grid, resolveHooks?.(grid)));
-  const hooks = toStructureFrame(grid, gridHooks);
-
-  const descriptors = grid.states.map(describeBlockState);
-  const { lighting, lights } = computeStructureLighting(
-    grid,
-    descriptors,
-    collectEmissiveAliases(customModels),
-  );
-  const surfaceCatalog = { id: rootPath, surfaces: catalog.surfaces };
-  const options = { descriptors, tileTextureCache };
-  const bakedMesh = buildStructureBakedMesh(surfaceCatalog, grid, lighting, customModels, options);
-  const lodLevels = buildStructureLodLevels(surfaceCatalog, grid, lighting, customModels, options);
-  const playableMeta = buildPlayableStructureMeta(surfaceCatalog, grid, lights, descriptors);
-
-  const document = buildStubStructureDocument(grid, customModels);
-  const audit = evaluateAudit(grid, prefabUses, lighting, bakedMesh, playableMeta.lights);
-  return {
-    id: root.id,
-    assetProfile: buildAssetProfile(
-      profileId,
-      root.traits,
-      {
-        kind: 'structure',
-        mesh: bakedMesh,
-        models: customModels,
-        measure: measureProp,
-        file: rootPath,
-      },
-      hooks,
-    ),
-    surfaces: catalog.surfaces,
-    grid,
-    customModels,
-    blocks: catalog.blocks,
-    gridHooks,
-    lighting,
-    bakedMesh,
-    lodLevels,
-    playableMeta,
-    ...(hasHooksContent(hooks) ? { hooks } : {}),
-    document,
-    audit,
-    ...(grid.interiors && grid.interiors.length > 0
-      ? { interiorAudits: grid.interiors.map((i) => i.audit) }
-      : {}),
-  };
+): ReadonlyMap<string, StructureProduct> => {
+  const out = new Map<string, StructureProduct>();
+  for (const [designName, variant] of designVariants(rootPath, units, relative)) {
+    out.set(
+      designName,
+      compileEvaluatedStructure(
+        catalog,
+        rootPath,
+        requireStructureEntry(rootPath, variant.units),
+        evaluateResolvedStructure(catalog, rootPath, variant, relative),
+        customModels,
+        evaluateAudit,
+        resolveHooks,
+        tileTextureCache,
+        `${profileId}#${designName}`,
+        measureProp,
+      ),
+    );
+  }
+  return out;
 };
 
-const addCutBand = (byY: Map<number, string[]>, cutY: number, label: string): void => {
-  const bucket = byY.get(cutY);
-  if (!bucket) byY.set(cutY, [label]);
-  else if (bucket.length < 2 && !bucket.includes(label)) bucket.push(label);
+export const evaluateStructureDesigns = (
+  catalog: StructureCatalog,
+  rootPath: string,
+  units: ReadonlyMap<string, StructureSourceUnit>,
+  relative: (owner: string, specifier: string) => string,
+): ReadonlyMap<string, EvaluatedStructureResult> => {
+  const results = new Map<string, EvaluatedStructureResult>();
+  for (const [name, variant] of designVariants(rootPath, units, relative))
+    results.set(name, evaluateResolvedStructure(catalog, rootPath, variant, relative));
+  return results;
 };
 
 export const collectStructureCutBands = (
@@ -203,14 +516,19 @@ export const collectStructureCutBands = (
   height: number,
 ): readonly { readonly label: string; readonly cutY: number }[] => {
   const byY = new Map<number, string[]>();
+  const addBand = (cutY: number, label: string) => {
+    const bucket = byY.get(cutY);
+    if (!bucket) byY.set(cutY, [label]);
+    else if (bucket.length < 2 && !bucket.includes(label)) bucket.push(label);
+  };
   for (const floor of floors) {
     const cutY = Math.min(
       height,
       floor.y + Math.min(3, Math.max(2, Math.floor(floor.height * 0.75))),
     );
-    addCutBand(byY, cutY, (floor.name.split('.').pop() ?? floor.name).toUpperCase());
+    addBand(cutY, (floor.name.split('.').pop() ?? floor.name).toUpperCase());
   }
-  if (byY.size === 0) for (let y = 4; y < height; y += 5) addCutBand(byY, y, 'BAND');
+  if (byY.size === 0) for (let y = 4; y < height; y += 5) addBand(y, 'BAND');
   const cuts = [...byY.entries()]
     .sort((a, b) => a[0] - b[0])
     .slice(0, 3)

@@ -9,8 +9,8 @@ import type {
   BlockCatalog,
   BlockRecord,
   StructureCatalog,
-} from '../../src/compiler/structure/tiles/catalog';
-import type { TrimProfile } from '../../src/compiler/structure/trim/trimProfile';
+} from '../../src/compiler/structure/tiles';
+import type { TrimProfile } from '../../src/compiler/structure/trim/profile';
 import type { WorldSurface } from '../../src/compiler/surface/surfaces';
 import type { RegisteredTile } from '../../src/compiler/world/contractWorldEnv';
 import { sourceTable } from '../../src/export/targets/gltf/world/surfaceRegistry';

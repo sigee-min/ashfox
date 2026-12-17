@@ -11,10 +11,10 @@ import type { StructureGrid } from '../../compiler/structure/contract';
 import { collectJigsawEntities, type JigsawBlockEntity } from './jigsaw';
 import { javaBlockState } from './block';
 import { toBlockState } from '../../project/structure/block';
-import type { BlockCatalog } from '../../compiler/structure/tiles/catalog';
+import type { BlockCatalog } from '../../compiler/structure/tiles';
 import { worldBlockHash } from '../../math/blockHash';
-import type { TreeLimb } from '../../compiler/tree/treeHierarchy';
-import type { CrownLobe } from '../../compiler/tree/crownLobes';
+import type { TreeLimb } from '../../compiler/structure/tree/limbSample';
+import type { CrownLobe } from '../../compiler/structure/tree/crownLobes';
 
 import {
   TAG_END,
@@ -22,9 +22,9 @@ import {
   TAG_STRING,
   TAG_LIST,
   TAG_COMPOUND,
-} from '../../compiler/structure/meta/nbtTags';
+} from '../../compiler/structure/meta/nbtRead';
 
-export { decodeStructureNbt } from '../../compiler/structure/meta/nbtRead';
+export { decodeStructureNbt } from '../../compiler/structure';
 const MAX_STRING_BYTES = 0xffff;
 
 class NbtWriter {

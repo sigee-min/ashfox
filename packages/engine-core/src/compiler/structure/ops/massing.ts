@@ -1,17 +1,83 @@
-import { defaultBlock } from '../tiles/catalog';
-import type { BlockState } from '../../../project/structure/block';
-import type { BlockCatalog } from '../tiles/catalog';
-import type { RoomIndex } from './roomIndex';
 import type {
-  CardinalFacing,
+  AcousticSpace,
   FacadeOpeningSpec,
+  CardinalFacing,
   IntVec3,
-  PorchSpec,
+  StructureOp,
 } from '../../../project/structure/contract';
-import { withBlockProperties } from '../../../project/structure/state';
-import { OPPOSITE } from '../gridQuery';
-import { isOctagonOutside } from './octagon';
-import type { BayGlazingFootprint, StructureRoomMeta } from '../contract';
+import { mirrorHinge, withBlockProperties } from '../../../project/structure/state';
+import type { BlockCatalog, StructureRoomMeta } from '../contract';
+import { AIR_STATE, type BlockState } from '../../../project/structure/block';
+import { transformFacing } from '../../../project/structure/facings';
+import {
+  classifyFootprintCell,
+  isFootprintCorner,
+  octagonWallRange,
+  OPPOSITE,
+  OUTWARD,
+  TURN_RIGHT,
+} from '../spatial';
+import { defaultBlock } from '../tiles';
+import type { StructureOpContext } from './coreOps';
+import { putVoxel, resolvePaletteEntry, type EvalState } from './evalState';
+import { transformBlockState, type FrameTransform } from './transform';
+
+// --- Wall frame & orientation ---
+
+export const wallOrientation = (localWall: CardinalFacing, frame: FrameTransform) => {
+  const along = localWall === 'north' || localWall === 'south' ? 'east' : 'south';
+  const direction = transformFacing(along, frame);
+  return {
+    wall: transformFacing(localWall, frame),
+    localWall,
+    reverse: direction === 'west' || direction === 'north',
+    mirrored: frame.mirrorX,
+  };
+};
+export type WallOrientation = Readonly<ReturnType<typeof wallOrientation>>;
+
+export interface WallFrame {
+  readonly spanLen: number;
+  readonly minY: number;
+  readonly maxY: number;
+  readonly cellAt: (u: number, depthOffset?: number) => readonly [number, number];
+}
+
+export const buildWallFrame = (room: StructureRoomMeta, wall: CardinalFacing): WallFrame => {
+  const [x0, y0, z0] = room.from;
+  const [x1, y1, z1] = room.to;
+  const [ox, oz] = OUTWARD[wall];
+  const ns = wall === 'north' || wall === 'south';
+  const [u0, u1] =
+    room.shape === 'octagon'
+      ? octagonWallRange(room.from, room.to, wall)
+      : ns
+        ? [x0 + 1, x1 - 1]
+        : [z0 + 1, z1 - 1];
+  const base = wall === 'north' ? z0 : wall === 'south' ? z1 : wall === 'west' ? x0 : x1;
+  return {
+    spanLen: u1 - u0 + 1,
+    minY: y0 + 1,
+    maxY: y1 - 1,
+    cellAt: ns
+      ? (u, d = 0) => [u0 + u + ox * d, base + oz * d]
+      : (u, d = 0) => [base + ox * d, u0 + u + oz * d],
+  };
+};
+
+export const doorHinge = (spec: FacadeOpeningSpec, orientation: WallOrientation, col: number) => {
+  const localCol = orientation.reverse ? spec.width - 1 - col : col;
+  let hinge: 'left' | 'right';
+  if (spec.width === 1) {
+    hinge = spec.hinge ?? 'left';
+  } else {
+    const [dx, dz] = OUTWARD[TURN_RIGHT[OPPOSITE[orientation.localWall]]];
+    hinge = localCol >= spec.width / 2 === (dx > 0 || dz > 0) ? 'right' : 'left';
+  }
+  return orientation.mirrored ? mirrorHinge(hinge) : hinge;
+};
+
+// --- Jetty, porch, bay window, arcade & room shell ---
 
 export interface FloorRoomEnvelope {
   readonly minX: number;
@@ -19,25 +85,15 @@ export interface FloorRoomEnvelope {
   readonly minZ: number;
   readonly maxZ: number;
 }
+export type RoomBounds = Pick<StructureRoomMeta, 'from' | 'to'>;
 
-const definitionFor = (blocks: BlockCatalog, source: BlockState) => blocks.get(source.block)?.value;
-const inferCorbelStair = (blocks: BlockCatalog, source: BlockState) => {
+export const inferCorbelStair = (blocks: BlockCatalog, source: BlockState) => {
   const record = blocks.get(source.block);
   if (record?.value.form === 'stair') return { block: record.id };
   return record?.value.corbel
     ? { block: record.value.corbel }
     : defaultBlock(blocks, 'default_corbel');
 };
-const beamWithAxis = (
-  blocks: BlockCatalog,
-  rawState: BlockState,
-  axis: 'x' | 'y' | 'z',
-): BlockState => {
-  if (!rawState.axis && !definitionFor(blocks, rawState)?.pillar) return rawState;
-  return { ...rawState, axis };
-};
-
-type RoomBounds = Pick<StructureRoomMeta, 'from' | 'to'>;
 
 export const extendFloorEnvelope = (
   envelope: FloorRoomEnvelope | null,
@@ -53,11 +109,8 @@ export const expandRoomForJetty = (
   bounds: RoomBounds,
   envelope: FloorRoomEnvelope | null,
   jetty: Readonly<Partial<Record<CardinalFacing, number>>> | undefined,
-): {
-  readonly bounds: RoomBounds;
-  readonly edges: Readonly<Partial<Record<CardinalFacing, number>>>;
-} => {
-  if (!jetty || !envelope) return { bounds, edges: {} };
+) => {
+  if (!jetty || !envelope) return { bounds, edges: {} as Partial<Record<CardinalFacing, number>> };
   const { from, to } = bounds;
   const edges: Partial<Record<CardinalFacing, number>> = {};
   if (from[0] === envelope.minX && jetty.west) edges.west = jetty.west;
@@ -66,16 +119,15 @@ export const expandRoomForJetty = (
   if (to[2] === envelope.maxZ && jetty.south) edges.south = jetty.south;
   return {
     bounds: {
-      from: [from[0] - (edges.west ?? 0), from[1], from[2] - (edges.north ?? 0)],
-      to: [to[0] + (edges.east ?? 0), to[1], to[2] + (edges.south ?? 0)],
+      from: [from[0] - (edges.west ?? 0), from[1], from[2] - (edges.north ?? 0)] as IntVec3,
+      to: [to[0] + (edges.east ?? 0), to[1], to[2] + (edges.south ?? 0)] as IntVec3,
     },
     edges,
   };
 };
 
-interface JettyDirBounds {
+interface JettyStrip {
   readonly dir: CardinalFacing;
-  readonly dist: number;
   readonly x0: number;
   readonly x1: number;
   readonly z0: number;
@@ -86,362 +138,177 @@ const jettyDirStrips = (
   from: IntVec3,
   to: IntVec3,
   edges: Readonly<Partial<Record<CardinalFacing, number>>>,
-): readonly JettyDirBounds[] => {
-  const list: JettyDirBounds[] = [];
+): JettyStrip[] => {
+  const list: JettyStrip[] = [];
   if (edges.north)
-    list.push({
-      dir: 'north',
-      dist: edges.north,
-      x0: from[0],
-      x1: to[0],
-      z0: from[2],
-      z1: from[2] + edges.north - 1,
-    });
+    list.push({ dir: 'north', x0: from[0], x1: to[0], z0: from[2], z1: from[2] + edges.north - 1 });
   if (edges.south)
-    list.push({
-      dir: 'south',
-      dist: edges.south,
-      x0: from[0],
-      x1: to[0],
-      z0: to[2] - edges.south + 1,
-      z1: to[2],
-    });
+    list.push({ dir: 'south', x0: from[0], x1: to[0], z0: to[2] - edges.south + 1, z1: to[2] });
   if (edges.west)
-    list.push({
-      dir: 'west',
-      dist: edges.west,
-      x0: from[0],
-      x1: from[0] + edges.west - 1,
-      z0: from[2],
-      z1: to[2],
-    });
+    list.push({ dir: 'west', x0: from[0], x1: from[0] + edges.west - 1, z0: from[2], z1: to[2] });
   if (edges.east)
-    list.push({
-      dir: 'east',
-      dist: edges.east,
-      x0: to[0] - edges.east + 1,
-      x1: to[0],
-      z0: from[2],
-      z1: to[2],
-    });
+    list.push({ dir: 'east', x0: to[0] - edges.east + 1, x1: to[0], z0: from[2], z1: to[2] });
   return list;
 };
 
-interface JettyEmitCtx {
-  readonly blocks: import('../tiles/catalog').BlockCatalog;
-  readonly ownerPath: string;
-  readonly shape: 'rect' | 'octagon' | undefined;
-  readonly from: IntVec3;
-  readonly to: IntVec3;
-  readonly edges: Readonly<Partial<Record<CardinalFacing, number>>>;
-  readonly beamKey: string | undefined;
-  readonly isEmpty: (x: number, y: number, z: number) => boolean;
-  readonly put: (pos: IntVec3, state: BlockState, alias: string | null) => void;
-  readonly resolve: (
-    key: string,
-    owner: string,
-    pos: IntVec3,
-  ) => { readonly state: BlockState; readonly assetAlias: string | null };
-}
+const isGridEmpty = (state: EvalState, x: number, y: number, z: number): boolean => {
+  const [w, h, d] = state.size;
+  return (
+    x >= 0 && x < w && y >= 0 && y < h && z >= 0 && z < d && state.voxels[(y * d + z) * w + x]! <= 0
+  );
+};
 
-const jettyBeamAxis = (ctx: JettyEmitCtx, x: number, z: number, ns: boolean): 'x' | 'y' | 'z' => {
-  const onX = x === ctx.from[0] || x === ctx.to[0];
-  const onZ = z === ctx.from[2] || z === ctx.to[2];
-  return onX && onZ ? 'y' : ns ? 'x' : 'z';
+const putJettyBeam = (
+  state: EvalState,
+  ownerPath: string,
+  from: IntVec3,
+  to: IntVec3,
+  beamKey: string,
+  ns: boolean,
+  x: number,
+  yFloor: number,
+  z: number,
+): void => {
+  const res = resolvePaletteEntry(state, beamKey, ownerPath, [x, yFloor, z]);
+  const onCorner = (x === from[0] || x === to[0]) && (z === from[2] || z === to[2]);
+  const axis: 'x' | 'y' | 'z' = onCorner ? 'y' : ns ? 'x' : 'z';
+  const bState =
+    res.state.axis || state.catalog.blocks.get(res.state.block)?.value.pillar
+      ? { ...res.state, axis }
+      : res.state;
+  putVoxel(state, ownerPath, [x, yFloor, z], bState, res.assetAlias);
 };
 
 const emitJettyCell = (
-  ctx: JettyEmitCtx,
-  strip: JettyDirBounds,
+  state: EvalState,
+  ownerPath: string,
+  shape: 'rect' | 'octagon' | undefined,
+  from: IntVec3,
+  to: IntVec3,
+  beamKey: string | undefined,
+  strip: JettyStrip,
   corbelStair: BlockState,
   x: number,
   z: number,
 ): void => {
-  if (ctx.shape === 'octagon' && isOctagonOutside(x, z, ctx.from, ctx.to)) return;
-  const yFloor = ctx.from[1];
+  if (shape === 'octagon' && classifyFootprintCell(x, z, from, to, 'octagon') === 'outside') return;
+  const yFloor = from[1];
   const ns = strip.dir === 'north' || strip.dir === 'south';
-  if (ctx.beamKey) {
-    const res = ctx.resolve(ctx.beamKey, ctx.ownerPath, [x, yFloor, z]);
-    ctx.put(
-      [x, yFloor, z],
-      beamWithAxis(ctx.blocks, res.state, jettyBeamAxis(ctx, x, z, ns)),
-      res.assetAlias,
+  if (beamKey) putJettyBeam(state, ownerPath, from, to, beamKey, ns, x, yFloor, z);
+  const [u, uMax] = ns ? [x - strip.x0, strip.x1 - strip.x0] : [z - strip.z0, strip.z1 - strip.z0];
+  if (yFloor >= 1 && (u % 2 === 0 || u === uMax) && isGridEmpty(state, x, yFloor - 1, z))
+    putVoxel(
+      state,
+      ownerPath,
+      [x, yFloor - 1, z],
+      withBlockProperties(corbelStair, { facing: OPPOSITE[strip.dir], half: 'top' }),
+      null,
     );
-  }
-  const u = ns ? x - strip.x0 : z - strip.z0;
-  const uMax = ns ? strip.x1 - strip.x0 : strip.z1 - strip.z0;
-  if (yFloor >= 1 && (u % 2 === 0 || u === uMax) && ctx.isEmpty(x, yFloor - 1, z)) {
-    const state = withBlockProperties(corbelStair, { facing: OPPOSITE[strip.dir], half: 'top' });
-    ctx.put([x, yFloor - 1, z], state, null);
-  }
 };
 
-const emitJettyStrip = (
-  ctx: JettyEmitCtx,
-  strip: JettyDirBounds,
-  corbelStair: BlockState,
+export const emitRoomJetty = (
+  state: EvalState,
+  ownerPath: string,
+  op: Extract<StructureOp, { op: 'room' }>,
+  bounds: RoomBounds,
+  edges: Readonly<Partial<Record<CardinalFacing, number>>>,
 ): void => {
-  for (let z = strip.z0; z <= strip.z1; z += 1) {
-    for (let x = strip.x0; x <= strip.x1; x += 1) emitJettyCell(ctx, strip, corbelStair, x, z);
-  }
-};
-
-export const emitJettyApronAndCorbels = (ctx: JettyEmitCtx): void => {
-  const strips = jettyDirStrips(ctx.from, ctx.to, ctx.edges);
+  const strips = jettyDirStrips(bounds.from, bounds.to, edges);
   if (strips.length === 0) return;
-  const corbelStair = ctx.beamKey
-    ? inferCorbelStair(ctx.blocks, ctx.resolve(ctx.beamKey, ctx.ownerPath, ctx.from).state)
-    : defaultBlock(ctx.blocks, 'default_corbel');
-  for (const strip of strips) emitJettyStrip(ctx, strip, corbelStair);
+  const beamKey = op.frame ?? op.floor ?? op.wall;
+  const corbelStair = beamKey
+    ? inferCorbelStair(
+        state.catalog.blocks,
+        resolvePaletteEntry(state, beamKey, ownerPath, bounds.from).state,
+      )
+    : defaultBlock(state.catalog.blocks, 'default_corbel');
+  for (const strip of strips)
+    for (let z = strip.z0; z <= strip.z1; z += 1)
+      for (let x = strip.x0; x <= strip.x1; x += 1)
+        emitJettyCell(
+          state,
+          ownerPath,
+          op.shape,
+          bounds.from,
+          bounds.to,
+          beamKey,
+          strip,
+          corbelStair,
+          x,
+          z,
+        );
 };
 
-interface PorchEmitCtx {
-  readonly ownerPath: string;
-  readonly wall: CardinalFacing;
-  readonly roomFromY: number;
-  readonly shape: 'rect' | 'octagon' | undefined;
-  readonly spanLen: number;
-  readonly cellAt: (u: number, d?: number) => readonly [number, number];
-  readonly put: (x: number, y: number, z: number, state: BlockState, alias: string | null) => void;
-  readonly resolve: (
-    key: string,
-    owner: string,
-    pos: IntVec3,
-  ) => { readonly state: BlockState; readonly assetAlias: string | null };
-}
+// --- Room shell ---
 
-const emitPorchPillars = (
-  ctx: PorchEmitCtx,
-  uStart: number,
-  uEnd: number,
-  yBase: number,
-  yTop: number,
-  porch: PorchSpec,
+const fillRoomColumn = (
+  ctx: StructureOpContext,
+  op: Extract<StructureOp, { op: 'room' }>,
+  bounds: RoomBounds,
+  x: number,
+  z: number,
+  put: (p: IntVec3, s: BlockState, a: string | null) => void,
+  putUnp: (p: IntVec3, s: BlockState, a: string | null) => void,
 ): void => {
-  if (!porch.pillars) return;
-  for (const pu of [uStart, uEnd]) {
-    const [px, pz] = ctx.cellAt(pu, porch.depth);
-    for (let py = yBase; py <= yTop + 1; py += 1) {
-      const res = ctx.resolve(porch.pillars, ctx.ownerPath, [px, py, pz]);
-      ctx.put(px, py, pz, res.state, res.assetAlias);
-    }
-    if (porch.lamps) {
-      const lamp = ctx.resolve(porch.lamps, ctx.ownerPath, [px, yTop + 2, pz]);
-      ctx.put(px, yTop + 2, pz, lamp.state, lamp.assetAlias);
+  const role = classifyFootprintCell(x, z, bounds.from, bounds.to, op.shape);
+  if (role === 'outside') return;
+  const onPerim = role === 'perimeter';
+  const isCorner = onPerim && isFootprintCorner(x, z, bounds.from, bounds.to, op.shape);
+  const [y0, y1] = [bounds.from[1], bounds.to[1]];
+  const baseKey = onPerim ? (op.plinth ?? op.wall ?? op.floor) : op.floor;
+  if (baseKey) {
+    const res = ctx.resolvePalette(baseKey, [x, y0, z], ctx.ownerPath);
+    putUnp([x, y0, z], res.state, res.assetAlias);
+  }
+  const wallKey = isCorner && op.frame ? op.frame : op.wall;
+  for (let y = y0 + 1; y <= y1 - 1; y += 1) {
+    if (!onPerim) putUnp([x, y, z], AIR_STATE, null);
+    else if (wallKey) {
+      const res = ctx.resolvePalette(wallKey, [x, y, z], ctx.ownerPath);
+      put([x, y, z], res.state, res.assetAlias);
     }
   }
-  for (let d = 1; d <= porch.depth; d += 1) {
-    for (let u = uStart; u <= uEnd; u += 1) {
-      const [cx, cz] = ctx.cellAt(u, d);
-      const cap = ctx.resolve(porch.floor, ctx.ownerPath, [cx, yTop + 1, cz]);
-      ctx.put(cx, yTop + 1, cz, cap.state, cap.assetAlias);
-    }
+  const topKey = onPerim ? (op.frame ?? op.wall ?? op.ceiling) : op.ceiling;
+  if (op.kind !== 'courtyard' && topKey) {
+    const res = ctx.resolvePalette(topKey, [x, y1, z], ctx.ownerPath);
+    putUnp([x, y1, z], res.state, res.assetAlias);
   }
 };
 
-export const emitPorchStructure = (
-  ctx: PorchEmitCtx,
-  u0: number,
-  yBase: number,
-  yTop: number,
-  width: number,
-  porch: PorchSpec,
-): void => {
-  const minU = ctx.shape === 'octagon' ? 0 : -1;
-  const maxU = ctx.shape === 'octagon' ? ctx.spanLen - 1 : ctx.spanLen;
-  const uStart = Math.max(minU, u0 - 1);
-  const uEnd = Math.min(maxU, u0 + width);
-  for (let d = 1; d <= porch.depth; d += 1) {
-    for (let u = uStart; u <= uEnd; u += 1) {
-      const [px, pz] = ctx.cellAt(u, d);
-      const res = ctx.resolve(porch.floor, ctx.ownerPath, [px, ctx.roomFromY, pz]);
-      ctx.put(px, ctx.roomFromY, pz, res.state, res.assetAlias);
-    }
-  }
-  if (porch.steps) {
-    for (let u = u0; u < u0 + width; u += 1) {
-      const [sx, sz] = ctx.cellAt(u, porch.depth);
-      const res = ctx.resolve(porch.steps, ctx.ownerPath, [sx, ctx.roomFromY, sz]);
-      ctx.put(
-        sx,
-        ctx.roomFromY,
-        sz,
-        withBlockProperties(res.state, {
-          facing: OPPOSITE[ctx.wall],
-          half: 'bottom',
-        }),
-        res.assetAlias,
-      );
-    }
-  }
-  emitPorchPillars(ctx, uStart, uEnd, yBase, yTop, porch);
-};
-
-export interface MassingOpeningCtx {
-  readonly blocks: import('../tiles/catalog').BlockCatalog;
-  readonly ownerPath: string;
-  readonly wall: CardinalFacing;
-  readonly roomFromY: number;
-  readonly roomToY: number;
-  readonly spanLen: number;
-  readonly cellAt: (u: number, d?: number) => readonly [number, number];
-  readonly put: (x: number, y: number, z: number, state: BlockState, alias: string | null) => void;
-  readonly carve: (x: number, y: number, z: number) => void;
-  readonly resolve: (
-    key: string,
-    owner: string,
-    pos: IntVec3,
-  ) => { readonly state: BlockState; readonly assetAlias: string | null };
-}
-
-const baySlab = (ctx: MassingOpeningCtx, type: 'top' | 'bottom') => ({
-  state: { ...defaultBlock(ctx.blocks, 'bay_slab'), properties: { type } },
-  assetAlias: null,
-});
-const emitBayColumn = (
-  ctx: MassingOpeningCtx,
-  u: number,
-  y0: number,
-  y1: number,
-  isSideGlass: boolean,
-  glassKey: string,
-  sillKey: string | undefined,
-  hoodKey: string | undefined,
-): void => {
-  const [wx, wz] = ctx.cellAt(u, 0);
-  const [bx, bz] = ctx.cellAt(u, 1);
-  for (let y = y0; y <= y1; y += 1) {
-    ctx.carve(wx, y, wz);
-    if (isSideGlass) {
-      const g0 = ctx.resolve(glassKey, ctx.ownerPath, [wx, y, wz]);
-      ctx.put(wx, y, wz, g0.state, g0.assetAlias);
-    }
-    const g1 = ctx.resolve(glassKey, ctx.ownerPath, [bx, y, bz]);
-    ctx.put(bx, y, bz, g1.state, g1.assetAlias);
-  }
-  if (y0 - 1 >= ctx.roomFromY) {
-    const s = sillKey ? ctx.resolve(sillKey, ctx.ownerPath, [bx, y0 - 1, bz]) : baySlab(ctx, 'top');
-    ctx.put(bx, y0 - 1, bz, s.state, s.assetAlias);
-  }
-  if (y1 + 1 <= ctx.roomToY) {
-    const h = hoodKey
-      ? ctx.resolve(hoodKey, ctx.ownerPath, [bx, y1 + 1, bz])
-      : baySlab(ctx, 'bottom');
-    const hoodState =
-      definitionFor(ctx.blocks, h.state)?.form === 'stair'
-        ? withBlockProperties(h.state, { facing: OPPOSITE[ctx.wall], half: 'bottom' })
-        : h.state;
-    ctx.put(bx, y1 + 1, bz, hoodState, h.assetAlias);
-  }
-};
-
-export const emitBayWindow = (
-  ctx: MassingOpeningCtx,
-  u0: number,
-  y0: number,
-  y1: number,
-  spec: FacadeOpeningSpec,
-): readonly BayGlazingFootprint[] => {
-  const glassKey = spec.glass ?? defaultBlock(ctx.blocks, 'glazing').block;
-  const sillKey = spec.sill ?? spec.frame;
-  const hoodKey = spec.lintel ?? spec.sill;
-  const sideGlazing: BayGlazingFootprint[] = [];
-  for (let col = 0; col < spec.width; col += 1) {
-    const u = u0 + col;
-    const isSideGlass = spec.width >= 3 && (col === 0 || col === spec.width - 1);
-    emitBayColumn(ctx, u, y0, y1, isSideGlass, glassKey, sillKey, hoodKey);
-    if (isSideGlass) {
-      const [wx, wz] = ctx.cellAt(u, 0);
-      sideGlazing.push({ role: 'side', from: [wx, y0, wz], to: [wx, y1, wz] });
-    }
-  }
-  const [fx0, fz0] = ctx.cellAt(u0, 1);
-  const [fx1, fz1] = ctx.cellAt(u0 + spec.width - 1, 1);
-  const front: BayGlazingFootprint = {
-    role: 'front',
-    from: [Math.min(fx0, fx1), y0, Math.min(fz0, fz1)],
-    to: [Math.max(fx0, fx1), y1, Math.max(fz0, fz1)],
+export const emitRoomShell = (
+  ctx: StructureOpContext,
+  op: Extract<StructureOp, { op: 'room' }>,
+  bounds: RoomBounds,
+): StructureRoomMeta => {
+  const { state, ownerPath, frame } = ctx;
+  const put = (p: IntVec3, s: BlockState, a: string | null) =>
+    ctx.putVoxel(p, transformBlockState(s, frame), a);
+  const putUnp = (p: IntVec3, s: BlockState, a: string | null) =>
+    ctx.putUnprotected(p, transformBlockState(s, frame), a);
+  for (let z = bounds.from[2]; z <= bounds.to[2]; z += 1)
+    for (let x = bounds.from[0]; x <= bounds.to[0]; x += 1)
+      fillRoomColumn(ctx, op, bounds, x, z, put, putUnp);
+  const wallRec = op.wall
+    ? state.catalog.blocks.get(ctx.resolvePalette(op.wall, bounds.from, ownerPath).state.block)
+        ?.value
+    : undefined;
+  const wallMasonry = Boolean(wallRec?.tags.includes('masonry') || wallRec?.tags.includes('stone'));
+  const [rw, rd] = [bounds.to[0] - bounds.from[0] + 1, bounds.to[2] - bounds.from[2] + 1];
+  const acousticSpace: AcousticSpace =
+    op.kind === 'courtyard'
+      ? 'outdoor'
+      : (rw - 2) * (rd - 2) <= 12
+        ? 'small_chamber'
+        : op.kind === 'tower' || wallMasonry
+          ? 'stone_hall'
+          : 'timber_room';
+  return {
+    name: op.name,
+    kind: op.kind,
+    acousticSpace,
+    from: bounds.from,
+    to: bounds.to,
+    enclosed: op.kind !== 'courtyard',
+    ...(op.shape ? { shape: op.shape } : {}),
   };
-  return [front, ...sideGlazing];
-};
-
-const emitArcadeGalleryLintel = (
-  ctx: MassingOpeningCtx,
-  u0: number,
-  u1: number,
-  yTop: number,
-  lintel: string | undefined,
-): void => {
-  if (!lintel || yTop > ctx.roomToY) return;
-  for (let u = u0 - 1; u <= u1 + 1; u += 1) {
-    if (u < -1 || u > ctx.spanLen) continue;
-    const [bx, bz] = ctx.cellAt(u, 1);
-    const res = ctx.resolve(lintel, ctx.ownerPath, [bx, yTop, bz]);
-    ctx.put(bx, yTop, bz, res.state, res.assetAlias);
-  }
-};
-
-export const emitArcadeOpening = (
-  ctx: MassingOpeningCtx,
-  u0: number,
-  y0: number,
-  y1: number,
-  spec: FacadeOpeningSpec,
-): void => {
-  const u1 = u0 + spec.width - 1;
-  for (let col = 0; col < spec.width; col += 1) {
-    const [wx, wz] = ctx.cellAt(u0 + col, 0);
-    for (let y = y0; y <= y1; y += 1) ctx.carve(wx, y, wz);
-  }
-  const archSampleKey = spec.frame ?? spec.lintel;
-  const archStair = inferCorbelStair(
-    ctx.blocks,
-    archSampleKey
-      ? ctx.resolve(archSampleKey, ctx.ownerPath, [0, y1, 0]).state
-      : defaultBlock(ctx.blocks, 'default_frame'),
-  );
-  if (spec.height >= 3 && spec.width >= 2) {
-    const ns = ctx.wall === 'north' || ctx.wall === 'south';
-    const [lx, lz] = ctx.cellAt(u0, 0);
-    const [rx, rz] = ctx.cellAt(u1, 0);
-    ctx.put(
-      lx,
-      y1,
-      lz,
-      withBlockProperties(archStair, { facing: ns ? 'west' : 'north', half: 'top' }),
-      null,
-    );
-    ctx.put(
-      rx,
-      y1,
-      rz,
-      withBlockProperties(archStair, { facing: ns ? 'east' : 'south', half: 'top' }),
-      null,
-    );
-  }
-  emitArcadeGalleryLintel(ctx, u0, u1, y1 + 1, spec.lintel);
-};
-
-export const canPlaceRoofCell = (
-  roofMaxY: Int16Array,
-  voxels: Int32Array,
-  size: IntVec3,
-  isRoomInterior: RoomIndex['isRoomInterior'],
-  [x, y, z]: IntVec3,
-  kind: 'roof' | 'gable' | 'soffit',
-): boolean => {
-  const [w, h, d] = size;
-  if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) return true;
-  const prev = roofMaxY[z * w + x]!;
-  if (kind === 'soffit') {
-    if (prev >= y || voxels[(y * d + z) * w + x]! > 0) return false;
-    return !isRoomInterior(x, y, z);
-  }
-  if (kind === 'gable') {
-    if (prev >= y) return false;
-    return !isRoomInterior(x, y, z);
-  }
-  if (prev > y) return false;
-  if (prev === y && voxels[(y * d + z) * w + x]! > 0) return false;
-  return true;
 };

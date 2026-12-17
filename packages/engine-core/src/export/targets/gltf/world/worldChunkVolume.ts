@@ -26,7 +26,7 @@ export interface SubVoxelEntry {
   readonly y: number;
   readonly z: number;
   readonly kind: SubVoxelKind;
-  readonly boxes?: import('../../../../compiler/structure/tiles/blocks').BlockDescriptor['boxes'];
+  readonly boxes?: import('../../../../compiler/structure/tiles').BlockDescriptor['boxes'];
   readonly layer: number;
   readonly facing: 0 | 90 | 180 | 270;
   readonly half: 'bottom' | 'top';

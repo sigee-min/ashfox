@@ -1,14 +1,118 @@
-import { mountBoxes } from './props';
-import type { CustomPropMount } from './contract';
-import type { CellSolids } from '../meta/blockPhysics';
-import { packCellKey } from '../tiles/voxelKey';
 import {
-  SUBVOXEL_UNITS_PER_BLOCK,
+  boxYawCosSin,
+  rotateBoxCorner,
+  rotatedBoxBounds16,
+  modelVolumes,
+  orientedPropFootprint,
+} from './propFootprint';
+import type { Vec3 } from '../../../model/identity';
+import { type CardinalFacing } from '../../../project/structure/contract';
+import {
+  type CustomPropMount,
+  type InteriorPropSpec,
   type InteriorRoomInput,
   type InteriorSubVoxelIR,
+  type JoinEdges,
+  SUBVOXEL_UNITS_PER_BLOCK,
   type SubVoxelBoxIR,
-} from './contract';
-import { boxYawCosSin, rotateBoxCorner, rotatedBoxBounds16 } from './zoneRect';
+} from '../contract';
+import { type CellSolids } from '../meta/physics';
+import { northForwardInstanceYaw, failEval } from '../spatial';
+import { packCellKey } from '../tiles';
+import { scale3 } from '../../../math/vec3';
+import { canonicalRotatePoint } from '../../../model/transform';
+import type { AssetProfile, SupportRect } from '../../assets/contract';
+
+export const mountBoxes = (mounts: readonly CustomPropMount[]) =>
+  mounts.flatMap((m) =>
+    m.colliders.map((c) => ({
+      from_16: scale3(c.from, SUBVOXEL_UNITS_PER_BLOCK),
+      to_16: scale3(c.to, SUBVOXEL_UNITS_PER_BLOCK),
+      collides: true,
+    })),
+  );
+
+const topSurface = (profile: AssetProfile) => {
+  let best: SupportRect | undefined;
+  let area = 0;
+  for (const rect of profile.supportSurfaces) {
+    const size = (rect.maxX - rect.minX) * (rect.maxZ - rect.minZ);
+    if (rect.y === profile.bounds.max[1] && size > area) {
+      best = rect;
+      area = size;
+    }
+  }
+  return best;
+};
+
+const packRows = (surface: SupportRect) => {
+  let x = surface.minX;
+  let z = surface.minZ;
+  let end = z;
+  return ({ min, max }: AssetProfile['bounds']): Vec3 | undefined => {
+    const width = max[0] - min[0];
+    const depth = max[2] - min[2];
+    if (x + width > surface.maxX) {
+      x = surface.minX;
+      z = end;
+    }
+    if (width <= 0 || depth <= 0 || x + width > surface.maxX || z + depth > surface.maxZ) return;
+    const origin: Vec3 = [x - min[0], surface.y - min[1], z - min[2]];
+    x += width;
+    end = Math.max(end, z + depth);
+    return origin;
+  };
+};
+
+export const scatterOnSupports = (
+  room: InteriorRoomInput,
+  specs: readonly InteriorPropSpec[],
+  mounts: readonly CustomPropMount[],
+  source: string,
+) => {
+  const items = room.props?.filter((s) => s.scatter);
+  if (!items?.length) return mounts;
+  const result = [...mounts];
+  const models = new Map(specs.map((s) => [s.id, s.profile]));
+  const parents = new Map(mounts.map((m) => [m.id, m]));
+  const space = new Map<string, ReturnType<typeof packRows>>();
+  for (const item of items) {
+    const { on } = item.scatter!;
+    const mount = parents.get(on);
+    const profile = models.get(on);
+    if (!profile || !mount || !item.profile)
+      return failEval(
+        source,
+        'structure.missing-support',
+        item.id + ' requires a placed asset named ' + on,
+      );
+    if (!space.has(on)) {
+      const rect = topSurface(profile);
+      if (rect) space.set(on, packRows(rect));
+    }
+    const local = space.get(on)?.(item.profile.bounds);
+    if (!local)
+      return failEval(source, 'structure.insufficient-support', item.id + ' cannot fit on ' + on);
+    const yaw = northForwardInstanceYaw(mount.facing, mount.rotation_y_deg);
+    const [rx, ry, rz] = canonicalRotatePoint(local, [0, yaw, 0]);
+    const U = SUBVOXEL_UNITS_PER_BLOCK;
+    const pivot: Vec3 = [mount.at_16[0] + rx * U, mount.at_16[1] + ry * U, mount.at_16[2] + rz * U];
+    if (pivot[1] / U + item.profile.bounds.max[1] > room.bounds_to[1])
+      return failEval(
+        source,
+        'structure.insufficient-support',
+        item.id + ' exceeds the ceiling above ' + on,
+      );
+    result.push(
+      ...buildCustomMounts(
+        { ...item, mount_on: 'counter_top', facing: mount.facing },
+        pivot,
+        mount.rotation_y_deg,
+      ),
+    );
+  }
+  return result;
+};
 
 const CONTACT_EPS_16 = 1.5;
 
@@ -67,6 +171,7 @@ const anchored = new Set([
   'pane',
   'door',
 ]);
+
 const isSelfSupported = (box: SubVoxelBoxIR): boolean =>
   box.fixture !== undefined &&
   (anchored.has(box.fixture) || (box.fixture === 'divider' && box.layer === 'translucent'));
@@ -164,3 +269,215 @@ export const countFloatingBoxes = (
   }
   return boxes.filter((box) => pending.has(box)).length;
 };
+
+const NO_JOINS: JoinEdges = {
+  left: false,
+  right: false,
+  front: false,
+  back: false,
+};
+
+interface PropJoinTarget {
+  readonly group: string;
+  readonly mode: 'run' | 'corner';
+  readonly localSizeB: readonly [number, number];
+}
+
+type LocalJoinEdge = keyof JoinEdges;
+
+interface MutableJoinEdges {
+  left: boolean;
+  right: boolean;
+  front: boolean;
+  back: boolean;
+}
+
+interface IndexedJoinEdge {
+  readonly propIndex: number;
+  readonly propId: string;
+  readonly group: string;
+  readonly facing: CardinalFacing | undefined;
+  readonly y: number;
+  readonly dir: CardinalFacing;
+  readonly side: LocalJoinEdge;
+  readonly plane: number;
+  readonly span0: number;
+  readonly span1: number;
+}
+
+/** Flush contact roundoff tolerance in blocks (1e-4 sub-voxels, matching mesher flush epsilon). */
+const CONTACT_EPS = 1e-4 / SUBVOXEL_UNITS_PER_BLOCK;
+
+/** Probe adjacent sub-voxel bucket whenever a value sits near a half-subvoxel rounding boundary. */
+const BUCKET_PROBE_HALF = 0.5 - CONTACT_EPS * SUBVOXEL_UNITS_PER_BLOCK * 4;
+
+const CW_DIRS: readonly CardinalFacing[] = ['north', 'east', 'south', 'west'];
+
+const EDGE_DIR_OFFSET: Readonly<Record<LocalJoinEdge, number>> = {
+  front: 0,
+  right: 1,
+  back: 2,
+  left: 3,
+};
+
+const joinEdges = { run: ['left', 'right'], corner: ['left', 'right', 'front', 'back'] } as const;
+
+const subvoxelBucket = (value: number): number => Math.round(value * SUBVOXEL_UNITS_PER_BLOCK) || 0;
+
+const nearbyBuckets = (value: number): readonly number[] => {
+  const scaled = value * SUBVOXEL_UNITS_PER_BLOCK;
+  const base = Math.round(scaled) || 0;
+  const diff = scaled - base;
+  if (Math.abs(diff) <= BUCKET_PROBE_HALF) return [base];
+  return [base, base + (diff > 0 ? 1 : -1) || 0];
+};
+
+const edgeBucketKey = (
+  group: string,
+  facing: CardinalFacing | undefined,
+  dir: CardinalFacing,
+  levelB: number,
+  planeB: number,
+  span0B: number,
+): string => `${group}|${facing}|${dir}|${levelB}|${planeB}|${span0B}`;
+
+const edgePlaneSpan = (
+  bounds: readonly [number, number, number, number],
+  dir: CardinalFacing,
+): readonly [number, number, number] => {
+  const [x0, z0, x1, z1] = bounds;
+  if (dir === 'west') return [x0, z0, z1];
+  if (dir === 'east') return [x1, z0, z1];
+  if (dir === 'north') return [z0, x0, x1];
+  return [z1, x0, x1];
+};
+
+const edgesContact = (a: IndexedJoinEdge, b: IndexedJoinEdge): boolean =>
+  a.propIndex !== b.propIndex &&
+  a.propId !== b.propId &&
+  Math.abs(a.y - b.y) <= CONTACT_EPS &&
+  Math.abs(a.plane - b.plane) <= CONTACT_EPS &&
+  Math.abs(a.span0 - b.span0) <= CONTACT_EPS &&
+  Math.abs(a.span1 - b.span1) <= CONTACT_EPS;
+
+const indexPropEdges = (
+  spec: InteriorPropSpec,
+  propIndex: number,
+  target: PropJoinTarget | undefined,
+  incoming: Map<string, IndexedJoinEdge[]>,
+  outgoing: IndexedJoinEdge[],
+): void => {
+  if (!target) return;
+  const fp = orientedPropFootprint(spec, target.localSizeB);
+  if (!fp.cardinal || fp.bounds[2] <= fp.bounds[0] || fp.bounds[3] <= fp.bounds[1]) return;
+  const facingIdx = CW_DIRS.indexOf(fp.facing);
+  const orientation = spec.profile?.join === 'corner' ? undefined : fp.facing;
+  for (const side of joinEdges[target.mode]) {
+    const dir = CW_DIRS[(facingIdx + EDGE_DIR_OFFSET[side]) % 4]!;
+    const [plane, span0, span1] = edgePlaneSpan(fp.bounds, dir);
+    const entry: IndexedJoinEdge = {
+      propIndex,
+      propId: spec.id,
+      group: target.group,
+      facing: orientation,
+      y: spec.at[1],
+      dir,
+      side,
+      plane,
+      span0,
+      span1,
+    };
+    if (dir === 'east' || dir === 'south') {
+      outgoing.push(entry);
+      continue;
+    }
+    const key = edgeBucketKey(
+      target.group,
+      orientation,
+      dir,
+      subvoxelBucket(spec.at[1]),
+      subvoxelBucket(plane),
+      subvoxelBucket(span0),
+    );
+    const list = incoming.get(key);
+    if (list) list.push(entry);
+    else incoming.set(key, [entry]);
+  }
+};
+
+const applyEdgeMatches = (
+  edge: IndexedJoinEdge,
+  bucket: readonly IndexedJoinEdge[] | undefined,
+  joins: readonly MutableJoinEdges[],
+): void => {
+  if (!bucket) return;
+  for (const other of bucket) {
+    if (!edgesContact(edge, other)) continue;
+    joins[edge.propIndex]![edge.side] = true;
+    joins[other.propIndex]![other.side] = true;
+  }
+};
+
+const matchOutgoingEdge = (
+  edge: IndexedJoinEdge,
+  incoming: ReadonlyMap<string, readonly IndexedJoinEdge[]>,
+  joins: readonly MutableJoinEdges[],
+): void => {
+  const oppDir: CardinalFacing = edge.dir === 'east' ? 'west' : 'north';
+  for (const lb of nearbyBuckets(edge.y)) {
+    for (const pb of nearbyBuckets(edge.plane)) {
+      for (const sb of nearbyBuckets(edge.span0)) {
+        const key = edgeBucketKey(edge.group, edge.facing, oppDir, lb, pb, sb);
+        applyEdgeMatches(edge, incoming.get(key), joins);
+      }
+    }
+  }
+};
+
+/** Computes reciprocal neighbor join flags once across all props using a contacting-edge index. */
+export const resolveJoinEdges = (
+  specs: readonly InteriorPropSpec[],
+  joinTargetOf: (spec: InteriorPropSpec) => PropJoinTarget | undefined,
+): readonly JoinEdges[] => {
+  const joins: MutableJoinEdges[] = specs.map(() => ({ ...NO_JOINS }));
+  const incoming = new Map<string, IndexedJoinEdge[]>();
+  const outgoing: IndexedJoinEdge[] = [];
+  for (let i = 0; i < specs.length; i += 1) {
+    const spec = specs[i]!;
+    indexPropEdges(spec, i, joinTargetOf(spec), incoming, outgoing);
+  }
+  for (const edge of outgoing) {
+    matchOutgoingEdge(edge, incoming, joins);
+  }
+  return joins;
+};
+
+export const buildCustomMounts = (
+  spec: InteriorPropSpec,
+  pivot16: Vec3,
+  rotDeg: number,
+  joins: JoinEdges = NO_JOINS,
+): readonly CustomPropMount[] => {
+  if (!spec.asset_alias) return [];
+  const at_16 = pivot16;
+  const { profile, material } = spec;
+  const colliders =
+    profile && material && profile.collision !== 'none' && profile.collision !== 'flat'
+      ? modelVolumes(profile, spec, at_16).map((box) => ({ ...box, material }))
+      : undefined;
+  return [
+    {
+      id: spec.id,
+      asset_alias: spec.asset_alias,
+      at_16,
+      ...(Object.values(joins).some(Boolean) ? { joins } : {}),
+      colliders: colliders ?? [],
+      mount_on: spec.mount_on ?? 'floor',
+      facing: spec.facing,
+      rotation_y_deg: rotDeg,
+      ...(spec.zone_id ? { zone_id: spec.zone_id } : {}),
+    },
+  ];
+};
+
+/** Resolves the canonical compiled surface pose (height, geometry pivot, effective facing, yaw). */

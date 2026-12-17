@@ -2,7 +2,7 @@ import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { compileStructureUnits, parseStructureSource } from '../../src/index';
 import type { AcousticSpace } from '../../src/project/structure/contract';
-import type { StyleDnaArch } from '../../src/compiler/structure/interior/contract';
+import type { StyleDnaArch } from '../../src/compiler/structure/contract';
 
 interface AcousticCase {
   readonly label: string;

@@ -4,12 +4,12 @@ import type {
   StructureOpeningMeta,
   StructureRoomMeta,
 } from '../../compiler/structure/contract';
-import { CARDINALS } from '../../compiler/structure/gridQuery';
+import { CARDINALS } from '../../compiler/structure/spatial';
 import {
+  classifyFootprintCell,
   classifyRoomCell,
   isEnclosedRoom,
-  isOctagonOutside,
-} from '../../compiler/structure/ops/octagon';
+} from '../../compiler/structure/spatial';
 import { buildBreachSet, scanRoomEnvelopeBreaches } from './envelope';
 import type { PaletteStateMeta } from './paletteMeta';
 
@@ -300,7 +300,11 @@ const markRoomEnvelope = (
   const { from, to } = room;
   for (let z = Math.max(0, from[2]); z <= Math.min(d - 1, to[2]); z += 1) {
     for (let x = Math.max(0, from[0]); x <= Math.min(w - 1, to[0]); x += 1) {
-      if (room.shape === 'octagon' && isOctagonOutside(x, z, from, to)) continue;
+      if (
+        room.shape === 'octagon' &&
+        classifyFootprintCell(x, z, from, to, 'octagon') === 'outside'
+      )
+        continue;
       for (let y = Math.max(0, from[1]); y <= Math.min(h - 1, to[1]); y += 1) {
         outdoorMask[(y * d + z) * w + x] = 0;
       }

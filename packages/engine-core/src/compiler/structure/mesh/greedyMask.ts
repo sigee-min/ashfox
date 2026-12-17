@@ -1,32 +1,94 @@
-import { resolveStructureTrimProfile, resolveTrimProfileAt } from '../trim/roomTrim';
-import { isNearEnclosedRoom } from '../weather/vertexWeather';
-import { CUBE_FACE_FRAMES, type CubeFaceDirection, type CubeFaceFrame } from '../../../model/scene';
-
-import { structureTileTextureId } from './atlasLayers';
+import { shapeBoxSpecs, shapeRecipeRequirements } from './subvoxel';
+import { type BatchDraft, BatchStore, type MeshCtx, type NonFullScratch, pushQuad } from './batch';
+import { structureTileTextureId } from './atlasSheet';
+import { type LocalBoxSpec, setVec3 } from './shapes';
+import { computeFaceShade, SHARED_FACE_SHADE } from './lightBake';
+import { resolveTrimProfileAt } from '../trim/context';
+import type { CompiledModel } from '../../../model/compiled';
 import {
-  pushQuad,
-  type BatchDraft,
-  type BatchStore,
-  type MeshCtx,
-  type NonFullScratch,
-} from './batch';
-import {
-  isInteriorVoxelDescriptor,
-  type BlockDescriptor,
-  type BlockRenderLayer,
-} from '../tiles/blocks';
-import { DIRS6, voxelAt } from '../gridQuery';
-import type { StructureGrid } from '../contract';
-import { computeFaceShade, SHARED_FACE_SHADE } from './lighting';
+  CUBE_FACE_DIRECTIONS,
+  CUBE_FACE_FRAMES,
+  type CubeFaceDirection,
+  type CubeFaceFrame,
+} from '../../../model/scene';
+import type { StructureGrid, StructurePropInstance } from '../contract';
 import {
   isPillarSideRotated,
   tileForBoxFace,
   tileForFace,
   writeSpecBoxUv,
   type CachedBlockState,
-} from './faceTexture';
-import { setVec3, shapeBoxSpecs, shapeRecipeRequirements } from './shapes';
-import type { LocalBoxSpec } from './subvoxelBox';
+} from './atlasTiles';
+import { isNearEnclosedRoom } from './lighting';
+import { DIRS6, northForwardInstanceYaw, voxelAt } from '../spatial';
+import { isInteriorVoxelDescriptor, type BlockDescriptor, type BlockRenderLayer } from '../tiles';
+import { resolveStructureTrimProfile } from '../trim/gableTruss';
+
+export interface SliceDims {
+  readonly axis: 0 | 1 | 2;
+  readonly sliceLen: number;
+  readonly uLen: number;
+  readonly vLen: number;
+}
+
+export const sliceDimsFor = (
+  dir: CubeFaceDirection,
+  w: number,
+  maxY: number,
+  d: number,
+): SliceDims => {
+  const [axis, u, v] = CUBE_FACE_FRAMES[dir].axes;
+  const size = [w, maxY, d] as const;
+  return { axis, sliceLen: size[axis], uLen: size[u], vLen: size[v] };
+};
+
+export const shiftInstanceOriginY = (
+  instances: readonly StructurePropInstance[],
+  originY: number,
+): readonly StructurePropInstance[] =>
+  originY === 0
+    ? instances
+    : instances.map((inst) => ({
+        ...inst,
+        translation: [
+          inst.translation[0],
+          inst.translation[1] + originY,
+          inst.translation[2],
+        ] as const,
+      }));
+
+export const collectPropInstances = (
+  grid: StructureGrid,
+  customModels: Readonly<Record<string, CompiledModel>>,
+  maxY: number,
+): readonly StructurePropInstance[] => {
+  const [w, _h, d] = grid.size;
+  const originY = grid.originY ?? 0;
+  return grid.customPlacements
+    .filter((cp) => cp.y < maxY && Boolean(customModels[cp.assetAlias]))
+    .map((cp) => ({
+      assetKey: cp.assetAlias,
+      translation: [cp.x - w / 2 + 0.5, cp.y + originY, cp.z - d / 2 + 0.5] as const,
+      rotation: northForwardInstanceYaw(cp.facing),
+    }));
+};
+
+const axisPairOrder = (frame: CubeFaceFrame): number =>
+  Math.min(frame.index, CUBE_FACE_FRAMES[frame.opposite].index);
+
+export const GRID_SLICE_AXES = Object.freeze(
+  CUBE_FACE_DIRECTIONS.map((dir) => CUBE_FACE_FRAMES[dir]).sort(
+    (a, b) => axisPairOrder(a) - axisPairOrder(b) || a.normalSign - b.normalSign,
+  ),
+);
+
+export const SELF_OCC_SCRATCH = new Uint8Array(64);
+
+export const NB_OCC_SCRATCH = new Uint8Array(64);
+
+export const NB_FACE_SCRATCH = new Uint8Array(16);
+
+export const SLICE_MASK_SCRATCH = new Uint8Array(16);
 
 export interface TileTable {
   readonly stateDirTileIdx: Int32Array;
@@ -218,50 +280,6 @@ export const writeSliceBounds = (
   to[axis] = s + 1 - no;
   to[uAxis] = u + mw - uo;
   to[vAxis] = v + mh - vo;
-};
-
-export const buildBottomStairMask = (
-  descriptors: readonly BlockDescriptor[],
-  parsedStates: readonly CachedBlockState[],
-): Uint8Array => {
-  const out = new Uint8Array(descriptors.length);
-  for (let v = 1; v < out.length; v += 1) {
-    if (descriptors[v]!.shape === 'stair' && parsedStates[v]!.parsed.properties.half !== 'top') {
-      out[v] = 1;
-    }
-  }
-  return out;
-};
-
-export const buildMaskByPredicate = (
-  descriptors: readonly BlockDescriptor[],
-  pred: (desc: BlockDescriptor) => boolean,
-): Uint8Array => {
-  const out = new Uint8Array(descriptors.length);
-  for (let v = 1; v < out.length; v += 1) {
-    if (pred(descriptors[v]!)) out[v] = 1;
-  }
-  return out;
-};
-
-export const emitRuns = (
-  u0: number,
-  uLimit: number,
-  ok: (u: number) => boolean,
-  emit: (a: number, b: number) => number,
-): number => {
-  let count = 0;
-  for (let u = u0; u < uLimit;) {
-    if (!ok(u)) {
-      u += 1;
-      continue;
-    }
-    let u1 = u;
-    while (u1 + 1 < uLimit && ok(u1 + 1)) u1 += 1;
-    count += emit(u, u1);
-    u = u1 + 1;
-  }
-  return count;
 };
 
 const stopsInRange = (
@@ -478,3 +496,5 @@ export const createShapeLookup = (
     return boxes;
   };
 };
+
+export type P3 = readonly [number, number, number];

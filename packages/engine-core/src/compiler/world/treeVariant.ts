@@ -1,11 +1,12 @@
 import type { StructureGrid } from '../structure/contract';
-import { isInteriorVoxelDescriptor } from '../structure/tiles/blocks';
+import { isInteriorVoxelDescriptor } from '../structure/tiles';
 import {
   extractStructureCrownLobes,
   structureLobesToVariantSpace,
   type CrownLobe,
-} from '../tree/crownLobes';
-import { shiftTreeHierarchyXZ, type TreeHierarchy } from '../tree/treeHierarchy';
+} from '../structure/tree/crownLobes';
+import { shiftTreeHierarchyXZ } from '../structure/tree/hierarchy';
+import type { TreeHierarchy } from '../structure/tree/limbSample';
 
 import type { TreeSpeciesId } from '../../project/world/contract';
 

@@ -288,7 +288,7 @@ assert.throws(
 import { leafBindings } from '../../src/compiler/surface/surfaceLookup';
 import { compileWorldTreeVariant } from '../../src/compiler/world/treeVariant';
 import { parseStructureSource, compileStructureUnits, buildStructureGlbBytes } from '../../src';
-import { evaluateStructure } from '../../src/compiler/structure/eval';
+import { evaluateStructure } from '../../src/compiler/structure/compile';
 const structureFrom = (body: string) => {
   const file = 'probe.ashfox';
   const unit = parseStructureSource('ashfox 1 structure probe {' + body + '}', file);
@@ -523,7 +523,7 @@ box { from = (2b, 0b, 0b); to = (2b, 0b, 0b); block = b; }
   assert.deepEqual(samples(scattered, prim, atlas).sort(), standalone.sort());
 }
 
-import { buildPackedStructureAtlases } from '../../src/compiler/structure/mesh/atlasLayers';
+import { buildPackedStructureAtlases } from '../../src/compiler/structure/mesh/atlasSheet';
 
 // The archive uses two aliases for one surface. The cached atlas must retain both lookups.
 for (let pass = 0; pass < 2; pass++) {

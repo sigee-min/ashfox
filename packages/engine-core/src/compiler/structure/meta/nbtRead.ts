@@ -5,8 +5,16 @@ import {
   type IntVec3,
 } from '../../../project/structure/contract';
 import type { DecodedStructureNbt } from '../contract';
-import { packVoxelKey } from '../tiles/voxelKey';
-import { TAG_END, TAG_INT, TAG_STRING, TAG_LIST, TAG_COMPOUND } from './nbtTags';
+import { packVoxelKey } from '../spatial';
+
+// --- Structure NBT binary decoder ---
+
+export const TAG_END = 0;
+export const TAG_INT = 3;
+export const TAG_STRING = 8;
+export const TAG_LIST = 9;
+export const TAG_COMPOUND = 10;
+
 function requireNbt(condition: unknown, detail: string): asserts condition {
   if (!condition) throw new Error(`Invalid structure NBT: ${detail}`);
 }
@@ -21,8 +29,7 @@ const gunzipStored = (gz: Uint8Array): Uint8Array => {
   const size = view.getUint32(end + 4, true);
   requireNbt(size <= end - 15, 'gzip size');
   const out = new Uint8Array(size);
-  let offset = 10;
-  let cursor = 0;
+  let [offset, cursor] = [10, 0];
   while (true) {
     requireNbt(offset + 5 <= end, 'truncated stored block');
     const flags = gz[offset]!;
@@ -46,19 +53,13 @@ const gunzipStored = (gz: Uint8Array): Uint8Array => {
 };
 
 type PaletteEntry = DecodedStructureNbt['palette'][number];
-type Block = DecodedStructureNbt['blocks'][number];
-type BlockList = Block[] | ((size: IntVec3) => Block[]);
-const resolveBlocks = (records: BlockList, size: IntVec3, states: number): Block[] => {
-  const blocks = typeof records === 'function' ? records(size) : records;
-  for (const { state } of blocks) requireNbt(state >= 0 && state < states, 'palette index');
-  return blocks;
-};
+type NbtBlock = DecodedStructureNbt['blocks'][number];
+type BlockList = NbtBlock[] | ((size: IntVec3) => NbtBlock[]);
 
-// Only the fixed compound paths emitted above are readable. No input tag
-// dispatches recursively, even inside block nbt or palette properties.
 class NbtReader {
   private readonly view: DataView;
   private pos = 0;
+  private size: IntVec3 | undefined;
 
   constructor(private readonly buf: Uint8Array) {
     this.view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
@@ -71,19 +72,13 @@ class NbtReader {
     return start;
   }
 
-  private u8(): number {
-    return this.view.getUint8(this.take(1));
-  }
-
-  private i32(): number {
-    return this.view.getInt32(this.take(4), false);
-  }
-
-  private str(): string {
+  private u8 = () => this.view.getUint8(this.take(1));
+  private i32 = () => this.view.getInt32(this.take(4), false);
+  private str = () => {
     const len = this.view.getUint16(this.take(2), false);
     const start = this.take(len);
     return decodeUtf8(this.buf.subarray(start, this.pos));
-  }
+  };
 
   private compound(read: (name: string, tag: number) => void): void {
     const seen = new Set<string>();
@@ -121,7 +116,7 @@ class NbtReader {
     return Properties ? { Name, Properties } : { Name };
   }
 
-  private block(): Block {
+  private block(): NbtBlock {
     let pos: IntVec3 | undefined;
     let state: number | undefined;
     let nbt: Record<string, string> | undefined;
@@ -147,38 +142,29 @@ class NbtReader {
     return count;
   }
 
-  // When size follows blocks, walk only the wire framing. Decode from the saved
-  // offset once the volume is known, without building vectors or block records here.
-  private skipString(): void {
-    this.take(this.view.getUint16(this.take(2), false));
-  }
-
   private skipBlock(): void {
     for (let tag = this.u8(); tag !== TAG_END; tag = this.u8()) {
-      this.skipString();
+      this.take(this.view.getUint16(this.take(2), false));
       if (tag === TAG_INT) this.take(4);
       else if (tag === TAG_LIST) {
         requireNbt(this.u8() === TAG_INT && this.i32() === 3, 'expected three integers');
         this.take(12);
-      } else if (tag === TAG_COMPOUND) this.skipProperties();
-      else requireNbt(false, 'block field');
+      } else if (tag === TAG_COMPOUND) {
+        for (let pt = this.u8(); pt !== TAG_END; pt = this.u8()) {
+          requireNbt(pt === TAG_STRING, 'expected string');
+          this.take(this.view.getUint16(this.take(2), false));
+          this.take(this.view.getUint16(this.take(2), false));
+        }
+      } else requireNbt(false, 'block field');
     }
   }
 
-  private skipProperties(): void {
-    for (let tag = this.u8(); tag !== TAG_END; tag = this.u8()) {
-      requireNbt(tag === TAG_STRING, 'expected string');
-      this.skipString();
-      this.skipString();
-    }
-  }
-
-  private readBlocks(size: IntVec3, count: number): Block[] {
+  private readBlocks(size: IntVec3, count: number): NbtBlock[] {
     const volume = computeValidatedStructureVolume(size);
     requireNbt(volume !== null && count <= volume, 'grid size');
     const [w, h, d] = size;
     const seen = new Set<number>();
-    const blocks: Block[] = [];
+    const blocks: NbtBlock[] = [];
     for (let i = 0; i < count; i++) {
       const block = this.block();
       const [x, y, z] = block.pos;
@@ -202,10 +188,10 @@ class NbtReader {
     };
   }
 
-  private size: IntVec3 | undefined;
-  private dimensions(): IntVec3 {
-    requireNbt(this.size, 'missing root fields');
-    return this.size;
+  private finalizeBlocks(records: BlockList, size: IntVec3, states: number): NbtBlock[] {
+    const blocks = typeof records === 'function' ? records(size) : records;
+    for (const { state } of blocks) requireNbt(state >= 0 && state < states, 'palette index');
+    return blocks;
   }
 
   read(): DecodedStructureNbt {
@@ -217,20 +203,24 @@ class NbtReader {
     this.compound((name, tag) => {
       if (name === 'DataVersion' && tag === TAG_INT) dataVersion = this.i32();
       else if (name === 'size' && tag === TAG_LIST) this.size = this.vector();
-      // Minimum wire sizes include the named fields and compound terminator.
       else if (name === 'palette' && tag === TAG_LIST)
         palette = Array.from({ length: this.count(11) }, () => this.paletteEntry());
-      else if (name === 'blocks' && tag === TAG_LIST) {
-        records = this.blockList();
-      } else if (name === 'entities' && tag === TAG_LIST)
+      else if (name === 'blocks' && tag === TAG_LIST) records = this.blockList();
+      else if (name === 'entities' && tag === TAG_LIST)
         requireNbt(this.u8() === TAG_END && this.i32() === 0, 'entities');
       else requireNbt(false, 'root field');
     });
     requireNbt(this.pos === this.buf.length, 'trailing bytes');
-    requireNbt(dataVersion !== undefined && records && palette?.length, 'missing root fields');
-    const size = this.dimensions();
-    const blocks = resolveBlocks(records, size, palette.length);
-    return { dataVersion, size, palette, blocks };
+    requireNbt(
+      dataVersion !== undefined && records && palette?.length && this.size,
+      'missing root fields',
+    );
+    return {
+      dataVersion,
+      size: this.size,
+      palette,
+      blocks: this.finalizeBlocks(records, this.size, palette.length),
+    };
   }
 }
 

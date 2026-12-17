@@ -4,7 +4,7 @@ import type {
   InteriorRoomInput,
   InteriorStairSpan,
   SubVoxelBoxIR,
-} from '../../src/compiler/structure/interior/contract';
+} from '../../src/compiler/structure/contract';
 import type { CardinalFacing, IntVec3 } from '../../src/project/structure/contract';
 import { shellOf } from '../support/interior';
 

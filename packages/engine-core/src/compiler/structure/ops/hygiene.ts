@@ -1,47 +1,16 @@
+import type { StructureOp, ResolvedStructureUnit } from '../../../project/structure/contract';
+import { markPaletteReference, type EvalState } from './evalState';
 import { previewCameraAliases } from '../../../project/directory/previewDecl';
-import { stateLiteral, type BlockState } from '../../../project/structure/block';
-import type {
-  CardinalFacing,
-  IntVec3,
-  StructureOp,
-  ResolvedStructureUnit,
-} from '../../../project/structure/contract';
-import type { StructureCustomPlacement } from '../contract';
+import { failEval } from '../spatial';
 
-export const buildCustomPlacementsFromTags = (
-  size: IntVec3,
-  voxels: Int32Array,
-  states: readonly import('../tiles/blocks').GridState[],
-  customTags: readonly (string | null)[],
-  parseFacing: (state: BlockState) => CardinalFacing,
-): readonly StructureCustomPlacement[] => {
-  const [w, _h, d] = size;
-  const placements: StructureCustomPlacement[] = [];
-  for (let idx = 0; idx < customTags.length; idx += 1) {
-    const alias = customTags[idx];
-    if (!alias) continue;
-    const x = idx % w;
-    const z = Math.floor(idx / w) % d;
-    const y = Math.floor(idx / (w * d));
-    const state = states[voxels[idx]!]!;
-    placements.push({
-      x,
-      y,
-      z,
-      assetAlias: alias,
-      fallbackState: stateLiteral(state),
-      facing: parseFacing(state),
-    });
-  }
-  return placements;
-};
+// --- Static hygiene & prefab resolution ---
 
 const addDefined = (keys: Set<string>, items: readonly (string | undefined)[]): void => {
   for (const item of items) if (item) keys.add(item);
 };
 
 const collectFacadeRefs = (op: Extract<StructureOp, { op: 'facade' }>, keys: Set<string>): void => {
-  for (const o of op.openings) {
+  for (const o of op.openings)
     addDefined(keys, [
       o.block,
       o.glass,
@@ -54,10 +23,9 @@ const collectFacadeRefs = (op: Extract<StructureOp, { op: 'facade' }>, keys: Set
       o.porch?.lamps,
       o.porch?.steps,
     ]);
-  }
 };
 
-const collectWeatheringRefs = (
+const collectWeatherRefs = (
   op: Extract<StructureOp, { op: 'weathering' }>,
   keys: Set<string>,
 ): void => {
@@ -72,8 +40,8 @@ const collectWeatheringRefs = (
 
 const collectRoofRefs = (op: Extract<StructureOp, { op: 'roof' }>, keys: Set<string>): void => {
   addDefined(keys, [op.stair, op.ridge, op.trim, op.gable]);
-  for (const chimney of op.chimneys ?? []) keys.add(chimney.block);
-  for (const dormer of op.dormers ?? []) if (dormer.windowBlock) keys.add(dormer.windowBlock);
+  for (const c of op.chimneys ?? []) keys.add(c.block);
+  for (const d of op.dormers ?? []) if (d.windowBlock) keys.add(d.windowBlock);
 };
 
 const collectSimpleOpRefs = (
@@ -104,29 +72,12 @@ const collectOpStaticRefs = (
   if (op.op === 'repeat' || op.op === 'mirror' || op.op === 'floor') {
     for (const child of op.ops) collectOpStaticRefs(child, keys, imports, prefabs);
   } else if (op.op === 'facade') collectFacadeRefs(op, keys);
-  else if (op.op === 'weathering') collectWeatheringRefs(op, keys);
+  else if (op.op === 'weathering') collectWeatherRefs(op, keys);
   else collectSimpleOpRefs(op, keys, imports, prefabs);
 };
 
-interface ReferenceState {
-  readonly units: ReadonlyMap<string, ResolvedStructureUnit>;
-  readonly rootPath: string;
-  readonly usedPaletteKeys: ReadonlyMap<string, Set<string>>;
-  readonly usedImports: ReadonlyMap<string, Set<string>>;
-}
-
-// Static references follow the same unit fallback and asset ownership as live writes.
-export const markPaletteReference = (state: ReferenceState, ownerPath: string, key: string) => {
-  const owner = key in state.units.get(ownerPath)!.palette ? ownerPath : state.rootPath;
-  const entry = state.units.get(owner)!.palette[key];
-  if (entry) state.usedPaletteKeys.get(owner)?.add(key);
-  if (entry?.kind === 'asset') state.usedImports.get(owner)?.add(entry.alias);
-  return owner;
-};
-
-// A skipped group and an uncalled module export have the same static dependencies.
 export const markStaticRefs = (
-  state: ReferenceState & { readonly usedPrefabs: ReadonlyMap<string, Set<string>> },
+  state: EvalState,
   ownerPath: string,
   ops: readonly StructureOp[],
   prefabIds = new Set<string>(),
@@ -136,7 +87,6 @@ export const markStaticRefs = (
   for (const op of ops) collectOpStaticRefs(op, keys, imports, prefabIds);
   const unit = state.units.get(ownerPath)!;
   const localPrefabs = prefabIds.size ? new Map(unit.prefabs.map((p) => [p.id, p])) : undefined;
-  // Set iteration visits ids added mid-loop exactly once, so nested and cyclic refs terminate.
   for (const id of prefabIds) {
     const prefab = localPrefabs?.get(id);
     if (!prefab) continue;
@@ -147,17 +97,13 @@ export const markStaticRefs = (
   for (const alias of imports) state.usedImports.get(ownerPath)?.add(alias);
 };
 
-const checkStructureUnitHygiene = (
+const checkUnitHygiene = (
+  state: EvalState,
   filePath: string,
-  rootPath: string,
   unit: ResolvedStructureUnit,
-  usedImports: ReadonlyMap<string, Set<string>>,
-  usedPaletteKeys: ReadonlyMap<string, Set<string>>,
-  usedPrefabs: ReadonlyMap<string, Set<string>>,
-  fail: (file: string, code: string, message: string) => never,
 ): void => {
   const imports = new Set([
-    ...usedImports.get(filePath)!,
+    ...state.usedImports.get(filePath)!,
     ...previewCameraAliases(unit.previews),
     ...(unit.hookAliases ?? []),
   ]);
@@ -167,105 +113,43 @@ const checkStructureUnitHygiene = (
       imports.add(record.value.texture.split('.')[0]!);
   }
   if (unit.look?.preset.kind === 'design') imports.add(unit.look.preset.alias);
-  const paletteKeys = usedPaletteKeys.get(filePath)!;
-
   const badImport = unit.imports.find((imp) => !imports.has(imp.alias));
-  if (badImport) fail(filePath, 'structure.unused-import', `Unused import "${badImport.alias}"`);
+  if (badImport)
+    failEval(filePath, 'structure.unused-import', `Unused import "${badImport.alias}"`);
+  const paletteKeys = state.usedPaletteKeys.get(filePath)!;
   const badKey = Object.keys(unit.palette).find((key) => !paletteKeys.has(key));
-  if (badKey) fail(filePath, 'structure.unused-palette', `Unused palette key "${badKey}"`);
-  const prefabs = usedPrefabs.get(filePath)!;
+  if (badKey) failEval(filePath, 'structure.unused-palette', `Unused palette key "${badKey}"`);
+  const prefabs = state.usedPrefabs.get(filePath)!;
   const badPrefab = unit.prefabs.find(
-    (p) => !prefabs.has(p.id) && (filePath === rootPath || !p.exported),
+    (p) => !prefabs.has(p.id) && (filePath === state.rootPath || !p.exported),
   );
-  if (badPrefab) fail(filePath, 'structure.unused-prefab', `Unused prefab "${badPrefab.id}"`);
+  if (badPrefab) failEval(filePath, 'structure.unused-prefab', `Unused prefab "${badPrefab.id}"`);
 };
 
-export const resolveStructurePrefab = (
-  units: ReadonlyMap<string, ResolvedStructureUnit>,
-  relative: (owner: string, spec: string) => string,
-  ownerPath: string,
-  ref: string,
-  usedImports: ReadonlyMap<string, Set<string>>,
-  usedPrefabs: ReadonlyMap<string, Set<string>>,
-  fail: (file: string, code: string, msg: string) => never,
-): { readonly targetPath: string; readonly ops: readonly StructureOp[] } => {
-  const dot = ref.indexOf('.');
-  if (dot === -1) {
-    const found = units.get(ownerPath)?.prefabs.find((p) => p.id === ref);
-    if (!found) return fail(ownerPath, 'structure.unknown-prefab', `Unknown prefab "${ref}"`);
-    usedPrefabs.get(ownerPath)?.add(found.id);
-    return { targetPath: ownerPath, ops: found.ops };
-  }
-  const alias = ref.slice(0, dot);
-  const name = ref.slice(dot + 1);
-  const imp = units.get(ownerPath)?.imports.find((i) => i.alias === alias);
-  if (!imp) return fail(ownerPath, 'structure.unknown-import', `Unknown import alias "${alias}"`);
-  usedImports.get(ownerPath)?.add(alias);
-  const targetPath = relative(ownerPath, imp.path);
-  const found = units.get(targetPath)?.prefabs.find((p) => p.id === name && p.exported);
-  if (!found)
-    return fail(ownerPath, 'structure.unknown-prefab', `Unknown exported prefab "${ref}"`);
-  usedPrefabs.get(targetPath)?.add(found.id);
-  return { targetPath, ops: found.ops };
-};
-
-const collectReachableUnits = (
-  rootPath: string,
-  units: ReadonlyMap<string, ResolvedStructureUnit>,
-  relative: (owner: string, spec: string) => string,
-): ReadonlySet<string> => {
-  const visited = new Set<string>();
-  const stack = [rootPath];
+const collectReachableUnits = (state: EvalState): ReadonlySet<string> => {
+  const reachable = new Set<string>();
+  const stack = [state.rootPath];
   while (stack.length > 0) {
     const cur = stack.pop()!;
-    if (visited.has(cur)) continue;
-    visited.add(cur);
-    const unit = units.get(cur);
-    if (!unit) continue;
-    for (const imp of unit.imports) {
-      const target = relative(cur, imp.path);
-      const targetUnit = units.get(target);
-      if (targetUnit && targetUnit.kind === 'module' && !visited.has(target)) stack.push(target);
+    if (reachable.has(cur)) continue;
+    reachable.add(cur);
+    for (const imp of state.units.get(cur)?.imports ?? []) {
+      const target = state.relative(cur, imp.path);
+      if (state.units.get(target)?.kind === 'module' && !reachable.has(target)) stack.push(target);
     }
   }
-  return visited;
+  return reachable;
 };
 
-export const verifyReachableHygiene = (
-  rootPath: string,
-  units: ReadonlyMap<string, ResolvedStructureUnit>,
-  relative: (owner: string, spec: string) => string,
-  usedImports: ReadonlyMap<string, Set<string>>,
-  usedPaletteKeys: ReadonlyMap<string, Set<string>>,
-  usedPrefabs: ReadonlyMap<string, Set<string>>,
-  fail: (owner: string, code: string, message: string) => never,
-): void => {
-  const reachable = collectReachableUnits(rootPath, units, relative);
-  // Finish collecting root fallback keys before checking any unit.
+export const verifyReachableHygiene = (state: EvalState): void => {
+  const reachable = collectReachableUnits(state);
   for (const path of reachable) {
-    if (path === rootPath) continue;
-    const unit = units.get(path)!;
+    if (path === state.rootPath) continue;
     const exports = new Set<string>();
-    for (const prefab of unit.prefabs) if (prefab.exported) exports.add(prefab.id);
-    markStaticRefs(
-      { units, rootPath, usedImports, usedPaletteKeys, usedPrefabs },
-      path,
-      [],
-      exports,
-    );
+    for (const prefab of state.units.get(path)!.prefabs)
+      if (prefab.exported) exports.add(prefab.id);
+    markStaticRefs(state, path, [], exports);
   }
-  for (const [filePath, unit] of units) {
-    if (reachable.has(filePath))
-      checkStructureUnitHygiene(
-        filePath,
-        rootPath,
-        unit,
-        usedImports,
-        usedPaletteKeys,
-        usedPrefabs,
-        fail,
-      );
-  }
+  for (const [filePath, unit] of state.units)
+    if (reachable.has(filePath)) checkUnitHygiene(state, filePath, unit);
 };
-
-export const parseFacingOf = (state: BlockState): CardinalFacing => state.facing ?? 'north';

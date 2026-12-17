@@ -1,36 +1,27 @@
-import type { GrowableFloat64, GrowableUint32 } from '../../../math/typedBuffer';
-import type { CompiledModel } from '../../../model/compiled';
-import { CUBE_FACE_FRAMES, type CubeFaceDirection } from '../../../model/scene';
-
-import { structureTileTextureId } from './atlasLayers';
 import { createMeshBatchBuffers, finalizeMeshBatchBuffers } from './atlasDemote';
-import type { BlockDescriptor } from '../tiles/blocks';
-import type {
-  StructureBakedBatch,
-  StructureGrid,
-  StructureLightingField,
-  StructurePropInstance,
+import { type DemotableBatch, structureTileTextureId } from './atlasSheet';
+import { CUBE_FACE_FRAMES, type CubeFaceDirection } from '../../../model/scene';
+import {
+  type AtlasRepeat,
+  type BatchLayer,
+  type StructureBakedBatch,
+  type StructureGrid,
+  type StructureLightingField,
 } from '../contract';
-import type { CachedBlockState } from './faceTexture';
-import { northForwardInstanceYaw } from '../gridQuery';
+import { type BlockDescriptor } from '../tiles';
+import { type CachedBlockState } from './atlasTiles';
 
-type BakedBatchLayer = StructureBakedBatch['layer'];
-
-export interface BatchDraft {
-  readonly layer: BakedBatchLayer;
+export interface BatchDraft extends DemotableBatch {
+  repeats?: AtlasRepeat[];
+  readonly layer: BatchLayer;
   readonly tileId: string;
   readonly textureId: string;
-  readonly positions: GrowableFloat64;
-  readonly normals: GrowableFloat64;
-  readonly uvs: GrowableFloat64;
-  readonly colors: GrowableFloat64;
-  readonly indices: GrowableUint32;
 }
 
 export const createBatchDraft = (
-  layer: BakedBatchLayer,
+  layer: BatchLayer,
   tileId: string,
-  textureId: string,
+  textureId = tileId,
 ): BatchDraft => ({
   layer,
   tileId,
@@ -83,14 +74,14 @@ export interface MeshCtx {
 /** Owns the primary key-indexed batch map and per-layer tile lookup index. */
 export class BatchStore {
   readonly batches = new Map<string, BatchDraft>();
-  private readonly byLayer: Record<BakedBatchLayer, Map<string, BatchDraft>> = {
+  private readonly byLayer: Record<BatchLayer, Map<string, BatchDraft>> = {
     opaque: new Map(),
     cutout: new Map(),
     emissive: new Map(),
     translucent: new Map(),
   };
 
-  get(layer: BakedBatchLayer, tileId: string): BatchDraft {
+  get(layer: BatchLayer, tileId: string): BatchDraft {
     const byTile = this.byLayer[layer];
     let batch = byTile.get(tileId);
     if (batch) return batch;
@@ -164,51 +155,46 @@ export const pushOrientedQuad = (
   batch.indices.pushQuadIndices(base, false);
 };
 
-export interface SliceDims {
-  readonly axis: 0 | 1 | 2;
-  readonly sliceLen: number;
-  readonly uLen: number;
-  readonly vLen: number;
-}
-
-export const sliceDimsFor = (
-  dir: CubeFaceDirection,
-  w: number,
-  maxY: number,
-  d: number,
-): SliceDims => {
-  const [axis, u, v] = CUBE_FACE_FRAMES[dir].axes;
-  const size = [w, maxY, d] as const;
-  return { axis, sliceLen: size[axis], uLen: size[u], vLen: size[v] };
+export const buildBottomStairMask = (
+  descriptors: readonly BlockDescriptor[],
+  parsedStates: readonly CachedBlockState[],
+): Uint8Array => {
+  const out = new Uint8Array(descriptors.length);
+  for (let v = 1; v < out.length; v += 1) {
+    if (descriptors[v]!.shape === 'stair' && parsedStates[v]!.parsed.properties.half !== 'top') {
+      out[v] = 1;
+    }
+  }
+  return out;
 };
 
-export const shiftInstanceOriginY = (
-  instances: readonly StructurePropInstance[],
-  originY: number,
-): readonly StructurePropInstance[] =>
-  originY === 0
-    ? instances
-    : instances.map((inst) => ({
-        ...inst,
-        translation: [
-          inst.translation[0],
-          inst.translation[1] + originY,
-          inst.translation[2],
-        ] as const,
-      }));
+export const buildMaskByPredicate = (
+  descriptors: readonly BlockDescriptor[],
+  pred: (desc: BlockDescriptor) => boolean,
+): Uint8Array => {
+  const out = new Uint8Array(descriptors.length);
+  for (let v = 1; v < out.length; v += 1) {
+    if (pred(descriptors[v]!)) out[v] = 1;
+  }
+  return out;
+};
 
-export const collectPropInstances = (
-  grid: StructureGrid,
-  customModels: Readonly<Record<string, CompiledModel>>,
-  maxY: number,
-): readonly StructurePropInstance[] => {
-  const [w, _h, d] = grid.size;
-  const originY = grid.originY ?? 0;
-  return grid.customPlacements
-    .filter((cp) => cp.y < maxY && Boolean(customModels[cp.assetAlias]))
-    .map((cp) => ({
-      assetKey: cp.assetAlias,
-      translation: [cp.x - w / 2 + 0.5, cp.y + originY, cp.z - d / 2 + 0.5] as const,
-      rotation: northForwardInstanceYaw(cp.facing),
-    }));
+export const emitRuns = (
+  u0: number,
+  uLimit: number,
+  ok: (u: number) => boolean,
+  emit: (a: number, b: number) => number,
+): number => {
+  let count = 0;
+  for (let u = u0; u < uLimit;) {
+    if (!ok(u)) {
+      u += 1;
+      continue;
+    }
+    let u1 = u;
+    while (u1 + 1 < uLimit && ok(u1 + 1)) u1 += 1;
+    count += emit(u, u1);
+    u = u1 + 1;
+  }
+  return count;
 };

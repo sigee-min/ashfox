@@ -1,40 +1,252 @@
-import {
-  CUBE_FACE_DIRECTIONS,
-  CUBE_FACE_FRAMES,
-  type CubeFaceDirection,
-  type CubeFaceFrame,
-} from '../../../model/scene';
-import { CARDINALS, OPPOSITE } from '../gridQuery';
+import type { Vec3 } from '../../../model/identity';
+import { CUBE_FACE_FRAMES } from '../../../model/scene';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import type { ParsedBlockState } from '../../../project/structure/state';
-import type { BlockDescriptor, BlockRenderLayer } from '../tiles/blocks';
-import type { StructureGrid, StructureLightingField } from '../contract';
-import { faceUvOrigin, tileForFace, writeQuadUv, type CachedBlockState } from './faceTexture';
-import { computeFaceShade } from './lighting';
-import { doorBoxes, glassPaneBoxes, stairBoxes, trapdoorBoxes, vineBoxes } from './subvoxel';
-import { rotateBox, type LocalBoxSpec } from './subvoxelBox';
+import { CARDINALS, OPPOSITE } from '../spatial';
+import type { BlockDescriptor, BlockRenderLayer } from '../tiles';
+
+export interface LocalBoxSpec {
+  readonly from: Vec3;
+  readonly to: Vec3;
+  readonly role?: 'front' | 'top' | 'bottom' | 'side';
+  readonly emissive?: boolean;
+  readonly layer?: BlockRenderLayer;
+  readonly tileOverride?: string;
+  readonly skipMask?: number;
+}
+
+export const MASK_D = CUBE_FACE_FRAMES.down.bit;
+
+export const MASK_U = CUBE_FACE_FRAMES.up.bit;
+
+export const MASK_UD = MASK_D | MASK_U;
+
+const PART_AXES = [0, 1, 2] as const;
+type Corner = [number, number, number];
+const slabPart = (box: LocalBoxSpec, from: Corner, to: Corner): LocalBoxSpec => {
+  if (!box.skipMask) return { ...box, from, to };
+  const cut = (from[1] !== box.from[1] ? MASK_D : 0) | (to[1] !== box.to[1] ? MASK_U : 0);
+  return { ...box, from, to, skipMask: box.skipMask & ~cut };
+};
+const appendVisible = (
+  result: LocalBoxSpec[],
+  boxes: readonly LocalBoxSpec[],
+  box: LocalBoxSpec,
+  start: number,
+): void => {
+  for (let j = start; j < boxes.length; j++) {
+    const cutter = boxes[j]!;
+    if (PART_AXES.some((i) => box.to[i] <= cutter.from[i] || box.from[i] >= cutter.to[i])) continue;
+    const from: Corner = [...box.from],
+      to: Corner = [...box.to];
+    for (const i of PART_AXES) {
+      if (from[i] < cutter.from[i]) {
+        const end: Corner = [...to];
+        end[i] = cutter.from[i];
+        appendVisible(result, boxes, slabPart(box, [...from], end), j + 1);
+        from[i] = end[i];
+      }
+      if (to[i] > cutter.to[i]) {
+        const begin: Corner = [...from];
+        begin[i] = cutter.to[i];
+        appendVisible(result, boxes, slabPart(box, begin, [...to]), j + 1);
+        to[i] = begin[i];
+      }
+    }
+    return;
+  }
+  result.push(box);
+};
+export const partitionBoxes = (boxes: readonly LocalBoxSpec[]): LocalBoxSpec[] => {
+  const result: LocalBoxSpec[] = [];
+  for (let i = 0; i < boxes.length; i++) appendVisible(result, boxes, boxes[i]!, i + 1);
+  return result;
+};
+
+export const bx = (
+  x0: number,
+  y0: number,
+  z0: number,
+  x1: number,
+  y1: number,
+  z1: number,
+  tileOverride?: string,
+  layer: BlockRenderLayer = 'opaque',
+  skipMask = 0,
+): LocalBoxSpec => ({
+  from: [x0, y0, z0],
+  to: [x1, y1, z1],
+  layer,
+  ...(tileOverride ? { tileOverride } : {}),
+  ...(skipMask ? { skipMask } : {}),
+});
+
+export const em = (
+  x0: number,
+  y0: number,
+  z0: number,
+  x1: number,
+  y1: number,
+  z1: number,
+  tileOverride?: string,
+  skipMask = 0,
+): LocalBoxSpec => ({
+  from: [x0, y0, z0],
+  to: [x1, y1, z1],
+  emissive: true,
+  layer: 'emissive',
+  ...(tileOverride ? { tileOverride } : {}),
+  ...(skipMask ? { skipMask } : {}),
+});
+
+const rotatePointXZ = ([x, y, z]: Vec3, facing: CardinalFacing): Vec3 => {
+  if (facing === 'east') return [16 - z, y, x];
+  if (facing === 'south') return [16 - x, y, 16 - z];
+  if (facing === 'west') return [z, y, 16 - x];
+  return [x, y, z];
+};
+
+const normBounds = (a: Vec3, b: Vec3, extra?: Partial<LocalBoxSpec>): LocalBoxSpec => ({
+  ...extra,
+  from: [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2])],
+  to: [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[2], b[2])],
+});
+
+export const rotateBox = (spec: LocalBoxSpec, facing: CardinalFacing): LocalBoxSpec =>
+  normBounds(rotatePointXZ(spec.from, facing), rotatePointXZ(spec.to, facing), spec);
+
+interface OrientedPrismQuad {
+  readonly v0: Vec3;
+  readonly v1: Vec3;
+  readonly v2: Vec3;
+  readonly v3: Vec3;
+  readonly normal: Vec3;
+  readonly uvs: readonly number[];
+}
+
+const addScaled3 = (p: Vec3, r: Vec3, rs: number, o: Vec3, os: number): Vec3 => [
+  p[0] + r[0] * rs + o[0] * os,
+  p[1] + r[1] * rs + o[1] * os,
+  p[2] + r[2] * rs + o[2] * os,
+];
+
+const lerpVec3 = (a: Vec3, b: Vec3, t: number): Vec3 => [
+  a[0] + (b[0] - a[0]) * t,
+  a[1] + (b[1] - a[1]) * t,
+  a[2] + (b[2] - a[2]) * t,
+];
+
+const segPrismQuads = (
+  a: Vec3,
+  b: Vec3,
+  segLen: number,
+  axis: Vec3,
+  right: Vec3,
+  outN: Vec3,
+  hw: number,
+  depth: number,
+  capStart: boolean,
+  capEnd: boolean,
+): readonly OrientedPrismQuad[] => {
+  const c = (end: Vec3, s: number, d: number): Vec3 => addScaled3(end, right, s, outN, d);
+  const w2 = hw * 2;
+  const spanUv = (u: number, v: number) => [0, 0, u, 0, u, v, 0, v];
+  const outUv = spanUv(segLen, w2);
+  const sideUv = spanUv(segLen, depth);
+  const capUv = spanUv(w2, depth);
+  const q = (v0: Vec3, v1: Vec3, v2: Vec3, v3: Vec3, normal: Vec3, uvs: readonly number[]) => ({
+    v0,
+    v1,
+    v2,
+    v3,
+    normal,
+    uvs,
+  });
+  const quads: OrientedPrismQuad[] = [
+    q(c(a, hw, depth), c(b, hw, depth), c(b, -hw, depth), c(a, -hw, depth), outN, outUv),
+    q(c(a, hw, 0), c(b, hw, 0), c(b, hw, depth), c(a, hw, depth), right, sideUv),
+    q(
+      c(a, -hw, depth),
+      c(b, -hw, depth),
+      c(b, -hw, 0),
+      c(a, -hw, 0),
+      [-right[0], -right[1], -right[2]],
+      sideUv,
+    ),
+  ];
+  if (capStart) {
+    quads.push(
+      q(
+        c(a, -hw, 0),
+        c(a, hw, 0),
+        c(a, hw, depth),
+        c(a, -hw, depth),
+        [-axis[0], -axis[1], -axis[2]],
+        capUv,
+      ),
+    );
+  }
+  if (capEnd) {
+    quads.push(q(c(b, -hw, depth), c(b, hw, depth), c(b, hw, 0), c(b, -hw, 0), axis, capUv));
+  }
+  return quads;
+};
+
+/**
+ * Builds outward-wound segmented rectangular prism quads from `p0` to `p1` flush against
+ * `outNormal` (omitting the hidden wall-facing back face), with UV.u aligned along `p0->p1`.
+ */
+export const buildOrientedPrismQuads = (
+  p0: Vec3,
+  p1: Vec3,
+  outN: Vec3,
+  halfWidth: number,
+  depth: number,
+): readonly OrientedPrismQuad[] => {
+  const dx = p1[0] - p0[0];
+  const dy = p1[1] - p0[1];
+  const dz = p1[2] - p0[2];
+  const len = Math.hypot(dx, dy, dz);
+  if (len <= 1e-4) return [];
+  const axis: Vec3 = [dx / len, dy / len, dz / len];
+  const rx = axis[1] * outN[2] - axis[2] * outN[1];
+  const ry = axis[2] * outN[0] - axis[0] * outN[2];
+  const rz = axis[0] * outN[1] - axis[1] * outN[0];
+  const rLen = Math.hypot(rx, ry, rz);
+  if (rLen <= 1e-4) return [];
+  const right: Vec3 = [rx / rLen, ry / rLen, rz / rLen];
+  const nSeg = Math.max(1, Math.ceil(len));
+  const segLen = Math.min(1, len / nSeg);
+  const out: OrientedPrismQuad[] = [];
+  for (let i = 0; i < nSeg; i += 1) {
+    const a = lerpVec3(p0, p1, i / nSeg);
+    const b = lerpVec3(p0, p1, (i + 1) / nSeg);
+    for (const q of segPrismQuads(
+      a,
+      b,
+      segLen,
+      axis,
+      right,
+      outN,
+      halfWidth,
+      depth,
+      i === 0,
+      i === nSeg - 1,
+    )) {
+      out.push(q);
+    }
+  }
+  return out;
+};
 
 // Preserve the historical slice emission order: canonical axis pairs, negative side first.
-const axisPairOrder = (frame: CubeFaceFrame): number =>
-  Math.min(frame.index, CUBE_FACE_FRAMES[frame.opposite].index);
-const GRID_SLICE_AXES = Object.freeze(
-  CUBE_FACE_DIRECTIONS.map((dir) => CUBE_FACE_FRAMES[dir]).sort(
-    (a, b) => axisPairOrder(a) - axisPairOrder(b) || a.normalSign - b.normalSign,
-  ),
-);
-
-const SELF_OCC_SCRATCH = new Uint8Array(64);
-const NB_OCC_SCRATCH = new Uint8Array(64);
-const NB_FACE_SCRATCH = new Uint8Array(16);
-const SLICE_MASK_SCRATCH = new Uint8Array(16);
-
 export const setVec3 = (out: [number, number, number], x: number, y: number, z: number): void => {
   out[0] = x;
   out[1] = y;
   out[2] = z;
 };
 
-const fenceBoxes = (props: Readonly<Record<string, string>>): readonly LocalBoxSpec[] => {
+export const fenceBoxes = (props: Readonly<Record<string, string>>): readonly LocalBoxSpec[] => {
   const boxes: LocalBoxSpec[] = [{ from: [6, 0, 6], to: [10, 16, 10] }];
   for (const facing of CARDINALS) {
     if (props[facing] !== 'true') continue;
@@ -77,7 +289,7 @@ const wallArmHeight = (prop: string | undefined): number =>
 /** Minecraft wall: the 8px post when `up` is not false,
  * arms 6px wide reaching the centre, 14px high (`low`) or 16px (`tall`).
  */
-const wallBoxes = (props: Readonly<Record<string, string>>): readonly LocalBoxSpec[] => {
+export const wallBoxes = (props: Readonly<Record<string, string>>): readonly LocalBoxSpec[] => {
   const post = props.up !== 'false';
   const boxes: LocalBoxSpec[] = post ? [{ from: [4, 0, 4], to: [12, 16, 12] }] : [];
   for (const dir of CARDINALS) {
@@ -90,7 +302,7 @@ const wallBoxes = (props: Readonly<Record<string, string>>): readonly LocalBoxSp
   return boxes;
 };
 
-const declaredBoxes: ShapeBuilder = (desc, _parsed, facing, _glow, trimTile) =>
+export const declaredBoxes: ShapeBuilder = (desc, _parsed, facing, _glow, trimTile) =>
   desc.boxes.map((box) =>
     rotateBox(
       {
@@ -104,369 +316,21 @@ const declaredBoxes: ShapeBuilder = (desc, _parsed, facing, _glow, trimTile) =>
       facing,
     ),
   );
-const post = [{ from: [6.5, 0, 6.5], to: [9.5, 16, 9.5] }] as const;
-const sheet = [{ from: [0, 0, 0], to: [16, 1, 16] }] as const;
+
+export const post = [{ from: [6.5, 0, 6.5], to: [9.5, 16, 9.5] }] as const;
+
+export const sheet = [{ from: [0, 0, 0], to: [16, 1, 16] }] as const;
+
 // Bare and double slabs occupy the full cell; only explicit top/bottom states are half-height.
 export const slabBoxSpec = (p: Readonly<Record<string, string>>): LocalBoxSpec => ({
   from: [0, p.type === 'top' ? 8 : 0, 0],
   to: [16, p.type === 'bottom' ? 8 : 16, 16],
 });
-type ShapeBuilder = (
+
+export type ShapeBuilder = (
   d: BlockDescriptor,
   p: ParsedBlockState,
   f: CardinalFacing,
   g: boolean,
   trimTile: string,
 ) => readonly LocalBoxSpec[];
-
-interface ShapeRecipeRequirements {
-  readonly needsTrim: boolean;
-  readonly needsGlow: boolean;
-}
-
-const REQ_NONE: ShapeRecipeRequirements = Object.freeze({ needsTrim: false, needsGlow: false });
-const REQ_TRIM: ShapeRecipeRequirements = Object.freeze({ needsTrim: true, needsGlow: false });
-const REQ_TRIM_GLOW: ShapeRecipeRequirements = Object.freeze({ needsTrim: true, needsGlow: true });
-
-interface ShapeRecipe {
-  readonly requirements:
-    ShapeRecipeRequirements | ((d: BlockDescriptor) => ShapeRecipeRequirements);
-  readonly build: ShapeBuilder;
-}
-
-const recipe = (
-  build: ShapeBuilder,
-  requirements: ShapeRecipe['requirements'] = REQ_NONE,
-): ShapeRecipe => ({ requirements, build });
-
-const DYNAMIC_SHAPES: Partial<Record<BlockDescriptor['shape'], ShapeRecipe>> = {
-  stair: recipe((_d, p, f) => stairBoxes(p.properties, f)),
-  slab: recipe((_d, p) => [slabBoxSpec(p.properties)]),
-  fence: recipe((_d, p) => fenceBoxes(p.properties)),
-  wall: recipe((_d, p) => wallBoxes(p.properties)),
-  pane: recipe(
-    (d, p, _f, glow, t) =>
-      d.glazed ? glassPaneBoxes(p, glow, t, d.front, d.paneGlow) : ironBarsBoxes(p.properties),
-    (d) => (d.glazed ? REQ_TRIM_GLOW : REQ_NONE),
-  ),
-  sheet: recipe((d, p) => (d.clinging ? vineBoxes(p.properties) : sheet)),
-  door: recipe((d, p, f, _g, t) => doorBoxes(d, p.properties, f, t), REQ_TRIM),
-  boxes: recipe(declaredBoxes, (d) => (d.boxes.some((box) => box.trim) ? REQ_TRIM : REQ_NONE)),
-  post: recipe(() => post),
-  panel: recipe((_d, _p, f) => [rotateBox({ from: [0, 0, 14], to: [16, 16, 16] }, f)]),
-  trapdoor: recipe((_d, p, f) => trapdoorBoxes(p.properties, f)),
-};
-
-const missingShape = (shape: BlockDescriptor['shape']): never => {
-  throw new Error(`Block shape "${shape}" has no sub-block box builder.`);
-};
-
-/** Declares which per-voxel context lookups a shape recipe consumes. */
-export const shapeRecipeRequirements = (desc: BlockDescriptor): ShapeRecipeRequirements => {
-  const entry = DYNAMIC_SHAPES[desc.shape];
-  if (!entry) return missingShape(desc.shape);
-  return typeof entry.requirements === 'function' ? entry.requirements(desc) : entry.requirements;
-};
-
-/** Emits geometry from block state properties; connection directions are resolved by the solver. */
-export const shapeBoxSpecs = (
-  desc: BlockDescriptor,
-  parsed: ParsedBlockState,
-  facing: CardinalFacing,
-  interiorGlow = false,
-  trimTile = '',
-): readonly LocalBoxSpec[] =>
-  DYNAMIC_SHAPES[desc.shape]?.build(desc, parsed, facing, interiorGlow, trimTile) ??
-  missingShape(desc.shape);
-
-const GRID_STRIDES = [1, 16, 4] as const;
-const occAt = (occ: Uint8Array, frame: CubeFaceFrame, s: number, u: number, v: number): number =>
-  occ[
-    s * GRID_STRIDES[frame.axes[0]] +
-      u * GRID_STRIDES[frame.axes[1]] +
-      v * GRID_STRIDES[frame.axes[2]]
-  ]!;
-
-const fillVoxelGrid4 = (specs: readonly LocalBoxSpec[], out: Uint8Array): void => {
-  out.fill(0);
-  for (const s of specs) {
-    for (let y = s.from[1] >> 2; y < s.to[1] >> 2; y += 1)
-      for (let z = s.from[2] >> 2; z < s.to[2] >> 2; z += 1)
-        for (let x = s.from[0] >> 2; x < s.to[0] >> 2; x += 1) out[(y * 4 + z) * 4 + x] = 1;
-  }
-};
-
-interface CulledShapeContext {
-  readonly grid: StructureGrid;
-  readonly descriptors: readonly BlockDescriptor[];
-  readonly parsedStates: readonly CachedBlockState[];
-  readonly lighting: StructureLightingField;
-  readonly maxY: number;
-}
-interface CulledShapeScratch {
-  readonly from: [number, number, number];
-  readonly to: [number, number, number];
-  readonly uvs: number[];
-  readonly colors: number[];
-}
-interface GridRunSpan {
-  readonly axis: 0 | 2;
-  readonly len: number;
-}
-export type EmitCulledQuadFn = (
-  layer: BlockRenderLayer,
-  tileId: string,
-  dir: CubeFaceDirection,
-  from: readonly [number, number, number],
-  to: readonly [number, number, number],
-  uvs: readonly number[],
-  colors: readonly number[],
-  flip: boolean,
-  stretched?: boolean,
-) => void;
-
-const readNeighborFaceMask = (
-  ctx: CulledShapeContext,
-  nx: number,
-  ny: number,
-  nz: number,
-  cfg: CubeFaceFrame,
-): void => {
-  const [w, _h, d] = ctx.grid.size;
-  if (nx < 0 || nx >= w || ny < 0 || ny >= ctx.maxY || nz < 0 || nz >= d) {
-    NB_FACE_SCRATCH.fill(0);
-    return;
-  }
-  const idx = (ny * d + nz) * w + nx;
-  const nv = ctx.grid.voxels[idx]!;
-  const ndesc = nv > 0 && ctx.grid.customTags[idx] === null ? ctx.descriptors[nv]! : null;
-  if (!ndesc) {
-    NB_FACE_SCRATCH.fill(0);
-    return;
-  }
-  if (ndesc.solidOpaque) {
-    NB_FACE_SCRATCH.fill(1);
-    return;
-  }
-  if (ndesc.shape !== 'stair' && ndesc.shape !== 'slab') {
-    NB_FACE_SCRATCH.fill(0);
-    return;
-  }
-  const ncached = ctx.parsedStates[nv]!;
-  fillVoxelGrid4(shapeBoxSpecs(ndesc, ncached.parsed, ncached.facing), NB_OCC_SCRATCH);
-  for (let v = 0; v < 4; v += 1)
-    for (let u = 0; u < 4; u += 1)
-      NB_FACE_SCRATCH[v * 4 + u] = occAt(NB_OCC_SCRATCH, cfg, cfg.normalSign > 0 ? 0 : 3, u, v);
-};
-
-const fillSliceFaceMask4 = (frame: CubeFaceFrame, s: number, out: Uint8Array): boolean => {
-  const ns = s + frame.normalSign;
-  const atEdge = ns < 0 || ns > 3;
-  let any = false;
-  for (let v = 0; v < 4; v += 1) {
-    for (let u = 0; u < 4; u += 1) {
-      const blocked = atEdge
-        ? NB_FACE_SCRATCH[v * 4 + u]!
-        : occAt(SELF_OCC_SCRATCH, frame, ns, u, v);
-      const vis = occAt(SELF_OCC_SCRATCH, frame, s, u, v) && !blocked ? 1 : 0;
-      out[v * 4 + u] = vis;
-      if (vis) any = true;
-    }
-  }
-  return any;
-};
-
-const greedySpan4 = (mask: Uint8Array, u0: number, v0: number): readonly [number, number] => {
-  let mw = 1;
-  while (u0 + mw < 4 && mask[v0 * 4 + u0 + mw] === 1) mw += 1;
-  let mh = 1;
-  outer: while (v0 + mh < 4) {
-    for (let k = 0; k < mw; k += 1) if (mask[(v0 + mh) * 4 + u0 + k] !== 1) break outer;
-    mh += 1;
-  }
-  return [mw, mh];
-};
-
-const writeGridBounds = (
-  j: AxisEmitJob,
-  s: number,
-  u: number,
-  v: number,
-  mw: number,
-  mh: number,
-): void => {
-  const [w, _h, d] = j.ctx.grid.size;
-  const base = [j.origin[0] - w / 2, j.origin[1], j.origin[2] - d / 2] as const;
-  const { from, to } = j.scratch;
-  const [axis, ua, va] = j.cfg.axes;
-  from[axis] = base[axis] + s * 0.25;
-  from[ua] = base[ua] + u * 0.25;
-  from[va] = base[va] + v * 0.25;
-  to[axis] = base[axis] + (s + 1) * 0.25;
-  to[ua] = base[ua] + (u + mw) * 0.25;
-  to[va] = base[va] + (v + mh) * 0.25;
-};
-
-const clearSpan4 = (u: number, v: number, mw: number, mh: number): void => {
-  for (let dy = 0; dy < mh; dy += 1)
-    for (let dx = 0; dx < mw; dx += 1) SLICE_MASK_SCRATCH[(v + dy) * 4 + u + dx] = 0;
-};
-
-interface AxisEmitJob {
-  readonly ctx: CulledShapeContext;
-  readonly emitQuad: EmitCulledQuadFn;
-  readonly cfg: CubeFaceFrame;
-  readonly origin: readonly [number, number, number];
-  readonly layer: BlockRenderLayer;
-  readonly tileId: string;
-  readonly scratch: CulledShapeScratch;
-  readonly run?: GridRunSpan;
-}
-
-const emitGridRect4 = (
-  j: AxisEmitJob,
-  s: number,
-  u: number,
-  v: number,
-  mw: number,
-  mh: number,
-  shade: ReturnType<typeof computeFaceShade>,
-): number => {
-  const { cfg, run, scratch: sc } = j;
-  const axis = run?.axis ?? cfg.axes[0];
-  const len = run && axis !== cfg.axes[0] ? run.len : 1;
-  const alongU = axis === cfg.axes[1];
-  // Identical neighbor masks repeat in each cell, but only full-axis spans touch.
-  const stretched = len > 1 && (alongU ? mw : mh) === 4;
-  const extension = stretched ? len - 1 : 0;
-  const copies = stretched ? 1 : len;
-  writeGridBounds(j, s, u, v, mw, mh);
-  sc.to[axis] += extension;
-  const [pu, pv] = faceUvOrigin(
-    cfg.direction,
-    u * 0.25,
-    (u + mw) * 0.25,
-    v * 0.25,
-    (v + mh) * 0.25,
-  );
-  writeQuadUv(
-    sc.uvs,
-    pu,
-    pv,
-    mw * 0.25 + (alongU ? extension : 0),
-    mh * 0.25 + (alongU ? 0 : extension),
-  );
-  for (let i = 0; i < copies; i += 1) {
-    if (i > 0) {
-      sc.from[axis] += 1;
-      sc.to[axis] += 1;
-    }
-    j.emitQuad(
-      j.layer,
-      j.tileId,
-      cfg.direction,
-      sc.from,
-      sc.to,
-      sc.uvs,
-      shade.colors,
-      shade.flip,
-      stretched,
-    );
-  }
-  return copies;
-};
-
-const emitCulledSliceQuads4 = (
-  j: AxisEmitJob,
-  s: number,
-  shade: ReturnType<typeof computeFaceShade>,
-): number => {
-  let emitted = 0;
-  for (let v = 0; v < 4; v += 1) {
-    for (let u = 0; u < 4; u += 1) {
-      if (SLICE_MASK_SCRATCH[v * 4 + u] !== 1) continue;
-      const [mw, mh] = greedySpan4(SLICE_MASK_SCRATCH, u, v);
-      clearSpan4(u, v, mw, mh);
-      emitted += emitGridRect4(j, s, u, v, mw, mh, shade);
-    }
-  }
-  return emitted;
-};
-
-const sliceWindow = (cfg: CubeFaceFrame, run?: GridRunSpan) => {
-  const len = run?.len ?? 1;
-  if (!run || len <= 1) return { rAx: -1, shift: 0, s0: 0, s1: 4, mid: 0 };
-  const cap = cfg.axes[0] === run.axis;
-  const shift = cap && cfg.normalSign === 1 ? len - 1 : 0;
-  const s0 = !cap ? 0 : cfg.normalSign === -1 ? 0 : 3;
-  return { rAx: run.axis, shift, s0, s1: cap ? s0 + 1 : 4, mid: cap ? shift : Math.floor(len / 2) };
-};
-
-const emitGridAxisSlices = (
-  ctx: CulledShapeContext,
-  emitQuad: EmitCulledQuadFn,
-  desc: BlockDescriptor,
-  cached: CachedBlockState,
-  cfg: CubeFaceFrame,
-  pos: readonly [number, number, number],
-  scratch: CulledShapeScratch,
-  run?: GridRunSpan,
-): number => {
-  const { rAx, shift, s0, s1, mid } = sliceWindow(cfg, run);
-  const [ox, oz] = [pos[0] + (rAx === 0 ? shift : 0), pos[2] + (rAx === 2 ? shift : 0)];
-  const n = cfg.normal;
-  readNeighborFaceMask(ctx, ox + n[0], pos[1] + n[1], oz + n[2], cfg);
-  const job: AxisEmitJob = {
-    ctx,
-    emitQuad,
-    cfg,
-    origin: [ox, pos[1], oz],
-    layer: desc.layer,
-    tileId: tileForFace(desc, cfg.direction, cached, ctx.grid.auditProfile === 'tree'),
-    scratch,
-    run,
-  };
-  const [sx, sz] = [pos[0] + (rAx === 0 ? mid : 0), pos[2] + (rAx === 2 ? mid : 0)];
-  const { grid, descriptors, lighting, maxY } = ctx;
-  const emissive = desc.layer === 'emissive';
-  let shade: ReturnType<typeof computeFaceShade> | null = null;
-  let count = 0;
-  for (let s = s0; s < s1; s += 1) {
-    if (!fillSliceFaceMask4(cfg, s, SLICE_MASK_SCRATCH)) continue;
-    shade ??= computeFaceShade(
-      grid,
-      descriptors,
-      lighting,
-      sx,
-      pos[1],
-      sz,
-      cfg.direction,
-      emissive,
-      maxY,
-      false,
-      scratch.colors,
-    );
-    count += emitCulledSliceQuads4(job, s, shade);
-  }
-  return count;
-};
-
-/** Emits 4x4x4-culled faces for stairs and slabs (internal + neighbor + run merge). */
-export const emitCulledGridShape = (
-  ctx: CulledShapeContext,
-  emitQuad: EmitCulledQuadFn,
-  desc: BlockDescriptor,
-  cached: CachedBlockState,
-  x: number,
-  y: number,
-  z: number,
-  scratch: CulledShapeScratch,
-  run?: GridRunSpan,
-): number => {
-  fillVoxelGrid4(shapeBoxSpecs(desc, cached.parsed, cached.facing), SELF_OCC_SCRATCH);
-  let count = 0;
-  for (const cfg of GRID_SLICE_AXES) {
-    count += emitGridAxisSlices(ctx, emitQuad, desc, cached, cfg, [x, y, z], scratch, run);
-  }
-  return count;
-};

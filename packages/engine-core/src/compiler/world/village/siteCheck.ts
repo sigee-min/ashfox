@@ -1,7 +1,7 @@
 import { placementCenter } from '../placement';
 import { hitsGameplayAnchor } from './reservations';
 import type { SourceSpan } from '../../../project/source/contract';
-import type { BuildingTraits } from '../../structure/tiles/catalog';
+import type { BuildingTraits } from '../../structure/tiles';
 import { MAX_WALL_GAP } from '../../../project/structure/roomSchema';
 import type { WorldSettlementSpec } from '../../../project/world/contract';
 import { failWorldImport } from '../../../project/world/parseSpec';

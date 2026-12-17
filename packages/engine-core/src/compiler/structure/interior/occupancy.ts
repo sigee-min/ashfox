@@ -1,84 +1,45 @@
-import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
-import type { StructureRoomMeta } from '../contract';
-import type { GridOccupancyQuery } from '../meta/blockPhysics';
-import { classifyFootprintCell } from '../ops/octagon';
-import { packCellKey } from '../tiles/voxelKey';
-import {
-  MIN_VANILLA_HEADROOM_BLOCKS,
-  SUBVOXEL_UNITS_PER_BLOCK,
-  type ClearanceBox,
-  type InteriorPropSpec,
-  type InteriorRoomInput,
-  type InteriorStairSpan,
-  type PartitionVolumeSpec,
-  type SubVoxelBoxIR,
-} from './contract';
-import { propCellRect, propFootprintCoords, snapRotateFacing } from './propFootprint';
 import {
   addOccupied,
-  boxCellRange16,
   collectDoorClearZones,
   collectWindowZones,
   isCellBlockedAt,
   propSpanY,
   resolveMezzanineYOffset,
   resolvePartitionSpan,
+} from './zoneMask';
+import {
   type CellSpan,
+  type InteriorBounds,
   type OccupiedMap,
   type ReadonlyOccupiedMap,
+  type StairMasks,
+  type StructuralOccupancy,
+  type StructuralOccupancyGrid,
   type ZoneFootprint,
-} from './zoneRect';
+} from './shellTypes';
+import {
+  boxCellRange16,
+  propCellRect,
+  propFootprintCoords,
+  snapRotateFacing,
+} from './propFootprint';
+import { type CardinalFacing, type IntVec3 } from '../../../project/structure/contract';
+import {
+  type ClearanceBox,
+  type InteriorPropSpec,
+  type InteriorRoomInput,
+  type InteriorStairSpan,
+  MIN_VANILLA_HEADROOM_BLOCKS,
+  type PartitionVolumeSpec,
+  type StructureRoomMeta,
+  SUBVOXEL_UNITS_PER_BLOCK,
+  type SubVoxelBoxIR,
+} from '../contract';
+import { type GridOccupancyQuery } from '../meta/physics';
+import { classifyFootprintCell } from '../spatial';
+import { packCellKey } from '../tiles';
 
 /** Inclusive walkable cell bounds of a room plus its floor, slab, ceiling, and footprint shape. */
-export interface InteriorBounds {
-  readonly x0: number;
-  readonly x1: number;
-  readonly z0: number;
-  readonly z1: number;
-  readonly floorY: number;
-  readonly slabY: number;
-  readonly ceilY: number;
-  readonly shape?: StructureRoomMeta['shape'];
-}
-
-interface StructuralOccupancyGrid {
-  readonly physics: GridOccupancyQuery;
-  readonly shape?: StructureRoomMeta['shape'];
-}
-
-interface StairMasks {
-  /** Columns filled by staircase steps; never walkable on this floor. */
-  readonly stepCells: ReadonlySet<number>;
-  /** Step columns plus mezzanine stair feet; kept free of floor trim and corridors. */
-  readonly shaftCells: ReadonlySet<number>;
-  /** Columns whose ceiling stays open above a climbing staircase. */
-  readonly headroomCells: ReadonlySet<number>;
-  /** Floor-level entry and exit landings. */
-  readonly landingCells: ReadonlySet<number>;
-}
-
-/**
- * Structural occupancy of one room (walls, openings, stairs, sculpted volumes), resolved once
- * before any trim, decor, corridor, or furniture that has to avoid it.
- */
-export interface StructuralOccupancy {
-  readonly bounds: InteriorBounds;
-  readonly volumeBoxes: readonly SubVoxelBoxIR[];
-  readonly shellBoxes: readonly SubVoxelBoxIR[];
-  readonly stairs: StairMasks;
-  readonly partitionCells: ReadonlySet<number>;
-  readonly solids: ReadonlyOccupiedMap;
-  /** Real voxel collision spans, distinct from the synthetic keep-clear and trim spans. */
-  readonly gridSolids: ReadonlyOccupiedMap;
-  readonly solidAt: GridOccupancyQuery['solidAt'];
-  readonly unsupportedFloor: ReadonlySet<number>;
-  readonly ceilingSupports: ReadonlySet<number>;
-  readonly floorSupports: ReadonlyOccupiedMap;
-  readonly doorClear: ReadonlyOccupiedMap;
-  readonly windowClear: ReadonlyOccupiedMap;
-  readonly stairClear: ReadonlyOccupiedMap;
-}
-
 /** Boxes whose top is at most this far above their base can be stepped over. */
 export const MAX_STEP_OVER_16 = 3.5;
 

@@ -4,23 +4,20 @@ import { roomSeries } from '../support/roomseries';
 import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { evaluateInteriorAudit } from '../../src/compiler/structure/interior/audit';
-import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/circulation';
 import type {
+  CompiledInteriorRoom,
   InteriorPropSpec,
   InteriorRoomInput,
   InteriorSubVoxelIR,
   PlayableInteriorMeta,
   SubVoxelBoxIR,
-} from '../../src/compiler/structure/interior/contract';
-import {
-  interactionForAnchor,
-  mountAnchors,
-} from '../../src/compiler/structure/interior/hooksBridge';
-import { compileInteriorProps } from '../../src/compiler/structure/interior/props';
+} from '../../src/compiler/structure/contract';
 import { countFloatingBoxes } from '../../src/compiler/structure/interior/support';
 import { lowerInteriorToVanillaNbt } from '../../src/compiler/structure/interior/nbtLower';
-import type { CompiledInteriorRoom } from '../../src/compiler/structure/interior/contract';
-import { gridOccupancyQuery } from '../../src/compiler/structure/meta/blockPhysics';
+import { solveInteriorLayout } from '../../src/compiler/structure/interior/solver';
+import { modelPivot, modelVolumes } from '../../src/compiler/structure/interior/propFootprint';
+import { gridOccupancyQuery } from '../../src/compiler/structure/meta/physics';
+import { decodeStructureNbt, exportStructureNbt } from '../../src/export/minecraft/nbt';
 import {
   buildStructureGlbBytes,
   compileStructureUnits,
@@ -104,18 +101,17 @@ const glbHasBoxTop = (
 
 const floatingProp = (product: StructureProduct, spec: InteriorPropSpec): number => {
   const room = roomOf(product, 'left');
-  const boxes = compileInteriorProps([spec]).custom_mounts[0]!.colliders.map(
-    ({ from, to }): SubVoxelBoxIR => ({
-      id: spec.id,
-      from_16: [from[0] * 16, from[1] * 16, from[2] * 16],
-      to_16: [to[0] * 16, to[1] * 16, to[2] * 16],
-      layer: 'opaque',
-      collides: true,
-      contactShade: true,
-      lightSource: false,
-      tile_id: 'oak_planks',
-    }),
-  );
+  const pivot = modelPivot(spec.profile!, spec);
+  const boxes = modelVolumes(spec.profile!, spec, pivot).map(({ from, to }): SubVoxelBoxIR => ({
+    id: spec.id,
+    from_16: [from[0] * 16, from[1] * 16, from[2] * 16],
+    to_16: [to[0] * 16, to[1] * 16, to[2] * 16],
+    layer: 'opaque',
+    collides: true,
+    contactShade: true,
+    lightSource: false,
+    tile_id: 'oak_planks',
+  }));
   const ir = { ...room.ir, boxes: [...room.ir.boxes, ...boxes] };
   return countFloatingBoxes(room.input, ir, gridOccupancyQuery(product.grid).solidAt);
 };
@@ -177,11 +173,29 @@ const testPrunedNbtCellDoesNotClearTheGate = (): void => {
       playableMeta: { ...room.playable_meta, clear_path_cells: ir.clear_path_cells },
       nbt,
     });
-    return { nbt, audit };
+    const bytes = exportStructureNbt({
+      blocks: testStructureCatalog.blocks,
+      gridHooks: product.gridHooks,
+      grid: {
+        ...product.grid,
+        interiors: product.grid.interiors?.map((r) =>
+          r.room_id === room.room_id ? { ...r, nbt_lowering: nbt } : r,
+        ),
+      },
+    });
+    return { nbt, bytes, audit };
   };
   const clean = auditWith([]);
   const stray = auditWith([lamp]);
   assert.deepEqual(stray.nbt, clean.nbt, 'the unsupported lamp cell is pruned from NBT');
+  assert.deepEqual(stray.bytes, clean.bytes, 'exported NBT bytes prune the unsupported lamp cell');
+  const decodedStray = decodeStructureNbt(stray.bytes);
+  const strayCell = decodedStray.blocks.find(({ pos: [x, y, z] }) => x === 6 && y === 3 && z === 6);
+  assert.equal(
+    strayCell ? decodedStray.palette[strayCell.state]?.Name : undefined,
+    'minecraft:air',
+    'unsupported lamp cell must remain air in exported NBT',
+  );
   assert.equal(floatingGate(clean.audit), true);
   assert.equal(floatingGate(stray.audit), false);
   assert.equal(stray.audit.metrics.floating_block_count, 1);
@@ -307,6 +321,7 @@ const testSemanticHardGates = (): void => {
   const makeRoomAndAudit = (
     props: NonNullable<InteriorRoomInput['props']>,
     extraVolumes: InteriorRoomInput['volumes'] = [],
+    shellBoxes: readonly SubVoxelBoxIR[] = [],
   ) => {
     const room: InteriorRoomInput = {
       room_id: 'test_room',
@@ -327,17 +342,17 @@ const testSemanticHardGates = (): void => {
       draperies: [],
       seed: 1,
     };
-    const compiled = compileInteriorProps(props);
-    const circulation = buildCirculationSnapshot(
+    const solved = solveInteriorLayout(
+      testStructureCatalog,
       room,
-      testStructure(room, []),
-      [],
-      compiled.custom_mounts,
+      testStructure(room, shellBoxes),
+      shellBoxes,
     );
+    const { circulation } = solved;
     const ir: InteriorSubVoxelIR = {
       room_id: room.room_id,
       units_per_block: 16,
-      boxes: [],
+      boxes: solved.boxes,
       clear_path_cells: circulation.clear_path_cells,
       corbel_blocked_cells: [],
     };
@@ -345,14 +360,14 @@ const testSemanticHardGates = (): void => {
       schema_version: 1,
       room_id: room.room_id,
       acoustic_space: 'timber_room',
-      hooks: mountAnchors(room, compiled.custom_mounts).anchors.flatMap(interactionForAnchor),
+      hooks: solved.hooks,
       clear_path_cells: circulation.clear_path_cells,
       walkable_ratio: circulation.walkable_ratio,
     };
     return evaluateInteriorAudit(testStructureCatalog, {
       room,
       ir,
-      mounts: compiled.custom_mounts,
+      mounts: solved.custom_mounts,
       circulation,
       solids: solidsOf(room),
       sunShafts: [],
@@ -421,26 +436,32 @@ const testSemanticHardGates = (): void => {
   assert.equal(gate(trappedSeatRep, 'blocked_seat_entry').passed, false);
   assert.ok(gate(trappedSeatRep, 'blocked_seat_entry').message.includes('boxed_chair'));
 
-  const blockedStationRep = makeRoomAndAudit([
-    {
-      id: 'bar_c',
-      ...socketModel('std.station', 2, 1, ['north']),
-      at: [1, 1, 1],
-      size: [2, 1],
-      facing: 'south',
-      facing_explicit: true,
-    },
-    {
-      id: 'wall_blk',
-      asset_alias: 'block',
-      profile: boxProfile(2, 1.5),
-      material: 'wood',
-      at: [1, 1, 2],
-      size: [2, 1],
-      facing: 'south',
-      facing_explicit: true,
-    },
-  ]);
+  const blockedStationRep = makeRoomAndAudit(
+    [
+      {
+        id: 'bar_c',
+        ...socketModel('std.station', 2, 1, ['north']),
+        at: [1, 1, 1],
+        at_explicit: true,
+        size: [2, 1],
+        facing: 'south',
+        facing_explicit: true,
+      },
+    ],
+    [],
+    [
+      {
+        id: 'wall_blk',
+        from_16: [16, 16, 32],
+        to_16: [144, 40, 128],
+        tile_id: 'oak_planks',
+        layer: 'opaque',
+        collides: true,
+        contactShade: false,
+        lightSource: false,
+      },
+    ],
+  );
   assert.equal(gate(blockedStationRep, 'blocked_station_access').passed, false);
   assert.ok(gate(blockedStationRep, 'blocked_station_access').message.includes('bar_c'));
 

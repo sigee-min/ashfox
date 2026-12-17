@@ -1,4 +1,4 @@
-import { structureFaceSampler } from '../../../../compiler/structure/mesh/surfaceFaces';
+import { structureFaceSampler } from '../../../../compiler/structure/mesh/lighting';
 import type { StructureProduct } from '../../../../compiler/structure/contract';
 import {
   prepareStructureLightBake,

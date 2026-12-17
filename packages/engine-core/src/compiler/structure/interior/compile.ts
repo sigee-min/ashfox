@@ -1,25 +1,15 @@
+import { failEval, OPPOSITE, OUTWARD, voxelAt } from '../spatial';
+import { buildSculptedVolumes } from './partition';
+import { placementResolver } from './placementAssets';
+import { resolveContactAoStrength } from './contactAo';
+import { lowerInteriorAstToInput } from './lowerAst';
+import { lowerInteriorToVanillaNbt } from './nbtLower';
+import { emitPlayableInteriorMeta } from './hooksBridge';
+import { transformInteriorOpByFrame } from './lowerFrame';
+import { IDENTITY_FRAME, type FrameTransform } from '../ops/transform';
 import { AIR_STATE } from '../../../project/structure/block';
-import { defaultBlock } from '../tiles/catalog';
-import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
+import { type CardinalFacing, type IntVec3 } from '../../../project/structure/contract';
 import type { InteriorRoomOp } from '../../../project/structure/interiorDef';
-import {
-  type StructureOpeningMeta,
-  type StructureRoomMeta,
-  type StructureStairMeta,
-} from '../contract';
-import { packCellKey } from '../tiles/voxelKey';
-import { voxelAt } from '../gridQuery';
-import { gridOccupancyQuery, type GridOccupancyQuery } from '../meta/blockPhysics';
-import { putVoxel } from '../ops/jigsaw';
-import { assertCatalogTile } from '../tiles/blockCheck';
-import { describeBlockState } from '../tiles/blocks';
-import {
-  failEval,
-  IDENTITY_FRAME,
-  type EvalState,
-  type FrameTransform,
-} from '../weather/weathering';
-import { evaluateInteriorAudit } from './audit';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type AlcoveVolumeSpec,
@@ -28,21 +18,19 @@ import {
   type InteriorRoomPalette,
   type InteriorStairSpan,
   type InteriorSubVoxelIR,
-} from './contract';
-import { transformInteriorOpByFrame } from './frameOp';
-import { lowerInteriorAstToInput } from './lowerAst';
-import { lowerInteriorToVanillaNbt } from './nbtLower';
-import { resolveContactAoStrength } from './contactAo';
+  type StructureOpeningMeta,
+  type StructureRoomMeta,
+  type StructureStairMeta,
+} from '../contract';
+import { evaluateInteriorAudit } from './audit';
 import { resolveStructuralOccupancy } from './occupancy';
-import { buildInteriorShell } from './shell';
-import { placementResolver } from './placementAssets';
 import { solveInteriorLayout } from './solver';
-import { emitPlayableInteriorMeta } from './hooksBridge';
-import { generateInteriorSunShafts } from './sunShaft';
-import { resolveRoomGlazing } from './glazing';
-import { buildSculptedVolumes } from './volume';
-import { alcoveCarveCells, resolveAlcoveGeometry, type AlcoveCarveSpec } from './volumeOps';
-import { WALL_INWARD } from './zoneRect';
+import { generateInteriorSunShafts, resolveRoomGlazing } from './glazing';
+import { buildInteriorShell } from './shell';
+import { alcoveCarveCells, resolveAlcoveGeometry, type AlcoveCarveSpec } from './volume';
+import { gridOccupancyQuery, type GridOccupancyQuery } from '../meta/physics';
+import { putVoxel, type EvalState } from '../ops/evalState';
+import { assertCatalogTile, defaultBlock, describeBlockState, packCellKey } from '../tiles';
 
 const toStairEntry = (s: StructureStairMeta) => {
   const cells = [...s.stepCells, ...s.entryCells, ...s.exitCells];
@@ -253,7 +241,7 @@ const canCarveAlcoveCell = (
   const curState = state.states[cur]!;
   const curShape = describeBlockState(curState).shape;
   if (curShape === 'door' || curShape === 'pane') return false;
-  const [ix, iz] = WALL_INWARD[carve.wall];
+  const [ix, iz] = OUTWARD[OPPOSITE[carve.wall]];
   const backing = voxelAt(state, x - ix, y, z - iz);
   if (backing <= 0 || isFragileOutwardBlock(state, x - ix, y, z - iz)) return false;
   if (!describeBlockState(state.states[backing]!).solidOpaque) return false;

@@ -8,7 +8,7 @@ import {
   type PlacementBox,
 } from './footprint';
 import { measureFixture } from './placementShape';
-import { structureFrameOffset } from '../structure/meta/frame';
+import { structureFrameOffset } from '../structure/spatial';
 import { WorldSpatialBins } from './spatialBins';
 import { buildingAt } from './village/shell';
 

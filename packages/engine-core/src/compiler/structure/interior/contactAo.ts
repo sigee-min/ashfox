@@ -1,22 +1,24 @@
-import type { StructureCatalog } from '../tiles/catalog';
-import { clamp01 } from '@ashfox/internal-contracts';
+import { boxYawCosSin, rotateBoxCorner, rotatedBoxBounds16 } from './propFootprint';
 import type { Vec3 } from '../../../model/identity';
-import type { StructureLightingField } from '../contract';
-import { DIRS6 } from '../gridQuery';
-import { FACE_BASIS, FACE_CORNER_TABLE, sampleSkyVisibilitySmooth } from '../mesh/lighting';
+import { clamp01 } from '@ashfox/internal-contracts';
 import {
-  SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorSubVoxelIR,
+  type StructureLightingField,
   type StyleDnaMood,
+  SUBVOXEL_UNITS_PER_BLOCK,
   type SubVoxelBoxIR,
-} from './contract';
-import { boxYawCosSin, rotateBoxCorner, rotatedBoxBounds16 } from './zoneRect';
+} from '../contract';
+import { FACE_BASIS, FACE_CORNER_TABLE, sampleSkyVisibilitySmooth } from '../mesh/lighting';
+import { DIRS6 } from '../spatial';
+import { type StructureCatalog } from '../tiles';
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;
 
 /** Reach of the unified ambient/contact occlusion field in 1/16 sub-voxel units (0.875 m). */
 const OCCLUSION_RADIUS_16 = 14;
+
 const OCCLUSION_RADIUS_SQ = OCCLUSION_RADIUS_16 * OCCLUSION_RADIUS_16;
+
 const CONTACT_RADIUS_SQ = 20;
 
 /** Mood-calibrated contact AO strength, used when `lighting { contact_ao_strength }` is absent. */
@@ -57,7 +59,9 @@ const buildCasterEntry = (box: SubVoxelBoxIR): CasterEntry => {
 };
 
 const CASTER_CELL_SIZE = 16;
+
 const CASTER_CELL_BIAS = 2048;
+
 const CASTER_CELL_STRIDE = 4096;
 
 const casterCellKey = (cx: number, cy: number, cz: number): number =>

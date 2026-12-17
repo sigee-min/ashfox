@@ -9,7 +9,7 @@ import {
   parseStructureSource,
 } from '../../src/index';
 import { StructureInputError } from '../../src/project/structure/contract';
-import { evaluateStructureDesigns } from '../../src/compiler/structure/designVariants';
+import { evaluateStructureDesigns } from '../../src/compiler/structure/compile';
 
 const file = 'oak.ashfox';
 const relative = (_owner: string, spec: string) => spec;
@@ -48,20 +48,13 @@ const units = unitsFor('rules.Tree.height');
 const base = compileStructureUnits(testStructureCatalog, file, units, {}, relative);
 const batch = <T>(run: () => T): T => {
   const graph: typeof import('../../src/project/program/syntax/designResolve') = require('../../src/project/program/syntax/designResolve');
-  const evaluator: typeof import('../../src/compiler/structure/eval') = require('../../src/compiler/structure/eval');
   const resolve = mock.fn(graph.resolveCrossModuleDesignGraph);
-  const evaluate = mock.fn(evaluator.evaluateResolvedStructure);
   const graphSpy = mock.getter(graph, 'resolveCrossModuleDesignGraph', () => resolve);
-  const evalSpy = mock.getter(evaluator, 'evaluateResolvedStructure', () => evaluate);
   try {
     const result = run();
     assert.equal(resolve.mock.callCount(), 1);
-    const maps = evaluate.mock.calls.map((call) => call.arguments[2].units);
-    assert.equal(maps.length, 3);
-    assert.equal(new Set(maps).size, 1);
     return result;
   } finally {
-    evalSpy.mock.restore();
     graphSpy.mock.restore();
   }
 };

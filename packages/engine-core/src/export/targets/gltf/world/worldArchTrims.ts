@@ -1,7 +1,7 @@
 import { mapTrimQuad, type OrientedTrim } from '../../../../compiler/world/facade';
 import { windowToneAt } from '../../../../compiler/world/windowStyle';
 import type { WindowTone } from '../../../../compiler/world/contract';
-import { DIRS6 } from '../../../../compiler/structure/gridQuery';
+import { DIRS6 } from '../../../../compiler/structure/spatial';
 import { FACE_BASIS, FACE_CORNER_TABLE } from '../../../../compiler/structure/mesh/lighting';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { placementWorldDirection, placementWorldPoint } from '../../../../compiler/world/footprint';

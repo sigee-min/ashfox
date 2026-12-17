@@ -10,11 +10,8 @@ import {
   parseStructureSource,
   parseWorldSource,
 } from '../../src';
-import { structureFrameOffset } from '../../src/compiler/structure/meta/frame';
-import {
-  describeBlockState,
-  isInteriorVoxelDescriptor,
-} from '../../src/compiler/structure/tiles/blocks';
+import { structureFrameOffset } from '../../src/compiler/structure/spatial';
+import { describeBlockState, isInteriorVoxelDescriptor } from '../../src/compiler/structure/tiles';
 
 import { stampWorldArchBlocks } from '../../src/export/targets/gltf/world/worldArchBlocks';
 import { getLayerLocal } from '../../src/export/targets/gltf/world/worldChunkVolume';

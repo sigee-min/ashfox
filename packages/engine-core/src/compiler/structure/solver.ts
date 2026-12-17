@@ -1,13 +1,24 @@
-import { stateParts, toBlockState, type BlockState } from '../../project/structure/block';
-import { internGridState, type GridState } from './tiles/blocks';
-import type { BlockCatalog } from './tiles/catalog';
 import { CUBE_FACE_FRAMES } from '../../model/scene';
+import { stateParts, toBlockState, type BlockState } from '../../project/structure/block';
 import type { CardinalFacing, IntVec3 } from '../../project/structure/contract';
-
 import type { StructureOpeningMeta, StructureRoomMeta } from './contract';
-import { OPPOSITE, TURN_LEFT, TURN_RIGHT, readFacing } from './gridQuery';
-import { classifyFootprintCell, classifyRoomCell } from './ops/octagon';
-import { describeBlockState, type BlockDescriptor } from './tiles/blocks';
+import {
+  classifyFootprintCell,
+  classifyRoomCell,
+  OPPOSITE,
+  readFacing,
+  TURN_LEFT,
+  TURN_RIGHT,
+} from './spatial';
+import {
+  describeBlockState,
+  internGridState,
+  type BlockCatalog,
+  type BlockDescriptor,
+  type GridState,
+} from './tiles';
+
+// --- Post-eval block connection, opening & room enclosure solver ---
 
 interface SolverPaletteEntry {
   readonly name: string;
@@ -17,20 +28,6 @@ interface SolverPaletteEntry {
   readonly half: string;
   readonly descriptor: BlockDescriptor;
 }
-
-const buildPaletteTable = (states: readonly GridState[]): readonly (SolverPaletteEntry | null)[] =>
-  states.map((raw, idx) => {
-    if (idx === 0) return null;
-    const { name, properties } = stateParts(raw);
-    return {
-      name,
-      sourceNamespace: raw.sourceNamespace,
-      properties,
-      facing: readFacing(properties),
-      half: properties.half ?? 'bottom',
-      descriptor: describeBlockState(raw),
-    };
-  });
 
 const paletteAt = (
   voxels: Int32Array,
@@ -45,17 +42,10 @@ const paletteAt = (
   return idx > 0 ? palette[idx]! : null;
 };
 
-const isDifferentStair = (
-  neighbor: SolverPaletteEntry | null,
-  facing: CardinalFacing,
-  half: string,
-): boolean =>
-  !neighbor ||
-  neighbor.descriptor.shape !== 'stair' ||
-  neighbor.half !== half ||
-  neighbor.facing !== facing;
+const isDiffStair = (nb: SolverPaletteEntry | null, facing: CardinalFacing, half: string) =>
+  !nb || nb.descriptor.shape !== 'stair' || nb.half !== half || nb.facing !== facing;
 
-const checkStairNeighbor = (
+const stairNbFacing = (
   voxels: Int32Array,
   palette: readonly (SolverPaletteEntry | null)[],
   size: IntVec3,
@@ -66,12 +56,11 @@ const checkStairNeighbor = (
   half: string,
 ): CardinalFacing | null => {
   const [dx, , dz] = CUBE_FACE_FRAMES[dir].normal;
-  const neighbor = paletteAt(voxels, palette, size, x + dx, y, z + dz);
-  if (!neighbor || neighbor.descriptor.shape !== 'stair' || neighbor.half !== half) return null;
-  return neighbor.facing;
+  const nb = paletteAt(voxels, palette, size, x + dx, y, z + dz);
+  return nb && nb.descriptor.shape === 'stair' && nb.half === half ? nb.facing : null;
 };
 
-const isDifferentOrCoveredStair = (
+const isDiffOrCoveredStair = (
   voxels: Int32Array,
   palette: readonly (SolverPaletteEntry | null)[],
   size: IntVec3,
@@ -81,8 +70,7 @@ const isDifferentOrCoveredStair = (
   facing: CardinalFacing,
   half: string,
 ): boolean => {
-  const neighbor = paletteAt(voxels, palette, size, x, y, z);
-  if (isDifferentStair(neighbor, facing, half)) return true;
+  if (isDiffStair(paletteAt(voxels, palette, size, x, y, z), facing, half)) return true;
   if (half !== 'bottom') return false;
   const above = paletteAt(voxels, palette, size, x, y + 1, z);
   return Boolean(
@@ -100,47 +88,35 @@ const resolveStairShape = (
   facing: CardinalFacing,
   half: string,
 ): 'straight' | 'inner_left' | 'inner_right' | 'outer_left' | 'outer_right' => {
-  const left = TURN_LEFT[facing];
-  const right = TURN_RIGHT[facing];
-  const front = checkStairNeighbor(voxels, palette, size, x, y, z, OPPOSITE[facing], half);
+  const [left, right] = [TURN_LEFT[facing], TURN_RIGHT[facing]];
+  const front = stairNbFacing(voxels, palette, size, x, y, z, OPPOSITE[facing], half);
   if (front === left || front === right) {
     const [dx, , dz] = CUBE_FACE_FRAMES[front].normal;
-    // An obstructed inner turn still takes precedence over any outer candidate.
-    if (!isDifferentOrCoveredStair(voxels, palette, size, x + dx, y, z + dz, facing, half))
-      return 'straight';
-    return front === left ? 'inner_left' : 'inner_right';
+    return isDiffOrCoveredStair(voxels, palette, size, x + dx, y, z + dz, facing, half)
+      ? front === left
+        ? 'inner_left'
+        : 'inner_right'
+      : 'straight';
   }
-
-  const back = checkStairNeighbor(voxels, palette, size, x, y, z, facing, half);
+  const back = stairNbFacing(voxels, palette, size, x, y, z, facing, half);
   if (back !== left && back !== right) return 'straight';
   const [dx, , dz] = CUBE_FACE_FRAMES[OPPOSITE[back]].normal;
-  if (!isDifferentStair(paletteAt(voxels, palette, size, x + dx, y, z + dz), facing, half))
+  if (!isDiffStair(paletteAt(voxels, palette, size, x + dx, y, z + dz), facing, half))
     return 'straight';
   return back === left ? 'outer_left' : 'outer_right';
 };
 
-type ConnectionShape = 'fence' | 'wall' | 'pane';
+type ConnShape = 'fence' | 'wall' | 'pane';
 
-/** Connection rules consume the same closed catalog used by rendering and physics. */
-const connects = (shape: ConnectionShape, neighbor: SolverPaletteEntry | null): boolean => {
-  if (!neighbor) return false;
-  const desc = neighbor.descriptor;
+const connMatches = (shape: ConnShape, nb: SolverPaletteEntry | null): boolean => {
+  if (!nb) return false;
+  const desc = nb.descriptor;
   if (desc.solidOpaque || desc.shape === shape) return true;
   if (shape === 'wall') return desc.shape === 'pane';
   return shape === 'pane' && desc.material === 'glass' && desc.shape === 'full';
 };
 
-const wallPost = (
-  { north, east, south, west }: Readonly<Record<CardinalFacing, string>>,
-  aboveSolid: boolean,
-): string => {
-  const on = (v: string): boolean => v === 'low' || v === 'tall';
-  const [n, e, s, w] = [north, east, south, west].map(on);
-  const straight = n === s && e === w && n !== e;
-  return String(aboveSolid || !straight);
-};
-
-const resolveConnectionState = (
+const connArmVal = (
   voxels: Int32Array,
   palette: readonly (SolverPaletteEntry | null)[],
   size: IntVec3,
@@ -148,69 +124,48 @@ const resolveConnectionState = (
   y: number,
   z: number,
   entry: SolverPaletteEntry,
-  shape: ConnectionShape,
+  shape: ConnShape,
+  aboveSolid: boolean,
+  dir: CardinalFacing,
+): string => {
+  if (entry.properties[dir] !== undefined) return entry.properties[dir]!;
+  const [dx, , dz] = CUBE_FACE_FRAMES[dir].normal;
+  const ok = connMatches(shape, paletteAt(voxels, palette, size, x + dx, y, z + dz));
+  return shape !== 'wall' ? String(ok) : ok ? (aboveSolid ? 'tall' : 'low') : 'none';
+};
+
+const resolveConnState = (
+  voxels: Int32Array,
+  palette: readonly (SolverPaletteEntry | null)[],
+  size: IntVec3,
+  x: number,
+  y: number,
+  z: number,
+  entry: SolverPaletteEntry,
+  shape: ConnShape,
 ): BlockState => {
   const aboveSolid = shape === 'wall' && paletteAt(voxels, palette, size, x, y + 1, z) !== null;
-  const armVal = (dir: CardinalFacing): string => {
-    const explicit = entry.properties[dir];
-    if (explicit !== undefined) return explicit;
-    const [dx, , dz] = CUBE_FACE_FRAMES[dir].normal;
-    const connected = connects(shape, paletteAt(voxels, palette, size, x + dx, y, z + dz));
-    if (shape !== 'wall') return String(connected);
-    return connected ? (aboveSolid ? 'tall' : 'low') : 'none';
-  };
-  const north = armVal('north');
-  const east = armVal('east');
-  const south = armVal('south');
-  const west = armVal('west');
+  const arm = (dir: CardinalFacing) =>
+    connArmVal(voxels, palette, size, x, y, z, entry, shape, aboveSolid, dir);
+  const [north, east, south, west] = [arm('north'), arm('east'), arm('south'), arm('west')];
   const properties = { ...entry.properties, north, east, south, west };
   if (shape !== 'wall')
     return toBlockState({ name: entry.name, properties }, entry.sourceNamespace);
-  const up = entry.properties.up ?? wallPost(properties, aboveSolid);
+  const on = (v: string) => v === 'low' || v === 'tall';
+  const straight = on(north) === on(south) && on(east) === on(west) && on(north) !== on(east);
+  const up = entry.properties.up ?? String(aboveSolid || !straight);
   return toBlockState(
     { name: entry.name, properties: { ...properties, up } },
     entry.sourceNamespace,
   );
 };
 
-type SolverShape = 'stair' | ConnectionShape;
-
-const solverShape = (entry: SolverPaletteEntry | null): SolverShape | null => {
+const solverShapeOf = (entry: SolverPaletteEntry | null): 'stair' | ConnShape | null => {
   if (!entry) return null;
   const { shape } = entry.descriptor;
-  if (shape === 'stair') {
-    const current = entry.properties.shape;
-    return current && current !== 'straight' ? null : shape;
-  }
+  if (shape === 'stair')
+    return entry.properties.shape && entry.properties.shape !== 'straight' ? null : shape;
   return shape === 'fence' || shape === 'wall' || shape === 'pane' ? shape : null;
-};
-
-const resolvePostVoxelState = (
-  voxels: Int32Array,
-  palette: readonly (SolverPaletteEntry | null)[],
-  size: IntVec3,
-  x: number,
-  y: number,
-  z: number,
-  entry: SolverPaletteEntry,
-  shape: SolverShape,
-): BlockState => {
-  if (shape === 'stair') {
-    const stairShape = resolveStairShape(voxels, palette, size, x, y, z, entry.facing, entry.half);
-    return toBlockState(
-      {
-        name: entry.name,
-        properties: {
-          ...entry.properties,
-          facing: entry.facing,
-          half: entry.half,
-          shape: stairShape,
-        },
-      },
-      entry.sourceNamespace,
-    );
-  }
-  return resolveConnectionState(voxels, palette, size, x, y, z, entry, shape);
 };
 
 export const solveBlockConnections = (
@@ -220,19 +175,42 @@ export const solveBlockConnections = (
   stateToIdx: Map<string, number>,
   size: IntVec3,
 ): void => {
-  const palette = buildPaletteTable(states);
-  if (!palette.some(solverShape)) return;
-  const [w, _h, d] = size;
-  const origVoxels = voxels.slice();
-  for (let idx = 0; idx < origVoxels.length; idx += 1) {
-    const v = origVoxels[idx]!;
+  const palette = states.map((raw, idx): SolverPaletteEntry | null => {
+    if (idx === 0) return null;
+    const { name, properties } = stateParts(raw);
+    return {
+      name,
+      sourceNamespace: raw.sourceNamespace,
+      properties,
+      facing: readFacing(properties),
+      half: properties.half ?? 'bottom',
+      descriptor: describeBlockState(raw),
+    };
+  });
+  if (!palette.some(solverShapeOf)) return;
+  const [w, , d] = size;
+  const orig = voxels.slice();
+  for (let idx = 0; idx < orig.length; idx += 1) {
+    const v = orig[idx]!;
     const entry = v > 0 ? palette[v]! : null;
-    const shape = solverShape(entry);
+    const shape = solverShapeOf(entry);
     if (!entry || !shape) continue;
-    const x = idx % w;
-    const z = Math.floor(idx / w) % d;
-    const y = Math.floor(idx / (w * d));
-    const next = resolvePostVoxelState(origVoxels, palette, size, x, y, z, entry, shape);
+    const [x, z, y] = [idx % w, Math.floor(idx / w) % d, Math.floor(idx / (w * d))];
+    const next =
+      shape === 'stair'
+        ? toBlockState(
+            {
+              name: entry.name,
+              properties: {
+                ...entry.properties,
+                facing: entry.facing,
+                half: entry.half,
+                shape: resolveStairShape(orig, palette, size, x, y, z, entry.facing, entry.half),
+              },
+            },
+            entry.sourceNamespace,
+          )
+        : resolveConnState(orig, palette, size, x, y, z, entry, shape);
     voxels[idx] = internGridState(blocks, states, stateToIdx, next);
   }
 };
@@ -245,46 +223,35 @@ export const resolveOpeningConnections = (
     if (opening.kind === 'window' || opening.kind === 'bay_window' || opening.connectsRooms)
       return opening;
     const [dx, , dz] = CUBE_FACE_FRAMES[opening.wall].normal;
-    const px = Math.floor((opening.from[0] + opening.to[0]) / 2) + dx;
-    const py = opening.from[1];
-    const pz = Math.floor((opening.from[2] + opening.to[2]) / 2) + dz;
+    const [px, py, pz] = [
+      Math.floor((opening.from[0] + opening.to[0]) / 2) + dx,
+      opening.from[1],
+      Math.floor((opening.from[2] + opening.to[2]) / 2) + dz,
+    ];
     const other = rooms.find(
       (room) => room.name !== opening.room && classifyRoomCell(room, px, py, pz) !== 'outside',
     );
     return other ? { ...opening, connectsRooms: [opening.room, other.name] } : opening;
   });
 
-const isColumnCovered = (
+export const isRoomEnclosed = (
+  room: StructureRoomMeta,
   voxels: Int32Array,
-  size: IntVec3,
-  x: number,
-  yStart: number,
-  z: number,
+  [w, h, d]: IntVec3,
 ): boolean => {
-  const [w, h, d] = size;
-  for (let y = yStart; y < h; y += 1) {
-    if (voxels[(y * d + z) * w + x]! > 0) return true;
-  }
-  return false;
-};
-
-const isRoomEnclosed = (room: StructureRoomMeta, voxels: Int32Array, size: IntVec3): boolean => {
   if (room.kind === 'courtyard') return false;
-  let covered = 0;
-  let total = 0;
+  let [covered, total] = [0, 0];
   for (let z = room.from[2] + 1; z <= room.to[2] - 1; z += 1) {
     for (let x = room.from[0] + 1; x <= room.to[0] - 1; x += 1) {
       if (classifyFootprintCell(x, z, room.from, room.to, room.shape) !== 'interior') continue;
       total += 1;
-      if (isColumnCovered(voxels, size, x, room.to[1], z)) covered += 1;
+      for (let y = room.to[1]; y < h; y += 1) {
+        if (voxels[(y * d + z) * w + x]! > 0) {
+          covered += 1;
+          break;
+        }
+      }
     }
   }
   return total > 0 && covered / total >= 0.85;
 };
-
-export const resolveRoomEnclosure = (
-  rooms: readonly StructureRoomMeta[],
-  voxels: Int32Array,
-  size: IntVec3,
-): readonly StructureRoomMeta[] =>
-  rooms.map((room) => ({ ...room, enclosed: isRoomEnclosed(room, voxels, size) }));

@@ -2,7 +2,7 @@ import type { ResolvedCamera } from '../../../../../../../packages/library/sdk/s
 import type { ResolvedLook } from '../../../../../../../packages/library/sdk/spec/look';
 import { analyzeProjectAnimationCapabilities } from '../../../../animation/capability/project';
 import { canonicalJsonString } from '../../../../canonicalJson';
-import { structureFaceSampler } from '../../../../compiler/structure/mesh/surfaceFaces';
+import { structureFaceSampler } from '../../../../compiler/structure/mesh/lighting';
 import type {
   StructureBakedBatch,
   StructureProduct,

@@ -1,6 +1,6 @@
 import type { CardinalFacing } from '../../project/structure/contract';
 import type { GableCellKey, StructureGrid } from '../../compiler/structure/contract';
-import { collectBeltCourseLevels } from '../../compiler/structure/mesh/subvoxelTrim';
+import { collectBeltCourseLevels } from '../../compiler/structure/mesh/subvoxel';
 import { detectBlankGable } from './blankGable';
 import {
   WALL_DIRS,

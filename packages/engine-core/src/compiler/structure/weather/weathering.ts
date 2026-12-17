@@ -1,250 +1,185 @@
-import { hash3d } from '../../../math/noise';
-import type { AuthoredCanopyLobe } from '../../tree/crownLobes';
-import type { AuthoredLimbSegment } from '../../tree/treeHierarchy';
-import { defaultBlock } from '../tiles/catalog';
-import type { BlockState } from '../../../project/structure/block';
-import { emptyCell, type GridState } from '../tiles/blocks';
-import type { StructureCatalog } from '../tiles/catalog';
-import { visitRoomCorners } from '../ops/corners';
-import { createOpeningPlan } from '../ops/openingPlan';
-import { createRoomIndex, type RoomIndex } from '../ops/roomIndex';
-import {
-  STRUCTURE_BOUNDS_EXPECTED,
-  StructureInputError,
-  computeValidatedStructureVolume,
-  type BlockRotation,
-  type IntVec3,
-  type MirrorAxis,
-  type StructureOp,
-  type ResolvedStructureUnit,
-  type WeatheringRule,
-} from '../../../project/structure/contract';
-import type { InteriorRoomOp } from '../../../project/structure/interiorDef';
 import { createLazyValue } from '../../../lazy';
-import { reflectState, turnState } from '../../../project/structure/block';
-import type {
-  NbtSuspension,
-  EvaluatedStructureResult,
-  StructureFloorMeta,
-  StructureSocketMeta,
-} from '../contract';
-import { buildWeatheringExclusions } from './exclusions';
+import { hash3d } from '../../../math/noise';
 import {
-  isCustomTagged,
-  replaceWithPreservedProps,
-  type IndexedWeatheringContext,
-  type WeatheringContext,
-} from './weatherCtx';
-import { applyExtraWeatheringRule } from './weatherRules';
+  AIR_STATE,
+  stateParts,
+  toBlockState,
+  type BlockState,
+} from '../../../project/structure/block';
+import type { IntVec3, WeatheringRule } from '../../../project/structure/contract';
+import type { StructureOpeningMeta, StructureRoomMeta } from '../contract';
+import { DIR_OFFSETS6, DIRS4, visitRoomCorners, voxelAt } from '../spatial';
+import { defaultBlock, inheritableKeys, resolveGridState, type BlockCatalog } from '../tiles';
+import { buildWeatheringExclusions, type WeatheringExclusions } from './exclusions';
+import { SupportTracker, type RemovalCells } from './support';
 
-export interface EvalState extends RoomIndex {
-  readonly rootPath: string;
-  readonly units: ReadonlyMap<string, ResolvedStructureUnit>;
-  readonly relative: (owner: string, specifier: string) => string;
-  readonly evaluatedGridCache?: Map<string, EvaluatedStructureResult>;
+// --- Weathering context & helpers ---
+
+interface WeatheringContext {
+  readonly blocks: BlockCatalog;
   readonly groundY: number;
   readonly seed: number;
   readonly size: IntVec3;
   readonly voxels: Int32Array;
-  readonly customTags: (string | null)[];
-  readonly carvedAir: Uint8Array;
-  readonly nbtSuspensions: NbtSuspension[];
-  readonly protectedAir: Uint8Array;
-  readonly stateToIdx: Map<string, number>;
-  readonly states: GridState[];
-  catalog: StructureCatalog;
-  readonly usedImports: Map<string, Set<string>>;
-  readonly palettes: Map<string, Map<string, PreparedPalette>>;
-  readonly usedPaletteKeys: Map<string, Set<string>>;
-  readonly usedPrefabs: Map<string, Set<string>>;
-  readonly floors: StructureFloorMeta[];
-  readonly floorNames: Set<string>;
-  readonly openingPlan: ReturnType<typeof createOpeningPlan>;
-  readonly sockets: StructureSocketMeta[];
-  readonly socketIds: Set<string>;
-  readonly chimneyTops: IntVec3[];
-  readonly intentionalBreaches: IntVec3[];
-  readonly crownLobes: AuthoredCanopyLobe[];
-  readonly treeLimbs: AuthoredLimbSegment[];
-  readonly interiorSpecs: {
-    readonly ownerPath: string;
-    readonly op: InteriorRoomOp;
-    readonly frame?: FrameTransform;
-  }[];
-  currentFloor: StructureFloorMeta | null;
-  hasRoofTrim: boolean;
-  roofCount: number;
-  dormerCount: number;
-  chimneyCount: number;
-  opCount: number;
-  prefabUses: number;
-  readonly stats: {
-    roomCount: number;
-    facadeCount: number;
-    stairCount: number;
-    weatheringCount: number;
-    rawSetCount: number;
-  };
+  readonly states: readonly BlockState[];
+  readonly rooms: ReadonlyMap<string, StructureRoomMeta>;
+  readonly chimneyTops: readonly IntVec3[];
+  readonly openings?: readonly StructureOpeningMeta[];
+  readonly protectedAir?: Uint8Array;
+  readonly customTags?: readonly (string | null)[];
+  readonly ownerPath: string;
+  readonly resolve: (
+    keyOrState: string,
+    ownerPath: string,
+    pos: IntVec3,
+  ) => { readonly state: BlockState; readonly assetAlias: string | null };
+  readonly isEmptyWrite: (state: BlockState) => boolean;
+  readonly put: (
+    x: number,
+    y: number,
+    z: number,
+    state: BlockState,
+    assetAlias: string | null,
+  ) => void;
+  readonly recordBreach?: (x: number, y: number, z: number) => void;
 }
 
-export const failEval = (file: string, code: string, message: string): never => {
-  throw new StructureInputError({
-    code,
-    file,
-    pointer: 'build',
-    expected: 'valid structure operation',
-    actual: message,
-  });
+interface IndexedWeatheringContext extends WeatheringContext {
+  readonly exclusions: () => WeatheringExclusions;
+}
+
+type CanRemove = (cells: RemovalCells) => boolean;
+const cellIndex = ([w, , d]: IntVec3, x: number, y: number, z: number): number =>
+  (y * d + z) * w + x;
+const isCustomTagged = (ctx: WeatheringContext, x: number, y: number, z: number): boolean =>
+  (ctx.customTags?.[cellIndex(ctx.size, x, y, z)] ?? null) !== null;
+const isProtectedAir = (ctx: WeatheringContext, x: number, y: number, z: number): boolean =>
+  (ctx.protectedAir?.[cellIndex(ctx.size, x, y, z)] ?? 0) !== 0;
+const hasExposedCardinal = (ctx: WeatheringContext, x: number, y: number, z: number): boolean =>
+  DIRS4.some(([dx, dz]) => voxelAt(ctx, x + dx, y, z + dz) <= 0);
+const hasAdjacentSolid = (ctx: WeatheringContext, x: number, y: number, z: number): boolean =>
+  DIR_OFFSETS6.some(([dx, dy, dz]) => voxelAt(ctx, x + dx, y + dy, z + dz) > 0);
+
+const matchesOptionalTarget = (
+  blocks: BlockCatalog,
+  actualState: BlockState,
+  targetState: BlockState | null,
+  tag: 'rustable' | 'breachable' | 'shatterable',
+): boolean =>
+  targetState !== null
+    ? actualState.block === targetState.block
+    : (blocks.get(actualState.block)?.value.tags.includes(tag) ?? false);
+
+const compatibleKeys = (
+  blocks: BlockCatalog,
+  actual: ReturnType<typeof stateParts>,
+  name: string,
+): readonly string[] => {
+  if (actual.name === name) return Object.keys(actual.properties);
+  const source = resolveGridState(blocks, { block: actual.name }).descriptor;
+  const dest = resolveGridState(blocks, { block: name }).descriptor;
+  if (source.shape !== dest.shape) return [];
+  const allowed = inheritableKeys(dest);
+  return inheritableKeys(source).filter((key) => allowed.includes(key));
 };
 
-const resolveValidatedGridBounds = (
-  rootPath: string,
-  rawSize: IntVec3,
-  originY: number,
-): { readonly size: IntVec3; readonly volume: number } => {
-  if (!Number.isSafeInteger(originY) || originY > 0) {
-    throw new StructureInputError({
-      code: 'structure.size',
-      file: rootPath,
-      pointer: 'build',
-      expected: STRUCTURE_BOUNDS_EXPECTED,
-      actual: `invalid subterranean originY ${originY}`,
-    });
+const replaceWithPreservedProps = (
+  blocks: BlockCatalog,
+  actualState: BlockState,
+  intoState: BlockState,
+): BlockState => {
+  const into = stateParts(intoState);
+  if (into.name === AIR_STATE.block) return intoState;
+  const actual = stateParts(actualState);
+  if (!Object.keys(actual.properties).length) return intoState;
+  const properties: Record<string, string> = { ...into.properties };
+  for (const key of compatibleKeys(blocks, actual, into.name)) {
+    const value = actual.properties[key];
+    if (value !== undefined) properties[key] ??= value;
   }
-  const size: IntVec3 = originY < 0 ? [rawSize[0], rawSize[1] - originY, rawSize[2]] : rawSize;
-  const volume = computeValidatedStructureVolume(size);
-  if (volume === null) {
-    throw new StructureInputError({
-      code: 'structure.size',
-      file: rootPath,
-      pointer: 'build',
-      expected: STRUCTURE_BOUNDS_EXPECTED,
-      actual: `(${size[0]}, ${size[1]}, ${size[2]}) with originY ${originY}`,
-    });
-  }
-  return { size, volume };
+  return toBlockState({ name: into.name, properties }, intoState.sourceNamespace);
 };
 
-export const createEvalState = (
-  catalog: StructureCatalog,
-  rootPath: string,
-  units: ReadonlyMap<string, ResolvedStructureUnit>,
-  relative: (owner: string, specifier: string) => string,
-  evaluatedGridCache?: Map<string, EvaluatedStructureResult>,
-  originY = 0,
-): EvalState => {
-  const root = units.get(rootPath)!;
-  const { size, volume } = resolveValidatedGridBounds(rootPath, root.size!, originY);
-  return {
-    rootPath,
-    units,
-    relative,
-    evaluatedGridCache,
-    seed: root.seed,
-    groundY: -originY,
-    size,
-    voxels: new Int32Array(volume).fill(-1),
-    customTags: new Array<string | null>(volume).fill(null),
-    carvedAir: new Uint8Array(volume),
-    nbtSuspensions: [],
-    protectedAir: new Uint8Array(volume),
-    catalog,
-    stateToIdx: new Map([['air', 0]]),
-    states: [emptyCell],
-    usedImports: new Map([...units.keys()].map((k) => [k, new Set<string>()])),
-    palettes: new Map(),
-    usedPaletteKeys: new Map([...units.keys()].map((k) => [k, new Set<string>()])),
-    usedPrefabs: new Map([...units.keys()].map((k) => [k, new Set<string>()])),
-    floors: [],
-    floorNames: new Set(),
-    ...createRoomIndex(size),
-    openingPlan: createOpeningPlan(size),
-    sockets: [],
-    socketIds: new Set(),
-    chimneyTops: [],
-    intentionalBreaches: [],
-    crownLobes: [],
-    treeLimbs: [],
-    interiorSpecs: [],
-    currentFloor: null,
-    hasRoofTrim: false,
-    roofCount: 0,
-    dormerCount: 0,
-    chimneyCount: 0,
-    opCount: 0,
-    prefabUses: 0,
-    stats: {
-      roomCount: 0,
-      facadeCount: 0,
-      stairCount: 0,
-      weatheringCount: 0,
-      rawSetCount: 0,
+const findExteriorOutward = (
+  ctx: IndexedWeatheringContext,
+  x: number,
+  y: number,
+  z: number,
+  purpose: 'growth' | 'exposure',
+): readonly [number, number] | null => {
+  for (const [dx, dz] of DIRS4) {
+    const [nx, nz] = [x + dx, z + dz];
+    if (purpose === 'growth' && (nx < 0 || nz < 0 || nx >= ctx.size[0] || nz >= ctx.size[2]))
+      continue;
+    if (voxelAt(ctx, nx, y, nz) <= 0 && !ctx.exclusions().isRoomInterior(nx, y, nz))
+      return [dx, dz];
+  }
+  return null;
+};
+
+const scanCells = (
+  [w, , d]: IntVec3,
+  yMin: number,
+  yMax: number,
+  stepXZ: number,
+  stepY: number,
+  fn: (x: number, y: number, z: number) => void,
+): void => {
+  const pad = stepXZ > 1 ? 1 : 0;
+  for (let y = yMax; y >= yMin; y -= stepY)
+    for (let z = pad; z < d - pad; z += stepXZ)
+      for (let x = pad; x < w - pad; x += stepXZ) fn(x, y, z);
+};
+
+const runRemovalSteps = <T>(
+  ctx: IndexedWeatheringContext,
+  steps: readonly T[],
+  footprints: (first: number) => readonly (number | readonly number[])[],
+  visit: (tracked: IndexedWeatheringContext, at: T, canRemove: CanRemove) => void,
+): void => {
+  let support: SupportTracker | null = null;
+  const tracked: IndexedWeatheringContext = {
+    ...ctx,
+    put: (x, y, z, state, assetAlias) => {
+      ctx.put(x, y, z, state, assetAlias);
+      support?.sync(cellIndex(ctx.size, x, y, z));
     },
   };
-};
-
-export const prepareWeightedPalette = (
-  entries: readonly { readonly state: BlockState; readonly weight: number }[],
-  seed: number,
-  validate: (state: BlockState) => void,
-): ((pos: IntVec3) => PaletteResolution) => {
-  let total = 0;
-  const options = entries.map(({ state, weight }) => {
-    validate(state);
-    total += weight;
-    return { limit: total, weight, material: { state, assetAlias: null } };
+  let step = 0;
+  const canRemove: CanRemove = (cells) => {
+    support ??= new SupportTracker(ctx, footprints(step), step);
+    return support.canRemove(step, cells);
+  };
+  steps.forEach((at, index) => {
+    step = index;
+    visit(tracked, at, canRemove);
+    support?.settle(step);
   });
-  // Cumulative addition and successive subtraction can round differently
-  // at a boundary. Preserve the original inclusive comparison inside that band.
-  const tolerance = Number.EPSILON * options.length * total * 2;
-  const resolveBoundary = (remaining: number): PaletteResolution => {
-    for (const option of options) {
-      remaining -= option.weight;
-      if (remaining <= 0) return option.material;
-    }
-    return options[options.length - 1]!.material;
-  };
-  return ([x, y, z]) => {
-    const target = hash3d(x, y, z, seed) * total;
-    let low = 0;
-    let high = options.length - 1;
-    while (low < high) {
-      const mid = (low + high) >>> 1;
-      const limit = options[mid]!.limit;
-      if (Math.abs(target - limit) <= tolerance || !Number.isFinite(target)) {
-        return resolveBoundary(target);
-      }
-      if (target <= limit) high = mid;
-      else low = mid + 1;
-    }
-    return options[low]!.material;
-  };
 };
 
-const matchesBlock = (actualState: BlockState, targetState: BlockState): boolean =>
-  actualState.block === targetState.block;
+// --- Weathering rule implementations ---
 
-const tryReplaceVoxel = (
+const tryMossCell = (
   ctx: WeatheringContext,
   x: number,
   y: number,
   z: number,
-  target: BlockState,
+  worldY: number,
+  targetBlock: string,
   intoKey: string,
   prob: number,
-  salt: number,
 ): void => {
-  const [w, _h, d] = ctx.size;
-  const v = ctx.voxels[(y * d + z) * w + x]!;
-  if (v <= 0 || isCustomTagged(ctx, x, y, z)) return;
-  const cur = ctx.states[v]!;
-  if (!matchesBlock(cur, target)) return;
-
-  const worldY = y - ctx.groundY;
-  if (hash3d(x, worldY, z, ctx.seed + salt) < prob) {
-    const into = ctx.resolve(intoKey, ctx.ownerPath, [x, worldY, z]);
-    ctx.put(x, y, z, replaceWithPreservedProps(ctx.blocks, cur, into.state), into.assetAlias);
-  }
+  const v = ctx.voxels[cellIndex(ctx.size, x, y, z)]!;
+  if (v <= 0 || isCustomTagged(ctx, x, y, z) || ctx.states[v]!.block !== targetBlock) return;
+  if (hash3d(x, worldY, z, ctx.seed + 11) >= prob) return;
+  const into = ctx.resolve(intoKey, ctx.ownerPath, [x, worldY, z]);
+  ctx.put(
+    x,
+    y,
+    z,
+    replaceWithPreservedProps(ctx.blocks, ctx.states[v]!, into.state),
+    into.assetAlias,
+  );
 };
 
 const applyGroundMoss = (
@@ -258,11 +193,10 @@ const applyGroundMoss = (
   const maxY = Math.min(h - 1, ctx.groundY + rule.height);
   for (let y = ctx.groundY; y <= maxY; y += 1) {
     const prob = rule.rate * (1 - (y - ctx.groundY) / (rule.height + 1));
-    for (let z = 0; z < d; z += 1) {
-      for (let x = 0; x < w; x += 1) {
-        tryReplaceVoxel(ctx, x, y, z, target, rule.into, prob, 11);
-      }
-    }
+    const worldY = y - ctx.groundY;
+    for (let z = 0; z < d; z += 1)
+      for (let x = 0; x < w; x += 1)
+        tryMossCell(ctx, x, y, z, worldY, target.block, rule.into, prob);
   }
 };
 
@@ -270,14 +204,13 @@ const applyCornerQuoin = (
   ctx: WeatheringContext,
   rule: Extract<WeatheringRule, { kind: 'corner_quoin' }>,
 ): void => {
-  const [w, _h, d] = ctx.size;
   const target = ctx.resolve(rule.target, ctx.ownerPath, [0, 0, 0]).state;
   ctx.resolve(rule.corners, ctx.ownerPath, [0, 0, 0]);
   for (const room of ctx.rooms.values()) {
     visitRoomCorners(room, (cx, cz) => {
       for (let y = room.from[1]; y <= room.to[1]; y += 2) {
-        const v = ctx.voxels[(y * d + cz) * w + cx]!;
-        if (v <= 0 || isCustomTagged(ctx, cx, y, cz) || !matchesBlock(ctx.states[v]!, target))
+        const v = ctx.voxels[cellIndex(ctx.size, cx, y, cz)]!;
+        if (v <= 0 || isCustomTagged(ctx, cx, y, cz) || ctx.states[v]!.block !== target.block)
           continue;
         const rep = ctx.resolve(rule.corners, ctx.ownerPath, [cx, y, cz]);
         ctx.put(cx, y, cz, rep.state, rep.assetAlias);
@@ -295,10 +228,9 @@ const trySootCell = (
 ): void => {
   const [w, h, d] = ctx.size;
   if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) return;
-  const v = ctx.voxels[(y * d + z) * w + x]!;
+  const v = ctx.voxels[cellIndex(ctx.size, x, y, z)]!;
   if (v <= 0 || isCustomTagged(ctx, x, y, z)) return;
-  const name = ctx.states[v]!.block;
-  if (!ctx.blocks.get(name)?.value.tags.includes('sootable')) return;
+  if (!ctx.blocks.get(ctx.states[v]!.block)?.value.tags.includes('sootable')) return;
   if (hash3d(x, y, z, ctx.seed + 37) < rate)
     ctx.put(x, y, z, defaultBlock(ctx.blocks, 'soot'), null);
 };
@@ -308,15 +240,307 @@ const applyChimneySoot = (
   rule: Extract<WeatheringRule, { kind: 'chimney_soot' }>,
 ): void => {
   if (rule.rate === 0) return;
-  for (const [tx, ty, tz] of ctx.chimneyTops) {
-    for (let dy = -rule.radius; dy <= 1; dy += 1) {
-      for (let dz = -rule.radius; dz <= rule.radius; dz += 1) {
-        for (let dx = -rule.radius; dx <= rule.radius; dx += 1) {
+  for (const [tx, ty, tz] of ctx.chimneyTops)
+    for (let dy = -rule.radius; dy <= 1; dy += 1)
+      for (let dz = -rule.radius; dz <= rule.radius; dz += 1)
+        for (let dx = -rule.radius; dx <= rule.radius; dx += 1)
           trySootCell(ctx, tx + dx, ty + dy, tz + dz, rule.rate);
-        }
-      }
-    }
+};
+
+const dripRustDown = (
+  ctx: WeatheringContext,
+  x: number,
+  startY: number,
+  z: number,
+  targetState: BlockState | null,
+  intoKey: string,
+  len: number,
+): void => {
+  for (let dy = 0; dy < len && startY - dy >= 1; dy += 1) {
+    const cy = startY - dy;
+    const cv = voxelAt(ctx, x, cy, z);
+    if (cv <= 0 || isCustomTagged(ctx, x, cy, z) || !hasExposedCardinal(ctx, x, cy, z)) break;
+    const curState = ctx.states[cv]!;
+    if (!matchesOptionalTarget(ctx.blocks, curState, targetState, 'rustable')) break;
+    const res = ctx.resolve(intoKey, ctx.ownerPath, [x, cy, z]);
+    ctx.put(x, cy, z, replaceWithPreservedProps(ctx.blocks, curState, res.state), res.assetAlias);
   }
+};
+
+const applyRustColumn = (
+  ctx: WeatheringContext,
+  x: number,
+  z: number,
+  targetState: BlockState | null,
+  intoKey: string,
+  rule: Extract<WeatheringRule, { kind: 'rust_streak' }>,
+): void => {
+  for (let y = ctx.size[1] - 1; y >= 1; y -= 1) {
+    const v = voxelAt(ctx, x, y, z);
+    if (v <= 0 || isCustomTagged(ctx, x, y, z) || !hasExposedCardinal(ctx, x, y, z)) continue;
+    if (!matchesOptionalTarget(ctx.blocks, ctx.states[v]!, targetState, 'rustable')) continue;
+    const above = voxelAt(ctx, x, y + 1, z);
+    const chance = above <= 0 || above !== v ? rule.rate : rule.rate * 0.35;
+    if (hash3d(x, y, z, ctx.seed + 53) < chance)
+      dripRustDown(
+        ctx,
+        x,
+        y,
+        z,
+        targetState,
+        intoKey,
+        1 + Math.floor(hash3d(x, y, z, ctx.seed + 59) * rule.length),
+      );
+  }
+};
+
+const applyRustStreak = (
+  ctx: WeatheringContext,
+  rule: Extract<WeatheringRule, { kind: 'rust_streak' }>,
+): void => {
+  const [w, , d] = ctx.size;
+  const targetState = rule.target ? ctx.resolve(rule.target, ctx.ownerPath, [0, 0, 0]).state : null;
+  const intoKey = rule.into ?? defaultBlock(ctx.blocks, 'patina').block;
+  ctx.resolve(intoKey, ctx.ownerPath, [0, 0, 0]);
+  if (rule.rate === 0) return;
+  for (let z = 0; z < d; z += 1)
+    for (let x = 0; x < w; x += 1) applyRustColumn(ctx, x, z, targetState, intoKey, rule);
+};
+
+const placeBreachRubble = (
+  ctx: IndexedWeatheringContext,
+  bx: number,
+  bz: number,
+  outDir: readonly [number, number],
+  rubbleKey: string | undefined,
+): void => {
+  const [w, , d] = ctx.size;
+  const [rx, rz] = [bx + outDir[0], bz + outDir[1]];
+  if (rx < 0 || rx >= w || rz < 0 || rz >= d || ctx.exclusions().blocksVinesOrRubble(rx, 1, rz))
+    return;
+  if (voxelAt(ctx, rx, 0, rz) <= 0) {
+    if (hasAdjacentSolid(ctx, rx, 0, rz) && !isProtectedAir(ctx, rx, 0, rz))
+      ctx.put(rx, 0, rz, defaultBlock(ctx.blocks, 'rubble_base'), null);
+    return;
+  }
+  if (voxelAt(ctx, rx, 1, rz) <= 0 && !isProtectedAir(ctx, rx, 1, rz)) {
+    const res = rubbleKey
+      ? ctx.resolve(rubbleKey, ctx.ownerPath, [rx, 1, rz])
+      : {
+          state: { ...defaultBlock(ctx.blocks, 'rubble'), properties: { type: 'bottom' } },
+          assetAlias: null,
+        };
+    ctx.put(rx, 1, rz, res.state, res.assetAlias);
+  }
+};
+
+type WallBreachRule = Extract<WeatheringRule, { kind: 'wall_breach' }>;
+type ShatteredGlassRule = Extract<WeatheringRule, { kind: 'shattered_glass' }>;
+
+const canBreachCell = (
+  ctx: IndexedWeatheringContext,
+  x: number,
+  y: number,
+  z: number,
+  targetState: BlockState | null,
+): boolean => {
+  const [w, h, d] = ctx.size;
+  if (x < 0 || x >= w || y < 1 || y >= h - 1 || z < 0 || z >= d) return false;
+  const v = voxelAt(ctx, x, y, z);
+  return (
+    v > 0 &&
+    !isCustomTagged(ctx, x, y, z) &&
+    !ctx.exclusions().blocksBreach(x, y, z) &&
+    matchesOptionalTarget(ctx.blocks, ctx.states[v]!, targetState, 'breachable')
+  );
+};
+
+const breachPatchCells = (
+  ctx: WeatheringContext,
+  x: number,
+  y: number,
+  z: number,
+  spanX: boolean,
+  rule: WallBreachRule,
+): readonly IntVec3[] => {
+  const bw = 1 + Math.floor(hash3d(x, y, z, ctx.seed + 67) * rule.maxWidth);
+  const bh = 1 + Math.floor(hash3d(x, y, z, ctx.seed + 71) * rule.height);
+  const cells: IntVec3[] = [];
+  for (let dy = 0; dy < bh; dy += 1)
+    for (let du = 0; du < bw; du += 1)
+      cells.push(spanX ? [x + du, y + dy, z] : [x, y + dy, z + du]);
+  return cells;
+};
+
+const breachFootprint = (
+  ctx: WeatheringContext,
+  [x, y, z]: IntVec3,
+  rule: WallBreachRule,
+): readonly number[] => {
+  const [w, h, d] = ctx.size;
+  const footprint = new Set<number>();
+  for (const spanX of [true, false]) {
+    const cells = breachPatchCells(ctx, x, y, z, spanX, rule);
+    if (cells.some(([cx, cy, cz]) => cx >= w || cy >= h || cz >= d)) continue;
+    for (const [cx, cy, cz] of cells) footprint.add(cellIndex(ctx.size, cx, cy, cz));
+  }
+  return [...footprint];
+};
+
+const tryCarveBreachPatch = (
+  ctx: IndexedWeatheringContext,
+  x: number,
+  y: number,
+  z: number,
+  targetState: BlockState | null,
+  rule: WallBreachRule,
+  canRemove: CanRemove,
+): void => {
+  if (!canBreachCell(ctx, x, y, z, targetState)) return;
+  const outDir = findExteriorOutward(ctx, x, y, z, 'exposure');
+  if (!outDir) return;
+  const cells = breachPatchCells(ctx, x, y, z, outDir[0] === 0, rule);
+  if (!cells.every(([cx, cy, cz]) => canBreachCell(ctx, cx, cy, cz, targetState))) return;
+  if (!canRemove(new Set(cells.map(([cx, cy, cz]) => cellIndex(ctx.size, cx, cy, cz))))) return;
+  for (const [cx, cy, cz] of cells) {
+    ctx.put(cx, cy, cz, AIR_STATE, null);
+    ctx.recordBreach?.(cx, cy, cz);
+  }
+  placeBreachRubble(ctx, x, z, outDir, rule.rubble);
+};
+
+const applyWallBreach = (ctx: IndexedWeatheringContext, rule: WallBreachRule): void => {
+  const targetState = rule.target ? ctx.resolve(rule.target, ctx.ownerPath, [0, 0, 0]).state : null;
+  if (rule.rubble) ctx.resolve(rule.rubble, ctx.ownerPath, [0, 0, 0]);
+  if (rule.rate === 0) return;
+  const steps: IntVec3[] = [];
+  scanCells(ctx.size, 1, ctx.size[1] - 2, 2, 2, (x, y, z) => {
+    if (hash3d(x, y, z, ctx.seed + 61) >= rule.rate * 0.35) return;
+    if ((y !== 1 || voxelAt(ctx, x, y, z) > 0) && !canBreachCell(ctx, x, y, z, targetState)) return;
+    steps.push([x, y, z]);
+  });
+  const footprints = (first: number): readonly (readonly number[])[] => {
+    const patches: (readonly number[])[] = [];
+    for (let i = first; i < steps.length; i += 1)
+      patches[i] = breachFootprint(ctx, steps[i]!, rule);
+    return patches;
+  };
+  runRemovalSteps(ctx, steps, footprints, (tracked, [x, y, z], canRemove) =>
+    tryCarveBreachPatch(tracked, x, y, z, targetState, rule, canRemove),
+  );
+};
+
+const canShatterCell = (
+  ctx: WeatheringContext,
+  x: number,
+  y: number,
+  z: number,
+  targetState: BlockState | null,
+): boolean => {
+  const v = voxelAt(ctx, x, y, z);
+  return (
+    v > 0 &&
+    !isCustomTagged(ctx, x, y, z) &&
+    matchesOptionalTarget(ctx.blocks, ctx.states[v]!, targetState, 'shatterable')
+  );
+};
+
+const stepShatterCell = (
+  ctx: IndexedWeatheringContext,
+  cell: number,
+  targetState: BlockState | null,
+  rule: ShatteredGlassRule,
+  canRemove: CanRemove,
+): void => {
+  const [w, , d] = ctx.size;
+  const [x, y, z] = [cell % w, Math.floor(cell / (w * d)), Math.floor(cell / w) % d];
+  if (!canShatterCell(ctx, x, y, z, targetState)) return;
+  const breaks = hash3d(x, y, z, ctx.seed + 73) < rule.rate * 0.7;
+  if (!breaks || !canRemove(cell)) {
+    if (!rule.shard) return;
+    const res = ctx.resolve(rule.shard, ctx.ownerPath, [x, y, z]);
+    if (!ctx.isEmptyWrite(res.state)) {
+      const current = ctx.states[voxelAt(ctx, x, y, z)]!;
+      ctx.put(x, y, z, replaceWithPreservedProps(ctx.blocks, current, res.state), res.assetAlias);
+      return;
+    }
+    if (breaks || !canRemove(cell)) return;
+  }
+  ctx.put(x, y, z, AIR_STATE, null);
+  ctx.recordBreach?.(x, y, z);
+  const outDir = findExteriorOutward(ctx, x, y, z, 'exposure');
+  if (outDir && rule.shard) placeBreachRubble(ctx, x, z, outDir, rule.shard);
+};
+
+const applyShatteredGlass = (ctx: IndexedWeatheringContext, rule: ShatteredGlassRule): void => {
+  const targetState = rule.target ? ctx.resolve(rule.target, ctx.ownerPath, [0, 0, 0]).state : null;
+  if (rule.shard) ctx.resolve(rule.shard, ctx.ownerPath, [0, 0, 0]);
+  if (rule.rate === 0) return;
+  const steps: number[] = [];
+  scanCells(ctx.size, 1, ctx.size[1] - 2, 1, 1, (x, y, z) => {
+    if (hash3d(x, y, z, ctx.seed + 73) >= rule.rate) return;
+    if ((y !== 1 || voxelAt(ctx, x, y, z) > 0) && !canShatterCell(ctx, x, y, z, targetState))
+      return;
+    steps.push(cellIndex(ctx.size, x, y, z));
+  });
+  runRemovalSteps(
+    ctx,
+    steps,
+    () => steps,
+    (tracked, cell, canRemove) => stepShatterCell(tracked, cell, targetState, rule, canRemove),
+  );
+};
+
+const growVineStrand = (
+  ctx: IndexedWeatheringContext,
+  vx: number,
+  startY: number,
+  vz: number,
+  intoKey: string | undefined,
+  maxLen: number,
+): void => {
+  for (let dy = 0; dy < maxLen && startY - dy >= 1; dy += 1) {
+    const cy = startY - dy;
+    if (
+      voxelAt(ctx, vx, cy, vz) > 0 ||
+      isProtectedAir(ctx, vx, cy, vz) ||
+      ctx.exclusions().blocksVinesOrRubble(vx, cy, vz) ||
+      !hasAdjacentSolid(ctx, vx, cy, vz)
+    )
+      break;
+    const res = intoKey
+      ? ctx.resolve(intoKey, ctx.ownerPath, [vx, cy, vz])
+      : {
+          state: { ...defaultBlock(ctx.blocks, 'overgrowth'), properties: { persistent: 'true' } },
+          assetAlias: null,
+        };
+    ctx.put(vx, cy, vz, res.state, res.assetAlias);
+  }
+};
+
+const applyVineOvergrowth = (
+  ctx: IndexedWeatheringContext,
+  rule: Extract<WeatheringRule, { kind: 'vine_overgrowth' }>,
+): void => {
+  const targetState = rule.target ? ctx.resolve(rule.target, ctx.ownerPath, [0, 0, 0]).state : null;
+  if (rule.into) ctx.resolve(rule.into, ctx.ownerPath, [0, 0, 0]);
+  if (rule.rate === 0) return;
+  scanCells(ctx.size, 2, ctx.size[1] - 2, 1, 1, (x, y, z) => {
+    const v = voxelAt(ctx, x, y, z);
+    if (v <= 0 || isCustomTagged(ctx, x, y, z)) return;
+    if (!matchesOptionalTarget(ctx.blocks, ctx.states[v]!, targetState, 'breachable')) return;
+    if (hash3d(x, y, z, ctx.seed + 83) >= rule.rate * 0.45) return;
+    const outDir = findExteriorOutward(ctx, x, y, z, 'growth');
+    if (outDir)
+      growVineStrand(
+        ctx,
+        x + outDir[0],
+        y,
+        z + outDir[1],
+        rule.into,
+        1 + Math.floor(hash3d(x, y, z, ctx.seed + 89) * rule.height),
+      );
+  });
 };
 
 export const applyWeatheringRules = (
@@ -331,156 +555,9 @@ export const applyWeatheringRules = (
     if (rule.kind === 'ground_moss') applyGroundMoss(ctx, rule);
     else if (rule.kind === 'corner_quoin') applyCornerQuoin(ctx, rule);
     else if (rule.kind === 'chimney_soot') applyChimneySoot(ctx, rule);
-    else applyExtraWeatheringRule(indexed, rule);
+    else if (rule.kind === 'rust_streak') applyRustStreak(ctx, rule);
+    else if (rule.kind === 'wall_breach') applyWallBreach(indexed, rule);
+    else if (rule.kind === 'shattered_glass') applyShatteredGlass(indexed, rule);
+    else applyVineOvergrowth(indexed, rule);
   }
-};
-
-export interface FrameTransform {
-  readonly offset: IntVec3;
-  readonly rotate: BlockRotation;
-  readonly mirrorX: boolean;
-}
-
-export const IDENTITY_FRAME: FrameTransform = {
-  offset: [0, 0, 0],
-  rotate: 0,
-  mirrorX: false,
-};
-
-export const rotatePt = (pt: IntVec3, rotate: BlockRotation): IntVec3 =>
-  applyLinear(pt, { ...IDENTITY_FRAME, rotate });
-
-export const applyLinear = ([x, y, z]: IntVec3, frame: FrameTransform): IntVec3 =>
-  applyFrameScalars(x, y, z, frame, IDENTITY_FRAME.offset);
-
-const applyFrameScalars = (
-  x: number,
-  y: number,
-  z: number,
-  frame: FrameTransform,
-  offset = frame.offset,
-): IntVec3 => {
-  const mx = frame.mirrorX ? -x : x;
-  const [ox, oy, oz] = offset;
-  if (frame.rotate === 90) return [-z + ox, y + oy, mx + oz];
-  if (frame.rotate === 180) return [-mx + ox, y + oy, -z + oz];
-  if (frame.rotate === 270) return [z + ox, y + oy, -mx + oz];
-  return [mx + ox, y + oy, z + oz];
-};
-
-export const applyFrame = (pt: IntVec3, frame: FrameTransform): IntVec3 =>
-  applyFrameScalars(pt[0], pt[1], pt[2], frame);
-
-export const applyFrameFloat = (
-  pt: readonly [number, number, number],
-  frame: FrameTransform,
-): readonly [number, number, number] => applyFrameScalars(pt[0], pt[1], pt[2], frame);
-
-export const transformBlockState = (rawState: BlockState, frame: FrameTransform): BlockState =>
-  turnState(frame.mirrorX ? reflectState(rawState, 'x') : rawState, frame.rotate);
-
-export const composeFrames = (outer: FrameTransform, inner: FrameTransform): FrameTransform => {
-  const rawRotate = outer.mirrorX ? outer.rotate - inner.rotate : outer.rotate + inner.rotate;
-  return {
-    offset: applyFrame(inner.offset, outer),
-    rotate: (((rawRotate % 360) + 360) % 360) as BlockRotation,
-    mirrorX: outer.mirrorX !== inner.mirrorX,
-  };
-};
-
-export const stepOffset = (axis: 'x' | 'y' | 'z', delta: number): IntVec3 =>
-  axis === 'x' ? [delta, 0, 0] : axis === 'y' ? [0, delta, 0] : [0, 0, delta];
-
-export const mirrorFrame = (axis: MirrorAxis, center: number): FrameTransform =>
-  axis === 'x'
-    ? { offset: [center * 2, 0, 0], rotate: 0, mirrorX: true }
-    : { offset: [0, 0, center * 2], rotate: 180, mirrorX: true };
-
-const regionLayer = (kind: RegionOp['op'], end: boolean): 'solid' | 'perimeter' | 'corners' => {
-  if (kind === 'frame') return end ? 'perimeter' : 'corners';
-  if (kind === 'walls' || (kind === 'hollow' && !end)) return 'perimeter';
-  return 'solid';
-};
-
-const visitRegion = (
-  kind: RegionOp['op'],
-  [x0, y0, z0]: IntVec3,
-  [x1, y1, z1]: IntVec3,
-  visit: (x: number, y: number, z: number) => void,
-): void => {
-  // Endpoint strides visit coincident faces once and keep Y/Z/X write order.
-  const xEnds = Math.max(1, x1 - x0);
-  const zEnds = Math.max(1, z1 - z0);
-  for (let y = y0; y <= y1; y++) {
-    const layer = regionLayer(kind, y === y0 || y === y1);
-    const dz = layer === 'corners' ? zEnds : 1;
-    for (let z = z0; z <= z1; z += dz) {
-      const fullRow = layer === 'solid' || (layer === 'perimeter' && (z === z0 || z === z1));
-      const dx = fullRow ? 1 : xEnds;
-      for (let x = x0; x <= x1; x += dx) visit(x, y, z);
-    }
-  }
-};
-
-const makeStateTransformer = (frame: FrameTransform): ((raw: BlockState) => BlockState) => {
-  const cache = new Map<BlockState, BlockState>();
-  return (raw: BlockState): BlockState => {
-    let tx = cache.get(raw);
-    if (tx === undefined) {
-      tx = transformBlockState(raw, frame);
-      cache.set(raw, tx);
-    }
-    return tx;
-  };
-};
-
-type RegionOp = Extract<StructureOp, { op: 'box' | 'hollow' | 'walls' | 'frame' | 'carve' }>;
-export interface PaletteResolution {
-  readonly state: BlockState;
-  readonly assetAlias: string | null;
-}
-export type PreparedPalette = PaletteResolution | ((pos: IntVec3) => PaletteResolution);
-export const CARVED_AIR = Symbol('carved air');
-export type VoxelWrite = BlockState | typeof CARVED_AIR;
-type RegionPut = (pos: IntVec3, state: VoxelWrite, alias: string | null) => void;
-
-const regionWriter = (
-  op: RegionOp,
-  frame: FrameTransform,
-  prepare: (key: string) => PreparedPalette,
-  put: RegionPut,
-): ((pos: IntVec3) => void) => {
-  if (op.op === 'carve') return (pos) => put(pos, CARVED_AIR, null);
-  const material = prepare(op.block);
-  if (typeof material !== 'function') {
-    const transformed = transformBlockState(material.state, frame);
-    return (pos) => put(pos, transformed, material.assetAlias);
-  }
-  const transform = makeStateTransformer(frame);
-  return (pos) => {
-    const resolved = material(pos);
-    put(pos, transform(resolved.state), resolved.assetAlias);
-  };
-};
-
-export const emitRegionOp = (
-  op: RegionOp,
-  fMin: IntVec3,
-  fMax: IntVec3,
-  frame: FrameTransform,
-  prepare: (key: string) => PreparedPalette,
-  put: RegionPut,
-): void => {
-  const min: IntVec3 = [
-    Math.min(fMin[0], fMax[0]),
-    Math.min(fMin[1], fMax[1]),
-    Math.min(fMin[2], fMax[2]),
-  ];
-  const max: IntVec3 = [
-    Math.max(fMin[0], fMax[0]),
-    Math.max(fMin[1], fMax[1]),
-    Math.max(fMin[2], fMax[2]),
-  ];
-  const write = regionWriter(op, frame, prepare, put);
-  visitRegion(op.op, min, max, (x, y, z) => write(applyFrameScalars(x, y, z, frame)));
 };

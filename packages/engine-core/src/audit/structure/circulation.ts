@@ -1,19 +1,19 @@
 import { round2, round4 } from '@ashfox/internal-contracts';
 import type { StructureGrid } from '../../compiler/structure/contract';
-import { DIRS_4 } from '../../compiler/structure/interior/zoneRect';
+import { DIRS4 as DIRS_4 } from '../../compiler/structure/spatial';
 import {
   isStandCell,
   MAX_STEP_HEIGHT,
   physicsStates,
   stepRise,
-} from '../../compiler/structure/meta/blockPhysics';
-import type { PhysicsState } from '../../compiler/structure/meta/collisionBoxes';
+} from '../../compiler/structure/meta/physics';
+import type { PhysicsState } from '../../compiler/structure/meta/physics';
 import {
   classifyFootprintCell,
   classifyRoomCell,
   isEnclosedRoom,
-} from '../../compiler/structure/ops/octagon';
-import type { BlockDescriptor } from '../../compiler/structure/tiles/blocks';
+} from '../../compiler/structure/spatial';
+import type { BlockDescriptor } from '../../compiler/structure/tiles';
 import { stateParts } from '../../project/structure/block';
 import type { PaletteStateMeta } from './paletteMeta';
 

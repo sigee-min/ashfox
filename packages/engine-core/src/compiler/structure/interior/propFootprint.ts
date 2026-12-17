@@ -1,78 +1,25 @@
-import { add3, scale3 } from '../../../math/vec3';
+import { resolveMezzanineYOffset } from './zoneMask';
+import { type ZoneFootprint } from './shellTypes';
 import type { Vec3 } from '../../../model/identity';
+import type { AssetProfile } from '../../assets/contract';
+import { CLOCKWISE_FACING } from '../../../project/structure/facings';
 import {
   MAX_STRUCTURE_DIM,
   type BlockRotation,
   type CardinalFacing,
 } from '../../../project/structure/contract';
-import { CLOCKWISE_FACING } from '../../../project/structure/facings';
-import type { AssetProfile, CellMask } from '../../assets/contract';
-import { northForwardInstanceYaw } from '../gridQuery';
-import { rotatePt as rotateCardinalPt } from '../weather/weathering';
-import { SUBVOXEL_UNITS_PER_BLOCK as U, type InteriorPropSpec } from './contract';
 import {
-  boxCellRange16,
-  effectivePropYaw,
-  propBoxRotation16,
-  rotatedBoxBounds16,
-  type ZoneFootprint,
-} from './zoneRect';
+  SUBVOXEL_UNITS_PER_BLOCK,
+  type InteriorPropSpec,
+  type InteriorRoomInput,
+  type InteriorVolumeSpec,
+} from '../contract';
+
+import { northForwardInstanceYaw } from '../spatial';
+import { add3, scale3 } from '../../../math/vec3';
+import { rotatePt as rotateCardinalPt } from '../ops/transform';
 
 type Placement = Pick<InteriorPropSpec, 'at' | 'facing' | 'rotation_deg' | 'mount_on' | 'against'>;
-
-const compressRows = (
-  counts: Int32Array,
-  stride: number,
-  depth: number,
-  x0: number,
-  z0: number,
-): [number, number, number, number][] => {
-  const out: [number, number, number, number][] = [];
-  const runs = new Map<number, [number, number, number, number]>();
-  for (let i = stride; i < counts.length; i += 1) counts[i]! += counts[i - stride]!;
-  for (let z = 0; z < depth; z += 1) {
-    let active = 0;
-    let first = 0;
-    for (let x = 0; x < stride; x += 1) {
-      if (!active) first = x;
-      active += counts[z * stride + x]!;
-      if (active || x === first) continue;
-      const left = first + x0;
-      const previous = runs.get(left);
-      if (previous?.[2] === x + x0 && previous[3] === z + z0) {
-        previous[3] += 1;
-        continue;
-      }
-      const run: [number, number, number, number] = [left, z + z0, x + x0, z + z0 + 1];
-      runs.set(left, run);
-      out.push(run);
-    }
-  }
-  return out;
-};
-
-/** Merges overlapping footprint strips once in model space. */
-export const modelMask = (profile: AssetProfile): CellMask => {
-  const { min, max } = profile.bounds;
-  const x0 = Math.floor(min[0]);
-  const z0 = Math.floor(min[2]);
-  const width = Math.ceil(max[0]) - x0;
-  const depth = Math.ceil(max[2]) - z0;
-  if (width > MAX_STRUCTURE_DIM + 1 || depth > MAX_STRUCTURE_DIM + 1) return [];
-  if (profile.footprint.length === 1) return profile.footprint;
-  const stride = width + 1;
-  const counts = new Int32Array(stride * (depth + 1));
-  for (const [a, b, c, d] of profile.footprint) {
-    const start = (b - z0) * stride - x0;
-    const end = (d - z0) * stride - x0;
-    counts[start + a]! += 1;
-    counts[start + c]! -= 1;
-    counts[end + a]! -= 1;
-    counts[end + c]! += 1;
-  }
-  return compressRows(counts, stride, depth, x0, z0);
-};
-
 // Grid frames turn clockwise; north-forward mesh yaw is counterclockwise.
 const turnAngle = (placement: Placement): BlockRotation =>
   ((360 - northForwardInstanceYaw(placement.facing, placement.rotation_deg)) %
@@ -92,13 +39,13 @@ export const modelPivot = (profile: AssetProfile, placement: Placement): Vec3 =>
     -min[1],
     back ? depth / 2 - max[2] : -(min[2] + max[2]) / 2,
   ];
-  return scale3(add3(center, rotateCardinalPt(offset, angle)), U);
+  return scale3(add3(center, rotateCardinalPt(offset, angle)), SUBVOXEL_UNITS_PER_BLOCK);
 };
 
 const modelExtents = (profile: AssetProfile, placement: Placement) => {
   const { min, max } = profile.bounds;
   const angle = turnAngle(placement);
-  const origin = scale3(modelPivot(profile, placement), 1 / U);
+  const origin = scale3(modelPivot(profile, placement), 1 / SUBVOXEL_UNITS_PER_BLOCK);
   const l = add3(origin, rotateCardinalPt(min, angle));
   const h = add3(origin, rotateCardinalPt(max, angle));
   return [
@@ -111,7 +58,7 @@ const modelExtents = (profile: AssetProfile, placement: Placement) => {
 
 export const modelVolumes = (profile: AssetProfile, placement: Placement, pivot: Vec3) => {
   const { min, max } = profile.bounds;
-  const origin = scale3(pivot, 1 / U);
+  const origin = scale3(pivot, 1 / SUBVOXEL_UNITS_PER_BLOCK);
   const angle = turnAngle(placement);
   return profile.footprint.map(([a, b, c, d]) => {
     const l = rotateCardinalPt([Math.max(min[0], a), min[1], Math.max(min[2], b)], angle);
@@ -124,6 +71,7 @@ export const modelVolumes = (profile: AssetProfile, placement: Placement, pivot:
 };
 
 /** Snaps a cardinal facing to the nearest 90-deg multiple of deg, returning remainder degrees. */
+
 export const snapRotateFacing = (
   facing: CardinalFacing,
   deg: number,
@@ -197,11 +145,19 @@ const orientedPropBox16 = (
   z: number,
 ) => {
   const [wB, dB] = spec.size ?? [1, 1];
-  const [w16, d16] = [wB * U, dB * U];
-  const origin: Vec3 = [x * U, spec.at[1] * U, z * U];
+  const [w16, d16] = [wB * SUBVOXEL_UNITS_PER_BLOCK, dB * SUBVOXEL_UNITS_PER_BLOCK];
+  const origin: Vec3 = [
+    x * SUBVOXEL_UNITS_PER_BLOCK,
+    spec.at[1] * SUBVOXEL_UNITS_PER_BLOCK,
+    z * SUBVOXEL_UNITS_PER_BLOCK,
+  ];
   const box = orientLocalBox16(
     [0, 0, 0],
-    [localSizeB[0] * U, U, localSizeB[1] * U],
+    [
+      localSizeB[0] * SUBVOXEL_UNITS_PER_BLOCK,
+      SUBVOXEL_UNITS_PER_BLOCK,
+      localSizeB[1] * SUBVOXEL_UNITS_PER_BLOCK,
+    ],
     origin,
     w16,
     d16,
@@ -236,7 +192,12 @@ export const orientedPropFootprint = (
     orientedPropBox16(spec, localSizeB, facing, x, z),
   );
   return {
-    bounds: [rx0 / U, rz0 / U, rx1 / U, rz1 / U] as const,
+    bounds: [
+      rx0 / SUBVOXEL_UNITS_PER_BLOCK,
+      rz0 / SUBVOXEL_UNITS_PER_BLOCK,
+      rx1 / SUBVOXEL_UNITS_PER_BLOCK,
+      rz1 / SUBVOXEL_UNITS_PER_BLOCK,
+    ] as const,
     facing: rotation.facing,
     cardinal: rotation.remDeg === 0,
   };
@@ -320,4 +281,151 @@ export const propFootprintCoords = (
     for (let cx = cx0; cx <= cx1; cx += 1) if (!mask || mask[index++]) out.push([cx, cz]);
   }
   return out;
+};
+
+export const walkingSurfaceY = (room: InteriorRoomInput, zone?: InteriorVolumeSpec): number => {
+  const floorY = room.bounds_from[1] + 1;
+  if (zone?.kind === 'platform' || zone?.kind === 'sunken') {
+    return floorY + zone.height_16 / SUBVOXEL_UNITS_PER_BLOCK;
+  }
+  if (zone?.kind === 'mezzanine') return floorY + resolveMezzanineYOffset(room, zone.y_offset_b);
+  return floorY;
+};
+
+interface RotatableBox16 {
+  readonly from_16: readonly [number, number, number];
+  readonly to_16: readonly [number, number, number];
+  readonly pivot_16?: readonly [number, number, number];
+  readonly rotation_y_deg?: number;
+}
+
+export const effectivePropYaw = (deg = 0): number => (Math.abs(deg) > 0.01 ? deg : 0);
+
+export const propBoxRotation16 = (
+  pivot16: readonly [number, number, number],
+  rotationYDeg: number,
+): Pick<RotatableBox16, 'rotation_y_deg' | 'pivot_16'> => {
+  const yaw = effectivePropYaw(rotationYDeg);
+  return yaw !== 0 ? { rotation_y_deg: yaw, pivot_16: pivot16 } : {};
+};
+
+const QUARTER_TURN_COS_SIN: readonly (readonly [number, number])[] = [
+  [1, 0],
+  [0, 1],
+  [-1, 0],
+  [0, -1],
+];
+
+const exactQuarterTurn = (deg: number): 0 | 1 | 2 | 3 | null => {
+  if (!Number.isFinite(deg)) return null;
+  const turns = Math.round(deg / 90);
+  if (turns * 90 !== deg) return null;
+  return (((turns % 4) + 4) % 4) as 0 | 1 | 2 | 3;
+};
+
+const quarterTurnBounds16 = (
+  x0: number,
+  z0: number,
+  x1: number,
+  z1: number,
+  px: number,
+  pz: number,
+  turn: 0 | 1 | 2 | 3,
+): readonly [number, number, number, number] => {
+  const [loX, hiX] = x0 <= x1 ? [x0, x1] : [x1, x0];
+  const [loZ, hiZ] = z0 <= z1 ? [z0, z1] : [z1, z0];
+  if (turn === 1) return [px - (hiZ - pz), pz + (loX - px), px - (loZ - pz), pz + (hiX - px)];
+  if (turn === 2) return [px - (hiX - px), pz - (hiZ - pz), px - (loX - px), pz - (loZ - pz)];
+  if (turn === 3) return [px + (loZ - pz), pz - (hiX - px), px + (hiZ - pz), pz - (loX - px)];
+  return [loX, loZ, hiX, hiZ];
+};
+
+export const boxYawCosSin = (deg?: number): readonly [number, number] => {
+  const angle = deg ?? 0;
+  if (!Number.isFinite(angle)) return [1, 0];
+  const turn = exactQuarterTurn(angle);
+  if (turn !== null) return QUARTER_TURN_COS_SIN[turn]!;
+  const rad = ((angle % 360) * Math.PI) / 180;
+  return [Math.cos(rad), Math.sin(rad)];
+};
+
+export const rotateBoxCorner = (
+  x: number,
+  y: number,
+  z: number,
+  pivot: readonly [number, number, number] | undefined,
+  cos: number,
+  sin: number,
+): readonly [number, number, number] => {
+  if (!pivot || (cos === 1 && sin === 0)) return [x, y, z];
+  const [dx, dz] = [x - pivot[0], z - pivot[2]];
+  return [pivot[0] + dx * cos - dz * sin, y, pivot[2] + dx * sin + dz * cos];
+};
+
+export const rotatedBoxBounds16 = (
+  box: RotatableBox16,
+): readonly [number, number, number, number] => {
+  const [x0, , z0] = box.from_16;
+  const [x1, , z1] = box.to_16;
+  const deg = box.rotation_y_deg ?? 0;
+  if (!box.pivot_16) return [x0, z0, x1, z1];
+  const turn = exactQuarterTurn(deg);
+  const [px, , pz] = box.pivot_16;
+  if (turn !== null) return quarterTurnBounds16(x0, z0, x1, z1, px, pz, turn);
+  const [cos, sin] = boxYawCosSin(deg);
+  let [minX, minZ, maxX, maxZ] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const cx of [x0, x1]) {
+    for (const cz of [z0, z1]) {
+      const rx = px + (cx - px) * cos - (cz - pz) * sin;
+      const rz = pz + (cx - px) * sin + (cz - pz) * cos;
+      minX = Math.min(minX, rx);
+      minZ = Math.min(minZ, rz);
+      maxX = Math.max(maxX, rx);
+      maxZ = Math.max(maxZ, rz);
+    }
+  }
+  return [minX, minZ, maxX, maxZ];
+};
+
+const rotatedEdgeRoundoff16 = (box: RotatableBox16): readonly [number, number] => {
+  if (!box.pivot_16 || exactQuarterTurn(box.rotation_y_deg ?? 0) !== null) return [0, 0];
+  const [px, , pz] = box.pivot_16;
+  const [x0, , z0] = box.from_16;
+  const [x1, , z1] = box.to_16;
+  const dx = Math.max(Math.abs(x0 - px), Math.abs(x1 - px));
+  const dz = Math.max(Math.abs(z0 - pz), Math.abs(z1 - pz));
+  const localError = 8 * Number.EPSILON * (dx + dz);
+  return [
+    localError + 2 * Number.EPSILON * Math.abs(px),
+    localError + 2 * Number.EPSILON * Math.abs(pz),
+  ];
+};
+
+const snapGridEdge16 = (edge: number, roundoff: number): number => {
+  if (roundoff === 0) return edge;
+  const u = SUBVOXEL_UNITS_PER_BLOCK;
+  const line = (Math.round(edge / u) || 0) * u;
+  return Math.abs(edge - line) <= roundoff ? line : edge;
+};
+
+const firstCell16 = (edge: number): number => {
+  const u = SUBVOXEL_UNITS_PER_BLOCK;
+  const cell = Math.floor(edge / u);
+  return cell * u > edge ? cell - 1 : cell === 0 ? 0 : cell;
+};
+
+const lastCell16 = (edge: number): number => {
+  const cell = firstCell16(edge);
+  return cell * SUBVOXEL_UNITS_PER_BLOCK === edge ? cell - 1 : cell;
+};
+
+export const boxCellRange16 = (box: RotatableBox16): readonly [number, number, number, number] => {
+  const [rx0, rz0, rx1, rz1] = rotatedBoxBounds16(box);
+  const [errX, errZ] = rotatedEdgeRoundoff16(box);
+  return [
+    firstCell16(snapGridEdge16(rx0, errX)),
+    firstCell16(snapGridEdge16(rz0, errZ)),
+    lastCell16(snapGridEdge16(rx1, errX)),
+    lastCell16(snapGridEdge16(rz1, errZ)),
+  ];
 };

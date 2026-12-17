@@ -15,7 +15,7 @@ export const fixtureProfile = (
   );
 import { resolveCivilProfiles } from '../../src/compiler/world/civilProfiles';
 import { resolveStampKits } from '../../src/compiler/world/stampKits';
-import { resolveStructureCatalog } from '../../src/compiler/structure/tiles/catalog';
+import { resolveStructureCatalog } from '../../src/compiler/structure/tiles';
 import { createRecordScope } from '../../src/project/stdlib/records';
 import { STD_INDEX } from './defaults';
 import { testCameraResolver } from './camera';

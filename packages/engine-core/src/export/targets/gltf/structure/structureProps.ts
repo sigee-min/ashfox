@@ -1,4 +1,4 @@
-import { propFaceBounds } from '../../../../compiler/structure/mesh/faceBounds';
+import { propFaceBounds } from '../../../../compiler/structure/mesh/atlasTiles';
 import type { StructureProduct } from '../../../../compiler/structure/contract';
 import type { ProjectDocument, SceneNode } from '../../../../model';
 import type { CompiledModel } from '../../../../model/compiled';
