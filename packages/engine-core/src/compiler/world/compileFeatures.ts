@@ -3,7 +3,7 @@ import type { WorldSourceUnit } from '../../project/world/contract';
 import { quantizeVoxelHeights } from './biome';
 import { gradeBridgeApproaches } from './bridgeApproach';
 import type { compileSubterraneanCaves } from './subterranean';
-import { detectWaterfalls } from './carve';
+import { detectWaterfalls, type WorldHydrologyResult } from './hydrology';
 import type { WorldCompiledCave, WorldCompiledSettlement } from './contract';
 import { attachRoadSurfacesToCaves, enforceCaveOverburden } from './subExtras';
 import { buildCaveTunnelShortcuts, isInsideTunnelOverburden } from './tunnelRoute';
@@ -11,7 +11,6 @@ import { applyProtectedCragFracture } from './cragFracture';
 import { detectRoadCrossings } from './crossings';
 import { softenZonePatrolTerrains } from './encounters';
 import { computeHorizonSkylight } from './erosion';
-import type { compileHydrology } from './hydrology';
 import { compileLandmarks } from './landmark';
 import type { compileRoadNetwork } from './layout';
 import { compileExplicitBridges } from './poi';
@@ -23,7 +22,7 @@ const compileRoadFeatures = (
   gridSize: number,
   size: number,
   cellSize: number,
-  hydro: ReturnType<typeof compileHydrology>,
+  hydro: WorldHydrologyResult,
   layout: WorldFeaturesLayout,
   caves: readonly WorldCompiledCave[],
 ) => {
@@ -75,7 +74,7 @@ const prepareTerrainForQuantize = (
   gridSize: number,
   size: number,
   cellSize: number,
-  hydro: ReturnType<typeof compileHydrology>,
+  hydro: WorldHydrologyResult,
   settlements: readonly WorldCompiledSettlement[],
   lockedPads: Uint8Array,
   roadMask: Float32Array,
@@ -102,7 +101,10 @@ const prepareTerrainForQuantize = (
     size,
   );
   quantizeVoxelHeights(heights);
-  return { caves: enforceCaveOverburden(caves, heights, gridSize, size), cavePortalMask };
+  return {
+    caves: enforceCaveOverburden(caves, heights, gridSize, size),
+    cavePortalMask,
+  };
 };
 
 const finalizeCompiledSettlements = (
@@ -111,7 +113,7 @@ const finalizeCompiledSettlements = (
     readonly floodFloor?: Float32Array;
   },
   heights: Float32Array,
-  hydro: ReturnType<typeof compileHydrology>,
+  hydro: WorldHydrologyResult,
   source: WorldSourceUnit,
   gridSize: number,
   size: number,
@@ -167,7 +169,7 @@ export const compileWorldFeatures = (
   gridSize: number,
   size: number,
   cellSize: number,
-  hydro: ReturnType<typeof compileHydrology>,
+  hydro: WorldHydrologyResult,
   layout: WorldFeaturesLayout,
 ) => {
   const { caves, cavePortalMask } = prepareTerrainForQuantize(

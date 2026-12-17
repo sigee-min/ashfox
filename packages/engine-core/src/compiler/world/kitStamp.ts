@@ -1,5 +1,5 @@
 import type { StampKits } from './stampKits';
-import { buildLotColliders } from './village/lotColliders';
+import { buildLotColliders } from './village/groundworks';
 import { columnCoordinate, worldLod0ColumnGrid } from './columnGrid';
 import {
   columnLevel,
@@ -76,7 +76,11 @@ export function* kitColumns(grid: PlacementTerrain, stamp: WorldKitStamp) {
   for (const cell of cellsFor(grid, stamp)) {
     const x = coord(cell.x),
       z = coord(cell.z);
-    yield { x: Math.floor(x), z: Math.floor(z), height: columnLevel(grid, x, z) };
+    yield {
+      x: Math.floor(x),
+      z: Math.floor(z),
+      height: columnLevel(grid, x, z),
+    };
   }
 }
 export const kitLevel = (grid: PlacementTerrain, stamp: WorldKitStamp) => {
@@ -107,7 +111,13 @@ const fitFort = (
       const baseY = kitLevel(grid, frame);
       const stamp = { ...frame, position: [x, baseY, z] as const };
       reason = resolver.reserveStructure(
-        { ...stamp, alias, settlement: owner, padElevation: baseY, maxClearanceDelta: 0 },
+        {
+          ...stamp,
+          alias,
+          settlement: owner,
+          padElevation: baseY,
+          maxClearanceDelta: 0,
+        },
         ref,
         undefined,
         kitColumns(grid, stamp),

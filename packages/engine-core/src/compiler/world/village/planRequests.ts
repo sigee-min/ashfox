@@ -1,5 +1,13 @@
-import { buildPlacementBasements, buildPlacementSubSockets } from './planBasements';
-import type { WorldCompiledParcel, WorldSiteRejection, WorldStructureCatalog } from '../contract';
+import type {
+  WorldCompiledParcel,
+  WorldPlacementBasement,
+  WorldPlacementFrame,
+  WorldSiteRejection,
+  WorldStructureCatalog,
+  WorldStructureRef,
+  WorldSubterraneanSocket,
+} from '../contract';
+import { placementWorldDirection, placementWorldPoint } from '../footprint';
 import { failWorldBounds, failWorldLayout } from '../../../project/world/parseSpec';
 import {
   createSettlementAliasAllocator,
@@ -27,6 +35,61 @@ import {
   type SitePlanCtx,
 } from './siteCheck';
 import { assertTowerHeight } from './towerStack';
+
+const buildPlacementBasements = (
+  alias: string,
+  footprint: readonly [number, number],
+  structureRef: WorldStructureRef | undefined,
+  frame: WorldPlacementFrame,
+  padElevation: number,
+): readonly WorldPlacementBasement[] => {
+  const [x, y, z] = frame.position;
+  const { facingDeg } = frame;
+  const out: WorldPlacementBasement[] = (structureRef?.subterraneanVolumes ?? []).map((v) => {
+    const [cx, , cz] = placementWorldPoint(frame, [
+      (v.min[0] + v.max[0]) * 0.5,
+      0,
+      (v.min[2] + v.max[2]) * 0.5,
+    ]);
+    return {
+      alias,
+      center: [cx, cz],
+      facingDeg,
+      halfExtents: [
+        Math.max(0.5, (v.max[0] - v.min[0]) * 0.5),
+        Math.max(0.5, (v.max[2] - v.min[2]) * 0.5),
+      ],
+      minY: y + v.min[1],
+      maxY: y + v.max[1],
+    };
+  });
+  if (out.length === 0 && y < padElevation - 0.5) {
+    out.push({
+      alias,
+      center: [x, z],
+      facingDeg,
+      halfExtents: [footprint[0] * 0.5, footprint[1] * 0.5],
+      minY: y,
+      maxY: padElevation,
+    });
+  }
+  return out;
+};
+
+const buildPlacementSubSockets = (
+  alias: string,
+  structureRef: WorldStructureRef | undefined,
+  frame: WorldPlacementFrame,
+): readonly WorldSubterraneanSocket[] =>
+  (structureRef?.subterraneanSockets ?? []).map((sk) => {
+    const [nx, , nz] = placementWorldDirection(frame, sk.normal);
+    return {
+      placementAlias: alias,
+      id: sk.id,
+      position: placementWorldPoint(frame, sk.position),
+      outwardDir: [nx, nz],
+    };
+  });
 
 const makePlacementEntry = (
   settlementName: string,
@@ -66,7 +129,12 @@ const makePlacementEntry = (
       ...(subVols.length > 0 ? { subterraneanVolumes: subVols } : {}),
       ...(subSocks.length > 0 ? { subterraneanSockets: subSocks } : {}),
       ...(req.towerStack
-        ? { stack: { levels: req.towerStack.levels, frame: req.towerStack.frame } }
+        ? {
+            stack: {
+              levels: req.towerStack.levels,
+              frame: req.towerStack.frame,
+            },
+          }
         : {}),
     },
     doorThreshold: door,
@@ -177,7 +245,10 @@ const frontageCandidates = (ctx: SitePlanCtx, req: BuildingRequest): ScoredSiteC
 function* openGroundCandidates(ctx: SitePlanCtx, req: BuildingRequest): Generator<SiteCandidate> {
   for (const at of openGroundPoints(ctx.spec.at, ctx.spec.radius, ctx.plazaCenter, ctx.env.size)) {
     const facing = req.facingDeg ?? facingToward(at, ctx.plazaCenter);
-    yield { site: siteBoxAt(ctx.env, at[0], at[1], facing, req), street: OPEN_GROUND };
+    yield {
+      site: siteBoxAt(ctx.env, at[0], at[1], facing, req),
+      street: OPEN_GROUND,
+    };
   }
 }
 

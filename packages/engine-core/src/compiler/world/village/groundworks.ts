@@ -1,5 +1,10 @@
 import type { WorldCompiledLane } from '../contract';
-import type { WorldCompiledRetainingWall, WorldCompiledStaircase } from '../contractCivil';
+import type {
+  WorldCompiledFortification,
+  WorldCompiledRetainingWall,
+  WorldCompiledStaircase,
+  WorldInfrastructureCollider,
+} from '../contractCivil';
 import { distToPolyline2d } from '../landUse';
 import type { Xz } from './contract';
 
@@ -96,3 +101,61 @@ export const traceStaircases = (
   levelAt: GroundLevelAt,
 ): readonly WorldCompiledStaircase[] =>
   lanes.filter((l) => l.isStepped).flatMap((l) => laneStairs(l, levelAt));
+
+const segCollider = (
+  id: string,
+  kind: WorldInfrastructureCollider['kind'],
+  a: Xz,
+  b: Xz,
+  botY: number,
+  topY: number,
+  thickness: number,
+): WorldInfrastructureCollider => {
+  const dx = b[0] - a[0];
+  const dz = b[1] - a[1];
+  const len = Math.max(0.5, Math.hypot(dx, dz));
+  const halfH = Math.max(0.5, (topY - botY) * 0.5);
+  return {
+    id,
+    kind,
+    center: [(a[0] + b[0]) * 0.5, botY + halfH, (a[1] + b[1]) * 0.5],
+    halfExtents: [thickness * 0.5, halfH, len * 0.5],
+    yawDeg: ((Math.atan2(dx, dz) * 180) / Math.PI + 360) % 360,
+  };
+};
+
+/** Box colliders for settlement retaining walls, curtain walls, towers and gate lintels. */
+export const buildLotColliders = (
+  walls: readonly WorldCompiledRetainingWall[],
+  fort: WorldCompiledFortification | undefined,
+): readonly WorldInfrastructureCollider[] => {
+  const out: WorldInfrastructureCollider[] = walls.map((w) =>
+    segCollider(`col_${w.id}`, 'retaining_wall', w.start, w.end, w.bottomY, w.topY, w.thickness),
+  );
+  if (!fort) return out;
+  for (const ws of fort.wallSegments) {
+    out.push(
+      segCollider(`col_${ws.id}`, 'wall', ws.start, ws.end, ws.baseY, ws.topY, ws.thickness),
+    );
+  }
+  for (const t of fort.towers) {
+    const halfH = Math.max(1, (t.topY - t.baseY) * 0.5);
+    out.push({
+      id: `col_${t.id}`,
+      kind: 'tower',
+      center: [t.pos[0], t.baseY + halfH, t.pos[1]],
+      halfExtents: [t.radius, halfH, t.radius],
+      yawDeg: 0,
+    });
+  }
+  for (const g of fort.gatehouses) {
+    out.push({
+      id: `col_${g.id}_lintel`,
+      kind: 'gate_lintel',
+      center: [g.pos[0], g.baseY + 8.0, g.pos[1]],
+      halfExtents: [g.portalWidth * 0.5 + 1.0, 2.5, 2.2],
+      yawDeg: g.facingDeg,
+    });
+  }
+  return out;
+};

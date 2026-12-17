@@ -1,9 +1,7 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { WorldLake } from './contract';
+import { D8_DX, D8_DZ } from './hydroFlow';
 import { gridWorldCoord } from './noise';
-
-const D8_DX = new Int8Array([-1, 0, 1, -1, 1, -1, 0, 1]);
-const D8_DZ = new Int8Array([-1, -1, -1, 0, 0, 1, 1, 1]);
 
 export interface LakeSeed {
   readonly lake: Omit<WorldLake, 'waterLevel'>;

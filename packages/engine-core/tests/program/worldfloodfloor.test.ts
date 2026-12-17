@@ -1,6 +1,5 @@
 import { testBridgeProfiles } from '../support/look';
 import { mock } from 'node:test';
-import { runHydrologyStage } from '../../src/compiler/world/compileWater';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
 import assert from 'node:assert/strict';
@@ -408,22 +407,19 @@ const compileCountingFloors = (source: ReturnType<typeof shore>, expected: numbe
 };
 
 const compileWithReferenceFloor = (source: ReturnType<typeof shore>) => {
-  const stage = runHydrologyStage;
-  const eager: typeof stage = (unit, macro, relief) => {
-    const { hydro } = stage(unit, macro, relief);
-    const floodFloor = referenceFloodFloorGrid(
-      macro.heights,
-      hydro.waterLevel,
-      unit.terrain.seaLevel,
-      macro.gridSize,
-      macro.cellSize,
-    );
-    return { hydro, floodFloor };
-  };
   const getter = mock.getter(
-    require('../../src/compiler/world/compileWater'),
-    'runHydrologyStage',
-    () => eager,
+    require('../../src/compiler/world/hydroSite'),
+    'computeFloodFloorGrid',
+    () =>
+      (
+        heights: Float32Array,
+        waterLevel: Float32Array,
+        _riverMask: Float32Array,
+        seaLevel: number,
+        gridSize: number,
+        cellSize: number,
+      ) =>
+        referenceFloodFloorGrid(heights, waterLevel, seaLevel, gridSize, cellSize),
   );
   try {
     return compileTestWorld(source);

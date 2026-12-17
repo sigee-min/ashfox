@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { detectWaterfalls } from '../../src/compiler/world/carve';
+import { detectWaterfalls } from '../../src/compiler/world/hydrology';
 import { DRY_WATER_LEVEL } from '../../src/compiler/world/waterSurface';
 import { compileHydrology } from '../../src/compiler/world/hydrology';
 import { buildOceanMask } from '../../src/compiler/world/hydroFlow';

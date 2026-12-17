@@ -17,9 +17,11 @@ import type { WorldProduct } from './contract';
 import { compileWorldFloraFields } from './flora/product';
 import { compileWorldZones } from './encounters';
 import { applyTerrainErosion } from './erosion';
-import { compileWorldWater, runHydrologyStage, type WorldHydrologyResult } from './compileWater';
+import { compileHydrology, type WorldHydrologyResult } from './hydrology';
+import { applyPreHydrologySiteEnvelopes, computeFloodFloorGrid } from './hydroSite';
+import { resolveWorldWaterBodies } from './waterLook';
 import { buildWorldLandUseMask } from './landUse';
-import { compileRoadNetwork } from './layout';
+import { compileRoadNetwork, hasRoadNetwork } from './layout';
 import { generateWorldScatter } from './scatter';
 import { generateMacroTerrain } from './macro';
 import { compileNavGraph } from './navGraph';
@@ -30,7 +32,7 @@ import {
   prepareVillageSurfaces,
   type VillageTerrainEnv,
 } from './village';
-import { compileWorldLivingState } from './compileLivingState';
+import { collectStructureLighting, compileLivingWorldState } from './worldState';
 import { assertTreePoiClearance, assertWorldTreeImports, importedTreeSpecies } from './treeImports';
 import type { WorldTreeCatalog } from './treeVariant';
 import { assertWorldNaturalImports } from './naturalImports';
@@ -359,7 +361,10 @@ const compileLayoutFeatures = (
   const settlements = attachFortKits(raw.settlements, kit, pass.env, resolver, stampKits.fort);
   const layout = { ...raw, settlements, bridges };
   const planned = compileLayoutCivilBlocks(source, inputs.file, structures, pass, layout, bio);
-  const civil = { ...planned, civilBlocks: resolver.addCivil(planned.civilBlocks).civilBlocks };
+  const civil = {
+    ...planned,
+    civilBlocks: resolver.addCivil(planned.civilBlocks).civilBlocks,
+  };
   const pois = compileExplicitPois(source, resolver, pass.env.fixtures);
   assertTreePoiClearance(source, pois, settlements, raw.roads, pass.env, inputs.file);
   reserveExplicitPois(source, pois, resolver, pass.env.fixtures, inputs.file);
@@ -399,7 +404,35 @@ const compileTerrainLayout = (
   inputs: WorldCompileInputs,
   highRelief: boolean,
 ) => {
-  const { hydro, ...protection } = runHydrologyStage(source, macro, highRelief);
+  const { gridSize, cellSize, heights, moisture } = macro;
+  const { size, seaLevel, hydrology, edge } = source.terrain;
+  const siteLocked = applyPreHydrologySiteEnvelopes(source, heights, gridSize, size, cellSize);
+  const hydro = compileHydrology(
+    heights,
+    moisture,
+    gridSize,
+    size,
+    cellSize,
+    seaLevel,
+    hydrology,
+    edge,
+    siteLocked,
+    highRelief,
+  );
+  const needsFloodFloor =
+    source.settlements.length > 0 || source.boulevards.length > 0 || hasRoadNetwork(source);
+  const protection = needsFloodFloor
+    ? {
+        floodFloor: computeFloodFloorGrid(
+          heights,
+          hydro.waterLevel,
+          hydro.riverMask,
+          seaLevel,
+          gridSize,
+          cellSize,
+        ),
+      }
+    : {};
   const lockedPads = new Uint8Array(macro.gridSize * macro.gridSize);
   const pass = compileSettlementAndRoadPass(source, macro, hydro, protection, lockedPads, inputs);
   const layout = compileLayoutFeatures(source, macro, sediment, hydro, protection, pass, inputs);
@@ -463,7 +496,34 @@ export const compileWorld = (source: WorldSourceUnit, inputs: WorldCompileInputs
   const { macro, compiled } = compileGroundLayer(source, inputs);
   const play = compileWorldPlayLayer(source, macro, compiled);
   const { hydro, feat, settlements, catalogs } = compiled;
-  const living = compileWorldLivingState(inputs, compiled, play, catalogs.structures);
+  const living = compileLivingWorldState(
+    inputs.look,
+    inputs.ambient,
+    inputs.ambience,
+    {
+      fixtures: compiled.fixtures,
+      heightfield: play.heightfield,
+      settlements,
+      bridges: feat.bridges,
+      civilBlocks: compiled.civil.civilBlocks,
+    },
+    feat.pois,
+    feat.landmarks,
+    compiled.scatters,
+    {
+      presentClimates: play.presentClimates,
+      themes: inputs.civilProfiles.themes,
+      rivers: hydro.rivers,
+      waterfalls: feat.waterfalls,
+      shoreMasks: hydro,
+      boulevards: compiled.boulevards,
+      steadyLights:
+        compiled.boulevards.length > 0 &&
+        inputs.civilProfiles.themes.boulevard.features.steady_lights,
+    },
+    feat.caves,
+    collectStructureLighting(settlements, catalogs.structures),
+  );
   return checkedWorld(inputs.file, {
     kind: 'world',
     curbProfile: compiled.curbProfile,
@@ -473,7 +533,7 @@ export const compileWorld = (source: WorldSourceUnit, inputs: WorldCompileInputs
     source,
     look: inputs.look,
     cameraViews,
-    water: compileWorldWater(
+    water: resolveWorldWaterBodies(
       source,
       { heightfield: play.heightfield, ...hydro, ...feat, settlements },
       inputs.water,

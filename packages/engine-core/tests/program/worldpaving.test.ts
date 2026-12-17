@@ -12,7 +12,7 @@ import {
   prepareLaneGrade,
 } from '../../src/compiler/world/village/curbing';
 import { compileVillageLanes } from '../../src/compiler/world/village/lanes';
-import { prepareVillageSurfaces } from '../../src/compiler/world/village/orchestrate';
+import { prepareVillageSurfaces } from '../../src/compiler/world/village';
 import { WorldInputError } from '../../src/project/world';
 import {
   ASPHALT_SURFACE,

@@ -1,8 +1,9 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { WorldHydrologySpec, WorldTerrainEdge } from '../../project/world/contract';
-import type { WorldLake, WorldRiver } from './contract';
+import type { WorldCompiledCave, WorldLake, WorldRiver, WorldWaterfall } from './contract';
 import { BLOCKED_RECEIVER, buildOceanMask, computeFlowAccum, priorityFloodFill } from './hydroFlow';
 import { carveTerminusPond, extractLakes, lakeWorkspace, type LakeSeed } from './hydroLakes';
+import { detectCenoteWaterfalls } from './subExtras';
 import { WATER_FLUSH_OFFSET as FLUSH_OFFSET, DRY_WATER_LEVEL } from './waterSurface';
 import { gridWorldCoord } from './noise';
 import {
@@ -14,7 +15,7 @@ import {
   type RiverStep,
 } from './hydrologyProfile';
 
-interface HydrologyResult {
+export interface WorldHydrologyResult {
   readonly lakes: readonly WorldLake[];
   readonly rivers: readonly WorldRiver[];
   readonly lakeMask: Uint8Array;
@@ -109,7 +110,11 @@ const hasSeaTerminus = (cur: number, ctx: RiverTraceCtx): boolean =>
   ctx.edge === 'ocean' && (ctx.oceanMask[cur] === 1 || ctx.preCarveHeights[cur]! <= ctx.seaLevel);
 
 type RiverEnd =
-  | { readonly kind: 'water' | 'confluence'; readonly idx: number; readonly height: number }
+  | {
+      readonly kind: 'water' | 'confluence';
+      readonly idx: number;
+      readonly height: number;
+    }
   | { readonly kind: 'edge' | 'flat' };
 
 const planRiverPath = (
@@ -335,7 +340,7 @@ export const compileHydrology = (
   edge: WorldTerrainEdge,
   lockedPads: Uint8Array,
   highReliefOverride?: boolean,
-): HydrologyResult => {
+): WorldHydrologyResult => {
   const count = gridSize * gridSize;
 
   const oceanMask =
@@ -378,4 +383,42 @@ export const compileHydrology = (
     cellCount,
   }));
   return { ...masks, lakes, rivers };
+};
+
+/** Detects pure geometric waterfalls plus coupled cenote skylight waterfall plunges. */
+export const detectWaterfalls = (
+  rivers: readonly WorldRiver[],
+  caves: readonly WorldCompiledCave[] = [],
+  waterLevel?: Float32Array,
+  gridSize = 0,
+  size = 0,
+): readonly WorldWaterfall[] => {
+  const out: WorldWaterfall[] = [];
+  for (const r of rivers) {
+    let lastIdx = -6;
+    for (let i = 0; i + 2 < r.points.length; i += 1) {
+      if (i - lastIdx < 5) continue;
+      const top = r.points[i]!;
+      const bot = r.points[Math.min(r.points.length - 1, i + 3)]!;
+      const drop = top[1] - bot[1];
+      const horiz = Math.hypot(bot[0] - top[0], bot[2] - top[2]);
+      if (drop >= 4 && horiz <= Math.max(8, drop * 1.6)) {
+        lastIdx = i;
+        const len = Math.max(1e-4, horiz);
+        out.push({
+          id: `${r.id}_fall_${out.length + 1}`,
+          riverId: r.id,
+          top,
+          bottom: bot,
+          width: r.width,
+          drop,
+          direction: [(bot[0] - top[0]) / len, (bot[2] - top[2]) / len],
+        });
+      }
+    }
+  }
+  if (waterLevel && gridSize > 0 && size > 0 && caves.length > 0) {
+    out.push(...detectCenoteWaterfalls(caves, rivers, waterLevel, gridSize, size));
+  }
+  return out;
 };

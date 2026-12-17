@@ -1,5 +1,5 @@
 import { tagMatcher } from '../../assets/tagQuery';
-import type { SettlementTheme, WorldCompiledParcel, WorldStructureCatalog } from '../contract';
+import type { SettlementTheme, WorldStructureCatalog } from '../contract';
 import type {
   WorldSettlementPalette,
   WorldSettlementSpec,
@@ -15,7 +15,6 @@ import {
   gridCellIndex,
   isPointDryAndInBounds,
   sampleBaseHeight,
-  type GameplayAnchor,
   type PlannedPlacementEntry,
   type PlannedVillage,
   type StreetGraphPlan,
@@ -35,11 +34,10 @@ import {
   type UnplacedRequest,
 } from './planRequests';
 import { inferSettlementTier, villageProfile, isExpandedVillage } from './profiles';
-
 import { resolvePlazaCenter, type ExplicitBuildingDisc } from './streetContext';
 import { solveStreetGraph } from './streetGraph';
 import { detourGraphEdgesAroundEntries } from './streetDetour';
-import type { SitePlanCtx } from './siteCheck';
+import { type SitePlanCtx } from './siteCheck';
 import { LocalSites } from './localSites';
 import { planningContext, type IncomingRoadRef } from './planningContext';
 
@@ -64,25 +62,6 @@ const settlementReach = (
     );
   return Math.round(Math.max(spec.radius, ...placedReach));
 };
-
-interface PlannedVillageBundle {
-  readonly propDensity: number;
-  readonly spec: WorldSettlementSpec;
-  readonly effectiveVillage: WorldVillageSpec;
-  readonly structures: WorldStructureCatalog;
-  readonly tier: ReturnType<typeof inferSettlementTier>;
-  readonly theme: SettlementTheme;
-  readonly fortified: boolean;
-  readonly gradeArea: PlazaGradeArea;
-  readonly plazaElevation: number;
-  readonly anchors: readonly GameplayAnchor[];
-  readonly graph: StreetGraphPlan;
-  readonly parcels: readonly WorldCompiledParcel[];
-  readonly entries: readonly PlannedPlacementEntry[];
-  readonly infra: ReturnType<typeof compileSettlementInfrastructure>;
-  readonly farmPlots: PlannedVillage['farmPlots'];
-  readonly placement: PlannedVillage['placement'];
-}
 
 const gradeWidths = (
   spec: WorldSettlementSpec,
@@ -111,47 +90,17 @@ const densityPlan = (
   propDensity: number,
 ): Pick<PlannedVillage, 'dressing' | 'propDensity'> => {
   if (explicit) return { dressing: explicit };
-  return { propDensity, dressing: propDensity < 1 ? 'low' : propDensity > 1 ? 'high' : 'medium' };
-};
-const buildPlannedVillage = (b: PlannedVillageBundle): PlannedVillage => {
-  const v = b.effectiveVillage;
-  const radius = settlementReach(b.spec, b.gradeArea.plazaCenter, b.entries);
-  const expanded = isExpandedVillage(b.spec);
-  const safeZone =
-    b.spec.safeZone > b.spec.radius * 1.25
-      ? b.spec.safeZone
-      : expanded
-        ? Math.min(radius + 4, Math.max(b.spec.safeZone, 36))
-        : Math.max(b.spec.safeZone, radius);
   return {
-    name: b.spec.name,
-    span: b.spec.span,
-    at: b.spec.at,
-    ...b.gradeArea,
-    radius,
-    safeZone,
-    theme: b.theme,
-    center: v.center,
-    ...densityPlan(v.dressing, b.spec.village ? b.propDensity : 0),
-    tier: b.tier,
-    fortified: b.fortified,
-    palette: resolveDistrictPalette(b.spec, b.theme),
-    infill: v.infill ?? true,
-    plazaElevation: b.plazaElevation,
-    mainAxisDeg: b.graph.vistaAxisDeg,
-    ...(b.graph.vistaTarget ? { vistaTarget: b.graph.vistaTarget } : {}),
-    streetGraph: b.graph,
-    parcels: b.parcels,
-    entries: b.entries,
-    retainingWalls: b.infra.retainingWalls,
-    ...(b.infra.fortification ? { fortification: b.infra.fortification } : {}),
-    quays: b.infra.quays,
-    farmPlots: b.farmPlots,
-    authoredRadius: b.spec.radius,
-    placement: b.placement,
-    anchors: b.anchors,
-    structures: b.structures,
+    propDensity,
+    dressing: propDensity < 1 ? 'low' : propDensity > 1 ? 'high' : 'medium',
   };
+};
+
+const settlementSafeZone = (spec: WorldSettlementSpec, radius: number): number => {
+  if (spec.safeZone > spec.radius * 1.25) return spec.safeZone;
+  return isExpandedVillage(spec)
+    ? Math.min(radius + 4, Math.max(spec.safeZone, 36))
+    : Math.max(spec.safeZone, radius);
 };
 
 const collectAuthoredDiscs = (
@@ -332,24 +281,37 @@ const buildVillagePlacementsAndInfra = (p: PlanStageInput): PlannedVillage => {
     parcels,
     entries,
   );
-  return buildPlannedVillage({
-    propDensity: p.env.propDensity ?? 1,
-    spec: p.spec,
-    effectiveVillage: p.effectiveVillage,
-    structures: p.structures,
-    tier: p.tier,
+  const radius = settlementReach(p.spec, gradeArea.plazaCenter, entries);
+  const v = p.effectiveVillage;
+  return {
+    name: p.spec.name,
+    span: p.spec.span,
+    at: p.spec.at,
+    ...gradeArea,
+    radius,
+    safeZone: settlementSafeZone(p.spec, radius),
     theme: p.theme,
+    center: v.center,
+    ...densityPlan(v.dressing, p.spec.village ? (p.env.propDensity ?? 1) : 0),
+    tier: p.tier,
     fortified: p.fortified,
-    gradeArea,
+    palette: resolveDistrictPalette(p.spec, p.theme),
+    infill: v.infill ?? true,
     plazaElevation,
-    anchors: ctx.anchors,
-    graph,
+    mainAxisDeg: graph.vistaAxisDeg,
+    ...(graph.vistaTarget ? { vistaTarget: graph.vistaTarget } : {}),
+    streetGraph: graph,
     parcels,
     entries,
-    infra,
+    retainingWalls: infra.retainingWalls,
+    ...(infra.fortification ? { fortification: infra.fortification } : {}),
+    quays: infra.quays,
     farmPlots,
+    authoredRadius: p.spec.radius,
     placement,
-  });
+    anchors: ctx.anchors,
+    structures: p.structures,
+  };
 };
 
 const nudgePlazaClearOfAuthored = (
