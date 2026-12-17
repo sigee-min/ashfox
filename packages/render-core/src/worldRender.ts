@@ -27,8 +27,9 @@ const createWorldRenderer = (
     preserveDrawingBuffer: true,
     alpha: true,
   });
-  // The HDR grade shader encodes sRGB for both backgrounds.
-  renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.NeutralToneMapping;
+  renderer.toneMappingExposure = 1;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.setPixelRatio(1);
@@ -143,7 +144,6 @@ class ObservationWorld {
       quality: host.quality,
       structures: payload.structures,
       enableAtmosphere: false,
-      enablePost: false,
       streamSidecars: true,
     });
     try {
@@ -259,7 +259,7 @@ export class WorldObservationRenderer {
       loader: this.loader,
       fetchFn: fetch,
     });
-    const output = new ObservationOutput(this.renderer, scene, quality);
+    const output = new ObservationOutput(this.renderer, scene);
     this.host = { quality, scene, renderer: this.renderer, runtime, output };
     return this.host;
   }

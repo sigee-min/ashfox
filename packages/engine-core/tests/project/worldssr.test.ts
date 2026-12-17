@@ -1,22 +1,12 @@
 import assert from 'node:assert/strict';
-import path from 'node:path';
-import * as THREE from 'three';
 import '../../../../packages/library/sdk/three/adapters/v185';
 import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
-import { WorldSsr } from '../../../../packages/library/sdk/three/core/worldSsr';
 import { generateRuntimeSdk } from '../../src';
 import { checkSsrPacking, checkSsrResources } from '../support/ssr';
-import {
-  emitGlslCore,
-  gf,
-  gv,
-  probeSwitch,
-  runBrowserModule,
-  runWebgl2Probes,
-} from '../support/chromeHarness';
+import { emitGlslCore, gf, probeSwitch, runWebgl2Probes } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
 
-// 1. Pure data: SSR quality-tier budgets, packing/resource contracts, and camera projection binding.
+// 1. Pure data: SSR quality-tier budgets and Godot packing/resource contracts.
 {
   const runtime = generateRuntimeSdk('godot')[0]!.content;
   const emitted = (name: string): string =>
@@ -74,107 +64,9 @@ import { registerTest } from '../support/pending';
       );
     }
   }
-  const scene = new THREE.Scene();
-  const pass = new WorldSsr(LOOK_QUALITY_TIERS.high);
-  const source = new THREE.WebGLRenderTarget(64, 64);
-  pass.setSize(64, 64);
-  for (const camera of [new THREE.PerspectiveCamera(), new THREE.OrthographicCamera()]) {
-    let traces = 0;
-    pass.render(
-      (material) => {
-        if (material.name !== 'AshfoxSsr') return;
-        traces++;
-        assert.equal(material.uniforms.uInverse!.value, camera.projectionMatrixInverse);
-      },
-      scene,
-      camera,
-      source,
-    );
-    assert.equal(traces, 1);
-  }
-  source.dispose();
-  pass.dispose();
 }
 
-// 2. Real Chrome WebGL2 execution of ssr.core.glsl kernels + real WorldSsr/bindReceiverMask render.
-const BROWSER_SSR = `
-import * as THREE from 'three';
-import '../../../../packages/library/sdk/three/adapters/v185';
-import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
-import { WorldSsr, bindReceiverMask, setReceiverPass } from '../../../../packages/library/sdk/three/core/worldSsr';
-
-export async function run() {
-  const renderer = new THREE.WebGLRenderer({ antialias: false });
-  renderer.setSize(64, 64);
-  renderer.debug.checkShaderErrors = true;
-  renderer.debug.onShaderError = (gl, p, v, f) => {
-    throw new Error((gl.getProgramInfoLog(p) || '') + '\\n' + (gl.getShaderInfoLog(v) || '') + '\\n' + (gl.getShaderInfoLog(f) || ''));
-  };
-  const scene = new THREE.Scene();
-  // Verify bindReceiverMask alpha blending state on real renderer render calls.
-  const opaqueMat = new THREE.MeshBasicMaterial({ color: 0xff0000, transparent: false });
-  const transMat = new THREE.MeshBasicMaterial({ color: 0x00ff00, transparent: true, opacity: 0.5 });
-  bindReceiverMask(opaqueMat);
-  bindReceiverMask(transMat);
-  const box = new THREE.Mesh(new THREE.BoxGeometry(), opaqueMat);
-  const pane = new THREE.Mesh(new THREE.PlaneGeometry(), transMat);
-  pane.position.z = -1;
-  scene.add(box, pane);
-  const cam = new THREE.PerspectiveCamera(50, 1, 0.1, 50);
-  cam.position.set(0, 0, 3);
-  const rt = new THREE.WebGLRenderTarget(64, 64, {
-    type: THREE.HalfFloatType,
-    depthTexture: new THREE.DepthTexture(64, 64),
-  });
-  setReceiverPass(scene, true);
-  renderer.setRenderTarget(rt);
-  renderer.render(scene, cam);
-  const receiverPassState = {
-    opaqueSrcAlpha: opaqueMat.blendSrcAlpha,
-    opaqueDstAlpha: opaqueMat.blendDstAlpha,
-    transDstAlpha: transMat.blendDstAlpha,
-  };
-  setReceiverPass(scene, false);
-  renderer.render(scene, cam);
-  const normalPassBlending = opaqueMat.blending;
-
-  // Execute real WorldSsr Hi-Z + trace passes on WebGL2 with zero GL errors.
-  const ssr = new WorldSsr(LOOK_QUALITY_TIERS.high);
-  ssr.setSize(64, 64);
-  const tri = new THREE.BufferGeometry();
-  tri.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
-  tri.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
-  const quad = new THREE.Mesh(tri);
-  const postScene = new THREE.Scene();
-  postScene.add(quad);
-  const postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-  let passesRun = 0;
-  const reflectionTex = ssr.render(
-    (material, target) => {
-      quad.material = material;
-      renderer.setRenderTarget(target);
-      renderer.render(postScene, postCam);
-      passesRun++;
-    },
-    scene,
-    cam,
-    rt,
-  );
-  const glErr = renderer.getContext().getError();
-  renderer.setRenderTarget(null);
-  ssr.dispose(); rt.dispose(); tri.dispose();
-  box.geometry.dispose(); pane.geometry.dispose(); opaqueMat.dispose(); transMat.dispose();
-  renderer.dispose();
-  return {
-    receiverPassState,
-    normalPassBlending,
-    passesRun,
-    hasReflectionTex: reflectionTex instanceof THREE.Texture,
-    glErr,
-  };
-}
-`;
-
+// 2. Real Chrome WebGL2 execution of ssr.core.glsl kernels.
 const runSsrWebgl = async (): Promise<void> => {
   const ssrProbes = [
     `vec4(ashfoxSsrReceiverWeight(0.5, 1.0), ashfoxSsrReceiverWeight(0.08, 1.0), ashfoxSsrReceiverWeight(0.35, 1.0), ashfoxSsrReceiverWeight(0.08, -1.0))`,
@@ -183,7 +75,6 @@ const runSsrWebgl = async (): Promise<void> => {
     `vec4(ashfoxSsrViewRay(vec3(0.0, -4.0, -3.0), 0.0), 0.0)`,
     `vec4(ashfoxSsrViewRay(vec3(0.0, 4.0, -3.0), 1.0), 0.0)`,
   ];
-  // Edge confidence monotonicity sweep across 64 pixels in WebGL2.
   const sweepStart = ssrProbes.length;
   for (let i = 0; i <= 16; i++) {
     ssrProbes.push(
@@ -217,26 +108,7 @@ const runSsrWebgl = async (): Promise<void> => {
     assert.ok(cur >= prev - 1e-6, `confidence monotonic at step ${i}`);
     prev = cur;
   }
-
-  const res = await runBrowserModule<{
-    receiverPassState: {
-      opaqueSrcAlpha: number;
-      opaqueDstAlpha: number;
-      transDstAlpha: number;
-    };
-    normalPassBlending: number;
-    passesRun: number;
-    hasReflectionTex: boolean;
-    glErr: number;
-  }>(BROWSER_SSR, undefined, path.resolve(__dirname, '../support'));
-  assert.equal(res.glErr, 0, 'zero WebGL2 errors during real WorldSsr Hi-Z + trace');
-  assert.equal(res.passesRun, LOOK_QUALITY_TIERS.high.ssrHizLevels + 1);
-  assert.equal(res.hasReflectionTex, true);
-  assert.equal(res.receiverPassState.opaqueSrcAlpha, THREE.ZeroFactor);
-  assert.equal(res.receiverPassState.opaqueDstAlpha, THREE.ZeroFactor);
-  assert.equal(res.receiverPassState.transDstAlpha, THREE.OneMinusSrcAlphaFactor);
-  assert.equal(res.normalPassBlending, THREE.NormalBlending);
-  console.log('worldssr: tier budgets + real WebGL2 ssr.core & WorldSsr pipeline verified');
+  console.log('worldssr: tier budgets + real WebGL2 ssr.core verified');
 };
 
 registerTest(runSsrWebgl());

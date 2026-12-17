@@ -78,15 +78,6 @@ export interface AshfoxWorldAtmosphere {
   dispose(): void;
 }
 
-export interface AshfoxWorldPost {
-  /** Render one frame. Supply elapsed seconds for deterministic playback. */
-  render(camera: THREE.Camera, dt?: number, focusSubject?: THREE.Vector3): boolean;
-  setSize(w: number, h: number): void;
-  setEnabled(next: boolean): void;
-  isEnabled(): boolean;
-  dispose(): void;
-}
-
 export interface AshfoxWorldTimeStage {
   readonly stage: string;
   readonly sunElevationDeg: number;
@@ -336,7 +327,6 @@ export interface AshfoxWorldLoadOptions {
   readonly renderer?: THREE.WebGLRenderer;
   readonly camera?: THREE.Camera;
   readonly enableAtmosphere?: boolean;
-  readonly enablePost?: boolean;
   readonly quality?: LookQualityTier;
   readonly lighting?: {
     readonly maxLights?: number;
@@ -355,7 +345,6 @@ export interface AshfoxWorldHandle {
   readonly activeTimeStage: string;
   readonly activeWeather: string;
   readonly atmosphere?: AshfoxWorldAtmosphere;
-  readonly post?: AshfoxWorldPost;
   readonly weather?: AshfoxWorldWeatherController;
   loadChunk(cx: number, cz: number): Promise<AshfoxWorldChunkHandle | undefined>;
   unloadChunk(cx: number, cz: number): boolean;

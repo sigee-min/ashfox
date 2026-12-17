@@ -1,10 +1,7 @@
 import * as THREE from 'three';
 import { applyWorldLens } from '../../library/sdk/three/core/worldIntent';
 import type { ResolvedCamera } from '../../library/sdk/spec/camera';
-import {
-  createAshfoxWorldAtmosphere,
-  createAshfoxWorldPost,
-} from '../../../packages/library/sdk/three/adapters/v185';
+import { createAshfoxWorldAtmosphere } from '../../../packages/library/sdk/three/adapters/v185';
 import type { LookQualityTier, ResolvedLook } from '../../../packages/library/sdk/spec/look';
 import { atmosphereFromLook } from '../../../packages/library/sdk/spec/lookAtmosphere';
 import { readResolvedLook } from '../../../packages/library/sdk/spec/lookWire';
@@ -27,7 +24,7 @@ export const glbLook = (gltf: {
 
 export const configureStudioRenderer = (renderer: THREE.WebGLRenderer): void => {
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.NoToneMapping;
+  renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.toneMappingExposure = 1;
   renderer.shadowMap.enabled = true;
   // The SDK installs the tier's PCSS filter on top of Three's standard shadow maps.
@@ -101,7 +98,7 @@ const applyStudioBounce = (group: THREE.Object3D, look: ResolvedLook): void => {
   fill.color.setRGB(r / peak, g / peak, b / peak);
 };
 
-/** One atmosphere bake and post chain per mounted look, shared across poses and sheet tiles. */
+/** One atmosphere bake per mounted look, shared across poses and sheet tiles. */
 export const createStudioEnvironment = (
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
@@ -114,15 +111,7 @@ export const createStudioEnvironment = (
     renderer,
     quality,
   );
-  const post = createAshfoxWorldPost(renderer, scene, {
-    quality,
-    alpha: 'coverage',
-    get camera() {
-      return resolvedCamera;
-    },
-  });
   const dispose = () => {
-    post.dispose();
     atmosphere.dispose();
   };
   try {
@@ -134,7 +123,6 @@ export const createStudioEnvironment = (
     atmosphere.attach(studioRoot(look), camera);
     atmosphere.setEnabled(true);
     applyBounce(look);
-    post.setEnabled(true);
     setBackdrop(backdrop);
     const prepared = new WeakSet<THREE.Object3D>();
     return {
@@ -144,9 +132,16 @@ export const createStudioEnvironment = (
         prepared.add(object);
       },
       setCamera,
-      render(view, delta = 0, subject) {
+      render(view, delta = 0) {
         atmosphere.update(view, delta);
-        post.render(view, delta, subject);
+        const ev = resolvedCamera?.exposure.targetEv ?? look.exposureEv ?? 0;
+        const prevExposure = renderer.toneMappingExposure;
+        renderer.toneMappingExposure = 2 ** ev;
+        try {
+          renderer.render(scene, view);
+        } finally {
+          renderer.toneMappingExposure = prevExposure;
+        }
       },
       setBackdrop,
       rebake: () => {

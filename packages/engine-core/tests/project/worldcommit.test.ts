@@ -88,7 +88,6 @@ const withScheduledLoad = async (
       signal: controller.signal,
       streamSidecars: false,
       enableAtmosphere: false,
-      enablePost: false,
     });
     const origAdd = world.root.add.bind(world.root);
     world.root.add = (...objects: THREE.Object3D[]) => {
@@ -252,12 +251,10 @@ const testIndependentRoots = async () => {
     const worldA = await rtA.loadWorld(url, {
       streamSidecars: false,
       enableAtmosphere: false,
-      enablePost: false,
     });
     const worldB = await rtB.loadWorld(url, {
       streamSidecars: false,
       enableAtmosphere: false,
-      enablePost: false,
     });
     const pA = worldA.streamAround(new THREE.Vector3(), 200);
     const pB1 = worldB.streamAround(new THREE.Vector3(), 200);

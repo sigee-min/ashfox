@@ -89,8 +89,6 @@ assert.throws(
 const BROWSER_STUDIO_RIG = `
 import * as THREE from 'three';
 import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
-import { atmosphereFromLook } from '../../../../packages/library/sdk/spec/lookAtmosphere';
-import { getActiveWorldPostLook } from '../../../../packages/library/sdk/three/core/worldAtmo';
 import {
   createStudioEnvironment,
   type StudioOptions,
@@ -170,7 +168,6 @@ export async function run(cases: Record<string, StudioOptions>) {
     let lightingAfterNeutral: number[][] = [];
     let envPreserved = false;
     let bounceMatch = false;
-    let atmoMatch = false;
     let skyRgb: [number, number, number] = [0, 0, 0];
     let neutralRgb: [number, number, number] = [0, 0, 0];
     try {
@@ -198,9 +195,6 @@ export async function run(cases: Record<string, StudioOptions>) {
           Math.abs(fill.intensity - Math.PI * peak) < 1e-6 &&
           skyBounce.every((c, i) => Math.abs(col[i]! - c / peak) < 1e-6);
       }
-      atmoMatch =
-        JSON.stringify(getActiveWorldPostLook(scene)?.atmosphere) ===
-        JSON.stringify(atmosphereFromLook(options.look));
     } finally {
       studio.dispose();
       subject.removeFromParent();
@@ -217,7 +211,6 @@ export async function run(cases: Record<string, StudioOptions>) {
       lightingAfterNeutral,
       envPreserved,
       bounceMatch,
-      atmoMatch,
       skyRgb,
       neutralRgb,
       disposedClean,
@@ -255,7 +248,6 @@ test('studio environment renders matching lighting across capture, dev, landing 
         lightingAfterNeutral: number[][];
         envPreserved: boolean;
         bounceMatch: boolean;
-        atmoMatch: boolean;
         skyRgb: [number, number, number];
         neutralRgb: [number, number, number];
         disposedClean: boolean;
@@ -281,7 +273,6 @@ test('studio environment renders matching lighting across capture, dev, landing 
     );
     assert.equal(r.envPreserved, true, `${key}: neutral backdrop preserves PMREM`);
     assert.equal(r.bounceMatch, true, `${key}: hemisphere bounce matches look`);
-    assert.equal(r.atmoMatch, true, `${key}: atmosphere matches look`);
     assert.equal(r.disposedClean, true, `${key}: dispose clears scene & environment`);
     assert.equal(r.leakedTextures, 0, `${key}: zero leaked textures`);
   }

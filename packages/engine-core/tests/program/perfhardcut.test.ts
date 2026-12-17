@@ -232,7 +232,7 @@ const runSdkStreamingCheck = async (): Promise<void> => {
         },
       });
       try {
-        const world = await runtime.loadWorld('world.vale', { renderer, camera: cam, enableAtmosphere: false, enablePost: false });
+        const world = await runtime.loadWorld('world.vale', { renderer, camera: cam, enableAtmosphere: false });
         const navPath = world.findPath([0, 0], [20, 0]);
         let setDrawRangeCount = 0;
         let hzMesh: THREE.Mesh | undefined;
@@ -243,7 +243,7 @@ const runSdkStreamingCheck = async (): Promise<void> => {
         await new Promise((r) => setTimeout(r, 8));
         const [l1, l2] = await Promise.all([p1, world.streamAround(cam, 200)]);
         const gpuTextures = renderer.info.memory.textures;
-        const world2 = await runtime.loadWorld('world.vale', { renderer, camera: cam, enableAtmosphere: false, enablePost: false });
+        const world2 = await runtime.loadWorld('world.vale', { renderer, camera: cam, enableAtmosphere: false });
         const pending = world2.streamAround(cam, 200);
         world2.dispose();
         const timedOut = Symbol('timeout');

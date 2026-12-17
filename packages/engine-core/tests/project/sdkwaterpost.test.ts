@@ -1,8 +1,6 @@
 import { registerTest } from '../support/pending';
 import assert from 'node:assert/strict';
-import path from 'node:path';
 import * as THREE from 'three';
-import { ASHFOX_WATER_COMPOSITE_LAYER } from '../../src/exports/worldSdk';
 import {
   bindWorldRootPom,
   buildWaterElevationGrid,
@@ -15,196 +13,7 @@ import {
   resolveAshfoxTerrainArray,
   resolveCameraWaterSample,
 } from '../../../../packages/library/sdk/three/adapters/v185';
-import { runBrowserModule } from '../support/chromeHarness';
 import { WORLD_WIRE_FIXTURE } from './worldwirefix';
-
-const BROWSER_WATER_POST = `
-import * as THREE from 'three';
-import { ASHFOX_WATER_COMPOSITE_LAYER } from '../../src/exports/worldSdk';
-import {
-  createAshfoxWorldPost as createWorldPost,
-  mountAshfoxWorldWater as mountWorldWater,
-} from '../../../../packages/library/sdk/three/adapters/v185';
-
-function centerRgb(renderer: THREE.WebGLRenderer): [number, number, number] {
-  const gl = renderer.getContext();
-  const px = new Uint8Array(4);
-  gl.readPixels(32, 32, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
-  return [px[0]!, px[1]!, px[2]!];
-}
-
-export async function run() {
-  const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
-  renderer.setSize(64, 64);
-  renderer.debug.checkShaderErrors = true;
-  renderer.debug.onShaderError = (gl, p, v, f) => {
-    throw new Error((gl.getProgramInfoLog(p) || '') + '\\n' + (gl.getShaderInfoLog(v) || '') + '\\n' + (gl.getShaderInfoLog(f) || ''));
-  };
-  const gl = renderer.getContext();
-
-  const postScene = new THREE.Scene();
-  const postTerrain = new THREE.Mesh(
-    new THREE.BoxGeometry(8, 1, 8),
-    new THREE.MeshBasicMaterial({ name: 'terrain_lod0', color: 0x208040 }),
-  );
-  postTerrain.name = 'c_0_0_lod0';
-  postTerrain.position.set(0, -1, 0);
-  const postWater = new THREE.Mesh(
-    new THREE.PlaneGeometry(8, 8).rotateX(-Math.PI / 2),
-    new THREE.MeshStandardMaterial({ name: 'world_water' }),
-  );
-  postWater.name = 'c_0_0_lod0_water';
-  const postFlora = new THREE.Mesh(
-    new THREE.PlaneGeometry(2, 2),
-    new THREE.MeshStandardMaterial({ name: 'world_flora_mask' }),
-  );
-  postFlora.name = 'c_0_0_lod0_flora';
-  postTerrain.add(postWater, postFlora);
-  postScene.add(postTerrain);
-
-  const mountedPost = mountWorldWater(postScene);
-  const waterMaskAfterMount = postWater.layers.mask;
-  const floraMaskAfterMount = postFlora.layers.mask;
-
-  let traversals = 0;
-  const origTraverse = postScene.traverse.bind(postScene);
-  postScene.traverse = (cb: (obj: THREE.Object3D) => void) => {
-    traversals += 1;
-    return origTraverse(cb);
-  };
-
-  const postCam = new THREE.PerspectiveCamera(46, 1, 0.25, 1000);
-  postCam.position.set(0, 4, 8);
-  postCam.lookAt(0, 0, 0);
-  postCam.updateMatrixWorld(true);
-  const maskBefore = postCam.layers.mask;
-
-  const postChain = createWorldPost(renderer, postScene);
-  postChain.setEnabled(true);
-  const renderedInFrustum = postChain.render(postCam);
-  const camMaskRestored = postCam.layers.mask === maskBefore;
-  const waterMaskAfterRender = postWater.layers.mask;
-  const traversalsAfterInFrustum = traversals;
-  const visiblePixel = centerRgb(renderer);
-
-  const waterMat = postWater.material as THREE.ShaderMaterial;
-  const enabledState = {
-    depthWrite: waterMat.depthWrite,
-    blending: waterMat.blending,
-    hasSceneDepth: waterMat.uniforms.uHasSceneDepth?.value,
-    hasColorMap: waterMat.uniforms.uSceneColorMap?.value !== null,
-    hasDepthTex: waterMat.uniforms.uSceneDepthMap?.value instanceof THREE.DepthTexture,
-  };
-
-  // Off-frustum camera skips water pass cleanly.
-  postCam.position.set(0, 0, -20);
-  postCam.lookAt(0, 0, -40);
-  postCam.updateMatrixWorld(true);
-  const renderedOffFrustum = postChain.render(postCam);
-
-  // Hidden parent suppresses water and terrain at center pixel.
-  postCam.position.set(0, 4, 8);
-  postCam.lookAt(0, 0, 0);
-  postCam.updateMatrixWorld(true);
-  postTerrain.visible = false;
-  const renderedHiddenParent = postChain.render(postCam);
-  const hiddenPixel = centerRgb(renderer);
-
-  // Disabling post restores water material state and clears scene taps.
-  postTerrain.visible = true;
-  postChain.setEnabled(false);
-  const disabledState = {
-    depthWrite: waterMat.depthWrite,
-    blending: waterMat.blending,
-    hasSceneDepth: waterMat.uniforms.uHasSceneDepth?.value,
-    colorMapNull: waterMat.uniforms.uSceneColorMap?.value === null,
-    depthTexNull: waterMat.uniforms.uSceneDepthMap?.value === null,
-  };
-
-  const glErr = gl.getError();
-  mountedPost.dispose();
-  postChain.dispose();
-  postTerrain.geometry.dispose();
-  postWater.geometry.dispose();
-  postFlora.geometry.dispose();
-  (postTerrain.material as THREE.Material).dispose();
-  (postFlora.material as THREE.Material).dispose();
-  renderer.dispose();
-
-  return {
-    expectedWaterMask: (1 << 0) | (1 << ASHFOX_WATER_COMPOSITE_LAYER),
-    waterMaskAfterMount,
-    floraMaskAfterMount,
-    renderedInFrustum,
-    camMaskRestored,
-    waterMaskAfterRender,
-    traversalsAfterInFrustum,
-    visiblePixel,
-    hiddenPixel,
-    enabledState,
-    renderedOffFrustum,
-    renderedHiddenParent,
-    disabledState,
-    glErr,
-  };
-}
-`;
-
-const assertSinglePassWorldPost = async (): Promise<void> => {
-  const res = await runBrowserModule<{
-    expectedWaterMask: number;
-    waterMaskAfterMount: number;
-    floraMaskAfterMount: number;
-    renderedInFrustum: boolean;
-    camMaskRestored: boolean;
-    waterMaskAfterRender: number;
-    traversalsAfterInFrustum: number;
-    visiblePixel: [number, number, number];
-    hiddenPixel: [number, number, number];
-    enabledState: {
-      depthWrite: boolean;
-      blending: number;
-      hasSceneDepth: number;
-      hasColorMap: boolean;
-      hasDepthTex: boolean;
-    };
-    renderedOffFrustum: boolean;
-    renderedHiddenParent: boolean;
-    disabledState: {
-      depthWrite: boolean;
-      blending: number;
-      hasSceneDepth: number;
-      colorMapNull: boolean;
-      depthTexNull: boolean;
-    };
-    glErr: number;
-  }>(BROWSER_WATER_POST, undefined, path.resolve(__dirname, '../support'));
-
-  assert.equal(res.glErr, 0, 'zero WebGL2 errors during single-pass water post');
-  assert.equal(res.waterMaskAfterMount, res.expectedWaterMask);
-  assert.equal(res.floraMaskAfterMount, 1);
-  assert.equal(res.renderedInFrustum, true);
-  assert.equal(res.camMaskRestored, true, 'camera layers mask restored after post.render');
-  assert.equal(res.waterMaskAfterRender, res.expectedWaterMask);
-  assert.equal(res.traversalsAfterInFrustum, 0, 'zero Ashfox scene.traverse during post.render');
-  assert.equal(res.enabledState.depthWrite, true);
-  assert.equal(res.enabledState.blending, THREE.NoBlending);
-  assert.equal(res.enabledState.hasSceneDepth, 1);
-  assert.equal(res.enabledState.hasColorMap, true);
-  assert.equal(res.enabledState.hasDepthTex, true);
-  assert.equal(res.renderedOffFrustum, true);
-  assert.equal(res.renderedHiddenParent, true);
-  assert.notDeepEqual(
-    res.visiblePixel,
-    res.hiddenPixel,
-    'visible water+terrain renders distinct pixels from hidden parent',
-  );
-  assert.equal(res.disabledState.depthWrite, false);
-  assert.equal(res.disabledState.blending, THREE.NormalBlending);
-  assert.equal(res.disabledState.hasSceneDepth, 0);
-  assert.equal(res.disabledState.colorMapNull, true);
-  assert.equal(res.disabledState.depthTexNull, true);
-};
 
 const runGridTests = (): void => {
   const mkW = (name: string, y: number) => {
@@ -381,7 +190,6 @@ const runMultiChunkDedupTest = async (): Promise<void> => {
     const world = await runtime.loadWorld('https://cdn.example/worlds/p/mc.world.json', {
       streamSidecars: false,
       enableAtmosphere: false,
-      enablePost: false,
     });
     await Promise.all(world.manifest.chunks.map((c) => world.loadChunk(c.cx, c.cz)));
     const cache = (
@@ -526,9 +334,4 @@ const runOrientMaskTest = (): void => {
 };
 
 [runGridTests, runAtmoAttachAndHorizonTest, runOrientMaskTest].forEach((fn) => fn());
-registerTest(
-  (async () => {
-    await runMultiChunkDedupTest();
-    await assertSinglePassWorldPost();
-  })(),
-);
+registerTest(runMultiChunkDedupTest());

@@ -14,9 +14,6 @@ void main(){
   float frame=vAge*(uAtlas.z-1.0);
   vec4 texel=mix(cell(floor(frame)),cell(ceil(frame)),fract(frame));
   gl_FragColor=texel*vTint*vec4(uTint,1.0);
-  #ifdef ASHFOX_PARTICLE_LIGHTS
-    if(uParticlePost)gl_FragColor.a*=particleFade();
-  #endif
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   #include <fog_fragment>

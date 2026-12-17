@@ -1,5 +1,5 @@
 import { particleAtlas, SPRITE_SIZE } from '../../spec/vfx';
-import { ParticleMembership, particleQuad, particleMesh } from './worldParticlePass';
+import { particleQuad, particleMesh } from './worldParticlePass';
 import * as THREE from 'three';
 import {
   WORLD_AMBIENT_TUNING,
@@ -846,7 +846,6 @@ export function createWorldParticlesController(
   );
   const group = new THREE.Group();
   group.name = 'ashfoxWorldParticles';
-  const membership = new ParticleMembership(group);
 
   const source = emitters ?? [];
   const ordered = [
@@ -1040,7 +1039,6 @@ export function createWorldParticlesController(
     },
     update(dt, timeStage, wind = PARTICLE_CALM_WIND, viewer, camera, skyColor, weather = 'clear') {
       if (disposed) return;
-      membership.update();
       if (sharedBudget.tier !== tier) syncTier(sharedBudget.tier);
       const step = dt > 0 && Number.isFinite(dt) ? (dt > 1 ? 1 : dt) : 0;
       uniforms.time.advance(step);
@@ -1114,7 +1112,6 @@ export function createWorldParticlesController(
     dispose() {
       if (disposed) return;
       disposed = true;
-      membership.dispose();
       unsubscribeBudget();
       for (const bucket of buckets) {
         bucket.geometry.dispose();

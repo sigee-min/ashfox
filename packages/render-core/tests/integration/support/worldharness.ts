@@ -6,7 +6,6 @@ import {
   WetnessController,
 } from '../../../../../packages/library/sdk/spec/wetness';
 import {
-  createAshfoxWorldPost,
   createWorldWeatherController,
   isWorldWaterMesh,
   mountAshfoxWorldWater,
@@ -99,25 +98,19 @@ export function countNonOpaqueWorldPixels(): number[] {
   const probe = createProbeRenderer();
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera();
-  probe.setClearColor(0x334455, 0);
+  probe.setClearColor(0x334455, 1);
   try {
-    return (['ultra', 'high', 'balanced', 'mobile'] as const).map((quality) => {
-      const post = createAshfoxWorldPost(probe, scene, { quality });
-      try {
-        post.setEnabled(true);
-        probe.clear();
-        post.render(camera);
-        return readProbePixels(probe).filter((value, i) => i % 4 === 3 && value !== 255).length;
-      } finally {
-        post.dispose();
-      }
+    return (['ultra', 'high', 'balanced', 'mobile'] as const).map(() => {
+      probe.clear();
+      probe.render(scene, camera);
+      return readProbePixels(probe).filter((value, i) => i % 4 === 3 && value !== 255).length;
     });
   } finally {
     probe.dispose();
   }
 }
 
-/** Compare transparent rain against the SDK coverage pass with fog applied in linear HDR. */
+/** Compare transparent rain against direct WebGL rendering with fog applied. */
 export const verifyFoggedRainCoverage = (): {
   readonly foregroundPixels: number;
   readonly fogShiftMax: number;
@@ -140,15 +133,13 @@ export const verifyFoggedRainCoverage = (): {
   const stats = weather.getStats();
   if (stats.visibleParticles <= 0) throw new Error('expected GPU rain particles');
 
-  const output = new ObservationOutput(glRenderer, scene, 'high');
-  const post = createAshfoxWorldPost(glRenderer, scene, { quality: 'high', alpha: 'coverage' });
+  const output = new ObservationOutput(glRenderer, scene);
   try {
-    post.setEnabled(true);
-    post.render(camera, 0);
+    glRenderer.render(scene, camera);
     const unfogged = readProbePixels(glRenderer);
 
     scene.fog = new THREE.FogExp2(0xd89050, 0.08);
-    post.render(camera, 0);
+    glRenderer.render(scene, camera);
     const reference = readProbePixels(glRenderer);
 
     output.render(camera, true);
@@ -167,7 +158,6 @@ export const verifyFoggedRainCoverage = (): {
     return { foregroundPixels, fogShiftMax, maxChannelDelta };
   } finally {
     output.dispose();
-    post.dispose();
     weather.dispose();
     glRenderer.dispose();
   }

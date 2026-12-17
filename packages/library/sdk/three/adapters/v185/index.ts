@@ -31,8 +31,6 @@ export * from '../../core/worldLifeNpcs';
 export * from '../../core/worldLifeWalk';
 export * from '../../core/worldLights';
 export * from '../../core/worldParticles';
-export * from '../../core/worldPost';
-export { bindReceiverMask } from '../../core/worldSsr';
 export * from '../../core/worldQuery';
 export * from '../../core/worldSchedule';
 export * from '../../core/worldStream';

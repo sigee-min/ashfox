@@ -275,7 +275,6 @@ const checkWaterReplacement = async () => {
       },
       streamSidecars: false,
       enableAtmosphere: false,
-      enablePost: false,
     });
     return { runtime, world };
   };

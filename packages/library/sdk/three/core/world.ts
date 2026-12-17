@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { ASHFOX_WATER_COMPOSITE_LAYER, WORLD_WATER_DEFAULT_SETTINGS } from '../../spec/water';
 import { DEFAULT_WETNESS_STATE, WETNESS_DYNAMICS, WetnessController } from '../../spec/wetness';
 import { cloneAshfoxScene, type AshfoxTemplate, type AshfoxTemplateCache } from './assets';
-import { threeAdapter } from './adapter';
 import { applyWorldLens, setWorldCamera, readWorldQuality } from './worldIntent';
 import type { ResolvedCamera } from '../../spec/camera';
 import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../spec/look';
@@ -14,13 +13,10 @@ import { createAshfoxWorldAtmosphere } from './worldAtmo';
 import {
   bindChunkWaterMeshes,
   deduplicateWorldMaterials,
-  floraCoverage,
   initPartTextures,
   readMeshWaterConfig,
-  registerWaterPostEntries,
   releaseFloraDepthMaterials,
   resolveWaterBody,
-  unregisterWaterPostEntries,
 } from './worldFlora';
 import { worldModelBindings } from '../../spec/lifeModels';
 import { WEATHER_TUNING } from '../../spec/ambient';
@@ -29,7 +25,6 @@ import { createWorldParticleBudget } from './worldParticles';
 import { WorldFrameClock } from './worldFrame';
 import { loadWorldNpcKit, type AshfoxWorldNpcKit } from './worldLifeNpcs';
 import { createWorldLighting } from './worldLights';
-import { createAshfoxWorldPost } from './worldPost';
 import { bindHorizonTiles, rollWorldEncounterFromManifest } from './worldQuery';
 import {
   computeSubterraneanCameraFactor,
@@ -52,7 +47,6 @@ import type {
   AshfoxWorldHandle,
   AshfoxWorldLoadOptions,
   AshfoxWorldManifest,
-  AshfoxWorldPost,
   AshfoxWorldSettlementPlacement,
   AshfoxWorldStateMeta,
 } from './worldTypes';
@@ -306,7 +300,6 @@ function createWorldHandle(
         mesh.layers.enable(0);
         mesh.layers.enable(ASHFOX_WATER_COMPOSITE_LAYER);
       }
-      unregisterWaterPostEntries(scene, waterMeshes, activeWaterMats);
       activeWaterMats.clear();
       if (
         (customWaterMat as THREE.ShaderMaterial).isShaderMaterial &&
@@ -314,7 +307,6 @@ function createWorldHandle(
       ) {
         activeWaterMats.add(customWaterMat as THREE.ShaderMaterial);
       }
-      registerWaterPostEntries(scene, waterMeshes, activeWaterMats);
       if (underwater.refreshMeshes(waterMeshes, manifest.seaLevel)) {
         atmosphere?.setShoreGrid(waterMeshes.size > 0 ? underwater.getWaterGrid() : null);
       }
@@ -336,7 +328,6 @@ function createWorldHandle(
       group.cfg ??= cfg;
     }
     const sharedRipple = extractWaterRippleMap(waterMeshes);
-    unregisterWaterPostEntries(scene, waterMeshes, activeWaterMats);
     activeWaterMats.clear();
     for (const [bodyIndex, group] of groups) {
       const cfg = group.cfg ?? { bodyIndex };
@@ -375,7 +366,6 @@ function createWorldHandle(
         mesh.layers.enable(ASHFOX_WATER_COMPOSITE_LAYER);
       }
     }
-    registerWaterPostEntries(scene, waterMeshes, activeWaterMats);
     if (underwater.refreshMeshes(waterMeshes, manifest.seaLevel)) {
       atmosphere?.setShoreGrid(waterMeshes.size > 0 ? underwater.getWaterGrid() : null);
     }
@@ -402,7 +392,6 @@ function createWorldHandle(
   let disposed = false;
   let stillLodHeld = false;
   let atmosphere: AshfoxWorldAtmosphere | undefined;
-  let post: AshfoxWorldPost | undefined;
   const syncWaterWetness = (): void => {
     if (ownedWaterMats.size === 0) return;
     const wet = wetness.getState();
@@ -427,20 +416,6 @@ function createWorldHandle(
     }
   };
   let initRenderer = worldOpts?.renderer ?? runtimeRenderer;
-  const attachPost = (renderer: THREE.WebGLRenderer, enabled: boolean): void => {
-    post = createAshfoxWorldPost(renderer, scene, { quality });
-    post.setEnabled(enabled);
-    const spec = LOOK_QUALITY_TIERS[quality];
-    floraEnvironment.alphaToCoverage = floraCoverage(
-      spec,
-      threeAdapter().renderer.selectHdrSamples(renderer, spec.msaaSamples),
-    );
-    for (const mat of floraClones.values()) {
-      if (mat.name === 'world_scatter' || mat.alphaTest <= 0) continue;
-      mat.alphaToCoverage = floraEnvironment.alphaToCoverage;
-      mat.needsUpdate = true;
-    }
-  };
   const attachAtmosphere = (
     renderer?: THREE.WebGLRenderer,
     camera?: THREE.Camera,
@@ -632,9 +607,6 @@ function createWorldHandle(
     get atmosphere() {
       return atmosphere;
     },
-    get post() {
-      return post;
-    },
     get weather() {
       return weatherVfx;
     },
@@ -656,9 +628,6 @@ function createWorldHandle(
       ambience?.setQuality(quality);
       const attached = atmosphere?.isAttached();
       const atmosphereEnabled = atmosphere?.isActive();
-      const postEnabled = post?.isEnabled();
-      post?.dispose();
-      post = undefined;
       atmosphere?.dispose();
       atmosphere = undefined;
       // Geometry variants share the surface uniforms, including each body's authored ripple map.
@@ -669,7 +638,6 @@ function createWorldHandle(
       if (attached) {
         attachAtmosphere(initRenderer, attachedCamera, atmosphereEnabled);
       }
-      if (initRenderer && postEnabled !== undefined) attachPost(initRenderer, postEnabled);
     },
     setTimeStage(stage) {
       const hit = activeWorldState()?.timeStages.find((s) => s.stage === stage);
@@ -742,13 +710,10 @@ function createWorldHandle(
       if (!disposed && dt > 0) floraTimeUniform.advance(dt);
     },
     attachAtmosphere(renderer, camera) {
-      const effect = attachAtmosphere(renderer, camera);
-      if (renderer && !post && worldOpts?.enablePost !== false) attachPost(renderer, true);
-      return effect;
+      return attachAtmosphere(renderer, camera);
     },
     render: (camera) => {
       if (activeCamera) applyWorldLens(camera, activeCamera);
-      if (post && post.render(camera)) return true;
       if (initRenderer) beforeRenderHook(initRenderer, scene, camera);
       return false;
     },
@@ -910,7 +875,6 @@ function createWorldHandle(
         if (idx >= 0) hooks.splice(idx, 1);
       }
       underwater.dispose(scene);
-      unregisterWaterPostEntries(scene, waterMeshes, activeWaterMats);
       activeWaterMats.clear();
       const arrCache = (root.userData as { __ashfoxArrCache?: Map<string, THREE.Texture> })
         .__ashfoxArrCache;
@@ -927,8 +891,6 @@ function createWorldHandle(
         for (const m of sharedMats.values()) m.dispose();
         sharedMats.clear();
       }
-      post?.dispose();
-      post = undefined;
       for (const entity of dynamicEntities) ENTITY_WORLD_OWNERS.delete(entity);
       dynamicEntities.clear();
       atmosphere?.dispose();

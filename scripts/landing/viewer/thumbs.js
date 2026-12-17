@@ -9,6 +9,7 @@ import {
 import { poseAssetForThumbnail } from '../../../packages/render-core/src/viewer/playback.ts';
 import { loadGlbFromCache } from '../../../packages/render-core/src/glbCache.ts';
 import {
+  configureStudioRenderer,
   createStudioEnvironment,
   fitDirectionalShadowBounds,
 } from '../../../packages/render-core/src/viewportEnvironment.ts';
@@ -55,6 +56,7 @@ const createSharedThumbContext = () => {
       });
       renderer.setPixelRatio(1);
       renderer.setSize(THUMB_WIDTH, THUMB_HEIGHT, false);
+      configureStudioRenderer(renderer);
       const studioScene = new THREE.Scene();
       const camera = new THREE.PerspectiveCamera(34, THUMB_WIDTH / THUMB_HEIGHT, 0.05, 500);
       state = { canvas, renderer, studioScene, camera };
@@ -116,7 +118,6 @@ const renderWorldAsset = async (ctx, spec, asDataUrl) => {
     const world = await runtime.loadWorld(spec.src, {
       structures: spec.structures,
       enableAtmosphere: false,
-      enablePost: true,
       streamSidecars: true,
     });
     await Promise.all(world.manifest.chunks.map((c) => world.loadChunk(c.cx, c.cz)));
@@ -139,7 +140,6 @@ const renderWorldAsset = async (ctx, spec, asDataUrl) => {
     }
 
     world.attachAtmosphere(renderer, camera);
-    world.post?.setSize(THUMB_WIDTH, THUMB_HEIGHT);
     world.updateStill(camera, 1.2);
     if (!world.render(camera)) {
       camera.layers.enable(2);

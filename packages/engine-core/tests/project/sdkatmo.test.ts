@@ -68,10 +68,6 @@ const run = async (): Promise<void> => {
   assert.doesNotMatch(unityGrade, /TONE_MAPPER_ACES|LinearToSRGB/);
   for (const pat of [
     /createAshfoxWorldAtmosphere/,
-    /createAshfoxWorldPost/,
-    /\bfunction neutralGrade\(/,
-    /\bnew WorldGradeLut\(/,
-    /ashfoxLinearToSrgb/,
     /new CSM\(/,
     /export const WORLD_ATMO_TUNING\b/,
     /export const WORLD_WATER_TUNING\b/,
@@ -312,7 +308,7 @@ const run = async (): Promise<void> => {
           for (const camSpec of cams) { unattached.setCamera(camSpec); eq(lens.fov, camSpec.fov, 'fov'); }
           for (const tier of ['mobile', 'high', 'mobile'] as const) {
             unattached.setQuality(tier);
-            eq(unattached.atmosphere, undefined, 'no atmo'); eq(unattached.post, undefined, 'no post');
+            eq(unattached.atmosphere, undefined, 'no atmo');
             const lights = rtScene.getObjectsByProperty('isPointLight', true);
             eq(lights.length, LOOK_QUALITY_TIERS[tier].maxPointLights, 'point lights');
             unattached.setQuality(tier);
@@ -328,13 +324,11 @@ const run = async (): Promise<void> => {
           lens.position.set(0, 18, 36); lens.lookAt(0, 6, 0);
           attached.update(0.016, lens);
           const f1 = readFrame(rtScene, lens);
-          for (const [tier, atmoOn, postOn] of [['high', true, true], ['mobile', true, false], ['high', false, true], ['mobile', false, false]] as const) {
+          for (const [tier, atmoOn] of [['high', true], ['mobile', true], ['high', false], ['mobile', false]] as const) {
             attached.atmosphere!.setEnabled(atmoOn);
-            attached.post!.setEnabled(postOn);
             attached.setQuality(tier);
             eq(attached.atmosphere?.isAttached(), true, 'attached');
             eq(attached.atmosphere?.isActive(), atmoOn, 'atmoOn');
-            eq(attached.post?.isEnabled(), postOn, 'postOn');
             let waterMeshes = 0;
             rtScene.traverse((o) => {
               const m = o as THREE.Mesh;
@@ -350,7 +344,6 @@ const run = async (): Promise<void> => {
           attached.atmosphere!.detach();
           attached.setQuality('high');
           eq(attached.atmosphere, undefined, 'detached');
-          eq(attached.post?.isEnabled(), false, 'post stays off');
           attached.dispose();
 
           // Remount after dispose reproduces identical frame & tears down cleanly.

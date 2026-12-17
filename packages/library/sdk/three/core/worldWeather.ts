@@ -1,4 +1,4 @@
-import { ParticleMembership, particleQuad, particleMesh } from './worldParticlePass';
+import { particleQuad, particleMesh } from './worldParticlePass';
 import * as THREE from 'three';
 import {
   environment,
@@ -173,7 +173,6 @@ function applySplashPreset(
 class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
   readonly group: THREE.Group;
   readonly occlusion: WeatherOcclusionMap;
-  private readonly membership: ParticleMembership;
   private readonly wetness: WetnessController;
   private readonly budget: WorldParticleBudget;
   private readonly unsubscribeBudget: () => void;
@@ -212,7 +211,6 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
     this.group = new THREE.Group();
     this.group.name = 'ashfoxWorldWeather';
     parent.add(this.group);
-    this.membership = new ParticleMembership(this.group, true);
     this.occlusion = new WeatherOcclusionMap({
       resolution: options.occlusionResolution ?? WEATHER_OCCLUSION_RES,
       spanM: options.occlusionSpanM ?? WEATHER_OCCLUSION_SPAN_M,
@@ -296,7 +294,6 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
     precipKindHint?: WorldPrecipKind,
   ): void {
     if (this.disposed) return;
-    this.membership.update();
     this.resolvePrecipState(precipKindHint);
     if (this.activeKind === 'none' || this.effects[this.activeKind] === null) {
       this.hideLayers();
@@ -337,7 +334,6 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.membership.dispose();
     this.unsubscribeBudget();
     this.budget.reserveWeather(0);
     for (const layer of [this.precipLayer, this.splashLayer]) {

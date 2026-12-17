@@ -46,7 +46,6 @@ const testWorldStreamBackoff = async (): Promise<void> => {
       now: () => clock,
       streamSidecars: false,
       enableAtmosphere: false,
-      enablePost: false,
     });
 
     // Chunk 0_0 covers [-64, 0] x [-64, 0]; center (-32, 0, -32) is within 30m.

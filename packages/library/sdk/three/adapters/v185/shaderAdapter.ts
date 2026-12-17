@@ -30,25 +30,8 @@ import crowdSkinGlsl from './shaders/crowdSkin.glsl';
 import scatterGlsl from './shaders/worldScatter.glsl';
 import worldAerialGlsl from './shaders/worldAerial.glsl';
 import worldFloraGlsl from './shaders/worldFlora.glsl';
-import worldGradeFragGlsl from './shaders/worldGrade.frag.glsl';
-import ssrCore from './shaders/worldSsrCore.glsl';
-import ssrDepth from './shaders/worldSsrDepth.glsl';
-import ssrTrace from './shaders/worldSsrTrace.glsl';
-import worldGtaoFragGlsl from './shaders/worldGtao.frag.glsl';
-import worldExposureMeterGlsl from './shaders/worldExposureMeter.frag.glsl';
-import worldExposureAdaptGlsl from './shaders/worldExposureAdapt.frag.glsl';
-import worldDofFocusGlsl from './shaders/worldDofFocus.frag.glsl';
-import worldDofSetupGlsl from './shaders/worldDofSetup.frag.glsl';
-import worldDofGatherGlsl from './shaders/worldDofGather.frag.glsl';
-import worldDofDepthGlsl from './shaders/worldDofDepth.glsl';
-import worldDofLensGlsl from './shaders/worldDofLens.glsl';
-import worldDofBlendGlsl from './shaders/worldDofBlend.glsl';
-import worldBloomFragGlsl from './shaders/worldBloom.frag.glsl';
-import worldVolumeGlsl from './shaders/worldVolume.glsl';
-import worldGradeVertGlsl from './shaders/worldGrade.vert.glsl';
 import effectVert from './shaders/effect.vert.glsl';
 import effectFrag from './shaders/effect.frag.glsl';
-import particleDepth from './shaders/particleDepth.glsl';
 import worldParticlesFragGlsl from './shaders/worldParticles.frag.glsl';
 import worldParticlesVertGlsl from './shaders/worldParticles.vert.glsl';
 import worldWeatherFragGlsl from './shaders/worldWeather.frag.glsl';
@@ -112,10 +95,6 @@ function buildWaterTuningHeader(water: WaterTuningSpec): string {
     ['ASHFOX_WET_RIPPLE_FREQ', fmtFloat(WETNESS_TUNING.rippleFrequency)],
     ['ASHFOX_WET_RIPPLE_SPEED', fmtFloat(WETNESS_TUNING.rippleSpeed)],
   ]);
-}
-
-function buildGradeTuningHeader(water: WaterTuningSpec): string {
-  return defineBlock([['ASHFOX_UW_TINT_RGB', fmtVec3(water.underwaterTint)]]);
 }
 
 function terrainEdgeHeader(quality: LookQualitySpec): string {
@@ -246,7 +225,6 @@ const patchScatterGrid: ThreeShaderBridge['patchScatterGrid'] = (shader, grid) =
     shader.fragmentShader.replace('#include <map_fragment>', scatterChunks.frag_body!);
 };
 
-const receiverWeight = parseGlslSections(ssrCore).receiver! + '\n';
 const AERIAL_SECTIONS = parseGlslSections(worldAerialGlsl);
 const FLORA_SECTIONS = parseGlslSections(worldFloraGlsl);
 const ATLAS_SECTIONS = parseGlslSections(atlasPomGlsl);
@@ -257,7 +235,7 @@ const fog = AERIAL_SECTIONS.fog! + '\n';
 const SHARED_NOISE = AERIAL_SECTIONS.noise!;
 export const WORLD_AERIAL_VERT_PARS = AERIAL_SECTIONS.vert_pars!;
 export const WORLD_AERIAL_VERT_BODY = AERIAL_SECTIONS.vert_body!;
-export const WORLD_AERIAL_FRAG_PARS = receiverWeight + fog + AERIAL_SECTIONS.frag_pars!;
+export const WORLD_AERIAL_FRAG_PARS = fog + AERIAL_SECTIONS.frag_pars!;
 export const WORLD_AERIAL_WETNESS_BODY = AERIAL_SECTIONS.wetness_body!;
 export const WORLD_AERIAL_LIGHTS_BODY = AERIAL_SECTIONS.lights_body!;
 export const WORLD_AERIAL_FRAG_BODY = AERIAL_SECTIONS.frag_body!;
@@ -351,36 +329,16 @@ function patchAtlasPom(
 /** r185 GLSL program wrappers around the shader-core generated blocks, plus their tuning headers. */
 export const THREE_V185_SHADERS: ThreeShaderBridge = Object.freeze({
   crowdSkin: crowdSkinGlsl,
-  ssrDepth,
-  ssrTrace: ssrTrace.replace('// SSR_CORE', ssrCore),
-  worldGradeVert: worldGradeVertGlsl,
-  worldGradeFrag: worldGradeFragGlsl,
-  worldGtaoFrag: worldGtaoFragGlsl,
-  worldBloomFrag: worldBloomFragGlsl,
-  worldExposureMeter: worldExposureMeterGlsl,
-  worldExposureAdapt: worldExposureAdaptGlsl,
-  worldDofFocus: worldDofFocusGlsl,
-  worldDofDepth: worldDofDepthGlsl,
-  worldDofLens: worldDofLensGlsl,
-  worldDofSetup: worldDofSetupGlsl,
-  worldDofGather: worldDofGatherGlsl,
-  worldDofComposite:
-    '#ifdef ASHFOX_POST_DOF\n' +
-    worldDofDepthGlsl +
-    worldDofLensGlsl +
-    worldDofBlendGlsl +
-    '#endif\n',
-  worldVolumeFrag: worldVolumeGlsl,
   worldSkyVert: worldSkyVertGlsl,
   worldSkyFrag: worldSkyFragGlsl,
   worldWaterVert: worldWaterVertGlsl,
   worldWaterFrag: fog + worldWaterFragGlsl,
   effectVert,
-  effectFrag: particleDepth + effectFrag,
+  effectFrag,
   worldParticlesVert: worldParticlesVertGlsl,
-  worldParticlesFrag: particleDepth + worldParticlesFragGlsl,
+  worldParticlesFrag: worldParticlesFragGlsl,
   worldWeatherVert: worldWeatherVertGlsl,
-  worldWeatherFrag: particleDepth + worldWeatherFragGlsl,
+  worldWeatherFrag: worldWeatherFragGlsl,
   patchScatterGrid,
   aerial: Object.freeze({
     vertPars: WORLD_AERIAL_VERT_PARS,
@@ -412,7 +370,6 @@ export const THREE_V185_SHADERS: ThreeShaderBridge = Object.freeze({
     bakeFragBody: SHADOW_BAKE_SECTIONS.bake_frag_body!,
   }),
   waterHeader: buildWaterTuningHeader,
-  gradeHeader: buildGradeTuningHeader,
   particlesHeader: buildParticlesTuningHeader,
   lightBakeHeader: buildLightBakeHeader,
   patchAtlasPom,

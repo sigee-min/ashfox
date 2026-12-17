@@ -126,7 +126,6 @@ const testLoadedWorldDisposal = async () => {
         camera,
         streamSidecars: false,
         enableAtmosphere: false,
-        enablePost: false,
       });
       await Promise.all(world.manifest.chunks.map((c) => world.loadChunk(c.cx, c.cz)));
       world.update(0, camera);

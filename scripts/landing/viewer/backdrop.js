@@ -66,7 +66,6 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
     minIntervalMs: 1000 / 30,
     canDraw: () => ready && !reduced.matches,
     onResize: (w, h) => {
-      world?.post?.setSize(w, h);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
     },
@@ -97,7 +96,6 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
       signal: abort.signal,
       structures: options.structures,
       enableAtmosphere: false,
-      enablePost: true,
       streamSidecars: true,
     });
     if (disposed) return null;
@@ -131,7 +129,6 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
     return null;
   }
   world.attachAtmosphere(vp.renderer, camera);
-  world.post?.setSize(w, h);
   ready = true;
   vp.renderNow(0);
   host.dataset.ready = 'true';

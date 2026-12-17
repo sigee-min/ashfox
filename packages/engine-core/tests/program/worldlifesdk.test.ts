@@ -81,7 +81,6 @@ const testObservationLife = async (): Promise<void> => {
       } as never,
       streamSidecars: false,
       enableAtmosphere: true,
-      enablePost: false,
     });
     const camera = new THREE.PerspectiveCamera(46, 1, 0.1, 100);
     camera.position.set(0, 12, 25);

@@ -364,7 +364,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     scheduler.cancel(key);
     const entry = loaded.get(key);
     if (!entry) return false;
-    unbindChunkWaterMeshes(entry.handle.root, waterMeshes, deps.scene);
+    unbindChunkWaterMeshes(entry.handle.root, waterMeshes);
     loaded.delete(key);
     deps.unbindWindowMaterials(entry.handle.root);
     deps.getAtmosphere()?.releaseRoot(entry.handle.root);

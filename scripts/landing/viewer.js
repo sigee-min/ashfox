@@ -68,7 +68,6 @@ const loadWorldSource = async (viewer, src, opts, signal, onProgress) => {
       signal,
       structures: opts.structures,
       enableAtmosphere: false,
-      enablePost: true,
       streamSidecars: true,
     });
     return { runtime, world, gltf: { scene: world.root, animations: [] } };

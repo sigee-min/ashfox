@@ -55,24 +55,10 @@ export interface ThreePointShadowRenderer {
   dispose(): void;
 }
 
-/** Renderer, render-target and texture-encoding primitives of one Three.js revision. */
+/** Renderer and texture-encoding primitives of one Three.js revision. */
 export interface ThreeRendererBridge {
   readonly halfFloatType: THREE.TextureDataType;
   createPointShadowRenderer(): ThreePointShadowRenderer;
-  selectHdrSamples(renderer: THREE.WebGLRenderer, requested: number): number;
-  createHdrTarget(w: number, h: number, samples?: number): THREE.WebGLRenderTarget;
-  drawResolvedColor(
-    renderer: THREE.WebGLRenderer,
-    target: THREE.WebGLRenderTarget,
-    scene: THREE.Scene,
-    camera: THREE.Camera,
-    sampledDepth: THREE.DepthTexture,
-  ): void;
-  blitTargets(
-    renderer: THREE.WebGLRenderer,
-    src: THREE.WebGLRenderTarget,
-    dst: THREE.WebGLRenderTarget,
-  ): void;
   setColorSpace(texture: THREE.Texture, srgb: boolean): void;
 }
 
@@ -139,21 +125,6 @@ export interface ThreeShadowBakeChunks {
 /** GLSL program sources, parsed chunks and tuning headers in the revision's shader dialect. */
 export interface ThreeShaderBridge {
   readonly crowdSkin: string;
-  readonly ssrDepth: string;
-  readonly ssrTrace: string;
-  readonly worldGradeVert: string;
-  readonly worldGradeFrag: string;
-  readonly worldGtaoFrag: string;
-  readonly worldBloomFrag: string;
-  readonly worldExposureMeter: string;
-  readonly worldExposureAdapt: string;
-  readonly worldDofDepth: string;
-  readonly worldDofFocus: string;
-  readonly worldDofLens: string;
-  readonly worldDofSetup: string;
-  readonly worldDofGather: string;
-  readonly worldDofComposite: string;
-  readonly worldVolumeFrag: string;
   readonly worldSkyVert: string;
   readonly worldSkyFrag: string;
   readonly worldWaterVert: string;
@@ -168,7 +139,6 @@ export interface ThreeShaderBridge {
   readonly flora: ThreeFloraChunks;
   readonly shadowBake: ThreeShadowBakeChunks;
   waterHeader(water: WaterTuningSpec): string;
-  gradeHeader(water: WaterTuningSpec): string;
   particlesHeader(ambient: AmbientTuningSpec): string;
   lightBakeHeader(bake?: WorldLightBakeSpec): string;
   patchScatterGrid(

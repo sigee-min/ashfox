@@ -258,7 +258,6 @@ const loadParityView = async (mode: 'sdk' | 'cli' | 'site') => {
     structures: { lodge: 'structures/lodge.glb' },
     streamSidecars: false,
     enableAtmosphere: false,
-    enablePost: false,
   });
   await Promise.all(world.manifest.chunks.map((c) => world.loadChunk(c.cx, c.cz)));
   if (mode === 'cli') {
@@ -430,7 +429,6 @@ const testBoundaryStreamingAndCancellation = async (): Promise<void> => {
       manifest: PARITY_MANIFEST as never,
       streamSidecars: false,
       enableAtmosphere: false,
-      enablePost: false,
       now: () => nowMs,
     });
     // West of x=0 boundary: loads c_0_0 and c_0_1; c_1_0 is out of radius 20m.
@@ -489,7 +487,6 @@ const testBoundaryStreamingAndCancellation = async (): Promise<void> => {
       signal: controller.signal,
       streamSidecars: false,
       enableAtmosphere: false,
-      enablePost: false,
     });
     controller.abort();
     releaseGate();

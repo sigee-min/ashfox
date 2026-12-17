@@ -1,8 +1,5 @@
 uniform float uTime;
 uniform float uSoftFade;
-#ifdef ASHFOX_PARTICLE_LIGHTS
-varying vec2 vParticleDepth;
-#endif
 uniform float uMode;
 uniform float uIntensity;
 uniform vec3 uVolumeOrigin;
@@ -188,10 +185,7 @@ void main() {
     vAlpha = uAlpha * envelope.y * clamp(uIntensity, 0.0, 1.0);
     vPhase = splash.z;
     vec4 mvPosition = viewMatrix * vec4(worldPos, 1.0);
-    #ifdef ASHFOX_PARTICLE_LIGHTS
-    vParticleDepth = vec2(-mvPosition.z, uSoftFade);
-  #endif
-  gl_Position = projectionMatrix * mvPosition;
+    gl_Position = projectionMatrix * mvPosition;
     #include <fog_vertex>
     return;
   }
@@ -241,9 +235,6 @@ void main() {
   vAlpha = uAlpha * edgeFade * clamp(uIntensity, 0.0, 1.0);
   vPhase = seed.w;
   vec4 mvPosition = viewMatrix * vec4(worldPos, 1.0);
-  #ifdef ASHFOX_PARTICLE_LIGHTS
-    vParticleDepth = vec2(-mvPosition.z, uSoftFade);
-  #endif
   gl_Position = projectionMatrix * mvPosition;
   #include <fog_vertex>
 }

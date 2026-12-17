@@ -39,9 +39,6 @@ float ashfoxParticleGain(bool isAdditive, float emissive, float y) {
 void main() {
   vec4 sprite = texture2D(uParticleAtlas, ashfoxParticleUv(uSpriteShape, vCorner));
   float alpha = sprite.a * vAlpha;
-  #ifdef ASHFOX_PARTICLE_LIGHTS
-    if (uParticlePost) alpha *= particleFade();
-  #endif
 
   vec3 color = vColor * sprite.rgb * ashfoxParticleGain(uIsAdditive > 0.5, vEmissive, vCorner.y);
   if (uIsAdditive > 0.5) {

@@ -1,8 +1,5 @@
 import * as THREE from 'three';
-import {
-  createAshfoxWorldAtmosphere,
-  createAshfoxWorldPost,
-} from '../../../../packages/library/sdk/three/adapters/v185';
+import { createAshfoxWorldAtmosphere } from '../../../../packages/library/sdk/three/adapters/v185';
 
 export const skyModes = ['direct', 'mobile', 'balanced', 'high', 'ultra'] as const;
 
@@ -23,14 +20,7 @@ export function renderSky(
     atmosphere.updateStill(camera);
     // A missing sky must fail even when the atmosphere normally clears to opaque fog.
     renderer.setClearColor(0, 0);
-    if (mode === 'direct') return renderer.render(scene, camera);
-    const post = createAshfoxWorldPost(renderer, scene, { quality });
-    try {
-      post.setEnabled(true);
-      if (!post.render(camera)) throw new Error('Post pass skipped');
-    } finally {
-      post.dispose();
-    }
+    renderer.render(scene, camera);
   } finally {
     atmosphere.dispose();
   }
