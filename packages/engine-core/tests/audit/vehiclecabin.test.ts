@@ -1,72 +1,11 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-
-import {
-  compileDirectoryWorkspace,
-  evaluateAssetQuality,
-  sampleComposedQuaternionChannel,
-  virtualLibrarySpecifierFromPath,
-} from '../../src';
+import { evaluateAssetQuality, sampleComposedQuaternionChannel } from '../../src';
 import { quatAngleDeg, quatFromEulerXyzDeg } from '../../src/animation/quat';
 import { buildChannelLookup, poseBonesAt } from '../../src/audit/model/poseObb';
+import { compileAndAuditDirModel, compileDirModel, modelGate } from './harness';
 
-const repoRoot = path.resolve(__dirname, '../../../..');
-
-const loadStdLibs = (
-  dir = path.join(repoRoot, 'packages/library/std'),
-  rel = '',
-  out = new Map<string, string>(),
-): Map<string, string> => {
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    const next = rel ? `${rel}/${e.name}` : e.name;
-    const full = path.join(dir, e.name);
-    if (e.isDirectory()) loadStdLibs(full, next, out);
-    else if (e.isFile() && e.name.endsWith('.ashfox')) {
-      const spec = virtualLibrarySpecifierFromPath(`library/std/${next}`);
-      if (spec) out.set(spec, fs.readFileSync(full, 'utf8'));
-    }
-  }
-  return out;
-};
-
-const virtualLibs = loadStdLibs();
-
-const workspaceConfig = (entryName = 'main', fileName = 'main.ashfox'): string =>
-  JSON.stringify({
-    format: 'ashfox-workspace',
-    version: 1,
-    name: 'audit-vehicle-cabin',
-    packages: [
-      {
-        name: 'audit-vehicle-cabin',
-        root: 'assets/models',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          dependencies: [],
-          entries: [{ name: entryName, path: fileName }],
-          modules: [],
-        },
-      },
-    ],
-    include: ['assets/**/*.ashfox'],
-    ignore: [],
-    build: { directory: 'dist/build' },
-    exports: [],
-  });
-
-const compileAndAudit = (source: string, entryName = 'main', fileName = 'main.ashfox') => {
-  const res = compileDirectoryWorkspace(
-    workspaceConfig(entryName, fileName),
-    [{ path: `assets/models/${fileName}`, source }],
-    virtualLibs,
-  );
-  assert.equal(res.ok, true, res.ok ? '' : JSON.stringify(res.diagnostics));
-  const product = res.products[0];
-  assert.equal(product?.kind, 'model');
-  return evaluateAssetQuality({ model: product.model, telemetry: product.telemetry });
-};
+const compileAndAudit = (source: string) =>
+  compileAndAuditDirModel(source, { name: 'audit-vehicle-cabin' });
 
 const makeVehicleCase = (opts: {
   readonly doorPivotL?: string;
@@ -372,25 +311,16 @@ assert.equal(
 );
 
 // 7. Rotated and scaled owning joint transforms seat_cavity_clearance suggestedFix delta into joint-local space
-const rotatedCabRes = compileDirectoryWorkspace(
-  workspaceConfig(),
-  [
-    {
-      path: 'assets/models/main.ashfox',
-      source: makeVehicleCase({
-        solidOnly: true,
-        cabGeometry:
-          'cube solid_cab { at = (-9u, 8u, -11.5u); size = (18u, 11u, 15u); surface = skin.body; }',
-        doorGeometryL: flushDoorL,
-        doorGeometryR: flushDoorR,
-      }),
-    },
-  ],
-  virtualLibs,
+const baseProduct = compileDirModel(
+  makeVehicleCase({
+    solidOnly: true,
+    cabGeometry:
+      'cube solid_cab { at = (-9u, 8u, -11.5u); size = (18u, 11u, 15u); surface = skin.body; }',
+    doorGeometryL: flushDoorL,
+    doorGeometryR: flushDoorR,
+  }),
+  { name: 'audit-vehicle-cabin' },
 );
-assert.equal(rotatedCabRes.ok, true);
-const baseProduct = rotatedCabRes.products[0];
-assert.equal(baseProduct?.kind, 'model');
 const chassisKey =
   baseProduct.telemetry?.anchors?.find((a) => a.id === 'seat_driver')?.jointId ?? 'chassis';
 const chassisNode = baseProduct.model.scene.nodes[chassisKey]!;
@@ -496,3 +426,44 @@ const stepGate = evaluateAssetQuality({
   telemetry: baseProduct.telemetry,
 }).hardGates.find((g) => g.id === 'door_hinge_flush')!;
 assert.equal(stepGate.passed, false, 'Expected interior STEP inward door swing to fail');
+
+// 11. Vehicle cabin suggestedFix contracts (seat_cavity_clearance & door_hinge_flush).
+const solidCabFixRep = compileAndAudit(
+  makeVehicleCase({
+    solidOnly: true,
+    cabGeometry: `cube solid_cab { at = (-10u, 8u, -11.5u); size = (20u, 11u, 15u); surface = skin.body; }`,
+    doorGeometryL: `cube panel_l { at = (-11u, 8u, -9.5u); size = (1u, 11u, 10u); surface = skin.door; }`,
+    doorGeometryR: `cube panel_r { at = (10u, 8u, -9.5u); size = (1u, 11u, 10u); surface = skin.door; }`,
+  }),
+);
+const seatFix = modelGate(solidCabFixRep, 'seat_cavity_clearance').suggestedFix;
+assert.ok(
+  seatFix &&
+    seatFix.target === 'anchor:seat_driver' &&
+    seatFix.field === 'offset' &&
+    seatFix.hint.length > 0,
+);
+assert.ok(seatFix.delta && seatFix.delta.length === 3 && seatFix.delta.some((v) => v !== 0));
+assert.deepEqual(
+  solidCabFixRep.topDeductions.find((d) => d.metricId === 'gate.seat_cavity_clearance')
+    ?.suggestedFix,
+  seatFix,
+);
+
+const floatingDoorRep = compileAndAudit(
+  makeVehicleCase({
+    doorPivotL: '(-12u, 2u, -6u)',
+    doorPivotR: '(12u, 2u, -6u)',
+    cabGeometry: hollowCab,
+    doorGeometryL: `cube panel_l { at = (-10u, 8u, -9.5u); size = (1u, 11u, 10u); surface = skin.door; }`,
+    doorGeometryR: `cube panel_r { at = (9u, 8u, -9.5u); size = (1u, 11u, 10u); surface = skin.door; }`,
+  }),
+);
+const doorFix = modelGate(floatingDoorRep, 'door_hinge_flush').suggestedFix;
+assert.ok(
+  doorFix &&
+    doorFix.target === 'door_l' &&
+    doorFix.field === 'parent_origin' &&
+    doorFix.hint.length > 0,
+);
+assert.deepEqual(doorFix.delta, [2, 0, 0]);

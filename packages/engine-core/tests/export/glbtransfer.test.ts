@@ -16,6 +16,15 @@ import { createGltfBundle, glbBundleContent } from '../../src/export/targets/glt
 
 import { buildGltf } from '../../src/export/targets/gltf/gltfDocument';
 import { buildGlb, parseGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
+import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
+import { compileGltfCubePrimitiveData } from '../../src/export/targets/gltf/mesh/cube';
+import { compileGltfPlanePrimitiveData } from '../../src/export/targets/gltf/mesh/plane';
+import {
+  assertExportBundleMatchesPreset,
+  exportTargetDescriptorForPreset,
+} from '../../src/export/compatibility';
+import type { PlaneNode } from '../../src/model';
+import { registerTest } from '../support/pending';
 import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
 import { testStructureSource } from '../support/structuresource';
 import { binaryFiles, exportProject } from './fixture';
@@ -201,12 +210,96 @@ const run = async () => {
     checkLodAtlas(bundle, includeLods);
     assert.equal(bundle.lineage.productHash, digest(bytes));
   }
+  // GLB structure export envelope matches target preset contract and rejects duplicate files.
+  const envSource = testStructureSource('pillar');
+  const envUnit = parseStructureSource(
+    `ashfox 1 structure pillar {
+      size = (3b, 3b, 3b);
+      palette { stone = stone; }
+      set { at = (1b, 0b, 1b); block = stone; }
+    }`,
+    envSource.path,
+  );
+  const envProd = compileStructureUnits(
+    testStructureCatalog,
+    envSource.path,
+    new Map([[envSource.path, envUnit]]),
+    {},
+    () => {
+      throw new Error('Unexpected import');
+    },
+  );
+  const descriptor = exportTargetDescriptorForPreset('glb');
+  const { artifact } = descriptor;
+  const envPath = 'build/Pillar.v1' + artifact.primarySuffix;
+  for (const input of [envProd.document, envProd]) {
+    const envBundle = await exportStructureGltfResolved(input, 'build/Pillar.v1', envSource);
+    assert.equal(envBundle.target, descriptor.target);
+    assert.equal(envBundle.rootPath, artifact.rootPath);
+    assert.deepEqual(envBundle.entrypoints, [envPath]);
+    const primary = envBundle.files.filter((file) => file.role === artifact.primaryRole);
+    assert.equal(primary.length, 1);
+    const file = primary[0]!;
+    assert.equal(file.path, envPath);
+    assert.equal(file.kind, artifact.primaryKind);
+    assert.equal(file.contentType, artifact.primaryContentType);
+    assert.ok(parseGlbContainer(file.data));
+    assert.throws(
+      () =>
+        assertExportBundleMatchesPreset('glb', { ...envBundle, files: [...envBundle.files, file] }),
+      /exportBundle.files/,
+    );
+  }
 };
 
-const pending = run();
-(globalThis as { __ashfoxEngineTestPromises?: Promise<void>[] }).__ashfoxEngineTestPromises?.push(
-  pending,
-);
+registerTest(run());
+
+// glTF cube and plane atlas coordinates retain the upper-left texture origin.
+{
+  const doc = exportProject().document;
+  const cube = Object.values(doc.scene.nodes).find((node) => node.kind === 'cube');
+  assert.ok(cube && cube.kind === 'cube');
+  const texture = Object.values(doc.textures)[0]!;
+  const face = {
+    enabled: true,
+    textureId: texture.id,
+    uv: [0, 0, 2, 2] as [number, number, number, number],
+    rotation: 0 as const,
+  };
+  const uvOpts = {
+    writer: new GltfBinaryWriter(),
+    unitScale: 1,
+    materialByTextureId: new Map([[texture.id, 0]]),
+    singleSidedMaterialByTextureId: new Map([[texture.id, 0]]),
+  };
+  const texturedCube = {
+    ...cube,
+    faces: { north: face, south: face, east: face, west: face, up: face, down: face },
+  };
+  const plane: PlaneNode = {
+    ...cube,
+    kind: 'plane',
+    coverageId: 'test',
+    size: [2, 2],
+    basis: { uAxis: [1, 0, 0], vAxis: [0, 1, 0], normal: [0, 0, 1], orientation: 'normal' },
+    sidedness: 'double',
+    faces: { front: face, back: face },
+  };
+  for (const primitives of [
+    compileGltfCubePrimitiveData(doc, texturedCube, uvOpts),
+    compileGltfPlanePrimitiveData(doc, plane, uvOpts),
+  ]) {
+    assert.ok(primitives.length > 0);
+    for (const primitive of primitives) {
+      assert.ok(primitive.uvs);
+      const vertical = Array.from(primitive.uvs).filter((_, index) => index % 2 === 1);
+      assert.ok(Math.min(...vertical) > 0 && Math.min(...vertical) < 0.1 / texture.height);
+      assert.ok(
+        Math.max(...vertical) < 2 / texture.height && Math.max(...vertical) > 1.9 / texture.height,
+      );
+    }
+  }
+}
 
 for (const mixed of [false, true]) {
   const base = Object.values(project.document.textures)[0]!;

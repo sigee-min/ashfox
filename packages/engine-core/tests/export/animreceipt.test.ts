@@ -13,11 +13,8 @@ import type { AnimationClip, ProjectDocument } from '../../src/model';
 import type { AssetProject } from '../../src/project/asset';
 import type { ExportAdapterInput } from '../../src/project/exportInput';
 import { VALID_ASSET_SOURCE } from '../program/asset/fixture';
+import { registerTest } from '../support/pending';
 import { exportProject } from './fixture';
-
-declare global {
-  var __ashfoxEngineTestPromises: Promise<void>[] | undefined;
-}
 
 const buildSealedMultiClipProject = (): AssetProject => {
   const source = VALID_ASSET_SOURCE.replace(
@@ -341,13 +338,4 @@ const run = async (): Promise<void> => {
   }
 };
 
-const pending = run();
-if (globalThis.__ashfoxEngineTestPromises) {
-  globalThis.__ashfoxEngineTestPromises.push(pending);
-} else {
-  void pending.catch((error: unknown) => {
-    setImmediate(() => {
-      throw error;
-    });
-  });
-}
+registerTest(run());

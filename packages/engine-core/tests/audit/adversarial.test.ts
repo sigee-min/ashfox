@@ -1,56 +1,14 @@
-import { compileActors } from '../support/actors';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
+import { canonicalJsonString, evaluateAssetQuality } from '../../src';
+import { compileActors } from '../support/actors';
+import { compileAndAuditDirModel, compileDirModel, modelGate } from './harness';
 
-import {
-  canonicalJsonString,
-  evaluateAssetQuality,
-  virtualLibrarySpecifierFromPath,
-} from '../../src';
-import { compileDirectoryWorkspace } from '../support/camera';
-
-const workspaceConfig = (entryName = 'main', fileName = 'main.ashfox'): string =>
-  JSON.stringify({
-    format: 'ashfox-workspace',
-    version: 1,
-    name: 'audit-adv',
-    packages: [
-      {
-        name: 'audit-adv',
-        root: 'assets/models',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          dependencies: [],
-          entries: [{ name: entryName, path: fileName }],
-          modules: [],
-        },
-      },
-    ],
-    include: ['assets/**/*.ashfox'],
-    ignore: [],
-    build: { directory: 'dist/build' },
-    exports: [],
-  });
-
-const compile = (source: string) => {
-  const res = compileDirectoryWorkspace(workspaceConfig(), [
-    { path: 'assets/models/main.ashfox', source },
-  ]);
-  assert.equal(res.ok, true, res.ok ? '' : JSON.stringify(res.diagnostics));
-  const product = res.products[0];
-  assert.equal(product?.kind, 'model');
-  return product;
-};
+const compile = (source: string) => compileDirModel(source, { name: 'audit-adv' });
 
 const gateFailed = (source: string, gateId: string): boolean => {
-  const product = compile(source);
-  const report = evaluateAssetQuality({ model: product.model, telemetry: product.telemetry });
+  const report = compileAndAuditDirModel(source, { name: 'audit-adv' });
   assert.equal(report.passed, false);
-  const gate = report.hardGates.find((g) => g.id === gateId);
-  assert.ok(gate, `missing gate ${gateId}`);
-  return !gate.passed;
+  return !modelGate(report, gateId).passed;
 };
 
 const baseSkeleton = `
@@ -304,23 +262,6 @@ checkOverhang(
 );
 
 // 8. Standard articulated bodies with expression slots pass the full audit.
-const repoRoot = path.resolve(__dirname, '../../../..');
-const loadStdLibs = (
-  dir = path.join(repoRoot, 'packages/library/std'),
-  rel = '',
-  out = new Map<string, string>(),
-): Map<string, string> => {
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    const next = rel ? `${rel}/${e.name}` : e.name;
-    const full = path.join(dir, e.name);
-    if (e.isDirectory()) loadStdLibs(full, next, out);
-    else if (e.isFile() && e.name.endsWith('.ashfox')) {
-      const spec = virtualLibrarySpecifierFromPath(`library/std/${next}`);
-      if (spec) out.set(spec, fs.readFileSync(full, 'utf8'));
-    }
-  }
-  return out;
-};
 const bodies = compileActors().filter((p) =>
   Object.values(p.model.animations).some((c) => c.name === 'quad_walk'),
 );
@@ -372,20 +313,8 @@ model main {
   skeleton = S;
   use b : Body { skeleton = R; skin = s; }
 }`;
-const rotFloatLibs = loadStdLibs();
-const evalRot = (source: string) => {
-  const cfg = workspaceConfig('main', 'main.ashfox');
-  const res = compileDirectoryWorkspace(
-    cfg,
-    [{ path: 'assets/models/main.ashfox', source }],
-    rotFloatLibs,
-  );
-  assert.equal(res.ok, true, res.ok ? '' : JSON.stringify(res.diagnostics));
-  const prod = res.products[0];
-  assert.equal(prod?.kind, 'model');
-  return evaluateAssetQuality({ model: prod.model, telemetry: prod.telemetry });
-};
-const gateById = (src: string, id: string) => evalRot(src).hardGates.find((g) => g.id === id)!;
+const gateById = (src: string, id: string) =>
+  modelGate(compileAndAuditDirModel(src, { name: 'audit-adv' }), id);
 const rfDelta = gateById(buildRotatedFloat(6, 1, -1), 'no_disconnected_floating_parts').suggestedFix
   ?.delta;
 assert.ok(rfDelta && Math.abs(rfDelta[0] + 4) < 0.05 && Math.abs(rfDelta[1]) < 0.05);
@@ -429,14 +358,17 @@ const buildRotatedOverlap = (sx: number, sy: number, sz: number): string =>
     .replace('at = (-2u, 0u, -2u);', 'at = (-4u, 0u, -4u);')
     .replace('size = (2u, 2u, 2u);', 'size = (4u, 4u, 4u);')
     .replace('cube floating_bit', 'cube small_box');
-const ovBefore = evalRot(buildRotatedOverlap(2.5, 1, -2));
+const ovBefore = compileAndAuditDirModel(buildRotatedOverlap(2.5, 1, -2), { name: 'audit-adv' });
 const ovDed = ovBefore.topDeductions.find((d) => d.metricId === 'form.silhouette');
 const ovDelta = ovDed?.suggestedFix?.delta;
 assert.ok(
   ovDelta && ovDelta[0] > 1.0 && Math.abs(ovDelta[1]) < 0.05,
   JSON.stringify(ovBefore.topDeductions),
 );
-const ovAfter = evalRot(buildRotatedOverlap(2.5 + ovDelta[0], 1 + ovDelta[1], -2 + ovDelta[2]));
+const ovAfter = compileAndAuditDirModel(
+  buildRotatedOverlap(2.5 + ovDelta[0], 1 + ovDelta[1], -2 + ovDelta[2]),
+  { name: 'audit-adv' },
+);
 assert.equal(
   ovAfter.topDeductions.find((d) => d.metricId === 'form.silhouette')?.suggestedFix,
   undefined,

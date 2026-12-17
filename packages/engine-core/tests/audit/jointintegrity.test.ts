@@ -49,39 +49,14 @@ for (const product of NON_ARTICULATED) {
   assert.equal(gate?.passed, true, `${entryName} false-positived: ${gate?.message}`);
 }
 
-const compileSingleModel = (source: string) => {
-  const cfg = JSON.stringify({
-    format: 'ashfox-workspace',
-    version: 1,
+import { compileAndAuditDirModel, compileDirModel } from './harness';
+
+const compileSingleModel = (source: string) =>
+  compileAndAuditDirModel(source, {
     name: 'joint-integrity-test',
-    packages: [
-      {
-        name: 'test',
-        root: 'assets/models',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          dependencies: [],
-          entries: [{ name: 'test_quad', path: 'test_quad.ashfox' }],
-          modules: [],
-        },
-      },
-    ],
-    include: ['assets/**/*.ashfox'],
-    ignore: [],
-    build: { directory: 'dist/build' },
-    exports: [],
+    entryName: 'test_quad',
+    fileName: 'test_quad.ashfox',
   });
-  const res = compileDirectoryWorkspace(
-    cfg,
-    [{ path: 'assets/models/test_quad.ashfox', source }],
-    virtualLibs,
-  );
-  assert.equal(res.ok, true, res.ok ? '' : JSON.stringify(res.diagnostics));
-  const prod = res.products[0];
-  assert.equal(prod?.kind, 'model');
-  return evaluateAssetQuality({ model: prod.model, telemetry: prod.telemetry });
-};
 
 const makeBrokenQuadSource = (opts: {
   readonly lowerY?: number;
@@ -253,36 +228,11 @@ assert.equal(straightGate?.passed, true, straightGate?.message);
     clipMotion: `track front_left_upper.rotation { key 0s = (0deg, 0deg, 0deg) step; key 0.4s = (0deg, 0deg, 75deg) step; key 0.8s = (0deg, 0deg, 0deg) step; }
     track front_left_lower.rotation { key 0s = (0deg, 0deg, 0deg) step; key 0.4s = (0deg, 0deg, 35deg) step; key 0.8s = (0deg, 0deg, 0deg) step; }`,
   });
-  const cfg = JSON.stringify({
-    format: 'ashfox-workspace',
-    version: 1,
+  const prod = compileDirModel(stepSource, {
     name: 'joint-integrity-step',
-    packages: [
-      {
-        name: 'test',
-        root: 'assets/models',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          dependencies: [],
-          entries: [{ name: 'test_quad', path: 'test_quad.ashfox' }],
-          modules: [],
-        },
-      },
-    ],
-    include: ['assets/**/*.ashfox'],
-    ignore: [],
-    build: { directory: 'dist/build' },
-    exports: [],
+    entryName: 'test_quad',
+    fileName: 'test_quad.ashfox',
   });
-  const res = compileDirectoryWorkspace(
-    cfg,
-    [{ path: 'assets/models/test_quad.ashfox', source: stepSource }],
-    virtualLibs,
-  );
-  assert.equal(res.ok, true, res.ok ? '' : JSON.stringify(res.diagnostics));
-  const prod = res.products[0];
-  assert.equal(prod?.kind, 'model');
   const clip = Object.values(prod.model.animations)[0]!;
   const withQuatKeys = {
     ...prod.model,

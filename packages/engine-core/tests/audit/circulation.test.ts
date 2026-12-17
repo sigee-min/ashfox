@@ -1,16 +1,26 @@
-import { testStructureCatalog } from '../support/look';
-import { cell } from '../support/blocks';
 import assert from 'node:assert/strict';
 import { analyzeCirculation } from '../../src/audit/structure/circulation';
 import { analyzeEnclosure } from '../../src/audit/structure/enclosure';
 import { buildPaletteMeta } from '../../src/audit/structure/paletteMeta';
-import { computeStructureLighting } from '../../src/compiler/structure/mesh/lighting';
-import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
-import { evaluateStructureQuality, type StructureGrid } from '../../src/index';
+import { buildPlayableStructureMeta } from '../../src/compiler/structure/meta/playableMeta';
+import type { StructureGrid } from '../../src/index';
 import { publishReadonly } from '../../src/readonlyBuffer';
+import { cell } from '../support/blocks';
+import { testSurfaceCatalog } from '../support/look';
+import { evaluateFixtureQuality, makeStructureGrid } from './harness';
 
 type Room = StructureGrid['rooms'][number];
 type Floor = StructureGrid['floors'][number];
+type Opening = StructureGrid['openings'][number];
+
+const DOOR_STATES = [
+  'minecraft:air',
+  'minecraft:stone',
+  'minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]',
+  'minecraft:oak_door[facing=north,half=upper,hinge=left,open=false]',
+  'minecraft:oak_door',
+  'minecraft:ladder[facing=south]',
+] as const;
 
 interface RoomFixture {
   readonly room: Room;
@@ -64,36 +74,20 @@ const makeGrid = (rooms: readonly RoomFixture[], floors: readonly Floor[]): Stru
     }
   }
   return {
-    id: 'circulation_fixture',
-    trim: testStructureCatalog.trim,
-    dataVersion: 3955,
-    density: 2,
-    seed: 1,
-    size,
-    states: [
-      'minecraft:air',
-      'minecraft:stone',
-      'minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]',
-      'minecraft:oak_door[facing=north,half=upper,hinge=left,open=false]',
-    ].map(cell),
+    ...makeStructureGrid(size, {
+      id: 'circulation_fixture',
+      floors,
+      rooms: rooms.map((fixture) => fixture.room),
+      semanticStats: {
+        roomCount: rooms.length,
+        facadeCount: 0,
+        stairCount: 0,
+        weatheringCount: 0,
+        rawSetCount: 0,
+      },
+    }).grid,
+    states: [...DOOR_STATES].slice(0, 4).map(cell),
     voxels: publishReadonly(voxels),
-    customTags: new Array<string | null>(voxels.length).fill(null),
-    customPlacements: [],
-    floors,
-    rooms: rooms.map((fixture) => fixture.room),
-    openings: [],
-    sockets: [],
-    hasRoofTrim: false,
-    roofCount: 0,
-    dormerCount: 0,
-    chimneyCount: 0,
-    semanticStats: {
-      roomCount: rooms.length,
-      facadeCount: 0,
-      stairCount: 0,
-      weatheringCount: 0,
-      rawSetCount: 0,
-    },
   };
 };
 
@@ -103,18 +97,7 @@ const circulation = (grid: StructureGrid) => {
 };
 
 const circulationGate = (grid: StructureGrid, expectedLightSources: number) => {
-  const { lighting, lights } = computeStructureLighting(
-    grid,
-    grid.states.map(describeBlockState),
-    {},
-  );
-  const report = evaluateStructureQuality(
-    grid,
-    0,
-    lighting,
-    { batches: [], textures: {}, instances: [], rawFaceCount: 0, mergedQuadCount: 0 },
-    lights,
-  );
+  const report = evaluateFixtureQuality(grid);
   assert.equal(report.metrics.lightSources, expectedLightSources);
   return report.hardGates.find((gate) => gate.id === 'playable_circulation');
 };
@@ -431,6 +414,296 @@ const testCourtyardWallCrossReturnToGround = (): void => {
   assert.equal(circulationGate(blockedClearance, 0)?.passed, false);
 };
 
+const buildDoorGrid = (
+  rooms: readonly Room[],
+  floors: readonly Floor[],
+  edits: readonly (readonly [number, number, number, number])[],
+  overrides: Partial<StructureGrid> = {},
+): StructureGrid => {
+  const size = [14, 12, 12] as const;
+  const [w, h, d] = size;
+  const voxels = new Int32Array(w * h * d).fill(-1);
+  const set = (x: number, y: number, z: number, state: number) => {
+    voxels[(y * d + z) * w + x] = state;
+  };
+  for (const r of rooms) {
+    const [x0, y0, z0] = r.from;
+    const [x1, y1, z1] = r.to;
+    for (let y = y0; y <= y1; y += 1)
+      for (let z = z0; z <= z1; z += 1)
+        for (let x = x0; x <= x1; x += 1) {
+          const shell = x === x0 || x === x1 || z === z0 || z === z1 || y === y0 || y === y1;
+          set(x, y, z, shell ? 1 : 0);
+        }
+  }
+  for (const [x, y, z, state] of edits) set(x, y, z, state);
+  return {
+    ...makeStructureGrid(size, {
+      id: 'circ_doors_fixture',
+      floors,
+      rooms,
+      semanticStats: {
+        roomCount: rooms.length,
+        facadeCount: 0,
+        stairCount: 0,
+        weatheringCount: 0,
+        rawSetCount: 0,
+      },
+      ...overrides,
+    }).grid,
+    states: [...DOOR_STATES].map(cell),
+    voxels: publishReadonly(voxels),
+  };
+};
+
+const courtyardWallEdits = (x0: number, x1: number, z0: number, z1: number, yMax: number) => {
+  const edits: [number, number, number, number][] = [];
+  for (let y = 0; y <= yMax; y += 1) {
+    for (let x = x0; x <= x1; x += 1) edits.push([x, y, z0, 1], [x, y, z1, 1]);
+    for (let z = z0; z <= z1; z += 1) edits.push([x0, y, z, 1], [x1, y, z, 1]);
+  }
+  return edits;
+};
+
+const testAccessibleDoorwayCounts = (): void => {
+  const mkRoom = (name: string, from: Room['from'], to: Room['to']): Room => ({
+    name,
+    from,
+    to,
+    kind: 'living',
+    enclosed: true,
+    acousticSpace: 'timber_room',
+  });
+  const hall = mkRoom('hall', [3, 0, 3], [8, 4, 8]);
+  const upper = mkRoom('upper', [3, 4, 3], [8, 8, 8]);
+  const groundDecl: Opening = {
+    kind: 'door',
+    room: 'hall',
+    wall: 'north',
+    from: [5, 1, 3],
+    to: [5, 2, 3],
+  };
+  const sideDecl: Opening = {
+    kind: 'door',
+    room: 'hall',
+    wall: 'south',
+    from: [5, 1, 8],
+    to: [5, 2, 8],
+  };
+  const upperDecl: Opening = {
+    kind: 'door',
+    room: 'upper',
+    wall: 'north',
+    from: [5, 5, 3],
+    to: [5, 6, 3],
+  };
+
+  // Walled over, blocked headroom, sealed perimeter, and mixed accessible/inaccessible doors.
+  for (const [label, grid, decl, acc, ids] of [
+    [
+      'walled over',
+      buildDoorGrid([hall], [floor('ground', 0)], [], { openings: [groundDecl, sideDecl] }),
+      2,
+      0,
+      [],
+    ],
+    [
+      'blocked headroom',
+      buildDoorGrid([hall], [floor('ground', 0)], [[5, 1, 3, 2]], { openings: [groundDecl] }),
+      1,
+      0,
+      [],
+    ],
+    [
+      'sealed perimeter',
+      buildDoorGrid(
+        [hall],
+        [floor('ground', 0)],
+        [[5, 1, 3, 2], [5, 2, 3, 3], ...courtyardWallEdits(1, 10, 1, 10, 3)],
+        { openings: [groundDecl] },
+      ),
+      1,
+      0,
+      [],
+    ],
+    [
+      'mixed',
+      buildDoorGrid(
+        [hall, upper],
+        [floor('ground', 0), floor('upper', 4)],
+        [
+          [5, 1, 3, 2],
+          [5, 2, 3, 3],
+          [5, 5, 3, 2],
+          [5, 6, 3, 3],
+        ],
+        { openings: [groundDecl, sideDecl, upperDecl] },
+      ),
+      3,
+      1,
+      ['door(5,1,3)'],
+    ],
+  ] as const) {
+    const res = circulation(grid);
+    assert.equal(res.declaredDoorways, decl, label);
+    assert.equal(res.accessibleDoorways, acc, label);
+    assert.deepEqual(res.accessibleDoorwayIds, ids, label);
+  }
+
+  // Standard 2-block, tall 3-block, bare door states count once; orphan upper counts 0.
+  const h2 = mkRoom('hall', [2, 0, 2], [7, 5, 7]);
+  for (const [label, edits, acc, ids] of [
+    [
+      'standard',
+      [
+        [4, 1, 2, 2],
+        [4, 2, 2, 3],
+      ],
+      1,
+      ['door(4,1,2)'],
+    ],
+    [
+      'tall',
+      [
+        [4, 1, 2, 2],
+        [4, 2, 2, 3],
+        [4, 3, 2, 3],
+      ],
+      1,
+      ['door(4,1,2)'],
+    ],
+    [
+      'bare',
+      [
+        [4, 1, 2, 4],
+        [4, 2, 2, 4],
+      ],
+      1,
+      ['door(4,1,2)'],
+    ],
+    [
+      'orphan upper',
+      [
+        [4, 1, 2, 3],
+        [4, 2, 2, 0],
+      ],
+      0,
+      [],
+    ],
+  ] as const) {
+    const res = circulation(buildDoorGrid([h2], [floor('ground', 0)], edits));
+    assert.equal(res.accessibleDoorways, acc, label);
+    assert.deepEqual(res.accessibleDoorwayIds, ids, label);
+  }
+
+  // Stacked doors across storeys + subterranean originY parity with playableMeta.
+  const groundRoom = mkRoom('ground_hall', [2, 0, 2], [7, 4, 7]);
+  const upperRoom = mkRoom('upper_hall', [2, 4, 2], [7, 8, 7]);
+  const doors: [number, number, number, number][] = [
+    [4, 1, 2, 2],
+    [4, 2, 2, 3],
+    [4, 5, 2, 2],
+    [4, 6, 2, 3],
+  ];
+  const openings: Opening[] = [
+    { kind: 'door', room: 'ground_hall', wall: 'north', from: [4, 1, 2], to: [4, 2, 2] },
+    { kind: 'door', room: 'upper_hall', wall: 'north', from: [4, 5, 2], to: [4, 6, 2] },
+  ];
+  const discRes = circulation(
+    buildDoorGrid([groundRoom, upperRoom], [floor('ground', 0), floor('upper', 4)], doors, {
+      openings,
+    }),
+  );
+  assert.equal(discRes.declaredDoorways, 2);
+  assert.equal(discRes.accessibleDoorways, 1);
+  assert.deepEqual(discRes.accessibleDoorwayIds, ['door(4,1,2)']);
+
+  const ladder: [number, number, number, number][] = [1, 2, 3, 4, 5].map((y) => [5, y, 5, 5]);
+  const connected = buildDoorGrid(
+    [groundRoom, upperRoom],
+    [floor('ground', 0), floor('upper', 4)],
+    [...doors, ...ladder],
+    { openings },
+  );
+  const connRes = circulation(connected);
+  assert.equal(connRes.accessibleDoorways, 2);
+  assert.deepEqual(connRes.accessibleDoorwayIds, ['door(4,1,2)', 'door(4,5,2)']);
+
+  const subConnected = { ...connected, originY: -4 };
+  const subRes = circulation(subConnected);
+  const navEntries = buildPlayableStructureMeta(
+    testSurfaceCatalog,
+    subConnected,
+    [],
+  ).navigation.entryCells.map(([x, y, z]) => `door(${x},${y},${z})`);
+  assert.deepEqual(subRes.accessibleDoorwayIds, ['door(4,-3,2)', 'door(4,1,2)']);
+  assert.deepEqual(subRes.accessibleDoorwayIds, navEntries);
+
+  // Scoring consumes measured doorways (not declared-only or sealed).
+  const scoreHall = mkRoom('hall', [3, 0, 3], [9, 5, 9]);
+  const doorDecl: Opening = {
+    kind: 'door',
+    room: 'hall',
+    wall: 'north',
+    from: [6, 1, 3],
+    to: [6, 2, 3],
+  };
+  const metricOf = (rep: ReturnType<typeof evaluateFixtureQuality>, p: string, m: string) =>
+    rep.pillars.find((x) => x.id === p)!.metrics.find((x) => x.id === m)!;
+  const undRep = evaluateFixtureQuality(buildDoorGrid([scoreHall], [floor('ground', 0)], []));
+  const decRep = evaluateFixtureQuality(
+    buildDoorGrid([scoreHall], [floor('ground', 0)], [], { openings: [doorDecl] }),
+  );
+  assert.equal(decRep.metrics.accessibleDoorways, 0);
+  assert.equal(undRep.metrics.accessibleDoorways, 0);
+  for (const [p, m] of [
+    ['architecture', 'arch.composition'],
+    ['facade', 'facade.openings'],
+    ['interior', 'interior.circulation'],
+  ] as const) {
+    assert.equal(metricOf(decRep, p, m).score, metricOf(undRep, p, m).score);
+  }
+  assert.ok(metricOf(decRep, 'facade', 'facade.openings').detail.endsWith(', 0 doorway(s)'));
+  assert.ok(metricOf(decRep, 'interior', 'interior.circulation').detail.endsWith(', 0 doorway(s)'));
+
+  const openRep = evaluateFixtureQuality(
+    buildDoorGrid(
+      [scoreHall],
+      [floor('ground', 0)],
+      [
+        [6, 1, 3, 2],
+        [6, 2, 3, 3],
+      ],
+      { openings: [doorDecl] },
+    ),
+  );
+  const sealedRep = evaluateFixtureQuality(
+    buildDoorGrid(
+      [scoreHall],
+      [floor('ground', 0)],
+      [[6, 1, 3, 2], [6, 2, 3, 3], ...courtyardWallEdits(1, 11, 1, 11, 4)],
+      { openings: [doorDecl] },
+    ),
+  );
+  assert.equal(openRep.metrics.accessibleDoorways, 1);
+  assert.equal(sealedRep.metrics.accessibleDoorways, 0);
+  for (const [p, m] of [
+    ['architecture', 'arch.composition'],
+    ['facade', 'facade.openings'],
+    ['interior', 'interior.circulation'],
+  ] as const) {
+    assert.ok(metricOf(openRep, p, m).score > metricOf(sealedRep, p, m).score);
+  }
+  assert.ok(metricOf(openRep, 'facade', 'facade.openings').detail.endsWith(', 1 doorway(s)'));
+  assert.ok(metricOf(sealedRep, 'facade', 'facade.openings').detail.endsWith(', 0 doorway(s)'));
+  assert.ok(
+    metricOf(openRep, 'interior', 'interior.circulation').detail.endsWith(', 1 doorway(s)'),
+  );
+  assert.ok(
+    metricOf(sealedRep, 'interior', 'interior.circulation').detail.endsWith(', 0 doorway(s)'),
+  );
+};
+
 testMixedReachability();
 testExemptAndRoomlessFloors();
 testStandCellBoundary();
@@ -440,4 +713,5 @@ testInteriorRouteReachesElevatedPlatform();
 testDeclaredEntrySocketValidation();
 testSubterraneanAndWalledCourtyard();
 testCourtyardWallCrossReturnToGround();
-console.log('ashfox structure circulation reachability tests ok');
+testAccessibleDoorwayCounts();
+console.log('ashfox structure circulation reachability and doorway count tests ok');

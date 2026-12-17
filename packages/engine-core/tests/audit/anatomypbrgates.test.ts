@@ -1,61 +1,12 @@
-import { eyePalette, wideEyeStamp, eyeFace } from '../support/eyes';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import {
-  compileDirectoryWorkspace,
-  evaluateAssetQuality,
-  virtualLibrarySpecifierFromPath,
-} from '../../src';
+import { canonicalJsonString, evaluateAssetQuality } from '../../src';
+import { analyzeAnatomy } from '../../src/audit/model/anatomy';
+import { findOccludedExpressionDetails } from '../../src/audit/model/exprAudit';
+import { analyzeSceneGeometry } from '../../src/audit/model/geometry';
+import { eyeFace, eyePalette, wideEyeStamp } from '../support/eyes';
+import { compileDirModel, simpleModelSource } from './harness';
 
-const repoRoot = path.resolve(__dirname, '../../../..');
-
-const loadStdLibs = (): Map<string, string> => {
-  const stdDir = path.join(repoRoot, 'packages/library/std');
-  const out = new Map<string, string>();
-  for (const rel of fs.readdirSync(stdDir, { recursive: true }) as string[]) {
-    if (!rel.endsWith('.ashfox')) continue;
-    const spec = virtualLibrarySpecifierFromPath(`library/std/${rel.replaceAll(path.sep, '/')}`);
-    if (spec) out.set(spec, fs.readFileSync(path.join(stdDir, rel), 'utf8'));
-  }
-  return out;
-};
-
-const virtualLibs = loadStdLibs();
-
-const compileModel = (source: string) => {
-  const cfg = JSON.stringify({
-    format: 'ashfox-workspace',
-    version: 1,
-    name: 'pbr-gates-test',
-    packages: [
-      {
-        name: 'test',
-        root: 'assets/models',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          dependencies: [],
-          entries: [{ name: 'main', path: 'main.ashfox' }],
-          modules: [],
-        },
-      },
-    ],
-    include: ['assets/**/*.ashfox'],
-    ignore: [],
-    build: { directory: 'dist/build' },
-    exports: [],
-  });
-  const compiled = compileDirectoryWorkspace(
-    cfg,
-    [{ path: 'assets/models/main.ashfox', source }],
-    virtualLibs,
-  );
-  assert.equal(compiled.ok, true, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
-  const prod = compiled.products[0];
-  assert.equal(prod?.kind, 'model');
-  return prod;
-};
+const compileModel = (source: string) => compileDirModel(source, { name: 'pbr-gates-test' });
 
 const sampleChartCenterMr = (
   model: ReturnType<typeof compileModel>['model'],
@@ -321,6 +272,130 @@ assert.equal(
   'Shared chart AO order-invariant',
 );
 
+// Anatomy policy: socket insertion, sibling overlap, and expression front-occlusion.
+const testAnatomyPolicyAndExpressionOcclusion = (): void => {
+  const makeOverlap = (childOrigin: string, childSize: string, siblingExtra = '') =>
+    simpleModelSource({
+      joints: `joint root { parent = none; role = root; channels = rotation; }
+    joint chest { parent = root; role=chest; channels = rotation; }
+    joint shoulder { parent = chest; role=upper_limb;limb=leg;side=none; channels = rotation; }`,
+      binds: `bind root { parent_origin = (0u, 0u, 0u); }
+    bind chest { parent_origin = (0u, 6u, 0u); }
+    bind shoulder { parent_origin = (-2.5u, 2u, 0u); }`,
+      charts: siblingExtra ? ['base', 'torso', 'inner', 'limb'] : ['base', 'torso', 'limb'],
+      textureHead: 'density = 2;',
+      palette:
+        'bg = #121418; coat = (#485260, #707d91, #9aa8bf); trim = (#2c323b, #454d59, #667282);',
+      chartRules: (siblingExtra ? ['base', 'torso', 'inner', 'limb'] : ['base', 'torso', 'limb'])
+        .map(
+          (c) =>
+            `chart ${c} { layout = box; fill = coat; pattern border { paint = trim; width = 1px; edges = all; } }`,
+        )
+        .join(' '),
+      textureTail: 'tone painterly;',
+      bindBones:
+        'bind bone root to skeleton.root; bind bone chest to skeleton.chest; bind bone shoulder to skeleton.shoulder;',
+      geometry: `bone root { cube base { at = (-2u, 0u, -2u); size = (4u, 5u, 4u); surface = skin.base; } bone chest { cube chest_core { at = (-4u, 5u, -3u); size = (8u, 7u, 6u); surface = skin.torso; } ${siblingExtra} bone shoulder { cube limb_upper { at = ${childOrigin}; size = ${childSize}; surface = skin.limb; } } } }`,
+    });
+  const analyze = (src: string) => {
+    const prod = compileModel(src);
+    return analyzeAnatomy(analyzeSceneGeometry(prod.model.scene, prod.model.textures), prod.model);
+  };
+  assert.equal(analyze(makeOverlap('(-4.5u, 3u, -1.5u)', '(3u, 6u, 3u)')).overlapPenalty, 0);
+  const engulfed = analyze(makeOverlap('(-2u, 6u, -1.5u)', '(3u, 4u, 3u)'));
+  assert.ok(engulfed.overlapPenalty > 0 && engulfed.overlapSuggestedFix?.delta);
+  const sibling = analyze(
+    makeOverlap(
+      '(-4.5u, 3u, -1.5u)',
+      '(3u, 6u, 3u)',
+      'cube chest_inner { at = (-2u, 6u, -1u); size = (4u, 5u, 3u); surface = skin.inner; }',
+    ),
+  );
+  assert.ok(sibling.overlapPenalty > 0);
+  assert.equal(sibling.overlapSuggestedFix?.target, 'b/root/chest/chest_inner');
+
+  const clearFace = compileModel(`ashfox 1
+model main {
+  resource R : rig_contract { joint root { parent = none; role = root; channels = rotation; } joint head { parent = root; role = head; channels = rotation; } }
+  skeleton S : R { bind root { parent_origin = (0u, 0u, 0u); } bind head { parent_origin = (0u, 8u, 0u); } }
+  resource HeadWear : socket_contract {}
+  resource Skin : surface_contract { chart base { layout = box; coverage = opaque; } chart skull { layout = box; coverage = opaque; } chart muzzle { layout = box; coverage = opaque; } chart brim { layout = box; coverage = opaque; } chart eye { layout = flat; coverage = binary; } material = double; }
+  surface s: Skin {
+    material = double;
+    texture t {
+      density = 2; background = bg; background_alpha = 0;
+      palette { bg = #000000; coat = (#485260, #707d91, #9aa8bf); trim = (#2c323b, #454d59, #667282); eye = #dfd0b0; }
+      stamp eyes { size = (8px, 2px); rect eye { at = (0px, 0px); size = (2px, 2px); mirror = x; fill = eye; } }
+      ${['base', 'skull', 'muzzle', 'brim'].map((c) => `chart ${c} { layout = box; fill = coat; pattern border { paint = trim; width = 1px; edges = all; } }`).join(' ')}
+      chart eye { layout = flat; mask { rect panel1 { mirror = x; at = (1px, 0.5px); size = (2px, 2px); } } fill = coat; stamp eyes { at = (2px, 1px); protect = true; } }
+      tone painterly;
+    }
+  }
+  component BrimHat {
+    requires socket mount: HeadWear; requires surface skin: Skin;
+    bind socket mount to bone root { frame { at = (0u, 0u, 0u); x_axis = (1,0,0); y_axis = (0,1,0); z_axis = (0,0,1); } }
+    geometry { bone root { cube brim { at = (-4.5u, -0.5u, -5.5u); size = (9u, 1u, 3u); surface = skin.brim; } } }
+  }
+  component Body {
+    requires rig skeleton: R; requires surface skin: Skin; provides socket head_wear: HeadWear capacity = one;
+    bind bone root to skeleton.root; bind bone head to skeleton.head;
+    bind socket head_wear to bone head { frame { at = (0u, 7u, 0u); x_axis = (1,0,0); y_axis = (0,1,0); z_axis = (0,0,1); } }
+    geometry { bone root { cube base { at = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.base; } bone head { cube skull { at = (-4u, 8u, -4u); size = (8u, 7u, 8u); surface = skin.skull; } expression_slot face { at = (3u, 11u, -4.08u); size = (6u, 3u); u_axis = (-1u, 0u, 0u); v_axis = (0u, 1u, 0u); neutral = skin.eye; } cube muzzle { at = (-2u, 9u, -8u); size = (4u, 2u, 4u); surface = skin.muzzle; } } } }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = S;
+  use b : Body { skeleton = R; skin = s; }
+  use hat : BrimHat { skin = s; }
+  connect b.head_wear -> hat.mount;
+}`);
+  const obstruct = (id: string, dy: number) => {
+    const solid = clearFace.model.scene.nodes[id]!;
+    return evaluateAssetQuality({
+      model: {
+        ...clearFace.model,
+        scene: {
+          ...clearFace.model.scene,
+          nodes: {
+            ...clearFace.model.scene.nodes,
+            [id]: { ...solid, transform: { ...solid.transform, position: [0, dy, 0] as const } },
+          },
+        },
+      },
+      telemetry: clearFace.telemetry,
+    });
+  };
+  const muzzleAudit = obstruct('b/root/head/muzzle', 2);
+  const muzzleGate = muzzleAudit.hardGates.find((g) => g.id === 'no_occluded_expression_slots')!;
+  assert.equal(muzzleGate.passed, false);
+  assert.equal(muzzleGate.suggestedFix?.target, 'b/root/head/muzzle');
+  assert.ok(muzzleGate.suggestedFix?.delta && muzzleGate.suggestedFix.delta[1] < 0);
+  assert.equal(
+    canonicalJsonString(muzzleAudit),
+    canonicalJsonString(obstruct('b/root/head/muzzle', 2)),
+  );
+
+  const brimGate = obstruct('hat/root/brim', -2).hardGates.find(
+    (g) => g.id === 'no_occluded_expression_slots',
+  )!;
+  assert.equal(brimGate.passed, false);
+  assert.equal(brimGate.suggestedFix?.target, 'hat/root/brim');
+  assert.ok(brimGate.suggestedFix?.delta && brimGate.suggestedFix.delta[1] > 0);
+
+  assert.equal(
+    findOccludedExpressionDetails(
+      analyzeSceneGeometry(clearFace.model.scene, clearFace.model.textures),
+    ).length,
+    0,
+  );
+  assert.equal(
+    evaluateAssetQuality({ model: clearFace.model, telemetry: clearFace.telemetry }).hardGates.find(
+      (g) => g.id === 'no_occluded_expression_slots',
+    )?.passed,
+    true,
+  );
+};
+testAnatomyPolicyAndExpressionOcclusion();
+
 console.log(
-  'anatomy_pbr_gates: role PBR, dislocated shoulder, blotch noise, base plate, chalky metal, eye scale, vivid eye, 3D contact AO ok',
+  'anatomy_pbr_gates & policy: role PBR, dislocated shoulder, blotch noise, base plate, chalky metal, eye scale, vivid eye, 3D contact AO, socket/overlap/occlusion ok',
 );

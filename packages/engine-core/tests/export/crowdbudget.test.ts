@@ -8,8 +8,10 @@ import {
 } from '../../src';
 import { ProjectExportError } from '../../src/export/contract';
 import { planCrowdBatLayout } from '../../src/export/targets/gltf/animation/crowdLayout';
+import { gltfValidationTarget, validateExportTarget } from '../../src/export/pipeline/validate';
 import type { AssetProject } from '../../src/project/asset';
 import { VALID_ASSET_SOURCE } from '../program/asset/fixture';
+import { registerTest } from '../support/pending';
 import { exportProject } from './fixture';
 
 const MAX_AXIS = 16_384;
@@ -173,10 +175,23 @@ const run = async (): Promise<void> => {
   );
   console.log('crowd BAT row, byte, and width budgets reject before allocation');
 };
-const pending = run();
-(
-  globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] }
-).__ashfoxEngineTestPromises?.push(pending);
+registerTest(run());
+
+// Crowd export target validation preserves crowd and crowdFps settings.
+{
+  const crowdSrc = VALID_ASSET_SOURCE.replace(
+    'settings { density = 16; forward = north; }',
+    'settings { density = 16; forward = north; crowd = true; crowd_fps = 24; }',
+  );
+  assert.notEqual(crowdSrc, VALID_ASSET_SOURCE);
+  const { document } = validateExportTarget(
+    exportProject(crowdSrc, 'crowd-export').document,
+    { target: 'glb', modelPath: 'crowd' },
+    gltfValidationTarget,
+  ).validation;
+  assert.equal(document.settings.crowd, true);
+  assert.equal(document.settings.crowdFps, 24);
+}
 
 // Unrelated visible roots are visited during setup only, regardless of sample count.
 {

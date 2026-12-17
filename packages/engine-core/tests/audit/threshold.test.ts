@@ -86,41 +86,13 @@ model threshold_block {
   use body : Body { skel = R; skin = stone; }
 }`;
 
+import { compileDirModel } from './harness';
+
 const compileModel = (y: number, detailed = false, waiver = '') => {
-  const config = JSON.stringify({
-    format: 'ashfox-workspace',
-    version: 1,
-    name: 'audit-threshold',
-    packages: [
-      {
-        name: 'audit-threshold',
-        root: 'assets/models',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          dependencies: [],
-          entries: [{ name: 'threshold_block', path: 'main.ashfox' }],
-          modules: [],
-        },
-      },
-    ],
-    include: ['assets/**/*.ashfox'],
-    ignore: [],
-    build: { directory: 'dist/build' },
-    exports: [],
-  });
-  const compiled = compileDirectoryWorkspace(config, [
-    {
-      path: 'assets/models/main.ashfox',
-      source: modelSource(y, detailed).replace(
-        'model threshold_block {',
-        'model threshold_block {' + waiver,
-      ),
-    },
-  ]);
-  assert.ok(compiled.ok, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
-  const product = compiled.products[0];
-  assert.ok(product?.kind === 'model');
+  const product = compileDirModel(
+    modelSource(y, detailed).replace('model threshold_block {', 'model threshold_block {' + waiver),
+    { name: 'audit-threshold', entryName: 'threshold_block' },
+  );
   return { model: product.model, telemetry: product.telemetry };
 };
 

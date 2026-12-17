@@ -25,20 +25,7 @@ const compiled = sliceShowcaseWorkspaceCached({
   models: ['tideline_heron'],
   structures: ['cliff_archive', 'kiln_hall'],
 });
-const validator = require('gltf-validator') as {
-  validateBytes: (data: Uint8Array) => Promise<{
-    issues: { numErrors: number; numWarnings: number; messages: unknown[] };
-  }>;
-};
-
-const parseGlbJson = (glb: Uint8Array): Record<string, unknown> => {
-  const view = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
-  const len = view.getUint32(12, true);
-  return JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + len))) as Record<
-    string,
-    unknown
-  >;
-};
+import { assertValidGlb, parseGlbJson } from './fixture';
 
 const testHeronAndArchiveDrawCalls = async (): Promise<void> => {
   const heron = compiled.products.find(
@@ -78,9 +65,7 @@ const testHeronAndArchiveDrawCalls = async (): Promise<void> => {
     (v) => v.metric !== 'glbBytes',
   );
   assert.deepEqual(nonSizeViolations, []);
-  const report = await validator.validateBytes(glbFile.data);
-  assert.equal(report.issues.numErrors, 0, JSON.stringify(report.issues.messages));
-  assert.equal(report.issues.numWarnings, 0, JSON.stringify(report.issues.messages));
+  await assertValidGlb(glbFile.data, 'heron', { allowWarnings: false });
 
   // Verify static + skinned merge into single skinned mesh in optimized mode
   const cube = Object.values(doc.scene.nodes).find((n) => n.kind === 'cube');
@@ -138,8 +123,7 @@ const testHeronAndArchiveDrawCalls = async (): Promise<void> => {
     `Expected archive samplers <= 2, got ${tMetrics.samplerCount}`,
   );
   assert.equal(tMetrics.lod2DrawCalls, 1);
-  const tRep = await validator.validateBytes(tGlb);
-  assert.equal(tRep.issues.numErrors, 0, JSON.stringify(tRep.issues.messages));
+  await assertValidGlb(tGlb, 'archive');
 };
 
 const testUniqueStaticPropBakesIntoStructureMeshAndLod1 = async (): Promise<void> => {
@@ -189,7 +173,7 @@ structure prop_hall {
     'unique static prop bakes into interior mesh',
   );
   assert.equal(inspectGlbPerformance(glb).samplerCount, 1);
-  assert.equal((await validator.validateBytes(glb)).issues.numErrors, 0);
+  await assertValidGlb(glb, 'prop_hall');
   const baseDoc = parseGlbJson(buildStructureGlbBytes(baseOut)) as typeof doc;
   const lod1Verts = (d: typeof doc) => {
     const m = d.meshes.find((x) => x.name === 'prop_hall_lod1');
