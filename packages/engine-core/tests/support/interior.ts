@@ -11,20 +11,16 @@ export const boxProfile = (width = 1, height = 1, depth = 1): AssetProfile => ({
 });
 import assert from 'node:assert/strict';
 import { cell } from './blocks';
-import type {
-  InteriorRoomInput,
-  SubVoxelBoxIR,
-} from '../../src/compiler/structure/interior/contract';
+import type { InteriorRoomInput, SubVoxelBoxIR } from '../../src/compiler/structure/contract';
 import { resolveStructuralOccupancy } from '../../src/compiler/structure/interior/occupancy';
 import { buildInteriorShell } from '../../src/compiler/structure/interior/shell';
-import { solveInteriorLayout } from '../../src/compiler/structure/interior/solver';
-import { evaluateInteriorAudit } from '../../src/compiler/structure/interior/audit';
 import {
-  buildCirculationSnapshot,
+  solveInteriorLayout,
   type CirculationSnapshot,
-} from '../../src/compiler/structure/interior/circulation';
+} from '../../src/compiler/structure/interior/place';
+import { evaluateInteriorAudit } from '../../src/compiler/structure/interior/audit';
 import { buildSculptedVolumes } from '../../src/compiler/structure/interior/volume';
-import { gridOccupancyQuery } from '../../src/compiler/structure/meta/blockPhysics';
+import { gridOccupancyQuery } from '../../src/compiler/structure/meta';
 
 export const solidBoxFlags = { collides: true, contactShade: false, lightSource: false };
 export const lampFlags = { ...solidBoxFlags, lightSource: true };
@@ -82,7 +78,12 @@ export const solveRoom = (
 
 /** Circulation snapshot of exactly `boxes`, without running the layout solver. */
 export const snapshotOf = (room: InteriorRoomInput, boxes: readonly SubVoxelBoxIR[]) =>
-  buildCirculationSnapshot(room, testStructure(room, []), boxes);
+  solveInteriorLayout(
+    testStructureCatalog,
+    { ...room, props: [], stories: [], draperies: [] },
+    testStructure(room, []),
+    boxes,
+  ).circulation;
 
 /** Solid blocks of a hand-written room: plank shell, open openings and recessed pit floors. */
 const physicsOf = (room: InteriorRoomInput) => {

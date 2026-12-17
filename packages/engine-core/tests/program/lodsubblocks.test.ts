@@ -4,10 +4,10 @@ import { testSurfaceCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import type { CubeFaceDirection } from '../../src/model/scene';
 import type { IntVec3 } from '../../src/project/structure/contract';
-import { CARDINALS, DIRS6 } from '../../src/compiler/structure/gridQuery';
+import { CARDINALS, DIRS6 } from '../../src/compiler/structure/spatial';
 import { FACE_BASIS } from '../../src/compiler/structure/mesh/lighting';
-import { buildStructureLodLevels } from '../../src/compiler/structure/mesh/lod';
-import { buildStructureBakedMesh } from '../../src/compiler/structure/mesh/greedyMesh';
+import { buildStructureLodLevels } from '../../src/compiler/structure/mesh/greedy';
+import { buildStructureBakedMesh } from '../../src/compiler/structure/mesh/greedy';
 import type { StructureBakedMesh, StructureGrid } from '../../src/compiler/structure/contract';
 import { publishReadonly } from '../../src/readonlyBuffer';
 

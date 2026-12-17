@@ -1,6 +1,6 @@
 import { attachSurfaceLayers } from '../structure/structureMat';
 import type { StructureBakedBatch } from '../../../../compiler/structure/contract';
-import { resolveStructureLayerMaterial } from '../../../../compiler/structure/layerMaterial';
+import { resolveStructureLayerMaterial } from '../../../../compiler/structure';
 import type { ProjectDocument } from '../../../../model';
 import {
   createSrgbTexelAverage,

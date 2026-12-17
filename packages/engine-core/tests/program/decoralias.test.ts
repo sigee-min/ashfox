@@ -1,7 +1,7 @@
 import { stateKey } from '../../src/project/structure/block';
 import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
-import { evaluateStructure } from '../../src/compiler/structure/eval';
+import { evaluateStructure } from '../../src/compiler/structure/compile';
 import { parseStructureSource } from '../../src/index';
 import { parseBlockState } from '../../src/project/structure/state';
 

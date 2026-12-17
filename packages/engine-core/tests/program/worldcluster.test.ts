@@ -1,7 +1,7 @@
 import { PlacementResolver, columnLevel } from '../../src/compiler/world/placement';
 import { planBlockStamp } from '../../src/compiler/world/worldTreePlan';
-import { emitCrownClusterMesh } from '../../src/compiler/tree/crownClusterMesh';
-import { emitTreeWoodQuads } from '../../src/compiler/tree/treeWoodMesh';
+import { emitCrownClusterMesh } from '../../src/compiler/structure/tree/mesh';
+import { emitTreeWoodQuads } from '../../src/compiler/structure/tree/mesh';
 import { resolveWorldTreeHierarchy } from '../../src/export/targets/gltf/world/worldTreeResolve';
 import assert from 'node:assert/strict';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';

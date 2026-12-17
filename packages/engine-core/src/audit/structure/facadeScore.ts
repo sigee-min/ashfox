@@ -1,7 +1,7 @@
 import { ramp, round4 } from '@ashfox/internal-contracts';
 import type { GableCellKey, StructureGrid } from '../../compiler/structure/contract';
-import { CARDINALS } from '../../compiler/structure/gridQuery';
-import { OUTWARD } from '../../compiler/structure/mesh/subvoxelTrim';
+import { CARDINALS } from '../../compiler/structure';
+import { OUTWARD } from '../../compiler/structure';
 import { analyzeBlankExteriorWalls, type BlankWallSummary } from './blankWall';
 import { isExteriorAir, type EnclosureResult } from './enclosure';
 import type { PaletteStateMeta } from './paletteMeta';

@@ -15,7 +15,6 @@ import type {
   StructureGrid,
   StructureOpeningMeta,
 } from '../../src/compiler/structure/contract';
-import { resolveOpeningConnections } from '../../src/compiler/structure/solver';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import { cell } from '../support/blocks';
 import { makeStructureGrid } from './harness';
@@ -445,7 +444,10 @@ const testFacadeOpeningRatios = (): void => {
       voxels: publishReadonly(voxels),
       customTags: new Array<string | null>(voxels.length).fill(null),
       rooms,
-      openings: resolveOpeningConnections(openings, rooms),
+      openings:
+        layout === 'adjacent'
+          ? openings.map((o) => ({ ...o, connectsRooms: ['left', 'right'] as const }))
+          : openings,
     };
   };
 

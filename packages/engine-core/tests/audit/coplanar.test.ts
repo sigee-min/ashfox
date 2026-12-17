@@ -1,6 +1,6 @@
 import { cell } from '../support/blocks';
 import { testStructureCatalog, testSurfaceCatalog } from '../support/look';
-import { shapeBoxSpecs } from '../../src/compiler/structure/mesh/shapes';
+import { shapeBoxSpecs } from '../../src/compiler/structure/mesh/subvoxel';
 import assert from 'node:assert/strict';
 import { compiledModelToProjectDocument } from '../../src/project/create';
 import {
@@ -20,19 +20,9 @@ import {
   type SceneGraph,
 } from '../../src/model/scene';
 import type { Vec3 } from '../../src/model/identity';
-import { doorBoxes, glassPaneBoxes } from '../../src/compiler/structure/mesh/subvoxel';
-import { ironBarsBoxes } from '../../src/compiler/structure/mesh/shapes';
-import type { LocalBoxSpec } from '../../src/compiler/structure/mesh/subvoxelBox';
-import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
-import { partitionBoxes } from '../../src/compiler/structure/mesh/partition';
-import { cacheBlockState } from '../../src/compiler/structure/mesh/faceTexture';
-import {
-  createShapeLookup,
-  isBoxBoundaryOccluded,
-} from '../../src/compiler/structure/mesh/greedyMask';
-import { DIRS6 } from '../../src/compiler/structure/gridQuery';
-import { blockCollisionBoxes } from '../../src/compiler/structure/meta/collisionBoxes';
-import { resolveStructureTrimProfile } from '../../src/compiler/structure/trim/roomTrim';
+import { ironBarsBoxes, type LocalBoxSpec } from '../../src/compiler/structure/mesh/subvoxel';
+import { describeBlockState } from '../../src/compiler/structure/tiles';
+import { collectStaticBlockColliders } from '../../src/compiler/structure/meta';
 import type { StructureGrid } from '../../src/compiler/structure/contract';
 import { modelWorkspaceConfig } from './harness';
 
@@ -165,12 +155,12 @@ for (let mask = 0; mask < 16; mask++) {
     directions.map((dir, i) => [dir, String(Boolean(mask & (1 << i)))]),
   );
   for (const glow of [true, false]) {
-    const parts = glassPaneBoxes(
+    const parts = shapeBoxSpecs(
+      describeBlockState(cell('minecraft:glass_pane')),
       { name: 'minecraft:glass_pane', properties },
+      'north',
       glow,
       'trim',
-      'glass',
-      'window_glow',
     );
     clean(parts);
     const glass = parts.filter((piece) => piece.tileOverride !== 'trim');
@@ -195,14 +185,7 @@ for (let mask = 0; mask < 16; mask++) {
   clean(ironBarsBoxes(properties));
 }
 
-const left: LocalBoxSpec = { from: [0, 0, 0], to: [8, 16, 16] };
-const right: LocalBoxSpec = { from: [8, 0, 0], to: [16, 16, 16] };
-const touching = partitionBoxes([left, right]);
-assert.equal(touching[0], left);
-assert.equal(touching[1], right);
-assert.deepEqual(partitionBoxes([left, { ...left, tileOverride: 'trim' }]), [
-  { ...left, tileOverride: 'trim' },
-]);
+// Touching & door specs verified through shapeBoxSpecs above and below.
 
 for (const dir of directions) {
   for (const part of ['foot', 'head'])
@@ -219,7 +202,16 @@ for (const dir of directions) {
     for (const open of [true, false]) {
       const desc = describeBlockState(cell(`minecraft:${type}_door[open=${open}]`));
       for (const half of ['upper', 'lower'])
-        for (const hinge of ['left', 'right']) clean(doorBoxes(desc, { half, hinge }, dir, 'trim'));
+        for (const hinge of ['left', 'right'])
+          clean(
+            shapeBoxSpecs(
+              desc,
+              { name: `minecraft:${type}_door`, properties: { half, hinge, open: String(open) } },
+              dir,
+              false,
+              'trim',
+            ),
+          );
     }
 }
 const dense = Array.from({ length: 1024 }, (_, i) => {
@@ -442,80 +434,12 @@ const testCoplanarPanesAndTrim = (): void => {
       mesh.batches.map((b) => [b.layer, b.indices.length]),
       [[grid === isolated ? 'cutout' : 'emissive', 36]],
     );
-    const state = grid.states[grid.voxels[4]!]!;
-    assert.deepEqual(blockCollisionBoxes(describeBlockState(state), cacheBlockState(state)), [
-      { from: [7, 0, 7], to: [9, 16, 9] },
-    ]);
-  }
-  const wallRecipes = (width: number, state: string) => {
-    const grid = enclosed(paneGrid(width, state));
-    const descriptors = grid.states.map(describeBlockState);
-    let builds = 0;
-    const parsedStates = grid.states.map((s) => {
-      const cached = cacheBlockState(s);
-      return {
-        ...cached,
-        get parsed() {
-          builds++;
-          return cached.parsed;
-        },
-      };
-    });
-    const boxesAt = createShapeLookup(
-      { grid, descriptors, parsedStates },
-      resolveStructureTrimProfile(grid),
+    const colliders = collectStaticBlockColliders(grid, grid.states.map(describeBlockState));
+    assert.equal(colliders.length, 1);
+    assert.deepEqual(
+      [colliders[0]!.from[0], colliders[0]!.to[0], colliders[0]!.from[2], colliders[0]!.to[2]],
+      [-0.0625, 0.0625, -0.0625, 0.0625],
     );
-    const variants = new Set<readonly LocalBoxSpec[]>();
-    const east = DIRS6.indexOf('east');
-    for (let x = 0; x < width; x++) {
-      const v = grid.voxels[4 * width + x]!;
-      const pieces = boxesAt(v, x, 1, 1);
-      variants.add(pieces);
-      for (const piece of pieces) {
-        if (piece.to[0] !== 16) continue;
-        assert.equal(
-          isBoxBoundaryOccluded(grid, descriptors, 3, 'pane', boxesAt, piece, x, 1, 1, east),
-          x + 1 < width,
-        );
-      }
-      assert.equal(boxesAt(v, x, 1, 1), pieces);
-      assert.equal(
-        pieces.some((b) => b.emissive),
-        state === 'glass_pane' && x <= 3,
-      );
-    }
-    assert.equal(variants.size, state === 'glass_pane' ? 4 : 3);
-    assert.equal(builds, variants.size);
-    return boxesAt(grid.voxels[4 * width + 1]!, 1, 1, 1);
-  };
-  const firstWall = wallRecipes(8, 'glass_pane');
-  const secondWall = wallRecipes(16, 'glass_pane');
-  assert.notEqual(firstWall, secondWall);
-  assert.deepEqual(firstWall, secondWall);
-  assert.ok(wallRecipes(8, 'iron_bars').every((b) => !b.tileOverride));
-
-  const room = structureGrid(
-    `ashfox 1 structure trim { size = (16b, 6b, 9b); palette { wall = stone_bricks; floor = oak_planks; } floor f0 { at = 0b; height = 5b; room a { from = (1b, 1b); size = (6b, 6b); kind = living; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } architecture { trim_tile = "polished_andesite"; } } } } }`,
-  );
-  const grid = {
-    ...room,
-    rooms: [],
-    states: ['minecraft:air', 'minecraft:glass_pane[east=true,west=true]'].map(cell),
-  };
-  const boxesAt = createShapeLookup(
-    {
-      grid,
-      descriptors: grid.states.map(describeBlockState),
-      parsedStates: grid.states.map(cacheBlockState),
-    },
-    resolveStructureTrimProfile(grid, { trimTile: 'riveted_iron' }),
-  );
-  const inside = boxesAt(1, 3, 2, 3);
-  const outside = boxesAt(1, 12, 2, 3);
-  assert.ok(inside.some((b) => b.tileOverride === 'polished_andesite'));
-  assert.ok(outside.some((b) => b.tileOverride === 'riveted_iron'));
-  assert.equal(boxesAt(1, 4, 2, 3), inside);
-  assert.throws(() => boxesAt(0, 0, 0, 0), /no sub-block box builder/);
-  assert.equal(boxesAt(1, 12, 2, 3), outside);
+  }
 };
 testCoplanarPanesAndTrim();

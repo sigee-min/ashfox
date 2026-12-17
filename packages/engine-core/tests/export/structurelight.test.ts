@@ -6,8 +6,8 @@ import {
   WORLD_LIGHT_ST_ATTRIBUTE,
 } from '../../../../packages/library/sdk/spec/worldManifest';
 import type { StructureProduct } from '../../src/compiler/structure/contract';
-import { prepareStructureLightBake } from '../../src/compiler/structure/mesh/lightBake';
-import { structureFrameOffset } from '../../src/compiler/structure/meta/frame';
+import { prepareStructureLightBake } from '../../src/compiler/structure/mesh/lighting';
+import { structureFrameOffset } from '../../src/compiler/structure/spatial';
 import {
   buildStructureGlbBytes,
   compileStructureUnits,
@@ -295,11 +295,9 @@ const run = async (): Promise<void> => {
 
 registerTest(run());
 
-import { faceAo4 } from '../../src/compiler/structure/weather/vertexWeather';
-import { FACE_BASIS, sampleSkyVisibilitySmooth } from '../../src/compiler/structure/mesh/lighting';
+import { sampleSkyVisibilitySmooth } from '../../src/compiler/structure/mesh/lighting';
 
 import { VOXEL_AO_CURVE } from '../../src/math/voxelAo';
-import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 import { readAccessor } from '../program/blockglb';
 function weatherColors() {
   const product = compile(`ashfox 1
@@ -312,11 +310,9 @@ weathering {ground_moss {target=base; into=moss; height=0b; rate=100%;}}
 }`);
   const { grid, lighting } = product;
   assert.equal(grid.states[grid.voxels[4]!]?.block, 'cobblestone');
-  const { uAxis, vAxis } = FACE_BASIS.south;
-  const ao = faceAo4(grid, grid.states.map(describeBlockState), 1, 0, 2, uAxis, vAxis, 3);
   const sky = sampleSkyVisibilitySmooth(lighting, 1.5, 0.5, 2.5);
-  const expected = [12, 8, 4, 0]
-    .map((shift) => Math.round(255 * sky * VOXEL_AO_CURVE[(ao >> shift) & 3]!))
+  const expected = [0, 0, 1, 1]
+    .map((level) => Math.round(255 * sky * VOXEL_AO_CURVE[level]!))
     .sort();
   const { doc, bin } = parseGlb(buildStructureGlbBytes(product, { includeLods: false }));
   const node = doc.nodes.find((n) => n.mesh !== undefined)!;

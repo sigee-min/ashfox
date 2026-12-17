@@ -11,8 +11,8 @@ import {
   evaluateGlbPerformance,
   parseStructureSource,
 } from '../../src';
-import { emitCrownClusterMesh } from '../../src/compiler/tree/crownClusterMesh';
-import { extractStructureCrownLobes } from '../../src/compiler/tree/crownLobes';
+import { emitCrownClusterMesh } from '../../src/compiler/structure/tree/mesh';
+import { extractStructureCrownLobes } from '../../src/compiler/structure/tree/hierarchy';
 import { getLayerLocal } from '../../src/export/targets/gltf/world/worldChunkVolume';
 import {
   buildVoxelRegionMesh,

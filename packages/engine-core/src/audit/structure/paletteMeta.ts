@@ -1,9 +1,9 @@
-import type { GridState } from '../../compiler/structure/tiles/blocks';
+import type { GridState } from '../../compiler/structure';
 import { stateParts } from '../../project/structure/block';
 import type { CardinalFacing } from '../../project/structure/contract';
 import { readFacing } from '../../project/structure/facings';
 
-import { describeBlockState, type BlockDescriptor } from '../../compiler/structure/tiles/blocks';
+import { describeBlockState, type BlockDescriptor } from '../../compiler/structure';
 
 export interface StairInfo {
   readonly facing: CardinalFacing;

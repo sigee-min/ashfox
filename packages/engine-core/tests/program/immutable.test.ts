@@ -6,7 +6,7 @@ import {
   openAssetProject,
   parseStructureSource,
 } from '../../src';
-import { evaluateStructure } from '../../src/compiler/structure/eval';
+import { evaluateStructure } from '../../src/compiler/structure/compile';
 import type { EvaluatedStructureResult } from '../../src/compiler/structure/contract';
 import { deepFreeze, freeze } from '../../src/immutable';
 import { validAssetWorkspace } from './asset/fixture';

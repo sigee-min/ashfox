@@ -10,8 +10,8 @@ import {
   type SceneNode,
   type StructureGrid,
 } from '../../src';
-import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
-import { buildPlayableStructureMeta } from '../../src/compiler/structure/meta/playableMeta';
+import { describeBlockState } from '../../src/compiler/structure/tiles';
+import { buildPlayableStructureMeta } from '../../src/compiler/structure/meta';
 import {
   buildGroupGrid,
   forEachClusterNeighbor,

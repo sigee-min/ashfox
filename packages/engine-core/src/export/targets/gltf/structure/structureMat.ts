@@ -1,5 +1,5 @@
 import type { StructureProduct } from '../../../../compiler/structure/contract';
-import { resolveStructureLayerMaterial } from '../../../../compiler/structure/layerMaterial';
+import { resolveStructureLayerMaterial } from '../../../../compiler/structure';
 import type { CompiledModel } from '../../../../model/compiled';
 import { resolveMaterialPolicy, type MaterialPolicy } from '../../../../model/materialPolicy';
 import type { TextureAsset } from '../../../../model/texture';

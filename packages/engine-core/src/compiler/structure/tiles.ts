@@ -1,0 +1,458 @@
+import { suggestionText } from '@ashfox/internal-contracts';
+import { SourceFailureError } from '../../project/source/failure';
+import type { RecordEntry, RecordRegistry } from '../../project/stdlib/records';
+import {
+  blockProperties,
+  stateKey,
+  type BlockId,
+  type BlockState,
+} from '../../project/structure/block';
+import { CLOCKWISE_FACING } from '../../project/structure/facings';
+import type { AssetProfile } from '../assets/contract';
+import { tagMatcher } from '../assets/tagQuery';
+import {
+  surfaceIndex,
+  surfaceOf,
+  type SurfaceCatalog,
+  type WorldSurface,
+} from '../surface/surfaceLookup';
+import { resolveSurfaces } from '../surface/surfaces';
+import type {
+  BlockCatalog,
+  BlockDescriptor,
+  BlockRecord,
+  BuildingTraits,
+  DoorParts,
+  GridState,
+} from './contract';
+export type {
+  BlockCatalog,
+  BlockDescriptor,
+  BlockPhysicsFlags,
+  BlockRecord,
+  BlockRenderLayer,
+  BlockShapeKind,
+  BuildingTraits,
+  DoorParts,
+  GridState,
+} from './contract';
+import { failEval } from './spatial';
+import { readTrimProfiles, type TrimLibrary } from './trim/profile';
+
+export interface StructureCatalog {
+  readonly trim: TrimLibrary;
+  readonly mood: (id: string, file: string) => RecordEntry<'interior_mood'>['value'];
+  readonly styles: ReadonlyMap<string, RecordEntry<'structure_style'>['value']>;
+  readonly moods: readonly string[];
+  readonly defaultInterior: string | undefined;
+  readonly style: (id: string) => RecordEntry<'structure_style'>['value'];
+  readonly vignette: (id: string, file: string) => RecordEntry<'vignette'>['value'];
+  readonly building: (tags: readonly string[]) => BuildingTraits;
+  readonly profiles?: ReadonlyMap<string, AssetProfile>;
+  readonly surfaces: readonly WorldSurface[];
+  readonly blocks: BlockCatalog;
+}
+
+type Definition = BlockRecord['value'];
+type SurfaceMaterial = BlockDescriptor['material'];
+
+export const AIR = 'air';
+const EMPTY_DESCRIPTOR: BlockDescriptor = Object.freeze({
+  shape: 'air',
+  layer: 'opaque',
+  zone: 'exterior',
+  solidOpaque: false,
+  keys: [],
+  doorParts: null,
+  doorOpen: null,
+  furniture: false,
+  light: false,
+  emissive: null,
+  material: 'stone',
+  interact: null,
+  framing: false,
+  glazed: false,
+  pillar: false,
+  top: '',
+  bottom: '',
+  side: '',
+  front: '',
+  paneGlow: '',
+  passable: true,
+  climbable: false,
+  standable: false,
+  boxes: [],
+  overlay: false,
+  clinging: false,
+  foliage: false,
+  masonry: false,
+  plank: false,
+  plaster: false,
+  chimney: false,
+  lightWall: false,
+  wallGroup: null,
+  bark: false,
+  deadwood: false,
+  hanging: false,
+});
+export const emptyCell: GridState = Object.freeze({ block: AIR, descriptor: EMPTY_DESCRIPTOR });
+
+const materialOf = (tags: readonly string[]): SurfaceMaterial =>
+  tags.find(
+    (t): t is SurfaceMaterial => t === 'wood' || t === 'metal' || t === 'glass' || t === 'foliage',
+  ) ?? 'stone';
+
+const selectBoxes = (v: Definition, state: BlockState) => {
+  const alt =
+    v.alternate === 'head'
+      ? state.properties?.part === 'head'
+      : v.alternate === 'hanging' && state.properties?.hanging === 'true';
+  return alt ? v.alternate_boxes : v.boxes;
+};
+
+const interaction = (v: Definition) =>
+  v.interact === 'sleep' ? 'bed' : v.interact === 'repair' ? 'anvil' : (v.interact ?? null);
+
+const emissiveProfile = (v: Definition) =>
+  v.emissive === 'warm' ? 'lantern' : v.emissive === 'fire' ? 'hearth' : (v.emissive ?? null);
+
+const doorPartsOf = (v: Definition): DoorParts | null =>
+  v.form === 'door'
+    ? {
+        panel: v.panel ?? v.surface,
+        window: v.window ?? v.surface,
+        handle: v.handle ?? v.surface,
+        trim: v.trim ?? null,
+      }
+    : null;
+
+const surfaceFacesOf = (v: Definition, lit: boolean) => ({
+  top: v.top ?? v.surface,
+  bottom: v.bottom ?? v.surface,
+  side: v.surface,
+  front: lit ? v.lit_front! : (v.front ?? v.surface),
+  paneGlow: v.window ?? v.surface,
+});
+
+const descriptorFor = (v: Definition, state: BlockState): BlockDescriptor => {
+  const has = (key: string) => v.tags.includes(key);
+  const lit = !!v.lit_front && state.properties?.lit === 'true';
+  const emissive = lit ? 'furnace' : emissiveProfile(v);
+  const furniture = has('furniture');
+  const passable = v.passable || v.climbable;
+  const solidOpaque = v.form === 'full' && v.layer !== 'cutout';
+  const tread = solidOpaque || v.form === 'stair' || v.form === 'slab';
+  return {
+    shape: v.form === 'foliage' ? 'full' : v.form,
+    layer: lit ? 'emissive' : v.layer,
+    zone: has('interior') ? 'interior' : 'exterior',
+    solidOpaque,
+    keys: v.keys,
+    doorParts: doorPartsOf(v),
+    doorOpen: v.form === 'door' ? (state.open ?? false) : null,
+    furniture,
+    light: !!emissive,
+    emissive,
+    material: materialOf(v.tags),
+    interact: interaction(v),
+    framing: has('framing'),
+    glazed: has('glazed'),
+    pillar: v.pillar,
+    ...surfaceFacesOf(v, lit),
+    passable,
+    climbable: v.climbable,
+    standable: !passable && (v.walkable ?? (!furniture && tread)),
+    boxes: selectBoxes(v, state),
+    overlay: has('overlay'),
+    clinging: has('clinging'),
+    foliage: v.form === 'foliage',
+    masonry: has('masonry'),
+    plank: has('plank'),
+    plaster: has('plaster'),
+    chimney: has('chimney'),
+    lightWall: has('light_wall'),
+    wallGroup: v.tags.find((t) => t.startsWith('group_'))?.slice(6) ?? null,
+    bark: has('bark'),
+    deadwood: has('deadwood'),
+    hanging: v.alternate === 'hanging',
+  };
+};
+
+export const resolveGridState = (blocks: BlockCatalog, state: BlockState): GridState => {
+  if (state.block === AIR) return emptyCell;
+  const record = blocks.get(state.block);
+  if (!record)
+    throw new Error('Block "' + state.block + '" is not in the structure block catalog.');
+  return { ...state, descriptor: descriptorFor(record.value, state) };
+};
+
+export const describeBlockState = (state: GridState) => state.descriptor;
+
+export const inheritableKeys = (desc: BlockDescriptor): readonly string[] => {
+  if (desc.pillar) return ['axis'];
+  if (desc.interact === 'furnace') return ['facing', 'lit'];
+  if (desc.shape === 'slab' && !desc.furniture) return ['type', 'waterlogged'];
+  return desc.keys;
+};
+
+export const isInteriorVoxelDescriptor = (desc: BlockDescriptor) =>
+  desc.furniture || desc.overlay || (desc.zone === 'interior' && desc.shape !== 'trapdoor');
+
+export const isGlazedPane = (desc: BlockDescriptor) => desc.shape === 'pane' && desc.glazed;
+
+export const internGridState = (
+  blocks: BlockCatalog,
+  states: GridState[],
+  indices: Map<string, number>,
+  state: BlockState,
+): number => {
+  const key = stateKey(state);
+  const existing = indices.get(key);
+  if (existing !== undefined) {
+    const current = states[existing]!;
+    if (existing !== 0 && state.sourceNamespace && !current.sourceNamespace)
+      states[existing] = { ...current, sourceNamespace: state.sourceNamespace };
+    return existing;
+  }
+  const index = states.length;
+  states.push(resolveGridState(blocks, state));
+  indices.set(key, index);
+  return index;
+};
+
+const validateBlockRecord = ({ file, id, value }: BlockRecord) => {
+  const fail = (message: string): never => {
+    throw new SourceFailureError([{ file, code: 'block.invalid', message: id + ' ' + message }]);
+  };
+  if (id === 'air') fail('is reserved.');
+  if ((value.form === 'boxes') !== value.boxes.length > 0)
+    fail('requires a non-empty box list exactly for form boxes.');
+  if (
+    Boolean(value.alternate) !== Boolean(value.alternate_boxes.length) ||
+    (value.alternate && value.form !== 'boxes')
+  )
+    fail('needs matching alternate boxes and selector.');
+  for (const box of [...value.boxes, ...value.alternate_boxes]) {
+    if (box.from.some((n, i) => n < 0 || n >= box.to[i]! || box.to[i]! > 16))
+      fail('has an invalid box extent.');
+    if (box.trim && box.surface) fail('cannot override both trim and surface.');
+  }
+};
+
+const validateVignette = ({ file, id, value }: RecordEntry<'vignette'>) => {
+  const names = new Set<string>();
+  if (!value.parts.length)
+    throw new SourceFailureError([
+      { file, code: 'vignette.invalid', message: id + ' needs parts.' },
+    ]);
+  for (const part of value.parts) {
+    if (
+      names.has(part.name) ||
+      Boolean(part.role) === Boolean(part.surface) ||
+      (part.tint && part.glow) ||
+      part.from.some((n, i) => n >= part.to[i]!)
+    )
+      throw new SourceFailureError([
+        { file, code: 'vignette.invalid', message: id + ' invalid part ' + part.name },
+      ]);
+    names.add(part.name);
+  }
+};
+
+const interiorStyles = (records: RecordRegistry) => {
+  const styles = new Map<string, RecordEntry<'structure_style'>['value']>();
+  let defaultInterior: string | undefined;
+  for (const { file, value } of records.all('structure_style')) {
+    const key = value.architecture;
+    if (styles.has(key) || (value.default_interior && defaultInterior))
+      throw new SourceFailureError([
+        { file, code: 'style.duplicate', message: 'Duplicate architecture or default ' + key },
+      ]);
+    records.get('interior_mood', { id: value.mood, file });
+    if (value.default_interior) defaultInterior = key;
+    styles.set(key, value);
+  }
+  const roomProfiles = Object.fromEntries(
+    [...styles].map(([id, style]) => [id, style.trim_profile]),
+  );
+  const trim = readTrimProfiles(
+    records,
+    defaultInterior && roomProfiles[defaultInterior],
+    Object.freeze(roomProfiles),
+  );
+  for (const { value, file } of records.all('structure_style')) {
+    if (!Object.hasOwn(trim.profiles, value.trim_profile))
+      throw new SourceFailureError([
+        { file, code: 'style.unknown-trim', message: 'Unknown trim profile ' + value.trim_profile },
+      ]);
+  }
+  return {
+    trim,
+    styles,
+    defaultInterior,
+    moods: records.all('interior_mood').map((r) => r.id),
+    style(id: string) {
+      const record = styles.get(id);
+      if (!record)
+        throw new SourceFailureError([
+          { file: id, code: 'style.unknown', message: 'Unknown architecture ' + id },
+        ]);
+      return record;
+    },
+  };
+};
+
+const roleIndex = new WeakMap<BlockCatalog, ReadonlyMap<string, BlockRecord>>();
+const indexDefaults = (blocks: BlockCatalog) => {
+  const roles = new Map<string, BlockRecord>();
+  for (const record of blocks.values()) {
+    for (const role of record.value.defaults) {
+      if (roles.has(role))
+        throw new SourceFailureError([
+          { file: record.file, code: 'block.invalid', message: 'Duplicate block default ' + role },
+        ]);
+      roles.set(role, record);
+    }
+  }
+  roleIndex.set(blocks, roles);
+  return roles;
+};
+
+export const defaultBlock = (blocks: BlockCatalog, role: string): BlockState => {
+  const record = (roleIndex.get(blocks) ?? indexDefaults(blocks)).get(role);
+  if (!record) throw new Error('Missing default block for ' + role);
+  return { block: record.id };
+};
+
+export const resolveStructureCatalog = (records: RecordRegistry): StructureCatalog => {
+  const surfaces = resolveSurfaces(records);
+  const blocks = new Map<BlockId, BlockRecord>();
+  for (const record of records.all('block')) {
+    validateBlockRecord(record);
+    const { file, value } = record;
+    const id = value.palette_key ?? record.id;
+    if (id === 'air' || blocks.has(id))
+      throw new SourceFailureError([
+        { file, code: 'block.invalid', message: 'Duplicate or reserved block ' + id },
+      ]);
+    const tile = (ref: string) => {
+      if (ref.includes('.')) return records.get('surface', { file, id: ref }).id;
+      surfaceOf({ id: file, surfaces }, ref);
+      return ref;
+    };
+    blocks.set(id, { ...record, id, value: { ...value, surface: tile(value.surface) } });
+  }
+  indexDefaults(blocks);
+  for (const entry of records.all('vignette')) validateVignette(entry);
+  const rules = records
+    .all('structure_audit')
+    .map(({ value }) => ({
+      value,
+      match: tagMatcher(value.query),
+      specificity:
+        value.query.all.length + value.query.none.length + Number(value.query.any.length > 0),
+    }))
+    .sort((a, b) => b.specificity - a.specificity);
+  return {
+    surfaces,
+    blocks,
+    mood: (id, file) => records.get('interior_mood', { id, file }).value,
+    ...interiorStyles(records),
+    vignette: (id, file) => records.get('vignette', { id, file }).value,
+    building(tags) {
+      const policy = rules.find((rule) => rule.match(tags))?.value;
+      return { tags, ...(policy ? { policy } : {}) };
+    },
+  };
+};
+
+const BOOL_VALUES = ['true', 'false'];
+const PROPERTY_VALUES: Readonly<Record<string, readonly string[]>> = {
+  axis: ['x', 'y', 'z'],
+  hinge: ['left', 'right'],
+  part: ['foot', 'head'],
+  shape: ['straight', 'inner_left', 'inner_right', 'outer_left', 'outer_right'],
+  open: BOOL_VALUES,
+  powered: BOOL_VALUES,
+  waterlogged: BOOL_VALUES,
+  hanging: BOOL_VALUES,
+  occupied: BOOL_VALUES,
+  signal_fire: BOOL_VALUES,
+  lit: BOOL_VALUES,
+  up: BOOL_VALUES,
+  persistent: BOOL_VALUES,
+  rotation: Array.from({ length: 16 }, (_, i) => String(i)),
+  distance: ['1', '2', '3', '4', '5', '6', '7'],
+};
+
+const propertyChoices = (desc: BlockDescriptor, key: string) => {
+  switch (key) {
+    case 'half':
+      return desc.shape === 'door' ? ['lower', 'upper'] : ['top', 'bottom'];
+    case 'type':
+      return desc.shape === 'slab' ? ['top', 'bottom', 'double'] : ['single', 'left', 'right'];
+    case 'facing':
+      return desc.shape === 'full' && desc.keys.includes('open')
+        ? [...CLOCKWISE_FACING, 'up', 'down']
+        : CLOCKWISE_FACING;
+    case 'north':
+    case 'east':
+    case 'west':
+    case 'south':
+      return desc.shape === 'wall' ? ['none', 'low', 'tall'] : BOOL_VALUES;
+    default:
+      return Object.hasOwn(PROPERTY_VALUES, key) ? PROPERTY_VALUES[key] : undefined;
+  }
+};
+
+export const assertCatalogBlock = (blocks: BlockCatalog, file: string, state: BlockState): void => {
+  const name = state.block;
+  if (name !== 'air' && !blocks.has(name))
+    return failEval(
+      file,
+      'structure.unknown-block',
+      `Block "${name}" is not in the structure block catalog.${suggestionText(name, blocks.keys(), 6)}`,
+    );
+  const properties = Object.entries(blockProperties(state));
+  if (!properties.length) return;
+  const desc = resolveGridState(blocks, state).descriptor;
+  const keys = desc.foliage ? ['persistent', 'distance', 'waterlogged'] : inheritableKeys(desc);
+  for (const [key, value] of properties) {
+    const allowed = propertyChoices(desc, key);
+    if (!keys.includes(key) || (allowed && !allowed.includes(value)))
+      failEval(
+        file,
+        'structure.invalid-block',
+        `Invalid ${key} = ${value} for ${name}. Accepted fields: ${keys.join(', ') || 'none'}.`,
+      );
+  }
+};
+
+const knownTileIds = (catalog: SurfaceCatalog) =>
+  catalog.surfaces.flatMap((r) => (r.value.finish ? r.value.tiles : []));
+
+const isKnownTile = (catalog: SurfaceCatalog, tile: string) =>
+  !!surfaceIndex(catalog).get(tile)?.value.finish;
+
+export const tileSemantics = (catalog: SurfaceCatalog, tile: string) => {
+  const value = surfaceIndex(catalog).get(tile)?.value;
+  if (!value?.finish || !value.contact || !value.relief_pattern)
+    throw new Error('Structure tile "' + tile + '" has no semantics entry.');
+  return { pbr: value.finish, material: value.contact, normal: value.relief_pattern };
+};
+
+export const assertCatalogTile = (
+  surfaces: StructureCatalog['surfaces'],
+  file: string,
+  tileId: string,
+): void => {
+  const catalog = { surfaces, id: file };
+  if (isKnownTile(catalog, tileId)) return;
+  failEval(
+    file,
+    'structure.unknown-tile',
+    `Tile "${tileId}" is not in the structure tile catalog.${suggestionText(tileId, knownTileIds(catalog), 4)}`,
+  );
+};
+
+export { packCellKey, packVoxelKey, voxelBoundsError } from './spatial';

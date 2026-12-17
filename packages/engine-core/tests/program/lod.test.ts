@@ -3,7 +3,7 @@ import { testStructureCatalog } from '../support/look';
 import {
   isInsideEnclosedRoom,
   isNearEnclosedRoom,
-} from '../../src/compiler/structure/weather/vertexWeather';
+} from '../../src/compiler/structure/mesh/lighting';
 import assert from 'node:assert/strict';
 import {
   openAssetProject,

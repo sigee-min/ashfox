@@ -378,7 +378,7 @@ const emitConnectingMicroBlock = (
   }
 };
 
-import { rotateBox } from '../../../../compiler/structure/mesh/subvoxelBox';
+import { rotateBox } from '../../../../compiler/structure';
 const emitDeclaredBoxes = (
   vol: ChunkVoxelVolume,
   ctx: SubVoxelSkyContext,

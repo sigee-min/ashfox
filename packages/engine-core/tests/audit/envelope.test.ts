@@ -1,4 +1,4 @@
-import { evaluateStructure } from '../../src/compiler/structure/eval';
+import { evaluateStructure } from '../../src/compiler/structure/compile';
 import { cell, literal } from '../support/blocks';
 
 import { exportStructureNbt } from '../../src/export/minecraft/nbt';
@@ -19,7 +19,7 @@ import { analyzeCirculation } from '../../src/audit/structure/circulation';
 import { analyzeEnclosure } from '../../src/audit/structure/enclosure';
 import { buildPaletteMeta } from '../../src/audit/structure/paletteMeta';
 import { analyzeRoofWatertightness } from '../../src/audit/structure/watertight';
-import { classifyRoomCell } from '../../src/compiler/structure/ops/octagon';
+import { classifyRoomCell } from '../../src/compiler/structure/spatial';
 import type { IntVec3 } from '../../src/project/structure/contract';
 import { showcaseEntryNames, sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 import { testStructureSource } from '../support/structuresource';

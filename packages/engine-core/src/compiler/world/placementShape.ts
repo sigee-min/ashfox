@@ -1,5 +1,5 @@
 import type { StructureGrid } from '../structure/contract';
-import { structureFrameOffset } from '../structure/meta/frame';
+import { structureFrameOffset } from '../structure';
 import type { Vec3 } from '../../model/identity';
 
 type Point = Vec3;

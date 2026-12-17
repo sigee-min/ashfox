@@ -4,7 +4,7 @@ import type {
   InteriorPropSpec,
   InteriorRoomInput,
   SubVoxelBoxIR,
-} from '../../src/compiler/structure/interior/contract';
+} from '../../src/compiler/structure/contract';
 import { shellOf, solveRoom } from '../support/interior';
 
 const DECOR_TAGS = new Set(['wall_sconce', 'wall_frame', 'wall_shelf', 'wall_frame_ladder']);

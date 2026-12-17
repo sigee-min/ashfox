@@ -1,18 +1,16 @@
-import type { StructureCatalog } from '../tiles/catalog';
-import type { CellSolids } from '../meta/blockPhysics';
-import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
+import { deepFreeze } from '../../../immutable';
+import { type CardinalFacing, type IntVec3 } from '../../../project/structure/contract';
 import {
-  DEFAULT_AUDIT_THRESHOLD,
   auditSubmetric,
+  type AuditSubmetricShape,
   clamp01,
+  DEFAULT_AUDIT_THRESHOLD,
   gradeForAudit,
   ramp,
   round4,
-  type AuditSubmetricShape,
 } from '@ashfox/internal-contracts';
-import { deepFreeze } from '../../../immutable';
+import { tagMatcher } from '../../assets/tagQuery';
 import {
-  MIN_VANILLA_HEADROOM_BLOCKS,
   type CustomPropMount,
   type InteriorAuditGate,
   type InteriorAuditMetrics,
@@ -21,11 +19,20 @@ import {
   type InteriorRoomInput,
   type InteriorSubVoxelIR,
   type InteriorSunShaftQuad,
+  MIN_VANILLA_HEADROOM_BLOCKS,
   type PlayableInteriorMeta,
   type VanillaNbtLoweringIR,
-} from './contract';
-import { regionAt, type CirculationSnapshot } from './circulation';
+} from '../contract';
+import { type CellSolids } from '../meta';
+import { type StructureCatalog } from '../tiles';
+export type { InteriorBounds, StructuralOccupancy } from './shell';
+import { openingInwardCell } from './volume';
+
+import { regionAt } from './occupancy';
 import {
+  countFloatingBoxes,
+  effectivePropFacing,
+  FacingIndex,
   findFocalAlongRay,
   frontCellsOfRect,
   isFocalProp,
@@ -33,15 +40,12 @@ import {
   isWalkableForAccess,
   isWallBackedFrontBlockedWithOpenBack,
   isWallOrPartitionCell,
+  matchingPlacements,
+  propCellRect,
   type CellRect,
-  type FacingIndex,
+  type CirculationSnapshot,
   type InteriorAccessContext,
-} from './facingSolver';
-import { effectivePropFacing, propCellRect } from './propFootprint';
-import { tagMatcher } from '../../assets/tagQuery';
-import { matchingPlacements } from './placementAssets';
-import { countFloatingBoxes } from './support';
-import { openingInwardCell } from './zoneRect';
+} from './place';
 
 export const SEMANTIC_INTERIOR_GATE_IDS = [
   'chair_facing_wall',

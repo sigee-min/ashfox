@@ -1,8 +1,5 @@
 import { modelFrame } from '../../../../compiler/world/modelFrame';
-import {
-  structureFaceSampler,
-  type SurfaceContact,
-} from '../../../../compiler/structure/mesh/surfaceFaces';
+import { structureFaceSampler, type SurfaceContact } from '../../../../compiler/structure';
 /**
  * Canonical `CompiledModel` -> world scatter `PropGeometry` compiler.
  *
@@ -17,10 +14,10 @@ import {
   createMeshBatchBuffers,
   finalizeMeshBatchBuffers,
   readableMeshBatch,
-} from '../../../../compiler/structure/mesh/atlasDemote';
-import { buildStructureDraft } from '../../../../compiler/structure/mesh/greedyMesh';
-import { computeStructureLighting } from '../../../../compiler/structure/mesh/lighting';
-import { describeBlockState } from '../../../../compiler/structure/tiles/blocks';
+} from '../../../../compiler/structure';
+import { buildStructureDraft } from '../../../../compiler/structure';
+import { computeStructureLighting } from '../../../../compiler/structure';
+import { describeBlockState } from '../../../../compiler/structure';
 import type { WorldStructureRef } from '../../../../compiler/world/contract';
 import { clamp, compareText } from '@ashfox/internal-contracts';
 import type { ProjectDocument, SceneNode } from '../../../../model';

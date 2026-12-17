@@ -4,7 +4,7 @@ import { decodePngBytesRgba } from '../../src';
 import { packSurfaceAtlas } from '../../src/export/targets/gltf/world/worldAtlas';
 import { testRecord, leafSpecies, testTile } from '../support/atlas';
 import { FOLIAGE_CUTOFF, FOLIAGE_MAX_LOD } from '../../../library/sdk/spec/foliage';
-import { bakeStructureTile } from '../../src/compiler/structure/mesh/tileBake';
+import { bakeStructureTile } from '../../src/compiler/structure/mesh/atlas';
 
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';

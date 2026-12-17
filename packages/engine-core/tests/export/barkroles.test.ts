@@ -5,8 +5,8 @@ import { testTile } from '../support/atlas';
 import assert from 'node:assert/strict';
 
 import { compileStructureUnits, parseStructureSource } from '../../src';
-import { tileForFace } from '../../src/compiler/structure/mesh/faceTexture';
-import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
+import { tileForFace } from '../../src/compiler/structure/mesh/atlas';
+import { describeBlockState } from '../../src/compiler/structure/tiles';
 import { testStructureCatalog } from '../support/look';
 import { leafBlocks as TREE_LEAF_BLOCKS } from '../support/blocks';
 import { buildChunkMediaArrays } from '../../src/export/targets/gltf/world/worldLeafTex';

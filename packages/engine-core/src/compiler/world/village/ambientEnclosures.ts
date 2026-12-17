@@ -10,7 +10,7 @@ import type {
   StructureOpeningMeta,
   StructureRoomMeta,
 } from '../../structure/contract';
-import { structureFrameOffset } from '../../structure/meta/frame';
+import { structureFrameOffset } from '../../structure';
 import type { WorldCompiledCave, WorldCompiledSettlement } from '../contract';
 import { placedBox } from '../lightEnclosure';
 import type { LitBuilding } from './ambientShared';

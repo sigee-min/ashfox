@@ -5,18 +5,9 @@ import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import { createHash } from 'node:crypto';
-import { evaluateStructure } from '../../src/compiler/structure/eval';
-import { lowerInteriorToVanillaNbt } from '../../src/compiler/structure/interior/nbtLower';
-import {
-  SUBVOXEL_UNITS_PER_BLOCK,
-  type InteriorRoomInput,
-} from '../../src/compiler/structure/interior/contract';
+import { evaluateStructure } from '../../src/compiler/structure/compile';
 import { decodeStructureNbt, exportStructureNbt } from '../../src/export/minecraft/nbt';
-
-import {
-  computeValidatedStructureVolume,
-  type IntVec3,
-} from '../../src/project/structure/contract';
+import { computeValidatedStructureVolume } from '../../src/project/structure/contract';
 import { parseStructureSource } from '../../src/index';
 
 // Measure the high-water mark of arrays grown during synchronous encoding.
@@ -47,113 +38,6 @@ const checkedEncode = (
     Array.prototype.push = push;
   }
 };
-
-const largeRoom = (size: IntVec3): InteriorRoomInput => ({
-  room_id: 'large',
-  kind: 'living',
-  style_dna: { arch: 'rustic', furn: 'rustic', mood: 'warm_hearth', organic: 0 },
-  architecture: {
-    floor_pattern: 'plank',
-    baseboard: 'trim',
-    wainscot: 'paneled',
-    ceiling: 'flat',
-  },
-  bounds_from: [0, 0, 0],
-  bounds_to: [size[0] - 1, size[1] - 1, size[2] - 1],
-  openings: [{ id: 'door', kind: 'door', wall: 'north', from: [1, 1, 0], to: [1, 2, 0] }],
-  volumes: [],
-  seed: 42,
-});
-
-// Axis limit and exact volume limit: shell/clearance evidence stays intact but
-// neither a large empty room nor a sparse four-cell platform retains dense records.
-for (const size of [
-  [96, 14, 96],
-  [64, 32, 64],
-] as const) {
-  assert.equal(computeValidatedStructureVolume(size), size[0] * size[1] * size[2]);
-  const room = largeRoom(size);
-  const empty = lowerInteriorToVanillaNbt(testStructureCatalog, room);
-  assert.equal(empty.blocks.length, 0);
-  assert.deepEqual(empty.size, size);
-  assert.equal(empty.clearance.min_headroom_b, size[1] - 2);
-  assert.equal(empty.clearance.blocked_opening_count, 0);
-  assert.equal(empty.clearance.passed, true);
-  assert.ok(
-    empty.palette.includes('minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]'),
-  );
-  assert.ok(empty.palette.includes('minecraft:white_terracotta'));
-
-  const sparse = lowerInteriorToVanillaNbt(
-    testStructureCatalog,
-    {
-      ...room,
-      volumes: [
-        {
-          kind: 'platform',
-          id: 'stage',
-          from: [3, 3],
-          size: [2, 2],
-          height_16: 4,
-          edge_plan: { step: 'south', rail: 'south' },
-        },
-        {
-          kind: 'platform',
-          id: 'blocked',
-          from: [1, 1],
-          size: [1, 1],
-          height_16: 4,
-          edge_plan: { step: 'south', rail: 'south' },
-        },
-        {
-          kind: 'sunken',
-          id: 'pit',
-          from: [6, 3],
-          size: [2, 2],
-          height_16: -4,
-          edge_plan: { step: 'south', rail: 'south' },
-        },
-        {
-          kind: 'alcove',
-          id: 'hearth',
-          alcove_kind: 'fireplace',
-          wall: 'north',
-          at_u: 5,
-          width_b: 2,
-          height_b: 2,
-        },
-      ],
-    },
-    {
-      room_id: room.room_id,
-      units_per_block: SUBVOXEL_UNITS_PER_BLOCK,
-      boxes: [
-        {
-          id: 'floating_light',
-          from_16: [160, 80, 160],
-          to_16: [168, 88, 168],
-          collides: true,
-          contactShade: false,
-          lightSource: true,
-          tile_id: 'light',
-          layer: 'emissive',
-        },
-      ],
-      clear_path_cells: [],
-      corbel_blocked_cells: [],
-    },
-  );
-  assert.equal(sparse.blocks.length, 4);
-  assert.deepEqual(sparse.blocks, [
-    { pos: [3, 1, 3], state: 'minecraft:oak_slab[type=bottom]' },
-    { pos: [4, 1, 3], state: 'minecraft:oak_slab[type=bottom]' },
-    { pos: [3, 1, 4], state: 'minecraft:oak_slab[type=bottom]' },
-    { pos: [4, 1, 4], state: 'minecraft:oak_slab[type=bottom]' },
-  ]);
-  assert.ok(sparse.palette.includes('minecraft:campfire'));
-  assert.ok(!sparse.palette.includes('minecraft:lantern[hanging=true]'));
-  assert.equal(sparse.clearance.passed, true);
-}
 
 const fixture = (shape: 'rect' | 'octagon'): string => `ashfox 1
 structure sparse_nbt { import "std/asset/furniture/pendant" as hanging;

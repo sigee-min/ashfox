@@ -2,11 +2,11 @@ import { terrainTiles, testLayer, testRecord, testTiles, leafSpecies } from '../
 import { testSurfaceCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 
-import { buildPackedStructureAtlases } from '../../src/compiler/structure/mesh/atlasLayers';
+import { buildPackedStructureAtlases } from '../../src/compiler/structure/mesh/atlas';
 
 import { buildTerrainPbrMaterial } from '../../src/export/targets/gltf/world/terrainMaterial';
 
-import { bakeStructureTile } from '../../src/compiler/structure/mesh/tileBake';
+import { bakeStructureTile } from '../../src/compiler/structure/mesh/atlas';
 
 import { surfaceSampler } from '../../src/textures/surface/surfaceField';
 import { evaluateTileStyle, type TileStyleSurface } from '../../src/audit/sprite';

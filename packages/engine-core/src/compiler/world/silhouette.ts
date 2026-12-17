@@ -1,6 +1,6 @@
 import type { StructureGrid } from '../structure/contract';
-import { doorPanelTile } from '../structure/mesh/subvoxel';
-import { isInteriorVoxelDescriptor, type BlockDescriptor } from '../structure/tiles/blocks';
+import { doorPanelTile } from '../structure';
+import { isInteriorVoxelDescriptor, type BlockDescriptor } from '../structure';
 
 export const exteriorTile = (desc: BlockDescriptor) => {
   if (desc.shape === 'air' || isInteriorVoxelDescriptor(desc)) return null;

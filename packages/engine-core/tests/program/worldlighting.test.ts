@@ -18,7 +18,7 @@ import {
 } from '../../src/compiler/structure/mesh/lighting';
 import type { PlayableLight } from '../../src/compiler/structure/contract';
 import type { WorldStructureRef } from '../../src/compiler/world/contract';
-import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
+import { describeBlockState } from '../../src/compiler/structure/tiles';
 import { placementWorldPoint } from '../../src/compiler/world/footprint';
 import { placedBox } from '../../src/compiler/world/lightEnclosure';
 

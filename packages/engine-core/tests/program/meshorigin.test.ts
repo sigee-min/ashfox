@@ -8,18 +8,18 @@ import type {
   StructureGrid,
   StructureLightingField,
 } from '../../src/compiler/structure/contract';
-import { evaluateStructure } from '../../src/compiler/structure/eval';
+import { evaluateStructure } from '../../src/compiler/structure/compile';
 import {
   createMeshBatchBuffers,
   finalizeMeshBatchBuffers,
-} from '../../src/compiler/structure/mesh/atlasDemote';
-import { buildStructureBakedMesh } from '../../src/compiler/structure/mesh/greedyMesh';
+} from '../../src/compiler/structure/mesh/atlas';
+import { buildStructureBakedMesh } from '../../src/compiler/structure/mesh/greedy';
 import {
   collectEmissiveAliases,
   computeStructureLighting,
 } from '../../src/compiler/structure/mesh/lighting';
-import { buildStructureLodLevels } from '../../src/compiler/structure/mesh/lod';
-import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
+import { buildStructureLodLevels } from '../../src/compiler/structure/mesh/greedy';
+import { describeBlockState } from '../../src/compiler/structure/tiles';
 import { GrowableFloat64 } from '../../src/math/typedBuffer';
 import type { CompiledModel } from '../../src/model/compiled';
 import { validAssetWorkspace } from './asset/fixture';

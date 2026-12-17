@@ -4,12 +4,8 @@ import type {
   StructureOpeningMeta,
   StructureRoomMeta,
 } from '../../compiler/structure/contract';
-import { CARDINALS } from '../../compiler/structure/gridQuery';
-import {
-  classifyRoomCell,
-  isEnclosedRoom,
-  isOctagonOutside,
-} from '../../compiler/structure/ops/octagon';
+import { CARDINALS } from '../../compiler/structure';
+import { classifyRoomCell, isEnclosedRoom, isOctagonOutside } from '../../compiler/structure';
 import { buildBreachSet, scanRoomEnvelopeBreaches } from './envelope';
 import type { PaletteStateMeta } from './paletteMeta';
 

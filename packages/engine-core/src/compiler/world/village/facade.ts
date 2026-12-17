@@ -1,5 +1,5 @@
 import type { StructureOpeningMeta } from '../../structure/contract';
-import { structureFrameOffset } from '../../structure/meta/frame';
+import { structureFrameOffset } from '../../structure';
 import type { WorldStructureRef } from '../contract';
 import type { Xz } from './contract';
 import { groundLayer, isMasonry, isOpenVoxel } from './shell';

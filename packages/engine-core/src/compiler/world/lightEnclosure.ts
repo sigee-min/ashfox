@@ -1,7 +1,7 @@
 /** Pure frame-box helpers that anchor structure lights and bound their indoor enclosure. */
 import { round2 } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../model/identity';
-import { structureFrameOffset } from '../structure/meta/frame';
+import { structureFrameOffset } from '../structure';
 import type { WorldCompiledPlacement, WorldStructureRef } from './contract';
 import type { WorldLightEnclosure } from './contractWorldEnv';
 import { placementWorldPoint } from './footprint';

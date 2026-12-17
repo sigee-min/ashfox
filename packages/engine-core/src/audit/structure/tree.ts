@@ -14,7 +14,7 @@ import type {
   StructureBakedMesh,
   StructureGrid,
 } from '../../compiler/structure/contract';
-import type { TreeHierarchy, TreeLimb } from '../../compiler/tree/treeHierarchy';
+import type { TreeHierarchy, TreeLimb } from '../../compiler/structure';
 import { computeMeshAndSemanticRatios } from './craftScore';
 
 /**

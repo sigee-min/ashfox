@@ -1,7 +1,15 @@
 import { facadeTrim } from '../../src/compiler/world/facade';
 import { testGrowth } from './fixtures';
 import { testLayer } from '../support/atlas';
-import { chimneyFixture } from './trimdetails';
+import { compileOne } from './trimprobe';
+const chimneyFixture = (slab: boolean) =>
+  compileOne(`ashfox 1
+structure flue {
+  density = 2; seed = 1; size = (3b, 7b, 3b);
+  palette { brick = bricks; ${slab ? 'cap = oak_slab(type = bottom);' : ''} }
+  box { from = (1b, 0b, 1b); to = (1b, 3b, 1b); block = brick; }
+  ${slab ? 'set { at = (1b, 4b, 1b); block = cap; }' : ''}
+}`);
 import { testWorldAmbience, testWorldAmbient } from './look';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
@@ -13,8 +21,8 @@ import {
 } from '../../../../packages/library/sdk/three/adapters/v185';
 
 import { checkWorldChunkByteBudget } from '../../src/audit/world/chunkPerf';
-import { collectInteriorLights } from '../../src/compiler/structure/meta/interiorLights';
-import type { PlayableInteriorHook } from '../../src/compiler/structure/interior/contract';
+import { collectInteriorLights } from '../../src/compiler/structure/meta';
+import type { PlayableInteriorHook } from '../../src/compiler/structure/contract';
 import { isTreeAsset } from '../../src/compiler/world/treeCatalog';
 import type { WorldPlacementFacing, WorldProduct } from '../../src/compiler/world/contract';
 import { placementCenter } from '../../src/compiler/world/placement';

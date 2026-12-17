@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { placementBounds } from '../../src/compiler/world/footprint';
 import type { WorldStructureRef } from '../../src/compiler/world/contract';
-import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
+import { describeBlockState } from '../../src/compiler/structure/tiles';
 import type { StructureGrid } from '../../src/compiler/structure/contract';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';

@@ -1,9 +1,9 @@
-import { structureFrameOffset } from '../structure/meta/frame';
-import { cacheBlockState } from '../structure/mesh/faceTexture';
-import type { TrimOrientedQuad } from '../structure/trim/trimEaves';
-import { writeSpecBoxBounds } from '../structure/mesh/batch';
-import { describeBlockState, type BlockDescriptor } from '../structure/tiles/blocks';
-import { emitTrimBoxes } from '../structure/trim/trim';
+import { structureFrameOffset } from '../structure';
+import { cacheBlockState } from '../structure';
+import type { TrimOrientedQuad } from '../structure';
+import { writeSpecBoxBounds } from '../structure';
+import { describeBlockState, type BlockDescriptor } from '../structure';
+import { emitTrimBoxes } from '../structure';
 import type { StructureGrid } from '../structure/contract';
 import type { Vec3 } from '../../model/identity';
 type DraftVec = [number, number, number];

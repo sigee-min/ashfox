@@ -2,7 +2,7 @@ import { toBlockState } from '../../src/project/structure/block';
 import { parseBlockState } from '../../src/project/structure/literal';
 export const asState = (source: string) => toBlockState(parseBlockState(source));
 import { testStructureCatalog } from './look';
-import { resolveGridState } from '../../src/compiler/structure/tiles/blocks';
+import { resolveGridState } from '../../src/compiler/structure/tiles';
 import { stateKey } from '../../src/project/structure/block';
 export const cell = (source: string) =>
   resolveGridState(testStructureCatalog.blocks, asState(source));

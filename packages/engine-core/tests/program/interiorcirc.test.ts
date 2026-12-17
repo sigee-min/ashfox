@@ -1,8 +1,5 @@
 import assert from 'node:assert/strict';
-import type {
-  InteriorRoomInput,
-  InteriorSubVoxelIR,
-} from '../../src/compiler/structure/interior/contract';
+import type { InteriorRoomInput, InteriorSubVoxelIR } from '../../src/compiler/structure/contract';
 import { auditGatesOf, snapshotOf } from '../support/interior';
 
 import { compileFurnishedRoom } from '../support/camera';

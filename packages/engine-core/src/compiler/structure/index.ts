@@ -1,13 +1,148 @@
-export { collectStructureCutBands, compileStructureUnits } from './compile';
-export { compileStructureDesignVariants, evaluateStructureDesigns } from './designVariants';
-export { buildStructureBakedMesh } from './mesh/greedyMesh';
-export { resolveStructureLayerMaterial } from './layerMaterial';
-export { decodeStructureNbt } from './meta/nbtRead';
+export {
+  collectStructureCutBands,
+  compileStructureDesignVariants,
+  compileStructureUnits,
+  evaluateStructure,
+  evaluateStructureDesigns,
+} from './compile';
 export type {
+  CompiledInteriorRoom,
+  DecodedStructureNbt,
+  EmissiveAliases,
+  EvaluatedStructureResult,
+  GableCellKey,
+  InteriorAuditReport,
+  PlayableCollider,
+  PlayableInteractable,
+  PlayableInteriorMeta,
+  PlayableLight,
   PlayableStructureMeta,
+  PlayableZone,
+  StructureAuditDeduction,
   StructureAuditEvaluator,
+  StructureAuditGate,
+  StructureAuditMetrics,
+  StructureAuditPillar,
+  StructureAuditProfile,
+  StructureAuditReport,
+  StructureBakedBatch,
   StructureBakedMesh,
+  StructureCustomPlacement,
+  StructureFloorMeta,
   StructureGrid,
   StructureLightingField,
+  StructureLodLevels,
+  StructureOpeningMeta,
   StructureProduct,
+  StructurePropInstance,
+  StructureRoomMeta,
+  StructureSocketMeta,
+  StructureStairMeta,
+  SubVoxelBoxIR,
+  VanillaNbtLoweringIR,
 } from './contract';
+export { qualifyCustomAssetKey } from './contract';
+export { SEMANTIC_INTERIOR_GATE_IDS } from './interior/audit';
+export { DIRS_4 } from './interior/volume';
+export {
+  appendDemotedFullBatch,
+  appendPackedBatch,
+  appendPackedBounds,
+  appendQuadBounds,
+  bakeStructureTile,
+  buildPackedStructureAtlases,
+  buildStructureTileTextures,
+  cacheBlockState,
+  countMultiQuadSavings,
+  createMeshBatchBuffers,
+  DEMOTE_UV_EPS,
+  finalizeMeshBatchBuffers,
+  propFaceBounds,
+  readableMeshBatch,
+  splitRepeatEdges,
+  type CachedBlockState,
+  type UvRemapRect,
+} from './mesh/atlas';
+export { buildStructureBakedMesh, buildStructureDraft } from './mesh/greedy';
+export {
+  collectEmissiveAliases,
+  collectStructureLights,
+  computeStructureLighting,
+  FACE_BASIS,
+  FACE_CORNER_TABLE,
+  prepareStructureLightBake,
+  structureFaceSampler,
+  writeSpecBoxBounds,
+  type StructureBatchLight,
+  type SurfaceContact,
+} from './mesh/lighting';
+export { collectBeltCourseLevels, doorPanelTile, rotateBox } from './mesh/subvoxel';
+export {
+  collectStaticBlockColliders,
+  collectStaticInteriorColliders,
+  decodeStructureNbt,
+  isStandCell,
+  MAX_STEP_HEIGHT,
+  physicsStates,
+  stepRise,
+  TAG_COMPOUND,
+  TAG_END,
+  TAG_INT,
+  TAG_LIST,
+  TAG_STRING,
+  type PhysicsState,
+} from './meta';
+export {
+  CARDINALS,
+  classifyFootprintCell,
+  classifyRoomCell,
+  DIR_OFFSETS6,
+  DIRS4,
+  DIRS6,
+  gableCellKey,
+  isEnclosedRoom,
+  isOctagonOutside,
+  OUTWARD,
+  resolveStructureLayerMaterial,
+  structureFrameOffset,
+  visitRoomPerimeter,
+  voxelAt,
+} from './spatial';
+export {
+  describeBlockState,
+  isInteriorVoxelDescriptor,
+  packCellKey,
+  packVoxelKey,
+  resolveStructureCatalog,
+  type BlockCatalog,
+  type BlockDescriptor,
+  type BuildingTraits,
+  type GridState,
+  type StructureCatalog,
+} from './tiles';
+export {
+  extractStructureCrownLobes,
+  shiftTreeHierarchyXZ,
+  structureLobesToVariantSpace,
+  transformTreeHierarchyToWorld,
+  transformVariantLobeToWorld,
+  type AuthoredCanopyLobe,
+  type CrownLobe,
+  type TreeHierarchy,
+  type TreeLimb,
+} from './tree/hierarchy';
+export {
+  emitCrownClusterMesh,
+  emitTreeWoodQuads,
+  type CrownSpeciesMaterialInfo,
+  type CrownVertexOcclusion,
+  type TreeWoodQuad,
+} from './tree/mesh';
+export { emitTrimBoxes, resolveStructureTrimProfile, type TrimOrientedQuad } from './trim/roof';
+export {
+  resolveTrimProfile,
+  type StructureTrimOptions,
+  type TrimLibrary,
+  type TrimProfile,
+  type TrimProfileRegistry,
+} from './trim/profile';
