@@ -1,6 +1,6 @@
 import { add3, cross3, dot3, length3, scale3, sub3 } from '../../math/vec3';
 import type { Vec3 } from '../../model/identity';
-import type { AuditObb } from './primObb';
+import type { AuditObb } from './geometry';
 
 const obbRadius = (obb: AuditObb, axis: Vec3): number =>
   obb.half[0] * Math.abs(dot3(obb.ax, axis)) +

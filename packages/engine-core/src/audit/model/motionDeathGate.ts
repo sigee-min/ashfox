@@ -12,7 +12,7 @@ import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
 import type { AnimationClip } from '../../model/motion';
 import { transformObb, type BonePoseSampler, type PosedTransform } from './poseObb';
-import type { AuditObb } from './primObb';
+import type { AuditObb } from './geometry';
 
 /** Max allowed upward pelvis pop above rest during death/collapse (+0.02m = +0.32u). */
 const MAX_DEATH_PELVIS_POP_U = 0.32;

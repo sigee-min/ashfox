@@ -1,4 +1,4 @@
-import { auditModel } from '../../src/audit/model/telemetrySum';
+import { auditModel } from '../support/showcasecache';
 import { eyePalette, wideEyeStamp, eyeFace } from '../support/eyes';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';

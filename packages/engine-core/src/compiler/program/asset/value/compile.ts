@@ -14,7 +14,7 @@ import {
   isAssetColorLiteral,
 } from './contract';
 import { childrenOf, walkExpression, type Branch, expectedAt, type Expectations } from './children';
-import { diagnostic, fitsExpected, immutableSpan } from './diagnostic';
+import { diagnostic, fitsExpected, immutableSpan } from './types';
 import { designCallSignature, isDesignCall } from './signatures';
 import { typedBinary } from './typeBinary';
 import { assetScalarInfo, assetVectorInfo, assetVectorType, isAssetExpressionType } from './types';

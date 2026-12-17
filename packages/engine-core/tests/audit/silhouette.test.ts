@@ -12,7 +12,7 @@ import {
   type CubeFace,
   type CubeNode,
 } from '../../src/model/scene';
-import type { AuditObb } from '../../src/audit/model/primObb';
+import type { AuditObb } from '../../src/audit/model/geometry';
 import { analyzeSilhouettes } from '../../src/audit/model/silhouette';
 import { projectSignedViewFrame } from '../../src/project/frame';
 import { createSceneProject } from '../helpers';

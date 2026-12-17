@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 import { compareText } from '@ashfox/internal-contracts';
 import { buildObbBroadPhase } from '../../src/audit/model/broadPhase';
-import type { AuditObb } from '../../src/audit/model/primObb';
+import type { AuditObb } from '../../src/audit/model/geometry';
 import { obbsTouchWithin } from '../../src/audit/model/shearedBox';
 import { findFloatingComponents } from '../../src/audit/model/silhouette';
 

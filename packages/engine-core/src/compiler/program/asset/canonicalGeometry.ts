@@ -1,85 +1,102 @@
 import { compareText } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../../immutable';
-import type { BoneIndex } from './boneIndex';
-import { createGeometryLayout } from './canonicalLayout';
-import { lowerExpressionSlot, lowerPlane } from './canonicalPlane';
-import { lowerCube, lowerGeometryBone, lowerLocator } from './canonicalShapes';
-import { lowerCustomPrimRecord } from './canonicalPrim';
+import type { CubeNode, SceneNode, TaperNode, WedgeNode } from '../../../model/scene';
 import type { SourceSpan } from '../../../project/source/contract';
-import type { SceneNode } from '../../../model/scene';
+import type { BoneIndex } from './canonicalBones';
+import {
+  addExact,
+  exactVector,
+  lowerGeometryNode,
+  report,
+  solidNodeBounds,
+  type CanonicalGeometryIssue,
+  type Context,
+  type ParentSolidBounds,
+  type SurfaceBindings,
+} from './canonicalPrimitives';
+import { composeAssetFrames, type AssetExactFrame, type AssetExactUnitVector } from './frame';
+import { identityTypedFrame } from './hirFrames';
 import type {
   InstantiatedAssetIr,
   InstantiatedComponentInstance,
+  InstantiatedGeometryNode,
   InstantiatedSocketConnection,
 } from './ir';
 import type { AssetTexturePlan } from './texture/contract';
-import {
-  report,
-  type CanonicalGeometryIssue,
-  type Context,
-  type GeometryRecord,
-  type SurfaceBindings,
-} from './geometrySupport';
 
 interface CanonicalGeometryProduct {
   readonly nodes: readonly SceneNode[];
 }
 
+interface GeomEntry {
+  readonly node: InstantiatedGeometryNode;
+  readonly parentNodeId: string | null;
+}
+
+interface Layout {
+  readonly origin: AssetExactUnitVector;
+  readonly componentOffset: AssetExactUnitVector;
+}
+
+const ZERO_EXACT: AssetExactUnitVector = identityTypedFrame().origin;
+
+const addExactVec = (a: AssetExactUnitVector, b: AssetExactUnitVector): AssetExactUnitVector => [
+  addExact(a[0], b[0]),
+  addExact(a[1], b[1]),
+  addExact(a[2], b[2]),
+];
+
 const firstSpan = (ir: InstantiatedAssetIr): SourceSpan | undefined =>
   ir.instances[0]?.span ?? ir.bones[0]?.span ?? ir.surfaces[0]?.span ?? ir.connections[0]?.span;
-
-const flatten = (
-  instances: readonly InstantiatedComponentInstance[],
-  context: Context,
-): readonly GeometryRecord[] => {
-  const records: GeometryRecord[] = [];
-  for (const instance of [...instances].sort((left, right) => compareText(left.id, right.id))) {
-    const pending = [...instance.geometry]
-      .reverse()
-      .map((node) => ({ node, instance, parentNodeId: null as string | null }));
-    while (pending.length > 0) {
-      const current = pending.pop()!;
-      if (current.node.id.length === 0) {
-        report(
-          context,
-          current.instance.sourcePath,
-          current.node.span,
-          'asset.invalid-geometry-id',
-          'Geometry node identifiers cannot be empty.',
-        );
-      }
-      records.push({
-        node: current.node,
-        instance: current.instance,
-        parentNodeId: current.parentNodeId,
-      });
-      for (const child of [...current.node.children].reverse()) {
-        pending.push({ node: child, instance: current.instance, parentNodeId: current.node.id });
-      }
-    }
-  }
-  return records;
-};
 
 const CHILD_KINDS: Readonly<Record<string, readonly string[]>> = Object.freeze({
   bone: ['bone', 'cube', 'plane', 'taper', 'wedge', 'cylinder', 'expression_slot', 'locator'],
   cube: ['face'],
 });
 
-const childScopeMessage = (kind: string): string => {
-  if (kind === 'bone') {
-    return 'Bones may contain only bone, cube, plane, taper, wedge, cylinder, expression_slot, or locator children.';
+const childScopeMessage = (kind: string): string =>
+  kind === 'bone'
+    ? 'Bones may contain only bone, cube, plane, taper, wedge, cylinder, expression_slot, or locator children.'
+    : kind === 'cube'
+      ? 'Cubes may contain only direct face children.'
+      : 'Plane, locator, and face nodes cannot contain geometry children.';
+
+const collectEntries = (
+  instances: readonly InstantiatedComponentInstance[],
+  context: Context,
+): readonly GeomEntry[] => {
+  const entries: GeomEntry[] = [];
+  const walk = (
+    nodes: readonly InstantiatedGeometryNode[],
+    sourcePath: string,
+    parentNodeId: string | null,
+  ): void => {
+    for (const node of nodes) {
+      if (node.id.length === 0) {
+        report(
+          context,
+          sourcePath,
+          node.span,
+          'asset.invalid-geometry-id',
+          'Geometry node identifiers cannot be empty.',
+        );
+      }
+      entries.push({ node, parentNodeId });
+      if (node.children.length > 0) walk(node.children, sourcePath, node.id);
+    }
+  };
+  for (const inst of [...instances].sort((l, r) => compareText(l.id, r.id))) {
+    walk(inst.geometry, inst.sourcePath, null);
   }
-  if (kind === 'cube') return 'Cubes may contain only direct face children.';
-  return 'Plane, locator, and face nodes cannot contain geometry children.';
+  return entries;
 };
 
-const validateNodeStructure = (
-  record: GeometryRecord,
-  firstById: ReadonlyMap<string, GeometryRecord>,
+const checkEntryScope = (
+  entry: GeomEntry,
+  firstById: ReadonlyMap<string, InstantiatedGeometryNode>,
   context: Context,
 ): void => {
-  const node = record.node;
+  const { node, parentNodeId } = entry;
   const allowed = CHILD_KINDS[node.kind] ?? [];
   for (const child of node.children) {
     if (!allowed.includes(child.kind)) {
@@ -94,7 +111,7 @@ const validateNodeStructure = (
   }
   if (
     node.kind === 'face' &&
-    (record.parentNodeId === null || firstById.get(record.parentNodeId)?.node.kind !== 'cube')
+    (parentNodeId === null || firstById.get(parentNodeId)?.kind !== 'cube')
   ) {
     report(
       context,
@@ -106,13 +123,27 @@ const validateNodeStructure = (
   }
 };
 
-const validateStructure = (records: readonly GeometryRecord[], context: Context): void => {
-  // Preserve Array.find's first occurrence even for invalid duplicate IDs.
-  const firstById = new Map<string, GeometryRecord>();
-  for (const record of records) {
-    if (!firstById.has(record.node.id)) firstById.set(record.node.id, record);
+const validateEntries = (
+  entries: readonly GeomEntry[],
+  bones: BoneIndex,
+  context: Context,
+): void => {
+  const firstById = new Map<string, InstantiatedGeometryNode>();
+  for (const { node } of entries) if (!firstById.has(node.id)) firstById.set(node.id, node);
+  for (const entry of entries) checkEntryScope(entry, firstById, context);
+  const seen = new Set<string>();
+  for (const { node } of entries) {
+    const dup = seen.has(node.id);
+    if (dup || bones.byId.has(node.id) || bones.semanticToId.has(node.id)) {
+      report(
+        context,
+        node.sourcePath,
+        node.span,
+        dup ? 'asset.duplicate-emitted-id' : 'asset.geometry-id-collision',
+        `Geometry identifier "${node.id}" is not unique.`,
+      );
+    } else seen.add(node.id);
   }
-  for (const record of records) validateNodeStructure(record, firstById, context);
 };
 
 const indexPlans = (
@@ -120,12 +151,12 @@ const indexPlans = (
   ir: InstantiatedAssetIr,
   context: Context,
 ): Map<string, AssetTexturePlan> => {
-  const planMap = new Map<string, AssetTexturePlan>();
-  for (const plan of [...plans].sort((left, right) =>
-    compareText(left.surfaceSymbol.key, right.surfaceSymbol.key),
+  const map = new Map<string, AssetTexturePlan>();
+  for (const plan of [...plans].sort((l, r) =>
+    compareText(l.surfaceSymbol.key, r.surfaceSymbol.key),
   )) {
-    if (!planMap.has(plan.surfaceSymbol.key)) {
-      planMap.set(plan.surfaceSymbol.key, plan);
+    if (!map.has(plan.surfaceSymbol.key)) {
+      map.set(plan.surfaceSymbol.key, plan);
       continue;
     }
     const span = firstSpan(ir);
@@ -138,239 +169,419 @@ const indexPlans = (
       `Texture plan for surface "${plan.surfaceSymbol.key}" is duplicated.`,
     );
   }
-  return planMap;
-};
-
-const verifyUniqueRecordIds = (
-  records: readonly GeometryRecord[],
-  bones: BoneIndex,
-  context: Context,
-): void => {
-  const byId = new Map<string, GeometryRecord>();
-  for (const record of records) {
-    const duplicate = byId.has(record.node.id);
-    if (duplicate || bones.byId.has(record.node.id) || bones.semanticToId.has(record.node.id)) {
-      report(
-        context,
-        record.node.sourcePath,
-        record.node.span,
-        duplicate ? 'asset.duplicate-emitted-id' : 'asset.geometry-id-collision',
-        `Geometry identifier "${record.node.id}" is not unique.`,
-      );
-    } else byId.set(record.node.id, record);
-  }
+  return map;
 };
 
 const indexConnections = (
   ir: InstantiatedAssetIr,
   context: Context,
 ): Map<string, InstantiatedSocketConnection> => {
-  const connections = new Map<string, InstantiatedSocketConnection>();
-  for (const connection of [...ir.connections].sort((left, right) =>
-    compareText(left.id, right.id),
-  )) {
-    if (connections.has(connection.targetBoneId)) {
+  const map = new Map<string, InstantiatedSocketConnection>();
+  for (const conn of [...ir.connections].sort((l, r) => compareText(l.id, r.id))) {
+    if (map.has(conn.targetBoneId)) {
       report(
         context,
         ir.instances[0]?.sourcePath ?? ir.asset.key,
-        connection.span,
+        conn.span,
         'asset.duplicate-socket-authority',
-        `Socket target "${connection.targetBoneId}" has more than one connection.`,
+        `Socket target "${conn.targetBoneId}" has more than one connection.`,
       );
-    } else connections.set(connection.targetBoneId, connection);
+    } else map.set(conn.targetBoneId, conn);
   }
-  return connections;
+  return map;
 };
 
-const validateGeometryBone = (
-  record: GeometryRecord,
-  connections: ReadonlyMap<string, InstantiatedSocketConnection>,
+const validateGeomBone = (
+  node: InstantiatedGeometryNode,
+  connected: boolean,
   context: Context,
 ): void => {
-  const bound = connections.has(record.node.id);
-  if (bound) {
-    for (const property of record.node.properties) {
+  if (!connected) {
+    if (node.attachmentBoneId === null) {
       report(
         context,
-        record.node.sourcePath,
-        property.span,
-        'asset.geometry-authority-transform',
-        'A socket authority bone cannot author a duplicate transform.',
+        node.sourcePath,
+        node.span,
+        'asset.missing-geometry-parent',
+        'A private geometry bone requires a mapped parent or socket authority.',
       );
     }
-    if (record.node.surface !== null) {
-      report(
-        context,
-        record.node.sourcePath,
-        record.node.surface.span,
-        'asset.geometry-surface',
-        'Socket authority bones cannot own surface chart bindings.',
-      );
-    }
-  } else if (record.node.attachmentBoneId === null) {
+    return;
+  }
+  for (const prop of node.properties) {
     report(
       context,
-      record.node.sourcePath,
-      record.node.span,
-      'asset.missing-geometry-parent',
-      'A private geometry bone requires a mapped parent or socket authority.',
+      node.sourcePath,
+      prop.span,
+      'asset.geometry-authority-transform',
+      'A socket authority bone cannot author a duplicate transform.',
+    );
+  }
+  if (node.surface !== null) {
+    report(
+      context,
+      node.sourcePath,
+      node.surface.span,
+      'asset.geometry-surface',
+      'Socket authority bones cannot own surface chart bindings.',
     );
   }
 };
 
 const collectGeometryBones = (
-  records: readonly GeometryRecord[],
+  entries: readonly GeomEntry[],
   connections: ReadonlyMap<string, InstantiatedSocketConnection>,
   ir: InstantiatedAssetIr,
   context: Context,
-): Map<string, GeometryRecord> => {
-  const geometryBones = new Map<string, GeometryRecord>();
-  for (const record of records) {
-    if (record.node.kind !== 'bone') continue;
-    geometryBones.set(record.node.id, record);
-    validateGeometryBone(record, connections, context);
+): Map<string, InstantiatedGeometryNode> => {
+  const geomBones = new Map<string, InstantiatedGeometryNode>();
+  for (const { node } of entries) {
+    if (node.kind !== 'bone') continue;
+    geomBones.set(node.id, node);
+    validateGeomBone(node, connections.has(node.id), context);
   }
-  for (const [target, connection] of connections) {
-    if (!geometryBones.has(target)) {
+  for (const [target, conn] of connections) {
+    if (!geomBones.has(target)) {
       report(
         context,
         ir.instances[0]?.sourcePath ?? ir.asset.key,
-        connection.span,
+        conn.span,
         'asset.missing-socket-authority',
         `Socket target bone "${target}" is not an emitted geometry bone.`,
       );
     }
   }
-  return geometryBones;
+  return geomBones;
 };
 
-interface ParentLookup {
-  readonly bones: BoneIndex;
-  readonly geometryBones: ReadonlyMap<string, GeometryRecord>;
-  readonly connections: ReadonlyMap<string, InstantiatedSocketConnection>;
-  readonly cache: Map<string, string | null>;
-  readonly context: Context;
-}
-
-const resolveGeometryParent = (record: GeometryRecord, lookup: ParentLookup): string | null => {
-  const cached = lookup.cache.get(record.node.id);
-  if (cached !== undefined) return cached;
-  const connection = lookup.connections.get(record.node.id);
-  const requested = connection?.parentBoneId ?? record.node.attachmentBoneId;
-  if (requested === null || requested === undefined) {
-    report(
-      lookup.context,
-      record.node.sourcePath,
-      record.node.span,
-      'asset.geometry-parent',
-      `Geometry node "${record.node.id}" has no bone parent.`,
-    );
-    lookup.cache.set(record.node.id, null);
-    return null;
-  }
-  const parent = lookup.bones.byId.has(requested)
+const lookupBoneParent = (
+  requested: string,
+  bones: BoneIndex,
+  geomBones: ReadonlyMap<string, InstantiatedGeometryNode>,
+): string | undefined =>
+  bones.byId.has(requested)
     ? requested
-    : (lookup.bones.semanticToId.get(requested) ??
-      (lookup.geometryBones.has(requested) ? requested : undefined));
-  if (parent === undefined || parent === record.node.id) {
-    report(
-      lookup.context,
-      record.node.sourcePath,
-      record.node.span,
-      'asset.geometry-parent',
-      `Geometry parent "${requested}" is missing or is not a bone.`,
-    );
-  }
-  const resolved = parent ?? null;
-  lookup.cache.set(record.node.id, resolved);
-  return resolved;
+    : (bones.semanticToId.get(requested) ?? (geomBones.has(requested) ? requested : undefined));
+
+const createParentResolver = (
+  bones: BoneIndex,
+  geomBones: ReadonlyMap<string, InstantiatedGeometryNode>,
+  connections: ReadonlyMap<string, InstantiatedSocketConnection>,
+  context: Context,
+) => {
+  const cache = new Map<string, string | null>();
+  return (node: InstantiatedGeometryNode): string | null => {
+    const cached = cache.get(node.id);
+    if (cached !== undefined) return cached;
+    const requested = connections.get(node.id)?.parentBoneId ?? node.attachmentBoneId;
+    if (requested === null || requested === undefined) {
+      report(
+        context,
+        node.sourcePath,
+        node.span,
+        'asset.geometry-parent',
+        `Geometry node "${node.id}" has no bone parent.`,
+      );
+      cache.set(node.id, null);
+      return null;
+    }
+    const parent = lookupBoneParent(requested, bones, geomBones);
+    if (parent === undefined || parent === node.id) {
+      report(
+        context,
+        node.sourcePath,
+        node.span,
+        'asset.geometry-parent',
+        `Geometry parent "${requested}" is missing or is not a bone.`,
+      );
+    }
+    const resolved = parent ?? null;
+    cache.set(node.id, resolved);
+    return resolved;
+  };
 };
 
 const checkGeometryBoneCycles = (
-  geometryBones: ReadonlyMap<string, GeometryRecord>,
-  parentFor: (record: GeometryRecord) => string | null,
+  geomBones: ReadonlyMap<string, InstantiatedGeometryNode>,
+  parentFor: (node: InstantiatedGeometryNode) => string | null,
   context: Context,
 ): void => {
   const parentOf = new Map<string, string>();
-  for (const record of geometryBones.values()) {
-    const parent = parentFor(record);
-    if (parent !== null) parentOf.set(record.node.id, parent);
+  for (const node of geomBones.values()) {
+    const parent = parentFor(node);
+    if (parent !== null) parentOf.set(node.id, parent);
   }
   const visiting = new Set<string>();
   const visited = new Set<string>();
   const visit = (id: string): void => {
     if (visited.has(id)) return;
     if (visiting.has(id)) {
-      const record = geometryBones.get(id);
-      if (record !== undefined) {
+      const node = geomBones.get(id);
+      if (node)
         report(
           context,
-          record.node.sourcePath,
-          record.node.span,
+          node.sourcePath,
+          node.span,
           'asset.geometry-parent-cycle',
           'Geometry bone parents must be acyclic.',
         );
-      }
       return;
     }
     visiting.add(id);
     const parent = parentOf.get(id);
-    if (parent !== undefined && geometryBones.has(parent)) visit(parent);
+    if (parent !== undefined && geomBones.has(parent)) visit(parent);
     visiting.delete(id);
     visited.add(id);
   };
-  for (const id of [...geometryBones.keys()].sort(compareText)) visit(id);
+  for (const id of [...geomBones.keys()].sort(compareText)) visit(id);
+};
+
+const readUnitProp = (
+  node: InstantiatedGeometryNode,
+  name: string,
+  context: Context,
+): AssetExactUnitVector | null => {
+  const entry = node.properties.find((v) => v.name === name);
+  if (!entry) return ZERO_EXACT;
+  const vec = exactVector(entry, 'vec3<unit>', context, node.sourcePath, node.span);
+  return vec === null ? null : [vec[0]!, vec[1]!, vec[2]!];
+};
+
+const appendLayout = (
+  id: string,
+  parent: Layout,
+  bones: BoneIndex,
+  geomBones: ReadonlyMap<string, InstantiatedGeometryNode>,
+  connections: ReadonlyMap<string, InstantiatedSocketConnection>,
+  context: Context,
+): Layout | null => {
+  const rigBone = bones.byId.get(id);
+  if (rigBone) {
+    const frame = composeAssetFrames(
+      { ...identityTypedFrame(), origin: parent.origin },
+      rigBone.parentRestFrame,
+    );
+    return frame ? { origin: frame.origin, componentOffset: ZERO_EXACT } : null;
+  }
+  const conn = connections.get(id);
+  if (conn) {
+    const frame = composeAssetFrames(
+      { ...identityTypedFrame(), origin: parent.origin },
+      conn.parentPlacement,
+    );
+    return frame ? { origin: frame.origin, componentOffset: frame.origin } : null;
+  }
+  const node = geomBones.get(id)!;
+  const pivot = readUnitProp(node, 'pivot', context);
+  const pos = readUnitProp(node, 'at', context);
+  return pivot && pos
+    ? {
+        origin: addExactVec(addExactVec(pivot, pos), parent.componentOffset),
+        componentOffset: parent.componentOffset,
+      }
+    : null;
+};
+
+const layoutParentOf = (
+  id: string,
+  bones: BoneIndex,
+  geomBones: ReadonlyMap<string, InstantiatedGeometryNode>,
+  parentFor: (node: InstantiatedGeometryNode) => string | null,
+): string | null | undefined => {
+  const rigBone = bones.byId.get(id);
+  if (rigBone) return rigBone.parentId;
+  const geomBone = geomBones.get(id);
+  return geomBone ? (parentFor(geomBone) ?? undefined) : undefined;
+};
+
+const createLayoutResolver = (
+  bones: BoneIndex,
+  geomBones: ReadonlyMap<string, InstantiatedGeometryNode>,
+  connections: ReadonlyMap<string, InstantiatedSocketConnection>,
+  parentFor: (node: InstantiatedGeometryNode) => string | null,
+  context: Context,
+) => {
+  const cache = new Map<string, Layout | null>();
+  return (start: string): Layout | null => {
+    let cur = bones.semanticToId.get(start) ?? start;
+    let layout = cache.get(cur);
+    if (layout !== undefined) return layout;
+    const path: string[] = [];
+    while (layout === undefined) {
+      cache.set(cur, null);
+      path.push(cur);
+      const parent = layoutParentOf(cur, bones, geomBones, parentFor);
+      if (parent === undefined) return null;
+      if (parent === null) {
+        layout = { origin: ZERO_EXACT, componentOffset: ZERO_EXACT };
+        break;
+      }
+      cur = bones.semanticToId.get(parent) ?? parent;
+      layout = cache.get(cur);
+    }
+    while (path.length && layout !== null) {
+      const next = path.pop()!;
+      layout = appendLayout(next, layout, bones, geomBones, connections, context);
+      cache.set(next, layout);
+    }
+    return layout;
+  };
 };
 
 const groupSurfaces = (ir: InstantiatedAssetIr): SurfaceBindings => {
-  const surfaces = new Map<string, InstantiatedAssetIr['surfaces'][number][]>();
+  const map = new Map<string, InstantiatedAssetIr['surfaces'][number][]>();
   for (const binding of ir.surfaces) {
-    const entries = surfaces.get(binding.surface.key);
-    if (entries) entries.push(binding);
-    else surfaces.set(binding.surface.key, [binding]);
+    const list = map.get(binding.surface.key);
+    if (list) list.push(binding);
+    else map.set(binding.surface.key, [binding]);
   }
-  return surfaces;
+  return map;
 };
 
-const lowerRecordNodes = (
-  rawRecord: GeometryRecord,
-  forward: 'north' | 'south' | 'east' | 'west',
-  layout: ReturnType<typeof createGeometryLayout>,
+const offsetForNode = (
+  node: InstantiatedGeometryNode,
+  parentId: string,
   connections: ReadonlyMap<string, InstantiatedSocketConnection>,
-  parentFor: (record: GeometryRecord) => string | null,
-  surfaces: SurfaceBindings,
-  planMap: ReadonlyMap<string, AssetTexturePlan>,
+  resolveLayout: (id: string) => Layout | null,
   context: Context,
-): readonly SceneNode[] => {
-  const record = layout.shifted(rawRecord);
-  if (record === null) {
+): AssetExactUnitVector | null | undefined => {
+  if (connections.has(node.id) || node.kind === 'locator') return null;
+  const layout = resolveLayout(parentId);
+  if (!layout) {
     report(
       context,
-      rawRecord.node.sourcePath,
-      rawRecord.node.span,
+      node.sourcePath,
+      node.span,
       'asset.geometry-layout',
       'Geometry bind layout could not be resolved.',
     );
-    return [];
+    return undefined;
   }
-  const parent = parentFor(record);
-  if (parent === null) return [];
-  const kind = record.node.kind;
-  if (kind === 'expression_slot') {
-    const bounds = layout.parentSolidBounds(parent);
-    return lowerExpressionSlot(record, parent, surfaces, planMap, context, forward, bounds);
+  return layout.componentOffset.every((v) => v.numerator === 0n) ? null : layout.componentOffset;
+};
+
+const indexPreferredSolids = (
+  entries: readonly GeomEntry[],
+  parentFor: (node: InstantiatedGeometryNode) => string | null,
+): ReadonlyMap<string, string> => {
+  const preferred = new Map<string, { id: string; kind: InstantiatedGeometryNode['kind'] }>();
+  for (const { node } of entries) {
+    if (node.kind !== 'cube' && node.kind !== 'taper' && node.kind !== 'wedge') continue;
+    const parentId = parentFor(node);
+    if (parentId === null) continue;
+    const cur = preferred.get(parentId);
+    if (!cur || (cur.kind === 'cube' && node.kind !== 'cube')) {
+      preferred.set(parentId, { id: node.id, kind: node.kind });
+    }
   }
-  let one: SceneNode | null = null;
-  if (kind === 'bone') one = lowerGeometryBone(record, parent, layout, connections, context);
-  else if (kind === 'cube') one = lowerCube(record, parent, surfaces, planMap, context);
-  else if (kind === 'plane') one = lowerPlane(record, parent, surfaces, planMap, context);
-  else if (kind === 'locator') one = lowerLocator(record, parent, context);
-  else one = lowerCustomPrimRecord(record, parent, surfaces, planMap, context);
-  if (!one) return [];
-  const contact = record.node.properties.find((p) => p.name === 'grip_contact')?.value;
-  return contact?.kind === 'boolean' && contact.value
-    ? [{ ...one, tags: [...(one.tags ?? []), 'grip_contact'] }]
-    : [one];
+  return new Map([...preferred.entries()].map(([parentId, info]) => [parentId, info.id]));
+};
+
+interface EmitState {
+  readonly forward: InstantiatedAssetIr['settings']['forward'];
+  readonly connections: ReadonlyMap<string, InstantiatedSocketConnection>;
+  readonly parentFor: (node: InstantiatedGeometryNode) => string | null;
+  readonly resolveLayout: (id: string) => Layout | null;
+  readonly surfaces: SurfaceBindings;
+  readonly planMap: ReadonlyMap<string, AssetTexturePlan>;
+  readonly context: Context;
+  readonly output: SceneNode[];
+  readonly loweredSolids: Map<string, CubeNode | TaperNode | WedgeNode>;
+}
+
+const lowerAndRecord = (
+  node: InstantiatedGeometryNode,
+  state: EmitState,
+  parentBounds?: ParentSolidBounds,
+): void => {
+  const parentId = state.parentFor(node);
+  if (parentId === null) return;
+  const offset = offsetForNode(
+    node,
+    parentId,
+    state.connections,
+    state.resolveLayout,
+    state.context,
+  );
+  if (offset === undefined) return;
+  const conn = state.connections.get(node.id);
+  const connLayout = conn ? state.resolveLayout(conn.targetBoneId) : null;
+  const connFrame: AssetExactFrame | null =
+    conn && connLayout ? { ...conn.parentPlacement, origin: connLayout.origin } : null;
+  const emitted = lowerGeometryNode(
+    node,
+    parentId,
+    offset,
+    connFrame,
+    conn?.span ?? null,
+    state.surfaces,
+    state.planMap,
+    state.forward,
+    parentBounds,
+    state.context,
+  );
+  for (const item of emitted) {
+    state.output.push(item);
+    if (item.kind === 'cube' || item.kind === 'taper' || item.kind === 'wedge') {
+      state.loweredSolids.set(item.id, item);
+    }
+  }
+};
+
+const cachedParentBounds = (
+  parentId: string | null,
+  preferredSolidId: ReadonlyMap<string, string>,
+  loweredSolids: ReadonlyMap<string, CubeNode | TaperNode | WedgeNode>,
+  cache: Map<string, ParentSolidBounds | undefined>,
+): ParentSolidBounds | undefined => {
+  if (parentId === null) return undefined;
+  if (!cache.has(parentId)) {
+    const solidId = preferredSolidId.get(parentId);
+    const solid = solidId ? loweredSolids.get(solidId) : undefined;
+    cache.set(parentId, solid ? solidNodeBounds(solid) : undefined);
+  }
+  return cache.get(parentId);
+};
+
+const emitNodes = (
+  entries: readonly GeomEntry[],
+  ir: InstantiatedAssetIr,
+  connections: ReadonlyMap<string, InstantiatedSocketConnection>,
+  parentFor: (node: InstantiatedGeometryNode) => string | null,
+  resolveLayout: (id: string) => Layout | null,
+  surfaces: SurfaceBindings,
+  planMap: ReadonlyMap<string, AssetTexturePlan>,
+  context: Context,
+): SceneNode[] => {
+  const preferredSolidId = indexPreferredSolids(entries, parentFor);
+  const nonFace = entries
+    .map((e) => e.node)
+    .filter((n) => n.kind !== 'face')
+    .sort((l, r) => compareText(l.id, r.id));
+  const state: EmitState = {
+    forward: ir.settings.forward,
+    connections,
+    parentFor,
+    resolveLayout,
+    surfaces,
+    planMap,
+    context,
+    output: [],
+    loweredSolids: new Map(),
+  };
+  for (const node of nonFace) if (node.kind !== 'expression_slot') lowerAndRecord(node, state);
+  const boundsCache = new Map<string, ParentSolidBounds | undefined>();
+  for (const slot of nonFace) {
+    if (slot.kind !== 'expression_slot') continue;
+    const bounds = cachedParentBounds(
+      parentFor(slot),
+      preferredSolidId,
+      state.loweredSolids,
+      boundsCache,
+    );
+    lowerAndRecord(slot, state, bounds);
+  }
+  return state.output;
 };
 
 const lowerAssetGeometryChecked = (
@@ -380,37 +591,26 @@ const lowerAssetGeometryChecked = (
   context: Context,
 ): CanonicalGeometryProduct | null => {
   const planMap = indexPlans(plans, ir, context);
-  const records = flatten(ir.instances, context);
-  validateStructure(records, context);
-  verifyUniqueRecordIds(records, bones, context);
+  const entries = collectEntries(ir.instances, context);
+  validateEntries(entries, bones, context);
   const connections = indexConnections(ir, context);
-  const geometryBones = collectGeometryBones(records, connections, ir, context);
-  const lookup: ParentLookup = { bones, geometryBones, connections, cache: new Map(), context };
-  const parentFor = (record: GeometryRecord): string | null =>
-    resolveGeometryParent(record, lookup);
-  checkGeometryBoneCycles(geometryBones, parentFor, context);
+  const geomBones = collectGeometryBones(entries, connections, ir, context);
+  const parentFor = createParentResolver(bones, geomBones, connections, context);
+  checkGeometryBoneCycles(geomBones, parentFor, context);
   if (context.failed) return null;
-  const layout = createGeometryLayout(bones, records, connections, parentFor, context);
-  const surfaces = groupSurfaces(ir);
-  const sorted = records
-    .filter((c) => c.node.kind !== 'face')
-    .sort((l, r) => compareText(l.node.id, r.node.id));
-  const output = sorted.flatMap((rec) =>
-    lowerRecordNodes(
-      rec,
-      ir.settings.forward,
-      layout,
-      connections,
-      parentFor,
-      surfaces,
-      planMap,
-      context,
-    ),
+  const resolveLayout = createLayoutResolver(bones, geomBones, connections, parentFor, context);
+  const output = emitNodes(
+    entries,
+    ir,
+    connections,
+    parentFor,
+    resolveLayout,
+    groupSurfaces(ir),
+    planMap,
+    context,
   );
   if (context.failed) return null;
-  return deepFreeze({
-    nodes: output.sort((l, r) => compareText(l.id, r.id)),
-  });
+  return deepFreeze({ nodes: output.sort((l, r) => compareText(l.id, r.id)) });
 };
 
 /** Reuse the validated identities from rig lowering for the entire geometry stage. */

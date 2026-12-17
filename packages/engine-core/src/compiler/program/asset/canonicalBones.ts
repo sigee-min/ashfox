@@ -7,12 +7,64 @@ import {
   type BoneNode,
 } from '../../../model/scene';
 import type { AssetDiagnostic } from '../../../project/program/asset/contract';
-import type { AssetExactFrame } from './frame';
-import { createBoneLayouts } from './canonicalLayout';
+import { composeAssetFrames, type AssetExactFrame } from './frame';
+import { identityTypedFrame } from './hirFrames';
 import { lowerAssetFrameToBoneTransform } from './frameLower';
 import type { InstantiatedBone } from './ir';
-import { boneLocation, indexBones, type BoneIndex } from './boneIndex';
-import { addIssue, vector } from './canonicalSupport';
+import { addIssue, vector, type Location } from './canonicalSupport';
+
+export interface BoneIndex {
+  readonly byId: ReadonlyMap<string, InstantiatedBone>;
+  readonly semanticToId: ReadonlyMap<string, string>;
+}
+
+const boneLocation = (bone: InstantiatedBone): Location => ({
+  path: bone.sourcePath,
+  span: bone.span,
+});
+
+/** Index identities in declaration order so duplicates point to the later source. */
+const indexBones = (
+  bones: readonly InstantiatedBone[],
+  diagnostics: AssetDiagnostic[],
+): BoneIndex => {
+  const byId = new Map<string, InstantiatedBone>();
+  const semanticToId = new Map<string, string>();
+  for (const bone of bones) {
+    const location = boneLocation(bone);
+    if (
+      typeof bone.id !== 'string' ||
+      bone.id.length === 0 ||
+      typeof bone.semanticJoint !== 'string' ||
+      bone.semanticJoint.length === 0
+    ) {
+      addIssue(
+        diagnostics,
+        location,
+        'asset.invalid-bone-id',
+        'Canonical bones require non-empty semantic and emitted identifiers.',
+      );
+      continue;
+    }
+    if (byId.has(bone.id)) {
+      addIssue(
+        diagnostics,
+        location,
+        'asset.duplicate-bone-id',
+        `Bone identifier "${bone.id}" is declared more than once.`,
+      );
+    } else byId.set(bone.id, bone);
+    if (semanticToId.has(bone.semanticJoint)) {
+      addIssue(
+        diagnostics,
+        location,
+        'asset.duplicate-semantic-joint',
+        `Semantic joint "${bone.semanticJoint}" is ambiguous.`,
+      );
+    } else semanticToId.set(bone.semanticJoint, bone.id);
+  }
+  return { byId, semanticToId };
+};
 
 interface BonePlan {
   readonly bones: readonly BoneNode[];
@@ -148,6 +200,40 @@ const reportBoneCycles = (
   for (const id of [...byId.keys()].sort(compareText)) {
     visitBoneAncestry(id, state, byId, parents, diagnostics);
   }
+};
+
+const createBoneLayouts = (
+  byId: ReadonlyMap<string, InstantiatedBone>,
+  parents: BoneParents,
+): ((id: string) => AssetExactFrame | null) => {
+  const cache = new Map<string, AssetExactFrame | null>();
+  return (start: string): AssetExactFrame | null => {
+    let cur = start;
+    let layout = cache.get(cur);
+    if (layout !== undefined) return layout;
+    const path: string[] = [];
+    while (layout === undefined) {
+      cache.set(cur, null);
+      path.push(cur);
+      const parent = parents.get(cur);
+      if (parent === undefined) return null;
+      if (parent === null) {
+        layout = identityTypedFrame();
+        break;
+      }
+      cur = parent;
+      layout = cache.get(cur);
+    }
+    while (path.length && layout !== null) {
+      const next = path.pop()!;
+      layout = composeAssetFrames(
+        { ...identityTypedFrame(), origin: layout.origin },
+        byId.get(next)!.parentRestFrame,
+      );
+      cache.set(next, layout);
+    }
+    return layout;
+  };
 };
 
 const lowerBoneNodes = (

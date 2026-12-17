@@ -16,7 +16,7 @@ import type { Vec3 } from '../../model/identity';
 import { prepareBakedChannels, type PreparedBakedChannels } from '../../animation/numericChannel';
 import { conjugateQuat, mulQuat, quatAngleDeg, quatToRotVec } from '../../animation/quat';
 import { evaluateHardMotionGates } from './motionGates';
-import type { AuditObb } from './primObb';
+import type { AuditObb } from './geometry';
 
 const EPS = 1e-6;
 

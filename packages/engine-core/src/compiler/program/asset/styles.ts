@@ -1,15 +1,128 @@
 import type {
   ChartBody,
   ProgramChartStatement,
+  ProgramExpr,
+  ProgramProperty,
   ProgramTextureChart,
   SourceChart,
 } from '../../../project/program/syntax/contract';
 import type { SourceSpan } from '../../../project/source/contract';
+import { freeze } from '../../../immutable';
 import type { AssemblyContext, AssemblyEntry, AssemblyState } from './assembly';
 import type { AssetUnloweredTextureSource } from './contract';
-import { indexStyleSources } from './styleSources';
-import { freeze } from '../../../immutable';
-import { type StyleBody, mergeStyle, styleBody } from './styleMerge';
+import type { AssetTextureIssue } from './texture/contract';
+
+type Statements = ChartBody['statements'];
+type Algorithm = ChartBody['removals'][number];
+
+interface StyleBody {
+  readonly statements: Statements;
+  readonly patterns: ReadonlySet<Algorithm>;
+  readonly weight: number;
+}
+
+const weightOf = (s: ProgramChartStatement): number => {
+  if (s.kind === 'face') return s.statements.reduce((sum, c) => sum + weightOf(c), 1);
+  if (s.kind === 'pattern' || s.kind === 'stamp') return 1 + s.properties.length;
+  if (s.kind === 'mask') return s.source.kind === 'inline' ? 1 + s.source.shapes.length : 1;
+  return 1;
+};
+
+const styleBody = (statements: Statements): StyleBody => {
+  let weight = 0;
+  const patterns = new Set<Algorithm>();
+  for (const s of statements) {
+    weight += weightOf(s);
+    if (s.kind === 'pattern') patterns.add(s.algorithm);
+  }
+  return { statements, patterns, weight };
+};
+
+const stmtKey = (s: ProgramChartStatement) =>
+  s.kind === 'property'
+    ? s.name
+    : s.kind === 'pattern'
+      ? s.algorithm
+      : s.kind === 'face'
+        ? s.direction
+        : s.kind === 'mask'
+          ? 'mask'
+          : s;
+
+const applyStyleOverrides = (
+  base: Statements,
+  local: Statements,
+  removals: ReadonlySet<Algorithm> | null,
+): Statements => {
+  const overrides = new Map(local.map((s) => [stmtKey(s), s]));
+  const result: ProgramChartStatement[] = [];
+  const replaced = new Set<ReturnType<typeof stmtKey>>();
+  for (const inherited of base) {
+    if (inherited.kind === 'pattern' && removals?.has(inherited.algorithm)) continue;
+    const id = stmtKey(inherited);
+    const next = overrides.get(id);
+    if (next?.kind === 'mask') continue;
+    if (!next) result.push(inherited);
+    else if (!replaced.has(id)) {
+      result.push(next);
+      replaced.add(id);
+    }
+  }
+  for (const own of local) if (!replaced.has(stmtKey(own))) result.push(own);
+  return freeze(result);
+};
+
+const mergeStyle = (
+  base: StyleBody,
+  body: ChartBody,
+  charge: (count: number) => void,
+): Statements => {
+  if (!base.statements.length) return body.statements;
+  const removals = body.removals.length ? new Set(body.removals) : null;
+  const removesAny = removals !== null && [...removals].some((a) => base.patterns.has(a));
+  if (!body.statements.length && !removesAny) return base.statements;
+  charge(base.weight + body.statements.length);
+  return applyStyleOverrides(base.statements, body.statements, removals);
+};
+
+const indexExprSpans = (
+  sources: WeakMap<SourceSpan, string>,
+  path: string,
+  expr: ProgramExpr,
+): void => {
+  sources.set(expr.span, path);
+  if (expr.kind === 'binary') {
+    indexExprSpans(sources, path, expr.left);
+    indexExprSpans(sources, path, expr.right);
+  } else if (expr.kind === 'unary') indexExprSpans(sources, path, expr.operand);
+  else if (expr.kind === 'member') indexExprSpans(sources, path, expr.object);
+  else if (expr.kind === 'vector') expr.values.forEach((v) => indexExprSpans(sources, path, v));
+  else if (expr.kind === 'call') expr.args.forEach((a) => indexExprSpans(sources, path, a));
+};
+
+const indexStyleSources = (
+  sources: WeakMap<SourceSpan, string>,
+  path: string,
+  statements: readonly ProgramChartStatement[],
+): void => {
+  const indexProp = (item: ProgramProperty) => {
+    sources.set(item.span, path);
+    indexExprSpans(sources, path, item.value);
+  };
+  for (const item of statements) {
+    if (item.kind === 'property') indexProp(item);
+    else {
+      sources.set(item.span, path);
+      if (item.kind === 'face') indexStyleSources(sources, path, item.statements);
+      if (item.kind === 'pattern' || item.kind === 'stamp') item.properties.forEach(indexProp);
+    }
+  }
+};
+
+export const withStyleSources =
+  (source: AssetUnloweredTextureSource | null, issue: AssetTextureIssue): AssetTextureIssue =>
+  (path, span, ...details) =>
+    issue(source?.stylePath(span) ?? path, span, ...details);
 
 export interface ChartResolver {
   readonly resolve: (state: AssemblyState, chart: SourceChart) => ProgramTextureChart;

@@ -4,6 +4,7 @@ import {
   DEFAULT_AUDIT_THRESHOLD,
 } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../immutable';
+import { jointBinding } from '../../model/joint';
 import type { AssetQualityProfile, CompiledModel } from '../../model/compiled';
 import type {
   AuditDeduction,
@@ -17,7 +18,6 @@ import { analyzeRasterStats } from '../raster/rasterStats';
 import { analyzeAnatomy } from './anatomy';
 import { analyzeSceneGeometry, type AuditSceneGeometry } from './geometry';
 import { evaluateHardGates } from './hardGates';
-import { auditModel, summarizeTelemetry } from './telemetrySum';
 import { evaluateFormPillar } from './pillarForm';
 import { evaluateRigPillar } from './pillarRig';
 import { evaluateTexturePillar } from './pillarTexture';
@@ -61,6 +61,22 @@ const applyWaivers = (
     ? gates.map((gate) => (waivers[gate.id] ? { ...gate, waivedReason: waivers[gate.id] } : gate))
     : gates;
 
+// Solver declarations belong to the audit input, not the exported scene.
+const auditModel = ({ model, telemetry }: AuditModelInput): CompiledModel => {
+  if (!telemetry) return model;
+  const animations = { ...model.animations };
+  for (const [id, purpose] of Object.entries(telemetry.motionPurposes ?? {})) {
+    const clip = animations[id];
+    if (clip) animations[id] = { ...clip, purpose };
+  }
+  const nodes = { ...model.scene.nodes };
+  for (const binding of telemetry.boneRoles ?? []) {
+    const node = nodes[binding.boneId];
+    if (node?.kind === 'bone') nodes[node.id] = { ...node, ...jointBinding(binding) };
+  }
+  return { ...model, animations, scene: { ...model.scene, nodes } };
+};
+
 /** Evaluate quantitative model + pre/post texture quality purely on CPU. */
 export const evaluateAssetQuality = (
   input: AuditModelInput,
@@ -72,12 +88,11 @@ export const evaluateAssetQuality = (
   const { profile, source: profileSource } = resolveProfile(model, scene, options.profile);
   const threshold = options.threshold ?? DEFAULT_AUDIT_THRESHOLD;
   const telemetryAvailable = input.telemetry !== undefined;
-  const telemetry = summarizeTelemetry(input.telemetry, model.forward);
   const raster = analyzeRasterStats(scene, model.textures);
   const measured = evaluateHardGates(profile, scene, raster, model, input.telemetry);
   const hardGates = applyWaivers(measured, input.telemetry?.waivers);
   const form = evaluateFormPillar(profile, scene, anatomy, model.forward);
-  const texture = evaluateTexturePillar(profile, telemetry, telemetryAvailable, raster);
+  const texture = evaluateTexturePillar(profile, input.telemetry, model.forward, raster);
   const rig = evaluateRigPillar(profile, model, scene, raster);
   const rawScore = form.pillar.score + texture.pillar.score + rig.pillar.score;
   const score = Math.max(0, Math.min(100, Math.round(rawScore)));

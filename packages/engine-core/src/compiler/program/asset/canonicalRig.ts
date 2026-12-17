@@ -12,7 +12,7 @@ import type { BoneNode } from '../../../model/scene';
 import type { AssetDiagnostic } from '../../../project/program/asset/contract';
 import { ASSET_BUDGET, withinFrameBudget } from './budgets';
 import { lowerBones } from './canonicalBones';
-import type { BoneIndex } from './boneIndex';
+import type { BoneIndex } from './canonicalBones';
 import { bakeMotion, shouldUseMotionBake } from './canonicalBake';
 import { lowerStaticChannels, type MotionTiming } from './canonicalChannels';
 import { retargetHumanoidClip } from '../../../animation/retarget';

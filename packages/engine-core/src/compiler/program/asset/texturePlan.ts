@@ -1,4 +1,4 @@
-import { withStyleSources } from './styleSources';
+import { withStyleSources } from './styles';
 import { freeze } from '../../../immutable';
 import type { AssetId, TextureAsset } from '../../../model';
 import { sealCanonicalTextureRaster, type TextureRaster } from '../../../model/texture';

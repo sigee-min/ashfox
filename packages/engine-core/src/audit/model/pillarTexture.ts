@@ -1,13 +1,88 @@
-import { auditSubmetric, ramp, round2 } from '@ashfox/internal-contracts';
-import type { AssetQualityProfile } from '../../model/compiled';
+import { auditSubmetric, compareText, ramp, round2 } from '@ashfox/internal-contracts';
+import type { AssetQualityProfile, CompiledModel } from '../../model/compiled';
+import type { AssetAuthoringTelemetry } from '../../model/telemetry';
 import {
   PROFILE_WEIGHTS,
   type AuditDeduction,
   type AuditPillarReport,
   type AuditSubmetric,
 } from '../contract';
-import type { TelemetrySummary } from './telemetrySum';
 import type { AuditRasterStats } from '../raster/rasterStats';
+
+interface TelemetrySummary {
+  readonly chartCount: number;
+  readonly totalVisibleTexels: number;
+  readonly globalDeltaRatio: number;
+  readonly craftedChartRatio: number;
+  readonly tonalCoverage: number;
+  readonly weightedDistinctRoles: number;
+  readonly maxDistinctRoles: number;
+  readonly aoTexelRatio: number;
+  readonly aoChartRatio: number;
+  readonly bareChartIds: readonly string[];
+  readonly hasProtectedFocalTexels: boolean;
+  readonly avgForwardSymmetry: number;
+}
+
+const isChartCrafted = (c: {
+  readonly distinctRoles: number;
+  readonly visibleTexels: number;
+  readonly authoredDeltaTexels: number;
+}): boolean =>
+  c.distinctRoles >= 2 || (c.visibleTexels > 0 && c.authoredDeltaTexels / c.visibleTexels >= 0.12);
+
+const ratio = (num: number, den: number): number => (den > 0 ? num / den : 0);
+
+const summarizeTelemetry = (
+  raw: AssetAuthoringTelemetry | undefined,
+  forward: CompiledModel['forward'],
+): TelemetrySummary => {
+  const charts = raw ? Object.values(raw.textures).flatMap((t) => t.charts) : [];
+  let visible = 0,
+    delta = 0,
+    ao = 0,
+    crafted = 0,
+    aoCharts = 0;
+  let tonalArea = 0,
+    weightedRoles = 0,
+    maxDistinctRoles = 0,
+    symSum = 0,
+    symCount = 0;
+  let hasProtected = false;
+  const bareChartIds: string[] = [];
+  for (const c of charts) {
+    tonalArea += c.tonalArea;
+    visible += c.visibleTexels;
+    delta += c.authoredDeltaTexels;
+    ao += c.aoTexels;
+    weightedRoles += c.distinctRoles * c.visibleTexels;
+    maxDistinctRoles = Math.max(maxDistinctRoles, c.distinctRoles);
+    if (c.aoTexels > 0) aoCharts += 1;
+    hasProtected ||= c.protectedTexels > 0;
+    if (isChartCrafted(c)) crafted += 1;
+    else bareChartIds.push(c.id);
+    const sym = c.faceSymmetry[forward] ?? c.faceSymmetry.flat;
+    if (sym !== undefined && c.authoredDeltaTexels > 0) {
+      symSum += sym;
+      symCount += 1;
+    }
+  }
+  const n = charts.length;
+  return {
+    chartCount: n,
+    totalVisibleTexels: visible,
+    globalDeltaRatio: ratio(delta, visible),
+    craftedChartRatio: ratio(crafted, n),
+    tonalCoverage: tonalArea / Math.max(1, visible),
+    weightedDistinctRoles: ratio(weightedRoles, visible),
+    maxDistinctRoles,
+    aoTexelRatio: ratio(ao, visible),
+    aoChartRatio: ratio(aoCharts, n),
+    bareChartIds: bareChartIds.sort(compareText).slice(0, 6),
+    hasProtectedFocalTexels: hasProtected,
+    avgForwardSymmetry: ratio(symSum, symCount),
+  };
+};
 
 const computeFocusRatio = (
   profile: AssetQualityProfile,
@@ -152,10 +227,12 @@ const buildTextureDeductions = (
 
 export const evaluateTexturePillar = (
   profile: AssetQualityProfile,
-  telemetry: TelemetrySummary,
-  telemetryAvailable: boolean,
+  rawTelemetry: AssetAuthoringTelemetry | undefined,
+  forward: CompiledModel['forward'],
   raster: AuditRasterStats,
 ): { readonly pillar: AuditPillarReport; readonly deductions: readonly AuditDeduction[] } => {
+  const telemetryAvailable = rawTelemetry !== undefined;
+  const telemetry = summarizeTelemetry(rawTelemetry, forward);
   const w = PROFILE_WEIGHTS[profile];
   const metrics = computeTextureMetrics(profile, telemetry, telemetryAvailable, raster);
   const score = round2(metrics.reduce((sum, m) => sum + m.score, 0));

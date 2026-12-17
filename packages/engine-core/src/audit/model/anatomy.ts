@@ -3,7 +3,7 @@ import type { AuditSuggestedFix } from '../contract';
 import { ramp, round2 } from '@ashfox/internal-contracts';
 import { forEachCandidatePair } from './broadPhase';
 import type { AuditSceneGeometry } from './geometry';
-import type { AuditObb } from './primObb';
+import type { AuditObb } from './geometry';
 import { inverseObbOriginDelta, poseBonesAt, type PosedTransform } from './poseObb';
 
 export interface AuditAnatomyReport {

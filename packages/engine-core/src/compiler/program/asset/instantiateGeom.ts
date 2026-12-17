@@ -6,8 +6,6 @@ import type {
   TypedGeometryBlock,
   TypedGeometryStatement,
 } from './contract';
-import { visitGeometry } from './geometryVisit';
-import { mirrorInstantiatedNode } from './instantiateMirror';
 import type { InstantiationSession } from './instantiatePlan';
 import type {
   InstantiatedExpressionVariant,
@@ -15,45 +13,18 @@ import type {
   InstantiatedGeometryProperty,
   InstantiatedGeometrySurface,
 } from './ir';
-import { AssetValueNumericLimitError, type AssetValue } from './value/contract';
+import {
+  AssetValueNumericLimitError,
+  assetExactNumber,
+  assetNumberValue,
+  assetVectorValue,
+  type AssetNumberValue,
+  type AssetValue,
+  type AssetVectorValue,
+} from './value/contract';
 import { evaluateAssetExpression } from './value/evaluate';
 
-const evaluated = (
-  session: InstantiationSession,
-  path: string,
-  statement: Extract<TypedGeometryStatement, { readonly kind: 'typed-geometry-property' }>,
-  environment: ReadonlyMap<string, AssetValue>,
-): InstantiatedGeometryProperty | null => {
-  const result = evaluateAssetExpression(statement.expression, environment);
-  if (!result.ok) {
-    for (const item of result.diagnostics) session.issue(path, item.span, item.code, item.message);
-    return null;
-  }
-  return freeze({ name: statement.name, value: result.value, span: statement.span });
-};
-
-const surfaceOf = (
-  session: InstantiationSession,
-  path: string,
-  block: TypedGeometryBlock,
-  bindings: Readonly<Record<string, AssetSymbolId>>,
-): InstantiatedGeometrySurface | null => {
-  const source = block.statements.find(
-    (statement) => statement.kind === 'typed-geometry-surface-bind',
-  );
-  if (source === undefined) return null;
-  const surface = bindings[source.surfacePort];
-  if (surface === undefined || session.hir.surfaces[surface.key] === undefined) {
-    session.issue(
-      path,
-      source.span,
-      'asset.missing-surface-binding',
-      `Geometry surface port "${source.surfacePort}" has no concrete binding.`,
-    );
-    return null;
-  }
-  return freeze({ port: source.surfacePort, chart: source.chart, surface, span: source.span });
-};
+const BOX_KINDS = new Set<InstantiatedGeometryNode['kind']>(['cube', 'taper', 'wedge']);
 
 interface GeometryWalkContext {
   readonly session: InstantiationSession;
@@ -64,51 +35,178 @@ interface GeometryWalkContext {
   readonly jointBindings: ReadonlyMap<string, string>;
 }
 
-const expressionVariantsOf = (
-  ctx: GeometryWalkContext,
-  block: TypedGeometryBlock,
-): readonly InstantiatedExpressionVariant[] | undefined => {
-  if (block.keyword !== 'expression_slot') return undefined;
-  const variants: InstantiatedExpressionVariant[] = [];
-  for (const stmt of block.statements) {
-    if (stmt.kind !== 'typed-geometry-expr-variant') continue;
-    const surface = ctx.surfaceBindings[stmt.surfacePort];
-    if (surface === undefined || ctx.session.hir.surfaces[surface.key] === undefined) {
-      ctx.session.issue(
-        ctx.path,
-        stmt.span,
-        'asset.missing-surface-binding',
-        `Expression variant port "${stmt.surfacePort}" has no concrete binding.`,
-      );
-      continue;
-    }
-    variants.push(
-      freeze({
-        variant: stmt.variant,
-        surface: freeze({
-          port: stmt.surfacePort,
-          chart: stmt.chart,
-          surface,
-          span: stmt.span,
-        }),
-        span: stmt.span,
-      }),
-    );
-  }
-  return freeze(variants);
+const negNum = (entry: AssetNumberValue): AssetNumberValue =>
+  assetNumberValue(
+    assetExactNumber(-entry.value.numerator, entry.value.denominator, entry.value.unit),
+  );
+
+const negMask = (vec: AssetVectorValue, mask: readonly [boolean, boolean, boolean]) =>
+  assetVectorValue(
+    vec.values.map((v, i) => (mask[i] ? negNum(v) : v)),
+    vec.type,
+  );
+
+const mirrorSpanX = (origin: AssetVectorValue, span: AssetNumberValue): AssetVectorValue => {
+  if (origin.values.length !== 3) return negMask(origin, [true, false, false]);
+  const ox = origin.values[0]!.value;
+  const sx = span.value;
+  const mx = assetNumberValue(
+    assetExactNumber(
+      -(ox.numerator * sx.denominator + sx.numerator * ox.denominator),
+      ox.denominator * sx.denominator,
+      ox.unit,
+    ),
+  );
+  return assetVectorValue([mx, origin.values[1]!, origin.values[2]!], origin.type);
 };
 
-const evaluateBlockProperties = (
-  ctx: GeometryWalkContext,
-  block: TypedGeometryBlock,
-): readonly InstantiatedGeometryProperty[] => {
-  const properties: InstantiatedGeometryProperty[] = [];
-  for (const child of block.statements) {
-    if (child.kind !== 'typed-geometry-property') continue;
-    const property = evaluated(ctx.session, ctx.path, child, ctx.environment);
-    if (property !== null) properties.push(property);
+const addScaled = (
+  v: AssetNumberValue,
+  f: AssetNumberValue,
+  s: AssetNumberValue,
+): AssetNumberValue =>
+  assetNumberValue(
+    assetExactNumber(
+      v.value.numerator * f.value.denominator * s.value.denominator +
+        f.value.numerator * s.value.numerator * v.value.denominator,
+      v.value.denominator * f.value.denominator * s.value.denominator,
+      v.value.unit,
+    ),
+  );
+
+const vecProp = (props: readonly InstantiatedGeometryProperty[], name: string) => {
+  const v = props.find((p) => p.name === name)?.value;
+  return v?.kind === 'vector' ? v : undefined;
+};
+
+const unitProp = (props: readonly InstantiatedGeometryProperty[], name: string) => {
+  const v = props.find((p) => p.name === name)?.value;
+  return v?.kind === 'number' && v.value.unit === 'unit' ? v : undefined;
+};
+
+const mirrorPlaneValue = (
+  prop: InstantiatedGeometryProperty,
+  u: AssetVectorValue | undefined,
+  size: AssetVectorValue | undefined,
+): AssetValue => {
+  const v = prop.value;
+  if (v.kind !== 'vector') return v;
+  if (prop.name === 'u_axis' || prop.name === 'rotate') return negMask(v, [false, true, true]);
+  if (prop.name === 'v_axis' || prop.name === 'pivot') return negMask(v, [true, false, false]);
+  if (prop.name !== 'at') return v;
+  const reflected = negMask(v, [true, false, false]);
+  if (u === undefined || size === undefined) return reflected;
+  const w = size.values[0]!;
+  return assetVectorValue(
+    reflected.values.map((e, i) => addScaled(e, i === 0 ? negNum(u.values[i]!) : u.values[i]!, w)),
+    reflected.type,
+  );
+};
+
+const mirrorSolidValue = (
+  prop: InstantiatedGeometryProperty,
+  kind: InstantiatedGeometryNode['kind'],
+  axis: InstantiatedGeometryNode['axis'],
+  size: AssetVectorValue | undefined,
+  height: AssetNumberValue | undefined,
+): AssetValue => {
+  const v = prop.value;
+  if (v.kind !== 'vector') return v;
+  if (prop.name === 'rotate') return negMask(v, [false, true, true]);
+  if (prop.name === 'offset' || prop.name === 'pivot') return negMask(v, [true, false, false]);
+  if (prop.name !== 'at') return v;
+  if (BOX_KINDS.has(kind) && size !== undefined && size.values.length === 3) {
+    return mirrorSpanX(v, size.values[0]!);
   }
-  return freeze(properties);
+  if (kind === 'cylinder' && axis === 'x' && height !== undefined) return mirrorSpanX(v, height);
+  return negMask(v, [true, false, false]);
+};
+
+const mirrorProperties = (
+  node: InstantiatedGeometryNode,
+): readonly InstantiatedGeometryProperty[] => {
+  const size = vecProp(node.properties, 'size');
+  if (node.kind === 'plane') {
+    const u = vecProp(node.properties, 'u_axis');
+    return freeze(
+      node.properties.map((p) =>
+        freeze({ name: p.name, value: mirrorPlaneValue(p, u, size), span: p.span }),
+      ),
+    );
+  }
+  const height = unitProp(node.properties, 'height');
+  const mapped = node.properties.map((p) =>
+    freeze({
+      name: p.name,
+      value: mirrorSolidValue(p, node.kind, node.axis, size, height),
+      span: p.span,
+    }),
+  );
+  if (node.kind !== 'cylinder' || node.axis !== 'x') return freeze(mapped);
+  const r = unitProp(node.properties, 'radius');
+  const rTop = unitProp(node.properties, 'radius_top');
+  if (r === undefined || rTop === undefined) return freeze(mapped);
+  return freeze(
+    mapped.map((p) =>
+      p.name === 'radius'
+        ? freeze({ ...p, value: rTop })
+        : p.name === 'radius_top'
+          ? freeze({ ...p, value: r })
+          : p,
+    ),
+  );
+};
+
+const swapEastWest = <T extends string | undefined>(value: T): T =>
+  (value === 'east' ? 'west' : value === 'west' ? 'east' : value) as T;
+
+const mirrorNode = (
+  node: InstantiatedGeometryNode,
+  mirroredId: string,
+  span: SourceSpan,
+): InstantiatedGeometryNode => {
+  const hasUvMirror = BOX_KINDS.has(node.kind) || node.kind === 'plane';
+  const slope = swapEastWest(node.slope);
+  const children = freeze(
+    node.children.map((child) => {
+      const slash = child.id.lastIndexOf('/');
+      const suffix = swapEastWest(slash >= 0 ? child.id.slice(slash + 1) : child.id);
+      return freeze({ ...child, id: `${mirroredId}/${suffix}` });
+    }),
+  );
+  return freeze({
+    kind: node.kind,
+    id: mirroredId,
+    attachmentBoneId: node.attachmentBoneId,
+    properties: mirrorProperties(node),
+    surface: node.surface,
+    children,
+    ...(hasUvMirror ? { uvMirrorX: !(node.uvMirrorX === true) } : {}),
+    ...(node.axis !== undefined ? { axis: node.axis } : {}),
+    ...(slope !== undefined ? { slope } : {}),
+    sourcePath: node.sourcePath,
+    span,
+  });
+};
+
+const resolveSurface = (
+  ctx: GeometryWalkContext,
+  port: string,
+  chart: string,
+  span: SourceSpan,
+  messagePrefix: string,
+): InstantiatedGeometrySurface | null => {
+  const surface = ctx.surfaceBindings[port];
+  if (surface === undefined || ctx.session.hir.surfaces[surface.key] === undefined) {
+    ctx.session.issue(
+      ctx.path,
+      span,
+      'asset.missing-surface-binding',
+      `${messagePrefix} "${port}" has no concrete binding.`,
+    );
+    return null;
+  }
+  return freeze({ port, chart, surface, span });
 };
 
 const registerNodeId = (
@@ -129,125 +227,161 @@ const registerNodeId = (
   ctx.session.ledger.use(kind === 'face' ? 'faces' : 'nodes', ctx.path, span);
 };
 
-const emitMirroredSibling = (
-  ctx: GeometryWalkContext,
-  statement: TypedGeometryBlock,
-  node: InstantiatedGeometryNode,
-  lexicalPath: readonly string[],
-  nodes: InstantiatedGeometryNode[],
-): void => {
-  const mirrorBind = statement.statements.find((entry) => entry.kind === 'typed-geometry-mirror');
-  if (mirrorBind === undefined) return;
-  const mirroredId = [ctx.instanceId, ...lexicalPath, mirrorBind.targetId].join('/');
-  let mirrored: InstantiatedGeometryNode;
-  try {
-    mirrored = mirrorInstantiatedNode(node, mirroredId, mirrorBind.span);
-  } catch (error) {
-    if (!(error instanceof AssetValueNumericLimitError)) throw error;
-    ctx.session.issue(ctx.path, mirrorBind.span, 'asset.value.rational-limit', error.message);
-    return;
-  }
-  registerNodeId(ctx, mirroredId, mirrorBind.span, node.kind);
-  for (const child of mirrored.children) registerNodeId(ctx, child.id, child.span, child.kind);
-  nodes.push(mirrored);
-};
-
-const buildGeometryNodeDraft = (
-  ctx: GeometryWalkContext,
-  statement: Extract<TypedGeometryStatement, { readonly kind: 'typed-geometry-block' }>,
-  id: string,
-  attachment: string | null,
-): Omit<InstantiatedGeometryNode, 'children'> => {
-  let axis: string | undefined;
-  let slope: string | undefined;
-  let placement: string | undefined;
-  for (const entry of statement.statements) {
-    if (entry.kind !== 'typed-geometry-option') continue;
-    if (entry.name === 'axis') axis ??= entry.value;
-    if (entry.name === 'slope') slope ??= entry.value;
-    if (entry.name === 'placement') placement ??= entry.value;
-  }
-  const expressionVariants = expressionVariantsOf(ctx, statement);
-  return {
-    kind: statement.keyword,
-    id,
-    attachmentBoneId: attachment,
-    properties: evaluateBlockProperties(ctx, statement),
-    surface: surfaceOf(ctx.session, ctx.path, statement, ctx.surfaceBindings),
-    ...(axis !== undefined ? { axis: axis as 'x' | 'y' | 'z' } : {}),
-    ...(slope !== undefined ? { slope: slope as 'north' | 'south' | 'east' | 'west' } : {}),
-    ...(placement !== undefined
-      ? { placement: placement as 'front' | 'lateral_pair' | 'corner_wrap' }
-      : {}),
-    ...(expressionVariants !== undefined ? { expressionVariants } : {}),
-    sourcePath: ctx.path,
-    span: statement.span,
-  };
-};
-
-const finalizeGeometryNode = (
-  draft: Omit<InstantiatedGeometryNode, 'children'>,
-  children: readonly InstantiatedGeometryNode[],
-): InstantiatedGeometryNode => {
-  const { kind, id, attachmentBoneId, properties, surface, sourcePath, span, ...optional } = draft;
-  return freeze({
-    kind,
-    id,
-    attachmentBoneId,
-    properties,
-    surface,
-    children: freeze(children),
-    ...optional,
-    sourcePath,
-    span,
-  });
-};
-
-interface GeometryFrame {
-  readonly nodes: InstantiatedGeometryNode[];
-  readonly attachment: string | null;
-  readonly lexicalPath: readonly string[];
-  readonly statement?: Extract<TypedGeometryStatement, { readonly kind: 'typed-geometry-block' }>;
-  readonly draft?: Omit<InstantiatedGeometryNode, 'children'>;
-  readonly parentNodes?: InstantiatedGeometryNode[];
-  readonly parentLexicalPath?: readonly string[];
+interface BlockParts {
+  readonly properties: InstantiatedGeometryProperty[];
+  surface: InstantiatedGeometrySurface | null;
+  readonly variants: InstantiatedExpressionVariant[];
+  readonly childBlocks: TypedGeometryBlock[];
+  mirrorBind: Extract<TypedGeometryStatement, { readonly kind: 'typed-geometry-mirror' }> | null;
+  axis?: 'x' | 'y' | 'z';
+  slope?: 'north' | 'south' | 'east' | 'west';
+  placement?: 'front' | 'lateral_pair' | 'corner_wrap';
 }
 
-const enterGeometryStatement = (
+const applyStatement = (
   ctx: GeometryWalkContext,
-  stack: GeometryFrame[],
-  statement: TypedGeometryStatement,
-): boolean => {
-  if (statement.kind !== 'typed-geometry-block') return false;
-  const current = stack[stack.length - 1]!;
-  const nextPath = [...current.lexicalPath, statement.id];
-  const bound = statement.keyword === 'bone' ? ctx.jointBindings.get(statement.id) : undefined;
-  if (bound !== undefined) {
-    stack.push({ nodes: current.nodes, attachment: bound, lexicalPath: nextPath });
-    return true;
+  keyword: TypedGeometryBlock['keyword'],
+  stmt: TypedGeometryStatement,
+  parts: BlockParts,
+): void => {
+  switch (stmt.kind) {
+    case 'typed-geometry-block':
+      parts.childBlocks.push(stmt);
+      return;
+    case 'typed-geometry-mirror':
+      parts.mirrorBind ??= stmt;
+      return;
+    case 'typed-geometry-option':
+      if (stmt.name === 'axis') parts.axis ??= stmt.value as 'x' | 'y' | 'z';
+      else if (stmt.name === 'slope') {
+        parts.slope ??= stmt.value as 'north' | 'south' | 'east' | 'west';
+      } else parts.placement ??= stmt.value as 'front' | 'lateral_pair' | 'corner_wrap';
+      return;
+    case 'typed-geometry-surface-bind':
+      parts.surface ??= resolveSurface(
+        ctx,
+        stmt.surfacePort,
+        stmt.chart,
+        stmt.span,
+        'Geometry surface port',
+      );
+      return;
+    case 'typed-geometry-expr-variant': {
+      if (keyword !== 'expression_slot') return;
+      const surface = resolveSurface(
+        ctx,
+        stmt.surfacePort,
+        stmt.chart,
+        stmt.span,
+        'Expression variant port',
+      );
+      if (surface !== null)
+        parts.variants.push(freeze({ variant: stmt.variant, surface, span: stmt.span }));
+      return;
+    }
+    case 'typed-geometry-property': {
+      const result = evaluateAssetExpression(stmt.expression, ctx.environment);
+      if (result.ok) {
+        parts.properties.push(freeze({ name: stmt.name, value: result.value, span: stmt.span }));
+      } else {
+        for (const item of result.diagnostics) {
+          ctx.session.issue(ctx.path, item.span, item.code, item.message);
+        }
+      }
+    }
   }
-  const id = [ctx.instanceId, ...nextPath].join('/');
-  registerNodeId(ctx, id, statement.span, statement.keyword);
-  const draft = buildGeometryNodeDraft(ctx, statement, id, current.attachment);
-  const nextAttachment = statement.keyword === 'bone' ? id : current.attachment;
-  stack.push({
-    nodes: [],
-    attachment: nextAttachment,
-    lexicalPath: nextPath,
-    statement,
-    draft,
-    parentNodes: current.nodes,
-    parentLexicalPath: current.lexicalPath,
-  });
-  return true;
 };
 
-const leaveGeometryStatement = (ctx: GeometryWalkContext, stack: GeometryFrame[]): void => {
-  const frame = stack.pop()!;
-  if (!frame.draft || !frame.statement || !frame.parentNodes || !frame.parentLexicalPath) return;
-  const node = finalizeGeometryNode(frame.draft, frame.nodes);
-  frame.parentNodes.push(node);
-  emitMirroredSibling(ctx, frame.statement, node, frame.parentLexicalPath, frame.parentNodes);
+const collectBlockParts = (ctx: GeometryWalkContext, block: TypedGeometryBlock): BlockParts => {
+  const parts: BlockParts = {
+    properties: [],
+    surface: null,
+    variants: [],
+    childBlocks: [],
+    mirrorBind: null,
+  };
+  for (const stmt of block.statements) applyStatement(ctx, block.keyword, stmt, parts);
+  return parts;
+};
+
+const instantiateBlock = (
+  ctx: GeometryWalkContext,
+  stmt: TypedGeometryBlock,
+  attachment: string | null,
+  lexicalPath: readonly string[],
+  out: InstantiatedGeometryNode[],
+): void => {
+  const nextPath = [...lexicalPath, stmt.id];
+  const bound = stmt.keyword === 'bone' ? ctx.jointBindings.get(stmt.id) : undefined;
+  if (bound !== undefined) {
+    instantiateStatements(ctx, stmt.statements, bound, nextPath, out);
+    return;
+  }
+  const id = [ctx.instanceId, ...nextPath].join('/');
+  registerNodeId(ctx, id, stmt.span, stmt.keyword);
+  const parts = collectBlockParts(ctx, stmt);
+  const children: InstantiatedGeometryNode[] = [];
+  instantiateStatements(
+    ctx,
+    parts.childBlocks,
+    stmt.keyword === 'bone' ? id : attachment,
+    nextPath,
+    children,
+  );
+  const node: InstantiatedGeometryNode = freeze({
+    kind: stmt.keyword,
+    id,
+    attachmentBoneId: attachment,
+    properties: freeze(parts.properties),
+    surface: parts.surface,
+    children: freeze(children),
+    ...(parts.axis !== undefined ? { axis: parts.axis } : {}),
+    ...(parts.slope !== undefined ? { slope: parts.slope } : {}),
+    ...(parts.placement !== undefined ? { placement: parts.placement } : {}),
+    ...(stmt.keyword === 'expression_slot' ? { expressionVariants: freeze(parts.variants) } : {}),
+    sourcePath: ctx.path,
+    span: stmt.span,
+  });
+  out.push(node);
+  if (parts.mirrorBind !== null) {
+    emitMirrored(ctx, node, parts.mirrorBind.targetId, parts.mirrorBind.span, lexicalPath, out);
+  }
+};
+
+const instantiateStatements = (
+  ctx: GeometryWalkContext,
+  statements: readonly TypedGeometryStatement[],
+  attachment: string | null,
+  lexicalPath: readonly string[],
+  out: InstantiatedGeometryNode[],
+): void => {
+  for (const stmt of statements) {
+    if (stmt.kind === 'typed-geometry-block') {
+      instantiateBlock(ctx, stmt, attachment, lexicalPath, out);
+    }
+  }
+};
+
+const emitMirrored = (
+  ctx: GeometryWalkContext,
+  node: InstantiatedGeometryNode,
+  targetId: string,
+  span: SourceSpan,
+  lexicalPath: readonly string[],
+  out: InstantiatedGeometryNode[],
+): void => {
+  const mirroredId = [ctx.instanceId, ...lexicalPath, targetId].join('/');
+  let mirrored: InstantiatedGeometryNode;
+  try {
+    mirrored = mirrorNode(node, mirroredId, span);
+  } catch (error) {
+    if (!(error instanceof AssetValueNumericLimitError)) throw error;
+    ctx.session.issue(ctx.path, span, 'asset.value.rational-limit', error.message);
+    return;
+  }
+  registerNodeId(ctx, mirroredId, span, node.kind);
+  for (const child of mirrored.children) registerNodeId(ctx, child.id, child.span, child.kind);
+  out.push(mirrored);
 };
 
 /** Instantiate a component's geometry statements into concrete geometry nodes. */
@@ -268,12 +402,6 @@ export const instantiateGeometry = (
     jointBindings,
   };
   const rootNodes: InstantiatedGeometryNode[] = [];
-  const stack: GeometryFrame[] = [{ nodes: rootNodes, attachment: null, lexicalPath: freeze([]) }];
-  visitGeometry(component.geometry.statements, {
-    childrenOf: (statement) =>
-      statement.kind === 'typed-geometry-block' ? statement.statements : undefined,
-    enter: (statement) => enterGeometryStatement(ctx, stack, statement),
-    leave: () => leaveGeometryStatement(ctx, stack),
-  });
+  instantiateStatements(ctx, component.geometry.statements, null, [], rootNodes);
   return freeze(rootNodes);
 };

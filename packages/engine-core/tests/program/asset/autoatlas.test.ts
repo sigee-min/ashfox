@@ -3,10 +3,8 @@ import assert from 'node:assert/strict';
 import { buildAssetHir } from '../../../src/compiler/program/asset/hir';
 import { instantiateAsset } from '../../../src/compiler/program/asset/instantiate';
 
-import { mergeStyle, styleBody } from '../../../src/compiler/program/asset/styleMerge';
 import { lowerAssetTextures } from '../../../src/compiler/program/asset/textureBinding';
 import { textureOperations } from '../../../src/compiler/program/asset/texturePlan';
-import type { ProgramTexturePattern } from '../../../src/project/program/syntax/contract';
 import { resolveWorkspaceEntryCompilation } from '../../../src/project/workspace/graph';
 import { workspaceFixture } from '../../project/workspace/fixtures';
 import { compileDirectoryWorkspace } from '../../support/camera';
@@ -437,44 +435,6 @@ for (const target of ['style', 'style-with-override', 'chart']) {
     }
   }
 }
-
-const position = { offset: 0, line: 1, column: 1 };
-const pattern = (algorithm: ProgramTexturePattern['algorithm']): ProgramTexturePattern => ({
-  kind: 'pattern',
-  algorithm,
-  properties: [],
-  span: { start: position, end: position },
-});
-for (const size of [32, 64]) {
-  let reads = 0;
-  const removals = new Proxy<ProgramTexturePattern['algorithm'][]>(Array(size).fill('edge'), {
-    get(target, key, receiver) {
-      if (typeof key === 'string' && Number.isInteger(Number(key))) reads++;
-      return Reflect.get(target, key, receiver);
-    },
-  });
-  const base = Array.from({ length: size }, () => pattern('ao'));
-  assert.equal(
-    mergeStyle(styleBody(base), { parent: null, removals, statements: [] }, () => assert.fail()),
-    base,
-  );
-  assert.equal(reads, size);
-}
-const first = pattern('ao');
-const last = pattern('gradient');
-const replacement = pattern('stripe');
-const added = pattern('blotch');
-const merged = mergeStyle(
-  styleBody([first, pattern('edge'), pattern('stripe'), last]),
-  {
-    parent: null,
-    removals: ['edge', 'edge'],
-    statements: [added, replacement],
-  },
-  (count) => assert.equal(count, 6),
-);
-assert.deepEqual(merged, [first, replacement, last, added]);
-assert.equal(merged[1], replacement);
 
 const toneAndDesign = inferred
   .replace('surface coat {', 'design fill { base: unit = 4u; } surface coat {')

@@ -12,7 +12,7 @@ import {
   type AssetTypedExpression,
   type AssetValueDiagnostic,
 } from './contract';
-import { diagnostic, fitsExpected, immutableSpan } from './diagnostic';
+import { diagnostic, fitsExpected, immutableSpan } from './types';
 import {
   designCallSignature,
   hasValidNumericCallArity,

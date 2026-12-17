@@ -2,7 +2,6 @@ import { previewCameraAliases } from '../../../project/directory/previewDecl';
 import { isFillToneProperty } from './texture/inline';
 import { directNames } from './imports';
 import type { AssetDeclaration, AssetQualifiedName } from '../../../project/program/asset/contract';
-import { visitGeometry } from './geometryVisit';
 import type {
   ProgramChartStatement,
   ProgramExpr,
@@ -342,6 +341,16 @@ const walkAsset = (
   for (const hz of decl.hitzones ?? []) walkExpr(hz.multiplier, refs);
 };
 
+const walkGeomStatements = (
+  statements: Extract<AssetDeclaration, { readonly kind: 'component' }>['geometry']['statements'],
+  refs: FileRefSet,
+): void => {
+  for (const stmt of statements) {
+    if (stmt.kind === 'geometry-property') walkExpr(stmt.value, refs);
+    else if (stmt.kind === 'geometry-block') walkGeomStatements(stmt.statements, refs);
+  }
+};
+
 const walkComponent = (
   decl: Extract<AssetDeclaration, { readonly kind: 'component' }>,
   refs: FileRefSet,
@@ -349,12 +358,7 @@ const walkComponent = (
   for (const param of decl.parameters) walkExpr(param.defaultValue, refs);
   for (const port of decl.ports) walkQName(port.type, refs);
   for (const sb of decl.socketBindings) walkProps(sb.frame?.properties ?? [], refs);
-  visitGeometry(decl.geometry.statements, {
-    childrenOf: (stmt) => (stmt.kind === 'geometry-block' ? stmt.statements : undefined),
-    enter: (stmt) => {
-      if (stmt.kind === 'geometry-property') walkExpr(stmt.value, refs);
-    },
-  });
+  walkGeomStatements(decl.geometry.statements, refs);
 };
 
 type DeclWalker = (decl: AssetDeclaration, refs: FileRefSet) => void;
