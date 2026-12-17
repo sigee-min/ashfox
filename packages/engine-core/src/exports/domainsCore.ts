@@ -25,19 +25,10 @@ export type { SpriteProfile } from '../project/sprite/contract';
 export type { SpriteProduct } from '../compiler/sprite/contract';
 export { encodeRgbaBufferPng, spriteInspectSheetPng } from '../audit/sprite/sheet';
 export { parseSpriteSource } from '../project/sprite/source';
-export {
-  evaluateSpriteQuality,
-  evaluateTileStyle,
-  formatSpriteGateFailure,
-  type TileStyleSurface,
-} from '../audit/sprite';
-export {
-  evaluateAssetQuality,
-  formatDeliveryGateFailure,
-  type AuditFinding,
-  type AuditReport,
-  type AuditSuggestedFix,
-} from '../audit';
+export { evaluateSpriteQuality, formatSpriteGateFailure } from '../audit/sprite/evaluate';
+export { evaluateTileStyle, type TileStyleSurface } from '../audit/sprite/tileStyle';
+export { type AuditFinding, type AuditReport, type AuditSuggestedFix } from '../audit/contract';
+export { evaluateAssetQuality, formatDeliveryGateFailure } from '../audit/model/evaluate';
 export {
   evaluateGlbPerformance,
   inspectGlbPerformance,

@@ -27,7 +27,7 @@ import {
   type RecordRegistry,
 } from '../../project/stdlib/records';
 import type { WorldSourceUnit } from '../../project/world/contract';
-import { presetLabel } from '../presetDesignName';
+import { presetLabel } from '../look/resolve';
 
 export interface CameraResolver {
   readonly resolve: (

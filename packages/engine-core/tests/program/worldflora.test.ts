@@ -21,10 +21,13 @@ import {
   buildWorldGltfBundle,
   type WorldGltfBundle,
 } from '../../src/export/targets/gltf/world/worldGltf';
+import { compileWorkspaceSprite } from '../../src/compiler/directory/models';
 import {
-  buildFloraAtlasPng,
+  createFloraAtlasBuilder,
   floraCellUvRect,
-} from '../../src/export/targets/gltf/world/worldFloraTex';
+} from '../../src/export/targets/gltf/world/floraAtlas';
+
+const buildFloraAtlasPng = createFloraAtlasBuilder(compileWorkspaceSprite);
 import {
   columnGridIndex,
   isWetColumn,

@@ -25,7 +25,16 @@ import { resolveImportPath } from '../../project/stdlib/resolve';
 import { WorldInputError } from '../../project/world';
 import { failWorld, failWorldImport } from '../../project/world/parseSpec';
 import { ImportDepth } from '../directory/imports';
-import { presetDesignName, presetLabel } from '../presetDesignName';
+
+/** Convert a standard preset ID to its exported design name. Empty segments contribute nothing. */
+const presetDesignName = (id: string): string =>
+  id
+    .split('_')
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join('');
+
+export const presetLabel = (design: string): string =>
+  design.replace(/([a-z0-9])([A-Z])/gu, '$1_$2').toLowerCase();
 
 type LookDesignFail = (expected: string, actual: string, candidates?: readonly string[]) => never;
 type ReadSource = (path: string) => string | undefined;

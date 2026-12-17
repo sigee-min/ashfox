@@ -2,12 +2,19 @@ import { clamp01 } from '@ashfox/internal-contracts';
 import { SRGB_BYTE_TO_LINEAR, linearChannelToSrgb } from '../../../../textures/colorSpace';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
+import type { WorldSurface } from '../../../../compiler/surface/surfaces';
+import {
+  DEFAULT_ASHFOX_SETTINGS,
+  resolveSettings,
+  type AshfoxSettingsOverride,
+} from '../../../../settings';
+import { bakeSurfaceTexture } from '../../../../textures/surface/kernel';
 import {
   resolveTileTexel,
   tileSurfaceNormals,
   type TileSurface,
 } from '../../../../textures/surface/normals';
-import type { TerrainAtlasSpec } from './worldAtlasSpec';
+import { terrainAtlasSpec, type TerrainAtlasSpec } from './worldAtlasSpec';
 
 /** Ownership of atlas PNG backing bytes after one world bundle build. */
 export interface WorldAtlasPng {
@@ -181,7 +188,7 @@ const writeTileSlot = (
 };
 
 /** Renders raw RGBA baseColor, ORM (AO/roughness/metallic), normal, and POM height sheets for `spec`. */
-export const renderTerrainAtlasRaw = (
+const renderTerrainAtlasRaw = (
   spec: TerrainAtlasSpec,
   slots: readonly AtlasSlotSpec[],
   tints: readonly AtlasRgb[],
@@ -210,7 +217,7 @@ export const renderTerrainAtlasRaw = (
 };
 
 /** Encodes raw atlas RGBA sheets into canonical PNG bytes. */
-export const encodeTerrainAtlasPngs = (
+const encodeTerrainAtlasPngs = (
   spec: TerrainAtlasSpec,
   raw: Pick<TerrainAtlasRaw, 'baseRgba' | 'mrRgba' | 'normRgba'>,
   ownership: WorldAtlasPng['ownership'],
@@ -224,4 +231,31 @@ export const encodeTerrainAtlasPngs = (
     metallicRoughnessPng: encode(raw.mrRgba),
     normalPng: encode(raw.normRgba),
   };
+};
+
+export const packSurfaceAtlas = (
+  records: readonly WorldSurface[],
+  settings?: AshfoxSettingsOverride,
+): TerrainPbrAtlas => {
+  const { blocks } = resolveSettings(settings);
+  const spec = terrainAtlasSpec(blocks.tilePx, records.length);
+  const surfaces = new Map<string, TileSurface>();
+  const metallic = new Map<string, number>();
+  const slots = records.map(({ recipe, value }) => {
+    const tile = recipe.file + '#' + recipe.id;
+    if (!surfaces.has(tile)) {
+      surfaces.set(tile, bakeSurfaceTexture(recipe.value, blocks.tilePx));
+      metallic.set(tile, recipe.value.metallic);
+    }
+    return { tile, albedo: 0, reliefDepthM: recipe.value.relief, properties: value };
+  });
+  const raw = renderTerrainAtlasRaw(
+    spec,
+    slots,
+    [[1, 1, 1]],
+    surfaces,
+    metallic,
+    blocks.normalStrength / DEFAULT_ASHFOX_SETTINGS.blocks.normalStrength,
+  );
+  return encodeTerrainAtlasPngs(spec, raw, 'disposable');
 };

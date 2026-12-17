@@ -13,7 +13,7 @@ import {
 } from '../../src';
 import type { GltfDocument } from '../../src/export/targets/gltf/contract';
 import { appendHooksToGltfDocument } from '../../src/export/targets/gltf/hooksEmit';
-import { canonicalTextureBytes } from '../../src/export/texture';
+import { canonicalTextureBytes } from '../../src/export/bundle';
 import { mulQuat, quatFromAxisAngle, rotateVec3ByQuat } from '../../src/animation/quat';
 import {
   sampleComposedNumericTransformChannel,

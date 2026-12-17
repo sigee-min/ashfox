@@ -24,12 +24,14 @@ import { computeEntryBuildKey } from '../../../../project/workspace/hash';
 import { sha256Digest } from '../../../../provenance/digest';
 import { compareText } from '@ashfox/internal-contracts';
 import { adaptProjectForExport } from '../../../adapter';
-import { assertExportBundleMatchesPreset } from '../../../compatibility';
+import { assertExportBundleMatchesPreset } from '../../../targetPlan';
 import type { BlobResolver, ExportBundle } from '../../../contract';
-import { createCompactJsonExportFile } from '../../../json';
-import { createExportBundle } from '../../../pipeline/bundle';
-import { gltfValidationTarget, validateExportTarget } from '../../../pipeline/validate';
-import { canonicalTextureBytes } from '../../../texture';
+import {
+  canonicalTextureBytes,
+  createCompactJsonExportFile,
+  createExportBundle,
+} from '../../../bundle';
+import { gltfValidationTarget, validateExportTarget } from '../../../targetValidate';
 import { computePositionsBounds, GltfBinaryWriter, type PositionBounds } from '../mesh/binary';
 import { glbBundleContent, withCameraExtras, withLookExtras } from '../gltfDocument';
 import { bindMaterialImages } from '../material/textureCompile';

@@ -1,6 +1,6 @@
 import { loadStdLibsCached } from './stdlibs';
 import { createRecordScope } from '../../src/project/stdlib/records';
-import { presetLabel } from '../../src/compiler/presetDesignName';
+import { presetLabel } from '../../src/compiler/look/resolve';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';

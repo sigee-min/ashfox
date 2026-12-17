@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
 import { buildPrimitivePolygons, evalPolygonFaceUvs, openAssetProject } from '../../../src';
-import { gltfValidationTarget, validateExportTarget } from '../../../src/export/pipeline/validate';
+import { gltfValidationTarget, validateExportTarget } from '../../../src/export/targetValidate';
 import type { PlaneNode, SceneNode, TaperNode, Vec3, WedgeNode } from '../../../src/model';
 import { CUBE_FACE_DIRECTIONS } from '../../../src/model/scene';
 import { compileDemoModel, minimalModel } from './fixture';

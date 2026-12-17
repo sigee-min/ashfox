@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
-import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
+import { readWorldManifest } from '../../../../packages/library/sdk/spec/worldManifest';
 import { SourceFailureError } from '../../src/project/source/failure';
 import { WorldInputError } from '../../src/project/world';
 import { npcSidecarLoader } from '../support/npckit';

@@ -2,26 +2,6 @@ import { CUBE_FACE_DIRECTIONS, PLANE_FACE_DIRECTIONS, type ProjectDocument } fro
 import type { ExportAdaptedDocument } from '../adapter';
 import type { FindingSink } from '../../validation/contract';
 
-const MODEL_PATH_PATTERN = /^[A-Za-z0-9_./-]+$/;
-
-const validateModelPath = (modelPath: string, add: FindingSink): void => {
-  if (
-    !MODEL_PATH_PATTERN.test(modelPath) ||
-    modelPath.startsWith('/') ||
-    modelPath.endsWith('/') ||
-    modelPath.includes('..') ||
-    /\.(?:gltf|glb|bin)$/i.test(modelPath)
-  ) {
-    add({
-      code: 'format.invalid_resource_path',
-      severity: 'error',
-      message: `glTF model path "${modelPath}" is invalid.`,
-      path: 'formatProfile.modelPath',
-      fix: 'Use a safe relative path without a file extension or parent traversal.',
-    });
-  }
-};
-
 const validateTextures = (document: ExportAdaptedDocument, add: FindingSink): void => {
   for (const [assetId, texture] of Object.entries(document.textures)) {
     if (texture.source.contentType !== 'image/png' && texture.source.contentType !== 'image/jpeg') {
@@ -206,9 +186,7 @@ export const validateGltfProfile = (
   visibleNodeIds: ReadonlySet<string>,
   add: FindingSink,
 ): void => {
-  const profile = document.formatProfile;
-  if (profile.id !== 'gltf.2') return;
-  validateModelPath(profile.modelPath, add);
+  if (document.formatProfile.id !== 'gltf.2') return;
   validateTextures(document, add);
   validateScene(document, visibleNodeIds, add);
   validateAnimationChannels(document, visibleNodeIds, add);

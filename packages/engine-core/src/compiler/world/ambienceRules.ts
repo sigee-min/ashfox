@@ -1,7 +1,7 @@
 import type { RecordScope, RecordEntry } from '../../project/stdlib/records';
 import { failWorld } from '../../project/world/parseSpec';
 import { tagMatcher } from '../assets/tagQuery';
-import { presetLabel } from '../presetDesignName';
+import { presetLabel } from '../look/resolve';
 import { type WorldProduct } from './contract';
 
 import { AMBIENT_STAGE_BITS } from '../../../../library/sdk/spec/ambient';

@@ -13,7 +13,7 @@ import {
   type CompiledGltfSkinSource,
   type ProjectDocument,
 } from '../../src';
-import { validateExportTarget } from '../../src/export/pipeline/validate';
+import { validateExportTarget } from '../../src/export/targetValidate';
 
 import { buildGltf } from '../../src/export/targets/gltf/gltfDocument';
 import {

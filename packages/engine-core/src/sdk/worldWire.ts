@@ -9,7 +9,7 @@ import {
   WORLD_HEIGHT_BIN_WIRE,
   WORLD_MANIFEST_WIRE,
   WORLD_TIME_STAGES,
-} from '../export/targets/gltf/world/worldManifest';
+} from '../../../../packages/library/sdk/spec/worldManifest';
 import {
   GAME_ASSETS_WIRE,
   GAME_ASSET_WIRES,

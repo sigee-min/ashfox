@@ -10,7 +10,7 @@ import {
   type WorldAmbientPreset,
 } from '../../../../../packages/library/sdk/spec/ambient';
 import { type RecordScope, type RecordEntry } from '../../project/stdlib/records';
-import { presetLabel } from '../presetDesignName';
+import { presetLabel } from '../look/resolve';
 import { resolveWeather, orderedRecords } from './weather';
 import type { Vec3 } from '../../model/identity';
 import type { AshfoxExpr } from '../../project/program/syntax/blockAst';

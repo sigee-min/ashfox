@@ -13,7 +13,7 @@ import {
   prepareComposedQuaternionChannel,
   type NumericAnimationVec3,
 } from '../../../../animation/numericChannel';
-import { assertValidatedExportTargetDocument } from '../../../pipeline/validate';
+import { assertValidatedExportTargetDocument } from '../../../targetValidate';
 import { GltfBinaryWriter } from '../mesh/binary';
 import { isRestStatic } from './animDecimate';
 import { optimizeGltfAnimationSamples, type GltfAnimationSamples } from './samples';

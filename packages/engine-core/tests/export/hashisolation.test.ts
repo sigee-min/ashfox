@@ -10,8 +10,6 @@ execFileSync(
     require.resolve('../../../../scripts/tests/tsRegister'),
     '-r',
     require.resolve('../../../asset-build/src/node/nodeHash'),
-    '-r',
-    require.resolve('./jsonbundle.test'),
     '-e',
     `
 const assert = require('node:assert/strict');

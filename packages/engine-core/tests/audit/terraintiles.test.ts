@@ -9,7 +9,7 @@ import { buildTerrainPbrMaterial } from '../../src/export/targets/gltf/world/ter
 import { bakeStructureTile } from '../../src/compiler/structure/mesh/atlasTiles';
 
 import { surfaceSampler } from '../../src/textures/surface/surfaceField';
-import { evaluateTileStyle, type TileStyleSurface } from '../../src/audit/sprite';
+import { evaluateTileStyle, type TileStyleSurface } from '../../src/audit/sprite/tileStyle';
 
 import {
   resolveTileTexel,

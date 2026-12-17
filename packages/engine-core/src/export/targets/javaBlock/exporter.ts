@@ -10,9 +10,9 @@ import {
 } from '../../../model';
 import type { ExportAdaptedDocument } from '../../adapter';
 import { effectivelyVisibleSceneNodeIds } from '../../../sceneVisibility';
-import { minecraftTextureBinding } from '../../minecraft';
+import { minecraftTextureBinding } from '../../bundle';
 import { javaPlaneBox, lowerJavaPlaneFace } from '../../minecraft/javaPlane';
-import { assertValidatedExportTargetDocument } from '../../pipeline/validate';
+import { assertValidatedExportTargetDocument } from '../../targetValidate';
 
 const javaProfile = (document: ExportAdaptedDocument): MinecraftJavaBlockExportProfile => {
   assertValidatedExportTargetDocument(document, 'java_block');

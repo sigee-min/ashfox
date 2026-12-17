@@ -1,7 +1,7 @@
 import { SourceInputError } from '../../project/source/failure';
 import { assetImportResolver, ImportDepth, type DirectoryFileIndex } from './imports';
 import { sourceSpanFromLineTable } from '@ashfox/internal-contracts';
-import { readUnit } from './workspace';
+import { countNonEmptySourceLines, readUnit } from './workspace';
 import {
   applySoundDefaults,
   checkSoundSequenceCount,
@@ -20,7 +20,6 @@ import {
   type SoundProduct,
   type SoundSourceUnit,
 } from '@ashfox/audio-core';
-import { countNonEmptySourceLines } from '../sourceLines';
 
 const relativePath = assetImportResolver(
   'sound.invalid-import',

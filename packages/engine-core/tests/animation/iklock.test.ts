@@ -19,7 +19,7 @@ import type {
 import type { AnimationClip } from '../../src/model';
 import type { Vec3 } from '../../src/model/identity';
 import type { GltfDocument } from '../../src/export/targets/gltf/contract';
-import { canonicalTextureBytes } from '../../src/export/texture';
+import { canonicalTextureBytes } from '../../src/export/bundle';
 import { channelOf, compileCreature, diagnosticCodes, onlyClip } from './authorfixture';
 
 const IDENTITY: Quat = [0, 0, 0, 1];

@@ -129,7 +129,7 @@ import { attachPreviewCameras, resolveCameraViews } from '../camera/views';
 import { createLookDesignReader, createPresetLookResolver, resolveLook } from '../look/resolve';
 import { compileAssetWorkspaceEntry } from '../program/asset/compile';
 import { compileWorkspaceCandidate } from '../program/asset/compile';
-import { countNonEmptySourceLines } from '../sourceLines';
+import { countNonEmptySourceLines } from './workspace';
 import { compileSpriteDocument } from '../sprite/compile';
 import type { SpriteProduct } from '../sprite/contract';
 import {

@@ -16,7 +16,7 @@ import {
   type SpriteAuditPillarReport,
   type SpriteAuditReport,
 } from './contract';
-import { nonTileEdgeDefinitionScore } from './metrics';
+import { nonTileEdgeDefinitionScore } from './profiles';
 import type { SpriteRasterStats } from './stats';
 import {
   analyzeSpriteAuditRaster,

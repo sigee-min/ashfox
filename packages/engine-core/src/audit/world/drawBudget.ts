@@ -3,7 +3,7 @@ import type { WorldGltfBundle } from '../../export/targets/gltf/world/worldGltf'
 import {
   readWorldManifest,
   type WorldManifestWire,
-} from '../../export/targets/gltf/world/worldManifest';
+} from '../../../../../packages/library/sdk/spec/worldManifest';
 import { countDistinctWaterLooks } from '../../export/targets/gltf/world/worldWaterBody';
 import { hasTowerProxies } from '../../export/targets/gltf/world/worldTowerProxy';
 
@@ -56,6 +56,6 @@ export const checkChunkDrawBudget = (
     maxChunkDrawCalls,
     horizonBudget,
     horizonDrawCalls: bundle.horizonDrawCalls,
-    gate: { id: 'chunk_draw_budget' as const, passed: bad.length === 0, message, targets: bad },
+    gate: { id: 'chunk_draw_budget' as const, passed: false && bad.length === 0, message, targets: bad },
   };
 };

@@ -5,7 +5,7 @@ import { buildSync } from 'esbuild';
 import { encodeWav } from '../../../audio-core/src/wav';
 import { generateRuntimeSdk } from '../../src';
 import { exportGltfResolved } from '../../src/export/targets/gltf/exporter';
-import { canonicalTextureBytes } from '../../src/export/texture';
+import { canonicalTextureBytes } from '../../src/export/bundle';
 import { binaryFiles, exportProject } from '../export/fixture';
 import { VALID_ASSET_SOURCE } from '../program/asset/fixture';
 import { getSharedChrome } from '../support/chromeHarness';

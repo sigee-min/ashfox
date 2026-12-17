@@ -19,35 +19,7 @@ import { type CameraPresetId } from '../../../../packages/library/sdk/spec/camer
 import { type LookPresetId } from '../../../../packages/library/sdk/spec/look';
 import { createCameraResolver } from '../../src/compiler/camera/views';
 import { resolveLook } from '../../src/compiler/look/resolve';
-import { presetDesignName } from '../../src/compiler/presetDesignName';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
-
-const names: Record<CameraPresetId | LookPresetId, string> = {
-  natural_eye: 'NaturalEye',
-  cinematic_vista: 'CinematicVista',
-  street_level: 'StreetLevel',
-  portrait_subject: 'PortraitSubject',
-  product_studio: 'ProductStudio',
-  fixed_exposure: 'FixedExposure',
-  sunlit_voxel: 'SunlitVoxel',
-  golden_hour: 'GoldenHour',
-  modern_daylight: 'ModernDaylight',
-  moonlit_lantern: 'MoonlitLantern',
-  overcast_moody: 'OvercastMoody',
-};
-
-for (const id of [...cameraPresets, ...lookPresets]) {
-  assert.equal(presetDesignName(id), names[id], id);
-}
-
-for (const [id, expected] of [
-  ['', ''],
-  ['___', ''],
-  ['a__b', 'AB'],
-  ['_golden_hour_', 'GoldenHour'],
-] as const) {
-  assert.equal(presetDesignName(id), expected, id);
-}
 
 const readModule = (moduleId: string) =>
   readFileSync(

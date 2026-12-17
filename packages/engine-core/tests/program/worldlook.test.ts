@@ -16,7 +16,7 @@ import { prepareDirectoryWorld } from '../support/directoryworld';
 import type { WorldProduct } from '../../src/compiler/world';
 import { deriveTimeStages } from '../../src/compiler/world/atmoLook';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
-import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
+import { readWorldManifest } from '../../../../packages/library/sdk/spec/worldManifest';
 import { moduleOnlyViolation } from '../../src/project/directory/canonicalLayout';
 import { inspectNativeSource } from '../../src/project/directory/source';
 import { extractSourceImports, virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';

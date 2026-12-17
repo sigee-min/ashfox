@@ -1,35 +1,31 @@
+import { compareText, isDenseContractArray } from '@ashfox/internal-contracts';
+import type { ProjectAnimationCapabilityReport } from '../animation/capability/types';
+import { deepFreeze, isFullyFrozen } from '../immutable';
 import {
-  compareText,
-  isDenseContractArray,
-  hasExactContractKeys,
-} from '@ashfox/internal-contracts';
-import type { ExportFormatProfile } from '../../model/exportFormat';
+  isSealedCanonicalTextureRaster,
+  sealCanonicalBoneFrame,
+  type ProjectDocument,
+} from '../model';
+import type { ExportFormatProfile } from '../model/exportFormat';
+import { PBR_MAP_KEYS, type TextureAsset } from '../model/texture';
+import type { ExportAdapterInput } from '../project/exportInput';
+import { ownedCopy, publishReadonly, type ReadonlyUint8Array } from '../readonlyBuffer';
+import { effectivelyVisibleSceneNodeIds } from '../sceneVisibility';
+import { createValidationContext } from '../validation/context';
+import type { InvariantFinding } from '../validation/contract';
+import { validatePbrMapRaster } from '../validation/document/textures';
+import { validateProjectDocument } from '../validation/project/validate';
 import {
   adaptProjectForExport,
   assertCanonicalExportInput,
   type ExportAdaptedDocument,
-} from '../adapter';
-import type { ExportAdapterInput } from '../../project/exportInput';
-import { validateProjectDocument } from '../../validation/project/validate';
-import { validateFormatProfile } from '../targetCheck/validate';
-import { createValidationContext } from '../../validation/context';
-import type { InvariantFinding } from '../../validation/contract';
-import { ProjectExportError } from '../contract';
-import {
-  exportPresetForProfile,
-  registeredExportCompatibilityEntries,
-  type ExportPreset,
-} from '../compatibility';
-import type { ProjectAnimationCapabilityReport } from '../../animation/capability/types';
-import {
-  sealCanonicalBoneFrame,
-  isSealedCanonicalTextureRaster,
-  type ProjectDocument,
-} from '../../model';
-import { deepFreeze, isFullyFrozen } from '../../immutable';
-import { PBR_MAP_KEYS, type TextureAsset } from '../../model/texture';
-import { ownedCopy, publishReadonly, type ReadonlyUint8Array } from '../../readonlyBuffer';
-import { validatePbrMapRaster } from '../../validation/document/textures';
+} from './adapter';
+import { ProjectExportError } from './contract';
+import { validateMinecraftActorProfile } from './targetCheck/actor';
+import { validateAnimationExportCapabilities } from './targetCheck/animation';
+import { validateJavaBlockProfile } from './targetCheck/block';
+import { validateGltfProfile } from './targetCheck/gltf';
+import { exportPresetForProfile, type ExportPreset } from './targetPlan';
 
 interface ExportTargetValidation<TProfileId extends ExportFormatProfile['id']> {
   profileId: TProfileId;
@@ -52,63 +48,15 @@ export const assertValidatedExportTargetDocument = (
 ): void => {
   const actual = validatedTargetPreset.get(document);
   const allowed = Array.isArray(expected) ? expected : [expected];
-  if (actual === undefined || !allowed.includes(actual))
+  if (actual === undefined || !allowed.includes(actual)) {
     throw new TypeError('Target builder requires its exact sealed validated export document.');
+  }
 };
 
 const invalidData = (errorMessage: string, path: string, message: string): never => {
   throw new ProjectExportError(errorMessage, [
     { code: 'format.unsupported_data', severity: 'error', path, message },
   ]);
-};
-
-const boundsFields = new Set(['width', 'height', 'offset']);
-const checkVisibleBounds = (profile: ExportFormatProfile, errorMessage: string) => {
-  if (!('visibleBounds' in profile)) return;
-  const bounds = profile.visibleBounds;
-  const path = 'formatProfile.visibleBounds';
-  if (!bounds || typeof bounds !== 'object' || !hasExactContractKeys(bounds, boundsFields))
-    return invalidData(
-      errorMessage,
-      path,
-      'Export profile fields do not match the current target contract.',
-    );
-  if (!Number.isFinite(bounds.width) || !Number.isFinite(bounds.height))
-    invalidData(errorMessage, path, 'Visible bounds width and height must be finite data numbers.');
-  if (!isDenseContractArray(bounds.offset, 3) || !bounds.offset.every(Number.isFinite))
-    invalidData(
-      errorMessage,
-      path + '.offset',
-      'Visible bounds offset must be one plain dense three-number array.',
-    );
-};
-
-const checkProfile = (profile: ExportFormatProfile, errorMessage: string): void => {
-  const reject = (path: string, message: string) => invalidData(errorMessage, path, message);
-  if (!profile || typeof profile !== 'object' || Array.isArray(profile))
-    return reject('formatProfile', 'Export profile data must be one plain object.');
-  const entry = registeredExportCompatibilityEntries().find(
-    ({ profile: base }) => base.id === profile.id,
-  );
-  if (!entry)
-    return reject('formatProfile.id', 'Export profile id has no current target authority.');
-  const required = [...Object.keys(entry.profile).filter((key) => key !== 'parent'), 'modelPath'];
-  if (entry.target !== 'glb') required.push('namespace');
-  if (entry.animationSupport === 'actor') required.push('animationPath', 'geometryIdentifier');
-  const optional =
-    entry.animationSupport === 'actor'
-      ? ['visibleBounds']
-      : entry.target === 'glb'
-        ? ['copyright']
-        : ['parent', 'ambientOcclusion', 'guiLight'];
-  if (
-    required.some((key) => !Object.hasOwn(profile, key)) ||
-    Object.keys(profile).some((key) => !required.includes(key) && !optional.includes(key))
-  )
-    reject('formatProfile', 'Export profile fields do not match the current target contract.');
-  if (typeof profile.modelPath !== 'string')
-    reject('formatProfile.modelPath', 'Expected a model path.');
-  checkVisibleBounds(profile, errorMessage);
 };
 
 // Check every map before allocating pixels. Aliased channels share one owned copy per export.
@@ -120,8 +68,9 @@ const validatePixelMaps = (
   for (const [id, texture] of Object.entries(textures)) {
     const pbr = texture?.pbr;
     if (pbr === undefined) continue;
-    if (!pbr || typeof pbr !== 'object')
+    if (!pbr || typeof pbr !== 'object') {
       invalidData(errorMessage, `${path}.textures.${id}.pbr`, 'Expected a PBR material.');
+    }
     for (const key of PBR_MAP_KEYS) {
       if (!Object.hasOwn(pbr, key)) continue;
       validatePbrMapRaster(pbr[key], `${path}.textures.${id}.pbr.${key}`, {
@@ -138,8 +87,9 @@ const ownTextures = (textures: ProjectDocument['textures']) => {
   const pixels = new Map<ReadonlyUint8Array, ReadonlyUint8Array>();
   const own = ({ raster, pbr, ...fields }: TextureAsset) => {
     const copy: TextureAsset = structuredClone(fields);
-    if (raster !== undefined)
+    if (raster !== undefined) {
       copy.raster = isSealedCanonicalTextureRaster(raster) ? raster : structuredClone(raster);
+    }
     if (!pbr) return copy;
     const material = { ...pbr };
     for (const key of PBR_MAP_KEYS) {
@@ -162,7 +112,6 @@ const ownDocument = (
 ): ProjectDocument => {
   const { textures, scene, animations, ...rest } = input;
   if (!textures) invalidData(errorMessage, path + '.textures', 'Missing texture records.');
-  // Reject inherited and non-enumerable delivery fields before cloning can drop them.
   assertCanonicalExportInput(input);
   validatePixelMaps(textures, path, errorMessage);
   const ownedScene = isFullyFrozen(scene) ? scene : structuredClone(scene);
@@ -188,40 +137,44 @@ export const validateExportTarget = <TProfileId extends ExportFormatProfile['id'
     path: 'document',
     errorMessage: target.errorMessage,
   };
-  if (!isDenseContractArray(input.scene?.roots))
+  if (!isDenseContractArray(input.scene?.roots)) {
     invalidData(
       errorMessage,
       path + '.scene.roots',
       'Export arrays must be dense and contain no extra fields.',
     );
+  }
   const canonical = ownDocument(input, path, errorMessage);
-  const document = adaptProjectForExport(canonical, adapter);
-  checkProfile(document.formatProfile, target.errorMessage);
-  return { canonical, validation: validateOwnedTarget(deepFreeze(document), canonical, target) };
-};
-
-const validateOwnedTarget = <TProfileId extends ExportFormatProfile['id']>(
-  document: ExportAdaptedDocument,
-  canonical: ProjectDocument,
-  target: ExportTargetValidation<TProfileId>,
-): ValidatedExportTarget<TProfileId> => {
+  const document = deepFreeze(adaptProjectForExport(canonical, adapter));
   const canonicalReport = validateProjectDocument(canonical);
   const adapterContext = createValidationContext();
-  const animationCapabilities = validateFormatProfile(document, adapterContext.add);
+  const visibleNodeIds = effectivelyVisibleSceneNodeIds(document);
+  validateJavaBlockProfile(document, visibleNodeIds, adapterContext.add);
+  validateMinecraftActorProfile(document, visibleNodeIds, adapterContext.add);
+  validateGltfProfile(document, visibleNodeIds, adapterContext.add);
+  const animationCapabilities = validateAnimationExportCapabilities(
+    document,
+    visibleNodeIds,
+    adapterContext.add,
+  );
   const findings = [...canonicalReport.findings, ...adapterContext.findings].sort(
     (left, right) => compareText(left.path, right.path) || compareText(left.code, right.code),
   );
   if (
     findings.some((f) => f.severity === 'error') ||
     document.formatProfile.id !== target.profileId
-  )
+  ) {
     throw new ProjectExportError(target.errorMessage, findings);
+  }
   validatedTargetPreset.set(document, exportPresetForProfile(document.formatProfile));
   return {
-    document,
-    profile: document.formatProfile as Extract<ExportFormatProfile, { id: TProfileId }>,
-    findings,
-    animationCapabilities: deepFreeze(animationCapabilities),
+    canonical,
+    validation: {
+      document,
+      profile: document.formatProfile as Extract<ExportFormatProfile, { id: TProfileId }>,
+      findings,
+      animationCapabilities: deepFreeze(animationCapabilities),
+    },
   };
 };
 

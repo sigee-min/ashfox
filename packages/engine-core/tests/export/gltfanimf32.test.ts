@@ -22,7 +22,7 @@ import { optimizeGltfAnimationSamples } from '../../src/export/targets/gltf/anim
 import { exportGltfResolved } from '../../src/export/targets/gltf/exporter';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import { decodeMeshoptGltfView } from '../../src/export/targets/gltf/mesh/meshopt';
-import { canonicalTextureBytes } from '../../src/export/texture';
+import { canonicalTextureBytes } from '../../src/export/bundle';
 import type { AnimationClip, TransformChannel, TransformKeyframe } from '../../src/model';
 import type { TransformChannelProperty } from '../../src/model/motion';
 import {

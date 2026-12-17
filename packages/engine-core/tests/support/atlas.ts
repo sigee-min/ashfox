@@ -1,6 +1,6 @@
 import { testSurfaceCatalog } from './look';
 import { surfaceOf } from '../../src/export/targets/gltf/world/surfaceRegistry';
-import { packSurfaceAtlas } from '../../src/export/targets/gltf/world/worldAtlas';
+import { packSurfaceAtlas } from '../../src/export/targets/gltf/world/worldAtlasCustom';
 import { bakeSurfaceTexture } from '../../src/textures/surface/kernel';
 import {
   DEFAULT_ASHFOX_SETTINGS,

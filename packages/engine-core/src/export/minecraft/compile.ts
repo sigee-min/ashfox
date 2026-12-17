@@ -1,7 +1,7 @@
 import { compareText } from '@ashfox/internal-contracts';
 import { minecraftCueTracks } from '../../animation/capability/minecraftCues';
 import type { AnimationClip } from '../../model';
-import { assertValidatedExportTargetDocument } from '../pipeline/validate';
+import { assertValidatedExportTargetDocument } from '../targetValidate';
 import type { ExportAdaptedDocument } from '../adapter';
 import { effectivelyVisibleSceneNodeIds } from '../../sceneVisibility';
 import { compileMinecraftAnimationChannel } from './channel';

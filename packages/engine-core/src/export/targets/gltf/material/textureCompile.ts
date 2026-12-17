@@ -1,8 +1,9 @@
 import { PBR_MAP_KEYS, type TextureAsset, type TextureMapRole } from '../../../../model/texture';
 import { resolveAssetTextureFilter } from '../../../../model/textureFilter';
 import { resolvePbrMapPngBytes } from '../../../../textures/pbrMaps';
+import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
+import { rasterizeTexture } from '../../../../textures/textureRecipe/raster';
 import type { ExportAdaptedDocument } from '../../../adapter';
-import { canonicalTextureBytes } from '../../../texture';
 import { ensureGltfSampler, type MegaAtlasRect } from './atlasPack';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import type {
@@ -133,7 +134,7 @@ const embeddedTextureImage = (
   const resolved =
     options.resolvedTextures?.get(texture.id) ??
     (texture.raster !== undefined
-      ? { bytes: canonicalTextureBytes(document, texture), contentType: 'image/png' }
+      ? { bytes: encodeCanonicalPng(rasterizeTexture(document, texture)), contentType: 'image/png' }
       : undefined);
   const checked = requireResolvedTexture(
     texture,

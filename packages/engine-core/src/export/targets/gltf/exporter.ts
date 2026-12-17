@@ -9,8 +9,8 @@ import {
   type ValidatedExportTarget,
   gltfValidationTarget,
   validateExportTarget,
-} from '../../pipeline/validate';
-import { canonicalTextureBytes } from '../../texture';
+} from '../../targetValidate';
+import { canonicalTextureBytes } from '../../bundle';
 import { bakeModelCrowdBat } from './animation/crowdBat';
 import type { CompiledGltf } from './contract';
 import {

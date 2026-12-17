@@ -10,7 +10,7 @@ import { createWorldWeatherController } from '../../../../packages/library/sdk/t
 import { generateRuntimeSdk } from '../../src';
 import { projectSdkEnvironment } from '../../src/compiler/world/ambientDesign';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
-import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
+import { readWorldManifest } from '../../../../packages/library/sdk/spec/worldManifest';
 import { parseWorldSource, WorldInputError } from '../../src/project/world';
 import {
   WORLD_AMBIENCE_TUNING,

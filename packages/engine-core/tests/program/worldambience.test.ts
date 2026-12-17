@@ -7,7 +7,7 @@ import { readGameAssetManifest } from '../../../asset-build/src/packs/game/read'
 import type { Artifact, CatalogAsset } from '../../../asset-build/src/bundle/contract';
 import { WorldInputError } from '../../src/project/world';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
-import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
+import { readWorldManifest } from '../../../../packages/library/sdk/spec/worldManifest';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { STD_LOOK_LIBRARY } from '../support/look';
 import { compileShowcaseWorld } from '../support/showworld';

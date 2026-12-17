@@ -9,10 +9,9 @@ export {
   exportPresetForBundle,
   exportTargetDescriptorForPreset,
   requiredJavaResourcePackFormat,
-} from '../export/compatibility';
-export { exportProductionProjectResolved } from '../export/pipeline/compile';
+} from '../export/targetPlan';
+export { compileProjectBundleResolved, exportProductionProjectResolved } from '../export/compile';
 export { compileModelGlbBytes, type CompileModelGlbOptions } from '../export/targets/gltf/exporter';
-export { compileProjectBundleResolved } from '../export/pipeline/compile';
 export { adaptProjectForExport, type ExportAdaptedDocument } from '../export/adapter';
 export {
   readExportAdapterInput,

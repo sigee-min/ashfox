@@ -3,7 +3,7 @@ import { openAssetProject, parseGlbContainer, readExportAdapterInput } from '../
 import type { BinaryExportFile, ExportBundle } from '../../src/export/contract';
 import { exportGltfResolved } from '../../src/export/targets/gltf/exporter';
 import { decodeMeshoptGltfView } from '../../src/export/targets/gltf/mesh/meshopt';
-import { canonicalTextureBytes } from '../../src/export/texture';
+import { canonicalTextureBytes } from '../../src/export/bundle';
 import type { ProjectDocument } from '../../src/model';
 import type { AssetProject } from '../../src/project/asset';
 import { VALID_ASSET_SOURCE, validAssetWorkspace } from '../program/asset/fixture';

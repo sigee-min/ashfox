@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { exportStructureNbt } from '../../src/export/minecraft/nbt';
-import { validateExportTarget } from '../../src/export/pipeline/validate';
+import { validateExportTarget } from '../../src/export/targetValidate';
 import { buildGltf } from '../../src/export/targets/gltf/gltfDocument';
 import { appendHooksToGltfDocument } from '../../src/export/targets/gltf/hooksEmit';
 import * as EngineCore from '../../src/index';

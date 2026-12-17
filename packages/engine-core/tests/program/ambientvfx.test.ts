@@ -20,7 +20,7 @@ import { compileLivingWorldState } from '../../src/compiler/world/worldState';
 import { testBridgeProfiles, testWorldAmbience, testWorldAmbient } from '../support/look';
 import { pickWorldAmbientPresets } from '../../src/compiler/world/village/ambient';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
-import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
+import { readWorldManifest } from '../../../../packages/library/sdk/spec/worldManifest';
 import { inspectNativeSource } from '../../src/project/directory/source';
 import { WorldInputError, parseWorldSource, worldSourceImports } from '../../src/project/world';
 import { compileShowcaseWorld } from '../support/showworld';

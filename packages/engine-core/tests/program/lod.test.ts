@@ -14,8 +14,8 @@ import {
 import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 import { triCountOf, validator } from '../support/structurelod';
 import { sealCanonicalBoneFrame } from '../../src/model';
-import { validateExportTarget } from '../../src/export/pipeline/validate';
-import { canonicalTextureBytes } from '../../src/export/texture';
+import { validateExportTarget } from '../../src/export/targetValidate';
+import { canonicalTextureBytes } from '../../src/export/bundle';
 import { exportGltfResolved } from '../../src/export/targets/gltf/exporter';
 import { buildGltf } from '../../src/export/targets/gltf/gltfDocument';
 import { attachModelLods } from '../../src/export/targets/gltf/lod/lodEmit';

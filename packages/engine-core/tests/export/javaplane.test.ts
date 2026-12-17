@@ -5,7 +5,7 @@ import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import assert from 'node:assert/strict';
 import { ProjectExportError } from '../../src/export/contract';
 import { javaPlaneBox, lowerJavaPlaneFace } from '../../src/export/minecraft/javaPlane';
-import { validateExportTarget } from '../../src/export/pipeline/validate';
+import { validateExportTarget } from '../../src/export/targetValidate';
 
 import { buildMinecraftJavaModel } from '../../src/export/targets/javaBlock/exporter';
 import type { PlaneNode, ProjectDocument, Vec3 } from '../../src/model';

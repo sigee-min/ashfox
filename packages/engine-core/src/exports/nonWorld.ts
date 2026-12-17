@@ -16,7 +16,7 @@ export {
   readWorldManifest,
   worldChunkFile,
   type WorldManifestWire,
-} from '../export/targets/gltf/world/worldManifest';
+} from '../../../../packages/library/sdk/spec/worldManifest';
 export {
   worldModelBindings,
   type WorldModelBinding,

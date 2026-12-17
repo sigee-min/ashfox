@@ -9,16 +9,44 @@ import {
   FLORA_CELL_STRIDE_PX,
   FLORA_CELL_PX,
   floraCatalog,
+  standardFloraCellIds,
+  standardFloraFiles,
+  standardFloraSources,
   type FloraCellId,
 } from '../../../../project/directory/worldFlora';
 import { createLazyValue } from '../../../../lazy';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { sealCanonicalRgba } from '../../../../textures/textureRecipe/raster';
 import { compileWorkspaceSprite } from '../../../../compiler/directory/models';
-import { createDefaultFloraSprites } from './worldFloraDefaults';
+import { createSpriteWorkspaceCache } from '../../../../compiler/directory/workspace';
+import { readEmbeddedSource } from '../../../../sdk/library';
 import type { WorldAtlasPng } from './worldAtlasCustom';
 
-export const floraSlot = (id: FloraCellId, i: number) => ({
+export { FLORA_CELL_PX, FLORA_ATLAS_PX, FLORA_CELL_GUTTER_PX, FLORA_CELL_STRIDE_PX };
+
+const createDefaultFloraSprites = (
+  compile: typeof compileWorkspaceSprite,
+): ReadonlyMap<FloraCellId, () => SpriteProduct> => {
+  const files = createLazyValue(() => standardFloraFiles(readEmbeddedSource));
+  const cache = createSpriteWorkspaceCache();
+  const compileDefault = (id: FloraCellId, path: string): SpriteProduct => {
+    const { result } = compile(files(), path, cache, id);
+    if (!result.ok) {
+      throw new Error(
+        `Failed to compile flora sprite ${path}#${id}: ${result.diagnostics[0]?.actual ?? 'invalid sprite'}`,
+      );
+    }
+    return result.products[0]!;
+  };
+  return new Map(
+    standardFloraSources().map(({ id, stdPath }) => [
+      id,
+      createLazyValue(() => compileDefault(id, stdPath)),
+    ]),
+  );
+};
+
+const floraSlot = (id: FloraCellId, i: number) => ({
   id,
   x: (i % FLORA_ATLAS_COLS) * FLORA_CELL_STRIDE_PX,
   y: Math.floor(i / FLORA_ATLAS_COLS) * FLORA_CELL_STRIDE_PX,
@@ -84,4 +112,22 @@ export const createFloraAtlasBuilder = (compile: typeof compileWorkspaceSprite) 
       ownership: 'disposable',
     };
   };
+};
+
+const UV_EPS = 0.125 / FLORA_ATLAS_PX;
+
+const slots = Array.from({ length: FLORA_ATLAS_COLS ** 2 }, (_, i) => floraSlot('', i)).map(
+  (slot) =>
+    [
+      (slot.x + FLORA_CELL_GUTTER_PX) / FLORA_ATLAS_PX + UV_EPS,
+      (slot.y + FLORA_CELL_GUTTER_PX) / FLORA_ATLAS_PX + UV_EPS,
+      (slot.x + FLORA_CELL_GUTTER_PX + FLORA_CELL_PX) / FLORA_ATLAS_PX - UV_EPS,
+      (slot.y + FLORA_CELL_GUTTER_PX + FLORA_CELL_PX) / FLORA_ATLAS_PX - UV_EPS,
+    ] as const,
+);
+
+export const floraCellUvRect = (id: FloraCellId | number) => {
+  const uv = slots[typeof id === 'number' ? id : standardFloraCellIds().indexOf(id)];
+  if (!uv) throw new Error(`Unknown flora cell ${id}`);
+  return uv;
 };

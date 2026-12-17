@@ -5,8 +5,11 @@ import {
   type CanonicalTextureRaster,
 } from '../../textures/textureRecipe/raster';
 import type { AuditSubmetric } from '../contract';
-import { nonTileEdgeDefinitionScore } from './metrics';
 import { analyzeSpriteRaster, colorDist, type SpriteRasterStats } from './stats';
+
+export const nonTileEdgeDefinitionScore = (
+  s: Pick<SpriteRasterStats, 'edgeSmoothnessRatio' | 'edgeSpikeCount'>,
+): number => Math.max(s.edgeSmoothnessRatio, 1 - ramp(s.edgeSpikeCount, 0, 4));
 
 export type ProfileStats<P extends SpriteProfile> = Extract<
   SpriteAuditRasterStats,

@@ -12,7 +12,7 @@ import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import { parseGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import { canonicalJsonString } from '../../src/canonicalJson';
 import { compileModelGlbBytes } from '../../src/export/targets/gltf/exporter';
-import { canonicalTextureBytes } from '../../src/export/texture';
+import { canonicalTextureBytes } from '../../src/export/bundle';
 import type { TextureAsset } from '../../src/model';
 import { sha256ByteDigest, sha256Digest } from '../../src/provenance/digest';
 import { publishReadonly } from '../../src/readonlyBuffer';

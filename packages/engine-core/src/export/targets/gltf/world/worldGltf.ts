@@ -26,7 +26,7 @@ import { encodeChunkSubBin } from './worldSubSidecar';
 import { collectInstancedProps } from './worldScatterBatch';
 import { chunkStandingProps } from './worldStandingProps';
 import { getExactChunkScatters } from './worldTreeIndex';
-import { worldChunkFile } from './worldManifest';
+import { worldChunkFile } from '../../../../../../../packages/library/sdk/spec/worldManifest';
 
 export interface WorldChunkArtifact {
   readonly cx: number;
