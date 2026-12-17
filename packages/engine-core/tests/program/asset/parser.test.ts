@@ -2,8 +2,11 @@ import assert from 'node:assert/strict';
 
 import { buildAssetHir } from '../../../src/compiler/program/asset/hir';
 import { instantiateAsset } from '../../../src/compiler/program/asset/instantiate';
+import { parseAssetSource } from '../../../src/project/program/asset/parse';
+import type { SourceSpan } from '../../../src/project/source/contract';
 import { resolveWorkspaceEntryCompilation } from '../../../src/project/workspace/graph';
 import { workspaceFixture } from '../../project/workspace/fixtures';
+import { VALID_ASSET_SOURCE } from './fixture';
 import {
   body,
   codes,
@@ -380,3 +383,112 @@ if (!exactEntryMismatch.ok)
   assert.ok(
     exactEntryMismatch.diagnostics.some((entry) => entry.code === 'workspace.entry.identity'),
   );
+
+// Explicit parent-relative skeleton bind syntax rejects ambiguous and mixed coordinate contracts.
+{
+  assert.deepEqual(parseAssetSource(VALID_ASSET_SOURCE).diagnostics, []);
+  const ambiguous = parseAssetSource(VALID_ASSET_SOURCE.replace('parent_origin', 'origin'));
+  assert.equal(ambiguous.unit, null);
+  assert.ok(ambiguous.diagnostics.some((entry) => entry.code === 'asset.bind-coordinate-space'));
+  assert.ok(ambiguous.diagnostics.some((entry) => entry.message.includes('parent joint frame')));
+  const mixed = parseAssetSource(
+    VALID_ASSET_SOURCE.replace('parent_origin =', 'at = (0u, 0u, 0u); parent_origin ='),
+  );
+  assert.equal(mixed.unit, null);
+}
+
+// Multi-file diagnostic span ownership across split rig/chassis/component modules.
+{
+  const start = rig.indexOf('  export skeleton');
+  const end = rig.indexOf('  export motion');
+  const contract = rig.slice(0, start) + rig.slice(end);
+  const skeleton = `ashfox 1\nmodule chassis {\n  import "./rig.ashfox" as r;\n${rig.slice(start, end).replace(': DragonRig', ': r.DragonRig')}\n}`;
+  const assembly = root
+    .replace('  settings', '  import "./chassis.ashfox" as c;\n  settings')
+    .replace('r.Adult', 'c.Adult')
+    .replace('mount : m.Mount', 'prism : m.PrismFin')
+    .replace('-> mount.wing', '-> prism.wing');
+  const fin = mount.replace('component Mount', 'component PrismFin');
+  const result = workspaceFailure(
+    workspaceFor(assembly, { rig: contract, mount: fin }, [
+      { path: 'dragon/chassis.ashfox', source: skeleton },
+    ]),
+  );
+  assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
+  const { hir } = result;
+  const checkOwner = (
+    location: { sourcePath: string; span: SourceSpan },
+    file: string,
+    source: string,
+    prefix: string,
+  ) => {
+    assert.equal(location.sourcePath, `dragon/${file}.ashfox`);
+    const text = source.slice(location.span.start.offset, location.span.end.offset);
+    assert.ok(text.startsWith(prefix), JSON.stringify({ prefix, text }));
+  };
+  const built = instantiateAsset(hir);
+  assert.ok(built.ok, built.ok ? '' : JSON.stringify(built.diagnostics));
+  assert.equal(built.ir.bones.length, 2);
+  for (const bone of built.ir.bones) checkOwner(bone, 'rig', contract, `joint ${bone.id}`);
+  assert.equal(built.ir.instances.length, 2);
+  for (const instance of built.ir.instances) {
+    const isBody = instance.id === 'body';
+    checkOwner(instance, 'main', assembly, isBody ? 'use body : b.Body' : 'use prism : m.PrismFin');
+    checkOwner(
+      instance.socketEndpoints[0]!,
+      isBody ? 'body' : 'mount',
+      isBody ? body : fin,
+      'bind socket',
+    );
+    checkOwner(
+      instance.geometry[0]!,
+      isBody ? 'body' : 'mount',
+      isBody ? body : fin,
+      isBody ? 'cube body' : 'bone anchor',
+    );
+  }
+  const component = Object.values(hir.components).find((item) => item.symbol.name === 'PrismFin')!;
+  const failed = instantiateAsset({
+    ...hir,
+    components: {
+      ...hir.components,
+      [component.symbol.key]: {
+        ...component,
+        socketBindings: component.socketBindings.map((b) => ({
+          ...b,
+          frame: { ...b.frame, xAxis: b.frame.yAxis },
+        })),
+      },
+    },
+  });
+  assert.ok(!failed.ok);
+  assert.deepEqual(
+    failed.diagnostics.map((d) => d.code),
+    ['asset.connection-frame'],
+  );
+  checkOwner(
+    { sourcePath: failed.diagnostics[0]!.path, span: failed.diagnostics[0]!.span },
+    'main',
+    assembly,
+    'connect skeleton.wing -> prism.wing',
+  );
+  const chassis = Object.values(hir.skeletons)[0]!;
+  const chest = chassis.binds.chest!;
+  const invalidRest = instantiateAsset({
+    ...hir,
+    skeletons: {
+      [chassis.symbol.key]: {
+        ...chassis,
+        binds: { ...chassis.binds, chest: { ...chest, xAxis: chest.yAxis } },
+      },
+    },
+  });
+  assert.ok(!invalidRest.ok);
+  const restError = invalidRest.diagnostics.find((d) => d.code === 'asset.invalid-rest-frame')!;
+  checkOwner({ sourcePath: restError.path, span: restError.span }, 'rig', contract, 'joint chest');
+  const missingRoot = instantiateAsset({ ...hir, rootPath: 'dragon/chassis.ashfox' });
+  assert.ok(!missingRoot.ok);
+  assert.equal(missingRoot.diagnostics[0]!.code, 'asset.root-entry');
+  assert.equal(missingRoot.diagnostics[0]!.path, hir.rootPath);
+  assert.deepEqual(missingRoot.diagnostics[0]!.span, Object.values(hir.assets)[0]!.span);
+}

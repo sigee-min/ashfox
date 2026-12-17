@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 
-import { compileAssetWorkspaceEntry, openAssetProject } from '../../../src';
-import { validAssetWorkspace } from './fixture';
+import {
+  compileAssetWorkspaceEntry,
+  openAssetProject,
+  validateProjectDocument,
+} from '../../../src';
+import { VALID_ASSET_SOURCE, validAssetWorkspace } from './fixture';
 
 const selector = Object.freeze({ packageName: 'wolf', entryName: 'wolf' });
 const first = compileAssetWorkspaceEntry(validAssetWorkspace(), selector);
@@ -96,3 +100,72 @@ const selectorUnknownKey = compileAssetWorkspaceEntry(validAssetWorkspace(), {
 assert.equal(selectorUnknownKey.ok, false, 'entry selection must reject unknown keys');
 
 console.log('asset workspace entry compilation ok');
+
+// Box bounds, exact numeric limits, negative inflate and canonical document validation.
+{
+  const maxExact = BigInt('0x1' + '0'.repeat(128)) - 1n;
+  const origin = 'at = (-2u, 0u, -2u);';
+  const size = 'size = (4u, 4u, 4u);';
+  for (const kind of ['cube', 'taper', 'wedge']) {
+    const extra =
+      kind === 'taper'
+        ? 'top_scale = (0.5, 0.5); axis = y;'
+        : kind === 'wedge'
+          ? 'slope = north;'
+          : '';
+    const source = VALID_ASSET_SOURCE.replace('cube torso {', `${kind} torso { ${extra}`);
+    const check = (original: string, replacement: string, code: string, owner = replacement) => {
+      const input = source.replace(original, replacement);
+      assert.notEqual(input, source);
+      const result = compileAssetWorkspaceEntry(validAssetWorkspace(input), selector);
+      assert.equal(result.ok, false, `${kind} ${replacement}`);
+      if (result.ok) return;
+      assert.deepEqual(
+        result.diagnostics.map((item) => item.code),
+        [code],
+        JSON.stringify(result.diagnostics),
+      );
+      const location = result.diagnostics[0]!.source;
+      assert.equal(location?.path, 'wolf/main.ashfox');
+      assert.equal(location?.start.offset, input.indexOf(owner), `${kind} ${replacement}`);
+    };
+    check(origin, 'at = (9007199254740991u, 0u, 0u);', 'asset.value.unsafe-number', size);
+    check(origin, 'at = (-9007199254740992u, 0u, 0u);', 'asset.value.unsafe-number');
+    check(origin, `at = (${maxExact}u, 0u, 0u);`, 'asset.geometry-size', size);
+    check(size, 'size = (4u, 0u, 4u);', 'asset.geometry-size');
+    check(size, 'size = (-4u, 4u, 4u);', 'asset.geometry-size');
+    check(size, 'size = (4u, 2.5u, 4u);', 'asset.geometry-size');
+    for (const amount of ['-2u', '-3u']) {
+      const inflate = `inflate = ${amount};`;
+      check(size, `${size} ${inflate}`, 'asset.geometry-inflate', inflate);
+    }
+    for (const inflation of ['', 'inflate = -1.5u;']) {
+      const valid = source.replace(size, `${size} ${inflation}`);
+      assert.equal(compileAssetWorkspaceEntry(validAssetWorkspace(valid), selector).ok, true, kind);
+    }
+  }
+  const shrunkSource = VALID_ASSET_SOURCE.replace(size, `${size} inflate = -1.5u;`);
+  const shrunkOpen = openAssetProject({
+    workspace: validAssetWorkspace(shrunkSource),
+    entry: selector,
+    identity: { id: 'wolf', revision: 'revision-1', createdAt: '2026-01-01T00:00:00.000Z' },
+  });
+  assert.equal(shrunkOpen.ok, true);
+  if (shrunkOpen.ok) {
+    const document = shrunkOpen.project.document;
+    assert.equal(validateProjectDocument(document).valid, true);
+    const cubeId = Object.keys(document.scene.nodes).find(
+      (id) => document.scene.nodes[id]!.kind === 'cube',
+    )!;
+    const cube = document.scene.nodes[cubeId]!;
+    const verdict = validateProjectDocument({
+      ...document,
+      scene: {
+        ...document.scene,
+        nodes: { ...document.scene.nodes, [cubeId]: { ...cube, inflate: -2.5 } },
+      },
+    });
+    assert.equal(verdict.valid, false);
+    assert.ok(JSON.stringify(verdict).includes('cube.invalid_inflate'));
+  }
+}

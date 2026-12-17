@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
 
 import type {
-  ProgramExpr,
-  ProgramProperty,
   ProgramTextureChart,
   ProgramTextureDecl,
   ProgramTextureGrain,
@@ -10,91 +8,20 @@ import type {
   ProgramTextureStampDecl,
 } from '../../../src/project/program/syntax/contract';
 import type { SourceSpan } from '../../../src/project/source/contract';
-import {
-  assetExactNumber,
-  assetNumberValue,
-} from '../../../src/compiler/program/asset/value/contract';
-import type {
-  AssetSymbolId,
-  AssetTexelValue,
-  AssetUnloweredTextureSource,
-  TypedSurface,
-  TypedSurfaceContract,
-} from '../../../src/compiler/program/asset/contract';
-import type {
-  AssetTextureIssue,
-  AssetTextureUsage,
-} from '../../../src/compiler/program/asset/texture/contract';
-import { materializeAssetTexturePlan } from './texturefixture';
+import type { AssetTextureIssue } from '../../../src/compiler/program/asset/texture/contract';
 import { rasterizeCanonicalTexture } from '../../../src/textures/textureRecipe/raster';
-
-const span = (offset = 1): SourceSpan =>
-  Object.freeze({
-    start: Object.freeze({ offset, line: 1, column: offset }),
-    end: Object.freeze({ offset: offset + 1, line: 1, column: offset + 1 }),
-  });
-
-const number = (
-  numerator: bigint,
-  denominator = 1n,
-  unit: 'plain' | 'texel' = 'plain',
-): ProgramExpr =>
-  Object.freeze({
-    kind: 'number' as const,
-    numerator,
-    denominator,
-    text: numerator.toString(),
-    unit,
-    rawUnit: unit === 'plain' ? '' : unit,
-    span: span(),
-  });
-
-const vector = (values: readonly ProgramExpr[]): ProgramExpr =>
-  Object.freeze({ kind: 'vector' as const, values: Object.freeze([...values]), span: span() });
-
-const name = (value: string): ProgramExpr =>
-  Object.freeze({ kind: 'name' as const, value, span: span() });
-const color = (value: string): ProgramExpr =>
-  Object.freeze({ kind: 'color' as const, value, span: span() });
-const property = (nameValue: string, value: ProgramExpr): ProgramProperty =>
-  Object.freeze({
-    kind: 'property',
-    name: nameValue,
-    value,
-    span: span(),
-  });
-
-const symbols = (): Readonly<{
-  readonly surface: AssetSymbolId;
-  readonly contract: AssetSymbolId;
-}> => {
-  const contract = Object.freeze({
-    modulePath: 'root',
-    name: 'skin-contract',
-    kind: 'surface-contract',
-    key: 'root:surface-contract:skin-contract',
-  }) as AssetSymbolId;
-  const surface = Object.freeze({
-    modulePath: 'root',
-    name: 'skin',
-    kind: 'surface',
-    key: 'root:surface:skin',
-  }) as AssetSymbolId;
-  return { surface, contract };
-};
-
-const chartAbi = (
-  width: number,
-  height: number,
-  coverage: 'opaque' | 'binary' | 'optional' = 'optional',
-) => ({
-  id: 'body',
-  layout: 'flat' as const,
-  width: assetNumberValue(assetExactNumber(BigInt(width), 1n, 'texel')) as AssetTexelValue,
-  height: assetNumberValue(assetExactNumber(BigInt(height), 1n, 'texel')) as AssetTexelValue,
-  coverage,
-  span: span(),
-});
+import {
+  chartAbi,
+  name,
+  number,
+  property,
+  sourceAndContract,
+  span,
+  texture as baseTexture,
+  usage,
+  vector,
+} from './chartfixture';
+import { materializeAssetTexturePlan } from './texturefixture';
 
 const texture = (
   width: number,
@@ -102,107 +29,50 @@ const texture = (
   seed = 7n,
   mask: 'hole' | 'rows' | 'outside' | null = null,
 ): ProgramTextureDecl => {
-  const palette: ProgramTexturePalette = Object.freeze({
-    kind: 'palette',
-    properties: Object.freeze([
-      property('accent', color('#e43b44')),
-      property('body', vector([color('#24151a'), color('#8f3f3f'), color('#e0a15a')])),
-    ]),
-    span: span(),
+  const base = baseTexture(width, height, number(seed));
+  if (mask === null) return base;
+  const rect = (
+    id: string,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    mode: 'add' | 'subtract' = 'add',
+  ) => ({
+    id,
+    shape: { kind: 'rect' as const, x, y, width: w, height: h },
+    mode,
+    mirror: 'none' as const,
+    count: 1,
+    step: [0, 0] as const,
   });
-  const chartStatements: ProgramTextureChart['statements'][number][] = [
-    property('at', vector([number(0n, 1n, 'texel'), number(0n, 1n, 'texel')])),
-    property('fill', name('body')),
-  ];
-  if (mask !== null) {
-    const rect = (
-      id: string,
-      x: number,
-      y: number,
-      width: number,
-      height: number,
-      mode: 'add' | 'subtract' = 'add',
-    ) => ({
-      id,
-      shape: { kind: 'rect' as const, x, y, width, height },
-      mode,
-      mirror: 'none' as const,
-      count: 1,
-      step: [0, 0] as const,
-    });
-    const shapes =
-      mask === 'hole'
-        ? [rect('base', 0, 0, 4, 4), rect('hole', 1, 1, 1, 1, 'subtract')]
-        : mask === 'rows'
-          ? [rect('top', 0, 0, 4, 1), rect('bottom', 0, 2, 4, 1)]
-          : [rect('outside', 4, 4, 1, 1)];
-    chartStatements.push({ kind: 'mask', source: { kind: 'inline', shapes }, span: span() });
-  }
-  const chart: ProgramTextureChart = Object.freeze({
-    kind: 'chart',
-    id: 'body',
-    layout: 'flat',
-    statements: Object.freeze(chartStatements),
-    span: span(),
-  });
-  const grain: ProgramTextureGrain = Object.freeze({
-    kind: 'grain',
-    algorithm: 'clustered',
-    seed: property('seed', number(seed)),
-    span: span(),
-  });
+  const shapes =
+    mask === 'hole'
+      ? [rect('base', 0, 0, 4, 4), rect('hole', 1, 1, 1, 1, 'subtract')]
+      : mask === 'rows'
+        ? [rect('top', 0, 0, 4, 1), rect('bottom', 0, 2, 4, 1)]
+        : [rect('outside', 4, 4, 1, 1)];
   return Object.freeze({
-    kind: 'texture',
-    id: 'skin',
-    statements: Object.freeze([
-      property(
-        'atlas',
-        vector([number(BigInt(width), 1n, 'texel'), number(BigInt(height), 1n, 'texel')]),
+    ...base,
+    statements: Object.freeze(
+      base.statements.map((stmt) =>
+        stmt.kind === 'chart'
+          ? Object.freeze({
+              ...stmt,
+              statements: Object.freeze([
+                ...stmt.statements,
+                {
+                  kind: 'mask' as const,
+                  source: { kind: 'inline' as const, shapes },
+                  span: span(),
+                },
+              ]),
+            })
+          : stmt,
       ),
-      property('background', name('accent')),
-      property('background_alpha', number(255n)),
-      palette,
-      chart,
-      grain,
-    ]),
-    span: span(),
+    ),
   });
 };
-
-const sourceAndContract = (width: number, height: number, source: ProgramTextureDecl) => {
-  const { surface, contract } = symbols();
-  const surfaceSource: AssetUnloweredTextureSource = Object.freeze({
-    kind: 'unlowered-texture-source',
-    stylePath: () => undefined,
-    payload: source,
-    span: source.span,
-  });
-  const typedSurface: TypedSurface = Object.freeze({
-    symbol: surface,
-    contract,
-    textureSource: surfaceSource,
-    material: 'opaque',
-    span: source.span,
-  });
-  const typedContract: TypedSurfaceContract = Object.freeze({
-    symbol: contract,
-    charts: Object.freeze({ body: chartAbi(width, height) }),
-    material: 'opaque',
-    span: span(),
-  });
-  return { typedSurface, typedContract };
-};
-
-const usage = (width: number, height: number): AssetTextureUsage =>
-  Object.freeze({
-    path: 'root.ashfox',
-    chart: 'body',
-    shape: Object.freeze({
-      kind: 'flat',
-      size: Object.freeze([width, height]) as readonly [number, number],
-    }),
-    span: span(),
-  });
 
 const build = (source: ProgramTextureDecl, width: number, height: number) => {
   const { typedSurface, typedContract } = sourceAndContract(width, height, source);

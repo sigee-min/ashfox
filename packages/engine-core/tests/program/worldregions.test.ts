@@ -1,9 +1,38 @@
-import { testBiomes, testClimates } from '../support/look';
-import { testBridgeProfiles } from '../support/look';
+import {
+  testBiomes,
+  testClimates,
+  testBridgeProfiles,
+  testStructureCatalog,
+} from '../support/look';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { mock } from 'node:test';
+import { compileStructureUnits, parseStructureSource } from '../../src';
 import { measureGridAllocations } from '../support/gridallocations';
 import { compileBiomesAndSplatmap } from '../../src/compiler/world/biome';
+import type { WorldProduct } from '../../src/compiler/world/contract';
+import { distToPlacementBox } from '../../src/compiler/world/footprint';
+import {
+  buildWorldLandUseMask,
+  isFloraHardExcludedLandUse,
+  isVillageOrBuildingLandUse,
+  scatterPropRadius,
+} from '../../src/compiler/world/landUse';
+import { fullLandUse } from '../../src/compiler/world/landUseView';
+import { WorldSpatialBins, type WorldXzBounds } from '../../src/compiler/world/spatialBins';
+import { createVillageWalk } from '../../src/compiler/world/village/walkGrid';
+import {
+  ensureChunkColumnScratch,
+  fillChunkColumnScratch,
+  worldLod0ColumnGrid,
+} from '../../src/export/targets/gltf/world/worldColumns';
+import { buildChunkFloraMesh } from '../../src/export/targets/gltf/world/worldFlora';
+import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
+import { district } from '../support/district';
+import { testGrowth } from '../support/fixtures';
+import { villageFiles } from '../support/sealvillages';
+import { compileTestWorld, VILLAGE_TREE_IMPORTS } from '../support/world';
+import { decodePrimitive, parseGlb } from './blockglb';
 import { generateMacroTerrain } from '../../src/compiler/world/macro';
 import { applyTerrainErosion } from '../../src/compiler/world/erosion';
 import {
@@ -376,4 +405,173 @@ try {
   }
 } finally {
   soil.computeSoilDepth = computeSoilDepth;
+}
+
+// Village zoning cleanliness, horizon chunk containment & non-integer lattice / edge-walk / spatial-bin review checks.
+{
+  const assertZoningClean = (prod: WorldProduct, label: string) => {
+    const lu = fullLandUse(prod.landUse);
+    for (const inst of prod.scatters) {
+      const [wx, , wz] = inst.position,
+        rad = scatterPropRadius(testGrowth, inst.asset);
+      assert.equal(isVillageOrBuildingLandUse(lu.sample(wx, wz)), false, label);
+      for (const s of prod.settlements)
+        for (const p of s.placements) assert.ok(distToPlacementBox(p, wx, wz) >= rad + 0.5, label);
+    }
+  };
+  for (const file of ['plaza_ring', 'crossroads', 'main_street']) {
+    const prod = district(file),
+      lu = fullLandUse(prod.landUse);
+    assertZoningClean(prod, file);
+    const { step, n } = worldLod0ColumnGrid(prod.heightfield),
+      sc = ensureChunkColumnScratch(null, n * n);
+    const { size, chunkSize: cs, chunksPerAxis } = prod.heightfield,
+      half = size * 0.5;
+    let yardFlora = 0;
+    for (let cz = 0; cz < chunksPerAxis; cz += 1)
+      for (let cx = 0; cx < chunksPerAxis; cx += 1) {
+        const [ox, oz] = [-half + cx * cs, -half + cz * cs];
+        if (
+          !prod.settlements.some(
+            (s) =>
+              Math.hypot(s.at[0] - (ox + cs * 0.5), s.at[1] - (oz + cs * 0.5)) <= s.safeZone + cs,
+          )
+        )
+          continue;
+        fillChunkColumnScratch(prod, ox, oz, step, n, sc);
+        const flora = buildChunkFloraMesh(prod, sc, ox, oz, step, n, 1);
+        if (!flora) continue;
+        for (let i = 0; i < flora.positions.length; i += 3) {
+          const fx = flora.positions[i]!,
+            fz = flora.positions[i + 2]!,
+            cellLu = lu.sample(fx, fz);
+          assert.equal(isFloraHardExcludedLandUse(cellLu), false);
+          if (cellLu === 'village_yard') yardFlora++;
+          for (const s of prod.settlements)
+            for (const pl of s.placements)
+              if (pl.doorThreshold)
+                assert.ok(Math.hypot(fx - pl.doorThreshold[0], fz - pl.doorThreshold[1]) >= 1.25);
+        }
+      }
+    assert.ok(yardFlora > 0, file);
+    const { doc, bin } = parseGlb(buildWorldHorizonGlb(prod)),
+      mesh = decodePrimitive(doc, bin, doc.nodes.find((nd) => nd.mesh === 0) ?? { mesh: 0 }, 0);
+    const orig = -size * 0.5,
+      eps = Math.max(1e-3 * cs, 0.1);
+    for (let t = 0; t < mesh.indices.length; t += 3) {
+      const pts = [0, 1, 2].map(
+        (k) =>
+          [
+            mesh.positions[mesh.indices[t + k]! * 3]!,
+            mesh.positions[mesh.indices[t + k]! * 3 + 2]!,
+          ] as const,
+      );
+      const cx = Math.floor(((pts[0]![0] + pts[1]![0] + pts[2]![0]) / 3 - orig) / cs),
+        cz = Math.floor(((pts[0]![1] + pts[1]![1] + pts[2]![1]) / 3 - orig) / cs);
+      assert.ok(
+        pts.every(
+          ([x, z]) =>
+            x >= orig + cx * cs - eps &&
+            x <= orig + (cx + 1) * cs + eps &&
+            z >= orig + cz * cs - eps &&
+            z <= orig + (cz + 1) * cs + eps,
+        ),
+      );
+    }
+  }
+  assertZoningClean(
+    compileTestWorld(
+      parseWorldSource(
+        `ashfox 1\nworld zoning_noavoid {\n${VILLAGE_TREE_IMPORTS}\n  import "../structures/tavern.ashfox" as tavern;\n  terrain { size = 128u; chunk_size = 64u; seed = 7; sea_level = 0; ocean_floor = -16; hydrology { rivers = 0; lakes = false; } }\n  region slope_hills { landform = continent; at = (0, 0); radius = 64; elevation = 24; climate = temperate; blend = 12; ruggedness = 0.25; }\n  settlement test_hamlet { at = (0, 0); plan = plaza_ring; center = well; buildings { tavern as inn; } }\n  scatter unguarded { asset = orchard_tree; biome = any; density = 0.8; min_spacing = 4; avoid = [water]; }\n}`,
+        'noavoid.ashfox',
+      ),
+      villageFiles,
+    ),
+    'noavoid',
+  );
+
+  const st = compileStructureUnits(
+    testStructureCatalog,
+    'hall.ashfox',
+    new Map([
+      [
+        'hall.ashfox',
+        parseStructureSource(
+          'ashfox 1\nstructure hall { size = (9b, 6b, 9b); palette { oak = oak_planks; } floor ground { at = 0b; height = 4b; room main { from = (1b, 1b); size = (7b, 7b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { dna { arch = scifi; } architecture { molding = strip_light; strip_light_color = "#0077ff"; } } } } }',
+          'hall.ashfox',
+        ),
+      ],
+    ]),
+    {},
+    (_, p) => p,
+  );
+  const w = compileWithStdLook(
+    parseWorldSource(
+      'ashfox 1\nworld review_fixture { import "./hall.ashfox" as hall; terrain { size = 128.5u; chunk_size = 64.25u; sea_level = 0; seed = 21; hydrology { rivers = 0; lakes = false; } } region land { landform = continent; at = (0, 0); radius = 59; elevation = 46; climate = temperate; } settlement center { at = (0, 0); radius = 30; center = none; dressing = low; infill = false; buildings { use house : hall { facing = south; } } } }',
+      'review_fixture.ashfox',
+    ),
+    {
+      file: 'review_fixture.ashfox',
+      structures: new Map([
+        ['hall', { id: 'hall', emissiveAliases: {}, grid: st.grid, size: st.grid.size }],
+      ]),
+    },
+  );
+  const s = w.settlements[0]!,
+    pl = s.placements[0]!,
+    cw = 64.25 / 64;
+  assert.ok(s.village?.parcels?.some((p) => p.occupiedBy === pl.alias));
+  assert.deepEqual([pl.position[0], pl.position[2]], [-11.5 * cw, 0.5 * cw]);
+  assert.ok(
+    st.playableMeta.lights.some((l) => l.color === '#0077ff') &&
+      w.worldState.interiorLights?.some((l) => l.color === '#0077ff'),
+  );
+
+  const edgeW = compileWithStdLook(
+    parseWorldSource(
+      'ashfox 1\nworld edge_world { terrain { size = 195u; chunk_size = 65u; sea_level = 0; seed = 21; } region land { landform = continent; at = (-72, 0); radius = 60; elevation = 46; climate = temperate; } }',
+      'edge_world.ashfox',
+    ),
+  );
+  const walk = createVillageWalk(edgeW, {
+    name: 'terrain_edge',
+    at: [-94, 0],
+    radius: 5,
+    safeZone: 6,
+    padElevation: 20,
+    placements: [],
+  });
+  const edge = walk.cellAt(-94, 0),
+    [ex, ey, ez] = walk.pointOf(edge);
+  assert.ok(
+    edge >= 0 &&
+      Number.isInteger(edge) &&
+      Number.isFinite(ey) &&
+      walk.cellAt(ex, ez) === edge &&
+      walk.cellAt(-93, 0) === edge + 1,
+  );
+
+  const add = WorldSpatialBins.prototype.add;
+  const watch = mock.method(
+    WorldSpatialBins.prototype,
+    'add',
+    function (this: WorldSpatialBins<unknown>, b: WorldXzBounds, v: unknown) {
+      const half = w.heightfield.size / 2;
+      assert.ok(b.minX >= -half && b.minZ >= -half && b.maxX <= half && b.maxZ <= half);
+      add.call(this, b, v);
+    },
+  );
+  try {
+    const mask = buildWorldLandUseMask({
+      ...w.heightfield,
+      settlements: [{ ...s, safeZone: 1_000_000 }],
+    });
+    assert.ok(
+      watch.mock.callCount() > 0 &&
+        mask.cells.length === w.heightfield.gridSize ** 2 &&
+        fullLandUse(mask).sample(pl.position[0], pl.position[2]) === 'building_footprint',
+    );
+  } finally {
+    watch.mock.restore();
+  }
 }

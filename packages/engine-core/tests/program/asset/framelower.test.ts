@@ -5,7 +5,13 @@ import { canonicalQuaternionFromEuler } from '../../../src/model/transform';
 import { lowerAssetFrameToBoneTransform } from '../../../src/compiler/program/asset/frameLower';
 import { assetExactNumber } from '../../../src/compiler/program/asset/value/contract';
 import { toAssetCanonicalNumber } from '../../../src/compiler/program/asset/value/evaluate';
-import type { AssetExactFrame, AssetSignedAxis } from '../../../src/compiler/program/asset/frame';
+import {
+  composeAssetFrames,
+  invertAssetFrame,
+  isAssetExactFrame,
+  type AssetExactFrame,
+  type AssetSignedAxis,
+} from '../../../src/compiler/program/asset/frame';
 
 const axis = (x: -1 | 0 | 1, y: -1 | 0 | 1, z: -1 | 0 | 1): AssetSignedAxis =>
   Object.freeze([x, y, z]);
@@ -197,3 +203,70 @@ const invalidAxes = frame(origin(0n, 0n, 0n), axis(1, 0, 0), axis(1, 0, 0), axis
 assert.equal(lowerAssetFrameToBoneTransform(invalidAxes), null);
 
 console.log('asset exact frame canonical lowering ok');
+
+// Exact frame composition, inversion, guard and rational-limit checks.
+{
+  const provider = frame(origin(7n, 5n, -3n, 2n), axis(0, 1, 0), axis(-1, 0, 0), axis(0, 0, 1), 1);
+  const required = frame(origin(2n, -1n, 3n, 2n), axis(0, 0, 1), axis(0, 1, 0), axis(1, 0, 0), -1);
+  assert.equal(isAssetExactFrame(identity), true);
+  assert.equal(isAssetExactFrame(provider), true);
+  assert.equal(isAssetExactFrame(required), true);
+  const inverse = invertAssetFrame(required);
+  assert.notEqual(inverse, null);
+  assert.deepEqual(inverse === null ? null : composeAssetFrames(required, inverse), identity);
+  const placement = inverse && composeAssetFrames(provider, inverse);
+  assert.notEqual(placement, null);
+  assert.deepEqual(placement === null ? null : composeAssetFrames(placement, required), provider);
+  assert.equal(Object.isFrozen(placement), true);
+  assert.equal(Object.isFrozen(placement?.origin), true);
+  assert.equal(isAssetExactFrame(invalidAxes), false);
+  assert.equal(invertAssetFrame(invalidAxes), null);
+  for (const bad of [
+    null,
+    {},
+    { ...identity, origin: [...identity.origin, identity.origin[0]] },
+    { ...identity, xAxis: [...identity.xAxis, 99] },
+    {
+      ...identity,
+      origin: [
+        { numerator: 0, denominator: 1n, unit: 'unit' },
+        identity.origin[1],
+        identity.origin[2],
+      ],
+    },
+    {
+      ...identity,
+      origin: [
+        { numerator: 2n, denominator: 2n, unit: 'unit' },
+        identity.origin[1],
+        identity.origin[2],
+      ],
+    },
+    {
+      ...identity,
+      origin: [
+        { numerator: 1n << 513n, denominator: 1n, unit: 'unit' },
+        identity.origin[1],
+        identity.origin[2],
+      ],
+    },
+  ]) {
+    assert.equal(isAssetExactFrame(bad), false);
+  }
+  const firstLarge = frame(
+    origin(1n, 0n, 0n, (1n << 510n) - 1n),
+    axis(1, 0, 0),
+    axis(0, 1, 0),
+    axis(0, 0, 1),
+    1,
+  );
+  const secondLarge = frame(
+    origin(1n, 0n, 0n, (1n << 509n) - 1n),
+    axis(1, 0, 0),
+    axis(0, 1, 0),
+    axis(0, 0, 1),
+    1,
+  );
+  assert.doesNotThrow(() => composeAssetFrames(firstLarge, secondLarge));
+  assert.equal(composeAssetFrames(firstLarge, secondLarge), null);
+}

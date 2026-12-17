@@ -12,6 +12,7 @@ import { collectStandingProps } from '../../src/export/targets/gltf/world/worldS
 import { resolvePropBundle } from '../../src/export/targets/gltf/world/propBundle';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { testPropModels } from '../support/propbundle';
+import { assertDistrict } from '../support/villagelife';
 import { FLAT_TEST_TERRAIN, assertTierPlanShapes } from '../support/villageplans';
 import { shelter, compileTestWorld } from '../support/world';
 
@@ -142,3 +143,5 @@ const testHenYard = (count: number): void => {
 };
 testHenYard(256);
 testHenYard(512);
+assertDistrict('crossroads', { millbank: 15 });
+assertDistrict('plaza_ring', { millbank: 15 });

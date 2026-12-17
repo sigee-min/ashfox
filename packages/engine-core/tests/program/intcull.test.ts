@@ -1,14 +1,12 @@
 import { testStructureCatalog } from '../support/look';
-import { compileFurnishedRoom } from '../support/camera';
+import { compileDirectoryWorkspace, compileFurnishedRoom } from '../support/camera';
 import { solidBoxFlags } from '../support/interior';
-import { cell } from '../support/blocks';
-
 import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { BatchStore } from '../../src/compiler/structure/mesh/batch';
 import type { StructureGrid } from '../../src/compiler/structure/contract';
+import { BatchStore } from '../../src/compiler/structure/mesh/batch';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type FloorPatternStyle,
@@ -21,7 +19,7 @@ import { resolveShellTiles } from '../../src/compiler/structure/interior/shell';
 import { emitFloorPattern } from '../../src/compiler/structure/interior/shellFloor';
 import { packCellKey } from '../../src/compiler/structure/tiles/voxelKey';
 import { virtualLibrarySpecifierFromPath } from '../../src/index';
-import { compileDirectoryWorkspace } from '../support/camera';
+import { makeRoomGrid as buildRoomGrid } from './structfixture';
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;
 
@@ -30,93 +28,7 @@ const makeRoomGrid = (
   ir: InteriorSubVoxelIR,
   states: readonly string[],
   fillCell: (x: number, y: number, z: number) => number,
-): StructureGrid => {
-  const [w, h, d] = [8, 6, 8];
-  const voxels = new Int32Array(w * h * d);
-  for (let y = 0; y < h; y += 1) {
-    for (let z = 0; z < d; z += 1) {
-      for (let x = 0; x < w; x += 1) voxels[(y * d + z) * w + x] = fillCell(x, y, z);
-    }
-  }
-  return {
-    id: 'cull_room',
-    trim: testStructureCatalog.trim,
-    dataVersion: 3955,
-    size: [w, h, d],
-    density: 1,
-    seed: 1,
-    states: states.map(cell),
-    voxels: publishReadonly(voxels),
-    customTags: new Array(w * h * d).fill(null),
-    customPlacements: [],
-    rooms: [],
-    floors: [],
-    openings: [],
-    sockets: [],
-    hasRoofTrim: false,
-    roofCount: 0,
-    dormerCount: 0,
-    chimneyCount: 0,
-    semanticStats: {
-      roomCount: 1,
-      facadeCount: 0,
-      stairCount: 0,
-      weatheringCount: 0,
-      rawSetCount: 0,
-    },
-    interiors: [
-      {
-        room_id: room.room_id,
-        input: room,
-        ir,
-        contact_ao_strength: 0.45,
-        sun_shafts: [],
-        window_panes: [],
-        nbt_lowering: {
-          data_version: 3955,
-          size: [w, h, d],
-          palette: ['minecraft:air'],
-          blocks: [],
-          clearance: {
-            min_headroom_b: 4,
-            blocked_opening_count: 0,
-            passed: true,
-          },
-        },
-        playable_meta: {
-          schema_version: 1,
-          room_id: room.room_id,
-          acoustic_space: 'timber_room',
-          hooks: [],
-          clear_path_cells: [],
-          walkable_ratio: 1,
-        },
-        audit: {
-          schema_version: 1,
-          passed: true,
-          score: 90,
-          grade: 'excellent',
-          hard_gates: [],
-          submetrics: [],
-          metrics: {
-            volume_feature_count: 0,
-            shell_layer_count: 5,
-            light_fixture_count: 0,
-            sunlit_opening_count: 0,
-            organic_calibration_delta: 0,
-            clear_path_ratio: 1,
-            min_headroom_b: 4,
-            comfortable_headroom_ratio: 1,
-            floating_block_count: 0,
-            blocked_opening_count: 0,
-            playable_hook_count: 0,
-          },
-        },
-        custom_mounts: [],
-      },
-    ],
-  };
-};
+) => buildRoomGrid(room, ir, { id: 'cull_room', size: [8, 6, 8], states, fillCell });
 
 const baseRoom = (): InteriorRoomInput => ({
   room_id: 'cull_room',

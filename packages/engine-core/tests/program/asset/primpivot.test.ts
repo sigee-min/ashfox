@@ -8,53 +8,22 @@ import {
   rasterizeTexture,
   encodeCanonicalPng,
 } from '../../../src';
-import { compileDirectoryWorkspace } from '../../support/camera';
 import { readMeshWorldPositions, windingDecoderReady } from '../../support/winding';
-
-const wsConfig = JSON.stringify({
-  format: 'ashfox-workspace',
-  version: 1,
-  name: 'prim_pivot_demo',
-  packages: [
-    {
-      name: 'demo',
-      root: 'assets/models',
-      manifest: {
-        format: 'ashfox-package',
-        version: 1,
-        dependencies: [],
-        entries: [{ name: 'main', path: 'main.ashfox' }],
-        modules: [],
-      },
-    },
-  ],
-  include: ['assets/**/*.ashfox'],
-  ignore: [],
-  build: { directory: 'dist/build' },
-  exports: [],
-});
+import { compileDemoModel, IDENTITY_FRAME } from './fixture';
 
 const source = `ashfox 1
 model main {
   resource R : rig_contract {
     handedness = right;
-    frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+    ${IDENTITY_FRAME}
     socket mount: Grip { joint = hand; capacity = one; }
-    joint root {
-      parent = none; role = root;
-      frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
-      channels = rotation; mirror = none;
-    }
-    joint hand {
-      parent = root; role=prop;attachment=held;
-      frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
-      channels = rotation; mirror = none;
-    }
+    joint root { parent = none; role = root; ${IDENTITY_FRAME} channels = rotation; mirror = none; }
+    joint hand { parent = root; role=prop;attachment=held; ${IDENTITY_FRAME} channels = rotation; mirror = none; }
   }
   resource Grip : socket_contract {}
   skeleton S : R {
-    bind root { parent_origin = (0u, 10u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
-    bind hand { parent_origin = (4u, 2u, -1u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
+    bind root { parent_origin = (0u, 10u, 0u); ${IDENTITY_FRAME} }
+    bind hand { parent_origin = (4u, 2u, -1u); ${IDENTITY_FRAME} }
   }
   resource Skin : surface_contract {
     chart base { layout = box; coverage = opaque; }
@@ -138,9 +107,7 @@ const checkDocumentedDefaults = (): void => {
     .replace('top_scale = (0.4, 0.4); axis = y;', 'top_scale = (0.4, 0.4);')
     .replace('slope = north; ', '')
     .replace('sides = 8; axis = y; ', '');
-  const compiled = compileDirectoryWorkspace(wsConfig, [
-    { path: 'assets/models/main.ashfox', source: bare },
-  ]);
+  const compiled = compileDemoModel(bare);
   assert.equal(compiled.ok, true, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
   const prod = compiled.ok ? compiled.products[0]! : null;
   const nodes = prod?.kind === 'model' ? prod.model.scene.nodes : {};
@@ -171,9 +138,7 @@ const checkDocumentedDefaults = (): void => {
 };
 
 const run = async (): Promise<void> => {
-  const compiled = compileDirectoryWorkspace(wsConfig, [
-    { path: 'assets/models/main.ashfox', source },
-  ]);
+  const compiled = compileDemoModel(source);
   assert.equal(compiled.ok, true, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
   if (!compiled.ok) return;
   const prod = compiled.products[0]!;

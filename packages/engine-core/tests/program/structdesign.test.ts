@@ -1,9 +1,14 @@
+import { literal } from '../support/blocks';
+import { compileDirectoryWorkspace } from '../support/camera';
 import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
-import { compileStructureUnits } from '../../src/index';
+import { compileStructureUnits, decodeStructureNbt } from '../../src/index';
 import { resolveStructureUnitDesigns } from '../../src/compiler/structure/designResolve';
+import { socketFramePoint } from '../../src/compiler/structure/meta/frame';
+import { exportStructureNbt } from '../../src/export/minecraft/nbt';
 import { StructureInputError } from '../../src/project/structure/contract';
 import { parseStructureSource } from '../../src/project/structure/parse';
+import { compileStruct } from './structfixture';
 
 const file = 'oak.ashfox';
 const relative = (_owner: string, spec: string) => spec;
@@ -208,4 +213,120 @@ assert.equal(arithmetic('max(ceil(a / 2), round(1.5)) + floor(abs(-a)) * flag'),
 assert.equal(arithmetic('clamp(a * 2, 1, 4) % 3 == 1'), 1);
 for (const invalid of ['a / 0', 'a % 0', 'missing + 1', 'round(a,a)', 'unknown(a)']) {
   assert.throws(() => arithmetic(invalid), StructureInputError);
+}
+
+// Room-relative and absolute anchors across prefab rotations + NBT jigsaw export & unknown-room error.
+{
+  const config = JSON.stringify({
+    format: 'ashfox-workspace',
+    version: 1,
+    name: 'frame-test',
+    packages: [
+      {
+        name: 'structures',
+        root: 'assets/structures',
+        manifest: {
+          format: 'ashfox-package',
+          version: 1,
+          entries: [{ name: 'oriel', path: 'oriel.ashfox' }],
+          modules: [],
+          dependencies: [],
+        },
+      },
+    ],
+    include: ['assets/**/*.ashfox'],
+    ignore: [],
+    build: { directory: 'dist/build' },
+    exports: [],
+  });
+  const chamber = `
+    floor deck { at = 0b; height = 4b; room alcove { from = (1b, 2b); size = (5b, 6b); floor = stone; wall = stone; ceiling = stone; } }
+    anchor iris_gate : std.entry { room = alcove; at = (0b, 1b, 3b); facing = west; }
+    anchor beacon : std.entry { at = (2b, 1b, 3b); facing = north; }`;
+  const compile = (body: string) =>
+    compileDirectoryWorkspace(config, [
+      {
+        path: 'assets/structures/oriel.ashfox',
+        source: `ashfox 1 structure oriel { size = (17b, 9b, 17b); origin_y = -2b; palette { stone = stone_bricks; } ${body} }`,
+      },
+    ]);
+  const build = (body: string) => {
+    const result = compile(body);
+    if (!result.ok) assert.fail(JSON.stringify(result.diagnostics));
+    const entry = result.products.find((p) => p.kind === 'structure');
+    assert.ok(entry?.kind === 'structure');
+    return entry.structure;
+  };
+  const direct = build(chamber);
+  const check = (product: typeof direct, relative: number[], absolute: number[]) => {
+    const { grid, hooks } = product;
+    const { blocks, palette } = decodeStructureNbt(exportStructureNbt(product));
+    const cells = blocks
+      .filter((b) => palette[b.state]?.Name === 'minecraft:jigsaw')
+      .map((b) => b.pos);
+    assert.equal(cells.length, product === direct ? 2 : 3);
+    for (const [id, pos] of [
+      ['iris_gate', relative],
+      ['beacon', absolute],
+    ] as const) {
+      const socket = grid.sockets.find((s) => s.id === id);
+      assert.ok(socket);
+      assert.deepEqual(socket.position, pos, id);
+      assert.ok(cells.some((c) => c.every((v, i) => v === pos[i])));
+      const centered = [pos[0]! - 8, pos[1]! - 2, pos[2]! - 8];
+      assert.deepEqual(socketFramePoint(grid, socket), centered);
+      if (product === direct)
+        assert.deepEqual(hooks?.anchors.find((a) => a.id === id)?.position, centered, id);
+    }
+  };
+  check(direct, [1, 3, 5], [2, 3, 3]);
+  const placed = (rotation: number) =>
+    build(
+      `prefab Lookout { ${chamber} } place Lookout { at = (8b, 1b, 8b); rotate = ${rotation}; } anchor landing : std.entry { room = alcove; at = (1b, 1b, 0b); facing = north; }`,
+    );
+  const translated = placed(0);
+  assert.deepEqual(translated.hooks?.anchors.find((a) => a.id === 'landing')?.position, [2, 2, 2]);
+  check(translated, [9, 4, 13], [10, 4, 11]);
+  check(placed(90), [3, 4, 9], [5, 4, 10]);
+  check(placed(180), [7, 4, 3], [6, 4, 5]);
+  check(placed(270), [13, 4, 7], [11, 4, 6]);
+  const missing = compile(chamber.replace('room = alcove', 'room = absent'));
+  assert.ok(!missing.ok && missing.diagnostics.some((d) => d.code === 'structure.unknown-room'));
+}
+
+// Subterranean structure originY & volume/dimension boundary enforcement.
+{
+  const subSrc = (w: number, h: number, d: number, floorY: number, withRoom = false) =>
+    `ashfox 1 structure sub_vol_test { size = (${w}b, ${h}b, ${d}b); palette { ${withRoom ? 'stone = stone_bricks;' : ''} } floor basement { at = ${floorY}b; height = 4b; ${withRoom ? 'room cellar { from = (1b, 1b); size = (3b, 3b); kind = storage; floor = stone; wall = stone; ceiling = stone; }' : ''} } }`;
+  for (const [w, h, d, fy, rm] of [
+    [1, 4, 1, -1_000_000_000, false],
+    [1, 4, 1, -9_000_000_000_000_000, false],
+    [5, 92, 5, -5, true],
+    [64, 31, 64, -2, true],
+    [96, 16, 85, -1, true],
+  ] as const) {
+    assert.throws(
+      () => compileStruct(subSrc(w, h, d, fy, rm), 'subterranean_vol.ashfox'),
+      (err: unknown) => err instanceof StructureInputError && err.detail.code === 'structure.size',
+    );
+  }
+  const atDim = compileStruct(subSrc(5, 92, 5, -4, true), 'subterranean_vol.ashfox');
+  assert.deepEqual(atDim.grid.size, [5, 96, 5]);
+  assert.equal(atDim.grid.originY, -4);
+  const atVol = compileStruct(subSrc(64, 31, 64, -1, true), 'subterranean_vol.ashfox');
+  assert.deepEqual(atVol.grid.size, [64, 32, 64]);
+  assert.equal(atVol.grid.originY, -1);
+  assert.equal(atVol.grid.voxels.length, 131_072);
+  const { grid } = compileStruct(
+    `ashfox 1 structure sub_valid_test { size = (9b, 8b, 9b); palette { stone = stone_bricks; oak = oak_planks; } floor basement { at = -4b; height = 4b; room cellar { from = (1b, 1b); size = (5b, 5b); kind = storage; floor = stone; wall = stone; ceiling = stone; } } floor ground { at = 0b; height = 4b; room hall { from = (1b, 1b); size = (5b, 5b); kind = living; floor = oak; wall = oak; ceiling = oak; } } }`,
+    'subterranean_vol.ashfox',
+  );
+  assert.equal(grid.originY, -4);
+  assert.deepEqual(grid.size, [9, 12, 9]);
+  assert.equal(grid.floors.length, 2);
+  const [w, , d] = grid.size;
+  const at = (x: number, y: number, z: number) =>
+    literal(grid.states[grid.voxels[(y * d + z) * w + x] ?? 0]!) ?? 'minecraft:air';
+  assert.equal(at(2, 0, 2), 'minecraft:stone_bricks');
+  assert.equal(at(2, 4, 2), 'minecraft:oak_planks');
 }

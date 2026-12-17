@@ -12,6 +12,7 @@ import { compiledModelToProjectDocument } from '../../src/project/create';
 import type { CompiledModel } from '../../src/model/compiled';
 import type { AnimationClip } from '../../src/model/motion';
 import { loadStdLibsCached } from '../support/stdlibs';
+import { workspaceJson } from './asset/fixture';
 
 type ModelProduct = Extract<DirectoryProduct, { kind: 'model' }>;
 
@@ -19,27 +20,10 @@ const virtualLibs = loadStdLibsCached();
 
 const compileModel = (name: string, source: string): ModelProduct => {
   const res = compileDirectoryWorkspace(
-    JSON.stringify({
-      format: 'ashfox-workspace',
-      version: 1,
+    workspaceJson({
       name: 'std_model_refine_test',
-      packages: [
-        {
-          name: 'app',
-          root: 'assets',
-          manifest: {
-            format: 'ashfox-package',
-            version: 1,
-            entries: [{ name, path: `models/${name}.ashfox` }],
-            modules: [],
-            dependencies: [],
-          },
-        },
-      ],
-      include: ['assets/**/*.ashfox'],
-      ignore: [],
-      build: { directory: 'dist/build' },
-      exports: [],
+      pkgName: 'app',
+      entries: [{ name, path: `models/${name}.ashfox` }],
     }),
     [{ path: `assets/models/${name}.ashfox`, source }],
     virtualLibs,
@@ -49,6 +33,15 @@ const compileModel = (name: string, source: string): ModelProduct => {
   assert.ok(product && product.kind === 'model', `Expected model product for ${name}`);
   return product;
 };
+
+const boxCharts = (spec: string) =>
+  spec
+    .split(' ')
+    .map((pair) => {
+      const [k, v] = pair.split(':');
+      return `chart ${k} { layout = box; fill = ${v}; }`;
+    })
+    .join('\n      ');
 
 const humanSource = (
   buildWidth: number,
@@ -61,14 +54,17 @@ model human_variant {
   import "std/model/anatomy/human_body" as body;
   import "std/model/motion/humanoid/locomotion" as loco;${
     includeWeaponIdles
-      ? `
-  import "std/model/motion/humanoid/onehand_melee" as oneh;
-  import "std/model/motion/humanoid/twohand_melee" as twoh;
-  import "std/model/motion/humanoid/bow" as bowm;
-  import "std/model/motion/humanoid/crossbow" as xbowm;
-  import "std/model/motion/humanoid/shield" as shieldm;
-  import "std/model/motion/humanoid/staff" as staffm;
-  import "std/model/motion/humanoid/lifecycle" as lifem;`
+      ? [
+          'onehand_melee as oneh',
+          'twohand_melee as twoh',
+          'bow as bowm',
+          'crossbow as xbowm',
+          'shield as shieldm',
+          'staff as staffm',
+          'lifecycle as lifem',
+        ]
+          .map((s) => `\n  import "std/model/motion/humanoid/${s.replace(' as ', '" as ')};`)
+          .join('')
       : ''
   }
   settings { density = 16; forward = north; profile = creature; }
@@ -76,86 +72,39 @@ model human_variant {
   surface skin : body.HumanBodySurface {
     material = double;
     texture atlas {
-      density = 2;
-      atlas = (128px, 128px);
-      background = void;
-      background_alpha = 0;
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
       palette {
-        void = #000000;
-        flesh = (#c79373, #e6b797, #f5d1b7);
-        hair = (#382c26, #52423a, #6c594f);
-        tunic = (#2c4d6b, #416d94, #5a8db8);
-        trim = (#8f7236, #c29e52, #e0bd74);
-        trouser = (#363b42, #4d545e, #666f7a);
-        leather = (#4a3525, #6e5038, #8c694d);
+        void = #000000; flesh = (#c79373, #e6b797, #f5d1b7); hair = (#382c26, #52423a, #6c594f);
+        tunic = (#2c4d6b, #416d94, #5a8db8); trim = (#8f7236, #c29e52, #e0bd74);
+        trouser = (#363b42, #4d545e, #666f7a); leather = (#4a3525, #6e5038, #8c694d);
         sole = (#23262b, #363b42, #4a5059);
       }
-      chart head { layout = box; fill = flesh; }
-      chart jaw { layout = box; fill = flesh; }
-      chart brow { layout = box; fill = hair; }
-      chart ear { layout = box; fill = flesh; }
-      chart neck { layout = box; fill = flesh; }
-      chart chest { layout = box; fill = tunic; }
-      chart chest_detail { layout = box; fill = trim; }
-      chart waist { layout = box; fill = tunic; }
-      chart pelvis { layout = box; fill = trouser; }
-      chart belt { layout = box; fill = leather; }
-      chart shoulder { layout = box; fill = tunic; }
-      chart upper_arm { layout = box; fill = tunic; }
-      chart forearm { layout = box; fill = flesh; }
-      chart hand { layout = box; fill = leather; }
-      chart thumb { layout = box; fill = leather; }
-      chart thigh { layout = box; fill = trouser; }
-      chart shin { layout = box; fill = trouser; }
-      chart boot_cuff { layout = box; fill = leather; }
-      chart boot { layout = box; fill = leather; }
-      chart sole { layout = box; fill = sole; }
+      ${boxCharts(
+        'head:flesh jaw:flesh brow:hair ear:flesh neck:flesh chest:tunic chest_detail:trim waist:tunic pelvis:trouser belt:leather shoulder:tunic upper_arm:tunic forearm:flesh hand:leather thumb:leather thigh:trouser shin:trouser boot_cuff:leather boot:leather sole:sole',
+      )}
     }
   }
   surface face_skin : body.HumanFaceSurface {
     material = cutout;
     texture atlas {
-      density = 2;
-      atlas = (128px, 128px);
-      background = void;
-      background_alpha = 0;
-      palette {
-        void = #000000;
-        flesh = (#c79373, #e6b797, #f5d1b7);
-        eye = #1d2b3a;
-        lid = #2b2623;
-      }
-      chart neutral { layout = flat; mask { rect m { at = (1px, 1px); size = (10px, 4px); } } fill = flesh; }
-      chart blink { layout = flat; mask { rect m { at = (1px, 1px); size = (10px, 4px); } } fill = flesh; }
-      chart happy { layout = flat; mask { rect m { at = (1px, 1px); size = (10px, 4px); } } fill = flesh; }
-      chart angry { layout = flat; mask { rect m { at = (1px, 1px); size = (10px, 4px); } } fill = flesh; }
-      chart hurt { layout = flat; mask { rect m { at = (1px, 1px); size = (10px, 4px); } } fill = flesh; }
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette { void = #000000; flesh = (#c79373, #e6b797, #f5d1b7); eye = #1d2b3a; lid = #2b2623; }
+      ${['neutral', 'blink', 'happy', 'angry', 'hurt']
+        .map(
+          (k) =>
+            `chart ${k} { layout = flat; mask { rect m { at = (1px, 1px); size = (10px, 4px); } } fill = flesh; }`,
+        )
+        .join('\n      ')}
     }
   }
   use hero : body.HumanBody {
-    skeleton = biped.BipedRig;
-    skin = skin;
-    face_surf = face_skin;
-    build_width = ${buildWidth};
-    leg_ratio = ${legRatio};
-    head_scale = ${headScale};
+    skeleton = biped.BipedRig; skin = skin; face_surf = face_skin;
+    build_width = ${buildWidth}; leg_ratio = ${legRatio}; head_scale = ${headScale};
   };
   motions = [
-    loco.biped_idle,
-    loco.biped_walk,
-    loco.biped_run,
-    loco.biped_sprint,
-    loco.biped_crouch_idle,
-    loco.biped_crouch_walk${
+    loco.biped_idle, loco.biped_walk, loco.biped_run, loco.biped_sprint, loco.biped_crouch_idle, loco.biped_crouch_walk${
       includeWeaponIdles
-        ? `,
-    oneh.onehand_idle,
-    twoh.twohand_idle,
-    bowm.biped_bow_idle,
-    xbowm.biped_crossbow_idle,
-    shieldm.shield_idle,
-    staffm.staff_idle,
-    lifem.biped_stun_loop`
+        ? ', oneh.onehand_idle, twoh.twohand_idle, bowm.biped_bow_idle, xbowm.biped_crossbow_idle, shieldm.shield_idle, staffm.staff_idle, lifem.biped_stun_loop'
         : ''
     },
   ];
@@ -175,21 +124,10 @@ model wolf_variant {
   settings { density = 16; forward = north; profile = creature; }
   skeleton = qrig.QuadrupedSkeleton;
   use wolf : qbody.CanineBody {
-    skeleton = qrig.QuadrupedRig;
-    skin = qbody.wolf_coat;
-    body_scale = ${bodyScale};
-    muzzle_len = ${muzzleLen};
-    ear_height = ${earHeight};
-    tail_fluff = ${tailFluff};
+    skeleton = qrig.QuadrupedRig; skin = qbody.wolf_coat;
+    body_scale = ${bodyScale}; muzzle_len = ${muzzleLen}; ear_height = ${earHeight}; tail_fluff = ${tailFluff};
   };
-  motions = [
-    qidle.quad_idle,
-    qmot.quad_walk,
-    qmot.quad_trot,
-    qmot.quad_sniff,
-    qmot.quad_sit,
-    qmot.quad_rest,
-  ];
+  motions = [qidle.quad_idle, qmot.quad_walk, qmot.quad_trot, qmot.quad_sniff, qmot.quad_sit, qmot.quad_rest];
 }`;
 
 const wingedSource = (): string => `ashfox 1
@@ -199,77 +137,43 @@ model winged_variant {
   settings { density = 16; forward = north; profile = creature; }
   skeleton = wrig.WingedSkeleton;
   resource BirdSurface : surface_contract {
-    chart body { layout = box; coverage = opaque; }
-    chart wing { layout = box; coverage = opaque; }
-    chart wing_tip { layout = box; coverage = opaque; }
-    chart head { layout = box; coverage = opaque; }
-    chart tail { layout = box; coverage = opaque; }
-    chart leg { layout = box; coverage = opaque; }
+    ${['body', 'wing', 'wing_tip', 'head', 'tail', 'leg'].map((k) => `chart ${k} { layout = box; coverage = opaque; }`).join('\n    ')}
     material = cutout;
   }
   surface bird_surf : BirdSurface {
     material = cutout;
     texture atlas {
-      density = 2;
-      atlas = (128px, 128px);
-      background = void;
-      background_alpha = 0;
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
       palette {
-        void = #000000;
-        brown = (#4f3524, #704c34, #916548);
-        cream = (#cfc5b0, #e8dfc8, #faf3e1);
-        slate = (#2a2826, #423f3c, #5c5854);
-        gold = (#b58024, #dea33a, #f5c362);
+        void = #000000; brown = (#4f3524, #704c34, #916548); cream = (#cfc5b0, #e8dfc8, #faf3e1);
+        slate = (#2a2826, #423f3c, #5c5854); gold = (#b58024, #dea33a, #f5c362);
       }
-      chart body { layout = box; fill = brown; }
-      chart wing { layout = box; fill = slate; }
-      chart wing_tip { layout = box; fill = slate; }
-      chart head { layout = box; fill = cream; }
-      chart tail { layout = box; fill = cream; }
-      chart leg { layout = box; fill = gold; }
+      ${boxCharts('body:brown wing:slate wing_tip:slate head:cream tail:cream leg:gold')}
     }
   }
   component BirdBody {
     requires rig s : wrig.WingedRig;
     requires surface coat : BirdSurface;
-    bind bone root to s.root;
-    bind bone torso to s.torso;
-    bind bone head to s.head;
-    bind bone left_wing to s.left_wing;
-    bind bone left_wing_tip to s.left_wing_tip;
-    bind bone right_wing to s.right_wing;
-    bind bone right_wing_tip to s.right_wing_tip;
-    bind bone tail to s.tail;
-    bind bone left_leg to s.left_leg;
-    bind bone right_leg to s.right_leg;
+    ${'root torso head left_wing left_wing_tip right_wing right_wing_tip tail left_leg right_leg'
+      .split(' ')
+      .map((b) => `bind bone ${b} to s.${b};`)
+      .join('\n    ')}
     geometry {
       bone root {
         bone torso {
           cube body_box { at = (-2.5u, 4u, -3u); size = (5u, 4u, 7u); surface = coat.body; }
-          bone head {
-            cube head_box { at = (-2u, 6.5u, -5.5u); size = (4u, 4u, 4u); surface = coat.head; }
-          }
+          bone head { cube head_box { at = (-2u, 6.5u, -5.5u); size = (4u, 4u, 4u); surface = coat.head; } }
           bone left_wing {
             cube lw_in { at = (-8.5u, 6.5u, -2.5u); size = (6u, 1u, 5u); surface = coat.wing; }
-            bone left_wing_tip {
-              cube lw_out { at = (-14.5u, 6.5u, -2u); size = (6u, 1u, 4u); surface = coat.wing_tip; }
-            }
+            bone left_wing_tip { cube lw_out { at = (-14.5u, 6.5u, -2u); size = (6u, 1u, 4u); surface = coat.wing_tip; } }
           }
           bone right_wing {
             cube rw_in { at = (2.5u, 6.5u, -2.5u); size = (6u, 1u, 5u); surface = coat.wing; }
-            bone right_wing_tip {
-              cube rw_out { at = (8.5u, 6.5u, -2u); size = (6u, 1u, 4u); surface = coat.wing_tip; }
-            }
+            bone right_wing_tip { cube rw_out { at = (8.5u, 6.5u, -2u); size = (6u, 1u, 4u); surface = coat.wing_tip; } }
           }
-          bone tail {
-            cube tail_box { at = (-2u, 5.5u, 4u); size = (4u, 1u, 5u); surface = coat.tail; }
-          }
-          bone left_leg {
-            cube ll_box { at = (-2u, 0u, -0.5u); size = (1u, 4u, 1u); surface = coat.leg; }
-          }
-          bone right_leg {
-            cube rl_box { at = (1u, 0u, -0.5u); size = (1u, 4u, 1u); surface = coat.leg; }
-          }
+          bone tail { cube tail_box { at = (-2u, 5.5u, 4u); size = (4u, 1u, 5u); surface = coat.tail; } }
+          bone left_leg { cube ll_box { at = (-2u, 0u, -0.5u); size = (1u, 4u, 1u); surface = coat.leg; } }
+          bone right_leg { cube rl_box { at = (1u, 0u, -0.5u); size = (1u, 4u, 1u); surface = coat.leg; } }
         }
       }
     }
@@ -586,68 +490,103 @@ for (const name of ['quad_idle', 'quad_sniff', 'quad_sit', 'quad_rest']) {
 }
 
 // Trailing phase offsets & diminishing amplitude checks.
-{
-  const idle = clipByName(human, 'biped_idle');
-  const spine = sampleAxisExtrema(idle, 'spine', 0);
-  const chest = sampleAxisExtrema(idle, 'chest', 0);
-  const neck = sampleAxisExtrema(idle, 'neck', 0);
-  const head = sampleAxisExtrema(idle, 'head', 1);
-  assert.ok(spine.peakTime < chest.peakTime, 'biped_idle chest must trail spine');
-  assert.ok(chest.peakTime < neck.troughTime, 'biped_idle neck must trail chest');
-  assert.ok(neck.troughTime < head.peakTime, 'biped_idle head must trail neck');
+const checkTrail = (
+  model: CompiledModel,
+  clipName: string,
+  chain: readonly (readonly [string, 0 | 1 | 2, 'peakTime' | 'troughTime'])[],
+  attenuation: 'strict' | 'tail' | 'last' | 'none',
+) => {
+  const clip = clipByName(model, clipName);
+  const samples = chain.map(([bone, axis, key]) => ({
+    bone,
+    key,
+    ...sampleAxisExtrema(clip, bone, axis),
+  }));
+  for (let i = 1; i < samples.length; i++) {
+    assert.ok(
+      samples[i - 1]![samples[i - 1]!.key] < samples[i]![samples[i]!.key],
+      `${clipName} ${samples[i]!.bone} must trail ${samples[i - 1]!.bone}`,
+    );
+    if (attenuation === 'strict') {
+      assert.ok(samples[i]!.range < samples[i - 1]!.range, `${clipName} ${samples[i]!.bone}`);
+    } else if (attenuation === 'tail') {
+      assert.ok(
+        samples[i]!.range <= samples[i - 1]!.range + 0.5,
+        `${clipName} ${samples[i]!.bone}`,
+      );
+    }
+  }
+  if (attenuation === 'last') {
+    assert.ok(samples.at(-1)!.range < samples.at(-2)!.range, `${clipName} last segment`);
+  }
+};
 
-  const arm = sampleAxisExtrema(idle, 'left_arm', 0);
-  const forearm = sampleAxisExtrema(idle, 'left_forearm', 0);
-  const hand = sampleAxisExtrema(idle, 'left_hand', 0);
-  assert.ok(arm.peakTime < forearm.peakTime, 'biped_idle forearm must trail upper arm');
-  assert.ok(forearm.peakTime < hand.peakTime, 'biped_idle hand must trail forearm');
-  assert.ok(hand.range < forearm.range, 'biped_idle hand swing must diminish vs forearm');
-}
-
-{
-  const walk = clipByName(human, 'biped_walk');
-  const arm = sampleAxisExtrema(walk, 'left_arm', 0);
-  const forearm = sampleAxisExtrema(walk, 'left_forearm', 0);
-  const hand = sampleAxisExtrema(walk, 'left_hand', 0);
-  assert.ok(arm.peakTime < forearm.peakTime, 'biped_walk forearm must trail upper arm');
-  assert.ok(forearm.peakTime < hand.peakTime, 'biped_walk hand must trail forearm');
-  assert.ok(
-    hand.range < forearm.range && forearm.range < arm.range,
-    'biped_walk arm chain must attenuate',
-  );
-}
-
-{
-  const qIdle = clipByName(wolf, 'quad_idle');
-  const base = sampleAxisExtrema(qIdle, 'tail_base', 1);
-  const mid = sampleAxisExtrema(qIdle, 'tail_mid', 1);
-  const tip = sampleAxisExtrema(qIdle, 'tail_tip', 1);
-  assert.ok(base.peakTime < mid.peakTime, 'quad_idle tail_mid must trail tail_base');
-  assert.ok(mid.peakTime < tip.peakTime, 'quad_idle tail_tip must trail tail_mid');
-  assert.ok(
-    tip.range <= mid.range + 0.5 && mid.range <= base.range + 0.5,
-    'quad_idle tail yaw must diminish',
-  );
-}
-
-{
-  const qWalk = clipByName(wolf, 'quad_walk');
-  const base = sampleAxisExtrema(qWalk, 'tail_base', 1);
-  const mid = sampleAxisExtrema(qWalk, 'tail_mid', 1);
-  const tip = sampleAxisExtrema(qWalk, 'tail_tip', 1);
-  assert.ok(base.peakTime < mid.peakTime, 'quad_walk tail_mid must trail tail_base');
-  assert.ok(mid.peakTime < tip.peakTime, 'quad_walk tail_tip must trail tail_mid');
-  assert.ok(tip.range < mid.range && mid.range < base.range, 'quad_walk tail sway must attenuate');
-}
-
-{
-  const glide = clipByName(winged, 'wing_glide');
-  const lInner = sampleAxisExtrema(glide, 'left_wing', 2);
-  const lTip = sampleAxisExtrema(glide, 'left_wing_tip', 2);
-  const rInner = sampleAxisExtrema(glide, 'right_wing', 2);
-  const rTip = sampleAxisExtrema(glide, 'right_wing_tip', 2);
-  assert.ok(lInner.peakTime < lTip.peakTime, 'wing_glide left_wing_tip must trail left_wing');
-  assert.ok(rInner.troughTime < rTip.troughTime, 'wing_glide right_wing_tip must trail right_wing');
-  assert.ok(lTip.range < lInner.range, 'wing_glide left_wing_tip amplitude must attenuate');
-  assert.ok(rTip.range < rInner.range, 'wing_glide right_wing_tip amplitude must attenuate');
-}
+checkTrail(
+  human,
+  'biped_idle',
+  [
+    ['spine', 0, 'peakTime'],
+    ['chest', 0, 'peakTime'],
+    ['neck', 0, 'troughTime'],
+    ['head', 1, 'peakTime'],
+  ],
+  'none',
+);
+checkTrail(
+  human,
+  'biped_idle',
+  [
+    ['left_arm', 0, 'peakTime'],
+    ['left_forearm', 0, 'peakTime'],
+    ['left_hand', 0, 'peakTime'],
+  ],
+  'last',
+);
+checkTrail(
+  human,
+  'biped_walk',
+  [
+    ['left_arm', 0, 'peakTime'],
+    ['left_forearm', 0, 'peakTime'],
+    ['left_hand', 0, 'peakTime'],
+  ],
+  'strict',
+);
+checkTrail(
+  wolf,
+  'quad_idle',
+  [
+    ['tail_base', 1, 'peakTime'],
+    ['tail_mid', 1, 'peakTime'],
+    ['tail_tip', 1, 'peakTime'],
+  ],
+  'tail',
+);
+checkTrail(
+  wolf,
+  'quad_walk',
+  [
+    ['tail_base', 1, 'peakTime'],
+    ['tail_mid', 1, 'peakTime'],
+    ['tail_tip', 1, 'peakTime'],
+  ],
+  'strict',
+);
+checkTrail(
+  winged,
+  'wing_glide',
+  [
+    ['left_wing', 2, 'peakTime'],
+    ['left_wing_tip', 2, 'peakTime'],
+  ],
+  'strict',
+);
+checkTrail(
+  winged,
+  'wing_glide',
+  [
+    ['right_wing', 2, 'troughTime'],
+    ['right_wing_tip', 2, 'troughTime'],
+  ],
+  'strict',
+);

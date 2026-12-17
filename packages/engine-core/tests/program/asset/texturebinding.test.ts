@@ -471,3 +471,70 @@ const flat = surfaceFixture('flat', 'flat', 16, 8, 4, 4);
 }
 
 console.log('texture binding lowering ok');
+
+// Texture binding diagnostics: unselected surface, contract mismatch, missing, order determinism & resolution mismatch.
+{
+  const missing = symbol('surfaces/missing', 'surface', 'missing');
+  const r1 = lowerAssetTextures(
+    hirFor([box]),
+    irFor([], [instance('body', [node('cube', 'missing', unitVector([2n, 2n, 2n]), missing)])]),
+  );
+  assert.equal(r1.ok, false);
+  assert.ok(codes(r1).includes('asset.texture.unselected-surface'));
+
+  const wrongContract = Object.freeze({
+    ...surfaceBinding(box),
+    contract: symbol('surfaces/box', 'surface-contract', 'Missing'),
+  });
+  const badInst = [
+    instance('body', [
+      node('cube', 'wrong-contract', unitVector([2n, 2n, 2n]), box.surface.symbol),
+    ]),
+  ];
+  assert.equal(lowerAssetTextures(hirFor([box]), irFor([], badInst)).ok, false);
+  const r2 = lowerAssetTextures(
+    hirFor([box]),
+    Object.freeze({ ...irFor([], badInst), surfaces: Object.freeze([wrongContract]) }),
+  );
+  assert.equal(r2.ok, false);
+  assert.ok(codes(r2).includes('asset.texture.contract-mismatch'));
+  if (!r2.ok) assert.equal(r2.diagnostics[0]?.path, 'surfaces/box.ashfox');
+
+  const empty = lowerAssetTextures(hirFor([]), irFor([], []));
+  assert.equal(empty.ok, false);
+  assert.ok(codes(empty).includes('asset.texture.missing'));
+
+  const cNode = node('cube', 'cube', unitVector([2n, 2n, 2n]), box.surface.symbol);
+  const pNode = node('plane', 'plane', unitVector2([4n, 4n]), flat.surface.symbol);
+  const first = lowerAssetTextures(
+    hirFor([box, flat]),
+    irFor([box, flat], [instance('body', [cNode, pNode])]),
+  );
+  const second = lowerAssetTextures(
+    hirFor([flat, box]),
+    irFor([flat, box], [instance('body', [pNode, cNode])]),
+  );
+  assert.deepEqual(second, first);
+  if (first.ok) {
+    assert.ok(
+      Object.isFrozen(first) && Object.isFrozen(first.plans) && Object.isFrozen(first.plans[0]!),
+    );
+    assert.ok(Object.isFrozen(first.plans[0]!.texture) && Object.isFrozen(first.resolution));
+  }
+
+  const wide = surfaceFixture('wide', 'flat', 32, 8, 4, 4);
+  const r3 = lowerAssetTextures(
+    hirFor([box, wide]),
+    irFor(
+      [box, wide],
+      [
+        instance('body', [
+          cNode,
+          node('plane', 'plane', unitVector2([4n, 4n]), wide.surface.symbol),
+        ]),
+      ],
+    ),
+  );
+  assert.equal(r3.ok, false);
+  assert.ok(codes(r3).includes('asset.texture.resolution-mismatch'));
+}

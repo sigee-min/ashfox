@@ -5,6 +5,8 @@ import { ambientSpec, INDEX_PATH, INDEX_SOURCE } from '../support/defaults';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { buildFrameRoofOp } from '../../src/compiler/structure/ops/frameOps';
+import type { StructureOp } from '../../src/project/structure/contract';
 import { compileStructureUnits, parseStructureSource, StructureInputError } from '../../src/index';
 import { voxelAt } from '../../src/compiler/structure/gridQuery';
 import type { StructureGrid } from '../../src/compiler/structure/contract';
@@ -178,4 +180,38 @@ for (const style of ['gable', 'flat_parapet']) {
     );
     assert.deepEqual(colors, Array(12).fill(1));
   }
+}
+
+// Frame roof op chimney rotation, mirroring and local-bounds invariance.
+{
+  const roof = {
+    op: 'roof',
+    style: 'gable',
+    axis: 'x',
+    stair: 'stairs',
+    ridge: 'ridge',
+    chimneys: [
+      { corner: 'center', offset: [2, 0], width: 1, rise: 2, block: 'brick' },
+      { corner: 'nw', offset: [1, -2], width: 1, rise: 3, block: 'stone' },
+    ],
+  } as const satisfies StructureOp;
+  const offset = [31, 6, -17] as const;
+  for (const [rotate, mirrorX, center, corner, displacement] of [
+    [90, false, [0, 2], 'ne', [2, 1]],
+    [0, false, [2, 0], 'nw', [1, -2]],
+    [0, true, [-2, 0], 'ne', [-1, -2]],
+    [90, true, [0, -2], 'se', [2, -1]],
+    [180, false, [-2, 0], 'se', [-1, 2]],
+    [270, false, [0, -2], 'sw', [-2, -1]],
+  ] as const) {
+    assert.deepEqual(
+      buildFrameRoofOp({ ...roof, on: 'hall' }, { rotate, mirrorX, offset }).chimneys,
+      [
+        { ...roof.chimneys[0], offset: center },
+        { ...roof.chimneys[1], corner, offset: displacement },
+      ],
+    );
+  }
+  const local = { ...roof, from: [0, 4, 0], to: [8, 4, 8] } as const;
+  assert.equal(buildFrameRoofOp(local, { rotate: 90, mirrorX: true, offset }), local);
 }

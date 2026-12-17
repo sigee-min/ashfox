@@ -1,12 +1,20 @@
 import assert from 'node:assert/strict';
 import { planMotionExpressions } from '../../../src/compiler/program/asset/canonicalExpr';
+import {
+  evalOptionalScalar,
+  type HirIssue,
+  type ScalarCandidates,
+} from '../../../src/compiler/program/asset/hirValues';
+import { instantiateAsset } from '../../../src/compiler/program/asset/instantiate';
 import { InstantiationLedger } from '../../../src/compiler/program/asset/instantiatePlan';
+import type { ProgramExpr } from '../../../src/project/program/syntax/contract';
 import { sourceSpan } from '../../../src/project/source/lexer';
 import {
   buildExpressionVariantPlanes,
   planExpressionChannels,
   indexExpressionSlots,
 } from '../../../src/model/expression';
+import { compileCreature, diagnosticCodes } from '../../animation/authorfixture';
 import { compileWorkspace, rig, root } from './parserfixture';
 
 const rotation = (degrees: number) => `(${degrees}deg, 0deg, 0deg)`;
@@ -300,3 +308,165 @@ const checkExpressionBudget = () => {
   assert.equal(targets(), 256);
 };
 checkExpressionBudget();
+
+// Motion time bounds, channel checks, curves/waves, and unbound joint frame-map diagnostics.
+{
+  const compile = (body: string) => compileWorkspace(root, { rig: sourceWith(body) });
+  const pose = 'pose high { chest.rotation = (0deg, 0deg, 10deg); }';
+  const later = '1s + 1s / 1000000000000000000';
+  for (const time of ['0s', '1s', later]) {
+    for (const body of [
+      `${pose} at ${time} pose high smooth;`,
+      `cue ${time} event "hit";`,
+      `cue 0s..${time} event "hit";`,
+      `expression eye { at ${time} = open; }`,
+      `track root.rotation { key ${time} = (1deg,0deg,0deg) step; }`,
+    ]) {
+      const result = compile(body);
+      assert.deepEqual(
+        result.ok ? [] : result.diagnostics.map((d) => d.code),
+        time === later ? ['asset.invalid-motion-key'] : [],
+        body,
+      );
+    }
+    const ik = compileCreature(
+      `motion m : Rig {duration=1s; fps=20; loop=once; ik leg_l {foot_lock=0s..${time};}}`,
+      ['m'],
+    );
+    assert.deepEqual(
+      diagnosticCodes(ik),
+      time === later ? ['asset.invalid-motion-key'] : [],
+      JSON.stringify(ik.ok ? [] : ik.diagnostics),
+    );
+  }
+  for (const range of ['1s..1s', '1s..0s']) {
+    const result = compile(`expression eye {at ${range} = open;}`);
+    assert.ok(!result.ok && result.diagnostics[0]?.code === 'asset.invalid-motion-key');
+  }
+  for (const range of ['1s..1s', '1s..1s - 1s / 1000000000000000000']) {
+    const result = compile(`cue ${range} event "hit";`);
+    assert.deepEqual(
+      result.ok ? [] : result.diagnostics.map((d) => d.code),
+      range === '1s..1s' ? [] : ['asset.invalid-motion-key'],
+    );
+  }
+  for (const [body, channels, missing] of [
+    ['secondary root : joint { stiffness = 1; }', 'position', 'rotation'],
+    ['secondary spine : chain { stiffness = 1; }', 'position', 'rotation'],
+    ['secondary spine : chain { stiffness = 1; }', 'rotation', ''],
+    ['squash root { pivot = 1u; }', 'scale', 'position'],
+    ['squash root { pivot = 0u; }', 'scale', ''],
+    ['squash root { axis = x; pivot = 1u; }', 'scale', ''],
+  ] as const) {
+    const source = sourceWith(body)
+      .replace('(rotation, scale)', channels)
+      .replace('socket wing:', 'chain spine = [root, chest]; socket wing:');
+    const result = compileWorkspace(root, { rig: source });
+    assert.deepEqual(
+      result.ok ? [] : result.diagnostics.map((d) => d.code),
+      missing ? ['asset.motion-channel'] : [],
+    );
+    if (!result.ok) assert.ok(result.diagnostics[0]!.message.includes(missing));
+  }
+  const curveRes = compile(
+    `${pose} at 0s pose high anticipate(0.25); wave chest.rotation.x = breath(0.75s, 0.5) * 3deg;`,
+  );
+  assert.ok(curveRes.ok);
+  const { hir } = curveRes;
+  const motion = Object.values(hir.motions)[0]!;
+  assert.deepEqual(motion.poseKeys[0]!.curve, { kind: 'anticipate', params: [0.25] });
+  assert.deepEqual(motion.waves[0]!.spec, { kind: 'breath', period: 0.75, inhale: 0.5 });
+  assert.equal(motion.waves[0]!.scale, 3);
+  for (const body of [
+    `${pose} at 0s pose high anticipate(7u);`,
+    'wave chest.rotation.x = breath(7u);',
+  ]) {
+    const source = sourceWith(body);
+    const result = compile(body);
+    assert.ok(!result.ok);
+    assert.deepEqual(
+      result.diagnostics.map((d) => source.slice(d.span.start.offset, d.span.end.offset)),
+      ['7u'],
+    );
+  }
+  assert.ok(instantiateAsset(hir).ok);
+  const contract = Object.values(hir.rigs)[0]!;
+  const joints = { ...contract.joints, unbound: { ...contract.joints.chest!, id: 'unbound' } };
+  const rigs = { [contract.symbol.key]: { ...contract, joints } };
+  for (const target of ['track', 'pose']) {
+    const invalid = {
+      ...motion,
+      tracks:
+        target === 'track'
+          ? motion.tracks.map((t) => ({ ...t, target: 'unbound' }))
+          : motion.tracks,
+      poses:
+        target === 'pose'
+          ? motion.poses.map((p) => ({
+              ...p,
+              entries: p.entries.map((e) => ({ ...e, target: 'unbound' })),
+            }))
+          : motion.poses,
+    };
+    const result = instantiateAsset({ ...hir, rigs, motions: { [motion.symbol.key]: invalid } });
+    assert.ok(!result.ok && !('ir' in result));
+    assert.deepEqual(
+      result.diagnostics.map((d) => d.code),
+      Array(target === 'pose' ? 1 : 2).fill('asset.motion-frame-map'),
+    );
+  }
+}
+
+// Optional scalar evaluation candidates and motion weight/decay diagnostics.
+{
+  const span = sourceSpan('2s', 0, 2);
+  const state = { path: 'fern.ashfox' };
+  const probe = (unit: 'unit' | 'ratio' | 'second', types: ScalarCandidates) => {
+    const errors: Parameters<HirIssue>[] = [];
+    let reads = 0;
+    const value = evalOptionalScalar(
+      { issue: (...args) => errors.push(args) },
+      state,
+      {
+        kind: 'property',
+        name: 'stride',
+        span,
+        get value(): ProgramExpr {
+          reads++;
+          return {
+            kind: 'number',
+            numerator: 2n,
+            denominator: 1n,
+            unit,
+            rawUnit: unit,
+            text: '2',
+            span,
+          };
+        },
+      },
+      types,
+    );
+    return { value, errors, reads };
+  };
+  assert.equal(evalOptionalScalar({ issue: assert.fail }, state, undefined, ['unit']), undefined);
+  const failed = probe('second', ['unit']);
+  assert.equal(failed.reads, 1);
+  assert.equal(failed.value, undefined);
+  assert.equal(failed.errors.length, 1);
+  assert.deepEqual(probe('second', ['unit', 'ratio']), { ...failed, reads: 2 });
+  assert.deepEqual(probe('unit', ['unit', 'ratio']), { value: 2, errors: [], reads: 1 });
+  assert.deepEqual(probe('ratio', ['unit', 'ratio']), { value: 2, errors: [], reads: 2 });
+  const compile = (weight: string, decay: string) => {
+    const source = sourceWith(`
+    layer fern_flutter : additive { weight = ${weight}; track chest.rotation { key 0s = (0deg, 0deg, 0deg) step; } }
+    recoil chest { at = 0.1s; impulse = (1deg, 0deg, 0deg); decay = ${decay}; }`);
+    const result = compileWorkspace(root, { rig: source });
+    return result.ok
+      ? []
+      : result.diagnostics.map(({ span: s }) => source.slice(s.start.offset, s.end.offset));
+  };
+  assert.deepEqual(compile('0', '0.2s'), []);
+  assert.deepEqual(compile('2s', '0.2s'), ['2s']);
+  assert.deepEqual(compile('1', '3deg'), ['3deg']);
+  assert.deepEqual(compile('unknown_alpha + unknown_beta', '0.2s'), ['unknown_alpha']);
+}

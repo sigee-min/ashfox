@@ -1,441 +1,305 @@
-import { asState } from '../support/blocks';
-import { registerTest } from '../support/pending';
-import { compileOne } from '../support/trimfixture';
-import { literal as toLiteral } from '../support/blocks';
-import { literal } from '../support/blocks';
-import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
+import { stairBoxes } from '../../src/compiler/structure/mesh/subvoxel';
+import { emitHipPyramid } from '../../src/compiler/structure/ops/octagon';
+import { emitRoof } from '../../src/compiler/structure/roof/roof';
 import {
   compileStructureUnits,
   exportStructureGltfResolved,
   parseStructureSource,
   type StructureSourceUnit,
 } from '../../src/index';
-import { emitRoof } from '../../src/compiler/structure/roof/roof';
-import { emitHipPyramid } from '../../src/compiler/structure/ops/octagon';
 import type { IntVec3 } from '../../src/project/structure/contract';
-import { stairBoxes } from '../../src/compiler/structure/mesh/subvoxel';
-import { assertGlbWindingMatchesNormals } from '../support/winding';
+import { asState, literal } from '../support/blocks';
+import { testStructureCatalog } from '../support/look';
+import { registerTest } from '../support/pending';
 import { testStructureSource } from '../support/structuresource';
+import { compileOne } from '../support/trimfixture';
+import { assertGlbWindingMatchesNormals } from '../support/winding';
+import { resolveRel } from './structfixture';
 
 const validator = require('gltf-validator');
-const relPosix = (_owner: string, spec: string): string => spec;
+const resolveBlock = (state: string) => ({
+  state: asState(state),
+  assetAlias: null,
+  definition: testStructureCatalog.blocks.get(state.replace('minecraft:', '').split('[')[0]!)
+    ?.value,
+});
 
-const testStairBoxesNoDegenerateAndWatertight = (): void => {
-  const shapes = ['straight', 'inner_left', 'inner_right', 'outer_left', 'outer_right'] as const;
-  const halves = ['bottom', 'top'] as const;
-  const facings = ['north', 'east', 'south', 'west'] as const;
+const lWingSource = (reverseOrder: boolean) => {
+  const roofA =
+    'roof { on = hall; style = gable; axis = x; overhang = 1b; pitch = standard; stair = stair; ridge = ridge; gable = wall; under_eave = true; }';
+  const roofB =
+    'roof { on = wing; style = gable; axis = z; overhang = 1b; pitch = standard; stair = stair; ridge = ridge; gable = wall; under_eave = true; dormer { wall = south; offset = 0b; size = (3b, 3b); window = glass; } }';
+  return `ashfox 1\nstructure l_wing { import "std/asset/furniture/pendant" as hanging; size = (17b, 17b, 17b); palette { wall = white_terracotta; stone = stone_bricks; floor = oak_planks; stair = dark_oak_stairs; ridge = dark_oak_slab(type = bottom); glass = glass_pane; door = oak_door(facing = north, half = lower, hinge = left, open = false); } floor f0 { at = 0b; height = 5b; room hall { from = (2b, 2b); size = (13b, 7b); kind = living; plinth = stone; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } place room_lamp { asset = hanging; } } } room wing { from = (6b, 8b); size = (7b, 6b); kind = bedroom; plinth = stone; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } place room_lamp { asset = hanging; } } } facade wing.south { door { at = center; size = (1b, 2b); block = door; } } facade hall.south { arch { at = 6b; size = (2b, 3b); } } facade hall.north { window { at = center; size = (2b, 2b); y_offset = 1b; glass = glass; } } } ${reverseOrder ? `${roofB} ${roofA}` : `${roofA} ${roofB}`} }`;
+};
 
-  for (const shape of shapes) {
-    for (const half of halves) {
-      for (const facing of facings) {
-        const boxes = stairBoxes({ shape, half }, facing);
-        assert.ok(boxes.length >= 4, `${shape}/${half}/${facing} should emit >= 4 boxes`);
-        const ySlices = new Set<number>();
-        for (const b of boxes) {
-          assert.ok(b.from[0] < b.to[0], `degenerate X in ${shape}/${half}/${facing}`);
-          assert.ok(b.from[1] < b.to[1], `degenerate Y in ${shape}/${half}/${facing}`);
-          assert.ok(b.from[2] < b.to[2], `degenerate Z in ${shape}/${half}/${facing}`);
-          assert.ok(b.from[0] >= 0 && b.to[0] <= 16);
-          assert.ok(b.from[1] >= 0 && b.to[1] <= 16);
-          assert.ok(b.from[2] >= 0 && b.to[2] <= 16);
-          ySlices.add(b.from[1]);
-        }
-        assert.deepEqual(
-          [...ySlices].sort((a, b) => a - b),
-          [0, 4, 8, 12],
+registerTest(
+  (async () => {
+    // 1. Dormer ridge/glass columns across walls & widths
+    for (const wall of ['north', 'south', 'west', 'east'] as const) {
+      const alongX = wall === 'north' || wall === 'south';
+      const depth = wall === 'north' || wall === 'west' ? 1 : 11;
+      for (const expected of [[7], [6, 7], [6, 7, 8], [5, 6, 7, 8]]) {
+        const width = expected.length,
+          ridge: number[] = [],
+          windows: number[] = [];
+        emitRoof(
+          {
+            style: 'gable',
+            axis: alongX ? 'x' : 'z',
+            from: [0, 0, 0],
+            to: [12, 6, 12],
+            overhang: 1,
+            pitch: 'standard',
+            stair: 'stair',
+            ridge: 'ridge',
+            gable: 'wall',
+            blocks: testStructureCatalog.blocks,
+            access: {
+              blocks: testStructureCatalog.blocks,
+              canPlace: () => false,
+              inBounds: () => true,
+              isInsideRoom: () => false,
+              readVoxel: () => null,
+              forcePut: () => {},
+              prevRoofMaxY: () => -Infinity,
+            },
+            dormers: [{ wall, offset: 1, width, height: 2, windowBlock: 'glass' }],
+          },
+          new Map(),
+          (x, y, z, state) => {
+            if ((alongX ? z : x) !== depth) return;
+            const u = alongX ? x : z;
+            if (y === 2 && state.block === 'ridge') ridge.push(u);
+            if (y === 1 && state.block === 'glass') windows.push(u);
+          },
+          () => {},
+          resolveBlock,
+          'roof',
         );
-        const capLayerY = half === 'top' ? 12 : 0;
-        const capBoxes = boxes.filter((b) => b.from[1] === capLayerY);
-        assert.equal(capBoxes.length, 1, `${shape}/${half} d=16 layer must emit single full box`);
-        assert.deepEqual(capBoxes[0]!.from, [0, capLayerY, 0]);
-        assert.deepEqual(capBoxes[0]!.to, [16, capLayerY + 4, 16]);
+        assert.deepEqual(ridge, expected, `${wall} ridge width ${width}`);
+        assert.deepEqual(
+          windows,
+          width < 3 ? expected : expected.slice(1, -1),
+          `${wall} glass width ${width}`,
+        );
       }
     }
-  }
-};
 
-const makeIntersectingRoofsSource = (reverseOrder: boolean): string => {
-  const roofA = `roof { on = hall; style = gable; axis = x; overhang = 1b; pitch = standard; stair = stair; ridge = ridge; gable = wall; under_eave = true; }`;
-  const roofB = `roof { on = wing; style = gable; axis = z; overhang = 1b; pitch = standard; stair = stair; ridge = ridge; gable = wall; under_eave = true; dormer { wall = south; offset = 0b; size = (3b, 3b); window = glass; } }`;
-  return `ashfox 1
-structure l_wing { import "std/asset/furniture/pendant" as hanging;
-  size = (17b, 17b, 17b);
-  palette {
-    wall = white_terracotta;
-    stone = stone_bricks;
-    floor = oak_planks;
-    stair = dark_oak_stairs;
-    ridge = dark_oak_slab(type = bottom);
-    glass = glass_pane;
-    door = oak_door(facing = north, half = lower, hinge = left, open = false);
-  }
-  floor f0 {
-    at = 0b; height = 5b;
-    room hall { from = (2b, 2b); size = (13b, 7b); kind = living; plinth = stone; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } place room_lamp { asset = hanging; } } }
-    room wing { from = (6b, 8b); size = (7b, 6b); kind = bedroom; plinth = stone; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } place room_lamp { asset = hanging; } } }
-    facade wing.south { door { at = center; size = (1b, 2b); block = door; } }
-    facade hall.south { arch { at = 6b; size = (2b, 3b); } }
-    facade hall.north { window { at = center; size = (2b, 2b); y_offset = 1b; glass = glass; } }
-  }
-  ${reverseOrder ? `${roofB}\n  ${roofA}` : `${roofA}\n  ${roofB}`}
-}`;
-};
+    // 2. Stair subvoxel boxes: non-degenerate, watertight 4-slice cap
+    for (const shape of [
+      'straight',
+      'inner_left',
+      'inner_right',
+      'outer_left',
+      'outer_right',
+    ] as const) {
+      for (const half of ['bottom', 'top'] as const) {
+        for (const facing of ['north', 'east', 'south', 'west'] as const) {
+          const boxes = stairBoxes({ shape, half }, facing);
+          assert.ok(boxes.length >= 4);
+          const ySlices = new Set<number>();
+          for (const b of boxes) {
+            assert.ok(b.from[0] < b.to[0] && b.from[1] < b.to[1] && b.from[2] < b.to[2]);
+            assert.ok(
+              b.from[0] >= 0 &&
+                b.to[0] <= 16 &&
+                b.from[1] >= 0 &&
+                b.to[1] <= 16 &&
+                b.from[2] >= 0 &&
+                b.to[2] <= 16,
+            );
+            ySlices.add(b.from[1]);
+          }
+          assert.deepEqual(
+            [...ySlices].sort((a, b) => a - b),
+            [0, 4, 8, 12],
+          );
+          const capY = half === 'top' ? 12 : 0;
+          const caps = boxes.filter((b) => b.from[1] === capY);
+          assert.deepEqual(
+            [caps.length, caps[0]!.from, caps[0]!.to],
+            [1, [0, capY, 0], [16, capY + 4, 16]],
+          );
+        }
+      }
+    }
 
-const testIntersectingValleysAndRakeSoffits = async (): Promise<void> => {
-  for (const reverse of [false, true]) {
-    const built = compileOne(makeIntersectingRoofsSource(reverse), `lwing_${reverse}.ashfox`);
-    const failed = built.audit.hardGates.filter((g) => !g.passed);
-    assert.equal(failed.length, 0, `reverse=${reverse} failed gates: ${JSON.stringify(failed)}`);
-    const stairs = built.grid.states.map(literal).filter((s) => s.includes('_stairs'));
-    assert.ok(
-      stairs.some((s) => s.includes('shape=inner_left')) &&
-        stairs.some((s) => s.includes('shape=inner_right')),
-      `reverse=${reverse} must promote valley miters`,
-    );
-    assert.ok(
-      stairs.some((s) => s.includes('half=top')),
-      `reverse=${reverse} must emit half=top under-rake soffit stairs`,
-    );
-    const [w, _h, d] = built.grid.size;
-    // Hall west gable wall should sit on x=2 (min[0] + overhang=1), with rake soffits on x=1 under slope stairs.
-    const gableWallState = literal(built.grid.states[built.grid.voxels[(6 * d + 5) * w + 2]!]!);
-    assert.equal(gableWallState, 'minecraft:white_terracotta');
-    const rakeSoffitState = literal(built.grid.states[built.grid.voxels[(6 * d + 3) * w + 1]!]!);
-    assert.ok(
-      rakeSoffitState.includes('half=top') && rakeSoffitState.includes('facing=north'),
-      `expected half=top rake soffit at west overhang (1,6,3), got ${rakeSoffitState}`,
-    );
-
-    const bundle = await exportStructureGltfResolved(
-      built,
-      `lwing_${reverse}`,
-      testStructureSource('lwing'),
-    );
-    const glb = bundle.files.find((f) => f.path.endsWith('.glb'));
-    assert.ok(glb?.kind === 'binary');
-    const rep = await validator.validateBytes(glb.data, {
-      externalResourceFunction: async () => {
-        throw new Error('GLB must be self-contained');
-      },
-    });
-    assert.equal(rep.issues.numErrors, 0, JSON.stringify(rep.issues));
-    assert.ok(assertGlbWindingMatchesNormals(glb.data, glb.path) > 0);
-  }
-};
-
-const testHipOuterCornersRemainIntact = (): void => {
-  const src = `ashfox 1
-structure hip_hut { import "std/asset/furniture/pendant" as hanging;
-  size = (13b, 12b, 13b);
-  palette {
-    wall = stone_bricks;
-    floor = oak_planks;
-    stair = spruce_stairs;
-    ridge = spruce_slab(type = bottom);
-    door = oak_door(facing = north, half = lower, hinge = left, open = false);
-  }
-  floor f0 {
-    at = 0b; height = 5b;
-    room hall { from = (2b, 2b); size = (9b, 9b); kind = living; plinth = wall; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } place room_lamp { asset = hanging; } } }
-    facade hall.south { door { at = center; size = (1b, 2b); block = door; } }
-  }
-  roof { on = hall; style = hip; axis = x; overhang = 1b; pitch = standard; stair = stair; ridge = ridge; under_eave = true; }
-}`;
-  const built = compileOne(src, 'hip.ashfox');
-  const failed = built.audit.hardGates.filter((g) => !g.passed);
-  assert.equal(failed.length, 0, JSON.stringify(failed));
-  const stairs = built.grid.states.map(literal).filter((s) => s.includes('_stairs'));
-  assert.ok(
-    stairs.some((s) => s.includes('shape=outer_left') || s.includes('shape=outer_right')),
-    'hip roof corners must resolve to outer_left/outer_right',
-  );
-};
-
-const testTrimDoesNotPolluteValley = (): void => {
-  const src = `ashfox 1
-structure contrasting_trim { import "std/asset/furniture/pendant" as hanging;
-  size = (17b, 17b, 17b);
-  palette {
-    wall = white_terracotta;
-    stone = stone_bricks;
-    floor = oak_planks;
-    stair = deepslate_tile_stairs;
-    trim = spruce_stairs;
-    ridge = deepslate_tile_slab(type = bottom);
-    door = oak_door(facing = north, half = lower, hinge = left, open = false);
-    glass = glass_pane;
-  }
-  floor f0 {
-    at = 0b; height = 5b;
-    room hall { from = (1b, 2b); size = (7b, 11b); kind = living; plinth = stone; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } place room_lamp { asset = hanging; } } }
-    room loft { from = (7b, 2b); size = (7b, 9b); kind = bedroom; plinth = stone; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } place room_lamp { asset = hanging; } } }
-    facade hall.south { arch { at = 3b; size = (2b, 3b); } }
-    facade hall.north { window { at = center; size = (2b, 2b); y_offset = 1b; glass = glass; } }
-    facade hall.west { window { at = center; size = (2b, 2b); y_offset = 1b; glass = glass; } }
-    facade loft.north { window { at = center; size = (2b, 2b); y_offset = 1b; glass = glass; } }
-    facade loft.south { door { at = center; size = (1b, 2b); block = door; } }
-  }
-  roof { from = (0b, 5b, 1b); to = (7b, 13b, 13b); style = gable; axis = x; overhang = 0b; pitch = standard; stair = stair; trim = trim; ridge = ridge; gable = wall; under_eave = true; }
-  roof { on = loft; style = gable; axis = z; overhang = 1b; pitch = standard; stair = stair; trim = trim; ridge = ridge; gable = wall; under_eave = true; }
-}`;
-  const built = compileOne(src, 'trim_valley.ashfox');
-  const failed = built.audit.hardGates.filter((g) => !g.passed);
-  assert.equal(failed.length, 0, JSON.stringify(failed));
-  const stairs = built.grid.states.map(literal).filter((s) => s.includes('spruce_stairs'));
-  assert.ok(
-    stairs.every((s) => !s.includes('inner_left') && !s.includes('inner_right')),
-    `contrasting trim_stair must not become an inner valley corner: ${JSON.stringify(stairs)}`,
-  );
-};
-
-const testNarrowDormerAndQuartzBacking = (): void => {
-  const narrowSrc = `ashfox 1
-structure narrow_dormer {
-  size = (5b, 10b, 3b);
-  palette {
-    wall = stone_bricks;
-    stair = spruce_stairs;
-    ridge = spruce_slab(type = bottom);
-    glass = glass_pane;
-  }
-  roof {
-    from = (0b, 2b, 0b); to = (4b, 8b, 2b); style = gable; axis = x; overhang = 0b; pitch = standard; stair = stair; ridge = ridge; gable = wall;
-    dormer { wall = north; offset = 0b; size = (3b, 3b); window = glass; }
-  }
-}`;
-  const narrow = compileOne(narrowSrc, 'narrow_dormer.ashfox');
-  assert.ok(narrow.grid.voxels.some((v) => v > 0));
-
-  const quartzSrc = `ashfox 1
-structure quartz_valleys { import "std/asset/furniture/pendant" as hanging;
-  size = (17b, 17b, 17b);
-  palette {
-    wall = quartz_block;
-    floor = oak_planks;
-    stair = quartz_stairs;
-    ridge = quartz_slab(type = bottom);
-    purpur_stair = purpur_stairs;
-    purpur_ridge = purpur_slab(type = bottom);
-    door = oak_door(facing = north, half = lower, hinge = left, open = false);
-  }
-  floor f0 {
-    at = 0b; height = 5b;
-    room hall { from = (2b, 2b); size = (13b, 7b); kind = living; plinth = wall; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } place room_lamp { asset = hanging; } } }
-    room wing { from = (6b, 8b); size = (7b, 6b); kind = bedroom; plinth = wall; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } place room_lamp { asset = hanging; } } }
-    facade wing.south { door { at = center; size = (1b, 2b); block = door; } }
-    facade hall.south { arch { at = 6b; size = (2b, 3b); } }
-  }
-  roof { on = hall; style = gable; axis = x; overhang = 1b; pitch = standard; stair = stair; ridge = ridge; gable = wall; }
-  roof { on = wing; style = gable; axis = z; overhang = 1b; pitch = standard; stair = purpur_stair; ridge = purpur_ridge; gable = wall; }
-}`;
-  const quartz = compileOne(quartzSrc, 'quartz_valleys.ashfox');
-  assert.ok(
-    !quartz.grid.states.map(literal).includes('minecraft:quartz'),
-    'quartz_stairs must map to quartz_block',
-  );
-  assert.ok(
-    !quartz.grid.states.map(literal).includes('minecraft:purpur'),
-    'purpur_stairs must map to purpur_block',
-  );
-};
-
-const testShallowBottomRakeAndParallelOuterCorner = (): void => {
-  const shallowSrc = `ashfox 1
-structure shallow_y0 {
-  size = (7b, 8b, 7b);
-  palette {
-    wall = stone_bricks;
-    stair = spruce_stairs;
-    ridge = spruce_slab(type = bottom);
-  }
-  roof { from = (1b, 0b, 1b); to = (5b, 6b, 5b); style = gable; axis = x; overhang = 1b; pitch = shallow; stair = stair; ridge = ridge; gable = wall; under_eave = true; }
-}`;
-  const shallow = compileOne(shallowSrc, 'shallow_y0.ashfox');
-  assert.ok(shallow.grid.voxels.some((v) => v > 0));
-
-  const outerSrc = `ashfox 1
-structure parallel_outer {
-  size = (5b, 4b, 5b);
-  palette {
-    stair_n = spruce_stairs(facing = north, half = bottom);
-    stair_e = spruce_stairs(facing = east, half = bottom);
-  }
-  set { at = (2b, 1b, 2b); block = stair_n; }
-  set { at = (2b, 1b, 1b); block = stair_e; }
-  set { at = (2b, 1b, 3b); block = stair_n; }
-}`;
-  const outer = compileOne(outerSrc, 'parallel_outer.ashfox');
-  const [w, _h, d] = outer.grid.size;
-  const centerState = literal(outer.grid.states[outer.grid.voxels[(1 * d + 2) * w + 2]!]!);
-  assert.ok(
-    centerState.includes('shape=outer_right'),
-    `expected outer_right with parallel rear stair, got ${centerState}`,
-  );
-};
-
-const testTranslatedPrefabIntersectingRoofs = (): void => {
-  const modSrc = `ashfox 1
-module roof_mod {
-  palette {
-    wall = stone_bricks;
-    stair = spruce_stairs;
-    ridge = spruce_slab(type = bottom);
-  }
-  export prefab RaisedRoofs {
-    roof { from = (1b, 1b, 1b); to = (9b, 5b, 7b); style = gable; axis = x; overhang = 0b; pitch = standard; stair = stair; ridge = ridge; gable = wall; }
-    roof { from = (3b, 1b, 3b); to = (7b, 5b, 11b); style = gable; axis = z; overhang = 0b; pitch = standard; stair = stair; ridge = ridge; gable = wall; }
-  }
-}`;
-  const rootSrc = `ashfox 1
-structure translated_prefab {
-  import "./roof_mod.ashfox" as rm;
-  size = (12b, 18b, 13b);
-  place rm.RaisedRoofs { at = (0b, 10b, 0b); rotate = 0; }
-}`;
-  const units = new Map<string, StructureSourceUnit>([
-    ['./roof_mod.ashfox', parseStructureSource(modSrc, './roof_mod.ashfox')],
-    ['translated_prefab.ashfox', parseStructureSource(rootSrc, 'translated_prefab.ashfox')],
-  ]);
-  const built = compileStructureUnits(
-    testStructureCatalog,
-    'translated_prefab.ashfox',
-    units,
-    {},
-    relPosix,
-  );
-  const stairs = built.grid.states.map(literal).filter((s) => s.includes('_stairs'));
-  assert.ok(
-    stairs.some((s) => s.includes('shape=inner_left')) &&
-      stairs.some((s) => s.includes('shape=inner_right')),
-    `translated prefab roofs must preserve valley miters: ${JSON.stringify(stairs)}`,
-  );
-  const [w, _h, d] = built.grid.size;
-  const ridgeState = literal(built.grid.states[built.grid.voxels[(13 * d + 10) * w + 5]!]!);
-  assert.equal(
-    ridgeState,
-    'minecraft:spruce_slab[type=bottom]',
-    `expected ridge at y=13, got ${ridgeState}`,
-  );
-};
-
-const testHipRidgeSpans = (): void => {
-  const ridge = 'minecraft:stone';
-  const stair = 'minecraft:oak_stairs';
-  const check = (width: number, depth: number, crest: IntVec3[], maxY = 2): void => {
-    const writes: IntVec3[] = [];
-    const ridges: IntVec3[] = [];
-    emitHipPyramid(
-      'standard',
-      stair,
-      ridge,
-      [0, 0, 0],
-      [width - 1, maxY, depth - 1],
-      (x, y, z, state) => {
-        writes.push([x, y, z]);
-        if (toLiteral(state) === ridge) ridges.push([x, y, z]);
-        else assert.ok(toLiteral(state).startsWith(stair));
-      },
-      (state) => ({
-        state: asState(state),
-        assetAlias: null,
-        definition: testStructureCatalog.blocks.get(state.replace('minecraft:', '').split('[')[0]!)
-          ?.value,
-      }),
-      'hip.ashfox',
-    );
-    const backing = crest.map(([x, y, z]) => [x, y - 1, z]);
-    assert.deepEqual(ridges, [...backing, ...crest], `${width}x${depth} ridge and backing`);
-    assert.deepEqual(
-      writes.filter(([, y]) => y === 2),
-      crest,
-    );
-  };
-  check(7, 5, [
-    [2, 2, 2],
-    [3, 2, 2],
-    [4, 2, 2],
-  ]);
-  check(5, 7, [
-    [2, 2, 2],
-    [2, 2, 3],
-    [2, 2, 4],
-  ]);
-  check(5, 5, [[2, 2, 2]]);
-  check(4, 7, []);
-  check(5, 7, [], 1);
-};
-
-const testDormerColumns = (): void => {
-  const spans = [[7], [6, 7], [6, 7, 8], [5, 6, 7, 8]];
-  for (const wall of ['north', 'south', 'west', 'east'] as const) {
-    const alongX = wall === 'north' || wall === 'south';
-    const depth = wall === 'north' || wall === 'west' ? 1 : 11;
-    for (const expected of spans) {
-      const width = expected.length;
-      const ridge: number[] = [];
-      const windows: number[] = [];
-      emitRoof(
-        {
-          style: 'gable',
-          axis: alongX ? 'x' : 'z',
-          from: [0, 0, 0],
-          to: [12, 6, 12],
-          overhang: 1,
-          pitch: 'standard',
-          stair: 'stair',
-          ridge: 'ridge',
-          gable: 'wall',
-          blocks: testStructureCatalog.blocks,
-          access: {
-            blocks: testStructureCatalog.blocks,
-            canPlace: () => false,
-            inBounds: () => true,
-            isInsideRoom: () => false,
-            readVoxel: () => null,
-            forcePut: () => {},
-            prevRoofMaxY: () => -Infinity,
-          },
-          dormers: [{ wall, offset: 1, width, height: 2, windowBlock: 'glass' }],
-        },
-        new Map(),
-        (x, y, z, state) => {
-          if ((alongX ? z : x) !== depth) return;
-          const u = alongX ? x : z;
-          if (y === 2 && state.block === 'ridge') ridge.push(u);
-          if (y === 1 && state.block === 'glass') windows.push(u);
-        },
-        () => {},
-        (state) => ({
-          state: asState(state),
-          assetAlias: null,
-          definition: testStructureCatalog.blocks.get(
-            state.replace('minecraft:', '').split('[')[0]!,
-          )?.value,
-        }),
-        'roof',
-      );
-      assert.deepEqual(ridge, expected, `${wall} ridge width ${width}`);
+    // 3. Intersecting valleys, rake soffits & GLB winding validation
+    for (const reverse of [false, true]) {
+      const built = compileOne(lWingSource(reverse), `lwing_${reverse}.ashfox`);
       assert.deepEqual(
-        windows,
-        width < 3 ? expected : expected.slice(1, -1),
-        `${wall} glass width ${width}`,
+        built.audit.hardGates.filter((g) => !g.passed),
+        [],
+      );
+      const stairs = built.grid.states.map(literal).filter((s) => s.includes('_stairs'));
+      assert.ok(
+        stairs.some((s) => s.includes('shape=inner_left')) &&
+          stairs.some((s) => s.includes('shape=inner_right')) &&
+          stairs.some((s) => s.includes('half=top')),
+      );
+      const [w, , d] = built.grid.size;
+      assert.equal(
+        literal(built.grid.states[built.grid.voxels[(6 * d + 5) * w + 2]!]!),
+        'minecraft:white_terracotta',
+      );
+      const rake = literal(built.grid.states[built.grid.voxels[(6 * d + 3) * w + 1]!]!);
+      assert.ok(rake.includes('half=top') && rake.includes('facing=north'));
+      const glb = (
+        await exportStructureGltfResolved(built, `lwing_${reverse}`, testStructureSource('lwing'))
+      ).files.find((f) => f.path.endsWith('.glb'));
+      assert.ok(glb?.kind === 'binary');
+      const rep = await validator.validateBytes(glb.data, {
+        externalResourceFunction: async () => {
+          throw new Error('GLB must be self-contained');
+        },
+      });
+      assert.ok(
+        rep.issues.numErrors === 0 && assertGlbWindingMatchesNormals(glb.data, glb.path) > 0,
       );
     }
-  }
-};
 
-const main = async (): Promise<void> => {
-  testDormerColumns();
-  testStairBoxesNoDegenerateAndWatertight();
-  await testIntersectingValleysAndRakeSoffits();
-  testHipOuterCornersRemainIntact();
-  testHipRidgeSpans();
-  testTrimDoesNotPolluteValley();
-  testNarrowDormerAndQuartzBacking();
-  testShallowBottomRakeAndParallelOuterCorner();
-  testTranslatedPrefabIntersectingRoofs();
-  console.log('ashfox roof watertightness, valley miter, and rake soffit tests ok');
-};
+    // 4. Hip outer corners, ridge spans & contrasting trim valley isolation
+    const hip = compileOne(
+      'ashfox 1\nstructure hip_hut { import "std/asset/furniture/pendant" as hanging; size = (13b, 12b, 13b); palette { wall = stone_bricks; floor = oak_planks; stair = spruce_stairs; ridge = spruce_slab(type = bottom); door = oak_door(facing = north, half = lower, hinge = left, open = false); } floor f0 { at = 0b; height = 5b; room hall { from = (2b, 2b); size = (9b, 9b); kind = living; plinth = wall; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } place room_lamp { asset = hanging; } } } facade hall.south { door { at = center; size = (1b, 2b); block = door; } } } roof { on = hall; style = hip; axis = x; overhang = 1b; pitch = standard; stair = stair; ridge = ridge; under_eave = true; } }',
+      'hip.ashfox',
+    );
+    assert.deepEqual(
+      hip.audit.hardGates.filter((g) => !g.passed),
+      [],
+    );
+    assert.ok(
+      hip.grid.states
+        .map(literal)
+        .some(
+          (s) =>
+            s.includes('_stairs') &&
+            (s.includes('shape=outer_left') || s.includes('shape=outer_right')),
+        ),
+    );
 
-registerTest(main());
+    for (const [w, d, crest, maxY] of [
+      [
+        7,
+        5,
+        [
+          [2, 2, 2],
+          [3, 2, 2],
+          [4, 2, 2],
+        ],
+        2,
+      ],
+      [
+        5,
+        7,
+        [
+          [2, 2, 2],
+          [2, 2, 3],
+          [2, 2, 4],
+        ],
+        2,
+      ],
+      [5, 5, [[2, 2, 2]], 2],
+      [4, 7, [], 2],
+      [5, 7, [], 1],
+    ] as [number, number, IntVec3[], number][]) {
+      const writes: IntVec3[] = [],
+        ridges: IntVec3[] = [];
+      emitHipPyramid(
+        'standard',
+        'minecraft:oak_stairs',
+        'minecraft:stone',
+        [0, 0, 0],
+        [w - 1, maxY, d - 1],
+        (x, y, z, st) => {
+          writes.push([x, y, z]);
+          if (literal(st) === 'minecraft:stone') ridges.push([x, y, z]);
+          else assert.ok(literal(st).startsWith('minecraft:oak_stairs'));
+        },
+        resolveBlock,
+        'hip.ashfox',
+      );
+      assert.deepEqual(ridges, [...crest.map(([x, y, z]) => [x, y - 1, z]), ...crest]);
+      assert.deepEqual(
+        writes.filter(([, y]) => y === 2),
+        crest,
+      );
+    }
+
+    const trim = compileOne(
+      'ashfox 1\nstructure contrasting_trim { import "std/asset/furniture/pendant" as hanging; size = (17b, 17b, 17b); palette { wall = white_terracotta; stone = stone_bricks; floor = oak_planks; stair = deepslate_tile_stairs; trim = spruce_stairs; ridge = deepslate_tile_slab(type = bottom); door = oak_door(facing = north, half = lower, hinge = left, open = false); glass = glass_pane; } floor f0 { at = 0b; height = 5b; room hall { from = (1b, 2b); size = (7b, 11b); kind = living; plinth = stone; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } place room_lamp { asset = hanging; } } } room loft { from = (7b, 2b); size = (7b, 9b); kind = bedroom; plinth = stone; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } place room_lamp { asset = hanging; } } } facade hall.south { arch { at = 3b; size = (2b, 3b); } } facade hall.north { window { at = center; size = (2b, 2b); y_offset = 1b; glass = glass; } } facade hall.west { window { at = center; size = (2b, 2b); y_offset = 1b; glass = glass; } } facade loft.north { window { at = center; size = (2b, 2b); y_offset = 1b; glass = glass; } } facade loft.south { door { at = center; size = (1b, 2b); block = door; } } } roof { from = (0b, 5b, 1b); to = (7b, 13b, 13b); style = gable; axis = x; overhang = 0b; pitch = standard; stair = stair; trim = trim; ridge = ridge; gable = wall; under_eave = true; } roof { on = loft; style = gable; axis = z; overhang = 1b; pitch = standard; stair = stair; trim = trim; ridge = ridge; gable = wall; under_eave = true; } }',
+      'trim_valley.ashfox',
+    );
+    assert.deepEqual(
+      trim.audit.hardGates.filter((g) => !g.passed),
+      [],
+    );
+    assert.ok(
+      trim.grid.states
+        .map(literal)
+        .filter((s) => s.includes('spruce_stairs'))
+        .every((s) => !s.includes('inner_left') && !s.includes('inner_right')),
+    );
+
+    // 5. Narrow dormer, quartz/purpur backing, shallow y=0 rake, parallel outer corner & translated prefab valleys
+    assert.ok(
+      compileOne(
+        'ashfox 1\nstructure narrow_dormer { size = (5b, 10b, 3b); palette { wall = stone_bricks; stair = spruce_stairs; ridge = spruce_slab(type = bottom); glass = glass_pane; } roof { from = (0b, 2b, 0b); to = (4b, 8b, 2b); style = gable; axis = x; overhang = 0b; pitch = standard; stair = stair; ridge = ridge; gable = wall; dormer { wall = north; offset = 0b; size = (3b, 3b); window = glass; } } }',
+        'narrow_dormer.ashfox',
+      ).grid.voxels.some((v) => v > 0),
+    );
+    const qStates = compileOne(
+      'ashfox 1\nstructure quartz_valleys { import "std/asset/furniture/pendant" as hanging; size = (17b, 17b, 17b); palette { wall = quartz_block; floor = oak_planks; stair = quartz_stairs; ridge = quartz_slab(type = bottom); purpur_stair = purpur_stairs; purpur_ridge = purpur_slab(type = bottom); door = oak_door(facing = north, half = lower, hinge = left, open = false); } floor f0 { at = 0b; height = 5b; room hall { from = (2b, 2b); size = (13b, 7b); kind = living; plinth = wall; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } place room_lamp { asset = hanging; } } } room wing { from = (6b, 8b); size = (7b, 6b); kind = bedroom; plinth = wall; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } place room_lamp { asset = hanging; } } } facade wing.south { door { at = center; size = (1b, 2b); block = door; } } facade hall.south { arch { at = 6b; size = (2b, 3b); } } } roof { on = hall; style = gable; axis = x; overhang = 1b; pitch = standard; stair = stair; ridge = ridge; gable = wall; } roof { on = wing; style = gable; axis = z; overhang = 1b; pitch = standard; stair = purpur_stair; ridge = purpur_ridge; gable = wall; } }',
+      'quartz_valleys.ashfox',
+    ).grid.states.map(literal);
+    assert.ok(!qStates.includes('minecraft:quartz') && !qStates.includes('minecraft:purpur'));
+    assert.ok(
+      compileOne(
+        'ashfox 1\nstructure shallow_y0 { size = (7b, 8b, 7b); palette { wall = stone_bricks; stair = spruce_stairs; ridge = spruce_slab(type = bottom); } roof { from = (1b, 0b, 1b); to = (5b, 6b, 5b); style = gable; axis = x; overhang = 1b; pitch = shallow; stair = stair; ridge = ridge; gable = wall; under_eave = true; } }',
+        'shallow_y0.ashfox',
+      ).grid.voxels.some((v) => v > 0),
+    );
+    const outer = compileOne(
+      'ashfox 1\nstructure parallel_outer { size = (5b, 4b, 5b); palette { stair_n = spruce_stairs(facing = north, half = bottom); stair_e = spruce_stairs(facing = east, half = bottom); } set { at = (2b, 1b, 2b); block = stair_n; } set { at = (2b, 1b, 1b); block = stair_e; } set { at = (2b, 1b, 3b); block = stair_n; } }',
+      'parallel_outer.ashfox',
+    );
+    assert.ok(
+      literal(
+        outer.grid.states[
+          outer.grid.voxels[(1 * outer.grid.size[2] + 2) * outer.grid.size[0] + 2]!
+        ]!,
+      ).includes('shape=outer_right'),
+    );
+
+    const modSrc =
+      'ashfox 1\nmodule roof_mod { palette { wall = stone_bricks; stair = spruce_stairs; ridge = spruce_slab(type = bottom); } export prefab RaisedRoofs { roof { from = (1b, 1b, 1b); to = (9b, 5b, 7b); style = gable; axis = x; overhang = 0b; pitch = standard; stair = stair; ridge = ridge; gable = wall; } roof { from = (3b, 1b, 3b); to = (7b, 5b, 11b); style = gable; axis = z; overhang = 0b; pitch = standard; stair = stair; ridge = ridge; gable = wall; } } }';
+    const pref = compileStructureUnits(
+      testStructureCatalog,
+      'translated_prefab.ashfox',
+      new Map<string, StructureSourceUnit>([
+        ['roof_mod.ashfox', parseStructureSource(modSrc, 'roof_mod.ashfox')],
+        [
+          'translated_prefab.ashfox',
+          parseStructureSource(
+            'ashfox 1\nstructure translated_prefab { import "./roof_mod.ashfox" as rm; size = (12b, 18b, 13b); place rm.RaisedRoofs { at = (0b, 10b, 0b); rotate = 0; } }',
+            'translated_prefab.ashfox',
+          ),
+        ],
+      ]),
+      {},
+      resolveRel,
+    );
+    const pStairs = pref.grid.states.map(literal).filter((s) => s.includes('_stairs'));
+    assert.ok(
+      pStairs.some((s) => s.includes('shape=inner_left')) &&
+        pStairs.some((s) => s.includes('shape=inner_right')),
+    );
+    assert.equal(
+      literal(
+        pref.grid.states[pref.grid.voxels[(13 * pref.grid.size[2] + 10) * pref.grid.size[0] + 5]!]!,
+      ),
+      'minecraft:spruce_slab[type=bottom]',
+    );
+    console.log('ashfox roof watertightness, valley miter, and rake soffit tests ok');
+  })(),
+);

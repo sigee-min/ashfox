@@ -1,14 +1,8 @@
-import { testStructureCatalog } from '../support/look';
-import { compileFurnishedRoom } from '../support/camera';
-import { furnitureFixture } from '../support/camera';
-
+import { compileFurnishedRoom, furnitureFixture } from '../support/camera';
 import { solidBoxFlags } from '../support/interior';
-import { cell } from '../support/blocks';
-
-import { publishReadonly } from '../../src/readonlyBuffer';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { BatchStore } from '../../src/compiler/structure/mesh/batch';
-import type { StructureGrid } from '../../src/compiler/structure/contract';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorRoomInput,
@@ -18,107 +12,26 @@ import {
   type SubVoxelBoxIR,
 } from '../../src/compiler/structure/interior/contract';
 import { emitInteriorBakedMeshes } from '../../src/compiler/structure/interior/mesh';
-
 import { compileStoryVignette } from '../../src/compiler/structure/interior/arrange/story';
+import { makeRoomGrid, roomOf } from './structfixture';
 
-const makeMinimalGrid = (room: InteriorRoomInput, ir: InteriorSubVoxelIR): StructureGrid => {
-  const [w, h, d] = [10, 6, 10];
-  return {
-    id: 'uv_test',
-    trim: testStructureCatalog.trim,
-    dataVersion: 3955,
-    size: [w, h, d],
-    density: 1,
-    seed: 1,
-    states: ['minecraft:air'].map(cell),
-    voxels: publishReadonly(new Int32Array(w * h * d)),
-    customTags: new Array(w * h * d).fill(null),
-    customPlacements: [],
-    rooms: [],
-    floors: [],
-    openings: [],
-    sockets: [],
-    hasRoofTrim: false,
-    roofCount: 0,
-    dormerCount: 0,
-    chimneyCount: 0,
-    semanticStats: {
-      roomCount: 1,
-      facadeCount: 0,
-      stairCount: 0,
-      weatheringCount: 0,
-      rawSetCount: 0,
+const makeMinimalGrid = (room: InteriorRoomInput, ir: InteriorSubVoxelIR) =>
+  makeRoomGrid(room, ir, { id: 'uv_test' });
+
+const baseRoom = (style_dna: StyleDna): InteriorRoomInput =>
+  roomOf({
+    room_id: 'uv_room',
+    kind: 'tavern',
+    style_dna,
+    architecture: {
+      floor_pattern: 'plank',
+      baseboard: 'trim',
+      wainscot: 'paneled',
+      ceiling: 'beamed',
     },
-    interiors: [
-      {
-        room_id: room.room_id,
-        input: room,
-        ir,
-        contact_ao_strength: 0.45,
-        sun_shafts: [],
-        window_panes: [],
-        nbt_lowering: {
-          data_version: 3955,
-          size: [w, h, d],
-          palette: ['minecraft:air'],
-          blocks: [],
-          clearance: {
-            min_headroom_b: 4,
-            blocked_opening_count: 0,
-            passed: true,
-          },
-        },
-        playable_meta: {
-          schema_version: 1,
-          room_id: room.room_id,
-          acoustic_space: 'timber_room',
-          hooks: [],
-          clear_path_cells: [],
-          walkable_ratio: 1,
-        },
-        audit: {
-          schema_version: 1,
-          passed: true,
-          score: 90,
-          grade: 'excellent',
-          hard_gates: [],
-          submetrics: [],
-          metrics: {
-            volume_feature_count: 0,
-            shell_layer_count: 5,
-            light_fixture_count: 0,
-            sunlit_opening_count: 0,
-            organic_calibration_delta: 0,
-            clear_path_ratio: 1,
-            min_headroom_b: 4,
-            comfortable_headroom_ratio: 1,
-            floating_block_count: 0,
-            blocked_opening_count: 0,
-            playable_hook_count: 0,
-          },
-        },
-        custom_mounts: [],
-      },
-    ],
-  };
-};
-
-const baseRoom = (style_dna: StyleDna): InteriorRoomInput => ({
-  room_id: 'uv_room',
-  kind: 'tavern',
-  style_dna,
-  architecture: {
-    floor_pattern: 'plank',
-    baseboard: 'trim',
-    wainscot: 'paneled',
-    ceiling: 'beamed',
-  },
-  bounds_from: [0, 0, 0],
-  bounds_to: [9, 5, 9],
-  openings: [],
-  volumes: [],
-  seed: 42,
-});
+    bounds_to: [9, 5, 9],
+    seed: 42,
+  });
 
 const assertQuadProportionalUvs = (
   batch: ReturnType<BatchStore['get']>,

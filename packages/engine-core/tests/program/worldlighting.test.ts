@@ -252,6 +252,8 @@ const run = async (): Promise<void> => {
   testLocalLighting();
   assertLightingRuntime();
   await assertDistrictLighting('plaza_ring');
-  console.log('world lighting plaza tests ok');
+  await assertDistrictLighting('crossroads');
+  await assertDistrictLighting('main_street');
+  console.log('world lighting tests ok');
 };
 registerTest(run());

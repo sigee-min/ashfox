@@ -1,108 +1,53 @@
 import assert from 'node:assert/strict';
-import { parseHooksSource } from '../../src/hooks/parse';
 import { parseStructureSource, parseVfxSource, parseWorldSource, WorldInputError } from '../../src';
+import { parseHooksSource } from '../../src/hooks/parse';
 import { validateAssetDeclarations } from '../../src/project/directory/declarations';
 import { parseAssetSource } from '../../src/project/program/asset/parse';
 import { parseSpriteSource } from '../../src/project/sprite/source';
 
 const failWorldSyntax = (err: unknown): boolean =>
   err instanceof WorldInputError && err.detail.code === 'world.syntax';
-
-const wrapWorld = (body: string, extraImports = ''): string => `ashfox 1
-world hardcut_probe {
-  ${extraImports}
-  terrain { size = 128u; chunk_size = 64u; seed = 3; }
-  region core { landform = continent; at = (0, 0); radius = 60; elevation = 32; climate = temperate; }
-  ${body}
-}`;
-
+const wrapWorld = (body: string, extraImports = '') =>
+  `ashfox 1\nworld hardcut_probe { ${extraImports} terrain { size = 128u; chunk_size = 64u; seed = 3; } region core { landform = continent; at = (0, 0); radius = 60; elevation = 32; climate = temperate; } ${body} }`;
 const HALL_IMPORT = 'import "./hall.ashfox" as hall;';
 
-// 1. World top-level legacy scalars (landform, climate, elevation) are rejected.
-for (const legacyLine of ['landform = basin;', 'climate = tundra;', 'elevation = 40;']) {
-  assert.throws(
-    () => parseWorldSource(wrapWorld(legacyLine), 'w.ashfox'),
-    failWorldSyntax,
-    `legacy top-level "${legacyLine}" must fail`,
-  );
-}
-
-// 2. World top-level legacy `place` statement is rejected (use `poi`).
-assert.throws(
-  () =>
-    parseWorldSource(
-      wrapWorld('place lantern as gate_lantern { at = (4, 4); facing = east; }'),
-      'w.ashfox',
-    ),
-  failWorldSyntax,
-  'legacy top-level place must fail',
-);
-
-// 3. World settlement legacy `place` and duplicate root `elevation` are rejected.
-assert.throws(
-  () =>
-    parseWorldSource(
-      wrapWorld(
-        'settlement s { at = (0, 0); radius = 12; place hall as a { offset = (0, 0, 0); } }',
-        HALL_IMPORT,
-      ),
-      'w.ashfox',
-    ),
-  failWorldSyntax,
-  'legacy settlement place must fail',
-);
-assert.throws(
-  () =>
-    parseWorldSource(
-      wrapWorld('settlement s { at = (0, 0); radius = 12; elevation = 24; }'),
-      'w.ashfox',
-    ),
-  failWorldSyntax,
-  'duplicate root settlement elevation must fail',
-);
-const validFlatten = parseWorldSource(
-  wrapWorld('settlement s { at = (0, 0); radius = 12; flatten { blend = 8; elevation = 24; } }'),
-  'w.ashfox',
-);
-assert.equal(validFlatten.settlements[0]!.flatten.elevation, 24);
-
-// 4. World `buildings { ... }` rejects all 6 legacy headers and accepts only canonical syntax.
-for (const badEntry of [
-  'place hall;',
-  'place hall main;',
-  'place hall as main;',
-  'place hall {}',
-  'hall main;',
-  'hall main { facing = east; }',
-]) {
-  assert.throws(
-    () =>
-      parseWorldSource(
-        wrapWorld(`settlement s { at = (0, 0); buildings { ${badEntry} } }`, HALL_IMPORT),
-        'w.ashfox',
-      ),
-    failWorldSyntax,
-    `legacy buildings entry "${badEntry}" must fail`,
-  );
-}
-
-const canonicalBuildings = parseWorldSource(
-  wrapWorld(
-    `settlement s {
-      at = (0, 0);
-      buildings {
-        hall;
-        hall as east_hall;
-        hall { facing = east; }
-        use offset_hall : hall { offset = (12, 0, 0); facing = west; }
-      }
-    }`,
+// 1. World legacy scalars, top-level/settlement place, root elevation & legacy buildings headers rejected.
+for (const [body, imp] of [
+  ['landform = basin;', ''],
+  ['climate = tundra;', ''],
+  ['elevation = 40;', ''],
+  ['place lantern as gate_lantern { at = (4, 4); facing = east; }', ''],
+  [
+    'settlement s { at = (0, 0); radius = 12; place hall as a { offset = (0, 0, 0); } }',
     HALL_IMPORT,
-  ),
-  'w.ashfox',
+  ],
+  ['settlement s { at = (0, 0); radius = 12; elevation = 24; }', ''],
+  ...[
+    'place hall;',
+    'place hall main;',
+    'place hall as main;',
+    'place hall {}',
+    'hall main;',
+    'hall main { facing = east; }',
+  ].map((b) => [`settlement s { at = (0, 0); buildings { ${b} } }`, HALL_IMPORT] as const),
+] as const) {
+  assert.throws(() => parseWorldSource(wrapWorld(body, imp), 'w.ashfox'), failWorldSyntax, body);
+}
+assert.equal(
+  parseWorldSource(
+    wrapWorld('settlement s { at = (0, 0); radius = 12; flatten { blend = 8; elevation = 24; } }'),
+    'w.ashfox',
+  ).settlements[0]!.flatten.elevation,
+  24,
 );
 assert.deepEqual(
-  canonicalBuildings.settlements[0]!.buildings.map((b) => [b.structure, b.alias, b.facingDeg]),
+  parseWorldSource(
+    wrapWorld(
+      'settlement s { at = (0, 0); buildings { hall; hall as east_hall; hall { facing = east; } use offset_hall : hall { offset = (12, 0, 0); facing = west; } } }',
+      HALL_IMPORT,
+    ),
+    'w.ashfox',
+  ).settlements[0]!.buildings.map((b) => [b.structure, b.alias, b.facingDeg]),
   [
     ['hall', 'hall', undefined],
     ['hall', 'east_hall', undefined],
@@ -110,44 +55,27 @@ assert.deepEqual(
     ['hall', 'offset_hall', 270],
   ],
 );
-
-// Explicit-only `buildings { ... }` preserves canonical village defaults (`plaza_ring` / `well`).
-const explicitOnlyBuildings = parseWorldSource(
-  wrapWorld(
-    'settlement s { at = (0, 0); buildings { use a : hall { at = (0, 0); } } }',
-    HALL_IMPORT,
-  ),
-  'w.ashfox',
+assert.deepEqual(
+  parseWorldSource(
+    wrapWorld(
+      'settlement s { at = (0, 0); buildings { use a : hall { at = (0, 0); } } }',
+      HALL_IMPORT,
+    ),
+    'w.ashfox',
+  ).settlements[0]!.village,
+  { plan: 'plaza_ring', center: 'well' },
 );
-assert.deepEqual(explicitOnlyBuildings.settlements[0]!.village, {
-  plan: 'plaza_ring',
-  center: 'well',
-});
 
-// 5. Consolidated `outputs` declarations across all domains (preserving java_block attributes).
-const modelBlockOutputs = parseAssetSource(
-  `ashfox 1
-model marker {
-  outputs {
-    glb;
-    java_block namespace = "demo" path = "props/marker";
-  }
-  settings { density = 16; forward = north; profile = prop; }
-}`,
+// 2. Consolidated outputs across model, world, sprite, vfx.
+const mBlock = parseAssetSource(
+  'ashfox 1\nmodel marker { outputs { glb; java_block namespace = "demo" path = "props/marker"; } settings { density = 16; forward = north; profile = prop; } }',
   'marker.ashfox',
 );
-assert.equal(modelBlockOutputs.diagnostics.length, 0);
-assert.equal(modelBlockOutputs.unit?.kind, 'asset');
-const validatedModelBlock = validateAssetDeclarations(
-  'model',
-  modelBlockOutputs.unit.outputs,
-  [],
-  'marker.ashfox',
+assert.ok(mBlock.diagnostics.length === 0 && mBlock.unit?.kind === 'asset');
+assert.deepEqual(
+  validateAssetDeclarations('model', mBlock.unit.outputs, [], 'marker.ashfox').outputs,
+  [{ format: 'glb' }, { format: 'java_block', namespace: 'demo', modelPath: 'props/marker' }],
 );
-assert.deepEqual(validatedModelBlock.outputs, [
-  { format: 'glb' },
-  { format: 'java_block', namespace: 'demo', modelPath: 'props/marker' },
-]);
 assert.throws(
   () =>
     validateAssetDeclarations(
@@ -158,22 +86,15 @@ assert.throws(
     ),
   /Unknown output attribute "encoding"/u,
 );
-
-const modelListOutputs = parseAssetSource(
-  `ashfox 1
-model marker {
-  outputs = [glb, bedrock];
-  settings { density = 16; forward = north; profile = prop; }
-}`,
+const mList = parseAssetSource(
+  'ashfox 1\nmodel marker { outputs = [glb, bedrock]; settings { density = 16; forward = north; profile = prop; } }',
   'marker.ashfox',
 );
-assert.equal(modelListOutputs.diagnostics.length, 0);
-assert.equal(modelListOutputs.unit?.kind, 'asset');
+assert.ok(mList.diagnostics.length === 0 && mList.unit?.kind === 'asset');
 assert.deepEqual(
-  modelListOutputs.unit.outputs.map((o) => o.format),
+  mList.unit.outputs.map((o) => o.format),
   ['glb', 'bedrock'],
 );
-
 assert.deepEqual(
   parseWorldSource(wrapWorld('outputs = [glb];'), 'w.ashfox').outputs.map((o) => o.format),
   ['glb'],
@@ -181,173 +102,101 @@ assert.deepEqual(
 assert.deepEqual(parseWorldSource(wrapWorld('outputs { glb; }'), 'w.ashfox').outputs, [
   { format: 'glb', attributes: {} },
 ]);
-
-const spriteOut = parseSpriteSource(
-  `ashfox 1
-sprite icon {
-  outputs = [png];
-  profile = item;
-  canvas = (16px, 16px);
-}`,
-  'icon.ashfox',
+assert.deepEqual(
+  parseSpriteSource(
+    'ashfox 1\nsprite icon { outputs = [png]; profile = item; canvas = (16px, 16px); }',
+    'icon.ashfox',
+  ).outputs,
+  [{ format: 'png', attributes: {} }],
 );
-assert.deepEqual(spriteOut.outputs, [{ format: 'png', attributes: {} }]);
-
-const vfxOut = parseVfxSource(
-  `ashfox 1
-vfx spark {
-  outputs = [glb];
-  duration = 0.5s;
-  fps = 30;
-  loop = once;
-  palette P { core = #ffffff; mid = #ffaa00; edge = #882200; smoke = #222222; }
-  element r : ring { time = 0s..0.4s; blend = additive; radius = 1u..4u; segments = 12; }
-}`,
-  'spark.ashfox',
+assert.deepEqual(
+  parseVfxSource(
+    'ashfox 1\nvfx spark { outputs = [glb]; duration = 0.5s; fps = 30; loop = once; palette P { core = #ffffff; mid = #ffaa00; edge = #882200; smoke = #222222; } element r : ring { time = 0s..0.4s; blend = additive; radius = 1u..4u; segments = 12; } }',
+    'spark.ashfox',
+  ).outputs,
+  [{ format: 'glb', attributes: {} }],
 );
-assert.deepEqual(vfxOut.outputs, [{ format: 'glb', attributes: {} }]);
 
-// 6. Structure legacy `glass_color` alias is rejected; `stained_glass_color` is accepted.
-const structWithGlass = (key: string): string => `ashfox 1
-structure chapel {
-  size = (9b, 7b, 9b);
-  palette { wall = stone_bricks; glass = glass_pane; }
-  floor ground {
-    at = 0b;
-    height = 5b;
-    room nave { from = (1b, 1b); size = (7b, 7b); kind = hall; floor = wall; wall = wall; ceiling = wall; }
-    facade nave.south {
-      window { at = center; size = (1b, 2b); glass = glass; ${key} = "#4488cc"; }
-    }
-  }
-}`;
-assert.throws(
-  () => parseStructureSource(structWithGlass('glass_color'), 'chapel.ashfox'),
-  /glass_color|stained_glass_color/,
-  'legacy glass_color alias must be rejected',
-);
-const validStained = parseStructureSource(structWithGlass('stained_glass_color'), 'chapel.ashfox');
-assert.equal(validStained.kind, 'structure');
+// 3. Structure legacy syntax hard cuts & canonical replacements.
+const structWithGlass = (key: string) =>
+  `ashfox 1\nstructure chapel { size = (9b, 7b, 9b); palette { wall = stone_bricks; glass = glass_pane; } floor ground { at = 0b; height = 5b; room nave { from = (1b, 1b); size = (7b, 7b); kind = hall; floor = wall; wall = wall; ceiling = wall; } facade nave.south { window { at = center; size = (1b, 2b); glass = glass; ${key} = "#4488cc"; } } } }`;
+const structWithDna = (dna: string) =>
+  `ashfox 1\nstructure hall { size = (9b, 6b, 9b); palette { wall = oak_planks; } floor f { at = 0b; height = 4b; room main { from = (1b, 1b); size = (7b, 7b); floor = wall; wall = wall; interior { ${dna} } } } }`;
 
-// 7. Structure interior legacy `dna = { ... };` map assignment is rejected; `dna { ... }` block is accepted.
-const structWithDna = (dnaLine: string): string => `ashfox 1
-structure hall {
-  size = (9b, 6b, 9b);
-  palette { wall = oak_planks; }
-  floor f {
-    at = 0b;
-    height = 4b;
-    room main {
-      from = (1b, 1b);
-      size = (7b, 7b);
-      floor = wall;
-      wall = wall;
-      interior {
-        ${dnaLine}
-      }
-    }
-  }
-}`;
-assert.throws(
-  () => parseStructureSource(structWithDna('dna = { arch = rustic; };'), 'hall.ashfox'),
-  /interior block|dna/,
-  'legacy dna = { ... } map assignment must be rejected',
+for (const [src, rx] of [
+  [structWithGlass('glass_color'), /glass_color|stained_glass_color/],
+  [structWithDna('dna = { arch = rustic; };'), /interior block|dna/],
+  [
+    'ashfox 1\ncompound hamlet { size = (10b, 6b, 10b); palette { w = stone_bricks; } set { at = (0b, 0b, 0b); block = w; } }',
+    /structure|module/,
+  ],
+  [
+    'ashfox 1\nstructure hamlet { import "./hut.ashfox" as hut; size = (10b, 6b, 10b); compound_place hut { at = (0b, 0b, 0b); rotate = 0; } }',
+    /compound_place/,
+  ],
+  [
+    'ashfox 1\nstructure h { size = (5b, 5b, 5b); palette { w = stone_bricks; } layer { at = 0b; at = (0b, 0b); rows = ["w"]; map { w = w; } } }',
+    /layer/,
+  ],
+  [
+    'ashfox 1\nstructure h { size = (9b, 6b, 9b); interior main { dna { arch = rustic; } } }',
+    /interior/,
+  ],
+  [structWithDna('room = "main"; dna { arch = rustic; }'), /interior block|assign/],
+  [
+    structWithDna('dna { arch = scifi; } lighting { kind = strip_light; color = "#4ce8ff"; }'),
+    /contact_ao_strength|kind/,
+  ],
+  [
+    'ashfox 1\nstructure s { import "./prop.ashfox" as prop; size = (5b, 5b, 5b); palette { p = asset(prop); } set { at = (1b, 1b, 1b); block = p; } }',
+    /explicit fallback blockstate/,
+  ],
+] as const) {
+  assert.throws(() => parseStructureSource(src, 'h.ashfox'), rx, src.slice(0, 60));
+}
+assert.equal(
+  parseStructureSource(structWithGlass('stained_glass_color'), 'chapel.ashfox').kind,
+  'structure',
 );
 const validDna = parseStructureSource(structWithDna('dna { arch = rustic; }'), 'hall.ashfox');
-const firstFloor = validDna.ops[0];
-assert.equal(firstFloor?.op, 'floor');
-assert.equal(firstFloor?.ops[0]?.op, 'room');
-assert.equal(firstFloor?.ops[0]?.interior?.room, 'main');
-
-// 8. Compound top-level kind and compound_place op are rejected (#29, #30).
-assert.throws(
-  () =>
-    parseStructureSource(
-      'ashfox 1\ncompound hamlet {\n  size = (10b, 6b, 10b);\n  palette { w = stone_bricks; }\n  set { at = (0b, 0b, 0b); block = w; }\n}',
-      'hamlet.ashfox',
-    ),
-  /structure|module/,
+assert.ok(
+  validDna.ops[0]?.op === 'floor' &&
+    validDna.ops[0].ops[0]?.op === 'room' &&
+    validDna.ops[0].ops[0].interior?.room === 'main',
 );
 assert.equal(
+  parseStructureSource(
+    structWithDna(
+      'dna { arch = scifi; } architecture { molding = strip_light; strip_light_color = "#4ce8ff"; } lighting { contact_ao_strength = 0.4; }',
+    ),
+    'h.ashfox',
+  ).kind,
+  'structure',
+);
+
+// 4. Asset & hooks hard cuts (surface slot/atlas, damage_state, compound, mc_block).
+for (const src of [
+  'ashfox 1\nmodule m { export resource S : surface_contract { slot tint: unit; material = opaque; } }',
+  'ashfox 1\nmodule m { export resource S : surface_contract { atlas { size = (16px, 16px); } material = opaque; } }',
+  'ashfox 1\nmodel crate { damage_state { state = damaged; } }',
+]) {
+  assert.ok(parseAssetSource(src, 'm.ashfox').diagnostics.length > 0, src);
+}
+assert.equal(
   parseHooksSource(
-    'ashfox 1\ncompound hamlet {\n  anchor a : std.entry { at = (0, 0, 0); }\n}',
+    'ashfox 1\ncompound hamlet { anchor a : std.entry { at = (0, 0, 0); } }',
     'h.ashfox',
   ).ok,
   false,
 );
-assert.throws(
-  () =>
-    parseStructureSource(
-      'ashfox 1\nstructure hamlet {\n  import "./hut.ashfox" as hut;\n  size = (10b, 6b, 10b);\n  compound_place hut { at = (0b, 0b, 0b); rotate = 0; }\n}',
-      'hamlet.ashfox',
-    ),
-  /compound_place/,
+assert.equal(
+  parseHooksSource(
+    'ashfox 1\nstructure s { target chest_a { minecraft = "minecraft:chest[facing=south]"; } }',
+    's.ashfox',
+    { allowHostStatements: true },
+  ).ok,
+  true,
 );
-
-// 9. Legacy structure `layer` op and standalone `interior` / `room = ...` are rejected (#31, #32).
-assert.throws(
-  () =>
-    parseStructureSource(
-      'ashfox 1\nstructure h {\n  size = (5b, 5b, 5b);\n  palette { w = stone_bricks; }\n  layer { at = 0b; at = (0b, 0b); rows = ["w"]; map { w = w; } }\n}',
-      'h.ashfox',
-    ),
-  /layer/,
-);
-assert.throws(
-  () =>
-    parseStructureSource(
-      'ashfox 1\nstructure h {\n  size = (9b, 6b, 9b);\n  interior main { dna { arch = rustic; } }\n}',
-      'h.ashfox',
-    ),
-  /interior/,
-);
-assert.throws(
-  () =>
-    parseStructureSource(
-      structWithDna('room = "main";\n        dna { arch = rustic; }'),
-      'h.ashfox',
-    ),
-  /interior block|assign/,
-);
-
-// 10. Duplicate interior strip_light authority in `lighting` is rejected; `architecture` is canonical (#33).
-assert.throws(
-  () =>
-    parseStructureSource(
-      structWithDna(
-        'dna { arch = scifi; }\n        lighting { kind = strip_light; color = "#4ce8ff"; }',
-      ),
-      'h.ashfox',
-    ),
-  /contact_ao_strength|kind/,
-);
-const validStrip = parseStructureSource(
-  structWithDna(
-    'dna { arch = scifi; }\n        architecture { molding = strip_light; strip_light_color = "#4ce8ff"; }\n        lighting { contact_ao_strength = 0.4; }',
-  ),
-  'h.ashfox',
-);
-assert.equal(validStrip.kind, 'structure');
-
-// 11. Dead surface `slot` and `surface contract` `atlas` sub-block are rejected (#34, #35).
-const slotContract = parseAssetSource(
-  'ashfox 1\nmodule m {\n  export resource S : surface_contract {\n    slot tint: unit;\n    material = opaque;\n  }\n}',
-  'm.ashfox',
-);
-assert.ok(slotContract.diagnostics.length > 0, 'surface contract slot must be rejected');
-const atlasContract = parseAssetSource(
-  'ashfox 1\nmodule m {\n  export resource S : surface_contract {\n    atlas { size = (16px, 16px); }\n    material = opaque;\n  }\n}',
-  'm.ashfox',
-);
-assert.ok(atlasContract.diagnostics.length > 0, 'surface contract atlas block must be rejected');
-
-// 12. Only target blocks can override a hook.
-const mcAssign = parseHooksSource(
-  'ashfox 1\nstructure s {\n  target chest_a { minecraft = "minecraft:chest[facing=south]"; }\n}',
-  's.ashfox',
-  { allowHostStatements: true },
-);
-assert.equal(mcAssign.ok, true);
 for (const legacyMc of [
   'mc_block chest_a = "minecraft:chest";',
   'anchor chest_a : std.entry { mc_block = "minecraft:chest"; }',
@@ -356,27 +205,12 @@ for (const legacyMc of [
   'mc_block chest_a { state = "minecraft:chest"; }',
   'mc_block chest_a { block = "minecraft:chest"; }',
 ]) {
-  const res = parseHooksSource(`ashfox 1\nstructure s {\n  ${legacyMc}\n}`, 's.ashfox', {
-    allowHostStatements: true,
-  });
-  assert.equal(res.ok, false, `legacy "${legacyMc}" must be rejected`);
+  assert.equal(
+    parseHooksSource(`ashfox 1\nstructure s { ${legacyMc} }`, 's.ashfox', {
+      allowHostStatements: true,
+    }).ok,
+    false,
+    legacyMc,
+  );
 }
-
-// 13. Top-level `damage_state` grammar in models is rejected (#38).
-const dsRes = parseAssetSource(
-  'ashfox 1\nmodel crate {\n  damage_state { state = damaged; }\n}',
-  'crate.ashfox',
-);
-assert.ok(dsRes.diagnostics.length > 0, 'top-level damage_state block must be rejected');
-
-// 14. Custom model palette `asset(alias)` requires explicit Minecraft fallback state (#45).
-assert.throws(
-  () =>
-    parseStructureSource(
-      'ashfox 1\nstructure s {\n  import "./prop.ashfox" as prop;\n  size = (5b, 5b, 5b);\n  palette { p = asset(prop); }\n  set { at = (1b, 1b, 1b); block = p; }\n}',
-      's.ashfox',
-    ),
-  /explicit fallback blockstate/,
-);
-
 console.log('dsl hard-cut parser tests ok');

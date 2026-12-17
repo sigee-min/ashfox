@@ -1,13 +1,16 @@
-import { asState } from '../support/blocks';
+import { asState, cell, literal } from '../support/blocks';
 import { stateKey as keyOf } from '../../src/project/structure/block';
-import { cell, literal } from '../support/blocks';
-import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
-import { compileStructureUnits, parseStructureSource } from '../../src/index';
+import type {
+  StructureOpeningMeta,
+  StructureRoomMeta,
+} from '../../src/compiler/structure/contract';
 import { cacheBlockState } from '../../src/compiler/structure/mesh/faceTexture';
 import { shapeBoxSpecs } from '../../src/compiler/structure/mesh/shapes';
+import { resolveOpeningConnections } from '../../src/compiler/structure/solver';
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 import { withBlockProperties } from '../../src/project/structure/state';
+import { compileStruct } from './structfixture';
 
 const walls = [
   ['north', 'south', 0, 1],
@@ -37,13 +40,7 @@ structure windward {
       .join('\n')}
   }
 }`;
-  return compileStructureUnits(
-    testStructureCatalog,
-    file,
-    new Map([[file, parseStructureSource(source, file)]]),
-    {},
-    () => file,
-  );
+  return compileStruct(source, file);
 };
 
 const checkMesh = (state: string, axis: 0 | 2, edge: number): void => {
@@ -87,3 +84,87 @@ checkDoors(1);
 checkDoors(1, 'left');
 checkDoors(1, 'right');
 assert.throws(() => compileDoors(1, 'middle'), /hinge/);
+
+// Stacked multi-floor doors and manual door blocks resolve distinct interactable connections.
+{
+  const built = compileStruct(
+    `ashfox 1 structure stacked_doors {
+      size = (12b, 10b, 7b); origin_y = -2b;
+      palette {
+        stone = stone_bricks;
+        door_lower = oak_door(facing = west, half = lower, hinge = left, open = false);
+        door_upper = oak_door(facing = west, half = upper, hinge = left, open = false);
+      }
+      floor ground {
+        at = 0b; height = 4b;
+        room entry { from = (1b, 1b); size = (5b, 5b); kind = living; floor = stone; wall = stone; ceiling = stone; }
+        room kitchen { from = (6b, 1b); size = (5b, 5b); kind = kitchen; floor = stone; wall = stone; ceiling = stone; }
+        facade entry.east { door { at = center; size = (1b, 2b); } }
+      }
+      floor upper {
+        at = 5b; height = 4b;
+        room landing { from = (1b, 1b); size = (5b, 5b); kind = living; floor = stone; wall = stone; ceiling = stone; }
+        room bedroom { from = (6b, 1b); size = (5b, 5b); kind = bedroom; floor = stone; wall = stone; ceiling = stone; }
+        facade landing.east { door { at = center; size = (1b, 2b); } }
+      }
+      set { at = (5b, 3b, 3b); block = door_lower; }
+      set { at = (5b, 4b, 3b); block = door_upper; }
+    }`,
+    'stacked.ashfox',
+  );
+  assert.deepEqual(
+    built.playableMeta.interactables.map(({ kind, position, connectsZones }) => ({
+      kind,
+      position,
+      connectsZones,
+    })),
+    [
+      { kind: 'door', position: [-0.5, 1, 0], connectsZones: ['entry', 'kitchen'] },
+      { kind: 'door', position: [-0.5, 3, 0], connectsZones: undefined },
+      { kind: 'door', position: [-0.5, 6, 0], connectsZones: ['landing', 'bedroom'] },
+    ],
+  );
+}
+
+// Octagon corner cutouts do not link doors and do not shadow later rooms.
+{
+  const tower: StructureRoomMeta = {
+    name: 'tower',
+    kind: 'hall',
+    acousticSpace: 'stone_hall',
+    from: [4, 1, 4],
+    to: [11, 5, 11],
+    enclosed: true,
+    shape: 'octagon',
+  };
+  const door = (
+    x: number,
+    z: number,
+    wall: StructureOpeningMeta['wall'],
+    y = 3,
+  ): StructureOpeningMeta => ({
+    kind: 'door',
+    room: 'hall',
+    wall,
+    from: [x, y, z],
+    to: [x, y + 1, z],
+  });
+  const links = (opening: StructureOpeningMeta, rooms: readonly StructureRoomMeta[] = [tower]) =>
+    resolveOpeningConnections([opening], rooms)[0]!.connectsRooms;
+  const corner = door(3, 4, 'east');
+  for (const [opening, expected] of [
+    [corner, undefined],
+    [door(3, 5, 'east'), undefined],
+    [door(3, 6, 'east'), ['hall', 'tower']],
+    [door(4, 7, 'east'), ['hall', 'tower']],
+    [door(3, 6, 'east', 6), undefined],
+    [door(11, 12, 'north'), undefined],
+    [door(9, 12, 'north'), ['hall', 'tower']],
+  ] as const) {
+    assert.deepEqual(links(opening), expected);
+  }
+  assert.deepEqual(
+    links(corner, [tower, { ...tower, name: 'annex', shape: 'rect', to: [5, 5, 5] }]),
+    ['hall', 'annex'],
+  );
+}
