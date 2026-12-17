@@ -10,7 +10,7 @@ import {
   type InteriorSunShaftQuad,
   type OpeningGlazingBox,
 } from './contract';
-import type { TranslucentWindowPane } from './types';
+import type { TranslucentWindowPane } from './contract';
 import { flatGlazing } from './glazing';
 
 const INWARD_VEC: Readonly<Record<CardinalFacing, Vec3>> = {

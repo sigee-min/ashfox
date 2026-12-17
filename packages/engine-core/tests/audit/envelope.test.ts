@@ -18,7 +18,6 @@ import {
 import { analyzeCirculation } from '../../src/audit/structure/circulation';
 import { analyzeEnclosure } from '../../src/audit/structure/enclosure';
 import { buildPaletteMeta } from '../../src/audit/structure/paletteMeta';
-import { evaluateGridStairGates } from '../../src/audit/structure/stairGates';
 import { analyzeRoofWatertightness } from '../../src/audit/structure/watertight';
 import { classifyRoomCell } from '../../src/compiler/structure/ops/octagon';
 import type { IntVec3 } from '../../src/project/structure/contract';
@@ -277,28 +276,27 @@ const testStairApproaches = (grid: StructureGrid): void => {
     [5, 7, 5],
     [6, 11, 6],
   ] as const;
-  const result = evaluateGridStairGates(
-    {
-      ...grid,
-      rooms: [room, upper],
-      stairs: [
-        {
-          id: 'steps',
-          style: 'straight',
-          inRoom: 'r',
-          facing: 'south',
-          exitFacing: 'south',
-          yFrom: 1,
-          yTo: 6,
-          stepCells: [],
-          entryCells,
-          exitCells,
-        },
-      ],
-    },
-    () => true,
-    () => true,
-  );
+  const withUpperFloor = changeVoxels(grid, [[[5, 6, 5], 'minecraft:stone_bricks']]);
+  const g = {
+    ...withUpperFloor,
+    rooms: [room, upper],
+    stairs: [
+      {
+        id: 'steps',
+        style: 'straight' as const,
+        inRoom: 'r',
+        facing: 'south' as const,
+        exitFacing: 'south' as const,
+        yFrom: 1,
+        yTo: 6,
+        stepCells: [],
+        entryCells,
+        exitCells,
+      },
+    ],
+  };
+  const paletteMeta = buildPaletteMeta(g.states);
+  const result = analyzeCirculation(g, paletteMeta, analyzeEnclosure(g, paletteMeta).interiorMask);
   assert.deepEqual(result.stairEntryBlocked, ['steps@(3,2,4)', 'steps@(4,2,5)', 'steps@(6,6,6)']);
   assert.deepEqual(result.stairExitBlocked, ['steps@(3,7,4)', 'steps@(4,7,5)', 'steps@(6,11,6)']);
 };

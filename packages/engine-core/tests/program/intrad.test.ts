@@ -12,7 +12,7 @@ import {
   bakeSubVoxelContactAo,
   resolveContactAoStrength,
 } from '../../src/compiler/structure/interior/contactAo';
-import { emitPlayableInteriorMeta } from '../../src/compiler/structure/interior/metaHooks';
+import { emitPlayableInteriorMeta } from '../../src/compiler/structure/interior/hooksBridge';
 import { lowerInteriorToVanillaNbt } from '../../src/compiler/structure/interior/nbtLower';
 import {
   generateInteriorSunShafts,

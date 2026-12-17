@@ -15,27 +15,29 @@ import type {
   SubVoxelBoxIR,
 } from '../../src/compiler/structure/interior/contract';
 import { evaluateInteriorAudit } from '../../src/compiler/structure/interior/audit';
-import { emitPlayableInteriorMeta } from '../../src/compiler/structure/interior/metaHooks';
-import { evaluateInteriorCirculationGates } from '../../src/compiler/structure/interior/circulation';
+import { emitPlayableInteriorMeta } from '../../src/compiler/structure/interior/hooksBridge';
 import { compileEvaluatedInteriors } from '../../src/compiler/structure/interior/compile';
 import { buildInteriorShell } from '../../src/compiler/structure/interior/shell';
 import { resolveStructuralOccupancy } from '../../src/compiler/structure/interior/occupancy';
 import { solveInteriorLayout } from '../../src/compiler/structure/interior/solver';
-import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/solverPath';
+import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/circulation';
 import { buildSculptedVolumes } from '../../src/compiler/structure/interior/volume';
 import { gridOccupancyQuery } from '../../src/compiler/structure/meta/blockPhysics';
 import { structureFrameOffset } from '../../src/compiler/structure/meta/frame';
-import { indexRoomFixtures } from '../../src/compiler/structure/interior/roomFixtures';
-import type {
-  StructureOpeningMeta,
-  StructureRoomMeta,
-  StructureStairMeta,
-} from '../../src/compiler/structure/contract';
+import type { StructureRoomMeta } from '../../src/compiler/structure/contract';
 import { resolveStructureUnitDesigns } from '../../src/compiler/structure/designResolve';
 import { createEvalState } from '../../src/compiler/structure/weather/weathering';
 import { decodeStructureNbt, parseStructureSource } from '../../src/index';
 import type { IntVec3 } from '../../src/project/structure/contract';
-import { snapshotOf, solidsOf, solveRoom, STEP, ceilingBeam, stairHall } from '../support/interior';
+import {
+  auditGatesOf,
+  snapshotOf,
+  solidsOf,
+  solveRoom,
+  STEP,
+  ceilingBeam,
+  stairHall,
+} from '../support/interior';
 const BASE_ROOM = stairHall();
 const rel = (owner: string, spec: string): string =>
   path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
@@ -116,7 +118,12 @@ const assertRoomAgreement = (
   const gates = new Map(room.audit.hard_gates.map((gate) => [gate.id, gate]));
   assert.equal(gates.get('canonical_clearance')?.passed, snapshot.passed, label);
   assert.equal(gates.get('vanilla_clearance')?.passed, room.nbt_lowering.clearance.passed, label);
-  for (const g of evaluateInteriorCirculationGates(room.input, snapshot)) {
+  const circGateIds = new Set([
+    'stair_entry_blocked',
+    'stair_exit_blocked',
+    'door_to_stair_disconnected',
+  ]);
+  for (const g of auditGatesOf(room.input, snapshot).filter((h) => circGateIds.has(h.id))) {
     assert.deepEqual(gates.get(g.id), g, label);
     assert.equal(g.passed, true, `${label}: ${room.room_id} ${g.message}`);
   }
@@ -234,9 +241,14 @@ const testRotatedRequiredHeadroom = (): void => {
   assert.match(clearance.message, /reachable cell/);
 };
 const testHeadroomAndReachabilityShareOneAnswer = (): void => {
+  const circGateIds = new Set([
+    'stair_entry_blocked',
+    'stair_exit_blocked',
+    'door_to_stair_disconnected',
+  ]);
   const verdict = (room: InteriorRoomInput, boxes: readonly SubVoxelBoxIR[]) => {
     const report = snapshotOf(room, boxes);
-    const gates = evaluateInteriorCirculationGates(room, report);
+    const gates = auditGatesOf(room, report).filter((g) => circGateIds.has(g.id));
     return {
       report,
       failed: gates.filter((g) => !g.passed).map((g) => g.id),
@@ -278,7 +290,7 @@ const testHeadroomAndReachabilityShareOneAnswer = (): void => {
   assert.equal(crossZone.audit.metrics.blocked_opening_count, 1);
   assert.equal(crossZone.audit.hard_gates.find((g) => g.id === 'clear_path_bfs')!.passed, false);
   assert.equal(crossZone.circulation.passed, false);
-  const gate = evaluateInteriorCirculationGates(split, solved.circulation).find(
+  const gate = auditGatesOf(split, solved.circulation).find(
     (g) => g.id === 'door_to_stair_disconnected',
   )!;
   assert.deepEqual(gate.targets, ['south->st']);
@@ -350,46 +362,6 @@ const roomMeta = (name: string, from: IntVec3, to: IntVec3): StructureRoomMeta =
   to,
   enclosed: true,
 });
-const testRoomFixtureIndex = (): void => {
-  const rooms = Array.from({ length: 40 }, (_, i) =>
-    roomMeta(`r${i}`, [i * 6, 0, 0], [i * 6 + 5, 5, 8]),
-  );
-  // Openings are interleaved across rooms so grouping has to preserve source order per room.
-  const openings: StructureOpeningMeta[] = (['south', 'north', 'south'] as const).flatMap(
-    (wall, pass) =>
-      rooms.map((r) => {
-        const cell: IntVec3 = [r.from[0] + 1 + pass, 1, wall === 'south' ? 8 : 0];
-        return { kind: pass === 1 ? 'window' : 'door', room: r.name, wall, from: cell, to: cell };
-      }),
-  );
-  const stair = (id: string, x: number, z: number, exitX: number): StructureStairMeta => ({
-    id,
-    style: 'straight',
-    yFrom: 0,
-    yTo: 5,
-    facing: 'east',
-    exitFacing: 'east',
-    stepCells: [[x, 1, z]],
-    entryCells: [[x - 1, 1, z]],
-    exitCells: [[exitX, 5, z]],
-  });
-  // `b` spans r1 and r2, `wall` only touches r3's wall plane, and `a` follows `b` in source order.
-  const stairs = [stair('b', 9, 3, 14), stair('wall', 18, 0, 19), stair('a', 8, 5, 9)];
-  const index = indexRoomFixtures(rooms, openings, stairs);
-  for (const room of rooms) {
-    const fixtures = index.get(room.name)!;
-    assert.equal(fixtures.room, room);
-    assert.deepEqual(
-      fixtures.openings,
-      openings.filter((o) => o.room === room.name),
-    );
-  }
-  const stairIds = (name: string) => index.get(name)!.stairs.map((s) => s.id);
-  assert.deepEqual(
-    [stairIds('r0'), stairIds('r1'), stairIds('r2'), stairIds('r3')],
-    [[], ['b', 'a'], ['b'], []],
-  );
-};
 const testRepeatedRoomKeepsInstanceIdentity = (): void => {
   const unit = parseStructureSource(houseFiles.get('house_0.ashfox')!.source, FILE);
   const { units } = resolveStructureUnitDesigns(new Map([[FILE, unit]]), rel);
@@ -446,6 +418,5 @@ testRotatedHouseAgreement();
 testHeadroomAndReachabilityShareOneAnswer();
 testRotatedRequiredHeadroom();
 testDiningSeatsSurroundTable();
-testRoomFixtureIndex();
 testRepeatedRoomKeepsInstanceIdentity();
 console.log('ashfox interior circulation snapshot tests ok');

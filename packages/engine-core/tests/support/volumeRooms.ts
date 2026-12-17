@@ -1,6 +1,6 @@
 import { testStructureCatalog } from '../support/look';
 import { type InteriorRoomInput } from '../../src/compiler/structure/interior/contract';
-import { resolveStyleDna } from '../../src/compiler/structure/interior/styleDna';
+import { resolveStyleDna } from '../../src/compiler/structure/interior/lowerAst';
 export const edge_plan = { step: 'south', rail: 'south' } as const;
 export const makeRyokanRoom = (): InteriorRoomInput => ({
   room_id: 'main_tatami',

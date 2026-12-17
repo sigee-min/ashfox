@@ -1,9 +1,13 @@
+import { FNV1A_OFFSET, fnv1a32 } from '@ashfox/internal-contracts';
 import {
   MAX_STRUCTURE_DIM,
   type CardinalFacing,
   type IntVec2,
   type IntVec3,
 } from '../../../project/structure/contract';
+
+export const hashSeed01 = (seed: number, salt: string): number =>
+  fnv1a32(salt, (FNV1A_OFFSET ^ (seed | 0)) >>> 0) / 4294967296;
 
 import type { InteriorVolumeAst } from '../../../project/structure/interiorDef';
 import { packCellKey } from '../tiles/voxelKey';

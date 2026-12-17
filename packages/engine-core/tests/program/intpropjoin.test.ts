@@ -2,10 +2,12 @@ import { boxProfile } from '../support/interior';
 import assert from 'node:assert/strict';
 import type { CardinalFacing } from '../../src/project/structure/contract';
 import type { InteriorPropSpec } from '../../src/compiler/structure/interior/contract';
-import { resolveInteriorPropJoins } from '../../src/compiler/structure/interior/props';
-import { compileInteriorProps } from '../../src/compiler/structure/interior/propBatch';
+import { compileInteriorProps } from '../../src/compiler/structure/interior/props';
 import { NO_JOINS } from '../../src/compiler/structure/interior/joins';
-import type { JoinEdges } from '../../src/compiler/structure/interior/types';
+import type { JoinEdges } from '../../src/compiler/structure/interior/contract';
+
+const resolveInteriorPropJoins = (specs: readonly InteriorPropSpec[]): readonly JoinEdges[] =>
+  compileInteriorProps(specs).custom_mounts.map((m) => m.joins ?? NO_JOINS);
 
 const mkProp = (
   id: string,

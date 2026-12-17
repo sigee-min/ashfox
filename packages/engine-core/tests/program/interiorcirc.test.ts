@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
-import { evaluateInteriorCirculationGates } from '../../src/compiler/structure/interior/circulation';
 import type {
   InteriorRoomInput,
   InteriorSubVoxelIR,
 } from '../../src/compiler/structure/interior/contract';
-import { snapshotOf } from '../support/interior';
+import { auditGatesOf, snapshotOf } from '../support/interior';
 
 import { compileFurnishedRoom } from '../support/camera';
 const testCirculationSpineAndSubzoneOrder = (): void => {
@@ -123,8 +122,13 @@ const testInteriorCirculationHardGates = (): void => {
     layer: 'opaque' as const,
     semantic_tag: `prop:${id}`,
   });
+  const circIds = new Set([
+    'stair_entry_blocked',
+    'stair_exit_blocked',
+    'door_to_stair_disconnected',
+  ]);
   const gatesFor = (room: InteriorRoomInput, boxes: InteriorSubVoxelIR['boxes']) =>
-    evaluateInteriorCirculationGates(room, snapshotOf(room, boxes));
+    auditGatesOf(room, snapshotOf(room, boxes)).filter((g) => circIds.has(g.id));
   const blockedEntry = gatesFor(baseRoom, [blkBox('b1', 3, 1, 3), blkBox('b2', 2, 1, 3)]);
   assert.equal(blockedEntry.find((g) => g.id === 'stair_entry_blocked')?.passed, false);
 

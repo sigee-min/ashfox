@@ -2,10 +2,7 @@ import { socketModel } from '../support/facing';
 
 import assert from 'node:assert/strict';
 import type { InteriorPropSpec } from '../../src/compiler/structure/interior/contract';
-import {
-  facingOccupancyFor,
-  propCellRect as semanticRect,
-} from '../../src/compiler/structure/interior/facingEnv';
+import { FacingIndex } from '../../src/compiler/structure/interior/facingSolver';
 import {
   orientedPropFootprint,
   propCellRect,
@@ -100,8 +97,8 @@ const testPose = (pose: PoseCase, facing: CardinalFacing): void => {
   const label = `${facing}, yaw ${pose.yaw}, at ${x},${z}`;
 
   assert.deepEqual(propCellRect(authored, facing, x, z), expected, label);
-  assert.deepEqual(semanticRect(placed), expected, label);
-  assert.deepEqual(semanticRect({ ...placed, facing: PROP.facing }, facing), expected, label);
+  assert.deepEqual(propCellRect(placed), expected, label);
+  assert.deepEqual(propCellRect({ ...placed, facing: PROP.facing }, facing), expected, label);
   assert.deepEqual(propFootprintCoords(candidate, x, z), cellsOf(expected), label);
   assert.ok(propFitsBounds(candidate, x, z, expected), label);
 
@@ -117,7 +114,7 @@ const testPose = (pose: PoseCase, facing: CardinalFacing): void => {
     assert.deepEqual(propFootprintCoords(candidate, x, z, bounds), cellsOf(bounds), label);
   }
 
-  const occupancy = facingOccupancyFor([placed]);
+  const occupancy = new FacingIndex([placed]);
   for (const [cx, cz] of cellsOf(expected)) {
     assert.equal(occupancy.atCell(cx, cz, 1, 'other'), placed, label);
   }
@@ -132,7 +129,7 @@ const testPose = (pose: PoseCase, facing: CardinalFacing): void => {
   }
 };
 
-assert.equal(semanticRect, propCellRect, 'Placement and semantics share one footprint query');
+assert.equal(propCellRect, propCellRect, 'Placement and semantics share one footprint query');
 for (const pose of CASES) {
   for (const facing of FACINGS) testPose(pose, facing);
 }
@@ -238,7 +235,7 @@ const testCardinalSignedOrigins = (): void => {
         assert.deepEqual(propCellRect(spec), expected, label);
         assert.deepEqual(propFootprintCoords(spec, ox, oz), cellsOf(expected), label);
         assert.ok(propFitsBounds(spec, ox, oz, expected), label);
-        const occupancy = facingOccupancyFor([spec]);
+        const occupancy = new FacingIndex([spec]);
         assert.equal(occupancy.atCell(expected.x0 - 1, expected.z0, 1, 'other'), undefined);
         assert.equal(occupancy.atCell(expected.x0, expected.z0 - 1, 1, 'other'), undefined);
       }
@@ -274,12 +271,12 @@ const testYawGeometryParity = (): void => {
     const geometryCells = new Set(cellsOf({ x0, z0, x1, z1 }).map(([x, z]) => x + ',' + z));
     assert.deepEqual(geometryCells, new Set(cellsOf(expected).map(([x, z]) => `${x},${z}`)), label);
     assert.deepEqual(propCellRect(spec), expected, label);
-    assert.deepEqual(semanticRect(spec), expected, label);
+    assert.deepEqual(propCellRect(spec), expected, label);
     assert.deepEqual(propFootprintCoords(spec, 0, 0), cellsOf(expected), label);
     assert.ok(propFitsBounds(spec, 0, 0, expected), label);
     assert.equal(propFitsBounds(spec, 0, 0, UNROTATED_RECT), isOmitted, label);
     assert.equal(orientedPropFootprint(spec, [2, 1]).cardinal, isOmitted, label);
-    const occupancy = facingOccupancyFor([spec]);
+    const occupancy = new FacingIndex([spec]);
     for (const [x, z] of cellsOf(TILTED_RECT)) {
       const occupied = geometryCells.has(`${x},${z}`);
       assert.equal(occupancy.atCell(x, z, 1, 'other'), occupied ? spec : undefined, label);

@@ -7,14 +7,14 @@ import {
   type InteriorSubVoxelIR,
   type PartitionVolumeSpec,
 } from '../../src/compiler/structure/interior/contract';
-import { resolveStyleDna } from '../../src/compiler/structure/interior/styleDna';
+import { resolveStyleDna } from '../../src/compiler/structure/interior/lowerAst';
 import type { StructureRoomMeta } from '../../src/compiler/structure/contract';
 import { transformInteriorOpByFrame } from '../../src/compiler/structure/interior/frameOp';
 import { lowerInteriorAstToInput } from '../../src/compiler/structure/interior/lowerAst';
 import { applyFrame, type FrameTransform } from '../../src/compiler/structure/weather/weathering';
 import type { IntVec3 } from '../../src/project/structure/contract';
 import type { InteriorVolumeAst } from '../../src/project/structure/interiorDef';
-import { emitPlayableInteriorMeta } from '../../src/compiler/structure/interior/metaHooks';
+import { emitPlayableInteriorMeta } from '../../src/compiler/structure/interior/hooksBridge';
 import { buildSculptedVolumes } from '../../src/compiler/structure/interior/volume';
 
 const partition = (id: string, overrides: Partial<PartitionVolumeSpec>): PartitionVolumeSpec => ({

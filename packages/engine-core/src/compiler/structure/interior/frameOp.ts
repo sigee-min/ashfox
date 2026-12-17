@@ -39,7 +39,7 @@ import {
   scopeGroupSubItem,
   wallLineStep,
 } from './lowerProps';
-import { resolveStyleDna } from './styleDna';
+import { resolveStyleDna } from './lowerAst';
 import { resolveLocalPartition } from './zoneRect';
 
 const isIdentityFrame = (f: FrameTransform): boolean =>

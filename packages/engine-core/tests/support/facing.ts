@@ -3,10 +3,12 @@ import type {
   InteriorRoomInput,
   InteriorVolumeSpec,
 } from '../../src/compiler/structure/interior/contract';
-import { facingOccupancyFor } from '../../src/compiler/structure/interior/facingEnv';
+import {
+  FacingIndex,
+  type InteriorAccessContext,
+} from '../../src/compiler/structure/interior/facingSolver';
 import { packCellKey } from '../../src/compiler/structure/tiles/voxelKey';
-
-import { planPropPlacements } from '../../src/compiler/structure/interior/groupPlacement';
+import { planPropPlacements } from '../../src/compiler/structure/interior/solverPlace';
 import { boxProfile, structureOf } from './interior';
 
 export const makeRoom = (
@@ -74,7 +76,7 @@ export const propAt = (
 export const openGridOf = (room: InteriorRoomInput) => {
   const structure = structureOf(room);
   const { bounds, partitionCells } = structure;
-  const index = facingOccupancyFor(room.props);
+  const index = new FacingIndex(room.props);
   const reachable = new Set<number>();
   for (let z = bounds.z0; z <= bounds.z1; z += 1) {
     for (let x = bounds.x0; x <= bounds.x1; x += 1) {
@@ -85,18 +87,20 @@ export const openGridOf = (room: InteriorRoomInput) => {
     }
   }
   const open = (x: number, z: number): boolean => reachable.has(packCellKey(x, z));
-  return {
-    structure,
-    grid: {
+  const ctx: InteriorAccessContext = {
+    env: {
+      room,
       bounds,
       partitionCells,
       gridSolids: structure.gridSolids,
       unsupportedFloor: structure.unsupportedFloor,
       floorSupports: structure.floorSupports,
-      reachable,
     },
-    open,
+    props: room.props ?? [],
+    index,
+    reachable,
   };
+  return { structure, grid: ctx, open };
 };
 
 export const placedProps = (
@@ -148,7 +152,7 @@ export const diningSeats = (table: InteriorPropSpec, count: number): InteriorPro
 
 import assert from 'node:assert/strict';
 
-import { hashSeed01 } from '../../src/compiler/structure/interior/seed';
+import { hashSeed01 } from '../../src/compiler/structure/interior/zoneRect';
 import {
   propFitsBounds,
   propFootprintCoords,

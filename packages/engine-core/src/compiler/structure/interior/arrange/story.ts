@@ -2,7 +2,7 @@ import type { StructureCatalog } from '../../tiles/catalog';
 import { STATION_HOOK } from '../contract';
 import type { Vec3 } from '../../../../model/identity';
 import type { InteriorStorySpec, PlayableInteriorHook, StyleDna, SubVoxelBoxIR } from '../contract';
-import { hashSeed01 } from '../seed';
+import { hashSeed01 } from '../zoneRect';
 import { orientLocalBox16 } from '../propFootprint';
 import { propBoxRotation16 } from '../zoneRect';
 

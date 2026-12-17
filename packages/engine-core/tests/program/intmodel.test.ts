@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import type { AssetProfile } from '../../src/compiler/assets/contract';
 import type { InteriorPropSpec } from '../../src/compiler/structure/interior/contract';
-import { evaluateInteriorAccess } from '../../src/compiler/structure/interior/facingAccess';
-import { modelMask } from '../../src/compiler/structure/interior/modelPlacement';
+import { evaluateInteriorAccess } from '../../src/compiler/structure/interior/facingSolver';
+import { modelMask } from '../../src/compiler/structure/interior/propFootprint';
 import { propFootprintCoords } from '../../src/compiler/structure/interior/propFootprint';
-import { compileInteriorProps } from '../../src/compiler/structure/interior/propBatch';
+import { compileInteriorProps } from '../../src/compiler/structure/interior/props';
 import { DEFAULT_TRAITS } from '../../src/project/program/syntax/schemas';
 import { makeRoom, openGridOf } from '../support/facing';
 import { solveRoom } from '../support/interior';
@@ -105,7 +105,7 @@ for (const collision of ['solid', 'flat', 'none'] as const) {
   };
   const room = makeRoom([desk, blocker]);
   assert.deepEqual(
-    evaluateInteriorAccess(room, openGridOf(room).grid).blocked_station_ids,
+    evaluateInteriorAccess(openGridOf(room).grid).blocked_station_ids,
     collision === 'solid' ? ['work'] : [],
   );
 }

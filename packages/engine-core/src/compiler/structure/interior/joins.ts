@@ -1,6 +1,6 @@
 import type { CardinalFacing } from '../../../project/structure/contract';
 import { SUBVOXEL_UNITS_PER_BLOCK, type InteriorPropSpec } from './contract';
-import type { JoinEdges } from './types';
+import type { JoinEdges } from './contract';
 export const NO_JOINS: JoinEdges = {
   left: false,
   right: false,

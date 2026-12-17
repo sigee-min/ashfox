@@ -19,7 +19,7 @@ import { lowerInteriorAstToInput } from '../../src/compiler/structure/interior/l
 import { transformInteriorOpByFrame } from '../../src/compiler/structure/interior/frameOp';
 import { IDENTITY_FRAME } from '../../src/compiler/structure/weather/weathering';
 
-import { compileInteriorProps } from '../../src/compiler/structure/interior/propBatch';
+import { compileInteriorProps } from '../../src/compiler/structure/interior/props';
 import { resolveInteriorArchitecture } from '../../src/compiler/structure/interior/shell';
 import { emitFloorPattern } from '../../src/compiler/structure/interior/shellFloor';
 import type { StructureRoomMeta } from '../../src/compiler/structure/contract';

@@ -1,7 +1,7 @@
 import { roomSeries } from '../support/roomseries';
 import assert from 'node:assert/strict';
-import { evaluateStationAccess } from '../../src/compiler/structure/interior/facingAccess';
-import { propCellRect } from '../../src/compiler/structure/interior/facingEnv';
+import { blockedAccessSides } from '../../src/compiler/structure/interior/facingSolver';
+import { propCellRect } from '../../src/compiler/structure/interior/propFootprint';
 
 const furniture = [
   ['Washstand', 12, 18, 'wash'],
@@ -213,15 +213,23 @@ for (const direction of ['north', 'east'] as const) {
     assert.equal(mount.facing, direction);
     const rect = propCellRect(item);
     for (const facing of ['north', 'east'] as const) {
-      const result = evaluateStationAccess(item, rect, facing, (x, z) =>
-        facing === 'north' ? z === rect.z0 - 1 : x === rect.x1 + 1,
-      );
-      assert.equal(result.mode, 'front_open', name);
       assert.equal(
-        evaluateStationAccess(item, rect, facing, (x, z) =>
-          facing === 'north' ? z !== rect.z0 - 1 : x !== rect.x1 + 1,
-        ).accessible,
-        false,
+        blockedAccessSides(
+          item,
+          rect,
+          (x, z) => (facing === 'north' ? z === rect.z0 - 1 : x === rect.x1 + 1),
+          facing,
+        ),
+        0,
+        name,
+      );
+      assert.ok(
+        blockedAccessSides(
+          item,
+          rect,
+          (x, z) => (facing === 'north' ? z !== rect.z0 - 1 : x !== rect.x1 + 1),
+          facing,
+        ) > 0,
         name,
       );
     }

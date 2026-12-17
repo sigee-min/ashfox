@@ -6,7 +6,7 @@ import {
   type InteriorRoomInput,
   type SubVoxelBoxIR,
 } from './contract';
-import { hashSeed01 } from './seed';
+import { hashSeed01 } from './zoneRect';
 import { subvoxelBox as box, type BoxBounds6, type TileTuple } from './shellTrim';
 import { resolvePlatformRect, type ZoneFootprint } from './zoneRect';
 

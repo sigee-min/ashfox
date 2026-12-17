@@ -13,7 +13,7 @@ import {
 import {
   InteriorContractError,
   resolveStyleDna,
-} from '../../src/compiler/structure/interior/styleDna';
+} from '../../src/compiler/structure/interior/lowerAst';
 import { lowerInteriorToVanillaNbt } from '../../src/compiler/structure/interior/nbtLower';
 import { filterSafeExteriorCorbels } from '../../src/compiler/structure/interior/roomMask';
 import { lowerVolumeAst } from '../../src/compiler/structure/interior/lowerItems';

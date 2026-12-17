@@ -17,7 +17,7 @@ import {
   type RoomMeshCtx,
 } from './meshOcclusion';
 import { failEval } from '../weather/weathering';
-import type { CompiledInteriorRoom } from './types';
+import type { CompiledInteriorRoom } from './contract';
 import { linearTintFromHex } from '../../../textures/colorSpace';
 import { bakeSubVoxelContactAo, bakeSubVoxelWarmLight } from './contactAo';
 import { DIRS6, northForwardInstanceYaw } from '../gridQuery';

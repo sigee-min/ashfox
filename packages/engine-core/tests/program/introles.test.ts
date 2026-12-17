@@ -1,8 +1,8 @@
-import { compileInteriorProps } from '../../src/compiler/structure/interior/propBatch';
+import { compileInteriorProps } from '../../src/compiler/structure/interior/props';
 import {
   mountAnchors,
   interactionForAnchor,
-} from '../../src/compiler/structure/interior/instanceHooks';
+} from '../../src/compiler/structure/interior/hooksBridge';
 import { diningSeats } from '../support/facing';
 import { socketModel } from '../support/facing';
 import { compileFurnishedRoom } from '../support/camera';
@@ -14,20 +14,18 @@ import type {
   InteriorRoomInput,
   StyleDna,
 } from '../../src/compiler/structure/interior/contract';
-import { evaluateInteriorSemanticGates } from '../../src/compiler/structure/interior/facingAudit';
 import {
   isFocalProp,
   isSeat,
-  facingOccupancyFor,
+  FacingIndex,
   findFocalAlongRay,
-  propCellRect,
-} from '../../src/compiler/structure/interior/facingEnv';
+} from '../../src/compiler/structure/interior/facingSolver';
 import { relativePlacement } from '../../src/compiler/structure/interior/arrange/group';
 import { convertPropAst } from '../../src/compiler/structure/interior/lowerProps';
-import { propFitsBounds } from '../../src/compiler/structure/interior/propFootprint';
-import { boxProfile, testStructure } from '../support/interior';
+import { propCellRect, propFitsBounds } from '../../src/compiler/structure/interior/propFootprint';
+import { auditGatesOf, boxProfile, testStructure } from '../support/interior';
 
-import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/solverPath';
+import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/circulation';
 
 const roomMeta: StructureRoomMeta = {
   name: 'room',
@@ -83,7 +81,7 @@ const fits = (p: InteriorPropSpec) =>
 const alignmentGate = (props: readonly InteriorPropSpec[]) => {
   const room = roomWith(props);
   const snapshot = buildCirculationSnapshot(room, testStructure(room, []), []);
-  const result = evaluateInteriorSemanticGates(room, snapshot).find(
+  const result = auditGatesOf(room, snapshot).find(
     (gate) => gate.id === 'unpaired_seat_misaligned',
   );
   assert.ok(result);
@@ -144,7 +142,7 @@ const assertPairedRoles = (seatKind: 'chair' | 'bench', focalKind: 'table' | 'pl
   );
   const room = roomWith(props);
   const env = { room, ...testStructure(room, []) };
-  const occupancy = facingOccupancyFor(props);
+  const occupancy = new FacingIndex(props);
   for (const seat of seats) {
     const focal = focals.find((p) => p.group_id === seat.group_id);
     assert.ok(focal);

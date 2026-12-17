@@ -1,9 +1,9 @@
 import { socketModel } from '../support/facing';
 import assert from 'node:assert/strict';
 import type { InteriorPropSpec } from '../../src/compiler/structure/interior/contract';
-import { propCellRect } from '../../src/compiler/structure/interior/facingEnv';
+import { propCellRect } from '../../src/compiler/structure/interior/propFootprint';
 import { placedProps } from '../support/facing';
-import { propGridConflict } from '../../src/compiler/structure/interior/occupancyQuery';
+import { propGridConflict } from '../../src/compiler/structure/interior/occupancy';
 import {
   propFitsBounds,
   propFootprintCoords,

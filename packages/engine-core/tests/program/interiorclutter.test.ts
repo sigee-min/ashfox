@@ -11,7 +11,7 @@ import {
   type StyleDna,
 } from '../../src/compiler/structure/interior/contract';
 import { evaluateInteriorAudit } from '../../src/compiler/structure/interior/audit';
-import { emitPlayableInteriorMeta } from '../../src/compiler/structure/interior/metaHooks';
+import { emitPlayableInteriorMeta } from '../../src/compiler/structure/interior/hooksBridge';
 
 import { generateInteriorSunShafts } from '../../src/compiler/structure/interior/sunShaft';
 import { shellOf, snapshotOf, solidsOf, solveRoom, solidBoxFlags } from '../support/interior';

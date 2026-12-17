@@ -17,7 +17,7 @@ import {
 import { testStructure } from '../support/interior';
 import { buildSculptedVolumes } from '../../src/compiler/structure/interior/volume';
 import type { InteriorRoomInput } from '../../src/compiler/structure/interior/contract';
-import { resolveStyleDna } from '../../src/compiler/structure/interior/styleDna';
+import { resolveStyleDna } from '../../src/compiler/structure/interior/lowerAst';
 
 const makeMastercraftRoom = (
   kind: string,

@@ -1,5 +1,5 @@
-import { mountBoxes } from './propBatch';
-import type { CustomPropMount } from './types';
+import { mountBoxes } from './props';
+import type { CustomPropMount } from './contract';
 import type { CellSolids } from '../meta/blockPhysics';
 import { packCellKey } from '../tiles/voxelKey';
 import {
