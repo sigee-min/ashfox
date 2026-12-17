@@ -271,7 +271,7 @@ const checkCacheIdentity = (closures, unprovable, repoRoot) => {
       'package-lock.json',
       'packages/asset-build/package.json',
       'packages/asset-build/README.md',
-      'packages/library/sdk/spec/adoption.json',
+      'packages/library/sdk/spec/ambience.vectors.json',
       'scripts/tests/tsRegister.js',
     ]) {
       const target = path.join(root, file);

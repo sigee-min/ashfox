@@ -11,25 +11,14 @@ const ts = require('typescript');
 
 const REQUIRED_INTERFACE_METHODS = Object.freeze({
   three: Object.freeze([
-    Object.freeze({ owner: 'AshfoxWorldHandle', method: 'setTimeStage' }),
-    Object.freeze({ owner: 'AshfoxWorldHandle', method: 'setWeather' }),
-    Object.freeze({ owner: 'AshfoxWorldHandle', method: 'setWetness' }),
     Object.freeze({ owner: 'AshfoxActor', method: 'equip' }),
     Object.freeze({ owner: 'AshfoxActor', method: 'setDamageState' }),
   ]),
   godot: Object.freeze([
-    Object.freeze({ owner: 'AshfoxWorldHandle', method: 'set_time_stage' }),
-    Object.freeze({ owner: 'AshfoxWorldHandle', method: 'set_weather' }),
-    Object.freeze({ owner: 'AshfoxWorldHandle', method: 'set_camera' }),
-    Object.freeze({ owner: 'AshfoxWorldHandle', method: 'set_quality' }),
-    Object.freeze({ owner: 'AshfoxWorldHandle', method: 'set_wetness' }),
     Object.freeze({ owner: 'AshfoxActor', method: 'equip' }),
     Object.freeze({ owner: 'AshfoxActor', method: 'set_damage_state' }),
   ]),
   unity: Object.freeze([
-    Object.freeze({ owner: 'AshfoxWorldHandle', method: 'SetTimeStage' }),
-    Object.freeze({ owner: 'AshfoxWorldHandle', method: 'SetWeather' }),
-    Object.freeze({ owner: 'AshfoxWorldHandle', method: 'SetWetness' }),
     Object.freeze({ owner: 'AshfoxAssetActor', method: 'Equip' }),
     Object.freeze({ owner: 'AshfoxAssetActor', method: 'SetDamageState' }),
   ]),
@@ -79,7 +68,6 @@ const objectMember = (obj, name) => {
 };
 
 const THREE_RUNTIME_ENTRIES = Object.freeze({
-  AshfoxWorldHandle: 'loadWorld',
   AshfoxActor: 'spawn',
 });
 
@@ -286,7 +274,6 @@ const createThreeMethodCheck = (files) => {
 };
 
 const GODOT_OWNER_PATHS = Object.freeze({
-  AshfoxWorldHandle: 'AshfoxRuntime.AshfoxWorldHandle',
   AshfoxActor: 'AshfoxActor',
 });
 
@@ -454,38 +441,23 @@ const emittedOwnerHasPublicMethod = (engine, files, owner, method) => {
   return false;
 };
 
-const checkInterfaceMethods = ({
-  emittedFiles,
-  requiredInterface,
-  adoption,
-  adoptionPath,
-  pendingSet,
-}) => {
+const checkInterfaceMethods = ({ emittedFiles, requiredInterface }) => {
   const errors = [];
-  let pending = 0;
   for (const [engine, entries] of Object.entries(requiredInterface)) {
     const files = emittedFiles[engine] ?? [];
-    const staged = pendingSet(adoption, engine, 'interface');
     const hasMethod =
       engine === 'three'
         ? createThreeMethodCheck(files)
         : (owner, method) => emittedOwnerHasPublicMethod(engine, files, owner, method);
     for (const { owner, method } of entries) {
-      const present = hasMethod(owner, method);
-      if (present && staged.has(method)) {
-        errors.push(
-          `${adoptionPath}: ${engine}.interface '${method}' is adopted; remove it from pending`,
-        );
-      } else if (!present && !staged.has(method)) {
+      if (!hasMethod(owner, method)) {
         errors.push(
           `${engine}: required cross-engine interface method '${owner}.${method}' is missing from emitted SDK`,
         );
-      } else if (!present) {
-        pending += 1;
       }
     }
   }
-  return { errors, pending };
+  return { errors };
 };
 
 module.exports = Object.freeze({

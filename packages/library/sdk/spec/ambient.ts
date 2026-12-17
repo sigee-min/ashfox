@@ -6,8 +6,7 @@
  *   in `packages/library/std/core/vfx/ambient.ashfox` and projected below by
  *   `npm run check:sdk-parity -- --write`.
  * - Tier-invariant simulation and culling constants live only in
- *   `WORLD_AMBIENT_TUNING`; every engine SDK binds them or stages them in
- *   `packages/library/sdk/spec/adoption.json`.
+ *   `WORLD_AMBIENT_TUNING`.
  */
 import { WORLD_TIME_STAGES, type WorldTimeStage } from './timeStages.ts';
 
