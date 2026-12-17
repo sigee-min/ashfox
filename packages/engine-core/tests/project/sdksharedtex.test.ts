@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
 import path from 'node:path';
-import ts from 'typescript';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as MeshoptModule from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import { generateRuntimeSdk, parseWorldSource } from '../../src';
+import { parseWorldSource } from '../../src';
 import { decodePngBytesRgba } from '../../src/audit/raster/pngDecode';
 import {
   buildWorldGltfBundle,
@@ -17,13 +15,13 @@ import { createLodController } from '../../../render-core/src/lodController';
 import { registerSharedTextures } from '../../../../packages/library/sdk/three/adapters/v185';
 import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 import { compileWithStdLook } from '../support/look';
+import { registerTest } from '../support/pending';
+import { loadThreeSdk } from './harness';
 
 // Every terrain chunk references the same atlas PNGs by URI. The generated web runtime
 // must decode and upload each atlas once, not once per chunk, and keep it alive until
 // the last chunk that uses it is released.
 
-const REPO_ROOT = path.resolve(__dirname, '../../../..');
-const repoRequire = createRequire(path.join(REPO_ROOT, 'package.json'));
 const BASE = 'assets/vale/';
 
 const WORLD_SOURCE = `ashfox 1
@@ -45,22 +43,10 @@ interface Runtime {
   dispose(): void;
 }
 
-const loadSdk = (manifest: RuntimeManifestFixture) => {
-  const source = generateRuntimeSdk(
-    'three',
+const createRuntime = (manifest: RuntimeManifestFixture) =>
+  loadThreeSdk<{ createAshfoxRuntime: (opts: Record<string, unknown>) => Runtime }>(
     manifest.assets.map((asset) => asset.id),
-  )[0]!.content;
-  const js = ts.transpileModule(source, {
-    compilerOptions: {
-      target: ts.ScriptTarget.ES2022,
-      module: ts.ModuleKind.CommonJS,
-      esModuleInterop: true,
-    },
-  }).outputText;
-  const mod = { exports: {} as Record<string, unknown> };
-  new Function('exports', 'require', 'module', js)(mod.exports, repoRequire, mod);
-  return mod.exports.createAshfoxRuntime as (opts: Record<string, unknown>) => Runtime;
-};
+  ).createAshfoxRuntime;
 
 const terrainMaterial = (root: THREE.Object3D | undefined): THREE.MeshStandardMaterial => {
   let found: THREE.MeshStandardMaterial | undefined;
@@ -189,7 +175,7 @@ const run = async (): Promise<void> => {
       },
     ],
   };
-  const createAshfoxRuntime = loadSdk(manifest);
+  const createAshfoxRuntime = createRuntime(manifest);
   const runtime = createAshfoxRuntime({
     scene: new THREE.Scene(),
     manifest: gameWireFixture(manifest.assets),
@@ -239,6 +225,4 @@ const run = async (): Promise<void> => {
   assert.deepEqual(Object.getOwnPropertyDescriptor(globalThis, 'self'), selfBefore);
 };
 
-(
-  globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] }
-).__ashfoxEngineTestPromises?.push(run());
+registerTest(run());

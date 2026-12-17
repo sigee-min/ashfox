@@ -8,6 +8,7 @@ import {
   parseSpriteSource,
 } from '../../src';
 import { compileDirectoryWorkspace } from '../support/camera';
+import { makeDirectoryConfig } from './harness';
 import { DEFAULT_WORKSPACE_LIMITS } from '../../src/project/workspace';
 import {
   loadShowcaseWorkspaceCached,
@@ -118,43 +119,44 @@ sprite apple {
 }`;
 
 const parityConfig = JSON.stringify({
-  format: 'ashfox-workspace',
-  version: 1,
-  name: 'sprite-parity',
-  packages: [
-    {
-      name: 'items',
+  ...JSON.parse(
+    makeDirectoryConfig({
+      name: 'sprite-parity',
+      packageName: 'items',
       root: 'assets/sprites',
-      manifest: {
-        format: 'ashfox-package',
-        version: 1,
-        dependencies: [],
-        entries: [{ name: 'apple', path: 'apple.ashfox' }],
-        modules: [],
+      entries: [{ name: 'apple', path: 'apple.ashfox' }],
+      buildDir: 'build',
+      extra: {
+        ignore: ['assets/drafts/**'],
+        exports: [
+          {
+            name: 'apple',
+            entry: { packageName: 'items', entryName: 'apple' },
+            format: 'png',
+            directory: 'exports/apple',
+          },
+        ],
       },
-    },
-    {
-      name: 'shared_modules',
-      root: 'assets/module',
-      manifest: {
-        format: 'ashfox-package',
-        version: 1,
-        dependencies: [],
+    }),
+  ),
+  packages: [
+    ...JSON.parse(
+      makeDirectoryConfig({
+        name: 'sprite-parity',
+        packageName: 'items',
+        root: 'assets/sprites',
+        entries: [{ name: 'apple', path: 'apple.ashfox' }],
+      }),
+    ).packages,
+    ...JSON.parse(
+      makeDirectoryConfig({
+        name: 'sprite-parity',
+        packageName: 'shared_modules',
+        root: 'assets/module',
         entries: [],
         modules: [{ subpath: './shared', path: 'shared.ashfox' }],
-      },
-    },
-  ],
-  include: ['assets/**/*.ashfox'],
-  ignore: ['assets/drafts/**'],
-  build: { directory: 'build' },
-  exports: [
-    {
-      name: 'apple',
-      entry: { packageName: 'items', entryName: 'apple' },
-      format: 'png',
-      directory: 'exports/apple',
-    },
+      }),
+    ).packages,
   ],
 });
 
@@ -334,51 +336,37 @@ console.log(
   'directory workspace: Sprite v2 parity, mixed model/sprite, root exclusions and fail-closed contracts ok',
 );
 
-const unexported = {
+const withModelManifest = (
+  patch: (m: (typeof sliceConfig.packages)[number]['manifest']) => Record<string, unknown>,
+) => ({
   ...sliceConfig,
   packages: sliceConfig.packages.map((p) =>
-    p.name === 'models'
-      ? {
-          ...p,
-          manifest: {
-            ...p.manifest,
-            entries: [...p.manifest.entries, { name: 'broken', path: 'broken.ashfox' }],
-          },
-        }
-      : p,
+    p.name === 'models' ? { ...p, manifest: { ...p.manifest, ...patch(p.manifest) } } : p,
   ),
-};
+});
 assert.equal(
   compileDirectoryWorkspace(
-    JSON.stringify(unexported),
+    JSON.stringify(
+      withModelManifest((m) => ({
+        entries: [...m.entries, { name: 'broken', path: 'broken.ashfox' }],
+      })),
+    ),
     [...sliceFiles, { path: 'assets/models/broken.ashfox', source: 'ashfox 1\nmodel broken {}' }],
     stdLibs,
   ).ok,
   false,
-  'Collecting compiled products must still reject an invalid entry with no export.',
 );
-const orphaned = {
-  ...sliceConfig,
-  packages: sliceConfig.packages.map((p) =>
-    p.name === 'models'
-      ? {
-          ...p,
-          manifest: {
-            ...p.manifest,
-            modules: [...p.manifest.modules, { subpath: './orphan', path: 'orphan.ashfox' }],
-          },
-        }
-      : p,
-  ),
-};
 assert.equal(
   compileDirectoryWorkspace(
-    JSON.stringify(orphaned),
+    JSON.stringify(
+      withModelManifest((m) => ({
+        modules: [...m.modules, { subpath: './orphan', path: 'orphan.ashfox' }],
+      })),
+    ),
     [...sliceFiles, { path: 'assets/models/orphan.ashfox', source: 'ashfox 1\nmodule orphan {}' }],
     stdLibs,
   ).ok,
   false,
-  'Reusing compilation must still reject unreachable declared modules.',
 );
 
 // Variant slice with keepExports retains all emitted variant exports and excludes unrelated ones.

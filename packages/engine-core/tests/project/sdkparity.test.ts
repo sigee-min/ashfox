@@ -1,7 +1,5 @@
 import './ambientpacking';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import * as THREE from 'three';
 import { emptyHooksDocument, generateRuntimeSdk, type HooksDocument } from '../../src';
 import {
@@ -23,6 +21,7 @@ import {
 } from '../support/chromeHarness';
 import { checkLayerDecoder } from '../support/layerdecoder';
 import { registerTest } from '../support/pending';
+import { readRepo } from './harness';
 
 // 1. Pure data: GLB bone-chain rest-rotated anchor & hitzone placement.
 const SIN45 = Math.SQRT1_2;
@@ -114,59 +113,10 @@ near(hzWorld[0]!, 1, 'hz x');
 near(hzWorld[5]!, 1, 'hz y');
 near(hzWorld[10]!, 1, 'hz z');
 
-// 2. Pure data: Cross-engine SDK contracts (Three, Unity, Godot) & POM texture validation.
-const sdkFile = (target: 'three' | 'unity' | 'godot', name: string): string =>
-  generateRuntimeSdk(target, ['m']).find((f) => f.fileName === name)!.content;
-const [three, csRuntime, csActor, gdRuntime, gdActor] = [
-  sdkFile('three', 'ashfox-three.ts'),
-  sdkFile('unity', 'AshfoxRuntime.cs'),
-  sdkFile('unity', 'AshfoxAssetActor.cs'),
-  sdkFile('godot', 'ashfox_runtime.gd'),
-  sdkFile('godot', 'ashfox_actor.gd'),
-];
-for (const src of [three, csActor, gdActor]) {
-  assert.doesNotMatch(src, /position\[0\]\s*\/\s*16|float\(pos\[0\]\) \/ 16/);
-  assert.match(src, /has no GLB node/);
-}
-assert.doesNotMatch(csActor, /localCenter/);
-assert.match(csActor, /_bones\.TryGetValue\("hitzone_" \+ hz\.id, out var node\)/);
-assert.match(gdActor, /find_child\("hitzone_" \+ hz_id, true, false\)/);
-assert.doesNotMatch(gdActor, /hz\.get\("center"/);
-for (const src of [csRuntime, gdRuntime]) {
-  for (const key of ['ashfoxLoop', 'ashfoxDurationSeconds', 'ashfoxCues', '0x46546C67'])
-    assert.ok(src.includes(key), key);
-}
-assert.ok(csRuntime.includes('ex.ashfoxLoop != "hold_on_last_frame"'));
-assert.ok(gdRuntime.includes('["loop", "once", "hold_on_last_frame"]'));
-assert.match(csRuntime, /public void RegisterModelGlb\(string assetId, byte\[\] glb\)/);
-assert.match(gdRuntime, /func register_model_glb\(asset_id: String, glb_path: String\) -> void:/);
-assert.match(csActor, /_runtime\.FindClipMeta\(AssetId, clipName\)/);
-assert.match(gdActor, /_runtime\.find_clip_meta\(asset_id, clip_name\)/);
-assert.doesNotMatch(csActor, /clip\.events|OnAshfoxVfxCue/);
-assert.doesNotMatch(gdActor, /TYPE_METHOD/);
-for (const kind of ['"vfx"', '"sound"']) {
-  assert.ok(csActor.includes(`cue.kind == ${kind}`) && gdActor.includes(`kind == ${kind}`), kind);
-}
-assert.match(csRuntime, /RegisterVfxPrefab\(string id, GameObject prefab, AshfoxVfxSpec spec\)/);
-assert.match(csRuntime, /RestartVfxClip\(instance, loop\)/);
-assert.match(
-  gdRuntime,
-  /func register_vfx_scene\(vfx_id: String, scene_res: PackedScene, spec: Dictionary\)/,
-);
-assert.match(gdRuntime, /_restart_vfx_clip\(instance, loop\)/);
-assert.match(
-  csRuntime,
-  /ToUnity\(float\[\] v\) => v != null && v\.Length >= 3 \? new Vector3\(-v\[0\], v\[1\], v\[2\]\)/,
-);
-assert.match(csRuntime, /SampleHeight01\(byte\[\] heightBin, int n, float fx, float fz\)/);
-for (const q of ['IsWalkableAt(', 'ZonesAt(', 'ChunksInRadius(', 'FindPath(']) {
-  const start = csRuntime.indexOf(q);
-  assert.ok(start >= 0 && /AshfoxGltfSpace\./.test(csRuntime.slice(start, start + 900)), q);
-}
-
-const rootDir = path.resolve(__dirname, '../../../..');
-const readRepo = (rel: string) => fs.readFileSync(path.join(rootDir, rel), 'utf8');
-const csTerrainArr = sdkFile('unity', 'AshfoxWorldTerrainArray.shader');
+// 2. Pure data: Cross-engine terrain POM shader contract & texture validation.
+const csTerrainArr = generateRuntimeSdk('unity', ['m']).find(
+  (f) => f.fileName === 'AshfoxWorldTerrainArray.shader',
+)!.content;
 const gdTerrainArr = readRepo(
   'packages/library/sdk/godot/adapters/v4/shaders/ashfox_terrain_arr.gdshader',
 );
@@ -175,12 +125,6 @@ const { fragmentShader: threePom } = patchThreeTerrainArrayShaderSource(
   THREE.ShaderLib.standard.fragmentShader,
 );
 [csTerrainArr, gdTerrainArr, threePom].forEach(checkLayerDecoder);
-assert.match(csRuntime, /InteriorCullDistanceM = 64f;/);
-assert.match(gdRuntime, /INTERIOR_CULL_DIST_M: float = 64\.0/);
-assert.match(csRuntime, /StampWaterMeshToGrid[\s\S]*mesh\.vertices/);
-assert.equal(csRuntime.includes('StampWaterBoundsToGrid'), false);
-assert.match(gdRuntime, /_stamp_water_mesh[\s\S]*Mesh\.ARRAY_VERTEX/);
-assert.equal(gdRuntime.includes('_stamp_water_aabb'), false);
 
 const pomFunctions = [
   ...readRepo('packages/library/sdk/shader-core/terrainPom.core.glsl').matchAll(

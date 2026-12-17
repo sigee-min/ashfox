@@ -10,22 +10,22 @@ import { registerTest } from '../support/pending';
 import { WORLD_WIRE_FIXTURE } from './worldwirefix';
 
 const assertTuningAndPostEffects = (): void => {
-  assert.equal(LOOK_QUALITY_TIERS.mobile.csmCascades, 1);
-  assert.equal(LOOK_QUALITY_TIERS.mobile.csmMapSize, 1024);
-  assert.equal(LOOK_QUALITY_TIERS.mobile.csmMaxFar, 96);
-  assert.equal(LOOK_QUALITY_TIERS.mobile.shadowFilter, 'pcf');
-  assert.equal(LOOK_QUALITY_TIERS.balanced.csmCascades, 2);
-  assert.equal(LOOK_QUALITY_TIERS.balanced.csmMapSize, 1024);
-  assert.equal(LOOK_QUALITY_TIERS.balanced.csmMaxFar, 145);
-  assert.equal(LOOK_QUALITY_TIERS.balanced.shadowFilter, 'pcf');
-  assert.equal(LOOK_QUALITY_TIERS.high.csmCascades, 3);
-  assert.equal(LOOK_QUALITY_TIERS.high.csmMapSize, 2048);
-  assert.equal(LOOK_QUALITY_TIERS.high.csmMaxFar, 180);
-  assert.equal(LOOK_QUALITY_TIERS.high.shadowFilter, 'pcss');
-  assert.equal(LOOK_QUALITY_TIERS.ultra.csmCascades, 4);
-  assert.equal(LOOK_QUALITY_TIERS.ultra.csmMapSize, 2048);
-  assert.equal(LOOK_QUALITY_TIERS.ultra.csmMaxFar, 220);
-  assert.equal(LOOK_QUALITY_TIERS.ultra.shadowFilter, 'pcss');
+  for (const [tier, cascades, mapSize, maxFar, filter] of [
+    ['mobile', 1, 1024, 96, 'pcf'],
+    ['balanced', 2, 1024, 145, 'pcf'],
+    ['high', 3, 2048, 180, 'pcss'],
+    ['ultra', 4, 2048, 220, 'pcss'],
+  ] as const) {
+    assert.deepEqual(
+      [
+        LOOK_QUALITY_TIERS[tier].csmCascades,
+        LOOK_QUALITY_TIERS[tier].csmMapSize,
+        LOOK_QUALITY_TIERS[tier].csmMaxFar,
+        LOOK_QUALITY_TIERS[tier].shadowFilter,
+      ],
+      [cascades, mapSize, maxFar, filter],
+    );
+  }
 };
 
 const assertCsmTexelSnapAndDeclarativeShadow = (): void => {

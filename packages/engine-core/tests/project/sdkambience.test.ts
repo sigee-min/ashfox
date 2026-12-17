@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
+import * as THREE from 'three';
 import vectors from '../../../../packages/library/sdk/spec/ambience.vectors.json';
+import { environment } from '../../../library/sdk/spec/ambient';
 import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
+import { WetnessController } from '../../../../packages/library/sdk/spec/wetness';
+import { createWorldWeatherController } from '../../../../packages/library/sdk/three/adapters/v185';
+import { generateRuntimeSdk } from '../../src';
+import { projectSdkEnvironment } from '../../src/compiler/world/ambientDesign';
+import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
+import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
+import { parseWorldSource, WorldInputError } from '../../src/project/world';
 import {
   WORLD_AMBIENCE_TUNING,
   ambienceVoicePriority,
@@ -13,8 +23,10 @@ import {
   createAmbienceMixer,
 } from '../../../../packages/library/sdk/three/core/worldAmbienceMix';
 import { renderFixture } from '../support/ambpage';
-import { runBrowserModule } from '../support/chromeHarness';
+import { probeSwitch, runBrowserModule, runWebgl2Probes } from '../support/chromeHarness';
+import { compileWithStdLook, repoSource, testWorldAmbient } from '../support/look';
 import { registerTest } from '../support/pending';
+import { ALL_STD_PRESETS, STD_AMBIENT_PATH, STD_AMBIENT_SOURCE } from '../support/worldparticles';
 
 const near = (a: number, b: number) =>
   assert.ok(Math.abs(a - b) <= vectors.tolerance, `${a} != ${b}`);
@@ -394,7 +406,88 @@ const runAudioChecks = async (): Promise<void> => {
   );
   assert.equal(report.anchorMatched, true, 'released voice reuses cleanly on new Object3D anchor');
   assert.equal(report.failedStartPreserved, true, 'failed voice start cleans up without leaks');
-  console.log('sdkambience: pure mixer + 48kHz OfflineAudioContext waveforms verified');
+
+  // Weather rule diagnostics, compiled world ambient presets, environment SSOT & WebGL2 ambientFade.
+  const file = 'weather.ashfox';
+  const resolveWeather = (rule: string, disabled = false) => {
+    const src = STD_AMBIENT_SOURCE.replace('effect = rain;', rule).replace('#e8ff7a', '#cc1188');
+    const wx = disabled ? src.replace('precipitation = rain;', 'precipitation = none;') : src;
+    return testWorldAmbient(file, new Map([[STD_AMBIENT_PATH, wx]]));
+  };
+  for (const rule of ['effect = firefly;', 'effect = chimney_smoke;', 'effect = unknown;']) {
+    assert.throws(
+      () => resolveWeather(rule, rule === 'effect = firefly;'),
+      (error) => {
+        assert.ok(error instanceof WorldInputError);
+        const start = STD_AMBIENT_SOURCE.indexOf('effect = rain;') + rule.indexOf('= ') + 2;
+        assert.equal(error.diagnostics[0]?.location?.span?.start.offset, start);
+        return true;
+      },
+    );
+  }
+  const terrain = parseWorldSource(
+    `ashfox 1\nworld weather_test {\n  terrain { size = 128u; chunk_size = 64u; seed = 43; sea_level = 0; hydrology { rivers = 0; lakes = false; } }\n  region mainland { landform = continent; at = (0, 0); radius = 58; elevation = 32; climate = temperate; blend = 12; }\n}`,
+    file,
+  );
+  for (const effect of ['rain', 'firefly'] as const) {
+    const world = compileWithStdLook(
+      terrain,
+      { file, structures: new Map() },
+      resolveWeather(`effect = ${effect};`),
+    );
+    const manifest = JSON.parse(buildWorldManifestJson(world, [], false, []));
+    readWorldManifest(manifest);
+    const state: typeof world.worldState = manifest.worldState;
+    assert.equal(state.weatherPresets.find((w) => w.preset === 'rain')?.precipPreset, effect);
+    assert.equal(state.weatherPresets.find((w) => w.preset === 'clear')?.precipPreset, null);
+    assert.ok(state.life?.ambientPresets?.splash);
+    const expected = effect === 'rain' ? ALL_STD_PRESETS.rain!.colorStart : '#cc1188';
+    assert.equal(state.life.ambientPresets[effect]?.colorStart, expected);
+    assert.equal(Boolean(state.life.ambientPresets.rain), effect === 'rain');
+    const wetness = new WetnessController();
+    wetness.setWetness({ rainIntensity: 1 });
+    const controller = createWorldWeatherController(new THREE.Group(), {
+      wetness,
+      worldState: state,
+    });
+    controller.update(0.016, 'noon');
+    const mesh = controller.group.children[0];
+    assert.ok(mesh instanceof THREE.Mesh && mesh.material instanceof THREE.ShaderMaterial);
+    assert.equal(mesh.material.uniforms.uMode.value, 0);
+    assert.equal(mesh.material.uniforms.uColor.value.getHexString(), expected.slice(1));
+    controller.dispose();
+    assert.equal(controller.group.children.length, 0);
+  }
+  assert.equal(
+    fs.existsSync(path.resolve(__dirname, '../../../library/sdk/content/environment.ts')),
+    false,
+  );
+  assert.deepEqual(environment, projectSdkEnvironment(repoSource()));
+
+  const gdRuntime = generateRuntimeSdk('godot', []).find(
+    (f) => f.fileName === 'ashfox_runtime.gd',
+  )!.content;
+  const shader = JSON.parse(
+    gdRuntime.split('const PARTICLE_SOURCE := ')[1]!.split('\n')[0]!,
+  ) as string;
+  const fadeFn = shader.match(/float ambientFade\([^)]*\)\s*\{[^}]+\}/)![0];
+  const expectedFade = [1, 0.84375, 0.5, 0.15625, 0];
+  const fadeProbes = expectedFade.map(
+    (_, i) =>
+      `vec4(ambientFade(vec3(${51 + 12 * i}.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(2.0, 2.0, 1.0), vec2(48.0, 96.0)), 0.0, 0.0, 1.0)`,
+  );
+  const [fadeRows] = await runWebgl2Probes([
+    {
+      label: 'ambient-fade',
+      glsl: fadeFn,
+      main: probeSwitch(fadeProbes),
+      count: fadeProbes.length,
+    },
+  ]);
+  expectedFade.forEach((exp, i) => assert.ok(Math.abs(fadeRows![i]![0] - exp) < 1e-5));
+  console.log(
+    'sdkambience: pure mixer, weather rules, WebGL2 ambientFade + 48kHz OfflineAudioContext verified',
+  );
 };
 
 registerTest(runAudioChecks());

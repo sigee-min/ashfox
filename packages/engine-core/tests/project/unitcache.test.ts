@@ -15,6 +15,7 @@ import {
   hamletFiles,
 } from '../support/hamlet';
 import { loadStdLibsCached } from '../support/stdlibs';
+import { makeDirectoryConfig } from './harness';
 
 const names = ['alpha', 'beta', 'gamma', 'delta'];
 const entries = names.flatMap((name) => [
@@ -25,21 +26,11 @@ const modules = ['kit', 'colors'].map((name) => ({
   subpath: './' + name,
   path: `module/${name}.ashfox`,
 }));
-const config = JSON.stringify({
-  format: 'ashfox-workspace',
-  version: 1,
+const config = makeDirectoryConfig({
   name: 'unit_cache',
-  packages: [
-    {
-      name: 'effects',
-      root: 'assets',
-      manifest: { format: 'ashfox-package', version: 1, dependencies: [], entries, modules },
-    },
-  ],
-  include: ['assets/**/*.ashfox'],
-  ignore: [],
-  build: { directory: 'dist/build' },
-  exports: [],
+  packageName: 'effects',
+  entries,
+  modules,
 });
 const padding = ' '.repeat(18000);
 const files = [

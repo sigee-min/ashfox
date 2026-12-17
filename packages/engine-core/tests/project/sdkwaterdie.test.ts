@@ -1,48 +1,17 @@
 import { registerTest } from '../support/pending';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import { createRequire } from 'node:module';
-import os from 'node:os';
-import path from 'node:path';
-import ts from 'typescript';
 import * as THREE from 'three';
-import { WORLD_WATER_FRAGMENT_GLSL, WORLD_WATER_VERTEX_GLSL, generateRuntimeSdk } from '../../src';
+import {
+  bindWorldRootPom,
+  mountAshfoxWorldWater as mountWorldWater,
+  resolveAshfoxTerrainArray,
+} from '../../../../packages/library/sdk/three/adapters/v185';
+import { WORLD_WATER_FRAGMENT_GLSL, generateRuntimeSdk } from '../../src';
+import { computeUnderwaterBlend } from '../../src/exports/worldSdk';
 import { WORLD_WATER_TUNING, formatShaderFloat } from '../../src/settings';
 import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 import { testWorldWater } from '../support/look';
-
-const smoothstep = (edge0: number, edge1: number, x: number): number => {
-  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
-  return t * t * (3 - 2 * t);
-};
-
-const evalRestrainedFoam = (
-  depth: number,
-  flowSpd: number,
-  surfSlope: number,
-  isVert: number,
-  foamStrength = WORLD_WATER_TUNING.defaultFoamStrength,
-  shoreLace = 0.7,
-  rapidNoise = 0.7,
-): { readonly foam: number; readonly opacity: number } => {
-  const T = WORLD_WATER_TUNING;
-  const fallMask = smoothstep(T.fallVertMin, T.fallVertMax, isVert);
-  const rapidGate = Math.max(
-    smoothstep(T.rapidsSlopeMin, T.rapidsSlopeMax, surfSlope),
-    smoothstep(T.rapidsFlowMin, T.rapidsFlowMax, flowSpd),
-  );
-  const rapidIntensity = rapidGate * (1 - fallMask);
-  const rapidsFoam =
-    rapidIntensity * smoothstep(T.rapidsThresholdMin, T.rapidsThresholdMax, rapidNoise);
-  const shoreBand = 1 - smoothstep(0, T.shoreFoamMaxDepth, depth);
-  const shoreEdge = (1 - Math.max(0, Math.min(1, depth / T.shoreFoamMaxDepth))) * T.shoreEdgeBias;
-  const shoreFoam =
-    shoreBand * smoothstep(T.shoreThresholdMin, T.shoreThresholdMax, shoreLace + shoreEdge);
-  const fallFoam = fallMask * (T.fallBaseWeight + T.fallStreakWeight * 0.5);
-  const foamScale = Math.max(foamStrength, 0) / T.defaultFoamStrength;
-  const foam = Math.max(0, Math.min(1, Math.max(shoreFoam, rapidsFoam, fallFoam) * foamScale));
-  return { foam, opacity: foam * T.peakFoamOpacity };
-};
+import { loadThreeSdk } from './harness';
 
 const MANIFEST: RuntimeManifestFixture = {
   name: 'lifecycle_water_demo',
@@ -80,30 +49,14 @@ const MANIFEST: RuntimeManifestFixture = {
   ],
 };
 
-const compileThreeSdk = async () => {
-  const sdk = generateRuntimeSdk(
-    'three',
-    MANIFEST.assets.map((asset) => asset.id),
-  )[0]!;
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-sdk-life-'));
-  const filePath = path.join(temp, 'ashfox-three.mjs');
-  const transpiled = ts.transpileModule(sdk.content, {
-    compilerOptions: {
-      module: ts.ModuleKind.ESNext,
-      target: ts.ScriptTarget.ES2022,
-      strict: true,
-    },
-  });
-  const req = createRequire(__filename);
-  const rewritten = transpiled.outputText.replace(/['"]three([^'"]*)['"]/g, (_, sub: string) =>
-    JSON.stringify(req.resolve(`three${sub}`)),
-  );
-  fs.writeFileSync(filePath, rewritten);
-  return {
-    mod: await import(filePath),
-    cleanup: () => fs.rmSync(temp, { recursive: true, force: true }),
-  };
-};
+const loadWaterSdk = () =>
+  loadThreeSdk<{
+    createAshfoxRuntime: (opts: Record<string, unknown>) => any;
+    applyWaterEnvMap: (
+      uniforms: Record<string, THREE.IUniform>,
+      envMap: THREE.Texture | null,
+    ) => void;
+  }>(MANIFEST.assets.map((asset) => asset.id));
 
 const makeActorGroup = (
   rootName: string,
@@ -137,112 +90,27 @@ const makeActorGroup = (
 };
 
 const run = async (): Promise<void> => {
-  // Three.js GLSL + Unity + Godot AAA shader parity & color-space gates
-  assert.match(WORLD_WATER_FRAGMENT_GLSL, /#include <tonemapping_fragment>/);
-  assert.match(WORLD_WATER_FRAGMENT_GLSL, /#include <colorspace_fragment>/);
-  assert.match(WORLD_WATER_FRAGMENT_GLSL, /ashfoxGgxToksvigSpec\(N, V, L, ASHFOX_WATER_ROUGHNESS/);
-  assert.match(WORLD_WATER_FRAGMENT_GLSL, /sampleRipple/);
-  assert.match(WORLD_WATER_FRAGMENT_GLSL, /ashfoxWaterFoam\(/);
-  assert.match(WORLD_WATER_FRAGMENT_GLSL, /isRapids/);
-  assert.match(WORLD_WATER_FRAGMENT_GLSL, /uHasEnvMap/);
-  assert.match(WORLD_WATER_VERTEX_GLSL, /shoreDamp/);
-  assert.match(WORLD_WATER_VERTEX_GLSL, /_water_depth/);
-
-  // Cross-engine tuning authority & restrained foam CI gates
-  assert.ok(Object.isFrozen(WORLD_WATER_TUNING), 'WORLD_WATER_TUNING must be frozen');
-  assert.ok(WORLD_WATER_TUNING.shoreFoamMaxDepth <= 0.14, 'shoreFoamMaxDepth <= 0.14');
-  assert.ok(WORLD_WATER_TUNING.peakFoamOpacity <= 0.3, 'peakFoamOpacity <= 0.30');
-  assert.ok(WORLD_WATER_TUNING.rapidsSlopeMin >= 0.18, 'rapidsSlopeMin >= 0.18');
-  assert.ok(
-    WORLD_WATER_TUNING.flowStrideMeters >= 6 && WORLD_WATER_TUNING.flowStrideMeters <= 8,
-    '6-8m flow stride',
-  );
-  assert.ok(WORLD_WATER_TUNING.foamAlphaBoostMax < 0.5, 'foam alpha boost restrained');
-
-  // Calm flat deep water (ocean/lakes/flat rivers) MUST yield foam === 0
-  assert.equal(evalRestrainedFoam(0.5, 0, 0, 0).foam, 0, 'calm lake/ocean has zero foam');
-  assert.equal(
-    evalRestrainedFoam(0.2, 0, 0, 0, 2.0).foam,
-    0,
-    'deep water ignores foamStrength boost',
-  );
-  assert.equal(evalRestrainedFoam(0.5, 1.0, 0, 0).foam, 0, 'flat gentle river has zero foam');
-  assert.equal(
-    evalRestrainedFoam(0.5, 1.4, 0.12, 0).foam,
-    0,
-    'sub-threshold river slope has zero foam',
-  );
-  const shoreResult = evalRestrainedFoam(
-    0.02,
-    0,
-    0,
-    0,
-    WORLD_WATER_TUNING.defaultFoamStrength,
-    0.85,
-  );
-  assert.ok(shoreResult.foam > 0 && shoreResult.opacity <= WORLD_WATER_TUNING.peakFoamOpacity);
-
-  // Equirectangular envMap gating in the Three SDK
-  const repoRoot = path.resolve(__dirname, '../../../..');
-  const threeWaterSrc = fs.readFileSync(
-    path.join(repoRoot, 'packages/library/sdk/three/core/worldWater.ts'),
-    'utf8',
-  );
-  const sdkWaterMountSrc = fs.readFileSync(
-    path.join(repoRoot, 'packages/library/sdk/three/core/worldWaterMount.ts'),
-    'utf8',
-  );
-  assert.match(threeWaterSrc, /THREE\.EquirectangularReflectionMapping/);
-  assert.match(sdkWaterMountSrc, /applyWaterEnvMap/);
+  // Cross-engine tuning authority & shader constant interpolation contract.
+  assert.ok(Object.isFrozen(WORLD_WATER_TUNING));
+  assert.ok(WORLD_WATER_TUNING.shoreFoamMaxDepth <= 0.14);
+  assert.ok(WORLD_WATER_TUNING.peakFoamOpacity <= 0.3);
+  assert.ok(WORLD_WATER_TUNING.rapidsSlopeMin >= 0.18);
+  assert.ok(WORLD_WATER_TUNING.flowStrideMeters >= 6 && WORLD_WATER_TUNING.flowStrideMeters <= 8);
+  assert.ok(WORLD_WATER_TUNING.foamAlphaBoostMax < 0.5);
 
   const unityFiles = generateRuntimeSdk(
     'unity',
     MANIFEST.assets.map((asset) => asset.id),
   );
-  const csActor = unityFiles.find((f) => f.fileName === 'AshfoxAssetActor.cs')!.content;
-  const csWorld = unityFiles.find((f) => f.fileName === 'AshfoxRuntime.cs')!.content;
   const csWaterShader = unityFiles.find((f) => f.fileName === 'AshfoxWorldWater.shader')!.content;
-  assert.match(csActor, /public void Die\(/);
-  assert.match(csActor, /public string LifecycleState/);
-  assert.match(csWorld, /SetWaterMaterial/);
-  assert.match(csWorld, /UpdateWater/);
-  assert.match(csWaterShader, /_WaveHeight/);
-  assert.match(csWaterShader, /_Refraction/);
-  assert.match(csWaterShader, /_GodRayStrength/);
-  assert.match(csWaterShader, /_UnderwaterClarity/);
-  assert.match(csWaterShader, /TEXCOORD1/);
-  assert.match(csWaterShader, /ashfoxGgxToksvigSpec\(N, V, L, _Roughness/);
-  assert.match(csWaterShader, /waterNormal/);
-  assert.match(csWaterShader, /ashfoxWaterFoam/);
-  assert.match(csWaterShader, /_ScatterAlbedo\.rgb/);
-  assert.match(csWaterShader, /_ShoreExtinction\.rgb/);
-  assert.match(csWaterShader, /ashfoxWaterSunCaustics\(/);
-
   const godotFiles = generateRuntimeSdk(
     'godot',
     MANIFEST.assets.map((asset) => asset.id),
   );
-  const gdActor = godotFiles.find((f) => f.fileName === 'ashfox_actor.gd')!.content;
-  const gdRuntime = godotFiles.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
   const gdWaterShader = godotFiles.find(
     (f) => f.fileName === 'ashfox_world_water.gdshader',
   )!.content;
-  assert.match(gdActor, /func die\(/);
-  assert.match(gdActor, /var lifecycle_state: String = "alive"/);
-  assert.match(gdRuntime, /func set_water_material\(/);
-  assert.match(gdRuntime, /func update_water\(/);
-  assert.match(gdWaterShader, /wave_height/);
-  assert.match(gdWaterShader, /refraction/);
-  assert.match(gdWaterShader, /god_ray_strength/);
-  assert.match(gdWaterShader, /underwater_clarity/);
-  assert.match(gdWaterShader, /hint_depth_texture/);
-  assert.match(gdWaterShader, /ashfoxGgxToksvigSpec\(N, V, L, ggx_roughness/);
-  assert.match(gdWaterShader, /sampleRipple/);
-  assert.match(gdWaterShader, /ashfoxWaterFoam\(vertDepthM/);
-  assert.match(gdWaterShader, /ashfoxWaterSunCaustics\(/);
-  assert.match(gdWaterShader, /void vertex\(\)/);
 
-  // All 3 engine shaders interpolate constants from WORLD_WATER_TUNING
   for (const [name, shaderSrc] of [
     ['three', WORLD_WATER_FRAGMENT_GLSL],
     ['unity', csWaterShader],
@@ -265,8 +133,91 @@ const run = async (): Promise<void> => {
     }
   }
 
-  const { mod, cleanup } = await compileThreeSdk();
-  try {
+  // Underwater blend & 3-tier array POM binding (horizon excluded, LOD1/LOD2 upgraded, fail-closed relief depths).
+  assert.equal(computeUnderwaterBlend(0.5, 2.0, false), 0);
+  assert.equal(computeUnderwaterBlend(2.5, 2.0, true), 0);
+  const midUw = computeUnderwaterBlend(1.98, 2.0, true);
+  assert.ok(midUw > 0 && midUw < 1);
+  assert.equal(computeUnderwaterBlend(1.5, 2.0, true), 1);
+
+  assert.equal(WORLD_WATER_TUNING.pomFadeStartM, 5);
+  assert.equal(WORLD_WATER_TUNING.pomFadeEndM, 10);
+  assert.equal(WORLD_WATER_TUNING.pomMidTierMaxM, 120);
+
+  const testRoot = new THREE.Group();
+  const arrAtlas = new THREE.DataTexture(new Uint8Array(4).fill(128), 1, 1);
+  arrAtlas.needsUpdate = true;
+  const arrMeta = { cols: 1, rows: 1, tilePx: 1, pomDepthM: [0.03], layerCount: 1 };
+  const hzOnlyMat = new THREE.MeshStandardMaterial({
+    name: 'world_terrain_hz_only',
+    map: arrAtlas,
+  });
+  hzOnlyMat.userData.ashfoxTerrainArray = arrMeta;
+  assert.deepEqual(resolveAshfoxTerrainArray(hzOnlyMat, testRoot)?.pomDepthM, [0.03]);
+  for (const invalid of [undefined, 0.03, [], [0.03, 0.03], [NaN], [0], [-0.1]]) {
+    hzOnlyMat.userData.ashfoxTerrainArray = { ...arrMeta, pomDepthM: invalid };
+    assert.throws(() => resolveAshfoxTerrainArray(hzOnlyMat, testRoot), /relief depths/);
+  }
+  hzOnlyMat.userData.ashfoxTerrainArray = arrMeta;
+  const lod1OnlyMat = new THREE.MeshStandardMaterial({ name: 'world_terrain_lod1', map: arrAtlas });
+  const lod2OnlyMat = new THREE.MeshStandardMaterial({ name: 'world_terrain_lod2', map: arrAtlas });
+  lod1OnlyMat.userData.ashfoxTerrainArray = arrMeta;
+  lod2OnlyMat.userData.ashfoxTerrainArray = arrMeta;
+  const hzNode = new THREE.Group();
+  hzNode.name = 'world_horizon';
+  hzNode.userData.ashfoxRole = 'horizon';
+  hzNode.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), hzOnlyMat));
+  const lod1Node = new THREE.Group();
+  lod1Node.name = 'c_0_0_LOD1';
+  lod1Node.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), lod1OnlyMat));
+  const lod2Node = new THREE.Group();
+  lod2Node.name = 'c_0_0_LOD2';
+  lod2Node.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), lod2OnlyMat));
+  testRoot.add(hzNode, lod1Node, lod2Node);
+  bindWorldRootPom(testRoot, testRoot);
+  assert.equal((hzOnlyMat.userData as { __ashfoxPomTex?: unknown }).__ashfoxPomTex, undefined);
+  for (const n of [lod1Node, lod2Node]) {
+    const m = n.children[0] as THREE.Mesh;
+    assert.ok(m.material instanceof THREE.MeshPhysicalMaterial);
+    assert.ok(
+      (m.material.userData as { __ashfoxTerrainArr?: unknown }).__ashfoxTerrainArr instanceof
+        THREE.DataArrayTexture,
+    );
+  }
+
+  // Underwater fog transition and restoration on camera exit.
+  {
+    const cam = new THREE.PerspectiveCamera(46, 1.5, 0.25, 1000);
+    const uwScene = new THREE.Scene();
+    const surfaceFog = new THREE.FogExp2('#cfe4f7', 0.0012);
+    uwScene.fog = surfaceFog;
+    const wg = new THREE.PlaneGeometry(40, 40);
+    wg.rotateX(-Math.PI / 2);
+    const wm = new THREE.Mesh(wg, new THREE.MeshStandardMaterial({ name: 'world_water' }));
+    wm.name = 'horizon_water';
+    wm.position.y = 2.0;
+    const wRoot = new THREE.Group();
+    wRoot.add(wm);
+    uwScene.add(wRoot);
+    const mounted = mountWorldWater(wRoot);
+    const wMat = wm.material as unknown as THREE.ShaderMaterial;
+    cam.position.set(0, 0.5, 0);
+    cam.lookAt(0, 2, -2);
+    cam.updateMatrixWorld(true);
+    mounted.prepareCamera(uwScene, cam);
+    assert.equal(wMat.uniforms.uIsUnderwater!.value, 1);
+    assert.notEqual(uwScene.fog, surfaceFog);
+    cam.position.set(0, 6, 10);
+    cam.lookAt(0, 2, 0);
+    cam.updateMatrixWorld(true);
+    mounted.prepareCamera(uwScene, cam);
+    assert.equal(uwScene.fog, surfaceFog);
+    mounted.dispose();
+    wg.dispose();
+  }
+
+  const mod = loadWaterSdk();
+  {
     const intact = makeActorGroup('scout');
     const damaged = makeActorGroup('scout_damaged');
     const horizon = new THREE.Group();
@@ -455,8 +406,6 @@ const run = async (): Promise<void> => {
     assert.equal(actor.lifecycleState, 'disposed');
 
     runtime.dispose();
-  } finally {
-    cleanup();
   }
 };
 

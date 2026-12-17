@@ -7,18 +7,12 @@ import {
   createAshfoxRuntime,
   getWorldLighting,
 } from '../../../../packages/library/sdk/three/adapters/v185';
+import { makeWorldWire } from './harness';
 
-const manifest: AshfoxWorldManifest = {
-  schemaVersion: 1,
+const manifest = makeWorldWire({
   id: 'lit_world',
   streaming: true,
-  size: 128,
-  chunkSize: 64,
-  chunksPerAxis: 2,
-  seaLevel: 0,
-  heightMin: 0,
   heightMax: 32,
-  horizonFile: 'world_horizon.glb',
   heightBin: {
     layout: 'column_top_u16',
     samplesPerAxis: 2,
@@ -39,7 +33,6 @@ const manifest: AshfoxWorldManifest = {
     timeStages: [],
     weatherPresets: [],
     nightLights: [],
-
     interiorLights: [
       {
         id: 'fire',
@@ -53,7 +46,7 @@ const manifest: AshfoxWorldManifest = {
       },
     ],
   },
-};
+}) as unknown as AshfoxWorldManifest;
 
 const fixtureLoader = async () => {
   const untextured = await new GLTFLoader().parseAsync(

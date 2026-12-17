@@ -1,19 +1,15 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import { createRequire } from 'node:module';
-import os from 'node:os';
 import path from 'node:path';
-import ts from 'typescript';
 import * as THREE from 'three';
-import { generateAllRuntimeSdks, generateRuntimeSdk, parseWorldSource } from '../../src';
+import { generateAllRuntimeSdks, parseWorldSource } from '../../src';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { rollWorldEncounter } from '../../src/sdk/encounterRoll';
 import { livestockEntries, livestockImports } from '../support/livestock';
 import { realNpcLoader } from '../support/npckit';
 import { compileTestWorld } from '../support/world';
 import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
-
-const REPO_ROOT = path.resolve(__dirname, '../../../..');
+import { registerTest } from '../support/pending';
+import { loadThreeSdk } from './harness';
 const WORLD_SOURCE = `ashfox 1
 world skyward_vale {
 ${livestockImports}
@@ -54,67 +50,12 @@ ${livestockImports}
   }
 }`;
 
-const compileStrictThree = (code: string, tempDir: string): string => {
-  const tsPath = path.join(tempDir, 'ashfox-three.ts');
-  fs.writeFileSync(tsPath, code, 'utf8');
-  const opts: ts.CompilerOptions = {
-    target: ts.ScriptTarget.ES2022,
-    module: ts.ModuleKind.CommonJS,
-    moduleResolution: ts.ModuleResolutionKind.Node10,
-    strict: true,
-    noImplicitAny: true,
-    strictNullChecks: true,
-    noUnusedLocals: true,
-    noUnusedParameters: true,
-    noEmit: true,
-    skipLibCheck: true,
-    esModuleInterop: true,
-    lib: ['lib.es2022.d.ts', 'lib.dom.d.ts'],
-    baseUrl: REPO_ROOT,
-    paths: {
-      three: ['node_modules/@types/three/index.d.ts'],
-      'three/examples/jsm/loaders/GLTFLoader.js': [
-        'node_modules/@types/three/examples/jsm/loaders/GLTFLoader.d.ts',
-      ],
-      'three/examples/jsm/libs/meshopt_decoder.module.js': [
-        'node_modules/@types/three/examples/jsm/libs/meshopt_decoder.module.d.ts',
-      ],
-      'three/examples/jsm/csm/CSM.js': ['node_modules/@types/three/examples/jsm/csm/CSM.d.ts'],
-      'three/examples/jsm/postprocessing/*': [
-        'node_modules/@types/three/examples/jsm/postprocessing/*',
-      ],
-      'meshoptimizer/decoder': ['node_modules/meshoptimizer/meshopt_decoder.d.ts'],
-    },
-  };
-  const prog = ts.createProgram([tsPath], opts);
-  const diags = ts.getPreEmitDiagnostics(prog);
-  assert.equal(
-    diags.length,
-    0,
-    diags.map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n')).join('\n'),
-  );
-  return ts.transpileModule(code, {
-    compilerOptions: {
-      target: ts.ScriptTarget.ES2022,
-      module: ts.ModuleKind.CommonJS,
-      esModuleInterop: true,
-    },
-  }).outputText;
-};
-
-const runThreeWorldRuntimeTest = async (
-  jsCode: string,
-  manifest: RuntimeManifestFixture,
-): Promise<void> => {
+const runThreeWorldRuntimeTest = async (manifest: RuntimeManifestFixture): Promise<void> => {
   const product = compileTestWorld(parseWorldSource(WORLD_SOURCE, 'assets/worlds/skyward.ashfox'));
   const bundle = buildWorldGltfBundle(product);
-  const mod = { exports: {} as Record<string, unknown> };
-  const repoRequire = createRequire(path.join(REPO_ROOT, 'package.json'));
-  new Function('exports', 'require', 'module', jsCode)(mod.exports, repoRequire, mod);
+  const mod = loadThreeSdk(manifest.assets.map((asset) => asset.id));
 
-  const createAshfoxRuntime = mod.exports.createAshfoxRuntime as (
-    opts: Record<string, unknown>,
-  ) => {
+  const createAshfoxRuntime = mod.createAshfoxRuntime as (opts: Record<string, unknown>) => {
     loadWorld: (idOrUrl: string) => Promise<{
       id: string;
       root: THREE.Group;
@@ -514,7 +455,6 @@ const runThreeWorldRuntimeTest = async (
   runtime.dispose();
 };
 
-const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-sdk-world-'));
 const manifest: RuntimeManifestFixture = {
   assets: [
     {
@@ -527,13 +467,6 @@ const manifest: RuntimeManifestFixture = {
 
 const sdks = generateAllRuntimeSdks(manifest.assets.map((asset) => asset.id));
 assert.equal(sdks.three.length, 1);
-const jsCode = compileStrictThree(
-  generateRuntimeSdk(
-    'three',
-    manifest.assets.map((asset) => asset.id),
-  )[0]!.content,
-  temp,
-);
 
 const unitySrc = sdks.unity.find((f) => f.fileName === 'AshfoxRuntime.cs')!.content;
 assert.equal((unitySrc.match(/\{/g) ?? []).length, (unitySrc.match(/\}/g) ?? []).length);
@@ -548,9 +481,4 @@ const gToks =
   'class AshfoxWorldHandle:,func load_world(,func is_walkable_at(,spawnPoints,func roll_encounter(,func _index_and_share_scope(,world_leaf_block,SHADOW_CASTING_SETTING_OFF,func update_flora(';
 for (const s of gToks.split(',')) assert.ok(godotSrc.includes(s), `Godot SDK missing ${s}`);
 
-const p = runThreeWorldRuntimeTest(jsCode, manifest).finally(() =>
-  fs.rmSync(temp, { recursive: true, force: true }),
-);
-(
-  globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] }
-).__ashfoxEngineTestPromises?.push(p);
+registerTest(runThreeWorldRuntimeTest(manifest));

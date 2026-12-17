@@ -12,7 +12,7 @@ import { getSharedChrome } from '../support/chromeHarness';
 import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 import { registerTest } from '../support/pending';
 
-const REPO_ROOT = path.resolve(__dirname, '../../../..');
+import { REPO_ROOT } from './harness';
 
 const MANIFEST: RuntimeManifestFixture = {
   assets: [

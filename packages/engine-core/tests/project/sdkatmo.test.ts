@@ -1,6 +1,4 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import { generateAllRuntimeSdks } from '../../src';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { parseWorldSource } from '../../src/project/world';
@@ -18,7 +16,7 @@ import { verifyGodotBindings } from './godotbindings';
 import { verifyGodotWorld } from './godotworld';
 import { verifyUnityLook } from './unitylook';
 
-const REPO_ROOT = path.resolve(__dirname, '../../../..');
+import { assertTokens, readRepo } from './harness';
 
 const compileAtmoWorld = () => {
   const world = compileWithStdLook(
@@ -100,16 +98,13 @@ const run = async (): Promise<void> => {
   );
   assert.ok(csRuntime.includes(String(WORLD_WATER_TUNING.pomMidTierMaxM)));
 
-  const renderWorldSrc = fs.readFileSync(
-    path.join(REPO_ROOT, 'packages/render-core/src/worldRender.ts'),
-    'utf8',
-  );
-  assert.match(renderWorldSrc, /packages\/library\/sdk\/three\/adapters\/v185/);
-  assert.match(renderWorldSrc, /\bcreateAshfoxRuntime\b/);
-  assert.match(renderWorldSrc, /\bnew ObservationOutput\(/);
-  assert.doesNotMatch(
+  const renderWorldSrc = readRepo('packages/render-core/src/worldRender.ts');
+  assertTokens(
     renderWorldSrc,
-    /\b(?:rainShelter|createRainStreaks|WorldSceneScope|loadWorldFromManifestUrl|ObservationStage)\b/,
+    'packages/library/sdk/three/adapters/v185|createAshfoxRuntime|new ObservationOutput(',
+    [
+      /\b(?:rainShelter|createRainStreaks|WorldSceneScope|loadWorldFromManifestUrl|ObservationStage)\b/,
+    ],
   );
 
   // 2. Real Chrome WebGL2: compiled world GLB via GLTFLoader, atmosphere lifecycle, rendered
