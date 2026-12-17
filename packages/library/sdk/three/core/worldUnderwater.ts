@@ -162,7 +162,26 @@ export function createAshfoxUnderwaterController(
   let sampleValid = false;
   let uwBlend = 0;
 
+  const syncAerialUnderwater = (scene: THREE.Scene, blend: number, density: number): void => {
+    const aerial = (
+      scene.userData as {
+        __ashfoxAerial?: {
+          readonly uAshfoxUnderwater?: { value: number };
+          readonly uAshfoxUnderwaterDensity?: { value: number };
+          readonly uAshfoxUnderwaterTint?: { value: THREE.Vector3 };
+        };
+      }
+    ).__ashfoxAerial;
+    if (!aerial) return;
+    if (aerial.uAshfoxUnderwater) aerial.uAshfoxUnderwater.value = blend;
+    if (aerial.uAshfoxUnderwaterDensity) aerial.uAshfoxUnderwaterDensity.value = density;
+    if (aerial.uAshfoxUnderwaterTint) {
+      aerial.uAshfoxUnderwaterTint.value.set(uwColor.r, uwColor.g, uwColor.b);
+    }
+  };
+
   const restoreFog = (scene: THREE.Scene): void => {
+    syncAerialUnderwater(scene, 0, 0);
     if (savedFog === undefined) return;
     scene.fog = savedFog;
     savedFog = undefined;
@@ -246,6 +265,7 @@ export function createAshfoxUnderwaterController(
         uwFog.density =
           baseDen + (0.075 - Math.max(0, Math.min(1, uwClarity)) * 0.045 - baseDen) * uwBlend;
         scene.fog = uwFog;
+        syncAerialUnderwater(scene, uwBlend, uwFog.density);
       } else restoreFog(scene);
       return uwBlend;
     },

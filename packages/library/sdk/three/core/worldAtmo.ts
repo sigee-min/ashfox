@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { WORLD_ATMO_TUNING, type AtmoTuningSpec } from '../../spec/atmo';
+import { gradeTint } from '../../spec/grade';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
-import { type WaterTuningSpec } from '../../spec/water';
+import { WORLD_WATER_TUNING, type WaterTuningSpec } from '../../spec/water';
 import {
   DEFAULT_WETNESS_STATE,
   WETNESS_DYNAMICS,
@@ -92,6 +93,9 @@ export interface AshfoxAerialUniforms {
   readonly uAerialMistAltitude: { value: number };
   readonly uAerialMistDensity: { value: number };
   readonly uCameraSubterraneanFactor: { value: number };
+  readonly uAshfoxUnderwater: { value: number };
+  readonly uAshfoxUnderwaterDensity: { value: number };
+  readonly uAshfoxUnderwaterTint: { value: THREE.Vector3 };
 }
 
 interface AshfoxLightBakeUniforms {
@@ -141,6 +145,11 @@ export function createAerialUniforms(t: AtmoTuningSpec): AshfoxAerialUniforms {
     uAerialMistAltitude: { value: 0 },
     uAerialMistDensity: { value: 0 },
     uCameraSubterraneanFactor: { value: 0 },
+    uAshfoxUnderwater: { value: 0 },
+    uAshfoxUnderwaterDensity: { value: 0 },
+    uAshfoxUnderwaterTint: {
+      value: new THREE.Vector3(...WORLD_WATER_TUNING.underwaterTint),
+    },
   };
   const [s, z, h] = [
     new THREE.Color(1, 0.96, 0.88),
@@ -805,6 +814,12 @@ function createSkyMaterial(t: AtmoTuningSpec, cloudLayers: number): THREE.Shader
       uCloudLayers: { value: cloudLayers },
       uMieHalo: { value: t.defaultMieHalo },
       uAlpenglow: { value: t.defaultAlpenglow },
+      uGradeCool: { value: new THREE.Vector3(1, 1, 1) },
+      uGradeWarm: { value: new THREE.Vector3(1, 1, 1) },
+      uAshfoxUnderwater: { value: 0 },
+      uAshfoxUnderwaterTint: {
+        value: new THREE.Vector3(...WORLD_WATER_TUNING.underwaterTint),
+      },
     },
     vertexShader: threeAdapter().shaders.worldSkyVert,
     fragmentShader: threeAdapter().shaders.worldSkyFrag,
@@ -846,6 +861,8 @@ export function createAshfoxWorldAtmosphere(
   scene.add(group);
 
   const aerial = createAerialUniforms(tuning);
+  skyMat.uniforms.uAshfoxUnderwater = aerial.uAshfoxUnderwater;
+  skyMat.uniforms.uAshfoxUnderwaterTint = aerial.uAshfoxUnderwaterTint;
   const wetnessTuning = options?.wetnessTuning ?? WETNESS_TUNING;
   const wetness =
     options?.wetnessController ?? new WetnessController(DEFAULT_WETNESS_STATE, WETNESS_DYNAMICS);
@@ -859,6 +876,12 @@ export function createAshfoxWorldAtmosphere(
   const lightDir = new THREE.Vector3(0, 1, 0);
   const sunColor = new THREE.Color('#fff5e4');
   const skyIrradiance = new THREE.Color('#91b9e4');
+  const waterSkyColor = new THREE.Color(tuning.fallbackSkyColor);
+  const waterHorizonColor = new THREE.Color(tuning.fallbackHorizonColor);
+  const gradeCool = new THREE.Vector3(1, 1, 1);
+  const gradeWarm = new THREE.Vector3(1, 1, 1);
+  const gradeMie = new THREE.Vector3(1, 1, 1);
+  const gradeTmp = { r: 1, g: 1, b: 1 };
   const skyBounceColor = new THREE.Color('#70a0ff');
   const groundBounceColor = new THREE.Color('#7a8a52');
   let stageDaylight = 1;
@@ -1120,6 +1143,18 @@ export function createAshfoxWorldAtmosphere(
     sunDir.set(sun.sunDir[0], sun.sunDir[1], sun.sunDir[2]).normalize();
     lightDir.set(sun.lightDir[0], sun.lightDir[1], sun.lightDir[2]).normalize();
     const u = skyMat.uniforms;
+    const grade = meta?.atmosphere?.grade;
+    if (grade) {
+      gradeTint({ r: grade.coolRgb[0], g: grade.coolRgb[1], b: grade.coolRgb[2] }, gradeTmp);
+      gradeCool.set(gradeTmp.r, gradeTmp.g, gradeTmp.b);
+      gradeTint({ r: grade.warmRgb[0], g: grade.warmRgb[1], b: grade.warmRgb[2] }, gradeTmp);
+      gradeWarm.set(gradeTmp.r, gradeTmp.g, gradeTmp.b);
+    } else {
+      gradeCool.set(1, 1, 1);
+      gradeWarm.set(1, 1, 1);
+    }
+    (u.uGradeCool!.value as THREE.Vector3).copy(gradeCool);
+    (u.uGradeWarm!.value as THREE.Vector3).copy(gradeWarm);
     (u.uZenith!.value as THREE.Color).set(resolved.skyColor).multiplyScalar(SKY_ZENITH_SCALE);
     (u.uHorizon!.value as THREE.Color).set(resolved.horizonColor);
     (u.uHaze!.value as THREE.Color).set(resolved.fogColor);
@@ -1130,7 +1165,31 @@ export function createAshfoxWorldAtmosphere(
     aerial.uAerialSunDir.value.copy(sunDir);
     stageDaylight = sun.daylight;
     applyStageFill(resolved, sun);
-    skyIrradiance.copy(u.uHorizon!.value as THREE.Color).lerp(u.uZenith!.value as THREE.Color, 0.5);
+    hemi.color.setRGB(
+      hemi.color.r * gradeCool.x,
+      hemi.color.g * gradeCool.y,
+      hemi.color.b * gradeCool.z,
+    );
+    hemi.groundColor.setRGB(
+      hemi.groundColor.r * gradeCool.x,
+      hemi.groundColor.g * gradeCool.y,
+      hemi.groundColor.b * gradeCool.z,
+    );
+    waterSkyColor
+      .copy(u.uZenith!.value as THREE.Color)
+      .setRGB(
+        (u.uZenith!.value as THREE.Color).r * gradeCool.x,
+        (u.uZenith!.value as THREE.Color).g * gradeCool.y,
+        (u.uZenith!.value as THREE.Color).b * gradeCool.z,
+      );
+    waterHorizonColor
+      .copy(u.uHorizon!.value as THREE.Color)
+      .setRGB(
+        (u.uHorizon!.value as THREE.Color).r * gradeCool.x,
+        (u.uHorizon!.value as THREE.Color).g * gradeCool.y,
+        (u.uHorizon!.value as THREE.Color).b * gradeCool.z,
+      );
+    skyIrradiance.copy(waterHorizonColor).lerp(waterSkyColor, 0.5);
     (u.uGround!.value as THREE.Color)
       .copy(u.uHaze!.value as THREE.Color)
       .multiplyScalar(SKY_GROUND_SCALE)
@@ -1148,6 +1207,11 @@ export function createAshfoxWorldAtmosphere(
       resolved.mieHalo,
       resolved.alpenglow,
     );
+    aerial.uAerialHorizonBase.value.multiply(gradeCool);
+    aerial.uAerialHorizonRayleigh.value.multiply(gradeCool);
+    aerial.uAerialUpperRayleigh.value.multiply(gradeCool);
+    gradeMie.copy(gradeCool).lerp(gradeWarm, 0.35);
+    aerial.uAerialHorizonMie.value.multiply(gradeMie);
     const metaProfile = meta?.worldState?.urbanStageLighting;
     const aerialProf = resolveAerialPerspectiveProfile(tuning, resolved.stage, metaProfile);
     const density =
@@ -1164,10 +1228,16 @@ export function createAshfoxWorldAtmosphere(
     };
     sceneUd.__ashfoxStage = resolved.stage;
     sceneUd.__ashfoxAtmosphereProfile = metaProfile;
+    const hazeCol = u.uHaze!.value as THREE.Color;
     if (fog) {
-      fog.color.copy(u.uHaze!.value as THREE.Color);
+      fog.color.setRGB(hazeCol.r * gradeCool.x, hazeCol.g * gradeCool.y, hazeCol.b * gradeCool.z);
       fog.density = density;
-    } else fog = new THREE.FogExp2((u.uHaze!.value as THREE.Color).clone(), density);
+    } else {
+      fog = new THREE.FogExp2(
+        new THREE.Color(hazeCol.r * gradeCool.x, hazeCol.g * gradeCool.y, hazeCol.b * gradeCool.z),
+        density,
+      );
+    }
     if (attached && enabled && renderer) renderer.setClearColor(fog.color, 1);
     if (worldRoot) syncWorldFloraSunDir(worldRoot, sunDir);
   };
@@ -1191,10 +1261,14 @@ export function createAshfoxWorldAtmosphere(
       }
       scene.background = null;
       scene.fog = fog;
+      (scene.userData as { __ashfoxAerial?: AshfoxAerialUniforms }).__ashfoxAerial = aerial;
       const ev = resolvedExposureEv();
       if (renderer && ev !== undefined) renderer.toneMappingExposure = 2 ** ev;
       if (renderer && fog) renderer.setClearColor(fog.color, 1);
     } else if (stateSaved) {
+      const ud = scene.userData as { __ashfoxAerial?: AshfoxAerialUniforms };
+      if (ud.__ashfoxAerial === aerial) delete ud.__ashfoxAerial;
+      aerial.uAshfoxUnderwater.value = 0;
       scene.environment = savedEnv;
       scene.environmentIntensity = savedEnvIntensity;
       scene.background = savedBg;
@@ -1257,6 +1331,8 @@ export function createAshfoxWorldAtmosphere(
     },
     update(camera, delta = 0) {
       if (!attached || !enabled) return;
+      const ev = resolvedExposureEv();
+      if (renderer && ev !== undefined) renderer.toneMappingExposure = 2 ** ev;
       skyTime.advance(delta);
       if (delta > 0) {
         wetness.update(delta);
@@ -1364,8 +1440,8 @@ export function createAshfoxWorldAtmosphere(
       return {
         sunDir,
         sunColor,
-        skyColor: skyMat.uniforms.uZenith!.value as THREE.Color,
-        horizonColor: skyMat.uniforms.uHorizon!.value as THREE.Color,
+        skyColor: waterSkyColor,
+        horizonColor: waterHorizonColor,
         aerial: attached && enabled ? aerial : null,
         skyIrradiance,
         daylight: stageDaylight,
