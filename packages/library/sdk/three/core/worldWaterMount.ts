@@ -2,13 +2,7 @@ import * as THREE from 'three';
 import type { LookQualityTier } from '../../spec/look';
 import { ASHFOX_WATER_COMPOSITE_LAYER, WORLD_WATER_DEFAULT_SETTINGS } from '../../spec/water';
 import type { ResolvedWater, WorldManifestWire } from '../../spec/worldManifest';
-import {
-  isWorldWaterMesh,
-  readMeshWaterConfig,
-  registerWaterPostEntries,
-  resolveWaterBody,
-  unregisterWaterPostEntries,
-} from './worldFlora';
+import { isWorldWaterMesh, readMeshWaterConfig, resolveWaterBody } from './worldFlora';
 import type { AshfoxExportedWaterConfig, AshfoxWorldWaterEnv } from './worldTypes';
 import {
   applyWaterEnvMap,
@@ -193,17 +187,13 @@ function syncMountScene(
   hookScene: THREE.Scene | null,
   root: THREE.Object3D | undefined,
   hook: BeforeRenderHook,
-  meshes: Set<THREE.Mesh>,
-  mats: Set<THREE.ShaderMaterial>,
 ): THREE.Scene | null {
   const next = findAncestorScene(root);
   if (next === hookScene) return hookScene;
   unregisterSceneHook(hookScene, hook);
-  unregisterWaterPostEntries(hookScene, meshes, mats);
   if (!next) return null;
   const ud = next.userData as { __ashfoxBeforeRender?: BeforeRenderHook[] };
   (ud.__ashfoxBeforeRender ??= []).push(hook);
-  registerWaterPostEntries(next, meshes, mats);
   return next;
 }
 
@@ -218,8 +208,7 @@ function mountStreamedWaterChunk(
   s.exportedWater ??= found.find((f) => f.exportedWater)?.exportedWater;
   bindCollectedWaterMeshes(s, found);
   s.underwater.refreshMeshes(s.meshes, s.seaLevel);
-  if (s.hookScene) registerWaterPostEntries(s.hookScene, s.meshes, s.mats);
-  else s.hookScene = syncMountScene(s.hookScene, s.root, runBeforeRender, s.meshes, s.mats);
+  if (!s.hookScene) s.hookScene = syncMountScene(s.hookScene, s.root, runBeforeRender);
 }
 
 /** Mounts AAA WorldWaterShader onto `*_water` meshes with Snell/Rayleigh optics. */
@@ -271,7 +260,7 @@ export function mountAshfoxWorldWater(
   const mountChunk = (chunkRoot: THREE.Object3D) =>
     mountStreamedWaterChunk(s, chunkRoot, runBeforeRender);
   if (udRoot) udRoot.__ashfoxWaterMountChunk = mountChunk;
-  s.hookScene = syncMountScene(null, root, runBeforeRender, s.meshes, s.mats);
+  s.hookScene = syncMountScene(null, root, runBeforeRender);
   return {
     update(dt, env) {
       if (s.disposed || !(dt >= 0)) return;
@@ -281,7 +270,7 @@ export function mountAshfoxWorldWater(
         mat.uniforms.uTime!.value = s.elapsed;
         syncWaterEnvUniforms(mat, env);
       }
-      s.hookScene = syncMountScene(s.hookScene, s.root, runBeforeRender, s.meshes, s.mats);
+      s.hookScene = syncMountScene(s.hookScene, s.root, runBeforeRender);
     },
     prepareCamera,
     dispose() {
@@ -289,7 +278,6 @@ export function mountAshfoxWorldWater(
       s.disposed = true;
       if (udRoot?.__ashfoxWaterMountChunk === mountChunk) delete udRoot.__ashfoxWaterMountChunk;
       unregisterSceneHook(s.hookScene, runBeforeRender);
-      unregisterWaterPostEntries(s.hookScene, s.meshes, s.mats);
       if (s.hookScene) s.underwater.dispose(s.hookScene);
       s.meshes.clear();
       for (const pair of s.bodyMats.values()) {

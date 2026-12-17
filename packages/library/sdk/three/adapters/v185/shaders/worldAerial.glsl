@@ -313,7 +313,6 @@ vAshfoxWetNorm = normalize(mat3(modelMatrix) * ashfoxWetObjN);
 
 
 // @section frag_pars
-uniform bool uAshfoxReceiverPass;
 varying float vAshfoxSkyAccess;
 varying float vAshfoxSkyExposure;
 varying vec3 vAshfoxWetPos;
@@ -499,9 +498,6 @@ reflectedLight.indirectDiffuse *= ashfoxSkyAtten;
 reflectedLight.indirectSpecular *= ashfoxSkyAtten;
 
 // @section frag_body
-#ifdef OPAQUE
-  if (uAshfoxReceiverPass) gl_FragColor.a = ashfoxSsrReceiverWeight(material.roughness, (vec4(normal, 0.0) * viewMatrix).y);
-#endif
 #ifdef USE_FOG
   vec4 fog = worldFog(vAshfoxWetPos, vAshfoxSkyAccess);
   gl_FragColor.rgb = mix(gl_FragColor.rgb, fog.rgb, fog.a);

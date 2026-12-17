@@ -107,7 +107,6 @@ const testSdkDecodesHeightBins = async (): Promise<void> => {
     const world = await runtime.loadWorld('https://example.test/w.world.json', {
       streamSidecars: true,
       enableAtmosphere: false,
-      enablePost: false,
     });
     const chunk = await world.loadChunk(0, 0);
     const field = chunk?.heightField;
@@ -178,7 +177,6 @@ const testThreeSdkRejectsTruncatedHeightBin = async (): Promise<void> => {
       manifest: manifest as never,
       streamSidecars: true,
       enableAtmosphere: false,
-      enablePost: false,
     });
     const baseChildren = world.root.children.length;
 
@@ -280,7 +278,6 @@ const assertWorldChunkUrls = async (
     const world = await runtime.loadWorld(worldCase.manifestUrl, {
       streamSidecars: true,
       enableAtmosphere: false,
-      enablePost: false,
     });
     const chunks = await Promise.all(world.manifest.chunks.map((c) => world.loadChunk(c.cx, c.cz)));
     const expectedGlbs = worldCase.coords.map(

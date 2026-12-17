@@ -31,9 +31,6 @@ float ashfoxWeatherGain(float y) {
 void main() {
   float mask = ashfoxWeatherMask(int(uMode), vCorner, vPhase);
   float alpha = mask * vAlpha;
-  #ifdef ASHFOX_PARTICLE_LIGHTS
-    if (uParticlePost) alpha *= particleFade();
-  #endif
 
   vec3 color = vColor * uSkyTint * ashfoxWeatherGain(vCorner.y);
   gl_FragColor = vec4(color, alpha);

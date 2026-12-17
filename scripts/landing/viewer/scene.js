@@ -197,19 +197,16 @@ export const createStudioStage = (scene, renderer, host) => {
     setWireframe: applyWireframe,
     update: (camera, delta) => activeWorld?.update(delta, camera),
     rebakeAtmosphere: () => (studio ? studio.rebake() : activeWorld?.atmosphere?.rebake()),
-    /** Draw studio assets and outdoor worlds through the SDK post chain. */
+    /** Draw studio assets and outdoor worlds through the Three.js preview path. */
     render: (camera) => {
       if (studio) {
         studio.render(camera);
         return true;
       }
       if (!activeWorld) return false;
-      activeWorld.post?.setEnabled(
-        Boolean(activeWorld.atmosphere?.isActive()) && !wireframeEnabled,
-      );
       return activeWorld.render(camera);
     },
-    resize: (w, h) => activeWorld?.post?.setSize(w, h),
+    resize: () => {},
     getState: () => ({
       backdrop: activeBackdrop,
       grid: gridVisible,

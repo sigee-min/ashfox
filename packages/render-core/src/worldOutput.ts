@@ -1,30 +1,23 @@
 import * as THREE from 'three';
-import { createAshfoxWorldPost } from '../../library/sdk/three/adapters/v185';
-import type { WorldObservationLook } from './observation/contract';
 
-/** Coverage and SSR receiver weights share the HDR alpha channel. Keep one post budget. */
+interface BeforeRenderSceneData {
+  __ashfoxBeforeRender?: Array<
+    (renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera) => void
+  >;
+}
+
+/** Direct Three.js world observation output using the renderer's built-in display transform. */
 export class ObservationOutput {
-  private post?: ReturnType<typeof createAshfoxWorldPost>;
-  private transparent = false;
-
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
     private readonly scene: THREE.Scene,
-    private readonly quality: WorldObservationLook['quality'],
   ) {}
 
   render(camera: THREE.Camera, transparent: boolean): void {
-    if (!this.post || transparent !== this.transparent) {
-      this.post?.dispose();
-      this.post = createAshfoxWorldPost(this.renderer, this.scene, {
-        quality: this.quality,
-        alpha: transparent ? 'coverage' : 'receiver',
-      });
-      this.post.setEnabled(true);
-      this.transparent = transparent;
-    }
+    const ud = this.scene.userData as BeforeRenderSceneData;
+    for (const hook of ud.__ashfoxBeforeRender ?? []) hook(this.renderer, this.scene, camera);
     if (!transparent) {
-      this.post.render(camera, 0);
+      this.renderer.render(this.scene, camera);
       return;
     }
     const sky = this.scene.getObjectByName('ashfoxWorldSky');
@@ -34,14 +27,12 @@ export class ObservationOutput {
     if (sky) sky.visible = false;
     this.renderer.setClearColor(0, 0);
     try {
-      this.post.render(camera, 0);
+      this.renderer.render(this.scene, camera);
     } finally {
       this.renderer.setClearColor(color, alpha);
       if (sky) sky.visible = visible!;
     }
   }
 
-  dispose(): void {
-    this.post?.dispose();
-  }
+  dispose(): void {}
 }

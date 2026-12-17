@@ -118,7 +118,6 @@ const verifyBundledLifeUpdate = async (): Promise<void> => {
       } as never,
       streamSidecars: false,
       enableAtmosphere: true,
-      enablePost: false,
     });
     const camera = new THREE.PerspectiveCamera();
     world.updateStill(camera, 1);

@@ -11,7 +11,7 @@ import type {
 } from './types';
 
 import * as THREE from 'three';
-import { particleQuad, particleMesh, ParticleMembership } from './worldParticlePass';
+import { particleQuad, particleMesh } from './worldParticlePass';
 import { threeAdapter } from './adapter';
 import type { EffectLayer } from '../../spec/vfx';
 export function bindEffect(root: THREE.Object3D) {
@@ -80,8 +80,7 @@ export function bindEffect(root: THREE.Object3D) {
     group.add(mesh);
     parent.add(group);
     source.removeFromParent();
-    const membership = new ParticleMembership(group);
-    return { mesh, source, parent, membership, keys };
+    return { mesh, source, parent, keys };
   });
   return {
     clips(animations: THREE.AnimationClip[]) {
@@ -94,14 +93,10 @@ export function bindEffect(root: THREE.Object3D) {
     },
     pose(time: number) {
       clock.value = time;
-      for (const b of bindings) b.membership.update();
     },
-    detach() {
-      for (const b of bindings) b.membership.dispose();
-    },
+    detach() {},
     dispose() {
       for (const b of bindings) {
-        b.membership.dispose();
         b.mesh.parent!.removeFromParent();
         b.parent.add(b.source);
         b.keys.dispose();

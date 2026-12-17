@@ -133,7 +133,6 @@
     "chrome": [
       "apps/cli/tests/integration/devsockets.test.ts",
       "apps/cli/tests/integration/devviewer.test.ts",
-      "apps/cli/tests/integration/gtao.test.ts",
       "apps/cli/tests/integration/multiviewparity.test.ts",
       "apps/cli/tests/integration/multiviewrender.test.ts",
       "apps/cli/tests/integration/studiorig.test.ts",

@@ -9,13 +9,7 @@ import {
 } from '../../../../packages/library/sdk/spec/camera';
 import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
 import { generateRuntimeSdk } from '../../src';
-import {
-  emitGlslCore,
-  gf,
-  probeSwitch,
-  runBrowserModule,
-  runWebgl2Probes,
-} from '../support/chromeHarness';
+import { emitGlslCore, gf, probeSwitch, runWebgl2Probes } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
 import { testCamera } from '../support/worldatmo';
 
@@ -100,75 +94,7 @@ import { testCamera } from '../support/worldatmo';
   }
 }
 
-// 2. Real Chrome WebGL2 execution: camera.core.glsl kernels + real WebGL2 auto/manual exposure & DoF render.
-const BROWSER_CAMERA = `
-import * as THREE from 'three';
-import { createAshfoxWorldPost } from '../../../../packages/library/sdk/three/adapters/v185';
-
-function centerLuma(renderer: THREE.WebGLRenderer, w: number, h: number): number {
-  const gl = renderer.getContext();
-  const px = new Uint8Array(4);
-  gl.readPixels(Math.floor(w / 2), Math.floor(h / 2), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
-  return 0.2126 * px[0]! + 0.7152 * px[1]! + 0.0722 * px[2]!;
-}
-
-export async function run(arg: { autoIntent: any; manualIntent: any }) {
-  const { autoIntent, manualIntent } = arg;
-  const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
-  renderer.setSize(64, 48);
-  renderer.debug.checkShaderErrors = true;
-  renderer.debug.onShaderError = (gl, p, v, f) => {
-    throw new Error((gl.getProgramInfoLog(p) || '') + '\\n' + (gl.getShaderInfoLog(v) || '') + '\\n' + (gl.getShaderInfoLog(f) || ''));
-  };
-  const gl = renderer.getContext();
-
-  // Auto-exposure + DoF renders across all 4 tiers with zero WebGL2 errors.
-  const cam = new THREE.PerspectiveCamera(38, 64 / 48, 0.25, 200);
-  cam.updateMatrixWorld();
-  const subject = new THREE.Vector3(0.5, 0, -4);
-  const wallMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 4, 4) });
-  const scene = new THREE.Scene();
-  const wall = new THREE.Mesh(new THREE.PlaneGeometry(12, 12), wallMat);
-  wall.position.z = -4;
-  scene.add(wall);
-
-  const tierErrors: Record<string, number> = {};
-  for (const quality of ['mobile', 'balanced', 'high', 'ultra'] as const) {
-    const post = createAshfoxWorldPost(renderer, scene, { quality, camera: autoIntent });
-    post.setEnabled(true);
-    post.render(cam, 1 / 60, subject);
-    post.render(cam, 1 / 60, subject);
-    tierErrors[quality] = gl.getError();
-    post.dispose();
-  }
-
-  // Bright scene vs dark scene: auto exposure adapts brightness across frames.
-  const adaptPost = createAshfoxWorldPost(renderer, scene, { quality: 'balanced', camera: autoIntent });
-  adaptPost.setEnabled(true);
-  wallMat.color.setRGB(1.2, 1.2, 1.2);
-  adaptPost.render(cam, 1 / 60, subject);
-  const brightFrame0 = centerLuma(renderer, 64, 48);
-  for (let i = 0; i < 40; i++) adaptPost.render(cam, 0.1, subject);
-  const brightAdapted = centerLuma(renderer, 64, 48);
-  wallMat.color.setRGB(0.08, 0.08, 0.08);
-  adaptPost.render(cam, 1 / 60, subject);
-  const darkFrame0 = centerLuma(renderer, 64, 48);
-  for (let i = 0; i < 40; i++) adaptPost.render(cam, 0.1, subject);
-  const darkAdapted = centerLuma(renderer, 64, 48);
-  adaptPost.dispose();
-
-  // Manual exposure renders cleanly.
-  const manualPost = createAshfoxWorldPost(renderer, scene, { quality: 'mobile', camera: manualIntent });
-  manualPost.setEnabled(true);
-  manualPost.render(cam, 1 / 60, subject);
-  const manualErr = gl.getError();
-  manualPost.dispose();
-
-  wall.geometry.dispose(); wallMat.dispose(); renderer.dispose();
-  return { tierErrors, brightFrame0, brightAdapted, darkFrame0, darkAdapted, manualErr };
-}
-`;
-
+// 2. Real Chrome WebGL2 execution: camera.core.glsl kernels.
 const runCameraWebgl = async (): Promise<void> => {
   const portrait = testCamera(0, { preset: 'portrait_subject' }).camera;
   const focal = 0.024 / (2 * Math.tan(THREE.MathUtils.degToRad(portrait.fov) / 2));
@@ -203,38 +129,7 @@ const runCameraWebgl = async (): Promise<void> => {
   // focus = 1e30 exceeds sqrt(FLT_MAX) without underflowing Metal's reciprocal (1e-38 is subnormal).
   assert.ok(Number.isFinite(rows![3]![1]) && Math.abs(rows![3]![1] + 36) < 1e-2);
   assert.ok(Number.isFinite(rows![3]![2]), '1e38 focus stays finite on both Metal and SwiftShader');
-
-  const autoIntent = testCamera(-0.75, {
-    preset: 'portrait_subject',
-    ev_compensation: 0.25,
-    exposure_mode: 'auto',
-  }).camera;
-  const manualIntent = testCamera(-0.75, {
-    preset: 'portrait_subject',
-    ev_compensation: 0.25,
-    exposure_mode: 'manual',
-  }).camera;
-  const report = await runBrowserModule<{
-    tierErrors: Record<string, number>;
-    brightFrame0: number;
-    brightAdapted: number;
-    darkFrame0: number;
-    darkAdapted: number;
-    manualErr: number;
-  }>(BROWSER_CAMERA, { autoIntent, manualIntent }, path.resolve(__dirname, '../support'));
-  for (const [tier, err] of Object.entries(report.tierErrors)) {
-    assert.equal(err, 0, `${tier} camera post zero GL errors`);
-  }
-  assert.ok(
-    report.brightAdapted < report.brightFrame0 - 10,
-    `auto-exposure darkens bright wall: ${report.brightFrame0} -> ${report.brightAdapted}`,
-  );
-  assert.ok(
-    report.darkAdapted > report.darkFrame0 + 10,
-    `auto-exposure brightens dark wall: ${report.darkFrame0} -> ${report.darkAdapted}`,
-  );
-  assert.equal(report.manualErr, 0);
-  console.log('worldcamera: camera schema/budgets + real WebGL2 CoC, exposure & DoF verified');
+  console.log('worldcamera: camera schema/budgets + real WebGL2 CoC & exposure kernels verified');
 };
 
 registerTest(runCameraWebgl());

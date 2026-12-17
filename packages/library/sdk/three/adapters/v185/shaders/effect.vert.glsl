@@ -5,9 +5,6 @@ uniform highp sampler2D uKeys;
 varying vec2 vUv;
 varying vec4 vTint;
 varying float vAge;
-#ifdef ASHFOX_PARTICLE_LIGHTS
-varying vec2 vParticleDepth;
-#endif
 vec4 ashfoxKey(int i) {
   int w = textureSize(uKeys,0).x;
   return texelFetch(uKeys,ivec2(i%w,i/w),0);
@@ -96,9 +93,6 @@ void main(){
     mvPosition.xy += ashfoxStreak((mat3(modelViewMatrix)*velocity).xy, position.xy*extent, roll) * length(modelMatrix[1].xyz);
     vUv = position.xy*0.5+0.5;
   }
-  #ifdef ASHFOX_PARTICLE_LIGHTS
-    vParticleDepth=vec2(-mvPosition.z,0.08);
-  #endif
   gl_Position=projectionMatrix*mvPosition;
   #include <fog_vertex>
 }

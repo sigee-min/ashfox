@@ -324,7 +324,6 @@ import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../../../packages/l
 import {
   createAshfoxRuntime,
   createAshfoxWorldAtmosphere,
-  createAshfoxWorldPost,
   createWorldLighting,
 } from '../../../../packages/library/sdk/three/adapters/v185';
 import type { AshfoxWorldManifest } from '../../../../packages/library/sdk/three/core/worldTypes';
@@ -359,7 +358,6 @@ export async function run(arg: { manifest: AshfoxWorldManifest; cameraSpawn: any
     manifest: { ...arg.manifest, cameraSpawn: arg.cameraSpawn },
     streamSidecars: false,
   });
-  const postEnabled = world.post?.isEnabled() ?? false;
   const stageExposures: number[] = [];
   for (const stage of ['golden_hour', 'noon', 'night'] as const) {
     world.setTimeStage(stage);
@@ -370,7 +368,7 @@ export async function run(arg: { manifest: AshfoxWorldManifest; cameraSpawn: any
   const restoredExposure = renderer.toneMappingExposure;
   runtime.dispose();
 
-  // 2. All 4 quality tiers render shadows + post + point-shadow fade + slot reassignment cleanly.
+  // 2. All 4 quality tiers render shadows + point-shadow fade + slot reassignment cleanly.
   const tierResults: Record<string, {
     glErr: number;
     incompleteZeroShadow: boolean;
@@ -389,13 +387,10 @@ export async function run(arg: { manifest: AshfoxWorldManifest; cameraSpawn: any
     const warmBox = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
     warmRoot.add(warmBox);
     const warmAtmo = createAshfoxWorldAtmosphere(warmScene, renderer, { quality: 'mobile' });
-    const warmPost = createAshfoxWorldPost(renderer, warmScene, { quality: 'mobile' });
     warmAtmo.attach(warmRoot, expCam);
     warmAtmo.setEnabled(true);
-    warmPost.setEnabled(true);
     warmAtmo.update(expCam, 0.1);
-    warmPost.render(expCam);
-    warmPost.dispose();
+    renderer.render(warmScene, expCam);
     warmAtmo.dispose();
     warmBox.geometry.dispose();
     warmBox.material.dispose();
@@ -426,7 +421,6 @@ export async function run(arg: { manifest: AshfoxWorldManifest; cameraSpawn: any
       { quality: tier },
     );
     const atmo = createAshfoxWorldAtmosphere(scene, renderer, { quality: tier });
-    const post = createAshfoxWorldPost(renderer, scene, { quality: tier });
     let incompleteZeroShadow = true;
     let incompleteLit = true;
     let completedFullShadow = true;
@@ -435,9 +429,9 @@ export async function run(arg: { manifest: AshfoxWorldManifest; cameraSpawn: any
     try {
       atmo.attach(root, camera);
       atmo.setEnabled(true);
-      post.setEnabled(true);
       atmo.update(camera, 0.1);
-      post.render(camera);
+      lighting.renderPointShadows(renderer, scene, camera);
+      renderer.render(scene, camera);
       const slots = root
         .getObjectByName('ashfoxWorldLights')!
         .children.filter((obj): obj is THREE.PointLight => obj instanceof THREE.PointLight);
@@ -448,7 +442,8 @@ export async function run(arg: { manifest: AshfoxWorldManifest; cameraSpawn: any
       }
       for (let frame = 1; frame <= 6; frame++) {
         atmo.update(camera, 1 / 60);
-        post.render(camera);
+        lighting.renderPointShadows(renderer, scene, camera);
+        renderer.render(scene, camera);
       }
       completedFullShadow = previouslyShadowed.every(
         (l) => l.shadow.intensity === 1 && !l.shadow.needsUpdate,
@@ -459,10 +454,10 @@ export async function run(arg: { manifest: AshfoxWorldManifest; cameraSpawn: any
       if (spec.shadowedPointLights > 0) {
         reassignedSlot = previouslyShadowed.some((l) => !l.castShadow);
       }
-      post.render(camera);
+      lighting.renderPointShadows(renderer, scene, camera);
+      renderer.render(scene, camera);
       activeMapsAfterMove = slots.filter((l) => l.shadow.map).length;
     } finally {
-      post.dispose();
       atmo.dispose();
       lighting.dispose();
       for (const c of casters) { c.geometry.dispose(); c.material.dispose(); }
@@ -478,7 +473,7 @@ export async function run(arg: { manifest: AshfoxWorldManifest; cameraSpawn: any
     };
   }
   renderer.dispose();
-  return { postEnabled, stageExposures, restoredExposure, tierResults };
+  return { stageExposures, restoredExposure, tierResults };
 }
 `;
 
@@ -490,7 +485,6 @@ const runAll = async (): Promise<void> => {
     ev_compensation: 0.25,
   });
   const res = await runBrowserModule<{
-    postEnabled: boolean;
     stageExposures: number[];
     restoredExposure: number;
     tierResults: Record<
@@ -506,7 +500,6 @@ const runAll = async (): Promise<void> => {
       }
     >;
   }>(BROWSER_CSM_STREAM, { manifest, cameraSpawn }, path.resolve(__dirname, '../support'));
-  assert.equal(res.postEnabled, true);
   assert.deepEqual(res.stageExposures, [2 ** 127, 2 ** 127, 2 ** 127]);
   assert.equal(res.restoredExposure, 1);
   for (const [tier, spec] of Object.entries(LOOK_QUALITY_TIERS) as [

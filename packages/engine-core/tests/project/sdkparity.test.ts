@@ -175,10 +175,6 @@ const { fragmentShader: threePom } = patchThreeTerrainArrayShaderSource(
   THREE.ShaderLib.standard.fragmentShader,
 );
 [csTerrainArr, gdTerrainArr, threePom].forEach(checkLayerDecoder);
-assert.equal(
-  readRepo('packages/library/sdk/three/core/worldPost.ts').includes('scene.traverse'),
-  false,
-);
 assert.match(csRuntime, /InteriorCullDistanceM = 64f;/);
 assert.match(gdRuntime, /INTERIOR_CULL_DIST_M: float = 64\.0/);
 assert.match(csRuntime, /StampWaterMeshToGrid[\s\S]*mesh\.vertices/);

@@ -82,7 +82,6 @@ try {
     const worldA = await rtA.loadWorld('https://cdn.example/worlds/a/a.world.json?v=hash999', {
       streamSidecars: true,
       enableAtmosphere: false,
-      enablePost: false,
     });
     await worldA.loadChunk(0, 0);
     const hz = worldA.root.getObjectByName('world_horizon')?.children[0];
@@ -208,12 +207,12 @@ try {
     lod.reset();
   }
 
-  // 5. Real Chrome WebGL2: worldStream texture upload, worldPost toneMapping save/restore & terrain/leaf sun sync.
+  // 5. Real Chrome WebGL2: worldStream texture upload & terrain/leaf sun sync.
   const gpu = await runBrowserModule(
     `
     import * as THREE from 'three';
     import { readWorldManifest } from './packages/library/sdk/spec/worldManifest';
-    import { createAshfoxRuntime, createAshfoxWorldPost } from './packages/library/sdk/three/adapters/v185';
+    import { createAshfoxRuntime } from './packages/library/sdk/three/adapters/v185';
     export async function run(payload: { fixture: any }) {
       const eq = (a: unknown, b: unknown, m: string) => { if (a !== b) throw new Error(m + ': ' + a + ' !== ' + b); };
       const ok = (c: unknown, m: string) => { if (!c) throw new Error(m); };
@@ -250,24 +249,13 @@ try {
               },
             },
           });
-          const world = await rt.loadWorld('https://cdn.example/worlds/s/stream.world.json', { camera: cam, streamSidecars: true, enableAtmosphere: false, enablePost: false });
+          const world = await rt.loadWorld('https://cdn.example/worlds/s/stream.world.json', { camera: cam, streamSidecars: true, enableAtmosphere: false });
           ok(world.root.getObjectByName('world_horizon') && world.root.getObjectByName('world_canopy'), 'sidecars');
           await world.streamAround(cam, 240);
           ok(peak <= 4, 'concurrency <= 4');
           eq(renderer.info.memory.textures, 1, 'flora texture uploaded once');
           renderer.render(scene, cam);
           rt.dispose();
-        }
-        // 5b. createAshfoxWorldPost saves & restores caller toneMapping / exposure.
-        {
-          renderer.toneMapping = THREE.ReinhardToneMapping; renderer.toneMappingExposure = 0.9;
-          const post = createAshfoxWorldPost(renderer, new THREE.Scene());
-          post.setEnabled(true); post.render(new THREE.PerspectiveCamera()); post.setEnabled(false);
-          eq(renderer.toneMapping, THREE.ReinhardToneMapping, 'disable toneMapping');
-          eq(renderer.toneMappingExposure, 0.9, 'disable exposure');
-          post.dispose();
-          eq(renderer.toneMapping, THREE.ReinhardToneMapping, 'dispose toneMapping');
-          eq(renderer.toneMappingExposure, 0.9, 'dispose exposure');
         }
         // 5c. Pillar 1: loadWorld+loadChunk binds __ashfoxTerrainArr, shares LOD1/2, leaf uSunDir tracks sunset.
         {
@@ -292,7 +280,7 @@ try {
               },
             },
           });
-          const world = await rt.loadWorld('https://cdn.example/worlds/p/pillar1.world.json', { streamSidecars: false, enableAtmosphere: false, enablePost: false });
+          const world = await rt.loadWorld('https://cdn.example/worlds/p/pillar1.world.json', { streamSidecars: false, enableAtmosphere: false });
           await world.loadChunk(0, 0);
           const lodMats = [0, 1, 2].map((t) => {
             const m = world.root.getObjectByName('c_0_0_lod' + t) as THREE.Mesh;

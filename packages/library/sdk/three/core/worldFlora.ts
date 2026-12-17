@@ -119,58 +119,10 @@ export function bindChunkWaterMeshes(
   });
 }
 
-export function registerWaterPostEntries(
-  scene: THREE.Scene | null | undefined,
-  meshes: Iterable<THREE.Mesh>,
-  mats: Iterable<THREE.ShaderMaterial>,
-): void {
-  if (!scene) return;
-  const ud = scene.userData as {
-    __ashfoxWaterPostRegistry?: {
-      readonly meshes: Set<THREE.Mesh>;
-      readonly mats: Set<THREE.ShaderMaterial>;
-    };
-  };
-  const reg = (ud.__ashfoxWaterPostRegistry ??= {
-    meshes: new Set<THREE.Mesh>(),
-    mats: new Set<THREE.ShaderMaterial>(),
-  });
-  for (const m of meshes) reg.meshes.add(m);
-  for (const mat of mats) reg.mats.add(mat);
-}
-
-export function unregisterWaterPostEntries(
-  scene: THREE.Scene | null | undefined,
-  meshes: Iterable<THREE.Mesh>,
-  mats: Iterable<THREE.ShaderMaterial>,
-): void {
-  const ud = scene?.userData as
-    | {
-        __ashfoxWaterPostRegistry?: {
-          readonly meshes: Set<THREE.Mesh>;
-          readonly mats: Set<THREE.ShaderMaterial>;
-        };
-      }
-    | undefined;
-  const reg = ud?.__ashfoxWaterPostRegistry;
-  if (!reg) return;
-  for (const m of meshes) reg.meshes.delete(m);
-  for (const mat of mats) reg.mats.delete(mat);
-}
-
-export function unbindChunkWaterMeshes(
-  root: THREE.Object3D,
-  targetSet: Set<THREE.Mesh>,
-  scene?: THREE.Scene | null,
-): void {
-  const reg = (
-    scene?.userData as
-      { __ashfoxWaterPostRegistry?: { readonly meshes: Set<THREE.Mesh> } } | undefined
-  )?.__ashfoxWaterPostRegistry;
+export function unbindChunkWaterMeshes(root: THREE.Object3D, targetSet: Set<THREE.Mesh>): void {
   root.traverse((obj) => {
     if ((obj as THREE.Mesh).isMesh) {
       targetSet.delete(obj as THREE.Mesh);
-      reg?.meshes.delete(obj as THREE.Mesh);
     }
   });
 }

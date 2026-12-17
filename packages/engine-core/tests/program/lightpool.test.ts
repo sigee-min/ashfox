@@ -441,7 +441,6 @@ const testRuntimeMountedEnclosure = async (): Promise<void> => {
         } as never,
         streamSidecars: false,
         enableAtmosphere: false,
-        enablePost: false,
         lighting: { maxLights: 1 },
       });
       const camera = new THREE.PerspectiveCamera();

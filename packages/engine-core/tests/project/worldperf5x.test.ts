@@ -1,16 +1,11 @@
-import { testCamera } from '../support/worldatmo';
 import assert from 'node:assert/strict';
-import path from 'node:path';
 import * as THREE from 'three';
-import { generateRuntimeSdk } from '../../src';
 import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
-import { WORLD_GRADE_FRAGMENT_GLSL } from '../../src/exports/worldSdk';
 import {
   buildChunkLodGroup,
   createAshfoxRuntime,
   createAshfoxWorldAtmosphere,
 } from '../../../../packages/library/sdk/three/adapters/v185';
-import { runBrowserModule } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
 import { WORLD_WIRE_FIXTURE } from './worldwirefix';
 
@@ -31,96 +26,6 @@ const assertTuningAndPostEffects = (): void => {
   assert.equal(LOOK_QUALITY_TIERS.ultra.csmMapSize, 2048);
   assert.equal(LOOK_QUALITY_TIERS.ultra.csmMaxFar, 220);
   assert.equal(LOOK_QUALITY_TIERS.ultra.shadowFilter, 'pcss');
-
-  const sdkThree = generateRuntimeSdk('three', [])[0]!.content;
-  assert.match(sdkThree, /AshfoxVolumetrics/);
-  assert.match(WORLD_GRADE_FRAGMENT_GLSL, /tPostEffects/);
-  assert.match(WORLD_GRADE_FRAGMENT_GLSL, /\btexture\(tGradeLut, lutUv\)/);
-  assert.doesNotMatch(WORLD_GRADE_FRAGMENT_GLSL, /#include\s*<tonemapping_fragment>/);
-  assert.match(WORLD_GRADE_FRAGMENT_GLSL, /ashfoxLinearToSrgb/);
-};
-
-const BROWSER_FRUSTUM_GATE = `
-import * as THREE from 'three';
-import {
-  createAshfoxWorldPost,
-  mountAshfoxWorldWater,
-} from '../../../../packages/library/sdk/three/adapters/v185';
-
-export async function run(cameraSpec: any) {
-  const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
-  renderer.setSize(64, 64);
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.debug.checkShaderErrors = true;
-  renderer.debug.onShaderError = (gl, p, v, f) => {
-    throw new Error((gl.getProgramInfoLog(p) || '') + '\\n' + (gl.getShaderInfoLog(v) || '') + '\\n' + (gl.getShaderInfoLog(f) || ''));
-  };
-  const gl = renderer.getContext();
-  let blits = 0;
-  let depthBlits = 0;
-  const origBlit = gl.blitFramebuffer.bind(gl);
-  gl.blitFramebuffer = (...args: Parameters<WebGL2RenderingContext['blitFramebuffer']>) => {
-    blits += 1;
-    if (args[8] === gl.DEPTH_BUFFER_BIT) depthBlits += 1;
-    return origBlit(...args);
-  };
-
-  const scene = new THREE.Scene();
-  const waterMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(10, 10).rotateX(-Math.PI / 2),
-    new THREE.MeshStandardMaterial({ name: 'world_water' }),
-  );
-  scene.add(waterMesh);
-  const mounted = mountAshfoxWorldWater(scene);
-  const post = createAshfoxWorldPost(renderer, scene, { camera: cameraSpec });
-  post.setEnabled(true);
-  const cam = new THREE.PerspectiveCamera(46, 1, 0.25, 1000);
-  // Looking away from water: zero water refraction depth blits (MSAA resolve may blit color on hardware GPUs).
-  cam.position.set(0, 5, 30);
-  cam.lookAt(0, 5, 60);
-  cam.updateMatrixWorld(true);
-  const offRendered = post.render(cam);
-  const offBlits = blits;
-  const offDepthBlits = depthBlits;
-  // Looking at water: real WebGL2 color + depth refraction blits execute (+2 over baseline).
-  cam.lookAt(0, 0, 0);
-  cam.updateMatrixWorld(true);
-  const onRendered = post.render(cam);
-  const onBlits = blits - offBlits;
-  const onDepthBlits = depthBlits - offDepthBlits;
-  const toneMappingRestored = renderer.toneMapping === THREE.ACESFilmicToneMapping;
-  const glErr = gl.getError();
-
-  mounted.dispose();
-  post.dispose();
-  waterMesh.geometry.dispose();
-  renderer.dispose();
-  return { offRendered, offBlits, offDepthBlits, onRendered, onBlits, onDepthBlits, toneMappingRestored, glErr };
-}
-`;
-
-const assertDirectFboAndFrustumGate = async (): Promise<void> => {
-  const res = await runBrowserModule<{
-    offRendered: boolean;
-    offBlits: number;
-    offDepthBlits: number;
-    onRendered: boolean;
-    onBlits: number;
-    onDepthBlits: number;
-    toneMappingRestored: boolean;
-    glErr: number;
-  }>(BROWSER_FRUSTUM_GATE, testCamera().camera, path.resolve(__dirname, '../support'));
-  assert.equal(res.glErr, 0, 'zero WebGL2 errors during water frustum gate');
-  assert.equal(res.offRendered, true);
-  assert.equal(res.offDepthBlits, 0, '0 water in frustum skips water depth blit 100%');
-  assert.equal(res.onRendered, true);
-  assert.equal(res.onDepthBlits, 1, 'visible water triggers depth refraction blit');
-  assert.equal(
-    res.onBlits - res.offBlits,
-    2,
-    'visible water adds exactly 2 WebGL2 blits (color+depth) over off-frustum baseline',
-  );
-  assert.equal(res.toneMappingRestored, true, 'renderer toneMapping restored');
 };
 
 const assertCsmTexelSnapAndDeclarativeShadow = (): void => {
@@ -325,7 +230,6 @@ const assertRadiusStreamingAndInstancing = async (): Promise<void> => {
       structures: { cottage: 'https://cdn.example/structures/cottage.glb' },
       streamSidecars: false,
       enableAtmosphere: false,
-      enablePost: false,
     });
     await world.streamAround(cam, 152);
     const root = world.root;
@@ -375,12 +279,6 @@ const assertRadiusStreamingAndInstancing = async (): Promise<void> => {
       (streamedWater.material as THREE.ShaderMaterial).isShaderMaterial,
       'streamed water bound',
     );
-    const postReg = (
-      worldScene.userData as {
-        __ashfoxWaterPostRegistry?: { meshes: Set<THREE.Mesh> };
-      }
-    ).__ashfoxWaterPostRegistry;
-    assert.ok(postReg?.meshes.has(streamedWater), 'streamed water registered in waterPost');
 
     // Explicit chunk loading preserves all chunks for observation
     await Promise.all(world.manifest.chunks.map((c) => world.loadChunk(c.cx, c.cz)));
@@ -403,7 +301,6 @@ const assertRadiusStreamingAndInstancing = async (): Promise<void> => {
 
 const run = async (): Promise<void> => {
   assertTuningAndPostEffects();
-  await assertDirectFboAndFrustumGate();
   assertCsmTexelSnapAndDeclarativeShadow();
   await assertRadiusStreamingAndInstancing();
 };

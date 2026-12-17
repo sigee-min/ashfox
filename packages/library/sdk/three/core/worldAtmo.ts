@@ -1,5 +1,3 @@
-import type { ResolvedCamera } from '../../spec/camera';
-import { bindReceiverMask } from './worldSsr';
 import * as THREE from 'three';
 import { WORLD_ATMO_TUNING, type AtmoTuningSpec } from '../../spec/atmo';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
@@ -19,7 +17,6 @@ import {
 } from '../../spec/worldManifest';
 import { threeAdapter, type ThreeCsm, type ThreeSkyEnvironmentBaker } from './adapter';
 import { getWorldLighting } from './worldLights';
-import type { WorldVolumeLighting } from './worldVolume';
 import { WorldCascades } from './worldCascades';
 import { WorldFrameClock } from './worldFrame';
 import {
@@ -75,20 +72,6 @@ const NO_SHADOW_MATERIALS = new Set([
   'world_canopy',
   'world_horizon',
 ]);
-interface ActivePostLook {
-  readonly receiverPass: { value: boolean };
-  readonly atmosphere: WorldAtmosphereWire | undefined;
-  readonly camera: ResolvedCamera | undefined;
-  readonly volume: WorldVolumeLighting;
-  readonly focusSubject: THREE.Vector3 | undefined;
-}
-
-const activePostLooks = new WeakMap<THREE.Scene, ActivePostLook>();
-
-/** Post processing shares the active atmosphere's resolved look and exposure. */
-export function getActiveWorldPostLook(scene: THREE.Scene): ActivePostLook | undefined {
-  return activePostLooks.get(scene);
-}
 export interface AshfoxAtmoOptions {
   readonly tuning?: AtmoTuningSpec;
   readonly waterTuning?: WaterTuningSpec;
@@ -98,7 +81,6 @@ export interface AshfoxAtmoOptions {
 }
 
 export interface AshfoxAerialUniforms {
-  readonly uAshfoxReceiverPass: { value: boolean };
   readonly uAerialHorizonBase: { value: THREE.Vector3 };
   readonly uAerialHorizonRayleigh: { value: THREE.Vector3 };
   readonly uAerialHorizonMie: { value: THREE.Vector3 };
@@ -148,7 +130,6 @@ export function createAerialUniforms(t: AtmoTuningSpec): AshfoxAerialUniforms {
   const sunDir = new THREE.Vector3(0.45, 0.78, -0.42).normalize();
   const v3 = () => ({ value: new THREE.Vector3() });
   const a: AshfoxAerialUniforms = {
-    uAshfoxReceiverPass: { value: false },
     uAerialHorizonBase: v3(),
     uAerialHorizonRayleigh: v3(),
     uAerialHorizonMie: v3(),
@@ -865,7 +846,6 @@ export function createAshfoxWorldAtmosphere(
   scene.add(group);
 
   const aerial = createAerialUniforms(tuning);
-  skyMat.uniforms.uAshfoxReceiverPass = aerial.uAshfoxReceiverPass;
   const wetnessTuning = options?.wetnessTuning ?? WETNESS_TUNING;
   const wetness =
     options?.wetnessController ?? new WetnessController(DEFAULT_WETNESS_STATE, WETNESS_DYNAMICS);
@@ -902,46 +882,9 @@ export function createAshfoxWorldAtmosphere(
   let savedBg: THREE.Scene['background'] = null;
   let savedFog: THREE.Scene['fog'] = null;
   let savedExposure: number | null = null;
-  const focusSubject = new THREE.Vector3();
-  const postLook: ActivePostLook = {
-    receiverPass: aerial.uAshfoxReceiverPass,
-    get atmosphere() {
-      return readWorldAtmoMeta(worldRoot)?.atmosphere;
-    },
-    get camera() {
-      return readWorldAtmoMeta(worldRoot)?.cameraSpawn?.camera;
-    },
-    get focusSubject() {
-      const target = readWorldAtmoMeta(worldRoot)?.cameraSpawn?.target;
-      return target && worldRoot
-        ? worldRoot.localToWorld(focusSubject.fromArray(target))
-        : undefined;
-    },
-    volume: {
-      sunColor,
-      lightDir,
-      get sunPower() {
-        return sunIntensity * stageDaylight;
-      },
-      get csm() {
-        return csm;
-      },
-      get fogDensity() {
-        return aerial.uAerialFogDensity.value;
-      },
-      get heightFalloff() {
-        return aerial.uAerialHeightFalloff.value;
-      },
-      get referenceHeight() {
-        return aerial.uAerialRefY.value;
-      },
-      forEachPointLight(visitor) {
-        if (worldRoot) getWorldLighting(worldRoot)?.forEachPointLight(visitor);
-      },
-      forEachLight(visitor) {
-        if (worldRoot) getWorldLighting(worldRoot)?.forEachHaloLight(visitor);
-      },
-    },
+  const resolvedExposureEv = (): number | undefined => {
+    const meta = readWorldAtmoMeta(worldRoot);
+    return meta?.cameraSpawn?.camera?.exposure.targetEv ?? meta?.atmosphere?.exposureEv;
   };
   let worldRoot: THREE.Object3D | null = null;
   let worldSize = 0;
@@ -1021,8 +964,6 @@ export function createAshfoxWorldAtmosphere(
       for (const m of mats) {
         if (!m) continue;
         const std = m as THREE.MeshStandardMaterial;
-        if (!std.isMeshStandardMaterial || m.transparent || m.blending === THREE.AdditiveBlending)
-          bindReceiverMask(m);
         if ('envMapIntensity' in std) {
           std.envMapIntensity = /terrain|road/i.test(std.name) ? ENV_MAP_TERRAIN : ENV_MAP_DEFAULT;
         }
@@ -1235,7 +1176,6 @@ export function createAshfoxWorldAtmosphere(
     const on = attached && enabled;
     group.visible = on;
     if (on) {
-      activePostLooks.set(scene, postLook);
       if (!stateSaved) {
         savedEnv = scene.environment;
         savedEnvIntensity = scene.environmentIntensity;
@@ -1251,11 +1191,10 @@ export function createAshfoxWorldAtmosphere(
       }
       scene.background = null;
       scene.fog = fog;
-      if (renderer && postLook.camera)
-        renderer.toneMappingExposure = 2 ** postLook.camera.exposure.targetEv;
+      const ev = resolvedExposureEv();
+      if (renderer && ev !== undefined) renderer.toneMappingExposure = 2 ** ev;
       if (renderer && fog) renderer.setClearColor(fog.color, 1);
     } else if (stateSaved) {
-      if (activePostLooks.get(scene) === postLook) activePostLooks.delete(scene);
       scene.environment = savedEnv;
       scene.environmentIntensity = savedEnvIntensity;
       scene.background = savedBg;
