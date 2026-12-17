@@ -31,7 +31,7 @@ interface Reply {
   result?: Record<string, unknown>;
   error?: { message: string };
 }
-export interface ChromeRendererOptions {
+interface ChromeRendererOptions {
   /** Pass `null` to skip injecting the CLI observer bundle and run isolated pages via `runPage`. */
   readonly observerBundle?: string | null;
 }

@@ -165,8 +165,6 @@ interface Runtime {
   dispose(): void;
 }
 
-const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 5));
-
 const makeKnight = () => {
   const scene = new THREE.Group();
   scene.name = 'knight';
@@ -277,10 +275,19 @@ const runSceneChecks = async (): Promise<void> => {
     },
   };
   const scene = new THREE.Scene();
+  let spawnedVfx = 0;
+  let resolveVfxBatch!: () => void;
+  const vfxBatchReady = new Promise<void>((resolve) => {
+    resolveVfxBatch = resolve;
+  });
   const runtime = sdk.createAshfoxRuntime({
     scene,
     manifest: gameWireFixture(MANIFEST.assets),
     loader,
+    onVfxSpawn: () => {
+      spawnedVfx += 1;
+      if (spawnedVfx === 3) resolveVfxBatch();
+    },
   });
   await assert.rejects(runtime.spawn('crowd.knight', { world: dryWorld }), /transient/);
   const actors = await Promise.all(
@@ -320,7 +327,7 @@ const runSceneChecks = async (): Promise<void> => {
   knight.animations.push(vfxCue);
   for (const a of [actors[0]!, actors[6]!, actors[7]!]) a.play('vfx');
   runtime.update(0.1);
-  await flush();
+  await vfxBatchReady;
   assert.equal(loads.get('vfx/burst.glb'), 1);
   assert.equal(runtime.getStats().vfx.active, 3);
   let effectLayers = 0;
@@ -421,15 +428,49 @@ export async function run(manifest: Record<string, unknown>) {
   const loader = { setMeshoptDecoder: () => loader, loadAsync: async () => tpl };
 
   const ctx = new OfflineAudioContext(1, RATE, RATE);
+  const startWaiters: {
+    resolve: (handle: { readonly ended: Promise<void> }) => void;
+    reject: (err: unknown) => void;
+  }[] = [];
+  const origDecodeAudioData = ctx.decodeAudioData.bind(ctx);
+  ctx.decodeAudioData = (raw: ArrayBuffer) =>
+    origDecodeAudioData(raw).catch((err: unknown) => {
+      while (startWaiters.length) startWaiters.shift()!.reject(err);
+      throw err;
+    });
+  const origCreateBufferSource = ctx.createBufferSource.bind(ctx);
+  ctx.createBufferSource = () => {
+    const source = origCreateBufferSource();
+    const origStart = source.start.bind(source);
+    source.start = (...args: Parameters<AudioBufferSourceNode['start']>) => {
+      const ended = new Promise<void>((resolve) => {
+        source.addEventListener('ended', () => resolve(), { once: true });
+      });
+      origStart(...args);
+      startWaiters.shift()?.resolve({ ended });
+    };
+    return source;
+  };
+  const nextBufferStart = (): Promise<{ readonly ended: Promise<void> }> =>
+    new Promise((resolve, reject) => {
+      startWaiters.push({ resolve, reject });
+    });
+
   THREE.AudioContext.setContext(ctx);
   const listener = new THREE.AudioListener();
   const scene = new THREE.Scene();
-  const elements: HTMLAudioElement[] = [];
+  const mediaPlayWaiters: ((el: HTMLAudioElement) => void)[] = [];
+  const nextMediaPlay = (): Promise<HTMLAudioElement> =>
+    new Promise((resolve) => {
+      mediaPlayWaiters.push(resolve);
+    });
   const createMediaElement = (url: string) => {
     const el = document.createElement('audio');
     el.src = url;
-    el.play = () => Promise.resolve();
-    elements.push(el);
+    el.play = () => {
+      mediaPlayWaiters.shift()?.(el);
+      return Promise.resolve();
+    };
     return el;
   };
   const runtime = createAshfoxRuntime({
@@ -441,9 +482,6 @@ export async function run(manifest: Record<string, unknown>) {
     createMediaElement,
   });
   const a0 = await runtime.spawn('crowd.knight', { world: dryWorld });
-  const a1 = await runtime.spawn('crowd.knight', { world: dryWorld });
-  const a2 = await runtime.spawn('crowd.knight', { world: dryWorld });
-  const a3 = await runtime.spawn('crowd.knight', { world: dryWorld });
 
   // Schedule: t=0.05 oneshot #1 (0.25s), silent gap [0.33..0.42], t=0.45 oneshot #2 (reuses pool).
   const s1 = ctx.suspend(0.05);
@@ -452,18 +490,22 @@ export async function run(manifest: Record<string, unknown>) {
   const rendering = ctx.startRendering();
 
   await s1;
+  const shot1Pending = nextBufferStart();
   a0.play('attack');
   runtime.update(0.05);
-  await new Promise((r) => setTimeout(r, 15));
+  const shot1 = await shot1Pending;
   await ctx.resume();
 
   await s2;
+  await shot1.ended;
+  const shot2Pending = nextBufferStart();
   a0.play('attack');
   runtime.update(0.05);
-  await new Promise((r) => setTimeout(r, 15));
+  const shot2 = await shot2Pending;
   await ctx.resume();
 
   await s3;
+  await shot2.ended;
   const soundStatsAfterOneshot = { ...runtime.getStats().sounds };
   await ctx.resume();
 
@@ -475,6 +517,11 @@ export async function run(manifest: Record<string, unknown>) {
   const liveCtx = new AudioContext();
   THREE.AudioContext.setContext(liveCtx);
   const liveListener = new THREE.AudioListener();
+  const soundPlayWaiters: (() => void)[] = [];
+  const nextSoundPlay = (): Promise<void> =>
+    new Promise((resolve) => {
+      soundPlayWaiters.push(resolve);
+    });
   const liveRuntime = createAshfoxRuntime({
     scene: new THREE.Scene(),
     manifest: manifest as never,
@@ -482,31 +529,35 @@ export async function run(manifest: Record<string, unknown>) {
     audioListener: liveListener,
     fetchFn: fetchFn as typeof fetch,
     createMediaElement,
+    onSoundPlay: () => {
+      soundPlayWaiters.shift()?.();
+    },
   });
   const l1 = await liveRuntime.spawn('crowd.knight', { world: dryWorld });
   const l2 = await liveRuntime.spawn('crowd.knight', { world: dryWorld });
   const l3 = await liveRuntime.spawn('crowd.knight', { world: dryWorld });
 
+  const fireStarted = nextMediaPlay();
   l1.play('burn');
   liveRuntime.update(0.05);
-  await new Promise((r) => setTimeout(r, 15));
+  const fireEl = await fireStarted;
   const loopStartedActive = liveRuntime.getStats().sounds.active;
-  const fireEl = elements.at(-1)!;
   l1.dispose();
   const loopPausedOnDispose = fireEl.paused;
   const activeAfterActorDispose = liveRuntime.getStats().sounds.active;
 
+  const lateCue = nextSoundPlay();
   l2.play('burn');
   liveRuntime.update(0.05);
   l2.dispose();
-  await new Promise((r) => setTimeout(r, 15));
+  await lateCue;
   const activeAfterLateDispose = liveRuntime.getStats().sounds.active;
 
   // Streamed OGG uses media element without fetching into buffer cache.
+  const streamStarted = nextMediaPlay();
   l3.play('ambient');
   liveRuntime.update(0.05);
-  await new Promise((r) => setTimeout(r, 15));
-  const streamEl = elements.at(-1)!;
+  const streamEl = await streamStarted;
   const streamElementLoop = streamEl.loop;
   const streamDidNotFetchBuffer = (fetches.get('audio/amb.ogg') ?? 0) === 0;
 
