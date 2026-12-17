@@ -1,10 +1,10 @@
 import { sourceTable } from './surfaceRegistry';
-import { WATER_FLUSH_OFFSET, waterSurface } from '../../../../compiler/world/contract';
-import { columnTopHeight, columnGridIndex } from '../../../../compiler/world/terrain';
-import { lodColumnCentre } from '../../../../compiler/world/terrain';
-export { columnGridIndex } from '../../../../compiler/world/terrain';
-export { worldLod0ColumnGrid, lodColumnCentre } from '../../../../compiler/world/terrain';
-export { WATER_FLUSH_OFFSET } from '../../../../compiler/world/contract';
+import { WATER_FLUSH_OFFSET, waterSurface } from '../../../../compiler/world/waterSurface';
+import { columnTopHeight, columnGridIndex } from '../../../../compiler/world/columnTop';
+import { lodColumnCentre } from '../../../../compiler/world/columnGrid';
+export { columnGridIndex } from '../../../../compiler/world/columnTop';
+export { worldLod0ColumnGrid, lodColumnCentre } from '../../../../compiler/world/columnGrid';
+export { WATER_FLUSH_OFFSET } from '../../../../compiler/world/waterSurface';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { classifyWaterBand, worldWaterBands } from './worldSurfaceTable';
 import { resolveColumnSurface } from './columnSurface';

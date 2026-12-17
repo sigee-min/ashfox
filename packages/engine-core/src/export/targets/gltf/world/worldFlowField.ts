@@ -1,6 +1,6 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { WorldHeightfield, WorldProduct } from '../../../../compiler/world/contract';
-import { WorldSpatialBins } from '../../../../compiler/world/footprint';
+import { WorldSpatialBins } from '../../../../compiler/world/spatialBins';
 import { isWetColumn } from './worldColumns';
 
 interface RiverSegment {

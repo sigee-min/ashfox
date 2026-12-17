@@ -1,4 +1,4 @@
-import type { WorldXzBounds } from '../../../../compiler/world/footprint';
+import type { WorldXzBounds } from '../../../../compiler/world/spatialBins';
 
 export const squareBounds = (x: number, z: number, half: number): WorldXzBounds => ({
   minX: x - half,

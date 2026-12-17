@@ -4,9 +4,9 @@ import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { leafBindings } from '../../src/compiler/surface/surfaceLookup';
 import type { WorldScatterInstance } from '../../src/compiler/world/contract';
 import { PlacementResolver } from '../../src/compiler/world/placement';
-import { reserveScatter } from '../../src/compiler/world/placement';
-import { planTreeStamp } from '../../src/compiler/world/flora';
-import { compileWorldTreeVariant } from '../../src/compiler/world/flora';
+import { reserveScatter } from '../../src/compiler/world/placementFacts';
+import { planTreeStamp } from '../../src/compiler/world/treeStamp';
+import { compileWorldTreeVariant } from '../../src/compiler/world/treeVariant';
 import { testStructureCatalog, testSurfaces } from '../support/look';
 import { compileTestWorld } from '../support/world';
 

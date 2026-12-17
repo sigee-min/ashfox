@@ -8,13 +8,13 @@ import { inspectNativeSource, type NativeSourceMetadata } from '../../project/di
 import { growthPath } from '../../project/world/contract';
 import type { WorldSourceUnit } from '../../project/world';
 import { failWorldImport } from '../../project/world/parseSpec';
-import { streetwallSettlementName } from '../world/village/boulevard';
+import { streetwallSettlementName } from '../world/streetwallStage';
 import type { WorldProduct } from '../world';
 import { resolveImportPath } from '../../project/stdlib/resolve';
 
 import type { StructureSourceUnit } from '../../project/structure/contract';
-import { resolveNaturalPropAsset } from '../world/flora';
-import { importedTreeSpecies, resolveTreeUse } from '../world/flora';
+import { resolveNaturalPropAsset } from '../world/naturalCatalog';
+import { importedTreeSpecies, resolveTreeUse } from '../world/treeImports';
 import { validateEntryImports } from '../../project/world/validate';
 
 type AssetImport = WorldSourceUnit['entryImports'][number];
@@ -30,7 +30,7 @@ const resolveAssetSource = (imp: AssetImport, file: string, scope: RecordScope):
   return target;
 };
 
-import { plantSelector } from '../world/flora';
+import { plantSelector } from '../world/flora/product';
 type Growth = WorldProduct['growth'];
 const selectGrowth = (unit: WorldSourceUnit, file: string, growth: Growth) => {
   const selected = new Map<string, AssetImport>();

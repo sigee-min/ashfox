@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import type { WorldProduct } from '../../src/compiler/world';
 import { distToPlacementBox } from '../../src/compiler/world/footprint';
-import { distToPolyline2d } from '../../src/compiler/world/walkability';
+import { distToPolyline2d } from '../../src/compiler/world/landUse';
 import { parseWorldSource } from '../../src/project/world';
 import { MAX_STEP_M, solidSurface } from '../support/ground';
 import { TOWN_SRC, WALLED_CITY_WORLD, townFiles, cityFiles } from '../support/towns';

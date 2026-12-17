@@ -1,7 +1,7 @@
 import { fieldMask } from '../../../../compiler/world/contract';
 import type { WorldCaveOpening, WorldProduct } from '../../../../compiler/world/contract';
 import { placementLocalOffset } from '../../../../compiler/world/footprint';
-import { WorldSpatialBins, type WorldXzBounds } from '../../../../compiler/world/footprint';
+import { WorldSpatialBins, type WorldXzBounds } from '../../../../compiler/world/spatialBins';
 
 export interface ExclusionBox {
   readonly cx: number;

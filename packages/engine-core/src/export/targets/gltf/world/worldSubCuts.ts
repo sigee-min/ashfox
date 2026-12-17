@@ -1,4 +1,4 @@
-import { cutPadding } from '../../../../compiler/world/subterranean';
+import { cutPadding } from '../../../../compiler/world/subCoverage';
 
 import { clamp, clamp01 } from '@ashfox/internal-contracts';
 import type {

@@ -1,7 +1,7 @@
 import { registerTest } from '../support/pending';
 import { roomSeries } from '../support/roomseries';
 import { withNodeBytes } from '../export/hashguard';
-import { windowToneAt, resolveWindowStyle } from '../../src/compiler/world/biome';
+import { windowToneAt, resolveWindowStyle } from '../../src/compiler/world/windowStyle';
 import { testThemes } from '../support/look';
 import { testStructureCatalog } from '../support/look';
 import { records } from '../support/atlas';
@@ -17,14 +17,14 @@ const gltfValidator = require('gltf-validator') as {
 import { resolveAerialPerspectiveProfile } from '../../../../packages/library/sdk/three/adapters/v185';
 import { WORLD_ATMO_TUNING } from '../../../../packages/library/sdk/spec';
 import { buildStructureGlbBytes } from '../../src';
-import { deriveTimeStages } from '../../src/compiler/world/ambientDesign';
-import { districtAt, type DistrictZoning } from '../../src/compiler/world/village/contract';
+import { deriveTimeStages } from '../../src/compiler/world/atmoLook';
+import { districtAt, type DistrictZoning } from '../../src/compiler/world/village/districts';
 import {
   siteProfile,
   districtPenalty,
   requiredWallGap,
-} from '../../src/compiler/world/village/contract';
-import { compileLivingWorldState } from '../../src/compiler/world/livingState';
+} from '../../src/compiler/world/village/roles';
+import { compileLivingWorldState } from '../../src/compiler/world/worldState';
 import {
   buildWorldTerrainTextures,
   buildWorldWindowMaterial,

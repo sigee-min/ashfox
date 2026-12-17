@@ -1,14 +1,14 @@
 export * from './domainsCore';
-export { type TreeSpeciesId, type TreeSpeciesMeta } from '../compiler/world/flora';
+export { type TreeSpeciesId, type TreeSpeciesMeta } from '../compiler/world/treeCatalog';
 export { prepareWorldWorkspaceEntry } from '../compiler/directory/compile';
 export { resolveWorldStructures } from '../compiler/directory/world';
 export { compileWorld, type WorldProduct, type WorldStructureCatalog } from '../compiler/world';
-export { buildUrbanNightLight } from '../compiler/world/village/fixtures';
-export { resolveWorldAmbience, type ResolvedWorldAmbience } from '../compiler/world/ambientDesign';
+export { buildUrbanNightLight } from '../compiler/world/fixtureLights';
+export { resolveWorldAmbience, type ResolvedWorldAmbience } from '../compiler/world/ambienceDesign';
 export {
   compileAmbienceSoundAssets,
   type AmbienceCompiledSound,
-} from '../compiler/world/ambientDesign';
+} from '../compiler/world/ambienceAssets';
 export {
   assembleWorldGltfBundle,
   prepareWorldChunk,

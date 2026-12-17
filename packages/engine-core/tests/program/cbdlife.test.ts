@@ -5,7 +5,7 @@ import {
   worldModelBindings,
 } from '../../../library/sdk/three/adapters/v185';
 import { WORLD_TIME_STAGES } from '../../../library/sdk/spec/timeStages';
-import type { WorldLifeState } from '../../src/compiler/world/contract';
+import type { WorldLifeState } from '../../src/compiler/world/village/lifeTypes';
 import { boulevardProbe } from '../support/highrise';
 import { compileWithStdLook } from '../support/look';
 import { transitGrid } from '../support/district';

@@ -14,7 +14,7 @@ import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
 import { WORLD_TIME_STAGES } from '../../../../packages/library/sdk/spec/worldManifest';
 import { prepareDirectoryWorld } from '../support/directoryworld';
 import type { WorldProduct } from '../../src/compiler/world';
-import { deriveTimeStages } from '../../src/compiler/world/ambientDesign';
+import { deriveTimeStages } from '../../src/compiler/world/atmoLook';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
 import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
 import { moduleOnlyViolation } from '../../src/project/directory/canonicalLayout';

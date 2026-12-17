@@ -3,8 +3,10 @@ import { mock } from 'node:test';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
 import assert from 'node:assert/strict';
-import { DRY_WATER_LEVEL, oceanSurface } from '../../src/compiler/world/contract';
-import { computeFloodFloorGrid } from '../../src/compiler/world/hydrology';
+import { gradeBridgeBankPairs } from '../../src/compiler/world/bridgeBanks';
+import { lockJunctionPlateaus } from '../../src/compiler/world/roadJunctions';
+import { DRY_WATER_LEVEL, oceanSurface } from '../../src/compiler/world/waterSurface';
+import { computeFloodFloorGrid } from '../../src/compiler/world/hydroSite';
 
 const WATER_FLUSH_OFFSET = 0.88;
 const FLOOD_DATUM_CLEARANCE_M = 1.25;
@@ -72,7 +74,11 @@ const createDeterministicField = (
   gridSize: number,
   seed: number,
   seaLevel: number,
-): { heights: Float32Array; waterLevel: Float32Array; riverMask: Float32Array } => {
+): {
+  heights: Float32Array;
+  waterLevel: Float32Array;
+  riverMask: Float32Array;
+} => {
   const total = gridSize * gridSize;
   const heights = new Float32Array(total);
   const waterLevel = new Float32Array(total);
@@ -112,7 +118,12 @@ const assertBitIdentical = (actual: Float32Array, expected: Float32Array, label:
 };
 
 const testExactParityAcrossRadiiAndBorders = (): void => {
-  const cases: readonly { gridSize: number; cellSize: number; seaLevel: number; seed: number }[] = [
+  const cases: readonly {
+    gridSize: number;
+    cellSize: number;
+    seaLevel: number;
+    seed: number;
+  }[] = [
     { gridSize: 1, cellSize: 1.0, seaLevel: 4, seed: 11 },
     { gridSize: 5, cellSize: 0.25, seaLevel: 2, seed: 23 },
     { gridSize: 17, cellSize: 4.0, seaLevel: 5, seed: 37 },
@@ -303,6 +314,77 @@ testExactParityAcrossRadiiAndBorders();
 testWetCellFilteringAndSnappingSemantics();
 testMaxGridBoundedWorkAndDiskBoundary();
 
+const testGradingFloodFloor = (): void => {
+  const gridSize = 9;
+  const size = 8;
+  const cellSize = 1;
+  const count = gridSize * gridSize;
+  const center = Math.floor(count / 2);
+  const bankA = center - 3;
+  const bankB = center + 3;
+  const axis = [-4, -2, 0, 2, 4];
+  const roads = [
+    { pts2d: axis.map((x) => [x, 0] as const), width: 1, grade: true },
+    { pts2d: axis.map((z) => [0, z] as const), width: 1, grade: true },
+  ];
+
+  // The fractional case crosses a deck rounding boundary only after ocean snapping.
+  for (const seaLevel of [2, 2.0625]) {
+    const supplied = new Float32Array(count);
+    supplied[bankA] = 2.25;
+    supplied[bankB] = seaLevel === 2 ? 4.5 : 2.5;
+    supplied[center] = 2.375;
+    for (const floodFloor of [undefined, supplied]) {
+      const heights = new Float32Array(count).fill(seaLevel + 0.125);
+      const waterLevel = new Float32Array(count).fill(DRY_WATER_LEVEL);
+      const riverMask = new Float32Array(count);
+      const lockedPads = new Uint8Array(count);
+      gradeBridgeBankPairs(
+        [
+          {
+            at: [0, 0],
+            direction: [1, 0],
+            span: 6,
+            width: 2,
+            profile: testBridgeProfiles.authored('test.ashfox', 'ford'),
+          },
+        ],
+        {
+          heights,
+          waterLevel,
+          riverMask,
+          lockedPads,
+          gridSize,
+          size,
+          cellSize,
+          seaLevel,
+          ...(floodFloor && { floodFloor }),
+        },
+      );
+      lockJunctionPlateaus(
+        roads,
+        heights,
+        waterLevel,
+        riverMask,
+        floodFloor,
+        lockedPads,
+        gridSize,
+        size,
+        cellSize,
+        seaLevel,
+      );
+      const ocean = oceanSurface(seaLevel);
+      const deck = Math.ceil(floodFloor ? Math.max(supplied[bankA]!, supplied[bankB]!) : ocean);
+      assert.deepEqual(
+        [heights[bankA], heights[bankB], heights[center]],
+        [deck, deck, Math.fround(floodFloor ? supplied[center]! : ocean)],
+      );
+    }
+  }
+};
+
+testGradingFloodFloor();
+
 const shore = (path: string, dense = false) =>
   parseWorldSource(
     `ashfox 1
@@ -320,7 +402,7 @@ world shore {
 const compileCountingFloors = (source: ReturnType<typeof shore>, expected: number) => {
   const spy = mock.fn(computeFloodFloorGrid);
   const getter = mock.getter(
-    require('../../src/compiler/world/hydrology'),
+    require('../../src/compiler/world/hydroSite'),
     'computeFloodFloorGrid',
     () => spy,
   );
@@ -328,6 +410,28 @@ const compileCountingFloors = (source: ReturnType<typeof shore>, expected: numbe
     const product = compileTestWorld(source);
     assert.equal(spy.mock.callCount(), expected);
     return product;
+  } finally {
+    getter.mock.restore();
+  }
+};
+
+const compileWithReferenceFloor = (source: ReturnType<typeof shore>) => {
+  const getter = mock.getter(
+    require('../../src/compiler/world/hydroSite'),
+    'computeFloodFloorGrid',
+    () =>
+      (
+        heights: Float32Array,
+        waterLevel: Float32Array,
+        _riverMask: Float32Array,
+        seaLevel: number,
+        gridSize: number,
+        cellSize: number,
+      ) =>
+        referenceFloodFloorGrid(heights, waterLevel, seaLevel, gridSize, cellSize),
+  );
+  try {
+    return compileTestWorld(source);
   } finally {
     getter.mock.restore();
   }
@@ -342,7 +446,12 @@ const testCivilFloodFloor = () => {
     `route lane { kind = trail; ${endpoints} }`,
   ]) {
     const source = shore(path);
+    const expected = compileWithReferenceFloor(source);
     const actual = compileCountingFloors(source, path ? 1 : 0);
+    assert.deepEqual(actual.heightfield, expected.heightfield);
+    assert.deepEqual(actual.water, expected.water);
+    assert.deepEqual(actual.roads, expected.roads);
+    assert.deepEqual(actual.bridges, expected.bridges);
     const ocean = oceanSurface(source.terrain.seaLevel);
     assert.ok(actual.heightfield.waterLevel.includes(Math.fround(ocean)));
     if (path) {

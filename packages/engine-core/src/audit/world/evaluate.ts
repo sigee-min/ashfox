@@ -1,15 +1,15 @@
 import { WORLD_HEIGHT_LIMIT } from '../../project/world/limits';
 import { gradeForAudit, round2, type AuditQualityGrade } from '@ashfox/internal-contracts';
 import { type WorldHeightfield, type WorldProduct } from '../../compiler/world/contract';
-import { findBridgeDeckAt } from '../../compiler/world/roadCore';
+import { findBridgeDeckAt } from '../../compiler/world/bridgeDeck';
 import { padClearanceDelta } from '../../compiler/world/placement';
-import { measureRoadTerrainSlope } from '../../compiler/world/terrain';
-import { createScatterPolicies } from '../../compiler/world/scatter';
+import { measureRoadTerrainSlope } from '../../compiler/world/noise';
+import { createScatterPolicies } from '../../compiler/world/scatterPolicy';
 import { auditVillageSettlements } from '../../compiler/world/village';
 import {
   createStreetTreeObstacleIndex,
   scatterStreetObstacle,
-} from '../../compiler/world/village/clearance';
+} from '../../compiler/world/village/streetTreeObstacles';
 import type { WorldGltfBundle } from '../../export/targets/gltf/world/worldGltf';
 import { checkChunkDrawBudget } from './drawBudget';
 import {
@@ -26,7 +26,7 @@ import {
 import { checkNavGrounding, checkRoadCrossings } from './navigation';
 import { collectSettlementHardGates, type SettlementAuditGateId } from './settlementGates';
 
-import { placementViolations } from '../../compiler/world/placement';
+import { placementViolations } from '../../compiler/world/placementFacts';
 type WorldAuditGateId =
   | 'block_placement'
   | 'pad_clearance'

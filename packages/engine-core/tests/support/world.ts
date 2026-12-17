@@ -3,7 +3,7 @@ import { readBlock, skyline, skylineSource } from './highrise';
 import { speciesIds, familyIds } from './fixtures';
 import type { WorldProduct, WorldTreeCatalog } from '../../src/compiler/world';
 import type { WorldStructureCatalog } from '../../src/compiler/world/contract';
-import type { WorldNaturalCatalog } from '../../src/compiler/world/flora';
+import type { WorldNaturalCatalog } from '../../src/compiler/world/naturalCatalog';
 import { type WorldSourceUnit } from '../../src/project/world/contract';
 
 import { testStructureCatalog, compileWithStdLook } from './look';

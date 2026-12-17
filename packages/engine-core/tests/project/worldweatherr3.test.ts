@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
 import { WeatherOcclusionMap } from '../../../../packages/library/sdk/three/adapters/v185';
 import { THREE_V185_SHADERS } from '../../../../packages/library/sdk/three/adapters/v185/shaderAdapter';
-import { environment } from '../../src/compiler/world/ambientDesign';
+import { environment } from '../../src/compiler/world/weather';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { parseWorldSource } from '../../src/project/world';
 import { gf, gv, probeSwitch, runBrowserModule, runWebgl2Probes } from '../support/chromeHarness';

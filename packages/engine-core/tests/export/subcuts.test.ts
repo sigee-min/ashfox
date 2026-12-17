@@ -3,7 +3,7 @@ import { checkCaveColumns } from './cavecolumns';
 import { checkSubSampling } from './subsampling';
 import { encodeChunkSubBin } from '../../src/export/targets/gltf/world/worldSubSidecar';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
-import { detectCenoteWaterfalls } from '../../src/compiler/world/subterranean';
+import { detectCenoteWaterfalls } from '../../src/compiler/world/subExtras';
 import { compileTestCaves } from '../support/look';
 import { createWaterMeshBuffers } from '../../src/export/targets/gltf/world/worldSkyExposure';
 import { emitSubterraneanWater } from '../../src/export/targets/gltf/world/worldSubWater';

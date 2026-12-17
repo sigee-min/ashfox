@@ -3,7 +3,7 @@ import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
-import { buildingAt, isUnbuiltGround } from '../../src/compiler/world/footprint';
+import { buildingAt, isUnbuiltGround } from '../../src/compiler/world/village/shell';
 import { storefront } from '../support/district';
 import { compileWithStdLook } from '../support/look';
 import type { WorldCompiledPlacement, WorldStructureRef } from '../../src/compiler/world/contract';
@@ -13,12 +13,12 @@ import {
   placementWorldPoint,
 } from '../../src/compiler/world/footprint';
 import { PlacementResolver } from '../../src/compiler/world/placement';
-import { gridWorldCoord } from '../../src/compiler/world/terrain';
+import { gridWorldCoord } from '../../src/compiler/world/noise';
 import {
   buildBuildingMask,
   sealPlacementPads,
   sealAndMeasureRoads,
-} from '../../src/compiler/world/village/groundworks';
+} from '../../src/compiler/world/village/padSeal';
 import { collectMergedCaveAndBasementIntervals } from '../../src/export/targets/gltf/world/worldSubCuts';
 import { parseWorldSource } from '../../src/project/world';
 import {
@@ -217,7 +217,7 @@ const checkWall = (base: WorldCompiledPlacement, ref: WorldStructureRef) => {
 };
 
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
-import { groundGeometry } from '../../src/compiler/world/placement';
+import { groundGeometry } from '../../src/compiler/world/placementFacts';
 import type { WorldProduct, WorldVillageProp } from '../../src/compiler/world/contract';
 
 const placementGate = (product: WorldProduct) =>

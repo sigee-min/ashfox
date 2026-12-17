@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { resolveCivilProfiles } from '../../src/compiler/world/biome';
+import { resolveCivilProfiles } from '../../src/compiler/world/civilProfiles';
 import { resolveSurfaces } from '../../src/compiler/surface/surfaces';
 import { compileWorldCivilBlocks } from '../../src/compiler/world/civilBlocks';
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';

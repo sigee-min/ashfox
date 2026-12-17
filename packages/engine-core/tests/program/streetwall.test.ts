@@ -4,9 +4,12 @@ import assert from 'node:assert/strict';
 
 import type { WorldStructureRef } from '../../src/compiler/world/contract';
 
-import type { BoulevardCrossing, BoulevardSection } from '../../src/compiler/world/contract';
-import { planStreetwall, type StreetwallLot } from '../../src/compiler/world/village/boulevard';
-import { resolveTowerStack } from '../../src/compiler/world/village/contract';
+import type {
+  BoulevardCrossing,
+  BoulevardSection,
+} from '../../src/compiler/world/village/boulevard/contract';
+import { planStreetwall, type StreetwallLot } from '../../src/compiler/world/village/streetwall';
+import { resolveTowerStack } from '../../src/compiler/world/village/towerStack';
 
 import { waitForMeshoptEncoder } from '../../src/index';
 import type { WorldTowerStackSpec } from '../../src/project/world/contract';

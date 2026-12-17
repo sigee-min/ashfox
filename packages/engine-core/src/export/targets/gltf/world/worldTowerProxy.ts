@@ -3,7 +3,7 @@ import { srgb, toLinear, linearFactor } from '../../../../textures/colorSpace';
 import { sourceTable } from './surfaceRegistry';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { distantBuilding } from '../../../../compiler/world/footprint';
-import { stackedPlacements } from '../../../../compiler/world/village/contract';
+import { stackedPlacements } from '../../../../compiler/world/village/towerStack';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import type { GltfMaterial, GltfPrimitive } from '../contract';

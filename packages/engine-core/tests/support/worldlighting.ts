@@ -1,4 +1,4 @@
-import { facadeTrim } from '../../src/compiler/world/biome';
+import { facadeTrim } from '../../src/compiler/world/facade';
 import { testGrowth } from './fixtures';
 import { testLayer } from '../support/atlas';
 import { chimneyFixture } from './trimdetails';
@@ -15,11 +15,11 @@ import {
 import { checkWorldChunkByteBudget } from '../../src/audit/world/chunkPerf';
 import { collectInteriorLights } from '../../src/compiler/structure/meta/interiorLights';
 import type { PlayableInteriorHook } from '../../src/compiler/structure/interior/contract';
-import { isTreeAsset } from '../../src/compiler/world/flora';
+import { isTreeAsset } from '../../src/compiler/world/treeCatalog';
 import type { WorldPlacementFacing, WorldProduct } from '../../src/compiler/world/contract';
-import { placementCenter } from '../../src/compiler/world/footprint';
+import { placementCenter } from '../../src/compiler/world/placement';
 import { placementWorldPoint } from '../../src/compiler/world/footprint';
-import { compileLivingWorldState } from '../../src/compiler/world/livingState';
+import { compileLivingWorldState } from '../../src/compiler/world/worldState';
 import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
 import { emitChunkArchTrims } from '../../src/export/targets/gltf/world/worldArchTrims';
 

@@ -4,10 +4,10 @@ import { treeSource, naturalSource, kitSource } from './stamps';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import type { WorldTreeCatalog } from '../../src/compiler/world';
 import type { WorldStructureCatalog } from '../../src/compiler/world/contract';
-import { type WorldNaturalCatalog } from '../../src/compiler/world/flora';
-import { type TreeSpeciesId } from '../../src/compiler/world/flora';
+import { type WorldNaturalCatalog } from '../../src/compiler/world/naturalCatalog';
+import { type TreeSpeciesId } from '../../src/compiler/world/treeCatalog';
 import { parseWorldSource } from '../../src/project/world';
-import { stampAliases } from '../../src/compiler/world/civilBlocks';
+import { stampAliases } from '../../src/compiler/world/stampKits';
 import { loadStdLibsCached } from './stdlibs';
 
 let cached: TestStampCatalog | undefined;

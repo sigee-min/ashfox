@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { parseStructureSource, compileStructureUnits } from '../../../src';
-import { compileWorldTreeVariant } from '../../../src/compiler/world/flora';
+import { compileWorldTreeVariant } from '../../../src/compiler/world/treeVariant';
 import { leafBindings } from '../../../src/compiler/surface/surfaceLookup';
 import { testStructureCatalog, testSurfaces } from '../../support/look';
 const leafBlocks = leafBindings(testSurfaces);

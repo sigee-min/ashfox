@@ -18,7 +18,7 @@ import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { compileWithStdLook, STD_LOOK_LIBRARY } from '../support/look';
 
 const directory: typeof import('../../src/compiler/directory/worldFlora') = require('../../src/compiler/directory/worldFlora');
-const product: typeof import('../../src/compiler/world/flora') = require('../../src/compiler/world/flora');
+const product: typeof import('../../src/compiler/world/flora/product') = require('../../src/compiler/world/flora/product');
 const entry = 'assets/worlds/quartz_fen.ashfox';
 const files = new Map(
   Array.from(STD_LOOK_LIBRARY, ([spec, source]) => {

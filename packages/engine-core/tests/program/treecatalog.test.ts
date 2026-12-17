@@ -16,8 +16,7 @@ import {
 import { evaluateGlbPerformance } from '../../src/audit/model/performance';
 import { assertSourceBudget } from '../../src/compiler/directory/checks';
 import { barkBlocks as TREE_BARK_BLOCKS } from '../support/blocks';
-import { type TreeSpeciesId } from '../../src/compiler/world/flora';
-import { TREE_SCALE_TIERS } from '../../src/compiler/world/contract';
+import { TREE_SCALE_TIERS, type TreeSpeciesId } from '../../src/compiler/world/treeCatalog';
 import { leafSpecies } from '../support/atlas';
 import { loadShowcaseWorkspaceCached, loadStdLibsCached } from '../support/showcasecache';
 import { testStructureSource } from '../support/structuresource';

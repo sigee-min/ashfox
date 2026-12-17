@@ -5,7 +5,7 @@ import type {
   WorldCompiledSettlement,
   WorldProduct,
 } from '../../src/compiler/world/contract';
-import { sampleVoxelColumnElevation } from '../../src/compiler/world/terrain';
+import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
 import {
   auditRetainingWallWalkability,
   auditVillageSettlements,

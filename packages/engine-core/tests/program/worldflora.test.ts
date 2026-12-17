@@ -1,16 +1,18 @@
 import { registerTest } from '../support/pending';
-import { fullLandUse } from '../../src/compiler/world/walkability';
+import { fullLandUse } from '../../src/compiler/world/landUseView';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { decodePngBytesRgba } from '../../src';
 import { voxelAt } from '../../src/compiler/structure/gridQuery';
 import { structureFrameOffset } from '../../src/compiler/structure/meta/frame';
 import type { WorldProduct } from '../../src/compiler/world/contract';
-import { kitReferences } from '../../src/compiler/world/village/dressing';
+import { kitReferences } from '../../src/compiler/world/dressing/kits';
+import { zoneItems } from '../../src/compiler/world/dressing/selection';
+import { solveSite } from '../../src/compiler/world/dressing/solveSite';
 import { isPointInPlacement, placementLocalOffset } from '../../src/compiler/world/footprint';
-import { isFloraHardExcludedLandUse } from '../../src/compiler/world/walkability';
-import { missingDoorSteps } from '../../src/compiler/world/village/contract';
-import type { PropPose } from '../../src/compiler/world/village/fixtures';
+import { isFloraHardExcludedLandUse } from '../../src/compiler/world/landUse';
+import { missingDoorSteps } from '../../src/compiler/world/village/facade';
+import type { PropPose } from '../../src/compiler/world/village/propSite';
 import { district } from '../support/district';
 import { makeCtx } from '../support/dressing';
 import { testWorldAmbient } from '../support/look';
@@ -405,7 +407,22 @@ registerTest(run());
     'ashfox 1\nmodule kits { export design Supply : dressing_kit { zone = yard; when = { tags = { any = [dwelling]; }; tier = (1, 3); }; items = [{ query = { all = [crates]; }; at = wall; spacing = 2.5m; chance = 0.4; }, { asset = village_woodpile; at = corner; count = (0, 1); }]; budget = { per_site = 1; }; } export design Local : dressing_theme { kits = [Supply]; } }';
   const readKit = (text: string) =>
     testWorldAmbient('local.ashfox', new Map([['library/std/world/dressing/kits.ashfox', text]]));
-  const { kits } = readKit(kitSrc);
+  const { kits } = readKit(kitSrc),
+    { env, village } = makeCtx();
+  const site = {
+    env: { ...env, kits },
+    village: { ...village, theme: { ...village.theme, dressing: [...kits.keys()] } },
+  };
+  const items = zoneItems(site, 'yard', ['dwelling']);
+  assert.deepEqual(
+    [items.length, items[0]!.asset, items[0]!.spacing, items[0]!.count],
+    [1, 'village_crates', 2.5, [1, 1]],
+  );
+  assert.deepEqual(zoneItems(site, 'yard', ['workshop']), []);
+  assert.deepEqual(
+    zoneItems({ ...site, village: { ...site.village, tier: 'metropolis' } }, 'yard', ['dwelling']),
+    [],
+  );
   assert.deepEqual([...kitReferences(kits).fixtures], ['village_crates', 'village_woodpile']);
   for (const [b, a, rx] of [
     ['[Supply]', '[Supply, Supply]', /Repeated dressing kit/],
@@ -416,6 +433,48 @@ registerTest(run());
   ] as const) {
     assert.throws(() => readKit(kitSrc.replace(b, a)), rx);
   }
+  const [req] = zoneItems(
+    {
+      ...site,
+      env: {
+        ...env,
+        kits: readKit(
+          kitSrc.replace('chance = 0.4', 'count = (4, 4)').replace('per_site = 1', 'per_site = 3'),
+        ).kits,
+      },
+    },
+    'yard',
+    ['dwelling'],
+  );
+  assert.deepEqual(req!.count, [3, 3]);
+  const accepted: number[] = [],
+    cells = [0, 1, 2, 3.5, 5, 6, 9].map((x) => ({ at: [x, 0] as const, facingDeg: 90 }));
+  assert.equal(
+    solveSite(req!)(
+      cells,
+      (avail) => {
+        for (const p of avail) {
+          if (p.at[0] === 0) continue;
+          accepted.push(p.at[0]);
+          return p;
+        }
+        return null;
+      },
+      Infinity,
+    ),
+    3,
+  );
+  assert.deepEqual(accepted, [1, 3.5, 6]);
+  const group = solveSite(req!),
+    first = (poses: Iterable<PropPose>) => poses[Symbol.iterator]().next().value ?? null;
+  assert.deepEqual(
+    [
+      group(cells.slice(0, 3), first, Infinity),
+      group(cells.slice(2), first, Infinity),
+      group(cells.slice(-1), first),
+    ],
+    [1, 2, 0],
+  );
 
   const w = district('crossroads'),
     millbank = w.settlements.find((s) => s.name === 'millbank')!,

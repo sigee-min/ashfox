@@ -11,7 +11,7 @@ import {
   createAshfoxWorldAtmosphere,
   type AshfoxWorldChunkHandle,
 } from '../../../../packages/library/sdk/three/adapters/v185';
-import { environment } from '../../src/compiler/world/ambientDesign';
+import { environment } from '../../src/compiler/world/weather';
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
 import { parseGlb, readAccessor } from '../program/blockglb';
 import { emitGlslCore, gf, probeSwitch, runWebgl2Probes } from '../support/chromeHarness';

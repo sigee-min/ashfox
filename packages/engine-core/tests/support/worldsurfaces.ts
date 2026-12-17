@@ -1,4 +1,4 @@
-import { resolveCivilProfiles } from '../../src/compiler/world/biome';
+import { resolveCivilProfiles } from '../../src/compiler/world/civilProfiles';
 import { resolveSurfaces } from '../../src/compiler/surface/surfaces';
 import { createRecordScope } from '../../src/project/stdlib/records';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';

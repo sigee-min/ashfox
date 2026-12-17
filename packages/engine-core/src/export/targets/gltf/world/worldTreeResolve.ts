@@ -3,7 +3,7 @@ import {
   type TreeHierarchy,
 } from '../../../../compiler/tree/treeHierarchy';
 import type { WorldProduct } from '../../../../compiler/world/contract';
-import { sampleGridBilinear } from '../../../../compiler/world/terrain';
+import { sampleGridBilinear } from '../../../../compiler/world/noise';
 import { worldBlockHash } from '../../../../math/blockHash';
 import type { BlockPropEntry } from './worldTreeIndex';
 

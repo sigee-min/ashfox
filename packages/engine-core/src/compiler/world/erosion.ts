@@ -1,5 +1,5 @@
 import type { WorldErosionSpec } from '../../project/world/contract';
-import { sampleCellBilinear } from './terrain';
+import { sampleCellBilinear } from './noise';
 import { createMulberry32 } from '../../math/rng';
 
 interface DropletBrush {

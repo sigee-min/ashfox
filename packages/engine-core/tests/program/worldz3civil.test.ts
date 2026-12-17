@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { placementBounds } from '../../src/compiler/world/footprint';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
-import { findBridgeDeckAt } from '../../src/compiler/world/roadCore';
+import { findBridgeDeckAt } from '../../src/compiler/world/bridgeDeck';
 import type {
   WorldCompiledBridge,
   WorldProduct,

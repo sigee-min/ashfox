@@ -2,10 +2,13 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { LifeVehicles } from '../../../../packages/library/sdk/three/adapters/v185';
 import type { WorldCompiledLane, WorldCompiledSettlement } from '../../src/compiler/world/contract';
-import { laneLength } from '../../src/compiler/world/village/lanes';
-import { isArterialLane, sampleLanePoints } from '../../src/compiler/world/village/lanes';
-import { planVehicles } from '../../src/compiler/world/village/life';
+import { laneLength } from '../../src/compiler/world/village/laneLength';
+import { isArterialLane, sampleLanePoints } from '../../src/compiler/world/village/modernLane';
+import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/roadSurface';
+import { bakeModernUrbanCurbBorders } from '../../src/compiler/world/village/urbanCurb';
+import { planVehicles } from '../../src/compiler/world/village/vehicles';
 import { syntheticNpcKit } from './npckit';
+import { makeEnv } from './worldpaving';
 
 type Drive = (lanes: readonly WorldCompiledLane[]) => ReturnType<typeof planVehicles>;
 const road = (rank: WorldCompiledLane['rank'], y: number, width = 5.19): WorldCompiledLane => ({
@@ -85,6 +88,10 @@ const testHorizontalDistance = () => {
     const samples = sampleLanePoints(lane, 2);
     assert.equal(samples.length, Math.round(end / 2));
     assert.ok(samples.every((s) => s.totalLen === end));
+    const env = makeEnv(33, 32);
+    bakeModernUrbanCurbBorders(lane, env, () => false);
+    // The grate at metre six requires three more horizontal metres before the end.
+    assert.equal(env.roadSurface.includes(URBAN_ROAD_SURFACE_CODES.stormDrainGrate), end >= 9);
   }
 };
 

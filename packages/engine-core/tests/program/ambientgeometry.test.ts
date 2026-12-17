@@ -11,7 +11,7 @@ import {
 } from '../../../../packages/library/sdk/spec/ambient';
 import type { WorldAmbientEmitter } from '../../../../packages/library/sdk/spec/worldManifest';
 import { createWorldLifeController } from '../../../../packages/library/sdk/three/adapters/v185';
-import type { WorldCompileInputs } from '../../src/compiler/world/compile';
+import type { WorldCompileInputs } from '../../src/compiler/world/compileCatalogs';
 import { resolveWorldAmbient } from '../../src/compiler/world/ambientDesign';
 import {
   type WorldCompiledSettlement,

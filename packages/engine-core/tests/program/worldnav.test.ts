@@ -1,17 +1,26 @@
-import assert from 'node:assert/strict';
 import { testBridgeProfiles } from '../support/look';
+type RoutedEntry = Parameters<typeof gradeSingleRoutedEntry>[1];
+import { indexRoadBridges, indexBridgeReach } from '../../src/compiler/world/roadBridges';
+import { verifyRoadRouting } from './roadrouting';
+import { verifyRoadScratch, measureGrading } from './roadscratch';
+import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { round2 } from '@ashfox/internal-contracts';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
-import { bridgeDeckHeightAt, isPointOnBridgeDeck } from '../../src/compiler/world/roadCore';
+import { createRoadRouter } from '../../src/compiler/world/astar';
+import { bridgeDeckHeightAt, isPointOnBridgeDeck } from '../../src/compiler/world/bridgeDeck';
 import type {
   WorldCompiledSettlement,
   WorldHeightfield,
   WorldProduct,
 } from '../../src/compiler/world/contract';
-import { detectRoadCrossings } from '../../src/compiler/world/roads';
+import { detectRoadCrossings } from '../../src/compiler/world/crossings';
 import { compileNavGraph, encodeChunkNavBin } from '../../src/compiler/world/navGraph';
-import { sampleVoxelColumnElevation } from '../../src/compiler/world/terrain';
+import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
+import {
+  type RoadCompileCtx,
+  type gradeSingleRoutedEntry,
+} from '../../src/compiler/world/roadGradePass';
 import {
   isPointInOpenWater,
   isWalkableLink,
@@ -106,6 +115,41 @@ const testUnbridgedCrossingIsGatedAndSplit = (): void => {
 
 // #R4-16: standing water (lake/sea) is seen by routing, crossings, and nav.bin before the road mask.
 const testStandingWaterBeatsRoadMask = (): void => {
+  const n = 33;
+  const lakeLevel = new Float32Array(n * n).fill(-1e6);
+  for (let z = 0; z < n; z += 1) {
+    for (let x = 0; x < n; x += 1) {
+      if (Math.hypot(x - 16, z - 16) <= 6) lakeLevel[z * n + x] = 0.6;
+    }
+  }
+  const routeOpts = {
+    name: 'lake_road',
+    blocked: () => false,
+    repelled: () => false,
+    kind: 'road' as const,
+    waypoints: [[-12, 0] as const, [12, 0] as const],
+    width: 3,
+    maxSlope: 0.3,
+    gradeTerrain: true,
+    seaLevel: -10,
+    heights: new Float32Array(n * n),
+    roadMask: new Float32Array(n * n),
+    roadSurface: new Uint8Array(n * n),
+    surfaceIndex: 0,
+    riverMask: new Float32Array(n * n),
+    waterLevel: lakeLevel,
+    bridgeReach: indexBridgeReach([]),
+    lockedPads: new Uint8Array(n * n),
+    gridSize: n,
+    size: 32,
+    cellSize: 1,
+  };
+  verifyRoadScratch(routeOpts);
+  const routed = createRoadRouter(n)(routeOpts);
+  assert.ok(routed);
+  const closest = Math.min(...routed.pts2d.map(([x, z]) => Math.hypot(x, z)));
+  assert.ok(closest >= 4, `road must route around the 6 m lake, came within ${closest} m`);
+
   const hf = BRIDGED.heightfield;
   const dryRoad = BRIDGED.roads[0]!.points[1]!;
   const idx = worldGridIndex(hf, dryRoad[0], dryRoad[2]);
@@ -201,6 +245,83 @@ const testNavNodesAreGroundedAndValidated = (): void => {
     assert.equal(grounding.passed, false);
     assert.deepEqual(grounding.targets, ['landmark:drowned_bell', 'zone:tide_flats']);
   }
+};
+
+const testSequentialGradingScratch = (): void => {
+  const gridSize = WORLD_GRID_MAX_SAMPLES;
+  const count = gridSize ** 2;
+  const file = 'grade_scratch.ashfox';
+  const roadCount = 24;
+  const source = parseWorldSource(
+    `ashfox 1
+world grade_scratch {
+  terrain { size = 1024u; chunk_size = 64u; chunk_quads = 64; sea_level = 0; seed = 1; }
+  region land { landform = continent; at = (0, 0); radius = 500; elevation = 20; climate = temperate; blend = 10; }
+  ${Array.from(
+    { length: roadCount },
+    (_, i) =>
+      `road road_${i} { from = (-8, 0); to = (8, 0); width = ${3 + (i % 3)}; max_slope = 0.5; surface = cobble; }`,
+  ).join('\n')}
+  route ferry_probe { kind = ferry; from = (-8, 0); to = (8, 0); width = 3; max_slope = 0.5; surface = dirt; }
+}`,
+    file,
+  );
+
+  const makeContext = (): RoadCompileCtx => ({
+    source,
+    profiles: testBridgeProfiles,
+    bridges: indexRoadBridges(source, gridSize, testBridgeProfiles, 'test.ashfox'),
+    regions: new Map(),
+    settlements: new Map(),
+    buildings: new Uint8Array(count),
+    tightBuildings: new Uint8Array(count),
+    heights: Float32Array.from(
+      { length: count },
+      (_, i) => 16 + (i % gridSize) / 64 + (Math.floor(i / gridSize) % 17) / 16,
+    ),
+    roadMask: new Float32Array(count),
+    roadSurface: new Uint8Array(count),
+    water: { riverMask: new Float32Array(count), waterLevel: new Float32Array(count).fill(-1e6) },
+    lockedPads: new Uint8Array(count),
+    gridSize,
+    cellSize: 1,
+    file,
+    caveTunnels: [],
+  });
+
+  const routedEntry = (item: RoutedEntry['item'], i: number): RoutedEntry => {
+    const pts2d = Array.from({ length: 17 }, (_, step): readonly [number, number] => {
+      const x = i % 2 ? 8 - step : step - 8;
+      const z = (i % 3) * 32 + (i % 4) + x * ((i % 5) - 2) * 0.25;
+      return [x, z];
+    });
+    return {
+      item,
+      blocked: () => false,
+      repelled: () => false,
+      theme: undefined,
+      waypoints: [pts2d[0]!, pts2d.at(-1)!],
+      pts2d,
+    };
+  };
+
+  const ferry = routedEntry(source.routes[0]!, 4);
+
+  const ctx = makeContext();
+  const entries = [...source.roads.map(routedEntry), ferry];
+  const { allocations, roads } = measureGrading(ctx, entries);
+  const hash = createHash('sha256').update(JSON.stringify(roads));
+  for (const buffer of [ctx.heights, ctx.roadMask, ctx.roadSurface]) {
+    hash.update(new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength));
+  }
+  assert.equal(
+    hash.digest('hex'),
+    '02b704929952a2a4edc95b1395cc48748f62a883798a436836f061c7495856a4',
+    'matches sequential grading on the pre-change code',
+  );
+  assert.equal(allocations, 5, 'one set of grading buffers for all routes at the grid limit');
+
+  assert.equal(measureGrading(makeContext(), [ferry]).allocations, 0, 'ferries need no scratch');
 };
 
 const makeRetryBarrierHeightfield = (): WorldHeightfield => {
@@ -370,8 +491,10 @@ const testFailedEntranceChainRetryIsAtomic = (): void => {
 };
 
 testUnbridgedCrossingIsGatedAndSplit();
+verifyRoadRouting(makeRetryBarrierHeightfield(), makeRetryHamletSettlement());
 testStandingWaterBeatsRoadMask();
 testOneDeckHeightAuthority();
 testNavNodesAreGroundedAndValidated();
+testSequentialGradingScratch();
 testFailedEntranceChainRetryIsAtomic();
 console.log('world nav tests ok');

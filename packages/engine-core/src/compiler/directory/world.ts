@@ -1,6 +1,6 @@
-import { resolveCivilProfiles } from '../world/biome';
-import { resolveStampKits, stampAliases } from '../world/civilBlocks';
-import { kitReferences } from '../world/village/dressing';
+import { resolveCivilProfiles } from '../world/civilProfiles';
+import { resolveStampKits, stampAliases } from '../world/stampKits';
+import { kitReferences } from '../world/dressing/kits';
 
 import { leafBindings } from '../surface/surfaceLookup';
 import { resolveWorldPreviews, type WorldPreviewRequest } from '../camera/observation';
@@ -13,16 +13,16 @@ import { resolveWorkspaceImport } from '../../project/directory/closure';
 import { createRecordScope } from '../../project/stdlib/records';
 import { createCameraLookup } from './resources';
 import { resolveWorldCameraViews } from '../camera/views';
-import type { WorldCompileInputs } from '../world/compile';
+import type { WorldCompileInputs } from '../world/compileCatalogs';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import { readUnit, type DirectoryWorkspaceCache } from './cache';
 import { collectImportDependencyPaths, inspectCachedSource } from './layout';
 import type { StructureSourceUnit } from '../../project/structure/contract';
 import { parseWorldSource, worldSourceImports, type WorldSourceUnit } from '../../project/world';
-import { resolveWorldAmbience } from '../world/ambientDesign';
+import { resolveWorldAmbience } from '../world/ambienceDesign';
 import { resolveWorldAmbient } from '../world/ambientDesign';
 import { resolveLook, createPresetLookResolver } from '../look/resolve';
-import { resolveWorldWaterModule } from '../world/hydrology';
+import { resolveWorldWaterModule } from '../world/waterLook';
 import { failWorld, failWorldImport } from '../../project/world/parseSpec';
 import type { AshfoxSettingsOverride } from '../../settings';
 import type { EvaluatedStructureResult, StructureGrid } from '../structure/contract';
@@ -36,11 +36,11 @@ import {
   type WorldStructureRef,
   type WorldTreeCatalog,
 } from '../world';
-import { type NaturalPropFamily, type WorldNaturalCatalog } from '../world/flora';
-import type { WorldTreeVariant } from '../world/flora';
-import type { Growth } from '../world/flora';
-import type { TreeSpeciesId } from '../world/flora';
-import { compileWorldPropVariant, compileWorldTreeVariant } from '../world/flora';
+import { type NaturalPropFamily, type WorldNaturalCatalog } from '../world/naturalCatalog';
+import type { WorldTreeVariant } from '../world/treeVariant';
+import type { Growth } from '../world/growth';
+import type { TreeSpeciesId } from '../world/treeCatalog';
+import { compileWorldPropVariant, compileWorldTreeVariant } from '../world/treeVariant';
 import { resolveStructureImportPath } from './structureCustom';
 import type { EntryProductBase } from './registry';
 import {

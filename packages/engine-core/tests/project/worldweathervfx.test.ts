@@ -22,7 +22,7 @@ import {
   type AshfoxWorldManifest,
 } from '../../../../packages/library/sdk/three/adapters/v185';
 import { THREE_V185_SHADERS } from '../../../../packages/library/sdk/three/adapters/v185/shaderAdapter';
-import { environment } from '../../src/compiler/world/ambientDesign';
+import { environment } from '../../src/compiler/world/weather';
 
 const TIERS: readonly LookQualityTier[] = ['ultra', 'high', 'balanced', 'mobile'];
 

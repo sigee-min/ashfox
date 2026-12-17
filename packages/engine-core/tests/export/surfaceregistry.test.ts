@@ -286,7 +286,7 @@ assert.throws(
   /Expected enum/,
 );
 import { leafBindings } from '../../src/compiler/surface/surfaceLookup';
-import { compileWorldTreeVariant } from '../../src/compiler/world/flora';
+import { compileWorldTreeVariant } from '../../src/compiler/world/treeVariant';
 import { parseStructureSource, compileStructureUnits, buildStructureGlbBytes } from '../../src';
 import { evaluateStructure } from '../../src/compiler/structure/eval';
 const structureFrom = (body: string) => {

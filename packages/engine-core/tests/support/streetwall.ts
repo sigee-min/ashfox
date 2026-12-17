@@ -4,8 +4,8 @@ import { boulevardProbe } from './highrise';
 import { checkWorldChunkByteBudget } from '../../src/audit/world/chunkPerf';
 import type { WorldCompiledSettlement, WorldProduct } from '../../src/compiler/world/contract';
 import { placementBounds } from '../../src/compiler/world/footprint';
-import type { BoulevardSection } from '../../src/compiler/world/contract';
-import { planStreetwall, type StreetwallLot } from '../../src/compiler/world/village/boulevard';
+import type { BoulevardSection } from '../../src/compiler/world/village/boulevard/contract';
+import { planStreetwall, type StreetwallLot } from '../../src/compiler/world/village/streetwall';
 
 import { prepareSingleChunkGlb } from '../../src/export/targets/gltf/world/worldChunkGlb';
 import { buildTestChunk } from './chunk';

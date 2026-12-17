@@ -1,7 +1,7 @@
 import { familyProfiles } from './fixtures';
 import { loadStdLibsCached } from './stdlibs';
-import { type TreeSpeciesId } from '../../src/compiler/world/flora';
-import { type NaturalPropFamily } from '../../src/compiler/world/flora';
+import { type TreeSpeciesId } from '../../src/compiler/world/treeCatalog';
+import { type NaturalPropFamily } from '../../src/compiler/world/naturalCatalog';
 
 export const canonicalTreeSpecifier = (id: TreeSpeciesId): string =>
   id === 'urban_street_tree' ? 'std/asset/street/urban_street_tree' : `std/asset/tree/${id}`;

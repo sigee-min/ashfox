@@ -5,7 +5,7 @@ import { createAshfoxWorldAtmosphere } from '../../../packages/library/sdk/three
 import type { LookQualityTier, ResolvedLook } from '../../../packages/library/sdk/spec/look';
 import { atmosphereFromLook } from '../../../packages/library/sdk/spec/lookAtmosphere';
 import { readResolvedLook } from '../../../packages/library/sdk/spec/lookWire';
-import { deriveTimeStages } from '../../engine-core/src/compiler/world/ambientDesign';
+import { deriveTimeStages } from '../../engine-core/src/compiler/world/atmoLook';
 
 export interface StudioOptions {
   readonly resolvedCamera?: ResolvedCamera;

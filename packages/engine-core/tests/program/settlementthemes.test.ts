@@ -1,11 +1,21 @@
 import assert from 'node:assert/strict';
 import { resolveWorldAmbient } from '../../src/compiler/world/ambientDesign';
-import { resolveCivilProfiles } from '../../src/compiler/world/biome';
-import { kitReferences } from '../../src/compiler/world/village/dressing';
+import { resolveCivilProfiles } from '../../src/compiler/world/civilProfiles';
+import { kitReferences } from '../../src/compiler/world/dressing/kits';
+import { zoneItems } from '../../src/compiler/world/dressing/selection';
+import {
+  dressGates,
+  dressModernUrban,
+  dressPlaza,
+  lightJunctions,
+  lightStreets,
+} from '../../src/compiler/world/dressing/streetDress';
 import { compileSubterraneanCaves } from '../../src/compiler/world/subterranean';
-import { planResidents } from '../../src/compiler/world/village/life';
-import { wearStreets } from '../../src/compiler/world/village/lanes';
-import { planVehicles } from '../../src/compiler/world/village/life';
+import { bakeLaneCurbBorders } from '../../src/compiler/world/village/curbing';
+import { districtSelector } from '../../src/compiler/world/village/districts';
+import { planResidents } from '../../src/compiler/world/village/residents';
+import { wearStreets } from '../../src/compiler/world/village/streetWear';
+import { planVehicles } from '../../src/compiler/world/village/vehicles';
 import { resolveColumnSurface } from '../../src/export/targets/gltf/world/columnSurface';
 import { sourceTable } from '../../src/export/targets/gltf/world/surfaceRegistry';
 import { applyHorizonMountainTones } from '../../src/export/targets/gltf/world/worldHorizonTone';
@@ -137,7 +147,33 @@ assert.deepEqual(
   [-1.5, 0, 1.5],
 );
 assert.equal(theme.scale.town.infill, 28);
+
+const select = districtSelector(theme, [10, 10], 100)!;
+const core = select([12, 0, 15])!;
+assert.equal(select([40, 0, 10])?.id, 'core');
+assert.ok(
+  core.accepts(['habitat'], 2) &&
+    core.accepts(['habitat'], 5) &&
+    !core.accepts(['habitat'], 6) &&
+    !core.accepts(['depot'], 3),
+);
+assert.ok(select([10, 0, 110])?.accepts(['depot'], 10) && select([10, 0, 111]) === undefined);
+
+const { env, village } = makeCtx();
+const yard = (active: typeof theme, tags: string[]) =>
+  zoneItems({ env: { ...env, kits }, village: { ...village, theme: active } }, 'yard', tags);
+assert.deepEqual(yard(theme, ['cottage']), []);
+assert.ok(yard(themes.get('TownTheme'), ['cottage']).length);
+assert.equal(yard(theme, ['shopfront'])[0]?.asset, 'wall_lantern');
 assert.ok(!kitReferences(kits, theme.dressing).fixtures.has('village_woodpile'));
+
+const ctx = makeCtx({ village: { theme } });
+dressPlaza(ctx, []);
+dressGates(ctx);
+lightJunctions(ctx);
+lightStreets(ctx);
+dressModernUrban(ctx, []);
+assert.deepEqual(ctx.props, []);
 
 const unit = parseWorldSource(
   `ashfox 1\nworld base {\n  import "./local.ashfox" as custom;\n  import "./warehouse.ashfox" as warehouse;\n  ${VILLAGE_TREE_IMPORTS}\n  terrain { size = 128u; chunk_size = 64u; seed = 19; sea_level = -20; hydrology { rivers = 0; lakes = false; } }\n  settlement colony { at = (0,0); radius = 40; theme = custom.Outpost; tier = town; flatten { elevation = 18; blend = 10; } buildings { warehouse as store; } }\n}`,
@@ -292,6 +328,32 @@ const stripLane = {
   ],
 } as const;
 const edgeCell = 18 * 33 + 16;
+for (const [kind, verge] of [
+  ['curb', 'curb'],
+  ['gutter', 'drain'],
+  ['shoulder', 'none'],
+  ['none', undefined],
+] as const) {
+  const e: ReturnType<typeof makeEnv> = {
+    ...makeEnv(33, 32),
+    roadTiles: {},
+    curbProfile: { height: 0, cells: {} },
+  };
+  const active = {
+    ...theme,
+    features: { ...theme.features, sidewalks: false },
+    road: { ...theme.road, edge: { kind, height: kind === 'curb' ? 0.31 : 0, surface: 'moss' } },
+  };
+  bakeLaneCurbBorders({ theme: active, entries: [] }, stripLane, e, {});
+  if (kind === 'none') assert.equal(e.roadMask[edgeCell], 0);
+  else
+    assert.deepEqual(
+      [e.roadTiles![edgeCell]?.verge, e.roadTiles![edgeCell]?.tile],
+      [verge, 'moss'],
+    );
+  if (kind === 'curb') assert.equal(e.curbProfile!.cells[edgeCell], 0.31);
+}
+
 const weathered = (wear: number) => {
   const e = makeEnv(33, 32);
   const road = { ...theme.road, wear };

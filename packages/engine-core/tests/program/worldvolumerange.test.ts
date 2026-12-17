@@ -7,7 +7,7 @@ import type {
   WorldProduct,
   WorldStructureRef,
 } from '../../src/compiler/world/contract';
-import { resolveTowerStack } from '../../src/compiler/world/village/contract';
+import { resolveTowerStack } from '../../src/compiler/world/village/towerStack';
 import {
   stampHorizonVolumeSkylines,
   stampWorldArchBlocks,

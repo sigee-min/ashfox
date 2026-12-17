@@ -1,16 +1,18 @@
 import { testBridgeProfiles } from '../support/look';
 import { mock } from 'node:test';
 import { lexProgramSource } from '../../src/project/program/syntax/lex';
+import { verifyWaypoints } from './roadwaypoints';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { RIVER_PROBE_WORLD, PLAYABLE_WORLD } from '../support/sealworlds';
 
 import { compileTestWorld, VILLAGE_TREE_IMPORTS } from '../support/world';
+import { createRoadProfile, resolveRoadProfileKind } from '../../src/compiler/world/roadGrade';
 import { applyTerrainErosion } from '../../src/compiler/world/erosion';
 import { compileHydrology } from '../../src/compiler/world/hydrology';
-import { applyPreHydrologySiteEnvelopes } from '../../src/compiler/world/hydrology';
-import { generateMacroTerrain } from '../../src/compiler/world/terrain';
-import { hasHighReliefRegion } from '../../src/compiler/world/terrain';
+import { applyPreHydrologySiteEnvelopes } from '../../src/compiler/world/hydroSite';
+import { generateMacroTerrain } from '../../src/compiler/world/macro';
+import { hasHighReliefRegion } from '../../src/compiler/world/relief';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 
@@ -97,6 +99,7 @@ world names {
   );
 };
 testPathNames();
+verifyWaypoints();
 
 const testSplineRoadsAndThreeBandGrading = (): void => {
   const unit = parseWorldSource(
@@ -132,6 +135,11 @@ ${VILLAGE_TREE_IMPORTS}
     uniformCount / interiorLens.length >= 0.9,
     `expected >=90% uniform arc-length steps (${uniformCount}/${interiorLens.length})`,
   );
+
+  const roadProf = createRoadProfile(resolveRoadProfileKind('road'), 5, 1);
+  const trailProf = createRoadProfile(resolveRoadProfileKind('route', 'trail'), 3, 1);
+  assert.ok(roadProf.curbWidth > 0 && roadProf.crownHeight === 0);
+  assert.equal(trailProf.curbWidth, 0);
 
   let hasCore = false;
   let hasVerge = false;

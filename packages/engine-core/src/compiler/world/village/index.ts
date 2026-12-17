@@ -15,5 +15,5 @@ export {
   prepareVillageSurfaces,
   finalizeVillageColumns,
 } from './plan';
-export { siteProfile } from './contract';
-export { sealAndMeasureRoads } from './groundworks';
+export { siteProfile } from './roles';
+export { sealAndMeasureRoads } from './padSeal';

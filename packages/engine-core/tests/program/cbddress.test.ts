@@ -14,9 +14,9 @@ import { registerTest } from '../support/pending';
 import { validateChunk, parseGlbJson, validator } from '../support/worldgltf';
 import { getChunkBlockProps } from '../../src/export/targets/gltf/world/worldTreeIndex';
 import { compileModelToPropBundle } from '../../src/export/targets/gltf/world/worldModelProp';
-import { indexPoiObstacles } from '../../src/compiler/world/village/clearance';
-import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/roadCore';
-import { modelFrame } from '../../src/compiler/world/biome';
+import { indexPoiObstacles } from '../../src/compiler/world/village/streetTreeObstacles';
+import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/roadSurface';
+import { modelFrame } from '../../src/compiler/world/modelFrame';
 import { gridCellIndex } from '../../src/compiler/world/village/contract';
 
 const name = 'cbd_boulevard';

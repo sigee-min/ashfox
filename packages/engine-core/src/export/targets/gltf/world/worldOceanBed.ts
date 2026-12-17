@@ -1,4 +1,4 @@
-import { oceanSurface } from '../../../../compiler/world/contract';
+import { oceanSurface } from '../../../../compiler/world/waterSurface';
 import { smoothstep } from '@ashfox/internal-contracts';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { fbm2d } from '../../../../math/noise';
@@ -6,7 +6,7 @@ import {
   ridgedMultifractal2d,
   sampleGridBilinear,
   warpedRidged2d,
-} from '../../../../compiler/world/terrain';
+} from '../../../../compiler/world/noise';
 import { chunkLodSteps, worldHorizonOuterHalf } from '../../../../project/world/limits';
 const sampleBorderHeight = (hf: WorldProduct['heightfield'], wx: number, wz: number): number => {
   const half = hf.size * 0.5;

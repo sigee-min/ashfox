@@ -1,30 +1,28 @@
 import { round2 } from '@ashfox/internal-contracts';
-import { colliderCenter } from '../../../../compiler/world/subterranean';
-import { colliderAxis } from '../../../../compiler/world/footprint';
-import { bridgeDeckHeightAt } from '../../../../compiler/world/roadCore';
-import { sampleGridBilinear } from '../../../../compiler/world/terrain';
+import { colliderCenter } from '../../../../compiler/world/subCoverage';
+import { colliderAxis } from '../../../../compiler/world/colliderGrid';
+import { bridgeDeckHeightAt } from '../../../../compiler/world/bridgeDeck';
+import { sampleGridBilinear } from '../../../../compiler/world/noise';
 import {
   collectStaticBlockColliders,
   collectStaticInteriorColliders,
 } from '../../../../compiler/structure/meta/colliders';
 import {
-  type FixtureCatalog,
   type WorldBoxCollider,
   type WorldProduct,
   type WorldStructureRef,
 } from '../../../../compiler/world/contract';
-import { groundGeometry } from '../../../../compiler/world/placement';
+import { groundGeometry } from '../../../../compiler/world/placementFacts';
 import {
   placementPartBox,
   placementBounds,
   placementWorldPoint,
 } from '../../../../compiler/world/footprint';
-import { fixtureSpecOf } from '../../../../compiler/world/village/fixtures';
-import { WorldSpatialBins, type WorldXzBounds } from '../../../../compiler/world/footprint';
-import { stackedPlacements } from '../../../../compiler/world/village/contract';
-import { placeTreeOffset } from '../../../../compiler/world/flora';
-import { planBlockStamp } from '../../../../compiler/world/placement';
-import { type BlockStampPlan } from '../../../../compiler/world/flora';
+import { fixtureSpecOf, type FixtureCatalog } from '../../../../compiler/world/village/propCatalog';
+import { WorldSpatialBins, type WorldXzBounds } from '../../../../compiler/world/spatialBins';
+import { stackedPlacements } from '../../../../compiler/world/village/towerStack';
+import { placeTreeOffset, planBlockStamp } from '../../../../compiler/world/worldTreePlan';
+import { type BlockStampPlan } from '../../../../compiler/world/treeStamp';
 import { describeBlockState } from '../../../../compiler/structure/tiles/blocks';
 import { resolveWorldTreeHierarchy } from './worldTreeResolve';
 import { packWorldBoxes } from './worldBoxPacking';

@@ -22,7 +22,7 @@ import {
 } from '../../src/export/targets/gltf/world/worldChunkVolume';
 import { getLeafLocal } from '../../src/export/targets/gltf/world/worldLeafVolume';
 
-import { planTreeStamp } from '../../src/compiler/world/flora';
+import { planTreeStamp } from '../../src/compiler/world/treeStamp';
 import { stampWorldTrees } from '../../src/export/targets/gltf/world/worldTreeStamp';
 import {
   ensureChunkColumnScratch,

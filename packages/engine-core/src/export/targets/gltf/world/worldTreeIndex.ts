@@ -1,10 +1,9 @@
-import type { Growth } from '../../../../compiler/world/flora';
+import type { Growth } from '../../../../compiler/world/growth';
 import type { WorldProduct, WorldScatterInstance } from '../../../../compiler/world/contract';
-import { resolveNaturalPropAsset } from '../../../../compiler/world/flora';
-import { isTreeAsset } from '../../../../compiler/world/flora';
-import { treeChunkMarginM } from '../../../../compiler/world/flora';
-import { planBlockStamp } from '../../../../compiler/world/placement';
-import { type BlockStampPlan, type TreeStampPlan } from '../../../../compiler/world/flora';
+import { resolveNaturalPropAsset } from '../../../../compiler/world/naturalCatalog';
+import { isTreeAsset } from '../../../../compiler/world/treeCatalog';
+import { planBlockStamp, treeChunkMarginM } from '../../../../compiler/world/worldTreePlan';
+import { type BlockStampPlan, type TreeStampPlan } from '../../../../compiler/world/treeStamp';
 
 export interface BlockPropEntry {
   readonly asset: string;

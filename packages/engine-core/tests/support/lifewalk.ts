@@ -2,9 +2,9 @@ import { testFixtures, testFixture } from './fixtures';
 import assert from 'node:assert/strict';
 
 import type { WorldProduct } from '../../src/compiler/world';
-import { findBridgeDeckAt } from '../../src/compiler/world/roadCore';
+import { findBridgeDeckAt } from '../../src/compiler/world/bridgeDeck';
 import { isPointInPlacement } from '../../src/compiler/world/footprint';
-import type { WorldLifeLoop, WorldLifeState } from '../../src/compiler/world/contract';
+import type { WorldLifeLoop, WorldLifeState } from '../../src/compiler/world/village/lifeTypes';
 
 import { MAX_STEP_M, solidSurface } from './ground';
 

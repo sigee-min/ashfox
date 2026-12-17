@@ -1,4 +1,4 @@
-import { columnGridIndex } from '../../../../compiler/world/terrain';
+import { columnGridIndex } from '../../../../compiler/world/columnTop';
 import { parseHexRgbBytes } from '../../../../textures/color';
 import { sourceTable } from './surfaceRegistry';
 import type { WorldProduct } from '../../../../compiler/world/contract';

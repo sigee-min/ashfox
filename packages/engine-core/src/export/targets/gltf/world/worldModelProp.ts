@@ -1,4 +1,4 @@
-import { modelFrame } from '../../../../compiler/world/biome';
+import { modelFrame } from '../../../../compiler/world/modelFrame';
 import {
   structureFaceSampler,
   type SurfaceContact,

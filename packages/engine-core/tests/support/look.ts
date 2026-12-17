@@ -13,8 +13,8 @@ export const fixtureProfile = (
     { kind: 'model', parts: measureModelParts(model.scene), file, budget: new FootprintBudget() },
     undefined,
   );
-import { resolveCivilProfiles } from '../../src/compiler/world/biome';
-import { resolveStampKits } from '../../src/compiler/world/civilBlocks';
+import { resolveCivilProfiles } from '../../src/compiler/world/civilProfiles';
+import { resolveStampKits } from '../../src/compiler/world/stampKits';
 import { resolveStructureCatalog } from '../../src/compiler/structure/tiles/catalog';
 import { createRecordScope } from '../../src/project/stdlib/records';
 import { STD_INDEX } from './defaults';
@@ -27,7 +27,7 @@ import { compileWorld, type WorldProduct } from '../../src/compiler/world';
 import {
   resolveWorldAmbience,
   type ResolvedWorldAmbience,
-} from '../../src/compiler/world/ambientDesign';
+} from '../../src/compiler/world/ambienceDesign';
 import {
   resolveWorldAmbient,
   type ResolvedWorldAmbient,
@@ -36,8 +36,8 @@ import { resolveLook, createPresetLookResolver } from '../../src/compiler/look/r
 import {
   resolveWorldWaterModule,
   type ResolvedWorldWaterLibrary,
-} from '../../src/compiler/world/hydrology';
-import type { WorldCompileInputs } from '../../src/compiler/world/compile';
+} from '../../src/compiler/world/waterLook';
+import type { WorldCompileInputs } from '../../src/compiler/world/compileCatalogs';
 import {
   extractSourceImports,
   isVirtualLibrarySpecifier,

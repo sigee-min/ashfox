@@ -1,8 +1,8 @@
 import { testBridgeProfiles } from '../support/look';
 import { PlacementResolver } from '../../src/compiler/world/placement';
 import { contactBox } from '../../src/compiler/world/footprint';
-import { scaleGeometry } from '../../src/compiler/world/footprint';
-import { compileExplicitBridges } from '../../src/compiler/world/navGraph';
+import { scaleGeometry } from '../../src/compiler/world/placementShape';
+import { compileExplicitBridges } from '../../src/compiler/world/poi';
 import type { WorldCompiledRoad } from '../../src/compiler/world/contract';
 
 import assert from 'node:assert/strict';

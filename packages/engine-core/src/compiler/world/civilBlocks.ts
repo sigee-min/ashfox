@@ -1,17 +1,13 @@
 import { gateAssembly } from '../../../../library/sdk/language/world';
-import { fbm2d, hash2d } from '../../math/noise';
-import { SourceFailureError } from '../../project/source/failure';
-import type { RecordEntry, RecordRegistry } from '../../project/stdlib/records';
-import type { CardinalFacing } from '../../project/structure/contract';
+import { kitColumns } from './kitStamp';
 import { WORLD_HEIGHT_LIMIT, WORLD_MAX_FOUNDATION_BLOCKS } from '../../project/world/limits';
+import type { CardinalFacing } from '../../project/structure/contract';
 import type {
   WorldCompiledBridge,
   WorldCompiledCave,
-  WorldCompiledFortification,
   WorldCompiledPlacement,
   WorldCompiledRoad,
   WorldCompiledSettlement,
-  WorldKitStamp,
   WorldProduct,
   WorldStructureRef,
   WorldZ3BlockColumn,
@@ -21,364 +17,12 @@ import type {
   WorldZ3VoxelStep,
 } from './contract';
 import { placementWorldDirection, placementWorldPoint } from './footprint';
-import {
-  cellsFor,
-  columnLevel,
-  type KitLookup,
-  kitStampAt,
-  type PlacementTerrain,
-} from './footprint';
-import type { PlacementGeometry, PlacementPart, StampKits } from './contract';
+import { fbm2d, hash2d } from '../../math/noise';
+import { gridWorldCoord, sampleGridBilinear, sampleVoxelColumnElevation } from './noise';
+import { collectRoadSlopeBlocks } from './roadSlabs';
+import { missingDoorSteps } from './village/facade';
+import { isUnbuiltGround } from './village/shell';
 
-interface FortPlacementResolver {
-  reserveStructure(
-    placement: WorldCompiledPlacement,
-    ref: WorldStructureRef | undefined,
-    padElevation?: number,
-    supports?: Iterable<{ readonly x: number; readonly z: number; readonly height: number }>,
-  ): string | null;
-  failure(id: string, at: readonly [number, number, number], reason: string): string;
-}
-import { collectRoadSlopeBlocks } from './roads';
-import {
-  columnCoordinate,
-  gridWorldCoord,
-  sampleGridBilinear,
-  sampleVoxelColumnElevation,
-  worldLod0ColumnGrid,
-} from './terrain';
-import type { BlockStampPlan } from './flora';
-import type { WorldTreeVariant } from './flora';
-import { distToSegment2d, snapCardinalDeg } from './village/contract';
-import { missingDoorSteps } from './village/contract';
-import { buildLotColliders } from './village/clearance';
-import { isUnbuiltGround } from './footprint';
-import { placeTreeOffset } from './flora';
-
-type Kit = RecordEntry<'stamp_kit'>['value'];
-
-type Slot = Kit['slots'][number];
-
-type Pieces = StampKits[string];
-
-const rules: Record<Slot['name'], readonly Slot['repeat'][]> = {
-  deck: ['cell'],
-  end: ['column', 'edge_column'],
-  pier: ['column', 'edge_column'],
-  cap: ['support'],
-  rail: ['edge'],
-  light: ['edge_support'],
-  haunch: ['arc'],
-  gate: ['once'],
-  tower: ['once'],
-};
-
-const invalid = (file: string, message: string): never => {
-  throw new SourceFailureError([{ file, code: 'world.stamp', message }]);
-};
-
-const piecesFor = ({ file, value: { style, slots } }: RecordEntry<'stamp_kit'>) => {
-  const pieces: Pieces = {};
-  for (const { name, asset, design, repeat } of slots) {
-    if (pieces[name] || !rules[name].includes(repeat) || (style === 'fort') !== (repeat === 'once'))
-      invalid(file, 'Invalid or duplicate ' + style + ' slot ' + name);
-    pieces[name] = { ref: design ? asset + '.' + design : asset, repeat };
-  }
-  if (style === 'fort') {
-    if (!pieces.gate || !pieces.tower) invalid(file, 'Missing fort slot');
-  } else if (
-    !pieces.deck ||
-    !pieces.end ||
-    !!pieces.cap !== !!pieces.pier ||
-    (pieces.light && !pieces.rail)
-  ) {
-    invalid(file, 'Incomplete bridge slots for ' + style);
-  }
-  return pieces;
-};
-
-export const resolveStampKits = (records: RecordRegistry): StampKits => {
-  const kits: Partial<StampKits> = {};
-  const entries = records.all('stamp_kit');
-  for (const row of entries) {
-    const style = row.value.style;
-    if (Object.hasOwn(kits, style)) invalid(row.file, 'Duplicate stamp kit ' + style);
-    Object.assign(kits, { [style]: piecesFor(row) });
-  }
-  if (!Object.hasOwn(kits, 'fort')) invalid(entries[0]?.file ?? '', 'Missing fort kit');
-  return kits as StampKits;
-};
-
-export const stampAliases = (kits: StampKits) =>
-  new Set(
-    Object.values(kits).flatMap((slots) =>
-      Object.values(slots).map((slot) => slot.ref.split('.')[0]!),
-    ),
-  );
-const shapes = new WeakMap<WorldTreeVariant, Map<string, PlacementGeometry>>();
-
-// The resolver and the GLB stamper use identical one-metre cells for natural block props.
-export const stampCell = (plan: BlockStampPlan, i: number): PlacementPart => {
-  const { cells } = plan.variant;
-  const [x, z] = placeTreeOffset(plan, cells[i]!, cells[i + 2]!);
-  return { center: [x, cells[i + 1]! + plan.yEmbed, z], footprint: [1, 1], height: 1 };
-};
-
-/** Preserve holes under branches and between stems. Negative root rows are below grade. */
-const stampParts = (plan: BlockStampPlan): PlacementPart[] => {
-  const { cells } = plan.variant;
-  const parts: PlacementPart[] = [];
-  const last = new Map<string, number>();
-  for (let i = 0; i < cells.length; i += 4) {
-    const voxel = stampCell(plan, i);
-    const [x, y, z] = voxel.center;
-    if (y < 0) continue;
-
-    const key = x + ',' + z;
-    const index = last.get(key) ?? -1;
-    const part = parts[index];
-    if (part && part.center[1] + part.height === y)
-      parts[index] = { ...part, height: part.height + 1 };
-    else {
-      last.set(key, parts.length);
-      parts.push(voxel);
-    }
-  }
-  return parts;
-};
-
-const clipLimbSegmentAboveGround = (
-  ax: number,
-  ay: number,
-  az: number,
-  ar: number,
-  bx: number,
-  by: number,
-  bz: number,
-  br: number,
-): readonly [number, number, number, number, number, number, number, number] | null => {
-  if (ay < 0 && by < 0) return null;
-  if (ay >= 0 && by >= 0) return [ax, ay, az, ar, bx, by, bz, br];
-  const t = -ay / (by - ay);
-  const cx = ax + (bx - ax) * t;
-  const cz = az + (bz - az) * t;
-  const cr = ar + (br - ar) * t;
-  return ay < 0 ? [cx, 0, cz, cr, bx, by, bz, br] : [ax, ay, az, ar, cx, 0, cz, cr];
-};
-
-const limbSegmentPart = (
-  plan: BlockStampPlan,
-  isTrunk: boolean,
-  scale: number,
-  s0: { readonly pos: readonly [number, number, number]; readonly radius: number },
-  s1: { readonly pos: readonly [number, number, number]; readonly radius: number },
-): PlacementPart | null => {
-  const [ax, az] = placeTreeOffset(plan, s0.pos[0], s0.pos[2]);
-  const [bx, bz] = placeTreeOffset(plan, s1.pos[0], s1.pos[2]);
-  const clipped = clipLimbSegmentAboveGround(
-    ax,
-    s0.pos[1] * scale + plan.yEmbed,
-    az,
-    s0.radius * scale,
-    bx,
-    s1.pos[1] * scale + plan.yEmbed,
-    bz,
-    s1.radius * scale,
-  );
-  if (!clipped) return null;
-  const [x0, y0, z0, r0, x1, y1, z1, r1] = clipped;
-  const r = Math.max(r0, r1);
-  const [minY, maxY] = [Math.min(y0, y1), Math.max(y0, y1)];
-  const rawSpanX = Math.max(r * 2, Math.abs(x1 - x0) + r * 2);
-  const rawSpanZ = Math.max(r * 2, Math.abs(z1 - z0) + r * 2);
-  const isGroundTrunk = isTrunk && minY <= 0.05;
-  return {
-    center: [isGroundTrunk ? 0 : (x0 + x1) * 0.5, minY, isGroundTrunk ? 0 : (z0 + z1) * 0.5],
-    footprint: [
-      isGroundTrunk ? Math.min(0.9, rawSpanX) : rawSpanX,
-      isGroundTrunk ? Math.min(0.9, rawSpanZ) : rawSpanZ,
-    ],
-    height: Math.max(r * 2, maxY - minY),
-  };
-};
-
-const pushLimbParts = (
-  plan: BlockStampPlan,
-  limb: NonNullable<WorldTreeVariant['hierarchy']>['limbs'][number],
-  scale: number,
-  out: PlacementPart[],
-): void => {
-  const isTrunk = limb.kind === 'trunk';
-  for (let i = 0; i + 1 < limb.samples.length; i += 1) {
-    const part = limbSegmentPart(plan, isTrunk, scale, limb.samples[i]!, limb.samples[i + 1]!);
-    if (part) out.push(part);
-  }
-};
-
-const lobePart = (
-  plan: BlockStampPlan,
-  lobe: NonNullable<WorldTreeVariant['hierarchy']>['lobes'][number],
-  scale: number,
-): PlacementPart | null => {
-  const [wx, wz] = placeTreeOffset(plan, lobe.center[0], lobe.center[2]);
-  const cy = lobe.center[1] * scale + plan.yEmbed;
-  const rx = Math.max(0.45, lobe.extent[0] - 0.45) * scale;
-  const ry = Math.max(0.45, lobe.extent[1] - 0.35) * scale;
-  const rz = Math.max(0.45, lobe.extent[2] - 0.45) * scale;
-  const y0 = Math.max(0, cy - ry);
-  const y1 = cy + ry;
-  if (y1 <= y0 + 0.1) return null;
-  const span = Math.max(rx, rz) * 2;
-  return { center: [wx, y0, wz], footprint: [span, span], height: y1 - y0 };
-};
-
-/** Derives continuous placement parts from a tapered `TreeHierarchy` (limbs + crown lobes). */
-const hierarchyParts = (plan: BlockStampPlan): PlacementPart[] => {
-  const hierarchy = plan.variant.hierarchy!;
-  const scale = plan.scale ?? 1;
-  const trunkParts: PlacementPart[] = [];
-  const otherParts: PlacementPart[] = [];
-  for (const limb of hierarchy.limbs) {
-    if (limb.kind === 'twig') continue;
-    if (limb.kind === 'root' && (limb.samples.at(-1)?.pos[1] ?? 0) < -0.1) continue;
-    pushLimbParts(plan, limb, scale, limb.kind === 'trunk' ? trunkParts : otherParts);
-  }
-  for (const lobe of hierarchy.lobes) {
-    const part = lobePart(plan, lobe, scale);
-    if (part) otherParts.push(part);
-  }
-  return [...trunkParts, ...otherParts];
-};
-
-export const stampGeometry = (plan: BlockStampPlan): PlacementGeometry => {
-  const byTransform = shapes.get(plan.variant) ?? new Map<string, PlacementGeometry>();
-  const key =
-    plan.yawRad !== undefined
-      ? `${Math.round(plan.yawRad * 1000)}:${Math.round((plan.scale ?? 1) * 1000)}:${plan.mirrorX ? 1 : 0}:${plan.yEmbed}`
-      : `${plan.rotSteps}:${plan.mirrorX ? 1 : 0}:${plan.yEmbed}`;
-  const cached = byTransform.get(key);
-  if (cached) return cached;
-  const scale = plan.scale ?? 1;
-  const shape: PlacementGeometry = {
-    footprint: [1, 1],
-    pivot: [0, 0, 0],
-    height: plan.variant.heightM * scale + plan.yEmbed,
-    parts: plan.variant.hierarchy ? hierarchyParts(plan) : stampParts(plan),
-  };
-  byTransform.set(key, shape);
-  shapes.set(plan.variant, byTransform);
-  return shape;
-};
-type FortPart =
-  WorldCompiledFortification['towers'][number] | WorldCompiledFortification['gatehouses'][number];
-
-function* nearby(step: number, radius: number) {
-  yield [0, 0] as const;
-  for (let r = 1; r <= Math.ceil(radius / step); r++) {
-    for (let i = -r; i <= r; i++) {
-      yield [i * step, -r * step] as const;
-      yield [i * step, r * step] as const;
-      if (Math.abs(i) < r) {
-        yield [-r * step, i * step] as const;
-        yield [r * step, i * step] as const;
-      }
-    }
-  }
-}
-
-/** Claim gates before their flanking towers. Publish only accepted centres to navigation and collision. */
-export const fortKit = (part: FortPart, kit: KitLookup, slots: StampKits['fort']) =>
-  'facingDeg' in part
-    ? { ref: kit(slots.gate!.ref), facingDeg: snapCardinalDeg(part.facingDeg) }
-    : { ref: kit(slots.tower!.ref), facingDeg: 0 as const };
-
-export function* kitColumns(grid: PlacementTerrain, stamp: WorldKitStamp) {
-  const { step } = worldLod0ColumnGrid(grid);
-  const coord = (i: number) => columnCoordinate(grid, i, step);
-  for (const cell of cellsFor(grid, stamp)) {
-    const x = coord(cell.x),
-      z = coord(cell.z);
-    yield { x: Math.floor(x), z: Math.floor(z), height: columnLevel(grid, x, z) };
-  }
-}
-
-export const kitLevel = (grid: PlacementTerrain, stamp: WorldKitStamp) => {
-  let top = -Infinity;
-  for (const c of kitColumns(grid, stamp)) top = Math.max(top, c.height);
-  return top;
-};
-
-const fitFort = (
-  owner: string,
-  fort: WorldCompiledFortification,
-  grid: PlacementTerrain,
-  kit: KitLookup,
-  resolver: FortPlacementResolver,
-  slots: StampKits['fort'],
-) => {
-  const stamps: WorldKitStamp[] = [];
-  const { step } = worldLod0ColumnGrid(grid);
-  const fit = <T extends FortPart>(part: T) => {
-    const gate = 'facingDeg' in part;
-    const { ref, facingDeg } = fortKit(part, kit, slots);
-    const alias = part.id;
-    let reason: string | null = null;
-    for (const [dx, dz] of nearby(step, Math.max(...ref.size))) {
-      const frame = kitStampAt(grid, ref, part.pos[0] + dx, 0, part.pos[1] + dz, facingDeg);
-      const [x, , z] = frame.position;
-      if (Math.max(Math.abs(x), Math.abs(z)) + Math.max(...frame.footprint) / 2 > grid.size / 2)
-        continue;
-      const baseY = kitLevel(grid, frame);
-      const stamp = { ...frame, position: [x, baseY, z] as const };
-      reason = resolver.reserveStructure(
-        { ...stamp, alias, settlement: owner, padElevation: baseY, maxClearanceDelta: 0 },
-        ref,
-        undefined,
-        kitColumns(grid, stamp),
-      );
-      if (reason) continue;
-      stamps.push(stamp);
-      return {
-        ...part,
-        pos: [x, z] as const,
-        baseY,
-        topY: baseY + ref.size[1],
-        ...(gate ? { facingDeg } : { radius: Math.max(...frame.footprint) / 2 }),
-      };
-    }
-    throw new Error(
-      reason ??
-        resolver.failure(alias, [part.pos[0], part.baseY, part.pos[1]], 'no room for fort kit'),
-    );
-  };
-  const gatehouses = fort.gatehouses.map(fit);
-  const towers = fort.towers.map(fit);
-  // Route each opening through its resolved portal, keeping the curtain endpoints fixed.
-  const perimeter = [...fort.perimeter];
-  fort.gatehouses.forEach(({ pos }, i) => {
-    const distances = perimeter.map((a, j) =>
-      distToSegment2d(pos, a, perimeter[(j + 1) % perimeter.length]!),
-    );
-    const edge = distances.indexOf(Math.min(...distances));
-    perimeter.splice(edge + 1, 0, gatehouses[i]!.pos);
-  });
-  return { ...fort, perimeter, gatehouses, towers, kit: stamps };
-};
-
-export const attachFortKits = (
-  settlements: readonly WorldCompiledSettlement[],
-  kit: KitLookup,
-  grid: PlacementTerrain,
-  resolver: FortPlacementResolver,
-  slots: StampKits['fort'],
-): readonly WorldCompiledSettlement[] =>
-  settlements.map((s) => {
-    const fort = s.village?.fortification;
-    if (!s.village || !fort) return s;
-    const fortification = fitFort(s.name, fort, grid, kit, resolver, slots);
-    const colliders = buildLotColliders(s.village.retainingWalls ?? [], fortification);
-    return { ...s, village: { ...s.village, fortification, colliders } };
-  });
 interface CivilBlocksInput {
   readonly rejectFoundation: (actual: string, expected: string) => never;
   readonly settlements: readonly WorldCompiledSettlement[];
@@ -390,9 +34,9 @@ interface CivilBlocksInput {
   readonly baseHeights: Float32Array;
   readonly roadMask: Float32Array;
   readonly roadSurface: Uint8Array;
-  readonly roadBindings: import('./contract').RoadBindings;
+  readonly roadBindings: import('./biomeProfiles').RoadBindings;
   readonly biomes?: Uint8Array;
-  readonly biomeProfiles?: import('./contract').BiomeProfiles;
+  readonly biomeProfiles?: import('./biomeProfiles').BiomeProfiles;
   readonly riverMask: Float32Array;
   readonly waterLevel: Float32Array;
   readonly seaLevel: number;
@@ -537,7 +181,6 @@ const planFortFoundations = (
   }
   return remaining;
 };
-
 const collectFoundations = (
   input: CivilBlocksInput,
   foundations: WorldZ3BlockColumn[],

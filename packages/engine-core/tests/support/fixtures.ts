@@ -1,13 +1,13 @@
-import { kitReferences, resolveDressingKits } from '../../src/compiler/world/village/dressing';
+import { kitReferences, resolveDressingKits } from '../../src/compiler/world/dressing/kits';
 import { loadStdLibsCached } from './stdlibs';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { createRecordScope } from '../../src/project/stdlib/records';
-import { resolveFixtures } from '../../src/compiler/world/village/fixtures';
+import { resolveFixtures } from '../../src/compiler/world/village/propCatalog';
 const spec = 'std/world/dressing/fixtures';
 export const fixturePath = virtualLibraryLogicalPath(spec);
 export const fixtureSource = loadStdLibsCached().get(spec)!;
 const kitSpec = 'std/world/dressing/kits';
-import { resolveGrowth } from '../../src/compiler/world/flora';
+import { resolveGrowth } from '../../src/compiler/world/growth';
 const sources = new Map(
   [
     spec,

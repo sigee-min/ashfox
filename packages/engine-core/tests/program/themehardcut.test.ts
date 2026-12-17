@@ -12,7 +12,7 @@ import type {
 } from '../../src/compiler/structure/tiles/catalog';
 import type { TrimProfile } from '../../src/compiler/structure/trim/trimProfile';
 import type { WorldSurface } from '../../src/compiler/surface/surfaces';
-import type { RegisteredTile } from '../../src/compiler/world/contract';
+import type { RegisteredTile } from '../../src/compiler/world/contractWorldEnv';
 import { sourceTable } from '../../src/export/targets/gltf/world/surfaceRegistry';
 import { emitChunkArchFace } from '../../src/export/targets/gltf/world/worldArchTrims';
 import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';

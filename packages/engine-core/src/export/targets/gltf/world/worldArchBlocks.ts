@@ -1,6 +1,6 @@
 import { gateAssembly } from '../../../../../../library/sdk/language/world';
 import { hangingEmissions } from '../../../../../../library/sdk/language/interior';
-import { exteriorTile, measureSilhouette } from '../../../../compiler/world/biome';
+import { exteriorTile, measureSilhouette } from '../../../../compiler/world/silhouette';
 import { structureFrameOffset } from '../../../../compiler/structure/meta/frame';
 import {
   cacheBlockState,
@@ -16,15 +16,15 @@ import type {
   WorldStructureRef,
   WorldZ3VoxelBlock,
 } from '../../../../compiler/world/contract';
-import type { WorldKitStamp } from '../../../../compiler/world/contract';
+import type { WorldKitStamp } from '../../../../compiler/world/contractCivil';
 import {
   distantBuilding,
   placementBounds,
   placementWorldPoint,
   type PlacementBox,
 } from '../../../../compiler/world/footprint';
-import { WorldSpatialBins, type WorldXzBounds } from '../../../../compiler/world/footprint';
-import { stackedPlacements } from '../../../../compiler/world/village/contract';
+import { WorldSpatialBins, type WorldXzBounds } from '../../../../compiler/world/spatialBins';
+import { stackedPlacements } from '../../../../compiler/world/village/towerStack';
 import { sourceTable } from './surfaceRegistry';
 import {
   addSubVoxelLocal,

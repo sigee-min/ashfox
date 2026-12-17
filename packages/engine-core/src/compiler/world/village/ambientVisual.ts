@@ -1,0 +1,452 @@
+import { tagMatcher } from '../../assets/tagQuery';
+import { compareText, round2 } from '@ashfox/internal-contracts';
+import { WORLD_AMBIENT_TUNING } from '../../../../../../packages/library/sdk/spec/ambient';
+import type { WorldAmbientEmitter } from '../../../../../../packages/library/sdk/spec/worldManifest';
+import type { Vec3 } from '../../../model/identity';
+import type { IntVec3 } from '../../../project/structure/contract';
+import type { PlayableLight } from '../../structure/contract';
+import { voxelAt } from '../../structure/gridQuery';
+import { structureFrameOffset } from '../../structure/meta/frame';
+import type { AmbientAreaKind, AmbientAreaRule, ResolvedWorldAmbient } from '../ambientDesign';
+import {
+  type WorldCompiledPoi,
+  type WorldCompiledSettlement,
+  type WorldHeightfield,
+  type WorldScatterInstance,
+  type WorldStructureRef,
+} from '../contract';
+import type { WorldLightEnclosure } from '../contractWorldEnv';
+import { placementWorldPoint } from '../footprint';
+import { resolveTreeAsset } from '../treeCatalog';
+import { worldChunkIndex, worldChunkOrigin, worldGridIndex } from '../walkability';
+import {
+  addBoundsPoint,
+  chunkKey,
+  roundPoint,
+  type BoundsDraft,
+  type LitBuilding,
+} from './ambientShared';
+
+export interface AmbientCollectContext {
+  readonly ambient: ResolvedWorldAmbient;
+  readonly heightfield: WorldHeightfield;
+  readonly settlements: readonly WorldCompiledSettlement[];
+  readonly pois: readonly WorldCompiledPoi[];
+  readonly scatters: readonly WorldScatterInstance[];
+  readonly buildingsBySettlement: ReadonlyMap<string, readonly LitBuilding[]>;
+  readonly sunlitRooms: readonly WorldLightEnclosure[];
+}
+
+type Grid = NonNullable<WorldStructureRef['grid']>;
+type BiomeSample = readonly [coordinate: number, gridIndex: number];
+type PropPose = Pick<WorldCompiledPoi, 'asset' | 'position' | 'facingDeg' | 'scale'> & {
+  readonly stretchX?: number;
+};
+interface Vent {
+  readonly at: Vec3;
+  readonly radius: number;
+}
+
+const FIRE_SPACING_M = 2;
+const FLUE_CLEARANCE_M = 0.2;
+// Keep regional effects at a stable density as terrain streaming chunks get smaller.
+const MIN_AREA_SIZE_M = 64;
+const SAMPLES_PER_AXIS = 8;
+const MIN_BIOME_SAMPLES = 6;
+const MIN_SHORE_SAMPLES = 4;
+
+const columnTop = (grid: Grid, x: number, z: number): number => {
+  let y = grid.size[1] - 1;
+  while (y >= 0 && voxelAt(grid, x, y, z) < 1) y -= 1;
+  return y;
+};
+
+const chimneyVent = (grid: Grid, [tx, ty, tz]: IntVec3): Vent => {
+  const inStack = (x: number, z: number): boolean => voxelAt(grid, x, ty, z) > 0;
+  const span = (dx: number, dz: number): number => {
+    let n = 0;
+    while (n < 3 && inStack(tx + dx * (n + 1), tz + dz * (n + 1))) n += 1;
+    return n;
+  };
+  const [west, east, north, south] = [span(-1, 0), span(1, 0), span(0, -1), span(0, 1)];
+  let top = ty;
+  for (let x = tx - west; x <= tx + east; x += 1) {
+    for (let z = tz - north; z <= tz + south; z += 1) top = Math.max(top, columnTop(grid, x, z));
+  }
+  const [ox, oy, oz] = structureFrameOffset(grid);
+  return {
+    at: [
+      tx + (east - west + 1) * 0.5 + ox,
+      top + 1 + FLUE_CLEARANCE_M + oy,
+      tz + (south - north + 1) * 0.5 + oz,
+    ],
+    radius: Math.min(west + east + 1, north + south + 1) * 0.35,
+  };
+};
+
+const openFireVents = (grid: Grid, fires: readonly PlayableLight[]): readonly Vent[] => {
+  const [ox, oy, oz] = structureFrameOffset(grid);
+  const vents: Vent[] = [];
+  for (const { position: at } of fires) {
+    const [x, y, z] = [Math.floor(at[0] - ox), Math.floor(at[1] - oy), Math.floor(at[2] - oz)];
+    if (columnTop(grid, x, z) > y) continue;
+    if (vents.some((v) => Math.hypot(v.at[0] - at[0], v.at[2] - at[2]) < FIRE_SPACING_M)) continue;
+    vents.push({ at: [at[0], at[1] + 0.4, at[2]], radius: 0.35 });
+  }
+  return vents;
+};
+
+const buildingVents = ({ grid }: LitBuilding, fires: readonly PlayableLight[]): readonly Vent[] => {
+  if (fires.length === 0) return [];
+  return grid.chimneyTops?.map((top) => chimneyVent(grid, top)) ?? openFireVents(grid, fires);
+};
+
+const collectChimneyEmitters = (
+  settlement: WorldCompiledSettlement,
+  buildings: readonly LitBuilding[],
+  ambient: ResolvedWorldAmbient,
+  out: WorldAmbientEmitter[],
+): void => {
+  const preset = ambient.structureChimneyPreset;
+  const stageMask = ambient.presets[preset].stageMask;
+  for (const b of buildings) {
+    const { alias, building } = b.placement;
+    const rateScale = tagMatcher(ambient.layout.boosted)(building?.tags ?? [])
+      ? ambient.layout.rate
+      : 1;
+    const fires = b.lights.filter((l) => l.kind === ambient.layout.light);
+    const hearthLight = fires[0];
+    const lightRef = hearthLight ? `${settlement.name}/${alias}/${hearthLight.id}` : undefined;
+    buildingVents(b, fires).forEach(({ at, radius }, i) => {
+      const point = {
+        shape: 'point' as const,
+        position: roundPoint(placementWorldPoint(b.placement, at)),
+        rateScale,
+        seed: `smoke_${settlement.name}_${alias}_${i + 1}`,
+        stageMask,
+        ...(lightRef ? { lightRef } : {}),
+      };
+      out.push(
+        ambient.presets[preset].requiresRadius
+          ? { ...point, preset, radius: round2(radius) }
+          : { ...point, preset },
+      );
+    });
+  }
+};
+
+const collectPropEmitters = (
+  prop: PropPose,
+  key: string,
+  lightRef: string | undefined,
+  ambient: ResolvedWorldAmbient,
+  out: WorldAmbientEmitter[],
+  allowSmoke = false,
+): void => {
+  for (const { preset, offset } of ambient.propRules[prop.asset] ?? []) {
+    if (!allowSmoke && ambient.presets[preset].requiresRadius) continue;
+    const [x, y, z] = offset;
+    const point = {
+      shape: 'point' as const,
+      position: roundPoint(
+        placementWorldPoint(prop, [
+          x * prop.scale * (prop.stretchX ?? 1),
+          y * prop.scale,
+          z * prop.scale,
+        ]),
+      ),
+      rateScale: 1,
+      seed: ambient.presets[preset].requiresRadius ? `smoke_${key}` : `prop_${key}_${preset}`,
+      stageMask: ambient.presets[preset].stageMask,
+      ...(lightRef && ambient.presets[preset].attachLight ? { lightRef } : {}),
+    };
+    out.push(
+      ambient.presets[preset].requiresRadius
+        ? { ...point, preset, radius: 0.35 }
+        : { ...point, preset },
+    );
+  }
+};
+
+interface BiomeGroup {
+  readonly rule: AmbientAreaRule;
+  seed: string;
+}
+
+const biomeGroups = (
+  hf: WorldHeightfield,
+  layout: ResolvedWorldAmbient['layout'],
+  byKind: ReadonlyMap<AmbientAreaKind, AmbientAreaRule>,
+) => {
+  const groups = new Map<AmbientAreaRule['preset'], Map<number, BiomeGroup>>();
+  const rules = hf.biomeProfiles.map(({ id }) => {
+    const kind = layout.terrain.find(([biome]) => biome === id)?.[1];
+    const rule = kind && byKind.get(kind);
+    if (!rule) return undefined;
+    const masks = groups.get(rule.preset) ?? new Map<number, BiomeGroup>();
+    const group = masks.get(rule.stageMask) ?? { rule, seed: rule.preset };
+    masks.set(rule.stageMask, group);
+    groups.set(rule.preset, masks);
+    return { dry: layout.dry.includes(rule.kind), group };
+  });
+  // Keep the original seed for presets that need only one mask.
+  for (const [preset, masks] of groups) {
+    if (masks.size === 1) continue;
+    for (const [mask, group] of masks) group.seed = `${preset}_${mask}`;
+  }
+  return rules;
+};
+
+const sampleChunkBiomes = (
+  hf: WorldHeightfield,
+  xs: readonly BiomeSample[],
+  zs: readonly BiomeSample[],
+  rules: ReturnType<typeof biomeGroups>,
+): Map<BiomeGroup, BoundsDraft> => {
+  const drafts = new Map<BiomeGroup, BoundsDraft>();
+  for (const [wz, gz] of zs) {
+    const row = gz * hf.gridSize;
+    for (const [wx, gx] of xs) {
+      const idx = row + gx;
+      const sample = rules[hf.biomes[idx]!];
+      if (!sample) continue;
+      const h = hf.heights[idx]!;
+      if (sample.dry && h <= hf.seaLevel + 1) continue;
+      addBoundsPoint(drafts, sample.group, wx, h, wz);
+    }
+  }
+  return drafts;
+};
+
+const emitChunkBiomeDrafts = (
+  cx: number,
+  cz: number,
+  drafts: ReadonlyMap<BiomeGroup, BoundsDraft>,
+  presets: ResolvedWorldAmbient['presets'],
+  out: WorldAmbientEmitter[],
+): void => {
+  for (const [{ rule, seed }, b] of drafts) {
+    const { preset, stageMask } = rule;
+    const { surface, height: lift } = presets[preset];
+    const minSamples = surface ? MIN_SHORE_SAMPLES : MIN_BIOME_SAMPLES;
+    if (b.count < minSamples) continue;
+
+    out.push({
+      preset,
+      shape: surface ? 'surface' : 'box',
+      min: [Math.round(b.minX), Math.round(b.minY), Math.round(b.minZ)],
+      max: [Math.round(b.maxX), Math.round(b.maxY + lift), Math.round(b.maxZ)],
+      rateScale: 1,
+      seed: `area_${cx}_${cz}_${seed}`,
+      stageMask,
+    });
+  }
+};
+
+const collectBiomeAreaEmitters = (
+  hf: WorldHeightfield,
+  ruleByKind: ReadonlyMap<AmbientAreaKind, AmbientAreaRule>,
+  ambient: ResolvedWorldAmbient,
+  out: WorldAmbientEmitter[],
+): void => {
+  const { presets } = ambient;
+  const rules = biomeGroups(hf, ambient.layout, ruleByKind);
+  const origin = worldChunkOrigin(hf, 0);
+  const step = hf.chunkSize / SAMPLES_PER_AXIS;
+  const samples = Array.from({ length: hf.chunksPerAxis }, (_, chunk) =>
+    Array.from({ length: SAMPLES_PER_AXIS }, (_, i): BiomeSample => {
+      const coord = worldChunkOrigin(hf, chunk) + (i + 0.5) * step;
+      return [coord, worldGridIndex(hf, coord, origin)];
+    }),
+  );
+  for (let cz = 0; cz < hf.chunksPerAxis; cz += 1) {
+    for (let cx = 0; cx < hf.chunksPerAxis; cx += 1) {
+      emitChunkBiomeDrafts(
+        cx,
+        cz,
+        sampleChunkBiomes(hf, samples[cx]!, samples[cz]!, rules),
+        presets,
+        out,
+      );
+    }
+  }
+};
+
+const collectSunDustEmitters = (
+  hf: WorldHeightfield,
+  settlements: readonly WorldCompiledSettlement[],
+  sunlitRooms: readonly WorldLightEnclosure[],
+  rule: AmbientAreaRule | undefined,
+  out: WorldAmbientEmitter[],
+): void => {
+  if (!rule) return;
+  const byChunk = new Map<string, BoundsDraft>();
+  const addBox = (min: Vec3, max: Vec3): void => {
+    const key = chunkKey(hf, (min[0] + max[0]) * 0.5, (min[2] + max[2]) * 0.5);
+    addBoundsPoint(byChunk, key, ...min);
+    addBoundsPoint(byChunk, key, ...max);
+  };
+  for (const room of sunlitRooms) addBox(room.min, room.max);
+  for (const s of settlements) {
+    const v = s.village;
+    if (!v) continue;
+    const [px, pz] = v.plazaCenter;
+    if (byChunk.has(chunkKey(hf, px, pz))) continue;
+    const r = Math.max(4, Math.min(12, v.plazaRadius));
+    addBox([px - r, v.plazaElevation, pz - r], [px + r, v.plazaElevation + 5, pz + r]);
+  }
+  for (const [key, b] of byChunk) {
+    out.push({
+      preset: rule.preset,
+      shape: 'box',
+      min: [Math.round(b.minX), Math.round(b.minY), Math.round(b.minZ)],
+      max: [Math.round(b.maxX), Math.round(b.maxY), Math.round(b.maxZ)],
+      rateScale: 1,
+      seed: `dust_${key}`,
+      stageMask: rule.stageMask,
+    });
+  }
+};
+
+const emitFlowerRegions = (
+  hf: WorldHeightfield,
+  flowers: ReadonlyMap<string, BoundsDraft>,
+  rule: AmbientAreaRule,
+  out: WorldAmbientEmitter[],
+): void => {
+  for (const [key, b] of flowers) {
+    const cx = worldChunkIndex(hf, b.minX);
+    const cz = worldChunkIndex(hf, b.minZ);
+    const x0 = worldChunkOrigin(hf, cx);
+    const z0 = worldChunkOrigin(hf, cz);
+    out.push({
+      preset: rule.preset,
+      shape: 'box',
+      min: [
+        Math.max(x0, Math.floor(b.minX - 2)),
+        Math.floor(b.minY),
+        Math.max(z0, Math.floor(b.minZ - 2)),
+      ],
+      max: [
+        Math.min(x0 + hf.chunkSize, Math.ceil(b.maxX + 2)),
+        Math.ceil(b.maxY + 6),
+        Math.min(z0 + hf.chunkSize, Math.ceil(b.maxZ + 2)),
+      ],
+      rateScale: 1,
+      seed: `petal_${key}`,
+      stageMask: rule.stageMask,
+    });
+  }
+};
+
+const collectSettlementEffects = (
+  ctx: AmbientCollectContext,
+  attach: (prop: PropPose, key: string, lightRef?: string, allowSmoke?: boolean) => void,
+  out: WorldAmbientEmitter[],
+): void => {
+  const { ambient } = ctx;
+  for (const s of ctx.settlements) {
+    collectChimneyEmitters(s, ctx.buildingsBySettlement.get(s.name) ?? [], ambient, out);
+    for (const prop of s.village?.props ?? []) {
+      attach(
+        prop,
+        `${s.name}_${prop.id}`,
+        prop.emitsLight ? `light_${s.name}_${prop.id}` : undefined,
+        true,
+      );
+    }
+  }
+};
+
+const collectPlacedEffects = (
+  ctx: AmbientCollectContext,
+  rule: AmbientAreaRule | undefined,
+  out: WorldAmbientEmitter[],
+): void => {
+  const { ambient, heightfield: hf } = ctx;
+  const flowers = new Map<string, BoundsDraft>();
+  const flower = (prop: Pick<PropPose, 'asset' | 'position'>): void => {
+    const asset = prop.asset.includes('/')
+      ? (resolveTreeAsset(ambient.growth, prop.asset) ?? prop.asset)
+      : prop.asset;
+    if (!ambient.layout.flowers.includes(asset)) return;
+    addBoundsPoint(flowers, chunkKey(hf, prop.position[0], prop.position[2]), ...prop.position);
+  };
+  const attach = (prop: PropPose, key: string, lightRef?: string, allowSmoke = false): void => {
+    collectPropEmitters(prop, key, lightRef, ambient, out, allowSmoke);
+    flower(prop);
+  };
+  collectSettlementEffects(ctx, attach, out);
+  for (const poi of ctx.pois) {
+    const lit = ambient.fixtures[poi.asset]?.emitsLight;
+    attach(poi, `poi_${poi.name}`, lit ? `light_poi_${poi.name}` : undefined);
+  }
+  ctx.scatters.forEach((prop, i) => {
+    flower(prop);
+    if (!ambient.propRules[prop.asset]) return;
+    collectPropEmitters(
+      { ...prop, facingDeg: (prop.rotationY * 180) / Math.PI },
+      `scatter_${prop.scatterName}_${i}`,
+      undefined,
+      ambient,
+      out,
+    );
+  });
+  if (rule) emitFlowerRegions(hf, flowers, rule, out);
+};
+
+const emitterAnchor = (e: WorldAmbientEmitter): Vec3 =>
+  e.shape === 'point'
+    ? e.position
+    : [(e.min[0] + e.max[0]) * 0.5, (e.min[1] + e.max[1]) * 0.5, (e.min[2] + e.max[2]) * 0.5];
+
+const compareEmitters = (a: WorldAmbientEmitter, b: WorldAmbientEmitter): number => {
+  const priority = (e: WorldAmbientEmitter) =>
+    e.radius !== undefined ? 0 : e.shape === 'point' ? 1 : 2;
+  const pa = priority(a);
+  const pb = priority(b);
+  if (pa !== pb || pa === 0) return pa - pb;
+  const byPreset = compareText(a.preset, b.preset);
+  if (byPreset !== 0) return byPreset;
+  const [ax, ay, az] = emitterAnchor(a);
+  const [bx, by, bz] = emitterAnchor(b);
+  return ax - bx || az - bz || ay - by || compareText(a.seed, b.seed);
+};
+
+const capPerChunk = (
+  hf: WorldHeightfield,
+  sorted: readonly WorldAmbientEmitter[],
+): readonly WorldAmbientEmitter[] => {
+  const counts = new Map<string, number>();
+  const kept: WorldAmbientEmitter[] = [];
+  for (const e of sorted) {
+    const [x, , z] = emitterAnchor(e);
+    const key = chunkKey(hf, x, z);
+    const count = counts.get(key) ?? 0;
+    if (count >= WORLD_AMBIENT_TUNING.maxEmittersPerChunk) continue;
+    counts.set(key, count + 1);
+    kept.push(e);
+  }
+  return kept;
+};
+
+/** Collects deterministic, chunk-capped visual ambient VFX emitters from resolved rules. */
+export const collectVisualAmbientEmitters = (
+  ctx: AmbientCollectContext,
+): readonly WorldAmbientEmitter[] => {
+  const { ambient, heightfield, settlements, sunlitRooms } = ctx;
+  const out: WorldAmbientEmitter[] = [];
+  const ruleByKind = new Map<AmbientAreaKind, AmbientAreaRule>(
+    ambient.areaRules.map((r) => [r.kind, r]),
+  );
+  const chunksPerAxis = Math.max(
+    1,
+    Math.min(heightfield.chunksPerAxis, Math.floor(heightfield.size / MIN_AREA_SIZE_M)),
+  );
+  const regions = { ...heightfield, chunksPerAxis, chunkSize: heightfield.size / chunksPerAxis };
+  collectBiomeAreaEmitters(regions, ruleByKind, ambient, out);
+  collectSunDustEmitters(regions, settlements, sunlitRooms, ruleByKind.get('sunlit_shaft'), out);
+  collectPlacedEffects({ ...ctx, heightfield: regions }, ruleByKind.get('orchard_flower'), out);
+  out.sort(compareEmitters);
+  return capPerChunk(heightfield, out);
+};

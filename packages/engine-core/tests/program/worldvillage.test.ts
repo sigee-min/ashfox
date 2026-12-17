@@ -13,8 +13,8 @@ import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { isPointInPlacement } from '../../src/compiler/world/footprint';
 import { compileNavGraph } from '../../src/compiler/world/navGraph';
 import type { VillageTerrainEnv } from '../../src/compiler/world/village/contract';
-import { makeStreetEdge } from '../../src/compiler/world/village/contract';
-import { boxHitsStreet } from '../../src/compiler/world/village/clearance';
+import { boxHitsStreet } from '../../src/compiler/world/village/siteClearance';
+import { makeStreetEdge } from '../../src/compiler/world/village/streetContext';
 import { isWalkableLink } from '../../src/compiler/world/walkability';
 import {
   buildWorldChunkArtifact,

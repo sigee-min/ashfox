@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { bridgeDeckHeightAt } from '../../src/compiler/world/roadCore';
+import { bridgeDeckHeightAt } from '../../src/compiler/world/bridgeDeck';
 import { navSurfaceY, worldGridIndex } from '../../src/compiler/world/walkability';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 const assertSingleBridgeValid = (prod: WorldProduct, b: WorldProduct['bridges'][number]): void => {

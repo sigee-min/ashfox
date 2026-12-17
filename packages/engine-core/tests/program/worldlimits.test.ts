@@ -1,45 +1,21 @@
 import { testBridgeProfiles, testThemes } from '../support/look';
-import { sealAndMeasureRoads } from '../../src/compiler/world/village/groundworks';
+import { sealAndMeasureRoads } from '../../src/compiler/world/village/padSeal';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
-import type { WorldCompiledCave } from '../../src/compiler/world/contract';
-const slopedTunnel = (xs: readonly number[]): WorldCompiledCave => ({
-  name: 'cut',
-  profile: 'bored_tunnel',
-  section: testBridgeProfiles.cave('test.ashfox', 'bored_tunnel').value,
-  lighting: 'none',
-  connectRoads: true,
-  entrance: [-8, 10, -10],
-  exit: [8, 10, -10],
-  direction: [1, 0],
-  radius: 3,
-  height: 4,
-  portals: [],
-  chambers: [],
-  openings: [],
-  walkableCells: 0,
-  segments: [-8, ...xs, 8].map((x) => ({
-    center: [x, 10, -10],
-    radius: 3,
-    height: 4,
-    floorY: 10 + x / 2,
-    ceilingY: 14 + x / 2,
-    profile: 'bored_tunnel',
-  })),
-});
-import { detectRoadCrossings } from '../../src/compiler/world/roads';
+import { slopedTunnel, verifyRoadQueries } from './roadqueries';
+import { detectRoadCrossings } from '../../src/compiler/world/crossings';
 import {
   isTerrainWalkable,
   isPointInOpenWater,
   navSurfaceY,
 } from '../../src/compiler/world/walkability';
 import { loadTestStampCatalog } from '../support/trees';
-import { attachBridgeKits } from '../../src/compiler/world/bridges';
-import { indexBridgeDecks, isPointOnBridgeDeck } from '../../src/compiler/world/roadCore';
+import { attachBridgeKits } from '../../src/compiler/world/bridgeKit';
+import { indexBridgeDecks, isPointOnBridgeDeck } from '../../src/compiler/world/bridgeDeck';
 import {
   measureRoadTerrainSlope,
   sampleGridBilinear,
   sampleVoxelColumnElevation,
-} from '../../src/compiler/world/terrain';
+} from '../../src/compiler/world/noise';
 import type { WorldCompiledBridge } from '../../src/compiler/world/contract';
 import {
   WORLD_BRIDGE_MAX_DIMENSION,
@@ -47,7 +23,7 @@ import {
 } from '../../src/project/world/limits';
 import assert from 'node:assert/strict';
 import type { VillageTerrainEnv } from '../../src/compiler/world/village/contract';
-import { solveStreetGraph } from '../../src/compiler/world/village/streets';
+import { solveStreetGraph } from '../../src/compiler/world/village/streetGraph';
 import { chunkLodBlockSizes } from '../../src/export/targets/gltf/world/worldBorder';
 import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
@@ -422,6 +398,7 @@ assert.equal(
     ?.bridged,
   false,
 );
+verifyRoadQueries(parseWorldSource(world('size = 128u;'), 'probe.ashfox'));
 
 const snapshotProbe = (populated: boolean) => {
   const unit = parseWorldSource(

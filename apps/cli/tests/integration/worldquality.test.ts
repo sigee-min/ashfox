@@ -11,7 +11,7 @@ import { decodePngBytesRgba, waitForMeshoptEncoder } from '@ashfox/engine-core';
 import { LOOK_QUALITY_TIERS } from '@ashfox/engine-core/exports/worldSdk';
 import { build, type BuildOptions } from 'esbuild';
 import { NeutralToneMapping, SRGBColorSpace } from 'three';
-import { deriveTimeStages } from '../../../../packages/engine-core/src/compiler/world/ambientDesign';
+import { deriveTimeStages } from '../../../../packages/engine-core/src/compiler/world/atmoLook';
 import { captureWorldState } from '../../../../packages/render-core/src/captureStages';
 import { presetLook } from '../../src/observe/studioLook';
 import { validateSinglePreview } from '../../../../packages/engine-core/src/project/directory/previewDecl';

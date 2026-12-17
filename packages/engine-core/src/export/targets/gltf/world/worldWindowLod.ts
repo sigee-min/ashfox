@@ -1,12 +1,12 @@
 import { windowNightLevel } from '../../../../../../library/sdk/spec/timeStages';
-import { windowToneAt } from '../../../../compiler/world/biome';
+import { windowToneAt } from '../../../../compiler/world/windowStyle';
 import type { WindowStyle } from '../../../../compiler/world/contract';
 import type { StructureGrid } from '../../../../compiler/structure/contract';
 import { structureFrameOffset } from '../../../../compiler/structure/meta/frame';
 import type { WorldCompiledPlacement, WorldProduct } from '../../../../compiler/world/contract';
 import { placementWorldDirection, placementWorldPoint } from '../../../../compiler/world/footprint';
-import { WorldSpatialBins } from '../../../../compiler/world/footprint';
-import { stackedPlacements } from '../../../../compiler/world/village/contract';
+import { WorldSpatialBins } from '../../../../compiler/world/spatialBins';
+import { stackedPlacements } from '../../../../compiler/world/village/towerStack';
 import type { Vec3 } from '../../../../model/identity';
 import type { CubeFaceDirection } from '../../../../model/scene';
 import type { CardinalFacing } from '../../../../project/structure/contract';

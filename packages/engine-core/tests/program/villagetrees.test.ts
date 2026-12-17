@@ -8,16 +8,15 @@ import { distToPlacementBox } from '../../src/compiler/world/footprint';
 import {
   forestCrownIntersectsSettlement,
   hitsSettlementFootprint,
-} from '../../src/compiler/world/walkability';
-import { isVillageTree } from '../../src/compiler/world/flora';
-import { TREE_SCALE_TIERS } from '../../src/compiler/world/contract';
-import { sampleVoxelColumnElevation } from '../../src/compiler/world/terrain';
+} from '../../src/compiler/world/landUse';
+import { TREE_SCALE_TIERS, isVillageTree } from '../../src/compiler/world/treeCatalog';
+import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
 
-import { streetTreeSiteViolation } from '../../src/compiler/world/village/dressing';
-import { villageTreeSpaceOf } from '../../src/compiler/world/village/dressing';
+import { streetTreeSiteViolation } from '../../src/compiler/world/village/streetTreeSite';
+import { villageTreeSpaceOf } from '../../src/compiler/world/village/villageTrees';
 import { getChunkBlockProps } from '../../src/export/targets/gltf/world/worldTreeIndex';
 
-import { planTreeStamp } from '../../src/compiler/world/flora';
+import { planTreeStamp } from '../../src/compiler/world/treeStamp';
 import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { transitGrid } from '../support/district';

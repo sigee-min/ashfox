@@ -1,5 +1,4 @@
-import { PlacementResolver } from '../../src/compiler/world/placement';
-import { columnLevel } from '../../src/compiler/world/footprint';
+import { PlacementResolver, columnLevel } from '../../src/compiler/world/placement';
 import { testThemes, testWorldAmbient } from '../support/look';
 import assert from 'node:assert/strict';
 import { boulevardProbe } from '../support/highrise';
@@ -9,11 +8,10 @@ import {
   furnishSection,
   type BoulevardSection,
   type BoulevardTerrainInput,
-} from '../../src/compiler/world/village/boulevard';
-import type { VillageTerrainEnv } from '../../src/compiler/world/village/contract';
-import { gridCellIndex } from '../../src/compiler/world/village/contract';
-import { stampBoulevardPaving } from '../../src/compiler/world/village/lanes';
-import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/roadCore';
+} from '../../src/compiler/world/village/boulevard/plan';
+import { gridCellIndex, type VillageTerrainEnv } from '../../src/compiler/world/village/contract';
+import { stampBoulevardPaving } from '../../src/compiler/world/village/boulevardPaving';
+import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/roadSurface';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { compileWithStdLook } from '../support/look';
 
