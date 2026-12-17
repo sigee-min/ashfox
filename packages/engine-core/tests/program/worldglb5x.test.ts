@@ -7,7 +7,7 @@ import {
   FLORA_ATLAS_PX,
   FLORA_CELL_PX,
   floraCellUvRect,
-} from '../../src/export/targets/gltf/world/worldFloraTex';
+} from '../../src/export/targets/gltf/world/floraAtlas';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { worldLodDistances } from '../../src/export/targets/gltf/world/worldLodRing';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';

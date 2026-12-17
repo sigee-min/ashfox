@@ -52,7 +52,7 @@ export {
   type WorldHeightField,
   type WorldManifestWire,
   type WorldTimeStage,
-} from '../export/targets/gltf/world/worldManifest';
+} from '../../../../packages/library/sdk/spec/worldManifest';
 
 export {
   ASHFOX_WATER_COMPOSITE_LAYER,

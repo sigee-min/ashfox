@@ -11,7 +11,7 @@ import {
   type TransformChannel,
   type Vec3,
 } from '../../src/model';
-import { validateExportTarget } from '../../src/export/pipeline/validate';
+import { validateExportTarget } from '../../src/export/targetValidate';
 import { bakeMirroredBoneFrames } from '../../src/export/adapter/mirrorBake';
 
 // Fixture: one bone chain where two of every three bones are mirrored. Every bone carries a

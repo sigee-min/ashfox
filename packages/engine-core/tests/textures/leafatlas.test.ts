@@ -1,7 +1,7 @@
 import { leafPixels } from '../support/recipes';
 import { testSurfaceCatalog } from '../support/look';
 import { decodePngBytesRgba } from '../../src';
-import { packSurfaceAtlas } from '../../src/export/targets/gltf/world/worldAtlas';
+import { packSurfaceAtlas } from '../../src/export/targets/gltf/world/worldAtlasCustom';
 import { testRecord, leafSpecies, testTile } from '../support/atlas';
 import { FOLIAGE_CUTOFF, FOLIAGE_MAX_LOD } from '../../../library/sdk/spec/foliage';
 import { bakeStructureTile } from '../../src/compiler/structure/mesh/atlasTiles';

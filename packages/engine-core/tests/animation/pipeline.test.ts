@@ -17,7 +17,7 @@ import { bakeClip } from '../../src/animation/bake';
 import type { Quat } from '../../src/animation/contract';
 import type { Vec3 } from '../../src/model/identity';
 import { buildModelLod1Document } from '../../src/export/targets/gltf/lod/modelLod';
-import { canonicalTextureBytes } from '../../src/export/texture';
+import { canonicalTextureBytes } from '../../src/export/bundle';
 import { optimizeGltfAnimationSamples } from '../../src/export/targets/gltf/animation/samples';
 
 const makePipeWs = (name: string, entryName: string, entryPath: string): string =>

@@ -1,6 +1,6 @@
 import * as attachments from './attachments';
 import { bindAmbienceRules } from './ambienceRules';
-import { presetLabel } from '../presetDesignName';
+import { presetLabel } from '../look/resolve';
 import { presetScope, ZERO_SPAN } from './presetScope';
 import type { TypedDesign } from '../../project/program/syntax/schemas';
 import { type RecordScope } from '../../project/stdlib/records';

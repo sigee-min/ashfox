@@ -35,10 +35,11 @@ import {
   FLORA_CELL_GUTTER_PX,
   FLORA_CELL_PX,
   FLORA_CELL_STRIDE_PX,
-  buildFloraAtlasPng,
+  createFloraAtlasBuilder,
   floraCellUvRect,
-} from '../../src/export/targets/gltf/world/worldFloraTex';
-import { createFloraAtlasBuilder } from '../../src/export/targets/gltf/world/floraAtlas';
+} from '../../src/export/targets/gltf/world/floraAtlas';
+
+const buildFloraAtlasPng = createFloraAtlasBuilder(compileWorkspaceSprite);
 
 const atlasCols = 6;
 

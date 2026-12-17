@@ -186,7 +186,7 @@ export function verifyTerrainPixels() {
 }
 
 import { standardFloraCellIds } from '../../../../../packages/engine-core/src/project/directory/worldFlora';
-import { floraCellUvRect } from '../../../../../packages/engine-core/src/export/targets/gltf/world/worldFloraTex';
+import { floraCellUvRect } from '../../../../../packages/engine-core/src/export/targets/gltf/world/floraAtlas';
 import { requireArrayBinding } from '../../../../../scripts/tests/terrainArray';
 
 type Rect = readonly [number, number, number, number];

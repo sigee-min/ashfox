@@ -8,12 +8,10 @@ import type { ProjectAnimationCapabilityReport } from '../../../animation/capabi
 import type { AssetBuildIdentity } from '../../../project/asset';
 import type { InvariantFinding } from '../../../validation/contract';
 import { type ExportAdaptedDocument } from '../../adapter';
-import { exportTargetDescriptorForPreset } from '../../compatibility';
+import { exportTargetDescriptorForPreset } from '../../targetPlan';
 import type { BinaryExportFile, ExportBundle, ExportFile } from '../../contract';
-import { createCompactJsonExportFile } from '../../json';
-import { encodeOwnedGlb } from '../../owned';
-import { createExportBundle } from '../../pipeline/bundle';
-import { assertValidatedExportTargetDocument } from '../../pipeline/validate';
+import { createCompactJsonExportFile, createExportBundle, encodeOwnedGlb } from '../../bundle';
+import { assertValidatedExportTargetDocument } from '../../targetValidate';
 import { compileGltfAnimations } from './animation/animation';
 import type { BakedCrowdBat } from './animation/crowdBat';
 import { GltfBinaryWriter } from './mesh/binary';

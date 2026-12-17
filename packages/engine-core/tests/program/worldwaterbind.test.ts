@@ -11,7 +11,7 @@ import {
   readMeshWaterConfig,
 } from '../../../../packages/library/sdk/three/core/worldFlora';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
-import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
+import { readWorldManifest } from '../../../../packages/library/sdk/spec/worldManifest';
 import { countDistinctWaterLooks } from '../../src/export/targets/gltf/world/worldWaterBody';
 import { parseWorldSource } from '../../src/project/world';
 import { emitGlslCore, gf, gv, probeSwitch, runWebgl2Probes } from '../support/chromeHarness';

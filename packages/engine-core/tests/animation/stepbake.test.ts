@@ -19,10 +19,10 @@ import { prepareBakedChannels } from '../../src/animation/numericChannel';
 import { IDENTITY_QUAT, quatAngleDeg, quatFromEulerXyzDeg } from '../../src/animation/quat';
 import { ProjectExportError } from '../../src/export/contract';
 import { compileMinecraftAnimationChannel } from '../../src/export/minecraft/channel';
-import { compileProjectBundleResolved } from '../../src/export/pipeline/compile';
-import { validateExportTarget } from '../../src/export/pipeline/validate';
+import { compileProjectBundleResolved } from '../../src/export/compile';
+import { validateExportTarget } from '../../src/export/targetValidate';
 import { optimizeGltfAnimationSamples } from '../../src/export/targets/gltf/animation/samples';
-import { canonicalTextureBytes } from '../../src/export/texture';
+import { canonicalTextureBytes } from '../../src/export/bundle';
 import { exportProject } from '../export/fixture';
 
 const POS_STEP_MOTION = `motion pos_step_only : Rig {

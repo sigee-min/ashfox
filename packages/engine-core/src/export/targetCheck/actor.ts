@@ -1,113 +1,97 @@
+import { compareText } from '@ashfox/internal-contracts';
 import { CUBE_FACE_DIRECTIONS, PLANE_FACE_DIRECTIONS, type ProjectDocument } from '../../model';
 import type { ExportAdaptedDocument } from '../adapter';
 import { isMirrorScale } from '../adapter/mirrorBake';
-import {
-  RESOURCE_NAMESPACE_PATTERN,
-  RESOURCE_PATH_PATTERN,
-  validateResourceLocation,
-} from '../../validation/shared/location';
 import { isIdentityPosition, isIdentityScale } from '../../math/vec3';
-import { isFiniteNumber, validateVec } from '../../validation/shared/value';
 import type { FindingSink } from '../../validation/contract';
-import { validateActorCubeUv } from './actorCubeUv';
-import { validateSingleTextureSpace } from './textureSpace';
-
-const BEDROCK_GEOMETRY_IDENTIFIER_PATTERN = /^geometry\.[a-z0-9_.-]+$/;
 
 type ActorProfile = Extract<
   ExportAdaptedDocument['formatProfile'],
   { id: 'minecraft.bedrock' | 'minecraft.java.geckolib5' }
 >;
 
+type ActorCube = Extract<ProjectDocument['scene']['nodes'][string], { kind: 'cube' }>;
+
 const targetNameFor = (profile: ActorProfile): 'Bedrock' | 'GeckoLib 5' =>
   profile.id === 'minecraft.bedrock' ? 'Bedrock' : 'GeckoLib 5';
 
-const validateProfileKind = (profile: ActorProfile, add: FindingSink): void => {
-  if (
-    profile.id === 'minecraft.java.geckolib5' &&
-    !['entity', 'block', 'item'].includes(profile.assetKind)
-  ) {
-    add({
-      code: 'format.unsupported_data',
-      severity: 'error',
-      message: 'GeckoLib assetKind must be entity, block, or item.',
-      path: 'formatProfile.assetKind',
-    });
-  }
-  if (profile.id === 'minecraft.bedrock' && !['entity', 'block'].includes(profile.geometryKind)) {
-    add({
-      code: 'format.unsupported_data',
-      severity: 'error',
-      message: 'Bedrock geometryKind must be entity or block.',
-      path: 'formatProfile.geometryKind',
-    });
-  }
-};
-
-const isInvalidResourcePath = (value: string): boolean =>
-  !RESOURCE_PATH_PATTERN.test(value) ||
-  value.startsWith('/') ||
-  value.endsWith('/') ||
-  value.includes('..') ||
-  value.endsWith('.json');
-
-const validateProfilePaths = (profile: ActorProfile, add: FindingSink): void => {
-  const targetName = targetNameFor(profile);
-  for (const [field, value] of [
-    ['modelPath', profile.modelPath],
-    ['animationPath', profile.animationPath],
-  ] as const) {
-    if (!isInvalidResourcePath(value)) continue;
-    add({
-      code: 'format.invalid_resource_path',
-      severity: 'error',
-      message: `${targetName} ${field === 'modelPath' ? 'model' : 'animation'} path "${value}" is invalid.`,
-      path: `formatProfile.${field}`,
-    });
-  }
-};
-
-const validateVisibleBounds = (
-  bounds: NonNullable<ActorProfile['visibleBounds']>,
+const validateActorCubeUv = (
+  node: ActorCube,
+  nodeId: string,
+  path: string,
+  targetName: string,
   add: FindingSink,
 ): void => {
-  if (
-    !isFiniteNumber(bounds.width) ||
-    bounds.width <= 0 ||
-    !isFiniteNumber(bounds.height) ||
-    bounds.height <= 0
-  ) {
+  if (node.boxUv && !node.uvOffset) {
     add({
-      code: 'value.not_finite',
+      code: 'format.uv_missing',
       severity: 'error',
-      message: 'Visible bounds width and height must be finite and positive.',
-      path: 'formatProfile.visibleBounds',
+      message: `${targetName} box-UV cubes require uvOffset.`,
+      path: `${path}.uvOffset`,
+      entityIds: [nodeId],
     });
   }
-  validateVec(bounds.offset, 3, 'formatProfile.visibleBounds.offset', add);
+  if (node.mirror) {
+    add({
+      code: 'format.unsupported_data',
+      severity: 'error',
+      message: `${targetName} cube export requires mirrored UVs to be baked into explicit face UVs.`,
+      path: `${path}.mirror`,
+      entityIds: [nodeId],
+    });
+  }
+  for (const direction of CUBE_FACE_DIRECTIONS) {
+    const face = node.faces[direction];
+    if (node.boxUv && (!face.enabled || (face.rotation ?? 0) !== 0)) {
+      add({
+        code: 'format.unsupported_data',
+        severity: 'error',
+        message: `${targetName} box-UV cubes cannot disable or rotate the ${direction} face; use per-face UVs.`,
+        path: `${path}.faces.${direction}`,
+        entityIds: [nodeId],
+      });
+    }
+    if (!node.boxUv && face.enabled && !face.uv) {
+      add({
+        code: 'format.uv_missing',
+        severity: 'error',
+        message: `Enabled ${targetName} per-face UVs require an explicit rectangle.`,
+        path: `${path}.faces.${direction}.uv`,
+        entityIds: [nodeId],
+      });
+    }
+  }
 };
 
-const validateProfile = (profile: ActorProfile, add: FindingSink): void => {
-  const targetName = targetNameFor(profile);
-  validateProfileKind(profile, add);
-  if (!RESOURCE_NAMESPACE_PATTERN.test(profile.namespace)) {
-    add({
-      code: 'format.invalid_namespace',
-      severity: 'error',
-      message: `${targetName} namespace "${profile.namespace}" is invalid.`,
-      path: 'formatProfile.namespace',
-    });
+const validateSingleTextureSpace = (
+  document: ExportAdaptedDocument,
+  targetName: string,
+  visibleNodeIds: ReadonlySet<string>,
+  add: FindingSink,
+): void => {
+  const nodesByTexture = new Map<string, Set<string>>();
+  for (const [nodeId, node] of Object.entries(document.scene.nodes)) {
+    if ((node.kind !== 'cube' && node.kind !== 'plane') || !visibleNodeIds.has(nodeId)) continue;
+    for (const face of Object.values(node.faces)) {
+      if (!face.enabled || face.textureId === null) continue;
+      const ids = nodesByTexture.get(face.textureId) ?? new Set<string>();
+      ids.add(nodeId);
+      nodesByTexture.set(face.textureId, ids);
+    }
   }
-  validateProfilePaths(profile, add);
-  if (!BEDROCK_GEOMETRY_IDENTIFIER_PATTERN.test(profile.geometryIdentifier)) {
-    add({
-      code: 'format.invalid_identifier',
-      severity: 'error',
-      message: `${targetName} geometry identifiers must start with "geometry." and use lowercase resource characters.`,
-      path: 'formatProfile.geometryIdentifier',
-    });
-  }
-  if (profile.visibleBounds) validateVisibleBounds(profile.visibleBounds, add);
+  if (nodesByTexture.size <= 1) return;
+  const textureIds = [...nodesByTexture.keys()].sort(compareText);
+  add({
+    code: 'format.unsupported_data',
+    severity: 'error',
+    message: `${targetName} geometry has one UV space bound to one texture, but visible faces sample ${textureIds.length} textures (${textureIds.join(', ')}).`,
+    path: 'scene.nodes',
+    assetIds: textureIds,
+    entityIds: [...new Set(textureIds.flatMap((id) => [...nodesByTexture.get(id)!]))].sort(
+      compareText,
+    ),
+    fix: 'Pack the surfaces into one texture atlas for Minecraft actor targets.',
+  });
 };
 
 const validateActorCube = (
@@ -347,49 +331,9 @@ const validateTextures = (
   add: FindingSink,
 ): void => {
   const targetName = targetNameFor(profile);
-  const texturePaths = new Map<string, string>();
   for (const [assetId, texture] of Object.entries(document.textures)) {
     validateRenderMode(assetId, texture.renderMode, targetName, add);
-    if (!texture.minecraft) {
-      add({
-        code: 'format.texture_binding_missing',
-        severity: 'error',
-        message: `${targetName} bundles require a Minecraft resource binding for every texture.`,
-        path: `textures.${assetId}.minecraft`,
-        assetIds: [assetId],
-      });
-      continue;
-    }
-    validateResourceLocation(
-      texture.minecraft.resource,
-      `textures.${assetId}.minecraft.resource`,
-      add,
-    );
-    if (texture.minecraft.resource.path.endsWith('.png')) {
-      add({
-        code: 'format.invalid_resource_path',
-        severity: 'error',
-        message: 'Minecraft texture resource paths must omit the .png extension.',
-        path: `textures.${assetId}.minecraft.resource.path`,
-        assetIds: [assetId],
-      });
-    }
-    const outputTexturePath =
-      profile.id === 'minecraft.java.geckolib5'
-        ? `${texture.minecraft.resource.namespace}:${texture.minecraft.resource.path}`
-        : texture.minecraft.resource.path;
-    const existingPath = texturePaths.get(outputTexturePath);
-    if (existingPath && existingPath !== assetId) {
-      add({
-        code: 'format.texture_path_duplicate',
-        severity: 'error',
-        message: `${targetName} texture output "${outputTexturePath}.png" is used by multiple assets.`,
-        path: `textures.${assetId}.minecraft.resource.path`,
-        assetIds: [existingPath, assetId],
-      });
-    }
-    texturePaths.set(outputTexturePath, assetId);
-    if (texture.source.contentType !== 'image/png' || texture.minecraft.extension !== 'png') {
+    if (texture.source.contentType !== 'image/png') {
       add({
         code: 'format.texture_type_unsupported',
         severity: 'error',
@@ -452,7 +396,6 @@ export const validateMinecraftActorProfile = (
   if (profile.id !== 'minecraft.bedrock' && profile.id !== 'minecraft.java.geckolib5') {
     return;
   }
-  validateProfile(profile, add);
   const textureCount = Object.keys(document.textures).length;
   if (textureCount === 0) {
     const targetName = targetNameFor(profile);

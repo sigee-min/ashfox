@@ -5,8 +5,9 @@ import { analyzeSceneGeometry } from '../../src/audit/model/geometry';
 import { buildChannelLookup, poseBonesAt, transformObb } from '../../src/audit/model/poseObb';
 import { sampleNumericTransformChannel } from '../../src/animation/numericChannel';
 import { quatAngleDeg } from '../../src/animation/quat';
-import { exportMinecraftBedrock } from '../../src/export/targets/bedrock/exporter';
-import { validateExportTarget } from '../../src/export/pipeline/validate';
+import { buildMinecraftActorAnimation } from '../../src/export/minecraft/compile';
+import { buildMinecraftGeometry } from '../../src/export/minecraft/geometry';
+import { validateExportTarget } from '../../src/export/targetValidate';
 import { buildGltf } from '../../src/export/targets/gltf/gltfDocument';
 import { compiledModelToProjectDocument } from '../../src/project/create';
 import type { CompiledModel } from '../../src/model/compiled';
@@ -371,21 +372,20 @@ const assertGlbExport = (model: CompiledModel, modelPath: string): void => {
 
 const assertBedrockExport = (model: CompiledModel, modelPath: string): void => {
   const doc = compiledModelToProjectDocument(model);
-  const bedrock = exportMinecraftBedrock(
+  const { validation } = validateExportTarget(
     doc,
     { target: 'bedrock', namespace: 'test', modelPath },
-    {
-      packageName: 'app',
-      entryName: modelPath,
-      path: `assets/models/${modelPath}.ashfox`,
-      workspaceHash: FAKE_SHA,
-      closureHash: FAKE_SHA,
-      buildKey: FAKE_SHA,
-      compilerFingerprint: 'test',
-      productHash: FAKE_SHA,
-    },
+    { profileId: 'minecraft.bedrock', errorMessage: 'Minecraft Bedrock export validation failed.' },
   );
-  assert.ok(bedrock.files.some((f) => f.role === 'animation'));
+  buildMinecraftGeometry(validation.document, {
+    formatVersion: validation.profile.geometryFormatVersion,
+    identifier: validation.profile.geometryIdentifier,
+  });
+  const anims = buildMinecraftActorAnimation(validation.document, {
+    formatVersion: validation.profile.animationFormatVersion,
+    dialect: 'bedrock',
+  });
+  assert.ok(Object.keys(anims.animations).length > 0);
 };
 
 // 1. HumanBody parameter variants: audit gates, expression_slot checks, rigid GLB export.

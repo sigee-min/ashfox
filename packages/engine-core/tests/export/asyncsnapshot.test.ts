@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 
-import { compileProjectBundleResolved } from '../../src/export/pipeline/compile';
+import { compileProjectBundleResolved } from '../../src/export/compile';
 import { exportGltfResolved } from '../../src/export/targets/gltf/exporter';
-import { canonicalTextureBytes } from '../../src/export/texture';
+import { canonicalTextureBytes } from '../../src/export/bundle';
 import {
   BlobResolutionError,
   type BinaryExportFile,

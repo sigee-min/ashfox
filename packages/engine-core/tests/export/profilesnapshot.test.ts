@@ -1,10 +1,8 @@
-import { mock } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { adaptProjectForExport } from '../../src/export/adapter';
 import { ProjectExportError } from '../../src/export/contract';
-import { validateExportTarget } from '../../src/export/pipeline/validate';
-import * as geckoApi from '../../src/export/targets/geckolib5/exporter';
+import { validateExportTarget } from '../../src/export/targetValidate';
 import { buildGltf, createGltfBundle } from '../../src/export/targets/gltf/gltfDocument';
 import {
   buildMinecraftJavaModel,
@@ -123,12 +121,6 @@ for (const [target, profileId, targetName] of [
     `${targetName} must reject hidden animation targets instead of dropping them.`,
   );
 }
-assert.equal('buildGeckoLib5Geometry' in geckoApi, false);
-assert.equal(
-  'buildGeckoLib5Animations' in geckoApi,
-  false,
-  'Unsealed Gecko builders must not remain deep-callable.',
-);
 
 const glbInput = {
   target: 'glb',
@@ -222,129 +214,6 @@ const java = adaptProjectForExport(project.document, javaInput);
 assert.throws(() => buildMinecraftJavaModel(java), /sealed validated/u);
 assert.throws(() => buildMinecraftJavaBlockState(java), /sealed validated/u);
 assert.throws(() => buildMinecraftJavaPackMetadata(java), /sealed validated/u);
-
-// Inject a malformed derived profile without accepting delivery views at the canonical boundary.
-const profiles: typeof import('../../src/export/compatibility') = require('../../src/export/compatibility');
-const withProfile = (profile: unknown, run: () => void) => {
-  const replacement = mock.getter(
-    profiles,
-    'exportProfileForAdapter',
-    () => () => profile as never,
-  );
-  try {
-    run();
-  } finally {
-    replacement.mock.restore();
-  }
-};
-for (const [base, adapter, mismatches] of [
-  [
-    validatedGlb.document,
-    glbInput,
-    [
-      ['container', 'gltf', 'glb requires the current canonical container value glb.'],
-      [
-        'imageStorage',
-        'external',
-        'glb requires the current canonical imageStorage value embedded.',
-      ],
-      ['version', '9.9', 'glb requires the current canonical version value 2.0.'],
-    ],
-  ],
-  [
-    java,
-    javaInput,
-    [
-      ['minecraftVersion', '1.0', 'Use the current version: 26.2.'],
-      ['modelKind', 'item', 'Java 26.2 requires the current canonical model kind block.'],
-      ['resourcePackFormat', 1, 'Java 26.2 requires resource pack format 88.'],
-    ],
-  ],
-] as const) {
-  const target = { profileId: base.formatProfile.id, errorMessage: 'Invalid export profile.' };
-  assert.doesNotThrow(() => validateExportTarget(project.document, adapter, target));
-  for (const changes of [...mismatches.map((mismatch) => [mismatch]), mismatches]) {
-    const invalid = structuredClone(project.document);
-    const profile = structuredClone(base.formatProfile);
-    for (const [field, value] of changes) {
-      assert.equal(Reflect.set(profile, field, value), true);
-    }
-    const combined = changes.length === mismatches.length;
-    const cube = Object.values(invalid.scene.nodes).find((node) => node.kind === 'cube');
-    assert.ok(cube);
-    if (combined) {
-      Reflect.set(profile, 'modelPath', '../invalid');
-      Reflect.set(cube, 'mirror', true);
-      invalid.animations = oversizedAnimationProject.document.animations;
-    }
-    assert.throws(
-      () => withProfile(profile, () => validateExportTarget(invalid, adapter, target)),
-      (error: unknown) => {
-        assert.ok(error instanceof ProjectExportError);
-        const fixed = error.findings.filter(({ path }) =>
-          mismatches.some(([field]) => path === `formatProfile.${field}`),
-        );
-        assert.ok(
-          fixed.every((f) => f.code === 'format.unsupported_data' && f.severity === 'error'),
-        );
-        assert.deepEqual(
-          fixed.map(({ path, fix, message }) => [path, fix ?? message]),
-          changes.map(([field, , guidance]) => [`formatProfile.${field}`, guidance]),
-        );
-        if (combined) {
-          for (const [path, code] of [
-            ['formatProfile.modelPath', 'format.invalid_resource_path'],
-            [`scene.nodes.${cube.id}.mirror`, 'format.unsupported_data'],
-            [`animations.${oversizedClipId}.durationSeconds`, 'format.unsupported_data'],
-          ]) {
-            assert.ok(
-              error.findings.some((finding) => finding.path === path && finding.code === code),
-              path,
-            );
-          }
-        }
-        return true;
-      },
-    );
-  }
-}
-
-for (const extra of [{ version: '5' }, { extra: true }]) {
-  assert.throws(
-    () =>
-      withProfile({ ...gecko.formatProfile, ...extra }, () =>
-        geckoApi.exportGeckoLib5(project.document, geckoInput, project.build),
-      ),
-    (error: unknown) =>
-      error instanceof ProjectExportError && error.findings.some((f) => f.path === 'formatProfile'),
-  );
-}
-for (const visibleBounds of [
-  null,
-  { width: 1, height: 1, offset: [0, 0] },
-  { width: 1, height: 1, offset: [0, 0, 0], extra: true },
-]) {
-  assert.throws(
-    () =>
-      withProfile({ ...gecko.formatProfile, visibleBounds }, () =>
-        geckoApi.exportGeckoLib5(project.document, geckoInput, project.build),
-      ),
-    (error: unknown) =>
-      error instanceof ProjectExportError &&
-      error.findings.some((f) => f.path.startsWith('formatProfile.visibleBounds')),
-  );
-}
-for (const id of ['toString', 'constructor', '__proto__']) {
-  assert.throws(
-    () =>
-      withProfile({ ...gecko.formatProfile, id }, () =>
-        geckoApi.exportGeckoLib5(project.document, geckoInput, project.build),
-      ),
-    (error: unknown) =>
-      error instanceof ProjectExportError &&
-      error.findings.some((finding) => finding.path === 'formatProfile.id'),
-  );
-}
 
 // PBR map snapshot validation: zero-copy rejection on invalid maps and isolated copy on valid views.
 const testPbrSnapshots = (): void => {

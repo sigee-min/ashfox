@@ -5,7 +5,7 @@ import { worldBlockHash } from '../../../../math/blockHash';
 import { pickSpecies } from './worldFloraData';
 import type { BiomeFloraProfile, FloraSpecies } from '../../../../compiler/world/flora/contract';
 
-import { floraCellUvRect } from './worldFloraTex';
+import { floraCellUvRect } from './floraAtlas';
 
 export interface FloraMeshBuffer {
   readonly positions: number[];

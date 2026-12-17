@@ -10,7 +10,7 @@ import { quatAngleDeg, quatFromEulerXyzDeg } from '../../src/animation/quat';
 import type { Quat } from '../../src/animation/contract';
 import type { Vec3 } from '../../src/model/identity';
 import { normalizeMotionCues, type MotionCue } from '../../src/model/motion';
-import { canonicalTextureBytes } from '../../src/export/texture';
+import { canonicalTextureBytes } from '../../src/export/bundle';
 import {
   channelOf,
   compileCreature,

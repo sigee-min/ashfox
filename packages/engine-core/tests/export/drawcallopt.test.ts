@@ -13,7 +13,7 @@ import {
   parseStructureSource,
   rasterizeTexture,
 } from '../../src';
-import { validateExportTarget } from '../../src/export/pipeline/validate';
+import { validateExportTarget } from '../../src/export/targetValidate';
 import { exportValidatedGltf } from '../../src/export/targets/gltf/exporter';
 import { collapseStructureBatches } from '../../src/export/targets/gltf/structure/structureAtlas';
 import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';

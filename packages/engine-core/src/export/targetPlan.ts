@@ -4,14 +4,12 @@ import {
   type ExportPreset,
   type ExportTargetDefinition,
   type Gltf2ExportProfile,
-  type MinecraftActorDeliveryFields,
   type MinecraftBedrockExportProfile,
   type MinecraftJavaBlockExportProfile,
   type MinecraftJavaGeckoLib5ExportProfile,
-} from '../../model/exportFormat';
-import { javaBlockModelOptions, type ExportAdapterInput } from '../../project/exportInput';
-import type { InvariantFinding } from '../../validation/contract';
-import type { ExportBundle, ExportTargetId } from '../contract';
+} from '../model/exportFormat';
+import { javaBlockModelOptions, type ExportAdapterInput } from '../project/exportInput';
+import type { ExportBundle, ExportTargetId } from './contract';
 
 export type ExportCompatibilityEntry = ExportTargetDefinition;
 export type { ExportPreset };
@@ -55,78 +53,6 @@ const entriesByTargetId: ReadonlyMap<ExportTargetId, ExportCompatibilityEntry> =
   EXPORT_TARGET_DEFINITIONS.map((entry) => [entry.profile.id, entry]),
 );
 
-export function registeredExportCompatibilityEntries(): readonly ExportCompatibilityEntry[] {
-  if (arguments.length !== 0)
-    throw new TypeError('registeredExportCompatibilityEntries expects no arguments.');
-  return EXPORT_TARGET_DEFINITIONS;
-}
-
-export function exportCompatibilityFor<TTarget extends ExportPreset>(
-  target: TTarget,
-): Extract<ExportCompatibilityEntry, { target: TTarget }> | null {
-  if (arguments.length !== 1)
-    throw new TypeError('exportCompatibilityFor expects exactly one target.');
-  return (entriesByTarget.get(target) ?? null) as Extract<
-    ExportCompatibilityEntry,
-    { target: TTarget }
-  > | null;
-}
-
-/** The export profile is the single authority for the Java resource-pack format a bundled model requires. */
-export const requiredJavaResourcePackFormat = (
-  target: ExportPreset,
-): readonly [number, number] | null => {
-  const profile = entriesByTarget.get(target)?.profile;
-  return profile && 'resourcePackFormat' in profile ? [profile.resourcePackFormat, 0] : null;
-};
-
-type MinecraftActorAdapterInput = Extract<ExportAdapterInput, { target: 'bedrock' | 'geckolib5' }>;
-
-type ExportProfileForTarget<TTarget extends ExportAdapterInput['target']> = TTarget extends 'glb'
-  ? Gltf2ExportProfile
-  : TTarget extends 'java_block'
-    ? MinecraftJavaBlockExportProfile
-    : TTarget extends 'bedrock'
-      ? MinecraftBedrockExportProfile
-      : TTarget extends 'geckolib5'
-        ? MinecraftJavaGeckoLib5ExportProfile
-        : never;
-
-const actorDeliveryFields = (input: MinecraftActorAdapterInput): MinecraftActorDeliveryFields => ({
-  namespace: input.namespace,
-  modelPath: input.modelPath,
-  animationPath: input.modelPath,
-  geometryIdentifier: `geometry.${input.modelPath.split('/').join('.')}`,
-});
-
-export function exportProfileForAdapter<TInput extends ExportAdapterInput>(
-  input: TInput,
-): ExportProfileForTarget<TInput['target']> | null;
-export function exportProfileForAdapter(input: ExportAdapterInput): ExportFormatProfile | null {
-  if (arguments.length !== 1)
-    throw new TypeError('exportProfileForAdapter expects exactly one closed input.');
-  const compat = entriesByTarget.get(input.target);
-  if (!compat) return null;
-  if (input.target === 'glb' && compat.profile.id === 'gltf.2') {
-    return { ...compat.profile, modelPath: input.modelPath };
-  }
-  if (input.target === 'java_block' && compat.profile.id === 'minecraft.java_block') {
-    return {
-      ...compat.profile,
-      namespace: input.namespace,
-      modelPath: input.modelPath,
-      ...javaBlockModelOptions(input),
-    };
-  }
-  if (
-    (input.target === 'bedrock' && compat.profile.id === 'minecraft.bedrock') ||
-    (input.target === 'geckolib5' && compat.profile.id === 'minecraft.java.geckolib5')
-  ) {
-    return { ...compat.profile, ...actorDeliveryFields(input) };
-  }
-  return null;
-}
-
 const targetDescriptors = Object.freeze(
   Object.fromEntries(
     EXPORT_TARGET_DEFINITIONS.map((entry) => [
@@ -145,11 +71,76 @@ const targetDescriptors = Object.freeze(
   ),
 ) as Readonly<{ [TTarget in ExportPreset]: ExportTargetDescriptorFor<TTarget> }>;
 
+export function exportCompatibilityFor<TTarget extends ExportPreset>(
+  target: TTarget,
+): Extract<ExportCompatibilityEntry, { target: TTarget }> | null {
+  if (arguments.length !== 1) {
+    throw new TypeError('exportCompatibilityFor expects exactly one target.');
+  }
+  return (entriesByTarget.get(target) ?? null) as Extract<
+    ExportCompatibilityEntry,
+    { target: TTarget }
+  > | null;
+}
+
+export const requiredJavaResourcePackFormat = (
+  target: ExportPreset,
+): readonly [number, number] | null => {
+  const profile = entriesByTarget.get(target)?.profile;
+  return profile && 'resourcePackFormat' in profile ? [profile.resourcePackFormat, 0] : null;
+};
+
+type ExportProfileForTarget<TTarget extends ExportAdapterInput['target']> = TTarget extends 'glb'
+  ? Gltf2ExportProfile
+  : TTarget extends 'java_block'
+    ? MinecraftJavaBlockExportProfile
+    : TTarget extends 'bedrock'
+      ? MinecraftBedrockExportProfile
+      : TTarget extends 'geckolib5'
+        ? MinecraftJavaGeckoLib5ExportProfile
+        : never;
+
+export function exportProfileForAdapter<TInput extends ExportAdapterInput>(
+  input: TInput,
+): ExportProfileForTarget<TInput['target']> | null;
+export function exportProfileForAdapter(input: ExportAdapterInput): ExportFormatProfile | null {
+  if (arguments.length !== 1) {
+    throw new TypeError('exportProfileForAdapter expects exactly one closed input.');
+  }
+  const compat = entriesByTarget.get(input.target);
+  if (!compat) return null;
+  if (input.target === 'glb' && compat.profile.id === 'gltf.2') {
+    return { ...compat.profile, modelPath: input.modelPath };
+  }
+  if (input.target === 'java_block' && compat.profile.id === 'minecraft.java_block') {
+    return {
+      ...compat.profile,
+      namespace: input.namespace,
+      modelPath: input.modelPath,
+      ...javaBlockModelOptions(input),
+    };
+  }
+  if (
+    (input.target === 'bedrock' && compat.profile.id === 'minecraft.bedrock') ||
+    (input.target === 'geckolib5' && compat.profile.id === 'minecraft.java.geckolib5')
+  ) {
+    return {
+      ...compat.profile,
+      namespace: input.namespace,
+      modelPath: input.modelPath,
+      animationPath: input.modelPath,
+      geometryIdentifier: `geometry.${input.modelPath.split('/').join('.')}`,
+    };
+  }
+  return null;
+}
+
 export function exportTargetDescriptorForPreset<TTarget extends ExportPreset>(
   preset: TTarget,
 ): ExportTargetDescriptorFor<TTarget> {
-  if (arguments.length !== 1)
+  if (arguments.length !== 1) {
     throw new TypeError('exportTargetDescriptorForPreset expects exactly one preset.');
+  }
   if (!Object.prototype.hasOwnProperty.call(targetDescriptors, preset)) {
     throw new ExportTargetContractError(
       'exportAdapter.target',
@@ -167,8 +158,9 @@ type ExportPresetForProfile<TProfile extends ExportFormatProfile> = Extract<
 export function exportPresetForProfile<TProfile extends ExportFormatProfile>(
   profile: TProfile,
 ): ExportPresetForProfile<TProfile> {
-  if (arguments.length !== 1)
+  if (arguments.length !== 1) {
     throw new TypeError('exportPresetForProfile expects exactly one profile.');
+  }
   const entry =
     typeof profile === 'object' && profile !== null ? entriesByTargetId.get(profile.id) : undefined;
   if (!entry) {
@@ -200,8 +192,9 @@ const bundlePreset = (
 };
 
 export function exportPresetForBundle(bundle: ExportBundle): ExportPreset | null {
-  if (arguments.length !== 1)
+  if (arguments.length !== 1) {
     throw new TypeError('exportPresetForBundle expects exactly one bundle.');
+  }
   const result = bundlePreset(bundle);
   if (result.preset === null) return null;
   const descriptor = exportTargetDescriptorForPreset(result.preset);
@@ -215,8 +208,9 @@ export function assertExportBundleMatchesPreset(
   requested: ExportPreset,
   bundle: ExportBundle,
 ): void {
-  if (arguments.length !== 2)
+  if (arguments.length !== 2) {
     throw new TypeError('assertExportBundleMatchesPreset expects a preset and bundle.');
+  }
   const result = bundlePreset(bundle);
   if (result.preset === null) {
     throw new ExportTargetContractError(
@@ -244,97 +238,3 @@ export function assertExportBundleMatchesPreset(
     );
   }
 }
-
-type ProfileCheck = readonly [path: string, actual: unknown, expected: unknown];
-
-const mismatchFindings = (
-  checks: readonly ProfileCheck[],
-  message: (path: string, expected: unknown) => string,
-): readonly InvariantFinding[] =>
-  checks
-    .filter(([, actual, expected]) => actual !== expected)
-    .map(([path, , expected]) => ({
-      code: 'format.unsupported_data',
-      severity: 'error',
-      message: message(path, expected),
-      path,
-    }));
-
-const unsupportedGameVersion = (target: ExportPreset, value: unknown): InvariantFinding => {
-  const entry = entriesByTarget.get(target);
-  const current = !entry || entry.profile.id === 'gltf.2' ? '' : entry.profile.minecraftVersion;
-  return {
-    code: 'format.unsupported_data',
-    severity: 'error',
-    message: `Game version "${String(value)}" is not supported by ${target}.`,
-    path: 'formatProfile.minecraftVersion',
-    fix: `Use the current version: ${current}.`,
-  };
-};
-
-export const validateExportCompatibilityProfile = (document: {
-  readonly formatProfile: ExportFormatProfile;
-}): readonly InvariantFinding[] => {
-  const profile = document.formatProfile;
-  if (profile.id === 'gltf.2') {
-    const exp = exportCompatibilityFor('glb')?.profile;
-    return mismatchFindings(
-      [
-        ['formatProfile.version', profile.version, exp?.version],
-        ['formatProfile.container', profile.container, exp?.container],
-        ['formatProfile.imageStorage', profile.imageStorage, exp?.imageStorage],
-      ],
-      (p, v) => `glb requires the current canonical ${p.split('.').at(-1)} value ${String(v)}.`,
-    );
-  }
-  if (profile.id === 'minecraft.java_block') {
-    const version: string = profile.minecraftVersion;
-    const exp = exportCompatibilityFor('java_block')?.profile;
-    if (!exp) return [unsupportedGameVersion('java_block', version)];
-    return [
-      ...(version !== exp.minecraftVersion ? [unsupportedGameVersion('java_block', version)] : []),
-      ...mismatchFindings(
-        [
-          ['formatProfile.resourcePackFormat', profile.resourcePackFormat, exp.resourcePackFormat],
-          ['formatProfile.modelKind', profile.modelKind, exp.modelKind],
-        ],
-        (p, v) =>
-          p.endsWith('resourcePackFormat')
-            ? `Java ${exp.minecraftVersion} requires resource pack format ${String(v)}.`
-            : `Java ${exp.minecraftVersion} requires the current canonical model kind ${String(v)}.`,
-      ),
-    ];
-  }
-  const preset = profile.id === 'minecraft.bedrock' ? 'bedrock' : 'geckolib5';
-  const compat = exportCompatibilityFor(preset);
-  if (!compat || profile.minecraftVersion !== compat.profile.minecraftVersion) {
-    return [unsupportedGameVersion(preset, profile.minecraftVersion)];
-  }
-  const exp = compat.profile;
-  const label =
-    preset === 'bedrock'
-      ? `Bedrock ${profile.minecraftVersion}`
-      : `GeckoLib 5 on Java ${profile.minecraftVersion}`;
-  return mismatchFindings(
-    [
-      [
-        'formatProfile.geometryFormatVersion',
-        profile.geometryFormatVersion,
-        exp.geometryFormatVersion,
-      ],
-      [
-        'formatProfile.animationFormatVersion',
-        profile.animationFormatVersion,
-        exp.animationFormatVersion,
-      ],
-      profile.id === 'minecraft.bedrock' && exp.id === 'minecraft.bedrock'
-        ? ['formatProfile.geometryKind', profile.geometryKind, exp.geometryKind]
-        : [
-            'formatProfile.assetKind',
-            (profile as MinecraftJavaGeckoLib5ExportProfile).assetKind,
-            (exp as MinecraftJavaGeckoLib5ExportProfile).assetKind,
-          ],
-    ],
-    (_, v) => `${label} requires format version ${String(v)}.`,
-  );
-};

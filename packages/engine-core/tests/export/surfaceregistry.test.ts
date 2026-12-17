@@ -15,7 +15,7 @@ import {
 } from '../../src/export/targets/gltf/world/surfaceRegistry';
 import { aoQuadUv1 } from '../../src/export/targets/gltf/world/worldTerrainAo';
 import { packTerrainSurfaceLayerUniforms } from '../../../../packages/library/sdk/three/adapters/v185';
-import { packSurfaceAtlas } from '../../src/export/targets/gltf/world/worldAtlas';
+import { packSurfaceAtlas } from '../../src/export/targets/gltf/world/worldAtlasCustom';
 import { decodePngBytesRgba } from '../../src/audit/raster/pngDecode';
 import { surfaceWorld } from '../support/worldsurfaces';
 

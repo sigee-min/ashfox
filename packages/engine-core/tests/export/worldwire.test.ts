@@ -17,7 +17,7 @@ import {
   readWorldManifest,
   worldChunkFile,
   type WorldHeightBinFormat,
-} from '../../src/export/targets/gltf/world/worldManifest';
+} from '../../../../packages/library/sdk/spec/worldManifest';
 import { parseWorldSource } from '../../src/project/world';
 import { ambienceManifestCases } from '../support/worldcases';
 import { compileWithStdLook } from '../support/look';

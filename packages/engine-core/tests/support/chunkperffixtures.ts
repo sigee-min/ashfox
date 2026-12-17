@@ -13,7 +13,7 @@ import { prepareDirectoryWorld } from './directoryworld';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 
 import { buildChunkLods, chunkTerrainSeal } from '../../src/export/targets/gltf/world/chunkLods';
-import { worldChunkFile } from '../../src/export/targets/gltf/world/worldManifest';
+import { worldChunkFile } from '../../../../packages/library/sdk/spec/worldManifest';
 import { parseWorldSource } from '../../src/project/world';
 import {
   ALIAS_COLLISION_SRC,

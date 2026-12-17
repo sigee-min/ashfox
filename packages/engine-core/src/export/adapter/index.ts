@@ -3,7 +3,7 @@ import type { AssetId, ProjectDocument, TextureAsset } from '../../model';
 import type { TextureMapRole } from '../../model/texture';
 import { resourceToken } from '../../resourceToken';
 import type { ExportFormatProfile } from '../../model/exportFormat';
-import { exportProfileForAdapter } from '../compatibility';
+import { exportProfileForAdapter } from '../targetPlan';
 import { readExportAdapterInput, type ExportAdapterInput } from '../../project/exportInput';
 import { bakeMirroredBoneFrames } from './mirrorBake';
 

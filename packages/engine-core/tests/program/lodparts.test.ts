@@ -1,7 +1,7 @@
 import { compileCradle } from '../support/cradle';
 import assert from 'node:assert/strict';
 import { openAssetProject, type ProjectDocument, type SceneNode } from '../../src';
-import { validateExportTarget } from '../../src/export/pipeline/validate';
+import { validateExportTarget } from '../../src/export/targetValidate';
 import { compileOpaqueCubeFaceOcclusion } from '../../src/export/occlusion/cube';
 import { buildRestMaps, computeWorldMatrices } from '../../src/export/targets/gltf/scene';
 import {

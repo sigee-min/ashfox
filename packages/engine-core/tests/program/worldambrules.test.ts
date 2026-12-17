@@ -22,7 +22,7 @@ import { collectBoulevardBeds } from '../../src/compiler/world/village/ambientBe
 import { sampleBoulevardGradeY } from '../../src/compiler/world/village/boulevard/frame';
 import { environment } from '../../src/compiler/world/weather';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
-import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
+import { readWorldManifest } from '../../../../packages/library/sdk/spec/worldManifest';
 import { ambienceBedContains } from '../../src/exports/worldSdk';
 import { virtualLibrarySpecifierFromPath } from '../../src/project/stdlib/resolve';
 import { parseWorldSource, WorldInputError } from '../../src/project/world';

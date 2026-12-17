@@ -23,7 +23,7 @@ import {
 import type { ResolvedWater } from '../../../../packages/library/sdk/spec/worldManifest';
 import { createAshfoxWaterMaterial } from '../../../../packages/library/sdk/three/adapters/v185';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
-import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
+import { readWorldManifest } from '../../../../packages/library/sdk/spec/worldManifest';
 import { moduleOnlyViolation } from '../../src/project/directory/canonicalLayout';
 import { inspectNativeSource } from '../../src/project/directory/source';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';

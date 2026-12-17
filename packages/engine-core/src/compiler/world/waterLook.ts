@@ -9,7 +9,7 @@ import {
 } from '../../../../../packages/library/sdk/spec/water';
 import type { ResolvedWater } from '../../../../../packages/library/sdk/spec/worldManifest';
 import { type RecordEntry, type RecordScope } from '../../project/stdlib/records';
-import { presetLabel } from '../presetDesignName';
+import { presetLabel } from '../look/resolve';
 import {
   type WorldBiomeId,
   type WorldClimate,

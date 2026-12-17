@@ -25,7 +25,7 @@ import { IDENTITY_QUAT, quatAngleDeg, quatFromEulerXyzDeg } from '../../src/anim
 import { evaluateMotionQuality } from '../../src/audit/model/motion';
 import { buildChannelLookup, prepareBonePoseSampler } from '../../src/audit/model/poseObb';
 import { bakeModelCrowdBat } from '../../src/export/targets/gltf/animation/crowdBat';
-import { canonicalTextureBytes } from '../../src/export/texture';
+import { canonicalTextureBytes } from '../../src/export/bundle';
 import type { ProjectDocument, TransformChannel, Vec3 } from '../../src/model';
 import { exportProject } from '../export/fixture';
 

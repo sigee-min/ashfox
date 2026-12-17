@@ -22,7 +22,7 @@ import { collectAmbientEmitters } from '../../src/compiler/world/village/ambient
 
 import { pickWorldAmbientPresets } from '../../src/compiler/world/village/ambient';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
-import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
+import { readWorldManifest } from '../../../../packages/library/sdk/spec/worldManifest';
 import { parseWorldSource } from '../../src/project/world';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { compileWithStdLook } from '../support/look';

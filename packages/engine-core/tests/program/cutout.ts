@@ -1,15 +1,27 @@
 import assert from 'node:assert/strict';
 import '../../src/sdk/library';
 import { decodePngBytesRgba } from '../../src';
+import { createSpriteWorkspaceCache } from '../../src/compiler/directory/workspace';
 import { compileWorkspaceSprite } from '../../src/compiler/directory/models';
-import { standardFloraPathMap } from '../../src/project/directory/worldFlora';
-import { createDefaultFloraSprites } from '../../src/export/targets/gltf/world/worldFloraDefaults';
-import { buildFloraAtlasPng } from '../../src/export/targets/gltf/world/worldFloraTex';
+import { standardFloraFiles, standardFloraPathMap } from '../../src/project/directory/worldFlora';
+import { readEmbeddedSource } from '../../src/sdk/library';
+import { createFloraAtlasBuilder } from '../../src/export/targets/gltf/world/floraAtlas';
 import { createCanonicalTextureRaster } from '../../src/textures/textureRecipe/raster';
 import { padCutoutCell } from '../../src/textures/procedural/cutout';
 import { FOLIAGE_MAX_LOD } from '../../../library/sdk/spec/foliage';
 
-const defaults = createDefaultFloraSprites(compileWorkspaceSprite);
+const compileDefaultFloraProduct = (id: string, stdPath: string) => {
+  const { result } = compileWorkspaceSprite(
+    standardFloraFiles(readEmbeddedSource),
+    stdPath,
+    createSpriteWorkspaceCache(),
+    id,
+  );
+  assert.equal(result.ok, true, id);
+  return result.products[0]!;
+};
+const compileDefaultFlora = (id: string, stdPath: string): Uint8Array =>
+  compileDefaultFloraProduct(id, stdPath).raster.rgba.copy();
 const library = globalThis.ASHFOX_SDK_LIBRARY!;
 const stdPaths = standardFloraPathMap();
 for (const id of [
@@ -26,7 +38,7 @@ for (const id of [
   assert.doesNotMatch(match[1]!, /sel_out|inner_rim/);
   // Independently recompile a control with an explicit outline. Verify that
   // covered contours remain the native shape's colours before PNG padding.
-  const clean = defaults.get(id)!().raster.rgba.copy();
+  const clean = compileDefaultFlora(id, stdPath);
   try {
     globalThis.ASHFOX_SDK_LIBRARY = {
       ...library,
@@ -35,7 +47,7 @@ for (const id of [
         '$1\n    outline edge { mode = sel_out; strength = 1; inner_rim = true; }$2',
       ),
     };
-    const rim = createDefaultFloraSprites(compileWorkspaceSprite).get(id)!().raster.rgba.copy();
+    const rim = compileDefaultFlora(id, stdPath);
     let extra = 0,
       green = 0,
       outlined = 0,
@@ -65,13 +77,18 @@ const thin = (red: number, green: number) => {
         ((x - 32) ** 2 + (y - 32) ** 2 < 196 && (x - 32) ** 2 + (y - 32) ** 2 > 25);
       p.set(blade ? [red, green, 0, y === 1 ? 123 : 255] : [0, 0, 255, 0], 4 * (64 * y + x));
     }
-  return { ...defaults.get('short_grass')!(), raster: createCanonicalTextureRaster(64, 64, p) };
+  return {
+    ...compileDefaultFloraProduct('short_grass', stdPaths.get('short_grass')!),
+    raster: createCanonicalTextureRaster(64, 64, p),
+  };
 };
 const sprites = new Map([
   ['short_grass', thin(255, 0)],
   ['tall_grass', thin(0, 255)],
 ]);
-const { rgba, width } = decodePngBytesRgba(buildFloraAtlasPng(sprites).bytes)!;
+const { rgba, width } = decodePngBytesRgba(
+  createFloraAtlasBuilder(compileWorkspaceSprite)(sprites).bytes,
+)!;
 for (const [slot, sprite] of [...sprites.values()].entries()) {
   for (let y = 0; y < 80; y++)
     for (let x = 0; x < 80; x++) {

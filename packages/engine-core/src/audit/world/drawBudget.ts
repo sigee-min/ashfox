@@ -3,7 +3,7 @@ import type { WorldGltfBundle } from '../../export/targets/gltf/world/worldGltf'
 import {
   readWorldManifest,
   type WorldManifestWire,
-} from '../../export/targets/gltf/world/worldManifest';
+} from '../../../../../packages/library/sdk/spec/worldManifest';
 import { countDistinctWaterLooks } from '../../export/targets/gltf/world/worldWaterBody';
 import { hasTowerProxies } from '../../export/targets/gltf/world/worldTowerProxy';
 

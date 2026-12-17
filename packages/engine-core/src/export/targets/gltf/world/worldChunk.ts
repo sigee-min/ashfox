@@ -12,10 +12,10 @@ import {
 } from '../../../../settings';
 import type { GltfMaterial } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
-import { packSurfaceAtlas } from './worldAtlas';
+import { compileWorkspaceSprite } from '../../../../compiler/directory/models';
+import { packSurfaceAtlas, type TerrainPbrAtlas, type WorldAtlasPng } from './worldAtlasCustom';
 import type { WorldBoxCollider } from '../../../../compiler/world/contract';
-import type { WorldAtlasPng } from './worldAtlasCustom';
-import { buildFloraAtlasPng } from './worldFloraTex';
+import { createFloraAtlasBuilder } from './floraAtlas';
 import { TERRAIN_TEXTURE_URIS } from './worldLeafTex';
 import { buildTerrainAoLutPng } from './worldTerrainAo';
 import {
@@ -33,7 +33,7 @@ import {
   WORLD_HEIGHT_BIN_LAYOUT,
   WORLD_MANIFEST_SCHEMA_VERSION,
   type WorldHeightBinFormat,
-} from './worldManifest';
+} from '../../../../../../../packages/library/sdk/spec/worldManifest';
 import { computeWorldPlayableBounds, resolveWorldCameraSpawn } from './worldQaCam';
 import { buildTerrainPbrMaterial } from './terrainMaterial';
 
@@ -276,6 +276,8 @@ export interface WorldTextureArtifact extends WorldAtlasPng {
   readonly path: string;
 }
 
+const buildFloraAtlasPng = createFloraAtlasBuilder(compileWorkspaceSprite);
+
 /** The shared terrain, flora, and 128x128 leaf cluster atlas images at their bundle paths. */
 export const buildWorldTerrainTextures = (
   registry: Pick<import('./surfaceRegistry').SurfaceRegistry, 'records'>,
@@ -283,7 +285,7 @@ export const buildWorldTerrainTextures = (
   floraSprites?: ReadonlyMap<FloraCellId, SpriteProduct>,
   cells?: readonly string[],
 ): readonly WorldTextureArtifact[] => {
-  const atlas = packSurfaceAtlas(registry.records, settings);
+  const atlas: TerrainPbrAtlas = packSurfaceAtlas(registry.records, settings);
   const pngs = [
     atlas.baseColorPng,
     atlas.metallicRoughnessPng,

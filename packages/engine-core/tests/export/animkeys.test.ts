@@ -11,9 +11,9 @@ import {
 } from '../../src/animation/quat';
 import { parseGlbContainer } from '../../src';
 import { ProjectExportError } from '../../src/export/contract';
-import { compileProjectBundleResolved } from '../../src/export/pipeline/compile';
-import { validateExportTarget } from '../../src/export/pipeline/validate';
-import { canonicalTextureBytes } from '../../src/export/texture';
+import { compileProjectBundleResolved } from '../../src/export/compile';
+import { validateExportTarget } from '../../src/export/targetValidate';
+import { canonicalTextureBytes } from '../../src/export/bundle';
 import { compileMinecraftAnimationChannel } from '../../src/export/minecraft/channel';
 import { registerTest } from '../support/pending';
 import { exportProject } from './fixture';
