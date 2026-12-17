@@ -1,11 +1,11 @@
 ashfox 1
 sprite wayfinder_dial {
-  export resource tint_a : material { ramp { mode = auto; base = #293449; preset = metal; } }
-  export resource tint_b : material { ramp { mode = auto; base = #f1af48; preset = metal; } }
-  export resource tint_c : material { ramp { mode = auto; base = #157579; preset = metal; } }
-  export resource tint_d : material { ramp { mode = auto; base = #fff3c3; preset = metal; } }
-  export resource tint_e : material { ramp { mode = auto; base = #ff5e39; preset = metal; } }
-  export resource tint_f : material { ramp { mode = auto; base = #67eace; preset = metal; } }
+  export resource tint_a : material { ramp { mode = auto; base = #263242; preset = cool; } }
+  export resource tint_b : material { ramp { mode = auto; base = #c99642; preset = metal; } }
+  export resource tint_c : material { ramp { mode = auto; base = #2c6e72; preset = cool; } }
+  export resource tint_d : material { ramp { mode = auto; base = #dfd3b4; preset = warm; } }
+  export resource tint_e : material { ramp { mode = auto; base = #c74f3b; preset = warm; } }
+  export resource tint_f : material { ramp { mode = auto; base = #7e96a3; preset = metal; } }
 
   profile = icon;
   canvas = (128px, 128px);
@@ -13,15 +13,17 @@ sprite wayfinder_dial {
 
   ellipse rim {
     at = (64px, 64px); rx = 56px; ry = 56px;
-    material = tint_b; shade { form = round; model = emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
+    material = tint_b; shade { form = round; model = gold; bevel_width = 7px; light = top_left; contrast = 2; specular = 1; }
+    grain soft { amount = 1; seed = 11; }
   }
   ellipse dial {
     at = (64px, 64px); rx = 48px; ry = 48px;
     material = tint_a; shade { form = flat; }
+    grain soft { amount = 1; seed = 17; }
   }
   ellipse lagoon {
     at = (64px, 64px); rx = 32px; ry = 32px;
-    material = tint_c; shade { form = round; model = emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
+    material = tint_c; shade { form = round; model = glass; light = top_left; contrast = 2; specular = 1; }
   }
   capsule hour_0 {
     from = (98px, 64px); to = (108px, 64px); radius = 2px;
@@ -101,7 +103,7 @@ sprite wayfinder_dial {
   }
   ellipse pivot {
     at = (64px, 64px); rx = 8px; ry = 8px;
-    material = tint_b; shade { form = round; model = emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
+    material = tint_b; shade { form = round; model = gold; bevel_width = 3px; light = top_left; contrast = 2; specular = 1; }
   }
   outline edge { mode = sel_out; strength = 2; inner_rim = false; }
 }

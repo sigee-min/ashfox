@@ -159,11 +159,11 @@ assert.deepEqual(
 );
 assert.equal(
   unclipped.productHash,
-  'sha256:2642305019c5920bbbd5a864d8eb248f0eb4659f6fde4a172d2a23fe888a5fba',
+  'sha256:d33caee6ffbf995519329fa9c9d516da1538c2e3f1c0da7b0167487a4204c5b2',
 );
 assert.equal(
   unclipped.pngHash,
-  'sha256:cdb849beb6176295dc0f65dc83703bf5524d87a11272abb1fdc9ef4f41b7099c',
+  'sha256:567b7a6b94c28c28e9a6f60db74a973908afcd668e678b3bec497fbdccd0c1f4',
 );
 assert.ok(
   unclipped.clearedElements < 4 * FIELD_CELLS,
@@ -190,11 +190,11 @@ assert.deepEqual(
 );
 assert.equal(
   clipped.productHash,
-  'sha256:ad5bf75ae2a77ee0ad5187b7f51403dcebb8594755a28e1a423f66e06617227d',
+  'sha256:0f3dce0054309d7a67e15329e460ff3c78c870e0d0645bd02010c1e32a48af5e',
 );
 assert.equal(
   clipped.pngHash,
-  'sha256:6b58eb8a26869dcb4d557e91d7e590e510ac6a8badfbac52e3fe039c1bbd6eb4',
+  'sha256:11430d2262caa6ac335213e3caa0ace825f8f9abd7a211c09fed9e5cbae90fd7',
 );
 const retainedClipFieldClears = 24 * FIELD_CELLS;
 const clippedScratchClears = clipped.clearedElements - retainedClipFieldClears;

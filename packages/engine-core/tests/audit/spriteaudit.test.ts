@@ -104,26 +104,26 @@ const [itemPixels, tilePixels] = [itemAudit, tileAudit].map((audit) =>
 );
 assert.ok(itemPixels && tilePixels);
 for (const [decoded, x, y, rgba] of [
-  [itemPixels, 32, 40, [112, 64, 43, 255]],
-  [itemPixels, 36, 40, [115, 68, 47, 255]],
+  [itemPixels, 32, 40, [148, 75, 44, 255]],
+  [itemPixels, 36, 40, [148, 76, 47, 255]],
   [itemPixels, 80, 40, [24, 28, 36, 255]],
   [itemPixels, 84, 40, [30, 35, 44, 255]],
   [itemPixels, 128, 40, [200, 100, 50, 255]],
   [itemPixels, 132, 40, [200, 100, 50, 255]],
-  [itemPixels, 10, 244, [110, 62, 41, 255]],
+  [itemPixels, 10, 244, [147, 74, 42, 255]],
   [itemPixels, 22, 244, [20, 24, 32, 255]],
   [itemPixels, 34, 244, [200, 100, 50, 255]],
-  [itemPixels, 46, 210, [136, 76, 48, 255]],
+  [itemPixels, 46, 210, [163, 83, 48, 255]],
   [itemPixels, 288, 40, [221, 213, 198, 255]],
   [itemPixels, 336, 40, [20, 24, 32, 255]],
   [itemPixels, 32, 296, [173, 173, 173, 255]],
   [itemPixels, 80, 296, [20, 24, 32, 255]],
   [itemPixels, 176, 296, [173, 173, 173, 255]],
-  [tilePixels, 32, 40, [110, 62, 41, 255]],
-  [tilePixels, 288, 40, [110, 62, 41, 255]],
+  [tilePixels, 32, 40, [147, 74, 42, 255]],
+  [tilePixels, 288, 40, [147, 74, 42, 255]],
   [tilePixels, 304, 40, [20, 24, 32, 255]],
   [tilePixels, 320, 40, [200, 100, 50, 255]],
-  [tilePixels, 416, 168, [110, 62, 41, 255]],
+  [tilePixels, 416, 168, [147, 74, 42, 255]],
 ] as const) {
   const i = (y * decoded.width + x) * 4;
   assert.deepEqual([...decoded.rgba.subarray(i, i + 4)], rgba, `sheet pixel at ${x},${y}`);
@@ -493,6 +493,52 @@ for (const [sprite, profile] of [
   );
   assert.notEqual(Buffer.compare(Buffer.from(spriteInspectSheetPng(sprite)), expected), 0);
 }
+
+// 10. Subdued/monochrome icons pass without brightness/hue penalties; bright flat controls
+// and many-colored flat sprites cannot secure full craft marks.
+const subduedMono = compileFromSource(`ashfox 1
+sprite mono_iron {
+  export resource iron : material { ramp { mode = explicit; colors = [#0c0e12, #22262c, #3c414a]; } }
+  profile = icon; canvas = (64px, 64px);
+  ellipse body { at = (32px, 32px); rx = 22px; ry = 22px; material = iron; shade { form = round; light = top_left; contrast = 2; } }
+  ellipse boss { at = (32px, 32px); rx = 9px; ry = 9px; material = iron; shade { form = round; model = emboss; bevel_width = 3px; light = top_left; contrast = 2; } }
+}`);
+const monoAudit = evaluateSpriteQuality(subduedMono);
+assert.equal(monoAudit.passed, true, formatSpriteGateFailure('mono_iron', monoAudit));
+assert.ok(
+  monoAudit.score >= 85,
+  `subdued monochrome icon should not be punished, got ${monoAudit.score}`,
+);
+const flatControl = compileFromSource(`ashfox 1
+sprite flat_ctrl {
+  export resource a : material { ramp { mode = auto; base = #f2e8dc; preset = warm; } }
+  export resource b : material { ramp { mode = auto; base = #e06040; preset = vivid; } }
+  export resource c : material { ramp { mode = auto; base = #30b8c8; preset = cool; } }
+  profile = ui_9slice; canvas = (128px, 128px); slice = (32px, 32px, 32px, 32px);
+  rect r0 { at = (4px, 4px); size = (120px, 120px); radius = 10px; material = a; shade { form = flat; } }
+  rect r1 { at = (12px, 12px); size = (104px, 104px); radius = 8px; material = b; shade { form = flat; } }
+  rect r2 { at = (22px, 22px); size = (84px, 84px); radius = 6px; material = c; shade { form = flat; } }
+}`);
+const flatSurf = evaluateSpriteQuality(flatControl).pillars.find((p) => p.id === 'surface')!;
+assert.ok(
+  flatSurf.score < flatSurf.maxScore * 0.5,
+  `flat layered control must not earn full craft, got ${flatSurf.score}`,
+);
+const rainbowFlat = compileFromSource(`ashfox 1
+sprite rainbow_flat {
+  export resource c1 : material { ramp { mode = auto; base = #ff4040; preset = vivid; } }
+  export resource c2 : material { ramp { mode = auto; base = #ffee30; preset = vivid; } }
+  export resource c3 : material { ramp { mode = auto; base = #40dd60; preset = vivid; } }
+  export resource c4 : material { ramp { mode = auto; base = #30b0ff; preset = vivid; } }
+  profile = icon; canvas = (128px, 128px);
+  rect b1 { at = (16px, 16px); size = (96px, 24px); material = c1; shade { form = flat; } }
+  rect b2 { at = (16px, 40px); size = (96px, 24px); material = c2; shade { form = flat; } }
+  rect b3 { at = (16px, 64px); size = (96px, 24px); material = c3; shade { form = flat; } }
+  rect b4 { at = (16px, 88px); size = (96px, 24px); material = c4; shade { form = flat; } }
+}`);
+const rainbowAudit = evaluateSpriteQuality(rainbowFlat);
+assert.equal(rainbowAudit.passed, false);
+assert.ok(rainbowAudit.pillars.find((p) => p.id === 'surface')!.score < 5);
 
 console.log(
   `sprite audit v3 ok: item=${itemAudit.score} tile=${tileAudit.score} ui=${uiAudit.score} crosshair=${crosshairAudit.score} hud=${hudAudit.score} decal=${decalAudit.score} bad=${badAudit.score}`,

@@ -70,7 +70,7 @@ if (!built.ok) throw new Error('expected sprite build');
 const prod = built.products[0]!;
 assert.equal(
   createHash('sha256').update(prod.raster.rgba.copy()).digest('hex'),
-  'dbd896c0d427df52f6e36808d7999a201de640179ce8bd0be403f65997dd00ce',
+  '377b34a6caa1a37987752f741bd26d2e6d0a7153e795cd49ecc76062976d8530',
 );
 assert.equal(prod.receipt.width, 128);
 assert.equal(prod.receipt.height, 128);
@@ -143,12 +143,9 @@ const evalTone = (
       shade,
       x,
       y,
-      lx: x,
-      ly: y,
       sdfDist: -0.5,
       gradX: Math.sign(x - 2) * Math.SQRT1_2,
       gradY: Math.sign(y - 2) * Math.SQRT1_2,
-      spineT: 0.5,
       spinePerp: 0,
       hasSpine: false,
     }).tone,
@@ -157,10 +154,10 @@ assert.ok(evalTone(round, 0, 0) >= 3);
 assert.equal(evalTone(round, 4, 4), 0);
 assert.equal(evalTone({ ...round, light: 'bottom_right' }, 0, 0), 0);
 assert.equal(evalTone({ ...round, contrast: 0 }, 0, 0), 2);
-assert.equal(
-  grainDelta({ mode: 'clustered', amount: 1, seed: 23 }, 0, 0),
-  grainDelta({ mode: 'clustered', amount: 1, seed: 23 }, 1, 1),
-);
+const grainSample = grainDelta({ mode: 'clustered', amount: 1, seed: 23 }, 4, 7);
+assert.equal(grainSample, grainDelta({ mode: 'clustered', amount: 1, seed: 23 }, 4, 7));
+assert.notEqual(grainSample, grainDelta({ mode: 'clustered', amount: 1, seed: 99 }, 4, 7));
+assert.ok(Math.abs(grainSample) <= 0.28);
 assert.equal(
   materialRamp({ id: 't', ramp: { mode: 'auto', base: '#708090', preset: 'metal' } }).length,
   5,
@@ -169,12 +166,9 @@ const bladeShadeLeft = evaluateMaterialShade({
   shade: { form: 'bevel', model: 'blade', light: 'top_left', contrast: 3, specular: 2 },
   x: 40,
   y: 40,
-  lx: 10,
-  ly: 10,
   sdfDist: -3,
   gradX: -0.7,
   gradY: -0.7,
-  spineT: 0.5,
   spinePerp: -4,
   hasSpine: true,
 });
@@ -182,12 +176,9 @@ const bladeShadeRight = evaluateMaterialShade({
   shade: { form: 'bevel', model: 'blade', light: 'top_left', contrast: 3, specular: 2 },
   x: 40,
   y: 40,
-  lx: 10,
-  ly: 10,
   sdfDist: -3,
   gradX: 0.7,
   gradY: 0.7,
-  spineT: 0.5,
   spinePerp: 4,
   hasSpine: true,
 });

@@ -8,14 +8,14 @@ import {
 } from '../../src';
 import { compileDirectoryWorkspace } from '../support/camera';
 
-const compileSprite = (contrast: number) => {
+const compileSprite = (contrast: number, cx = 32, rx = 22) => {
   const source = `ashfox 1
 sprite threshold_item {
   export resource paint : material { ramp { mode = auto; base = #7e99b5; preset = gem; } }
   profile = item;
   canvas = (64px, 64px);
   ellipse body {
-    at = (32px, 32px); rx = 22px; ry = 22px;
+    at = (${cx}px, 32px); rx = ${rx}px; ry = ${rx}px;
     material = paint;
     shade { form = round; light = top_left; contrast = ${contrast}; }
   }
@@ -171,7 +171,7 @@ const assertFailedHardGate = (evaluate: EvaluateAudit, gateId: string): void => 
 };
 
 const simpleSprite = compileSprite(0);
-const shadedSprite = compileSprite(2);
+const shadedSprite = compileSprite(2, 13, 14);
 for (const [sprite, defaultPass] of [
   [simpleSprite, false],
   [shadedSprite, true],

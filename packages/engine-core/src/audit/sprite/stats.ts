@@ -1,5 +1,5 @@
 import { isVisibleSpriteAlphaByte } from '../../compiler/sprite/alpha';
-import { hexToOklch, weightedSrgbLuminance, type OklchColor } from '../../textures/oklch';
+import { weightedSrgbLuminance } from '../../textures/oklch';
 
 export interface SpriteRasterStats {
   readonly width: number;
@@ -9,7 +9,6 @@ export interface SpriteRasterStats {
   readonly softAlphaCount: number;
   readonly borderAlphaCount: number;
   readonly bounds: readonly [number, number, number, number];
-  readonly boundsFillRatio: number;
   readonly centerOffset: number;
   readonly strayPixelCount: number;
   readonly edgeSpikeCount: number;
@@ -17,31 +16,13 @@ export interface SpriteRasterStats {
   readonly lumRange: number;
   readonly lumP10: number;
   readonly lumP90: number;
-  readonly lumP95: number;
   readonly topBottomContrast: number;
-  readonly hueShiftDegrees: number;
-  readonly uniqueColors: number;
   readonly quantizedColors: number;
   readonly isolatedNoiseRate: number;
   readonly checkerRate: number;
+  readonly smoothModeledRate: number;
+  readonly tonalSteps: number;
 }
-
-const HEX_DIGITS = '0123456789abcdef';
-
-const rgb24ToHex = (rgb24: number): string => {
-  const r = (rgb24 >>> 16) & 0xff;
-  const g = (rgb24 >>> 8) & 0xff;
-  const b = rgb24 & 0xff;
-  return (
-    '#' +
-    HEX_DIGITS[r >>> 4]! +
-    HEX_DIGITS[r & 15]! +
-    HEX_DIGITS[g >>> 4]! +
-    HEX_DIGITS[g & 15]! +
-    HEX_DIGITS[b >>> 4]! +
-    HEX_DIGITS[b & 15]!
-  );
-};
 
 export const colorDist = (rgba: Uint8Array, a: number, b: number): number => {
   const ia = a * 4;
@@ -117,15 +98,10 @@ const computeEdgeQuality = (
 
 const isOpaque = (rgba: Uint8Array, idx: number): boolean => rgba[idx * 4 + 3]! >= 200;
 
-const isIsolatedNoisyPixel = (rgba: Uint8Array, w: number, i: number): boolean =>
-  isOpaque(rgba, i - 1) &&
-  isOpaque(rgba, i + 1) &&
-  isOpaque(rgba, i - w) &&
-  isOpaque(rgba, i + w) &&
-  colorDist(rgba, i, i - 1) > 0.04 &&
-  colorDist(rgba, i, i + 1) > 0.04 &&
-  colorDist(rgba, i, i - w) > 0.04 &&
-  colorDist(rgba, i, i + w) > 0.04;
+const hasOpaque4 = (rgba: Uint8Array, w: number, i: number): boolean =>
+  isOpaque(rgba, i - 1) && isOpaque(rgba, i + 1) && isOpaque(rgba, i - w) && isOpaque(rgba, i + w);
+
+const isSmoothStep = (d: number): boolean => d > 0 && d <= 0.1;
 
 const isCheckerPixel = (rgba: Uint8Array, w: number, i: number): boolean =>
   isOpaque(rgba, i - w - 1) &&
@@ -137,41 +113,63 @@ const isCheckerPixel = (rgba: Uint8Array, w: number, i: number): boolean =>
   colorDist(rgba, i, i - 1) > 0.07 &&
   colorDist(rgba, i, i + 1) > 0.07;
 
-const computeNoiseAndChecker = (
+const classifyInteriorPixel = (rgba: Uint8Array, w: number, i: number): -1 | 0 | 1 => {
+  if (!hasOpaque4(rgba, w, i)) return 0;
+  const dL = colorDist(rgba, i, i - 1);
+  const dR = colorDist(rgba, i, i + 1);
+  const dU = colorDist(rgba, i, i - w);
+  const dD = colorDist(rgba, i, i + w);
+  if (dL > 0.04 && dR > 0.04 && dU > 0.04 && dD > 0.04) return -1;
+  return isSmoothStep(dL) || isSmoothStep(dR) || isSmoothStep(dU) || isSmoothStep(dD) ? 1 : 0;
+};
+
+const computeSurfaceMetrics = (
   rgba: Uint8Array,
   w: number,
   h: number,
-): { readonly isolatedNoiseRate: number; readonly checkerRate: number } => {
+): {
+  readonly isolatedNoiseRate: number;
+  readonly checkerRate: number;
+  readonly smoothModeledRate: number;
+} => {
   let active = 0;
   let isolated = 0;
   let checker = 0;
+  let modeled = 0;
   for (let y = 1; y < h - 1; y += 1) {
     for (let x = 1; x < w - 1; x += 1) {
       const i = y * w + x;
       if (!isOpaque(rgba, i)) continue;
       active += 1;
-      if (isIsolatedNoisyPixel(rgba, w, i)) isolated += 1;
-      if (isCheckerPixel(rgba, w, i)) checker += 1;
+      const cls = classifyInteriorPixel(rgba, w, i);
+      isolated += cls < 0 ? 1 : 0;
+      modeled += cls > 0 ? 1 : 0;
+      checker += isCheckerPixel(rgba, w, i) ? 1 : 0;
     }
   }
+  const denom = Math.max(1, active);
   return {
-    isolatedNoiseRate: active > 0 ? isolated / active : 0,
-    checkerRate: active > 0 ? checker / active : 0,
+    isolatedNoiseRate: isolated / denom,
+    checkerRate: checker / denom,
+    smoothModeledRate: modeled / denom,
   };
 };
 
-const hueDelta = (a: number, b: number): number => {
-  const diff = Math.abs(a - b) % 360;
-  return diff > 180 ? 360 - diff : diff;
+const countTonalSteps = (lums: readonly number[]): number => {
+  const n = lums.length;
+  const span = n > 0 ? lums[n - 1]! - lums[0]! : 0;
+  if (n === 0 || span < 0.04) return n > 0 ? 1 : 0;
+  let mask = 0;
+  for (let i = 0; i < n; i += 1)
+    mask |= 1 << Math.min(15, Math.floor(((lums[i]! - lums[0]!) / span) * 16));
+  let steps = 0;
+  for (; mask !== 0; mask &= mask - 1) steps += 1;
+  return steps;
 };
 
 interface PixelAccum {
   readonly lums: number[];
-  readonly colors: Set<number>;
   readonly quantized: Set<number>;
-  readonly oklchCache: Map<number, OklchColor>;
-  readonly darkHues: number[];
-  readonly lightHues: number[];
   sumX: number;
   sumY: number;
   softAlpha: number;
@@ -181,23 +179,6 @@ interface PixelAccum {
   botSum: number;
   botN: number;
 }
-
-const getCachedOklch = (acc: PixelAccum, rgb24: number): OklchColor => {
-  let cached = acc.oklchCache.get(rgb24);
-  if (cached === undefined) {
-    cached = hexToOklch(rgb24ToHex(rgb24));
-    acc.oklchCache.set(rgb24, cached);
-  }
-  return cached;
-};
-
-const recordHueSample = (acc: PixelAccum, rgb24: number, lum: number, alpha: number): void => {
-  if (alpha < 160) return;
-  const oklch = getCachedOklch(acc, rgb24);
-  if (oklch.c <= 0.025) return;
-  if (lum < 0.35) acc.darkHues.push(oklch.h);
-  if (lum > 0.45) acc.lightHues.push(oklch.h);
-};
 
 const recordOpaquePixel = (
   acc: PixelAccum,
@@ -216,9 +197,7 @@ const recordOpaquePixel = (
   const r = rgba[o]!;
   const g = rgba[o + 1]!;
   const b = rgba[o + 2]!;
-  const rgb24 = (r << 16) | (g << 8) | b;
   const lum = weightedSrgbLuminance(r / 255, g / 255, b / 255);
-  acc.colors.add(rgb24);
   if (alpha >= 200) acc.quantized.add(((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4));
   acc.lums.push(lum);
   acc.sumX += x + 0.5;
@@ -230,17 +209,12 @@ const recordOpaquePixel = (
     acc.botSum += lum;
     acc.botN += 1;
   }
-  recordHueSample(acc, rgb24, lum, alpha);
 };
 
 const collectPixelAccum = (rgba: Uint8Array, w: number, h: number, midY: number): PixelAccum => {
   const acc: PixelAccum = {
     lums: [],
-    colors: new Set(),
     quantized: new Set(),
-    oklchCache: new Map(),
-    darkHues: [],
-    lightHues: [],
     sumX: 0,
     sumY: 0,
     softAlpha: 0,
@@ -254,19 +228,6 @@ const collectPixelAccum = (rgba: Uint8Array, w: number, h: number, midY: number)
     for (let x = 0; x < w; x += 1) recordOpaquePixel(acc, rgba, w, h, x, y, midY);
   }
   return acc;
-};
-
-/** Circular mean of hue angles in degrees: 350 and 10 average to 0, not 180. */
-const circularMeanDeg = (degrees: readonly number[]): number => {
-  let sin = 0;
-  let cos = 0;
-  for (const d of degrees) {
-    const r = (d * Math.PI) / 180;
-    sin += Math.sin(r);
-    cos += Math.cos(r);
-  }
-  const mean = (Math.atan2(sin, cos) * 180) / Math.PI;
-  return mean < 0 ? mean + 360 : mean;
 };
 
 const opaquePixelBounds = (
@@ -292,15 +253,12 @@ const opaquePixelBounds = (
 
 export const analyzeSpriteRaster = (rgba: Uint8Array, w: number, h: number): SpriteRasterStats => {
   const bounds = opaquePixelBounds(rgba, w, h);
-  const [bx0, by0, bx1, by1] = bounds;
-  const acc = collectPixelAccum(rgba, w, h, (by0 + by1) * 0.5);
+  const acc = collectPixelAccum(rgba, w, h, (bounds[1] + bounds[3]) * 0.5);
   const n = acc.lums.length;
   acc.lums.sort((a, b) => a - b);
-  const avgDarkHue = circularMeanDeg(acc.darkHues);
-  const avgLightHue = circularMeanDeg(acc.lightHues);
   const cx = n > 0 ? acc.sumX / n : w / 2;
   const cy = n > 0 ? acc.sumY / n : h / 2;
-  const { isolatedNoiseRate, checkerRate } = computeNoiseAndChecker(rgba, w, h);
+  const { isolatedNoiseRate, checkerRate, smoothModeledRate } = computeSurfaceMetrics(rgba, w, h);
   const edge = computeEdgeQuality(rgba, w, h);
   return {
     width: w,
@@ -310,7 +268,6 @@ export const analyzeSpriteRaster = (rgba: Uint8Array, w: number, h: number): Spr
     softAlphaCount: acc.softAlpha,
     borderAlphaCount: acc.borderAlpha,
     bounds,
-    boundsFillRatio: n / (Math.max(1, bx1 - bx0) * Math.max(1, by1 - by0)),
     centerOffset: Math.hypot((cx - w / 2) / (w / 2), (cy - h / 2) / (h / 2)),
     strayPixelCount: edge.strayPixelCount,
     edgeSpikeCount: edge.edgeSpikeCount,
@@ -318,14 +275,12 @@ export const analyzeSpriteRaster = (rgba: Uint8Array, w: number, h: number): Spr
     lumRange: n > 0 ? acc.lums[n - 1]! - acc.lums[0]! : 0,
     lumP10: n > 0 ? acc.lums[Math.floor(n * 0.1)]! : 0,
     lumP90: n > 0 ? acc.lums[Math.min(n - 1, Math.floor(n * 0.9))]! : 0,
-    lumP95: n > 0 ? acc.lums[Math.min(n - 1, Math.floor(n * 0.95))]! : 0,
     topBottomContrast:
       acc.topN > 0 && acc.botN > 0 ? Math.max(0, acc.topSum / acc.topN - acc.botSum / acc.botN) : 0,
-    hueShiftDegrees:
-      acc.darkHues.length && acc.lightHues.length ? hueDelta(avgDarkHue, avgLightHue) : 0,
-    uniqueColors: acc.colors.size,
     quantizedColors: acc.quantized.size,
     isolatedNoiseRate,
     checkerRate,
+    smoothModeledRate,
+    tonalSteps: countTonalSteps(acc.lums),
   };
 };

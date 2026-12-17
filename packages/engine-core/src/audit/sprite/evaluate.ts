@@ -103,7 +103,7 @@ const evaluateSignalGates = (
 ): readonly SpriteAuditGateResult[] => {
   const isTile = s.profile === 'tile';
   const tileNoiseMax = resolveSettings(options?.settings).audit.maxTileNoiseRate;
-  const headroomOk = s.lumRange >= (isTile ? 0.05 : 0.16) && (isTile || s.lumP95 >= 0.25);
+  const headroomOk = s.lumRange >= (isTile ? 0.05 : 0.16);
   const noiseOk = isTile
     ? s.isolatedNoiseRate <= tileNoiseMax && s.checkerRate <= tileNoiseMax
     : s.isolatedNoiseRate <= 0.28 && s.checkerRate <= 0.22;
@@ -112,9 +112,9 @@ const evaluateSignalGates = (
       'tonal_contrast_headroom',
       headroomOk,
       headroomOk
-        ? `Tonal contrast range ${s.lumRange.toFixed(2)}, p95=${s.lumP95.toFixed(2)}.`
-        : `Flat tonal range (${s.lumRange.toFixed(2)}, p95=${s.lumP95.toFixed(2)}).`,
-      'Use directional material shading and specular contrast for clear tonal headroom.',
+        ? `Tonal contrast range ${s.lumRange.toFixed(2)}.`
+        : `Flat tonal range (${s.lumRange.toFixed(2)}).`,
+      'Use directional material shading for clear tonal headroom.',
     ),
     evaluateWrapGate(s),
     spriteGate(
@@ -133,36 +133,36 @@ const evaluateDecalGates = (s: SpriteRasterStats): readonly SpriteAuditGateResul
   const softRatio = s.softAlphaCount / Math.max(1, s.opaqueCount);
   const alphaOk = softRatio >= 0.05;
   return [
-    {
-      id: 'decal_no_border_clip',
-      passed: borderOk,
-      message: borderOk
+    spriteGate(
+      'decal_no_border_clip',
+      borderOk,
+      borderOk
         ? 'Decal border transparent (0 clipped edge pixels).'
         : `${s.borderAlphaCount} non-transparent pixels touch canvas border.`,
-      fix: 'Keep decal silhouette >= 1px inside canvas bounds so edges never clip.',
-    },
-    {
-      id: 'decal_soft_alpha',
-      passed: alphaOk,
-      message: alphaOk
+      'Keep decal silhouette >= 1px inside canvas bounds so edges never clip.',
+    ),
+    spriteGate(
+      'decal_soft_alpha',
+      alphaOk,
+      alphaOk
         ? `Decal uses 8-bit soft alpha (${(softRatio * 100).toFixed(0)}% translucent pixels).`
         : 'Decal lacks 8-bit soft alpha falloff.',
-      fix: 'Use feather or soft alpha falloff on decal edges.',
-    },
+      'Use feather or soft alpha falloff on decal edges.',
+    ),
   ];
 };
 
 const evaluateCrosshairGate = (s: ProfileStats<'crosshair'>): readonly SpriteAuditGateResult[] => {
   const symOk = s.symmetryScore >= 0.78 && s.centerOffset <= 0.16 && s.lumP90 >= 0.5;
   return [
-    {
-      id: 'crosshair_symmetry',
-      passed: symOk,
-      message: symOk
+    spriteGate(
+      'crosshair_symmetry',
+      symOk,
+      symOk
         ? `Crosshair centered symmetry ${(s.symmetryScore * 100).toFixed(0)}%, peak lum ${s.lumP90.toFixed(2)}.`
         : `Crosshair failed symmetry/contrast (sym=${s.symmetryScore.toFixed(2)}, offset=${s.centerOffset.toFixed(2)}, peak=${s.lumP90.toFixed(2)}).`,
-      fix: 'Use symmetric mirrored reticle arms around canvas center with high-contrast core.',
-    },
+      'Use symmetric mirrored reticle arms around canvas center with high-contrast core.',
+    ),
   ];
 };
 
@@ -171,38 +171,38 @@ const evaluateProfileGates = (s: SpriteAuditRasterStats): readonly SpriteAuditGa
     const ns = s.nineSliceCenter;
     const limit = STRETCH_DRIFT_LIMIT.toFixed(3);
     return [
-      {
-        id: 'nine_slice_margins',
-        passed: ns.valid,
-        message: ns.valid
+      spriteGate(
+        'nine_slice_margins',
+        ns.valid,
+        ns.valid
           ? `Nine-slice center stretch clean (uniformity ${(ns.uniformity * 100).toFixed(0)}%).`
           : 'Nine-slice margins overlap or center stretch region is noisy/empty.',
-        fix: 'Keep slice margins inside canvas with a clean uniform stretch center.',
-      },
-      {
-        id: 'nine_slice_stretch_invariance',
-        passed: ns.stretchInvariant,
-        message: ns.stretchInvariant
+        'Keep slice margins inside canvas with a clean uniform stretch center.',
+      ),
+      spriteGate(
+        'nine_slice_stretch_invariance',
+        ns.stretchInvariant,
+        ns.stretchInvariant
           ? `Nine-slice stretch spans invariant (maxDelta=${ns.maxDelta.toFixed(3)} <= ${limit}).`
           : ns.maxDelta > STRETCH_DRIFT_LIMIT
             ? `Nine-slice stretch spans vary along stretch axis (maxDelta=${ns.maxDelta.toFixed(3)} > ${limit}).`
             : `Nine-slice stretch center fill below ${STRETCH_CENTER_FILL_MIN * 100}% (maxDelta=${ns.maxDelta.toFixed(3)}).`,
-        fix: 'Keep stretch-span color and opacity uniform; use model = ui_9slice and keep ornaments inside corner slice boxes.',
-      },
+        'Keep stretch-span color and opacity uniform; use model = ui_9slice and keep ornaments inside corner slice boxes.',
+      ),
     ];
   }
   if (s.profile === 'crosshair') return evaluateCrosshairGate(s);
   if (s.profile === 'hud_bar') {
     const sepOk = s.frameFillSeparation >= 0.1;
     return [
-      {
-        id: 'hud_bar_separation',
-        passed: sepOk,
-        message: sepOk
+      spriteGate(
+        'hud_bar_separation',
+        sepOk,
+        sepOk
           ? `HUD bar frame/fill separation ${s.frameFillSeparation.toFixed(3)} >= 0.100.`
           : `HUD bar frame/fill separation ${s.frameFillSeparation.toFixed(3)} below 0.100.`,
-        fix: 'Separate outer frame material from inner fill bar with clear value/hue contrast.',
-      },
+        'Separate outer frame material from inner fill bar with clear value/hue contrast.',
+      ),
     ];
   }
   return s.profile === 'decal' ? evaluateDecalGates(s) : [];
@@ -288,26 +288,23 @@ const evaluateSilhouettePillar = (
 };
 
 const computeHierarchyRatio = (s: SpriteAuditRasterStats): number => {
-  const { profile } = s;
-  if (profile === 'tile') return ramp(s.lumP90 - s.lumP10, 0.08, 0.3);
-  if (profile === 'ui_9slice' || profile === 'crosshair') {
-    return 0.55 * ramp(s.lumP90 - s.lumP10, 0.12, 0.42) + 0.45 * ramp(s.lumP90, 0.4, 0.78);
-  }
-  return 0.55 * ramp(s.topBottomContrast, 0.01, 0.12) + 0.45 * ramp(s.lumP95, 0.4, 0.8);
+  const spread = s.lumP90 - s.lumP10;
+  if (s.profile === 'tile') return ramp(spread, 0.08, 0.26);
+  if (s.profile === 'ui_9slice' || s.profile === 'crosshair') return ramp(spread, 0.1, 0.34);
+  return 0.55 * ramp(s.topBottomContrast, 0.01, 0.09) + 0.45 * ramp(spread, 0.1, 0.32);
 };
 
 const evaluateColorPillar = (
-  sprite: Pick<SpriteAuditInput, 'telemetry'>,
   s: SpriteAuditRasterStats,
 ): {
   readonly pillar: SpriteAuditPillarReport;
   readonly deductions: readonly SpriteAuditDeduction[];
 } => {
-  const lumRatio = ramp(s.lumRange, 0.14, 0.48);
+  const lumRatio = ramp(s.lumRange, 0.12, 0.36);
   const hierarchyRatio = computeHierarchyRatio(s);
-  const hueRatio =
-    0.55 * ramp(s.hueShiftDegrees, 4, 28) + 0.45 * ramp(sprite.telemetry.materialCount, 1, 3);
-  const economyRatio = ramp(s.quantizedColors, 4, 12);
+  const tonalRatio = ramp(s.tonalSteps, 3, 12);
+  const economyRatio =
+    ramp(s.quantizedColors, 3, 8) * (1 - 0.6 * ramp(s.quantizedColors, 120, 260));
   const metrics = [
     spriteMetric(
       'Widen ramp contrast.',
@@ -316,7 +313,7 @@ const evaluateColorPillar = (
       lumRatio,
       10,
       s.lumRange,
-      0.4,
+      0.36,
       `range=${s.lumRange.toFixed(2)}`,
     ),
     spriteMetric(
@@ -330,14 +327,14 @@ const evaluateColorPillar = (
       `topBot=${s.topBottomContrast.toFixed(2)}`,
     ),
     spriteMetric(
-      'Use auto OKLCH hue-shifted ramps and multiple materials.',
-      'sprite.hueShift',
-      'OKLCH Hue Shift & Material Depth',
-      hueRatio,
+      'Model curved or beveled forms across continuous tonal steps.',
+      'sprite.tonalDepth',
+      'Tonal Gradation',
+      tonalRatio,
       9,
-      s.hueShiftDegrees,
-      18,
-      `hueShift=${s.hueShiftDegrees.toFixed(1)}deg`,
+      s.tonalSteps,
+      12,
+      `steps=${s.tonalSteps}`,
     ),
     spriteMetric(
       'Keep cohesive palette clusters without muddy rainbow noise.',
@@ -350,49 +347,52 @@ const evaluateColorPillar = (
       `clusters=${s.quantizedColors}`,
     ),
   ];
-  return buildPillar('color', 'Color, Value & Hue Shift', 35, metrics);
+  return buildPillar('color', 'Color & Tonal Modeling', 35, metrics);
 };
 
 const evaluateSurfacePillar = (
-  sprite: Pick<SpriteAuditInput, 'raster' | 'telemetry'>,
+  sprite: Pick<SpriteAuditInput, 'telemetry'>,
   s: SpriteAuditRasterStats,
 ): {
   readonly pillar: SpriteAuditPillarReport;
   readonly deductions: readonly SpriteAuditDeduction[];
 } => {
-  const coherence =
+  const noiseFree =
     (1 - ramp(s.isolatedNoiseRate, 0.03, 0.22)) * (1 - ramp(s.checkerRate, 0.03, 0.18));
+  const modeledCeiling = s.profile === 'ui_9slice' || s.profile === 'crosshair' ? 0.28 : 0.45;
+  const modeledRatio = ramp(s.smoothModeledRate, 0.05, modeledCeiling);
   const patternRatio = ramp(
     sprite.telemetry.authoredPatternPixels / Math.max(1, s.opaqueCount),
     0.1,
     0.65,
   );
+  const surfaceEvidence = Math.max(modeledRatio, patternRatio);
+  const coherence = noiseFree * surfaceEvidence;
+  const tonalRichness = ramp(s.tonalSteps, 3, 11);
   const craftRatio =
     s.profile === 'tile'
-      ? 0.5 * ramp(sprite.telemetry.layerCount, 1, 4) + 0.5 * patternRatio
-      : 0.5 * ramp(sprite.telemetry.layerCount, 2, 6) +
-        0.5 * Math.max(patternRatio, ramp(sprite.telemetry.materialCount, 2, 3));
-  const resFactor = sprite.raster.width >= 128 ? 1.0 : sprite.raster.width >= 64 ? 0.96 : 0.85;
+      ? patternRatio * (0.5 + 0.5 * Math.max(modeledRatio, tonalRichness))
+      : surfaceEvidence * (0.5 * tonalRichness + 0.5 * noiseFree);
   const metrics = [
     spriteMetric(
-      'Use clustered or directional grain instead of raw 1px noise.',
+      'Model coherent form transitions without raw 1px noise.',
       'sprite.coherence',
-      'Cluster Coherence',
+      'Surface Coherence',
       coherence,
       14,
-      1 - s.isolatedNoiseRate,
-      0.96,
-      `noise=${s.isolatedNoiseRate.toFixed(2)}`,
+      coherence,
+      0.95,
+      `modeled=${(s.smoothModeledRate * 100).toFixed(0)}%, noise=${s.isolatedNoiseRate.toFixed(2)}`,
     ),
     spriteMetric(
-      'Combine layered SDF shapes, material models, and 128x128 canvas detail.',
+      'Combine shaded SDF forms or structured surface patterns.',
       'sprite.craft',
-      'SDF Layer & Material Craft',
-      craftRatio * resFactor,
+      'Surface & Form Craft',
+      craftRatio,
       16,
-      sprite.telemetry.layerCount,
-      5,
-      `layers=${sprite.telemetry.layerCount}, w=${sprite.raster.width}`,
+      craftRatio,
+      0.95,
+      `modeled=${(s.smoothModeledRate * 100).toFixed(0)}%, steps=${s.tonalSteps}`,
     ),
   ];
   return buildPillar('surface', 'Surface & SDF Craft', 30, metrics);
@@ -440,7 +440,7 @@ export const evaluateSpriteQuality = (
   const stats = analyzeSpriteAuditRaster(sprite.raster, effectiveProfile, sprite.nineSlice);
   const hardGates = evaluateGates(sprite, stats, options);
   const sil = evaluateSilhouettePillar(sprite, stats);
-  const col = evaluateColorPillar(sprite, stats);
+  const col = evaluateColorPillar(stats);
   const surf = evaluateSurfacePillar(sprite, stats);
   const score = Math.max(
     0,
