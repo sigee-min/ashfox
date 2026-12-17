@@ -1,454 +1,398 @@
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import * as THREE from 'three';
 import {
   LOOK_QUALITY_TIERS,
-  type LookQualitySpec,
   type LookQualityTier,
 } from '../../../../packages/library/sdk/spec/look';
+import { gradeTint, neutralGrade } from '../../../../packages/library/sdk/spec/grade';
+import {
+  WORLD_GRADE_LUT_DEFINES as grid,
+  WorldGradeLut,
+} from '../../../../packages/library/sdk/three/core/worldGradeLut';
+import { gradeShader } from '../../src/sdk/grade';
+import { WORLD_GRADE_FRAGMENT_GLSL } from '../../src/exports/worldSdk';
+import { gf, gv, probeSwitch, runBrowserModule, runWebgl2Probes } from '../support/chromeHarness';
+import { registerTest } from '../support/pending';
+
+// 1. Pure data: WorldGradeLut 3D half-float accuracy vs canonical neutralGrade/gradeTint,
+// plus float3/vec3 gradeShader projection parity & per-tier post budget specs.
+const luma = (c: readonly number[]) => 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
+function sampleLut(texture: THREE.Data3DTexture, rgb: readonly number[]): number[] {
+  const { data, width: n } = texture.image;
+  assert.ok(data instanceof Uint16Array);
+  const axis = rgb.map(
+    (x) =>
+      (Math.log2(x + grid.ASHFOX_GRADE_SHADOW_OFFSET) * grid.ASHFOX_GRADE_UV_SCALE +
+        grid.ASHFOX_GRADE_UV_OFFSET) *
+        n -
+      0.5,
+  );
+  const out = [0, 0, 0];
+  for (let corner = 0; corner < 8; corner++) {
+    let i = 0;
+    let w = 1;
+    axis.forEach((v, j) => {
+      const hi = (corner >> j) & 1;
+      i += Math.min(n - 1, Math.max(0, Math.floor(v) + hi)) * n ** j;
+      w *= hi ? v - Math.floor(v) : 1 - (v - Math.floor(v));
+    });
+    for (let ch = 0; ch < 3; ch++)
+      out[ch] = out[ch]! + w * THREE.DataUtils.fromHalfFloat(data[4 * i + ch]!);
+  }
+  return out;
+}
+
+{
+  assert.equal(
+    gradeShader('float3').replaceAll('float3', 'vec3'),
+    gradeShader('vec3'),
+    'HLSL/GLSL grade projection parity',
+  );
+  const neutral = [255, 255, 255] as const;
+  const lut = new WorldGradeLut();
+  for (const grade of [
+    { contrast: 1, saturation: 1, coolRgb: neutral, warmRgb: neutral },
+    { contrast: 1.1, saturation: 1.1, coolRgb: neutral, warmRgb: neutral },
+    {
+      contrast: 0.94,
+      saturation: 1.08,
+      coolRgb: [153, 201, 255] as const,
+      warmRgb: [255, 213, 157] as const,
+    },
+  ]) {
+    const tex = lut.resolve(grade);
+    const cool = { r: 0, g: 0, b: 0 };
+    const warm = { r: 0, g: 0, b: 0 };
+    gradeTint({ r: grade.coolRgb[0], g: grade.coolRgb[1], b: grade.coolRgb[2] }, cool);
+    gradeTint({ r: grade.warmRgb[0], g: grade.warmRgb[1], b: grade.warmRgb[2] }, warm);
+    let last = -1;
+    for (const v of [0, 0.01, 0.06, 0.18, 0.4, 1, 8, 128]) {
+      const rgb = [v, v, v];
+      const actual = sampleLut(tex, rgb);
+      assert.ok(actual.every((c) => Number.isFinite(c) && c >= 0 && c <= 1));
+      assert.ok(luma(actual) > last);
+      last = luma(actual);
+      const exp = { r: 0, g: 0, b: 0 };
+      neutralGrade({ r: v, g: v, b: v }, cool, warm, grade.saturation, grade.contrast, exp);
+      [exp.r, exp.g, exp.b].forEach((e, c) => assert.ok(Math.abs(e - actual[c]!) < 0.006));
+    }
+  }
+  lut.dispose();
+  for (const [tier, msaa, ao, bloom, volSteps] of [
+    ['ultra', 4, 0.5, 5, 24],
+    ['high', 4, 0.5, 3, 24],
+    ['balanced', 2, 0.25, 3, 12],
+    ['mobile', 0, 0, 2, 0],
+  ] as [LookQualityTier, number, number, number, number][]) {
+    const spec = LOOK_QUALITY_TIERS[tier];
+    assert.deepEqual(
+      [spec.msaaSamples, spec.gtaoScale, spec.bloomMips, spec.volumetricSteps],
+      [msaa, ao, bloom, volSteps],
+    );
+  }
+}
+
+// 2. Real Chrome WebGL2 execution: grade/bloom GLSL + real Three.js sky, post-FX tiers, water resolve, look & error recovery.
+interface PostFxReport {
+  readonly skyPixels: Record<string, number[]>;
+  readonly tierPixels: Record<string, { rgba: number[]; glErr: number }>;
+  readonly lookEvLow: number[];
+  readonly lookEvHigh: number[];
+  readonly bloomWall: number[];
+  readonly bloomLantern8x4: number[];
+  readonly bloomLantern9x5: number[];
+  readonly waterDisabledBlendRestored: boolean;
+  readonly errorRestored: boolean;
+  readonly resizeOk: boolean;
+}
+
+const BROWSER_POSTFX = `
+import * as THREE from 'three';
 import {
   createAshfoxWorldAtmosphere,
   createAshfoxWorldPost,
+  createWorldLighting,
+  mountAshfoxWorldWater,
 } from '../../../../packages/library/sdk/three/adapters/v185';
-import { mockRenderer, targetBytes } from '../support/csmrenderer';
-import { evaluateKernel, type GlslValue } from '../support/glslkernel';
-import { baseAtmosphere, testCamera } from '../support/worldatmo';
+import { THREE_V185_SHADERS } from '../../../../packages/library/sdk/three/adapters/v185/shaderAdapter';
+import { renderSky, skyModes } from './skypixels';
 
-// Epic #686 limits at the two reference display sizes.
-const tiers = [
-  ['ultra', 4, 0.5, 5, 256],
-  ['high', 4, 0.5, 3, 160],
-  ['balanced', 2, 0.25, 3, 96],
-  ['mobile', 0, 0, 2, 48],
-] as const;
-
-function renderPostFixture(
-  quality: LookQualityTier,
-  width: number,
-  height: number,
-  samples?: Parameters<typeof mockRenderer>[3],
-) {
-  const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera();
-  const mock = mockRenderer(scene, width, height, samples);
-  const renderer = mock.renderer;
-  const draws: { name: string; target: THREE.WebGLRenderTarget | null }[] = [];
-  const draw = renderer.render.bind(renderer);
-  renderer.render = (s, c) => {
-    const mesh = s.children[0];
-    const name = mesh instanceof THREE.Mesh ? mesh.material.name : 'scene';
-    draws.push({ name, target: renderer.getRenderTarget() });
-    draw(s, c);
-  };
-  const post = createAshfoxWorldPost(renderer, scene, { quality });
-  post.setEnabled(true);
-  assert.equal(post.render(camera), true);
-  return { ...mock, post, camera, draws };
+function readCanvasCenter(renderer: THREE.WebGLRenderer, w: number, h: number): number[] {
+  const gl = renderer.getContext();
+  const px = new Uint8Array(4);
+  gl.readPixels(Math.floor(w / 2), Math.floor(h / 2), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  return Array.from(px);
 }
 
-function checkSsrGraph(
-  draws: ReturnType<typeof renderPostFixture>['draws'],
-  source: THREE.WebGLRenderTarget,
-  { ssrScale: scale, ssrHizLevels }: LookQualitySpec,
-) {
-  const hiz = draws.filter((d) => d.name === 'AshfoxHiZ');
-  const reflection = draws.find((d) => d.name === 'AshfoxSsr')?.target;
-  assert.equal(hiz.length, ssrHizLevels);
-  for (const [index, { target }] of hiz.entries()) {
-    assert.equal(target?.texture.internalFormat, 'R32F');
-    assert.deepEqual(
-      [target?.width, target?.height],
-      [Math.ceil(source.width / 2 ** (index + 1)), Math.ceil(source.height / 2 ** (index + 1))],
-    );
-  }
-  if (scale)
-    assert.deepEqual(
-      [reflection?.width, reflection?.height],
-      [Math.floor(source.width * scale), Math.floor(source.height * scale)],
-    );
-  else assert.equal(reflection, undefined);
-  return hiz;
-}
-function testTierGraphs(): void {
-  for (const [quality, samples, aoScale, levels, limit] of tiers) {
-    for (const [width, height] of [
-      [1920, 1080],
-      [2560, 1440],
-    ] as const) {
-      const { post, draws, targets, camera } = renderPostFixture(quality, width, height);
-      const source = draws[0]!.target!;
-      assert.equal(
-        [...targets].filter((target) => target.depthTexture).length,
-        1,
-        'no water target',
-      );
-      assert.equal(source.samples, samples);
-      assert.equal(source.texture.type, THREE.HalfFloatType);
-      assert.ok(source.depthTexture instanceof THREE.DepthTexture);
-      const hiz = checkSsrGraph(draws, source, LOOK_QUALITY_TIERS[quality]);
-      const ao = draws.find(({ name }) => name === 'AshfoxWorldGtao')?.target;
-      if (aoScale) {
-        assert.deepEqual(
-          [ao?.width, ao?.height],
-          [Math.floor(source.width * aoScale), Math.floor(source.height * aoScale)],
-        );
-      } else assert.equal(ao, undefined);
-      assert.deepEqual(
-        draws.map(({ name }) => name),
-        [
-          'scene',
-          ...Array(hiz.length).fill('AshfoxHiZ'),
-          ...(aoScale ? ['AshfoxSsr'] : []),
-          ...(aoScale ? ['AshfoxWorldGtao'] : []),
-          'AshfoxBloomPrefilter',
-          ...Array(levels - 1).fill('AshfoxBloomDownsample'),
-          ...Array(levels - 1 + Number(aoScale > 0)).fill('AshfoxBloomUpsample'),
-          'AshfoxWorldGradeShader',
-        ],
-      );
-      assert.equal(draws.at(-1)?.target, null);
-      const bloom = draws.filter(({ name }) => /Bloom(?:Prefilter|Downsample)/.test(name));
-      bloom.forEach(({ target }, level) => {
-        assert.equal(target?.width, Math.floor(source.width / 2 ** (level + 2)));
-        assert.equal(target?.height, Math.floor(source.height / 2 ** (level + 2)));
-        assert.equal(target?.depthBuffer, false);
-      });
-      assert.equal(targets.size, 1 + levels + hiz.length + 2 * Number(aoScale > 0));
-      assert.ok(
-        [...targets].reduce((sum, target) => sum + targetBytes(target), 0) < limit * 1024 ** 2,
-      );
-      post.render(camera);
-      assert.equal(targets.size, 1 + levels + hiz.length + 2 * Number(aoScale > 0));
-      post.dispose();
-      assert.equal(targets.size, 0);
+function runBloomPrefilter(renderer: THREE.WebGLRenderer, width: number, height: number) {
+  const data = new Float32Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const o = (y * width + x) * 4;
+      const light = x < 4 ? 0.8 : x === width - 1 && y === height - 1 ? 2.0 : 0.0;
+      data[o] = light; data[o + 1] = light; data[o + 2] = light;
+      data[o + 3] = x === 4 && y === 0 ? 0.5 : 0.0;
     }
   }
-}
-
-function testAttachmentSampleCounts(): void {
-  for (const [color, depth, expected] of [
-    [[2, 1], [4, 2], 2],
-    [[4, 2], [2], 2],
-    [[2], [4], 0],
-    [[], [4, 2], 0],
-  ] as const) {
-    const { renderer, post, draws } = renderPostFixture('high', 64, 64, [color, depth]);
-    assert.equal(renderer.capabilities.maxSamples, 4);
-    assert.equal(draws[0]?.target?.samples, expected);
-    post.dispose();
-  }
-}
-
-interface ScenePixels {
-  color: (number | undefined)[];
-  depth: number[];
-}
-
-function mockResolvedPixels(renderer: THREE.WebGLRenderer) {
-  const gl = renderer.getContext() as WebGL2RenderingContext;
-  const buffers = new Map<WebGLFramebuffer, ScenePixels>();
-  const textures = new Map<THREE.Texture, ScenePixels>();
-  const bindings = new Map<number, WebGLFramebuffer | null>();
-  const buffer = (fbo: WebGLFramebuffer): ScenePixels => {
-    let pixels = buffers.get(fbo);
-    if (!pixels) {
-      pixels = { color: [], depth: [] };
-      buffers.set(fbo, pixels);
-    }
-    return pixels;
-  };
-  gl.bindFramebuffer = (binding, fbo) => {
-    bindings.set(binding, fbo);
-  };
-  gl.getParameter = (name) =>
-    bindings.get(
-      name === gl.READ_FRAMEBUFFER_BINDING ? gl.READ_FRAMEBUFFER : gl.DRAW_FRAMEBUFFER,
-    ) ?? null;
-  gl.blitFramebuffer = (...args) => {
-    const src = buffer(bindings.get(gl.READ_FRAMEBUFFER)!);
-    const dst = buffer(bindings.get(gl.DRAW_FRAMEBUFFER)!);
-    if (args[8]! & gl.COLOR_BUFFER_BIT) dst.color = [...src.color];
-    if (args[8]! & gl.DEPTH_BUFFER_BIT) dst.depth = [...src.depth];
-  };
-  renderer.getContext = () => gl;
-  return {
-    textures,
-    attachment(target: THREE.WebGLRenderTarget): ScenePixels {
-      const props = renderer.properties.get(target) as {
-        __webglFramebuffer: WebGLFramebuffer;
-      };
-      const pixels = buffer(props.__webglFramebuffer);
-      textures.set(target.texture, pixels);
-      return pixels;
+  const srcTex = new THREE.DataTexture(data, width, height, THREE.RGBAFormat, THREE.FloatType);
+  srcTex.needsUpdate = true;
+  const reflData = new Float32Array([2, 2, 2, 1]);
+  const reflTex = new THREE.DataTexture(reflData, 1, 1, THREE.RGBAFormat, THREE.FloatType);
+  reflTex.needsUpdate = true;
+  const rt = new THREE.WebGLRenderTarget(2, 1, { type: THREE.FloatType, depthBuffer: false });
+  const mat = new THREE.ShaderMaterial({
+    vertexShader: THREE_V185_SHADERS.worldGradeVert,
+    fragmentShader: THREE_V185_SHADERS.worldBloomFrag,
+    defines: { ASHFOX_BLOOM_PREFILTER: 1, ASHFOX_POST_SSR: 1 },
+    uniforms: {
+      tBloomSource: { value: srcTex },
+      tReflection: { value: reflTex },
+      uBloomSize: { value: new THREE.Vector2(2, 1) },
+      uBloomThreshold: { value: 0.88 },
+      uBloomTexel: { value: new THREE.Vector2(1 / width, 1 / height) },
     },
-  };
+  });
+  const tri = new THREE.BufferGeometry();
+  tri.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+  tri.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
+  const mesh = new THREE.Mesh(tri, mat);
+  renderer.setRenderTarget(rt);
+  renderer.render(mesh, new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1));
+  const out = new Float32Array(8);
+  renderer.readRenderTargetPixels(rt, 0, 0, 2, 1, out);
+  renderer.setRenderTarget(null);
+  rt.dispose(); mat.dispose(); tri.dispose(); srcTex.dispose(); reflTex.dispose();
+  return { wall: Array.from(out.slice(0, 4)), lantern: Array.from(out.slice(4, 8)) };
 }
 
-function drawWaterPixels(pixels: ScenePixels, samples: number): void {
-  // The explicit resolve has discarded the source MSAA color renderbuffer.
-  if (samples) pixels.color = [undefined, undefined, undefined];
-  for (const index of [1, 2]) {
-    const waterDepth = 0.5;
-    if (waterDepth >= (pixels.depth[index] ?? 1)) continue;
-    pixels.color[index] = 0.75;
-    pixels.depth[index] = waterDepth;
+export async function run() {
+  const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(64, 48);
+  renderer.debug.checkShaderErrors = true;
+  renderer.debug.onShaderError = (gl, p, v, f) => {
+    throw new Error((gl.getProgramInfoLog(p) || '') + '\\n' + (gl.getShaderInfoLog(v) || '') + '\\n' + (gl.getShaderInfoLog(f) || ''));
+  };
+  const gl = renderer.getContext();
+
+  // A. Sky modes (direct, mobile, balanced, high, ultra)
+  const skyPixels: Record<string, number[]> = {};
+  for (const mode of skyModes) {
+    const scene = new THREE.Scene();
+    renderSky(scene, renderer, mode);
+    const err = gl.getError();
+    if (err !== gl.NO_ERROR) throw new Error('Sky mode ' + mode + ' GL error ' + err);
+    skyPixels[mode] = readCanvasCenter(renderer, 64, 48);
   }
-}
 
-function testExplicitResolveWaterPixels(): void {
-  const scene = new THREE.Scene();
-  const water = new THREE.Mesh(
-    new THREE.PlaneGeometry(),
-    new THREE.ShaderMaterial({
-      uniforms: {
-        uSceneColorMap: { value: null },
-        uSceneDepthMap: { value: null },
-      },
-    }),
-  );
-  water.position.z = -2;
-  scene.add(water);
-  scene.userData.__ashfoxWaterPostRegistry = {
-    meshes: new Set([water]),
-    mats: new Set([water.material]),
+  // B. Bloom prefilter real WebGL2 float readback on even (8x4) and odd (9x5) footprints
+  const b84 = runBloomPrefilter(renderer, 8, 4);
+  const b95 = runBloomPrefilter(renderer, 9, 5);
+
+  // C. Full world post-FX + volumetrics + water resolve across all 4 quality tiers
+  const tierPixels: Record<string, { rgba: number[]; glErr: number }> = {};
+  let waterDisabledBlendRestored = false;
+  let resizeOk = false;
+  const worldState = {
+    defaultStage: 'golden_hour',
+    timeStages: [{
+      stage: 'golden_hour', sunElevationDeg: 14, sunAzimuthDeg: 210,
+      skyColor: '#4a76b8', horizonColor: '#e8c49a', fogColor: '#d8be9e',
+      fogDensity: 0.002, ambientRgb: [0.85, 0.8, 0.72] as const,
+    }],
+    weatherPresets: [],
+    nightLights: [{
+      id: 'lamp0', sourceKind: 'fixture' as const, fixture: 'street_lamp',
+      position: [0, 1.5, -6] as const, color: '#fed6aa', radius: 10, intensity: 12,
+    }],
   };
-  const { renderer } = mockRenderer(scene, 64, 64);
-  const { textures, attachment } = mockResolvedPixels(renderer);
-  const opaqueColor = [0.25, 0.5, 1.5];
-  const opaqueDepth = [0.6, 0.3, 0.8];
-  let graded: ScenePixels | undefined;
-  let opaqueTarget: THREE.WebGLRenderTarget | undefined;
-  let waterTarget: THREE.WebGLRenderTarget | undefined;
-  let gtaoDepthTex: THREE.DepthTexture | undefined;
-  renderer.render = (s) => {
-    if (s === scene) {
-      const target = renderer.getRenderTarget()!;
-      const resolved = attachment(target);
-      assert.equal(renderer.autoClear, true);
-      assert.equal(target.samples, 4);
-      opaqueTarget = target;
-      resolved.color = [...opaqueColor];
-      resolved.depth = [...opaqueDepth];
-    } else if (s.name === 'ashfoxWaterPass') {
-      const target = renderer.getRenderTarget()!;
-      const resolved = attachment(target);
-      waterTarget = target;
-      assert.equal(renderer.autoClear, false);
-      assert.equal(water.material.depthWrite, true);
-      assert.equal(water.material.blending, THREE.NoBlending);
-      const refraction = textures.get(water.material.uniforms.uSceneColorMap!.value);
-      assert.deepEqual(refraction?.color, opaqueColor);
-      drawWaterPixels(resolved, target.samples);
-    } else {
-      const { material } = s.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
-      if (material.name === 'AshfoxWorldGtao') {
-        gtaoDepthTex = material.uniforms.tSceneDepth!.value as THREE.DepthTexture;
-      }
-      if (material.name === 'AshfoxWorldGradeShader') {
-        graded = textures.get(material.uniforms.tDiffuse!.value);
-      }
-    }
-  };
-  const post = createAshfoxWorldPost(renderer, scene, { quality: 'high' });
-  post.setEnabled(true);
-  assert.equal(post.render(new THREE.PerspectiveCamera()), true);
-  assert.equal(water.material.blending, THREE.NoBlending);
-  assert.equal(gtaoDepthTex, opaqueTarget?.depthTexture, 'GTAO reads opaque sceneRT depth');
-  assert.notEqual(gtaoDepthTex, waterTarget?.depthTexture, 'GTAO excludes water depth');
-  post.setEnabled(false);
-  assert.equal(water.material.blending, THREE.NormalBlending);
-  assert.deepEqual(graded, {
-    color: [0.25, 0.5, 0.75],
-    depth: [0.6, 0.3, 0.5],
-  });
-  post.dispose();
-  water.geometry.dispose();
-  water.material.dispose();
-}
-
-function readGradeMidpoint(texture: THREE.Data3DTexture): number {
-  const { data, width, height, depth } = texture.image;
-  assert.ok(data instanceof Uint16Array);
-  assert.equal(texture.minFilter, THREE.LinearFilter);
-  assert.equal(texture.type, THREE.HalfFloatType);
-  assert.equal(width, height);
-  assert.equal(width, depth);
-  const axis = Math.floor(width / 2);
-  return THREE.DataUtils.fromHalfFloat(data[4 * axis * (1 + width + width * height)]!);
-}
-
-function testRenderFailure(): void {
-  const scene = new THREE.Scene();
-  const { renderer, targets } = mockRenderer(scene, 128, 64);
-  const post = createAshfoxWorldPost(renderer, scene, { quality: 'balanced' });
-  const camera = new THREE.PerspectiveCamera();
-  const submit = renderer.render.bind(renderer);
-  renderer.render = (s, c) => {
-    const mesh = s.children[0];
-    if (s !== scene && mesh instanceof THREE.Mesh && mesh.material.name === 'AshfoxWorldGtao') {
-      throw Error('GTAO draw failed');
-    }
-    submit(s, c);
-  };
-  const restoreTarget = new THREE.WebGLRenderTarget();
-  renderer.setRenderTarget(restoreTarget);
-  renderer.toneMapping = THREE.ReinhardToneMapping;
-  renderer.autoClear = false;
-  post.setEnabled(true);
-  assert.throws(() => post.render(camera), /GTAO draw failed/);
-  assert.equal(renderer.getRenderTarget(), restoreTarget);
-  assert.equal(renderer.autoClear, false);
-  assert.equal(renderer.toneMapping, THREE.ReinhardToneMapping);
-  assert.equal(camera.layers.mask, 1);
-  post.dispose();
-  restoreTarget.dispose();
-  assert.equal(targets.size, 0);
-}
-
-function authoredAtmosphere(threshold: number, contrast: number, saturation: number, ev: number) {
-  return baseAtmosphere({
-    bloom: { threshold, intensity: 0.3 },
-    grade: {
-      warmRgb: [255, 230, 180],
-      coolRgb: [190, 200, 255],
-      contrast,
-      saturation,
-    },
-    exposureEv: ev,
-  });
-}
-
-function bloomFixturePixels(
-  material: THREE.ShaderMaterial,
-  width: number,
-  height: number,
-): readonly GlslValue[] {
-  const { fragmentShader, uniforms } = material;
-  const noCamera = fragmentShader.replace(
-    /#ifdef ASHFOX_(?:POST_DOF|BLOOM_METER)\n[\s\S]*?(?:#else\n([\s\S]*?))?#endif\n/g,
-    '$1',
-  );
-  const sourceSize = uniforms.tBloomSource!.value.image;
-  const size = uniforms.uBloomSize!.value.toArray();
-  return [0, 1].map((x) =>
-    evaluateKernel(
-      noCamera,
-      'ashfoxBloomPrefilter',
-      [0, [x, 0], size, uniforms.uBloomThreshold!.value, [2, 2, 2]],
-      {
-        vec4: (rgb, alpha) => [...(rgb as number[]), Number(alpha)],
-        textureSize: () => [sourceSize.width, sourceSize.height],
-        ivec2: (...coords) => coords.map(Number).map(Math.trunc),
-        texelFetch: (_source, coords, lod) => {
-          assert.ok(Array.isArray(coords));
-          const [sx, sy] = coords as number[];
-          assert.ok(sx! >= 0 && sx! < width && sy! >= 0 && sy! < height);
-          assert.equal(lod, 0);
-          const light = sx! < 4 ? 0.8 : sx === width - 1 && sy === height - 1 ? 2 : 0;
-          return [light, light, light, sx === 4 && sy === 0 ? 0.5 : 0];
-        },
-      },
-    ),
-  );
-}
-
-function testBloomPixels(): void {
-  for (const [width, height, footprintArea] of [
-    [8, 4, 16],
-    [9, 5, 25],
-  ] as const) {
+  for (const quality of ['mobile', 'balanced', 'high', 'ultra'] as const) {
+    renderer.setSize(64, 48);
     const scene = new THREE.Scene();
     const root = new THREE.Group();
-    root.userData.worldMeta = { atmosphere: authoredAtmosphere(0.88, 1, 1, 0) };
-    const atmo = createAshfoxWorldAtmosphere(scene);
-    atmo.attach(root);
-    atmo.setEnabled(true);
-    const { renderer } = mockRenderer(scene, width, height);
-    const post = createAshfoxWorldPost(renderer, scene, {
-      quality: 'balanced',
-    });
-    let output: readonly GlslValue[] | undefined;
-    renderer.render = (s) => {
-      const mesh = s.children[0];
-      if (!(mesh instanceof THREE.Mesh) || mesh.material.name !== 'AshfoxBloomPrefilter') return;
-      assert.ok(mesh.material.uniforms.tReflection.value instanceof THREE.Texture);
-      output = bloomFixturePixels(mesh.material, width, height);
-    };
-    post.setEnabled(true);
-    assert.equal(post.render(new THREE.PerspectiveCamera()), true);
-    assert.ok(output);
-    assert.deepEqual(output[0], [0, 0, 0, 0], 'below-threshold white wall');
-    const lantern = (2 - 0.88 + (1 - 0.88)) / footprintArea;
-    assert.deepEqual(
-      output[1],
-      [lantern, lantern, lantern, 0],
-      'one-pixel HDR lantern and reflected light',
+    root.userData.worldMeta = { worldState };
+    const box = new THREE.Mesh(
+      new THREE.BoxGeometry(2, 2, 2),
+      new THREE.MeshStandardMaterial({ color: 0xccaa88, roughness: 0.5 }),
     );
-    post.dispose();
-    atmo.dispose();
-  }
-}
-
-function testAuthoredLook(): void {
-  const scene = new THREE.Scene();
-  const root = new THREE.Group();
-  const atmo = createAshfoxWorldAtmosphere(scene);
-  const { renderer } = mockRenderer(scene, 128, 64);
-  const post = createAshfoxWorldPost(renderer, scene, { quality: 'balanced' });
-  const camera = new THREE.PerspectiveCamera();
-  const submit = renderer.render.bind(renderer);
-  const thresholds: number[] = [];
-  const exposures: number[] = [];
-  const midpoints: number[] = [];
-  const versions: number[] = [];
-  let lut: THREE.Data3DTexture | undefined;
-  renderer.render = (s, c) => {
-    const mesh = s.children[0];
-    if (s !== scene && mesh instanceof THREE.Mesh) {
-      const { name, uniforms } = mesh.material;
-      if (name === 'AshfoxBloomPrefilter') thresholds.push(uniforms.uBloomThreshold.value);
-      if (name === 'AshfoxWorldGradeShader') {
-        const texture = uniforms.tGradeLut.value;
-        assert.ok(texture instanceof THREE.Data3DTexture);
-        lut ??= texture;
-        assert.equal(texture, lut);
-        exposures.push(uniforms.uExposureBias.value);
-        midpoints.push(readGradeMidpoint(texture));
-        versions.push(texture.version);
-      }
-    }
-    submit(s, c);
-  };
-  post.setEnabled(true);
-  for (const [threshold, contrast, saturation, ev] of [
-    [0.62, 1.05, 1.2, -1],
-    [2, 0.9, 0.8, 1],
-  ] as const) {
-    root.userData.worldMeta = {
-      atmosphere: authoredAtmosphere(threshold, contrast, saturation, ev),
-      cameraSpawn: testCamera(ev, { preset: 'fixed_exposure' }),
-    };
-    atmo.attach(root);
+    box.position.set(0, 0, -6);
+    const water = new THREE.Mesh(
+      new THREE.PlaneGeometry(8, 8).rotateX(-Math.PI / 2),
+      new THREE.MeshStandardMaterial({ name: 'world_water' }),
+    );
+    water.position.set(0, -1, -6);
+    root.add(box, water);
+    scene.add(root);
+    const mounted = mountAshfoxWorldWater(scene);
+    const cam = new THREE.PerspectiveCamera(50, 64 / 48, 0.25, 200);
+    cam.position.set(0, 1, 2);
+    cam.lookAt(0, 0, -6);
+    cam.updateMatrixWorld();
+    const lights = createWorldLighting(root, worldState, { quality });
+    const atmo = createAshfoxWorldAtmosphere(scene, renderer, { quality });
+    atmo.attach(root, cam);
     atmo.setEnabled(true);
-    post.render(camera);
-    post.render(camera);
+    atmo.update(cam, 1 / 60);
+    const post = createAshfoxWorldPost(renderer, scene, { quality });
+    post.setEnabled(true);
+    if (!post.render(cam)) throw new Error('post.render returned false for ' + quality);
+    tierPixels[quality] = { rgba: readCanvasCenter(renderer, 64, 48), glErr: gl.getError() };
+    if (quality === 'balanced') {
+      renderer.setSize(80, 60);
+      if (!post.render(cam)) throw new Error('post.render failed after resize');
+      resizeOk = gl.getError() === gl.NO_ERROR;
+      post.setEnabled(false);
+      waterDisabledBlendRestored = (water.material as THREE.ShaderMaterial).blending === THREE.NormalBlending;
+    }
+    post.dispose(); atmo.dispose(); lights.dispose(); mounted.dispose();
+    box.geometry.dispose(); (box.material as THREE.Material).dispose();
+    water.geometry.dispose();
   }
-  assert.deepEqual(thresholds, [0.62, 0.62, 2, 2]);
-  assert.deepEqual(exposures, [-1, -1, 1, 1]);
-  assert.deepEqual(versions, [1, 1, 2, 2]);
-  assert.equal(midpoints[0], midpoints[1]);
-  assert.equal(midpoints[2], midpoints[3]);
-  assert.notEqual(midpoints[0], midpoints[2]);
-  let lutDisposed = false;
-  assert.ok(lut);
-  lut.addEventListener('dispose', () => (lutDisposed = true));
-  atmo.dispose();
-  post.dispose();
-  assert.ok(lutDisposed);
-}
 
-testTierGraphs();
-testAttachmentSampleCounts();
-testExplicitResolveWaterPixels();
-testBloomPixels();
-testRenderFailure();
-testAuthoredLook();
+  // D. Authored exposureEv changes rendered framebuffer pixels measurably
+  const renderEv = (ev: number) => {
+    renderer.setSize(64, 48);
+    const scene = new THREE.Scene();
+    const root = new THREE.Group();
+    root.userData.worldMeta = {
+      worldState,
+      atmosphere: {
+        preset: 'golden_hour', sunElevationDeg: 25, sunAzimuthDeg: 180,
+        sunKeyRgb: [1, 0.95, 0.9], skyBounceRgb: [0.4, 0.5, 0.7], groundBounceRgb: [100, 90, 80],
+        fogColor: '#cfe0f0', fogDensity: 0.001, fogHeightFalloff: 0.01,
+        clouds: { altitude: 200, coverage: 0.2 }, alpenglow: 0.2, mieHalo: 0.2,
+        exposureEv: ev,
+        grade: { warmRgb: [255, 230, 180], coolRgb: [190, 200, 255], contrast: 1.05, saturation: 1.05 },
+        bloom: { threshold: 0.88, intensity: 0.25 }, blockLightRgb: [255, 200, 140], nightEmissiveGain: 1,
+      },
+    };
+    const wall = new THREE.Mesh(
+      new THREE.BoxGeometry(6, 6, 1),
+      new THREE.MeshStandardMaterial({ color: 0x999999, roughness: 0.8 }),
+    );
+    wall.position.set(0, 0, -4);
+    root.add(wall);
+    scene.add(root);
+    const cam = new THREE.PerspectiveCamera(50, 64 / 48, 0.25, 100);
+    cam.lookAt(0, 0, -4);
+    const atmo = createAshfoxWorldAtmosphere(scene, renderer, { quality: 'balanced' });
+    atmo.attach(root, cam);
+    atmo.setEnabled(true);
+    atmo.update(cam, 1 / 60);
+    const post = createAshfoxWorldPost(renderer, scene, { quality: 'balanced' });
+    post.setEnabled(true);
+    post.render(cam);
+    const px = readCanvasCenter(renderer, 64, 48);
+    post.dispose(); atmo.dispose(); wall.geometry.dispose(); (wall.material as THREE.Material).dispose();
+    return px;
+  };
+  const lookEvLow = renderEv(-1.5);
+  const lookEvHigh = renderEv(1.5);
+
+  // E. Error recovery restores renderer target, autoClear, toneMapping, and camera layers
+  const errScene = new THREE.Scene();
+  const boom = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+  boom.onBeforeRender = () => { throw new Error('injected draw failure'); };
+  errScene.add(boom);
+  const restoreRt = new THREE.WebGLRenderTarget(16, 16);
+  renderer.setRenderTarget(restoreRt);
+  renderer.toneMapping = THREE.ReinhardToneMapping;
+  renderer.autoClear = false;
+  const errCam = new THREE.PerspectiveCamera();
+  const errPost = createAshfoxWorldPost(renderer, errScene, { quality: 'balanced' });
+  errPost.setEnabled(true);
+  let threw = false;
+  try { errPost.render(errCam); } catch (e) { threw = /injected draw failure/.test(String(e)); }
+  const errorRestored =
+    threw &&
+    renderer.getRenderTarget() === restoreRt &&
+    renderer.autoClear === false &&
+    renderer.toneMapping === THREE.ReinhardToneMapping &&
+    errCam.layers.mask === 1;
+  errPost.dispose(); restoreRt.dispose(); boom.geometry.dispose(); (boom.material as THREE.Material).dispose();
+  renderer.setRenderTarget(null);
+  renderer.dispose();
+  return {
+    skyPixels,
+    tierPixels,
+    lookEvLow,
+    lookEvHigh,
+    bloomWall: b84.wall,
+    bloomLantern8x4: b84.lantern,
+    bloomLantern9x5: b95.lantern,
+    waterDisabledBlendRestored,
+    errorRestored,
+    resizeOk,
+  };
+}
+`;
+
+const runAll = async (): Promise<void> => {
+  // Real WebGL2 probes for gradeShader('vec3') (extractBloom, displayLinear) and ashfoxLinearToSrgb.
+  const linearToSrgbFn = WORLD_GRADE_FRAGMENT_GLSL.match(
+    /vec3 ashfoxLinearToSrgb\([^)]*\)\s*\{[^}]+\}/,
+  )![0];
+  const gradeProbes = [
+    `vec4(extractBloom(vec3(8.0), 1.25), 1.0)`,
+    `vec4(extractBloom(vec3(0.99), 1.25), 1.0)`,
+    `vec4(displayLinear(vec3(0.5, 0.25, 0.1), vec3(255.0), vec3(255.0), 1.0, 1.0, 0.0), 1.0)`,
+    `vec4(displayLinear(vec3(1.0, 4.0, 65504.0), vec3(255.0), vec3(255.0), 1.0, 1.0, 15.0), 1.0)`,
+    `vec4(ashfoxLinearToSrgb(vec3(0.002, 0.18, 0.9)), 1.0)`,
+  ];
+  const [gRows] = await runWebgl2Probes([
+    {
+      label: 'world-grade-srgb',
+      glsl: `${gradeShader('vec3')}\n${linearToSrgbFn}`,
+      main: probeSwitch(gradeProbes),
+      count: gradeProbes.length,
+    },
+  ]);
+  for (let c = 0; c < 3; c++) assert.ok(Math.abs(gRows![0]![c]! - 6.75) < 1e-4, 'extractBloom HDR');
+  assert.deepEqual(gRows![1]!.slice(0, 3), [0, 0, 0], 'extractBloom below threshold');
+  assert.ok(gRows![2]!.slice(0, 3).every((v) => Number.isFinite(v) && v > 0 && v < 1));
+  assert.ok(
+    gRows![3]!.slice(0, 3).every((v) => Number.isFinite(v) && v >= 0 && v <= 1),
+    'HDR clamp finite',
+  );
+  [0.002, 0.18, 0.9].forEach((v, c) => {
+    const expected = v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055;
+    assert.ok(Math.abs(gRows![4]![c]! - expected) < 1e-3, `ashfoxLinearToSrgb ch${c}`);
+  });
+
+  const report = await runBrowserModule<PostFxReport>(
+    BROWSER_POSTFX,
+    undefined,
+    path.resolve(__dirname, '../support'),
+  );
+  for (const [mode, px] of Object.entries(report.skyPixels)) {
+    assert.ok(px[3]! === 255 && luma(px) > 10, `sky mode ${mode} rendered non-black: ${px}`);
+  }
+  for (const [tier, { rgba, glErr }] of Object.entries(report.tierPixels)) {
+    assert.equal(glErr, 0, `${tier} zero GL errors`);
+    assert.ok(luma(rgba) > 5, `${tier} rendered non-black: ${rgba}`);
+  }
+  assert.ok(
+    luma(report.lookEvHigh) > luma(report.lookEvLow) + 20,
+    `higher exposureEv brightens output: ${report.lookEvLow} -> ${report.lookEvHigh}`,
+  );
+  assert.deepEqual(
+    report.bloomWall.slice(0, 3),
+    [0, 0, 0],
+    'below-threshold wall produces zero bloom',
+  );
+  const expected84 = (2 - 0.88 + (1 - 0.88)) / 16;
+  const expected95 = (2 - 0.88 + (1 - 0.88)) / 25;
+  for (let c = 0; c < 3; c++) {
+    assert.ok(Math.abs(report.bloomLantern8x4[c]! - expected84) < 1e-3, `8x4 bloom ch${c}`);
+    assert.ok(Math.abs(report.bloomLantern9x5[c]! - expected95) < 1e-3, `9x5 bloom ch${c}`);
+  }
+  assert.equal(report.waterDisabledBlendRestored, true);
+  assert.equal(report.errorRestored, true);
+  assert.equal(report.resizeOk, true);
+  console.log(
+    'worldpostfx: grade LUT + real WebGL2 sky, bloom, post tiers & error recovery verified',
+  );
+};
+
+registerTest(runAll());

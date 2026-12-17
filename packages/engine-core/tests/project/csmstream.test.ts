@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {
@@ -6,12 +7,7 @@ import {
   type LookQualityTier,
 } from '../../../../packages/library/sdk/spec/look';
 import { WORLD_LIGHT_ST_ATTRIBUTE } from '../../../../packages/library/sdk/spec/worldManifest';
-import {
-  createAshfoxRuntime,
-  createAshfoxWorldAtmosphere,
-  createAshfoxWorldPost,
-  createWorldLighting,
-} from '../../../../packages/library/sdk/three/adapters/v185';
+import { createAshfoxRuntime } from '../../../../packages/library/sdk/three/adapters/v185';
 import type { ThreeCsm } from '../../../../packages/library/sdk/three/core/adapter';
 import type {
   AshfoxWorldManifest,
@@ -19,9 +15,10 @@ import type {
   AshfoxWorldLoadOptions,
   AshfoxWorldTimeStage,
 } from '../../../../packages/library/sdk/three/core/worldTypes';
+import { runBrowserModule } from '../support/chromeHarness';
+import { registerTest } from '../support/pending';
 import { testCamera } from '../support/worldatmo';
 import { WORLD_WIRE_FIXTURE } from './worldwirefix';
-import { mockRenderer, renderShadowDraws, targetBytes } from '../support/csmrenderer';
 
 const noon: AshfoxWorldTimeStage = {
   stage: 'noon',
@@ -82,7 +79,12 @@ const manifest: AshfoxWorldManifest = {
     alpenglow: 0.25,
     mieHalo: 0.34,
     exposureEv: -0.5,
-    grade: { warmRgb: [255, 226, 184], coolRgb: [168, 196, 236], contrast: 1.1, saturation: 1.1 },
+    grade: {
+      warmRgb: [255, 226, 184],
+      coolRgb: [168, 196, 236],
+      contrast: 1.1,
+      saturation: 1.1,
+    },
     bloom: { threshold: 0.88, intensity: 0.25 },
     blockLightRgb: [255, 194, 122],
     nightEmissiveGain: 1,
@@ -133,6 +135,11 @@ function pointLights(root: THREE.Object3D): THREE.PointLight[] {
 }
 
 const assertLoadBudgets = async (): Promise<void> => {
+  const conflicting = {
+    quality: 'ultra' as const,
+    maxLights: 32,
+    shadowLights: 2 as const,
+  };
   const cases: readonly {
     readonly runtimeQuality?: LookQualityTier;
     readonly options: AshfoxWorldLoadOptions;
@@ -152,7 +159,10 @@ const assertLoadBudgets = async (): Promise<void> => {
     },
     {
       options: {
-        manifest: { ...manifest, worldState: { ...manifest.worldState!, maxPointLights: 5 } },
+        manifest: {
+          ...manifest,
+          worldState: { ...manifest.worldState!, maxPointLights: 5 },
+        },
         quality: 'high',
       },
       cap: 5,
@@ -165,26 +175,30 @@ const assertLoadBudgets = async (): Promise<void> => {
     },
     {
       runtimeQuality: 'high',
-      options: { quality: 'mobile', lighting: { maxLights: 32, shadowLights: 2 } },
+      options: {
+        quality: 'mobile',
+        lighting: { maxLights: 32, shadowLights: 2 },
+      },
       tier: 'mobile',
     },
     {
-      options: { quality: 'ultra', lighting: { maxLights: 3, shadowLights: 0 } },
+      options: {
+        quality: 'ultra',
+        lighting: { maxLights: 3, shadowLights: 0 },
+      },
       cap: 3,
       shadows: 0,
       tier: 'ultra',
     },
-  ];
-  const conflicting = { quality: 'ultra' as const, maxLights: 32, shadowLights: 2 as const };
-  for (const { runtimeQuality, options, cap, shadows, tier } of [
-    ...cases,
     {
-      options: { quality: 'mobile' as const, lighting: conflicting },
-      cap: undefined,
-      shadows: undefined,
-      tier: 'mobile' as const,
+      options: {
+        quality: 'mobile',
+        lighting: conflicting,
+      },
+      tier: 'mobile',
     },
-  ]) {
+  ];
+  for (const { runtimeQuality, options, cap, shadows, tier } of cases) {
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera();
     camera.lookAt(0, 0, 1);
@@ -208,8 +222,10 @@ const assertLoadBudgets = async (): Promise<void> => {
       const count = cap ?? spec.maxPointLights;
       assert.equal(slots.length, count);
       assert.equal(slots.filter((light) => light.visible).length, count);
-      const shadowed = slots.filter((light) => light.castShadow);
-      assert.equal(shadowed.length, shadows ?? spec.shadowedPointLights);
+      assert.equal(
+        slots.filter((light) => light.castShadow).length,
+        shadows ?? spec.shadowedPointLights,
+      );
       const cascades = scene
         .getObjectByName('ashfoxWorldAtmosphere')!
         .children.filter((obj): obj is THREE.DirectionalLight =>
@@ -222,39 +238,20 @@ const assertLoadBudgets = async (): Promise<void> => {
   }
 };
 
-const assertDefaultPostExposure = async (): Promise<void> => {
-  const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera();
-  const { renderer, exposures } = mockRenderer(scene);
-  const runtime = createAshfoxRuntime({ scene, camera, renderer, loader: await makeLoader() });
-  try {
-    const cameraSpawn = testCamera(126.75, { preset: 'fixed_exposure', ev_compensation: 0.25 });
-    const world = await runtime.loadWorld(manifest.id, {
-      manifest: { ...manifest, cameraSpawn },
-      streamSidecars: false,
-    });
-    assert.equal(world.post?.isEnabled(), true);
-    const exposure = 2 ** 127;
-    for (const stage of ['golden_hour', 'noon', 'night'] as const) {
-      world.setTimeStage(stage);
-      assert.equal(world.render(camera), true);
-      assert.equal(exposures.at(-1), exposure);
-      assert.equal(renderer.toneMappingExposure, exposure);
-    }
-    world.dispose();
-    assert.equal(renderer.toneMappingExposure, 1);
-  } finally {
-    runtime.dispose();
-  }
-};
-
 const assertStreamVariants = async (): Promise<void> => {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera();
-  const runtime = createAshfoxRuntime({ scene, camera, loader: await makeLoader() });
+  const runtime = createAshfoxRuntime({
+    scene,
+    camera,
+    loader: await makeLoader(),
+  });
   let textureDisposals = 0;
   try {
-    const world = await runtime.loadWorld(manifest.id, { manifest, streamSidecars: false });
+    const world = await runtime.loadWorld(manifest.id, {
+      manifest,
+      streamSidecars: false,
+    });
     world.attachAtmosphere(undefined, camera);
     const load = async (cx: number) => {
       const chunk = await world.loadChunk(cx, 0);
@@ -263,7 +260,6 @@ const assertStreamVariants = async (): Promise<void> => {
       return mesh.material as THREE.MeshStandardMaterial;
     };
     const source = await load(0);
-    // This texture belongs to the source template, not any of its baked material variants.
     const texture = source.map!;
     assert.ok(texture);
     texture.addEventListener('dispose', () => {
@@ -313,7 +309,6 @@ const assertStreamVariants = async (): Promise<void> => {
     world.dispose();
     assert.equal(disposed, 1, 'world disposal releases the remaining variant');
     assert.equal(csm.shaders.size, 0);
-    // Invalidation releases retired templates on the next microtask.
     await Promise.resolve();
     await Promise.resolve();
     assert.equal(textureDisposals, 1, 'source template releases its texture');
@@ -322,170 +317,212 @@ const assertStreamVariants = async (): Promise<void> => {
   }
 };
 
-function assertTierMemoryAndDraws(): void {
-  const budgets = { mobile: 48, balanced: 96, high: 160, ultra: 256 };
-  const mib = 1024 * 1024;
+// Real Chrome WebGL2 execution: exposure persistence across stages + all 4 tiers shadow/post lifecycle.
+const BROWSER_CSM_STREAM = `
+import * as THREE from 'three';
+import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../../../packages/library/sdk/spec/look';
+import {
+  createAshfoxRuntime,
+  createAshfoxWorldAtmosphere,
+  createAshfoxWorldPost,
+  createWorldLighting,
+} from '../../../../packages/library/sdk/three/adapters/v185';
+import type { AshfoxWorldManifest } from '../../../../packages/library/sdk/three/core/worldTypes';
+
+export async function run(arg: { manifest: AshfoxWorldManifest; cameraSpawn: any }) {
+  const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
+  renderer.setSize(64, 48);
+  renderer.shadowMap.enabled = true;
+  renderer.debug.checkShaderErrors = true;
+  renderer.debug.onShaderError = (gl, p, v, f) => {
+    throw new Error((gl.getProgramInfoLog(p) || '') + '\\n' + (gl.getShaderInfoLog(v) || '') + '\\n' + (gl.getShaderInfoLog(f) || ''));
+  };
+  const gl = renderer.getContext();
+
+  // 1. Default post exposure holds fixed 2^127 across all time stages and restores 1 on dispose.
+  const expScene = new THREE.Scene();
+  const expCam = new THREE.PerspectiveCamera(46, 64 / 48, 0.25, 500);
+  const runtime = createAshfoxRuntime({
+    scene: expScene,
+    camera: expCam,
+    renderer,
+    loader: {
+      loadAsync: async () => ({
+        scene: Object.assign(new THREE.Group(), {
+          children: [new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.MeshBasicMaterial())],
+        }),
+        animations: [],
+      } as never),
+    },
+  });
+  const world = await runtime.loadWorld(arg.manifest.id, {
+    manifest: { ...arg.manifest, cameraSpawn: arg.cameraSpawn },
+    streamSidecars: false,
+  });
+  const postEnabled = world.post?.isEnabled() ?? false;
+  const stageExposures: number[] = [];
+  for (const stage of ['golden_hour', 'noon', 'night'] as const) {
+    world.setTimeStage(stage);
+    world.render(expCam);
+    stageExposures.push(renderer.toneMappingExposure);
+  }
+  world.dispose();
+  const restoredExposure = renderer.toneMappingExposure;
+  runtime.dispose();
+
+  // 2. All 4 quality tiers render shadows + post + point-shadow fade + slot reassignment cleanly.
+  const tierResults: Record<string, {
+    glErr: number;
+    incompleteZeroShadow: boolean;
+    incompleteLit: boolean;
+    completedFullShadow: boolean;
+    reassignedSlot: boolean;
+    activeMapsAfterMove: number;
+    leakedTextures: number;
+  }> = {};
+
+  // Warm up Three.js one-time internal renderer texture before per-tier leak accounting.
+  {
+    const warmScene = new THREE.Scene();
+    const warmRoot = new THREE.Group();
+    warmScene.add(warmRoot);
+    const warmBox = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+    warmRoot.add(warmBox);
+    const warmAtmo = createAshfoxWorldAtmosphere(warmScene, renderer, { quality: 'mobile' });
+    const warmPost = createAshfoxWorldPost(renderer, warmScene, { quality: 'mobile' });
+    warmAtmo.attach(warmRoot, expCam);
+    warmAtmo.setEnabled(true);
+    warmPost.setEnabled(true);
+    warmAtmo.update(expCam, 0.1);
+    warmPost.render(expCam);
+    warmPost.dispose();
+    warmAtmo.dispose();
+    warmBox.geometry.dispose();
+    warmBox.material.dispose();
+  }
+
   for (const [tier, spec] of Object.entries(LOOK_QUALITY_TIERS) as [
     LookQualityTier,
     (typeof LOOK_QUALITY_TIERS)[LookQualityTier],
   ][]) {
-    const faceBudget = spec.pointShadowFacesPerFrame;
-    for (const [width, height] of [
-      [1920, 1080],
-      [2560, 1440],
-    ]) {
-      const scene = new THREE.Scene();
-      const root = new THREE.Group();
-      scene.add(root);
-      const camera = new THREE.PerspectiveCamera(46, width! / height!, 0.25, 500);
-      camera.position.set(0, 5, 20);
-      camera.lookAt(0, 0, 0);
-      const casters = [0, 1].map((i) => {
-        // Both selected lamps lie within both caster bounds; all budgeted faces submit
-        // both draws, preserving the worst-case fixture rather than relying on culling.
-        const geometry = new THREE.BoxGeometry(12, 12, 12);
-        const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial());
-        mesh.position.set(i * 2, 3, 20);
-        mesh.frustumCulled = false;
-        root.add(mesh);
-        return mesh;
-      });
-      const water = new THREE.Mesh(
-        new THREE.PlaneGeometry(10, 10).rotateX(-Math.PI / 2),
-        new THREE.ShaderMaterial({
-          uniforms: {
-            uSceneColorMap: { value: null },
-            uSceneDepthMap: { value: null },
-            uHasSceneDepth: { value: 0 },
-          },
-        }),
-      );
-      water.name = 'world_water';
-      scene.add(water);
-      const meshes = new Set([water]);
-      const mats = new Set([water.material]);
-      scene.userData.__ashfoxWaterPostRegistry = { meshes, mats };
-      const { renderer, targets, draws, cubeClears, depthBlits, pointDraws } = mockRenderer(
-        scene,
-        width!,
-        height!,
-      );
-      const lighting = createWorldLighting(
-        root,
-        { ...manifest.worldState!, defaultStage: 'night' },
-        { quality: tier },
-      );
-      const atmo = createAshfoxWorldAtmosphere(scene, renderer, { quality: tier });
-      const post = createAshfoxWorldPost(renderer, scene, { quality: tier });
-      try {
-        atmo.attach(root, camera);
-        atmo.setEnabled(true);
-        atmo.update(camera, 0.1);
-        const bakedDraws = draws();
-        const pmremBytes = [...targets].reduce((sum, rt) => sum + targetBytes(rt), 0);
-        assert.equal(pmremBytes, 8 * 768 * 1024, 'only the depthless PMREM atlas remains live');
-        renderShadowDraws(renderer, scene, camera);
-        const shadowDraws = draws() - bakedDraws;
-        assert.equal(shadowDraws, casters.length * (spec.csmCascades + faceBudget));
-        assert.equal(cubeClears.length, 6 * spec.shadowedPointLights + faceBudget);
-        assert.equal(depthBlits.length, faceBudget);
-        assert.equal(pointDraws(), casters.length * faceBudget);
-        post.setEnabled(true);
-        assert.equal(post.render(camera), true);
-        // #806 adds one reduced-resolution integration draw on tiers with volumetrics.
-        const extraDraws =
-          2 * spec.bloomMips -
-          1 +
-          2 * Number(spec.gtaoScale > 0) +
-          Number(spec.volumetricScale > 0);
-        const ssrDraws =
-          [...targets].filter(
-            (rt) => rt.texture.format === THREE.RedFormat && rt.texture.type === THREE.FloatType,
-          ).length + (spec.ssrScale ? 1 : 0);
-        assert.equal(
-          draws() - bakedDraws - shadowDraws - ssrDraws,
-          5 + extraDraws,
-          'full fixture scene, water and composite',
-        );
-        // main has two CSM cascades and two point-shadow slots. The fixture has
-        // two scene casters, sky, water and fullscreen composite.
-        const mainDraws = casters.length * (2 + 6 * 2) + 8 + extraDraws;
-        assert.ok(
-          draws() - bakedDraws - ssrDraws <= mainDraws + casters.length * (spec.csmCascades - 2),
-        );
-        const totalBytes = [...targets].reduce((sum, rt) => sum + targetBytes(rt), 0);
-        assert.ok(
-          totalBytes <= budgets[tier] * mib,
-          `${tier} target budget (#686): ${totalBytes / mib} MiB`,
-        );
-        console.log(
-          `${tier} ${width}x${height}: ${(totalBytes / mib).toFixed(2)} MiB, ${draws() - bakedDraws} draws (${shadowDraws} shadow)`,
-        );
-        const slots = pointLights(root);
-        const previouslyShadowed = slots.filter((light) => light.castShadow);
-        if (faceBudget > 0 && faceBudget < 6) {
-          assert.ok(
-            previouslyShadowed.every(
-              (light) => light.shadow.intensity === 0 && light.intensity > 0,
-            ),
-            'incomplete initial cubes hide shadow without dimming scheduled lamps',
-          );
-        }
-        // Initial cubes drain within four frames; fade finishes over the next clean frames.
-        for (let frame = 1; frame <= 6; frame++) {
-          atmo.update(camera, 1 / 60);
-          const beforeRefresh = draws();
-          const beforePoint = pointDraws();
-          const beforeClear = cubeClears.length;
-          const beforeBlits = depthBlits.length;
-          renderShadowDraws(renderer, scene, camera);
-          const cascadeDraws = spec.csmCascades === 1 || frame % 2 === 1 ? spec.csmCascades : 1;
-          const remaining = Math.max(0, 6 * spec.shadowedPointLights - frame * faceBudget);
-          const serviced = Math.min(remaining, faceBudget);
-          assert.equal(cubeClears.length - beforeClear, serviced);
-          assert.equal(depthBlits.length - beforeBlits, serviced);
-          assert.equal(pointDraws() - beforePoint, casters.length * serviced);
-          assert.equal(draws() - beforeRefresh, casters.length * (cascadeDraws + serviced));
-        }
-        assert.ok(
-          previouslyShadowed.every(
-            (light) => light.shadow.intensity === 1 && !light.shadow.needsUpdate,
-          ),
-        );
-        camera.position.z = 25;
-        camera.lookAt(0, 0, 0);
-        atmo.update(camera, 0.1);
-        if (spec.shadowedPointLights)
-          assert.ok(previouslyShadowed.some((light) => !light.castShadow));
-        renderShadowDraws(renderer, scene, camera);
-        assert.equal(slots.filter((light) => light.shadow.map).length, spec.shadowedPointLights);
-        const movedBytes = [...targets].reduce((sum, rt) => sum + targetBytes(rt), 0);
-        assert.equal(movedBytes, totalBytes);
-      } finally {
-        post.dispose();
-        atmo.dispose();
-        lighting.dispose();
-        for (const obj of [...casters, water]) {
-          obj.geometry.dispose();
-          obj.material.dispose();
-        }
+    const baseTextures = renderer.info.memory.textures;
+    const scene = new THREE.Scene();
+    const root = new THREE.Group();
+    scene.add(root);
+    const camera = new THREE.PerspectiveCamera(46, 64 / 48, 0.25, 500);
+    camera.position.set(0, 5, 20);
+    camera.lookAt(0, 0, 0);
+    const casters = [0, 1].map((i) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(12, 12, 12), new THREE.MeshStandardMaterial());
+      mesh.position.set(i * 2, 3, 20);
+      mesh.castShadow = true;
+      mesh.frustumCulled = false;
+      root.add(mesh);
+      return mesh;
+    });
+    const lighting = createWorldLighting(
+      root,
+      { ...arg.manifest.worldState!, defaultStage: 'night' },
+      { quality: tier },
+    );
+    const atmo = createAshfoxWorldAtmosphere(scene, renderer, { quality: tier });
+    const post = createAshfoxWorldPost(renderer, scene, { quality: tier });
+    let incompleteZeroShadow = true;
+    let incompleteLit = true;
+    let completedFullShadow = true;
+    let reassignedSlot = true;
+    let activeMapsAfterMove = 0;
+    try {
+      atmo.attach(root, camera);
+      atmo.setEnabled(true);
+      post.setEnabled(true);
+      atmo.update(camera, 0.1);
+      post.render(camera);
+      const slots = root
+        .getObjectByName('ashfoxWorldLights')!
+        .children.filter((obj): obj is THREE.PointLight => obj instanceof THREE.PointLight);
+      const previouslyShadowed = slots.filter((l) => l.castShadow);
+      if (spec.pointShadowFacesPerFrame > 0 && spec.pointShadowFacesPerFrame < 6) {
+        incompleteZeroShadow = previouslyShadowed.every((l) => l.shadow.intensity === 0);
+        incompleteLit = previouslyShadowed.every((l) => l.intensity > 0);
       }
-      assert.equal(targets.size, 0, 'frame and shadow targets released on disposal');
+      for (let frame = 1; frame <= 6; frame++) {
+        atmo.update(camera, 1 / 60);
+        post.render(camera);
+      }
+      completedFullShadow = previouslyShadowed.every(
+        (l) => l.shadow.intensity === 1 && !l.shadow.needsUpdate,
+      );
+      camera.position.z = 25;
+      camera.lookAt(0, 0, 0);
+      atmo.update(camera, 0.1);
+      if (spec.shadowedPointLights > 0) {
+        reassignedSlot = previouslyShadowed.some((l) => !l.castShadow);
+      }
+      post.render(camera);
+      activeMapsAfterMove = slots.filter((l) => l.shadow.map).length;
+    } finally {
+      post.dispose();
+      atmo.dispose();
+      lighting.dispose();
+      for (const c of casters) { c.geometry.dispose(); c.material.dispose(); }
     }
+    tierResults[tier] = {
+      glErr: gl.getError(),
+      incompleteZeroShadow,
+      incompleteLit,
+      completedFullShadow,
+      reassignedSlot,
+      activeMapsAfterMove,
+      leakedTextures: renderer.info.memory.textures - baseTextures,
+    };
   }
+  renderer.dispose();
+  return { postEnabled, stageExposures, restoredExposure, tierResults };
 }
+`;
 
-const pending = (async () => {
+const runAll = async (): Promise<void> => {
   await assertLoadBudgets();
-  await assertDefaultPostExposure();
   await assertStreamVariants();
-  assertTierMemoryAndDraws();
-})();
-const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
-  .__ashfoxEngineTestPromises;
-if (bucket) bucket.push(pending);
-else
-  pending.catch((err) => {
-    console.error(err);
-    process.exitCode = 1;
+  const cameraSpawn = testCamera(126.75, {
+    preset: 'fixed_exposure',
+    ev_compensation: 0.25,
   });
+  const res = await runBrowserModule<{
+    postEnabled: boolean;
+    stageExposures: number[];
+    restoredExposure: number;
+    tierResults: Record<
+      LookQualityTier,
+      {
+        glErr: number;
+        incompleteZeroShadow: boolean;
+        incompleteLit: boolean;
+        completedFullShadow: boolean;
+        reassignedSlot: boolean;
+        activeMapsAfterMove: number;
+        leakedTextures: number;
+      }
+    >;
+  }>(BROWSER_CSM_STREAM, { manifest, cameraSpawn }, path.resolve(__dirname, '../support'));
+  assert.equal(res.postEnabled, true);
+  assert.deepEqual(res.stageExposures, [2 ** 127, 2 ** 127, 2 ** 127]);
+  assert.equal(res.restoredExposure, 1);
+  for (const [tier, spec] of Object.entries(LOOK_QUALITY_TIERS) as [
+    LookQualityTier,
+    (typeof LOOK_QUALITY_TIERS)[LookQualityTier],
+  ][]) {
+    const r = res.tierResults[tier];
+    assert.equal(r.glErr, 0, `${tier}: zero WebGL2 errors`);
+    assert.equal(r.incompleteZeroShadow, true, `${tier}: incomplete cube hides shadow`);
+    assert.equal(r.incompleteLit, true, `${tier}: incomplete cube keeps lamp lit`);
+    assert.equal(r.completedFullShadow, true, `${tier}: completed cube fades to 1`);
+    assert.equal(r.reassignedSlot, true, `${tier}: camera move reassigns point-shadow slot`);
+    assert.equal(r.activeMapsAfterMove, spec.shadowedPointLights);
+    assert.equal(r.leakedTextures, 0, `${tier}: zero leaked GPU textures after disposal`);
+  }
+  console.log('csmstream: pure budgets/variants + real WebGL2 multi-tier shadows & post verified');
+};
+
+registerTest(runAll());

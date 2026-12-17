@@ -21,9 +21,8 @@ const engines = {
 
 function vectors() {
   const { Vector3 } = require('three');
-  const { reference: shared } = require('../../../support/watermotion');
+  const { evalWaterGerstner, WATER_MOTION_REFERENCE: shared } = require('../../../support/winding');
   const { seamSamples } = require('../../../support/waterjoins');
-  const { evalWaterGerstner } = require('../../../support/winding');
   function tangent(v, t, axis) {
     const point = (h) => new Vector3(...evalWaterGerstner({ ...v, [axis]: v[axis] + h }, t));
     return point(0.0001).sub(point(-0.0001));

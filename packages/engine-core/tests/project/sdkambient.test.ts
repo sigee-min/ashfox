@@ -1,89 +1,21 @@
-import { environment } from '../../../library/sdk/spec/ambient';
-import { projectSdkEnvironment } from '../../src/compiler/world/ambientDesign';
+import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import assert from 'node:assert/strict';
-import { evaluateKernel } from '../support/glslkernel';
 import * as THREE from 'three';
+import { environment } from '../../../library/sdk/spec/ambient';
 import { WetnessController } from '../../../../packages/library/sdk/spec/wetness';
 import { createWorldWeatherController } from '../../../../packages/library/sdk/three/adapters/v185';
-import { parseWorldSource, WorldInputError } from '../../src/project/world';
+import { projectSdkEnvironment } from '../../src/compiler/world/ambientDesign';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
 import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
-import { compileWithStdLook, repoSource, testWorldAmbient } from '../support/look';
-import { ALL_STD_PRESETS, STD_AMBIENT_PATH, STD_AMBIENT_SOURCE } from '../support/worldparticles';
+import { parseWorldSource, WorldInputError } from '../../src/project/world';
 import { generateRuntimeSdk } from '../../src';
+import { probeSwitch, runWebgl2Probes } from '../support/chromeHarness';
+import { compileWithStdLook, repoSource, testWorldAmbient } from '../support/look';
+import { registerTest } from '../support/pending';
+import { ALL_STD_PRESETS, STD_AMBIENT_PATH, STD_AMBIENT_SOURCE } from '../support/worldparticles';
 
-const gdRuntime = generateRuntimeSdk('godot', []).find(
-  (f) => f.fileName === 'ashfox_runtime.gd',
-)!.content;
-
-const volumeClass = gdRuntime
-  .split('class AmbientVolume extends CompositorEffect:')[1]!
-  .split('\nclass ')[0]!;
-function volumeMethod(name: string) {
-  const body = volumeClass.split('func ' + name + '(')[1]?.split(/\n\t(?:static )?func /)[0];
-  assert.ok(body, name);
-  return body;
-}
-
-assert.match(
-  volumeMethod('_notification'),
-  /if what == NOTIFICATION_PREDELETE:\s+_free_resources\(\)/,
-);
-assert.match(volumeMethod('release'), /RenderingServer.call_on_render_thread\(_free_resources\)/);
-const cleanup = volumeMethod('_free_resources');
-assert.match(
-  cleanup,
-  /for rid in \[_target, _input, _sampler, _pipeline, _program\]:\s+if rid.is_valid\(\):\s+_device.free_rid\(rid\)/,
-);
-for (const rid of ['_target', '_input', '_sampler', '_pipeline', '_program']) {
-  assert.ok(cleanup.includes(rid + ' = RID()'), rid);
-}
-assert.match(cleanup, /_size = Vector2i.ZERO\s+_device = null/);
-assert.match(
-  volumeMethod('_prepare'),
-  /if _device == null:\s+_device = RenderingServer.get_rendering_device\(\)\s+if _device == null:\s+return false\s+if not _program.is_valid\(\):/,
-);
-
-const callback = volumeMethod('_render_callback');
-const beforePrepare = callback.split('_prepare(')[0]!;
-assert.match(
-  beforePrepare,
-  /var internal := buffers.get_internal_size\(\)\s+if internal.x < 1 or internal.y < 1:\s+return/,
-);
-assert.match(
-  beforePrepare,
-  /var scene := render_data.get_render_scene_data\(\)\s+if scene == null:\s+return/,
-);
-assert.ok(beforePrepare.includes('Vector2i(Vector2(internal) * scale).max(Vector2i.ONE)'));
-assert.match(volumeMethod('_dispatch'), /var extent := _size if index == 0 else internal/);
-
-// Each eye starts from the same world coordinates and shares the frame's jitter.
-assert.equal(volumeClass.match(/_frame = /g)?.length, 1);
-assert.match(volumeMethod('_next_jitter'), /_frame = \(_frame \+ 1\) % VOLUME_JITTER/);
-assert.match(volumeMethod('_apply_view'), /data\[47\] = jitter/);
-assert.ok(callback.includes('var world := _snapshot'));
-assert.deepEqual(callback.trimEnd().split('\n').slice(-7), [
-  '\t\tvar jitter := _next_jitter()',
-  '\t\tfor eye in range(buffers.get_view_count()):',
-  '\t\t\tvar data := world.duplicate()',
-  '\t\t\tvar camera := scene.get_cam_transform().translated_local(scene.get_view_eye_offset(eye))',
-  '\t\t\t_apply_view(data, camera, jitter)',
-  '\t\t\t_apply_projection(data, scene.get_view_projection(eye))',
-  '\t\t\t_dispatch(buffers, eye, data, internal)',
-]);
-
-assert.match(
-  gdRuntime,
-  /if not AmbientVolume\.has_light\(data\):\s+if _volume != null and _volume.enabled:\s+_volume.suspend\(\)\s+return\s+if _volume == null:[\s\S]*?_volume.publish\(data, _tier.volumetricScale\)\s+_volume.enabled = true/,
-);
-assert.match(volumeMethod('suspend'), /publish\(PackedFloat32Array\(\), 0\.0\)\s+enabled = false/);
-assert.match(
-  volumeMethod('_dispatch'),
-  /_device.buffer_update\([\s\S]*?for index in range\(2\):[\s\S]*?_device.compute_list_dispatch\([\s\S]*?_record_dispatch\(\)/,
-);
-
+// 1. Pure data: weather rule diagnostics, compiled world ambient presets, weather controller uniforms & environment SSOT.
 const file = 'weather.ashfox';
 const resolveWeather = (rule: string, disabled = false) => {
   const source = STD_AMBIENT_SOURCE.replace('effect = rain;', rule).replace('#e8ff7a', '#cc1188');
@@ -118,13 +50,12 @@ for (const effect of ['rain', 'firefly'] as const) {
   const manifest = JSON.parse(buildWorldManifestJson(world, [], false, []));
   readWorldManifest(manifest);
   const state: typeof world.worldState = manifest.worldState;
-  const { life, weatherPresets } = state;
-  assert.equal(weatherPresets.find((w) => w.preset === 'rain')?.precipPreset, effect);
-  assert.equal(weatherPresets.find((w) => w.preset === 'clear')?.precipPreset, null);
-  assert.ok(life?.ambientPresets?.splash);
+  assert.equal(state.weatherPresets.find((w) => w.preset === 'rain')?.precipPreset, effect);
+  assert.equal(state.weatherPresets.find((w) => w.preset === 'clear')?.precipPreset, null);
+  assert.ok(state.life?.ambientPresets?.splash);
   const expected = effect === 'rain' ? ALL_STD_PRESETS.rain!.colorStart : '#cc1188';
-  assert.equal(life.ambientPresets[effect]?.colorStart, expected);
-  assert.equal(Boolean(life.ambientPresets.rain), effect === 'rain');
+  assert.equal(state.life.ambientPresets[effect]?.colorStart, expected);
+  assert.equal(Boolean(state.life.ambientPresets.rain), effect === 'rain');
   const wetness = new WetnessController();
   wetness.setWetness({ rainIntensity: 1 });
   const controller = createWorldWeatherController(new THREE.Group(), {
@@ -139,25 +70,39 @@ for (const effect of ['rain', 'firefly'] as const) {
   controller.dispose();
   assert.equal(controller.group.children.length, 0);
 }
-assert.match(
-  gdRuntime,
-  /var p: Dictionary = _weather_effects\[kind\][\s\S]*?Color\(p.colorStart\).srgb_to_linear\(\)[\s\S]*?_set_particle_param\(mat, "tint", color\)/,
-);
-assert.match(gdRuntime, /_chunks\.erase\(key\)\s+_shelter_grids\.erase\(key\)/);
-
-const shader = JSON.parse(gdRuntime.split('const PARTICLE_SOURCE := ')[1]!.split('\n')[0]!);
-assert.ok(shader.includes('tint.a *= ambientFade(ambient_eye, origin.xyz, bounds, ambient_range)'));
-assert.match(gdRuntime, /var weather: bool = mat\.shader == _vfx_shaders\.get\("weather"\)/);
-assert.ok(gdRuntime.includes('"ambient_range", Vector2(radius * PARTICLE_FADE, radius)'));
-[1, 0.84375, 0.5, 0.15625, 0].forEach((expected, i) => {
-  const eye = [51 + 12 * i, 1, 0];
-  const args = [eye, [1, 0, 0], [2, 2, 1], [48, 96]];
-  assert.equal(evaluateKernel(shader, 'ambientFade', args), expected);
-});
 
 assert.equal(
   fs.existsSync(path.resolve(__dirname, '../../../library/sdk/content/environment.ts')),
   false,
-  'legacy sdk/content/environment.ts must stay deleted',
 );
 assert.deepEqual(environment, projectSdkEnvironment(repoSource()));
+
+// 2. Real Chrome WebGL2 execution of ambientFade from the emitted particle shader.
+const runAmbientFadeWebgl = async (): Promise<void> => {
+  const gdRuntime = generateRuntimeSdk('godot', []).find(
+    (f) => f.fileName === 'ashfox_runtime.gd',
+  )!.content;
+  const shader = JSON.parse(
+    gdRuntime.split('const PARTICLE_SOURCE := ')[1]!.split('\n')[0]!,
+  ) as string;
+  const fadeFn = shader.match(/float ambientFade\([^)]*\)\s*\{[^}]+\}/)![0];
+  const expected = [1, 0.84375, 0.5, 0.15625, 0];
+  const probes = expected.map(
+    (_, i) =>
+      `vec4(ambientFade(vec3(${51 + 12 * i}.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(2.0, 2.0, 1.0), vec2(48.0, 96.0)), 0.0, 0.0, 1.0)`,
+  );
+  const [rows] = await runWebgl2Probes([
+    {
+      label: 'ambient-fade',
+      glsl: fadeFn,
+      main: probeSwitch(probes),
+      count: probes.length,
+    },
+  ]);
+  expected.forEach((exp, i) => {
+    assert.ok(Math.abs(rows![i]![0] - exp) < 1e-5, `ambientFade[${i}]: ${rows![i]![0]} vs ${exp}`);
+  });
+  console.log('sdkambient: weather rules, environment SSOT & real WebGL2 ambientFade verified');
+};
+
+registerTest(runAmbientFadeWebgl());

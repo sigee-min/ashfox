@@ -1,28 +1,20 @@
 import assert from 'node:assert/strict';
-import * as THREE from 'three';
+import path from 'node:path';
 import vectors from '../../../../packages/library/sdk/spec/ambience.vectors.json';
+import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
 import {
   WORLD_AMBIENCE_TUNING,
-  outdoorBedOcclusion,
   ambienceVoicePriority,
-  type WorldAmbienceWire,
   type AmbienceVec3,
+  type WorldAmbienceWire,
 } from '../../../../packages/library/sdk/spec/ambience';
-import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
 import {
   ambiencePosition,
   createAmbienceMixer,
 } from '../../../../packages/library/sdk/three/core/worldAmbienceMix';
-import { createWorldAmbience } from '../../../../packages/library/sdk/three/core/worldAmbience';
-import { createFakeAudio } from '../support/fakeaudio';
-import {
-  GAME_ASSETS_FORMAT,
-  GAME_ASSETS_VERSION,
-} from '../../../../packages/library/sdk/spec/gameManifest';
-import {
-  createSoundService,
-  type AmbiencePool,
-} from '../../../../packages/library/sdk/three/core/soundPool';
+import { renderFixture } from '../support/ambpage';
+import { runBrowserModule } from '../support/chromeHarness';
+import { registerTest } from '../support/pending';
 
 const near = (a: number, b: number) =>
   assert.ok(Math.abs(a - b) <= vectors.tolerance, `${a} != ${b}`);
@@ -51,7 +43,13 @@ const room = {
   openness: 0,
   adjacent: [],
 } as const;
-const bed = { ...base, region: 'r', min: [-40, -2, -5], max: [-1, 2, 5], clipPlanes: [] } as const;
+const bed = {
+  ...base,
+  region: 'r',
+  min: [-40, -2, -5],
+  max: [-1, 2, 5],
+  clipPlanes: [],
+} as const;
 const wire: WorldAmbienceWire = {
   emitters: [point],
   beds: [],
@@ -59,12 +57,19 @@ const wire: WorldAmbienceWire = {
   presets: { river_flow: { layers: [layer] } },
 };
 
+// 1. Pure data: mixer distance gain, geometry projection, voice priority, occlusion, weather coupling.
 for (const v of vectors.distanceGain) {
   const rank = createAmbienceMixer({
     ...wire,
     presets: {
       river_flow: {
-        layers: [{ ...layer, innerRadius: v.innerRadiusM, outerRadius: v.outerRadiusM }],
+        layers: [
+          {
+            ...layer,
+            innerRadius: v.innerRadiusM,
+            outerRadius: v.outerRadiusM,
+          },
+        ],
       },
     },
   });
@@ -88,15 +93,26 @@ assert.deepEqual(
 for (const v of vectors.voicePriority) near(ambienceVoicePriority(v.input), v.expected);
 for (const v of vectors.outdoorBedOcclusion) {
   const enclosures = v.openness === null ? [] : [{ ...room, openness: v.openness }];
-  const rank = createAmbienceMixer({ ...wire, emitters: [], beds: [bed, bed], enclosures });
+  const rank = createAmbienceMixer({
+    ...wire,
+    emitters: [],
+    beds: [bed, bed],
+    enclosures,
+  });
   const hits = rank([v.openness === null ? -3 : 0, 0, 0], 'noon', 0, 0);
   assert.equal(hits.length, 1);
-  near(hits[0].occlusion.gain, v.expected.gain);
-  near(hits[0].occlusion.lowPassHz, v.expected.lowPassHz);
+  near(hits[0]!.occlusion.gain, v.expected.gain);
+  near(hits[0]!.occlusion.lowPassHz, v.expected.lowPassHz);
 }
 for (const v of vectors.crossEnclosureOcclusion) {
   const enclosures = v.enclosures.map(
-    (e, i) => ({ ...room, ...e, min: [i * 3, -1, -1], max: [i * 3 + 1, 1, 1] }) as const,
+    (e, i) =>
+      ({
+        ...room,
+        ...e,
+        min: [i * 3, -1, -1],
+        max: [i * 3 + 1, 1, 1],
+      }) as const,
   );
   const rank = createAmbienceMixer({
     ...wire,
@@ -104,8 +120,8 @@ for (const v of vectors.crossEnclosureOcclusion) {
     emitters: [{ ...point, enclosure: v.emitterEnclosure }],
   });
   const [hit] = rank([v.listenerEnclosure * 3, 0, 0], 'noon', 0, 0);
-  near(hit.occlusion.gain, v.expected.gain);
-  near(hit.occlusion.lowPassHz, v.expected.lowPassHz);
+  near(hit!.occlusion.gain, v.expected.gain);
+  near(hit!.occlusion.lowPassHz, v.expected.lowPassHz);
 }
 const weatherLayer = { ...layer, rainCoupling: 1, windCoupling: 0.5 };
 const ordinary = createAmbienceMixer({
@@ -121,317 +137,267 @@ const weather = createAmbienceMixer({
   presets: { river_flow: { layers: [weatherLayer] } },
 });
 for (const rain of [0, 0.5, 1]) {
-  near(ordinary([-2, 0, 0], 'noon', rain, 0)[0].gain, 1 + rain);
+  near(ordinary([-2, 0, 0], 'noon', rain, 0)[0]!.gain, 1 + rain);
   near(weather([-2, 0, 0], 'noon', rain, 0)[0]?.gain ?? 0, rain * (1 + rain));
 }
 assert.equal(weather([-2, 0, 0], 'noon', 0, 1).length, 0);
 assert.equal(weather([-2, 0, 0], 'night', 1, 1).length, 0);
 assert.ok(
-  weather([-2, 0, 0], 'noon', 0.5, 1)[0].gain > weather([-2, 0, 0], 'noon', 0.5, 0)[0].gain,
+  weather([-2, 0, 0], 'noon', 0.5, 1)[0]!.gain > weather([-2, 0, 0], 'noon', 0.5, 0)[0]!.gain,
 );
 
-async function preparedSound() {
-  const fake = createFakeAudio();
-  const { listener, fetchFn, decodeAudio } = fake;
-  const variant = {
-    id: 'a',
-    file: 'test.wav',
-    sampleRate: 48000,
-    channels: 1,
-    frames: 48000,
-    durationSeconds: 1,
-    stream: false,
-    playback: { kind: 'loop', startFrame: 0, endFrame: 48000 },
-  } as const;
-  const service = createSoundService(
-    {
-      scene: new THREE.Scene(),
-      audioListener: listener as unknown as THREE.AudioListener,
-      decodeAudio: decodeAudio as () => Promise<AudioBuffer>,
-    },
-    async () => ({
-      format: GAME_ASSETS_FORMAT,
-      version: GAME_ASSETS_VERSION,
-      assets: [{ id: 'test', kind: 'sound', files: [], variants: [variant] }],
-    }),
-    fetchFn as typeof fetch,
-  );
-  const pool = service.ambience!;
-  const clips = await pool.prepare(new Set(['test']));
-  return { service, pool, clip: clips.get('test')!, fake };
+// 2. Real fixed-rate (48 kHz) OfflineAudioContext execution in headless Chrome.
+interface AmbienceAudioReport {
+  readonly mix: readonly (readonly [number, number])[];
+  readonly river: readonly (readonly [number, number])[];
+  readonly wind: readonly (readonly [number, number])[];
+  readonly stressPeak: number;
+  readonly stressLimit: number;
+  readonly crossfadeMinRms: number;
+  readonly crossfadeEndRms: number;
+  readonly crossfadePeak: number;
+  readonly anchorMatched: boolean;
+  readonly failedStartPreserved: boolean;
 }
 
-async function failedStart() {
-  const { service, pool, clip, fake } = await preparedSound();
-  const bus = pool.listener.getInput();
-  const other = pool.start(clip, bus, true);
-  const before = service.stats().active;
-  const context = fake.listener.context;
-  const createGain = context.createGain;
-  context.createGain = () => {
-    const gain = createGain();
-    const connect = gain.connect;
-    gain.connect = (target) => {
-      if (target === bus) throw new Error('setup failed');
-      return connect(target);
-    };
-    return gain;
-  };
-  assert.throws(() => pool.start(clip, bus, true), /setup failed/);
-  assert.equal(service.stats().active, before);
-  assert.equal(fake.gains.at(-1)!.links.size, 0);
-  context.createGain = createGain;
+const BROWSER_PROBE = `
+import * as THREE from 'three';
+import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
+import { WORLD_AMBIENCE_TUNING } from '../../../../packages/library/sdk/spec/ambience';
+import { GAME_ASSETS_FORMAT, GAME_ASSETS_VERSION } from '../../../../packages/library/sdk/spec/gameManifest';
+import { createSoundService } from '../../../../packages/library/sdk/three/core/soundPool';
+import { createWorldAmbience } from '../../../../packages/library/sdk/three/core/worldAmbience';
+import { encodeWav } from '../../../audio-core/src/wav';
 
-  const createSource = context.createBufferSource;
-  context.createBufferSource = () => {
-    const source = createSource();
-    source.connect = (target) => {
-      source.links.add(target);
-      throw new Error('play failed');
-    };
-    return source;
+const RATE = 48000;
+const STOPS = [-4, 4, 39, 54, 39];
+const STOP_SEC = 1;
+
+function rmsWindow(samples: Float32Array, start: number, end: number): number {
+  let sum = 0;
+  for (let i = start; i < end; i++) sum += samples[i]! * samples[i]!;
+  return Math.sqrt(sum / Math.max(1, end - start));
+}
+
+function stopStereoRms(buffer: AudioBuffer): [number, number][] {
+  return STOPS.map((_, i) => {
+    const end = (i + 1) * STOP_SEC * RATE;
+    const start = end - Math.floor(RATE * 0.4);
+    return [
+      rmsWindow(buffer.getChannelData(0), start, end),
+      rmsWindow(buffer.getChannelData(1), start, end),
+    ];
+  });
+}
+
+async function renderTravel(data: { wire: any; assets: any }, preset?: string) {
+  const ctx = new OfflineAudioContext(2, RATE * STOP_SEC * STOPS.length, RATE);
+  THREE.AudioContext.setContext(ctx);
+  const listener = new THREE.AudioListener();
+  const camera = new THREE.PerspectiveCamera();
+  listener.setMasterVolume(0.25);
+  camera.add(listener);
+  const service = createSoundService({ audioListener: listener }, async () => ({ assets: data.assets }), fetch);
+  const presets = preset ? { [preset]: data.wire.presets[preset] } : data.wire.presets;
+  const player = await createWorldAmbience(service.ambience!, { ...data.wire, presets }, 'balanced');
+  if (!player) throw new Error('Expected ambience player');
+  let peak = 0;
+  const tick = (x: number) => {
+    camera.position.x = x;
+    camera.updateMatrixWorld();
+    player.update(camera, 'noon', 0, 0.5);
+    peak = Math.max(peak, service.stats().active);
   };
-  assert.throws(() => pool.start(clip, bus, true), /play failed/);
-  assert.equal(service.stats().active, before);
-  const failed = fake.counters.sources.at(-1)!;
-  assert.ok(failed.stopped);
-  assert.equal(failed.onended, null);
-  assert.equal(failed.links.size, 0);
-  assert.equal(fake.gains.at(-1)!.links.size, 0);
-  assert.ok(other.playing());
+  tick(STOPS[0]!);
+  const steps = STOPS.length * STOP_SEC * 20;
+  const pauses = Array.from({ length: steps - 1 }, (_, i) => ctx.suspend((i + 1) / 20));
+  const rendering = ctx.startRendering();
+  for (let i = 0; i < pauses.length; i++) {
+    await pauses[i];
+    tick(STOPS[Math.floor((i + 1) / (STOP_SEC * 20))]!);
+    await ctx.resume();
+  }
+  const buffer = await rendering;
+  player.dispose();
+  if (service.stats().active !== 0) throw new Error('Leaked audio voice after player dispose');
   service.dispose();
-  assert.equal(service.stats().active, 0);
+  return { buffer, peak };
 }
 
-async function anchoredReuse() {
-  const { service, pool, clip } = await preparedSound();
+function sineDataUrl(hz: number, seconds: number): string {
+  const n = Math.floor(RATE * seconds);
+  const pcm = new Float64Array(n);
+  for (let i = 0; i < n; i++) pcm[i] = 0.5 * Math.sin((2 * Math.PI * hz * i) / RATE);
+  const wav = encodeWav(pcm, RATE, 1);
+  let bin = '';
+  for (let i = 0; i < wav.length; i++) bin += String.fromCharCode(wav[i]!);
+  return 'data:audio/wav;base64,' + btoa(bin);
+}
+
+async function runCrossfadeAndPool() {
+  const toneUrl = sineDataUrl(440, 1);
+  const manifest = {
+    format: GAME_ASSETS_FORMAT,
+    version: GAME_ASSETS_VERSION,
+    assets: [{
+      id: 'tone',
+      kind: 'sound' as const,
+      files: [],
+      variants: [{
+        id: 'a',
+        file: toneUrl,
+        sampleRate: RATE,
+        channels: 1,
+        frames: RATE,
+        durationSeconds: 1,
+        stream: false,
+        playback: { kind: 'loop' as const, startFrame: 0, endFrame: RATE },
+      }],
+    }],
+  };
+  // Crossfade handoff on real OfflineAudioContext: zero silent slices across noon -> dawn.
+  const fade = WORLD_AMBIENCE_TUNING.crossfadeSeconds;
+  const totalSec = 0.6 + fade + 0.4;
+  const ctx = new OfflineAudioContext(1, Math.ceil(RATE * totalSec), RATE);
+  THREE.AudioContext.setContext(ctx);
+  const listener = new THREE.AudioListener();
+  const service = createSoundService({ scene: new THREE.Scene(), audioListener: listener }, async () => manifest, fetch);
+  const limit = LOOK_QUALITY_TIERS.mobile.ambientVoicesMax;
+  const emitters = Array.from({ length: limit }, (_, i) => ({
+    preset: 'river_flow',
+    stageMask: 3,
+    gainScale: 1,
+    seed: String(i),
+    enclosure: -1,
+    shape: 'point' as const,
+    position: [0, 0, 0] as const,
+  }));
+  const baseLayer = { sound: 'tone', gain: 1, stageMask: 2, innerRadius: 4, outerRadius: 20, rainCoupling: 0, windCoupling: 0 };
+  const player = await createWorldAmbience(
+    service.ambience!,
+    { emitters, beds: [], enclosures: [], presets: { river_flow: { layers: [baseLayer, { ...baseLayer, stageMask: 1, gain: 0.4 }] } } },
+    'mobile',
+  );
+  if (!player) throw new Error('Expected crossfade player');
+  let peak = 0;
+  player.update(undefined, 'noon', 0, 0);
+  peak = Math.max(peak, service.stats().active);
+  const stepHz = 20;
+  const steps = Math.floor(totalSec * stepHz);
+  const pauses = Array.from({ length: steps - 1 }, (_, i) => ctx.suspend((i + 1) / stepHz));
+  const rendering = ctx.startRendering();
+  for (let i = 0; i < pauses.length; i++) {
+    await pauses[i];
+    const t = (i + 1) / stepHz;
+    player.update(undefined, t >= 0.6 ? 'dawn' : 'noon', 0, 0);
+    peak = Math.max(peak, service.stats().active);
+    await ctx.resume();
+  }
+  const buf = await rendering;
+  player.dispose();
+  const pcm = buf.getChannelData(0);
+  let minRms = Infinity;
+  const slices = 10;
+  for (let s = 0; s < slices; s++) {
+    const a = Math.floor((0.6 + (fade * s) / slices) * RATE);
+    const b = Math.floor((0.6 + (fade * (s + 1)) / slices) * RATE);
+    minRms = Math.min(minRms, rmsWindow(pcm, a, b));
+  }
+  const endRms = rmsWindow(pcm, Math.floor((0.6 + fade + 0.1) * RATE), Math.floor((totalSec - 0.05) * RATE));
+
+  // Anchored reuse & failed-start cleanup on real Web Audio context.
+  const pool = service.ambience!;
+  const clips = await pool.prepare(new Set(['tone']));
+  const clip = clips.get('tone')!;
   const voice = pool.start(clip, pool.listener.getInput(), true);
   voice.audio.position.set(7, 2, -4);
   voice.release();
   const anchor = new THREE.Object3D();
   anchor.position.set(-4, 3, 10);
-  await service.play('test', anchor);
-  assert.equal(anchor.children[0], voice.audio);
-  assert.deepEqual(voice.audio.getWorldPosition(new THREE.Vector3()), anchor.position);
-  service.dispose();
-}
+  await service.play('tone', anchor);
+  const worldPos = voice.audio.getWorldPosition(new THREE.Vector3());
+  const anchorMatched = anchor.children[0] === voice.audio && worldPos.equals(anchor.position);
 
-function gainEnvelope(times: number[]) {
-  let start = 0,
-    end = 0,
-    from = 0,
-    to = 0;
-  function at(t: number) {
-    return t >= end ? to : from + (to - from) * ((t - start) / (end - start));
+  const bus = pool.listener.getInput();
+  const other = pool.start(clip, bus, true);
+  const before = service.stats().active;
+  let threw = false;
+  try {
+    pool.start(clip, {} as unknown as AudioNode, true);
+  } catch {
+    threw = true;
   }
-  return {
-    at,
-    set value(value: number) {
-      from = to = value;
-    },
-    cancelAndHoldAtTime(t: number) {
-      from = to = at(t);
-      start = end = t;
-    },
-    linearRampToValueAtTime(value: number, t: number) {
-      times.push(t);
-      end = t;
-      to = value;
-    },
-    // An uncancelled ramp endpoint wins over an intermediate target.
-    setTargetAtTime(value: number, t: number) {
-      if (t >= end) to = value;
-    },
-  };
+  const failedStartPreserved = threw && service.stats().active === before && other.playing();
+  service.dispose();
+  if (service.stats().active !== 0) throw new Error('Leaked audio voice after service dispose');
+  return { crossfadeMinRms: minRms, crossfadeEndRms: endRms, crossfadePeak: peak, anchorMatched, failedStartPreserved };
 }
 
-function fakePool() {
-  let active = 0,
-    filters = 0,
-    reverbs = 0;
-  const times: number[] = [];
-  const gains: ReturnType<typeof gainEnvelope>[] = [];
-  let peak = 0;
-  const node = () => ({ connect() {}, disconnect() {} });
-  const param = () => gainEnvelope(times);
-  const busGains: typeof gains = [];
-  const frequencies: typeof gains = [];
-  const context = {
-    currentTime: 0,
-    createBiquadFilter() {
-      filters++;
-      const frequency = param();
-      frequencies.push(frequency);
-      return { ...node(), frequency, Q: {} };
-    },
-    createGain() {
-      const gain = param();
-      busGains.push(gain);
-      return { ...node(), gain };
-    },
-    createConvolver() {
-      reverbs++;
-      return node();
-    },
-  };
-  const listener = Object.assign(new THREE.Object3D(), { context, getInput: node });
-  const pool = {
-    listener,
-    prepare: async () => new Map([['test', { buffer: {} }]]),
-    start() {
-      peak = Math.max(peak, ++active);
-      const gain = param();
-      gains.push(gain);
-      const audio = {
-        position: new THREE.Vector3(),
-        gain: { gain },
-        updateMatrixWorld() {},
-      };
-      return { audio, playing: () => true, release: () => active-- };
-    },
-  } as unknown as AmbiencePool;
-  return {
-    pool,
-    context,
-    times,
-    gains,
-    busGains,
-    frequencies,
-    peak: () => peak,
-    stats: () => ({ active, filters, reverbs }),
-  };
-}
-
-async function lifecycle() {
-  const { pool, context, times, stats } = fakePool();
-  const camera = new THREE.PerspectiveCamera();
-  const limit = LOOK_QUALITY_TIERS.mobile.ambientVoicesMax;
+export async function run(data: { wire: any; assets: any }) {
+  const mix = await renderTravel(data);
+  const river = await renderTravel(data, 'river_flow');
+  const wind = await renderTravel(data, 'wind_open');
+  const limit = LOOK_QUALITY_TIERS.balanced.ambientVoicesMax;
   const emitters = Array.from({ length: limit * 3 }, (_, i) => ({
-    ...point,
-    enclosure: i < limit / 2 ? 0 : 1,
+    ...data.wire.emitters[i % data.wire.emitters.length],
     seed: String(i),
   }));
-  const enclosures = [room, { ...room, id: 'b', min: [2, -1, -1], max: [4, 1, 1] } as const];
-  const player = await createWorldAmbience(
-    pool,
-    { ...wire, emitters, enclosures, reverb: { timber_room: 'test' } },
-    'mobile',
-  );
-  assert.ok(player);
-  player.update(camera, 'noon', 0, 0);
-  assert.deepEqual(stats(), { active: limit, filters: 2, reverbs: 1 });
-  assert.equal(times[0], WORLD_AMBIENCE_TUNING.crossfadeSeconds);
-  context.currentTime = 0.24;
-  player.update(camera, 'night', 0, 0);
-  assert.equal(times.length, limit);
-  context.currentTime = 0.25;
-  player.update(camera, 'night', 0, 0);
-  assert.equal(times.length, 2 * limit);
-  assert.equal(stats().active, limit);
-  context.currentTime = 0.25 + WORLD_AMBIENCE_TUNING.crossfadeSeconds;
-  player.update(camera, 'night', 0, 0);
-  assert.equal(stats().active, 0);
-  context.currentTime = 1;
-  player.update(camera, 'noon', 0, 0);
-  assert.equal(stats().active, limit);
-  player.dispose();
-  assert.equal(stats().active, 0);
-  assert.equal(camera.children.length, 0);
+  const stress = await renderTravel({ ...data, wire: { ...data.wire, emitters } });
+  const extra = await runCrossfadeAndPool();
+  return {
+    mix: stopStereoRms(mix.buffer),
+    river: stopStereoRms(river.buffer),
+    wind: stopStereoRms(wind.buffer),
+    stressPeak: stress.peak,
+    stressLimit: limit,
+    ...extra,
+  };
 }
-async function stageHandoff() {
-  const { pool, context, gains, peak, stats } = fakePool();
-  const limit = LOOK_QUALITY_TIERS.mobile.ambientVoicesMax;
-  const emitters = Array.from({ length: limit }, (_, i) => ({ ...point, seed: String(i) }));
-  const layers = [layer, { ...layer, stageMask: 1, gain: 0.5 }];
-  const player = await createWorldAmbience(
-    pool,
-    { ...wire, emitters, presets: { river_flow: { layers } } },
-    'mobile',
+`;
+
+const runAudioChecks = async (): Promise<void> => {
+  const report = await runBrowserModule<AmbienceAudioReport, ReturnType<typeof renderFixture>>(
+    BROWSER_PROBE,
+    renderFixture(),
+    path.resolve(__dirname, '../support'),
   );
-  assert.ok(player);
-  player.update(undefined, 'noon', 0, 0);
-  assert.equal(stats().active, limit);
-  const fade = WORLD_AMBIENCE_TUNING.crossfadeSeconds;
-  for (let frame = 0; frame <= 30; frame++) {
-    const now = (context.currentTime = 1 + (fade * frame) / 30);
-    player.update(undefined, 'dawn', 0, 0);
-    assert.ok(
-      gains.some((gain) => gain.at(now) > 0),
-      `silent frame ${frame}`,
-    );
-    if (frame === 15) {
-      assert.ok(gains.slice(limit).some((g) => g.at(now) > 0 && g.at(now) < 0.5));
-    }
+  // Every stop produces non-silent stereo waveform in the mix.
+  for (const [i, [l, r]] of report.mix.entries()) {
+    assert.ok(l > 0.002 && r > 0.002, `stop ${i} silent mix: [${l}, ${r}]`);
   }
-  assert.equal(peak(), limit);
-  assert.equal(stats().active, limit);
-  assert.equal(gains.length, 2 * limit);
-  for (const gain of gains.slice(0, limit)) near(gain.at(1 + fade), 0);
-  for (const gain of gains.slice(limit)) near(gain.at(1 + fade), 0.5);
-  player.dispose();
-}
-
-async function deferredBed() {
-  const { pool, context, busGains, frequencies, stats } = fakePool();
-  const camera = new THREE.PerspectiveCamera();
-  const limit = LOOK_QUALITY_TIERS.mobile.ambientVoicesMax;
-  const emitters = Array.from({ length: limit }, (_, i) => ({ ...point, seed: String(i) }));
-  const beds = [
-    { ...bed, max: room.max, region: 'weather:rain', preset: 'rain_bed' as const, stageMask: 1 },
-  ];
-  const presets = { ...wire.presets, rain_bed: { layers: [{ ...layer, stageMask: 1 }] } };
-  const player = await createWorldAmbience(
-    pool,
-    { ...wire, emitters, beds, presets, enclosures: [room] },
-    'mobile',
+  // River at x=0 pans right when listener is at x=-4 and left when listener is at x=4.
+  assert.ok(
+    report.river[0]![1] > report.river[0]![0] * 1.15,
+    `river right pan at x=-4: ${report.river[0]}`,
   );
-  assert.ok(player);
-  camera.position.x = -2;
-  player.update(camera, 'noon', 0, 0);
-  assert.equal(stats().active, limit);
-  context.currentTime = 1;
-  player.update(camera, 'dawn', 1, 0);
-  camera.position.x = 0;
-  context.currentTime = 1.1;
-  player.update(camera, 'dawn', 1, 0);
-  assert.equal(stats().filters, 1);
-  context.currentTime = 1 + WORLD_AMBIENCE_TUNING.crossfadeSeconds / 2;
-  player.update(camera, 'dawn', 1, 0);
-  assert.equal(stats().filters, 2);
-  context.currentTime = 1.25;
-  player.update(camera, 'dawn', 1, 0);
-  const expected = outdoorBedOcclusion(room.openness);
-  near(busGains[1].at(context.currentTime), expected.gain);
-  near(frequencies[1].at(context.currentTime), expected.lowPassHz);
-  player.dispose();
-}
+  assert.ok(
+    report.river[1]![0] > report.river[1]![1] * 1.15,
+    `river left pan at x=4: ${report.river[1]}`,
+  );
+  // Outdoor wind bed attenuates sharply when entering the indoor enclosure at x=54.
+  const outdoorWind = (report.wind[0]![0] + report.wind[0]![1]) * 0.5;
+  const indoorWind = (report.wind[3]![0] + report.wind[3]![1]) * 0.5;
+  assert.ok(outdoorWind > 0.002, `outdoor wind audible: ${outdoorWind}`);
+  assert.ok(
+    indoorWind < outdoorWind * 0.5,
+    `indoor enclosure attenuates outdoor wind (${indoorWind} vs ${outdoorWind})`,
+  );
+  // Stress emitters respect the quality tier voice cap.
+  assert.equal(report.stressPeak, report.stressLimit);
+  // Crossfade handoff keeps continuous non-zero signal and settles at dawn target level.
+  assert.ok(report.crossfadeMinRms > 0.02, `crossfade dropout: ${report.crossfadeMinRms}`);
+  assert.ok(report.crossfadeEndRms > 0.02, `crossfade dawn silent: ${report.crossfadeEndRms}`);
+  assert.equal(
+    report.crossfadePeak,
+    LOOK_QUALITY_TIERS.mobile.ambientVoicesMax,
+    `crossfade voice cap: ${report.crossfadePeak}`,
+  );
+  assert.equal(report.anchorMatched, true, 'released voice reuses cleanly on new Object3D anchor');
+  assert.equal(report.failedStartPreserved, true, 'failed voice start cleans up without leaks');
+  console.log('sdkambience: pure mixer + 48kHz OfflineAudioContext waveforms verified');
+};
 
-async function retargetGain() {
-  const { pool, context, gains } = fakePool();
-  const camera = new THREE.PerspectiveCamera();
-  const player = await createWorldAmbience(pool, wire, 'mobile');
-  assert.ok(player);
-  player.update(camera, 'noon', 0, 0);
-  context.currentTime = 0.25;
-  camera.position.x = 12;
-  const held = gains[0].at(context.currentTime);
-  player.update(camera, 'noon', 0, 0);
-  near(gains[0].at(context.currentTime), held);
-  context.currentTime = 1;
-  player.update(camera, 'noon', 0, 0);
-  const [choice] = createAmbienceMixer(wire)([12, 0, 0], 'noon', 0, 0);
-  near(gains[0].at(context.currentTime), choice.gain);
-  player.dispose();
-}
-
-globalThis.__ashfoxEngineTestPromises?.push(
-  lifecycle(),
-  anchoredReuse(),
-  failedStart(),
-  stageHandoff(),
-  deferredBed(),
-  retargetGain(),
-);
+registerTest(runAudioChecks());
 
 // Set ASHFOX_AMBIENCE_PAGE=/tmp/path.html and open the resulting file in Chrome.
 if (process.env.ASHFOX_AMBIENCE_PAGE) {

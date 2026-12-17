@@ -2,12 +2,19 @@
 const { supervise, terminate, detached } = require('./deadline');
 const { repoRelative } = require('./poolSize');
 
-const serve = (execute) => {
+const serve = (execute, onExit) => {
   let last = 0;
   let busy = false;
   process.on('message', async (msg) => {
     if (busy) return;
-    if (msg?.type === 'exit') return process.disconnect();
+    if (msg?.type === 'exit') {
+      try {
+        await onExit?.();
+      } finally {
+        process.disconnect();
+      }
+      return;
+    }
     if (msg?.type !== 'run' || msg.seq !== last + 1) return;
     busy = true;
     const { file, seq } = msg;

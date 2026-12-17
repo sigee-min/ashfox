@@ -31,7 +31,18 @@ interface Reply {
   result?: Record<string, unknown>;
   error?: { message: string };
 }
+interface ChromeRendererOptions {
+  /** Pass `null` to skip injecting the CLI observer bundle and run isolated pages via `runPage`. */
+  readonly observerBundle?: string | null;
+}
+
+const OBSERVER_CSP =
+  "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; connect-src data: blob: http://127.0.0.1:*; img-src data: blob: http://127.0.0.1:*; media-src data: blob:; style-src 'unsafe-inline'\">";
+
+const SET_CSP_EXPRESSION = 'document.head.innerHTML = ' + JSON.stringify(OBSERVER_CSP);
+
 export class ChromeRenderer {
+  constructor(private readonly options?: ChromeRendererOptions) {}
   private child?: ChildProcess;
   private closing?: Promise<void>;
   private warmupResult?: Promise<void>;
@@ -94,7 +105,7 @@ export class ChromeRenderer {
     const child = this.spawnProcess(executable, this.profile);
     this.attachPipes(child);
     try {
-      await this.initializeObserver();
+      if (this.options?.observerBundle !== null) await this.initializeObserver();
       void traceRender('browser ready');
     } catch (error) {
       await this.close();
@@ -102,6 +113,7 @@ export class ChromeRenderer {
     }
   }
   private spawnProcess(executable: string, profile: string): ChildProcess {
+    const angle = process.env.ASHFOX_CHROME_ANGLE || 'swiftshader';
     return spawn(
       executable,
       [
@@ -112,8 +124,8 @@ export class ChromeRenderer {
         '--disable-extensions',
         '--no-first-run',
         '--no-default-browser-check',
-        '--use-angle=swiftshader',
-        '--enable-unsafe-swiftshader',
+        `--use-angle=${angle}`,
+        ...(angle === 'swiftshader' ? ['--enable-unsafe-swiftshader'] : []),
         '--user-data-dir=' + profile,
         'about:blank',
       ],
@@ -166,20 +178,17 @@ export class ChromeRenderer {
     else pending.resolve(reply.result ?? {});
   }
   private async initializeObserver(): Promise<void> {
-    const target = await this.call('Target.createTarget', { url: 'about:blank' });
+    const target = await this.call('Target.createTarget', {
+      url: 'about:blank',
+    });
     const attached = await this.call('Target.attachToTarget', {
       targetId: target.targetId,
       flatten: true,
     });
     this.session = String(attached.sessionId);
     await this.call('Runtime.enable', {}, this.session);
-    await this.evaluate(
-      'document.head.innerHTML = ' +
-        JSON.stringify(
-          "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; connect-src blob: http://127.0.0.1:*; img-src data: blob: http://127.0.0.1:*; style-src 'unsafe-inline'\">",
-        ),
-    );
-    await this.evaluate(ASHFOX_OBSERVER_BUNDLE);
+    await this.evaluate(SET_CSP_EXPRESSION);
+    await this.evaluate(this.options?.observerBundle ?? ASHFOX_OBSERVER_BUNDLE);
   }
   private fail(error: Error): void {
     for (const pending of this.pending.values()) {
@@ -211,7 +220,12 @@ export class ChromeRenderer {
       }, CHROME_COMMAND_TIMEOUT_SECONDS * 1000);
       this.pending.set(id, { resolve, reject, timer });
       this.pipe!.write(
-        JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }) + '\0',
+        JSON.stringify({
+          id,
+          method,
+          params,
+          ...(sessionId ? { sessionId } : {}),
+        }) + '\0',
         (error) => {
           if (error) {
             clearTimeout(timer);
@@ -222,16 +236,39 @@ export class ChromeRenderer {
       );
     });
   }
-  async evaluate(expression: string): Promise<unknown> {
+  private async evaluateIn(sessionId: string | undefined, expression: string): Promise<unknown> {
     const reply = await this.call(
       'Runtime.evaluate',
       { expression, awaitPromise: true, returnByValue: true },
-      this.session,
+      sessionId,
     );
     if (reply.exceptionDetails)
       throw new BuildFailure('capture.render', JSON.stringify(reply.exceptionDetails), 3);
     const result = reply.result as { value?: unknown } | undefined;
     return result?.value;
+  }
+  evaluate(expression: string): Promise<unknown> {
+    return this.evaluateIn(this.session, expression);
+  }
+  async runPage<T = unknown>(scripts: readonly string[], expression: string): Promise<T> {
+    await this.start();
+    const target = await this.call('Target.createTarget', {
+      url: 'about:blank',
+    });
+    const targetId = String(target.targetId);
+    try {
+      const attached = await this.call('Target.attachToTarget', {
+        targetId,
+        flatten: true,
+      });
+      const sessionId = String(attached.sessionId);
+      await this.call('Runtime.enable', {}, sessionId);
+      await this.evaluateIn(sessionId, SET_CSP_EXPRESSION);
+      for (const script of scripts) await this.evaluateIn(sessionId, script);
+      return (await this.evaluateIn(sessionId, expression)) as T;
+    } finally {
+      await this.call('Target.closeTarget', { targetId }).catch(() => {});
+    }
   }
   interrupt(): void {
     this.fail(new BuildFailure('capture.cancelled', 'Renderer stopped', 130));
