@@ -4,7 +4,7 @@
   "resolution": "1280x720",
   "metrics": {
     "medianFrameMs": 0.2,
-    "meanFrameMs": 0.2,
+    "meanFrameMs": 0.23,
     "fullScreenPostPasses": 0,
     "totalRenderCalls": 1,
     "liveFramebuffersSteady": 11,
