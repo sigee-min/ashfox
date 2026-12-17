@@ -74,11 +74,7 @@ const createDeterministicField = (
   gridSize: number,
   seed: number,
   seaLevel: number,
-): {
-  heights: Float32Array;
-  waterLevel: Float32Array;
-  riverMask: Float32Array;
-} => {
+): { heights: Float32Array; waterLevel: Float32Array; riverMask: Float32Array } => {
   const total = gridSize * gridSize;
   const heights = new Float32Array(total);
   const waterLevel = new Float32Array(total);
@@ -118,12 +114,7 @@ const assertBitIdentical = (actual: Float32Array, expected: Float32Array, label:
 };
 
 const testExactParityAcrossRadiiAndBorders = (): void => {
-  const cases: readonly {
-    gridSize: number;
-    cellSize: number;
-    seaLevel: number;
-    seed: number;
-  }[] = [
+  const cases: readonly { gridSize: number; cellSize: number; seaLevel: number; seed: number }[] = [
     { gridSize: 1, cellSize: 1.0, seaLevel: 4, seed: 11 },
     { gridSize: 5, cellSize: 0.25, seaLevel: 2, seed: 23 },
     { gridSize: 17, cellSize: 4.0, seaLevel: 5, seed: 37 },

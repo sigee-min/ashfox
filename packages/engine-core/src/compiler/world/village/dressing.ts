@@ -1,5 +1,4 @@
 import type {
-  WorldCompiledLane,
   WorldCompiledRoad,
   WorldCompiledSettlement,
   WorldVillageExclusionMask,
@@ -56,44 +55,26 @@ const buildParcelMasks = (village: PlannedVillage): WorldVillageExclusionMask[] 
     rotationDeg: e.placement.facingDeg,
   }));
 
-import { settlementSite } from './contract';
-const settlementOf = (
-  village: PlannedVillage,
-  lanes: readonly WorldCompiledLane[],
-  masks: readonly WorldVillageExclusionMask[],
-): WorldCompiledSettlement => {
-  return {
-    ...settlementSite(village),
-    placements: village.entries.map((e) => e.placement),
-    village: {
-      plan: village.plan,
-      center: village.center,
-      dressing: village.dressing,
-      plazaCenter: village.plazaCenter,
-      plazaRadius: village.plazaRadius,
-      plazaElevation: village.plazaElevation,
-      lanes,
-      plinths: [],
-      props: [],
-      exclusionMasks: masks,
-      ...(village.fortification ? { fortification: village.fortification } : {}),
-    },
-  };
-};
-
 const createDressingContext = (
   village: PlannedVillage,
+  settlement: WorldCompiledSettlement,
   env: VillageTerrainEnv,
-  lanes: readonly WorldCompiledLane[],
-  laneMasks: readonly WorldVillageExclusionMask[],
   roads: readonly WorldCompiledRoad[],
   yards: readonly BuildingYard[],
   trees: VillageTreeScope,
   resolver: PlacementResolver,
   settlements: ReturnType<typeof dressingSettlements>,
 ): DressingCtx => {
+  const lanes = settlement.village?.lanes ?? [];
+  const laneMasks = settlement.village?.exclusionMasks ?? [];
   const masks = [...buildParcelMasks(village), ...laneMasks];
-  const villageSettlement = settlementOf(village, lanes, masks);
+  const villageSettlement: WorldCompiledSettlement = {
+    ...settlement,
+    village: {
+      ...settlement.village!,
+      exclusionMasks: masks,
+    },
+  };
   const pad = settlementRadius(villageSettlement) + 24;
   const landUse = buildLandUseWindow(env, radiusBounds(...village.at, pad), (region) =>
     settlements(region, villageSettlement),
@@ -132,9 +113,8 @@ const finishStreets = (ctx: DressingCtx, yards: readonly BuildingYard[]): void =
 /** Places terrain-seated village dressing and reports what was asked for against what fitted. */
 export const compileVillageDressing = (
   village: PlannedVillage,
+  settlement: WorldCompiledSettlement,
   env: VillageTerrainEnv,
-  lanes: readonly WorldCompiledLane[],
-  laneMasks: readonly WorldVillageExclusionMask[],
   roads: readonly WorldCompiledRoad[],
   trees: VillageTreeScope,
   resolver: PlacementResolver,
@@ -145,13 +125,12 @@ export const compileVillageDressing = (
   readonly report: WorldVillagePlacementReport['props'];
 } => {
   if (!village.entries.length && village.center === 'none')
-    return { props: [], exclusionMasks: laneMasks, report: {} };
+    return { props: [], exclusionMasks: settlement.village?.exclusionMasks ?? [], report: {} };
   const yards = villageYards(village);
   const ctx = createDressingContext(
     village,
+    settlement,
     env,
-    lanes,
-    laneMasks,
     roads,
     yards,
     trees,

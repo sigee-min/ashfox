@@ -14,6 +14,7 @@ import {
   clampAboveNeighborWater,
   isWetCell,
   type BuildingMask,
+  type VillageFootprintMask,
   type VillageTerrainEnv,
 } from './contract';
 import { solveLaneLipschitzHeights } from './laneStep';
@@ -173,7 +174,10 @@ export const prepareVoxelSteps = (
 };
 
 type PadGrid = Pick<VillageTerrainEnv, 'size' | 'cellSize' | 'gridSize'>;
-type VillagePads = { readonly entries: readonly { readonly placement: WorldCompiledPlacement }[] };
+type VillagePads = {
+  readonly entries: readonly { readonly placement: WorldCompiledPlacement }[];
+  readonly footprintMask?: VillageFootprintMask;
+};
 
 const visitPadCells = (
   box: PadBox,
@@ -279,23 +283,52 @@ const stampCompiledBuildingMask = (
   for (const p of s.placements) stampDoorThresholdPad(p, env, mask);
 };
 
-// Lane passes need one village. Boulevards stamp all villages into one sparse union.
-export const buildBuildingMask = (villages: Iterable<VillagePads>, env: PadGrid): BuildingMask => {
-  const mask: Record<number, number> = {};
+const matchesFootprint = (
+  cached: VillageFootprintMask | undefined,
+  village: VillagePads,
+  env: PadGrid,
+): cached is VillageFootprintMask =>
+  cached !== undefined &&
+  cached.entries === village.entries &&
+  cached.gridSize === env.gridSize &&
+  cached.size === env.size &&
+  cached.cellSize === env.cellSize;
+
+export const createVillageFootprintMask = (
+  village: VillagePads,
+  env: PadGrid,
+): VillageFootprintMask => {
+  const cells: Record<number, number> = {};
   const mark = (idx: number) => {
-    mask[idx] = 1;
+    cells[idx] = 1;
   };
-  for (const village of villages) {
-    for (const { placement } of village.entries) {
-      visitPadCells(placement, env, 0.2, mark);
-      visitCornerVertices(placement, env, mark);
-    }
+  for (const { placement } of village.entries) {
+    visitPadCells(placement, env, 0.2, mark);
+    visitCornerVertices(placement, env, mark);
   }
-  return mask;
+  return {
+    entries: village.entries,
+    gridSize: env.gridSize,
+    size: env.size,
+    cellSize: env.cellSize,
+    cells,
+  };
 };
 
 export const buildVillageFootprintMask = (village: VillagePads, env: PadGrid): BuildingMask =>
-  buildBuildingMask([village], env);
+  matchesFootprint(village.footprintMask, village, env)
+    ? village.footprintMask.cells
+    : createVillageFootprintMask(village, env).cells;
+
+// Lane passes need one village. Boulevards stamp all villages into one sparse union.
+export const buildBuildingMask = (villages: Iterable<VillagePads>, env: PadGrid): BuildingMask => {
+  const mask: Record<number, number> = {};
+  for (const village of villages) {
+    const cells = buildVillageFootprintMask(village, env);
+    for (const idx in cells) mask[idx] = 1;
+  }
+  return mask;
+};
 
 const collectDryRoadSpans = (
   points: readonly (readonly [number, number, number])[],

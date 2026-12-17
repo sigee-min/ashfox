@@ -1,11 +1,5 @@
 import { tagMatcher } from '../../assets/tagQuery';
-import type {
-  SettlementTheme,
-  WorldCompiledRoad,
-  WorldCompiledSettlement,
-  WorldStructureCatalog,
-} from '../contract';
-import type { WorldGatePortal } from '../contractCivil';
+import type { SettlementTheme, WorldStructureCatalog } from '../contract';
 import type {
   WorldSettlementPalette,
   WorldSettlementSpec,
@@ -14,9 +8,6 @@ import type {
 } from '../../../project/world/contract';
 import { failWorldLayout } from '../../../project/world/parseSpec';
 import { isPointInPlacement } from '../footprint';
-import { assertPlacementLayout } from '../layout';
-import { sampleGridBilinear, sampleVoxelColumnElevation } from '../noise';
-import type { PlacementResolver } from '../placement';
 import { collectGameplayAnchors } from './reservations';
 import {
   clampAboveNeighborWater,
@@ -24,23 +15,17 @@ import {
   gridCellIndex,
   isPointDryAndInBounds,
   sampleBaseHeight,
-  settlementSite,
   type PlannedPlacementEntry,
   type PlannedVillage,
   type StreetGraphPlan,
   type VillageTerrainEnv,
   type Xz,
 } from './contract';
-import { buildRoadCoreLock } from './curbing';
 import { districtSelector, fallbackBuildingDistrict } from './districts';
-import { compileVillageDressing, dressingSettlements } from './dressing';
 import { farmPlotParcel, planFarmPlots } from '../dressing/farmland';
-import { buildLotColliders, fitRetainingWalls, traceStaircases } from './groundworks';
 import { compileSettlementInfrastructure } from './infrastructure';
-import { compileVillageLanes, reassertVillagePlazaSurface } from './lanes';
 import { infillStreetFronts } from './lots';
 import { createStreetProbe, plazaGradeWeight, type PlazaGradeArea } from './plazaGrade';
-import { compileVillagePlinths } from './plinth';
 import {
   failUnplaced,
   LANE_STAGES,
@@ -52,9 +37,7 @@ import { inferSettlementTier, villageProfile, isExpandedVillage } from './profil
 import { resolvePlazaCenter, type ExplicitBuildingDisc } from './streetContext';
 import { solveStreetGraph } from './streetGraph';
 import { detourGraphEdgesAroundEntries } from './streetDetour';
-import { PriorPlacements, type SitePlanCtx } from './siteCheck';
-import { applyVillageTerraces } from './terrace';
-import type { VillageTreeScope } from './treeUse';
+import { type SitePlanCtx } from './siteCheck';
 import { LocalSites } from './localSites';
 import { planningContext, type IncomingRoadRef } from './planningContext';
 
@@ -385,7 +368,7 @@ const selectPlots = (
 });
 
 /** Unified CivilSettlementSolver planning every settlement through StreetGraph -> Districts -> Parcels -> Infill -> Infra. */
-const planVillageLayout = (
+export const planVillageLayout = (
   source: WorldSourceUnit,
   spec: WorldSettlementSpec,
   env: VillageTerrainEnv,
@@ -415,193 +398,5 @@ const planVillageLayout = (
     priorPlacements,
     world,
     incoming: world.incoming(spec.name, plazaCenter),
-  });
-};
-
-const buildGatePortals = (v: PlannedVillage, env: VillageTerrainEnv): readonly WorldGatePortal[] =>
-  v.streetGraph.gates.map((g) => {
-    const idx = gridCellIndex(env, g.pos[0], g.pos[1]);
-    const y = Math.round(
-      clampAboveNeighborWater(
-        env,
-        idx,
-        sampleGridBilinear(env.heights, env.gridSize, env.size, g.pos[0], g.pos[1]),
-      ),
-    );
-    return {
-      id: g.id,
-      roadName: g.roadName,
-      position: [g.pos[0], y, g.pos[1]],
-      outwardDir: g.dir,
-      width: g.roadWidth,
-    };
-  });
-
-/**
- * Unified `CivilSettlementSolver`: compiles EVERY settlement (hamlets, outposts, muster fields,
- * towns, citadels, modern grids) through one harmonic-graded civil-engineering pipeline.
- */
-export const compileCivilSettlements = (
-  source: WorldSourceUnit,
-  env: VillageTerrainEnv,
-  structures: WorldStructureCatalog,
-  file: string,
-): {
-  readonly settlements: readonly WorldCompiledSettlement[];
-  readonly planned: ReadonlyMap<string, PlannedVillage>;
-} => {
-  const planned = new Map<string, PlannedVillage>();
-  const placedSoFar = new PriorPlacements();
-  const plans = source.settlements.map((spec) => {
-    const plan = planVillageLayout(source, spec, env, structures, file, placedSoFar);
-    applyVillageTerraces(plan, env, source);
-    planned.set(spec.name, plan);
-    plan.entries.forEach((e) => placedSoFar.add(e.placement));
-    return plan;
-  });
-  assertPlacementLayout(
-    plans.flatMap((pv) => pv.entries),
-    source.terrain.size,
-    file,
-  );
-  const settlements: WorldCompiledSettlement[] = plans.map((v) => {
-    const { lanes, masks } = compileVillageLanes(v, env, file);
-    return {
-      ...settlementSite(v),
-      theme: v.theme,
-      gates: buildGatePortals(v, env),
-      placements: v.entries.map((e) => e.placement),
-      village: {
-        theme: v.theme,
-        plan: v.plan,
-        center: v.center,
-        dressing: v.dressing,
-        tier: v.tier,
-        fortified: v.fortified,
-        palette: v.palette,
-        vistaAxisDeg: v.mainAxisDeg,
-        ...(v.vistaTarget ? { vistaTarget: v.vistaTarget } : {}),
-        plazaCenter: v.plazaCenter,
-        plazaRadius: v.plazaRadius,
-        plazaElevation: v.plazaElevation,
-        lanes,
-        plinths: [],
-        props: [],
-        exclusionMasks: masks,
-        parcels: v.parcels,
-        retainingWalls: v.retainingWalls,
-        ...(v.fortification ? { fortification: v.fortification } : {}),
-        quays: v.quays,
-        farmPlots: v.farmPlots,
-      },
-    };
-  });
-  return { settlements, planned };
-};
-
-export const prepareVillageSurfaces = (
-  settlements: readonly WorldCompiledSettlement[],
-  planned: ReadonlyMap<string, PlannedVillage>,
-  env: VillageTerrainEnv,
-  roads: readonly WorldCompiledRoad[],
-) => {
-  if (!planned.size) return;
-  const roadCoreLock = buildRoadCoreLock(roads, env);
-  for (const s of settlements) {
-    const plan = planned.get(s.name);
-    if (plan && s.village) reassertVillagePlazaSurface(plan, s.village.lanes, env, roadCoreLock);
-  }
-};
-
-/** Dress only after the final column and road passes. */
-export const finalizeCivilSettlements = (
-  settlements: readonly WorldCompiledSettlement[],
-  planned: ReadonlyMap<string, PlannedVillage>,
-  env: VillageTerrainEnv,
-  roads: readonly WorldCompiledRoad[],
-  trees: VillageTreeScope,
-  resolver: PlacementResolver,
-): readonly WorldCompiledSettlement[] => {
-  const query = dressingSettlements(settlements);
-  const levelAt = (x: number, z: number) =>
-    Math.round(sampleGridBilinear(env.heights, env.gridSize, env.size, x, z));
-  return settlements.map((s) => {
-    const plan = planned.get(s.name);
-    if (!plan || !s.village) return s;
-    const retainingWalls = fitRetainingWalls(plan.retainingWalls, s.village.lanes, levelAt);
-    const { props, exclusionMasks, report } = compileVillageDressing(
-      {
-        ...plan,
-        retainingWalls,
-        ...(s.village.fortification ? { fortification: s.village.fortification } : {}),
-      },
-      env,
-      s.village.lanes,
-      s.village.exclusionMasks,
-      roads,
-      trees,
-      resolver,
-      query,
-    );
-    return {
-      ...s,
-      gates: buildGatePortals(plan, env),
-      village: {
-        ...s.village,
-        props,
-        exclusionMasks,
-        placementReport: {
-          authoredRadius: plan.authoredRadius,
-          ...plan.placement,
-          props: report,
-        },
-      },
-    };
-  });
-};
-
-const reseatFortification = (
-  fort: NonNullable<NonNullable<WorldCompiledSettlement['village']>['fortification']>,
-  colY: (x: number, z: number) => number,
-) => ({
-  ...fort,
-  wallSegments: fort.wallSegments.map((w) => {
-    const baseY = Math.min(colY(w.start[0], w.start[1]), colY(w.end[0], w.end[1]));
-    return { ...w, baseY, topY: Math.max(w.topY, baseY + 2) };
-  }),
-});
-
-/** Reseats lanes, plinths, and fortifications onto final quantized voxel columns. */
-export const finalizeVillageColumns = (
-  settlements: readonly WorldCompiledSettlement[],
-  heights: Float32Array,
-  gridSize: number,
-  size: number,
-  chunkSize: number,
-): readonly WorldCompiledSettlement[] => {
-  const colY = (x: number, z: number) =>
-    sampleVoxelColumnElevation(heights, gridSize, size, chunkSize, x, z);
-  return settlements.map((s) => {
-    if (!s.village) return s;
-    const lanes = s.village.lanes.map((lane) => ({
-      ...lane,
-      points: lane.points.map(([x, , z]) => [x, colY(x, z), z] as const),
-    }));
-    const retainingWalls = fitRetainingWalls(s.village.retainingWalls ?? [], lanes, colY);
-    const fortification = s.village.fortification
-      ? reseatFortification(s.village.fortification, colY)
-      : undefined;
-    return {
-      ...s,
-      village: {
-        ...s.village,
-        lanes,
-        retainingWalls,
-        staircases: traceStaircases(lanes, colY),
-        plinths: compileVillagePlinths(s.placements, heights, gridSize, size, chunkSize),
-        ...(fortification ? { fortification } : {}),
-        colliders: buildLotColliders(retainingWalls, fortification),
-      },
-    };
   });
 };

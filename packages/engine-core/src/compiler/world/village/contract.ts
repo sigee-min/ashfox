@@ -135,6 +135,14 @@ export type RoadCoreLock = ArrayLike<number>;
 
 export type BuildingMask = Readonly<Record<number, number | undefined>>;
 
+export interface VillageFootprintMask {
+  readonly entries: readonly { readonly placement: WorldCompiledPlacement }[];
+  readonly gridSize: number;
+  readonly size: number;
+  readonly cellSize: number;
+  readonly cells: BuildingMask;
+}
+
 export const settlementSite = ({ name, at, radius, safeZone, plazaElevation }: PlannedVillage) => ({
   name,
   at,
@@ -175,6 +183,7 @@ export interface PlannedVillage extends SettlementSite {
   readonly blendWidth: number;
   /** Ground past the radius graded back to natural terrain, so roads can leave the pad. */
   readonly gradeWidth: number;
+  readonly footprintMask?: VillageFootprintMask;
   readonly structures?: WorldStructureCatalog;
 }
 

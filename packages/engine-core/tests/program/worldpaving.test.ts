@@ -12,7 +12,7 @@ import {
   prepareLaneGrade,
 } from '../../src/compiler/world/village/curbing';
 import { compileVillageLanes } from '../../src/compiler/world/village/lanes';
-import { prepareVillageSurfaces } from '../../src/compiler/world/village/plan';
+import { prepareVillageSurfaces } from '../../src/compiler/world/village';
 import { WorldInputError } from '../../src/project/world';
 import {
   ASPHALT_SURFACE,
@@ -67,11 +67,7 @@ const trackPavementAccess = (
       },
     });
   return {
-    tracked: {
-      ...env,
-      roadMask: wrap(env.roadMask),
-      roadSurface: wrap(env.roadSurface),
-    },
+    tracked: { ...env, roadMask: wrap(env.roadMask), roadSurface: wrap(env.roadSurface) },
     stats,
   };
 };
@@ -87,9 +83,7 @@ for (const regime of ['medieval_town', 'modern_urban'] as const) {
   const centerIdx = gridCellIndex(baseEnv, 0, 2);
   const next = centerIdx + 1;
   const tile = { code: roadSurf, tile: 'moss' };
-  const roadTiles: NonNullable<VillageTerrainEnv['roadTiles']> = {
-    [centerIdx]: tile,
-  };
+  const roadTiles: NonNullable<VillageTerrainEnv['roadTiles']> = { [centerIdx]: tile };
   const cells: Record<number, number> = { [centerIdx]: 0 };
   const { tracked, stats } = trackPavementAccess({
     ...cloneEnv(baseEnv),

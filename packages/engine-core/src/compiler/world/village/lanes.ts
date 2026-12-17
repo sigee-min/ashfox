@@ -396,6 +396,18 @@ const gradeAllLanesSimultaneously = (
   }
 };
 
+const gradeSealAndRepaveStreets = (
+  village: PlannedVillage,
+  lanes: readonly WorldCompiledLane[],
+  env: VillageTerrainEnv,
+  buildingsMask: BuildingMask,
+  roadCoreLock?: RoadCoreLock,
+): void => {
+  gradeAllLanesSimultaneously(lanes, env, buildingsMask, roadCoreLock);
+  sealPlacementPads(village, env);
+  repaveStreetOrder(village, lanes, env, buildingsMask);
+};
+
 /** Re-asserts plaza & street surfaces after external world roads are routed. */
 export const reassertVillagePlazaSurface = (
   village: PlannedVillage,
@@ -423,9 +435,7 @@ export const reassertVillagePlazaSurface = (
       roadCoreLock,
     );
   }
-  gradeAllLanesSimultaneously(lanes, env, mask, roadCoreLock);
-  sealPlacementPads(village, env);
-  repaveStreetOrder(village, lanes, env, mask);
+  gradeSealAndRepaveStreets(village, lanes, env, mask, roadCoreLock);
   roadway.restore();
   repavePlaza(village, env, mask);
   stampModernUrbanRoadMarkings(village, lanes, env, mask);
@@ -467,9 +477,7 @@ export const compileVillageLanes = (
     );
     if (connector) lanes.push(connector);
   }
-  gradeAllLanesSimultaneously(lanes, env, buildingsMask);
-  sealPlacementPads(village, env);
-  repaveStreetOrder(village, lanes, env, buildingsMask);
+  gradeSealAndRepaveStreets(village, lanes, env, buildingsMask);
   stampModernUrbanRoadMarkings(village, lanes, env, buildingsMask);
   return { lanes, masks: collectExclusionMasks(village, lanes) };
 };

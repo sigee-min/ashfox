@@ -322,9 +322,8 @@ reads = 0;
 const query = dressingSettlements(trackedSites);
 const empty = compileVillageDressing(
   ctx.village,
+  { ...town, village: { ...town.village!, lanes: [], exclusionMasks } },
   ctx.env,
-  [],
-  exclusionMasks,
   [],
   ctx.trees,
   ctx.resolver,
