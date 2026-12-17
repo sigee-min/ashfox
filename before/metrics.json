@@ -1,0 +1,14 @@
+{
+  "hasPost": true,
+  "quality": "high",
+  "resolution": "1280x720",
+  "metrics": {
+    "medianFrameMs": 0.3,
+    "meanFrameMs": 0.33,
+    "fullScreenPostPasses": 20,
+    "totalRenderCalls": 20,
+    "liveFramebuffersSteady": 28,
+    "fbosBeforeDispose": 28,
+    "fbosAfterDispose": 0
+  }
+}
