@@ -24,7 +24,7 @@ import {
 interface PrimitiveStreams {
   readonly positions: ArrayLike<number>;
   readonly normals: ArrayLike<number>;
-  readonly uvs: ArrayLike<number> | undefined;
+  readonly uvs?: ArrayLike<number> | undefined;
   readonly uv1?: ArrayLike<number> | undefined;
   readonly waterDepth?: ArrayLike<number> | undefined;
   readonly waterCascade?: ArrayLike<number> | undefined;
@@ -34,9 +34,9 @@ interface PrimitiveStreams {
   readonly lightBake?: ArrayLike<number> | undefined;
   readonly faceEdge?: ArrayLike<number> | undefined;
   readonly faceSt?: ArrayLike<number> | undefined;
-  readonly joints: ArrayLike<number> | undefined;
-  readonly colors: ArrayLike<number> | undefined;
-  readonly tangents: ArrayLike<number> | undefined;
+  readonly joints?: ArrayLike<number> | undefined;
+  readonly colors?: ArrayLike<number> | undefined;
+  readonly tangents?: ArrayLike<number> | undefined;
   readonly indices: ArrayLike<number>;
 }
 
@@ -116,7 +116,7 @@ const preparePrimitiveStreams = (
     streams.positions.length >= 9 && streams.indices.length >= 3 && streams.indices.length % 3 === 0
       ? weldPrimitiveGeometry(streams)
       : null;
-  const resolved =
+  const resolved: PrimitiveStreams =
     welded && welded.indices.length > 0 && welded.positions !== streams.positions
       ? welded
       : streams;

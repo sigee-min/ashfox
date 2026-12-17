@@ -10,7 +10,7 @@ import type { ExportBundle, ExportFile, ExportTargetId } from '../contract';
 import { EXPORT_BUNDLE_SCHEMA_VERSION } from '../contract';
 import { sha256ByteDigest, sha256Utf8Summary } from '../../provenance/digest';
 import { minecraftTextureBinding, minecraftTexturePath } from '../minecraft/texture';
-import { materialImages, sameMaterialImages } from '../targets/gltf/gltfDocument';
+import { materialImages, sameMaterialImages } from '../targets/gltf/material/textureCompile';
 import type {
   BoundGltf,
   GltfDocument,

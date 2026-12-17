@@ -31,12 +31,8 @@ import { createExportBundle } from '../../../pipeline/bundle';
 import { gltfValidationTarget, validateExportTarget } from '../../../pipeline/validate';
 import { canonicalTextureBytes } from '../../../texture';
 import { computePositionsBounds, GltfBinaryWriter, type PositionBounds } from '../mesh/binary';
-import {
-  bindMaterialImages,
-  glbBundleContent,
-  withCameraExtras,
-  withLookExtras,
-} from '../gltfDocument';
+import { glbBundleContent, withCameraExtras, withLookExtras } from '../gltfDocument';
+import { bindMaterialImages } from '../material/textureCompile';
 import { exportValidatedGltf } from '../exporter';
 import type {
   BoundGltf,

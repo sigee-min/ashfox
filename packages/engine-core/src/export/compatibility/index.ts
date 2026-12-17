@@ -11,7 +11,6 @@ import {
 } from '../../model/exportFormat';
 import { javaBlockModelOptions, type ExportAdapterInput } from '../../project/exportInput';
 import type { InvariantFinding } from '../../validation/contract';
-import type { ExportAdaptedDocument } from '../adapter';
 import type { ExportBundle, ExportTargetId } from '../contract';
 
 export type ExportCompatibilityEntry = ExportTargetDefinition;
@@ -273,9 +272,9 @@ const unsupportedGameVersion = (target: ExportPreset, value: unknown): Invariant
   };
 };
 
-export const validateExportCompatibilityProfile = (
-  document: ExportAdaptedDocument,
-): readonly InvariantFinding[] => {
+export const validateExportCompatibilityProfile = (document: {
+  readonly formatProfile: ExportFormatProfile;
+}): readonly InvariantFinding[] => {
   const profile = document.formatProfile;
   if (profile.id === 'gltf.2') {
     const exp = exportCompatibilityFor('glb')?.profile;
@@ -289,12 +288,11 @@ export const validateExportCompatibilityProfile = (
     );
   }
   if (profile.id === 'minecraft.java_block') {
+    const version: string = profile.minecraftVersion;
     const exp = exportCompatibilityFor('java_block')?.profile;
-    if (!exp) return [unsupportedGameVersion('java_block', profile.minecraftVersion)];
+    if (!exp) return [unsupportedGameVersion('java_block', version)];
     return [
-      ...(profile.minecraftVersion !== exp.minecraftVersion
-        ? [unsupportedGameVersion('java_block', profile.minecraftVersion)]
-        : []),
+      ...(version !== exp.minecraftVersion ? [unsupportedGameVersion('java_block', version)] : []),
       ...mismatchFindings(
         [
           ['formatProfile.resourcePackFormat', profile.resourcePackFormat, exp.resourcePackFormat],

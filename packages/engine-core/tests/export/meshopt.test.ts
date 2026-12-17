@@ -5,8 +5,8 @@ import { align4 } from '@ashfox/internal-contracts';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 import type { CompiledGltf } from '../../src/export/targets/gltf/contract';
 import type { GltfDocument } from '../../src/export/targets/gltf/contract';
+import { glbByteLength } from '../../src/export/targets/gltf/mesh/binary';
 import {
-  glbByteLength,
   encodeGlbContainer,
   buildGlb,
   parseGlbContainer,

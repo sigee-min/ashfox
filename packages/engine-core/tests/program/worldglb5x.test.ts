@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import { standardFloraCellIds } from '../../src/project/directory/worldFlora';
 const FLORA_CELL_IDS = standardFloraCellIds();
 import type { WorldProduct } from '../../src/compiler/world/contract';
-import { attachStructureLods } from '../../src/export/targets/gltf/lod/lodEmit';
-import { buildStructureGltf } from '../../src/export/targets/gltf/structure/structureGltf';
+import { buildStructureGlbBytes } from '../../src/export/targets/gltf/structure/structureGltf';
 import {
   FLORA_ATLAS_PX,
   FLORA_CELL_PX,
@@ -148,20 +147,17 @@ const verifyStructureRoles = (): void => {
     (p) => p.kind === 'structure' && p.entry.entryName === 'kiln_hall',
   );
   assert.ok(sProd && sProd.kind === 'structure');
-  const compiled = attachStructureLods(
-    buildStructureGltf(sProd.structure).compiled,
-    sProd.structure,
-  );
-  const root = compiled.document.nodes[0]!;
+  const doc = parseGlbJson(buildStructureGlbBytes(sProd.structure, { includeLods: true }));
+  const root = doc.nodes[0]!;
   const tierNodes = (root.children ?? [])
-    .map((idx) => compiled.document.nodes[idx]!)
+    .map((idx) => doc.nodes[idx]!)
     .filter((n) => n.extras?.ashfoxTier !== undefined);
   assert.deepEqual(
     tierNodes.map((n) => n.extras?.ashfoxTier),
     [0, 1, 2],
   );
   assert.equal(root.extras?.ashfoxLod?.hysteresis, 0.15);
-  const roles = compiled.document.nodes.map((n) => n.extras?.ashfoxRole).filter(Boolean);
+  const roles = doc.nodes.map((n) => n.extras?.ashfoxRole).filter(Boolean);
   assert.ok(roles.includes('structure_shell'));
 };
 

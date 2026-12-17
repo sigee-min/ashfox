@@ -7,8 +7,7 @@ import {
   isExpressionVariantNode,
 } from '../../../model';
 import { effectivelyVisibleSceneNodeIds } from '../../../sceneVisibility';
-import { compileOpaqueCubeFaceOcclusion, type CubeFaceOcclusion } from '../../occlusion/cube';
-import type { GltfBinaryWriter } from './mesh/binary';
+import { compileOpaqueCubeFaceOcclusion } from '../../occlusion/cube';
 import { compileMergedModelGltf, compilePerPartModelGltf } from './mesh/rigid';
 import {
   animatedNodeIds,
@@ -22,18 +21,9 @@ import { add3, sub3, scale3, isIdentityRotation, isIdentityScale } from '../../.
 import { IDENTITY_QUAT } from '../../../animation/quat';
 import { canonicalQuaternionFromEuler } from '../../../model/transform';
 import type { GltfMesh, GltfNode, GltfSkin } from './contract';
-import type { MegaAtlasRect } from './material/atlasPack';
+import type { GltfSceneCompileOptions } from './mesh/binary';
 
-export interface GltfSceneCompileOptions {
-  writer: GltfBinaryWriter;
-  materialByTextureId: ReadonlyMap<string, number>;
-  singleSidedMaterialByTextureId: ReadonlyMap<string, number>;
-  normalMaterialIndices?: ReadonlySet<number>;
-  uvRectByTextureId?: ReadonlyMap<string, MegaAtlasRect>;
-  preservePartNodes?: boolean;
-  unitScale: number;
-  cubeFaceOcclusion?: CubeFaceOcclusion;
-}
+export type { GltfSceneCompileOptions };
 
 interface GltfCompiledScene {
   nodes: GltfNode[];

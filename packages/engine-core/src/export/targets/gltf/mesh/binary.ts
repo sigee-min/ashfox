@@ -1,4 +1,5 @@
 import { align4 } from '@ashfox/internal-contracts';
+import type { CubeFaceOcclusion } from '../../../occlusion/cube';
 import type {
   CompiledGltf,
   GltfAccessor,
@@ -13,9 +14,34 @@ import type {
   GltfSampler,
   GltfSkin,
   GltfTexture,
+  MegaAtlasRect,
 } from '../contract';
 
+export interface GltfSceneCompileOptions {
+  writer: GltfBinaryWriter;
+  materialByTextureId: ReadonlyMap<string, number>;
+  singleSidedMaterialByTextureId: ReadonlyMap<string, number>;
+  normalMaterialIndices?: ReadonlySet<number>;
+  uvRectByTextureId?: ReadonlyMap<string, MegaAtlasRect>;
+  preservePartNodes?: boolean;
+  unitScale: number;
+  cubeFaceOcclusion?: CubeFaceOcclusion;
+}
+
 const MIN_HALF_EXTENT = 1e-6;
+
+export const glbByteLength = (jsonBytes: number, binaryBytes: number): number => {
+  const total = 20 + align4(jsonBytes) + (binaryBytes > 0 ? 8 + align4(binaryBytes) : 0);
+  if (
+    !Number.isSafeInteger(jsonBytes) ||
+    jsonBytes < 0 ||
+    !Number.isSafeInteger(binaryBytes) ||
+    binaryBytes < 0 ||
+    total > 0xffffffff
+  )
+    throw new RangeError('GLB length exceeds unsigned 32-bit range');
+  return total;
+};
 
 const alignTo = (value: number, alignment: number): number =>
   Math.ceil(value / alignment) * alignment;

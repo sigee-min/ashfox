@@ -8,7 +8,7 @@ import type {
   GltfDocument,
   GltfPrimitive,
 } from '../contract';
-import { glbByteLength } from './glb';
+import { glbByteLength } from './binary';
 import { canEncodeMeshoptView, meshoptDecodedSize, type MeshoptViewSpec } from './meshoptSpec';
 import {
   POM_BOUNDS_ATTRIBUTE,

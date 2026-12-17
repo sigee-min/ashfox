@@ -123,12 +123,14 @@ const emptyStructure: StructureProduct = {
   lodLevels: undefined,
 };
 const emptyRun = trackBinaryMaterializations(() =>
-  buildStructureGltf(emptyStructure, { includeLods: false }),
+  buildStructureGlbBytes(emptyStructure, { includeLods: false }),
 );
 assert.equal(emptyRun.stats.writerCount, 1);
 assert.equal(emptyRun.stats.totalCalls, 1);
-assert.equal(emptyRun.value.compiled.binary.byteLength, 0);
-assert.equal(emptyRun.value.compiled.document.buffers, undefined);
+const emptyParsed = parseGlbContainer<{ buffers?: unknown }>(emptyRun.value);
+assert.ok(emptyParsed);
+assert.equal(emptyParsed.binChunk.byteLength, 0);
+assert.equal(emptyParsed.gltf.buffers, undefined);
 
 const verifyBakedSnapshot = async () => {
   const source = { ...testStructureSource('keep') };

@@ -10,7 +10,7 @@ import { canonicalPlaneTextureUvCorners, planeFaceOrder } from '../../../../mode
 import type { GltfPrimitiveData } from '../contract';
 import { insetChartUvs, remapUvsByRect, uvInsetTexelsFor } from '../material/atlasPack';
 import { scale3 } from '../../../../math/vec3';
-import type { GltfSceneCompileOptions } from '../scene';
+import type { GltfSceneCompileOptions } from './binary';
 
 const faceUvs = (
   plane: PlaneNode,

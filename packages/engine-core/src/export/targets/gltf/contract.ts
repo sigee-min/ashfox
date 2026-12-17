@@ -10,7 +10,13 @@ import type { ModelArmorMeta, ModelRigMeta } from '../../../hooks/armor/contract
 import type { BoneNode, MotionCue, AssetId } from '../../../model';
 import type { TextureMapRole } from '../../../model/texture';
 import type { ResolvedBlob } from '../../contract';
-import type { MegaAtlasRect } from './material/atlasPack';
+
+export interface MegaAtlasRect {
+  readonly u0: number;
+  readonly v0: number;
+  readonly uSpan: number;
+  readonly vSpan: number;
+}
 import type { Gltf2ExportProfile } from '../../../model/exportFormat';
 import type { TextureMagFilter, TextureMinFilter } from '../../../model/textureFilter';
 

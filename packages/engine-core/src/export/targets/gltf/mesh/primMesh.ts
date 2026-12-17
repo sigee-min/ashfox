@@ -9,7 +9,7 @@ import {
   type WedgeNode,
 } from '../../../../model';
 import type { GltfPrimitiveData } from '../contract';
-import type { GltfSceneCompileOptions } from '../scene';
+import type { GltfSceneCompileOptions } from './binary';
 import { insetChartUvs, remapUvsByRect, uvInsetTexelsFor } from '../material/atlasPack';
 import { scale3, sub3 } from '../../../../math/vec3';
 

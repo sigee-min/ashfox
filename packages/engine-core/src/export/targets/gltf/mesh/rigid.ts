@@ -2,7 +2,7 @@ import { GrowableFloat32, GrowableFloat64, GrowableUint32 } from '../../../../ma
 import type { ProjectDocument, SceneNode } from '../../../../model';
 import type { GltfMesh, GltfNode, GltfSkin } from '../contract';
 import type { GltfPrimitiveData } from '../contract';
-import type { GltfSceneCompileOptions } from '../scene';
+import type { GltfSceneCompileOptions } from './binary';
 import { compileGltfPrimitive } from './primitive';
 import { computeOrthogonalTangents } from './tangent';
 import {
