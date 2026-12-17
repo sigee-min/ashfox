@@ -5,7 +5,7 @@ import { resolveMaterialPolicy, type MaterialPolicy } from '../../../../model/ma
 import type { TextureAsset } from '../../../../model/texture';
 import type { GltfMaterial } from '../contract';
 import { buildGltfMaterial, buildTreeLeafBlockMaterial } from '../material/material';
-import type { UvTransform } from '../mesh/vertexLayout';
+import type { UvTransform } from '../mesh/binary';
 
 export interface MaterialRegistry {
   readonly materials: GltfMaterial[];

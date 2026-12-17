@@ -2,12 +2,16 @@ import type { WorldProduct } from '../../../../compiler/world/contract';
 import { worldHorizonStep } from '../../../../project/world/limits';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
-import { GltfBinaryWriter } from '../mesh/binary';
-import type { GltfDocument, GltfMaterial } from '../contract';
-import { buildGlb } from '../mesh/glb';
-import { compressGltfWithMeshoptSync, isMeshoptEncoderReady } from '../mesh/meshopt';
-import { compileGltfPrimitive } from '../mesh/primitive';
-import { quantizeGltfDocument } from '../mesh/quantize';
+import {
+  computeCanonicalWaterBounds,
+  computePositionsBounds,
+  GltfBinaryWriter,
+  type PositionBounds,
+} from '../mesh/binary';
+import type { GltfMaterial, GltfMesh, GltfNode, GltfPrimitive } from '../contract';
+import { finalizeGlbSync } from '../mesh/glb';
+import { isMeshoptEncoderReady } from '../mesh/meshopt';
+import { compileQuantizedGltfPrimitive } from '../mesh/primitive';
 import { decodeDraftSurface } from './worldTerrainAo';
 import { sourceTable } from './surfaceRegistry';
 
@@ -176,124 +180,72 @@ const buildHorizonMesh = (product: WorldProduct): HorizonMesh => {
   return out;
 };
 
-const proxyMeshEntry = (name: string, proxy: TowerProxyGltf | null, mesh: number) =>
-  proxy
-    ? {
-        node: {
-          name: `${name}_tower_proxy`,
-          mesh,
-          extras: { ashfoxRole: 'horizon' as const, ashfoxCastShadow: false },
-        },
-        mesh: {
-          name: `${name}_tower_proxy`,
-          primitives: [proxy.prim],
-          extras: { ashfoxRole: 'horizon' as const, ashfoxCastShadow: false },
-        },
-      }
-    : null;
-
-const buildHorizonSceneEntries = (
+const buildHorizonScene = (
   name: string,
-  prim: ReturnType<typeof compileGltfPrimitive>,
-  waterPrims: readonly ReturnType<typeof compileGltfPrimitive>[],
+  prim: GltfPrimitive,
+  terrainBounds: PositionBounds,
+  waterPrims: readonly GltfPrimitive[],
+  waterBounds: PositionBounds | null,
   proxy: TowerProxyGltf | null,
-) => {
-  const hasWater = waterPrims.length > 0;
-  const proxyEntry = proxyMeshEntry(name, proxy, hasWater ? 2 : 1);
-  const children = [...(hasWater ? [1] : []), ...(proxyEntry ? [hasWater ? 2 : 1] : [])];
-  const base = buildHorizonBaseEntries(name, prim, waterPrims, children);
-  return {
-    nodes: [...base.nodes, ...(proxyEntry ? [proxyEntry.node] : [])],
-    meshes: [...base.meshes, ...(proxyEntry ? [proxyEntry.mesh] : [])],
+): { readonly nodes: GltfNode[]; readonly meshes: GltfMesh[] } => {
+  const meshes: GltfMesh[] = [
+    { name, primitives: [prim], extras: { ashfoxRole: 'horizon', ashfoxCastShadow: false } },
+  ];
+  const root: GltfNode = {
+    name,
+    extras: { ashfoxRole: 'horizon', ashfoxCastShadow: false },
   };
-};
-
-const buildHorizonBaseEntries = (
-  name: string,
-  prim: ReturnType<typeof compileGltfPrimitive>,
-  waterPrims: readonly ReturnType<typeof compileGltfPrimitive>[],
-  children: readonly number[],
-) => ({
-  nodes: [
-    {
-      name,
-      mesh: 0,
-      extras: { ashfoxRole: 'horizon' as const, ashfoxCastShadow: false },
-      ...(children.length > 0 ? { children: [...children] } : {}),
-    },
-    ...(waterPrims.length > 0
-      ? [
-          {
-            name: `${name}_water`,
-            mesh: 1,
-            extras: { ashfoxRole: 'water' as const, ashfoxCastShadow: false },
-          },
-        ]
-      : []),
-  ],
-  meshes: [
-    {
-      name,
-      primitives: [prim],
-      extras: { ashfoxRole: 'horizon' as const, ashfoxCastShadow: false },
-    },
-    ...(waterPrims.length > 0
-      ? [
-          {
-            name: `${name}_water`,
-            primitives: [...waterPrims],
-            extras: { ashfoxRole: 'water' as const, ashfoxCastShadow: false },
-          },
-        ]
-      : []),
-  ],
-});
-
-const buildHorizonGltfDoc = (
-  name: string,
-  writer: GltfBinaryWriter,
-  prim: ReturnType<typeof compileGltfPrimitive>,
-  imgBv: number,
-  water: ReturnType<typeof buildWaterMaterialSlots> | null,
-  materials: readonly GltfMaterial[],
-  waterPrims: readonly ReturnType<typeof compileGltfPrimitive>[],
-  proxy: TowerProxyGltf | null,
-): GltfDocument => {
-  const { nodes, meshes } = buildHorizonSceneEntries(name, prim, waterPrims, proxy);
-  const proxyTex = water ? 2 : 1;
-  return {
-    asset: { version: '2.0', generator: 'ashfox engine core' },
-    scene: 0,
-    scenes: [{ name, nodes: [0] }],
-    nodes,
-    buffers: [{ byteLength: writer.byteLength }],
-    bufferViews: writer.state.bufferViews,
-    accessors: writer.state.accessors,
-    meshes,
-    images: [
-      { bufferView: imgBv, mimeType: 'image/png', name: 'horizon_albedo' },
-      ...(water ? [water.image] : []),
-      ...(proxy
-        ? [
-            {
-              bufferView: proxy.imageBufferView,
-              mimeType: 'image/png' as const,
-              name: 'tower_proxy_bands',
-            },
-          ]
-        : []),
-    ],
-    samplers: [
-      { magFilter: 9728, minFilter: 9728, wrapS: 10497, wrapT: 10497 },
-      ...(water ? [water.sampler] : []),
-    ],
-    textures: [
-      { sampler: 0, source: 0, name: 'horizon_albedo' },
-      ...(water ? [water.texture] : []),
-      ...(proxy ? [{ sampler: 0, source: proxyTex, name: 'tower_proxy_bands' }] : []),
-    ],
-    materials: [...materials, ...(proxy ? [proxy.material] : [])],
-  };
+  const nodes: GltfNode[] = [root];
+  const children: number[] = [];
+  if (waterPrims.length > 0 && waterBounds) {
+    const mesh =
+      meshes.push({
+        name: `${name}_water`,
+        primitives: [...waterPrims],
+        extras: { ashfoxRole: 'water', ashfoxCastShadow: false },
+      }) - 1;
+    children.push(
+      nodes.push({
+        name: `${name}_water`,
+        mesh,
+        translation: [...waterBounds.center],
+        scale: [...waterBounds.halfExtent],
+        extras: { ashfoxRole: 'water', ashfoxCastShadow: false },
+      }) - 1,
+    );
+  }
+  if (proxy) {
+    const mesh =
+      meshes.push({
+        name: `${name}_tower_proxy`,
+        primitives: [proxy.prim],
+        extras: { ashfoxRole: 'horizon', ashfoxCastShadow: false },
+      }) - 1;
+    children.push(
+      nodes.push({
+        name: `${name}_tower_proxy`,
+        mesh,
+        translation: [...proxy.bounds.center],
+        scale: [...proxy.bounds.halfExtent],
+        extras: { ashfoxRole: 'horizon', ashfoxCastShadow: false },
+      }) - 1,
+    );
+  }
+  if (children.length > 0) {
+    const meshNode =
+      nodes.push({
+        name: `${name}_mesh`,
+        mesh: 0,
+        translation: [...terrainBounds.center],
+        scale: [...terrainBounds.halfExtent],
+      }) - 1;
+    root.children = [meshNode, ...children];
+  } else {
+    root.mesh = 0;
+    root.translation = [...terrainBounds.center];
+    root.scale = [...terrainBounds.halfExtent];
+  }
+  return { nodes, meshes };
 };
 
 const compileHorizonWater = (
@@ -316,7 +268,13 @@ const compileHorizonWater = (
     },
   ];
   const indices = appendWaterMaterialIndices(materials, water);
-  return { water, materials, primitives: compileWaterBodyPrimitives(writer, slices, indices) };
+  const waterBounds = slices.length
+    ? computeCanonicalWaterBounds(slices.map((s) => s.buf.positions))
+    : null;
+  const primitives = waterBounds
+    ? compileWaterBodyPrimitives(writer, slices, indices, waterBounds, materials, new Map())
+    : [];
+  return { water, waterBounds, materials, primitives };
 };
 
 /**
@@ -330,46 +288,61 @@ export const buildWorldHorizonGlb = (product: WorldProduct): Uint8Array => {
   const width = palette.width;
   const uvs: number[] = [];
   for (const e of mesh.entries) uvs.push((e + 0.5) / width, 0.5);
-  const writer = new GltfBinaryWriter({
-    deferVertexCache: isMeshoptEncoderReady(),
-  });
-  const prim = compileGltfPrimitive(
+  const writer = new GltfBinaryWriter({ deferVertexCache: isMeshoptEncoderReady() });
+  const terrainBounds = computePositionsBounds([mesh.positions]);
+  const prim = compileQuantizedGltfPrimitive(
     writer,
     mesh.positions,
     mesh.normals,
     uvs,
-    undefined,
-    0,
     mesh.indices,
+    terrainBounds,
+    () => 0,
   );
   const imgBv = writer.addBufferView(palette.encodePng());
-  const { water, materials, primitives } = compileHorizonWater(writer, mesh, product);
+  const { water, waterBounds, materials, primitives } = compileHorizonWater(writer, mesh, product);
   const proxyMesh = buildTowerProxyMesh(product);
-  const proxyTexture = water ? 2 : 1;
+  const proxyTex = water ? 2 : 1;
   const proxy = proxyMesh
-    ? compileTowerProxy(
-        writer,
-        proxyMesh,
-        proxyTexture,
-        materials.length,
-        worldWindowNight(product),
-      )
+    ? compileTowerProxy(writer, proxyMesh, proxyTex, materials.length, worldWindowNight(product))
     : null;
-  const bin = writer.toUint8Array();
-  const compressed = compressGltfWithMeshoptSync(
-    quantizeGltfDocument({
-      document: buildHorizonGltfDoc(
-        `${product.id}_horizon`,
-        writer,
-        prim,
-        imgBv,
-        water,
-        materials,
-        primitives,
-        proxy,
-      ),
-      binary: bin,
+  const name = `${product.id}_horizon`;
+  const { nodes, meshes } = buildHorizonScene(
+    name,
+    prim,
+    terrainBounds,
+    primitives,
+    waterBounds,
+    proxy,
+  );
+  return finalizeGlbSync(
+    writer.assembleDocument({
+      name,
+      nodes,
+      meshes,
+      images: [
+        { bufferView: imgBv, mimeType: 'image/png', name: 'horizon_albedo' },
+        ...(water ? [water.image] : []),
+        ...(proxy
+          ? [
+              {
+                bufferView: proxy.imageBufferView,
+                mimeType: 'image/png' as const,
+                name: 'tower_proxy_bands',
+              },
+            ]
+          : []),
+      ],
+      samplers: [
+        { magFilter: 9728, minFilter: 9728, wrapS: 10497, wrapT: 10497 },
+        ...(water ? [water.sampler] : []),
+      ],
+      textures: [
+        { sampler: 0, source: 0, name: 'horizon_albedo' },
+        ...(water ? [water.texture] : []),
+        ...(proxy ? [{ sampler: 0, source: proxyTex, name: 'tower_proxy_bands' }] : []),
+      ],
+      materials: [...materials, ...(proxy ? [proxy.material] : [])],
     }),
   );
-  return buildGlb(compressed.document, compressed.binary);
 };

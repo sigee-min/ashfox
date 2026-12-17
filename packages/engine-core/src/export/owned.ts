@@ -1,10 +1,9 @@
 import { sha256ByteDigest } from '../provenance/digest';
 import { encodeCanonicalPngWithDigest } from '../textures/textureRecipe/png';
 import { rasterizeTexture } from '../textures/textureRecipe/raster';
-import type { ExportAdaptedDocument, ExportTextureAsset } from './adapter';
-import type { BaseTextureBinding } from './adapter/contract';
+import type { BaseTextureBinding, ExportAdaptedDocument, ExportTextureAsset } from './adapter';
 import type { BinaryExportFile } from './contract';
-import type { CompiledGltf } from './targets/gltf/build';
+import type { CompiledGltf } from './targets/gltf/contract';
 import { buildGlb } from './targets/gltf/mesh/glb';
 
 const encoderKey = Symbol();

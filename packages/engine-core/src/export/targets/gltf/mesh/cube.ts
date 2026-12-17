@@ -13,10 +13,10 @@ import {
   cubeGeometryPivot,
   cubeUnrotatedBounds,
 } from '../../../../model';
-import type { GltfPrimitiveData } from '../data';
+import type { GltfPrimitiveData } from '../contract';
 import { insetChartUvs, remapUvsByRect, uvInsetTexelsFor } from '../material/atlasPack';
 import { scale3 } from '../../../../math/vec3';
-import type { GltfSceneCompileOptions } from '../graph';
+import type { GltfSceneCompileOptions } from '../scene';
 
 const FACE_NORMALS: Record<CubeFaceDirection, Vec3> = {
   north: [0, 0, -1],

@@ -7,7 +7,8 @@ import {
   isExpressionVariantNode,
 } from '../../../model';
 import { effectivelyVisibleSceneNodeIds } from '../../../sceneVisibility';
-import { compileOpaqueCubeFaceOcclusion } from '../../occlusion/cube';
+import { compileOpaqueCubeFaceOcclusion, type CubeFaceOcclusion } from '../../occlusion/cube';
+import type { GltfBinaryWriter } from './mesh/binary';
 import { compileMergedModelGltf, compilePerPartModelGltf } from './mesh/rigid';
 import {
   animatedNodeIds,
@@ -20,8 +21,30 @@ import {
 import { add3, sub3, scale3, isIdentityRotation, isIdentityScale } from '../../../math/vec3';
 import { IDENTITY_QUAT } from '../../../animation/quat';
 import { canonicalQuaternionFromEuler } from '../../../model/transform';
-import type { GltfCompiledScene, GltfSceneCompileOptions } from './graph';
-import type { GltfNode } from './contract';
+import type { GltfMesh, GltfNode, GltfSkin } from './contract';
+import type { MegaAtlasRect } from './material/atlasPack';
+
+export interface GltfSceneCompileOptions {
+  writer: GltfBinaryWriter;
+  materialByTextureId: ReadonlyMap<string, number>;
+  singleSidedMaterialByTextureId: ReadonlyMap<string, number>;
+  normalMaterialIndices?: ReadonlySet<number>;
+  uvRectByTextureId?: ReadonlyMap<string, MegaAtlasRect>;
+  preservePartNodes?: boolean;
+  unitScale: number;
+  cubeFaceOcclusion?: CubeFaceOcclusion;
+}
+
+interface GltfCompiledScene {
+  nodes: GltfNode[];
+  meshes: GltfMesh[];
+  skins: GltfSkin[];
+  rootNodeIndices: number[];
+  nodeIndexById: Map<string, number>;
+  restTranslationById: Map<string, [number, number, number]>;
+  restRotationById: Map<string, [number, number, number]>;
+  restScaleById: Map<string, [number, number, number]>;
+}
 
 const parentOrigin = (document: ProjectDocument, node: SceneNode): Vec3 => {
   if (node.parentId === null) return [0, 0, 0];

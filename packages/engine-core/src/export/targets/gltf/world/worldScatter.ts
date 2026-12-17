@@ -1,6 +1,10 @@
 import type { sourceTable } from './surfaceRegistry';
 import { SCATTER_WET_PROBE_Y } from '../../../../../../../packages/library/sdk/spec/wetness';
-import type { GltfBinaryWriter } from '../mesh/binary';
+import {
+  normalizePositionsWithBounds,
+  type GltfBinaryWriter,
+  type PositionBounds,
+} from '../mesh/binary';
 import type { GltfMaterial, GltfPrimitive } from '../contract';
 import { compileGltfPrimitive } from '../mesh/primitive';
 import { computeOrthogonalTangents } from '../mesh/tangent';
@@ -49,6 +53,7 @@ export const compilePropPrimitive = (
   surface: ScatterMaterialSlots['surface'],
   materialIdx: number,
   uv1?: Float32Array,
+  bounds?: PositionBounds,
 ): GltfPrimitive => {
   const { cols, rows } = surface.draftSpec;
   const uvs = new Array<number>(geom.uvs.length);
@@ -60,7 +65,7 @@ export const compilePropPrimitive = (
   const tangents = computeOrthogonalTangents(geom.positions, geom.normals, uvs, geom.indices);
   return compileGltfPrimitive(
     writer,
-    geom.positions,
+    bounds ? normalizePositionsWithBounds(geom.positions, bounds) : geom.positions,
     geom.normals,
     uvs,
     undefined,

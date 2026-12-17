@@ -5,8 +5,8 @@ import type { ExportAdaptedDocument } from '../../../adapter';
 import { canonicalTextureBytes } from '../../../texture';
 import { ensureGltfSampler, type MegaAtlasRect } from './atlasPack';
 import type { GltfBinaryWriter } from '../mesh/binary';
-import { bindMaterialImages } from '../bindings';
-import type { BoundGltf, GltfBuildOptions } from '../build';
+import { bindMaterialImages } from '../gltfDocument';
+import type { BoundGltf, GltfBuildOptions } from '../contract';
 import type { GltfImage, GltfMaterial, GltfSampler, GltfTexture } from '../contract';
 import { createGltfMaterial } from './material';
 import { collectNodeTextureUsage, packModelMegaAtlases, type NodeTextureUsage } from './megaAtlas';
@@ -46,7 +46,7 @@ interface TextureTables {
   readonly gltfTextures: GltfTexture[];
 }
 
-export interface CompiledGltfTextures
+interface CompiledGltfTextures
   extends TextureTables, Pick<BoundGltf, 'materialByTextureId' | 'imageBindings'> {
   readonly singleSidedMaterialByTextureId: ReadonlyMap<string, number>;
   readonly uvRectByTextureId: ReadonlyMap<string, MegaAtlasRect>;

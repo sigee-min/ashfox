@@ -4,7 +4,7 @@ import type { GltfBinaryWriter } from '../mesh/binary';
 import type { GltfNode } from '../contract';
 import { canonicalQuaternionFromEuler } from '../../../../model/transform';
 import { IDENTITY_QUAT, rotateVec3ByQuat } from '../../../../animation/quat';
-import type { PositionBounds } from '../mesh/vertexLayout';
+import type { PositionBounds } from '../mesh/binary';
 
 type PropInstance = StructureProduct['bakedMesh']['instances'][number];
 

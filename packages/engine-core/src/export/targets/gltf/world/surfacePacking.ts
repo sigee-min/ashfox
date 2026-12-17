@@ -1,6 +1,6 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { resolveSettings, type AshfoxSettingsOverride } from '../../../../settings';
-import type { CompiledGltf } from '../build';
+import type { CompiledGltf } from '../contract';
 import type { GltfMaterial } from '../contract';
 
 import { decodeDraftSurface } from './worldTerrainAo';

@@ -9,7 +9,7 @@ import {
   type StructureProduct,
 } from '../../src/index';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
-import { buildStructureGltf } from '../../src/export/targets/gltf/structure/structureGltf';
+import { parseGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import { testCameraResolver } from '../support/camera';
 import { testStructureSource } from '../support/structuresource';
 
@@ -76,19 +76,20 @@ assert.ok(structure.lodLevels, 'fixture must include LOD levels');
 
 // 1. Base structure GLTF finalization (includeLods: false) materializes the binary exactly once.
 const noLod = trackBinaryMaterializations(() =>
-  buildStructureGltf(structure, { includeLods: false }),
+  buildStructureGlbBytes(structure, { includeLods: false }),
 );
 assert.equal(noLod.stats.writerCount, 1, 'base finalization uses one binary writer');
 assert.equal(noLod.stats.totalCalls, 1, 'base finalization must call toUint8Array exactly once');
 assert.equal(noLod.stats.maxCallsPerWriter, 1);
-assert.ok(noLod.value.compiled.binary.byteLength > 0, 'nonempty structure emits binary bytes');
-assert.deepEqual(noLod.value.compiled.document.buffers, [
-  { byteLength: noLod.value.compiled.binary.byteLength },
-]);
+const noLodParsed = parseGlbContainer(noLod.value)!;
+assert.ok(
+  noLodParsed && noLodParsed.binChunk.byteLength > 0,
+  'nonempty structure emits binary bytes',
+);
 
 // 2. LOD-enabled structure finalization materializes each writer (base + LOD tail) at most once.
 const withLod = trackBinaryMaterializations(() =>
-  buildStructureGltf(structure, { includeLods: true }),
+  buildStructureGlbBytes(structure, { includeLods: true }),
 );
 assert.equal(
   withLod.stats.maxCallsPerWriter,
@@ -99,10 +100,7 @@ assert.ok(
   withLod.stats.totalCalls >= 1 && withLod.stats.totalCalls === withLod.stats.writerCount,
   'each writer materializes once',
 );
-assert.ok(withLod.value.compiled.binary.byteLength >= noLod.value.compiled.binary.byteLength);
-assert.deepEqual(withLod.value.compiled.document.buffers, [
-  { byteLength: withLod.value.compiled.binary.byteLength },
-]);
+assert.ok(withLod.value.byteLength >= noLod.value.byteLength);
 
 // 3. Full GLB byte assembly is deterministic and keeps single materialization per writer.
 const glbRunA = trackBinaryMaterializations(() =>

@@ -8,8 +8,8 @@ import {
   type Vec3,
   type WedgeNode,
 } from '../../../../model';
-import type { GltfPrimitiveData } from '../data';
-import type { GltfSceneCompileOptions } from '../graph';
+import type { GltfPrimitiveData } from '../contract';
+import type { GltfSceneCompileOptions } from '../scene';
 import { insetChartUvs, remapUvsByRect, uvInsetTexelsFor } from '../material/atlasPack';
 import { scale3, sub3 } from '../../../../math/vec3';
 

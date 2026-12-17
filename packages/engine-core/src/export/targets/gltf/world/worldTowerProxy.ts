@@ -6,9 +6,14 @@ import { distantBuilding } from '../../../../compiler/world/footprint';
 import { stackedPlacements } from '../../../../compiler/world/village/towerStack';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
-import type { GltfMaterial } from '../contract';
-import type { GltfBinaryWriter } from '../mesh/binary';
-import { compileGltfPrimitive } from '../mesh/primitive';
+import type { GltfMaterial, GltfPrimitive } from '../contract';
+import {
+  applyUvTransformMaterial,
+  computePositionsBounds,
+  type GltfBinaryWriter,
+  type PositionBounds,
+} from '../mesh/binary';
+import { compileQuantizedGltfPrimitive } from '../mesh/primitive';
 import { scheduledWindowGlow } from './worldWindowLod';
 
 /** Upper bound on far-field tower proxies per world; past it the export fails loudly. */
@@ -219,7 +224,8 @@ const encodeBandPng = (): Uint8Array => {
 
 /** glTF pieces of the proxy: one primitive on one material, so the whole far field is 1 draw. */
 export interface TowerProxyGltf {
-  readonly prim: ReturnType<typeof compileGltfPrimitive>;
+  readonly prim: GltfPrimitive;
+  readonly bounds: PositionBounds;
   readonly imageBufferView: number;
   readonly material: GltfMaterial;
 }
@@ -228,29 +234,40 @@ export interface TowerProxyGltf {
 export const compileTowerProxy = (
   writer: GltfBinaryWriter,
   mesh: TowerProxyMesh,
-  materialIndex: number,
   textureIndex: number,
+  materialIndex: number,
   night: number,
-): TowerProxyGltf => ({
-  prim: compileGltfPrimitive(
+): TowerProxyGltf => {
+  const bounds = computePositionsBounds([mesh.positions]);
+  const materials: GltfMaterial[] = [
+    {
+      name: 'world_tower_proxy',
+      pbrMetallicRoughness: {
+        baseColorFactor: [1, 1, 1, 1],
+        metallicFactor: 0,
+        roughnessFactor: 0.55,
+      },
+      emissiveTexture: { index: textureIndex },
+      ...scheduledWindowGlow(PROXY_WINDOW_GLOW, night),
+    },
+  ];
+  const prim = compileQuantizedGltfPrimitive(
     writer,
     mesh.positions,
     mesh.normals,
     mesh.uvs,
-    undefined,
-    materialIndex,
     mesh.indices,
-    mesh.colors,
-  ),
-  imageBufferView: writer.addBufferView(encodeBandPng()),
-  material: {
-    name: 'world_tower_proxy',
-    pbrMetallicRoughness: {
-      baseColorFactor: [1, 1, 1, 1],
-      metallicFactor: 0,
-      roughnessFactor: 0.55,
+    bounds,
+    (uvTx) => {
+      if (uvTx) applyUvTransformMaterial(materials, 0, uvTx);
+      return materialIndex;
     },
-    emissiveTexture: { index: textureIndex },
-    ...scheduledWindowGlow(PROXY_WINDOW_GLOW, night),
-  },
-});
+    mesh.colors,
+  );
+  return {
+    prim,
+    bounds,
+    imageBufferView: writer.addBufferView(encodeBandPng()),
+    material: materials.at(-1)!,
+  };
+};

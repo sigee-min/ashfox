@@ -97,12 +97,14 @@ const testInstances = [
     scale: 1,
   },
 ];
+const unitBounds = { center: [0, 0, 0] as const, halfExtent: [1, 1, 1] as const };
 emitGpuInstancedGroup(
   ['village_well', testInstances, resolvePlacedPropBundle(testInstances[0]!, testPropModels())],
   lodWriter,
   lodMeshes,
   lodNodes,
   tierChildren,
+  [unitBounds, unitBounds, unitBounds],
   {
     surface: testTable,
     solid: 0,

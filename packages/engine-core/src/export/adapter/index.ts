@@ -1,11 +1,24 @@
 import { compareText } from '@ashfox/internal-contracts';
 import type { AssetId, ProjectDocument, TextureAsset } from '../../model';
+import type { TextureMapRole } from '../../model/texture';
 import { resourceToken } from '../../resourceToken';
 import type { ExportFormatProfile } from '../../model/exportFormat';
-import type { MinecraftTextureBinding } from './contract';
-import { exportProfileForAdapter } from '../compatibility/profiles';
+import { exportProfileForAdapter } from '../compatibility';
 import { readExportAdapterInput, type ExportAdapterInput } from '../../project/exportInput';
 import { bakeMirroredBoneFrames } from './mirrorBake';
+
+/** A transient Minecraft resource binding derived immediately for delivery. */
+export interface BaseTextureBinding {
+  readonly mapRole: Extract<TextureMapRole, 'baseColor'>;
+  readonly sourceId: string;
+}
+
+export interface MinecraftTextureBinding extends BaseTextureBinding {
+  key: string;
+  resource: { namespace: string; path: string };
+  extension: 'png';
+  particle?: boolean;
+}
 
 export interface ExportTextureAsset extends TextureAsset {
   minecraft?: MinecraftTextureBinding;

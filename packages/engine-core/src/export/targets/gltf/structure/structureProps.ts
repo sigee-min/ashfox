@@ -9,7 +9,7 @@ import { compareText } from '@ashfox/internal-contracts';
 import { compileOpaqueCubeFaceOcclusion } from '../../../occlusion/cube';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import type { GltfMesh, GltfNode } from '../contract';
-import type { GltfPrimitiveData } from '../data';
+import type { GltfPrimitiveData } from '../contract';
 import { compileQuantizedGltfPrimitive } from '../mesh/primitive';
 import { buildPropNode } from './propNode';
 import {
@@ -24,7 +24,7 @@ import { computeWorldMatrices, restTranslation } from '../scene';
 import { canonicalQuaternionFromEuler } from '../../../../model/transform';
 import type { BakedStaticPropPrimitive } from './atlasSlice';
 import { getModelMaterialIndex, type MaterialRegistry } from './structureMat';
-import { computePositionsBounds, type PositionBounds } from '../mesh/vertexLayout';
+import { computePositionsBounds, type PositionBounds } from '../mesh/binary';
 
 const GLTF_UNIT_SCALE = 1 / 16;
 

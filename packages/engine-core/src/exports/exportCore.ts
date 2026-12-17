@@ -10,7 +10,7 @@ export {
   exportTargetDescriptorForPreset,
   requiredJavaResourcePackFormat,
 } from '../export/compatibility';
-export { exportProductionProjectResolved } from '../export/pipeline/production';
+export { exportProductionProjectResolved } from '../export/pipeline/compile';
 export { compileModelGlbBytes, type CompileModelGlbOptions } from '../export/targets/gltf/exporter';
 export { compileProjectBundleResolved } from '../export/pipeline/compile';
 export { adaptProjectForExport, type ExportAdaptedDocument } from '../export/adapter';

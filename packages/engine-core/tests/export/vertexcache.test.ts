@@ -4,7 +4,6 @@ import {
   remapVertexAttribute,
   vertexFetchRemap,
 } from '../../src/export/targets/gltf/mesh/vertexCache';
-import { quantizeWeightBytes } from '../../src/export/targets/gltf/mesh/unitByte';
 import { compileGltfPrimitive } from '../../src/export/targets/gltf/mesh/primitive';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 
@@ -213,20 +212,3 @@ assertDeferredSeparateViewByteParity('waterDepth');
 assertDeferredSeparateViewByteParity('waterCascade');
 assertDeferredSeparateViewByteParity('skyAccess');
 assertDeferredSeparateViewByteParity('skyExposure');
-
-// Weight quantization: largest remainder, exact 255 sums, deterministic ties.
-const sum = (bytes: readonly number[]) => bytes.reduce((s, b) => s + b, 0);
-assert.deepEqual(quantizeWeightBytes([1, 0, 0, 0]), [255, 0, 0, 0]);
-assert.deepEqual(quantizeWeightBytes([1, 1, 1, 0]), [85, 85, 85, 0]);
-assert.deepEqual(quantizeWeightBytes([0.25, 0.25, 0.25, 0.25]), [64, 64, 64, 63]);
-assert.deepEqual(quantizeWeightBytes([0, 0, 0, 0]), [255, 0, 0, 0]);
-assert.deepEqual(quantizeWeightBytes([-1, Number.NaN, 2, 0]), [0, 0, 255, 0]);
-let seed = 12345;
-const random = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
-for (let i = 0; i < 500; i += 1) {
-  const weights = [random(), random(), random() * 0.01, random() * 3] as const;
-  const bytes = quantizeWeightBytes(weights);
-  assert.equal(sum(bytes), 255);
-  const total = weights.reduce((s, w) => s + w, 0);
-  bytes.forEach((b, k) => assert.ok(Math.abs(b - (weights[k]! / total) * 255) < 1));
-}

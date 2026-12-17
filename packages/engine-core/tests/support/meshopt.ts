@@ -6,7 +6,7 @@ import {
 } from '../../../library/sdk/spec/worldManifest';
 
 import assert from 'node:assert/strict';
-import type { CompiledGltf } from '../../src/export/targets/gltf/build';
+import type { CompiledGltf } from '../../src/export/targets/gltf/contract';
 export const addConsumer = (input: CompiledGltf, indexStart: number, count: number) => {
   // An omitted mode defaults to triangles but bypasses the reorder pass.
   const byteOffset = indexStart + count * 2;

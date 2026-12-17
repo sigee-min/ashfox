@@ -47,7 +47,10 @@ export {
   type GlbPerformanceMetrics,
 } from '../audit/model/performance';
 export { evaluateMotionQuality } from '../audit/model/motion';
-export { buildStructureGlbBytes, exportStructureGltfResolved } from '../export/pipeline/structure';
+export {
+  buildStructureGlbBytes,
+  exportStructureGltfResolved,
+} from '../export/targets/gltf/structure/structureGltf';
 export {
   decodeMeshoptGltfView,
   encodeMeshoptGltfView,

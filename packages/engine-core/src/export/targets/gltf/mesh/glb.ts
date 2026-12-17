@@ -1,6 +1,7 @@
 import { align4, decodeUtf8, encodeUtf8 } from '@ashfox/internal-contracts';
 import type { ModelArmorMeta, ModelRigMeta } from '../../../../hooks/armor/contract';
-import type { GltfDocument } from '../contract';
+import type { CompiledGltf, GltfDocument } from '../contract';
+import { compressGltfWithMeshoptSync } from './meshopt';
 import { canonicalJsonString } from '../../../../canonicalJson';
 
 const GLB_MAGIC = 0x46546c67;
@@ -143,3 +144,9 @@ export const readGlbAshfoxMeta = (bytes: Uint8Array): GlbAshfoxMeta => {
 
 export const buildGlb = (document: GltfDocument, binary: Uint8Array): Uint8Array =>
   encodeGlbContainer(document, binary);
+
+/** Compresses a compiled glTF document synchronously with Meshopt and encodes the final GLB. */
+export const finalizeGlbSync = (compiled: CompiledGltf): Uint8Array => {
+  const compressed = compressGltfWithMeshoptSync(compiled);
+  return buildGlb(compressed.document, compressed.binary);
+};

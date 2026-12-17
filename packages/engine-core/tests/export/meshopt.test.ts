@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { align4 } from '@ashfox/internal-contracts';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
-import type { CompiledGltf } from '../../src/export/targets/gltf/build';
+import type { CompiledGltf } from '../../src/export/targets/gltf/contract';
 import type { GltfDocument } from '../../src/export/targets/gltf/contract';
 import {
   glbByteLength,
@@ -11,8 +11,6 @@ import {
   buildGlb,
   parseGlbContainer,
 } from '../../src/export/targets/gltf/mesh/glb';
-import { encodeMeshoptBufferViews } from '../../src/export/targets/gltf/mesh/meshoptEncode';
-
 import {
   compressGltfWithMeshoptSync,
   decodeMeshoptGltfView,
@@ -152,7 +150,7 @@ const verifyFixture = async (pool: boolean, expectedGlbHash: string): Promise<vo
   const glb = buildGlb(result.document, result.binary);
   // Captured before changing assembly. Includes view order, offsets, and alignment padding.
   assert.equal(createHash('sha256').update(glb).digest('hex'), expectedGlbHash);
-  const repeated = encodeMeshoptBufferViews(input);
+  const repeated = compressGltfWithMeshoptSync(input);
   assert.deepEqual(buildGlb(repeated.document, repeated.binary), glb);
   const report = await validator.validateBytes(glb);
   assert.equal(

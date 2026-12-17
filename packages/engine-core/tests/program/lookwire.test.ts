@@ -28,7 +28,7 @@ import { createLookDesignReader } from '../../src/compiler/look/design';
 import { resolveLook } from '../../src/compiler/look/resolve';
 import { deriveTimeStages } from '../../src/compiler/world/atmoLook';
 import type { GltfDocument } from '../../src/export/targets/gltf/contract';
-import { withLookExtras } from '../../src/export/targets/gltf/lookExtras';
+import { withLookExtras } from '../../src/export/targets/gltf/gltfDocument';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
 import { parseAssetSource } from '../../src/project/program/asset/parse';
 import { parseStructureSource } from '../../src/project/structure';

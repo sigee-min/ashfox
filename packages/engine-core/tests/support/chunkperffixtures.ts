@@ -117,6 +117,8 @@ const exportedCounts = (region: Region, tier: 0 | 1 | 2) => {
     hasValidUv1(region.terrain),
     [],
     new Map(),
+    [],
+    new Map(),
     -1,
     -1,
     undefined,

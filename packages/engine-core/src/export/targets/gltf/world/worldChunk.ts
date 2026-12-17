@@ -10,19 +10,13 @@ import {
   type AshfoxSettingsOverride,
   type AshfoxWaterSettings,
 } from '../../../../settings';
-import type {
-  GltfDocument,
-  GltfExtensionName,
-  GltfMaterial,
-  GltfMesh,
-  GltfNode,
-} from '../contract';
+import type { GltfMaterial } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { packSurfaceAtlas } from './worldAtlas';
 import type { WorldBoxCollider } from '../../../../compiler/world/contract';
-import type { WorldAtlasPng } from './atlasPng';
+import type { WorldAtlasPng } from './worldAtlasCustom';
 import { buildFloraAtlasPng } from './worldFloraTex';
-import { TERRAIN_TEXTURE_URIS, buildChunkMediaArrays } from './worldLeafTex';
+import { TERRAIN_TEXTURE_URIS } from './worldLeafTex';
 import { buildTerrainAoLutPng } from './worldTerrainAo';
 import {
   appendWaterMaterialIndices,
@@ -351,43 +345,3 @@ export const buildChunkMaterials = (
 };
 
 export { buildWorldWindowMaterial, type WorldWindowTone } from './worldWindowLod';
-
-/** Assembles a complete `GltfDocument` header for a terrain chunk GLB. */
-export const buildChunkGltfDoc = (
-  cx: number,
-  cz: number,
-  writer: GltfBinaryWriter,
-  nodes: GltfNode[],
-  meshes: GltfMesh[],
-  slots: ReturnType<typeof buildChunkMaterials>,
-  materials: GltfMaterial[],
-  opts: {
-    readonly usesInstancing: boolean;
-    readonly usesTextureTransform?: boolean;
-    readonly includeNormal?: boolean;
-  },
-): GltfDocument => {
-  const { water } = slots;
-  const used: GltfExtensionName[] = ['KHR_mesh_quantization'];
-  if (opts.usesInstancing) used.push('EXT_mesh_gpu_instancing');
-  if (opts.usesTextureTransform) used.push('KHR_texture_transform');
-  const { images, samplers, textures } = buildChunkMediaArrays(water, opts.includeNormal ?? true);
-  return {
-    asset: { version: '2.0', generator: 'ashfox engine core' },
-    extensionsUsed: used,
-    extensionsRequired: opts.usesTextureTransform
-      ? ['KHR_mesh_quantization', 'KHR_texture_transform']
-      : ['KHR_mesh_quantization'],
-    scene: 0,
-    scenes: [{ name: `c_${cx}_${cz}`, nodes: [0] }],
-    nodes,
-    buffers: [{ byteLength: writer.byteLength }],
-    bufferViews: writer.state.bufferViews,
-    accessors: writer.state.accessors,
-    meshes,
-    images,
-    samplers,
-    textures,
-    materials,
-  };
-};

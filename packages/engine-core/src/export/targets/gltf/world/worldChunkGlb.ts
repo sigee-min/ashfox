@@ -5,19 +5,17 @@ import {
   type AshfoxSettingsOverride,
   type AshfoxWaterSettings,
 } from '../../../../settings';
-import type { GltfMaterial, GltfMesh, GltfNode } from '../contract';
+import type { CompiledGltf, GltfMaterial, GltfMesh, GltfNode } from '../contract';
 import { buildLodDocumentMetadata, DEFAULT_LOD_HYSTERESIS } from '../lod/lodState';
-import { GltfBinaryWriter } from '../mesh/binary';
-import { buildGlb } from '../mesh/glb';
-import { compressGltfWithMeshoptSync, isMeshoptEncoderReady } from '../mesh/meshopt';
-import { quantizeGltfDocument } from '../mesh/quantize';
-import type { PositionBounds } from '../mesh/vertexLayout';
+import { GltfBinaryWriter, relativeBoundsTransform } from '../mesh/binary';
+import { finalizeGlbSync } from '../mesh/glb';
+import { isMeshoptEncoderReady } from '../mesh/meshopt';
 import {
-  buildChunkGltfDoc,
   buildChunkMaterials,
   buildWorldWindowMaterial,
   chunkTextureSlotLayout,
 } from './worldChunk';
+import { buildChunkMediaArrays } from './worldLeafTex';
 import { CHUNK_ATLAS_TEXTURE_INDICES } from './terrainMaterial';
 import {
   hasValidUv1,
@@ -48,25 +46,6 @@ import { buildChunkLods, chunkTerrainSeal } from './chunkLods';
 
 const FLORA_CULL_DISTANCE_M = 132;
 
-const relativeBoundsTransform = (
-  child: PositionBounds,
-  parent: PositionBounds,
-): {
-  readonly translation: [number, number, number];
-  readonly scale: [number, number, number];
-} => ({
-  translation: [
-    (child.center[0] - parent.center[0]) / parent.halfExtent[0],
-    (child.center[1] - parent.center[1]) / parent.halfExtent[1],
-    (child.center[2] - parent.center[2]) / parent.halfExtent[2],
-  ],
-  scale: [
-    child.halfExtent[0] / parent.halfExtent[0],
-    child.halfExtent[1] / parent.halfExtent[1],
-    child.halfExtent[2] / parent.halfExtent[2],
-  ],
-});
-
 /** One LOD level: quantized terrain node with optional water and cutout leaf-block child nodes. */
 const pushLodNode = (nodes: GltfNode[], name: string, lod: ChunkLodMeshes): GltfNode => {
   const node: GltfNode = {
@@ -95,6 +74,7 @@ const pushLodNode = (nodes: GltfNode[], name: string, lod: ChunkLodMeshes): Gltf
       nodes.push({
         name: `${name}_water`,
         mesh: lod.water,
+        ...(lod.waterBounds ? relativeBoundsTransform(lod.waterBounds, lod.bounds) : {}),
         extras: { ashfoxRole: 'water', ashfoxCastShadow: false },
       }) - 1,
     );
@@ -255,6 +235,7 @@ const buildLodMeshes = (
   const extra = allocateChunkExtraMaterials(materials, hasFlora, hasLeaves, hasProps, hasGlow);
   const win = allocateChunkWindowMaterials(materials, lods, night);
   const meshes: GltfMesh[] = [];
+  const matCache = new Map<string, number>();
   const push = (lod: 0 | 1 | 2, reg: VoxelRegionMesh): ChunkLodMeshes =>
     pushChunkLodMesh(
       writer,
@@ -266,6 +247,8 @@ const buildLodMeshes = (
       hasValidUv1(reg.terrain),
       waterSlicesByLod[lod],
       waterBodyMats,
+      materials,
+      matCache,
       extra.floraMatIdx,
       extra.leafMatIdx,
       lod === 0 ? win.nearToneMats : win.farToneMats,
@@ -290,10 +273,7 @@ const countBaseLod0DrawCalls = (meshes: readonly GltfMesh[], lod0Mesh: ChunkLodM
   (lod0Mesh.treeWood >= 0 ? meshes[lod0Mesh.treeWood]!.primitives.length : 0) +
   (lod0Mesh.leaves >= 0 ? meshes[lod0Mesh.leaves]!.primitives.length : 0);
 
-export const encodeChunkDraft = (draft: Parameters<typeof quantizeGltfDocument>[0]) => {
-  const compressed = compressGltfWithMeshoptSync(quantizeGltfDocument(draft));
-  return buildGlb(compressed.document, compressed.binary);
-};
+export const encodeChunkDraft = (draft: CompiledGltf): Uint8Array => finalizeGlbSync(draft);
 
 const countChunkLodVertices = (
   writer: GltfBinaryWriter,
@@ -405,13 +385,20 @@ const encodeChunkGlbBytes = (
     product.models,
     scatterExposure,
   );
-  const doc = buildChunkGltfDoc(cx, cz, writer, nodes, built.meshes, slots, slots.materials, {
-    usesInstancing,
-    usesTextureTransform: built.usesTextureTransform,
-    includeNormal,
-  });
+  const { images, samplers, textures } = buildChunkMediaArrays(slots.water, includeNormal);
   return {
-    draft: { document: doc, binary: writer.toUint8Array() },
+    draft: writer.assembleDocument({
+      name,
+      nodes,
+      meshes: built.meshes,
+      images,
+      samplers,
+      textures,
+      materials: slots.materials,
+      usesTextureTransform: built.usesTextureTransform,
+      requireTextureTransform: built.usesTextureTransform,
+      usesGpuInstancing: usesInstancing,
+    }),
     lodVertices: countChunkLodVertices(writer, built.meshes, built.lodMeshes),
     drawCallsLod0,
   };

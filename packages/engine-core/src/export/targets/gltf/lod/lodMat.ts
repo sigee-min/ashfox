@@ -22,14 +22,13 @@ import type { GltfBinaryWriter } from '../mesh/binary';
 import { ensureGltfSampler } from '../material/atlasPack';
 import { buildGltfMaterial, buildTreeLeafBlockMaterial } from '../material/material';
 import type { PackedStructureLayerAsset } from '../structure/atlasSlice';
-import type { UvTransform } from '../mesh/vertexLayout';
+import type { UvTransform } from '../mesh/binary';
 
 interface LodMaterialState {
   readonly textures: GltfTexture[];
   readonly images: GltfImage[];
   readonly samplers: GltfSampler[];
   readonly materials: GltfMaterial[];
-  readonly bvOff: number;
   readonly writer: GltfBinaryWriter;
   usesTextureTransform: boolean;
 }
@@ -46,7 +45,7 @@ const ensureLodAuxTexture = (
   if (existing >= 0) return existing;
   const img =
     st.images.push({
-      bufferView: st.bvOff + st.writer.addBufferView(bytes),
+      bufferView: st.writer.addBufferView(bytes),
       mimeType: 'image/png',
       name,
     }) - 1;
@@ -74,7 +73,7 @@ const pushLodAuxBytes = (
   if (!bytes) return undefined;
   const img =
     st.images.push({
-      bufferView: st.bvOff + st.writer.addBufferView(bytes),
+      bufferView: st.writer.addBufferView(bytes),
       mimeType: 'image/png',
       name,
     }) - 1;
@@ -106,7 +105,7 @@ const ensureLodTexture = (
   if (!png) return undefined;
   const img =
     st.images.push({
-      bufferView: st.bvOff + st.writer.addBufferView(png),
+      bufferView: st.writer.addBufferView(png),
       mimeType: 'image/png',
       name: tex.name,
     }) - 1;

@@ -1,5 +1,5 @@
 import { FNV1A_OFFSET, FNV1A_PRIME, nextPow2 } from '@ashfox/internal-contracts';
-import { quantizeUnitByte } from './unitByte';
+import { quantizeUnitByte } from './binary';
 
 interface WeldMeshInput {
   readonly positions: ArrayLike<number>;

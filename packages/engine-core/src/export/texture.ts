@@ -3,7 +3,7 @@ import { rasterizeTexture } from '../textures/textureRecipe/raster';
 import { encodeCanonicalPng } from '../textures/textureRecipe/png';
 import type { BlobCopyExportFile } from './contract';
 import type { ExportAdaptedDocument, ExportTextureAsset } from './adapter';
-import type { BaseTextureBinding } from './adapter/contract';
+import type { BaseTextureBinding } from './adapter';
 import { encodeOwnedPng } from './owned';
 
 export type MaterializedTextureFile =

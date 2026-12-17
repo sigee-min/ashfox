@@ -13,8 +13,8 @@ import {
   exportCompatibilityFor,
   exportTargetDescriptorForPreset,
 } from '../../src/export/compatibility';
-import { registeredExportCompatibilityEntries } from '../../src/export/compatibility/registry';
-import { exportPresetForProfile } from '../../src/export/compatibility/target';
+import { registeredExportCompatibilityEntries } from '../../src/export/compatibility';
+import { exportPresetForProfile } from '../../src/export/compatibility';
 import type { ExportTargetId as ContractExportTargetId } from '../../src/export/contract';
 
 type AssertExact<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never;

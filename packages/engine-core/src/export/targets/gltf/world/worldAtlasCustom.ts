@@ -2,9 +2,18 @@ import { clamp01 } from '@ashfox/internal-contracts';
 import { SRGB_BYTE_TO_LINEAR, linearChannelToSrgb } from '../../../../textures/colorSpace';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
-import { resolveTileTexel, tileSurfaceNormals, type TileSurface } from './worldAtlasPbr';
+import {
+  resolveTileTexel,
+  tileSurfaceNormals,
+  type TileSurface,
+} from '../../../../textures/surface/normals';
 import type { TerrainAtlasSpec } from './worldAtlasSpec';
-import type { WorldAtlasPng } from './atlasPng';
+
+/** Ownership of atlas PNG backing bytes after one world bundle build. */
+export interface WorldAtlasPng {
+  readonly bytes: Uint8Array;
+  readonly ownership: 'retained' | 'disposable';
+}
 
 type AtlasRgb = readonly [number, number, number];
 
