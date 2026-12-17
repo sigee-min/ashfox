@@ -1,10 +1,10 @@
 ashfox 1
 sprite shell_badge {
-  export resource tint_a : material { ramp { mode = auto; base = #a63e65; preset = gem; } }
-  export resource tint_b : material { ramp { mode = auto; base = #ff8768; preset = organic; } }
-  export resource tint_c : material { ramp { mode = auto; base = #ffd28a; preset = warm; } }
-  export resource tint_d : material { ramp { mode = auto; base = #356580; preset = metal; } }
-  export resource tint_e : material { ramp { mode = auto; base = #fff7db; preset = gem; } }
+  export resource tint_a : material { ramp { mode = auto; base = #7e4152; preset = organic; } }
+  export resource tint_b : material { ramp { mode = auto; base = #cc7d62; preset = organic; } }
+  export resource tint_c : material { ramp { mode = auto; base = #dfc296; preset = warm; } }
+  export resource tint_d : material { ramp { mode = auto; base = #37586b; preset = metal; } }
+  export resource tint_e : material { ramp { mode = auto; base = #e0d9c6; preset = warm; } }
 
   profile = icon;
   canvas = (128px, 128px);
@@ -12,15 +12,16 @@ sprite shell_badge {
 
   polygon foot {
     points = [(32px, 108px), (64px, 66px), (96px, 108px)];
-    material = tint_d; shade { form = round; model = emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
+    material = tint_d; shade { form = round; model = emboss; bevel_width = 4px; light = top_left; contrast = 2; specular = 1; }
   }
   capsule valve_0 {
     from = (64px, 92px); to = (21.4px, 59.56px); radius = 14px;
-    material = tint_a; shade { form = round; model = emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
+    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 0; }
   }
   capsule rib_0 {
     from = (64px, 92px); to = (21.4px, 59.56px); radius = 11px;
-    material = tint_b; shade { form = round; model = emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
+    material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 0; }
+    grain soft { amount = 1; seed = 19; }
   }
   capsule ray_0 {
     from = (64px, 92px); to = (21.4px, 59.56px); radius = 2.4px;
@@ -28,11 +29,12 @@ sprite shell_badge {
   }
   capsule valve_1 {
     from = (64px, 92px); to = (32.56px, 43.8px); radius = 14px;
-    material = tint_a; shade { form = round; model = emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
+    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 0; }
   }
   capsule rib_1 {
     from = (64px, 92px); to = (32.56px, 43.8px); radius = 11px;
-    material = tint_b; shade { form = round; model = emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
+    material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 0; }
+    grain soft { amount = 1; seed = 19; }
   }
   capsule ray_1 {
     from = (64px, 92px); to = (32.56px, 43.8px); radius = 2.4px;
@@ -40,11 +42,12 @@ sprite shell_badge {
   }
   capsule valve_2 {
     from = (64px, 92px); to = (47.32px, 33.54px); radius = 14px;
-    material = tint_a; shade { form = round; model = emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
+    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 0; }
   }
   capsule rib_2 {
     from = (64px, 92px); to = (47.32px, 33.54px); radius = 11px;
-    material = tint_b; shade { form = round; model = emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
+    material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 0; }
+    grain soft { amount = 1; seed = 19; }
   }
   capsule ray_2 {
     from = (64px, 92px); to = (47.32px, 33.54px); radius = 2.4px;
@@ -52,11 +55,12 @@ sprite shell_badge {
   }
   capsule valve_3 {
     from = (64px, 92px); to = (64px, 30px); radius = 14px;
-    material = tint_a; shade { form = round; model = emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
+    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 0; }
   }
   capsule rib_3 {
     from = (64px, 92px); to = (64px, 30px); radius = 11px;
-    material = tint_b; shade { form = round; model = emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
+    material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 0; }
+    grain soft { amount = 1; seed = 19; }
   }
   capsule ray_3 {
     from = (64px, 92px); to = (64px, 30px); radius = 2.4px;
@@ -64,11 +68,12 @@ sprite shell_badge {
   }
   capsule valve_4 {
     from = (64px, 92px); to = (80.68px, 33.54px); radius = 14px;
-    material = tint_a; shade { form = round; model = emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
+    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 0; }
   }
   capsule rib_4 {
     from = (64px, 92px); to = (80.68px, 33.54px); radius = 11px;
-    material = tint_b; shade { form = round; model = emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
+    material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 0; }
+    grain soft { amount = 1; seed = 19; }
   }
   capsule ray_4 {
     from = (64px, 92px); to = (80.68px, 33.54px); radius = 2.4px;
@@ -76,11 +81,12 @@ sprite shell_badge {
   }
   capsule valve_5 {
     from = (64px, 92px); to = (95.44px, 43.8px); radius = 14px;
-    material = tint_a; shade { form = round; model = emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
+    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 0; }
   }
   capsule rib_5 {
     from = (64px, 92px); to = (95.44px, 43.8px); radius = 11px;
-    material = tint_b; shade { form = round; model = emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
+    material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 0; }
+    grain soft { amount = 1; seed = 19; }
   }
   capsule ray_5 {
     from = (64px, 92px); to = (95.44px, 43.8px); radius = 2.4px;
@@ -88,11 +94,12 @@ sprite shell_badge {
   }
   capsule valve_6 {
     from = (64px, 92px); to = (106.6px, 59.56px); radius = 14px;
-    material = tint_a; shade { form = round; model = emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
+    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 0; }
   }
   capsule rib_6 {
     from = (64px, 92px); to = (106.6px, 59.56px); radius = 11px;
-    material = tint_b; shade { form = round; model = emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
+    material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 0; }
+    grain soft { amount = 1; seed = 19; }
   }
   capsule ray_6 {
     from = (64px, 92px); to = (106.6px, 59.56px); radius = 2.4px;
@@ -100,11 +107,11 @@ sprite shell_badge {
   }
   ellipse setting {
     at = (64px, 92px); rx = 20px; ry = 20px;
-    material = tint_d; shade { form = flat; }
+    material = tint_d; shade { form = round; model = emboss; bevel_width = 3px; light = top_left; contrast = 2; specular = 1; }
   }
   ellipse pearl {
     at = (64px, 92px); rx = 14px; ry = 14px;
-    material = tint_e; shade { form = round; model = emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
+    material = tint_e; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   outline edge { mode = sel_out; strength = 2; inner_rim = false; }
 }

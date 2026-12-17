@@ -13,6 +13,7 @@ import type { RampLut } from './rampLut';
 import {
   finalTone,
   prepareShadeLight,
+  regionHalfThickness,
   type PartShadeSpace,
   type PreparedShadeLight,
 } from './shade';
@@ -69,6 +70,7 @@ interface PaintSdfCtx {
   readonly by0: number;
   readonly bw: number;
   readonly bh: number;
+  readonly halfThickness: number;
   readonly alphas: Float64Array;
 }
 
@@ -142,7 +144,7 @@ const commitShadedCell = (
 ): void => {
   let shadeRgb: readonly [number, number, number] | null = null;
   let grainRgb: readonly [number, number, number] | null = null;
-  const shareRgb = sample.grainTone === sample.baseTone && sample.specBoost === 0;
+  const shareRgb = sample.grainTone === sample.baseTone && sample.specEnergy === 0;
   for (let i = 0; i < ctx.canvases.length; i += 1) {
     const cellAlpha = ctx.alphas[i]!;
     if (cellAlpha <= 0) continue;
@@ -166,7 +168,8 @@ const commitShadedCell = (
         sample.patLut,
         sample.grainTone,
         sample.pat.blend,
-        sample.specBoost,
+        sample.specEnergy,
+        sample.metallic,
       );
       rgb = grainRgb;
     }
@@ -238,8 +241,6 @@ const paintSdfCell = (ctx: PaintSdfCtx, x: number, y: number): void => {
   const sample = evaluateCellSample(ctx.ramps, {
     x,
     y,
-    shadeX: x,
-    shadeY: y,
     lx: x - ctx.bx0,
     ly: y - ctx.by0,
     bw: ctx.bw,
@@ -247,7 +248,7 @@ const paintSdfCell = (ctx: PaintSdfCtx, x: number, y: number): void => {
     sdfDist: region.sdf[idx]!,
     gradX: region.gradX[idx]!,
     gradY: region.gradY[idx]!,
-    spineT: region.spineT ? region.spineT[idx]! : 0.5,
+    halfThickness: ctx.halfThickness,
     spinePerp: region.spinePerp ? region.spinePerp[idx]! : 0,
     hasSpine: region.spineValid?.[idx] === 1,
     materialId: ctx.materialId,
@@ -281,6 +282,7 @@ export const paintSdfRegion = (
   if (canvases.length === 0) return;
   const first = canvases[0]!;
   const [bx0, by0, bx1, by1] = region.bounds;
+  const preparedLight = overlayOnly ? null : prepareShadeLight(shade, partSpace);
   const ctx: PaintSdfCtx = {
     canvases,
     width: first.width,
@@ -288,7 +290,7 @@ export const paintSdfRegion = (
     region,
     materialId,
     shade,
-    preparedLight: overlayOnly ? null : prepareShadeLight(shade, partSpace),
+    preparedLight,
     grain,
     pattern,
     owner,
@@ -299,6 +301,9 @@ export const paintSdfRegion = (
     by0,
     bw: Math.max(1, bx1 - bx0),
     bh: Math.max(1, by1 - by0),
+    halfThickness: preparedLight
+      ? regionHalfThickness(region.sdf, region.width, region.height, region.bounds)
+      : 4,
     alphas: new Float64Array(canvases.length),
   };
   for (let y = by0; y < by1; y += 1) {

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { blendPixelOver } from '../../src/compiler/sprite/alpha';
+import { evaluateMaterialShade } from '../../src/compiler/sprite/shade';
 import { compileSpriteDocument, parseSpriteSource, readSpriteDocument } from '../../src/index';
 
 const models = [
@@ -255,6 +257,13 @@ const frame = render(
 const pixel = (x: number, y: number) => frame.subarray((y * 64 + x) * 4, (y * 64 + x) * 4 + 4);
 assert.deepEqual(pixel(26, 26), pixel(37, 37), 'frame center remains uniform');
 
+const compileSrc = (source: string): Uint8Array => {
+  const { item, masks, materials } = parseSpriteSource(source, 'probe.ashfox');
+  const build = compileSpriteDocument({ item, masks, materials });
+  if (!build.ok) assert.fail(JSON.stringify(build.diagnostics));
+  return build.products[0]!.raster.rgba.copy();
+};
+
 // Concave notch: the inner wall faces right even on the left half of the canvas.
 for (const form of ['round', 'bevel', 'emboss']) {
   const shade =
@@ -263,7 +272,7 @@ for (const form of ['round', 'bevel', 'emboss']) {
       : form === 'emboss'
         ? 'form = round; model = emboss;'
         : 'form = round;';
-  const source = `ashfox 1
+  const rgba = compileSrc(`ashfox 1
 sprite notch {
  export resource ink : material { ramp { mode = explicit; colors = [#040508, #747474, #f0f0f0]; } }
  profile = icon; canvas = (64px,64px);
@@ -272,14 +281,67 @@ sprite notch {
    points = [(10px,10px),(54px,10px),(54px,20px),(22px,20px),(22px,52px),(10px,52px)];
    material = ink; shade { ${shade} light = left; contrast = 2; }
  }
-}`;
-  const { item, masks, materials } = parseSpriteSource(source, 'notch.ashfox');
-  const build = compileSpriteDocument({ item, masks, materials });
-  if (!build.ok) assert.fail(JSON.stringify(build.diagnostics));
-  const rgba = build.products[0]!.raster.rgba.copy();
+}`);
   const red = (x: number) => rgba[(32 * 64 + x) * 4]!;
   assert.ok(red(10) > red(21), form);
   assert.ok(red(22) < red(23) && red(23) < red(24) && red(24) < red(25), form);
   assert.equal(red(25), red(40));
   assert.equal(rgba[3], 0);
 }
+
+// #2620: zero specular yields exact zero specular energy across all models; emboss has single relief.
+const probeShade = (shade: Parameters<typeof evaluateMaterialShade>[0]['shade']) =>
+  evaluateMaterialShade({
+    shade,
+    x: 16,
+    y: 16,
+    sdfDist: -1,
+    gradX: -Math.SQRT1_2,
+    gradY: -Math.SQRT1_2,
+    halfThickness: 16,
+    spinePerp: 0,
+    hasSpine: false,
+  }).specEnergy;
+for (const model of models) {
+  assert.equal(
+    probeShade({ form: 'round', model, light: 'top_left', contrast: 2, specular: 0 }),
+    0,
+    `${model} specular=0 must yield 0 energy`,
+  );
+}
+assert.deepEqual(
+  render(
+    'emboss',
+    'form = round; bevel_width = 6px; light = top_left; contrast = 2; specular = 1;',
+  ),
+  render('emboss', 'form = flat; bevel_width = 6px; light = top_left; contrast = 2; specular = 1;'),
+  'emboss evaluates one relief without formRelief double bevel',
+);
+const sweep = (['top_left', 'top', 'top_right', 'bottom_right'] as const).map((light) =>
+  probeShade({ form: 'round', model: 'emboss', bevel_width: 6, light, contrast: 2, specular: 2 }),
+);
+assert.ok(sweep[0]! > sweep[1]! && sweep[1]! >= sweep[2]! && sweep[3] === 0);
+const sampleCircle = (s: number) =>
+  compileSrc(`ashfox 1
+sprite c {
+  export resource m : material { ramp { mode = explicit; colors = [#101010, #808080, #e0e0e0]; } }
+  profile = item; canvas = (${s}px, ${s}px);
+  circle d { at = (${s / 2}px, ${s / 2}px); radius = ${s / 4}px; material = m; shade { form = round; light = left; contrast = 2; specular = 0; } }
+}`)[(Math.floor(s / 2) * s + Math.floor(s * 0.375)) * 4]!;
+assert.ok(Math.abs(sampleCircle(64) - sampleCircle(128)) <= 3);
+assert.ok(Math.abs(sampleCircle(128) - sampleCircle(256)) <= 3);
+
+// Linear RGB alpha blend (50% white over black ~= 188, not sRGB 128) and directional flat contact shadow.
+const linBuf = new Float32Array([0, 0, 0, 255, 0, 0, 0, 0]);
+blendPixelOver(linBuf, 0, 255, 255, 255, 0.5);
+blendPixelOver(linBuf, 1, 200, 120, 80, 0.5);
+assert.ok(Math.round(linBuf[0]!) >= 186 && Math.round(linBuf[0]!) <= 189);
+assert.deepEqual([linBuf[4], linBuf[5], linBuf[6]], [200, 120, 80]);
+const fcRgba = compileSrc(`ashfox 1
+sprite fc {
+  export resource g : material { ramp { mode = explicit; colors = [#303030, #909090, #d0d0d0]; } }
+  profile = item; canvas = (64px, 64px);
+  rect bg { at = (4px, 4px); size = (56px, 56px); material = g; shade { form = flat; } }
+  rect fg { at = (20px, 20px); size = (24px, 24px); material = g; shade { form = flat; } }
+}`);
+assert.ok(fcRgba[(44 * 64 + 44) * 4]! < fcRgba[(19 * 64 + 19) * 4]!);

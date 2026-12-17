@@ -122,13 +122,13 @@ assert.equal(definition(isolatedPixels(4, 4), 'decal'), 12);
 
 // Preserve the complete rounded profile scores on both partitions as well.
 for (const [profile, contrastScore, sparseScore] of [
-  ['item', 51, 27],
-  ['icon', 51, 27],
-  ['ui_9slice', 45, 21],
-  ['crosshair', 60, 21],
-  ['hud_bar', 51, 21],
-  ['tile', 44, 25],
-  ['decal', 39, 33],
+  ['item', 37, 12],
+  ['icon', 37, 12],
+  ['ui_9slice', 31, 6],
+  ['crosshair', 46, 6],
+  ['hud_bar', 37, 6],
+  ['tile', 30, 11],
+  ['decal', 25, 18],
 ] as const) {
   assert.equal(evaluateSpriteQuality(contrast, { profile }).score, contrastScore, profile);
   assert.equal(
@@ -142,7 +142,12 @@ for (const [profile, contrastScore, sparseScore] of [
 // profile-specific deductions, even when some profile gates fail.
 const withCraft = (sprite: SpriteAuditInput): SpriteAuditInput => ({
   ...sprite,
-  telemetry: { ...sprite.telemetry, layerCount: 6, materialCount: 3 },
+  telemetry: {
+    ...sprite.telemetry,
+    layerCount: 6,
+    materialCount: 3,
+    authoredPatternPixels: sprite.telemetry.opaquePixels,
+  },
 });
 
 const rectangle = (
@@ -165,7 +170,7 @@ const rectangle = (
 const splitPanel = rectangle(4, 60, 8, 56, (_, y) => [y < 32 ? 80 : 255, 255]);
 const weakContrast = rectangle(16, 48, 16, 48, (_, y) => [y < 32 ? 160 : 210, 255]);
 const offCenter = rectangle(4, 36, 16, 48, (_, y) => [y < 32 ? 255 : 80, 255]);
-const clipped = rectangle(0, 24, 16, 48, (_, y) => [y < 32 ? 255 : 80, 255]);
+const clipped = rectangle(0, 24, 16, 48, (_, y) => [255 - (y - 16) * 5, 255]);
 
 const assertSilhouetteFixes = (
   sprite: SpriteAuditInput,
@@ -227,8 +232,12 @@ for (const profile of ['item', 'icon'] as const) {
 assertSilhouetteFixes(clipped, 'tile', [
   ['sprite.coverage', 12, /Adjust sprite scale\/coverage/],
   ['sprite.balance', 11, /Use seamless wrapping tile patterns/],
-  ['sprite.definition', 12, /Add structured brick\/plank\/voronoi\/blotch layers/],
 ]);
+assertSilhouetteFixes(
+  { ...clipped, telemetry: { ...clipped.telemetry, authoredPatternPixels: 0 } },
+  'tile',
+  [['sprite.definition', 12, /Add structured brick\/plank\/voronoi\/blotch layers/]],
+);
 
 // A fully feathered footprint removes the alpha deduction, not just its text.
 const feathered = rectangle(16, 48, 16, 48, (x, y) => [
@@ -342,8 +351,8 @@ const assertProfileVisits = (
 // read totals exclude all three profile-specific passes. Exercise both the
 // minimum and maximum supported canvas dimensions and effective overrides.
 for (const [canvasSize, split, sharedReads] of [
-  [64, false, 181818],
-  [256, true, 3041436],
+  [64, false, 250626],
+  [256, true, 4201200],
 ] as const) {
   const sprite = fullPanel(canvasSize, split);
   const area = canvasSize ** 2;
@@ -357,9 +366,9 @@ for (const [canvasSize, split, sharedReads] of [
   // bytes in the two drift passes, plus one alpha read per center texel.
   const stretchReads = 8 * area + area / 4;
   const coverage = ['non_empty_canvas'];
-  assertProfileVisits(sprite, 'item', sharedReads, 57, 0, coverage);
-  assertProfileVisits(sprite, 'icon', sharedReads, 57, 0, coverage);
-  assertProfileVisits(sprite, 'decal', sharedReads, 35, 4 * canvasSize - 4, [
+  assertProfileVisits(sprite, 'item', sharedReads, 43, 0, coverage);
+  assertProfileVisits(sprite, 'icon', sharedReads, 43, 0, coverage);
+  assertProfileVisits(sprite, 'decal', sharedReads, 21, 4 * canvasSize - 4, [
     ...coverage,
     'decal_no_border_clip',
     'decal_soft_alpha',
@@ -368,7 +377,7 @@ for (const [canvasSize, split, sharedReads] of [
     sprite,
     'tile',
     sharedReads + wrapReads,
-    split ? 45 : 56,
+    split ? 31 : 42,
     split ? 0.3123 : 0,
     split ? ['tile_seamless_wrap'] : [],
   );
@@ -376,7 +385,7 @@ for (const [canvasSize, split, sharedReads] of [
     sprite,
     'crosshair',
     sharedReads + symmetryReads,
-    split ? 57 : 62,
+    split ? 43 : 48,
     split ? 0.5 : 1,
     split ? [...coverage, 'crosshair_symmetry'] : coverage,
   );
@@ -384,7 +393,7 @@ for (const [canvasSize, split, sharedReads] of [
     sprite,
     'hud_bar',
     sharedReads + frameReads,
-    split ? 58 : 55,
+    split ? 44 : 41,
     split ? 0.3137 : 0.1782,
     coverage,
   );
@@ -392,7 +401,7 @@ for (const [canvasSize, split, sharedReads] of [
     sprite,
     'ui_9slice',
     sharedReads + frameReads + stretchReads,
-    split ? 57 : 68,
+    split ? 43 : 54,
     split ? 0 : 1,
     split ? ['nine_slice_margins', 'nine_slice_stretch_invariance'] : [],
   );
@@ -401,7 +410,7 @@ for (const [canvasSize, split, sharedReads] of [
 // Invalid or missing margins skip every stretch visit; a one-texel center
 // needs just its fill read. No stale evidence may leak between these audits.
 const stretchPanel = fullPanel(64, false);
-const frameOnlyReads = 181818 + 4 * 64 ** 2;
+const frameOnlyReads = 250626 + 4 * 64 ** 2;
 for (const nineSlice of [
   undefined,
   { left: 32, right: 32, top: 16, bottom: 16 },
@@ -489,4 +498,7 @@ const palette = evaluateSpriteQuality(inputFor(rich, size * size))
   .pillars.flatMap((p) => p.metrics)
   .find((m) => m.id === 'sprite.paletteEconomy');
 assert.ok(palette && palette.value > 140);
-assert.equal(palette.score, palette.maxScore);
+assert.ok(
+  palette.score < palette.maxScore,
+  'unconstrained rainbow color count cannot earn full palette discipline',
+);

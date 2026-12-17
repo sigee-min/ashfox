@@ -159,8 +159,8 @@ assert.equal(compileWorkspace(root, { surface: imported }).ok, false);
 
 // Canonical rectangle and capsule PNGs with SDF metal shading.
 const expectedPngHashes = [
-  '649effc40840e36fbf032ce7ad9a157c8c27f923f4e106c4669ee4b8afa8b592',
-  '7b94ea1b06c1e9e7452c7a5bb52df7cec8b7c86b6af5254e087770329b3a7c2a',
+  'b2aec8435a964d43bf4168751f40b71d8aeb2c64bff353b3689b00bc2c60c125',
+  '43a9f4f78ac772de3f1e93ad2dd8382745768d46eee48b334af92d955a09ce87',
 ];
 for (const [i, shape] of [
   'rect stamp { at = (2px, 3px); size = (60px, 58px); radius = 4px;',

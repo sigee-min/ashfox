@@ -370,18 +370,18 @@ assert.deepEqual(coverage({ ...fill, alpha: 0.0015 }), [0, 0, 0]);
 //    and blade ridge width). `sheen` and `occupied_speck` are overlay patterns that shade from the
 //    preceding layer's tone, so all four rasters depend on each stage tracking base tones correctly.
 const expectedProduct = {
-  final: 'sha256:36924bce93aa1addceda5f933aded9202ad36d31ebfe79a47702f643c22ecebf',
+  final: 'sha256:a4fbd7115c20cc5b664b644088bf2820559676569d8953a78e2c35a9b0f63d43',
   silhouette: 'sha256:8e4e79b69227a4fa7c7ec47500aed56dac231b695aae5d4d1f98c9a3d38f3fc6',
-  shade: 'sha256:eca914fc1a8b23a6d6f4ba7e01b935ebda52f9d6e6721a8a87d2313648873738',
-  grain: 'sha256:6bb9294932d33399f7b9cdebda2821019217e9f175b18eff0e8fe06cf5773adb',
-  evidence: 'sha256:482295f6c1b1fa2baa7afc704419de8ff11bb230b436b0a7756761b0df5c8f21',
+  shade: 'sha256:abf55100cffcdb3610595e42607977e4d4ef590db1da3e8f61a4d18750d98bdb',
+  grain: 'sha256:c3cd970e1eef9ba482c44f5bf89f1c1d72d3898400f175c80ccc72fd8a86aa12',
+  evidence: 'sha256:563dc48939d415bb302310ae9bae1c8e7fc3c442be5dbebe8f5791a096e95ca6',
   telemetry: {
     width: 64,
     height: 64,
     profile: 'item',
     opaquePixels: 1418,
     layerCount: 7,
-    authoredPatternPixels: 292,
+    authoredPatternPixels: 221,
     outlinePixels: 164,
     materialCount: 3,
     hasRimHighlight: true,

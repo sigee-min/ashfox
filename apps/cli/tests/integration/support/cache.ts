@@ -1,4 +1,5 @@
 'use strict';
+import { bumpHexColor, editSource } from './dev';
 import { commandOutput } from './observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -167,8 +168,7 @@ const checkEdits = async (
   const edit = async (file: string, mutate: (source: string) => string, limit?: number) => {
     const dir = path.join(temp, path.basename(file));
     const config = copyCachedWorkspace(original, dir);
-    const target = path.join(dir, 'assets', file + '.ashfox');
-    fs.writeFileSync(target, mutate(fs.readFileSync(target, 'utf8')));
+    editSource(path.join(dir, 'assets', file + '.ashfox'), mutate);
     const snap = readSnapshot(config);
     const start = performance.now();
     const incremental = await compileNodeBundle(snap, TOOLCHAIN);
@@ -187,11 +187,7 @@ const checkEdits = async (
     }
     return { snap, fresh };
   };
-  const { snap, fresh } = await edit(
-    'sprites/seed_pouch',
-    (s) => s.replace('#964933', '#a65943'),
-    full ? 1800 : undefined,
-  );
+  const { snap, fresh } = await edit('sprites/seed_pouch', bumpHexColor, full ? 1800 : undefined);
   assert.notEqual(fresh.receipt.sourceHash, before.receipt.sourceHash);
   assert.notEqual(fresh.bundleHash, before.bundleHash);
   if (!full) return;

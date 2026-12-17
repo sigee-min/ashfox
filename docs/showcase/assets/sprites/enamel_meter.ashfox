@@ -1,10 +1,10 @@
 ashfox 1
 sprite enamel_meter {
-  export resource tint_a : material { ramp { mode = auto; base = #334456; preset = metal; } }
-  export resource tint_b : material { ramp { mode = auto; base = #2eb4aa; preset = metal; } }
-  export resource tint_c : material { ramp { mode = auto; base = #fff3cd; preset = cool; } }
-  export resource tint_d : material { ramp { mode = auto; base = #f4b448; preset = metal; } }
-  export resource tint_e : material { ramp { mode = auto; base = #e95135; preset = vivid; } }
+  export resource tint_a : material { ramp { mode = auto; base = #2d3947; preset = metal; } }
+  export resource tint_b : material { ramp { mode = auto; base = #3a8a86; preset = cool; } }
+  export resource tint_c : material { ramp { mode = auto; base = #e2d8be; preset = warm; } }
+  export resource tint_d : material { ramp { mode = auto; base = #c9933e; preset = metal; } }
+  export resource tint_e : material { ramp { mode = auto; base = #c44b38; preset = warm; } }
 
   profile = icon;
   canvas = (128px, 128px);
@@ -12,15 +12,17 @@ sprite enamel_meter {
 
   rect body {
     at = (10px, 22px); size = (108px, 86px); radius = 20px;
-    material = tint_b; shade { form = round; model = emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
+    material = tint_b; shade { form = round; model = emboss; bevel_width = 7px; light = top_left; contrast = 2; specular = 1; }
+    grain soft { amount = 1; seed = 7; }
   }
   rect inset {
     at = (18px, 30px); size = (92px, 64px); radius = 14px;
-    material = tint_a; shade { form = flat; }
+    material = tint_a; shade { form = round; model = emboss; bevel_width = 3px; light = top_left; contrast = 1; specular = 0; }
   }
   rect face {
     at = (22px, 34px); size = (84px, 56px); radius = 12px;
     material = tint_c; shade { form = flat; }
+    grain soft { amount = 1; seed = 13; }
   }
   capsule marker_0 {
     from = (36.5px, 68.02px); to = (29.16px, 64.82px); radius = 2px;
@@ -64,19 +66,19 @@ sprite enamel_meter {
   }
   ellipse hub {
     at = (64px, 80px); rx = 10px; ry = 10px;
-    material = tint_a; shade { form = round; model = emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
+    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   rect lamp_0 {
     at = (46px, 98px); size = (8px, 4px); radius = 2px;
-    material = tint_d; shade { form = round; model = emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
+    material = tint_d; shade { form = round; light = top_left; contrast = 2; specular = 0; }
   }
   rect lamp_1 {
     at = (60px, 98px); size = (8px, 4px); radius = 2px;
-    material = tint_d; shade { form = round; model = emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
+    material = tint_d; shade { form = round; light = top_left; contrast = 2; specular = 0; }
   }
   rect lamp_2 {
     at = (74px, 98px); size = (8px, 4px); radius = 2px;
-    material = tint_d; shade { form = round; model = emboss; bevel_width = 6px; light = top_left; contrast = 2; specular = 1; }
+    material = tint_d; shade { form = round; light = top_left; contrast = 2; specular = 0; }
   }
   outline edge { mode = sel_out; strength = 2; inner_rim = false; }
 }

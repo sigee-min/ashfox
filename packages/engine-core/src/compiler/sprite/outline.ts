@@ -16,26 +16,12 @@ interface OutlineColorCache {
   readonly rim: Map<number, RgbTriple>;
 }
 
-const HEX_DIGITS = '0123456789abcdef';
 const LIT_BIAS_BIT = 0x1000000;
 
 const packRgb24 = (r: number, g: number, b: number): number =>
   (clampByte(r) << 16) | (clampByte(g) << 8) | clampByte(b);
 
-const rgb24ToHex = (rgb24: number): string => {
-  const r = (rgb24 >>> 16) & 0xff;
-  const g = (rgb24 >>> 8) & 0xff;
-  const b = rgb24 & 0xff;
-  return (
-    '#' +
-    HEX_DIGITS[r >>> 4]! +
-    HEX_DIGITS[r & 15]! +
-    HEX_DIGITS[g >>> 4]! +
-    HEX_DIGITS[g & 15]! +
-    HEX_DIGITS[b >>> 4]! +
-    HEX_DIGITS[b & 15]!
-  );
-};
+const rgb24ToHex = (rgb24: number): string => `#${rgb24.toString(16).padStart(6, '0')}`;
 
 const createOutlineColorCache = (strength: number): OutlineColorCache => ({
   strength,

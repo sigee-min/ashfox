@@ -1,10 +1,14 @@
+import { clamp01 } from '@ashfox/internal-contracts';
 import {
   DISABLED_GRAIN,
+  LIGHTS,
+  type Point,
   type SpriteDocument,
   type SpriteLayer,
   type SpriteMask,
   type SpriteShade,
 } from '../../project/sprite/contract';
+import { linearChannelToSrgb, srgbChannelToLinear } from '../../textures/colorSpace';
 import { canonicalRgbaBackingBuffer } from '../../textures/textureRecipe/raster';
 import { floatRgbaToCanonicalRaster } from './alpha';
 import { clearRgbaCell, paintSdfRegion, SILHOUETTE_RGB, type Canvas, type Stage } from './canvas';
@@ -36,6 +40,7 @@ interface GeometryState {
   readonly fullSdfClipTargets: ReadonlySet<string>;
   readonly scratch: SdfScratchBuffers;
   readonly scratchWithoutGradients: SdfScratchBuffers;
+  readonly defaultLight: Point;
 }
 
 const FLAT_SHADE: SpriteShade = { form: 'flat' };
@@ -212,8 +217,22 @@ const overlapsPaint = (
   return false;
 };
 
-// Use the layer SDF before the next rasterization reuses its storage.
-const shadeContact = (canvases: readonly Canvas[], region: RasterizedSdf, alpha: number): void => {
+const darkenLinear = (canvases: readonly Canvas[], o: number, vis: number): void => {
+  for (const { rgba } of canvases) {
+    for (let c = 0; c < 3; c += 1) {
+      rgba[o + c] =
+        linearChannelToSrgb(srgbChannelToLinear(clamp01(rgba[o + c]! / 255)) * vis) * 255;
+    }
+  }
+};
+
+// Apply directional contact shadow along -lightVec in linear RGB before SDF scratch reuse.
+const shadeContact = (
+  canvases: readonly Canvas[],
+  region: RasterizedSdf,
+  alpha: number,
+  [lx, ly]: Point,
+): void => {
   const {
     width,
     height,
@@ -222,17 +241,18 @@ const shadeContact = (canvases: readonly Canvas[], region: RasterizedSdf, alpha:
   } = region;
   const receiver = canvases[0]!.rgba;
   if (!overlapsPaint(region, receiver)) return;
+  const stepLen = Math.hypot(lx, ly);
   const shaded = canvases.filter((canvas) => canvas.stage !== 'silhouette');
-  for (let y = Math.max(0, top - 3); y < Math.min(height, bottom + 3); y++) {
-    for (let x = Math.max(0, left - 3); x < Math.min(width, right + 3); x++) {
+  for (let y = Math.max(0, top - 3); y < Math.min(height, bottom + 3); y += 1) {
+    for (let x = Math.max(0, left - 3); x < Math.min(width, right + 3); x += 1) {
       const i = y * width + x;
       const d = sdf[i]!;
-      if (d < 0 || d >= 3 || !receiver[i * 4 + 3]) continue;
-      const visibility = 1 - 0.24 * alpha * (1 - d / 3) ** 2;
-      for (const { rgba } of shaded) {
-        rgba[i * 4] *= visibility;
-        rgba[i * 4 + 1] *= visibility;
-        rgba[i * 4 + 2] *= visibility;
+      const recA = receiver[i * 4 + 3]! / 255;
+      const [ux, uy] = [x + lx, y + ly];
+      if (d < 0 || d >= 3 || recA <= 0 || ux < 0 || uy < 0 || ux >= width || uy >= height) continue;
+      const align = clamp01((d - sdf[uy * width + ux]!) / stepLen);
+      if (align > 1e-3) {
+        darkenLinear(shaded, i * 4, 1 - 0.36 * alpha * recA * align * Math.pow(1 - d / 3, 1.5));
       }
     }
   }
@@ -251,9 +271,11 @@ const applyShapeOrPartLayer = (
   const inset = layer.inset ?? 0;
   const retainSdf = shouldRetainLayerSdf(geo, layer.id, idx);
   const fullSdfDomain = retainSdf && geo.fullSdfClipTargets.has(layer.id);
-  const contact = idx > 0 && shadeNeedsSdfGradient(layer.shade);
   const region = rasterizeShapeOrPart(geo, layer, clipField, inset, retainSdf, fullSdfDomain);
-  if (contact) shadeContact(canvases, region, layer.alpha ?? 1);
+  if (idx > 0) {
+    const lightDir = 'light' in layer.shade ? LIGHTS[layer.shade.light] : geo.defaultLight;
+    shadeContact(canvases, region, layer.alpha ?? 1, lightDir);
+  }
   if (retainSdf) geo.layerSdfs.set(layer.id, region.sdf);
   const partSpace = layer.op === 'part' ? { at: layer.at, scale: layer.scale ?? 1 } : undefined;
   paintSdfRegion(
@@ -341,6 +363,10 @@ export const paintSpriteStages = (doc: SpriteDocument, ramps: ReadonlyMap<string
   const { lastClipConsumer, fullSdfClipTargets } = buildClipPlan(doc.item.layers);
   const finalCanvas = createStageCanvas(width, height, 'final', ramps, true, false);
   const scratch = createSdfScratchBuffers(width, height, finalCanvas.telemetry);
+  const firstLit = doc.item.layers.find(
+    (layer): layer is Extract<SpriteLayer, { readonly op: 'shape' | 'part' }> =>
+      (layer.op === 'shape' || layer.op === 'part') && 'light' in layer.shade,
+  );
   const geo: GeometryState = {
     width,
     height,
@@ -351,6 +377,8 @@ export const paintSpriteStages = (doc: SpriteDocument, ramps: ReadonlyMap<string
     fullSdfClipTargets,
     scratch,
     scratchWithoutGradients: { ...scratch, needsGradient: false },
+    defaultLight:
+      firstLit && 'light' in firstLit.shade ? LIGHTS[firstLit.shade.light] : LIGHTS.top_left,
   };
   const silhouetteCanvas = createStageCanvas(
     width,

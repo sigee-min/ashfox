@@ -47,7 +47,7 @@ for (const base of ['#ca7432', '#ee9944']) {
   const [shadow, anchor] = generateHueShiftedRamp(base, 'warm').map(hexToOklch);
   assert.ok(shadow && anchor);
   assert.ok(hueGap(shadow.h, anchor.h) >= 8);
-  assert.ok(shadow.c / anchor.c > 0.82 && shadow.c / anchor.c < 0.86);
+  assert.ok(shadow.c / anchor.c > 0.7 && shadow.c / anchor.c < 0.74);
 }
 
 // #R5-28: an auto ramp never rewrites the authored base, including white, black and primaries.
@@ -66,9 +66,14 @@ for (const preset of RAMP_PRESETS) {
   }
 }
 
-// Shadows retain their full authored profile drop.
-assert.deepEqual(generateHueShiftedRamp('#50565f', 'stone'), ['#1b2533', '#50565f', '#848a91']);
-assert.deepEqual(generateHueShiftedRamp('#252525', 'stone'), ['#010101', '#252525', '#545454']);
+// Shadows deepen proportionally and highlights compress as L + lift * (1 - L).
+assert.deepEqual(generateHueShiftedRamp('#50565f', 'stone'), ['#273140', '#50565f', '#868c93']);
+assert.deepEqual(generateHueShiftedRamp('#252525', 'stone'), ['#121212', '#252525', '#676767']);
+for (const bright of ['#fff3c3', '#fff7db']) {
+  for (const preset of RAMP_PRESETS) {
+    assert.notEqual(generateHueShiftedRamp(bright, preset)[2], '#ffffff', `${preset} ${bright}`);
+  }
+}
 
 const unseen = { shale: { ...PRESET_PROFILES.stone } };
 for (const base of ['#50565f', '#80817f', '#252525', '#808080']) {
@@ -406,8 +411,8 @@ for (let target = 0; target < 360; target += 15) {
 
   // The dark outer edge skips OKLCH, so rim conversion is exercised on a cold cache.
   for (const [green, hex, edge, rim] of [
-    [55.49, '#0037ff', [1, 18, 106, 128], [29, 88, 255, 255]],
-    [55.5, '#0038ff', [1, 19, 107, 128], [30, 89, 255, 255]],
+    [55.49, '#0037ff', [1, 18, 106, 128], [37, 91, 255, 255]],
+    [55.5, '#0038ff', [1, 19, 107, 128], [38, 92, 255, 255]],
   ] as const) {
     for (const [mode, innerRim, x, y, expected] of [
       ['sel_out', false, 5, 2, edge],
@@ -436,5 +441,5 @@ for (const base of ['#82adc5', '#438462', '#a85835']) {
   const luma = ramp.map(relativeLuminance);
   assert.equal(ramp[2], base);
   assert.ok(luma[4]! - luma[0]! > 0.3);
-  for (let i = 1; i < 5; i++) assert.ok(luma[i]! - luma[i - 1]! < 0.09);
+  for (let i = 1; i < 5; i++) assert.ok(luma[i]! - luma[i - 1]! < 0.11);
 }

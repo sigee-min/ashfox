@@ -1,4 +1,4 @@
-import { clamp } from '@ashfox/internal-contracts';
+import { clamp, clamp01, smoothstep01 } from '@ashfox/internal-contracts';
 import {
   LIGHTS,
   type LitSpriteShade,
@@ -6,75 +6,17 @@ import {
   type SpriteShade,
   type UnlitSpriteShade,
 } from '../../project/sprite/contract';
-import {
-  blinnSpec,
-  norm3,
-  shadeEmboss,
-  shadeGem,
-  shadeGlass,
-  shadeMetalOrBlade,
-  shadeUiFrame,
-  type ShadeResult,
-  type ShadeSampleInput,
-} from './shaderModels';
+import { modelSurfaceField, surfaceKernels } from '../../textures/surface/surfaceField';
 
-const normalFor = ({ shade, gradX, gradY, sdfDist }: ShadeSampleInput) => {
-  const depth = Math.max(0, -sdfDist);
-  const width = shade.bevel_width ?? (shade.form === 'bevel' ? 3 : 9);
-  let slope = shade.form === 'round' ? Math.exp(-depth / width) : Math.max(0, 1 - depth / width);
-  if (shade.form === 'bevel' && shade.axis) {
-    const [a, b] = shade.axis;
-    const [u, v] = norm3(b[0] - a[0], b[1] - a[1], 0);
-    slope *= 1 - 0.45 * Math.abs(u * gradX + v * gradY);
-  }
-  if (shade.form === 'cylinder' && shade.axis) {
-    const [a, b] = shade.axis;
-    const [u, v] = norm3(a[1] - b[1], b[0] - a[0], 0);
-    const radial = (u * gradX + v * gradY) * slope;
-    return norm3(u * radial, v * radial, Math.sqrt(1 - radial * radial + 0.04));
-  }
-  if (shade.form === 'facet') {
-    const angle = (Math.round((Math.atan2(gradY, gradX) * 4) / Math.PI) * Math.PI) / 4;
-    return slope > 0.25 ? norm3(Math.cos(angle), Math.sin(angle), 0.7) : norm3(0, 0, 1);
-  }
-  return norm3(gradX * slope, gradY * slope, Math.sqrt(1 - slope * slope + 0.04));
-};
+type ShadeModel = NonNullable<LitSpriteShade['model']>;
+type ModelKind = 'dome' | 'metal' | 'gem' | 'emboss' | 'frame';
+type Vec3 = readonly [number, number, number];
 
-const shadeStandardContinuous = (inp: ShadeSampleInput): ShadeResult => {
-  if (inp.shade.contrast === 0) return { tone: 2, specBoost: 0 };
-  const [L0, L1, L2] = inp.lightVec;
-  const [nx, ny, nz] = normalFor(inp);
-  const ndotl = nx * L0 + ny * L1 + nz * L2;
-  const spec =
-    inp.shade.specular > 0 ? blinnSpec(nx, ny, nz, inp.halfVec, 16) * inp.shade.specular * 0.45 : 0;
-  const lit = (ndotl - 0.5) * (0.48 + 0.32 * inp.shade.contrast) + spec;
-  const tone = clamp(2.0 + lit * 2.5, 0, 4);
-  return { tone, specBoost: clamp(spec * 0.75, 0, 1) };
-};
-
-const MATERIAL_SHADERS = {
-  metal: shadeMetalOrBlade,
-  blade: shadeMetalOrBlade,
-  glass: shadeGlass,
-  gem: shadeGem,
-  crystal: shadeGem,
-  emboss: shadeEmboss,
-  gold: shadeEmboss,
-  ui_9slice: shadeUiFrame,
-};
-
-export const shadeNeedsSdfGradient = (shade: SpriteShade): boolean => !isUnlitFlatShade(shade);
-
-/** Apply form relief to the material's own tone with the same light and surface normals as standard shading. */
-const formRelief = (inp: ShadeSampleInput): number => {
-  if (inp.shade.form === 'flat') return 0;
-  const [lx, ly, lz] = inp.lightVec;
-  const [nx, ny, nz] = normalFor(inp);
-  return (lx * nx + ly * ny + lz * (nz - 1)) * 0.3;
-};
-
-const isUnlitFlatShade = (shade: SpriteShade): shade is UnlitSpriteShade =>
-  shade.form === 'flat' && (shade.model === undefined || shade.model === 'standard');
+interface ShadeResult {
+  readonly tone: number;
+  readonly specEnergy: number;
+  readonly metallic: number;
+}
 
 export interface PartShadeSpace {
   readonly at: readonly [number, number];
@@ -83,9 +25,172 @@ export interface PartShadeSpace {
 
 export interface PreparedShadeLight {
   readonly partSpace: PartShadeSpace | undefined;
-  readonly lightVec: readonly [number, number, number];
-  readonly halfVec: readonly [number, number, number];
+  readonly lightVec: Vec3;
+  readonly halfVec: Vec3;
 }
+
+interface MaterialShadeInput {
+  readonly shade: SpriteShade;
+  readonly x: number;
+  readonly y: number;
+  readonly sdfDist: number;
+  readonly gradX: number;
+  readonly gradY: number;
+  readonly halfThickness?: number;
+  readonly spinePerp: number;
+  readonly hasSpine: boolean;
+  readonly preparedLight?: PreparedShadeLight | null;
+}
+
+// [kind, specPower, specStrength, metallic, fresnel]
+const MODEL_PROPS: Readonly<
+  Record<ShadeModel, readonly [ModelKind, number, number, number, number]>
+> = {
+  standard: ['dome', 20, 0.14, 0, 0],
+  metal: ['metal', 28, 0.34, 0.85, 0],
+  blade: ['metal', 32, 0.36, 0.9, 0],
+  glass: ['dome', 40, 0.28, 0, 0.34],
+  gem: ['gem', 48, 0.32, 0, 0.24],
+  crystal: ['gem', 48, 0.32, 0, 0.24],
+  emboss: ['emboss', 22, 0.2, 0.25, 0],
+  gold: ['emboss', 26, 0.34, 0.88, 0],
+  ui_9slice: ['frame', 20, 0.16, 0, 0],
+};
+
+const norm3 = (x: number, y: number, z: number): Vec3 => {
+  const len = Math.max(1e-6, Math.hypot(x, y, z));
+  return [x / len, y / len, z / len];
+};
+
+const domeNormal = (gx: number, gy: number, r: number): Vec3 =>
+  norm3(gx * r, gy * r, Math.sqrt(Math.max(0.08, 1 - r * r)));
+
+/** Estimates medial-axis half-thickness from a rasterized SDF region, invariant to scale. */
+export const regionHalfThickness = (
+  sdf: Float32Array,
+  w: number,
+  h: number,
+  [x0, y0, x1, y1]: readonly [number, number, number, number],
+): number => {
+  let peak = 0;
+  let bx = x0;
+  let by = y0;
+  for (let y = y0; y < y1; y += 1) {
+    for (let x = x0; x < x1; x += 1) {
+      const d = -sdf[y * w + x]!;
+      if (d > peak) [peak, bx, by] = [d, x, y];
+    }
+  }
+  if (peak <= 0) return 1;
+  const at = (x: number, y: number) => (x >= 0 && y >= 0 && x < w && y < h ? -sdf[y * w + x]! : 0);
+  const best = Math.max(at(bx - 1, by), at(bx + 1, by), at(bx, by - 1), at(bx, by + 1));
+  return Math.max(1, (peak + best + 1) * 0.5);
+};
+
+const bladeRidge = (
+  input: MaterialShadeInput,
+  shade: LitSpriteShade,
+  partSpace: PartShadeSpace | undefined,
+  bevelW: number,
+): readonly [Vec3, number] => {
+  const { axis } = shade;
+  const [ax, ay] = axis ? [axis[1][0] - axis[0][0], axis[1][1] - axis[0][1]] : [1, -1];
+  const len = Math.max(1e-5, Math.hypot(ax, ay));
+  const [px, py] = [-ay / len, ax / len];
+  const x = partSpace ? (input.x + 0.5 - partSpace.at[0]) / partSpace.scale - 0.5 : input.x;
+  const y = partSpace ? (input.y + 0.5 - partSpace.at[1]) / partSpace.scale - 0.5 : input.y;
+  const perp = input.hasSpine
+    ? input.spinePerp
+    : (x + 0.5 - axis![0][0]) * px + (y + 0.5 - axis![0][1]) * py;
+  const ridgeW = Math.max(0.5, bevelW * 0.3);
+  const side = clamp(perp / ridgeW, -1, 1);
+  return [
+    norm3(px * side * 0.76, py * side * 0.76, 0.65),
+    Math.exp(-((perp / ridgeW) ** 2)) * 0.48,
+  ];
+};
+
+const bevelNormal = (
+  depth: number,
+  bevelW: number,
+  gx: number,
+  gy: number,
+  axis: LitSpriteShade['axis'],
+  cosine: boolean,
+  scale: number,
+): Vec3 => {
+  const t = clamp01(depth / bevelW);
+  let slope = cosine ? Math.cos(t * Math.PI * 0.5) : 1 - t;
+  if (axis) {
+    const [u, v] = norm3(axis[1][0] - axis[0][0], axis[1][1] - axis[0][1], 0);
+    slope *= 1 - 0.4 * Math.abs(u * gx + v * gy);
+  }
+  return domeNormal(gx, gy, slope * scale);
+};
+
+const BEVEL_SCALE: Partial<Record<ModelKind, number>> = { emboss: 0.85, frame: 0.82 };
+
+const facetNormal = (gx: number, gy: number, r: number, cutoff: number): Vec3 => {
+  if (r <= cutoff) return [0, 0, 1];
+  const angle = (Math.round((Math.atan2(gy, gx) * 4) / Math.PI) * Math.PI) / 4;
+  return norm3(Math.cos(angle), Math.sin(angle), 0.72);
+};
+
+const profileNormal = (
+  shade: LitSpriteShade,
+  kind: ModelKind,
+  depth: number,
+  bevelW: number,
+  r: number,
+  gx: number,
+  gy: number,
+): Vec3 => {
+  if (shade.form === 'facet' || (kind === 'gem' && shade.form !== 'bevel')) {
+    return facetNormal(gx, gy, r, kind === 'gem' ? 0.32 : 0.28);
+  }
+  if (shade.form === 'bevel' || kind === 'emboss' || kind === 'frame') {
+    const axis = shade.form === 'bevel' ? shade.axis : undefined;
+    return bevelNormal(depth, bevelW, gx, gy, axis, kind === 'emboss', BEVEL_SCALE[kind] ?? 1);
+  }
+  const slope =
+    kind === 'metal' && shade.form === 'flat'
+      ? (1 - smoothstep01(clamp01(depth / bevelW))) * 0.82
+      : r;
+  return domeNormal(gx, gy, slope);
+};
+
+// Single scale-aware shape normal evaluation for all forms and models.
+const evaluateShape = (
+  input: MaterialShadeInput,
+  shade: LitSpriteShade,
+  kind: ModelKind,
+  partSpace: PartShadeSpace | undefined,
+): readonly [Vec3, number, number] | null => {
+  const scale = partSpace?.scale ?? 1;
+  const depth = Math.max(0, -input.sdfDist / scale);
+  const bevelW = shade.bevel_width ?? (shade.form === 'bevel' && shade.model === undefined ? 3 : 4);
+  if (kind === 'frame' && depth >= bevelW) return null;
+  const groove = kind === 'frame' ? -Math.exp(-(((depth / bevelW - 0.82) / 0.14) ** 2)) * 0.5 : 0;
+  const halfT = (input.halfThickness ?? Math.max(4, -input.sdfDist)) / scale;
+  const r = kind === 'frame' ? 1 - depth / bevelW : clamp01(1 - depth / Math.max(1, halfT));
+  const { gradX: gx, gradY: gy } = input;
+  if (shade.form === 'cylinder' && shade.axis) {
+    const [a, b] = shade.axis;
+    const [u, v] = norm3(a[1] - b[1], b[0] - a[0], 0);
+    const rad = (u * gx + v * gy) * r;
+    return [norm3(u * rad, v * rad, Math.sqrt(Math.max(0.08, 1 - rad * rad))), groove, 0];
+  }
+  if (kind === 'metal' && (input.hasSpine || shade.axis)) {
+    const [n, ridge] = bladeRidge(input, shade, partSpace, bevelW);
+    return [n, 0, ridge];
+  }
+  return [profileNormal(shade, kind, depth, bevelW, r, gx, gy), groove, 0];
+};
+
+const isUnlitFlatShade = (shade: SpriteShade): shade is UnlitSpriteShade =>
+  shade.form === 'flat' && (shade.model === undefined || shade.model === 'standard');
+
+export const shadeNeedsSdfGradient = (shade: SpriteShade): boolean => !isUnlitFlatShade(shade);
 
 /** Prepare the layer's normalized light vectors and optional mask-local shading frame. */
 export const prepareShadeLight = (
@@ -95,79 +200,67 @@ export const prepareShadeLight = (
   if (isUnlitFlatShade(shade)) return null;
   const [ldx, ldy] = LIGHTS[shade.light];
   const lightVec = norm3(ldx * 0.85, ldy * 0.85, 0.72);
-  const halfVec = norm3(lightVec[0], lightVec[1], lightVec[2] + 1);
-  return { lightVec, halfVec, partSpace };
+  return { lightVec, halfVec: norm3(lightVec[0], lightVec[1], lightVec[2] + 1), partSpace };
 };
 
-type MaterialShadeInput = Omit<ShadeSampleInput, 'lightVec' | 'halfVec' | 'shade'> & {
-  readonly shade: SpriteShade;
-  readonly preparedLight?: PreparedShadeLight | null;
-};
-
-const prepareShadeSample = (
-  input: MaterialShadeInput,
-  shade: LitSpriteShade,
-  light: PreparedShadeLight,
-): ShadeSampleInput => {
-  const { lightVec, halfVec, partSpace } = light;
-  if (!partSpace) return { ...input, shade, lightVec, halfVec };
-  const { at, scale } = partSpace;
-  const cx = (input.x + 0.5 - at[0]) / scale;
-  const cy = (input.y + 0.5 - at[1]) / scale;
-  // Axis coordinates start at the mask origin.
-  const x = cx - 0.5;
-  const y = cy - 0.5;
-  return {
-    ...input,
-    shade,
-    lightVec,
-    halfVec,
-    x,
-    y,
-    lx: input.hasSpine ? (input.lx + 0.5) / scale - 0.5 : x,
-    ly: input.hasSpine ? (input.ly + 0.5) / scale - 0.5 : y,
-    sdfDist: input.sdfDist / scale,
-  };
-};
-
+/** Single scale-aware shape evaluation and single lighting evaluation for any sprite shade. */
 export const evaluateMaterialShade = (input: MaterialShadeInput): ShadeResult => {
   const { shade } = input;
-  if (isUnlitFlatShade(shade)) return { tone: 2, specBoost: 0 };
-  const light = input.preparedLight ?? prepareShadeLight(shade)!;
-  const full = prepareShadeSample(input, shade, light);
-  const model = shade.model ?? 'standard';
-  if (model === 'standard') return shadeStandardContinuous(full);
-  return MATERIAL_SHADERS[model](full, formRelief(full));
+  if (isUnlitFlatShade(shade)) return { tone: 2, specEnergy: 0, metallic: 0 };
+  const { lightVec, halfVec, partSpace } = input.preparedLight ?? prepareShadeLight(shade)!;
+  const [kind, specPower, specStrength, metallic, fresnelWeight] =
+    MODEL_PROPS[shade.model ?? 'standard'];
+  const shape = evaluateShape(input, shade, kind, partSpace);
+  if (!shape) return { tone: 2, specEnergy: 0, metallic: 0 };
+  const [[nx, ny, nz], extraTone, ridgeCatch] = shape;
+  const ndotl = nx * lightVec[0] + ny * lightVec[1] + nz * lightVec[2];
+  const fresnel = fresnelWeight > 0 ? Math.pow(1 - nz, 1.8) * fresnelWeight : 0;
+  const tone =
+    shade.contrast === 0
+      ? 2
+      : clamp(
+          2 +
+            (ndotl - lightVec[2]) * shade.contrast * 1.4 +
+            (extraTone * 0.45 + fresnel * 0.4) * shade.contrast,
+          0,
+          4,
+        );
+  if (shade.specular <= 0 || ndotl <= 0) return { tone, specEnergy: 0, metallic };
+  const ndoth = Math.max(0, nx * halfVec[0] + ny * halfVec[1] + nz * halfVec[2]);
+  const specRaw = Math.max(Math.pow(ndoth, specPower), ridgeCatch * ndotl) + fresnel * ndotl * 0.35;
+  return { tone, specEnergy: clamp01(specRaw * specStrength * shade.specular * 0.5), metallic };
 };
 
-const hashCell = (cx: number, cy: number, seed: number): number => {
-  let v = (seed ^ Math.imul(cx + 1, 0x9e3779b1) ^ Math.imul(cy + 1, 0x85ebca6b)) >>> 0;
-  v = Math.imul(v ^ (v >>> 16), 0x7feb352d) >>> 0;
-  v = Math.imul(v ^ (v >>> 15), 0x846ca68b) >>> 0;
-  return (v ^ (v >>> 16)) >>> 0;
+const GRAIN_LAYER = { octaves: 3, phase: 0, pattern: 'vertical', joint_depth: 0.5 } as const;
+const GRAIN_FIELDS = new WeakMap<SpriteGrain, (u: number, v: number) => number>();
+
+const resolveGrainField = (grain: SpriteGrain): ((u: number, v: number) => number) => {
+  const cached = GRAIN_FIELDS.get(grain);
+  if (cached) return cached;
+  const field =
+    grain.mode === 'directional' && grain.axis === 'diagonal'
+      ? (() => {
+          const fibers = surfaceKernels.fibers({ ...GRAIN_LAYER, scale: 2 }, grain.seed, 0);
+          return (u: number, v: number) => fibers((u + v) * 0.5, (u - v) * 0.5);
+        })()
+      : modelSurfaceField(
+          grain.mode === 'soft'
+            ? 'soft'
+            : grain.mode === 'directional'
+              ? grain.axis === 'horizontal'
+                ? 'brushed'
+                : 'fur'
+              : 'clustered',
+          grain.seed,
+        );
+  GRAIN_FIELDS.set(grain, field);
+  return field;
 };
 
-/** Deterministic sprite grain delta in [-amount, +amount]. */
-export const grainDelta = (grain: SpriteGrain, x: number, y: number): number => {
-  if (grain.mode === 'none' || grain.amount === 0) return 0;
-  let cx = x;
-  let cy = y;
-  if (grain.mode === 'clustered') {
-    cx = Math.floor(x / 2);
-    cy = Math.floor(y / 2);
-  } else if (grain.mode === 'directional') {
-    if (grain.axis === 'horizontal') cx = Math.floor(x / 3);
-    else if (grain.axis === 'vertical') cy = Math.floor(y / 3);
-    else {
-      cx = Math.floor((x + y) / 3);
-      cy = Math.floor((x - y) / 2);
-    }
-  }
-  const v = hashCell(cx, cy, grain.seed) / 0xffffffff;
-  const threshold = grain.mode === 'soft' ? 0.12 : 0.17;
-  if (v < threshold) return -grain.amount * 0.28;
-  if (v > 1 - threshold) return grain.amount * 0.28;
-  return 0;
-};
+/** Continuous, subtle, periodic seeded microtexture reusing the shared surfaceField kernels. */
+export const grainDelta = (grain: SpriteGrain, x: number, y: number): number =>
+  grain.mode === 'none' || grain.amount === 0
+    ? 0
+    : (resolveGrainField(grain)((x + 0.5) / 64, (y + 0.5) / 64) - 0.5) * grain.amount * 0.28;
 
 export const finalTone = (base: number, delta: number): number => clamp(base + delta, 0, 4);
