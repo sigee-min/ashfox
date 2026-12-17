@@ -1,6 +1,6 @@
 import { compareText } from '@ashfox/internal-contracts';
 import type { ProjectAnimationCapabilityReport } from '../../animation/capability/types';
-import type { ExportAdaptedDocument } from '../adapter';
+import type { BaseTextureBinding, ExportAdaptedDocument } from '../adapter';
 import type { AssetBuildIdentity } from '../../project/asset';
 import type { InvariantFinding } from '../../validation/contract';
 import { createExportAdaptationReceipt } from '../adaptations/receipt';
@@ -9,11 +9,14 @@ import { createCompactJsonExportFile } from '../json';
 import type { ExportBundle, ExportFile, ExportTargetId } from '../contract';
 import { EXPORT_BUNDLE_SCHEMA_VERSION } from '../contract';
 import { sha256ByteDigest, sha256Utf8Summary } from '../../provenance/digest';
-import type { BaseTextureBinding } from '../adapter/contract';
 import { minecraftTextureBinding, minecraftTexturePath } from '../minecraft/texture';
-import { materialImages, sameMaterialImages } from '../targets/gltf/bindings';
-import type { BoundGltf, MaterialImageBinding, MaterialImages } from '../targets/gltf/build';
-import type { GltfDocument } from '../targets/gltf/contract';
+import { materialImages, sameMaterialImages } from '../targets/gltf/material/textureCompile';
+import type {
+  BoundGltf,
+  GltfDocument,
+  MaterialImageBinding,
+  MaterialImages,
+} from '../targets/gltf/contract';
 import { parseGlbContainer } from '../targets/gltf/mesh/glb';
 import { takeOwnedFile, type OwnedExportFile } from '../owned';
 

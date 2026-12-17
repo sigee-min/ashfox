@@ -1,16 +1,87 @@
-import type { TextureAsset, TextureMapRole } from '../../../../model/texture';
+import { PBR_MAP_KEYS, type TextureAsset, type TextureMapRole } from '../../../../model/texture';
 import { resolveAssetTextureFilter } from '../../../../model/textureFilter';
 import { resolvePbrMapPngBytes } from '../../../../textures/pbrMaps';
 import type { ExportAdaptedDocument } from '../../../adapter';
 import { canonicalTextureBytes } from '../../../texture';
 import { ensureGltfSampler, type MegaAtlasRect } from './atlasPack';
 import type { GltfBinaryWriter } from '../mesh/binary';
-import { bindMaterialImages } from '../bindings';
-import type { BoundGltf, GltfBuildOptions } from '../build';
-import type { GltfImage, GltfMaterial, GltfSampler, GltfTexture } from '../contract';
+import type {
+  BoundGltf,
+  GltfBuildOptions,
+  GltfDocument,
+  GltfImage,
+  GltfMaterial,
+  GltfSampler,
+  GltfTexture,
+  MaterialImageBinding,
+  MaterialImages,
+} from '../contract';
 import { createGltfMaterial } from './material';
 import { collectNodeTextureUsage, packModelMegaAtlases, type NodeTextureUsage } from './megaAtlas';
 import { requireResolvedTexture } from './textures';
+
+type MaterialTable = Pick<GltfDocument, 'images' | 'textures' | 'materials'>;
+
+const imageReference = (document: MaterialTable, textureIndex: number) => {
+  const imageIndex = document.textures?.[textureIndex]?.source;
+  if (
+    !Number.isSafeInteger(textureIndex) ||
+    imageIndex === undefined ||
+    !Number.isSafeInteger(imageIndex) ||
+    !document.images?.[imageIndex]
+  )
+    throw new TypeError('Invalid GLB texture reference');
+  return { textureIndex, imageIndex };
+};
+
+/** Material slots declare roles, even when several sources share an atlas. */
+export const materialImages = (document: MaterialTable, material: GltfMaterial): MaterialImages => {
+  const { baseColorTexture, metallicRoughnessTexture } = material.pbrMetallicRoughness;
+  if (!baseColorTexture) throw new TypeError('Missing base material texture');
+  return {
+    baseColor: imageReference(document, baseColorTexture.index),
+    metallicRoughness: metallicRoughnessTexture
+      ? imageReference(document, metallicRoughnessTexture.index)
+      : null,
+    normal: material.normalTexture ? imageReference(document, material.normalTexture.index) : null,
+  };
+};
+
+export const sameMaterialImages = (a: MaterialImages, b: MaterialImages): boolean =>
+  PBR_MAP_KEYS.every((role) => {
+    const left = a[role];
+    const right = b[role];
+    if (left === null || right === null) return left === right;
+    return left.textureIndex === right.textureIndex && left.imageIndex === right.imageIndex;
+  });
+
+export const bindMaterialImages = (
+  document: MaterialTable,
+  materialByTextureId: ReadonlyMap<string, number>,
+): Pick<BoundGltf, 'imageBindings' | 'materialByTextureId'> => {
+  const byTexture = new Map<number, MaterialImages & { materialIndices: number[] }>();
+  for (const [index, material] of (document.materials ?? []).entries()) {
+    if (!material.pbrMetallicRoughness.baseColorTexture) continue;
+    const slots = materialImages(document, material);
+    const key = slots.baseColor.textureIndex;
+    const group = byTexture.get(key);
+    if (!group) {
+      byTexture.set(key, { ...slots, materialIndices: [index] });
+      continue;
+    }
+    if (!sameMaterialImages(group, slots))
+      throw new TypeError(`Inconsistent material bindings for texture ${key}`);
+    group.materialIndices.push(index);
+  }
+  const imageBindings = new Map<string, MaterialImageBinding>();
+  for (const [id, index] of materialByTextureId) {
+    const base = document.materials?.[index]?.pbrMetallicRoughness.baseColorTexture;
+    const group = base && byTexture.get(base.index);
+    if (!group) throw new TypeError(`Missing material for ${id}`);
+    imageBindings.set(id, group);
+  }
+  return { materialByTextureId, imageBindings };
+};
 
 const textureMimeType = (texture: TextureAsset): 'image/png' | 'image/jpeg' => {
   if (texture.source.contentType !== 'image/png' && texture.source.contentType !== 'image/jpeg') {
@@ -46,7 +117,7 @@ interface TextureTables {
   readonly gltfTextures: GltfTexture[];
 }
 
-export interface CompiledGltfTextures
+interface CompiledGltfTextures
   extends TextureTables, Pick<BoundGltf, 'materialByTextureId' | 'imageBindings'> {
   readonly singleSidedMaterialByTextureId: ReadonlyMap<string, number>;
   readonly uvRectByTextureId: ReadonlyMap<string, MegaAtlasRect>;

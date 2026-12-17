@@ -1,8 +1,8 @@
 import { GrowableFloat32, GrowableFloat64, GrowableUint32 } from '../../../../math/typedBuffer';
 import type { ProjectDocument, SceneNode } from '../../../../model';
 import type { GltfMesh, GltfNode, GltfSkin } from '../contract';
-import type { GltfPrimitiveData } from '../data';
-import type { GltfSceneCompileOptions } from '../graph';
+import type { GltfPrimitiveData } from '../contract';
+import type { GltfSceneCompileOptions } from './binary';
 import { compileGltfPrimitive } from './primitive';
 import { computeOrthogonalTangents } from './tangent';
 import {
@@ -18,7 +18,7 @@ import {
   computePositionsBounds,
   normalizePositionsWithBounds,
   type PositionBounds,
-} from './vertexLayout';
+} from './binary';
 
 interface PrimitiveBatch {
   material: number | undefined;

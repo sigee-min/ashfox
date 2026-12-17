@@ -4,9 +4,7 @@ import { adaptProjectForExport } from '../../src/export/adapter';
 import { createTextureCopy } from '../../src/export/minecraft';
 import { createExportBundle } from '../../src/export/pipeline/bundle';
 import { validateExportTarget } from '../../src/export/pipeline/validate';
-import { createGltfBundle } from '../../src/export/targets/gltf/bundle';
-
-import { buildGltf } from '../../src/export/targets/gltf/gltfDocument';
+import { buildGltf, createGltfBundle } from '../../src/export/targets/gltf/gltfDocument';
 import { parseGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import { exportMinecraftJavaBlock } from '../../src/export/targets/javaBlock/pack';
 import { publishReadonly } from '../../src/readonlyBuffer';

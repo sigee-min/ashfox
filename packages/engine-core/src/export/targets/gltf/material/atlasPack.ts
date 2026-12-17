@@ -2,14 +2,9 @@ import type { TextureFilter } from '../../../../model/textureFilter';
 import { exactByteLength } from '../../../../textures/limits';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { sealCanonicalRgba } from '../../../../textures/textureRecipe/raster';
-import type { GltfSampler } from '../contract';
+import type { GltfSampler, MegaAtlasRect } from '../contract';
 
-export interface MegaAtlasRect {
-  readonly u0: number;
-  readonly v0: number;
-  readonly uSpan: number;
-  readonly vSpan: number;
-}
+export type { MegaAtlasRect };
 
 const DEFAULT_UV_INSET_TEXELS = 1 / 16;
 const LINEAR_UV_INSET_TEXELS = 0.5;

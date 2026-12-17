@@ -18,8 +18,8 @@ import type { CanonicalTextureRaster } from '../../../../textures/textureRecipe/
 import { compileOpaqueCubeFaceOcclusion } from '../../../occlusion/cube';
 import { compileGltfCubePrimitiveData } from '../mesh/cube';
 import { compileGltfPlanePrimitiveData } from '../mesh/plane';
-import type { GltfPrimitiveData } from '../data';
-import type { GltfSceneCompileOptions } from '../graph';
+import type { GltfPrimitiveData } from '../contract';
+import type { GltfSceneCompileOptions } from '../scene';
 import type { LinearRgb } from '../../../../textures/colorSpace';
 import { resolveLod2FaceColor } from './lodMat';
 import {

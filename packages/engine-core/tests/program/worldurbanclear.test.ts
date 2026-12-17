@@ -393,14 +393,25 @@ const run = (): void => {
       true,
     );
     assert.equal(res.usesInstancing, false, 'sloped wires must coalesce rather than GPU-instance');
+    const meshNode = nodes.find((n) => n.mesh === 0)!;
+    const mt = meshNode.translation ?? [0, 0, 0];
+    const ms = meshNode.scale ?? [1, 1, 1];
     const acc = writer.state.accessors[meshes[0]!.primitives[0]!.attributes.POSITION!]!;
     const bv = writer.state.bufferViews[acc.bufferView!]!;
     const bytes = writer.toUint8Array();
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    const [stride, base] = [bv.byteStride ?? 12, (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0)];
+    const quantized = acc.componentType === 5122 && acc.normalized;
+    const stride = bv.byteStride ?? (quantized ? 6 : 12);
+    const base = (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0);
+    const readAxis = (o: number, axis: number) =>
+      mt[axis]! +
+      (quantized
+        ? Math.max(-1, view.getInt16(o + axis * 2, true) / 32767)
+        : view.getFloat32(o + axis * 4, true)) *
+        ms[axis]!;
     const verts = Array.from({ length: acc.count }, (_, v): [number, number, number] => {
       const o = base + v * stride;
-      return [view.getFloat32(o, true), view.getFloat32(o + 4, true), view.getFloat32(o + 8, true)];
+      return [readAxis(o, 0), readAxis(o, 1), readAxis(o, 2)];
     });
 
     const [INS_LO, INS_HI] = [41 * 0.12, 42 * 0.12];

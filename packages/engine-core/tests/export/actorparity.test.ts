@@ -6,7 +6,7 @@ import {
   exportCompatibilityFor,
   requiredJavaResourcePackFormat,
 } from '../../src/export/compatibility';
-import { exportProfileForAdapter } from '../../src/export/compatibility/profiles';
+import { exportProfileForAdapter } from '../../src/export/compatibility';
 import { buildMinecraftGeometry } from '../../src/export/minecraft/geometry';
 import { computeMinecraftVisibleBounds } from '../../src/export/minecraft/visibleBounds';
 import { validateExportTarget } from '../../src/export/pipeline/validate';

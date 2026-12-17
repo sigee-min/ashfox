@@ -3,8 +3,7 @@
 /**
  * glTF validity gate for the product oracle: every `.glb` the oracle builds,
  * including GLBs inside `.zip` pack artifacts, is run through the Khronos glTF
- * validator before any digest is compared or sealed, so a reseal can never
- * bless spec-invalid output. Errors and warnings both fail.
+ * validator before any digest is compared or sealed. Errors and warnings both fail.
  */
 const os = require('node:os');
 const path = require('node:path');
@@ -16,16 +15,6 @@ const SEVERITY = Object.freeze({ 0: 'error', 1: 'warning' });
 
 const resolveSibling = (glbPath, uri) =>
   path.posix.normalize(path.posix.join(path.posix.dirname(glbPath), decodeURIComponent(uri)));
-
-/** Expands `.zip` artifacts into `<zip>!/<entry>` files so packed GLBs are validated too. */
-const expandArtifacts = (artifacts) =>
-  artifacts.flatMap((file) =>
-    file.path.endsWith('.zip')
-      ? Object.entries(unzipSync(file.bytes))
-          .filter(([name]) => !name.endsWith('/'))
-          .map(([name, bytes]) => ({ path: `${file.path}!/${name}`, bytes }))
-      : [file],
-  );
 
 const groupMessages = (glbPath, messages) => {
   const grouped = new Map();
@@ -47,24 +36,25 @@ const groupMessages = (glbPath, messages) => {
   return [...grouped.values()];
 };
 
-const runWorkerLoop = () => {
+const validateOne = async (validator, byPath, file) => {
+  const report = await validator.validateBytes(file.bytes, {
+    uri: file.path,
+    maxIssues: 0,
+    externalResourceFunction: async (uri) => {
+      const target = resolveSibling(file.path, uri);
+      if (!byPath.has(target)) throw new Error(`missing external resource ${target}`);
+      return byPath.get(target);
+    },
+  });
+  return groupMessages(file.path, report.issues.messages);
+};
+
+if (!isMainThread && workerData && workerData.ashfoxGltfWorker === true) {
   const validator = require('gltf-validator');
   const byPath = new Map(workerData.externalEntries);
-  parentPort.on('message', async (msg) => {
+  parentPort.on('message', async (file) => {
     try {
-      const report = await validator.validateBytes(msg.bytes, {
-        uri: msg.path,
-        maxIssues: 0,
-        externalResourceFunction: async (uri) => {
-          const target = resolveSibling(msg.path, uri);
-          if (!byPath.has(target)) throw new Error(`missing external resource ${target}`);
-          return byPath.get(target);
-        },
-      });
-      parentPort.postMessage({
-        ok: true,
-        rows: groupMessages(msg.path, report.issues.messages),
-      });
+      parentPort.postMessage({ ok: true, rows: await validateOne(validator, byPath, file) });
     } catch (error) {
       parentPort.postMessage({
         ok: false,
@@ -72,10 +62,6 @@ const runWorkerLoop = () => {
       });
     }
   });
-};
-
-if (!isMainThread && workerData && workerData.ashfoxGltfWorker === true) {
-  runWorkerLoop();
 }
 
 const validateWithWorkers = async (glbs, externalEntries, workerCount) => {
@@ -83,26 +69,17 @@ const validateWithWorkers = async (glbs, externalEntries, workerCount) => {
   const rows = [];
   const workers = Array.from(
     { length: Math.min(workerCount, glbs.length) },
-    () =>
-      new Worker(__filename, {
-        workerData: { ashfoxGltfWorker: true, externalEntries },
-      }),
+    () => new Worker(__filename, { workerData: { ashfoxGltfWorker: true, externalEntries } }),
   );
   const runWorker = (worker) =>
     new Promise((resolve, reject) => {
       const dispatch = () => {
-        if (queue.length === 0) {
-          resolve();
-          return;
-        }
         const file = queue.shift();
+        if (!file) return resolve();
         worker.postMessage({ path: file.path, bytes: file.bytes });
       };
       worker.on('message', (msg) => {
-        if (!msg.ok) {
-          reject(new Error(msg.error));
-          return;
-        }
+        if (!msg.ok) return reject(new Error(msg.error));
         rows.push(...msg.rows);
         dispatch();
       });
@@ -119,32 +96,31 @@ const validateWithWorkers = async (glbs, externalEntries, workerCount) => {
 
 /** Validates every GLB artifact; returns sorted `{ path, code, severity, count, sample }` rows. */
 const validateGlbArtifacts = async (artifacts, validator) => {
-  const files = expandArtifacts(artifacts);
-  const glbs = files.filter((item) => item.path.endsWith('.glb'));
-  // One validator pool per process, sized to the CPUs of the runner.
+  const glbs = [];
+  const externals = [];
+  for (const file of artifacts) {
+    const entries = file.path.endsWith('.zip')
+      ? Object.entries(unzipSync(file.bytes))
+          .filter(([name]) => !name.endsWith('/'))
+          .map(([name, bytes]) => ({ path: `${file.path}!/${name}`, bytes }))
+      : [file];
+    for (const entry of entries) (entry.path.endsWith('.glb') ? glbs : externals).push(entry);
+  }
   const workerCount = os.availableParallelism();
-  if (!validator && glbs.length > 1 && workerCount > 1) {
-    const externalEntries = files
-      .filter((item) => !item.path.endsWith('.glb'))
-      .map((file) => [file.path, file.bytes]);
-    const rows = await validateWithWorkers(glbs, externalEntries, workerCount);
-    return rows.sort((a, b) => compareText(a.path, b.path) || compareText(a.code, b.code));
-  }
-  const activeValidator = validator || require('gltf-validator');
-  const byPath = new Map(files.map((file) => [file.path, file.bytes]));
-  const rows = [];
-  for (const file of glbs) {
-    const report = await activeValidator.validateBytes(file.bytes, {
-      uri: file.path,
-      maxIssues: 0,
-      externalResourceFunction: async (uri) => {
-        const target = resolveSibling(file.path, uri);
-        if (!byPath.has(target)) throw new Error(`missing external resource ${target}`);
-        return byPath.get(target);
-      },
-    });
-    rows.push(...groupMessages(file.path, report.issues.messages));
-  }
+  const rows =
+    !validator && glbs.length > 1 && workerCount > 1
+      ? await validateWithWorkers(
+          glbs,
+          externals.map((f) => [f.path, f.bytes]),
+          workerCount,
+        )
+      : await (async () => {
+          const active = validator || require('gltf-validator');
+          const byPath = new Map(externals.map((f) => [f.path, f.bytes]));
+          const out = [];
+          for (const file of glbs) out.push(...(await validateOne(active, byPath, file)));
+          return out;
+        })();
   return rows.sort((a, b) => compareText(a.path, b.path) || compareText(a.code, b.code));
 };
 

@@ -4,7 +4,7 @@ import type {
   MinecraftJavaGeckoLib5ExportProfile,
 } from '../../model/exportFormat';
 import type { AssetBuildIdentity } from '../../project/asset';
-import { exportPresetForProfile, exportTargetDescriptorForPreset } from '../compatibility/target';
+import { exportPresetForProfile, exportTargetDescriptorForPreset } from '../compatibility';
 import type { ExportBundle } from '../contract';
 import { createCompactJsonExportFile, createCompactJsonPrimaryExportFile } from '../json';
 import { buildMinecraftActorAnimation } from '../minecraft/compile';

@@ -7,7 +7,16 @@ import {
 } from '../../../../../../packages/library/sdk/spec/worldManifest';
 import type { HooksDocument } from '../../../hooks/contract';
 import type { ModelArmorMeta, ModelRigMeta } from '../../../hooks/armor/contract';
-import type { BoneNode, MotionCue } from '../../../model';
+import type { BoneNode, MotionCue, AssetId } from '../../../model';
+import type { TextureMapRole } from '../../../model/texture';
+import type { ResolvedBlob } from '../../contract';
+
+export interface MegaAtlasRect {
+  readonly u0: number;
+  readonly v0: number;
+  readonly uSpan: number;
+  readonly vSpan: number;
+}
 import type { Gltf2ExportProfile } from '../../../model/exportFormat';
 import type { TextureMagFilter, TextureMinFilter } from '../../../model/textureFilter';
 
@@ -301,4 +310,53 @@ export interface GltfDocument {
       readonly armor?: ModelArmorMeta;
     };
   };
+}
+
+/** One target-local primitive batch before scene assembly. */
+export interface GltfPrimitiveData {
+  positions: ArrayLike<number>;
+  normals: ArrayLike<number>;
+  uvs?: ArrayLike<number>;
+  joints?: ArrayLike<number>;
+  material?: number;
+  indices: ArrayLike<number>;
+  sourceNodeId?: string;
+}
+
+export interface GltfBuildOptions {
+  readonly preservePartNodes?: boolean;
+  readonly deferVertexCache?: boolean;
+  resolvedTextures?: ReadonlyMap<AssetId, ResolvedBlob>;
+}
+
+interface GltfAtlasMeta {
+  readonly materialByTextureId: ReadonlyMap<string, number>;
+  readonly singleSidedMaterialByTextureId: ReadonlyMap<string, number>;
+  readonly uvRectByTextureId: ReadonlyMap<string, MegaAtlasRect>;
+}
+
+export interface CompiledGltf {
+  document: GltfDocument;
+  binary: Uint8Array;
+  atlasMeta?: GltfAtlasMeta;
+}
+
+interface ImageReference {
+  readonly textureIndex: number;
+  readonly imageIndex: number;
+}
+
+export type MaterialImages = {
+  readonly [Role in TextureMapRole]: Role extends 'baseColor'
+    ? ImageReference
+    : ImageReference | null;
+};
+
+export interface MaterialImageBinding extends MaterialImages {
+  readonly materialIndices: readonly number[];
+}
+
+export interface BoundGltf extends CompiledGltf {
+  readonly materialByTextureId: ReadonlyMap<string, number>;
+  readonly imageBindings: ReadonlyMap<string, MaterialImageBinding>;
 }

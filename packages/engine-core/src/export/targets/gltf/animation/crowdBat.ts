@@ -17,7 +17,7 @@ import type {
 import { canonicalQuaternionFromEuler } from '../../../../model/transform';
 import { effectivelyVisibleSceneNodeIds } from '../../../../sceneVisibility';
 import { canonicalJsonString } from '../../../../canonicalJson';
-import type { CompiledGltf } from '../build';
+import type { CompiledGltf } from '../contract';
 import {
   BYTES_PER_RGBA16F,
   planCrowdBatLayout,

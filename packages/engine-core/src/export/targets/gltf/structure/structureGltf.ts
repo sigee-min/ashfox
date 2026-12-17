@@ -1,3 +1,7 @@
+import type { ResolvedCamera } from '../../../../../../../packages/library/sdk/spec/camera';
+import type { ResolvedLook } from '../../../../../../../packages/library/sdk/spec/look';
+import { analyzeProjectAnimationCapabilities } from '../../../../animation/capability/project';
+import { canonicalJsonString } from '../../../../canonicalJson';
 import { structureFaceSampler } from '../../../../compiler/structure/mesh/surfaceFaces';
 import type {
   StructureBakedBatch,
@@ -7,15 +11,32 @@ import {
   prepareStructureLightBake,
   type StructureBatchLight,
 } from '../../../../compiler/structure/mesh/lightBake';
+import type { ProjectDocument } from '../../../../model';
 import type { CompiledModel } from '../../../../model/compiled';
 import type { TextureAsset } from '../../../../model/texture';
+import type { AssetBuildIdentity } from '../../../../project/asset';
+import { createProjectDocument } from '../../../../project/create';
+import {
+  ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
+  type Sha256Digest,
+} from '../../../../project/workspace';
+import { computeEntryBuildKey } from '../../../../project/workspace/hash';
+import { sha256Digest } from '../../../../provenance/digest';
 import { compareText } from '@ashfox/internal-contracts';
-import { GltfBinaryWriter } from '../mesh/binary';
-import { bindMaterialImages } from '../bindings';
-import type { BoundGltf, CompiledGltf } from '../build';
+import { adaptProjectForExport } from '../../../adapter';
+import { assertExportBundleMatchesPreset } from '../../../compatibility';
+import type { BlobResolver, ExportBundle } from '../../../contract';
+import { createCompactJsonExportFile } from '../../../json';
+import { createExportBundle } from '../../../pipeline/bundle';
+import { gltfValidationTarget, validateExportTarget } from '../../../pipeline/validate';
+import { canonicalTextureBytes } from '../../../texture';
+import { computePositionsBounds, GltfBinaryWriter, type PositionBounds } from '../mesh/binary';
+import { glbBundleContent, withCameraExtras, withLookExtras } from '../gltfDocument';
+import { bindMaterialImages } from '../material/textureCompile';
+import { exportValidatedGltf } from '../exporter';
 import type {
-  GltfDocument,
-  GltfExtensionName,
+  BoundGltf,
+  CompiledGltf,
   GltfImage,
   GltfMesh,
   GltfNode,
@@ -25,7 +46,8 @@ import type {
 import { appendHooksToGltfDocument } from '../hooksEmit';
 import { attachStructureLods } from '../lod/lodEmit';
 import { encodeOrderedGltfTextures as encodeGltfTextures } from '../lod/lodMat';
-import { isMeshoptEncoderReady } from '../mesh/meshopt';
+import { finalizeGlbSync } from '../mesh/glb';
+import { compressGltfWithMeshopt, isMeshoptEncoderReady } from '../mesh/meshopt';
 import { compileQuantizedGltfPrimitive } from '../mesh/primitive';
 import { optionalLinearVertexColors } from '../../../../textures/vertexColor';
 import type { BakedStaticPropPrimitive } from './atlasSlice';
@@ -38,7 +60,6 @@ import {
   type MaterialRegistry,
 } from './structureMat';
 import { appendCustomInstances, partitionStructureProps } from './structureProps';
-import { computePositionsBounds, type PositionBounds } from '../mesh/vertexLayout';
 
 interface GltfBuildCtx {
   readonly textures: Readonly<Record<string, TextureAsset>>;
@@ -103,58 +124,6 @@ interface BuiltStructureGltf {
   readonly textures: Readonly<Record<string, TextureAsset>>;
 }
 
-const collectStructureExtensions = (ctx: GltfBuildCtx) => {
-  const used: GltfExtensionName[] = [];
-  const required: GltfExtensionName[] = [];
-  if (ctx.writer.state.usesMeshQuantization) {
-    used.push('KHR_mesh_quantization');
-    required.push('KHR_mesh_quantization');
-  }
-  if (ctx.matReg.usesTextureTransform) used.push('KHR_texture_transform');
-  if (ctx.matReg.materials.some((m) => m.extensions?.KHR_materials_unlit !== undefined)) {
-    used.push('KHR_materials_unlit');
-  }
-  if (ctx.usesGpuInstancing) used.push('EXT_mesh_gpu_instancing');
-  return {
-    ...(used.length > 0 ? { extensionsUsed: used } : {}),
-    ...(required.length > 0 ? { extensionsRequired: required } : {}),
-  };
-};
-
-const assembleStructureGltfDocument = (
-  id: string,
-  ctx: GltfBuildCtx,
-  binary: Uint8Array,
-  nodes: GltfNode[],
-  meshes: GltfMesh[],
-  ordered: readonly TextureAsset[],
-  images: GltfImage[],
-  samplers: GltfSampler[],
-  gltfTextures: GltfTexture[],
-): GltfDocument => ({
-  asset: { version: '2.0', generator: 'ashfox engine core' },
-  ...collectStructureExtensions(ctx),
-  scene: 0,
-  scenes: [{ name: id, nodes: [0] }],
-  nodes,
-  ...(binary.byteLength > 0
-    ? {
-        buffers: [{ byteLength: binary.byteLength }],
-        bufferViews: ctx.writer.state.bufferViews,
-        accessors: ctx.writer.state.accessors,
-      }
-    : {}),
-  ...(meshes.length > 0 ? { meshes } : {}),
-  ...(ordered.length > 0
-    ? {
-        images,
-        samplers,
-        textures: gltfTextures,
-        materials: ctx.matReg.materials,
-      }
-    : {}),
-});
-
 const createGltfBuildCtx = (
   textures: Readonly<Record<string, TextureAsset>>,
   enc: ReturnType<typeof encodeGltfTextures>,
@@ -189,19 +158,16 @@ const finalizeBuiltStructureGltf = (
   bakedLod1Prims: readonly BakedStaticPropPrimitive[],
   propTextures: Readonly<Record<string, TextureAsset>>,
 ) => {
-  const binary = ctx.writer.toUint8Array();
-  const document = assembleStructureGltfDocument(
-    product.id,
-    ctx,
-    binary,
+  const base = ctx.writer.assembleDocument({
+    name: product.id,
     nodes,
     meshes,
-    ordered,
-    images,
-    samplers,
-    gltfTextures,
-  );
-  const base: CompiledGltf = { document, binary };
+    ...(ordered.length > 0
+      ? { images, samplers, textures: gltfTextures, materials: ctx.matReg.materials }
+      : {}),
+    usesTextureTransform: ctx.matReg.usesTextureTransform,
+    usesGpuInstancing: ctx.usesGpuInstancing,
+  });
   const withLod =
     includeLods && product.lodLevels
       ? attachStructureLods(base, product, {
@@ -391,7 +357,7 @@ const bindStructureTextures = (
 };
 
 /** Builds a glTF document, binary buffer, and texture map for a compiled structure product. */
-export const buildStructureGltf = (
+const buildStructureGltf = (
   product: StructureProduct,
   options: { readonly includeLods?: boolean } = {},
 ): BuiltStructureGltf => {
@@ -434,3 +400,147 @@ export const buildStructureGltf = (
   for (const texture of ordered) sources.set(enc.texIndexById.get(texture.id)!, texture);
   return bindStructureTextures(compiled, sources);
 };
+
+interface StructureGltfOptions {
+  readonly includeLods?: boolean;
+  readonly camera?: ResolvedCamera;
+  readonly look?: ResolvedLook;
+}
+
+/** Source identity of one structure entry; the engine derives the rest of its lineage. */
+export interface StructureBuildSource {
+  readonly packageName: string;
+  readonly entryName: string;
+  readonly path: string;
+  readonly closureHash: Sha256Digest;
+}
+
+export const buildStructureGlbBytes = (
+  product: StructureProduct,
+  options: StructureGltfOptions = {},
+): Uint8Array => {
+  const { compiled } = buildStructureGltf(product, { includeLods: options.includeLods });
+  return finalizeGlbSync({
+    ...compiled,
+    document: withLookExtras(withCameraExtras(compiled.document, options.camera), options.look),
+  });
+};
+
+const assertMatchingAliases = (
+  document: ProjectDocument,
+  group: readonly [TextureAsset, ...TextureAsset[]],
+  bytes: Uint8Array,
+  bucket: string,
+  key: string,
+): void => {
+  for (let i = 1; i < group.length; i += 1) {
+    const other = canonicalTextureBytes(document, group[i]!);
+    if (bytes.length !== other.length || bytes.some((b, off) => b !== other[off])) {
+      throw new Error(
+        `Conflicting structure textures "${group[0].id}" and "${group[i]!.id}" at ${bucket}/${key}.`,
+      );
+    }
+  }
+};
+
+const structureBlobResolver = (document: ProjectDocument): BlobResolver => {
+  const buckets = new Map<string, Map<string, [TextureAsset, ...TextureAsset[]]>>();
+  for (const texture of Object.values(document.textures)) {
+    const { bucket, key } = texture.source;
+    const entries = buckets.get(bucket) ?? new Map<string, [TextureAsset, ...TextureAsset[]]>();
+    buckets.set(bucket, entries);
+    const group = entries.get(key);
+    if (group) group.push(texture);
+    else entries.set(key, [texture]);
+  }
+  const shared = new Map<TextureAsset, Uint8Array>();
+  return async ({ bucket, key }) => {
+    const group = buckets.get(bucket)?.get(key);
+    if (!group) return null;
+    const first = group[0];
+    const cached = shared.get(first);
+    if (cached) return { bytes: cached, contentType: 'image/png' };
+    const bytes = canonicalTextureBytes(document, first);
+    assertMatchingAliases(document, group, bytes, bucket, key);
+    if (group.length > 1) shared.set(first, bytes);
+    return { bytes, contentType: 'image/png' };
+  };
+};
+
+export async function exportStructureGltfResolved(
+  input: StructureProduct | ProjectDocument,
+  modelPath: string,
+  source: StructureBuildSource,
+  options: StructureGltfOptions = {},
+): Promise<ExportBundle> {
+  const { packageName, entryName, path, closureHash } = source;
+  if (typeof closureHash !== 'string' || !/^sha256:[0-9a-f]{64}$/u.test(closureHash)) {
+    throw new Error(`Structure closureHash must be a sha256 digest: ${closureHash}`);
+  }
+  const identity: Omit<AssetBuildIdentity, 'productHash'> = {
+    packageName,
+    entryName,
+    path,
+    workspaceHash: closureHash,
+    closureHash,
+    buildKey: computeEntryBuildKey(closureHash),
+    compilerFingerprint: ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
+  };
+  if ('bakedMesh' in input && 'playableMeta' in input) {
+    const { camera, look } = structuredClone({ camera: options.camera, look: options.look });
+    const { compiled, textures } = buildStructureGltf(input, { includeLods: options.includeLods });
+    const docStub = createProjectDocument({
+      id: input.id,
+      name: input.id,
+      revision: input.document.revision,
+      createdAt: input.document.createdAt,
+    });
+    const adapted = adaptProjectForExport(
+      { ...docStub, settings: input.document.settings, textures },
+      { target: 'glb', modelPath },
+    );
+    const metaFile = createCompactJsonExportFile(
+      'manifest',
+      `${modelPath}.structure.json`,
+      input.playableMeta,
+    );
+    const finalGltf = await compressGltfWithMeshopt(compiled);
+    const content = glbBundleContent(
+      modelPath,
+      {
+        document: withLookExtras(withCameraExtras(finalGltf.document, camera), look),
+        binary: finalGltf.binary,
+        imageBindings: compiled.imageBindings,
+        materialByTextureId: compiled.materialByTextureId,
+      },
+      [metaFile],
+    );
+    const bundle = createExportBundle(
+      adapted,
+      { ...identity, productHash: content.files[0].digest() as Sha256Digest },
+      [],
+      content,
+      analyzeProjectAnimationCapabilities(adapted, adapted.formatProfile.id),
+    );
+    assertExportBundleMatchesPreset('glb', bundle);
+    return bundle;
+  }
+  const { canonical, validation } = validateExportTarget(
+    input,
+    { target: 'glb', modelPath },
+    {
+      ...gltfValidationTarget,
+      snapshot: { path: 'structure.document', errorMessage: 'Structure document snapshot failed.' },
+    },
+  );
+  return exportValidatedGltf(
+    validation,
+    { ...identity, productHash: sha256Digest(canonicalJsonString(canonical)) as Sha256Digest },
+    {
+      includeLods: options.includeLods,
+      camera: options.camera,
+      look: options.look,
+      resolveBlob: structureBlobResolver(canonical),
+    },
+  );
+}

@@ -466,11 +466,11 @@ box { from = (2b, 0b, 0b); to = (2b, 0b, 0b); block = b; }
     buildStructureGlbBytes(marker, { includeLods: true }),
     chunk.glbBytes,
   ].map((bytes) => createHash('sha256').update(bytes).digest('hex'));
-  // Parent 6766b34f9, in NBT, structure GLB and scattered world chunk order.
+  // NBT and structure GLB stay bit-identical; scattered chunk reflects direct write-time quantization (#2653).
   assert.deepEqual(frozen, [
     'a1fd6bf1ab9e94f762ddfa83cd76f7812127c99fc730caf825e51541c68b4253',
     '536b2a364c4a351a5ee21d20dfe7a863ab046f9ea5fec15d14d8e2ba3ce12165',
-    '430de556216f2c98b5df5ea8065a20197425cc76570d2f6631d7dec269f32897',
+    '78f04da43dca83e85fc4497b59e2efd7976789a2e8e5765dc8634c33b94ddc33',
   ]);
   const registry = buildSurfaceRegistry(world, chunk.surfaceIds, 128);
   const atlas = decodePngBytesRgba(packSurfaceAtlas(registry.records).baseColorPng.bytes)!;

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { StructureBuildSource } from '../../src/export/pipeline/structure';
+import type { StructureBuildSource } from '../../src/export/targets/gltf/structure/structureGltf';
 
 /** Deterministic structure source identity for export tests that have no workspace closure. */
 export const testStructureSource = (name: string): StructureBuildSource => ({

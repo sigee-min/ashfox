@@ -20,8 +20,21 @@ import {
 import { add3, sub3, scale3, isIdentityRotation, isIdentityScale } from '../../../math/vec3';
 import { IDENTITY_QUAT } from '../../../animation/quat';
 import { canonicalQuaternionFromEuler } from '../../../model/transform';
-import type { GltfCompiledScene, GltfSceneCompileOptions } from './graph';
-import type { GltfNode } from './contract';
+import type { GltfMesh, GltfNode, GltfSkin } from './contract';
+import type { GltfSceneCompileOptions } from './mesh/binary';
+
+export type { GltfSceneCompileOptions };
+
+interface GltfCompiledScene {
+  nodes: GltfNode[];
+  meshes: GltfMesh[];
+  skins: GltfSkin[];
+  rootNodeIndices: number[];
+  nodeIndexById: Map<string, number>;
+  restTranslationById: Map<string, [number, number, number]>;
+  restRotationById: Map<string, [number, number, number]>;
+  restScaleById: Map<string, [number, number, number]>;
+}
 
 const parentOrigin = (document: ProjectDocument, node: SceneNode): Vec3 => {
   if (node.parentId === null) return [0, 0, 0];

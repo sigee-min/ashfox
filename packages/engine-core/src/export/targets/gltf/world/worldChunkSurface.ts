@@ -1,16 +1,17 @@
-import type { GltfMesh, GltfPrimitive } from '../contract';
-import type { GltfBinaryWriter } from '../mesh/binary';
+import type { GltfMaterial, GltfMesh, GltfPrimitive } from '../contract';
+import {
+  computeCanonicalWaterBounds,
+  computePositionsBounds,
+  normalizePositionsWithBounds,
+  type GltfBinaryWriter,
+  type PositionBounds,
+} from '../mesh/binary';
 import {
   compileQuantizedGltfPrimitive,
   faceEdgeStream,
   faceStStream,
   lightBakeStream,
 } from '../mesh/primitive';
-import {
-  computePositionsBounds,
-  normalizePositionsWithBounds,
-  type PositionBounds,
-} from '../mesh/vertexLayout';
 import type { TerrainMeshBuffers } from './worldBuffer';
 import { type WorldWindowTone } from './worldChunk';
 import { TERRAIN_UV_UNIT_SCALE } from './terrainMaterial';
@@ -81,6 +82,7 @@ export interface ChunkLodMeshes {
   readonly terrain: number;
   readonly windows: number;
   readonly water: number;
+  readonly waterBounds?: PositionBounds;
   readonly flora: number;
   readonly treeWood: number;
   readonly woodBounds?: PositionBounds;
@@ -123,17 +125,29 @@ const pushWaterMesh = (
   name: string,
   waterSlices: readonly WaterBodySlice[],
   waterBodyMats: ReadonlyMap<number, WaterBodyMaterialIndices>,
-): number => {
-  if (waterSlices.length === 0 || waterBodyMats.size === 0) return -1;
-  const prims = compileWaterBodyPrimitives(writer, waterSlices, waterBodyMats);
-  if (prims.length === 0) return -1;
-  return (
-    meshes.push({
-      name: `${name}_water`,
-      primitives: prims,
-      extras: { ashfoxRole: 'water', ashfoxCastShadow: false },
-    }) - 1
+  materials: GltfMaterial[],
+  matCache: Map<string, number>,
+): { readonly water: number; readonly waterBounds?: PositionBounds } => {
+  if (waterSlices.length === 0 || waterBodyMats.size === 0) return { water: -1 };
+  const waterBounds = computeCanonicalWaterBounds(waterSlices.map((s) => s.buf.positions));
+  const prims = compileWaterBodyPrimitives(
+    writer,
+    waterSlices,
+    waterBodyMats,
+    waterBounds,
+    materials,
+    matCache,
   );
+  if (prims.length === 0) return { water: -1 };
+  return {
+    water:
+      meshes.push({
+        name: `${name}_water`,
+        primitives: prims,
+        extras: { ashfoxRole: 'water', ashfoxCastShadow: false },
+      }) - 1,
+    waterBounds,
+  };
 };
 
 const pushFloraMesh = (
@@ -218,17 +232,20 @@ const pushChunkAuxMeshes = (
   bounds: PositionBounds,
   waterSlices: readonly WaterBodySlice[],
   waterBodyMats: ReadonlyMap<number, WaterBodyMaterialIndices>,
+  materials: GltfMaterial[],
+  matCache: Map<string, number>,
   floraMatIdx: number,
   leafMatIdx: number,
 ): {
   readonly water: number;
+  readonly waterBounds?: PositionBounds;
   readonly flora: number;
   readonly treeWood: number;
   readonly woodBounds?: PositionBounds;
   readonly leaves: number;
   readonly leafBounds?: PositionBounds;
 } => ({
-  water: pushWaterMesh(writer, meshes, name, waterSlices, waterBodyMats),
+  ...pushWaterMesh(writer, meshes, name, waterSlices, waterBodyMats, materials, matCache),
   flora: pushFloraMesh(writer, meshes, name, reg, bounds, floraMatIdx),
   ...pushTreeWoodMesh(writer, meshes, name, tier, reg, bounds),
   ...pushLeavesMesh(writer, meshes, name, tier, reg, bounds, leafMatIdx),
@@ -290,6 +307,8 @@ export const pushChunkLodMesh = (
   includeUv1: boolean,
   waterSlices: readonly WaterBodySlice[],
   waterBodyMats: ReadonlyMap<number, WaterBodyMaterialIndices>,
+  materials: GltfMaterial[],
+  matCache: Map<string, number>,
   floraMatIdx: number,
   leafMatIdx: number,
   toneMats?: WindowToneMaterialIndices,
@@ -332,6 +351,8 @@ export const pushChunkLodMesh = (
     bounds,
     waterSlices,
     waterBodyMats,
+    materials,
+    matCache,
     floraMatIdx,
     leafMatIdx,
   );

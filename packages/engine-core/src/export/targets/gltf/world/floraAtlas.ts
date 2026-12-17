@@ -16,7 +16,7 @@ import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { sealCanonicalRgba } from '../../../../textures/textureRecipe/raster';
 import { compileWorkspaceSprite } from '../../../../compiler/directory/spriteProducts';
 import { createDefaultFloraSprites } from './worldFloraDefaults';
-import type { WorldAtlasPng } from './atlasPng';
+import type { WorldAtlasPng } from './worldAtlasCustom';
 
 export const floraSlot = (id: FloraCellId, i: number) => ({
   id,

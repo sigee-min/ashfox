@@ -5,8 +5,7 @@ import { adaptProjectForExport } from '../../src/export/adapter';
 import { ProjectExportError } from '../../src/export/contract';
 import { validateExportTarget } from '../../src/export/pipeline/validate';
 import * as geckoApi from '../../src/export/targets/geckolib5/exporter';
-import { buildGltf } from '../../src/export/targets/gltf/gltfDocument';
-import { createGltfBundle } from '../../src/export/targets/gltf/bundle';
+import { buildGltf, createGltfBundle } from '../../src/export/targets/gltf/gltfDocument';
 import {
   buildMinecraftJavaModel,
   buildMinecraftJavaBlockState,
@@ -223,7 +222,7 @@ assert.throws(() => buildMinecraftJavaBlockState(java), /sealed validated/u);
 assert.throws(() => buildMinecraftJavaPackMetadata(java), /sealed validated/u);
 
 // Inject a malformed derived profile without accepting delivery views at the canonical boundary.
-const profiles: typeof import('../../src/export/compatibility/profiles') = require('../../src/export/compatibility/profiles');
+const profiles: typeof import('../../src/export/compatibility') = require('../../src/export/compatibility');
 const withProfile = (profile: unknown, run: () => void) => {
   const replacement = mock.getter(
     profiles,

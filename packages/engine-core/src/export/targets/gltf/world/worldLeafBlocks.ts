@@ -17,7 +17,7 @@ import type { GltfPrimitive } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { compileGltfPrimitive, lightBakeStream } from '../mesh/primitive';
 import { computeOrthogonalTangents } from '../mesh/tangent';
-import { normalizePositionsWithBounds, type PositionBounds } from '../mesh/vertexLayout';
+import { normalizePositionsWithBounds, type PositionBounds } from '../mesh/binary';
 import { sourceTable } from './surfaceRegistry';
 import { getLayerLocal, type ChunkVoxelVolume } from './worldChunkVolume';
 import {

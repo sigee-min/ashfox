@@ -1,7 +1,7 @@
 import type { ProjectAnimationCapabilityReport } from '../../animation/capability/types';
 import { effectivelyVisibleSceneNodeIds } from '../../sceneVisibility';
 import type { ExportAdaptedDocument } from '../adapter';
-import { validateExportCompatibilityProfile } from '../compatibility/validate';
+import { validateExportCompatibilityProfile } from '../compatibility';
 import type { FindingSink } from '../../validation/contract';
 import { validateAnimationExportCapabilities } from './animation';
 import { validateGltfProfile } from './gltf';

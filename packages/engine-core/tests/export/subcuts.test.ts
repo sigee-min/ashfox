@@ -249,10 +249,10 @@ assert.deepEqual(
   chunks.map((chunk) => chunk.surfaceIds.length),
   [8, 10],
 );
-// Both GLBs serialize the aligned cutout mip sampler even without trees.
+// Direct write-time water quantization removes post-hoc bufferView reordering (#2653).
 assert.deepEqual(chunks.map(digestChunk), [
-  'e5fa9b6e0a443fa3d781073b43c76598eefe70e20cbce9f043d1c8c0c6df970e',
-  '341cc3792cdfb97a52ba7f9310229615eb3060d7645fafe7743352d0acd9bf9f',
+  '4190e0291e1a3dad4dc8ff87b6787cfcd6ab042bb577bcacdf07a8ed43c9a2b8',
+  'f87e72d92e73b28bc6844060c38b29977712d38481025784734e2d234adb88cc',
 ]);
 
 // A coalesced prop in an emitted subterranean span uses the very ASUB bytes delivered to runtime.

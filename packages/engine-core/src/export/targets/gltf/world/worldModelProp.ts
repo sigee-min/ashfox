@@ -39,7 +39,7 @@ import {
   type VertexColorWriter,
 } from '../../../../textures/vertexColor';
 import { compileOpaqueCubeFaceOcclusion } from '../../../occlusion/cube';
-import type { GltfPrimitiveData } from '../data';
+import type { GltfPrimitiveData } from '../contract';
 import { GltfBinaryWriter } from '../mesh/binary';
 import {
   gltfNodeGeometryRotation,

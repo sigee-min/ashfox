@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { exportStructureGltfResolved } from '../../src/export/pipeline/structure';
+import { exportStructureGltfResolved } from '../../src/export/targets/gltf/structure/structureGltf';
 import { canonicalTextureBytes } from '../../src/export/texture';
 import type { TextureAsset } from '../../src/model';
 import { publishReadonly } from '../../src/readonlyBuffer';

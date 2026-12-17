@@ -11,14 +11,12 @@ import { buildStructureGlbBytes, compileStructureUnits, parseStructureSource } f
 import { decodePngBytesRgba } from '../../src/audit/raster/pngDecode';
 import { appendQuadBounds, propFaceBounds } from '../../src/compiler/structure/mesh/faceBounds';
 import type { GltfDocument } from '../../src/export/targets/gltf/contract';
-import { buildGlb } from '../../src/export/targets/gltf/mesh/glb';
 import {
   decodeMeshoptGltfView,
   waitForMeshoptEncoder,
 } from '../../src/export/targets/gltf/mesh/meshopt';
 import { weldPrimitiveGeometry } from '../../src/export/targets/gltf/mesh/weld';
 import { collapseStructureBatches } from '../../src/export/targets/gltf/structure/structureAtlas';
-import { buildStructureGltf } from '../../src/export/targets/gltf/structure/structureGltf';
 import type { TextureAsset } from '../../src/model/texture';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import { emitGlslCore, gf, gv, probeSwitch, runWebgl2Probes } from '../support/chromeHarness';
@@ -431,8 +429,12 @@ const clipped = {
     batches: [repeatBatch([0.25, 8, 0.25, 0, 24.5, 0, 24.5, 8])],
   },
 };
-const { compiled } = buildStructureGltf(large, { includeLods: false });
-const rawFaces = checkGlb(buildGlb(compiled.document, compiled.binary), false, 1, copies.length)!;
+const rawFaces = checkGlb(
+  buildStructureGlbBytes(large, { includeLods: false }),
+  false,
+  1,
+  copies.length,
+)!;
 checkGlb(buildStructureGlbBytes(clipped, { includeLods: false }), false, 1);
 checkGlb(buildStructureGlbBytes(product), false);
 

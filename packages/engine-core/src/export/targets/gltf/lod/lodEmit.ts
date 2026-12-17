@@ -7,11 +7,11 @@ import {
 import type { ProjectDocument } from '../../../../model';
 import type { TextureAsset } from '../../../../model/texture';
 import { compareText } from '@ashfox/internal-contracts';
-import type { CompiledGltf } from '../build';
+import type { CompiledGltf } from '../contract';
 import type { GltfMaterial, GltfSkin } from '../contract';
 import { compileQuantizedGltfPrimitive } from '../mesh/primitive';
 import { optionalLinearVertexColors } from '../../../../textures/vertexColor';
-import { computePositionsBounds, type PositionBounds } from '../mesh/vertexLayout';
+import { computePositionsBounds, type PositionBounds } from '../mesh/binary';
 import { compileGltfScene } from '../scene';
 import { emitLod1PropNodes } from '../structure/propNode';
 import { collapseStructureBatches } from '../structure/structureAtlas';
@@ -482,7 +482,6 @@ const appendLod1Model = (
   const mapJoint = (j: number) => baseById.get(l1.nodes[j]?.extras?.ashfoxId ?? '') ?? j;
   for (const s of l1.skins) {
     const c: GltfSkin = { ...s, joints: s.joints.map(mapJoint) };
-    if (c.inverseBindMatrices !== undefined) c.inverseBindMatrices += st.aOff;
     if (c.skeleton !== undefined) c.skeleton = mapJoint(c.skeleton);
     st.skins.push(c);
   }

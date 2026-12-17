@@ -1,6 +1,8 @@
 import { align4, decodeUtf8, encodeUtf8 } from '@ashfox/internal-contracts';
 import type { ModelArmorMeta, ModelRigMeta } from '../../../../hooks/armor/contract';
-import type { GltfDocument } from '../contract';
+import type { CompiledGltf, GltfDocument } from '../contract';
+import { glbByteLength } from './binary';
+import { compressGltfWithMeshoptSync } from './meshopt';
 import { canonicalJsonString } from '../../../../canonicalJson';
 
 const GLB_MAGIC = 0x46546c67;
@@ -51,19 +53,6 @@ export const parseGlbContainer = <TJson = Record<string, unknown>>(
     offset = end;
   }
   return gltf ? { gltf, binChunk: binChunk ?? new Uint8Array(0) } : null;
-};
-
-export const glbByteLength = (jsonBytes: number, binaryBytes: number): number => {
-  const total = 20 + align4(jsonBytes) + (binaryBytes > 0 ? 8 + align4(binaryBytes) : 0);
-  if (
-    !Number.isSafeInteger(jsonBytes) ||
-    jsonBytes < 0 ||
-    !Number.isSafeInteger(binaryBytes) ||
-    binaryBytes < 0 ||
-    total > 0xffffffff
-  )
-    throw new RangeError('GLB length exceeds unsigned 32-bit range');
-  return total;
 };
 
 interface GlbBinaryPlan {
@@ -143,3 +132,9 @@ export const readGlbAshfoxMeta = (bytes: Uint8Array): GlbAshfoxMeta => {
 
 export const buildGlb = (document: GltfDocument, binary: Uint8Array): Uint8Array =>
   encodeGlbContainer(document, binary);
+
+/** Compresses a compiled glTF document synchronously with Meshopt and encodes the final GLB. */
+export const finalizeGlbSync = (compiled: CompiledGltf): Uint8Array => {
+  const compressed = compressGltfWithMeshoptSync(compiled);
+  return buildGlb(compressed.document, compressed.binary);
+};

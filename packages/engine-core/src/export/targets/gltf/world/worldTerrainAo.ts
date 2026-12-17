@@ -1,7 +1,7 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { createLazyValue } from '../../../../lazy';
-import type { WorldAtlasPng } from './atlasPng';
+import type { WorldAtlasPng } from './worldAtlasCustom';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import { isWetColumn, lodColumnCentre, sampleVoxelColumnWater } from './worldColumns';

@@ -1,27 +1,139 @@
-import { elementEffect, burstEffect } from '../../../../vfx/specEmit';
+import { clamp01 } from '@ashfox/internal-contracts';
 import { mulQuat, quatFromAxisAngle, quatFromEulerXyzDeg } from '../../../../animation/quat';
+import { resolveTextureFilter } from '../../../../model/textureFilter';
 import { srgbFromHex, toLinear } from '../../../../textures/colorSpace';
-import type { CompiledVfx, CompiledVfxElement, VfxBakedBurst } from '../../../../vfx/contract';
-import { particleSprite, SPRITE_SIZE } from '../../../../../../library/sdk/spec/vfx';
-import { scaleStopsToTrack } from '../../../../vfx/particleCurves';
+import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
+import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import {
   VFX_BURST_MATERIAL_PREFIX,
   VFX_ELEMENT_MATERIAL_PREFIX,
 } from '../../../../vfx/blendRuntime';
-
-import type { GltfAnimation, GltfDocument, GltfNode } from '../contract';
-import { buildGlb } from '../mesh/glb';
-import { compressGltfWithMeshoptSync } from '../mesh/meshopt';
-import { quantizeGltfDocument } from '../mesh/quantize';
 import {
-  UNIT_SCALE,
-  type VfxGlbState,
-  addAnimatedChannel,
-  addStaticElementMesh,
-  addUnlitMaterial,
-  createVfxGlbState,
-  uploadTextureImage,
-} from './vfxState';
+  VFX_UNIT_SCALE,
+  type CompiledVfx,
+  type CompiledVfxElement,
+  type VfxBakedBurst,
+  type VfxBlendMode,
+} from '../../../../vfx/contract';
+import { scaleStopsToTrack } from '../../../../vfx/particleCurves';
+import { burstEffect, elementEffect } from '../../../../vfx/specEmit';
+import { particleSprite, SPRITE_SIZE } from '../../../../../../library/sdk/spec/vfx';
+import type {
+  GltfAnimation,
+  GltfImage,
+  GltfMaterial,
+  GltfMesh,
+  GltfNode,
+  GltfSampler,
+} from '../contract';
+import { createUnlitMaterial } from '../material/material';
+import {
+  computePositionsBounds,
+  GltfBinaryWriter,
+  normalizePositionsWithBounds,
+} from '../mesh/binary';
+import { finalizeGlbSync } from '../mesh/glb';
+import { isMeshoptEncoderReady } from '../mesh/meshopt';
+import { clipTrackToClipStart } from './clipStart';
+
+interface VfxGlbState {
+  readonly writer: GltfBinaryWriter;
+  readonly nodes: GltfNode[];
+  readonly rootNodes: number[];
+  readonly meshes: GltfMesh[];
+  readonly images: GltfImage[];
+  readonly samplers: GltfSampler[];
+  readonly materials: GltfMaterial[];
+  readonly animations: GltfAnimation[];
+  readonly floatCache: Map<string, number>;
+}
+
+const getOrAddFloat = (
+  state: VfxGlbState,
+  values: readonly number[],
+  comps: 1 | 3 | 4,
+  bounds: boolean,
+): number => {
+  if (values.length > 24) return state.writer.addFloatAccessor(values, comps, bounds);
+  const key = `${comps}:${bounds ? 1 : 0}:${values.map((v) => Math.fround(v)).join(',')}`;
+  const hit = state.floatCache.get(key);
+  if (hit !== undefined) return hit;
+  const acc = state.writer.addFloatAccessor(values, comps, bounds);
+  state.floatCache.set(key, acc);
+  return acc;
+};
+
+const uploadImage = (
+  state: VfxGlbState,
+  name: string,
+  width: number,
+  height: number,
+  rgba: Uint8Array,
+): number => {
+  const png = encodeCanonicalPng(createCanonicalTextureRaster(width, height, rgba));
+  const bufferView = state.writer.addBufferView(png);
+  const idx = state.images.push({ bufferView, mimeType: 'image/png', name }) - 1;
+  state.samplers.push({ ...resolveTextureFilter('linear', false), wrapS: 10497, wrapT: 10497 });
+  return idx;
+};
+
+const addUnlitMat = (
+  state: VfxGlbState,
+  name: string,
+  imageIndex: number,
+  blendMode: VfxBlendMode,
+  extras: GltfMaterial['extras'],
+  colorFactor: readonly [number, number, number, number] = [1, 1, 1, 1],
+): number => {
+  const hasTint = colorFactor.some((v, idx) => Math.abs(v - 1) > 1e-4 || (idx === 3 && v < 0.9999));
+  const tint: readonly [number, number, number, number] | undefined = hasTint
+    ? [
+        Number(colorFactor[0].toFixed(4)),
+        Number(colorFactor[1].toFixed(4)),
+        Number(colorFactor[2].toFixed(4)),
+        Number(clamp01(colorFactor[3]).toFixed(4)),
+      ]
+    : undefined;
+  const mat = createUnlitMaterial(name, imageIndex, blendMode, true, tint);
+  mat.extras = extras;
+  return state.materials.push(mat) - 1;
+};
+
+const addAnimatedChannel = (
+  state: VfxGlbState,
+  anim: GltfAnimation,
+  node: number,
+  path: 'translation' | 'rotation' | 'scale',
+  rawTimes: readonly number[],
+  rawValues: readonly number[],
+  comps: 3 | 4,
+): void => {
+  const { times, values } = clipTrackToClipStart(
+    rawTimes,
+    rawValues,
+    comps,
+    'LINEAR',
+    path === 'rotation',
+  );
+  const [cleanTimes, cleanValues]: [number[], number[]] = [[], []];
+  let prevF32 = -Infinity;
+  for (let i = 0; i < times.length; i += 1) {
+    const f32 = Math.fround(times[i]!);
+    if (f32 <= prevF32) continue;
+    prevF32 = f32;
+    cleanTimes.push(times[i]!);
+    for (let c = 0; c < comps; c += 1) cleanValues.push(values[i * comps + c]!);
+  }
+  if (cleanTimes.length === 0) return;
+  const input = getOrAddFloat(state, cleanTimes, 1, true);
+  const output =
+    path === 'rotation'
+      ? state.writer.addNormalizedShortAccessor(cleanValues, 4)
+      : getOrAddFloat(state, cleanValues, comps, false);
+  const sampler = anim.samplers.push({ input, output, interpolation: 'LINEAR' }) - 1;
+  anim.channels.push({ sampler, target: { node, path } });
+};
+
 const emitSpinTrack = (
   state: VfxGlbState,
   anim: GltfAnimation,
@@ -33,8 +145,7 @@ const emitSpinTrack = (
   if (Math.abs(spinDeg) <= 1e-4) return;
   const span = Math.max(0.01, el.endTime - el.startTime);
   const steps = Math.max(2, Math.ceil(Math.abs(spinDeg) / 45));
-  const times: number[] = [];
-  const quats: number[] = [];
+  const [times, quats]: [number[], number[]] = [[], []];
   for (let s = 0; s <= steps; s += 1) {
     const u = s / steps;
     times.push(Number((el.startTime + u * span).toFixed(4)));
@@ -44,23 +155,34 @@ const emitSpinTrack = (
   addAnimatedChannel(state, anim, nodeIndex, 'rotation', times, quats, 4);
 };
 
-const buildElementRootNode = (
-  el: CompiledVfxElement,
-  baseQuat: readonly [number, number, number, number],
-): GltfNode => ({
-  name: `vfx_el_${el.id}`,
-  ...(el.position
-    ? {
-        translation: [
-          el.position[0] * UNIT_SCALE,
-          el.position[1] * UNIT_SCALE,
-          el.position[2] * UNIT_SCALE,
-        ],
-      }
-    : {}),
-  ...(el.rotationDeg ? { rotation: [baseQuat[0], baseQuat[1], baseQuat[2], baseQuat[3]] } : {}),
-  extras: { ashfoxId: el.id, ashfoxKind: 'vfx_element' },
-});
+const addVfxMesh = (
+  state: VfxGlbState,
+  name: string,
+  positions: ArrayLike<number>,
+  normals: ArrayLike<number>,
+  uvs: ArrayLike<number>,
+  indices: ArrayLike<number>,
+  material: number,
+): number => {
+  const attrs = state.writer.addInterleavedVertexAccessors(positions, normals, uvs);
+  return (
+    state.meshes.push({
+      name,
+      primitives: [
+        {
+          attributes: {
+            POSITION: attrs.position,
+            NORMAL: attrs.normal,
+            ...(attrs.uv !== undefined ? { TEXCOORD_0: attrs.uv } : {}),
+          },
+          indices: state.writer.addIndexAccessor(indices),
+          material,
+          mode: 4,
+        },
+      ],
+    }) - 1
+  );
+};
 
 const emitElement = (
   state: VfxGlbState,
@@ -70,7 +192,7 @@ const emitElement = (
 ): void => {
   const atlas = el.dissolveAtlas;
   const name = VFX_ELEMENT_MATERIAL_PREFIX + el.id;
-  const image = uploadTextureImage(
+  const image = uploadImage(
     state,
     name,
     atlas?.atlasWidth ?? el.texture.width,
@@ -79,35 +201,45 @@ const emitElement = (
   );
   const [r, g, b] = toLinear(srgbFromHex(el.colorHex));
   const tint = toLinear(srgbFromHex(el.tintHex ?? '#ffffff'));
-  const material = addUnlitMaterial(state, name, image, el.blendMode, true, [
-    r * tint[0],
-    g * tint[1],
-    b * tint[2],
-    el.alphaCurve[0]?.value ?? 1,
-  ]);
-  state.materials[material]!.extras = {
-    ashfoxBlendMode: el.blendMode,
-    ashfoxEffect: elementEffect(el),
-  };
-  const baseQuat = el.rotationDeg ? quatFromEulerXyzDeg(el.rotationDeg) : ([0, 0, 0, 1] as const);
-  const nodeIndex = state.nodes.length;
-  const node = buildElementRootNode(el, baseQuat);
-  const attrs = state.writer.addInterleavedVertexAccessors(
-    el.mesh.positions.map((x) => x * UNIT_SCALE),
-    el.mesh.normals,
-    el.mesh.uvs,
-  );
-  const mesh = addStaticElementMesh(
+  const material = addUnlitMat(
     state,
     name,
-    attrs.position,
-    attrs.normal,
-    attrs.uv,
-    state.writer.addIndexAccessor(el.mesh.indices),
+    image,
+    el.blendMode,
+    { ashfoxBlendMode: el.blendMode, ashfoxEffect: elementEffect(el) },
+    [r * tint[0], g * tint[1], b * tint[2], el.alphaCurve[0]?.value ?? 1],
+  );
+  const baseQuat = el.rotationDeg ? quatFromEulerXyzDeg(el.rotationDeg) : ([0, 0, 0, 1] as const);
+  const scaledPos = el.mesh.positions.map((x) => x * VFX_UNIT_SCALE);
+  const bounds = computePositionsBounds([scaledPos]);
+  const mesh = addVfxMesh(
+    state,
+    name,
+    normalizePositionsWithBounds(scaledPos, bounds),
+    el.mesh.normals,
+    el.mesh.uvs,
+    el.mesh.indices,
     material,
   );
-  node.children = [nodeIndex + 1];
-  state.nodes.push(node, { mesh, name });
+  const nodeIndex = state.nodes.length;
+  state.nodes.push(
+    {
+      name: `vfx_el_${el.id}`,
+      ...(el.position
+        ? {
+            translation: [
+              el.position[0] * VFX_UNIT_SCALE,
+              el.position[1] * VFX_UNIT_SCALE,
+              el.position[2] * VFX_UNIT_SCALE,
+            ],
+          }
+        : {}),
+      ...(el.rotationDeg ? { rotation: [baseQuat[0], baseQuat[1], baseQuat[2], baseQuat[3]] } : {}),
+      children: [nodeIndex + 1],
+      extras: { ashfoxId: el.id, ashfoxKind: 'vfx_element' },
+    },
+    { mesh, name, translation: [...bounds.center], scale: [...bounds.halfExtent] },
+  );
   state.rootNodes.push(nodeIndex);
   emitSpinTrack(state, anim, nodeIndex, el, baseQuat);
   const scaleTrack = scaleStopsToTrack(el, duration);
@@ -118,38 +250,43 @@ const emitElement = (
 
 const emitParticleBurst = (state: VfxGlbState, burst: VfxBakedBurst, clip: CompiledVfx): void => {
   const name = VFX_BURST_MATERIAL_PREFIX + burst.id;
-  const image = uploadTextureImage(
+  const image = uploadImage(
     state,
     name,
     SPRITE_SIZE,
     SPRITE_SIZE,
     particleSprite(burst.particleShape),
   );
-  const material = addUnlitMaterial(state, name, image, burst.blendMode, true);
-  state.materials[material]!.extras = {
+  const material = addUnlitMat(state, name, image, burst.blendMode, {
     ashfoxBlendMode: burst.blendMode,
     ashfoxEffect: burstEffect(burst, clip),
-  };
-  const quad = state.writer.addInterleavedVertexAccessors(
+  });
+  const mesh = addVfxMesh(
+    state,
+    name,
     [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0],
     [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1],
     [0, 1, 1, 1, 1, 0, 0, 0],
-  );
-  const mesh = addStaticElementMesh(
-    state,
-    name,
-    quad.position,
-    quad.normal,
-    quad.uv,
-    state.writer.addIndexAccessor([0, 1, 2, 0, 2, 3]),
+    [0, 1, 2, 0, 2, 3],
     material,
   );
-  state.rootNodes.push(state.nodes.length);
-  state.nodes.push({ name, mesh, extras: { ashfoxKind: 'vfx_burst', ashfoxId: burst.id } });
+  state.rootNodes.push(
+    state.nodes.push({ name, mesh, extras: { ashfoxKind: 'vfx_burst', ashfoxId: burst.id } }) - 1,
+  );
 };
+
 export const emitVfxGlb = (compiled: CompiledVfx): Uint8Array => {
-  const state = createVfxGlbState();
-  const { writer } = state;
+  const state: VfxGlbState = {
+    writer: new GltfBinaryWriter({ deferVertexCache: isMeshoptEncoderReady() }),
+    nodes: [],
+    rootNodes: [],
+    meshes: [],
+    images: [],
+    samplers: [],
+    materials: [],
+    animations: [],
+    floatCache: new Map(),
+  };
   const anim: GltfAnimation = {
     name: compiled.name,
     samplers: [],
@@ -163,36 +300,26 @@ export const emitVfxGlb = (compiled: CompiledVfx): Uint8Array => {
   for (const el of compiled.elements) emitElement(state, anim, el, compiled.durationSeconds);
   for (const burst of compiled.particleBursts) emitParticleBurst(state, burst, compiled);
   if (anim.channels.length > 0) state.animations.push(anim);
-  const binary = writer.toUint8Array();
-  const gltf: GltfDocument = {
-    asset: { version: '2.0', generator: 'ashfox vfx compiler' },
-    extensionsUsed: [
-      'KHR_materials_unlit',
-      ...(writer.state.usesMeshQuantization ? (['KHR_mesh_quantization'] as const) : []),
-    ],
-    ...(writer.state.usesMeshQuantization ? { extensionsRequired: ['KHR_mesh_quantization'] } : {}),
-    scene: 0,
-    scenes: [{ name: compiled.name, nodes: state.rootNodes }],
-    nodes: state.nodes,
-    ...(binary.byteLength > 0
-      ? {
-          buffers: [{ byteLength: binary.byteLength }],
-          bufferViews: writer.state.bufferViews,
-          accessors: writer.state.accessors,
-        }
-      : {}),
-    ...(state.meshes.length > 0 ? { meshes: state.meshes } : {}),
-    ...(state.images.length > 0
-      ? {
-          images: state.images,
-          samplers: state.samplers,
-          textures: state.images.map((img, idx) => ({ sampler: idx, source: idx, name: img.name })),
-        }
-      : {}),
-    ...(state.materials.length > 0 ? { materials: state.materials } : {}),
-
-    ...(state.animations.length > 0 ? { animations: state.animations } : {}),
-  };
-  const compressed = compressGltfWithMeshoptSync(quantizeGltfDocument({ document: gltf, binary }));
-  return buildGlb(compressed.document, compressed.binary);
+  return finalizeGlbSync(
+    state.writer.assembleDocument({
+      name: compiled.name,
+      generator: 'ashfox vfx compiler',
+      rootNodes: state.rootNodes,
+      nodes: state.nodes,
+      meshes: state.meshes,
+      ...(state.images.length > 0
+        ? {
+            images: state.images,
+            samplers: state.samplers,
+            textures: state.images.map((img, idx) => ({
+              sampler: idx,
+              source: idx,
+              name: img.name,
+            })),
+          }
+        : {}),
+      materials: state.materials,
+      animations: state.animations,
+    }),
+  );
 };

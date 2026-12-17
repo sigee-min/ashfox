@@ -15,8 +15,8 @@ import {
   assertExportBundleMatchesPreset,
   exportPresetForBundle,
   exportPresetForProfile,
-} from '../../src/export/compatibility/target';
-import { registeredExportCompatibilityEntries } from '../../src/export/compatibility/registry';
+} from '../../src/export/compatibility';
+import { registeredExportCompatibilityEntries } from '../../src/export/compatibility';
 import type { JsonExportFile } from '../../src/export/contract';
 import { createCompactJsonPrimaryExportFile } from '../../src/export/json';
 import type { ExportFormatProfile } from '../../src/model/exportFormat';

@@ -15,8 +15,11 @@ import { validateFormatProfile } from '../targetCheck/validate';
 import { createValidationContext } from '../../validation/context';
 import type { InvariantFinding } from '../../validation/contract';
 import { ProjectExportError } from '../contract';
-import type { ExportPreset } from '../compatibility';
-import { exportPresetForProfile } from '../compatibility/target';
+import {
+  exportPresetForProfile,
+  registeredExportCompatibilityEntries,
+  type ExportPreset,
+} from '../compatibility';
 import type { ProjectAnimationCapabilityReport } from '../../animation/capability/types';
 import {
   sealCanonicalBoneFrame,
@@ -24,7 +27,6 @@ import {
   type ProjectDocument,
 } from '../../model';
 import { deepFreeze, isFullyFrozen } from '../../immutable';
-import { registeredExportCompatibilityEntries } from '../compatibility/registry';
 import { PBR_MAP_KEYS, type TextureAsset } from '../../model/texture';
 import { ownedCopy, publishReadonly, type ReadonlyUint8Array } from '../../readonlyBuffer';
 import { validatePbrMapRaster } from '../../validation/document/textures';

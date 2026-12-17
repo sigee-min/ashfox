@@ -15,7 +15,7 @@ import {
   resolveTileTexel,
   tileSurfaceNormals,
   type TileSurface,
-} from '../../src/export/targets/gltf/world/worldAtlasPbr';
+} from '../../src/textures/surface/normals';
 
 const seamFixture = (size: number) => {
   const pixel = (x: number, y: number): readonly [number, number, number, number] => {

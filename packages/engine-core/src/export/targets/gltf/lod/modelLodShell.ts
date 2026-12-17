@@ -18,7 +18,7 @@ import {
 } from '../../../../model';
 import { effectivelyVisibleSceneNodeIds } from '../../../../sceneVisibility';
 import { compileOpaqueCubeFaceOcclusion, type CubeFaceOcclusion } from '../../../occlusion/cube';
-import type { GltfSceneCompileOptions } from '../graph';
+import type { GltfSceneCompileOptions } from '../scene';
 import { GltfBinaryWriter } from '../mesh/binary';
 import { compileGltfPlanePrimitiveData } from '../mesh/plane';
 import { measureCustomPrimMetrics } from '../mesh/primMesh';

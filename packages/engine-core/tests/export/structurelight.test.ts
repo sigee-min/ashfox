@@ -344,7 +344,6 @@ weathering {ground_moss {target=base; into=moss; height=0b; rate=100%;}}
 import * as THREE from 'three';
 import { bindWorldRootPom } from '../../../library/sdk/three/adapters/v185';
 import { POM_BOUNDS_ATTRIBUTE } from '../../../library/sdk/spec/surface';
-import { buildStructureGltf } from '../../src/export/targets/gltf/structure/structureGltf';
 function checkAtlasShader() {
   const product = compile(COURT);
   const map = new THREE.DataTexture(new Uint8Array(64), 4, 4);
@@ -361,7 +360,7 @@ function checkAtlasShader() {
       true,
     ),
   );
-  const meta = buildStructureGltf(product, { includeLods: false }).compiled.document.materials![0]!
+  const meta = parseGlb(buildStructureGlbBytes(product, { includeLods: false })).doc.materials![0]!
     .extras!;
   mesh.material.userData = { ...meta };
   bindWorldRootPom(mesh, mesh, { quality: 'high' });

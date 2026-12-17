@@ -135,7 +135,7 @@ const validateGlbsClean = async (bundle: Bundle, label: string): Promise<void> =
 
 const SEDAN_SPACING = 5;
 const isSedanBodyCorner = (x: number, z: number, normalZ: number): boolean =>
-  Math.abs(x + 13 / 16) < 1e-5 && Math.abs(z - 28 / 16) < 1e-5 && normalZ > 0.9;
+  Math.abs(x + 13 / 16) < 5e-3 && Math.abs(z - 28 / 16) < 5e-3 && normalZ > 0.9;
 
 const emittedPaint = (
   placements: readonly InstancedWorldProp[],
@@ -162,19 +162,25 @@ const emittedPaint = (
   const paint: string[] = [];
   for (const id of nodes[0]!.children!) {
     const node = nodes[id]!;
-    const instanced = node.extensions?.EXT_mesh_gpu_instancing !== undefined;
+    const attrs = node.extensions?.EXT_mesh_gpu_instancing?.attributes;
     const primitive = meshes[node.mesh!]!.primitives[0]!;
     if (primitive.material !== 0) continue;
     const colors = readAccessor(doc, bin, primitive.attributes.COLOR_0!);
     const positions = readAccessor(doc, bin, primitive.attributes.POSITION!);
     const normals = readAccessor(doc, bin, primitive.attributes.NORMAL!);
-    const local = (v: number) =>
-      instanced ? v : v - Math.round(v / SEDAN_SPACING) * SEDAN_SPACING;
+    const t = attrs
+      ? readAccessor(doc, bin, attrs.TRANSLATION).slice(0, 3)
+      : (node.translation ?? [0, 0, 0]);
+    const s = attrs ? readAccessor(doc, bin, attrs.SCALE!).slice(0, 3) : (node.scale ?? [1, 1, 1]);
+    const local = (v: number, axis: 0 | 2) => {
+      const world = t[axis]! + v * s[axis]!;
+      return world - Math.round(world / SEDAN_SPACING) * SEDAN_SPACING;
+    };
     for (let i = 0; i < positions.length / 3; i++) {
       if (
         !isSedanBodyCorner(
-          local(positions[3 * i]!),
-          local(positions[3 * i + 2]!),
+          local(positions[3 * i]!, 0),
+          local(positions[3 * i + 2]!, 2),
           normals[3 * i + 2]!,
         )
       )

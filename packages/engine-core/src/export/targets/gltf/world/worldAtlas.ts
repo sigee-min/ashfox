@@ -7,7 +7,7 @@ import {
   type AshfoxSettingsOverride,
 } from '../../../../settings';
 import { terrainAtlasSpec } from './worldAtlasSpec';
-import { type TileSurface } from './worldAtlasPbr';
+import { type TileSurface } from '../../../../textures/surface/normals';
 
 import {
   encodeTerrainAtlasPngs,

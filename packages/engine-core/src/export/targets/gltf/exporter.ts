@@ -1,34 +1,37 @@
-import type { ExportAdapterInput } from '../../../project/exportInput';
-import { withCameraExtras } from './cameraExtras';
-import { withLookExtras } from './lookExtras';
 import { hasHooksContent } from '../../../hooks/resolve';
 import type { ProjectDocument } from '../../../model';
 import type { AssetBuildIdentity } from '../../../project/asset';
+import type { ExportAdapterInput } from '../../../project/exportInput';
 import type { Sha256Digest } from '../../../project/workspace/contract';
-import { type ExportBundle } from '../../contract';
-import { canonicalTextureBytes } from '../../texture';
+import type { ExportBundle } from '../../contract';
 import {
   assertValidatedExportTargetDocument,
   type ValidatedExportTarget,
   gltfValidationTarget,
   validateExportTarget,
 } from '../../pipeline/validate';
-import type { CompiledGltf } from './build';
-import { createGltfBundle } from './bundle';
+import { canonicalTextureBytes } from '../../texture';
 import { bakeModelCrowdBat } from './animation/crowdBat';
+import type { CompiledGltf } from './contract';
+import {
+  buildGltf,
+  createGltfBundle,
+  GLTF_UNIT_SCALE,
+  withCameraExtras,
+  withLookExtras,
+} from './gltfDocument';
 import { appendHooksToGltfDocument } from './hooksEmit';
 import { attachModelLods } from './lod/lodEmit';
-import {
-  compressGltfWithMeshopt,
-  isMeshoptEncoderReady,
-  waitForMeshoptEncoder,
-} from './mesh/meshopt';
 import {
   resolveGltfTextures,
   type GltfResolvedExportOptions,
   type GltfExportMetadata,
 } from './material/textures';
-import { buildGltf, GLTF_UNIT_SCALE } from './gltfDocument';
+import {
+  compressGltfWithMeshopt,
+  isMeshoptEncoderReady,
+  waitForMeshoptEncoder,
+} from './mesh/meshopt';
 
 const exportMetadata = (options: GltfResolvedExportOptions): GltfExportMetadata => {
   const product = options.compiledModel;

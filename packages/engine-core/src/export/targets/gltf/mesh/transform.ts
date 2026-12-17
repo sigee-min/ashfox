@@ -6,8 +6,8 @@ import {
   type SceneNode,
   type Vec3,
 } from '../../../../model';
-import type { GltfPrimitiveData } from '../data';
-import type { GltfSceneCompileOptions } from '../graph';
+import type { GltfPrimitiveData } from '../contract';
+import type { GltfSceneCompileOptions } from './binary';
 import { compileGltfCubePrimitiveData } from './cube';
 import { compileGltfPlanePrimitiveData } from './plane';
 import { compileGltfCustomPrimitiveData } from './primMesh';

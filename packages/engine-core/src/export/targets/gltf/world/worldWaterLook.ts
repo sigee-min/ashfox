@@ -10,7 +10,13 @@ import { tangentNormalFromHeightGradient } from '../../../../textures/normalMap'
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import type { GltfImage, GltfMaterial, GltfPrimitive, GltfSampler, GltfTexture } from '../contract';
-import type { GltfBinaryWriter } from '../mesh/binary';
+import {
+  applyUvTransformMaterial,
+  encodeQuantizedUvs,
+  normalizePositionsWithBounds,
+  type GltfBinaryWriter,
+  type PositionBounds,
+} from '../mesh/binary';
 import { compileGltfPrimitive } from '../mesh/primitive';
 import { computeOrthogonalTangents } from '../mesh/tangent';
 import type { GreedyMeshBuffers } from './worldBuffer';
@@ -143,48 +149,62 @@ const isCascadeTriangle = (
 };
 
 /** Compiles a water primitive: POSITION, NORMAL, TEXCOORD_0, TEXCOORD_1, _WATER_DEPTH, _WATER_CASCADE, optional _SKY_EDGE. */
+const attenuatedWaterStream = (
+  stream: readonly number[] | undefined,
+  vCount: number,
+): readonly number[] | undefined =>
+  stream && stream.length === vCount && stream.some((v) => v < 0.999) ? stream : undefined;
+
+const waterMotionSampler = (product: WorldProduct | undefined, bounds?: PositionBounds) =>
+  product
+    ? (x: number, y: number, z: number, packed: number) =>
+        sampleWaterMotion(
+          product,
+          bounds ? bounds.center[0] + x * bounds.halfExtent[0] : x,
+          bounds ? bounds.center[1] + y * bounds.halfExtent[1] : y,
+          bounds ? bounds.center[2] + z * bounds.halfExtent[2] : z,
+          packed - Math.floor(packed),
+        )
+    : undefined;
+
 const compileWaterPrimitive = (
   writer: GltfBinaryWriter,
   buf: GreedyMeshBuffers,
   material: number,
   product: WorldProduct | undefined,
+  bounds?: PositionBounds,
+  materials?: GltfMaterial[],
+  matCache?: Map<string, number>,
 ): GltfPrimitive => {
-  const uvs = waterPlanarUvs(buf.positions, buf.normals, buf.uvs);
-  const uv1 = buf.uv1 && buf.uv1.length > 0 ? buf.uv1 : undefined;
-  const depth = buf.depth && buf.depth.length > 0 ? buf.depth : undefined;
-  const cascade =
-    buf.cascade && buf.cascade.length === buf.positions.length ? buf.cascade : undefined;
+  const rawUvs = waterPlanarUvs(buf.positions, buf.normals, buf.uvs);
+  const uvResult = bounds ? encodeQuantizedUvs(rawUvs) : undefined;
+  const matIdx =
+    bounds && materials && uvResult?.transform
+      ? (applyUvTransformMaterial(materials, material, uvResult.transform, matCache) ?? material)
+      : material;
   const vCount = buf.positions.length / 3;
-  const skyAccess =
-    buf.skyAccess && buf.skyAccess.length === vCount && buf.skyAccess.some((v) => v < 0.999)
-      ? buf.skyAccess
-      : undefined;
-  const skyExposure =
-    buf.skyExposure && buf.skyExposure.length === vCount && buf.skyExposure.some((v) => v < 0.999)
-      ? buf.skyExposure
-      : skyAccess;
+  const skyAccess = attenuatedWaterStream(buf.skyAccess, vCount);
+  const skyExposure = attenuatedWaterStream(buf.skyExposure, vCount) ?? skyAccess;
   return compileGltfPrimitive(
     writer,
-    buf.positions,
+    bounds ? normalizePositionsWithBounds(buf.positions, bounds) : buf.positions,
     buf.normals,
-    uvs,
+    uvResult ? uvResult.normalizedUvs : rawUvs,
     undefined,
-    material,
+    matIdx,
     buf.indices,
     undefined,
-    computeOrthogonalTangents(buf.positions, buf.normals, uvs, buf.indices),
-    uv1,
-    depth,
-    cascade,
+    computeOrthogonalTangents(buf.positions, buf.normals, rawUvs, buf.indices),
+    buf.uv1?.length ? buf.uv1 : undefined,
+    buf.depth?.length ? buf.depth : undefined,
+    buf.cascade?.length === buf.positions.length ? buf.cascade : undefined,
     skyAccess,
     skyExposure,
     undefined,
     undefined,
     undefined,
     undefined,
-    product
-      ? (x, y, z, packed) => sampleWaterMotion(product, x, y, z, packed - Math.floor(packed))
-      : undefined,
+    waterMotionSampler(product, bounds),
   );
 };
 
@@ -302,13 +322,20 @@ export const compileWaterBodyPrimitives = (
   writer: GltfBinaryWriter,
   slices: readonly WaterBodySlice[],
   bodyMats: ReadonlyMap<number, WaterBodyMaterialIndices>,
+  bounds?: PositionBounds,
+  materials?: GltfMaterial[],
+  matCache?: Map<string, number>,
 ): GltfPrimitive[] => {
   const prims: GltfPrimitive[] = [];
   for (const s of slices) {
     const mats = bodyMats.get(s.bodyIndex);
     if (!mats) continue;
     const matIdx = s.isCascade ? (mats.cascade >= 0 ? mats.cascade : mats.surface) : mats.surface;
-    if (matIdx >= 0) prims.push(compileWaterPrimitive(writer, s.buf, matIdx, s.product));
+    if (matIdx >= 0) {
+      prims.push(
+        compileWaterPrimitive(writer, s.buf, matIdx, s.product, bounds, materials, matCache),
+      );
+    }
   }
   return prims;
 };

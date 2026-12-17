@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
 import { adaptProjectForExport } from '../../src/export/adapter';
-import { exportPresetForProfile } from '../../src/export/compatibility/target';
+import { exportPresetForProfile } from '../../src/export/compatibility';
 import { ProjectExportError } from '../../src/export/contract';
 import {
   assertValidatedExportTargetDocument,

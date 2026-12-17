@@ -8,7 +8,7 @@ import {
 import {
   assertExportBundleMatchesPreset,
   exportTargetDescriptorForPreset,
-} from '../../src/export/compatibility/target';
+} from '../../src/export/compatibility';
 import { parseGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import { testStructureSource } from '../support/structuresource';
 
