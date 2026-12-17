@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import '../../src/sdk/library';
 import { decodePngBytesRgba } from '../../src';
-import { compileWorkspaceSprite } from '../../src/compiler/directory/spriteProducts';
+import { compileWorkspaceSprite } from '../../src/compiler/directory/models';
 import { standardFloraPathMap } from '../../src/project/directory/worldFlora';
 import { createDefaultFloraSprites } from '../../src/export/targets/gltf/world/worldFloraDefaults';
 import { buildFloraAtlasPng } from '../../src/export/targets/gltf/world/worldFloraTex';

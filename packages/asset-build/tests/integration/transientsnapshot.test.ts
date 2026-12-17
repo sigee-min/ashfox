@@ -40,7 +40,7 @@ import {
 import { planWorkspaceExecution } from '../../../../packages/asset-build/src/node/entryPlan';
 import { toTargetSpecs } from '../../../../packages/asset-build/src/node/entryBuild';
 import { entrySelectorKey } from '../../../../packages/asset-build/src/node/planLayout';
-import { directoryCompilationExportsCheck } from '../../../../packages/engine-core/src/compiler/directory/hooks';
+import { directoryCompilationExportsCheck } from '../../../../packages/engine-core/src/compiler/directory/workspace';
 import { resolveStdLibraryFiles } from '../../../../packages/asset-build/src/node/stdlib';
 import {
   executeWorkerTask,
@@ -166,7 +166,6 @@ const assertCompatibilityMatrix = () => {
           config,
           new Map([[entrySelectorKey(contractEntry), { kind }]]),
           () => undefined,
-          entrySelectorKey,
         );
       if (allowed) {
         assert.deepEqual(validate().outputs, [{ format: options.format }]);

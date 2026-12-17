@@ -24,7 +24,7 @@ import {
   compiledModelToProjectDocument,
   parseGlbContainer,
 } from '../../src';
-import { createLookDesignReader } from '../../src/compiler/look/design';
+import { createLookDesignReader } from '../../src/compiler/look/resolve';
 import { resolveLook } from '../../src/compiler/look/resolve';
 import { deriveTimeStages } from '../../src/compiler/world/atmoLook';
 import type { GltfDocument } from '../../src/export/targets/gltf/contract';

@@ -1,21 +1,261 @@
-import { failDecl } from '../../project/directory/declTokens';
-import { SourceFailureError } from '../../project/source/failure';
-import { standardSpecifier } from '../../project/stdlib/defaults';
-import {
-  type LookPresetId,
-  type ResolvedLook,
+import type {
+  LookAnchorStage,
+  LookPresetId,
+  LookRgb8,
+  ResolvedLook,
 } from '../../../../../packages/library/sdk/spec/look';
 import { readResolvedLook } from '../../../../../packages/library/sdk/spec/lookWire';
 import { deepFreeze } from '../../immutable';
+import { failDecl } from '../../project/directory/declTokens';
 import type { LookBlockSpec } from '../../project/directory/lookDecl';
-import { presetLabel } from '../presetDesignName';
+import type { SourceImport } from '../../project/program/syntax/blockAst';
+import { addUniqueImport } from '../../project/program/syntax/blockLowering';
+import { resolveCrossModuleDesignGraph } from '../../project/program/syntax/designResolve';
+import { readLookFields } from '../../project/program/syntax/lookFields';
 import type { SourceSpan } from '../../project/source/contract';
+import { SourceFailureError } from '../../project/source/failure';
+import { standardSpecifier } from '../../project/stdlib/defaults';
+import {
+  readRecordModule,
+  singleModuleRecords,
+  type RecordEntry,
+  type RecordModuleCache,
+} from '../../project/stdlib/records';
+import { resolveImportPath } from '../../project/stdlib/resolve';
+import { WorldInputError } from '../../project/world';
 import { failWorld, failWorldImport } from '../../project/world/parseSpec';
+import { ImportDepth } from '../directory/imports';
+import { presetDesignName, presetLabel } from '../presetDesignName';
 
-import { presetDesignName } from '../presetDesignName';
-import { createLookDesignReader, type LookDesignValues } from './design';
-
+type LookDesignFail = (expected: string, actual: string, candidates?: readonly string[]) => never;
+type ReadSource = (path: string) => string | undefined;
+type ResolvePath = (owner: string, spec: string) => string | null;
 type Rgb = readonly [number, number, number];
+
+interface LookDesignValues {
+  readonly hex: (name: string) => string;
+  readonly rgb8: (name: string) => LookRgb8;
+  readonly num: (name: string) => number;
+  readonly anchorStage: LookAnchorStage;
+}
+
+const ZERO_SPAN: SourceSpan = Object.freeze({
+  start: { offset: 0, line: 1, column: 1 },
+  end: { offset: 0, line: 1, column: 1 },
+});
+
+const hexRgb8 = (hex: string): LookRgb8 => [
+  Number.parseInt(hex.slice(1, 3), 16),
+  Number.parseInt(hex.slice(3, 5), 16),
+  Number.parseInt(hex.slice(5, 7), 16),
+];
+
+const rethrowLookParseError = (file: string, error: unknown): never => {
+  if (error instanceof SourceFailureError && !(error instanceof WorldInputError)) {
+    const d = error.diagnostics[0]!;
+    if (d.location?.span) {
+      const invalidDecl =
+        d.code === 'design.invalid-declaration' && d.expected && d.actual !== undefined;
+      return failWorld(
+        file,
+        d.location.span,
+        invalidDecl ? d.expected.type : 'valid look module source',
+        invalidDecl ? d.actual : d.message,
+      );
+    }
+  }
+  throw error;
+};
+
+const parseModule = (
+  source: string,
+  file: string,
+  fail: LookDesignFail,
+  cache?: RecordModuleCache,
+) => {
+  let unit;
+  try {
+    unit = cache?.get(file) ?? readRecordModule(file, source, failWorld);
+  } catch (error) {
+    return rethrowLookParseError(file, error);
+  }
+  if (unit.kind !== 'module') return fail('look module ' + file, 'not a module');
+  return unit;
+};
+
+const bindImports = (
+  file: string,
+  unit: ReturnType<typeof parseModule>,
+  sources: Map<string, string>,
+  read: ReadSource,
+  resolve: ResolvePath,
+  visit: (file: string) => void,
+): SourceImport[] => {
+  const imports: SourceImport[] = [];
+  const aliases = new Set<string>();
+  for (const stmt of unit.statements) {
+    if (stmt.kind !== 'import') continue;
+    const path = resolve(file, stmt.path);
+    const input = path === null ? undefined : (sources.get(path) ?? read(path));
+    if (path === null || input === undefined) {
+      return failWorldImport(file, stmt.pathSpan, 'workspace look module', stmt.path);
+    }
+    addUniqueImport(imports, aliases, { ...stmt, path }, file, failWorld);
+    sources.set(path, input);
+    visit(path);
+  }
+  return imports;
+};
+
+const evaluateLookGraph = (
+  root: string,
+  source: string,
+  read: ReadSource,
+  resolve: ResolvePath,
+  fail: LookDesignFail,
+  cache?: RecordModuleCache,
+) => {
+  const sources = new Map([[root, source]]);
+  const bound = new Map<
+    string,
+    { statements: ReturnType<typeof parseModule>; imports: SourceImport[] }
+  >();
+  const depth = new ImportDepth(
+    (path) => fail('acyclic look imports', `import cycle at ${path}`),
+    (path, limit) => fail(`look import depth <= ${limit}`, path),
+  );
+  const visit = (file: string): void =>
+    depth.visit(file, () => {
+      const statements = parseModule(sources.get(file)!, file, fail, cache);
+      bound.set(file, {
+        statements,
+        imports: bindImports(file, statements, sources, read, resolve, visit),
+      });
+    });
+  visit(root);
+  const units = new Map(
+    Array.from(bound, ([file, { statements, imports }]) => [
+      file,
+      {
+        imports,
+        rawDesigns: Object.fromEntries(
+          Array.from(statements.designs, ([name, fields]) => [name, Object.fromEntries(fields)]),
+        ),
+        designChecks: statements.checks,
+      },
+    ]),
+  );
+  const resolved = resolveCrossModuleDesignGraph(
+    units,
+    (_owner, path) => path,
+    undefined,
+    (file, design, check, span) =>
+      failWorld(file, span, `passing design check "${design}.${check}"`, 'failed'),
+  );
+  const designs = new Map(
+    Object.entries(resolved.get(root)!).map(([name, fields]) => [
+      name,
+      new Map(Object.entries(fields)),
+    ]),
+  );
+  return {
+    sources,
+    designs,
+    records: singleModuleRecords(root, bound.get(root)!.statements),
+    paths: Object.freeze([...sources.keys()]),
+  };
+};
+
+type LookGraph = ReturnType<typeof evaluateLookGraph>;
+
+const unchanged = (graph: LookGraph, root: string, source: string, read: ReadSource): boolean => {
+  for (const [path, previous] of graph.sources) {
+    if (previous !== (path === root ? source : read(path))) return false;
+  }
+  return true;
+};
+
+function evaluatedLook(graph: LookGraph, file: string, id: string, fail: LookDesignFail) {
+  const fields = graph.designs.get(id)!;
+  const entries = Array.from(fields, ([key, expr]) => ({
+    key,
+    span: expr.span,
+    value:
+      key === 'anchor_stage' && expr.kind === 'string'
+        ? { ...expr, kind: 'path' as const, segments: [expr.value] }
+        : expr,
+  }));
+  const result = readLookFields(id, entries, entries[0]?.span ?? ZERO_SPAN);
+  const diagnostic = result.diagnostics[0];
+  if (diagnostic) {
+    const key = diagnostic.actual?.replace(/^missing /, '');
+    if (key && diagnostic.actual === 'missing ' + key) return fail(id + '.' + key, 'missing');
+    return failWorld(
+      file,
+      diagnostic.span,
+      diagnostic.expected?.type ?? diagnostic.message,
+      diagnostic.actual ?? 'invalid look',
+    );
+  }
+  return result.value as RecordEntry<'look_preset'>['value'];
+}
+
+const selectLookDesign = (
+  graph: LookGraph,
+  file: string,
+  id: string,
+  fail: LookDesignFail,
+): LookDesignValues => {
+  const presetRows = graph.records.all('look_preset');
+  if (!graph.designs.has(id) && !presetRows.some((row) => row.id === id)) {
+    return fail('exported look preset', id, [
+      ...presetRows.map((row) => row.id),
+      ...graph.designs.keys(),
+    ]);
+  }
+  const value = graph.designs.has(id)
+    ? evaluatedLook(graph, file, id, fail)
+    : graph.records.get('look_preset', { file, id }).value;
+  const fields: Readonly<Record<string, number | string | boolean>> = value;
+  const hex = (name: string) => String(fields[name]).toLowerCase();
+  return {
+    hex,
+    rgb8: (name) => hexRgb8(hex(name)),
+    num: (name) => Number(fields[name]),
+    anchorStage: value.anchor_stage,
+  };
+};
+
+/** Reuse only a fully checked closure. Selection and overrides belong to each caller. */
+export const createLookDesignReader = (resolve = resolveImportPath, cache?: RecordModuleCache) => {
+  const modules = new Map<string, LookGraph>();
+  const readDesign = (
+    source: string,
+    modulePath: string,
+    designName: string | undefined,
+    fail: LookDesignFail,
+    read: ReadSource = () => undefined,
+  ) => {
+    let entry = modules.get(modulePath);
+    if (!entry || !unchanged(entry, modulePath, source, read)) {
+      entry = evaluateLookGraph(modulePath, source, read, resolve, fail, cache);
+      modules.set(modulePath, entry);
+    }
+    if (designName === undefined) {
+      const defaults = entry.records.all('look_preset').filter((row) => row.value.implicit);
+      if (defaults.length !== 1) {
+        return fail('one implicit standard look preset', String(defaults.length));
+      }
+      designName = defaults[0]!.id;
+    }
+    return {
+      ...selectLookDesign(entry, modulePath, designName, fail),
+      designName,
+      paths: entry.paths,
+    };
+  };
+  return Object.freeze(Object.assign(readDesign, { resolve }));
+};
 
 const designTriple = (design: LookDesignValues, prefix: string): Rgb => [
   design.num(`${prefix}_r`),
@@ -23,7 +263,6 @@ const designTriple = (design: LookDesignValues, prefix: string): Rgb => [
   design.num(`${prefix}_b`),
 ];
 
-/** Applies a source's look overrides to an evaluated preset design. */
 const buildResolvedLook = (
   preset: string,
   design: LookDesignValues,
@@ -69,17 +308,7 @@ const buildResolvedLook = (
   anchorStage: design.anchorStage,
 });
 
-const ZERO_SPAN: SourceSpan = Object.freeze({
-  start: { offset: 0, line: 1, column: 1 },
-  end: { offset: 0, line: 1, column: 1 },
-});
-
-/**
- * Resolves a source `LookBlockSpec` or bare std preset id into a closed `ResolvedLook`
- * (and the module it came from): its preset design (from `std/core/look/presets`, or an
- * imported `alias.Design`) plus any authored overrides. The single look resolver for
- * worlds, structures, models and callers with no source block.
- */
+/** Resolves a source LookBlockSpec or bare std preset id into a closed ResolvedLook. */
 export const resolveLook = (
   specOrPreset: LookBlockSpec | LookPresetId,
   entryPath: string,
@@ -88,13 +317,7 @@ export const resolveLook = (
 ): { readonly look: ResolvedLook; readonly paths: readonly string[] } => {
   const spec: LookBlockSpec =
     typeof specOrPreset === 'string'
-      ? {
-          preset: {
-            kind: 'std',
-            id: specOrPreset,
-          },
-          span: ZERO_SPAN,
-        }
+      ? { preset: { kind: 'std', id: specOrPreset }, span: ZERO_SPAN }
       : specOrPreset;
   const ref = spec.preset;
   const specifier = ref.kind === 'std' ? standardSpecifier(readSource, 'look') : ref.path;
@@ -103,7 +326,7 @@ export const resolveLook = (
   if (modulePath === null || source === undefined) {
     return failWorldImport(entryPath, spec.span, 'workspace look module', specifier);
   }
-  const fail = (expected: string, actual: string, candidates?: readonly string[]): never =>
+  const fail: LookDesignFail = (expected, actual, candidates) =>
     failWorld(entryPath, spec.span, expected, actual, candidates);
   const designName =
     ref.kind === 'design'
@@ -116,8 +339,9 @@ export const resolveLook = (
     ref.id !== undefined &&
     designName !== undefined &&
     presetLabel(designName) !== ref.id
-  )
+  ) {
     fail('look preset', ref.id);
+  }
   const design = readLookDesign(source, modulePath, designName, fail, readSource);
   const preset = ref.kind === 'std' ? presetLabel(design.designName) : `${ref.alias}.${ref.design}`;
   return {
@@ -141,8 +365,9 @@ export const createPresetLookResolver = (
       presets.set(id, look);
       return look;
     } catch (error) {
-      if (error instanceof SourceFailureError && error.diagnostics[0]?.file === entryPath)
+      if (error instanceof SourceFailureError && error.diagnostics[0]?.file === entryPath) {
         failDecl(entryPath, `Invalid look "${id}": ${error.message}`);
+      }
       throw error;
     }
   };

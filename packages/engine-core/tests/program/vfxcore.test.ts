@@ -2,7 +2,7 @@ import { LOOK_QUALITY_TIERS } from '../../../library/sdk/spec/look';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { compileDirectoryVfx } from '../../src/compiler/directory/vfx';
+import { compileDirectoryVfx } from '../../src/compiler/directory/models';
 import { VfxInputError, type VfxSourceUnit } from '../../src/project/vfx/contract';
 import { auditVfx } from '../../src/vfx/audit';
 import { compileVfxRecipe, readVfxRecipe } from '../../src/vfx/compile';

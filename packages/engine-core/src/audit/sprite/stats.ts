@@ -1,4 +1,4 @@
-import { isVisibleSpriteAlphaByte } from '../../compiler/sprite/alpha';
+import { isVisibleSpriteAlphaByte } from '../../compiler/sprite/raster';
 import { weightedSrgbLuminance } from '../../textures/oklch';
 
 export interface SpriteRasterStats {

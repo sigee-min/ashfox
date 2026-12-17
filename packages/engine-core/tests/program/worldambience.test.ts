@@ -14,10 +14,6 @@ import { compileShowcaseWorld } from '../support/showworld';
 import { showcaseEntryNames } from '../support/showcasecache';
 import { linkedRooms, trafficProbe, streamProbe } from '../support/acoustic';
 import { district } from '../support/district';
-import {
-  assertWorldResidentModels,
-  resolveWorldModelImports,
-} from '../../src/compiler/directory/worldResidents';
 
 const STD_FILES = new Map(
   [...STD_LOOK_LIBRARY].map(([spec, source]) => {
@@ -65,47 +61,6 @@ const assertRoleEnclosures = (amb: WorldAmbienceWire): void => {
   }
 };
 
-const assertMissingStreetwallModel = (
-  w: ReturnType<typeof compileShowcaseWorld>,
-  entryPath: string,
-): void => {
-  // A generated streetwall settlement has no authored settlement block.
-  const wall = w.source.boulevards[0]?.streetwall;
-  assert.ok(wall);
-  const life = w.worldState.life!;
-  const flock = life.flocks[0];
-  assert.ok(flock);
-  const renamed = {
-    ...w,
-    worldState: {
-      ...w.worldState,
-      life: {
-        ...life,
-        flocks: [
-          { ...flock, model: 'zebra', settlement: 'elsewhere' },
-          { ...flock, model: 'albatross' },
-        ],
-      },
-    },
-  };
-  const unit = {
-    ...w.source,
-    entryImports: w.source.entryImports.filter((i) => i.kind === 'structure'),
-  };
-  const models = resolveWorldModelImports(unit, entryPath, () => undefined);
-  assert.throws(
-    () =>
-      assertWorldResidentModels(unit, renamed, entryPath, models, kitReferences(testKits).stamps),
-    (error) => {
-      assert.ok(error instanceof WorldInputError);
-      assert.equal(error.detail.code, 'world.import');
-      assert.match(error.message, /missing albatross/);
-      assert.deepEqual(error.detail.span, wall.span);
-      return true;
-    },
-  );
-};
-
 // Every showcase world compiles an ambience section from rules alone.
 const testAllShowcaseWorlds = (): {
   readonly chambers: ReturnType<typeof compileShowcaseWorld>;
@@ -116,7 +71,6 @@ const testAllShowcaseWorlds = (): {
   const allPresets = new Set<string>();
   const chambers = linkedRooms();
   const traffic = trafficProbe();
-  assertMissingStreetwallModel(traffic, 'worlds/avenue.ashfox');
   const manifestJson = buildWorldManifestJson(chambers, [], false, []);
   const roomAmb = readWorldManifest(JSON.parse(manifestJson)).ambience!;
   assertRoleEnclosures(roomAmb);

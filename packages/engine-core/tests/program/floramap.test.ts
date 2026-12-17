@@ -4,12 +4,9 @@ import { decodePngBytesRgba } from '../../src';
 import { FLORA_CELL_GUTTER_PX, FLORA_CELL_STRIDE_PX } from '../../src/project/directory/worldFlora';
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
-import {
-  compileWorkspaceSprite,
-  resolveWorkspaceSprite,
-} from '../../src/compiler/directory/spriteProducts';
-import { createSpriteWorkspaceCache } from '../../src/compiler/directory/cache';
-import { compileDirectoryWorkspace } from '../../src/compiler/directory/compile';
+import { compileWorkspaceSprite } from '../../src/compiler/directory/models';
+import { createSpriteWorkspaceCache } from '../../src/compiler/directory/workspace';
+import { compileDirectoryWorkspace } from '../../src/compiler/directory/compileWorld';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { prepareDirectoryWorld } from '../support/directoryworld';
 import { FLORA_CATALOG_PATH, standardFloraSources } from '../../src/project/directory/worldFlora';
@@ -17,7 +14,7 @@ const WORLD_FLORA_SOURCES = standardFloraSources();
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { compileWithStdLook, STD_LOOK_LIBRARY } from '../support/look';
 
-const directory: typeof import('../../src/compiler/directory/worldFlora') = require('../../src/compiler/directory/worldFlora');
+const directory: typeof import('../../src/compiler/directory/models') = require('../../src/compiler/directory/models');
 const product: typeof import('../../src/compiler/world/flora/product') = require('../../src/compiler/world/flora/product');
 const entry = 'assets/worlds/quartz_fen.ashfox';
 const files = new Map(
@@ -85,7 +82,7 @@ check(WORLD_FLORA_SOURCES.length);
 const last = WORLD_FLORA_SOURCES.at(-1)!;
 const valid = files.get(last.path)!;
 const { unit } = prepareDirectoryWorld(files, entry, []);
-const paint: typeof import('../../src/compiler/sprite/paint') = require('../../src/compiler/sprite/paint');
+const paint: typeof import('../../src/compiler/sprite/raster') = require('../../src/compiler/sprite/raster');
 const grassPath = 'assets/sprites/flora/short_grass.ashfox';
 const grassModule = 'assets/sprites/flora/colors.ashfox';
 const worldNames = ['quartz_fen', 'jade_fen'];
@@ -195,9 +192,7 @@ for (const size of [128, 256]) {
     );
     assert.equal(spy.mock.callCount(), 0);
     const cache = createSpriteWorkspaceCache();
-    const prepared = resolveWorkspaceSprite(files, last.path, cache);
-    assert.ok(prepared.ok);
-    const generic = prepared.compile();
+    const { result: generic } = compileWorkspaceSprite(files, last.path, cache);
     assert.ok(generic.ok);
     assert.equal(generic.products[0]!.raster.width, size);
     assert.throws(() => directory.resolveWorldFloraSprites(files, cache), /must be 64x64/);

@@ -4,7 +4,7 @@ import { compileSpriteDocument } from '../../src/compiler/sprite/compile';
 import assert from 'node:assert/strict';
 import { parseAssetSource } from '../../src/project/program/asset/parse';
 import { sampleMask } from '../../src/textures/shape/mask';
-import { checkAssetHygiene } from '../../src/compiler/program/asset/hygiene';
+import { compileAssetWorkspaceEntry } from '../../src/compiler/program/asset/compile';
 import { buildAssetHir } from '../../src/compiler/program/asset/hir';
 import { resolveWorkspaceEntryCompilation } from '../../src/project/workspace/graph';
 import { compileWorkspace, rig, root, surface, workspaceFor } from './asset/parserfixture';
@@ -121,17 +121,22 @@ const checkMasks = (source: string) => {
     surface: source,
     rig: rig.replace('module rig {', `module rig { export resource Crest : mask { ${capsule} }`),
   });
+  const compiled = compileAssetWorkspaceEntry(workspace, {
+    packageName: 'dragon',
+    entryName: 'boss',
+  });
   const resolved = resolveWorkspaceEntryCompilation(workspace, {
     packageName: 'dragon',
     entryName: 'boss',
   });
   assert.ok(resolved.ok, resolved.ok ? '' : JSON.stringify(resolved.diagnostics));
-  const { closure } = resolved.value;
-  const result = buildAssetHir(closure);
+  const result = buildAssetHir(resolved.value.closure);
   assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
   return {
     hir: result.hir,
-    diagnostics: checkAssetHygiene(closure, result.hir),
+    diagnostics: compiled.ok
+      ? []
+      : compiled.diagnostics.filter((d) => d.code.startsWith('asset.unused-')),
   };
 };
 

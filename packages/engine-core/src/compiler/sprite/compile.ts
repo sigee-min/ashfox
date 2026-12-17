@@ -1,12 +1,8 @@
 import { encodeUtf8 } from '@ashfox/internal-contracts';
 import { canonicalJsonString } from '../../canonicalJson';
-import {
-  SPRITE_POLICY,
-  SpriteInputError,
-  type SpriteDocument,
-} from '../../project/sprite/contract';
-import { readSpriteDocument } from '../../project/sprite/read';
 import { locateInputDetail } from '../../project/source/spans';
+import { SPRITE_POLICY, SpriteInputError } from '../../project/sprite/contract';
+import { readSpriteDocument } from '../../project/sprite/read';
 import { sha256ByteDigest, sha256Utf8ChunksDigest } from '../../provenance/digest';
 import { assertTextureDimensions } from '../../textures/limits';
 import { encodeCanonicalPng } from '../../textures/textureRecipe/png';
@@ -15,11 +11,18 @@ import {
   canonicalRgbaBackingBuffer,
   type CanonicalTextureRaster,
 } from '../../textures/textureRecipe/raster';
-import { isVisibleSpriteAlphaByte } from './alpha';
 import type { SpriteBuild, SpriteProduct } from './contract';
-import { buildMaterialRamps } from './ramp';
-import { paintSpriteStages } from './paint';
-import { bleedTransparentRgb, createCanonicalRaster } from './raster';
+import * as raster from './raster';
+import {
+  bleedTransparentRgb,
+  buildMaterialRamps,
+  createCanonicalRaster,
+  isVisibleSpriteAlphaByte,
+} from './raster';
+
+const SPRITE_HASH_CHUNK_BYTES = 1024;
+
+// --- Public sprite document compilation and preview scaling ---
 
 const normalizeHexColors = (v: unknown): unknown => {
   if (typeof v === 'string' && /^#[0-9a-f]{6}$/iu.test(v)) return v.toUpperCase();
@@ -37,46 +40,6 @@ const normalizeHexColors = (v: unknown): unknown => {
 const digest = (v: unknown): string =>
   sha256ByteDigest(encodeUtf8(canonicalJsonString(normalizeHexColors(v))));
 
-interface ReceiptCoverage {
-  readonly visible: number;
-  readonly colors: number;
-  readonly bounds: readonly [number, number, number, number];
-}
-
-const summarizeReceiptCoverage = (
-  bytes: Uint8Array,
-  width: number,
-  height: number,
-): ReceiptCoverage => {
-  const colors = new Set<number>();
-  let visible = 0;
-  let minX = width;
-  let minY = height;
-  let maxX = -1;
-  let maxY = -1;
-  for (let y = 0; y < height; y += 1) {
-    const rowOffset = y * width * 4;
-    for (let x = 0; x < width; x += 1) {
-      const offset = rowOffset + x * 4;
-      if (!isVisibleSpriteAlphaByte(bytes[offset + 3]!)) continue;
-      visible += 1;
-      colors.add((bytes[offset]! << 16) | (bytes[offset + 1]! << 8) | bytes[offset + 2]!);
-      minX = Math.min(minX, x);
-      minY = Math.min(minY, y);
-      maxX = Math.max(maxX, x);
-      maxY = Math.max(maxY, y);
-    }
-  }
-  return {
-    visible,
-    colors: colors.size,
-    bounds: Object.freeze(visible === 0 ? [0, 0, 0, 0] : [minX, minY, maxX + 1, maxY + 1]),
-  };
-};
-
-// Each raster byte takes at most four characters including its comma.
-const SPRITE_HASH_CHUNK_BYTES = 1024;
-
 function* spriteProductJson(
   width: number,
   height: number,
@@ -90,14 +53,38 @@ function* spriteProductJson(
   yield `],"width":${width}}`;
 }
 
+const summarizeReceiptCoverage = (bytes: Uint8Array, width: number, height: number) => {
+  const colors = new Set<number>();
+  let visible = 0;
+  let [minX, minY, maxX, maxY] = [width, height, -1, -1];
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width * 4;
+    for (let x = 0; x < width; x += 1) {
+      const o = row + x * 4;
+      if (!isVisibleSpriteAlphaByte(bytes[o + 3]!)) continue;
+      visible += 1;
+      colors.add((bytes[o]! << 16) | (bytes[o + 1]! << 8) | bytes[o + 2]!);
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x);
+      maxY = Math.max(maxY, y);
+    }
+  }
+  return {
+    visible,
+    colors: colors.size,
+    bounds: Object.freeze(
+      visible === 0 ? [0, 0, 0, 0] : [minX, minY, maxX + 1, maxY + 1],
+    ) as readonly [number, number, number, number],
+  };
+};
+
 export const compileSpriteDocument = (raw: unknown, file = 'sprite.ashfox'): SpriteBuild => {
   try {
-    const doc: SpriteDocument = readSpriteDocument(raw, file);
+    const doc = readSpriteDocument(raw, file);
     const [width, height] = doc.item.canvas;
     const sourceHash = digest(doc);
-    const ramps = buildMaterialRamps(doc.materials);
-    const painted = paintSpriteStages(doc, ramps);
-    // Shipped texels carry bleed RGB under alpha 0 so filtered edges never darken.
+    const painted = raster.paintSpriteStages(doc, buildMaterialRamps(doc.materials));
     const final = { ...painted.final, raster: bleedTransparentRgb(painted.final.raster) };
     const bytes = canonicalRgbaBackingBuffer(final.raster.rgba) ?? final.raster.rgba.copy();
     const summary = summarizeReceiptCoverage(bytes, width, height);
@@ -160,10 +147,12 @@ export const spritePreviewPng = (raster: CanonicalTextureRaster, scale = 16): Ui
     const rowStart = row * rowGroupBytes;
     let target = rowStart;
     for (let x = 0; x < raster.width; x += 1) {
-      const r = src[sourceOffset]!;
-      const g = src[sourceOffset + 1]!;
-      const b = src[sourceOffset + 2]!;
-      const a = src[sourceOffset + 3]!;
+      const [r, g, b, a] = [
+        src[sourceOffset]!,
+        src[sourceOffset + 1]!,
+        src[sourceOffset + 2]!,
+        src[sourceOffset + 3]!,
+      ];
       sourceOffset += 4;
       for (let repeat = 0; repeat < scale; repeat += 1) {
         out[target] = r;

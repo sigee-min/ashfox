@@ -9,7 +9,7 @@ import { canonicalRotatePoint } from '../../model/transform';
 import type { WorkspaceEntrySelector } from '../../project/workspace';
 import type { AssetTraits } from '../../project/program/syntax/schemas';
 import { SourceFailureError } from '../../project/source/failure';
-import { ASSET_BUDGET } from '../program/asset/budgets';
+import { ASSET_BUDGET } from '../program/asset/ir';
 import type { StructurePropInstance, StructureBakedMesh } from '../structure/contract';
 
 import type { Aabb, AssetProfile, CellMask, SupportRect } from './contract';

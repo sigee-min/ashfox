@@ -1,14 +1,14 @@
 import { compileActors } from '../support/actors';
 import assert from 'node:assert/strict';
-import * as rig from '../../src/compiler/program/asset/canonicalRig';
+import * as rig from '../../src/compiler/program/asset/rig';
 import * as retarget from '../../src/animation/retarget';
 import * as sprawl from '../../src/animation/deathSprawl';
-import * as charts from '../../src/compiler/program/asset/texture/compose';
+import * as charts from '../../src/compiler/program/asset/textureCompose';
 import {
   DEFAULT_CHART_PBR,
   type ChartPbrSettings,
-} from '../../src/compiler/program/asset/texture/pbr';
-import { readGrainModeProperty } from '../../src/compiler/program/asset/texture/face';
+} from '../../src/compiler/program/asset/textureCompose';
+import { readGrainModeProperty } from '../../src/compiler/program/asset/textureRaster';
 import {
   showcaseEntryNames,
   loadSlicedShowcaseWorkspace,

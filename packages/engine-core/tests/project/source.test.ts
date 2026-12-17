@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { utf8ContractByteLength } from '@ashfox/internal-contracts';
-import { assertSourceBudget } from '../../src/compiler/directory/checks';
+import { assertSourceBudget } from '../../src/compiler/directory/workspace';
 import { countNonEmptySourceLines } from '../../src/compiler/sourceLines';
 import { IDENTITY_TRANSFORM, type BoneNode } from '../../src/model/scene';
 import { createProjectDocument } from '../../src/project/create';

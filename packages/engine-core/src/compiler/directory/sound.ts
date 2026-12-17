@@ -1,8 +1,7 @@
 import { SourceInputError } from '../../project/source/failure';
-import { assetImportResolver, type DirectoryFileIndex } from './imports';
+import { assetImportResolver, ImportDepth, type DirectoryFileIndex } from './imports';
 import { sourceSpanFromLineTable } from '@ashfox/internal-contracts';
-import { ImportDepth } from './importDepth';
-import { readUnit } from './cache';
+import { readUnit } from './workspace';
 import {
   applySoundDefaults,
   checkSoundSequenceCount,

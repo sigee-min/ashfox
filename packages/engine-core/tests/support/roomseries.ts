@@ -1,8 +1,8 @@
 import { withNodeBytes } from '../export/hashguard';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { loadStdLibsCached } from './stdlibs';
-import { createDirectoryWorkspaceCache } from '../../src/compiler/directory/cache';
-import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
+import { createDirectoryWorkspaceCache } from '../../src/compiler/directory/workspace';
+import { compileDirectoryStructure } from '../../src/compiler/directory/models';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 
 // Independent entries share immutable library modules and their measured model profiles.

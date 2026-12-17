@@ -1,5 +1,5 @@
 import { TRANSFORM_CHANNELS } from '../model/motion';
-import { ASSET_BUDGET } from '../compiler/program/asset/budgets';
+import { ASSET_BUDGET } from '../compiler/program/asset/ir';
 import { SPRING_SUBSTEP_HZ } from './spring';
 import { cleanZero } from '../math/vec3';
 import type { ClipSpec, LayerSpec, MotionPose, RigJoint } from './contract';

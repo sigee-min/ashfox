@@ -3,7 +3,7 @@ import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { CameraOverrides } from '../../../../packages/library/sdk/spec/camera';
-import { createCameraResolver } from '../../src/compiler/camera/resolve';
+import { createCameraResolver } from '../../src/compiler/camera/views';
 import type { WorldAtmosphereWire } from '../../../../packages/library/sdk/spec/worldManifest';
 import type { AshfoxWorldTimeStage } from '../../../../packages/library/sdk/three/core/worldTypes';
 

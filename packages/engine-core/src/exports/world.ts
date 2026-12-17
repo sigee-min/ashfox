@@ -1,5 +1,5 @@
 export { evaluateWorldAudit } from '../audit/world/evaluate';
-export { prepareWorldWorkspaceEntry } from '../compiler/directory/compile';
+export { prepareWorldWorkspaceEntry } from '../compiler/directory/compileWorld';
 export { type WorldProduct } from '../compiler/world';
 export { compileAmbienceSoundAssets } from '../compiler/world/ambienceAssets';
 export { resolveWorldAmbience } from '../compiler/world/ambienceDesign';

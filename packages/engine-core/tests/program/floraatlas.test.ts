@@ -13,8 +13,8 @@ import {
   virtualLibraryLogicalPath,
   type DirectoryFile,
 } from '../../src';
-import { resolveWorldFloraSprites } from '../../src/compiler/directory/worldFlora';
-import { compileWorkspaceSprite } from '../../src/compiler/directory/spriteProducts';
+import { resolveWorldFloraSprites } from '../../src/compiler/directory/models';
+import { compileWorkspaceSprite } from '../../src/compiler/directory/models';
 import type { SpriteProduct } from '../../src/compiler/sprite/contract';
 import { createCanonicalTextureRaster } from '../../src/textures/textureRecipe/raster';
 import { encodeCanonicalPng } from '../../src/textures/textureRecipe/png';
@@ -29,7 +29,7 @@ import {
 
 const WORLD_FLORA_SOURCES = standardFloraSources();
 const FLORA_CELL_IDS = standardFloraCellIds();
-import { createSpriteWorkspaceCache } from '../../src/compiler/directory/cache';
+import { createSpriteWorkspaceCache } from '../../src/compiler/directory/workspace';
 import {
   FLORA_ATLAS_PX,
   FLORA_CELL_GUTTER_PX,

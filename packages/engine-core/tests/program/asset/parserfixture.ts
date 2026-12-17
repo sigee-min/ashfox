@@ -1,5 +1,5 @@
 import { buildAssetHir } from '../../../src/compiler/program/asset/hir';
-import type { AssetHirResult } from '../../../src/compiler/program/asset/contract';
+import type { AssetHirResult } from '../../../src/compiler/program/asset/ir';
 import { parseAssetSource } from '../../../src/project/program/asset/parse';
 import { sourceSpan } from '../../../src/project/source/lexer';
 import { type AuthoredAssetWorkspace } from '../../../src/project/workspace';

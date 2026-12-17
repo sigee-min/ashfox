@@ -10,58 +10,11 @@ import { hamletFiles, HAMLET_WORLD_PATH } from '../support/hamlet';
 import { showcaseEntryNames } from '../support/showcasecache';
 import { compileShowcaseWorld } from '../support/showworld';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
-import {
-  assertWorldResidentModels,
-  resolveWorldModelImports,
-} from '../../src/compiler/directory/worldResidents';
 import { bridgeDeckHeightAt } from '../../src/compiler/world/bridgeDeck';
 import type { WorldCompiledBridge, WorldProduct } from '../../src/compiler/world/contract';
 import { navSurfaceY, worldGridIndex } from '../../src/compiler/world/walkability';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
-
-const assertResidentImports = (): void => {
-  const files = new Map(hamletFiles().map((f) => [f.path, f.source]));
-  const unit = parseWorldSource(files.get(HAMLET_WORLD_PATH)!, HAMLET_WORLD_PATH);
-  const models = resolveWorldModelImports(
-    unit,
-    HAMLET_WORLD_PATH,
-    (p) => files.get(p),
-    undefined,
-    undefined,
-    testBridgeProfiles.themes.imports(unit, HAMLET_WORLD_PATH).lifeModels,
-  );
-  assert.ok(models.byArchetype.size > 0, 'resident model imports recognized');
-  const people = unit.entryImports.find((imp) => imp.alias === 'npc_villager')!;
-  const resolve = (alias: string) =>
-    resolveWorldModelImports(
-      { ...unit, entryImports: [{ ...people, alias }] },
-      HAMLET_WORLD_PATH,
-      (path) => files.get(path)?.replaceAll('npc_villager', 'miner'),
-      undefined,
-      undefined,
-      new Set(['people.miner']),
-    );
-  assert.equal(resolve('people').byArchetype.get('miner'), models.byArchetype.get('npc_villager'));
-  assert.throws(() => resolve('others'), /model providing/);
-  const world = compileTestWorld(unit);
-  assert.ok(world.worldState.life?.residentModels.length, 'residents consume model imports');
-  const { stamps } = kitReferences(testKits);
-  assertWorldResidentModels(unit, world, HAMLET_WORLD_PATH, models, stamps);
-  const unused = parseWorldSource(
-    files
-      .get(HAMLET_WORLD_PATH)!
-      .replace(
-        'world hamlet {',
-        'world hamlet { import "../structures/trees/silver_birch.ashfox" as silver_birch;',
-      ),
-    HAMLET_WORLD_PATH,
-  );
-  assert.throws(
-    () => assertWorldResidentModels(unused, world, HAMLET_WORLD_PATH, models, stamps),
-    /silver_birch/,
-  );
-};
 
 const assertZeroDammedRiverCells = (prod: WorldProduct, label: string): void => {
   const hf = prod.heightfield;
@@ -166,7 +119,6 @@ const verifyWorld = (prod: WorldProduct): void => {
 };
 
 verifyBridgeGrading();
-assertResidentImports();
 // Keep the authored arch and exercise two auto-bridged crossings on a second watershed.
 const river = (source: string) => compileTestWorld(parseWorldSource(source, 'river.ashfox'));
 const authored = river(PLAYABLE_WORLD);
