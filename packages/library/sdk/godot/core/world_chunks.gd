@@ -162,7 +162,6 @@
 				list.append(c)
 		return list
 
-	# @ashfox:camera-view
 	# @ashfox:look
 	# @ashfox:lighting
 	# @ashfox:points

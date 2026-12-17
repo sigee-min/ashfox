@@ -242,7 +242,7 @@
                         float f2 = f1 * f1;
                         float sheen = ashfoxWetVerticalSheen(rainWet, upFacing, f2 * f2, ASHFOX_WET_VERTICAL_SHEEN);
                         wetRough = clamp(wetRough - sheen * 0.25, ASHFOX_WET_MIN_ROUGHNESS, 1.0);
-                        if (receiver) return float4(wetN, ashfoxSsrReceiverWeight(wetRough, wetN.y));
+                        if (receiver) return float4(wetN, 0.0);
                         float wetSmooth = 1.0 - wetRough;
                         float a2 = max(wetRough * wetRough, 0.0064);
                         float3 sunDirW = _AshfoxSunDir.xyz;
@@ -261,7 +261,7 @@
                 if (receiver)
                 {
                     float3 n = normalize(i.worldNorm);
-                    return float4(n, ashfoxSsrReceiverWeight(rough, n.y));
+                    return float4(n, 0.0);
                 }
                 col.rgb = lerp(col.rgb, i.vAshfoxAerial.rgb, i.vAshfoxAerial.a);
                 return col;

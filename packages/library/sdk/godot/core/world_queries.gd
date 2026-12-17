@@ -250,13 +250,10 @@
 		if is_instance_valid(_runtime):
 			_runtime._worlds.erase(self)
 		_runtime = null
-		_restore_lens()
 		if _ambience != null:
 			_ambience.dispose()
 			_ambience = null
 		life_models.clear()
-		_apply_underwater_fog(0.0)
-		_detach_ssr()
 		_release_world_materials()
 		for c in _bound_crowds.duplicate():
 			c.dispose()
@@ -275,13 +272,7 @@
 		_shared_base_arr = null
 		_shared_ormh_arr = null
 		_shared_norm_arr = null
-		_cloud_lut = null
-		_detach_camera()
-		_camera_subject = null
-		_camera_intent = {}
-		_world_env = null
 		_sun_light = null
-		_sky_mat = null
 		_look = {}
 		_anchor = {}
 		_has_water_grid = false

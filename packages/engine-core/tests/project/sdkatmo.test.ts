@@ -4,7 +4,6 @@ import path from 'node:path';
 import { generateAllRuntimeSdks } from '../../src';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { parseWorldSource } from '../../src/project/world';
-import { gradeShader } from '../../src/sdk/grade';
 import {
   WORLD_ATMO_TUNING,
   WORLD_SKY_FRAGMENT_GLSL,
@@ -43,29 +42,40 @@ world atmo_probe {
 };
 
 const run = async (): Promise<void> => {
-  // 1. Pure data: cross-engine physical sky, grade, tuning SSOT & render-core thin SDK imports.
+  // 1. Pure data: Three.js physical sky, tuning SSOT & native world bindings without forced post/sky.
   assert.ok(Object.isFrozen(WORLD_ATMO_TUNING));
   const sdks = generateAllRuntimeSdks(['world.alpine']);
   const threeTs = sdks.three[0]!.content;
   const csRuntime = sdks.unity.find((f) => f.fileName === 'AshfoxRuntime.cs')!.content;
-  const csSkyShader = sdks.unity.find((f) => f.fileName === 'AshfoxWorldSky.shader')!.content;
   const gdRuntime = sdks.godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
-  const gdSkyShader = sdks.godot.find((f) => f.fileName === 'ashfox_world_sky.gdshader')!.content;
 
-  for (const skySrc of [WORLD_SKY_FRAGMENT_GLSL, csSkyShader, gdSkyShader]) {
-    for (const sym of [
-      'ashfoxEvalPhysicalSky(',
-      'ashfoxEvalCloudLayers(',
-      'ashfoxEvalSunDisc(',
-      'ashfoxHgPhase(',
-    ]) {
-      assert.ok(skySrc.includes(sym), sym);
-    }
+  for (const sym of [
+    'ashfoxEvalPhysicalSky(',
+    'ashfoxEvalCloudLayers(',
+    'ashfoxEvalSunDisc(',
+    'ashfoxHgPhase(',
+  ]) {
+    assert.ok(WORLD_SKY_FRAGMENT_GLSL.includes(sym), sym);
   }
-  const unityGrade = sdks.unity.find((f) => f.fileName === 'AshfoxWorldGrade.shader')!.content;
-  assert.ok(unityGrade.includes(gradeShader('float3')));
-  assert.ok(gdRuntime.includes('extractBloom('));
-  assert.doesNotMatch(unityGrade, /TONE_MAPPER_ACES|LinearToSRGB/);
+  for (const dropped of [
+    'AshfoxVolumeFeature.cs',
+    'AshfoxCamera.shader',
+    'AshfoxSsr.shader',
+    'AshfoxVolume.shader',
+    'AshfoxWorldGrade.shader',
+    'AshfoxWorldSky.shader',
+  ]) {
+    assert.equal(
+      sdks.unity.some((f) => f.fileName === dropped),
+      false,
+      `Unity SDK must not emit ${dropped}`,
+    );
+  }
+  assert.equal(
+    sdks.godot.some((f) => f.fileName === 'ashfox_world_sky.gdshader'),
+    false,
+    'Godot SDK must not emit ashfox_world_sky.gdshader',
+  );
   for (const pat of [
     /createAshfoxWorldAtmosphere/,
     /new CSM\(/,
@@ -74,22 +84,20 @@ const run = async (): Promise<void> => {
   ])
     assert.match(threeTs, pat);
 
-  verifyUnityLook(sdks.unity, csRuntime, csSkyShader);
+  verifyUnityLook(sdks.unity, csRuntime);
   assert.match(gdRuntime, /func configure_world_atmosphere\(/);
   verifyGodotWorld(gdRuntime);
   verifyGodotBindings(gdRuntime);
-  assert.match(gdRuntime, /TONE_MAPPER_LINEAR/);
-  assert.match(gdRuntime, /fog_aerial_perspective/);
   for (const [name, spec] of Object.entries({ LOOK_QUALITY_TIERS, WORLD_ATMO_TUNING })) {
     const rows = gdRuntime.split('\n').filter((line) => line.startsWith(`const ${name} := `));
     assert.equal(rows.length, 1);
     assert.deepEqual(JSON.parse(rows[0]!.split(' := ')[1]!), spec);
   }
-  assert.equal(LOOK_QUALITY_TIERS.mobile.gtaoScale, 0);
-  assert.equal(gdRuntime.match(/WorldGrade\.new\(/g)?.length, 1);
-  assert.equal(gdRuntime.match(/CameraPost\.new\(/g)?.length, 1);
-  assert.ok(gdRuntime.includes(String(LOOK_QUALITY_TIERS.balanced.csmMaxFar)));
-  assert.ok(gdRuntime.includes('env.ssr_enabled = false'));
+  assert.doesNotMatch(gdRuntime, /WorldGrade|CameraPost|WaterSsr|AmbientVolume|CompositorEffect/);
+  assert.doesNotMatch(
+    csRuntime,
+    /ConfigureWorldPostVolume|RenderSettings\.|WriteMember\(asset,|\bScreenSpaceAmbientOcclusion\b/,
+  );
   assert.ok(csRuntime.includes(String(WORLD_WATER_TUNING.pomMidTierMaxM)));
 
   const renderWorldSrc = fs.readFileSync(

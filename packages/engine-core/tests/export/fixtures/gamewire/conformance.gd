@@ -87,21 +87,6 @@ static func _run_ambient_and_rain(runtime: AshfoxRuntime, data: Dictionary, chec
 				check.call(got == mini(plan.z, 128) if plan.w > 0 else got == 0, "ParticleBudget allocate")
 				digest.append("%d:%d:%d" % [plan.x, plan.y, got])
 
-	# AmbientVolume.has_light header validation.
-	check.call(not AshfoxRuntime.AmbientVolume.has_light(PackedFloat32Array()), "empty volume has no light")
-	var short_buf := PackedFloat32Array()
-	short_buf.resize(51)
-	check.call(not AshfoxRuntime.AmbientVolume.has_light(short_buf), "sub-sized volume has no light")
-	var dark_buf := PackedFloat32Array()
-	dark_buf.resize(52)
-	check.call(not AshfoxRuntime.AmbientVolume.has_light(dark_buf), "zero volume has no light")
-	var sun_buf := dark_buf.duplicate()
-	sun_buf[43] = 0.5
-	check.call(AshfoxRuntime.AmbientVolume.has_light(sun_buf), "sun power lights volume")
-	var halo_buf := dark_buf.duplicate()
-	halo_buf[50] = 1.0
-	check.call(AshfoxRuntime.AmbientVolume.has_light(halo_buf), "halo count lights volume")
-
 	# Weather wire validation.
 	for bad_kind in ["hail", "", null]:
 		var bad_state := {"weatherPresets": [{"preset": "storm", "precipKind": bad_kind}]}
@@ -290,44 +275,44 @@ static func _run_camera_and_world(runtime: AshfoxRuntime, data: Dictionary, chec
 	for bad in cases["invalid"]:
 		check.call(AshfoxRuntime.AshfoxWorldWire.camera_error(bad["record"]) != "", "camera_error rejects invalid %s" % str(bad["field"]))
 
-	# Float32 precision boundary in CameraPost._history_reset across 2^24.
-	var view := {"generation": -1}
-	for gen in [16777215, 16777216, 16777217, 16777218]:
-		var reset := AshfoxRuntime.CameraPost._history_reset(view, gen)
-		check.call(reset == 1.0, "CameraPost._history_reset triggers on generation change %d" % gen)
-		check.call(AshfoxRuntime.CameraPost._history_reset(view, gen) == 0.0, "CameraPost._history_reset holds steady on same generation %d" % gen)
-
-	# Real WorldEnvironment, Compositor, Camera3D, apply_glb_camera & _worlds lifecycle.
+	# Real WorldEnvironment, Compositor, Camera3D, DirectionalLight3D & _worlds load/unload/reload lifecycle.
 	var view_data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://view.json"))
 	var doc: Dictionary = data["manifest"].duplicate(true)
 	var before_worlds := runtime._worlds.size()
 	var world := runtime.load_world_from_dict(doc)
 	check.call(runtime._worlds.size() == before_worlds + 1, "world registered in runtime._worlds")
 	var host := WorldEnvironment.new()
+	var orig_env := Environment.new()
+	orig_env.tonemap_exposure = 1.35
+	host.environment = orig_env
 	var orig_comp := Compositor.new()
 	host.compositor = orig_comp
 	var cam := Camera3D.new()
 	cam.fov = 75.0
 	var orig_attr := CameraAttributesPractical.new()
 	cam.attributes = orig_attr
+	var sun := DirectionalLight3D.new()
 	runtime.add_child(cam)
-	world.configure_world_atmosphere(null, host)
+	runtime.add_child(sun)
+	world.configure_world_atmosphere(sun)
 	var cam_bytes := FileAccess.get_file_as_bytes("res://raw/camera.glb")
-	check.call(world.apply_glb_camera(cam_bytes), "apply_glb_camera accepts compiled camera.glb")
 	check.call(world.apply_glb_look(cam_bytes), "apply_glb_look accepts compiled camera.glb")
 	world._update_view(0.016, Vector3.ZERO, cam)
-	check.call(_near(cam.fov, float(view_data["fov"]), 1e-4), "apply_glb_camera sets camera FOV")
-	check.call(cam.attributes != orig_attr, "view update installs practical attributes")
-	check.call(not world.apply_glb_camera(PackedByteArray([1, 2, 3])), "reject malformed camera GLB")
-	check.call(not world.apply_glb_camera(FileAccess.get_file_as_bytes("res://raw/chunk.glb")), "reject GLB without extras.ashfox.camera")
-	world._detach_camera()
-	world._restore_lens()
-	check.call(cam.attributes == orig_attr and _near(cam.fov, 75.0, 1e-4), "detach/restore camera lens")
+	check.call(sun.light_energy > 0.0, "configure_world_atmosphere drives declared sun light")
+	check.call(_near(cam.fov, 75.0, 1e-4) and cam.attributes == orig_attr, "world load preserves host camera FOV and attributes")
+	check.call(host.environment == orig_env and _near(host.environment.tonemap_exposure, 1.35, 1e-4), "world load preserves host environment")
+	check.call(host.compositor == orig_comp and host.compositor.compositor_effects.is_empty(), "world load installs no custom compositor")
 	world.dispose()
 	world.dispose()
 	check.call(runtime._worlds.size() == before_worlds, "double dispose cleans _worlds once")
-	check.call(host.compositor == orig_comp, "dispose restores compositor")
-	check.call(not world.apply_glb_camera(cam_bytes), "disposed world rejects apply_glb_camera")
+	var reloaded := runtime.load_world_from_dict(doc)
+	check.call(reloaded != null and runtime._worlds.size() == before_worlds + 1, "reload succeeds after dispose")
+	reloaded.configure_world_atmosphere(sun)
+	check.call(host.compositor == orig_comp and host.compositor.compositor_effects.is_empty(), "reload installs no custom compositor")
+	reloaded.dispose()
+	check.call(runtime._worlds.size() == before_worlds, "reload dispose cleans _worlds")
+	runtime.remove_child(sun)
+	sun.free()
 	runtime.remove_child(cam)
 	cam.free()
 	host.free()
@@ -405,32 +390,6 @@ static func _run_bake_water_ssr_and_depth(runtime: AshfoxRuntime, data: Dictiona
 	check.call(m0.get_shader_parameter("ripple_map") == tex_a and m2.get_shader_parameter("ripple_map") == tex_b, "water ripple_map bound")
 	world.dispose()
 
-	# SsrPlan & WaterSurface native packing.
-	var plan := AshfoxRuntime.SsrPlan.new(Vector2i(1280, 720), AshfoxRuntime.LOOK_QUALITY_TIERS["high"])
-	var proj := Projection.create_perspective(60.0, 16.0 / 9.0, 0.25, 200.0)
-	var inv_bytes := plan.inverse_projection(proj)
-	var param_bytes := plan.parameters(proj, Vector3.UP)
-	AshfoxRuntime.SsrPlan.set_stage(param_bytes, 2)
-	var cam_ubo := plan.receiver_camera(proj, Transform3D(Basis.IDENTITY, Vector3(1, 2, 3)), Vector3(0.5, 1.0, 2.0))
-	check.call(inv_bytes.size() == 64 and param_bytes.size() == 96 and param_bytes.decode_s32(80) == 2 and cam_ubo.size() == 128, "SsrPlan binary uniform blocks")
-
-	var wmi := MeshInstance3D.new()
-	var wmesh := ArrayMesh.new()
-	var warrays := []
-	warrays.resize(Mesh.ARRAY_MAX)
-	warrays[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3.ZERO, Vector3.RIGHT, Vector3.FORWARD])
-	warrays[Mesh.ARRAY_NORMAL] = PackedVector3Array([Vector3.UP, Vector3.UP, Vector3.UP])
-	warrays[Mesh.ARRAY_CUSTOM1] = PackedFloat32Array([0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0])
-	warrays[Mesh.ARRAY_CUSTOM2] = PackedFloat32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
-	var wflags := Mesh.ARRAY_FORMAT_VERTEX | Mesh.ARRAY_FORMAT_NORMAL | Mesh.ARRAY_FORMAT_CUSTOM1 | Mesh.ARRAY_FORMAT_CUSTOM2 | (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT) | (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM2_SHIFT)
-	wmesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, warrays, [], {}, wflags)
-	wmi.mesh = wmesh
-	runtime.add_child(wmi)
-	var ws := AshfoxRuntime.WaterSurface.new(wmi, 0, m0)
-	check.call(ws.count == 3 and ws.geometry.size() > 0 and ws.ripple == tex_a, "WaterSurface packs geometry and ripple map")
-	runtime.remove_child(wmi)
-	wmi.free()
-
 	# Compile shipped POINT_DEPTH shader in opaque & ACTOR_SCISSOR variants in Godot.
 	var opaque_depth := Shader.new()
 	opaque_depth.code = AshfoxRuntime.POINT_DEPTH
@@ -442,7 +401,7 @@ static func _run_bake_water_ssr_and_depth(runtime: AshfoxRuntime, data: Dictiona
 	check.call(scissor_depth.shader.get_shader_uniform_list().any(func(u): return u["name"] == "actor_alpha_cutoff"), "ACTOR_SCISSOR POINT_DEPTH compiles with scissor uniforms")
 	check.call(_near(float(scissor_depth.get_shader_parameter("actor_alpha_cutoff")), 0.42, 1e-4), "ACTOR_SCISSOR binds alpha cutoff")
 
-	digest.append("%d:%d:%d" % [decoded.size(), plan.top, ws.geometry.size()])
+	digest.append("%d" % [decoded.size()])
 	return ",".join(digest)
 
 static func _run_pass(runtime: AshfoxRuntime, data: Dictionary, check: Callable) -> String:

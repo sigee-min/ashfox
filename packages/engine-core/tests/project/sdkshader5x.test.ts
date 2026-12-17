@@ -78,7 +78,6 @@ const ASSET_IDS = ['world.demo'];
     'AshfoxCrowdSkin.shader',
     'AshfoxWorldFoliageMask.shader',
     'AshfoxWorldLeafBlock.shader',
-    'AshfoxWorldSky.shader',
     'AshfoxWorldTerrainArray.shader',
     'AshfoxWorldWater.shader',
   ];
@@ -103,18 +102,7 @@ const ASSET_IDS = ['world.demo'];
     assert.ok(src.includes(sym), `${file} reads global ${sym}`);
   }
 
-  const csRuntime = readRepo('packages/library/sdk/unity/adapters/v6/AdapterV6.cs');
-  const csSky = readRepo('packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldSky.shader');
-  assert.match(csRuntime, /"_CloudLut"/);
-  assert.match(csSky, /sampler2D _CloudLut/);
-  assert.match(csSky, /ZWrite Off ZTest LEqual/);
-
   const gdRuntime = sdks.godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
-  const gdSky = readRepo(
-    'packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_sky.gdshader',
-  );
-  assert.match(gdRuntime, /"cloud_lut"/);
-  assert.match(gdSky, /uniform sampler2D cloud_lut/);
   for (const param of [
     'sun_dir',
     'sun_color',
@@ -140,8 +128,6 @@ const ASSET_IDS = ['world.demo'];
     [...src.matchAll(/\/\/ @ashfox:generated-start (\w+)/g)].map((m) => m[1]!);
   for (const [name, rel] of [
     ['three', 'packages/library/sdk/three/adapters/v185/shaders/worldSky.frag.glsl'],
-    ['godot', 'packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_sky.gdshader'],
-    ['unity', 'packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldSky.shader'],
   ] as const) {
     const src = readRepo(rel);
     assert.deepEqual(blocks(src), ['noise', 'sky'], `${name} sky adopts noise + sky`);

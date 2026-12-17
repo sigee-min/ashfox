@@ -2,7 +2,6 @@ import { WETNESS_TUNING } from '../../../library/sdk/spec/wetness';
 import { DEFAULT_ASHFOX_SETTINGS, WORLD_WATER_TUNING, formatShaderFloat as f } from '../settings';
 
 const T = WORLD_WATER_TUNING;
-export const NATIVE_AERIAL_FAR_M = 860;
 const W = WETNESS_TUNING;
 
 type Target = 'unity' | 'godot';

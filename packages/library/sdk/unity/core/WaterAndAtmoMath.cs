@@ -332,8 +332,6 @@
         public void UpdateAtmosphere(float dt)
         {
             if (_disposed || dt <= 0f || !float.IsFinite(dt)) return;
-            _skyTime += dt;
-            PushSkyTime(_skyTime);
             UpdateWetness(dt);
         }
         public float UpdateUnderwaterOptics(Camera mainCam, float waterY = float.NaN)

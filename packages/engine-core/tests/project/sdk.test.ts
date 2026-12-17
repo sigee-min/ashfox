@@ -109,28 +109,17 @@ const RUNTIME_MANIFEST = gameWireFixture(SAMPLE_MANIFEST.assets);
     [
       'AshfoxRuntime.cs',
       'AshfoxAssetActor.cs',
-      'AshfoxVolumeFeature.cs',
       'AshfoxParticles.shader',
-      'AshfoxVolume.shader',
-      'AshfoxCamera.shader',
-      'AshfoxSsr.shader',
       'AshfoxWorldWater.shader',
-      'AshfoxWorldSky.shader',
       'AshfoxWorldTerrainArray.shader',
       'AshfoxPointDepth.shader',
       'AshfoxWorldFoliageMask.shader',
       'AshfoxWorldLeafBlock.shader',
-      'AshfoxWorldGrade.shader',
     ],
   );
   assert.deepEqual(
     first.godot.map((f) => f.fileName),
-    [
-      'ashfox_runtime.gd',
-      'ashfox_actor.gd',
-      'ashfox_world_water.gdshader',
-      'ashfox_world_sky.gdshader',
-    ],
+    ['ashfox_runtime.gd', 'ashfox_actor.gd', 'ashfox_world_water.gdshader'],
   );
 }
 

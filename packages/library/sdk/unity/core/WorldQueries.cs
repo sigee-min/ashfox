@@ -182,7 +182,6 @@
             _lifeModels.Clear();
             DisposeAmbience();
             DisposeAmbient();
-            RestoreWaterFog();
             _waterRenderers.Clear(); _waterMaterials.Clear(); _waterMatSet.Clear(); _floraRenderers.Clear(); _floraMaterials.Clear(); _floraMatSet.Clear(); _scatterMaterials.Clear(); _terrainArrayMatSet.Clear(); _chunkCachedRenderers.Clear();
             _ownedChunkMaterials.Release(mat => { if (mat != null) UnityEngine.Object.Destroy(mat); });
             _sharedChunkMaterials.Clear();
@@ -192,13 +191,12 @@
             _interiorPropNodes.Clear();
             for (int i = 0; i < _settlementObjects.Count; i++) if (_settlementObjects[i] != null) UnityEngine.Object.Destroy(_settlementObjects[i]);
             _settlementObjects.Clear();
-            if (_cloudLut != null) { UnityEngine.Object.Destroy(_cloudLut); _cloudLut = null; }
             if (_shoreTex != null) { UnityEngine.Object.Destroy(_shoreTex); _shoreTex = null; }
             if (_sharedBaseArr != null) { UnityEngine.Object.Destroy(_sharedBaseArr); _sharedBaseArr = null; }
             if (_sharedOrmhArr != null) { UnityEngine.Object.Destroy(_sharedOrmhArr); _sharedOrmhArr = null; }
             if (_sharedNormArr != null) { UnityEngine.Object.Destroy(_sharedNormArr); _sharedNormArr = null; }
             ReleaseFaces();
-            _waterMaterial = null; _sunLight = null; _skyboxMat = null;
+            _waterMaterial = null; _sunLight = null;
             foreach (var kv in _chunks) { if (kv.Value.colliderHost != null) UnityEngine.Object.Destroy(kv.Value.colliderHost); if (kv.Value.td != null) UnityEngine.Object.Destroy(kv.Value.td); if (kv.Value.go != null) UnityEngine.Object.Destroy(kv.Value.go); }
             _chunks.Clear(); if (Root != null) UnityEngine.Object.Destroy(Root); _onDispose?.Invoke();
         }

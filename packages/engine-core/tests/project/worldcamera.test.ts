@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import * as THREE from 'three';
 import { WORLD_AMBIENCE_TUNING } from '../../../../packages/library/sdk/spec/ambience';
 import {
   readCameraOverrides,
@@ -9,8 +8,6 @@ import {
 } from '../../../../packages/library/sdk/spec/camera';
 import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
 import { generateRuntimeSdk } from '../../src';
-import { emitGlslCore, gf, probeSwitch, runWebgl2Probes } from '../support/chromeHarness';
-import { registerTest } from '../support/pending';
 import { testCamera } from '../support/worldatmo';
 
 // 1. Pure data: camera schema precision/rejection bounds, tier DoF/meter budgets, ambience/stops parity.
@@ -94,42 +91,4 @@ import { testCamera } from '../support/worldatmo';
   }
 }
 
-// 2. Real Chrome WebGL2 execution: camera.core.glsl kernels.
-const runCameraWebgl = async (): Promise<void> => {
-  const portrait = testCamera(0, { preset: 'portrait_subject' }).camera;
-  const focal = 0.024 / (2 * Math.tan(THREE.MathUtils.degToRad(portrait.fov) / 2));
-  const ppm = 1080 / 0.024;
-  const probes = [
-    `vec4(ashfoxAdaptExposure(1.0, -1.0, 3.0, 2.0, 0.25), ashfoxAdaptExposure(-1.0, 1.0, 3.0, 2.0, 0.25), ashfoxMeterWeight(vec2(0.5, 0.5), 1.0), ashfoxMeterWeight(vec2(0.0, 1.0), 1.0))`,
-    `vec4(ashfoxMeterWeight(vec2(0.25, 0.75), 0.0), ashfoxCircleOfConfusion(4.0, 2.0, 0.04, 2.0, 45000.0), ashfoxCircleOfConfusion(1.0, 2.0, 0.04, 2.0, 45000.0), ashfoxCircleOfConfusion(2.0, 2.0, 0.04, 2.0, 45000.0))`,
-    `vec4(ashfoxCircleOfConfusion(4.0, 4.0, ${gf(focal)}, ${gf(portrait.aperture)}, ${gf(ppm)}), ashfoxCircleOfConfusion(0.25, 4.0, ${gf(focal)}, ${gf(portrait.aperture)}, ${gf(ppm)}), ashfoxCircleOfConfusion(60.0, 4.0, ${gf(focal)}, ${gf(portrait.aperture)}, ${gf(ppm)}), ashfoxCircleOfConfusion(4.3, 4.0, ${gf(focal)}, ${gf(portrait.aperture)}, ${gf(ppm)}))`,
-    `vec4(ashfoxCircleOfConfusion(1.0, 4.0, 0.04, 2.0, 45000.0) * 2.0, ashfoxCircleOfConfusion(1.0, 1e30, 0.04, 2.0, 45000.0) * 2.0, ashfoxCircleOfConfusion(1.0, 1e38, 0.04, 2.0, 45000.0) * 2.0, 1.0)`,
-  ];
-  const [rows] = await runWebgl2Probes([
-    {
-      label: 'camera-core',
-      glsl: emitGlslCore('camera'),
-      main: probeSwitch(probes),
-      count: probes.length,
-    },
-  ]);
-  assert.ok(Math.abs(rows![0]![0] - 0.5) < 1e-4);
-  assert.ok(Math.abs(rows![0]![1] + 0.25) < 1e-4);
-  assert.equal(rows![0]![2], 1);
-  assert.ok(Math.abs(rows![0]![3] - 0.25) < 1e-4);
-  assert.equal(rows![1]![0], 1);
-  assert.ok(Math.abs(rows![1]![1] - 4.5918367) < 1e-3);
-  assert.ok(Math.abs(rows![1]![2] + 9.1836735) < 1e-3);
-  assert.equal(rows![1]![3], 0);
-  assert.equal(rows![2]![0], 0, 'in-focus CoC = 0');
-  assert.ok(rows![2]![1] < 0, 'near CoC negative');
-  assert.ok(rows![2]![2] > 0, 'far CoC positive');
-  assert.ok(Math.abs(rows![2]![3]) < 0.5);
-  assert.ok(Math.abs(rows![3]![0] + 108 / 3.96) < 1e-2);
-  // focus = 1e30 exceeds sqrt(FLT_MAX) without underflowing Metal's reciprocal (1e-38 is subnormal).
-  assert.ok(Number.isFinite(rows![3]![1]) && Math.abs(rows![3]![1] + 36) < 1e-2);
-  assert.ok(Number.isFinite(rows![3]![2]), '1e38 focus stays finite on both Metal and SwiftShader');
-  console.log('worldcamera: camera schema/budgets + real WebGL2 CoC & exposure kernels verified');
-};
-
-registerTest(runCameraWebgl());
+console.log('worldcamera: camera schema & tier budgets verified');

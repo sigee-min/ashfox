@@ -7,7 +7,7 @@ Godot build, GPU driver, resolution and world bundle revision with the results.
 
 Load each world with `runtime.load_world(path, tier)`, register its chunks
 including height and GLB bytes, then call
-`world.configure_world_atmosphere(sun, environment, sky_shader)`.
+`world.configure_world_atmosphere(sun)`.
 Apply the reference stage and weather via `set_time_stage` and `set_weather`.
 Call `world.update_atmosphere(delta)` once per frame to advance the wetness
 controller, then `runtime.update(delta, camera)` for the light pool and effects.

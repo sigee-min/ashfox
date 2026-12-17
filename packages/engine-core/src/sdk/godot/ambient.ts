@@ -5,10 +5,8 @@ import {
   AMBIENT_STAGE_BITS,
   AMBIENT_SPRITE_SHAPES,
   AMBIENT_EMITTER_SHAPES,
-  VOLUMETRIC,
 } from '../../../../../packages/library/sdk/spec/ambient';
 import { particleAtlas, SPRITE_SIZE } from '../../../../library/sdk/spec/vfx';
-import { LOOK_QUALITY_TIERS } from '../../../../../packages/library/sdk/spec/look';
 import { injectRequiredMarker } from '../worldWire';
 import type { SdkMajor } from '../contract';
 import { readSdkAdapterFile, readSdkCoreFile } from '../library';
@@ -31,7 +29,6 @@ function particleSource(template: string, bake: string, mode: 'unlit' | 'lit' | 
 export const ambientTypes = (major: SdkMajor<'godot'>, bake: string): string => {
   const shader = (name: string) => readSdkAdapterFile('godot', major, 'shaders/' + name);
   const a = WORLD_AMBIENT_TUNING;
-  const volume = VOLUMETRIC;
   const particles = shader('particles.gdshader').replace(/\r\n?/g, '\n');
   const values = {
     PARTICLE_SOURCE: particleSource(particles, bake, 'soft'),
@@ -42,12 +39,6 @@ export const ambientTypes = (major: SdkMajor<'godot'>, bake: string): string => 
     WEATHER_BELOW: WEATHER_VOLUME.belowCamera,
     EFFECT_SOURCE: shader('effect.gdshader'),
     WEATHER_SOURCE: shader('weather.gdshader'),
-    VOLUME_SOURCE: shader('volume.glsl'),
-    HALO_CAP: Math.max(...Object.values(LOOK_QUALITY_TIERS).map((t) => t.haloLightsMax)),
-    VOLUME_PHASE: volume.anisotropy,
-    VOLUME_DENSITY: volume.extinctionScale,
-    VOLUME_JITTER: volume.jitterSequenceLength,
-    HALO_RADIUS: volume.haloRadiusMaxM,
     AMBIENT_TUNING: {
       pointRadiusM: a.pointRadiusM,
       volumeAreaM2: a.volumeAreaM2,
@@ -76,16 +67,7 @@ export const ambientTypes = (major: SdkMajor<'godot'>, bake: string): string => 
     .join('\n');
 };
 
-export const ambientClasses = (major: SdkMajor<'godot'>): string =>
-  [
-    readSdkCoreFile('godot', 'particle_budget.gd'),
-    injectRequiredMarker(
-      readSdkAdapterFile('godot', major, 'volume.gd'),
-      '# @ashfox:volume-frame',
-      readSdkCoreFile('godot', 'volume_frame.gd').trimEnd(),
-      'volume.gd',
-    ),
-  ].join('\n');
+export const ambientClasses = (): string => readSdkCoreFile('godot', 'particle_budget.gd');
 
 export const ambientRuntime = (major: SdkMajor<'godot'>): string =>
   [
@@ -101,5 +83,4 @@ export const ambientRuntime = (major: SdkMajor<'godot'>): string =>
       ].join('\n\t'),
       'precipitation.gd',
     ),
-    readSdkCoreFile('godot', 'scattering.gd'),
   ].join('\n');

@@ -374,14 +374,10 @@ const main = async (): Promise<void> => {
   assert.equal(full.status, 0, full.stdout + full.stderr);
   assert.deepEqual(listing(path.join(build, 'sdk')), [
     'AshfoxAssetActor.cs',
-    'AshfoxCamera.shader',
     'AshfoxParticles.shader',
     'AshfoxPointDepth.shader',
     'AshfoxRuntime.cs',
-    'AshfoxSsr.shader',
-    'AshfoxVolume.shader',
-    'AshfoxVolumeFeature.cs',
-    ...['FoliageMask', 'Grade', 'LeafBlock', 'Sky', 'TerrainArray', 'Water'].map(
+    ...['FoliageMask', 'LeafBlock', 'TerrainArray', 'Water'].map(
       (name) => 'AshfoxWorld' + name + '.shader',
     ),
     'ashfox-three.ts',

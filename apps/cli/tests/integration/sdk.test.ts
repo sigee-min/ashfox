@@ -399,22 +399,15 @@ const main = async (): Promise<void> => {
       'ashfox-three.ts',
       'AshfoxRuntime.cs',
       'AshfoxAssetActor.cs',
-      'AshfoxVolumeFeature.cs',
       'AshfoxParticles.shader',
-      'AshfoxVolume.shader',
-      'AshfoxCamera.shader',
-      'AshfoxSsr.shader',
       'AshfoxWorldWater.shader',
-      'AshfoxWorldSky.shader',
       'AshfoxWorldTerrainArray.shader',
       'AshfoxPointDepth.shader',
       'AshfoxWorldFoliageMask.shader',
       'AshfoxWorldLeafBlock.shader',
-      'AshfoxWorldGrade.shader',
       'ashfox_runtime.gd',
       'ashfox_actor.gd',
       'ashfox_world_water.gdshader',
-      'ashfox_world_sky.gdshader',
     ];
     assert.deepEqual(
       parsedA.result.sdk.map((file) => path.basename(file)),
@@ -455,7 +448,6 @@ const main = async (): Promise<void> => {
       'ashfox-three.ts',
       'ashfox_actor.gd',
       'ashfox_runtime.gd',
-      'ashfox_world_sky.gdshader',
       'ashfox_world_water.gdshader',
     ]);
 

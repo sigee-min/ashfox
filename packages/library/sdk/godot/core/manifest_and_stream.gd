@@ -12,7 +12,6 @@ const ANIM_CULL_DISTANCE := 80.0
 # @ashfox:water-source
 # @ashfox:shaders
 # @ashfox:resolved-water
-# @ashfox:ssr
 
 var manifest: Dictionary = {}
 var _assets_by_id: Dictionary = {}
@@ -421,8 +420,6 @@ func update(dt: float, camera_or_pos: Variant = null) -> void:
 # @ashfox:ambience_math
 
 # @ashfox:ambience
-
-# @ashfox:camera-effect
 
 # @ashfox:point-schedule
 
