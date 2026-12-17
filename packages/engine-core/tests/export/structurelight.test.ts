@@ -16,7 +16,8 @@ import {
 import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
 import { parseGlb, readAccessorBytes } from '../program/blockglb';
 import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
-import { validator } from '../support/structurelod';
+import { registerTest } from '../support/pending';
+import { assertValidGlb } from './fixture';
 
 const compile = (source: string): StructureProduct => {
   const path = 'test.ashfox';
@@ -288,16 +289,11 @@ const run = async (): Promise<void> => {
     assertBakedStreams(bytes, structure);
     assert.ok(bytes.length <= baseBytes[name]! * 1.08, name + ' grew to ' + bytes.length);
     if (baselines[name]) assert.deepEqual(streamDigests(bytes), baselines[name], name);
-    const report = await validator.validateBytes(bytes);
-    assert.equal(
-      report.issues.numErrors + report.issues.numWarnings,
-      0,
-      JSON.stringify(report.issues.messages),
-    );
+    await assertValidGlb(bytes, name, { allowWarnings: false });
   }
 };
 
-globalThis.__ashfoxEngineTestPromises?.push(run());
+registerTest(run());
 
 import { faceAo4 } from '../../src/compiler/structure/weather/vertexWeather';
 import { FACE_BASIS, sampleSkyVisibilitySmooth } from '../../src/compiler/structure/mesh/lighting';

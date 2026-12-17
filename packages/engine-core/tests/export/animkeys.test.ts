@@ -15,6 +15,7 @@ import { compileProjectBundleResolved } from '../../src/export/pipeline/compile'
 import { validateExportTarget } from '../../src/export/pipeline/validate';
 import { canonicalTextureBytes } from '../../src/export/texture';
 import { compileMinecraftAnimationChannel } from '../../src/export/minecraft/channel';
+import { registerTest } from '../support/pending';
 import { exportProject } from './fixture';
 
 // One rotation-key authority (#R2-5..#R2-10): every target reads the same keys.
@@ -412,6 +413,4 @@ const pendingBundles = (async () => {
   );
   assert.ok(geckoBundle.files.some((file) => file.kind === 'json' && /animation/u.test(file.path)));
 })();
-const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
-  .__ashfoxEngineTestPromises;
-if (Array.isArray(bucket)) bucket.push(pendingBundles);
+registerTest(pendingBundles);

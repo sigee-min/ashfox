@@ -1,98 +1,12 @@
-import { testStructureCatalog } from '../support/look';
-import { cell } from '../support/blocks';
-import { publishReadonly } from '../../src/readonlyBuffer';
-import { computeStructureLighting } from '../../src/compiler/structure/mesh/lighting';
-import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 import assert from 'node:assert/strict';
 import {
-  evaluateStructureQuality,
-  type StructureGrid,
-  type StructureProduct,
-} from '../../src/index';
-type StructureBakedMesh = StructureProduct['bakedMesh'];
-const evaluateFixtureQuality = (grid: StructureGrid, uses: number, mesh: StructureBakedMesh) =>
-  evaluateStructureQuality(
-    grid,
-    uses,
-    { size: grid.size, sky: new Uint8Array(grid.voxels.length) },
-    mesh,
-    computeStructureLighting(grid, grid.states.map(describeBlockState), {}).lights,
-  );
-const makeGrid = (
-  size: readonly [number, number, number],
-  overrides: Partial<StructureGrid> = {},
-): {
-  readonly grid: StructureGrid;
-  readonly voxels: Int32Array;
-  readonly customTags: (string | null)[];
-  readonly states: string[];
-  readonly set: (x: number, y: number, z: number, state: string) => void;
-} => {
-  const [w, h, d] = size;
-  const voxels = new Int32Array(w * h * d).fill(-1);
-  const states = ['minecraft:air'];
-  const stateIdx = new Map<string, number>([['minecraft:air', 0]]);
-  const customTags = new Array<string | null>(w * h * d).fill(null);
-  const set = (x: number, y: number, z: number, state: string): void => {
-    let idx = stateIdx.get(state);
-    if (idx === undefined) {
-      idx = states.length;
-      states.push(state);
-      stateIdx.set(state, idx);
-    }
-    voxels[(y * d + z) * w + x] = idx;
-  };
-  const grid: StructureGrid = {
-    id: 'test_struct',
-    trim: testStructureCatalog.trim,
-    dataVersion: 3955,
-    density: 2,
-    seed: 1,
-    size,
-    get states() {
-      return states.map(cell);
-    },
-    voxels: publishReadonly(voxels),
-    customTags,
-    customPlacements: [],
-    floors: [],
-    rooms: [],
-    openings: [],
-    sockets: [],
-    hasRoofTrim: false,
-    roofCount: 0,
-    dormerCount: 0,
-    chimneyCount: 0,
-    semanticStats: {
-      roomCount: 0,
-      facadeCount: 0,
-      stairCount: 0,
-      weatheringCount: 0,
-      rawSetCount: 0,
-    },
-    ...overrides,
-  };
-  return { grid, voxels, customTags, states, set };
-};
-const emptyMesh: StructureBakedMesh = {
-  batches: [],
-  textures: {},
-  instances: [],
-  rawFaceCount: 0,
-  mergedQuadCount: 0,
-};
-const fillBox = (
-  set: (x: number, y: number, z: number, state: string) => void,
-  from: readonly [number, number, number],
-  to: readonly [number, number, number],
-  state: string,
-): void => {
-  for (let y = from[1]; y <= to[1]; y += 1) {
-    for (let z = from[2]; z <= to[2]; z += 1) {
-      for (let x = from[0]; x <= to[0]; x += 1) set(x, y, z, state);
-    }
-  }
-};
+  emptyMesh,
+  evaluateFixtureQuality,
+  fillBox,
+  makeStructureGrid as makeGrid,
+  structureGate as gateById,
+  type StructureBakedMesh,
+} from './harness';
 
 const buildBareBox = (opts: { readonly door?: boolean; readonly roof?: boolean }, height = 4) => {
   const g = makeGrid([9, height + 3, 9]);
@@ -108,9 +22,6 @@ const buildBareBox = (opts: { readonly door?: boolean; readonly roof?: boolean }
   g.set(4, 1, 4, 'minecraft:torch');
   return g;
 };
-
-const gateById = (report: ReturnType<typeof evaluateStructureQuality>, id: string) =>
-  report.hardGates.find((gate) => gate.id === id)!;
 
 const testHardGates = (): void => {
   const empty = makeGrid([5, 5, 5]);

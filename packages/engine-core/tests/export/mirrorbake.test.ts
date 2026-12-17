@@ -21,36 +21,15 @@ import { buildGltf } from '../../src/export/targets/gltf/gltfDocument';
 import { buildModelLod2Mesh } from '../../src/export/targets/gltf/lod/modelLod';
 import { computeModelBoundsAndPartSizes } from '../../src/export/targets/gltf/lod/modelLodShell';
 import { gltfWorldFaces, gltfWorldVertices, minecraftWorldFaces } from '../support/bakeoracle';
+import { registerTest } from '../support/pending';
+import { exportProject } from './fixture';
 
 // Fixture: a left-handed rig mounts its root and hand through determinant -1
 // frames; the root carries a rotated cube (world det -1) and the hand socket
 // mounts a component whose rotated cube sits under two reflections.
-const F = 'frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }';
 const M = 'frame { x_axis = (-1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }';
-const wsConfig = JSON.stringify({
-  format: 'ashfox-workspace',
-  version: 1,
-  name: 'mirror_demo',
-  packages: [
-    {
-      name: 'demo',
-      root: 'assets/models',
-      manifest: {
-        format: 'ashfox-package',
-        version: 1,
-        dependencies: [],
-        entries: [{ name: 'main', path: 'main.ashfox' }],
-        modules: [],
-      },
-    },
-  ],
-  include: ['assets/**/*.ashfox'],
-  ignore: [],
-  build: { directory: 'dist/build' },
-  exports: [],
-});
 const source = `ashfox 1
-model main {
+model wolf {
   resource R : rig_contract {
     handedness = left;
     ${M}
@@ -92,21 +71,7 @@ model main {
   connect host.mount -> prop.grip;
 }`;
 
-const compiled = compileDirectoryWorkspace(wsConfig, [
-  { path: 'assets/models/main.ashfox', source },
-]);
-assert.equal(compiled.ok, true, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
-if (!compiled.ok) throw new Error('fixture failed');
-const prod = compiled.products[0]!;
-if (prod.kind !== 'model') throw new Error('fixture must be a model');
-const opened = openAssetProject({
-  workspace: prod.workspace,
-  entry: prod.entry,
-  identity: { id: 'main', revision: 'r1', createdAt: '2026-01-01T00:00:00.000Z' },
-});
-assert.equal(opened.ok, true);
-if (!opened.ok) throw new Error('fixture failed to open');
-const project = opened.project;
+const project = exportProject(source, 'mirror-bake');
 const doc = project.document;
 assert.deepEqual(doc.scene.nodes['root']!.transform.scale, [-1, 1, 1]);
 assert.deepEqual(doc.scene.nodes['hand']!.transform.scale, [-1, 1, 1]);
@@ -227,9 +192,7 @@ const pendingBundleChecks = (async () => {
     bundle.adaptations.converted.some((entry) => entry.code === 'scene.mirror_baked_for_actor'),
   );
 })();
-const mirrorBucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
-  .__ashfoxEngineTestPromises;
-if (Array.isArray(mirrorBucket)) mirrorBucket.push(pendingBundleChecks);
+registerTest(pendingBundleChecks);
 
 // Animation channels below a baked mirror are conjugated with the geometry.
 const withClip: ProjectDocument = {

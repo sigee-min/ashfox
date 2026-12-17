@@ -11,6 +11,7 @@ import { readGameAssetManifest } from '../../../asset-build/src/packs/game/read'
 import { createAshfoxRuntime } from '../../../../packages/library/sdk/three/adapters/v185';
 import { VALID, manifestCases, type ManifestCase } from '../support/gamecases';
 import { compiledManifests } from '../support/compiledwire';
+import { registerTest } from '../support/pending';
 import {
   nativeTools,
   nativeFixtureCommand,
@@ -577,7 +578,4 @@ const testManifestParity = async (): Promise<void> => {
 testManifestRoundtrip();
 testSpriteAtlas();
 testNativeToolchainRequirement();
-const pending = Promise.all([testThreeRejectsBeforeLoading(), testManifestParity()]);
-const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
-  .__ashfoxEngineTestPromises;
-if (Array.isArray(bucket)) bucket.push(pending);
+registerTest(Promise.all([testThreeRejectsBeforeLoading(), testManifestParity()]));

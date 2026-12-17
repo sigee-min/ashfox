@@ -11,15 +11,17 @@ import {
   type CompiledModel,
   type StructureProduct,
 } from '../../src';
-import { compileDirectoryWorkspace } from '../support/camera';
 import { computeLitInteriorRatio } from '../../src/audit/structure/interiorScore';
 import { buildPaletteMeta } from '../../src/audit/structure/paletteMeta';
 import type { PlayableLight } from '../../src/compiler/structure/contract';
 import { testStructureSource } from '../support/structuresource';
+import { registerTest } from '../support/pending';
+import { compileDirModel } from './harness';
 
-const makeFixture = (emissive: boolean): CompiledModel => {
-  const source = `ashfox 1
-model fixture {
+const makeFixture = (emissive: boolean): CompiledModel =>
+  compileDirModel(
+    `ashfox 1
+model main {
   resource R : rig_contract {
     joint root { parent = none; role = root; channels = (position, rotation, scale); }
   }
@@ -47,37 +49,9 @@ model fixture {
   settings { density = 16; forward = north; }
   skeleton = S;
   use body : Body { skeleton = R; skin = finish; }
-}`;
-  const result = compileDirectoryWorkspace(
-    JSON.stringify({
-      format: 'ashfox-workspace',
-      version: 1,
-      name: 'fixture',
-      packages: [
-        {
-          name: 'fixture',
-          root: 'assets/models',
-          manifest: {
-            format: 'ashfox-package',
-            version: 1,
-            entries: [{ name: 'fixture', path: 'fixture.ashfox' }],
-            modules: [],
-            dependencies: [],
-          },
-        },
-      ],
-      include: ['assets/**/*.ashfox'],
-      ignore: [],
-      build: { directory: 'build' },
-      exports: [],
-    }),
-    [{ path: 'assets/models/fixture.ashfox', source }],
-  );
-  assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
-  const product = result.products[0];
-  assert.equal(product?.kind, 'model');
-  return product.model;
-};
+}`,
+    { name: 'fixture' },
+  ).model;
 
 const plain = makeFixture(false);
 const glow = makeFixture(true);
@@ -254,5 +228,4 @@ const testInteriorAndBlockLights = (): void => {
 
 testReachBoundaries();
 testInteriorAndBlockLights();
-const pending = testFixtureSources();
-globalThis.__ashfoxEngineTestPromises?.push(pending);
+registerTest(testFixtureSources());

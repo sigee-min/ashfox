@@ -1,7 +1,17 @@
-import { testStructureCatalog } from '../support/look';
+import { testBridgeProfiles, testStructureCatalog, testSurfaceCatalog } from '../support/look';
 import { cell } from '../support/blocks';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
+import { compileStructureUnits, parseStructureSource, rasterizeCanonicalTexture } from '../../src';
+import type { StructureBakedBatch, StructureGrid } from '../../src/compiler/structure/contract';
+import type { WorldProduct } from '../../src/compiler/world/contract';
+import { buildModelLod2Mesh } from '../../src/export/targets/gltf/lod/modelLod';
+import {
+  ensureChunkColumnScratch,
+  fillChunkColumnScratch,
+} from '../../src/export/targets/gltf/world/worldColumns';
+import { createSceneProject } from '../helpers';
+import { compileDirModel, makeStructureGrid, simpleModelSource } from '../audit/harness';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import { compileGltfPrimitive } from '../../src/export/targets/gltf/mesh/primitive';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
@@ -12,7 +22,6 @@ import { testPropModels } from '../support/propbundle';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
 import { VOXEL_AO_CURVE, aoQuadFlip, voxelAoLevel } from '../../src/math/voxelAo';
-import type { StructureGrid } from '../../src/compiler/structure/contract';
 import { DIRS6 } from '../../src/compiler/structure/gridQuery';
 import { bakeSubVoxelContactAo } from '../../src/compiler/structure/interior/contactAo';
 import {
@@ -263,3 +272,144 @@ const contactAo = bakeSubVoxelContactAo(
   0.45,
 );
 assert.deepEqual([...contactAo.get('crate')!], new Array(24).fill(1));
+
+// 10. Color gate: no directional/coloured light in COLOR_0 across structure eave/LOD1, model LOD2, terrain, and lit textures.
+const testLitColorGate = (): void => {
+  const close = (a: number, b: number, eps: number, label: string) =>
+    assert.ok(Math.abs(a - b) <= eps, `${label}: expected ${b}, got ${a}`);
+  const assertGrey = (colors: ArrayLike<number>, stride: number, label: string): void => {
+    for (let i = 0; i + 2 < colors.length; i += stride) {
+      close(colors[i + 1]!, colors[i]!, 1e-9, `${label} g==r at ${i}`);
+      close(colors[i + 2]!, colors[i]!, 1e-9, `${label} b==r at ${i}`);
+      assert.ok(colors[i]! >= 0 && colors[i]! <= 1, `${label} in [0,1] at ${i}`);
+    }
+  };
+  const g = makeStructureGrid([5, 7, 5], { id: 'eave', density: 1, roofCount: 1 });
+  g.set(2, 3, 2, 'minecraft:oak_planks');
+  g.set(2, 4, 2, 'minecraft:oak_planks');
+  g.set(2, 4, 1, 'minecraft:smooth_stone_slab[type=bottom]');
+  g.set(2, 4, 3, 'minecraft:smooth_stone_slab[type=bottom]');
+  g.set(1, 4, 2, 'minecraft:oak_stairs[facing=north,half=bottom]');
+  g.set(3, 4, 2, 'minecraft:oak_stairs[facing=north,half=bottom]');
+  const eaveDescs = g.grid.states.map(describeBlockState);
+  assert.equal(eaveDescs[2]!.shape, 'slab');
+  assert.equal(eaveDescs[3]!.shape, 'stair');
+  const eaveLight = computeStructureLighting(g.grid, eaveDescs, {}).lighting;
+  const openSkyEave = { size: g.grid.size, sky: new Uint8Array(5 * 7 * 5).fill(255) };
+  for (const lighting of [openSkyEave, eaveLight]) {
+    const faces = DIRS6.map((dir) => [
+      ...computeFaceShade(g.grid, eaveDescs, lighting, 2, 3, 2, dir, false, 7).colors,
+    ]);
+    for (const [i, face] of faces.entries()) assertGrey(face, 3, `eave ${DIRS6[i]}`);
+    if (lighting === openSkyEave) {
+      for (const [i, face] of faces.entries())
+        assert.deepEqual(face, faces[0], `${DIRS6[i]} open sky`);
+    }
+    const sides = (['north', 'south', 'east', 'west'] as const).map(
+      (dir) => computeFaceShade(g.grid, eaveDescs, lighting, 2, 3, 2, dir, false, 7).colors[0]!,
+    );
+    for (const side of sides) close(side, sides[0]!, 1e-9, 'eave side faces share one factor');
+  }
+
+  const structSrc = `ashfox 1\nstructure eave_post {\n  size = (5b, 7b, 5b);\n  palette { stone = oak_planks; slab = smooth_stone_slab(type = bottom); stair = oak_stairs(facing = north, half = bottom); }\n  set { at = (2b, 3b, 2b); block = stone; } set { at = (2b, 4b, 2b); block = stone; }\n  set { at = (2b, 4b, 1b); block = slab; } set { at = (2b, 4b, 3b); block = slab; }\n  set { at = (1b, 4b, 2b); block = stair; } set { at = (3b, 4b, 2b); block = stair; }\n}`;
+  const product = compileStructureUnits(
+    testStructureCatalog,
+    'eave_post.ashfox',
+    new Map([['eave_post.ashfox', parseStructureSource(structSrc, 'eave_post.ashfox')]]),
+    {},
+    (_o, s) => s,
+  );
+  const greyBatches = (batches: readonly StructureBakedBatch[], label: string) => {
+    assert.ok(
+      batches.some((b) => b.colors.length > 0),
+      label,
+    );
+    for (const b of batches) assertGrey(b.colors, 3, `${label} ${b.textureId}`);
+  };
+  greyBatches(product.bakedMesh.batches, 'structure LOD0');
+  greyBatches(product.lodLevels!.lod1.batches, 'structure LOD1');
+
+  const lod2 = buildModelLod2Mesh(createSceneProject());
+  assert.ok(lod2.colors.length >= 6 * 4 * 3);
+  for (let i = 0; i < lod2.colors.length; i += 3) {
+    assert.deepEqual(
+      [lod2.colors[i], lod2.colors[i + 1], lod2.colors[i + 2]],
+      [lod2.colors[0], lod2.colors[1], lod2.colors[2]],
+    );
+  }
+
+  const n = 4;
+  const field = (v: number) => new Float32Array(n * n).fill(v);
+  const skylight = new Float32Array(n * n);
+  for (let gz = 0; gz < n; gz += 1)
+    for (let gx = 0; gx < n; gx += 1) skylight[gz * n + gx] = gx / 3;
+  const mkWorld = (sky: Float32Array) =>
+    ({
+      ...testSurfaceCatalog,
+      heightfield: {
+        size: n,
+        gridSize: n,
+        cellSize: 1,
+        heights: field(0),
+        waterLevel: field(-10),
+        riverMask: field(0),
+        roadMask: field(0),
+        roadSurface: new Uint8Array(n * n),
+        biomes: new Uint8Array(n * n),
+        biomeProfiles: testBridgeProfiles.biomes,
+        roadBindings: testBridgeProfiles.roadBindings,
+        moisture: field(0.5),
+        cavePortalMask: new Uint8Array(n * n),
+        skylight: sky,
+      },
+    }) as unknown as WorldProduct;
+  const scratchA = ensureChunkColumnScratch(null, n * n);
+  const scratchB = ensureChunkColumnScratch(null, n * n);
+  fillChunkColumnScratch(mkWorld(skylight), -n / 2, -n / 2, 1, n, scratchA);
+  fillChunkColumnScratch(mkWorld(field(1)), -n / 2, -n / 2, 1, n, scratchB);
+  assert.deepEqual(scratchA.slots, scratchB.slots);
+  assert.deepEqual(scratchA.keys, scratchB.keys);
+
+  const compileTex = (mode: 'default' | 'emissive', ao: boolean, grain = false) => {
+    const prod = compileDirModel(
+      simpleModelSource({
+        charts: ['blk', 'nb'],
+        textureHead: `render_mode = ${mode};`,
+        palette: 'bg = #101010; coat = (#402010, #804020, #c06030);',
+        chartRules: `chart blk { layout = box; fill = coat; ${grain ? '' : 'grain = none;'} ${ao ? 'pattern ao { strength = 0.9; radius = 2u; }' : ''} } chart nb { layout = box; fill = coat; }`,
+        textureTail: 'grain clustered { seed = 7; } tone voxel;',
+        geometry: `bone root { cube block { at = (-3u, 0u, -3u); size = (6u, 6u, 6u); surface = skin.blk; } cube nb { at = (3u, 0u, -3u); size = (4u, 6u, 6u); surface = skin.nb; } }`,
+        profile: '',
+      }),
+      { name: 'gate' },
+    );
+    const tex = Object.values(prod.model.textures)[0]!;
+    const node = prod.model.scene.nodes['b/root/block']!;
+    assert.equal(node.kind, 'cube');
+    const rgba = rasterizeCanonicalTexture(tex.width, tex.height, {
+      ...tex.raster!,
+      alphaMasks: tex.raster!.alphaMasks ?? [],
+    }).rgba.copy();
+    const region = (dir: 'up' | 'down') => {
+      const uv = node.faces[dir].uv!;
+      const out: number[] = [];
+      for (let y = Math.min(uv[1], uv[3]); y < Math.max(uv[1], uv[3]); y += 1)
+        for (let x = Math.min(uv[0], uv[2]); x < Math.max(uv[0], uv[2]); x += 1) {
+          const o = (y * tex.width + x) * 4;
+          out.push(rgba[o]!, rgba[o + 1]!, rgba[o + 2]!);
+        }
+      return out;
+    };
+    return { tex, up: region('up'), down: region('down') };
+  };
+  const lit = compileTex('default', false);
+  assert.deepEqual(lit.up, lit.down);
+  const unlit = compileTex('emissive', false);
+  assert.notDeepEqual(unlit.up, unlit.down);
+  const litGrain = compileTex('default', false, true);
+  const litAo = compileTex('default', true, true);
+  assert.ok(litAo.tex.pbr?.metallicRoughness);
+  assert.ok(litAo.tex.pbr?.normal);
+  assert.deepEqual(litAo.tex.pbr?.normal, litGrain.tex.pbr?.normal);
+};
+testLitColorGate();

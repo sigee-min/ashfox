@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
 
+import { compileProjectBundleResolved } from '../../src';
 import { adaptProjectForExport } from '../../src/export/adapter';
-import { exportMinecraftJavaBlock } from '../../src/export/targets/javaBlock/pack';
+import { validateExportTarget } from '../../src/export/pipeline/validate';
 import { exportMinecraftBedrock } from '../../src/export/targets/bedrock/exporter';
+import { buildGltf } from '../../src/export/targets/gltf/gltfDocument';
+import { exportMinecraftJavaBlock } from '../../src/export/targets/javaBlock/pack';
 import { readExportAdapterInput } from '../../src/project/exportInput';
 import type { ProjectDocument } from '../../src/model';
+import { gltfWorldFaces, minecraftWorldFaces } from '../support/bakeoracle';
+import { registerTest } from '../support/pending';
 import { exportProject } from './fixture';
 
 const project = exportProject();
@@ -139,6 +144,68 @@ assert.equal(
   );
 }
 
+// Per-face Minecraft UVs follow the same east/west and up/down assignment as box-UV (glTF oracle).
+const testPerFaceUvParity = async (): Promise<void> => {
+  const F = 'frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }';
+  const uvProject = exportProject(
+    `ashfox 1
+model wolf {
+  resource R : rig_contract { handedness = right; ${F} joint root { parent = none; role = root; ${F} channels = rotation; mirror = none; } }
+  skeleton S : R { bind root { parent_origin = (0u, 10u, 0u); ${F} } }
+  resource Skin : surface_contract { chart base { layout = box; coverage = opaque; } chart lid { layout = box; coverage = opaque; } material = opaque; }
+  surface coat: Skin { material = opaque; texture tex { background = bg; background_alpha = 255; palette { bg = #202020; metal = (#505860, #78828c, #a0aab4); } chart base { layout = box; fill = metal; } chart lid { layout = box; fill = metal; } } }
+  component Body {
+    requires rig skeleton: R; requires surface skin: Skin;
+    bind bone root to skeleton.root;
+    geometry { bone root {
+      cube base { at = (-2u, 10u, -1u); size = (4u, 3u, 2u); pivot = (-2u, 10u, -1u); rotate = (0deg, 22.5deg, 0deg); surface = skin.base; face north { enabled = false; } }
+      cube lid { at = (-1u, 13u, -1u); size = (3u, 1u, 2u); surface = skin.lid; face south { enabled = false; } }
+    } }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = S;
+  use body : Body { skeleton = R; skin = coat; }
+}`,
+    'face-uv-parity',
+  );
+  const doc = uvProject.document;
+  for (const id of ['root/base', 'root/lid']) {
+    const node = Object.values(doc.scene.nodes).find((n) => n.id.endsWith(id));
+    assert.ok(node?.kind === 'cube' && !node.boxUv, `${id} is per-face`);
+  }
+  const gltf = buildGltf(
+    validateExportTarget(
+      doc,
+      { target: 'glb', modelPath: 'main' },
+      { profileId: 'gltf.2', errorMessage: 'glTF fixture failed validation.' },
+    ).validation.document,
+  );
+  const canonicalFaces = gltfWorldFaces(
+    gltf.document as unknown as Parameters<typeof gltfWorldFaces>[0],
+    gltf.binary,
+    [doc.settings.textureResolution.width, doc.settings.textureResolution.height],
+    1 / 16,
+  );
+  assert.equal(canonicalFaces.length, 10);
+  for (const target of ['bedrock', 'geckolib5'] as const) {
+    const files = (
+      await compileProjectBundleResolved(
+        uvProject,
+        { target, namespace: 'demo', modelPath: 'main' },
+        { resolveBlob: async () => null },
+      )
+    ).files;
+    const geo = files.find((file) => file.path.endsWith('.geo.json'));
+    assert.ok(geo && 'text' in geo && typeof geo.text === 'string');
+    assert.deepEqual(
+      minecraftWorldFaces(JSON.parse(geo.text)['minecraft:geometry'][0].bones),
+      canonicalFaces,
+      `${target} per-face UVs must keep every face's texel rect and orientation`,
+    );
+  }
+};
+
+registerTest(testPerFaceUvParity());
 console.log(
-  'java block: parent/display, item definitions, floor anchor, texture folder, block id, emissive ok',
+  'java block: parent/display, item definitions, floor anchor, texture folder, block id, emissive, face UV parity ok',
 );

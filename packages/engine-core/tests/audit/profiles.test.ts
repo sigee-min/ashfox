@@ -1,61 +1,20 @@
 import assert from 'node:assert/strict';
 
 import { evaluateAssetQuality, type AuditReport } from '../../src';
-import { compileDirectoryWorkspace } from '../support/camera';
 import {
   compileDirectoryDiskCached,
   loadStdLibsCached,
   sliceShowcaseWorkspaceCached,
   showcaseEntryNames,
 } from '../support/showcasecache';
+import { compileAndAuditDirModel, modelWorkspaceConfig } from './harness';
 
 const stdLibs = loadStdLibsCached();
-
-const makeWorkspaceConfig = (
-  name: string,
-  entry: string,
-  files: readonly { path: string }[],
-): string =>
-  JSON.stringify({
-    format: 'ashfox-workspace',
-    version: 1,
-    name,
-    packages: [
-      {
-        name: 'standalone',
-        root: 'assets/models',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          dependencies: [],
-          entries: [{ name, path: entry }],
-          modules: files
-            .filter((f) => f.path !== entry)
-            .map((f) => ({ path: f.path, subpath: `./${f.path.replace(/\.ashfox$/u, '')}` })),
-        },
-      },
-    ],
-    include: ['assets/**/*.ashfox'],
-    ignore: [],
-    build: { directory: 'dist/build' },
-    exports: [],
-  });
 
 const evaluateInline = (source: string): AuditReport => {
   const entryMatch = source.match(/\bmodel\s+(\S+)/u);
   const name = entryMatch?.[1] ?? 'inline';
-  const compiled = compileDirectoryWorkspace(
-    makeWorkspaceConfig(name, 'main.ashfox', [{ path: 'main.ashfox' }]),
-    [{ path: 'assets/models/main.ashfox', source }],
-  );
-  assert.equal(
-    compiled.ok,
-    true,
-    `inline fixture failed: ${compiled.ok ? '' : JSON.stringify(compiled.diagnostics)}`,
-  );
-  const product = compiled.products.find((p) => p.kind === 'model');
-  assert.ok(product && product.kind === 'model');
-  return evaluateAssetQuality({ model: product.model, telemetry: product.telemetry });
+  return compileAndAuditDirModel(source, { name, entryName: name });
 };
 
 const metricScore = (report: AuditReport, id: string) => {
@@ -84,7 +43,7 @@ model stacked {
   use crate : prop.WoodenCrate { body = ${body}u; skeleton = prop.YardPropRig; skin = timber; }
 }`;
   const compiled = compileDirectoryDiskCached(
-    makeWorkspaceConfig('stacked', 'main.ashfox', [{ path: 'main.ashfox' }]),
+    modelWorkspaceConfig('stacked', 'stacked'),
     [{ path: 'assets/models/main.ashfox', source }],
     stdLibs,
   );

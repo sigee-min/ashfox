@@ -23,16 +23,11 @@ import { classifyRoomCell } from '../../src/compiler/structure/ops/octagon';
 import type { IntVec3 } from '../../src/project/structure/contract';
 import { showcaseEntryNames, sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 import { testStructureSource } from '../support/structuresource';
-const validator = require('gltf-validator');
+import { registerTest } from '../support/pending';
+import { assertValidGlb } from '../export/fixture';
+import { emptyMesh } from './harness';
 const rel = (owner: string, spec: string): string =>
   path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
-const emptyMesh: StructureProduct['bakedMesh'] = {
-  batches: [],
-  textures: {},
-  instances: [],
-  rawFaceCount: 0,
-  mergedQuadCount: 0,
-};
 const makeLighting = ([w, h, d]: readonly [
   number,
   number,
@@ -468,12 +463,7 @@ const testShowcaseEnvelopesAndGlb = async (): Promise<void> => {
     const bundle = await exportStructureGltfResolved(st, name, testStructureSource(name));
     const glb = bundle.files.find((f) => f.path === `${name}.glb`);
     assert.ok(glb?.kind === 'binary', `${name} missing .glb binary`);
-    const report = await validator.validateBytes(glb.data);
-    assert.equal(
-      report.issues.numErrors,
-      0,
-      `${name} gltf-validator errors: ${JSON.stringify(report.issues.messages)}`,
-    );
+    await assertValidGlb(glb.data, name);
   }
 };
 
@@ -486,10 +476,4 @@ const run = async (): Promise<void> => {
   console.log('ashfox exterior envelope integrity and showcase audit tests ok');
 };
 
-const pending = run().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
-(
-  globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] }
-).__ashfoxEngineTestPromises?.push(pending);
+registerTest(run());

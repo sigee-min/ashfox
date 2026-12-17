@@ -1,79 +1,16 @@
-import { eyePalette, eyeStamp, eyeFace } from '../support/eyes';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
+import { evaluateAssetQuality } from '../../src';
+import { eyeFace, eyePalette, eyeStamp } from '../support/eyes';
+import { compileAndAuditDirModel, compileDirModel, modelGate } from './harness';
 
-import {
-  compileDirectoryWorkspace,
-  evaluateAssetQuality,
-  virtualLibrarySpecifierFromPath,
-} from '../../src';
+const gripGate = (source: string) =>
+  modelGate(compileAndAuditDirModel(source, { name: 'audit-handgrip' }), 'handheld_grip_alignment');
 
-const repoRoot = path.resolve(__dirname, '../../../..');
-
-const loadStdLibs = (
-  dir = path.join(repoRoot, 'packages/library/std'),
-  rel = '',
-  out = new Map<string, string>(),
-): Map<string, string> => {
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    const next = rel ? `${rel}/${e.name}` : e.name;
-    const full = path.join(dir, e.name);
-    if (e.isDirectory()) loadStdLibs(full, next, out);
-    else if (e.isFile() && e.name.endsWith('.ashfox')) {
-      const spec = virtualLibrarySpecifierFromPath(`library/std/${next}`);
-      if (spec) out.set(spec, fs.readFileSync(full, 'utf8'));
-    }
-  }
-  return out;
-};
-
-const virtualLibs = loadStdLibs();
-
-const workspaceConfig = () => {
-  const packages = [
-    {
-      name: 'audit-handgrip',
-      root: 'assets/models',
-      manifest: {
-        format: 'ashfox-package',
-        version: 1,
-        dependencies: [],
-        entries: [{ name: 'main', path: 'main.ashfox' }],
-        modules: [],
-      },
-    },
-  ];
-  return JSON.stringify({
-    format: 'ashfox-workspace',
-    version: 1,
-    name: 'audit-handgrip',
-    packages,
-    include: ['assets/**/*.ashfox'],
-    ignore: [],
-    build: { directory: 'dist/build' },
-    exports: [],
-  });
-};
-
-const compileAndAudit = (source: string) => {
-  const res = compileDirectoryWorkspace(
-    workspaceConfig(),
-    [{ path: 'assets/models/main.ashfox', source }],
-    virtualLibs,
-  );
-  assert.equal(res.ok, true, res.ok ? '' : JSON.stringify(res.diagnostics));
-  const product = res.products[0];
-  assert.equal(product?.kind, 'model');
-  return evaluateAssetQuality({ model: product.model, telemetry: product.telemetry });
-};
-
-const gateResult = (source: string) => {
-  const report = compileAndAudit(source);
-  const gate = report.hardGates.find((g) => g.id === 'handheld_grip_alignment');
-  assert.ok(gate, 'missing handheld_grip_alignment gate');
-  return gate;
-};
+const boxes = (names: string, fill: string) =>
+  names
+    .split(' ')
+    .map((c) => `chart ${c} { layout = box; fill = ${fill}; }`)
+    .join(' ');
 
 const makeBipedModel = (opts: {
   readonly handFrame?: string;
@@ -83,17 +20,10 @@ const makeBipedModel = (opts: {
 model main {
   import "std/model/rig/biped" as biped;
   resource BodySkin : surface_contract {
-    chart hips { layout = box; coverage = opaque; }
-    chart waist { layout = box; coverage = opaque; }
-    chart chest { layout = box; coverage = opaque; }
-    chart neck { layout = box; coverage = opaque; }
-    chart head { layout = box; coverage = opaque; }
-    chart arm { layout = box; coverage = opaque; }
-    chart forearm { layout = box; coverage = opaque; }
-    chart hand { layout = box; coverage = opaque; }
-    chart leg { layout = box; coverage = opaque; }
-    chart shin { layout = box; coverage = opaque; }
-    chart foot { layout = box; coverage = opaque; }
+    ${'hips waist chest neck head arm forearm hand leg shin foot'
+      .split(' ')
+      .map((c) => `chart ${c} { layout = box; coverage = opaque; }`)
+      .join(' ')}
     material = opaque;
   }
   surface body_surf: BodySkin {
@@ -101,17 +31,21 @@ model main {
     texture atlas {
       density = 1; atlas = (128px, 128px); background = bg; background_alpha = 255;
       palette { ${eyePalette} bg = #101218; steel = (#485260, #788496, #adbacc); cloth = (#283850, #40587a, #6888b0); }
-      chart hips { layout = box; fill = cloth; pattern border { paint = steel; width = 1px; edges = all; } }
-      chart waist { layout = box; fill = cloth; pattern border { paint = steel; width = 1px; edges = all; } }
-      chart chest { layout = box; fill = cloth; pattern border { paint = steel; width = 1px; edges = all; } }
-      chart neck { layout = box; fill = cloth; pattern border { paint = steel; width = 1px; edges = all; } }
+      ${'hips waist chest neck leg shin foot'
+        .split(' ')
+        .map(
+          (c) =>
+            `chart ${c} { layout = box; fill = cloth; pattern border { paint = steel; width = 1px; edges = all; } }`,
+        )
+        .join(' ')}
       ${eyeStamp} chart head { layout = box; fill = cloth; pattern border { paint = steel; width = 1px; edges = all; } ${eyeFace(2, 3)} }
-      chart arm { layout = box; fill = steel; pattern border { paint = cloth; width = 1px; edges = all; } }
-      chart forearm { layout = box; fill = steel; pattern border { paint = cloth; width = 1px; edges = all; } }
-      chart hand { layout = box; fill = steel; pattern border { paint = cloth; width = 1px; edges = all; } }
-      chart leg { layout = box; fill = steel; pattern border { paint = cloth; width = 1px; edges = all; } }
-      chart shin { layout = box; fill = steel; pattern border { paint = cloth; width = 1px; edges = all; } }
-      chart foot { layout = box; fill = steel; pattern border { paint = cloth; width = 1px; edges = all; } }
+      ${'arm forearm hand'
+        .split(' ')
+        .map(
+          (c) =>
+            `chart ${c} { layout = box; fill = steel; pattern border { paint = cloth; width = 1px; edges = all; } }`,
+        )
+        .join(' ')}
     }
   }
   resource GunSkin : surface_contract {
@@ -132,13 +66,10 @@ model main {
     requires rig skeleton: biped.BipedRig;
     requires surface skin: BodySkin;
     provides socket main_hand: biped.HandGrip capacity = one;
-    bind bone root to skeleton.root; bind bone pelvis to skeleton.pelvis; bind bone spine to skeleton.spine;
-    bind bone chest to skeleton.chest; bind bone neck to skeleton.neck; bind bone head to skeleton.head;
-    bind bone left_arm to skeleton.left_arm; bind bone left_forearm to skeleton.left_forearm; bind bone left_hand to skeleton.left_hand;
-    bind bone right_arm to skeleton.right_arm; bind bone right_forearm to skeleton.right_forearm; bind bone right_hand to skeleton.right_hand;
-    bind bone weapon to skeleton.weapon;
-    bind bone left_leg to skeleton.left_leg; bind bone left_shin to skeleton.left_shin; bind bone left_foot to skeleton.left_foot;
-    bind bone right_leg to skeleton.right_leg; bind bone right_shin to skeleton.right_shin; bind bone right_foot to skeleton.right_foot;
+    ${'root pelvis spine chest neck head left_arm left_forearm left_hand right_arm right_forearm right_hand weapon left_leg left_shin left_foot right_leg right_shin right_foot'
+      .split(' ')
+      .map((b) => `bind bone ${b} to skeleton.${b};`)
+      .join(' ')}
     bind socket main_hand to bone weapon { frame { ${opts.handFrame ?? 'at = (0u, 0u, 1u); x_axis = (1,0,0); y_axis = (0,1,0); z_axis = (0,0,1);'} } }
     geometry {
       bone root {
@@ -204,199 +135,316 @@ model main {
   connect actor.main_hand -> wpn.grip;
 }`;
 
-// 1. Canonical grip centered in handle & palm passes
-const validWeapon = `
-  cube grip { grip_contact=true; at = (-1u, -2u, -1u); size = (2u, 4u, 2u); surface = skin.grip; }
-  cube receiver { at = (-1u, 2u, -8u); size = (2u, 3u, 10u); surface = skin.receiver; }
-`;
-assert.equal(gateResult(makeBipedModel({ weaponBlock: validWeapon })).passed, true);
+const testGripClearanceAndPosing = (): void => {
+  const validWeapon = `
+    cube grip { grip_contact=true; at = (-1u, -2u, -1u); size = (2u, 4u, 2u); surface = skin.grip; }
+    cube receiver { at = (-1u, 2u, -8u); size = (2u, 3u, 10u); surface = skin.receiver; }
+  `;
+  const longSword = `
+    cube grip { grip_contact=true; at = (-1u, -2u, -1u); size = (2u, 4u, 2u); surface = skin.grip; }
+    cube blade { at = (-1u, 2u, -1u); size = (2u, 12u, 2u); surface = skin.receiver; }
+  `;
+  const zeroDeltaPosMotion = `
+    motion pierce_test : biped.BipedRig {
+      duration = 1.0s; fps = 24; loop = loop; rest_relative = true;
+      track pelvis.position { key 0s = (0u, 0u, 0u) linear; key 1.0s = (0u, 0u, 0u) linear; }
+      track right_arm.rotation { key 0s = (18deg, 0deg, 0deg) linear; key 1.0s = (18deg, 0deg, 0deg) linear; }
+    }
+  `;
 
-// 2. Unaligned pistol grip (receiver at origin, grip 3u below) fails handheld_grip_alignment
-const offsetGripWeapon = `
-  cube receiver { at = (-1u, -2u, -8u); size = (2u, 2u, 10u); surface = skin.receiver; }
-  cube grip { grip_contact=true; at = (-1u, -5u, 1u); size = (2u, 3u, 2u); surface = skin.grip; }
-`;
-assert.equal(gateResult(makeBipedModel({ weaponBlock: offsetGripWeapon })).passed, false);
-
-// 3. Severe 90deg sideways socket roll fails handheld_grip_alignment
-assert.equal(
-  gateResult(
-    makeBipedModel({
-      handFrame: 'at = (0u, 0u, 1u); x_axis = (0,1,0); y_axis = (-1,0,0); z_axis = (0,0,1);',
-      weaponBlock: validWeapon,
-    }),
-  ).passed,
-  false,
-);
-
-// 4. Severe rest body-piercing weapon hold fails handheld_grip_alignment
-const piercingRestWeapon = `
-  cube grip { grip_contact=true; at = (-1u, -2u, -1u); size = (2u, 4u, 2u); surface = skin.grip; }
-  cube barrel { at = (-12u, 2u, -1u); size = (13u, 2u, 2u); surface = skin.receiver; }
-`;
-assert.equal(gateResult(makeBipedModel({ weaponBlock: piercingRestWeapon })).passed, false);
-
-// 5. Severe mid-motion body-piercing hold fails handheld_grip_alignment
-const piercingMotion = `
-  motion pierce_test : biped.BipedRig {
-    duration = 1.0s; fps = 24; loop = loop; rest_relative = true;
-    track right_arm.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.5s = (0deg, 0deg, -70deg) smooth; key 1.0s = (0deg, 0deg, 0deg) smooth; }
-    track weapon.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.5s = (0deg, 0deg, 0deg) smooth; key 1.0s = (0deg, 0deg, 0deg) smooth; }
+  const cases: readonly {
+    readonly label: string;
+    readonly opts: Parameters<typeof makeBipedModel>[0];
+    readonly expected: boolean;
+  }[] = [
+    { label: 'canonical grip', opts: { weaponBlock: validWeapon }, expected: true },
+    {
+      label: 'offset pistol grip',
+      opts: {
+        weaponBlock: `cube receiver { at = (-1u, -2u, -8u); size = (2u, 2u, 10u); surface = skin.receiver; } cube grip { grip_contact=true; at = (-1u, -5u, 1u); size = (2u, 3u, 2u); surface = skin.grip; }`,
+      },
+      expected: false,
+    },
+    {
+      label: '90deg sideways socket roll',
+      opts: {
+        handFrame: 'at = (0u, 0u, 1u); x_axis = (0,1,0); y_axis = (-1,0,0); z_axis = (0,0,1);',
+        weaponBlock: validWeapon,
+      },
+      expected: false,
+    },
+    {
+      label: 'rest body-piercing barrel',
+      opts: {
+        weaponBlock: `cube grip { grip_contact=true; at = (-1u, -2u, -1u); size = (2u, 4u, 2u); surface = skin.grip; } cube barrel { at = (-12u, 2u, -1u); size = (13u, 2u, 2u); surface = skin.receiver; }`,
+      },
+      expected: false,
+    },
+    {
+      label: 'mid-motion smooth body-piercing swing',
+      opts: {
+        weaponBlock: longSword,
+        motionBlock: `motion pierce_test : biped.BipedRig { duration = 1.0s; fps = 24; loop = loop; rest_relative = true; track right_arm.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.5s = (0deg, 0deg, -70deg) smooth; key 1.0s = (0deg, 0deg, 0deg) smooth; } track weapon.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.5s = (0deg, 0deg, 0deg) smooth; key 1.0s = (0deg, 0deg, 0deg) smooth; } }`,
+      },
+      expected: false,
+    },
+    {
+      label: 'diagonal 45deg inward blade swing',
+      opts: {
+        weaponBlock: longSword,
+        motionBlock: `motion pierce_test : biped.BipedRig { duration = 1.0s; fps = 24; loop = loop; rest_relative = true; track right_arm.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.5s = (25deg, 0deg, -45deg) smooth; key 1.0s = (0deg, 0deg, 0deg) smooth; } }`,
+      },
+      expected: false,
+    },
+    {
+      label: 'zero delta position preserves rest-local translation',
+      opts: { weaponBlock: validWeapon, motionBlock: zeroDeltaPosMotion },
+      expected: true,
+    },
+    {
+      label: 'linear-only piercing swing',
+      opts: {
+        weaponBlock: longSword,
+        motionBlock: `motion pierce_test : biped.BipedRig { duration = 1.0s; fps = 24; loop = loop; rest_relative = true; track right_arm.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.5s = (0deg, 0deg, -70deg) linear; key 1.0s = (0deg, 0deg, 0deg) linear; } }`,
+      },
+      expected: false,
+    },
+    {
+      label: 'SAT torso-bridging spear shaft',
+      opts: {
+        weaponBlock: `cube grip { grip_contact=true; at = (-1u, -2u, -1u); size = (2u, 4u, 2u); surface = skin.grip; } cube spear_shaft { at = (-8u, 2u, -1u); size = (40u, 2u, 2u); surface = skin.receiver; }`,
+      },
+      expected: false,
+    },
+    {
+      label: 'brief off-grid strike',
+      opts: {
+        weaponBlock: longSword,
+        motionBlock: `motion pierce_test : biped.BipedRig { duration = 1.0s; fps = 30; loop = once; rest_relative = true; track right_arm.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.06s = (0deg, 0deg, -70deg) linear; key 0.12s = (0deg, 0deg, 0deg) linear; key 1.0s = (0deg, 0deg, 0deg) linear; } }`,
+      },
+      expected: false,
+    },
+  ];
+  for (const { label, opts, expected } of cases) {
+    assert.equal(gripGate(makeBipedModel(opts)).passed, expected, label);
   }
-`;
-const longSword = `
-  cube grip { grip_contact=true; at = (-1u, -2u, -1u); size = (2u, 4u, 2u); surface = skin.grip; }
-  cube blade { at = (-1u, 2u, -1u); size = (2u, 12u, 2u); surface = skin.receiver; }
-`;
-assert.equal(
-  gateResult(makeBipedModel({ weaponBlock: longSword, motionBlock: piercingMotion })).passed,
-  false,
-);
 
-// 5b. Diagonal 45deg inward blade swing fails handheld_grip_alignment via OBB basis columns
-const diagonalPierceMotion = `
-  motion pierce_test : biped.BipedRig {
-    duration = 1.0s; fps = 24; loop = loop; rest_relative = true;
-    track right_arm.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.5s = (25deg, 0deg, -45deg) smooth; key 1.0s = (0deg, 0deg, 0deg) smooth; }
-  }
-`;
-assert.equal(
-  gateResult(
-    makeBipedModel({
-      weaponBlock: longSword,
-      motionBlock: diagonalPierceMotion,
-    }),
-  ).passed,
-  false,
-);
-
-// 5c. Constant zero delta position track preserves bone rest-local translation
-const zeroDeltaPosMotion = `
-  motion pierce_test : biped.BipedRig {
-    duration = 1.0s; fps = 24; loop = loop; rest_relative = true;
-    track pelvis.position { key 0s = (0u, 0u, 0u) linear; key 1.0s = (0u, 0u, 0u) linear; }
-    track right_arm.rotation { key 0s = (18deg, 0deg, 0deg) linear; key 1.0s = (18deg, 0deg, 0deg) linear; }
-  }
-`;
-assert.equal(
-  gateResult(
-    makeBipedModel({
-      weaponBlock: validWeapon,
-      motionBlock: zeroDeltaPosMotion,
-    }),
-  ).passed,
-  true,
-);
-
-// 5d. Animated weapon scale expanding OBB into core body fails handheld_grip_alignment
-const compiledValid = compileDirectoryWorkspace(
-  workspaceConfig(),
-  [{ path: 'assets/models/main.ashfox', source: makeBipedModel({ weaponBlock: validWeapon }) }],
-  virtualLibs,
-);
-assert.equal(compiledValid.ok, true);
-if (compiledValid.ok && compiledValid.products[0]?.kind === 'model') {
-  const prod = compiledValid.products[0];
+  // Animated weapon scale expanding OBB into core body fails; rotated rest-pose ancestor passes.
+  const prod = compileDirModel(makeBipedModel({ weaponBlock: validWeapon }), {
+    name: 'audit-handgrip',
+  });
   const weaponBoneId = prod.telemetry?.sockets?.[0]?.boneId;
   const rootBone = Object.values(prod.model.scene.nodes).find(
     (n): n is Extract<typeof n, { kind: 'bone' }> => n.kind === 'bone' && n.parentId === null,
   );
   assert.ok(weaponBoneId && rootBone);
-  const scaledModel = {
-    ...prod.model,
-    animations: {
-      scale_clip: {
-        id: 'scale_clip',
-        name: 'scale_clip',
-        durationSeconds: 1,
-        loop: 'loop' as const,
-        fps: 24,
-        channels: {
-          scale_ch: {
-            id: 'scale_ch',
-            targetNodeId: weaponBoneId,
-            property: 'scale' as const,
-            keys: [
-              {
-                id: 'k0',
-                timeSeconds: 0,
-                value: [1, 1, 1] as const,
-                interpolation: 'linear' as const,
+  const scaledGate = modelGate(
+    evaluateAssetQuality({
+      model: {
+        ...prod.model,
+        animations: {
+          scale_clip: {
+            id: 'scale_clip',
+            name: 'scale_clip',
+            durationSeconds: 1,
+            loop: 'loop',
+            fps: 24,
+            channels: {
+              scale_ch: {
+                id: 'scale_ch',
+                targetNodeId: weaponBoneId,
+                property: 'scale',
+                keys: [
+                  { id: 'k0', timeSeconds: 0, value: [1, 1, 1], interpolation: 'linear' },
+                  { id: 'k1', timeSeconds: 0.5, value: [8, 8, 8], interpolation: 'linear' },
+                  { id: 'k2', timeSeconds: 1, value: [1, 1, 1], interpolation: 'linear' },
+                ],
               },
-              {
-                id: 'k1',
-                timeSeconds: 0.5,
-                value: [8, 8, 8] as const,
-                interpolation: 'linear' as const,
-              },
-              {
-                id: 'k2',
-                timeSeconds: 1,
-                value: [1, 1, 1] as const,
-                interpolation: 'linear' as const,
-              },
-            ],
+            },
+            triggers: {},
+            cues: [],
           },
         },
-        triggers: {},
-        cues: [],
       },
-    },
-  };
-  const scaledGate = evaluateAssetQuality({
-    model: scaledModel,
-    telemetry: prod.telemetry,
-  }).hardGates.find((g) => g.id === 'handheld_grip_alignment');
-  assert.equal(scaledGate?.passed, false, scaledGate?.message);
+      telemetry: prod.telemetry,
+    }),
+    'handheld_grip_alignment',
+  );
+  assert.equal(scaledGate.passed, false, scaledGate.message);
 
-  // 5e. Socket under rotated rest-pose ancestor uses rest-world position (not untransformed bind pivot)
-  const rotatedRootScene = {
-    ...prod.model.scene,
-    nodes: {
-      ...prod.model.scene.nodes,
-      [rootBone.id]: {
-        ...rootBone,
-        transform: { ...rootBone.transform, rotation: [0, 0, 90] as const },
+  const rotatedGate = modelGate(
+    evaluateAssetQuality({
+      model: {
+        ...prod.model,
+        scene: {
+          ...prod.model.scene,
+          nodes: {
+            ...prod.model.scene.nodes,
+            [rootBone.id]: {
+              ...rootBone,
+              transform: { ...rootBone.transform, rotation: [0, 0, 90] },
+            },
+          },
+        },
       },
-    },
-  };
-  const rotatedGate = evaluateAssetQuality({
-    model: { ...prod.model, scene: rotatedRootScene },
-    telemetry: prod.telemetry,
-  }).hardGates.find((g) => g.id === 'handheld_grip_alignment');
-  assert.equal(rotatedGate?.passed, true, rotatedGate?.message);
-}
+      telemetry: prod.telemetry,
+    }),
+    'handheld_grip_alignment',
+  );
+  assert.equal(rotatedGate.passed, true, rotatedGate.message);
 
-// 5f-h. Linear-only tracks, SAT torso bridge, and brief off-grid strikes still caught
-for (const opts of [
-  {
-    weaponBlock: longSword,
-    motionBlock: `motion pierce_test : biped.BipedRig { duration = 1.0s; fps = 24; loop = loop; rest_relative = true; track right_arm.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.5s = (0deg, 0deg, -70deg) linear; key 1.0s = (0deg, 0deg, 0deg) linear; } }`,
-  },
-  {
-    weaponBlock: `cube grip { grip_contact=true; at = (-1u, -2u, -1u); size = (2u, 4u, 2u); surface = skin.grip; } cube spear_shaft { at = (-8u, 2u, -1u); size = (40u, 2u, 2u); surface = skin.receiver; }`,
-  },
-  {
-    weaponBlock: longSword,
-    motionBlock: `motion pierce_test : biped.BipedRig { duration = 1.0s; fps = 30; loop = once; rest_relative = true; track right_arm.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.06s = (0deg, 0deg, -70deg) linear; key 0.12s = (0deg, 0deg, 0deg) linear; key 1.0s = (0deg, 0deg, 0deg) linear; } }`,
-  },
-]) {
-  assert.equal(gateResult(makeBipedModel(opts)).passed, false);
-}
+  // Skeleton mismatch moves socket away from hand solid.
+  for (const [rig, expected] of [
+    ['BipedSkeleton', true],
+    ['DwarfBipedSkeleton', false],
+  ] as const) {
+    const source = makeBipedModel({
+      weaponBlock: validWeapon,
+      motionBlock: zeroDeltaPosMotion,
+    }).replace('biped.BipedSkeleton', `biped.${rig}`);
+    const gate = gripGate(source);
+    assert.equal(gate.passed, expected, `${rig}: ${gate.message}`);
+    if (!expected) assert.match(gate.message, /from hand solid/);
+  }
+};
 
-// 6. A fixed body mesh should pass on its own skeleton and fail when
-// different arm lengths move the socket away from the same hand geometry.
-for (const [rig, expected] of [
-  ['BipedSkeleton', true],
-  ['DwarfBipedSkeleton', false],
-] as const) {
-  const source = makeBipedModel({
-    weaponBlock: validWeapon,
-    motionBlock: zeroDeltaPosMotion,
-  }).replace('biped.BipedSkeleton', 'biped.' + rig);
-  const gate = gateResult(source);
-  assert.equal(gate.passed, expected, rig + ': ' + gate.message);
-  if (!expected) assert.match(gate.message, /from hand solid/);
-}
+const testCanonicalNegZAxis = (): void => {
+  const standaloneStaff = (dirSign: 1 | -1) => `ashfox 1
+model main {
+  import "std/model/weapon/staff" as stf;
+  import "std/model/rig/biped" as biped;
+  settings { density = 16; forward = north; profile = prop; }
+  resource R : rig_contract { joint root { parent = none; role = root; channels = rotation; } socket grip: biped.HandGrip { joint = root; capacity = one; } anchor tip { joint = root; offset = (0u, 0u, ${dirSign * 16}u); } }
+  skeleton S : R { bind root { parent_origin = (0u, 0u, 0u); } }
+  skeleton = S;
+  surface skin: stf.MageStaffSurface { material = double; texture atlas { density = 2; atlas = (128px, 128px); background = bg; background_alpha = 255; palette { bg = #101218; tone = (#3c4252, #6f7991, #abb6cf); } ${boxes('shaft wrap ferrule cradle orb ring', 'tone')} } }
+  component Body {
+    requires rig s: R; requires surface u: stf.MageStaffSurface;
+    bind bone root to s.root;
+    geometry { bone root {
+      cube handle { at = (-1u, -1u, -2u); size = (2u, 2u, 4u); surface = u.wrap; }
+      cube ferrule { at = (-1u, -1u, ${dirSign === -1 ? 2 : -4}u); size = (2u, 2u, 2u); surface = u.ferrule; }
+      cube shaft { at = (-1u, -1u, ${dirSign === -1 ? -10 : 2}u); size = (2u, 2u, 8u); surface = u.shaft; }
+      cube ring { at = (-1u, -1u, ${dirSign === -1 ? -12 : 10}u); size = (2u, 2u, 2u); surface = u.ring; }
+      cube cradle { at = (-1u, -1u, ${dirSign === -1 ? -14 : 12}u); size = (2u, 2u, 2u); surface = u.cradle; }
+      cube head { at = (-2u, -2u, ${dirSign === -1 ? -18 : 14}u); size = (4u, 4u, 4u); surface = u.orb; }
+    } }
+  }
+  use main : Body { s = R; u = skin; }
+}`;
+  assert.equal(gripGate(standaloneStaff(-1)).passed, true, '-Z standalone staff passes');
+  assert.equal(gripGate(standaloneStaff(1)).passed, false, '+Z standalone staff fails');
 
-console.log('handheld grip and weapon clearance audit checks passed');
+  const viaHook = (sign: number) =>
+    standaloneStaff(-1)
+      .replace('import "std/model/rig/biped" as biped;', 'import "std/core/hook/combat" as hooks;')
+      .replace('socket grip: biped.HandGrip { joint = root; capacity = one; }', '')
+      .replace(
+        'skeleton = S;',
+        `skeleton = S; anchor opal : hooks.WeaponGripAnchor { bone = root; at = (0u,0u,0u); normal = (0,0,${sign}); }`,
+      );
+  assert.equal(gripGate(viaHook(1)).passed, true);
+  assert.equal(gripGate(viaHook(-1)).passed, false);
+  assert.throws(() => gripGate(viaHook(0)), /nonzero axis/);
+
+  const rotatedGripStaff = (mode: 'modelNegZ' | 'gripNegZ') => `ashfox 1
+model main {
+  import "std/model/weapon/staff" as stf;
+  import "std/model/rig/biped" as biped;
+  settings { density = 16; forward = north; profile = prop; }
+  resource R : rig_contract {
+    joint root { parent = none; role = root; channels = rotation; }
+    socket grip: biped.HandGrip { joint = root; capacity = one; frame { at = (0u, 0u, 0u); x_axis = (1, 0, 0); y_axis = (0, 0, -1); z_axis = (0, 1, 0); } }
+    anchor tip { joint = root; offset = ${mode === 'gripNegZ' ? '(0u, -16u, 0u)' : '(0u, 0u, -16u)'}; }
+  }
+  skeleton S : R { bind root { parent_origin = (0u, 4u, 0u); frame { x_axis = (0, 0, 1); y_axis = (0, 1, 0); z_axis = (-1, 0, 0); } } }
+  skeleton = S;
+  surface skin: stf.MageStaffSurface { material = double; texture atlas { density = 2; atlas = (128px, 128px); background = bg; background_alpha = 255; palette { bg = #101218; tone = (#3c4252, #6f7991, #abb6cf); } ${boxes('shaft wrap ferrule cradle orb ring', 'tone')} } }
+  component Body {
+    requires rig s: R; requires surface u: stf.MageStaffSurface;
+    bind bone root to s.root;
+    geometry { bone root {
+      cube handle { at = (-1u, -1u, -1u); size = (2u, 2u, 2u); surface = u.wrap; }
+      cube ferrule { at = ${mode === 'gripNegZ' ? '(-1u, 1u, -1u)' : '(-1u, -1u, 1u)'}; size = (2u, 2u, 2u); surface = u.ferrule; }
+      cube shaft { at = ${mode === 'gripNegZ' ? '(-1u, -10u, -1u); size = (2u, 9u, 2u)' : '(-1u, -1u, -10u); size = (2u, 2u, 9u)'}; surface = u.shaft; }
+      cube ring { at = ${mode === 'gripNegZ' ? '(-1u, -12u, -1u)' : '(-1u, -1u, -12u)'}; size = (2u, 2u, 2u); surface = u.ring; }
+      cube cradle { at = ${mode === 'gripNegZ' ? '(-1u, -14u, -1u)' : '(-1u, -1u, -14u)'}; size = (2u, 2u, 2u); surface = u.cradle; }
+      cube head { at = ${mode === 'gripNegZ' ? '(-2u, -18u, -2u)' : '(-2u, -2u, -18u)'}; size = (4u, 4u, 4u); surface = u.orb; }
+    } }
+  }
+  use main : Body { s = R; u = skin; }
+}`;
+  assert.equal(gripGate(rotatedGripStaff('modelNegZ')).passed, false);
+  assert.equal(gripGate(rotatedGripStaff('gripNegZ')).passed, true);
+
+  const wpnSurf = `resource WpnSurf : surface_contract { chart body { layout = box; coverage = opaque; } chart tip { layout = box; coverage = opaque; } material = double; } surface wpn_s: WpnSurf { material = double; texture atlas { density = 2; atlas = (128px, 128px); background = bg; background_alpha = 255; palette { bg = #101218; wood = (#4a3020, #7a5238, #a87656); } chart body { layout = box; fill = wood; } chart tip { layout = box; fill = wood; } } }`;
+  const humanSurfs = `surface body_surf: body_kit.HumanBodySurface { material = double; texture atlas { density = 2; atlas = (128px, 128px); background = bg; background_alpha = 255; palette { bg = #101218; tone = (#3c4252, #6f7991, #abb6cf); } ${boxes('pelvis belt waist chest chest_detail shoulder neck head jaw brow ear upper_arm forearm hand thumb thigh shin boot_cuff boot sole', 'tone')} } }
+  surface face_s: body_kit.HumanFaceSurface { material = cutout; texture atlas { density = 2; atlas = (128px, 128px); background = bg; background_alpha = 0; palette { bg = #000000; glint = ramp(#e1dec4, warm); ink = (#101218, #20242c, #303642); } ${'neutral blink happy angry hurt'
+    .split(' ')
+    .map(
+      (c) =>
+        `chart ${c} { layout = flat; mask { rect full { at = (0px, 0px); size = (6px, 4px); } } fill = ink; pattern border { paint = glint; width = 1px; edges = top; } }`,
+    )
+    .join(' ')} } }`;
+  const wpnComp = (name: string, body: string) =>
+    `component ${name} { requires surface skin: WpnSurf; requires socket grip: biped.HandGrip; bind socket grip to bone root { frame { at = (0u, 0u, 0u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } } geometry { bone root { ${body} } } }`;
+
+  for (const [label, comp, imp, motions, wpn] of [
+    [
+      'biped bow',
+      wpnComp(
+        'TestBow',
+        `cube riser { at = (-1u, -4u, -1u); size = (2u, 8u, 2u); surface = skin.body; } cube arrow { at = (-0.5u, -0.5u, -12u); size = (1u, 1u, 12u); surface = skin.tip; }`,
+      ),
+      'import "std/model/motion/humanoid/bow" as archery;',
+      'archery.biped_bow_draw, archery.biped_bow_aim_hold, archery.biped_bow_release',
+      'use w : TestBow { skin = wpn_s; } connect body.off_hand -> w.grip;',
+    ],
+    [
+      'biped crossbow',
+      wpnComp(
+        'TestCrossbow',
+        `cube stock { at = (-0.5u, -0.5u, -10u); size = (1u, 1u, 11u); surface = skin.body; } cube prod { at = (-6u, 0u, -9u); size = (12u, 1u, 1u); surface = skin.tip; }`,
+      ),
+      'import "std/model/motion/humanoid/crossbow" as archery;',
+      'archery.biped_crossbow_aim, archery.biped_crossbow_fire, archery.biped_crossbow_reload',
+      'use w : TestCrossbow { skin = wpn_s; } connect body.main_hand -> w.grip;',
+    ],
+  ] as const) {
+    const g = gripGate(
+      `ashfox 1\nmodel main { import "std/model/rig/biped" as biped; import "std/model/anatomy/human_body" as body_kit; ${imp} ${humanSurfs} ${wpnSurf} ${comp} settings { density = 16; forward = north; profile = creature; } skeleton = biped.BipedSkeleton; motions = [${motions}]; use body : body_kit.HumanBody { skeleton = biped.BipedRig; skin = body_surf; face_surf = face_s; } ${wpn} }`,
+    );
+    assert.equal(g.passed, true, `${label} failed: ${g.message}`);
+  }
+
+  const staffComp = wpnComp(
+    'TestStaff',
+    `cube shaft { at = (-0.5u, -0.5u, -14u); size = (1u, 1u, 24u); surface = skin.body; } cube orb { at = (-1.5u, -1.5u, -19u); size = (3u, 3u, 3u); surface = skin.tip; }`,
+  );
+  for (const [xDeg, expected] of [
+    [65, true],
+    [-125, false],
+  ] as const) {
+    const src = `ashfox 1
+model main {
+  import "std/model/rig/biped" as biped;
+  import "std/model/anatomy/human_body" as body_kit;
+  ${humanSurfs} ${wpnSurf} ${staffComp}
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = biped.BipedSkeleton;
+  motion staff_cast : biped.BipedRig {
+    purpose = aim; duration = 0.6s; fps = 24; loop = once; rest_relative = true;
+    track right_arm.rotation { key 0s = (${xDeg}deg, 0deg, 0deg) smooth; key 0.6s = (${xDeg}deg, 0deg, 0deg) smooth; }
+  }
+  motions = [staff_cast];
+  use body : body_kit.HumanBody { skeleton = biped.BipedRig; skin = body_surf; face_surf = face_s; }
+  use staff : TestStaff { skin = wpn_s; }
+  connect body.main_hand -> staff.grip;
+}`;
+    assert.equal(gripGate(src).passed, expected, `staff_cast ${xDeg}deg`);
+  }
+};
+
+testGripClearanceAndPosing();
+testCanonicalNegZAxis();
+console.log('handheld grip, clearance and canonical -Z axis audit checks passed');

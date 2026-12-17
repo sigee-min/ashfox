@@ -16,6 +16,13 @@ import {
 import { registeredExportCompatibilityEntries } from '../../src/export/compatibility';
 import { exportPresetForProfile } from '../../src/export/compatibility';
 import type { ExportTargetId as ContractExportTargetId } from '../../src/export/contract';
+import { ProjectExportError } from '../../src/export/contract';
+import { adaptProjectForExport } from '../../src/export/adapter';
+import {
+  assertValidatedExportTargetDocument,
+  validateExportTarget,
+} from '../../src/export/pipeline/validate';
+import { exportProject } from './fixture';
 
 type AssertExact<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never;
 
@@ -123,5 +130,56 @@ assert.throws(
   /exactly one target/u,
   'A retired second selector argument must fail instead of being ignored.',
 );
+
+// Target preset validation rejects non-canonical documents and mismatched profiles.
+{
+  const project = exportProject(undefined, 'target-preset');
+  const adapter = { target: 'glb', modelPath: 'target_preset' } as const;
+  const glb = adaptProjectForExport(project.document, adapter);
+  const target = { profileId: 'gltf.2', errorMessage: 'Invalid target.' } as const;
+  const unknown = { ...glb.formatProfile, id: 'unregistered' };
+  assert.throws(
+    // @ts-expect-error Exercise the runtime boundary with an unregistered profile.
+    () => exportPresetForProfile(unknown),
+    {
+      name: 'ExportTargetContractError',
+      code: 'export.target_contract_invalid',
+      path: 'formatProfile.id',
+    },
+  );
+  for (const input of [
+    glb,
+    Object.defineProperty({ ...project.document }, 'formatProfile', { value: glb.formatProfile }),
+    { ...glb, formatProfile: unknown },
+    { ...project.document, deliveryAdaptation: undefined },
+    {
+      ...project.document,
+      textures: Object.fromEntries(
+        Object.entries(project.document.textures).map(([id, t]) => [
+          id,
+          { ...t, minecraft: undefined },
+        ]),
+      ),
+    },
+  ]) {
+    assert.throws(() => validateExportTarget(input, adapter, target), /canonical project/);
+    assert.throws(() => adaptProjectForExport(input, adapter), /canonical project/);
+  }
+  const { validation: validated } = validateExportTarget(project.document, adapter, target);
+  assertValidatedExportTargetDocument(validated.document, 'glb');
+  assert.throws(
+    () =>
+      validateExportTarget(project.document, adapter, {
+        ...target,
+        profileId: 'minecraft.bedrock',
+      }),
+    (error) => {
+      assert.ok(error instanceof ProjectExportError);
+      assert.equal(error.message, target.errorMessage);
+      assert.deepEqual(error.findings, validated.findings);
+      return true;
+    },
+  );
+}
 
 console.log('export compatibility single authority ok');

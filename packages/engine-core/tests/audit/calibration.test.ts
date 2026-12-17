@@ -1,49 +1,15 @@
-import { eyePalette, eyeStamp, eyeFace } from '../support/eyes';
 import assert from 'node:assert/strict';
-
 import { evaluateAssetQuality, type AssetQualityProfile, type AuditReport } from '../../src';
 import { compileDirectoryWorkspace } from '../support/camera';
+import { eyeFace, eyePalette, eyeStamp } from '../support/eyes';
 import { showcaseEntryNames, sliceShowcaseWorkspaceCached } from '../support/showcasecache';
+import { compileAndAuditDirModel, modelWorkspaceConfig } from './harness';
 
-const workspaceConfig = (): string =>
-  JSON.stringify({
-    format: 'ashfox-workspace',
-    version: 1,
-    name: 'audit-cal',
-    packages: [
-      {
-        name: 'audit-cal',
-        root: 'assets/models',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          dependencies: [],
-          entries: [{ name: 'main', path: 'main.ashfox' }],
-          modules: [],
-        },
-      },
-    ],
-    include: ['assets/**/*.ashfox'],
-    ignore: [],
-    build: { directory: 'dist/build' },
-    exports: [],
-  });
-
+const workspaceConfig = () => modelWorkspaceConfig('audit-cal');
 const compileAndAudit = (
   source: string,
-  options?: {
-    readonly profile?: AssetQualityProfile;
-    readonly threshold?: number;
-  },
-): AuditReport => {
-  const compiled = compileDirectoryWorkspace(workspaceConfig(), [
-    { path: 'assets/models/main.ashfox', source },
-  ]);
-  assert.equal(compiled.ok, true, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
-  const product = compiled.products[0];
-  assert.equal(product?.kind, 'model');
-  return evaluateAssetQuality({ model: product.model, telemetry: product.telemetry }, options);
-};
+  options?: { readonly profile?: AssetQualityProfile; readonly threshold?: number },
+): AuditReport => compileAndAuditDirModel(source, { name: 'audit-cal', auditOptions: options });
 
 const lv0Source = (): string => `ashfox 1
 model main {

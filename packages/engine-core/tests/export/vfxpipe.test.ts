@@ -15,9 +15,17 @@ import {
   compileVfxRecipe,
   emitVfxGlb,
   encodeCanonicalPng,
+  inspectGlbPerformance,
+  parseGlbContainer,
   rasterizeCanonicalTexture,
 } from '../../src';
+import { clipTrackToClipStart } from '../../src/export/targets/gltf/vfx/clipStart';
+import { VFX_UNIT_SCALE, type VfxEmitterSpec, type VfxRecipe } from '../../src/vfx/contract';
+import { vfxClipSpans, vfxParticleLifeAt } from '../../src/vfx/particleLife';
+import { registerTest } from '../support/pending';
+import { compileShowcaseVfxRecipesCached } from '../support/showcasecache';
 import { assertGlbWindingMatchesNormals, assertWindingMatchesNormals } from '../support/winding';
+import { assertValidGlb, parseGlbJson } from './fixture';
 import { srgbFromHex, toLinear, linearChannelToSrgb } from '../../src/textures/colorSpace';
 
 // 1. Verify 8-bit soft-alpha raster + PNG roundtrip
@@ -336,4 +344,285 @@ world island {
 };
 runMixed();
 
-console.log('vfx end-to-end pipeline ok');
+// VFX clip-start wrapping & non-negative sampler inputs + loop t=0 evaluator parity.
+const testVfxClipWrapping = (): void => {
+  const near = (a: number, b: number, what: string) =>
+    assert.ok(Math.abs(a - b) < 1e-5, `${what}: ${a} vs ${b}`);
+  assert.deepEqual(
+    clipTrackToClipStart([-1, 1, 2], [0, 0, 0, 4, 2, 0, 8, 8, 8], 3, 'LINEAR', false),
+    {
+      times: [0, 1, 2],
+      values: [2, 1, 0, 4, 2, 0, 8, 8, 8],
+    },
+  );
+  assert.deepEqual(
+    clipTrackToClipStart([-2, -1, 0.5], [1, 1, 1, 0, 0, 0, 1, 1, 1], 3, 'STEP', false),
+    {
+      times: [0, 0.5],
+      values: [0, 0, 0, 1, 1, 1],
+    },
+  );
+  assert.deepEqual(clipTrackToClipStart([-3, -1], [1, 1, 1, 5, 5, 5], 3, 'LINEAR', false), {
+    times: [0],
+    values: [5, 5, 5],
+  });
+  assert.deepEqual(
+    clipTrackToClipStart([-1, 0, 1], [9, 9, 9, 3, 3, 3, 1, 1, 1], 3, 'LINEAR', false),
+    {
+      times: [0, 1],
+      values: [3, 3, 3, 1, 1, 1],
+    },
+  );
+  const half = Math.SQRT1_2;
+  assert.deepEqual(
+    clipTrackToClipStart([-1, 1], [0, 0, 0, 1, 0, half, 0, half], 4, 'LINEAR', false).times,
+    [0, 1],
+  );
+  const slerped = clipTrackToClipStart([-1, 1], [0, 0, 0, 1, 0, 1, 0, 0], 4, 'LINEAR', true);
+  near(slerped.values[1]!, half, 'slerp y');
+  near(slerped.values[3]!, half, 'slerp w');
+  const kept = [0.2, 1];
+  assert.equal(clipTrackToClipStart(kept, [1, 1, 1, 2, 2, 2], 3, 'STEP', false).times, kept);
+
+  const loop = { durationSeconds: 1, loop: 'loop' } as const;
+  const late = vfxClipSpans(1.2, 1.4, loop);
+  assert.equal(late.length, 1);
+  near(late[0]![0], 0.2, 'late start');
+  near(late[0]![1], 0.4, 'late end');
+  const seam = vfxClipSpans(0.8, 1.3, loop);
+  assert.equal(seam.length, 2);
+  near(seam[0]![0], 0, 'seam start');
+  near(seam[0]![1], 0.3, 'seam end');
+
+  const base = Object.values(compileShowcaseVfxRecipesCached()).find((r) => r.emitters.length > 0)!;
+  const emitter: VfxEmitterSpec = {
+    ...base.emitters[0]!,
+    startTime: 0.3,
+    endTime: 1,
+    lifeMin: 0.5,
+    lifeMax: 0.9,
+    speedMin: 12,
+    speedMax: 20,
+    count: 32,
+  };
+  const recipe: VfxRecipe = { ...base, loop: 'loop', durationSeconds: 1, emitters: [emitter] };
+  const compiled = compileVfxRecipe(recipe);
+  const burst = compiled.particleBursts[0]!;
+  const clip = { durationSeconds: recipe.durationSeconds, loop: recipe.loop };
+  const early = burst.tracks.filter((t) => vfxParticleLifeAt(t, 0, clip) !== undefined);
+  assert.ok(early.length > 0);
+  const parsed = parseGlbContainer<{
+    accessors: {
+      bufferView: number;
+      byteOffset?: number;
+      count: number;
+      type: string;
+      min: number[];
+    }[];
+    bufferViews: { byteOffset?: number; byteStride?: number }[];
+    animations: { samplers: { input: number }[] }[];
+    materials: { name: string; extras: { ashfoxEffect: { pixels: number[] } } }[];
+    skins?: unknown;
+  }>(emitVfxGlb(compiled))!;
+  const view = new DataView(
+    parsed.binChunk.buffer,
+    parsed.binChunk.byteOffset,
+    parsed.binChunk.byteLength,
+  );
+  const floats = (index: number): number[] => {
+    const acc = parsed.gltf.accessors[index]!;
+    const bv = parsed.gltf.bufferViews[acc.bufferView]!;
+    const width = { SCALAR: 1, VEC3: 3, VEC4: 4 }[acc.type as 'SCALAR' | 'VEC3' | 'VEC4'];
+    const start = (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0);
+    const stride = bv.byteStride ?? width * 4;
+    const out: number[] = [];
+    for (let i = 0; i < acc.count; i += 1)
+      for (let c = 0; c < width; c += 1)
+        out.push(view.getFloat32(start + i * stride + c * 4, true));
+    return out;
+  };
+  for (const sampler of parsed.gltf.animations[0]!.samplers) {
+    assert.ok(parsed.gltf.accessors[sampler.input]!.min[0]! >= 0);
+    assert.ok(floats(sampler.input).every((t) => t >= 0));
+  }
+  const evalPos = (times: readonly number[], values: readonly (readonly number[])[], t: number) => {
+    if (t <= times[0]!) return values[0]!;
+    for (let i = 0; i < times.length - 1; i += 1) {
+      if (t > times[i + 1]!) continue;
+      const u = (t - times[i]!) / (times[i + 1]! - times[i]!);
+      return values[i]!.map((v, c) => v + (values[i + 1]![c]! - v) * u);
+    }
+    return values[values.length - 1]!;
+  };
+  const data = parsed.gltf.materials.find((m) => m.name === 'vfx_burst_' + burst.id)!.extras
+    .ashfoxEffect.pixels;
+  assert.equal(data[0], clip.durationSeconds);
+  assert.equal(data[1], clip.durationSeconds);
+  assert.equal(data[3], VFX_UNIT_SCALE);
+  assert.equal(data[2], burst.paletteColors.length);
+  assert.equal(parsed.gltf.skins, undefined);
+  for (const track of early) {
+    const offset = 8 + 4 * data[2]! + track.particleIndex * 8;
+    const [start, scale, stop, birthTime, deathTime] = data.slice(offset, offset + 5) as [
+      number,
+      number,
+      number,
+      number,
+      number,
+    ];
+    const unpack = (a: number, b: number) => {
+      const frames = Array.from({ length: b - a }, (_, i) =>
+        data.slice((a + i) * 4, (a + i + 1) * 4),
+      );
+      return {
+        times: frames.map((f) => f[3]!),
+        values: frames.map((f) => f.slice(0, 3)),
+        interpolation: 'LINEAR',
+      };
+    };
+    const position = unpack(start, scale);
+    assert.deepEqual(position, track.position);
+    assert.deepEqual(unpack(scale, stop), track.scale);
+    assert.equal(birthTime, track.birthTime);
+    assert.equal(deathTime, track.deathTime);
+    for (const t of [0, 0.0001, 0.45, 0.9999, 1]) {
+      const expected = evalPos(track.position.times, track.position.values, t);
+      const actual = evalPos(position.times, position.values, t);
+      expected.forEach((v, i) => near(actual[i]! * data[3]!, v * VFX_UNIT_SCALE, 'particle pos'));
+      assert.equal(
+        vfxParticleLifeAt({ birthTime, deathTime }, t, clip),
+        vfxParticleLifeAt(track, t, clip),
+      );
+    }
+  }
+};
+
+// VFX runtime optimization (instancing, single draw per element, stress count) & showcase gltf-validator.
+const testVfxRuntimeOpt = async (): Promise<void> => {
+  interface VfxDoc {
+    nodes: {
+      name?: string;
+      mesh?: number;
+      children?: number[];
+      extras?: { ashfoxKind?: string };
+    }[];
+    meshes: { primitives: { attributes: Record<string, number>; material?: number }[] }[];
+    skins?: unknown;
+    accessors: { count: number }[];
+    materials: unknown[];
+    scenes: { nodes: number[] }[];
+    animations: { channels: { target: { node: number; path: string } }[] }[];
+  }
+  const showcaseVfx = compileShowcaseVfxRecipesCached();
+  const eddy = compileVfxRecipe(showcaseVfx.sand_eddy);
+  const eddyGlb = emitVfxGlb(eddy);
+  assert.deepEqual(emitVfxGlb(eddy), eddyGlb, 'instanced VFX GLB must be byte-stable');
+  const doc = parseGlbJson<VfxDoc>(eddyGlb);
+  const instances = doc.nodes.filter((n) => n.extras?.ashfoxKind === 'vfx_burst');
+  const legacyDraws = eddy.particleBursts.reduce(
+    (s, b) => s + b.tracks.length * Math.min(3, b.paletteColors.length),
+    0,
+  );
+  assert.ok(
+    instances.length > 0 && legacyDraws >= 20 && instances.length <= Math.ceil(legacyDraws * 0.05),
+  );
+  const parents = new Map<number, number>();
+  doc.nodes.forEach((n, i) =>
+    (n.children ?? []).forEach((c) => {
+      assert.equal(parents.has(c), false);
+      parents.set(c, i);
+    }),
+  );
+  assert.equal(doc.skins, undefined);
+  assert.equal(instances.length, eddy.particleBursts.length);
+  for (const node of instances) {
+    assert.ok(doc.scenes[0]!.nodes.includes(doc.nodes.indexOf(node)));
+    const prim = doc.meshes[node.mesh!]!.primitives[0]!;
+    assert.equal(doc.accessors[prim.attributes.POSITION!]!.count, 4);
+    assert.equal(prim.attributes.JOINTS_0, undefined);
+    assert.equal(prim.attributes.WEIGHTS_0, undefined);
+  }
+  assert.equal(
+    new Set(instances.map((n) => doc.meshes[n.mesh!]!.primitives[0]!.material)).size,
+    eddy.particleBursts.length,
+  );
+  const animPaths = new Map<number, Set<string>>();
+  for (const ch of doc.animations[0]!.channels) {
+    const set = animPaths.get(ch.target.node) ?? new Set<string>();
+    assert.equal(set.has(ch.target.path), false);
+    set.add(ch.target.path);
+    animPaths.set(ch.target.node, set);
+  }
+  const assertSingleMesh = (d: VfxDoc, id: string, vertices: number) => {
+    const nodes = d.nodes.filter((n) => n.name === 'vfx_el_' + id);
+    assert.equal(nodes.length, 1);
+    const prims = d.meshes[d.nodes[nodes[0]!.children![0]!]!.mesh!]!.primitives;
+    assert.equal(prims.length, 1);
+    assert.equal(d.accessors[prims[0]!.attributes.POSITION!]!.count, vertices);
+    assert.equal(d.skins, undefined);
+  };
+  assertSingleMesh(doc, 'curl', eddy.elements.find((el) => el.id === 'curl')!.mesh.vertexCount);
+
+  const fade = compileVfxRecipe({
+    schema: 'ashfox 1',
+    kind: 'vfx',
+    name: 'fade_ring',
+    durationSeconds: 0.5,
+    fps: 30,
+    loop: 'once',
+    palette: { name: 'P', core: '#ffffff', mid: '#ff8822', edge: '#992211', smoke: '#332222' },
+    elements: [
+      {
+        id: 'ring',
+        startTime: 0,
+        endTime: 0.5,
+        blendMode: 'blend',
+        primitive: { kind: 'ring', innerRadius: 2, outerRadius: 5 },
+        texture: { kind: 'ring_wave', width: 32, height: 32, blendMode: 'blend', seed: 1 },
+        colorRole: 'core',
+        scaleCurve: [
+          { t: 0, value: 1 },
+          { t: 1, value: 1 },
+        ],
+        alphaCurve: [
+          { t: 0, value: 1 },
+          { t: 1, value: 0 },
+        ],
+      },
+    ],
+    emitters: [],
+  });
+  const fadeDoc = parseGlbJson<VfxDoc>(emitVfxGlb(fade));
+  assert.equal(fadeDoc.materials.length, 1);
+  assertSingleMesh(fadeDoc, 'ring', fade.elements[0]!.mesh.vertexCount);
+  const fadePacket = (fadeDoc.materials[0] as { extras: { ashfoxEffect: { pixels: number[] } } })
+    .extras.ashfoxEffect.pixels;
+  assert.equal(fadePacket[2], fade.elements[0]!.alphaCurve.length);
+  fade.elements[0]!.alphaCurve.forEach(({ t, value }, i) =>
+    assert.deepEqual(fadePacket.slice(8 + i * 4, 10 + i * 4), [t, value]),
+  );
+  assert.equal(inspectGlbPerformance(emitVfxGlb(fade)).drawCalls, 1);
+  assert.equal(inspectGlbPerformance(eddyGlb).drawCalls, eddy.elements.length + instances.length);
+
+  const stress = compileVfxRecipe({
+    ...showcaseVfx.sand_eddy,
+    emitters: [{ ...showcaseVfx.sand_eddy.emitters[0]!, count: 97 }],
+  });
+  const stressDoc = parseGlbJson<VfxDoc>(emitVfxGlb(stress));
+  assert.equal(stressDoc.meshes.length, stress.elements.length + 1);
+  assert.equal(stressDoc.nodes.length, 2 * stress.elements.length + 1);
+  assert.equal(stressDoc.skins, undefined);
+  assert.equal(
+    (stressDoc.materials.at(-1) as { extras: { ashfoxEffect: { count: number } } }).extras
+      .ashfoxEffect.count,
+    97,
+  );
+
+  for (const [name, recipe] of Object.entries(showcaseVfx)) {
+    await assertValidGlb(emitVfxGlb(compileVfxRecipe(recipe)), name, { allowWarnings: false });
+  }
+};
+
+testVfxClipWrapping();
+registerTest(testVfxRuntimeOpt());
+console.log('vfx end-to-end pipeline, clip wrapping and runtime opt ok');

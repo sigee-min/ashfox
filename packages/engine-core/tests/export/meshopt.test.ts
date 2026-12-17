@@ -21,14 +21,24 @@ import {
   type MeshoptViewSpec,
 } from '../../src/export/targets/gltf/mesh/meshopt';
 import { inspectGlbSummary } from '../../src/export/targets/gltf/mesh/glbInspect';
+import { assertValidGlb } from './fixture';
+import { registerTest } from '../support/pending';
 
-const validator = require('gltf-validator') as {
-  validateBytes: (bytes: Uint8Array) => Promise<{
-    issues: { numErrors: number; numWarnings: number; messages: unknown[] };
-  }>;
-};
-
-assert.equal(align4(0x7fffffff), 0x80000000);
+for (const [input, expected] of [
+  [0, 0],
+  [1, 4],
+  [2, 4],
+  [3, 4],
+  [4, 4],
+  [5, 8],
+  [8, 8],
+  [13, 16],
+  [1023, 1024],
+  [1024, 1024],
+  [0x7fffffff, 0x80000000],
+] as const) {
+  assert.equal(align4(input), expected);
+}
 assert.equal(glbByteLength(2, 0x7fffffff), 0x80000020);
 assert.equal(glbByteLength(4, 0xffffffdc), 0xfffffffc);
 for (const invalid of [0xffffffdd, -1, 1.25, Number.NaN, Number.MAX_SAFE_INTEGER]) {
@@ -152,12 +162,7 @@ const verifyFixture = async (pool: boolean, expectedGlbHash: string): Promise<vo
   assert.equal(createHash('sha256').update(glb).digest('hex'), expectedGlbHash);
   const repeated = compressGltfWithMeshoptSync(input);
   assert.deepEqual(buildGlb(repeated.document, repeated.binary), glb);
-  const report = await validator.validateBytes(glb);
-  assert.equal(
-    report.issues.numErrors + report.issues.numWarnings,
-    0,
-    JSON.stringify(report.issues.messages),
-  );
+  await assertValidGlb(glb, 'meshopt', { allowWarnings: false });
   const parsed = parseGlbContainer<GltfDocument>(glb)!;
   const views = parsed.gltf.bufferViews!;
   const inputViews = input.document.bufferViews!;
@@ -487,5 +492,4 @@ const run = async (): Promise<void> => {
   await verifyFixture(false, '0e4d3ddca8fdc51dd8bb729b444d83e0795b0e6c54743bf215add34829ea6756');
   await verifyFixture(true, '0e7b39d87e1c2db38eda6aba080c328e03453e4f5877ba731c96464e2188481c');
 };
-const pending = run();
-globalThis.__ashfoxEngineTestPromises?.push(pending);
+registerTest(run());

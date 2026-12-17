@@ -1,95 +1,21 @@
-import { testStructureCatalog } from '../support/look';
-import { cell } from '../support/blocks';
-import { testSurfaceCatalog } from '../support/look';
-import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
+import { analyzeEnclosure } from '../../src/audit/structure/enclosure';
+import { buildPaletteMeta } from '../../src/audit/structure/paletteMeta';
+import { analyzeRoofWatertightness } from '../../src/audit/structure/watertight';
 import {
   buildStructureBakedMesh,
   evaluateStructureQuality,
   type StructureGrid,
-  type StructureProduct,
 } from '../../src/index';
-
-type StructureBakedMesh = StructureProduct['bakedMesh'];
-type StructureLightingField = StructureProduct['lighting'];
-
-const makeGrid = (size: readonly [number, number, number]) => {
-  const [w, h, d] = size;
-  const voxels = new Int32Array(w * h * d).fill(-1);
-  const states = ['minecraft:air'];
-  const stateIdx = new Map<string, number>([['minecraft:air', 0]]);
-  const customTags = new Array<string | null>(w * h * d).fill(null);
-
-  const set = (x: number, y: number, z: number, state: string): void => {
-    let idx = stateIdx.get(state);
-    if (idx === undefined) {
-      idx = states.length;
-      states.push(state);
-      stateIdx.set(state, idx);
-    }
-    voxels[(y * d + z) * w + x] = idx;
-  };
-
-  const grid: StructureGrid = {
-    id: 'blank_wall_audit_test',
-    trim: testStructureCatalog.trim,
-    dataVersion: 3955,
-    density: 2,
-    seed: 1,
-    size,
-    get states() {
-      return states.map(cell);
-    },
-    voxels: publishReadonly(voxels),
-    customTags,
-    customPlacements: [],
-    floors: [],
-    rooms: [],
-    openings: [],
-    sockets: [],
-    hasRoofTrim: false,
-    roofCount: 0,
-    dormerCount: 0,
-    chimneyCount: 0,
-    semanticStats: {
-      roomCount: 0,
-      facadeCount: 0,
-      stairCount: 0,
-      weatheringCount: 0,
-      rawSetCount: 0,
-    },
-  };
-  return { grid, set };
-};
-
-const fillBox = (
-  set: (x: number, y: number, z: number, state: string) => void,
-  from: readonly [number, number, number],
-  to: readonly [number, number, number],
-  state: string,
-): void => {
-  for (let y = from[1]; y <= to[1]; y += 1) {
-    for (let z = from[2]; z <= to[2]; z += 1) {
-      for (let x = from[0]; x <= to[0]; x += 1) set(x, y, z, state);
-    }
-  }
-};
-
-const emptyLighting = (size: readonly [number, number, number]): StructureLightingField => ({
-  size,
-  sky: new Uint8Array(size[0] * size[1] * size[2]),
-});
-
-const emptyMesh: StructureBakedMesh = {
-  batches: [],
-  textures: {},
-  instances: [],
-  rawFaceCount: 0,
-  mergedQuadCount: 0,
-};
-
-const gateById = (report: ReturnType<typeof evaluateStructureQuality>, id: string) =>
-  report.hardGates.find((gate) => gate.id === id)!;
+import { testSurfaceCatalog } from '../support/look';
+import {
+  emptyLighting,
+  emptyMesh,
+  fillBox,
+  makeStructureGrid as makeGrid,
+  structureGate as gateById,
+  type StructureBakedMesh,
+} from './harness';
 
 const testMaxBlankExteriorWallGate = (): void => {
   const blankBox = makeGrid([12, 9, 10]);
@@ -446,6 +372,253 @@ const testMixedGableCoverage = (): void => {
   }
   assert.equal(gate([...first, ...second]).passed, true);
 };
+// Roof watertightness audit gate, suggestedFix contract, room filtering, and top-half backing.
+const testRoofWatertightness = (): void => {
+  const roofGrid = (
+    size: readonly [number, number, number],
+    overrides: Partial<StructureGrid> = {},
+  ) => makeGrid(size, { id: 'watertight_audit_test', roofCount: 1, ...overrides });
+  const buildValley = (mode: 'clean' | 'unmitered' | 'unbacked' | 'buried' | 'ridge_pocket') => {
+    const g = roofGrid([11, 10, 11]);
+    fillBox(g.set, [1, 0, 1], [9, 0, 9], 'minecraft:cobblestone');
+    fillBox(g.set, [1, 1, 1], [9, 4, 9], 'minecraft:stone_bricks');
+    fillBox(g.set, [2, 1, 2], [8, 4, 8], 'minecraft:air');
+    g.set(5, 1, 9, 'minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]');
+    g.set(5, 2, 9, 'minecraft:oak_door[facing=north,half=upper,hinge=left,open=false]');
+    g.set(5, 1, 5, 'minecraft:torch');
+    fillBox(g.set, [1, 5, 1], [9, 6, 9], 'minecraft:spruce_planks');
+    fillBox(g.set, [5, 7, 1], [9, 7, 5], 'minecraft:spruce_planks');
+    g.set(4, 7, 5, 'minecraft:spruce_stairs[facing=north,half=bottom,shape=straight]');
+    g.set(5, 7, 6, 'minecraft:spruce_stairs[facing=east,half=bottom,shape=straight]');
+    g.set(6, 7, 5, 'minecraft:spruce_planks');
+    g.set(5, 7, 5, 'minecraft:spruce_stairs[facing=north,half=bottom,shape=inner_right]');
+    if (mode === 'unmitered')
+      g.set(5, 7, 5, 'minecraft:spruce_stairs[facing=north,half=bottom,shape=straight]');
+    else if (mode === 'unbacked') {
+      g.set(5, 6, 5, 'minecraft:air');
+      g.set(4, 6, 5, 'minecraft:air');
+    } else if (mode === 'buried') {
+      g.set(6, 7, 5, 'minecraft:spruce_stairs[facing=north,half=bottom,shape=straight]');
+      g.set(6, 8, 5, 'minecraft:spruce_stairs[facing=east,half=bottom,shape=straight]');
+    } else if (mode === 'ridge_pocket') {
+      g.set(3, 8, 5, 'minecraft:spruce_slab[type=bottom]');
+      g.set(3, 7, 5, 'minecraft:air');
+      g.set(3, 7, 4, 'minecraft:spruce_stairs[facing=south,half=bottom,shape=straight]');
+      g.set(3, 7, 6, 'minecraft:spruce_stairs[facing=north,half=bottom,shape=straight]');
+      g.set(4, 8, 5, 'minecraft:air');
+      g.set(4, 7, 5, 'minecraft:air');
+      g.set(6, 8, 5, 'minecraft:spruce_stairs[facing=east,half=bottom,shape=straight]');
+    }
+    return g;
+  };
+  const observe = (grid: StructureGrid, interiorMask: Uint8Array, topCoverY: Int16Array) => {
+    const paletteMeta = buildPaletteMeta(grid.states);
+    let roomReads = 0;
+    let stateReads = 0;
+    const result = analyzeRoofWatertightness(
+      {
+        ...grid,
+        get rooms() {
+          roomReads += 1;
+          return grid.rooms;
+        },
+        get states() {
+          stateReads += 1;
+          return grid.states;
+        },
+      },
+      paletteMeta,
+      interiorMask,
+      topCoverY,
+    );
+    assert.equal(stateReads, 0, 'roof scan must use only predecoded palette');
+    return { result, roomReads };
+  };
+  const expectedFixes = {
+    unmitered: {
+      target: 'valley(5,7,5)',
+      field: 'stair_shape',
+      delta: [5, 7, 5],
+      hint: 'Miter valley stair at voxel (5, 7, 5) with shape=inner_left or shape=inner_right.',
+    },
+    unbacked: {
+      target: 'valley(5,7,5)',
+      field: 'rafter_backing',
+      delta: [5, 6, 5],
+      hint: 'Place solid rafter backing block under valley stair at voxel (5, 6, 5).',
+    },
+    buried: {
+      target: 'valley(6,7,5)',
+      field: 'roof_pitch',
+      delta: [6, 8, 5],
+      hint: 'Remove buried orthogonal roof block above stair at voxel (6, 8, 5) or raise stair at (6, 7, 5).',
+    },
+    ridge_pocket: {
+      target: 'valley(3,8,5)',
+      field: 'ridge_cap',
+      delta: [4, 8, 5],
+      hint: 'Fill open ridge pocket gap at voxel (4, 8, 5) adjacent to slab (3, 8, 5).',
+    },
+  };
+  const cleanRep = evaluateStructureQuality(
+    buildValley('clean').grid,
+    0,
+    emptyLighting([11, 10, 11]),
+    emptyMesh,
+    [],
+  );
+  const cleanGate = gateById(cleanRep, 'roof_watertight');
+  assert.equal(cleanGate.passed, true);
+  assert.deepEqual(cleanGate.targets, []);
+  assert.equal(cleanGate.suggestedFix, undefined);
+
+  for (const mode of ['unmitered', 'unbacked', 'buried', 'ridge_pocket'] as const) {
+    const bad = buildValley(mode);
+    const badRep = evaluateStructureQuality(
+      bad.grid,
+      0,
+      emptyLighting([11, 10, 11]),
+      emptyMesh,
+      [],
+    );
+    const wg = gateById(badRep, 'roof_watertight');
+    const exp = expectedFixes[mode];
+    assert.equal(wg.passed, false, mode);
+    assert.equal(wg.message, 'Detected 1 open diagonal valley gap(s) at roof stair intersections.');
+    assert.deepEqual(wg.targets, [exp.target], mode);
+    assert.deepEqual(wg.suggestedFix, exp, mode);
+    assert.deepEqual(
+      badRep.topDeductions.find((d) => d.metricId === 'gate.roof_watertight')?.suggestedFix,
+      exp,
+    );
+    const enc = analyzeEnclosure(bad.grid, buildPaletteMeta(bad.grid.states));
+    assert.deepEqual(observe(bad.grid, enc.interiorMask, enc.topCoverY).result, {
+      leakCount: 1,
+      leakTargets: [exp.target],
+      suggestedFix: exp,
+    });
+  }
+
+  // Room candidate filtering (rect + octagon + masked + bottom layer).
+  const [w, h, d] = [24, 7, 12] as const;
+  const rg = roofGrid([w, h, d], {
+    rooms: [
+      {
+        name: 'hall',
+        kind: 'living',
+        enclosed: true,
+        acousticSpace: 'timber_room',
+        from: [1, 1, 1],
+        to: [10, 4, 10],
+      },
+      {
+        name: 'tower',
+        kind: 'tower',
+        enclosed: true,
+        acousticSpace: 'timber_room',
+        shape: 'octagon',
+        from: [12, 1, 1],
+        to: [21, 4, 10],
+      },
+    ],
+  });
+  fillBox(rg.set, [1, 1, 5], [22, 1, 10], 'minecraft:stone_bricks');
+  fillBox(rg.set, [1, 3, 5], [22, 3, 10], 'minecraft:air');
+  const iMask = new Uint8Array(w * h * d);
+  const topY = new Int16Array(w * d).fill(-1);
+  assert.deepEqual(observe(rg.grid, iMask, topY), {
+    roomReads: 0,
+    result: { leakCount: 0, leakTargets: [] },
+  });
+  const pairs = [
+    [0, 1, 0],
+    [3, 2, 3],
+    [1, 2, 3],
+    [5, 4, 5],
+    [16, 2, 5],
+    [12, 2, 1],
+    [13, 2, 2],
+    [23, 2, 11],
+    [8, 0, 8],
+  ] as const;
+  for (const [x, y, z] of pairs) {
+    rg.set(x, y, z, 'minecraft:spruce_stairs');
+    rg.set(x, y + 1, z, 'minecraft:spruce_stairs[facing=east,half=bottom,shape=straight]');
+  }
+  iMask[(2 * d + 11) * w + 23] = 1;
+  const filtered = observe(rg.grid, iMask, topY);
+  assert.equal(filtered.roomReads, pairs.length * 2 - 2);
+  assert.deepEqual(filtered.result, {
+    leakCount: 5,
+    leakTargets: ['valley(0,1,0)', 'valley(12,2,1)', 'valley(13,2,2)', 'valley(1,2,3)'],
+    suggestedFix: {
+      target: 'valley(0,1,0)',
+      field: 'roof_pitch',
+      delta: [0, 2, 0],
+      hint: 'Remove buried orthogonal roof block above stair at voxel (0, 2, 0) or raise stair at (0, 1, 0).',
+    },
+  });
+
+  // Top roof shapes, buried slab neighbor, and top-half stair backing.
+  const ridge = buildValley('ridge_pocket');
+  ridge.set(3, 8, 5, 'minecraft:spruce_slab[type=top]');
+  const rEnc = analyzeEnclosure(ridge.grid, buildPaletteMeta(ridge.grid.states));
+  assert.deepEqual(observe(ridge.grid, rEnc.interiorMask, rEnc.topCoverY).result, {
+    leakCount: 0,
+    leakTargets: [],
+  });
+  const buried = buildValley('buried');
+  buried.set(6, 8, 5, 'minecraft:spruce_stairs[facing=east,half=top,shape=straight]');
+  const bEnc = analyzeEnclosure(buried.grid, buildPaletteMeta(buried.grid.states));
+  assert.deepEqual(observe(buried.grid, bEnc.interiorMask, bEnc.topCoverY).result, {
+    leakCount: 0,
+    leakTargets: [],
+  });
+
+  const sg = roofGrid([4, 5, 4]);
+  sg.set(1, 1, 1, 'minecraft:spruce_stairs');
+  sg.set(1, 2, 1, 'minecraft:spruce_slab[type=bottom]');
+  sg.set(2, 2, 1, 'minecraft:spruce_stairs[facing=east]');
+  assert.deepEqual(observe(sg.grid, new Uint8Array(80), new Int16Array(16).fill(-1)).result, {
+    leakCount: 1,
+    leakTargets: ['valley(1,1,1)'],
+    suggestedFix: {
+      target: 'valley(1,1,1)',
+      field: 'roof_pitch',
+      delta: [1, 2, 1],
+      hint: 'Remove buried orthogonal roof block above stair at voxel (1, 2, 1) or raise stair at (1, 1, 1).',
+    },
+  });
+  sg.set(2, 1, 1, 'minecraft:spruce_stairs[facing=east,half=top]');
+  assert.deepEqual(observe(sg.grid, new Uint8Array(80), new Int16Array(16).fill(-1)).result, {
+    leakCount: 0,
+    leakTargets: [],
+  });
+
+  const bg = roofGrid([5, 5, 5]);
+  bg.set(2, 2, 2, 'minecraft:spruce_stairs[shape=inner_right]');
+  bg.set(1, 2, 2, 'minecraft:stone_bricks');
+  bg.set(2, 1, 2, 'minecraft:spruce_stairs[half=top]');
+  const bTop = new Int16Array(25).fill(-1);
+  bTop[2 * 5 + 1] = 2;
+  bTop[2 * 5 + 2] = 2;
+  assert.deepEqual(observe(bg.grid, new Uint8Array(125), bTop).result, {
+    leakCount: 0,
+    leakTargets: [],
+  });
+  bg.set(2, 1, 2, 'minecraft:spruce_stairs[half=bottom]');
+  assert.deepEqual(observe(bg.grid, new Uint8Array(125), bTop).result, {
+    leakCount: 1,
+    leakTargets: ['valley(2,2,2)'],
+    suggestedFix: {
+      target: 'valley(2,2,2)',
+      field: 'rafter_backing',
+      delta: [2, 1, 2],
+      hint: 'Place solid rafter backing block under valley stair at voxel (2, 1, 2).',
+    },
+  });
+};
+
 testMixedGableCoverage();
 testMaxBlankExteriorWallGate();
 testSteppedComponentFindsQualifyingRect();
@@ -453,4 +626,5 @@ testCheckerboardElevationBoundedPerformance();
 testBlankUnarticulatedGableTriangleFails();
 testMonotonicStackMatchesExhaustiveOracle();
 testWideFlatWallLinearScaling();
-console.log('ashfox blank exterior wall audit test ok');
+testRoofWatertightness();
+console.log('ashfox blank exterior wall and roof watertightness audit tests ok');

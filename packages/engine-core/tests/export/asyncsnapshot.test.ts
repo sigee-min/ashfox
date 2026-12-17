@@ -3,24 +3,29 @@ import assert from 'node:assert/strict';
 import { compileProjectBundleResolved } from '../../src/export/pipeline/compile';
 import { exportGltfResolved } from '../../src/export/targets/gltf/exporter';
 import { canonicalTextureBytes } from '../../src/export/texture';
-import { BlobResolutionError, type BinaryExportFile } from '../../src/export/contract';
-
+import {
+  BlobResolutionError,
+  type BinaryExportFile,
+  type ResolvedBlob,
+} from '../../src/export/contract';
+import { resolveGltfTextures } from '../../src/export/targets/gltf/material/textures';
 import { validateResolvedTexture } from '../../src/export/targets/gltf/material/textureValidation';
-import { binaryFiles, exportProject, PBR_ASSET_SOURCE } from './fixture';
+import type { ProjectDocument, TextureAsset } from '../../src/model';
+import { sha256ByteDigest } from '../../src/provenance/digest';
+import { registerTest } from '../support/pending';
+import { binaryFiles, exportProject, parseGlbJson, PBR_ASSET_SOURCE } from './fixture';
 
 declare global {
-  // The engine test harness waits for asynchronous module fixtures.
-  var __ashfoxEngineTestPromises: Promise<void>[] | undefined;
+  interface SharedArrayBuffer {
+    grow(newByteLength: number): void;
+  }
+  interface SharedArrayBufferConstructor {
+    new (byteLength: number, options?: { maxByteLength: number }): SharedArrayBuffer;
+  }
 }
 
-const glbJson = (file: BinaryExportFile): Readonly<Record<string, unknown>> => {
-  const view = new DataView(file.data.buffer, file.data.byteOffset, file.data.byteLength);
-  assert.equal(view.getUint32(0, true), 0x46546c67);
-  const jsonLength = view.getUint32(12, true);
-  assert.equal(view.getUint32(16, true), 0x4e4f534a);
-  const text = new TextDecoder().decode(file.data.slice(20, 20 + jsonLength));
-  return JSON.parse(text.trim()) as Readonly<Record<string, unknown>>;
-};
+const glbJson = (file: BinaryExportFile): Readonly<Record<string, unknown>> =>
+  parseGlbJson<Readonly<Record<string, unknown>>>(file.data);
 
 const checkPixelOwnership = async (): Promise<void> => {
   const project = exportProject(PBR_ASSET_SOURCE, 'sealed-pbr');
@@ -241,16 +246,184 @@ const run = async (): Promise<void> => {
       error instanceof BlobResolutionError && error.code === 'blob.content_type_mismatch',
   );
   assert.equal(toStringReads, 0, 'A non-string content type must reject before attacker coercion.');
-  console.log('async export authority and blob snapshots ok');
+  await testBlobByteBudgets(authority.document);
+  console.log('async export authority, blob snapshots and byte budgets ok');
 };
 
-const pending = run();
-if (globalThis.__ashfoxEngineTestPromises) {
-  globalThis.__ashfoxEngineTestPromises.push(pending);
-} else {
-  void pending.catch((error: unknown) => {
-    setImmediate(() => {
-      throw error;
-    });
+const testBlobByteBudgets = async (baseDocument: ProjectDocument): Promise<void> => {
+  const MIB = 1024 * 1024;
+  const TEXTURE_LIMIT = 80 * MIB;
+  const EXPORT_LIMIT = 256 * MIB;
+  const baseTexture = Object.values(baseDocument.textures)[0]!;
+  const textureWith = (id: string, source: Partial<TextureAsset['source']>): TextureAsset => ({
+    ...baseTexture,
+    id,
+    source: {
+      bucket: 'budget',
+      key: id,
+      contentType: 'image/png',
+      contentHash: 'opaque',
+      ...source,
+    },
   });
-}
+  const docWith = (textures: readonly TextureAsset[]): ProjectDocument => ({
+    ...baseDocument,
+    textures: Object.fromEntries(textures.map((t) => [t.id, t])),
+  });
+  const png = (bytes: Uint8Array): ResolvedBlob => ({ bytes, contentType: 'image/png' });
+  const failsWith = (code: BlobResolutionError['code'], assetId: string) => (error: unknown) =>
+    error instanceof BlobResolutionError && error.code === code && error.assetId === assetId;
+  const observe = (action: () => void, onSnapshot?: () => void) => {
+    const probe = { snapshots: [] as number[], keyScans: 0 };
+    const NativeBytes = globalThis.Uint8Array;
+    const natives = {
+      ownKeys: Reflect.ownKeys,
+      keys: Object.keys,
+      getOwnPropertyNames: Object.getOwnPropertyNames,
+    };
+    const counted =
+      <R>(native: (v: object) => R) =>
+      (v: object): R => {
+        if (ArrayBuffer.isView(v)) probe.keyScans += 1;
+        return native(v);
+      };
+    globalThis.Uint8Array = new Proxy(NativeBytes, {
+      construct(target, args, newTarget): object {
+        if (typeof args[0] === 'number') {
+          probe.snapshots.push(args[0]);
+          onSnapshot?.();
+        }
+        return Reflect.construct(
+          target,
+          args,
+          newTarget === globalThis.Uint8Array ? target : newTarget,
+        );
+      },
+    });
+    Reflect.ownKeys = counted(natives.ownKeys);
+    Object.keys = counted(natives.keys);
+    Object.getOwnPropertyNames = counted(natives.getOwnPropertyNames);
+    try {
+      action();
+    } finally {
+      globalThis.Uint8Array = NativeBytes;
+      Reflect.ownKeys = natives.ownKeys;
+      Object.keys = natives.keys;
+      Object.getOwnPropertyNames = natives.getOwnPropertyNames;
+    }
+    return probe;
+  };
+
+  // Large exact-fit snapshot without key scans.
+  const largeBytes = new Uint8Array(32 * MIB);
+  largeBytes[0] = 7;
+  largeBytes[largeBytes.length - 1] = 9;
+  const largeBudget = { remainingBytes: largeBytes.length };
+  let sealed: ResolvedBlob | undefined;
+  const largeProbe = observe(() => {
+    sealed = validateResolvedTexture(
+      textureWith('large', { byteLength: largeBytes.length }),
+      png(largeBytes),
+      largeBudget,
+    );
+  });
+  assert.equal(largeProbe.keyScans, 0);
+  assert.deepEqual(largeProbe.snapshots, [largeBytes.length]);
+  assert.equal(largeBudget.remainingBytes, 0);
+  largeBytes.fill(1);
+  assert.equal(sealed?.bytes[0], 7);
+  assert.equal(sealed?.bytes[largeBytes.length - 1], 9);
+
+  // Extra fields dropped on sealed byte snapshot.
+  const extraBytes = Object.assign(Uint8Array.of(1, 2, 3), { extra: 1 });
+  assert.deepEqual(
+    Reflect.ownKeys(
+      validateResolvedTexture(
+        textureWith('extra', { contentHash: sha256ByteDigest(Uint8Array.of(1, 2, 3)) }),
+        png(extraBytes),
+        { remainingBytes: 3 },
+      ).bytes,
+    ),
+    ['0', '1', '2'],
+  );
+
+  // Rejects before snapshot allocation & leaves budget intact.
+  for (const entry of [
+    { code: 'blob.byte_length_mismatch', length: 4 * MIB, declared: 4 * MIB - 1, budget: 8 * MIB },
+    { code: 'blob.byte_length_mismatch', length: 4 * MIB, declared: 4 * MIB + 1, budget: 8 * MIB },
+    { code: 'blob.byte_limit_exceeded', length: TEXTURE_LIMIT + 1, budget: EXPORT_LIMIT },
+    { code: 'blob.byte_limit_exceeded', length: 4 * MIB, budget: 4 * MIB - 1 },
+    { code: 'blob.invalid_bytes', length: 0, budget: EXPORT_LIMIT },
+  ] as const) {
+    const bytes = new Uint8Array(entry.length);
+    const budget = { remainingBytes: entry.budget };
+    const probe = observe(() =>
+      assert.throws(
+        () =>
+          validateResolvedTexture(
+            textureWith('rejected', 'declared' in entry ? { byteLength: entry.declared } : {}),
+            png(bytes),
+            budget,
+          ),
+        failsWith(entry.code, 'rejected'),
+      ),
+    );
+    assert.deepEqual(probe, { snapshots: [], keyScans: 0 });
+    assert.equal(budget.remainingBytes, entry.budget);
+  }
+
+  // Growing SharedArrayBuffer fails closed and refunds budget.
+  const sharedSab = new SharedArrayBuffer(4, { maxByteLength: 8 });
+  const sabBytes = new Uint8Array(sharedSab);
+  sabBytes.set([0x89, 0x50, 0x4e, 0x47]);
+  const sabBudget = { remainingBytes: EXPORT_LIMIT };
+  let grew = false;
+  const sabProbe = observe(
+    () =>
+      assert.throws(
+        () =>
+          validateResolvedTexture(
+            textureWith('growing', { byteLength: 4 }),
+            png(sabBytes),
+            sabBudget,
+          ),
+        failsWith('blob.invalid_bytes', 'growing'),
+      ),
+    () => {
+      if (!grew) {
+        grew = true;
+        sharedSab.grow(8);
+      }
+    },
+  );
+  assert.equal(grew, true);
+  assert.deepEqual(sabProbe, { snapshots: [4], keyScans: 0 });
+  assert.equal(sabBudget.remainingBytes, EXPORT_LIMIT);
+
+  // Concurrent payloads detach from caller buffers; aggregate limit rejects 5th texture.
+  const payloads = new Map(
+    ['a', 'b', 'c'].map((id, i) => [id, new Uint8Array(4 * MIB).fill(i + 1)]),
+  );
+  const concTextures = [...payloads].map(([id, bytes]) =>
+    textureWith(id, { byteLength: bytes.length, contentHash: sha256ByteDigest(bytes) }),
+  );
+  const resolved = await resolveGltfTextures(docWith(concTextures), async (src) =>
+    png(payloads.get(src.key)!),
+  );
+  for (const b of payloads.values()) b.fill(0);
+  assert.deepEqual([...resolved.keys()], ['a', 'b', 'c']);
+  for (const t of concTextures)
+    assert.equal(sha256ByteDigest(resolved.get(t.id)!.bytes), t.source.contentHash);
+
+  const quarter = new Uint8Array(EXPORT_LIMIT / 4);
+  const aggTextures = ['a', 'b', 'c', 'd'].map((id) => textureWith(id, {}));
+  const aggResolver = async (src: TextureAsset['source']): Promise<ResolvedBlob> =>
+    png(src.key === 'e' ? Uint8Array.of(1) : quarter);
+  assert.equal((await resolveGltfTextures(docWith(aggTextures), aggResolver)).size, 4);
+  await assert.rejects(
+    resolveGltfTextures(docWith([...aggTextures, textureWith('e', {})]), aggResolver),
+    failsWith('blob.byte_limit_exceeded', 'e'),
+  );
+};
+
+registerTest(run());

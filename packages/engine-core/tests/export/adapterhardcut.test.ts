@@ -2,7 +2,10 @@
 
 import assert from 'node:assert/strict';
 
-import type { ExportBundle } from '../../src';
+import { emptyHooksDocument, type ExportBundle, type HooksDocument } from '../../src';
+import type { GltfDocument, GltfNode } from '../../src/export/targets/gltf/contract';
+import { appendHooksToGltfDocument } from '../../src/export/targets/gltf/hooksEmit';
+import { registerTest } from '../support/pending';
 import { analyzeProjectAnimationCapabilities } from '../../src/animation/capability/project';
 import { canonicalJsonString } from '../../src/canonicalJson';
 import { adaptProjectForExport } from '../../src/export/adapter';
@@ -501,6 +504,121 @@ const pending = (async () => {
   console.log('export adapter current-only hardcut ok');
 })();
 
-const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
-  .__ashfoxEngineTestPromises;
-if (Array.isArray(bucket)) bucket.push(pending);
+// Hooks no-op returns input document untouched; emission triggers detach scene graph cleanly.
+const testHooksNoopAndEmit = (): void => {
+  type AppendOptions = Parameters<typeof appendHooksToGltfDocument>[2];
+  const makeTracked = (boneNames: readonly string[], nodeCount: number) => {
+    const reads = { nodeCopies: 0, childLists: 0 };
+    const nodes = Array.from({ length: nodeCount }, (_, index): GltfNode => {
+      const name = boneNames[index - 1] ?? `bone_${index}`;
+      const children = [index * 2 + 1, index * 2 + 2].filter((c) => c < nodeCount);
+      Object.freeze(children);
+      const node: GltfNode = {
+        name,
+        ...(children.length > 0 ? { children } : {}),
+        extras: Object.freeze({ ashfoxId: name, ashfoxKind: 'bone' as const }),
+      };
+      return new Proxy(Object.freeze(node), {
+        ownKeys: (target) => {
+          reads.nodeCopies += 1;
+          return Reflect.ownKeys(target);
+        },
+        get: (target, key, receiver) => {
+          if (key === 'children') reads.childLists += 1;
+          return Reflect.get(target, key, receiver);
+        },
+      });
+    });
+    const rootNodes = [0];
+    const scenes = [Object.freeze({ nodes: rootNodes })];
+    Object.freeze(rootNodes);
+    Object.freeze(scenes);
+    Object.freeze(nodes);
+    const document: GltfDocument = Object.freeze({
+      asset: { version: '2.0' as const, generator: 'test' },
+      scene: 0 as const,
+      scenes,
+      nodes,
+    });
+    return { document, reads };
+  };
+  const partialHumanoid = ['right_hand', 'left_hand', 'chest'] as const;
+  const noopCases: readonly {
+    label: string;
+    bones?: readonly string[];
+    hooks?: HooksDocument;
+    options?: Partial<AppendOptions>;
+  }[] = [
+    { label: 'absent hooks' },
+    { label: 'empty hooks', hooks: emptyHooksDocument('crate') },
+    { label: 'empty rig sockets', options: { rigSockets: [] } },
+    { label: 'empty rig contract', options: { rigContract: '' } },
+    { label: 'incomplete humanoid', bones: partialHumanoid },
+    { label: 'humanoid without rigSockets', bones: [...partialHumanoid, 'head'] },
+  ];
+  for (const { label, bones = [], hooks, options } of noopCases) {
+    for (const nodeCount of [0, 20_000]) {
+      const { document, reads } = makeTracked(bones, nodeCount);
+      assert.equal(
+        appendHooksToGltfDocument(document, hooks, { unitScale: 1 / 16, ...options }),
+        document,
+        label,
+      );
+      assert.deepEqual(reads, { nodeCopies: 0, childLists: 0 }, label);
+    }
+  }
+  const anchor: HooksDocument['anchors'][number] = {
+    id: 'grip',
+    schema: 'std.slot',
+    bone: 'bone_1',
+    position: [0, 4, 0],
+    normal: [0, 1, 0],
+    rotation: [0, 0, 0],
+    space: '3d',
+    parent: { kind: 'bone', id: 'bone_1' },
+    props: {},
+  };
+  const socket = {
+    id: 'crest',
+    contract: 'ArmorSlot',
+    jointId: 'bone_2',
+    origin: [0, 4, 0],
+    xAxis: [1, 0, 0],
+    upAxis: [0, 1, 0],
+    zAxis: [0, 0, 1],
+  } as const;
+  for (const { label, hooks, options, appended } of [
+    {
+      label: 'hook anchor',
+      hooks: { ...emptyHooksDocument('crate'), anchors: [anchor] },
+      appended: { name: 'anchor_grip', parent: 'bone_1' },
+    },
+    {
+      label: 'rig socket',
+      options: { rigSockets: [socket] },
+      appended: { name: 'anchor_crest', parent: 'bone_2' },
+    },
+    { label: 'rig contract', options: { rigContract: 'BossMultiRig' } },
+  ]) {
+    const { document } = makeTracked([], 9);
+    const before = JSON.stringify(document);
+    const result = appendHooksToGltfDocument(document, hooks, { unitScale: 1 / 16, ...options });
+    assert.notEqual(result, document, label);
+    assert.ok(result.extras?.ashfox, label);
+    assert.equal(JSON.stringify(document), before, label);
+    document.nodes.forEach((node, index) => {
+      assert.notEqual(result.nodes[index], node, label);
+      if (node.children) assert.notEqual(result.nodes[index]?.children, node.children, label);
+    });
+    assert.notEqual(result.scenes[0]?.nodes, document.scenes[0]?.nodes, label);
+    if (!appended) continue;
+    const childIndex = result.nodes.findIndex((n) => n.name === appended.name);
+    assert.ok(childIndex >= document.nodes.length, label);
+    assert.ok(
+      result.nodes.find((n) => n.name === appended.parent)?.children?.includes(childIndex),
+      label,
+    );
+  }
+};
+testHooksNoopAndEmit();
+registerTest(pending);
