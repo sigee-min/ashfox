@@ -13,6 +13,11 @@ import {
   type RoofEnv,
   type RoofOpInput,
   withStairFacing,
+  emitSpireRoof,
+  type RoofVoxelAccess,
+  type StateResolver,
+  type VoxelCarver,
+  type VoxelSetter,
 } from './roofDeck';
 import {
   createValleyRoofSetter,
@@ -20,25 +25,18 @@ import {
   emitUnderEaves,
   resolveSolidRoofBacking,
 } from './roofValley';
-import { type DeckRoofStyle } from '../../../project/structure/contract';
-import { type BlockState } from '../../../project/structure/block';
 import type {
+  DeckRoofStyle,
   CardinalFacing,
   IntVec3,
   RoofChimneySpec,
   RoofDormerSpec,
   RoofStyle,
 } from '../../../project/structure/contract';
+import { type BlockState } from '../../../project/structure/block';
 import type { StructureRoomMeta } from '../contract';
 import { failEval } from '../spatial';
 import { defaultBlock } from '../tiles';
-import {
-  emitSpireRoof,
-  type RoofVoxelAccess,
-  type StateResolver,
-  type VoxelCarver,
-  type VoxelSetter,
-} from './roofDeck';
 
 export type { RoofVoxelAccess, VoxelSetter };
 

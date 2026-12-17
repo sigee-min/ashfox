@@ -18,22 +18,14 @@ import {
   type StructurePropInstance,
   type SubVoxelBoxIR,
 } from '../contract';
-import { failEval } from '../spatial';
-import { DIRS6, northForwardInstanceYaw } from '../spatial';
-import { describeBlockState } from '../tiles';
+import { failEval, DIRS6, northForwardInstanceYaw } from '../spatial';
 
 const EPS = 1e-6;
 
 const FLUSH_EPS = 1e-4;
 
-interface InteriorOcclusionCtx {
-  readonly grid: StructureGrid;
-  readonly isOpaque: Uint8Array;
-  readonly maxY: number;
-}
-
 interface RoomMeshCtx {
-  readonly occ: InteriorOcclusionCtx;
+  readonly grid: StructureGrid;
   readonly hw: number;
   readonly hd: number;
   readonly maxY: number;
@@ -41,34 +33,23 @@ interface RoomMeshCtx {
   readonly faceNeighbors: FaceNeighborLookup;
 }
 
-const buildInteriorOcclusionCtx = (grid: StructureGrid, maxY: number): InteriorOcclusionCtx => {
-  const isOpaque = new Uint8Array(grid.states.length);
-  for (let i = 1; i < grid.states.length; i += 1) {
-    if (describeBlockState(grid.states[i]!).solidOpaque) isOpaque[i] = 1;
-  }
-  return { grid, isOpaque, maxY };
-};
-
 const isSolidOpaqueVoxel = (
-  occ: InteriorOcclusionCtx,
+  grid: StructureGrid,
+  maxY: number,
   x: number,
   y: number,
   z: number,
 ): boolean => {
-  const [w, _h, d] = occ.grid.size;
-  if (x < 0 || x >= w || y < 0 || y >= occ.maxY || z < 0 || z >= d) return false;
+  const [w, _h, d] = grid.size;
+  if (x < 0 || x >= w || y < 0 || y >= maxY || z < 0 || z >= d) return false;
   const idx = (y * d + z) * w + x;
-  const v = occ.grid.voxels[idx]!;
-  return v > 0 && occ.grid.customTags[idx] === null && occ.isOpaque[v] === 1;
+  const v = grid.voxels[idx]!;
+  return v > 0 && grid.customTags[idx] === null && grid.states[v]!.descriptor.solidOpaque;
 };
 
-const isRotatedDownOccluded = (
-  occ: InteriorOcclusionCtx,
-  box: SubVoxelBoxIR,
-  floorY: number,
-): boolean => {
-  if (box.from_16[1] > floorY + FLUSH_EPS || box.from_16[1] < floorY - 1.5) return false;
-  const yb = Math.floor((floorY - 0.5) / SUBVOXEL_UNITS_PER_BLOCK);
+const isRotatedDownOccluded = (ctx: RoomMeshCtx, box: SubVoxelBoxIR): boolean => {
+  if (box.from_16[1] > ctx.floorY + FLUSH_EPS || box.from_16[1] < ctx.floorY - 1.5) return false;
+  const yb = Math.floor((ctx.floorY - 0.5) / SUBVOXEL_UNITS_PER_BLOCK);
   const [rx0, rz0, rx1, rz1] = rotatedBoxBounds16(box);
   const x0 = Math.floor((rx0 + EPS) / SUBVOXEL_UNITS_PER_BLOCK);
   const x1 = Math.floor((rx1 - EPS) / SUBVOXEL_UNITS_PER_BLOCK);
@@ -76,7 +57,7 @@ const isRotatedDownOccluded = (
   const z1 = Math.floor((rz1 - EPS) / SUBVOXEL_UNITS_PER_BLOCK);
   for (let z = z0; z <= z1; z += 1) {
     for (let x = x0; x <= x1; x += 1) {
-      if (!isSolidOpaqueVoxel(occ, x, yb, z)) return false;
+      if (!isSolidOpaqueVoxel(ctx.grid, ctx.maxY, x, yb, z)) return false;
     }
   }
   return x1 >= x0 && z1 >= z0;
@@ -179,10 +160,9 @@ const isBoxCoveringSubQuad = (
 };
 
 const isVerticalSubQuadOccluded = (
-  occ: InteriorOcclusionCtx,
+  ctx: RoomMeshCtx,
   box: SubVoxelBoxIR,
   dir: 'up' | 'down',
-  floorY: number,
   clampedToY: number,
   midX: number,
   midZ: number,
@@ -190,17 +170,23 @@ const isVerticalSubQuadOccluded = (
   const bx = Math.floor(midX / SUBVOXEL_UNITS_PER_BLOCK);
   const bz = Math.floor(midZ / SUBVOXEL_UNITS_PER_BLOCK);
   if (dir === 'down') {
-    if (box.from_16[1] <= floorY + FLUSH_EPS && box.from_16[1] >= floorY - 1.5) {
-      return isSolidOpaqueVoxel(occ, bx, Math.floor((floorY - 0.5) / SUBVOXEL_UNITS_PER_BLOCK), bz);
+    if (box.from_16[1] <= ctx.floorY + FLUSH_EPS && box.from_16[1] >= ctx.floorY - 1.5) {
+      return isSolidOpaqueVoxel(
+        ctx.grid,
+        ctx.maxY,
+        bx,
+        Math.floor((ctx.floorY - 0.5) / SUBVOXEL_UNITS_PER_BLOCK),
+        bz,
+      );
     }
     const snap = Math.round(box.from_16[1] / SUBVOXEL_UNITS_PER_BLOCK);
     if (Math.abs(box.from_16[1] - snap * SUBVOXEL_UNITS_PER_BLOCK) > FLUSH_EPS) return false;
-    return isSolidOpaqueVoxel(occ, bx, snap - 1, bz);
+    return isSolidOpaqueVoxel(ctx.grid, ctx.maxY, bx, snap - 1, bz);
   }
-  if (clampedToY <= floorY + FLUSH_EPS) return false;
+  if (clampedToY <= ctx.floorY + FLUSH_EPS) return false;
   const snap = Math.round(clampedToY / SUBVOXEL_UNITS_PER_BLOCK);
   if (Math.abs(clampedToY - snap * SUBVOXEL_UNITS_PER_BLOCK) > FLUSH_EPS) return false;
-  return isSolidOpaqueVoxel(occ, bx, snap, bz);
+  return isSolidOpaqueVoxel(ctx.grid, ctx.maxY, bx, snap, bz);
 };
 
 const isSubQuadOccluded = (
@@ -217,7 +203,7 @@ const isSubQuadOccluded = (
   const midU = (a0 + a1) * 0.5;
   const midV = (b0 + b1) * 0.5;
   if (dir === 'up' || dir === 'down') {
-    return isVerticalSubQuadOccluded(ctx.occ, box, dir, ctx.floorY, clampedToY, midU, midV);
+    return isVerticalSubQuadOccluded(ctx, box, dir, clampedToY, midU, midV);
   }
   const {
     axes: [axis],
@@ -230,7 +216,13 @@ const isSubQuadOccluded = (
   const nb = snap + (posSide ? 0 : -1);
   const uCell = Math.floor(midU / SUBVOXEL_UNITS_PER_BLOCK);
   const yCell = Math.floor(midV / SUBVOXEL_UNITS_PER_BLOCK);
-  return isSolidOpaqueVoxel(ctx.occ, axis === 2 ? uCell : nb, yCell, axis === 2 ? nb : uCell);
+  return isSolidOpaqueVoxel(
+    ctx.grid,
+    ctx.maxY,
+    axis === 2 ? uCell : nb,
+    yCell,
+    axis === 2 ? nb : uCell,
+  );
 };
 
 interface FaceProjection {
@@ -468,7 +460,7 @@ const emitBoxQuads = (
   for (const dir of DIRS6) {
     const { bit, index } = CUBE_FACE_FRAMES[dir];
     if ((skipMask & bit) !== 0) continue;
-    if (dir === 'down' && isRotated && isRotatedDownOccluded(ctx.occ, box, ctx.floorY)) continue;
+    if (dir === 'down' && isRotated && isRotatedDownOccluded(ctx, box)) continue;
     emitFaceQuad(batch, box, index, ao24, warm24, tint, cos, sin, clampedToY, isRotated, ctx);
   }
 };
@@ -512,13 +504,12 @@ export const emitInteriorBakedMeshes = (
   const interiors = grid.interiors;
   if (!interiors || interiors.length === 0) return [];
   const [hw, hd] = [grid.size[0] / 2, grid.size[2] / 2];
-  const occ = buildInteriorOcclusionCtx(grid, maxY);
   const extraInstances: StructurePropInstance[] = [];
   for (const room of interiors) {
     const contactAo = bakeSubVoxelContactAo(room.ir, room.contact_ao_strength, lighting);
     const warmLight = bakeSubVoxelWarmLight(room.ir);
     const roomCtx: RoomMeshCtx = {
-      occ,
+      grid,
       hw,
       hd,
       maxY,

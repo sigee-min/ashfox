@@ -36,13 +36,10 @@ const expandOpeningDrapery = (
       on_target: d.on_target as InteriorDraperyTarget,
       from_16: [op.from[0] * u + offX, (op.to[1] + 1) * u, op.from[2] * u + offZ],
       to_16: [(op.to[0] + 1) * u + offX, op.from[1] * u, (op.to[2] + 1) * u + offZ],
-      facing: op.wall,
       sag_16: d.sag_16 ?? 4,
-      ...(PLEATED_DRAPERY_KINDS.has(d.kind) && d.pleats !== undefined ? { pleats: d.pleats } : {}),
+      ...buildDraperyOpt(d),
+      facing: op.wall,
       tieback: d.tieback ?? d.kind === 'curtains',
-      ...(d.split_panels !== undefined ? { split_panels: d.split_panels } : {}),
-      ...(d.color ? { color: d.color } : {}),
-      ...(d.tile_id ? { tile_id: d.tile_id } : {}),
     };
   });
 };

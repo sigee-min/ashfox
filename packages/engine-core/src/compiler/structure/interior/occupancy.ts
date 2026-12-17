@@ -1,6 +1,7 @@
-import { boxCellRange16 } from './propFootprint';
 import {
   addOccupied,
+  collectDoorClearZones,
+  collectWindowZones,
   isCellBlockedAt,
   propSpanY,
   resolveMezzanineYOffset,
@@ -8,14 +9,20 @@ import {
 } from './zoneMask';
 import {
   type CellSpan,
+  type InteriorBounds,
   type OccupiedMap,
   type ReadonlyOccupiedMap,
+  type StairMasks,
+  type StructuralOccupancy,
+  type StructuralOccupancyGrid,
   type ZoneFootprint,
 } from './shellTypes';
-import { type InteriorBounds, type StructuralOccupancy } from './shellTypes';
-import { type StairMasks, type StructuralOccupancyGrid } from './shellTypes';
-import { collectDoorClearZones, collectWindowZones } from './zoneMask';
-import { propCellRect, propFootprintCoords, snapRotateFacing } from './propFootprint';
+import {
+  boxCellRange16,
+  propCellRect,
+  propFootprintCoords,
+  snapRotateFacing,
+} from './propFootprint';
 import { type CardinalFacing, type IntVec3 } from '../../../project/structure/contract';
 import {
   type ClearanceBox,

@@ -1,10 +1,8 @@
 import { emitRuns } from '../mesh/batch';
-import { isInteriorRoomAirCell } from '../spatial';
-import { isTimberRoom } from '../mesh/subvoxel';
+import { isInteriorRoomAirCell, CARDINALS, OPPOSITE, OUTWARD, isOpeningCell } from '../spatial';
+import { isTimberRoom, openingSpan } from '../mesh/subvoxel';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import type { StructureRoomMeta } from '../contract';
-import { openingSpan } from '../mesh/subvoxel';
-import { CARDINALS, OPPOSITE, OUTWARD, isOpeningCell } from '../spatial';
 import { packVoxelKey } from '../tiles';
 import { resolveRoomTrimProfile, type PlinthFaces, type TrimCtx, type V3 } from './context';
 import { DIR_BIT, emitOutwardBox, trimAir, trimSolid, trimVox } from './emit';

@@ -1,4 +1,4 @@
-import { OPPOSITE, OUTWARD } from '../spatial';
+import { failEval, OPPOSITE, OUTWARD, voxelAt } from '../spatial';
 import { buildSculptedVolumes } from './partition';
 import { placementResolver } from './placementAssets';
 import { resolveContactAoStrength } from './contactAo';
@@ -6,8 +6,7 @@ import { lowerInteriorAstToInput } from './lowerAst';
 import { lowerInteriorToVanillaNbt } from './nbtLower';
 import { emitPlayableInteriorMeta } from './hooksBridge';
 import { transformInteriorOpByFrame } from './lowerFrame';
-import { failEval } from '../spatial';
-import { IDENTITY_FRAME } from '../ops/transform';
+import { IDENTITY_FRAME, type FrameTransform } from '../ops/transform';
 import { AIR_STATE } from '../../../project/structure/block';
 import { type CardinalFacing, type IntVec3 } from '../../../project/structure/contract';
 import type { InteriorRoomOp } from '../../../project/structure/interiorDef';
@@ -23,7 +22,6 @@ import {
   type StructureRoomMeta,
   type StructureStairMeta,
 } from '../contract';
-export { InteriorContractError } from '../contract';
 import { evaluateInteriorAudit } from './audit';
 import { resolveStructuralOccupancy } from './occupancy';
 import { solveInteriorLayout } from './solver';
@@ -32,8 +30,6 @@ import { buildInteriorShell } from './shell';
 import { alcoveCarveCells, resolveAlcoveGeometry, type AlcoveCarveSpec } from './volume';
 import { gridOccupancyQuery, type GridOccupancyQuery } from '../meta/physics';
 import { putVoxel, type EvalState } from '../ops/evalState';
-import { type FrameTransform } from '../ops/transform';
-import { voxelAt } from '../spatial';
 import { assertCatalogTile, defaultBlock, describeBlockState, packCellKey } from '../tiles';
 
 const toStairEntry = (s: StructureStairMeta) => {

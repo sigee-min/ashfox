@@ -5,8 +5,8 @@ import {
   resolveMezzanineRect,
   resolvePlatformRect,
   type ZoneFootprint,
+  resolveAnchor,
 } from './shellTypes';
-import { resolveAnchor } from './shellTypes';
 import { resolvePropSurfacePose } from './placementAssets';
 import type { Vec3 } from '../../../model/identity';
 import {
@@ -46,7 +46,6 @@ import {
   type StyleDna,
   type TrussStyle,
 } from '../contract';
-export { InteriorContractError } from '../contract';
 import { resolveInteriorArchitecture } from './shell';
 import { OPPOSITE } from '../spatial';
 import { type StructureCatalog } from '../tiles';

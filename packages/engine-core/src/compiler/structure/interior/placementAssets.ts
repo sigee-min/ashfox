@@ -1,10 +1,7 @@
-import { effectivePropYaw } from './propFootprint';
+import { effectivePropYaw, effectivePropFacing, modelPivot } from './propFootprint';
 import { propHeight } from './zoneMask';
-import { buildCustomMounts } from './support';
-import { effectivePropFacing } from './propFootprint';
-import { modelPivot } from './propFootprint';
+import { buildCustomMounts, resolveJoinEdges } from './support';
 import { projectedSize, relativePlacement, resolveArrangement } from './arrange';
-import { resolveJoinEdges } from './support';
 import type { Vec3 } from '../../../model/identity';
 import {
   type CardinalFacing,

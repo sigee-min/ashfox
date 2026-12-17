@@ -1,14 +1,14 @@
-import { SUBVOXEL_UNITS_PER_BLOCK } from '../contract';
-import { strip, type TileTuple, type WallSpan } from './shellTypes';
-import { openingWallCellSpan } from './shellTrim';
-import { isWallCellFree } from './millwork';
-import type { IntVec3 } from '../../../project/structure/contract';
 import {
+  SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorOpeningSpan,
   type InteriorPropSpec,
   type InteriorRoomInput,
   type SubVoxelBoxIR,
 } from '../contract';
+import { strip, type TileTuple, type WallSpan } from './shellTypes';
+import { openingWallCellSpan } from './shellTrim';
+import { isWallCellFree } from './millwork';
+import type { IntVec3 } from '../../../project/structure/contract';
 import { type StructureCatalog } from '../tiles';
 
 const emitSconce = (

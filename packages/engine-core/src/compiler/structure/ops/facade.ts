@@ -1,14 +1,22 @@
-import { buildWallFrame, doorHinge, inferCorbelStair, type WallOrientation } from './massing';
-import { type BayGlazingFootprint, type BlockCatalog } from '../contract';
-import { type PorchSpec } from '../../../project/structure/contract';
+import {
+  buildWallFrame,
+  doorHinge,
+  inferCorbelStair,
+  type WallOrientation,
+  type WallFrame,
+} from './massing';
+import type {
+  BayGlazingFootprint,
+  BlockCatalog,
+  StructureOpeningMeta,
+  StructureRoomMeta,
+} from '../contract';
+import type { PorchSpec, FacadeOpeningSpec, IntVec3 } from '../../../project/structure/contract';
 import { type BlockState } from '../../../project/structure/block';
-import type { FacadeOpeningSpec, IntVec3 } from '../../../project/structure/contract';
 import { mirrorHinge, withBlockProperties } from '../../../project/structure/state';
-import type { StructureOpeningMeta, StructureRoomMeta } from '../contract';
 import { OPPOSITE } from '../spatial';
 import { defaultBlock } from '../tiles';
 import type { OpeningDelta, PaletteResolution } from './evalState';
-import { type WallFrame } from './massing';
 
 // --- Facade openings ---
 

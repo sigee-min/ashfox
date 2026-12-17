@@ -1,7 +1,16 @@
 import { propSpanY, resolveZoneRect } from './zoneMask';
-import { SUBVOXEL_UNITS_PER_BLOCK } from '../contract';
-import { type ZoneFootprint } from './shellTypes';
-import { type StructuralOccupancy } from './shellTypes';
+import {
+  SUBVOXEL_UNITS_PER_BLOCK,
+  type CustomPropMount,
+  type InteriorPropSpec,
+  type InteriorRoomInput,
+  type InteriorStorySpec,
+  type PlayableInteriorHook,
+  STATION_HOOK,
+  type SubVoxelBoxIR,
+  type TranslucentWindowPane,
+} from '../contract';
+import type { ZoneFootprint, StructuralOccupancy } from './shellTypes';
 import { compileDrapery, resolveDraperyTiles } from './drapery';
 import { isLowMount, isPassable, propGridConflict, withShellSolids } from './occupancy';
 import {
@@ -23,23 +32,12 @@ import { type CompiledPropSurfacePose, compileInteriorProps } from './placementA
 import { buildCirculationSpine, type CirculationSpine } from './circulation';
 import { scatterOnSupports } from './support';
 import type { Vec3 } from '../../../model/identity';
-import {
-  type CustomPropMount,
-  type InteriorPropSpec,
-  type InteriorRoomInput,
-  type InteriorStorySpec,
-  type PlayableInteriorHook,
-  STATION_HOOK,
-  type SubVoxelBoxIR,
-  type TranslucentWindowPane,
-} from '../contract';
-import { northForwardInstanceYaw } from '../spatial';
+import { northForwardInstanceYaw, failEval } from '../spatial';
 import { defaultBlock, type StructureCatalog } from '../tiles';
 import { add3, scale3 } from '../../../math/vec3';
 import { CARDINAL_FACINGS } from '../../../project/structure/facings';
 import { generateTranslucentWindowPanes } from './glazing';
 import { buildInteriorWallDecor } from './shell';
-import { failEval } from '../spatial';
 import { hangingEmissions } from '../../../../../library/sdk/language/interior';
 import type { CompiledAnchor } from '../../../hooks/contract';
 import {

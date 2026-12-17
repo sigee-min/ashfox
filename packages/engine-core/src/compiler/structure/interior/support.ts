@@ -1,6 +1,10 @@
-import { boxYawCosSin, rotateBoxCorner, rotatedBoxBounds16 } from './propFootprint';
-import { modelVolumes } from './propFootprint';
-import { orientedPropFootprint } from './propFootprint';
+import {
+  boxYawCosSin,
+  rotateBoxCorner,
+  rotatedBoxBounds16,
+  modelVolumes,
+  orientedPropFootprint,
+} from './propFootprint';
 import type { Vec3 } from '../../../model/identity';
 import { type CardinalFacing } from '../../../project/structure/contract';
 import {
@@ -13,12 +17,11 @@ import {
   type SubVoxelBoxIR,
 } from '../contract';
 import { type CellSolids } from '../meta/physics';
-import { northForwardInstanceYaw } from '../spatial';
+import { northForwardInstanceYaw, failEval } from '../spatial';
 import { packCellKey } from '../tiles';
 import { scale3 } from '../../../math/vec3';
 import { canonicalRotatePoint } from '../../../model/transform';
 import type { AssetProfile, SupportRect } from '../../assets/contract';
-import { failEval } from '../spatial';
 
 export const mountBoxes = (mounts: readonly CustomPropMount[]) =>
   mounts.flatMap((m) =>

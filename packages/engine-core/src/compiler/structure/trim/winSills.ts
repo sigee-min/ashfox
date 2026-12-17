@@ -1,14 +1,10 @@
 import { emitRuns } from '../mesh/batch';
-import { isInteriorRoomAirCell, nativeVoxelAt, OPPOSITE } from '../spatial';
-import { resolveRoomTrimProfile, type V3 } from './context';
-import { trimVox } from './emit';
-import { bracketArmInterval, headerSection } from './profile';
+import { isInteriorRoomAirCell, nativeVoxelAt, OPPOSITE, OUTWARD } from '../spatial';
+import { resolveRoomTrimProfile, type V3, type TrimCtx } from './context';
+import { trimVox, DIR_BIT, emitOutwardBox, emitTrimBox, trimAir, trimSolid } from './emit';
+import { bracketArmInterval, headerSection, type TrimProfile } from './profile';
 import type { StructureOpeningMeta } from '../contract';
 import { openingSpan, windowMullionSpecs } from '../mesh/subvoxel';
-import { OUTWARD } from '../spatial';
-import { type TrimCtx } from './context';
-import { DIR_BIT, emitOutwardBox, emitTrimBox, trimAir, trimSolid } from './emit';
-import type { TrimProfile } from './profile';
 
 const emitVerticalMullions = (
   t: TrimCtx,

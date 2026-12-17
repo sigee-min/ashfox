@@ -1,26 +1,5 @@
-import { SUBVOXEL_UNITS_PER_BLOCK } from '../contract';
 import {
-  type BoxBounds6,
-  filterSafeExteriorCorbels,
-  roomWallCoords,
-  type StructuralOccupancy,
-  subvoxelBox,
-  type TileTuple,
-} from './shellTypes';
-import {
-  cornerClear,
-  emitBaseAndMold,
-  emitWainscot,
-  pushClippedSpan,
-  pushMaskedBox,
-  resolveBaseboardProfile,
-  roomCorners,
-} from './shellTrim';
-import { collectSunkenMask, emitFloorPattern } from './shellFloor';
-import { emitOpeningMillwork, emitStaircaseMillwork } from './millwork';
-import { emitWallDecor } from './wallDecor';
-import type { IntVec3 } from '../../../project/structure/contract';
-import {
+  SUBVOXEL_UNITS_PER_BLOCK,
   type BaseboardStyle,
   type CeilingFinish,
   type CeilingStyle,
@@ -34,6 +13,28 @@ import {
   type StyleDnaArch,
   type SubVoxelBoxIR,
 } from '../contract';
+import {
+  axialBox,
+  type BoxBounds6,
+  roomWallCoords,
+  type StructuralOccupancy,
+  subvoxelBox,
+  type TileTuple,
+} from './shellTypes';
+import { classifyRoomCell, isOpeningCell } from '../spatial';
+import {
+  cornerClear,
+  emitBaseAndMold,
+  emitWainscot,
+  pushClippedSpan,
+  pushMaskedBox,
+  resolveBaseboardProfile,
+  roomCorners,
+} from './shellTrim';
+import { collectSunkenMask, emitFloorPattern } from './shellFloor';
+import { emitOpeningMillwork, emitStaircaseMillwork } from './millwork';
+import { emitWallDecor } from './wallDecor';
+import type { IntVec3 } from '../../../project/structure/contract';
 import { packCellKey, type StructureCatalog } from '../tiles';
 
 const emitBeamCorbels = (
@@ -49,37 +50,37 @@ const emitBeamCorbels = (
 ): void => {
   const fy = (from[1] + 1) * SUBVOXEL_UNITS_PER_BLOCK;
   const kneeY = cy - beamDrop;
-  const box = (
-    u0: number,
-    u1: number,
-    y0: number,
-    y1: number,
-    o0: number,
-    o1: number,
-  ): BoxBounds6 => (ax ? [u0, y0, o0, u1, y1, o1] : [o0, y0, u0, o1, y1, u1]);
   const [a0, b1] = ax ? [ix0, ix1] : [iz0, iz1];
   const specs: readonly (readonly [string, BoxBounds6, string, boolean?])[] = [
-    [`cl_cb_a_${u}`, box(a0, a0 + 3.2, kneeY - 2.6, kneeY, b0 + 0.6, b0 + 3.4), 'ceiling_beamed'],
+    [
+      `cl_cb_a_${u}`,
+      axialBox(ax, a0, kneeY - 2.6, b0 + 0.6, a0 + 3.2, kneeY, b0 + 3.4),
+      'ceiling_beamed',
+    ],
     [
       `cl_kb_a_${u}`,
-      box(a0, a0 + 1.8, kneeY - 5.4, kneeY - 2.6, b0 + 0.9, b0 + 3.1),
+      axialBox(ax, a0, kneeY - 5.4, b0 + 0.9, a0 + 1.8, kneeY - 2.6, b0 + 3.1),
       'ceiling_beamed',
     ],
     [
       `cl_pl_a_${u}`,
-      box(a0, a0 + 1.1, fy + 4.0, kneeY - 5.4, b0 + 1.0, b0 + 3.0),
+      axialBox(ax, a0, fy + 4.0, b0 + 1.0, a0 + 1.1, kneeY - 5.4, b0 + 3.0),
       'corner_post_pilaster',
       true,
     ],
-    [`cl_cb_b_${u}`, box(b1 - 3.2, b1, kneeY - 2.6, kneeY, b0 + 0.6, b0 + 3.4), 'ceiling_beamed'],
+    [
+      `cl_cb_b_${u}`,
+      axialBox(ax, b1 - 3.2, kneeY - 2.6, b0 + 0.6, b1, kneeY, b0 + 3.4),
+      'ceiling_beamed',
+    ],
     [
       `cl_kb_b_${u}`,
-      box(b1 - 1.8, b1, kneeY - 5.4, kneeY - 2.6, b0 + 0.9, b0 + 3.1),
+      axialBox(ax, b1 - 1.8, kneeY - 5.4, b0 + 0.9, b1, kneeY - 2.6, b0 + 3.1),
       'ceiling_beamed',
     ],
     [
       `cl_pl_b_${u}`,
-      box(b1 - 1.1, b1, fy + 4.0, kneeY - 5.4, b0 + 1.0, b0 + 3.0),
+      axialBox(ax, b1 - 1.1, fy + 4.0, b0 + 1.0, b1, kneeY - 5.4, b0 + 3.0),
       'corner_post_pilaster',
       true,
     ],
@@ -575,10 +576,11 @@ export const buildInteriorShell = (
       arch.ceiling_finish,
     ),
   ];
-  const guard = filterSafeExteriorCorbels(
-    corbelCandidates,
-    [{ from, to, enclosed: input.kind !== 'courtyard' }],
-    ops,
+  const roomMeta = { from, to, enclosed: input.kind !== 'courtyard' };
+  const corbel_blocked_cells = corbelCandidates.filter(
+    (cell) =>
+      isOpeningCell(ops, ...cell) ||
+      (roomMeta.enclosed && classifyRoomCell(roomMeta, ...cell) === 'interior'),
   );
   const layers = [
     arch.floor_pattern,
@@ -590,7 +592,7 @@ export const buildInteriorShell = (
   return {
     architecture: arch,
     boxes,
-    corbel_blocked_cells: guard.blocked,
+    corbel_blocked_cells,
     shell_layer_count: layers.filter((l) => l !== 'none').length,
   };
 };

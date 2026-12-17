@@ -10,13 +10,13 @@ import {
   toTopSlab,
   type VoxelSetter,
   withStairFacing,
+  type RoofVoxelAccess,
 } from './roofDeck';
 import { defaultBlock } from '../tiles';
 import { stateParts, type BlockState } from '../../../project/structure/block';
 import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
 import { withBlockProperties } from '../../../project/structure/state';
 import { DIRS4, readFacing, TURN_LEFT, TURN_RIGHT } from '../spatial';
-import { type RoofVoxelAccess } from './roofDeck';
 
 // --- Valley mitering, backing, and under-eave soffits ---
 

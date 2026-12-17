@@ -1,6 +1,6 @@
-import { voxelAt } from '../../structure';
-import { structureFrameOffset } from '../../structure';
-import { describeBlockState } from '../../structure';
+import { voxelAt } from '../../structure/spatial';
+import { structureFrameOffset } from '../../structure/spatial';
+import { describeBlockState } from '../../structure/tiles';
 import type { WorldCompiledPlacement, WorldStructureRef } from '../contract';
 import { isPointInPlacement, placementLocalOffset } from '../footprint';
 import type { PlannedPlacementEntry, Xz } from './contract';

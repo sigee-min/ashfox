@@ -16,7 +16,7 @@ import { countFloatingBoxes } from '../../src/compiler/structure/interior/suppor
 import { lowerInteriorToVanillaNbt } from '../../src/compiler/structure/interior/nbtLower';
 import { solveInteriorLayout } from '../../src/compiler/structure/interior/solver';
 import { modelPivot, modelVolumes } from '../../src/compiler/structure/interior/propFootprint';
-import { gridOccupancyQuery } from '../../src/compiler/structure';
+import { gridOccupancyQuery } from '../../src/compiler/structure/meta/physics';
 import { decodeStructureNbt, exportStructureNbt } from '../../src/export/minecraft/nbt';
 import {
   buildStructureGlbBytes,

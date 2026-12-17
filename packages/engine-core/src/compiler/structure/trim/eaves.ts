@@ -1,18 +1,7 @@
 import { type LocalBoxSpec, slabBoxSpec } from '../mesh/shapes';
-import { EAVE_BOARDS } from './profile';
-import { type StripSpec } from './emit';
-import { isInteriorRoomAirCell, nativeVoxelAt, packVoxelKey, PERP_DIRS } from '../spatial';
-import type { CardinalFacing } from '../../../project/structure/contract';
-import { chimneyCapSpecs } from '../mesh/subvoxel';
-import { CARDINALS, OPPOSITE, OUTWARD } from '../spatial';
+import { EAVE_BOARDS, type TrimProfile } from './profile';
 import {
-  orderedRows,
-  resolveTrimProfileAt,
-  type RoofCandidates,
-  type TrimCtx,
-  type V3,
-} from './context';
-import {
+  type StripSpec,
   DIR_BIT,
   emitTrimBox,
   emitTrimSpecs,
@@ -21,7 +10,24 @@ import {
   trimSolid,
   trimVox,
 } from './emit';
-import type { TrimProfile } from './profile';
+import {
+  isInteriorRoomAirCell,
+  nativeVoxelAt,
+  packVoxelKey,
+  PERP_DIRS,
+  CARDINALS,
+  OPPOSITE,
+  OUTWARD,
+} from '../spatial';
+import type { CardinalFacing } from '../../../project/structure/contract';
+import { chimneyCapSpecs } from '../mesh/subvoxel';
+import {
+  orderedRows,
+  resolveTrimProfileAt,
+  type RoofCandidates,
+  type TrimCtx,
+  type V3,
+} from './context';
 
 const emitEaveRunDetail = (
   t: TrimCtx,

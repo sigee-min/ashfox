@@ -1,4 +1,4 @@
-import type { BuildingTraits } from '../../structure';
+import type { BuildingTraits } from '../../structure/tiles';
 import type { WorldDistrictRole } from '../../../project/world/contract';
 import type { SettlementTheme } from '../contract';
 type Site = NonNullable<BuildingTraits['policy']>['site'];

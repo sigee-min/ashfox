@@ -1,6 +1,6 @@
-import { DIRS4 } from '../spatial';
+import { DIRS4, OPPOSITE, OUTWARD } from '../spatial';
 import { isCellBlockedAt, resolveZoneRect } from './zoneMask';
-import { type ZoneFootprint } from './shellTypes';
+import type { ZoneFootprint, StructuralOccupancy } from './shellTypes';
 import {
   effectiveFacingFor,
   effectivePropFacing,
@@ -8,7 +8,6 @@ import {
   propFootprintCoords,
   walkingSurfaceY,
 } from './propFootprint';
-import { type StructuralOccupancy } from './shellTypes';
 import { isGridAccessCell, isInsideBounds, isPassable } from './occupancy';
 import { STEP_TOLERANCE_B } from './circulation';
 import { type CardinalFacing } from '../../../project/structure/contract';
@@ -17,19 +16,11 @@ import {
   type InteriorRoomInput,
   SUBVOXEL_UNITS_PER_BLOCK,
 } from '../contract';
-import { OPPOSITE } from '../spatial';
 import { packCellKey } from '../tiles';
 import type { TypedDesign } from '../../../project/program/syntax/schemas';
 import { CLOCKWISE_FACING } from '../../../project/structure/facings';
 
 export type CellRect = ZoneFootprint;
-
-const FACING_DIR: Readonly<Record<CardinalFacing, readonly [number, number]>> = {
-  north: [0, -1],
-  south: [0, 1],
-  east: [1, 0],
-  west: [-1, 0],
-};
 
 export const isSeat = (spec: InteriorPropSpec): boolean =>
   Boolean(spec.profile?.sockets.some((s) => s.schema === 'std.sit'));
@@ -228,7 +219,7 @@ export const findFocalAlongRay = (
   index: FacingIndex,
   maxDist = 2,
 ): { readonly prop: InteriorPropSpec; readonly dist: number } | null => {
-  const [dx, dz] = FACING_DIR[facing];
+  const [dx, dz] = OUTWARD[facing];
   let openRays = frontCellsOfRect(rect, facing);
   for (let dist = 1; dist <= maxDist && openRays.length > 0; dist += 1) {
     const step = dist - 1;
@@ -431,7 +422,7 @@ const isCellOpenForFacing = (
 };
 
 const roomCenterDot = (rect: CellRect, facing: CardinalFacing, env: FacingSolveEnv): number => {
-  const [dx, dz] = FACING_DIR[facing];
+  const [dx, dz] = OUTWARD[facing];
   return (
     (env.bounds.x0 + env.bounds.x1 - (rect.x0 + rect.x1)) * 0.5 * dx +
     (env.bounds.z0 + env.bounds.z1 - (rect.z0 + rect.z1)) * 0.5 * dz

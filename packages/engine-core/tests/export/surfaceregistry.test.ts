@@ -523,7 +523,7 @@ box { from = (2b, 0b, 0b); to = (2b, 0b, 0b); block = b; }
   assert.deepEqual(samples(scattered, prim, atlas).sort(), standalone.sort());
 }
 
-import { buildPackedStructureAtlases } from '../../src/compiler/structure';
+import { buildPackedStructureAtlases } from '../../src/compiler/structure/mesh/atlasSheet';
 
 // The archive uses two aliases for one surface. The cached atlas must retain both lookups.
 for (let pass = 0; pass < 2; pass++) {

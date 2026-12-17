@@ -1,5 +1,5 @@
 import { measureSilhouette } from './silhouette';
-import { describeBlockState } from '../structure';
+import { describeBlockState } from '../structure/tiles';
 import { facadeTrim } from './facade';
 import { stackedPlacements } from './village/towerStack';
 import type { WorldCompiledSettlement } from './contract';

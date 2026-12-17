@@ -1,11 +1,25 @@
 import { type Vec3Tuple } from '../tree/crownLobes';
-import { isEmptyWrite, preparePaletteEntry, putUnprotected } from './evalState';
+import {
+  isEmptyWrite,
+  preparePaletteEntry,
+  putUnprotected,
+  CARVED_AIR,
+  putVoxel,
+  resolvePaletteEntry,
+  type EvalState,
+  type PaletteResolution,
+  type VoxelWrite,
+} from './evalState';
 import {
   applyFrameFloat,
   applyFrameScalars,
   composeFrames,
   mirrorFrame,
   stepOffset,
+  applyFrame,
+  applyLinear,
+  transformBlockState,
+  type FrameTransform,
 } from './transform';
 import { withBlockFacing } from '../../../project/structure/state';
 import { type StructureRoomMeta, type StructureSocketMeta } from '../contract';
@@ -34,15 +48,6 @@ import {
 } from '../../../project/structure/expr';
 import { failEval } from '../spatial';
 import { applyWeatheringRules } from '../weather/weathering';
-import {
-  CARVED_AIR,
-  putVoxel,
-  resolvePaletteEntry,
-  type EvalState,
-  type PaletteResolution,
-  type VoxelWrite,
-} from './evalState';
-import { applyFrame, applyLinear, transformBlockState, type FrameTransform } from './transform';
 
 // --- Op context & core handlers (voxel, transform, anchor/weather, tree) ---
 

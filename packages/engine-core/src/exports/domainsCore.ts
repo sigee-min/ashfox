@@ -1,4 +1,4 @@
-import type { StructureCatalog } from '../compiler/structure';
+import type { StructureCatalog } from '../compiler/structure/tiles';
 export type { AssetProfile } from '../compiler/assets/contract';
 export {
   pickAsset,
@@ -64,17 +64,19 @@ export {
 export { evaluateStructureQuality } from '../audit/structure/evaluate';
 export type { StructureAuditReport } from '../compiler/structure/contract';
 export {
-  TrimProfileRegistry,
+  type TrimProfileRegistry,
   resolveTrimProfile,
   type TrimProfile,
   type StructureTrimOptions,
-} from '../compiler/structure';
-export { resolveStructureTrimProfile } from '../compiler/structure';
+} from '../compiler/structure/trim/profile';
+export { resolveStructureTrimProfile } from '../compiler/structure/trim/gableTruss';
+export { bakeStructureTile } from '../compiler/structure/mesh/atlasTiles';
 export {
-  bakeStructureTile,
   buildPackedStructureAtlases,
-  buildStructureBakedMesh,
   buildStructureTileTextures,
+} from '../compiler/structure/mesh/atlasSheet';
+export {
+  buildStructureBakedMesh,
   collectStructureCutBands,
   decodeStructureNbt,
   resolveStructureLayerMaterial,

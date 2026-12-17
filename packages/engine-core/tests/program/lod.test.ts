@@ -1,6 +1,9 @@
 import { registerTest } from '../support/pending';
 import { testStructureCatalog } from '../support/look';
-import { isInsideEnclosedRoom, isNearEnclosedRoom } from '../../src/compiler/structure';
+import {
+  isInsideEnclosedRoom,
+  isNearEnclosedRoom,
+} from '../../src/compiler/structure/mesh/lighting';
 import assert from 'node:assert/strict';
 import {
   openAssetProject,

@@ -19,7 +19,7 @@ import { placementResolver } from '../../src/compiler/structure/interior/placeme
 import { solveInteriorLayout } from '../../src/compiler/structure/interior/solver';
 import { evaluateInteriorAudit } from '../../src/compiler/structure/interior/audit';
 import { buildSculptedVolumes } from '../../src/compiler/structure/interior/partition';
-import { gridOccupancyQuery } from '../../src/compiler/structure';
+import { gridOccupancyQuery } from '../../src/compiler/structure/meta/physics';
 
 export const solidBoxFlags = { collides: true, contactShade: false, lightSource: false };
 export const lampFlags = { ...solidBoxFlags, lightSource: true };

@@ -11,7 +11,7 @@ import {
   evalPhysicalSkyHorizonBasis,
   resolveWorldAtmoStage,
 } from '../../../../packages/library/sdk/three/core/worldAtmoMath';
-import { emitCrownClusterMesh } from '../../src/compiler/structure';
+import { emitCrownClusterMesh } from '../../src/compiler/structure/tree/crownMesh';
 import { WORLD_SKY_FRAGMENT_GLSL } from '../../src/exports/worldSdk';
 import { emitGlslCore, gf, gv, probeSwitch, runWebgl2Probes } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';

@@ -1,4 +1,11 @@
-import { SUBVOXEL_UNITS_PER_BLOCK } from '../contract';
+import {
+  SUBVOXEL_UNITS_PER_BLOCK,
+  type InteriorStairSpan,
+  type InteriorVolumeSpec,
+  type InteriorOpeningSpan,
+  type InteriorRoomInput,
+  type SubVoxelBoxIR,
+} from '../contract';
 import { box, type ClippedOpening, strip, type TileTuple, type WallSpan } from './shellTypes';
 import {
   collectUnreservedWallRuns,
@@ -10,13 +17,6 @@ import {
   wallCellKey,
 } from './shellTrim';
 import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
-import {
-  type InteriorStairSpan,
-  type InteriorVolumeSpec,
-  type InteriorOpeningSpan,
-  type InteriorRoomInput,
-  type SubVoxelBoxIR,
-} from '../contract';
 
 const resolveClippedOpening = (
   op: InteriorOpeningSpan,

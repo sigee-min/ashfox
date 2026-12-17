@@ -12,7 +12,10 @@ import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import { parseWorldSource } from '../../src/project/world';
 import { bareGrid, fixture } from '../support/trimprobe';
 import { publishReadonly } from '../../src/readonlyBuffer';
-import { computeStructureLighting, collectStructureLights } from '../../src/compiler/structure';
+import {
+  computeStructureLighting,
+  collectStructureLights,
+} from '../../src/compiler/structure/mesh/lighting';
 import type { PlayableLight } from '../../src/compiler/structure/contract';
 import type { WorldStructureRef } from '../../src/compiler/world/contract';
 import { describeBlockState } from '../../src/compiler/structure/tiles';

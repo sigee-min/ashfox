@@ -3,13 +3,13 @@ import type {
   StructureOpeningMeta,
   StructureRoomMeta,
 } from '../../compiler/structure/contract';
-import { DIRS4 } from '../../compiler/structure';
+import { DIRS4 } from '../../compiler/structure/spatial';
 import {
   classifyFootprintCell,
   classifyRoomCell,
   isEnclosedRoom,
   visitRoomPerimeter,
-} from '../../compiler/structure';
+} from '../../compiler/structure/spatial';
 import type { PaletteStateMeta } from './paletteMeta';
 
 const isWallBarrierAt = (

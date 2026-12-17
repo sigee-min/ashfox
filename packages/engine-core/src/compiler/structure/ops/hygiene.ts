@@ -1,9 +1,7 @@
-import { type StructureOp } from '../../../project/structure/contract';
-import { markPaletteReference } from './evalState';
+import type { StructureOp, ResolvedStructureUnit } from '../../../project/structure/contract';
+import { markPaletteReference, type EvalState } from './evalState';
 import { previewCameraAliases } from '../../../project/directory/previewDecl';
-import { type ResolvedStructureUnit } from '../../../project/structure/contract';
 import { failEval } from '../spatial';
-import type { EvalState } from './evalState';
 
 // --- Static hygiene & prefab resolution ---
 

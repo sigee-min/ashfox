@@ -1,5 +1,14 @@
 import { OPPOSITE, OUTWARD } from '../spatial';
-import { SUBVOXEL_UNITS_PER_BLOCK } from '../contract';
+import {
+  SUBVOXEL_UNITS_PER_BLOCK,
+  type AlcoveKind,
+  type AlcoveVolumeSpec,
+  type InteriorOpeningSpan,
+  type InteriorPropSpec,
+  type InteriorRoomInput,
+  type InteriorVolumeSpec,
+  type PartitionVolumeSpec,
+} from '../contract';
 import {
   type CellSpan,
   type OccupiedMap,
@@ -12,15 +21,6 @@ import {
 import { alcoveForms } from '../../../../../library/sdk/language/interior';
 import { MAX_STRUCTURE_DIM, type IntVec3 } from '../../../project/structure/contract';
 import type { InteriorVolumeAst } from '../../../project/structure/interiorDef';
-import {
-  type AlcoveKind,
-  type AlcoveVolumeSpec,
-  type InteriorOpeningSpan,
-  type InteriorPropSpec,
-  type InteriorRoomInput,
-  type InteriorVolumeSpec,
-  type PartitionVolumeSpec,
-} from '../contract';
 import { packCellKey } from '../tiles';
 
 export const resolveZoneRect = (room: InteriorRoomInput, zoneId?: string): ZoneFootprint => {
@@ -95,12 +95,12 @@ export const resolveMezzanineYOffset = (
 };
 
 export const openingInwardCell = (op: InteriorOpeningSpan): IntVec3 => {
-  const cx = Math.floor((op.from[0] + op.to[0]) / 2);
-  const cz = Math.floor((op.from[2] + op.to[2]) / 2);
-  if (op.wall === 'north') return [cx, op.from[1], cz + 1];
-  if (op.wall === 'south') return [cx, op.from[1], cz - 1];
-  if (op.wall === 'west') return [cx + 1, op.from[1], cz];
-  return [cx - 1, op.from[1], cz];
+  const [dx, dz] = OUTWARD[OPPOSITE[op.wall]];
+  return [
+    Math.floor((op.from[0] + op.to[0]) / 2) + dx,
+    op.from[1],
+    Math.floor((op.from[2] + op.to[2]) / 2) + dz,
+  ];
 };
 
 export const addOccupied = (map: OccupiedMap, k: number, y0: number, y1: number): void => {

@@ -1,12 +1,10 @@
 import { emitRuns } from '../mesh/batch';
 import { isExposedWall } from './plinthAccents';
-import { openingsAt, OPPOSITE } from '../spatial';
-import { type V3 } from './context';
+import { openingsAt, OPPOSITE, CARDINALS, OUTWARD } from '../spatial';
+import { type V3, resolveRoomTrimProfile, type TrimCtx } from './context';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import type { StructureRoomMeta } from '../contract';
 import { isTimberRoom } from '../mesh/subvoxel';
-import { CARDINALS, OUTWARD } from '../spatial';
-import { resolveRoomTrimProfile, type TrimCtx } from './context';
 import { DIR_BIT, emitOutwardBox, trimAir, trimSolid } from './emit';
 import type { TrimProfile } from './profile';
 

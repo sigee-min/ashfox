@@ -1,8 +1,14 @@
-import { boxCellRange16 } from './propFootprint';
-import { DIRS4 } from '../spatial';
-import { OPPOSITE, OUTWARD } from '../spatial';
+import { boxCellRange16, walkingSurfaceY } from './propFootprint';
+import { DIRS4, OPPOSITE, OUTWARD } from '../spatial';
 import { addOccupied, isCellBlockedAt, openingInwardCell, resolveZoneRect } from './zoneMask';
-import { SUBVOXEL_UNITS_PER_BLOCK } from '../contract';
+import {
+  SUBVOXEL_UNITS_PER_BLOCK,
+  type ClearanceBox,
+  type InteriorOpeningSpan,
+  type InteriorRoomInput,
+  MIN_VANILLA_HEADROOM_BLOCKS,
+  type PartitionVolumeSpec,
+} from '../contract';
 import {
   type OccupiedMap,
   type ReadonlyOccupiedMap,
@@ -10,9 +16,9 @@ import {
   resolveMezzanineRect,
   resolvePlatformRect,
   type ZoneFootprint,
+  type InteriorBounds,
+  type StructuralOccupancy,
 } from './shellTypes';
-import { type InteriorBounds, type StructuralOccupancy } from './shellTypes';
-import { walkingSurfaceY } from './propFootprint';
 import {
   hasSpanSupport,
   isClearanceObstacle,
@@ -22,13 +28,6 @@ import {
 } from './occupancy';
 import { MinHeap } from '../../../math/minHeap';
 import { type IntVec2, type IntVec3 } from '../../../project/structure/contract';
-import {
-  type ClearanceBox,
-  type InteriorOpeningSpan,
-  type InteriorRoomInput,
-  MIN_VANILLA_HEADROOM_BLOCKS,
-  type PartitionVolumeSpec,
-} from '../contract';
 import { MAX_STEP_HEIGHT } from '../meta/physics';
 import { packCellKey } from '../tiles';
 

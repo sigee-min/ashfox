@@ -1,11 +1,10 @@
 import { type LocalBoxSpec } from '../mesh/shapes';
 import { buildBottomStairMask, buildMaskByPredicate, type MeshCtx } from '../mesh/batch';
-import { OPPOSITE } from '../spatial';
+import { OPPOSITE, CARDINALS, OUTWARD, nativeVoxelAt } from '../spatial';
 import { compareText } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../../model/identity';
 import { type CardinalFacing } from '../../../project/structure/contract';
 import type { StructureGrid } from '../contract';
-import { CARDINALS, OUTWARD, nativeVoxelAt } from '../spatial';
 import type { BlockDescriptor } from '../tiles';
 import { resolveTrimProfile, type StructureTrimOptions, type TrimProfile } from './profile';
 

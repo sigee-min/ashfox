@@ -7,12 +7,11 @@ import {
 } from '../mesh/batch';
 import { type LocalBoxSpec } from '../mesh/shapes';
 import { computeFaceShade, SHARED_FACE_SHADE } from '../mesh/lightBake';
-import { MAX_STRUCTURE_DIM } from '../../../project/structure/contract';
-import { CARDINALS, OPPOSITE } from '../spatial';
+import { MAX_STRUCTURE_DIM, type CardinalFacing } from '../../../project/structure/contract';
+import { CARDINALS, OPPOSITE, DIRS6, OUTWARD, voxelAt } from '../spatial';
 import { type TrimProfile } from './profile';
-import { resolveTrimProfileAt } from './context';
+import { resolveTrimProfileAt, type TrimCtx, type TrimStrutEmitter, type V3 } from './context';
 import { CUBE_FACE_FRAMES, mapCubeFaces } from '../../../model/scene';
-import type { CardinalFacing } from '../../../project/structure/contract';
 import { writeSpecBoxUv } from '../mesh/atlasTiles';
 import {
   isSolidOpaqueAt,
@@ -20,9 +19,7 @@ import {
   writeOutwardBoxSpec,
   writeStripSpec,
 } from '../mesh/subvoxel';
-import { DIRS6, OUTWARD, voxelAt } from '../spatial';
 import type { BlockRenderLayer } from '../tiles';
-import type { TrimCtx, TrimStrutEmitter, V3 } from './context';
 
 export const DIR_BIT = mapCubeFaces((dir) => CUBE_FACE_FRAMES[dir].bit);
 

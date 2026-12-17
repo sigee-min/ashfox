@@ -7,8 +7,6 @@ import {
   sheet,
   slabBoxSpec,
   wallBoxes,
-} from './shapes';
-import {
   bx,
   em,
   type LocalBoxSpec,

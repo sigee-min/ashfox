@@ -1,11 +1,8 @@
 import { resolveMezzanineYOffset, resolvePartitionSpan } from './zoneMask';
-import { defaultBlock } from '../tiles';
-import { emitAlcove, emitOpenTruss } from './volume';
-import { SUBVOXEL_UNITS_PER_BLOCK } from '../contract';
-import { rectToFootprint, resolveMezzanineRect, resolvePlatformRect } from './shellTypes';
-import { axialBox } from './shellTypes';
-import { emitFloorZonePattern } from './shellFloor';
+import { defaultBlock, type StructureCatalog } from '../tiles';
 import {
+  emitAlcove,
+  emitOpenTruss,
   type AlcoveCarveSpec,
   type B6,
   emitRailing,
@@ -15,17 +12,19 @@ import {
   pushBox,
   type VolCtx,
 } from './volume';
-import { type CardinalFacing, type IntVec3 } from '../../../project/structure/contract';
 import {
+  SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorRoomInput,
   type MezzanineVolumeSpec,
   type PartitionVolumeSpec,
   type PlatformVolumeSpec,
   type SubVoxelBoxIR,
+  InteriorContractError,
 } from '../contract';
-import { InteriorContractError } from '../contract';
+import { rectToFootprint, resolveMezzanineRect, resolvePlatformRect, axialBox } from './shellTypes';
+import { emitFloorZonePattern } from './shellFloor';
+import { type CardinalFacing, type IntVec3 } from '../../../project/structure/contract';
 import { resolveShellTiles } from './shell';
-import { type StructureCatalog } from '../tiles';
 
 export const resolvePartitionGeometry = (
   room: InteriorRoomInput,

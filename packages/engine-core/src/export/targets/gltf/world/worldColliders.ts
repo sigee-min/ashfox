@@ -6,7 +6,7 @@ import { sampleGridBilinear } from '../../../../compiler/world/noise';
 import {
   collectStaticBlockColliders,
   collectStaticInteriorColliders,
-} from '../../../../compiler/structure';
+} from '../../../../compiler/structure/meta/colliders';
 import {
   type WorldBoxCollider,
   type WorldProduct,
@@ -23,7 +23,7 @@ import { WorldSpatialBins, type WorldXzBounds } from '../../../../compiler/world
 import { stackedPlacements } from '../../../../compiler/world/village/towerStack';
 import { placeTreeOffset, planBlockStamp } from '../../../../compiler/world/worldTreePlan';
 import { type BlockStampPlan } from '../../../../compiler/world/treeStamp';
-import { describeBlockState } from '../../../../compiler/structure';
+import { describeBlockState } from '../../../../compiler/structure/tiles';
 import { resolveWorldTreeHierarchy } from './worldTreeResolve';
 import { packWorldBoxes } from './worldBoxPacking';
 import { collectMergedCaveAndBasementIntervals, type SolidInterval } from './worldSubCuts';

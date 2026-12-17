@@ -10,10 +10,9 @@ import type {
   StructureSocketMeta,
 } from '../contract';
 import { doorHingeCorner } from '../mesh/subvoxel';
-import { readFacing, socketFramePoint, structureFrameOffset } from '../spatial';
+import { readFacing, socketFramePoint, structureFrameOffset, packVoxelKey } from '../spatial';
 import { stateParts } from '../../../project/structure/block';
 import type { IntVec3 } from '../../../project/structure/contract';
-import { packVoxelKey } from '../spatial';
 import { describeBlockState, type BlockDescriptor, type GridState } from '../tiles';
 import {
   collectInteriorColliders,

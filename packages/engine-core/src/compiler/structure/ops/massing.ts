@@ -1,18 +1,20 @@
-import { type AcousticSpace, type FacadeOpeningSpec } from '../../../project/structure/contract';
-import { mirrorHinge } from '../../../project/structure/state';
-import { type BlockCatalog } from '../contract';
+import type {
+  AcousticSpace,
+  FacadeOpeningSpec,
+  CardinalFacing,
+  IntVec3,
+  StructureOp,
+} from '../../../project/structure/contract';
+import { mirrorHinge, withBlockProperties } from '../../../project/structure/state';
+import type { BlockCatalog, StructureRoomMeta } from '../contract';
 import { AIR_STATE, type BlockState } from '../../../project/structure/block';
-import type { CardinalFacing, IntVec3, StructureOp } from '../../../project/structure/contract';
 import { transformFacing } from '../../../project/structure/facings';
-import { withBlockProperties } from '../../../project/structure/state';
-import type { StructureRoomMeta } from '../contract';
 import {
-  CARDINAL_OFFSETS,
   classifyFootprintCell,
   isFootprintCorner,
-  isOctagonOutside,
   octagonWallRange,
   OPPOSITE,
+  OUTWARD,
   TURN_RIGHT,
 } from '../spatial';
 import { defaultBlock } from '../tiles';
@@ -44,7 +46,7 @@ export interface WallFrame {
 export const buildWallFrame = (room: StructureRoomMeta, wall: CardinalFacing): WallFrame => {
   const [x0, y0, z0] = room.from;
   const [x1, y1, z1] = room.to;
-  const [ox, oz] = CARDINAL_OFFSETS[wall];
+  const [ox, oz] = OUTWARD[wall];
   const ns = wall === 'north' || wall === 'south';
   const [u0, u1] =
     room.shape === 'octagon'
@@ -69,7 +71,7 @@ export const doorHinge = (spec: FacadeOpeningSpec, orientation: WallOrientation,
   if (spec.width === 1) {
     hinge = spec.hinge ?? 'left';
   } else {
-    const [dx, dz] = CARDINAL_OFFSETS[TURN_RIGHT[OPPOSITE[orientation.localWall]]];
+    const [dx, dz] = OUTWARD[TURN_RIGHT[OPPOSITE[orientation.localWall]]];
     hinge = localCol >= spec.width / 2 === (dx > 0 || dz > 0) ? 'right' : 'left';
   }
   return orientation.mirrored ? mirrorHinge(hinge) : hinge;
@@ -189,7 +191,7 @@ const emitJettyCell = (
   x: number,
   z: number,
 ): void => {
-  if (shape === 'octagon' && isOctagonOutside(x, z, from, to)) return;
+  if (shape === 'octagon' && classifyFootprintCell(x, z, from, to, 'octagon') === 'outside') return;
   const yFloor = from[1];
   const ns = strip.dir === 'north' || strip.dir === 'south';
   if (beamKey) putJettyBeam(state, ownerPath, from, to, beamKey, ns, x, yFloor, z);

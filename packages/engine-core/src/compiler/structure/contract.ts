@@ -214,6 +214,8 @@ export interface AtlasRepeat {
   readonly rect: UvRemapRect;
 }
 
+export type BatchLayer = StructureBakedBatch['layer'];
+
 export interface StructureBakedBatch {
   /** Half-open quad ranges retaining tile-local UVs separately for export subdivision. */
   readonly repeats?: readonly AtlasRepeat[];

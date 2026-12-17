@@ -1,5 +1,5 @@
 import { resolvePartitionSpan } from './zoneMask';
-import { resolvePlatformRect } from './shellTypes';
+import { resolveMezzanineRect, resolvePlatformRect } from './shellTypes';
 import { alcoveForms } from '../../../../../library/sdk/language/interior';
 import type { Vec3 } from '../../../model/identity';
 import { VANILLA_NAMESPACE } from '../../../model/minecraftFormat';
@@ -21,7 +21,7 @@ import {
   type StyleDnaArch,
   type VanillaNbtLoweringIR,
 } from '../contract';
-export { InteriorContractError } from '../contract';
+import { DIRS4, OUTWARD } from '../spatial';
 import {
   defaultBlock,
   resolveGridState,
@@ -70,13 +70,6 @@ const interiorPalette = (blocks: BlockCatalog, arch: StyleDnaArch): ArchVanillaP
         ? { ...light, properties: { hanging: 'true' } }
         : light,
   };
-};
-
-const INWARD: Readonly<Record<CardinalFacing, readonly [number, number]>> = {
-  north: [0, 1],
-  south: [0, -1],
-  west: [1, 0],
-  east: [-1, 0],
 };
 
 const railStateFor = (c: LowerCtx, style: RailingStyle): BlockState => {
@@ -178,7 +171,8 @@ const applyOpeningCell = (
       : AIR_STATE;
     c.protectedClear[idx] = 1;
   }
-  const [ix, iz] = INWARD[op.wall];
+  const [ox, oz] = OUTWARD[op.wall];
+  const [ix, iz] = [-ox, -oz];
   if (inBounds(c, lx + ix, ly, lz + iz)) {
     const inIdx = idxOf(c, lx + ix, ly, lz + iz);
     c.protectedClear[inIdx] = 1;
@@ -198,19 +192,12 @@ const applyOpeningsAndClearance = (c: LowerCtx): void => {
   }
 };
 
-const hasHorizontalSupport = (c: LowerCtx, lx: number, ly: number, lz: number): boolean => {
-  const dirs: readonly [number, number][] = [
-    [1, 0],
-    [-1, 0],
-    [0, 1],
-    [0, -1],
-  ];
-  return dirs.some(([dx, dz]) => {
+const hasHorizontalSupport = (c: LowerCtx, lx: number, ly: number, lz: number): boolean =>
+  DIRS4.some(([dx, dz]) => {
     const nx = lx + dx;
     const nz = lz + dz;
     return inBounds(c, nx, ly, nz) && !isPassableVanillaState(c, c.cells[idxOf(c, nx, ly, nz)]!);
   });
-};
 
 const pruneFloatingCell = (c: LowerCtx, lx: number, ly: number, lz: number): boolean => {
   const i = idxOf(c, lx, ly, lz);
@@ -258,19 +245,14 @@ const countBlockedProtected = (c: LowerCtx): number => {
   return blocked;
 };
 
-interface Addition {
-  readonly pos: IntVec3;
-  readonly state: BlockState;
-}
-
 /** The shell and air are clearance workspace, not retained interior additions. */
-const collectInteriorAdditions = (ctx: LowerCtx): readonly Addition[] => {
-  const blocks: Addition[] = [];
+const collectInteriorBlocks = (ctx: LowerCtx): VanillaNbtLoweringIR['blocks'] => {
+  const blocks: { readonly pos: IntVec3; readonly state: string }[] = [];
   for (let ly = 1; ly < ctx.h - 1; ly += 1)
     for (let lz = 1; lz < ctx.d - 1; lz += 1)
       for (let lx = 1; lx < ctx.w - 1; lx += 1) {
         const state = ctx.cells[idxOf(ctx, lx, ly, lz)]!;
-        if (state !== AIR_STATE) blocks.push({ pos: [lx, ly, lz], state });
+        if (state !== AIR_STATE) blocks.push({ pos: [lx, ly, lz], state: vanillaLiteral(state) });
       }
   return blocks;
 };
@@ -285,16 +267,6 @@ const applyPlatformVolume = (c: LowerCtx, vol: PlatformVolumeSpec): void => {
     for (let lx = Math.max(1, x0); lx <= x1; lx += 1) setCell(c, lx, ly, lz, c.pal.slab);
   }
 };
-
-const spanRange = (
-  lo: number,
-  hi: number,
-  on: CardinalFacing,
-  a: CardinalFacing,
-  b: CardinalFacing,
-  d: number,
-): readonly [number, number] =>
-  on === b ? [Math.max(lo, hi - d + 1), hi] : on === a ? [lo, Math.min(hi, lo + d - 1)] : [lo, hi];
 
 const applyMezzanineRailing = (
   c: LowerCtx,
@@ -324,8 +296,9 @@ const applyMezzanineVolume = (c: LowerCtx, vol: MezzanineVolumeSpec): void => {
   const yDeck = vol.y_offset_b !== undefined ? vol.y_offset_b + 1 : Math.floor(c.h * 0.5);
   if (yDeck - 1 < MIN_VANILLA_HEADROOM_BLOCKS || c.h - 2 - yDeck < MIN_VANILLA_HEADROOM_BLOCKS)
     return;
-  const [x0, x1] = spanRange(1, c.w - 2, vol.on, 'west', 'east', vol.depth);
-  const [z0, z1] = spanRange(1, c.d - 2, vol.on, 'north', 'south', vol.depth);
+  const rect = resolveMezzanineRect(c.room, vol);
+  const [x0, z0] = [rect.ox - c.off[0], rect.oz - c.off[2]];
+  const [x1, z1] = [Math.min(c.w - 2, x0 + rect.w - 1), Math.min(c.d - 2, z0 + rect.d - 1)];
   for (let lz = z0; lz <= z1; lz += 1) {
     for (let lx = x0; lx <= x1; lx += 1) setCell(c, lx, yDeck, lz, c.pal.slab);
   }
@@ -479,17 +452,13 @@ export const lowerInteriorToVanillaNbt = (
   while (runFloatingPrunePass(ctx)) continue;
   const min_headroom_b = computeMinHeadroom(ctx);
   const blocked_opening_count = countBlockedProtected(ctx);
-  const palette = new Set([...new Set(ctx.cells)].map(vanillaLiteral));
-  const air = vanillaLiteral(AIR_STATE);
-  palette.delete(air);
+  const palette = new Set<string>();
+  for (const cell of ctx.cells) if (cell !== AIR_STATE) palette.add(vanillaLiteral(cell));
   return {
     data_version: VANILLA_NBT_DATA_VERSION,
     size: [w, h, d],
-    palette: [air, ...[...palette].sort(compareText)],
-    blocks: collectInteriorAdditions(ctx).map(({ pos, state }) => ({
-      pos,
-      state: vanillaLiteral(state),
-    })),
+    palette: [vanillaLiteral(AIR_STATE), ...[...palette].sort(compareText)],
+    blocks: collectInteriorBlocks(ctx),
     clearance: {
       min_headroom_b,
       blocked_opening_count,

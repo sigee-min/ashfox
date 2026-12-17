@@ -1,4 +1,4 @@
-import { emitTreeWoodQuads, type TreeWoodQuad } from '../../../../compiler/structure';
+import { emitTreeWoodQuads, type TreeWoodQuad } from '../../../../compiler/structure/tree/woodMesh';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { createTerrainMeshBuffers, type TerrainMeshBuffers } from './worldBuffer';
 import { type ChunkVoxelVolume } from './worldChunkVolume';

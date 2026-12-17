@@ -1,8 +1,6 @@
 import { worldBlockHash } from '../../../math/blockHash';
 import { compareText } from '@ashfox/internal-contracts';
 
-/** Minimal grid view needed to extract seeded `CrownLobe` records without coupling to structure contracts. */
-
 interface CrownLobeGrid {
   readonly size: readonly [number, number, number];
   readonly originY?: number;
@@ -296,7 +294,7 @@ const collectFoliageVoxels = (
 };
 
 /**
- * Extracts canonical seeded `CrownLobe` records from any evaluated `StructureGrid`, combining
+ * Extracts canonical seeded `CrownLobe` records from any evaluated `CrownLobeGrid`, combining
  * authored `canopy` lobes with spatial sub-lobes for any box/set-authored foliage voxels.
  * Coordinates are in the centred structure frame (`x - w/2`, `y + originY`, `z - d/2`).
  */

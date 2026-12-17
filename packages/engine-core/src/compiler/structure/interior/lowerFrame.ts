@@ -37,7 +37,6 @@ import {
   type FramedWallLineAnchor,
   type StructureRoomMeta,
 } from '../contract';
-export { InteriorContractError } from '../contract';
 import {
   applyFrame,
   applyLinear,

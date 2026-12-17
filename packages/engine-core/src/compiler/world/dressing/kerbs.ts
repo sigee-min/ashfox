@@ -1,5 +1,5 @@
 import { ground, zoneItems } from './selection';
-import { packCellKey } from '../../structure';
+import { packCellKey } from '../../structure/tiles';
 import { columnAddress, columnCoordinate, worldLod0ColumnGrid } from '../columnGrid';
 import { isPointInPlacement } from '../footprint';
 import { distToPolyline2d } from '../landUse';

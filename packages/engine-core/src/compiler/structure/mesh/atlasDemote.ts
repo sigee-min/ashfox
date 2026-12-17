@@ -4,11 +4,10 @@ import {
   type QuadUvPlan,
   type ReadableMeshBatch,
 } from './atlasSheet';
-import { type AtlasBatchLayer, packedU, packedV } from './atlasTiles';
+import { packedU, packedV } from './atlasTiles';
 import { GrowableFloat64, GrowableUint32 } from '../../../math/typedBuffer';
 import { clamp01 } from '@ashfox/internal-contracts';
-import type { AtlasRepeat, UvRemapRect } from '../contract';
-export type { UvRemapRect } from '../contract';
+import type { UvRemapRect } from '../contract';
 
 export const DEMOTE_UV_EPS = 1e-4;
 
@@ -339,16 +338,4 @@ export function splitRepeatEdges(src: ReadableMeshBatch) {
     pushSubdividedGrid(dst, src, q * 4, q * 6, plan, repeatSegment);
   }
   return finalizeMeshBatchBuffers(dst);
-}
-
-export interface AtlasBatchDraft {
-  repeats?: AtlasRepeat[];
-  readonly layer: AtlasBatchLayer;
-  readonly tileId: string;
-  readonly textureId: string;
-  readonly positions: GrowableFloat64;
-  readonly normals: GrowableFloat64;
-  readonly uvs: GrowableFloat64;
-  readonly colors: GrowableFloat64;
-  readonly indices: GrowableUint32;
 }

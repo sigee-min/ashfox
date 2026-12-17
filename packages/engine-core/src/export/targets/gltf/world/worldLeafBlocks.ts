@@ -8,8 +8,11 @@ import {
   emitCrownClusterMesh,
   type CrownSpeciesMaterialInfo,
   type CrownVertexOcclusion,
-} from '../../../../compiler/structure';
-import { transformVariantLobeToWorld, type CrownLobe } from '../../../../compiler/structure';
+} from '../../../../compiler/structure/tree/crownMesh';
+import {
+  transformVariantLobeToWorld,
+  type CrownLobe,
+} from '../../../../compiler/structure/tree/crownLobes';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { srgbFromHex, toLinear } from '../../../../textures/colorSpace';
 import type { LinearVertexColors } from '../../../../textures/vertexColor';

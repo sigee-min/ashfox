@@ -10,10 +10,10 @@ import {
 import { createLazyValue } from '../../../lazy';
 import type { TextureAsset } from '../../../model/texture';
 import { publishReadonly } from '../../../readonlyBuffer';
-import { srgbChannelToLinear, srgbFromHex, toLinear } from '../../../textures/colorSpace';
+import { srgbFromHex, toLinear } from '../../../textures/colorSpace';
 import { compareText } from '@ashfox/internal-contracts';
 import type { StructureBakedBatch, StructureGrid, StructureLightingField } from '../contract';
-import { cachedStructureTile, tileMeanSrgb } from '../mesh/atlasTiles';
+import { cachedStructureTile, cachedTileLinearRgb } from '../mesh/atlasTiles';
 import { DIR_OFFSETS6 } from '../spatial';
 import { surfaceOf, type SurfaceCatalog } from '../../surface/surfaceLookup';
 
@@ -295,21 +295,6 @@ const sampleGridSky = (
   return 0.42 + 0.58 * (lighting.sky[(gy * d + gz) * w + gx]! / 255);
 };
 
-const resolveBarkLinearRgb = (
-  catalog: SurfaceCatalog | undefined,
-  barkSurface: string,
-  cache: Map<string, readonly [number, number, number]>,
-): readonly [number, number, number] => {
-  const hit = cache.get(barkSurface);
-  if (hit) return hit;
-  const srgb = catalog ? tileMeanSrgb(barkSurface, catalog) : null;
-  const rgb: readonly [number, number, number] = srgb
-    ? [srgbChannelToLinear(srgb[0]), srgbChannelToLinear(srgb[1]), srgbChannelToLinear(srgb[2])]
-    : [0.16, 0.11, 0.07];
-  cache.set(barkSurface, rgb);
-  return rgb;
-};
-
 /**
  * Emits tapered wood geometry from `grid.treeHierarchy` into a structure `BatchStore`.
  * For `horizon = false` (LOD0/LOD1), routes into per-bark opaque textured batches; for
@@ -346,7 +331,7 @@ export const emitStructureTreeWood = (
       const midZ = (q.p0[2] + q.p2[2]) * 0.5;
       const sky = sampleGridSky(grid, lighting, midX, midY, midZ);
       const [br, bg, bb] = horizon
-        ? resolveBarkLinearRgb(catalog, limb.barkSurface, rgbCache)
+        ? cachedTileLinearRgb(catalog, limb.barkSurface, rgbCache, [0.16, 0.11, 0.07])
         : ([1, 1, 1] as const);
       const cBot = q.aoBottom * sky;
       const cTop = q.aoTop * sky;

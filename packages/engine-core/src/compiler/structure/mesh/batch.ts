@@ -1,31 +1,27 @@
 import { createMeshBatchBuffers, finalizeMeshBatchBuffers } from './atlasDemote';
-import { structureTileTextureId } from './atlasSheet';
-import { type BakedBatchLayer } from './lightBake';
+import { type DemotableBatch, structureTileTextureId } from './atlasSheet';
 import { CUBE_FACE_FRAMES, type CubeFaceDirection } from '../../../model/scene';
 import {
+  type AtlasRepeat,
+  type BatchLayer,
   type StructureBakedBatch,
   type StructureGrid,
   type StructureLightingField,
 } from '../contract';
 import { type BlockDescriptor } from '../tiles';
 import { type CachedBlockState } from './atlasTiles';
-import type { GrowableFloat64, GrowableUint32 } from '../../../math/typedBuffer';
 
-export interface BatchDraft {
-  readonly layer: BakedBatchLayer;
+export interface BatchDraft extends DemotableBatch {
+  repeats?: AtlasRepeat[];
+  readonly layer: BatchLayer;
   readonly tileId: string;
   readonly textureId: string;
-  readonly positions: GrowableFloat64;
-  readonly normals: GrowableFloat64;
-  readonly uvs: GrowableFloat64;
-  readonly colors: GrowableFloat64;
-  readonly indices: GrowableUint32;
 }
 
 export const createBatchDraft = (
-  layer: BakedBatchLayer,
+  layer: BatchLayer,
   tileId: string,
-  textureId: string,
+  textureId = tileId,
 ): BatchDraft => ({
   layer,
   tileId,
@@ -78,14 +74,14 @@ export interface MeshCtx {
 /** Owns the primary key-indexed batch map and per-layer tile lookup index. */
 export class BatchStore {
   readonly batches = new Map<string, BatchDraft>();
-  private readonly byLayer: Record<BakedBatchLayer, Map<string, BatchDraft>> = {
+  private readonly byLayer: Record<BatchLayer, Map<string, BatchDraft>> = {
     opaque: new Map(),
     cutout: new Map(),
     emissive: new Map(),
     translucent: new Map(),
   };
 
-  get(layer: BakedBatchLayer, tileId: string): BatchDraft {
+  get(layer: BatchLayer, tileId: string): BatchDraft {
     const byTile = this.byLayer[layer];
     let batch = byTile.get(tileId);
     if (batch) return batch;

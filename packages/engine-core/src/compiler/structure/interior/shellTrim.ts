@@ -1,6 +1,5 @@
-import { wallStripBox } from './shellTypes';
-import { SUBVOXEL_UNITS_PER_BLOCK } from '../contract';
 import {
+  wallStripBox,
   type BandTuple,
   type BoxBounds6,
   type Layer,
@@ -10,14 +9,15 @@ import {
   wallAlongX,
   type WallSpan,
 } from './shellTypes';
-import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
 import {
+  SUBVOXEL_UNITS_PER_BLOCK,
   type BaseboardStyle,
   type InteriorArchitectureSpec,
   type InteriorOpeningSpan,
   type SubVoxelBoxIR,
   type WainscotStyle,
 } from '../contract';
+import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
 import { packCellKey } from '../tiles';
 
 export const openingWallCellSpan = (

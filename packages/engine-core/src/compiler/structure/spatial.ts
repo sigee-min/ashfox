@@ -99,11 +99,6 @@ const mapCardinals = <T>(
     Object.fromEntries(CARDINALS.map((dir) => [dir, project(dir)])) as Record<CardinalFacing, T>,
   );
 
-export const CARDINAL_OFFSETS = mapCardinals((dir) => {
-  const [x, , z] = CUBE_FACE_FRAMES[dir].normal;
-  return Object.freeze([x, z] as const);
-});
-
 export const OPPOSITE = mapCardinals((dir) => rotateCardinal(dir, 180));
 export const TURN_LEFT = mapCardinals((dir) => rotateCardinal(dir, 270));
 export const TURN_RIGHT = mapCardinals((dir) => rotateCardinal(dir, 90));
@@ -143,13 +138,12 @@ export const nativeVoxelAt = (grid: StructureGrid, x: number, y: number, z: numb
 export const gableCellKey = (dir: CardinalFacing, v: number, y: number, u: number): GableCellKey =>
   `${dir}:${v}:${y}:${u}`;
 
-type StructureMaterialLayer = StructureBakedBatch['layer'];
-const BLENDED_LAYER_OPACITY: Readonly<Partial<Record<StructureMaterialLayer, number>>> = {
+const BLENDED_LAYER_OPACITY: Readonly<Partial<Record<StructureBakedBatch['layer'], number>>> = {
   translucent: 0.45,
 };
 
 export const resolveStructureLayerMaterial = (
-  layer: StructureMaterialLayer,
+  layer: StructureBakedBatch['layer'],
   texture: TextureAsset,
 ): MaterialPolicy => {
   const masked = layer === 'cutout' || (layer === 'emissive' && texture.renderSides === 'double');
@@ -369,12 +363,6 @@ export const visitRoomInteriorBoxes = (
 
 export const isEnclosedRoom = (room: StructureRoomMeta): boolean =>
   room.enclosed && room.kind !== 'courtyard';
-
-export const isOctagonOutside = (x: number, z: number, from: IntVec3, to: IntVec3): boolean =>
-  classifyFootprintCell(x, z, from, to, 'octagon') === 'outside';
-
-export const isOctagonPerimeter = (x: number, z: number, from: IntVec3, to: IntVec3): boolean =>
-  classifyFootprintCell(x, z, from, to, 'octagon') === 'perimeter';
 
 export const isFootprintCorner = (
   x: number,

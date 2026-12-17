@@ -16,7 +16,7 @@ import {
   type SubVoxelBoxIR,
   type TranslucentWindowPane,
 } from '../contract';
-import { voxelAt } from '../spatial';
+import { OPPOSITE, OUTWARD, voxelAt } from '../spatial';
 import { describeBlockState, isGlazedPane, type StructureCatalog } from '../tiles';
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;
@@ -242,19 +242,13 @@ export const resolveRoomGlazing = (
   }),
 });
 
-const INWARD_VEC: Readonly<Record<CardinalFacing, Vec3>> = {
-  north: [0, 0, 1],
-  south: [0, 0, -1],
-  east: [-1, 0, 0],
-  west: [1, 0, 0],
+const inwardVec = (wall: CardinalFacing): Vec3 => {
+  const [x, z] = OUTWARD[OPPOSITE[wall]];
+  return [x, 0, z];
 };
 
-const TANGENT_VEC: Readonly<Record<CardinalFacing, Vec3>> = {
-  north: [1, 0, 0],
-  south: [1, 0, 0],
-  east: [0, 0, 1],
-  west: [0, 0, 1],
-};
+const tangentVec = (wall: CardinalFacing): Vec3 =>
+  wall === 'north' || wall === 'south' ? [1, 0, 0] : [0, 0, 1];
 
 const normalize = (v: Vec3): Vec3 => normalize3(v, 1e-6, [0, -1, 0]);
 
@@ -264,7 +258,7 @@ const isLitOpening = (op: InteriorOpeningSpan): boolean =>
 const defaultSunForRoom = (room: InteriorRoomInput, cfg: InteriorSunShaftConfig): Vec3 => {
   const win = room.openings.find(isLitOpening);
   if (!win) return normalize(cfg.sun_dir);
-  const inward = INWARD_VEC[win.wall];
+  const inward = inwardVec(win.wall);
   return normalize([inward[0] * 0.65 + 0.12, -0.72, inward[2] * 0.65 + 0.12]);
 };
 
@@ -275,8 +269,8 @@ const buildShaftSliceQuad = (
   cfg: InteriorSunShaftConfig,
   sliceIdx: number,
 ): InteriorSunShaftQuad => {
-  const inward = INWARD_VEC[op.wall];
-  const tangent = TANGENT_VEC[op.wall];
+  const inward = inwardVec(op.wall);
+  const tangent = tangentVec(op.wall);
   const cx = (op.from[0] + op.to[0] + 1) * 0.5;
   const cy = (op.from[1] + op.to[1] + 1) * 0.5;
   const cz = (op.from[2] + op.to[2] + 1) * 0.5;
@@ -336,7 +330,7 @@ export const generateInteriorSunShafts = (
   const quads: InteriorSunShaftQuad[] = [];
   for (const opening of room.openings) {
     if (!isLitOpening(opening)) continue;
-    const inward = INWARD_VEC[opening.wall];
+    const inward = inwardVec(opening.wall);
     if (
       effectiveSun[0] * inward[0] + effectiveSun[1] * inward[1] + effectiveSun[2] * inward[2] <=
       0.05

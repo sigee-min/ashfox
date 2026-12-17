@@ -1,10 +1,19 @@
-import { propBoxRotation16 } from './propFootprint';
-import { DIRS4 } from '../spatial';
+import {
+  propBoxRotation16,
+  propCellRect,
+  propFitsBounds,
+  propFootprintCoords,
+  orientLocalBox16,
+} from './propFootprint';
+import { DIRS4, OPPOSITE, failEval } from '../spatial';
 import { isCellBlockedAt, propHeight, propSpanY, resolveZoneRect } from './zoneMask';
-import { type CellSpan, hashSeed01, type OccupiedMap, type ZoneFootprint } from './shellTypes';
-import { propCellRect, propFitsBounds, propFootprintCoords } from './propFootprint';
-import { orientLocalBox16 } from './propFootprint';
-import { type StructuralOccupancy } from './shellTypes';
+import {
+  type CellSpan,
+  hashSeed01,
+  type OccupiedMap,
+  type ZoneFootprint,
+  type StructuralOccupancy,
+} from './shellTypes';
 import { blockedAccessSides, type Item, profileAccessSides } from './facingSolver';
 import { type CirculationSpine } from './circulation';
 import {
@@ -29,11 +38,9 @@ import {
   type StyleDna,
   type SubVoxelBoxIR,
 } from '../contract';
-import { OPPOSITE } from '../spatial';
 import { packCellKey, type StructureCatalog } from '../tiles';
 import { CLOCKWISE_FACING } from '../../../project/structure/facings';
 import type { EvalState } from '../ops/evalState';
-import { failEval } from '../spatial';
 
 export const resolveArrangement = (
   state: EvalState,

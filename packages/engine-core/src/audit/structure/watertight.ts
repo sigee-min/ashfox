@@ -1,7 +1,7 @@
 import type { CardinalFacing } from '../../project/structure/contract';
 import type { AuditSuggestedFix } from '../contract';
 import type { StructureGrid } from '../../compiler/structure/contract';
-import { classifyRoomCell } from '../../compiler/structure';
+import { classifyRoomCell } from '../../compiler/structure/spatial';
 import type { PaletteStateMeta, StairInfo } from './paletteMeta';
 
 export interface WatertightResult {

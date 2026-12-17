@@ -1,9 +1,7 @@
 import {
   appendDemotedFullBatch,
   appendPackedBatch,
-  type AtlasBatchDraft,
   countMultiQuadSavings,
-  createMeshBatchBuffers,
   finalizeMeshBatchBuffers,
   readableMeshBatch,
 } from './atlasDemote';
@@ -13,11 +11,11 @@ import {
   buildStructureTileTextures,
   tileLayerKey,
 } from './atlasSheet';
-import { appendQuadBounds, type AtlasBatchLayer } from './atlasTiles';
+import { appendQuadBounds } from './atlasTiles';
+import { type BatchDraft, createBatchDraft } from './batch';
 import { type TextureAsset } from '../../../model/texture';
 import { compareText } from '@ashfox/internal-contracts';
-import type { StructureBakedBatch, StructureGrid } from '../contract';
-export type { UvRemapRect } from '../contract';
+import type { BatchLayer, StructureBakedBatch, StructureGrid } from '../contract';
 import type { BlockRenderLayer } from '../tiles';
 import type { TrimProfileRegistry } from '../trim/profile';
 import { surfaceOf, type SurfaceCatalog } from '../../surface/surfaceLookup';
@@ -26,19 +24,8 @@ const MAX_REPEATING_BATCHES = 9;
 
 const MIN_REPEATING_QUAD_SAVINGS = 12;
 
-const makeDraft = (
-  layer: AtlasBatchLayer,
-  tileId: string,
-  textureId = tileId,
-): AtlasBatchDraft => ({
-  layer,
-  tileId,
-  textureId,
-  ...createMeshBatchBuffers(),
-});
-
 const selectRepeatingBatchKeys = (
-  fullBatches: Map<string, AtlasBatchDraft>,
+  fullBatches: Map<string, BatchDraft>,
   repeatingKeys: Set<string>,
 ): ReadonlySet<string> => {
   const ranked: { readonly key: string; readonly saved: number; readonly id: string }[] = [];
@@ -59,9 +46,9 @@ const selectRepeatingBatchKeys = (
 interface AtlasTileEntry {
   readonly layer: BlockRenderLayer;
   readonly tileId: string;
-  nonRepeating?: AtlasBatchDraft;
-  repeat?: AtlasBatchDraft;
-  readonly demoted: AtlasBatchDraft[];
+  nonRepeating?: BatchDraft;
+  repeat?: BatchDraft;
+  readonly demoted: BatchDraft[];
 }
 
 const tileEntry = (
@@ -78,8 +65,8 @@ const tileEntry = (
 };
 
 const routeDemotedBatch = (
-  b: AtlasBatchDraft,
-  specialByKey: Map<string, AtlasBatchDraft>,
+  b: BatchDraft,
+  specialByKey: Map<string, BatchDraft>,
   atlasByTile: Map<string, AtlasTileEntry>,
 ): void => {
   if (b.layer !== 'translucent') {
@@ -87,14 +74,14 @@ const routeDemotedBatch = (
     return;
   }
   const spKey = `${b.layer}:${b.textureId}`;
-  const dst = specialByKey.get(spKey) ?? makeDraft(b.layer, b.tileId, b.textureId);
+  const dst = specialByKey.get(spKey) ?? createBatchDraft(b.layer, b.tileId, b.textureId);
   specialByKey.set(spKey, dst);
   appendDemotedFullBatch(dst, readableMeshBatch(b));
 };
 
 function collectNonRepeating(
-  nonRepeatingBatches: Map<string, AtlasBatchDraft>,
-  specialByKey: Map<string, AtlasBatchDraft>,
+  nonRepeatingBatches: Map<string, BatchDraft>,
+  specialByKey: Map<string, BatchDraft>,
   atlasByTile: Map<string, AtlasTileEntry>,
 ) {
   for (const b of nonRepeatingBatches.values()) {
@@ -105,14 +92,14 @@ function collectNonRepeating(
 }
 
 const collectPackingPlan = (
-  fullBatches: Map<string, AtlasBatchDraft>,
+  fullBatches: Map<string, BatchDraft>,
   promotedKeys: ReadonlySet<string>,
   bordered: (tile: string) => boolean,
-  nonRepeatingBatches: Map<string, AtlasBatchDraft>,
+  nonRepeatingBatches: Map<string, BatchDraft>,
 ) => {
-  const repeatingBatches: AtlasBatchDraft[] = [];
-  const repeatingReqs: { readonly layer: AtlasBatchLayer; readonly tileId: string }[] = [];
-  const specialByKey = new Map<string, AtlasBatchDraft>();
+  const repeatingBatches: BatchDraft[] = [];
+  const repeatingReqs: { readonly layer: BatchLayer; readonly tileId: string }[] = [];
+  const specialByKey = new Map<string, BatchDraft>();
   const atlasByTile = new Map<string, AtlasTileEntry>();
   collectNonRepeating(nonRepeatingBatches, specialByKey, atlasByTile);
   for (const [key, b] of fullBatches) {
@@ -136,7 +123,7 @@ const collectPackingPlan = (
   return { repeatingBatches, repeatingReqs, activeSpecial, atlasEntries };
 };
 
-function appendAtlasEntry(dst: AtlasBatchDraft, entry: AtlasTileEntry, rect: AtlasSubRect) {
+function appendAtlasEntry(dst: BatchDraft, entry: AtlasTileEntry, rect: AtlasSubRect) {
   if (entry.nonRepeating) appendPackedBatch(dst, readableMeshBatch(entry.nonRepeating), rect);
   for (const src of entry.demoted) appendDemotedFullBatch(dst, readableMeshBatch(src), rect);
   if (!entry.repeat) return;
@@ -159,7 +146,7 @@ function appendAtlasEntry(dst: AtlasBatchDraft, entry: AtlasTileEntry, rect: Atl
 const buildAtlasBatches = (
   atlasEntries: readonly AtlasTileEntry[],
   catalog: SurfaceCatalog,
-  repeatingReqs: { readonly layer: AtlasBatchLayer; readonly tileId: string }[],
+  repeatingReqs: { readonly layer: BatchLayer; readonly tileId: string }[],
   tileTextureCache?: Map<string, TextureAsset>,
   atlasPrefix = 'struct_atlas',
   profiles?: TrimProfileRegistry,
@@ -170,10 +157,10 @@ const buildAtlasBatches = (
     catalog,
     atlasPrefix,
   );
-  const atlasByLayer = new Map<BlockRenderLayer, AtlasBatchDraft>();
+  const atlasByLayer = new Map<BlockRenderLayer, BatchDraft>();
   for (const entry of atlasEntries) {
     const rect = atlas.rects.get(tileLayerKey(entry.layer, source(entry)))!;
-    const dst = atlasByLayer.get(entry.layer) ?? makeDraft(entry.layer, rect.textureId);
+    const dst = atlasByLayer.get(entry.layer) ?? createBatchDraft(entry.layer, rect.textureId);
     atlasByLayer.set(entry.layer, dst);
     appendAtlasEntry(dst, entry, rect);
   }
@@ -186,9 +173,9 @@ const buildAtlasBatches = (
 
 /** Packs non-repeating batches into layer atlases while preserving top repeating tile batches. */
 export const packStructureBatches = (
-  fullBatches: Map<string, AtlasBatchDraft>,
+  fullBatches: Map<string, BatchDraft>,
   repeatingKeys: Set<string>,
-  nonRepeatingBatches: Map<string, AtlasBatchDraft>,
+  nonRepeatingBatches: Map<string, BatchDraft>,
   grid: StructureGrid,
   catalog: SurfaceCatalog,
   tileTextureCache?: Map<string, TextureAsset>,
@@ -237,7 +224,7 @@ export const packStructureBatches = (
 };
 
 interface DraftStore {
-  readonly batches: Map<string, AtlasBatchDraft>;
+  readonly batches: Map<string, BatchDraft>;
 }
 
 interface MeshStores {

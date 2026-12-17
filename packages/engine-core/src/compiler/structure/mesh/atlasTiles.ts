@@ -16,12 +16,15 @@ import {
   type AshfoxBlockSettings,
   type BlockTilePx,
 } from '../../../settings/index';
-import { SRGB_BYTE_TO_LINEAR, linearChannelToSrgb } from '../../../textures/colorSpace';
+import {
+  SRGB_BYTE_TO_LINEAR,
+  linearChannelToSrgb,
+  srgbChannelToLinear,
+} from '../../../textures/colorSpace';
 import { bakeSurfaceTexture } from '../../../textures/surface/kernel';
 import { tileSurfaceNormals } from '../../../textures/surface/normals';
 import { clamp01 } from '@ashfox/internal-contracts';
-import type { StructureBakedBatch, UvRemapRect } from '../contract';
-export type { UvRemapRect } from '../contract';
+import type { BatchLayer, UvRemapRect } from '../contract';
 import type { BlockDescriptor, GridState } from '../tiles';
 import { surfaceIndex, surfaceOf, type SurfaceCatalog } from '../../surface/surfaceLookup';
 
@@ -55,6 +58,22 @@ export const tileMeanSrgb = (tileId: string, catalog: SurfaceCatalog): Vec3 | nu
   }
   ALBEDO_CACHE.set(key, out);
   return out;
+};
+
+export const cachedTileLinearRgb = (
+  catalog: SurfaceCatalog | undefined,
+  tileId: string,
+  cache: Map<string, Vec3>,
+  fallback: Vec3,
+): Vec3 => {
+  const hit = cache.get(tileId);
+  if (hit) return hit;
+  const srgb = catalog ? tileMeanSrgb(tileId, catalog) : null;
+  const rgb: Vec3 = srgb
+    ? [srgbChannelToLinear(srgb[0]), srgbChannelToLinear(srgb[1]), srgbChannelToLinear(srgb[2])]
+    : fallback;
+  cache.set(tileId, rgb);
+  return rgb;
 };
 
 export const tileIdentity = (catalog: SurfaceCatalog, id: string) => {
@@ -400,15 +419,13 @@ export const writeSpecBoxUv = (dir: CubeFaceDirection, spec: LocalBoxSpec, uvs: 
   writeQuadUv(uvs, pu >= 0 && pu + du <= 1 ? pu : 0, pv >= 0 && pv + dv <= 1 ? pv : 0, du, dv);
 };
 
-export type AtlasBatchLayer = StructureBakedBatch['layer'];
-
-export const renderModeForLayer = (layer: AtlasBatchLayer): TextureAsset['renderMode'] => {
+export const renderModeForLayer = (layer: BatchLayer): TextureAsset['renderMode'] => {
   if (layer === 'emissive') return 'emissive';
   if (layer === 'translucent') return 'layered';
   return 'default';
 };
 
-export const renderSidesForLayer = (layer: AtlasBatchLayer): TextureAsset['renderSides'] =>
+export const renderSidesForLayer = (layer: BatchLayer): TextureAsset['renderSides'] =>
   layer === 'cutout' || layer === 'translucent' ? 'double' : 'auto';
 
 export const packUnit = (v: number): number => Math.round((v * 0.5 + 0.5) * 255);

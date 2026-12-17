@@ -27,7 +27,6 @@ import {
   type PlayableInteriorMeta,
   type StructureGrid,
 } from '../contract';
-export { InteriorContractError } from '../contract';
 import { packCellKey, type StructureCatalog } from '../tiles';
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;

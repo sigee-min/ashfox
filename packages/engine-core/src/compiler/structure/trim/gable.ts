@@ -1,10 +1,14 @@
-import { isInteriorRoomAirCell } from '../spatial';
+import {
+  isInteriorRoomAirCell,
+  gableCellKey,
+  nativeVoxelAt,
+  openingsAt,
+  OPPOSITE,
+  OUTWARD,
+} from '../spatial';
 import { emitRuns } from '../mesh/batch';
-import { gableCellKey, nativeVoxelAt, openingsAt, OPPOSITE } from '../spatial';
-import { hasRoofSlopeFlank, type Span } from './context';
+import { hasRoofSlopeFlank, type Span, type TrimCtx, type V3 } from './context';
 import type { CardinalFacing } from '../../../project/structure/contract';
-import { OUTWARD } from '../spatial';
-import { type TrimCtx, type V3 } from './context';
 import { DIR_BIT, emitOutwardBox, trimSolid, trimVox } from './emit';
 import type { TrimProfile } from './profile';
 

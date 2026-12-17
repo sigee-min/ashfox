@@ -1,15 +1,28 @@
 import { type LocalBoxSpec } from '../mesh/shapes';
 import { emitRuns } from '../mesh/batch';
-import { type V3 } from './context';
-import { isTimberRoom } from '../mesh/subvoxel';
+import { type V3, resolveRoomTrimProfile, resolveTrimProfileAt, type TrimCtx } from './context';
+import { isTimberRoom, corbelStepSpecs, pilasterSpecs } from '../mesh/subvoxel';
 import { type StructureRoomMeta } from '../contract';
-import { isInteriorRoomAirCell, isOpeningCell, OPPOSITE, packVoxelKey } from '../spatial';
-import { emitTrimStrip, scanTrimDirRows, trimVox } from './emit';
+import {
+  isInteriorRoomAirCell,
+  isOpeningCell,
+  OPPOSITE,
+  packVoxelKey,
+  CARDINALS,
+  OUTWARD,
+} from '../spatial';
+import {
+  emitTrimStrip,
+  scanTrimDirRows,
+  trimVox,
+  DIR_BIT,
+  emitTrimBox,
+  emitTrimSpecs,
+  splitTrimRun,
+  trimAir,
+  trimSolid,
+} from './emit';
 import type { CardinalFacing } from '../../../project/structure/contract';
-import { corbelStepSpecs, pilasterSpecs } from '../mesh/subvoxel';
-import { CARDINALS, OUTWARD } from '../spatial';
-import { resolveRoomTrimProfile, resolveTrimProfileAt, type TrimCtx } from './context';
-import { DIR_BIT, emitTrimBox, emitTrimSpecs, splitTrimRun, trimAir, trimSolid } from './emit';
 import type { TrimProfile } from './profile';
 
 const emitPilasterRunBoxes = (

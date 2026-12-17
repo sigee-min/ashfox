@@ -8,7 +8,7 @@ import { DEFAULT_ASHFOX_SETTINGS, buildWorldGltfBundle, parseWorldSource } from 
 import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 
-import { bakeStructureTile } from '../../src/compiler/structure';
+import { bakeStructureTile } from '../../src/compiler/structure/mesh/atlasTiles';
 import { compileWithStdLook } from '../support/look';
 import { readGlbWaterVertices } from '../support/winding';
 

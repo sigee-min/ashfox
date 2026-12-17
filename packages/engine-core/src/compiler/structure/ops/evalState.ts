@@ -1,7 +1,14 @@
 import { type AuthoredCanopyLobe } from '../tree/crownLobes';
 import { type AuthoredLimbSegment } from '../tree/limbSample';
 import { type FrameTransform } from './transform';
-import { StructureInputError } from '../../../project/structure/contract';
+import {
+  StructureInputError,
+  computeValidatedStructureVolume,
+  STRUCTURE_BOUNDS_EXPECTED,
+  type IntVec3,
+  type ResolvedStructureUnit,
+  type StructurePaletteEntry,
+} from '../../../project/structure/contract';
 import { hash3d } from '../../../math/noise';
 import {
   AIR_STATE,
@@ -9,13 +16,6 @@ import {
   stateLiteral,
   type BlockState,
 } from '../../../project/structure/block';
-import {
-  computeValidatedStructureVolume,
-  STRUCTURE_BOUNDS_EXPECTED,
-  type IntVec3,
-  type ResolvedStructureUnit,
-  type StructurePaletteEntry,
-} from '../../../project/structure/contract';
 import type { InteriorRoomOp } from '../../../project/structure/interiorDef';
 import { publishReadonly } from '../../../readonlyBuffer';
 import type {

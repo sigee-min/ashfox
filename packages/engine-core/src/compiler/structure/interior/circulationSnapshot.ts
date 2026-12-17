@@ -1,9 +1,20 @@
-import { boxCellRange16 } from './propFootprint';
+import { boxCellRange16, walkingSurfaceY } from './propFootprint';
 import { openingInwardCell } from './zoneMask';
-import { SUBVOXEL_UNITS_PER_BLOCK } from '../contract';
-import { type ReadonlyOccupiedMap, rectToFootprint, resolvePlatformRect } from './shellTypes';
-import { walkingSurfaceY } from './propFootprint';
-import { type InteriorBounds, type StructuralOccupancy } from './shellTypes';
+import {
+  SUBVOXEL_UNITS_PER_BLOCK,
+  type ClearanceBox,
+  type CustomPropMount,
+  type InteriorOpeningSpan,
+  type InteriorRoomInput,
+  MIN_VANILLA_HEADROOM_BLOCKS,
+} from '../contract';
+import {
+  type ReadonlyOccupiedMap,
+  rectToFootprint,
+  resolvePlatformRect,
+  type InteriorBounds,
+  type StructuralOccupancy,
+} from './shellTypes';
 import {
   boundsDepth,
   boundsWidth,
@@ -28,13 +39,6 @@ import {
 import { isInsideBounds, MAX_STEP_OVER_16 } from './occupancy';
 import { mountBoxes } from './support';
 import { type IntVec3 } from '../../../project/structure/contract';
-import {
-  type ClearanceBox,
-  type CustomPropMount,
-  type InteriorOpeningSpan,
-  type InteriorRoomInput,
-  MIN_VANILLA_HEADROOM_BLOCKS,
-} from '../contract';
 import { packCellKey } from '../tiles';
 
 const buildElevatedReachable = (

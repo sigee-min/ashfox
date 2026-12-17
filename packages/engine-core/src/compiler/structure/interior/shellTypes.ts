@@ -1,16 +1,14 @@
-import { SUBVOXEL_UNITS_PER_BLOCK } from '../contract';
-import type { CardinalFacing, IntVec2, IntVec3 } from '../../../project/structure/contract';
-import { FNV1A_OFFSET, fnv1a32 } from '@ashfox/internal-contracts';
 import {
+  SUBVOXEL_UNITS_PER_BLOCK,
   type MezzanineVolumeSpec,
   type PlatformVolumeSpec,
   type StructureRoomMeta,
   type VolumeAnchor,
-  type InteriorOpeningSpan,
   type InteriorRoomInput,
   type SubVoxelBoxIR,
 } from '../contract';
-import { classifyRoomCell, isOpeningCell } from '../spatial';
+import type { CardinalFacing, IntVec2, IntVec3 } from '../../../project/structure/contract';
+import { FNV1A_OFFSET, fnv1a32 } from '@ashfox/internal-contracts';
 import type { GridOccupancyQuery } from '../meta/physics';
 
 export type BoxBounds6 = readonly [number, number, number, number, number, number];
@@ -163,32 +161,6 @@ export interface StructuralOccupancy {
   readonly windowClear: ReadonlyOccupiedMap;
   readonly stairClear: ReadonlyOccupiedMap;
 }
-
-interface SafeCorbelPartition {
-  readonly safe: readonly IntVec3[];
-  readonly blocked: readonly IntVec3[];
-}
-
-/** Guards exterior corbels against penetrating enclosed interior rooms or openings. */
-export const filterSafeExteriorCorbels = (
-  candidates: readonly IntVec3[],
-  rooms: readonly Pick<StructureRoomMeta, 'from' | 'to' | 'enclosed'>[],
-  openings: readonly InteriorOpeningSpan[] = [],
-): SafeCorbelPartition => {
-  const safe: IntVec3[] = [];
-  const blocked: IntVec3[] = [];
-  for (const cell of candidates) {
-    if (
-      isOpeningCell(openings, ...cell) ||
-      rooms.some((room) => room.enclosed && classifyRoomCell(room, ...cell) === 'interior')
-    ) {
-      blocked.push(cell);
-    } else {
-      safe.push(cell);
-    }
-  }
-  return { safe, blocked };
-};
 
 export const hashSeed01 = (seed: number, salt: string): number =>
   fnv1a32(salt, (FNV1A_OFFSET ^ (seed | 0)) >>> 0) / 4294967296;

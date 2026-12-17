@@ -1,6 +1,6 @@
-import { hasClearGableFace, isWallFramingCell } from './gable';
-import { orderedRows, resolveTrimProfileAt, type RoofCandidates } from './context';
 import {
+  hasClearGableFace,
+  isWallFramingCell,
   collectGableOpenings,
   emitGableLouverVent,
   emitGableWindowAssembly,
@@ -8,18 +8,16 @@ import {
   pickGableFeatureCell,
   recordCoverage,
   scanSliceGables,
+  GableOpenings,
+  type GableRow,
+  type GableOpeningRect,
+  type GableTriangle,
 } from './gable';
-import { CARDINALS } from '../spatial';
-import { buildOrientedPrismQuads } from '../mesh/shapes';
-import { type MeshCtx, type NonFullScratch } from '../mesh/batch';
-import { type V3 } from './context';
-import { GableOpenings, type GableRow } from './gable';
-import { OPPOSITE } from '../spatial';
-import type { Vec3 } from '../../../model/identity';
-import type { CardinalFacing } from '../../../project/structure/contract';
-import { collectBeltCourseLevels } from '../mesh/subvoxel';
-import { OUTWARD } from '../spatial';
 import {
+  orderedRows,
+  resolveTrimProfileAt,
+  type RoofCandidates,
+  type V3,
   indexTrimCandidates,
   resolveStructureTrimProfile,
   type TrimBoxEmitter,
@@ -27,10 +25,15 @@ import {
   type TrimOrientedQuad,
   type TrimStrutEmitter,
 } from './context';
+import { CARDINALS, OPPOSITE, OUTWARD } from '../spatial';
+import { buildOrientedPrismQuads } from '../mesh/shapes';
+import { type MeshCtx, type NonFullScratch } from '../mesh/batch';
+import type { Vec3 } from '../../../model/identity';
+import type { CardinalFacing } from '../../../project/structure/contract';
+import { collectBeltCourseLevels } from '../mesh/subvoxel';
 import { DIR_BIT, emitOutwardBox, emitStructureTrimBox, structureStrutEmitter } from './emit';
 import { emitChimneyCaps, emitRoofCrowns, emitRoofEavesAndBargeboards } from './eaves';
 import { emitTimberBayFraming } from './framing';
-import { type GableOpeningRect, type GableTriangle } from './gable';
 import { emitWindowAndDoorTrims } from './openings';
 import { emitCornerPilasters, emitFloorBeltCourses, emitJettyCorbels } from './pilasters';
 import { emitCornerQuoins, emitFacadeAccents, emitPlinthCourses } from './plinthAccents';

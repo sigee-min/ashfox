@@ -8,9 +8,12 @@ import { resolveStructureLayerMaterial } from '../../src/compiler/structure/spat
 import type { StructureBakedBatch } from '../../src/compiler/structure/contract';
 import type { TextureAsset } from '../../src/model/texture';
 import { PBR_OCCLUSION_STRENGTH } from '../../src/model';
-import { packStructureBatches } from '../../src/compiler/structure';
-import { buildPackedStructureAtlases, structureTileTextureId } from '../../src/compiler/structure';
-import { createBatchDraft } from '../../src/compiler/structure';
+import { packStructureBatches } from '../../src/compiler/structure/mesh/atlasPack';
+import {
+  buildPackedStructureAtlases,
+  structureTileTextureId,
+} from '../../src/compiler/structure/mesh/atlasSheet';
+import { createBatchDraft } from '../../src/compiler/structure/mesh/batch';
 import { collectLayerSources } from '../../src/export/targets/gltf/structure/atlasSlice';
 import { collapseStructureBatches } from '../../src/export/targets/gltf/structure/structureAtlas';
 import {

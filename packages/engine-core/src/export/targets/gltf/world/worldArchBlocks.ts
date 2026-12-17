@@ -1,13 +1,16 @@
 import { gateAssembly } from '../../../../../../library/sdk/language/world';
 import { hangingEmissions } from '../../../../../../library/sdk/language/interior';
 import { exteriorTile, measureSilhouette } from '../../../../compiler/world/silhouette';
-import { structureFrameOffset } from '../../../../compiler/structure';
-import { cacheBlockState, type CachedBlockState } from '../../../../compiler/structure';
+import { structureFrameOffset } from '../../../../compiler/structure/spatial';
+import {
+  cacheBlockState,
+  type CachedBlockState,
+} from '../../../../compiler/structure/mesh/atlasTiles';
 import {
   describeBlockState,
   isInteriorVoxelDescriptor,
   type BlockDescriptor,
-} from '../../../../compiler/structure';
+} from '../../../../compiler/structure/tiles';
 import type {
   WorldProduct,
   WorldStructureRef,
@@ -40,7 +43,7 @@ interface Glazing {
   paneGrid?: readonly [number, number];
   glass?: number;
 }
-import { resolveStructureTrimProfile } from '../../../../compiler/structure';
+import { resolveStructureTrimProfile } from '../../../../compiler/structure/trim/gableTruss';
 import { resolveWindowFrameLayer } from './worldWindows';
 import { buildPlacementWindowToneGrid, type WorldWindowTone } from './worldWindowLod';
 

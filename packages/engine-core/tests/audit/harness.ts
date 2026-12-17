@@ -8,7 +8,7 @@ import {
   type StructureProduct,
 } from '../../src';
 import { obbCornersAndBounds, type AuditObb } from '../../src/audit/model/geometry';
-import { computeStructureLighting } from '../../src/compiler/structure';
+import { computeStructureLighting } from '../../src/compiler/structure/mesh/lighting';
 import { describeBlockState } from '../../src/compiler/structure/tiles';
 import { length3, normalize3, sub3 } from '../../src/math/vec3';
 import type { Vec3 } from '../../src/model/identity';

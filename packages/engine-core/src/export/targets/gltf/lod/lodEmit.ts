@@ -1,9 +1,9 @@
-import { structureFaceSampler } from '../../../../compiler/structure';
+import { structureFaceSampler } from '../../../../compiler/structure/mesh/lighting';
 import type { StructureProduct } from '../../../../compiler/structure/contract';
 import {
   prepareStructureLightBake,
   type StructureBatchLight,
-} from '../../../../compiler/structure';
+} from '../../../../compiler/structure/mesh/lightBake';
 import type { ProjectDocument } from '../../../../model';
 import type { TextureAsset } from '../../../../model/texture';
 import { compareText } from '@ashfox/internal-contracts';

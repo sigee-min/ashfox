@@ -6,7 +6,7 @@ import {
   WORLD_LIGHT_ST_ATTRIBUTE,
 } from '../../../../packages/library/sdk/spec/worldManifest';
 import type { StructureProduct } from '../../src/compiler/structure/contract';
-import { prepareStructureLightBake } from '../../src/compiler/structure';
+import { prepareStructureLightBake } from '../../src/compiler/structure/mesh/lightBake';
 import { structureFrameOffset } from '../../src/compiler/structure/spatial';
 import {
   buildStructureGlbBytes,
@@ -295,7 +295,7 @@ const run = async (): Promise<void> => {
 
 registerTest(run());
 
-import { sampleSkyVisibilitySmooth } from '../../src/compiler/structure';
+import { sampleSkyVisibilitySmooth } from '../../src/compiler/structure/mesh/lighting';
 
 import { VOXEL_AO_CURVE } from '../../src/math/voxelAo';
 import { readAccessor } from '../program/blockglb';

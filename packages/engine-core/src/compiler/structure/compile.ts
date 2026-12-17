@@ -46,8 +46,7 @@ import { IDENTITY_FRAME } from './ops/transform';
 import { isRoomEnclosed, solveBlockConnections, resolveOpeningConnections } from './solver';
 import {
   failEval,
-  isOctagonOutside,
-  isOctagonPerimeter,
+  classifyFootprintCell,
   resolveSocketAnchors,
   toStructureFrame,
   voxelAt,
@@ -86,7 +85,7 @@ const assertExitCellValid = (
       tz > r.from[2] &&
       tz < r.to[2] &&
       (r.shape !== 'octagon' ||
-        (!isOctagonOutside(tx, tz, r.from, r.to) && !isOctagonPerimeter(tx, tz, r.from, r.to))),
+        classifyFootprintCell(tx, tz, r.from, r.to, 'octagon') === 'interior'),
   );
   if (!inUpper)
     failEval(

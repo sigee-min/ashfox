@@ -245,5 +245,3 @@ export const prepareStructureLightBake = (product: LightInputs): StructureBatchL
     return out;
   };
 };
-
-export type BakedBatchLayer = StructureBakedBatch['layer'];

@@ -1,15 +1,13 @@
-import {
-  type RoofChimneySpec,
-  type RoofDormerSpec,
-  type RoofStyle,
-} from '../../../project/structure/contract';
-import { type BlockState } from '../../../project/structure/block';
 import type {
+  RoofChimneySpec,
+  RoofDormerSpec,
+  RoofStyle,
   CardinalFacing,
   IntVec3,
   MirrorAxis,
   RoofPitch,
 } from '../../../project/structure/contract';
+import { type BlockState } from '../../../project/structure/block';
 import { classifyFootprintCell, isFootprintCorner, rowInset, visitRoomPerimeter } from '../spatial';
 import { defaultBlock, type BlockCatalog, type BlockRecord } from '../tiles';
 

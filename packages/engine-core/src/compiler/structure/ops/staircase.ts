@@ -1,19 +1,15 @@
-import { type IntVec2 } from '../../../project/structure/contract';
-import { type StructureOpeningMeta } from '../contract';
+import type {
+  IntVec2,
+  CardinalFacing,
+  IntVec3,
+  StairStyle,
+} from '../../../project/structure/contract';
+import type { StructureOpeningMeta, StructureRoomMeta } from '../contract';
 import { type PaletteResolution } from './evalState';
 import { type BlockState } from '../../../project/structure/block';
-import type { CardinalFacing, IntVec3, StairStyle } from '../../../project/structure/contract';
 import { withBlockProperties } from '../../../project/structure/state';
-import type { StructureRoomMeta } from '../contract';
 import { bodyObstruction } from '../meta/physics';
-import {
-  CARDINAL_OFFSETS,
-  isOctagonOutside,
-  isOctagonPerimeter,
-  OPPOSITE,
-  TURN_LEFT,
-  TURN_RIGHT,
-} from '../spatial';
+import { classifyFootprintCell, OPPOSITE, OUTWARD, TURN_LEFT, TURN_RIGHT } from '../spatial';
 import { type BlockDescriptor } from '../tiles';
 
 // --- Staircase emitter ---
@@ -56,8 +52,7 @@ const isOutsideRoomInterior = (r: StructureRoomMeta, x: number, z: number): bool
   x >= r.to[0] ||
   z <= r.from[2] ||
   z >= r.to[2] ||
-  (r.shape === 'octagon' &&
-    (isOctagonOutside(x, z, r.from, r.to) || isOctagonPerimeter(x, z, r.from, r.to)));
+  (r.shape === 'octagon' && classifyFootprintCell(x, z, r.from, r.to, 'octagon') !== 'interior');
 
 const assertWalkCell = (
   ctx: StairEvalContext,
@@ -94,8 +89,8 @@ const lateral = (input: Pick<StaircaseInput, 'mirrored'>, dir: CardinalFacing) =
 const spiralTread = (input: StaircaseInput, i: number) => {
   let forward = input.facing;
   for (let side = 0; side < Math.floor(i / 2) % 4; side++) forward = lateral(input, forward);
-  const [dx, dz] = CARDINAL_OFFSETS[OPPOSITE[lateral(input, forward)]];
-  const [fx, fz] = CARDINAL_OFFSETS[forward];
+  const [dx, dz] = OUTWARD[OPPOSITE[lateral(input, forward)]];
+  const [fx, fz] = OUTWARD[forward];
   const corner = i % 2;
   return {
     x: input.at[0] + dx + corner * fx,
@@ -108,13 +103,13 @@ const computeTurnedLayout = (input: StaircaseInput, rise: number) => {
   const firstSteps = Math.max(1, Math.floor(rise / 2));
   const secondSteps = rise - firstSteps;
   const uTurn = input.style === 'u_turn';
-  const [fx, fz] = CARDINAL_OFFSETS[input.facing];
+  const [fx, fz] = OUTWARD[input.facing];
   const [lx, lz] = [input.at[0] + fx * firstSteps, input.at[1] + fz * firstSteps];
   const turn = lateral(input, input.facing);
-  const [tx, tz] = CARDINAL_OFFSETS[turn];
+  const [tx, tz] = OUTWARD[turn];
   const far = input.width - 1;
   const exitFacing = uTurn ? OPPOSITE[input.facing] : turn;
-  const [ex, ez] = CARDINAL_OFFSETS[exitFacing];
+  const [ex, ez] = OUTWARD[exitFacing];
   return {
     firstSteps,
     secondSteps,
@@ -144,8 +139,8 @@ const visitRun = (
   steps: number,
   facing: CardinalFacing,
 ): void => {
-  const [fx, fz] = CARDINAL_OFFSETS[facing];
-  const [rx, rz] = CARDINAL_OFFSETS[lateral(input, facing)];
+  const [fx, fz] = OUTWARD[facing];
+  const [rx, rz] = OUTWARD[lateral(input, facing)];
   for (let i = 0; i < steps; i += 1) {
     const [x, y, z] = [sx + fx * i, yStart + i, sz + fz * i];
     for (let w = 0; w < input.width; w += 1) visit.step(x + rx * w, y, z + rz * w, facing);
@@ -163,8 +158,8 @@ const visitFlights = (visit: StairVisitor, input: StaircaseInput): void => {
     return visitRun(visit, input, input.at[0], input.at[1], input.yFrom + 1, rise, input.facing);
   const t = computeTurnedLayout(input, rise);
   visitRun(visit, input, input.at[0], input.at[1], input.yFrom + 1, t.firstSteps, input.facing);
-  const [fx, fz] = CARDINAL_OFFSETS[input.facing];
-  const [tx, tz] = CARDINAL_OFFSETS[t.turn];
+  const [fx, fz] = OUTWARD[input.facing];
+  const [tx, tz] = OUTWARD[t.turn];
   const vLimit = t.uTurn ? input.width * 2 : input.width;
   for (let u = 0; u < input.width; u += 1)
     for (let v = 0; v < vLimit; v += 1)
@@ -179,7 +174,7 @@ const flightEnds = (input: StaircaseInput) => {
   const [x, z] = input.at;
   const bottom = { x, z, facing: input.facing };
   if (input.style === 'straight') {
-    const [fx, fz] = CARDINAL_OFFSETS[input.facing];
+    const [fx, fz] = OUTWARD[input.facing];
     return {
       bottom,
       width: input.width,
@@ -187,7 +182,7 @@ const flightEnds = (input: StaircaseInput) => {
     };
   }
   const t = computeTurnedLayout(input, rise);
-  const [ex, ez] = CARDINAL_OFFSETS[t.exitFacing];
+  const [ex, ez] = OUTWARD[t.exitFacing];
   return {
     bottom,
     width: input.width,
@@ -207,8 +202,8 @@ const approachCells = (
   kind: 'entry' | 'exit',
 ): IntVec3[] => {
   const entry = kind === 'entry';
-  const [fx, fz] = CARDINAL_OFFSETS[entry ? OPPOSITE[end.facing] : end.facing];
-  const [rx, rz] = CARDINAL_OFFSETS[lateral(input, end.facing)];
+  const [fx, fz] = OUTWARD[entry ? OPPOSITE[end.facing] : end.facing];
+  const [rx, rz] = OUTWARD[lateral(input, end.facing)];
   const y = (entry ? input.yFrom : input.yTo) + 1;
   const cells: IntVec3[] = [];
   for (let i = 1; i <= 2; i++) {

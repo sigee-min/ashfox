@@ -12,7 +12,6 @@ import { isBoxBoundaryOccluded, type P3 } from './greedyMask';
 import type { CompiledModel } from '../../../model/compiled';
 import { CUBE_FACE_FRAMES, type CubeFaceDirection } from '../../../model/scene';
 import type { TextureAsset } from '../../../model/texture';
-import { srgbChannelToLinear } from '../../../textures/colorSpace';
 import { clamp01, compareText } from '@ashfox/internal-contracts';
 import type {
   StructureBakedMesh,
@@ -23,9 +22,9 @@ import type {
 } from '../contract';
 import {
   cacheBlockState,
+  cachedTileLinearRgb,
   isPillarSideRotated,
   tileForFace,
-  tileMeanSrgb,
   writeQuadUv,
   writeQuadUvRotated,
   writeSpecBoxUv,
@@ -77,16 +76,8 @@ const shOf = (
 const faceAxes = (d: CubeFaceDirection): readonly [0 | 1 | 2, 0 | 1 | 2, 0 | 1 | 2] =>
   CUBE_FACE_FRAMES[d].axes;
 
-const tileAlbedo = (ctx: LodCtx, tile: string): P3 => {
-  const hit = ctx.albedo.get(tile);
-  if (hit) return hit;
-  const srgb = tileMeanSrgb(tile, ctx.catalog);
-  const res: P3 = srgb
-    ? [srgbChannelToLinear(srgb[0]), srgbChannelToLinear(srgb[1]), srgbChannelToLinear(srgb[2])]
-    : [0.5, 0.5, 0.5];
-  ctx.albedo.set(tile, res);
-  return res;
-};
+const tileAlbedo = (ctx: LodCtx, tile: string): P3 =>
+  cachedTileLinearRgb(ctx.catalog, tile, ctx.albedo, [0.5, 0.5, 0.5]);
 
 const floodIdx = (g: StructureGrid, l: StructureLightingField, m: Uint8Array, p: P3) => {
   const [x, y, z] = p;

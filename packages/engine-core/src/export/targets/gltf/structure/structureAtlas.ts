@@ -1,9 +1,8 @@
 import {
   appendQuadBounds,
   appendPackedBounds,
-  type UvRemapRect,
-} from '../../../../compiler/structure';
-import type { StructureBakedBatch } from '../../../../compiler/structure/contract';
+} from '../../../../compiler/structure/mesh/atlasTiles';
+import type { StructureBakedBatch, UvRemapRect } from '../../../../compiler/structure/contract';
 import {
   appendDemotedFullBatch,
   appendPackedBatch,
@@ -11,7 +10,7 @@ import {
   createMeshBatchBuffers,
   finalizeMeshBatchBuffers,
   splitRepeatEdges,
-} from '../../../../compiler/structure';
+} from '../../../../compiler/structure/mesh/atlasDemote';
 import type { TextureAsset } from '../../../../model/texture';
 import type { PackedAtlasLayout } from '../../../../textures/atlas/contract';
 import { packShelfAtlas } from '../../../../textures/atlas/pack';

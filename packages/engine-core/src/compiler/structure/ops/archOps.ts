@@ -1,4 +1,9 @@
-import { reflectState, turnState } from '../../../project/structure/block';
+import {
+  reflectState,
+  turnState,
+  AIR_STATE,
+  type BlockState,
+} from '../../../project/structure/block';
 import {
   emitRoomJetty,
   expandRoomForJetty,
@@ -6,11 +11,11 @@ import {
   type FloorRoomEnvelope,
   type RoomBounds,
   wallOrientation,
+  emitRoomShell,
 } from './massing';
 import { evaluationBlockAt } from '../meta/physics';
 import { stageFacadeTarget } from './facade';
 import type { RoomProgram, TypedDesign } from '../../../project/program/syntax/schemas';
-import { AIR_STATE, type BlockState } from '../../../project/structure/block';
 import {
   MAX_STRUCTURE_OPS,
   type BlockRotation,
@@ -28,7 +33,6 @@ import {
   type StructureOpHandler,
 } from './coreOps';
 import { putVoxel, type EvalState } from './evalState';
-import { emitRoomShell } from './massing';
 import { emitStaircase } from './staircase';
 import {
   applyFrame,

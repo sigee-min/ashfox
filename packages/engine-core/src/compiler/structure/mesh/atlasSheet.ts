@@ -1,6 +1,5 @@
-import { type BlockRenderLayer } from '../contract';
+import type { BatchLayer, BlockRenderLayer, UvRemapRect } from '../contract';
 import {
-  type AtlasBatchLayer,
   cachedStructureTile,
   createSheetBuffers,
   packUnit,
@@ -22,7 +21,6 @@ import { publishReadonly, readonlyByteCache, readonlyCache } from '../../../read
 import { DEFAULT_ASHFOX_SETTINGS, type BlockTilePx } from '../../../settings/index';
 import { packTileGrid } from '../../../textures/atlas/pack';
 import { clamp01, clampByte, compareText } from '@ashfox/internal-contracts';
-import type { UvRemapRect } from '../contract';
 import { layerMetadata } from '../../surface/layer';
 import { surfaceOf, type SurfaceCatalog } from '../../surface/surfaceLookup';
 
@@ -60,7 +58,7 @@ const blitSurface = (
 
 const encodeSheetAsset = (
   id: string,
-  layer: AtlasBatchLayer,
+  layer: BatchLayer,
   sheet: SheetBuffers,
   packedAtlas: boolean,
 ): TextureAsset => {
@@ -114,7 +112,7 @@ export const createStructureTextureSheet = (
     py0: number,
     pad: number,
   ) => void;
-  readonly encode: (id: string, layer: AtlasBatchLayer, packedAtlas: boolean) => TextureAsset;
+  readonly encode: (id: string, layer: BatchLayer, packedAtlas: boolean) => TextureAsset;
 } => {
   const sheet = createSheetBuffers(width, height, alpha, pomDepthM);
   return {
@@ -134,10 +132,9 @@ interface PackedStructureAtlasBundle {
 
 const STRUCTURE_TILE_PX: BlockTilePx = DEFAULT_ASHFOX_SETTINGS.blocks.tilePx;
 
-export const tileLayerKey = (layer: AtlasBatchLayer, tileId: string): string =>
-  `${layer}:${tileId}`;
+export const tileLayerKey = (layer: BatchLayer, tileId: string): string => `${layer}:${tileId}`;
 
-export const structureTileTextureId = (layer: AtlasBatchLayer, tileId: string): string =>
+export const structureTileTextureId = (layer: BatchLayer, tileId: string): string =>
   `struct_${layer}_${tileId}`;
 
 const structureAtlasTextureId = (layer: BlockRenderLayer, prefix = 'struct_atlas'): string =>
@@ -267,7 +264,7 @@ export const buildPackedStructureAtlases = (
 };
 
 const buildSingleTileTexture = (
-  layer: AtlasBatchLayer,
+  layer: BatchLayer,
   tileId: string,
   catalog: SurfaceCatalog,
 ): TextureAsset => {
@@ -304,13 +301,13 @@ const buildSingleTileTexture = (
 /** Builds 1x1 toroidal periodic 128px-per-meter PBR + Height tile textures for repeating structure batches. */
 export const buildStructureTileTextures = (
   requests: readonly {
-    readonly layer: AtlasBatchLayer;
+    readonly layer: BatchLayer;
     readonly tileId: string;
   }[],
   catalog: SurfaceCatalog,
   cache?: Map<string, TextureAsset>,
 ): Readonly<Record<string, TextureAsset>> => {
-  const unique = new Map<string, { readonly layer: AtlasBatchLayer; readonly tileId: string }>();
+  const unique = new Map<string, { readonly layer: BatchLayer; readonly tileId: string }>();
   for (const req of requests) {
     const id = structureTileTextureId(req.layer, req.tileId);
     if (!unique.has(id)) unique.set(id, req);

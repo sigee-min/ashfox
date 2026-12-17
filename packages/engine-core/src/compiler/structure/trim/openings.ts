@@ -1,14 +1,10 @@
 import { emitRuns } from '../mesh/batch';
-import { trimVox } from './emit';
-import { resolveRoomTrimProfile, type V3 } from './context';
-import { nativeVoxelAt, OPPOSITE } from '../spatial';
-import { headerSection, resolveHeaderAccent } from './profile';
+import { trimVox, DIR_BIT, emitOutwardBox, emitTrimStrip, trimSolid } from './emit';
+import { resolveRoomTrimProfile, type V3, type TrimCtx } from './context';
+import { nativeVoxelAt, OPPOSITE, OUTWARD } from '../spatial';
+import { headerSection, resolveHeaderAccent, type TrimProfile } from './profile';
 import type { StructureOpeningMeta } from '../contract';
 import { openingSpan } from '../mesh/subvoxel';
-import { OUTWARD } from '../spatial';
-import { type TrimCtx } from './context';
-import { DIR_BIT, emitOutwardBox, emitTrimStrip, trimSolid } from './emit';
-import type { TrimProfile } from './profile';
 import { emitWindowExtras } from './winSills';
 
 const emitOpeningJambs = (

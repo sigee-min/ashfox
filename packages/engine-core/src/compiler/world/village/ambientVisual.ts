@@ -5,8 +5,8 @@ import type { WorldAmbientEmitter } from '../../../../../../packages/library/sdk
 import type { Vec3 } from '../../../model/identity';
 import type { IntVec3 } from '../../../project/structure/contract';
 import type { PlayableLight } from '../../structure/contract';
-import { voxelAt } from '../../structure';
-import { structureFrameOffset } from '../../structure';
+import { voxelAt } from '../../structure/spatial';
+import { structureFrameOffset } from '../../structure/spatial';
 import type { AmbientAreaKind, AmbientAreaRule, ResolvedWorldAmbient } from '../ambientDesign';
 import {
   type WorldCompiledPoi,
