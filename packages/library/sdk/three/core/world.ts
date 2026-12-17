@@ -381,13 +381,12 @@ function createWorldHandle(
     }
   };
 
-  let activeTime = manifest.worldState?.defaultStage ?? '';
-  const profiles = new Map(manifest.worldState?.weatherPresets.map((w) => [w.preset, w]));
-  let activeProfile = manifest.worldState?.weatherPresets[0];
-  const maxWind = Math.max(
-    1,
-    ...(manifest.worldState?.weatherPresets.map((w) => w.windSpeed) ?? []),
-  );
+  const activeWorldState = (): AshfoxWorldStateMeta | undefined =>
+    (root.userData.worldMeta as { worldState?: AshfoxWorldStateMeta } | undefined)?.worldState ??
+    manifest.worldState;
+  const activeWeatherPresets = () => activeWorldState()?.weatherPresets ?? [];
+  let activeTime = activeWorldState()?.defaultStage ?? '';
+  let activeProfile = activeWeatherPresets()[0];
   const floraEnvironment = {
     windSpeed: activeProfile?.windSpeed ?? 0,
     sunColor: { value: new THREE.Color(1, 1, 1) },
@@ -491,9 +490,6 @@ function createWorldHandle(
   };
 
   let appliedFogMult = activeProfile?.fogMultiplier ?? 1;
-  const activeWorldState = (): AshfoxWorldStateMeta | undefined =>
-    (root.userData.worldMeta as { worldState?: AshfoxWorldStateMeta } | undefined)?.worldState ??
-    manifest.worldState;
   const effectiveFogMult = (cam?: THREE.Camera): number => {
     const mult = activeProfile?.fogMultiplier ?? 1;
     if (mult === 1 || !cam) return mult;
@@ -686,7 +682,7 @@ function createWorldHandle(
       return hit;
     },
     setWeather(preset) {
-      const hit = profiles.get(preset);
+      const hit = activeWeatherPresets().find((w) => w.preset === preset);
       if (!hit) return undefined;
       activeProfile = hit;
       weatherVfx.setProfile(hit);
@@ -735,8 +731,8 @@ function createWorldHandle(
       };
     },
     getActiveNightLights: () =>
-      activeTime === 'night' ? (manifest.worldState?.nightLights ?? []) : [],
-    getActiveSubterraneanLights: () => manifest.worldState?.subterraneanLights ?? [],
+      activeTime === 'night' ? (activeWorldState()?.nightLights ?? []) : [],
+    getActiveSubterraneanLights: () => activeWorldState()?.subterraneanLights ?? [],
     setWaterMaterial(material) {
       customWaterMat = material;
       syncWaterBinding();
@@ -799,12 +795,16 @@ function createWorldHandle(
       );
       syncWaterWetness();
       const wetState = wetness.getState();
-      ambience?.update(
-        camera ?? worldOpts?.camera ?? runtimeCamera,
-        activeTime,
-        wetState.rainIntensity,
-        floraEnvironment.windSpeed / maxWind,
-      );
+      if (ambience) {
+        let maxWind = 1;
+        for (const w of activeWeatherPresets()) if (w.windSpeed > maxWind) maxWind = w.windSpeed;
+        ambience.update(
+          camera ?? worldOpts?.camera ?? runtimeCamera,
+          activeTime,
+          wetState.rainIntensity,
+          floraEnvironment.windSpeed / maxWind,
+        );
+      }
       if (wetState.surfaceWetness > 0 || wetState.rainIntensity > 0) {
         syncDynamicLifeWetExposure(life.group, handle.queryWetExposureAt);
       }

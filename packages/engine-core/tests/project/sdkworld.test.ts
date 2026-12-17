@@ -141,7 +141,9 @@ const runThreeWorldRuntimeTest = async (
       unloadChunk: (cx: number, cz: number) => boolean;
       getLoadedChunks: () => { cx: number; cz: number; root: THREE.Object3D; lod?: THREE.LOD }[];
       setTimeStage: (stage: string) => { stage: string } | undefined;
-      setWeather: (preset: string) => { preset: string } | undefined;
+      setWeather: (
+        preset: string,
+      ) => { preset: string; fogMultiplier: number; windSpeed: number } | undefined;
       getActiveNightLights: () => unknown[];
       findPath: (
         a: readonly [number, number],
@@ -345,8 +347,60 @@ const runThreeWorldRuntimeTest = async (
   assert.equal(world.setTimeStage('night')?.stage, 'night');
   assert.equal(world.setWeather('snowstorm'), undefined, 'temperate world ships no snowstorm');
   assert.equal(world.setWeather('rain')?.preset, 'rain');
-  assert.ok(scene.fog instanceof THREE.FogExp2);
+  if (!(scene.fog instanceof THREE.FogExp2)) assert.fail('expected FogExp2');
   assert.ok(world.getActiveNightLights().length >= 2);
+
+  // Replacing the active world state (as observation look switches do) updates setWeather() immediately.
+  const originalMeta = world.root.userData.worldMeta as {
+    worldState: {
+      timeStages: readonly { stage: string; fogDensity: number }[];
+      weatherPresets: readonly {
+        preset: string;
+        fogMultiplier: number;
+        windSpeed: number;
+        precipKind: string;
+        precipIntensity?: number;
+      }[];
+    };
+  };
+  const baseClear = originalMeta.worldState.weatherPresets.find((w) => w.preset === 'clear')!;
+  const nightFog = originalMeta.worldState.timeStages.find((s) => s.stage === 'night')!.fogDensity;
+  world.root.userData.worldMeta = {
+    ...originalMeta,
+    worldState: {
+      ...originalMeta.worldState,
+      weatherPresets: [
+        { ...baseClear, fogMultiplier: 1.25, windSpeed: 1.5 },
+        {
+          ...baseClear,
+          preset: 'snowstorm',
+          fogMultiplier: 2.1,
+          windSpeed: 5.5,
+          precipKind: 'snow',
+          precipIntensity: 0.9,
+        },
+      ],
+    },
+  };
+  assert.equal(
+    world.setWeather('rain'),
+    undefined,
+    'active state replacement drops presets absent from the new state',
+  );
+  const lookedSnow = world.setWeather('snowstorm');
+  assert.equal(lookedSnow?.preset, 'snowstorm', 'active state replacement exposes added snowstorm');
+  assert.equal(world.activeWeather, 'snowstorm');
+  assert.ok(Math.abs(scene.fog.density - nightFog * 2.1) < 1e-9);
+  const lookedClear = world.setWeather('clear');
+  assert.equal(
+    lookedClear?.fogMultiplier,
+    1.25,
+    'active state replacement supersedes manifest preset values',
+  );
+  assert.ok(Math.abs(scene.fog.density - nightFog * 1.25) < 1e-9);
+  world.root.userData.worldMeta = originalMeta;
+  assert.equal(world.setWeather('snowstorm'), undefined, 'restored state drops snowstorm');
+  assert.equal(world.setWeather('rain')?.preset, 'rain', 'restored state restores rain');
 
   const nav = world.findPath([-26, 20], [28, -20]);
   assert.equal(nav.found, true);
