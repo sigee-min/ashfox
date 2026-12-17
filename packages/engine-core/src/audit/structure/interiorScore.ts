@@ -6,7 +6,7 @@ import type {
   StructureLightingField,
 } from '../../compiler/structure/contract';
 import { DIR_OFFSETS6 } from '../../compiler/structure/gridQuery';
-import { SEMANTIC_INTERIOR_GATE_IDS } from '../../compiler/structure/interior/facingAudit';
+import { SEMANTIC_INTERIOR_GATE_IDS } from '../../compiler/structure/interior/audit';
 import { structureFrameOffset } from '../../compiler/structure/meta/frame';
 import type { CirculationResult } from './circulation';
 import type { PaletteStateMeta } from './paletteMeta';

@@ -8,10 +8,10 @@ import type {
   InteriorSubVoxelIR,
   SubVoxelBoxIR,
 } from '../../src/compiler/structure/interior/contract';
-import { compileInteriorProps } from '../../src/compiler/structure/interior/propBatch';
+import { compileInteriorProps } from '../../src/compiler/structure/interior/props';
 import { countFloatingBoxes } from '../../src/compiler/structure/interior/support';
 import { lowerInteriorToVanillaNbt } from '../../src/compiler/structure/interior/nbtLower';
-import type { CompiledInteriorRoom } from '../../src/compiler/structure/interior/types';
+import type { CompiledInteriorRoom } from '../../src/compiler/structure/interior/contract';
 import { gridOccupancyQuery } from '../../src/compiler/structure/meta/blockPhysics';
 import {
   buildStructureGlbBytes,

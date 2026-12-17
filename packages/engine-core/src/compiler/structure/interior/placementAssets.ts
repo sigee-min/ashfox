@@ -1,10 +1,9 @@
 import type { InteriorPropAst } from '../../../project/structure/interiorDef';
 import { fnv1a32 } from '@ashfox/internal-contracts';
 import { propHeight } from './zoneRect';
-import { modelMask } from './modelPlacement';
+import { effectivePropFacing, modelMask } from './propFootprint';
 import type { AssetProfile } from '../../assets/contract';
 import { MAX_STRUCTURE_DIM, MAX_STRUCTURE_OPS } from '../../../project/structure/contract';
-import { effectivePropFacing } from './facingEnv';
 import { projectedSize, relativePlacement, resolveArrangement } from './arrange/group';
 import type { InteriorOpeningSpan, InteriorRoomInput, InteriorPropSpec } from './contract';
 import { pickAsset, tagMatcher, type TagQuery } from '../../assets/tagQuery';

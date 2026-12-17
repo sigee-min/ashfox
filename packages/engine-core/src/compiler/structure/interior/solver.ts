@@ -1,28 +1,23 @@
 import { defaultBlock, type StructureCatalog } from '../tiles/catalog';
-import { isPassable } from './facingEnv';
 import { failEval } from '../weather/weathering';
 import type { Vec3 } from '../../../model/identity';
 import type {
+  CustomPropMount,
   InteriorPropSpec,
   InteriorRoomInput,
   InteriorStorySpec,
   PlayableInteriorHook,
   SubVoxelBoxIR,
+  TranslucentWindowPane,
 } from './contract';
 import { compileDrapery, resolveDraperyTiles } from './drapery';
-import { type CompiledPropSurfacePose } from './props';
-import { interactionForAnchor, mountAnchors } from './instanceHooks';
-import { scatterOnSupports } from './scatter';
-import { compileInteriorProps } from './propBatch';
-import { withShellSolids, type StructuralOccupancy } from './occupancy';
-import { isLowMount } from './occupancyQuery';
+import { compileInteriorProps, scatterOnSupports, type CompiledPropSurfacePose } from './props';
+import { interactionForAnchor, mountAnchors } from './hooksBridge';
+import { isLowMount, isPassable, withShellSolids, type StructuralOccupancy } from './occupancy';
 import { buildInteriorWallDecor } from './shell';
-import { buildCirculationSnapshot, type CirculationSnapshot } from './solverPath';
-
-import { planPropPlacements } from './groupPlacement';
-
+import { buildCirculationSnapshot, type CirculationSnapshot } from './circulation';
+import { planPropPlacements } from './solverPlace';
 import { generateTranslucentWindowPanes } from './sunShaft';
-import type { CustomPropMount, TranslucentWindowPane } from './types';
 import { compileStoryVignette } from './arrange/story';
 import { resolveZoneRect } from './zoneRect';
 

@@ -6,7 +6,7 @@ import type {
   PlatformVolumeSpec,
   SubVoxelBoxIR,
 } from './contract';
-import { InteriorContractError } from './styleDna';
+import { InteriorContractError } from './lowerAst';
 import {
   U,
   emitAlcove,

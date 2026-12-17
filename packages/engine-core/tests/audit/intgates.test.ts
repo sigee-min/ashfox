@@ -3,7 +3,7 @@ import { compileFurnishedRoom } from '../support/camera';
 import {
   interactionForAnchor,
   mountAnchors,
-} from '../../src/compiler/structure/interior/instanceHooks';
+} from '../../src/compiler/structure/interior/hooksBridge';
 import { socketModel } from '../support/facing';
 
 import assert from 'node:assert/strict';
@@ -14,9 +14,9 @@ import type {
   PlayableInteriorMeta,
 } from '../../src/compiler/structure/interior/contract';
 
-import { compileInteriorProps } from '../../src/compiler/structure/interior/propBatch';
+import { compileInteriorProps } from '../../src/compiler/structure/interior/props';
 
-import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/solverPath';
+import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/circulation';
 import { boxProfile, testStructure, solidsOf } from '../support/interior';
 
 const makeRoomAndAudit = (

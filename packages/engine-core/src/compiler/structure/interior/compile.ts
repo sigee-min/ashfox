@@ -23,27 +23,190 @@ import { evaluateInteriorAudit } from './audit';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type AlcoveVolumeSpec,
+  type CompiledInteriorRoom,
   type InteriorRoomInput,
   type InteriorRoomPalette,
+  type InteriorStairSpan,
   type InteriorSubVoxelIR,
 } from './contract';
-import type { CompiledInteriorRoom } from './types';
 import { transformInteriorOpByFrame } from './frameOp';
 import { lowerInteriorAstToInput } from './lowerAst';
 import { lowerInteriorToVanillaNbt } from './nbtLower';
 import { resolveContactAoStrength } from './contactAo';
 import { resolveStructuralOccupancy } from './occupancy';
-import { indexRoomFixtures } from './roomFixtures';
 import { buildInteriorShell } from './shell';
 import { placementResolver } from './placementAssets';
 import { solveInteriorLayout } from './solver';
-import { emitPlayableInteriorMeta } from './metaHooks';
+import { emitPlayableInteriorMeta } from './hooksBridge';
 import { generateInteriorSunShafts } from './sunShaft';
 import { resolveRoomGlazing } from './glazing';
 import { buildSculptedVolumes } from './volume';
 import { alcoveCarveCells, resolveAlcoveGeometry, type AlcoveCarveSpec } from './volumeOps';
 import { WALL_INWARD } from './zoneRect';
-import { clearOpenTrussCeiling } from './trussCeiling';
+
+const toStairEntry = (s: StructureStairMeta) => {
+  const cells = [...s.stepCells, ...s.entryCells, ...s.exitCells];
+  const min: [number, number, number] = [Infinity, Infinity, Infinity];
+  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  for (const cell of cells) {
+    for (const axis of [0, 1, 2] as const) {
+      min[axis] = Math.min(min[axis], cell[axis]);
+      max[axis] = Math.max(max[axis], cell[axis]);
+    }
+  }
+  const span: InteriorStairSpan = {
+    id: s.id,
+    style: s.style,
+    y_from: s.yFrom,
+    y_to: s.yTo,
+    facing: s.facing,
+    exit_facing: s.exitFacing,
+    step_cells: s.stepCells,
+    entry_cells: s.entryCells,
+    exit_cells: s.exitCells,
+    ...(s.railCells?.length ? { rail_cells: s.railCells } : {}),
+  };
+  return { cells, min, max, span };
+};
+
+const indexRoomFixtures = (
+  rooms: readonly StructureRoomMeta[],
+  openings: readonly StructureOpeningMeta[],
+  stairs: readonly StructureStairMeta[],
+) => {
+  const openingsByRoom = new Map<string, StructureOpeningMeta[]>();
+  for (const opening of openings) {
+    const owned = openingsByRoom.get(opening.room);
+    if (owned) owned.push(opening);
+    else openingsByRoom.set(opening.room, [opening]);
+  }
+  const entries = stairs.map(toStairEntry);
+  return new Map(
+    rooms.map((room) => [
+      room.name,
+      {
+        room,
+        openings: openingsByRoom.get(room.name) ?? [],
+        stairs: entries
+          .filter(
+            ({ cells, min, max }) =>
+              max[0] > room.from[0] &&
+              min[0] < room.to[0] &&
+              max[2] > room.from[2] &&
+              min[2] < room.to[2] &&
+              max[1] >= room.from[1] &&
+              min[1] <= room.to[1] &&
+              cells.some(
+                ([x, y, z]) =>
+                  x > room.from[0] &&
+                  x < room.to[0] &&
+                  y >= room.from[1] &&
+                  y <= room.to[1] &&
+                  z > room.from[2] &&
+                  z < room.to[2],
+              ),
+          )
+          .map((e) => e.span),
+      },
+    ]),
+  );
+};
+
+const hasUpperRoomAt = (
+  rooms: readonly StructureRoomMeta[],
+  self: StructureRoomMeta,
+  x: number,
+  y: number,
+  z: number,
+): boolean =>
+  rooms.some(
+    (r) =>
+      r !== self &&
+      x >= r.from[0] &&
+      x <= r.to[0] &&
+      z >= r.from[2] &&
+      z <= r.to[2] &&
+      y >= r.from[1] &&
+      y <= r.to[1],
+  );
+
+const findRoofCoverY = (state: EvalState, x: number, yStart: number, z: number): number => {
+  for (let cy = yStart; cy < state.size[1]; cy += 1) {
+    if (voxelAt(state, x, cy, z) > 0) return cy;
+  }
+  return -1;
+};
+
+const planTrussCeiling = (
+  state: EvalState,
+  room: StructureRoomMeta,
+  rooms: readonly StructureRoomMeta[],
+) => {
+  const y = room.to[1];
+  const columns: { readonly x: number; readonly z: number; readonly yRoof: number }[] = [];
+  for (let z = room.from[2] + 1; z <= room.to[2] - 1; z += 1) {
+    for (let x = room.from[0] + 1; x <= room.to[0] - 1; x += 1) {
+      if (hasUpperRoomAt(rooms, room, x, y, z)) return null;
+      const yRoof = findRoofCoverY(state, x, y + 1, z);
+      if (yRoof < 0) return null;
+      if (yRoof > y + 1) columns.push({ x, z, yRoof });
+    }
+  }
+  return columns;
+};
+
+const isHangingBelow = (state: EvalState, x: number, yBelow: number, z: number): boolean => {
+  const below = voxelAt(state, x, yBelow, z);
+  if (below <= 0) return false;
+  const s = state.states[below]!;
+  return (
+    s.properties?.hanging === 'true' ||
+    describeBlockState(s).shape === 'post' ||
+    s.descriptor.hanging
+  );
+};
+
+const clearTrussColumn = (
+  state: EvalState,
+  ownerPath: string,
+  y: number,
+  x: number,
+  z: number,
+  yRoof: number,
+  removed: Map<number, number>,
+): void => {
+  const value = voxelAt(state, x, y, z);
+  if (value <= 0) return;
+  if (!isHangingBelow(state, x, y - 1, z)) {
+    const [w, , d] = state.size;
+    const index = (y * d + z) * w + x;
+    if (!state.protectedAir[index] && !state.customTags[index]) removed.set(index, value);
+    putVoxel(state, ownerPath, [x, y, z], AIR_STATE, null, true);
+    return;
+  }
+  const suspension = defaultBlock(state.catalog.blocks, 'suspension');
+  for (let cy = y; cy < yRoof; cy += 1)
+    putVoxel(state, ownerPath, [x, cy, z], suspension, null, true);
+};
+
+const clearOpenTrussCeiling = (
+  state: EvalState,
+  ownerPath: string,
+  room: StructureRoomMeta,
+  rooms: readonly StructureRoomMeta[],
+  input: Pick<InteriorRoomInput, 'architecture' | 'volumes'>,
+  removed: Map<number, number>,
+): void => {
+  if (
+    input.architecture.ceiling !== 'open_truss' &&
+    !input.volumes.some((v) => v.kind === 'open_truss')
+  )
+    return;
+  const columns = planTrussCeiling(state, room, rooms);
+  if (!columns) return;
+  for (const { x, z, yRoof } of columns)
+    clearTrussColumn(state, ownerPath, room.to[1], x, z, yRoof, removed);
+};
 
 const collectCorbelCandidates = (room: StructureRoomMeta): readonly IntVec3[] => {
   if (room.from[1] <= 0) return [];

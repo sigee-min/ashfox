@@ -11,7 +11,7 @@ import type {
 } from '../../src/compiler/structure/interior/contract';
 
 import { generateTranslucentWindowPanes } from '../../src/compiler/structure/interior/sunShaft';
-import type { TranslucentWindowPane } from '../../src/compiler/structure/interior/types';
+import type { TranslucentWindowPane } from '../../src/compiler/structure/interior/contract';
 import { buildWindowCoverage } from '../../src/compiler/structure/interior/windowCoverage';
 import { buildStructureBakedMesh } from '../../src/compiler/structure/mesh/greedyMesh';
 import type { CardinalFacing } from '../../src/project/structure/contract';

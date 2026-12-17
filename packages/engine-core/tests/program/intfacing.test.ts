@@ -6,17 +6,15 @@ import type {
   InteriorPropSpec,
   InteriorRoomInput,
 } from '../../src/compiler/structure/interior/contract';
-import { evaluateInteriorSemanticGates } from '../../src/compiler/structure/interior/facingAudit';
 import {
-  facingOccupancyFor,
   findFocalAlongRay,
-  propCellRect,
   FacingIndex,
-} from '../../src/compiler/structure/interior/facingEnv';
-import { createFacingScorer } from '../../src/compiler/structure/interior/facingSolver';
+  createFacingScorer,
+} from '../../src/compiler/structure/interior/facingSolver';
+import { propCellRect } from '../../src/compiler/structure/interior/propFootprint';
 import { placedProps } from '../support/facing';
-import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/solverPath';
-import { boxProfile, solveRoom, structureOf } from '../support/interior';
+import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/circulation';
+import { auditGatesOf, boxProfile, solveRoom, structureOf } from '../support/interior';
 const focalSeat: InteriorPropSpec = {
   id: 'seat',
   ...socketModel('std.sit', 2, 1),
@@ -159,17 +157,16 @@ const assertFocalVisibility = (
   const env = { room, ...structure };
   const rect = propCellRect(seat);
   assert.deepEqual(
-    findFocalAlongRay(rect, seat.facing, seat.at[1], seat.id, env, facingOccupancyFor(props)),
+    findFocalAlongRay(rect, seat.facing, seat.at[1], seat.id, env, new FacingIndex(props)),
     expected === null ? null : { prop: expected, dist: 2 },
   );
   assert.equal(
-    findFocalAlongRay(rect, seat.facing, seat.at[1], seat.id, env, facingOccupancyFor(props), 1),
+    findFocalAlongRay(rect, seat.facing, seat.at[1], seat.id, env, new FacingIndex(props), 1),
     null,
   );
-  const alignment = evaluateInteriorSemanticGates(
-    room,
-    buildCirculationSnapshot(room, structure, []),
-  ).find((gate) => gate.id === 'unpaired_seat_misaligned');
+  const alignment = auditGatesOf(room, buildCirculationSnapshot(room, structure, [])).find(
+    (gate) => gate.id === 'unpaired_seat_misaligned',
+  );
   assert.ok(alignment);
   assert.equal(alignment.passed, expected !== null);
   assert.deepEqual(alignment.targets, expected === null ? [seat.id] : []);
@@ -225,12 +222,12 @@ const testNearestFocalRay = (): void => {
   const env = { room, ...structureOf(room) };
   const rect = propCellRect(seat);
   assert.deepEqual(
-    findFocalAlongRay(rect, 'east', 1, seat.id, env, facingOccupancyFor([seat, far, near])),
+    findFocalAlongRay(rect, 'east', 1, seat.id, env, new FacingIndex([seat, far, near])),
     { prop: near, dist: 1 },
     'Nearest visible focal wins even when its ray is later in front-cell order',
   );
   assert.deepEqual(
-    findFocalAlongRay(rect, 'east', 1, seat.id, env, facingOccupancyFor(room.props), 1),
+    findFocalAlongRay(rect, 'east', 1, seat.id, env, new FacingIndex(room.props), 1),
     { prop: near, dist: 1 },
     'An occluded first ray must not suppress a visible adjacent focal',
   );
@@ -405,7 +402,7 @@ const testIndexedCellParity = (): void => {
     turned,
     focalTable,
   ];
-  const index = facingOccupancyFor(props);
+  const index = new FacingIndex(props);
   assert.equal(rotations, 1, 'Build the authored footprint once');
   const rects = new Map(props.map((p) => [p, propCellRect(p)]));
   const before = rotations;
@@ -444,7 +441,7 @@ const testCommittedFootprint = (): void => {
   assert.equal(index.atCell(5, 2, 1, ''), undefined);
   assert.equal(index.atCell(4, 3, 1, ''), rotated);
   assert.equal(index.atCell(4, 3, 1, turning.id), overlap);
-  assert.equal(facingOccupancyFor(props).atCell(5, 2, 1, ''), turning);
+  assert.equal(new FacingIndex(props).atCell(5, 2, 1, ''), turning);
 };
 
 const measureFacingMisses = (side: number): number => {
@@ -461,7 +458,7 @@ const measureFacingMisses = (side: number): number => {
     facing_explicit: false,
     rotation_deg: 15,
   }));
-  const index = facingOccupancyFor(props);
+  const index = new FacingIndex(props);
   let hits = 0;
   let misses = 0;
   const onHit = () => void (hits += 1);
@@ -473,12 +470,12 @@ const measureFacingMisses = (side: number): number => {
   assert.deepEqual([hits, misses], [props.length, 0]);
   const room = { ...makeRoom(props), bounds_to: [4 * side + 1, 5, 4 * side + 1] as const };
   const structure = structureOf(room);
-  const scorer = createFacingScorer(room, props, structure);
+  const scorer = createFacingScorer(room, props, structure, () =>
+    buildCirculationSnapshot({ ...room, props: [], stories: [] }, structure, []),
+  );
   for (const prop of props) assert.ok(Number.isFinite(scorer.score(prop, prop)));
   const snapshot = buildCirculationSnapshot(room, structure, []);
-  const gate = evaluateInteriorSemanticGates(room, snapshot).find(
-    (g) => g.id === 'unpaired_seat_misaligned',
-  );
+  const gate = auditGatesOf(room, snapshot).find((g) => g.id === 'unpaired_seat_misaligned');
   assert.deepEqual(gate?.targets, []);
   return visits;
 };

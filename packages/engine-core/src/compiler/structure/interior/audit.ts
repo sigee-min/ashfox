@@ -1,5 +1,6 @@
 import type { StructureCatalog } from '../tiles/catalog';
 import type { CellSolids } from '../meta/blockPhysics';
+import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
 import {
   DEFAULT_AUDIT_THRESHOLD,
   auditSubmetric,
@@ -12,30 +13,48 @@ import {
 import { deepFreeze } from '../../../immutable';
 import {
   MIN_VANILLA_HEADROOM_BLOCKS,
+  type CustomPropMount,
   type InteriorAuditGate,
   type InteriorAuditMetrics,
   type InteriorAuditReport,
+  type InteriorPropSpec,
   type InteriorRoomInput,
   type InteriorSubVoxelIR,
   type InteriorSunShaftQuad,
   type PlayableInteriorMeta,
   type VanillaNbtLoweringIR,
 } from './contract';
-
-import { evaluateInteriorCirculationGates } from './circulation';
+import { regionAt, type CirculationSnapshot } from './circulation';
+import {
+  findFocalAlongRay,
+  frontCellsOfRect,
+  isFocalProp,
+  isSeat,
+  isWalkableForAccess,
+  isWallBackedFrontBlockedWithOpenBack,
+  isWallOrPartitionCell,
+  type CellRect,
+  type FacingIndex,
+  type InteriorAccessContext,
+} from './facingSolver';
+import { effectivePropFacing, propCellRect } from './propFootprint';
 import { tagMatcher } from '../../assets/tagQuery';
-import type { CustomPropMount } from './types';
-import { evaluateInteriorSemanticGates } from './facingAudit';
 import { matchingPlacements } from './placementAssets';
-import type { CirculationSnapshot } from './solverPath';
 import { countFloatingBoxes } from './support';
+import { openingInwardCell } from './zoneRect';
+
+export const SEMANTIC_INTERIOR_GATE_IDS = [
+  'chair_facing_wall',
+  'backwards_wall_furniture',
+  'blocked_seat_entry',
+  'blocked_station_access',
+  'unpaired_seat_misaligned',
+] as const;
 
 interface InteriorAuditInput {
   readonly room: InteriorRoomInput;
   readonly ir: InteriorSubVoxelIR;
-  /** Final walkability of `ir.boxes`, as validated by the layout solver. */
   readonly circulation: CirculationSnapshot;
-  /** Final solid block geometry of the structure, after every room's carves. */
   readonly solids: CellSolids;
   readonly sunShafts: readonly InteriorSunShaftQuad[];
   readonly playableMeta: PlayableInteriorMeta;
@@ -44,49 +63,38 @@ interface InteriorAuditInput {
   readonly nbt?: VanillaNbtLoweringIR;
 }
 
-const countShellLayers = (room: InteriorRoomInput): number => {
-  const a = room.architecture;
-  return (
-    1 +
-    (a.baseboard !== 'none' ? 1 : 0) +
-    (a.wainscot !== 'none' ? 1 : 0) +
-    (a.molding && a.molding !== 'none' ? 1 : 0) +
-    (a.ceiling !== 'flat' ? 1 : 0)
-  );
-};
-
-/** Score normalization, distinct from the snapshot's raw walkable fraction. */
-const computeClearPathRatio = (room: InteriorRoomInput, snapshot: CirculationSnapshot): number => {
-  const w = Math.max(1, room.bounds_to[0] - room.bounds_from[0] + 1);
-  const d = Math.max(1, room.bounds_to[2] - room.bounds_from[2] + 1);
-  return round4(clamp01(snapshot.clear_path_cells.length / Math.max(1, w * d * 0.45)));
-};
-
-const computeOrganicDelta = (catalog: StructureCatalog, room: InteriorRoomInput): number => {
-  const target =
-    0.5 * (catalog.style(room.style_dna.arch).organic + catalog.style(room.style_dna.furn).organic);
-  return round4(Math.abs(room.style_dna.organic - target));
-};
-
-const hookDiversityRatio = (meta: PlayableInteriorMeta): number => {
-  const kinds = new Set<string>();
-  for (const h of meta.hooks) kinds.add(h.kind === 'slide' ? 'hinge' : h.kind);
-  return clamp01(kinds.size / 4);
-};
-
 const makeGate = (
   id: string,
   passed: boolean,
   message: string,
   fix: string,
   targets?: readonly string[],
-): InteriorAuditGate => ({
-  id,
-  passed,
-  message,
-  fix,
-  ...(targets ? { targets } : {}),
-});
+): InteriorAuditGate => ({ id, passed, message, fix, ...(targets ? { targets } : {}) });
+
+const countShellLayers = ({ architecture: a }: InteriorRoomInput): number =>
+  1 +
+  (a.baseboard !== 'none' ? 1 : 0) +
+  (a.wainscot !== 'none' ? 1 : 0) +
+  (a.molding && a.molding !== 'none' ? 1 : 0) +
+  (a.ceiling !== 'flat' ? 1 : 0);
+
+const computeClearPathRatio = (room: InteriorRoomInput, snapshot: CirculationSnapshot): number => {
+  const w = Math.max(1, room.bounds_to[0] - room.bounds_from[0] + 1);
+  const d = Math.max(1, room.bounds_to[2] - room.bounds_from[2] + 1);
+  return round4(clamp01(snapshot.clear_path_cells.length / Math.max(1, w * d * 0.45)));
+};
+
+const computeOrganicDelta = (catalog: StructureCatalog, room: InteriorRoomInput): number =>
+  round4(
+    Math.abs(
+      room.style_dna.organic -
+        0.5 *
+          (catalog.style(room.style_dna.arch).organic + catalog.style(room.style_dna.furn).organic),
+    ),
+  );
+
+const hookDiversityRatio = (meta: PlayableInteriorMeta): number =>
+  clamp01(new Set(meta.hooks.map((h) => (h.kind === 'slide' ? 'hinge' : h.kind))).size / 4);
 
 const computeClutterMatchRatio = ({ surfaceItems, mounts }: InteriorAuditInput): number => {
   const requested = surfaceItems?.filter((p) => p.scatter);
@@ -106,7 +114,237 @@ const computeClutterMatchRatio = ({ surfaceItems, mounts }: InteriorAuditInput):
   return round4(matched.length / requested.length);
 };
 
-/** The target lowering is separate evidence, never a replacement for canonical geometry. */
+const checkStairSideGate = (
+  room: InteriorRoomInput,
+  snapshot: CirculationSnapshot,
+  kind: 'entry' | 'exit',
+): InteriorAuditGate => {
+  const blocked: string[] = [];
+  for (const st of room.stairs ?? []) {
+    for (const [x, y, z] of kind === 'entry' ? st.entry_cells : st.exit_cells) {
+      if (y === snapshot.bounds.floorY && regionAt(snapshot, x, z) === 0)
+        blocked.push(`${st.id}@(${x},${y},${z})`);
+    }
+  }
+  const label = kind === 'entry' ? 'bottom entry' : 'top exit';
+  return makeGate(
+    kind === 'entry' ? 'stair_entry_blocked' : 'stair_exit_blocked',
+    blocked.length === 0,
+    blocked.length === 0
+      ? `All staircase ${label} landings are clear and inside walkable room bounds.`
+      : `Blocked staircase ${label}: ${blocked.join(', ')}.`,
+    `Keep >= 2 walkable blocks clear in front of every staircase ${label}.`,
+    blocked,
+  );
+};
+
+const checkDoorToStairGate = (
+  room: InteriorRoomInput,
+  snapshot: CirculationSnapshot,
+): InteriorAuditGate => {
+  const { floorY } = snapshot.bounds;
+  const doors = room.openings.filter(
+    (o) =>
+      (o.kind === 'door' || o.kind === 'arch' || o.kind === 'arcade') && o.from[1] <= floorY + 1,
+  );
+  const stairTargets: { readonly id: string; readonly cell: IntVec3 }[] = [];
+  for (const st of room.stairs ?? []) {
+    const c =
+      st.entry_cells.find((p) => p[1] === floorY) ?? st.exit_cells.find((p) => p[1] === floorY);
+    if (c) stairTargets.push({ id: st.id, cell: c });
+  }
+  const broken: string[] = [];
+  for (const op of doors) {
+    const [dx, , dz] = openingInwardCell(op);
+    const doorRegion = regionAt(snapshot, dx, dz);
+    for (const st of stairTargets) {
+      if (doorRegion === 0 || regionAt(snapshot, st.cell[0], st.cell[2]) !== doorRegion)
+        broken.push(`${op.id}->${st.id}`);
+    }
+  }
+  return makeGate(
+    'door_to_stair_disconnected',
+    broken.length === 0,
+    broken.length === 0
+      ? 'All room doorways connect cleanly to staircase landings.'
+      : `Disconnected door-to-stair paths: ${broken.join(', ')}.`,
+    'Ensure the Circulation Spine connects every doorway to every staircase without furniture obstruction.',
+    broken,
+  );
+};
+
+/** Evaluates stair entry/exit clearance and door-to-stair connectivity hard gates for one room. */
+const evaluateInteriorCirculationGates = (
+  room: InteriorRoomInput,
+  snapshot: CirculationSnapshot,
+): readonly InteriorAuditGate[] => [
+  checkStairSideGate(room, snapshot, 'entry'),
+  checkStairSideGate(room, snapshot, 'exit'),
+  checkDoorToStairGate(room, snapshot),
+];
+
+const findAdjacentFocal = (
+  rect: CellRect,
+  y: number,
+  selfId: string,
+  index: FacingIndex,
+): InteriorPropSpec | undefined => {
+  for (const side of ['north', 'south', 'east', 'west'] as const) {
+    for (const [x, z] of frontCellsOfRect(rect, side)) {
+      const hit = index.atCell(x, z, y, selfId);
+      if (hit && isFocalProp(hit)) return hit;
+    }
+  }
+  return undefined;
+};
+
+const directionTowardTarget = (from: CellRect, to: CellRect): CardinalFacing => {
+  const dx = (to.x0 + to.x1) * 0.5 - (from.x0 + from.x1) * 0.5;
+  const dz = (to.z0 + to.z1) * 0.5 - (from.z0 + from.z1) * 0.5;
+  return Math.abs(dx) >= Math.abs(dz) ? (dx >= 0 ? 'east' : 'west') : dz >= 0 ? 'south' : 'north';
+};
+
+const indexGroupFocals = (props: readonly InteriorPropSpec[]) => {
+  const groups = new Map<string, { readonly first: InteriorPropSpec; second?: InteriorPropSpec }>();
+  for (const p of props) {
+    if (!p.group_id || !isFocalProp(p)) continue;
+    const g = groups.get(p.group_id);
+    if (!g) groups.set(p.group_id, { first: p });
+    else if (!g.second && g.first.id !== p.id) g.second = p;
+  }
+  return groups;
+};
+
+const checkSeatAlignment = (ctx: InteriorAccessContext): InteriorAuditGate => {
+  const groups = indexGroupFocals(ctx.props);
+  const targets: string[] = [];
+  const hints: string[] = [];
+  for (const p of ctx.props) {
+    if (!isSeat(p)) continue;
+    const rect = propCellRect(p);
+    if (findFocalAlongRay(rect, effectivePropFacing(p), p.at[1], p.id, ctx.env, ctx.index, 2))
+      continue;
+    const g = p.group_id ? groups.get(p.group_id) : undefined;
+    const expected =
+      findAdjacentFocal(rect, p.at[1], p.id, ctx.index) ??
+      (g?.first.id === p.id ? g.second : g?.first);
+    if (!expected) continue;
+    targets.push(p.id);
+    hints.push(
+      `set ${p.id} facing=${directionTowardTarget(rect, propCellRect(expected))} toward ${expected.id}`,
+    );
+  }
+  return makeGate(
+    'unpaired_seat_misaligned',
+    targets.length === 0,
+    targets.length === 0
+      ? 'All paired/adjacent seats are aligned toward their focal table, terminal, or hearth.'
+      : `Misaligned seat(s): ${hints.join('; ')}.`,
+    targets.length === 0
+      ? 'Keep seats oriented toward adjacent tables, counters, terminals, and fireplaces.'
+      : `Reorient misaligned seat(s): ${hints.join('; ')}.`,
+    targets,
+  );
+};
+
+const collectWallFacingIssues = (ctx: InteriorAccessContext) => {
+  const wallSeatTargets: string[] = [];
+  const wallSeatDetails: string[] = [];
+  const backTargets: string[] = [];
+  const backDetails: string[] = [];
+  for (const p of ctx.props) {
+    const f = effectivePropFacing(p);
+    const rect = propCellRect(p);
+    const frontHitsWall = frontCellsOfRect(rect, f).some(([x, z]) =>
+      isWallOrPartitionCell(ctx.env, x, z, p.at[1], p.zone_id),
+    );
+    if (isSeat(p) && frontHitsWall) {
+      wallSeatTargets.push(p.id);
+      wallSeatDetails.push(`${p.id} (facing ${f} at ${p.at.join(',')})`);
+    }
+    if (
+      p.against === 'wall' &&
+      (frontHitsWall ||
+        isWallBackedFrontBlockedWithOpenBack(p, rect, f, (x, z) =>
+          isWalkableForAccess(ctx, x, z, p.at[1], p.zone_id),
+        ))
+    ) {
+      backTargets.push(p.id);
+      backDetails.push(`${p.id} (facing ${f} at ${p.at.join(',')})`);
+    }
+  }
+  return { wallSeatTargets, wallSeatDetails, backTargets, backDetails };
+};
+
+/** Evaluates semantic facing, wall-backing, entry/station clearance, and seat alignment hard gates. */
+const evaluateInteriorSemanticGates = (
+  room: InteriorRoomInput,
+  snapshot: CirculationSnapshot,
+): readonly InteriorAuditGate[] => {
+  const ctx: InteriorAccessContext = {
+    env: { room, ...snapshot },
+    props: room.props ?? [],
+    index: snapshot.propIndex,
+    reachable: snapshot.reachable,
+    surface_y_b: snapshot.surface_y_b,
+    elevated_reachable: snapshot.elevated_reachable,
+  };
+  const { wallSeatTargets, wallSeatDetails, backTargets, backDetails } =
+    collectWallFacingIssues(ctx);
+  const stationTargets = [
+    ...snapshot.blocked_station_ids,
+    ...snapshot.blocked_story_ids,
+    ...snapshot.blocked_door_ids,
+  ];
+  return [
+    makeGate(
+      'chair_facing_wall',
+      wallSeatTargets.length === 0,
+      wallSeatTargets.length === 0
+        ? 'All seats orient away from adjacent solid walls with knee/entry clearance.'
+        : `Seat(s) facing directly into wall: ${wallSeatDetails.join('; ')}.`,
+      wallSeatTargets.length === 0
+        ? 'Keep seats oriented away from walls toward focal props or open interior space.'
+        : `Rotate seat(s) [${wallSeatTargets.join(', ')}] away from the adjacent wall or move 1+ blocks inward.`,
+      wallSeatTargets,
+    ),
+    makeGate(
+      'backwards_wall_furniture',
+      backTargets.length === 0,
+      backTargets.length === 0
+        ? 'All wall-backed furniture faces open interior space.'
+        : `Backwards wall furniture detected: ${backDetails.join('; ')}.`,
+      backTargets.length === 0
+        ? 'Keep wall-backed shelving, cabinets, display cases, and fireplaces facing the room.'
+        : `Flip facing on [${backTargets.join(', ')}] so back hugs the wall and front faces open space.`,
+      backTargets,
+    ),
+    makeGate(
+      'blocked_seat_entry',
+      snapshot.blocked_seat_ids.length === 0,
+      snapshot.blocked_seat_ids.length === 0
+        ? 'All seats have >= 1 reachable walkable entry cell.'
+        : `Seat(s) with blocked entry access: ${snapshot.blocked_seat_ids.join(', ')}.`,
+      snapshot.blocked_seat_ids.length === 0
+        ? 'Keep at least one walkable access cell adjacent to or in front of each seat.'
+        : `Clear >= 1 walkable access cell for seat(s) [${snapshot.blocked_seat_ids.join(', ')}].`,
+      snapshot.blocked_seat_ids,
+    ),
+    makeGate(
+      'blocked_station_access',
+      stationTargets.length === 0,
+      stationTargets.length === 0
+        ? 'All stations, counters, terminals, and doorways have walkable front access.'
+        : `Blocked station or doorway access: ${stationTargets.join(', ')}.`,
+      stationTargets.length === 0
+        ? 'Keep >= 1 open walkable cell in front of stations and doorways.'
+        : `Clear >= 1 walkable access cell in front of [${stationTargets.join(', ')}].`,
+      stationTargets,
+    ),
+    checkSeatAlignment(ctx),
+  ];
+};
+
 const buildVanillaGates = (nbt: VanillaNbtLoweringIR | undefined): readonly InteriorAuditGate[] => {
   if (!nbt) return [];
   const { clearance } = nbt;
@@ -132,38 +370,12 @@ const buildVanillaGates = (nbt: VanillaNbtLoweringIR | undefined): readonly Inte
   ];
 };
 
-const buildCanonicalGates = (circulation: CirculationSnapshot): readonly InteriorAuditGate[] => [
-  makeGate(
-    'canonical_headroom',
-    circulation.min_headroom_b >= MIN_VANILLA_HEADROOM_BLOCKS,
-    `Canonical geometry headroom is ${circulation.min_headroom_b.toFixed(2)}b (min ${MIN_VANILLA_HEADROOM_BLOCKS}b).`,
-    'Raise low beams, mezzanine soffits, or hanging props to keep >= 2 blocks of headroom.',
-  ),
-  makeGate(
-    'unblocked_openings',
-    circulation.blocked_opening_count === 0,
-    circulation.blocked_opening_count === 0
-      ? 'Canonical geometry: all doors, arches, and windows are unobstructed.'
-      : `Canonical geometry: ${circulation.blocked_opening_count} blocked opening(s).`,
-    'Keep furniture and counters clear of door/window opening spans.',
-  ),
-  makeGate(
-    'canonical_clearance',
-    circulation.passed,
-    `Canonical geometry clearance: ${circulation.blocked_seat_count} blocked seat/station access(es), ${circulation.blocked_stair_count} blocked mezzanine stair(s), ${circulation.blocked_opening_count} blocked opening(s), ${circulation.min_headroom_b.toFixed(2)}b headroom (min ${MIN_VANILLA_HEADROOM_BLOCKS}b), ${circulation.clear_path_cells.length} reachable cell(s) (min 1).`,
-    'Keep required circulation cells, openings, stairs, and seat/station access clear.',
-  ),
-];
-
 const buildGates = (
   metrics: InteriorAuditMetrics,
   input: InteriorAuditInput,
   finishCheck: { readonly passed: boolean; readonly reason: string },
 ): readonly InteriorAuditGate[] => {
   const { circulation } = input;
-  const semanticGates = evaluateInteriorSemanticGates(input.room, input.circulation).map((g) =>
-    makeGate(g.id, g.passed, g.message, g.fix, g.targets),
-  );
   return [
     makeGate(
       'no_floating_blocks',
@@ -191,15 +403,35 @@ const buildGates = (
       finishCheck.reason,
       'Match the interior finishes to the declared room program.',
     ),
-    ...buildCanonicalGates(circulation),
+    makeGate(
+      'canonical_headroom',
+      circulation.min_headroom_b >= MIN_VANILLA_HEADROOM_BLOCKS,
+      `Canonical geometry headroom is ${circulation.min_headroom_b.toFixed(2)}b (min ${MIN_VANILLA_HEADROOM_BLOCKS}b).`,
+      'Raise low beams, mezzanine soffits, or hanging props to keep >= 2 blocks of headroom.',
+    ),
+    makeGate(
+      'unblocked_openings',
+      circulation.blocked_opening_count === 0,
+      circulation.blocked_opening_count === 0
+        ? 'Canonical geometry: all doors, arches, and windows are unobstructed.'
+        : `Canonical geometry: ${circulation.blocked_opening_count} blocked opening(s).`,
+      'Keep furniture and counters clear of door/window opening spans.',
+    ),
+    makeGate(
+      'canonical_clearance',
+      circulation.passed,
+      `Canonical geometry clearance: ${circulation.blocked_seat_count} blocked seat/station access(es), ${circulation.blocked_stair_count} blocked mezzanine stair(s), ${circulation.blocked_opening_count} blocked opening(s), ${circulation.min_headroom_b.toFixed(2)}b headroom (min ${MIN_VANILLA_HEADROOM_BLOCKS}b), ${circulation.clear_path_cells.length} reachable cell(s) (min 1).`,
+      'Keep required circulation cells, openings, stairs, and seat/station access clear.',
+    ),
     ...buildVanillaGates(input.nbt),
     ...evaluateInteriorCirculationGates(input.room, circulation),
-    ...semanticGates,
+    ...evaluateInteriorSemanticGates(input.room, circulation),
   ];
 };
 
-const buildCraftAndVolumeMetrics = (
+const buildSubmetrics = (
   m: InteriorAuditMetrics,
+  hookDiv: number,
   windowOpenings: number,
 ): readonly AuditSubmetricShape[] => {
   const actRatio = m.activity_completeness_ratio ?? 1;
@@ -232,56 +464,47 @@ const buildCraftAndVolumeMetrics = (
       2,
       `${m.volume_feature_count} volume feature(s), ${m.shell_layer_count}/5 shell layers`,
     ),
+    auditSubmetric(
+      'interior.organic',
+      'Style DNA Organic Calibration',
+      clamp01(1 - ramp(m.organic_calibration_delta, 0.1, 0.55)),
+      10,
+      m.organic_calibration_delta,
+      0,
+      `delta ${m.organic_calibration_delta.toFixed(2)} from style_dna target`,
+    ),
+    auditSubmetric(
+      'interior.circulation',
+      'BFS Clear Path & Headroom',
+      0.65 * ramp(m.clear_path_ratio, 0.25, 0.65) +
+        0.35 * ramp(m.comfortable_headroom_ratio, 0.6, 0.95),
+      20,
+      m.clear_path_ratio,
+      0.6,
+      `${Math.round(m.clear_path_ratio * 100)}% BFS clear_path, ${m.min_headroom_b.toFixed(1)}b min headroom, ${Math.round(m.comfortable_headroom_ratio * 100)}% with >= 3b headroom`,
+    ),
+    auditSubmetric(
+      'interior.playable',
+      'Playable & Spatial Audio Hooks',
+      0.5 * ramp(m.playable_hook_count, 2, 5) + 0.5 * hookDiv,
+      10,
+      m.playable_hook_count,
+      5,
+      `${m.playable_hook_count} hook(s), ${Math.round(hookDiv * 100)}% kind diversity`,
+    ),
+    auditSubmetric(
+      'interior.integrity',
+      'Canonical Structural Integrity',
+      (m.floating_block_count === 0 ? 0.5 : 0) + (m.blocked_opening_count === 0 ? 0.5 : 0),
+      10,
+      m.floating_block_count + m.blocked_opening_count,
+      0,
+      `${m.floating_block_count} floating, ${m.blocked_opening_count} blocked opening(s)`,
+    ),
   ];
 };
 
-/** Scores room craft, runtime lighting, organic calibration, circulation, hooks, and integrity. */
-const buildSubmetrics = (
-  m: InteriorAuditMetrics,
-  hookDiv: number,
-  windowOpenings: number,
-): readonly AuditSubmetricShape[] => [
-  ...buildCraftAndVolumeMetrics(m, windowOpenings),
-  auditSubmetric(
-    'interior.organic',
-    'Style DNA Organic Calibration',
-    clamp01(1 - ramp(m.organic_calibration_delta, 0.1, 0.55)),
-    10,
-    m.organic_calibration_delta,
-    0,
-    `delta ${m.organic_calibration_delta.toFixed(2)} from style_dna target`,
-  ),
-  auditSubmetric(
-    'interior.circulation',
-    'BFS Clear Path & Headroom',
-    0.65 * ramp(m.clear_path_ratio, 0.25, 0.65) +
-      0.35 * ramp(m.comfortable_headroom_ratio, 0.6, 0.95),
-    20,
-    m.clear_path_ratio,
-    0.6,
-    `${Math.round(m.clear_path_ratio * 100)}% BFS clear_path, ${m.min_headroom_b.toFixed(1)}b min headroom, ${Math.round(m.comfortable_headroom_ratio * 100)}% with >= 3b headroom`,
-  ),
-  auditSubmetric(
-    'interior.playable',
-    'Playable & Spatial Audio Hooks',
-    0.5 * ramp(m.playable_hook_count, 2, 5) + 0.5 * hookDiv,
-    10,
-    m.playable_hook_count,
-    5,
-    `${m.playable_hook_count} hook(s), ${Math.round(hookDiv * 100)}% kind diversity`,
-  ),
-  auditSubmetric(
-    'interior.integrity',
-    'Canonical Structural Integrity',
-    (m.floating_block_count === 0 ? 0.5 : 0) + (m.blocked_opening_count === 0 ? 0.5 : 0),
-    10,
-    m.floating_block_count + m.blocked_opening_count,
-    0,
-    `${m.floating_block_count} floating, ${m.blocked_opening_count} blocked opening(s)`,
-  ),
-];
-
-const activityCoverage = (room: InteriorRoomInput) => {
+const activityCoverage = (room: InteriorRoomInput): number => {
   const required = room.program?.slots.filter((slot) => slot.required) ?? [];
   if (!required.length) return 1;
   const covered = required.filter(
@@ -294,19 +517,16 @@ const checkFinishAppropriateness = (
   arch: InteriorRoomInput['architecture'],
   finish: NonNullable<InteriorRoomInput['program']>['finish'],
 ) => {
-  const mismatch = ['floor_pattern', 'baseboard', 'ceiling', 'molding'].filter((key) => {
-    const field = key as keyof Pick<
-      typeof arch,
-      'floor_pattern' | 'baseboard' | 'ceiling' | 'molding'
-    >;
-    return finish?.[field] !== undefined && finish[field] !== arch[field];
-  });
+  const mismatch = (['floor_pattern', 'baseboard', 'ceiling', 'molding'] as const).filter(
+    (field) => finish?.[field] !== undefined && finish[field] !== arch[field],
+  );
+  const reasons: string[] = [...mismatch];
   if (finish?.wainscot !== undefined && finish.wainscot !== (arch.wainscot !== 'none'))
-    mismatch.push('wainscot');
+    reasons.push('wainscot');
   return {
-    passed: !mismatch.length,
-    reason: mismatch.length
-      ? 'Conflicting program finishes: ' + mismatch.join(', ')
+    passed: !reasons.length,
+    reason: reasons.length
+      ? 'Conflicting program finishes: ' + reasons.join(', ')
       : 'No conflicting program finishes.',
   };
 };

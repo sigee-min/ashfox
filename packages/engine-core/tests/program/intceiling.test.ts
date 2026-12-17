@@ -14,7 +14,7 @@ import {
   type SubVoxelBoxIR,
   type TrussStyle,
 } from '../../src/compiler/structure/interior/contract';
-import { resolveStyleDna } from '../../src/compiler/structure/interior/styleDna';
+import { resolveStyleDna } from '../../src/compiler/structure/interior/lowerAst';
 import { resolveShellTiles } from '../../src/compiler/structure/interior/shell';
 import { emitOpenTruss, type VolCtx } from '../../src/compiler/structure/interior/volumeOps';
 import { CEILING_STYLES } from '../../src/project/structure/interiorDef';

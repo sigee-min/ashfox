@@ -18,7 +18,11 @@ import type {
 import { resolveStructuralOccupancy } from '../../src/compiler/structure/interior/occupancy';
 import { buildInteriorShell } from '../../src/compiler/structure/interior/shell';
 import { solveInteriorLayout } from '../../src/compiler/structure/interior/solver';
-import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/solverPath';
+import { evaluateInteriorAudit } from '../../src/compiler/structure/interior/audit';
+import {
+  buildCirculationSnapshot,
+  type CirculationSnapshot,
+} from '../../src/compiler/structure/interior/circulation';
 import { buildSculptedVolumes } from '../../src/compiler/structure/interior/volume';
 import { gridOccupancyQuery } from '../../src/compiler/structure/meta/blockPhysics';
 
@@ -136,6 +140,29 @@ export const ceilingBeam =
     layer: 'opaque',
     semantic_tag: 'ceiling_beam',
   });
+
+export const auditGatesOf = (room: InteriorRoomInput, circulation: CirculationSnapshot) =>
+  evaluateInteriorAudit(testStructureCatalog, {
+    room,
+    ir: {
+      room_id: room.room_id,
+      units_per_block: 16,
+      boxes: [],
+      clear_path_cells: circulation.clear_path_cells,
+      corbel_blocked_cells: [],
+    },
+    circulation,
+    solids: () => [],
+    sunShafts: [],
+    playableMeta: {
+      schema_version: 1,
+      room_id: room.room_id,
+      acoustic_space: 'timber_room',
+      hooks: [],
+      clear_path_cells: circulation.clear_path_cells,
+      walkable_ratio: circulation.walkable_ratio,
+    },
+  }).hard_gates;
 
 export const stairHall = (): InteriorRoomInput => ({
   ...emptyHall(),

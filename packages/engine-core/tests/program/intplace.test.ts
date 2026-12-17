@@ -5,14 +5,12 @@ import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { compileStructureUnits, parseStructureSource, StructureInputError } from '../../src/index';
 import { solveInteriorLayout } from '../../src/compiler/structure/interior/solver';
-import type { CirculationSpine } from '../../src/compiler/structure/interior/circulation';
 import type {
   InteriorPropSpec,
   InteriorRoomInput,
 } from '../../src/compiler/structure/interior/contract';
-import { type PlacementSearch } from '../../src/compiler/structure/interior/solverPlace';
-import { planPropPlacements } from '../../src/compiler/structure/interior/groupPlacement';
-import { findCandidatePlacement } from '../../src/compiler/structure/interior/solverPlace';
+import type { StructuralOccupancy } from '../../src/compiler/structure/interior/occupancy';
+import { planPropPlacements } from '../../src/compiler/structure/interior/solverPlace';
 import {
   addOccupied,
   isCellBlockedAt,
@@ -24,11 +22,6 @@ import {
 import { testStructure } from '../support/interior';
 import { packCellKey } from '../../src/compiler/structure/tiles/voxelKey';
 import { referenceFallbackPlacement } from '../support/facing';
-
-const EMPTY_SPINE: CirculationSpine = {
-  spineCells: new Set<number>(),
-  lockedMap: new Map(),
-};
 
 const makeRoom = (dim: number, seed: number): InteriorRoomInput => ({
   room_id: `room_${dim}_${seed}`,
@@ -42,22 +35,33 @@ const makeRoom = (dim: number, seed: number): InteriorRoomInput => ({
   seed,
 });
 
+interface TestSearch {
+  readonly room: InteriorRoomInput;
+  readonly structure: StructuralOccupancy;
+}
+
 const makeSearch = (
   room: InteriorRoomInput,
   clearance: OccupiedMap = new Map(),
   stairClear: ReadonlyOccupiedMap = new Map(),
-): PlacementSearch => ({
+): TestSearch => ({
   room,
-  structure: { ...testStructure(room, []), stairClear },
-  occupied: { clearance, bodies: new Map() },
-  reservedFront: new Map(),
-  spine: EMPTY_SPINE,
+  structure: { ...testStructure(room, []), solids: clearance, stairClear },
 });
 
-const findXZ = (spec: InteriorPropSpec, search: PlacementSearch) => {
-  const placement = findCandidatePlacement(spec, search);
-  if (placement.kind === 'unplaceable') return undefined;
-  return [placement.value.at[0], placement.value.at[2]];
+const EMPTY_SPINE = {
+  spineCells: new Set<number>(),
+  lockedMap: new Map(),
+};
+
+const findCandidate = (spec: InteriorPropSpec, search: TestSearch) =>
+  planPropPlacements([spec], search.room, search.structure, EMPTY_SPINE);
+
+const findXZ = (spec: InteriorPropSpec, search: TestSearch) => {
+  const placement = findCandidate(spec, search);
+  if (placement.kind !== 'placed') return undefined;
+  const placed = placement.specs.get(spec)!;
+  return [placed.at[0], placed.at[2]];
 };
 
 class CountingMap<K, V> extends Map<K, V> {
@@ -323,7 +327,7 @@ const testGroupFailureLeavesReservationsUntouched = (): void => {
   });
   const apart = [{ ...first, at: [4, 1, 1] } satisfies InteriorPropSpec, second];
   for (const prop of apart) {
-    assert.equal(findCandidatePlacement(prop, makeSearch(wider)).kind, 'placed');
+    assert.equal(findCandidate(prop, makeSearch(wider)).kind, 'placed');
   }
   assert.deepEqual(planPropPlacements(apart, wider, widerStructure), {
     kind: 'unplaceable',
@@ -350,7 +354,7 @@ const testDoorwayAndStairClearance = (): void => {
   const search = makeSearch(room, occupied, stairClear);
   const cell = packCellKey(1, 2);
   assert.ok(isCellBlockedAt(search.structure.doorClear, cell, propSpanY(spec)));
-  assert.deepEqual(findCandidatePlacement(spec, search), { kind: 'unplaceable' });
+  assert.equal(findCandidate(spec, search).kind, 'unplaceable');
 
   const lowMount: InteriorPropSpec = {
     ...spec,
@@ -362,14 +366,29 @@ const testDoorwayAndStairClearance = (): void => {
     mount_on: 'wall',
   };
   const lowBody = { y0: 1, y1: 1.125 };
-  const lowStructure = { ...search.structure, propBodySpan: () => lowBody };
-  assert.ok(isCellBlockedAt(lowStructure.doorClear, cell, lowBody));
-  const lowSearch = {
-    ...search,
-    structure: lowStructure,
-    occupied: { clearance: occupied, bodies: occupied },
-  };
-  assert.deepEqual(findXZ(lowMount, lowSearch), [1, 2]);
+  assert.ok(isCellBlockedAt(search.structure.doorClear, cell, lowBody));
+  const blockers: InteriorPropSpec[] = [
+    [1, 1],
+    [2, 1],
+    [2, 2],
+  ].map(([bx, bz], i) => ({
+    ...(i === 0 ? lowMount : spec),
+    id: `blk_${i}`,
+    at: [bx!, 1, bz!] as const,
+    at_explicit: true,
+    facing_explicit: true,
+  }));
+  const lowOutcome = planPropPlacements(
+    [...blockers, lowMount],
+    room,
+    testStructure(room, []),
+    EMPTY_SPINE,
+  );
+  assert.equal(lowOutcome.kind, 'placed');
+  assert.deepEqual(
+    [lowOutcome.specs.get(lowMount)!.at[0], lowOutcome.specs.get(lowMount)!.at[2]],
+    [1, 2],
+  );
 
   const withoutDoor = { ...search, structure: { ...search.structure, doorClear: new Map() } };
   addOccupied(stairClear, cell, 2.5, 3);
@@ -379,7 +398,7 @@ const testDoorwayAndStairClearance = (): void => {
     'touching the reserved height boundary is legal',
   );
   addOccupied(stairClear, cell, 1, 2);
-  assert.deepEqual(findCandidatePlacement(spec, withoutDoor), { kind: 'unplaceable' });
+  assert.equal(findCandidate(spec, withoutDoor).kind, 'unplaceable');
 };
 
 const testGroupedImplicitWallFacing = (): void => {

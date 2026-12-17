@@ -21,7 +21,7 @@ import type {
   PlayableInteriorMeta,
   PlayableCollider,
 } from './interior/contract';
-import type { CompiledInteriorRoom } from './interior/types';
+import type { CompiledInteriorRoom } from './interior/contract';
 import type { AuthoredCanopyLobe } from '../tree/crownLobes';
 import type { TreeHierarchy } from '../tree/treeHierarchy';
 

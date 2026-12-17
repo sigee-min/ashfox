@@ -1,3 +1,4 @@
+import type { AuditQualityGrade, AuditSubmetricShape } from '@ashfox/internal-contracts';
 import type { RoomProgram } from '../../../project/program/syntax/schemas';
 import type { interiorKinds } from '../../../../../library/sdk/language/interior';
 import type { Vec2, Vec3 } from '../../../model/identity';
@@ -18,30 +19,99 @@ import {
   type InteriorPropAst,
   type InteriorRoomOp,
   type InteriorSubItemAst,
+  type InteriorVolumeAst,
   type MoldingStyle,
   type MountSurface,
   type WainscotStyle,
 } from '../../../project/structure/interiorDef';
 
-import type { FramedInteriorVolume, InteriorVolumeSpec } from './volumeTypes';
+export type VolumeAnchor =
+  'north' | 'south' | 'east' | 'west' | 'nw' | 'ne' | 'sw' | 'se' | 'center';
+export type RailingStyle = (typeof interiorKinds.railing)[number];
+export type TrussStyle = (typeof interiorKinds.truss)[number];
+export type AlcoveKind = (typeof interiorKinds.alcove)[number];
+export type PartitionStyle = (typeof interiorKinds.partition)[number];
 
-export {
-  PARTITION_FRAME,
-  type AlcoveKind,
-  type AlcoveVolumeSpec,
-  type FramedInteriorVolume,
-  type FramedPartitionVolume,
-  type FramedPlatformVolume,
-  type InteriorVolumeSpec,
-  type MezzanineVolumeSpec,
-  type OpenTrussVolumeSpec,
-  type PartitionStyle,
-  type PartitionVolumeSpec,
-  type PlatformVolumeSpec,
-  type RailingStyle,
-  type TrussStyle,
-  type VolumeAnchor,
-} from './volumeTypes';
+type PlatformEdgePlan = Readonly<{ step: CardinalFacing; rail: CardinalFacing }>;
+export const PARTITION_FRAME = Symbol('partition-frame');
+
+/** Compiler-only volume ASTs resolved in the placement frame. */
+export type FramedPlatformVolume = Omit<
+  Extract<InteriorVolumeAst, { kind: 'platform' | 'sunken' }>,
+  'step_facing'
+> & { readonly edge_plan: PlatformEdgePlan };
+export type FramedPartitionVolume = PartitionVolumeSpec & { readonly [PARTITION_FRAME]: true };
+export type FramedInteriorVolume =
+  | FramedPlatformVolume
+  | FramedPartitionVolume
+  | Exclude<InteriorVolumeAst, { kind: 'platform' | 'sunken' | 'partition' }>;
+
+export interface PlatformVolumeSpec {
+  readonly kind: 'platform' | 'sunken';
+  readonly id: string;
+  readonly on?: VolumeAnchor;
+  readonly from?: IntVec2;
+  readonly size: IntVec2;
+  /** Signed height offset in 1/16 sub-voxels: +4..+8 for platform, -4..-8 for sunken. */
+  readonly height_16: number;
+  readonly edge_plan: PlatformEdgePlan;
+  readonly floor_pattern?: FloorPatternStyle;
+  readonly trim_tile?: string;
+  readonly railing?: RailingStyle;
+}
+
+export interface MezzanineVolumeSpec {
+  readonly kind: 'mezzanine';
+  readonly id: string;
+  readonly on: CardinalFacing;
+  readonly depth: number;
+  readonly y_offset_b?: number;
+  readonly railing: RailingStyle;
+  readonly stair_at?: IntVec2;
+  readonly support_pillars?: boolean;
+}
+
+export interface OpenTrussVolumeSpec {
+  readonly kind: 'open_truss';
+  readonly id: string;
+  readonly style: TrussStyle;
+  readonly axis: 'x' | 'z';
+  readonly bay_spacing_b?: number;
+  readonly ridge_height_16?: number;
+  readonly chord_thickness_16?: number;
+}
+
+export interface AlcoveVolumeSpec {
+  readonly kind: 'alcove';
+  readonly id: string;
+  readonly alcove_kind: AlcoveKind;
+  readonly wall: CardinalFacing;
+  readonly at_u: number;
+  readonly width_b: number;
+  readonly height_b: number;
+  readonly depth_16?: number;
+  readonly y_offset_16?: number;
+}
+
+export interface PartitionVolumeSpec {
+  readonly kind: 'partition';
+  readonly id: string;
+  readonly style: PartitionStyle;
+  readonly axis: 'x' | 'z';
+  readonly at_pos: number;
+  readonly span_from: number;
+  readonly span_to: number;
+  readonly doorway_at: number;
+  readonly doorway_width: number;
+  readonly open_ratio?: number;
+}
+
+export type InteriorVolumeSpec =
+  | PlatformVolumeSpec
+  | MezzanineVolumeSpec
+  | OpenTrussVolumeSpec
+  | AlcoveVolumeSpec
+  | PartitionVolumeSpec;
 
 export {
   CEILING_FINISHES,
@@ -359,10 +429,89 @@ export interface PlayableInteriorMeta {
   readonly walkable_ratio: number;
 }
 
-import type { InteriorRoomPalette } from './auditTypes';
-export {
-  type InteriorAuditGate,
-  type InteriorAuditMetrics,
-  type InteriorAuditReport,
-  type InteriorRoomPalette,
-} from './auditTypes';
+export interface InteriorRoomPalette {
+  readonly floor?: string;
+  readonly wall?: string;
+  readonly trim?: string;
+  readonly ceiling?: string;
+  readonly plinth?: string;
+}
+
+export interface InteriorAuditMetrics {
+  readonly volume_feature_count: number;
+  readonly shell_layer_count: number;
+  readonly light_fixture_count: number;
+  readonly sunlit_opening_count: number;
+  readonly organic_calibration_delta: number;
+  readonly clear_path_ratio: number;
+  readonly min_headroom_b: number;
+  readonly comfortable_headroom_ratio: number;
+  readonly floating_block_count: number;
+  readonly blocked_opening_count: number;
+  readonly playable_hook_count: number;
+  readonly activity_completeness_ratio?: number;
+  readonly clutter_match_ratio?: number;
+  readonly finish_appropriate?: boolean;
+}
+
+export interface InteriorAuditGate {
+  readonly id: string;
+  readonly passed: boolean;
+  readonly message: string;
+  readonly fix: string;
+  readonly targets?: readonly string[];
+}
+
+export interface InteriorAuditReport {
+  readonly schema_version: 1;
+  readonly passed: boolean;
+  readonly score: number;
+  readonly grade: AuditQualityGrade;
+  readonly hard_gates: readonly InteriorAuditGate[];
+  readonly submetrics: readonly AuditSubmetricShape[];
+  readonly metrics: InteriorAuditMetrics;
+}
+
+export interface TranslucentWindowPane {
+  readonly id: string;
+  readonly opening_id: string;
+  readonly role?: 'front' | 'side';
+  readonly double_sided: true;
+  readonly alpha: number;
+  readonly color: string;
+  readonly box: SubVoxelBoxIR;
+}
+
+export interface JoinEdges {
+  readonly left: boolean;
+  readonly right: boolean;
+  readonly front: boolean;
+  readonly back: boolean;
+}
+
+export interface CustomPropMount {
+  readonly joins?: JoinEdges;
+  readonly colliders: readonly PlayableCollider[];
+  readonly id: string;
+  readonly asset_alias: string;
+  readonly at_16: Vec3;
+  readonly mount_on: MountSurface;
+  readonly facing: CardinalFacing;
+  readonly rotation_y_deg: number;
+  readonly zone_id?: string;
+}
+
+export interface CompiledInteriorRoom {
+  readonly room_id: string;
+  readonly input: InteriorRoomInput;
+  readonly ir: InteriorSubVoxelIR;
+  /** Resolved contact AO strength (style mood default or `lighting { contact_ao_strength }`). */
+  readonly contact_ao_strength: number;
+  readonly sun_shafts: readonly InteriorSunShaftQuad[];
+  readonly window_panes: readonly TranslucentWindowPane[];
+  readonly nbt_lowering: VanillaNbtLoweringIR;
+  readonly playable_meta: PlayableInteriorMeta;
+  readonly audit: InteriorAuditReport;
+  readonly anchors?: readonly import('../../../hooks/contract').CompiledAnchor[];
+  readonly custom_mounts: readonly CustomPropMount[];
+}

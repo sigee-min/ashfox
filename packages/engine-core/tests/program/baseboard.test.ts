@@ -7,7 +7,7 @@ import {
   type SubVoxelBoxIR,
   type WainscotStyle,
 } from '../../src/compiler/structure/interior/contract';
-import { resolveStyleDna } from '../../src/compiler/structure/interior/styleDna';
+import { resolveStyleDna } from '../../src/compiler/structure/interior/lowerAst';
 import { resolveShellTiles } from '../../src/compiler/structure/interior/shell';
 import {
   emitBaseAndMold,

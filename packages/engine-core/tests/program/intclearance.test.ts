@@ -11,11 +11,11 @@ import { buildSculptedVolumes } from '../../src/compiler/structure/interior/volu
 import { STEP, ceilingBeam, emptyHall } from '../support/interior';
 import { shellOf, snapshotOf, solidBoxFlags } from '../support/interior';
 import { testStructure } from '../support/interior';
-import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/solverPath';
+import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/circulation';
 import { evaluateInteriorAudit } from '../../src/compiler/structure/interior/audit';
-import { emitPlayableInteriorMeta } from '../../src/compiler/structure/interior/metaHooks';
+import { emitPlayableInteriorMeta } from '../../src/compiler/structure/interior/hooksBridge';
 import { lowerInteriorToVanillaNbt } from '../../src/compiler/structure/interior/nbtLower';
-import { compileInteriorProps } from '../../src/compiler/structure/interior/propBatch';
+import { compileInteriorProps } from '../../src/compiler/structure/interior/props';
 import { solidsOf } from '../support/interior';
 const auditGeometry = (room: InteriorRoomInput, boxes: readonly SubVoxelBoxIR[]) => {
   const mounts = compileInteriorProps(room.props ?? []).custom_mounts;

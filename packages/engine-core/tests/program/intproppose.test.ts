@@ -6,15 +6,11 @@ import type {
   InteriorPropSpec,
   InteriorRoomInput,
 } from '../../src/compiler/structure/interior/contract';
-import { resolveInteriorPropJoins } from '../../src/compiler/structure/interior/props';
-import { compileInteriorProps } from '../../src/compiler/structure/interior/propBatch';
+import { compileInteriorProps } from '../../src/compiler/structure/interior/props';
 import { NO_JOINS } from '../../src/compiler/structure/interior/joins';
 
-import { planPropPlacements } from '../../src/compiler/structure/interior/groupPlacement';
-import {
-  cloneOccupied,
-  type StructuralOccupancy,
-} from '../../src/compiler/structure/interior/occupancy';
+import { planPropPlacements } from '../../src/compiler/structure/interior/solverPlace';
+import { type StructuralOccupancy } from '../../src/compiler/structure/interior/occupancy';
 import { addOccupied } from '../../src/compiler/structure/interior/zoneRect';
 import { packCellKey } from '../../src/compiler/structure/tiles/voxelKey';
 
@@ -60,7 +56,7 @@ const withBlocker = (
   structure: StructuralOccupancy,
   cell: readonly [number, number],
 ): StructuralOccupancy => {
-  const solids = cloneOccupied(structure.solids);
+  const solids = new Map([...structure.solids].map(([k, v]) => [k, [...v]]));
   addOccupied(solids, packCellKey(...cell), 1, 3);
   return { ...structure, solids };
 };
@@ -137,7 +133,9 @@ const testRotatedJoinsFollowGeometryInAuthoredPose = (): void => {
       size: [1, 2],
       facing: 'east',
     };
-    assert.deepEqual(resolveInteriorPropJoins([a, b]), [
+    const joinsOf = (specs: readonly InteriorPropSpec[]) =>
+      compileInteriorProps(specs).custom_mounts.map((m) => m.joins ?? NO_JOINS);
+    assert.deepEqual(joinsOf([a, b]), [
       { ...NO_JOINS, right: true },
       { ...NO_JOINS, left: true },
     ]);
@@ -156,13 +154,10 @@ const testRotatedJoinsFollowGeometryInAuthoredPose = (): void => {
           ],
         ],
       );
-      assert.deepEqual(resolveInteriorPropJoins([a, { ...b, at: [2.5, 1, 4] }]), [
-        NO_JOINS,
-        NO_JOINS,
-      ]);
+      assert.deepEqual(joinsOf([a, { ...b, at: [2.5, 1, 4] }]), [NO_JOINS, NO_JOINS]);
     }
     const misaligned = { ...b, at: [2.5, 1, 3.5] } as const;
-    assert.deepEqual(resolveInteriorPropJoins([a, misaligned]), [NO_JOINS, NO_JOINS]);
+    assert.deepEqual(joinsOf([a, misaligned]), [NO_JOINS, NO_JOINS]);
   }
 };
 
