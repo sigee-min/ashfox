@@ -49,8 +49,8 @@ structure tree_probe {
   traits { tags = [tree]; } seed = 318; density = 1; size = (13b, 16b, 13b);
   outputs = [java_structure, glb];
   palette { bark = oak_log; leaves = oak_leaves; }
-  limb { from = (6b, 0b, 6b); to = (6b, 9b, 6b); radius = 1; end_radius = 0; block = bark; }
-  limb { from = (6b, 4b, 6b); to = (9b, 8b, 6b); radius = 0; block = bark; }
+  limb { from = (6b, 0b, 6b); to = (6b, 9b, 6b); radius = 0.52; end_radius = 0.22; block = bark; }
+  limb { from = (6b, 4b, 6b); to = (9b, 8b, 6b); radius = 0.2; end_radius = 0.08; block = bark; }
   canopy { at = (6b, 9b, 6b); radii = (5, 4, 5); block = leaves; density = 88; }
 }`,
         );

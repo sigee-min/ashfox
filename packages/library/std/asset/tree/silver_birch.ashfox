@@ -1,0 +1,95 @@
+ashfox 1
+// Silver birch: graceful slender white-barked stems, delicate twigs and airy oval foliage.
+structure silver_birch {
+  import "std/world/tree/species" as species;
+  import "std/structure/tree/palette" as pal;
+
+  density = 1;
+  seed = 23888;
+  size = (11b, 18b, 11b);
+  traits { tags = [tree, forest, birch]; }
+  origin_y = -2;
+
+  outputs = [glb, java_structure];
+
+  params {
+    use_slender = 1;
+    use_twin = 0;
+    use_leaning = 0;
+    use_tall = 0;
+  }
+
+  export design slender {}
+  export design twin_stem { use_slender: int = 0; use_twin: int = 1; }
+  export design leaning { use_slender: int = 0; use_leaning: int = 1; }
+  export design grove_tall { use_slender: int = 0; use_tall: int = 1; }
+
+  palette {
+    bark = species.silver_birch.block;
+    leaves = pal.Birch.leaves;
+  }
+
+  // Slender birch: ~13.2 m tall, ~6.2 m airy crown.
+  repeat { axis = y; count = use_slender;
+    limb { from = (5b, -1.6b, 5b); to = (5.2b, 11.4b, 4.9b); mid = (5.12b, 5.4b, 4.95b); radius = 0.24; end_radius = 0.065; block = bark; }
+    limb { from = (5.04b, 0.85b, 4.98b); to = (6.15b, -0.25b, 5.3b); mid = (5.6b, 0.22b, 5.15b); radius = 0.14; end_radius = 0.05; block = bark; }
+    limb { from = (5.04b, 0.8b, 4.98b); to = (3.9b, -0.25b, 4.7b); mid = (4.45b, 0.2b, 4.84b); radius = 0.135; end_radius = 0.05; block = bark; }
+    limb { from = (5.04b, 0.78b, 4.98b); to = (4.8b, -0.25b, 6.1b); mid = (4.92b, 0.18b, 5.55b); radius = 0.13; end_radius = 0.048; block = bark; }
+    limb { from = (5.12b, 5.6b, 4.95b); to = (7.2b, 8.2b, 5.6b); mid = (6.2b, 7.0b, 5.3b); radius = 0.11; end_radius = 0.042; block = bark; }
+    limb { from = (5.14b, 6.2b, 4.94b); to = (3.0b, 8.8b, 4.4b); mid = (4.0b, 7.6b, 4.65b); radius = 0.11; end_radius = 0.042; block = bark; }
+    limb { from = (5.16b, 7.1b, 4.93b); to = (4.5b, 9.8b, 7.0b); mid = (4.8b, 8.6b, 6.0b); radius = 0.095; end_radius = 0.038; block = bark; }
+    limb { from = (5.18b, 7.8b, 4.92b); to = (5.8b, 10.5b, 2.9b); mid = (5.5b, 9.2b, 3.85b); radius = 0.09; end_radius = 0.036; block = bark; }
+    limb { from = (6.2b, 7.0b, 5.3b); to = (7.0b, 9.8b, 4.3b); radius = 0.06; end_radius = 0.028; block = bark; }
+    limb { from = (4.0b, 7.6b, 4.65b); to = (3.4b, 10.4b, 5.9b); radius = 0.06; end_radius = 0.028; block = bark; }
+    canopy { at = (6.1b, 8.2b, 5.3b); radii = (1.9, 2.1, 1.8); block = leaves; density = 80; hollow = 34; }
+    canopy { at = (4.0b, 8.8b, 4.7b); radii = (1.9, 2.1, 1.8); block = leaves; density = 80; hollow = 34; }
+    canopy { at = (5.0b, 9.8b, 5.6b); radii = (2.1, 2.0, 2.0); block = leaves; density = 82; hollow = 30; }
+    canopy { at = (5.2b, 11.4b, 4.8b); radii = (1.8, 1.8, 1.8); block = leaves; density = 84; hollow = 26; }
+  }
+
+  // Twin-stem birch: ~12.6 m tall, ~6.8 m graceful forked double bole.
+  repeat { axis = y; count = use_twin;
+    limb { from = (5b, -1.6b, 5b); to = (6.3b, 10.8b, 5.35b); mid = (5.85b, 4.8b, 5.22b); radius = 0.22; end_radius = 0.06; block = bark; }
+    limb { from = (5b, -1.4b, 5b); to = (3.6b, 9.9b, 4.65b); mid = (4.15b, 4.4b, 4.8b); radius = 0.2; end_radius = 0.058; block = bark; }
+    limb { from = (5.05b, 0.8b, 5.02b); to = (6.2b, -0.25b, 5.5b); mid = (5.65b, 0.22b, 5.26b); radius = 0.135; end_radius = 0.05; block = bark; }
+    limb { from = (4.95b, 0.78b, 4.98b); to = (3.8b, -0.25b, 4.55b); mid = (4.35b, 0.2b, 4.76b); radius = 0.13; end_radius = 0.048; block = bark; }
+    limb { from = (5.95b, 6.0b, 5.26b); to = (7.7b, 8.6b, 6.2b); radius = 0.095; end_radius = 0.038; block = bark; }
+    limb { from = (6.1b, 7.4b, 5.3b); to = (5.8b, 10.2b, 3.4b); radius = 0.085; end_radius = 0.035; block = bark; }
+    limb { from = (4.05b, 5.6b, 4.78b); to = (2.4b, 8.2b, 4.1b); radius = 0.095; end_radius = 0.038; block = bark; }
+    limb { from = (3.85b, 7.0b, 4.72b); to = (4.3b, 9.6b, 6.5b); radius = 0.085; end_radius = 0.035; block = bark; }
+    canopy { at = (6.4b, 8.8b, 5.5b); radii = (1.9, 2.2, 1.9); block = leaves; density = 80; hollow = 32; }
+    canopy { at = (3.6b, 8.2b, 4.6b); radii = (1.9, 2.1, 1.8); block = leaves; density = 80; hollow = 32; }
+    canopy { at = (5.6b, 10.6b, 5.0b); radii = (1.9, 1.9, 1.8); block = leaves; density = 83; hollow = 26; }
+  }
+
+  // Leaning birch: ~12.2 m tall, graceful sunlit bow out over clearings.
+  repeat { axis = y; count = use_leaning;
+    limb { from = (5b, -1.6b, 5b); to = (6.8b, 10.4b, 5.5b); mid = (5.75b, 5.0b, 5.2b); radius = 0.23; end_radius = 0.062; block = bark; }
+    limb { from = (5.1b, 0.85b, 5.03b); to = (3.85b, -0.25b, 4.75b); mid = (4.45b, 0.25b, 4.88b); radius = 0.145; end_radius = 0.052; block = bark; }
+    limb { from = (5.1b, 0.8b, 5.03b); to = (6.25b, -0.25b, 5.45b); mid = (5.68b, 0.22b, 5.24b); radius = 0.135; end_radius = 0.05; block = bark; }
+    limb { from = (5.8b, 5.6b, 5.22b); to = (7.9b, 8.0b, 6.4b); radius = 0.1; end_radius = 0.04; block = bark; }
+    limb { from = (6.05b, 6.8b, 5.3b); to = (4.3b, 9.2b, 4.1b); radius = 0.095; end_radius = 0.038; block = bark; }
+    limb { from = (6.35b, 8.0b, 5.38b); to = (7.7b, 10.2b, 3.8b); radius = 0.085; end_radius = 0.035; block = bark; }
+    limb { from = (6.6b, 9.0b, 5.45b); to = (5.5b, 11.2b, 6.8b); radius = 0.075; end_radius = 0.032; block = bark; }
+    canopy { at = (6.8b, 8.0b, 5.6b); radii = (2.0, 2.0, 1.9); block = leaves; density = 80; hollow = 34; }
+    canopy { at = (5.5b, 9.4b, 4.8b); radii = (1.9, 2.0, 1.8); block = leaves; density = 80; hollow = 32; }
+    canopy { at = (6.7b, 10.3b, 5.3b); radii = (2.0, 1.8, 1.9); block = leaves; density = 82; hollow = 28; }
+  }
+
+  // Grove tall birch: ~15.2 m tall, straight cathedral-grove white column.
+  repeat { axis = y; count = use_tall;
+    limb { from = (5b, -1.6b, 5b); to = (4.85b, 13.5b, 5.1b); mid = (4.92b, 6.6b, 5.05b); radius = 0.26; end_radius = 0.065; block = bark; }
+    limb { from = (4.96b, 0.9b, 5.02b); to = (6.15b, -0.25b, 4.75b); mid = (5.58b, 0.25b, 4.88b); radius = 0.145; end_radius = 0.05; block = bark; }
+    limb { from = (4.96b, 0.85b, 5.02b); to = (3.8b, -0.25b, 5.35b); mid = (4.38b, 0.22b, 5.18b); radius = 0.14; end_radius = 0.05; block = bark; }
+    limb { from = (4.96b, 0.8b, 5.02b); to = (5.25b, -0.25b, 6.2b); mid = (5.1b, 0.2b, 5.62b); radius = 0.135; end_radius = 0.048; block = bark; }
+    limb { from = (4.92b, 7.0b, 5.05b); to = (7.1b, 9.8b, 5.8b); mid = (6.1b, 8.5b, 5.45b); radius = 0.11; end_radius = 0.042; block = bark; }
+    limb { from = (4.9b, 7.8b, 5.06b); to = (2.8b, 10.6b, 4.4b); mid = (3.8b, 9.3b, 4.7b); radius = 0.105; end_radius = 0.04; block = bark; }
+    limb { from = (4.88b, 9.0b, 5.07b); to = (5.4b, 11.8b, 7.1b); mid = (5.15b, 10.5b, 6.15b); radius = 0.095; end_radius = 0.038; block = bark; }
+    limb { from = (4.87b, 9.8b, 5.08b); to = (4.4b, 12.6b, 3.0b); mid = (4.62b, 11.3b, 4.0b); radius = 0.09; end_radius = 0.035; block = bark; }
+    limb { from = (6.1b, 8.5b, 5.45b); to = (6.8b, 11.6b, 4.4b); radius = 0.06; end_radius = 0.028; block = bark; }
+    canopy { at = (5.9b, 9.6b, 5.4b); radii = (2.0, 2.3, 1.9); block = leaves; density = 80; hollow = 32; }
+    canopy { at = (4.0b, 10.4b, 4.7b); radii = (2.0, 2.3, 1.9); block = leaves; density = 80; hollow = 32; }
+    canopy { at = (5.0b, 11.8b, 5.5b); radii = (2.1, 2.2, 2.0); block = leaves; density = 82; hollow = 28; }
+    canopy { at = (4.9b, 13.4b, 5.0b); radii = (1.8, 1.8, 1.8); block = leaves; density = 84; hollow = 24; }
+  }
+}

@@ -2,44 +2,44 @@ ashfox 1
 module anatomy {
   import "std/structure/tree/palette" as tree;
 
-  // Oak-bark anatomy prefabs; author other species' flares and boughs with `limb` directly.
+  // Oak-bark tapered anatomy prefabs; author other species' flares and boughs with `limb` directly.
   palette {
     bark = tree.Oak.bark;
   }
 
   export prefab RootFlare {
-    limb { from = (0b, 1b, 0b); to = (2b, 0b, 0b); radius = 0; block = bark; }
-    limb { from = (0b, 1b, 0b); to = (-2b, 0b, 0b); radius = 0; block = bark; }
-    limb { from = (0b, 1b, 0b); to = (0b, 0b, 2b); radius = 0; block = bark; }
-    limb { from = (0b, 1b, 0b); to = (0b, 0b, -2b); radius = 0; block = bark; }
+    limb { from = (0b, 1.1b, 0b); to = (1.6b, -0.2b, 0.2b); mid = (0.8b, 0.35b, 0.1b); radius = 0.22; end_radius = 0.08; block = bark; }
+    limb { from = (0b, 1.0b, 0b); to = (-1.5b, -0.2b, -0.3b); mid = (-0.75b, 0.3b, -0.15b); radius = 0.21; end_radius = 0.08; block = bark; }
+    limb { from = (0b, 1.0b, 0b); to = (0.25b, -0.2b, 1.6b); mid = (0.12b, 0.3b, 0.8b); radius = 0.21; end_radius = 0.08; block = bark; }
+    limb { from = (0b, 0.9b, 0b); to = (-0.3b, -0.2b, -1.5b); mid = (-0.15b, 0.28b, -0.75b); radius = 0.2; end_radius = 0.07; block = bark; }
   }
 
   export prefab ButtressFlare {
-    limb { from = (0b, 2b, 0b); to = (3b, 0b, 1b); radius = 1; end_radius = 0; block = bark; }
-    limb { from = (0b, 2b, 0b); to = (-3b, 0b, -1b); radius = 1; end_radius = 0; block = bark; }
-    limb { from = (0b, 2b, 0b); to = (1b, 0b, -3b); radius = 1; end_radius = 0; block = bark; }
-    limb { from = (0b, 2b, 0b); to = (-1b, 0b, 3b); radius = 1; end_radius = 0; block = bark; }
+    limb { from = (0b, 2.0b, 0b); to = (2.7b, -0.3b, 0.9b); mid = (1.4b, 0.65b, 0.45b); radius = 0.48; end_radius = 0.14; block = bark; }
+    limb { from = (0b, 1.9b, 0b); to = (-2.6b, -0.3b, -0.8b); mid = (-1.35b, 0.6b, -0.4b); radius = 0.46; end_radius = 0.14; block = bark; }
+    limb { from = (0b, 1.85b, 0b); to = (0.85b, -0.3b, -2.6b); mid = (0.45b, 0.58b, -1.35b); radius = 0.45; end_radius = 0.13; block = bark; }
+    limb { from = (0b, 1.8b, 0b); to = (-0.9b, -0.3b, 2.5b); mid = (-0.45b, 0.55b, 1.3b); radius = 0.44; end_radius = 0.13; block = bark; }
   }
 
   export prefab Bough {
-    limb { from = (0b, 0b, 0b); to = (4b, 3b, 0b); mid = (2b, 2b, 0b); radius = 1; end_radius = 0; block = bark; }
+    limb { from = (0b, 0b, 0b); to = (3.8b, 2.6b, 0.4b); mid = (2.0b, 1.6b, 0.2b); radius = 0.34; end_radius = 0.11; block = bark; }
   }
 
   // Local origin is the collar. Rotate around the trunk to stagger tiers.
   export prefab Fork {
-    limb { from = (0b, 0b, 0b); to = (3b, 2b, 0b); mid = (2b, 1b, 0b); radius = 0; block = bark; }
-    limb { from = (2b, 1b, 0b); to = (3b, 3b, -2b); radius = 0; block = bark; }
-    limb { from = (3b, 2b, 0b); to = (4b, 3b, 1b); radius = 0; block = bark; }
-    limb { from = (3b, 3b, -2b); to = (3b, 4b, -2b); radius = 0; block = bark; }
+    limb { from = (0b, 0b, 0b); to = (2.8b, 1.9b, 0.2b); mid = (1.5b, 1.05b, 0.1b); radius = 0.24; end_radius = 0.11; block = bark; }
+    limb { from = (1.5b, 1.05b, 0.1b); to = (2.8b, 2.8b, -1.6b); radius = 0.14; end_radius = 0.055; block = bark; }
+    limb { from = (2.8b, 1.9b, 0.2b); to = (3.8b, 2.9b, 1.0b); radius = 0.11; end_radius = 0.045; block = bark; }
+    limb { from = (2.8b, 2.8b, -1.6b); to = (3.0b, 3.7b, -2.0b); radius = 0.06; end_radius = 0.032; block = bark; }
   }
 
   export prefab OrchardFork {
-    limb { from = (0b, 0b, 0b); to = (1b, 0b, 0b); radius = 0; block = bark; }
-    limb { from = (1b, 0b, 0b); to = (2b, 1b, 0b); radius = 0; block = bark; }
-    limb { from = (1b, 1b, 0b); to = (1b, 2b, -1b); radius = 0; block = bark; }
+    limb { from = (0b, 0b, 0b); to = (1.2b, 0.8b, 0.15b); mid = (0.65b, 0.35b, 0.1b); radius = 0.15; end_radius = 0.08; block = bark; }
+    limb { from = (1.2b, 0.8b, 0.15b); to = (1.9b, 1.65b, 0.45b); radius = 0.085; end_radius = 0.04; block = bark; }
+    limb { from = (0.8b, 0.55b, 0.1b); to = (1.3b, 1.7b, -0.9b); radius = 0.08; end_radius = 0.038; block = bark; }
   }
 
   export prefab Twig {
-    limb { from = (0b, 0b, 0b); to = (2b, 2b, 0b); radius = 0; block = bark; }
+    limb { from = (0b, 0b, 0b); to = (1.6b, 1.4b, 0.25b); mid = (0.85b, 0.8b, 0.15b); radius = 0.08; end_radius = 0.035; block = bark; }
   }
 }

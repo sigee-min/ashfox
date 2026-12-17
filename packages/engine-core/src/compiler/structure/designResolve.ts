@@ -102,6 +102,21 @@ interface Scope {
   readonly lookup: (ref: StructureDesignRef, expected?: string) => StructureParamValue;
 }
 
+const lookupRecordScalar = (
+  units: ReadonlyMap<string, StructureSourceUnit>,
+  target: string,
+  design: string,
+  field: string,
+): StructureParamValue | undefined => {
+  const recVal = (
+    units.get(target)?.records?.[design]?.value as Record<string, unknown> | undefined
+  )?.[field];
+  if (typeof recVal === 'string' || typeof recVal === 'number' || typeof recVal === 'boolean') {
+    return recVal;
+  }
+  return undefined;
+};
+
 const createScope = (
   file: string,
   unit: StructureSourceUnit,
@@ -132,8 +147,12 @@ const createScope = (
     lookup(ref, expected = 'known design field') {
       const { alias, design, field, span } = ref;
       const spec = imports.get(alias);
+      const target = spec === undefined ? undefined : relative(file, spec);
       const value =
-        spec === undefined ? undefined : designs.get(relative(file, spec))?.[design]?.[field];
+        target === undefined
+          ? undefined
+          : (designs.get(target)?.[design]?.[field] ??
+            lookupRecordScalar(units, target, design, field));
       if (value === undefined) return failAst(file, span, expected, `${alias}.${design}.${field}`);
       mark(file, alias);
       return value;

@@ -99,6 +99,20 @@ const pushLodNode = (nodes: GltfNode[], name: string, lod: ChunkLodMeshes): Gltf
       }) - 1,
     );
   }
+  if (lod.treeWood >= 0) {
+    kids.push(
+      nodes.push({
+        name: `${name}_wood`,
+        mesh: lod.treeWood,
+        ...(lod.woodBounds ? relativeBoundsTransform(lod.woodBounds, lod.bounds) : {}),
+        extras: {
+          ashfoxTier: lod.tier,
+          ashfoxRole: 'terrain',
+          ashfoxCastShadow: lod.tier < 2,
+        },
+      }) - 1,
+    );
+  }
   if (lod.leaves >= 0) {
     kids.push(
       nodes.push({
@@ -273,6 +287,7 @@ const countBaseLod0DrawCalls = (meshes: readonly GltfMesh[], lod0Mesh: ChunkLodM
   (lod0Mesh.windows >= 0 ? 1 : 0) +
   (lod0Mesh.water >= 0 ? meshes[lod0Mesh.water]!.primitives.length : 0) +
   (lod0Mesh.flora >= 0 ? meshes[lod0Mesh.flora]!.primitives.length : 0) +
+  (lod0Mesh.treeWood >= 0 ? meshes[lod0Mesh.treeWood]!.primitives.length : 0) +
   (lod0Mesh.leaves >= 0 ? meshes[lod0Mesh.leaves]!.primitives.length : 0);
 
 export const encodeChunkDraft = (draft: Parameters<typeof quantizeGltfDocument>[0]) => {

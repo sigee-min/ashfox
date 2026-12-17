@@ -21,6 +21,7 @@ import { TREE_OP_HANDLERS } from './ops/opsTree';
 import { VOXEL_OP_HANDLERS } from './ops/opsVoxel';
 import { resolveOpeningConnections, resolveRoomEnclosure, solveBlockConnections } from './solver';
 import { resolveStructureUnitDesigns, type ResolvedStructureDesigns } from './designResolve';
+import { buildTreeHierarchy } from '../tree/treeHierarchy';
 import { IDENTITY_FRAME, createEvalState, failEval, type EvalState } from './weather/weathering';
 
 const STRUCTURE_OP_HANDLERS: Readonly<Record<StructureOp['op'], StructureOpHandler>> =
@@ -107,13 +108,34 @@ const selectStyle = (state: EvalState, file: string, ref: string) => {
   state.usedImports.get(file)?.add(imp.alias);
   return record.value;
 };
+const collectProtectedAir = (state: EvalState): readonly number[] => {
+  const out: number[] = [];
+  for (let i = 0; i < state.voxels.length; i += 1) {
+    if (state.carvedAir[i] || state.protectedAir[i]) out.push(i);
+  }
+  return out;
+};
+
 const attachGridExtras = (
   baseGrid: EvaluatedStructureResult['grid'],
   stairs: readonly StructureStairMeta[],
-  { intentionalBreaches: breaches, chimneyTops, catalog, nbtSuspensions, crownLobes }: EvalState,
+  state: EvalState,
   originY: number,
   root: StructureSourceUnit,
 ): EvaluatedStructureResult['grid'] => {
+  const {
+    intentionalBreaches: breaches,
+    chimneyTops,
+    catalog,
+    nbtSuspensions,
+    crownLobes,
+    treeLimbs,
+  } = state;
+  const hasTreeGeom = treeLimbs.length > 0 || crownLobes.length > 0;
+  const treeHierarchy = hasTreeGeom
+    ? buildTreeHierarchy(state.seed, treeLimbs, crownLobes)
+    : undefined;
+  const protectedAirIndices = hasTreeGeom ? collectProtectedAir(state) : [];
   return {
     ...baseGrid,
     ...(nbtSuspensions.length ? { nbtSuspensions } : {}),
@@ -125,6 +147,8 @@ const attachGridExtras = (
     ...(breaches.length > 0 ? { intentionalBreaches: breaches } : {}),
     ...(chimneyTops.length > 0 ? { chimneyTops } : {}),
     ...(crownLobes.length > 0 ? { crownLobes } : {}),
+    ...(treeHierarchy ? { treeHierarchy } : {}),
+    ...(protectedAirIndices.length > 0 ? { protectedAirIndices } : {}),
   };
 };
 

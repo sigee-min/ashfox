@@ -1,6 +1,7 @@
 import type { SurfaceCatalog } from '../../surface/surfaceLookup';
 import { packGreedyMesh } from './atlas';
 import { emitStructureCrownBatch } from './structureCrown';
+import { emitStructureTreeWood } from './structureTreeWood';
 import type { StructureBakedMesh } from '../contract';
 
 import { consumeGreedyRectangle } from '../../../math/greedyRectangle';
@@ -416,6 +417,7 @@ export const buildStructureDraft = (
   const baseProfile = resolveStructureTrimProfile(grid, options);
   const fullCounts = greedyMeshFullBlocks(g);
   const nonFullCount = emitNonFullBlocks(g, baseProfile);
+  const treeWoodQuads = emitStructureTreeWood(grid, lighting, g.ctx.batches, 0, maxY, false);
   const articulatedGables = new Set<GableCellKey>();
   const trimCount = emitArchitecturalTrims(g.ctx, g.scratch, baseProfile, articulatedGables);
   const interiorInstances = shiftInstanceOriginY(
@@ -426,8 +428,8 @@ export const buildStructureDraft = (
   return {
     g,
     instances: [...collectPropInstances(grid, customModels, maxY), ...interiorInstances],
-    rawFaceCount: fullCounts.rawFaces + nonFullCount,
-    mergedQuadCount: fullCounts.mergedQuads + nonFullCount,
+    rawFaceCount: fullCounts.rawFaces + nonFullCount + treeWoodQuads,
+    mergedQuadCount: fullCounts.mergedQuads + nonFullCount + treeWoodQuads,
     trimCount,
     ...(articulatedGables.size > 0 ? { articulatedGables: [...articulatedGables].sort() } : {}),
   };

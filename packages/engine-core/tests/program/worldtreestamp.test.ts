@@ -99,10 +99,9 @@ for (const id of speciesIds) {
   for (const v of variants) {
     assert.ok(v.trunk.length >= 3, `${id}.${v.design} stands on ground-row bark`);
     assert.ok(v.heightM > 0 && v.heightM <= speciesProfiles[id]!.maxHeightM + 1, `${id} height`);
-    assert.ok(
-      v.cells.some((_, i) => i % 4 === 1 && v.cells[i]! < 0),
-      `${id} buries roots`,
-    );
+    assert.equal(v.cells.length, 0, `${id}.${v.design} emits zero live voxel cells`);
+    assert.ok(v.hierarchy, `${id}.${v.design} carries TreeHierarchy`);
+    assert.ok((v.bounds?.[1] ?? 0) < 0, `${id}.${v.design} buries roots`);
   }
 }
 // 4. Both stamping catalogs enforce identity, dependency closure and declaration order.
@@ -168,18 +167,23 @@ for (const [id, role, name, rel, meta] of [
     );
   };
   const identity = `stamp ${role} structure whose id and import alias name the same ${name}`;
+  const tagText = role === 'tree' ? 'tree,forest,oak' : role;
   if (role === 'tree')
     rejects(
       source,
       identity,
-      `big_oak -> ${id} (tags ${role})`,
+      `big_oak -> ${id} (tags ${tagText})`,
       ENTRY,
       line.replace('as ' + id, 'as big_oak'),
     );
   const header = `structure ${id} {`;
-  rejects(source.replace(header, 'structure other {'), identity, `${id} -> other (tags ${role})`);
   rejects(
-    source.replace(`traits { tags = [${role}]; }`, 'traits { tags = [chapel]; }'),
+    source.replace(header, 'structure other {'),
+    identity,
+    `${id} -> other (tags ${tagText})`,
+  );
+  rejects(
+    source.replace(/traits\s*\{\s*tags\s*=\s*\[[^\]]+\];\s*\}/, 'traits { tags = [chapel]; }'),
     identity,
     `${id} -> ${id} (tags chapel)`,
   );
@@ -220,9 +224,9 @@ const scaleProbe = (asset: string, scale: number) => {
   );
   return compileTestWorld(parseWorldSource(source, 'scale_probe.ashfox')).scatters;
 };
-const oak = scaleProbe('english_oak', 2);
-assert.ok(oak.length > 1);
-assert.ok(oak.every((s) => s.scale === 1));
+const orchard = scaleProbe('orchard_tree', 2);
+assert.ok(orchard.length > 1);
+assert.ok(orchard.every((s) => s.scale === 1));
 for (const [name, scale] of [
   ['quartz_marker', 0.5],
   ['reed_bundle', 3],
@@ -235,7 +239,7 @@ for (const [name, scale] of [
     scaleProbe(name, scale),
     'reselection depends on scaled coverage and stays deterministic',
   );
-  if (scale < 1) assert.deepEqual(probes[0], { ...oak[0], asset: name, scale });
+  if (scale < 1) assert.deepEqual(probes[0], { ...orchard[0], asset: name, scale });
 }
 const paletteProd = compileTestWorld(parseWorldSource(PALETTE_SRC, 'palette_probe.ashfox'));
 assert.ok(paletteProd.scatters.length >= 10, 'palette places trees');
@@ -471,14 +475,23 @@ for (const [id, salt] of Object.entries({
   const meta = planProd.growth.species[id]!;
   assert.equal(meta.salt, salt, id);
   const variants = planProd.trees![id]!;
+  const yaws = new Set<number>();
+  const scales = new Set<number>();
+  const [minS, maxS] =
+    meta.tier === 'street' ? [0.96, 1.04] : meta.tier === 'courtyard' ? [0.94, 1.08] : [0.84, 1.16];
   for (let x = -64; x < 64; x++) {
     const hash = worldBlockHash(x, 0, 3, 91 + salt);
     const plan = planTreeStamp(planProd, id, x, 3)!;
     assert.equal(plan.variant, variants[hash % variants.length]);
-    assert.equal(plan.rotSteps, (hash >>> 10) & 3);
+    assert.ok(plan.yawRad >= 0 && plan.yawRad < Math.PI * 2, `${id} continuous yaw in [0, 2π)`);
+    assert.ok(plan.scale >= minS - 1e-6 && plan.scale <= maxS + 1e-6, `${id} bounded tier scale`);
     assert.equal(plan.mirrorX, Boolean(hash & 4096));
     assert.equal(plan.yEmbed, meta.tier === 'forest' && ((hash >>> 13) & 3) === 0 ? -1 : 0);
+    yaws.add(Math.round(plan.yawRad * 100));
+    scales.add(Math.round(plan.scale * 1000));
   }
+  assert.ok(yaws.size > 40, `${id} varies yaw continuously beyond 4 cardinal steps (${yaws.size})`);
+  assert.ok(scales.size > 20, `${id} varies scale continuously (${scales.size})`);
 }
 for (const [id, salt] of Object.entries({
   natural_boulder: 977,
@@ -500,13 +513,14 @@ for (let bz = -12; bz < 12; bz += 1) {
     combos.add(`${plan.rotSteps}:${plan.mirrorX}:${plan.yEmbed}`);
     designs.add(plan.variant.design);
     const other = planTreeStamp(reseeded, 'english_oak', bx, bz)!;
-    if (other.variant !== plan.variant || other.rotSteps !== plan.rotSteps) reseedDiffers += 1;
+    if (other.variant !== plan.variant || Math.abs(other.yawRad - plan.yawRad) > 1e-3)
+      reseedDiffers += 1;
     assert.equal(planTreeStamp(planProd, 'grand_oak_tree', bx, bz), null, 'no alias pin stamps');
   }
 }
-assert.equal(combos.size, 16, '4 rotations x X-mirror x root embed all occur');
+assert.equal(combos.size, 16, 'continuous yaw quadrants x X-mirror x root embed all occur');
 assert.deepEqual([...designs].sort(), [...speciesProfiles.english_oak!.variants].sort());
-assert.ok(reseedDiffers > 400, 'the world seed drives the plan');
+assert.ok(reseedDiffers > 500, 'the world seed drives the plan');
 for (const id of ['urban_street_tree', 'orchard_tree', 'blossom_maple'] as const) {
   const tier = TREE_SCALE_TIERS[speciesProfiles[id]!.tier];
   const seen = new Set<string>();
@@ -519,9 +533,9 @@ for (const id of ['urban_street_tree', 'orchard_tree', 'blossom_maple'] as const
   assert.equal(seen.size, speciesProfiles[id]!.variants.length);
 }
 
-// 7. Cross-chunk index margin follows the widest compiled crown.
+// 7. Cross-chunk index margin follows the widest scaled compiled crown.
 const widest = Math.max(...speciesIds.flatMap((id) => catalog[id]!.map((v) => v.maxRadius)));
-assert.equal(treeChunkMarginM(paletteProd), Math.max(8, widest + 2));
+assert.equal(treeChunkMarginM(paletteProd), Math.max(8, Math.ceil(widest * 1.16) + 2));
 assert.equal(treeChunkMarginM(bare), 8, 'catalog-less worlds keep the natural-prop floor');
 
 console.log(

@@ -85,8 +85,11 @@ for (const [name, product] of products) {
   assert.deepEqual(product, single.get(name));
   assert.deepEqual(evaluations.get(name)!.grid, product.grid);
 }
-assert.deepEqual(evaluations.get('same')!.grid.voxels, base.grid.voxels);
-assert.notDeepEqual(evaluations.get('young')!.grid.voxels, base.grid.voxels);
+assert.ok(base.grid.treeHierarchy && base.grid.treeHierarchy.limbs.length > 0);
+assert.deepEqual(evaluations.get('same')!.grid.treeHierarchy, base.grid.treeHierarchy);
+assert.notDeepEqual(evaluations.get('young')!.grid.treeHierarchy, base.grid.treeHierarchy);
+assert.ok(evaluations.get('young')!.grid.treeHierarchy!.heightM < base.grid.treeHierarchy.heightM);
+assert.ok(evaluations.get('tall')!.grid.treeHierarchy!.heightM > base.grid.treeHierarchy.heightM);
 
 const unused = unitsFor('6');
 const error = (e: unknown) =>

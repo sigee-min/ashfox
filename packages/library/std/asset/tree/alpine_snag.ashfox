@@ -1,0 +1,80 @@
+ashfox 1
+// Alpine snag: golden alpine larch and valid leafless weathered deadwood snags.
+structure alpine_snag {
+  import "std/world/tree/species" as species;
+  import "std/structure/tree/palette" as pal;
+
+  density = 1;
+  seed = 39726;
+  size = (13b, 18b, 13b);
+  traits { tags = [tree, forest, leafless]; }
+  origin_y = -2;
+
+  outputs = [glb, java_structure];
+
+  params {
+    use_larch = 1;
+    use_snag = 0;
+    use_leaning = 0;
+  }
+
+  export design larch_gold {}
+  export design lightning_snag { use_larch: int = 0; use_snag: int = 1; }
+  export design leaning_deadwood { use_larch: int = 0; use_leaning: int = 1; }
+
+  palette {
+    bark = species.alpine_snag.block;
+    larch = pal.Accent.larch;
+  }
+
+  // Golden alpine larch: ~14.4 m tall, ~6.8 m delicate autumn-gold mountain conifer.
+  repeat { axis = y; count = use_larch;
+    limb { from = (6b, -1.6b, 6b); to = (6.15b, 13.0b, 5.92b); mid = (6.08b, 6.2b, 5.96b); radius = 0.42; end_radius = 0.065; block = bark; }
+    limb { from = (6.04b, 1.15b, 5.98b); to = (7.7b, -0.3b, 6.45b); mid = (6.9b, 0.3b, 6.22b); radius = 0.24; end_radius = 0.08; block = bark; }
+    limb { from = (6.04b, 1.1b, 5.98b); to = (4.35b, -0.3b, 5.55b); mid = (5.18b, 0.28b, 5.76b); radius = 0.23; end_radius = 0.078; block = bark; }
+    limb { from = (6.04b, 1.05b, 5.98b); to = (5.65b, -0.3b, 7.65b); mid = (5.84b, 0.25b, 6.82b); radius = 0.22; end_radius = 0.075; block = bark; }
+    limb { from = (6.06b, 4.0b, 5.97b); to = (8.9b, 3.6b, 6.6b); mid = (7.55b, 3.7b, 6.3b); radius = 0.14; end_radius = 0.045; block = bark; }
+    limb { from = (6.06b, 4.4b, 5.97b); to = (3.2b, 4.0b, 5.4b); mid = (4.55b, 4.1b, 5.68b); radius = 0.14; end_radius = 0.045; block = bark; }
+    limb { from = (6.07b, 5.0b, 5.97b); to = (5.6b, 4.6b, 8.8b); mid = (5.82b, 4.7b, 7.45b); radius = 0.13; end_radius = 0.044; block = bark; }
+    limb { from = (6.07b, 5.4b, 5.97b); to = (6.5b, 5.0b, 3.3b); mid = (6.3b, 5.1b, 4.6b); radius = 0.13; end_radius = 0.042; block = bark; }
+    limb { from = (6.1b, 8.2b, 5.95b); to = (8.3b, 8.0b, 7.6b); radius = 0.11; end_radius = 0.04; block = bark; }
+    limb { from = (6.1b, 8.6b, 5.95b); to = (3.9b, 8.4b, 4.4b); radius = 0.11; end_radius = 0.04; block = bark; }
+    limb { from = (6.13b, 11.0b, 5.93b); to = (7.5b, 11.0b, 5.4b); radius = 0.08; end_radius = 0.032; block = bark; }
+    canopy { at = (6.05b, 4.6b, 6.0b); radii = (3.3, 2.0, 3.2); block = larch; density = 80; hollow = 30; }
+    canopy { at = (6.08b, 8.2b, 5.98b); radii = (2.6, 2.1, 2.5); block = larch; density = 82; hollow = 28; }
+    canopy { at = (6.12b, 11.4b, 5.95b); radii = (1.8, 1.9, 1.8); block = larch; density = 84; hollow = 24; }
+    canopy { at = (6.15b, 13.2b, 5.92b); radii = (1.1, 1.3, 1.1); block = larch; density = 86; hollow = 18; }
+  }
+
+  // Lightning snag: ~12.4 m tall, ~6.4 m leafless bleached deadwood spire with splintered boughs & twigs.
+  repeat { axis = y; count = use_snag;
+    limb { from = (6b, -1.6b, 6b); to = (6.25b, 11.8b, 5.8b); mid = (5.75b, 5.6b, 6.15b); radius = 0.48; end_radius = 0.075; block = bark; }
+    limb { from = (5.92b, 1.35b, 6.05b); to = (8.1b, -0.35b, 6.6b); mid = (7.05b, 0.38b, 6.32b); radius = 0.28; end_radius = 0.09; block = bark; }
+    limb { from = (5.92b, 1.3b, 6.05b); to = (3.85b, -0.35b, 5.45b); mid = (4.85b, 0.35b, 5.75b); radius = 0.27; end_radius = 0.085; block = bark; }
+    limb { from = (5.92b, 1.25b, 6.05b); to = (5.6b, -0.35b, 8.05b); mid = (5.75b, 0.32b, 7.05b); radius = 0.26; end_radius = 0.085; block = bark; }
+    limb { from = (5.92b, 1.2b, 6.05b); to = (6.45b, -0.35b, 4.0b); mid = (6.18b, 0.3b, 5.0b); radius = 0.25; end_radius = 0.08; block = bark; }
+    limb { from = (5.78b, 4.6b, 6.13b); to = (8.9b, 6.8b, 6.9b); mid = (7.4b, 5.4b, 6.6b); radius = 0.22; end_radius = 0.065; block = bark; }
+    limb { from = (5.8b, 5.8b, 6.12b); to = (3.0b, 8.2b, 5.2b); mid = (4.2b, 6.8b, 5.6b); radius = 0.21; end_radius = 0.062; block = bark; }
+    limb { from = (5.95b, 7.2b, 6.02b); to = (5.4b, 9.8b, 8.9b); mid = (5.65b, 8.3b, 7.5b); radius = 0.18; end_radius = 0.055; block = bark; }
+    limb { from = (6.08b, 8.6b, 5.92b); to = (7.6b, 11.2b, 3.5b); mid = (6.9b, 9.7b, 4.6b); radius = 0.15; end_radius = 0.048; block = bark; }
+    limb { from = (7.4b, 5.4b, 6.6b); to = (9.4b, 8.4b, 5.6b); radius = 0.1; end_radius = 0.036; block = bark; }
+    limb { from = (4.2b, 6.8b, 5.6b); to = (2.8b, 9.6b, 6.8b); radius = 0.095; end_radius = 0.035; block = bark; }
+    limb { from = (5.65b, 8.3b, 7.5b); to = (4.5b, 10.9b, 8.2b); radius = 0.085; end_radius = 0.032; block = bark; }
+    limb { from = (6.2b, 10.2b, 5.85b); to = (7.3b, 12.4b, 6.7b); radius = 0.08; end_radius = 0.03; block = bark; }
+    limb { from = (6.2b, 10.6b, 5.84b); to = (5.3b, 12.2b, 5.1b); radius = 0.072; end_radius = 0.028; block = bark; }
+  }
+
+  // Leaning deadwood: ~10.8 m tall, ~7.6 m wind-felled timber snag with gnarled upward forks.
+  repeat { axis = y; count = use_leaning;
+    limb { from = (6b, -1.6b, 6b); to = (8.9b, 9.6b, 6.6b); mid = (7.2b, 4.6b, 6.3b); radius = 0.46; end_radius = 0.08; block = bark; }
+    limb { from = (6.25b, 1.25b, 6.06b); to = (3.8b, -0.35b, 5.7b); mid = (4.95b, 0.42b, 5.88b); radius = 0.31; end_radius = 0.095; block = bark; }
+    limb { from = (6.25b, 1.2b, 6.06b); to = (8.3b, -0.35b, 6.55b); mid = (7.3b, 0.35b, 6.3b); radius = 0.26; end_radius = 0.085; block = bark; }
+    limb { from = (6.25b, 1.15b, 6.06b); to = (5.9b, -0.35b, 8.1b); mid = (6.08b, 0.32b, 7.1b); radius = 0.25; end_radius = 0.08; block = bark; }
+    limb { from = (7.2b, 4.6b, 6.3b); to = (3.4b, 7.6b, 5.2b); mid = (5.1b, 5.8b, 5.7b); radius = 0.22; end_radius = 0.062; block = bark; }
+    limb { from = (7.8b, 6.2b, 6.42b); to = (10.6b, 8.2b, 8.4b); mid = (9.3b, 7.0b, 7.45b); radius = 0.19; end_radius = 0.055; block = bark; }
+    limb { from = (8.3b, 7.6b, 6.5b); to = (7.2b, 10.6b, 4.0b); mid = (7.7b, 9.0b, 5.2b); radius = 0.15; end_radius = 0.048; block = bark; }
+    limb { from = (5.1b, 5.8b, 5.7b); to = (2.7b, 9.1b, 6.7b); radius = 0.095; end_radius = 0.034; block = bark; }
+    limb { from = (9.3b, 7.0b, 7.45b); to = (10.4b, 10.1b, 7.1b); radius = 0.088; end_radius = 0.032; block = bark; }
+    limb { from = (8.9b, 9.6b, 6.6b); to = (9.6b, 10.9b, 7.4b); radius = 0.072; end_radius = 0.028; block = bark; }
+  }
+}

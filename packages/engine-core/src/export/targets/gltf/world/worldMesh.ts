@@ -48,6 +48,7 @@ import {
   type SkyExposureSeamRing,
 } from './worldSkyExposure';
 import { stampWorldTrees } from './worldTreeStamp';
+import { emitWorldTreeWood } from './worldTreeWood';
 import { stampUrbanCurbProfile, stampVolumeTerrainDetails } from './worldVolDetail';
 import {
   resolveCoarseFeatureSampling,
@@ -73,6 +74,7 @@ export interface VoxelRegionMesh {
   readonly seal: ChunkTerrainSeal[number] | null;
   readonly water: GreedyMeshBuffers | null;
   readonly flora: FloraMeshBuffer | null;
+  readonly treeWood?: TerrainMeshBuffers | null;
   readonly leaves: LeafBlockMeshBuffer | null;
   readonly overhangColliders: readonly OverhangColliderBox[];
   readonly skyExposureSampler?: PointExposureSampler;
@@ -201,7 +203,7 @@ const emitLodVolumeMesh = (
   const field = bakeSkyExposureField(vol, product);
   if (sampling.kind === 'horizon') {
     emitBitboardGreedyMesh(vol, product, terrain, TERRAIN_AO_STEPS, false, field);
-    return { scratch, leaves: null, seal: null, skirts: null };
+    return { scratch, treeWood: null, leaves: null, seal: null, skirts: null };
   }
   const light =
     options.lightBake === false ? undefined : attachLightBake(product, pipeline, region, terrain);
@@ -220,6 +222,7 @@ const emitLodVolumeMesh = (
   return {
     scratch,
     ...boundary,
+    treeWood: emitWorldTreeWood(product, vol, clusterLod, light),
     leaves: emitWorldCrownClusters(product, vol, clusterLod, light),
   };
 };
@@ -343,6 +346,7 @@ const emitFineVolumeMesh = (
     ...boundary,
     overhangColliders: vol.overhangColliders,
     trimCount,
+    treeWood: emitWorldTreeWood(product, vol, 0, light),
     leaves: emitWorldCrownClusters(product, vol, 0, light),
     skyExposureSampler: pointSkyExposureSampler(vol, skyExposure),
   };

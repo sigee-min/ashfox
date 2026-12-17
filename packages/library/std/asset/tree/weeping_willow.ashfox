@@ -1,0 +1,140 @@
+ashfox 1
+// Weeping willow: broad buttressed bank trunk, arching boughs, long hanging branchlets and narrow weeping curtains.
+structure weeping_willow {
+  import "std/world/tree/species" as species;
+  import "std/structure/tree/palette" as pal;
+
+  density = 1;
+  seed = 31807;
+  size = (19b, 16b, 19b);
+  traits { tags = [tree, forest, willow]; }
+  origin_y = -2;
+
+  outputs = [glb, java_structure];
+
+  params {
+    use_wide = 1;
+    use_arch = 0;
+    use_bank = 0;
+  }
+
+  export design weeping_wide {}
+  export design river_arch { use_wide: int = 0; use_arch: int = 1; }
+  export design gnarled_bank { use_wide: int = 0; use_bank: int = 1; }
+
+  palette {
+    bark = species.weeping_willow.block;
+    leaves = pal.Willow.leaves;
+  }
+
+  // Weeping wide: ~12.2 m tall, ~13.6 m broad arching dome with long weeping branchlets and curtains.
+  repeat { axis = y; count = use_wide;
+    limb { from = (9b, -1.8b, 9b); to = (9.3b, 6.2b, 8.8b); mid = (9.2b, 2.8b, 8.9b); radius = 0.68; end_radius = 0.3; block = bark; }
+    limb { from = (9.1b, 1.45b, 8.95b); to = (11.7b, -0.35b, 9.6b); mid = (10.45b, 0.42b, 9.3b); radius = 0.39; end_radius = 0.12; block = bark; }
+    limb { from = (9.1b, 1.4b, 8.95b); to = (6.4b, -0.35b, 8.3b); mid = (7.7b, 0.4b, 8.6b); radius = 0.38; end_radius = 0.12; block = bark; }
+    limb { from = (9.1b, 1.35b, 8.95b); to = (8.5b, -0.35b, 11.6b); mid = (8.8b, 0.38b, 10.35b); radius = 0.36; end_radius = 0.11; block = bark; }
+    limb { from = (9.1b, 1.3b, 8.95b); to = (9.7b, -0.35b, 6.4b); mid = (9.4b, 0.35b, 7.65b); radius = 0.35; end_radius = 0.11; block = bark; }
+    // Primary arching boughs
+    limb { from = (9.22b, 4.6b, 8.88b); to = (14.2b, 7.8b, 9.7b); mid = (12.1b, 8.2b, 9.35b); radius = 0.32; end_radius = 0.11; block = bark; }
+    limb { from = (9.24b, 4.9b, 8.86b); to = (4.0b, 8.0b, 8.4b); mid = (6.1b, 8.4b, 8.6b); radius = 0.31; end_radius = 0.11; block = bark; }
+    limb { from = (9.26b, 5.2b, 8.84b); to = (8.4b, 8.2b, 13.8b); mid = (8.8b, 8.6b, 11.7b); radius = 0.3; end_radius = 0.105; block = bark; }
+    limb { from = (9.28b, 5.5b, 8.82b); to = (9.9b, 8.3b, 4.1b); mid = (9.6b, 8.7b, 6.1b); radius = 0.29; end_radius = 0.1; block = bark; }
+    limb { from = (9.3b, 5.8b, 8.8b); to = (9.0b, 10.4b, 9.2b); mid = (9.15b, 8.4b, 9.0b); radius = 0.22; end_radius = 0.08; block = bark; }
+    // Diagonal secondary arching limbs
+    limb { from = (12.1b, 8.2b, 9.35b); to = (13.3b, 7.9b, 5.7b); mid = (13.0b, 8.7b, 7.4b); radius = 0.13; end_radius = 0.055; block = bark; }
+    limb { from = (6.1b, 8.4b, 8.6b); to = (4.9b, 8.0b, 12.3b); mid = (5.2b, 8.8b, 10.6b); radius = 0.13; end_radius = 0.055; block = bark; }
+    limb { from = (8.8b, 8.6b, 11.7b); to = (12.6b, 7.8b, 12.6b); mid = (11.0b, 8.8b, 12.4b); radius = 0.125; end_radius = 0.052; block = bark; }
+    limb { from = (9.6b, 8.7b, 6.1b); to = (5.6b, 8.0b, 5.3b); mid = (7.3b, 8.9b, 5.5b); radius = 0.125; end_radius = 0.052; block = bark; }
+    // Long thin weeping branchlets arching out and hanging well below the crown
+    limb { from = (14.2b, 7.8b, 9.7b); to = (14.9b, 2.6b, 9.95b); mid = (14.8b, 6.1b, 9.9b); radius = 0.072; end_radius = 0.026; block = bark; }
+    limb { from = (4.0b, 8.0b, 8.4b); to = (3.3b, 2.7b, 8.15b); mid = (3.4b, 6.3b, 8.25b); radius = 0.072; end_radius = 0.026; block = bark; }
+    limb { from = (8.4b, 8.2b, 13.8b); to = (8.15b, 2.8b, 14.6b); mid = (8.25b, 6.5b, 14.5b); radius = 0.07; end_radius = 0.026; block = bark; }
+    limb { from = (9.9b, 8.3b, 4.1b); to = (10.15b, 2.9b, 3.3b); mid = (10.05b, 6.6b, 3.4b); radius = 0.07; end_radius = 0.026; block = bark; }
+    limb { from = (13.3b, 7.9b, 5.7b); to = (13.9b, 2.9b, 5.1b); mid = (13.8b, 6.2b, 5.2b); radius = 0.062; end_radius = 0.026; block = bark; }
+    limb { from = (4.9b, 8.0b, 12.3b); to = (4.3b, 3.0b, 12.9b); mid = (4.4b, 6.3b, 12.8b); radius = 0.062; end_radius = 0.026; block = bark; }
+    limb { from = (12.6b, 7.8b, 12.6b); to = (13.2b, 3.0b, 13.2b); mid = (13.1b, 6.1b, 13.1b); radius = 0.062; end_radius = 0.026; block = bark; }
+    limb { from = (5.6b, 8.0b, 5.3b); to = (5.0b, 3.0b, 4.7b); mid = (5.1b, 6.3b, 4.8b); radius = 0.062; end_radius = 0.026; block = bark; }
+    // Upper overarching crown cap blending into the weeping perimeter
+    canopy { at = (9.1b, 10.2b, 9.0b); radii = (3.5, 2.0, 3.4); block = leaves; density = 82; hollow = 26; droop = 3.2; }
+    canopy { at = (12.4b, 8.6b, 9.4b); radii = (2.6, 1.8, 2.5); block = leaves; density = 80; hollow = 26; droop = 3.8; }
+    canopy { at = (5.8b, 8.8b, 8.6b); radii = (2.6, 1.8, 2.5); block = leaves; density = 80; hollow = 26; droop = 3.8; }
+    canopy { at = (8.6b, 8.9b, 12.0b); radii = (2.5, 1.8, 2.5); block = leaves; density = 80; hollow = 26; droop = 3.7; }
+    canopy { at = (9.6b, 9.0b, 6.0b); radii = (2.5, 1.8, 2.4); block = leaves; density = 80; hollow = 26; droop = 3.7; }
+    // Narrow hanging weeping curtains anchored along hanging branchlets below the crown
+    canopy { at = (14.6b, 5.2b, 9.85b); radii = (1.15, 2.75, 1.15); block = leaves; density = 88; hollow = 20; droop = 2.6; }
+    canopy { at = (3.6b, 5.3b, 8.25b); radii = (1.15, 2.75, 1.15); block = leaves; density = 88; hollow = 20; droop = 2.6; }
+    canopy { at = (8.25b, 5.4b, 14.3b); radii = (1.15, 2.75, 1.15); block = leaves; density = 88; hollow = 20; droop = 2.5; }
+    canopy { at = (10.05b, 5.5b, 3.6b); radii = (1.15, 2.75, 1.15); block = leaves; density = 88; hollow = 20; droop = 2.5; }
+    canopy { at = (13.6b, 5.4b, 5.4b); radii = (1.10, 2.65, 1.10); block = leaves; density = 86; hollow = 22; droop = 2.4; }
+    canopy { at = (4.6b, 5.5b, 12.6b); radii = (1.10, 2.65, 1.10); block = leaves; density = 86; hollow = 22; droop = 2.4; }
+    canopy { at = (12.9b, 5.4b, 12.9b); radii = (1.10, 2.65, 1.10); block = leaves; density = 86; hollow = 22; droop = 2.4; }
+    canopy { at = (5.3b, 5.5b, 5.0b); radii = (1.10, 2.65, 1.10); block = leaves; density = 86; hollow = 22; droop = 2.4; }
+  }
+
+  // River arch: ~11.6 m tall, ~13.2 m leaning waterside arch with long sweeping curtains.
+  repeat { axis = y; count = use_arch;
+    limb { from = (9b, -1.8b, 9b); to = (11.2b, 6.0b, 9.4b); mid = (10.4b, 2.6b, 9.2b); radius = 0.65; end_radius = 0.28; block = bark; }
+    limb { from = (9.4b, 1.45b, 9.08b); to = (6.6b, -0.35b, 8.6b); mid = (7.95b, 0.45b, 8.84b); radius = 0.42; end_radius = 0.13; block = bark; }
+    limb { from = (9.4b, 1.4b, 9.08b); to = (12.0b, -0.35b, 9.8b); mid = (10.75b, 0.4b, 9.45b); radius = 0.36; end_radius = 0.11; block = bark; }
+    limb { from = (9.4b, 1.35b, 9.08b); to = (9.0b, -0.35b, 11.7b); mid = (9.2b, 0.38b, 10.4b); radius = 0.35; end_radius = 0.11; block = bark; }
+    limb { from = (10.85b, 4.6b, 9.3b); to = (15.2b, 7.4b, 10.5b); mid = (13.3b, 7.8b, 9.95b); radius = 0.31; end_radius = 0.105; block = bark; }
+    limb { from = (10.95b, 5.0b, 9.33b); to = (5.6b, 7.9b, 8.2b); mid = (8.0b, 8.2b, 8.7b); radius = 0.3; end_radius = 0.105; block = bark; }
+    limb { from = (11.05b, 5.4b, 9.36b); to = (10.8b, 8.1b, 14.0b); mid = (10.95b, 8.4b, 11.9b); radius = 0.28; end_radius = 0.1; block = bark; }
+    limb { from = (11.15b, 5.7b, 9.38b); to = (11.6b, 8.2b, 4.5b); mid = (11.4b, 8.5b, 6.7b); radius = 0.27; end_radius = 0.095; block = bark; }
+    limb { from = (11.2b, 5.9b, 9.4b); to = (10.2b, 9.7b, 9.2b); radius = 0.22; end_radius = 0.08; block = bark; }
+    limb { from = (13.3b, 7.8b, 9.95b); to = (14.3b, 7.6b, 6.3b); mid = (14.1b, 8.4b, 8.0b); radius = 0.12; end_radius = 0.05; block = bark; }
+    limb { from = (8.0b, 8.2b, 8.7b); to = (6.9b, 7.8b, 12.5b); mid = (7.2b, 8.5b, 10.8b); radius = 0.12; end_radius = 0.05; block = bark; }
+    // Long hanging waterside branchlets
+    limb { from = (15.2b, 7.4b, 10.5b); to = (15.9b, 2.5b, 10.8b); mid = (15.8b, 5.8b, 10.7b); radius = 0.072; end_radius = 0.026; block = bark; }
+    limb { from = (5.6b, 7.9b, 8.2b); to = (4.9b, 2.9b, 7.9b); mid = (5.0b, 6.3b, 8.0b); radius = 0.07; end_radius = 0.026; block = bark; }
+    limb { from = (10.8b, 8.1b, 14.0b); to = (10.7b, 2.8b, 14.7b); mid = (10.75b, 6.4b, 14.6b); radius = 0.068; end_radius = 0.026; block = bark; }
+    limb { from = (11.6b, 8.2b, 4.5b); to = (11.8b, 3.0b, 3.8b); mid = (11.75b, 6.5b, 3.9b); radius = 0.068; end_radius = 0.026; block = bark; }
+    limb { from = (14.3b, 7.6b, 6.3b); to = (14.9b, 2.7b, 5.7b); mid = (14.8b, 6.0b, 5.8b); radius = 0.06; end_radius = 0.026; block = bark; }
+    limb { from = (6.9b, 7.8b, 12.5b); to = (6.3b, 3.0b, 13.1b); mid = (6.4b, 6.3b, 13.0b); radius = 0.06; end_radius = 0.026; block = bark; }
+    canopy { at = (10.5b, 9.6b, 9.2b); radii = (3.3, 1.9, 3.2); block = leaves; density = 82; hollow = 26; droop = 3.2; }
+    canopy { at = (13.6b, 8.3b, 10.1b); radii = (2.5, 1.7, 2.4); block = leaves; density = 80; hollow = 26; droop = 3.8; }
+    canopy { at = (7.2b, 8.6b, 8.6b); radii = (2.5, 1.7, 2.4); block = leaves; density = 80; hollow = 26; droop = 3.6; }
+    canopy { at = (10.9b, 8.7b, 12.3b); radii = (2.4, 1.7, 2.4); block = leaves; density = 80; hollow = 26; droop = 3.6; }
+    canopy { at = (11.4b, 8.8b, 6.4b); radii = (2.4, 1.7, 2.3); block = leaves; density = 80; hollow = 26; droop = 3.4; }
+    canopy { at = (15.6b, 5.0b, 10.6b); radii = (1.15, 2.65, 1.15); block = leaves; density = 88; hollow = 20; droop = 2.6; }
+    canopy { at = (5.2b, 5.4b, 8.0b); radii = (1.10, 2.65, 1.10); block = leaves; density = 86; hollow = 22; droop = 2.4; }
+    canopy { at = (10.7b, 5.3b, 14.4b); radii = (1.10, 2.65, 1.10); block = leaves; density = 88; hollow = 20; droop = 2.5; }
+    canopy { at = (11.7b, 5.4b, 4.1b); radii = (1.10, 2.65, 1.10); block = leaves; density = 86; hollow = 22; droop = 2.4; }
+    canopy { at = (14.6b, 5.2b, 6.0b); radii = (1.10, 2.65, 1.10); block = leaves; density = 86; hollow = 22; droop = 2.5; }
+    canopy { at = (6.6b, 5.4b, 12.8b); radii = (1.10, 2.65, 1.10); block = leaves; density = 86; hollow = 22; droop = 2.4; }
+  }
+
+  // Gnarled bank willow: ~12.8 m tall, ~14.2 m broad riverside patriarch with full weeping skirt.
+  repeat { axis = y; count = use_bank;
+    limb { from = (9b, -1.8b, 9b); to = (8.6b, 5.4b, 9.2b); mid = (8.75b, 2.2b, 9.1b); radius = 0.74; end_radius = 0.36; block = bark; }
+    limb { from = (8.85b, 1.55b, 9.06b); to = (11.8b, -0.35b, 9.7b); mid = (10.4b, 0.45b, 9.4b); radius = 0.42; end_radius = 0.13; block = bark; }
+    limb { from = (8.85b, 1.5b, 9.06b); to = (6.0b, -0.35b, 8.4b); mid = (7.4b, 0.42b, 8.72b); radius = 0.41; end_radius = 0.13; block = bark; }
+    limb { from = (8.85b, 1.45b, 9.06b); to = (8.3b, -0.35b, 11.9b); mid = (8.55b, 0.4b, 10.55b); radius = 0.39; end_radius = 0.12; block = bark; }
+    limb { from = (8.85b, 1.4b, 9.06b); to = (9.4b, -0.35b, 6.2b); mid = (9.15b, 0.38b, 7.6b); radius = 0.38; end_radius = 0.12; block = bark; }
+    limb { from = (8.6b, 4.8b, 9.2b); to = (14.2b, 8.3b, 8.2b); mid = (11.7b, 8.6b, 8.6b); radius = 0.34; end_radius = 0.11; block = bark; }
+    limb { from = (8.6b, 5.0b, 9.2b); to = (3.6b, 8.5b, 10.0b); mid = (5.9b, 8.8b, 9.6b); radius = 0.34; end_radius = 0.11; block = bark; }
+    limb { from = (8.6b, 5.2b, 9.2b); to = (8.0b, 8.7b, 14.2b); mid = (8.3b, 9.0b, 12.0b); radius = 0.31; end_radius = 0.105; block = bark; }
+    limb { from = (8.6b, 5.3b, 9.2b); to = (9.4b, 8.8b, 4.2b); mid = (9.0b, 9.1b, 6.4b); radius = 0.3; end_radius = 0.1; block = bark; }
+    limb { from = (8.6b, 5.4b, 9.2b); to = (8.9b, 10.8b, 8.9b); radius = 0.25; end_radius = 0.088; block = bark; }
+    limb { from = (11.7b, 8.6b, 8.6b); to = (13.3b, 8.3b, 12.3b); mid = (12.9b, 9.1b, 10.7b); radius = 0.14; end_radius = 0.055; block = bark; }
+    limb { from = (5.9b, 8.8b, 9.6b); to = (4.7b, 8.4b, 5.9b); mid = (5.1b, 9.2b, 7.5b); radius = 0.14; end_radius = 0.055; block = bark; }
+    // Long hanging riverside branchlets
+    limb { from = (14.2b, 8.3b, 8.2b); to = (15.0b, 2.8b, 8.0b); mid = (14.9b, 6.5b, 8.1b); radius = 0.074; end_radius = 0.026; block = bark; }
+    limb { from = (3.6b, 8.5b, 10.0b); to = (2.8b, 2.9b, 10.2b); mid = (2.9b, 6.7b, 10.1b); radius = 0.074; end_radius = 0.026; block = bark; }
+    limb { from = (8.0b, 8.7b, 14.2b); to = (7.8b, 3.0b, 15.0b); mid = (7.9b, 6.9b, 14.9b); radius = 0.072; end_radius = 0.026; block = bark; }
+    limb { from = (9.4b, 8.8b, 4.2b); to = (9.6b, 3.1b, 3.3b); mid = (9.5b, 7.0b, 3.4b); radius = 0.072; end_radius = 0.026; block = bark; }
+    limb { from = (13.3b, 8.3b, 12.3b); to = (13.9b, 3.1b, 13.0b); mid = (13.8b, 6.6b, 12.9b); radius = 0.065; end_radius = 0.026; block = bark; }
+    limb { from = (4.7b, 8.4b, 5.9b); to = (4.1b, 3.2b, 5.2b); mid = (4.2b, 6.7b, 5.3b); radius = 0.065; end_radius = 0.026; block = bark; }
+    canopy { at = (8.8b, 10.7b, 9.0b); radii = (3.6, 2.0, 3.5); block = leaves; density = 82; hollow = 26; droop = 3.4; }
+    canopy { at = (12.2b, 9.0b, 8.5b); radii = (2.6, 1.8, 2.5); block = leaves; density = 80; hollow = 26; droop = 3.8; }
+    canopy { at = (5.4b, 9.2b, 9.7b); radii = (2.6, 1.8, 2.5); block = leaves; density = 80; hollow = 26; droop = 3.8; }
+    canopy { at = (8.2b, 9.3b, 12.4b); radii = (2.5, 1.8, 2.5); block = leaves; density = 80; hollow = 26; droop = 3.7; }
+    canopy { at = (9.2b, 9.4b, 5.8b); radii = (2.5, 1.8, 2.4); block = leaves; density = 80; hollow = 26; droop = 3.7; }
+    canopy { at = (14.7b, 5.5b, 8.1b); radii = (1.15, 2.8, 1.15); block = leaves; density = 88; hollow = 20; droop = 2.6; }
+    canopy { at = (3.2b, 5.6b, 10.1b); radii = (1.15, 2.8, 1.15); block = leaves; density = 88; hollow = 20; droop = 2.6; }
+    canopy { at = (7.9b, 5.7b, 14.6b); radii = (1.15, 2.8, 1.15); block = leaves; density = 88; hollow = 20; droop = 2.6; }
+    canopy { at = (9.5b, 5.8b, 3.7b); radii = (1.15, 2.8, 1.15); block = leaves; density = 88; hollow = 20; droop = 2.6; }
+    canopy { at = (13.6b, 5.6b, 12.7b); radii = (1.10, 2.7, 1.10); block = leaves; density = 86; hollow = 22; droop = 2.5; }
+    canopy { at = (4.4b, 5.7b, 5.5b); radii = (1.10, 2.7, 1.10); block = leaves; density = 86; hollow = 22; droop = 2.5; }
+  }
+}

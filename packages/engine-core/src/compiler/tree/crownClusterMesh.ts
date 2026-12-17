@@ -121,22 +121,30 @@ const packClusterSwayUv1 = (wy: number, baseY: number): readonly [number, number
   return [hQ, tSway];
 };
 
-const appendDroopTufts = (
-  selected: TuftSite[],
-  lobe: CrownLobe,
-  lod: 0 | 1 | 2,
-  coreCount: number,
-): void => {
+const appendDroopTufts = (selected: TuftSite[], lobe: CrownLobe, lod: 0 | 1 | 2): void => {
   if (lobe.droopM <= 0 || lod >= 2) return;
-  const stepCount = lod === 0 ? Math.min(3, Math.ceil(lobe.droopM / 1.5)) : 1;
-  const ringCount = Math.min(4, Math.max(2, selected.length - coreCount));
+  const [rx, ry, rz] = lobe.extent;
+  const horizR = Math.max(rx, rz);
+  // Vertically elongated hanging curtain lobes already cascade continuously via their own shell tufts.
+  if (ry > horizR * 1.4) return;
+  const stepCount = lod === 0 ? Math.min(5, Math.max(2, Math.ceil(lobe.droopM / 0.9))) : 1;
+  const ringCount = lod === 0 ? Math.min(5, Math.max(3, Math.round(horizR * 2.0))) : 2;
+  const minClearY = lobe.baseY + 1.35;
   for (let i = 0; i < ringCount; i += 1) {
-    const base = selected[coreCount + i]!;
+    const baseSeed = worldBlockHash(lobe.treeId, lobe.lobeIndex, i, 0x347);
+    const phi = (i / ringCount) * Math.PI * 2 + hashFloat(baseSeed, 1, i, 0x349) * 0.55;
+    const rim = 0.62 + hashFloat(baseSeed, 2, i, 0x34b) * 0.22;
+    const sx = lobe.center[0] + Math.cos(phi) * rx * rim;
+    const sz = lobe.center[2] + Math.sin(phi) * rz * rim;
+    const startY = lobe.center[1] - ry * 0.05;
     for (let d = 1; d <= stepCount; d += 1) {
+      const frac = d / stepCount;
+      const py = startY - frac * lobe.droopM;
+      if (py < minClearY) break;
       selected.push({
-        pos: [base.pos[0], base.pos[1] - d * (lobe.droopM / stepCount) * 0.7, base.pos[2]],
-        scale: base.scale * 0.85,
-        seed: worldBlockHash(base.seed, d, i, 0x353),
+        pos: [sx, py, sz],
+        scale: 0.96 - frac * 0.16,
+        seed: worldBlockHash(baseSeed, d, i, 0x353),
         droop: true,
       });
     }
@@ -207,7 +215,13 @@ const buildLobeTufts = (lobe: CrownLobe, lod: 0 | 1 | 2): TuftSite[] => {
       (Math.pow(rx * ry, 1.6) + Math.pow(rx * rz, 1.6) + Math.pow(ry * rz, 1.6)) / 3,
       1 / 1.6,
     );
-  const fullShell = Math.max(8, Math.min(44, Math.round((surfaceArea / 4.4) * lobe.density)));
+  const horizR = Math.max(rx, rz);
+  const hangingLobe = lobe.droopM > 0 && ry > horizR * 1.4;
+  const minShell = horizR < 1.05 ? 5 : 8;
+  const fullShell = Math.max(
+    minShell,
+    Math.min(44, Math.round((surfaceArea / 4.4) * lobe.density)),
+  );
   const coreCount = meanR >= 3.4 ? 2 : 1;
   const core: TuftSite[] = [];
   for (let i = 0; i < coreCount; i += 1) {
@@ -220,7 +234,7 @@ const buildLobeTufts = (lobe: CrownLobe, lod: 0 | 1 | 2): TuftSite[] => {
       pos: [lobe.center[0] + rot[0], lobe.center[1] + rot[1], lobe.center[2] + rot[2]],
       scale: 1.04,
       seed,
-      droop: false,
+      droop: hangingLobe,
     });
   }
   const shell: TuftSite[] = [];
@@ -240,11 +254,11 @@ const buildLobeTufts = (lobe: CrownLobe, lod: 0 | 1 | 2): TuftSite[] => {
       pos: [lobe.center[0] + rot[0], lobe.center[1] + rot[1], lobe.center[2] + rot[2]],
       scale: 0.88 + hashFloat(seed, 6, 0, 29) * 0.26,
       seed,
-      droop: false,
+      droop: hangingLobe,
     });
   }
   const selected = selectLodTufts(lobe, meanR, core, shell, lod);
-  appendDroopTufts(selected, lobe, lod, lod === 0 ? coreCount : 0);
+  appendDroopTufts(selected, lobe, lod);
   return selected;
 };
 
@@ -290,7 +304,18 @@ const buildCardAxes = (site: TuftSite, lobe: CrownLobe, pairIndex: 0 | 1): CardA
   const az = pairIndex === 0 ? baseAz : baseAz + 1.38 + hashFloat(site.seed, 11, 1, 0x509) * 0.34;
   const ca = Math.cos(az);
   const sa = Math.sin(az);
-  if (!site.droop && lobe.extent[1] < 0.7) {
+  if (site.droop) {
+    const right: Vec3Tuple = [ca, 0, sa];
+    const horizV: Vec3Tuple = [-sa, 0, ca];
+    const tilt =
+      (pairIndex === 0 ? 1 : -1) * (0.08 + hashFloat(site.seed, 12, pairIndex, 0x521) * 0.08);
+    const ct = Math.cos(tilt);
+    const st = Math.sin(tilt);
+    const up: Vec3Tuple = [horizV[0] * st, ct, horizV[2] * st];
+    const normal: Vec3Tuple = [horizV[0] * ct, -st, horizV[2] * ct];
+    return { right, up, normal };
+  }
+  if (lobe.extent[1] < 0.7) {
     const right: Vec3Tuple = [ca, 0, sa];
     const horizV: Vec3Tuple = [-sa, 0, ca];
     const tilt =
@@ -325,11 +350,8 @@ const buildCardAxes = (site: TuftSite, lobe: CrownLobe, pairIndex: 0 | 1): CardA
     -u0[1] * sa + v0[1] * ca,
     -u0[2] * sa + v0[2] * ca,
   ];
-  const tilt = site.droop
-    ? pairIndex === 0
-      ? 1.16
-      : -1.16
-    : (pairIndex === 0 ? 1 : -1) * (0.52 + hashFloat(site.seed, 12, pairIndex, 0x521) * 0.32);
+  const tilt =
+    (pairIndex === 0 ? 1 : -1) * (0.52 + hashFloat(site.seed, 12, pairIndex, 0x521) * 0.32);
   const ct = Math.cos(tilt);
   const st = Math.sin(tilt);
   const up: Vec3Tuple = [
@@ -348,11 +370,12 @@ const buildCardAxes = (site: TuftSite, lobe: CrownLobe, pairIndex: 0 | 1): CardA
 const cardUvCorners = (
   rect: readonly [number, number, number, number],
   seed: number,
+  upright = false,
 ): readonly (readonly [number, number])[] => {
   const [u0, v0, u1, v1] = rect;
   const flipU = (seed & 1) === 1;
-  const flipV = ((seed >>> 1) & 1) === 1;
-  const rot90 = ((seed >>> 2) & 1) === 1;
+  const flipV = !upright && ((seed >>> 1) & 1) === 1;
+  const rot90 = !upright && ((seed >>> 2) & 1) === 1;
   const ua = flipU ? u1 : u0;
   const ub = flipU ? u0 : u1;
   const va = flipV ? v1 : v0;
@@ -395,7 +418,7 @@ const emitCardQuad = (
     [halfW, halfH],
     [-halfW, halfH],
   ];
-  const uvs = cardUvCorners(rect, site.seed ^ (pairIndex * 7));
+  const uvs = cardUvCorners(rect, site.seed ^ (pairIndex * 7), site.droop);
   const base = dst.positions.length / 3;
   const [rx, ry, rz] = lobe.extent;
   for (let i = 0; i < 4; i += 1) {
@@ -448,11 +471,17 @@ const cardHalfExtents = (
     const halfH = (Math.max(ry * (mult + 0.08), horizR * (mult - 0.1)) / sqrtAspect) * flatYScale;
     return [halfW, halfH];
   }
-  const baseSpan = Math.max(1.74, Math.min(2.58, meanR * 0.7 + 0.68)) * (lod === 1 ? 1.58 : 1);
+  const rawSpan = Math.min(2.58, meanR * 0.7 + 0.68);
+  const clampedSpan =
+    horizR < 1.05
+      ? Math.max(0.72, Math.min(rawSpan, horizR * 1.65 + 0.15))
+      : Math.max(1.74, rawSpan);
+  const baseSpan = clampedSpan * (lod === 1 ? 1.58 : 1);
   const halfSpan = baseSpan * site.scale * 0.5;
-  const halfW = (lod === 1 ? Math.max(halfSpan, horizR * 0.96) : halfSpan) * sqrtAspect;
+  const rawW = lod === 1 ? Math.max(halfSpan, horizR * 0.96) : halfSpan;
+  const halfW = rawW * sqrtAspect * (site.droop ? 0.56 : 1);
   const rawH = lod === 1 ? Math.max(halfSpan, ry * 1.04) : halfSpan;
-  const halfH = (rawH / sqrtAspect) * (site.droop ? 1.35 : flatYScale);
+  const halfH = (rawH / sqrtAspect) * (site.droop ? 1.52 : flatYScale);
   return [halfW, halfH];
 };
 

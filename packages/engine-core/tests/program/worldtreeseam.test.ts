@@ -22,8 +22,7 @@ import {
   type ChunkLeafVolume,
 } from '../../src/export/targets/gltf/world/worldLeafVolume';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
-import { placeTreeOffset } from '../../src/compiler/world/worldTreePlan';
-import { planTreeStamp, type TreeStampPlan } from '../../src/compiler/world/treeStamp';
+import { planTreeStamp } from '../../src/compiler/world/treeStamp';
 import { stampWorldTrees } from '../../src/export/targets/gltf/world/worldTreeStamp';
 import { parseWorldSource } from '../../src/project/world';
 import { ALL_TREE_IMPORTS, compileTestWorld } from '../support/world';
@@ -77,112 +76,92 @@ const stampChunk = (
 const leafAt = (s: Stamped, wx: number, wy: number, wz: number): number =>
   getLeafLocal(s.lv, wx - s.lv.originX, wy - s.lv.minY, wz - s.lv.originZ);
 
-const LEAF_NAMES: ReadonlySet<string> = new Set(TREE_LEAF_BLOCKS.map((b) => b.name));
-
-/** World cells a plan stamps, split into bark and leaf, keyed `x,y,z`. */
-const plannedCells = (plan: TreeStampPlan, e: WorldScatterInstance) => {
-  const [bx, gy, bz] = [Math.floor(e.position[0]), e.position[1], Math.floor(e.position[2])];
-  const bark = new Map<string, readonly [number, number, number]>();
-  const leaf = new Map<string, readonly [number, number, number]>();
-  const { cells, palette } = plan.variant;
-  for (let i = 0; i < cells.length; i += 4) {
-    const [dx, dz] = placeTreeOffset(plan, cells[i]!, cells[i + 2]!);
-    const p = [bx + dx, gy + plan.yEmbed + cells[i + 1]!, bz + dz] as const;
-    (LEAF_NAMES.has(palette[cells[i + 3]!]!) ? leaf : bark).set(p.join(','), p);
-  }
-  return { bark, leaf };
-};
-
-const inCore = (s: Stamped, wx: number, wz: number): boolean =>
-  wx >= s.vol.originX && wx < s.vol.originX + 64 && wz >= s.vol.originZ && wz < s.vol.originZ + 64;
-
-// 1. A grand oak on the 4-chunk corner stamps identically from every chunk across all four
-//    rotations x X-mirror: each planned leaf lands exactly once in its owning chunk (or yields to
-//    bark), no chunk holds a leaf the plan does not, and the one-block aprons agree with cores.
 const ORIGINS = [
   [-64, -64],
   [0, -64],
   [-64, 0],
   [0, 0],
 ] as const;
-/** Stamps one tree into all four chunks and proves seamless, plan-exact leaves and aprons. */
-const assertSeamless = (asset: string, bx: number, bz: number, minChunks: number): string => {
+
+const CATALOG_BARK_LAYERS = new Set(TREE_BARK_BLOCKS.map((b) => testLayer(b.side)));
+
+/** Stamps one tree into all four chunks and verifies trunk-chunk ownership, zero duplicate quads, and zero live bark voxels. */
+const assertSeamlessHierarchy = (asset: string, bx: number, bz: number): void => {
   const plan = planTreeStamp(base, asset, bx, bz)!;
-  const combo = `${plan.rotSteps}:${plan.mirrorX}`;
+  assert.ok(plan.variant.hierarchy, `${asset} uses TreeHierarchy`);
   const tree = treeAt(asset, bx, bz);
   const prod: WorldProduct = { ...base, scatters: [tree] };
-  const chunks = ORIGINS.map(([ox, oz]) => stampChunk(prod, ox, oz));
-  const { bark, leaf } = plannedCells(plan, tree);
-  const reach = new Set<number>();
-  for (const [wx, wy, wz] of leaf.values()) {
-    const owner = chunks.find((c) => inCore(c, wx, wz))!;
-    reach.add(chunks.indexOf(owner));
-    const solid = getLayerWorld(owner.vol, wx, wy, wz) >= 0;
-    assert.equal(leafAt(owner, wx, wy, wz) > 0, !solid, `${combo} leaf ${wx},${wy},${wz}`);
-  }
-  assert.ok(reach.size >= minChunks, `${asset} ${combo} crown straddles ${minChunks} chunks`);
-  const cells = [...leaf.values(), ...bark.values()];
+  const chunks = ORIGINS.map(([ox, oz]) => ({
+    ox,
+    oz,
+    stamped: stampChunk(prod, ox, oz),
+    lod0: buildVoxelRegionMesh(prod, ox, oz, 64, 1),
+    lod2: buildVoxelRegionMesh(prod, ox, oz, 64, 4, {
+      downsample: { mode: 'ceilMax', layerM: 4, baseStepM: 1 },
+    }),
+  }));
+  let woodOwners = 0;
+  let leafOwners = 0;
+  let shadeCount = 0;
   for (const c of chunks) {
-    for (const other of chunks) {
-      if (other === c) continue;
-      for (const [wx, wy, wz] of cells) {
-        if (!inCore(other, wx, wz) || inCore(c, wx, wz)) continue;
-        const [px, pz] = [wx - c.vol.originX, wz - c.vol.originZ];
-        if (px < -1 || px > 64 || pz < -1 || pz > 64) continue;
-        assert.equal(leafAt(c, wx, wy, wz), leafAt(other, wx, wy, wz), `${combo} apron leaf`);
-        assert.equal(
-          getLayerWorld(c.vol, wx, wy, wz),
-          getLayerWorld(other.vol, wx, wy, wz),
-          `${combo} apron bark ${wx},${wy},${wz}`,
-        );
-      }
+    // Zero live-tree bark voxels stamped into ChunkVoxelVolume.
+    for (let i = 0; i < c.stamped.vol.layers.length; i += 1) {
+      const layer = c.stamped.vol.layers[i]! - 1;
+      assert.equal(
+        CATALOG_BARK_LAYERS.has(layer),
+        false,
+        `${asset} must not stamp live bark voxel into ChunkVoxelVolume`,
+      );
     }
-    for (let i = 0; i < c.lv.cells.length; i += 1) {
-      if (c.lv.cells[i] === 0) continue;
-      const ly = i % c.lv.height;
-      const col = (i - ly) / c.lv.height;
-      const wx = (col % c.lv.stride) - 1 + c.lv.originX;
-      const wz = Math.floor(col / c.lv.stride) - 1 + c.lv.originZ;
-      assert.ok(leaf.has(`${wx},${ly + c.lv.minY},${wz}`), `${combo} no stray leaf`);
+    shadeCount += c.stamped.lv.count;
+    if (c.lod0.treeWood && c.lod0.treeWood.indices.length > 0) {
+      woodOwners += 1;
+      assert.ok(
+        c.lod2.treeWood && c.lod2.treeWood.indices.length > 0,
+        `${asset} owning chunk emits LOD2 wood reaching its crown`,
+      );
+      assert.ok(
+        c.lod0.treeWood.indices.length > c.lod2.treeWood.indices.length,
+        `${asset} LOD2 wood simplifies cleanly`,
+      );
+    }
+    if (c.lod0.leaves && c.lod0.leaves.indices.length > 0) {
+      leafOwners += 1;
+      assert.ok(
+        c.lod2.leaves && c.lod2.leaves.indices.length > 0,
+        `${asset} owning chunk emits LOD2 crown`,
+      );
     }
   }
-  return combo;
+  assert.equal(woodOwners, 1, `${asset} wood owned by exactly one chunk (zero seam duplicates)`);
+  assert.equal(leafOwners, 1, `${asset} crown owned by exactly one chunk (zero seam duplicates)`);
+  assert.ok(shadeCount > 0, `${asset} projects canopy shade into ChunkLeafVolume`);
 };
 
-const seenCombos = new Set<string>();
-for (let r = 0; r <= 4 && seenCombos.size < 8; r += 1) {
-  for (let bz = -1 - r; bz <= r && seenCombos.size < 8; bz += 1) {
-    for (let bx = -1 - r; bx <= r && seenCombos.size < 8; bx += 1) {
-      const plan = planTreeStamp(base, 'english_oak', bx, bz)!;
-      const combo = `${plan.rotSteps}:${plan.mirrorX}`;
-      if (!seenCombos.has(combo)) seenCombos.add(assertSeamless('english_oak', bx, bz, 4));
+// 1. Boundary-straddling oaks and wide-crown willows across the 4-chunk corner keep single-chunk
+//    wood+leaf ownership (zero duplicates) and continuous seeded yaw/scale variation.
+const yaws = new Set<number>();
+for (let bx = -2; bx <= 1; bx += 1) {
+  for (let bz = -2; bz <= 1; bz += 1) {
+    const plan = planTreeStamp(base, 'english_oak', bx, bz)!;
+    yaws.add(Math.round(plan.yawRad * 100));
+    if (bx >= -1 && bx <= 0 && bz >= -1 && bz <= 0) {
+      assertSeamlessHierarchy('english_oak', bx, bz);
     }
   }
 }
-assert.equal(seenCombos.size, 8, 'all 4 rotations x X-mirror exercised at the corner');
+assert.ok(yaws.size >= 12, `continuous yaw varies across adjacent placements (${yaws.size})`);
+assertSeamlessHierarchy('weeping_willow', 0, -1);
 
-// A widest-crown willow 8 blocks east of the x = 0 seam still reaches across it: only the
-// crown-wide index margin (`max(8, reach + 2)`) hands it to the western chunks.
-const farWillow = (() => {
-  for (let bz = -60; bz <= -4; bz += 1) {
-    const plan = planTreeStamp(base, 'weeping_willow', 8, bz)!;
-    const leaves = plannedCells(plan, treeAt('weeping_willow', 8, bz)).leaf.values();
-    if ([...leaves].some(([wx]) => wx < 0)) return bz;
-  }
-  throw new Error('no willow plan reaches across the seam');
-})();
-assertSeamless('weeping_willow', 8, farWillow, 2);
-
-// A post-compile hole cannot cause export to invent extra support voxels.
+// 2. A post-compile terrain hole is never overwritten with invented bark support voxels.
 const SLOPE_X = 20;
 const SLOPE_Z = -20;
 const slopeTree = treeAt('english_oak', SLOPE_X, SLOPE_Z);
 const slopeProd: WorldProduct = { ...base, scatters: [slopeTree] };
-const slopePlan = planTreeStamp(slopeProd, 'english_oak', SLOPE_X, SLOPE_Z)!;
 const gy = slopeTree.position[1];
 const slope = stampChunk(slopeProd, 0, -64, (vol) => {
-  for (let wz = SLOPE_Z - 9; wz <= SLOPE_Z + 9; wz += 1) {
-    for (let wx = SLOPE_X; wx <= SLOPE_X + 9; wx += 1) {
+  for (let wz = SLOPE_Z - 4; wz <= SLOPE_Z + 4; wz += 1) {
+    for (let wx = SLOPE_X; wx <= SLOPE_X + 4; wx += 1) {
       const cx = Math.floor((wx - vol.originX) / vol.stepM);
       const cz = Math.floor((wz - vol.originZ) / vol.stepM);
       for (let d = 1; d <= 3; d += 1) {
@@ -192,36 +171,29 @@ const slope = stampChunk(slopeProd, 0, -64, (vol) => {
     }
   }
 });
-const slopeBark = plannedCells(slopePlan, slopeTree).bark;
-let gaps = 0;
-for (const [wx, wy, wz] of slopeBark.values()) {
-  if (wx < SLOPE_X || wy > gy || wy < gy - 2 || slopeBark.has([wx, wy - 1, wz].join(','))) continue;
-  assert.ok(getLayerWorld(slope.vol, wx, wy - 1, wz) < 0, 'export must preserve the cleared cell');
-  gaps++;
-}
-assert.ok(gaps > 0);
-// 3. No clip: bark never overwrites architecture blocks, leaves never fill architecture or
-//    sub-voxel cells (walls, roofs, curbs, lamps).
+assert.ok(
+  getLayerWorld(slope.vol, SLOPE_X + 1, gy - 1, SLOPE_Z) < 0,
+  'export preserves cleared terrain cell without inventing voxel bark',
+);
+
+// 3. No clip: soft canopy shade never overwrites architecture blocks or sub-voxel cells.
 const clipTree = treeAt('english_oak', -20, 20);
 const clipProd: WorldProduct = { ...base, scatters: [clipTree] };
-const clipPlan = planTreeStamp(clipProd, 'english_oak', -20, 20)!;
-const clipCells = plannedCells(clipPlan, clipTree);
 const WALL = testLayer('arch_stone_brick');
-const walls = [...clipCells.bark.values()].filter((_, i) => i % 3 === 0);
-const roofs = [...clipCells.leaf.values()].filter((_, i) => i % 4 === 0);
-const lamps = [...clipCells.leaf.values()].filter((_, i) => i % 4 === 1);
+const clipY = clipTree.position[1];
 const clip = stampChunk(clipProd, -64, 0, (vol) => {
-  for (const [x, y, z] of [...walls, ...roofs]) setVoxelWorld(vol, x, y, z, WALL);
-  for (const [x, y, z] of lamps) addSubVoxelWorld(vol, x, y, z, 'lantern', WALL, 0);
+  for (let dy = 0; dy <= 10; dy += 1) setVoxelWorld(vol, -20, clipY + dy, 20, WALL);
+  addSubVoxelWorld(vol, -19, clipY + 6, 20, 'lantern', WALL, 0);
 });
-for (const [x, y, z] of [...walls, ...roofs]) {
-  assert.equal(getLayerWorld(clip.vol, x, y, z), WALL, `architecture at ${x},${y},${z} survives`);
-  assert.equal(leafAt(clip, x, y, z), 0, 'no leaf inside architecture');
+for (let dy = 0; dy <= 10; dy += 1) {
+  assert.equal(getLayerWorld(clip.vol, -20, clipY + dy, 20), WALL, 'architecture survives');
+  assert.equal(leafAt(clip, -20, clipY + dy, 20), 0, 'no canopy shade inside architecture');
 }
-for (const [x, y, z] of lamps) assert.equal(leafAt(clip, x, y, z), 0, 'no leaf in a sub-voxel');
-assert.ok(clip.lv.count > 0, 'the rest of the crown still stamps');
+assert.equal(leafAt(clip, -19, clipY + 6, 20), 0, 'no canopy shade in sub-voxel');
+assert.ok(clip.lv.count > 0, 'rest of canopy shade still projects');
 
-// 4. Tree GlbPerformanceKind budget: stamped catalog canopies keep LOD1 <= 0.60 of LOD0 leaves.
+// 4. Tree GlbPerformanceKind budget: catalog canopies keep LOD1 <= 0.60 of LOD0 leaves, and LOD2
+//    always keeps visible wood reaching the crown.
 const TREE_MAX_LOD1_RATIO = 0.6;
 const FOREST_SRC = `ashfox 1
 world tree_lod_probe {
@@ -235,19 +207,39 @@ const lod0 = buildVoxelRegionMesh(forest, -32, -32, 64, 1);
 const lod1 = buildVoxelRegionMesh(forest, -32, -32, 64, 2, {
   downsample: { mode: 'ceilMax', layerM: 2, baseStepM: 1 },
 });
+const lod2 = buildVoxelRegionMesh(forest, -32, -32, 64, 4, {
+  downsample: { mode: 'ceilMax', layerM: 4, baseStepM: 1 },
+});
 const t0 = (lod0.leaves?.indices.length ?? 0) / 3;
 const t1 = (lod1.leaves?.indices.length ?? 0) / 3;
-assert.ok(t0 > 0, 'forest chunk stamps catalog leaves');
+assert.ok(t0 > 0, 'forest chunk emits catalog leaves');
 assert.ok(t1 / t0 <= TREE_MAX_LOD1_RATIO, `LOD1/LOD0 leaf ratio ${(t1 / t0).toFixed(3)} <= 0.60`);
+assert.ok(
+  (lod0.treeWood?.indices.length ?? 0) > (lod1.treeWood?.indices.length ?? 0) &&
+    (lod1.treeWood?.indices.length ?? 0) > (lod2.treeWood?.indices.length ?? 0) &&
+    (lod2.treeWood?.indices.length ?? 0) > 0,
+  'tapered world tree wood simplifies monotonically across LOD0 -> LOD1 -> LOD2 without vanishing',
+);
 
-// 5. Cold/warm double compile: identical voxel and leaf bytes for the same chunk.
+// 5. Cold/warm double compile: identical voxel, shade, wood and leaf geometry for the same chunk.
 const digest = (s: Stamped): string =>
   crypto.createHash('sha256').update(s.vol.layers).update(s.lv.cells).digest('hex');
 const warm = compileTestWorld(parseWorldSource(FOREST_SRC, 'tree_lod_probe.ashfox'));
 assert.equal(digest(stampChunk(forest, -32, -32)), digest(stampChunk(warm, -32, -32)));
+const warmLod0 = buildVoxelRegionMesh(warm, -32, -32, 64, 1);
+assert.deepEqual(
+  lod0.treeWood?.positions,
+  warmLod0.treeWood?.positions,
+  'tree wood is deterministic',
+);
+assert.deepEqual(
+  lod0.leaves?.positions,
+  warmLod0.leaves?.positions,
+  'tree leaves are deterministic',
+);
 
 console.log(
-  `worldtreeseam: corner seams x8 transforms, slope roots, no-clip, LOD1 ${(t1 / t0).toFixed(3)} verified`,
+  `worldtreeseam: hierarchy ownership, zero live bark voxels, no-clip, LOD1 ${(t1 / t0).toFixed(3)} verified`,
 );
 
 import { worldLod0ColumnGrid } from '../../src/compiler/world/columnGrid';

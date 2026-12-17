@@ -1,5 +1,6 @@
 import { hash3d } from '../../../math/noise';
 import type { AuthoredCanopyLobe } from '../../tree/crownLobes';
+import type { AuthoredLimbSegment } from '../../tree/treeHierarchy';
 import { defaultBlock } from '../tiles/catalog';
 import type { BlockState } from '../../../project/structure/block';
 import { emptyCell, type GridState } from '../tiles/blocks';
@@ -64,6 +65,7 @@ export interface EvalState extends RoomIndex {
   readonly chimneyTops: IntVec3[];
   readonly intentionalBreaches: IntVec3[];
   readonly crownLobes: AuthoredCanopyLobe[];
+  readonly treeLimbs: AuthoredLimbSegment[];
   readonly interiorSpecs: {
     readonly ownerPath: string;
     readonly op: InteriorRoomOp;
@@ -162,6 +164,7 @@ export const createEvalState = (
     chimneyTops: [],
     intentionalBreaches: [],
     crownLobes: [],
+    treeLimbs: [],
     interiorSpecs: [],
     currentFloor: null,
     hasRoofTrim: false,
@@ -367,6 +370,11 @@ const applyFrameScalars = (
 
 export const applyFrame = (pt: IntVec3, frame: FrameTransform): IntVec3 =>
   applyFrameScalars(pt[0], pt[1], pt[2], frame);
+
+export const applyFrameFloat = (
+  pt: readonly [number, number, number],
+  frame: FrameTransform,
+): readonly [number, number, number] => applyFrameScalars(pt[0], pt[1], pt[2], frame);
 
 export const transformBlockState = (rawState: BlockState, frame: FrameTransform): BlockState =>
   turnState(frame.mirrorX ? reflectState(rawState, 'x') : rawState, frame.rotate);

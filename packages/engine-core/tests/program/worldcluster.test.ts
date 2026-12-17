@@ -1,5 +1,8 @@
 import { PlacementResolver, columnLevel } from '../../src/compiler/world/placement';
-import { planBlockStamp, placeTreeOffset } from '../../src/compiler/world/worldTreePlan';
+import { planBlockStamp } from '../../src/compiler/world/worldTreePlan';
+import { emitCrownClusterMesh } from '../../src/compiler/tree/crownClusterMesh';
+import { emitTreeWoodQuads } from '../../src/compiler/tree/treeWoodMesh';
+import { resolveWorldTreeHierarchy } from '../../src/export/targets/gltf/world/worldTreeResolve';
 import assert from 'node:assert/strict';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
@@ -93,29 +96,46 @@ const oakRing = makeClusterSource('radius = 5; count = 6; spacing = 5;', 30, 23)
 const crowded = compileTestWorld(parseWorldSource(oakRing, 'oak_ring.ashfox'));
 const tight = assertClusterBounds(crowded.scatters, 30, 5, 5);
 assert.ok(tight.seeds >= 2);
-assert.equal(tight.members, 0, 'overlapping mature crowns cannot share a voxel');
-// Independently intersect emitted voxel addresses, without the reservation index.
+assert.equal(tight.members, 0, 'overlapping mature crowns cannot share space');
+// Independently intersect emitted tree wood and crown geometry, without the reservation index.
 const ringGrid = new PlacementResolver(crowded.heightfield);
-const oakVoxels = (position: readonly [number, number, number]) => {
-  const plan = planBlockStamp(crowded, 'english_oak', position, 0, crowded.heightfield)!.stamp;
-  const cells = plan.variant.cells;
+const crownSpecies = () => ({
+  rect: [0, 0, 1, 1] as const,
+  meanLinearRgb: [0.2, 0.4, 0.2] as const,
+});
+const oakGeometryCells = (position: readonly [number, number, number]) => {
+  const planned = planBlockStamp(crowded, 'english_oak', position, 0, crowded.heightfield)!;
+  const hierarchy = resolveWorldTreeHierarchy(crowded, planned)!;
   const occupied = new Set<string>();
-  for (let i = 0; i < cells.length; i += 4) {
-    const y = cells[i + 1]! + plan.yEmbed;
-    if (y < 0) continue;
-    const [dx, dz] = placeTreeOffset(plan, cells[i]!, cells[i + 2]!);
-    occupied.add([position[0] + dx, position[1] + y, position[2] + dz].join(','));
+  const addPoint = (x: number, y: number, z: number) => {
+    if (y >= position[1]) occupied.add(`${Math.floor(x)},${Math.floor(y)},${Math.floor(z)}`);
+  };
+  emitTreeWoodQuads(hierarchy, { lod: 0, unitSquareUv: false, groundY: position[1] }, (_l, q) => {
+    addPoint(q.p0[0], q.p0[1], q.p0[2]);
+    addPoint(q.p1[0], q.p1[1], q.p1[2]);
+    addPoint(q.p2[0], q.p2[1], q.p2[2]);
+    addPoint(q.p3[0], q.p3[1], q.p3[2]);
+  });
+  const crown = emitCrownClusterMesh(hierarchy.lobes, {
+    lod: 0,
+    colorChannels: 4,
+    resolveSpecies: crownSpecies,
+  });
+  assert.ok(crown && crown.positions.length > 0, 'emitted oak crown has geometry');
+  for (let i = 0; i < crown.positions.length; i += 3) {
+    addPoint(crown.positions[i]!, crown.positions[i + 1]!, crown.positions[i + 2]!);
   }
+  assert.ok(occupied.size > 0, 'emitted oak geometry occupies above-ground space');
   return occupied;
 };
 for (const seed of crowded.scatters) {
-  const trunk = oakVoxels(seed.position);
+  const seedCells = oakGeometryCells(seed.position);
   for (const [dx, dz] of ringGrid.ringOffsets(5)) {
     const x = seed.position[0] + dx,
       z = seed.position[2] + dz;
-    const candidate = oakVoxels([x, columnLevel(crowded.heightfield, x, z), z]);
+    const candidate = oakGeometryCells([x, columnLevel(crowded.heightfield, x, z), z]);
     assert.ok(
-      [...candidate].some((key) => trunk.has(key)),
+      [...candidate].some((key) => seedCells.has(key)),
       'every five-metre candidate must physically intersect its seed',
     );
   }

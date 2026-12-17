@@ -160,9 +160,9 @@ structure live_tree_probe {
     birch = birch_log;
     leaf = oak_leaves;
   }
-  limb { from = (2b, 0b, 2b); to = (2b, 3b, 2b); radius = 0; block = oak; }
-  limb { from = (2b, 2b, 2b); to = (4b, 2b, 2b); radius = 0; block = spruce; }
-  limb { from = (2b, 2b, 2b); to = (0b, 2b, 2b); radius = 0; block = birch; }
+  limb { from = (2b, 0b, 2b); to = (2b, 3b, 2b); radius = 0.34; end_radius = 0.22; block = oak; }
+  limb { from = (2b, 2b, 2b); to = (4b, 2b, 2b); radius = 0.18; end_radius = 0.10; block = spruce; }
+  limb { from = (2b, 2b, 2b); to = (0b, 2b, 2b); radius = 0.18; end_radius = 0.10; block = birch; }
   set { at = (2b, 4b, 2b); block = leaf; }
 }`);
   for (const log of [

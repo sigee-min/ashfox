@@ -1,0 +1,149 @@
+ashfox 1
+// English oak: broad buttressed roots, gnarled tapered trunk, sweeping boughs and sub-metre twigs.
+structure english_oak {
+  import "std/world/tree/species" as species;
+  import "std/structure/tree/palette" as pal;
+
+  density = 1;
+  seed = 131;
+  size = (21b, 24b, 21b);
+  traits { tags = [tree, forest, oak]; }
+  origin_y = -2;
+
+  outputs = [glb, java_structure];
+
+  params {
+    use_mature = 1;
+    use_spreading = 0;
+    use_gnarled = 0;
+    use_tall = 0;
+    use_grand = 0;
+  }
+
+  export design mature {}
+  export design spreading { use_mature: int = 0; use_spreading: int = 1; }
+  export design gnarled { use_mature: int = 0; use_gnarled: int = 1; }
+  export design tall { use_mature: int = 0; use_tall: int = 1; }
+  export design grand_oak { use_mature: int = 0; use_grand: int = 1; }
+
+  palette {
+    bark = species.english_oak.block;
+    leaves = pal.Oak.leaves;
+  }
+
+  // Mature oak: ~16.5 m tall, ~12.4 m balanced domed crown.
+  repeat { axis = y; count = use_mature;
+    limb { from = (10b, -1.8b, 10b); to = (9.9b, 12.2b, 10.1b); mid = (9.8b, 5.2b, 10.1b); radius = 0.64; end_radius = 0.12; block = bark; }
+    limb { from = (9.92b, 1.05b, 10.04b); to = (12.0b, -0.45b, 10.65b); mid = (10.75b, 0.25b, 10.3b); radius = 0.34; end_radius = 0.08; block = bark; }
+    limb { from = (9.92b, 1.0b, 10.04b); to = (8.05b, -0.45b, 9.35b); mid = (9.15b, 0.22b, 9.75b); radius = 0.33; end_radius = 0.08; block = bark; }
+    limb { from = (9.92b, 1.0b, 10.04b); to = (10.5b, -0.45b, 12.1b); mid = (10.18b, 0.22b, 10.95b); radius = 0.32; end_radius = 0.075; block = bark; }
+    limb { from = (9.92b, 0.95b, 10.04b); to = (9.25b, -0.45b, 7.95b); mid = (9.62b, 0.2b, 9.1b); radius = 0.31; end_radius = 0.075; block = bark; }
+    limb { from = (9.8b, 5.4b, 10.1b); to = (14.4b, 10.4b, 11.4b); mid = (12.8b, 7.2b, 11.1b); radius = 0.32; end_radius = 0.1; block = bark; }
+    limb { from = (9.8b, 5.9b, 10.1b); to = (5.4b, 10.8b, 11.2b); mid = (6.9b, 7.7b, 11.0b); radius = 0.31; end_radius = 0.095; block = bark; }
+    limb { from = (9.82b, 6.4b, 10.1b); to = (9.2b, 11.4b, 5.7b); mid = (9.3b, 8.2b, 7.1b); radius = 0.29; end_radius = 0.095; block = bark; }
+    limb { from = (9.84b, 7.0b, 10.1b); to = (11.2b, 12.1b, 14.3b); mid = (10.7b, 8.9b, 12.9b); radius = 0.27; end_radius = 0.09; block = bark; }
+    limb { from = (9.86b, 8.8b, 10.1b); to = (10.7b, 14.2b, 9.4b); mid = (10.35b, 11.5b, 9.65b); radius = 0.2; end_radius = 0.075; block = bark; }
+    limb { from = (12.8b, 7.2b, 11.1b); to = (14.2b, 12.5b, 8.6b); radius = 0.13; end_radius = 0.05; block = bark; }
+    limb { from = (6.9b, 7.7b, 11.0b); to = (6.2b, 12.8b, 8.4b); radius = 0.13; end_radius = 0.05; block = bark; }
+    limb { from = (9.3b, 8.2b, 7.1b); to = (11.8b, 12.9b, 6.8b); radius = 0.12; end_radius = 0.048; block = bark; }
+    limb { from = (10.7b, 8.9b, 12.9b); to = (8.1b, 13.4b, 13.6b); radius = 0.12; end_radius = 0.048; block = bark; }
+    limb { from = (14.4b, 10.4b, 11.4b); to = (15.1b, 11.9b, 12.2b); radius = 0.08; end_radius = 0.036; block = bark; }
+    limb { from = (5.4b, 10.8b, 11.2b); to = (4.8b, 12.3b, 11.9b); radius = 0.078; end_radius = 0.035; block = bark; }
+    canopy { at = (13.3b, 10.8b, 11.0b); radii = (2.8, 2.5, 2.7); block = leaves; density = 84; hollow = 30; }
+    canopy { at = (6.4b, 11.2b, 10.8b); radii = (2.7, 2.5, 2.6); block = leaves; density = 83; hollow = 30; }
+    canopy { at = (9.6b, 11.8b, 6.8b); radii = (2.8, 2.4, 2.6); block = leaves; density = 84; hollow = 28; }
+    canopy { at = (10.7b, 12.2b, 13.3b); radii = (2.7, 2.4, 2.6); block = leaves; density = 83; hollow = 30; }
+    canopy { at = (10.1b, 13.8b, 9.9b); radii = (3.4, 2.7, 3.3); block = leaves; density = 86; hollow = 26; }
+  }
+
+  // Spreading oak: ~15.2 m tall, ~14.8 m wide low-forking pasture crown.
+  repeat { axis = y; count = use_spreading;
+    limb { from = (10b, -1.8b, 10b); to = (10.3b, 7.8b, 9.8b); mid = (10.2b, 3.6b, 9.9b); radius = 0.7; end_radius = 0.28; block = bark; }
+    limb { from = (10.1b, 1.6b, 9.95b); to = (12.9b, -0.35b, 10.4b); mid = (11.6b, 0.5b, 10.2b); radius = 0.4; end_radius = 0.12; block = bark; }
+    limb { from = (10.1b, 1.55b, 9.95b); to = (7.3b, -0.35b, 9.5b); mid = (8.6b, 0.48b, 9.7b); radius = 0.39; end_radius = 0.12; block = bark; }
+    limb { from = (10.1b, 1.5b, 9.95b); to = (9.6b, -0.35b, 12.8b); mid = (9.85b, 0.45b, 11.45b); radius = 0.38; end_radius = 0.11; block = bark; }
+    limb { from = (10.1b, 1.45b, 9.95b); to = (10.5b, -0.35b, 7.2b); mid = (10.3b, 0.42b, 8.5b); radius = 0.37; end_radius = 0.11; block = bark; }
+    limb { from = (10.22b, 4.6b, 9.88b); to = (15.8b, 8.8b, 11.2b); mid = (13.4b, 7.1b, 10.7b); radius = 0.38; end_radius = 0.13; block = bark; }
+    limb { from = (10.24b, 4.9b, 9.86b); to = (4.3b, 9.2b, 10.6b); mid = (6.9b, 7.4b, 10.3b); radius = 0.37; end_radius = 0.125; block = bark; }
+    limb { from = (10.26b, 5.4b, 9.84b); to = (8.8b, 9.8b, 4.5b); mid = (9.4b, 7.9b, 6.8b); radius = 0.34; end_radius = 0.12; block = bark; }
+    limb { from = (10.28b, 5.8b, 9.82b); to = (11.6b, 10.1b, 15.2b); mid = (11.0b, 8.3b, 12.8b); radius = 0.33; end_radius = 0.115; block = bark; }
+    limb { from = (10.3b, 6.8b, 9.8b); to = (9.7b, 12.4b, 10.4b); mid = (10.0b, 9.8b, 10.1b); radius = 0.25; end_radius = 0.09; block = bark; }
+    limb { from = (13.4b, 7.1b, 10.7b); to = (15.1b, 11.2b, 7.9b); radius = 0.15; end_radius = 0.055; block = bark; }
+    limb { from = (6.9b, 7.4b, 10.3b); to = (5.4b, 11.6b, 7.5b); radius = 0.15; end_radius = 0.055; block = bark; }
+    limb { from = (11.0b, 8.3b, 12.8b); to = (13.9b, 11.5b, 13.8b); radius = 0.14; end_radius = 0.05; block = bark; }
+    limb { from = (15.8b, 8.8b, 11.2b); to = (16.4b, 10.1b, 11.8b); radius = 0.085; end_radius = 0.038; block = bark; }
+    limb { from = (4.3b, 9.2b, 10.6b); to = (3.7b, 10.4b, 11.2b); radius = 0.082; end_radius = 0.036; block = bark; }
+    canopy { at = (14.4b, 9.4b, 10.9b); radii = (3.0, 2.4, 2.9); block = leaves; density = 84; hollow = 30; }
+    canopy { at = (5.5b, 9.8b, 10.2b); radii = (3.0, 2.4, 2.8); block = leaves; density = 84; hollow = 30; }
+    canopy { at = (9.2b, 10.3b, 5.8b); radii = (2.9, 2.3, 2.7); block = leaves; density = 83; hollow = 28; }
+    canopy { at = (11.4b, 10.6b, 14.1b); radii = (2.9, 2.3, 2.7); block = leaves; density = 83; hollow = 28; }
+    canopy { at = (10.0b, 12.4b, 10.1b); radii = (3.8, 2.6, 3.7); block = leaves; density = 85; hollow = 26; }
+  }
+
+  // Gnarled oak: ~14.8 m tall, twisted leaning stem and asymmetric mossy boughs.
+  repeat { axis = y; count = use_gnarled;
+    limb { from = (10b, -1.8b, 10b); to = (11.3b, 8.4b, 9.1b); mid = (10.9b, 3.8b, 9.4b); radius = 0.68; end_radius = 0.26; block = bark; }
+    limb { from = (10.3b, 1.6b, 9.8b); to = (12.8b, -0.35b, 11.4b); mid = (11.6b, 0.5b, 10.6b); radius = 0.39; end_radius = 0.12; block = bark; }
+    limb { from = (10.3b, 1.5b, 9.8b); to = (7.2b, -0.35b, 10.4b); mid = (8.6b, 0.45b, 10.1b); radius = 0.4; end_radius = 0.12; block = bark; }
+    limb { from = (10.3b, 1.45b, 9.8b); to = (9.8b, -0.35b, 7.1b); mid = (10.05b, 0.42b, 8.4b); radius = 0.36; end_radius = 0.11; block = bark; }
+    limb { from = (10.95b, 4.8b, 9.38b); to = (15.4b, 9.2b, 7.8b); mid = (13.6b, 6.7b, 8.4b); radius = 0.36; end_radius = 0.125; block = bark; }
+    limb { from = (11.05b, 5.4b, 9.3b); to = (5.8b, 9.8b, 11.4b); mid = (8.1b, 7.8b, 10.5b); radius = 0.34; end_radius = 0.12; block = bark; }
+    limb { from = (11.15b, 6.2b, 9.22b); to = (11.8b, 10.8b, 14.2b); mid = (11.5b, 8.8b, 12.1b); radius = 0.3; end_radius = 0.105; block = bark; }
+    limb { from = (11.3b, 7.2b, 9.1b); to = (8.9b, 12.4b, 7.2b); mid = (9.9b, 10.1b, 8.0b); radius = 0.25; end_radius = 0.09; block = bark; }
+    limb { from = (13.6b, 6.7b, 8.4b); to = (14.8b, 11.2b, 10.8b); radius = 0.14; end_radius = 0.052; block = bark; }
+    limb { from = (8.1b, 7.8b, 10.5b); to = (6.4b, 11.8b, 8.4b); radius = 0.135; end_radius = 0.05; block = bark; }
+    limb { from = (15.4b, 9.2b, 7.8b); to = (16.1b, 10.4b, 7.1b); radius = 0.08; end_radius = 0.036; block = bark; }
+    canopy { at = (14.2b, 9.6b, 8.4b); radii = (2.8, 2.3, 2.7); block = leaves; density = 82; hollow = 34; }
+    canopy { at = (6.8b, 10.4b, 10.8b); radii = (2.7, 2.4, 2.6); block = leaves; density = 82; hollow = 32; }
+    canopy { at = (11.6b, 11.1b, 13.0b); radii = (2.6, 2.3, 2.5); block = leaves; density = 83; hollow = 30; }
+    canopy { at = (9.8b, 12.2b, 8.6b); radii = (3.3, 2.5, 3.1); block = leaves; density = 84; hollow = 28; }
+  }
+
+  // Tall forest oak: ~19.5 m tall, long straight timber bole and lofty crown.
+  repeat { axis = y; count = use_tall;
+    limb { from = (10b, -1.8b, 10b); to = (9.85b, 12.8b, 10.15b); mid = (9.9b, 6.2b, 10.08b); radius = 0.62; end_radius = 0.22; block = bark; }
+    limb { from = (9.95b, 1.55b, 10.04b); to = (12.2b, -0.35b, 9.3b); mid = (11.1b, 0.45b, 9.65b); radius = 0.35; end_radius = 0.11; block = bark; }
+    limb { from = (9.95b, 1.5b, 10.04b); to = (7.8b, -0.35b, 10.7b); mid = (8.85b, 0.42b, 10.4b); radius = 0.34; end_radius = 0.11; block = bark; }
+    limb { from = (9.95b, 1.45b, 10.04b); to = (10.5b, -0.35b, 12.3b); mid = (10.22b, 0.4b, 11.2b); radius = 0.33; end_radius = 0.1; block = bark; }
+    limb { from = (9.95b, 1.4b, 10.04b); to = (9.4b, -0.35b, 7.8b); mid = (9.68b, 0.38b, 8.9b); radius = 0.32; end_radius = 0.1; block = bark; }
+    limb { from = (9.88b, 8.2b, 10.11b); to = (14.2b, 13.4b, 11.3b); mid = (12.3b, 11.0b, 10.8b); radius = 0.31; end_radius = 0.11; block = bark; }
+    limb { from = (9.87b, 8.8b, 10.12b); to = (5.7b, 13.9b, 9.0b); mid = (7.6b, 11.5b, 9.5b); radius = 0.3; end_radius = 0.105; block = bark; }
+    limb { from = (9.86b, 9.6b, 10.13b); to = (10.6b, 14.8b, 14.1b); mid = (10.3b, 12.4b, 12.3b); radius = 0.28; end_radius = 0.1; block = bark; }
+    limb { from = (9.86b, 10.2b, 10.14b); to = (9.3b, 15.2b, 6.0b); mid = (9.55b, 12.9b, 7.8b); radius = 0.27; end_radius = 0.095; block = bark; }
+    limb { from = (9.85b, 11.6b, 10.15b); to = (10.4b, 17.4b, 9.6b); mid = (10.15b, 14.6b, 9.85b); radius = 0.22; end_radius = 0.08; block = bark; }
+    limb { from = (12.3b, 11.0b, 10.8b); to = (13.8b, 15.6b, 8.4b); radius = 0.13; end_radius = 0.05; block = bark; }
+    limb { from = (7.6b, 11.5b, 9.5b); to = (6.6b, 16.0b, 12.1b); radius = 0.13; end_radius = 0.05; block = bark; }
+    canopy { at = (13.1b, 13.8b, 10.9b); radii = (2.7, 2.4, 2.6); block = leaves; density = 84; hollow = 28; }
+    canopy { at = (6.8b, 14.3b, 9.4b); radii = (2.7, 2.4, 2.6); block = leaves; density = 84; hollow = 28; }
+    canopy { at = (10.4b, 15.2b, 13.0b); radii = (2.6, 2.3, 2.6); block = leaves; density = 83; hollow = 28; }
+    canopy { at = (9.5b, 15.5b, 7.2b); radii = (2.6, 2.3, 2.6); block = leaves; density = 83; hollow = 28; }
+    canopy { at = (10.1b, 16.9b, 9.9b); radii = (3.3, 2.6, 3.2); block = leaves; density = 86; hollow = 24; }
+  }
+
+  // Grand oak: ~21.0 m tall, ~15.8 m monumental buttressed patriarch.
+  repeat { axis = y; count = use_grand;
+    limb { from = (10b, -1.8b, 10b); to = (9.8b, 12.4b, 10.15b); mid = (9.88b, 5.8b, 10.08b); radius = 0.84; end_radius = 0.3; block = bark; }
+    limb { from = (9.92b, 2.0b, 10.04b); to = (13.2b, -0.35b, 11.1b); mid = (11.7b, 0.65b, 10.6b); radius = 0.48; end_radius = 0.14; block = bark; }
+    limb { from = (9.92b, 1.95b, 10.04b); to = (6.9b, -0.35b, 9.0b); mid = (8.3b, 0.62b, 9.5b); radius = 0.47; end_radius = 0.14; block = bark; }
+    limb { from = (9.92b, 1.9b, 10.04b); to = (10.9b, -0.35b, 13.2b); mid = (10.45b, 0.58b, 11.7b); radius = 0.45; end_radius = 0.13; block = bark; }
+    limb { from = (9.92b, 1.85b, 10.04b); to = (9.0b, -0.35b, 6.9b); mid = (9.42b, 0.55b, 8.35b); radius = 0.44; end_radius = 0.13; block = bark; }
+    limb { from = (9.86b, 6.4b, 10.1b); to = (16.1b, 12.2b, 11.6b); mid = (13.4b, 9.6b, 11.0b); radius = 0.44; end_radius = 0.14; block = bark; }
+    limb { from = (9.85b, 6.9b, 10.11b); to = (3.9b, 12.6b, 10.8b); mid = (6.6b, 10.0b, 10.5b); radius = 0.43; end_radius = 0.14; block = bark; }
+    limb { from = (9.84b, 7.6b, 10.12b); to = (8.8b, 13.4b, 4.1b); mid = (9.25b, 10.8b, 6.8b); radius = 0.4; end_radius = 0.13; block = bark; }
+    limb { from = (9.83b, 8.2b, 10.13b); to = (11.4b, 13.8b, 15.9b); mid = (10.7b, 11.3b, 13.3b); radius = 0.39; end_radius = 0.13; block = bark; }
+    limb { from = (9.8b, 10.2b, 10.15b); to = (10.9b, 17.8b, 9.2b); mid = (10.4b, 14.2b, 9.65b); radius = 0.3; end_radius = 0.1; block = bark; }
+    limb { from = (13.4b, 9.6b, 11.0b); to = (15.4b, 15.0b, 8.2b); radius = 0.18; end_radius = 0.065; block = bark; }
+    limb { from = (6.6b, 10.0b, 10.5b); to = (5.0b, 15.4b, 7.8b); radius = 0.18; end_radius = 0.065; block = bark; }
+    limb { from = (9.25b, 10.8b, 6.8b); to = (12.4b, 15.8b, 5.8b); radius = 0.16; end_radius = 0.06; block = bark; }
+    limb { from = (10.7b, 11.3b, 13.3b); to = (7.6b, 16.0b, 14.6b); radius = 0.16; end_radius = 0.06; block = bark; }
+    limb { from = (16.1b, 12.2b, 11.6b); to = (16.8b, 13.6b, 12.3b); radius = 0.09; end_radius = 0.04; block = bark; }
+    limb { from = (3.9b, 12.6b, 10.8b); to = (3.2b, 14.0b, 11.4b); radius = 0.09; end_radius = 0.04; block = bark; }
+    canopy { at = (14.6b, 12.8b, 11.2b); radii = (3.3, 2.8, 3.2); block = leaves; density = 85; hollow = 28; }
+    canopy { at = (5.4b, 13.2b, 10.5b); radii = (3.3, 2.8, 3.1); block = leaves; density = 85; hollow = 28; }
+    canopy { at = (9.2b, 13.9b, 5.5b); radii = (3.2, 2.7, 3.0); block = leaves; density = 84; hollow = 28; }
+    canopy { at = (11.1b, 14.4b, 14.4b); radii = (3.2, 2.7, 3.0); block = leaves; density = 84; hollow = 28; }
+    canopy { at = (13.4b, 15.6b, 8.4b); radii = (2.8, 2.6, 2.7); block = leaves; density = 84; hollow = 26; }
+    canopy { at = (6.8b, 15.8b, 8.6b); radii = (2.8, 2.6, 2.7); block = leaves; density = 84; hollow = 26; }
+    canopy { at = (10.2b, 17.8b, 9.8b); radii = (3.8, 3.0, 3.7); block = leaves; density = 87; hollow = 24; }
+  }
+}

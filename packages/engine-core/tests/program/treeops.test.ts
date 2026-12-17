@@ -41,21 +41,24 @@ structure oak_test {
   ${body}
 }`;
 const TRUNK =
-  'limb { from = (7b, -2b, 7b); to = (7b, trunk_h, 7b); radius = 1; end_radius = 0; block = bark; }';
+  'limb { from = (7b, -2b, 7b); to = (7b, trunk_h, 7b); radius = 0.56; end_radius = 0.24; block = bark; }';
 const BOUGH =
-  'limb { from = (7b, 4b, 7b); to = (11b, 8b, 7b); mid = (10b, 5b, 7b); radius = 0; block = bark; }';
+  'limb { from = (7b, 4b, 7b); to = (11b, 8b, 7b); mid = (10b, 5b, 7b); radius = 0.22; end_radius = 0.08; block = bark; }';
+const TWIG =
+  'limb { from = (10b, 5b, 7b); to = (11.5b, 9.5b, 8.2b); radius = 0.08; end_radius = 0.032; block = bark; }';
 const CROWN =
   'canopy { at = (7b, crown_y, 7b); radii = (crown_r, 3, crown_r); block = leaves; density = 85; hollow = 40; }';
-const TREE_SRC = treeSource(`${TRUNK}\n  ${BOUGH}\n  ${CROWN}`);
+const TREE_SRC = treeSource(`${TRUNK}\n  ${BOUGH}\n  ${TWIG}\n  ${CROWN}`);
 const unitsOf = (src: string, file = FILE): Map<string, StructureSourceUnit> =>
   new Map([[file, parseStructureSource(src, file)]]);
 const compile = (src: string): StructureProduct =>
   compileStructureUnits(std, FILE, unitsOf(src), {}, relPosix);
-const voxelDigest = (p: StructureProduct): string => {
+const treeDigest = (p: StructureProduct): string => {
   assert.ok(p.grid.voxels instanceof Int32Array);
   return createHash('sha256')
     .update(Buffer.from(p.grid.voxels.buffer))
     .update(p.grid.states.map(literal).join('|'))
+    .update(JSON.stringify(p.grid.treeHierarchy ?? null))
     .digest('hex');
 };
 const stateAt = (p: StructureProduct, x: number, y: number, z: number): string => {
@@ -64,85 +67,96 @@ const stateAt = (p: StructureProduct, x: number, y: number, z: number): string =
   return v > 0 ? literal(p.grid.states[v]!) : 'minecraft:air';
 };
 const gateOf = (p: StructureProduct, id: string) => p.audit.hardGates.find((g) => g.id === id)!;
-// 1. role = tree + origin_y + limb + canopy compile, pass the tree profile, deterministically.
+const statureOf = (p: StructureProduct) =>
+  p.audit.pillars.flatMap((pillar) => pillar.metrics).find((metric) => metric.id === 'stature')!;
+
+// 1. role = tree + origin_y + tapered limb + canopy compile into one TreeHierarchy, deterministically.
 const product = compile(TREE_SRC);
 assert.equal(product.audit.profile, 'tree');
 assert.equal(product.audit.passed, true, JSON.stringify(product.audit.hardGates));
 assert.equal(product.grid.originY, -2);
 assert.deepEqual(product.grid.size, [15, 20, 15], 'origin_y extends the grid below ground');
-assert.equal(stateAt(product, 7, 0, 7), 'minecraft:oak_log[axis=y]', 'trunk reaches grid floor');
+assert.ok(product.grid.treeHierarchy, 'tree compiles continuous TreeHierarchy');
+assert.equal(
+  product.grid.voxels.some((v) => v > 0),
+  false,
+  'live tree hierarchy does not stamp solid blocks into grid.voxels',
+);
 for (const id of ['max_blank_exterior_wall', 'weatherproof_enclosure', 'roof_watertight']) {
   assert.equal(gateOf(product, id), undefined, `tree profile skips building gate ${id}`);
 }
-assert.equal(voxelDigest(compile(TREE_SRC)), voxelDigest(product), 'double compile is identical');
-// 2. limb: symmetric integer trunk cross-section around its axis, tapering toward `to`.
+assert.equal(treeDigest(compile(TREE_SRC)), treeDigest(product), 'double compile is identical');
+
+// 2. limb: continuous tapering centerline around its axis, tapering smoothly toward `to`.
 const trunkOnly = compile(treeSource(TRUNK, 'origin_y = -2;', BARK));
 assert.equal(trunkOnly.audit.profile, 'structure', 'non-tree roles keep the building profile');
-for (let y = 0; y < 12; y += 1) {
-  const ring = [
-    [8, 7],
-    [6, 7],
-    [7, 8],
-    [7, 6],
-  ].map(([x, z]) => stateAt(trunkOnly, x!, y, z!));
+const trunkLimb = trunkOnly.grid.treeHierarchy!.limbs[0]!;
+assert.ok(trunkLimb.samples.length >= 4, 'trunk samples continuous centerline');
+const aboveCollar = trunkLimb.samples.filter((s) => s.pos[1] >= 0.5);
+for (let i = 1; i < aboveCollar.length; i += 1) {
   assert.ok(
-    ring.every((s) => s === ring[0]),
-    `trunk ring at y=${y} is 4-fold symmetric`,
+    aboveCollar[i]!.radius < aboveCollar[i - 1]!.radius,
+    `trunk sample ${i} above collar tapers strictly`,
   );
 }
-assert.notEqual(stateAt(trunkOnly, 8, 0, 7), 'minecraft:air', 'radius 1 at the base');
-assert.equal(stateAt(trunkOnly, 8, 10, 7), 'minecraft:air', 'tapers to radius 0 at the top');
-assert.notEqual(stateAt(trunkOnly, 7, 10, 7), 'minecraft:air');
-// 3. canopy never overwrites bark: a canopy engulfing the trunk keeps every bark voxel.
-const engulfed = compile(
+assert.ok(
+  trunkLimb.samples[0]!.radius > trunkLimb.samples.at(-1)!.radius,
+  'trunk tapers base to tip',
+);
+assert.ok(Math.abs(trunkLimb.samples.at(-1)!.radius - 0.24) < 1e-4, 'tip radius preserved');
+
+// 3. Authored non-tree blocks survive in grid.voxels alongside tree hierarchy without overwrite.
+const withPlinth = compile(
   treeSource(
-    `${TRUNK}\n  canopy { at = (7b, 5b, 7b); radii = (5, 6, 5); block = leaves; density = 100; }`,
+    `${TRUNK}\n  ${BOUGH}\n  ${TWIG}\n  ${CROWN}\n  set { at = (2b, 0b, 2b); block = stone; }`,
   ),
 );
-const barkCount = (p: StructureProduct): number =>
-  [...p.grid.voxels].filter(
-    (v) => v > 0 && literal(p.grid.states[v]!).startsWith('minecraft:oak_log'),
-  ).length;
-assert.equal(barkCount(engulfed), barkCount(trunkOnly), 'canopy only fills air');
-assert.equal(stateAt(engulfed, 7, 5, 7), 'minecraft:oak_log[axis=y]');
-// 4. droop curtains hang below the crown rim; hollow carves interior negative space.
+assert.equal(stateAt(withPlinth, 2, 2, 2), 'minecraft:stone', 'non-tree block preserved in voxels');
+assert.equal(
+  gateOf(withPlinth, 'tree_species_states').passed,
+  false,
+  'tree profile flags off-catalog stone',
+);
+
+// 4. droop curtains & hollow metadata survive in TreeHierarchy and affect NBT rasterization.
 const weeping = compile(
   treeSource(
-    `${TRUNK}\n  canopy { at = (7b, 11b, 7b); radii = (6, 3, 6); block = leaves; droop = 5; }`,
+    `${TRUNK}\n  ${BOUGH}\n  canopy { at = (7b, 11b, 7b); radii = (5, 3, 5); block = leaves; droop = 5; }`,
   ),
 );
-const lowestLeafY = (p: StructureProduct): number => {
-  const [w, h, d] = p.grid.size;
-  for (let y = 0; y < h; y += 1) {
-    for (let i = y * w * d; i < (y + 1) * w * d; i += 1) {
-      const v = p.grid.voxels[i]!;
-      if (v > 0 && literal(p.grid.states[v]!).endsWith('_leaves')) return y;
-    }
-  }
-  return h;
-};
-assert.ok(lowestLeafY(weeping) < 13 - 3, 'droop curtains hang below the ellipsoid underside');
+assert.equal(weeping.grid.treeHierarchy!.lobes[0]!.droopM, 5, 'droopM stored on CrownLobe');
 const solid = compile(
-  treeSource(`${TRUNK}\n  canopy { at = (7b, 9b, 7b); radii = (5, 4, 5); block = leaves; }`),
+  treeSource(
+    `${TRUNK}\n  ${BOUGH}\n  canopy { at = (7b, 9b, 7b); radii = (5, 4, 5); block = leaves; }`,
+  ),
 );
 const hollow = compile(
   treeSource(
-    `${TRUNK}\n  canopy { at = (7b, 9b, 7b); radii = (5, 4, 5); block = leaves; hollow = 70; }`,
+    `${TRUNK}\n  ${BOUGH}\n  canopy { at = (7b, 9b, 7b); radii = (5, 4, 5); block = leaves; hollow = 70; }`,
   ),
 );
-const leafCount = (p: StructureProduct): number =>
-  [...p.grid.voxels].filter((v) => v > 0 && literal(p.grid.states[v]!).endsWith('_leaves')).length;
-assert.ok(leafCount(hollow) < leafCount(solid), 'hollow pockets remove interior leaves');
-// 5. designs: every own variant compiles into a distinct deterministic grid.
+const nbtLeafCount = (p: StructureProduct): number => {
+  const nbt = decodeStructureNbt(exportStructureNbt(p));
+  return nbt.blocks.filter((b) => nbt.palette[b.state]!.Name.endsWith('_leaves')).length;
+};
+assert.ok(
+  nbtLeafCount(hollow) < nbtLeafCount(solid),
+  'hollow pockets reduce NBT rasterized leaves',
+);
+
+// 5. designs: every own variant compiles into a distinct deterministic hierarchy.
 const variants = compileStructureDesignVariants(std, FILE, unitsOf(TREE_SRC), {}, relPosix);
 assert.deepEqual([...variants.keys()], ['young', 'mature']);
 const young = variants.get('young')!;
 const mature = variants.get('mature')!;
 assert.ok(young.audit.passed && mature.audit.passed);
-assert.notEqual(voxelDigest(young), voxelDigest(mature));
-assert.ok(leafCount(mature) > leafCount(young), 'derived crown_y and crown_r follow the design');
+assert.notEqual(treeDigest(young), treeDigest(mature));
+assert.ok(
+  mature.grid.treeHierarchy!.lobes[0]!.extent[0] > young.grid.treeHierarchy!.lobes[0]!.extent[0],
+  'derived crown_y and crown_r follow the design',
+);
 const again = compileStructureDesignVariants(std, FILE, unitsOf(TREE_SRC), {}, relPosix);
-assert.equal(voxelDigest(again.get('mature')!), voxelDigest(mature));
+assert.equal(treeDigest(again.get('mature')!), treeDigest(mature));
 assert.throws(
   () =>
     compileStructureDesignVariants(
@@ -154,107 +168,70 @@ assert.throws(
     ),
   /crown_q/,
 );
-// 6. tree audit fails closed when ungrounded, trunkless, canopy-less or off-catalog.
+
+// 6. tree audit fails closed on negative cases that used to score perfectly, and accepts valid leafless snags.
+// 6a. Box-only square chimney (no tapered limb hierarchy) MUST fail.
+const boxChimney = compile(
+  treeSource(`box { from = (6b, 0b, 6b); to = (8b, 8b, 8b); block = bark; }\n  ${CROWN}`),
+);
+assert.equal(boxChimney.audit.passed, false, 'box-only square chimney rejected');
+assert.equal(gateOf(boxChimney, 'tree_taper').passed, false);
+
+// 6b. Constant-radius untapered pole MUST fail.
+const untapered = compile(
+  treeSource(
+    `limb { from = (7b, -2b, 7b); to = (7b, 8b, 7b); radius = 0.55; end_radius = 0.55; block = bark; }\n  ${CROWN}`,
+  ),
+);
+assert.equal(untapered.audit.passed, false, 'untapered constant-radius trunk rejected');
+assert.equal(gateOf(untapered, 'tree_taper').passed, false);
+
+// 6c. Ungrounded tree (starts above ground) MUST fail.
 const floating = compile(
   treeSource(
-    `limb { from = (7b, 2b, 7b); to = (7b, 9b, 7b); radius = 1; block = bark; }\n  ${CROWN}`,
+    `limb { from = (7b, 2b, 7b); to = (7b, 9b, 7b); radius = 0.5; end_radius = 0.2; block = bark; }\n  ${CROWN}`,
   ),
 );
 assert.equal(floating.audit.passed, false);
 assert.equal(gateOf(floating, 'tree_grounded').passed, false);
-assert.equal(gateOf(floating, 'tree_connected').passed, false);
-const bare = compile(treeSource(TRUNK, undefined, BARK));
+
+// 6d. Detached limb & floating unattached crown MUST fail `tree_connected`.
+const detachedLimb = compile(
+  treeSource(
+    `${TRUNK}\n  limb { from = (13b, 6b, 13b); to = (14b, 8b, 13b); radius = 0.14; end_radius = 0.06; block = bark; }\n  ${CROWN}`,
+  ),
+);
+assert.equal(detachedLimb.audit.passed, false);
+assert.equal(gateOf(detachedLimb, 'tree_connected').passed, false);
+
+const floatingCrown = compile(
+  treeSource(
+    `limb { from = (7b, -2b, 7b); to = (7b, 4b, 7b); radius = 0.45; end_radius = 0.2; block = bark; }\n  canopy { at = (7b, 12b, 7b); radii = (2, 1.5, 2); block = leaves; density = 85; }`,
+  ),
+);
+assert.equal(floatingCrown.audit.passed, false);
+assert.equal(gateOf(floatingCrown, 'tree_connected').passed, false);
+
+// 6e. Bare living tree fails `tree_canopy`; trunkless leaves fail `tree_trunk_mass`.
+const bare = compile(treeSource(`${TRUNK}\n  ${BOUGH}`, undefined, BARK));
 assert.equal(gateOf(bare, 'tree_canopy').passed, false);
 const leavesOnly = compile(
   treeSource(CROWN.replace('crown_y', '3b'), undefined, 'leaves = oak_leaves;'),
 );
 assert.equal(gateOf(leavesOnly, 'tree_trunk_mass').passed, false);
-const stone = compile(
-  treeSource(`${TRUNK}\n  ${CROWN}\n  set { at = (0b, 0b, 0b); block = stone; }`),
+
+// 6f. Valid leafless deadwood snag (tapered trunk + forked limb + twig, zero lobes) PASSES.
+const snag = compile(
+  treeSource(`${TRUNK}\n  ${BOUGH}\n  ${TWIG}`, undefined, 'bark = deadwood_log;'),
 );
-assert.equal(gateOf(stone, 'tree_species_states').passed, false);
-const snag = compile(treeSource(TRUNK, undefined, 'bark = deadwood_log;'));
 assert.equal(gateOf(snag, 'tree_canopy').passed, true, 'all-deadwood snags may be leafless');
-// Distinct grounded trunks are one organism only if their occupied topology joins.
-// The 19-cell fixture joins its two trunks through a canopy, including a 3-axis diagonal.
-type TreeCell = readonly [number, number, number, 'bark' | 'leaves'];
-const joinedTrunks: readonly TreeCell[] = [
-  ...Array.from({ length: 5 }, (_, y): TreeCell => [4, y, 4, 'bark']),
-  ...Array.from({ length: 4 }, (_, y): TreeCell => [8, y, 8, 'bark']),
-  [4, 5, 4, 'leaves'],
-  [5, 5, 5, 'leaves'],
-  [6, 5, 6, 'leaves'],
-  [7, 5, 7, 'leaves'],
-  [8, 4, 8, 'leaves'],
-  [4, 6, 4, 'leaves'],
-  [3, 5, 4, 'leaves'],
-  [4, 5, 3, 'leaves'],
-  [8, 5, 9, 'leaves'],
-  [9, 4, 8, 'leaves'],
-];
-const compileCells = (cells: readonly TreeCell[], originY = -2, palette = BOTH): StructureProduct =>
-  compile(
-    treeSource(
-      cells
-        .map(([x, y, z, block]) => `set { at = (${x}b, ${y}b, ${z}b); block = ${block}; }`)
-        .join('\n') || 'carve { from = (0b, 0b, 0b); to = (0b, 0b, 0b); }',
-      `traits { tags = [tree]; } origin_y = ${originY};`,
-      palette,
-    ),
-  );
-const assertConnectivity = (cells: readonly TreeCell[], percent: number, passed: boolean): void => {
-  const p = compileCells(cells);
-  assert.equal(p.audit.metrics.blockCount, cells.length);
-  assert.equal(gateOf(p, 'tree_grounded').passed, true);
-  const connectivity = gateOf(p, 'tree_connected');
-  assert.equal(connectivity.passed, passed, connectivity.message);
-  assert.equal(
-    connectivity.message,
-    `${percent}% of voxels belong to the largest grounded component.`,
-  );
-  assert.equal(p.audit.passed, passed, JSON.stringify(p.audit.hardGates));
-};
-// Removing just the bridge leaves two individually grounded organisms (10 and 8 cells).
-assertConnectivity(
-  joinedTrunks.filter(([x]) => x !== 6),
-  56,
-  false,
+assert.equal(
+  snag.audit.passed,
+  true,
+  `valid leafless snag passes: ${JSON.stringify(snag.audit.hardGates)}`,
 );
-assertConnectivity(joinedTrunks, 100, true);
-// The tiny separate ground-contact component is visited first; the largest must win.
-const groundOutlier: TreeCell = [0, 0, 0, 'bark'];
-const floatingOutlier: TreeCell = [0, 10, 0, 'leaves'];
-for (const outlier of [groundOutlier, floatingOutlier]) {
-  assertConnectivity([outlier, ...joinedTrunks], 95, true); // 19/20: inclusive tolerance
-  assertConnectivity([outlier, ...joinedTrunks.slice(0, -1)], 95, false); // 18/19: rounds to 95%
-}
-// A large floating component cannot qualify even when a separate bark voxel touches ground.
-assertConnectivity(
-  [groundOutlier, ...joinedTrunks.map(([x, y, z, block]): TreeCell => [x, y + 4, z, block])],
-  5,
-  false,
-);
-// Stature counts occupied height from authored ground, not the buried grid floor.
-const statureOf = (p: StructureProduct) =>
-  p.audit.pillars.flatMap((pillar) => pillar.metrics).find((metric) => metric.id === 'stature')!;
-const shortTrunk: TreeCell = [4, 0, 4, 'bark'];
-const shortCells: readonly TreeCell[] = [shortTrunk, [4, 1, 4, 'leaves']];
-for (const originY of [0, -1, -12, -78]) {
-  const shortTree = compileCells(shortCells, originY);
-  assert.equal(statureOf(shortTree).value, 2);
-  assert.equal(statureOf(shortTree).score, 5);
-  assert.equal(gateOf(shortTree, 'tree_grounded').passed, true);
-  assert.equal(gateOf(shortTree, 'tree_connected').passed, true);
-  assert.equal(statureOf(compileCells([shortTrunk], originY, BARK)).value, 1);
-  assert.equal(statureOf(compileCells([], originY, '')).value, 0);
-  if (originY < 0) {
-    const rooted = compileCells([[4, -1, 4, 'bark'], ...shortCells], originY);
-    assert.deepEqual(statureOf(rooted), statureOf(shortTree));
-    assert.equal(gateOf(rooted, 'tree_connected').passed, true);
-    assert.equal(statureOf(compileCells([[4, -1, 4, 'bark']], originY, BARK)).value, 0);
-  }
-}
-// 7. Parser closed sets: bad attributes, positive origin_y and bad canopy ranges fail.
+
+// 7. Parser & op closed sets: bad attributes, positive origin_y, zero/negative radii and bad canopy ranges fail.
 assert.throws(
   () => parseStructureSource(treeSource(TRUNK, 'origin_y = 2;', BARK), FILE),
   /origin_y/,
@@ -263,11 +240,27 @@ assert.throws(
   () =>
     parseStructureSource(
       treeSource(
-        'limb { from = (0b, 0b, 0b); to = (0b, 1b, 0b); radius = 0; block = bark; twist = 1; }',
+        'limb { from = (0b, 0b, 0b); to = (0b, 1b, 0b); radius = 0.2; block = bark; twist = 1; }',
       ),
       FILE,
     ),
   /twist/,
+);
+assert.throws(
+  () =>
+    compile(
+      treeSource('limb { from = (7b, 0b, 7b); to = (7b, 4b, 7b); radius = 0; block = bark; }'),
+    ),
+  /radius/,
+);
+assert.throws(
+  () =>
+    compile(
+      treeSource(
+        'limb { from = (7b, 0b, 7b); to = (7b, 4b, 7b); radius = 0.4; end_radius = 0; block = bark; }',
+      ),
+    ),
+  /end_radius/,
 );
 assert.throws(
   () =>
@@ -278,6 +271,7 @@ assert.throws(
     ),
   /density/,
 );
+
 // 9. Design variants resolve imported design fields (in params and designs) before overriding.
 const RULES = './rules';
 const rulesSrc = `ashfox 1
@@ -308,42 +302,50 @@ const importedBase = compileStructureUnits(std, FILE, importedUnits, {}, relPosi
 const importedVariants = compileStructureDesignVariants(std, FILE, importedUnits, {}, relPosix);
 assert.deepEqual([...importedVariants.keys()], ['young', 'same']);
 assert.equal(
-  voxelDigest(importedVariants.get('same')!),
-  voxelDigest(importedBase),
+  treeDigest(importedVariants.get('same')!),
+  treeDigest(importedBase),
   'a design restating the base params compiles exactly like the base entry',
 );
 const importedYoung = importedVariants.get('young')!;
-assert.ok(leafCount(importedYoung) < leafCount(importedBase), 'imported crown_r = 3 applies');
-assert.equal(stateAt(importedYoung, 7, 7, 7), 'minecraft:oak_log[axis=y]', 'trunk_h = 5 applies');
-assert.ok(!stateAt(importedYoung, 7, 8, 7).startsWith('minecraft:oak_log'), 'trunk stops');
-// 10. Limb coordinates are bounded before rasterization: a huge span fails promptly.
+assert.ok(
+  importedYoung.grid.treeHierarchy!.lobes[0]!.extent[0] <
+    importedBase.grid.treeHierarchy!.lobes[0]!.extent[0],
+  'imported crown_r = 3 applies',
+);
+assert.ok(
+  importedYoung.grid.treeHierarchy!.limbs[0]!.samples.at(-1)!.pos[1] <
+    importedBase.grid.treeHierarchy!.limbs[0]!.samples.at(-1)!.pos[1],
+  'trunk_h = 5 applies',
+);
+
+// 10. Limb coordinates are bounded before sampling: a huge span fails promptly.
 const hugeStart = Date.now();
 assert.throws(
   () =>
     compile(
       treeSource(
-        `limb { from = (7b, -2b, 7b); to = (7b, 900000000b, 7b); mid = (900000000b, 5b, 7b); radius = 0; block = bark; }`,
+        `limb { from = (7b, -2b, 7b); to = (7b, 900000000b, 7b); mid = (900000000b, 5b, 7b); radius = 0.3; block = bark; }`,
       ),
     ),
   /out-of-bounds|outside grid/,
 );
 assert.ok(Date.now() - hugeStart < 2000, 'out-of-bounds limb rejects before path allocation');
+
 // 11. Curved limbs pass through the authored midpoint, deterministically.
 const ARC =
-  'limb { from = (2b, 2b, 5b); to = (8b, 2b, 5b); mid = (5b, 8b, 5b); radius = 0; block = bark; }';
+  'limb { from = (2b, 2b, 5b); to = (8b, 2b, 5b); mid = (5b, 8b, 5b); radius = 0.28; end_radius = 0.14; block = bark; }';
 const arc = compile(treeSource(ARC, undefined, BARK));
+const arcSamples = arc.grid.treeHierarchy!.limbs[0]!.samples;
 assert.ok(
-  stateAt(arc, 5, 10, 5).startsWith('minecraft:oak_log'),
-  'authored midpoint (5, 8, 5) is occupied (origin_y = -2)',
+  arcSamples.some((s) => Math.abs(s.pos[1] - 8.5) < 0.6),
+  'curved limb arches through authored midpoint height',
 );
-assert.ok(stateAt(arc, 2, 4, 5).startsWith('minecraft:oak_log'));
-assert.ok(stateAt(arc, 8, 4, 5).startsWith('minecraft:oak_log'));
-assert.equal(voxelDigest(compile(treeSource(ARC, undefined, BARK))), voxelDigest(arc));
+assert.equal(treeDigest(compile(treeSource(ARC, undefined, BARK))), treeDigest(arc));
 
 // 12. Ground contact is the authored y = 0 plane, not the buried grid floor.
 const buried = compile(
   treeSource(
-    `limb { from = (7b, -12b, 7b); to = (7b, trunk_h, 7b); radius = 1; end_radius = 0; block = bark; }\n  ${CROWN}`,
+    `limb { from = (7b, -12b, 7b); to = (7b, trunk_h, 7b); radius = 0.55; end_radius = 0.24; block = bark; }\n  ${BOUGH}\n  ${TWIG}\n  ${CROWN}`,
     'traits { tags = [tree]; } origin_y = -12;',
   ),
 );
@@ -351,31 +353,38 @@ assert.equal(buried.audit.passed, true, JSON.stringify(buried.audit.hardGates));
 assert.equal(gateOf(buried, 'tree_grounded').passed, true, 'buried roots cross authored y = 0');
 const underground = compile(
   treeSource(
-    'limb { from = (7b, -12b, 7b); to = (7b, -5b, 7b); radius = 1; block = bark; }\n  ' +
+    'limb { from = (7b, -12b, 7b); to = (7b, -5b, 7b); radius = 0.5; end_radius = 0.25; block = bark; }\n  ' +
       'canopy { at = (7b, -3b, 7b); radii = (3, 2, 3); block = leaves; }',
     'traits { tags = [tree]; } origin_y = -12;',
   ),
 );
 assert.equal(underground.audit.passed, false);
 assert.equal(gateOf(underground, 'tree_grounded').passed, false, 'underground-only tree fails');
-assert.equal(gateOf(underground, 'tree_connected').passed, false);
 assert.equal(statureOf(underground).value, 0);
 
-// 13. Default Java NBT maps Ashfox-only species states onto vanilla registry ids.
+// 13. Default Java NBT rasterizes TreeHierarchy and maps Ashfox-only species states onto vanilla ids.
 const willow = compile(
-  treeSource(`${TRUNK}\n  ${CROWN}`, undefined, 'bark = willow_log; leaves = willow_leaves;'),
+  treeSource(
+    `${TRUNK}\n  ${BOUGH}\n  ${CROWN}`,
+    undefined,
+    'bark = willow_log; leaves = willow_leaves;',
+  ),
 );
-const nbtNames = decodeStructureNbt(exportStructureNbt(willow)).palette.map((e) => e.Name);
+const willowNbt = decodeStructureNbt(exportStructureNbt(willow));
+const nbtNames = willowNbt.palette.map((e) => e.Name);
 assert.ok(nbtNames.includes('minecraft:mangrove_log'), nbtNames.join());
 assert.ok(nbtNames.includes('minecraft:mangrove_leaves'), nbtNames.join());
 assert.ok(!nbtNames.some((n) => n.includes('willow')), 'no Ashfox-only ids in Java NBT');
-const willowLog = decodeStructureNbt(exportStructureNbt(willow)).palette.find(
-  (e) => e.Name === 'minecraft:mangrove_log',
-);
+const willowLog = willowNbt.palette.find((e) => e.Name === 'minecraft:mangrove_log');
 assert.equal(willowLog?.Properties?.axis, 'y', 'block state properties survive the mapping');
 assert.ok(
   willow.grid.states.map(literal).includes('minecraft:willow_log[axis=y]'),
   'grid keeps the species',
+);
+assert.equal(
+  willow.grid.voxels.some((v) => v > 0),
+  false,
+  'NBT rasterization never feeds blocks back into live grid.voxels',
 );
 
 // 14. Workspace compilation exposes design variants under stable design keys.
@@ -408,13 +417,10 @@ assert.ok(workspace.ok, JSON.stringify(workspace));
 const treeProduct = workspace.ok ? workspace.products.find((x) => x.kind === 'structure') : null;
 assert.ok(treeProduct?.kind === 'structure');
 assert.deepEqual(Object.keys(treeProduct.variants), ['young', 'mature']);
-assert.equal(voxelDigest(treeProduct.variants.young!), voxelDigest(young));
-assert.equal(voxelDigest(treeProduct.variants.mature!), voxelDigest(mature));
-assert.notEqual(
-  voxelDigest(treeProduct.variants.young!),
-  voxelDigest(treeProduct.variants.mature!),
-);
-assert.equal(voxelDigest(treeProduct.structure), voxelDigest(product), 'base product unchanged');
+assert.equal(treeDigest(treeProduct.variants.young!), treeDigest(young));
+assert.equal(treeDigest(treeProduct.variants.mature!), treeDigest(mature));
+assert.notEqual(treeDigest(treeProduct.variants.young!), treeDigest(treeProduct.variants.mature!));
+assert.equal(treeDigest(treeProduct.structure), treeDigest(product), 'base product unchanged');
 
 // 8. Standalone cutout tree GLB: 0 validator issues, leaf pixels from leafBlockAtlas, stable bytes.
 const exportGlb = async (p: StructureProduct): Promise<Uint8Array> => {

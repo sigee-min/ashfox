@@ -12,6 +12,7 @@ interface CrownLobeGrid {
     readonly descriptor: { readonly foliage: boolean };
   }[];
   readonly crownLobes?: readonly AuthoredCanopyLobe[];
+  readonly treeHierarchy?: { readonly lobes: readonly CrownLobe[] };
 }
 
 export type Vec3Tuple = readonly [number, number, number];
@@ -42,6 +43,8 @@ export interface CrownLobe {
   readonly droopM: number;
   /** Optional branch-tip attachment anchor (consumed by #2618 branch hierarchy). */
   readonly attachPoint?: Vec3Tuple;
+  /** Optional parent limb id in the owning `TreeHierarchy` (`undefined` if unattached). */
+  readonly parentLimbId?: number;
 }
 
 /** Authored canopy lobe recorded during structure evaluation before voxel compaction. */
@@ -50,17 +53,25 @@ export interface AuthoredCanopyLobe {
   readonly extent: Vec3Tuple;
   readonly species: string;
   readonly density: number;
+  readonly hollow?: number;
   readonly droopM: number;
 }
+
+const quatFromYawY = (yawRad: number): QuatTuple => [
+  0,
+  Math.sin(yawRad * 0.5),
+  0,
+  Math.cos(yawRad * 0.5),
+];
 
 const quatFromEuler = (yaw: number, pitch: number, roll: number): QuatTuple => {
   const [cy, sy] = [Math.cos(yaw * 0.5), Math.sin(yaw * 0.5)];
   const [cp, sp] = [Math.cos(pitch * 0.5), Math.sin(pitch * 0.5)];
   const [cr, sr] = [Math.cos(roll * 0.5), Math.sin(roll * 0.5)];
   return [
-    sr * cp * cy - cr * sp * sy,
     cr * sp * cy + sr * cp * sy,
     cr * cp * sy - sr * sp * cy,
+    sr * cp * cy - cr * sp * sy,
     cr * cp * cy + sr * sp * sy,
   ];
 };
@@ -89,7 +100,7 @@ export const rotateVecByQuat = (v: Vec3Tuple, q: QuatTuple): Vec3Tuple => {
   ];
 };
 
-const seededLobeQuat = (seed: number, index: number): QuatTuple => {
+export const seededLobeQuat = (seed: number, index: number): QuatTuple => {
   const h = worldBlockHash(index, seed & 0xffff, (seed >>> 16) & 0xffff, 0x51a7);
   const yaw = ((h & 0xff) / 255) * Math.PI * 2;
   const pitch = (((h >>> 8) & 0xff) / 255 - 0.5) * 0.24;
@@ -289,6 +300,7 @@ export const extractStructureCrownLobes = (
   leafBlocks?: ReadonlyMap<string, string>,
   treeSeed?: number,
 ): readonly CrownLobe[] => {
+  if (grid.treeHierarchy) return grid.treeHierarchy.lobes;
   const authored = grid.crownLobes ?? [];
   const { authoredHits, buckets } = collectFoliageVoxels(grid, authored, leafBlocks);
   const treeId = treeSeed ?? worldBlockHash(grid.seed, grid.size[0], grid.size[2], 0x2617);
@@ -350,7 +362,40 @@ const rotateOffsetXZ = (
   return [mx, z];
 };
 
-/** Transforms one variant-space `CrownLobe` into world space for a placed tree/prop stamp. */
+/** Transforms one variant-space `CrownLobe` into world space with continuous yaw and scale. */
+export const transformLobeContinuous = (
+  lobe: CrownLobe,
+  wx: number,
+  groundY: number,
+  wz: number,
+  yEmbed: number,
+  yawRad: number,
+  scale: number,
+  mirrorX: boolean,
+  treeId: number,
+): CrownLobe => {
+  const c = Math.cos(yawRad);
+  const s = Math.sin(yawRad);
+  const xform = (pt: Vec3Tuple): Vec3Tuple => {
+    const sx = (mirrorX ? -pt[0] : pt[0]) * scale;
+    const sy = pt[1] * scale;
+    const sz = pt[2] * scale;
+    return [wx + sx * c + sz * s, groundY + yEmbed + sy, wz - sx * s + sz * c];
+  };
+  const yawQ = quatFromYawY(yawRad + (mirrorX ? Math.PI : 0));
+  return {
+    ...lobe,
+    center: xform(lobe.center),
+    extent: [lobe.extent[0] * scale, lobe.extent[1] * scale, lobe.extent[2] * scale],
+    orientation: mulQuat(yawQ, lobe.orientation),
+    treeId,
+    baseY: groundY,
+    droopM: lobe.droopM * scale,
+    ...(lobe.attachPoint ? { attachPoint: xform(lobe.attachPoint) } : {}),
+  };
+};
+
+/** Transforms one variant-space `CrownLobe` into world space for a placed natural prop stamp. */
 export const transformVariantLobeToWorld = (
   lobe: CrownLobe,
   wx: number,
@@ -366,7 +411,7 @@ export const transformVariantLobeToWorld = (
     rotSteps % 2 === 1
       ? [lobe.extent[2], lobe.extent[1], lobe.extent[0]]
       : [lobe.extent[0], lobe.extent[1], lobe.extent[2]];
-  const yawQ = quatFromEuler(-rotSteps * Math.PI * 0.5 + (mirrorX ? Math.PI : 0), 0, 0);
+  const yawQ = quatFromYawY(-rotSteps * Math.PI * 0.5 + (mirrorX ? Math.PI : 0));
   return {
     ...lobe,
     center: [wx + rx, groundY + yEmbed + lobe.center[1], wz + rz],

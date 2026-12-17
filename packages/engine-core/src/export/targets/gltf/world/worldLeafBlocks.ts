@@ -11,7 +11,6 @@ import {
 } from '../../../../compiler/tree/crownClusterMesh';
 import { transformVariantLobeToWorld, type CrownLobe } from '../../../../compiler/tree/crownLobes';
 import type { WorldProduct } from '../../../../compiler/world/contract';
-import { worldBlockHash } from '../../../../math/blockHash';
 import { srgbFromHex, toLinear } from '../../../../textures/colorSpace';
 import type { LinearVertexColors } from '../../../../textures/vertexColor';
 import type { GltfPrimitive } from '../contract';
@@ -29,6 +28,11 @@ import {
 } from './worldLeafVolume';
 import { sampleQuadLightBake, type LightBakeField } from './worldLightBake';
 import { getChunkBlockProps, type BlockPropEntry } from './worldTreeIndex';
+import {
+  isWorldPointOwnedByChunk,
+  resolveWorldTreeHierarchy,
+  worldTreeInstanceId,
+} from './worldTreeResolve';
 
 export interface LeafBlockMeshBuffer {
   readonly positions: number[];
@@ -225,6 +229,42 @@ const fallbackVariantLobes = (
   });
 };
 
+const appendEntryCrownLobes = (
+  product: WorldProduct,
+  entry: BlockPropEntry,
+  leafCodes: ReadonlyMap<string, number>,
+  originX: number,
+  originZ: number,
+  spanM: number,
+  half: number,
+  out: CrownLobe[],
+): void => {
+  if (entry.tree?.variant.hierarchy) {
+    if (!isWorldPointOwnedByChunk(entry.x, entry.z, originX, originZ, spanM, half)) return;
+    const worldHierarchy = resolveWorldTreeHierarchy(product, entry);
+    if (worldHierarchy) out.push(...worldHierarchy.lobes);
+    return;
+  }
+  const srcLobes = entry.stamp.variant.lobes ?? fallbackVariantLobes(entry, leafCodes);
+  if (srcLobes.length === 0) return;
+  const treeId = worldTreeInstanceId(product, entry.x, entry.groundY, entry.z);
+  for (const lobe of srcLobes) {
+    const worldLobe = transformVariantLobeToWorld(
+      lobe,
+      entry.x,
+      entry.groundY,
+      entry.z,
+      entry.stamp.yEmbed,
+      entry.stamp.rotSteps,
+      entry.stamp.mirrorX,
+      treeId,
+    );
+    if (isOwnedByChunk(worldLobe.center[0], worldLobe.center[2], originX, originZ, spanM, half)) {
+      out.push(worldLobe);
+    }
+  }
+};
+
 /**
  * Collects every world-space `CrownLobe` owned by chunk `[originX, originX + spanM) × [originZ, originZ + spanM)`.
  * Each lobe is owned by exactly one chunk (by its clamped center), eliminating seam duplicates and splits.
@@ -238,33 +278,10 @@ const collectChunkCrownLobes = (
   const entries = getChunkBlockProps(product, originX, originZ);
   if (entries.length === 0) return [];
   const half = product.heightfield.size * 0.5;
-  const worldSeed = product.source.terrain.seed;
   const leafCodes = sourceTable(product).leaves.codes;
   const out: CrownLobe[] = [];
   for (const e of entries) {
-    const srcLobes = e.stamp.variant.lobes ?? fallbackVariantLobes(e, leafCodes);
-    if (srcLobes.length === 0) continue;
-    const treeId = worldBlockHash(
-      Math.round(e.x * 2),
-      Math.round(e.groundY),
-      Math.round(e.z * 2),
-      worldSeed ^ 0x2617,
-    );
-    for (const lobe of srcLobes) {
-      const worldLobe = transformVariantLobeToWorld(
-        lobe,
-        e.x,
-        e.groundY,
-        e.z,
-        e.stamp.yEmbed,
-        e.stamp.rotSteps,
-        e.stamp.mirrorX,
-        treeId,
-      );
-      if (isOwnedByChunk(worldLobe.center[0], worldLobe.center[2], originX, originZ, spanM, half)) {
-        out.push(worldLobe);
-      }
-    }
+    appendEntryCrownLobes(product, e, leafCodes, originX, originZ, spanM, half, out);
   }
   return out;
 };

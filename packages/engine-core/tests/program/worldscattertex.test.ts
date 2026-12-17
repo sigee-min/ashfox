@@ -101,6 +101,7 @@ const verifyChunkMeshes = (
     const isLeafMesh = Boolean(mesh.name?.endsWith('_leaves'));
     const isLod0 =
       mesh.name === lod0Base ||
+      mesh.name === `${lod0Base}_wood` ||
       mesh.name === `${lod0Base}_water` ||
       mesh.name === `${lod0Base}_flora` ||
       mesh.name === `${lod0Base}_leaves` ||
