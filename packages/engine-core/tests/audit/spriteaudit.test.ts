@@ -9,9 +9,8 @@ import {
 } from '../../src/index';
 import { createCanonicalTextureRaster } from '../../src/textures/textureRecipe/raster';
 import { decodePngBytesRgba } from '../../src/audit/raster/pngDecode';
-import { paintSpriteStages } from '../../src/compiler/sprite/paint';
-import { buildMaterialRamps } from '../../src/compiler/sprite/ramp';
-import { beginClipLayer, createTelemetryDraft } from '../../src/compiler/sprite/track';
+import { beginClipLayer, createTelemetryDraft } from '../../src/compiler/sprite/contract';
+import { buildMaterialRamps, paintSpriteStages } from '../../src/compiler/sprite/raster';
 import {
   DISABLED_GRAIN,
   type SpriteDocument,

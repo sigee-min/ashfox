@@ -17,7 +17,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { type CameraPresetId } from '../../../../packages/library/sdk/spec/camera';
 import { type LookPresetId } from '../../../../packages/library/sdk/spec/look';
-import { createCameraResolver } from '../../src/compiler/camera/resolve';
+import { createCameraResolver } from '../../src/compiler/camera/views';
 import { resolveLook } from '../../src/compiler/look/resolve';
 import { presetDesignName } from '../../src/compiler/presetDesignName';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';

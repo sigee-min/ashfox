@@ -1,8 +1,7 @@
 import { evaluateSpriteQuality } from './evaluate';
 import type { SpriteAuditReport } from './contract';
-import { blendPixelOver } from '../../compiler/sprite/alpha';
 import type { SpriteProduct } from '../../compiler/sprite/contract';
-import { createCanonicalRaster } from '../../compiler/sprite/raster';
+import { blendPixelOver, createCanonicalRaster } from '../../compiler/sprite/raster';
 import { relativeLuminance } from '../../textures/oklch';
 import {
   drawBadgeRgba,

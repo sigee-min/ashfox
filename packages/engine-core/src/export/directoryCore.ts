@@ -1,9 +1,12 @@
 import {
   compileNonWorldDirectoryWorkspace,
-  type DirectoryCompilationOf,
   type NonWorldDirectoryProduct as Product,
-} from '../compiler/directory/compileCore';
-import { compileFailure, type EntryProductBase } from '../compiler/directory/registry';
+} from '../compiler/directory/compile';
+import {
+  compileFailure,
+  type DirectoryCompilationOf,
+  type EntryProductBase,
+} from '../compiler/directory/workspace';
 import { emitVfxGlb } from './targets/gltf/vfx/vfxGltf';
 
 type Vfx = Extract<Product, { kind: 'vfx' }>;

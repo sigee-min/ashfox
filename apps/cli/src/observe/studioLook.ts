@@ -1,7 +1,7 @@
 import { loadBundledStdLibrary } from '@ashfox/asset-build';
 import { virtualLibrarySpecifierFromPath } from '@ashfox/engine-core/exports/std';
 import { standardPath } from '../../../../packages/engine-core/src/project/stdlib/defaults';
-import { createCameraResolver } from '../../../../packages/engine-core/src/compiler/camera/resolve';
+import { createCameraResolver } from '../../../../packages/engine-core/src/compiler/camera/views';
 import { createPresetLookResolver } from '../../../../packages/engine-core/src/compiler/look/resolve';
 import type { ResolvedLook } from '../../../../packages/library/sdk/spec/look';
 import {

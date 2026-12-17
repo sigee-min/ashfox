@@ -1,7 +1,7 @@
 import { diningSeats, socketModel } from '../support/facing';
 import { houseFiles, rotations } from './snapshothouse';
-import { createDirectoryWorkspaceCache } from '../../src/compiler/directory/cache';
-import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
+import { createDirectoryWorkspaceCache } from '../../src/compiler/directory/workspace';
+import { compileDirectoryStructure } from '../../src/compiler/directory/models';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { cell } from '../support/blocks';
 import { exportStructureNbt } from '../../src/export/minecraft/nbt';

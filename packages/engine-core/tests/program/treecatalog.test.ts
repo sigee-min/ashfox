@@ -14,7 +14,7 @@ import {
   type StructureProduct,
 } from '../../src/index';
 import { evaluateGlbPerformance } from '../../src/audit/model/performance';
-import { assertSourceBudget } from '../../src/compiler/directory/checks';
+import { assertSourceBudget } from '../../src/compiler/directory/workspace';
 import { barkBlocks as TREE_BARK_BLOCKS } from '../support/blocks';
 import { TREE_SCALE_TIERS, type TreeSpeciesId } from '../../src/compiler/world/treeCatalog';
 import { leafSpecies } from '../support/atlas';

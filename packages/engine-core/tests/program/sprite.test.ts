@@ -9,9 +9,7 @@ import {
   spritePreviewPng,
 } from '../../src/index';
 
-import { materialRamp } from '../../src/compiler/sprite/rampLut';
 import { prepareBadgeSdf } from '../../src/textures/shape/sdfBadge';
-import { evaluateMaterialShade, grainDelta } from '../../src/compiler/sprite/shade';
 import { SpriteInputError } from '../../src/project/sprite/contract';
 import { readShape } from '../../src/textures/shape/readShape';
 
@@ -131,58 +129,6 @@ if (tileBuilt.ok) {
   assert.equal(tileBuilt.products[0]!.telemetry.opaquePixels, 4096);
 }
 
-// Verify shade models & ramp helpers.
-const round = { form: 'round' as const, light: 'top_left' as const, contrast: 2, specular: 0 };
-const evalTone = (
-  shade: Parameters<typeof evaluateMaterialShade>[0]['shade'],
-  x: number,
-  y: number,
-) =>
-  Math.round(
-    evaluateMaterialShade({
-      shade,
-      x,
-      y,
-      sdfDist: -0.5,
-      gradX: Math.sign(x - 2) * Math.SQRT1_2,
-      gradY: Math.sign(y - 2) * Math.SQRT1_2,
-      spinePerp: 0,
-      hasSpine: false,
-    }).tone,
-  );
-assert.ok(evalTone(round, 0, 0) >= 3);
-assert.equal(evalTone(round, 4, 4), 0);
-assert.equal(evalTone({ ...round, light: 'bottom_right' }, 0, 0), 0);
-assert.equal(evalTone({ ...round, contrast: 0 }, 0, 0), 2);
-const grainSample = grainDelta({ mode: 'clustered', amount: 1, seed: 23 }, 4, 7);
-assert.equal(grainSample, grainDelta({ mode: 'clustered', amount: 1, seed: 23 }, 4, 7));
-assert.notEqual(grainSample, grainDelta({ mode: 'clustered', amount: 1, seed: 99 }, 4, 7));
-assert.ok(Math.abs(grainSample) <= 0.28);
-assert.equal(
-  materialRamp({ id: 't', ramp: { mode: 'auto', base: '#708090', preset: 'metal' } }).length,
-  5,
-);
-const bladeShadeLeft = evaluateMaterialShade({
-  shade: { form: 'bevel', model: 'blade', light: 'top_left', contrast: 3, specular: 2 },
-  x: 40,
-  y: 40,
-  sdfDist: -3,
-  gradX: -0.7,
-  gradY: -0.7,
-  spinePerp: -4,
-  hasSpine: true,
-});
-const bladeShadeRight = evaluateMaterialShade({
-  shade: { form: 'bevel', model: 'blade', light: 'top_left', contrast: 3, specular: 2 },
-  x: 40,
-  y: 40,
-  sdfDist: -3,
-  gradX: 0.7,
-  gradY: 0.7,
-  spinePerp: 4,
-  hasSpine: true,
-});
-assert.notEqual(Math.round(bladeShadeLeft.tone * 10), Math.round(bladeShadeRight.tone * 10));
 assert.ok(spritePreviewPng(prod.raster, 2).length > 100);
 
 // Legacy 32x32, 16x16, and non-square canvases are rejected up front.

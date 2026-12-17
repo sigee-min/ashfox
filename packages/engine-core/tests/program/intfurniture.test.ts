@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { buildStructureGlbBytes } from '../../src';
-import { compileFailure } from '../../src/compiler/directory/registry';
+import { compileFailure } from '../../src/compiler/directory/workspace';
 import { buildStandaloneWorkspace } from '../../src/project/directory/slice';
 import { withNodeBytes } from '../export/hashguard';
 import { compileDirectoryWorkspace } from '../support/camera';

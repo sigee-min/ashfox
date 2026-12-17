@@ -60,3 +60,35 @@ export interface SpriteProduct {
 export type SpriteBuild =
   | { readonly ok: true; readonly sourceHash: string; readonly products: readonly SpriteProduct[] }
   | { readonly ok: false; readonly diagnostics: readonly SpriteDiagnostic[] };
+
+export interface TelemetryDraft {
+  readonly cells: ({ material: string; usedPattern: boolean } | null | undefined)[];
+  outlinePixels: number;
+  hasRimHighlight: boolean;
+  clipLayerCount: number;
+  clipOverflowCount: number;
+}
+
+export const SDF_EDGE_BAND = 1.5;
+
+export const createTelemetryDraft = (): TelemetryDraft => ({
+  cells: [],
+  outlinePixels: 0,
+  hasRimHighlight: false,
+  clipLayerCount: 0,
+  clipOverflowCount: 0,
+});
+
+export const beginClipLayer = (
+  telemetry: TelemetryDraft,
+  clipField: Float32Array | null,
+  inset: number,
+): ((idx: number, coverage: number) => void) | null => {
+  if (!clipField) return null;
+  telemetry.clipLayerCount += 1;
+  return (idx: number, coverage: number): void => {
+    if (coverage > 0.05 && clipField[idx]! + inset > SDF_EDGE_BAND) {
+      telemetry.clipOverflowCount += 1;
+    }
+  };
+};

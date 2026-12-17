@@ -1,6 +1,6 @@
 export * from './domainsCore';
 export { type TreeSpeciesId, type TreeSpeciesMeta } from '../compiler/world/treeCatalog';
-export { prepareWorldWorkspaceEntry } from '../compiler/directory/compile';
+export { prepareWorldWorkspaceEntry } from '../compiler/directory/compileWorld';
 export { resolveWorldStructures } from '../compiler/directory/world';
 export { compileWorld, type WorldProduct, type WorldStructureCatalog } from '../compiler/world';
 export { buildUrbanNightLight } from '../compiler/world/fixtureLights';

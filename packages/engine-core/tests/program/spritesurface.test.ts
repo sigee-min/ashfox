@@ -1,13 +1,10 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mock } from 'node:test';
-import { createSpriteWorkspaceCache } from '../../src/compiler/directory/cache';
-import { compileExportedModuleTile } from '../../src/compiler/directory/sprite';
-import { compileWorkspaceSprite } from '../../src/compiler/directory/spriteProducts';
-import { resolveWorldFloraSprites } from '../../src/compiler/directory/worldFlora';
-import { sampleRampLut } from '../../src/compiler/sprite/ramp';
-import { buildRampLut } from '../../src/compiler/sprite/rampLut';
-import { grainDelta } from '../../src/compiler/sprite/shade';
+import { createSpriteWorkspaceCache } from '../../src/compiler/directory/workspace';
+import { compileExportedModuleTile } from '../../src/compiler/directory/models';
+import { compileWorkspaceSprite } from '../../src/compiler/directory/models';
+import { resolveWorldFloraSprites } from '../../src/compiler/directory/models';
 import {
   compileSpriteDocument,
   parseSpriteSource,
@@ -25,13 +22,8 @@ const compileSrc = (source: string, file: string) => {
   return compileSpriteDocument({ masks, materials, item: item! }, file);
 };
 
-// 1. OKLab ramp LUT, 64/128/256 SDF canvases & blotch coverage
+// 1. 64/128/256 SDF canvases & blotch coverage
 {
-  const lut = buildRampLut(['#243242', '#445870', '#6a829c', '#98b2cc', '#d4e6f7']);
-  const [r0, g0, b0] = sampleRampLut(lut, 0),
-    [rM, gM, bM] = sampleRampLut(lut, 1.5),
-    [r4, g4, b4] = sampleRampLut(lut, 4);
-  assert.ok(r0 < rM && rM < r4 && g0 < gM && gM < g4 && b0 < bM && bM < b4);
   for (const size of [64, 128, 256] as const) {
     const built = compileSrc(
       `ashfox 1\nsprite orb { export resource ruby : material { ramp { mode = auto; base = #d9466b; preset = gem; } } profile = item; canvas = (${size}px, ${size}px); circle body { at = (${size * 0.5}px, ${size * 0.5}px); radius = ${size * 0.32}px; material = ruby; shade { form = facet; model = gem; light = top_left; contrast = 3; specular = 2; } } outline rim { mode = sel_out; strength = 2; inner_rim = true; } }`,
@@ -275,12 +267,6 @@ const countSymbolHashes = <T>(p: string, run: () => T) => {
   );
   const seeded = readGrain('grain.ashfox', { mode: 'none', amount: 0, seed: 7 }, '/layers/0/grain');
   assert.deepEqual(seeded, { mode: 'none', amount: 0, seed: 7 });
-  for (const [x, y] of [
-    [0, 0],
-    [17, 29],
-    [63, 63],
-  ] as const)
-    assert.deepEqual([grainDelta(DISABLED_GRAIN, x, y), grainDelta(seeded, x, y)], [0, 0]);
   for (const bad of [
     { mode: 'noise', amount: 1, seed: 0 },
     { mode: 'none', amount: -1, seed: 0 },

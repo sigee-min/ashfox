@@ -21,9 +21,9 @@ import {
   readResolvedCamera,
 } from '../../../../packages/library/sdk/spec/camera';
 import { readWorldManifest } from '../../../../packages/library/sdk/spec/worldManifest';
-import { createCameraLookup } from '../../src/compiler/directory/resources';
+import { createCameraLookup } from '../../src/compiler/directory/workspace';
 import { resolveLook } from '../../src/compiler/look/resolve';
-import { createCameraResolver } from '../../src/compiler/camera/resolve';
+import { createCameraResolver } from '../../src/compiler/camera/views';
 import { resolveCameraViews, resolveWorldCameraViews } from '../../src/compiler/camera/views';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
 import { parseWorldSource } from '../../src/project/world';

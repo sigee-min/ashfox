@@ -5,7 +5,7 @@ import { loadStdLibsCached } from './stdlibs';
 import { cameraSpec, lookSpec, INDEX_SOURCE, STD_INDEX } from './defaults';
 import { compileDirectoryWorkspace as compile } from '../../src/exports/workspace';
 import type { DirectoryFile } from '../../src/project/directory/contract';
-import { createCameraResolver } from '../../src/compiler/camera/resolve';
+import { createCameraResolver } from '../../src/compiler/camera/views';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import type { AshfoxSettingsOverride } from '../../src/settings';
 
@@ -69,7 +69,7 @@ export const compileEntries = (
   return compile(cfg, files, libraries);
 };
 
-const cameraModule: typeof import('../../src/compiler/camera/resolve') = require('../../src/compiler/camera/resolve');
+const cameraModule: typeof import('../../src/compiler/camera/views') = require('../../src/compiler/camera/views');
 
 export const countResolvers = <T>(run: () => T, expected: number): T => {
   const create = cameraModule.createCameraResolver;

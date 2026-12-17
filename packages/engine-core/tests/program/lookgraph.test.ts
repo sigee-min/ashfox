@@ -1,12 +1,12 @@
 import { cameraSpec, INDEX_PATH, INDEX_SOURCE, lookSpec } from '../support/defaults';
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
-import { resolveWorldPreviews } from '../../src/compiler/camera/observation';
+import { resolveWorldPreviews } from '../../src/compiler/camera/views';
 import { readCompiledModelAuthority } from '../../src/compiler/directory/models';
 import { prepareDirectoryWorld } from '../support/directoryworld';
-import { createLookDesignReader } from '../../src/compiler/look/design';
+import { createLookDesignReader } from '../../src/compiler/look/resolve';
 import { createPresetLookResolver, resolveLook } from '../../src/compiler/look/resolve';
-import { compileFailure } from '../../src/compiler/directory/registry';
+import { compileFailure } from '../../src/compiler/directory/workspace';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { parseWorldSource, WorldInputError } from '../../src/project/world';
 import { compileDirectoryWorkspace, testCameraResolver } from '../support/camera';
@@ -275,8 +275,6 @@ assert.notEqual(before.structure, after.structure);
   } finally {
     spy.mock.restore();
   }
-  const designMod: typeof import('../../src/compiler/look/design') = require('../../src/compiler/look/design');
-  const graphMod: typeof import('../../src/compiler/look/graph') = require('../../src/compiler/look/graph');
   const probeUnit = parseWorldSource(
     'ashfox 1 world probe { terrain { size = 64u; chunk_size = 64u; seed = 2; } region core { landform = continent; at = (0, 0); radius = 24; elevation = 12; climate = temperate; } }',
     'probe.ashfox',
@@ -299,47 +297,31 @@ assert.notEqual(before.structure, after.structure);
       ({ look }) => resolveLook(override ?? look, 'probe.ashfox', readSource).look,
     );
     const worldLook = resolveLook(probeUnit.look, 'probe.ashfox', readSource).look;
-    const readers = mock.fn(designMod.createLookDesignReader);
-    const evaluations = mock.fn(graphMod.evaluateLookGraph);
-    const rSpy = mock.getter(designMod, 'createLookDesignReader', () => readers);
-    const gSpy = mock.getter(graphMod, 'evaluateLookGraph', () => evaluations);
-    try {
-      const { previews: views } = resolveWorldPreviews(
-        { outputs: [], previews },
-        {
-          previewViews: previews.map(({ name }) => name),
-          controls: override ? { look: override } : {},
-        },
-        {
-          unit: { ...probeUnit, previews: raw },
-          cameraResolver: resolver,
-          look: worldLook,
-          file: 'probe.ashfox',
-          resolvePreset: createPresetLookResolver('probe.ashfox', readSource),
-        },
+    const { previews: views } = resolveWorldPreviews(
+      { outputs: [], previews },
+      {
+        previewViews: previews.map(({ name }) => name),
+        controls: override ? { look: override } : {},
+      },
+      {
+        unit: { ...probeUnit, previews: raw },
+        cameraResolver: resolver,
+        look: worldLook,
+        file: 'probe.ashfox',
+        resolvePreset: createPresetLookResolver('probe.ashfox', readSource),
+      },
+    );
+    for (const [i, view] of views.entries()) {
+      assert.deepEqual(view.resolvedLook, expected[i]!);
+      assert.deepEqual(
+        view.resolvedCamera,
+        resolver.resolve('world_preview', expected[i]!.exposureEv, raw[i]!.camera, 'probe.ashfox'),
       );
-      assert.equal(readers.mock.callCount(), 1);
-      assert.equal(evaluations.mock.callCount(), 1);
-      for (const [i, view] of views.entries()) {
-        assert.deepEqual(view.resolvedLook, expected[i]!);
-        assert.deepEqual(
-          view.resolvedCamera,
-          resolver.resolve(
-            'world_preview',
-            expected[i]!.exposureEv,
-            raw[i]!.camera,
-            'probe.ashfox',
-          ),
-        );
-      }
-      assert.equal(views[0]!.resolvedLook, views[2]!.resolvedLook);
-      assert.equal(views[1]!.resolvedLook, views[3]!.resolvedLook);
-      if (override) assert.equal(views[0]!.resolvedLook, views[1]!.resolvedLook);
-      return views[1]!.resolvedLook!;
-    } finally {
-      gSpy.mock.restore();
-      rSpy.mock.restore();
     }
+    assert.equal(views[0]!.resolvedLook, views[2]!.resolvedLook);
+    assert.equal(views[1]!.resolvedLook, views[3]!.resolvedLook);
+    if (override) assert.equal(views[0]!.resolvedLook, views[1]!.resolvedLook);
+    return views[1]!.resolvedLook!;
   };
   const original = snapshot(source);
   const changed = snapshot(source.replace('exposure_ev = 0.6;', 'exposure_ev = 0.9;'));

@@ -7,7 +7,7 @@ import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { resolveSettings } from '../../src/settings';
 import { collectEntryClosure } from '../../src/project/directory/closure';
 import { inspectNativeSource } from '../../src/project/directory/source';
-import { compileDirectoryVfx } from '../../src/compiler/directory/vfx';
+import { compileDirectoryVfx } from '../../src/compiler/directory/models';
 import { VfxInputError } from '../../src/project/vfx/contract';
 import assert from 'node:assert/strict';
 import {

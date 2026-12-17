@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { createWorldLighting } from '../../../library/sdk/three/adapters/v185';
 import { testModelWorkspace } from '../support/propbundle';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
-import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
+import { compileDirectoryStructure } from '../../src/compiler/directory/models';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import { parseWorldSource } from '../../src/project/world';
 import { bareGrid, fixture } from '../support/trimprobe';

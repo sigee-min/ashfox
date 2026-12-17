@@ -14,7 +14,7 @@ import {
 import { createLazyValue } from '../../../../lazy';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { sealCanonicalRgba } from '../../../../textures/textureRecipe/raster';
-import { compileWorkspaceSprite } from '../../../../compiler/directory/spriteProducts';
+import { compileWorkspaceSprite } from '../../../../compiler/directory/models';
 import { createDefaultFloraSprites } from './worldFloraDefaults';
 import type { WorldAtlasPng } from './worldAtlasCustom';
 

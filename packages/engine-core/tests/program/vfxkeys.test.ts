@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { compileDirectoryVfx } from '../../src/compiler/directory/vfx';
+import { compileDirectoryVfx } from '../../src/compiler/directory/models';
 import { declarationSchemas } from '../../src/project/program/syntax/schemas';
 import { VfxInputError } from '../../src/project/vfx/contract';
 import { parseVfxSource } from '../../src/project/vfx/source';

@@ -1,9 +1,9 @@
 import type { StructureAuditEvaluator } from '../compiler/structure/contract';
 import type { DirectoryFile } from '../project/directory/contract';
 import { evaluateWorldAudit, type WorldAuditReport } from '../audit/world/evaluate';
-import { compileDirectoryWorkspace } from '../compiler/directory/compile';
-import type { DirectoryCompilationOf } from '../compiler/directory/compileCore';
-import type { WorldDirectoryProduct } from '../compiler/directory/world';
+import { compileDirectoryWorkspace } from '../compiler/directory/compileWorld';
+import type { DirectoryCompilationOf } from '../compiler/directory/workspace';
+import type { WorldDirectoryProduct } from '../compiler/directory/compileWorld';
 import { resolveSettings, type AshfoxSettingsOverride } from '../settings';
 import { exportProducts, type NonWorldExportProduct } from './directoryCore';
 import { buildWorldGltfBundle, type WorldGltfBundle } from './targets/gltf/world/worldGltf';

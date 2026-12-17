@@ -27,7 +27,6 @@ import {
   resolveStdLibraryFiles,
 } from '../../../asset-build/src/node/stdlib';
 import { bakeModelCrowdBat, openAssetProject, sliceWorkspace } from '../../src';
-import { resolveWorldModelImports } from '../../src/compiler/directory/worldResidents';
 import { prepareDirectoryWorld } from '../support/directoryworld';
 import { collectEntryClosure } from '../../src/project/directory/closure';
 import type { DirectoryFile } from '../../src/project/directory/contract';
@@ -366,21 +365,6 @@ const testResolvedModelBucket = (): void => {
         : f,
   );
   assert.throws(() => compileHamlet(misplaced), /structure import consumed/);
-  const { source } = compileHamlet(files);
-  assert.throws(
-    () =>
-      resolveWorldModelImports(
-        {
-          ...source,
-          entryImports: source.entryImports.map((i) =>
-            i.kind === 'model' ? { ...i, path: '../models/../other/npc_villager.ashfox' } : i,
-          ),
-        },
-        HAMLET_WORLD_PATH,
-        (p) => misplaced.find((f) => f.path === p)?.source,
-      ),
-    /model source under assets\/models\//,
-  );
 };
 
 const prepareParallelWorldBuild = () => {

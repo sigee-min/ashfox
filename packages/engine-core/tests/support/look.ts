@@ -21,7 +21,7 @@ import { STD_INDEX } from './defaults';
 import { testCameraResolver } from './camera';
 import { testPropModels } from './propbundle';
 import { loadStdLibsCached } from './stdlibs';
-import { createLookDesignReader } from '../../src/compiler/look/design';
+import { createLookDesignReader } from '../../src/compiler/look/resolve';
 import type { ResolvedLook } from '../../../../packages/library/sdk/spec/look';
 import { compileWorld, type WorldProduct } from '../../src/compiler/world';
 import {

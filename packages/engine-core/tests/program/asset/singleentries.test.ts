@@ -1,6 +1,5 @@
 import './assembly';
 import './preview';
-import './bindings';
 import { ASSET_CURVES, ASSET_VALUE_TYPES } from '../../../src/project/program/asset/baseTypes';
 import { LAYER_MODES } from '../../../src/animation/contract';
 import { TRANSFORM_CHANNELS } from '../../../src/model/motion';
