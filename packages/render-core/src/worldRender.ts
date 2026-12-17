@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { environment } from '../../../packages/library/sdk/spec/ambient';
 import { atmosphereFromLook } from '../../../packages/library/sdk/spec/lookAtmosphere';
 import { puddleTargetFor } from '../../../packages/library/sdk/spec/wetness';
 import { setWorldCamera, setWorldQuality } from '../../library/sdk/three/core/worldIntent';
@@ -105,6 +106,14 @@ interface WorldRenderHost {
 const structureKey = (payload: WorldObservationPayload): string =>
   JSON.stringify(Object.entries(payload.structures ?? {}).sort(([a], [b]) => a.localeCompare(b)));
 
+const withObservationWeather = (
+  presets: AshfoxWorldStateMeta['weatherPresets'],
+): AshfoxWorldStateMeta['weatherPresets'] => {
+  const existing = new Set(presets.map((p) => p.preset));
+  const extra = Object.values(environment.profiles).filter((p) => !existing.has(p.preset));
+  return extra.length ? [...presets, ...extra] : presets;
+};
+
 class ObservationWorld {
   private activeLook?: string;
   private readonly originalMeta: Readonly<Record<string, unknown>>;
@@ -152,7 +161,11 @@ class ObservationWorld {
     if (this.activeLook === key) return false;
     this.activeLook = key;
     const baseState = this.handle.manifest.worldState;
-    this.activeState = baseState && captureWorldState(baseState, look);
+    const staged = baseState && captureWorldState(baseState, look);
+    this.activeState = staged && {
+      ...staged,
+      weatherPresets: withObservationWeather(staged.weatherPresets),
+    };
     this.handle.root.userData.worldMeta = {
       ...this.originalMeta,
       atmosphere: atmosphereFromLook(look),

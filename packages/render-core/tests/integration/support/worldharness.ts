@@ -147,7 +147,7 @@ export const verifyFoggedRainCoverage = (): {
     post.render(camera, 0);
     const unfogged = readProbePixels(glRenderer);
 
-    scene.fog = new THREE.FogExp2(0x7c98b8, 0.08);
+    scene.fog = new THREE.FogExp2(0xd89050, 0.08);
     post.render(camera, 0);
     const reference = readProbePixels(glRenderer);
 

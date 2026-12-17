@@ -71,7 +71,7 @@ const views = (name: Street) =>
       room +
       rainView(room, 'weather = rain; wetness = 1; rain = 0.8; quality = high;')
     : `preview overview { camera = perspective; azimuth = 40; elevation = 30; zoom = 1; size = (512, 512); }` +
-      view('npc_closeup', 'noon', '-5.45,19.1,3.25', '-6.5,18.86,6.5', 26) +
+      view('npc_closeup', 'noon', '-4.45,19.1,3.7', '-6.5,18.86,6.5', 26) +
       view('day_avenue', 'noon', '0,28,21', '0,48,-12') +
       view('night_neon', 'night', '-3,23,3', '-4,34,-24') +
       rainView(

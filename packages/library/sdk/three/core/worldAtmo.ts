@@ -784,8 +784,12 @@ function resolveMeshCastShadow(mesh: THREE.Mesh, mats: readonly THREE.Material[]
 }
 
 /** Independent stills use the same shadow bounds as a newly constructed CSM. */
-function setStillCamera(csm: ThreeCsm, camera: THREE.Camera): void {
-  const projectionChanged = !csm.camera.projectionMatrix.equals(camera.projectionMatrix);
+function setStillCamera(
+  csm: ThreeCsm,
+  camera: THREE.Camera,
+  lastProjection: THREE.Matrix4,
+): void {
+  const projectionChanged = !lastProjection.equals(camera.projectionMatrix);
   csm.camera = camera;
   if (!projectionChanged) return;
   // Three's CSM constructs its frusta before fade is enabled. Match that initial capture
@@ -800,6 +804,7 @@ function setStillCamera(csm: ThreeCsm, camera: THREE.Camera): void {
     [c.left, c.right, c.top, c.bottom] = bounds[i]!;
     c.updateProjectionMatrix();
   });
+  lastProjection.copy(camera.projectionMatrix);
 }
 
 function createSkyMaterial(t: AtmoTuningSpec, cloudLayers: number): THREE.ShaderMaterial {
@@ -886,6 +891,7 @@ export function createAshfoxWorldAtmosphere(
   const nightSkyFill = new THREE.Color(tuning.nightSkyFillHex);
   const nightBounceFill = new THREE.Color(tuning.nightBounceFillHex);
   let csm: ThreeCsm | null = null;
+  const csmProjection = new THREE.Matrix4();
   let sunLight: THREE.DirectionalLight | null = null;
   let attached = false;
   let enabled = false;
@@ -1068,6 +1074,7 @@ export function createAshfoxWorldAtmosphere(
       lightMargin: CSM_LIGHT_MARGIN,
     });
     csm.fade = true;
+    csmProjection.copy(camera.projectionMatrix);
     csm.lights.forEach((l, idx) => {
       l.shadow.normalBias = CSM_SHADOW_NORMAL_BIAS;
       l.shadow.radius = CSM_SHADOW_RADIUS;
@@ -1311,13 +1318,16 @@ export function createAshfoxWorldAtmosphere(
       if (!camera) return;
       if (!sky.position.equals(camera.position)) sky.position.copy(camera.position);
       ensureCsm(camera);
-      if (csm) cascades.update(csm, camera);
+      if (csm) {
+        cascades.update(csm, camera);
+        csmProjection.copy(camera.projectionMatrix);
+      }
     },
     updateStill(camera) {
       if (!attached || !enabled) return;
       if (worldRoot) getWorldLighting(worldRoot)?.reset();
       if (csm) {
-        setStillCamera(csm, camera);
+        setStillCamera(csm, camera, csmProjection);
         cascades.still(camera);
       }
       this.update(camera, 0);

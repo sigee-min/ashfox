@@ -686,7 +686,8 @@ function createWorldHandle(
       return hit;
     },
     setWeather(preset) {
-      const hit = profiles.get(preset);
+      const hit =
+        profiles.get(preset) ?? activeWorldState()?.weatherPresets.find((w) => w.preset === preset);
       if (!hit) return undefined;
       activeProfile = hit;
       weatherVfx.setProfile(hit);
