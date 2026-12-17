@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import { CSM } from 'three/examples/jsm/csm/CSM.js';
-import type { ThreeMaterialHookBridge, ThreeProgramHook } from '../../core/adapter';
+import type {
+  ThreeMaterialHookBridge,
+  ThreeProgramHook,
+  ThreeSkyEnvironmentBaker,
+} from '../../core/adapter';
 
 type HookedMaterial = {
   onBeforeCompile?: THREE.Material['onBeforeCompile'];
@@ -96,30 +100,42 @@ function createCsm(params: ConstructorParameters<typeof CSM>[0]): CSM {
 }
 
 /**
- * Capture the sky at the same 256px angular resolution as PMREM.fromScene.
- * The sky has no overlapping geometry, so neither the capture nor the final
- * filtered atlas needs a depth attachment. Keep only the filtered atlas live.
+ * Capture the procedural sky at 64px per cube face (1.4 deg/texel) for PBR IBL.
+ * The sky dome renders directly at full viewport resolution, so PMREM only feeds
+ * low-frequency diffuse/glossy ambient lighting and has no overlapping geometry
+ * needing a depth attachment. Reuse the scratch cubemap target and PMREMGenerator
+ * across rebakes so Three.js does not recompile the PMREM filter shaders on every
+ * stage change, and dispose both when the owner tears down.
  */
-function bakeSkyEnvironment(
-  renderer: THREE.WebGLRenderer,
-  scene: THREE.Scene,
-): THREE.WebGLRenderTarget {
-  const cube = new THREE.WebGLCubeRenderTarget(256, {
-    type: THREE.HalfFloatType,
-    colorSpace: THREE.LinearSRGBColorSpace,
-    depthBuffer: false,
-    minFilter: THREE.LinearFilter,
-    magFilter: THREE.LinearFilter,
-    generateMipmaps: false,
-  });
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  try {
-    new THREE.CubeCamera(0.1, 100, cube).update(renderer, scene);
-    return pmrem.fromCubemap(cube.texture);
-  } finally {
-    pmrem.dispose();
-    cube.dispose();
-  }
+function createSkyEnvironmentBaker(renderer: THREE.WebGLRenderer): ThreeSkyEnvironmentBaker {
+  let cube: THREE.WebGLCubeRenderTarget | null = null;
+  let camera: THREE.CubeCamera | null = null;
+  let pmrem: THREE.PMREMGenerator | null = null;
+  return {
+    bake(scene: THREE.Scene): THREE.WebGLRenderTarget {
+      if (!cube || !camera || !pmrem) {
+        cube = new THREE.WebGLCubeRenderTarget(64, {
+          type: THREE.HalfFloatType,
+          colorSpace: THREE.LinearSRGBColorSpace,
+          depthBuffer: false,
+          minFilter: THREE.LinearFilter,
+          magFilter: THREE.LinearFilter,
+          generateMipmaps: false,
+        });
+        camera = new THREE.CubeCamera(0.1, 100, cube);
+        pmrem = new THREE.PMREMGenerator(renderer);
+      }
+      camera.update(renderer, scene);
+      return pmrem.fromCubemap(cube.texture);
+    },
+    dispose(): void {
+      pmrem?.dispose();
+      pmrem = null;
+      cube?.dispose();
+      cube = null;
+      camera = null;
+    },
+  };
 }
 
 /** r185 `onBeforeCompile` / `customProgramCacheKey` chaining, PMREM, CSM and array textures. */
@@ -133,7 +149,7 @@ export const THREE_V185_MATERIAL_HOOKS: ThreeMaterialHookBridge = Object.freeze(
     cacheKey: THREE.Material.prototype.customProgramCacheKey,
   }),
   install: installProgramHook,
-  bakeSkyEnvironment,
+  createSkyEnvironmentBaker,
   createCsm,
   createArrayTexture,
 });

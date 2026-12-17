@@ -26,12 +26,13 @@ const compileAtmoWorld = () => {
     parseWorldSource(
       `ashfox 1
 world atmo_probe {
-  terrain { size = 64u; chunk_size = 64u; seed = 7; edge = ocean; hydrology { rivers = 1; lakes = true; } }
+  terrain { size = 64u; chunk_size = 64u; seed = 7; edge = ocean; hydrology { rivers = 0; lakes = false; } }
   region peak { landform = ridged_spire; at = (0, 0); radius = 24; elevation = 24; climate = tundra; blend = 6; }
   region basin { landform = continent; at = (0, 0); radius = 44; elevation = 4; climate = temperate; blend = 0; }
 }`,
       'atmo_probe.ashfox',
     ),
+    { structures: new Map(), models: new Map(), file: 'atmo_probe.ashfox' },
   );
   const bundle = buildWorldGltfBundle(world);
   return {
