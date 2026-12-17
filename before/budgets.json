@@ -1,0 +1,69 @@
+{
+  "humanoid_ref": {
+    "name": "humanoid_ref",
+    "score": 72,
+    "passed": false,
+    "failedGates": [],
+    "drawCalls": 2,
+    "triangles": 360,
+    "vertices": 720,
+    "glbBytes": 40644,
+    "textures": [
+      {
+        "width": 128,
+        "height": 128
+      },
+      {
+        "width": 128,
+        "height": 128
+      }
+    ],
+    "nodeKinds": {
+      "cube": 27,
+      "taper": 4,
+      "plane": 5,
+      "bone": 19
+    }
+  },
+  "wolf_ref": {
+    "name": "wolf_ref",
+    "score": 91,
+    "passed": true,
+    "failedGates": [],
+    "drawCalls": 2,
+    "triangles": 348,
+    "vertices": 696,
+    "glbBytes": 46072,
+    "textures": [
+      {
+        "width": 64,
+        "height": 256
+      }
+    ],
+    "nodeKinds": {
+      "bone": 24,
+      "cube": 28,
+      "plane": 5
+    }
+  },
+  "winged_ref": {
+    "name": "winged_ref",
+    "score": 82,
+    "passed": true,
+    "failedGates": [],
+    "drawCalls": 1,
+    "triangles": 118,
+    "vertices": 236,
+    "glbBytes": 13752,
+    "textures": [
+      {
+        "width": 128,
+        "height": 128
+      }
+    ],
+    "nodeKinds": {
+      "cube": 10,
+      "bone": 10
+    }
+  }
+}
