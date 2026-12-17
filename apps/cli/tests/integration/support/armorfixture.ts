@@ -9,13 +9,41 @@ import path from 'node:path';
 
 const charts = ['breastplate', 'trim', 'strap', 'pauldron', 'rim'];
 const vector = (...v: number[]) => v.map((x) => Number(x.toFixed(4)) + 'u').join(',');
+type PlateAxis = 'x' | 'y' | 'z';
+type PlateSpec = readonly [number, number, number, number, number, PlateAxis?];
+
+const panelCube = (
+  [x, y, z, uSpan, vSpan, axis = 'z']: PlateSpec,
+  [du, dv, su, sv]: readonly [number, number, number, number],
+  chart: string,
+): string => {
+  const at =
+    axis === 'x'
+      ? vector(x, y + dv, z + du)
+      : axis === 'y'
+        ? vector(x + du, y, z + dv)
+        : vector(x + du, y + dv, z);
+  const size =
+    axis === 'x' ? vector(1, sv, su) : axis === 'y' ? vector(su, 1, sv) : vector(su, sv, 1);
+  return `cube ${chart} { at = (${at}); size = (${size}); surface = k.${chart}; }`;
+};
+
 export const makeArmorPieceSrc = (
   name: string,
   rigName: string,
   slot: string,
   setId = 'test_set',
-  [x, y, z, w, h]: readonly [number, number, number, number, number] = [-4, -1, -4, 8, 7],
-) => `ashfox 1
+  plate: PlateSpec = [-4, -1, -4, 8, 7, 'z'],
+) => {
+  const [, , , w, h] = plate;
+  const panes: readonly (readonly [number, number, number, number])[] = [
+    [1, 1, w - 2, h - 2],
+    [0, 0, w, 1],
+    [0, 1, 1, h - 2],
+    [w - 1, 1, 1, h - 2],
+    [0, h - 1, w, 1],
+  ];
+  return `ashfox 1
 model ${name} {
   import "std/model/armor/slots" as armor_slots;
   ${rigImport(rigName)}
@@ -35,18 +63,7 @@ model ${name} {
     requires surface k: armor.CuirassSurface;
     bind bone root to s.root;
     geometry {
-      bone root { ${[
-        [1, 1, w - 2, h - 2],
-        [0, 0, w, 1],
-        [0, 1, 1, h - 2],
-        [w - 1, 1, 1, h - 2],
-        [0, h - 1, w, 1],
-      ]
-        .map(
-          ([dx, dy, width, height], i) =>
-            `cube ${charts[i]} { at = (${vector(x + dx!, y + dy!, z)}); size = (${vector(width!, height!, 1)}); surface = k.${charts[i]}; }`,
-        )
-        .join(' ')} }
+      bone root { ${panes.map((pane, i) => panelCube(plate, pane, charts[i]!)).join(' ')} }
     }
   }
   use shell : Shell { s = armor_slots.ArmorPieceRig; k = steel; }
@@ -57,6 +74,7 @@ model ${name} {
     set_id = "${setId}";
   }
 }`;
+};
 
 type Rig = 'BipedRig' | 'QuadrupedRig';
 
@@ -84,6 +102,41 @@ const hostSource = (rig: Rig, name: string) => {
     ? bipedSource('BipedSkeleton', name, motions)
     : quadrupedSource(name, 'quadruped', 'CanineBody', motions);
 };
+const slotFace = (rig: Rig, slot: string): readonly [PlateAxis, -1 | 1] => {
+  if (rig === 'QuadrupedRig') {
+    if (slot === 'armor_saddle') return ['y', 1];
+    if (slot === 'armor_torso') return ['y', -1];
+    if (slot === 'armor_leg_fl' || slot === 'armor_leg_bl') return ['x', -1];
+    if (slot === 'armor_leg_fr' || slot === 'armor_leg_br') return ['x', 1];
+    return ['z', -1];
+  }
+  return ['z', slot === 'armor_back' ? 1 : -1];
+};
+
+const derivePlate = (
+  rig: Rig,
+  slot: string,
+  low: readonly number[],
+  high: readonly number[],
+): PlateSpec => {
+  const [axis, sign] = slotFace(rig, slot);
+  const nIdx = axis === 'x' ? 0 : axis === 'y' ? 1 : 2;
+  const [uIdx, vIdx] = axis === 'x' ? [2, 1] : axis === 'y' ? [0, 2] : [0, 1];
+  const nCoord = sign > 0 ? high[nIdx]! + 0.625 : low[nIdx]! - 1.625;
+  const origin: [number, number, number] = [0, 0, 0];
+  origin[nIdx] = nCoord;
+  origin[uIdx] = low[uIdx]! - 0.15;
+  origin[vIdx] = low[vIdx]! - 0.15;
+  return [
+    origin[0],
+    origin[1],
+    origin[2],
+    Math.max(3, Math.ceil(high[uIdx]! - low[uIdx]!)),
+    Math.max(3, Math.ceil(high[vIdx]! - low[vIdx]!)),
+    axis,
+  ];
+};
+
 export const writeArmorFixture = (dir: string, rig: Rig, setId: string) => {
   const write = (name: string, source: string) => {
     const file = path.join(dir, name + '.ashfox');
@@ -107,15 +160,10 @@ export const writeArmorFixture = (dir: string, rig: Rig, setId: string) => {
     if (!parts.length) throw new Error('Missing geometry for ' + jointId);
     const low = joint.transform.pivot.map((v, i) => Math.min(...parts.map((p) => p.from[i]!)) - v);
     const high = joint.transform.pivot.map((v, i) => Math.max(...parts.map((p) => p.to[i]!)) - v);
-    const z = slot === 'armor_back' || slot === 'armor_saddle' ? high[2]! + 0.625 : low[2]! - 1.625;
-    const bounds = [
-      low[0]! - 0.15,
-      low[1]! - 0.15,
-      z,
-      Math.max(3, Math.ceil(high[0]! - low[0]!)),
-      Math.max(3, Math.ceil(high[1]! - low[1]!)),
-    ] as const;
-    slots[slot] = write(id, makeArmorPieceSrc(id, rig, slot, setId, bounds));
+    slots[slot] = write(
+      id,
+      makeArmorPieceSrc(id, rig, slot, setId, derivePlate(rig, slot, low, high)),
+    );
   }
   return { host, slots };
 };
