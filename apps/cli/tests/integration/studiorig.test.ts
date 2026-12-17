@@ -11,14 +11,14 @@ import { exportProject } from '../../../../packages/engine-core/tests/export/fix
 import { loadModelGlbScene } from '../../../../packages/render-core/src/glbModel';
 import { isThreeMesh } from '../../../../packages/render-core/src/threeGuards';
 import {
-  createStudioEnvironment,
   glbLook,
   type StudioOptions,
 } from '../../../../packages/render-core/src/viewportEnvironment';
-import { mockRenderer } from '../../../../packages/engine-core/tests/support/csmrenderer';
+import {
+  closeSharedChrome,
+  runBrowserModule,
+} from '../../../../packages/engine-core/tests/support/chromeHarness';
 import { atmosphereFromLook } from '../../../../packages/library/sdk/spec/lookAtmosphere';
-import { getActiveWorldPostLook } from '../../../../packages/library/sdk/three/core/worldAtmo';
-import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
 import { DEFAULT_VIEW, readRenderControls } from '@ashfox/render-core/observation/contract';
 import { runMediaCommand } from '../../src/observe/cli';
 import { resolveValidatedPreviewView } from '../../src/observe/viewValidation';
@@ -65,7 +65,10 @@ for (const kind of ['model', 'structure', 'vfx', 'world'] as const) {
     );
     const flagged = resolveValidatedPreviewView(
       kind,
-      { previews: [{ name: 'sample', look: 'overcast_moody', quality: 'mobile' }], outputs: [] },
+      {
+        previews: [{ name: 'sample', look: 'overcast_moody', quality: 'mobile' }],
+        outputs: [],
+      },
       'sample',
       false,
       controls,
@@ -84,103 +87,235 @@ assert.throws(
   /unknown field/,
 );
 
-function checkBounce(scene: THREE.Scene, look: StudioOptions['look']) {
-  const fill = scene.getObjectByProperty('isHemisphereLight', true);
-  assert.ok(fill instanceof THREE.HemisphereLight);
-  const sky = look.bounce.skyRgb;
-  const peak = Math.max(...sky);
-  assert.ok(Math.abs(fill.intensity - Math.PI * peak) < 1e-8);
-  assert.deepEqual(
-    fill.color.toArray(),
-    sky.map((channel) => channel / peak),
-  );
+const BROWSER_STUDIO_RIG = `
+import * as THREE from 'three';
+import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
+import { atmosphereFromLook } from '../../../../packages/library/sdk/spec/lookAtmosphere';
+import { getActiveWorldPostLook } from '../../../../packages/library/sdk/three/core/worldAtmo';
+import {
+  createStudioEnvironment,
+  type StudioOptions,
+} from '../../../../packages/render-core/src/viewportEnvironment';
+
+function meanRgb(renderer: THREE.WebGLRenderer, w: number, h: number): [number, number, number] {
+  const gl = renderer.getContext();
+  const px = new Uint8Array(w * h * 4);
+  gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  let r = 0, g = 0, b = 0;
+  for (let i = 0; i < px.length; i += 4) { r += px[i]!; g += px[i + 1]!; b += px[i + 2]!; }
+  const n = w * h;
+  return [r / n, g / n, b / n];
 }
 
-function inspectStudio(options: StudioOptions) {
-  const scene = new THREE.Scene();
-  const { renderer, targets } = mockRenderer(scene, 160, 120);
-  const camera = new THREE.PerspectiveCamera(40, 4 / 3, 0.1, 100);
-  const studio = createStudioEnvironment(renderer, scene, camera, options);
-  const subject = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
-  scene.add(subject);
-  studio.prepare(subject);
-  studio.prepare(subject);
-  assert.equal(
-    subject.material.defines?.ASHFOX_CSM_PCSS !== undefined,
-    LOOK_QUALITY_TIERS[options.quality].shadowFilter === 'pcss',
-  );
-  try {
-    const environment = scene.environment;
-    assert.ok(environment);
-    const sky = scene.getObjectByName('ashfoxWorldSky');
-    assert.ok(sky);
-    assert.equal(sky.visible, options.backdrop === 'sky');
-    const sun = scene.getObjectsByProperty('isDirectionalLight', true) as THREE.DirectionalLight[];
-    assert.equal(sun.length, LOOK_QUALITY_TIERS[options.quality].csmCascades);
-    const lighting = () =>
-      sun.map((light) => {
-        assert.ok(light.isDirectionalLight);
-        return [light.intensity, ...light.color.toArray()];
-      });
-    const before = lighting();
-    studio.setBackdrop('neutral');
-    assert.equal(sky.visible, false);
-    assert.equal(scene.environment, environment);
-    assert.deepEqual(lighting(), before);
-    const draw = renderer.render.bind(renderer);
-    let graded = false;
-    renderer.render = (object, view) => {
-      if (object === scene) assert.equal(getActiveWorldPostLook(scene)?.receiverPass.value, false);
-      const material = (object.children[0] as THREE.Mesh | undefined)?.material;
-      if (material instanceof THREE.ShaderMaterial && material.name === 'AshfoxWorldGradeShader') {
-        assert.equal(material.defines.ASHFOX_POST_COVERAGE, 1);
-        assert.equal(material.defines.ASHFOX_POST_SSR, undefined);
-        graded = true;
-      }
-      draw(object, view);
-    };
-    studio.render(camera);
-    checkBounce(scene, options.look);
-    assert.ok(graded);
-    assert.ok(targets.size > 0);
-    assert.deepEqual(getActiveWorldPostLook(scene)?.atmosphere, atmosphereFromLook(options.look));
-    return before;
-  } finally {
-    studio.dispose();
-    assert.equal(targets.size, 0);
-    assert.equal(scene.environment, null);
-    subject.removeFromParent();
-    subject.geometry.dispose();
-    subject.material.dispose();
-    assert.equal(scene.children.length, 0);
+export async function run(cases: Record<string, StudioOptions>) {
+  const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
+  renderer.setSize(80, 60);
+  renderer.debug.checkShaderErrors = true;
+  renderer.debug.onShaderError = (gl, p, v, f) => {
+    throw new Error((gl.getProgramInfoLog(p) || '') + '\\n' + (gl.getShaderInfoLog(v) || '') + '\\n' + (gl.getShaderInfoLog(f) || ''));
+  };
+  const gl = renderer.getContext();
+  const out: Record<string, {
+    pcssMatch: boolean;
+    hasEnv: boolean;
+    skyMatch: boolean;
+    cascadeCountMatch: boolean;
+    lightingBefore: number[][];
+    lightingAfterNeutral: number[][];
+    envPreserved: boolean;
+    bounceMatch: boolean;
+    atmoMatch: boolean;
+    skyRgb: [number, number, number];
+    neutralRgb: [number, number, number];
+    disposedClean: boolean;
+    leakedTextures: number;
+    glErr: number;
+  }> = {};
+
+  // Warm up Three.js one-time internal renderer texture before per-case leak accounting.
+  {
+    const ws = new THREE.Scene();
+    const wc = new THREE.PerspectiveCamera(40, 4 / 3, 0.1, 100);
+    const first = Object.values(cases)[0]!;
+    const warm = createStudioEnvironment(renderer, ws, wc, first);
+    const warmBox = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+    ws.add(warmBox);
+    warm.prepare(warmBox);
+    warm.render(wc);
+    warm.dispose();
+    warmBox.geometry.dispose();
+    warmBox.material.dispose();
   }
-}
 
-function checkStudio() {
-  const bake = THREE.PMREMGenerator.prototype.fromCubemap;
-  const update = THREE.CubeCamera.prototype.update;
-  THREE.PMREMGenerator.prototype.fromCubemap = () => new THREE.WebGLRenderTarget(1, 1);
-  THREE.CubeCamera.prototype.update = () => {};
+  for (const [key, options] of Object.entries(cases)) {
+    const baseTextures = renderer.info.memory.textures;
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(40, 4 / 3, 0.1, 100);
+    camera.position.set(0, 1.5, 4);
+    camera.lookAt(0, 0, 0);
+    const studio = createStudioEnvironment(renderer, scene, camera, options);
+    const subject = new THREE.Mesh(
+      new THREE.BoxGeometry(),
+      new THREE.MeshStandardMaterial({ color: 0xc0c0c0 }),
+    );
+    scene.add(subject);
+    studio.prepare(subject);
+    studio.prepare(subject);
+    const pcssMatch =
+      (subject.material.defines?.ASHFOX_CSM_PCSS !== undefined) ===
+      (LOOK_QUALITY_TIERS[options.quality].shadowFilter === 'pcss');
+    let hasEnv = false;
+    let skyMatch = false;
+    let cascadeCountMatch = false;
+    let lightingBefore: number[][] = [];
+    let lightingAfterNeutral: number[][] = [];
+    let envPreserved = false;
+    let bounceMatch = false;
+    let atmoMatch = false;
+    let skyRgb: [number, number, number] = [0, 0, 0];
+    let neutralRgb: [number, number, number] = [0, 0, 0];
+    try {
+      const environment = scene.environment;
+      hasEnv = Boolean(environment);
+      const sky = scene.getObjectByName('ashfoxWorldSky');
+      skyMatch = Boolean(sky) && sky!.visible === (options.backdrop === 'sky');
+      const sun = scene.getObjectsByProperty('isDirectionalLight', true) as THREE.DirectionalLight[];
+      cascadeCountMatch = sun.length === LOOK_QUALITY_TIERS[options.quality].csmCascades;
+      const readLights = () => sun.map((l) => [l.intensity, ...l.color.toArray()]);
+      lightingBefore = readLights();
+      studio.render(camera);
+      skyRgb = meanRgb(renderer, 80, 60);
+      studio.setBackdrop('neutral');
+      envPreserved = sky!.visible === false && scene.environment === environment;
+      lightingAfterNeutral = readLights();
+      studio.render(camera);
+      neutralRgb = meanRgb(renderer, 80, 60);
+      const fill = scene.getObjectByProperty('isHemisphereLight', true);
+      if (fill instanceof THREE.HemisphereLight) {
+        const skyBounce = options.look.bounce.skyRgb;
+        const peak = Math.max(...skyBounce);
+        const col = fill.color.toArray();
+        bounceMatch =
+          Math.abs(fill.intensity - Math.PI * peak) < 1e-6 &&
+          skyBounce.every((c, i) => Math.abs(col[i]! - c / peak) < 1e-6);
+      }
+      atmoMatch =
+        JSON.stringify(getActiveWorldPostLook(scene)?.atmosphere) ===
+        JSON.stringify(atmosphereFromLook(options.look));
+    } finally {
+      studio.dispose();
+      subject.removeFromParent();
+      subject.geometry.dispose();
+      subject.material.dispose();
+    }
+    const disposedClean = scene.environment === null && scene.children.length === 0;
+    out[key] = {
+      pcssMatch,
+      hasEnv,
+      skyMatch,
+      cascadeCountMatch,
+      lightingBefore,
+      lightingAfterNeutral,
+      envPreserved,
+      bounceMatch,
+      atmoMatch,
+      skyRgb,
+      neutralRgb,
+      disposedClean,
+      leakedTextures: renderer.info.memory.textures - baseTextures,
+      glErr: gl.getError(),
+    };
+  }
+  renderer.dispose();
+  return out;
+}
+`;
+
+test('studio environment renders matching lighting across capture, dev, landing and night in WebGL2', async () => {
+  const cases: Record<string, StudioOptions> = {};
+  for (const quality of ['high', 'balanced'] as const) {
+    const cap = { ...captureStudio(DEFAULT_VIEW, noon), quality };
+    cases[`${quality}_capture`] = cap;
+    cases[`${quality}_dev`] = { look: noon, quality, backdrop: 'sky' };
+    cases[`${quality}_landing`] = {
+      look: glbLook({ userData: { ashfox: { look: noon } } })!,
+      quality,
+      backdrop: 'neutral',
+    };
+    cases[`${quality}_night`] = { ...cap, look: night };
+  }
   try {
+    const results = await runBrowserModule<
+      Record<
+        string,
+        {
+          pcssMatch: boolean;
+          hasEnv: boolean;
+          skyMatch: boolean;
+          cascadeCountMatch: boolean;
+          lightingBefore: number[][];
+          lightingAfterNeutral: number[][];
+          envPreserved: boolean;
+          bounceMatch: boolean;
+          atmoMatch: boolean;
+          skyRgb: [number, number, number];
+          neutralRgb: [number, number, number];
+          disposedClean: boolean;
+          leakedTextures: number;
+          glErr: number;
+        }
+      >
+    >(
+      BROWSER_STUDIO_RIG,
+      cases,
+      path.resolve(__dirname, '../../../../packages/engine-core/tests/support'),
+    );
+    for (const [key, r] of Object.entries(results)) {
+      assert.equal(r.glErr, 0, `${key}: zero WebGL2 errors`);
+      assert.equal(r.pcssMatch, true, `${key}: PCSS define matches tier`);
+      assert.equal(r.hasEnv, true, `${key}: real PMREM scene.environment populated`);
+      assert.equal(r.skyMatch, true, `${key}: sky visibility matches backdrop`);
+      assert.equal(r.cascadeCountMatch, true, `${key}: CSM cascade count matches tier`);
+      assert.deepEqual(
+        r.lightingAfterNeutral,
+        r.lightingBefore,
+        `${key}: neutral backdrop preserves sun`,
+      );
+      assert.equal(r.envPreserved, true, `${key}: neutral backdrop preserves PMREM`);
+      assert.equal(r.bounceMatch, true, `${key}: hemisphere bounce matches look`);
+      assert.equal(r.atmoMatch, true, `${key}: atmosphere matches look`);
+      assert.equal(r.disposedClean, true, `${key}: dispose clears scene & environment`);
+      assert.equal(r.leakedTextures, 0, `${key}: zero leaked textures`);
+    }
     for (const quality of ['high', 'balanced'] as const) {
-      const capture = { ...captureStudio(DEFAULT_VIEW, noon), quality };
-      const dev = { look: noon, quality, backdrop: 'sky' } as const;
-      const landing = {
-        look: glbLook({ userData: { ashfox: { look: noon } } })!,
-        quality,
-        backdrop: 'neutral',
-      } as const;
-      const expected = inspectStudio(capture);
-      assert.deepEqual(inspectStudio(dev), expected);
-      assert.deepEqual(inspectStudio(landing), expected);
-      assert.notDeepEqual(inspectStudio({ ...capture, look: night }), expected);
+      const cap = results[`${quality}_capture`]!;
+      const dev = results[`${quality}_dev`]!;
+      const landing = results[`${quality}_landing`]!;
+      const nightRes = results[`${quality}_night`]!;
+      assert.deepEqual(dev.lightingBefore, cap.lightingBefore);
+      assert.deepEqual(landing.lightingBefore, cap.lightingBefore);
+      assert.notDeepEqual(nightRes.lightingBefore, cap.lightingBefore);
+      // Real rendered sky vs neutral backdrop and noon vs night produce distinct pixels.
+      const skyVsNeutral = Math.hypot(
+        cap.skyRgb[0] - cap.neutralRgb[0],
+        cap.skyRgb[1] - cap.neutralRgb[1],
+        cap.skyRgb[2] - cap.neutralRgb[2],
+      );
+      const noonVsNight = Math.hypot(
+        cap.skyRgb[0] - nightRes.skyRgb[0],
+        cap.skyRgb[1] - nightRes.skyRgb[1],
+        cap.skyRgb[2] - nightRes.skyRgb[2],
+      );
+      assert.ok(
+        skyVsNeutral > 5,
+        `${quality}: sky backdrop differs from neutral (${skyVsNeutral})`,
+      );
+      assert.ok(noonVsNight > 15, `${quality}: noon differs from night (${noonVsNight})`);
     }
   } finally {
-    THREE.PMREMGenerator.prototype.fromCubemap = bake;
-    THREE.CubeCamera.prototype.update = update;
+    await closeSharedChrome();
   }
-}
-checkStudio();
+});
 
 const devSceneSrc = fs.readFileSync(
   path.resolve(__dirname, '../../../../packages/render-core/src/devViewer/state.ts'),
@@ -381,7 +516,11 @@ const mockSurface = (t: TestContext) => {
 
 test('model sheets compose every tile before a single output encode', async (t) => {
   const { encodes, tiles, created, disposed } = mockSurface(t);
-  const studio = { look: presetLook('sunlit_voxel'), quality: 'high', backdrop: 'sky' } as const;
+  const studio = {
+    look: presetLook('sunlit_voxel'),
+    quality: 'high',
+    backdrop: 'sky',
+  } as const;
   load({ document: exportProject().document, studio });
   try {
     for (const sheet of ['flipbook', 'turnaround', 'inspect'] as const) {

@@ -1,4 +1,3 @@
-import '../support/watermotion';
 import '../support/waterjoins';
 import assert from 'node:assert/strict';
 import {

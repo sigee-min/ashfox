@@ -164,7 +164,10 @@ const parseGlb = (glb: Uint8Array): { json: GlbJson; bin: DataView } => {
   ) as GlbJson;
   const binStart = 20 + jsonLen;
   const binLen = binStart + 8 <= glb.byteLength ? dv.getUint32(binStart, true) : 0;
-  return { json, bin: new DataView(glb.buffer, glb.byteOffset + binStart + 8, binLen) };
+  return {
+    json,
+    bin: new DataView(glb.buffer, glb.byteOffset + binStart + 8, binLen),
+  };
 };
 
 const collectMeshWorldScales = (
@@ -393,6 +396,19 @@ export const evalWaterGerstner = (
     dy += (Math.sin(ph0) * 0.62 + Math.sin(ph1) * 0.38) * 0.011 * riverW * chop;
   }
   return [v.x + dx, v.y + dy, v.z + dz];
+};
+
+export const WATER_MOTION_REFERENCE: GlbWaterVertex = {
+  x: -17,
+  y: 0.88,
+  z: 35,
+  depth: 0.5,
+  marine: 0.42,
+  fx: -0.28,
+  fz: 0.6,
+  cascX: 0.08,
+  cascY: 0,
+  motion: [1.4, 0.23, 0.86],
 };
 
 /**

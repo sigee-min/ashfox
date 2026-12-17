@@ -77,27 +77,42 @@ const runTestFile = async (file) => {
   }
 };
 
+const closeSharedBrowser = async () => {
+  if (typeof globalThis.__ashfoxCloseBrowser === 'function') {
+    await globalThis.__ashfoxCloseBrowser();
+  }
+};
+
 const runChildWorker = async () => {
   register();
   const { MeshoptEncoder, MeshoptDecoder } = require('meshoptimizer');
   await Promise.all([MeshoptEncoder.ready, MeshoptDecoder.ready]);
   serve(async (file) => {
-    globalThis.__ashfoxFixtureStats = { compileMs: 0, compileCpuMs: 0, waitMs: 0, loadMs: 0 };
+    globalThis.__ashfoxFixtureStats = {
+      compileMs: 0,
+      compileCpuMs: 0,
+      waitMs: 0,
+      loadMs: 0,
+    };
     await runTestFile(file);
     const code = failedExitCode();
     if (code !== null) throw new Error(`test set process.exitCode=${code}`);
     return globalThis.__ashfoxFixtureStats;
-  });
+  }, closeSharedBrowser);
 };
 
 const runInProcess = async (selected) => {
   register();
   const { MeshoptEncoder, MeshoptDecoder } = require('meshoptimizer');
   await Promise.all([MeshoptEncoder.ready, MeshoptDecoder.ready]);
-  for (const file of selected) {
-    await runTestFile(file);
-    const code = failedExitCode();
-    if (code !== null) throw new Error(`engine-core tests set process.exitCode=${code}`);
+  try {
+    for (const file of selected) {
+      await runTestFile(file);
+      const code = failedExitCode();
+      if (code !== null) throw new Error(`engine-core tests set process.exitCode=${code}`);
+    }
+  } finally {
+    await closeSharedBrowser();
   }
 };
 

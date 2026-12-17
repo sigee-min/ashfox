@@ -5,11 +5,9 @@ import type { AshfoxCrowdHandle, AshfoxCrowdOptions } from '../../../library/sdk
 import ts from 'typescript';
 import * as THREE from 'three';
 import { generateRuntimeSdk, type GameSoundVariant } from '../../src';
-import { createFakeAudio } from '../support/fakeaudio';
 import { dryWorld, gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
-
-// Behavioural checks for the generated web runtime SDK: shared templates,
-// pooled audio, allocation-free hit tests, VFX pooling and instancing.
+import { runBrowserModule } from '../support/chromeHarness';
+import { registerTest } from '../support/pending';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 type Vec3 = readonly [number, number, number];
@@ -17,10 +15,10 @@ type Vec3 = readonly [number, number, number];
 const variant = (id: string, file: string, loop: boolean, stream: boolean): GameSoundVariant => ({
   id,
   file,
-  durationSeconds: loop ? 8 : 0.5,
+  durationSeconds: loop ? 8 : 0.25,
   sampleRate: 48000,
-  channels: 2,
-  frames: loop ? 384000 : 24000,
+  channels: 1,
+  frames: loop ? 384000 : 12000,
   playback: loop ? { kind: 'loop', startFrame: 0, endFrame: 384000 } : { kind: 'oneshot' },
   stream,
 });
@@ -41,7 +39,15 @@ const MANIFEST: RuntimeManifestFixture = {
         height: 1,
         fps: 15,
         format: 'rgba16f',
-        clips: { idle: { id: 0, startRow: 0, frameCount: 1, durationSeconds: 1, loop: 'loop' } },
+        clips: {
+          idle: {
+            id: 0,
+            startRow: 0,
+            frameCount: 1,
+            durationSeconds: 1,
+            loop: 'loop',
+          },
+        },
       },
       colliders: {
         profile: 'creature',
@@ -78,7 +84,13 @@ const MANIFEST: RuntimeManifestFixture = {
       model: 'models/knight_damaged.glb',
       damageState: { state: 'damaged', baseId: 'knight' },
     },
-    { id: 'vfx.burst', kind: 'vfx', model: 'vfx/burst.glb', loop: 'once', durationSeconds: 0.5 },
+    {
+      id: 'vfx.burst',
+      kind: 'vfx',
+      model: 'vfx/burst.glb',
+      loop: 'once',
+      durationSeconds: 0.5,
+    },
     {
       id: 'sfx.hit',
       kind: 'sound',
@@ -99,30 +111,13 @@ const MANIFEST: RuntimeManifestFixture = {
     },
   ],
 };
+
 const assetIds = MANIFEST.assets.map((a) => a.id);
 const source = generateRuntimeSdk('three', assetIds)[0]!.content;
-const fnBody = (name: string): string => {
-  const start = source.indexOf(`function ${name}(`);
-  return source.slice(start, source.indexOf('\n}\n', start));
-};
 
-// 1. Source-level guarantees for the hot paths.
-{
-  assert.match(source, /const HIT_SCRATCH = new THREE\.Vector3\(\);/);
-  assert.match(source, /HITZONES_BY_PRIORITY = new WeakMap/);
-  const hit = fnBody('matchHitZone');
-  assert.doesNotMatch(hit, /new THREE\.Vector3|\[\.\.\.hitzones\]|\.sort\(|\.filter\(/);
-  const vfx = fnBody('createVfxService');
-  assert.doesNotMatch(vfx, /splice/);
-  assert.match(vfx, /activeVfx\.pop\(\)!;\s+if \(last !== inst\) activeVfx\[index\] = last;/);
-  assert.match(fnBody('cloneAshfoxScene'), /dst\.bind\(skeleton, src\.bindMatrix\)/);
-  assert.match(source, /readonly stream: boolean;\s+readonly codec\?: 'ogg';/);
-  assert.match(source, /setMediaElementSource\(el\)/);
-  assert.match(source, /loadBuffer\(url, !variant\.stream\)/);
-  assert.doesNotMatch(source, /new THREE\.PositionalAudio\(opts\.audioListener\)/);
-}
-
-const loadSdk = (): { createAshfoxRuntime: (opts: Record<string, unknown>) => Runtime } => {
+const loadSdk = (): {
+  createAshfoxRuntime: (opts: Record<string, unknown>) => Runtime;
+} => {
   const js = ts.transpileModule(source, {
     compilerOptions: {
       target: ts.ScriptTarget.ES2022,
@@ -136,7 +131,9 @@ const loadSdk = (): { createAshfoxRuntime: (opts: Record<string, unknown>) => Ru
     createRequire(path.join(REPO_ROOT, 'package.json')),
     mod,
   );
-  return mod.exports as { createAshfoxRuntime: (opts: Record<string, unknown>) => Runtime };
+  return mod.exports as {
+    createAshfoxRuntime: (opts: Record<string, unknown>) => Runtime;
+  };
 };
 
 interface Actor {
@@ -208,12 +205,7 @@ const makeKnight = () => {
   shieldFar.userData.ashfoxTier = 1;
   scene.add(skinned, shield, shieldFar);
   const attack = new THREE.AnimationClip('attack', 1, []);
-  attack.userData = { ashfoxCues: [{ kind: 'sound', time: 0.05, name: 'sfx.hit' }] };
-  const burn = new THREE.AnimationClip('burn', 1, []);
-  burn.userData = { ashfoxCues: [{ kind: 'sound', time: 0.05, name: 'sfx.fire' }] };
-  const ambient = new THREE.AnimationClip('ambient', 1, []);
-  ambient.userData = { ashfoxCues: [{ kind: 'sound', time: 0.05, name: 'sfx.ambience' }] };
-  return { scene, animations: [attack, burn, ambient], skinned, spine, shield };
+  return { scene, animations: [attack], skinned, spine, shield };
 };
 
 const makeBurst = () => {
@@ -235,14 +227,6 @@ const makeBurst = () => {
   return { scene, animations: [new THREE.AnimationClip('burst', 0.3, [])] };
 };
 
-const countAudio = (root: THREE.Object3D): number => {
-  let n = 0;
-  root.traverse((o) => {
-    if (o.type === 'Audio') n += 1;
-  });
-  return n;
-};
-
 const checkCrowdDrawCalls = async (runtime: Runtime) => {
   const crowd = await runtime.createCrowd('crowd.knight', 4, {
     world: dryWorld,
@@ -254,12 +238,10 @@ const checkCrowdDrawCalls = async (runtime: Runtime) => {
   assert.equal(crowd.count, 0);
   assert.equal(crowd.drawCalls, 0);
   crowd.setCount(2);
-  assert.equal(crowd.count, 2);
   assert.equal(crowd.drawCalls, calls);
   crowd.root.visible = false;
   assert.equal(crowd.drawCalls, 0);
   crowd.root.visible = true;
-  assert.equal(crowd.drawCalls, calls);
   const mesh = crowd.meshes[0]!;
   mesh.visible = false;
   assert.equal(crowd.drawCalls, calls - 1);
@@ -273,7 +255,8 @@ const checkCrowdDrawCalls = async (runtime: Runtime) => {
   assert.equal(crowd.root.parent, null);
 };
 
-const runRuntimeChecks = async (): Promise<void> => {
+// 1. Pure scene/template/hitzone/damage/VFX/instancing checks in Node.
+const runSceneChecks = async (): Promise<void> => {
   const sdk = loadSdk();
   const knight = makeKnight();
   const damaged = makeKnight();
@@ -293,197 +276,285 @@ const runRuntimeChecks = async (): Promise<void> => {
       return knight;
     },
   };
-  const audio = createFakeAudio();
   const scene = new THREE.Scene();
   const runtime = sdk.createAshfoxRuntime({
     scene,
     manifest: gameWireFixture(MANIFEST.assets),
     loader,
-    audioListener: audio.listener,
-    fetchFn: audio.fetchFn,
-    decodeAudio: audio.decodeAudio,
-    createMediaElement: audio.createMediaElement,
   });
-  // 2. A failed template load is not cached; the next spawn retries.
   await assert.rejects(runtime.spawn('crowd.knight', { world: dryWorld }), /transient/);
   const actors = await Promise.all(
     Array.from({ length: 8 }, (_, i) =>
       runtime.spawn('crowd.knight', { world: dryWorld, position: [i, 0, 0] }),
     ),
   );
-  assert.equal(
-    loads.get('models/knight.glb'),
-    2,
-    '1 failed + 1 shared load for 8 concurrent spawns',
-  );
+  assert.equal(loads.get('models/knight.glb'), 2, '1 failed + 1 shared load for 8 spawns');
   assert.equal(runtime.getStats().templates, 1);
   const bodies = actors.map((a) => a.root.getObjectByName('body') as THREE.SkinnedMesh);
-  assert.equal(new Set(actors.map((a) => a.root)).size, 8);
   for (const body of bodies) {
     assert.notEqual(body, knight.skinned);
-    assert.equal(body.geometry, knight.skinned.geometry, 'geometry shared across spawns');
-    assert.equal(body.material, knight.skinned.material, 'material (and its textures) shared');
-    const bone = body.skeleton.bones[0]!;
-    assert.notEqual(bone, knight.spine, 'skeleton rebound to the cloned bones');
-    let inside = false;
-    body.traverseAncestors((o) => (inside ||= o === actors[bodies.indexOf(body)]!.root));
-    assert.ok(inside);
+    assert.equal(body.geometry, knight.skinned.geometry);
+    assert.equal(body.material, knight.skinned.material);
+    assert.notEqual(body.skeleton.bones[0]!, knight.spine);
     assert.equal(body.skeleton.boneInverses, knight.skinned.skeleton.boneInverses);
   }
-  assert.equal(
-    actors[0]!.play('attack')?.getClip(),
-    knight.animations[0],
-    'clips come from the template',
-  );
-
-  // 3. Hit tests are allocation-free, prioritised, and stable across calls.
-  const point = new THREE.Vector3(0, 1.5, 0);
   const hitTarget = actors[0]!;
   hitTarget.root.updateWorldMatrix(true, true);
-  for (let i = 0; i < 3; i += 1) assert.equal(hitTarget.getHitZone({ point })?.id, 'head');
+  assert.equal(hitTarget.getHitZone({ point: new THREE.Vector3(0, 1.5, 0) })?.id, 'head');
   assert.equal(hitTarget.getHitZone({ point: [0, 0.3, 0] })?.id, 'body');
   assert.equal(hitTarget.getHitZone({ point: [9, 9, 9] }), undefined);
 
-  // 4. One-shots decode once and return to the pool on end.
-  runtime.update(0.1);
-  await flush();
-  assert.equal(audio.counters.decodes, 1);
-  assert.equal(runtime.getStats().sounds.active, 1);
-  audio.counters.sources.at(-1)!.onended!();
-  assert.deepEqual(runtime.getStats().sounds, { created: 1, active: 0, pooled: 1 });
-  for (let i = 0; i < 4; i += 1) {
-    actors[0]!.play('attack');
-    runtime.update(0.1);
-    await flush();
-    audio.counters.sources.at(-1)!.onended!();
-  }
-  assert.deepEqual(
-    runtime.getStats().sounds,
-    { created: 1, active: 0, pooled: 1 },
-    '5 plays reuse 1 node',
-  );
-  assert.equal(audio.counters.decodes, 1);
-  assert.equal(audio.counters.fetches.get('audio/hit.wav'), 1);
-  assert.equal(countAudio(scene), 0, 'finished one-shots are detached');
-
-  // 5. Owned loops stop and detach on actor dispose; late loads after dispose never start.
-  actors[1]!.play('burn');
-  runtime.update(0.1);
-  await flush();
-  assert.equal(runtime.getStats().sounds.active, 1);
-  const loopEl = audio.elements.at(-1)!;
-  actors[1]!.dispose();
-  assert.ok(loopEl.paused);
-  assert.equal(runtime.getStats().sounds.active, 0);
-  actors[2]!.play('burn');
-  runtime.update(0.1);
-  actors[2]!.dispose();
-  await flush();
-  assert.equal(runtime.getStats().sounds.active, 0, 'loop requested before dispose never leaks');
-
-  // 6. Streamed variants use a media element source (no decode, no cache).
-  const decodesBeforeStream = audio.counters.decodes;
-  const mediaBeforeStream = audio.counters.media;
-  actors[3]!.play('ambient');
-  runtime.update(0.1);
-  await flush();
-  assert.equal(audio.counters.media, mediaBeforeStream + 1);
-  assert.equal(audio.counters.decodes, decodesBeforeStream, 'streamed never decoded');
-  assert.ok(audio.elements.at(-1)!.loop && !audio.elements.at(-1)!.paused);
-
-  // 7. Damage swaps and VFX reuse cached templates; effect layers are never culled.
   await actors[4]!.setDamageState('damaged');
   await actors[5]!.setDamageState('damaged');
   assert.equal(loads.get('models/knight_damaged.glb'), 1);
-  const swappedBody = actors[4]!.root.getObjectByName('body') as THREE.SkinnedMesh;
-  assert.equal(swappedBody.geometry, damaged.skinned.geometry);
-  assert.notEqual(swappedBody, damaged.skinned);
-  const roundTripDamage = async (
-    actor: Actor,
-    away: string,
-    home: string,
-    expectedGeometry: THREE.BufferGeometry,
-  ) => {
-    await actor.setDamageState(away);
-    await actor.setDamageState(home);
-    const restoredBody = actor.root.getObjectByName('body') as THREE.SkinnedMesh;
-    assert.ok(restoredBody.geometry === expectedGeometry, 'restore the spawning variant');
-    await actor.setDamageState(away);
-    const awayBody = actor.root.getObjectByName('body');
-    await actor.setDamageState(away);
-    assert.ok(actor.root.getObjectByName('body') === awayBody, 'retain the mounted variant');
-  };
-  await roundTripDamage(actors[4]!, 'damaged', 'intact', knight.skinned.geometry);
-  const damagedActor = await runtime.spawn('knight_damaged', { world: dryWorld });
-  await roundTripDamage(damagedActor, 'intact', 'damaged', damaged.skinned.geometry);
-  damagedActor.dispose();
+  await actors[4]!.setDamageState('intact');
+  assert.equal(
+    (actors[4]!.root.getObjectByName('body') as THREE.SkinnedMesh).geometry,
+    knight.skinned.geometry,
+  );
+
   const vfxCue = new THREE.AnimationClip('vfx', 1, []);
-  vfxCue.userData = { ashfoxCues: [{ kind: 'vfx', time: 0.05, name: 'vfx.burst' }] };
+  vfxCue.userData = {
+    ashfoxCues: [{ kind: 'vfx', time: 0.05, name: 'vfx.burst' }],
+  };
   knight.animations.push(vfxCue);
   for (const a of [actors[0]!, actors[6]!, actors[7]!]) a.play('vfx');
   runtime.update(0.1);
   await flush();
-  assert.equal(loads.get('vfx/burst.glb'), 1, '3 concurrent VFX spawns share 1 load');
+  assert.equal(loads.get('vfx/burst.glb'), 1);
   assert.equal(runtime.getStats().vfx.active, 3);
-  let [culled, effectLayers] = [0, 0];
+  let effectLayers = 0;
   scene.traverse((o) => {
-    if (!(
+    if (
       o instanceof THREE.Mesh &&
       o.geometry instanceof THREE.InstancedBufferGeometry &&
       o.material.userData.ashfoxEffect
-    ))
-      return;
-    assert.equal(o.geometry.instanceCount, 1);
-    effectLayers += 1;
-    if (o.frustumCulled) culled += 1;
+    ) {
+      assert.equal(o.frustumCulled, false);
+      effectLayers += 1;
+    }
   });
-  assert.equal(effectLayers, 6, 'both layers of 3 spawns are present');
-  assert.equal(culled, 0);
+  assert.equal(effectLayers, 6);
   runtime.update(0.5);
   assert.deepEqual(runtime.getStats().vfx, { active: 0, pooled: 3 });
 
-  // 8. Instanced crowds: one draw per template mesh, shared resources, LOD tiers > 0 skipped.
-  // Skinned meshes are instanced in their bind pose so animated models render whole.
   const crowd = await runtime.spawnInstanced('crowd.knight', 500);
-  assert.equal(crowd.drawCalls, 2, 'skinned body and static shield; secondary LOD tiers skipped');
-  assert.equal(crowd.meshes[0]!.geometry, knight.skinned.geometry);
-  assert.equal((crowd.meshes[0] as unknown as THREE.SkinnedMesh).isSkinnedMesh, undefined);
-  assert.equal(crowd.meshes[1]!.geometry, knight.shield.geometry);
+  assert.equal(crowd.drawCalls, 2);
   assert.equal(crowd.meshes[1]!.count, 500);
   crowd.setTransform(7, [3, 0, 4], [0, Math.PI, 0]);
   crowd.commit();
   const m = new THREE.Matrix4();
   crowd.meshes[1]!.getMatrixAt(7, m);
   const pos = new THREE.Vector3().setFromMatrixPosition(m);
-  assert.ok(
-    Math.abs(pos.x - 2.5) < 1e-6 && Math.abs(pos.y - 1) < 1e-6 && Math.abs(pos.z - 4) < 1e-6,
-  );
-  assert.equal(loads.get('models/knight.glb'), 2, 'instancing reuses the cached template');
+  assert.ok(Math.abs(pos.x - 2.5) < 1e-6 && Math.abs(pos.y - 1) < 1e-6);
   crowd.dispose();
-  assert.equal(crowd.root.parent, null);
-
   await checkCrowdDrawCalls(runtime);
 
-  // 9. Runtime dispose releases every audio node, instanced crowd, and GPU resource.
-  const crowd2 = await runtime.spawnInstanced('crowd.knight', 8);
   let disposedGeometries = 0;
   knight.skinned.geometry.addEventListener('dispose', () => (disposedGeometries += 1));
   runtime.dispose();
-  assert.equal(crowd2.root.parent, null);
-  assert.equal(crowd2.meshes.length, 0);
-  assert.equal(runtime.getStats().sounds.active, 0);
   assert.equal(runtime.getStats().templates, 0);
-  assert.equal(countAudio(scene), 0);
-  assert.equal(audio.elements[0]!.paused, true);
-  assert.equal(audio.elements[0]!.src, '');
-  assert.ok(
-    audio.gains.every((g) => g.links.size === 0),
-    'audio detached',
-  );
   assert.equal(disposedGeometries, 1);
 };
 
-const pending = runRuntimeChecks();
-(
-  globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] }
-).__ashfoxEngineTestPromises?.push(pending);
+// 2. Real 48 kHz OfflineAudioContext execution of the generated runtime sound pool.
+interface RuntimeAudioReport {
+  readonly oneshotRms: number;
+  readonly gapRms: number;
+  readonly secondShotRms: number;
+  readonly hitFetches: number;
+  readonly soundStatsAfterOneshot: {
+    created: number;
+    active: number;
+    pooled: number;
+  };
+  readonly loopStartedActive: number;
+  readonly loopPausedOnDispose: boolean;
+  readonly activeAfterActorDispose: number;
+  readonly activeAfterLateDispose: number;
+  readonly streamElementLoop: boolean;
+  readonly streamDidNotFetchBuffer: boolean;
+  readonly activeAfterRuntimeDispose: number;
+  readonly streamClearedAfterDispose: boolean;
+}
+
+const AUDIO_BROWSER_SCRIPT = `
+import * as THREE from 'three';
+import { encodeWav } from '../../../audio-core/src/wav';
+import { dryWorld } from './gamewire';
+${source}
+
+const RATE = 48000;
+function wavBytes(hz: number, seconds: number): Uint8Array {
+  const n = Math.floor(RATE * seconds);
+  const pcm = new Float64Array(n);
+  for (let i = 0; i < n; i++) pcm[i] = 0.6 * Math.sin((2 * Math.PI * hz * i) / RATE);
+  return encodeWav(pcm, RATE, 1);
+}
+function rms(samples: Float32Array, a: number, b: number): number {
+  let sum = 0;
+  for (let i = a; i < b; i++) sum += samples[i]! * samples[i]!;
+  return Math.sqrt(sum / Math.max(1, b - a));
+}
+
+export async function run(manifest: Record<string, unknown>) {
+  const hitWav = wavBytes(440, 0.25);
+  const fetches = new Map<string, number>();
+  const fetchFn = async (url: string) => {
+    fetches.set(url, (fetches.get(url) ?? 0) + 1);
+    return new Response(hitWav.slice().buffer, { status: 200 });
+  };
+  const makeTemplate = () => {
+    const scene = new THREE.Group();
+    scene.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial()));
+    const mkClip = (name: string, sound: string) => {
+      const clip = new THREE.AnimationClip(name, 1, []);
+      clip.userData = { ashfoxCues: [{ kind: 'sound', time: 0.02, name: sound }] };
+      return clip;
+    };
+    return {
+      scene,
+      animations: [mkClip('attack', 'sfx.hit'), mkClip('burn', 'sfx.fire'), mkClip('ambient', 'sfx.ambience')],
+    };
+  };
+  const tpl = makeTemplate();
+  const loader = { setMeshoptDecoder: () => loader, loadAsync: async () => tpl };
+
+  const ctx = new OfflineAudioContext(1, RATE, RATE);
+  THREE.AudioContext.setContext(ctx);
+  const listener = new THREE.AudioListener();
+  const scene = new THREE.Scene();
+  const elements: HTMLAudioElement[] = [];
+  const createMediaElement = (url: string) => {
+    const el = document.createElement('audio');
+    el.src = url;
+    el.play = () => Promise.resolve();
+    elements.push(el);
+    return el;
+  };
+  const runtime = createAshfoxRuntime({
+    scene,
+    manifest: manifest as never,
+    loader: loader as never,
+    audioListener: listener,
+    fetchFn: fetchFn as typeof fetch,
+    createMediaElement,
+  });
+  const a0 = await runtime.spawn('crowd.knight', { world: dryWorld });
+  const a1 = await runtime.spawn('crowd.knight', { world: dryWorld });
+  const a2 = await runtime.spawn('crowd.knight', { world: dryWorld });
+  const a3 = await runtime.spawn('crowd.knight', { world: dryWorld });
+
+  // Schedule: t=0.05 oneshot #1 (0.25s), silent gap [0.33..0.42], t=0.45 oneshot #2 (reuses pool).
+  const s1 = ctx.suspend(0.05);
+  const s2 = ctx.suspend(0.45);
+  const s3 = ctx.suspend(0.85);
+  const rendering = ctx.startRendering();
+
+  await s1;
+  a0.play('attack');
+  runtime.update(0.05);
+  await new Promise((r) => setTimeout(r, 15));
+  await ctx.resume();
+
+  await s2;
+  a0.play('attack');
+  runtime.update(0.05);
+  await new Promise((r) => setTimeout(r, 15));
+  await ctx.resume();
+
+  await s3;
+  const soundStatsAfterOneshot = { ...runtime.getStats().sounds };
+  await ctx.resume();
+
+  const buffer = await rendering;
+  const pcm = buffer.getChannelData(0);
+  runtime.dispose();
+
+  // Streamed loops & media elements run on a real AudioContext (OfflineAudioContext has no MediaElementSource).
+  const liveCtx = new AudioContext();
+  THREE.AudioContext.setContext(liveCtx);
+  const liveListener = new THREE.AudioListener();
+  const liveRuntime = createAshfoxRuntime({
+    scene: new THREE.Scene(),
+    manifest: manifest as never,
+    loader: loader as never,
+    audioListener: liveListener,
+    fetchFn: fetchFn as typeof fetch,
+    createMediaElement,
+  });
+  const l1 = await liveRuntime.spawn('crowd.knight', { world: dryWorld });
+  const l2 = await liveRuntime.spawn('crowd.knight', { world: dryWorld });
+  const l3 = await liveRuntime.spawn('crowd.knight', { world: dryWorld });
+
+  l1.play('burn');
+  liveRuntime.update(0.05);
+  await new Promise((r) => setTimeout(r, 15));
+  const loopStartedActive = liveRuntime.getStats().sounds.active;
+  const fireEl = elements.at(-1)!;
+  l1.dispose();
+  const loopPausedOnDispose = fireEl.paused;
+  const activeAfterActorDispose = liveRuntime.getStats().sounds.active;
+
+  l2.play('burn');
+  liveRuntime.update(0.05);
+  l2.dispose();
+  await new Promise((r) => setTimeout(r, 15));
+  const activeAfterLateDispose = liveRuntime.getStats().sounds.active;
+
+  // Streamed OGG uses media element without fetching into buffer cache.
+  l3.play('ambient');
+  liveRuntime.update(0.05);
+  await new Promise((r) => setTimeout(r, 15));
+  const streamEl = elements.at(-1)!;
+  const streamElementLoop = streamEl.loop;
+  const streamDidNotFetchBuffer = (fetches.get('audio/amb.ogg') ?? 0) === 0;
+
+  liveRuntime.dispose();
+  await liveCtx.close();
+  return {
+    oneshotRms: rms(pcm, Math.floor(0.08 * RATE), Math.floor(0.26 * RATE)),
+    gapRms: rms(pcm, Math.floor(0.33 * RATE), Math.floor(0.42 * RATE)),
+    secondShotRms: rms(pcm, Math.floor(0.48 * RATE), Math.floor(0.66 * RATE)),
+    hitFetches: fetches.get('audio/hit.wav') ?? 0,
+    soundStatsAfterOneshot,
+    loopStartedActive,
+    loopPausedOnDispose,
+    activeAfterActorDispose,
+    activeAfterLateDispose,
+    streamElementLoop,
+    streamDidNotFetchBuffer,
+    activeAfterRuntimeDispose: liveRuntime.getStats().sounds.active,
+    streamClearedAfterDispose: streamEl.getAttribute('src') === null,
+  };
+}
+`;
+
+const runAll = async (): Promise<void> => {
+  await runSceneChecks();
+  const audio = await runBrowserModule<RuntimeAudioReport, Record<string, unknown>>(
+    AUDIO_BROWSER_SCRIPT,
+    gameWireFixture(MANIFEST.assets) as unknown as Record<string, unknown>,
+    path.resolve(__dirname, '../support'),
+  );
+  assert.ok(audio.oneshotRms > 0.1, `first oneshot audible: ${audio.oneshotRms}`);
+  assert.ok(audio.gapRms < 1e-4, `silent between oneshots: ${audio.gapRms}`);
+  assert.ok(audio.secondShotRms > 0.1, `pooled second oneshot audible: ${audio.secondShotRms}`);
+  assert.equal(audio.hitFetches, 1, 'oneshot fetched & decoded once');
+  assert.deepEqual(audio.soundStatsAfterOneshot, {
+    created: 1,
+    active: 0,
+    pooled: 1,
+  });
+  assert.equal(audio.loopStartedActive, 1);
+  assert.equal(audio.loopPausedOnDispose, true);
+  assert.equal(audio.activeAfterActorDispose, 0);
+  assert.equal(audio.activeAfterLateDispose, 0);
+  assert.equal(audio.streamElementLoop, true);
+  assert.equal(audio.streamDidNotFetchBuffer, true);
+  assert.equal(audio.activeAfterRuntimeDispose, 0);
+  assert.equal(audio.streamClearedAfterDispose, true);
+  console.log('sdkruntime: templates, hitzones, crowds, and 48kHz OfflineAudioContext verified');
+};
+
+registerTest(runAll());

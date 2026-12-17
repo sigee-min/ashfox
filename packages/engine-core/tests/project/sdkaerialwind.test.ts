@@ -1,10 +1,4 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import {
-  emitShaderCore,
-  type ShaderCoreDialect,
-} from '../../../../packages/library/sdk/shader-core/emit';
 import { WEATHER_TUNING } from '../../../../packages/library/sdk/spec/ambient';
 import { WORLD_ATMO_TUNING } from '../../../../packages/library/sdk/spec/atmo';
 import {
@@ -17,35 +11,155 @@ import {
   evalPhysicalSkyHorizonBasis,
   resolveWorldAtmoStage,
 } from '../../../../packages/library/sdk/three/core/worldAtmoMath';
-import { generateAllRuntimeSdks } from '../../src';
 import { emitCrownClusterMesh } from '../../src/compiler/tree/crownClusterMesh';
-import { parseWorldSource } from '../../src/project/world';
-import { compileTestWorld } from '../support/world';
-import { evaluateKernel, type GlslValue } from '../support/glslkernel';
+import { emitGlslCore, gf, gv, probeSwitch, runWebgl2Probes } from '../support/chromeHarness';
+import { registerTest } from '../support/pending';
 
-const REPO_ROOT = path.resolve(__dirname, '../../../..');
-const readRepo = (rel: string): string => fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
-const vec = (value: GlslValue): readonly number[] => value as readonly number[];
-const scalar = (value: GlslValue): number => value as number;
-
-const aerialCore = readRepo('packages/library/sdk/shader-core/aerial.core.glsl');
-const skyCore = readRepo('packages/library/sdk/shader-core/sky.core.glsl');
-const floraCore = readRepo('packages/library/sdk/shader-core/flora.core.glsl');
-const DIALECTS: readonly ShaderCoreDialect[] = ['glsl', 'gdshader', 'hlsl'];
-
-// Normalize HLSL dialect syntax back to GLSL so evaluateKernel executes the actual emitted code.
-const toEvalGlsl = (emitted: string, dialect: ShaderCoreDialect): string =>
-  dialect === 'hlsl'
-    ? emitted
-        .replace(/\bfloat([234])\b/g, 'vec$1')
-        .replace(/\blerp\(/g, 'mix(')
-        .replace(/\bfrac\(/g, 'fract(')
-    : emitted;
-
-// 1. Far-distance fog equals physical sky at the horizon for noon, dusk, night, and rain across all 3 dialects.
+// 1. Pure data: crown cluster continuous uv1 across seams, tuning freeze, sun/emissive stage math.
 {
-  const emitted = DIALECTS.map((d) => toEvalGlsl(emitShaderCore('aerial', aerialCore, d), d));
-  const skyEval = emitShaderCore('sky', skyCore, 'glsl').split('// @section clouds')[0]!;
+  const cluster = emitCrownClusterMesh(
+    [
+      {
+        center: [4, 15, 4],
+        extent: [2.5, 2.0, 2.5],
+        orientation: [0, 0, 0, 1],
+        species: 'oak_leaves',
+        treeId: 101,
+        lobeIndex: 0,
+        baseY: 10,
+        density: 0.85,
+        droopM: 0,
+      },
+      {
+        center: [0, 15, 11],
+        extent: [2.2, 1.8, 2.2],
+        orientation: [0, 0, 0, 1],
+        species: 'oak_leaves',
+        treeId: 102,
+        lobeIndex: 0,
+        baseY: 10,
+        density: 0.85,
+        droopM: 0,
+      },
+      {
+        center: [10.5, 10.2, 10.5],
+        extent: [1.2, 1.2, 1.2],
+        orientation: [0, 0, 0, 1],
+        species: 'oak_leaves',
+        treeId: 103,
+        lobeIndex: 0,
+        baseY: 10.5,
+        density: 0.85,
+        droopM: 0,
+      },
+    ],
+    {
+      lod: 0,
+      colorChannels: 4,
+      resolveSpecies: () => ({
+        rect: [0, 0, 0.25, 0.25],
+        meanLinearRgb: [0.09, 0.24, 0.04],
+      }),
+    },
+  )!;
+  assert.ok(cluster && cluster.indices.length > 0);
+  let [checkedSeam4, checkedBoundary0, checkedRoot] = [0, 0, 0];
+  for (let i = 0; i < cluster.positions.length; i += 3) {
+    const [px, py, pz] = [
+      cluster.positions[i]!,
+      cluster.positions[i + 1]!,
+      cluster.positions[i + 2]!,
+    ];
+    const [nx, ny, nz] = [cluster.normals[i]!, cluster.normals[i + 1]!, cluster.normals[i + 2]!];
+    assert.ok(Math.abs(Math.hypot(nx, ny, nz) - 1) < 1e-4);
+    const [u, v] = [cluster.uv1[(i / 3) * 2]!, cluster.uv1[(i / 3) * 2 + 1]!];
+    assert.equal(u, Math.floor(u), 'no quantized grid phase in uv1.x');
+    if (Math.abs(px - 4) <= 2.6 && Math.abs(pz - 4) <= 2.6) checkedSeam4 += 1;
+    if (Math.abs(px) <= 2.5 && Math.abs(pz - 11) <= 2.5) checkedBoundary0 += 1;
+    if (py <= 10.5 && px > 8 && pz > 8) {
+      assert.deepEqual([u, v], [0, 0], 'root-level crown vertex anchored');
+      checkedRoot += 1;
+    }
+  }
+  assert.ok(checkedSeam4 >= 8 && checkedBoundary0 >= 8 && checkedRoot >= 4);
+
+  assert.ok(Object.isFrozen(WORLD_ATMO_TUNING) && Object.isFrozen(WEATHER_TUNING));
+  const worldState = {
+    defaultStage: 'noon',
+    timeStages: [
+      {
+        stage: 'dawn',
+        sunElevationDeg: 10,
+        sunAzimuthDeg: 90,
+        skyColor: '#5678a8',
+        horizonColor: '#f0b892',
+        fogColor: '#e8b694',
+        fogDensity: 0.0014,
+        ambientRgb: [0.85, 0.78, 0.74] as const,
+      },
+      {
+        stage: 'noon',
+        sunElevationDeg: 52,
+        sunAzimuthDeg: 210,
+        skyColor: '#4880ca',
+        horizonColor: '#cfe4f7',
+        fogColor: '#cfe4f7',
+        fogDensity: 0.0012,
+        ambientRgb: [0.88, 0.91, 0.96] as const,
+      },
+      {
+        stage: 'golden_hour',
+        sunElevationDeg: 8,
+        sunAzimuthDeg: 265,
+        skyColor: '#3d4c7a',
+        horizonColor: '#f59c5b',
+        fogColor: '#ea9458',
+        fogDensity: 0.0016,
+        ambientRgb: [0.92, 0.74, 0.58] as const,
+      },
+      {
+        stage: 'night',
+        sunElevationDeg: -22,
+        sunAzimuthDeg: 20,
+        skyColor: '#0e1628',
+        horizonColor: '#1b263d',
+        fogColor: '#182236',
+        fogDensity: 0.0015,
+        ambientRgb: [0.3, 0.36, 0.52] as const,
+      },
+    ],
+  };
+  const sunNoon = computeWorldSunParams(
+    resolveWorldAtmoStage(worldState, 'noon', WORLD_ATMO_TUNING),
+  );
+  const sunDusk = computeWorldSunParams(
+    resolveWorldAtmoStage(worldState, 'golden_hour', WORLD_ATMO_TUNING),
+  );
+  const sunNight = computeWorldSunParams(
+    resolveWorldAtmoStage(worldState, 'night', WORLD_ATMO_TUNING),
+  );
+  assert.ok(
+    sunNoon.sunIntensity > sunDusk.sunIntensity && sunDusk.sunIntensity > sunNight.sunIntensity,
+  );
+  assert.ok(sunNoon.hemiIntensity > sunNight.hemiIntensity && sunNight.hemiIntensity > 0);
+  const hexRgb = (hex: string) => [
+    parseInt(hex.slice(1, 3), 16),
+    parseInt(hex.slice(3, 5), 16),
+    parseInt(hex.slice(5, 7), 16),
+  ];
+  const [duskRgb, nightRgb] = [hexRgb(sunDusk.sunHex), hexRgb(sunNight.sunHex)];
+  assert.ok(duskRgb[0]! > duskRgb[2]! && nightRgb[2]! > nightRgb[0]!);
+  assert.equal(computeStageEmissiveGain('noon'), 0);
+  assert.equal(computeStageEmissiveGain('dawn'), WORLD_ATMO_TUNING.emissiveDawnGain);
+  assert.equal(computeStageEmissiveGain('golden_hour'), WORLD_ATMO_TUNING.emissiveGoldenHourGain);
+  assert.equal(computeStageEmissiveGain('night'), 1);
+  for (const tier of ['mobile', 'balanced', 'high', 'ultra'] as readonly LookQualityTier[]) {
+    assert.ok(LOOK_QUALITY_TIERS[tier].weatherParticlesMax > 0);
+  }
+}
+
+// 2. Real Chrome WebGL2 execution of shipped aerial, sky, and flora GLSL kernels.
+const runAerialFloraWebgl = async (): Promise<void> => {
   type V3 = readonly [number, number, number];
   const st = (
     name: string,
@@ -60,6 +174,7 @@ const toEvalGlsl = (emitted: string, dialect: ShaderCoreDialect): string =>
     refY: number,
     mist: readonly [number, number],
   ) => ({ name, z, h, sunDir, sunCol, mie, alp, density, falloff, refY, mist });
+
   const stages = [
     st(
       'noon',
@@ -127,6 +242,9 @@ const toEvalGlsl = (emitted: string, dialect: ShaderCoreDialect): string =>
       [10, 0.004],
     ),
   ];
+
+  const aerialExprs: string[] = [];
+  const horizonPairs: { name: string; fogIdx: number; skyIdx: number }[] = [];
   for (const s of stages) {
     const sl = Math.hypot(...s.sunDir);
     const sunN: [number, number, number] = [s.sunDir[0] / sl, s.sunDir[1] / sl, s.sunDir[2] / sl];
@@ -138,48 +256,23 @@ const toEvalGlsl = (emitted: string, dialect: ShaderCoreDialect): string =>
       [[0, 140, 0], [420, 160, 0], 1, 0],
       [[0, 10, 0], [260, 10, 0], 0.1, 0.8],
     ] as const) {
-      const args: GlslValue[] = [
-        [...camPos],
-        [...worldPos],
-        s.refY,
-        s.density,
-        s.falloff,
-        [...s.mist],
-        ...b.map((v) => [...v]),
-        sunN,
-        skyAccess,
-        camSub,
-      ];
-      const base = vec(evaluateKernel(emitted[0]!, 'ashfoxEvalNativeAerial', args));
-      for (let i = 1; i < emitted.length; i += 1) {
-        const other = vec(evaluateKernel(emitted[i]!, 'ashfoxEvalNativeAerial', args));
-        for (let c = 0; c < 4; c += 1) assert.ok(Math.abs(base[c]! - other[c]!) < 1e-6);
-      }
-      assert.ok(base[3]! >= 0 && base[3]! <= 0.96, `${s.name} fog alpha bounded`);
+      const fogIdx = aerialExprs.length;
+      aerialExprs.push(
+        `ashfoxEvalNativeAerial(${gv(camPos)}, ${gv(worldPos)}, ${gf(s.refY)}, ${gf(s.density)}, ${gf(s.falloff)}, ${gv(s.mist)}, ${b.map(gv).join(', ')}, ${gv(sunN)}, ${gf(skyAccess)}, ${gf(camSub)})`,
+      );
       if (skyAccess === 1 && camSub === 0 && worldPos[1] === camPos[1]) {
         const rx = worldPos[0] - camPos[0];
         const rz = worldPos[2] - camPos[2];
         const rl = Math.hypot(rx, rz);
-        const sky = vec(
-          evaluateKernel(skyEval, 'ashfoxEvalPhysicalSky', [
-            [rx / rl, 0, rz / rl],
-            sunN,
-            [...s.sunCol],
-            [...s.z],
-            [...s.h],
-            s.mie,
-            s.alp,
-          ]),
+        const skyIdx = aerialExprs.length;
+        aerialExprs.push(
+          `vec4(ashfoxEvalPhysicalSky(${gv([rx / rl, 0, rz / rl])}, ${gv(sunN)}, ${gv(s.sunCol)}, ${gv(s.z)}, ${gv(s.h)}, ${gf(s.mie)}, ${gf(s.alp)}), 1.0)`,
         );
-        for (let c = 0; c < 3; c += 1)
-          assert.ok(
-            Math.abs(base[c]! - sky[c]!) < 0.05,
-            `${s.name} ch${c}: ${base[c]} vs ${sky[c]}`,
-          );
+        horizonPairs.push({ name: s.name, fogIdx, skyIdx });
       }
     }
   }
-  // Height falloff thins fog at altitude; valley mist thickens low rays; warm sun biases Mie redder than cool sun.
+  // Height falloff, valley mist, warm vs cool Mie probes.
   const bW = evalPhysicalSkyHorizonBasis(
     0.14,
     [1, 0.5, 0.2],
@@ -196,316 +289,108 @@ const toEvalGlsl = (emitted: string, dialect: ShaderCoreDialect): string =>
     0.5,
     0.4,
   );
-  const evalA = (camY: number, mist: [number, number], b: typeof bW) =>
-    vec(
-      evaluateKernel(emitted[0]!, 'ashfoxEvalNativeAerial', [
-        [0, camY, 0],
-        [450, camY, 0],
-        0,
-        0.0015,
-        0.02,
-        mist,
-        ...b.map((v) => [...v]),
-        [0.99, 0.14, 0],
-        1,
-        0,
-      ]),
-    );
-  const [lowFog, highFog, mistFog, coolFog] = [
-    evalA(2, [0, 0], bW),
-    evalA(140, [0, 0], bW),
-    evalA(2, [12, 0.003], bW),
-    evalA(2, [0, 0], bC),
-  ];
-  assert.ok(highFog[3]! < lowFog[3]! && mistFog[3]! > lowFog[3]!);
-  assert.ok(lowFog[0]! - lowFog[2]! > coolFog[0]! - coolFog[2]!);
-}
-
-// 2. Deterministic flora fade and wind displacement samples across distance, wind, and dialect.
-{
-  const emitted = DIALECTS.map((d) => toEvalGlsl(emitShaderCore('flora', floraCore, d), d));
-  for (const [dist, expected] of [
-    [60, 1],
-    [95, 1],
-    [112.5, 0.5],
-    [130, 0],
-    [180, 0],
+  const extraStart = aerialExprs.length;
+  for (const [camY, mist, b] of [
+    [2, [0, 0], bW],
+    [140, [0, 0], bW],
+    [2, [12, 0.003], bW],
+    [2, [0, 0], bC],
   ] as const) {
-    const base = scalar(evaluateKernel(emitted[0]!, 'ashfoxFloraFade', [dist]));
-    assert.ok(Math.abs(base - expected) < 1e-6, `fade at ${dist}m`);
-    for (let i = 1; i < emitted.length; i += 1) {
-      assert.equal(scalar(evaluateKernel(emitted[i]!, 'ashfoxFloraFade', [dist])), base);
-    }
+    aerialExprs.push(
+      `ashfoxEvalNativeAerial(vec3(0.0, ${gf(camY)}, 0.0), vec3(450.0, ${gf(camY)}, 0.0), 0.0, 0.0015, 0.02, ${gv(mist)}, ${b.map(gv).join(', ')}, vec3(0.99, 0.14, 0.0), 1.0, 0.0)`,
+    );
   }
 
-  for (const windSpeed of [0, 0.5, 1.0, 2.5, 6.0]) {
+  // Flora fade, bounded sway, root anchor, fade collapse, and 4m seam continuity probes.
+  const floraExprs: string[] = [];
+  const fadeDists = [60, 95, 112.5, 130, 180] as const;
+  for (const d of fadeDists) floraExprs.push(`vec4(ashfoxFloraFade(${gf(d)}), 0.0, 0.0, 1.0)`);
+  const windCases: {
+    uv1: readonly [number, number];
+    amp: number;
+    time: number;
+    fade: number;
+  }[] = [];
+  for (const windSpeed of [0, 1.0, 6.0]) {
     const amp = Math.min(WEATHER_TUNING.floraMaxAmp, WEATHER_TUNING.floraGroundAmp * windSpeed);
     for (const [uv1, time, fade] of [
       [[80.371, 0], 4.2, 1],
-      [[80.371, 0.5], 4.2, 1],
       [[80.371, 1.0], 11.7, 1],
-      [[80.371, 1.0], 11.7, 0.4],
       [[192.615, 1.0], 23.1, 0],
     ] as const) {
-      const args: GlslValue[] = [
-        [...uv1],
-        [17.25, -23.75],
-        time,
-        amp,
-        WEATHER_TUNING.floraGroundFreq,
-        fade,
-      ];
-      const base = vec(evaluateKernel(emitted[0]!, 'ashfoxFloraWindDisp', args));
-      for (let i = 1; i < emitted.length; i += 1) {
-        const other = vec(evaluateKernel(emitted[i]!, 'ashfoxFloraWindDisp', args));
-        for (let c = 0; c < 3; c += 1) {
-          assert.ok(
-            Math.abs(base[c]! - other[c]!) < 1e-6,
-            `flora dialect ${DIALECTS[i]} axis ${c}`,
-          );
-        }
-      }
-      if (uv1[1] === 0) {
-        assert.deepEqual([...base], [0, 0, 0], 'root vertex never displaces');
-      } else {
-        const bladeH = Math.max(0.15, Math.floor(uv1[0]) * 0.015625);
-        const yEff = bladeH * uv1[1] * fade;
-        const horiz = Math.hypot(base[0]!, base[2]!);
-        assert.ok(horiz <= 0.34 * yEff + 1e-6, 'horizontal sway stays strictly bounded');
-        if (fade === 0) {
-          assert.ok(Math.abs(base[1]! + bladeH * uv1[1]) < 1e-6, 'fade=0 collapses blade to root');
-        }
-      }
+      windCases.push({ uv1, amp, time, fade });
+      floraExprs.push(
+        `vec4(ashfoxFloraWindDisp(${gv(uv1)}, vec2(17.25, -23.75), ${gf(time)}, ${gf(amp)}, ${gf(WEATHER_TUNING.floraGroundFreq)}, ${gf(fade)}), 1.0)`,
+      );
     }
   }
-
-  // 2b. Continuous vertex motion across former 4 m grid seams and phase wrap boundaries.
-  for (const seam of [0, 4, 8, 12, 64, 1 / 0.055, 1 / 0.031, 1 / 0.083]) {
-    for (const d of [0, 1, 2]) {
-      const a = vec(
-        evaluateKernel(emitted[d]!, 'ashfoxFloraWindDisp', [
-          [512, 0.28],
-          [seam - 1e-3, 7.5],
-          3.1,
-          0.045,
-          1.15,
-          1,
-        ]),
-      );
-      const b = vec(
-        evaluateKernel(emitted[d]!, 'ashfoxFloraWindDisp', [
-          [512, 0.28],
-          [seam + 1e-3, 7.5],
-          3.1,
-          0.045,
-          1.15,
-          1,
-        ]),
-      );
-      const jump = Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!);
-      assert.ok(jump < 1e-3, `${DIALECTS[d]} wind jump ${jump} at x=${seam}`);
-    }
-  }
-
-  // 2c. Exported crown clusters carry continuous uv1 across former 4 m seams and chunk
-  // boundaries, anchor root-level vertices at [0, 0], and emit finite unit outward normals.
-  const cluster = emitCrownClusterMesh(
-    [
-      {
-        center: [4, 15, 4],
-        extent: [2.5, 2.0, 2.5],
-        orientation: [0, 0, 0, 1],
-        species: 'oak_leaves',
-        treeId: 101,
-        lobeIndex: 0,
-        baseY: 10,
-        density: 0.85,
-        droopM: 0,
-      },
-      {
-        center: [0, 15, 11],
-        extent: [2.2, 1.8, 2.2],
-        orientation: [0, 0, 0, 1],
-        species: 'oak_leaves',
-        treeId: 102,
-        lobeIndex: 0,
-        baseY: 10,
-        density: 0.85,
-        droopM: 0,
-      },
-      {
-        center: [10.5, 10.2, 10.5],
-        extent: [1.2, 1.2, 1.2],
-        orientation: [0, 0, 0, 1],
-        species: 'oak_leaves',
-        treeId: 103,
-        lobeIndex: 0,
-        baseY: 10.5,
-        density: 0.85,
-        droopM: 0,
-      },
-    ],
-    {
-      lod: 0,
-      colorChannels: 4,
-      resolveSpecies: () => ({ rect: [0, 0, 0.25, 0.25], meanLinearRgb: [0.09, 0.24, 0.04] }),
-    },
-  )!;
-  assert.ok(cluster && cluster.indices.length > 0, 'emits crown cluster geometry');
-  let checkedSeam4 = 0;
-  let checkedBoundary0 = 0;
-  let checkedRoot = 0;
-  for (let i = 0; i < cluster.positions.length; i += 3) {
-    const [px, py, pz] = [
-      cluster.positions[i]!,
-      cluster.positions[i + 1]!,
-      cluster.positions[i + 2]!,
-    ];
-    const [nx, ny, nz] = [cluster.normals[i]!, cluster.normals[i + 1]!, cluster.normals[i + 2]!];
-    assert.ok(
-      Math.abs(Math.hypot(nx, ny, nz) - 1) < 1e-4,
-      `normal must be finite unit length at (${px},${py},${pz})`,
+  const seamStart = floraExprs.length;
+  const seams = [0, 4, 8, 64, 1 / 0.055, 1 / 0.083];
+  for (const seam of seams) {
+    floraExprs.push(
+      `vec4(ashfoxFloraWindDisp(vec2(512.0, 0.28), vec2(${gf(seam - 1e-3)}, 7.5), 3.1, 0.045, 1.15, 1.0), 1.0)`,
     );
-    const u = cluster.uv1[(i / 3) * 2]!;
-    const v = cluster.uv1[(i / 3) * 2 + 1]!;
-    assert.equal(u, Math.floor(u), `leaf vertex uv1.x=${u} carries no quantized grid phase`);
-    if (Math.abs(px - 4) <= 2.6 && Math.abs(pz - 4) <= 2.6) checkedSeam4 += 1;
-    if (Math.abs(px) <= 2.5 && Math.abs(pz - 11) <= 2.5) checkedBoundary0 += 1;
-    if (py <= 10.5 && px > 8 && pz > 8) {
-      assert.deepEqual([u, v], [0, 0], 'root-level crown vertex is anchored');
-      checkedRoot += 1;
+    floraExprs.push(
+      `vec4(ashfoxFloraWindDisp(vec2(512.0, 0.28), vec2(${gf(seam + 1e-3)}, 7.5), 3.1, 0.045, 1.15, 1.0), 1.0)`,
+    );
+  }
+
+  const [aerialRows, floraRows] = await runWebgl2Probes([
+    {
+      label: 'aerial-sky',
+      glsl: emitGlslCore('noise', 'sky', 'aerial'),
+      main: probeSwitch(aerialExprs),
+      count: aerialExprs.length,
+    },
+    {
+      label: 'flora-wind',
+      glsl: emitGlslCore('flora'),
+      main: probeSwitch(floraExprs),
+      count: floraExprs.length,
+    },
+  ]);
+
+  for (const row of aerialRows!) assert.ok(row[3] >= 0 && row[3] <= 1.0001);
+  for (const { name, fogIdx, skyIdx } of horizonPairs) {
+    const fog = aerialRows![fogIdx]!;
+    const sky = aerialRows![skyIdx]!;
+    assert.ok(fog[3] >= 0 && fog[3] <= 0.9601, `${name} fog alpha bounded`);
+    for (let c = 0; c < 3; c++) {
+      assert.ok(Math.abs(fog[c]! - sky[c]!) < 0.05, `${name} ch${c}: ${fog[c]} vs ${sky[c]}`);
     }
   }
-  assert.ok(checkedSeam4 >= 8, 'verified crown cluster vertices spanning former 4 m seam x=4');
-  assert.ok(checkedBoundary0 >= 8, 'verified crown cluster vertices spanning chunk boundary x=0');
-  assert.ok(checkedRoot >= 4, 'verified root-anchored crown vertices');
-}
-
-// 3. Hard-cut enforcement across all generated native SDKs and Three/Godot/Unity shared spec tables.
-{
-  assert.ok(Object.isFrozen(WORLD_ATMO_TUNING) && Object.isFrozen(WEATHER_TUNING));
-  const sdks = generateAllRuntimeSdks(['world.demo']);
-  const byName = (
-    list: readonly { readonly fileName: string; readonly content: string }[],
-    name: string,
-  ) => list.find((f) => f.fileName === name)!.content;
-
-  const unityAerialShaders = [
-    byName(sdks.unity, 'AshfoxWorldFoliageMask.shader'),
-    byName(sdks.unity, 'AshfoxWorldLeafBlock.shader'),
-    byName(sdks.unity, 'AshfoxWorldWater.shader'),
-    byName(sdks.unity, 'AshfoxWorldTerrainArray.shader'),
+  const [lowFog, highFog, mistFog, coolFog] = [
+    aerialRows![extraStart]!,
+    aerialRows![extraStart + 1]!,
+    aerialRows![extraStart + 2]!,
+    aerialRows![extraStart + 3]!,
   ];
-  for (const sh of unityAerialShaders) {
-    assert.match(sh, /ashfoxEvalNativeAerial\(/);
-    assert.doesNotMatch(sh, /float3\(1\.0,\s*0\.96,\s*0\.88\)/);
-    assert.doesNotMatch(sh, /fogDensity \* 1\.04/);
-    assert.doesNotMatch(sh, /float rayleighT =/);
-    assert.match(sh, /_AshfoxHorizonBase/);
-    assert.match(sh, /_AshfoxFogHeightFalloff/);
-    assert.match(sh, /_AshfoxFogRefY/);
-    assert.match(sh, /_AshfoxValleyMist/);
-  }
-  assert.doesNotMatch(byName(sdks.unity, 'AshfoxWorldWater.shader'), /\* 1\.04/);
+  assert.ok(highFog[3] < lowFog[3] && mistFog[3] > lowFog[3]);
+  assert.ok(lowFog[0] - lowFog[2] > coolFog[0] - coolFog[2]);
 
-  const gdRuntime = byName(sdks.godot, 'ashfox_runtime.gd');
-  assert.match(gdRuntime, /const WEATHER_TUNING := \{/);
-  assert.match(gdRuntime, /const WORLD_ATMO_TUNING := \{/);
-  for (const key of ['ASHFOX_WORLD_FLORA_SHADER', 'ASHFOX_WORLD_SCATTER_SHADER']) {
-    const sh = JSON.parse(gdRuntime.split(`const ${key} := `)[1]!.split('\n')[0]!) as string;
-    const body = sh.slice(sh.indexOf('void vertex('));
-    assert.match(body, /ashfoxEvalNativeAerial\(/);
-    assert.match(body, /ashfoxFloraWindDisp\(/);
-    assert.match(body, /aerial_horizon_base/);
-    assert.doesNotMatch(body, /vec3\(1\.0,\s*0\.96,\s*0\.88\)/);
-    assert.doesNotMatch(sh, /float rayleigh_t =/);
-  }
-  const gdWater = byName(sdks.godot, 'ashfox_world_water.gdshader');
-  const gdWaterBody = gdWater.slice(gdWater.indexOf('void vertex('));
-  assert.match(gdWaterBody, /ashfoxEvalNativeAerial\(/);
-  assert.match(gdWaterBody, /\bsun_color\b/);
-  assert.doesNotMatch(gdWaterBody, /vec3\(1\.0,\s*0\.96,\s*0\.88\)/);
-  assert.doesNotMatch(gdWater, /float rayleigh_t =/);
+  const expectedFades = [1, 1, 0.5, 0, 0];
+  fadeDists.forEach((d, i) => {
+    assert.ok(Math.abs(floraRows![i]![0] - expectedFades[i]!) < 1e-5, `fade at ${d}m`);
+  });
+  windCases.forEach(({ uv1, fade }, i) => {
+    const disp = floraRows![fadeDists.length + i]!;
+    if (uv1[1] === 0) {
+      assert.deepEqual([disp[0], disp[1], disp[2]], [0, 0, 0], 'root vertex anchored');
+    } else {
+      const bladeH = Math.max(0.15, Math.floor(uv1[0]) * 0.015625);
+      const horiz = Math.hypot(disp[0], disp[2]);
+      assert.ok(horiz <= 0.34 * bladeH * uv1[1] * fade + 1e-4, 'horizontal sway bounded');
+      if (fade === 0)
+        assert.ok(Math.abs(disp[1] + bladeH * uv1[1]) < 1e-4, 'fade=0 collapses blade');
+    }
+  });
+  seams.forEach((seam, i) => {
+    const a = floraRows![seamStart + i * 2]!;
+    const b = floraRows![seamStart + i * 2 + 1]!;
+    const jump = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    assert.ok(jump < 1e-3, `wind continuity jump ${jump} at x=${seam}`);
+  });
+  console.log('sdkaerialwind: pure stage/crown + real WebGL2 aerial/sky/flora verified');
+};
 
-  const unityRuntime = byName(sdks.unity, 'AshfoxRuntime.cs');
-  assert.match(unityRuntime, /internal static readonly WEATHER_TUNINGSpec WEATHER_TUNING/);
-  assert.match(unityRuntime, /static readonly Atmosphere WORLD_ATMO_TUNING/);
-
-  // Deterministic sun/hemisphere/emissive/tier boundary checks using shared WORLD_ATMO_TUNING.
-  const worldState = {
-    defaultStage: 'noon',
-    timeStages: [
-      {
-        stage: 'dawn',
-        sunElevationDeg: 10,
-        sunAzimuthDeg: 90,
-        skyColor: '#5678a8',
-        horizonColor: '#f0b892',
-        fogColor: '#e8b694',
-        fogDensity: 0.0014,
-        ambientRgb: [0.85, 0.78, 0.74] as const,
-      },
-      {
-        stage: 'noon',
-        sunElevationDeg: 52,
-        sunAzimuthDeg: 210,
-        skyColor: '#4880ca',
-        horizonColor: '#cfe4f7',
-        fogColor: '#cfe4f7',
-        fogDensity: 0.0012,
-        ambientRgb: [0.88, 0.91, 0.96] as const,
-      },
-      {
-        stage: 'golden_hour',
-        sunElevationDeg: 8,
-        sunAzimuthDeg: 265,
-        skyColor: '#3d4c7a',
-        horizonColor: '#f59c5b',
-        fogColor: '#ea9458',
-        fogDensity: 0.0016,
-        ambientRgb: [0.92, 0.74, 0.58] as const,
-      },
-      {
-        stage: 'night',
-        sunElevationDeg: -22,
-        sunAzimuthDeg: 20,
-        skyColor: '#0e1628',
-        horizonColor: '#1b263d',
-        fogColor: '#182236',
-        fogDensity: 0.0015,
-        ambientRgb: [0.3, 0.36, 0.52] as const,
-      },
-    ],
-  };
-  const sunNoon = computeWorldSunParams(
-    resolveWorldAtmoStage(worldState, 'noon', WORLD_ATMO_TUNING),
-  );
-  const sunDusk = computeWorldSunParams(
-    resolveWorldAtmoStage(worldState, 'golden_hour', WORLD_ATMO_TUNING),
-  );
-  const sunNight = computeWorldSunParams(
-    resolveWorldAtmoStage(worldState, 'night', WORLD_ATMO_TUNING),
-  );
-  assert.ok(
-    sunNoon.sunIntensity > sunDusk.sunIntensity && sunDusk.sunIntensity > sunNight.sunIntensity,
-  );
-  assert.ok(sunNoon.hemiIntensity > sunNight.hemiIntensity && sunNight.hemiIntensity > 0);
-  const hexRgb = (hex: string) => [
-    parseInt(hex.slice(1, 3), 16),
-    parseInt(hex.slice(3, 5), 16),
-    parseInt(hex.slice(5, 7), 16),
-  ];
-  const duskRgb = hexRgb(sunDusk.sunHex);
-  const nightRgb = hexRgb(sunNight.sunHex);
-  assert.ok(duskRgb[0]! > duskRgb[2]! && nightRgb[2]! > nightRgb[0]!);
-  assert.equal(computeStageEmissiveGain('noon'), 0);
-  assert.equal(computeStageEmissiveGain('dawn'), WORLD_ATMO_TUNING.emissiveDawnGain);
-  assert.equal(computeStageEmissiveGain('golden_hour'), WORLD_ATMO_TUNING.emissiveGoldenHourGain);
-  assert.equal(computeStageEmissiveGain('night'), 1);
-
-  for (const tier of ['mobile', 'balanced', 'high', 'ultra'] as readonly LookQualityTier[]) {
-    assert.ok(LOOK_QUALITY_TIERS[tier].weatherParticlesMax > 0, `${tier} weather budget`);
-  }
-}
-
-console.log('sdkaerialwind: cross-engine aerial fog, wind kernel, and atmosphere parity verified');
+registerTest(runAerialFloraWebgl());

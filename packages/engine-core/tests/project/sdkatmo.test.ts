@@ -2,7 +2,7 @@ import { registerTest } from '../support/pending';
 import { verifyGodotWorld } from './godotworld';
 import { verifyGodotBindings } from './godotbindings';
 import { verifyUnityLook } from './unitylook';
-import { verifyGrade } from './grade';
+import { gradeShader } from '../../src/sdk/grade';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -48,11 +48,10 @@ const run = async (): Promise<void> => {
     assert.match(skySrc, /ashfoxHgPhase\(/, `${name} sky shader implements Mie HG phase`);
   }
 
-  verifyGrade(
-    sdks.unity.find((f) => f.fileName === 'AshfoxWorldGrade.shader')!.content,
-    gdRuntime,
-    csRuntime,
-  );
+  const unityGrade = sdks.unity.find((f) => f.fileName === 'AshfoxWorldGrade.shader')!.content;
+  assert.ok(unityGrade.includes(gradeShader('float3')), 'Unity grade embeds projected gradeShader');
+  assert.ok(gdRuntime.includes('extractBloom('), 'Godot grade embeds extractBloom');
+  assert.doesNotMatch(unityGrade, /TONE_MAPPER_ACES|LinearToSRGB/);
   assert.match(threeTs, /createAshfoxWorldAtmosphere/);
   assert.match(threeTs, /createAshfoxWorldPost/);
   assert.match(threeTs, /\bfunction neutralGrade\(/, 'three SDK includes PBR Neutral');

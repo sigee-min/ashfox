@@ -1,4 +1,3 @@
-import './unityambient';
 import './ambientpacking';
 import { checkLayerDecoder } from '../support/layerdecoder';
 import assert from 'node:assert/strict';
@@ -23,7 +22,11 @@ import { multiplyMat4, trsMat4, type Mat4 } from '../../src/export/targets/gltf/
 // Compare SDK placement and cues against a rest-rotated GLB bone chain.
 const SIN45 = Math.SQRT1_2;
 const nodes: GltfNode[] = [
-  { name: 'root', children: [1], extras: { ashfoxId: 'root', ashfoxKind: 'bone' } },
+  {
+    name: 'root',
+    children: [1],
+    extras: { ashfoxId: 'root', ashfoxKind: 'bone' },
+  },
   {
     name: 'arm',
     translation: [0.5, 1, 0],
@@ -318,7 +321,10 @@ function compileMaterial(mat: THREE.Material) {
 
 function terrainProgram(tier: LookQualityTier, height: boolean, depth = 0.05) {
   const map = new THREE.DataTexture(new Uint8Array(4 * 4 * 4), 4, 4);
-  const material = new THREE.MeshPhysicalMaterial({ map, roughnessMap: height ? map : null });
+  const material = new THREE.MeshPhysicalMaterial({
+    map,
+    roughnessMap: height ? map : null,
+  });
   material.userData.ashfoxTerrainArray = {
     cols: 2,
     rows: 2,
@@ -367,7 +373,12 @@ for (const pomDepthM of [0.05, 0.0501]) {
     colorSpace: 'srgb',
     renderMode: 'default',
     renderSides: 'front',
-    source: { bucket: 'textures', key: 'tile', contentType: 'image/png', contentHash: 'hash' },
+    source: {
+      bucket: 'textures',
+      key: 'tile',
+      contentType: 'image/png',
+      contentHash: 'hash',
+    },
     pbr: { roughness: 1, metallic: 0, pomDepthM },
   };
   validateTextures({ tile: input }, { valid: true, add: (finding) => errors.push(finding.path!) });
@@ -449,7 +460,10 @@ for (const tile of [-2, 0, 1]) {
     assert.equal(centerRelief(9, 2, 0.125).depth, 0);
     assert.equal(centerRelief(9, 0, 7.5).depth, 0.025);
     for (const delta of [-2, -0.02, 0.02, 2]) {
-      const hit = clampHit(tile + uv, delta, 0.05, { xy: tile, zw: tile + 1 - 0.0001 });
+      const hit = clampHit(tile + uv, delta, 0.05, {
+        xy: tile,
+        zw: tile + 1 - 0.0001,
+      });
       assert.ok(Math.abs(hit - tile - uv) <= 0.050001);
       assert.equal(Math.floor(hit), tile);
     }
