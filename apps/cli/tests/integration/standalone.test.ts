@@ -66,8 +66,8 @@ const verifyDiamondSnapshots = (directory: string): void => {
   };
   try {
     const before = readSnapshot(entry);
-    // The canonical snapshot includes the standard index with the habitat, cave and settlement imports.
-    assert.equal(before.hash, '6f90ff8ce48cd75383f8d08e547de17d696f29946b3b380c1a63608b64c6523c');
+    // The canonical snapshot includes the standard index and camera/look presets.
+    assert.equal(before.hash, '27f236a59ceaa7723a38612b862f95408539717be587af44a25f17e52c8e4c9b');
     assert.deepEqual(
       before.files,
       expectedInspected.map((file) => ({
