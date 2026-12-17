@@ -1,60 +1,36 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { compileNodeBundle, readSnapshot } from '@ashfox/asset-build';
 import { checkCache, TOOLCHAIN, assertBundlesIdentical } from './support/cache';
-const REPO_ROOT = path.resolve(__dirname, '../../../..');
+import { exportSpec, pkgSpec, REPO_ROOT, withTempDir } from './support/observecheck';
+
 const SPLIT_STD_WORKSPACE = {
   format: 'ashfox-workspace',
   version: 1,
   name: 'split-std-probe',
   packages: [
-    {
+    pkgSpec({
       name: 'shared',
       root: 'assets/module/shared',
-      manifest: {
-        format: 'ashfox-package',
-        version: 1,
-        entries: [],
-        modules: [
-          { subpath: './ray', path: 'ray.ashfox' },
-          { subpath: './gecko', path: 'gecko.ashfox' },
-        ],
-        dependencies: [],
-      },
-    },
-    {
+      modules: [
+        { subpath: './ray', path: 'ray.ashfox' },
+        { subpath: './gecko', path: 'gecko.ashfox' },
+      ],
+    }),
+    pkgSpec({
       name: 'models',
       root: 'assets/models',
-      manifest: {
-        format: 'ashfox-package',
-        version: 1,
-        entries: [
-          { name: 'gliding_ray', path: 'gliding_ray.ashfox' },
-          { name: 'climbing_gecko', path: 'climbing_gecko.ashfox' },
-        ],
-        modules: [],
-        dependencies: [{ name: 'shared' }],
-      },
-    },
+      entries: ['gliding_ray', 'climbing_gecko'],
+      dependencies: ['shared'],
+    }),
   ],
   include: ['assets/**/*.ashfox'],
   ignore: ['dist/**'],
   build: { directory: 'dist/build' },
   exports: [
-    {
-      name: 'gliding_ray',
-      entry: { packageName: 'models', entryName: 'gliding_ray' },
-      format: 'glb',
-      directory: 'dist/gliding_ray',
-    },
-    {
-      name: 'climbing_gecko',
-      entry: { packageName: 'models', entryName: 'climbing_gecko' },
-      format: 'glb',
-      directory: 'dist/climbing_gecko',
-    },
+    exportSpec('gliding_ray', 'models', 'gliding_ray', 'glb', 'dist/gliding_ray'),
+    exportSpec('climbing_gecko', 'models', 'climbing_gecko', 'glb', 'dist/climbing_gecko'),
   ],
 };
 
@@ -155,18 +131,14 @@ const verifySplitSharedStdProbe = async (tempRoot: string): Promise<void> => {
   await assert.rejects(() => compileNodeBundle(deletedSnap, TOOLCHAIN));
 };
 
-const main = async (): Promise<void> => {
-  const tempRoot = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-perfcache-'));
-  try {
+const main = (): Promise<void> =>
+  withTempDir('ashfox-perfcache-', async (tempRoot) => {
     const { singleColdMs, parallelColdMs, warmMs, warmCheckMs } = await checkCache(tempRoot, true);
     await verifySplitSharedStdProbe(tempRoot);
     process.stdout.write(
       `Cache probe (ms): single=${singleColdMs.toFixed(1)} parallel=${parallelColdMs.toFixed(1)} warmBuild=${warmMs.toFixed(1)} warmCheck=${warmCheckMs.toFixed(1)}\n`,
     );
-  } finally {
-    fs.rmSync(tempRoot, { recursive: true, force: true });
-  }
-};
+  });
 
 main().catch((error) => {
   process.stderr.write(

@@ -1,4 +1,10 @@
-import { commandOutput } from './support/observecheck';
+import {
+  commandOutput,
+  exportSpec,
+  pkgSpec,
+  showcaseSource,
+  writeFiles,
+} from './support/observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -8,15 +14,8 @@ import { BuildFailure, compileNodeBundle, readSnapshot } from '@ashfox/asset-bui
 import { summarizeHookSchemas } from '@ashfox/engine-core';
 import * as hookParser from '../../../../packages/engine-core/src/hooks/parse';
 
-const REPO_ROOT = path.resolve(__dirname, '../../../..');
-const LANTERN_SOURCE = fs.readFileSync(
-  path.join(REPO_ROOT, 'docs/showcase/assets/models/tideline_heron.ashfox'),
-  'utf8',
-);
-const WIND_TUNNEL_SOURCE = fs.readFileSync(
-  path.join(REPO_ROOT, 'docs/showcase/assets/sounds/wind_tunnel.ashfox'),
-  'utf8',
-);
+const LANTERN_SOURCE = showcaseSource('models/tideline_heron.ashfox');
+const WIND_TUNNEL_SOURCE = showcaseSource('sounds/wind_tunnel.ashfox');
 
 interface CliFailureJson {
   readonly ok: false;
@@ -27,14 +26,6 @@ interface CliFailureJson {
     readonly location?: { readonly file: string; readonly line: number; readonly column: number };
   }[];
 }
-
-const writeFiles = (rootDir: string, files: Record<string, string>): void => {
-  for (const [rel, content] of Object.entries(files)) {
-    const abs = path.join(rootDir, rel);
-    fs.mkdirSync(path.dirname(abs), { recursive: true });
-    fs.writeFileSync(abs, content);
-  }
-};
 
 const modelEntrySource = (
   name: string,
@@ -70,72 +61,37 @@ const makeWorkspaceConfig = (reverseOrder: boolean): string => {
     { subpath: './beta/rules', path: 'beta/rules.ashfox' },
   ];
   const packages = [
-    {
+    pkgSpec({
       name: 'shared_modules',
       root: 'assets/module',
-      manifest: {
-        format: 'ashfox-package',
-        version: 1,
-        entries: [],
-        modules: reverseOrder ? [...modules].reverse() : modules,
-        dependencies: [],
-      },
-    },
-    {
+      modules: reverseOrder ? [...modules].reverse() : modules,
+    }),
+    pkgSpec({
       name: 'models',
       root: 'assets/models',
-      manifest: {
-        format: 'ashfox-package',
-        version: 1,
-        entries: [{ name: 'lantern_a', path: 'lantern_a.ashfox' }],
-        modules: [],
-        dependencies: [{ name: 'shared_modules' }],
-      },
-    },
-    {
-      name: 'sounds',
-      root: 'assets/sounds',
-      manifest: {
-        format: 'ashfox-package',
-        version: 1,
-        entries: [{ name: 'fire_b', path: 'fire_b.ashfox' }],
-        modules: [],
-        dependencies: [],
-      },
-    },
+      entries: ['lantern_a'],
+      dependencies: ['shared_modules'],
+    }),
+    pkgSpec({ name: 'sounds', root: 'assets/sounds', entries: ['fire_b'] }),
   ];
   const exportsList = [
-    {
-      name: 'lantern_a',
-      entry: { packageName: 'models', entryName: 'lantern_a' },
-      format: 'glb',
-      directory: 'dist/models',
-    },
-    {
-      name: 'fire_b',
-      entry: { packageName: 'sounds', entryName: 'fire_b' },
-      format: 'wav',
-      directory: 'dist/sounds',
-    },
+    exportSpec('lantern_a', 'models', 'lantern_a', 'glb', 'dist/models'),
+    exportSpec('fire_b', 'sounds', 'fire_b', 'wav', 'dist/sounds'),
   ];
   if (reverseOrder) {
     packages.reverse();
     exportsList.reverse();
   }
-  return JSON.stringify(
-    {
-      format: 'ashfox-workspace',
-      version: 1,
-      name: 'sdk_hooks_conflict_test',
-      packages,
-      include: ['assets/**/*.ashfox'],
-      ignore: [],
-      build: { directory: 'dist/build' },
-      exports: exportsList,
-    },
-    null,
-    2,
-  );
+  return JSON.stringify({
+    format: 'ashfox-workspace',
+    version: 1,
+    name: 'sdk_hooks_conflict_test',
+    packages,
+    include: ['assets/**/*.ashfox'],
+    ignore: [],
+    build: { directory: 'dist/build' },
+    exports: exportsList,
+  });
 };
 
 const assertConflictRejected = async (

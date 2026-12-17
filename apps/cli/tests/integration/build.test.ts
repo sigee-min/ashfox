@@ -1,4 +1,12 @@
-import { commandOutput } from './support/observecheck';
+import {
+  CLI_BIN,
+  commandOutput,
+  exportSpec,
+  pkgSpec,
+  REPO_ROOT,
+  spawnCli,
+  writeWorkspace,
+} from './support/observecheck';
 import {
   ACTOR_SKIN_MODULE,
   MODULAR_ACTOR_SOURCE,
@@ -7,7 +15,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { spawnSync, spawn } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { mock } from 'node:test';
 import {
   buildStandaloneWorkspace,
@@ -24,96 +32,29 @@ import { executeWorkerTask } from '../../../../packages/asset-build/src/node/wor
 // Override the test runner's single worker to exercise pool cancellation.
 const parallelJobs = String(os.availableParallelism());
 process.env.ASHFOX_JOBS = parallelJobs;
-const root = path.resolve(__dirname, '../../../..');
-const cli = path.join(__dirname, '../../dist/ashfox.cjs');
+const root = REPO_ROOT;
+const cli = CLI_BIN;
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-cli-'));
 const project = path.join(temp, 'project');
-fs.mkdirSync(path.join(project, 'assets/models'), { recursive: true });
-fs.mkdirSync(path.join(project, 'assets/sprites'), { recursive: true });
-fs.mkdirSync(path.join(project, 'assets/sounds'), { recursive: true });
-fs.copyFileSync(
-  path.join(root, 'docs/showcase/assets/models/tideline_heron.ashfox'),
-  path.join(project, 'assets/models/tideline_heron.ashfox'),
-);
-fs.copyFileSync(
-  path.join(root, 'docs/showcase/assets/sprites/seed_pouch.ashfox'),
-  path.join(project, 'assets/sprites/seed_pouch.ashfox'),
-);
-fs.copyFileSync(
-  path.join(root, 'docs/showcase/assets/sounds/leaf_steps.ashfox'),
-  path.join(project, 'assets/sounds/leaf_steps.ashfox'),
-);
-const config = path.join(project, '.ashfoxworkspace');
-fs.writeFileSync(
-  config,
-  JSON.stringify(
-    {
-      format: 'ashfox-workspace',
-      version: 1,
-      name: 'pipeline-test',
-      packages: [
-        {
-          name: 'models',
-          root: 'assets/models',
-          manifest: {
-            format: 'ashfox-package',
-            version: 1,
-            entries: [{ name: 'tideline_heron', path: 'tideline_heron.ashfox' }],
-            modules: [],
-            dependencies: [],
-          },
-        },
-        {
-          name: 'sprites',
-          root: 'assets/sprites',
-          manifest: {
-            format: 'ashfox-package',
-            version: 1,
-            entries: [{ name: 'seed_pouch', path: 'seed_pouch.ashfox' }],
-            modules: [],
-            dependencies: [],
-          },
-        },
-        {
-          name: 'sounds',
-          root: 'assets/sounds',
-          manifest: {
-            format: 'ashfox-package',
-            version: 1,
-            entries: [{ name: 'leaf_steps', path: 'leaf_steps.ashfox' }],
-            modules: [],
-            dependencies: [],
-          },
-        },
-      ],
-      include: ['assets/**/*.ashfox'],
-      ignore: ['assets/drafts/**'],
-      build: { directory: 'dist/build' },
-      exports: [
-        {
-          name: 'tideline_heron',
-          entry: { packageName: 'models', entryName: 'tideline_heron' },
-          format: 'glb',
-          directory: 'dist/models',
-        },
-        {
-          name: 'seed_pouch',
-          entry: { packageName: 'sprites', entryName: 'seed_pouch' },
-          format: 'png',
-          directory: 'dist/sprites',
-        },
-        {
-          name: 'leaf_steps',
-          entry: { packageName: 'sounds', entryName: 'leaf_steps' },
-          format: 'wav',
-          directory: 'dist/sounds',
-        },
-      ],
-    },
-    null,
-    2,
-  ),
-);
+const config = writeWorkspace(project, {
+  name: 'pipeline-test',
+  packages: [
+    pkgSpec({ name: 'models', root: 'assets/models', entries: ['tideline_heron'] }),
+    pkgSpec({ name: 'sprites', root: 'assets/sprites', entries: ['seed_pouch'] }),
+    pkgSpec({ name: 'sounds', root: 'assets/sounds', entries: ['leaf_steps'] }),
+  ],
+  ignore: ['assets/drafts/**'],
+  exports: [
+    exportSpec('tideline_heron', 'models', 'tideline_heron', 'glb', 'dist/models'),
+    exportSpec('seed_pouch', 'sprites', 'seed_pouch', 'png', 'dist/sprites'),
+    exportSpec('leaf_steps', 'sounds', 'leaf_steps', 'wav', 'dist/sounds'),
+  ],
+  showcaseCopies: [
+    'models/tideline_heron.ashfox',
+    'sprites/seed_pouch.ashfox',
+    'sounds/leaf_steps.ashfox',
+  ],
+});
 const run = async (command: string, input = config, executable?: string) => {
   const child = executable
     ? spawnSync(process.execPath, [executable, command, input, '--json'], {
@@ -142,15 +83,15 @@ const interrupt = async (
   change: (child: import('node:child_process').ChildProcess) => void,
   jobs = parallelJobs,
 ) => {
-  const child = spawn(process.execPath, [cli, 'build', config, '--no-cache', '--json'], {
+  const child = spawnCli(['build', config, '--no-cache', '--json'], {
     env: { ...process.env, ASHFOX_JOBS: jobs },
   });
   let output = '',
     errors = '';
-  child.stdout.on('data', (data) => {
+  child.stdout!.on('data', (data) => {
     output += data;
   });
-  child.stderr.on('data', (data) => {
+  child.stderr!.on('data', (data) => {
     errors += data;
   });
   const finished = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) =>

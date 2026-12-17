@@ -1,4 +1,13 @@
-import { commandOutput } from './support/observecheck';
+import {
+  APPLE_SHARED_MODULE,
+  APPLE_SPRITE_SOURCE,
+  commandOutput,
+  exportSpec,
+  pkgSpec,
+  REPO_ROOT,
+  showcaseSource,
+  writeFiles,
+} from './support/observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -17,16 +26,6 @@ const validator = require('gltf-validator') as {
   ) => Promise<{ issues: { numErrors: number; numWarnings: number } }>;
 };
 
-const REPO_ROOT = path.resolve(__dirname, '../../../..');
-
-const writeFiles = (rootDir: string, files: Record<string, string>): void => {
-  for (const [rel, content] of Object.entries(files)) {
-    const abs = path.join(rootDir, rel);
-    fs.mkdirSync(path.dirname(abs), { recursive: true });
-    fs.writeFileSync(abs, content);
-  }
-};
-
 const parseGlbJson = (bytes: Uint8Array) => {
   assert.equal(Buffer.from(bytes).subarray(0, 4).toString('utf8'), 'glTF');
   const len = Buffer.from(bytes).readUInt32LE(12);
@@ -36,12 +35,8 @@ const parseGlbJson = (bytes: Uint8Array) => {
   };
 };
 
-const actorModelSource = (): string => {
-  const lantern = fs.readFileSync(
-    path.join(REPO_ROOT, 'docs/showcase/assets/models/tideline_heron.ashfox'),
-    'utf8',
-  );
-  return lantern
+const actorModelSource = (): string =>
+  showcaseSource('models/tideline_heron.ashfox')
     .replace(
       'model tideline_heron {',
       'model sword_actor {\n  import "shared_modules/br_rules" as br;',
@@ -50,38 +45,17 @@ const actorModelSource = (): string => {
       '\n}',
       `\n  anchor hilt_loot : br.LootSpawn { bone = root; at = (0u, 16u, 0u); tier = epic; table = "br:boss"; }\n  cue cleave : br.MeleeHitbox { clip = attack; at = 0.05s..0.25s; damage = 40; }\n}`,
     );
-};
 
-const medkitSpriteSource = (): string => `ashfox 1
-sprite medkit {
-  import "../module/shared.ashfox" as shared;
-  import "../module/br_rules.ashfox" as br;
-  profile = item;
-  canvas = (128px, 128px);
-  ellipse body {
-    at = (64px, 72px); rx = 38px; ry = 34px;
-    material = shared.red_skin;
-    shade { form = round; model = glass; light = top_left; contrast = 2; specular = 2; }
-    grain soft { amount = 1; seed = 23; }
-  }
-  part stem_top { mask = shared.stem; material = shared.bark_wood; at = (56px, 24px); shade { form = cylinder; light = top_left; contrast = 2; axis = [(4px, 0px), (12px, 20px)]; } }
-  star shine { at = (48px, 54px); outer_r = 10px; inner_r = 3px; points = 4; material = shared.glint_gold; shade { form = flat; } }
-  outline rim { mode = sel_out; strength = 2; inner_rim = true; }
-  anchor icon_loot : br.LootSpawn { at = (64px, 64px); tier = common; table = "br:meds"; }
-}
-`;
+const medkitSpriteSource = (): string =>
+  APPLE_SPRITE_SOURCE.replace(
+    'sprite apple {\n  import "../module/shared.ashfox" as shared;',
+    'sprite medkit {\n  import "../module/shared.ashfox" as shared;\n  import "../module/br_rules.ashfox" as br;',
+  ).replace(
+    '\n}\n',
+    '\n  anchor icon_loot : br.LootSpawn { at = (64px, 64px); tier = common; table = "br:meds"; }\n}\n',
+  );
 
-const sharedSpriteModuleSource = (): string => `ashfox 1
-module shared {
-  export resource red_skin : material { ramp { mode = auto; base = #c94040; preset = organic; } }
-  export resource bark_wood : material { ramp { mode = auto; base = #734b34; preset = wood; } }
-  export resource glint_gold : material { ramp { mode = auto; base = #fff5e6; preset = warm; } }
-  export resource stem : mask {
-    size = (16px, 20px);
-    capsule body { from = (8px, 16px); to = (11px, 3px); radius = 3.2px; r2 = 2.5px; }
-  }
-}
-`;
+const sharedSpriteModuleSource = (): string => APPLE_SHARED_MODULE;
 
 const outpostStructSource = (): string => `ashfox 1
 structure outpost {
@@ -232,99 +206,39 @@ const main = async (): Promise<void> => {
         version: 1,
         name: 'br_ws',
         packages: [
-          {
+          pkgSpec({
             name: 'shared_modules',
             root: 'assets/module',
-            manifest: {
-              format: 'ashfox-package',
-              version: 1,
-              entries: [],
-              modules: [
-                { subpath: './br_rules', path: 'br_rules.ashfox' },
-                { subpath: './shared', path: 'shared.ashfox' },
-              ],
-              dependencies: [],
-            },
-          },
-          {
+            modules: [
+              { subpath: './br_rules', path: 'br_rules.ashfox' },
+              { subpath: './shared', path: 'shared.ashfox' },
+            ],
+          }),
+          pkgSpec({
             name: 'models',
             root: 'assets/models',
-            manifest: {
-              format: 'ashfox-package',
-              version: 1,
-              entries: [{ name: 'sword_actor', path: 'sword_actor.ashfox' }],
-              modules: [],
-              dependencies: [{ name: 'shared_modules' }],
-            },
-          },
-          {
-            name: 'structures',
-            root: 'assets/structures',
-            manifest: {
-              format: 'ashfox-package',
-              version: 1,
-              entries: [{ name: 'outpost', path: 'outpost.ashfox' }],
-              modules: [],
-              dependencies: [],
-            },
-          },
-          {
-            name: 'sprites',
-            root: 'assets/sprites',
-            manifest: {
-              format: 'ashfox-package',
-              version: 1,
-              entries: [{ name: 'medkit', path: 'medkit.ashfox' }],
-              modules: [],
-              dependencies: [],
-            },
-          },
-          {
-            name: 'sounds',
-            root: 'assets/sounds',
-            manifest: {
-              format: 'ashfox-package',
-              version: 1,
-              entries: [{ name: 'slash_sfx', path: 'slash_sfx.ashfox' }],
-              modules: [],
-              dependencies: [],
-            },
-          },
+            entries: ['sword_actor'],
+            dependencies: ['shared_modules'],
+          }),
+          pkgSpec({ name: 'structures', root: 'assets/structures', entries: ['outpost'] }),
+          pkgSpec({ name: 'sprites', root: 'assets/sprites', entries: ['medkit'] }),
+          pkgSpec({ name: 'sounds', root: 'assets/sounds', entries: ['slash_sfx'] }),
         ],
         include: ['assets/**/*.ashfox'],
         ignore: [],
         build: { directory: 'dist/build' },
         exports: [
-          {
-            name: 'sword_glb',
-            entry: { packageName: 'models', entryName: 'sword_actor' },
-            format: 'glb',
-            directory: 'dist/models',
-          },
-          {
-            name: 'outpost_glb',
-            entry: { packageName: 'structures', entryName: 'outpost' },
-            format: 'glb',
-            directory: 'dist/structures',
-          },
-          {
-            name: 'outpost_nbt',
-            entry: { packageName: 'structures', entryName: 'outpost' },
-            format: 'java_structure',
-            directory: 'dist/structures_nbt',
-          },
-          {
-            name: 'medkit_png',
-            entry: { packageName: 'sprites', entryName: 'medkit' },
-            format: 'png',
-            directory: 'dist/sprites',
-          },
-          {
-            name: 'slash_wav',
-            entry: { packageName: 'sounds', entryName: 'slash_sfx' },
-            format: 'wav',
-            directory: 'dist/sounds',
-          },
+          exportSpec('sword_glb', 'models', 'sword_actor', 'glb', 'dist/models'),
+          exportSpec('outpost_glb', 'structures', 'outpost', 'glb', 'dist/structures'),
+          exportSpec(
+            'outpost_nbt',
+            'structures',
+            'outpost',
+            'java_structure',
+            'dist/structures_nbt',
+          ),
+          exportSpec('medkit_png', 'sprites', 'medkit', 'png', 'dist/sprites'),
+          exportSpec('slash_wav', 'sounds', 'slash_sfx', 'wav', 'dist/sounds'),
         ],
       }),
       'assets/module/shared.ashfox': sharedSpriteModuleSource(),

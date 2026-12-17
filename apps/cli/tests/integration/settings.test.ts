@@ -1,22 +1,29 @@
 'use strict';
-import { commandOutput, worker } from './support/observecheck';
+import {
+  commandOutput,
+  exportSpec,
+  pkgSpec,
+  REPO_ROOT,
+  showcaseSource,
+  writeWorkspace,
+} from './support/observecheck';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { mock } from 'node:test';
 import { BuildFailure, readSnapshot, type Snapshot } from '@ashfox/asset-build';
+import type { Receipt } from '../../../../packages/asset-build/src/bundle/contract';
+import { verifyBundle } from '../../../../packages/asset-build/src/node/verify';
 import {
   DEFAULT_ASHFOX_SETTINGS,
   SETTINGS_DESCRIPTORS,
   SettingsInputError,
   resolveSettings,
 } from '@ashfox/engine-core';
-import { createDiskCache } from '../../../../packages/asset-build/src/node/diskCache';
-import { runBuildCommand } from '../../src/commands/build';
 import { parseCliSettings, parseEnvSettings } from '../../src/settings/env';
 
-const root = path.resolve(__dirname, '../../../..');
+const root = REPO_ROOT;
 const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-settings-cli-'));
 
 const assertSettingsFailure = (fn: () => unknown, pattern: RegExp): void => {
@@ -66,101 +73,19 @@ const verifyDocumentedSettings = (): void => {
   assert.equal(settings.water?.clarity, 0.85);
 };
 
-const verifySinglePass = async (snapshot: Snapshot): Promise<void> => {
-  const assetBuild = require('@ashfox/asset-build') as typeof import('@ashfox/asset-build');
-  const engineCore = require('@ashfox/engine-core') as typeof import('@ashfox/engine-core');
-  const validation = mock.fn(engineCore.validateSettingsLayer);
-  const reads = mock.fn(() => {
-    assert.deepEqual(
-      validation.mock.calls.map((call) => call.arguments[1]),
-      ['env', '--set'],
-    );
-    return snapshot;
-  });
-  const stop = new Error('stop at compile boundary');
-  const compile = mock.fn(async (...args: Parameters<typeof assetBuild.compileNodeBundle>) => {
-    assert.equal(args[0], snapshot);
-    assert.deepEqual(args[3]?.settings, {
-      audit: { maxTileNoiseRate: 0.55 },
-      water: { clarity: 0.4 },
-    });
-    assert.deepEqual(
-      validation.mock.calls.map((call) => call.arguments[1]),
-      ['env', '--set'],
-    );
-    throw stop;
-  });
-  const spies = [
-    mock.getter(engineCore, 'validateSettingsLayer', () => validation),
-    mock.getter(assetBuild, 'readSnapshot', () => reads),
-    mock.getter(assetBuild, 'compileNodeBundle', () => compile),
-    mock.getter(
-      assetBuild,
-      'withOutputLocks',
-      () =>
-        async <T>(_snapshot: Snapshot, action: () => Promise<T>): Promise<T> =>
-          action(),
-    ),
-  ];
-  const oldClarity = process.env.ASHFOX_WATER_CLARITY;
-  process.env.ASHFOX_WATER_CLARITY = '0.4';
-  try {
-    await assert.rejects(
-      runBuildCommand(
-        ['build', snapshot.input, '--set', 'audit.maxTileNoiseRate=0.55'],
-        worker,
-        new AbortController().signal,
-      ),
-      (error) => error === stop,
-    );
-    assert.equal(reads.mock.callCount(), 1);
-    assert.equal(compile.mock.callCount(), 1);
-  } finally {
-    if (oldClarity === undefined) delete process.env.ASHFOX_WATER_CLARITY;
-    else process.env.ASHFOX_WATER_CLARITY = oldClarity;
-    for (const spy of spies) spy.mock.restore();
-  }
-};
-
 const verifyWorkspaceOverlap = async (noisyTile: string, sprite: string): Promise<Snapshot> => {
   const workspace = path.join(temp, 'overlap');
-  const assets = path.join(workspace, 'assets/sprites');
-  fs.mkdirSync(assets, { recursive: true });
-  fs.copyFileSync(noisyTile, path.join(assets, 'noisy_tile.ashfox'));
-  fs.copyFileSync(sprite, path.join(assets, 'seed_pouch.ashfox'));
-  const config = path.join(workspace, '.ashfoxworkspace');
   const names = ['noisy_tile', 'seed_pouch'];
-  fs.writeFileSync(
-    config,
-    JSON.stringify({
-      format: 'ashfox-workspace',
-      version: 1,
-      name: 'settings-overlap',
-      packages: [
-        {
-          name: 'sprites',
-          root: 'assets/sprites',
-          manifest: {
-            format: 'ashfox-package',
-            version: 1,
-            entries: names.map((name) => ({ name, path: `${name}.ashfox` })),
-            modules: [],
-            dependencies: [],
-          },
-        },
-      ],
-      include: ['assets/**/*.ashfox'],
-      ignore: [],
-      build: { directory: 'dist/build' },
-      exports: names.map((name) => ({
-        name,
-        entry: { packageName: 'sprites', entryName: name },
-        format: 'png',
-        directory: `dist/${name}`,
-      })),
-      settings: { audit: { maxTileNoiseRate: 0.55 }, water: { clarity: 0.4, waveHeight: 1.4 } },
-    }),
-  );
+  const config = writeWorkspace(workspace, {
+    name: 'settings-overlap',
+    packages: [pkgSpec({ name: 'sprites', root: 'assets/sprites', entries: names })],
+    exports: names.map((name) => exportSpec(name, 'sprites', name, 'png', `dist/${name}`)),
+    settings: { audit: { maxTileNoiseRate: 0.55 }, water: { clarity: 0.4, waveHeight: 1.4 } },
+    files: {
+      'assets/sprites/noisy_tile.ashfox': fs.readFileSync(noisyTile, 'utf8'),
+      'assets/sprites/seed_pouch.ashfox': fs.readFileSync(sprite, 'utf8'),
+    },
+  });
   const args = ['build', config, '--json'];
   const cache = path.join(workspace, '.ashfox-cache');
   const baseline = await commandOutput(args, {
@@ -325,29 +250,7 @@ const verifyIntegration = async (): Promise<Snapshot> => {
     aoStrength: 0.4,
   });
 
-  // 5. Disk cache fingerprint stays invariant when empty and changes when settings are set.
-  const cacheDir = path.join(temp, 'cache');
-  const fpDefault = createDiskCache(temp, 'tc', { cacheDir }).fingerprint;
-  const fpEmpty = createDiskCache(temp, 'tc', { cacheDir, settings: {} }).fingerprint;
-  const fpWave = createDiskCache(temp, 'tc', {
-    cacheDir,
-    settings: { water: { waveHeight: 1.4 } },
-  }).fingerprint;
-  const fpFlora = createDiskCache(temp, 'tc', {
-    cacheDir,
-    settings: { world: { floraDensity: 0 } },
-  }).fingerprint;
-  const fpAo = createDiskCache(temp, 'tc', {
-    cacheDir,
-    settings: { world: { aoStrength: 0 } },
-  }).fingerprint;
-  assert.equal(fpDefault, fpEmpty);
-  assert.notEqual(fpDefault, fpWave);
-  assert.notEqual(fpDefault, fpFlora);
-  assert.notEqual(fpDefault, fpAo);
-  assert.notEqual(fpFlora, fpAo);
-
-  // 6. CLI `check` & `build` integration tests.
+  // 5. CLI `check` & `build` integration tests.
   const project = path.join(temp, 'project');
   fs.mkdirSync(path.join(project, 'assets/sprites'), { recursive: true });
   fs.copyFileSync(
@@ -493,11 +396,172 @@ sprite noisy_tile {
   return verifyWorkspaceOverlap(noisyTile, sprite);
 };
 
+const WORLD_PROBE_SOURCE = `ashfox 1
+world probe {
+  terrain {
+    size = 64u;
+    chunk_size = 64u;
+    streaming = true;
+    sea_level = 0;
+    ocean_floor = -16;
+    seed = 23;
+    erosion { hydraulic = 0.4; thermal = 0.25; }
+    hydrology { rivers = 1; lakes = false; }
+  }
+  look { preset = golden_hour; sun_elevation = 18deg; sun_azimuth = 220deg; }
+  region meadow { landform = basin; at = (-8, 6); radius = 32; elevation = 20; climate = temperate; blend = 8; }
+}
+`;
+
+interface CliBuildResult {
+  readonly requestKey: string;
+  readonly bundleHash: string;
+  readonly bundlePath: string;
+  readonly receipt: Receipt;
+}
+
+const verifiedBuild = async (
+  configPath: string,
+  extraArgs: readonly string[] = [],
+  extraEnv: Record<string, string | undefined> = {},
+): Promise<CliBuildResult> => {
+  const env: NodeJS.ProcessEnv = { ...process.env, ASHFOX_JOBS: '1' };
+  for (const [key, value] of Object.entries(extraEnv)) {
+    if (value === undefined) delete env[key];
+    else env[key] = value;
+  }
+  const child = await commandOutput(['build', configPath, '--json', ...extraArgs], { env });
+  assert.equal(child.status, 0, child.stdout + child.stderr);
+  const parsed = JSON.parse(child.stdout) as {
+    readonly ok: boolean;
+    readonly result: {
+      readonly requestKey: string;
+      readonly bundleHash: string;
+      readonly bundlePath: string;
+    };
+  };
+  assert.equal(parsed.ok, true);
+  const verified = verifyBundle(parsed.result.bundlePath, parsed.result.bundleHash);
+  assert.equal(verified.receipt.requestKey, parsed.result.requestKey);
+  return { ...parsed.result, receipt: verified.receipt };
+};
+
+const writeProbeWorld = (dir: string): string =>
+  writeWorkspace(dir, {
+    name: 'request-key-probe',
+    packages: [pkgSpec({ name: 'worlds', root: 'assets/worlds', entries: ['probe'] })],
+    exports: [
+      {
+        name: 'probe',
+        entry: { packageName: 'worlds', entryName: 'probe' },
+        format: 'glb',
+        directory: 'dist/probe',
+      },
+    ],
+    files: { 'assets/worlds/probe.ashfox': WORLD_PROBE_SOURCE },
+  });
+
+const verifyRequestKeyAndCacheEquivalence = async (): Promise<void> => {
+  const eqDir = path.join(temp, 'env-flag-equiv');
+  const eqCfg = writeProbeWorld(eqDir);
+  const cacheDir = path.join(eqDir, '.ashfox-cache');
+  const coldEnv = await verifiedBuild(eqCfg, [], {
+    ASHFOX_NO_CACHE: '0',
+    ASHFOX_WORLD_AO_STRENGTH: '0.25',
+  });
+  const cacheAfterCold = fs.readdirSync(cacheDir).sort();
+  assert.ok(cacheAfterCold.length > 0, 'cold build should populate disk cache');
+  const warmFlag = await verifiedBuild(eqCfg, ['--set', 'world.aoStrength=0.25'], {
+    ASHFOX_NO_CACHE: '0',
+    ASHFOX_WORLD_AO_STRENGTH: undefined,
+  });
+  assert.deepEqual(fs.readdirSync(cacheDir).sort(), cacheAfterCold);
+  const noCacheEnv = await verifiedBuild(eqCfg, ['--no-cache'], {
+    ASHFOX_WORLD_AO_STRENGTH: '0.25',
+  });
+  const noCacheFlag = await verifiedBuild(eqCfg, ['--no-cache', '--set', 'world.aoStrength=0.25'], {
+    ASHFOX_WORLD_AO_STRENGTH: undefined,
+  });
+  for (const v of [warmFlag, noCacheEnv, noCacheFlag]) {
+    assert.equal(v.receipt.sourceHash, coldEnv.receipt.sourceHash);
+    assert.equal(v.requestKey, coldEnv.requestKey);
+    assert.equal(v.bundleHash, coldEnv.bundleHash);
+  }
+
+  const aoCfg = writeProbeWorld(path.join(temp, 'distinct-ao'));
+  const aoZero = await verifiedBuild(aoCfg, ['--no-cache', '--set', 'world.aoStrength=0']);
+  const aoFull = await verifiedBuild(aoCfg, ['--no-cache', '--set', 'world.aoStrength=1']);
+  const aoDefault = await verifiedBuild(aoCfg, ['--no-cache']);
+  assert.equal(aoZero.receipt.sourceHash, aoFull.receipt.sourceHash);
+  assert.equal(aoZero.receipt.sourceHash, aoDefault.receipt.sourceHash);
+  assert.notEqual(aoZero.requestKey, aoFull.requestKey);
+  assert.notEqual(aoZero.requestKey, aoDefault.requestKey);
+  assert.notEqual(aoFull.requestKey, aoDefault.requestKey);
+  const chunkHashes = (b: CliBuildResult) =>
+    new Map(
+      b.receipt.files
+        .filter((f) => f.path.endsWith('.glb'))
+        .map((f) => [
+          f.path,
+          crypto
+            .createHash('sha256')
+            .update(fs.readFileSync(path.join(b.bundlePath, f.path)))
+            .digest('hex'),
+        ]),
+    );
+  const zeroChunks = chunkHashes(aoZero);
+  const fullChunks = chunkHashes(aoFull);
+  assert.ok(zeroChunks.size > 0 && zeroChunks.size === fullChunks.size);
+  assert.ok([...zeroChunks.entries()].some(([p, h]) => fullChunks.get(p) !== h));
+
+  const writeSpriteWs = (dir: string, settings?: Readonly<Record<string, unknown>>) =>
+    writeWorkspace(dir, {
+      name: 'request-key-sprite',
+      packages: [pkgSpec({ name: 'sprites', root: 'assets/sprites', entries: ['seed_pouch'] })],
+      exports: [
+        {
+          name: 'seed_pouch',
+          entry: { packageName: 'sprites', entryName: 'seed_pouch' },
+          format: 'png',
+          directory: 'dist/seed_pouch',
+        },
+      ],
+      settings,
+      files: { 'assets/sprites/seed_pouch.ashfox': showcaseSource('sprites/seed_pouch.ashfox') },
+    });
+  const defaultAo = String(DEFAULT_ASHFOX_SETTINGS.world.aoStrength);
+  const defaultCfg = writeSpriteWs(path.join(temp, 'default-boundary'));
+  const implicitDefault = await verifiedBuild(defaultCfg, ['--no-cache']);
+  const flagDefault = await verifiedBuild(defaultCfg, [
+    '--no-cache',
+    '--set',
+    `world.aoStrength=${defaultAo}`,
+  ]);
+  const envDefault = await verifiedBuild(defaultCfg, ['--no-cache'], {
+    ASHFOX_WORLD_AO_STRENGTH: defaultAo,
+  });
+  assert.equal(flagDefault.requestKey, implicitDefault.requestKey);
+  assert.equal(envDefault.requestKey, implicitDefault.requestKey);
+
+  const wsCfg = writeSpriteWs(path.join(temp, 'ws-override'), { world: { aoStrength: 0.25 } });
+  const wsBase = await verifiedBuild(wsCfg, ['--no-cache']);
+  const wsRedundant = await verifiedBuild(wsCfg, ['--no-cache', '--set', 'world.aoStrength=0.25']);
+  const wsReset = await verifiedBuild(wsCfg, [
+    '--no-cache',
+    '--set',
+    `world.aoStrength=${defaultAo}`,
+  ]);
+  assert.equal(wsRedundant.requestKey, wsBase.requestKey);
+  assert.equal(wsReset.receipt.sourceHash, wsBase.receipt.sourceHash);
+  assert.notEqual(wsReset.requestKey, wsBase.requestKey);
+};
+
 const main = async (): Promise<void> => {
   try {
     verifyDocumentedSettings();
-    await verifySinglePass(await verifyIntegration());
-    console.log('CLI settings integration tests ok');
+    await verifyIntegration();
+    await verifyRequestKeyAndCacheEquivalence();
+    console.log('CLI settings and requestKey integration tests ok');
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }

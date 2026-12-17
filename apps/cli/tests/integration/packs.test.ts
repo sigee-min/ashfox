@@ -1,100 +1,47 @@
 'use strict';
-import { workspaceReport, success } from './support/observecheck';
+import {
+  exportSpec,
+  pkgSpec,
+  REPO_ROOT,
+  success,
+  workspaceReport,
+  writeWorkspace,
+} from './support/observecheck';
 import { runeBricksSource } from './support/runebricks';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { unzipSync } from 'fflate';
-const root = path.resolve(__dirname, '../../../..'),
+const root = REPO_ROOT,
   temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-packs-'));
-const project = path.join(temp, 'project'),
-  config = path.join(project, '.ashfoxworkspace');
-fs.mkdirSync(path.join(project, 'assets/sprites'), { recursive: true });
-fs.mkdirSync(path.join(project, 'assets/models'), { recursive: true });
-fs.mkdirSync(path.join(project, 'assets/sounds'), { recursive: true });
-fs.copyFileSync(
-  path.join(root, 'docs/showcase/assets/sprites/seed_pouch.ashfox'),
-  path.join(project, 'assets/sprites/seed_pouch.ashfox'),
-);
-fs.writeFileSync(path.join(project, 'assets/models/rune_bricks.ashfox'), runeBricksSource());
-fs.copyFileSync(
-  path.join(root, 'docs/showcase/assets/sounds/leaf_steps.ashfox'),
-  path.join(project, 'assets/sounds/leaf_steps.ashfox'),
-);
-const original: Record<string, any> = {
-  format: 'ashfox-workspace',
-  version: 1,
+const project = path.join(temp, 'project');
+const config = writeWorkspace(project, {
   name: 'resource-pack-test',
   packages: [
-    {
-      name: 'sprites',
-      root: 'assets/sprites',
-      manifest: {
-        format: 'ashfox-package',
-        version: 1,
-        entries: [{ name: 'seed_pouch', path: 'seed_pouch.ashfox' }],
-        modules: [],
-        dependencies: [],
-      },
-    },
-    {
-      name: 'models',
-      root: 'assets/models',
-      manifest: {
-        format: 'ashfox-package',
-        version: 1,
-        entries: [{ name: 'rune_bricks', path: 'rune_bricks.ashfox' }],
-        modules: [],
-        dependencies: [],
-      },
-    },
-    {
-      name: 'sounds',
-      root: 'assets/sounds',
-      manifest: {
-        format: 'ashfox-package',
-        version: 1,
-        entries: [{ name: 'leaf_steps', path: 'leaf_steps.ashfox' }],
-        modules: [],
-        dependencies: [],
-      },
-    },
+    pkgSpec({ name: 'sprites', root: 'assets/sprites', entries: ['seed_pouch'] }),
+    pkgSpec({ name: 'models', root: 'assets/models', entries: ['rune_bricks'] }),
+    pkgSpec({ name: 'sounds', root: 'assets/sounds', entries: ['leaf_steps'] }),
   ],
-  include: ['assets/**/*.ashfox'],
   ignore: ['assets/drafts/**'],
-  build: { directory: 'dist/build' },
   exports: [
-    {
-      name: 'seed_pouch',
-      entry: { packageName: 'sprites', entryName: 'seed_pouch' },
-      format: 'png',
-      directory: 'dist/sprites',
-    },
-    {
-      name: 'marker',
-      entry: { packageName: 'models', entryName: 'rune_bricks' },
-      format: 'java_block',
+    exportSpec('seed_pouch', 'sprites', 'seed_pouch', 'png', 'dist/sprites'),
+    exportSpec('marker', 'models', 'rune_bricks', 'java_block', 'dist/block', {
       namespace: 'minecraft',
       modelPath: 'stone',
-      directory: 'dist/block',
-    },
-    {
-      name: 'marker_slab',
-      entry: { packageName: 'models', entryName: 'rune_bricks' },
-      format: 'java_block',
+    }),
+    exportSpec('marker_slab', 'models', 'rune_bricks', 'java_block', 'dist/block_slab', {
       namespace: 'minecraft',
       modelPath: 'stone_slab',
       parent: 'minecraft:block/cube',
-      directory: 'dist/block_slab',
-    },
-    {
-      name: 'leaf_steps',
-      entry: { packageName: 'sounds', entryName: 'leaf_steps' },
-      format: 'wav',
-      directory: 'dist/sounds',
-    },
+    }),
+    exportSpec('leaf_steps', 'sounds', 'leaf_steps', 'wav', 'dist/sounds'),
   ],
+  showcaseCopies: ['sprites/seed_pouch.ashfox', 'sounds/leaf_steps.ashfox'],
+  files: { 'assets/models/rune_bricks.ashfox': runeBricksSource() },
+});
+const original: Record<string, any> = {
+  ...JSON.parse(fs.readFileSync(config, 'utf8')),
   packs: [
     {
       name: 'game_pack',

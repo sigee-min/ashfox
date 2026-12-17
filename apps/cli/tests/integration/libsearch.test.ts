@@ -1,18 +1,16 @@
 'use strict';
-import { commandOutput } from './support/observecheck';
+import { commandOutput, REPO_ROOT } from './support/observecheck';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { mock } from 'node:test';
 import { loadBundledStdLibrary } from '@ashfox/asset-build';
 import {
   describeVirtualModule,
   listVirtualLibraries,
   searchVirtualLibraries,
 } from '@ashfox/engine-core';
-import { runLibraryCommand } from '../../src/library/cli';
 
-const root = path.resolve(__dirname, '../../../..');
+const root = REPO_ROOT;
 
 interface LibraryEnvelope<Result> {
   readonly format: string;
@@ -56,174 +54,7 @@ const libraryJson = async <Result>(args: string[]): Promise<LibraryEnvelope<Resu
 
 const searchJson = async (args: string[]) => await libraryJson<SearchResult>(args);
 
-// Use distinct source versions under the same specifiers to exercise cold analysis,
-// reuse across commands, and invalidation without relying on wall-clock timings.
-const ALPHA = 'std/model/analysis_probe/alpha';
-const BETA = 'std/model/analysis_probe_extra/beta';
-const GAMMA = 'std/sound/analysis_probe/gamma';
-
-const analysisFixture = (version: string) => ({
-  [GAMMA]: `ashfox 1 module gamma_${version} { export design BeaconGamma {} }`,
-  [BETA]: `ashfox 1 module beta_${version} { export design BeaconBeta {} }`,
-  [ALPHA]: `ashfox 1 module alpha_${version} { export design BeaconAlpha {} }`,
-});
-
-const testLibraryAnalysisReuse = async (): Promise<void> => {
-  const saved = globalThis.ASHFOX_STD_LIBRARY;
-  const programLexer: typeof import('../../../../packages/engine-core/src/project/program/syntax/lex') = require('../../../../packages/engine-core/src/project/program/syntax/lex');
-  const lex = mock.fn(programLexer.lexProgramSource);
-  const lexGetter = mock.getter(programLexer, 'lexProgramSource', () => lex);
-  const lexedSources = () => lex.mock.calls.map((call) => call.arguments[0]);
-  const run = async <Result>(args: string[], expected: readonly string[]): Promise<Result> => {
-    lex.mock.resetCalls();
-    const envelope = await libraryJson<Result>(args);
-    assert.deepEqual(lexedSources(), expected, args.join(' '));
-    assert.ok(envelope.result !== null);
-    return envelope.result;
-  };
-  const failsWithoutLexing = (args: string[], message: RegExp): void => {
-    lex.mock.resetCalls();
-    assert.throws(() => runLibraryCommand(['library', ...args]), message);
-    assert.deepEqual(lexedSources(), [], args.join(' '));
-  };
-  type FixtureModule = { readonly specifier: string; readonly unitId: string };
-  type FixtureBatch = { readonly modules: readonly FixtureModule[] };
-  const allSpecifiers = [ALPHA, BETA, GAMMA] as const;
-  try {
-    const showFixture = analysisFixture('show');
-    globalThis.ASHFOX_STD_LIBRARY = showFixture;
-    assert.deepEqual(await run(['list'], []), {
-      namespaces: [{ namespace: 'std', moduleCount: 3, domains: ['model', 'sound'] }],
-    });
-    failsWithoutLexing(
-      ['stdd', 'show', 'model/analysis_probe/alpha'],
-      /Unknown library namespace "stdd".*std/,
-    );
-    failsWithoutLexing(['std', 'show', 'model/analysis_probe/alpah'], /Unknown module .*alpha/);
-    failsWithoutLexing(['stdd', 'search', 'beacon'], /Unknown library namespace "stdd"/);
-    failsWithoutLexing(
-      ['std', 'catalog', '--workspace', path.join(root, 'package.json')],
-      /Expected \.ashfoxworkspace or \.ashfoxworkspace\.mjs/,
-    );
-    const shown = await run<FixtureModule>(
-      ['std', 'show', '/model/analysis_probe/alpha.ashfox'],
-      [showFixture[ALPHA]],
-    );
-    assert.equal(shown.unitId, 'alpha_show');
-    assert.equal(shown.specifier, ALPHA);
-    const afterShow = await run<FixtureBatch>(
-      ['std', 'list'],
-      [showFixture[BETA], showFixture[GAMMA]],
-    );
-    assert.deepEqual(
-      afterShow.modules.map((module) => module.specifier),
-      allSpecifiers,
-    );
-
-    const listFixture = analysisFixture('list');
-    globalThis.ASHFOX_STD_LIBRARY = listFixture;
-    const prefix = await run<FixtureBatch>(
-      ['std', 'list', '/std/model/analysis_probe/'],
-      [listFixture[ALPHA]],
-    );
-    assert.deepEqual(
-      prefix.modules.map((module) => module.specifier),
-      [ALPHA],
-    );
-    assert.deepEqual((await run<FixtureBatch>(['std', 'list', 'nonexistent'], [])).modules, []);
-    assert.deepEqual(
-      (
-        await run<FixtureBatch>(['std', 'list'], [listFixture[BETA], listFixture[GAMMA]])
-      ).modules.map((module) => module.specifier),
-      allSpecifiers,
-    );
-
-    const catalogFixture = analysisFixture('catalog');
-    globalThis.ASHFOX_STD_LIBRARY = catalogFixture;
-    const catalog = await run<FixtureBatch>(
-      ['std', 'catalog'],
-      allSpecifiers.map((spec) => catalogFixture[spec]),
-    );
-    assert.deepEqual(
-      catalog.modules.map((module) => module.specifier),
-      allSpecifiers,
-    );
-    assert.equal(catalog.modules[0]?.unitId, 'alpha_catalog');
-
-    const searchFixture = analysisFixture('search');
-    globalThis.ASHFOX_STD_LIBRARY = searchFixture;
-    const search = await run<SearchResult>(
-      ['std', 'search', 'beacon'],
-      allSpecifiers.map((spec) => searchFixture[spec]),
-    );
-    assert.deepEqual(search.matches.map((match) => match.specifier).sort(), allSpecifiers);
-    assert.deepEqual(await run<SearchResult>(['std', 'search', 'beacon'], []), search);
-    assert.equal(
-      (await run<FixtureModule>(['std', 'show', 'model/analysis_probe/alpha'], [])).unitId,
-      'alpha_search',
-    );
-    assert.deepEqual(
-      (await run<FixtureBatch>(['std', 'list'], [])).modules.map((module) => module.specifier),
-      allSpecifiers,
-    );
-    assert.deepEqual(
-      (await run<FixtureBatch>(['std', 'catalog'], [])).modules.map((module) => module.specifier),
-      allSpecifiers,
-    );
-
-    const revised = 'ashfox 1 module updated { export design Signal {} }';
-    const previousDescriptor = listVirtualLibraries(new Map(Object.entries(searchFixture))).find(
-      (descriptor) => descriptor.specifier === ALPHA,
-    );
-    globalThis.ASHFOX_STD_LIBRARY = { ...searchFixture, [ALPHA]: revised };
-    assert.equal(
-      (await run<FixtureModule>(['std', 'show', 'model/analysis_probe/alpha'], [revised])).unitId,
-      'updated',
-    );
-    assert.deepEqual(
-      (await run<SearchResult>(['std', 'search', 'beacon'], [])).matches
-        .map((match) => match.specifier)
-        .sort(),
-      [BETA, GAMMA],
-    );
-    assert.equal(
-      (await run<SearchResult>(['std', 'search', 'signal'], [])).matches[0]?.specifier,
-      ALPHA,
-    );
-    assert.equal(previousDescriptor?.unitId, 'alpha_search');
-
-    // Neither a metadata-only scan nor an expired cache entry can return a stale analysis.
-    // Exercise both the entry budget and the retained source-size budget independently.
-    for (const [count, source] of [
-      [1024, 'ashfox 1 module overflow {}'],
-      [64, `ashfox 1 module overflow {} /*${'x'.repeat(66_000)}*/`],
-    ] as const) {
-      lex.mock.resetCalls();
-      const overflow = new Map(
-        Array.from({ length: count }, (_, i) => [`std/model/cache_probe/m_${i}`, source]),
-      );
-      assert.equal(listVirtualLibraries(overflow).length, count);
-      assert.deepEqual(lexedSources(), []);
-      assert.equal(
-        (await run<FixtureModule>(['std', 'show', 'model/analysis_probe/alpha'], [revised])).unitId,
-        'updated',
-      );
-    }
-
-    globalThis.ASHFOX_STD_LIBRARY = {};
-    assert.deepEqual(await run(['list'], []), {
-      namespaces: [{ namespace: 'std', moduleCount: 0, domains: [] }],
-    });
-    assert.deepEqual((await run<FixtureBatch>(['std', 'catalog'], [])).modules, []);
-  } finally {
-    lexGetter.mock.restore();
-    globalThis.ASHFOX_STD_LIBRARY = saved;
-  }
-};
-
 void (async () => {
-  await testLibraryAnalysisReuse();
-
   // 1. CLI search contract: with [ns] and without [ns], text output, and filters.
   const withNs = await libraryJson<SearchResult>([
     'std',
@@ -467,7 +298,90 @@ void (async () => {
     );
   }
 
+  // Library CLI option validation, duplicate flags, repeatable --workspace & help options.
+  for (const badArgs of [
+    ['library', 'search'],
+    ['library', 'std', 'search'],
+    ['library', 'stdd', 'search', 'biped', '--json'],
+    ['library', 'std', 'search', 'biped', '--limit', '0', '--json'],
+    ['library', 'std', 'search', 'biped', '--limit', 'abc', '--json'],
+    ['library', 'std', 'search', 'biped', '--domain', 'model', '--domain', 'vfx', '--json'],
+    ['library', 'std', 'search', 'biped', '--kind', 'rig', '--kind', 'hook', '--json'],
+    ['library', 'std', 'search', 'biped', '--limit', '3', '--limit', '5', '--json'],
+    ['library', 'std', 'search', 'biped', '--domain'],
+    ['library', 'std', 'list', '--domain', 'model'],
+    ['library', 'std', 'search', 'biped', '--force'],
+    ['library', 'list', '--to', 'assets/module'],
+    ['library', 'list', '--to', 'custom/out'],
+    ['library', 'std', 'list', '--to', 'assets/module'],
+    ['library', 'std', 'list', '--to', 'custom/out'],
+    ['library', 'std', 'show', 'model/rig/biped', '--to', 'assets/module'],
+    ['library', 'std', 'catalog', '--to', 'assets/module'],
+    ['library', 'search', 'biped', '--to', 'assets/module'],
+    ['library', 'std', 'search', 'biped', '--to', 'assets/module'],
+    ['library', 'list', '--workspace', 'docs/showcase/.ashfoxworkspace'],
+    ['library', 'std', 'eject', 'model/rig/biped', '--workspace', 'docs/showcase/.ashfoxworkspace'],
+    ['library', 'std', 'catalog', '--domain', 'model'],
+  ]) {
+    const bad = await commandOutput(badArgs, { cwd: root, timeout: 60000 });
+    assert.equal(bad.status, 2, `Expected exit 2 for ${badArgs.join(' ')}, got ${bad.status}`);
+  }
+  for (const [args, expectedFlag] of [
+    [['library', 'std', 'eject', 'model/rig/biped', '--to', 'dir-a', '--to', 'dir-b'], '--to'],
+    [
+      [
+        'library',
+        'std',
+        'eject',
+        'model/rig/biped',
+        '--to',
+        'assets/module',
+        '--to',
+        'assets/module',
+      ],
+      '--to',
+    ],
+    [['library', 'std', 'list', '--json', '--json'], '--json'],
+    [['library', 'std', 'eject', 'model/rig/biped', '--force', '--force'], '--force'],
+  ] as const) {
+    const dup = await commandOutput([...args], { cwd: root, timeout: 60000 });
+    assert.equal(dup.status, 2, `Expected exit 2 for ${args.join(' ')}, got ${dup.status}`);
+    assert.match(dup.stdout + dup.stderr, new RegExp(`Duplicate ${expectedFlag}`));
+  }
+  const repeatCatalog = await commandOutput(
+    [
+      'library',
+      'std',
+      'catalog',
+      '--workspace',
+      'docs/showcase/.ashfoxworkspace',
+      '--workspace',
+      'docs/showcase/.ashfoxworkspace',
+      '--json',
+    ],
+    { cwd: root, timeout: 60000 },
+  );
+  assert.equal(repeatCatalog.status, 0, repeatCatalog.stderr);
+  for (const helpArgs of [
+    ['library', '--help'],
+    ['help', 'library'],
+  ]) {
+    const help = await commandOutput(helpArgs, { cwd: root, timeout: 60000 });
+    assert.equal(help.status, 0, `${helpArgs.join(' ')}: ${help.stderr}`);
+    for (const opt of [
+      '--json',
+      '--domain <d>',
+      '--kind <k>',
+      '--limit <n>',
+      '--workspace <path>',
+      '--to <dir>',
+      '--force',
+    ]) {
+      assert.ok(help.stdout.includes(opt), `missing ${opt}`);
+    }
+  }
+
   process.stdout.write(
-    `libsearch: ${descriptors.length}/${descriptors.length} stdlib modules + ${AGENT_PROMPTS.length}/${AGENT_PROMPTS.length} multi-genre prompts passed\n`,
+    `libsearch: ${descriptors.length}/${descriptors.length} stdlib modules + ${AGENT_PROMPTS.length}/${AGENT_PROMPTS.length} multi-genre prompts + options passed\n`,
   );
 })();

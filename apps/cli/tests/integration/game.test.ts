@@ -1,5 +1,14 @@
 'use strict';
-import { workspaceReport, success } from './support/observecheck';
+import {
+  commandOutput,
+  exportSpec,
+  pkgSpec,
+  REPO_ROOT,
+  showcaseSource,
+  success,
+  workspaceReport,
+  writeWorkspace,
+} from './support/observecheck';
 import { BEDROCK_ACTOR_SOURCE } from '../../../../packages/asset-build/tests/integration/support/actor';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -8,117 +17,32 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { unzipSync } from 'fflate';
 const validator = require('gltf-validator');
-const root = path.resolve(__dirname, '../../../..'),
+const root = REPO_ROOT,
   temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-game-'));
-const project = path.join(temp, 'project'),
-  config = path.join(project, '.ashfoxworkspace');
-fs.mkdirSync(path.join(project, 'assets/models'), { recursive: true });
-fs.mkdirSync(path.join(project, 'assets/module/ray'), { recursive: true });
-fs.mkdirSync(path.join(project, 'assets/sprites'), { recursive: true });
-fs.mkdirSync(path.join(project, 'assets/sounds'), { recursive: true });
-fs.writeFileSync(
-  path.join(project, 'assets/models/gliding_ray.ashfox'),
-  fs
-    .readFileSync(path.join(root, 'docs/showcase/assets/models/gliding_ray.ashfox'), 'utf8')
-    .replace('./finishes/gliding_ray.ashfox', 'gliding_ray_finish/paint'),
-);
-fs.copyFileSync(
-  path.join(root, 'docs/showcase/assets/models/finishes/gliding_ray.ashfox'),
-  path.join(project, 'assets/module/ray/gliding_ray_finish.ashfox'),
-);
-fs.writeFileSync(
-  path.join(project, 'assets/models/bedrock_actor.ashfox'),
-  BEDROCK_ACTOR_SOURCE.replace(/  motion idle[^]*?\n  }\n/, '').replace('motions = [idle];', ''),
-);
-fs.copyFileSync(
-  path.join(root, 'docs/showcase/assets/sprites/seed_pouch.ashfox'),
-  path.join(project, 'assets/sprites/seed_pouch.ashfox'),
-);
-fs.copyFileSync(
-  path.join(root, 'docs/showcase/assets/sounds/leaf_steps.ashfox'),
-  path.join(project, 'assets/sounds/leaf_steps.ashfox'),
-);
-const original: Record<string, any> = {
-  format: 'ashfox-workspace',
-  version: 1,
+const project = path.join(temp, 'project');
+const config = writeWorkspace(project, {
   name: 'game-assets-test',
   packages: [
-    {
+    pkgSpec({
       name: 'models',
       root: 'assets/models',
-      manifest: {
-        format: 'ashfox-package',
-        version: 1,
-        entries: [
-          { name: 'gliding_ray', path: 'gliding_ray.ashfox' },
-          { name: 'bedrock_actor', path: 'bedrock_actor.ashfox' },
-        ],
-        modules: [],
-        dependencies: [{ name: 'gliding_ray_finish' }],
-      },
-    },
-    {
+      entries: ['gliding_ray', 'bedrock_actor'],
+      dependencies: ['gliding_ray_finish'],
+    }),
+    pkgSpec({
       name: 'gliding_ray_finish',
       root: 'assets/module/ray',
-      manifest: {
-        format: 'ashfox-package',
-        version: 1,
-        entries: [],
-        modules: [{ subpath: './paint', path: 'gliding_ray_finish.ashfox' }],
-        dependencies: [],
-      },
-    },
-    {
-      name: 'sprites',
-      root: 'assets/sprites',
-      manifest: {
-        format: 'ashfox-package',
-        version: 1,
-        entries: [{ name: 'seed_pouch', path: 'seed_pouch.ashfox' }],
-        modules: [],
-        dependencies: [],
-      },
-    },
-    {
-      name: 'sounds',
-      root: 'assets/sounds',
-      manifest: {
-        format: 'ashfox-package',
-        version: 1,
-        entries: [{ name: 'leaf_steps', path: 'leaf_steps.ashfox' }],
-        modules: [],
-        dependencies: [],
-      },
-    },
+      modules: [{ subpath: './paint', path: 'gliding_ray_finish.ashfox' }],
+    }),
+    pkgSpec({ name: 'sprites', root: 'assets/sprites', entries: ['seed_pouch'] }),
+    pkgSpec({ name: 'sounds', root: 'assets/sounds', entries: ['leaf_steps'] }),
   ],
-  include: ['assets/**/*.ashfox'],
   ignore: ['assets/drafts/**'],
-  build: { directory: 'dist/build' },
   exports: [
-    {
-      name: 'ray',
-      entry: { packageName: 'models', entryName: 'gliding_ray' },
-      format: 'glb',
-      directory: 'dist/ray',
-    },
-    {
-      name: 'marker',
-      entry: { packageName: 'models', entryName: 'bedrock_actor' },
-      format: 'glb',
-      directory: 'dist/props',
-    },
-    {
-      name: 'seed_pouch',
-      entry: { packageName: 'sprites', entryName: 'seed_pouch' },
-      format: 'png',
-      directory: 'dist/sprites',
-    },
-    {
-      name: 'leaf_steps',
-      entry: { packageName: 'sounds', entryName: 'leaf_steps' },
-      format: 'wav',
-      directory: 'dist/sounds',
-    },
+    exportSpec('ray', 'models', 'gliding_ray', 'glb', 'dist/ray'),
+    exportSpec('marker', 'models', 'bedrock_actor', 'glb', 'dist/props'),
+    exportSpec('seed_pouch', 'sprites', 'seed_pouch', 'png', 'dist/sprites'),
+    exportSpec('leaf_steps', 'sounds', 'leaf_steps', 'wav', 'dist/sounds'),
   ],
   packs: [
     {
@@ -138,8 +62,23 @@ const original: Record<string, any> = {
       ],
     },
   ],
-};
-fs.writeFileSync(config, JSON.stringify(original));
+  showcaseCopies: [
+    ['models/finishes/gliding_ray.ashfox', 'assets/module/ray/gliding_ray_finish.ashfox'],
+    'sprites/seed_pouch.ashfox',
+    'sounds/leaf_steps.ashfox',
+  ],
+  files: {
+    'assets/models/gliding_ray.ashfox': showcaseSource('models/gliding_ray.ashfox').replace(
+      './finishes/gliding_ray.ashfox',
+      'gliding_ray_finish/paint',
+    ),
+    'assets/models/bedrock_actor.ashfox': BEDROCK_ACTOR_SOURCE.replace(
+      /  motion idle[^]*?\n  }\n/,
+      '',
+    ).replace('motions = [idle];', ''),
+  },
+});
+const original: Record<string, any> = JSON.parse(fs.readFileSync(config, 'utf8'));
 const write = (c: unknown) => fs.writeFileSync(config, JSON.stringify(c));
 const load = (result: ReturnType<typeof success>) => {
   const output = result.exports.find((e: { id: string }) => e.id === 'voxel_game').directory;
@@ -334,8 +273,120 @@ const main = async () => {
     (a: { id: string }) => a.id === 'creature.ray',
   );
   assert.ok(optimized.requiredExtensions.includes('EXT_meshopt_compression'));
+
+  // Crowd BAT sidecar, game_assets zip lineage, 3-engine SDK entrypoints & cold determinism.
+  const batDir = path.join(temp, 'crowdbat');
+  const batWs = writeWorkspace(batDir, {
+    name: 'crowd_bat_cli_test',
+    packages: [
+      pkgSpec({
+        name: 'models',
+        root: 'assets/models',
+        entries: ['tideline_heron', 'climbing_gecko', 'bedrock_actor'],
+        modules: [{ subpath: './finish', path: 'finishes/climbing_gecko.ashfox' }],
+      }),
+    ],
+    sdk: ['three', 'unity', 'godot'],
+    exports: [
+      {
+        name: 'tideline_heron',
+        entry: { packageName: 'models', entryName: 'tideline_heron' },
+        format: 'glb',
+        directory: 'dist/heron',
+      },
+      {
+        name: 'gecko_opt',
+        entry: { packageName: 'models', entryName: 'climbing_gecko' },
+        format: 'glb',
+        directory: 'dist/gecko_opt',
+      },
+      {
+        name: 'bedrock_actor',
+        entry: { packageName: 'models', entryName: 'bedrock_actor' },
+        format: 'glb',
+        directory: 'dist/statue',
+      },
+    ],
+    packs: [
+      {
+        name: 'voxel_game',
+        format: 'game_assets',
+        directory: 'dist/game',
+        archive: true,
+        audio: 'wav',
+        unitsPerMeter: 1,
+        pixelsPerUnit: 16,
+        spriteFilter: 'nearest',
+        assets: [
+          { id: 'creature.tideline_heron', source: 'tideline_heron', path: 'models/heron' },
+          { id: 'prop.statue', source: 'bedrock_actor', path: 'models/statue' },
+        ],
+      },
+    ],
+    showcaseCopies: [
+      'models/climbing_gecko.ashfox',
+      'models/finishes/climbing_gecko.ashfox',
+      'models/tideline_heron.ashfox',
+    ],
+    files: { 'assets/models/bedrock_actor.ashfox': BEDROCK_ACTOR_SOURCE },
+  });
+  const batRes = success(await workspaceReport('build', batWs));
+  const dirOf = (id: string) =>
+    (batRes.exports as { id: string; directory: string }[]).find((e) => e.id === id)!.directory;
+  const heronDir = dirOf('tideline_heron');
+  const geckoDir = dirOf('gecko_opt');
+  const statueDir = dirOf('bedrock_actor');
+  const gameDir = dirOf('voxel_game');
+  assert.ok(fs.existsSync(path.join(heronDir, 'tideline_heron.bat.json')));
+  assert.ok(fs.existsSync(path.join(heronDir, 'tideline_heron.bat.bin')));
+  assert.ok(fs.existsSync(path.join(geckoDir, 'gecko_opt.bat.bin')));
+  assert.ok(fs.existsSync(path.join(geckoDir, 'gecko_opt.bat.json')));
+  assert.equal(fs.existsSync(path.join(statueDir, 'bedrock_actor.bat.bin')), false);
+  assert.equal(fs.existsSync(path.join(statueDir, 'bedrock_actor.bat.json')), false);
+  const batMeta = JSON.parse(
+    fs.readFileSync(path.join(heronDir, 'tideline_heron.bat.json'), 'utf8'),
+  );
+  const batBin = fs.readFileSync(path.join(heronDir, 'tideline_heron.bat.bin'));
+  assert.equal(batMeta.schemaVersion, 2);
+  assert.equal(batMeta.format, 'rgba16f');
+  assert.equal(batMeta.fps, 60);
+  assert.equal(batMeta.width, batMeta.boneCount * 3);
+  assert.equal(batBin.length, batMeta.width * batMeta.height * 8);
+  assert.ok(Object.keys(batMeta.clips).length > 0);
+  const unzipped = unzipSync(fs.readFileSync(path.join(gameDir, 'voxel_game.zip')));
+  const batManifest = JSON.parse(Buffer.from(unzipped['assets.json']!).toString('utf8'));
+  const heronAsset = batManifest.assets.find(
+    (a: { id: string }) => a.id === 'creature.tideline_heron',
+  );
+  const statueAsset = batManifest.assets.find((a: { id: string }) => a.id === 'prop.statue');
+  assert.equal(heronAsset.crowd.schemaVersion, batMeta.schemaVersion);
+  assert.equal(statueAsset.crowd, undefined);
+  assert.deepEqual(Buffer.from(unzipped[heronAsset.crowd.texture]!), batBin);
+  assert.equal(
+    crypto.createHash('sha256').update(batBin).digest('hex'),
+    heronAsset.files.find((f: { path: string }) => f.path === heronAsset.crowd.texture).sha256,
+  );
+  const sdkDir = path.join(batDir, 'dist/build/sdk');
+  assert.match(fs.readFileSync(path.join(sdkDir, 'ashfox-three.ts'), 'utf8'), /createCrowd\(/);
+  assert.match(fs.readFileSync(path.join(sdkDir, 'AshfoxRuntime.cs'), 'utf8'), /CreateCrowd\(/);
+  assert.match(
+    fs.readFileSync(path.join(sdkDir, 'ashfox_runtime.gd'), 'utf8'),
+    /func create_crowd\(/,
+  );
+  const coldBatDir = path.join(temp, 'crowdbat-cold');
+  fs.cpSync(batDir, coldBatDir, {
+    recursive: true,
+    filter: (p) => !p.split(path.sep).includes('dist'),
+  });
+  const coldBat = await commandOutput([
+    'build',
+    path.join(coldBatDir, '.ashfoxworkspace'),
+    '--json',
+  ]);
+  assert.equal(coldBat.status, 0, coldBat.stdout + coldBat.stderr);
+  assert.equal(JSON.parse(coldBat.stdout).result.bundleHash, batRes.bundleHash);
   console.log(
-    'game assets: portable GLB validator, static props, manifest/file lineage, WAV/PNG, cold builds, import hints and shared Minecraft output ok',
+    'game assets: portable GLB validator, static props, crowd BAT, manifest/file lineage, WAV/PNG, cold builds, import hints and shared Minecraft output ok',
   );
 };
 main()

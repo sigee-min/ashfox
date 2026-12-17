@@ -1,7 +1,14 @@
-import { commandOutput, runJson } from './support/observecheck';
+import {
+  APPLE_SHARED_MODULE,
+  APPLE_SPRITE_SOURCE,
+  commandOutput,
+  REPO_ROOT,
+  runJson,
+  withTempDir,
+  writeFiles,
+} from './support/observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 
 import { waitForMeshoptEncoder } from '@ashfox/engine-core';
@@ -10,7 +17,7 @@ import { checkObservation } from '../../src/observe/worker';
 import { readObservationFileSnapshot } from '../../src/observe/prepare';
 import { verifyCurrent } from '@ashfox/asset-build';
 
-const ROOT = path.resolve(__dirname, '../../../..');
+const ROOT = REPO_ROOT;
 
 const matchText = (source: string, pattern: RegExp): RegExpMatchArray => {
   const match = source.match(pattern);
@@ -71,43 +78,12 @@ const workspace = async (temp: string) => {
   const markdown = fs.readFileSync(path.join(ROOT, 'docs/guides/workspace.md'), 'utf8');
   const config = JSON.parse(String(matchText(markdown, /```json\n([\s\S]*?)```/)[1]));
   const folder = path.join(temp, 'workspace');
-  fs.mkdirSync(path.join(folder, 'assets/sprites'), { recursive: true });
-  fs.mkdirSync(path.join(folder, 'assets/module'), { recursive: true });
-  fs.writeFileSync(
-    path.join(folder, 'assets/module/shared.ashfox'),
-    `ashfox 1
-module shared {
-  export resource red_skin : material { ramp { mode = auto; base = #c94040; preset = organic; } }
-  export resource bark_wood : material { ramp { mode = auto; base = #734b34; preset = wood; } }
-  export resource glint_gold : material { ramp { mode = auto; base = #fff5e6; preset = warm; } }
-  export resource stem : mask {
-    size = (16px, 20px);
-    capsule body { from = (8px, 16px); to = (11px, 3px); radius = 3.2px; r2 = 2.5px; }
-  }
-}
-`,
-  );
-  fs.writeFileSync(
-    path.join(folder, 'assets/sprites/apple.ashfox'),
-    `ashfox 1
-sprite apple {
-  import "../module/shared.ashfox" as shared;
-  profile = item;
-  canvas = (128px, 128px);
-  ellipse body {
-    at = (64px, 72px); rx = 38px; ry = 34px;
-    material = shared.red_skin;
-    shade { form = round; model = glass; light = top_left; contrast = 2; specular = 2; }
-    grain soft { amount = 1; seed = 23; }
-  }
-  part stem_top { mask = shared.stem; material = shared.bark_wood; at = (56px, 24px); shade { form = cylinder; light = top_left; contrast = 2; axis = [(4px, 0px), (12px, 20px)]; } }
-  star shine { at = (48px, 54px); outer_r = 10px; inner_r = 3px; points = 4; material = shared.glint_gold; shade { form = flat; } }
-  outline rim { mode = sel_out; strength = 2; inner_rim = true; }
-}
-`,
-  );
+  writeFiles(folder, {
+    'assets/module/shared.ashfox': APPLE_SHARED_MODULE,
+    'assets/sprites/apple.ashfox': APPLE_SPRITE_SOURCE,
+    '.ashfoxworkspace': JSON.stringify(config),
+  });
   const entry = path.join(folder, '.ashfoxworkspace');
-  fs.writeFileSync(entry, JSON.stringify(config));
   const output = path.join(folder, 'build');
   await verify(entry, output, true);
   return output;
@@ -121,19 +97,13 @@ const rejects = async (input: string, code: string) => {
   assert.equal(result.diagnostics[0].code, code, input);
 };
 
-const run = async () => {
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-doc-examples-'));
-  try {
-    await waitForMeshoptEncoder();
-    await examples(temp);
-    const output = await workspace(temp);
-    fs.writeFileSync(path.join(output, 'current.json'), '{}');
-    await rejects(output, 'output.integrity');
-    const broken = path.join(temp, 'broken.ashfox');
-    fs.writeFileSync(broken, 'ashfox 1 sprite broken {');
-    await rejects(broken, 'sprite.syntax');
-  } finally {
-    fs.rmSync(temp, { recursive: true, force: true });
-  }
-};
-void run();
+void withTempDir('ashfox-doc-examples-', async (temp) => {
+  await waitForMeshoptEncoder();
+  await examples(temp);
+  const output = await workspace(temp);
+  fs.writeFileSync(path.join(output, 'current.json'), '{}');
+  await rejects(output, 'output.integrity');
+  const broken = path.join(temp, 'broken.ashfox');
+  fs.writeFileSync(broken, 'ashfox 1 sprite broken {');
+  await rejects(broken, 'sprite.syntax');
+});

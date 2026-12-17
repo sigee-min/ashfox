@@ -90,6 +90,24 @@ void (async () => {
     assert.equal(typo.status, 2);
     assert.match(typo.stdout + typo.stderr, /Did you mean "build"\?/);
 
+    const badSprite = path.join(temp, 'bad_hint.ashfox');
+    fs.writeFileSync(
+      badSprite,
+      'ashfox 1\nsprite bad {\n  canvs = (16, 16);\n  rect r { from = (0px, 0px); to = (16px, 16px); color = #ffffff; }\n}\n',
+    );
+    const hintText = await commandOutput(['check', badSprite]);
+    assert.notEqual(hintText.status, 0);
+    assert.match(hintText.stderr, /Did you mean "canvas"\?/);
+    assert.match(hintText.stderr, /Hint: run 'ashfox docs sprite'/);
+    const hintJson = await commandOutput(['check', badSprite, '--json']);
+    assert.notEqual(hintJson.status, 0);
+    const hintParsed = JSON.parse(hintJson.stdout) as {
+      ok: boolean;
+      diagnostics: readonly { hint?: string }[];
+    };
+    assert.equal(hintParsed.ok, false);
+    assert.equal(hintParsed.diagnostics[0]?.hint, "Hint: run 'ashfox docs sprite'");
+
     const cliDocs = fs.readFileSync(path.join(root, 'docs/guides/cli.md'), 'utf8');
     const { CLI_USAGE } =
       require('../../src/commands/usage') as typeof import('../../src/commands/usage');

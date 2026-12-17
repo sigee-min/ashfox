@@ -1,48 +1,26 @@
+import { commandOutput, exportSpec, pkgSpec, REPO_ROOT } from './support/observecheck';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+
 const soundHooksParityConfig = {
   format: 'ashfox-workspace',
   version: 1,
   name: 'sound_hooks_parity',
   packages: [
-    {
+    pkgSpec({
       name: 'shared',
       root: 'assets/module',
-      manifest: {
-        format: 'ashfox-package',
-        version: 1,
-        entries: [],
-        modules: [{ subpath: './audio_hooks', path: 'audio_hooks.ashfox' }],
-        dependencies: [],
-      },
-    },
-    {
-      name: 'sounds',
-      root: 'assets/sounds',
-      manifest: {
-        format: 'ashfox-package',
-        version: 1,
-        entries: [{ name: 'leaf_steps', path: 'leaf_steps.ashfox' }],
-        modules: [],
-        dependencies: [],
-      },
-    },
+      modules: [{ subpath: './audio_hooks', path: 'audio_hooks.ashfox' }],
+    }),
+    pkgSpec({ name: 'sounds', root: 'assets/sounds', entries: ['leaf_steps'] }),
   ],
   include: ['assets/**/*.ashfox'],
   ignore: [],
   build: { directory: 'dist/build' },
-  exports: [
-    {
-      name: 'steps_wav',
-      entry: { packageName: 'sounds', entryName: 'leaf_steps' },
-      format: 'wav',
-      directory: 'dist/sounds',
-    },
-  ],
+  exports: [exportSpec('steps_wav', 'sounds', 'leaf_steps', 'wav', 'dist/sounds')],
 };
-import { commandOutput } from './support/observecheck';
-import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import os from 'node:os';
 
 import {
   readSnapshot,
@@ -58,7 +36,7 @@ import { compileJavaPack } from '../../../../packages/asset-build/src/packs/mine
 import { digest, json } from '../../../../packages/asset-build/src/shared/digest';
 import { sealObservation } from '../../src/observe/prepare';
 import { prepareWorker } from '../../src/observe/worker';
-const root = path.resolve(__dirname, '../../../..');
+const root = REPO_ROOT;
 const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-sound-dsl-'));
 const success = async (...args: string[]) => {
   const child = await commandOutput([...args]);

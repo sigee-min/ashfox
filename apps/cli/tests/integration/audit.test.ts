@@ -3,9 +3,18 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { commandOutput } from './support/observecheck';
+import {
+  APPLE_SHARED_MODULE,
+  APPLE_SPRITE_SOURCE,
+  commandOutput,
+  exportSpec,
+  pkgSpec,
+  REPO_ROOT,
+  withTempDir,
+  writeWorkspace,
+} from './support/observecheck';
 
-const root = path.resolve(__dirname, '../../../..');
+const root = REPO_ROOT;
 const stageTmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-audit-')));
 const heronEntry = path.join(stageTmp, 'tideline_heron.ashfox');
 fs.copyFileSync(path.join(root, 'docs/showcase/assets/models/tideline_heron.ashfox'), heronEntry);
@@ -79,36 +88,11 @@ async function main() {
 
   const spriteInputJson = JSON.stringify({
     name: 'sprites/apple.ashfox',
-    source: `ashfox 1
-sprite apple {
-  import "../module/shared.ashfox" as shared;
-  preview inspect { sheet = inspect; }
-  profile = item;
-  canvas = (128px, 128px);
-  ellipse body {
-    at = (64px, 72px); rx = 38px; ry = 34px;
-    material = shared.red_skin;
-    shade { form = round; model = glass; light = top_left; contrast = 2; specular = 2; }
-    grain soft { amount = 1; seed = 23; }
-  }
-  part stem_top { mask = shared.stem; material = shared.bark_wood; at = (56px, 24px); shade { form = cylinder; light = top_left; contrast = 2; axis = [(4px, 0px), (12px, 20px)]; } }
-  star shine { at = (48px, 54px); outer_r = 10px; inner_r = 3px; points = 4; material = shared.glint_gold; shade { form = flat; } }
-  outline rim { mode = sel_out; strength = 2; inner_rim = true; }
-}
-`,
-    files: {
-      'module/shared.ashfox': `ashfox 1
-module shared {
-  export resource red_skin : material { ramp { mode = auto; base = #c94040; preset = organic; } }
-  export resource bark_wood : material { ramp { mode = auto; base = #734b34; preset = wood; } }
-  export resource glint_gold : material { ramp { mode = auto; base = #fff5e6; preset = warm; } }
-  export resource stem : mask {
-    size = (16px, 20px);
-    capsule body { from = (8px, 16px); to = (11px, 3px); radius = 3.2px; r2 = 2.5px; }
-  }
-}
-`,
-    },
+    source: APPLE_SPRITE_SOURCE.replace(
+      'profile = item;',
+      'preview inspect { sheet = inspect; }\n  profile = item;',
+    ),
+    files: { 'module/shared.ashfox': APPLE_SHARED_MODULE },
   });
   const spritePass = await commandOutput(['check', '--input-json'], {
     cwd: root,
@@ -228,9 +212,8 @@ model box_demo {
 }`;
 }
 
-async function verifyDeliveryGates() {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-delivery-gate-')));
-  try {
+const verifyDeliveryGates = () =>
+  withTempDir('ashfox-delivery-gate-', async (dir) => {
     const unprofiled = path.join(dir, 'unprofiled.ashfox');
     fs.writeFileSync(unprofiled, bareBoxSource(''));
     const expUnprofiled = await commandOutput(['build', unprofiled, '--json'], { cwd: root });
@@ -246,50 +229,24 @@ async function verifyDeliveryGates() {
     assert.match(expLowCraft.stdout + expLowCraft.stderr, /quality\.gate/);
 
     const pkgDir = path.join(dir, 'ws');
-    const wsFile = path.join(pkgDir, '.ashfoxworkspace');
-    fs.mkdirSync(path.join(pkgDir, 'assets/models'), { recursive: true });
-    fs.writeFileSync(
-      wsFile,
-      JSON.stringify({
-        format: 'ashfox-workspace',
-        version: 1,
-        name: 'gate-test',
-        packages: [
-          {
-            name: 'src',
-            root: 'assets/models',
-            manifest: {
-              format: 'ashfox-package',
-              version: 1,
-              dependencies: [],
-              entries: [{ name: 'box_demo', path: 'main.ashfox' }],
-              modules: [],
-            },
-          },
-        ],
-        include: ['assets/**/*.ashfox'],
-        ignore: [],
-        build: { directory: 'dist/build' },
-        exports: [
-          {
-            name: 'box_demo',
-            entry: { packageName: 'src', entryName: 'box_demo' },
-            format: 'glb',
-            directory: 'dist/models',
-          },
-        ],
-      }),
-    );
-    fs.writeFileSync(path.join(pkgDir, 'assets/models/main.ashfox'), bareBoxSource(''));
+    const wsFile = writeWorkspace(pkgDir, {
+      name: 'gate-test',
+      packages: [
+        pkgSpec({
+          name: 'src',
+          root: 'assets/models',
+          entries: [{ name: 'box_demo', path: 'main.ashfox' }],
+        }),
+      ],
+      exports: [exportSpec('box_demo', 'src', 'box_demo', 'glb', 'dist/models')],
+      files: { 'assets/models/main.ashfox': bareBoxSource('') },
+    });
     const checkOk = await commandOutput(['check', wsFile, '--json'], { cwd: pkgDir });
     assert.equal(checkOk.status, 0, checkOk.stdout + checkOk.stderr);
     const buildBlocked = await commandOutput(['build', wsFile, '--json'], { cwd: pkgDir });
     assert.notEqual(buildBlocked.status, 0);
     assert.match(buildBlocked.stdout + buildBlocked.stderr, /quality\.profile-required/);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-}
+  });
 
 main()
   .finally(() => fs.rmSync(stageTmp, { recursive: true, force: true }))
