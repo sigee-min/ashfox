@@ -13,14 +13,11 @@ import type {
   SubVoxelBoxIR,
 } from '../../src/compiler/structure/contract';
 import { countFloatingBoxes } from '../../src/compiler/structure/interior/support';
-import {
-  matchingPlacements,
-  placementResolver,
-  resolvePropSurfacePose,
-} from '../../src/compiler/structure/interior/placementAssets';
+import { lowerInteriorToVanillaNbt } from '../../src/compiler/structure/interior/nbtLower';
 import { solveInteriorLayout } from '../../src/compiler/structure/interior/solver';
 import { modelPivot, modelVolumes } from '../../src/compiler/structure/interior/propFootprint';
 import { gridOccupancyQuery } from '../../src/compiler/structure';
+import { decodeStructureNbt, exportStructureNbt } from '../../src/export/minecraft/nbt';
 import {
   buildStructureGlbBytes,
   compileStructureUnits,
@@ -166,7 +163,7 @@ const testPrunedNbtCellDoesNotClearTheGate = (): void => {
       boxes: finalBoxes,
       clear_path_cells: circulation.clear_path_cells,
     };
-    const nbt = room.nbt_lowering;
+    const nbt = lowerInteriorToVanillaNbt(testStructureCatalog, room.input, ir);
     const audit = evaluateInteriorAudit(testStructureCatalog, {
       room: room.input,
       ir,
@@ -176,11 +173,29 @@ const testPrunedNbtCellDoesNotClearTheGate = (): void => {
       playableMeta: { ...room.playable_meta, clear_path_cells: ir.clear_path_cells },
       nbt,
     });
-    return { nbt, audit };
+    const bytes = exportStructureNbt({
+      blocks: testStructureCatalog.blocks,
+      gridHooks: product.gridHooks,
+      grid: {
+        ...product.grid,
+        interiors: product.grid.interiors?.map((r) =>
+          r.room_id === room.room_id ? { ...r, nbt_lowering: nbt } : r,
+        ),
+      },
+    });
+    return { nbt, bytes, audit };
   };
   const clean = auditWith([]);
   const stray = auditWith([lamp]);
   assert.deepEqual(stray.nbt, clean.nbt, 'the unsupported lamp cell is pruned from NBT');
+  assert.deepEqual(stray.bytes, clean.bytes, 'exported NBT bytes prune the unsupported lamp cell');
+  const decodedStray = decodeStructureNbt(stray.bytes);
+  const strayCell = decodedStray.blocks.find(({ pos: [x, y, z] }) => x === 6 && y === 3 && z === 6);
+  assert.equal(
+    strayCell ? decodedStray.palette[strayCell.state]?.Name : undefined,
+    'minecraft:air',
+    'unsupported lamp cell must remain air in exported NBT',
+  );
   assert.equal(floatingGate(clean.audit), true);
   assert.equal(floatingGate(stray.audit), false);
   assert.equal(stray.audit.metrics.floating_block_count, 1);

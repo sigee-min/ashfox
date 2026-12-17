@@ -39,6 +39,138 @@ const checkedEncode = (
   }
 };
 
+// Axis limit and exact volume limit through the public structure compile + NBT export path:
+// shell/clearance evidence stays intact while neither a large empty room nor a sparse
+// four-cell platform retains dense records.
+const compileMaxVolumeRoom = (
+  size: readonly [number, number, number],
+  volumes: string,
+  tag: string,
+) => {
+  const [w, h, d] = size;
+  const path = `max_sparse_${w}x${h}x${d}_${tag}.ashfox`;
+  const unit = parseStructureSource(
+    `ashfox 1
+structure max_sparse_${tag} {
+  size = (${w}b, ${h}b, ${d}b);
+  palette {
+    oak = oak_planks;
+    stone = stone_bricks;
+    door = oak_door(facing = north, half = lower, hinge = left, open = false);
+  }
+  floor f {
+    at = 0b; height = ${h - 1}b;
+    room hall {
+      from = (0b, 0b); size = (${w}b, ${d}b); kind = living;
+      floor = oak; wall = stone; ceiling = oak;
+      interior {
+        dna { arch = rustic; }
+        ${volumes}
+      }
+    }
+    facade hall.north { door { at = 0b; size = (1b, 2b); block = door; } }
+  }
+}`,
+    path,
+  );
+  return evaluateStructure(testStructureCatalog, path, new Map([[path, unit]]), (_f, spec) => spec)
+    .grid;
+};
+
+for (const size of [
+  [96, 14, 96],
+  [64, 32, 64],
+] as const) {
+  const [w, h, d] = size;
+  const vol = w * h * d;
+  assert.equal(computeValidatedStructureVolume(size), vol);
+
+  const emptyGrid = compileMaxVolumeRoom(size, '', 'empty');
+  const empty = emptyGrid.interiors?.[0]?.nbt_lowering;
+  assert.ok(empty, `missing empty interior lowering for ${size.join('x')}`);
+  assert.deepEqual(empty.size, size);
+  assert.equal(
+    empty.blocks.filter((b) => b.state !== 'minecraft:lantern[hanging=true]').length,
+    0,
+    'empty room retains no dense shell or slab records',
+  );
+  assert.ok(empty.blocks.length <= 4, 'empty room retains only sparse default wall lights');
+  assert.equal(empty.clearance.min_headroom_b, h - 2);
+  assert.equal(empty.clearance.blocked_opening_count, 0);
+  assert.equal(empty.clearance.passed, true);
+  assert.ok(
+    empty.palette.includes('minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]'),
+  );
+  assert.ok(empty.palette.includes('minecraft:white_terracotta'));
+  const emptyDecoded = decodeStructureNbt(
+    exportStructureNbt({
+      blocks: testStructureCatalog.blocks,
+      grid: emptyGrid,
+      gridHooks: undefined,
+    }),
+  );
+  assert.deepEqual(emptyDecoded.size, size);
+  assert.equal(emptyDecoded.blocks.length, vol);
+
+  const sparseGrid = compileMaxVolumeRoom(
+    size,
+    `platform stage { from = (3, 3); size = (2, 2); height = 0.25b; }
+     platform blocked { from = (1, 1); size = (1, 1); height = 0.25b; }
+     sunken pit { from = (6, 3); size = (2, 2); height = -0.25b; }
+     alcove hearth { kind = fireplace; wall = north; at = 5; size = (2, 2); }`,
+    'sparse',
+  );
+  const sparse = sparseGrid.interiors?.[0]?.nbt_lowering;
+  assert.ok(sparse, `missing sparse interior lowering for ${size.join('x')}`);
+  const slabs = sparse.blocks.filter((b) => b.state === 'minecraft:oak_slab[type=bottom]');
+  assert.deepEqual(slabs, [
+    { pos: [3, 1, 3], state: 'minecraft:oak_slab[type=bottom]' },
+    { pos: [4, 1, 3], state: 'minecraft:oak_slab[type=bottom]' },
+    { pos: [3, 1, 4], state: 'minecraft:oak_slab[type=bottom]' },
+    { pos: [4, 1, 4], state: 'minecraft:oak_slab[type=bottom]' },
+  ]);
+  assert.equal(sparse.blocks.length, slabs.length + empty.blocks.length);
+  assert.ok(sparse.palette.includes('minecraft:campfire'));
+  assert.equal(sparse.clearance.min_headroom_b, h - 2);
+  assert.equal(sparse.clearance.blocked_opening_count, 0);
+  assert.equal(sparse.clearance.passed, true);
+
+  const sparseDecoded = decodeStructureNbt(
+    exportStructureNbt({
+      blocks: testStructureCatalog.blocks,
+      grid: sparseGrid,
+      gridHooks: undefined,
+    }),
+  );
+  assert.deepEqual(sparseDecoded.size, size);
+  assert.equal(sparseDecoded.blocks.length, vol);
+  const cellNameAt = (x: number, y: number, z: number) => {
+    const entry = sparseDecoded.blocks[(y * d + z) * w + x];
+    return entry ? sparseDecoded.palette[entry.state]?.Name : undefined;
+  };
+  for (const [x, y, z] of [
+    [3, 1, 3],
+    [4, 1, 3],
+    [3, 1, 4],
+    [4, 1, 4],
+  ] as const) {
+    assert.equal(cellNameAt(x, y, z), 'minecraft:oak_slab');
+  }
+  assert.equal(cellNameAt(1, 1, 1), 'minecraft:air', 'door clearance must suppress blocked slab');
+  let sparseAdditions = 0;
+  for (const {
+    pos: [x, y, z],
+    state,
+  } of sparseDecoded.blocks) {
+    if (
+      sparseGrid.voxels[(y * d + z) * w + x] === 0 &&
+      sparseDecoded.palette[state]?.Name !== 'minecraft:air'
+    )
+      sparseAdditions += 1;
+  }
+  assert.equal(sparseAdditions, sparse.blocks.length);
+}
+
 const fixture = (shape: 'rect' | 'octagon'): string => `ashfox 1
 structure sparse_nbt { import "std/asset/furniture/pendant" as hanging;
   size = (28b, 10b, 18b);
