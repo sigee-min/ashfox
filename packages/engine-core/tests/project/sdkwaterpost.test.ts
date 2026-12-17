@@ -333,5 +333,74 @@ const runOrientMaskTest = (): void => {
   [arrMat.map, arrMat, bundle.base].forEach((d) => d?.dispose());
 };
 
-[runGridTests, runAtmoAttachAndHorizonTest, runOrientMaskTest].forEach((fn) => fn());
+const runForwardLookAndUnderwaterTest = (): void => {
+  const scene = new THREE.Scene();
+  const root = new THREE.Group();
+  root.userData.worldMeta = {
+    size: 128,
+    seaLevel: 0,
+    atmosphere: {
+      exposureEv: 0.6,
+      grade: {
+        coolRgb: [108, 128, 192],
+        warmRgb: [255, 184, 112],
+        saturation: 0.92,
+        contrast: 1.08,
+      },
+      clouds: { altitude: 220, coverage: 0.3 },
+    },
+    worldState: {
+      defaultStage: 'night',
+      timeStages: [
+        { stage: 'night', skyColor: '#12182b', horizonColor: '#243052', fogColor: '#1d2642' },
+      ],
+    },
+  };
+  const waterMesh: THREE.Mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(40, 40).rotateX(-Math.PI / 2),
+    new THREE.MeshStandardMaterial({ name: 'world_water' }),
+  );
+  waterMesh.name = 'c_0_0_water';
+  root.add(waterMesh);
+  scene.add(root);
+
+  const cam = new THREE.PerspectiveCamera(46, 1, 0.25, 1000);
+  cam.position.set(0, 6, 0);
+  const atmo = createAshfoxWorldAtmosphere(scene);
+  atmo.attach(root, cam);
+  atmo.setEnabled(true);
+
+  const aerial = (scene.userData as { __ashfoxAerial?: Record<string, { value: unknown }> })
+    .__ashfoxAerial;
+  assert.ok(aerial, 'worldAtmo publishes __ashfoxAerial when enabled');
+  const sky = scene.getObjectByName('ashfoxWorldSky') as THREE.Mesh | undefined;
+  const skyMat = sky?.material as THREE.ShaderMaterial | undefined;
+  const gradeCool = skyMat?.uniforms.uGradeCool?.value as THREE.Vector3 | undefined;
+  assert.ok(gradeCool && gradeCool.z > gradeCool.x, 'cool grade tint preserves blue sky channel');
+  const fog = scene.fog as THREE.FogExp2 | null;
+  assert.ok(fog && fog.color.b > fog.color.r, 'cool grade tint preserves blue fog channel');
+
+  const mounted = mountWorldWater(root);
+  cam.position.set(0, -2, 0);
+  mounted.prepareCamera(scene, cam);
+  assert.ok((aerial.uAshfoxUnderwater?.value as number) > 0.9, 'submerged camera sets aerial uw');
+  assert.ok((aerial.uAshfoxUnderwaterDensity?.value as number) > 0, 'submerged sets uw density');
+  cam.position.set(0, 4, 0);
+  mounted.prepareCamera(scene, cam);
+  assert.equal(aerial.uAshfoxUnderwater?.value, 0, 'resurfaced camera clears aerial underwater');
+  const waterMat = waterMesh.material as THREE.ShaderMaterial;
+  assert.match(waterMat.fragmentShader, /minTransmit/, 'forward water applies RGB Beer-Lambert');
+
+  mounted.dispose();
+  atmo.dispose();
+  assert.equal((scene.userData as { __ashfoxAerial?: unknown }).__ashfoxAerial, undefined);
+  waterMesh.geometry.dispose();
+};
+
+[
+  runGridTests,
+  runAtmoAttachAndHorizonTest,
+  runOrientMaskTest,
+  runForwardLookAndUnderwaterTest,
+].forEach((fn) => fn());
 registerTest(runMultiChunkDedupTest());

@@ -527,8 +527,10 @@ void main() {
     bedWorldPos = waterScenePosition(safeRefrUv, safeDepth, uSceneProjectionInverse);
   }
   vec2 opticalDepths = waterOpticalDepths(vWorldPos, bedWorldPos);
-  float viewPathM = opticalDepths.x;
   float vertDepthM = opticalDepths.y;
+  float cosView = max(abs(V.y), 0.08);
+  float cosViewWater = sqrt(max(1.0 - max(1.0 - cosView * cosView, 0.0) * 0.5627813, 0.08));
+  float viewPathM = uHasSceneDepth > 0.5 ? opticalDepths.x : vertDepthM / cosViewWater;
   float clarity = clamp(uClarity, 0.05, 0.99);
 
   float marine = clamp(vMarine, 0.0, 1.0);
@@ -545,9 +547,17 @@ void main() {
   float sunPathM = vertDepthM / cosSunWater;
   vec3 transmit = ashfoxWaterTransmittance(extinction, viewPathM, sunPathM);
   vec3 inScatter = ashfoxWaterSingleScatter(uWaterShallowCol, directSunIrrad * clamp(L.y, 0.0, 1.0), ambientIrrad);
+  float minTransmit = min(transmit.r, min(transmit.g, transmit.b));
   vec3 body = inScatter;
   if (uHasSceneDepth > 0.5) {
     body = ashfoxBeerLambertBody(texture2D(uSceneColorMap, safeRefrUv).rgb, inScatter, transmit);
+  } else {
+    // Forward RGB Beer-Lambert compensation: hardware alpha attenuates the bed by scalar minTransmit,
+    // so add the less-absorbed chromatic channels (turquoise shallows -> deep marine blue) directly.
+    vec3 waterIrrad = ambientIrrad + directSunIrrad * clamp(L.y, 0.0, 1.0);
+    float shallowFade = exp(-vertDepthM * 0.22);
+    vec3 chromaBed = waterIrrad * (transmit - vec3(minTransmit)) * (0.42 * shallowFade + 0.14 * (1.0 - shallowFade));
+    body = inScatter * (1.0 - transmit) + chromaBed;
   }
 
   float reflAccess = ashfoxWaterReflectionAccess(skyAccess);
@@ -572,6 +582,12 @@ void main() {
 
   float surfaceAlpha = ashfoxWaterSurfaceAlpha(transmit, reflWeight, ASHFOX_WATER_MIN_ALPHA);
   vec3 col = ashfoxWaterComposite(body, refl, transmit, reflWeight, surfaceAlpha, uHasSceneDepth);
+  if (uHasSceneDepth <= 0.5) {
+    float bodyOpacity = 1.0 - minTransmit;
+    float f = clamp(reflWeight, 0.0, 1.0);
+    surfaceAlpha = clamp(bodyOpacity + f * (1.0 - bodyOpacity), ASHFOX_WATER_MIN_ALPHA, 0.98);
+    col = (refl * f + body * (1.0 - f)) / max(surfaceAlpha, 0.001);
+  }
 
   float spec = ashfoxGgxToksvigSpec(N, V, L, ASHFOX_WATER_ROUGHNESS, dist, vec2(ASHFOX_TOKSVIG_DIST_M, ASHFOX_TOKSVIG_ROUGHNESS_GAIN));
   col += sunIrrad * spec * fresnel;

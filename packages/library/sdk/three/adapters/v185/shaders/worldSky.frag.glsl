@@ -10,6 +10,10 @@ uniform float uCloudAltitude;
 uniform int uCloudLayers;
 uniform float uMieHalo;
 uniform float uAlpenglow;
+uniform vec3 uGradeCool;
+uniform vec3 uGradeWarm;
+uniform float uAshfoxUnderwater;
+uniform vec3 uAshfoxUnderwaterTint;
 varying vec3 vDir;
 
 // @ashfox:generated-start noise
@@ -242,6 +246,11 @@ void main() {
   col = col * (1.0 - cloud.a) + cloud.rgb;
 
   col += ashfoxEvalSunDisc(dir, uSunDir, uSunColor);
+  float skyLuma = clamp(dot(col, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+  col *= mix(uGradeCool, uGradeWarm, skyLuma);
+  if (uAshfoxUnderwater > 0.001) {
+    col = mix(col, uAshfoxUnderwaterTint * 1.35, clamp(uAshfoxUnderwater * 0.92, 0.0, 0.92));
+  }
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
