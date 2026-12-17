@@ -170,6 +170,27 @@ const verifyWorldScatter = (
     const props = instanced.scatters
       .filter((p): p is typeof p & InstancedWorldProp => !!product.models?.has(p.asset))
       .filter((p) => (p.position[0] < 0 ? 0 : 1) === cx);
+    const instIdx = nodes.indexOf(instance);
+    const parent = nodes.find((n) => n.children?.includes(instIdx));
+    const pt = parent?.translation ?? [0, 0, 0];
+    const ps = parent?.scale ?? [1, 1, 1];
+    assert.equal(tr.length, props.length * 3, 'instanced scatter translation count matches props');
+    for (let i = 0; i < props.length; i += 1) {
+      const p = props[i]!;
+      const wx = pt[0] + ps[0] * tr[i * 3]!;
+      const wy = pt[1] + ps[1] * tr[i * 3 + 1]!;
+      const wz = pt[2] + ps[2] * tr[i * 3 + 2]!;
+      assert.ok(
+        Math.abs(wx - p.position[0]) < 1e-4 &&
+          Math.abs(wy - p.position[1]) < 1e-4 &&
+          Math.abs(wz - p.position[2]) < 1e-4,
+        `instanced scatter world origin preserves authored placement: got [${wx}, ${wy}, ${wz}], expected [${p.position.join(', ')}]`,
+      );
+      assert.ok(
+        Math.abs(query(wx, wy + 0.5, wz) - samplePropSkyExposure(p, query)) < 1e-5,
+        'instanced scatter world origin probes identical roof wet exposure',
+      );
+    }
     if (cx === 0) {
       compiledChunk = chunk.glbBytes;
       scatterGolden = props.map((p) => ({

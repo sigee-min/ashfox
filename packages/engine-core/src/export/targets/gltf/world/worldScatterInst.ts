@@ -1,6 +1,9 @@
-import { rotateVec3ByQuat } from '../../../../animation/quat';
 import type { GltfMesh, GltfNode, GltfPrimitive } from '../contract';
-import { computePositionsBounds, type GltfBinaryWriter, type PositionBounds } from '../mesh/binary';
+import {
+  computeOriginPositionsBounds,
+  type GltfBinaryWriter,
+  type PositionBounds,
+} from '../mesh/binary';
 import { canonicalQuaternionFromEuler } from '../../../../model/transform';
 import {
   compilePropPrimitive,
@@ -104,7 +107,6 @@ const buildGroupTierAttributes = (
   bounds: PositionBounds,
   parent: PositionBounds,
   rotationAcc: number,
-  rotations: readonly (readonly [number, number, number, number])[],
   writer: GltfBinaryWriter,
 ) => {
   const [tr, sc]: [number[], number[]] = [[], []];
@@ -113,15 +115,10 @@ const buildGroupTierAttributes = (
     const inst = group[i]!;
     const rawS = instanceScale(inst);
     const [sx, sy, sz] = [rawS[0] / ps[0], rawS[1] / ps[1], rawS[2] / ps[2]];
-    const d = rotateVec3ByQuat(
-      [sx * bounds.center[0], sy * bounds.center[1], sz * bounds.center[2]],
-      rotations[i]!,
-      'quantized',
-    );
     tr.push(
-      (inst.position[0] - pt[0]) / ps[0] + d[0],
-      (inst.position[1] - pt[1]) / ps[1] + d[1],
-      (inst.position[2] - pt[2]) / ps[2] + d[2],
+      (inst.position[0] - pt[0]) / ps[0],
+      (inst.position[1] - pt[1]) / ps[1],
+      (inst.position[2] - pt[2]) / ps[2],
     );
     sc.push(sx * bounds.halfExtent[0], sy * bounds.halfExtent[1], sz * bounds.halfExtent[2]);
   }
@@ -174,7 +171,7 @@ export const emitGpuInstancedGroup = (
   tierParents: readonly [PositionBounds, PositionBounds, PositionBounds],
   mats: ScatterMaterialSlots,
 ): number => {
-  const bounds = computePositionsBounds([solid.positions]);
+  const bounds = computeOriginPositionsBounds([solid.positions]);
   const rotations = group.map((inst) =>
     canonicalQuaternionFromEuler([0, (inst.rotationY * 180) / Math.PI, 0]),
   );
@@ -199,7 +196,7 @@ export const emitGpuInstancedGroup = (
         `inst_${modelId}${suffix}`,
         `scatter_${modelId}${suffix}`,
         primitive,
-        buildGroupTierAttributes(group, bounds, tierParents[tier], rotationAcc, rotations, writer),
+        buildGroupTierAttributes(group, bounds, tierParents[tier], rotationAcc, writer),
         meshes,
         nodes,
         tier < 2,

@@ -131,6 +131,22 @@ export const computePositionsBounds = (
   };
 };
 
+/** Computes origin-preserving bounds (`center = [0, 0, 0]`) so instanced transforms keep authored origins. */
+export const computeOriginPositionsBounds = (
+  positionGroups: readonly ArrayLike<number>[],
+): PositionBounds => {
+  const { min, max } = minMax3(positionGroups);
+  if (!Number.isFinite(min[0])) return { center: [0, 0, 0], halfExtent: [1, 1, 1] };
+  return {
+    center: [0, 0, 0],
+    halfExtent: [
+      Math.max(Math.abs(min[0]), Math.abs(max[0]), MIN_HALF_EXTENT),
+      Math.max(Math.abs(min[1]), Math.abs(max[1]), MIN_HALF_EXTENT),
+      Math.max(Math.abs(min[2]), Math.abs(max[2]), MIN_HALF_EXTENT),
+    ],
+  };
+};
+
 const canonicalAxisBounds = (minV: number, maxV: number, isVertical: boolean) => {
   const c =
     isVertical && Math.max(Math.abs(minV), Math.abs(maxV)) <= 127
