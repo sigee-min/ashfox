@@ -33,8 +33,11 @@ void main() {
   float alpha = mask * vAlpha;
 
   vec3 color = vColor * uSkyTint * ashfoxWeatherGain(vCorner.y);
+  if (uMode < 0.5) {
+    color *= 1.22;
+  }
   gl_FragColor = vec4(color, alpha);
+  #include <fog_fragment>
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
-  #include <fog_fragment>
 }

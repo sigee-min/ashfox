@@ -380,6 +380,43 @@ const runForwardLookAndUnderwaterTest = (): void => {
   const fog = scene.fog as THREE.FogExp2 | null;
   assert.ok(fog && fog.color.b > fog.color.r, 'cool grade tint preserves blue fog channel');
 
+  const noonStage = {
+    stage: 'noon',
+    sunElevationDeg: 52,
+    sunAzimuthDeg: 137,
+    skyColor: '#4880ca',
+    horizonColor: '#cfe4f7',
+    fogColor: '#cfe4f7',
+    fogDensity: 0.0012,
+    ambientRgb: [0.88, 0.91, 0.96] as const,
+  };
+  atmo.setStage(noonStage, { weatherMultiplier: 1 });
+  const clearDensity = aerial.uAerialFogDensity?.value as number;
+  assert.equal(skyMat?.uniforms.uRainHaze?.value, 0, 'clear weather keeps uRainHaze at 0');
+  atmo.setStage(noonStage, { weatherMultiplier: 1.6 });
+  const rainDensity = aerial.uAerialFogDensity?.value as number;
+  assert.ok(
+    rainDensity > clearDensity * 1.6,
+    'rain weatherMultiplier boosts forward aerial fog density for rain haze',
+  );
+  assert.ok(
+    (skyMat?.uniforms.uRainHaze?.value as number) > 0.5,
+    'rain weatherMultiplier drives whitish sky rain haze uniform',
+  );
+  atmo.setStage(
+    {
+      stage: 'night',
+      sunElevationDeg: 13,
+      sunAzimuthDeg: 242,
+      skyColor: '#12182b',
+      horizonColor: '#243052',
+      fogColor: '#1d2642',
+      fogDensity: 0.0028,
+      ambientRgb: [0.24, 0.3, 0.46] as const,
+    },
+    { weatherMultiplier: 1 },
+  );
+
   const mounted = mountWorldWater(root);
   cam.position.set(0, -2, 0);
   mounted.prepareCamera(scene, cam);
