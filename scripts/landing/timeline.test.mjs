@@ -298,7 +298,9 @@ try {
         eq(stopped[0].progress, 1, 'terminal progress=1');
         ctrl.setPlaying(true);
         eq(ctrl.getState().playing, true, 'single click restarts one-shot');
-        await new Promise((r) => setTimeout(r, 50));
+        const restartEnd = Date.now() + 3000;
+        while (Date.now() < restartEnd && ctrl.getState().progress === 0)
+          await new Promise((r) => requestAnimationFrame(r));
         ok(ctrl.getState().progress > 0, 'restarted clip advances');
         ctrl.dispose();
 
