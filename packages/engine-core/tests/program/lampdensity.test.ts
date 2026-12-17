@@ -322,7 +322,7 @@ assert.equal(
     .update(JSON.stringify(modern.settlements[0]!.village!.props))
     .update(modern.heightfield.roadSurface)
     .digest('hex'),
-  '7c61a2d8deb32396ca19442fe9f310bdf55f4f30f55ba845db3dc2ad7105eee5',
+  '5c94d3b5feec2e9dfd0a2c9bebfc52260fc044642ae008c41c55d4b02c09ba83',
 );
 
 for (const count of [64, 128]) {

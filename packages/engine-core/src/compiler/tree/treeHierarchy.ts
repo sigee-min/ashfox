@@ -421,7 +421,10 @@ const synthesizeSupportTwig = (
       ? [hit.point[0] + dx * 0.72, hit.point[1] + dy * 0.72, hit.point[2] + dz * 0.72]
       : [
           hit.point[0] + Math.cos(ang) * reach,
-          hit.point[1] + Math.max(0.25, lobe.extent[1] * 0.35),
+          hit.point[1] +
+            (lobe.droopM > 0
+              ? -Math.min(0.45, lobe.droopM * 0.15)
+              : Math.max(0.25, lobe.extent[1] * 0.35)),
           hit.point[2] + Math.sin(ang) * reach,
         ];
   limbs.push({
@@ -452,9 +455,9 @@ const attachLobesAndTwigs = (
     lobes.push({
       center: a.center,
       extent: [
-        Math.max(0.55, a.extent[0]),
+        Math.max(0.35, a.extent[0]),
         Math.max(0.55, a.extent[1]),
-        Math.max(0.55, a.extent[2]),
+        Math.max(0.35, a.extent[2]),
       ],
       orientation: seededLobeQuat(treeId, i),
       species: a.species,

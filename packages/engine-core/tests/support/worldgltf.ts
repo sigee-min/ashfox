@@ -4,7 +4,7 @@ import type { GltfMaterial } from '../../src/export/targets/gltf/contract';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 
 import { quickWorld } from './worldqa';
-import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
+import { columnLevel } from '../../src/compiler/world/placement';
 export const validator = require('gltf-validator') as {
   validateBytes: (
     bytes: Uint8Array,
@@ -93,14 +93,7 @@ export const assertPineScatter = (size: number) => {
   );
   assert.ok(wideProd.scatters.length >= 20, 'wide world should place scatter props');
   for (const inst of wideProd.scatters) {
-    const colY = sampleVoxelColumnElevation(
-      wideProd.heightfield.heights,
-      wideProd.heightfield.gridSize,
-      wideProd.heightfield.size,
-      wideProd.heightfield.chunkSize,
-      inst.position[0],
-      inst.position[2],
-    );
+    const colY = columnLevel(wideProd.heightfield, inst.position[0], inst.position[2]);
     assert.equal(inst.position[1], colY, 'scatter must sit exactly on LOD0 voxel column elevation');
   }
   const wideBundle = buildWorldGltfBundle(wideProd);

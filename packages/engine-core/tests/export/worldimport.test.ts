@@ -1,4 +1,3 @@
-import { testTreePackage } from '../support/trees';
 import assert from 'node:assert/strict';
 import { worldWorkspaceConfig, worldSource, libraryFiles } from './worldproviders';
 import { compileDirectoryWorkspace } from '../support/camera';
@@ -121,23 +120,22 @@ assert.ok(!unused.ok);
 assert.equal(unused.diagnostics[0]?.code, 'world.import');
 assert.match(unused.diagnostics[0]!.message, /model matching a scatter query.*spare/);
 
-const tree = testTreePackage(['english_oak']);
-const treeConfig = JSON.parse(worldWorkspaceConfig.replaceAll('wall_lantern', 'crashed_probe'));
-treeConfig.packages.push(tree.package);
-const idleTree = compileDirectoryWorkspace(JSON.stringify(treeConfig), [
-  ...libraryFiles,
-  ...tree.files,
-  markerFile(),
-  finishFile(['wall_lantern']),
-  { path: 'assets/models/props/crashed_probe.ashfox', source: modelSource },
-  {
-    path: 'assets/worlds/prop_lookup_world.ashfox',
-    source: source.replace(
-      '  outputs',
-      '  import "../structures/trees/english_oak.ashfox" as english_oak;\n  outputs',
-    ),
-  },
-]);
+const idleTree = compileDirectoryWorkspace(
+  worldWorkspaceConfig.replaceAll('wall_lantern', 'crashed_probe'),
+  [
+    ...libraryFiles,
+    markerFile(),
+    finishFile(['wall_lantern']),
+    { path: 'assets/models/props/crashed_probe.ashfox', source: modelSource },
+    {
+      path: 'assets/worlds/prop_lookup_world.ashfox',
+      source: source.replace(
+        '  outputs',
+        '  import "std/asset/tree/english_oak" as english_oak;\n  outputs',
+      ),
+    },
+  ],
+);
 assert.ok(!idleTree.ok);
 assert.equal(idleTree.diagnostics[0]?.code, 'world.import');
 assert.match(idleTree.diagnostics[0]!.message, /structure import consumed.*english_oak/);

@@ -370,6 +370,64 @@ assert.ok(shape('english_oak.grand_oak').spread > shape('english_oak.mature').sp
 for (const v of meta('weeping_willow').variants) {
   const s = shape(`weeping_willow.${v}`);
   assert.ok(s.spread > s.height, `weeping_willow.${v} spreads wider than it is tall`);
+  const h = builds.get('weeping_willow')!.variants[v]!.grid.treeHierarchy!;
+  const branchOrigins = h.limbs
+    .filter((l) => l.kind === 'bough' || l.kind === 'branch')
+    .map((l) => l.samples[0]!.pos[1]);
+  assert.ok(branchOrigins.length >= 4, `weeping_willow.${v} carries arching branches`);
+  const minBranchOriginY = Math.min(...branchOrigins);
+  const hangingTwigs = h.limbs.filter(
+    (l) => l.kind === 'twig' && l.samples.at(-1)!.pos[1] < l.samples[0]!.pos[1] - 2.0,
+  );
+  assert.ok(
+    hangingTwigs.length >= 6,
+    `weeping_willow.${v} carries long hanging branchlets (${hangingTwigs.length})`,
+  );
+  const hangingLobes = h.lobes.filter((l) => {
+    const horizR = Math.max(l.extent[0], l.extent[2]);
+    const parent = l.parentLimbId !== undefined ? h.limbs[l.parentLimbId] : undefined;
+    const parentOriginY = parent ? parent.samples[0]!.pos[1] : Infinity;
+    return (
+      l.droopM > 0 &&
+      l.extent[1] > horizR * 1.4 &&
+      l.center[1] - l.extent[1] < minBranchOriginY - 1.5 &&
+      l.center[1] < parentOriginY - 1.5
+    );
+  });
+  assert.ok(
+    hangingLobes.length >= 6,
+    `weeping_willow.${v} hangs narrow curtain lobes well below branch origins (${hangingLobes.length})`,
+  );
+}
+// Norway spruce forms a single evenly-tapering narrow cone with overlapping tiers and a pointed top.
+for (const v of meta('norway_spruce').variants) {
+  const h = builds.get('norway_spruce')!.variants[v]!.grid.treeHierarchy!;
+  const tiers = [...h.lobes].sort((a, b) => a.center[1] - b.center[1]);
+  assert.ok(tiers.length >= 6, `norway_spruce.${v} carries >= 6 conical tiers (${tiers.length})`);
+  const radii = tiers.map((l) => Math.max(l.extent[0], l.extent[2]));
+  assert.ok(
+    radii[radii.length - 1]! <= radii[0]! * 0.22,
+    `norway_spruce.${v} narrows to a pointed apex (${radii[radii.length - 1]!.toFixed(2)}m vs ${radii[0]!.toFixed(2)}m)`,
+  );
+  const drops: number[] = [];
+  for (let i = 0; i + 1 < tiers.length; i += 1) {
+    const a = tiers[i]!;
+    const b = tiers[i + 1]!;
+    const drop = radii[i]! - radii[i + 1]!;
+    assert.ok(drop > 0.35, `norway_spruce.${v} tier ${i}->${i + 1} shrinks (${drop.toFixed(2)}m)`);
+    drops.push(drop);
+    const overlap = a.center[1] + a.extent[1] - (b.center[1] - b.extent[1]);
+    assert.ok(
+      overlap > 0.5,
+      `norway_spruce.${v} tiers ${i}/${i + 1} overlap cleanly (${overlap.toFixed(2)}m)`,
+    );
+  }
+  const minDrop = Math.min(...drops);
+  const maxDrop = Math.max(...drops);
+  assert.ok(
+    maxDrop <= minDrop * 1.45,
+    `norway_spruce.${v} tapers evenly along height (drops ${drops.map((d) => d.toFixed(2)).join(', ')})`,
+  );
 }
 const barkOf = (label: string): string => [...shape(label).barkNames][0]!;
 assert.equal(barkOf('blossom_maple.sakura_wide'), 'minecraft:cherry_log');
