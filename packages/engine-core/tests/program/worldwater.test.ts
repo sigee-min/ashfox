@@ -1,11 +1,11 @@
 import '../support/waterjoins';
 import { resolveTriangleWaterBody } from '../../src/export/targets/gltf/world/worldWaterBody';
-import { computeFloodFloorGrid } from '../../src/compiler/world/hydroSite';
+import { computeFloodFloorGrid } from '../../src/compiler/world/hydrology';
 import assert from 'node:assert/strict';
 import { parseWorldSource } from '../../src/project/world';
 import { compileHydrology } from '../../src/compiler/world/hydrology';
 import type { WorldProduct } from '../../src/compiler/world/contract';
-import { waterSurface } from '../../src/compiler/world/waterSurface';
+import { waterSurface } from '../../src/compiler/world/contract';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';

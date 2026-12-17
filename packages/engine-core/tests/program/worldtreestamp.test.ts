@@ -6,20 +6,20 @@ import path from 'node:path';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import {
-  TREE_PALETTE_ASSET,
-  TREE_SCALE_TIERS,
   classifyTreeAsset,
   resolveTreeAsset,
   treeCrownRadiusM,
-} from '../../src/compiler/world/treeCatalog';
+} from '../../src/compiler/world/flora';
+import { TREE_SCALE_TIERS } from '../../src/compiler/world/contract';
+const TREE_PALETTE_ASSET = 'wild_tree';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
-import { scatterPropRadius } from '../../src/compiler/world/landUse';
+import { scatterPropRadius } from '../../src/compiler/world/walkability';
 import type { WorldSourceUnit } from '../../src/project/world/contract';
-import { assertTreePoiClearance } from '../../src/compiler/world/treeImports';
+import { assertTreePoiClearance } from '../../src/compiler/world/village/dressing';
 import { isBlockStampedAsset } from '../../src/export/targets/gltf/world/worldTreeIndex';
-import { treeChunkMarginM } from '../../src/compiler/world/worldTreePlan';
+import { treeChunkMarginM } from '../../src/compiler/world/flora';
 import { worldBlockHash } from '../../src/math/blockHash';
-import { planTreeStamp } from '../../src/compiler/world/treeStamp';
+import { planTreeStamp } from '../../src/compiler/world/flora';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { loadStdLibsCached } from '../support/showcasecache';
 import { loadTestTreeCatalog } from '../support/trees';

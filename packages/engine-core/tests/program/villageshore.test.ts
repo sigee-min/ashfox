@@ -5,11 +5,11 @@ import {
   districtAt,
   districtName,
   type DistrictZoning,
-} from '../../src/compiler/world/village/districts';
-import { compileSettlementInfrastructure } from '../../src/compiler/world/village/infrastructure';
-import { detectWaterShoreEdges } from '../../src/compiler/world/village/streetContext';
-import { solveStreetGraph } from '../../src/compiler/world/village/streetGraph';
-import { applyPreHydrologySiteEnvelopes } from '../../src/compiler/world/hydroSite';
+} from '../../src/compiler/world/village/contract';
+import { compileSettlementInfrastructure } from '../../src/compiler/world/village/groundworks';
+import { detectWaterShoreEdges } from '../../src/compiler/world/village/contract';
+import { solveStreetGraph } from '../../src/compiler/world/village/streets';
+import { applyPreHydrologySiteEnvelopes } from '../../src/compiler/world/hydrology';
 import { parseWorldSource, WorldInputError } from '../../src/project/world';
 
 const site = (options: string) =>

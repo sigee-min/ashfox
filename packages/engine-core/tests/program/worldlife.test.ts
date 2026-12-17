@@ -1,9 +1,9 @@
 import { testStructureCatalog, testThemes } from '../support/look';
 import { testFixtures } from '../support/fixtures';
-import { modelFrame } from '../../src/compiler/world/modelFrame';
+import { modelFrame } from '../../src/compiler/world/biome';
 import assert from 'node:assert/strict';
-import { planAnimals } from '../../src/compiler/world/village/fauna';
-import type { VillageWalk } from '../../src/compiler/world/village/walkGrid';
+import { planAnimals } from '../../src/compiler/world/village/life';
+import type { VillageWalk } from '../../src/compiler/world/village/nav';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 

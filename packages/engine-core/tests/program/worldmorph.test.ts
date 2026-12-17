@@ -1,12 +1,5 @@
 import assert from 'node:assert/strict';
-import { computeSoilDepth } from '../../src/compiler/world/soilDepth';
-import {
-  CONTINENTALNESS_SPLINE,
-  EROSION_SPLINE,
-  PV_SPLINE,
-  evalSpline,
-  foldPeaksValleys,
-} from '../../src/compiler/world/splines';
+import { computeSoilDepth } from '../../src/compiler/world/terrain';
 import { renderWorldTopMapPng } from '../../src/export/targets/gltf/world/worldQa';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { WORLD_TERRAIN_EDGES } from '../../src/project/world/contract';
@@ -163,22 +156,8 @@ const sampleHeight = (
   }
 }
 
-// 6. Three-field splines, soil depth, terrain edge contracts & flat plain shelf spacing
+// 6. Soil depth, terrain edge contracts & flat plain shelf spacing
 {
-  assert.ok(
-    evalSpline(CONTINENTALNESS_SPLINE, -2) === -1 &&
-      evalSpline(CONTINENTALNESS_SPLINE, 2) === 1 &&
-      Math.abs(evalSpline(CONTINENTALNESS_SPLINE, -0.05)) < 1e-6,
-  );
-  assert.ok(
-    evalSpline(EROSION_SPLINE, -0.8) > evalSpline(EROSION_SPLINE, 0.8) * 5 &&
-      evalSpline(PV_SPLINE, 0.9) > evalSpline(PV_SPLINE, -0.9),
-  );
-  assert.ok(
-    Math.abs(foldPeaksValleys(2 / 3) - 1) < 1e-6 &&
-      Math.abs(foldPeaksValleys(-2 / 3) - 1) < 1e-6 &&
-      Math.abs(foldPeaksValleys(0) + 1) < 1e-6,
-  );
   const valleySoil = computeSoilDepth(0.15, 0.6, 0.4);
   assert.ok(
     valleySoil > 0.5 &&

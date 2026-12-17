@@ -1,6 +1,6 @@
 import { sourceTable } from './surfaceRegistry';
 import { columnGridIndex, isWetColumn } from './worldColumns';
-import { oceanSurface } from '../../../../compiler/world/waterSurface';
+import { oceanSurface } from '../../../../compiler/world/contract';
 import { fbm2d } from '../../../../math/noise';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 

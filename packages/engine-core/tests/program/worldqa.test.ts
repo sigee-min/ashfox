@@ -7,7 +7,7 @@ import path from 'node:path';
 import { parseWorldSource } from '../../src/project/world';
 import { unpackWaterDepth } from '../support/winding';
 import type { WorldProduct } from '../../src/compiler/world/contract';
-import { isPointOnBridgeDeck } from '../../src/compiler/world/bridgeDeck';
+import { isPointOnBridgeDeck } from '../../src/compiler/world/roadCore';
 import { compileTestWorld } from '../support/world';
 import {
   ARCHIPELAGO_WORLD,

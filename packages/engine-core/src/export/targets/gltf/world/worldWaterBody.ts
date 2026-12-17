@@ -1,7 +1,7 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import { canonicalJsonString } from '../../../../canonicalJson';
 import type { WorldProduct } from '../../../../compiler/world/contract';
-import { radiusBounds, WorldBoundsIndex } from '../../../../compiler/world/spatialBins';
+import { radiusBounds, WorldBoundsIndex } from '../../../../compiler/world/footprint';
 import type { GreedyMeshBuffers } from './worldBuffer';
 
 type ResolvedWaterBody = WorldProduct['water'][number];

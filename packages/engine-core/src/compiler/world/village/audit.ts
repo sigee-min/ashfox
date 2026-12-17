@@ -7,12 +7,12 @@ import type {
   WorldProduct,
 } from '../contract';
 import { placementCorners, placementsOverlap } from '../footprint';
-import { fullLandUse, type LandUseView } from '../landUseView';
-import { sampleVoxelColumnElevation } from '../noise';
+import { fullLandUse, type LandUseView } from '../walkability';
+import { sampleVoxelColumnElevation } from '../terrain';
 import { isPointWalkable, isWaterCell, worldGridIndex } from '../walkability';
 import { distToSegment2d, doorThresholdOf } from './contract';
-import { isUnbuiltGround } from './shell';
-import { skylineInversions, standingSkyline } from './skyline';
+import { isUnbuiltGround } from '../footprint';
+import { skylineInversions, standingSkyline } from './contract';
 
 export interface SettlementGateAuditResult {
   readonly passed: boolean;

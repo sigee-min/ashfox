@@ -1,5 +1,5 @@
-import { visitPlacementColumns } from '../../../../compiler/world/placement';
-import type { ColumnGrid } from '../../../../compiler/world/columnGrid';
+import { visitPlacementColumns } from '../../../../compiler/world/footprint';
+import type { ColumnGrid } from '../../../../compiler/world/terrain';
 /**
  * Deterministic world natural-prop block stamping & tree canopy skylight shade projection.
  *
@@ -11,7 +11,7 @@ import type { ColumnGrid } from '../../../../compiler/world/columnGrid';
  *   to stamp their compiled block variants into `ChunkVoxelVolume` / `ChunkLeafVolume`.
  */
 import type { WorldProduct } from '../../../../compiler/world/contract';
-import type { WorldTreeVariant } from '../../../../compiler/world/treeVariant';
+import type { WorldTreeVariant } from '../../../../compiler/world/flora';
 import {
   voxelIndex,
   getLayerWorld,
@@ -28,7 +28,7 @@ import {
 import { getChunkBlockProps, type BlockPropEntry } from './worldTreeIndex';
 import { resolveWorldTreeHierarchy } from './worldTreeResolve';
 import { placementPartBox } from '../../../../compiler/world/footprint';
-import { stampCell } from '../../../../compiler/world/stampShape';
+import { stampCell } from '../../../../compiler/world/civilBlocks';
 
 export type { ChunkLeafVolume };
 

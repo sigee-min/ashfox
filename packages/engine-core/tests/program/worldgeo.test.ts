@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
-import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
+import { sampleVoxelColumnElevation } from '../../src/compiler/world/terrain';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { WORLD_LANDFORMS } from '../../src/project/world/contract';
 import { testClimates } from '../support/look';

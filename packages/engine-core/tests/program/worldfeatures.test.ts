@@ -9,7 +9,7 @@ import type {
   WorldProduct,
   WorldVillageProp,
 } from '../../src/compiler/world/contract';
-import { WorldSpatialBins } from '../../src/compiler/world/spatialBins';
+import { WorldSpatialBins } from '../../src/compiler/world/footprint';
 import * as floraIndex from '../../src/export/targets/gltf/world/worldFloraIndex';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { collectStandingProps } from '../../src/export/targets/gltf/world/worldScatterBatch';

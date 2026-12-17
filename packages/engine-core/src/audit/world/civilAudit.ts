@@ -1,7 +1,7 @@
-import type { Growth } from '../../compiler/world/growth';
+import type { Growth } from '../../compiler/world/flora';
 import type { WorldCompiledSettlement, WorldProduct } from '../../compiler/world/contract';
-import { distToPolyline2d } from '../../compiler/world/landUse';
-import { getRoadTunnelFloorSampler } from '../../compiler/world/tunnelRoute';
+import { distToPolyline2d } from '../../compiler/world/walkability';
+import { getRoadTunnelFloorSampler } from '../../compiler/world/roads';
 import {
   alleyAreaM2,
   plazaAreaM2,
@@ -9,7 +9,7 @@ import {
   treeCanopyAreaM2,
   villageTreeSpaceOf,
   type VillageTreeSpaceKind,
-} from '../../compiler/world/village/villageTrees';
+} from '../../compiler/world/village/dressing';
 import {
   createPlacementBlockerQuery,
   isWaterCell,

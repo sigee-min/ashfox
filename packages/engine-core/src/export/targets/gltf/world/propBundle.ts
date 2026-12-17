@@ -1,4 +1,4 @@
-import { modelFrame, fixtureVector as scatterVector } from '../../../../compiler/world/modelFrame';
+import { modelFrame, fixtureVector as scatterVector } from '../../../../compiler/world/biome';
 import { projectCardinalBasis } from '../../../../model/identity';
 import type { CompiledModel } from '../../../../model/compiled';
 import {

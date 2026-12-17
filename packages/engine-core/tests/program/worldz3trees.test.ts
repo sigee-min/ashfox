@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import * as THREE from 'three';
 import type { WorldProduct, WorldScatterInstance } from '../../src/compiler/world/contract';
-import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
+import { sampleVoxelColumnElevation } from '../../src/compiler/world/terrain';
 import { barkBlocks as TREE_BARK_BLOCKS } from '../support/blocks';
 
 import {
@@ -18,7 +18,7 @@ import {
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { attenuateSkyLightUnderLeaves } from '../../src/export/targets/gltf/world/worldLeafBlocks';
 
-import { planTreeStamp } from '../../src/compiler/world/treeStamp';
+import { planTreeStamp } from '../../src/compiler/world/flora';
 import { stampWorldTrees } from '../../src/export/targets/gltf/world/worldTreeStamp';
 import { propagateVolumeSkyLight } from '../../src/export/targets/gltf/world/worldVolPyramid';
 import { parseWorldSource } from '../../src/project/world';

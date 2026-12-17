@@ -4,7 +4,7 @@ import type { GltfMaterial } from '../../src/export/targets/gltf/contract';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 
 import { quickWorld } from './worldqa';
-import { columnLevel } from '../../src/compiler/world/placement';
+import { columnLevel } from '../../src/compiler/world/footprint';
 export const validator = require('gltf-validator') as {
   validateBytes: (
     bytes: Uint8Array,

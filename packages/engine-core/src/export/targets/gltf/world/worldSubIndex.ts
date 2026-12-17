@@ -13,14 +13,14 @@ import {
   segmentBounds,
   chamberBounds,
   basementFootprint,
-} from '../../../../compiler/world/subCoverage';
+} from '../../../../compiler/world/subterranean';
 import {
   boundsOverlap,
   radiusBounds as around,
   WorldBoundsIndex,
   type BoundedEntry,
   type WorldXzBounds,
-} from '../../../../compiler/world/spatialBins';
+} from '../../../../compiler/world/footprint';
 
 interface SegmentPair {
   readonly kind: 'segment';

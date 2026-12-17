@@ -4,7 +4,7 @@ import {
   type BoundedEntry,
   WorldSpatialBins,
   type WorldXzBounds,
-} from '../../src/compiler/world/spatialBins';
+} from '../../src/compiler/world/footprint';
 
 type BinVisitor = (x: number, z: number) => boolean | void;
 type BinVisit = (

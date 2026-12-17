@@ -7,15 +7,15 @@ import assert from 'node:assert/strict';
 
 import type { WorldProduct } from '../../src/compiler/world';
 import type { WorldCompiledSettlement, WorldVillageProp } from '../../src/compiler/world/contract';
-import { planAnimals } from '../../src/compiler/world/village/fauna';
-import type { WorldLifeLoop } from '../../src/compiler/world/village/lifeTypes';
-import { type FixtureCatalog } from '../../src/compiler/world/village/propCatalog';
-import { planResidents } from '../../src/compiler/world/village/residents';
+import { planAnimals } from '../../src/compiler/world/village/life';
+import type { WorldLifeLoop } from '../../src/compiler/world/contract';
+import { type FixtureCatalog } from '../../src/compiler/world/contract';
+import { planResidents } from '../../src/compiler/world/village/life';
 import {
   largestYardPatch,
   createVillageWalk,
   type VillageWalk,
-} from '../../src/compiler/world/village/walkGrid';
+} from '../../src/compiler/world/village/nav';
 import { parseWorldSource } from '../../src/project/world';
 import { assertEveryoneWalks, checkedRoutes } from '../support/lifewalk';
 import { compileTestWorld } from '../support/world';

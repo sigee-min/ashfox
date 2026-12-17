@@ -2,7 +2,7 @@ import { testLayer } from '../support/atlas';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import type { WorldProduct, WorldScatterInstance } from '../../src/compiler/world/contract';
-import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
+import { sampleVoxelColumnElevation } from '../../src/compiler/world/terrain';
 import { leafBlocks as TREE_LEAF_BLOCKS } from '../support/blocks';
 
 import {
@@ -22,7 +22,7 @@ import {
   type ChunkLeafVolume,
 } from '../../src/export/targets/gltf/world/worldLeafVolume';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
-import { planTreeStamp } from '../../src/compiler/world/treeStamp';
+import { planTreeStamp } from '../../src/compiler/world/flora';
 import { stampWorldTrees } from '../../src/export/targets/gltf/world/worldTreeStamp';
 import { parseWorldSource } from '../../src/project/world';
 import { ALL_TREE_IMPORTS, compileTestWorld } from '../support/world';
@@ -242,9 +242,9 @@ console.log(
   `worldtreeseam: hierarchy ownership, zero live bark voxels, no-clip, LOD1 ${(t1 / t0).toFixed(3)} verified`,
 );
 
-import { worldLod0ColumnGrid } from '../../src/compiler/world/columnGrid';
+import { worldLod0ColumnGrid } from '../../src/compiler/world/terrain';
 import { PlacementResolver } from '../../src/compiler/world/placement';
-import { stampGeometry } from '../../src/compiler/world/stampShape';
+import { stampGeometry } from '../../src/compiler/world/civilBlocks';
 import { getChunkBlockProps } from '../../src/export/targets/gltf/world/worldTreeIndex';
 import { barkBlocks as TREE_BARK_BLOCKS } from '../support/blocks';
 
@@ -349,7 +349,7 @@ import { barkBlocks as TREE_BARK_BLOCKS } from '../support/blocks';
 }
 
 // A three-wide off-centre root and a raised leaf must reserve exactly the columns stamped.
-import { cellsFor } from '../../src/compiler/world/placement';
+import { cellsFor } from '../../src/compiler/world/footprint';
 import { placementWorldPoint } from '../../src/compiler/world/footprint';
 {
   const heightfield = {

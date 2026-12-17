@@ -1,5 +1,5 @@
 import { clamp } from '@ashfox/internal-contracts';
-import { WorldReachTieredBins } from '../../../../compiler/world/spatialBins';
+import { WorldReachTieredBins } from '../../../../compiler/world/footprint';
 import type { WorldCaveOpening, WorldProduct } from '../../../../compiler/world/contract';
 
 interface BuildingFootprintBox {

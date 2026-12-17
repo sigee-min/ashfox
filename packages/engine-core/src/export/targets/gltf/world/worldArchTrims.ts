@@ -1,12 +1,12 @@
-import { mapTrimQuad, type OrientedTrim } from '../../../../compiler/world/facade';
-import { windowToneAt } from '../../../../compiler/world/windowStyle';
+import { mapTrimQuad, type OrientedTrim } from '../../../../compiler/world/biome';
+import { windowToneAt } from '../../../../compiler/world/biome';
 import type { WindowTone } from '../../../../compiler/world/contract';
 import { DIRS6 } from '../../../../compiler/structure/gridQuery';
 import { FACE_BASIS, FACE_CORNER_TABLE } from '../../../../compiler/structure/mesh/lighting';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { placementWorldDirection, placementWorldPoint } from '../../../../compiler/world/footprint';
-import { WorldSpatialBins, type WorldXzBounds } from '../../../../compiler/world/spatialBins';
-import { stackedPlacements } from '../../../../compiler/world/village/towerStack';
+import { WorldSpatialBins, type WorldXzBounds } from '../../../../compiler/world/footprint';
+import { stackedPlacements } from '../../../../compiler/world/village/contract';
 import type { Vec3 } from '../../../../model/identity';
 import type { CubeFaceDirection } from '../../../../model/scene';
 import { sourceTable, trimSurfaceLayer } from './surfaceRegistry';

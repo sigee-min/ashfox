@@ -11,10 +11,7 @@ import type {
   WorldProduct,
 } from '../../src/compiler/world/contract';
 import { isPointInPlacement } from '../../src/compiler/world/footprint';
-import {
-  getRoadTunnelFloorSampler,
-  sampleRoadTunnelFloorAt,
-} from '../../src/compiler/world/tunnelRoute';
+import { getRoadTunnelFloorSampler, sampleRoadTunnelFloorAt } from '../../src/compiler/world/roads';
 import { createPlacementBlockerQuery, isPointWalkable } from '../../src/compiler/world/walkability';
 import { parseWorldSource } from '../../src/project/world';
 import { compileWithStdLook } from '../support/look';

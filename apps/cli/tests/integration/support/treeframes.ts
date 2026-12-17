@@ -6,7 +6,7 @@ import { decodePngBytesRgba } from '@ashfox/engine-core';
 
 /* Shared CLI render + frame metrics for the #345 catalog tree capture units. */
 
-import type { TreeSpeciesId } from '../../../../../packages/engine-core/src/compiler/world/treeCatalog';
+import type { TreeSpeciesId } from '../../../../../packages/engine-core/src/compiler/world/flora';
 import { treeSource } from '../../../../../packages/engine-core/tests/support/stamps';
 
 export const writeTree = (temp: string, id: TreeSpeciesId) => {

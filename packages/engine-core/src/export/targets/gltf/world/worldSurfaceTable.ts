@@ -1,5 +1,5 @@
-import type { RoadBindings } from '../../../../compiler/world/biomeProfiles';
-import { roadSurfaceAt } from '../../../../compiler/world/roadSurface';
+import type { RoadBindings } from '../../../../compiler/world/biome';
+import { roadSurfaceAt } from '../../../../compiler/world/roadCore';
 import type { WorldHeightfield } from '../../../../compiler/world/contract';
 
 /**

@@ -5,8 +5,8 @@ import {
   ambienceReverbAssetId,
   compileAmbienceSoundAssets,
   projectAmbienceLayerWire,
-} from '../../src/compiler/world/ambienceAssets';
-import { resolveWorldAmbience } from '../../src/compiler/world/ambienceDesign';
+} from '../../src/compiler/world/ambientDesign';
+import { resolveWorldAmbience } from '../../src/compiler/world/ambientDesign';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { STD_LOOK_LIBRARY } from './look';
 import type { WorldAmbienceWire } from '../../../../packages/library/sdk/spec/ambience';

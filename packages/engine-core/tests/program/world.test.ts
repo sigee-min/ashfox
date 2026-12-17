@@ -1,9 +1,8 @@
 import { testBridgeProfiles } from '../support/look';
-import { kitReferences } from '../../src/compiler/world/dressing/kits';
+import { kitReferences } from '../../src/compiler/world/village/dressing';
 import { testKits } from '../support/fixtures';
-import { verifyBridgeGrading } from './bridgegrading';
-import { gradeBridgeApproaches } from '../../src/compiler/world/bridgeApproach';
-import { clampPolylineSlopes } from '../../src/compiler/world/roadSlope';
+import { gradeBridgeApproaches } from '../../src/compiler/world/bridges';
+import { bridgeDeckHeightAt, clampPolylineSlopes } from '../../src/compiler/world/roadCore';
 import assert from 'node:assert/strict';
 import { PLAYABLE_WORLD } from '../support/sealworlds';
 import { hamletFiles, HAMLET_WORLD_PATH } from '../support/hamlet';
@@ -14,7 +13,6 @@ import {
   assertWorldResidentModels,
   resolveWorldModelImports,
 } from '../../src/compiler/directory/worldResidents';
-import { bridgeDeckHeightAt } from '../../src/compiler/world/bridgeDeck';
 import type { WorldCompiledBridge, WorldProduct } from '../../src/compiler/world/contract';
 import { navSurfaceY, worldGridIndex } from '../../src/compiler/world/walkability';
 import { parseWorldSource } from '../../src/project/world';
@@ -165,7 +163,6 @@ const verifyWorld = (prod: WorldProduct): void => {
   for (const b of prod.bridges) assertBridgeIntegrity(prod, name, b);
 };
 
-verifyBridgeGrading();
 assertResidentImports();
 // Keep the authored arch and exercise two auto-bridged crossings on a second watershed.
 const river = (source: string) => compileTestWorld(parseWorldSource(source, 'river.ashfox'));

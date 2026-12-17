@@ -1,6 +1,6 @@
 import { testThemes } from '../support/look';
 import assert from 'node:assert/strict';
-import { resolveStampKits, stampAliases } from '../../src/compiler/world/stampKits';
+import { resolveStampKits, stampAliases } from '../../src/compiler/world/civilBlocks';
 import { createRecordScope } from '../../src/project/stdlib/records';
 import { testBridgeProfiles, STD_LOOK_LIBRARY } from '../support/look';
 

@@ -12,9 +12,9 @@ import {
 import { testSurfaces } from '../../../../packages/engine-core/tests/support/look';
 import { testPropModels } from '../../../../packages/engine-core/tests/support/propbundle';
 import { testCameraResolver } from '../../../../packages/engine-core/tests/support/camera';
-import { resolveWorldAmbience } from '../../../../packages/engine-core/src/compiler/world/ambienceDesign';
+import { resolveWorldAmbience } from '../../../engine-core/src/compiler/world/ambientDesign';
 import { resolveWorldAmbient } from '../../../../packages/engine-core/src/compiler/world/ambientDesign';
-import { resolveWorldWaterModule } from '../../../../packages/engine-core/src/compiler/world/waterLook';
+import { resolveWorldWaterModule } from '../../../../packages/engine-core/src/compiler/world/hydrology';
 import assert from 'node:assert/strict';
 import { compileWorldBundleParallel } from '@ashfox/asset-build';
 import { compileWorld, parseWorldSource } from '@ashfox/engine-core';

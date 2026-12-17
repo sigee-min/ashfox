@@ -1,36 +1,270 @@
+import { createLazyValue } from '../../lazy';
 import { hash2d } from '../../math/noise';
-import { sampleLanePoints } from './village/modernLane';
-import { type FixtureCatalog } from './village/propCatalog';
 import { createMulberry32 } from '../../math/rng';
-import type { WorldScatterSpec, WorldSourceUnit } from '../../project/world/contract';
-
-import {
-  type WorldBiomeId,
-  type WorldCompiledCave,
-  type WorldCompiledPoi,
-  type WorldCompiledRoad,
-  type WorldCompiledSettlement,
-  type WorldLandUseMask,
-  type WorldScatterInstance,
+import type {
+  WorldScatterAvoid,
+  WorldScatterSpec,
+  WorldSourceUnit,
+} from '../../project/world/contract';
+import type {
+  WorldBiomeId,
+  WorldCompiledCave,
+  WorldCompiledPoi,
+  WorldCompiledRoad,
+  WorldCompiledSettlement,
+  WorldHeightfield,
+  WorldLandUseMask,
+  WorldProduct,
+  WorldScatterInstance,
 } from './contract';
-import { hitsSettlementFootprint } from './landUse';
 import {
-  createScatterPolicies,
-  type ScatterEnvironment,
-  type ScatterPolicy,
-} from './scatterPolicy';
-
-import { worldLod0ColumnGrid } from './columnGrid';
+  distToPlacementBox,
+  isPointInPlacement,
+  placementBounds,
+  type PlacementBox,
+} from './footprint';
+import type { Growth } from './flora';
+import {
+  forestCrownIntersectsSettlement,
+  hitsSettlementFootprint,
+  isVillageOrBuildingLandUse,
+  laneSegmentDistance,
+  maskBox,
+  scatterPropRadius,
+} from './walkability';
+import { fullLandUse, type LandUseView } from './walkability';
+import { resolveNaturalPropAsset } from './flora';
 import { PlacementResolver } from './placement';
-import { groundGeometry, reserveScatter } from './placementFacts';
-import { classifyTreeAsset, pickTreePaletteSpecies, type TreeSpeciesId } from './treeCatalog';
+import { groundGeometry, reserveScatter } from './placement';
+import { growPlacementBox } from './footprint';
+import { radiusBounds, roadClearanceIndex, WorldBoundsIndex } from './footprint';
+import { worldLod0ColumnGrid } from './terrain';
+import {
+  classifyTreeAsset,
+  isTreeAsset,
+  pickTreePaletteSpecies,
+  type TreeSpeciesId,
+} from './flora';
+import { sampleLanePoints } from './village/lanes';
+import type { FixtureCatalog } from './contract';
 import {
   createStreetTreeObstacleIndex,
   scatterStreetObstacle,
   type StreetTreeObstacleIndex,
-} from './village/streetTreeObstacles';
+} from './village/clearance';
+import { createStreetScatterExclusion } from './village/dressing';
 import { worldGridIndex } from './walkability';
 
+// Keep touching candidates despite roundoff in rotated or translated bounds.
+const EDGE_PAD = 1e-9;
+
+type Contains = (x: number, z: number) => boolean;
+
+const indexSettlements = (settlements: readonly WorldCompiledSettlement[]) => {
+  const sites = new WorldBoundsIndex<Contains>();
+  for (const site of settlements) {
+    const [cx, cz] = site.at;
+    const reach = site.safeZone + 1.5;
+    sites.add(
+      radiusBounds(cx, cz, reach + EDGE_PAD),
+      (x, z) => Math.hypot(x - cx, z - cz) <= reach,
+    );
+    for (const mask of site.village?.exclusionMasks ?? []) {
+      const box = maskBox(mask);
+      sites.add(placementBounds(growPlacementBox(box, 1 + EDGE_PAD)), (x, z) =>
+        isPointInPlacement(box, x, z, 1),
+      );
+    }
+  }
+  return sites;
+};
+
+const indexBuildings = (settlements: readonly WorldCompiledSettlement[]) => {
+  const buildings = new WorldBoundsIndex<PlacementBox>();
+  for (const site of settlements) {
+    for (const box of site.placements) buildings.add(placementBounds(box), box);
+  }
+  return buildings;
+};
+
+// A finite authored scale can overflow when converted to a crown radius.
+const near = (x: number, z: number, radius: number) =>
+  radiusBounds(x, z, Math.min(Number.MAX_VALUE, radius + EDGE_PAD));
+
+const avoidedPath = (
+  paths: () => ReturnType<typeof roadClearanceIndex>,
+  x: number,
+  z: number,
+  avoid: readonly WorldScatterAvoid[],
+): 'roads' | 'routes' | null => {
+  const checkRoad = avoid.includes('roads');
+  const checkRoute = avoid.includes('routes');
+  if (!checkRoad && !checkRoute) return null;
+  for (const {
+    value: { road, a, b, margin },
+  } of paths().query(radiusBounds(x, z, 0))) {
+    if (
+      ((checkRoad && road.kind === 'road') || (checkRoute && road.kind === 'route')) &&
+      laneSegmentDistance(x, z, a, b) <= margin
+    )
+      return road.kind === 'road' ? 'roads' : 'routes';
+  }
+  return null;
+};
+
+const indexOpenings = (caves: readonly WorldCompiledCave[]) => {
+  const openings = new WorldBoundsIndex<WorldCompiledCave['openings'][number]>();
+  for (const cave of caves) {
+    for (const op of cave.openings)
+      openings.add(radiusBounds(op.position[0], op.position[2], op.radius), op);
+  }
+  return openings;
+};
+
+const createScatterGeometry = (
+  settlements: readonly WorldCompiledSettlement[],
+  roads: readonly WorldCompiledRoad[],
+  caves: readonly WorldCompiledCave[],
+) => {
+  const sites = createLazyValue(() => indexSettlements(settlements));
+  const buildings = createLazyValue(() => indexBuildings(settlements));
+  const paths = createLazyValue(() => roadClearanceIndex(roads));
+  const openings = createLazyValue(() => indexOpenings(caves));
+  return {
+    hitsOpening: (x: number, z: number, r: number) =>
+      openings().some(
+        near(x, z, r + 2.2),
+        (op) => Math.hypot(x - op.position[0], z - op.position[2]) <= op.radius + r + 2.2,
+      ),
+    hitsBuilding: (x: number, z: number, r: number) =>
+      buildings().some(near(x, z, r + 0.75), (box) => distToPlacementBox(box, x, z) < r + 0.75),
+    hitsSettlement: (x: number, z: number) =>
+      sites().some(radiusBounds(x, z, 0), (contains) => contains(x, z)),
+    avoidedPath: (x: number, z: number, avoid: readonly WorldScatterAvoid[]) =>
+      avoidedPath(paths, x, z, avoid),
+  };
+};
+/** Catalog trees (`TreeSpeciesMeta`) and natural families (`NaturalPropMeta`) fuse into voxels. */
+const isBlockStampedScatterAsset = (growth: Growth, asset: string): boolean =>
+  isTreeAsset(growth, asset) || resolveNaturalPropAsset(growth, asset) !== null;
+
+type ScatterHeightfield = Pick<
+  WorldHeightfield,
+  | 'chunkSize'
+  | 'size'
+  | 'cellSize'
+  | 'gridSize'
+  | 'seaLevel'
+  | 'heights'
+  | 'normals'
+  | 'riverMask'
+  | 'waterLevel'
+  | 'cavePortalMask'
+>;
+
+type ScatterEnvironment = Pick<WorldProduct, 'settlements' | 'roads' | 'landUse' | 'caves'> & {
+  readonly growth: Growth;
+  readonly treeSpecies?: readonly string[];
+  readonly fixtures: FixtureCatalog;
+  readonly heightfield: ScatterHeightfield;
+  readonly pois?: readonly Pick<WorldCompiledPoi, 'asset' | 'position' | 'facingDeg' | 'scale'>[];
+};
+
+type ScatterExclusion =
+  | WorldScatterAvoid
+  | 'cave clearance'
+  | 'building clearance'
+  | 'land use'
+  | 'forest crown intersects settlement'
+  | 'street crown intersects settlement'
+  | 'street crown clearance';
+
+const mandatoryExclusion = (
+  landUse: LandUseView,
+  env: ScatterEnvironment,
+  geometry: ReturnType<typeof createScatterGeometry>,
+  wx: number,
+  wz: number,
+  hIdx: number,
+  crownRadius: number,
+): ScatterExclusion | null => {
+  if (
+    (env.heightfield.cavePortalMask[hIdx]! & 3) !== 0 ||
+    geometry.hitsOpening(wx, wz, crownRadius)
+  ) {
+    return 'cave clearance';
+  }
+  if (geometry.hitsBuilding(wx, wz, crownRadius)) return 'building clearance';
+  if (isVillageOrBuildingLandUse(landUse.sample(wx, wz))) return 'land use';
+  return null;
+};
+
+const hitsWaterClearance = (hf: ScatterHeightfield, hIdx: number): boolean => {
+  const h = hf.heights[hIdx]!;
+  return h <= hf.seaLevel + 0.4 || hf.riverMask[hIdx]! > 0.1 || hf.waterLevel[hIdx]! >= h - 0.1;
+};
+
+const authoredExclusion = (
+  env: ScatterEnvironment,
+  geometry: ReturnType<typeof createScatterGeometry>,
+  avoid: readonly WorldScatterAvoid[],
+  wx: number,
+  wz: number,
+  hIdx: number,
+): WorldScatterAvoid | null => {
+  if (avoid.includes('settlements') && geometry.hitsSettlement(wx, wz)) {
+    return 'settlements';
+  }
+  const path = geometry.avoidedPath(wx, wz, avoid);
+  if (path) return path;
+  if (avoid.includes('water') && hitsWaterClearance(env.heightfield, hIdx)) return 'water';
+  return avoid.includes('cliffs') && env.heightfield.normals[hIdx * 3 + 1]! < 0.78
+    ? 'cliffs'
+    : null;
+};
+
+interface ScatterPolicy {
+  readonly maxScale: number;
+  readonly blockStamped: boolean;
+  readonly exclusionAt: (wx: number, wz: number, asset: string) => ScatterExclusion | null;
+}
+
+/** Placement and audit share the first failed clearance check and fixed obstacle index. */
+export const createScatterPolicies = (env: ScatterEnvironment) => {
+  const landUse = fullLandUse(env.landUse);
+  const geometry = createScatterGeometry(env.settlements, env.roads, env.caves);
+  const streetExclusion = createLazyValue(() =>
+    createStreetScatterExclusion(
+      env.settlements,
+      env.roads,
+      env.pois ?? [],
+      env.fixtures,
+      env.growth,
+      env.heightfield,
+    ),
+  );
+  return (rule: WorldScatterSpec): ScatterPolicy => {
+    const blockStamped = isBlockStampedScatterAsset(env.growth, rule.asset);
+    const maxScale = blockStamped ? 1 : Math.max(1, rule.scaleRange[1]);
+    // Reserve at least unit scale for clearance. Proximity never changes the authored draw.
+    const crownRadius = scatterPropRadius(env.growth, rule.asset, env.treeSpecies) * maxScale;
+    return {
+      maxScale,
+      blockStamped,
+      exclusionAt: (wx, wz, asset) => {
+        if (forestCrownIntersectsSettlement(env.growth, asset, wx, wz, env.settlements))
+          return 'forest crown intersects settlement';
+        const streetHit = streetExclusion()(asset, wx, wz, maxScale);
+        if (streetHit) return streetHit;
+        const hIdx = worldGridIndex(env.heightfield, wx, wz);
+        return (
+          mandatoryExclusion(landUse, env, geometry, wx, wz, hIdx, crownRadius) ??
+          authoredExclusion(env, geometry, rule.avoid, wx, wz, hIdx)
+        );
+      },
+    };
+  };
+};
 /** Seeded biome palette draw for `wild_tree` rules: the placed species id, `null` for none. */
 const resolvePlacedAsset = (
   ctx: ScatterCtx,
@@ -92,7 +326,7 @@ interface ScatterCtx extends ScatterEnvironment {
   readonly palette?: readonly TreeSpeciesId[];
   readonly streetObstacles: StreetTreeObstacleIndex;
   readonly source: WorldSourceUnit;
-  readonly profiles: import('./biomeProfiles').TerrainProfiles;
+  readonly profiles: import('./biome').TerrainProfiles;
   readonly biomes: Uint8Array;
   readonly climates: Uint8Array;
 }
@@ -311,7 +545,7 @@ const scatterSingleRule = (ctx: ScatterCtx): WorldScatterInstance[] => {
 
 /** Generates deterministic, avoidance-aware Poisson-disk scatter instances across biomes. */
 export const generateWorldScatter = (
-  profiles: import('./biomeProfiles').TerrainProfiles,
+  profiles: import('./biome').TerrainProfiles,
   source: WorldSourceUnit,
   settlements: readonly WorldCompiledSettlement[],
   roads: readonly WorldCompiledRoad[],
@@ -326,7 +560,7 @@ export const generateWorldScatter = (
   caves: readonly WorldCompiledCave[],
   cavePortalMask: Uint8Array,
   treeSpecies: readonly TreeSpeciesId[],
-  growth: import('./growth').Growth,
+  growth: import('./flora').Growth,
   pois: readonly Pick<WorldCompiledPoi, 'asset' | 'position' | 'facingDeg' | 'scale'>[],
   fixtures: FixtureCatalog,
   shared?: PlacementResolver,

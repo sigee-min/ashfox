@@ -1,5 +1,5 @@
 import type { WorldProduct } from '../../src/compiler/world';
-import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
+import { sampleVoxelColumnElevation } from '../../src/compiler/world/terrain';
 
 /** Tallest ledge a walker steps over. */
 export const MAX_STEP_M = 1.05;

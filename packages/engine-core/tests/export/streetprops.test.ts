@@ -7,7 +7,7 @@ import {
   evaluateAssetQuality,
   type ModelPropBundle,
 } from '../../src';
-import { resolveUrbanNightLightProfile } from '../../src/compiler/world/fixtureLights';
+import { resolveUrbanNightLightProfile } from '../../src/compiler/world/village/fixtures';
 
 import {
   assertValidPropGeometry,

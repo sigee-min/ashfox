@@ -2,7 +2,7 @@ import { testStructureCatalog } from '../support/look';
 import { cell } from './blocks';
 
 import type { StructureGrid } from '../../src/compiler/structure/contract';
-import type { LitBuilding } from '../../src/compiler/world/village/ambient';
+import type { LitBuilding } from '../../src/compiler/world/village/contract';
 import { publishReadonly } from '../../src/readonlyBuffer';
 
 export const smokeBuilding = (

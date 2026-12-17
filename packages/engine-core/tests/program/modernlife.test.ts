@@ -1,9 +1,9 @@
 import { testTable } from '../support/atlas';
 import { testVehicleLanes } from '../support/vehiclelanes';
 import type { WorldCompiledLane, WorldCompiledSettlement } from '../../src/compiler/world/contract';
-import { laneLength } from '../../src/compiler/world/village/laneLength';
-import { planVehicles } from '../../src/compiler/world/village/vehicles';
-import { alleyAreaM2 } from '../../src/compiler/world/village/villageTrees';
+import { laneLength } from '../../src/compiler/world/village/lanes';
+import { planVehicles } from '../../src/compiler/world/village/life';
+import { alleyAreaM2 } from '../../src/compiler/world/village/dressing';
 import { worldLifeModels } from '../../../../packages/library/sdk/spec/lifeModels';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
@@ -16,7 +16,7 @@ import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import { appendCoalescedChunkScatter } from '../../src/export/targets/gltf/world/worldScatterMerge';
 import { fixtureSource, fixturePath } from '../support/fixtures';
 import { createRecordScope } from '../../src/project/stdlib/records';
-import { resolveFixtures } from '../../src/compiler/world/village/propCatalog';
+import { resolveFixtures } from '../../src/compiler/world/village/fixtures';
 import {
   collectInstancedProps,
   type InstancedWorldProp,

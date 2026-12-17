@@ -10,7 +10,7 @@ import {
   isPointInPlacement,
   placementLocalOffset,
 } from '../../src/compiler/world/footprint';
-import type { WorldLifeState } from '../../src/compiler/world/village/lifeTypes';
+import type { WorldLifeState } from '../../src/compiler/world/contract';
 import { parseWorldSource } from '../../src/project/world';
 import { assertEveryoneWalks } from '../support/lifewalk';
 import { compileTestWorld, compileTerrain } from '../support/world';

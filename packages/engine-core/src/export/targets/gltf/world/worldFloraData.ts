@@ -1,10 +1,10 @@
-import type { LandUseView } from '../../../../compiler/world/landUseView';
+import type { LandUseView } from '../../../../compiler/world/walkability';
 import type { WorldLandUse, WorldProduct } from '../../../../compiler/world/contract';
-import { isFloraHardExcludedLandUse } from '../../../../compiler/world/landUse';
+import { isFloraHardExcludedLandUse } from '../../../../compiler/world/walkability';
 import { worldBlockHash } from '../../../../math/blockHash';
 import { getChunkTreeCentersIndexed } from './worldTreeIndex';
 
-import type { FloraSpecies } from '../../../../compiler/world/flora/contract';
+import type { FloraSpecies } from '../../../../compiler/world/contract';
 export const pickSpecies = (species: readonly FloraSpecies[], u: number): FloraSpecies => {
   let total = 0;
   for (const s of species) total += s.weight;

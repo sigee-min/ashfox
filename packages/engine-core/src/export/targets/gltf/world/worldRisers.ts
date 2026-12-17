@@ -1,8 +1,8 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
-import type { WorldKitStamp } from '../../../../compiler/world/contractCivil';
+import type { WorldKitStamp } from '../../../../compiler/world/contract';
 import { placementBounds } from '../../../../compiler/world/footprint';
-import type { WorldXzBounds } from '../../../../compiler/world/spatialBins';
-import { stackedPlacements } from '../../../../compiler/world/village/towerStack';
+import type { WorldXzBounds } from '../../../../compiler/world/footprint';
+import { stackedPlacements } from '../../../../compiler/world/village/contract';
 import type { sourceTable } from './surfaceRegistry';
 import {
   architectureRegion,

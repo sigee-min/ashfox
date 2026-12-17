@@ -1,7 +1,7 @@
 import { testFixtures, testFixture } from '../support/fixtures';
 import { testStructureCatalog } from '../support/look';
 import { testTable } from '../support/atlas';
-import { modelFrame } from '../../src/compiler/world/modelFrame';
+import { modelFrame } from '../../src/compiler/world/biome';
 import assert from 'node:assert/strict';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import {
@@ -9,12 +9,12 @@ import {
   placementsOverlap,
   type PlacementBox,
 } from '../../src/compiler/world/footprint';
-import { distToPolyline2d } from '../../src/compiler/world/landUse';
+import { distToPolyline2d } from '../../src/compiler/world/walkability';
 
-import { URBAN_ROAD_SURFACE_CODES, surfaceIndexOf } from '../../src/compiler/world/roadSurface';
-import { createVillageWalk } from '../../src/compiler/world/village/walkGrid';
+import { URBAN_ROAD_SURFACE_CODES, surfaceIndexOf } from '../../src/compiler/world/roadCore';
+import { createVillageWalk } from '../../src/compiler/world/village/nav';
 import { worldGridIndex } from '../../src/compiler/world/walkability';
-import { resolveUrbanNightLightProfile } from '../../src/compiler/world/fixtureLights';
+import { resolveUrbanNightLightProfile } from '../../src/compiler/world/village/fixtures';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import type { GltfMesh, GltfNode } from '../../src/export/targets/gltf/contract';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';

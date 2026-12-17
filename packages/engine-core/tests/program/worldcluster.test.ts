@@ -1,5 +1,6 @@
-import { PlacementResolver, columnLevel } from '../../src/compiler/world/placement';
-import { planBlockStamp } from '../../src/compiler/world/worldTreePlan';
+import { PlacementResolver } from '../../src/compiler/world/placement';
+import { columnLevel } from '../../src/compiler/world/footprint';
+import { planBlockStamp } from '../../src/compiler/world/placement';
 import { emitCrownClusterMesh } from '../../src/compiler/tree/crownClusterMesh';
 import { emitTreeWoodQuads } from '../../src/compiler/tree/treeWoodMesh';
 import { resolveWorldTreeHierarchy } from '../../src/export/targets/gltf/world/worldTreeResolve';

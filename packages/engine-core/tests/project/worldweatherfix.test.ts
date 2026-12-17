@@ -9,7 +9,7 @@ import {
   createWorldParticlesController,
   createWorldWeatherController,
 } from '../../../../packages/library/sdk/three/adapters/v185';
-import { environment } from '../../src/compiler/world/weather';
+import { environment } from '../../src/compiler/world/ambientDesign';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { parseWorldSource } from '../../src/project/world';
 import { runBrowserModule } from '../support/chromeHarness';

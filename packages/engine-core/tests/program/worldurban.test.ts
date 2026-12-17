@@ -10,8 +10,8 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { injectAshfoxTerrainArrayShader } from '../../../../packages/library/sdk/three/adapters/v185';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
-import { gridWorldCoord } from '../../src/compiler/world/noise';
-import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/roadSurface';
+import { gridWorldCoord } from '../../src/compiler/world/terrain';
+import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/roadCore';
 import { stampWorldArchBlocks } from '../../src/export/targets/gltf/world/worldArchBlocks';
 
 import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';

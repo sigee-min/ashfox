@@ -10,8 +10,8 @@ export {
   worldNpcFile,
   type WorldNpcFileKind,
 } from '../../../../packages/library/sdk/spec/worldManifest';
-export { buildingLightEffects } from '../compiler/world/fixtureLights';
-export { environment } from '../compiler/world/weather';
+export { buildingLightEffects } from '../compiler/world/village/dressing';
+export { environment } from '../compiler/world/ambientDesign';
 
 export {
   AMBIENCE_ACOUSTIC_SPACES,

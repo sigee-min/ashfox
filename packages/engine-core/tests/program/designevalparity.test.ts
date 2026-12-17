@@ -15,7 +15,7 @@ import { parseAssetSource } from '../../src/project/program/asset/parse';
 import { parseAshfoxProgram } from '../../src/project/program/syntax/blockParser';
 import { parseStructureSource } from '../../src/project/structure';
 import { fbm2d, hash2d, hash3d, valueNoise2d } from '../../src/math/noise';
-import { ridgedMultifractal2d, warpedRidged2d } from '../../src/compiler/world/noise';
+import { ridgedMultifractal2d, warpedRidged2d } from '../../src/compiler/world/terrain';
 import { curlNoise3D, voronoi2D } from '../../src/vfx/noise';
 
 const { verifyTables } = require('../../../../scripts/docs/language.js') as {

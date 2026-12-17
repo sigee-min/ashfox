@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { resolveWorldAmbient } from '../../src/compiler/world/ambientDesign';
-import { resolveWorldAmbience } from '../../src/compiler/world/ambienceDesign';
-import { resolveWorldWaterModule } from '../../src/compiler/world/waterLook';
+import { resolveWorldAmbience } from '../../src/compiler/world/ambientDesign';
+import { resolveWorldWaterModule } from '../../src/compiler/world/hydrology';
 import { createRecordScope, type RecordModuleCache } from '../../src/project/stdlib/records';
 import { standardPath } from '../../src/project/stdlib/defaults';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';

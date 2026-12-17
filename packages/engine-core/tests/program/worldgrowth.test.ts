@@ -9,7 +9,7 @@ import { planDirectoryWorld } from '../../src/compiler/directory/world';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { treeSource, naturalSource } from '../support/stamps';
 import { loadStdLibsCached } from '../support/stdlibs';
-import { pickTreePaletteSpecies } from '../../src/compiler/world/treeCatalog';
+import { pickTreePaletteSpecies } from '../../src/compiler/world/flora';
 import { testGrowth, speciesIds } from '../support/fixtures';
 
 const file = 'assets/worlds/forest.ashfox';

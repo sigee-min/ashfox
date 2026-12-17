@@ -3,19 +3,18 @@ import { compileVillageLanes } from '../../src/compiler/world/village/lanes';
 import { testStructureCatalog } from './look';
 import type { SourceSpan } from '../../src/project/source/contract';
 import type { WorldCompiledLane, WorldCompiledRoad } from '../../src/compiler/world/contract';
+import type { Xz, VillageTerrainEnv } from '../../src/compiler/world/village/contract';
 import {
   gridCellIndex,
   type PlannedVillage,
   type StreetEdge,
   type StreetNode,
-  type Xz,
-  type VillageTerrainEnv,
 } from '../../src/compiler/world/village/contract';
-import {
-  ASPHALT_SURFACE,
-  COBBLE_SURFACE,
-  STONE_SURFACE,
-} from '../../src/compiler/world/village/paving';
+import { surfaceIndexOf } from '../../src/compiler/world/roadCore';
+
+const ASPHALT_SURFACE = surfaceIndexOf('asphalt');
+const COBBLE_SURFACE = surfaceIndexOf('cobble');
+const STONE_SURFACE = surfaceIndexOf('stone');
 
 const DUMMY_SPAN: SourceSpan = {
   start: { offset: 0, line: 1, column: 1 },

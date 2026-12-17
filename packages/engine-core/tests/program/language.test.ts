@@ -12,7 +12,7 @@ import { parseStructureSource } from '../../src/project/structure/parse';
 import { LANGUAGE_SCHEMAS } from '../../src/project/program/syntax/schemas';
 import { parseAshfoxProgram } from '../../src/project/program/syntax/blockParser';
 import { extractExportedDesignData } from '../../src/project/program/syntax/designExtract';
-import { resolveWorldAmbience } from '../../src/compiler/world/ambienceDesign';
+import { resolveWorldAmbience } from '../../src/compiler/world/ambientDesign';
 
 import { STD_LOOK_LIBRARY } from '../support/look';
 

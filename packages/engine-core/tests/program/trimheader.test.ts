@@ -1,4 +1,4 @@
-import { facadeTrim } from '../../src/compiler/world/facade';
+import { facadeTrim } from '../../src/compiler/world/biome';
 import { testStructureCatalog } from '../support/look';
 import { testSurfaceCatalog } from '../support/look';
 import assert from 'node:assert/strict';

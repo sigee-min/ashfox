@@ -1,8 +1,8 @@
 export { evaluateWorldAudit } from '../audit/world/evaluate';
 export { prepareWorldWorkspaceEntry } from '../compiler/directory/compile';
 export { type WorldProduct } from '../compiler/world';
-export { compileAmbienceSoundAssets } from '../compiler/world/ambienceAssets';
-export { resolveWorldAmbience } from '../compiler/world/ambienceDesign';
+export { compileAmbienceSoundAssets } from '../compiler/world/ambientDesign';
+export { resolveWorldAmbience } from '../compiler/world/ambientDesign';
 export { compileDirectoryWorkspace, type DirectoryProduct } from './workspace';
 export {
   assembleWorldGltfBundle,

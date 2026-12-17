@@ -1,6 +1,6 @@
 import { sampleVoxelColumnWater, isWetColumn } from './worldColumns';
 import type { WorldScatterInstance, WorldProduct } from '../../../../compiler/world/contract';
-import { fixtureSpecOf } from '../../../../compiler/world/village/propCatalog';
+import { fixtureSpecOf } from '../../../../compiler/world/village/fixtures';
 import { hash2d } from '../../../../math/noise';
 import { compileStructurePropBundle, type ModelPropBundle } from './worldModelProp';
 import { isBlockStampedAsset } from './worldTreeIndex';

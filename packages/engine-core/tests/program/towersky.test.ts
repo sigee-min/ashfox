@@ -2,8 +2,8 @@ import { basename } from 'node:path';
 import assert from 'node:assert/strict';
 import type { WorldCompiledParcel } from '../../src/compiler/world/contract';
 import { auditSkylineHierarchy } from '../../src/compiler/world/village/audit';
-import { keepsSkyline, standingSkyline } from '../../src/compiler/world/village/skyline';
-import { placementHeight, placementRoofY } from '../../src/compiler/world/village/towerStack';
+import { keepsSkyline, standingSkyline } from '../../src/compiler/world/village/contract';
+import { placementHeight, placementRoofY } from '../../src/compiler/world/village/contract';
 import { buildTowerProxyMesh } from '../../src/export/targets/gltf/world/worldTowerProxy';
 import { parseWorldSource } from '../../src/project/world';
 

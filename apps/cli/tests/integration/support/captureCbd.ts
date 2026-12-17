@@ -24,7 +24,7 @@ import {
   plazaAreaM2,
   treeCanopyAreaM2,
   villageTreeSpaceOf,
-} from '../../../../../packages/engine-core/src/compiler/world/village/villageTrees';
+} from '../../../../../packages/engine-core/src/compiler/world/village/dressing';
 import { createFileLoader } from './sdkreal';
 import { MeshoptDecoder } from 'meshoptimizer';
 import { type Mesh, type Group, PerspectiveCamera, Vector3 } from 'three';

@@ -236,7 +236,7 @@ assert.equal(sparsePacked.length, sparse.length, 'sparse packing still merges co
 assert.deepEqual(sparsePacked[0]?.max, [2, 1, 1]);
 
 import { PlacementResolver } from '../../src/compiler/world/placement';
-import { worldLod0ColumnGrid, blockCentre } from '../../src/compiler/world/columnGrid';
+import { worldLod0ColumnGrid, blockCentre } from '../../src/compiler/world/terrain';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { compileShowcaseWorld } from '../support/showworld';
 
@@ -336,8 +336,8 @@ assert.throws(
   /pinned_y cell.*floating/,
 );
 
-import { placementFixtures } from '../../src/compiler/world/compileCatalogs';
-import { groundGeometry } from '../../src/compiler/world/placementFacts';
+import { placementFixtures } from '../../src/compiler/world/village/fixtures';
+import { groundGeometry } from '../../src/compiler/world/placement';
 {
   const file = 'custom.ashfox';
   const source = parseWorldSource(
@@ -373,7 +373,7 @@ structure reed {
 }
 
 import { publishReadonly } from '../../src/readonlyBuffer';
-import { measureFixture, scaleGeometry } from '../../src/compiler/world/placementShape';
+import { measureFixture, scaleGeometry } from '../../src/compiler/world/footprint';
 {
   const template = house('arch_probe', 9, 9).grid;
   const voxels = new Int32Array(5 * 4 * 3);

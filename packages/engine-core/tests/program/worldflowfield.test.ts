@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 import type { WorldProduct } from '../../src/compiler/world/contract';
-import { WorldSpatialBins } from '../../src/compiler/world/spatialBins';
+import { WorldSpatialBins } from '../../src/compiler/world/footprint';
 import {
   populateWaterFlowGrid,
   worldWaterFlowField,

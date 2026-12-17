@@ -3,8 +3,8 @@ import { subterraneanIndex } from '../../src/export/targets/gltf/world/worldSubI
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
 import assert from 'node:assert/strict';
 import type { WorldCaveOpening, WorldProduct } from '../../src/compiler/world/contract';
-import { chamberBounds } from '../../src/compiler/world/subCoverage';
-import { colliderCoverage } from '../../src/compiler/world/colliderGrid';
+import { chamberBounds } from '../../src/compiler/world/subterranean';
+import { colliderCoverage } from '../../src/compiler/world/footprint';
 import { buildChunkBoxColliders } from '../../src/export/targets/gltf/world/worldColliders';
 import { columnSolidIntervals } from '../../src/export/targets/gltf/world/worldRisers';
 import { computePointSkyAccess } from '../../src/export/targets/gltf/world/worldSkyLight';

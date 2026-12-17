@@ -11,7 +11,7 @@ import {
   propagateBlockLight,
   type CellBox,
 } from '../../../../lighting/voxelLight';
-import type { WorldXzBounds } from '../../../../compiler/world/spatialBins';
+import type { WorldXzBounds } from '../../../../compiler/world/footprint';
 import { hasLightEmittersIn } from './worldArchBlocks';
 import type { ChunkVoxelVolume } from './worldChunkVolume';
 import { chunkRegion } from './worldRegion';

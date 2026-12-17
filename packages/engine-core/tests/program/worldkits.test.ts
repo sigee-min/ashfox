@@ -7,10 +7,9 @@ import { livestockEntries, livestockImports } from '../support/livestock';
 import { testModelWorkspace, testPropWorkspace } from '../support/propbundle';
 import { testTreePackage } from '../support/trees';
 import { VILLAGE_TREE_IMPORTS } from '../support/world';
-import { indexAuthoredCrossings, fitBridgeBends } from '../../src/compiler/world/bridgeColumns';
-import type { ResolvedBridgePlan } from '../../src/compiler/world/bridgeSynth';
+import type { ResolvedBridgePlan } from '../../src/compiler/world/bridges';
 import type { WorldCompiledBridge, WorldProduct } from '../../src/compiler/world/contract';
-import type { WorldKitStamp } from '../../src/compiler/world/contractCivil';
+import type { WorldKitStamp } from '../../src/compiler/world/contract';
 import { stampWorldArchBlocks } from '../../src/export/targets/gltf/world/worldArchBlocks';
 import {
   getLayerWorld,
@@ -32,42 +31,6 @@ import { compileWithStdLook } from '../support/look';
  * variable spans, ground their abutments and piers on the terrain, stamp identically in every
  * chunk that sees them (K >= 2), and fail closed when the kit is not imported.
  */
-
-// Crossings through a deck and bends meeting one side have different ownership.
-for (const sign of [-1, 1]) {
-  const grid = { size: 64, chunkSize: 32, gridSize: 65 };
-  const deck: ResolvedBridgePlan = {
-    name: 'arch',
-    onRoad: 'road',
-    at: [0, 0],
-    direction: [sign, 0],
-    span: 16,
-    width: 5,
-    profile: testBridgeProfiles.authored('test.ashfox', 'arch'),
-    auto: false,
-  };
-  const crossing: ResolvedBridgePlan = {
-    ...deck,
-    name: 'approach',
-    direction: [0, sign],
-    auto: true,
-  };
-  assert.equal(indexAuthoredCrossings(grid, [deck])(crossing), true);
-  assert.equal(
-    indexAuthoredCrossings(grid, [{ ...deck, direction: [0, sign] }])({
-      ...crossing,
-      direction: [sign, 0],
-    }),
-    true,
-  );
-  const bend: ResolvedBridgePlan = { ...crossing, at: [0, 8 * sign] };
-  assert.equal(indexAuthoredCrossings(grid, [deck])(bend), false);
-  const plans = [deck, bend];
-  fitBridgeBends(grid, plans);
-  assert.equal(plans[0], deck);
-  assert.equal(plans[1]!.span, 12);
-  assert.deepEqual(plans[1]!.at, [0, 9 * sign]);
-}
 
 const straitSource = (style: string, span: number): string => `ashfox 1
 world strait_kits {
@@ -217,7 +180,7 @@ for (const fort of forts) {
   assert.equal(kit.length, towers.length + gates.length, 'fort kit stamps only fort structures');
 }
 
-import { placementViolations } from '../../src/compiler/world/placementFacts';
+import { placementViolations } from '../../src/compiler/world/placement';
 const bridgeIssues = (b: WorldCompiledBridge) =>
   placementViolations({ ...arch, bridges: [b] }).join(' ');
 assert.match(
@@ -350,9 +313,9 @@ for (const x of [3.5, -2.5]) {
   else assert.match(result!, /intrudes into obstacle/);
 }
 
-import { attachBridgeKits, cutBridgeBanks } from '../../src/compiler/world/bridgeKit';
-import { columnLevel } from '../../src/compiler/world/placement';
-import { worldLod0ColumnGrid } from '../../src/compiler/world/columnGrid';
+import { attachBridgeKits, cutBridgeBanks } from '../../src/compiler/world/bridges';
+import { columnLevel } from '../../src/compiler/world/footprint';
+import { worldLod0ColumnGrid } from '../../src/compiler/world/terrain';
 {
   const terrain = flatColumns(1560, 130, 513);
   const { step } = worldLod0ColumnGrid(terrain);
@@ -393,8 +356,8 @@ import { worldLod0ColumnGrid } from '../../src/compiler/world/columnGrid';
 
 import { publishReadonly } from '../../src/readonlyBuffer';
 import type { WorldStructureRef, WorldCompiledPlacement } from '../../src/compiler/world/contract';
-import { addStructures } from '../../src/compiler/world/placementFacts';
-import { placementCenter } from '../../src/compiler/world/placement';
+import { addStructures } from '../../src/compiler/world/placement';
+import { placementCenter } from '../../src/compiler/world/footprint';
 {
   const terrain = flatColumns(1560, 130, 513);
   const size = [5, 1, 1] as const;

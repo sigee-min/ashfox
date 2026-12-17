@@ -1,4 +1,4 @@
-import { unmatchedAmbienceRules } from '../world/ambienceRules';
+import { unmatchedAmbienceRules } from '../world/ambientDesign';
 import type { WorldPreviewRequest } from '../camera/observation';
 import { attachPreviewCameras } from '../camera/views';
 import { validateAssetDeclarations } from '../../project/directory/declarations';

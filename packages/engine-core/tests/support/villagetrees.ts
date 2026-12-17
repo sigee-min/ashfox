@@ -11,26 +11,27 @@ import {
   placementsOverlap,
   type PlacementBox,
 } from '../../src/compiler/world/footprint';
-import { hitsSettlementFootprint } from '../../src/compiler/world/landUse';
-import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
-import { PROP_GAP_M } from '../../src/compiler/world/siteGeometry';
-import { resolveTreeAsset, TREE_SCALE_TIERS } from '../../src/compiler/world/treeCatalog';
+import { hitsSettlementFootprint } from '../../src/compiler/world/walkability';
+import { sampleVoxelColumnElevation } from '../../src/compiler/world/terrain';
+import { PROP_GAP_M } from '../../src/compiler/world/footprint';
+import { resolveTreeAsset } from '../../src/compiler/world/flora';
+import { TREE_SCALE_TIERS } from '../../src/compiler/world/contract';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 
-import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/roadSurface';
+import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/roadCore';
 import { prepareDirectoryWorld } from './directoryworld';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { testTreePackage } from './trees';
 import { compileWithStdLook } from './look';
-import { isStreetTreeAsset } from '../../src/compiler/world/village/streetTreeObstacles';
-import { villageTreeSpaceOf } from '../../src/compiler/world/village/villageTrees';
+import { isStreetTreeAsset } from '../../src/compiler/world/village/clearance';
+import { villageTreeSpaceOf } from '../../src/compiler/world/village/dressing';
 import { parseWorldSource } from '../../src/project/world';
 import {
   collectGameplayAnchors,
   hitsGameplayAnchor,
-} from '../../src/compiler/world/village/reservations';
-import { streetTreeSiteViolation } from '../../src/compiler/world/village/streetTreeSite';
+} from '../../src/compiler/world/village/clearance';
+import { streetTreeSiteViolation } from '../../src/compiler/world/village/dressing';
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
 import { getChunkBlockProps } from '../../src/export/targets/gltf/world/worldTreeIndex';
 

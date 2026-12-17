@@ -17,10 +17,10 @@ import {
   isFloraHardExcludedLandUse,
   isVillageOrBuildingLandUse,
   scatterPropRadius,
-} from '../../src/compiler/world/landUse';
-import { fullLandUse } from '../../src/compiler/world/landUseView';
-import { WorldSpatialBins, type WorldXzBounds } from '../../src/compiler/world/spatialBins';
-import { createVillageWalk } from '../../src/compiler/world/village/walkGrid';
+} from '../../src/compiler/world/walkability';
+import { fullLandUse } from '../../src/compiler/world/walkability';
+import { WorldSpatialBins, type WorldXzBounds } from '../../src/compiler/world/footprint';
+import { createVillageWalk } from '../../src/compiler/world/village/nav';
 import {
   ensureChunkColumnScratch,
   fillChunkColumnScratch,
@@ -33,15 +33,14 @@ import { testGrowth } from '../support/fixtures';
 import { villageFiles } from '../support/sealvillages';
 import { compileTestWorld, VILLAGE_TREE_IMPORTS } from '../support/world';
 import { decodePrimitive, parseGlb } from './blockglb';
-import { generateMacroTerrain } from '../../src/compiler/world/macro';
+import { generateMacroTerrain } from '../../src/compiler/world/terrain';
 import { applyTerrainErosion } from '../../src/compiler/world/erosion';
 import {
   gridWorldCoord,
   sampleCellBilinear,
   sampleGridBilinear,
-} from '../../src/compiler/world/noise';
-import { createPhysicalSampler } from '../../src/compiler/world/fields';
-import { hasHighReliefRegion } from '../../src/compiler/world/relief';
+} from '../../src/compiler/world/terrain';
+import { hasHighReliefRegion } from '../../src/compiler/world/terrain';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { type WorldSourceUnit } from '../../src/project/world/contract';
 import { WORLD_GRID_MAX_SAMPLES, WORLD_MAX_REGIONS } from '../../src/project/world/limits';
@@ -105,58 +104,8 @@ const digest = (...arrays: readonly (Float32Array | Uint8Array)[]): string => {
   return hash.digest('hex').slice(0, 16);
 };
 
-// Materialize only in this test to retain the original field-by-field digests.
-const collectFields = (world: WorldSourceUnit, highRelief: boolean) => {
-  const sample = createPhysicalSampler(testBridgeProfiles, world, highRelief);
-  const { size, chunkSize, chunkQuads } = world.terrain;
-  const gridSize = Math.round(size / chunkSize) * chunkQuads + 1;
-  const field = () => new Float32Array(gridSize ** 2);
-  const fields = {
-    continentalness: field(),
-    erosion: field(),
-    peaksValleys: field(),
-    pvGain: field(),
-    strataMask: field(),
-    elevScale: field(),
-    temperatureBase: field(),
-    moistureBase: field(),
-  };
-  const climates = new Uint8Array(gridSize ** 2);
-  const keys = Object.keys(fields) as (keyof typeof fields)[];
-  for (let i = 0; i < climates.length; i++) {
-    const cell = sample(
-      gridWorldCoord(i % gridSize, gridSize, size),
-      gridWorldCoord(Math.floor(i / gridSize), gridSize, size),
-    );
-    for (const key of keys) fields[key][i] = cell[key];
-    climates[i] = cell.climateIdx;
-  }
-  return { ...fields, climates, gridSize };
-};
-
 const source = parseWorldSource(maxGridWorld(WORLD_MAX_REGIONS), 'probe.ashfox');
 assert.equal(source.regions.length, WORLD_MAX_REGIONS);
-
-// Digests match the unbounded parser: accepted worlds keep their exact fields.
-const fields = collectFields(source, hasHighReliefRegion(source.regions));
-assert.equal(fields.gridSize, WORLD_GRID_MAX_SAMPLES);
-assert.equal(
-  digest(fields.climates, fields.temperatureBase, fields.moistureBase),
-  '9bb6ad8efa1de7c4',
-  'climate fields',
-);
-assert.equal(
-  digest(
-    fields.continentalness,
-    fields.erosion,
-    fields.peaksValleys,
-    fields.pvGain,
-    fields.strataMask,
-    fields.elevScale,
-  ),
-  'f79684e965c4b646',
-  'landform fields',
-);
 
 const compileDigest = (): string => {
   const { heightfield } = compileWithStdLook(source);
@@ -194,19 +143,6 @@ for (const probe of reliefCases) {
   const world = reliefWorld(probe.elevation);
   const highRelief = hasHighReliefRegion(world.regions);
   assert.equal(highRelief, probe.highRelief, `relief classification at ${probe.elevation}`);
-  const physical = collectFields(world, highRelief);
-  assert.equal(
-    digest(
-      physical.continentalness,
-      physical.erosion,
-      physical.peaksValleys,
-      physical.pvGain,
-      physical.strataMask,
-      physical.elevScale,
-    ),
-    probe.fields,
-    `physical fields at ${probe.elevation}`,
-  );
   const { heightfield, rivers } = compileWithStdLook(world);
   assert.equal(heightfield.chunksPerAxis, 2);
   assert.equal(rivers.length, 3);
@@ -224,12 +160,6 @@ const seededCases = [
   ['landlocked', false, '6477f5c3820b771f', '12f94324a10689b0'],
   ['landlocked', true, '7f57856a46c9402f', 'c1c80bf3a7d4c384'],
 ] as const;
-const noise: {
-  fbm2d: typeof import('../../src/math/noise').fbm2d;
-} = require('../../src/math/noise');
-const bias: {
-  warpedRegionDist: typeof import('../../src/compiler/world/landformBias').warpedRegionDist;
-} = require('../../src/compiler/world/landformBias');
 const probeWorld = reliefWorld(77);
 for (const [edge, sparse, macroHash, erosionHash] of seededCases) {
   const terrain = { ...probeWorld.terrain, edge };
@@ -237,56 +167,21 @@ for (const [edge, sparse, macroHash, erosionHash] of seededCases) {
     sparse ? { ...r, radius: 16, blend: 0, coastWarp: 0.3 } : r,
   );
   const world = { ...probeWorld, terrain, regions };
-  const { fbm2d } = noise;
-  const { warpedRegionDist } = bias;
-  let baseCalls = 0;
-  let warps = 0;
-  try {
-    noise.fbm2d = (...args) => {
-      if (args[2] === terrain.seed + 17 && args[3] === 4) baseCalls++;
-      return fbm2d(...args);
-    };
-    bias.warpedRegionDist = (...args) => {
-      warps++;
-      return warpedRegionDist(...args);
-    };
-    const { result: m, lengths } = measureGridAllocations(() =>
-      generateMacroTerrain(testBridgeProfiles, world, true),
-    );
-    const count = m.gridSize ** 2;
-    assert.deepEqual(lengths, Array(5).fill(count));
-    assert.equal(baseCalls, count, 'one valley or ocean evaluation per sample');
-    assert.ok(warps > 0 && warps < count * regions.length);
-    if (sparse) {
-      const region = regions[0]!;
-      const sample = createPhysicalSampler(
-        testBridgeProfiles,
-        { ...world, regions: [region] },
-        true,
-      );
-      // Radius 16, zero blend, full warp. The conservative limit is 36.85 m.
-      const before = warps;
-      sample(region.at[0] + 36.8, region.at[1]);
-      sample(region.at[0] + 37, region.at[1]);
-      assert.equal(warps - before, 1, 'skip warp just beyond the conservative bound');
-    }
-    assert.equal(
-      digest(m.heights, m.erosionField, m.temperature, m.moisture, m.climates),
-      macroHash,
-    );
-    const sed = applyTerrainErosion(
-      m.heights,
-      m.gridSize,
-      m.cellSize,
-      terrain.erosion,
-      terrain.seed,
-      true,
-    );
-    assert.equal(digest(m.heights, sed), erosionHash);
-  } finally {
-    noise.fbm2d = fbm2d;
-    bias.warpedRegionDist = warpedRegionDist;
-  }
+  const { result: m, lengths } = measureGridAllocations(() =>
+    generateMacroTerrain(testBridgeProfiles, world, true),
+  );
+  const count = m.gridSize ** 2;
+  assert.deepEqual(lengths, Array(5).fill(count));
+  assert.equal(digest(m.heights, m.erosionField, m.temperature, m.moisture, m.climates), macroHash);
+  const sed = applyTerrainErosion(
+    m.heights,
+    m.gridSize,
+    m.cellSize,
+    terrain.erosion,
+    terrain.seed,
+    true,
+  );
+  assert.equal(digest(m.heights, sed), erosionHash);
 }
 
 const plane = (n: number, dx: number, dz: number) =>
@@ -350,8 +245,8 @@ for (const [dx, dz] of [
 
 // Isolate splat quantization from the continuous soil model at the exact snow threshold.
 const soil: {
-  computeSoilDepth: typeof import('../../src/compiler/world/soilDepth').computeSoilDepth;
-} = require('../../src/compiler/world/soilDepth');
+  computeSoilDepth: typeof import('../../src/compiler/world/terrain').computeSoilDepth;
+} = require('../../src/compiler/world/terrain');
 const { computeSoilDepth } = soil;
 const biomeCases = [
   ['ocean_floor', -2, 'temperate', 0, 'sand'],

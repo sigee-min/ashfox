@@ -1,5 +1,5 @@
 import { FOLIAGE_CUTOFF } from '../../../../../../library/sdk/spec/foliage';
-import { fullLandUse, type LandUseView } from '../../../../compiler/world/landUseView';
+import { fullLandUse, type LandUseView } from '../../../../compiler/world/walkability';
 import type { WorldBiomeId, WorldLandUse, WorldProduct } from '../../../../compiler/world/contract';
 
 import { srgb, toLinear } from '../../../../textures/colorSpace';

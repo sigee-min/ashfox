@@ -1,6 +1,6 @@
 import { smoothstep } from '@ashfox/internal-contracts';
 import type { WorldProduct } from '../../../../compiler/world/contract';
-import { oceanSurface } from '../../../../compiler/world/waterSurface';
+import { oceanSurface } from '../../../../compiler/world/contract';
 
 const ESTUARY_REACH_M = 22;
 const LARGE_LAKE_MIN_RADIUS_M = 24;

@@ -1,4 +1,4 @@
-import { roadSurfaceAt } from '../../../../compiler/world/roadSurface';
+import { roadSurfaceAt } from '../../../../compiler/world/roadCore';
 import { type WorldProduct } from '../../../../compiler/world/contract';
 import type { ResolvedLook } from '../../../../../../../packages/library/sdk/spec/look';
 import { clamp01, srgbChannelToLinear, linearChannelToSrgb } from '@ashfox/internal-contracts';

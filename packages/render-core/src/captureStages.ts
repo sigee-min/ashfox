@@ -1,4 +1,4 @@
-import { deriveTimeStages } from '../../engine-core/src/compiler/world/atmoLook';
+import { deriveTimeStages } from '../../engine-core/src/compiler/world/ambientDesign';
 import type { AshfoxWorldStateMeta } from '../../library/sdk/three/adapters/v185';
 import type { WorldObservationPayload } from './observation/contract';
 

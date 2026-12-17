@@ -13,9 +13,9 @@ import type {
   WorldProduct,
   WorldScatterInstance,
 } from '../../src/compiler/world/contract';
-import { distToPolyline2d, scatterPropRadius } from '../../src/compiler/world/landUse';
+import { distToPolyline2d, scatterPropRadius } from '../../src/compiler/world/walkability';
 import { generateWorldScatter } from '../../src/compiler/world/scatter';
-import { createScatterPolicies } from '../../src/compiler/world/scatterPolicy';
+import { createScatterPolicies } from '../../src/compiler/world/scatter';
 import { worldGridIndex } from '../../src/compiler/world/walkability';
 import { parseWorldSource } from '../../src/project/world';
 import { WORLD_SCATTER_AVOIDS, type WorldScatterSpec } from '../../src/project/world/contract';

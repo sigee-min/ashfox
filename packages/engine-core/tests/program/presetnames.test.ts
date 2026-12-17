@@ -1,5 +1,5 @@
 import { planDirectoryWorld } from '../../src/compiler/directory/world';
-import { unmatchedAmbienceRules } from '../../src/compiler/world/ambienceRules';
+import { unmatchedAmbienceRules } from '../../src/compiler/world/ambientDesign';
 import {
   cameraSpec,
   lookSpec,
