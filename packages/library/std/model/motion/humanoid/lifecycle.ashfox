@@ -43,16 +43,16 @@ track left_shin.rotation{key 0s=(-48deg,0,0) snap;key 0.2s=(-64deg,0,0)ease_out;
 }
 export motion biped_stun_loop : biped.BipedRig{
 duration=1.6s;fps=24;loop=loop;
-track pelvis.position{key 0s=(0,-1u,0)catmullrom;key 0.8s=(0,-1.3u,0.2u)catmullrom;key 1.6s=(0,-1u,0)catmullrom;}
-track chest.rotation{key 0s=(-18deg,-6deg,-6deg)catmullrom;key 0.8s=(-20deg,6deg,6deg)catmullrom;key 1.6s=(-18deg,-6deg,-6deg)catmullrom;}
-track head.rotation{key 0s=(-16deg,10deg,-8deg)catmullrom;key 0.8s=(-18deg,-10deg,8deg)catmullrom;key 1.6s=(-16deg,10deg,-8deg)catmullrom;}
-track left_arm.rotation{key 0s=(16deg,0,-10deg)catmullrom;key 0.8s=(22deg,0,-14deg)catmullrom;key 1.6s=(16deg,0,-10deg)catmullrom;}
-track left_forearm.rotation{key 0s=(28deg,0,0)catmullrom;key 0.8s=(36deg,0,0)catmullrom;key 1.6s=(28deg,0,0)catmullrom;}
-track right_arm.rotation{key 0s=(20deg,0,12deg)catmullrom;key 0.8s=(14deg,0,10deg)catmullrom;key 1.6s=(20deg,0,12deg)catmullrom;}
-track left_leg.rotation{key 0s=(20deg,0,-5deg)catmullrom;key 0.8s=(24deg,0,-5deg)catmullrom;key 1.6s=(20deg,0,-5deg)catmullrom;}
-track left_shin.rotation{key 0s=(-38deg,0,0)catmullrom;key 0.8s=(-44deg,0,0)catmullrom;key 1.6s=(-38deg,0,0)catmullrom;}
-track right_leg.rotation{key 0s=(18deg,0,5deg)catmullrom;key 0.8s=(14deg,0,5deg)catmullrom;key 1.6s=(18deg,0,5deg)catmullrom;}
-track right_shin.rotation{key 0s=(-34deg,0,0)catmullrom;key 0.8s=(-28deg,0,0)catmullrom;key 1.6s=(-34deg,0,0)catmullrom;}
+track pelvis.position{key 0s=(0,-1u,0)catmullrom;key 0.72s=(0,-1.28u,0.2u)catmullrom;key 1.6s=(0,-1u,0)catmullrom;}
+track chest.rotation{key 0s=(-18deg,-5deg,-5deg)catmullrom;key 0.1s=(-18deg,-6deg,-6deg)catmullrom;key 0.9s=(-20deg,6deg,6deg)catmullrom;key 1.6s=(-18deg,-5deg,-5deg)catmullrom;}
+track head.rotation{key 0s=(-16deg,7deg,-6deg)catmullrom;key 0.22s=(-16deg,10deg,-8deg)catmullrom;key 1.02s=(-18deg,-10deg,8deg)catmullrom;key 1.6s=(-16deg,7deg,-6deg)catmullrom;}
+track left_arm.rotation{key 0s=(16deg,0,-10deg)catmullrom;key 0.84s=(22deg,0,-14deg)catmullrom;key 1.6s=(16deg,0,-10deg)catmullrom;}
+track left_forearm.rotation{key 0s=(29deg,0,0)catmullrom;key 0.14s=(28deg,0,0)catmullrom;key 0.96s=(36deg,0,0)catmullrom;key 1.6s=(29deg,0,0)catmullrom;}
+track right_arm.rotation{key 0s=(20deg,0,12deg)catmullrom;key 0.84s=(14deg,0,10deg)catmullrom;key 1.6s=(20deg,0,12deg)catmullrom;}
+track left_leg.rotation{key 0s=(20deg,0,-5deg)catmullrom;key 0.72s=(24deg,0,-5deg)catmullrom;key 1.6s=(20deg,0,-5deg)catmullrom;}
+track left_shin.rotation{key 0s=(-38deg,0,0)catmullrom;key 0.72s=(-44deg,0,0)catmullrom;key 1.6s=(-38deg,0,0)catmullrom;}
+track right_leg.rotation{key 0s=(18deg,0,5deg)catmullrom;key 0.72s=(14deg,0,5deg)catmullrom;key 1.6s=(18deg,0,5deg)catmullrom;}
+track right_shin.rotation{key 0s=(-34deg,0,0)catmullrom;key 0.72s=(-28deg,0,0)catmullrom;key 1.6s=(-34deg,0,0)catmullrom;}
 }
 export motion biped_death_front : biped.BipedRig{
 purpose=collapse;

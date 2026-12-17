@@ -5,15 +5,73 @@ export motion wing_glide : winged.WingedRig{
 duration=2s;
 fps=24;
 loop=loop;
+track torso.position{
+key 0s=(0,-0.12u,0)catmullrom;
+key 0.64s=(0,0.55u,0)catmullrom;
+key 1.24s=(0,0.18u,0)catmullrom;
+key 1.68s=(0,-0.32u,0)catmullrom;
+key 2s=(0,-0.12u,0)catmullrom;
+}
+track torso.rotation{
+key 0s=(-1deg,0,0)catmullrom;
+key 0.56s=(3deg,0,0)catmullrom;
+key 1.18s=(0.5deg,0,0)catmullrom;
+key 1.64s=(-2.8deg,0,0)catmullrom;
+key 2s=(-1deg,0,0)catmullrom;
+}
+track head.rotation{
+key 0s=(0.8deg,0,0)catmullrom;
+key 0.68s=(-2.2deg,0,0)catmullrom;
+key 1.3s=(-0.4deg,0,0)catmullrom;
+key 1.76s=(2deg,0,0)catmullrom;
+key 2s=(0.8deg,0,0)catmullrom;
+}
 track left_wing.rotation{
-key 0s=(0,0,-18deg)catmullrom;
-key 1s=(0,0,24deg)catmullrom;
-key 2s=(0,0,-18deg)catmullrom;
+key 0s=(2deg,0,-16deg)catmullrom;
+key 0.48s=(-4deg,0,22deg)catmullrom;
+key 1.08s=(1deg,0,6deg)catmullrom;
+key 1.56s=(4deg,0,-18deg)catmullrom;
+key 2s=(2deg,0,-16deg)catmullrom;
+}
+track left_wing_tip.rotation{
+key 0s=(-1deg,0,-11deg)catmullrom;
+key 0.7s=(3deg,0,13deg)catmullrom;
+key 1.3s=(0.5deg,0,4deg)catmullrom;
+key 1.78s=(-2deg,0,-12deg)catmullrom;
+key 2s=(-1deg,0,-11deg)catmullrom;
 }
 track right_wing.rotation{
-key 0s=(0,0,18deg)catmullrom;
-key 1s=(0,0,-24deg)catmullrom;
-key 2s=(0,0,18deg)catmullrom;
+key 0s=(2deg,0,16deg)catmullrom;
+key 0.48s=(-4deg,0,-22deg)catmullrom;
+key 1.08s=(1deg,0,-6deg)catmullrom;
+key 1.56s=(4deg,0,18deg)catmullrom;
+key 2s=(2deg,0,16deg)catmullrom;
+}
+track right_wing_tip.rotation{
+key 0s=(-1deg,0,11deg)catmullrom;
+key 0.7s=(3deg,0,-13deg)catmullrom;
+key 1.3s=(0.5deg,0,-4deg)catmullrom;
+key 1.78s=(-2deg,0,12deg)catmullrom;
+key 2s=(-1deg,0,11deg)catmullrom;
+}
+track tail.rotation{
+key 0s=(1.5deg,0,0)catmullrom;
+key 0.78s=(-6deg,0,0)catmullrom;
+key 1.36s=(-1deg,0,0)catmullrom;
+key 1.84s=(5.5deg,0,0)catmullrom;
+key 2s=(1.5deg,0,0)catmullrom;
+}
+track left_leg.rotation{
+key 0s=(1deg,0,0)catmullrom;
+key 0.74s=(4deg,0,0)catmullrom;
+key 1.78s=(-2deg,0,0)catmullrom;
+key 2s=(1deg,0,0)catmullrom;
+}
+track right_leg.rotation{
+key 0s=(1deg,0,0)catmullrom;
+key 0.74s=(4deg,0,0)catmullrom;
+key 1.78s=(-2deg,0,0)catmullrom;
+key 2s=(1deg,0,0)catmullrom;
 }
 }
 }
