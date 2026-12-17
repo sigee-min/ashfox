@@ -1,5 +1,5 @@
 import type { ProgramExpr } from '../../../../project/program/syntax/contract';
-import { diagnostic } from './diagnostic';
+import { diagnostic } from './types';
 import type { AssetExpressionType, AssetTypedExpression, AssetValueDiagnostic } from './contract';
 
 type Expression = ProgramExpr | AssetTypedExpression;

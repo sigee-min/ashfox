@@ -21,7 +21,7 @@ import type {
 import { sha256Digest } from '../../../provenance/digest';
 import { decimateQuatSamples, decimateVec3Samples } from '../../../animation/bake';
 import { pinDeathAnimationsToGround } from '../../../animation/deathPin';
-import type { BoneIndex } from './boneIndex';
+import type { BoneIndex } from './canonicalBones';
 import { lowerIndexedAssetGeometry } from './canonicalGeometry';
 import { planMotionExpressions, validateMotionExpressionRefs } from './canonicalExpr';
 import { lowerAssetRigAndMotions } from './canonicalRig';

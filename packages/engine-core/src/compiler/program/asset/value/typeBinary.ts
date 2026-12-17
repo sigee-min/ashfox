@@ -10,7 +10,7 @@ import type {
   AssetTypedExpression,
   AssetValueDiagnostic,
 } from './contract';
-import { diagnostic, fitsExpected, immutableSpan } from './diagnostic';
+import { diagnostic, fitsExpected, immutableSpan } from './types';
 import {
   assetScalarInfo,
   assetTypeCompatible,

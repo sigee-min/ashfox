@@ -1,7 +1,7 @@
 import { compareText } from '@ashfox/internal-contracts';
 import type { ModelViewAxes, ModelViewAxis, Vec3 } from '../../model/identity';
 import { forEachBoxCandidate, forEachCandidatePair, type ObbBroadPhase } from './broadPhase';
-import type { AuditObb } from './primObb';
+import type { AuditObb } from './geometry';
 import { obbsTouchWithin } from './shearedBox';
 
 interface SilhouetteSummary {

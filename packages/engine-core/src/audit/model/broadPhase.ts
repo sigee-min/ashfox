@@ -1,5 +1,30 @@
+import type { ExpressionPlacement } from '../../model/expression';
 import type { Vec3 } from '../../model/identity';
-import type { AuditObb } from './primObb';
+import type { JointBinding } from '../../model/joint';
+
+export interface AuditObb {
+  readonly jointRole?: JointBinding['role'];
+  readonly nodeId: string;
+  readonly parentId: string | null;
+  readonly primKind?: 'cube' | 'plane' | 'taper' | 'wedge' | 'cylinder';
+  readonly center: Vec3;
+  readonly half: Vec3;
+  readonly ax: Vec3;
+  readonly ay: Vec3;
+  readonly az: Vec3;
+  readonly corners: readonly Vec3[];
+  readonly aabbMin: Vec3;
+  readonly aabbMax: Vec3;
+  readonly volume: number;
+  readonly angled: boolean;
+  readonly isPlane: boolean;
+  readonly solidPlane: boolean;
+  readonly opaque: boolean;
+  readonly solidOccluder?: boolean;
+  readonly primRotation?: Vec3;
+  readonly isExpression?: boolean;
+  readonly expressionPlacement?: ExpressionPlacement;
+}
 
 interface AxisProjection {
   readonly sweepAxis: 0 | 1 | 2;

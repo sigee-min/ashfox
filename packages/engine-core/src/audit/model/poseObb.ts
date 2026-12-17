@@ -17,7 +17,7 @@ import { add3, cross3, dot3, scale3, sub3 } from '../../math/vec3';
 import type { Vec3 } from '../../model/identity';
 import type { AnimationClip, TransformChannel } from '../../model/motion';
 import { nodeOrigin, type SceneNode } from '../../model/scene';
-import { obbCornersAndBounds, type AuditObb } from './primObb';
+import { obbCornersAndBounds, type AuditObb } from './geometry';
 
 export type PosedTransform = WorldPose;
 

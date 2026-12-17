@@ -1,4 +1,4 @@
-import { withStyleSources } from './styleSources';
+import { withStyleSources } from './styles';
 import type { ChartResolver } from './styles';
 import type { ProgramTextureStampDecl } from '../../../project/program/syntax/contract';
 import { freeze } from '../../../immutable';

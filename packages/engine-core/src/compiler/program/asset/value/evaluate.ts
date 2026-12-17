@@ -24,8 +24,8 @@ import {
 import { evaluateAssetBinary, succeed, type AssetOperationResult } from './binary';
 import { evaluateAssetCall } from './call';
 import { childrenOf, walkExpression, type Branch } from './children';
-import { diagnostic } from './diagnostic';
-import { safeExactQuotient } from './quotient';
+import { diagnostic } from './types';
+import { safeExactQuotient } from './types';
 import { cloneAssetValue, exactValueError, lookupAssetValue, valueFromExact } from './runtime';
 import { assetTypeCompatible, assetVectorInfo } from './types';
 

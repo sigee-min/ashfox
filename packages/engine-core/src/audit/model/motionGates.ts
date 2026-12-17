@@ -18,7 +18,7 @@ import {
   transformObb,
   type PosedTransform,
 } from './poseObb';
-import type { AuditObb } from './primObb';
+import type { AuditObb } from './geometry';
 
 import { checksAim, MAX_STANCE_TIP_BACKWARD_Z } from './weaponGripAxis';
 const EPS = 1e-6;

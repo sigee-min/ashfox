@@ -12,10 +12,7 @@ import type {
 } from '../../../src/compiler/program/asset/ir';
 import type { AssetDiagnostic } from '../../../src/project/program/asset/contract';
 import { lowerAssetRigAndMotions } from '../../../src/compiler/program/asset/canonicalRig';
-import { indexBones } from '../../../src/compiler/program/asset/boneIndex';
 import { lowerIndexedAssetGeometry } from '../../../src/compiler/program/asset/canonicalGeometry';
-import { createGeometryLayout } from '../../../src/compiler/program/asset/canonicalLayout';
-import type { GeometryRecord } from '../../../src/compiler/program/asset/geometrySupport';
 import type { AssetTexturePlan } from '../../../src/compiler/program/asset/texture/contract';
 import {
   assetBooleanValue,
@@ -181,87 +178,19 @@ const baseIr = (
 
 const boxSurface = { port: 'skin', chart: 'body', surface: skin, span: span() };
 
-for (const count of [512, 2048]) {
-  const solid = (kind: InstantiatedGeometryNode['kind'], id: string, parent: string, x: number) =>
-    geometry(kind, id, parent, [
-      property('at', vector([x, 0, 0])),
-      property('size', vector([2, 3, 4])),
-    ]);
-  const skull = solid('taper', 'body/SKULL', 'root', 10);
-  let boundsReads = 0;
-  const solids = [
-    ...Array.from({ length: count }, (_, i) => solid('cube', `body/detail_${i}`, 'root', i)),
-    {
-      ...skull,
-      get properties() {
-        boundsReads++;
-        return skull.properties;
-      },
-    },
-    solid('wedge', 'body/head', 'root', 20),
-    solid('cylinder', 'side/head', 'side', 30),
-    solid('wedge', 'side/z_first', 'side', 40),
-    solid('cube', 'side/a_second', 'side', 50),
-  ];
-  const slots = Array.from({ length: count }, (_, i) =>
-    geometry('expression_slot', `body/slot_${i}`, i % 2 === 0 ? 'root' : 'side'),
-  );
-  const body = instance('body', [geometry('bone', 'side', 'root'), ...solids, ...slots]);
-  const connection: InstantiatedSocketConnection = {
-    id: 'neck',
-    fromInstance: 'body',
-    fromPort: 'neck',
-    toInstance: 'side',
-    toPort: 'base',
-    targetBoneId: 'side',
-    parentBoneId: 'root',
-    parentPlacement: frame([5, 0, 0]),
-    span: span(),
-  };
-  const ir = baseIr([body], [connection]);
-  const records = body.geometry.map((node) => ({
-    node,
-    instance: body,
-    parentNodeId: node.attachmentBoneId,
-  }));
-  let parentReads = 0;
-  const parentFor = (record: GeometryRecord) => {
-    parentReads++;
-    return record.parentNodeId;
-  };
-  const bones = indexBones(ir.bones, []);
-  const layout = createGeometryLayout(bones, records, new Map([['side', connection]]), parentFor, {
-    failed: false,
-    issue: (_path, _span, code) => assert.fail(code),
-  });
-
-  assert.equal(parentReads, 0);
-  // The first preferred solid and the first eligible fallback retain authored order.
-  const preferred = { min: [10, 0, 0], max: [12, 3, 4] };
-  const shiftedFallback = { min: [45, 0, 0], max: [47, 3, 4] };
-  assert.deepEqual(layout.parentSolidBounds('root'), preferred);
-  const indexReads = parentReads;
-  assert.ok(indexReads <= records.length + solids.length, `Repeated index pass: ${indexReads}`);
-  for (const [i, slot] of slots.entries()) {
-    assert.ok(slot.attachmentBoneId);
-    assert.deepEqual(
-      layout.parentSolidBounds(slot.attachmentBoneId),
-      i % 2 === 0 ? preferred : shiftedFallback,
-    );
-  }
-  assert.equal(layout.parentSolidBounds('missing'), undefined);
-  assert.equal(parentReads, indexReads, 'Slot lookups must reuse the parent index');
-  assert.equal(boundsReads, 1, 'Slots under the same parent must reuse computed bounds');
-}
-
 const issuesFor = (ir: InstantiatedAssetIr, plans: readonly AssetTexturePlan[]) => {
+  const rig = lowerAssetRigAndMotions({ ...ir, instances: [], connections: [], motions: [] });
+  if (!rig.ok) {
+    return {
+      diagnostics: rig.diagnostics.map((issue) => issue.code),
+      issues: rig.diagnostics,
+      product: null,
+    };
+  }
   const issues: AssetDiagnostic[] = [];
-  const bones = indexBones(ir.bones, issues);
-  const product = issues.length
-    ? null
-    : lowerIndexedAssetGeometry(ir, plans, bones, (path, span, code, message) =>
-        issues.push({ severity: 'error', path, span, code, message }),
-      );
+  const product = lowerIndexedAssetGeometry(ir, plans, rig.boneIndex, (path, span, code, message) =>
+    issues.push({ severity: 'error', path, span, code, message }),
+  );
   return { diagnostics: issues.map((issue) => issue.code), issues, product };
 };
 

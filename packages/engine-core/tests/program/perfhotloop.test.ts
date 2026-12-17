@@ -21,7 +21,7 @@ import {
 } from '../support/showcasecache';
 import { analyzeAnatomy } from '../../src/audit/model/anatomy';
 import { analyzeSceneGeometry } from '../../src/audit/model/geometry';
-import type { AuditObb } from '../../src/audit/model/primObb';
+import type { AuditObb } from '../../src/audit/model/geometry';
 import { analyzeRasterStats } from '../../src/audit/raster/rasterStats';
 import { obbsTouchWithin } from '../../src/audit/model/shearedBox';
 import { analyzeSilhouettes } from '../../src/audit/model/silhouette';

@@ -1,22 +1,137 @@
+import { round2 } from '@ashfox/internal-contracts';
 import { firstSurfaceIssue } from '../../model/measurement/coplanar';
 import type { AssetQualityProfile, CompiledModel } from '../../model/compiled';
 import type { AssetAuthoringTelemetry } from '../../model/telemetry';
-import type { AuditGateResult } from '../contract';
-import { findOccludedExpressionDetails, findOverhangingExpressionDetails } from './exprAudit';
-import { indexEyeOwners } from './eyeOwners';
-import type { AuditSceneGeometry } from './geometry';
+import type { AuditGateResult, AuditSuggestedFix } from '../contract';
+import type { ObbBroadPhase } from './broadPhase';
+import {
+  closestPointOnObb,
+  findOccludedExpressionDetails,
+  findOverhangingExpressionDetails,
+  pointDistanceToObb,
+} from './exprAudit';
+import type { AuditObb, AuditSceneGeometry } from './geometry';
 import type { AuditRasterStats } from '../raster/rasterStats';
 import { evaluateJointIntegrityGate } from './jointIntegrity';
-import { findFloatingComponents, findBuriedCubes } from './silhouette';
-import { poseBonesAt, type PosedTransform } from './poseObb';
-import {
-  buildBuriedSuggestedFix,
-  buildFloatingSuggestedFix,
-  buildGroundSuggestedFix,
-} from './spatialFixes';
+import { findEnclosingOpaqueSolid, findFloatingComponents, findBuriedCubes } from './silhouette';
+import { inverseObbOriginDelta, poseBonesAt, type PosedTransform } from './poseObb';
 import { evaluateVehicleCabinGates } from './vehicleCabin';
-import { gripSocket } from './weaponGripAxis';
 import { evaluateHandheldGripGate } from './weaponGrip';
+import { gripSocket } from './weaponGripAxis';
+
+const buildFloatingSuggestedFix = (
+  obbs: readonly AuditObb[],
+  floating: readonly string[],
+  restWorld: ReadonlyMap<string, PosedTransform>,
+): AuditSuggestedFix | undefined => {
+  const floatId = floating[0];
+  if (!floatId) return undefined;
+  const floatSet = new Set(floating);
+  const fObb = obbs.find((o) => o.nodeId === floatId);
+  const mains = obbs.filter((o) => !floatSet.has(o.nodeId));
+  if (!fObb || mains.length === 0) {
+    return {
+      target: floatId,
+      field: 'at',
+      hint: `Attach floating part "${floatId}" to the main connected volume within 0.15u.`,
+    };
+  }
+  let nearest = mains[0]!;
+  let minDist = pointDistanceToObb(fObb.center, nearest);
+  for (let i = 1; i < mains.length; i += 1) {
+    const d = pointDistanceToObb(fObb.center, mains[i]!);
+    if (d < minDist) {
+      minDist = d;
+      nearest = mains[i]!;
+    }
+  }
+  const onMain = closestPointOnObb(fObb.center, nearest);
+  const onFloat = closestPointOnObb(onMain, fObb);
+  const delta = inverseObbOriginDelta(
+    [onMain[0] - onFloat[0], onMain[1] - onFloat[1], onMain[2] - onFloat[2]],
+    fObb,
+    fObb.parentId ? restWorld.get(fObb.parentId) : undefined,
+  );
+  return {
+    target: floatId,
+    field: 'at',
+    delta,
+    hint: `Shift floating part "${floatId}" by (${delta[0]}u, ${delta[1]}u, ${delta[2]}u) to connect with "${nearest.nodeId}".`,
+  };
+};
+
+const buildBuriedSuggestedFix = (
+  index: ObbBroadPhase,
+  buried: readonly string[],
+  restWorld: ReadonlyMap<string, PosedTransform>,
+): AuditSuggestedFix | undefined => {
+  const buriedId = buried[0];
+  if (!buriedId) return undefined;
+  const inner = index.obbs.find((o) => o.nodeId === buriedId);
+  const outer = inner ? findEnclosingOpaqueSolid(inner, index) : undefined;
+  if (!inner || !outer)
+    return { target: buriedId, field: 'at', hint: `Expose or remove buried cube "${buriedId}".` };
+  const delta = inverseObbOriginDelta(
+    [0, outer.aabbMax[1] - inner.aabbMin[1] + 0.1, 0],
+    inner,
+    inner.parentId ? restWorld.get(inner.parentId) : undefined,
+  );
+  return {
+    target: buriedId,
+    field: 'at',
+    delta,
+    hint: `Shift buried cube "${buriedId}" by (${delta[0]}u, ${delta[1]}u, ${delta[2]}u) out of "${outer.nodeId}" or remove it.`,
+  };
+};
+
+const buildGroundSuggestedFix = (
+  scene: AuditSceneGeometry,
+  restWorld: ReadonlyMap<string, PosedTransform>,
+): { readonly suggestedFix: AuditSuggestedFix; readonly targets: readonly string[] } => {
+  const groundDy = -scene.worldMin[1];
+  const worldDelta: readonly [number, number, number] = [0, groundDy, 0];
+  const deltaFor = (o: AuditObb) =>
+    inverseObbOriginDelta(worldDelta, o, o.parentId ? restWorld.get(o.parentId) : undefined);
+  let lowest = scene.obbs[0];
+  const byDelta = new Map<
+    string,
+    { readonly delta: readonly [number, number, number]; readonly owners: string[] }
+  >();
+  for (const obb of scene.obbs) {
+    if (lowest && obb.aabbMin[1] < lowest.aabbMin[1]) lowest = obb;
+    const d = deltaFor(obb);
+    const key = d.join(',');
+    const owner = obb.parentId ?? 'root';
+    const entry = byDelta.get(key) ?? { delta: d, owners: [] };
+    if (!entry.owners.includes(owner)) entry.owners.push(owner);
+    byDelta.set(key, entry);
+  }
+  const lowDelta = lowest ? deltaFor(lowest) : ([0, round2(groundDy), 0] as const);
+  if (byDelta.size <= 1) {
+    return {
+      targets: [],
+      suggestedFix: {
+        target: 'geometry',
+        field: 'at',
+        delta: lowDelta,
+        hint: `Shift authored geometry origins by (${lowDelta[0]}u, ${lowDelta[1]}u, ${lowDelta[2]}u) so minY rests at 0u.`,
+      },
+    };
+  }
+  const perOwner = [...byDelta.values()].map(
+    (e) => `${e.owners.join(',')}: (${e.delta[0]}u, ${e.delta[1]}u, ${e.delta[2]}u)`,
+  );
+  const target = lowest?.nodeId ?? 'geometry';
+  return {
+    targets: perOwner.slice(0, 6),
+    suggestedFix: {
+      target,
+      field: 'at',
+      delta: lowDelta,
+      hint: `Shift "${target}" origin by (${lowDelta[0]}u, ${lowDelta[1]}u, ${lowDelta[2]}u) (per-bone: ${perOwner.join('; ')}) so minY rests at 0u.`,
+    },
+  };
+};
 
 const structuralGate = (
   profile: AssetQualityProfile,
@@ -236,7 +351,6 @@ export const evaluateHardGates = (
   model: CompiledModel,
   rawTelemetry?: AssetAuthoringTelemetry,
 ): readonly AuditGateResult[] => {
-  const owners = indexEyeOwners(scene);
   const restWorld = poseBonesAt(model.scene.nodes, new Map(), 0);
   const issue = firstSurfaceIssue(model.scene);
   return [
@@ -248,8 +362,8 @@ export const evaluateHardGates = (
       fix: 'Partition shared exterior surfaces and verify rest transforms.',
     },
     ...spatialGates(profile, scene, restWorld, rawTelemetry),
-    expressionOverhangGate(findOverhangingExpressionDetails(scene, undefined, restWorld, owners)),
-    expressionOcclusionGate(findOccludedExpressionDetails(scene, restWorld, owners)),
+    expressionOverhangGate(findOverhangingExpressionDetails(scene, undefined, restWorld)),
+    expressionOcclusionGate(findOccludedExpressionDetails(scene, restWorld)),
     evaluateHandheldGripGate(model, scene, rawTelemetry),
     ...evaluateVehicleCabinGates(model, scene, rawTelemetry),
     evaluateJointIntegrityGate(model, scene),

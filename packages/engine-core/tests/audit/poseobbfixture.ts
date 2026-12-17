@@ -1,13 +1,55 @@
 import assert from 'node:assert/strict';
 import type { Quat } from '../../src/animation/contract';
 import { quatAngleDeg } from '../../src/animation/quat';
-import { buildObbFromBasisPoints, type AuditObb } from '../../src/audit/model/primObb';
+import { length3, normalize3, sub3 } from '../../src/math/vec3';
+import { obbCornersAndBounds, type AuditObb } from '../../src/audit/model/geometry';
 import type { EntityId, Vec3 } from '../../src/model/identity';
 import type { BoneNode } from '../../src/model/scene';
 
 export const EPS = 1e-9;
 export const QUARTER_TURN_Z: Quat = [0, 0, Math.SQRT1_2, Math.SQRT1_2];
 export const IDENTITY: Quat = [0, 0, 0, 1];
+
+export const buildObbFromBasisPoints = (
+  nodeId: string,
+  parentId: string | null,
+  p000: Vec3,
+  p100: Vec3,
+  p010: Vec3,
+  p001: Vec3,
+  angled: boolean,
+  isPlane: boolean,
+  solidPlane: boolean,
+  opaque: boolean,
+): AuditObb => {
+  const vx = sub3(p100, p000);
+  const vy = sub3(p010, p000);
+  const vz = sub3(p001, p000);
+  const half: Vec3 = [length3(vx) * 0.5, length3(vy) * 0.5, length3(vz) * 0.5];
+  const center: Vec3 = [
+    p000[0] + (vx[0] + vy[0] + vz[0]) * 0.5,
+    p000[1] + (vx[1] + vy[1] + vz[1]) * 0.5,
+    p000[2] + (vx[2] + vy[2] + vz[2]) * 0.5,
+  ];
+  const { corners, aabbMin, aabbMax } = obbCornersAndBounds(p000, vx, vy, vz);
+  return {
+    nodeId,
+    parentId,
+    center,
+    half,
+    ax: normalize3(vx),
+    ay: normalize3(vy),
+    az: normalize3(vz),
+    corners,
+    aabbMin,
+    aabbMax,
+    volume: Math.max(0, half[0] * half[1] * half[2] * 8),
+    angled,
+    isPlane,
+    solidPlane,
+    opaque,
+  };
+};
 
 export const box = (id: string, parentId: string | null, min: Vec3, max: Vec3): AuditObb =>
   buildObbFromBasisPoints(

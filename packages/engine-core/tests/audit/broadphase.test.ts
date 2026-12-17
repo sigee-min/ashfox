@@ -1,4 +1,3 @@
-import { createPaintIndex } from '../../src/audit/model/eyeMasks';
 import assert from 'node:assert/strict';
 import { compareText, ramp, round2 } from '@ashfox/internal-contracts';
 import { analyzeAnatomy, pointInsideObb } from '../../src/audit/model/anatomy';
@@ -9,7 +8,7 @@ import {
   type ObbBroadPhase,
 } from '../../src/audit/model/broadPhase';
 import type { AuditSceneGeometry } from '../../src/audit/model/geometry';
-import type { AuditObb } from '../../src/audit/model/primObb';
+import type { AuditObb } from '../../src/audit/model/geometry';
 import { obbsTouchWithin } from '../../src/audit/model/shearedBox';
 import {
   findBuriedCubes,
@@ -76,7 +75,6 @@ const makeScene = (
   obbs: readonly AuditObb[],
   boneParents?: ReadonlyMap<string, string | null>,
 ): AuditSceneGeometry => ({
-  paint: createPaintIndex(),
   visibleNodeIds: new Set(obbs.map((o) => o.nodeId)),
   obbs,
   broadPhase: buildObbBroadPhase(obbs),

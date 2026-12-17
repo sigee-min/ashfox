@@ -12,7 +12,7 @@ import {
 } from './colorStats';
 import { compareText, ramp } from '@ashfox/internal-contracts';
 import type { AuditSceneGeometry } from '../model/geometry';
-import type { AuditFaceBinding } from '../model/primObb';
+import type { AuditFaceBinding } from '../model/geometry';
 
 export interface AuditRasterStats {
   readonly allFacesCovered: boolean;

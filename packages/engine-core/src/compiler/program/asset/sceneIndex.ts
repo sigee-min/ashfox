@@ -13,7 +13,75 @@ import { sha256Digest } from '../../../provenance/digest';
 import { compareText } from '@ashfox/internal-contracts';
 import { rootDiagnostic, type RootLocation } from './diagnosticMap';
 import type { InstantiatedAssetIr } from './ir';
-import { parentCycles } from './parentCycles';
+
+interface ParentNode {
+  readonly id: string;
+  readonly parentId: string | null;
+}
+
+const walkParentChain = (
+  node: ParentNode,
+  byId: ReadonlyMap<string, ParentNode>,
+  resolved: Map<string, string | null>,
+): void => {
+  const path: string[] = [];
+  const positions = new Map<string, number>();
+  let cur: ParentNode | undefined = node;
+  let cycle: string | null = null;
+  while (cur !== undefined && cur.parentId !== null) {
+    if (resolved.has(cur.id)) {
+      cycle = resolved.get(cur.id)!;
+      break;
+    }
+    const pos = positions.get(cur.id);
+    if (pos !== undefined) {
+      for (let i = pos; i < path.length; i += 1) resolved.set(path[i]!, path[i]!);
+      cycle = cur.id;
+      break;
+    }
+    positions.set(cur.id, path.length);
+    path.push(cur.id);
+    cur = byId.get(cur.parentId);
+  }
+  for (const id of path) if (!resolved.has(id)) resolved.set(id, cycle);
+  if (cur !== undefined && cur.parentId === null) resolved.set(cur.id, null);
+};
+
+const duplicateParentCycles = (
+  nodes: readonly ParentNode[],
+  byId: ReadonlyMap<string, ParentNode>,
+): readonly string[] => {
+  const cycles: string[] = [];
+  for (const node of nodes) {
+    const visited = new Set<string>();
+    let cur: ParentNode | undefined = node;
+    while (cur !== undefined && cur.parentId !== null) {
+      if (visited.has(cur.id)) {
+        cycles.push(cur.id);
+        break;
+      }
+      visited.add(cur.id);
+      cur = byId.get(cur.parentId);
+    }
+  }
+  return cycles;
+};
+
+/** Internal scene validation; preserve one cycle report per starting node. */
+const parentCycles = (
+  nodes: readonly ParentNode[],
+  byId: ReadonlyMap<string, ParentNode>,
+): readonly string[] => {
+  if (byId.size !== nodes.length) return duplicateParentCycles(nodes, byId);
+  const resolved = new Map<string, string | null>();
+  for (const node of nodes) if (!resolved.has(node.id)) walkParentChain(node, byId, resolved);
+  const cycles: string[] = [];
+  for (const node of nodes) {
+    const cycle = resolved.get(node.id);
+    if (cycle !== undefined && cycle !== null) cycles.push(cycle);
+  }
+  return cycles;
+};
 
 type FinalizeModelResult =
   | Readonly<{ readonly ok: true; readonly model: CompiledModel }>

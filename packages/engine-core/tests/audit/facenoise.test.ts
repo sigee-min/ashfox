@@ -1,4 +1,3 @@
-import { createPaintIndex } from '../../src/audit/model/eyeMasks';
 import assert from 'node:assert/strict';
 import {
   evaluateAssetQuality,
@@ -9,7 +8,7 @@ import {
 } from '../../src';
 import { mock } from 'node:test';
 import { analyzeSceneGeometry } from '../../src/audit/model/geometry';
-import type { AuditFaceBinding } from '../../src/audit/model/primObb';
+import type { AuditFaceBinding } from '../../src/audit/model/geometry';
 import * as color from '../../src/textures/color';
 import * as raster from '../../src/textures/textureRecipe/raster';
 import { publishReadonly } from '../../src/readonlyBuffer';
@@ -45,7 +44,6 @@ const texture: TextureAsset = {
 };
 const face: CubeFace = { enabled: true, textureId: 'tex', uv: [0, 0, 8, 8], rotation: 0 };
 const scene: AuditSceneGeometry = {
-  paint: createPaintIndex(),
   visibleNodeIds: new Set(['plate']),
   obbs: [],
   broadPhase: buildObbBroadPhase([]),

@@ -8,7 +8,7 @@ import type { BoneNode } from '../../src/model/scene';
 import type { Vec3 } from '../../src/model/identity';
 import type { AnimationClip } from '../../src/model/motion';
 import type { CompiledModel } from '../../src/model/compiled';
-import { buildObbFromBasisPoints } from '../../src/audit/model/primObb';
+import { buildObbFromBasisPoints } from './poseobbfixture';
 import { analyzeSceneGeometry } from '../../src/audit/model/geometry';
 import { evaluateHandheldGripGate } from '../../src/audit/model/weaponGrip';
 import {

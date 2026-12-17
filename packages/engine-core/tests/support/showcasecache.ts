@@ -9,6 +9,9 @@ import { extractSourceImports } from '../../src/project/stdlib';
 import { compileDirectoryWorkspace } from './camera';
 import { loadStdLibsCached } from './stdlibs';
 import type { VfxRecipe } from '../../src/vfx/contract';
+import { jointBinding } from '../../src/model/joint';
+import type { AuditModelInput } from '../../src/audit/contract';
+import type { CompiledModel } from '../../src/model/compiled';
 import { deepFreeze } from '../../src/immutable';
 import { elaborateModelVariants } from '../../src/project/program/asset/variants';
 import { fixtureCompilerHash, fixtureKey, sharedFixture } from './fixturecache';
@@ -430,4 +433,19 @@ export const compileShowcaseVfxRecipesCached = (): Readonly<Record<string, VfxRe
   assert.equal(names.length, 5);
   cachedShowcaseVfx = deepFreeze(recipes);
   return cachedShowcaseVfx;
+};
+
+export const auditModel = ({ model, telemetry }: AuditModelInput): CompiledModel => {
+  if (!telemetry) return model;
+  const animations = { ...model.animations };
+  for (const [id, purpose] of Object.entries(telemetry.motionPurposes ?? {})) {
+    const clip = animations[id];
+    if (clip) animations[id] = { ...clip, purpose };
+  }
+  const nodes = { ...model.scene.nodes };
+  for (const binding of telemetry.boneRoles ?? []) {
+    const node = nodes[binding.boneId];
+    if (node?.kind === 'bone') nodes[node.id] = { ...node, ...jointBinding(binding) };
+  }
+  return { ...model, animations, scene: { ...model.scene, nodes } };
 };

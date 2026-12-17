@@ -15,10 +15,13 @@ import { synthesizeAtlasPbr, type ChartPbrGridEntry } from './pbr';
 import type { PreparedTexture } from './prepare';
 import {
   applyAoToGrid,
+  paint,
   type AtlasLayers,
+  type FaceDirection,
   gridDetails,
   type PaintGrid,
   type PaintGridFactory,
+  type PaintTone,
   type TextureRegion,
   type TextureSceneContext,
 } from './raster';
@@ -26,7 +29,41 @@ import { propertyIssue, type TextureReporter } from './report';
 import { snapshotChartPreGrain } from './telemetry';
 import type { ChartAuthoringTelemetry, GrainMode } from '../../../../model/telemetry';
 import { tonalArea } from './roleDepth';
-import { applyPainterlyTone } from './tone';
+
+const painterlyToneAt = (
+  dir: FaceDirection | undefined,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+): PaintTone => {
+  if (dir === 'up') return w >= 4 && h >= 4 && x >= 1 && x <= w - 2 && y >= 1 && y <= h - 2 ? 4 : 3;
+  if (dir === 'down') return 1;
+  if (h <= 2) return y === 0 ? 3 : 2;
+  const v = y / (h - 1);
+  return v < 0.35 ? 3 : v < 0.75 ? 2 : 1;
+};
+
+const applyPainterlyTone = (grid: PaintGrid, regions: readonly TextureRegion[]): void => {
+  for (const r of regions) {
+    for (let y = 0; y < r.height; y += 1) {
+      for (let x = 0; x < r.width; x += 1) {
+        const index = (r.y + y) * grid.width + r.x + x;
+        if (grid.fixed[index] !== 0) continue;
+        const roleId = grid.values[index]!;
+        if (grid.roles[roleId]?.kind !== 'ramp') continue;
+        const delta = painterlyToneAt(r.direction, x, y, r.width, r.height) - 2;
+        paint(
+          grid,
+          r.x + x,
+          r.y + y,
+          roleId,
+          Math.max(0, Math.min(4, grid.tones[index]! + delta)) as PaintTone,
+        );
+      }
+    }
+  }
+};
 
 export interface ComposeContext {
   readonly createGrid: PaintGridFactory;

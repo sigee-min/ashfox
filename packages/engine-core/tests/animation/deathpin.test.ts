@@ -1,4 +1,4 @@
-import { auditModel } from '../../src/audit/model/telemetrySum';
+import { auditModel } from '../support/showcasecache';
 import { compileActors } from '../support/actors';
 import assert from 'node:assert/strict';
 import { decimateQuatSamples, decimateVec3Samples } from '../../src/animation/bake';

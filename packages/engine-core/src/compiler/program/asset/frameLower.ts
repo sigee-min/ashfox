@@ -2,7 +2,7 @@ import { freeze } from '../../../immutable';
 import type { Transform } from '../../../model/scene';
 import { canonicalQuaternionFromEuler } from '../../../model/transform';
 import { isAssetExactFrame, type AssetExactFrame } from './frame';
-import { safeExactQuotient } from './value/quotient';
+import { safeExactQuotient } from './value/types';
 
 type Matrix3 = readonly [
   readonly [number, number, number],

@@ -5,7 +5,7 @@ import type { Vec3 } from '../../model/identity';
 import type { BoneNode } from '../../model/scene';
 import type { AssetAuthoringTelemetry } from '../../model/telemetry';
 import type { AuditSuggestedFix } from '../contract';
-import type { AuditObb } from './primObb';
+import type { AuditObb } from './geometry';
 import {
   buildChannelLookup,
   collectClipSampleTimes,
