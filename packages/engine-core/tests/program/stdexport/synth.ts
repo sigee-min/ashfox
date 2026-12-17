@@ -102,7 +102,7 @@ const rigChoice = (
   const head = rigJoint(contract, 'role', 'head');
   return {
     decls: `  skeleton = ${skeleton};
-${head && motion ? rigPortrait(imports.ref(rig), head, 256) : ''}`,
+${head && motion ? rigPortrait(imports.ref(rig), head, 256, true) : ''}`,
     rigRef: imports.ref(rig),
     root,
   };

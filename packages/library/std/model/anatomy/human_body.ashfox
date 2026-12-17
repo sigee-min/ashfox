@@ -74,73 +74,92 @@ frame{at=(-0.5u,-1.5u,-1.1u);x_axis=(1,0,0);y_axis=(0,1,0);z_axis=(0,0,1);}
 geometry{
 bone root{
 bone pelvis{
-cube hips{
-at=(-4u*build_width,12u,-2u);
+taper hips{
+at=(-4u*build_width,11.8u,-2u);
 size=(8u*build_width,2u,4u);
+top_scale=(0.94,0.94);
+axis=y;
 surface=skin.pelvis;
 }
-cube belt{
-at=(-4.5u*build_width,13.8u,-2.5u);
+taper belt{
+at=(-4.5u*build_width,13.6u,-2.5u);
 size=(9u*build_width,2u,5u);
+top_scale=(0.92,0.88);
+axis=y;
 surface=skin.belt;
 }
 bone spine{
-cube waist{
-at=(-4u*build_width,15u,-2u);
-size=(8u*build_width,3u,4u);
+taper waist{
+at=(-3.5u*build_width,15.2u,-2u);
+size=(7u*build_width,3u,4u);
+top_scale=(1.14,1.02);
+axis=y;
 surface=skin.waist;
 }
 bone chest{
-cube ribcage{
+taper ribcage{
 at=(-4u*build_width,18u,-2u);
 size=(8u*build_width,6u,4u);
+top_scale=(1.12,1.08);
+axis=y;
 surface=skin.chest;
 }
-cube chest_plate_contour{
-at=(-3u*build_width,19u,-2.8u);
+taper chest_plate_contour{
+at=(-3u*build_width,19.2u,-2.45u);
 size=(6u*build_width,4u,1u);
-pivot=(0,21u,-2.2u);
-rotate=(4deg,0,0);
+top_scale=(1.08,0.72);
+axis=y;
+pivot=(0,21.2u,-2u);
+rotate=(5deg,0,0);
 surface=skin.chest_detail;
 }
-cube shoulder_cap_l{
-at=(-6.5u*build_width,20.8u,-2.5u);
-size=(3u*build_width,3u,5u);
-pivot=(-5u*build_width,22.3u,0);
-rotate=(0,0,8deg);
+wedge shoulder_cap_l{
+at=(-7.5u*build_width,22.75u,-2.05u);
+size=(4u*build_width,2u,4u);
+slope=west;
 mirror_x=shoulder_cap_r;
 surface=skin.shoulder;
 }
 bone neck{
-cube neck_col{
-at=(-1.5u*head_scale,22.5u,-1.5u*head_scale);
+taper neck_col{
+at=(-1.5u*head_scale,23u,-1.5u*head_scale);
 size=(3u*head_scale,2u,3u*head_scale);
+top_scale=(0.88,0.88);
+axis=y;
 surface=skin.neck;
 }
 bone head{
 cube skull{
-at=(-4u*head_scale,24u,-4u*head_scale);
+at=(-4u*head_scale,24.4u,-4u*head_scale);
 size=(8u*head_scale,8u*head_scale,8u*head_scale);
 surface=skin.head;
 }
-cube jaw{
-at=(-3.5u*head_scale,23.2u,-3.5u*head_scale);
-size=(7u*head_scale,1u*head_scale,7u*head_scale);
+taper jaw{
+at=(-3u*head_scale,23.4u,-3.2u*head_scale);
+size=(6u*head_scale,1u*head_scale,6u*head_scale);
+top_scale=(1.2,1.15);
+axis=y;
 surface=skin.jaw;
 }
-cube brow_ridge{
-at=(-3.5u*head_scale,29.5u,-4.18u*head_scale);
+taper brow_ridge{
+at=(-3.5u*head_scale,29.8u,-4.18u*head_scale);
 size=(7u*head_scale,1u*head_scale,1u*head_scale);
+top_scale=(0.96,0.62);
+axis=y;
 surface=skin.brow;
 }
-cube ear_l{
-at=(-4.8u*head_scale,26.5u,-0.8u*head_scale);
+taper ear_l{
+at=(-4.7u*head_scale,26.6u,-0.8u*head_scale);
 size=(1u*head_scale,2u*head_scale,2u*head_scale);
+top_scale=(0.72,0.78);
+axis=y;
+pivot=(-4.2u*head_scale,27.6u,0.2u*head_scale);
+rotate=(0,14deg,0);
 mirror_x=ear_r;
 surface=skin.ear;
 }
 expression_slot face{
-at=(3u*head_scale,25.2u,-4.06u*head_scale);
+at=(3u*head_scale,25.5u,-4.06u*head_scale);
 size=(6u*head_scale,4u*head_scale);
 u_axis=(-1u,0,0);
 v_axis=(0,1u,0);
@@ -154,29 +173,35 @@ hurt=face_surf.hurt;
 }
 bone left_arm{
 taper upper_arm_l{
-at=(-8u*build_width,18u,-2u);
+at=(-7.6u*build_width,16.8u,-2u);
 size=(4u*build_width,6u,4u);
-top_scale=(0.98,0.98);
+top_scale=(0.9,0.94);
 axis=y;
 surface=skin.upper_arm;
 }
 bone left_forearm{
 taper forearm_l{
-at=(-8.25u*build_width,13.5u,-2.25u);
-size=(4u*build_width,5u,4u);
-top_scale=(0.96,0.96);
+at=(-7.1u*build_width,12.6u,-1.5u);
+size=(3u*build_width,5u,3u);
+top_scale=(1.18,1.18);
 axis=y;
 surface=skin.forearm;
 }
 bone left_hand{
-cube palm_l{
-at=(-8u*build_width,10.5u,-2.5u);
-size=(4u*build_width,3u,4u);
+taper palm_l{
+at=(-7.1u*build_width,10.2u,-1.6u);
+size=(3u*build_width,3u,3u);
+top_scale=(0.94,0.94);
+axis=y;
 surface=skin.hand;
 }
-cube thumb_l{
-at=(-4.2u*build_width,11u,-2.8u);
+taper thumb_l{
+at=(-4.3u*build_width,10.8u,-2u);
 size=(1u,2u,1u);
+top_scale=(0.75,0.75);
+axis=y;
+pivot=(-3.8u*build_width,11.8u,-1.5u);
+rotate=(10deg,0,-8deg);
 surface=skin.thumb;
 }
 }
@@ -184,29 +209,35 @@ surface=skin.thumb;
 }
 bone right_arm{
 taper upper_arm_r{
-at=(4u*build_width,18u,-2u);
+at=(3.6u*build_width,16.8u,-2u);
 size=(4u*build_width,6u,4u);
-top_scale=(0.98,0.98);
+top_scale=(0.9,0.94);
 axis=y;
 surface=skin.upper_arm;
 }
 bone right_forearm{
 taper forearm_r{
-at=(4.25u*build_width,13.5u,-2.25u);
-size=(4u*build_width,5u,4u);
-top_scale=(0.96,0.96);
+at=(4.1u*build_width,12.6u,-1.5u);
+size=(3u*build_width,5u,3u);
+top_scale=(1.18,1.18);
 axis=y;
 surface=skin.forearm;
 }
 bone right_hand{
-cube palm_r{
-at=(4u*build_width,10.5u,-2.5u);
-size=(4u*build_width,3u,4u);
+taper palm_r{
+at=(4.1u*build_width,10.2u,-1.6u);
+size=(3u*build_width,3u,3u);
+top_scale=(0.94,0.94);
+axis=y;
 surface=skin.hand;
 }
-cube thumb_r{
-at=(3.2u*build_width,11u,-2.8u);
+taper thumb_r{
+at=(3.3u*build_width,10.8u,-2u);
 size=(1u,2u,1u);
+top_scale=(0.75,0.75);
+axis=y;
+pivot=(3.8u*build_width,11.8u,-1.5u);
+rotate=(10deg,0,8deg);
 surface=skin.thumb;
 }
 bone weapon{}
@@ -216,26 +247,34 @@ bone weapon{}
 }
 }
 bone left_leg{
-cube thigh_l{
+taper thigh_l{
 at=(-4.1u*build_width,12u -6u*leg_ratio,-2u);
 size=(4u*build_width,6u*leg_ratio,4u);
+top_scale=(1.06,1.06);
+axis=y;
 surface=skin.thigh;
 }
 bone left_shin{
-cube shin_l{
-at=(-4.1u*build_width,5u,-2u);
-size=(4u*build_width,7u -6u*leg_ratio,4u);
+taper shin_l{
+at=(-3.6u*build_width,3.5u,-1.5u);
+size=(3u*build_width,9u -6u*leg_ratio,3u);
+top_scale=(1.22,1.22);
+axis=y;
 surface=skin.shin;
 }
-cube boot_cuff_l{
-at=(-4.1u*build_width,3u,-2.5u);
-size=(4u*build_width,2u,5u);
+taper boot_cuff_l{
+at=(-4.1u*build_width,2.2u,-2.2u);
+size=(4u*build_width,2u,4u);
+top_scale=(1.08,1.08);
+axis=y;
 surface=skin.boot_cuff;
 }
 bone left_foot{
-cube boot_foot_l{
+taper boot_foot_l{
 at=(-4.1u*build_width,1u,-2.2u);
 size=(4u*build_width,2u,4u);
+top_scale=(0.94,0.72);
+axis=y;
 surface=skin.boot;
 }
 cube sole_l{
@@ -247,26 +286,34 @@ surface=skin.sole;
 }
 }
 bone right_leg{
-cube thigh_r{
+taper thigh_r{
 at=(0.1u*build_width,12u -6u*leg_ratio,-2u);
 size=(4u*build_width,6u*leg_ratio,4u);
+top_scale=(1.06,1.06);
+axis=y;
 surface=skin.thigh;
 }
 bone right_shin{
-cube shin_r{
-at=(0.1u*build_width,5u,-2u);
-size=(4u*build_width,7u -6u*leg_ratio,4u);
+taper shin_r{
+at=(0.6u*build_width,3.5u,-1.5u);
+size=(3u*build_width,9u -6u*leg_ratio,3u);
+top_scale=(1.22,1.22);
+axis=y;
 surface=skin.shin;
 }
-cube boot_cuff_r{
-at=(0.1u*build_width,3u,-2.5u);
-size=(4u*build_width,2u,5u);
+taper boot_cuff_r{
+at=(0.1u*build_width,2.2u,-2.2u);
+size=(4u*build_width,2u,4u);
+top_scale=(1.08,1.08);
+axis=y;
 surface=skin.boot_cuff;
 }
 bone right_foot{
-cube boot_foot_r{
+taper boot_foot_r{
 at=(0.1u*build_width,1u,-2.2u);
 size=(4u*build_width,2u,4u);
+top_scale=(0.94,0.72);
+axis=y;
 surface=skin.boot;
 }
 cube sole_r{

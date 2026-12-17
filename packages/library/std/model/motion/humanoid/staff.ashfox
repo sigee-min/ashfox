@@ -5,15 +5,17 @@ import "std/model/rig/biped" as biped;
 export motion staff_idle : biped.BipedRig{
 purpose=aim_rest;
 duration=2.4s;fps=24;loop=loop;rest_relative=true;
-track pelvis.position{key 0s=(0,-0.4u,0)smooth;key 1.2s=(0,-0.7u,0)ease_in_out;key 2.4s=(0,-0.4u,0)smooth;}
-track spine.rotation{key 0s=(-2deg,8deg,0)smooth;key 1.2s=(0,10deg,0)ease_in_out;key 2.4s=(-2deg,8deg,0)smooth;}
-track chest.rotation{key 0s=(0,8deg,0)smooth;key 1.2s=(2deg,10deg,0)ease_in_out;key 2.4s=(0,8deg,0)smooth;}
-track head.rotation{key 0s=(0,-12deg,0)smooth;key 1.2s=(-2deg,-14deg,0)ease_in_out;key 2.4s=(0,-12deg,0)smooth;}
-track left_arm.rotation{key 0s=(18deg,-10deg,12deg)smooth;key 1.2s=(22deg,-12deg,14deg)ease_in_out;key 2.4s=(18deg,-10deg,12deg)smooth;}
-track left_forearm.rotation{key 0s=(32deg,0,0)smooth;key 1.2s=(36deg,0,0)ease_in_out;key 2.4s=(32deg,0,0)smooth;}
-track right_arm.rotation{key 0s=(24deg,16deg,-28deg)smooth;key 1.2s=(28deg,16deg,-30deg)ease_in_out;key 2.4s=(24deg,16deg,-28deg)smooth;}
-track right_forearm.rotation{key 0s=(34deg,0,0)smooth;key 1.2s=(38deg,0,0)ease_in_out;key 2.4s=(34deg,0,0)smooth;}
-track weapon.rotation{key 0s=(0,38deg,0)smooth;key 1.2s=(-4deg,38deg,0)ease_in_out;key 2.4s=(0,38deg,0)smooth;}
+track pelvis.position{key 0s=(0,-0.4u,0)smooth;key 1.04s=(0,-0.68u,0)ease_in_out;key 2.4s=(0,-0.4u,0)smooth;}
+track spine.rotation{key 0s=(-2deg,8deg,0)smooth;key 1.18s=(0,9.8deg,0)ease_in_out;key 2.4s=(-2deg,8deg,0)smooth;}
+track chest.rotation{key 0s=(0,8deg,0)smooth;key 1.32s=(2deg,9.8deg,0)ease_in_out;key 2.4s=(0,8deg,0)smooth;}
+track neck.rotation{key 0s=(0,0,0)smooth;key 1.44s=(-1deg,-1.2deg,0)ease_in_out;key 2.4s=(0,0,0)smooth;}
+track head.rotation{key 0s=(0,-12deg,0)smooth;key 1.56s=(-1.8deg,-13.6deg,0)ease_in_out;key 2.4s=(0,-12deg,0)smooth;}
+track left_arm.rotation{key 0s=(18deg,-10deg,12deg)smooth;key 1.24s=(21.5deg,-11.6deg,13.5deg)ease_in_out;key 2.4s=(18deg,-10deg,12deg)smooth;}
+track left_forearm.rotation{key 0s=(32deg,0,0)smooth;key 1.4s=(35.2deg,0,0)ease_in_out;key 2.4s=(32deg,0,0)smooth;}
+track right_arm.rotation{key 0s=(24deg,16deg,-28deg)smooth;key 1.24s=(27.5deg,16deg,-29.6deg)ease_in_out;key 2.4s=(24deg,16deg,-28deg)smooth;}
+track right_forearm.rotation{key 0s=(34deg,0,0)smooth;key 1.4s=(37.2deg,0,0)ease_in_out;key 2.4s=(34deg,0,0)smooth;}
+track weapon.rotation{key 0s=(0,38deg,0)smooth;key 1.52s=(-3.2deg,38deg,0)ease_in_out;key 2.4s=(0,38deg,0)smooth;}
+expression face{at 0s=neutral;at 1.66s..1.78s=blink;}
 }
 export motion staff_cast : biped.BipedRig{
 purpose=aim;
