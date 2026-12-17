@@ -297,14 +297,20 @@ const runTests = async (): Promise<void> => {
     await checkDistinctSets(world);
     const output = path.join(root, 'views');
     const eastWetSingle = path.join(root, 'east_wet.png');
+    const eastSingle = path.join(root, 'east.png');
+    const westSingle = path.join(root, 'west.png');
     const topMapSingle = path.join(root, 'top_map.png');
     const restoreTrace = enableTrace();
-    const [multiTrace, eastWetResult, topMapTrace] = await Promise.all([
+    const [multiTrace, eastWetResult, eastResult, westResult, topMapTrace] = await Promise.all([
       renderTraced(world, [...viewArgs, '--output', output]),
       commandOutput(['render', world, '--view', 'east_wet', '--output', eastWetSingle]),
+      commandOutput(['render', world, '--view', 'east', '--output', eastSingle]),
+      commandOutput(['render', world, '--view', 'west', '--output', westSingle]),
       renderTraced(world, ['--view', 'top_map', '--output', topMapSingle]),
     ]).finally(restoreTrace);
-    assert.equal(eastWetResult.status, 0, eastWetResult.stdout + eastWetResult.stderr);
+    for (const r of [eastWetResult, eastResult, westResult]) {
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+    }
     checkTrace(multiTrace);
     // CPU-only top map views must not launch headless Chrome.
     assert.equal(
@@ -312,7 +318,15 @@ const runTests = async (): Promise<void> => {
       0,
       topMapTrace.join('\n'),
     );
-    checkOutputs(output, { east_wet: eastWetSingle, top_map: topMapSingle });
+    checkOutputs(output, {
+      east_wet: eastWetSingle,
+      east: eastSingle,
+      west: westSingle,
+      top_map: topMapSingle,
+    });
+    const eastMulti = fs.readFileSync(path.join(output, 'east.png'));
+    const westMulti = fs.readFileSync(path.join(output, 'west.png'));
+    assert.notEqual(Buffer.compare(eastMulti, westMulti), 0);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

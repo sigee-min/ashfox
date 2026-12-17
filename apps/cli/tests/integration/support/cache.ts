@@ -1,6 +1,6 @@
 'use strict';
 import { bumpHexColor, editSource } from './dev';
-import { commandOutput } from './observecheck';
+import { commandOutput, REPO_ROOT } from './observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -19,7 +19,6 @@ import {
 const PARALLEL_JOBS = String(os.availableParallelism());
 process.env.ASHFOX_JOBS = PARALLEL_JOBS;
 
-const REPO_ROOT = path.resolve(__dirname, '../../../../..');
 export const TOOLCHAIN = 'ashfox-perfcaching-test:1';
 export const assertBundlesIdentical = (
   label: string,

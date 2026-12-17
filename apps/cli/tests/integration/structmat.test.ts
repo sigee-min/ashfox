@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import * as THREE from 'three';
+import { evaluateGlbPerformance, structurePerformanceKind } from '@ashfox/engine-core';
+import { REPO_ROOT, runJson, withTempDir } from './support/observecheck';
 import { buildStructureGlbBytes, type CompiledModel } from '@ashfox/engine-core';
 import { projectStructurePayload } from '../../src/observe/operations';
 import { buildStructureScene } from '@ashfox/render-core';
@@ -167,6 +171,77 @@ const runChecks = async (): Promise<void> => {
     lodHandle.dispose();
   }
 
-  console.log('render-core structure GLB layer materials and custom InstancedMesh props ok');
+  console.log('render-core structure GLB layer materials, InstancedMesh props & perf parity ok');
 };
-void runChecks();
+
+const verifyPerformanceParity = (): Promise<void> =>
+  withTempDir('ashfox-structperf-', async (temp) => {
+    assert.equal(structurePerformanceKind('tree'), 'tree');
+    assert.equal(structurePerformanceKind(undefined), 'structure');
+    const cases = [
+      {
+        entry: 'assets/structures/tree_probe.ashfox',
+        fixtures: [] as readonly string[],
+        auditProfile: 'tree' as const,
+        kind: 'tree' as const,
+        maxLod1Ratio: 0.6,
+      },
+      {
+        entry: 'assets/structures/cliff_archive.ashfox',
+        fixtures: ['assets/structures/cliff_archive.ashfox', 'assets/module/quay/quay.ashfox'],
+        auditProfile: undefined,
+        kind: 'structure' as const,
+        maxLod1Ratio: 0.25,
+      },
+    ];
+    for (const c of cases) {
+      const dir = path.join(temp, path.basename(c.entry, '.ashfox'));
+      for (const rel of c.fixtures) {
+        const target = path.join(dir, rel);
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.copyFileSync(path.join(REPO_ROOT, 'docs/showcase', rel), target);
+      }
+      const entry = path.join(dir, c.entry);
+      if (c.kind === 'tree') {
+        fs.mkdirSync(path.dirname(entry), { recursive: true });
+        fs.writeFileSync(
+          entry,
+          `ashfox 1
+structure tree_probe {
+  traits { tags = [tree]; } seed = 318; density = 1; size = (13b, 16b, 13b);
+  outputs = [java_structure, glb];
+  palette { bark = oak_log; leaves = oak_leaves; }
+  limb { from = (6b, 0b, 6b); to = (6b, 9b, 6b); radius = 0.52; end_radius = 0.22; block = bark; }
+  limb { from = (6b, 4b, 6b); to = (9b, 8b, 6b); radius = 0.2; end_radius = 0.08; block = bark; }
+  canopy { at = (6b, 9b, 6b); radii = (5, 4, 5); block = leaves; density = 88; }
+}`,
+        );
+      }
+      const perf = (await runJson('check', '--json', '--no-cache', entry)).result.performance;
+      assert.equal(perf.kind, c.kind, c.entry);
+      assert.equal(perf.kind, structurePerformanceKind(c.auditProfile), c.entry);
+      assert.equal(perf.budget.kind, c.kind, c.entry);
+      assert.equal(perf.budget.maxLod1Ratio, c.maxLod1Ratio, c.entry);
+      assert.equal(perf.passed, true, c.entry);
+
+      const built = (await runJson('build', '--json', '--no-cache', entry)).result;
+      const glbExport = built.exports.find((e: { id: string }) => e.id.endsWith('_glb'));
+      assert.ok(glbExport, `${c.entry}: glb export`);
+      const glbBytes = new Uint8Array(
+        fs.readFileSync(path.join(glbExport.directory, `${glbExport.id}.glb`)),
+      );
+      assert.deepEqual(evaluateGlbPerformance(glbBytes, c.kind), perf, c.entry);
+      const catalog = JSON.parse(fs.readFileSync(built.catalogPath, 'utf8'));
+      const delivered = catalog.assets.find(
+        (a: { kind: string; metadata?: { performance?: unknown } }) =>
+          a.kind === 'structure' && a.metadata?.performance,
+      );
+      assert.ok(delivered, `${c.entry}: delivered structure performance metadata`);
+      assert.deepEqual(delivered.metadata.performance, perf.metrics, c.entry);
+    }
+  });
+
+void (async () => {
+  await runChecks();
+  await verifyPerformanceParity();
+})();

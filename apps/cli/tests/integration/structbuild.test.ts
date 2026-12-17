@@ -1,10 +1,10 @@
-import { commandOutput, runJson } from './support/observecheck';
+import { commandOutput, REPO_ROOT, runJson, withTempDir } from './support/observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { unzipSync } from 'fflate';
 import { decodeStructureNbt } from '@ashfox/engine-core';
+import { inlineBoxSource } from './support/studiocapture';
 import {
   assertSlicesPartitionShowcase,
   showcaseCheckSlices,
@@ -105,14 +105,62 @@ const assertStructureOutputs = (nbtExp: Output, glbExp: Output): void => {
   assert.ok(Array.isArray(playableMeta.lights) && playableMeta.lights.length > 0);
 };
 
-const structures = showcasePackageEntries('structures');
-assertSlicesPartitionShowcase(showcaseCheckSlices());
-assert.ok(structures.length >= 3);
-const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-structbuild-'));
-void (async () => {
-  try {
-    await buildStructures(path.join(temp, 'structures'), structures);
-  } finally {
-    fs.rmSync(temp, { recursive: true, force: true });
+const testStandaloneStructureChecks = async (temp: string): Promise<void> => {
+  const wsConfig = JSON.parse(
+    fs.readFileSync(path.join(REPO_ROOT, 'docs/showcase/.ashfoxworkspace'), 'utf8'),
+  ) as { packages: { name: string; manifest: { entries: unknown[] } }[] };
+  const expectedStructures =
+    wsConfig.packages.find((pkg) => pkg.name === 'structures')?.manifest.entries.length ?? 0;
+  assert.ok(expectedStructures > 0);
+  const slices = showcaseCheckSlices();
+  assertSlicesPartitionShowcase(slices);
+  const slice = slices.find((s) => s.id === 'structures');
+  assert.ok(slice && slice.seeds.length === expectedStructures);
+
+  const standaloneDir = path.join(temp, 'standalone_check');
+  fs.unlinkSync(materializeShowcaseSlice(standaloneDir, slice.seeds));
+  const structureDir = path.join(standaloneDir, 'assets/structures');
+  const files = fs.readdirSync(structureDir).filter((file) => file.endsWith('.ashfox'));
+  assert.equal(files.length, expectedStructures);
+  for (const file of files) {
+    const source = fs.readFileSync(path.join(structureDir, file), 'utf8');
+    const dims = /size = \((\d+)b, (\d+)b, (\d+)b\)/u.exec(source);
+    assert.ok(dims);
+    const json = await runJson('check', '--json', path.join(structureDir, file));
+    assert.equal(json.ok, true);
+    assert.equal(json.result.audit.passed, true);
+    assert.ok(json.result.audit.score >= 85);
+    assert.deepEqual(json.result.structure.size, dims.slice(1).map(Number));
+    assert.equal(json.result.structure.density, 2);
+    assert.ok(json.result.structure.playableMeta.lightCount > 0);
+    assert.equal(
+      json.result.structure.playableMeta.zoneCount,
+      file === 'cliff_archive.ashfox' ? 2 : 1,
+    );
   }
-})();
+  const file = path.join(structureDir, files[0]!);
+  fs.writeFileSync(path.join(structureDir, 'marker.ashfox'), inlineBoxSource);
+  fs.writeFileSync(
+    file,
+    fs
+      .readFileSync(file, 'utf8')
+      .replace('  seed =', '  import "./marker.ashfox" as marker;\n  seed =')
+      .replace('  palette {', '  palette { plaque = asset(marker, stone);')
+      .replace(
+        '  anchor entrance',
+        '  set { at = (0b, 0b, 0b); block = plaque; }\n  anchor entrance',
+      ),
+  );
+  const custom = await runJson('check', '--json', file);
+  assert.ok(custom.result.structure.customAssets.length >= 1);
+};
+
+const structures = showcasePackageEntries('structures');
+assert.ok(structures.length >= 3);
+void withTempDir('ashfox-structbuild-', async (temp) => {
+  await testStandaloneStructureChecks(temp);
+  await buildStructures(path.join(temp, 'structures'), structures);
+}).catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

@@ -1,4 +1,4 @@
-import { commandOutput } from './support/observecheck';
+import { commandOutput, pkgSpec, REPO_ROOT } from './support/observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -8,9 +8,58 @@ import { createHash } from 'node:crypto';
 import { mock } from 'node:test';
 import { readSnapshot, withOutputLocks, type Snapshot } from '@ashfox/asset-build';
 import { acquireWriterLock } from '../../../../packages/asset-build/src/node/outputLock';
-import { exercisePendingRetirement } from './support/outputretirement';
 
-const REPO_ROOT = path.resolve(__dirname, '../../../..');
+const exercisePendingRetirement = async (
+  snapshot: Snapshot,
+  outputs: readonly string[],
+): Promise<void> => {
+  const last = outputs.at(-1)!;
+  const writer = path.join(last, '.writer');
+  const transition = path.join(last, '.writer-transition');
+  const rename = fs.renameSync;
+  for (const rollback of [false, true]) {
+    const attempts = { writer: 0, transition: 0 };
+    const fault = mock.method(fs, 'renameSync', (source: fs.PathLike, target: fs.PathLike) => {
+      if (rollback && target === writer) throw new Error('injected writer acquisition failure');
+      if (source === writer) {
+        attempts.writer++;
+        throw new Error('persistent writer retirement failure');
+      }
+      if (source === transition) {
+        attempts.transition++;
+        throw new Error('persistent transition retirement failure');
+      }
+      rename(source, target);
+    });
+    let acted = false;
+    try {
+      await assert.rejects(
+        withOutputLocks(snapshot, async () => {
+          acted = true;
+          for (const output of outputs) assert.ok(fs.existsSync(path.join(output, '.writer')));
+        }),
+        AggregateError,
+      );
+      assert.equal(acted, !rollback);
+      assert.deepEqual(
+        attempts,
+        rollback ? { writer: 0, transition: 2 } : { writer: 2, transition: 4 },
+      );
+      assert.equal(fs.existsSync(writer), !rollback);
+      assert.ok(fs.existsSync(transition));
+      for (const output of outputs.slice(0, -1)) {
+        assert.deepEqual(fs.readdirSync(output), ['owner.json'], output);
+      }
+    } finally {
+      fault.mock.restore();
+    }
+    await withOutputLocks(snapshot, async () => {
+      for (const output of outputs) assert.ok(fs.existsSync(path.join(output, '.writer')));
+      assert.throws(() => acquireWriterLock(last), { code: 'output.locked' });
+    });
+    for (const output of outputs) assert.deepEqual(fs.readdirSync(output), ['owner.json'], output);
+  }
+};
 const failureCode = (result: Pick<Awaited<ReturnType<typeof commandOutput>>, 'stdout'>): string =>
   (JSON.parse(result.stdout) as { diagnostics: { code: string }[] }).diagnostics[0]!.code;
 
@@ -19,19 +68,7 @@ const workspace = (): string =>
     format: 'ashfox-workspace',
     version: 1,
     name: 'output_integrity',
-    packages: [
-      {
-        name: 'models',
-        root: 'assets/models',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          entries: [{ name: 'tideline_heron', path: 'tideline_heron.ashfox' }],
-          modules: [],
-          dependencies: [],
-        },
-      },
-    ],
+    packages: [pkgSpec({ name: 'models', root: 'assets/models', entries: ['tideline_heron'] })],
     include: ['assets/**/*.ashfox'],
     ignore: [],
     build: { directory: 'dist/build' },

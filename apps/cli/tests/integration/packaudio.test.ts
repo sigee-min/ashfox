@@ -1,75 +1,48 @@
 'use strict';
-import { workspaceReport, success } from './support/observecheck';
+import {
+  exportSpec,
+  pkgSpec,
+  REPO_ROOT,
+  success,
+  workspaceReport,
+  writeWorkspace,
+} from './support/observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { BuildFailure, createVorbisEncoder, decodeVorbis } from '@ashfox/asset-build';
+import {
+  BuildFailure,
+  createVorbisEncoder,
+  decodeVorbis,
+  readGameAssetManifest,
+  readSnapshot,
+  readVorbisComments,
+} from '@ashfox/asset-build';
 import { decodeCanonicalPcm16Samples, encodeWav, measure } from '@ashfox/audio-core';
 import type { JavaResourcePack } from '@ashfox/engine-core';
 import type { CatalogAsset } from '../../../../packages/asset-build/src/bundle/contract';
 import { compileJavaPack } from '../../../../packages/asset-build/src/packs/minecraft/compile';
 import { digest } from '../../../../packages/asset-build/src/shared/digest';
 import { unzipSync } from 'fflate';
-const root = path.resolve(__dirname, '../../../..'),
+const root = REPO_ROOT,
   temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-packaudio-'));
-const project = path.join(temp, 'project'),
-  config = path.join(project, '.ashfoxworkspace');
-fs.mkdirSync(path.join(project, 'assets/sprites'), { recursive: true });
-fs.mkdirSync(path.join(project, 'assets/sounds'), { recursive: true });
-fs.copyFileSync(
-  path.join(root, 'docs/showcase/assets/sprites/seed_pouch.ashfox'),
-  path.join(project, 'assets/sprites/seed_pouch.ashfox'),
-);
-fs.copyFileSync(
-  path.join(root, 'docs/showcase/assets/sounds/leaf_steps.ashfox'),
-  path.join(project, 'assets/sounds/leaf_steps.ashfox'),
-);
-const original: Record<string, any> = {
-  format: 'ashfox-workspace',
-  version: 1,
+const project = path.join(temp, 'project');
+const config = writeWorkspace(project, {
   name: 'packaudio-test',
   packages: [
-    {
-      name: 'sprites',
-      root: 'assets/sprites',
-      manifest: {
-        format: 'ashfox-package',
-        version: 1,
-        entries: [{ name: 'seed_pouch', path: 'seed_pouch.ashfox' }],
-        modules: [],
-        dependencies: [],
-      },
-    },
-    {
-      name: 'sounds',
-      root: 'assets/sounds',
-      manifest: {
-        format: 'ashfox-package',
-        version: 1,
-        entries: [{ name: 'leaf_steps', path: 'leaf_steps.ashfox' }],
-        modules: [],
-        dependencies: [],
-      },
-    },
+    pkgSpec({ name: 'sprites', root: 'assets/sprites', entries: ['seed_pouch'] }),
+    pkgSpec({ name: 'sounds', root: 'assets/sounds', entries: ['leaf_steps'] }),
   ],
-  include: ['assets/**/*.ashfox'],
   ignore: ['assets/drafts/**'],
-  build: { directory: 'dist/build' },
   exports: [
-    {
-      name: 'seed_pouch',
-      entry: { packageName: 'sprites', entryName: 'seed_pouch' },
-      format: 'png',
-      directory: 'dist/sprites',
-    },
-    {
-      name: 'leaf_steps',
-      entry: { packageName: 'sounds', entryName: 'leaf_steps' },
-      format: 'wav',
-      directory: 'dist/sounds',
-    },
+    exportSpec('seed_pouch', 'sprites', 'seed_pouch', 'png', 'dist/sprites'),
+    exportSpec('leaf_steps', 'sounds', 'leaf_steps', 'wav', 'dist/sounds'),
   ],
+  showcaseCopies: ['sprites/seed_pouch.ashfox', 'sounds/leaf_steps.ashfox'],
+});
+const original: Record<string, any> = {
+  ...JSON.parse(fs.readFileSync(config, 'utf8')),
   packs: [
     {
       name: 'game_pack',
@@ -328,8 +301,59 @@ const main = async () => {
       'OggS',
     );
   success(await workspaceReport('check', path.join(project, 'dist/build')));
+  // Gapless OGG loop comments and Vorbis decode parity.
+  const loopDir = path.join(temp, 'ogg-loop');
+  fs.mkdirSync(loopDir, { recursive: true });
+  const loopSound = path.join(loopDir, 'wind_tunnel.ashfox');
+  fs.copyFileSync(path.join(root, 'docs/showcase/assets/sounds/wind_tunnel.ashfox'), loopSound);
+  const loopCfg = path.join(loopDir, '.ashfoxworkspace');
+  fs.writeFileSync(
+    loopCfg,
+    JSON.stringify({
+      ...readSnapshot(loopSound).config,
+      packs: [
+        {
+          name: 'game',
+          format: 'game_assets',
+          directory: 'dist/game',
+          archive: false,
+          audio: 'ogg',
+          unitsPerMeter: 16,
+          pixelsPerUnit: 16,
+          spriteFilter: 'nearest',
+          assets: [{ id: 'sfx.fire', source: 'wind_tunnel', path: 'sounds/fire' }],
+        },
+      ],
+    }),
+  );
+  const loopBuilt = success(await workspaceReport('build', loopCfg));
+  const loopManifest = readGameAssetManifest(
+    JSON.parse(
+      fs.readFileSync(
+        path.join(loopBuilt.bundlePath, 'assets/game/game-assets/assets.json'),
+        'utf8',
+      ),
+    ),
+  );
+  const loopEntry = loopManifest.assets[0];
+  assert.ok(loopEntry && loopEntry.kind === 'sound' && loopEntry.codec === 'ogg');
+  for (const v of loopEntry.variants) {
+    assert.equal(v.sampleRate, 48000);
+    assert.equal(v.playback.kind, 'loop');
+    assert.equal(v.playback.kind === 'loop' ? v.playback.startFrame : -1, 0);
+    assert.equal(v.playback.kind === 'loop' ? v.playback.endFrame : -1, 174720);
+    const oggBytes = fs.readFileSync(
+      path.join(loopBuilt.bundlePath, 'assets/game/game-assets', v.file),
+    );
+    const comments = readVorbisComments(oggBytes);
+    assert.equal(comments.LOOPSTART, '0');
+    assert.equal(comments.LOOPLENGTH, '174720');
+    const decoded = await decodeVorbis(oggBytes);
+    assert.equal(decoded.channels, v.channels);
+    assert.ok(decoded.samples.length > 0);
+  }
   console.log(
-    'audio packs: real WASM Vorbis decode, exact references, cold reproducibility, variant settings, empty PATH build and abort handling ok',
+    'audio packs: real WASM Vorbis decode, gapless loop comments, exact references, cold reproducibility, variant settings, empty PATH build and abort handling ok',
   );
 };
 main()

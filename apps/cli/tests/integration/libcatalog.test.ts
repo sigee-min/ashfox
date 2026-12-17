@@ -1,6 +1,6 @@
 'use strict';
 
-import { commandOutput } from './support/observecheck';
+import { commandOutput, pkgSpec } from './support/observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,17 +9,8 @@ import { BuildFailure, readSnapshot } from '@ashfox/asset-build';
 import { planWorkspaceExecution } from '../../../../packages/asset-build/src/node/entryPlan';
 import type { WorkspacePackage } from '@ashfox/engine-core';
 
-const modelPackage = (modules: WorkspacePackage['manifest']['modules'] = []): WorkspacePackage => ({
-  name: 'models',
-  root: 'assets/models',
-  manifest: {
-    format: 'ashfox-package',
-    version: 1,
-    entries: [{ name: 'probe', path: 'probe.ashfox' }],
-    modules,
-    dependencies: [],
-  },
-});
+const modelPackage = (modules: WorkspacePackage['manifest']['modules'] = []): WorkspacePackage =>
+  pkgSpec({ name: 'models', root: 'assets/models', entries: ['probe'], modules });
 
 const workspaceJson = (
   name: string,
@@ -169,17 +160,11 @@ const testCatalogInvalidEdges = async (temp: string): Promise<void> => {
 
   fs.unlinkSync(path.join(dir, 'assets/models/a.ashfox'));
   fs.unlinkSync(path.join(dir, 'assets/models/b.ashfox'));
-  const shared: WorkspacePackage = {
+  const shared: WorkspacePackage = pkgSpec({
     name: 'shared',
     root: 'assets/module',
-    manifest: {
-      format: 'ashfox-package',
-      version: 1,
-      entries: [],
-      modules: [{ subpath: './util', path: 'util.ashfox' }],
-      dependencies: [],
-    },
-  };
+    modules: [{ subpath: './util', path: 'util.ashfox' }],
+  });
   fs.writeFileSync(wsPath, workspaceJson('invalid-edges', [modelPackage(), shared]));
   write('assets/models/probe.ashfox', 'ashfox 1\nmodel probe { import "shared/util" as util; }\n');
   write(

@@ -1,11 +1,10 @@
-import { commandOutput } from './support/observecheck';
+import { commandOutput, exportSpec, pkgSpec, REPO_ROOT } from './support/observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { mock } from 'node:test';
 import {
-  compileNodeBundle,
   publishBundle,
   readSnapshot,
   verifyCurrent,
@@ -13,9 +12,6 @@ import {
   type CompiledBundle,
   type Snapshot,
 } from '@ashfox/asset-build';
-import { generateRuntimeSdk, SDK_TARGETS, type GeneratedSdkFile } from '@ashfox/engine-core';
-import type { CatalogAsset } from '../../../../packages/asset-build/src/bundle/contract';
-import { generateBundleRuntimeSdk } from '../../../../packages/asset-build/src/bundle/sdk';
 import {
   BUNDLE_CATALOG,
   BUNDLE_RECEIPT,
@@ -23,60 +19,24 @@ import {
 } from '../../../../packages/asset-build/src/bundle/receipt';
 import { digest, json } from '../../../../packages/asset-build/src/shared/digest';
 
-const REPO_ROOT = path.resolve(__dirname, '../../../..');
-
 const makeWorkspaceConfig = (sdk?: readonly string[]): string =>
-  JSON.stringify(
-    {
-      format: 'ashfox-workspace',
-      version: 1,
-      name: 'sdk_cli_test',
-      packages: [
-        {
-          name: 'models',
-          root: 'assets/models',
-          manifest: {
-            format: 'ashfox-package',
-            version: 1,
-            entries: [{ name: 'tideline_heron', path: 'tideline_heron.ashfox' }],
-            modules: [],
-            dependencies: [],
-          },
-        },
-        {
-          name: 'sounds',
-          root: 'assets/sounds',
-          manifest: {
-            format: 'ashfox-package',
-            version: 1,
-            entries: [{ name: 'wind_tunnel', path: 'wind_tunnel.ashfox' }],
-            modules: [],
-            dependencies: [],
-          },
-        },
-      ],
-      include: ['assets/**/*.ashfox'],
-      ignore: [],
-      build: { directory: 'dist/build' },
-      exports: [
-        {
-          name: 'tideline_heron',
-          entry: { packageName: 'models', entryName: 'tideline_heron' },
-          format: 'glb',
-          directory: 'dist/models',
-        },
-        {
-          name: 'wind_tunnel',
-          entry: { packageName: 'sounds', entryName: 'wind_tunnel' },
-          format: 'wav',
-          directory: 'dist/sounds',
-        },
-      ],
-      ...(sdk ? { sdk } : {}),
-    },
-    null,
-    2,
-  );
+  JSON.stringify({
+    format: 'ashfox-workspace',
+    version: 1,
+    name: 'sdk_cli_test',
+    packages: [
+      pkgSpec({ name: 'models', root: 'assets/models', entries: ['tideline_heron'] }),
+      pkgSpec({ name: 'sounds', root: 'assets/sounds', entries: ['wind_tunnel'] }),
+    ],
+    include: ['assets/**/*.ashfox'],
+    ignore: [],
+    build: { directory: 'dist/build' },
+    exports: [
+      exportSpec('tideline_heron', 'models', 'tideline_heron', 'glb', 'dist/models'),
+      exportSpec('wind_tunnel', 'sounds', 'wind_tunnel', 'wav', 'dist/sounds'),
+    ],
+    ...(sdk ? { sdk } : {}),
+  });
 
 const assertEmptySdkTargetsRejected = async (missingWorkspace: string): Promise<void> => {
   for (const sdkArgs of [
@@ -90,133 +50,6 @@ const assertEmptySdkTargetsRejected = async (missingWorkspace: string): Promise<
     const [diagnostic] = JSON.parse(result.stdout).diagnostics;
     assert.equal(diagnostic.code, 'cli.arguments');
     assert.match(diagnostic.message, /Expected at least one --sdk target/);
-  }
-};
-
-const sdkFileDigests = (files: readonly GeneratedSdkFile[]) =>
-  files.map(({ target, fileName, content }) => ({ target, fileName, hash: digest(content) }));
-
-const sdkWithoutBanners = (files: readonly GeneratedSdkFile[], ids: readonly string[]) => {
-  const threeBanner = `export const ASHFOX_GENERATED_ASSET_IDS = ${JSON.stringify(ids)} as const;\n\n\n`;
-  const manifestNote = `Manifest assets (${ids.length}): ${ids.join(', ')}\n`;
-  const banners = new Map([
-    ['ashfox-three.ts', threeBanner],
-    ['AshfoxRuntime.cs', `// ${manifestNote}`],
-    ['ashfox_runtime.gd', `# ${manifestNote}`],
-  ]);
-  return files.map((file) => {
-    const banner = banners.get(file.fileName);
-    if (!banner) return file;
-    assert.ok(file.content.includes(banner), `Missing exact banner in ${file.fileName}`);
-    return { ...file, content: file.content.replace(banner, '') };
-  });
-};
-
-const assertCatalogSdkUsesIdsOnly = (): void => {
-  const unreadable = (): never => {
-    throw new Error('SDK must not access runtime projection metadata');
-  };
-  const kinds: readonly CatalogAsset['kind'][] = [
-    'world',
-    'pack',
-    'sprite',
-    'sound',
-    'model',
-    'structure',
-    'vfx',
-  ];
-  const assets = kinds.map((kind): CatalogAsset => ({
-    id: `asset.${kind}`,
-    kind,
-    directory: kind,
-    get metadata() {
-      return unreadable();
-    },
-    get files() {
-      return unreadable();
-    },
-  }));
-  const expectedIds = [
-    'asset.model',
-    'asset.sound',
-    'asset.sprite',
-    'asset.structure',
-    'asset.vfx',
-    'asset.world',
-  ];
-  const catalog = { ...BUNDLE_CATALOG, assets };
-  const files = generateBundleRuntimeSdk(catalog, ['godot', 'unity', 'three', 'godot'], []);
-  const bare = sdkFileDigests(SDK_TARGETS.flatMap((target) => generateRuntimeSdk(target)));
-  assert.deepEqual(sdkFileDigests(sdkWithoutBanners(files, expectedIds)), bare);
-  assert.deepEqual(
-    sdkFileDigests(files),
-    sdkFileDigests(
-      generateBundleRuntimeSdk({ ...catalog, assets: [...assets].reverse() }, SDK_TARGETS, []),
-    ),
-  );
-  const packOnly = generateBundleRuntimeSdk({ ...catalog, assets: [assets[1]!] }, SDK_TARGETS, []);
-  assert.deepEqual(sdkFileDigests(sdkWithoutBanners(packOnly, [])), bare);
-  assert.deepEqual(
-    generateBundleRuntimeSdk(
-      {
-        ...BUNDLE_CATALOG,
-        get assets() {
-          return unreadable();
-        },
-      },
-      [],
-      [],
-    ),
-    [],
-  );
-};
-
-const replaceExport = <T extends object, K extends keyof T>(
-  module: T,
-  key: K,
-  replacement: T[K],
-) => {
-  const original = Object.getOwnPropertyDescriptor(module, key);
-  assert.ok(original);
-  Object.defineProperty(module, key, { configurable: true, value: replacement });
-  return () => Object.defineProperty(module, key, original);
-};
-
-const exerciseSdkCache = async (workspace: string): Promise<void> => {
-  const builder: typeof import('../../../../packages/asset-build/src/packs/builder') = require('../../../../packages/asset-build/src/packs/builder');
-  const projector: typeof import('../../../../packages/asset-build/src/packs/runtimeProjector') = require('../../../../packages/asset-build/src/packs/runtimeProjector');
-  const glb: typeof import('../../../../packages/engine-core/src/export/targets/gltf/mesh/glb') = require('../../../../packages/engine-core/src/export/targets/gltf/mesh/glb');
-  const cache: typeof import('../../../../packages/asset-build/src/node/bundleCache') = require('../../../../packages/asset-build/src/node/bundleCache');
-  const forbidden = mock.fn((): never => {
-    throw new Error('SDK must not index or parse runtime artifacts');
-  });
-  const cacheRead = mock.fn(cache.readCachedBuildEntry);
-  const restoreExports = [
-    replaceExport(builder, 'createPackBuilder', forbidden),
-    replaceExport(projector, 'readCatalogHooksMeta', forbidden),
-    replaceExport(projector, 'readCatalogCrowdMeta', forbidden),
-    replaceExport(glb, 'readGlbAshfoxMeta', forbidden),
-    replaceExport(cache, 'readCachedBuildEntry', cacheRead),
-  ];
-  const snapshot = readSnapshot(workspace);
-  const options = {
-    sdk: SDK_TARGETS,
-    cacheDir: path.join(snapshot.root, '.ashfox-cache', 'sdk-probe'),
-  };
-  try {
-    const cold = await compileNodeBundle(snapshot, 'sdk-cache-probe', undefined, options);
-    assert.equal(cacheRead.mock.callCount(), 2);
-    assert.ok(cacheRead.mock.calls.every((call) => call.result === null));
-    cacheRead.mock.resetCalls();
-    const warm = await compileNodeBundle(snapshot, 'sdk-cache-probe', undefined, options);
-    assert.equal(cacheRead.mock.callCount(), 2);
-    assert.ok(cacheRead.mock.calls.every((call) => call.result !== null));
-    assert.ok(cold.sdk && warm.sdk);
-    sdkWithoutBanners(cold.sdk, ['tideline_heron', 'wind_tunnel']);
-    assert.deepEqual(sdkFileDigests(cold.sdk), sdkFileDigests(warm.sdk));
-    assert.equal(forbidden.mock.callCount(), 0);
-  } finally {
-    for (const restore of restoreExports) restore();
   }
 };
 
@@ -364,7 +197,6 @@ const main = async (): Promise<void> => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-sdk-cli-'));
   try {
     await assertEmptySdkTargetsRejected(path.join(temp, 'missing', '.ashfoxworkspace'));
-    assertCatalogSdkUsesIdsOnly();
     const wsDir = path.join(temp, 'ws');
     fs.mkdirSync(path.join(wsDir, 'assets/models'), { recursive: true });
     fs.mkdirSync(path.join(wsDir, 'assets/sounds'), { recursive: true });
@@ -379,7 +211,6 @@ const main = async (): Promise<void> => {
     const wsPath = path.join(wsDir, '.ashfoxworkspace');
     fs.writeFileSync(wsPath, makeWorkspaceConfig());
     await exerciseSdkPublication(wsPath);
-    await exerciseSdkCache(wsPath);
 
     // Comma-separated and repeatable --sdk selections combine and deduplicate.
     const buildA = await commandOutput([

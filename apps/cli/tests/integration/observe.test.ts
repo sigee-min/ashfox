@@ -1,41 +1,29 @@
 'use strict';
-import { commandOutput, assertCheckError, checkOutput } from './support/observecheck';
+import {
+  APPLE_SHARED_MODULE,
+  APPLE_SPRITE_SOURCE,
+  assertCheckError,
+  checkOutput,
+  CLI_BIN,
+  commandOutput,
+  REPO_ROOT,
+} from './support/observecheck';
 import { runeBricksSource } from './support/runebricks';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
+import { mock } from 'node:test';
+import { BuildFailure } from '@ashfox/asset-build';
+import { ChromeRenderer } from '../../src/observe/chrome';
+import { MEDIA_LIMIT_BYTES, renderMedia } from '../../src/observe/operations';
+import { prepare, readObservationFileSnapshot } from '../../src/observe/prepare';
 
-const cli = path.join(__dirname, '../../dist/ashfox.cjs');
+const cli = CLI_BIN;
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-observe-test-'));
-const source = `ashfox 1
-sprite apple {
-  import "../module/shared.ashfox" as shared;
-  profile = item;
-  canvas = (128px, 128px);
-  ellipse body {
-    at = (64px, 72px); rx = 38px; ry = 34px;
-    material = shared.red_skin;
-    shade { form = round; model = glass; light = top_left; contrast = 2; specular = 2; }
-    grain soft { amount = 1; seed = 23; }
-  }
-  part stem_top { mask = shared.stem; material = shared.bark_wood; at = (56px, 24px); shade { form = cylinder; light = top_left; contrast = 2; axis = [(4px, 0px), (12px, 20px)]; } }
-  star shine { at = (48px, 54px); outer_r = 10px; inner_r = 3px; points = 4; material = shared.glint_gold; shade { form = flat; } }
-  outline rim { mode = sel_out; strength = 2; inner_rim = true; }
-}
-`;
-const shared = `ashfox 1
-module shared {
-  export resource red_skin : material { ramp { mode = auto; base = #c94040; preset = organic; } }
-  export resource bark_wood : material { ramp { mode = auto; base = #734b34; preset = wood; } }
-  export resource glint_gold : material { ramp { mode = auto; base = #fff5e6; preset = warm; } }
-  export resource stem : mask {
-    size = (16px, 20px);
-    capsule body { from = (8px, 16px); to = (11px, 3px); radius = 3.2px; r2 = 2.5px; }
-  }
-}
-`;
+const source = APPLE_SPRITE_SOURCE;
+const shared = APPLE_SHARED_MODULE;
 const input = {
   source,
   name: 'sprites/apple.ashfox',
@@ -474,8 +462,64 @@ async function main() {
   );
   assert.ok(fs.existsSync(path.join(jbDir, 'pack.mcmeta')));
   assert.ok(jbModel.elements.length > 0);
-  console.log('5-verb check/build/render hardcut, declared multi-outputs, and retired flags pass');
+  await verifyMediaBudget();
+  console.log(
+    '5-verb check/build/render hardcut, declared multi-outputs, media budget & retired flags pass',
+  );
 }
+
+const verifyMediaBudget = async (): Promise<void> => {
+  const asset = prepare(
+    readObservationFileSnapshot(
+      path.join(REPO_ROOT, 'docs/showcase/assets/sprites/seed_pouch.ashfox'),
+    ),
+    { previewViews: ['default'] },
+  );
+  const renderer = new ChromeRenderer();
+  mock.method(renderer, 'start', async () => {});
+  let reply: unknown;
+  mock.method(renderer, 'evaluate', async (expression: string) =>
+    expression.startsWith('AshfoxObserver.capture(') ? reply : undefined,
+  );
+  const signal = new AbortController().signal;
+  const render = () => renderMedia(asset, 'default', renderer, signal);
+  const limit = MEDIA_LIMIT_BYTES;
+  assert.equal(limit, 32 * 1024 * 1024);
+  const prefix = 'AAAA'.repeat((limit - 2) / 3);
+  const atLimit = prefix + 'AAE=';
+  const overLimit = prefix + 'AAEA';
+  assert.equal(atLimit.length, overLimit.length);
+  let decodeCalls = 0;
+  const bufferFrom = Buffer.from;
+  Buffer.from = new Proxy(bufferFrom, {
+    apply(target, thisArg, args) {
+      if (args[1] === 'base64') decodeCalls++;
+      return Reflect.apply(target, thisArg, args);
+    },
+  });
+  try {
+    reply = { mime: 'image/png', data: atLimit };
+    const accepted = await render();
+    assert.equal(accepted.mime, 'image/png');
+    assert.equal(accepted.bytes.length, limit);
+    assert.equal(accepted.bytes[limit - 1], 1);
+    assert.equal(decodeCalls, 1);
+    reply = { mime: 'image/png', data: overLimit };
+    await assert.rejects(
+      render,
+      (error: unknown) => error instanceof BuildFailure && error.code === 'observe.budget',
+    );
+    assert.equal(decodeCalls, 1, 'over-budget media must be rejected before decoding');
+    reply = { mime: 'image/png', data: [0, 1, 2] };
+    await assert.rejects(
+      render,
+      (error: unknown) => error instanceof BuildFailure && error.code === 'capture.render',
+    );
+    assert.equal(decodeCalls, 1, 'malformed media must be rejected before decoding');
+  } finally {
+    Buffer.from = bufferFrom;
+  }
+};
 main()
   .finally(() => fs.rmSync(temp, { recursive: true, force: true }))
   .catch((error) => {

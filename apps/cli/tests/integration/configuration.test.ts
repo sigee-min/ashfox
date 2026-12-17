@@ -1,11 +1,11 @@
 'use strict';
-import { commandOutput } from './support/observecheck';
+import { CLI_BIN, commandOutput } from './support/observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
-const cli = path.join(__dirname, '../../dist/ashfox.cjs');
+const cli = CLI_BIN;
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-config-'));
 const folder = "Mira's Game – Jo’s Edition";
 const root = path.join(temp, folder);

@@ -3,9 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { spawnSync } from 'node:child_process';
+import { CLI_BIN, commandOutput, REPO_ROOT, runCliBin, writeFiles } from './support/observecheck';
 import { mock } from 'node:test';
-import { commandOutput } from './support/observecheck';
 import { waitForMeshoptEncoder } from '@ashfox/engine-core';
 import { readSingleSnapshot, readSnapshot, verifyCurrent } from '@ashfox/asset-build';
 import {
@@ -13,7 +12,7 @@ import {
   virtualLibraryLogicalPath,
 } from '../../../../packages/engine-core/src/project/stdlib/resolve';
 
-const root = path.resolve(__dirname, '../../../..');
+const root = REPO_ROOT;
 const implicitPaths = [STD_INDEX, 'std/core/camera/presets', 'std/core/look/presets'].map(
   virtualLibraryLogicalPath,
 );
@@ -23,14 +22,7 @@ const implicitSources = Object.fromEntries(
     fs.readFileSync(path.join(root, 'packages', file), 'utf8').replace(/\r\n/g, '\n'),
   ]),
 );
-
-const writeSources = (directory: string, sources: Readonly<Record<string, string>>): void => {
-  for (const [relative, source] of Object.entries(sources)) {
-    const file = path.join(directory, relative);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, source);
-  }
-};
+const writeSources = writeFiles;
 
 const diamondSources: Readonly<Record<string, string>> = {
   'entry.ashfox':
@@ -178,9 +170,8 @@ const verifyCachedDepthLimit = (directory: string): void => {
 };
 
 const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-standalone-'));
-const executable = path.join(__dirname, '../../dist/ashfox.cjs');
-const binary = (...args: string[]) =>
-  spawnSync(process.execPath, [executable, ...args], { encoding: 'utf8', timeout: 120000 });
+const executable = CLI_BIN;
+const binary = (...args: string[]) => runCliBin(args);
 const run = (command: string, input: string) => {
   const result = binary(command, input, '--json');
   assert.equal(result.signal, null, result.stderr);

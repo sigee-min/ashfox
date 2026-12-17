@@ -1,38 +1,58 @@
-import { commandOutput, runJson } from './support/observecheck';
-import { assertWorldPng } from './support/worldframe';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { isPngBytes, writeGreenvaleWorkspace } from './support/greenvale';
+import { commandOutput, runJson, withTempDir } from './support/observecheck';
+import { assertWorldPng } from './support/worldframe';
 
-// World CLI docs, check, the top_wide render and invalid previews.
-const runTests = async (): Promise<void> => {
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-world-cli-'));
-  try {
+const runTests = (): Promise<void> =>
+  withTempDir('ashfox-world-cli-', async (temp) => {
     const docsRes = await runJson('docs', 'world', '--json');
     assert.equal(docsRes.ok, true);
     assert.equal(docsRes.result.topic, 'world');
 
     const worldPath = writeGreenvaleWorkspace(temp);
-
     const checkRes = await runJson('check', worldPath, '--json', '--no-cache');
     assert.equal(checkRes.ok, true);
     assert.equal(checkRes.result.kind, 'world');
     assert.equal(checkRes.result.stats.chunks, 4);
     assert.equal(checkRes.result.audit.passed, true);
 
-    const widePng = path.join(temp, 'top-wide.png');
-    const wide = await commandOutput(
-      ['render', worldPath, '--view', 'top_wide', '--output', widePng],
-      { timeout: 300000 },
-    );
-    assert.equal(wide.status, 0, wide.stdout + wide.stderr);
-    const wideBytes = fs.readFileSync(widePng);
-    assertWorldPng(wideBytes, 320, 200, 'top_wide');
-    assert.ok(isPngBytes(wideBytes));
-    assert.equal(wideBytes.readUInt32BE(16), 320);
-    assert.equal(wideBytes.readUInt32BE(20), 200);
+    const frame = async (
+      args: readonly string[],
+      label: string,
+      width?: number,
+      height?: number,
+    ) => {
+      const out = path.join(temp, `${label}.png`);
+      const res = await commandOutput(['render', worldPath, ...args, '--output', out], {
+        timeout: 300000,
+      });
+      assert.equal(res.status, 0, res.stdout + res.stderr);
+      const bytes = fs.readFileSync(out);
+      assert.ok(isPngBytes(bytes));
+      const w = width ?? bytes.readUInt32BE(16);
+      const h = height ?? bytes.readUInt32BE(20);
+      assertWorldPng(bytes, w, h, label);
+      if (width !== undefined && height !== undefined) {
+        assert.deepEqual([bytes.readUInt32BE(16), bytes.readUInt32BE(20)], [width, height], label);
+      }
+      return bytes;
+    };
+
+    await frame([], 'top');
+    await frame(['--view', 'top_wide'], 'top_wide', 320, 200);
+    for (const [a, b, w, h] of [
+      ['perspective', 'rear', 320, 200],
+      ['front_view', 'back_view', 160, 100],
+    ] as const) {
+      const [left, right] = await Promise.all([
+        frame(['--view', a], a, w, h),
+        frame(['--view', b], b, w, h),
+      ]);
+      assert.ok(!left.equals(right), `${a} and ${b} must render distinct frames`);
+    }
+    await frame(['--view', 'trans_view'], 'trans_view', 160, 100);
 
     for (const [name, preview, diagnostic] of [
       ['gif', 'anim { kind = gif; camera = perspective; }', /gif/i],
@@ -40,28 +60,19 @@ const runTests = async (): Promise<void> => {
       ['bg', 'chk { background = checker; }', /checker/i],
       ['wet', 'soaked { weather = rain; wetness = 1.5; }', /wetness out of range/],
     ] as const) {
-      const file = path.join(temp, 'assets/worlds', 'bad-' + name + '.ashfox');
+      const file = path.join(temp, 'assets/worlds', `bad-${name}.ashfox`);
       fs.writeFileSync(
         file,
-        'ashfox 1\nworld bad_' +
-          name +
-          ' { terrain { size = 64u; chunk_size = 64u; seed = 1; } preview ' +
-          preview +
-          ' region core { landform = continent; at = (0, 0); radius = 32; elevation = 12; climate = temperate; } }',
+        `ashfox 1\nworld bad_${name} { terrain { size = 64u; chunk_size = 64u; seed = 1; } preview ${preview} region core { landform = continent; at = (0, 0); radius = 32; elevation = 12; climate = temperate; } }`,
       );
       const bad = await commandOutput(['check', file, '--json', '--no-cache'], { timeout: 300000 });
       assert.notEqual(bad.status, 0);
       assert.match(bad.stdout + bad.stderr, diagnostic);
     }
-  } finally {
-    fs.rmSync(temp, { recursive: true, force: true });
-  }
-};
+  });
 
 runTests()
-  .then(() => {
-    console.log('world cli tests ok');
-  })
+  .then(() => console.log('world cli tests ok'))
   .catch((error) => {
     console.error(error);
     process.exitCode = 1;

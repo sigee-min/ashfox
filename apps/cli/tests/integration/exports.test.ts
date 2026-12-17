@@ -1,5 +1,13 @@
 'use strict';
-import { workspaceReport, success } from './support/observecheck';
+import {
+  APPLE_SHARED_MODULE,
+  exportSpec,
+  pkgSpec,
+  success,
+  withTempDir,
+  workspaceReport,
+  writeWorkspace,
+} from './support/observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -15,38 +23,17 @@ const config = {
   version: 1,
   name: 'many-items',
   packages: [
-    {
-      name: 'items',
-      root: 'assets/sprites',
-      manifest: {
-        format: 'ashfox-package',
-        version: 1,
-        entries: names.map((name) => ({ name, path: name + '.ashfox' })),
-        modules: [],
-        dependencies: [],
-      },
-    },
-    {
+    pkgSpec({ name: 'items', root: 'assets/sprites', entries: names }),
+    pkgSpec({
       name: 'shared_modules',
       root: 'assets/module',
-      manifest: {
-        format: 'ashfox-package',
-        version: 1,
-        entries: [],
-        modules: [{ subpath: './shared', path: 'shared.ashfox' }],
-        dependencies: [],
-      },
-    },
+      modules: [{ subpath: './shared', path: 'shared.ashfox' }],
+    }),
   ],
   include: ['assets/**/*.ashfox'],
   ignore: [],
   build: { directory: 'dist/build' },
-  exports: names.map((name) => ({
-    name,
-    entry: { packageName: 'items', entryName: name },
-    format: 'png',
-    directory: 'dist/' + name,
-  })),
+  exports: names.map((name) => exportSpec(name, 'items', name, 'png', `dist/${name}`)),
   packs: [
     {
       name: 'game',
@@ -84,20 +71,7 @@ void (async () => {
   try {
     fs.mkdirSync(path.join(temp, 'assets/sprites'), { recursive: true });
     fs.mkdirSync(path.join(temp, 'assets/module'), { recursive: true });
-    fs.writeFileSync(
-      path.join(temp, 'assets/module/shared.ashfox'),
-      `ashfox 1
-module shared {
-  export resource red_skin : material { ramp { mode = auto; base = #c94040; preset = organic; } }
-  export resource bark_wood : material { ramp { mode = auto; base = #734b34; preset = wood; } }
-  export resource glint_gold : material { ramp { mode = auto; base = #fff5e6; preset = warm; } }
-  export resource stem : mask {
-    size = (16px, 20px);
-    capsule body { from = (8px, 16px); to = (11px, 3px); radius = 3.2px; r2 = 2.5px; }
-  }
-}
-`,
-    );
+    fs.writeFileSync(path.join(temp, 'assets/module/shared.ashfox'), APPLE_SHARED_MODULE);
     const source = `ashfox 1
 sprite apple {
   import "../module/shared.ashfox" as shared;
@@ -180,8 +154,66 @@ sprite apple {
     write(invalid);
     assert.equal((await workspaceReport('build', configPath)).ok, false);
     assert.deepEqual(fs.readFileSync(pointer), previous);
+
+    // ui_9slice .sprite.json delivery and non-9slice omission.
+    await withTempDir('ashfox-9slice-', async (sliceDir) => {
+      const sliceCfg = writeWorkspace(sliceDir, {
+        name: 'nine-slice-test',
+        packages: [
+          pkgSpec({ name: 'ui_pack', root: 'assets/sprites', entries: ['ui_panel', 'plain_item'] }),
+        ],
+        exports: [
+          {
+            name: 'ui_panel',
+            entry: { packageName: 'ui_pack', entryName: 'ui_panel' },
+            format: 'png',
+            directory: 'dist/ui_panel',
+          },
+          {
+            name: 'plain_item',
+            entry: { packageName: 'ui_pack', entryName: 'plain_item' },
+            format: 'png',
+            directory: 'dist/plain_item',
+          },
+        ],
+        files: {
+          'assets/sprites/ui_panel.ashfox': `ashfox 1
+sprite ui_panel {
+  import "std/sprite/ui/panel" as ui;
+  profile = ui_9slice; canvas = (128px, 128px); slice = (24px, 24px, 24px, 24px);
+  rect outer { at = (4px, 4px); size = (120px, 120px); radius = 8px; material = ui.scifi_bezel; shade { form = bevel; model = ui_9slice; light = top_left; contrast = 2; bevel_width = 10px; axis = [(4px, 4px), (124px, 124px)]; } }
+  rect inner { at = (16px, 16px); size = (96px, 96px); radius = 4px; material = ui.scifi_slate; shade { form = flat; } }
+  circle rivet { at = (12px, 12px); radius = 4px; material = ui.hud_cyan; shade { form = round; model = emboss; light = top_left; contrast = 2; specular = 2; } mirror = xy; }
+  outline edge { mode = sel_out; strength = 2; inner_rim = true; }
+}`,
+          'assets/sprites/plain_item.ashfox': `ashfox 1
+sprite plain_item {
+  import "std/sprite/item/potion" as pot;
+  profile = item; canvas = (128px, 128px);
+  capsule stopper { from = (64px, 16px); to = (64px, 28px); radius = 9px; r2 = 7px; material = pot.cork_wood; shade { form = cylinder; light = top_left; contrast = 2; } }
+  rect neck { at = (51px, 26px); size = (26px, 22px); radius = 4px; material = pot.bottle_glass; shade { form = cylinder; model = glass; light = top_left; contrast = 2; specular = 2; axis = [(64px, 26px), (64px, 48px)]; } }
+  ellipse body { at = (64px, 78px); rx = 38px; ry = 34px; material = pot.bottle_glass; shade { form = round; model = glass; light = top_left; contrast = 2; specular = 2; } }
+  rect elixir { at = (20px, 74px); size = (88px, 44px); material = pot.health_ruby; shade { form = round; model = glass; light = top_left; contrast = 2; specular = 1; } grain soft { amount = 1; seed = 5; } clip_to = body; inset = 5.5px; }
+  arc spec { at = (64px, 78px); radius = 28px; thickness = 3px; start_deg = 200; end_deg = 250; cap = round; material = pot.silver_collar; shade { form = flat; } clip_to = body; inset = 4px; }
+  outline edge { mode = sel_out; strength = 2; inner_rim = true; }
+}`,
+        },
+      });
+      const sliceBuilt = success(await workspaceReport('build', sliceCfg));
+      const exportDir = (id: string): string =>
+        sliceBuilt.exports.find((e: { id: string }) => e.id === id).directory;
+      const panelMeta = path.join(exportDir('ui_panel'), 'ui_panel.sprite.json');
+      assert.equal(fs.existsSync(panelMeta), true);
+      assert.deepEqual(JSON.parse(fs.readFileSync(panelMeta, 'utf8')), {
+        nineSlice: { left: 24, right: 24, top: 24, bottom: 24 },
+      });
+      assert.equal(
+        fs.existsSync(path.join(exportDir('plain_item'), 'plain_item.sprite.json')),
+        false,
+      );
+    });
     console.log(
-      'workspace exports: 129 native entries, PNGs, Minecraft/game bindings, runtime verification, repeatability and late invalid records pass',
+      'workspace exports: 129 native entries, PNGs, ui_9slice, Minecraft/game bindings, runtime verification, repeatability and late invalid records pass',
     );
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });

@@ -1,16 +1,14 @@
 // Shared harness for the runtime SDK real-product tests: a CLI build of showcase sources into a
 // game pack, the generated three.js SDK with the real GLTFLoader, and the Unity C# field reader.
-import { commandOutput } from './observecheck';
+import { commandOutput, REPO_ROOT, withTempDir } from './observecheck';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 
 import { createRequire } from 'node:module';
 import ts from 'typescript';
 import { materializeShowcaseSlice, type EntryKey } from './showcaseslice';
 
-const REPO_ROOT = path.resolve(__dirname, '../../../../..');
 const repoRequire = createRequire(path.join(REPO_ROOT, 'package.json'));
 // The ESM build is the instance GLTFLoader imports; the SDK must share it.
 export const THREE = repoRequire(path.join(REPO_ROOT, 'node_modules/three/build/three.module.js'));
@@ -156,10 +154,9 @@ export const withRealPack = async (
     | { readonly materialize: (dir: string) => string }
   ),
   check: (packDir: string, sdkDir: string, manifest: any) => Promise<void> | void,
-): Promise<void> => {
-  const { assets } = pack;
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-sdk-real-'));
-  try {
+): Promise<void> =>
+  withTempDir('ashfox-sdk-real-', async (temp) => {
+    const { assets } = pack;
     const wsDir = path.join(temp, 'ws');
     const sourcePath =
       'materialize' in pack
@@ -175,7 +172,4 @@ export const withRealPack = async (
       expectedPackAssetKeys(packDir, manifest, assets),
     );
     await check(packDir, path.join(wsDir, 'dist/build/sdk'), manifest);
-  } finally {
-    fs.rmSync(temp, { recursive: true, force: true });
-  }
-};
+  });
