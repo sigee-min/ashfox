@@ -10,7 +10,9 @@ import path from 'node:path';
 import { decodePngBytesRgba, waitForMeshoptEncoder } from '@ashfox/engine-core';
 import { LOOK_QUALITY_TIERS } from '@ashfox/engine-core/exports/worldSdk';
 import { build, type BuildOptions } from 'esbuild';
+import { NeutralToneMapping, SRGBColorSpace } from 'three';
 import { deriveTimeStages } from '../../../../packages/engine-core/src/compiler/world/atmoLook';
+import { gradeTint } from '../../../../packages/library/sdk/spec/grade';
 import { captureWorldState } from '../../../../packages/render-core/src/captureStages';
 import { presetLook } from '../../src/observe/studioLook';
 import { validateSinglePreview } from '../../../../packages/engine-core/src/project/directory/previewDecl';
@@ -118,8 +120,7 @@ function checkDeclarations(): void {
 
 // Observe the actual SDK draw state without changing the renderer or the requested tier.
 const probe = `
-import { Material } from 'three';
-import { getActiveWorldPostLook } from '../../../../packages/library/sdk/three/core/worldAtmo';
+import { FogExp2, Material } from 'three';
 import { load as loadWorld, capture } from '@ashfox/render-core/observation/browser';
 export { capture };
 let frame;
@@ -130,6 +131,7 @@ export function stages() {
   return { atmosphereProfile, defaultStage, timeStages };
 }
 let disposed = 0;
+const trackedSkies = new WeakSet();
 const renderers = new Set();
 export function load(payload) {
   state = undefined;
@@ -142,23 +144,38 @@ export function report() { return { ...frame, disposed, renderers: renderers.siz
 const before = Material.prototype.onBeforeRender;
 Material.prototype.onBeforeRender = function(renderer, scene, ...args) {
   before.call(this, renderer, scene, ...args);
+  if (this.userData?.__ashfoxAerialBound) {
+    frame.shadowFilter = this.defines?.ASHFOX_CSM_PCSS ? 'pcss' : 'pcf';
+  }
+  if (this.name === 'world_sky') {
+    frame.clouds = this.uniforms.uCloudLayers.value;
+    frame.gradeCool = this.uniforms.uGradeCool.value.toArray();
+    frame.gradeWarm = this.uniforms.uGradeWarm.value.toArray();
+    if (!trackedSkies.has(this)) {
+      trackedSkies.add(this);
+      this.addEventListener('dispose', () => disposed++);
+    }
+  }
   if (this.uniforms?.uWaterCausticOctaves) {
     const owner = scene.userData?.__ashfoxOwnerScene ?? scene;
     renderers.add(renderer);
-    frame.active = getActiveWorldPostLook(owner)?.atmosphere?.preset;
-    frame.activeStage = owner.userData.__ashfoxStage;
     const world = owner.children.find(group => group.userData.worldMeta);
     state = world.userData.worldMeta.worldState;
+    frame.active = world.userData.worldMeta.atmosphere?.preset;
+    frame.activeStage = owner.userData.__ashfoxStage;
     frame.urbanStageLighting = state.urbanStageLighting;
     frame.water = this.uniforms.uWaterCausticOctaves.value;
     frame.shadows = owner.children.flatMap(group => group.children).filter(light => light.isDirectionalLight && light.castShadow)
       .map(light => light.shadow.mapSize.x);
-  }
-  if (this.name === 'AshfoxSsr') {
-    const target = renderer.getRenderTarget();
-    frame.ssr = [target.width, target.height];
-    frame.iterations = this.defines.SSR_ITERATIONS;
-    target.addEventListener('dispose', () => disposed++);
+    frame.toneMapping = renderer.toneMapping;
+    frame.outputColorSpace = renderer.outputColorSpace;
+    frame.exposure = renderer.toneMappingExposure;
+    frame.drawSize = [renderer.domElement.width, renderer.domElement.height];
+    const aerial = owner.userData.__ashfoxAerial;
+    frame.fogMatchesAerial =
+      owner.fog instanceof FogExp2 &&
+      owner.fog.density > 0 &&
+      owner.fog.density === aerial?.uAerialFogDensity?.value;
   }
 };`;
 
@@ -228,8 +245,34 @@ async function verifyShots(file: string, browser: ChromeRenderer): Promise<strin
         timeStages: deriveTimeStages(expected),
       });
     }
-    const preset: string =
-      name === 'sunset' || name === 'flags' ? 'golden_hour' : asset.worldView.world.look.preset;
+    const expectedLook: ReturnType<typeof presetLook> =
+      name === 'sunset' || name === 'flags'
+        ? presetLook('golden_hour')
+        : asset.worldView.world.look;
+    const preset: string = expectedLook.preset;
+    const previewDecl = (name === 'flags' ? flags.declarations : asset.declarations).previews.find(
+      (p) => p.name === name,
+    )!;
+    const expectedExposure =
+      2 ** (previewDecl.resolvedCamera?.exposure.targetEv ?? expectedLook.exposureEv);
+    const cool = { r: 1, g: 1, b: 1 };
+    const warm = { r: 1, g: 1, b: 1 };
+    gradeTint(
+      {
+        r: expectedLook.grade.coolRgb[0],
+        g: expectedLook.grade.coolRgb[1],
+        b: expectedLook.grade.coolRgb[2],
+      },
+      cool,
+    );
+    gradeTint(
+      {
+        r: expectedLook.grade.warmRgb[0],
+        g: expectedLook.grade.warmRgb[1],
+        b: expectedLook.grade.warmRgb[2],
+      },
+      warm,
+    );
     assert.deepEqual(await browser.evaluate('AshfoxObserver.report()'), {
       stage: 'golden_hour',
       activeStage: 'golden_hour',
@@ -241,8 +284,15 @@ async function verifyShots(file: string, browser: ChromeRenderer): Promise<strin
       fov: 52,
       water: spec.waterCausticOctaves,
       shadows: Array(spec.csmCascades).fill(spec.csmMapSize),
-      ssr: [Math.floor(99 * spec.ssrScale), Math.floor(67 * spec.ssrScale)],
-      iterations: spec.ssrMaxIterations,
+      shadowFilter: spec.shadowFilter,
+      clouds: spec.cloudLayers,
+      gradeCool: [cool.r, cool.g, cool.b],
+      gradeWarm: [warm.r, warm.g, warm.b],
+      toneMapping: NeutralToneMapping,
+      outputColorSpace: SRGBColorSpace,
+      exposure: expectedExposure,
+      drawSize: [99, 67],
+      fogMatchesAerial: true,
       disposed: Math.min(i, 2),
       renderers: 1,
     });
