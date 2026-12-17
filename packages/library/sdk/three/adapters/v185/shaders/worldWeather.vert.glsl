@@ -223,6 +223,9 @@ void main() {
     occ = texture2D(uOcclusionMap, occUv);
   }
   float edgeFade = ashfoxWeatherFade(rel, uVolumeSize, occ, uOcclusionRange, localCenter.y);
+  if (occ.a > 0.5) {
+    edgeFade *= ashfoxDepthFade(localCenter.y - ashfoxWeatherHeight(occ, uOcclusionRange), uSoftFade);
+  }
   if (edgeFade <= 0.0) {
     collapseWeatherVertex();
     return;
@@ -230,11 +233,12 @@ void main() {
 
   vec3 worldPos = worldCenter + halfX * corner.x + halfY * corner.y;
 
+  vec4 mvPosition = viewMatrix * vec4(worldPos, 1.0);
+  float camFade = ashfoxDepthFade(-mvPosition.z - 0.35, max(uSoftFade * 2.0, 0.4));
   vCorner = corner;
   vColor = uColor;
-  vAlpha = uAlpha * edgeFade * clamp(uIntensity, 0.0, 1.0);
+  vAlpha = uAlpha * edgeFade * camFade * clamp(uIntensity, 0.0, 1.0);
   vPhase = seed.w;
-  vec4 mvPosition = viewMatrix * vec4(worldPos, 1.0);
   gl_Position = projectionMatrix * mvPosition;
   #include <fog_vertex>
 }

@@ -12,6 +12,7 @@ uniform float uMieHalo;
 uniform float uAlpenglow;
 uniform vec3 uGradeCool;
 uniform vec3 uGradeWarm;
+uniform float uRainHaze;
 uniform float uAshfoxUnderwater;
 uniform vec3 uAshfoxUnderwaterTint;
 varying vec3 vDir;
@@ -248,6 +249,12 @@ void main() {
   col += ashfoxEvalSunDisc(dir, uSunDir, uSunColor);
   float skyLuma = clamp(dot(col, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
   col *= mix(uGradeCool, uGradeWarm, skyLuma);
+  if (uRainHaze > 0.001) {
+    float hazeLuma = dot(uHaze, vec3(0.2126, 0.7152, 0.0722));
+    vec3 mistCol = mix(uHaze, vec3(hazeLuma), 0.55) * 1.12;
+    float band = exp(-max(h, 0.0) * 5.0);
+    col = mix(col, mistCol, clamp(uRainHaze * 0.62 * band, 0.0, 0.75));
+  }
   if (uAshfoxUnderwater > 0.001) {
     col = mix(col, uAshfoxUnderwaterTint * 1.35, clamp(uAshfoxUnderwater * 0.92, 0.0, 0.92));
   }
