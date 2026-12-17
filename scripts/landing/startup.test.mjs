@@ -4,13 +4,15 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import chrome from '../shared/chrome.js';
 import staticServer from '../shared/staticServer.js';
 import { buildBaseStaticAssets } from '../../apps/site/scripts/build/assets.mjs';
 import { localeRegistry } from '../../apps/site/src/locales.mjs';
 import { renderAssetsPage } from '../../apps/site/src/templates/assets.mjs';
-import { repoRoot } from './leaseDom.mjs';
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 const siteSrc = path.join(repoRoot, 'apps/site/src');
 // Run outside the Studio document: its load/DOMContentLoaded events may never fire.
@@ -90,7 +92,10 @@ const checkStalledViewerPages = async (waitFor) => {
 
 const buildPages = async (outputRoot) => {
   await mkdir(path.join(outputRoot, 'static'));
-  const assets = await buildBaseStaticAssets({ sourceRoot: siteSrc, outputRoot });
+  const assets = await buildBaseStaticAssets({
+    sourceRoot: siteSrc,
+    outputRoot,
+  });
   assets.studioJs = '/static/studio-test.js';
   await build({
     entryPoints: [path.join(siteSrc, 'studio/index.js')],
@@ -153,7 +158,10 @@ const createFixture = (pages, outputRoot) => {
             '<script>frameElement.dispatchEvent(new Event("studio-document"))</script>',
         );
     } else {
-      staticServer.serveStaticFile(request, response, { rootDir: outputRoot, pathname });
+      staticServer.serveStaticFile(request, response, {
+        rootDir: outputRoot,
+        pathname,
+      });
     }
   });
   return { server, verdict, held, requests };

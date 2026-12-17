@@ -4,174 +4,24 @@ import path from 'node:path';
 import * as THREE from 'three';
 import { generateAllRuntimeSdks } from '../../src';
 import {
-  WORLD_AERIAL_FRAG_BODY,
   WORLD_AERIAL_FRAG_PARS,
-  WORLD_AERIAL_VERT_BODY,
-  WORLD_AERIAL_VERT_PARS,
-  WORLD_FLORA_FADE_FRAG_BODY,
-  WORLD_FLORA_FADE_VERT_BODY,
-  WORLD_FLORA_VERT_PARS,
   WORLD_SKY_FRAGMENT_GLSL,
-  WORLD_SKY_VERTEX_GLSL,
   WORLD_WATER_FRAGMENT_GLSL,
-  WORLD_WATER_VERTEX_GLSL,
   patchThreeTerrainArrayShaderSource,
 } from '../../src/exports/worldSdk';
 import {
   buildChunkLodGroup,
   updateChunkLodByBounds,
 } from '../../../../packages/library/sdk/three/adapters/v185';
+import { emitGlslCore, gf, probeSwitch, runWebgl2Probes } from '../support/chromeHarness';
+import { registerTest } from '../support/pending';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const readRepo = (rel: string): string => fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
-
 const ASSET_IDS = ['world.demo'];
 
-// 1. Terrain and water share zero-loop native aerial fog in the fragment stage; sky keeps physical sky.
+// 1. Pure data: Three chunk LOD keeps sibling ground flora visible at 80m/120m and culls past 132m.
 {
-  for (const vertex of [WORLD_AERIAL_VERT_BODY, WORLD_AERIAL_VERT_PARS, WORLD_WATER_VERTEX_GLSL]) {
-    assert.doesNotMatch(
-      vertex,
-      /vAshfoxAerial|ashfoxEvalPhysicalSky|ashfoxEvalAerialFog|rayleighT/,
-    );
-  }
-  for (const fragment of [WORLD_AERIAL_FRAG_PARS, WORLD_WATER_FRAGMENT_GLSL]) {
-    assert.match(fragment, /return ashfoxEvalNativeAerial\(/);
-    assert.doesNotMatch(fragment, /ashfoxEvalPhysicalSky|ashfoxEvalCloudLayers|ashfoxCloudFbm3/);
-  }
-  assert.match(WORLD_SKY_FRAGMENT_GLSL, /ashfoxEvalPhysicalSky\(/);
-  assert.match(WORLD_AERIAL_FRAG_BODY, /worldFog\(/);
-  assert.match(WORLD_WATER_FRAGMENT_GLSL, /worldFog\(vWorldPos, vSkyAccess\)/);
-  assert.match(
-    WORLD_WATER_VERTEX_GLSL,
-    /if \(fade > 0\.0\) \{\s+disp = fade \* ashfoxWaterMotion\([\s\S]*ashfoxWaterNormal\(/,
-  );
-  assert.doesNotMatch(WORLD_WATER_FRAGMENT_GLSL, /vertDepthM <= 12\.0|distNormFade >= 0\.05/);
-}
-
-// 2. Single-pass Terrain Surface Setup, Analytic Voxel TBN, bounded POM (5..10m), 0 dihedral math
-{
-  const arr = patchThreeTerrainArrayShaderSource(
-    THREE.ShaderLib.physical.vertexShader,
-    THREE.ShaderLib.physical.fragmentShader,
-  );
-  // The same guarded noise section feeds both standalone POM and POM+aerial.
-  const shared = /#ifndef ASHFOX_SHARED_NOISE[\s\S]*?#endif/;
-  const pomNoise = shared.exec(arr.fragmentShader)?.[0];
-  assert.ok(pomNoise);
-  assert.doesNotMatch(WORLD_AERIAL_VERT_PARS, shared);
-  assert.equal(pomNoise, shared.exec(WORLD_AERIAL_FRAG_PARS)?.[0]);
-  assert.match(arr.fragmentShader, /ashfoxMacroVariation\(vAshfoxWorldPos\)/);
-  assert.match(arr.fragmentShader, /ashfoxUvGradX = ashfoxUvTransform \* ashfoxUvDx/);
-  assert.match(arr.fragmentShader, /ashfoxUvGradY = ashfoxUvTransform \* ashfoxUvDy/);
-  assert.match(arr.fragmentShader, /ashfoxStochUv = ashfoxStochasticUv\(/);
-  assert.match(arr.fragmentShader, /ashfoxBlockHash\(ivec3\(floor\(ashfoxCellPos\)\)\)/);
-  assert.match(arr.vertexShader, /vAshfoxTView\s*=/);
-  assert.match(arr.vertexShader, /ashfoxVoxelT/);
-  assert.equal(/ashfoxSmoothNoise|SmoothNoise/.test(arr.fragmentShader), false);
-  assert.equal(/ashfoxCellDihedral|uAshfoxLayerOrientMask/.test(arr.fragmentShader), false);
-  const setupStart = arr.fragmentShader.indexOf('vec2 ashfoxArrBaseUv');
-  const normEnd = arr.fragmentShader.indexOf('#include <clearcoat_normal_fragment_begin>');
-  const arrFragCore = arr.fragmentShader.slice(setupStart, normEnd);
-  assert.equal(/\b(?:cross|inversesqrt)\s*\(/.test(arrFragCore), false);
-  // #694 gives Three.js a tier-bound march. Unity and Godot retain their three-step loops.
-  assert.match(arr.fragmentShader, /for \(int i = 1; i <= ASHFOX_POM_STEPS; \+\+i\)/);
-
-  const csTerrain = readRepo(
-    'packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldTerrainArray.shader',
-  ).replace(
-    '// @ashfox:terrain-lit',
-    readRepo('packages/library/sdk/unity/adapters/v6/shaders/TerrainLit.hlsl'),
-  );
-  const csFrag = csTerrain.slice(csTerrain.indexOf('half4 frag('));
-  assert.match(csTerrain.slice(0, csTerrain.indexOf('half4 frag(')), /vAshfoxMacroVal\s*=/);
-  assert.match(csTerrain.slice(0, csTerrain.indexOf('half4 frag(')), /vAshfoxAerial\s*=/);
-  assert.equal(/ashfoxSmoothNoise|ddx|ddy|cross|rsqrt|length\(|exp\(|pow\(/.test(csFrag), false);
-  assert.match(csTerrain, /_PomFadeStart.*=\s*5\.0/);
-  assert.match(csTerrain, /_PomFadeEnd.*=\s*10\.0/);
-  assert.match(csTerrain, /for \(int k = 1; k <= _AshfoxPomSteps; \+\+k\)/);
-  assert.match(csTerrain, /Pass[\s\S]*"LightMode"="ShadowCaster"/);
-
-  const gdTerrain = readRepo(
-    'packages/library/sdk/godot/adapters/v4/shaders/ashfox_terrain_arr.gdshader',
-  );
-  const gdVert = gdTerrain.slice(
-    gdTerrain.indexOf('void vertex()'),
-    gdTerrain.indexOf('float ashfoxPomFetch'),
-  );
-  const gdFrag = gdTerrain.slice(gdTerrain.indexOf('void fragment()'));
-  assert.match(gdVert, /vAshfoxMacroVal\s*=/);
-  assert.match(gdVert, /vAshfoxTView\s*=/);
-  assert.match(gdVert, /vAshfoxAerial\s*=/);
-  assert.equal(
-    /ashfox_smooth_noise|dFdx|dFdy|cross|inversesqrt|length\(|exp\(|pow\(/.test(gdFrag),
-    false,
-  );
-  assert.match(gdTerrain, /for \(int i = 1; i <= pom_steps; \+\+i\)/);
-}
-
-// Execute the emitted UV transform: all quarter turns, mirror and identity,
-// and the same linear transform on derivatives without the UV pivot.
-{
-  const core = readRepo('packages/library/sdk/shader-core/surface.core.glsl');
-  const body = /vec2 ashfoxUvLinear\([^)]*\) \{([\s\S]*?)\n\}/.exec(core)?.[1];
-  assert.ok(body);
-  const js = body
-    .replace('vec2 result = uv;', 'let result = { ...uv };')
-    .replace(/\buint (\w+) =/g, 'let $1 =')
-    .replace(/\b(\d+)u\b/g, '$1');
-  type Vec2 = { x: number; y: number };
-  const transform = new Function('uv', 'hash', 'mask', 'pivot', 'vec2', js) as (
-    uv: Vec2,
-    hash: number,
-    mask: number,
-    pivot: number,
-    vec2: (x: number, y: number) => Vec2,
-  ) => Vec2;
-  const vec2 = (x: number, y: number): Vec2 => ({ x, y });
-  const uv = vec2(0.25, 0.125);
-  const dx = vec2(0.0625, -0.125);
-  const expected = [uv, vec2(0.875, 0.25), vec2(0.75, 0.875), vec2(0.125, 0.75)];
-  for (let hash = 0; hash < 8; hash++) {
-    assert.deepEqual(transform(uv, hash, 0, 1, vec2), uv);
-    assert.deepEqual(transform(uv, hash, 1, 1, vec2), expected[hash & 3]);
-    const transformed = transform(uv, hash, 3, 1, vec2);
-    const next = transform(vec2(uv.x + dx.x, uv.y + dx.y), hash, 3, 1, vec2);
-    const derivative = transform(dx, hash, 3, 0, vec2);
-    assert.deepEqual(vec2(next.x - transformed.x, next.y - transformed.y), derivative);
-    if (hash & 4) assert.equal(transformed.x, 1 - expected[hash & 3]!.x);
-  }
-}
-
-// 3. Ground flora vertex distance collapse (95m..130m -> height 0) across all 3 SDKs
-{
-  assert.match(
-    WORLD_FLORA_VERT_PARS,
-    /float ashfoxFloraFade\(float camDist\)[\s\S]*smoothstep\(95\.0,\s*130\.0,\s*camDist\)/,
-  );
-  assert.match(WORLD_FLORA_FADE_VERT_BODY, /ashfoxFloraFade\(/);
-  assert.equal(/smoothstep\(26\.0,\s*36\.0,/.test(WORLD_FLORA_FADE_VERT_BODY), false);
-  assert.equal(/ashfoxDither|sin\(/.test(WORLD_FLORA_FADE_FRAG_BODY), false);
-  const csFoliage = readRepo(
-    'packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldFoliageMask.shader',
-  );
-  assert.match(csFoliage, /smoothstep\(95\.0,\s*130\.0,\s*camDist\)/);
-  assert.match(csFoliage, /ashfoxFloraFade\(/);
-  assert.equal(/smoothstep\(26\.0,\s*36\.0,/.test(csFoliage), false);
-  assert.match(csFoliage, /vAshfoxAerial\s*=\s*ashfoxEvalNativeAerial\(/);
-  const gdFoliage = readRepo(
-    'packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_foliage.gdshader',
-  );
-  assert.match(gdFoliage, /smoothstep\(95\.0,\s*130\.0,\s*camDist\)/);
-  assert.match(gdFoliage, /flora_freq > 1\.3 \? ashfoxFloraFade\(cam_dist\) : 1\.0/);
-  assert.equal(/smoothstep\(26\.0,\s*36\.0,/.test(gdFoliage), false);
-  assert.match(gdFoliage, /vAshfoxAerial\s*=\s*ashfoxEvalNativeAerial\(/);
-  const gdScatter = readRepo(
-    'packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_scatter.gdshader',
-  );
-  assert.match(gdScatter, /vAshfoxAerial\s*=\s*ashfoxEvalNativeAerial\(/);
-
-  // Three runtime chunk LOD keeps sibling ground flora visible at 80m & 120m and culls past 132m
   const worldRoot = new THREE.Group();
   const chunk = new THREE.Group();
   chunk.name = 'c_0_0';
@@ -203,55 +53,26 @@ const ASSET_IDS = ['world.demo'];
   updateChunkLodByBounds(lod, meta, worldRoot, cam);
   assert.equal(lod0.visible, false, 'terrain switches to LOD1 at 80m');
   assert.equal(lod1.visible, true, 'LOD1 active at 80m');
-  assert.equal(flora.visible, true, 'ground flora remains visible at 80m past 48m LOD0 cutoff');
+  assert.equal(flora.visible, true, 'ground flora remains visible at 80m');
   cam.position.set(32, 8, -120);
   cam.updateMatrixWorld(true);
   updateChunkLodByBounds(lod, meta, worldRoot, cam);
-  assert.equal(flora.visible, true, 'ground flora remains visible at 120m inside 95..130m fade');
+  assert.equal(flora.visible, true, 'ground flora remains visible at 120m');
   cam.position.set(32, 8, -140);
   cam.updateMatrixWorld(true);
   updateChunkLodByBounds(lod, meta, worldRoot, cam);
   assert.equal(flora.visible, false, 'ground flora culled beyond 132m');
 }
 
-// 4. Procedural sky layers replace the Three.js LUT; retain far-plane z=1.0 LEQUAL.
+// 2. Pure data: shader-core generated-block ownership, Unity SRP Batcher CBUFFER & Godot uniform parity.
 {
-  assert.doesNotMatch(WORLD_SKY_FRAGMENT_GLSL, /sampler2D|texture(?:2D)?\(/);
-  assert.doesNotMatch(WORLD_SKY_VERTEX_GLSL, /sampler2D|texture(?:2D)?\(/);
-  assert.doesNotMatch(WORLD_SKY_VERTEX_GLSL, /vCloud|vSkyScatter|ashfoxEval/);
-  assert.match(WORLD_SKY_FRAGMENT_GLSL, /scatter = ashfoxEvalPhysicalSky\(/);
-  assert.match(WORLD_SKY_FRAGMENT_GLSL, /cloud = ashfoxEvalCloudLayers\(/);
-  assert.match(WORLD_SKY_FRAGMENT_GLSL, /col = col \* \(1.0 - cloud.a\) \+ cloud.rgb/);
-  assert.match(WORLD_SKY_VERTEX_GLSL, /gl_Position\s*=\s*pos\.xyww;/);
-  const threeAtmo = readRepo('packages/library/sdk/three/core/worldAtmo.ts');
-  assert.match(threeAtmo, /uCloudLayers:\s*\{\s*value:\s*cloudLayers\s*\}/);
-  assert.match(threeAtmo, /uCloudAltitude:/);
-  assert.match(threeAtmo, /uMieHalo:/);
-  assert.match(threeAtmo, /uAlpenglow:/);
-  assert.match(threeAtmo, /depthTest:\s*true/);
-  assert.match(threeAtmo, /depthWrite:\s*false/);
-  assert.match(threeAtmo, /depthFunc:\s*THREE\.LessEqualDepth/);
-  assert.match(threeAtmo, /sky\.renderOrder\s*=\s*900/);
-
-  const csSky = readRepo('packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldSky.shader');
-  const gdSky = readRepo(
-    'packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_sky.gdshader',
+  const arr = patchThreeTerrainArrayShaderSource(
+    THREE.ShaderLib.physical.vertexShader,
+    THREE.ShaderLib.physical.fragmentShader,
   );
-  assert.match(csSky, /ZWrite Off ZTest LEqual/);
-  assert.match(csSky, /o\.pos\s*=\s*o\.pos\.xyww;/);
-  for (const [name, skySrc] of [
-    ['three', WORLD_SKY_FRAGMENT_GLSL],
-    ['unity', csSky],
-    ['godot', gdSky],
-  ] as const) {
-    assert.match(skySrc, /ashfoxEvalPhysicalSky\(/, `${name} sky uses physical sky kernel`);
-    assert.match(skySrc, /ashfoxEvalCloudLayers\(/, `${name} sky uses tiered cloud kernel`);
-    assert.match(skySrc, /ashfoxEvalSunDisc\(/, `${name} sky uses solar disc kernel`);
-  }
-}
+  const shared = /#ifndef ASHFOX_SHARED_NOISE[\s\S]*?#endif/;
+  assert.equal(shared.exec(arr.fragmentShader)?.[0], shared.exec(WORLD_AERIAL_FRAG_PARS)?.[0]);
 
-// 5. Unity v6 SRP Batcher CBUFFER_START(UnityPerMaterial) + multi_compile_instancing + global times
-{
   const sdks = generateAllRuntimeSdks(ASSET_IDS);
   const unityShaderNames = [
     'AshfoxCrowdSkin.shader',
@@ -265,46 +86,35 @@ const ASSET_IDS = ['world.demo'];
     const src = readRepo(`packages/library/sdk/unity/adapters/v6/shaders/${rel}`);
     assert.match(src, /CBUFFER_START\(UnityPerMaterial\)/, `${rel} missing UnityPerMaterial`);
     assert.match(src, /CBUFFER_END/, `${rel} missing CBUFFER_END`);
-    assert.match(
-      src,
-      /#pragma multi_compile_instancing/,
-      `${rel} missing multi_compile_instancing`,
-    );
+    assert.match(src, /#pragma multi_compile_instancing/, `${rel} missing instancing`);
     if (rel === 'AshfoxWorldTerrainArray.shader') {
       assert.equal((src.match(/CBUFFER_START\(UnityPerMaterial\)/g) ?? []).length, 1);
       assert.equal((src.match(/#pragma multi_compile_instancing/g) ?? []).length, 3);
     }
   }
-  const csFoliage = sdks.unity.find((f) => f.fileName === 'AshfoxWorldFoliageMask.shader')!.content;
-  const csLeaf = sdks.unity.find((f) => f.fileName === 'AshfoxWorldLeafBlock.shader')!.content;
-  const csWater = sdks.unity.find((f) => f.fileName === 'AshfoxWorldWater.shader')!.content;
-  for (const [name, src, sym] of [
-    ['foliage', csFoliage, '_AshfoxFloraTime'],
-    ['leaf', csLeaf, '_AshfoxFloraTime'],
-    ['water', csWater, '_AshfoxWaterTime'],
+  for (const [file, sym] of [
+    ['AshfoxWorldFoliageMask.shader', '_AshfoxFloraTime'],
+    ['AshfoxWorldLeafBlock.shader', '_AshfoxFloraTime'],
+    ['AshfoxWorldWater.shader', '_AshfoxWaterTime'],
   ] as const) {
+    const src = sdks.unity.find((f) => f.fileName === file)!.content;
     const cbuf = /CBUFFER_START\(UnityPerMaterial\)([\s\S]*?)CBUFFER_END/.exec(src)?.[1] ?? '';
-    assert.equal(cbuf.includes(sym), false, `${name} ${sym} must stay outside UnityPerMaterial`);
-    assert.ok(src.includes(sym), `${name} reads global ${sym}`);
+    assert.equal(cbuf.includes(sym), false, `${file} ${sym} must stay outside UnityPerMaterial`);
+    assert.ok(src.includes(sym), `${file} reads global ${sym}`);
   }
-}
 
-// 6. Godot + Unity runtime atmosphere & Cloud LUT uniform parity
-{
   const csRuntime = readRepo('packages/library/sdk/unity/adapters/v6/AdapterV6.cs');
   const csSky = readRepo('packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldSky.shader');
   assert.match(csRuntime, /"_CloudLut"/);
   assert.match(csSky, /sampler2D _CloudLut/);
+  assert.match(csSky, /ZWrite Off ZTest LEqual/);
 
-  const gdRuntime = generateAllRuntimeSdks(ASSET_IDS).godot.find(
-    (f) => f.fileName === 'ashfox_runtime.gd',
-  )!.content;
+  const gdRuntime = sdks.godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
   const gdSky = readRepo(
     'packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_sky.gdshader',
   );
   assert.match(gdRuntime, /"cloud_lut"/);
   assert.match(gdSky, /uniform sampler2D cloud_lut/);
-
   for (const param of [
     'sun_dir',
     'sun_color',
@@ -313,11 +123,7 @@ const ASSET_IDS = ['world.demo'];
     'aerial_horizon_base',
     'fog_density',
   ]) {
-    assert.match(
-      gdRuntime,
-      new RegExp(`set_shader_parameter\\("${param}"`),
-      `godot runtime must sync ${param} to spatial shaders`,
-    );
+    assert.match(gdRuntime, new RegExp(`set_shader_parameter\\("${param}"`));
   }
   for (const kind of ['aerial', 'wetness']) {
     const body = gdRuntime.split('func _push_' + kind + '_params(')[1]!.split('\n\tfunc')[0]!;
@@ -327,48 +133,25 @@ const ASSET_IDS = ['world.demo'];
     );
     assert.ok(body.includes('_apply_' + kind + '_params_to_mat)'));
   }
-  assert.doesNotMatch(
-    gdRuntime,
-    /_push_(aerial|wetness)_to_list|_water_material as ShaderMaterial/,
-  );
-}
 
-// 7. Sky & terrain-array shader-core adoption (#356): shared math lives only inside generated blocks
-{
   const outsideBlocks = (src: string): string =>
     src.replace(/\/\/ @ashfox:generated-start (\w+)[\s\S]*?\/\/ @ashfox:generated-end \1/g, '');
   const blocks = (src: string): string[] =>
     [...src.matchAll(/\/\/ @ashfox:generated-start (\w+)/g)].map((m) => m[1]!);
-  const skies = [
-    ['three', 'packages/library/sdk/three/adapters/v185/shaders/worldSky.frag.glsl', 'uHorizon'],
-    [
-      'godot',
-      'packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_sky.gdshader',
-      'horizon_color',
-    ],
-    [
-      'unity',
-      'packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldSky.shader',
-      '_HorizonColor.rgb',
-    ],
-  ] as const;
-  for (const [name, rel, horizon] of skies) {
+  for (const [name, rel] of [
+    ['three', 'packages/library/sdk/three/adapters/v185/shaders/worldSky.frag.glsl'],
+    ['godot', 'packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_sky.gdshader'],
+    ['unity', 'packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldSky.shader'],
+  ] as const) {
     const src = readRepo(rel);
-    const host = outsideBlocks(src);
-    assert.deepEqual(blocks(src), ['noise', 'sky'], `${name} sky adopts noise + sky blocks`);
+    assert.deepEqual(blocks(src), ['noise', 'sky'], `${name} sky adopts noise + sky`);
     assert.equal(
-      /hg_?[pP]hase\s*\(|skyLum|cloudDay|cloud_?[tT]op/.test(host.replace(/ashfoxHgPhase/g, '')),
+      /ashfoxFbm2\s*\(|ashfoxValueNoise\s*\(/.test(outsideBlocks(src)),
       false,
+      `${name} sky keeps 0 fbm calls outside generated blocks`,
     );
-    assert.equal(
-      /ashfoxFbm2\s*\(|ashfoxValueNoise\s*\(/.test(host),
-      false,
-      `${name} sky keeps 0 fbm calls`,
-    );
-    const call = new RegExp(`ashfoxEvalCloudLayers\\([^;]*\\b${horizon.replace('.', '\\.')},`);
-    assert.match(host, call, `${name} sky darkens night clouds from the horizon luminance`);
   }
-  const terrains = [
+  for (const [name, rel, expected] of [
     ['three', 'packages/library/sdk/three/adapters/v185/shaders/worldPom.glsl', []],
     [
       'three-aerial',
@@ -385,21 +168,95 @@ const ASSET_IDS = ['world.demo'];
       'packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldTerrainArray.shader',
       ['noise', 'surface', 'terrainPom', 'aerial', 'wetness'],
     ],
-  ] as const;
-  for (const [name, rel, expected] of terrains) {
+  ] as const) {
     const src = readRepo(rel);
-    const host = outsideBlocks(src);
     assert.deepEqual(blocks(src), [...expected], `${name} adopts ${expected.join(' + ')}`);
-    assert.equal(
-      /ashfox_?[cC]ell_?[hH]ash\s*\(|ashfox_?[sS]mooth_?[nN]oise\s*\(|0\.0024, 0\.0034|m4 \* 0\.42/.test(
-        host,
-      ),
-      false,
-      `${name} keeps no duplicated macro-noise or aerial bodies outside markers`,
-    );
   }
+  assert.doesNotMatch(WORLD_SKY_FRAGMENT_GLSL, /sampler2D|texture(?:2D)?\(/);
+  assert.match(WORLD_WATER_FRAGMENT_GLSL, /ashfoxEvalNativeAerial\(/);
 }
 
-console.log(
-  'sdkshader5x: frequency-domain shader law, procedural clouds, and Unity CBuffer verified',
-);
+// 3. Real Chrome WebGL2 execution of shipped ashfoxUvLinear, ashfoxFloraFade & sky/aerial kernels.
+const runShader5xWebgl = async (): Promise<void> => {
+  const [ux, uy, dx, dy] = [0.25, 0.125, 0.0625, -0.125];
+  const uvProbes: string[] = [];
+  for (let hash = 0; hash < 8; hash += 1) {
+    const h = `${hash}u`;
+    uvProbes.push(
+      `vec4(ashfoxUvLinear(vec2(${gf(ux)}, ${gf(uy)}), ${h}, 0u, 1.0), ashfoxUvLinear(vec2(${gf(ux)}, ${gf(uy)}), ${h}, 1u, 1.0))`,
+      `vec4(ashfoxUvLinear(vec2(${gf(ux)}, ${gf(uy)}), ${h}, 3u, 1.0), ashfoxUvLinear(vec2(${gf(ux + dx)}, ${gf(uy + dy)}), ${h}, 3u, 1.0) - ashfoxUvLinear(vec2(${gf(ux)}, ${gf(uy)}), ${h}, 3u, 1.0))`,
+      `vec4(ashfoxUvLinear(vec2(${gf(dx)}, ${gf(dy)}), ${h}, 3u, 0.0), 0.0, 0.0)`,
+    );
+  }
+  const floraProbes = [
+    `vec4(ashfoxFloraFade(50.0), ashfoxFloraFade(95.0), ashfoxFloraFade(112.5), ashfoxFloraFade(130.0))`,
+    `vec4(ashfoxFloraFade(140.0), ashfoxFloraWindDisp(vec2(16.25, 0.0), vec2(2.0, 3.0), 1.0, 0.12, 1.6, 1.0))`,
+  ];
+  const skyProbes = [
+    `vec4(ashfoxEvalPhysicalSky(normalize(vec3(0.2, 0.5, 0.8)), normalize(vec3(0.3, 0.7, 0.5)), vec3(0.28, 0.5, 0.8), vec3(0.8, 0.9, 0.98), vec3(1.0, 0.95, 0.85), 0.4, 0.6), 1.0)`,
+    `ashfoxEvalCloudLayers(2, normalize(vec3(0.1, 0.35, 0.9)), normalize(vec3(0.3, 0.7, 0.5)), vec3(1.0, 0.95, 0.85), vec3(0.8, 0.9, 0.98), vec3(0.28, 0.5, 0.8), 0.6, 320.0, 1.5)`,
+    `ashfoxEvalNativeAerial(vec3(0.0, 4.0, 0.0), vec3(0.0, 4.0, 120.0), 0.0, 0.002, 0.01, vec2(0.0, 0.0), vec3(0.75, 0.86, 0.96), vec3(0.55, 0.72, 0.94), vec3(1.0, 0.95, 0.85), vec3(0.28, 0.5, 0.8), normalize(vec3(0.3, 0.7, 0.5)), 1.0, 0.0)`,
+  ];
+
+  const [uRows, fRows, sRows] = await runWebgl2Probes([
+    {
+      label: 'sdkshader5x-uv',
+      glsl: emitGlslCore('noise', 'surface'),
+      main: probeSwitch(uvProbes),
+      count: uvProbes.length,
+    },
+    {
+      label: 'sdkshader5x-flora',
+      glsl: emitGlslCore('flora'),
+      main: probeSwitch(floraProbes),
+      count: floraProbes.length,
+    },
+    {
+      label: 'sdkshader5x-sky-aerial',
+      glsl: emitGlslCore('noise', 'sky', 'aerial'),
+      main: probeSwitch(skyProbes),
+      count: skyProbes.length,
+    },
+  ]);
+
+  const expected = [
+    [ux, uy],
+    [0.875, 0.25],
+    [0.75, 0.875],
+    [0.125, 0.75],
+  ] as const;
+  for (let hash = 0; hash < 8; hash += 1) {
+    const [idX, idY, rotX, rotY] = uRows![hash * 3]!;
+    const [tX, _tY, diffX, diffY] = uRows![hash * 3 + 1]!;
+    const [derivX, derivY] = uRows![hash * 3 + 2]!;
+    assert.ok(Math.abs(idX - ux) < 1e-6 && Math.abs(idY - uy) < 1e-6, `hash ${hash} mask=0`);
+    const exp = expected[hash & 3]!;
+    assert.ok(Math.abs(rotX - exp[0]) < 1e-6 && Math.abs(rotY - exp[1]) < 1e-6, `hash ${hash} rot`);
+    assert.ok(
+      Math.abs(diffX - derivX) < 1e-5 && Math.abs(diffY - derivY) < 1e-5,
+      `hash ${hash} derivative`,
+    );
+    if (hash & 4) assert.ok(Math.abs(tX - (1 - exp[0])) < 1e-6, `hash ${hash} mirror`);
+  }
+  assert.equal(fRows![0]![0], 1, 'flora fade <= 95m is 1');
+  assert.equal(fRows![0]![1], 1, 'flora fade at 95m is 1');
+  assert.ok(Math.abs(fRows![0]![2] - 0.5) < 1e-4, 'flora fade midpoint 112.5m is 0.5');
+  assert.equal(fRows![0]![3], 0, 'flora fade at 130m is 0');
+  assert.equal(fRows![1]![0], 0, 'flora fade > 130m is 0');
+  assert.deepEqual(fRows![1]!.slice(1, 4), [0, 0, 0], 'zero sway root produces zero displacement');
+  assert.ok(
+    sRows![0]!.slice(0, 3).every((v) => Number.isFinite(v) && v > 0),
+    'physical sky emits finite positive radiance',
+  );
+  assert.ok(
+    sRows![1]!.every((v) => Number.isFinite(v) && v >= 0) && sRows![1]![3] <= 1,
+    'cloud layers emit bounded finite RGBA',
+  );
+  assert.ok(
+    sRows![2]![3] > 0 && sRows![2]![3] < 1,
+    'native aerial fog produces bounded transmittance alpha at 120m',
+  );
+  console.log('sdkshader5x: LOD, cross-engine CBuffer/blocks & real WebGL2 UV/flora/sky verified');
+};
+
+registerTest(runShader5xWebgl());

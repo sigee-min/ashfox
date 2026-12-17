@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createAssetViewer } from '../../src/viewer/assetViewer';
 import { poseAssetForThumbnail } from '../../src/viewer/playback';
-import { getActiveWebGlContextCount } from '../../src/viewer/viewportHost';
 
 interface ListenerTracker {
   readonly addEventListener: (type: string, fn: unknown) => void;
@@ -184,6 +183,7 @@ const run = (): void => {
     },
   });
 
+  let sharedRenderer: unknown;
   try {
     // 1. Repeated mount, switch, resize, deterministic pose/seek, and dispose leak zero listeners/rAFs/GPU resources.
     for (let cycle = 0; cycle < 3; cycle += 1) {
@@ -204,7 +204,8 @@ const run = (): void => {
         reducedMotionQuery: reducedQuery,
         canHandleKey: () => false,
       });
-      assert.equal(getActiveWebGlContextCount(), 1, 'single shared WebGL context');
+      sharedRenderer ??= viewer.viewport.renderer;
+      assert.equal(viewer.viewport.renderer, sharedRenderer, 'single shared WebGL context');
       assert.equal(rafs.size, 1, 'single rAF scheduler active while mounted');
 
       viewer.commitContent({

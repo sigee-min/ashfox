@@ -158,8 +158,7 @@ const isTemplateOrTestScript = (rel) =>
   isTestPath(rel) ||
   rel.startsWith('scripts/release/project/') ||
   rel.startsWith('scripts/docs/web-game/') ||
-  rel.startsWith('scripts/tests/') ||
-  rel === 'scripts/landing/leaseDom.mjs';
+  rel.startsWith('scripts/tests/');
 
 const resolveRelativeJs = (fromRel, spec, knownSet) => {
   if (!spec.startsWith('.')) return null;

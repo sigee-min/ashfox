@@ -274,9 +274,6 @@ class ViewportHost {
   };
 }
 
-/** Returns current count of live WebGLRenderer contexts managed by ViewportHost (0 or 1). */
-export const getActiveWebGlContextCount = (): number => (sharedRenderer ? 1 : 0);
-
 /** Shared Flyweight `THREE.WebGLRenderer` and single-active-context rAF scheduler. */
 export const createViewportHost = (host: HTMLElement, options: ViewportHostOptions = {}) =>
   new ViewportHost(host, options);
