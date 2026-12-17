@@ -77,8 +77,8 @@ export function createHotReloadHandle(
   const refresh = (): Promise<AshfoxAssetUpdateEvent | null> => {
     if (closed || host.isDisposed() || !host.fetchFn) return Promise.resolve(null);
     if (refreshInFlight) return refreshInFlight;
-    refreshInFlight = host
-      .fetchFn(`${base}/events/latest.json`, { cache: 'no-store' })
+    const fetchFn = host.fetchFn;
+    refreshInFlight = fetchFn(`${base}/events/latest.json`, { cache: 'no-store' })
       .then(async (res) => (res.ok ? applyUpdate(parseSseAssetUpdate(await res.text())) : null))
       .finally(() => {
         refreshInFlight = null;

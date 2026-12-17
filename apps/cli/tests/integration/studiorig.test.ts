@@ -1,6 +1,5 @@
-import { test, type TestContext } from 'node:test';
-import { decodePngBytesRgba, encodeRgbaBufferPng } from '@ashfox/engine-core';
-import { capture, load } from '../../../../packages/render-core/src/observation/browser';
+import { after, test } from 'node:test';
+import { decodePngBytesRgba } from '@ashfox/engine-core';
 import { testCameraResolver } from '../../../../packages/engine-core/tests/support/camera';
 import { validateSinglePreview } from '../../../../packages/engine-core/src/project/directory/previewDecl';
 import assert from 'node:assert/strict';
@@ -244,76 +243,69 @@ test('studio environment renders matching lighting across capture, dev, landing 
     };
     cases[`${quality}_night`] = { ...cap, look: night };
   }
-  try {
-    const results = await runBrowserModule<
-      Record<
-        string,
-        {
-          pcssMatch: boolean;
-          hasEnv: boolean;
-          skyMatch: boolean;
-          cascadeCountMatch: boolean;
-          lightingBefore: number[][];
-          lightingAfterNeutral: number[][];
-          envPreserved: boolean;
-          bounceMatch: boolean;
-          atmoMatch: boolean;
-          skyRgb: [number, number, number];
-          neutralRgb: [number, number, number];
-          disposedClean: boolean;
-          leakedTextures: number;
-          glErr: number;
-        }
-      >
-    >(
-      BROWSER_STUDIO_RIG,
-      cases,
-      path.resolve(__dirname, '../../../../packages/engine-core/tests/support'),
+  const results = await runBrowserModule<
+    Record<
+      string,
+      {
+        pcssMatch: boolean;
+        hasEnv: boolean;
+        skyMatch: boolean;
+        cascadeCountMatch: boolean;
+        lightingBefore: number[][];
+        lightingAfterNeutral: number[][];
+        envPreserved: boolean;
+        bounceMatch: boolean;
+        atmoMatch: boolean;
+        skyRgb: [number, number, number];
+        neutralRgb: [number, number, number];
+        disposedClean: boolean;
+        leakedTextures: number;
+        glErr: number;
+      }
+    >
+  >(
+    BROWSER_STUDIO_RIG,
+    cases,
+    path.resolve(__dirname, '../../../../packages/engine-core/tests/support'),
+  );
+  for (const [key, r] of Object.entries(results)) {
+    assert.equal(r.glErr, 0, `${key}: zero WebGL2 errors`);
+    assert.equal(r.pcssMatch, true, `${key}: PCSS define matches tier`);
+    assert.equal(r.hasEnv, true, `${key}: real PMREM scene.environment populated`);
+    assert.equal(r.skyMatch, true, `${key}: sky visibility matches backdrop`);
+    assert.equal(r.cascadeCountMatch, true, `${key}: CSM cascade count matches tier`);
+    assert.deepEqual(
+      r.lightingAfterNeutral,
+      r.lightingBefore,
+      `${key}: neutral backdrop preserves sun`,
     );
-    for (const [key, r] of Object.entries(results)) {
-      assert.equal(r.glErr, 0, `${key}: zero WebGL2 errors`);
-      assert.equal(r.pcssMatch, true, `${key}: PCSS define matches tier`);
-      assert.equal(r.hasEnv, true, `${key}: real PMREM scene.environment populated`);
-      assert.equal(r.skyMatch, true, `${key}: sky visibility matches backdrop`);
-      assert.equal(r.cascadeCountMatch, true, `${key}: CSM cascade count matches tier`);
-      assert.deepEqual(
-        r.lightingAfterNeutral,
-        r.lightingBefore,
-        `${key}: neutral backdrop preserves sun`,
-      );
-      assert.equal(r.envPreserved, true, `${key}: neutral backdrop preserves PMREM`);
-      assert.equal(r.bounceMatch, true, `${key}: hemisphere bounce matches look`);
-      assert.equal(r.atmoMatch, true, `${key}: atmosphere matches look`);
-      assert.equal(r.disposedClean, true, `${key}: dispose clears scene & environment`);
-      assert.equal(r.leakedTextures, 0, `${key}: zero leaked textures`);
-    }
-    for (const quality of ['high', 'balanced'] as const) {
-      const cap = results[`${quality}_capture`]!;
-      const dev = results[`${quality}_dev`]!;
-      const landing = results[`${quality}_landing`]!;
-      const nightRes = results[`${quality}_night`]!;
-      assert.deepEqual(dev.lightingBefore, cap.lightingBefore);
-      assert.deepEqual(landing.lightingBefore, cap.lightingBefore);
-      assert.notDeepEqual(nightRes.lightingBefore, cap.lightingBefore);
-      // Real rendered sky vs neutral backdrop and noon vs night produce distinct pixels.
-      const skyVsNeutral = Math.hypot(
-        cap.skyRgb[0] - cap.neutralRgb[0],
-        cap.skyRgb[1] - cap.neutralRgb[1],
-        cap.skyRgb[2] - cap.neutralRgb[2],
-      );
-      const noonVsNight = Math.hypot(
-        cap.skyRgb[0] - nightRes.skyRgb[0],
-        cap.skyRgb[1] - nightRes.skyRgb[1],
-        cap.skyRgb[2] - nightRes.skyRgb[2],
-      );
-      assert.ok(
-        skyVsNeutral > 5,
-        `${quality}: sky backdrop differs from neutral (${skyVsNeutral})`,
-      );
-      assert.ok(noonVsNight > 15, `${quality}: noon differs from night (${noonVsNight})`);
-    }
-  } finally {
-    await closeSharedChrome();
+    assert.equal(r.envPreserved, true, `${key}: neutral backdrop preserves PMREM`);
+    assert.equal(r.bounceMatch, true, `${key}: hemisphere bounce matches look`);
+    assert.equal(r.atmoMatch, true, `${key}: atmosphere matches look`);
+    assert.equal(r.disposedClean, true, `${key}: dispose clears scene & environment`);
+    assert.equal(r.leakedTextures, 0, `${key}: zero leaked textures`);
+  }
+  for (const quality of ['high', 'balanced'] as const) {
+    const cap = results[`${quality}_capture`]!;
+    const dev = results[`${quality}_dev`]!;
+    const landing = results[`${quality}_landing`]!;
+    const nightRes = results[`${quality}_night`]!;
+    assert.deepEqual(dev.lightingBefore, cap.lightingBefore);
+    assert.deepEqual(landing.lightingBefore, cap.lightingBefore);
+    assert.notDeepEqual(nightRes.lightingBefore, cap.lightingBefore);
+    // Real rendered sky vs neutral backdrop and noon vs night produce distinct pixels.
+    const skyVsNeutral = Math.hypot(
+      cap.skyRgb[0] - cap.neutralRgb[0],
+      cap.skyRgb[1] - cap.neutralRgb[1],
+      cap.skyRgb[2] - cap.neutralRgb[2],
+    );
+    const noonVsNight = Math.hypot(
+      cap.skyRgb[0] - nightRes.skyRgb[0],
+      cap.skyRgb[1] - nightRes.skyRgb[1],
+      cap.skyRgb[2] - nightRes.skyRgb[2],
+    );
+    assert.ok(skyVsNeutral > 5, `${quality}: sky backdrop differs from neutral (${skyVsNeutral})`);
+    assert.ok(noonVsNight > 15, `${quality}: noon differs from night (${noonVsNight})`);
   }
 });
 
@@ -396,7 +388,7 @@ async function checkRenderArguments(): Promise<void> {
     );
 }
 
-const runPartNodeCheck = async (): Promise<void> => {
+test('render CLI arguments and preservePartNodes contract', async () => {
   await checkRenderArguments();
   const doc = exportProject().document;
   for (const look of [noon, evening, night]) {
@@ -423,9 +415,7 @@ const runPartNodeCheck = async (): Promise<void> => {
     assert.ok(node && (node.kind === 'cube' || node.kind === 'plane'), `part id ${id} exists`);
   }
   partModel.dispose();
-  console.log('studio rig parity tests passed');
-};
-void runPartNodeCheck();
+});
 
 for (const kind of ['model', 'structure', 'world', 'sprite', 'vfx', 'sound'] as const) {
   for (const sheet of [
@@ -463,89 +453,93 @@ for (const kind of ['model', 'structure', 'world', 'sprite', 'vfx', 'sound'] as 
   }
 }
 
-const canvasRecorder =
-  (encodes: number[][], tiles: number[][]) => (width: number, height: number) => ({
-    canvas: {
-      width,
-      height,
-      toDataURL: (mime: string) => {
-        assert.equal(mime, 'image/png');
-        encodes.push([width, height]);
-        const data = encodeRgbaBufferPng(new Uint8Array(width * height * 4), width, height);
-        return 'data:image/png;base64,' + Buffer.from(data).toString('base64');
-      },
-    },
-    context: {
-      clearRect() {},
-      fillRect() {},
-      fillText() {},
-      measureText: () => ({ width: 10 }),
-      drawImage: (_: unknown, x: number, y: number) => tiles.push([x, y]),
-    },
-  });
+const BROWSER_MODEL_SHEETS = `
+import { waitForMeshoptEncoder } from '@ashfox/engine-core';
+import { capture, load } from '../../../../packages/render-core/src/observation/browser';
+import { DEFAULT_VIEW } from '../../../../packages/render-core/src/observation/contract';
 
-const mockSurface = (t: TestContext) => {
-  const surfaces: typeof import('../../../../packages/render-core/src/captureSurface') = require('../../../../packages/render-core/src/captureSurface');
-  const paint: typeof import('../../../../packages/render-core/src/observation/modelRender') = require('../../../../packages/render-core/src/observation/modelRender');
-  const glb: typeof import('../../../../packages/render-core/src/glbModel') = require('../../../../packages/render-core/src/glbModel');
-  t.mock.getter(glb, 'compileModelGlbScene', () => async () => async () => ({
-    root: new THREE.Group(),
-    dispose() {},
-  }));
-  const encodes: number[][] = [],
-    tiles: number[][] = [];
-  let created = 0,
-    disposed = 0;
-  t.mock.getter(surfaces, 'createCaptureSurface', () => (size: object) => {
-    created++;
-    return { ...size, scene: new THREE.Scene() };
-  });
-  t.mock.getter(
-    surfaces,
-    'resetCaptureView',
-    () => (surface: object, size: object) => Object.assign(surface, size),
-  );
-  t.mock.getter(surfaces, 'disposeCaptureSurface', () => () => {
-    disposed++;
-  });
-  t.mock.getter(paint, 'createCanvas2d', () => canvasRecorder(encodes, tiles));
-  t.mock.getter(paint, 'computeTargetFraming', () => () => ({}));
-  t.mock.getter(paint, 'paintModelFrames', () => () => {});
-  return { encodes, tiles, created: () => created, disposed: () => disposed };
-};
-
-test('model sheets compose every tile before a single output encode', async (t) => {
-  const { encodes, tiles, created, disposed } = mockSurface(t);
-  const studio = {
-    look: presetLook('sunlit_voxel'),
-    quality: 'high',
-    backdrop: 'sky',
-  } as const;
-  load({ document: exportProject().document, studio });
+export async function run(p: { document: any; studio: any }) {
+  await waitForMeshoptEncoder();
+  load({ document: p.document, studio: p.studio });
+  const sheets: Record<string, { mime: string; data: string }> = {};
   try {
     for (const sheet of ['flipbook', 'turnaround', 'inspect'] as const) {
-      encodes.length = tiles.length = 0;
-      const { mime, data } = await capture(
+      sheets[sheet] = await capture(
         { ...DEFAULT_VIEW, sheet, textures: false, width: 128, height: 96 },
         false,
       );
-      assert.equal(created(), 1);
-      assert.equal(mime, 'image/png');
-      assert.deepEqual(encodes, [[128, 96]]);
-      const image = decodePngBytesRgba(Buffer.from(data, 'base64'));
-      assert.ok(image);
-      assert.deepEqual([image.width, image.height], [128, 96]);
-      const columns = sheet === 'flipbook' ? 4 : 2;
-      assert.deepEqual(
-        tiles,
-        Array.from({ length: columns ** 2 }, (_, i) => [
-          ((i % columns) * 128) / columns,
-          (Math.floor(i / columns) * 96) / columns,
-        ]),
-      );
     }
+    const repeat = await capture(
+      { ...DEFAULT_VIEW, sheet: 'turnaround', textures: false, width: 128, height: 96 },
+      false,
+    );
+    load({});
+    let emptyFailed = false;
+    try {
+      await capture({ ...DEFAULT_VIEW, sheet: 'turnaround', width: 128, height: 96 }, false);
+    } catch (e) {
+      emptyFailed = /No renderable asset loaded/.test(String(e));
+    }
+    load({ document: p.document, studio: p.studio });
+    const remount = await capture(
+      { ...DEFAULT_VIEW, sheet: 'turnaround', textures: false, width: 128, height: 96 },
+      false,
+    );
+    return { sheets, repeatData: repeat.data, emptyFailed, remountData: remount.data };
   } finally {
     load({});
   }
-  assert.equal(disposed(), 1);
+}
+`;
+
+test('model sheets render real WebGL2+Canvas2D tiles, deterministic PNGs, failure & remount', async () => {
+  const studio = { look: presetLook('sunlit_voxel'), quality: 'high', backdrop: 'sky' } as const;
+  const res = await runBrowserModule<{
+    sheets: Record<string, { mime: string; data: string }>;
+    repeatData: string;
+    emptyFailed: boolean;
+    remountData: string;
+  }>(
+    BROWSER_MODEL_SHEETS,
+    { document: exportProject().document, studio },
+    path.resolve(__dirname, '../../../../packages/engine-core/tests/support'),
+  );
+  assert.equal(res.emptyFailed, true, 'capture fails closed when no asset is loaded');
+  assert.equal(res.repeatData, res.sheets.turnaround!.data, 'repeated sheet render deterministic');
+  assert.equal(
+    res.remountData,
+    res.sheets.turnaround!.data,
+    'remounted sheet render deterministic',
+  );
+  for (const sheet of ['flipbook', 'turnaround', 'inspect'] as const) {
+    const entry = res.sheets[sheet]!;
+    assert.equal(entry.mime, 'image/png');
+    const image = decodePngBytesRgba(Buffer.from(entry.data, 'base64'));
+    assert.ok(image);
+    assert.deepEqual([image.width, image.height], [128, 96]);
+    const cols = sheet === 'flipbook' ? 4 : 2;
+    const tw = 128 / cols;
+    const th = 96 / cols;
+    for (let i = 0; i < cols * cols; i += 1) {
+      const tx = (i % cols) * tw;
+      const ty = Math.floor(i / cols) * th;
+      const seen = new Set<number>();
+      for (let y = ty + 2; y < ty + th - 2; y += 1) {
+        for (let x = tx + 2; x < tx + tw - 2; x += 1) {
+          const off = (y * 128 + x) * 4;
+          seen.add((image.rgba[off]! << 16) | (image.rgba[off + 1]! << 8) | image.rgba[off + 2]!);
+        }
+      }
+      assert.ok(seen.size > 2, `${sheet} tile ${i} must render non-uniform pixels`);
+    }
+    if (sheet !== 'flipbook') {
+      // Dark divider pixel at (x=63, y=47) composed between the 2x2 tiles.
+      const div = (47 * 128 + 63) * 4;
+      assert.deepEqual([image.rgba[div], image.rgba[div + 1], image.rgba[div + 2]], [22, 25, 31]);
+    }
+  }
+});
+
+after(async () => {
+  await closeSharedChrome();
 });

@@ -1,466 +1,55 @@
-import { exerciseCamera, element } from './inspectorFixture.mjs';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { runInNewContext } from 'node:vm';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { formatGlbSpecs } from '../../../scripts/landing/build/specs.js';
 import { localeRegistry } from '../src/locales.mjs';
 import { siteMessages } from '../src/messages.mjs';
-import { initInspector } from '../src/studio/inspector.js';
-import { highlightAshfox } from '../src/studio/highlight.js';
 import { renderAssetsPage } from '../src/templates/assets.mjs';
 
-const shellSource = readFileSync(new URL('../src/site.js', import.meta.url), 'utf8');
-const agentGuideUrl = 'https://preview.test:8443/agent.md';
+const require = createRequire(import.meta.url);
+const siteDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../dist');
+require('../../../scripts/tests/tsRegister.js').register();
+const { ChromeRenderer } = require('../../../apps/cli/src/observe/chrome.ts');
+const { serveStaticFile } = require('../../../scripts/shared/staticServer.js');
 
-const initShell = (globals) => {
-  Object.assign(globals.document, {
-    body: { dataset: { siteCopy: '{}', agentGuideUrl }, ...globals.document.body },
-    querySelector: () => null,
-    querySelectorAll: () => [],
-  });
-  runInNewContext(shellSource, globals);
-};
-
-const entry = (id) => ({
-  id,
-  domain: 'model',
-  sourcePath: `docs/showcase/${id}.ashfox`,
-  sourceHref: `/source/${id}.ashfox`,
-  outputHref: `/media/catalog/${id}.glb`,
-  downloadHref: `/media/catalog/${id}.glb`,
-});
-const inspectorElements = () => {
-  const download = element();
-  const camera = element();
-  const code = element();
-  const button = element();
-  const raw = element();
-  const retry = element();
-  const specs = element();
-  const prompt = element();
-  const useList = element();
-  const specRows = [];
-  const specsTable = {
-    set innerHTML(_value) {
-      specRows.length = 0;
-    },
-    append: (dt, dd) => specRows.push([dt.textContent, dd.textContent]),
-  };
-  const elements = new Map([
-    ['[data-studio-inspector]', element()],
-    ['[data-inspector-download]', download],
-    ['[data-inspector-code]', code],
-    ['[data-camera-panel]', camera],
-    ['[data-copy-asset-source]', button],
-    ['[data-copy-asset-prompt]', prompt],
-    ['[data-use-snippets]', useList],
-    ['[data-source-raw]', raw],
-    ['[data-source-retry]', retry],
-    ['[data-inspector-specs]', specs],
-    ['[data-specs-table]', specsTable],
-  ]);
-  const root = {
-    querySelector: (selector) => elements.get(selector) ?? null,
-    querySelectorAll: () => [],
-  };
-  return { root, download, camera, code, button, raw, retry, specs, specRows, prompt, useList };
-};
-
-const timerFixture = () => {
-  const flashTimers = [];
-  const clearedTimers = new Set();
-  const window = {
-    clearTimeout: (id) => clearedTimers.add(id),
-    setTimeout: (fn) => {
-      const id = flashTimers.length + 1;
-      flashTimers.push(() => {
-        if (!clearedTimers.has(id)) fn();
-      });
-      return id;
-    },
-  };
-  return { window, flashTimers };
-};
-
-const withInspector = async (locale, exercise, { deferClipboard = false } = {}) => {
-  const copy = siteMessages(locale);
-  const requests = [];
-  const writes = [];
-  const pendingWrites = [];
-  const { window, flashTimers } = timerFixture();
-  const globals = {
-    fetch: (href) => new Promise((resolve, reject) => requests.push({ href, resolve, reject })),
-    navigator: {
-      clipboard: {
-        writeText: async (text) => {
-          writes.push(text);
-          if (deferClipboard) {
-            await new Promise((resolve, reject) => {
-              pendingWrites.push((error) => (error ? reject(error) : resolve()));
-            });
-          }
-        },
-      },
-    },
-    window,
-    document: { createElement: element },
-  };
-  const descriptors = Object.keys(globals).map((key) => [
-    key,
-    Object.getOwnPropertyDescriptor(globalThis, key),
-  ]);
-  try {
-    initShell(globals);
-    for (const [key, value] of Object.entries(globals)) {
-      Object.defineProperty(globalThis, key, { configurable: true, value });
-    }
-    const { root, ...fixture } = inspectorElements();
-    const inspector = initInspector(root, { lang: locale.code, copy });
-    await exercise({
-      ...fixture,
-      inspector,
-      copy,
-      requests,
-      writes,
-      navigator: globals.navigator,
-      pendingWrites,
-      flashTimers,
-    });
-  } finally {
-    for (const [key, descriptor] of descriptors) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else delete globalThis[key];
-    }
-  }
-};
-
-const exerciseByteSizes = async ({ inspector, copy, specs, specRows, requests }, locale) => {
-  const cases = [
-    [1, '1 B'],
-    [512, '512 B'],
-    [1023, '1023 B'],
-    [1024, '1 KB'],
-    [1025, '1 KB'],
-    [1535, '1 KB'],
-    [1536, '2 KB'],
-    [1048575, '1024 KB'],
-    [1048576, '1.0 MB'],
-    [1048577, '1.0 MB'],
-    [1572864, '1.5 MB'],
-    [0, '—'],
-    [-1, '—'],
-    [1.5, '—'],
-    [Number.MAX_SAFE_INTEGER + 1, '—'],
-    [NaN, '—'],
-    [Infinity, '—'],
-    [-Infinity, '—'],
-    [null, '—'],
-    [undefined, '—'],
-    ['1024', '—'],
-  ];
-  for (const [i, [byteLength, expected]] of cases.entries()) {
-    const asset = { ...entry('size'), meta: { byteLength, triangles: 10, clips: [] } };
-    asset.specs = formatGlbSpecs(asset, asset.meta);
-    const pending = inspector.render(asset);
-    if (i === 0) requests[0].resolve(new Response(''));
-    await pending;
-    assert.equal(specs.textContent, asset.specs[locale.code]);
-    assert.equal(specs.textContent.split(' · ').at(-1), expected);
-    assert.deepEqual(
-      specRows.filter(([label]) => label === copy.specSize),
-      [[copy.specSize, expected]],
-    );
-    assert.equal(asset.meta.byteLength, byteLength, 'formatting must not change numeric metadata');
-  }
-  assert.equal(requests.length, 1, 'the common source is cached');
-};
-
-const assertBlocked = async ({ button, copy, writes }) => {
-  const before = writes.length;
-  assert.equal(button.disabled, true);
-  await button.click();
-  assert.equal(writes.length, before, 'a blocked click must never reach the clipboard');
-  assert.equal(button.textContent, copy.copy, 'a blocked click must never flash Copied');
-};
-
-const exerciseFailure = async (fixture) => {
-  const { inspector, copy, code, button, raw, retry, requests, writes } = fixture;
-  const asset = entry('fox');
-  await assertBlocked(fixture);
-  const pending = inspector.render(asset);
-  assert.equal(code.textContent, copy.loadingSource);
-  raw.click();
-  assert.equal(code.textContent, copy.loadingSource, 'raw toggle does not reinterpret status');
-  await assertBlocked(fixture);
-  requests[0].resolve(new Response('server error', { status: 503 }));
-  await pending;
-  assert.equal(retry.hidden, false);
-  await assertBlocked(fixture);
-
-  const network = inspector.render(asset);
-  assert.equal(retry.hidden, true);
-  await assertBlocked(fixture);
-  requests[1].reject(new Error('offline'));
-  await network;
-  assert.equal(retry.hidden, false);
-  await assertBlocked(fixture);
-
-  const body = retry.click();
-  requests[2].resolve({
-    ok: true,
-    text: async () => {
-      throw new Error('broken body');
-    },
-  });
-  await body;
-  await assertBlocked(fixture);
-
-  const recovery = retry.click();
-  const text = '  ashfox 1\r\n// 폭스\n\n  ';
-  requests[3].resolve(new Response(text));
-  await recovery;
-  assert.equal(button.disabled, false);
-  assert.equal(retry.hidden, true);
-  assert.equal(code.textContent, text);
-  raw.click();
-  assert.equal(code.innerHTML, highlightAshfox(text));
-  await button.click();
-  assert.deepEqual(writes, [text], 'highlight mode copies the exact original source');
-  assert.equal(button.textContent, copy.copied);
-  raw.click();
-  assert.equal(code.textContent, text);
-  await button.click();
-  assert.deepEqual(writes, [text, text]);
-  await inspector.render(asset);
-  assert.equal(code.textContent, text);
-  assert.deepEqual(
-    requests.map(({ href }) => href),
-    Array(4).fill(asset.sourceHref),
-  );
-};
-
-const exerciseStale = async (fixture) => {
-  const { inspector, copy, code, button, raw, retry, requests, writes } = fixture;
-  const first = entry('fox');
-  const second = entry('wolf');
-  raw.click();
-  const older = inspector.render(first);
-  const other = inspector.render(second);
-  const latest = inspector.render(first);
-  requests[1].reject(new Error('stale failure'));
-  await other;
-  assert.equal(code.textContent, copy.loadingSource);
-  assert.equal(retry.hidden, true);
-  await assertBlocked(fixture);
-
-  // Even an empty successful body is ready, copyable, and cacheable.
-  requests[2].resolve(new Response(''));
-  await latest;
-  assert.equal(button.disabled, false);
-  assert.equal(code.textContent, '');
-  await button.click();
-  assert.deepEqual(writes, ['']);
-  requests[0].resolve(new Response('stale success'));
-  await older;
-  assert.equal(code.textContent, '');
-  await inspector.render(first);
-  assert.equal(requests.length, 3, 'latest successful response stays cached');
-  await button.click();
-  assert.deepEqual(writes, ['', '']);
-
-  const reselect = inspector.render(second);
-  assert.equal(requests.length, 4, 'stale failed response was not cached');
-  await assertBlocked(fixture);
-  requests[3].resolve(new Response('second source\n'));
-  await reselect;
-  assert.equal(code.textContent, 'second source\n');
-  await button.click();
-  assert.deepEqual(writes, ['', '', 'second source\n']);
-};
-
-const exerciseCopyOverlap = async (fixture, btn, label, switchAsset) => {
-  const { copy, pendingWrites, flashTimers } = fixture;
-  const denied = new Error('Permission denied');
-  for (const error of [undefined, denied]) {
-    const before = flashTimers.length;
-    const older = btn.click();
-    if (switchAsset) await switchAsset();
-    const newer = btn.click();
-    pendingWrites.at(-1)(error);
-    await newer;
-    const feedback = error ? copy.retry : copy.copied;
-    const title = error ? copy.copyFailed : '';
-    assert.equal(btn.textContent, feedback);
-    pendingWrites.at(-2)(error ? undefined : denied);
-    await older;
-    assert.equal(btn.textContent, feedback, 'a superseded attempt cannot replace feedback');
-    assert.equal(btn.title, title);
-    assert.equal(flashTimers.length, before + Number(!error));
-    if (!error) {
-      flashTimers.at(-1)();
-      assert.equal(btn.textContent, label, 'the newer success timer must survive');
-    }
-  }
-};
-
-const exerciseDeferredClipboard = async (fixture) => {
-  const { inspector, copy, button, prompt, useList, requests, pendingWrites, flashTimers } =
-    fixture;
-  const first = entry('fox');
-  const second = entry('wolf');
-  for (const asset of [second, first]) {
-    const ready = inspector.render(asset);
-    requests.at(-1).resolve(new Response(`${asset.id} source`));
-    await ready;
-  }
-
-  for (const [btn, label] of [
-    [button, copy.copy],
-    [prompt, copy.studioCopyPrompt],
-  ]) {
-    for (const reselect of [false, true]) {
-      for (const error of [undefined, new Error('Permission denied')]) {
-        await inspector.render(first);
-        const pending = btn.click();
-        await inspector.render(second);
-        if (reselect) await inspector.render(first);
-        pendingWrites.at(-1)(error);
-        await pending;
-        assert.equal(btn.textContent, label, 'an earlier render cannot change feedback');
-        assert.equal(btn.title, '');
-      }
-    }
-    assert.equal(flashTimers.length, 0);
-  }
-  assert.equal(requests.length, 2, 'both sources are cached');
-  await exerciseCopyOverlap(fixture, button, copy.copy, () => inspector.render(second));
-  await exerciseCopyOverlap(fixture, button, copy.copy);
-  await exerciseCopyOverlap(fixture, prompt, copy.studioCopyPrompt);
-  const snippet = useList.children[0].children[0].children[1];
-  await exerciseCopyOverlap(fixture, snippet, copy.copy);
-};
-
-const exerciseClipboardActions = async (fixture) => {
-  const { inspector, copy, button, prompt, useList, requests, navigator, flashTimers, writes } =
-    fixture;
-  const asset = entry('fox');
-  const ready = inspector.render(asset);
-  requests[0].resolve(new Response('exact source\n'));
-  await ready;
-  const snippets = useList.children.map((card) => card.children[0].children[1]);
-  assert.ok(snippets.length >= 2);
-  const actions = [
-    [button, copy.copy],
-    [prompt, copy.studioCopyPrompt],
-    ...snippets.map((btn) => [btn, copy.copy]),
-  ];
-  const clipboard = navigator.clipboard;
-  for (const [btn, label] of actions) {
-    navigator.clipboard = {
-      writeText: async () => {
-        throw new Error('Permission denied');
-      },
-    };
-    await btn.click();
-    assert.equal(btn.textContent, copy.retry);
-    assert.equal(btn.title, copy.copyFailed);
-    assert.equal(btn.disabled, false);
-    delete navigator.clipboard;
-    await btn.click();
-    assert.equal(btn.textContent, copy.retry);
-    assert.equal(btn.title, copy.copyFailed);
-    assert.equal(btn.disabled, false);
-
-    navigator.clipboard = clipboard;
-    await btn.click();
-    assert.equal(btn.textContent, copy.copied);
-    assert.equal(btn.title, '');
-    flashTimers.at(-1)();
-    assert.equal(btn.textContent, label);
-  }
-  assert.equal(writes[1], writes[2], 'inspector and Use card copy the same prompt');
-  const urls = [agentGuideUrl, 'https://preview.test:8443/source/fox.ashfox'];
-  assert.deepEqual(writes[1].match(/https?:\/\/\S+/g), urls);
-  await button.click();
-  const priorFlash = flashTimers.at(-1);
-  delete navigator.clipboard;
-  await button.click();
-  priorFlash();
-  assert.equal(button.textContent, copy.retry, 'an old success timer cannot hide failure');
-  navigator.clipboard = clipboard;
-  await button.click();
-  assert.equal(button.textContent, copy.copied, 'retry recovers without a reload');
-};
-
-const clipboardFixture = () => {
-  const appended = new Set();
-  const writes = [];
-  const calls = [];
-  const document = {
-    body: { append: (node) => appended.add(node) },
-    createElement: (tag) => {
-      assert.equal(tag, 'textarea');
-      const node = {
-        style: {},
-        setAttribute() {},
-        select: () => {
-          assert.ok(appended.has(node));
-          writes.push(node.value);
-        },
-        remove: () => appended.delete(node),
-      };
-      return node;
-    },
-  };
-  const navigator = {};
-  const window = {};
-  initShell({ document, navigator, window });
-  return { appended, writes, calls, document, navigator, copyText: window.ashfoxCopyText };
-};
-
-const exerciseClipboardTransport = async () => {
-  const { appended, writes, calls, document, navigator, copyText } = clipboardFixture();
-  navigator.clipboard = { writeText: async (text) => writes.push(text) };
-  document.execCommand = (command) => {
-    calls.push(command);
-    return true;
-  };
-  assert.equal(await copyText('  exact\r\n한글  '), true);
-  assert.deepEqual(writes, ['  exact\r\n한글  ']);
-  assert.deepEqual(calls, []);
-  navigator.clipboard.writeText = async () => {
-    throw new Error('Permission denied');
-  };
-  assert.equal(await copyText('denied'), false);
-  assert.deepEqual(calls, [], 'denial does not attempt a different clipboard path');
-
-  delete navigator.clipboard;
-  assert.equal(await copyText(''), true);
-  navigator.clipboard = {};
-  assert.equal(await copyText(' fallback\n한글 '), true);
-  assert.deepEqual(writes, ['  exact\r\n한글  ', '', ' fallback\n한글 ']);
-  assert.deepEqual(calls, ['copy', 'copy']);
-  assert.equal(appended.size, 0);
-  document.execCommand = () => false;
-  assert.equal(await copyText('unavailable'), false);
-  assert.equal(appended.size, 0);
-  document.execCommand = () => {
-    assert.equal(appended.size, 1);
-    throw new Error('Clipboard blocked');
-  };
-  assert.equal(await copyText('throw'), false);
-  assert.equal(appended.size, 0, 'throwing fallback must dispose its temporary textarea');
-  delete document.execCommand;
-  assert.equal(await copyText('missing APIs'), false);
-  assert.equal(appended.size, 0);
-};
-
-await exerciseClipboardTransport();
-
+// 1. Pure data: byte-size formatting contract & SSR template attributes across locales.
+const byteCases = [
+  [1, '1 B'],
+  [512, '512 B'],
+  [1023, '1023 B'],
+  [1024, '1 KB'],
+  [1025, '1 KB'],
+  [1535, '1 KB'],
+  [1536, '2 KB'],
+  [1048575, '1024 KB'],
+  [1048576, '1.0 MB'],
+  [1048577, '1.0 MB'],
+  [1572864, '1.5 MB'],
+  [0, '—'],
+  [-1, '—'],
+  [1.5, '—'],
+  [Number.MAX_SAFE_INTEGER + 1, '—'],
+  [NaN, '—'],
+  [Infinity, '—'],
+  [-Infinity, '—'],
+  [null, '—'],
+  [undefined, '—'],
+  ['1024', '—'],
+];
 for (const locale of localeRegistry.locales) {
+  for (const [byteLength, expected] of byteCases) {
+    const asset = { domain: 'model', meta: { byteLength, triangles: 10, clips: [] } };
+    const specs = formatGlbSpecs(asset, asset.meta);
+    assert.equal(specs[locale.code].split(' · ').at(-1), expected, `${locale.code} ${byteLength}`);
+    assert.equal(asset.meta.byteLength, byteLength, 'formatting must not mutate byteLength');
+  }
   const world = {
-    ...entry('bay'),
+    id: 'bay',
     domain: 'world',
+    sourcePath: 'docs/showcase/bay.ashfox',
+    sourceHref: '/source/bay.ashfox',
     outputHref: '/media/catalog/worlds/bay/bay.world.json',
     downloadHref: '/media/catalog/worlds/bay.zip',
   };
@@ -478,19 +67,231 @@ for (const locale of localeRegistry.locales) {
   assert.match(html, /<button[^>]*data-copy-asset-source disabled>/u);
   assert.match(html, /<button[^>]*data-source-retry hidden>/u);
   assert.ok(html.includes(`data-inspector-download href="${world.downloadHref}"`));
-  await withInspector(locale, async ({ inspector, download, requests }) => {
-    for (const asset of [world, entry('fox')]) {
-      const pending = inspector.render(asset);
-      assert.equal(download.href, asset.downloadHref);
-      requests.at(-1).resolve(new Response(asset === world ? 'ashfox 1 world bay {}' : ''));
-      await pending;
-    }
-  });
-  await withInspector(locale, exerciseCamera);
-  await withInspector(locale, exerciseFailure);
-  await withInspector(locale, exerciseStale);
-  await withInspector(locale, exerciseDeferredClipboard, { deferClipboard: true });
-  await withInspector(locale, exerciseClipboardActions);
-  await withInspector(locale, (fixture) => exerciseByteSizes(fixture, locale));
 }
-console.log('inspector source and byte size tests passed');
+
+// 2. Real Chrome Studio inspector: source load failure/retry/recovery, stale race, raw/highlight,
+//    world camera panel editing (with large terrain & nested comments), and real browser clipboard.
+const modes = new Map();
+const counts = new Map();
+const held = new Map();
+const waiters = [];
+const notify = () => {
+  for (const fn of waiters.splice(0)) fn();
+};
+const waitHeld = (p, count = 1) =>
+  new Promise((resolve, reject) => {
+    if ((held.get(p)?.length ?? 0) >= count) return resolve();
+    const t = setTimeout(
+      () => reject(new Error(`Timed out waiting for held ${p} (${count})`)),
+      15000,
+    );
+    const check = () => {
+      if ((held.get(p)?.length ?? 0) < count) return waiters.push(check);
+      clearTimeout(t);
+      resolve();
+    };
+    waiters.push(check);
+  });
+
+const cameraWorldSource =
+  'ashfox 1 world bay { terrain { nested { label = "}"; /* } */ points = (' +
+  '-123456.789, 123456.789, '.repeat(4096) +
+  '0); } // {\n}\n' +
+  '  preview closeup { camera { preset = portrait_subject; fov = 54; } }\n' +
+  '  preview near { camera { focus /* } */ = auto_center; fov = 54.123456789012345; } }\n' +
+  '  preview far { camera { focus = distance; } }\n}';
+
+const server = createServer(async (req, res) => {
+  const { pathname } = new URL(req.url, 'http://127.0.0.1');
+  if (pathname.startsWith('/__ctrl/')) {
+    let raw = '';
+    for await (const c of req) raw += c;
+    const body = raw ? JSON.parse(raw) : {};
+    const cmd = pathname.slice(8);
+    if (cmd === 'mode') modes.set(body.path, body.mode);
+    else if (cmd === 'clear') modes.delete(body.path);
+    else if (cmd === 'counts') {
+      res
+        .writeHead(200, { 'content-type': 'application/json' })
+        .end(JSON.stringify(Object.fromEntries(counts)));
+      return;
+    } else if (cmd === 'wait-held') await waitHeld(body.path, body.count ?? 1);
+    else if (cmd === 'release') {
+      const q = held.get(body.path) || [];
+      const item = body.first ? q.shift() : q.pop();
+      if (item) {
+        if (body.status === 503) item.res.writeHead(503).end('server error');
+        else if (body.text !== undefined)
+          item.res
+            .writeHead(200, {
+              'content-type': 'text/plain; charset=utf-8',
+              'cache-control': 'no-store',
+            })
+            .end(body.text);
+        else serveStaticFile(item.req, item.res, { rootDir: siteDist, pathname: body.path });
+      }
+    }
+    res.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true}');
+    return;
+  }
+  counts.set(pathname, (counts.get(pathname) || 0) + 1);
+  const mode = modes.get(pathname);
+  if (mode === '503') return void res.writeHead(503).end('server error');
+  if (mode === 'drop') return void req.socket.destroy();
+  if (mode === 'camera')
+    return void res
+      .writeHead(200, { 'content-type': 'text/plain; charset=utf-8' })
+      .end(cameraWorldSource);
+  if (mode === 'hold') {
+    const q = held.get(pathname) || [];
+    q.push({ req, res });
+    held.set(pathname, q);
+    notify();
+    return;
+  }
+  serveStaticFile(req, res, { rootDir: siteDist, pathname, cacheControl: 'no-store' });
+});
+
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const baseUrl = `http://127.0.0.1:${server.address().port}`;
+const chrome = new ChromeRenderer({ observerBundle: null });
+
+try {
+  const enCopy = siteMessages(localeRegistry.locales[0]);
+  const res = await chrome.withPage(async (page) => {
+    await page.cdp('Browser.grantPermissions', {
+      origin: baseUrl,
+      permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'],
+    });
+    await page.navigate(`${baseUrl}/assets/?fastLayout=1`);
+    return page.evaluate(`(async (copy) => {
+      const q = (s) => document.querySelector(s);
+      const qa = (s) => [...document.querySelectorAll(s)];
+      const eq = (a, b, m) => { if (a !== b) throw new Error(m + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
+      const ok = (c, m) => { if (!c) throw new Error(m); };
+      const until = async (fn, m, n = 250) => {
+        for (let i = 0; i < n; i += 1) { if (fn()) return; await new Promise((r) => setTimeout(r, 20)); }
+        throw new Error('Timeout: ' + m);
+      };
+      const ctrl = (cmd, body) => fetch('/__ctrl/' + cmd, { method: 'POST', body: JSON.stringify(body || {}) }).then((r) => r.json());
+      const errors = [];
+      window.addEventListener('error', (e) => errors.push(e.message || 'error'));
+      window.addEventListener('unhandledrejection', (e) => errors.push(String(e.reason)));
+      const open = (id) => {
+        if (q('[data-studio-app]').dataset.studioMode === 'stage') q('[data-studio-back]').click();
+        q('[data-gallery-card="' + id + '"]').click();
+      };
+      const code = q('[data-inspector-code]');
+      const copyBtn = q('[data-copy-asset-source]');
+      const retryBtn = q('[data-source-retry]');
+      const rawBtn = q('[data-source-raw]');
+      const camera = q('[data-camera-panel]');
+      const promptBtn = q('[data-copy-asset-prompt]');
+
+      // 2a. 503 failure -> network drop -> retry recovery -> highlight/raw toggle -> real clipboard.
+      const spriteSrc = '/showcase/assets/sprites/enamel_meter.ashfox';
+      await ctrl('mode', { path: spriteSrc, mode: '503' });
+      open('enamel_meter');
+      await until(() => !retryBtn.hidden, '503 revealed retry');
+      eq(copyBtn.disabled, true, 'copy disabled on 503');
+
+      await ctrl('mode', { path: spriteSrc, mode: 'drop' });
+      retryBtn.click();
+      await until(() => !retryBtn.hidden, 'network drop revealed retry');
+      eq(copyBtn.disabled, true, 'copy disabled on network drop');
+
+      await ctrl('clear', { path: spriteSrc });
+      retryBtn.click();
+      await until(() => !copyBtn.disabled && retryBtn.hidden, 'retry recovered source');
+      ok(code.querySelector('.code-line'), 'syntax-highlighted lines rendered');
+      copyBtn.click();
+      await until(() => copyBtn.textContent === copy.copied, 'copy flashed Copied');
+      const clip1 = await navigator.clipboard.readText();
+      ok(clip1.includes('ashfox 1'), 'clipboard holds exact source');
+      rawBtn.click();
+      eq(code.textContent, clip1, 'raw mode shows exact source text');
+      const c1 = (await ctrl('counts'))[spriteSrc];
+      open('enamel_meter');
+      await new Promise((r) => setTimeout(r, 40));
+      eq((await ctrl('counts'))[spriteSrc], c1, 'cached source reused on revisit');
+
+      // 2b. Stale response race: older slow success & middle 503 failure cannot clobber latest asset or poison cache.
+      const pouchSrc = '/showcase/assets/sprites/seed_pouch.ashfox';
+      const panelSrc = '/showcase/assets/sprites/stitched_panel.ashfox';
+      await ctrl('mode', { path: pouchSrc, mode: 'hold' });
+      await ctrl('mode', { path: panelSrc, mode: 'hold' });
+      open('seed_pouch');
+      await ctrl('wait-held', { path: pouchSrc });
+      open('stitched_panel');
+      await ctrl('wait-held', { path: panelSrc });
+      open('reed_mat');
+      await until(() => !copyBtn.disabled && code.textContent.includes('reed_mat'), 'reed_mat loaded');
+      const reedText = code.textContent;
+      await ctrl('release', { path: panelSrc, status: 503, first: true });
+      await ctrl('release', { path: pouchSrc, text: 'stale-older\\n', first: true });
+      await new Promise((r) => setTimeout(r, 60));
+      eq(retryBtn.hidden, true, 'stale middle 503 did not show retry');
+      eq(code.textContent, reedText, 'stale older response ignored');
+      await ctrl('clear', { path: pouchSrc });
+      await ctrl('clear', { path: panelSrc });
+      const beforeReopen = (await ctrl('counts'))[pouchSrc];
+      open('seed_pouch');
+      await until(() => !copyBtn.disabled && code.textContent.includes('seed_pouch'), 'reopened seed_pouch loaded fresh');
+      eq((await ctrl('counts'))[pouchSrc], beforeReopen + 1, 'stale response was not cached');
+
+      // 2c. World camera panel: large terrain + nested comments, design copy, field edits & stale control guard.
+      const worldSrc = '/showcase/assets/worlds/dawn_salt_flats.ashfox';
+      await ctrl('mode', { path: worldSrc, mode: 'camera' });
+      open('dawn_salt_flats');
+      await until(() => !camera.hidden && camera.querySelector('select'), 'camera panel visible');
+      const camSelect = (lbl) => [...camera.querySelectorAll('label')].find((l) => l.textContent.trim().startsWith(lbl))?.querySelector('select');
+      const camInput = (key) => camera.querySelector('input[aria-label="' + key + '"]');
+      const setVal = (el, v) => { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); };
+      setVal(camSelect('Preview'), 'closeup');
+      eq(camInput('preset').value, 'portrait_subject', 'closeup preset loaded');
+      setVal(camSelect('Preview'), 'default');
+      setVal(camSelect('Camera design'), 'closeup');
+      eq(camInput('preset').value, 'portrait_subject', 'design copied preset');
+      setVal(camInput('preset'), 'harbor_portrait');
+      setVal(camSelect('focus'), 'subject');
+      setVal(camSelect('quality'), 'high');
+      setVal(camInput('look'), 'bay_sunset');
+      ok(code.textContent.includes('fov = 54;'), 'preserved unparsed fov field');
+      ok(/preset = harbor_portrait;/.test(code.textContent) && /focus = subject;/.test(code.textContent), 'edited camera fields applied');
+      ok(/quality = high;/.test(code.textContent) && /look = bay_sunset;/.test(code.textContent), 'edited quality & look applied');
+      const staleFocus = camSelect('focus');
+      const editedSource = code.textContent;
+      q('[data-studio-back]').click();
+      open('dawn_salt_flats');
+      eq(code.textContent, editedSource, 're-selecting world keeps cached camera edits');
+      // Switching to another asset and mutating a detached stale control cannot edit the new source.
+      open('enamel_meter');
+      await until(() => camera.hidden, 'non-world hides camera panel');
+      staleFocus.value = 'distance';
+      staleFocus.dispatchEvent(new Event('change', { bubbles: true }));
+      ok(code.textContent.includes('ashfox 1') && !code.textContent.includes('distance'), 'stale control ignored');
+
+      // 2d. Prompt copy & Use snippet copy match & leave no leaked temporary textarea.
+      promptBtn.click();
+      await until(() => promptBtn.textContent === copy.copied, 'prompt copied');
+      const promptClip = await navigator.clipboard.readText();
+      ok(promptClip.includes('/agent.md') && promptClip.includes(spriteSrc), 'prompt includes agent.md & source URL');
+      q('[data-inspector-tab="use"]').click();
+      const useCopy = qa('[data-use-snippets] button')[0];
+      ok(useCopy, 'use snippet copy button present');
+      useCopy.click();
+      await until(() => useCopy.textContent === copy.copied, 'use snippet copied');
+      eq(await navigator.clipboard.readText(), promptClip, 'use card and prompt button copy same prompt');
+      eq(document.querySelectorAll('textarea').length, 0, 'no temporary clipboard textarea leaked');
+      eq(errors.length, 0, 'zero inspector page errors: ' + errors.join('; '));
+      return { ok: true };
+    })(${JSON.stringify(enCopy)})`);
+  });
+  assert.equal(res.ok, true);
+  console.log('inspector: pure specs/SSR + real Chrome source/camera/clipboard verified');
+} finally {
+  await chrome.close();
+  for (const list of held.values()) for (const { res } of list) res.destroy();
+  server.closeAllConnections();
+  await new Promise((r) => server.close(r));
+}

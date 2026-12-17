@@ -1,24 +1,22 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import type {
-  WorldAmbientPreset,
-  WorldAmbientPresetMap,
-} from '../../../../packages/library/sdk/spec/ambient';
 import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
 import { WetnessController } from '../../../../packages/library/sdk/spec/wetness';
 import type { WorldAmbientEmitter } from '../../../../packages/library/sdk/spec/worldManifest';
 import {
   WeatherOcclusionMap,
-  createAshfoxRuntime,
   createWorldParticleBudget,
   createWorldParticlesController,
   createWorldWeatherController,
-  type AshfoxWorldManifest,
 } from '../../../../packages/library/sdk/three/adapters/v185';
-import { THREE_V185_SHADERS } from '../../../../packages/library/sdk/three/adapters/v185/shaderAdapter';
 import { environment } from '../../src/compiler/world/weather';
+import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
+import { parseWorldSource } from '../../src/project/world';
+import { runBrowserModule } from '../support/chromeHarness';
+import { compileWithStdLook } from '../support/look';
+import { registerTest } from '../support/pending';
 
-const BASE_PRESET: WorldAmbientPreset = {
+const BASE_PRESET = {
   spawnRate: 20,
   lifetime: 2,
   sizeStart: 0.14,
@@ -27,7 +25,7 @@ const BASE_PRESET: WorldAmbientPreset = {
   colorEnd: '#cccccc',
   alphaStart: 0.8,
   alphaEnd: 0,
-  blend: 'alpha',
+  blend: 'alpha' as const,
   buoyancy: -0.2,
   drag: 0.5,
   windCoupling: 0.4,
@@ -35,85 +33,34 @@ const BASE_PRESET: WorldAmbientPreset = {
   lit: true,
   emissiveGain: 0,
   softFade: 0.2,
-  sprite: 'cross_card',
+  sprite: 'cross_card' as const,
 };
-
-const TEST_PRESETS: WorldAmbientPresetMap = {
+const TEST_PRESETS = {
   leaf_fall: BASE_PRESET,
-  firefly: { ...BASE_PRESET, blend: 'additive', sprite: 'puff', buoyancy: 0.1, lit: false },
-  rain: { ...BASE_PRESET, sprite: 'shard', buoyancy: -14, lifetime: 0.7 },
-  snow: { ...BASE_PRESET, sprite: 'puff', buoyancy: -1.4, lifetime: 4 },
-  splash: { ...BASE_PRESET, sprite: 'puff', buoyancy: -8, lifetime: 0.35 },
+  rain: { ...BASE_PRESET, sprite: 'shard' as const, buoyancy: -14, lifetime: 0.7 },
+  snow: { ...BASE_PRESET, sprite: 'puff' as const, buoyancy: -1.4, lifetime: 4 },
+  splash: { ...BASE_PRESET, sprite: 'puff' as const, buoyancy: -8, lifetime: 0.35 },
 };
 
-const NOON_STAGE = {
-  stage: 'noon',
-  sunElevationDeg: 55,
-  sunAzimuthDeg: 180,
-  skyColor: '#4c88d4',
-  horizonColor: '#c4def5',
-  fogColor: '#cfe4f7',
-  fogDensity: 0.001,
-  ambientRgb: [0.9, 0.92, 0.96],
+const compileWeatherFixWorld = () => {
+  const world = compileWithStdLook(
+    parseWorldSource(
+      `ashfox 1
+world weather_fix {
+  terrain { size = 64u; chunk_size = 64u; seed = 13; hydrology { rivers = 0; lakes = false; } }
+  region core { landform = continent; at = (0, 0); radius = 28; elevation = 8; climate = temperate; blend = 6; }
+}`,
+      'weather_fix.ashfox',
+    ),
+  );
+  const bundle = buildWorldGltfBundle(world);
+  return {
+    manifest: JSON.parse(bundle.manifestJson) as Record<string, unknown>,
+    horizonB64: Buffer.from(bundle.horizonGlbBytes).toString('base64'),
+    chunkB64: Buffer.from(bundle.chunks[0]!.glbBytes).toString('base64'),
+    textures: bundle.textures.map((t) => [t.path, Buffer.from(t.bytes).toString('base64')]),
+  };
 };
-
-const makeMockRuntime = (scene: THREE.Scene) =>
-  createAshfoxRuntime({
-    scene,
-    loader: {
-      loadAsync: async () => {
-        const group = new THREE.Group();
-        const mesh = new THREE.Mesh(
-          new THREE.BoxGeometry(1, 1, 1),
-          new THREE.MeshStandardMaterial({ name: 'world_terrain' }),
-        );
-        mesh.position.set(16, 0, 16);
-        group.add(mesh);
-        return { scene: group, animations: [] };
-      },
-    } as never,
-  });
-
-const makeBaseManifest = (overrides?: Record<string, unknown>): AshfoxWorldManifest =>
-  ({
-    schemaVersion: 1,
-    id: 'weather_fix_test',
-    size: 64,
-    chunkSize: 32,
-    chunksPerAxis: 2,
-    heightMin: 0,
-    heightMax: 16,
-    seaLevel: 1,
-    horizonFile: 'world_horizon.glb',
-    heightBin: {
-      layout: 'column_top_u16',
-      samplesPerAxis: 32,
-      spacing: 1,
-      decodeMin: 0,
-      decodeMax: 16,
-    },
-    worldState: {
-      defaultStage: 'noon',
-      timeStages: [NOON_STAGE],
-      weatherPresets: Object.values(environment.profiles),
-      nightLights: [],
-    },
-    chunks: [
-      {
-        cx: 1,
-        cz: 1,
-        boundsMin: [0, 0, 0],
-        boundsMax: [32, 16, 32],
-        heightMin: 0,
-        heightMax: 16,
-        boxColliders: [
-          { min: [4, 7, 4], max: [12, 8, 12], kind: 'structure' },
-          { min: [16, 5, 4], max: [24, 6, 12], kind: 'bridge' },
-        ],
-      },
-    ],
-    ...overrides,
-  }) as unknown as AshfoxWorldManifest;
 
 const decodePackedTexel = (
   tex: THREE.DataTexture,
@@ -123,7 +70,7 @@ const decodePackedTexel = (
   heightRange: readonly [number, number],
   wx: number,
   wz: number,
-): { readonly valid: boolean; readonly height: number } => {
+) => {
   const res = tex.image.width as number;
   const cell = spanM / res;
   const gx = Math.floor((wx - originX) / cell);
@@ -131,89 +78,14 @@ const decodePackedTexel = (
   const data = tex.image.data as Uint8Array;
   const base = (gz * res + gx) * 4;
   if (data[base + 3]! < 128) return { valid: false, height: -Infinity };
-  const normH = (data[base]! * 256 + data[base + 1]!) / 65535;
-  return { valid: true, height: heightRange[0] + normH * heightRange[1] };
+  return {
+    valid: true,
+    height: heightRange[0] + ((data[base]! * 256 + data[base + 1]!) / 65535) * heightRange[1],
+  };
 };
 
-// 1. Rain streak quad winding must be front-facing (CCW in NDC) under FrontSide culling.
-const testRainStreakFrontFacing = (): void => {
-  const crossMatch = /vec3\s+side\s*=\s*cross\(\s*(\w+)\s*,\s*(\w+)\s*\)\s*;/.exec(
-    THREE_V185_SHADERS.worldWeatherVert,
-  );
-  assert.ok(crossMatch, 'rain streak shader computes side via cross product');
-  const [, lhsName, rhsName] = crossMatch;
-  const parent = new THREE.Group();
-  const wetness = new WetnessController();
-  wetness.setWetness({ rainIntensity: 1 });
-  const weather = createWorldWeatherController(parent, { wetness, quality: 'high' });
-  const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 200);
-  camera.position.set(0, 2, 0);
-  camera.lookAt(0, 2, -10);
-  camera.updateMatrixWorld(true);
-  weather.update(0.016, 'noon', { x: 0, z: 0 }, camera);
-
-  const mesh = weather.group.getObjectByName('ashfoxWorldWeather_precip') as THREE.Mesh;
-  assert.equal((mesh.material as THREE.ShaderMaterial).side, THREE.FrontSide);
-  const posAttr = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
-  const index = mesh.geometry.getIndex()!;
-  assert.ok(index.count >= 6);
-
-  const cases: Array<
-    readonly [
-      string,
-      [number, number, number],
-      [number, number, number],
-      [number, number, number],
-      [number, number, number],
-    ]
-  > = [
-    ['level -Z vertical rain', [0, 2, 0], [0, 2, -10], [0, 2, -6], [0, -14, 0]],
-    ['level +X wind-slanted rain', [0, 2, 0], [10, 2, 0], [6, 2.5, 0.5], [4, -14, 2]],
-    ['pitched down 35 deg', [0, 6, 0], [0, 0, -8], [1, 3, -5], [-2, -14, 1]],
-  ];
-  for (const [label, cp, la, ctr, velArr] of cases) {
-    const camPos = new THREE.Vector3(...cp);
-    const center = new THREE.Vector3(...ctr);
-    camera.position.copy(camPos);
-    camera.lookAt(...la);
-    camera.updateMatrixWorld(true);
-    const vm = camera.matrixWorldInverse.elements;
-    const camRight = new THREE.Vector3(vm[0], vm[4], vm[8]);
-    const camUp = new THREE.Vector3(vm[1], vm[5], vm[9]);
-    const streakDir = new THREE.Vector3(...velArr).negate().normalize();
-    const viewDir = camPos.clone().sub(center).normalize();
-    const vectors: Record<string, THREE.Vector3> = { streakDir, viewDir };
-    const side = vectors[lhsName!]!.clone().cross(vectors[rhsName!]!);
-    const sideLen = side.length();
-    const axisX = sideLen > 0.001 ? side.divideScalar(sideLen) : camRight;
-    const axisY = sideLen > 0.001 ? streakDir : camUp;
-    const mvp = new THREE.Matrix4().multiplyMatrices(
-      camera.projectionMatrix,
-      camera.matrixWorldInverse,
-    );
-    const verts: THREE.Vector3[] = [];
-    for (let i = 0; i < posAttr.count; i += 1) {
-      verts.push(
-        center
-          .clone()
-          .addScaledVector(axisX, posAttr.getX(i) * 0.02)
-          .addScaledVector(axisY, posAttr.getY(i) * 0.55)
-          .applyMatrix4(mvp),
-      );
-    }
-    for (let t = 0; t < index.count; t += 3) {
-      const a = verts[index.getX(t)]!;
-      const b = verts[index.getX(t + 1)]!;
-      const c = verts[index.getX(t + 2)]!;
-      const area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-      assert.ok(area > 0, `${label} tri ${t / 3} must be CCW front-facing (${area})`);
-    }
-  }
-  weather.dispose();
-};
-
-// 2. Roofs and bridges above manifest terrain heightMax must stay packed and occluded on the GPU.
-const testRoofsAboveTerrainMax = async (): Promise<void> => {
+// 1. Pure data: WeatherOcclusionMap height expansion + direct shared particle budget accounting.
+const testPureOcclusionAndBudget = (): void => {
   const occ = new WeatherOcclusionMap({
     resolution: 64,
     spanM: 32,
@@ -231,225 +103,32 @@ const testRoofsAboveTerrainMax = async (): Promise<void> => {
     8,
   );
   assert.equal(packed.valid, true);
-  assert.ok(Math.abs(packed.height - 28) < 0.02, `packed roof height = ${packed.height}`);
+  assert.ok(Math.abs(packed.height - 28) < 0.02);
   assert.equal(occ.isOccludedAt(8, 24, 8), true);
   assert.equal(occ.isOccludedAt(8, 29, 8), false);
   occ.dispose();
 
-  const scene = new THREE.Scene();
-  const runtime = makeMockRuntime(scene);
-  const manifest = makeBaseManifest({
-    chunks: [
-      {
-        cx: 1,
-        cz: 1,
-        boundsMin: [0, 0, 0],
-        boundsMax: [32, 16, 32],
-        heightMin: 0,
-        heightMax: 16,
-        boxColliders: [
-          { min: [4, 24, 4], max: [12, 28, 12], kind: 'structure' },
-          { min: [16, 18, 4], max: [24, 22, 12], kind: 'bridge' },
-        ],
-      },
-    ],
-  });
-  const world = await runtime.loadWorld('high_roof_world', { manifest, streamSidecars: false });
-  await world.loadChunk(1, 1);
-  world.setWeather('rain');
-  const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 200);
-  camera.position.set(14, 20, 10);
-  world.update(10, camera);
-
-  const precip = world.weather!.group.getObjectByName('ashfoxWorldWeather_precip') as THREE.Mesh;
-  const uniforms = (precip.material as THREE.ShaderMaterial).uniforms;
-  const occRange = uniforms.uOcclusionRange!.value as THREE.Vector2;
-  const occTex = uniforms.uOcclusionMap!.value as THREE.DataTexture;
-  const occBounds = uniforms.uOcclusionBounds!.value as THREE.Vector4;
-  assert.ok(occRange.x + occRange.y >= 28, 'uOcclusionRange covers roof above terrain max');
-  const range: [number, number] = [occRange.x, occRange.y];
-  const roof = decodePackedTexel(occTex, occBounds.x, occBounds.y, 1 / occBounds.z, range, 8, 8);
-  const bridge = decodePackedTexel(occTex, occBounds.x, occBounds.y, 1 / occBounds.z, range, 20, 8);
-  assert.ok(Math.abs(roof.height - 28) < 0.02, 'world GPU texture preserves roof at 28m');
-  assert.ok(Math.abs(bridge.height - 22) < 0.02, 'world GPU texture preserves bridge at 22m');
-  assert.equal(world.weather!.isOccludedAt(8, 24, 8), true);
-  assert.equal(world.weather!.isOccludedAt(20, 20, 8), true);
-  world.dispose();
-};
-
-// 3. Explicit precipIntensity 0 stays silent for every precipKind; omitted legacy falls back to 1.
-const testExplicitZeroAndLegacyOmitted = async (): Promise<void> => {
-  const scene = new THREE.Scene();
-  const runtime = makeMockRuntime(scene);
-  const manifest = makeBaseManifest({
-    worldState: {
-      defaultStage: 'noon',
-      timeStages: [NOON_STAGE],
-      weatherPresets: [
-        environment.profiles.clear,
-        {
-          preset: 'dry_rain',
-          climates: ['temperate'],
-          fogMultiplier: 1.2,
-          windSpeed: 3,
-          precipIntensity: 0,
-          precipKind: 'rain',
-        },
-        {
-          preset: 'dry_snow',
-          climates: ['tundra'],
-          fogMultiplier: 1.2,
-          windSpeed: 2,
-          precipIntensity: 0,
-          precipKind: 'snow',
-        },
-        {
-          preset: 'rain',
-          precipKind: 'rain',
-          climates: ['temperate'],
-          fogMultiplier: 1.6,
-          windSpeed: 4,
-        },
-        {
-          preset: 'snowstorm',
-          precipKind: 'snow',
-          climates: ['tundra'],
-          fogMultiplier: 1.8,
-          windSpeed: 5,
-        },
-      ],
-      nightLights: [],
-    },
-  });
-  const world = await runtime.loadWorld('zero_precip', { manifest, streamSidecars: false });
-  const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 200);
-  camera.position.set(14, 4, 14);
-  for (const preset of ['clear', 'dry_rain', 'dry_snow'] as const) {
-    world.setWeather(preset);
-    world.update(20, camera);
-    const s = world.weather!.getStats();
-    assert.equal(s.drawCalls, 0, `${preset} with precipIntensity 0 draws nothing`);
-    assert.equal(s.occlusionAllocated, false, `${preset} does not allocate occlusion`);
-  }
-  world.setWeather('rain');
-  world.update(20, camera);
-  assert.ok(world.weather!.getStats().intensity > 0.9);
-  assert.equal(world.weather!.getStats().kind, 'rain');
-  world.setWeather('snowstorm');
-  world.update(25, camera);
-  assert.ok(world.weather!.getStats().intensity > 0.9);
-  assert.equal(world.weather!.getStats().kind, 'snow');
-  world.dispose();
-};
-
-// 4. Camera rig world position and translated loadWorld({ parent }) stay aligned with occlusion map.
-const testCameraRigAndTranslatedWorldRoot = async (): Promise<void> => {
-  const scene = new THREE.Scene();
-  const worldParent = new THREE.Group();
-  worldParent.position.set(100, 10, -50);
-  scene.add(worldParent);
-  const runtime = makeMockRuntime(scene);
-  const world = await runtime.loadWorld('shifted_world', {
-    manifest: makeBaseManifest(),
-    parent: worldParent,
-    streamSidecars: false,
-  });
-  await world.loadChunk(1, 1);
-  world.setWeather('rain');
-
-  const rig = new THREE.Group();
-  rig.position.set(110, 12, -40);
-  const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 200);
-  camera.position.set(4, 1, 4); // world (114, 13, -36) -> manifest local (14, 3, 14)
-  rig.add(camera);
-  scene.add(rig);
-
-  world.update(10, camera);
-  const precip = world.weather!.group.getObjectByName('ashfoxWorldWeather_precip') as THREE.Mesh;
-  const uniforms = (precip.material as THREE.ShaderMaterial).uniforms;
-  const volOrigin = uniforms.uVolumeOrigin!.value as THREE.Vector3;
-  const occBounds = uniforms.uOcclusionBounds!.value as THREE.Vector4;
-  assert.ok(Math.abs(volOrigin.x - (14 - 15)) < 0.01);
-  assert.ok(Math.abs(volOrigin.y - (3 - 6)) < 0.01);
-  assert.ok(Math.abs(volOrigin.z - (14 - 15)) < 0.01);
-  assert.ok(Math.abs(occBounds.x - (14 - 16)) < 0.6);
-  assert.ok(Math.abs(occBounds.y - (14 - 16)) < 0.6);
-  assert.equal(world.weather!.isOccludedAt(108, 13, -42), true, 'shifted roof occluded');
-  assert.equal(world.weather!.isOccludedAt(120, 13, -30), false, 'shifted open street wet');
-  assert.match(
-    THREE_V185_SHADERS.worldWeatherVert,
-    /modelMatrix\s*\*\s*vec4\(localCenter,\s*1\.0\)/,
-  );
-  world.dispose();
-};
-
-const mkEmitter = (
-  preset: 'rain' | 'snow' | 'leaf_fall',
-  min: readonly [number, number, number],
-  max: readonly [number, number, number],
-  seed: string,
-  rateScale = 1,
-  stageMask = 15,
-): WorldAmbientEmitter => ({ preset, shape: 'box', min, max, rateScale, seed, stageMask });
-
-// 5. Local leaves and camera weather share the particle budget.
-const testSharedBudget = async (): Promise<void> => {
-  const emitters: WorldAmbientEmitter[] = [
-    mkEmitter('leaf_fall', [0, 0, 0], [20, 8, 20], 'grove_leaves', 1, 3),
-  ];
-  const scene = new THREE.Scene();
-  const runtime = makeMockRuntime(scene);
-  const manifest = makeBaseManifest({
-    worldState: {
-      defaultStage: 'noon',
-      timeStages: [NOON_STAGE],
-      weatherPresets: Object.values(environment.profiles),
-      nightLights: [],
-      life: {
-        ambientPresets: TEST_PRESETS,
-        ambientEmitters: emitters,
-        residents: [],
-        residentModels: [],
-        animals: [],
-        flocks: [],
-      },
-    },
-  });
-  const world = await runtime.loadWorld('grove', {
-    manifest,
-    quality: 'mobile',
-    streamSidecars: false,
-  });
-  const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 200);
-  camera.position.set(10, 3, 10);
-  camera.lookAt(10, 3, 0);
-  world.setWeather('rain');
-  world.update(10, camera);
-
-  const particlesGroup = world.root.getObjectByName('ashfoxWorldParticles') as THREE.Group;
-  assert.ok(particlesGroup, 'unrelated leaf_fall emitter preserved');
-  const leafMesh = particlesGroup.getObjectByName(
-    'ashfoxWorldParticles_cross_card_alpha',
-  ) as THREE.Mesh;
-  assert.ok((leafMesh.geometry as THREE.InstancedBufferGeometry).instanceCount > 0);
-  world.dispose();
-
-  const denseEmitters: WorldAmbientEmitter[] = Array.from({ length: 40 }, (_, i) =>
-    mkEmitter('leaf_fall', [-8, 0, -8], [8, 8, 8], `dense_${i}`, 8),
-  );
-  const tier = 'mobile';
-  const spec = LOOK_QUALITY_TIERS[tier];
-  const budget = createWorldParticleBudget(tier);
+  const dense: WorldAmbientEmitter[] = Array.from({ length: 40 }, (_, i) => ({
+    preset: 'leaf_fall',
+    shape: 'box',
+    min: [-8, 0, -8],
+    max: [8, 8, 8],
+    rateScale: 8,
+    seed: `dense_${i}`,
+    stageMask: 15,
+  }));
+  const spec = LOOK_QUALITY_TIERS.mobile;
+  const budget = createWorldParticleBudget('mobile');
   const wetness = new WetnessController();
-  const sharedParent = new THREE.Group();
-  const weather = createWorldWeatherController(sharedParent, {
-    quality: tier,
+  const parent = new THREE.Group();
+  const weather = createWorldWeatherController(parent, {
+    quality: 'mobile',
     wetness,
     particleBudget: budget,
     queryColumnHeight: () => 0,
   });
-  const ambient = createWorldParticlesController(sharedParent, denseEmitters, {
-    quality: tier,
+  const ambient = createWorldParticlesController(parent, dense, {
+    quality: 'mobile',
     presets: TEST_PRESETS,
     particleBudget: budget,
   });
@@ -460,17 +139,14 @@ const testSharedBudget = async (): Promise<void> => {
   weather.update(0.016, 'noon', { x: 1, z: 0 }, cam);
   ambient.update(0.016, 'noon', { x: 1, z: 0 }, cam.position, cam, undefined, 'clear');
   assert.equal(ambient.getStats().visibleParticles, spec.ambientParticlesMax);
-
   wetness.setWetness({ rainIntensity: 1 });
   weather.update(0.016, 'noon', { x: 1, z: 0 }, cam);
   ambient.update(0.016, 'noon', { x: 1, z: 0 }, cam.position, cam, undefined, 'rain');
-  const ws = weather.getStats();
-  const as = ambient.getStats();
-  const weatherTotal = ws.visibleParticles + ws.visibleSplashes;
-  assert.equal(weatherTotal, spec.weatherParticlesMax);
-  assert.equal(as.visibleParticles, spec.ambientParticlesMax - weatherTotal);
-  assert.ok(as.visibleParticles + weatherTotal <= spec.ambientParticlesMax);
-
+  const ws = weather.getStats(),
+    as = ambient.getStats();
+  const wTotal = ws.visibleParticles + ws.visibleSplashes;
+  assert.equal(wTotal, spec.weatherParticlesMax);
+  assert.equal(as.visibleParticles, spec.ambientParticlesMax - wTotal);
   wetness.setWetness({ rainIntensity: 0 });
   weather.update(0.016, 'noon', { x: 1, z: 0 }, cam);
   ambient.update(0.016, 'noon', { x: 1, z: 0 }, cam.position, cam, undefined, 'clear');
@@ -479,16 +155,245 @@ const testSharedBudget = async (): Promise<void> => {
   ambient.dispose();
 };
 
-const run = async (): Promise<void> => {
-  testRainStreakFrontFacing();
-  await testRoofsAboveTerrainMax();
-  await testExplicitZeroAndLegacyOmitted();
-  await testCameraRigAndTranslatedWorldRoot();
-  await testSharedBudget();
-  console.log('worldweatherfix tests ok');
+// 2. Real Chrome WebGL2: FrontSide rain rasterization, compiled world GLB roof/bridge occlusion,
+//    explicit precipIntensity 0, shifted parent/rig alignment, load failure, remount & GPU teardown.
+const testWeatherFixGpu = async (): Promise<void> => {
+  const compiled = compileWeatherFixWorld();
+  const res = await runBrowserModule<{ ok: boolean; glErr: number }, unknown>(
+    `
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+    import { MeshoptDecoder } from 'meshoptimizer';
+    import { WetnessController } from './packages/library/sdk/spec/wetness';
+    import { createAshfoxRuntime, createWorldWeatherController } from './packages/library/sdk/three/adapters/v185';
+    const b64Blob = (b64: string, mime = 'model/gltf-binary') => {
+      const bin = atob(b64), out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
+      return URL.createObjectURL(new Blob([out], { type: mime }));
+    };
+    const decodeTexel = (tex: THREE.DataTexture, ox: number, oz: number, span: number, range: [number, number], wx: number, wz: number) => {
+      const res = tex.image.width as number, cell = span / res;
+      const base = (Math.floor((wz - oz) / cell) * res + Math.floor((wx - ox) / cell)) * 4;
+      const d = tex.image.data as Uint8Array;
+      return d[base + 3]! < 128 ? -Infinity : range[0] + ((d[base]! * 256 + d[base + 1]!) / 65535) * range[1];
+    };
+    export async function run(p: any) {
+      const eq = (a: unknown, b: unknown, m: string) => { if (a !== b) throw new Error(m + ': ' + a + ' !== ' + b); };
+      const ok = (c: unknown, m: string) => { if (!c) throw new Error(m); };
+      await MeshoptDecoder.ready;
+      const horizonUrl = b64Blob(p.compiled.horizonB64);
+      const chunkUrl = b64Blob(p.compiled.chunkB64);
+      const texUrls = (p.compiled.textures as [string, string][]).map(([rel, b64]) => [rel, b64Blob(b64, 'image/png')] as const);
+      const manager = new THREE.LoadingManager();
+      manager.setURLModifier((url) => {
+        if (url.endsWith('c_0_0.glb')) return chunkUrl;
+        for (const [rel, blob] of texUrls) if (url.endsWith(rel)) return blob;
+        return url;
+      });
+      const loader = new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder);
+      const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
+      renderer.setSize(64, 64, false);
+      const gl = renderer.getContext();
+      const cam = new THREE.PerspectiveCamera(60, 1, 0.1, 200);
+      { const ws = new THREE.Scene(), wb = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()); ws.add(wb); renderer.render(ws, cam); wb.geometry.dispose(); wb.material.dispose(); }
+      const baseTex = renderer.info.memory.textures, baseGeo = renderer.info.memory.geometries;
+      const renderSum = (scene: THREE.Scene, c: THREE.Camera) => {
+        renderer.setClearColor(0x000000, 1); renderer.render(scene, c);
+        const px = new Uint8Array(64 * 64 * 4);
+        gl.readPixels(0, 0, 64, 64, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        let lit = 0;
+        for (let i = 0; i < px.length; i += 4) if (px[i]! + px[i + 1]! + px[i + 2]! > 0) lit += 1;
+        return { lit, px };
+      };
+      const mkManifest = (over: Record<string, unknown> = {}) => ({
+        ...p.compiled.manifest,
+        horizonFile: horizonUrl,
+        heightMin: 0, heightMax: 16,
+        worldState: {
+          defaultStage: 'noon',
+          timeStages: [{ stage: 'noon', sunElevationDeg: 55, sunAzimuthDeg: 180, skyColor: '#4c88d4', horizonColor: '#c4def5', fogColor: '#cfe4f7', fogDensity: 0.001, ambientRgb: [0.9, 0.92, 0.96] }],
+          weatherPresets: p.profiles,
+          nightLights: [],
+        },
+        chunks: [{
+          cx: 0, cz: 0, file: chunkUrl, boundsMin: [0, 0, 0], boundsMax: [32, 16, 32], heightMin: 0, heightMax: 16,
+          boxColliders: [{ min: [4, 7, 4], max: [12, 8, 12], kind: 'structure' }, { min: [16, 5, 4], max: [24, 6, 12], kind: 'bridge' }],
+        }],
+        ...over,
+      });
+      try {
+        // 2a. FrontSide rain streak winding verified via real WebGL2 rasterization across 3 camera poses.
+        {
+          const scene = new THREE.Scene();
+          const wetness = new WetnessController(); wetness.setWetness({ rainIntensity: 1 });
+          const weather = createWorldWeatherController(scene, { wetness, quality: 'high' });
+          const poses: [string, [number, number, number], [number, number, number], { x: number; z: number }][] = [
+            ['level -Z', [0, 2, 0], [0, 2, -10], { x: 0, z: 0 }],
+            ['level +X wind', [0, 2, 0], [10, 2, 0], { x: 4, z: 2 }],
+            ['pitched down 35', [0, 6, 0], [0, 0, -8], { x: -2, z: 1 }],
+          ];
+          for (const [label, pos, look, wind] of poses) {
+            cam.position.set(...pos); cam.lookAt(...look); cam.updateMatrixWorld(true);
+            weather.update(0.016, 'noon', wind, cam);
+            const mesh = weather.group.getObjectByName('ashfoxWorldWeather_precip') as THREE.Mesh;
+            eq((mesh.material as THREE.ShaderMaterial).side, THREE.FrontSide, 'FrontSide culling enabled');
+            const r1 = renderSum(scene, cam);
+            const r2 = renderSum(scene, cam);
+            ok(r1.lit > 10, label + ' FrontSide rain rasterized pixels: ' + r1.lit);
+            ok(r1.px.every((v, i) => v === r2.px[i]), label + ' deterministic rain frame');
+          }
+          weather.dispose();
+        }
+
+        // 2b. Compiled world GLB roofs & bridges above terrain heightMax stay packed & occluded on GPU.
+        {
+          const scene = new THREE.Scene();
+          const rt = createAshfoxRuntime({ scene, loader, renderer });
+          const world = await rt.loadWorld('high_roof', {
+            manifest: mkManifest({
+              chunks: [{
+                cx: 0, cz: 0, file: chunkUrl, boundsMin: [0, 0, 0], boundsMax: [32, 16, 32], heightMin: 0, heightMax: 16,
+                boxColliders: [{ min: [4, 24, 4], max: [12, 28, 12], kind: 'structure' }, { min: [16, 18, 4], max: [24, 22, 12], kind: 'bridge' }],
+              }],
+            }),
+            enableAtmosphere: false, streamSidecars: false,
+          });
+          await world.loadChunk(0, 0);
+          world.setWeather('rain');
+          cam.position.set(14, 20, 10); cam.lookAt(8, 20, 8);
+          world.update(10, cam);
+          const u = ((world.weather!.group.getObjectByName('ashfoxWorldWeather_precip') as THREE.Mesh).material as THREE.ShaderMaterial).uniforms;
+          const range = u.uOcclusionRange!.value as THREE.Vector2;
+          const bounds = u.uOcclusionBounds!.value as THREE.Vector4;
+          const tex = u.uOcclusionMap!.value as THREE.DataTexture;
+          ok(range.x + range.y >= 28, 'uOcclusionRange covers 28m roof');
+          ok(Math.abs(decodeTexel(tex, bounds.x, bounds.y, 1 / bounds.z, [range.x, range.y], 8, 8) - 28) < 0.02, 'roof 28m');
+          ok(Math.abs(decodeTexel(tex, bounds.x, bounds.y, 1 / bounds.z, [range.x, range.y], 20, 8) - 22) < 0.02, 'bridge 22m');
+          eq(world.weather!.isOccludedAt(8, 24, 8), true, 'roof occluded');
+          eq(world.weather!.isOccludedAt(20, 20, 8), true, 'bridge occluded');
+          ok(renderSum(scene, cam).lit > 0, 'occluded world rendered');
+          world.dispose(); rt.dispose();
+        }
+
+        // 2c. Explicit precipIntensity 0 stays silent; omitted legacy activates rain & snowstorm.
+        {
+          const scene = new THREE.Scene();
+          const rt = createAshfoxRuntime({ scene, loader, renderer });
+          const world = await rt.loadWorld('zero_precip', {
+            manifest: mkManifest({
+              worldState: {
+                defaultStage: 'noon',
+                timeStages: [{ stage: 'noon', sunElevationDeg: 55, sunAzimuthDeg: 180, skyColor: '#4c88d4', horizonColor: '#c4def5', fogColor: '#cfe4f7', fogDensity: 0.001, ambientRgb: [0.9, 0.92, 0.96] }],
+                weatherPresets: [
+                  p.clearProfile,
+                  { preset: 'dry_rain', climates: ['temperate'], fogMultiplier: 1.2, windSpeed: 3, precipIntensity: 0, precipKind: 'rain' },
+                  { preset: 'dry_snow', climates: ['tundra'], fogMultiplier: 1.2, windSpeed: 2, precipIntensity: 0, precipKind: 'snow' },
+                  { preset: 'rain', precipKind: 'rain', climates: ['temperate'], fogMultiplier: 1.6, windSpeed: 4 },
+                  { preset: 'snowstorm', precipKind: 'snow', climates: ['tundra'], fogMultiplier: 1.8, windSpeed: 5 },
+                ],
+                nightLights: [],
+              },
+            }),
+            enableAtmosphere: false, streamSidecars: false,
+          });
+          cam.position.set(14, 4, 14); cam.lookAt(14, 4, 0);
+          for (const preset of ['clear', 'dry_rain', 'dry_snow'] as const) {
+            world.setWeather(preset); world.update(20, cam);
+            eq(world.weather!.getStats().drawCalls, 0, preset + ' draws 0');
+            eq(world.weather!.getStats().occlusionAllocated, false, preset + ' no occlusion');
+          }
+          for (const [preset, kind] of [['rain', 'rain'], ['snowstorm', 'snow']] as const) {
+            world.setWeather(preset); world.update(25, cam);
+            ok(world.weather!.getStats().intensity > 0.9, preset + ' intensity');
+            eq(world.weather!.getStats().kind, kind, preset + ' kind');
+            ok(renderSum(scene, cam).lit > 0, preset + ' rasterized');
+          }
+          world.dispose(); rt.dispose();
+        }
+
+        // 2d. Camera rig + translated loadWorld({ parent }) alignment + local leaf_fall + failure + remount.
+        {
+          const scene = new THREE.Scene();
+          const worldParent = new THREE.Group(); worldParent.position.set(100, 10, -50); scene.add(worldParent);
+          const rt = createAshfoxRuntime({ scene, loader, renderer });
+          let failed = false;
+          try {
+            await rt.loadWorld('broken', { manifest: mkManifest({ horizonFile: 'data:application/octet-stream;base64,bm90LWdsYg==' }), streamSidecars: false });
+          } catch { failed = true; }
+          ok(failed, 'corrupt world GLB failure propagated');
+
+          const world = await rt.loadWorld('shifted', {
+            manifest: mkManifest({
+              worldState: {
+                defaultStage: 'noon',
+                timeStages: [{ stage: 'noon', sunElevationDeg: 55, sunAzimuthDeg: 180, skyColor: '#4c88d4', horizonColor: '#c4def5', fogColor: '#cfe4f7', fogDensity: 0.001, ambientRgb: [0.9, 0.92, 0.96] }],
+                weatherPresets: p.profiles,
+                nightLights: [],
+                life: {
+                  ambientPresets: p.presets,
+                  ambientEmitters: [{ preset: 'leaf_fall', shape: 'box', min: [0, 0, 0], max: [20, 8, 20], rateScale: 1, seed: 'grove_leaves', stageMask: 3 }],
+                  residents: [], residentModels: [], animals: [], flocks: [],
+                },
+              },
+            }),
+            parent: worldParent, quality: 'mobile', enableAtmosphere: false, streamSidecars: false,
+          });
+          await world.loadChunk(0, 0);
+          world.setWeather('rain');
+          const rig = new THREE.Group(); rig.position.set(110, 12, -40);
+          const rigCam = new THREE.PerspectiveCamera(60, 1, 0.1, 200);
+          rigCam.position.set(4, 1, 4); rig.add(rigCam); scene.add(rig);
+          world.update(10, rigCam);
+          const u = ((world.weather!.group.getObjectByName('ashfoxWorldWeather_precip') as THREE.Mesh).material as THREE.ShaderMaterial).uniforms;
+          const vol = u.uVolumeOrigin!.value as THREE.Vector3;
+          const occB = u.uOcclusionBounds!.value as THREE.Vector4;
+          ok(Math.abs(vol.x - -1) < 0.01 && Math.abs(vol.y - -3) < 0.01 && Math.abs(vol.z - -1) < 0.01, 'volOrigin');
+          ok(Math.abs(occB.x - -2) < 0.6 && Math.abs(occB.y - -2) < 0.6, 'occBounds');
+          eq(world.weather!.isOccludedAt(108, 13, -42), true, 'shifted roof occluded');
+          eq(world.weather!.isOccludedAt(120, 13, -30), false, 'shifted open street wet');
+          const leafMesh = world.root.getObjectByName('ashfoxWorldParticles')?.getObjectByName('ashfoxWorldParticles_cross_card_alpha') as THREE.Mesh;
+          ok((leafMesh.geometry as THREE.InstancedBufferGeometry).instanceCount > 0, 'leaf_fall preserved');
+          const shifted1 = renderSum(scene, rigCam);
+          ok(shifted1.lit > 0, 'shifted world rendered');
+          world.dispose();
+
+          // Remount on same parent produces deterministic frame & tears down cleanly.
+          const remount = await rt.loadWorld('shifted', { manifest: mkManifest(), parent: worldParent, quality: 'mobile', enableAtmosphere: false, streamSidecars: false });
+          await remount.loadChunk(0, 0);
+          remount.setWeather('rain'); remount.update(10, rigCam);
+          ok(renderSum(scene, rigCam).lit > 0, 'remounted shifted world rendered');
+          remount.dispose(); rt.dispose();
+        }
+
+        eq(renderer.info.memory.textures - baseTex, 0, 'zero leaked GPU textures');
+        eq(renderer.info.memory.geometries - baseGeo, 0, 'zero leaked GPU geometries');
+        return { ok: true, glErr: gl.getError() };
+      } finally {
+        URL.revokeObjectURL(horizonUrl);
+        URL.revokeObjectURL(chunkUrl);
+        for (const [, blob] of texUrls) URL.revokeObjectURL(blob);
+        renderer.dispose();
+        renderer.forceContextLoss();
+      }
+    }
+    `,
+    {
+      compiled,
+      profiles: Object.values(environment.profiles),
+      clearProfile: environment.profiles.clear,
+      presets: TEST_PRESETS,
+    },
+  );
+  assert.equal(res.ok, true);
+  assert.equal(res.glErr, 0);
 };
 
-const pending = run();
-(
-  globalThis as typeof globalThis & { __ashfoxEngineTestPromises?: Promise<unknown>[] }
-).__ashfoxEngineTestPromises?.push(pending);
+const run = async (): Promise<void> => {
+  testPureOcclusionAndBudget();
+  await testWeatherFixGpu();
+  console.log(
+    'worldweatherfix: occlusion/budget + real WebGL2 FrontSide rain & compiled world tests ok',
+  );
+};
+
+registerTest(run());

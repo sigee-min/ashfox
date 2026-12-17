@@ -153,6 +153,7 @@
       "packages/engine-core/tests/project/sdkambience.test.ts",
       "packages/engine-core/tests/project/sdkambient.test.ts",
       "packages/engine-core/tests/project/sdkatmo.test.ts",
+      "packages/engine-core/tests/project/sdkhotreload.test.ts",
       "packages/engine-core/tests/project/sdkparity.test.ts",
       "packages/engine-core/tests/project/sdkruntime.test.ts",
       "packages/engine-core/tests/project/sdkshader5x.test.ts",
@@ -166,7 +167,9 @@
       "packages/engine-core/tests/project/worldlookibl.test.ts",
       "packages/engine-core/tests/project/worldperf5x.test.ts",
       "packages/engine-core/tests/project/worldpostfx.test.ts",
-      "packages/engine-core/tests/project/worldssr.test.ts"
+      "packages/engine-core/tests/project/worldssr.test.ts",
+      "packages/engine-core/tests/project/worldweatherfix.test.ts",
+      "packages/engine-core/tests/project/worldweatherr3.test.ts"
     ],
     "cli": [
       "apps/cli/tests/integration/build.test.ts",
