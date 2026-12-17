@@ -784,11 +784,7 @@ function resolveMeshCastShadow(mesh: THREE.Mesh, mats: readonly THREE.Material[]
 }
 
 /** Independent stills use the same shadow bounds as a newly constructed CSM. */
-function setStillCamera(
-  csm: ThreeCsm,
-  camera: THREE.Camera,
-  lastProjection: THREE.Matrix4,
-): void {
+function setStillCamera(csm: ThreeCsm, camera: THREE.Camera, lastProjection: THREE.Matrix4): void {
   const projectionChanged = !lastProjection.equals(camera.projectionMatrix);
   csm.camera = camera;
   if (!projectionChanged) return;
