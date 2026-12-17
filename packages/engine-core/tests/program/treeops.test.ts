@@ -135,13 +135,30 @@ const hollow = compile(
     `${TRUNK}\n  ${BOUGH}\n  canopy { at = (7b, 9b, 7b); radii = (5, 4, 5); block = leaves; hollow = 70; }`,
   ),
 );
-const nbtLeafCount = (p: StructureProduct): number => {
+const nbtCoreLeafCount = (p: StructureProduct): number => {
   const nbt = decodeStructureNbt(exportStructureNbt(p));
-  return nbt.blocks.filter((b) => nbt.palette[b.state]!.Name.endsWith('_leaves')).length;
+  const [w, , d] = p.grid.size;
+  const lobe = p.grid.treeHierarchy!.lobes[0]!;
+  const [cx, cy, cz] = [
+    lobe.center[0] + w * 0.5 - 0.5,
+    lobe.center[1] - (p.grid.originY ?? 0),
+    lobe.center[2] + d * 0.5 - 0.5,
+  ];
+  const [rx, ry, rz] = lobe.extent;
+  return nbt.blocks.filter((b) => {
+    if (!nbt.palette[b.state]!.Name.endsWith('_leaves')) return false;
+    const dx = (b.pos[0] - cx) / rx;
+    const dy = (b.pos[1] - cy) / ry;
+    const dz = (b.pos[2] - cz) / rz;
+    return dx * dx + dy * dy + dz * dz <= 0.56;
+  }).length;
 };
+const solidCore = nbtCoreLeafCount(solid);
+const hollowCore = nbtCoreLeafCount(hollow);
+const carvedShare = (solidCore - hollowCore) / solidCore;
 assert.ok(
-  nbtLeafCount(hollow) < nbtLeafCount(solid),
-  'hollow pockets reduce NBT rasterized leaves',
+  Math.abs(carvedShare - 0.7) < 0.08,
+  `expected hollow=70 to carve ~70% of core leaves, got ${(carvedShare * 100).toFixed(1)}% (${hollowCore}/${solidCore})`,
 );
 
 // 5. designs: every own variant compiles into a distinct deterministic hierarchy.

@@ -52,7 +52,9 @@ export interface AuthoredCanopyLobe {
   readonly center: Vec3Tuple;
   readonly extent: Vec3Tuple;
   readonly species: string;
+  /** Target foliage density fraction in (0, 1]. */
   readonly density: number;
+  /** Core hollow carving fraction in [0, 1). */
   readonly hollow?: number;
   readonly droopM: number;
 }

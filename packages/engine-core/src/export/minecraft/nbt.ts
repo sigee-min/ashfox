@@ -327,10 +327,10 @@ const keepNbtLobeCell = (
   seed: number,
 ): boolean => {
   if (q > 1.32) return false;
-  const hash = worldBlockHash(gx, gy, gz, seed ^ 0x17) % 100;
-  if (q > 1.0) return hash < Math.floor(density * 33);
-  if (q > 0.56) return hash < Math.floor(density * 100);
-  if (hollow > 0) return hash >= hollow;
+  const roll = (worldBlockHash(gx, gy, gz, seed ^ 0x17) % 100) / 100;
+  if (q > 1.0) return roll < density * 0.33;
+  if (q > 0.56) return roll < density;
+  if (hollow > 0) return roll >= hollow;
   return true;
 };
 
