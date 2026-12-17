@@ -135,12 +135,6 @@ const relax = (
 const boundedTone = (anchor: number, value: number): PaintTone =>
   (anchor === 2 ? Math.max(1, Math.min(3, value)) : value) as PaintTone;
 
-// Only the resolved grain displacement contributes height, never the underlying pigment.
-const setGrainTone = (grid: PaintGrid, index: number, tone: PaintTone): void => {
-  grid.relief[index] = tone - grid.tones[index]!;
-  grid.tones[index] = tone;
-};
-
 const grainRegion = (region: TextureRegion, grid: PaintGrid, seed: number): void => {
   const size = region.width * region.height;
   const raw = new Uint8Array(size);
@@ -167,7 +161,7 @@ const grainRegion = (region: TextureRegion, grid: PaintGrid, seed: number): void
       const local = y * region.width + x;
       if (mask[local] === 0) continue;
       const index = (region.y + y) * grid.width + region.x + x;
-      setGrainTone(grid, index, boundedTone(grid.tones[index]!, values[local]!));
+      grid.tones[index] = boundedTone(grid.tones[index]!, values[local]!);
     }
   }
 };
@@ -217,8 +211,7 @@ const directionalGrainRegion = (
       if (grid.fixed[index] !== 0 || !eligible(grid.roles[grid.values[index]!])) continue;
       const delta = directionalDeltaAt(region, x, y, seed, mode);
       if (delta === 0) continue;
-      const next = Math.max(0, Math.min(4, grid.tones[index]! + delta)) as PaintTone;
-      setGrainTone(grid, index, next);
+      grid.tones[index] = Math.max(0, Math.min(4, grid.tones[index]! + delta)) as PaintTone;
     }
   }
 };

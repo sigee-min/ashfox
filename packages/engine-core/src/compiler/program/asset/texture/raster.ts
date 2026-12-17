@@ -44,7 +44,6 @@ export interface PaintGrid {
   readonly values: Uint16Array;
   readonly tones: Uint8Array;
   gradientSide?: Uint8Array;
-  readonly relief: Int8Array;
   readonly fixed: Uint8Array;
   readonly ao: Uint8Array;
 }
@@ -82,7 +81,6 @@ export const createPaintGridFactory = (
     roleIds: lookup,
     values: new Uint16Array(width * height),
     tones: new Uint8Array(width * height),
-    relief: new Int8Array(width * height),
     fixed: new Uint8Array(width * height),
     ao: new Uint8Array(width * height),
   });

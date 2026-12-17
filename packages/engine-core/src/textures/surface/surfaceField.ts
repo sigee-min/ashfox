@@ -1,4 +1,5 @@
 import { clamp01, smoothstep } from '@ashfox/internal-contracts';
+import type { GrainMode } from '../../model/telemetry';
 import type { RecordEntry } from '../../project/stdlib/records';
 import { srgbFromHex, toLinear } from '../colorSpace';
 import { fract, mixRgb, periodicFbm2, periodicVoronoi2 } from '../procedural/noise';
@@ -129,3 +130,21 @@ export const surfaceSampler = (recipe: Recipe) => {
     };
   };
 };
+const MODEL_LAYER = { octaves: 3, phase: 0, pattern: 'vertical', joint_depth: 0.5 } as const;
+export const modelSurfaceField = (mode: GrainMode, seed: number): Field => {
+  if (mode === 'brushed' || mode === 'fur' || mode === 'cloth') {
+    const f = surfaceKernels.fibers({ ...MODEL_LAYER, scale: 1 }, seed, 0);
+    if (mode === 'fur') return f;
+    return mode === 'brushed' ? (u, v) => f(v, u) : (u, v) => 0.5 * (f(u, v) + f(v, u));
+  }
+  if (mode === 'wood') return surfaceKernels.strata({ ...MODEL_LAYER, scale: 4 }, seed, 0);
+  if (mode === 'soft') return surfaceKernels.voronoi({ ...MODEL_LAYER, scale: 6 }, seed, 0);
+  const clustered = mode === 'clustered';
+  return surfaceKernels.fbm(
+    { ...MODEL_LAYER, scale: clustered ? 4 : 3, octaves: clustered ? 3 : 2 },
+    seed,
+    0,
+  );
+};
+export const modelSurfaceRoughness = (base: number, height: number, variation: number): number =>
+  clamp01(base + (0.5 - height) * variation);
