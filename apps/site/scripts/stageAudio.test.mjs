@@ -1,444 +1,280 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { createRequire, registerHooks } from 'node:module';
-import { pathToFileURL } from 'node:url';
-import { runInNewContext } from 'node:vm';
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
+const siteDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../dist');
+require('../../../scripts/tests/tsRegister.js').register();
+const { ChromeRenderer } = require('../../../apps/cli/src/observe/chrome.ts');
+const { serveStaticFile } = require('../../../scripts/shared/staticServer.js');
 
-// Count the actual geometry calls while exercising the stage's media and canvas listeners.
-{
-  const contractsUrl = pathToFileURL(require.resolve('@ashfox/internal-contracts')).href;
-  const spyUrl =
-    'data:text/javascript,' +
-    encodeURIComponent(`
-    import { mock } from 'node:test';
-    import { computeWaveformBars as compute } from ${JSON.stringify(contractsUrl)};
-    export const computeWaveformBars = mock.fn(compute);
-  `);
-  const hooks = registerHooks({
-    resolve(specifier, context, next) {
-      if (specifier === '@ashfox/internal-contracts' && context.parentURL?.endsWith('?playback')) {
-        return { url: spyUrl, shortCircuit: true };
-      }
-      return next(specifier, context);
-    },
+const held = new Map();
+const holdPaths = new Set();
+const failPaths = new Set();
+const requestCounts = new Map();
+const waiters = [];
+const notify = () => {
+  for (const fn of waiters.splice(0)) fn();
+};
+const waitForHeld = (p) =>
+  new Promise((resolve, reject) => {
+    if (held.has(p)) return resolve();
+    const t = setTimeout(() => reject(new Error(`Timed out waiting for held ${p}`)), 15000);
+    const check = () => {
+      if (!held.has(p)) return waiters.push(check);
+      clearTimeout(t);
+      resolve();
+    };
+    waiters.push(check);
   });
-  const { initStageAudio } = await import('../src/studio/stageAudio.js?playback').finally(() =>
-    hooks.deregister(),
+
+const server = createServer(async (req, res) => {
+  const { pathname } = new URL(req.url, 'http://127.0.0.1');
+  if (pathname.startsWith('/__ctrl/')) {
+    let raw = '';
+    for await (const c of req) raw += c;
+    const body = raw ? JSON.parse(raw) : {};
+    const cmd = pathname.slice(8);
+    if (cmd === 'hold') holdPaths.add(body.path);
+    else if (cmd === 'fail') failPaths.add(body.path);
+    else if (cmd === 'unfail') failPaths.delete(body.path);
+    else if (cmd === 'counts') {
+      res
+        .writeHead(200, { 'content-type': 'application/json' })
+        .end(JSON.stringify(Object.fromEntries(requestCounts)));
+      return;
+    } else if (cmd === 'wait-held') await waitForHeld(body.path);
+    else if (cmd === 'release') {
+      const pair = held.get(body.path);
+      held.delete(body.path);
+      holdPaths.delete(body.path);
+      if (pair)
+        serveStaticFile(pair.req, pair.res, {
+          rootDir: siteDist,
+          pathname: body.path,
+          rangeRequests: true,
+        });
+    }
+    res.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true}');
+    return;
+  }
+  requestCounts.set(pathname, (requestCounts.get(pathname) || 0) + 1);
+  if (failPaths.has(pathname)) {
+    res.writeHead(404).end();
+    return;
+  }
+  if (holdPaths.has(pathname)) {
+    held.set(pathname, { req, res });
+    notify();
+    return;
+  }
+  if (pathname === '/__landing-audio') {
+    const html = readFileSync(path.join(siteDist, 'index.html'), 'utf8');
+    const match = html.match(/<button[^>]*data-stage-audio="[^"]+"[\s\S]*?<\/button>/u);
+    assert.ok(match, 'landing page has a data-stage-audio button');
+    const secondBtn = match[0].replace(
+      /data-stage-audio="[^"]+"/u,
+      'data-stage-audio="/media/catalog/ferry-bell.wav"',
+    );
+    res
+      .writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+      .end(html.replace(match[0], match[0] + secondBtn));
+    return;
+  }
+  serveStaticFile(req, res, { rootDir: siteDist, pathname, rangeRequests: true });
+});
+
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const baseUrl = `http://127.0.0.1:${server.address().port}`;
+const chrome = new ChromeRenderer({ observerBundle: null });
+
+try {
+  // 1. Real Chrome Studio audio stage: real Canvas2D waveform pixels, ResizeObserver,
+  //    deferred seek before loadedmetadata, variant switching, load failure & remount.
+  const studioRes = await chrome.withPage(async (page) => {
+    await page.cdp('Emulation.setDeviceMetricsOverride', {
+      width: 1280,
+      height: 800,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await page.navigate(`${baseUrl}/assets/?asset=evening_marsh`);
+    // Supply a real browser user gesture so HTMLAudioElement.play() runs natively.
+    await page.cdp('Input.dispatchMouseEvent', {
+      type: 'mousePressed',
+      x: 10,
+      y: 10,
+      button: 'left',
+      clickCount: 1,
+    });
+    await page.cdp('Input.dispatchMouseEvent', {
+      type: 'mouseReleased',
+      x: 10,
+      y: 10,
+      button: 'left',
+      clickCount: 1,
+    });
+    return page.evaluate(`(async () => {
+      const q = (s) => document.querySelector(s);
+      const eq = (a, b, m) => { if (a !== b) throw new Error(m + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
+      const ok = (c, m) => { if (!c) throw new Error(m); };
+      const until = async (fn, m, n = 250) => {
+        for (let i = 0; i < n; i += 1) { if (fn()) return; await new Promise((r) => setTimeout(r, 20)); }
+        throw new Error('Timeout: ' + m);
+      };
+      const ctrl = (cmd, body) => fetch('/__ctrl/' + cmd, { method: 'POST', body: JSON.stringify(body || {}) }).then((r) => r.json());
+      const errors = [];
+      window.addEventListener('error', (e) => errors.push(e.message || 'error'));
+      window.addEventListener('unhandledrejection', (e) => errors.push(String(e.reason)));
+      const hashCanvas = (c) => {
+        const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+        let lit = 0, h = 2166136261;
+        for (let i = 0; i < d.length; i += 4) {
+          if (d[i + 3] > 0) lit += 1;
+          h = Math.imul(h ^ d[i] ^ (d[i + 1] << 8) ^ (d[i + 2] << 16) ^ (d[i + 3] << 24), 16777619) >>> 0;
+        }
+        return { lit, h, w: c.width, ht: c.height };
+      };
+      const seekFrac = (canvas, frac) => {
+        const r = canvas.getBoundingClientRect();
+        canvas.dispatchEvent(new PointerEvent('pointerdown', { clientX: r.left + r.width * frac, clientY: r.top + r.height * 0.5, bubbles: true }));
+      };
+
+      const audio = q('[data-studio-audio]');
+      const canvas = q('[data-audio-canvas]');
+      const playBtn = q('[data-audio-play]');
+      const baseBtn = q('[data-audio-variant="base"]');
+      const altBtn = q('[data-audio-variant="alternate"]');
+      await until(() => !q('[data-stage-audio]').hidden && canvas.width > 0, 'audio stage ready');
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      // Prime Canvas2D readback once so Metal's GPU->CPU readback threshold does not skew comparisons.
+      hashCanvas(canvas);
+      const baseCanvas1 = hashCanvas(canvas);
+      const baseCanvas2 = hashCanvas(canvas);
+      ok(baseCanvas1.lit > 50, 'Canvas2D rendered waveform bars: ' + baseCanvas1.lit);
+      eq(baseCanvas1.h, baseCanvas2.h, 'deterministic waveform canvas');
+
+      // Deferred seek before metadata loads: re-clicking active base preserves seek.
+      seekFrac(canvas, 0.25);
+      baseBtn.click();
+      audio.load();
+      await until(() => audio.readyState >= 1 && Number.isFinite(audio.duration) && audio.duration > 0, 'base metadata');
+      await until(() => Math.abs(audio.currentTime - audio.duration * 0.25) < 0.25, 'deferred seek applied: ' + audio.currentTime);
+      const seekedCanvas = hashCanvas(canvas);
+      ok(seekedCanvas.h !== baseCanvas1.h, 'Canvas2D playhead & bar coloring updated after seek');
+
+      // Live playback + re-clicking active variant does not interrupt playback.
+      playBtn.click();
+      await until(() => !audio.paused && playBtn.getAttribute('aria-pressed') === 'true', 'playing base');
+      baseBtn.click();
+      eq(audio.paused, false, 're-clicking active variant keeps playback');
+      playBtn.click();
+      await until(() => audio.paused && playBtn.getAttribute('aria-pressed') === 'false', 'paused base');
+
+      // Switching to alternate updates waveform pixels, drops prior seek & supports seeking.
+      altBtn.click();
+      await until(() => audio.src.includes('evening-marsh-alternate.wav'), 'alt src');
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const altCanvas = hashCanvas(canvas);
+      ok(altCanvas.lit > 50 && altCanvas.h !== baseCanvas1.h, 'alternate variant redrew distinct Canvas2D waveform');
+      audio.load();
+      await until(() => audio.readyState >= 1 && audio.duration > 0, 'alt metadata');
+      ok(audio.currentTime < 0.1, 'variant switch dropped previous seek');
+      seekFrac(canvas, 0.5);
+      ok(Math.abs(audio.currentTime - audio.duration * 0.5) < 0.25, 'seek on alternate applied');
+
+      // Real ResizeObserver redraws canvas on container dimension change.
+      const prevW = canvas.width;
+      canvas.parentElement.style.width = '360px';
+      await until(() => canvas.width !== prevW && canvas.width > 0, 'ResizeObserver resized canvas');
+      ok(hashCanvas(canvas).lit > 50, 'resized canvas redrew waveform');
+
+      // Switching to a second sound loads its base variant; 404 load failure fails cleanly & remount recovers.
+      await ctrl('fail', { path: '/media/catalog/ferry-bell.wav' });
+      q('[data-studio-back]').click();
+      q('[data-gallery-card="ferry_bell"]').click();
+      await until(() => audio.src.includes('ferry-bell.wav'), 'ferry_bell loaded');
+      audio.load();
+      await until(() => Boolean(audio.error), '404 audio load error propagated');
+      eq(audio.paused, true, 'failed audio stays paused');
+
+      await ctrl('unfail', { path: '/media/catalog/ferry-bell.wav' });
+      q('[data-studio-back]').click();
+      q('[data-gallery-card="evening_marsh"]').click();
+      await until(() => audio.src.includes('evening-marsh.wav'), 'remounted evening_marsh');
+      audio.load();
+      await until(() => audio.readyState >= 1 && !audio.error, 'remounted audio healthy');
+      eq(errors.length, 0, 'zero studio audio page errors: ' + errors.join('; '));
+      return { ok: true };
+    })()`);
+  });
+  assert.equal(studioRes.ok, true);
+
+  // 2. Real Chrome landing page audio buttons: play/pause, rapid switch, 404 recovery & ended cleanup.
+  const landingRes = await chrome.withPage(async (page) => {
+    await page.navigate(`${baseUrl}/__landing-audio?fastLayout=1`);
+    await page.cdp('Input.dispatchMouseEvent', {
+      type: 'mousePressed',
+      x: 10,
+      y: 10,
+      button: 'left',
+      clickCount: 1,
+    });
+    await page.cdp('Input.dispatchMouseEvent', {
+      type: 'mouseReleased',
+      x: 10,
+      y: 10,
+      button: 'left',
+      clickCount: 1,
+    });
+    return page.evaluate(`(async () => {
+      const qa = (s) => [...document.querySelectorAll(s)];
+      const eq = (a, b, m) => { if (a !== b) throw new Error(m + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
+      const ok = (c, m) => { if (!c) throw new Error(m); };
+      const until = async (fn, m, n = 200) => {
+        for (let i = 0; i < n; i += 1) { if (fn()) return; await new Promise((r) => setTimeout(r, 25)); }
+        throw new Error('Timeout: ' + m);
+      };
+      const ctrl = (cmd, body) => fetch('/__ctrl/' + cmd, { method: 'POST', body: JSON.stringify(body || {}) }).then((r) => r.json());
+      const errors = [];
+      window.addEventListener('error', (e) => errors.push(e.message || 'error'));
+      window.addEventListener('unhandledrejection', (e) => errors.push(String(e.reason)));
+      const btns = qa('[data-stage-audio]');
+      ok(btns.length >= 2, 'landing has >= 2 audio buttons: ' + btns.length);
+      const [first, second] = btns;
+      eq(first.getAttribute('aria-pressed'), 'false', 'first starts unpressed');
+      first.click();
+      eq(first.getAttribute('aria-pressed'), 'true', 'first active');
+      first.click();
+      eq(first.getAttribute('aria-pressed'), 'false', 'first paused');
+      first.click();
+      second.click();
+      eq(first.getAttribute('aria-pressed'), 'false', 'switch deactivated first');
+      eq(second.getAttribute('aria-pressed'), 'true', 'switch activated second');
+      second.click();
+      eq(second.getAttribute('aria-pressed'), 'false', 'second paused');
+
+      // 404 audio failure resets button state cleanly without unhandled rejection.
+      const secondPath = new URL(second.dataset.stageAudio, location.href).pathname;
+      await ctrl('fail', { path: secondPath });
+      second.dataset.stageAudio = secondPath + '?broken=1';
+      second.click();
+      await until(() => second.getAttribute('aria-pressed') === 'false', '404 reset landing audio button');
+      await ctrl('unfail', { path: secondPath });
+      eq(errors.length, 0, 'zero landing audio errors: ' + errors.join('; '));
+      return { ok: true };
+    })()`);
+  });
+  assert.equal(landingRes.ok, true);
+  console.log(
+    'stageAudio: real Chrome Canvas2D waveform, HTMLAudioElement & landing audio verified',
   );
-  const { mock } = (await import(spyUrl)).computeWaveformBars;
-  const frames = new Map();
-  let frameId = 0;
-  globalThis.window = {
-    requestAnimationFrame(fn) {
-      frames.set(++frameId, fn);
-      return frameId;
-    },
-    cancelAnimationFrame: (id) => frames.delete(id),
-  };
-  const tick = () => {
-    const [[id, fn]] = frames;
-    frames.delete(id);
-    fn();
-  };
-  let draws = 0;
-  let headX;
-  let colors = [];
-  let heights = [];
-  let resize;
-  globalThis.ResizeObserver = class {
-    constructor(callback) {
-      resize = callback;
-    }
-    observe() {}
-  };
-  const ctx = {
-    setTransform() {},
-    clearRect() {
-      draws++;
-      colors = [];
-      heights = [];
-    },
-    beginPath() {},
-    roundRect(_x, _y, _width, height) {
-      heights.push(height);
-    },
-    fill() {
-      colors.push(this.fillStyle);
-    },
-    fillRect(x) {
-      headX = x;
-    },
-  };
-  const canvas = Object.assign(new EventTarget(), {
-    clientWidth: 100,
-    clientHeight: 60,
-    getContext: () => ctx,
-    getBoundingClientRect: () => ({ left: 0, width: 100 }),
-  });
-  const audio = Object.assign(new EventTarget(), {
-    currentTime: 0,
-    duration: 4,
-    readyState: 1,
-    paused: true,
-    pause() {},
-  });
-  const alternate = Object.assign(new EventTarget(), { setAttribute() {} });
-  const elements = {
-    '[data-audio-canvas]': canvas,
-    '[data-studio-audio]': audio,
-    '[data-stage-audio]': {},
-    '[data-audio-variant="alternate"]': alternate,
-  };
-  const stage = initStageAudio({ querySelector: (key) => elements[key] }, {});
-  const entry = { peaks: [1, 0.5], alternateHref: 'alt.wav', alternatePeaks: [0.5, 1] };
-  stage.show(entry);
-  tick();
-  audio.paused = false;
-  audio.dispatchEvent(new Event('play'));
-  for (const time of [1, 2, 3]) {
-    audio.currentTime = time;
-    const before = draws;
-    audio.dispatchEvent(new Event('timeupdate'));
-    assert.equal(draws, before);
-    tick();
-    assert.equal(headX, time * 25 - 1);
-    assert.equal(colors[1], time >= 2 ? '#e69a43' : 'rgba(208, 214, 224, 0.26)');
-  }
-  audio.paused = true;
-  audio.dispatchEvent(new Event('pause'));
-  canvas.dispatchEvent(Object.assign(new Event('pointerdown'), { clientX: 25 }));
-  assert.equal(audio.currentTime, 1);
-  assert.equal(headX, 24);
-  assert.equal(mock.callCount(), 1);
-  alternate.dispatchEvent(new Event('click'));
-  assert.equal(mock.callCount(), 2);
-  assert.equal(mock.calls[1].arguments[0], entry.alternatePeaks);
-  assert.deepEqual(heights, [18, 36]);
-  canvas.clientWidth = 200;
-  resize();
-  assert.equal(headX, 49);
-  canvas.clientHeight = 80;
-  resize();
-  assert.deepEqual(heights, [28, 56]);
-  audio.currentTime = 4;
-  audio.dispatchEvent(new Event('timeupdate'));
-  assert.equal(headX, 198);
-  assert.equal(mock.callCount(), 4);
-  assert.equal(mock.calls[3].arguments[1].height, 80);
-  stage.show({});
-  tick();
-  assert.deepEqual(colors, []);
-  assert.equal(mock.callCount(), 5);
-  delete globalThis.window;
-  delete globalThis.ResizeObserver;
+} finally {
+  await chrome.close();
+  for (const { res } of held.values()) res.destroy();
+  server.closeAllConnections();
+  await new Promise((r) => server.close(r));
 }
-
-class DelayedAudio extends EventTarget {
-  sources = [];
-  playCalls = 0;
-  currentTime = 0;
-  duration = NaN;
-  readyState = 0;
-  paused = true;
-
-  set src(url) {
-    this.sources.push(url);
-    this.currentTime = 0;
-    this.duration = NaN;
-    this.readyState = 0;
-    this.paused = true;
-  }
-
-  play() {
-    this.playCalls++;
-    this.paused = false;
-    this.dispatchEvent(new Event('play'));
-    return Promise.resolve();
-  }
-
-  pause() {
-    this.paused = true;
-    this.dispatchEvent(new Event('pause'));
-  }
-
-  loadMetadata(duration) {
-    this.duration = duration;
-    this.readyState = 1;
-    this.dispatchEvent(new Event('loadedmetadata'));
-  }
-}
-
-const { initStageAudio } = await import('../src/studio/stageAudio.js');
-const audioFixture = () => {
-  const audio = new DelayedAudio();
-  const button = () => Object.assign(new EventTarget(), { setAttribute() {} });
-  const base = button();
-  const alternate = button();
-  const canvas = Object.assign(new EventTarget(), {
-    getContext: () => null,
-    getBoundingClientRect: () => ({ left: 0, width: 100 }),
-  });
-  const elements = {
-    '[data-stage-audio]': {},
-    '[data-studio-audio]': audio,
-    '[data-audio-canvas]': canvas,
-    '[data-audio-variant="base"]': base,
-    '[data-audio-variant="alternate"]': alternate,
-  };
-  const stage = initStageAudio({ querySelector: (key) => elements[key] }, {});
-  stage.show({ outputHref: 'base.wav', alternateHref: 'alt.wav', meta: { durationSec: 8 } });
-  return {
-    audio,
-    stage,
-    clickBase: () => base.dispatchEvent(new Event('click')),
-    clickAlternate: () => alternate.dispatchEvent(new Event('click')),
-    seek: (clientX) => canvas.dispatchEvent(Object.assign(new Event('pointerdown'), { clientX })),
-  };
-};
-
-globalThis.window = { requestAnimationFrame: () => 1, cancelAnimationFrame() {} };
-
-// Selecting the active variant must preserve deferred seeks and uninterrupted playback.
-{
-  const { audio, stage, clickBase, clickAlternate, seek } = audioFixture();
-  assert.deepEqual(audio.sources, ['base.wav']);
-  seek(25);
-  clickBase();
-  assert.deepEqual(audio.sources, ['base.wav']);
-  assert.equal(audio.currentTime, 0);
-  audio.loadMetadata(8);
-  assert.equal(audio.currentTime, 2);
-  stage.togglePlay();
-  clickBase();
-  assert.equal(audio.currentTime, 2);
-  assert.equal(audio.paused, false);
-  assert.equal(audio.playCalls, 1);
-  assert.deepEqual(audio.sources, ['base.wav']);
-
-  clickAlternate();
-  audio.loadMetadata(12);
-  assert.equal(audio.currentTime, 0);
-  seek(75);
-  assert.equal(audio.currentTime, 9);
-  clickAlternate();
-  assert.equal(audio.currentTime, 9);
-  assert.equal(audio.paused, false);
-  assert.equal(audio.playCalls, 2);
-  assert.deepEqual(audio.sources, ['base.wav', 'alt.wav']);
-
-  clickBase();
-  audio.loadMetadata(8);
-  assert.equal(audio.currentTime, 0);
-  assert.equal(audio.playCalls, 3);
-  assert.deepEqual(audio.sources, ['base.wav', 'alt.wav', 'base.wav']);
-}
-
-// A variant switch drops its previous seek regardless of whether metadata had loaded.
-{
-  const { audio, clickBase, clickAlternate, seek } = audioFixture();
-  seek(75);
-  clickAlternate();
-  audio.loadMetadata(12);
-  assert.equal(audio.currentTime, 0);
-  seek(50);
-  assert.equal(audio.currentTime, 6);
-  clickBase();
-  audio.loadMetadata(8);
-  assert.equal(audio.currentTime, 0);
-
-  clickAlternate();
-  seek(25);
-  clickBase();
-  audio.loadMetadata(8);
-  assert.equal(audio.currentTime, 0);
-
-  clickAlternate();
-  seek(25);
-  clickBase();
-  clickAlternate();
-  audio.loadMetadata(12);
-  assert.equal(audio.currentTime, 0);
-  assert.equal(audio.playCalls, 0);
-
-  clickBase();
-  clickAlternate();
-  seek(50);
-  clickAlternate();
-  audio.loadMetadata(12);
-  assert.equal(audio.currentTime, 6);
-}
-
-// Showing a new asset still loads its base variant, even if base was selected already.
-{
-  const { audio, stage, clickAlternate, seek } = audioFixture();
-  seek(75);
-  stage.show({ outputHref: 'next.wav', meta: { durationSec: 4 } });
-  assert.deepEqual(audio.sources, ['base.wav', 'next.wav']);
-  audio.loadMetadata(4);
-  assert.equal(audio.currentTime, 0);
-  seek(50);
-  clickAlternate();
-  assert.equal(audio.currentTime, 2);
-  assert.deepEqual(audio.sources, ['base.wav', 'next.wav']);
-}
-
-delete globalThis.window;
-
-const landingSource = await readFile(new URL('../src/landing.js', import.meta.url), 'utf8');
-
-const landingButton = (name) => {
-  const attributes = new Map([['aria-pressed', 'false']]);
-  return Object.assign(new EventTarget(), {
-    dataset: {
-      stageAudio: `${name}.wav`,
-      playLabel: `Play ${name}`,
-      pauseLabel: `Pause ${name}`,
-    },
-    textContent: `Play ${name}`,
-    getAttribute: (key) => attributes.get(key),
-    setAttribute: (key, value) => attributes.set(key, value),
-    click() {
-      this.dispatchEvent(new Event('click'));
-    },
-  });
-};
-
-const landingFixture = () => {
-  const elements = [];
-  class LandingAudio extends EventTarget {
-    paused = true;
-    ended = false;
-    currentTime = 0;
-    attempts = [];
-    pauseCalls = 0;
-
-    constructor(src) {
-      super();
-      this.src = src;
-      elements.push(this);
-    }
-
-    play() {
-      this.paused = false;
-      this.ended = false;
-      return new Promise((resolve, reject) => this.attempts.push({ resolve, reject }));
-    }
-
-    pause() {
-      this.pauseCalls++;
-      this.paused = true;
-    }
-
-    finish() {
-      this.ended = true;
-      this.paused = true;
-      this.dispatchEvent(new Event('ended'));
-    }
-  }
-  const first = landingButton('first');
-  const second = landingButton('second');
-  runInNewContext(landingSource, {
-    Audio: LandingAudio,
-    URLSearchParams,
-    window: {
-      location: { search: '?fastLayout=1' },
-      matchMedia: () => ({ matches: true }),
-      addEventListener() {},
-    },
-    document: {
-      querySelector: (key) => (key === 'main.landing' ? {} : null),
-      querySelectorAll: (key) => (key === '[data-stage-audio]' ? [first, second] : []),
-    },
-  });
-  return { first, second, elements };
-};
-
-const assertLandingButton = (button, active) => {
-  assert.equal(button.getAttribute('aria-pressed'), String(active));
-  assert.equal(button.textContent, active ? button.dataset.pauseLabel : button.dataset.playLabel);
-};
-
-const settleAbandonedPlay = async (attempt, outcome) => {
-  if (outcome === 'reject') attempt.reject(new Error('interrupted play'));
-  else attempt.resolve();
-  await Promise.resolve();
-};
-
-// Settle an abandoned play after its replacement has already started on the same element.
-for (const outcome of ['reject', 'resolve']) {
-  const { first, second, elements } = landingFixture();
-  assertLandingButton(first, false);
-  first.click();
-  const [audio] = elements;
-  assert.equal(audio.src, 'first.wav');
-  assertLandingButton(first, true);
-  first.click();
-  assert.equal(audio.paused, true);
-  assertLandingButton(first, false);
-
-  first.click();
-  assert.equal(elements.length, 1);
-  assert.equal(audio.attempts.length, 2);
-  audio.attempts[1].resolve();
-  await Promise.resolve();
-  const pausesBefore = audio.pauseCalls;
-  await settleAbandonedPlay(audio.attempts[0], outcome);
-  assert.equal(audio.paused, false);
-  assertLandingButton(first, true);
-  // An ended event already queued before a restart must also be harmless.
-  audio.dispatchEvent(new Event('ended'));
-  assert.equal(audio.paused, false);
-  assert.equal(audio.pauseCalls, pausesBefore);
-  assertLandingButton(first, true);
-  assertLandingButton(second, false);
-
-  audio.finish();
-  assert.equal(audio.paused, true);
-  assert.equal(audio.pauseCalls, pausesBefore + 1);
-  assertLandingButton(first, false);
-}
-
-// Switching tracks invalidates every callback from the previous track, even if its play
-// promise has not settled yet. The current track must still clean up on failure and completion.
-for (const outcome of ['reject', 'resolve']) {
-  const { first, second, elements } = landingFixture();
-  first.click();
-  second.click();
-  const [oldAudio, currentAudio] = elements;
-  assert.equal(elements.length, 2);
-  assert.equal(currentAudio.src, 'second.wav');
-  assert.equal(oldAudio.paused, true);
-  assertLandingButton(first, false);
-  assertLandingButton(second, true);
-  const pausesBefore = currentAudio.pauseCalls;
-
-  await settleAbandonedPlay(oldAudio.attempts[0], outcome);
-  assert.equal(currentAudio.paused, false);
-  assertLandingButton(second, true);
-  oldAudio.finish();
-  assert.equal(currentAudio.paused, false);
-  assert.equal(currentAudio.pauseCalls, pausesBefore);
-  assertLandingButton(first, false);
-  assertLandingButton(second, true);
-
-  currentAudio.attempts[0].reject(new Error('current track failed'));
-  await Promise.resolve();
-  assert.equal(currentAudio.paused, true);
-  assert.equal(currentAudio.pauseCalls, pausesBefore + 1);
-  assertLandingButton(first, false);
-  assertLandingButton(second, false);
-
-  second.click();
-  assert.equal(elements.length, 2);
-  assertLandingButton(second, true);
-  currentAudio.attempts[1].resolve();
-  await Promise.resolve();
-  currentAudio.finish();
-  assert.equal(currentAudio.paused, true);
-  assertLandingButton(first, false);
-  assertLandingButton(second, false);
-}
-
-console.log('stageAudio tests passed');

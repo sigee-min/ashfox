@@ -198,6 +198,11 @@ export function createActorInstance(
     });
   };
 
+  const disposeClonedSkeletons = (target: THREE.Object3D): void => {
+    target.traverse((obj) => {
+      if ((obj as THREE.SkinnedMesh).isSkinnedMesh) (obj as THREE.SkinnedMesh).skeleton?.dispose();
+    });
+  };
   const commitDamageTemplate = (
     next: AshfoxInstance,
     target: AshfoxManifestAsset,
@@ -205,7 +210,10 @@ export function createActorInstance(
   ): void => {
     const saved = [...equipped.entries()];
     for (const [, ch] of saved) ch.root.removeFromParent();
-    for (const ch of [...root.children]) root.remove(ch);
+    for (const ch of [...root.children]) {
+      disposeClonedSkeletons(ch);
+      root.remove(ch);
+    }
     for (const ch of [...next.root.children]) root.add(ch);
     services.templates.release(activeTemplate);
     activeAssetId = target.id;
@@ -544,6 +552,7 @@ export function createActorInstance(
       mixer.stopAllAction();
       services.retireSounds(soundOwner);
       services.retireVfx(soundOwner);
+      disposeClonedSkeletons(root);
       services.templates.release(activeTemplate);
       root.removeFromParent();
       listeners.clear();
