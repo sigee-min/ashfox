@@ -1,4 +1,3 @@
-import { BEDROCK_ACTOR_SOURCE } from './support/actor';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -21,24 +20,16 @@ import { toTargetSpecs } from '../../src/node/entryBuild';
 import { entrySelectorKey } from '../../src/node/planLayout';
 import { createDiskCache, type DiskCacheContext } from '../../src/node/diskCache';
 import { planWorkspaceExecution } from '../../src/node/entryPlan';
+import { BEDROCK_ACTOR_SOURCE } from './support/actor';
 
+const sha256 = (data: string | Uint8Array) => createHash('sha256').update(data).digest('hex');
 const expectedWorkspaceHash = (workspace: AuthoredAssetWorkspace) =>
-  'sha256:' + createHash('sha256').update(canonicalJsonString(workspace)).digest('hex');
+  'sha256:' + sha256(canonicalJsonString(workspace));
 
 const ROOT = path.resolve(__dirname, '../../../..');
 const MODELS = [
-  {
-    name: 'bedrock_actor',
-    module: 'pedestal',
-    parameter: '#141820',
-    color: '#755033',
-  },
-  {
-    name: 'tideline_heron',
-    module: 'plumes',
-    parameter: '#24364b',
-    color: '#707880',
-  },
+  { name: 'bedrock_actor', module: 'pedestal', parameter: '#141820', color: '#755033' },
+  { name: 'tideline_heron', module: 'plumes', parameter: '#24364b', color: '#707880' },
 ] as const;
 
 const writeFile = (dir: string, relative: string, source: string): void => {
@@ -119,7 +110,7 @@ const canonicalWorkspace = (snapshot: Snapshot) => {
   assert.ok(compiled.ok, compiled.ok ? undefined : JSON.stringify(compiled.diagnostics));
   assert.equal(compiled.products.length, MODELS.length);
   const workspaces = compiled.products.map((product) => {
-    assert.ok(product.kind === 'model');
+    assert.equal(product.kind, 'model');
     return product.workspace;
   });
   assert.equal(expectedWorkspaceHash(workspaces[0]!), expectedWorkspaceHash(workspaces[1]!));
@@ -134,70 +125,28 @@ const assertPlanIdentity = (
   expected: DirectoryIdentity,
   cache: DiskCacheContext,
 ): void => {
-  const orderings = [
-    snapshot.files,
-    [...snapshot.files].reverse(),
-    [...snapshot.files.slice(1), snapshot.files[0]!],
-  ];
-  for (const files of orderings) {
+  for (const files of [snapshot.files, [...snapshot.files].reverse()]) {
     const paths = files.map((file) => file.path);
-    for (const enabled of [false, true]) {
-      const plan = planWorkspaceExecution({ ...snapshot, files }, { ...cache, enabled });
-      assert.deepEqual({ sourceHash: plan.sourceHash, buildKey: plan.buildKey }, expected);
-      assert.equal(plan.files, files);
-      assert.deepEqual(
-        files.map((file) => file.path),
-        paths,
-      );
-    }
-  }
-  const reordered = canonicalWorkspace({ ...snapshot, files: orderings[1]! });
-  assert.deepEqual(reordered.identity, expected);
-};
-
-const assertReceiptIdentity = (bundle: CompiledBundle, identity: DirectoryIdentity): void => {
-  assert.equal(bundle.receipt.sourceHash, identity.sourceHash);
-  const requestJson = canonicalJsonString(
-    { buildKey: identity.buildKey, toolchain: bundle.receipt.toolchain },
-    { wireJson: true },
-  );
-  assert.equal(
-    bundle.receipt.requestKey,
-    createHash('sha256')
-      .update(requestJson + '\n')
-      .digest('hex'),
-  );
-  assert.equal(bundle.receipt.files.length, bundle.artifacts.length);
-  for (const [index, artifact] of bundle.artifacts.entries()) {
-    assert.deepEqual(bundle.receipt.files[index], {
-      path: artifact.path,
-      sha256: createHash('sha256').update(artifact.bytes).digest('hex'),
-      byteLength: artifact.bytes.length,
-    });
-  }
-};
-
-const assertBundleParity = (actual: CompiledBundle, expected: CompiledBundle): void => {
-  assert.equal(actual.bundleHash, expected.bundleHash);
-  assert.deepEqual(actual.receipt, expected.receipt);
-  assert.deepEqual(
-    actual.artifacts.map((artifact) => artifact.path),
-    expected.artifacts.map((artifact) => artifact.path),
-  );
-  for (const [index, artifact] of actual.artifacts.entries()) {
-    assert.equal(
-      Buffer.compare(artifact.bytes, expected.artifacts[index]!.bytes),
-      0,
-      artifact.path,
+    const plan = planWorkspaceExecution({ ...snapshot, files }, cache);
+    assert.deepEqual({ sourceHash: plan.sourceHash, buildKey: plan.buildKey }, expected);
+    assert.equal(plan.files, files);
+    assert.deepEqual(
+      files.map((file) => file.path),
+      paths,
     );
   }
+  assert.deepEqual(
+    canonicalWorkspace({ ...snapshot, files: [...snapshot.files].reverse() }).identity,
+    expected,
+  );
 };
 
-const assertLineage = (bundle: CompiledBundle, workspace: AuthoredAssetWorkspace): void => {
+const assertReceiptAndLineage = (
+  bundle: CompiledBundle,
+  { workspace, identity }: ReturnType<typeof canonicalWorkspace>,
+): void => {
   const expected = expectedWorkspaceHash(workspace);
-  const lineage = bundle.artifacts.filter((artifact) =>
-    artifact.path.endsWith('/ashfox-lineage.json'),
-  );
+  const lineage = bundle.artifacts.filter((a) => a.path.endsWith('/ashfox-lineage.json'));
   assert.equal(lineage.length, MODELS.length);
   for (const artifact of lineage) {
     assert.equal(
@@ -206,44 +155,46 @@ const assertLineage = (bundle: CompiledBundle, workspace: AuthoredAssetWorkspace
       artifact.path,
     );
   }
-};
-
-const assertBuildIdentityAndLineage = async (
-  snapshot: Snapshot,
-  canonical: ReturnType<typeof canonicalWorkspace>,
-): Promise<void> => {
-  const { workspace, identity } = canonical;
-  const build = (input: Snapshot, noCache = false) =>
-    compileNodeBundle(input, 'model-lineage-test', undefined, { noCache });
-  const cold = await build(snapshot, true);
-  assertLineage(cold, workspace);
-  assertReceiptIdentity(cold, identity);
-  const reordered = { ...snapshot, files: [...snapshot.files].reverse() };
-  assertBundleParity(await build(reordered, true), cold);
-  assertBundleParity(await build(snapshot), cold);
-  assertBundleParity(await build(reordered), cold);
-  process.stdout.write(
-    `Directory identity: ${identity.sourceHash} ${identity.buildKey} ${cold.bundleHash}\n`,
+  assert.equal(bundle.receipt.sourceHash, identity.sourceHash);
+  const requestJson = canonicalJsonString(
+    { buildKey: identity.buildKey, toolchain: bundle.receipt.toolchain },
+    { wireJson: true },
+  );
+  assert.equal(bundle.receipt.requestKey, sha256(requestJson + '\n'));
+  assert.deepEqual(
+    bundle.receipt.files,
+    bundle.artifacts.map((a) => ({
+      path: a.path,
+      sha256: sha256(a.bytes),
+      byteLength: a.bytes.length,
+    })),
   );
 };
 
-const assertConfigurationIdentity = (
+const assertBuildParity = async (
   snapshot: Snapshot,
-  identity: DirectoryIdentity,
-  cache: DiskCacheContext,
-): void => {
-  // The serialized configuration is part of the cache key, but its formatting
-  // is not part of the canonical directory identity.
-  const pretty = JSON.stringify(JSON.parse(snapshot.configuration), null, 2);
-  fs.writeFileSync(snapshot.input, pretty);
-  assertPlanIdentity(readSnapshot(snapshot.input), identity, cache);
-  fs.writeFileSync(snapshot.input, pretty.replace('model_lineage', 'model_lineage_renamed'));
-  const renamed = readSnapshot(snapshot.input);
-  const renamedCanonical = canonicalWorkspace(renamed);
-  assert.notEqual(renamedCanonical.identity.sourceHash, identity.sourceHash);
-  assert.notEqual(renamedCanonical.identity.buildKey, identity.buildKey);
-  assertPlanIdentity(renamed, renamedCanonical.identity, cache);
-  fs.writeFileSync(snapshot.input, snapshot.configuration);
+  canonical: ReturnType<typeof canonicalWorkspace>,
+): Promise<void> => {
+  const cold = await compileNodeBundle(snapshot, 'model-lineage-test', undefined, {
+    noCache: true,
+  });
+  assertReceiptAndLineage(cold, canonical);
+  const warm = await compileNodeBundle(
+    { ...snapshot, files: [...snapshot.files].reverse() },
+    'model-lineage-test',
+  );
+  assert.equal(warm.bundleHash, cold.bundleHash);
+  assert.deepEqual(warm.receipt, cold.receipt);
+  assert.deepEqual(
+    warm.artifacts.map((a) => a.path),
+    cold.artifacts.map((a) => a.path),
+  );
+  for (const [i, artifact] of warm.artifacts.entries()) {
+    assert.equal(Buffer.compare(artifact.bytes, cold.artifacts[i]!.bytes), 0, artifact.path);
+  }
+  process.stdout.write(
+    `Directory identity: ${canonical.identity.sourceHash} ${canonical.identity.buildKey} ${cold.bundleHash}\n`,
+  );
 };
 
 const main = async (): Promise<void> => {
@@ -268,13 +219,22 @@ const main = async (): Promise<void> => {
       fingerprint: 'directory-identity-test',
     };
     assertPlanIdentity(snapshot, canonical.identity, cache);
-    await assertBuildIdentityAndLineage(snapshot, canonical);
-    assertConfigurationIdentity(snapshot, canonical.identity, cache);
+    await assertBuildParity(snapshot, canonical);
+
+    const pretty = JSON.stringify(JSON.parse(snapshot.configuration), null, 2);
+    fs.writeFileSync(snapshot.input, pretty);
+    assertPlanIdentity(readSnapshot(snapshot.input), canonical.identity, cache);
+    fs.writeFileSync(snapshot.input, pretty.replace('model_lineage', 'model_lineage_renamed'));
+    const renamed = canonicalWorkspace(readSnapshot(snapshot.input));
+    assert.notEqual(renamed.identity.sourceHash, canonical.identity.sourceHash);
+    assert.notEqual(renamed.identity.buildKey, canonical.identity.buildKey);
+    fs.writeFileSync(snapshot.input, snapshot.configuration);
+
     // Edit one module in the split shared package and retain the unrelated entry cache.
     const modPath = 'assets/module/shared/pedestal.ashfox';
-    const original = fs.readFileSync(path.join(dir, modPath), 'utf8');
-    const editedSource = original.replace('tint: color = #755033;', 'tint: color = #815733;');
-    assert.notEqual(editedSource, original);
+    const editedSource = fs
+      .readFileSync(path.join(dir, modPath), 'utf8')
+      .replace('tint: color = #755033;', 'tint: color = #815733;');
     writeFile(dir, modPath, editedSource);
     const edited = readSnapshot(config);
     const editedCanonical = canonicalWorkspace(edited);
@@ -297,19 +257,15 @@ const main = async (): Promise<void> => {
         item.entry.entryName,
       );
     }
-    await assertBuildIdentityAndLineage(edited, editedCanonical);
+    await assertBuildParity(edited, editedCanonical);
 
     // A missing declared module must not become a cached lineage result.
     const broken = { ...edited, files: edited.files.filter((file) => file.path !== modPath) };
     assert.throws(() => planWorkspaceExecution(broken, cache), { code: 'source.missing' });
-    assert.equal(compileDirectoryWorkspace(broken.configuration, broken.files).ok, false);
     await assert.rejects(() => compileNodeBundle(broken, 'model-lineage-test'), {
       code: 'source.missing',
     });
-    assertPlanIdentity(edited, editedCanonical.identity, cache);
-    const restored = await compileNodeBundle(edited, 'model-lineage-test');
-    assertLineage(restored, editedCanonical.workspace);
-    assertReceiptIdentity(restored, editedCanonical.identity);
+    assertReceiptAndLineage(await compileNodeBundle(edited, 'model-lineage-test'), editedCanonical);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

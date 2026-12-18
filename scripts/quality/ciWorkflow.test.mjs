@@ -12,7 +12,7 @@ const workflow = expandWorkSteps(readFileSync(path.join(ROOT, '.github/workflows
 const action = readFileSync(path.join(ROOT, '.github/actions/setup-workspace/action.yml'), 'utf8');
 
 const expanded = assertCheckRecords(workflow);
-const required = [
+assert.deepEqual(expanded, [
   'prepare',
   'static',
   'products',
@@ -21,8 +21,7 @@ const required = [
   'tests (3)',
   'tests (4)',
   'quality',
-];
-assert.deepEqual(expanded, required);
+]);
 assert.throws(
   () => assertCheckRecords(workflow.replace('  tests2:', '  unexpected:')),
   /Unexpected check/,
@@ -33,7 +32,6 @@ assert.throws(
 );
 assert.equal(workflow.match(/ref: \$\{\{ env\.ASHFOX_CI_HEAD_SHA \}\}/g)?.length, 4);
 const jobsById = new Map(jobBlocks(workflow).map((job) => [job.id, job.text]));
-assert.equal(expanded.length, 8);
 assert.doesNotMatch(jobsById.get('prepare'), /runParallelChecks\.js static/);
 assert.equal(workflow.match(/node scripts\/quality\/ciInventory\.mjs/g).length, 2);
 for (const id of ['tests1', 'tests2', 'tests3', 'tests4', 'products', 'static'])

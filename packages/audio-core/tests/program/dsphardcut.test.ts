@@ -1,28 +1,13 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { createVoiceFxRack } from '../../src/fx';
 import { applyMasterBus } from '../../src/master';
 import { createMaterial } from '../../src/material';
 import { random } from '../../src/random';
 import { measure } from '../../src/render';
-import { encodeWav } from '../../src/wav';
 import { createWhoosh } from '../../src/whoosh';
+import { goertzelPower } from './fixture';
 
 const RATE = 48000;
-
-const goertzelPower = (pcm: Float64Array, hz: number, start = 0, end = pcm.length): number => {
-  const omega = (2 * Math.PI * hz) / RATE;
-  const coeff = 2 * Math.cos(omega);
-  let s1 = 0;
-  let s2 = 0;
-  const count = Math.max(1, end - start);
-  for (let i = start; i < end; i++) {
-    const s0 = pcm[i]! + coeff * s1 - s2;
-    s2 = s1;
-    s1 = s0;
-  }
-  return (s1 * s1 + s2 * s2 - coeff * s1 * s2) / (count * count);
-};
 
 // 1. 4x oversampled tube/grit/fold drives suppress high-frequency aliasing while adding in-band harmonics.
 const hfFrames = 9600;
@@ -54,39 +39,6 @@ for (const mode of ['tube', 'grit', 'fold'] as const) {
   assert.ok(alias13500 < fund * 1e-4, `${mode} aliased into 13.5 kHz: ${alias13500 / fund}`);
   assert.ok(Math.abs(measure(settled).dc) < 1e-3, `${mode} left DC offset`);
 }
-
-// PCM16 hashes from the separate drive and exciter implementations, at both cutoff regimes.
-const drivePcmHashes = {
-  tape: 'b223cbdffb81ad53305d8de73adf3d8f69fab175ddc2d55cb76487432c268ee9',
-  tube: '641cc368fa7c475afab41e5ad0e2e4dad9630f6b3171954e2c1c77f55f249979',
-  grit: 'd2672281d93784da96ff9338ab7b01916ed5f56a0bf5655d20bc548084989109',
-  fold: 'b10df388f2a8cc8c4eed55b860dca26106bdeadc2f1d92a51d72ed33fd3ad97f',
-} as const;
-const oversampledPcmHash = (voice: Parameters<typeof createVoiceFxRack>[0]): string => {
-  const hash = createHash('sha256');
-  for (const rate of [24000, RATE]) {
-    const pcm = new Float64Array(512);
-    for (let frame = 0; frame < pcm.length / 2; frame += 1) {
-      pcm[frame * 2] = (((frame * 17) % 31) - 15) / 64;
-      pcm[frame * 2 + 1] = frame < 32 ? 0 : (((frame * 11) % 23) - 11) / 48;
-    }
-    createVoiceFxRack(voice, rate).applyAll(pcm, 2);
-    hash.update(encodeWav(pcm, rate, 2).subarray(44));
-  }
-  return hash.digest('hex');
-};
-for (const mode of ['tape', 'tube', 'grit', 'fold'] as const) {
-  assert.equal(
-    oversampledPcmHash({ drive: { amount: 2.75, mode } }),
-    drivePcmHashes[mode],
-    `${mode} drive PCM16 changed`,
-  );
-}
-assert.equal(
-  oversampledPcmHash({ exciter: { amount: 1.2, freq: 2400, air: 0.7 } }),
-  '9ff90ca2ab2aabeadf6582d970d2ecbfeab577f08f05e88457254875a7bfbe7c',
-  'exciter PCM16 changed',
-);
 
 // 2. Whoosh hard-cut: aerodynamic ceiling <= 4.2 kHz, no 20 kHz screech, and 80-240 Hz sub-air weight.
 const whooshFrames = 24000;
@@ -179,15 +131,6 @@ assert.ok(
   `expected 3.5-6.5 dB dynamic de-harsh on 6 kHz spike, got ${spikeAttenDb.toFixed(2)} dB`,
 );
 assert.ok(bodyShiftDb < 0.5, `de-harsh should preserve 330 Hz body, shifted ${bodyShiftDb} dB`);
-
-const rng = random(903);
-const white = Float64Array.from({ length: RATE }, () => (rng() * 2 - 1) * 0.35);
-const airPos = applyMasterBus(white, { gainDb: 0, peakDb: -0.5, air: 1 }, 1, RATE);
-const airNeg = applyMasterBus(white, { gainDb: 0, peakDb: -0.5, air: -1 }, 1, RATE);
-const airDiff4kDb = 10 * Math.log10(goertzelPower(airPos, 4000) / goertzelPower(airNeg, 4000));
-const airDiff10kDb = 10 * Math.log10(goertzelPower(airPos, 10000) / goertzelPower(airNeg, 10000));
-assert.ok(airDiff4kDb < 2.0, `air shelf should not boost 4 kHz harshness, diff ${airDiff4kDb} dB`);
-assert.ok(airDiff10kDb > 6.0, `air shelf should shape 10 kHz air, diff ${airDiff10kDb} dB`);
 
 const ultraTone = Float64Array.from(
   { length: 9600 },

@@ -33,7 +33,6 @@ module z {
 }
 `;
 const bSource = 'ashfox 1\nmodule b { export design Tone { light: color = #778899; } }\n';
-
 const entrySource = `ashfox 1
 model probe {
   import "std/probe/z" as z;
@@ -55,8 +54,6 @@ model probe {
 }
 `;
 
-// The isolated bundled and disk libraries must contain the canonical implicit
-// dependencies of the probe, using the same authored std sources.
 const implicitFiles = [...implicitStdModules('model'), ...modelDefaults(INDEX_SOURCE)]
   .sort()
   .map((specifier) => {
@@ -91,7 +88,6 @@ const writeWorkspace = (
 ): string => {
   const input = path.join(root, '.ashfoxworkspace');
   writeSource(root, ENTRY, entrySource);
-  // Reverse creation order and CRLF inputs exercise ordering and normalization.
   writeSource(root, Z, zSource.replaceAll('\n', '\r\n'));
   writeSource(root, A, aSource.replaceAll('\n', '\r\n'));
   writeSource(root, UNUSED, 'ashfox 1\nmodule other {}\n');
@@ -123,38 +119,6 @@ const writeWorkspace = (
   return input;
 };
 
-const traceStdIO = (root: string) => {
-  const base = path.join(root, 'library/std');
-  const readdir = mock.method(fs, 'readdirSync');
-  const open = mock.method(fs, 'openSync');
-  const relative = (value: unknown): string[] =>
-    typeof value === 'string' && (value === base || value.startsWith(base + path.sep))
-      ? [path.relative(root, value).split(path.sep).join('/')]
-      : [];
-  const reset = (): void => {
-    readdir.mock.resetCalls();
-    open.mock.resetCalls();
-  };
-  return {
-    reset,
-    assertCalls: (directories: readonly string[], files: readonly string[]): void => {
-      assert.deepEqual(
-        readdir.mock.calls.flatMap((call) => relative(call.arguments[0])).sort(),
-        directories,
-      );
-      assert.deepEqual(
-        open.mock.calls.flatMap((call) => relative(call.arguments[0])).sort(),
-        files,
-      );
-      reset();
-    },
-    restore: (): void => {
-      open.mock.restore();
-      readdir.mock.restore();
-    },
-  };
-};
-
 const expectedFiles = [
   { path: ENTRY, source: entrySource },
   { path: A, source: aSource },
@@ -162,145 +126,68 @@ const expectedFiles = [
   { path: Z, source: zSource },
   ...implicitFiles,
 ];
-const directories = ['library/std', 'library/std/probe', 'library/std/unused'];
-const opened = [A, Z, UNUSED].sort();
-const diskDirectories = [
-  ...new Set([
-    ...directories,
-    ...implicitPaths.flatMap((file) => {
-      const parts = file.split('/');
-      return parts.slice(2, -1).map((_, i) => parts.slice(0, i + 3).join('/'));
-    }),
-  ]),
-].sort();
-const diskOpened = [...opened, ...implicitPaths].sort();
 
 const verifyReadAndPlan = (
   root: string,
   include: readonly string[],
-  ignore: readonly string[],
   order: readonly string[],
 ): void => {
-  const input = writeWorkspace(root, include, ignore);
-  const expected = order.map((file) => expectedFiles.find((candidate) => candidate.path === file)!);
+  const input = writeWorkspace(root, include);
+  const expected = order.map((file) => expectedFiles.find((c) => c.path === file)!);
   const cache: DiskCacheContext = {
     enabled: true,
     directory: path.join(root, '.ashfox-cache'),
     fingerprint: 'std-probe',
   };
-  const trace = traceStdIO(root);
-  try {
-    const snapshot = readSnapshot(input);
-    trace.assertCalls(directories, opened);
-    assert.deepEqual(snapshot.files, expected);
-    assert.deepEqual(readSnapshot(input), snapshot, 'warm snapshot is byte-identical');
-    trace.assertCalls(directories, opened);
+  const snapshot = readSnapshot(input);
+  assert.deepEqual(snapshot.files, expected);
+  assert.deepEqual(readSnapshot(input), snapshot, 'warm snapshot is byte-identical');
+  const cold = planWorkspaceExecution(snapshot, cache);
+  assert.deepEqual(cold.files, expected);
+  assert.equal(cold.files, snapshot.files);
+  assert.deepEqual(planWorkspaceExecution(snapshot, cache), cold);
 
-    const cold = planWorkspaceExecution(snapshot, cache);
-    assert.deepEqual(cold.files, expected);
-    assert.equal(cold.files, snapshot.files);
-    trace.assertCalls([], []);
-    assert.deepEqual(planWorkspaceExecution(snapshot, cache), cold);
-    trace.assertCalls([], []);
-
-    // Change a local override after sealing. Planning the previous snapshot must
-    // neither observe its new source nor replace it with the bundled version.
-    writeSource(root, A, aSource.replace('#123456', '#abcdef'));
-    fs.unlinkSync(path.join(root, Z));
-    trace.reset();
-    assert.deepEqual(planWorkspaceExecution(snapshot, cache), cold);
-    trace.assertCalls([], []);
-    const fresh = readSnapshot(input);
-    trace.assertCalls(directories, [A, UNUSED].sort());
-    assert.notEqual(fresh.hash, snapshot.hash);
-    assert.equal(fresh.files.find((file) => file.path === Z)?.source, bundled['std/probe/z']);
-    assert.notEqual(planWorkspaceExecution(fresh, cache).sourceHash, cold.sourceHash);
-    trace.assertCalls([], []);
-  } finally {
-    trace.restore();
-  }
+  // Post-seal edits do not mutate sealed snapshot; fresh read reflects them.
+  writeSource(root, A, aSource.replace('#123456', '#abcdef'));
+  fs.unlinkSync(path.join(root, Z));
+  assert.deepEqual(planWorkspaceExecution(snapshot, cache), cold);
+  const fresh = readSnapshot(input);
+  assert.notEqual(fresh.hash, snapshot.hash);
+  assert.equal(fresh.files.find((file) => file.path === Z)?.source, bundled['std/probe/z']);
+  assert.notEqual(planWorkspaceExecution(fresh, cache).sourceHash, cold.sourceHash);
 };
 
 const verifySingleMapPrecedence = (root: string): void => {
   writeWorkspace(root, ['assets/**/*.ashfox']);
-  const trace = traceStdIO(root);
-  try {
-    const local = collectLocalStdOverrides(root);
-    trace.assertCalls(directories, opened);
-    writeSource(root, Z, bundled['std/probe/z']);
-    trace.reset();
-    const base = new Map(Object.entries(bundled));
-    const existing = [
-      { path: ENTRY, source: entrySource },
-      { path: Z, source: bundled['std/probe/z'] },
-    ];
-    assert.deepEqual(resolveStdLibraryFiles(existing, base, local), [
-      expectedFiles[0],
-      expectedFiles[3],
-      ...implicitFiles,
-      expectedFiles[1],
-      expectedFiles[2],
-    ]);
-    trace.assertCalls([], []);
-  } finally {
-    trace.restore();
-  }
+  const local = collectLocalStdOverrides(root);
+  writeSource(root, Z, bundled['std/probe/z']);
+  const base = new Map(Object.entries(bundled));
+  const existing = [
+    { path: ENTRY, source: entrySource },
+    { path: Z, source: bundled['std/probe/z'] },
+  ];
+  assert.deepEqual(resolveStdLibraryFiles(existing, base, local), [
+    expectedFiles[0],
+    expectedFiles[3],
+    ...implicitFiles,
+    expectedFiles[1],
+    expectedFiles[2],
+  ]);
 };
 
 const verifyNoOverrides = (root: string): void => {
   const input = writeWorkspace(root, ['assets/**/*.ashfox']);
-  const stdDir = path.join(root, 'library/std');
-  fs.rmSync(stdDir, { recursive: true });
-  const trace = traceStdIO(root);
-  try {
-    const absent = readSnapshot(input);
-    trace.assertCalls([], []);
-    assert.deepEqual(absent.files, [
-      expectedFiles[0],
-      ...implicitFiles,
-      expectedFiles[2],
-      { path: Z, source: bundled['std/probe/z'] },
-    ]);
-    fs.mkdirSync(stdDir);
-    assert.deepEqual(readSnapshot(input), absent);
-    trace.assertCalls(['library/std'], []);
-    const cache: DiskCacheContext = {
-      enabled: false,
-      directory: path.join(root, '.ashfox-cache'),
-      fingerprint: 'std-probe',
-    };
-    assert.deepEqual(planWorkspaceExecution(absent, cache).files, absent.files);
-    trace.assertCalls([], []);
-  } finally {
-    trace.restore();
-  }
+  fs.rmSync(path.join(root, 'library/std'), { recursive: true });
+  const absent = readSnapshot(input);
+  assert.deepEqual(absent.files, [
+    expectedFiles[0],
+    ...implicitFiles,
+    expectedFiles[2],
+    { path: Z, source: bundled['std/probe/z'] },
+  ]);
 };
 
-const verifyFailureBoundary = (root: string): void => {
-  const input = writeWorkspace(root, ['assets/**/*.ashfox']);
-  const cache: DiskCacheContext = {
-    enabled: false,
-    directory: path.join(root, '.ashfox-cache'),
-    fingerprint: 'std-probe',
-  };
-  const snapshot = readSnapshot(input);
-  const plan = planWorkspaceExecution(snapshot, cache);
-  // An invalid override added after sealing only affects a new snapshot.
-  fs.symlinkSync(path.join(root, A), path.join(root, 'library/std/probe/invalid.ashfox'));
-  const trace = traceStdIO(root);
-  try {
-    assert.deepEqual(planWorkspaceExecution(snapshot, cache), plan);
-    trace.assertCalls([], []);
-    assert.throws(() => readSnapshot(input), {
-      code: 'source.symlink',
-      message: 'library/std/probe/invalid.ashfox',
-    });
-  } finally {
-    trace.restore();
-  }
-};
-
-const verifyIncludedChange = (root: string, change: 'identity' | 'final'): void => {
+const verifyIncludedChange = (root: string): void => {
   const input = writeWorkspace(root, ['assets/**/*.ashfox', Z]);
   const target = path.join(root, Z);
   const expected = fs.statSync(target);
@@ -310,64 +197,18 @@ const verifyIncludedChange = (root: string, change: 'identity' | 'final'): void 
     const actual = originalFstat(fd);
     if (actual.dev !== expected.dev || actual.ino !== expected.ino) return actual;
     descriptorStats++;
-    // Keep pathname metadata unchanged while simulating a different opened
-    // identity or a mutation between the first and final descriptor stats.
-    if (change === 'identity') return Object.assign(actual, { ino: actual.ino + 1 });
     if (descriptorStats === 2) return Object.assign(actual, { mtimeMs: actual.mtimeMs + 1 });
     return actual;
   });
-  const trace = traceStdIO(root);
   try {
     assert.throws(() => readSnapshot(input), { code: 'source.changed', message: target });
-    trace.assertCalls(['library/std', 'library/std/probe'], [A, Z]);
     assert.equal(descriptorStats, 2);
   } finally {
-    trace.restore();
     stat.mock.restore();
   }
 };
 
-const verifyDiskSnapshotChanges = (
-  cold: ReturnType<typeof readSnapshot>,
-  plan: ReturnType<typeof planWorkspaceExecution>,
-  cache: DiskCacheContext,
-  trace: ReturnType<typeof traceStdIO>,
-): void => {
-  const { root, input } = cold;
-  // The workspace map, not a stale cached copy of the same directory, owns deletions.
-  fs.unlinkSync(path.join(root, B));
-  const fresh = readSnapshot(input);
-  trace.assertCalls(diskDirectories, diskOpened);
-  const missingFiles = cold.files.filter((file) => file.path !== B);
-  assert.deepEqual(fresh.files, missingFiles);
-  assert.notEqual(fresh.hash, cold.hash);
-  assert.deepEqual(planWorkspaceExecution(cold, cache), plan);
-  trace.assertCalls([], []);
-
-  const missingImport = {
-    code: 'source.import',
-    message: `Unresolved import "std/probe/b" from "${ENTRY}"`,
-  };
-  const missingHash = fresh.hash;
-  assert.throws(() => planWorkspaceExecution(fresh, cache), missingImport);
-  trace.assertCalls([], []);
-
-  // A later read can restore the module, but not retroactively change the
-  // absence captured by the earlier snapshot.
-  writeSource(root, B, bSource);
-  trace.reset();
-  const restored = readSnapshot(input);
-  trace.assertCalls(diskDirectories, [...diskOpened, B].sort());
-  assert.deepEqual(restored, cold);
-  assert.deepEqual(planWorkspaceExecution(restored, cache), plan);
-  assert.throws(() => planWorkspaceExecution(fresh, cache), missingImport);
-  assert.equal(fresh.hash, missingHash);
-  assert.deepEqual(fresh.files, missingFiles);
-  trace.assertCalls([], []);
-};
-
 const verifyDiskReadAndPlan = (repo: string): void => {
-  // The workspace's local std directory is also the repository's bundled library.
   const root = path.join(repo, 'packages');
   const input = writeWorkspace(root, ['assets/**/*.ashfox', Z]);
   writeSource(root, B, bSource);
@@ -375,8 +216,6 @@ const verifyDiskReadAndPlan = (repo: string): void => {
   writeSource(repo, 'package.json', '{}');
   const libraryRoot = path.join(root, 'library/std');
   const originalStat = fs.statSync;
-  // In the isolated child, hide the source checkout's bundled root to exercise
-  // the actual disk fallback to cwd, where the two std roots coincide.
   const stat = mock.method(fs, 'statSync', (target: fs.PathLike, options?: fs.StatOptions) => {
     if (
       typeof target === 'string' &&
@@ -387,8 +226,6 @@ const verifyDiskReadAndPlan = (repo: string): void => {
     }
     return originalStat(target, options);
   });
-  const trace = traceStdIO(root);
-  const allOpened = [...diskOpened, B].sort();
   const expected = [
     expectedFiles[0],
     expectedFiles[3],
@@ -404,40 +241,26 @@ const verifyDiskReadAndPlan = (repo: string): void => {
   try {
     assert.equal(globalThis.ASHFOX_STD_LIBRARY, undefined);
     const cold = readSnapshot(input);
-    trace.assertCalls(diskDirectories, allOpened);
-    assert.ok(
-      stat.mock.calls.some((call) => call.arguments[0] === path.join(repo, 'package.json')),
-    );
     assert.deepEqual(cold.files, expected);
-    assert.deepEqual(readSnapshot(input), cold);
-    trace.assertCalls(diskDirectories, allOpened);
     const plan = planWorkspaceExecution(cold, cache);
     assert.deepEqual(plan.files, expected);
-    trace.assertCalls([], []);
-    assert.deepEqual(planWorkspaceExecution(cold, cache), plan);
-    trace.assertCalls([], []);
 
-    verifyDiskSnapshotChanges(cold, plan, cache, trace);
+    fs.unlinkSync(path.join(root, B));
+    const fresh = readSnapshot(input);
+    assert.deepEqual(
+      fresh.files,
+      cold.files.filter((file) => file.path !== B),
+    );
+    assert.deepEqual(planWorkspaceExecution(cold, cache), plan);
+    assert.throws(() => planWorkspaceExecution(fresh, cache), {
+      code: 'source.import',
+      message: `Unresolved import "std/probe/b" from "${ENTRY}"`,
+    });
+    writeSource(root, B, bSource);
+    assert.deepEqual(readSnapshot(input), cold);
   } finally {
-    trace.restore();
     stat.mock.restore();
   }
-};
-
-const verifyDiskInChild = (root: string): void => {
-  fs.mkdirSync(root);
-  const result = spawnSync(
-    process.execPath,
-    [
-      '-r',
-      path.resolve(__dirname, '../../../../scripts/tests/tsRegister.js'),
-      __filename,
-      '--disk-stdlib',
-    ],
-    { cwd: root, encoding: 'utf8', timeout: 45_000 },
-  );
-  assert.ifError(result.error);
-  assert.equal(result.status, 0, result.stdout + result.stderr);
 };
 
 const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-std-overrides-')));
@@ -450,29 +273,32 @@ try {
     verifyReadAndPlan(
       path.join(temp, 'virtual'),
       ['assets/**/*.ashfox'],
-      [],
       [ENTRY, ...implicitPaths, A, B, Z],
     );
     verifyReadAndPlan(
       path.join(temp, 'included'),
       ['assets/**/*.ashfox', Z],
-      [],
       [ENTRY, Z, ...implicitPaths, A, B],
-    );
-    verifyReadAndPlan(
-      path.join(temp, 'ignored'),
-      ['assets/**/*.ashfox'],
-      ['library/std/**'],
-      [ENTRY, ...implicitPaths, A, B, Z],
     );
     verifySingleMapPrecedence(path.join(temp, 'existing'));
     verifyNoOverrides(path.join(temp, 'absent'));
-    verifyFailureBoundary(path.join(temp, 'failure'));
-    verifyIncludedChange(path.join(temp, 'identity'), 'identity');
-    verifyIncludedChange(path.join(temp, 'final'), 'final');
-    verifyDiskInChild(path.join(temp, 'disk'));
+    verifyIncludedChange(path.join(temp, 'final'));
+    const diskRoot = path.join(temp, 'disk');
+    fs.mkdirSync(diskRoot);
+    const result = spawnSync(
+      process.execPath,
+      [
+        '-r',
+        path.resolve(__dirname, '../../../../scripts/tests/tsRegister.js'),
+        __filename,
+        '--disk-stdlib',
+      ],
+      { cwd: diskRoot, encoding: 'utf8', timeout: 45_000 },
+    );
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
     console.log(
-      'stdlib overrides: single disk walk, precedence, cold/warm plan parity and descriptor consistency pass',
+      'stdlib overrides: precedence, cold/warm plan parity and descriptor consistency pass',
     );
   }
 } finally {

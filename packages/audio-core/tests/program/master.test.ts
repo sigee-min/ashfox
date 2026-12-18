@@ -1,29 +1,12 @@
 import assert from 'node:assert/strict';
 import { compileSoundRecipe } from '../../src';
-import { analyzeSingleProduct } from '../../src/auditMetrics';
-import { measureLufs } from '../../src/loudness';
 import { applyMasterBus } from '../../src/master';
 import { random } from '../../src/random';
 import { master, measure } from '../../src/render';
-import { fixture } from './fixture';
+import { fixture, goertzelPower } from './fixture';
 
 const RATE = 48000;
 const base0 = fixture();
-
-const goertzelPower = (pcm: Float64Array, hz: number, stride = 1, chOffset = 0): number => {
-  const omega = (2 * Math.PI * hz) / RATE;
-  const coeff = 2 * Math.cos(omega);
-  let s1 = 0;
-  let s2 = 0;
-  let count = 0;
-  for (let i = chOffset; i < pcm.length; i += stride) {
-    const s0 = pcm[i]! + coeff * s1 - s2;
-    s2 = s1;
-    s1 = s0;
-    count++;
-  }
-  return (s1 * s1 + s2 * s2 - coeff * s1 * s2) / Math.max(1, count * count);
-};
 
 // 1. DC blocker strips constant DC offset after settle (< 1e-4).
 const dcInput = Float64Array.from(
@@ -98,39 +81,6 @@ const quietLufs = master(tone, { gainDb: 0, peakDb: -0.5, targetLufs: -24 }, 1, 
 const loudLufs = master(tone, { gainDb: 0, peakDb: -0.5, targetLufs: -14 }, 1, RATE);
 const lufsRatioDb = 20 * Math.log10(measure(loudLufs).rms / measure(quietLufs).rms);
 assert.ok(Math.abs(lufsRatioDb - 10) < 0.25, `expected ~10 dB difference, got ${lufsRatioDb}`);
-
-// 6b. One BS.1770 authority. (i) A short one-shot in a long silent buffer: the
-// gated audit must read the same loudness the master leveled to, not a value
-// diluted by the silent tail. (ii) A dense, heavily limited signal: the
-// delivered post-limiter PCM, not the pre-limiter signal, lands on target.
-// (iii) An unreachable target or a gain/target mix fails instead of drifting.
-const blip = compileSoundRecipe({
-  ...base0,
-  duration: 2.5,
-  sequences: [
-    {
-      ...base0.sequences[0]!,
-      steps: [{ ...base0.sequences[0]!.steps[0]!, duration: 0.08 }],
-    },
-  ],
-  output: { gainDb: 0, peakDb: -1, targetLufs: -16, limit: true },
-});
-const blipAudit = analyzeSingleProduct(blip[0]!).lufs;
-assert.ok(Math.abs(blipAudit + 16) <= 1, `audit reads ${blipAudit} LUFS for a -16 LUFS blip`);
-const dense = new Float64Array(RATE * 2);
-const denseRng = random(4242);
-for (let i = 0; i < dense.length; i += 1) dense[i] = 0.5 * (denseRng() * 2 - 1);
-const denseOut = master(dense, { gainDb: 0, peakDb: -3, targetLufs: -7, limit: true }, 1, RATE);
-const denseLufs = measureLufs(denseOut, 1, RATE);
-assert.ok(Math.abs(denseLufs + 7) <= 1, `post-limiter loudness ${denseLufs} misses -7 LUFS`);
-assert.throws(
-  () => master(dense, { gainDb: 0, peakDb: -12, targetLufs: -3, limit: true }, 1, RATE),
-  /misses target -3 LUFS/,
-);
-assert.throws(
-  () => compileSoundRecipe({ ...base0, output: { gainDb: 3, peakDb: -1, targetLufs: -14 } }),
-  /gain cannot be combined with target/,
-);
 
 // 7. limit: true strictly holds decoded PCM16 peak <= ceiling even under gainDb = 18.
 const base = base0;

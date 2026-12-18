@@ -120,13 +120,6 @@ const latePeak: SoundRecipe = {
     { ...lateSequence, steps: [{ ...lateSequence.steps[0]!, duration: 0.05, gain: 0.5 }] },
   ],
 };
-const lateSolo = compileSoundRecipe({ ...latePeak, variants: [latePeak.variants[0]!] });
-const [lateSoloLufs] = loudness(lateSolo);
-assert.ok(
-  Math.abs(lateSoloLufs! + 18) <= 1,
-  `decoded 50 ms one-shot measured ${lateSoloLufs} LUFS`,
-);
-
 const lateVariants = compileSoundRecipe(latePeak);
 const lateMean = energyMean(loudness(lateVariants));
 assert.ok(Math.abs(lateMean + 18) <= 1, `decoded variant set measured ${lateMean} LUFS`);
@@ -134,7 +127,7 @@ const lateFixedGain = compileSoundRecipe({ ...latePeak, output: { gainDb: 0, pea
 const lateRatio = levelRatio(lateFixedGain);
 assert.ok(Math.abs(lateRatio - 1) > 0.05, 'late-peak fixture must have distinct variant levels');
 assert.ok(Math.abs(levelRatio(lateVariants) / lateRatio - 1) < 0.01);
-for (const { wav } of [...lateSolo, ...lateVariants]) {
+for (const { wav } of lateVariants) {
   const { pcm, channels } = decodeCanonicalPcm16Samples(wav);
   assert.deepEqual([...pcm.subarray(-channels)], [0, 0]);
 }

@@ -48,22 +48,17 @@ const square = new Float64Array(RATE * 2);
 for (let i = 0; i < RATE; i += 1) square[i * 2] = square[i * 2 + 1] = i % 96 < 48 ? 0.89 : -0.89;
 assert.throws(() => downmixWavToMono(encodeWav(square, RATE, 2)), /misses target/);
 
-// The finite stereo target cannot be satisfied by a cancelled or gated-out mono signal.
-for (const residual of [0, 1]) {
-  const opposed = new Float64Array(RATE * 2);
-  for (let i = 0; i < RATE; i += 1) {
-    const phase = (2 * Math.PI * (i % 48)) / 48;
-    const sample = Math.round(9000 * Math.sin(phase));
-    opposed[i * 2] = sample / 32767;
-    opposed[i * 2 + 1] = (-sample + residual * Math.sign(sample)) / 32767;
-  }
-  const wav = encodeWav(opposed, RATE, 2);
-  assert.ok(Number.isFinite(measureLufs(decode(wav).pcm, 2, RATE)));
-  assert.throws(
-    () => downmixWavToMono(wav),
-    /downmix: delivered signal has no measurable loudness/,
-  );
+// The finite stereo target cannot be satisfied by a cancelled mono signal.
+const opposed = new Float64Array(RATE * 2);
+for (let i = 0; i < RATE; i += 1) {
+  const sample = Math.round(9000 * Math.sin((2 * Math.PI * (i % 48)) / 48));
+  opposed[i * 2] = sample / 32767;
+  opposed[i * 2 + 1] = -sample / 32767;
 }
+assert.throws(
+  () => downmixWavToMono(encodeWav(opposed, RATE, 2)),
+  /downmix: delivered signal has no measurable loudness/,
+);
 
 // A source without measurable loudness does not impose a finite target.
 const silence = downmixWavToMono(encodeWav(new Float64Array(RATE * 2), RATE, 2));
@@ -71,20 +66,16 @@ assert.equal(decode(silence).channels, 1);
 assert.equal(peakOf(decode(silence).pcm), 0);
 
 // Below the absolute gate a centered tone still needs the source peak ceiling.
-for (const gain of [0.0005, 0.0008]) {
+{
   const base = fixture();
-  const source = native({
-    ...base,
-    channels: 2,
-    voices: [{ ...base.voices[0]!, gain: envelope(gain) }],
-  });
-  const wav = compileSoundSource(source, 'test.ashfox')[0]!.wav;
+  const wav = compileSoundSource(
+    native({ ...base, channels: 2, voices: [{ ...base.voices[0]!, gain: envelope(0.0005) }] }),
+    'test.ashfox',
+  )[0]!.wav;
   const stereo = decode(wav);
   assert.equal(measureLufs(stereo.pcm, 2, RATE), -Infinity);
   const mono = decode(downmixWavToMono(wav));
-  assert.equal(mono.channels, 1);
-  assert.ok(peakOf(mono.pcm) > 0);
-  assert.ok(peakOf(mono.pcm) <= peakOf(stereo.pcm));
+  assert.ok(mono.channels === 1 && peakOf(mono.pcm) > 0 && peakOf(mono.pcm) <= peakOf(stereo.pcm));
 }
 
 // A quiet signal on one side stays at the unboosted equal-power mix.

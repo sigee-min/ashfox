@@ -11,23 +11,7 @@ import {
 } from '@ashfox/asset-build';
 
 import { testModelWorkspace } from '../../../../packages/engine-core/tests/support/propbundle';
-const validator = require('gltf-validator');
-
-const validateAll = async (files: readonly { path: string; bytes: Uint8Array }[]) => {
-  const byPath = new Map(files.map((f) => [f.path, f.bytes]));
-  for (const f of files.filter((x) => x.path.endsWith('.glb'))) {
-    const base = path.posix.dirname(f.path);
-    const res = await validator.validateBytes(f.bytes, {
-      externalResourceFunction: async (uri: string) =>
-        byPath.get(path.posix.normalize(path.posix.join(base, uri)))!,
-    });
-    assert.equal(
-      res.issues.numErrors + res.issues.numWarnings,
-      0,
-      `${f.path}: ${JSON.stringify(res.issues)}`,
-    );
-  }
-};
+import { validateAllGlbs } from './support/worldatlas';
 
 const main = async () => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-worldatlas-'));
@@ -92,14 +76,14 @@ const main = async () => {
     assert.ok(
       (manifest.sharedTextures ?? []).some((t) => t.path === 'shared/world_props_atlas.png'),
     );
-    await validateAll(packFiles);
+    await validateAllGlbs(packFiles);
     const realPacked = packSharedWorldPropAtlas(
       bundle.artifacts.filter(
         (a) => a.path.endsWith('.glb') && !a.path.startsWith('assets/world_props_pack/'),
       ),
     );
     assert.ok(realPacked.stats.propsPacked >= 2 && realPacked.stats.texturesMerged >= 2);
-    await validateAll([...realPacked.files, ...realPacked.sharedTextures]);
+    await validateAllGlbs([...realPacked.files, ...realPacked.sharedTextures]);
     console.log(
       `world prop atlas ok: ${realPacked.stats.propsPacked} real props merged ${realPacked.stats.texturesMerged} textures into ${realPacked.stats.atlasWidth}x${realPacked.stats.atlasHeight} shared/world_props_atlas.png (materials ${realPacked.stats.materialsBefore} -> ${realPacked.stats.materialsAfter}, gltf-validator 0 errors/warnings)`,
     );

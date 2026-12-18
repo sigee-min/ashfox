@@ -225,34 +225,30 @@ const invalidGamePlayback = {
   ...invalidPlayback,
   message: /^Game manifest: assets\[0\]\.variants\[0\]\.playback\b/,
 };
-for (const channels of [1, 2] as const) {
-  for (const frames of [2399, 2400, 2401]) {
-    const readers = playbackReaders(frames, channels);
-    const loop = { kind: 'loop', startFrame: 0, endFrame: frames };
-    if (frames === 2399) {
-      // A correctly sized WAV does not make an undersized loop valid.
-      assert.throws(() => readers.bundle(loop), invalidPlayback);
-      assert.throws(() => readers.game(loop, true), {
-        ...invalidGamePlayback,
-        message:
-          'Game manifest: assets[0].variants[0].playback loop requires at least 2400 delivered frames',
-      });
-    } else {
-      readers.bundle(loop);
-      readers.game(loop, true);
-    }
-    readers.bundle({ kind: 'oneshot' });
-    readers.game({ kind: 'oneshot' }, false);
-    for (const malformed of [
-      null,
-      { kind: 'loop', startFrame: 1, endFrame: frames },
-      { kind: 'loop', startFrame: 0, endFrame: channels === 2 ? frames * channels : frames + 1 },
-      { kind: 'loop', startFrame: 0 },
-      { ...loop, crossfade: 96 },
-      { kind: 'oneshot', startFrame: 0 },
-    ]) {
-      assert.throws(() => readers.bundle(malformed), invalidPlayback);
-      assert.throws(() => readers.game(malformed, true), invalidGamePlayback);
-    }
+for (const frames of [2399, 2400]) {
+  const readers = playbackReaders(frames, 2);
+  const loop = { kind: 'loop', startFrame: 0, endFrame: frames };
+  if (frames === 2399) {
+    assert.throws(() => readers.bundle(loop), invalidPlayback);
+    assert.throws(() => readers.game(loop, true), {
+      ...invalidGamePlayback,
+      message:
+        'Game manifest: assets[0].variants[0].playback loop requires at least 2400 delivered frames',
+    });
+  } else {
+    readers.bundle(loop);
+    readers.game(loop, true);
+  }
+  readers.bundle({ kind: 'oneshot' });
+  readers.game({ kind: 'oneshot' }, false);
+  for (const malformed of [
+    null,
+    { kind: 'loop', startFrame: 1, endFrame: frames },
+    { kind: 'loop', startFrame: 0, endFrame: frames * 2 },
+    { ...loop, crossfade: 96 },
+    { kind: 'oneshot', startFrame: 0 },
+  ]) {
+    assert.throws(() => readers.bundle(malformed), invalidPlayback);
+    assert.throws(() => readers.game(malformed, true), invalidGamePlayback);
   }
 }

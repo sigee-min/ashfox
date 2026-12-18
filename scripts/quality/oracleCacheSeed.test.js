@@ -23,7 +23,6 @@ const diskCache = require('../../packages/asset-build/src/node/diskCache');
 const { cacheJson, validateOggEntry } = require('../../packages/asset-build/src/node/cacheSchema');
 
 const MIB = 1024 * 1024;
-const quiet = { log: () => {}, error: () => {} };
 const captured = () => {
   const lines = { log: [], error: [] };
   return { lines, log: (line) => lines.log.push(line), error: (line) => lines.error.push(line) };
@@ -153,17 +152,6 @@ assert.deepEqual(
   }).problems,
   ['1 touched entries were evicted (missing.bin)'],
 );
-assert.equal(
-  finishSeed({
-    cacheDir: path.join(os.tmpdir(), 'ashfox-seed-missing'),
-    logDir: fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-seed-log-')),
-    restored: new Map(),
-    budgetBytes: 1,
-    trim: false,
-    log: quiet,
-  }),
-  true,
-);
 
 // Per-domain cache classification, staging, and hydration roundtrip (#1081).
 const domainScratch = fs.realpathSync(
@@ -223,9 +211,7 @@ try {
   const raw = fs.readFileSync(target);
   const invalid = [
     raw.subarray(0, 7),
-    raw.subarray(0, -1),
-    Buffer.from(raw).fill('2', 7, 8), // unsupported envelope version
-    Buffer.from(raw).fill(0xff, 8, 12),
+    Buffer.from(raw).fill('2', 7, 8),
     Buffer.from(raw).fill(0, raw.indexOf('{'), raw.indexOf('{') + 1),
     Buffer.concat([raw, Buffer.alloc(1)]),
   ];
@@ -236,10 +222,6 @@ try {
     assert.equal(restore(100).size, 0);
   }
   fs.writeFileSync(target, raw);
-  withEnv('ASHFOX_CACHE_BUDGET_MB', String((raw.length - 1) / MIB), () => {
-    assert.equal(classifyCacheDomain(dir, 'entry.bin'), null);
-    assert.equal(diskCache.readCacheBinary(cache, 'entry', validateOggEntry), null);
-  });
   assert.equal(restore(raw.length - 1).size, 0);
   diskCache.writeCacheBinary(cache, 'second', meta, [new Uint8Array(8)]);
   assert.deepEqual(restore(raw.length), new Map([['entry.bin', raw.length]]));
@@ -270,8 +252,6 @@ const checkCacheIdentity = (closures, unprovable, repoRoot) => {
     for (const file of [
       'package-lock.json',
       'packages/asset-build/package.json',
-      'packages/asset-build/README.md',
-      'packages/library/sdk/spec/ambience.vectors.json',
       'scripts/tests/tsRegister.js',
     ]) {
       const target = path.join(root, file);

@@ -32,34 +32,14 @@ assert.equal(prettierConfig.tabWidth, manifest.engineering.style.indentSpaces);
 assert.equal(prettierConfig.singleQuote, manifest.engineering.style.quotes === 'single');
 assert.equal(prettierConfig.semi, manifest.engineering.style.semicolons === 'required');
 
-assert.deepEqual(
-  workspacePolicyViolations([], {
-    required: ['apps/required'],
-  }),
-  ['quality: required workspace is missing: apps/required'],
-);
-
+assert.deepEqual(workspacePolicyViolations([], { required: ['apps/required'] }), [
+  'quality: required workspace is missing: apps/required',
+]);
 assert.deepEqual(
   dependencyPolicyViolations(
     new Map([
-      [
-        'apps/site',
-        {
-          dependencies: {
-            '@ashfox/internal-contracts': '0.0.0',
-            react: '1.0.0',
-          },
-        },
-      ],
-      [
-        'apps/cli',
-        {
-          dependencies: {
-            '@ashfox/blockbench-runtime': '0.0.0',
-            three: '1.0.0',
-          },
-        },
-      ],
+      ['apps/site', { dependencies: { '@ashfox/internal-contracts': '0.0.0', react: '1.0.0' } }],
+      ['apps/cli', { dependencies: { '@ashfox/blockbench-runtime': '0.0.0', three: '1.0.0' } }],
     ]),
     [
       {

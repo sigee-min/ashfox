@@ -4,50 +4,6 @@ import { readSnapshot } from '@ashfox/asset-build';
 import { BEDROCK_ACTOR_SOURCE } from './actor';
 
 const ROOT = path.resolve(__dirname, '../../../../..');
-const CACHE_HALL = `ashfox 1
-structure cache_hall {
-  density = 1; size = (11b, 14b, 11b);
-  outputs = [java_structure, glb];
-  palette {
-    stair = oak_stairs;
-    slab = oak_slab(type = bottom);
-    shelf = bookshelf;
-    chest = chest(facing = east);
-    base = stone_bricks;
-    wall = bricks;
-    boards = oak_planks;
-    post = oak_log(axis = y);
-    pane = glass_pane;
-    lamp = lantern(hanging = false);
-    door = oak_door(facing = north, half = lower, hinge = left, open = false);
-  }
-  floor ground {
-    at = 0b; height = 5b;
-    room hall {
-      from = (2b, 2b); size = (7b, 7b); kind = forge;
-      plinth = base; wall = wall; floor = boards; ceiling = boards; frame = post;
-    }
-    facade hall.south {
-      door {
-        at = center; size = (1b, 2b); block = door; hinge = left;
-        frame = post; lintel = post;
-      }
-    }
-    facade daylight {
-      on = [hall.west, hall.east, hall.north];
-      window { at = center; size = (3b, 2b); y_offset = 1b; glass = pane; sill = base; lintel = post; }
-    }
-  }
-  roof {
-    on = hall; style = gable; axis = x; pitch = standard; overhang = 1b;
-    stair = stair; trim = stair; ridge = slab; gable = wall;
-  }
-  set { at = (3b, 1b, 4b); block = chest; }
-  set { at = (3b, 1b, 5b); block = shelf; }
-  set { at = (3b, 1b, 3b); block = lamp; }
-  set { at = (7b, 1b, 7b); block = lamp; }
-}`;
-
 const fixtureSource = (group: string, name: string): string => {
   if (name === 'bedrock_actor') {
     return BEDROCK_ACTOR_SOURCE.replace(
@@ -55,14 +11,15 @@ const fixtureSource = (group: string, name: string): string => {
       'model bedrock_actor {\n  import "shared/tints" as local;',
     ).replace('#141820', 'local.CacheTint.tint');
   }
-  if (name === 'cache_hall') return CACHE_HALL;
   if (name === 'mist_sky')
     return `ashfox 1
 world mist_sky {
   terrain { size = 64u; chunk_size = 64u; chunk_quads = 16; seed = 5; hydrology { rivers = 0; lakes = false; } }
   region peak { landform = continent; at = (0, 0); radius = 96; elevation = 48; blend = 0; climate = temperate; }
 }`;
-  return fs.readFileSync(path.join(ROOT, 'docs/showcase/assets', group, `${name}.ashfox`), 'utf8');
+  return fs
+    .readFileSync(path.join(ROOT, 'docs/showcase/assets', group, `${name}.ashfox`), 'utf8')
+    .replace(/  (?:import .* as quay;|place quay\.QuayBeacon .*})\n/g, '');
 };
 
 const writeSources = (directory: string, mode: 'build' | 'check') => {
@@ -70,7 +27,7 @@ const writeSources = (directory: string, mode: 'build' | 'check') => {
     { name: 'models', names: ['tideline_heron', 'bedrock_actor'], format: 'glb' },
     { name: 'sprites', names: ['stitched_panel', 'seed_pouch'], format: 'png' },
     { name: 'sounds', names: ['leaf_steps'], format: 'wav' },
-    { name: 'structures', names: ['cache_hall'], format: 'glb' },
+    { name: 'structures', names: ['kiln_hall'], format: 'glb' },
     { name: 'vfx', names: ['firefly_spiral'], format: 'glb' },
     { name: 'worlds', names: ['mist_sky'], format: 'glb' },
   ].filter((group) => mode === 'build' || group.name === 'models' || group.name === 'sounds');

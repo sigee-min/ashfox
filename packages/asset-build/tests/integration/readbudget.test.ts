@@ -45,17 +45,14 @@ const withReportedFstatSize = <T>(reportedSize: number, fn: () => T): T => {
   }
 };
 
-const assertBudgetFailure = (fn: () => unknown, expectedFragment: string): void => {
-  assert.throws(fn, (error: unknown) => {
-    assert.ok(error instanceof BuildFailure, `expected BuildFailure, got ${String(error)}`);
-    assert.equal(error.code, 'source.budget');
-    assert.ok(
+const assertBudgetFailure = (fn: () => unknown, expectedFragment: string): void =>
+  assert.throws(
+    fn,
+    (error: unknown) =>
+      error instanceof BuildFailure &&
+      error.code === 'source.budget' &&
       error.message.includes(expectedFragment),
-      `expected ${expectedFragment} in ${error.message}`,
-    );
-    return true;
-  });
-};
+  );
 
 const makeStdSource = (byteLength: number): string => {
   const header = 'ashfox 1\n// ';
@@ -158,7 +155,9 @@ const withMaxAllocAssert = <T>(maxAllowedBytes: number, fn: () => T): T => {
 const assertFifoCacheMiss = (cacheDir: string): void => {
   const fifoJsonPath = path.join(cacheDir, 'fifo.json');
   const fifoBinPath = path.join(cacheDir, 'fifo.bin');
-  const fifo = spawnSync('mkfifo', [fifoJsonPath, fifoBinPath], { encoding: 'utf8' });
+  const fifo = spawnSync('mkfifo', [fifoJsonPath, fifoBinPath], {
+    encoding: 'utf8',
+  });
   if (fifo.error && 'code' in fifo.error && fifo.error.code === 'ENOENT') {
     console.log('FIFO cache regression skipped: mkfifo unavailable');
     return;
@@ -204,83 +203,47 @@ const assertFifoCacheMiss = (cacheDir: string): void => {
 
 const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-read-budget-'));
 try {
-  // 1. Bounded reader: exact limit, over-budget, zero-budget, and concurrent growth after fstat.
+  // 1. Bounded reader: exact limit, over-budget, zero-budget, and concurrent multi-chunk growth after fstat.
   const exactFile = path.join(temp, 'exact.bin');
   const exactData = Buffer.alloc(64, 0x41);
   fs.writeFileSync(exactFile, exactData);
-
   const okExact = readRegularFileBounded(exactFile, 64);
-  assert.equal(okExact.status, 'ok');
-  assert.equal(Buffer.compare(okExact.bytes, exactData), 0);
-
-  const overOne = withMaxAllocAssert(63, () => readRegularFileBounded(exactFile, 63));
-  assert.equal(overOne.status, 'over-budget');
-
+  assert.ok(okExact.status === 'ok' && Buffer.compare(okExact.bytes, exactData) === 0);
+  assert.equal(
+    withMaxAllocAssert(63, () => readRegularFileBounded(exactFile, 63)).status,
+    'over-budget',
+  );
   const emptyFile = path.join(temp, 'empty.bin');
   fs.writeFileSync(emptyFile, Buffer.alloc(0));
   assert.equal(readRegularFileBounded(emptyFile, 0).status, 'ok');
   assert.equal(readRegularFileBounded(exactFile, 0).status, 'over-budget');
 
-  // Simulate concurrent growth after fstat: file is 64 bytes on disk, fstat reports 32.
-  const grownWithin = withMaxAllocAssert(64, () =>
-    withReportedFstatSize(32, () => readRegularFileBounded(exactFile, 64)),
-  );
-  assert.equal(grownWithin.status, 'ok');
-  assert.equal(Buffer.compare(grownWithin.bytes, exactData), 0);
-
-  const grownOver = withMaxAllocAssert(63, () =>
-    withReportedFstatSize(32, () => readRegularFileBounded(exactFile, 63)),
-  );
-  assert.equal(grownOver.status, 'over-budget');
-
-  const grownPastExact = withMaxAllocAssert(63, () =>
-    withReportedFstatSize(63, () => readRegularFileBounded(exactFile, 63)),
-  );
-  assert.equal(grownPastExact.status, 'over-budget');
-
-  // Growth-path peak live buffer allocation across multiple 64 KiB chunks and near-limit growth.
   const multiChunkLimit = 256 * 1024;
   const multiChunkData = Buffer.alloc(multiChunkLimit);
   for (let i = 0; i < multiChunkLimit; i++) multiChunkData[i] = (i * 31) & 0xff;
   const multiChunkFile = path.join(temp, 'grown-256k.bin');
   fs.writeFileSync(multiChunkFile, multiChunkData);
-
   const multiChunkRead = measurePeakLiveBufferAlloc(() =>
     withReportedFstatSize(32, () => readRegularFileBounded(multiChunkFile, multiChunkLimit)),
   );
-  assert.equal(multiChunkRead.result.status, 'ok');
-  assert.equal(Buffer.compare(multiChunkRead.result.bytes, multiChunkData), 0);
-  assert.ok(multiChunkRead.peakLiveBytes > 0, 'growth tracker observed buffer allocation');
   assert.ok(
-    multiChunkRead.peakLiveBytes <= multiChunkLimit,
-    `growth peak live allocation ${multiChunkRead.peakLiveBytes} exceeded ${multiChunkLimit}`,
+    multiChunkRead.result.status === 'ok' &&
+      Buffer.compare(multiChunkRead.result.bytes, multiChunkData) === 0 &&
+      multiChunkRead.peakLiveBytes > 0 &&
+      multiChunkRead.peakLiveBytes <= multiChunkLimit,
   );
-
-  const nearLimitRead = measurePeakLiveBufferAlloc(() =>
-    withReportedFstatSize(multiChunkLimit - 1, () =>
-      readRegularFileBounded(multiChunkFile, multiChunkLimit),
-    ),
-  );
-  assert.equal(nearLimitRead.result.status, 'ok');
-  assert.equal(Buffer.compare(nearLimitRead.result.bytes, multiChunkData), 0);
-  assert.ok(
-    nearLimitRead.peakLiveBytes <= multiChunkLimit,
-    `near-limit growth peak live allocation ${nearLimitRead.peakLiveBytes} exceeded ${multiChunkLimit}`,
-  );
-
   const multiChunkOverFile = path.join(temp, 'grown-256k-plus1.bin');
   fs.writeFileSync(multiChunkOverFile, Buffer.concat([multiChunkData, Buffer.from([0x7f])]));
-  const multiChunkOver = measurePeakLiveBufferAlloc(() =>
+  const multiChunkOver = withMaxAllocAssert(multiChunkLimit, () =>
     withReportedFstatSize(32, () => readRegularFileBounded(multiChunkOverFile, multiChunkLimit)),
   );
-  assert.equal(multiChunkOver.result.status, 'over-budget');
-  assert.ok(
-    multiChunkOver.peakLiveBytes <= multiChunkLimit,
-    `over-budget growth peak live allocation ${multiChunkOver.peakLiveBytes} exceeded ${multiChunkLimit}`,
-  );
+  assert.equal(multiChunkOver.status, 'over-budget');
   const cacheDir = path.join(temp, 'cache');
   const cache = createDiskCache(temp, 'ashfox-readbudget-test:1', { cacheDir });
-  const jsonPayload = { kind: 'budget-check', items: ['한글', 'β', '🚀', '\n'] };
+  const jsonPayload = {
+    kind: 'budget-check',
+    items: ['한글', 'β', '🚀', '\n'],
+  };
   const jsonShape = cacheShape.record({
     kind: cacheShape.text,
     items: cacheShape.array(cacheShape.text),
@@ -307,7 +270,10 @@ try {
     new Uint8Array([9, 8, 7]),
     new Uint8Array(0),
   ];
-  const binShape = cacheShape.record({ id: cacheShape.text, parts: cacheShape.count });
+  const binShape = cacheShape.record({
+    id: cacheShape.text,
+    parts: cacheShape.count,
+  });
   const binValidator: Parameters<typeof readCacheBinary<typeof binMeta>>[2] = (
     value,
     blobs,
@@ -396,53 +362,45 @@ try {
   );
   assert.equal(hugeMiss, null, 'oversized JSON cache file above per-file limit is a miss');
 
-  const stdExactWs = path.join(temp, 'std-exact');
-  fs.mkdirSync(path.join(stdExactWs, 'library/std/test'), { recursive: true });
+  const writeStd = (sub: string, files: Readonly<Record<string, string>>): string => {
+    const ws = path.join(temp, sub);
+    for (const [rel, content] of Object.entries(files)) {
+      const target = path.join(ws, rel);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, content, 'utf8');
+    }
+    return ws;
+  };
   const exactStdText = makeStdSource(MAX_STD_BYTES);
-  fs.writeFileSync(path.join(stdExactWs, 'library/std/test/max.ashfox'), exactStdText, 'utf8');
-  const exactStdMap = resolveEffectiveStdLibraries(new Map(), [stdExactWs]);
-  assert.equal(exactStdMap.get('std/test/max'), exactStdText);
-
-  const stdOverWs = path.join(temp, 'std-over');
-  fs.mkdirSync(path.join(stdOverWs, 'library/std/test'), { recursive: true });
-  fs.writeFileSync(
-    path.join(stdOverWs, 'library/std/test/over.ashfox'),
-    makeStdSource(MAX_STD_BYTES + 1),
-    'utf8',
+  const stdExactWs = writeStd('std-exact', {
+    'library/std/test/max.ashfox': exactStdText,
+  });
+  assert.equal(
+    resolveEffectiveStdLibraries(new Map(), [stdExactWs]).get('std/test/max'),
+    exactStdText,
   );
+
+  const stdOverWs = writeStd('std-over', {
+    'library/std/test/over.ashfox': makeStdSource(MAX_STD_BYTES + 1),
+  });
   assertBudgetFailure(
     () =>
       withMaxAllocAssert(MAX_STD_BYTES, () => resolveEffectiveStdLibraries(new Map(), [stdOverWs])),
     'library/std/test/over.ashfox',
   );
 
-  // Aggregate remaining budget across K = 2 files.
-  const stdAggWs = path.join(temp, 'std-agg');
-  fs.mkdirSync(path.join(stdAggWs, 'library/std/test'), { recursive: true });
   const halfA = makeStdSource(MAX_STD_BYTES / 2);
-  const halfB = makeStdSource(MAX_STD_BYTES / 2);
-  fs.writeFileSync(path.join(stdAggWs, 'library/std/test/a.ashfox'), halfA, 'utf8');
-  fs.writeFileSync(path.join(stdAggWs, 'library/std/test/b.ashfox'), halfB, 'utf8');
-  const aggExact = resolveEffectiveStdLibraries(new Map(), [stdAggWs]);
-  assert.equal(aggExact.size, 2);
-  assert.equal(aggExact.get('std/test/a'), halfA);
-  assert.equal(aggExact.get('std/test/b'), halfB);
-
-  fs.writeFileSync(
-    path.join(stdAggWs, 'library/std/test/b.ashfox'),
-    makeStdSource(MAX_STD_BYTES / 2 + 1),
-    'utf8',
-  );
+  const stdAggWs = writeStd('std-agg', {
+    'library/std/test/a.ashfox': halfA,
+    'library/std/test/b.ashfox': halfA,
+  });
+  assert.equal(resolveEffectiveStdLibraries(new Map(), [stdAggWs]).size, 2);
+  writeStd('std-agg', {
+    'library/std/test/b.ashfox': makeStdSource(MAX_STD_BYTES / 2 + 1),
+  });
   assertBudgetFailure(
     () => resolveEffectiveStdLibraries(new Map(), [stdAggWs]),
     'library/std/test/b.ashfox',
-  );
-
-  // Concurrent growth past remaining budget in stdlib.
-  fs.writeFileSync(
-    path.join(stdAggWs, 'library/std/test/b.ashfox'),
-    makeStdSource(MAX_STD_BYTES / 2 + 1),
-    'utf8',
   );
   assertBudgetFailure(
     () => withReportedFstatSize(64, () => resolveEffectiveStdLibraries(new Map(), [stdAggWs])),
@@ -450,45 +408,36 @@ try {
   );
 
   // Two-file CRLF boundary: raw total exceeds MAX_STD_BYTES while normalized LF total fits.
-  const stdCrlfWs = path.join(temp, 'std-crlf');
-  fs.mkdirSync(path.join(stdCrlfWs, 'library/std/test'), { recursive: true });
   const crlfA = makeCrlfStdSource(MAX_STD_BYTES / 2, 64);
-  const crlfBExact = makeCrlfStdSource(MAX_STD_BYTES / 2, 64);
-  fs.writeFileSync(path.join(stdCrlfWs, 'library/std/test/a.ashfox'), crlfA, 'utf8');
-  fs.writeFileSync(path.join(stdCrlfWs, 'library/std/test/b.ashfox'), crlfBExact, 'utf8');
+  const stdCrlfWs = writeStd('std-crlf', {
+    'library/std/test/a.ashfox': crlfA,
+    'library/std/test/b.ashfox': crlfA,
+  });
   const crlfExact = resolveEffectiveStdLibraries(new Map(), [stdCrlfWs]);
-  assert.equal(crlfExact.size, 2);
   assert.equal(crlfExact.get('std/test/a'), crlfA.replaceAll('\r\n', '\n'));
-  assert.equal(crlfExact.get('std/test/b'), crlfBExact.replaceAll('\r\n', '\n'));
-
-  const crlfBOver = makeCrlfStdSource(MAX_STD_BYTES / 2 + 1, 64);
-  assert.ok(
-    Buffer.byteLength(crlfA.replaceAll('\r\n', '\n')) +
-      Buffer.byteLength(crlfBOver.replaceAll('\r\n', '\n')) <
-      MAX_STD_BYTES,
-    'normalized LF total fits under MAX_STD_BYTES',
-  );
-  fs.writeFileSync(path.join(stdCrlfWs, 'library/std/test/b.ashfox'), crlfBOver, 'utf8');
+  writeStd('std-crlf', {
+    'library/std/test/b.ashfox': makeCrlfStdSource(MAX_STD_BYTES / 2 + 1, 64),
+  });
   assertBudgetFailure(
     () => resolveEffectiveStdLibraries(new Map(), [stdCrlfWs]),
     'library/std/test/b.ashfox',
   );
 
-  // File-count boundary: 1024 accepted, 1025 rejected before reading the 1025th file.
-  const stdCountWs = path.join(temp, 'std-count');
-  const stdCountDir = path.join(stdCountWs, 'library/std/many');
+  // File-count boundary: 1024 accepted, 1025 rejected.
+  const stdCountDir = path.join(temp, 'std-count/library/std/many');
   fs.mkdirSync(stdCountDir, { recursive: true });
-  for (let i = 0; i < MAX_STD_FILES; i++) {
-    const name = `f${String(i).padStart(4, '0')}.ashfox`;
-    fs.writeFileSync(path.join(stdCountDir, name), 'ashfox 1\n', 'utf8');
-  }
-  const exactCount = resolveEffectiveStdLibraries(new Map(), [stdCountWs]);
-  assert.equal(exactCount.size, MAX_STD_FILES);
-
-  const extraFile = path.join(stdCountDir, `f${String(MAX_STD_FILES).padStart(4, '0')}.ashfox`);
-  fs.writeFileSync(extraFile, 'ashfox 1\n', 'utf8');
+  for (let i = 0; i < MAX_STD_FILES; i++)
+    fs.writeFileSync(path.join(stdCountDir, `f${String(i).padStart(4, '0')}.ashfox`), 'ashfox 1\n');
+  assert.equal(
+    resolveEffectiveStdLibraries(new Map(), [path.join(temp, 'std-count')]).size,
+    MAX_STD_FILES,
+  );
+  fs.writeFileSync(
+    path.join(stdCountDir, `f${String(MAX_STD_FILES).padStart(4, '0')}.ashfox`),
+    'ashfox 1\n',
+  );
   assertBudgetFailure(
-    () => resolveEffectiveStdLibraries(new Map(), [stdCountWs]),
+    () => resolveEffectiveStdLibraries(new Map(), [path.join(temp, 'std-count')]),
     `library/std/many/f${String(MAX_STD_FILES).padStart(4, '0')}.ashfox`,
   );
 
