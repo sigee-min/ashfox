@@ -66,7 +66,6 @@ export interface AshfoxWorldAtmosphere {
   setSubterraneanFactor(factor: number): void;
   setWetness(partial: Partial<AshfoxWetnessState>): AshfoxWetnessState;
   getWetness(): AshfoxWetnessState;
-  setRainTarget(intensity: number): void;
   setShoreGrid(grid: AshfoxWaterElevationGrid | null): void;
   syncWetness(): void;
   getWetnessUniforms(): AshfoxWetnessUniforms;

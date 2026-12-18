@@ -41,7 +41,9 @@ const collectWorldUpdateIds = (
   const url = node.callFrame.url.replace(/\\/g, '/');
   const fn = node.callFrame.functionName;
   const nextUpdate =
-    inUpdate || (url.endsWith('/packages/library/sdk/three/core/world.ts') && fn === 'update');
+    inUpdate ||
+    (url.endsWith('/packages/library/sdk/three/core/world.ts') &&
+      (fn === 'update' || fn === 'syncFrameVisuals'));
   // Native frames inherit the caller's module for diagnostic attribution.
   const modulePath = url || ownerModule;
   const nextProbe = inProbe || (url.endsWith('/worldparticlealloc.ts') && fn === 'allocationProbe');

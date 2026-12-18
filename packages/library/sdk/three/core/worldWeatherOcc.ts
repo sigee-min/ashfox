@@ -40,7 +40,6 @@ export class WeatherOcclusionMap {
   private readonly initHeightMin: number;
   private readonly initHeightMax: number;
   private heightMin: number;
-  private heightMax: number;
   private heightSpan: number;
   private queryHeight?: WeatherOcclusionHeightQuery;
   private data?: Uint8Array;
@@ -70,48 +69,32 @@ export class WeatherOcclusionMap {
       Number.isFinite(maxY) ? maxY : HEIGHT_MAX_DEFAULT,
     );
     this.heightMin = this.initHeightMin;
-    this.heightMax = this.initHeightMax;
-    this.heightSpan = this.heightMax - this.heightMin;
+    this.heightSpan = this.initHeightMax - this.initHeightMin;
     this.queryHeight = options?.queryHeight;
   }
 
   isAllocated(): boolean {
     return this.texture !== undefined;
   }
-
   getTexture(): THREE.DataTexture | undefined {
     return this.texture;
   }
-
   getOriginX(): number {
     return this.originX;
   }
-
   getOriginZ(): number {
     return this.originZ;
   }
-
   getSpanM(): number {
     return this.spanM;
   }
-
-  getHeightMin(): number {
-    return this.heightMin;
-  }
-
-  getHeightSpan(): number {
-    return this.heightSpan;
-  }
-
   getHeightRange(): readonly [number, number] {
     return [this.heightMin, this.heightSpan];
   }
-
   setQueryHeight(query: WeatherOcclusionHeightQuery | undefined): void {
     this.queryHeight = query;
     this.dirty = true;
   }
-
   markDirty(): void {
     this.dirty = true;
   }
@@ -189,11 +172,8 @@ export class WeatherOcclusionMap {
     this.data = undefined;
     this.heights = undefined;
     this.heightMin = this.initHeightMin;
-    this.heightMax = this.initHeightMax;
-    this.heightSpan = this.heightMax - this.heightMin;
-    this.lastCellX = NaN;
-    this.lastCellZ = NaN;
-    this.dirty = true;
+    this.heightSpan = this.initHeightMax - this.initHeightMin;
+    this.reset();
   }
 
   private ensureAllocated(): void {
@@ -241,8 +221,7 @@ export class WeatherOcclusionMap {
       }
     }
     this.heightMin = bakedMin;
-    this.heightMax = Math.max(bakedMin + 1, bakedMax);
-    this.heightSpan = this.heightMax - this.heightMin;
+    this.heightSpan = Math.max(1, bakedMax - bakedMin);
     this.packTexels(heights, data);
     this.texture!.needsUpdate = true;
   }

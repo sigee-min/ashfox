@@ -9,12 +9,7 @@ import {
   type WorldAmbientPreset,
 } from '../../spec/ambient';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
-import {
-  weatherRainTarget,
-  weatherSnowTarget,
-  type WetnessController,
-  type WorldPrecipKind,
-} from '../../spec/wetness';
+import { type WetnessController, type WorldPrecipKind } from '../../spec/wetness';
 import { threeAdapter } from './adapter';
 import { refreshWorldTransform, WorldFrameClock } from './worldFrame';
 import type { LifeGroundPoint } from './worldLifeWalk';
@@ -187,13 +182,16 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
   private tierSpec: LookQualitySpec;
   private precipLayer: WeatherLayer | undefined;
   private splashLayer: WeatherLayer | undefined;
-  private ashIntensity = 0;
   private activeKind: WorldPrecipKind = 'none';
   private appliedKind: Exclude<WorldPrecipKind, 'none'> | '' = '';
   private activeIntensity = 0;
   private visibleParticles = 0;
   private visibleSplashes = 0;
   private drawCalls = 0;
+  private lastTintStage = '';
+  private lastTintR = NaN;
+  private lastTintG = NaN;
+  private lastTintB = NaN;
   private disposed = false;
 
   constructor(parent: THREE.Object3D, options: AshfoxWorldWeatherOptions) {
@@ -257,10 +255,7 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
 
   setProfile(row: AshfoxWorldWeatherPreset): void {
     this.registerProfile(row);
-    this.ashIntensity = row.precipKind === 'ash' ? (row.precipIntensity ?? 1) : 0;
-    const drops = row.precipKind === 'rain' ? (row.precipIntensity ?? 1) : 0;
-    this.wetness.setTargetRain(weatherRainTarget(row), drops);
-    this.wetness.setTargetSnow(weatherSnowTarget(row));
+    this.wetness.applyProfile(row);
   }
 
   private registerProfile(row: AshfoxWorldWeatherPreset): void {
@@ -294,17 +289,38 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
     precipKindHint?: WorldPrecipKind,
   ): void {
     if (this.disposed) return;
-    this.resolvePrecipState(precipKindHint);
-    if (this.activeKind === 'none' || this.effects[this.activeKind] === null) {
+    const { kind, intensity } = this.wetness.resolvePrecipitation(
+      precipKindHint,
+      WORLD_AMBIENT_TUNING.intensityEpsilon,
+    );
+    this.activeKind = kind;
+    this.activeIntensity = intensity;
+    if (kind === 'none' || this.effects[kind] === null) {
       this.hideLayers();
       return;
     }
     const step = dt > 0 && Number.isFinite(dt) ? (dt > 1 ? 1 : dt) : 0;
     this.shared.time.advance(step);
-    this.shared.wind.value.set(wind.x, wind.z);
-    updateSkyTint(this.shared.skyTint.value, timeStage, skyColor);
+    if (this.shared.wind.value.x !== wind.x || this.shared.wind.value.y !== wind.z) {
+      this.shared.wind.value.set(wind.x, wind.z);
+    }
+    const r = skyColor ? skyColor.r : NaN;
+    const g = skyColor ? skyColor.g : NaN;
+    const b = skyColor ? skyColor.b : NaN;
+    if (
+      timeStage !== this.lastTintStage ||
+      r !== this.lastTintR ||
+      g !== this.lastTintG ||
+      b !== this.lastTintB
+    ) {
+      updateSkyTint(this.shared.skyTint.value, timeStage, skyColor);
+      this.lastTintStage = timeStage;
+      this.lastTintR = r;
+      this.lastTintG = g;
+      this.lastTintB = b;
+    }
     this.syncVolumeAndOcclusion(camera);
-    this.syncLayers(this.activeKind, this.activeIntensity);
+    this.syncLayers(kind, intensity);
   }
 
   reset(): void {
@@ -347,29 +363,6 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
     this.group.clear();
   }
 
-  private resolvePrecipState(hint: WorldPrecipKind | undefined): void {
-    if (this.ashIntensity > WORLD_AMBIENT_TUNING.intensityEpsilon) {
-      this.activeKind = 'ash';
-      this.activeIntensity = this.ashIntensity;
-      return;
-    }
-    const rain = this.wetness.getDropIntensity();
-    const snow = this.wetness.getSnowIntensity();
-    if (
-      rain <= WORLD_AMBIENT_TUNING.intensityEpsilon &&
-      snow <= WORLD_AMBIENT_TUNING.intensityEpsilon
-    ) {
-      this.activeKind = 'none';
-      this.activeIntensity = 0;
-      return;
-    }
-    const useSnow =
-      (hint === 'snow' && snow > WORLD_AMBIENT_TUNING.intensityEpsilon) ||
-      (!(hint === 'rain' && rain > WORLD_AMBIENT_TUNING.intensityEpsilon) && snow > rain);
-    this.activeKind = useSnow ? 'snow' : 'rain';
-    this.activeIntensity = useSnow ? snow : rain;
-  }
-
   private hideLayer(layer: WeatherLayer | undefined): void {
     if (!layer) return;
     layer.geometry.instanceCount = 0;
@@ -408,18 +401,17 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
       camY - WEATHER_VOLUME.belowCamera,
       camZ - WEATHER_VOLUME.width * 0.5,
     );
-    this.occlusion.update(camX, camZ);
-    this.shared.occlusionMap.value = this.occlusion.getTexture() ?? null;
-    this.shared.occlusionBounds.value.set(
-      this.occlusion.getOriginX(),
-      this.occlusion.getOriginZ(),
-      1 / this.occlusion.getSpanM(),
-      0,
-    );
-    this.shared.occlusionRange.value.set(
-      this.occlusion.getHeightMin(),
-      this.occlusion.getHeightSpan(),
-    );
+    if (this.occlusion.update(camX, camZ) || !this.shared.occlusionMap.value) {
+      this.shared.occlusionMap.value = this.occlusion.getTexture() ?? null;
+      this.shared.occlusionBounds.value.set(
+        this.occlusion.getOriginX(),
+        this.occlusion.getOriginZ(),
+        1 / this.occlusion.getSpanM(),
+        0,
+      );
+      const [hMin, hSpan] = this.occlusion.getHeightRange();
+      this.shared.occlusionRange.value.set(hMin, hSpan);
+    }
   }
 
   private ensureLayers(needSplash: boolean): void {

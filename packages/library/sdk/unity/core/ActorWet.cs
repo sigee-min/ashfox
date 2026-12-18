@@ -102,15 +102,18 @@ namespace Ashfox.Runtime
             return texture != null;
         }
 
+        private static void CopyActorTextures(Material source, Material target, string main, string normal, string metallic, bool gltf)
+        {
+            CopyActorTexture(source, target, main, "_MainTex", gltf);
+            CopyActorTexture(source, target, gltf ? "emissiveTexture" : "_EmissionMap", "_EmissionMap", gltf);
+            CopyActorTexture(source, target, gltf ? "occlusionTexture" : "_OcclusionMap", "_OcclusionMap", gltf);
+            target.SetFloat("_ActorHasNormalMap", CopyActorTexture(source, target, normal, "_BumpMap", gltf) ? 1f : 0f);
+            target.SetFloat("_ActorHasMetallicMap", CopyActorTexture(source, target, metallic, "_MetallicGlossMap", gltf) ? 1f : 0f);
+        }
+
         private static void CopyGltfActorPbr(Material source, Material target)
         {
-            CopyActorTexture(source, target, "baseColorTexture", "_MainTex", true);
-            CopyActorTexture(source, target, "emissiveTexture", "_EmissionMap", true);
-            CopyActorTexture(source, target, "occlusionTexture", "_OcclusionMap", true);
-            bool hasNormal = CopyActorTexture(source, target, "normalTexture", "_BumpMap", true);
-            bool hasMetallic = CopyActorTexture(source, target, "metallicRoughnessTexture", "_MetallicGlossMap", true);
-            target.SetFloat("_ActorHasNormalMap", hasNormal ? 1f : 0f);
-            target.SetFloat("_ActorHasMetallicMap", hasMetallic ? 1f : 0f);
+            CopyActorTextures(source, target, "baseColorTexture", "normalTexture", "metallicRoughnessTexture", true);
             target.SetFloat("_ActorGltfPbr", 1f);
             target.SetColor("_Color", source.GetColor("baseColorFactor"));
             target.SetFloat("_Metallic", AshfoxCrowdDrawAdapter.ResolveMetallicFactor(source, "metallicFactor"));
@@ -123,13 +126,7 @@ namespace Ashfox.Runtime
 
         private static void CopyUnityActorPbr(Material source, Material target)
         {
-            CopyActorTexture(source, target, source.HasProperty("_BaseMap") ? "_BaseMap" : "_MainTex", "_MainTex");
-            CopyActorTexture(source, target, "_EmissionMap", "_EmissionMap");
-            CopyActorTexture(source, target, "_OcclusionMap", "_OcclusionMap");
-            bool hasNormal = CopyActorTexture(source, target, "_BumpMap", "_BumpMap");
-            bool hasMetallic = CopyActorTexture(source, target, "_MetallicGlossMap", "_MetallicGlossMap");
-            target.SetFloat("_ActorHasNormalMap", hasNormal ? 1f : 0f);
-            target.SetFloat("_ActorHasMetallicMap", hasMetallic ? 1f : 0f);
+            CopyActorTextures(source, target, source.HasProperty("_BaseMap") ? "_BaseMap" : "_MainTex", "_BumpMap", "_MetallicGlossMap", false);
             if (source.HasProperty("_BaseColor")) target.SetColor("_Color", source.GetColor("_BaseColor"));
             if (source.HasProperty("_Metallic")) target.SetFloat("_Metallic", AshfoxCrowdDrawAdapter.ResolveMetallicFactor(source, "_Metallic"));
             if (source.HasProperty("_Smoothness")) target.SetFloat("_Glossiness", source.GetFloat("_Smoothness"));
