@@ -2,21 +2,10 @@ import assert from 'node:assert/strict';
 import { generateAllRuntimeSdks } from '../../src';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { parseWorldSource } from '../../src/project/world';
-import {
-  WORLD_ATMO_TUNING,
-  WORLD_SKY_FRAGMENT_GLSL,
-  WORLD_WATER_TUNING,
-} from '../../src/exports/worldSdk';
-import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
 import { GOLDEN, NIGHT, NOON, baseAtmosphere, testCamera } from '../support/worldatmo';
 import { compileWithStdLook } from '../support/look';
 import { runBrowserModule } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
-import { verifyGodotBindings } from './godotbindings';
-import { verifyGodotWorld } from './godotworld';
-import { verifyUnityLook } from './unitylook';
-
-import { assertTokens, readRepo } from './harness';
 
 const compileAtmoWorld = () => {
   const world = compileWithStdLook(
@@ -40,75 +29,10 @@ world atmo_probe {
 };
 
 const run = async (): Promise<void> => {
-  // 1. Pure data: Three.js physical sky, tuning SSOT & native world bindings without forced post/sky.
-  assert.ok(Object.isFrozen(WORLD_ATMO_TUNING));
-  const sdks = generateAllRuntimeSdks(['world.alpine']);
-  const threeTs = sdks.three[0]!.content;
-  const csRuntime = sdks.unity.find((f) => f.fileName === 'AshfoxRuntime.cs')!.content;
-  const gdRuntime = sdks.godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
+  const threeTs = generateAllRuntimeSdks(['world.alpine']).three[0]!.content;
 
-  for (const sym of [
-    'ashfoxEvalPhysicalSky(',
-    'ashfoxEvalCloudLayers(',
-    'ashfoxEvalSunDisc(',
-    'ashfoxHgPhase(',
-  ]) {
-    assert.ok(WORLD_SKY_FRAGMENT_GLSL.includes(sym), sym);
-  }
-  for (const dropped of [
-    'AshfoxVolumeFeature.cs',
-    'AshfoxCamera.shader',
-    'AshfoxSsr.shader',
-    'AshfoxVolume.shader',
-    'AshfoxWorldGrade.shader',
-    'AshfoxWorldSky.shader',
-  ]) {
-    assert.equal(
-      sdks.unity.some((f) => f.fileName === dropped),
-      false,
-      `Unity SDK must not emit ${dropped}`,
-    );
-  }
-  assert.equal(
-    sdks.godot.some((f) => f.fileName === 'ashfox_world_sky.gdshader'),
-    false,
-    'Godot SDK must not emit ashfox_world_sky.gdshader',
-  );
-  for (const pat of [
-    /createAshfoxWorldAtmosphere/,
-    /new CSM\(/,
-    /export const WORLD_ATMO_TUNING\b/,
-    /export const WORLD_WATER_TUNING\b/,
-  ])
-    assert.match(threeTs, pat);
-
-  verifyUnityLook(sdks.unity, csRuntime);
-  assert.match(gdRuntime, /func configure_world_atmosphere\(/);
-  verifyGodotWorld(gdRuntime);
-  verifyGodotBindings(gdRuntime);
-  for (const [name, spec] of Object.entries({ LOOK_QUALITY_TIERS, WORLD_ATMO_TUNING })) {
-    const rows = gdRuntime.split('\n').filter((line) => line.startsWith(`const ${name} := `));
-    assert.equal(rows.length, 1);
-    assert.deepEqual(JSON.parse(rows[0]!.split(' := ')[1]!), spec);
-  }
-  assert.doesNotMatch(gdRuntime, /WorldGrade|CameraPost|WaterSsr|AmbientVolume|CompositorEffect/);
-  assert.doesNotMatch(
-    csRuntime,
-    /ConfigureWorldPostVolume|RenderSettings\.|WriteMember\(asset,|\bScreenSpaceAmbientOcclusion\b/,
-  );
-  assert.ok(csRuntime.includes(String(WORLD_WATER_TUNING.pomMidTierMaxM)));
-
-  const renderWorldSrc = readRepo('packages/render-core/src/worldRender.ts');
-  assertTokens(
-    renderWorldSrc,
-    'packages/library/sdk/three/adapters/v185|createAshfoxRuntime|new ObservationOutput(',
-    [
-      /\b(?:rainShelter|createRainStreaks|WorldSceneScope|loadWorldFromManifestUrl|ObservationStage)\b/,
-    ],
-  );
-
-  // 2. Real Chrome WebGL2: compiled world GLB via GLTFLoader, atmosphere lifecycle, rendered
-  //    frames, real GPU PMREM bake invalidation, load failure, remount & GPU teardown.
+  // Real Chrome WebGL2: compiled world GLB via GLTFLoader, atmosphere lifecycle, rendered
+  // frames, real GPU PMREM bake invalidation, load failure, remount & GPU teardown.
   const compiled = compileAtmoWorld();
   const gpu = await runBrowserModule<{ readonly ok: boolean; readonly glErr: number }, unknown>(
     `

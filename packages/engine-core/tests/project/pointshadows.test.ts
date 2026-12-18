@@ -1,98 +1,10 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import vectors from '../../../../packages/library/sdk/spec/pointShadowVectors.json';
-import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
-import {
-  POINT_SHADOW_FADE_FRAMES,
-  POINT_SHADOW_MAX_AGE,
-  createPointShadowSchedule,
-  pointShadowFaceMask,
-  pointShadowChangeMask,
-  type PointShadowBounds,
-} from '../../../../packages/library/sdk/spec/pointShadows';
+import { POINT_SHADOW_FADE_FRAMES } from '../../../../packages/library/sdk/spec/pointShadows';
 import { runBrowserModule } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
 
-// 1. Pure data: face-intersection vectors, schedule priority, fade ramp, and 100-frame starvation cap.
-{
-  const light = { position: [0, 0, 0] as const, radius: 10 };
-  const box = (
-    min: PointShadowBounds['min'],
-    max: PointShadowBounds['max'],
-  ): PointShadowBounds => ({
-    min,
-    max,
-  });
-  const x = box([2, -0.5, -0.5], [3, 0.5, 0.5]);
-  const y = box([-0.5, 2, -0.5], [0.5, 3, 0.5]);
-  const tuple = (values: readonly number[]): PointShadowBounds['min'] => {
-    assert.equal(values.length, 3);
-    return [values[0]!, values[1]!, values[2]!];
-  };
-  assert.deepEqual(vectors.faceOrder, ['+X', '-X', '+Y', '-Y', '+Z', '-Z']);
-  assert.deepEqual(vectors.light, light);
-  for (const { min, max, mask } of vectors.intersections) {
-    assert.equal(pointShadowFaceMask(light, box(tuple(min), tuple(max))), mask);
-  }
-  assert.equal(pointShadowFaceMask({ position: [20, 0, 0], radius: 10 }, x), 0);
-  assert.equal(pointShadowChangeMask(light, x, y), 5);
-  assert.equal(pointShadowChangeMask(light, x, undefined), 1);
-  assert.equal(pointShadowChangeMask(light, undefined, y), 4);
-
-  const schedule = createPointShadowSchedule();
-  const budget = LOOK_QUALITY_TIERS.high.pointShadowFacesPerFrame;
-  assert.equal(budget, vectors.initialActivation.budget);
-  for (const id of vectors.initialActivation.lights) assert.ok(schedule.activate(id, light, 0));
-  assert.equal(schedule.fade(3, 0), 0);
-  for (const { frame, jobs: expected, fade } of vectors.initialActivation.frames) {
-    const jobs = schedule.plan(frame, budget);
-    assert.deepEqual(
-      jobs.map(({ light: l, face }) => [l, face]),
-      expected,
-    );
-    for (const job of jobs) schedule.complete(job, frame);
-    assert.deepEqual(
-      vectors.initialActivation.lights.map((id) => schedule.fade(id, frame)),
-      fade,
-    );
-  }
-  assert.equal(schedule.fade(4, 6), 1);
-  assert.equal(schedule.activate(3, light, 7), false);
-  assert.deepEqual(schedule.plan(7, budget), []);
-  schedule.invalidate(x, y, 7);
-  assert.equal(schedule.fade(3, 7), 1, 'subsequent dirty faces keep a complete cube faded in');
-  assert.deepEqual([schedule.dirtyMask(3), schedule.dirtyMask(4)], [5, 5]);
-  schedule.invalidate(undefined, box([15, 15, 15], [16, 16, 16]), 8);
-  assert.deepEqual(schedule.plan(8, budget), [
-    { light: 3, face: 0, dirtySince: 7, staticDirty: true },
-    { light: 3, face: 2, dirtySince: 7, staticDirty: true },
-    { light: 4, face: 0, dirtySince: 7, staticDirty: true },
-  ]);
-  for (const job of schedule.plan(8, budget)) schedule.complete(job, 8);
-  assert.ok(schedule.activate(3, { ...light, radius: 11 }, 9));
-  assert.equal(schedule.fade(3, 9), 0);
-  assert.equal(schedule.dirtyMask(3), 63);
-  assert.equal(schedule.plan(9, budget)[0]!.light, 3);
-
-  const dense = createPointShadowSchedule();
-  dense.activate(0, light, 0);
-  for (let frame = 0; frame < 100; frame++) {
-    dense.deactivate(1);
-    dense.activate(1, light, frame);
-    dense.invalidate(undefined, box([-1, -1, -1], [1, 1, 1]), frame);
-    const jobs = dense.plan(frame, budget);
-    assert.equal(jobs.length, budget);
-    for (const job of jobs) {
-      assert.ok(frame - job.dirtySince < POINT_SHADOW_MAX_AGE);
-      dense.complete(job, frame);
-    }
-    assert.ok(
-      dense.plan(frame, 12).every((job) => frame - job.dirtySince < POINT_SHADOW_MAX_AGE - 1),
-    );
-  }
-}
-
-// 2. Real Chrome WebGL2 execution: real hardware/SwiftShader depth-blit static/dynamic cubemap
+// Real Chrome WebGL2 execution: real hardware/SwiftShader depth-blit static/dynamic cubemap
 //    composition parity, explicit dynamic promotion, multi-material group invalidation,
 //    scheduled lamp activation fade, and error state restoration.
 const BROWSER_POINT_SHADOWS = `

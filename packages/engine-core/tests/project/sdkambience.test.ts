@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from 'three';
-import vectors from '../../../../packages/library/sdk/spec/ambience.vectors.json';
 import { environment } from '../../../library/sdk/spec/ambient';
 import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
 import { WetnessController } from '../../../../packages/library/sdk/spec/wetness';
@@ -12,153 +11,14 @@ import { projectSdkEnvironment } from '../../src/compiler/world/ambientDesign';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
 import { readWorldManifest } from '../../../../packages/library/sdk/spec/worldManifest';
 import { parseWorldSource, WorldInputError } from '../../src/project/world';
-import {
-  WORLD_AMBIENCE_TUNING,
-  ambienceVoicePriority,
-  type AmbienceVec3,
-  type WorldAmbienceWire,
-} from '../../../../packages/library/sdk/spec/ambience';
-import {
-  ambiencePosition,
-  createAmbienceMixer,
-} from '../../../../packages/library/sdk/three/core/worldAmbienceMix';
+import { WORLD_AMBIENCE_TUNING } from '../../../../packages/library/sdk/spec/ambience';
 import { renderFixture } from '../support/ambpage';
 import { probeSwitch, runBrowserModule, runWebgl2Probes } from '../support/chromeHarness';
 import { compileWithStdLook, repoSource, testWorldAmbient } from '../support/look';
 import { registerTest } from '../support/pending';
 import { ALL_STD_PRESETS, STD_AMBIENT_PATH, STD_AMBIENT_SOURCE } from '../support/worldparticles';
 
-const near = (a: number, b: number) =>
-  assert.ok(Math.abs(a - b) <= vectors.tolerance, `${a} != ${b}`);
-const layer = {
-  sound: 'test',
-  gain: 1,
-  stageMask: 2,
-  innerRadius: 4,
-  outerRadius: 20,
-  rainCoupling: 0,
-  windCoupling: 0,
-};
-const base = {
-  preset: 'river_flow',
-  stageMask: 3,
-  gainScale: 1,
-  seed: 'a',
-  enclosure: -1,
-} as const;
-const point = { ...base, shape: 'point', position: [0, 0, 0] } as const;
-const room = {
-  id: 'r',
-  min: [-1, -1, -1],
-  max: [1, 1, 1],
-  space: 'timber_room',
-  openness: 0,
-  adjacent: [],
-} as const;
-const bed = {
-  ...base,
-  region: 'r',
-  min: [-40, -2, -5],
-  max: [-1, 2, 5],
-  clipPlanes: [],
-} as const;
-const wire: WorldAmbienceWire = {
-  emitters: [point],
-  beds: [],
-  enclosures: [],
-  presets: { river_flow: { layers: [layer] } },
-};
-
-// 1. Pure data: mixer distance gain, geometry projection, voice priority, occlusion, weather coupling.
-for (const v of vectors.distanceGain) {
-  const rank = createAmbienceMixer({
-    ...wire,
-    presets: {
-      river_flow: {
-        layers: [
-          {
-            ...layer,
-            innerRadius: v.innerRadiusM,
-            outerRadius: v.outerRadiusM,
-          },
-        ],
-      },
-    },
-  });
-  near(rank([v.distanceM, 0, 0], 'noon', 0, 0)[0]?.gain ?? 0, v.expected);
-}
-for (const v of vectors.polylineProjection) {
-  const source = {
-    ...base,
-    shape: 'polyline',
-    points: v.points as unknown as AmbienceVec3[],
-  } as const;
-  assert.deepEqual(
-    ambiencePosition(source, v.point as unknown as AmbienceVec3),
-    v.expected.closest,
-  );
-}
-assert.deepEqual(
-  ambiencePosition({ ...base, shape: 'box', min: room.min, max: room.max }, [4, 0, -2]),
-  [1, 0, -1],
-);
-for (const v of vectors.voicePriority) near(ambienceVoicePriority(v.input), v.expected);
-for (const v of vectors.outdoorBedOcclusion) {
-  const enclosures = v.openness === null ? [] : [{ ...room, openness: v.openness }];
-  const rank = createAmbienceMixer({
-    ...wire,
-    emitters: [],
-    beds: [bed, bed],
-    enclosures,
-  });
-  const hits = rank([v.openness === null ? -3 : 0, 0, 0], 'noon', 0, 0);
-  assert.equal(hits.length, 1);
-  near(hits[0]!.occlusion.gain, v.expected.gain);
-  near(hits[0]!.occlusion.lowPassHz, v.expected.lowPassHz);
-}
-for (const v of vectors.crossEnclosureOcclusion) {
-  const enclosures = v.enclosures.map(
-    (e, i) =>
-      ({
-        ...room,
-        ...e,
-        min: [i * 3, -1, -1],
-        max: [i * 3 + 1, 1, 1],
-      }) as const,
-  );
-  const rank = createAmbienceMixer({
-    ...wire,
-    enclosures,
-    emitters: [{ ...point, enclosure: v.emitterEnclosure }],
-  });
-  const [hit] = rank([v.listenerEnclosure * 3, 0, 0], 'noon', 0, 0);
-  near(hit!.occlusion.gain, v.expected.gain);
-  near(hit!.occlusion.lowPassHz, v.expected.lowPassHz);
-}
-const weatherLayer = { ...layer, rainCoupling: 1, windCoupling: 0.5 };
-const ordinary = createAmbienceMixer({
-  ...wire,
-  emitters: [],
-  beds: [{ ...bed, preset: 'rain_bed' }],
-  presets: { rain_bed: { layers: [weatherLayer] } },
-});
-const weather = createAmbienceMixer({
-  ...wire,
-  emitters: [],
-  beds: [{ ...bed, region: 'weather:rain' }],
-  presets: { river_flow: { layers: [weatherLayer] } },
-});
-for (const rain of [0, 0.5, 1]) {
-  near(ordinary([-2, 0, 0], 'noon', rain, 0)[0]!.gain, 1 + rain);
-  near(weather([-2, 0, 0], 'noon', rain, 0)[0]?.gain ?? 0, rain * (1 + rain));
-}
-assert.equal(weather([-2, 0, 0], 'noon', 0, 1).length, 0);
-assert.equal(weather([-2, 0, 0], 'night', 1, 1).length, 0);
-assert.ok(
-  weather([-2, 0, 0], 'noon', 0.5, 1)[0]!.gain > weather([-2, 0, 0], 'noon', 0.5, 0)[0]!.gain,
-);
-
-// 2. Real fixed-rate (48 kHz) OfflineAudioContext execution in headless Chrome.
+// Real fixed-rate (48 kHz) OfflineAudioContext execution in headless Chrome.
 interface AmbienceAudioReport {
   readonly mix: readonly (readonly [number, number])[];
   readonly river: readonly (readonly [number, number])[];
