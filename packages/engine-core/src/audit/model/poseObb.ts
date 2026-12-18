@@ -206,7 +206,7 @@ export const collectClipSampleTimes = (clip: AnimationClip, minSteps = 8): reado
   return [...times].sort((a, b) => a - b);
 };
 
-export interface PoseClearanceViolation {
+interface PoseClearanceViolation {
   readonly label: string;
   readonly moving: AuditObb;
   readonly obstacle: AuditObb;

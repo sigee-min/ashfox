@@ -40,7 +40,7 @@ export const closestPointOnObb = (p: Vec3, obb: AuditObb): Vec3 => {
 };
 
 /** Compute Euclidean distance from world point `p` to an OBB. */
-export const pointDistanceToObb = (p: Vec3, obb: AuditObb): number => {
+const pointDistanceToObb = (p: Vec3, obb: AuditObb): number => {
   const dx = p[0] - obb.center[0];
   const dy = p[1] - obb.center[1];
   const dz = p[2] - obb.center[2];
