@@ -1,3 +1,4 @@
+import { round2 } from '@ashfox/internal-contracts';
 import { add3, cross3, dot3, length3, scale3, sub3 } from '../../math/vec3';
 import type { Vec3 } from '../../model/identity';
 import type { AuditObb } from './geometry';
@@ -75,6 +76,39 @@ export const obbPenetrationDepth = (a: AuditObb, b: AuditObb): number => {
   }
   const minOverlap = minSatOverlap(a, b, sub3(b.center, a.center), 0);
   return Number.isFinite(minOverlap) ? Math.max(0, minOverlap) : 0;
+};
+
+/** Minimum world-space translation along a face axis that separates `moving` from `obstacle`. */
+export const obbSeparationDelta = (
+  moving: AuditObb,
+  obstacle: AuditObb,
+  fallbackDepth: number,
+): readonly [number, number, number] => {
+  const delta = sub3(moving.center, obstacle.center);
+  const axes: readonly Vec3[] = [
+    moving.ax,
+    moving.ay,
+    moving.az,
+    obstacle.ax,
+    obstacle.ay,
+    obstacle.az,
+  ];
+  let bestAxis: Vec3 = [1, 0, 0];
+  let bestOverlap = Infinity;
+  for (const ax of axes) {
+    const overlap = obbRadius(moving, ax) + obbRadius(obstacle, ax) - Math.abs(dot3(delta, ax));
+    if (overlap > 0 && overlap < bestOverlap) {
+      bestOverlap = overlap;
+      bestAxis = ax;
+    }
+  }
+  const sign = dot3(delta, bestAxis) >= 0 ? 1 : -1;
+  const step = Number.isFinite(bestOverlap) ? bestOverlap : fallbackDepth;
+  return [
+    round2(bestAxis[0] * sign * step),
+    round2(bestAxis[1] * sign * step),
+    round2(bestAxis[2] * sign * step),
+  ];
 };
 
 const halfEdges = (obb: AuditObb): readonly Vec3[] => [

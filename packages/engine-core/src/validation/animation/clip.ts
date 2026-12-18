@@ -1,9 +1,8 @@
 import type { AnimationClip, ProjectDocument } from '../../model';
 import { isFiniteNumber, isNonEmptyString } from '../shared/value';
 import type { FindingSink, IdRegistrar } from '../contract';
-import { validateAnimationScalar } from './value';
+import { isValidMolang, validateAnimationScalar, type ClipValidationContext } from './value';
 import { validateTransformChannels } from './channel';
-import type { ClipValidationContext } from './context';
 import { validateTriggerTracks } from './trigger';
 
 const LOOP_MODES = new Set<string>(['once', 'loop', 'hold_on_last_frame']);
@@ -53,7 +52,7 @@ const validateClipExpressions = ({ clip, path, add }: ClipValidationContext): vo
     ['loopDelay', clip.loopDelay],
     ['animationTimeUpdate', clip.animationTimeUpdate],
   ] as const) {
-    if (expression && (expression.kind !== 'molang' || !isNonEmptyString(expression.source))) {
+    if (expression && !isValidMolang(expression)) {
       add({
         code: 'animation.invalid_value',
         severity: 'error',

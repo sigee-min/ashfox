@@ -4,7 +4,7 @@ import { isNonEmptyString, validateTransform } from '../shared/value';
 import type { FindingSink, IdRegistrar } from '../contract';
 import { validateCube } from './cube';
 import { validatePlane } from './plane';
-import { validateCylinder, validateTaper, validateWedge } from './primitive';
+import { validateBoxPrimitive, validateCylinder, validateTaper } from './primitive';
 
 const validateRoots = (document: ProjectDocument, add: FindingSink): ReadonlySet<string> => {
   const rootSet = new Set<string>();
@@ -101,7 +101,7 @@ const validateNodeKind = (
   if (node.kind === 'cube') validateCube(node, document, path, add);
   else if (node.kind === 'plane') validatePlane(node, document, path, add);
   else if (node.kind === 'taper') validateTaper(node, document, path, add);
-  else if (node.kind === 'wedge') validateWedge(node, document, path, add);
+  else if (node.kind === 'wedge') validateBoxPrimitive(node, document, path, add);
   else if (node.kind === 'cylinder') validateCylinder(node, document, path, add);
   else if (node.kind !== 'bone' && node.kind !== 'locator') {
     add({

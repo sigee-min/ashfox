@@ -4,12 +4,7 @@ import type { AssetQualityProfile, CompiledModel } from '../../model/compiled';
 import type { AssetAuthoringTelemetry } from '../../model/telemetry';
 import type { AuditGateResult, AuditSuggestedFix } from '../contract';
 import type { ObbBroadPhase } from './broadPhase';
-import {
-  closestPointOnObb,
-  findOccludedExpressionDetails,
-  findOverhangingExpressionDetails,
-  pointDistanceToObb,
-} from './exprAudit';
+import { closestPointOnObb, evaluateExpressionGates, nearestObb } from './exprAudit';
 import type { AuditObb, AuditSceneGeometry } from './geometry';
 import type { AuditRasterStats } from '../raster/rasterStats';
 import { evaluateJointIntegrityGate } from './jointIntegrity';
@@ -36,15 +31,7 @@ const buildFloatingSuggestedFix = (
       hint: `Attach floating part "${floatId}" to the main connected volume within 0.15u.`,
     };
   }
-  let nearest = mains[0]!;
-  let minDist = pointDistanceToObb(fObb.center, nearest);
-  for (let i = 1; i < mains.length; i += 1) {
-    const d = pointDistanceToObb(fObb.center, mains[i]!);
-    if (d < minDist) {
-      minDist = d;
-      nearest = mains[i]!;
-    }
-  }
+  const nearest = nearestObb(fObb.center, mains)!.obb;
   const onMain = closestPointOnObb(fObb.center, nearest);
   const onFloat = closestPointOnObb(onMain, fObb);
   const delta = inverseObbOriginDelta(
@@ -161,40 +148,6 @@ const structuralGate = (
     targets: [],
     fix,
     ...(minOk ? {} : { suggestedFix: { target: profile, field: 'geometry', hint: fix } }),
-  };
-};
-
-const expressionOverhangGate = (
-  details: ReturnType<typeof findOverhangingExpressionDetails>,
-): AuditGateResult => {
-  const firstFix = details[0]?.suggestedFix;
-  return {
-    id: 'no_overhanging_expression_slots',
-    passed: details.length === 0,
-    message:
-      details.length === 0
-        ? 'All active expression_slot planes project cleanly onto owning solid geometry.'
-        : `${details.length} active expression_slot plane(s) overhang owning solid bounds by > 0.5u.`,
-    targets: details.slice(0, 6).map((d) => d.nodeId),
-    fix: 'Align expression_slot origin/size/u_axis with bone_world_origin + skull_origin so all 4 corners lie within 0.5u of the skull.',
-    ...(firstFix ? { suggestedFix: firstFix } : {}),
-  };
-};
-
-const expressionOcclusionGate = (
-  details: ReturnType<typeof findOccludedExpressionDetails>,
-): AuditGateResult => {
-  const firstFix = details[0]?.suggestedFix;
-  return {
-    id: 'no_occluded_expression_slots',
-    passed: details.length === 0,
-    message:
-      details.length === 0
-        ? 'All active expression_slot eye bands are clear of occluding head/muzzle/accessory cubes.'
-        : `${details.length} active expression_slot plane(s) occluded in front by solid head/muzzle/accessory geometry.`,
-    targets: details.slice(0, 6).map((d) => d.occluderId),
-    fix: 'Separate muzzle/jaw/brim geometry below or above the expression_slot eye band along its face normal.',
-    ...(firstFix ? { suggestedFix: firstFix } : {}),
   };
 };
 
@@ -350,8 +303,8 @@ export const evaluateHardGates = (
   raster: AuditRasterStats,
   model: CompiledModel,
   rawTelemetry?: AssetAuthoringTelemetry,
+  restWorld: ReadonlyMap<string, PosedTransform> = poseBonesAt(model.scene.nodes, new Map(), 0),
 ): readonly AuditGateResult[] => {
-  const restWorld = poseBonesAt(model.scene.nodes, new Map(), 0);
   const issue = firstSurfaceIssue(model.scene);
   return [
     {
@@ -362,11 +315,10 @@ export const evaluateHardGates = (
       fix: 'Partition shared exterior surfaces and verify rest transforms.',
     },
     ...spatialGates(profile, scene, restWorld, rawTelemetry),
-    expressionOverhangGate(findOverhangingExpressionDetails(scene, undefined, restWorld)),
-    expressionOcclusionGate(findOccludedExpressionDetails(scene, restWorld)),
-    evaluateHandheldGripGate(model, scene, rawTelemetry),
-    ...evaluateVehicleCabinGates(model, scene, rawTelemetry),
-    evaluateJointIntegrityGate(model, scene),
+    ...evaluateExpressionGates(scene, restWorld),
+    evaluateHandheldGripGate(model, scene, rawTelemetry, restWorld),
+    ...evaluateVehicleCabinGates(model, scene, rawTelemetry, restWorld),
+    evaluateJointIntegrityGate(model, scene, restWorld),
     textureCoverageGate(raster),
     antiNoiseCoherenceGate(raster),
     structuralGate(profile, scene),

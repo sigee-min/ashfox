@@ -1,6 +1,11 @@
 import type { AnimationEffect, AnimationTriggerTrack } from '../../model';
-import { isFiniteNumber, isNonEmptyString } from '../shared/value';
-import type { ClipValidationContext } from './context';
+import { isNonEmptyString } from '../shared/value';
+import {
+  isValidMolang,
+  validateKeyedEntries,
+  validateOrderedKeys,
+  type ClipValidationContext,
+} from './value';
 
 const isAnimationEffectValue = (value: unknown): value is AnimationEffect =>
   typeof value === 'object' &&
@@ -40,10 +45,7 @@ const validateEffect = (
       });
     }
   }
-  if (
-    effect.preEffectScript &&
-    (effect.preEffectScript.kind !== 'molang' || !isNonEmptyString(effect.preEffectScript.source))
-  ) {
+  if (effect.preEffectScript && !isValidMolang(effect.preEffectScript)) {
     add({
       code: 'animation.invalid_effect',
       severity: 'error',
@@ -93,75 +95,32 @@ const validateTriggerValue = (
   );
 };
 
-const validateTriggerKeys = (
-  trigger: AnimationTriggerTrack,
-  path: string,
-  context: ClipValidationContext,
-): void => {
-  const { clip, add, registerId } = context;
-  if (trigger.keys.length === 0) {
-    add({
-      code: 'animation.invalid_timing',
-      severity: 'error',
-      message: 'Animation trigger tracks require at least one keyframe.',
-      path: `${path}.keys`,
-      clipIds: [clip.id],
-    });
-  }
-  let previousTime = -Infinity;
-  for (const [keyIndex, keyframe] of trigger.keys.entries()) {
-    const keyPath = `${path}.keys[${keyIndex}]`;
-    registerId(keyframe.id, keyPath);
-    validateTriggerValue(trigger, keyframe.value, `${keyPath}.value`, context);
-    if (
-      !isFiniteNumber(keyframe.timeSeconds) ||
-      keyframe.timeSeconds < 0 ||
-      keyframe.timeSeconds > clip.durationSeconds
-    ) {
-      add({
-        code: 'animation.key_out_of_range',
-        severity: 'error',
-        message: 'Trigger key time must be within the clip duration.',
-        path: `${keyPath}.timeSeconds`,
-        clipIds: [clip.id],
-      });
-    }
-    if (keyframe.timeSeconds <= previousTime) {
-      add({
-        code: 'animation.key_order',
-        severity: 'error',
-        message: 'Trigger keys must be strictly ordered by time.',
-        path: `${keyPath}.timeSeconds`,
-        clipIds: [clip.id],
-      });
-    }
-    previousTime = keyframe.timeSeconds;
-  }
-};
-
 export const validateTriggerTracks = (context: ClipValidationContext): void => {
-  const { clip, path, add, registerId } = context;
-  for (const [triggerKey, trigger] of Object.entries(clip.triggers)) {
-    const triggerPath = `${path}.triggers.${triggerKey}`;
-    registerId(trigger.id, triggerPath);
-    if (triggerKey !== trigger.id) {
-      add({
-        code: 'identity.key_mismatch',
-        severity: 'error',
-        message: `Animation trigger key "${triggerKey}" does not match ID "${trigger.id}".`,
-        path: triggerPath,
-        clipIds: [clip.id],
-      });
-    }
-    if (!['sound', 'particle', 'timeline'].includes(trigger.type)) {
-      add({
-        code: 'animation.invalid_effect',
-        severity: 'error',
-        message: 'Trigger type must be sound, particle, or timeline.',
-        path: `${triggerPath}.type`,
-        clipIds: [clip.id],
-      });
-    }
-    validateTriggerKeys(trigger, triggerPath, context);
-  }
+  validateKeyedEntries(
+    context.clip.triggers,
+    'triggers',
+    'Animation trigger',
+    context,
+    (trigger, triggerPath) => {
+      if (!['sound', 'particle', 'timeline'].includes(trigger.type)) {
+        context.add({
+          code: 'animation.invalid_effect',
+          severity: 'error',
+          message: 'Trigger type must be sound, particle, or timeline.',
+          path: `${triggerPath}.type`,
+          clipIds: [context.clip.id],
+        });
+      }
+      const keys: readonly AnimationTriggerTrack['keys'][number][] = trigger.keys;
+      validateOrderedKeys(
+        keys,
+        triggerPath,
+        'Animation trigger tracks require at least one keyframe.',
+        'Trigger',
+        context,
+        (keyframe, keyPath) =>
+          validateTriggerValue(trigger, keyframe.value, `${keyPath}.value`, context),
+      );
+    },
+  );
 };

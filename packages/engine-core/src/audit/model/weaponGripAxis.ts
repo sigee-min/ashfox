@@ -1,3 +1,4 @@
+import { rotateVec3ByQuat } from '../../animation/quat';
 import { localVectorOf } from '../../animation/worldPose';
 import { cross3, normalize3, dot3, sub3 } from '../../math/vec3';
 import type { CompiledModel } from '../../model/compiled';
@@ -10,7 +11,6 @@ import {
   buildChannelLookup,
   collectClipSampleTimes,
   prepareBonePoseSampler,
-  rotateVec,
   type PosedTransform,
 } from './poseObb';
 
@@ -175,7 +175,7 @@ export const checkWeaponForwardInStanceClips = (
       const posed = samplePose(t);
       const q = posed.get(weaponBoneId)?.quat;
       if (!q) continue;
-      const dir = rotateVec(q, [0, 0, -1]);
+      const dir = rotateVec3ByQuat([0, 0, -1], q);
       if (dir[2] > MAX_STANCE_TIP_BACKWARD_Z + 1e-4) {
         return {
           message: `${clip.name}@${t.toFixed(2)}s: weapon tip points backward (dir.z=${dir[2].toFixed(2)} > +${MAX_STANCE_TIP_BACKWARD_Z.toFixed(2)}).`,

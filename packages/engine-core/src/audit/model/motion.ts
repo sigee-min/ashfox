@@ -17,6 +17,7 @@ import { prepareBakedChannels, type PreparedBakedChannels } from '../../animatio
 import { conjugateQuat, mulQuat, quatAngleDeg, quatToRotVec } from '../../animation/quat';
 import { evaluateHardMotionGates } from './motionGates';
 import type { AuditObb } from './geometry';
+import type { PosedTransform } from './poseObb';
 
 const EPS = 1e-6;
 
@@ -32,6 +33,7 @@ interface MotionAuditInput {
   >;
   readonly model?: CompiledModel;
   readonly obbs?: readonly AuditObb[];
+  readonly restWorld?: ReadonlyMap<string, PosedTransform>;
   readonly skinBounds?: readonly SkinBonePoints[];
   readonly threshold?: number;
 }

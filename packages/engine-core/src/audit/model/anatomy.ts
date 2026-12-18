@@ -266,13 +266,15 @@ const computeOverlapSummary = (
 export const analyzeAnatomy = (
   scene: AuditSceneGeometry,
   model?: CompiledModel,
+  restWorld: ReadonlyMap<string, PosedTransform> = model
+    ? poseBonesAt(model.scene.nodes, new Map(), 0)
+    : new Map(),
 ): AuditAnatomyReport => {
   const totalVol = scene.obbs.reduce((s, o) => s + (o.isPlane ? 0 : o.volume), 0);
   const structural = scene.obbs.filter((o) => !isMicroSpeck(o, totalVol));
   const used = structural.length > 0 ? structural : scene.obbs;
   const microSpeckCount = Math.max(0, scene.obbs.length - structural.length);
   const solidPlaneCount = used.filter((o) => o.solidPlane).length;
-  const restWorld = model ? poseBonesAt(model.scene.nodes, new Map(), 0) : new Map();
   const overlap = computeOverlapSummary(scene, used, restWorld, scene.boneParents);
   return {
     structuralObbs: used,
