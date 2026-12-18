@@ -960,13 +960,7 @@ const inGridBounds = (grid: PaintGrid, x: number, y: number): boolean =>
   x < grid.width &&
   y < grid.height;
 
-const paint = (
-  grid: PaintGrid,
-  x: number,
-  y: number,
-  role: number,
-  tone: PaintTone,
-): void => {
+const paint = (grid: PaintGrid, x: number, y: number, role: number, tone: PaintTone): void => {
   if (!inGridBounds(grid, x, y) || role <= 0 || role >= grid.roles.length) return;
   const index = y * grid.width + x;
   if (grid.gradientSide) grid.gradientSide[index] = 0;
