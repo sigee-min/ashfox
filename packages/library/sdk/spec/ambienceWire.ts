@@ -18,11 +18,11 @@ import { checkWireRecord, failWorldWire } from './worldWire.ts';
 export const AMBIENCE_RAIN_REGION = ambienceWeatherRegion(AMBIENT_RAIN_CONDITION);
 
 const WORLD_AMBIENCE_WIRE = {
-  emitters: wireRequired('list'),
-  enclosures: wireRequired('list'),
-  beds: wireRequired('list'),
-  presets: wireRequired('record'),
-  reverb: wireOptional('record'),
+  emitters: wireRequired('list', undefined, { items: 'AmbienceEmitter' }),
+  enclosures: wireRequired('list', undefined, { items: 'AmbienceEnclosure' }),
+  beds: wireRequired('list', undefined, { items: 'AmbienceBed' }),
+  presets: wireRequired('record', undefined, { values: 'AmbiencePreset' }),
+  reverb: wireOptional('record', undefined, { ref: 'AmbienceReverb' }),
 } as const satisfies WireTable;
 
 const WORLD_AMBIENCE_EMITTER_WIRE = {
@@ -34,7 +34,7 @@ const WORLD_AMBIENCE_EMITTER_WIRE = {
   points: wireOptional('list'),
   gainScale: wireRequired('positive'),
   seed: wireRequired('text'),
-  stageMask: wireRequired('count'),
+  stageMask: wireRequired('count', undefined, { max: 15 }),
   enclosure: wireRequired('finite'),
 } as const satisfies WireTable;
 
@@ -43,7 +43,7 @@ const WORLD_AMBIENCE_ENCLOSURE_WIRE = {
   min: wireRequired('vec3'),
   max: wireRequired('vec3'),
   space: wireRequired('enum', AMBIENCE_ACOUSTIC_SPACES),
-  openness: wireRequired('nonneg'),
+  openness: wireRequired('nonneg', undefined, { max: 1 }),
   adjacent: wireRequired('list'),
 } as const satisfies WireTable;
 
@@ -54,23 +54,23 @@ const WORLD_AMBIENCE_BED_WIRE = {
   max: wireRequired('vec3'),
   clipPlanes: wireRequired('list'),
   gainScale: wireRequired('positive'),
-  stageMask: wireRequired('count'),
+  stageMask: wireRequired('count', undefined, { max: 15 }),
   seed: wireRequired('text'),
 } as const satisfies WireTable;
 
 const WORLD_AMBIENCE_PRESET_WIRE = {
-  layers: wireRequired('list'),
+  layers: wireRequired('list', undefined, { items: 'AmbienceLayer', nonEmpty: true }),
 } as const satisfies WireTable;
 
 const WORLD_AMBIENCE_LAYER_WIRE = {
   sound: wireRequired('text'),
-  gain: wireRequired('positive'),
-  innerRadius: wireRequired('positive'),
-  outerRadius: wireRequired('positive'),
-  stageMask: wireRequired('count'),
+  gain: wireRequired('positive', undefined, { max: 1 }),
+  innerRadius: wireRequired('positive', undefined, { unit: 'm' }),
+  outerRadius: wireRequired('positive', undefined, { unit: 'm' }),
+  stageMask: wireRequired('count', undefined, { max: 15 }),
   rainCoupling: wireRequired('nonneg'),
   windCoupling: wireRequired('nonneg'),
-  intervalS: wireOptional('list'),
+  intervalS: wireOptional('list', undefined, { unit: 's' }),
 } as const satisfies WireTable;
 
 const WORLD_AMBIENCE_REVERB_WIRE = Object.fromEntries(
@@ -97,21 +97,27 @@ const checkOrderedBox = (min: readonly number[], max: readonly number[], label: 
 const isVec3Point = (v: unknown): boolean =>
   Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === 'number' && Number.isFinite(n));
 
-const checkAmbienceEnclosure = (raw: unknown, index: number, total: number): void => {
-  const label = `ambience.enclosures[${index}]`;
-  const rec = checkWireRecord(raw, WORLD_AMBIENCE_ENCLOSURE_WIRE, label, true);
-  checkOrderedBox(rec.min as readonly number[], rec.max as readonly number[], label);
-  if (Number(rec.openness) > 1) failWorldWire(`${label}.openness must be in 0..1`);
-  const adj = rec.adjacent as readonly unknown[];
-  const seen = new Set<number>();
-  for (let i = 0; i < adj.length; i += 1) {
-    const target = adj[i];
-    if (!isWireWhole(target, 0) || Number(target) >= total || Number(target) === index) {
-      failWorldWire(`${label}.adjacent[${i}] is not a valid neighbour index`);
+const checkAmbienceEnclosures = (enclosures: readonly Record<string, unknown>[]): void => {
+  const total = enclosures.length;
+  enclosures.forEach((rec, index) => {
+    const label = `ambience.enclosures[${index}]`;
+    checkOrderedBox(rec.min as readonly number[], rec.max as readonly number[], label);
+    const seen = new Set<number>();
+    (rec.adjacent as readonly unknown[]).forEach((target, i) => {
+      if (!isWireWhole(target, 0) || Number(target) >= total || Number(target) === index) {
+        failWorldWire(`${label}.adjacent[${i}] is not a valid neighbour index`);
+      }
+      const targetIndex = Number(target);
+      if (seen.has(targetIndex)) failWorldWire(`${label}.adjacent[${i}] is duplicated`);
+      seen.add(targetIndex);
+    });
+  });
+  for (let i = 0; i < total; i += 1) {
+    for (const j of enclosures[i]!.adjacent as readonly number[]) {
+      if (!(enclosures[j]!.adjacent as readonly number[]).includes(i)) {
+        failWorldWire(`ambience.enclosures[${i}].adjacent references ${j} asymmetrically`);
+      }
     }
-    const targetIndex = Number(target);
-    if (seen.has(targetIndex)) failWorldWire(`${label}.adjacent[${i}] is duplicated`);
-    seen.add(targetIndex);
   }
 };
 
@@ -138,48 +144,19 @@ const checkAmbienceGeometry = (rec: Readonly<Record<string, unknown>>, label: st
   }
 };
 
-const checkAmbienceEmitter = (
-  raw: unknown,
-  index: number,
-  enclosureCount: number,
-  usedPresets: Set<string>,
-): void => {
-  const label = `ambience.emitters[${index}]`;
-  const rec = checkWireRecord(raw, WORLD_AMBIENCE_EMITTER_WIRE, label, true);
-  if (Number(rec.stageMask) > 15) failWorldWire(`${label}.stageMask must be in 1..15`);
-  const enc = rec.enclosure;
-  if (!isWireWhole(enc, -1) || (enc as number) >= enclosureCount) {
-    failWorldWire(`${label}.enclosure must be -1 or a valid enclosure index`);
-  }
-  checkAmbienceGeometry(rec, label);
-  usedPresets.add(String(rec.preset));
-};
-
 const isBedClipPlane = (plane: unknown): boolean =>
   Array.isArray(plane) &&
   plane.length === 4 &&
   plane.every((n) => typeof n === 'number' && Number.isFinite(n)) &&
   (plane[0] !== 0 || plane[1] !== 0 || plane[2] !== 0);
 
-const checkAmbienceBed = (raw: unknown, index: number, usedPresets: Set<string>): void => {
-  const label = `ambience.beds[${index}]`;
-  const rec = checkWireRecord(raw, WORLD_AMBIENCE_BED_WIRE, label, true);
-  if (Number(rec.stageMask) > 15) failWorldWire(`${label}.stageMask must be in 1..15`);
-  checkOrderedBox(rec.min as readonly number[], rec.max as readonly number[], label);
-  const planes = rec.clipPlanes as readonly unknown[];
-  if (planes.length > 6 || !planes.every(isBedClipPlane)) {
-    failWorldWire(`${label}.clipPlanes must contain at most 6 finite planes with nonzero normals`);
-  }
-  usedPresets.add(String(rec.preset));
-};
-
-const checkAmbienceLayer = (raw: unknown, label: string): void => {
-  const rec = checkWireRecord(raw, WORLD_AMBIENCE_LAYER_WIRE, label, true);
-  if (Number(rec.gain) > 1) failWorldWire(`${label}.gain must be in (0, 1]`);
+const checkAmbienceLayerSemantics = (
+  rec: Readonly<Record<string, unknown>>,
+  label: string,
+): void => {
   if (Number(rec.innerRadius) >= Number(rec.outerRadius)) {
     failWorldWire(`${label}.innerRadius must be less than outerRadius`);
   }
-  if (Number(rec.stageMask) > 15) failWorldWire(`${label}.stageMask must be in 1..15`);
   if ('intervalS' in rec) {
     const iv = rec.intervalS as readonly unknown[];
     if (
@@ -196,31 +173,6 @@ const checkAmbienceLayer = (raw: unknown, label: string): void => {
   }
 };
 
-const checkAmbiencePresets = (raw: unknown, usedPresets: ReadonlySet<string>): void => {
-  const presets = raw as Record<string, unknown>;
-  for (const key of Object.keys(presets)) {
-    if (!usedPresets.has(key)) failWorldWire('ambience.presets unknown field ' + key);
-    const preset = checkWireRecord(
-      presets[key],
-      WORLD_AMBIENCE_PRESET_WIRE,
-      `ambience.presets.${key}`,
-      true,
-    );
-    const layers = preset.layers as readonly unknown[];
-    if (layers.length === 0) failWorldWire(`ambience.presets.${key}.layers must not be empty`);
-    layers.forEach((layer, i) => checkAmbienceLayer(layer, `ambience.presets.${key}.layers[${i}]`));
-  }
-  for (const id of usedPresets) {
-    if (!Object.hasOwn(presets, id))
-      failWorldWire(`ambience.presets is missing used preset "${id}"`);
-  }
-};
-
-const checkAmbienceReverb = (raw: unknown): void => {
-  if (raw === undefined) return;
-  checkWireRecord(raw, WORLD_AMBIENCE_REVERB_WIRE, 'ambience.reverb', true);
-};
-
 const boxesOverlap3d = (
   aMin: readonly number[],
   aMax: readonly number[],
@@ -234,49 +186,64 @@ const boxesOverlap3d = (
   aMin[2]! <= bMax[2]! &&
   aMax[2]! >= bMin[2]!;
 
-const checkEnclosureSymmetry = (enclosures: readonly Record<string, unknown>[]): void => {
-  for (let i = 0; i < enclosures.length; i += 1) {
-    for (const j of enclosures[i]!.adjacent as readonly number[]) {
-      const rev = enclosures[j]!.adjacent as readonly number[];
-      if (!rev.includes(i)) {
-        failWorldWire(`ambience.enclosures[${i}].adjacent references ${j} asymmetrically`);
-      }
-    }
-  }
-};
-
-const checkBedEnclosureDisjoint = (
-  beds: readonly Record<string, unknown>[],
-  enclosures: readonly Record<string, unknown>[],
-): void => {
-  for (let bi = 0; bi < beds.length; bi += 1) {
-    const bMin = beds[bi]!.min as readonly number[];
-    const bMax = beds[bi]!.max as readonly number[];
-    for (let ei = 0; ei < enclosures.length; ei += 1) {
-      const eMin = enclosures[ei]!.min as readonly number[];
-      const eMax = enclosures[ei]!.max as readonly number[];
-      if (boxesOverlap3d(bMin, bMax, eMin, eMax)) {
-        failWorldWire(`ambience.beds[${bi}] overlaps indoor ambience.enclosures[${ei}]`);
-      }
-    }
-  }
-};
-
 /** Validates the closed `.world.json` `ambience` section fail-closed. */
 export const checkWorldAmbience = (ambience: unknown): void => {
   if (ambience === undefined) return;
-  const rec = checkWireRecord(ambience, WORLD_AMBIENCE_WIRE, 'ambience', true);
-  const enclosures = rec.enclosures as readonly unknown[];
-  enclosures.forEach((enc, i) => checkAmbienceEnclosure(enc, i, enclosures.length));
-  const encRecs = enclosures as readonly Record<string, unknown>[];
-  checkEnclosureSymmetry(encRecs);
-  const usedPresets = new Set<string>();
-  (rec.emitters as readonly unknown[]).forEach((e, i) =>
-    checkAmbienceEmitter(e, i, enclosures.length, usedPresets),
+  const rec = checkWireRecord(
+    ambience,
+    WORLD_AMBIENCE_WIRE,
+    'ambience',
+    true,
+    WORLD_AMBIENCE_WIRES,
   );
-  const beds = rec.beds as readonly unknown[];
-  beds.forEach((b, i) => checkAmbienceBed(b, i, usedPresets));
-  checkBedEnclosureDisjoint(beds as readonly Record<string, unknown>[], encRecs);
-  checkAmbiencePresets(rec.presets, usedPresets);
-  checkAmbienceReverb(rec.reverb);
+  const encRecs = rec.enclosures as readonly Record<string, unknown>[];
+  checkAmbienceEnclosures(encRecs);
+  const usedPresets = new Set<string>();
+  (rec.emitters as readonly Record<string, unknown>[]).forEach((emitter, i) => {
+    const label = `ambience.emitters[${i}]`;
+    const enc = emitter.enclosure;
+    if (!isWireWhole(enc, -1) || Number(enc) >= encRecs.length) {
+      failWorldWire(`${label}.enclosure must be -1 or a valid enclosure index`);
+    }
+    checkAmbienceGeometry(emitter, label);
+    usedPresets.add(String(emitter.preset));
+  });
+  const beds = rec.beds as readonly Record<string, unknown>[];
+  beds.forEach((bed, bi) => {
+    const label = `ambience.beds[${bi}]`;
+    const bMin = bed.min as readonly number[];
+    const bMax = bed.max as readonly number[];
+    checkOrderedBox(bMin, bMax, label);
+    const planes = bed.clipPlanes as readonly unknown[];
+    if (planes.length > 6 || !planes.every(isBedClipPlane)) {
+      failWorldWire(
+        `${label}.clipPlanes must contain at most 6 finite planes with nonzero normals`,
+      );
+    }
+    for (let ei = 0; ei < encRecs.length; ei += 1) {
+      if (
+        boxesOverlap3d(
+          bMin,
+          bMax,
+          encRecs[ei]!.min as readonly number[],
+          encRecs[ei]!.max as readonly number[],
+        )
+      ) {
+        failWorldWire(`${label} overlaps indoor ambience.enclosures[${ei}]`);
+      }
+    }
+    usedPresets.add(String(bed.preset));
+  });
+  const presets = rec.presets as Readonly<Record<string, Record<string, unknown>>>;
+  for (const [key, preset] of Object.entries(presets)) {
+    if (!usedPresets.has(key)) failWorldWire('ambience.presets unknown field ' + key);
+    (preset.layers as readonly Record<string, unknown>[]).forEach((layer, i) =>
+      checkAmbienceLayerSemantics(layer, `ambience.presets.${key}.layers[${i}]`),
+    );
+  }
+  for (const id of usedPresets) {
+    if (!Object.hasOwn(presets, id)) {
+      failWorldWire(`ambience.presets is missing used preset "${id}"`);
+    }
+  }
 };

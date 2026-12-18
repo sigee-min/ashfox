@@ -1,6 +1,7 @@
-import { checkWireRecord, failWorldWire } from './worldWire.ts';
+import { checkWireRecord } from './worldWire.ts';
 import { LOOK_ANCHOR_STAGES, type ResolvedLook } from './look.ts';
 import {
+  isWireHex,
   isWireRecord,
   isWireWhole,
   wireOptional,
@@ -11,26 +12,26 @@ import {
 
 /** Closed key set of `grade` shared by `ResolvedLook` and world manifest `atmosphere`. */
 export const LOOK_GRADE_WIRE = {
-  warmRgb: wireRequired('vec3'),
-  coolRgb: wireRequired('vec3'),
+  warmRgb: wireRequired('rgb8'),
+  coolRgb: wireRequired('rgb8'),
 } as const satisfies WireTable;
 
 /** Closed key set of `clouds` shared by `ResolvedLook` and world manifest `atmosphere`. */
 export const LOOK_CLOUDS_WIRE = {
-  altitude: wireRequired('finite'),
-  coverage: wireRequired('finite'),
+  altitude: wireRequired('finite', undefined, { unit: 'm' }),
+  coverage: wireRequired('finite', undefined, { min: 0, max: 1 }),
 } as const satisfies WireTable;
 
 /** Closed key set of `valleyMist` shared by `ResolvedLook` and world manifest `atmosphere`. */
 export const LOOK_VALLEY_MIST_WIRE = {
-  altitude: wireRequired('finite'),
-  density: wireRequired('finite'),
+  altitude: wireRequired('finite', undefined, { unit: 'm' }),
+  density: wireRequired('finite', undefined, { min: 0, max: 1 }),
 } as const satisfies WireTable;
 
 export const LOOK_SKY_WIRE = {
-  zenithRgb: wireRequired('vec3'),
-  horizonRgb: wireRequired('vec3'),
-  haloRgb: wireRequired('vec3'),
+  zenithRgb: wireRequired('rgb8'),
+  horizonRgb: wireRequired('rgb8'),
+  haloRgb: wireRequired('rgb8'),
   horizonGlow: wireRequired('finite'),
   alpenglow: wireRequired('finite'),
   mieHalo: wireRequired('finite'),
@@ -38,18 +39,18 @@ export const LOOK_SKY_WIRE = {
 
 export const LOOK_SUN_WIRE = {
   keyRgb: wireRequired('vec3'),
-  elevationDeg: wireRequired('finite'),
-  azimuthDeg: wireRequired('finite'),
+  elevationDeg: wireRequired('finite', undefined, { unit: 'deg' }),
+  azimuthDeg: wireRequired('finite', undefined, { unit: 'deg' }),
 } as const satisfies WireTable;
 
 export const LOOK_BOUNCE_WIRE = {
   skyRgb: wireRequired('vec3'),
-  groundRgb: wireRequired('vec3'),
+  groundRgb: wireRequired('rgb8'),
   ambientRgb: wireRequired('vec3'),
 } as const satisfies WireTable;
 
 export const LOOK_FOG_WIRE = {
-  color: wireRequired('text'),
+  color: wireRequired('hex'),
   density: wireRequired('nonneg'),
   warmMix: wireRequired('finite'),
   heightFalloff: wireRequired('nonneg'),
@@ -57,41 +58,77 @@ export const LOOK_FOG_WIRE = {
 
 export const RESOLVED_LOOK_WIRE = {
   preset: wireRequired('text'),
-  sky: wireRequired('record'),
-  sun: wireRequired('record'),
-  bounce: wireRequired('record'),
-  fog: wireRequired('record'),
-  clouds: wireRequired('record'),
-  valleyMist: wireOptional('record'),
-  exposureEv: wireRequired('finite'),
-  grade: wireRequired('record'),
-  blockLightRgb: wireRequired('vec3'),
+  sky: wireRequired('record', undefined, { ref: 'LookSky' }),
+  sun: wireRequired('record', undefined, { ref: 'LookSun' }),
+  bounce: wireRequired('record', undefined, { ref: 'LookBounce' }),
+  fog: wireRequired('record', undefined, { ref: 'LookFog' }),
+  clouds: wireRequired('record', undefined, { ref: 'LookClouds' }),
+  valleyMist: wireOptional('record', undefined, { ref: 'LookValleyMist' }),
+  exposureEv: wireRequired('finite', undefined, { unit: 'ev' }),
+  grade: wireRequired('record', undefined, { ref: 'LookGrade' }),
+  blockLightRgb: wireRequired('rgb8'),
   nightEmissiveGain: wireRequired('nonneg'),
   anchorStage: wireRequired('enum', LOOK_ANCHOR_STAGES),
 } as const satisfies WireTable;
+
+/**
+ * Closed key set of the manifest `atmosphere` record: the wire projection of
+ * the compiler's resolved look (`ResolvedLook` in `look.ts`). `fromLook`
+ * declares the single source path used by native runtimes when projecting a
+ * standalone GLB `ResolvedLook` into an atmosphere record.
+ */
+export const WORLD_ATMOSPHERE_WIRE = {
+  preset: wireRequired('text', undefined, { fromLook: ['preset'] }),
+  sunElevationDeg: wireRequired('finite', undefined, {
+    unit: 'deg',
+    fromLook: ['sun', 'elevationDeg'],
+  }),
+  sunAzimuthDeg: wireRequired('finite', undefined, {
+    unit: 'deg',
+    fromLook: ['sun', 'azimuthDeg'],
+  }),
+  sunKeyRgb: wireRequired('vec3', undefined, { fromLook: ['sun', 'keyRgb'] }),
+  skyBounceRgb: wireRequired('vec3', undefined, { fromLook: ['bounce', 'skyRgb'] }),
+  groundBounceRgb: wireRequired('rgb8', undefined, { fromLook: ['bounce', 'groundRgb'] }),
+  fogColor: wireRequired('hex', undefined, { fromLook: ['fog', 'color'] }),
+  fogDensity: wireRequired('finite', undefined, { fromLook: ['fog', 'density'] }),
+  fogHeightFalloff: wireRequired('nonneg', undefined, { fromLook: ['fog', 'heightFalloff'] }),
+  clouds: wireRequired('record', undefined, { ref: 'LookClouds', fromLook: ['clouds'] }),
+  valleyMist: wireOptional('record', undefined, {
+    ref: 'LookValleyMist',
+    fromLook: ['valleyMist'],
+  }),
+  alpenglow: wireRequired('finite', undefined, { fromLook: ['sky', 'alpenglow'] }),
+  mieHalo: wireRequired('finite', undefined, { fromLook: ['sky', 'mieHalo'] }),
+  exposureEv: wireRequired('finite', undefined, { unit: 'ev', fromLook: ['exposureEv'] }),
+  grade: wireRequired('record', undefined, { ref: 'LookGrade', fromLook: ['grade'] }),
+  blockLightRgb: wireRequired('rgb8', undefined, { fromLook: ['blockLightRgb'] }),
+  nightEmissiveGain: wireRequired('nonneg', undefined, { fromLook: ['nightEmissiveGain'] }),
+} as const satisfies WireTable;
+
+export const LOOK_WIRES = {
+  WorldAtmosphere: WORLD_ATMOSPHERE_WIRE,
+  ResolvedLook: RESOLVED_LOOK_WIRE,
+  LookSky: LOOK_SKY_WIRE,
+  LookSun: LOOK_SUN_WIRE,
+  LookBounce: LOOK_BOUNCE_WIRE,
+  LookFog: LOOK_FOG_WIRE,
+  LookClouds: LOOK_CLOUDS_WIRE,
+  LookValleyMist: LOOK_VALLEY_MIST_WIRE,
+  LookGrade: LOOK_GRADE_WIRE,
+} as const;
 
 const failLookWire = (message: string): never => {
   throw new Error(message);
 };
 
-const checkLookRecord = (
-  value: unknown,
-  wire: WireTable,
-  label: string,
-): Readonly<Record<string, unknown>> => {
-  const error = wireRecordError(value, wire, label, true);
-  if (error !== null) failLookWire(error);
-  return isWireRecord(value) ? value : failLookWire(`${label} must be an object`);
-};
-
-export const isLookHex = (value: unknown): value is string =>
-  typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+export const isLookHex = isWireHex;
 
 export const readLookHex = (
   value: unknown,
   label: string,
   fail: (message: string) => never = failLookWire,
-): string => (isLookHex(value) ? value : fail(`${label} must be a #RRGGBB color`));
+): string => (isWireHex(value) ? value : fail(`${label} must be a #RRGGBB color`));
 
 /** Validates that `value` is a 3-tuple of integer sRGB bytes in `0..255`. */
 export const checkLookRgb8 = (
@@ -102,37 +139,15 @@ export const checkLookRgb8 = (
   if (
     !Array.isArray(value) ||
     value.length !== 3 ||
-    !Array.from(value).every((v: unknown) => typeof v === 'number' && isWireWhole(v, 0) && v <= 255)
+    !Array.from(value).every((v: unknown) => isWireWhole(v, 0) && Number(v) <= 255)
   ) {
     fail(`${label} must contain three sRGB bytes`);
   }
 };
 
 function assertResolvedLook(value: unknown): asserts value is ResolvedLook {
-  const doc = checkLookRecord(value, RESOLVED_LOOK_WIRE, 'look');
-  const sky = checkLookRecord(doc.sky, LOOK_SKY_WIRE, 'look.sky');
-  checkLookRgb8(sky.zenithRgb, 'look.sky.zenithRgb');
-  checkLookRgb8(sky.horizonRgb, 'look.sky.horizonRgb');
-  checkLookRgb8(sky.haloRgb, 'look.sky.haloRgb');
-  checkLookRecord(doc.sun, LOOK_SUN_WIRE, 'look.sun');
-  const bounce = checkLookRecord(doc.bounce, LOOK_BOUNCE_WIRE, 'look.bounce');
-  checkLookRgb8(bounce.groundRgb, 'look.bounce.groundRgb');
-  const fog = checkLookRecord(doc.fog, LOOK_FOG_WIRE, 'look.fog');
-  readLookHex(fog.color, 'look.fog.color');
-  const clouds = checkLookRecord(doc.clouds, LOOK_CLOUDS_WIRE, 'look.clouds');
-  if (Number(clouds.coverage) < 0 || Number(clouds.coverage) > 1) {
-    failLookWire('look.clouds.coverage must be in [0, 1]');
-  }
-  if (doc.valleyMist !== undefined) {
-    const mist = checkLookRecord(doc.valleyMist, LOOK_VALLEY_MIST_WIRE, 'look.valleyMist');
-    if (Number(mist.density) < 0 || Number(mist.density) > 1) {
-      failLookWire('look.valleyMist.density must be in [0, 1]');
-    }
-  }
-  const grade = checkLookRecord(doc.grade, LOOK_GRADE_WIRE, 'look.grade');
-  checkLookRgb8(grade.warmRgb, 'look.grade.warmRgb');
-  checkLookRgb8(grade.coolRgb, 'look.grade.coolRgb');
-  checkLookRgb8(doc.blockLightRgb, 'look.blockLightRgb');
+  const error = wireRecordError(value, RESOLVED_LOOK_WIRE, 'look', true, LOOK_WIRES);
+  if (error !== null || !isWireRecord(value)) failLookWire(error ?? 'look must be an object');
 }
 
 /** Closed reader for `ResolvedLook` shared by compilation and `glb` `extras.ashfox.look`. */
@@ -141,39 +156,7 @@ export const readResolvedLook = (value: unknown): ResolvedLook => {
   return value;
 };
 
-/**
- * Closed key set of the manifest `atmosphere` record: the wire projection of
- * the compiler's resolved look (`ResolvedLook` in `look.ts`). `preset` is the
- * std look id or `<alias>.<Design>`; `clouds` and `valleyMist` are closed too.
- */
-export const WORLD_ATMOSPHERE_WIRE = {
-  preset: wireRequired('text'),
-  sunElevationDeg: wireRequired('finite'),
-  sunAzimuthDeg: wireRequired('finite'),
-  sunKeyRgb: wireRequired('vec3'),
-  skyBounceRgb: wireRequired('vec3'),
-  groundBounceRgb: wireRequired('vec3'),
-  fogColor: wireRequired('text'),
-  fogDensity: wireRequired('finite'),
-  fogHeightFalloff: wireRequired('nonneg'),
-  clouds: wireRequired('record'),
-  valleyMist: wireOptional('record'),
-  alpenglow: wireRequired('finite'),
-  mieHalo: wireRequired('finite'),
-  exposureEv: wireRequired('finite'),
-  grade: wireRequired('record'),
-  blockLightRgb: wireRequired('vec3'),
-  nightEmissiveGain: wireRequired('nonneg'),
-} as const satisfies WireTable;
-
 export const checkWorldAtmosphere = (atmosphere: unknown): void => {
   if (atmosphere === undefined) return;
-  const atmo = checkWireRecord(atmosphere, WORLD_ATMOSPHERE_WIRE, 'atmosphere', true);
-  readLookHex(atmo.fogColor, 'atmosphere.fogColor', failWorldWire);
-  const grade = checkWireRecord(atmo.grade, LOOK_GRADE_WIRE, 'atmosphere.grade', true);
-  checkLookRgb8(grade.warmRgb, 'atmosphere.grade.warmRgb', failWorldWire);
-  checkLookRgb8(grade.coolRgb, 'atmosphere.grade.coolRgb', failWorldWire);
-  checkWireRecord(atmo.clouds, LOOK_CLOUDS_WIRE, 'atmosphere.clouds', true);
-  if (atmo.valleyMist !== undefined)
-    checkWireRecord(atmo.valleyMist, LOOK_VALLEY_MIST_WIRE, 'atmosphere.valleyMist', true);
+  checkWireRecord(atmosphere, WORLD_ATMOSPHERE_WIRE, 'atmosphere', true, LOOK_WIRES);
 };

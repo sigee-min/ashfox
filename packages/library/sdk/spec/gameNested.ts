@@ -20,7 +20,7 @@ export const GAME_WIRE_LIMITS = {
 export const GAME_NESTED_WIRES = {
   GameModelClip: {
     name: wireRequired('text'),
-    durationSeconds: wireRequired('nonneg'),
+    durationSeconds: wireRequired('nonneg', undefined, { unit: 's' }),
   },
   GameAabb: {
     min: wireRequired('vec3'),
@@ -28,16 +28,19 @@ export const GAME_NESTED_WIRES = {
   },
   GameColliderSet: {
     profile: wireRequired('enum', ['creature', 'prop', 'block']),
-    aabb: wireRequired('record'),
-    colliders: wireRequired('list'),
-    hitzones: wireOptional('list'),
+    aabb: wireRequired('record', undefined, { ref: 'GameAabb' }),
+    colliders: wireRequired('list', undefined, {
+      discriminant: 'shape',
+      variants: { capsule: 'GameColliderCapsule', box: 'GameColliderBox' },
+    }),
+    hitzones: wireOptional('list', undefined, { items: 'GameHitZone' }),
   },
   GameColliderCapsule: {
     shape: wireRequired('const', 'capsule'),
     axis: wireRequired('const', 'y'),
     center: wireRequired('vec3'),
-    radius: wireRequired('positive'),
-    height: wireRequired('positive'),
+    radius: wireRequired('positive', undefined, { unit: 'm' }),
+    height: wireRequired('positive', undefined, { unit: 'm' }),
   },
   GameColliderBox: {
     shape: wireRequired('const', 'box'),
@@ -57,8 +60,8 @@ export const GAME_NESTED_WIRES = {
     size: wireOptional('vec3'),
     min: wireOptional('vec3'),
     max: wireOptional('vec3'),
-    radius: wireOptional('positive'),
-    height: wireOptional('positive'),
+    radius: wireOptional('positive', undefined, { unit: 'm' }),
+    height: wireOptional('positive', undefined, { unit: 'm' }),
   },
   GameDamageState: {
     state: wireRequired('enum', ['intact', 'damaged', 'destroyed']),
@@ -87,14 +90,14 @@ export const GAME_NESTED_WIRES = {
     height: wireRequired('count'),
     fps: wireRequired('count'),
     format: wireRequired('const', 'rgba16f'),
-    clips: wireRequired('record'),
+    clips: wireRequired('record', undefined, { values: 'GameCrowdClip' }),
     normalScale: wireOptional('vec3'),
   },
   GameCrowdClip: {
     id: wireRequired('index'),
     startRow: wireRequired('index'),
     frameCount: wireRequired('count'),
-    durationSeconds: wireRequired('nonneg'),
+    durationSeconds: wireRequired('nonneg', undefined, { unit: 's' }),
     loop: wireRequired('enum', ['once', 'loop', 'hold_on_last_frame']),
   },
   GameNineSlice: {
@@ -106,11 +109,14 @@ export const GAME_NESTED_WIRES = {
   GameSoundVariant: {
     id: wireRequired('text'),
     file: wireRequired('text'),
-    durationSeconds: wireRequired('positive'),
+    durationSeconds: wireRequired('positive', undefined, { unit: 's' }),
     sampleRate: wireRequired('const', GAME_SOUND_SAMPLE_RATE),
     channels: wireRequired('enum', [1, 2]),
-    frames: wireRequired('count'),
-    playback: wireRequired('record'),
+    frames: wireRequired('count', undefined, { max: GAME_SOUND_MAX_FRAMES }),
+    playback: wireRequired('record', undefined, {
+      discriminant: 'kind',
+      variants: { oneshot: 'GamePlaybackOneshot', loop: 'GamePlaybackLoop' },
+    }),
     stream: wireRequired('flag'),
     codec: wireOptional('const', 'ogg'),
   },

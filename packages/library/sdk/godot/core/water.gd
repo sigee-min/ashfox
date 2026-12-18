@@ -1,31 +1,6 @@
 	var _water_by_body: Dictionary = {}
 	var _water_shader: Shader
 
-	func _water_uniforms(resolved: ResolvedWater) -> Dictionary:
-		return {
-			"uWaterAbsorbCoeff": resolved.extinctionPerMeter,
-			"uWaterShoreAbsorbCoeff": resolved.shoreExtinctionPerMeter,
-			"uWaterShallowCol": resolved.scatterAlbedo,
-			"fresnel_f0": resolved.fresnelF0,
-			"fresnel_max": resolved.fresnelMax,
-			"min_alpha": resolved.minSurfaceAlpha,
-			"ggx_roughness": resolved.ggxRoughness,
-			"toksvig_m": resolved.toksvigDistMeters,
-			"toksvig_gain": resolved.toksvigRoughnessGain,
-			"refraction": resolved.refractionStrength,
-			"caustics_strength": resolved.causticStrength,
-			"uFoamStyle": float(AshfoxWorldWire.WATER.foamStyle[2].find(resolved.foamStyle)),
-			"foam_strength": resolved.foamStrength,
-			"uFoamBandWidthM": resolved.foamBandWidthM,
-			"uFoamPersistenceS": resolved.foamPersistenceS,
-			"wave_height": resolved.waveScale,
-			"uChoppiness": resolved.choppiness,
-			"flow_speed": resolved.flowSpeedScale,
-			"clarity": resolved.clarity,
-			"god_ray_strength": resolved.godRayStrength,
-			"underwater_clarity": resolved.underwaterClarity,
-		}
-
 	func _body_material(index: int, base: Material) -> Material:
 		if _water_material is BaseMaterial3D:
 			return _water_material
@@ -48,7 +23,7 @@
 				_water_shader.code = WATER_SHADER
 			sm = ShaderMaterial.new()
 			sm.shader = _water_shader
-		var params: Dictionary = {} if bodies.is_empty() else _water_uniforms(ResolvedWater.new(bodies[index]))
+		var params: Dictionary = {} if bodies.is_empty() else ResolvedWater.new(bodies[index]).to_uniforms()
 		params.uWaterCausticOctaves = float(_tier.waterCausticOctaves)
 		if ripple != null:
 			params.ripple_map = ripple

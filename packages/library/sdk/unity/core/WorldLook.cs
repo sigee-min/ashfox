@@ -19,12 +19,7 @@
             public float[] blockLightRgb;
 
             public AshfoxAtmosphere Project() => new AshfoxAtmosphere {
-                sunElevationDeg = sun.elevationDeg, sunAzimuthDeg = sun.azimuthDeg,
-                sunKeyRgb = sun.keyRgb, skyBounceRgb = bounce.skyRgb, groundBounceRgb = bounce.groundRgb,
-                fogColor = fog.color, fogDensity = fog.density, fogHeightFalloff = fog.heightFalloff,
-                clouds = clouds, alpenglow = sky.alpenglow, mieHalo = sky.mieHalo,
-                exposureEv = exposureEv, grade = grade, valleyMist = valleyMist,
-                blockLightRgb = blockLightRgb, nightEmissiveGain = nightEmissiveGain
+                // @ashfox:look-projection
             };
         }
 

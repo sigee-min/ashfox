@@ -169,32 +169,6 @@
             bool hasSkyExp = meta != null && meta.ashfoxHasSkyExposure;
             return (meta?.hasLightBake == true ? "baked|" : "") + (lod12 ? baseName + "|lod12" : baseName + "|lod0") + (hasSkyExp ? "|skyexp:1" : "|skyexp:0");
         }
-        private static void BindWaterMaterial(ResolvedWater resolved, Material m)
-        {
-            static Vector4 Rgb(float[] v) => new Vector4(v[0], v[1], v[2], 0);
-            m.name = resolved.id + " (" + resolved.kind + ", " + resolved.preset + ")";
-            m.SetVector("_Extinction", Rgb(resolved.extinctionPerMeter));
-            m.SetVector("_ShoreExtinction", Rgb(resolved.shoreExtinctionPerMeter));
-            m.SetVector("_ScatterAlbedo", Rgb(resolved.scatterAlbedo));
-            m.SetFloat("_FresnelF0", resolved.fresnelF0);
-            m.SetFloat("_FresnelMax", resolved.fresnelMax);
-            m.SetFloat("_MinAlpha", resolved.minSurfaceAlpha);
-            m.SetFloat("_Roughness", resolved.ggxRoughness);
-            m.SetFloat("_ToksvigDistance", resolved.toksvigDistMeters);
-            m.SetFloat("_ToksvigGain", resolved.toksvigRoughnessGain);
-            m.SetFloat("_Refraction", resolved.refractionStrength);
-            m.SetFloat("_CausticsStrength", resolved.causticStrength);
-            m.SetFloat("_FoamStyle", ResolvedWater.FoamStyleIndex(resolved.foamStyle));
-            m.SetFloat("_FoamStrength", resolved.foamStrength);
-            m.SetFloat("_FoamBand", resolved.foamBandWidthM);
-            m.SetFloat("_FoamPersistence", resolved.foamPersistenceS);
-            m.SetFloat("_WaveHeight", resolved.waveScale);
-            m.SetFloat("_Choppiness", resolved.choppiness);
-            m.SetFloat("_FlowSpeed", resolved.flowSpeedScale);
-            m.SetFloat("_Clarity", resolved.clarity);
-            m.SetFloat("_GodRayStrength", resolved.godRayStrength);
-            m.SetFloat("_UnderwaterClarity", resolved.underwaterClarity);
-        }
         private Material ResolveWaterMaterialForRenderer(bool hasSkyExp, Material imported, int body)
         {
             var records = Manifest.water;
@@ -212,7 +186,7 @@
                 if (!custom && ripple != null) variant.SetTexture("_RippleMap", ripple);
                 variant.SetFloat("_HasRippleMap", variant.GetTexture("_RippleMap") != null ? 1f : 0f);
                 variant.SetFloat("_AshfoxHasSkyExposure", hasSkyExp ? 1f : 0f);
-                BindWaterMaterial(records[body], variant);
+                records[body].BindMaterial(variant);
                 _sharedChunkMaterials[key] = variant;
             }
             return variant;

@@ -48,6 +48,37 @@ const DEFAULT_WATER_FLOW_UPDATE_SPEED = 0.08 * DEFAULT_ASHFOX_SETTINGS.water.flo
 const ENCOUNTER_HEX = ENCOUNTER_SEED_MIX.toString(16).toUpperCase();
 const [ENCOUNTER_XA, ENCOUNTER_XB, ENCOUNTER_XC] = ENCOUNTER_XORSHIFT;
 
+const ENCOUNTER_INT_FIELDS: readonly (readonly [
+  unityName: string,
+  godotName: string,
+  value: number,
+])[] = [
+  ['EncounterXa', 'ASHFOX_ENCOUNTER_XA', ENCOUNTER_XA],
+  ['EncounterXb', 'ASHFOX_ENCOUNTER_XB', ENCOUNTER_XB],
+  ['EncounterXc', 'ASHFOX_ENCOUNTER_XC', ENCOUNTER_XC],
+];
+
+const VFX_PREFIX_FIELDS: readonly (readonly [
+  unityName: string,
+  godotName: string,
+  value: string,
+])[] = [
+  ['VfxElementPrefix', 'ASHFOX_VFX_ELEMENT_PREFIX', VFX_ELEMENT_MATERIAL_PREFIX],
+  ['VfxBurstPrefix', 'ASHFOX_VFX_BURST_PREFIX', VFX_BURST_MATERIAL_PREFIX],
+];
+
+const POINT_SHADOW_INT_FIELDS: readonly (readonly [
+  unityName: string,
+  godotName: string,
+  value: number,
+])[] = [
+  ['MaxCubes', 'MAX_SHADOW_LIGHTS', MAX_SHADOW_LIGHTS],
+  ['FaceSize', 'FACE_SIZE', POINT_SHADOW_MAP_SIZE],
+  ['Faces', 'FACE_COUNT', POINT_SHADOW_FACE_COUNT],
+  ['MaxAge', 'FACE_AGE', POINT_SHADOW_MAX_AGE],
+  ['FadeFrames', 'FADE_FRAMES', POINT_SHADOW_FADE_FRAMES],
+];
+
 const WETNESS_RUNTIME_FIELDS: readonly (readonly [
   unityName: string,
   godotName: string,
@@ -93,24 +124,17 @@ export const buildGodotRuntimeTuningConsts = (): string => {
     FIXTURE_WEIGHTS: Object.fromEntries(worldLightFixtures.entries()),
     WORLD_ATMO_TUNING: A,
     WEATHER_TUNING,
-    MAX_SHADOW_LIGHTS,
-    FACE_SIZE: POINT_SHADOW_MAP_SIZE,
-    FACE_COUNT: POINT_SHADOW_FACE_COUNT,
   };
   return [
     `const VFX_BLEND_MODES := { ${blendEntries} }`,
-    `const ASHFOX_VFX_ELEMENT_PREFIX := ${JSON.stringify(VFX_ELEMENT_MATERIAL_PREFIX)}`,
-    `const ASHFOX_VFX_BURST_PREFIX := ${JSON.stringify(VFX_BURST_MATERIAL_PREFIX)}`,
+    ...VFX_PREFIX_FIELDS.map(([, gdName, value]) => `const ${gdName} := ${JSON.stringify(value)}`),
     ...godotSurfaceConstants,
     `const ASHFOX_WATER_DEFAULT_FLOW_UPDATE_SPEED := ${DEFAULT_WATER_FLOW_UPDATE_SPEED}`,
     ...Object.entries(jsonConsts).map(([key, value]) => `const ${key} := ${JSON.stringify(value)}`),
+    ...POINT_SHADOW_INT_FIELDS.map(([, gdName, value]) => `const ${gdName} := ${value}`),
     `const FACE_NEAR := ${f(POINT_SHADOW_NEAR_M)}`,
-    `const FACE_AGE := ${POINT_SHADOW_MAX_AGE}`,
-    `const FADE_FRAMES := ${POINT_SHADOW_FADE_FRAMES}`,
     `const ASHFOX_ENCOUNTER_SEED_MIX: int = 0x${ENCOUNTER_HEX}`,
-    `const ASHFOX_ENCOUNTER_XA: int = ${ENCOUNTER_XA}`,
-    `const ASHFOX_ENCOUNTER_XB: int = ${ENCOUNTER_XB}`,
-    `const ASHFOX_ENCOUNTER_XC: int = ${ENCOUNTER_XC}`,
+    ...ENCOUNTER_INT_FIELDS.map(([, gdName, value]) => `const ${gdName}: int = ${value}`),
     ...WETNESS_RUNTIME_FIELDS.map(([, gdName, value]) => `const ${gdName}: float = ${f(value)}`),
   ].join('\n');
 };
@@ -162,7 +186,7 @@ const unityAtmoConstLines = (): readonly string[] => {
       (id) => `            case "${id}": return ${cFloat(computeStageEmissiveGain(id))};`,
     ),
     '            default: throw new ArgumentOutOfRangeException(nameof(stage)); } }',
-    `        public const int MaxCubes = ${MAX_SHADOW_LIGHTS}, Faces = ${POINT_SHADOW_FACE_COUNT}, FadeFrames = ${POINT_SHADOW_FADE_FRAMES}, MaxAge = ${POINT_SHADOW_MAX_AGE}, FaceSize = ${POINT_SHADOW_MAP_SIZE};`,
+    `        public const int ${POINT_SHADOW_INT_FIELDS.map(([csName, , value]) => `${csName} = ${value}`).join(', ')};`,
     `        public const float ShadowNear = ${cFloat(POINT_SHADOW_NEAR_M)}, PomFadeStartM = ${cFloat(T.pomFadeStartM)};`,
   ];
 };
@@ -182,12 +206,13 @@ export const buildUnityRuntimeTuningBlock = (
     ...WETNESS_RUNTIME_FIELDS.map(
       ([csName, , value]) => `        public const float ${csName} = ${cFloat(value)};`,
     ),
-    `        public const string VfxElementPrefix = ${JSON.stringify(VFX_ELEMENT_MATERIAL_PREFIX)};`,
-    `        public const string VfxBurstPrefix = ${JSON.stringify(VFX_BURST_MATERIAL_PREFIX)};`,
+    ...VFX_PREFIX_FIELDS.map(
+      ([csName, , value]) => `        public const string ${csName} = ${JSON.stringify(value)};`,
+    ),
     `        public const uint EncounterSeedMix = 0x${ENCOUNTER_HEX}u;`,
-    `        public const int EncounterXa = ${ENCOUNTER_XA};`,
-    `        public const int EncounterXb = ${ENCOUNTER_XB};`,
-    `        public const int EncounterXc = ${ENCOUNTER_XC};`,
+    ...ENCOUNTER_INT_FIELDS.map(
+      ([csName, , value]) => `        public const int ${csName} = ${value};`,
+    ),
     `        public const string OffhandIkGrip = ${JSON.stringify(OFFHAND_IK_GRIP_ANCHOR)};`,
     `        public static readonly string[] EquipAlignmentAnchors = { ${EQUIP_ALIGNMENT_ANCHORS.map((id) => JSON.stringify(id)).join(', ')} };`,
     '        public static readonly (string WeaponSocket, string FreeSocket, string UpperBone, string LowerBone, string HandBone, Vector3 Pole)[] OffhandIkChains =',

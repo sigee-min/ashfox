@@ -51,16 +51,18 @@
 		if err != "":
 			push_error(err)
 			return false
-		_look = {
-			"sunKeyRgb": value.sun.keyRgb, "skyBounceRgb": value.bounce.skyRgb,
-			"groundBounceRgb": value.bounce.groundRgb, "fogHeightFalloff": value.fog.heightFalloff,
-			"alpenglow": value.sky.alpenglow, "mieHalo": value.sky.mieHalo,
-			"clouds": value.clouds, "grade": value.grade,
-			"blockLightRgb": value.blockLightRgb, "nightEmissiveGain": value.nightEmissiveGain,
-			"exposureEv": value.exposureEv
-		}
-		if value.has("valleyMist"):
-			_look.valleyMist = value.valleyMist
+		_look = {}
+		for entry in AshfoxWorldWire.LOOK_PROJECTION:
+			var cur: Variant = value
+			var ok := true
+			for seg in entry[1]:
+				if typeof(cur) == TYPE_DICTIONARY and cur.has(seg):
+					cur = cur[seg]
+				else:
+					ok = false
+					break
+			if ok:
+				_look[entry[0]] = cur
 		active_time_stage = value.anchorStage
 		_anchor = {
 			"stage": active_time_stage, "ambientRgb": value.bounce.ambientRgb,

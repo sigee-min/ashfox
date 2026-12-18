@@ -1,4 +1,4 @@
-import { isWireRecord, wireRecordError, wireRequired } from './wire.ts';
+import { isWireRecord, wireRecordError, wireRequired, type WireTable } from './wire.ts';
 
 export type CameraPresetId = string;
 export const CAMERA_VIEW_KINDS = ['world_spawn', 'world_preview', 'model', 'structure'] as const;
@@ -25,22 +25,6 @@ export interface ResolvedCamera {
     readonly targetEv: number;
   };
 }
-export const CAMERA_LENS_WIRE = {
-  viewKind: wireRequired('enum', CAMERA_VIEW_KINDS),
-  preset: wireRequired('text'),
-  fov: wireRequired('positive'),
-  focus: wireRequired('enum', CAMERA_FOCUS_MODES),
-  distance: wireRequired('positive'),
-};
-export const CAMERA_EXPOSURE_WIRE = {
-  exposureEv: wireRequired('finite'),
-  evCompensation: wireRequired('finite'),
-  targetEv: wireRequired('finite'),
-};
-// Whole stops that keep exp2(EV) normal and exp2(EV) / 0.6 finite in float32.
-const checkExposureEv = (field: string, ev: number): void => {
-  if (ev < -126 || ev > 127) throw new Error(field + ' must be in [-126, 127]');
-};
 
 // Distance is packed even when tracking is active (it is the fallback).
 export const CAMERA_LENS_LIMITS = {
@@ -50,58 +34,68 @@ export const CAMERA_LENS_LIMITS = {
   maxFov: 110,
 } as const;
 
-const checkCameraBounds = (camera: Readonly<Record<string, unknown>>): void => {
-  const { minDistance, maxFinite, minFov, maxFov } = CAMERA_LENS_LIMITS;
-  const distance = Number(camera.distance);
-  if (distance < minDistance || distance > maxFinite)
-    throw new Error('camera.distance must fit positive Float32');
-  if (Number(camera.fov) < minFov || Number(camera.fov) > maxFov)
-    throw new Error(`camera.fov must be in [${minFov}, ${maxFov}]`);
-};
+export const CAMERA_LENS_WIRE = {
+  viewKind: wireRequired('enum', CAMERA_VIEW_KINDS),
+  preset: wireRequired('text'),
+  fov: wireRequired('positive', undefined, {
+    unit: 'deg',
+    min: CAMERA_LENS_LIMITS.minFov,
+    max: CAMERA_LENS_LIMITS.maxFov,
+  }),
+  focus: wireRequired('enum', CAMERA_FOCUS_MODES),
+  distance: wireRequired('positive', undefined, {
+    unit: 'm',
+    min: CAMERA_LENS_LIMITS.minDistance,
+    max: CAMERA_LENS_LIMITS.maxFinite,
+  }),
+} as const satisfies WireTable;
+
+// Whole stops that keep exp2(EV) normal and exp2(EV) / 0.6 finite in float32.
+export const CAMERA_EXPOSURE_WIRE = {
+  exposureEv: wireRequired('finite', undefined, { unit: 'ev' }),
+  evCompensation: wireRequired('finite', undefined, { unit: 'ev' }),
+  targetEv: wireRequired('finite', undefined, { unit: 'ev', min: -126, max: 127 }),
+} as const satisfies WireTable;
+
+export const CAMERA_WIRE = {
+  ...CAMERA_LENS_WIRE,
+  exposure: wireRequired('record', undefined, { ref: 'CameraExposure' }),
+} as const satisfies WireTable;
+
+export const CAMERA_WIRES = {
+  Camera: CAMERA_WIRE,
+  CameraExposure: CAMERA_EXPOSURE_WIRE,
+} as const;
+
 function assertResolvedCamera(value: unknown): asserts value is ResolvedCamera {
-  const error = wireRecordError(
-    value,
-    { ...CAMERA_LENS_WIRE, exposure: wireRequired('record') },
-    'camera',
-    true,
-  );
+  const error = wireRecordError(value, CAMERA_WIRE, 'camera', true, CAMERA_WIRES);
   if (error || !isWireRecord(value)) throw new Error(error ?? 'camera must be an object');
-  const exposure = value.exposure;
-  const exposureError = wireRecordError(exposure, CAMERA_EXPOSURE_WIRE, 'camera.exposure', true);
-  if (exposureError || !isWireRecord(exposure))
-    throw new Error(exposureError ?? 'camera.exposure must be an object');
-  checkCameraBounds(value);
-  const target = Number(exposure.targetEv);
-  if (target !== Number(exposure.exposureEv) + Number(exposure.evCompensation))
+  const exposure = value.exposure as Readonly<Record<string, unknown>>;
+  if (Number(exposure.targetEv) !== Number(exposure.exposureEv) + Number(exposure.evCompensation)) {
     throw new Error('camera.exposure targetEv must equal exposureEv plus evCompensation');
-  checkExposureEv('camera.exposure.targetEv', target);
+  }
 }
+
 /** Closed reader shared by compilation and the world wire schema. */
 export const readResolvedCamera = (value: unknown): ResolvedCamera => {
   assertResolvedCamera(value);
   return value;
 };
-const CAMERA_INPUT_WIRE = {
+
+const CAMERA_INPUT_WIRE: WireTable = {
   preset: CAMERA_LENS_WIRE.preset,
   fov: CAMERA_LENS_WIRE.fov,
   focus: CAMERA_LENS_WIRE.focus,
   distance: CAMERA_LENS_WIRE.distance,
-  ev_compensation: CAMERA_EXPOSURE_WIRE.evCompensation,
+  ev_compensation: wireRequired('finite', undefined, { unit: 'ev', min: -126, max: 127 }),
 };
+
 export const unknownCameraField = (key: string): string => 'Unknown camera field "' + key + '"';
+
 /** Validates one authored field with the same rules as resolved camera records. */
 export const cameraFieldError = (key: string, value: unknown): string | null => {
   if (!Object.hasOwn(CAMERA_INPUT_WIRE, key)) return unknownCameraField(key);
-  const rule = CAMERA_INPUT_WIRE[key as keyof typeof CAMERA_INPUT_WIRE];
-  const error = wireRecordError({ [key]: value }, { [key]: rule }, 'camera', true);
-  if (error) return error;
-  try {
-    if (key === 'ev_compensation') checkExposureEv('camera.ev_compensation', Number(value));
-    checkCameraBounds({ [key]: value });
-  } catch (err) {
-    return String(err);
-  }
-  return null;
+  return wireRecordError({ [key]: value }, { [key]: CAMERA_INPUT_WIRE[key]! }, 'camera', true);
 };
 
 function assertCameraOverrides(value: unknown): asserts value is CameraOverrides {

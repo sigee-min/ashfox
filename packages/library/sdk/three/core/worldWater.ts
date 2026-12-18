@@ -3,21 +3,17 @@ import * as THREE from 'three';
 import { type AtmoTuningSpec, WORLD_ATMO_TUNING } from '../../spec/atmo';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
 import {
+  WATER_FOAM_STYLES,
   WORLD_WATER_DEFAULT_SETTINGS,
   WORLD_WATER_TUNING,
   type WaterFoamStyle,
   type WaterTuningSpec,
 } from '../../spec/water';
-import type { ResolvedWater } from '../../spec/worldManifest';
+import { WORLD_WATER_WIRE, type ResolvedWater } from '../../spec/worldManifest';
 import { threeAdapter } from './adapter';
 import type { AshfoxExportedWaterConfig } from './worldTypes';
 
-const FOAM_STYLE_CODE: Readonly<Record<WaterFoamStyle, number>> = {
-  none: 0,
-  contact: 1,
-  surf: 2,
-  rapids: 3,
-};
+const foamStyleCode = (style: WaterFoamStyle): number => WATER_FOAM_STYLES.indexOf(style);
 const DEFAULT_FOAM_PERSISTENCE_S = 1.8;
 const DEFAULT_CHOPPINESS = 0.35;
 
@@ -107,51 +103,37 @@ export function applyWaterUniformConfig(
   worldFlowSpeed?: number,
 ): void {
   const d = WORLD_WATER_DEFAULT_SETTINGS;
-  uniforms.uMotionSpeed!.value = worldFlowSpeed ?? cfg?.flowSpeed ?? d.flowSpeed;
-  uniforms.uFlowSpeed!.value =
-    (worldFlowSpeed ?? cfg?.flowSpeed ?? d.flowSpeed) * (resolved ? resolved.flowSpeedScale : 1);
-  uniforms.uClarity!.value = resolved ? resolved.clarity : d.clarity;
-  uniforms.uWaveHeight!.value = resolved ? resolved.waveScale : d.waveHeight;
-  uniforms.uRefraction!.value = resolved ? resolved.refractionStrength : d.refraction;
-  uniforms.uFoamStrength!.value = resolved ? resolved.foamStrength : d.foamStrength;
-  uniforms.uFoamStyle!.value = resolved
-    ? FOAM_STYLE_CODE[resolved.foamStyle]
-    : FOAM_STYLE_CODE.contact;
-  uniforms.uFoamBandWidthM!.value = resolved
-    ? resolved.foamBandWidthM
-    : WORLD_WATER_TUNING.contactFoamDepthM;
-  uniforms.uFoamPersistenceS!.value = resolved
-    ? resolved.foamPersistenceS
-    : DEFAULT_FOAM_PERSISTENCE_S;
-  uniforms.uChoppiness!.value = resolved ? resolved.choppiness : DEFAULT_CHOPPINESS;
+  const baseFlow = worldFlowSpeed ?? cfg?.flowSpeed ?? d.flowSpeed;
+  uniforms.uMotionSpeed!.value = baseFlow;
+  uniforms.uFlowSpeed!.value = baseFlow * (resolved ? resolved.flowSpeedScale : 1);
   if (resolved) {
-    (uniforms.uWaterAbsorbCoeff!.value as THREE.Vector3).set(
-      resolved.extinctionPerMeter[0],
-      resolved.extinctionPerMeter[1],
-      resolved.extinctionPerMeter[2],
-    );
-    (uniforms.uWaterShoreAbsorbCoeff!.value as THREE.Vector3).fromArray(
-      resolved.shoreExtinctionPerMeter,
-    );
-    (uniforms.uWaterShallowCol!.value as THREE.Vector3).set(
-      resolved.scatterAlbedo[0],
-      resolved.scatterAlbedo[1],
-      resolved.scatterAlbedo[2],
-    );
+    for (const [key, rule] of Object.entries(WORLD_WATER_WIRE)) {
+      const target = rule.binding?.three;
+      if (!target) continue;
+      const val = Object.getOwnPropertyDescriptor(resolved, key)?.value;
+      if (rule.kind === 'vec3' && Array.isArray(val)) {
+        (uniforms[target]!.value as THREE.Vector3).fromArray(val);
+      } else if (rule.kind === 'enum' && Array.isArray(rule.value) && typeof val === 'string') {
+        uniforms[target]!.value = rule.value.indexOf(val);
+      } else if (typeof val === 'number') {
+        uniforms[target]!.value = val;
+      }
+    }
+    return;
   }
-  uniforms.uCausticsStrength!.value = resolved ? resolved.causticStrength : d.causticsStrength;
+  uniforms.uClarity!.value = d.clarity;
+  uniforms.uWaveHeight!.value = d.waveHeight;
+  uniforms.uRefraction!.value = d.refraction;
+  uniforms.uFoamStrength!.value = d.foamStrength;
+  uniforms.uFoamStyle!.value = foamStyleCode('contact');
+  uniforms.uFoamBandWidthM!.value = WORLD_WATER_TUNING.contactFoamDepthM;
+  uniforms.uFoamPersistenceS!.value = DEFAULT_FOAM_PERSISTENCE_S;
+  uniforms.uChoppiness!.value = DEFAULT_CHOPPINESS;
+  uniforms.uCausticsStrength!.value = d.causticsStrength;
   uniforms.uGodRayStrength!.value =
-    typeof resolved?.godRayStrength === 'number'
-      ? resolved.godRayStrength
-      : typeof cfg?.godRayStrength === 'number'
-        ? cfg.godRayStrength
-        : d.godRayStrength;
+    typeof cfg?.godRayStrength === 'number' ? cfg.godRayStrength : d.godRayStrength;
   uniforms.uUnderwaterClarity!.value =
-    typeof resolved?.underwaterClarity === 'number'
-      ? resolved.underwaterClarity
-      : typeof cfg?.underwaterClarity === 'number'
-        ? cfg.underwaterClarity
-        : d.underwaterClarity;
+    typeof cfg?.underwaterClarity === 'number' ? cfg.underwaterClarity : d.underwaterClarity;
 }
 
 function buildWorldWaterFragmentShader(opts?: WaterShaderOptions): string {
@@ -187,7 +169,7 @@ export function createAshfoxWaterMaterial(
       uWaveHeight: { value: d.waveHeight },
       uRefraction: { value: d.refraction },
       uFoamStrength: { value: d.foamStrength },
-      uFoamStyle: { value: FOAM_STYLE_CODE.contact },
+      uFoamStyle: { value: foamStyleCode('contact') },
       uFoamBandWidthM: { value: WORLD_WATER_TUNING.contactFoamDepthM },
       uFoamPersistenceS: { value: DEFAULT_FOAM_PERSISTENCE_S },
       uChoppiness: { value: DEFAULT_CHOPPINESS },

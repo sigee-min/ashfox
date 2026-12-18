@@ -1,25 +1,17 @@
 	static func _ambient_error(life: Dictionary) -> String:
 		var presets: Dictionary = life.get("ambientPresets", {})
 		for key in presets:
-			var err := _record_error(presets[key], AMBIENT_PRESET, "worldState.life.ambientPresets." + key, true)
-			if err != "":
-				return err
 			var row: Dictionary = presets[key]
 			if not AMBIENT_RULES.has(key) or row.has("initSpeedY") or row.has("spreadSpeed") or row.has("requiresRadius") or row.has("condition"):
 				if not row.has("initSpeedY") or not row.has("spreadSpeed") or not row.has("requiresRadius"):
 					return "worldState.life.ambientPresets incomplete effect " + key
 		for i in range(life.ambientEmitters.size()):
-			var item = life.ambientEmitters[i]
+			var item: Dictionary = life.ambientEmitters[i]
 			var label := "worldState.life.ambientEmitters[%d]" % i
-			var err := _record_error(item, AMBIENT_EMITTER, label, true)
-			if err != "":
-				return err
-			if not presets.has(item.preset) or item.stageMask > 15:
-				return label + " requires a resolved preset and stageMask in 1..15"
+			if not presets.has(item.preset):
+				return label + " requires a resolved preset"
 			var effect: Dictionary = presets[item.preset]
-			var needs_radius: bool = effect.get("requiresRadius", false)
-			if not effect.has("requiresRadius"):
-				needs_radius = AMBIENT_RULES[item.preset].requiresRadius
+			var needs_radius: bool = effect.get("requiresRadius", AMBIENT_RULES[item.preset].requiresRadius if AMBIENT_RULES.has(item.preset) else false)
 			if needs_radius != item.has("radius") or (needs_radius and item.shape != "point"):
 				return label + " invalid preset radius or shape"
 			if item.shape == "point":
@@ -40,18 +32,13 @@
 			return "worldState.weatherPresets must be a list"
 		var rows: Array = state.weatherPresets
 		for i in range(rows.size()):
-			var err := _record_error(rows[i], WEATHER_PRESET, "worldState.weatherPresets[%d]" % i, false)
+			var err := _record_error(rows[i], SCHEMAS["WeatherPreset"], "worldState.weatherPresets[%d]" % i, false)
 			if err != "":
 				return err
 			var row: Dictionary = rows[i]
 			if row.has("response"):
 				var r: Dictionary = row.response
 				var label := "worldState.weatherPresets[%d].response" % i
-				err = _record_error(r, WEATHER_RESPONSE_FIELDS, label, false)
-				if err != "":
-					return err
-				if r.size() != 3 or not r.has("impact") or r.wetness > 1 or r.cloud > 1:
-					return label + " invalid response"
 				var effect = row.get("precipPreset")
 				if effect == null and r.impact != null:
 					return label + " impact requires precipitation"
@@ -62,6 +49,6 @@
 					if typeof(life) != TYPE_DICTIONARY or typeof(life.get("ambientPresets")) != TYPE_DICTIONARY:
 						return label + " missing effects"
 					var presets: Dictionary = life.ambientPresets
-					if not presets.has(effect) or (r.impact != null and (typeof(r.impact) != TYPE_STRING or r.impact == "" or not presets.has(r.impact))):
+					if not presets.has(effect) or (r.impact != null and not presets.has(r.impact)):
 						return label + " unresolved effect"
 		return ""

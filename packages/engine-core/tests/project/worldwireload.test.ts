@@ -4,6 +4,13 @@ import { setImmediate as nextTurn } from 'node:timers/promises';
 import * as THREE from 'three';
 import { POM_BOUNDS_ATTRIBUTE } from '../../../library/sdk/spec/surface';
 import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../../library/sdk/spec/look';
+import { WORLD_ATMOSPHERE_WIRE } from '../../../library/sdk/spec/lookWire';
+import { WORLD_WATER_WIRE } from '../../../library/sdk/spec/waterWire';
+import { wireRegistryError, wireRequired, type WireRegistry } from '../../../library/sdk/spec/wire';
+import {
+  PORTABLE_WIRE_SCHEMAS,
+  assertValidPortableWireSchemas,
+} from '../../../library/sdk/spec/wireRegistry';
 import {
   createAshfoxRuntime,
   getWorldLighting,
@@ -706,7 +713,96 @@ const testScheduledCommits = async (): Promise<void> => {
   }
 };
 
+const testPortableWireSchemaRegistry = (): void => {
+  assertValidPortableWireSchemas();
+  for (const engine of ['three', 'godot', 'unity'] as const) {
+    const seen = new Set<string>();
+    for (const [key, rule] of Object.entries(WORLD_WATER_WIRE)) {
+      const target = rule.binding?.[engine];
+      if (!target) continue;
+      assert.ok(!seen.has(target), `duplicate ${engine} water binding ${target} on ${key}`);
+      seen.add(target);
+    }
+    assert.ok(seen.size >= 14, `expected water bindings for ${engine}`);
+  }
+  for (const [dest, rule] of Object.entries(WORLD_ATMOSPHERE_WIRE)) {
+    assert.ok(rule.fromLook && rule.fromLook.length > 0, `atmosphere.${dest} missing fromLook`);
+    let table: WireRegistry[string] = PORTABLE_WIRE_SCHEMAS.ResolvedLook;
+    for (let i = 0; i < rule.fromLook.length; i += 1) {
+      const seg = rule.fromLook[i]!;
+      assert.ok(Object.hasOwn(table, seg), `atmosphere.${dest} fromLook segment ${seg} missing`);
+      if (i + 1 < rule.fromLook.length) {
+        const ref = table[seg]!.ref;
+        assert.ok(ref && Object.hasOwn(PORTABLE_WIRE_SCHEMAS, ref), `missing ref for ${seg}`);
+        table = PORTABLE_WIRE_SCHEMAS[ref as keyof typeof PORTABLE_WIRE_SCHEMAS];
+      }
+    }
+  }
+  const invalidRegistries: readonly (readonly [string, WireRegistry, RegExp])[] = [
+    [
+      'bounds on text',
+      { Bad: { name: wireRequired('text', undefined, { max: 10 }) } },
+      /numeric bounds/,
+    ],
+    [
+      'inverted bounds',
+      { Bad: { n: wireRequired('finite', undefined, { min: 5, max: 1 }) } },
+      /exceeds max/,
+    ],
+    [
+      'dangling ref',
+      { Bad: { child: wireRequired('record', undefined, { ref: 'Missing' }) } },
+      /not found/,
+    ],
+    [
+      'dangling items',
+      { Bad: { list: wireRequired('list', undefined, { items: 'Missing' }) } },
+      /not found/,
+    ],
+    [
+      'dangling values',
+      { Bad: { map: wireRequired('record', undefined, { values: 'Missing' }) } },
+      /not found/,
+    ],
+    [
+      'ref on list',
+      { Bad: { x: wireRequired('list', undefined, { ref: 'Bad' }) } },
+      /ref requires/,
+    ],
+    [
+      'items on record',
+      { Bad: { x: wireRequired('record', undefined, { items: 'Bad' }) } },
+      /items requires/,
+    ],
+    [
+      'nonEmpty on text',
+      { Bad: { x: wireRequired('text', undefined, { nonEmpty: true }) } },
+      /list constraints/,
+    ],
+    ['empty enum', { Bad: { x: wireRequired('enum', []) } }, /enum rule/],
+    [
+      'unpaired discriminant',
+      { Bad: { x: wireRequired('record', undefined, { discriminant: 'kind' }) } },
+      /paired/,
+    ],
+    [
+      'dangling variant',
+      {
+        Bad: {
+          x: wireRequired('record', undefined, { discriminant: 'k', variants: { a: 'Nope' } }),
+        },
+      },
+      /variant 'a'/,
+    ],
+  ];
+  for (const [label, reg, pattern] of invalidRegistries) {
+    const err = wireRegistryError(reg);
+    assert.ok(err !== null && pattern.test(err), `${label}: got ${String(err)}`);
+  }
+};
+
 const run = async (): Promise<void> => {
+  testPortableWireSchemaRegistry();
   await testInitialQuality();
   await testThreeSdkRejects();
   await testFetchManifestRejects();

@@ -19,7 +19,7 @@ const unity = generateRuntimeSdk('unity@v6')
 assert.ok(unity.includes(JSON.stringify(JSON.stringify(tuning))));
 assert.match(unity, /Mathf.Sqrt\(area \/ tuning.volumeAreaM2\)/);
 assert.match(unity, /Mathf.FloorToInt\(Mathf.Clamp\(demand, 1f, cap\) \+ 0.5f\)/);
-assert.match(unity, /RecordError\(list\[i\], WeatherPreset,/);
+assert.match(unity, /RecordError\(list\[i\], Schemas\["WeatherPreset"\],/);
 assert.match(runtime, /err = _weather_error\(state\)/);
 assert.match(
   runtime,

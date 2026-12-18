@@ -13,7 +13,7 @@ import {
   wireRequired,
   type WireTable,
 } from './wire.ts';
-import { checkWireRecord, failWorldWire } from './worldWire.ts';
+import { failWorldWire } from './worldWire.ts';
 
 /** Closed key set of one `worldState.life.ambientPresets[id]` entry. */
 export const WORLD_AMBIENT_PRESET_WIRE = {
@@ -50,21 +50,40 @@ export const WORLD_AMBIENT_EMITTER_WIRE = {
   rateScale: wireRequired('positive'),
   seed: wireRequired('text'),
   radius: wireOptional('positive'),
-  stageMask: wireRequired('count'),
+  stageMask: wireRequired('count', undefined, { max: 15 }),
   lightRef: wireOptional('text'),
 } as const satisfies WireTable;
 
-const checkAmbientEmitter = (raw: unknown, index: number, presets: unknown): void => {
+export const WORLD_WEATHER_RESPONSE_WIRE = {
+  wetness: wireRequired('nonneg', undefined, { max: 1 }),
+  cloud: wireRequired('nonneg', undefined, { max: 1 }),
+  impact: wireRequired('text', undefined, { nullable: true }),
+} as const satisfies WireTable;
+
+export const WORLD_WEATHER_PRESET_WIRE = {
+  response: wireOptional('record', undefined, { ref: 'WeatherResponse' }),
+  precipKind: wireRequired('enum', WORLD_PRECIP_KINDS),
+} as const satisfies WireTable;
+
+export const WORLD_AMBIENT_WIRES = {
+  AmbientPreset: WORLD_AMBIENT_PRESET_WIRE,
+  AmbientEmitter: WORLD_AMBIENT_EMITTER_WIRE,
+  WeatherResponse: WORLD_WEATHER_RESPONSE_WIRE,
+  WeatherPreset: WORLD_WEATHER_PRESET_WIRE,
+} as const;
+
+const checkAmbientEmitterSemantics = (
+  rec: Readonly<Record<string, unknown>>,
+  index: number,
+  presets: unknown,
+): void => {
   const label = `worldState.life.ambientEmitters[${index}]`;
-  const rec = checkWireRecord(raw, WORLD_AMBIENT_EMITTER_WIRE, label, true);
-  if (Number(rec.stageMask) > 15) failWorldWire(`${label}.stageMask must be in 1..15`);
   const id = String(rec.preset);
   const preset = isWireRecord(presets) && Object.hasOwn(presets, id) ? presets[id] : undefined;
-  if (
-    isWireRecord(preset)
-      ? (preset.requiresRadius ?? effectRules[id]?.requiresRadius)
-      : effectRules[id]?.requiresRadius
-  ) {
+  const needsRadius = isWireRecord(preset)
+    ? (preset.requiresRadius ?? effectRules[id]?.requiresRadius)
+    : effectRules[id]?.requiresRadius;
+  if (needsRadius) {
     if (rec.shape !== 'point' || !('radius' in rec))
       failWorldWire(label + ' preset requires point shape and radius');
   } else if ('radius' in rec) {
@@ -88,10 +107,14 @@ const checkAmbientEmitter = (raw: unknown, index: number, presets: unknown): voi
   }
 };
 
-const checkLifeAmbientPresets = (
-  life: Readonly<Record<string, unknown>>,
-  usedPresets: ReadonlySet<string>,
-): void => {
+/** Validates cross-field ambient emitter/preset semantics after schema traversal. */
+export const checkLifeAmbientEmitters = (life: Readonly<Record<string, unknown>>): void => {
+  const emitters = life.ambientEmitters as readonly Readonly<Record<string, unknown>>[];
+  const usedPresets = new Set<string>();
+  emitters.forEach((entry, index) => {
+    checkAmbientEmitterSemantics(entry, index, life.ambientPresets);
+    usedPresets.add(String(entry.preset));
+  });
   const raw = life.ambientPresets;
   if (raw === undefined) {
     if (usedPresets.size > 0) {
@@ -99,25 +122,17 @@ const checkLifeAmbientPresets = (
     }
     return;
   }
-  if (!isWireRecord(raw)) failWorldWire('worldState.life.ambientPresets must be an object');
-  const presets = raw as Readonly<Record<string, unknown>>;
-  for (const key of Object.keys(presets)) {
-    const row = checkWireRecord(
-      presets[key],
-      WORLD_AMBIENT_PRESET_WIRE,
-      `worldState.life.ambientPresets.${key}`,
-      true,
-    );
+  const presets = raw as Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+  for (const [key, row] of Object.entries(presets)) {
     if (
       !Object.hasOwn(effectRules, key) ||
       ['condition', 'initSpeedY', 'spreadSpeed', 'requiresRadius'].some((k) => k in row)
     ) {
-      if (!('requiresRadius' in row && 'initSpeedY' in row && 'spreadSpeed' in row))
+      if (!('requiresRadius' in row && 'initSpeedY' in row && 'spreadSpeed' in row)) {
         failWorldWire(
-          'worldState.life.ambientPresets.' +
-            key +
-            ' is not a known preset id or a complete effect',
+          `worldState.life.ambientPresets.${key} is not a known preset id or a complete effect`,
         );
+      }
     }
   }
   for (const preset of usedPresets) {
@@ -126,45 +141,15 @@ const checkLifeAmbientPresets = (
     }
   }
 };
-export const checkLifeAmbientEmitters = (life: Readonly<Record<string, unknown>>): void => {
-  if (!Array.isArray(life.ambientEmitters)) {
-    failWorldWire('worldState.life.ambientEmitters must be a list');
-  }
-  const usedPresets = new Set<string>();
-  (life.ambientEmitters as readonly unknown[]).forEach((entry, index) => {
-    checkAmbientEmitter(entry, index, life.ambientPresets);
-    usedPresets.add(String((entry as Readonly<Record<string, unknown>>).preset));
-  });
-  checkLifeAmbientPresets(life, usedPresets);
-};
 
-export const WORLD_WEATHER_RESPONSE_WIRE = {
-  wetness: wireRequired('nonneg'),
-  cloud: wireRequired('nonneg'),
-} as const satisfies WireTable;
-
-export const WORLD_WEATHER_PRESET_WIRE = {
-  response: wireOptional('record'),
-  precipKind: wireRequired('enum', WORLD_PRECIP_KINDS),
-} as const satisfies WireTable;
-
-function checkResponse(
+function checkResponseSemantics(
   row: Readonly<Record<string, unknown>>,
   index: number,
   presets: unknown,
 ): void {
   if (!isWireRecord(row.response)) return;
-  const label = 'worldState.weatherPresets[' + index + '].response';
+  const label = `worldState.weatherPresets[${index}].response`;
   const r = row.response;
-  const error = wireRecordError(r, WORLD_WEATHER_RESPONSE_WIRE, label, false);
-  if (error) failWorldWire(error);
-  if (
-    Object.keys(r).length !== 3 ||
-    !Object.hasOwn(r, 'impact') ||
-    Number(r.wetness) > 1 ||
-    Number(r.cloud) > 1
-  )
-    failWorldWire(label + ' invalid response');
   if (row.precipPreset == null) {
     if (r.impact !== null) failWorldWire(label + ' impact requires precipitation');
     return;
@@ -189,8 +174,9 @@ export function checkWorldWeather(state: unknown): void {
       WORLD_WEATHER_PRESET_WIRE,
       `worldState.weatherPresets[${index}]`,
       false,
+      WORLD_AMBIENT_WIRES,
     );
     if (error) throw new TypeError(`World manifest: ${error}`);
-    if (isWireRecord(row)) checkResponse(row, index, presets);
+    if (isWireRecord(row)) checkResponseSemantics(row, index, presets);
   });
 }

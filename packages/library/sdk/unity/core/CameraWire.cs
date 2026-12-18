@@ -16,8 +16,6 @@
             }
         }
 
-        // @ashfox:camera-rules
-
         private ResolvedCamera(Dictionary<string, object> lens)
         {
             viewKind = (string)lens["viewKind"];
@@ -28,53 +26,35 @@
             exposure = new Exposure((Dictionary<string, object>)lens["exposure"]);
         }
 
-        private static string ExposureError(Dictionary<string, object> e)
+        private static string ExposureTargetError(Dictionary<string, object> lens)
         {
-            double target = (double)e["targetEv"];
-            if (target != (double)e["exposureEv"] + (double)e["evCompensation"])
-                return "camera.exposure invalid targetEv";
-            if (target < -126 || target > 127) return "camera.exposure.targetEv out of bounds";
-            return null;
+            var e = (Dictionary<string, object>)lens["exposure"];
+            return (double)e["targetEv"] != (double)e["exposureEv"] + (double)e["evCompensation"]
+                ? "camera.exposure invalid targetEv" : null;
         }
 
-        private static string Error(object raw)
-        {
-            var err = AshfoxWorldWire.RecordError(raw, Lens, "camera", true);
-            if (err != null) return err;
-            var lens = (Dictionary<string, object>)raw;
-            err = AshfoxWorldWire.RecordError(lens["exposure"], Meter, "camera.exposure", true);
-            if (err != null) return err;
-            double d = (double)lens["distance"], angle = (double)lens["fov"];
-            if (d < Limits.minDistance || d > Limits.maxFinite) return "camera.distance out of bounds";
-            if (angle < Limits.minFov || angle > Limits.maxFov) return "camera.fov out of bounds";
-            return ExposureError((Dictionary<string, object>)lens["exposure"]);
-        }
+        private static string Error(object raw) =>
+            AshfoxWorldWire.RecordError(raw, AshfoxWorldWire.Schemas["Camera"], "camera", true) ??
+            ExposureTargetError((Dictionary<string, object>)raw);
 
         internal static string ManifestError(Dictionary<string, object> doc)
         {
             if (doc.TryGetValue("cameraSpawn", out var raw))
             {
-                var err = AshfoxWorldWire.RecordError(raw, Spawn, "cameraSpawn", true);
-                if (err != null) return err;
                 var spawn = (Dictionary<string, object>)raw;
-                err = Error(spawn["camera"]);
-                if (err != null) return err;
                 var lens = (Dictionary<string, object>)spawn["camera"];
+                var err = ExposureTargetError(lens);
+                if (err != null) return err;
                 if ((string)lens["viewKind"] != "world_spawn" || (double)spawn["fovDeg"] != (double)lens["fov"])
                     return "cameraSpawn must match world_spawn camera";
             }
             if (!doc.TryGetValue("previews", out var previews)) return null;
-            var names = new HashSet<string>();
-            foreach (var item in (List<object>)previews)
+            foreach (Dictionary<string, object> preview in (List<object>)previews)
             {
-                var err = AshfoxWorldWire.RecordError(item, Preview, "preview", true);
+                var lens = (Dictionary<string, object>)preview["camera"];
+                var err = ExposureTargetError(lens);
                 if (err != null) return err;
-                var preview = (Dictionary<string, object>)item;
-                if (!names.Add((string)preview["name"])) return "Duplicate world preview name";
-                err = Error(preview["camera"]);
-                if (err != null) return err;
-                if ((string)((Dictionary<string, object>)preview["camera"])["viewKind"] != "world_preview")
-                    return "preview requires world_preview camera";
+                if ((string)lens["viewKind"] != "world_preview") return "preview requires world_preview camera";
             }
             return null;
         }

@@ -21,7 +21,13 @@ import { POINT_SHADOW_MAP_SIZE } from '../../../../library/sdk/spec/pointShadows
 import { WORLD_FACE_EDGE, WORLD_LIGHT_BAKE } from '../../../../library/sdk/spec/worldManifest';
 import { WORLD_WATER_TUNING, formatShaderFloat } from '../../settings';
 import { MAX_SHADOW_LIGHTS, buildUnityRuntimeTuningBlock } from '../nativeTuning';
-import { buildUnityWire, extractMarkedSection, injectRequiredMarkers } from '../worldWire';
+import {
+  buildUnityLookProjection,
+  buildUnityWire,
+  extractMarkedSection,
+  injectRequiredMarker,
+  injectRequiredMarkers,
+} from '../worldWire';
 
 const unityFile = (fileName: string, content: string): GeneratedSdkFile =>
   Object.freeze({ target: 'unity', fileName, content });
@@ -152,7 +158,12 @@ const composeWorldAdapter = (major: SdkMajor<'unity'>, source: string): string =
     readSdkAdapterFile('unity', major, 'PointPool.cs'),
     readSdkCoreFile('unity', 'PointSchedule.cs'),
     readSdkCoreFile('unity', 'PointLights.cs'),
-    readSdkCoreFile('unity', 'WorldLook.cs'),
+    injectRequiredMarker(
+      readSdkCoreFile('unity', 'WorldLook.cs'),
+      '                // @ashfox:look-projection',
+      buildUnityLookProjection(),
+      'WorldLook.cs',
+    ),
     readSdkCoreFile('unity', 'Ambience.cs'),
     readSdkCoreFile('unity', 'AmbientFrame.cs').replace(
       '// @ashfox:weather',

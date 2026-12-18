@@ -15,15 +15,21 @@
 import { isWorldTimeStage } from './timeStages.ts';
 import { isLifeName, worldModelBindings } from './lifeModels.ts';
 import type { AmbientPresetId } from './ambient.ts';
-import { checkWorldWeather, checkLifeAmbientEmitters } from './ambientWire.ts';
+import { WORLD_AMBIENT_WIRES, checkLifeAmbientEmitters, checkWorldWeather } from './ambientWire.ts';
 import { type WorldAmbienceWire } from './ambience.ts';
-import { checkWorldAmbience } from './ambienceWire.ts';
-import { readResolvedCamera, type ResolvedCamera } from './camera.ts';
+import { WORLD_AMBIENCE_WIRES, checkWorldAmbience } from './ambienceWire.ts';
+import { CAMERA_WIRES, type ResolvedCamera } from './camera.ts';
 import type { ResolvedLook } from './look.ts';
-import { checkWorldAtmosphere, readLookHex } from './lookWire.ts';
-import { isWireRecord, wireOptional, wireRequired, type WireTable } from './wire.ts';
+import { LOOK_WIRES, readLookHex } from './lookWire.ts';
+import {
+  isWireRecord,
+  wireOptional,
+  wireRequired,
+  type WireRegistry,
+  type WireTable,
+} from './wire.ts';
 import { checkWireRecord, failWorldWire } from './worldWire.ts';
-import { checkWorldWater, type ResolvedWater } from './waterWire.ts';
+import { WORLD_WATER_WIRE, type ResolvedWater } from './waterWire.ts';
 
 export { WORLD_WATER_WIRE, type ResolvedWater } from './waterWire.ts';
 
@@ -125,17 +131,17 @@ export const WORLD_MANIFEST_WIRE = {
   streaming: wireOptional('flag'),
   edge: wireOptional('text'),
   playableBounds: wireOptional('record'),
-  cameraSpawn: wireOptional('record'),
-  previews: wireOptional('list'),
-  size: wireRequired('positive'),
-  chunkSize: wireRequired('positive'),
+  cameraSpawn: wireOptional('record', undefined, { ref: 'CameraSpawn' }),
+  previews: wireOptional('list', undefined, { items: 'CameraPreview', uniqueBy: 'name' }),
+  size: wireRequired('positive', undefined, { unit: 'm' }),
+  chunkSize: wireRequired('positive', undefined, { unit: 'm' }),
   chunksPerAxis: wireRequired('count'),
-  seaLevel: wireRequired('finite'),
-  oceanFloor: wireOptional('finite'),
-  heightMin: wireRequired('finite'),
-  heightMax: wireRequired('finite'),
-  atmosphere: wireOptional('record'),
-  ambience: wireOptional('record'),
+  seaLevel: wireRequired('finite', undefined, { unit: 'm' }),
+  oceanFloor: wireOptional('finite', undefined, { unit: 'm' }),
+  heightMin: wireRequired('finite', undefined, { unit: 'm' }),
+  heightMax: wireRequired('finite', undefined, { unit: 'm' }),
+  atmosphere: wireOptional('record', undefined, { ref: 'WorldAtmosphere' }),
+  ambience: wireOptional('record', undefined, { ref: 'Ambience' }),
   worldState: wireOptional('record'),
   regions: wireOptional('list'),
   settlements: wireOptional('list'),
@@ -144,7 +150,7 @@ export const WORLD_MANIFEST_WIRE = {
   caves: wireOptional('list'),
   waterfalls: wireOptional('list'),
   lakes: wireOptional('list'),
-  water: wireOptional('list'),
+  water: wireOptional('list', undefined, { items: 'Water', uniqueBy: 'id' }),
   waterFlowSpeed: wireOptional('nonneg'),
   crossings: wireOptional('list'),
   bridges: wireOptional('list'),
@@ -153,10 +159,10 @@ export const WORLD_MANIFEST_WIRE = {
   zones: wireOptional('list'),
   navGraph: wireOptional('record'),
   horizonFile: wireOptional('text'),
-  heightBin: wireRequired('record'),
+  heightBin: wireRequired('record', undefined, { ref: 'HeightBin' }),
   textureFiles: wireOptional('texts'),
   canopyFile: wireOptional('text'),
-  chunks: wireRequired('list'),
+  chunks: wireRequired('list', undefined, { items: 'Chunk', open: true }),
 } as const satisfies WireTable;
 
 /** Closed key set of `heightBin`, the decode contract of every chunk `.height.bin`. */
@@ -308,10 +314,30 @@ const checkWorldGrid = (doc: Readonly<Record<string, unknown>>): void => {
   if (Number(doc.heightMax) < Number(doc.heightMin)) failWorldWire('heightMax is below heightMin');
 };
 
-const checkWorldChunks = (chunks: readonly unknown[], perAxis: number): void => {
+/** Open key set of one point-light entry (`nightLights`/`interiorLights`/`subterraneanLights`). */
+export const WORLD_LIGHT_BOX_WIRE = {
+  min: wireRequired('vec3'),
+  max: wireRequired('vec3'),
+} as const satisfies WireTable;
+
+export const WORLD_LIGHT_WIRE = {
+  fixture: wireRequired('text'),
+  position: wireRequired('vec3'),
+  color: wireRequired('text'),
+  radius: wireRequired('finite', undefined, { unit: 'm' }),
+  intensity: wireRequired('finite'),
+  flicker: wireOptional('finite'),
+  id: wireOptional('text'),
+  sourceKind: wireOptional('text'),
+  enclosure: wireOptional('record', undefined, { ref: 'WorldLightBox', open: true }),
+} as const satisfies WireTable;
+
+const checkWorldChunks = (
+  chunks: readonly Readonly<Record<string, unknown>>[],
+  perAxis: number,
+): void => {
   const seen = new Set<number>();
-  chunks.forEach((chunk, i) => {
-    const c = checkWireRecord(chunk, WORLD_CHUNK_WIRE, `chunks[${i}]`, false);
+  chunks.forEach((c, i) => {
     const cx = Number(c.cx);
     const cz = Number(c.cz);
     if (cx >= perAxis || cz >= perAxis)
@@ -353,8 +379,8 @@ const checkResidentModels = (listed: unknown): readonly string[] => {
 
 /** Closed key set of `worldState.life`; rejects retired fields such as legacy sound zones. */
 export const WORLD_LIFE_WIRE = {
-  ambientPresets: wireOptional('record'),
-  ambientEmitters: wireRequired('list'),
+  ambientPresets: wireOptional('record', undefined, { values: 'AmbientPreset' }),
+  ambientEmitters: wireRequired('list', undefined, { items: 'AmbientEmitter' }),
   residentModels: wireRequired('list'),
   residents: wireOptional('list'),
   animals: wireOptional('list'),
@@ -365,10 +391,14 @@ export const WORLD_LIFE_WIRE = {
 /** `worldState.life`: every resident names a listed model and every listed one is used. */
 const checkWorldLife = (state: unknown): void => {
   if (!isWireRecord(state) || !('life' in state)) return;
-  const life = state.life;
-  if (!isWireRecord(life)) return failWorldWire('worldState.life must be an object');
+  const life = checkWireRecord(
+    state.life,
+    WORLD_LIFE_WIRE,
+    'worldState.life',
+    true,
+    WORLD_WIRE_REGISTRY,
+  );
   checkLifeAmbientEmitters(life);
-  checkWireRecord(life, WORLD_LIFE_WIRE, 'worldState.life', true);
   const listed = checkResidentModels(life.residentModels);
   worldModelBindings(life);
   const residents: readonly unknown[] = Array.isArray(life.residents) ? life.residents : [];
@@ -394,49 +424,74 @@ const checkWorldLife = (state: unknown): void => {
 export const WORLD_SPAWN_WIRE = {
   position: wireRequired('vec3'),
   target: wireRequired('vec3'),
-  fovDeg: wireRequired('positive'),
-  minDistance: wireRequired('positive'),
-  maxDistance: wireRequired('positive'),
-  camera: wireRequired('record'),
+  fovDeg: wireRequired('positive', undefined, { unit: 'deg' }),
+  minDistance: wireRequired('positive', undefined, { unit: 'm' }),
+  maxDistance: wireRequired('positive', undefined, { unit: 'm' }),
+  camera: wireRequired('record', undefined, { ref: 'Camera' }),
+} as const satisfies WireTable;
+
+export const WORLD_PREVIEW_WIRE = {
+  name: wireRequired('text'),
+  camera: wireRequired('record', undefined, { ref: 'Camera' }),
+} as const satisfies WireTable;
+
+const WORLD_WIRE_REGISTRY: WireRegistry = {
+  WorldManifest: WORLD_MANIFEST_WIRE,
+  HeightBin: WORLD_HEIGHT_BIN_WIRE,
+  Chunk: WORLD_CHUNK_WIRE,
+  WorldLife: WORLD_LIFE_WIRE,
+  WorldLight: WORLD_LIGHT_WIRE,
+  WorldLightBox: WORLD_LIGHT_BOX_WIRE,
+  Water: WORLD_WATER_WIRE,
+  CameraSpawn: WORLD_SPAWN_WIRE,
+  CameraPreview: WORLD_PREVIEW_WIRE,
+  ...CAMERA_WIRES,
+  ...LOOK_WIRES,
+  ...WORLD_AMBIENT_WIRES,
+  ...WORLD_AMBIENCE_WIRES,
 };
-export const WORLD_PREVIEW_WIRE = { name: wireRequired('text'), camera: wireRequired('record') };
+
+const checkCameraExposureTarget = (camera: Readonly<Record<string, unknown>>): void => {
+  const exposure = camera.exposure as Readonly<Record<string, unknown>>;
+  if (Number(exposure.targetEv) !== Number(exposure.exposureEv) + Number(exposure.evCompensation)) {
+    failWorldWire('camera.exposure targetEv must equal exposureEv plus evCompensation');
+  }
+};
 
 const checkWorldCameraRecords = (doc: Readonly<Record<string, unknown>>): void => {
   if (doc.cameraSpawn !== undefined) {
-    const spawn = checkWireRecord(doc.cameraSpawn, WORLD_SPAWN_WIRE, 'cameraSpawn', true);
-    const camera = readResolvedCamera(spawn.camera);
+    const spawn = doc.cameraSpawn as Readonly<Record<string, unknown>>;
+    const camera = spawn.camera as Readonly<Record<string, unknown>>;
+    checkCameraExposureTarget(camera);
     if (camera.viewKind !== 'world_spawn')
       failWorldWire('cameraSpawn.camera must resolve a world_spawn view');
     if (spawn.fovDeg !== camera.fov)
       failWorldWire('cameraSpawn.fovDeg must match resolved camera.fov');
   }
   if (!Array.isArray(doc.previews)) return;
-  const names = new Set<unknown>();
-  for (const preview of doc.previews) {
-    const entry = checkWireRecord(preview, WORLD_PREVIEW_WIRE, 'preview', true);
-    const camera = readResolvedCamera(entry.camera);
+  for (const preview of doc.previews as readonly Readonly<Record<string, unknown>>[]) {
+    const camera = preview.camera as Readonly<Record<string, unknown>>;
+    checkCameraExposureTarget(camera);
     if (camera.viewKind !== 'world_preview')
       failWorldWire('preview.camera must resolve a world_preview view');
-    if (names.has(entry.name)) failWorldWire('Duplicate world preview name');
-    names.add(entry.name);
   }
 };
 
 function assertWorldManifest(value: unknown): asserts value is WorldManifestWire {
-  const doc = checkWireRecord(value, WORLD_MANIFEST_WIRE, 'manifest', true);
+  const doc = checkWireRecord(value, WORLD_MANIFEST_WIRE, 'manifest', true, WORLD_WIRE_REGISTRY);
   checkWorldGrid(doc);
   checkWorldCameraRecords(doc);
   checkWorldStages(doc.worldState);
   checkWorldWeather(doc.worldState);
-  checkWorldAtmosphere(doc.atmosphere);
-  checkWorldWater(doc.water);
   checkWorldAmbience(doc.ambience);
   checkWorldLife(doc.worldState);
-  const bin = checkWireRecord(doc.heightBin, WORLD_HEIGHT_BIN_WIRE, 'heightBin', true);
+  const bin = doc.heightBin as Readonly<Record<string, unknown>>;
   if (Number(bin.decodeMax) <= Number(bin.decodeMin))
     failWorldWire('heightBin.decodeMax must exceed decodeMin');
-  const chunks: readonly unknown[] = Array.isArray(doc.chunks) ? doc.chunks : [];
-  checkWorldChunks(chunks, Number(doc.chunksPerAxis));
+  checkWorldChunks(
+    doc.chunks as readonly Readonly<Record<string, unknown>>[],
+    Number(doc.chunksPerAxis),
+  );
 }
 
 /** Validates a parsed `.world.json` against the canonical wire schema, throwing on any violation. */
