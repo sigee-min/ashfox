@@ -4,7 +4,14 @@ type SelectBridge = (span: number, clearance: number) => BridgeProfile;
 import { deckWidth, type RoadBridge } from './roadBridges';
 import { indexAuthoredCrossings, fitBridgeBends } from './bridgeColumns';
 import { gradeBridgeBankPairs } from './bridgeBanks';
-import { bridgeAxisNear, snapBridgeDirection } from './bridgeDeck';
+import {
+  bridgeAxisNear,
+  deckCandidates,
+  isPointOnBridgeDeck,
+  snapBridgeDirection,
+} from './bridgeDeck';
+import { toDeckFootprints } from './bridgeAlign';
+import { radiusBounds, WorldBoundsIndex } from './spatialBins';
 import {
   densifyPts2d,
   mergeOverlappingPlans,
@@ -20,7 +27,43 @@ import type { WorldLake } from './contract';
 import { indexNearestPoint2d } from './nearestPoint';
 import { sampleGridBilinear } from './noise';
 import { isWaterCell, worldGridIndex } from './walkability';
-import { indexCoverage, indexPlanOverlaps } from './bridgeCoverage';
+
+const indexCoverage = (plans: readonly ResolvedBridgePlan[]) => {
+  if (!plans.length) return () => false;
+  const candidates = deckCandidates(toDeckFootprints(plans), 0);
+  return (x: number, z: number) =>
+    candidates(x, z).some(({ value }) => isPointOnBridgeDeck(value, x, z));
+};
+
+const plansOverlap = (prev: ResolvedBridgePlan, plan: ResolvedBridgePlan): boolean => {
+  const [dx, dz] = [plan.at[0] - prev.at[0], plan.at[1] - prev.at[1]];
+  if (Math.abs(prev.direction[0] * plan.direction[0] + prev.direction[1] * plan.direction[1]) < 0.7)
+    return false;
+  const along = Math.abs(dx * prev.direction[0] + dz * prev.direction[1]);
+  const across = Math.abs(-dx * prev.direction[1] + dz * prev.direction[0]);
+  return along < (prev.span + plan.span) * 0.5 + 2 && across < (prev.width + plan.width) * 0.5 + 3;
+};
+
+const planBounds = (plan: ResolvedBridgePlan, pad: number) => {
+  const [x, z] = plan.at;
+  const along = plan.span / 2 + pad;
+  const across = plan.width / 2 + pad;
+  return plan.direction[0] ? radiusBounds(x, z, along, across) : radiusBounds(x, z, across, along);
+};
+
+const indexPlanOverlaps = (plans: readonly ResolvedBridgePlan[]) => {
+  const bins = new WorldBoundsIndex<number>();
+  const record = (i: number) => bins.add(planBounds(plans[i]!, 0), i);
+  plans.forEach((_, i) => record(i));
+  const first = (plan: ResolvedBridgePlan) => {
+    let best = -1;
+    for (const { value: i } of bins.query(planBounds(plan, 3))) {
+      if ((best < 0 || i < best) && plansOverlap(plans[i]!, plan)) best = i;
+    }
+    return best;
+  };
+  return { record, first };
+};
 
 export type { ResolvedBridgePlan };
 

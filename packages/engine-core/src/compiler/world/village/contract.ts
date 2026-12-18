@@ -1,3 +1,4 @@
+import { worldGridIndex } from '../walkability';
 import type { TreeSpeciesMeta } from '../treeCatalog';
 import type { FixtureCatalog } from './propCatalog';
 import type { SourceSpan } from '../../../project/source/contract';
@@ -230,16 +231,11 @@ export const doorThresholdOf = (
   ];
 };
 
-export const gridCellIndex = (
+export const gridCellIndex: (
   env: Pick<VillageTerrainEnv, 'gridSize' | 'size' | 'cellSize'>,
   wx: number,
   wz: number,
-): number => {
-  const half = env.size * 0.5;
-  const gx = Math.max(0, Math.min(env.gridSize - 1, Math.round((wx + half) / env.cellSize)));
-  const gz = Math.max(0, Math.min(env.gridSize - 1, Math.round((wz + half) / env.cellSize)));
-  return gz * env.gridSize + gx;
-};
+) => number = worldGridIndex;
 
 type WetClampEnv = Pick<
   VillageTerrainEnv,

@@ -1,7 +1,6 @@
-import { openingInwardCell } from './zoneMask';
+import { openingInwardCell } from './occupancy';
 import { effectivePropFacing, propCellRect } from './propFootprint';
-import { type CirculationSnapshot } from './circulationSnapshot';
-import { regionAt } from './circulation';
+import { regionAt, type CirculationSnapshot } from './circulation';
 import {
   type CellRect,
   FacingIndex,

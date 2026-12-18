@@ -1,5 +1,5 @@
 import type { PlacementGeometry, PlacementPart } from './placementShape';
-import type { WorldXzBounds } from './spatialBins';
+import { radiusBounds, WorldBoundsIndex, type WorldXzBounds } from './spatialBins';
 import type { WorldCompiledPlacement, WorldStructureRef, WorldPlacementFacing } from './contract';
 
 export type PlacementBox = Pick<WorldCompiledPlacement, 'position' | 'footprint'> & {
@@ -223,5 +223,34 @@ export const distantBuilding = (p: WorldCompiledPlacement, ref?: WorldStructureR
     bounds,
     topY: p.position[1] + (proxy?.height ?? ref?.size[1] ?? 10),
     surface: proxy?.surface,
+  };
+};
+
+export const indexPlacementBounds = <T extends { readonly placement: PlacementBox }>(
+  entries: Iterable<T>,
+  margin: number,
+) => {
+  const index = new WorldBoundsIndex<T>();
+  const pad = margin + 1e-9;
+  for (const entry of entries) {
+    const p = entry.placement;
+    index.add(
+      placementBounds({ ...p, footprint: [p.footprint[0] + pad * 2, p.footprint[1] + pad * 2] }),
+      entry,
+    );
+  }
+  return index.query.bind(index);
+};
+
+export const indexPlacements = <T extends { readonly placement: PlacementBox }>(
+  entries: Iterable<T>,
+  margin: number,
+) => {
+  const query = indexPlacementBounds(entries, margin);
+  return (x: number, z: number): T | undefined => {
+    for (const { value } of query(radiusBounds(x, z, 0))) {
+      if (isPointInPlacement(value.placement, x, z, margin)) return value;
+    }
+    return undefined;
   };
 };

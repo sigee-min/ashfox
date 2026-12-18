@@ -14,7 +14,7 @@ import {
   type PlannedVillage,
   type VillageTerrainEnv,
 } from './contract';
-import { repaveLane } from './pavingIndex';
+import { distToPolyline2d } from '../landUse';
 import { URBAN_ROAD_SURFACE_CODES, surfaceIndexOf } from '../roadSurface';
 import { siteProfile } from './roles';
 
@@ -94,6 +94,121 @@ export const repavePlaza = (
       const idx = gridCellIndex(env, cx + dx, cz + dz);
       if (Math.hypot(dx, dz) > reach || buildingsMask[idx] || env.roadMask[idx]! < 0.9) continue;
       paintPaving(env, idx, isPlazaCobble(village, dx, dz) ? borderSurfaceOf(surface) : surface);
+    }
+  }
+};
+
+const isRepaveTarget = (
+  env: VillageTerrainEnv,
+  buildingsMask: BuildingMask,
+  idx: number,
+  surface: number,
+): boolean =>
+  !buildingsMask[idx] &&
+  env.roadMask[idx]! >= 0.9 &&
+  (env.roadSurface[idx] !== surface ||
+    Boolean(env.roadTiles?.[idx]) ||
+    env.curbProfile?.cells[idx] !== undefined);
+
+const recordRepaveSample = (
+  cells: Map<number, (readonly [number, number])[]>,
+  seen: Map<number, Set<string>>,
+  idx: number,
+  x: number,
+  z: number,
+): void => {
+  const key = `${x},${z}`;
+  let set = seen.get(idx);
+  if (!set) {
+    set = new Set();
+    seen.set(idx, set);
+  }
+  if (set.has(key)) return;
+  set.add(key);
+  const list = cells.get(idx);
+  if (list) list.push([x, z]);
+  else cells.set(idx, [[x, z]]);
+};
+
+const collectRepaveCells = (
+  points: readonly WorldCompiledLane['points'][number][],
+  reach: number,
+  surface: number,
+  env: VillageTerrainEnv,
+  buildingsMask: BuildingMask,
+): Map<number, (readonly [number, number])[]> => {
+  const cells = new Map<number, (readonly [number, number])[]>();
+  const seen = new Map<number, Set<string>>();
+  for (const [px, , pz] of points) {
+    for (let dz = -reach; dz <= reach; dz += env.cellSize) {
+      for (let dx = -reach; dx <= reach; dx += env.cellSize) {
+        const idx = gridCellIndex(env, px + dx, pz + dz);
+        if (isRepaveTarget(env, buildingsMask, idx, surface))
+          recordRepaveSample(cells, seen, idx, px + dx, pz + dz);
+      }
+    }
+  }
+  return cells;
+};
+
+const repaveSpan = (
+  sx: number,
+  sz: number,
+  ex: number,
+  ez: number,
+  radius: number,
+  seg: readonly [WorldCompiledLane['points'][number], WorldCompiledLane['points'][number]],
+  halfWidth: number,
+  surface: number,
+  env: VillageTerrainEnv,
+  cells: Map<number, (readonly [number, number])[]>,
+): void => {
+  const first = gridCellIndex(env, Math.min(sx, ex) - radius, Math.min(sz, ez) - radius);
+  const last = gridCellIndex(env, Math.max(sx, ex) + radius, Math.max(sz, ez) + radius);
+  const minX = first % env.gridSize;
+  const maxX = last % env.gridSize;
+  for (let row = first - minX; row <= last - maxX; row += env.gridSize) {
+    for (let x = minX; x <= maxX; x += 1) {
+      const idx = row + x;
+      const samples = cells.get(idx);
+      if (!samples || !samples.some(([px, pz]) => distToPolyline2d(px, pz, seg) <= halfWidth))
+        continue;
+      paintPaving(env, idx, surface);
+      cells.delete(idx);
+    }
+  }
+};
+
+const repaveLane = (
+  lane: WorldCompiledLane,
+  surface: number,
+  env: VillageTerrainEnv,
+  buildingsMask: BuildingMask,
+): void => {
+  const { points } = lane;
+  if (points.length === 0) return;
+  const halfWidth = lane.width * 0.5;
+  const cells = collectRepaveCells(points, Math.ceil(halfWidth), surface, env, buildingsMask);
+  const stride = Math.max(env.cellSize, halfWidth);
+  for (let i = Math.min(1, points.length - 1); i < points.length && cells.size > 0; i += 1) {
+    const a = points[Math.max(0, i - 1)]!;
+    const b = points[i]!;
+    const [vx, vz] = [b[0] - a[0], b[2] - a[2]];
+    const parts = Math.max(1, Math.ceil(Math.max(Math.abs(vx), Math.abs(vz)) / stride));
+    const scale = Math.max(
+      halfWidth,
+      Math.abs(a[0]),
+      Math.abs(a[2]),
+      Math.abs(b[0]),
+      Math.abs(b[2]),
+    );
+    const radius = halfWidth + 8 * Number.EPSILON * scale;
+    let [sx, sz] = [a[0], a[2]];
+    for (let part = 1; part <= parts && cells.size > 0; part += 1) {
+      const t = part / parts;
+      const [ex, ez] = [a[0] + vx * t, a[2] + vz * t];
+      repaveSpan(sx, sz, ex, ez, radius, [a, b], halfWidth, surface, env, cells);
+      [sx, sz] = [ex, ez];
     }
   }
 };

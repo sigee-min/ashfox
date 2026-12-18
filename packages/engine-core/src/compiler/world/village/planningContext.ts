@@ -5,7 +5,7 @@ import type {
 } from '../../../project/world/contract';
 import { distToPlacementBox, placementBounds, type PlacementBox } from '../footprint';
 import { radiusBounds, WorldBoundsIndex } from '../spatialBins';
-import { ClearanceIndex } from './siteClearance';
+import { ClearanceIndex } from './clearance';
 import type { Xz } from './contract';
 export interface IncomingRoadRef {
   readonly roadName: string;

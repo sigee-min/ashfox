@@ -14,7 +14,7 @@ import { cell } from './blocks';
 import type { InteriorRoomInput, SubVoxelBoxIR } from '../../src/compiler/structure/contract';
 import { resolveStructuralOccupancy } from '../../src/compiler/structure/interior/occupancy';
 import { buildInteriorShell } from '../../src/compiler/structure/interior/shell';
-import type { CirculationSnapshot } from '../../src/compiler/structure/interior/circulationSnapshot';
+import type { CirculationSnapshot } from '../../src/compiler/structure/interior/circulation';
 import { placementResolver } from '../../src/compiler/structure/interior/placementAssets';
 import { solveInteriorLayout } from '../../src/compiler/structure/interior/solver';
 import { evaluateInteriorAudit } from '../../src/compiler/structure/interior/audit';

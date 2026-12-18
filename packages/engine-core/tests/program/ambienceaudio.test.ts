@@ -1,8 +1,6 @@
 import { testThemes } from '../support/look';
 import { ambienceSpec, INDEX_SOURCE, STD_INDEX } from '../support/defaults';
 import { collectSettlementBeds } from '../../src/compiler/world/village/ambientBeds';
-
-import { indexEnclosures } from '../../src/compiler/world/village/enclosureIndex';
 import { AMBIENT_STAGE_BITS } from '../../../../packages/library/sdk/spec/ambient';
 import type { WorldAmbienceBed } from '../../../../packages/library/sdk/spec/ambience';
 import assert from 'node:assert/strict';
@@ -274,7 +272,7 @@ for (const regime of ['medieval_town', 'modern_urban'] as const) {
       },
     ],
     ambience,
-    indexEnclosures([]),
+    { size: 0, at: () => [], query: () => [] },
     beds,
   );
   const r = regime === 'modern_urban' ? 30 : 18;

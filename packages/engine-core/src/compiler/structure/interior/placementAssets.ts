@@ -1,5 +1,5 @@
 import { effectivePropYaw, effectivePropFacing, modelPivot } from './propFootprint';
-import { propHeight } from './zoneMask';
+import { propHeight } from './occupancy';
 import { buildCustomMounts, resolveJoinEdges } from './support';
 import { projectedSize, relativePlacement, resolveArrangement } from './arrange';
 import type { Vec3 } from '../../../model/identity';
