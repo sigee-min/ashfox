@@ -328,9 +328,18 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
       !deps.isDisposed() && !deps.signal?.aborted && chunkGen.isCurrent(key, gen);
     const load = async () => {
       let acquiredTpl: AshfoxTemplate | undefined;
+      let loadEnded = false;
+      const releaseTemplate = (template: AshfoxTemplate): void => {
+        templates.release(template);
+        templates.invalidate(glbUrl);
+      };
       try {
         const task = await scheduler.decode(key, priority, async () => {
           const tplPromise = templates.acquire(glbUrl).then((t) => {
+            if (loadEnded) {
+              releaseTemplate(t);
+              return t;
+            }
             acquiredTpl = t;
             return t;
           });
@@ -353,7 +362,9 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
               ? fetchSub(meta.subBinPath)
               : Promise.resolve(undefined);
           const scatterSubPromise = tplPromise.then((tpl) =>
-            loadScatterShelter(tpl.scene, key, subPromise),
+            loadEnded
+              ? new Map<string, AshfoxSubChunkData | undefined>()
+              : loadScatterShelter(tpl.scene, key, subPromise),
           );
           const [template, navBytes, heightBytes, subBytes, scatterSub] = await Promise.all([
             tplPromise,
@@ -378,10 +389,12 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
       } catch (error) {
         if (current()) throw error;
       } finally {
+        loadEnded = true;
         if (inFlight.get(key)?.gen === gen) inFlight.delete(key);
         if (acquiredTpl) {
-          templates.release(acquiredTpl);
-          templates.invalidate(glbUrl);
+          const tpl = acquiredTpl;
+          acquiredTpl = undefined;
+          releaseTemplate(tpl);
         }
       }
     };

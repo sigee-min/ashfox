@@ -9,9 +9,10 @@ import {
 import { WORLD_LIGHT_ST_ATTRIBUTE } from '../../../../packages/library/sdk/spec/worldManifest';
 import { createAshfoxRuntime } from '../../../../packages/library/sdk/three/adapters/v185';
 import type { ThreeCsm } from '../../../../packages/library/sdk/three/core/adapter';
-import type {
-  AshfoxTemplate,
-  AshfoxTemplateCache,
+import {
+  createTemplateCache,
+  type AshfoxTemplate,
+  type AshfoxTemplateCache,
 } from '../../../../packages/library/sdk/three/core/assets';
 import { createWorldStreamer } from '../../../../packages/library/sdk/three/core/worldStream';
 import type {
@@ -463,6 +464,134 @@ const assertCommitFailureRollback = async (): Promise<void> => {
   }
 };
 
+const assertLateTemplateReleaseOnSidecarAbort = async (): Promise<void> => {
+  const flushMicrotasks = async (): Promise<void> => {
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+  };
+  const empty = await new GLTFLoader().parseAsync(
+    '{"asset":{"version":"2.0"},"scenes":[{}],"scene":0}',
+    '',
+  );
+
+  for (const order of ['abort-before-glb', 'glb-before-abort'] as const) {
+    for (const withLiveConsumer of [false, true]) {
+      const label = `${order} (liveConsumer=${withLiveConsumer})`;
+      const root = new THREE.Group();
+      const controller = new AbortController();
+      let disposed = false;
+      let geometryDisposals = 0;
+      let resolveGlb: (() => void) | undefined;
+      let glbRequested = false;
+      let sidecarRequests = 0;
+
+      const templates = createTemplateCache({
+        loadAsync: async () => {
+          glbRequested = true;
+          await new Promise<void>((resolve) => {
+            resolveGlb = resolve;
+          });
+          const scene = new THREE.Group();
+          const geometry = new THREE.BoxGeometry();
+          geometry.addEventListener('dispose', () => {
+            geometryDisposals++;
+          });
+          const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ name: 'prop' }));
+          mesh.name = 'prop';
+          scene.add(mesh);
+          return { ...empty, scene };
+        },
+      });
+
+      const fetchFn: typeof fetch = (_input, init) => {
+        sidecarRequests++;
+        return new Promise((_resolve, reject) => {
+          const onAbort = () => {
+            const err = new Error('Sidecar fetch aborted');
+            err.name = 'AbortError';
+            reject(err);
+          };
+          if (init?.signal?.aborted) {
+            onAbort();
+            return;
+          }
+          init?.signal?.addEventListener('abort', onAbort, { once: true });
+        });
+      };
+
+      const streamer = createWorldStreamer({
+        manifest,
+        worldBaseUrl: 'world/',
+        templates,
+        fetchFn,
+        signal: controller.signal,
+        root,
+        waterMeshes: new Set(),
+        floraTimeUniform: { value: 0 },
+        floraClones: new Map(),
+        streamSidecars: true,
+        getRenderer: () => undefined,
+        getAtmosphere: () => undefined,
+        adoptExportedConfig: () => {},
+        onCommitBatch: () => {},
+        isDisposed: () => disposed,
+        bindWindowMaterials: () => {},
+      });
+
+      try {
+        const loadPromise = streamer.loadChunk(0, 0);
+        const liveConsumerPromise = withLiveConsumer
+          ? templates.acquire('world/chunks/c_0_0.glb')
+          : undefined;
+        await flushMicrotasks();
+        assert.equal(glbRequested, true, `${label}: GLB load started`);
+        assert.equal(sidecarRequests, 2, `${label}: sidecar fetches pending`);
+
+        if (order === 'abort-before-glb') {
+          controller.abort();
+          assert.equal(await loadPromise, undefined, `${label}: aborted load settles undefined`);
+          resolveGlb!();
+        } else {
+          resolveGlb!();
+          await flushMicrotasks();
+          controller.abort();
+          assert.equal(await loadPromise, undefined, `${label}: aborted load settles undefined`);
+        }
+
+        await flushMicrotasks();
+        disposed = true;
+        streamer.dispose();
+        await flushMicrotasks();
+
+        assert.equal(streamer.loaded.size, 0, `${label}: no chunk mounted`);
+        assert.equal(root.children.length, 0, `${label}: no scene root mounted`);
+        assert.equal(templates.size(), 0, `${label}: no retained orphan in template cache`);
+
+        if (liveConsumerPromise) {
+          const liveTpl = await liveConsumerPromise;
+          assert.equal(geometryDisposals, 0, `${label}: live consumer keeps template alive`);
+          const liveMesh = liveTpl.scene.getObjectByName('prop');
+          assert.ok(liveMesh instanceof THREE.Mesh, `${label}: live consumer scene remains usable`);
+          assert.ok(
+            liveMesh.geometry.getAttribute('position').count > 0,
+            `${label}: live consumer geometry remains readable`,
+          );
+          templates.release(liveTpl);
+          await flushMicrotasks();
+        }
+        assert.equal(
+          geometryDisposals,
+          1,
+          `${label}: geometry disposed exactly once after last owner releases`,
+        );
+      } finally {
+        disposed = true;
+        streamer.dispose();
+        templates.dispose();
+      }
+    }
+  }
+};
+
 // Real Chrome WebGL2 execution: exposure persistence across stages + all 4 tiers shadow/post lifecycle.
 const BROWSER_CSM_STREAM = `
 import * as THREE from 'three';
@@ -627,6 +756,7 @@ const runAll = async (): Promise<void> => {
   await assertLoadBudgets();
   await assertStreamVariants();
   await assertCommitFailureRollback();
+  await assertLateTemplateReleaseOnSidecarAbort();
   const cameraSpawn = testCamera(126.75, {
     preset: 'fixed_exposure',
     ev_compensation: 0.25,
