@@ -50,9 +50,13 @@ export const resolveBuildOptions = (
   readonly settings?: AshfoxSettings;
 } => {
   const { settings, ...rest } = options ?? {};
-  if (!snapshot.config.settings && !settings) return rest;
-  const effective = resolveSettings(snapshot.config.settings, settings);
-  if (!snapshot.config.settings && json(effective) === DEFAULT_SETTINGS_JSON) return rest;
+  const workspaceSettings = snapshot.config.settings;
+  const effective = resolveSettings(workspaceSettings, settings);
+  if (
+    workspaceSettings === undefined &&
+    (effective === DEFAULT_ASHFOX_SETTINGS || json(effective) === DEFAULT_SETTINGS_JSON)
+  )
+    return rest;
   return { ...rest, settings: effective };
 };
 
