@@ -20,7 +20,6 @@ import type { InteriorRoomOp } from '../../../project/structure/interiorDef';
 import { publishReadonly } from '../../../readonlyBuffer';
 import type {
   BayGlazingFootprint,
-  EvaluatedStructureResult,
   NbtSuspension,
   StructureCustomPlacement,
   StructureFloorMeta,
@@ -295,7 +294,6 @@ export interface EvalState extends RoomIndex {
   readonly rootPath: string;
   readonly units: ReadonlyMap<string, ResolvedStructureUnit>;
   readonly relative: (owner: string, specifier: string) => string;
-  readonly evaluatedGridCache?: Map<string, EvaluatedStructureResult>;
   readonly groundY: number;
   readonly seed: number;
   readonly size: IntVec3;
@@ -346,7 +344,6 @@ export const createEvalState = (
   rootPath: string,
   units: ReadonlyMap<string, ResolvedStructureUnit>,
   relative: (owner: string, specifier: string) => string,
-  evaluatedGridCache?: Map<string, EvaluatedStructureResult>,
   originY = 0,
 ): EvalState => {
   const root = units.get(rootPath)!;
@@ -373,7 +370,6 @@ export const createEvalState = (
     rootPath,
     units,
     relative,
-    evaluatedGridCache,
     seed: root.seed,
     groundY: -originY,
     size,
