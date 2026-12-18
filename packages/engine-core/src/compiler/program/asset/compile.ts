@@ -196,6 +196,7 @@ const collectFileRefs = (
   fileImports: ReadonlyMap<string, string>,
   symbols: FileRefSet['symbols'],
   dependencies: Map<string, ReadonlySet<string>>,
+  armorMetas: ParsedArmorPieceMeta[],
 ): ReadonlySet<string> => {
   const localKey = file.identity.key;
   const direct = directNames(file);
@@ -217,10 +218,15 @@ const collectFileRefs = (
     for (const alias of previewCameraAliases(file.unit.previews)) aliases.add(alias);
     if (file.unit.look.preset.kind === 'design') aliases.add(file.unit.look.preset.alias);
   }
-  const hookAliases = collectUsedHookAliases(
-    parseHooksSource(file.source, file.identity.path, { allowHostStatements: true }).unit,
-  );
-  for (const alias of hookAliases) if (fileImports.has(alias)) aliases.add(alias);
+  const parsedHooks = parseHooksSource(file.source, file.identity.path, {
+    allowHostStatements: true,
+  }).unit;
+  for (const alias of collectUsedHookAliases(parsedHooks))
+    if (fileImports.has(alias)) aliases.add(alias);
+  for (const decl of parsedHooks.meta) {
+    if (isArmorPieceMetaSchema(decl.schema))
+      armorMetas.push(readArmorMetaDecl(localKey, file.identity.path, decl));
+  }
   return aliases;
 };
 
@@ -272,21 +278,6 @@ const readArmorMetaDecl = (
     ...(clearanceU !== undefined ? { clearanceU } : {}),
     span: freeze({ start: decl.span.start, end: decl.span.end }),
   });
-};
-
-const extractArmorPieceMetas = (
-  closure: WorkspaceCompilationClosure,
-): readonly ParsedArmorPieceMeta[] => {
-  const metas: ParsedArmorPieceMeta[] = [];
-  for (const file of closure.files) {
-    if (!file.source.includes('ArmorPieceMeta')) continue;
-    const parsed = parseHooksSource(file.source, file.identity.path, { allowHostStatements: true });
-    for (const decl of parsed.unit.meta) {
-      if (isArmorPieceMetaSchema(decl.schema))
-        metas.push(readArmorMetaDecl(file.identity.key, file.identity.path, decl));
-    }
-  }
-  return metas;
 };
 
 const validateArmorSlot = (
@@ -448,10 +439,10 @@ const checkRootArmorMetas = (
 const checkArmorContracts = (
   closure: WorkspaceCompilationClosure,
   hir: TypedAssetHir,
+  metas: readonly ParsedArmorPieceMeta[],
   out: AssetDiagnostic[],
   reference: (file: string, rig: TypedRigContract) => void,
 ): void => {
-  const metas = extractArmorPieceMetas(closure);
   if (metas.length === 0) return;
   const pending = new Set<ParsedArmorPieceMeta>();
   for (const meta of metas) {
@@ -510,20 +501,7 @@ const addHirSymbolDeps = (
   );
 };
 
-const buildImportAliasMap = (
-  closure: WorkspaceCompilationClosure,
-): Map<string, Map<string, string>> => {
-  const imports = new Map<string, Map<string, string>>();
-  for (const edge of closure.imports) {
-    const aliases = imports.get(edge.importer.key) ?? new Map<string, string>();
-    aliases.set(edge.alias, edge.target.key);
-    imports.set(edge.importer.key, aliases);
-  }
-  return imports;
-};
-
-const indexHygieneReferences = (closure: WorkspaceCompilationClosure) => {
-  const imports = buildImportAliasMap(closure);
+const indexHygieneReferences = (closure: WorkspaceCompilationClosure, hir: TypedAssetHir) => {
   const symbols = new Map<string, Map<string, string>>();
   const roots = new Set<string>();
   for (const file of closure.files) {
@@ -537,19 +515,21 @@ const indexHygieneReferences = (closure: WorkspaceCompilationClosure) => {
   }
   const dependencies = new Map<string, ReadonlySet<string>>();
   const aliases = new Map<string, ReadonlySet<string>>();
+  const armorMetas: ParsedArmorPieceMeta[] = [];
   for (const file of closure.files) {
+    const modImports = new Map(Object.entries(hir.modules[file.identity.key]?.imports ?? {}));
     aliases.set(
       file.identity.key,
-      collectFileRefs(file, imports.get(file.identity.key) ?? new Map(), symbols, dependencies),
+      collectFileRefs(file, modImports, symbols, dependencies, armorMetas),
     );
   }
   const { unit, identity } = closure.root;
   if (unit.kind === 'asset' && unit.look.preset.kind === 'design') {
-    const target = imports.get(identity.key)?.get(unit.look.preset.alias);
+    const target = hir.modules[identity.key]?.imports[unit.look.preset.alias];
     const look = target && symbols.get(target)?.get(unit.look.preset.design);
     if (look) roots.add(look);
   }
-  return { roots, dependencies, aliases };
+  return { roots, dependencies, aliases, armorMetas };
 };
 
 const collectReachableSymbols = (
@@ -622,8 +602,8 @@ const checkAssetHygiene = (
   hir: TypedAssetHir,
 ): readonly AssetDiagnostic[] => {
   const out: AssetDiagnostic[] = [];
-  const index = indexHygieneReferences(closure);
-  checkArmorContracts(closure, hir, out, (file, { symbol }) => {
+  const index = indexHygieneReferences(closure, hir);
+  checkArmorContracts(closure, hir, index.armorMetas, out, (file, { symbol }) => {
     index.roots.add(symbol.key);
     const edge = closure.imports.find(
       (e) => e.importer.key === file && e.target.key === symbol.modulePath,

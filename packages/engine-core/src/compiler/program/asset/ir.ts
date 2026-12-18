@@ -25,7 +25,11 @@ import type {
   AssetPortDecl,
   AssetValueType,
 } from '../../../project/program/asset/contract';
-import type { ProgramProperty, ProgramTextureDecl } from '../../../project/program/syntax/contract';
+import type {
+  ProgramExpr,
+  ProgramProperty,
+  ProgramTextureDecl,
+} from '../../../project/program/syntax/contract';
 import type { SourceSpan } from '../../../project/source/contract';
 import {
   errorDiagnostic,
@@ -42,7 +46,6 @@ import {
   type AssetExactNumber,
   type AssetExpectedType,
   type AssetNumberValue,
-  type AssetTypedExpression,
   type AssetValue,
   type AssetVectorValue,
 } from './value';
@@ -171,32 +174,6 @@ export interface AssetExactFrame {
   readonly determinant: -1 | 1;
 }
 
-const MAX_FRAME_INTEGER_BITS = 512;
-
-const integerBits = (value: bigint): number => {
-  const absolute = value < 0n ? -value : value;
-  return absolute === 0n ? 1 : absolute.toString(2).length;
-};
-
-const normalizedExactUnit = (value: unknown): value is AssetExactNumber => {
-  if (typeof value !== 'object' || value === null) return false;
-  const candidate = value as Partial<AssetExactNumber>;
-  if (
-    typeof candidate.numerator !== 'bigint' ||
-    typeof candidate.denominator !== 'bigint' ||
-    candidate.unit !== 'unit' ||
-    candidate.denominator <= 0n ||
-    integerBits(candidate.numerator) > MAX_FRAME_INTEGER_BITS ||
-    integerBits(candidate.denominator) > MAX_FRAME_INTEGER_BITS
-  ) {
-    return false;
-  }
-  const normalized = assetExactNumber(candidate.numerator, candidate.denominator, 'unit');
-  return (
-    normalized.numerator === candidate.numerator && normalized.denominator === candidate.denominator
-  );
-};
-
 const signedCoord = (value: number): AssetSignedCoordinate | null =>
   value === -1 || value === 0 || value === 1 ? value : null;
 
@@ -208,6 +185,16 @@ const frameDeterminant = (
   yAxis: AssetSignedAxis,
   zAxis: AssetSignedAxis,
 ): -1 | 1 | null => {
+  if (
+    !isSignedAxisVector(xAxis) ||
+    !isSignedAxisVector(yAxis) ||
+    !isSignedAxisVector(zAxis) ||
+    dot3(xAxis, yAxis) !== 0 ||
+    dot3(xAxis, zAxis) !== 0 ||
+    dot3(yAxis, zAxis) !== 0
+  ) {
+    return null;
+  }
   const values = cross3(xAxis, yAxis);
   const x = signedCoord(values[0]);
   const y = signedCoord(values[1]);
@@ -221,34 +208,6 @@ const frameDeterminant = (
     -zAxis[2] as AssetSignedCoordinate,
   ]);
   return sameAxis(crossed, negated) ? -1 : null;
-};
-
-export const isAssetExactFrame = (value: unknown): value is AssetExactFrame => {
-  if (typeof value !== 'object' || value === null) return false;
-  const frame = value as Partial<AssetExactFrame>;
-  if (
-    !Array.isArray(frame.origin) ||
-    frame.origin.length !== 3 ||
-    !frame.origin.every(normalizedExactUnit) ||
-    !Array.isArray(frame.xAxis) ||
-    !isSignedAxisVector(frame.xAxis) ||
-    !Array.isArray(frame.yAxis) ||
-    !isSignedAxisVector(frame.yAxis) ||
-    !Array.isArray(frame.zAxis) ||
-    !isSignedAxisVector(frame.zAxis) ||
-    (frame.determinant !== -1 && frame.determinant !== 1)
-  ) {
-    return false;
-  }
-  return (
-    dot3(frame.xAxis, frame.xAxis) === 1 &&
-    dot3(frame.yAxis, frame.yAxis) === 1 &&
-    dot3(frame.zAxis, frame.zAxis) === 1 &&
-    dot3(frame.xAxis, frame.yAxis) === 0 &&
-    dot3(frame.xAxis, frame.zAxis) === 0 &&
-    dot3(frame.yAxis, frame.zAxis) === 0 &&
-    frameDeterminant(frame.xAxis, frame.yAxis, frame.zAxis) === frame.determinant
-  );
 };
 
 const addUnit = (left: AssetExactNumber, right: AssetExactNumber): AssetExactNumber =>
@@ -289,22 +248,23 @@ const transformFrameAxis = (
   return r0 === null || r1 === null || r2 === null ? null : freeze([r0, r1, r2]);
 };
 
-const createExactFrame = (
+export const createExactFrame = (
   origin: AssetExactUnitVector,
   xAxis: AssetSignedAxis,
   yAxis: AssetSignedAxis,
   zAxis: AssetSignedAxis,
+  expectedDeterminant?: -1 | 1,
 ): AssetExactFrame | null => {
   const sign = frameDeterminant(xAxis, yAxis, zAxis);
-  if (sign === null) return null;
-  const frame = freeze({
+  if (sign === null || (expectedDeterminant !== undefined && sign !== expectedDeterminant))
+    return null;
+  return freeze({
     origin: freeze([...origin]) as AssetExactUnitVector,
     xAxis,
     yAxis,
     zAxis,
     determinant: sign,
   });
-  return isAssetExactFrame(frame) ? frame : null;
 };
 
 export const identityTypedFrame = (): AssetExactFrame =>
@@ -324,7 +284,6 @@ export const composeAssetFrames = (
   parent: AssetExactFrame,
   local: AssetExactFrame,
 ): AssetExactFrame | null => {
-  if (!isAssetExactFrame(parent) || !isAssetExactFrame(local)) return null;
   try {
     const offset = transformFrameVector(parent, local.origin);
     const xAxis = transformFrameAxis(parent, local.xAxis);
@@ -347,7 +306,6 @@ export const composeAssetFrames = (
 };
 
 export const invertAssetFrame = (frame: AssetExactFrame): AssetExactFrame | null => {
-  if (!isAssetExactFrame(frame)) return null;
   try {
     const xAxis = freeze([frame.xAxis[0], frame.yAxis[0], frame.zAxis[0]]) as AssetSignedAxis;
     const yAxis = freeze([frame.xAxis[1], frame.yAxis[1], frame.zAxis[1]]) as AssetSignedAxis;
@@ -418,7 +376,6 @@ const properMatrixMatchesEuler = (
 export const lowerAssetFrameToBoneTransform = (
   frame: AssetExactFrame,
 ): Readonly<Transform> | null => {
-  if (!isAssetExactFrame(frame)) return null;
   try {
     const x = safeExactQuotient(frame.origin[0]);
     const y = safeExactQuotient(frame.origin[1]);
@@ -599,7 +556,7 @@ export interface TypedGeometryProperty {
   readonly kind: 'typed-geometry-property';
   readonly name: string;
   readonly type: AssetExpectedType;
-  readonly expression: AssetTypedExpression;
+  readonly expression: ProgramExpr;
   readonly span: SourceSpan;
 }
 

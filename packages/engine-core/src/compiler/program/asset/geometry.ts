@@ -1,12 +1,10 @@
-import { choices, compareText, type DiagnosticDetails } from '@ashfox/internal-contracts';
-import { canonicalJsonString } from '../../../canonicalJson';
+import { compareText, type DiagnosticDetails } from '@ashfox/internal-contracts';
 import { deepFreeze, freeze } from '../../../immutable';
 import { INFLATED_BOX_MESSAGE, isInflatedBoxValid } from '../../../model/boxExtent';
 import type { CompiledModel } from '../../../model/compiled';
 import { cylinderChartBox } from '../../../model/cylinderLayout';
 import {
   buildExpressionVariantPlanes,
-  isExpressionVariantNode,
   type ExpressionPlan,
   type ExpressionVariantInput,
 } from '../../../model/expression';
@@ -30,9 +28,7 @@ import {
 } from '../../../model/scene';
 import type { TextureAsset } from '../../../model/texture';
 import { canonicalRotatePoint } from '../../../model/transform';
-import { geometryKinds } from '../../../project/program/asset/geometryKinds';
 import type { SourceSpan } from '../../../project/source/contract';
-import { docsHint } from '../../../project/source/suggest';
 import type { WorkspaceDiagnostic } from '../../../project/workspace/diagnostic';
 import { sha256Digest } from '../../../provenance/digest';
 import {
@@ -53,7 +49,6 @@ import type { AssetTextureChartPlan, AssetTexturePlan } from './textureRaster';
 import {
   AssetValueNumericLimitError,
   assetExactNumber,
-  isAssetNumberValueShape,
   toAssetCanonicalNumber,
   type AssetExactNumber,
   type AssetValue,
@@ -171,47 +166,10 @@ const propertyMap = (
   node: InstantiatedGeometryNode,
   ctx: Context,
 ): ReadonlyMap<string, PropertyEntry> => {
-  const cached = ctx.props.get(node);
-  if (cached) return cached;
-  const result = new Map<string, PropertyEntry>();
-  ctx.props.set(node, result);
-  if (!Object.hasOwn(geometryKinds, node.kind)) {
-    fail(ctx, node, 'asset.invalid-geometry-scope', `Unknown geometry kind "${node.kind}".`);
-    return result;
-  }
-  const { fields, required } = geometryKinds[node.kind];
-  for (const prop of node.properties) {
-    if (!Object.hasOwn(fields, prop.name)) {
-      report(
-        ctx,
-        node.sourcePath,
-        prop.span,
-        'asset.invalid-geometry-property',
-        `Property "${prop.name}" is not allowed on a ${node.kind}.`,
-        docsHint('model'),
-        choices(prop.name, Object.keys(fields)),
-      );
-    } else if (result.has(prop.name)) {
-      fail(
-        ctx,
-        node,
-        'asset.duplicate-geometry-property',
-        `Geometry property "${prop.name}" is declared more than once.`,
-        prop.span,
-      );
-    } else {
-      result.set(prop.name, { value: prop.value, span: prop.span });
-    }
-  }
-  for (const name of required) {
-    if (!result.has(name)) {
-      fail(
-        ctx,
-        node,
-        'asset.missing-geometry-property',
-        `A ${node.kind} requires an explicit "${name}" property.`,
-      );
-    }
+  let result = ctx.props.get(node);
+  if (!result) {
+    result = new Map(node.properties.map((p) => [p.name, { value: p.value, span: p.span }]));
+    ctx.props.set(node, result);
   }
   return result;
 };
@@ -229,8 +187,7 @@ const readVec = (
     val?.kind !== 'vector' ||
     val.type !== type ||
     !Array.isArray(val.values) ||
-    val.values.length !== len ||
-    !val.values.every(isAssetNumberValueShape)
+    val.values.length !== len
   ) {
     return fail(
       ctx,
@@ -278,7 +235,6 @@ const readNum = (
   if (
     !entry ||
     entry.value.kind !== 'number' ||
-    !isAssetNumberValueShape(entry.value) ||
     entry.value.value.unit !== unit ||
     entry.value.type !== (unit === 'plain' ? 'integer' : unit)
   ) {
@@ -429,24 +385,6 @@ const mirroredCubeUvs = (uv: CubeUvs): CubeUvs =>
     return freeze([r[2], r[1], r[0], r[3]]);
   });
 
-const validChartBounds = (plan: AssetTexturePlan, c: AssetTextureChartPlan): boolean =>
-  Number.isSafeInteger(plan.texture.width) &&
-  Number.isSafeInteger(plan.texture.height) &&
-  plan.texture.width > 0 &&
-  plan.texture.height > 0 &&
-  Number.isSafeInteger(c.origin[0]) &&
-  Number.isSafeInteger(c.origin[1]) &&
-  c.origin[0] >= 0 &&
-  c.origin[1] >= 0 &&
-  Number.isSafeInteger(c.width) &&
-  Number.isSafeInteger(c.height) &&
-  c.width > 0 &&
-  c.height > 0 &&
-  c.origin[0] + c.width <= plan.texture.width &&
-  c.origin[1] + c.height <= plan.texture.height &&
-  typeof plan.texture.id === 'string' &&
-  plan.texture.id.length > 0;
-
 const surfacePlan = (
   node: InstantiatedGeometryNode,
   surfaces: SurfaceBindings,
@@ -455,25 +393,18 @@ const surfacePlan = (
   layout: 'box' | 'flat',
 ): SurfacePlan | null => {
   const s = node.surface;
-  if (!s) {
+  if (!s)
     return fail(
       ctx,
       node,
       'asset.geometry-surface',
       `${node.kind} requires one concrete surface chart binding.`,
     );
-  }
   const bindings = surfaces.get(s.surface.key) ?? [];
   const binding = bindings[0];
   const plan = plans.get(s.surface.key);
   const chart = plan?.charts[s.chart];
-  if (
-    bindings.length !== 1 ||
-    !binding ||
-    !plan ||
-    !chart ||
-    plan.surfaceSymbol.key !== s.surface.key
-  ) {
+  if (bindings.length !== 1 || !binding || !plan || !chart) {
     return fail(
       ctx,
       node,
@@ -490,15 +421,6 @@ const surfacePlan = (
       node,
       'asset.geometry-surface',
       `Chart "${s.chart}" has layout ${chart.layout}, expected ${layout}.`,
-      s.span,
-    );
-  }
-  if (!validChartBounds(plan, chart)) {
-    return fail(
-      ctx,
-      node,
-      'asset.geometry-surface',
-      `Chart "${s.chart}" is outside its concrete texture atlas.`,
       s.span,
     );
   }
@@ -597,27 +519,10 @@ const lowerCubeFace = (
 
 const collectCubeFaces = (
   node: InstantiatedGeometryNode,
-  ctx: Context,
 ): ReadonlyMap<string, InstantiatedGeometryNode> => {
   const map = new Map<string, InstantiatedGeometryNode>();
   for (const child of node.children) {
-    if (child.kind !== 'face') continue;
-    const dir = child.id.slice(child.id.lastIndexOf('/') + 1);
-    if (!CUBE_FACE_DIRECTIONS.some((c) => c === dir)) {
-      fail(
-        ctx,
-        child,
-        'asset.geometry-face',
-        'Cube faces must use one of the six canonical directions.',
-      );
-    } else if (map.has(dir)) {
-      fail(
-        ctx,
-        child,
-        'asset.duplicate-geometry-face',
-        `Cube face "${dir}" is declared more than once.`,
-      );
-    } else map.set(dir, child);
+    if (child.kind === 'face') map.set(child.id.slice(child.id.lastIndexOf('/') + 1), child);
   }
   return map;
 };
@@ -653,7 +558,7 @@ const lowerCube = (
       node.surface!.span,
     );
   }
-  const faceByDir = collectCubeFaces(node, ctx);
+  const faceByDir = collectCubeFaces(node);
   const uvMirrorX = node.uvMirrorX === true;
   const flip = uvMirrorX !== base.mirror;
   const uv = flip ? mirroredCubeUvs(base.baseUv) : base.baseUv;
@@ -1086,194 +991,40 @@ interface Layout {
   readonly componentOffset: AssetExactUnitVector;
 }
 
-const CHILD_KINDS: Readonly<Record<string, readonly string[]>> = Object.freeze({
-  bone: ['bone', 'cube', 'plane', 'taper', 'wedge', 'cylinder', 'expression_slot', 'locator'],
-  cube: ['face'],
-});
-
-const childScopeMessage = (kind: string): string =>
-  kind === 'bone'
-    ? 'Bones may contain only bone, cube, plane, taper, wedge, cylinder, expression_slot, or locator children.'
-    : kind === 'cube'
-      ? 'Cubes may contain only direct face children.'
-      : 'Plane, locator, and face nodes cannot contain geometry children.';
-
 const firstSpan = (ir: InstantiatedAssetIr): SourceSpan | undefined =>
   ir.instances[0]?.span ?? ir.bones[0]?.span ?? ir.surfaces[0]?.span ?? ir.connections[0]?.span;
 
 const collectEntries = (
   instances: readonly InstantiatedComponentInstance[],
-  context: Context,
 ): readonly GeomEntry[] => {
   const entries: GeomEntry[] = [];
-  const walk = (
-    nodes: readonly InstantiatedGeometryNode[],
-    sourcePath: string,
-    parentNodeId: string | null,
-  ): void => {
+  const walk = (nodes: readonly InstantiatedGeometryNode[], parentNodeId: string | null): void => {
     for (const node of nodes) {
-      if (node.id.length === 0)
-        report(
-          context,
-          sourcePath,
-          node.span,
-          'asset.invalid-geometry-id',
-          'Geometry node identifiers cannot be empty.',
-        );
       entries.push({ node, parentNodeId });
-      if (node.children.length > 0) walk(node.children, sourcePath, node.id);
+      if (node.children.length > 0) walk(node.children, node.id);
     }
   };
   for (const inst of [...instances].sort((l, r) => compareText(l.id, r.id)))
-    walk(inst.geometry, inst.sourcePath, null);
+    walk(inst.geometry, null);
   return entries;
-};
-
-const checkEntryScope = (
-  { node, parentNodeId }: GeomEntry,
-  firstById: ReadonlyMap<string, InstantiatedGeometryNode>,
-  context: Context,
-): void => {
-  const allowed = CHILD_KINDS[node.kind] ?? [];
-  for (const child of node.children) {
-    if (!allowed.includes(child.kind))
-      report(
-        context,
-        child.sourcePath,
-        child.span,
-        'asset.invalid-geometry-scope',
-        childScopeMessage(node.kind),
-      );
-  }
-  if (
-    node.kind === 'face' &&
-    (parentNodeId === null || firstById.get(parentNodeId)?.kind !== 'cube')
-  ) {
-    report(
-      context,
-      node.sourcePath,
-      node.span,
-      'asset.invalid-geometry-scope',
-      'Face nodes must be direct children of a cube.',
-    );
-  }
-};
-
-const validateEntries = (
-  entries: readonly GeomEntry[],
-  bones: BoneIndex,
-  context: Context,
-): void => {
-  const firstById = new Map<string, InstantiatedGeometryNode>();
-  for (const { node } of entries) {
-    const dup = firstById.has(node.id);
-    if (dup || bones.byId.has(node.id) || bones.semanticToId.has(node.id)) {
-      fail(
-        context,
-        node,
-        dup ? 'asset.duplicate-emitted-id' : 'asset.geometry-id-collision',
-        `Geometry identifier "${node.id}" is not unique.`,
-      );
-    }
-    if (!dup) firstById.set(node.id, node);
-  }
-  for (const entry of entries) checkEntryScope(entry, firstById, context);
-};
-
-const indexPlansAndConnections = (
-  ir: InstantiatedAssetIr,
-  plans: readonly AssetTexturePlan[],
-  context: Context,
-) => {
-  const planMap = new Map<string, AssetTexturePlan>();
-  for (const plan of [...plans].sort((l, r) =>
-    compareText(l.surfaceSymbol.key, r.surfaceSymbol.key),
-  )) {
-    if (!planMap.has(plan.surfaceSymbol.key)) planMap.set(plan.surfaceSymbol.key, plan);
-    else {
-      const span = firstSpan(ir);
-      if (span === undefined) throw new Error('No source span for duplicate texture plan.');
-      report(
-        context,
-        ir.instances[0]?.sourcePath ?? ir.asset.key,
-        span,
-        'asset.duplicate-texture-plan',
-        `Texture plan for surface "${plan.surfaceSymbol.key}" is duplicated.`,
-      );
-    }
-  }
-  const connections = new Map<string, InstantiatedSocketConnection>();
-  for (const conn of [...ir.connections].sort((l, r) => compareText(l.id, r.id))) {
-    if (connections.has(conn.targetBoneId)) {
-      report(
-        context,
-        ir.instances[0]?.sourcePath ?? ir.asset.key,
-        conn.span,
-        'asset.duplicate-socket-authority',
-        `Socket target "${conn.targetBoneId}" has more than one connection.`,
-      );
-    } else connections.set(conn.targetBoneId, conn);
-  }
-  return { planMap, connections };
-};
-
-const validateGeomBone = (
-  node: InstantiatedGeometryNode,
-  connected: boolean,
-  context: Context,
-): void => {
-  if (!connected) {
-    if (node.attachmentBoneId === null) {
-      report(
-        context,
-        node.sourcePath,
-        node.span,
-        'asset.missing-geometry-parent',
-        'A private geometry bone requires a mapped parent or socket authority.',
-      );
-    }
-    return;
-  }
-  for (const prop of node.properties) {
-    report(
-      context,
-      node.sourcePath,
-      prop.span,
-      'asset.geometry-authority-transform',
-      'A socket authority bone cannot author a duplicate transform.',
-    );
-  }
-  if (node.surface !== null) {
-    report(
-      context,
-      node.sourcePath,
-      node.surface.span,
-      'asset.geometry-surface',
-      'Socket authority bones cannot own surface chart bindings.',
-    );
-  }
 };
 
 const collectGeometryBones = (
   entries: readonly GeomEntry[],
   connections: ReadonlyMap<string, InstantiatedSocketConnection>,
-  ir: InstantiatedAssetIr,
   context: Context,
 ): Map<string, InstantiatedGeometryNode> => {
   const geomBones = new Map<string, InstantiatedGeometryNode>();
   for (const { node } of entries) {
     if (node.kind !== 'bone') continue;
     geomBones.set(node.id, node);
-    validateGeomBone(node, connections.has(node.id), context);
-  }
-  for (const [target, conn] of connections) {
-    if (!geomBones.has(target)) {
+    if (!connections.has(node.id) && node.attachmentBoneId === null) {
       report(
         context,
-        ir.instances[0]?.sourcePath ?? ir.asset.key,
-        conn.span,
-        'asset.missing-socket-authority',
-        `Socket target bone "${target}" is not an emitted geometry bone.`,
+        node.sourcePath,
+        node.span,
+        'asset.missing-geometry-parent',
+        'A private geometry bone requires a mapped parent or socket authority.',
       );
     }
   }
@@ -1588,10 +1339,10 @@ export const lowerIndexedAssetGeometry = (
 ): Readonly<{ readonly nodes: readonly SceneNode[] }> | null => {
   const context: Context = { issue, props: new Map(), failed: false };
   try {
-    const { planMap, connections } = indexPlansAndConnections(ir, plans, context);
-    const entries = collectEntries(ir.instances, context);
-    validateEntries(entries, bones, context);
-    const geomBones = collectGeometryBones(entries, connections, ir, context);
+    const planMap = new Map(plans.map((p) => [p.surfaceSymbol.key, p]));
+    const connections = new Map(ir.connections.map((c) => [c.targetBoneId, c]));
+    const entries = collectEntries(ir.instances);
+    const geomBones = collectGeometryBones(entries, connections, context);
     const parentCache = new Map<string, string | null>();
     const parentFor = (node: InstantiatedGeometryNode) =>
       resolveNodeParent(node, bones, geomBones, connections, parentCache, context);
@@ -1621,180 +1372,6 @@ export const lowerIndexedAssetGeometry = (
 
 // ── Scene indexing & CompiledModel finalization ──────────────────────────────────────────────
 
-interface ParentNode {
-  readonly id: string;
-  readonly parentId: string | null;
-}
-
-const walkParentChain = (
-  node: ParentNode,
-  byId: ReadonlyMap<string, ParentNode>,
-  resolved: Map<string, string | null>,
-): void => {
-  const path: string[] = [];
-  const positions = new Map<string, number>();
-  let cur: ParentNode | undefined = node;
-  let cycle: string | null = null;
-  while (cur !== undefined && cur.parentId !== null) {
-    if (resolved.has(cur.id)) {
-      cycle = resolved.get(cur.id)!;
-      break;
-    }
-    const pos = positions.get(cur.id);
-    if (pos !== undefined) {
-      for (let i = pos; i < path.length; i += 1) resolved.set(path[i]!, path[i]!);
-      cycle = cur.id;
-      break;
-    }
-    positions.set(cur.id, path.length);
-    path.push(cur.id);
-    cur = byId.get(cur.parentId);
-  }
-  for (const id of path) if (!resolved.has(id)) resolved.set(id, cycle);
-  if (cur !== undefined && cur.parentId === null) resolved.set(cur.id, null);
-};
-
-const duplicateParentCycles = (
-  nodes: readonly ParentNode[],
-  byId: ReadonlyMap<string, ParentNode>,
-): readonly string[] => {
-  const cycles: string[] = [];
-  for (const node of nodes) {
-    const visited = new Set<string>();
-    let cur: ParentNode | undefined = node;
-    while (cur !== undefined && cur.parentId !== null) {
-      if (visited.has(cur.id)) {
-        cycles.push(cur.id);
-        break;
-      }
-      visited.add(cur.id);
-      cur = byId.get(cur.parentId);
-    }
-  }
-  return cycles;
-};
-
-const parentCycles = (
-  nodes: readonly ParentNode[],
-  byId: ReadonlyMap<string, ParentNode>,
-): readonly string[] => {
-  if (byId.size !== nodes.length) return duplicateParentCycles(nodes, byId);
-  const resolved = new Map<string, string | null>();
-  for (const node of nodes) if (!resolved.has(node.id)) walkParentChain(node, byId, resolved);
-  const cycles: string[] = [];
-  for (const node of nodes) {
-    const cycle = resolved.get(node.id);
-    if (cycle !== undefined && cycle !== null) cycles.push(cycle);
-  }
-  return cycles;
-};
-
-const checkSceneNode = (
-  node: SceneNode,
-  byId: ReadonlyMap<string, SceneNode>,
-  textures: Readonly<Record<string, TextureAsset>>,
-  location: RootLocation,
-  diagnostics: WorkspaceDiagnostic[],
-): void => {
-  if (node.parentId !== null && byId.get(node.parentId)?.kind !== 'bone') {
-    diagnostics.push(
-      rootDiagnostic(
-        location,
-        'asset.canonical-parent',
-        `Canonical node "${node.id}" requires an existing bone parent.`,
-      ),
-    );
-  }
-  if (node.kind === 'bone' || node.kind === 'locator') return;
-  const missing = Object.values(node.faces).filter(
-    (f) => f.enabled && (f.textureId === null || textures[f.textureId] === undefined),
-  ).length;
-  for (let i = 0; i < missing; i += 1) {
-    diagnostics.push(
-      rootDiagnostic(
-        location,
-        'asset.canonical-texture',
-        `Canonical node "${node.id}" references a missing texture.`,
-      ),
-    );
-  }
-};
-
-const checkMotionTargets = (
-  animations: Readonly<Record<string, AnimationClip>>,
-  byId: ReadonlyMap<string, SceneNode>,
-  location: RootLocation,
-  diagnostics: WorkspaceDiagnostic[],
-): void => {
-  for (const clip of Object.values(animations)) {
-    for (const channel of Object.values(clip.channels)) {
-      const target = byId.get(channel.targetNodeId);
-      if (target?.kind !== 'bone' && !(target !== undefined && isExpressionVariantNode(target))) {
-        diagnostics.push(
-          rootDiagnostic(
-            location,
-            'asset.canonical-motion-target',
-            `Animation "${clip.name}" targets a missing non-bone node.`,
-          ),
-        );
-      }
-    }
-  }
-};
-
-const validateScene = (
-  nodes: readonly SceneNode[],
-  roots: readonly string[],
-  animations: Readonly<Record<string, AnimationClip>>,
-  textures: Readonly<Record<string, TextureAsset>>,
-  location: RootLocation,
-): {
-  readonly byId: ReadonlyMap<string, SceneNode>;
-  readonly diagnostics: readonly WorkspaceDiagnostic[];
-} => {
-  const diagnostics: WorkspaceDiagnostic[] = [];
-  const byId = new Map<string, SceneNode>();
-  for (const node of nodes) {
-    if (byId.has(node.id)) {
-      diagnostics.push(
-        rootDiagnostic(
-          location,
-          'asset.canonical-node-duplicate',
-          `Canonical node id "${node.id}" is duplicated.`,
-        ),
-      );
-    } else byId.set(node.id, node);
-  }
-  const expectedRoots = nodes
-    .filter((n) => n.parentId === null)
-    .map((n) => n.id)
-    .sort(compareText);
-  if (
-    expectedRoots.length === 0 ||
-    canonicalJsonString(expectedRoots) !== canonicalJsonString([...roots].sort(compareText))
-  ) {
-    diagnostics.push(
-      rootDiagnostic(
-        location,
-        'asset.canonical-roots',
-        'Canonical scene roots do not exactly match parentless nodes.',
-      ),
-    );
-  }
-  for (const node of nodes) checkSceneNode(node, byId, textures, location, diagnostics);
-  checkMotionTargets(animations, byId, location, diagnostics);
-  for (const id of parentCycles(nodes, byId)) {
-    diagnostics.push(
-      rootDiagnostic(
-        location,
-        'asset.canonical-parent-cycle',
-        `Canonical parent cycle contains node "${id}".`,
-      ),
-    );
-  }
-  return { byId, diagnostics };
-};
-
 const surfaceDiagnostics = (
   scene: CompiledModel['scene'],
   ir: InstantiatedAssetIr,
@@ -1817,31 +1394,6 @@ const surfaceDiagnostics = (
     pending.push(...node.children);
   }
   return [rootDiagnostic(location, 'asset.invalid-surface-overlap', issue.message)];
-};
-
-const buildTextureRecord = (
-  textures: readonly TextureAsset[],
-  location: RootLocation,
-):
-  | Readonly<{ readonly ok: true; readonly record: Record<string, TextureAsset> }>
-  | Readonly<{ readonly ok: false; readonly diagnostics: readonly WorkspaceDiagnostic[] }> => {
-  const record: Record<string, TextureAsset> = {};
-  for (const texture of [...textures].sort((l, r) => compareText(l.id, r.id))) {
-    if (record[texture.id] !== undefined) {
-      return deepFreeze({
-        ok: false as const,
-        diagnostics: [
-          rootDiagnostic(
-            location,
-            'asset.canonical-texture-duplicate',
-            `Canonical texture id "${texture.id}" is duplicated.`,
-          ),
-        ],
-      });
-    }
-    record[texture.id] = texture;
-  }
-  return { ok: true, record };
 };
 
 const mergeClipExpressions = (
@@ -1908,21 +1460,16 @@ export const finalizeCompiledModel = (
   | Readonly<{ readonly ok: true; readonly model: CompiledModel }>
   | Readonly<{ readonly ok: false; readonly diagnostics: readonly WorkspaceDiagnostic[] }> => {
   const orderedNodes = [...rigNodes, ...geometryNodes].sort((l, r) => compareText(l.id, r.id));
-  const texResult = buildTextureRecord(
-    plans.map((p) => p.texture),
-    location,
+  const byId = new Map(orderedNodes.map((n) => [n.id, n]));
+  const textures: Record<string, TextureAsset> = Object.fromEntries(
+    plans
+      .map((p) => p.texture)
+      .sort((l, r) => compareText(l.id, r.id))
+      .map((t) => [t.id, t]),
   );
-  if (!texResult.ok) return texResult;
   const animationRecord = mergeClipExpressions(animations, expressionPlans);
-  const { byId, diagnostics } = validateScene(
-    orderedNodes,
-    roots,
-    animationRecord,
-    texResult.record,
-    location,
-  );
   const hzResolved = resolveCompiledHitzones(ir, byId, location);
-  const allDiagnostics = [...diagnostics, ...hzResolved.diagnostics];
+  const allDiagnostics = [...hzResolved.diagnostics];
   const scene = {
     roots: Object.freeze([...roots].sort(compareText)),
     nodes: Object.fromEntries(orderedNodes.map((n) => [n.id, n])),
@@ -1942,7 +1489,7 @@ export const finalizeCompiledModel = (
       textureDensity: 16,
       textureResolution: Object.freeze([resolution[0], resolution[1]]),
       scene,
-      textures: texResult.record,
+      textures,
       animations: animationRecord,
       ...(hzResolved.hitzones.length > 0 ? { hitzones: Object.freeze(hzResolved.hitzones) } : {}),
     },

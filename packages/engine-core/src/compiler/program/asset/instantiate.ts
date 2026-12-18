@@ -47,7 +47,6 @@ import {
   assetVectorDescriptor,
   assetVectorValue,
   evaluateAssetExpression,
-  isAssetNumberValueShape,
   type AssetNumberValue,
   type AssetValue,
   type AssetVectorValue,
@@ -372,7 +371,7 @@ const applyGeomStatement = (
       parts.variants.push(freeze({ variant: stmt.variant, surface, span: stmt.span }));
     return;
   }
-  const result = evaluateAssetExpression(stmt.expression, ctx.environment);
+  const result = evaluateAssetExpression(stmt.expression, ctx.environment, stmt.type);
   if (result.ok)
     parts.properties.push(freeze({ name: stmt.name, value: result.value, span: stmt.span }));
   else
@@ -661,10 +660,7 @@ const bindMotionValue = <T extends TypedMotionKey | TypedPoseEntry>(
     if (
       map.length &&
       value.values.length === 3 &&
-      value.values.every(
-        (v) =>
-          isAssetNumberValueShape(v) && v.type === assetVectorDescriptor(value.type)?.component,
-      ) &&
+      value.values.every((v) => v.type === assetVectorDescriptor(value.type)?.component) &&
       map.every(({ index, sign }, i) => index === i && (property === 'scale' || sign === 1))
     ) {
       return key;

@@ -29,11 +29,9 @@ import { expandRampFive, generateHueShiftedRamp } from '../../../textures/palett
 import { applyPrimitive, primitiveWork } from '../../../textures/shape/mask';
 import type { AssetSymbolId, AssetTexelValue, TypedSurface } from './ir';
 import {
-  compileAssetExpression,
   evaluateAssetExpression,
   type AssetExpectedType,
   type AssetExpressionEvaluationResult,
-  type AssetExpressionType,
   type AssetValue,
 } from './value';
 
@@ -170,24 +168,7 @@ export const integerContract = (
   span: SourceSpan,
   label: string,
 ): number | null => {
-  const exact = value === null || typeof value !== 'object' ? null : value.value;
-  if (
-    exact === null ||
-    typeof exact !== 'object' ||
-    typeof exact.numerator !== 'bigint' ||
-    typeof exact.denominator !== 'bigint' ||
-    typeof exact.unit !== 'string'
-  ) {
-    return report.fail(span, 'asset.texture.invalid-contract', label + ' is malformed.');
-  }
-  if (exact.unit !== 'texel' || exact.denominator !== 1n) {
-    return report.fail(
-      span,
-      'asset.texture.invalid-contract',
-      label + ' must be an integral texel.',
-    );
-  }
-  const converted = toSafeNumber(exact.numerator);
+  const converted = toSafeNumber(value.value.numerator);
   if (converted === null || converted <= 0 || converted > TEXTURE_MAX_RESOLUTION) {
     return report.fail(
       span,
@@ -201,23 +182,13 @@ export const integerContract = (
 export const surfacePayload = (
   surface: TypedSurface,
   report: TextureReporter,
-): ProgramTextureDecl | null => {
-  const source = surface.textureSource;
-  if (
-    source === null ||
-    typeof source !== 'object' ||
-    source.payload === null ||
-    typeof source.payload !== 'object' ||
-    !Array.isArray(source.payload.statements)
-  ) {
-    return report.fail(
-      source?.span ?? surface.span,
-      'asset.missing-surface-texture',
-      'A concrete surface must directly own a texture payload.',
-    );
-  }
-  return source.payload;
-};
+): ProgramTextureDecl | null =>
+  surface.textureSource?.payload ??
+  report.fail(
+    surface.textureSource?.span ?? surface.span,
+    'asset.missing-surface-texture',
+    'A concrete surface must directly own a texture payload.',
+  );
 
 // ── Expressions, properties, and unified value readers ───────────────────────────────────────
 
@@ -229,20 +200,17 @@ export interface TextureExpressionContext {
     ...choices: ExpressionChoices
   ) => AssetValue | null;
   readonly ownerSpan: SourceSpan;
-  readonly types: ReadonlyMap<string, AssetExpressionType>;
   readonly values: ReadonlyMap<string, AssetValue>;
   readonly evaluate: (expression: ProgramExpr, expected?: AssetExpectedType) => AssetValue | null;
 }
 
 const attemptExpression = (
-  types: ReadonlyMap<string, AssetExpressionType>,
   values: ReadonlyMap<string, AssetValue>,
   expression: ProgramExpr,
   expected?: AssetExpectedType,
 ): AssetExpressionEvaluationResult | null => {
   try {
-    const compiled = compileAssetExpression(expression, types, expected);
-    return compiled.ok ? evaluateAssetExpression(compiled.value, values) : compiled;
+    return evaluateAssetExpression(expression, values, expected);
   } catch {
     return null;
   }
@@ -252,10 +220,9 @@ export const createTextureExpressionContext = (
   ownerSpan: SourceSpan,
   report: TextureReporter,
 ): TextureExpressionContext => {
-  const types = new Map<string, AssetExpressionType>();
   const values = new Map<string, AssetValue>();
   const evaluate: TextureExpressionContext['evaluate'] = (expression, expected) => {
-    const result = attemptExpression(types, values, expression, expected);
+    const result = attemptExpression(values, expression, expected);
     if (result === null) {
       return report.fail(
         ownerSpan,
@@ -269,53 +236,12 @@ export const createTextureExpressionContext = (
   };
   const evaluateChoice: TextureExpressionContext['evaluateChoice'] = (expression, ...opts) => {
     for (const expected of opts) {
-      const result = attemptExpression(types, values, expression, expected);
+      const result = attemptExpression(values, expression, expected);
       if (result?.ok) return result.value;
     }
     return null;
   };
-  return Object.freeze({ ownerSpan, types, values, evaluate, evaluateChoice });
-};
-
-const acceptProperty = (
-  entry: ProgramProperty,
-  allowedSet: ReadonlySet<string>,
-  result: Map<string, ProgramProperty>,
-  ownerSpan: SourceSpan,
-  report: TextureReporter,
-): boolean => {
-  if (
-    !entry ||
-    typeof entry !== 'object' ||
-    typeof entry.name !== 'string' ||
-    entry.value === undefined
-  ) {
-    return report.reject(
-      ownerSpan,
-      'asset.texture.invalid-property',
-      'Texture property is malformed.',
-    );
-  }
-  let valid = true;
-  if (!allowedSet.has(entry.name)) {
-    report.report(
-      entry.span ?? ownerSpan,
-      'asset.texture.unknown-property',
-      `Unknown texture property "${entry.name}".`,
-      docsHint('surface'),
-      choices(entry.name, [...allowedSet]),
-    );
-    valid = false;
-  }
-  if (result.has(entry.name)) {
-    return report.reject(
-      entry.span ?? ownerSpan,
-      'asset.texture.duplicate-property',
-      `Texture property "${entry.name}" is declared more than once.`,
-    );
-  }
-  result.set(entry.name, entry);
-  return valid;
+  return Object.freeze({ ownerSpan, values, evaluate, evaluateChoice });
 };
 
 export const properties = (
@@ -324,18 +250,29 @@ export const properties = (
   ownerSpan: SourceSpan,
   report: TextureReporter,
 ): ReadonlyMap<string, ProgramProperty> | null => {
-  if (!Array.isArray(entries)) {
-    return report.fail(
-      ownerSpan,
-      'asset.texture.invalid-properties',
-      'Texture properties must be an array.',
-    );
-  }
   const allowedSet = new Set(allowed);
   const result = new Map<string, ProgramProperty>();
   let valid = true;
   for (const entry of entries) {
-    if (!acceptProperty(entry, allowedSet, result, ownerSpan, report)) valid = false;
+    if (!allowedSet.has(entry.name)) {
+      report.report(
+        entry.span ?? ownerSpan,
+        'asset.texture.unknown-property',
+        `Unknown texture property "${entry.name}".`,
+        docsHint('surface'),
+        choices(entry.name, allowed),
+      );
+      valid = false;
+    } else if (result.has(entry.name)) {
+      report.report(
+        entry.span ?? ownerSpan,
+        'asset.texture.duplicate-property',
+        `Texture property "${entry.name}" is declared more than once.`,
+      );
+      valid = false;
+    } else {
+      result.set(entry.name, entry);
+    }
   }
   return valid ? result : null;
 };
@@ -1157,17 +1094,6 @@ export const applyPattern = (
   report: TextureReporter,
   span: SourceSpan,
 ): boolean => {
-  if (
-    settings.density.denominator <= 0n ||
-    settings.density.numerator < 0n ||
-    settings.density.numerator > settings.density.denominator
-  ) {
-    return report.reject(
-      span,
-      'asset.texture.invalid-ratio',
-      'Blotch density must be between zero and one.',
-    );
-  }
   if (sampleBudget(regions, 8) === null) {
     return report.reject(
       span,
