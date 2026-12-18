@@ -5,50 +5,20 @@ export {
 export { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
 import { THREE_V185_SHADERS } from '../../../../packages/library/sdk/three/adapters/v185/shaderAdapter';
 
-export {
-  worldNpcFile,
-  type WorldNpcFileKind,
-} from '../../../../packages/library/sdk/spec/worldManifest';
 export { environment } from '../compiler/world/weather';
 
-export {
-  AMBIENCE_ACOUSTIC_SPACES,
-  AMBIENCE_EMITTER_SHAPES,
-  AMBIENCE_REVERB_SPACES,
-  WORLD_AMBIENCE_TUNING,
-  ambienceBedContains,
-  ambienceCrossfadeAlpha,
-  ambienceDistanceGain,
-  ambienceVoicePriority,
-  crossEnclosureOcclusion,
-  dbToLinearGain,
-  outdoorBedOcclusion,
-  projectPointToPolyline,
-  type AmbienceAcousticSpace,
-  type AmbienceEmitterShape,
-  type AmbienceOcclusion,
-  type AmbiencePolylineProjection,
-  type AmbiencePresetId,
-  type AmbiencePriorityInput,
-  type AmbienceReverbSpace,
-  type AmbienceTuningSpec,
-  type AmbienceVec3,
-  type WorldAmbienceBed,
-  type WorldAmbienceEmitter,
-  type WorldAmbienceEnclosure,
-  type WorldAmbienceLayerWire,
-  type WorldAmbiencePresetWire,
-  type WorldAmbienceWire,
-} from '../../../../packages/library/sdk/spec/ambience';
+export * from '../../../../packages/library/sdk/spec/ambienceExports';
 export {
   WORLD_MANIFEST_SCHEMA_VERSION,
   WORLD_TIME_STAGES,
   decodeWorldHeightBin,
   readWorldManifest,
   worldChunkFile,
+  worldNpcFile,
   type WorldHeightBinFormat,
   type WorldHeightField,
   type WorldManifestWire,
+  type WorldNpcFileKind,
   type WorldTimeStage,
 } from '../../../../packages/library/sdk/spec/worldManifest';
 

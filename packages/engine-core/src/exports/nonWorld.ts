@@ -15,7 +15,9 @@ export type { NonWorldExportProduct, NonWorldDirectoryCompilation } from '../exp
 export {
   readWorldManifest,
   worldChunkFile,
+  worldNpcFile,
   type WorldManifestWire,
+  type WorldNpcFileKind,
 } from '../../../../packages/library/sdk/spec/worldManifest';
 export {
   worldModelBindings,
@@ -23,10 +25,6 @@ export {
   worldModelFiles,
 } from '../../../../packages/library/sdk/spec/lifeModels';
 export { standardFloraAssetPaths } from '../project/directory/worldFlora';
-export {
-  worldNpcFile,
-  type WorldNpcFileKind,
-} from '../../../../packages/library/sdk/spec/worldManifest';
 
 export const compileNonWorldDirectory = (
   configuration: string,

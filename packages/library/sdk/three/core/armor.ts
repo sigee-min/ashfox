@@ -138,28 +138,24 @@ export function validateEquipBinding(
       { socket, expectedRig: childArmor.rig, expectedSlot: childArmor.slot },
     );
   }
+  const detail = {
+    socket,
+    hostRig: hostContract,
+    expectedRig: childArmor.rig,
+    expectedSlot: childArmor.slot,
+  };
   if (hostContract !== childArmor.rig) {
     throw new AshfoxEquipError(
       'equip.rig-mismatch',
       `Armor rig mismatch on socket "${socket}": piece targets "${childArmor.rig}", but host rig is "${hostContract}".`,
-      {
-        socket,
-        hostRig: hostContract,
-        expectedRig: childArmor.rig,
-        expectedSlot: childArmor.slot,
-      },
+      detail,
     );
   }
   if (socket !== childArmor.slot) {
     throw new AshfoxEquipError(
       'equip.slot-mismatch',
       `Armor slot mismatch: piece is authored for "${childArmor.slot}", cannot equip onto "${socket}".`,
-      {
-        socket,
-        hostRig: hostContract,
-        expectedRig: childArmor.rig,
-        expectedSlot: childArmor.slot,
-      },
+      detail,
     );
   }
   return mount;

@@ -13,6 +13,7 @@ import { LifeVehicles, type AshfoxWorldVehicleLoop } from './worldVehicles';
 import {
   createWorldParticlesController,
   type AshfoxWorldParticlesController,
+  type WorldLifeUpdateFn,
   type WorldParticleBudget,
 } from './worldParticles';
 import type { WorldAmbientPresetMap } from '../../spec/ambient';
@@ -76,15 +77,7 @@ export interface AshfoxWorldLifeController {
   readonly agents: readonly AshfoxWorldLifeAgent[];
   readonly particles?: AshfoxWorldParticlesController;
   /** Advances by `dt` seconds. `wind` is metres per second in world X and Z. */
-  update(
-    dt: number,
-    timeStage: string,
-    wind?: LifeGroundPoint,
-    viewer?: LifeGroundPoint,
-    camera?: THREE.Camera,
-    skyColor?: THREE.Color,
-    weather?: string,
-  ): void;
+  update: WorldLifeUpdateFn;
   /** Reset stateless GPU life clocks and particles for an independent still capture. */
   reset(): void;
   dispose(): void;

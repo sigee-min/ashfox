@@ -17,9 +17,7 @@ export { buildWorldHorizonGlb } from '../export/targets/gltf/world/worldHorizon'
 export {
   readWorldManifest,
   worldChunkFile,
-  type WorldManifestWire,
-} from '../../../../packages/library/sdk/spec/worldManifest';
-export {
   worldNpcFile,
+  type WorldManifestWire,
   type WorldNpcFileKind,
 } from '../../../../packages/library/sdk/spec/worldManifest';

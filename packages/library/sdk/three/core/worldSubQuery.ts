@@ -5,7 +5,7 @@ import type {
   AshfoxWorldPathResult,
   AshfoxWorldVerticalSpan,
 } from './worldTypes';
-import { runWorldNavSearch } from './worldQuery';
+import { runWorldNavSearch, runWorldNavSearchByIds } from './worldQuery';
 
 export interface AshfoxSubSpanRecord {
   readonly cellIdx: number;
@@ -273,56 +273,6 @@ export function findWorldPathMultiLayer(
   };
   const sNode = resolveEnd(fromPt);
   const gNode = resolveEnd(toPt);
-  const res = runWorldNavSearch(
-    graph,
-    [sNode.position[0], sNode.position[2]],
-    [gNode.position[0], gNode.position[2]],
-  );
-  if (fromPt.length === 2 && toPt.length === 2) return res;
   // Exact 3D endpoint lock when distinct surface/subterranean nodes share XZ coordinates.
-  return runNavFromIds(graph, sNode.id, gNode.id);
-}
-
-function runNavFromIds(
-  graph: AshfoxWorldNavGraph,
-  startId: string,
-  goalId: string,
-): AshfoxWorldPathResult {
-  const byId = new Map(graph.nodes.map((n) => [n.id, n]));
-  if (startId === goalId) {
-    const n = byId.get(startId);
-    return { found: true, totalCost: 0, nodeIds: [startId], waypoints: n ? [n.position] : [] };
-  }
-  const adj = new Map<string, { to: string; cost: number }[]>();
-  for (const e of graph.edges) {
-    (adj.get(e.from) ?? adj.set(e.from, []).get(e.from)!).push({ to: e.to, cost: e.cost });
-    (adj.get(e.to) ?? adj.set(e.to, []).get(e.to)!).push({ to: e.from, cost: e.cost });
-  }
-  const dist = new Map<string, number>([[startId, 0]]);
-  const prev = new Map<string, string>();
-  const queue: [number, string][] = [[0, startId]];
-  while (queue.length > 0) {
-    queue.sort((a, b) => a[0] - b[0]);
-    const [curD, cur] = queue.shift()!;
-    if (curD > (dist.get(cur) ?? Infinity)) continue;
-    if (cur === goalId) break;
-    for (const edge of adj.get(cur) ?? []) {
-      const nd = curD + edge.cost;
-      if (nd < (dist.get(edge.to) ?? Infinity)) {
-        dist.set(edge.to, nd);
-        prev.set(edge.to, cur);
-        queue.push([nd, edge.to]);
-      }
-    }
-  }
-  if (!dist.has(goalId)) return { found: false, totalCost: 0, nodeIds: [], waypoints: [] };
-  const ids: string[] = [];
-  for (let step: string | undefined = goalId; step; step = prev.get(step)) ids.push(step);
-  ids.reverse();
-  return {
-    found: true,
-    totalCost: dist.get(goalId)!,
-    nodeIds: ids,
-    waypoints: ids.map((id) => byId.get(id)!.position),
-  };
+  return runWorldNavSearchByIds(graph, sNode.id, gNode.id);
 }

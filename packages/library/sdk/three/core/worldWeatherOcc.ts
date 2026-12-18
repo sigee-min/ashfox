@@ -1,18 +1,11 @@
 import { WEATHER_GRID } from '../../spec/ambient';
+import type { AshfoxWorldWeatherOcclusionStats } from './worldTypes';
 import * as THREE from 'three';
 
 /** Samples the highest occluder Y at world `(wx, wz)` (roof, bridge, canopy, or ground). */
 export type WeatherOcclusionHeightQuery = (wx: number, wz: number) => number;
 
-export interface WeatherOcclusionStats {
-  readonly allocated: boolean;
-  readonly resolution: number;
-  readonly spanM: number;
-  readonly cellSizeM: number;
-  readonly originX: number;
-  readonly originZ: number;
-  readonly updates: number;
-}
+export type WeatherOcclusionStats = AshfoxWorldWeatherOcclusionStats;
 
 export const WEATHER_OCCLUSION_RES = WEATHER_GRID.resolution;
 export const WEATHER_OCCLUSION_SPAN_M = WEATHER_GRID.span;

@@ -118,17 +118,19 @@ export interface AshfoxWorldParticlesOptions {
   readonly particleBudget?: WorldParticleBudget;
 }
 
+export type WorldLifeUpdateFn = (
+  dt: number,
+  timeStage: string,
+  wind?: LifeGroundPoint,
+  viewer?: LifeGroundPoint,
+  camera?: THREE.Camera,
+  skyColor?: THREE.Color,
+  weather?: string,
+) => void;
+
 export interface AshfoxWorldParticlesController {
   readonly group: THREE.Group;
-  update(
-    dt: number,
-    timeStage: string,
-    wind?: LifeGroundPoint,
-    viewer?: LifeGroundPoint,
-    camera?: THREE.Camera,
-    skyColor?: THREE.Color,
-    weather?: string,
-  ): void;
+  update: WorldLifeUpdateFn;
   setQuality(tier: LookQualityTier): void;
   /** Reset particle clock and culling state for an independent still capture. */
   reset(): void;
@@ -322,45 +324,20 @@ function buildPackedAmbientEmitter(
   const padY = curlPad;
   const windExtentFactor = Math.max(0, preset.windCoupling * tuning.windCouplingScale) * w;
 
-  if (isPoint) {
-    const [x, y, z] = emitter.position;
-    const spawnXZ = radius * 0.5;
-    const spawnY = radius * 0.1;
-    return {
-      row,
-      bucketIndex,
-      priority: 0,
-      shapeCode: 0,
-      weatherGate:
-        preset.initSpeedY === undefined
-          ? effectRules[emitter.preset].weather
-          : (preset.condition ?? ''),
-      stageMask: emitter.stageMask,
-      baseCount: particleBaseCount(emitter, preset, tuning),
-      distMinX: x,
-      distMinY: y,
-      distMinZ: z,
-      distMaxX: x,
-      distMaxY: y,
-      distMaxZ: z,
-      boundMinX: x - spawnXZ - padXZ,
-      boundMinY: y - spawnY + dispMinY - padY,
-      boundMinZ: z - spawnXZ - padXZ,
-      boundMaxX: x + spawnXZ + padXZ,
-      boundMaxY: y + spawnY + dispMaxY + padY,
-      boundMaxZ: z + spawnXZ + padXZ,
-      spritePad,
-      windExtentFactor,
-    };
-  }
-  const [minX, minY, minZ] = emitter.min;
-  const [maxX, maxY, maxZ] = emitter.max;
-  const spawnMaxY = emitter.shape === 'surface' ? minY + Math.min(maxY - minY, 0.35) : maxY;
+  const [minX, minY, minZ] = isPoint ? emitter.position : emitter.min;
+  const [maxX, maxY, maxZ] = isPoint ? emitter.position : emitter.max;
+  const spawnXZ = isPoint ? radius * 0.5 : 0;
+  const spawnMinY = isPoint ? -radius * 0.1 : 0;
+  const spawnMaxY = isPoint
+    ? maxY + radius * 0.1
+    : emitter.shape === 'surface'
+      ? minY + Math.min(maxY - minY, 0.35)
+      : maxY;
   return {
     row,
     bucketIndex,
-    priority: 1,
-    shapeCode: emitter.shape === 'box' ? 1 : 2,
+    priority: isPoint ? 0 : 1,
+    shapeCode: isPoint ? 0 : emitter.shape === 'box' ? 1 : 2,
     weatherGate:
       preset.initSpeedY === undefined
         ? effectRules[emitter.preset].weather
@@ -373,12 +350,12 @@ function buildPackedAmbientEmitter(
     distMaxX: maxX,
     distMaxY: maxY,
     distMaxZ: maxZ,
-    boundMinX: minX - padXZ,
-    boundMinY: minY + dispMinY - padY,
-    boundMinZ: minZ - padXZ,
-    boundMaxX: maxX + padXZ,
+    boundMinX: minX - spawnXZ - padXZ,
+    boundMinY: minY + spawnMinY + dispMinY - padY,
+    boundMinZ: minZ - spawnXZ - padXZ,
+    boundMaxX: maxX + spawnXZ + padXZ,
     boundMaxY: spawnMaxY + dispMaxY + padY,
-    boundMaxZ: maxZ + padXZ,
+    boundMaxZ: maxZ + spawnXZ + padXZ,
     spritePad,
     windExtentFactor,
   };
