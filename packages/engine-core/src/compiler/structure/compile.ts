@@ -8,6 +8,7 @@ import type { ProjectDocument } from '../../model/document';
 import { sealCanonicalBoneFrame, type BoneNode, type SceneNode } from '../../model/scene';
 import type { TextureAsset } from '../../model/texture';
 import { createProjectDocument } from '../../project/create';
+import { readProvenanceEntry, writeProvenanceEntry } from '../../project/source/cache';
 import {
   StructureInputError,
   type ResolvedStructureUnit,
@@ -18,6 +19,7 @@ import {
 import { evaluateScalarExpr, evaluateScalarInt } from '../../project/structure/expr';
 import { readonlyCache } from '../../readonlyBuffer';
 import { buildAssetProfile, createPropMeasure } from '../assets/assetProfile';
+import type { AssetProfile } from '../assets/contract';
 import type {
   EvaluatedStructureResult,
   StructureAuditEvaluator,
@@ -209,21 +211,13 @@ const evaluateResolvedStructure = (
   rootPath: string,
   { units: resolvedUnits, usedImports: designUsedImports }: ResolvedStructureDesigns,
   relative: (owner: string, specifier: string) => string,
-  evaluatedGridCache?: Map<string, EvaluatedStructureResult>,
 ): EvaluatedStructureResult => {
   const root = resolvedUnits.get(rootPath)!;
   let originY = root.originY ?? 0;
   for (const op of root.ops)
     if (op.op === 'floor')
       originY = Math.min(originY, evaluateScalarInt(op.y, root.params, rootPath));
-  const state = createEvalState(
-    catalog,
-    rootPath,
-    resolvedUnits,
-    relative,
-    evaluatedGridCache,
-    originY,
-  );
+  const state = createEvalState(catalog, rootPath, resolvedUnits, relative, originY);
   for (const [owner, aliases] of designUsedImports) {
     const target = state.usedImports.get(owner);
     if (target) for (const a of aliases) target.add(a);
@@ -236,6 +230,37 @@ const evaluateResolvedStructure = (
   return finalizeEvalResult(rootPath, root, state, originY);
 };
 
+interface StructureEvalProof {
+  readonly catalog: StructureCatalog;
+  readonly profiles: readonly (readonly [string, AssetProfile])[] | undefined;
+  readonly units: readonly (readonly [string, StructureSourceUnit])[];
+  readonly relative: Relative;
+}
+
+const mapEntriesMatch = <V>(
+  previous: readonly (readonly [string, V])[],
+  current: ReadonlyMap<string, V>,
+): boolean => {
+  if (previous.length !== current.size) return false;
+  for (const [key, value] of previous) {
+    if (!current.has(key) || !Object.is(current.get(key), value)) return false;
+  }
+  return true;
+};
+
+const structureEvalMatches = (
+  proof: StructureEvalProof,
+  catalog: StructureCatalog,
+  units: ReadonlyMap<string, StructureSourceUnit>,
+  relative: Relative,
+): boolean =>
+  Object.is(proof.catalog, catalog) &&
+  Object.is(proof.relative, relative) &&
+  (proof.profiles === undefined
+    ? catalog.profiles === undefined
+    : catalog.profiles !== undefined && mapEntriesMatch(proof.profiles, catalog.profiles)) &&
+  mapEntriesMatch(proof.units, units);
+
 export const evaluateStructure = (
   catalog: StructureCatalog,
   rootPath: string,
@@ -244,17 +269,28 @@ export const evaluateStructure = (
   evaluatedGridCache?: Map<string, EvaluatedStructureResult>,
 ): EvaluatedStructureResult => {
   const cache = readonlyCache(evaluatedGridCache, (result) => [result.grid.voxels]);
-  const cached = cache.get(rootPath);
-  if (cached) return cached;
+  const cached = readProvenanceEntry<EvaluatedStructureResult, StructureEvalProof>(
+    evaluatedGridCache,
+    rootPath,
+    (proof) => structureEvalMatches(proof, catalog, units, relative),
+  );
+  if (cached.hit) return cache.get(rootPath)!;
   const result = evaluateResolvedStructure(
     catalog,
     rootPath,
     resolveStructureUnitDesigns(units, relative),
     relative,
-    evaluatedGridCache,
   );
-  if (evaluatedGridCache) cache.set(rootPath, deepFreeze(result));
-  return result;
+  if (!evaluatedGridCache) return result;
+  const frozen = deepFreeze(result);
+  cache.set(rootPath, frozen);
+  const proof: StructureEvalProof = {
+    catalog,
+    profiles: catalog.profiles ? [...catalog.profiles.entries()] : undefined,
+    units: [...units.entries()],
+    relative,
+  };
+  return writeProvenanceEntry(evaluatedGridCache, rootPath, frozen, proof);
 };
 
 // --- Top-level compilation, design variants & cut bands ---
