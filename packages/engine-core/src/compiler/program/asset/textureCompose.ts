@@ -1,6 +1,14 @@
 import { clamp01, clampByte } from '@ashfox/internal-contracts';
 import { freeze } from '../../../immutable';
 import { createLazyValue } from '../../../lazy';
+import {
+  cylinderLocalBounds,
+  distanceToObb,
+  rotateDirByChain,
+  transformPointByChain,
+  worldAabbFromBasis,
+  type TransformLink,
+} from '../../../math/obb';
 import { add3, cross3, scale3, sub3 } from '../../../math/vec3';
 import { cylinderTexelToLocal } from '../../../model/cylinderLayout';
 import type { Vec3 } from '../../../model/identity';
@@ -11,7 +19,6 @@ import type {
   TexturePbrMapRaster,
   TexturePbrMaterial,
 } from '../../../model/texture';
-import { canonicalRotatePoint } from '../../../model/transform';
 import type {
   ProgramProperty,
   ProgramTextureChart,
@@ -19,7 +26,6 @@ import type {
 } from '../../../project/program/syntax/contract';
 import { PBR_KEYS, PBR_PROPERTY } from '../../../project/program/syntax/contract';
 import { modelSchemas } from '../../../project/program/syntax/modelSchema';
-import type { SourceSpan } from '../../../project/source/contract';
 import { publishReadonly } from '../../../readonlyBuffer';
 import {
   applyCurvaturePbr,
@@ -50,22 +56,22 @@ import {
   createAtlasLayers,
   createPaintGridFactory,
   fill,
+  forEachMutableRampTexel,
   gridDetails,
   hashText,
   maskFor,
   paint,
   properties,
-  propertyIssue,
   readBoundedRatio,
   readGrainModeProperty,
   readInteger,
   readRole,
+  readTexelVector,
   roleId,
   sampleBudget,
   stampUse,
   type AssetTextureChartPlan,
   type AtlasLayers,
-  type BoneTransform,
   type EmitDetail,
   type FaceDirection,
   type PaintGrid,
@@ -145,39 +151,24 @@ const FACE_NORMALS: Readonly<Record<FaceDirection, Vec3>> = {
 const numVal = (v: { readonly numerator: bigint; readonly denominator: bigint }): number =>
   Number(v.numerator) / Number(v.denominator);
 
+const vecProp = (
+  props: readonly InstantiatedGeometryProperty[],
+  name: string,
+  len: 2 | 3,
+): readonly number[] | null => {
+  const entry = props.find((p) => p.name === name);
+  if (entry?.value.kind !== 'vector' || entry.value.values.length !== len) return null;
+  const nums = entry.value.values.map((v) => numVal(v.value));
+  return nums.every(Number.isFinite) ? nums : null;
+};
+
 const vec3Prop = (
   props: readonly InstantiatedGeometryProperty[],
   name: string,
   fallback: Vec3,
 ): Vec3 => {
-  const entry = props.find((p) => p.name === name);
-  if (entry === undefined || entry.value.kind !== 'vector' || entry.value.values.length !== 3) {
-    return fallback;
-  }
-  const nums = entry.value.values.map((v) => numVal(v.value));
-  return nums.every(Number.isFinite) ? [nums[0]!, nums[1]!, nums[2]!] : fallback;
-};
-
-const vec2Prop = (
-  props: readonly InstantiatedGeometryProperty[],
-  name: string,
-): readonly [number, number] | null => {
-  const entry = props.find((p) => p.name === name);
-  if (entry === undefined || entry.value.kind !== 'vector' || entry.value.values.length !== 2) {
-    return null;
-  }
-  const a = numVal(entry.value.values[0]!.value);
-  const b = numVal(entry.value.values[1]!.value);
-  return Number.isFinite(a) && Number.isFinite(b) ? [a, b] : null;
-};
-
-const boolProp = (
-  props: readonly InstantiatedGeometryProperty[],
-  name: string,
-  fallback: boolean,
-): boolean => {
-  const entry = props.find((p) => p.name === name);
-  return entry?.value.kind === 'boolean' ? entry.value.value : fallback;
+  const nums = vecProp(props, name, 3);
+  return nums ? [nums[0]!, nums[1]!, nums[2]!] : fallback;
 };
 
 const scalarProp = (
@@ -191,126 +182,94 @@ const scalarProp = (
   return Number.isFinite(val) ? val : fallback;
 };
 
-const chainTransformPoint = (
-  localFromPivot: Vec3,
-  ownerOrigin: Vec3,
-  ownerRotation: Vec3,
-  ancestors: readonly BoneTransform[],
-): Vec3 => {
-  const parent = ancestors[0];
-  let point = add3(
-    canonicalRotatePoint(localFromPivot, ownerRotation),
-    sub3(ownerOrigin, parent ? parent.origin : [0, 0, 0]),
-  );
-  for (let i = 0; i < ancestors.length; i += 1) {
-    const bone = ancestors[i]!;
-    const grandParent = ancestors[i + 1];
-    point = add3(
-      canonicalRotatePoint(point, bone.rotation),
-      sub3(bone.origin, grandParent ? grandParent.origin : [0, 0, 0]),
-    );
-  }
-  return point;
-};
-
-const chainRotateDir = (
-  dir: Vec3,
-  ownerRotation: Vec3,
-  ancestors: readonly BoneTransform[],
-): Vec3 => {
-  let vec = canonicalRotatePoint(dir, ownerRotation);
-  for (const bone of ancestors) vec = canonicalRotatePoint(vec, bone.rotation);
-  return vec;
-};
-
-const worldAabbFromBasis = (
-  center: Vec3,
-  ax: Vec3,
-  ay: Vec3,
-  az: Vec3,
-  half: Vec3,
-): Readonly<{ readonly min: Vec3; readonly max: Vec3 }> => {
-  const ext0 = Math.abs(ax[0]) * half[0] + Math.abs(ay[0]) * half[1] + Math.abs(az[0]) * half[2];
-  const ext1 = Math.abs(ax[1]) * half[0] + Math.abs(ay[1]) * half[1] + Math.abs(az[1]) * half[2];
-  const ext2 = Math.abs(ax[2]) * half[0] + Math.abs(ay[2]) * half[1] + Math.abs(az[2]) * half[2];
-  return {
-    min: [center[0] - ext0, center[1] - ext1, center[2] - ext2],
-    max: [center[0] + ext0, center[1] + ext1, center[2] + ext2],
-  };
-};
-
-const buildBoxObb = (
-  node: InstantiatedGeometryNode,
+const buildSceneObb = (
+  id: string,
   chartKey: string | null,
-  offset: Vec3,
-  ancestors: readonly BoneTransform[],
   origin: Vec3,
-  size: Vec3,
-  inflate: number,
+  pivot: Vec3,
+  position: Vec3,
+  rotation: Vec3,
+  ancestors: readonly TransformLink[],
+  localCenter: Vec3,
+  half: Vec3,
+  basis: readonly [Vec3, Vec3, Vec3],
+  planeBasis?: PlaneBasisSpec,
 ): SceneObb => {
-  const position = vec3Prop(node.properties, 'offset', [0, 0, 0]);
-  const rotation = vec3Prop(node.properties, 'rotate', [0, 0, 0]);
-  const pivot = add3(vec3Prop(node.properties, 'pivot', [0, 0, 0]), offset);
-  const ownerOrigin = add3(pivot, position);
-  const half: Vec3 = [size[0] / 2 + inflate, size[1] / 2 + inflate, size[2] / 2 + inflate];
-  const localCenter = sub3(
-    [origin[0] + size[0] / 2, origin[1] + size[1] / 2, origin[2] + size[2] / 2],
-    pivot,
-  );
-  const center = chainTransformPoint(localCenter, ownerOrigin, rotation, ancestors);
-  const ax = chainRotateDir([1, 0, 0], rotation, ancestors);
-  const ay = chainRotateDir([0, 1, 0], rotation, ancestors);
-  const az = chainRotateDir([0, 0, 1], rotation, ancestors);
-  const aabb = worldAabbFromBasis(center, ax, ay, az, half);
+  const chain: readonly TransformLink[] = [
+    { origin: add3(pivot, position), rotation },
+    ...ancestors,
+  ];
+  const center = transformPointByChain(localCenter, chain);
+  const ax = rotateDirByChain(basis[0], chain);
+  const ay = rotateDirByChain(basis[1], chain);
+  const az = rotateDirByChain(basis[2], chain);
   return {
-    id: node.id,
+    id,
     chartKey,
     origin,
-    size,
     pivot,
-    position,
-    rotation,
-    ownerOrigin,
-    ancestors,
+    chain,
+    ...(planeBasis ? { planeBasis } : {}),
     center,
     half,
     ax,
     ay,
     az,
-    aabbMin: aabb.min,
-    aabbMax: aabb.max,
+    ...worldAabbFromBasis(center, ax, ay, az, half),
   };
+};
+
+const UNIT_BASIS: readonly [Vec3, Vec3, Vec3] = [
+  [1, 0, 0],
+  [0, 1, 0],
+  [0, 0, 1],
+];
+
+const buildBoxObb = (
+  node: InstantiatedGeometryNode,
+  chartKey: string | null,
+  offset: Vec3,
+  ancestors: readonly TransformLink[],
+  origin: Vec3,
+  size: Vec3,
+  inflate: number,
+): SceneObb => {
+  const pivot = add3(vec3Prop(node.properties, 'pivot', [0, 0, 0]), offset);
+  return buildSceneObb(
+    node.id,
+    chartKey,
+    origin,
+    pivot,
+    vec3Prop(node.properties, 'offset', [0, 0, 0]),
+    vec3Prop(node.properties, 'rotate', [0, 0, 0]),
+    ancestors,
+    sub3([origin[0] + size[0] / 2, origin[1] + size[1] / 2, origin[2] + size[2] / 2], pivot),
+    [size[0] / 2 + inflate, size[1] / 2 + inflate, size[2] / 2 + inflate],
+    UNIT_BASIS,
+  );
 };
 
 const buildCylinderObb = (
   node: InstantiatedGeometryNode,
   chartKey: string | null,
   offset: Vec3,
-  ancestors: readonly BoneTransform[],
+  ancestors: readonly TransformLink[],
 ): SceneObb => {
   const org = add3(vec3Prop(node.properties, 'at', [0, 0, 0]), offset);
   const radius = scalarProp(node.properties, 'radius', 1);
   const radiusTop = scalarProp(node.properties, 'radius_top', radius);
-  const r = Math.max(radius, radiusTop);
-  const h = scalarProp(node.properties, 'height', 1);
-  const ax = node.axis ?? 'y';
-  const origin: Vec3 =
-    ax === 'y'
-      ? [org[0] - r, org[1], org[2] - r]
-      : ax === 'x'
-        ? [org[0], org[1] - r, org[2] - r]
-        : [org[0] - r, org[1] - r, org[2]];
-  const size: Vec3 =
-    ax === 'y' ? [r * 2, h, r * 2] : ax === 'x' ? [h, r * 2, r * 2] : [r * 2, r * 2, h];
+  const height = scalarProp(node.properties, 'height', 1);
+  const axis = node.axis ?? 'y';
+  const [from, to] = cylinderLocalBounds(org, radius, radiusTop, height, axis);
   return {
-    ...buildBoxObb(node, chartKey, offset, ancestors, origin, size, 0),
+    ...buildBoxObb(node, chartKey, offset, ancestors, from, sub3(to, from), 0),
     cylinder: {
       origin: org,
       radius,
       radiusTop,
-      height: h,
+      height,
       sides: scalarProp(node.properties, 'sides', 8),
-      axis: ax,
+      axis,
     },
   };
 };
@@ -319,54 +278,39 @@ const buildPlaneObb = (
   node: InstantiatedGeometryNode,
   chartKey: string | null,
   offset: Vec3,
-  ancestors: readonly BoneTransform[],
+  ancestors: readonly TransformLink[],
 ): SceneObb | null => {
-  const size2 = vec2Prop(node.properties, 'size');
+  const size2 = vecProp(node.properties, 'size', 2);
   if (size2 === null) return null;
   const rawOrigin = vec3Prop(node.properties, 'at', [0, 0, 0]);
-  const position = add3(rawOrigin, offset);
-  const rotation = vec3Prop(node.properties, 'rotate', [0, 0, 0]);
   const pivot = vec3Prop(node.properties, 'pivot', [0, 0, 0]);
   const u = vec3Prop(node.properties, 'u_axis', [1, 0, 0]);
   const v = vec3Prop(node.properties, 'v_axis', [0, 1, 0]);
   const normal = cross3(u, v);
-  const basis: PlaneBasisSpec = { u, v, normal };
-  const ownerOrigin = add3(pivot, position);
-  const half: Vec3 = [size2[0] / 2, size2[1] / 2, 0.02];
+  const half: Vec3 = [size2[0]! / 2, size2[1]! / 2, 0.02];
   const localCenter = add3(
     add3(scale3(u, half[0] - pivot[0]), scale3(v, half[1] - pivot[1])),
     scale3(normal, -pivot[2]),
   );
-  const center = chainTransformPoint(localCenter, ownerOrigin, rotation, ancestors);
-  const ax = chainRotateDir(u, rotation, ancestors);
-  const ay = chainRotateDir(v, rotation, ancestors);
-  const az = chainRotateDir(normal, rotation, ancestors);
-  const aabb = worldAabbFromBasis(center, ax, ay, az, half);
-  return {
-    id: node.id,
+  return buildSceneObb(
+    node.id,
     chartKey,
-    origin: rawOrigin,
-    size: [size2[0], size2[1], 0],
+    rawOrigin,
     pivot,
-    position,
-    rotation,
-    ownerOrigin,
+    add3(rawOrigin, offset),
+    vec3Prop(node.properties, 'rotate', [0, 0, 0]),
     ancestors,
-    planeBasis: basis,
-    center,
+    localCenter,
     half,
-    ax,
-    ay,
-    az,
-    aabbMin: aabb.min,
-    aabbMax: aabb.max,
-  };
+    [u, v, normal],
+    { u, v, normal },
+  );
 };
 
 const buildNodeObb = (
   node: InstantiatedGeometryNode,
   offset: Vec3,
-  ancestors: readonly BoneTransform[],
+  ancestors: readonly TransformLink[],
 ): SceneObb | null => {
   const chartKey =
     node.surface === null ? null : `${node.surface.surface.key}\u0000${node.surface.chart}`;
@@ -389,11 +333,12 @@ const buildNodeObb = (
 const collectObbs = (
   nodes: readonly InstantiatedGeometryNode[],
   offset: Vec3,
-  ancestors: readonly BoneTransform[],
+  ancestors: readonly TransformLink[],
   out: SceneObb[],
 ): void => {
   for (const node of nodes) {
-    if (!boolProp(node.properties, 'visible', true)) continue;
+    const vis = node.properties.find((p) => p.name === 'visible');
+    if (vis?.value.kind === 'boolean' && !vis.value.value) continue;
     if (node.kind === 'bone') {
       const pivot = add3(vec3Prop(node.properties, 'pivot', [0, 0, 0]), offset);
       const pos = vec3Prop(node.properties, 'at', [0, 0, 0]);
@@ -423,10 +368,10 @@ const texelSurfaceAndNormal = (
     const s = region.density ?? 1;
     const su = (x + 0.5) / s - obb.pivot[0];
     const sv = (region.height - 0.5 - y) / s - obb.pivot[1];
-    const localFromPivot = add3(add3(scale3(u, su), scale3(v, sv)), scale3(normal, -obb.pivot[2]));
+    const local = add3(add3(scale3(u, su), scale3(v, sv)), scale3(normal, -obb.pivot[2]));
     return {
-      point: chainTransformPoint(localFromPivot, obb.ownerOrigin, obb.rotation, obb.ancestors),
-      normal: chainRotateDir(normal, obb.rotation, obb.ancestors),
+      point: transformPointByChain(local, obb.chain),
+      normal: rotateDirByChain(normal, obb.chain),
     };
   }
   const dir = region.direction ?? 'north';
@@ -438,24 +383,16 @@ const texelSurfaceAndNormal = (
       (y + 0.5) / region.height,
     );
     return {
-      point: chainTransformPoint(
-        sub3(surface.point, obb.pivot),
-        obb.ownerOrigin,
-        obb.rotation,
-        obb.ancestors,
-      ),
-      normal: chainRotateDir(surface.normal, obb.rotation, obb.ancestors),
+      point: transformPointByChain(sub3(surface.point, obb.pivot), obb.chain),
+      normal: rotateDirByChain(surface.normal, obb.chain),
     };
   }
-  const p = boxSurfacePoint(region, x, y);
   return {
-    point: chainTransformPoint(
-      sub3(add3(obb.origin, p), obb.pivot),
-      obb.ownerOrigin,
-      obb.rotation,
-      obb.ancestors,
+    point: transformPointByChain(
+      sub3(add3(obb.origin, boxSurfacePoint(region, x, y)), obb.pivot),
+      obb.chain,
     ),
-    normal: chainRotateDir(FACE_NORMALS[dir], obb.rotation, obb.ancestors),
+    normal: rotateDirByChain(FACE_NORMALS[dir], obb.chain),
   };
 };
 
@@ -501,41 +438,6 @@ const CONTACT_PROBE_OFFSET = 0.08;
 const BENT_PROBE_OFFSET = 0.2;
 const SURFACE_COST = 6;
 
-const distanceToObb = (
-  px: number,
-  py: number,
-  pz: number,
-  obb: SceneObb,
-  radius: number,
-): number => {
-  if (
-    px < obb.aabbMin[0] - radius ||
-    px > obb.aabbMax[0] + radius ||
-    py < obb.aabbMin[1] - radius ||
-    py > obb.aabbMax[1] + radius ||
-    pz < obb.aabbMin[2] - radius ||
-    pz > obb.aabbMax[2] + radius
-  ) {
-    return Infinity;
-  }
-  const dx0 = px - obb.center[0];
-  const dy0 = py - obb.center[1];
-  const dz0 = pz - obb.center[2];
-  const dx = Math.max(
-    0,
-    Math.abs(dx0 * obb.ax[0] + dy0 * obb.ax[1] + dz0 * obb.ax[2]) - obb.half[0],
-  );
-  const dy = Math.max(
-    0,
-    Math.abs(dx0 * obb.ay[0] + dy0 * obb.ay[1] + dz0 * obb.ay[2]) - obb.half[1],
-  );
-  const dz = Math.max(
-    0,
-    Math.abs(dx0 * obb.az[0] + dy0 * obb.az[1] + dz0 * obb.az[2]) - obb.half[2],
-  );
-  return Math.sqrt(dx * dx + dy * dy + dz * dz);
-};
-
 const collectAoNeighbors = (
   owner: SceneObb | undefined,
   scene: TextureSceneContext | undefined,
@@ -549,12 +451,16 @@ const collectAoNeighbors = (
   const probes = mode === 'contact' && owner.planeBasis !== undefined ? 2 : 1;
   const maxNeighbors = Math.floor((MAX_TEXTURE_WORK - setup) / ((setup / SURFACE_COST) * probes));
   const pad = radius + (mode === 'contact' ? CONTACT_PROBE_OFFSET : BENT_PROBE_OFFSET);
-  const minX = owner.aabbMin[0] - pad;
-  const minY = owner.aabbMin[1] - pad;
-  const minZ = owner.aabbMin[2] - pad;
-  const maxX = owner.aabbMax[0] + pad;
-  const maxY = owner.aabbMax[1] + pad;
-  const maxZ = owner.aabbMax[2] + pad;
+  const [minX, minY, minZ] = [
+    owner.aabbMin[0] - pad,
+    owner.aabbMin[1] - pad,
+    owner.aabbMin[2] - pad,
+  ];
+  const [maxX, maxY, maxZ] = [
+    owner.aabbMax[0] + pad,
+    owner.aabbMax[1] + pad,
+    owner.aabbMax[2] + pad,
+  ];
   const nearby: SceneObb[] = [];
   for (const other of scene.obbs) {
     if (
@@ -574,17 +480,19 @@ const collectAoNeighbors = (
   return nearby;
 };
 
-const aoStepAt = (
+const nearestObbDistance = (
   surface: Readonly<{ readonly point: Vec3; readonly normal: Vec3 }>,
+  offset: number,
   hasBack: boolean,
   obbs: readonly SceneObb[],
   radius: number,
-  strength: number,
 ): number => {
   const [px, py, pz] = surface.point;
-  const nx = surface.normal[0] * CONTACT_PROBE_OFFSET;
-  const ny = surface.normal[1] * CONTACT_PROBE_OFFSET;
-  const nz = surface.normal[2] * CONTACT_PROBE_OFFSET;
+  const [nx, ny, nz] = [
+    surface.normal[0] * offset,
+    surface.normal[1] * offset,
+    surface.normal[2] * offset,
+  ];
   let nearest = Infinity;
   for (const other of obbs) {
     const front = distanceToObb(px + nx, py + ny, pz + nz, other, radius);
@@ -594,9 +502,7 @@ const aoStepAt = (
     if (dist < nearest) nearest = dist;
     if (nearest === 0) break;
   }
-  if (nearest >= radius) return 0;
-  const factor = strength * (1 - nearest / radius);
-  return factor >= 0.55 ? 2 : factor >= 0.2 ? 1 : 0;
+  return nearest;
 };
 
 const readAoRadius = (
@@ -607,51 +513,57 @@ const readAoRadius = (
   if (entry === undefined) return 1.5;
   const val = context.evaluate(entry.value);
   if (val?.kind !== 'number' || (val.value.unit !== 'unit' && val.value.unit !== 'texel')) {
-    report.report(
+    return report.fail(
       entry.value.span,
       'asset.texture.invalid-pattern',
       'AO radius requires a unit or texel scalar.',
     );
-    return null;
   }
-  const num = Number(val.value.numerator) / Number(val.value.denominator);
+  const num = numVal(val.value);
   if (!Number.isFinite(num) || num <= 0 || num > 16) {
-    report.report(
+    return report.fail(
       entry.value.span,
       'asset.texture.invalid-pattern',
       'AO radius must be positive and at most 16.',
     );
-    return null;
   }
   return num;
 };
 
+const aoStepFor = (nearest: number, radius: number, strength: number): number => {
+  if (nearest >= radius) return 0;
+  const factor = strength * (1 - nearest / radius);
+  return factor >= 0.55 ? 2 : factor >= 0.2 ? 1 : 0;
+};
+
 const applyAoRegion = (
   grid: PaintGrid,
-  region: TextureRegion,
+  r: TextureRegion,
   owner: SceneObb,
   hasBack: boolean,
   nearby: readonly SceneObb[],
   radius: number,
   strength: number,
 ): void => {
-  for (let y = 0; y < region.height; y += 1) {
-    for (let x = 0; x < region.width; x += 1) {
-      const step = aoStepAt(
-        texelSurfaceAndNormal(owner, region, x, y),
+  for (let y = 0; y < r.height; y += 1) {
+    for (let x = 0; x < r.width; x += 1) {
+      const nearest = nearestObbDistance(
+        texelSurfaceAndNormal(owner, r, x, y),
+        CONTACT_PROBE_OFFSET,
         hasBack,
         nearby,
         radius,
-        strength,
       );
-      const index = (region.y + y) * grid.width + region.x + x;
-      if (step > grid.ao[index]!) grid.ao[index] = step;
+      const step = aoStepFor(nearest, radius, strength);
+      const idx = (r.y + y) * grid.width + r.x + x;
+      if (step > grid.ao[idx]!) grid.ao[idx] = step;
     }
   }
 };
 
 const applyAoPattern = (
   statement: PatternStatement,
+  entries: ReadonlyMap<string, ProgramProperty>,
   chartKey: string,
   regions: readonly TextureRegion[],
   context: TextureExpressionContext,
@@ -659,49 +571,22 @@ const applyAoPattern = (
   scene: TextureSceneContext | undefined,
   report: TextureReporter,
 ): boolean => {
-  const entries = properties(
-    statement.properties,
-    Object.keys(modelSchemas.patterns.ao!.fields),
-    statement.span,
-    report.path,
-    propertyIssue(report),
-  );
-  if (entries === null) return false;
   const strength = readBoundedRatio(entries.get('strength'), 0.8, 'AO strength', context, report);
   const radius = readAoRadius(entries.get('radius'), context, report);
   if (strength === null || radius === null) return false;
   const owner = scene?.byChart.get(chartKey)?.[0];
   const nearby = collectAoNeighbors(owner, scene, radius, regions, 'contact');
   if (nearby === null) {
-    report.report(
+    return report.reject(
       statement.span,
       'asset.texture-budget',
       'Contact AO exceeds the bounded work budget.',
     );
-    return false;
   }
   if (owner === undefined || nearby.length === 0) return true;
   const hasBack = owner.planeBasis !== undefined;
-  for (const region of regions)
-    applyAoRegion(grid, region, owner, hasBack, nearby, radius, strength);
+  for (const r of regions) applyAoRegion(grid, r, owner, hasBack, nearby, radius, strength);
   return true;
-};
-
-const bentAoAtTexel = (
-  surface: Readonly<{ readonly point: Vec3; readonly normal: Vec3 }>,
-  nearby: readonly SceneObb[],
-  radius: number,
-): number => {
-  const px = surface.point[0] + surface.normal[0] * BENT_PROBE_OFFSET;
-  const py = surface.point[1] + surface.normal[1] * BENT_PROBE_OFFSET;
-  const pz = surface.point[2] + surface.normal[2] * BENT_PROBE_OFFSET;
-  let nearest = Infinity;
-  for (const other of nearby) {
-    const d = distanceToObb(px, py, pz, other, radius);
-    if (d < nearest) nearest = d;
-    if (nearest === 0) break;
-  }
-  return nearest >= radius ? 0 : 1 - nearest / radius;
 };
 
 const computeBentAoForChart = (
@@ -718,14 +603,17 @@ const computeBentAoForChart = (
   const nearby = collectAoNeighbors(owner, scene, radius, regions, 'bent');
   if (nearby === null || nearby.length === 0) return undefined;
   const out = new Float32Array(width * height);
-  for (const region of regions) {
-    for (let y = 0; y < region.height; y += 1) {
-      for (let x = 0; x < region.width; x += 1) {
-        out[(region.y + y) * width + region.x + x] = bentAoAtTexel(
-          texelSurfaceAndNormal(owner, region, x, y),
+  for (const r of regions) {
+    for (let y = 0; y < r.height; y += 1) {
+      for (let x = 0; x < r.width; x += 1) {
+        const d = nearestObbDistance(
+          texelSurfaceAndNormal(owner, r, x, y),
+          BENT_PROBE_OFFSET,
+          false,
           nearby,
           radius,
         );
+        out[(r.y + y) * width + r.x + x] = d >= radius ? 0 : 1 - d / radius;
       }
     }
   }
@@ -734,136 +622,60 @@ const computeBentAoForChart = (
 
 // ── Pattern statement dispatch ───────────────────────────────────────────────────────────────
 
-const readBlotchScale = (
-  expression: ProgramProperty['value'],
-  context: TextureExpressionContext,
-  report: TextureReporter,
-  fallback: SourceSpan,
-): readonly [number, number, number] | null => {
-  if (
-    expression.kind !== 'vector' ||
-    !Array.isArray(expression.values) ||
-    expression.values.length !== 3
-  ) {
-    report.report(
-      expression.span ?? fallback,
-      'asset.texture.invalid-vector',
-      'Pattern scale requires three texel scalars.',
-    );
-    return null;
-  }
-  const result: number[] = [];
-  for (const entry of expression.values) {
-    const value = context.evaluate(entry, 'texel');
-    if (
-      value?.kind !== 'number' ||
-      value.value.unit !== 'texel' ||
-      value.value.denominator !== 1n
-    ) {
-      report.report(
-        entry.span,
-        'asset.texture.invalid-vector',
-        'Pattern scale requires integral texel scalars.',
-      );
-      return null;
-    }
-    const converted = Number(value.value.numerator);
-    if (!Number.isSafeInteger(converted)) {
-      report.report(
-        entry.span,
-        'asset.texture.invalid-vector',
-        'Pattern scale exceeds the safe texel range.',
-      );
-      return null;
-    }
-    result.push(converted);
-  }
-  return [result[0]!, result[1]!, result[2]!] as const;
-};
-
 const readBlotchSettings = (
   statement: PatternStatement,
+  entries: ReadonlyMap<string, ProgramProperty>,
   palette: ReadonlyMap<string, PaletteRole>,
   context: TextureExpressionContext,
   report: TextureReporter,
 ): PatternSettings | null => {
-  const entries = properties(
-    statement.properties,
-    Object.keys(modelSchemas.patterns.blotch!.fields),
-    statement.span,
-    report.path,
-    propertyIssue(report),
-  );
-  if (entries === null) return null;
   const paintProp = entries.get('paint');
   const densityProp = entries.get('density');
   if (paintProp === undefined || densityProp === undefined) {
-    report.report(
+    return report.fail(
       statement.span,
       'asset.texture.missing-property',
       'Blotch pattern is incomplete.',
     );
-    return null;
   }
-  const selected = readRole(
-    paintProp.value,
-    palette,
-    true,
-    report.path,
-    propertyIssue(report),
-    paintProp.span,
-  );
+  const selected = readRole(paintProp.value, palette, true, report, paintProp.span);
   const scaleProp = entries.get('scale');
-  const scaleValue = scaleProp
-    ? readBlotchScale(scaleProp.value, context, report, scaleProp.span)
-    : ([1, 1, 1] as const);
+  const scaleVec = scaleProp
+    ? readTexelVector(scaleProp.value, context, 3, report, scaleProp.span)
+    : [1, 1, 1];
   const densityEval = context.evaluate(densityProp.value, 'ratio');
   const densityValue =
     densityEval?.kind === 'number' &&
     densityEval.value.unit === 'ratio' &&
     densityEval.value.denominator > 0n
       ? { numerator: densityEval.value.numerator, denominator: densityEval.value.denominator }
-      : null;
-  if (densityValue === null) {
-    report.report(
-      densityProp.value.span ?? densityProp.span,
-      'asset.texture.invalid-ratio',
-      'Pattern density requires a ratio.',
-    );
-  }
+      : report.fail(
+          densityProp.value.span ?? densityProp.span,
+          'asset.texture.invalid-ratio',
+          'Pattern density requires a ratio.',
+        );
   const phaseProp = entries.get('phase');
   const phaseValue = phaseProp
-    ? readInteger(
-        phaseProp.value,
-        context,
-        'plain',
-        report.path,
-        propertyIssue(report),
-        phaseProp.span,
-      )
+    ? readInteger(phaseProp.value, context, 'plain', report, phaseProp.span)
     : 0n;
-  if (selected === null || scaleValue === null || densityValue === null || phaseValue === null)
+  if (selected === null || scaleVec === null || densityValue === null || phaseValue === null) {
     return null;
+  }
+  const scale: readonly [number, number, number] = [scaleVec[0]!, scaleVec[1]!, scaleVec[2]!];
   if (
-    !scaleValue.every((v) => v >= 1 && v <= 128) ||
+    !scale.every((v) => v >= 1 && v <= 128) ||
     phaseValue < 0n ||
     phaseValue > 0xffffffffn ||
     densityValue.numerator < 0n ||
     densityValue.numerator > densityValue.denominator
   ) {
-    report.report(
+    return report.fail(
       statement.span,
       'asset.texture.invalid-pattern',
       'Blotch settings are outside their closed bounds.',
     );
-    return null;
   }
-  return {
-    paint: selected.name,
-    scale: scaleValue,
-    density: densityValue,
-    phase: Number(phaseValue),
-  };
+  return { paint: selected.name, scale, density: densityValue, phase: Number(phaseValue) };
 };
 
 const applyPatternStatement = (
@@ -878,16 +690,24 @@ const applyPatternStatement = (
   report: TextureReporter,
 ): boolean => {
   if (stampSeen && statement.algorithm !== 'ao') {
-    report.report(
+    return report.reject(
       statement.span,
       'asset.texture.order',
       'Procedural patterns must precede stamp placement.',
     );
-    return false;
   }
+  const schema = modelSchemas.patterns[statement.algorithm] ?? modelSchemas.patterns.blotch!;
+  const entries = properties(
+    statement.properties,
+    Object.keys(schema.fields),
+    statement.span,
+    report,
+  );
+  if (entries === null) return false;
   if (statement.algorithm === 'gradient') {
     return applyGradientPattern(
       statement,
+      entries,
       chartKey,
       regions,
       prepared.palette,
@@ -898,22 +718,19 @@ const applyPatternStatement = (
     );
   }
   if (statement.algorithm === 'border') {
-    return applyBorderPattern(statement, regions, prepared.palette, context, grid, report);
+    return applyBorderPattern(statement, entries, regions, prepared.palette, context, grid, report);
   }
   if (statement.algorithm === 'stripe') {
-    return applyStripePattern(statement, regions, prepared.palette, context, grid, report);
+    return applyStripePattern(statement, entries, regions, prepared.palette, context, grid, report);
   }
   if (statement.algorithm === 'ao') {
-    return applyAoPattern(statement, chartKey, regions, context, grid, scene, report);
+    return applyAoPattern(statement, entries, chartKey, regions, context, grid, scene, report);
   }
   if (statement.algorithm === 'edge') {
-    return applyEdgePattern(statement, regions, context, grid, report);
+    return applyEdgePattern(statement, entries, regions, context, grid, report);
   }
-  const settings = readBlotchSettings(statement, prepared.palette, context, report);
-  return (
-    settings !== null &&
-    applyPattern(grid, regions, settings, propertyIssue(report), report.path, statement.span)
-  );
+  const settings = readBlotchSettings(statement, entries, prepared.palette, context, report);
+  return settings !== null && applyPattern(grid, regions, settings, report, statement.span);
 };
 
 // ── Gutter bleed & cutout masks ──────────────────────────────────────────────────────────────
@@ -952,8 +769,7 @@ const emitGutterAlphaMasks = (
     return true;
   }
   const [ox, oy] = chart.origin;
-  const w = chart.abiWidth;
-  const h = chart.abiHeight;
+  const { abiWidth: w, abiHeight: h } = chart;
   return (
     emit(maskFor(`${id}:gtop`, [ox - 1, oy - 1], w + 2, 1, '0'.repeat(w + 2))) &&
     emit(maskFor(`${id}:gbot`, [ox - 1, oy + h], w + 2, 1, '0'.repeat(w + 2))) &&
@@ -975,18 +791,21 @@ const pushClampedRowSpans = (
     const span = spans[i]!;
     const extendLeft = span.x === ox ? 1 : 0;
     const extendRight = span.x + span.width === ox + width ? 1 : 0;
-    const ok = emit(
-      Object.freeze({
-        id: `${owner}:bleed:${tag}:${i}`,
-        color: span.color,
-        alpha: 255,
-        x: span.x - extendLeft,
-        y: targetY,
-        width: span.width + extendLeft + extendRight,
-        height: 1,
-      }),
-    );
-    if (!ok) return false;
+    if (
+      !emit(
+        Object.freeze({
+          id: `${owner}:bleed:${tag}:${i}`,
+          color: span.color,
+          alpha: 255,
+          x: span.x - extendLeft,
+          y: targetY,
+          width: span.width + extendLeft + extendRight,
+          height: 1,
+        }),
+      )
+    ) {
+      return false;
+    }
   }
   return true;
 };
@@ -1008,18 +827,21 @@ const pushVerticalColumnSpans = (
     }
     let end = row + 1;
     while (end < colors.length && colors[end] === color) end += 1;
-    const ok = emit(
-      Object.freeze({
-        id: `${owner}:bleed:${tag}:${row}`,
-        color,
-        alpha: 255,
-        x: targetX,
-        y: oy + row,
-        width: 1,
-        height: end - row,
-      }),
-    );
-    if (!ok) return false;
+    if (
+      !emit(
+        Object.freeze({
+          id: `${owner}:bleed:${tag}:${row}`,
+          color,
+          alpha: 255,
+          x: targetX,
+          y: oy + row,
+          width: 1,
+          height: end - row,
+        }),
+      )
+    ) {
+      return false;
+    }
     row = end;
   }
   return true;
@@ -1034,8 +856,7 @@ const createChartDetailEmitter = (
   emit: EmitDetail,
 ): Readonly<{ emitDetail: EmitDetail; emitGutter: () => boolean }> => {
   const [ox, oy] = chart.origin;
-  const w = chart.abiWidth;
-  const h = chart.abiHeight;
+  const { abiWidth: w, abiHeight: h } = chart;
   if (
     isCutoutChart(chart, backgroundAlpha) ||
     !chart.autoPacked ||
@@ -1080,6 +901,7 @@ const matchPatch2x2 = (
   grid: PaintGrid,
   i: number,
   covered: Uint8Array,
+  bit: number,
   sides?: Uint8Array,
 ): number | null => {
   const indices = [i, i + 1, i + grid.width, i + grid.width + 1];
@@ -1094,8 +916,8 @@ const matchPatch2x2 = (
   }
   let area = 0;
   for (const j of indices) {
-    if (!covered[j]) area += 1;
-    covered[j] = 1;
+    if ((covered[j]! & bit) === 0) area += 1;
+    covered[j] = covered[j]! | bit;
   }
   return area;
 };
@@ -1106,6 +928,7 @@ const recordTonalBand = (
   i: number,
   interior: boolean,
   covered: Uint8Array,
+  bit: number,
   sides?: Uint8Array,
 ): void => {
   const role = grid.values[i]!;
@@ -1119,7 +942,7 @@ const recordTonalBand = (
     bands.set(key, band);
   }
   band.samples += 1;
-  const area = interior ? matchPatch2x2(grid, i, covered, sides) : null;
+  const area = interior ? matchPatch2x2(grid, i, covered, bit, sides) : null;
   if (area !== null) {
     band.patches += 1;
     band.area += area;
@@ -1155,19 +978,17 @@ const sampleTonalFace = (
   covered: Uint8Array,
   roles: TonalBands[],
   sides: Uint8Array | undefined,
-  gradientCovered: Uint8Array | undefined,
-  region: TextureRegion,
+  r: TextureRegion,
 ): number => {
   const start: TonalBands = new Map();
   const end: TonalBands = new Map();
-  for (let y = 0; y < region.height; y += 1) {
-    for (let x = 0; x < region.width; x += 1) {
-      const i = (y + region.y) * grid.width + x + region.x;
-      const interior = x + 1 < region.width && y + 1 < region.height;
-      recordTonalBand(roles[grid.values[i]!]!, grid, i, interior, covered);
-      if (gradientCovered && sides?.[i]) {
-        recordTonalBand(sides[i] === 1 ? start : end, grid, i, interior, gradientCovered, sides);
-      }
+  for (let y = 0; y < r.height; y += 1) {
+    for (let x = 0; x < r.width; x += 1) {
+      const i = (y + r.y) * grid.width + x + r.x;
+      const interior = x + 1 < r.width && y + 1 < r.height;
+      recordTonalBand(roles[grid.values[i]!]!, grid, i, interior, covered, 1);
+      if (sides?.[i])
+        recordTonalBand(sides[i] === 1 ? start : end, grid, i, interior, covered, 2, sides);
     }
   }
   return supportedTonalArea(start, end);
@@ -1179,12 +1000,9 @@ const tonalArea = (
   sides?: Uint8Array,
 ): number => {
   const covered = new Uint8Array(grid.values.length);
-  const gradientCovered = sides && new Uint8Array(grid.values.length);
   const roles: TonalBands[] = grid.roles.map(() => new Map());
   let gradients = 0;
-  for (const region of regions) {
-    gradients += sampleTonalFace(grid, covered, roles, sides, gradientCovered, region);
-  }
+  for (const r of regions) gradients += sampleTonalFace(grid, covered, roles, sides, r);
   let within = 0;
   for (const bands of roles) within += supportedTonalArea(bands);
   return Math.max(within, gradients);
@@ -1209,40 +1027,33 @@ const faceSymmetryRatio = (grid: PaintGrid, region: TextureRegion): number => {
   return total === 0 ? 1 : matched / total;
 };
 
-interface ChartCounts {
-  visibleTexels: number;
-  authoredDeltaTexels: number;
-  aoTexels: number;
-  protectedTexels: number;
-}
-
 const recordTexelCount = (
   grid: PaintGrid,
-  index: number,
+  idx: number,
   baseRoleId: number,
   roles: Set<number>,
-  counts: ChartCounts,
+  counts: [number, number, number, number],
 ): void => {
-  const role = grid.values[index]!;
+  const role = grid.values[idx]!;
   if (role === 0) return;
-  counts.visibleTexels += 1;
+  counts[0] += 1;
   roles.add(role);
-  const hasAo = grid.ao[index]! > 0;
-  if (hasAo) counts.aoTexels += 1;
-  if (grid.fixed[index] !== 0) counts.protectedTexels += 1;
-  if (role !== baseRoleId || hasAo) counts.authoredDeltaTexels += 1;
+  const hasAo = grid.ao[idx]! > 0;
+  if (hasAo) counts[2] += 1;
+  if (grid.fixed[idx] !== 0) counts[3] += 1;
+  if (role !== baseRoleId || hasAo) counts[1] += 1;
 };
 
 const accumulateRegionCounts = (
   grid: PaintGrid,
-  region: TextureRegion,
+  r: TextureRegion,
   baseRoleId: number,
   roles: Set<number>,
-  counts: ChartCounts,
+  counts: [number, number, number, number],
 ): void => {
-  for (let y = 0; y < region.height; y += 1) {
-    for (let x = 0; x < region.width; x += 1) {
-      recordTexelCount(grid, (region.y + y) * grid.width + region.x + x, baseRoleId, roles, counts);
+  for (let y = 0; y < r.height; y += 1) {
+    for (let x = 0; x < r.width; x += 1) {
+      recordTexelCount(grid, (r.y + y) * grid.width + r.x + x, baseRoleId, roles, counts);
     }
   }
 };
@@ -1255,28 +1066,23 @@ const snapshotChartPreGrain = (
   baseRoleId: number,
   modeFor: (region: TextureRegion) => GrainMode,
 ): Omit<ChartAuthoringTelemetry, 'tonalArea'> => {
-  const counts: ChartCounts = {
-    visibleTexels: 0,
-    authoredDeltaTexels: 0,
-    aoTexels: 0,
-    protectedTexels: 0,
-  };
+  const counts: [number, number, number, number] = [0, 0, 0, 0];
   const roles = new Set<number>();
   const regionGrainModes: Record<string, GrainMode> = {};
   const faceSymmetry: Record<string, number> = {};
-  for (const region of regions) {
-    const key: FaceDirection | 'flat' = region.direction ?? 'flat';
-    regionGrainModes[key] = modeFor(region);
-    faceSymmetry[key] = faceSymmetryRatio(grid, region);
-    accumulateRegionCounts(grid, region, baseRoleId, roles, counts);
+  for (const r of regions) {
+    const key: FaceDirection | 'flat' = r.direction ?? 'flat';
+    regionGrainModes[key] = modeFor(r);
+    faceSymmetry[key] = faceSymmetryRatio(grid, r);
+    accumulateRegionCounts(grid, r, baseRoleId, roles, counts);
   }
   return freeze({
     id,
     layout,
-    visibleTexels: counts.visibleTexels,
-    authoredDeltaTexels: counts.authoredDeltaTexels,
-    aoTexels: counts.aoTexels,
-    protectedTexels: counts.protectedTexels,
+    visibleTexels: counts[0],
+    authoredDeltaTexels: counts[1],
+    aoTexels: counts[2],
+    protectedTexels: counts[3],
     distinctRoles: roles.size,
     regionGrainModes: freeze(regionGrainModes),
     faceSymmetry: freeze(faceSymmetry),
@@ -1366,13 +1172,9 @@ const extrudePbrBorder = (
   if (
     !entry.autoPacked ||
     entry.isCutout ||
-    ox < 1 ||
-    oy < 1 ||
-    ox + w + 1 > atlasWidth ||
-    oy + h + 1 > atlasHeight
-  ) {
+    !hasGutterMargin(entry.origin, w, h, atlasWidth, atlasHeight)
+  )
     return;
-  }
   for (let dy = -1; dy <= h; dy += 1) {
     const sy = Math.max(0, Math.min(h - 1, dy));
     for (let dx = -1; dx <= w; dx += 1) {
@@ -1485,8 +1287,9 @@ const applyPbrEntry = (
         strength,
       });
     }
-    if (orm || strength > 0)
+    if (orm || strength > 0) {
       samplePbrRegion(width, entry, region, grain, orm, ormAo, strength > 0 ? heights : undefined);
+    }
   }
   if (orm) extrudePbrBorder(orm, width, height, entry);
   return heights;
@@ -1580,24 +1383,16 @@ const painterlyToneAt = (
 };
 
 const applyPainterlyTone = (grid: PaintGrid, regions: readonly TextureRegion[]): void => {
-  for (const r of regions) {
-    for (let y = 0; y < r.height; y += 1) {
-      for (let x = 0; x < r.width; x += 1) {
-        const index = (r.y + y) * grid.width + r.x + x;
-        if (grid.fixed[index] !== 0) continue;
-        const rid = grid.values[index]!;
-        if (grid.roles[rid]?.kind !== 'ramp') continue;
-        const delta = painterlyToneAt(r.direction, x, y, r.width, r.height) - 2;
-        paint(
-          grid,
-          r.x + x,
-          r.y + y,
-          rid,
-          Math.max(0, Math.min(4, grid.tones[index]! + delta)) as PaintTone,
-        );
-      }
-    }
-  }
+  forEachMutableRampTexel(grid, regions, (r, x, y, idx, rid) => {
+    const delta = painterlyToneAt(r.direction, x, y, r.width, r.height) - 2;
+    paint(
+      grid,
+      r.x + x,
+      r.y + y,
+      rid,
+      Math.max(0, Math.min(4, grid.tones[idx]! + delta)) as PaintTone,
+    );
+  });
 };
 
 const runOneStatement = (
@@ -1609,15 +1404,14 @@ const runOneStatement = (
 ): boolean => {
   if (statement.kind === 'property') return true;
   if (statement.kind === 'mask') {
-    if (!root) {
-      compose.report.report(
+    return (
+      root ||
+      compose.report.reject(
         statement.span,
         'asset.texture.invalid-face',
         'A mask belongs only to chart scope.',
-      );
-      return false;
-    }
-    return true;
+      )
+    );
   }
   if (statement.kind === 'pattern') {
     return applyPatternStatement(
@@ -1635,12 +1429,11 @@ const runOneStatement = (
   if (statement.kind === 'stamp') {
     state.stampSeen = true;
     if (state.chart.layout === 'box' && root) {
-      compose.report.report(
+      return compose.report.reject(
         statement.span,
         'asset.texture.invalid-scope',
         'Box stamp placement must belong to a face scope.',
       );
-      return false;
     }
     const region = regions[0];
     if (region === undefined) return false;
@@ -1650,7 +1443,6 @@ const runOneStatement = (
       region,
       compose.prepared.stamps,
       compose.context,
-      compose.prepared.palette,
       state.grid,
       compose.report,
     );
@@ -1713,30 +1505,27 @@ const applyFaceStatement = (
   root: boolean,
 ): boolean => {
   if (state.chart.layout !== 'box' || !root) {
-    compose.report.report(
+    return compose.report.reject(
       statement.span,
       'asset.texture.invalid-scope',
       'Face scopes are only valid inside box charts.',
     );
-    return false;
   }
   if (state.faceSeen.has(statement.direction)) {
-    compose.report.report(
+    return compose.report.reject(
       statement.span,
       'asset.texture.duplicate-face',
       'A box chart may declare each face scope only once.',
     );
-    return false;
   }
   state.faceSeen.add(statement.direction);
-  const region = state.regions.find((candidate) => candidate.direction === statement.direction);
+  const region = state.regions.find((c) => c.direction === statement.direction);
   if (region === undefined) {
-    compose.report.report(
+    return compose.report.reject(
       statement.span,
       'asset.texture.invalid-scope',
       'Box face has no geometry-owned region.',
     );
-    return false;
   }
   const checked = validateFaceProps(statement, region, state, compose);
   if (!checked.ok) return false;
@@ -1748,16 +1537,15 @@ const applyFaceStatement = (
 };
 
 const applyDeferredMirrors = (state: ChartRunState, compose: ComposeContext): boolean => {
-  const mirroredDirs = new Set(state.deferredMirrors.map((entry) => entry.statement.direction));
+  const mirroredDirs = new Set(state.deferredMirrors.map((e) => e.statement.direction));
   for (const item of state.deferredMirrors) {
     const srcName = item.prop.value.kind === 'name' ? item.prop.value.value : '';
     if (mirroredDirs.has(srcName as FaceStatement['direction'])) {
-      compose.report.report(
+      return compose.report.reject(
         item.prop.value.span,
         'asset.texture.invalid-mirror',
         'Face mirror cannot target another mirrored face.',
       );
-      return false;
     }
     if (
       !copyMirroredFace(
@@ -1768,9 +1556,8 @@ const applyDeferredMirrors = (state: ChartRunState, compose: ComposeContext): bo
         state.grid,
         compose.report,
       )
-    ) {
+    )
       return false;
-    }
     if (!runSubStatements(item.statement.statements, state, [item.region], compose, false))
       return false;
   }
@@ -1806,16 +1593,6 @@ const buildChartCurvature = (
   );
 };
 
-const applyChartCoverage = (grid: PaintGrid, coverage: string): void => {
-  for (let index = 0; index < coverage.length; index += 1) {
-    if (coverage[index] === '0') {
-      grid.fixed[index] = 1;
-      grid.values[index] = 0;
-      grid.tones[index] = 0;
-    }
-  }
-};
-
 const applyToneAndGrain = (
   grid: PaintGrid,
   chart: PreparedChart,
@@ -1834,9 +1611,8 @@ const applyToneAndGrain = (
     modeFor,
     seed,
     chart.paintKey,
-    compose.report.path,
     compose.prepared.grain.span,
-    propertyIssue(compose.report),
+    compose.report,
   );
 };
 
@@ -1852,7 +1628,15 @@ const finalizeChartResult = (
   readonly telemetry: ChartAuthoringTelemetry;
   readonly pbrGrid: ChartPbrGridEntry;
 }> | null => {
-  if (chart.coverage !== null) applyChartCoverage(grid, chart.coverage);
+  if (chart.coverage !== null) {
+    for (let i = 0; i < chart.coverage.length; i += 1) {
+      if (chart.coverage[i] === '0') {
+        grid.fixed[i] = 1;
+        grid.values[i] = 0;
+        grid.tones[i] = 0;
+      }
+    }
+  }
   const fallbackGrain = chartGrain ?? compose.prepared.grain.algorithm;
   const modeFor = (region: TextureRegion): GrainMode => faceGrain.get(region) ?? fallbackGrain;
   const telemetry = snapshotChartPreGrain(
@@ -1895,12 +1679,11 @@ const finalizeChartResult = (
       layers.emitMask,
     );
   if (!ok) {
-    compose.report.report(
+    return compose.report.fail(
       chart.chart.span,
       'asset.texture-budget',
       'Texture raster layers exceed the bounded detail budget.',
     );
-    return null;
   }
   return Object.freeze({
     telemetry: Object.freeze({
@@ -1946,9 +1729,8 @@ const applyChart = (
   if (
     !runSubStatements(chart.chart.statements, state, chart.regions, compose, true) ||
     compose.report.bad
-  ) {
+  )
     return null;
-  }
   if (!applyDeferredMirrors(state, compose) || compose.report.bad) return null;
   return finalizeChartResult(chart, grid, baseRoleId, state.faceGrain, chartGrain, compose, owner);
 };
@@ -1961,21 +1743,13 @@ const readGrainSeed = (
   const seed =
     prepared.grain.seed === null
       ? 0n
-      : readInteger(
-          prepared.grain.seed.value,
-          context,
-          'plain',
-          report.path,
-          propertyIssue(report),
-          prepared.grain.seed.span,
-        );
+      : readInteger(prepared.grain.seed.value, context, 'plain', report, prepared.grain.seed.span);
   if (seed === null || seed < 0n || seed > 0xffffffffn) {
-    report.report(
+    return report.fail(
       prepared.grain.seed?.value.span ?? prepared.grain.span,
       'asset.texture.invalid-grain',
       'Grain seed must be an unsigned 32-bit integer.',
     );
-    return null;
   }
   return Number(seed);
 };

@@ -38,7 +38,8 @@ const faceRegion = (uv: CubeFace['uv'], width: number, height: number): FaceRegi
   return [left, top, right, bottom];
 };
 
-const regionIsOpaque = (
+/** Return true when every texel in `[left, right) x [top, bottom)` has alpha 255. */
+export const regionIsOpaque = (
   raster: CanonicalTextureRaster,
   [left, top, right, bottom]: FaceRegion,
 ): boolean => {

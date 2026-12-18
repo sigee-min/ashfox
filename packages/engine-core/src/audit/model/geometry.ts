@@ -1,5 +1,12 @@
 import { compareText } from '@ashfox/internal-contracts';
-import { add3, cross3, dot3, length3, mul3, normalize3, scale3, sub3 } from '../../math/vec3';
+import {
+  cylinderLocalBounds,
+  obbBasisFromPoints,
+  obbCornersAndBounds,
+  transformPointByChain,
+  type TransformLink,
+} from '../../math/obb';
+import { add3, cross3, dot3, length3, scale3, sub3 } from '../../math/vec3';
 import {
   expressionSlotPlacement,
   isExpressionVariantNode,
@@ -25,13 +32,14 @@ import {
 import type { TextureAsset } from '../../model/texture';
 import { canonicalRotatePoint } from '../../model/transform';
 import { effectivelyVisibleGraphNodeIds } from '../../sceneVisibility';
+import { regionIsOpaque } from '../../textures/faceOpacity';
 import {
   rasterizeTextureSpec,
   type CanonicalTextureRaster,
 } from '../../textures/textureRecipe/raster';
 import { buildObbBroadPhase, type AuditObb, type ObbBroadPhase } from './broadPhase';
 
-export type { AuditObb };
+export { obbCornersAndBounds, type AuditObb };
 
 export interface AuditFaceBinding {
   readonly nodeId: string;
@@ -63,23 +71,6 @@ interface TexCoverageCache {
   readonly chartOpaque: Map<string, boolean>;
 }
 
-const regionAllOpaque = (
-  raster: CanonicalTextureRaster,
-  x0: number,
-  y0: number,
-  x1: number,
-  y1: number,
-): boolean => {
-  const { width, rgba } = raster;
-  for (let y = y0; y < y1; y += 1) {
-    let offset = (y * width + x0) * 4 + 3;
-    for (let x = x0; x < x1; x += 1, offset += 4) {
-      if (rgba.at(offset)! !== 255) return false;
-    }
-  }
-  return true;
-};
-
 const isChartOpaque = (
   tex: TextureAsset,
   entry: TexCoverageCache,
@@ -99,7 +90,7 @@ const isChartOpaque = (
   let opaque = entry.chartOpaque.get(key);
   if (opaque === undefined) {
     entry.raster ??= rasterizeTextureSpec(tex.width, tex.height, tex.raster!);
-    opaque = regionAllOpaque(entry.raster, x0, y0, x1, y1);
+    opaque = regionIsOpaque(entry.raster, [x0, y0, x1, y1]);
     entry.chartOpaque.set(key, opaque);
   }
   return opaque;
@@ -131,63 +122,29 @@ const createFaceCoverage = (textures: Readonly<Record<string, TextureAsset>>) =>
   };
 };
 
-const origin = (node: SceneNode): Vec3 => add3(node.transform.pivot, node.transform.position);
-
-const toModelSpace = (localPoint: Vec3, chain: readonly SceneNode[]): Vec3 => {
-  let point = localPoint;
-  for (let i = 0; i < chain.length; i += 1) {
-    const owner = chain[i]!;
-    const parent = chain[i + 1];
-    const translation = sub3(origin(owner), parent ? origin(parent) : [0, 0, 0]);
-    point = add3(
-      canonicalRotatePoint(mul3(point, owner.transform.scale), owner.transform.rotation),
-      translation,
-    );
-  }
-  return point;
-};
+const toLinks = (chain: readonly SceneNode[]): readonly TransformLink[] =>
+  chain.map((node) => ({
+    origin: add3(node.transform.pivot, node.transform.position),
+    rotation: node.transform.rotation,
+    scale: node.transform.scale,
+  }));
 
 const primitivePointToModel = (
   node: CubeNode | TaperNode | CylinderNode | WedgeNode,
-  chain: readonly SceneNode[],
+  links: readonly TransformLink[],
   point: Vec3,
 ): Vec3 => {
-  if (node.kind !== 'cube') return toModelSpace(sub3(point, node.transform.pivot), chain);
+  if (node.kind !== 'cube') return transformPointByChain(sub3(point, node.transform.pivot), links);
   const pivot = cubeGeometryPivot(node);
   const rel = sub3(point, pivot);
   const local =
     node.geometryMode === 'oriented-box'
       ? add3(canonicalRotatePoint(rel, cubeGeometryRotation(node)), pivot)
       : rel;
-  return toModelSpace(local, chain);
+  return transformPointByChain(local, links);
 };
 
 const hasAngledRotation = (rot: Vec3): boolean => rot.some((deg) => Math.abs(deg) >= 2.5);
-
-/** Corners and axis-aligned bounds of the box spanned from `p000` by edge vectors `vx`, `vy`, `vz`. */
-export const obbCornersAndBounds = (p000: Vec3, vx: Vec3, vy: Vec3, vz: Vec3) => {
-  const corners: Vec3[] = [];
-  const aabbMin: [number, number, number] = [Infinity, Infinity, Infinity];
-  const aabbMax: [number, number, number] = [-Infinity, -Infinity, -Infinity];
-  for (let i = 0; i < 8; i += 1) {
-    const sx = (i >> 2) & 1;
-    const sy = (i >> 1) & 1;
-    const sz = i & 1;
-    const c: Vec3 = [
-      p000[0] + sx * vx[0] + sy * vy[0] + sz * vz[0],
-      p000[1] + sx * vx[1] + sy * vy[1] + sz * vz[1],
-      p000[2] + sx * vx[2] + sy * vy[2] + sz * vz[2],
-    ];
-    corners.push(c);
-    aabbMin[0] = Math.min(aabbMin[0], c[0]);
-    aabbMin[1] = Math.min(aabbMin[1], c[1]);
-    aabbMin[2] = Math.min(aabbMin[2], c[2]);
-    aabbMax[0] = Math.max(aabbMax[0], c[0]);
-    aabbMax[1] = Math.max(aabbMax[1], c[1]);
-    aabbMax[2] = Math.max(aabbMax[2], c[2]);
-  }
-  return { corners, aabbMin, aabbMax };
-};
 
 const buildObbFromBasisPoints = (
   nodeId: string,
@@ -203,59 +160,24 @@ const buildObbFromBasisPoints = (
   primKind?: AuditObb['primKind'],
   isExpression?: boolean,
   expressionPlacement?: ExpressionPlacement,
-): AuditObb => {
-  const vx = sub3(p100, p000);
-  const vy = sub3(p010, p000);
-  const vz = sub3(p001, p000);
-  const half: Vec3 = [length3(vx) * 0.5, length3(vy) * 0.5, length3(vz) * 0.5];
-  const center: Vec3 = [
-    p000[0] + (vx[0] + vy[0] + vz[0]) * 0.5,
-    p000[1] + (vx[1] + vy[1] + vz[1]) * 0.5,
-    p000[2] + (vx[2] + vy[2] + vz[2]) * 0.5,
-  ];
-  const { corners, aabbMin, aabbMax } = obbCornersAndBounds(p000, vx, vy, vz);
-  return {
-    nodeId,
-    parentId,
-    ...(primKind ? { primKind } : {}),
-    center,
-    half,
-    ax: normalize3(vx),
-    ay: normalize3(vy),
-    az: normalize3(vz),
-    corners,
-    aabbMin,
-    aabbMax,
-    volume: Math.max(0, half[0] * half[1] * half[2] * 8),
-    angled,
-    isPlane,
-    solidPlane,
-    opaque,
-    ...(isExpression ? { isExpression } : {}),
-    ...(expressionPlacement ? { expressionPlacement } : {}),
-  };
-};
+): AuditObb => ({
+  nodeId,
+  parentId,
+  ...(primKind ? { primKind } : {}),
+  ...obbBasisFromPoints(p000, p100, p010, p001),
+  angled,
+  isPlane,
+  solidPlane,
+  opaque,
+  ...(isExpression ? { isExpression } : {}),
+  ...(expressionPlacement ? { expressionPlacement } : {}),
+});
 
 const solidLocalBounds = (
   node: CubeNode | TaperNode | WedgeNode | CylinderNode,
 ): readonly [Vec3, Vec3] => {
   if (node.kind === 'cylinder') {
-    const r = Math.max(node.radius, node.radiusTop);
-    const o = node.origin;
-    if (node.axis === 'y')
-      return [
-        [o[0] - r, o[1], o[2] - r],
-        [o[0] + r, o[1] + node.height, o[2] + r],
-      ];
-    if (node.axis === 'x')
-      return [
-        [o[0], o[1] - r, o[2] - r],
-        [o[0] + node.height, o[1] + r, o[2] + r],
-      ];
-    return [
-      [o[0] - r, o[1] - r, o[2]],
-      [o[0] + r, o[1] + r, o[2] + node.height],
-    ];
+    return cylinderLocalBounds(node.origin, node.radius, node.radiusTop, node.height, node.axis);
   }
   const b = node.kind === 'cube' ? cubeUnrotatedBounds(node) : node.bounds;
   const inf = node.inflate;
@@ -270,9 +192,10 @@ const buildNodeObb = (
   chain: readonly SceneNode[],
   coverage: ReturnType<typeof createFaceCoverage>,
 ): AuditObb => {
+  const links = toLinks(chain);
   if (node.kind === 'plane') {
     const mapPt = (u: 0 | 1, v: 0 | 1, n: number): Vec3 =>
-      toModelSpace(planeCorner(node, u, v, n), chain);
+      transformPointByChain(planeCorner(node, u, v, n), links);
     const expr = isExpressionVariantNode(node);
     return buildObbFromBasisPoints(
       node.id,
@@ -291,7 +214,7 @@ const buildNodeObb = (
     );
   }
   const [f, t] = solidLocalBounds(node);
-  const mapPt = (pt: Vec3): Vec3 => primitivePointToModel(node, chain, pt);
+  const mapPt = (pt: Vec3): Vec3 => primitivePointToModel(node, links, pt);
   const isCube = node.kind === 'cube';
   const primRotation = isCube ? cubeGeometryRotation(node) : node.transform.rotation;
   const angled =
