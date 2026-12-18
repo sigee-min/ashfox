@@ -88,7 +88,6 @@ import {
   evalNumber,
   evalOptionalScalar,
   evalScalar,
-  evaluateHirExpression,
   exactUnitVector,
   exactZeroUnitVector,
   fractionToFloat,
@@ -164,7 +163,39 @@ import {
   type AssetValue,
 } from './value';
 
-// ── Design elaboration & direct import binding validation ────────────────────────────────────
+// ── Shared HIR helpers & single-pass module/design resolution ────────────────────────────────
+
+const EMPTY_TYPES: AssetExpressionTypeEnvironment = new Map();
+const EMPTY_VALUES: ReadonlyMap<string, AssetValue> = new Map();
+
+const evalConst = (
+  expr: ProgramExpr,
+  type: AssetValueType,
+  path: string,
+  issue: HirIssue,
+): AssetValue | null =>
+  compileAndEvaluateHirExpression(expr, type, EMPTY_TYPES, EMPTY_VALUES, path, issue);
+
+const propMap = (props: readonly AssetPropertyDecl[]): ReadonlyMap<string, AssetPropertyDecl> =>
+  new Map(props.map((p) => [p.name, p]));
+
+const checkGraphAcyclic = (
+  ids: Iterable<string>,
+  neighbors: (id: string) => Iterable<string>,
+  onCycle: (id: string) => void,
+): void => {
+  const visiting = new Set<string>();
+  const visited = new Set<string>();
+  const visit = (id: string): void => {
+    if (visiting.has(id)) return onCycle(id);
+    if (visited.has(id)) return;
+    visiting.add(id);
+    for (const next of neighbors(id)) visit(next);
+    visiting.delete(id);
+    visited.add(id);
+  };
+  for (const id of ids) visit(id);
+};
 
 interface DesignOwner {
   readonly file: WorkspaceCompilationFile;
@@ -172,16 +203,18 @@ interface DesignOwner {
   readonly fields: ReadonlyMap<string, AssetDesignField>;
 }
 
-interface DesignState {
-  readonly owners: Map<string, Map<string, DesignOwner>>;
-  readonly direct: Map<string, Set<string>>;
-  readonly nonDesign: Map<string, Set<string>>;
-  readonly imports: Map<string, Map<string, string>>;
+interface BuildState extends AssemblyState {
+  readonly direct: ReadonlySet<string>;
+  readonly file: WorkspaceCompilationFile;
+  readonly designs: ReadonlyMap<string, DesignOwner>;
+}
+
+interface DesignEvalState {
+  readonly states: ReadonlyMap<string, BuildState>;
   readonly cached: Map<AssetDesignField, AssetValue | null>;
   readonly active: Set<AssetDesignField>;
   readonly issue: HirIssue;
   nodes: number;
-  fields: number;
 }
 
 const designLiteral = (value: AssetValue, span: SourceSpan): ProgramExpr => {
@@ -215,46 +248,17 @@ const referenceName = (expr: ProgramExpr): string | null => {
   return obj === null ? null : obj + '.' + expr.member;
 };
 
-const validateDirectBindings = (
-  file: WorkspaceCompilationFile,
-  exportsByFile: ReadonlyMap<string, ReadonlySet<string>>,
-  imports: ReadonlyMap<string, string> | undefined,
-  issue: HirIssue,
-): void => {
-  const names = new Set(file.unit.declarations.map((d) => d.id));
-  for (const item of file.unit.imports) {
-    if (item.binding !== 'direct') continue;
-    const target = imports?.get(item.alias);
-    if (!target || !exportsByFile.get(target)?.has(item.alias)) {
-      issue(
-        file.identity.path,
-        item.span,
-        'asset.unresolved-symbol',
-        'Cannot import ' + item.alias + '.',
-      );
-    }
-    if (names.has(item.alias)) {
-      issue(
-        file.identity.path,
-        item.span,
-        'asset.duplicate-symbol',
-        'Import conflicts with ' + item.alias + '.',
-      );
-    }
-  }
-};
-
 const indexDesignDeclaration = (
   file: WorkspaceCompilationFile,
   declaration: AssetDesignDecl,
-  state: DesignState,
+  budget: { fields: number },
+  issue: HirIssue,
 ): DesignOwner => {
   const indexed = new Map<string, AssetDesignField>();
   const members = new Set<string>();
   for (const member of [...declaration.fields, ...declaration.checks]) {
-    state.fields += 1;
-    if (state.fields > ASSET_BUDGET.declarations) {
-      state.issue(
+    if (++budget.fields > ASSET_BUDGET.declarations) {
+      issue(
         file.identity.path,
         member.span,
         'asset.design-limit',
@@ -263,7 +267,7 @@ const indexDesignDeclaration = (
       throw new AssetBudgetAbort();
     }
     if (members.has(member.id)) {
-      state.issue(
+      issue(
         file.identity.path,
         member.span,
         'asset.design-duplicate-field',
@@ -276,84 +280,40 @@ const indexDesignDeclaration = (
   return freeze({ file, declaration, fields: indexed });
 };
 
-const collectFileDesignOwners = (file: WorkspaceCompilationFile, state: DesignState): void => {
-  const local = new Map<string, DesignOwner>();
-  const nonDesign = new Set<string>();
-  const names = new Set<string>();
-  for (const decl of file.unit.declarations) {
-    if (names.has(decl.id)) {
-      state.issue(
-        file.identity.path,
-        decl.span,
-        'asset.duplicate-symbol',
-        `Symbol "${decl.id}" is declared more than once.`,
-      );
-    }
-    names.add(decl.id);
-    if (decl.kind === 'design') local.set(decl.id, indexDesignDeclaration(file, decl, state));
-    else nonDesign.add(decl.id);
-  }
-  state.direct.set(file.identity.key, directNames(file));
-  const fileImports = state.imports.get(file.identity.key);
-  for (const [name, owner] of local) {
-    if (fileImports?.has(name)) {
-      state.issue(
-        file.identity.path,
-        owner.declaration.span,
-        'asset.design-namespace',
-        `Design "${name}" conflicts with an import alias.`,
-      );
-    }
-  }
-  state.owners.set(file.identity.key, local);
-  state.nonDesign.set(file.identity.key, nonDesign);
-};
-
-const isImportedNonDesign = (
-  state: DesignState,
-  targetKey: string | undefined,
-  segments: readonly string[],
-): boolean =>
-  segments.length === 2 &&
-  targetKey !== undefined &&
-  (state.nonDesign.get(targetKey)?.has(segments[1]!) ?? false);
-
 const resolveDesignOwner = (
-  state: DesignState,
-  file: WorkspaceCompilationFile,
+  state: DesignEvalState,
+  ownerState: BuildState,
   segments: readonly string[],
 ) => {
-  const local = state.owners.get(file.identity.key)?.get(segments[0]!);
-  if (local !== undefined) return { owner: local, fieldIndex: 1, local: true };
-  const targetKey = state.imports.get(file.identity.key)?.get(segments[0]!);
-  if (targetKey && state.direct.get(file.identity.key)?.has(segments[0]!)) {
-    return { owner: state.owners.get(targetKey)?.get(segments[0]!), fieldIndex: 1, local: false };
+  const head = segments[0]!;
+  const local = ownerState.designs.get(head);
+  if (local !== undefined) return { owner: local, fieldIndex: 1, local: true, target: undefined };
+  const targetKey = ownerState.imports.get(head);
+  const target = targetKey === undefined ? undefined : state.states.get(targetKey);
+  if (target && ownerState.direct.has(head)) {
+    return { owner: target.designs.get(head), fieldIndex: 1, local: false, target };
   }
-  if (isImportedNonDesign(state, targetKey, segments))
-    return { owner: undefined, fieldIndex: 2, local: false };
-  return {
-    owner: targetKey === undefined ? undefined : state.owners.get(targetKey)?.get(segments[1]!),
-    fieldIndex: 2,
-    local: false,
-  };
+  if (segments.length === 2 && target?.symbols.has(segments[1]!)) {
+    return { owner: undefined, fieldIndex: 2, local: false, target };
+  }
+  return { owner: target?.designs.get(segments[1]!), fieldIndex: 2, local: false, target };
 };
 
 const lookupDesignField = (
-  state: DesignState,
-  file: WorkspaceCompilationFile,
+  state: DesignEvalState,
+  ownerState: BuildState,
   raw: string,
   span: SourceSpan,
 ): Readonly<{ owner: DesignOwner; field: AssetDesignField; axis: string | null }> | null => {
   const segments = raw.split('.');
-  const { owner, fieldIndex, local } = resolveDesignOwner(state, file, segments);
-  const targetKey = state.imports.get(file.identity.key)?.get(segments[0]!);
+  const { owner, fieldIndex, local, target } = resolveDesignOwner(state, ownerState, segments);
   if (owner === undefined || (!local && !owner.declaration.exported)) {
-    if (isImportedNonDesign(state, targetKey, segments)) return null;
-    if (segments.length === 2 && ['x', 'y', 'z'].includes(segments[1]!) && targetKey === undefined)
+    if (segments.length === 2 && target?.symbols.has(segments[1]!)) return null;
+    if (segments.length === 2 && ['x', 'y', 'z'].includes(segments[1]!) && target === undefined)
       return null;
     if (segments.length > 1) {
       state.issue(
-        file.identity.path,
+        ownerState.path,
         span,
         'asset.design-reference',
         `Cannot resolve exported design reference "${raw}".`,
@@ -369,7 +329,7 @@ const lookupDesignField = (
     (suffix.length === 1 && !['x', 'y', 'z'].includes(suffix[0]!))
   ) {
     state.issue(
-      file.identity.path,
+      ownerState.path,
       span,
       'asset.design-reference',
       `Design reference "${raw}" must select one declared field and optional vector axis.`,
@@ -385,81 +345,14 @@ const skipSlotSubstitution = (entry: unknown): boolean =>
   (entry as { kind?: unknown }).kind === 'geometry-property' &&
   !isSlotField(String((entry as { name?: unknown }).name));
 
-const transformDesignArray = <T>(
-  state: DesignState,
-  file: WorkspaceCompilationFile,
-  input: readonly unknown[],
-  scope: unknown,
-  depth: number,
-): T => {
-  let changed = false;
-  let out: unknown[] | null = null;
-  for (let i = 0; i < input.length; i += 1) {
-    const item = input[i];
-    if (isFillToneProperty(scope, item)) continue;
-    const next = transformDesignValue(state, file, item, depth + 1);
-    if (next !== item) {
-      if (out === null) out = input.slice();
-      out[i] = next;
-      changed = true;
-    }
-  }
-  if (!changed) return (Object.isFrozen(input) ? input : freeze(input.slice())) as T;
-  return freeze(out!) as T;
-};
-
-const isDesignRefExpr = (
-  value: object,
-): value is Extract<ProgramExpr, { kind: 'name' | 'member' }> => {
-  const kind = (value as { kind?: unknown }).kind;
-  return kind === 'name' || kind === 'member';
-};
-
-const transformSlotStatements = (
-  state: DesignState,
-  file: WorkspaceCompilationFile,
-  value: readonly unknown[],
-  depth: number,
-): unknown => {
-  const mapped = value.map((stmt) =>
-    skipSlotSubstitution(stmt) ? stmt : transformDesignValue(state, file, stmt, depth + 1),
-  );
-  return mapped.some((m, i) => m !== value[i]) ? freeze(mapped) : value;
-};
-
-const transformDesignRecord = <T>(
-  state: DesignState,
-  file: WorkspaceCompilationFile,
-  input: Record<string, unknown>,
-  depth: number,
-): T => {
-  let out: Record<string, unknown> | null = null;
-  const skipVariants = input.kind === 'geometry-block' && input.keyword === 'expression_slot';
-  for (const key of Object.keys(input)) {
-    const value = input[key];
-    const next =
-      skipVariants && key === 'statements' && Array.isArray(value)
-        ? transformSlotStatements(state, file, value, depth)
-        : key === 'span'
-          ? value
-          : transformDesignValue(state, file, value, depth + 1, input.kind);
-    if (next === value) continue;
-    out ??= { ...input };
-    out[key] = next;
-  }
-  return (
-    out === null ? (Object.isFrozen(input) ? input : freeze({ ...input })) : freeze(out)
-  ) as T;
-};
-
 const resolveDesignRefExpr = (
-  state: DesignState,
-  file: WorkspaceCompilationFile,
+  state: DesignEvalState,
+  ownerState: BuildState,
   expr: ProgramExpr,
 ): ProgramExpr | null => {
   const name = referenceName(expr);
-  if (name === null || name.indexOf('.') < 0) return null;
-  const target = lookupDesignField(state, file, name, expr.span);
+  if (name === null || !name.includes('.')) return null;
+  const target = lookupDesignField(state, ownerState, name, expr.span);
   if (target === null) return null;
   const value = evaluateDesignField(state, target.owner, target.field);
   if (value === null) return null;
@@ -467,7 +360,7 @@ const resolveDesignRefExpr = (
   const index = target.axis === 'x' ? 0 : target.axis === 'y' ? 1 : 2;
   if (value.kind !== 'vector' || value.values[index] === undefined) {
     state.issue(
-      file.identity.path,
+      ownerState.path,
       expr.span,
       'asset.design-axis',
       `Design reference "${name}" selects an unavailable vector axis.`,
@@ -477,34 +370,87 @@ const resolveDesignRefExpr = (
   return designLiteral(value.values[index]!, expr.span);
 };
 
+const transformDesignArray = <T>(
+  state: DesignEvalState,
+  ownerState: BuildState,
+  input: readonly unknown[],
+  scope: unknown,
+  depth: number,
+  skipSlot = false,
+): T => {
+  let out: unknown[] | null = null;
+  for (let i = 0; i < input.length; i += 1) {
+    const item = input[i];
+    if (isFillToneProperty(scope, item) || (skipSlot && skipSlotSubstitution(item))) continue;
+    const next = transformDesignValue(state, ownerState, item, depth + 1);
+    if (next !== item) {
+      out ??= input.slice();
+      out[i] = next;
+    }
+  }
+  if (out !== null) return freeze(out) as T;
+  return (Object.isFrozen(input) ? input : freeze(input.slice())) as T;
+};
+
+const transformDesignRecord = <T>(
+  state: DesignEvalState,
+  ownerState: BuildState,
+  input: Record<string, unknown>,
+  depth: number,
+): T => {
+  let out: Record<string, unknown> | null = null;
+  const skipSlot = input.kind === 'geometry-block' && input.keyword === 'expression_slot';
+  for (const key of Object.keys(input)) {
+    const value = input[key];
+    const next =
+      key === 'span'
+        ? value
+        : skipSlot && key === 'statements' && Array.isArray(value)
+          ? transformDesignArray(state, ownerState, value, undefined, depth, true)
+          : transformDesignValue(state, ownerState, value, depth + 1, input.kind);
+    if (next === value) continue;
+    out ??= { ...input };
+    out[key] = next;
+  }
+  return (
+    out === null ? (Object.isFrozen(input) ? input : freeze({ ...input })) : freeze(out)
+  ) as T;
+};
+
+const isDesignRefExpr = (
+  value: object,
+): value is Extract<ProgramExpr, { kind: 'name' | 'member' }> => {
+  const kind = (value as { kind?: unknown }).kind;
+  return kind === 'name' || kind === 'member';
+};
+
 const transformDesignValue = <T>(
-  state: DesignState,
-  file: WorkspaceCompilationFile,
+  state: DesignEvalState,
+  ownerState: BuildState,
   input: T,
   depth = 0,
   scope?: unknown,
 ): T => {
-  state.nodes += 1;
-  if (state.nodes > ASSET_BUDGET.treeNodes * 16 || depth > 128) {
+  if (++state.nodes > ASSET_BUDGET.treeNodes * 16 || depth > 128) {
     state.issue(
-      file.identity.path,
-      file.unit.span,
+      ownerState.path,
+      ownerState.file.unit.span,
       'asset.design-limit',
       'Design elaboration exceeds the semantic traversal budget.',
     );
     throw new AssetBudgetAbort();
   }
   if (input === null || typeof input !== 'object') return input;
-  if (Array.isArray(input)) return transformDesignArray<T>(state, file, input, scope, depth);
+  if (Array.isArray(input)) return transformDesignArray<T>(state, ownerState, input, scope, depth);
   if (isDesignRefExpr(input)) {
-    const replacement = resolveDesignRefExpr(state, file, input);
+    const replacement = resolveDesignRefExpr(state, ownerState, input);
     if (replacement !== null) return replacement as T;
   }
-  return transformDesignRecord<T>(state, file, input as Record<string, unknown>, depth);
+  return transformDesignRecord<T>(state, ownerState, input as Record<string, unknown>, depth);
 };
 
 const evaluateDesignField = (
-  state: DesignState,
+  state: DesignEvalState,
   owner: DesignOwner,
   field: AssetDesignField,
 ): AssetValue | null => {
@@ -528,13 +474,11 @@ const evaluateDesignField = (
     throw new AssetBudgetAbort();
   }
   state.active.add(field);
-  const expr = transformDesignValue(state, owner.file, field.value);
-  const value = compileAndEvaluateHirExpression(
-    expr,
+  const ownerState = state.states.get(owner.file.identity.key)!;
+  const value = evalConst(
+    transformDesignValue(state, ownerState, field.value),
     field.type,
-    new Map(),
-    new Map(),
-    owner.file.identity.path,
+    ownerState.path,
     state.issue,
   );
   state.active.delete(field);
@@ -542,20 +486,22 @@ const evaluateDesignField = (
   return value;
 };
 
-const evaluateOwnerDesigns = (state: DesignState, owner: DesignOwner): void => {
+const evaluateOwnerDesigns = (
+  state: DesignEvalState,
+  ownerState: BuildState,
+  owner: DesignOwner,
+): void => {
   for (const field of owner.fields.values()) evaluateDesignField(state, owner, field);
   for (const check of owner.declaration.checks) {
-    const value = compileAndEvaluateHirExpression(
-      transformDesignValue(state, owner.file, check.value),
+    const value = evalConst(
+      transformDesignValue(state, ownerState, check.value),
       'bool',
-      new Map(),
-      new Map(),
-      owner.file.identity.path,
+      ownerState.path,
       state.issue,
     );
     if (value?.kind === 'boolean' && !value.value) {
       state.issue(
-        owner.file.identity.path,
+        ownerState.path,
         check.span,
         'asset.design-check',
         `Design check "${owner.declaration.id}.${check.id}" failed.`,
@@ -564,69 +510,59 @@ const evaluateOwnerDesigns = (state: DesignState, owner: DesignOwner): void => {
   }
 };
 
-const elaborateClosureFile = (
-  state: DesignState,
-  file: WorkspaceCompilationFile,
-): WorkspaceCompilationFile => {
-  const declarations = file.unit.declarations.filter((d) => d.kind !== 'design');
-  const designs = state.owners.get(file.identity.key)!;
-  const imports = state.imports.get(file.identity.key) ?? new Map();
-  for (const decl of declarations) {
-    if (decl.kind !== 'component') continue;
-    for (const binding of [...decl.parameters, ...decl.ports]) {
-      if (designs.has(binding.id) || imports.has(binding.id)) {
-        state.issue(
-          file.identity.path,
-          binding.span,
-          'asset.design-namespace',
-          `Component binding "${binding.id}" conflicts with a design or import namespace.`,
-        );
-      }
+const validateModuleDirectBindings = (
+  ownerState: BuildState,
+  states: ReadonlyMap<string, BuildState>,
+  issue: HirIssue,
+): void => {
+  for (const item of ownerState.file.unit.imports) {
+    if (item.binding !== 'direct') continue;
+    const targetKey = ownerState.imports.get(item.alias);
+    const target = targetKey === undefined ? undefined : states.get(targetKey);
+    const exported =
+      target !== undefined &&
+      (target.exports.has(item.alias) ||
+        target.designs.get(item.alias)?.declaration.exported === true);
+    if (!exported) {
+      issue(
+        ownerState.path,
+        item.span,
+        'asset.unresolved-symbol',
+        'Cannot import ' + item.alias + '.',
+      );
+    }
+    if (ownerState.symbols.has(item.alias) || ownerState.designs.has(item.alias)) {
+      issue(
+        ownerState.path,
+        item.span,
+        'asset.duplicate-symbol',
+        'Import conflicts with ' + item.alias + '.',
+      );
     }
   }
-  return freeze({
-    ...file,
-    unit: freeze({
-      ...file.unit,
-      declarations: freeze(declarations.map((d) => transformDesignValue(state, file, d))),
-    }),
-  });
 };
 
-const elaborateAssetDesigns = (
-  closure: WorkspaceCompilationClosure,
-  issue: HirIssue,
-): WorkspaceCompilationClosure => {
-  const exportsByFile = new Map(
-    closure.files.map((f) => [f.identity.key, new Set(f.exportedNames)]),
-  );
-  const imports = new Map<string, Map<string, string>>();
-  for (const edge of closure.imports) {
-    const aliases = imports.get(edge.importer.key) ?? new Map<string, string>();
-    aliases.set(edge.alias, edge.target.key);
-    imports.set(edge.importer.key, aliases);
+const elaborateModuleDeclarations = (state: DesignEvalState, ownerState: BuildState): void => {
+  for (const [id, entry] of ownerState.symbols) {
+    const decl = entry.declaration;
+    if (decl.kind === 'component') {
+      for (const binding of [...decl.parameters, ...decl.ports]) {
+        if (ownerState.designs.has(binding.id) || ownerState.imports.has(binding.id)) {
+          state.issue(
+            ownerState.path,
+            binding.span,
+            'asset.design-namespace',
+            `Component binding "${binding.id}" conflicts with a design or import namespace.`,
+          );
+        }
+      }
+    }
+    const nextDecl = transformDesignValue(state, ownerState, decl);
+    if (nextDecl === decl) continue;
+    const nextEntry = freeze({ ...entry, declaration: nextDecl });
+    (ownerState.symbols as Map<string, AssemblyEntry>).set(id, nextEntry);
+    if (nextDecl.exported) (ownerState.exports as Map<string, AssemblyEntry>).set(id, nextEntry);
   }
-  const state: DesignState = {
-    owners: new Map(),
-    direct: new Map(),
-    nonDesign: new Map(),
-    imports,
-    cached: new Map(),
-    active: new Set(),
-    issue,
-    nodes: 0,
-    fields: 0,
-  };
-  for (const file of closure.files) collectFileDesignOwners(file, state);
-  for (const file of closure.files)
-    validateDirectBindings(file, exportsByFile, imports.get(file.identity.key), issue);
-  for (const local of state.owners.values())
-    for (const owner of local.values()) evaluateOwnerDesigns(state, owner);
-  const elaborated = closure.files.map((file) => elaborateClosureFile(state, file));
-  const root = elaborated.find((file) => file.identity.key === closure.root.identity.key);
-  if (root === undefined || !exportsByFile.has(root.identity.key))
-    throw new TypeError('Design closure omitted root.');
-  return freeze({ ...closure, files: freeze(elaborated), root });
 };
 
 // ── Typed frames ─────────────────────────────────────────────────────────────────────────────
@@ -655,10 +591,7 @@ const readFrameAxis = (
   }
   const values: AssetSignedCoordinate[] = [];
   for (const comp of expr.values) {
-    const typed = compileHirExpression(comp, 'integer', new Map(), path, issue);
-    const coord = toSignedCoord(
-      typed === null ? null : evaluateHirExpression(typed, new Map(), path, issue),
-    );
+    const coord = toSignedCoord(evalConst(comp, 'integer', path, issue));
     if (coord === null)
       issue(
         path,
@@ -679,8 +612,7 @@ const readFrameOrigin = (
   issue: HirIssue,
 ): AssetExactUnitVector | null => {
   if (expr === undefined) return exactZeroUnitVector();
-  const typed = compileHirExpression(expr, 'vec3<unit>', new Map(), path, issue);
-  const val = typed === null ? null : evaluateHirExpression(typed, new Map(), path, issue);
+  const val = evalConst(expr, 'vec3<unit>', path, issue);
   if (val === null) return null;
   const vec = exactUnitVector(val);
   if (vec === null)
@@ -768,6 +700,24 @@ const buildTypedFrame = (
   return frame;
 };
 
+const resolveFrame = (
+  context: AssemblyContext,
+  state: AssemblyState,
+  declaration: AssetFrameDecl | null,
+  handedness: 'right' | 'left',
+  ownerSpan: SourceSpan,
+  explicitOrigin: ProgramExpr | null = null,
+): TypedFrame | null =>
+  buildTypedFrame(
+    state.path,
+    declaration,
+    explicitOrigin,
+    handedness === 'left',
+    ownerSpan,
+    handedness,
+    context.issue,
+  );
+
 // ── Socket contracts, rig contracts & skeletons ──────────────────────────────────────────────
 
 const buildSocketContract = (
@@ -776,15 +726,7 @@ const buildSocketContract = (
   entry: AssemblyEntry,
 ): TypedSocketContract | null => {
   const decl = entry.declaration as AssetSocketContractDecl;
-  const frame = buildTypedFrame(
-    state.path,
-    decl.frame,
-    null,
-    decl.handedness === 'left',
-    decl.span,
-    decl.handedness,
-    context.issue,
-  );
+  const frame = resolveFrame(context, state, decl.frame, decl.handedness, decl.span);
   if (frame === null) return null;
   if (frame.origin.some((v) => v.numerator !== 0n)) {
     context.issue(
@@ -804,38 +746,22 @@ const evalRigScalar = (
   expr: ProgramExpr,
   type: AssetValueType,
 ): number | null => {
-  const val = compileAndEvaluateHirExpression(
-    expr,
-    type,
-    new Map(),
-    new Map(),
-    state.path,
-    context.issue,
-  );
-  return val?.kind === 'number'
-    ? Number(val.value.numerator) / Number(val.value.denominator)
-    : null;
+  const val = evalConst(expr, type, state.path, context.issue);
+  return val?.kind === 'number' ? toFloat(val) : null;
 };
 
 const evalRigVec3 = (
   context: AssemblyContext,
   state: AssemblyState,
   expr: ProgramExpr,
-  expectedType: Extract<AssetValueType, 'vec3<unit>' | 'vec3<ratio>'>,
+  expectedType: Extract<AssetValueType, 'vec3<unit>' | 'vec3<ratio>' | 'vec3<degree>'>,
 ): readonly [number, number, number] | undefined => {
-  const val = compileAndEvaluateHirExpression(
-    expr,
-    expectedType,
-    new Map(),
-    new Map(),
-    state.path,
-    context.issue,
-  );
+  const val = evalConst(expr, expectedType, state.path, context.issue);
   if (val?.kind !== 'vector' || val.values.length !== 3) return undefined;
   return freeze([
-    Number(val.values[0]!.value.numerator) / Number(val.values[0]!.value.denominator),
-    Number(val.values[1]!.value.numerator) / Number(val.values[1]!.value.denominator),
-    Number(val.values[2]!.value.numerator) / Number(val.values[2]!.value.denominator),
+    toFloat(val.values[0]!),
+    toFloat(val.values[1]!),
+    toFloat(val.values[2]!),
   ] as const);
 };
 
@@ -905,15 +831,7 @@ const buildRigJoints = (
         `Rig joint "${joint.id}" is declared more than once.`,
       );
     }
-    const frame = buildTypedFrame(
-      state.path,
-      joint.frame,
-      null,
-      decl.handedness === 'left',
-      joint.span,
-      decl.handedness,
-      context.issue,
-    );
+    const frame = resolveFrame(context, state, joint.frame, decl.handedness, joint.span);
     const parent = readLocalJointRef(
       context,
       state,
@@ -989,34 +907,6 @@ const validateJointMirror = (
   }
 };
 
-const checkRigAcyclic = (
-  context: AssemblyContext,
-  state: AssemblyState,
-  decl: AssetRigContractDecl,
-  joints: TypedRigContract['joints'],
-): void => {
-  const visiting = new Set<string>();
-  const visited = new Set<string>();
-  const visit = (id: string): void => {
-    if (visiting.has(id)) {
-      context.issue(
-        state.path,
-        joints[id]?.span ?? decl.span,
-        'asset.rig-cycle',
-        'Rig joint parents must form an acyclic tree.',
-      );
-      return;
-    }
-    if (visited.has(id)) return;
-    visiting.add(id);
-    const parent = joints[id]?.parent;
-    if (parent !== null && parent !== undefined) visit(parent);
-    visiting.delete(id);
-    visited.add(id);
-  };
-  for (const id of Object.keys(joints)) visit(id);
-};
-
 const validateRigJoints = (
   context: AssemblyContext,
   state: AssemblyState,
@@ -1042,7 +932,20 @@ const validateRigJoints = (
       'A rig contract requires exactly one semantic root joint.',
     );
   }
-  checkRigAcyclic(context, state, decl, joints);
+  checkGraphAcyclic(
+    Object.keys(joints),
+    (id) => {
+      const parent = joints[id]?.parent;
+      return parent !== null && parent !== undefined ? [parent] : [];
+    },
+    (id) =>
+      context.issue(
+        state.path,
+        joints[id]?.span ?? decl.span,
+        'asset.rig-cycle',
+        'Rig joint parents must form an acyclic tree.',
+      ),
+  );
 };
 
 const buildRigSocket = (
@@ -1052,16 +955,14 @@ const buildRigSocket = (
   joints: TypedRigContract['joints'],
   socketContracts: Readonly<Record<string, TypedSocketContract>>,
 ): TypedRigSocket | null => {
-  const contractEntry = context.resolve(state, socket.contract, 'socket-contract');
-  const contract = contractEntry === null ? null : socketContracts[contractEntry.symbol.key];
-  if (contractEntry !== null && contract === undefined) {
-    context.issue(
-      state.path,
-      socket.contract.span,
-      'asset.internal-reference',
-      'Resolved socket contract is missing from the typed HIR index.',
-    );
-  }
+  const resolved = resolveIndexed(
+    context,
+    state,
+    socket.contract,
+    'socket-contract',
+    socketContracts,
+    'Resolved socket contract is missing from the typed HIR index.',
+  );
   const joint = socket.joint.segments.length === 1 ? socket.joint.segments[0]! : '';
   if (socket.joint.segments.length !== 1 || joints[joint] === undefined) {
     context.issue(
@@ -1071,19 +972,17 @@ const buildRigSocket = (
       'Rig sockets must bind one local semantic joint.',
     );
   }
-  if (contractEntry === null || !contract) return null;
-  const localFrame = buildTypedFrame(
-    state.path,
+  if (!resolved) return null;
+  const localFrame = resolveFrame(
+    context,
+    state,
     socket.frame,
-    null,
-    contract.handedness === 'left',
+    resolved.value.handedness,
     socket.span,
-    contract.handedness,
-    context.issue,
   );
   return localFrame !== null && joint !== ''
     ? freeze({
-        contract: contractEntry.symbol,
+        contract: resolved.entry.symbol,
         joint,
         capacity: socket.capacity,
         frame: localFrame,
@@ -1257,17 +1156,6 @@ const buildRigAnchors = (
   return freeze(anchors);
 };
 
-const buildRigExtras = (
-  context: AssemblyContext,
-  state: AssemblyState,
-  decl: AssetRigContractDecl,
-  joints: TypedRigContract['joints'],
-) => ({
-  chains: buildRigChains(context, state, decl, joints),
-  ikLimbs: buildRigIkLimbs(context, state, decl, joints),
-  anchors: buildRigAnchors(context, state, decl, joints),
-});
-
 const buildRigContract = (
   context: AssemblyContext,
   state: AssemblyState,
@@ -1275,19 +1163,13 @@ const buildRigContract = (
   socketContracts: Readonly<Record<string, TypedSocketContract>>,
 ): TypedRigContract | null => {
   const decl = entry.declaration as AssetRigContractDecl;
-  const frame = buildTypedFrame(
-    state.path,
-    decl.frame,
-    null,
-    decl.handedness === 'left',
-    decl.span,
-    decl.handedness,
-    context.issue,
-  );
+  const frame = resolveFrame(context, state, decl.frame, decl.handedness, decl.span);
   const joints = buildRigJoints(context, state, decl);
   validateRigJoints(context, state, decl, joints);
   const sockets = buildRigSockets(context, state, decl, joints, socketContracts);
-  const extras = buildRigExtras(context, state, decl, joints);
+  const chains = buildRigChains(context, state, decl, joints);
+  const ikLimbs = buildRigIkLimbs(context, state, decl, joints);
+  const anchors = buildRigAnchors(context, state, decl, joints);
   return frame === null
     ? null
     : freeze({
@@ -1296,7 +1178,9 @@ const buildRigContract = (
         handedness: decl.handedness,
         joints: freeze(joints),
         sockets,
-        ...extras,
+        chains,
+        ikLimbs,
+        anchors,
         span: decl.span,
       });
 };
@@ -1308,18 +1192,16 @@ const buildSkeleton = (
   rigs: Readonly<Record<string, TypedRigContract>>,
 ): TypedSkeleton | null => {
   const decl = entry.declaration as AssetSkeletonDecl;
-  const rigEntry = context.resolve(state, decl.implements, 'rig-contract');
-  if (rigEntry === null) return null;
-  const rig = rigs[rigEntry.symbol.key];
-  if (!rig) {
-    context.issue(
-      state.path,
-      decl.implements.span,
-      'asset.internal-reference',
-      'Resolved rig contract is missing from the typed HIR index.',
-    );
-    return null;
-  }
+  const resolved = resolveIndexed(
+    context,
+    state,
+    decl.implements,
+    'rig-contract',
+    rigs,
+    'Resolved rig contract is missing from the typed HIR index.',
+  );
+  if (!resolved) return null;
+  const rig = resolved.value;
   const binds = nullRecord<TypedFrame>();
   for (const binding of decl.binds) {
     if (binds[binding.joint] !== undefined)
@@ -1338,14 +1220,13 @@ const buildSkeleton = (
       );
       continue;
     }
-    const frame = buildTypedFrame(
-      state.path,
+    const frame = resolveFrame(
+      context,
+      state,
       binding.frame,
-      binding.parentOrigin,
-      rig.handedness === 'left',
-      binding.span,
       rig.handedness,
-      context.issue,
+      binding.span,
+      binding.parentOrigin,
     );
     if (frame !== null) binds[binding.joint] = frame;
   }
@@ -1494,13 +1375,6 @@ const bindBodyMasks = (
   return statements ? { ...body, statements: freeze(statements) } : body;
 };
 
-interface StyleNode {
-  readonly depth: number;
-  readonly parent: StyleNode | null;
-  readonly body: ChartBody;
-  readonly entry: AssemblyEntry;
-}
-
 const buildStyleBody = (statements: ChartStatements): StyleBody => {
   let weight = 0;
   const patterns = new Set<StyleAlgorithm>();
@@ -1509,57 +1383,6 @@ const buildStyleBody = (statements: ChartStatements): StyleBody => {
     if (s.kind === 'pattern') patterns.add(s.algorithm);
   }
   return { statements, patterns, weight };
-};
-
-const collectStyleNodes = (
-  context: AssemblyContext,
-  states: ReadonlyMap<string, AssemblyState>,
-  styles: readonly { entry: AssemblyEntry }[],
-): Map<AssemblyEntry, StyleNode> => {
-  const nodes = new Map<AssemblyEntry, StyleNode>();
-  const active = new Set<AssemblyEntry>();
-  const visit = (entry: AssemblyEntry): StyleNode | null => {
-    const style = entry.declaration;
-    if (style.kind !== 'style') return null;
-    if (active.has(entry)) {
-      context.issue(
-        entry.path,
-        style.span,
-        'asset.style-cycle',
-        'Style inheritance contains a cycle.',
-      );
-      return null;
-    }
-    const cached = nodes.get(entry);
-    if (cached) return cached;
-    if (active.size >= 3) {
-      context.issue(
-        entry.path,
-        style.span,
-        'asset.style-depth',
-        'Style inheritance allows at most three levels.',
-      );
-      return null;
-    }
-    active.add(entry);
-    const state = states.get(entry.symbol.modulePath)!;
-    const target = style.parent && context.resolve(state, style.parent, 'style');
-    const parent = target ? visit(target) : null;
-    active.delete(entry);
-    const depth = (parent?.depth ?? 0) + 1;
-    if (depth > 3)
-      context.issue(
-        entry.path,
-        style.span,
-        'asset.style-depth',
-        'Style inheritance allows at most three levels.',
-      );
-    const node = { entry, depth, parent, body: bindBodyMasks(context, state, style) };
-    nodes.set(entry, node);
-    return node;
-  };
-  for (const { entry } of styles) visit(entry);
-  return nodes;
 };
 
 const resolveSingleChart = (
@@ -1571,18 +1394,10 @@ const resolveSingleChart = (
   const body = bindBodyMasks(context, state, chart);
   const entry = chart.parent && context.resolve(state, chart.parent, 'style');
   const base = entry ? cache.get(entry) : undefined;
-  if (!base)
-    return freeze({
-      kind: 'chart',
-      id: chart.id,
-      span: chart.span,
-      layout: chart.layout,
-      statements: body.statements,
-    });
   const charge = (count: number) => context.chargeTree(state.path, chart.span, count);
-  const statements = mergeStyleBody(base, body, charge);
-  if (statements === base.statements) charge(base.weight);
-  if (chart.layout === 'flat' && statements.some((s) => s.kind === 'face')) {
+  const statements = base ? mergeStyleBody(base, body, charge) : body.statements;
+  if (base && statements === base.statements) charge(base.weight);
+  if (base && chart.layout === 'flat' && statements.some((s) => s.kind === 'face')) {
     context.issue(
       state.path,
       chart.span,
@@ -1599,22 +1414,73 @@ const resolveSingleChart = (
   });
 };
 
+type ResolvedStyle = StyleBody & { readonly depth: number };
+
+const visitStyleEntry = (
+  entry: AssemblyEntry,
+  context: AssemblyContext,
+  states: ReadonlyMap<string, AssemblyState>,
+  sources: WeakMap<SourceSpan, string>,
+  cache: Map<AssemblyEntry, ResolvedStyle>,
+  active: Set<AssemblyEntry>,
+): ResolvedStyle | null => {
+  const style = entry.declaration;
+  if (style.kind !== 'style') return null;
+  if (active.has(entry)) {
+    context.issue(
+      entry.path,
+      style.span,
+      'asset.style-cycle',
+      'Style inheritance contains a cycle.',
+    );
+    return null;
+  }
+  const cached = cache.get(entry);
+  if (cached) return cached;
+  if (active.size >= 3) {
+    context.issue(
+      entry.path,
+      style.span,
+      'asset.style-depth',
+      'Style inheritance allows at most three levels.',
+    );
+    return null;
+  }
+  active.add(entry);
+  const state = states.get(entry.symbol.modulePath)!;
+  const target = style.parent && context.resolve(state, style.parent, 'style');
+  const parent = target ? visitStyleEntry(target, context, states, sources, cache, active) : null;
+  active.delete(entry);
+  const depth = (parent?.depth ?? 0) + 1;
+  if (depth > 3)
+    context.issue(
+      entry.path,
+      style.span,
+      'asset.style-depth',
+      'Style inheritance allows at most three levels.',
+    );
+  const body = bindBodyMasks(context, state, style);
+  indexStyleSources(sources, entry.path, body.statements);
+  const statements = parent
+    ? mergeStyleBody(parent, body, (c) => context.chargeTree(entry.path, style.span, c))
+    : body.statements;
+  const resolved =
+    parent?.statements === statements
+      ? { ...parent, depth }
+      : { ...buildStyleBody(statements), depth };
+  cache.set(entry, resolved);
+  return resolved;
+};
+
 const resolveStyles = (
   context: AssemblyContext,
   states: ReadonlyMap<string, AssemblyState>,
   styles: readonly { entry: AssemblyEntry }[],
 ): ChartResolver => {
-  const nodes = collectStyleNodes(context, states, styles);
   const sources = new WeakMap<SourceSpan, string>();
-  const cache = new Map<AssemblyEntry, StyleBody>();
-  for (const { entry, body, parent } of nodes.values()) {
-    indexStyleSources(sources, entry.path, body.statements);
-    const base = parent ? cache.get(parent.entry)! : null;
-    const statements = base
-      ? mergeStyleBody(base, body, (c) => context.chargeTree(entry.path, entry.declaration.span, c))
-      : body.statements;
-    cache.set(entry, base?.statements === statements ? base : buildStyleBody(statements));
-  }
+  const cache = new Map<AssemblyEntry, ResolvedStyle>();
+  const active = new Set<AssemblyEntry>();
+  for (const { entry } of styles) visitStyleEntry(entry, context, states, sources, cache, active);
   return {
     stylePath: sources.get.bind(sources),
     resolve: (state, chart) => resolveSingleChart(context, cache, state, chart),
@@ -1631,7 +1497,7 @@ const readPositiveTexel = (
     issue(path, owner, 'asset.missing-size', 'An explicit integral texel size is required.');
     return null;
   }
-  const value = compileAndEvaluateHirExpression(expr, 'texel', new Map(), new Map(), path, issue);
+  const value = evalConst(expr, 'texel', path, issue);
   if (
     value?.kind !== 'number' ||
     value.type !== 'texel' ||
@@ -2516,15 +2382,7 @@ const buildSocketBindings = (
         `Socket port "${b.port}" is bound more than once.`,
       );
     socketEndpoints.add(b.port);
-    const frame = buildTypedFrame(
-      state.path,
-      b.frame,
-      null,
-      contract.handedness === 'left',
-      b.span,
-      contract.handedness,
-      context.issue,
-    );
+    const frame = resolveFrame(context, state, b.frame, contract.handedness, b.span);
     if (frame !== null)
       socketBindings.push(
         freeze({ port: b.port, geometryBone: b.geometryBone, frame, span: b.span }),
@@ -2621,14 +2479,7 @@ const buildComponentParameters = (
       );
     parameters[p.id] = p.type;
     if (p.defaultValue) {
-      const evaluated = compileAndEvaluateHirExpression(
-        p.defaultValue,
-        p.type,
-        new Map(),
-        new Map(),
-        state.path,
-        context.issue,
-      );
+      const evaluated = evalConst(p.defaultValue, p.type, state.path, context.issue);
       if (evaluated !== null) parameterDefaults[p.id] = evaluated;
     }
   }
@@ -2933,28 +2784,24 @@ const readLayerProps = (
   state: AssemblyState,
   rig: TypedRigContract,
   layer: AssetMotionLayerDecl,
-): Readonly<{
-  readonly mode: AssetMotionLayerDecl['mode'];
-  readonly mask: readonly string[] | null;
-  readonly mirrorMode: 'antiphase' | 'sync' | null;
-}> => {
-  let mode = layer.mode;
-  let mask: readonly string[] | null = null;
+  props: ReadonlyMap<string, AssetPropertyDecl>,
+) => {
+  const modeProp = props.get('mode');
+  const mode = modeProp ? readLayerMode(context, state, layer, modeProp, layer.mode) : layer.mode;
+  const maskProp = props.get('mask');
+  const mask = maskProp ? readLayerMask(context, state, rig, maskProp) : null;
+  const mirrorProp = props.get('mirror');
   let mirrorMode: 'antiphase' | 'sync' | null = null;
-  for (const prop of layer.properties) {
-    if (prop.name === 'mode') mode = readLayerMode(context, state, layer, prop, mode);
-    else if (prop.name === 'mask') mask = readLayerMask(context, state, rig, prop);
-    else if (prop.name === 'mirror') {
-      const v = nameValue(prop.value);
-      if (v === 'antiphase' || v === 'sync') mirrorMode = v;
-      else
-        context.issue(
-          state.path,
-          prop.span,
-          'asset.invalid-property',
-          'Layer mirror must be antiphase or sync.',
-        );
-    }
+  if (mirrorProp) {
+    const v = nameValue(mirrorProp.value);
+    if (v === 'antiphase' || v === 'sync') mirrorMode = v;
+    else
+      context.issue(
+        state.path,
+        mirrorProp.span,
+        'asset.invalid-property',
+        'Layer mirror must be antiphase or sync.',
+      );
   }
   return { mode, mask, mirrorMode };
 };
@@ -3100,7 +2947,7 @@ const buildGaitSpec = (
   rig: TypedRigContract,
   gait: NonNullable<AssetMotionLayerDecl['gait']>,
 ): GaitSpec => {
-  const map = new Map(gait.properties.map((p) => [p.name, p]));
+  const map = propMap(gait.properties);
   const joints = {} as Record<GaitJointRole, string | null>;
   for (const role of GAIT_JOINT_ROLES) {
     const id = resolveGaitId(context, state, map, role, rig, 'joint', gait.span);
@@ -3180,7 +3027,7 @@ const buildHitstopOp = (
   joint: string | null,
   op: AssetCombatOpDecl,
   at: number,
-  map: Map<string, AssetPropertyDecl>,
+  map: ReadonlyMap<string, AssetPropertyDecl>,
 ): HitstopOp => {
   const hitstop: HitstopOp = freeze({
     kind: 'hitstop',
@@ -3212,32 +3059,16 @@ const buildRecoilOp = (
   state: AssemblyState,
   joint: string,
   at: number,
-  map: Map<string, AssetPropertyDecl>,
+  map: ReadonlyMap<string, AssetPropertyDecl>,
 ): RecoilOp => {
   const impProp = map.get('impulse');
-  let impulseDeg: readonly [number, number, number] = [-10, 0, 0];
-  if (impProp) {
-    const vec = compileAndEvaluateHirExpression(
-      impProp.value,
-      'vec3<degree>',
-      new Map(),
-      new Map(),
-      state.path,
-      context.issue,
-    );
-    if (vec?.kind === 'vector' && vec.values.length === 3) {
-      impulseDeg = [
-        toFloat(vec.values[0]!),
-        toFloat(vec.values[1]!),
-        toFloat(vec.values[2]!),
-      ] as const;
-    }
-  }
   return freeze({
     kind: 'recoil',
     jointId: joint,
     at,
-    impulseDeg,
+    impulseDeg: (impProp
+      ? evalRigVec3(context, state, impProp.value, 'vec3<degree>')
+      : undefined) ?? [-10, 0, 0],
     decay: evalOptionalScalar(context, state, map.get('decay'), ['second']) ?? 0.18,
   });
 };
@@ -3249,7 +3080,7 @@ const buildSquashOp = (
   state: AssemblyState,
   joint: string,
   at: number,
-  map: Map<string, AssetPropertyDecl>,
+  map: ReadonlyMap<string, AssetPropertyDecl>,
 ): SquashOp => {
   const dur = evalOptionalScalar(context, state, map.get('duration'), ['second']);
   const pivotHeight = evalOptionalScalar(context, state, map.get('pivot'), ['unit']);
@@ -3273,7 +3104,7 @@ const buildSmearOp = (
   joint: string,
   start: number,
   end: number,
-  map: Map<string, AssetPropertyDecl>,
+  map: ReadonlyMap<string, AssetPropertyDecl>,
 ): SmearOp => {
   const axis = axisOr(map.get('axis'));
   return freeze({
@@ -3293,7 +3124,7 @@ const buildSingleCombatOp = (
   duration: AssetNumberValue,
   op: AssetCombatOpDecl,
 ): HitstopOp | RecoilOp | SquashOp | SmearOp | null => {
-  const map = new Map(op.properties.map((p) => [p.name, p]));
+  const map = propMap(op.properties);
   const joint = op.target ?? propName(map.get('joint'));
   if (joint !== null && !Object.hasOwn(rig.joints, joint)) {
     context.issue(state.path, op.span, 'asset.motion-target', `Unknown rig joint "${joint}".`);
@@ -3422,14 +3253,7 @@ const evaluateChannelValue = (
   expression: ProgramExpr,
 ): TypedPoseEntry['value'] | null => {
   const expected = CHANNEL_TYPES[property];
-  const value = compileAndEvaluateHirExpression(
-    expression,
-    expected,
-    new Map(),
-    new Map(),
-    state.path,
-    context.issue,
-  );
+  const value = evalConst(expression, expected, state.path, context.issue);
   if (value?.kind !== 'vector' || value.type !== expected) return null;
   if (property === 'scale' && value.values.some((c) => c.value.numerator <= 0n)) {
     context.issue(
@@ -3749,8 +3573,8 @@ const buildLayers = (
 ): readonly TypedMotionLayer[] =>
   freeze(
     layers.map((layer) => {
-      const props = new Map(layer.properties.map((p) => [p.name, p]));
-      const { mode, mask, mirrorMode } = readLayerProps(context, state, rig, layer);
+      const props = propMap(layer.properties);
+      const { mode, mask, mirrorMode } = readLayerProps(context, state, rig, layer, props);
       const weight = evalOptionalScalar(context, state, props.get('weight'), ['ratio']) ?? 1;
       if (weight < 0 || weight > 1) {
         context.issue(
@@ -3828,7 +3652,7 @@ const buildSecondaries = (
   const result: SecondarySpec[] = [];
   for (const sec of secondaries) {
     checkSecondaryChannels(context, state, rig, sec);
-    const map = new Map(sec.properties.map((p) => [p.name, p]));
+    const map = propMap(sec.properties);
     const gravity = evalOptionalScalar(context, state, map.get('gravity'), ['ratio']);
     const drag = evalOptionalScalar(context, state, map.get('drag'), ['ratio']);
     const lagSeconds = evalOptionalScalar(context, state, map.get('lag'), ['second']);
@@ -3950,14 +3774,7 @@ const readRequiredMotionProp = (
     );
     return null;
   }
-  return compileAndEvaluateHirExpression(
-    property.value,
-    type,
-    new Map(),
-    new Map(),
-    state.path,
-    context.issue,
-  );
+  return evalConst(property.value, type, state.path, context.issue);
 };
 
 const validateMotionScalars = (
@@ -4026,7 +3843,7 @@ const validateMotionHeader = (
   state: AssemblyState,
   declaration: AssetMotionDecl,
 ) => {
-  const fields = new Map(declaration.properties.map((p) => [p.name, p]));
+  const fields = propMap(declaration.properties);
   const durVal = readRequiredMotionProp(
     context,
     state,
@@ -4075,18 +3892,16 @@ const buildMotion = (
   rigs: Readonly<Record<string, TypedRigContract>>,
 ): TypedMotion | null => {
   const declaration = entry.declaration as AssetMotionDecl;
-  const rigEntry = context.resolve(state, declaration.rig, 'rig-contract');
-  if (rigEntry === null) return null;
-  const rig = rigs[rigEntry.symbol.key];
-  if (!rig) {
-    context.issue(
-      state.path,
-      declaration.rig.span,
-      'asset.internal-reference',
-      'Resolved rig contract is missing from the typed HIR index.',
-    );
-    return null;
-  }
+  const resolved = resolveIndexed(
+    context,
+    state,
+    declaration.rig,
+    'rig-contract',
+    rigs,
+    'Resolved rig contract is missing from the typed HIR index.',
+  );
+  if (!resolved) return null;
+  const rig = resolved.value;
   const header = validateMotionHeader(context, state, declaration);
   if (header === null) return null;
   const poses = buildPoses(context, state, rig, declaration.poses);
@@ -4129,14 +3944,7 @@ const evalCrowdFps = (
   issue: HirIssue,
 ): number => {
   if (expr === null || expr === undefined) return DEFAULT_CROWD_FPS;
-  const fpsEval = compileAndEvaluateHirExpression(
-    expr,
-    'integer',
-    new Map(),
-    new Map(),
-    path,
-    issue,
-  );
+  const fpsEval = evalConst(expr, 'integer', path, issue);
   if (fpsEval?.kind !== 'number') return DEFAULT_CROWD_FPS;
   const converted = toAssetCanonicalNumber(fpsEval.value, CROWD_FPS_BOUNDARY, expr.span);
   if (converted.ok) return converted.value;
@@ -4155,16 +3963,7 @@ const buildAssemblySettings = (
   issue: HirIssue,
 ): TypedAssetAssembly['settings'] => {
   const settings = decl.settings;
-  const density = settings?.density
-    ? compileAndEvaluateHirExpression(
-        settings.density,
-        'integer',
-        new Map(),
-        new Map(),
-        path,
-        issue,
-      )
-    : null;
+  const density = settings?.density ? evalConst(settings.density, 'integer', path, issue) : null;
   const validDensity =
     density?.kind === 'number' &&
     density.type === 'integer' &&
@@ -4178,9 +3977,7 @@ const buildAssemblySettings = (
       'Asset assemblies require density = 16 and a horizontal forward direction.',
     );
   }
-  const crowdEval = settings?.crowd
-    ? compileAndEvaluateHirExpression(settings.crowd, 'bool', new Map(), new Map(), path, issue)
-    : null;
+  const crowdEval = settings?.crowd ? evalConst(settings.crowd, 'bool', path, issue) : null;
   const crowd = crowdEval?.kind === 'boolean' && crowdEval.value;
   const crowdFps = evalCrowdFps(settings?.crowdFps, path, issue);
   return freeze({
@@ -4240,14 +4037,7 @@ const buildUseParameters = (
       );
       continue;
     }
-    const val = compileAndEvaluateHirExpression(
-      set.value,
-      type,
-      new Map(),
-      new Map(),
-      state.path,
-      context.issue,
-    );
+    const val = evalConst(set.value, type, state.path, context.issue);
     if (val !== null) parameters[set.id] = val;
   }
   for (const id of Object.keys(component.parameters)) {
@@ -4406,37 +4196,6 @@ const buildAssemblyUse = (
     portBindings: freeze(portBindings),
     span: use.span,
   });
-};
-
-const checkConnectionGraphAcyclic = (
-  context: AssemblyContext,
-  state: AssemblyState,
-  decl: AssetAssemblyDecl,
-  instances: ReadonlyMap<
-    string,
-    Readonly<{ readonly use: AssetAssemblyUse; readonly component: TypedComponent }>
-  >,
-  edges: ReadonlyMap<string, ReadonlySet<string>>,
-): void => {
-  const visiting = new Set<string>();
-  const visited = new Set<string>();
-  const visit = (id: string): void => {
-    if (visiting.has(id)) {
-      context.issue(
-        state.path,
-        decl.span,
-        'asset.socket-cycle',
-        'Socket provider connections must not form a cycle.',
-      );
-      return;
-    }
-    if (visited.has(id)) return;
-    visiting.add(id);
-    for (const next of edges.get(id) ?? []) visit(next);
-    visiting.delete(id);
-    visited.add(id);
-  };
-  for (const id of instances.keys()) visit(id);
 };
 
 const resolveConnectionSource = (
@@ -4598,7 +4357,17 @@ const buildAssemblyConnections = (
       }
     }
   }
-  checkConnectionGraphAcyclic(context, state, decl, instances, edges);
+  checkGraphAcyclic(
+    instances.keys(),
+    (id) => edges.get(id) ?? [],
+    () =>
+      context.issue(
+        state.path,
+        decl.span,
+        'asset.socket-cycle',
+        'Socket provider connections must not form a cycle.',
+      ),
+  );
   return freeze(connections);
 };
 
@@ -4643,16 +4412,9 @@ const buildAssemblyHitzones = (
   (decl.hitzones ?? []).map((hz) => {
     let multiplier = 1;
     if (hz.multiplier !== null) {
-      const val = compileAndEvaluateHirExpression(
-        hz.multiplier,
-        'ratio',
-        new Map(),
-        new Map(),
-        state.path,
-        context.issue,
-      );
+      const val = evalConst(hz.multiplier, 'ratio', state.path, context.issue);
       if (val?.kind === 'number') {
-        multiplier = Number(val.value.numerator) / Number(val.value.denominator);
+        multiplier = toFloat(val);
         if (multiplier <= 0)
           context.issue(
             state.path,
@@ -4726,25 +4488,53 @@ const buildAssetAssembly = (
 
 // ── Top-level HIR assembly ───────────────────────────────────────────────────────────────────
 
-interface BuildState extends AssemblyState {
-  readonly direct: ReadonlySet<string>;
-  readonly file: WorkspaceCompilationFile;
-}
-
 interface BuildSession {
   readonly diagnostics: AssetDiagnostic[];
-  readonly direct: Map<AssemblyState, ReadonlySet<string>>;
   states: ReadonlyMap<string, BuildState>;
   declarations: number;
   treeNodes: number;
   treeLimitReported: boolean;
 }
 
-const createHirStates = (
-  closure: WorkspaceCompilationClosure,
-  session: BuildSession,
+const claimUnique = (
+  seen: Set<string>,
+  id: string,
+  path: string,
+  span: SourceSpan,
+  code: string,
+  message: string,
   issue: HirIssue,
-): ReadonlyMap<string, BuildState> => {
+): boolean => {
+  if (seen.has(id)) {
+    issue(path, span, code, message);
+    return false;
+  }
+  seen.add(id);
+  return true;
+};
+
+const resolveIndexed = <T>(
+  context: AssemblyContext,
+  state: AssemblyState,
+  ref: AssetQualifiedName,
+  kind: AssetSymbolKind,
+  table: Readonly<Record<string, T>>,
+  missingMsg: string,
+): Readonly<{ readonly entry: AssemblyEntry; readonly value: T }> | null => {
+  const entry = context.resolve(state, ref, kind);
+  if (entry === null) return null;
+  const value = table[entry.symbol.key];
+  if (value === undefined) {
+    context.issue(state.path, ref.span, 'asset.internal-reference', missingMsg);
+    return null;
+  }
+  return { entry, value };
+};
+
+const indexClosureImports = (
+  closure: WorkspaceCompilationClosure,
+  issue: HirIssue,
+): Map<string, Map<string, string>> => {
   const edgeMaps = new Map<string, Map<string, string>>();
   for (const edge of closure.imports) {
     const aliases = edgeMaps.get(edge.importer.key) ?? new Map<string, string>();
@@ -4759,45 +4549,101 @@ const createHirStates = (
     aliases.set(edge.alias, edge.target.key);
     edgeMaps.set(edge.importer.key, aliases);
   }
-  const states = new Map<string, BuildState>();
-  for (const file of closure.files) {
-    const symbols = new Map<string, AssemblyEntry>();
-    const exports = new Map<string, AssemblyEntry>();
-    for (const decl of file.unit.declarations) {
-      session.declarations += 1;
-      if (session.declarations > ASSET_BUDGET.declarations) {
+  return edgeMaps;
+};
+
+const indexFileState = (
+  file: WorkspaceCompilationFile,
+  imports: Map<string, string>,
+  session: BuildSession,
+  designBudget: { fields: number },
+  issue: HirIssue,
+): BuildState => {
+  const symbols = new Map<string, AssemblyEntry>();
+  const exports = new Map<string, AssemblyEntry>();
+  const designs = new Map<string, DesignOwner>();
+  const names = new Set<string>();
+  for (const decl of file.unit.declarations) {
+    claimUnique(
+      names,
+      decl.id,
+      file.identity.path,
+      decl.span,
+      'asset.duplicate-symbol',
+      `Symbol "${decl.id}" is declared more than once.`,
+      issue,
+    );
+    if (decl.kind === 'design') {
+      designs.set(decl.id, indexDesignDeclaration(file, decl, designBudget, issue));
+      if (imports.has(decl.id)) {
         issue(
           file.identity.path,
           decl.span,
-          'asset.declaration-limit',
-          'Selected asset closure exceeds the declaration budget.',
+          'asset.design-namespace',
+          `Design "${decl.id}" conflicts with an import alias.`,
         );
-        throw new AssetBudgetAbort();
       }
-      const symbol: AssetSymbolId = freeze({
-        modulePath: file.identity.key,
-        name: decl.id,
-        kind: decl.kind,
-        ...(decl.kind === 'socket-contract' && decl.role && { socketRole: decl.role }),
-        key: [file.identity.key, decl.kind, decl.id].join('\u0000'),
-      });
-      const entry = freeze({ symbol, declaration: decl, path: file.identity.path });
-      symbols.set(decl.id, entry);
-      if (decl.exported) exports.set(decl.id, entry);
+      continue;
     }
-    states.set(
-      file.identity.key,
-      freeze({
-        path: file.identity.path,
-        file,
-        imports: new Map(edgeMaps.get(file.identity.key) ?? []),
-        direct: directNames(file),
-        symbols,
-        exports,
-      }),
-    );
+    if (++session.declarations > ASSET_BUDGET.declarations) {
+      issue(
+        file.identity.path,
+        decl.span,
+        'asset.declaration-limit',
+        'Selected asset closure exceeds the declaration budget.',
+      );
+      throw new AssetBudgetAbort();
+    }
+    const symbol: AssetSymbolId = freeze({
+      modulePath: file.identity.key,
+      name: decl.id,
+      kind: decl.kind,
+      ...(decl.kind === 'socket-contract' && decl.role && { socketRole: decl.role }),
+      key: [file.identity.key, decl.kind, decl.id].join('\u0000'),
+    });
+    const entry = freeze({ symbol, declaration: decl, path: file.identity.path });
+    symbols.set(decl.id, entry);
+    if (decl.exported) exports.set(decl.id, entry);
+  }
+  return freeze({
+    path: file.identity.path,
+    file,
+    imports,
+    direct: directNames(file),
+    symbols,
+    exports,
+    designs,
+  });
+};
+
+const indexClosureStates = (
+  closure: WorkspaceCompilationClosure,
+  session: BuildSession,
+  issue: HirIssue,
+): ReadonlyMap<string, BuildState> => {
+  const edgeMaps = indexClosureImports(closure, issue);
+  const designBudget = { fields: 0 };
+  const states = new Map<string, BuildState>();
+  for (const file of closure.files) {
+    const imports = edgeMaps.get(file.identity.key) ?? new Map<string, string>();
+    states.set(file.identity.key, indexFileState(file, imports, session, designBudget, issue));
   }
   return states;
+};
+
+const resolveClosureDesigns = (states: ReadonlyMap<string, BuildState>, issue: HirIssue): void => {
+  for (const ownerState of states.values()) validateModuleDirectBindings(ownerState, states, issue);
+  const designState: DesignEvalState = {
+    states,
+    cached: new Map(),
+    active: new Set(),
+    issue,
+    nodes: 0,
+  };
+  for (const ownerState of states.values())
+    for (const owner of ownerState.designs.values())
+      evaluateOwnerDesigns(designState, ownerState, owner);
+  for (const ownerState of states.values()) elaborateModuleDeclarations(designState, ownerState);
 };
 
 const entriesOfKind = (states: ReadonlyMap<string, BuildState>, kind: AssetSymbolKind) => {
@@ -4830,7 +4676,7 @@ const resolveAssemblySymbol = (
 ): AssemblyEntry | null => {
   let entry: AssemblyEntry | undefined;
   const head = name.segments[0]!;
-  const direct = session.direct.get(state)?.has(head);
+  const direct = (state as BuildState).direct.has(head);
   if (name.segments.length === 1 && !direct) entry = state.symbols.get(head);
   else if (name.segments.length === (direct ? 1 : 2)) {
     const targetKey = state.imports.get(head);
@@ -5006,7 +4852,6 @@ export const buildAssetHir = (closure: WorkspaceCompilationClosure): AssetHirRes
   const diagnostics: AssetDiagnostic[] = [];
   const session: BuildSession = {
     diagnostics,
-    direct: new Map(),
     states: new Map(),
     declarations: 0,
     treeNodes: 0,
@@ -5032,13 +4877,12 @@ export const buildAssetHir = (closure: WorkspaceCompilationClosure): AssetHirRes
       );
       throw new AssetBudgetAbort();
     }
-    const elaborated = elaborateAssetDesigns(closure, issue);
-    if (diagnostics.length > 0) throw new AssetBudgetAbort();
-    const states = createHirStates(elaborated, session, issue);
+    const states = indexClosureStates(closure, session, issue);
     session.states = states;
-    for (const state of states.values()) session.direct.set(state, state.direct);
     const rootState = states.get(closure.root.identity.key);
     if (rootState === undefined) throw new TypeError('Sealed closure omitted its root state.');
+    resolveClosureDesigns(states, issue);
+    if (diagnostics.length > 0) throw new AssetBudgetAbort();
     validateRootAsset(closure, rootState, issue);
     const declarations = buildAllDeclarations(createAssemblyContext(session, issue), states);
     if (diagnostics.length > 0) throw new AssetBudgetAbort();

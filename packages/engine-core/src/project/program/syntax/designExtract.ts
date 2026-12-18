@@ -132,14 +132,6 @@ export const extractExportedDesignData = (
 } => {
   const typedDesigns = new Map<string, TypedDesign>();
   const out = new Map<string, ReadonlyMap<string, DesignAstExpr>>();
-  const checksByDesign: Array<{
-    readonly designName: string;
-    readonly checks: readonly {
-      readonly name: string;
-      readonly expr: DesignAstExpr;
-      readonly span: SourceSpan;
-    }[];
-  }> = [];
   const checksRecord: Record<string, readonly DesignCheck[]> = {};
   for (const stmt of statements) {
     if (stmt.kind !== 'export' || stmt.declaration.blockKind !== 'design') continue;
@@ -153,20 +145,18 @@ export const extractExportedDesignData = (
     if (registerTypedDesign(stmt.declaration, name, typedDesigns)) continue;
     const { fields, checks } = collectDesignBlock(stmt.declaration, reject);
     out.set(name, fields as ReadonlyMap<string, DesignAstExpr>);
-    if (checks.length > 0) {
-      checksByDesign.push({
-        designName: name,
-        checks: checks as readonly {
-          readonly name: string;
-          readonly expr: DesignAstExpr;
-          readonly span: SourceSpan;
-        }[],
-      });
-      checksRecord[name] = checks;
-    }
+    if (checks.length > 0) checksRecord[name] = checks;
   }
   const cache = new Map<string, DesignValue | null>();
   const active = new Set<string>();
+  const checksByDesign = Object.entries(checksRecord).map(([designName, checks]) => ({
+    designName,
+    checks: checks as readonly {
+      readonly name: string;
+      readonly expr: DesignAstExpr;
+      readonly span: SourceSpan;
+    }[],
+  }));
   verifyDesignChecks(out, checksByDesign, cache, active, onFailure, context);
   resolveDesignFields(out, cache, active);
   return {
