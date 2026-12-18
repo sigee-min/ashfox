@@ -70,12 +70,12 @@
 
 	func set_wetness(state: Dictionary) -> Dictionary:
 		if state.has("rainIntensity"):
-			var r := _clamp_unit(state["rainIntensity"], _wet_rain_intensity)
-			if r != _wet_rain_intensity or _wet_target_rain != r or _drops != r or _drops_target != r:
-				_wet_rain_intensity = r
-				_wet_target_rain = r
-				_drops = r
-				_drops_target = r
+			var r: float = float(state["rainIntensity"])
+			if not is_nan(r) and not is_inf(r):
+				_wet_rain_intensity = clampf(r, 0.0, 1.0)
+				_wet_target_rain = _wet_rain_intensity
+				_drops = _wet_rain_intensity
+				_drops_target = _wet_rain_intensity
 		if state.has("surfaceWetness"):
 			_wet_surface = _clamp_unit(state["surfaceWetness"], _wet_surface)
 		if state.has("puddleCoverage"):
