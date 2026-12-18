@@ -131,6 +131,10 @@ import {
 } from '../../../../packages/asset-build/src/packs/game/glbCodec';
 
 import { rewriteUvAccessorViews } from '../../../../packages/asset-build/src/packs/game/glbUv';
+import {
+  createAtlasInspection,
+  inspectPropMaterials,
+} from '../../../../packages/asset-build/src/packs/game/worldInspect';
 const engine =
   require('@ashfox/engine-core/exports/atlas') as typeof import('@ashfox/engine-core/exports/atlas');
 const spec = { count: 2, byteStride: 12, mode: 'ATTRIBUTES' as const };
@@ -254,10 +258,71 @@ const checkSpriteUvs = () => {
   );
 };
 
+const checkSharedInspection = () => {
+  const count = 33;
+  const input = Float32Array.from({ length: count * 3 }, (_, i) =>
+    i % 3 === 0 ? 99 : i % 11 === 0 ? 1.5 : (i % 7) / 8,
+  );
+  const compressed = engine.encodeMeshoptGltfView(new Uint8Array(input.buffer), {
+    ...spec,
+    count,
+  })!;
+  const pngBytes = encodePackPng(1, 1, Uint8Array.of(10, 20, 30, 255));
+  const binChunk = new Uint8Array(compressed.length + pngBytes.length);
+  binChunk.set(compressed);
+  binChunk.set(pngBytes, compressed.length);
+  const ext = { ...spec, count, buffer: 0, byteOffset: 0, byteLength: compressed.length };
+  const accessors = Array.from({ length: 32 }, (_, i) => ({ ...accessor, byteOffset: 4 + i * 12 }));
+  const primitives = accessors.flatMap((_, material) =>
+    Array.from({ length: 2 }, () => ({ material, attributes: { TEXCOORD_0: material } })),
+  );
+  const image = { bufferView: 1, mimeType: 'image/png' };
+  const pngView = { byteOffset: compressed.length, byteLength: pngBytes.length };
+  const gltf: GlbJson = {
+    bufferViews: [
+      { ...view, byteLength: count * 12, extensions: { EXT_meshopt_compression: ext } },
+      pngView,
+    ],
+    accessors,
+    meshes: [{ primitives }],
+    materials: accessors.map(() => ({ pbrMetallicRoughness: { baseColorTexture: { index: 0 } } })),
+    textures: [{ source: 0 }],
+    images: [image],
+  };
+  const valid = accessors.flatMap((_, i) =>
+    [input[3 * i + 1]!, input[3 * i + 2]!, input[3 * i + 4]!, input[3 * i + 5]!].every(
+      (v) => v >= 0 && v <= 1,
+    )
+      ? [i]
+      : [],
+  );
+  assert.ok(valid.length > 0 && valid.length < 32);
+  const decode = mock.fn(engine.decodeMeshoptGltfView);
+  const spy = mock.getter(engine, 'decodeMeshoptGltfView', () => decode);
+  const inspect = () =>
+    inspectPropMaterials(
+      { gltf, binChunk, fileIndex: 0, path: 'p.glb' },
+      0,
+      createAtlasInspection(0, 32),
+    ).map((m) => m.matIndex);
+  try {
+    assert.deepEqual(inspect(), valid);
+    assert.equal(decode.mock.callCount(), 1);
+    pngView.byteLength++;
+    assert.deepEqual(inspect(), []);
+    gltf.images = [];
+    assert.deepEqual(inspect(), []);
+    assert.equal(decode.mock.callCount(), 1);
+  } finally {
+    spy.mock.restore();
+  }
+};
+
 const main = async () => {
   checkSpriteUvs();
   await waitForMeshoptEncoder();
   checkAtlasRelief();
+  checkSharedInspection();
   const compressed = engine.encodeMeshoptGltfView(raw, spec)!;
   assert.ok(compressed);
   const ext = { ...spec, buffer: 0, byteOffset: 0, byteLength: compressed.length };
