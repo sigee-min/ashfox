@@ -389,6 +389,13 @@ const BR_SCHEMAS: readonly HookSchemaDecl[] = [
   );
 
   rejectAll(
+    'case-only',
+    parseMod(
+      'export schema Door : anchor { field a : string; }\nexport schema door : anchor { field b : string; }',
+    ),
+    /ItemsDoor/,
+  );
+  rejectAll(
     'namespace boundary',
     [mkSchema('foo_bar', 'baz', [mkStr('a')]), mkSchema('foo', 'bar_baz', [mkStr('b')])],
     /FooBarBaz/,
@@ -434,6 +441,11 @@ const BR_SCHEMAS: readonly HookSchemaDecl[] = [
     enumVsSchema,
     /ItemsDoorState.*collides with schema "items\.door_state"/,
   );
+  checkCollision(
+    'unity sdk enum vs schema',
+    () => generateRuntimeSdk('unity', undefined, { hookSchemas: enumVsSchema }),
+    /ItemsDoorState.*collides with schema "items\.door_state"/,
+  );
   const threeOnly = generateRuntimeSdk('three', undefined, { hookSchemas: enumVsSchema })[0]!
     .content;
   assert.match(threeOnly, /export interface ItemsDoor \{\n\s+readonly state: 'open' \| 'closed';/);
@@ -467,10 +479,28 @@ const BR_SCHEMAS: readonly HookSchemaDecl[] = [
       /"FOO_BAR"/,
     ],
     [
+      'caseOnly',
+      parseMod('export schema item : anchor { field mode : enum(open, OPEN); }'),
+      /"Open"/,
+      /"OPEN"/,
+    ],
+    [
+      'duplicateRaw',
+      [mkSchema('ns', 'item', [mkUnion('tier', ['alpha', 'alpha'])])],
+      /"Alpha"/,
+      /"ALPHA"/,
+    ],
+    [
       'symbolFallback',
       [mkSchema('ns', 'item', [mkUnion('tier', ['___', '---'])])],
       /"Hook"/,
       /"VALUE"/,
+    ],
+    [
+      'protoEnum',
+      [mkSchema('ns', 'item', [mkUnion('kind', ['to_string', 'toString'])])],
+      /"ToString"/,
+      /"TO_STRING"/,
     ],
   ] as const) {
     rejectTarget('unity', label, schemas, unityRx);
@@ -532,6 +562,7 @@ const BR_SCHEMAS: readonly HookSchemaDecl[] = [
   ];
   const sdks = generateAllRuntimeSdks(undefined, { hookSchemas: protoSafe });
   assert.match(sdks.three[0]!.content, /export interface NsConstructor/);
+  assert.match(sdks.three[0]!.content, /export interface NsToString/);
   rejectAll(
     'proto schema',
     [mkSchema('ns', 'to_string', [mkStr('a')]), mkSchema('ns', 'toString', [mkStr('b')])],

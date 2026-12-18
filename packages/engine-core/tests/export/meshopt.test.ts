@@ -27,6 +27,7 @@ import { registerTest } from '../support/pending';
 for (const [input, expected] of [
   [0, 0],
   [1, 4],
+  [2, 4],
   [4, 4],
   [13, 16],
   [0x7fffffff, 0x80000000],

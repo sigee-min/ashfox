@@ -373,8 +373,19 @@ expectStreetPoiFail(
   URBAN_MIXED_BASE,
 );
 expectStreetPoiFail(
+  'mixed-species street then orchard POI (reversed order)',
+  `  poi a { asset = urban_street_tree; at = (${clearSite[0]}, ${clearSite[1]}); }\n  poi b { asset = orchard_tree; at = (${clearSite[0]}, ${clearSite[1]}); }`,
+  /neighbouring tree crown/,
+  URBAN_MIXED_BASE,
+);
+expectStreetPoiFail(
   'authored lamp then street POI',
   `  poi lamp { asset = modern_streetlight; at = (${clearSite[0] + 1}, ${clearSite[1] + 0.5}); }\n  poi b { asset = urban_street_tree; at = (${clearSite[0]}, ${clearSite[1]}); }`,
+  /lamp head/,
+);
+expectStreetPoiFail(
+  'street POI then authored lamp (reversed order)',
+  `  poi a { asset = urban_street_tree; at = (${clearSite[0]}, ${clearSite[1]}); }\n  poi lamp { asset = modern_streetlight; at = (${clearSite[0] + 1}, ${clearSite[1] + 0.5}); }`,
   /lamp head/,
 );
 assertCrownCorners(URBAN_POI_BASE, civic);
@@ -418,6 +429,20 @@ const mixedScatterFwd = compileTestWorld(
 auditStreetCrowns(mixedScatterFwd);
 assert.equal(
   evaluateWorldAudit(mixedScatterFwd).hardGates.find((g) => g.id === 'scatter_avoidance')?.passed,
+  true,
+);
+const mixedScatterRev = compileTestWorld(
+  parseWorldSource(
+    URBAN_MIXED_BASE.replace(
+      '  scatter stray_street { asset = urban_street_tree; biome = any; density = 0.45; min_spacing = 2; avoid = []; }',
+      `  poi roadside_linden { asset = urban_street_tree; at = (48.5, 48.5); }\n  scatter stray_street { asset = urban_street_tree; biome = any; density = 0.45; min_spacing = 2; avoid = []; }\n  scatter stray_orchard { asset = orchard_tree; biome = any; density = 0.45; min_spacing = 2; avoid = []; }\n  scatter stray_lamps { asset = modern_streetlight; biome = any; density = 0.25; min_spacing = 3; avoid = []; }`,
+    ),
+    'mixed_scatter_rev.ashfox',
+  ),
+);
+auditStreetCrowns(mixedScatterRev);
+assert.equal(
+  evaluateWorldAudit(mixedScatterRev).hardGates.find((g) => g.id === 'scatter_avoidance')?.passed,
   true,
 );
 const orchardScatterSample = mixedScatterFwd.scatters.find((s) => s.asset === 'orchard_tree')!;

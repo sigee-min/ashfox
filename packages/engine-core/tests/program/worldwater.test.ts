@@ -170,6 +170,8 @@ const runWaterfallWindingChecks = (): void => {
   for (const direction of [
     [1, 0],
     [0, 1],
+    [-1, 0],
+    [0, -1],
     [Math.SQRT1_2, Math.SQRT1_2],
   ] as const) {
     const product: WorldProduct = {
@@ -555,7 +557,7 @@ for (const nested of [false, true]) {
       assert.ok(single.waterTops[0] === wl && sc.waterTops[i] === wl);
     }
   }
-  for (const seaLevel of [0.25, -1.75, -2]) {
+  for (const seaLevel of [0.25, -1.75, 0, -2]) {
     const exp = Math.ceil(seaLevel) + WATER_FLUSH_OFFSET;
     const ocean = {
       ...w,
