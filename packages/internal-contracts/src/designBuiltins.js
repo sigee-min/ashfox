@@ -359,6 +359,7 @@ module.exports = {
   exactProduct,
   exactQuotient,
   exactSum,
+  mulUnit,
   exactScalarBinary,
   evalDesignBuiltin,
   evalDesignBuiltinCall,

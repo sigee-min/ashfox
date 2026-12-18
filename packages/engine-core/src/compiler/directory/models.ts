@@ -23,7 +23,6 @@ import {
   emptyHooksDocument,
 } from '../../hooks/resolve';
 import { extractEulerDegrees, propagateHooksTransforms } from '../../hooks/transform';
-import { deepFreeze } from '../../immutable';
 import {
   measureModelParts,
   measureModelPhysics,
@@ -264,14 +263,14 @@ const copyPbrRaster = (raster: TexturePbrMapRaster): TexturePbrMapRaster =>
 const copyTextureRasterBytes = (texture: TextureAsset): TextureAsset => {
   const pbr = texture.pbr;
   if (!pbr?.baseColor && !pbr?.metallicRoughness && !pbr?.normal) return texture;
-  return deepFreeze({
+  return Object.freeze({
     ...texture,
-    pbr: {
+    pbr: Object.freeze({
       ...pbr,
       ...(pbr.baseColor ? { baseColor: copyPbrRaster(pbr.baseColor) } : {}),
       ...(pbr.metallicRoughness ? { metallicRoughness: copyPbrRaster(pbr.metallicRoughness) } : {}),
       ...(pbr.normal ? { normal: copyPbrRaster(pbr.normal) } : {}),
-    },
+    }),
   });
 };
 
@@ -279,7 +278,7 @@ const copyModelRasterBytes = (model: CompiledModel): CompiledModel => {
   const entries = Object.entries(model.textures);
   const textures = entries.map(([key, texture]) => [key, copyTextureRasterBytes(texture)] as const);
   if (textures.every(([, texture], index) => texture === entries[index]![1])) return model;
-  return deepFreeze({ ...model, textures: Object.fromEntries(textures) });
+  return Object.freeze({ ...model, textures: Object.freeze(Object.fromEntries(textures)) });
 };
 
 export const readCompiledModelAuthority = (
@@ -294,11 +293,7 @@ const sealModelProduct = (
   build: AssetBuildIdentity,
   model: CompiledModel,
 ): ModelCompileProduct => {
-  const product = Object.freeze({
-    ...projection,
-    [modelProductBrand]: true as const,
-    model: copyModelRasterBytes(projection.model),
-  });
+  const product = Object.freeze({ ...projection, [modelProductBrand]: true as const });
   compiledModelAuthorities.set(
     product,
     Object.freeze({ workspace: projection.workspace, model, build }),
@@ -499,12 +494,11 @@ const pushModelProducts = (
   const { filesByPath, originPaths, damageStates } = expanded;
   const { workspace } = checkedProducts;
   const modelSources = new Map(expanded.modelEntries.map((e) => [entryKey(e.entry), e.path]));
-  const wsFiles = new Map(workspace.files.map((f) => [f.path, f.source]));
   const readLookDesign = createLookDesignReader(
     (owner, spec) => resolveWorkspaceImport(expanded.config.packages, owner, spec, true),
     resources.cache?.recordModules,
   );
-  const readLook = (p: string) => wsFiles.get(p) ?? filesByPath.get(p)?.source;
+  const readLook = (p: string) => filesByPath.get(p)?.source;
   const sources = { filesByPath, packages: expanded.config.packages };
   const budget = new FootprintBudget();
   for (const result of checkedProducts.products) {
@@ -1225,7 +1219,16 @@ const buildRawSpriteDocument = (
   baseItem: Readonly<Record<string, unknown>>,
   checkHygiene: boolean,
 ) => {
-  const designs = unitDesignLookup(graph, entry);
+  const lookupsByUnit = new Map<string, SpriteDesignLookup>();
+  const designsFor = (p: string): SpriteDesignLookup => {
+    let lookup = lookupsByUnit.get(p);
+    if (!lookup) {
+      lookup = unitDesignLookup(graph, p);
+      lookupsByUnit.set(p, lookup);
+    }
+    return lookup;
+  };
+  const designs = designsFor(entry);
   const resolved =
     designs.size === 0
       ? baseItem
@@ -1240,7 +1243,7 @@ const buildRawSpriteDocument = (
   const resolveDeclList = (kind: SpriteDeclKind) =>
     [...graph.units.keys()].flatMap((p) => {
       const base = graph.spriteLookups.get(p)!.exported[kind];
-      const unitDesigns = unitDesignLookup(graph, p);
+      const unitDesigns = designsFor(p);
       return unitDesigns.size === 0
         ? base
         : base.map(
@@ -1265,85 +1268,52 @@ const spriteFailureDetail = (entry: string, error: unknown) =>
         actual: error instanceof Error ? error.message : String(error),
       };
 
-const prepareDirectorySprite = (
-  files: FilesByPath,
-  entry: string,
-  parsed: Map<string, SpriteSourceUnit>,
-  cache?: SpriteLookupCache,
-  tileId?: string,
-) => {
-  const units = new Map<string, SpriteSourceUnit>();
-  try {
-    const graph = resolveSpriteGraph(files, entry, parsed, cache, units);
-    const root = graph.units.get(entry)!;
-    const raw =
-      tileId === undefined
-        ? (() => {
-            if (!root.item) throw new Error('Entry must declare sprite');
-            return buildRawSpriteDocument(graph, entry, root.item, true);
-          })()
-        : (() => {
-            const tile = root.tiles?.find((t) => t.id === tileId);
-            if (!tile) throw new Error(`Missing exported tile "${tileId}" in ${entry}`);
-            const { id, profile, canvas, layers } = tile;
-            return buildRawSpriteDocument(graph, entry, { id, profile, canvas, layers }, false);
-          })();
-    return {
-      ok: true as const,
-      canvas: raw.item.canvas,
-      compile: () => {
-        try {
-          return compileSpriteDocument(raw, entry);
-        } catch (error) {
-          return { ok: false as const, diagnostics: [spriteFailureDetail(entry, error)] };
-        }
-      },
-      paths: [...units.keys()].sort(),
-    };
-  } catch (error) {
-    return {
-      ok: false as const,
-      result: { ok: false as const, diagnostics: [spriteFailureDetail(entry, error)] },
-      paths: [...units.keys()].sort(),
-    };
-  }
-};
-
-const resolveWorkspaceSprite = (
+export const compileWorkspaceSprite = (
   files: FilesByPath,
   path: string,
   cache: SpriteWorkspaceCache,
   tileId?: string,
+  onCanvas?: (canvas: unknown) => void,
 ) => {
   const { spriteProducts, spriteUnits } = cache;
   const key = tileId === undefined ? path : `${path}#${tileId}`;
   const cached = spriteProducts.get(key);
   if (cached) {
+    onCanvas?.(cached.canvas);
+    return { result: cached.result, paths: cached.paths };
+  }
+  const units = new Map<string, SpriteSourceUnit>();
+  let raw: ReturnType<typeof buildRawSpriteDocument>;
+  try {
+    const graph = resolveSpriteGraph(files, path, spriteUnits, cache, units);
+    const root = graph.units.get(path)!;
+    if (tileId === undefined) {
+      if (!root.item) throw new Error('Entry must declare sprite');
+      raw = buildRawSpriteDocument(graph, path, root.item, true);
+    } else {
+      const tile = root.tiles?.find((t) => t.id === tileId);
+      if (!tile) throw new Error(`Missing exported tile "${tileId}" in ${path}`);
+      const { id, profile, canvas, layers } = tile;
+      raw = buildRawSpriteDocument(graph, path, { id, profile, canvas, layers }, false);
+    }
+  } catch (error) {
     return {
-      ok: true as const,
-      canvas: cached.canvas,
-      paths: cached.paths,
-      compile: () => cached.result,
+      result: { ok: false as const, diagnostics: [spriteFailureDetail(path, error)] },
+      paths: [...units.keys()].sort(),
     };
   }
-  const prepared = prepareDirectorySprite(files, path, spriteUnits, cache, tileId);
-  if (!prepared.ok) return prepared;
-  const { canvas, paths } = prepared;
-  return {
-    ...prepared,
-    compile: () => {
-      const painted = spriteProducts.get(key);
-      if (painted) return painted.result;
-      const result = prepared.compile();
-      if (result.ok) spriteProducts.set(key, { result, paths, canvas });
-      return result;
-    },
-  };
-};
-
-export const compileWorkspaceSprite = (...args: Parameters<typeof resolveWorkspaceSprite>) => {
-  const prepared = resolveWorkspaceSprite(...args);
-  return { result: prepared.ok ? prepared.compile() : prepared.result, paths: prepared.paths };
+  onCanvas?.(raw.item.canvas);
+  const paths = [...units.keys()].sort();
+  try {
+    const result = compileSpriteDocument(raw, path);
+    if (result.ok) spriteProducts.set(key, { result, paths, canvas: raw.item.canvas });
+    return { result, paths };
+  } catch (error) {
+    return {
+      result: { ok: false as const, diagnostics: [spriteFailureDetail(path, error)] },
+      paths,
+    };
+  }
 };
 
 export const compileExportedModuleTile = (
@@ -1653,16 +1623,18 @@ const collectVfxModules = (
 };
 
 const buildVfxDesignEnv = (
-  source: VfxSourceUnit,
+  path: string,
   imports: ReadonlyMap<string, string>,
-  units: ReadonlyMap<string, VfxSourceUnit>,
+  designsOf: (
+    unitPath: string,
+  ) => Readonly<Record<string, Readonly<Record<string, AshfoxExpr>>>> | undefined,
 ): Map<string, AshfoxExpr> => {
   const designs = new Map<string, AshfoxExpr>();
-  for (const [dName, fields] of Object.entries(source.designs ?? {})) {
+  for (const [dName, fields] of Object.entries(designsOf(path) ?? {})) {
     for (const [f, expr] of Object.entries(fields)) designs.set(`${dName}.${f}`, expr);
   }
   for (const [alias, targetPath] of imports) {
-    for (const [dName, fields] of Object.entries(units.get(targetPath)?.designs ?? {})) {
+    for (const [dName, fields] of Object.entries(designsOf(targetPath) ?? {})) {
       for (const [f, expr] of Object.entries(fields)) {
         designs.set(`${alias}.${dName}.${f}`, expr);
       }
@@ -1698,14 +1670,14 @@ const buildVfxModuleIndex = (
       });
     },
   );
-  for (const [unitPath, u] of units) {
-    const designs = resolved.get(unitPath);
-    if (designs && Object.keys(designs).length > 0) units.set(unitPath, { ...u, designs });
-  }
+  const designsOf = (unitPath: string) => {
+    const r = resolved.get(unitPath);
+    return r && Object.keys(r).length > 0 ? r : units.get(unitPath)?.designs;
+  };
   const scopes = new Map<string, VfxScope>();
   for (const [path, source] of units) {
     const imports = bindings.get(path)!;
-    const designs = buildVfxDesignEnv(source, imports, units);
+    const designs = buildVfxDesignEnv(path, imports, designsOf);
     const palettes = new Map(Object.entries(source.palettes));
     for (const [name, block] of Object.entries(source.paletteBlocks ?? {})) {
       palettes.set(name, readPaletteBlockWithEnv(block, path, designs));
@@ -1832,6 +1804,16 @@ const assembleVfxRecipe = (
   return buildVfxRecipe(unit.id, parts.props, palette, parts.elements, parts.emitters, entryPath);
 };
 
+const vfxErr = (
+  code: string,
+  file: string,
+  pointer: string,
+  expected: string,
+  actual: string,
+): never => {
+  throw new VfxInputError({ code, file, pointer, expected, actual });
+};
+
 export const compileDirectoryVfx = (
   files: FilesByPath,
   entryPath: string,
@@ -1845,50 +1827,33 @@ export const compileDirectoryVfx = (
   readonly paths: ReadonlySet<string>;
 } => {
   const entry = files.get(entryPath);
-  if (!entry) {
-    throw new VfxInputError({
-      code: 'vfx.entry',
-      file: entryPath,
-      pointer: 'entry',
-      expected: 'vfx source file',
-      actual: 'missing',
-    });
-  }
-  const unit = readUnit(parsed, parseVfxSource, entry.source, entryPath);
-  if (unit.kind !== 'vfx') {
-    throw new VfxInputError({
-      code: 'vfx.entry',
-      file: entryPath,
-      pointer: 'vfx',
-      expected: 'vfx top declaration',
-      actual: unit.kind,
-    });
-  }
+  if (!entry) vfxErr('vfx.entry', entryPath, 'entry', 'vfx source file', 'missing');
+  const unit = readUnit(parsed, parseVfxSource, entry!.source, entryPath);
+  if (unit.kind !== 'vfx') vfxErr('vfx.entry', entryPath, 'vfx', 'vfx top declaration', unit.kind);
   const paths = new Set<string>([entryPath]);
   const idx = buildVfxModuleIndex(unit, entryPath, files, paths, parsed);
   const recipe = assembleVfxRecipe(unit, entryPath, idx);
   const timing = findVfxEmitterTimingIssue(recipe.emitters, recipe.durationSeconds, recipe.loop);
   if (timing) throw new VfxInputError({ code: 'vfx.timing', file: entryPath, ...timing });
   const textureBudget = preflightVfxTextureBudget(recipe.elements);
-  if (textureBudget) {
-    throw new VfxInputError({
-      code: 'vfx.audit',
-      file: entryPath,
-      pointer: 'budget',
-      expected: 'texture bytes within the effect atlas budget',
-      actual: textureBudget,
-    });
-  }
+  if (textureBudget)
+    vfxErr(
+      'vfx.audit',
+      entryPath,
+      'budget',
+      'texture bytes within the effect atlas budget',
+      textureBudget,
+    );
   const compiled = compileVfxRecipe(recipe);
   const audit = auditVfx(compiled);
   if (!audit.passed) {
-    throw new VfxInputError({
-      code: 'vfx.audit',
-      file: entryPath,
-      pointer: 'budget',
-      expected: `passing VFX audit (score=${audit.score})`,
-      actual: audit.hardGateFailures.join('; ') || `score ${audit.score}`,
-    });
+    vfxErr(
+      'vfx.audit',
+      entryPath,
+      'budget',
+      `passing VFX audit (score=${audit.score})`,
+      audit.hardGateFailures.join('; ') || `score ${audit.score}`,
+    );
   }
   return {
     unit,
@@ -1970,36 +1935,6 @@ const floraSourceOf = (
   return stdPath && filesByPath.has(stdPath) ? [stdPath, id] : null;
 };
 
-const prepareFloraBatch = (
-  sources: ReadonlyMap<FloraCellId, string>,
-  filesByPath: FilesByPath,
-  stdPaths: ReadonlyMap<FloraCellId, string>,
-  cache: SpriteWorkspaceCache,
-  paths: string[],
-) => {
-  const pending = new Map<
-    string,
-    Extract<ReturnType<typeof resolveWorkspaceSprite>, { ok: true }>
-  >();
-  for (const [id, spritePath] of sources) {
-    const target = floraSourceOf(id, spritePath, filesByPath, stdPaths);
-    if (!target) continue;
-    const [path, tileId] = target;
-    const key = tileId ? `${path}#${tileId}` : path;
-    if (pending.has(key)) continue;
-    const prepared = resolveWorkspaceSprite(filesByPath, path, cache, tileId);
-    if (!prepared.ok) {
-      throw new Error(
-        `Failed to compile flora sprite ${path}: ${prepared.result.diagnostics[0]?.actual}`,
-      );
-    }
-    assertFloraCanvas(path, ...readCanvasDims(path, prepared.canvas));
-    pending.set(key, prepared);
-    paths.push(...prepared.paths);
-  }
-  return pending;
-};
-
 export const resolveWorldFloraSprites = (
   filesByPath: FilesByPath,
   cache: SpriteWorkspaceCache = createSpriteWorkspaceCache(),
@@ -2011,13 +1946,24 @@ export const resolveWorldFloraSprites = (
   assertFloraCapacity(sources.size);
   const stdPaths = standardFloraPathMap();
   const paths: string[] = filesByPath.has(FLORA_CATALOG_PATH) ? [FLORA_CATALOG_PATH] : [];
-  const pending = prepareFloraBatch(sources, filesByPath, stdPaths, cache, paths);
+  const seenKeys = new Set<string>();
   const floraSprites = new Map<FloraCellId, SpriteProduct>();
   for (const [id, spritePath] of sources) {
     const target = floraSourceOf(id, spritePath, filesByPath, stdPaths);
     if (!target) continue;
     const [path, tileId] = target;
-    const result = pending.get(tileId ? `${path}#${tileId}` : path)!.compile();
+    const key = tileId ? `${path}#${tileId}` : path;
+    const { result, paths: usedPaths } = compileWorkspaceSprite(
+      filesByPath,
+      path,
+      cache,
+      tileId,
+      (canvas) => assertFloraCanvas(path, ...readCanvasDims(path, canvas)),
+    );
+    if (!seenKeys.has(key)) {
+      seenKeys.add(key);
+      paths.push(...usedPaths);
+    }
     if (!result.ok) {
       throw new Error(
         `Failed to compile flora sprite ${path}: ${result.diagnostics[0]?.actual ?? 'invalid sprite'}`,

@@ -310,6 +310,7 @@ export declare const exactSum: (
   right: Rational,
   unit: DesignUnit,
 ) => ExactResult<DesignNumberValue>;
+export declare const mulUnit: <U extends DesignUnit>(left: U, right: U) => U | null;
 export declare const exactScalarBinary: (
   operator: string,
   left: Rational & { readonly unit: DesignUnit },
