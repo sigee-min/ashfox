@@ -1,22 +1,13 @@
 import { sampleVoxelColumnWater, isWetColumn } from './worldColumns';
-import type { WorldScatterInstance, WorldProduct } from '../../../../compiler/world/contract';
+import type { WorldProduct } from '../../../../compiler/world/contract';
 import { fixtureSpecOf } from '../../../../compiler/world/village/propCatalog';
 import { hash2d } from '../../../../math/noise';
 import { compileStructurePropBundle, type ModelPropBundle } from './worldModelProp';
-import { isBlockStampedAsset } from './worldTreeIndex';
+import { isBlockStampedAsset, placedStandingPose, type PlacedWorldProp } from './worldTreeIndex';
 import { splitInstancedPropPaint, type InstancedPropParts } from './worldScatterPaint';
 import { type CompiledPropModels, resolvePropBundle } from './propBundle';
 
-export type PlacedWorldProp = Pick<
-  WorldScatterInstance,
-  'asset' | 'position' | 'rotationY' | 'scale'
-> & {
-  readonly treeDesign?: string;
-  readonly scaleVec?: readonly [number, number, number];
-  readonly paints?: readonly string[];
-  readonly mountTop?: number;
-  readonly riseY?: number;
-};
+export type { PlacedWorldProp };
 
 export type InstancedWorldProp =
   PlacedWorldProp | (PlacedWorldProp & { readonly bundle: ModelPropBundle });
@@ -70,24 +61,6 @@ export const collectInstancedProps = (
   return instances;
 };
 
-const poseOf = (p: {
-  readonly treeDesign?: string;
-  readonly asset: string;
-  readonly position: readonly [number, number, number];
-  readonly facingDeg: number;
-  readonly scale: number;
-  readonly stretchX?: number;
-  readonly riseY?: number;
-}): PlacedWorldProp => ({
-  asset: p.asset,
-  ...(p.treeDesign ? { treeDesign: p.treeDesign } : {}),
-  position: p.position,
-  rotationY: (p.facingDeg * Math.PI) / 180,
-  scale: p.scale,
-  ...(p.stretchX ? { scaleVec: [p.scale * p.stretchX, p.scale, p.scale] as const } : {}),
-  ...(p.riseY ? { riseY: p.riseY } : {}),
-});
-
 /** Every authored POI and settlement prop standing inside a region. */
 export const collectStandingProps = (
   product: Pick<WorldProduct, 'pois' | 'settlements'>,
@@ -99,9 +72,9 @@ export const collectStandingProps = (
   const inside = (p: { readonly position: readonly [number, number, number] }) =>
     inBox(p.position[0], p.position[2]);
   return {
-    pois: product.pois.filter(inside).map(poseOf),
+    pois: product.pois.filter(inside).map(placedStandingPose),
     village: product.settlements.flatMap((s) =>
-      (s.village?.props ?? []).filter(inside).map(poseOf),
+      (s.village?.props ?? []).filter(inside).map(placedStandingPose),
     ),
   };
 };

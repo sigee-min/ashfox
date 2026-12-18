@@ -4,16 +4,9 @@ import type { ExportAdaptedDocument } from '../adapter';
 import { isMirrorScale } from '../adapter/mirrorBake';
 import { isIdentityPosition, isIdentityScale } from '../../math/vec3';
 import type { FindingSink } from '../../validation/contract';
-
-type ActorProfile = Extract<
-  ExportAdaptedDocument['formatProfile'],
-  { id: 'minecraft.bedrock' | 'minecraft.java.geckolib5' }
->;
+import { addFinding } from './animation';
 
 type ActorCube = Extract<ProjectDocument['scene']['nodes'][string], { kind: 'cube' }>;
-
-const targetNameFor = (profile: ActorProfile): 'Bedrock' | 'GeckoLib 5' =>
-  profile.id === 'minecraft.bedrock' ? 'Bedrock' : 'GeckoLib 5';
 
 const validateActorCubeUv = (
   node: ActorCube,
@@ -23,42 +16,46 @@ const validateActorCubeUv = (
   add: FindingSink,
 ): void => {
   if (node.boxUv && !node.uvOffset) {
-    add({
-      code: 'format.uv_missing',
-      severity: 'error',
-      message: `${targetName} box-UV cubes require uvOffset.`,
-      path: `${path}.uvOffset`,
-      entityIds: [nodeId],
-    });
+    addFinding(
+      add,
+      'format.uv_missing',
+      'error',
+      `${path}.uvOffset`,
+      `${targetName} box-UV cubes require uvOffset.`,
+      { entityIds: [nodeId] },
+    );
   }
   if (node.mirror) {
-    add({
-      code: 'format.unsupported_data',
-      severity: 'error',
-      message: `${targetName} cube export requires mirrored UVs to be baked into explicit face UVs.`,
-      path: `${path}.mirror`,
-      entityIds: [nodeId],
-    });
+    addFinding(
+      add,
+      'format.unsupported_data',
+      'error',
+      `${path}.mirror`,
+      `${targetName} cube export requires mirrored UVs to be baked into explicit face UVs.`,
+      { entityIds: [nodeId] },
+    );
   }
   for (const direction of CUBE_FACE_DIRECTIONS) {
     const face = node.faces[direction];
     if (node.boxUv && (!face.enabled || (face.rotation ?? 0) !== 0)) {
-      add({
-        code: 'format.unsupported_data',
-        severity: 'error',
-        message: `${targetName} box-UV cubes cannot disable or rotate the ${direction} face; use per-face UVs.`,
-        path: `${path}.faces.${direction}`,
-        entityIds: [nodeId],
-      });
+      addFinding(
+        add,
+        'format.unsupported_data',
+        'error',
+        `${path}.faces.${direction}`,
+        `${targetName} box-UV cubes cannot disable or rotate the ${direction} face; use per-face UVs.`,
+        { entityIds: [nodeId] },
+      );
     }
     if (!node.boxUv && face.enabled && !face.uv) {
-      add({
-        code: 'format.uv_missing',
-        severity: 'error',
-        message: `Enabled ${targetName} per-face UVs require an explicit rectangle.`,
-        path: `${path}.faces.${direction}.uv`,
-        entityIds: [nodeId],
-      });
+      addFinding(
+        add,
+        'format.uv_missing',
+        'error',
+        `${path}.faces.${direction}.uv`,
+        `Enabled ${targetName} per-face UVs require an explicit rectangle.`,
+        { entityIds: [nodeId] },
+      );
     }
   }
 };
@@ -81,21 +78,24 @@ const validateSingleTextureSpace = (
   }
   if (nodesByTexture.size <= 1) return;
   const textureIds = [...nodesByTexture.keys()].sort(compareText);
-  add({
-    code: 'format.unsupported_data',
-    severity: 'error',
-    message: `${targetName} geometry has one UV space bound to one texture, but visible faces sample ${textureIds.length} textures (${textureIds.join(', ')}).`,
-    path: 'scene.nodes',
-    assetIds: textureIds,
-    entityIds: [...new Set(textureIds.flatMap((id) => [...nodesByTexture.get(id)!]))].sort(
-      compareText,
-    ),
-    fix: 'Pack the surfaces into one texture atlas for Minecraft actor targets.',
-  });
+  addFinding(
+    add,
+    'format.unsupported_data',
+    'error',
+    'scene.nodes',
+    `${targetName} geometry has one UV space bound to one texture, but visible faces sample ${textureIds.length} textures (${textureIds.join(', ')}).`,
+    {
+      assetIds: textureIds,
+      entityIds: [...new Set(textureIds.flatMap((id) => [...nodesByTexture.get(id)!]))].sort(
+        compareText,
+      ),
+      fix: 'Pack the surfaces into one texture atlas for Minecraft actor targets.',
+    },
+  );
 };
 
 const validateActorCube = (
-  node: Extract<ProjectDocument['scene']['nodes'][string], { kind: 'cube' }>,
+  node: ActorCube,
   nodeId: string,
   path: string,
   targetName: string,
@@ -103,28 +103,28 @@ const validateActorCube = (
   add: FindingSink,
 ): void => {
   if (!isIdentityScale(node.transform.scale)) {
-    add({
-      code: 'format.unbaked_transform',
-      severity: 'error',
-      message: `${targetName} cube scale must be baked into bounds.`,
-      path: `${path}.transform.scale`,
-      entityIds: [nodeId],
-    });
+    addFinding(
+      add,
+      'format.unbaked_transform',
+      'error',
+      `${path}.transform.scale`,
+      `${targetName} cube scale must be baked into bounds.`,
+      { entityIds: [nodeId] },
+    );
   }
   validateActorCubeUv(node, nodeId, path, targetName, add);
-  const hasTexturedFace = CUBE_FACE_DIRECTIONS.some((direction) => {
-    const face = node.faces[direction];
-    return face.enabled && face.textureId !== null;
-  });
+  const hasTexturedFace = CUBE_FACE_DIRECTIONS.some(
+    (d) => node.faces[d].enabled && node.faces[d].textureId !== null,
+  );
   if (textureCount > 0 && !hasTexturedFace) {
-    add({
-      code: 'format.texture_missing',
-      severity: 'warning',
-      message: `${targetName} cube "${node.name}" has no texture and will export without visible surface art.`,
-      path: `${path}.faces`,
-      entityIds: [nodeId],
-      fix: 'Author a texture and bind it to the enabled cube faces.',
-    });
+    addFinding(
+      add,
+      'format.texture_missing',
+      'warning',
+      `${path}.faces`,
+      `${targetName} cube "${node.name}" has no texture and will export without visible surface art.`,
+      { entityIds: [nodeId], fix: 'Author a texture and bind it to the enabled cube faces.' },
+    );
   }
 };
 
@@ -137,253 +137,159 @@ const validateActorPlane = (
   add: FindingSink,
 ): void => {
   if (!isIdentityScale(node.transform.scale)) {
-    add({
-      code: 'format.unbaked_transform',
-      severity: 'error',
-      message: `${targetName} plane scale must be baked into size.`,
-      path: `${path}.transform.scale`,
-      entityIds: [nodeId],
-    });
+    addFinding(
+      add,
+      'format.unbaked_transform',
+      'error',
+      `${path}.transform.scale`,
+      `${targetName} plane scale must be baked into size.`,
+      { entityIds: [nodeId] },
+    );
   }
   let textured = false;
   for (const direction of PLANE_FACE_DIRECTIONS) {
     const face = node.faces[direction];
     if (!face.enabled) continue;
-    if (!face.uv)
-      add({
-        code: 'format.uv_missing',
-        severity: 'error',
-        message: `Enabled ${targetName} plane faces require an explicit UV rectangle.`,
-        path: `${path}.faces.${direction}.uv`,
-        entityIds: [nodeId],
-      });
+    if (!face.uv) {
+      addFinding(
+        add,
+        'format.uv_missing',
+        'error',
+        `${path}.faces.${direction}.uv`,
+        `Enabled ${targetName} plane faces require an explicit UV rectangle.`,
+        { entityIds: [nodeId] },
+      );
+    }
     if (face.textureId !== null) textured = true;
     if (
       node.tags?.includes('canonical-presentation') === true &&
       face.materialInstance !== 'cutout'
     ) {
-      add({
-        code: 'format.unsupported_data',
-        severity: 'error',
-        message: `${targetName} canonical alpha planes require the cutout material instance.`,
-        path: `${path}.faces.${direction}.materialInstance`,
-        entityIds: [nodeId],
-      });
+      addFinding(
+        add,
+        'format.unsupported_data',
+        'error',
+        `${path}.faces.${direction}.materialInstance`,
+        `${targetName} canonical alpha planes require the cutout material instance.`,
+        { entityIds: [nodeId] },
+      );
     }
   }
-  if (textureCount > 0 && !textured)
-    add({
-      code: 'format.texture_missing',
-      severity: 'warning',
-      message: `${targetName} plane "${node.name}" has no texture.`,
-      path: `${path}.faces`,
-      entityIds: [nodeId],
-    });
+  if (textureCount > 0 && !textured) {
+    addFinding(
+      add,
+      'format.texture_missing',
+      'warning',
+      `${path}.faces`,
+      `${targetName} plane "${node.name}" has no texture.`,
+      { entityIds: [nodeId] },
+    );
+  }
 };
 
-const validateActorBone = (
-  node: Extract<ProjectDocument['scene']['nodes'][string], { kind: 'bone' }>,
+const validateActorNamedNode = (
+  node: Extract<ProjectDocument['scene']['nodes'][string], { kind: 'bone' | 'locator' }>,
   nodeId: string,
   path: string,
   targetName: string,
-  boneNames: Map<string, string>,
+  seenNames: Map<string, string>,
   add: FindingSink,
 ): void => {
-  const existing = boneNames.get(node.name);
+  const existing = seenNames.get(node.name);
   if (existing) {
-    add({
-      code: 'format.invalid_identifier',
-      severity: 'error',
-      message: `${targetName} bone name "${node.name}" is duplicated.`,
-      path: `${path}.name`,
-      entityIds: [existing, nodeId],
-    });
+    addFinding(
+      add,
+      'format.invalid_identifier',
+      'error',
+      `${path}.name`,
+      `${targetName} ${node.kind} name "${node.name}" is duplicated.`,
+      { entityIds: [existing, nodeId] },
+    );
   }
-  boneNames.set(node.name, nodeId);
+  seenNames.set(node.name, nodeId);
+  if (node.kind === 'locator') {
+    if (node.parentId === null) {
+      addFinding(
+        add,
+        'format.unsupported_data',
+        'error',
+        `${path}.parentId`,
+        `${targetName} locators must be parented to a bone.`,
+        { entityIds: [nodeId] },
+      );
+    }
+    if (!isIdentityScale(node.transform.scale)) {
+      addFinding(
+        add,
+        'format.unbaked_transform',
+        'error',
+        `${path}.transform.scale`,
+        `${targetName} locators cannot carry scale.`,
+        { entityIds: [nodeId] },
+      );
+    }
+    return;
+  }
   const mirrored =
     isIdentityPosition(node.transform.position) && isMirrorScale(node.transform.scale);
   if (!isIdentityPosition(node.transform.position) || !isIdentityScale(node.transform.scale)) {
-    add({
-      code: 'format.unbaked_transform',
-      severity: 'error',
-      message: mirrored
+    addFinding(
+      add,
+      'format.unbaked_transform',
+      'error',
+      `${path}.transform`,
+      mirrored
         ? `${targetName} cannot fold this left-handed (mirrored) bone frame into its descendants: they hold planes, oriented cubes, custom primitives or entity-space rotation channels. Mount that geometry through a right-handed socket.`
         : `${targetName} bone position and scale must be baked; pivot and rotation remain supported.`,
-      path: `${path}.transform`,
-      entityIds: [nodeId],
-    });
-  }
-};
-
-const validateActorLocator = (
-  node: Extract<ProjectDocument['scene']['nodes'][string], { kind: 'locator' }>,
-  nodeId: string,
-  path: string,
-  targetName: string,
-  locatorNames: Map<string, string>,
-  add: FindingSink,
-): void => {
-  const existing = locatorNames.get(node.name);
-  if (existing) {
-    add({
-      code: 'format.invalid_identifier',
-      severity: 'error',
-      message: `${targetName} locator name "${node.name}" is duplicated.`,
-      path: `${path}.name`,
-      entityIds: [existing, nodeId],
-    });
-  }
-  locatorNames.set(node.name, nodeId);
-  if (node.parentId === null) {
-    add({
-      code: 'format.unsupported_data',
-      severity: 'error',
-      message: `${targetName} locators must be parented to a bone.`,
-      path: `${path}.parentId`,
-      entityIds: [nodeId],
-    });
-  }
-  if (!isIdentityScale(node.transform.scale)) {
-    add({
-      code: 'format.unbaked_transform',
-      severity: 'error',
-      message: `${targetName} locators cannot carry scale.`,
-      path: `${path}.transform.scale`,
-      entityIds: [nodeId],
-    });
+      { entityIds: [nodeId] },
+    );
   }
 };
 
 const validateScene = (
   document: ExportAdaptedDocument,
-  profile: ActorProfile,
+  targetName: string,
   textureCount: number,
   visibleNodeIds: ReadonlySet<string>,
   add: FindingSink,
 ): void => {
-  const targetName = targetNameFor(profile);
   const boneNames = new Map<string, string>();
   const locatorNames = new Map<string, string>();
   for (const [nodeId, node] of Object.entries(document.scene.nodes)) {
-    const path = `scene.nodes.${nodeId}`;
     if (!visibleNodeIds.has(nodeId)) continue;
-    if (node.kind === 'bone') {
-      validateActorBone(node, nodeId, path, targetName, boneNames, add);
-      continue;
-    }
-    if (node.kind === 'locator') {
-      validateActorLocator(node, nodeId, path, targetName, locatorNames, add);
-      continue;
-    }
-    if (node.kind === 'plane') {
+    const path = `scene.nodes.${nodeId}`;
+    if (node.kind === 'bone')
+      validateActorNamedNode(node, nodeId, path, targetName, boneNames, add);
+    else if (node.kind === 'locator')
+      validateActorNamedNode(node, nodeId, path, targetName, locatorNames, add);
+    else if (node.kind === 'plane')
       validateActorPlane(node, nodeId, path, targetName, textureCount, add);
-      continue;
-    }
-    if (node.kind === 'taper' || node.kind === 'wedge' || node.kind === 'cylinder') {
-      add({
-        code: 'format.unsupported_data',
-        severity: 'error',
-        message: `${targetName} cannot export ${node.kind} primitives; only cube and plane nodes are supported.`,
+    else if (node.kind === 'cube')
+      validateActorCube(node, nodeId, path, targetName, textureCount, add);
+    else {
+      addFinding(
+        add,
+        'format.unsupported_data',
+        'error',
         path,
-        entityIds: [nodeId],
-      });
-      continue;
+        `${targetName} cannot export ${node.kind} primitives; only cube and plane nodes are supported.`,
+        { entityIds: [nodeId] },
+      );
     }
-    validateActorCube(node, nodeId, path, targetName, textureCount, add);
   }
-
   const hasVisibleLooseCube = Object.values(document.scene.nodes).some(
     (node) => node.kind === 'cube' && node.visible && node.parentId === null,
   );
   const syntheticCollision = boneNames.get('ashfox_root');
   if (hasVisibleLooseCube && syntheticCollision) {
-    add({
-      code: 'format.invalid_identifier',
-      severity: 'error',
-      message: `${targetName} reserves bone name "ashfox_root" when visible root cubes exist.`,
-      path: `scene.nodes.${syntheticCollision}.name`,
-      entityIds: [syntheticCollision],
-    });
-  }
-};
-
-/** Actor geometry has no material slot, so any non-default render mode is diagnosed. */
-const validateRenderMode = (
-  assetId: string,
-  renderMode: ExportAdaptedDocument['textures'][string]['renderMode'],
-  targetName: string,
-  add: FindingSink,
-): void => {
-  if (renderMode === 'default') return;
-  add({
-    code: 'format.render_mode_dropped',
-    severity: 'warning',
-    message: `${targetName} geometry has no ${renderMode} material slot; this texture renders as an ordinary lit surface.`,
-    path: `textures.${assetId}.renderMode`,
-    fix: 'Pair the asset with an emissive entity material or glow layer in the runtime.',
-    assetIds: [assetId],
-  });
-};
-
-const validateTextures = (
-  document: ExportAdaptedDocument,
-  profile: ActorProfile,
-  add: FindingSink,
-): void => {
-  const targetName = targetNameFor(profile);
-  for (const [assetId, texture] of Object.entries(document.textures)) {
-    validateRenderMode(assetId, texture.renderMode, targetName, add);
-    if (texture.source.contentType !== 'image/png') {
-      add({
-        code: 'format.texture_type_unsupported',
-        severity: 'error',
-        message: `${targetName} resource textures must be PNG files.`,
-        path: `textures.${assetId}.source.contentType`,
-        assetIds: [assetId],
-      });
-    }
-  }
-};
-
-const validateAnimationChannels = (
-  document: ExportAdaptedDocument,
-  profile: ActorProfile,
-  visibleNodeIds: ReadonlySet<string>,
-  add: FindingSink,
-): void => {
-  const targetName = targetNameFor(profile);
-  for (const [clipId, clip] of Object.entries(document.animations)) {
-    const clipPath = `animations.${clipId}`;
-    const targetProperties = new Map<string, string>();
-    for (const [channelId, channel] of Object.entries(clip.channels)) {
-      const channelPath = `${clipPath}.channels.${channelId}`;
-      const target = document.scene.nodes[channel.targetNodeId];
-      if (target && !visibleNodeIds.has(channel.targetNodeId)) {
-        continue;
-      }
-      if (target && target.kind !== 'bone') {
-        add({
-          code: 'format.unsupported_data',
-          severity: 'error',
-          message: `${targetName} transform channels may only target bones.`,
-          path: `${channelPath}.targetNodeId`,
-          entityIds: [channel.targetNodeId],
-          clipIds: [clipId],
-        });
-      }
-      const targetProperty = `${channel.targetNodeId}:${channel.property}`;
-      const existingChannel = targetProperties.get(targetProperty);
-      if (existingChannel) {
-        add({
-          code: 'animation.channel_duplicate',
-          severity: 'error',
-          message: `${targetName} allows one ${channel.property} channel per bone and clip.`,
-          path: channelPath,
-          clipIds: [clipId],
-        });
-      }
-      targetProperties.set(targetProperty, channelId);
-    }
+    addFinding(
+      add,
+      'format.invalid_identifier',
+      'error',
+      `scene.nodes.${syntheticCollision}.name`,
+      `${targetName} reserves bone name "ashfox_root" when visible root cubes exist.`,
+      { entityIds: [syntheticCollision] },
+    );
   }
 };
 
@@ -393,22 +299,46 @@ export const validateMinecraftActorProfile = (
   add: FindingSink,
 ): void => {
   const profile = document.formatProfile;
-  if (profile.id !== 'minecraft.bedrock' && profile.id !== 'minecraft.java.geckolib5') {
-    return;
-  }
+  if (profile.id !== 'minecraft.bedrock' && profile.id !== 'minecraft.java.geckolib5') return;
+  const targetName = profile.id === 'minecraft.bedrock' ? 'Bedrock' : 'GeckoLib 5';
   const textureCount = Object.keys(document.textures).length;
   if (textureCount === 0) {
-    const targetName = targetNameFor(profile);
-    add({
-      code: 'format.texture_missing',
-      severity: 'warning',
-      message: `${targetName} project has no texture and is not production ready.`,
-      path: 'textures',
-      fix: 'Create a texture explicitly or omit cube textureId to provision the default texture.',
-    });
+    addFinding(
+      add,
+      'format.texture_missing',
+      'warning',
+      'textures',
+      `${targetName} project has no texture and is not production ready.`,
+      {
+        fix: 'Create a texture explicitly or omit cube textureId to provision the default texture.',
+      },
+    );
   }
-  validateScene(document, profile, textureCount, visibleNodeIds, add);
-  validateSingleTextureSpace(document, targetNameFor(profile), visibleNodeIds, add);
-  validateTextures(document, profile, add);
-  validateAnimationChannels(document, profile, visibleNodeIds, add);
+  validateScene(document, targetName, textureCount, visibleNodeIds, add);
+  validateSingleTextureSpace(document, targetName, visibleNodeIds, add);
+  for (const [assetId, texture] of Object.entries(document.textures)) {
+    if (texture.renderMode !== 'default') {
+      addFinding(
+        add,
+        'format.render_mode_dropped',
+        'warning',
+        `textures.${assetId}.renderMode`,
+        `${targetName} geometry has no ${texture.renderMode} material slot; this texture renders as an ordinary lit surface.`,
+        {
+          fix: 'Pair the asset with an emissive entity material or glow layer in the runtime.',
+          assetIds: [assetId],
+        },
+      );
+    }
+    if (texture.source.contentType !== 'image/png') {
+      addFinding(
+        add,
+        'format.texture_type_unsupported',
+        'error',
+        `textures.${assetId}.source.contentType`,
+        `${targetName} resource textures must be PNG files.`,
+        { assetIds: [assetId] },
+      );
+    }
+  }
 };

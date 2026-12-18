@@ -1,9 +1,24 @@
 import type { Growth } from '../../../../compiler/world/growth';
-import type { WorldProduct, WorldScatterInstance } from '../../../../compiler/world/contract';
+import type {
+  WorldHeightfield,
+  WorldProduct,
+  WorldScatterInstance,
+} from '../../../../compiler/world/contract';
 import { resolveNaturalPropAsset } from '../../../../compiler/world/naturalCatalog';
 import { isTreeAsset } from '../../../../compiler/world/treeCatalog';
 import { planBlockStamp, treeChunkMarginM } from '../../../../compiler/world/worldTreePlan';
 import { type BlockStampPlan, type TreeStampPlan } from '../../../../compiler/world/treeStamp';
+
+export type PlacedWorldProp = Pick<
+  WorldScatterInstance,
+  'asset' | 'position' | 'rotationY' | 'scale'
+> & {
+  readonly treeDesign?: string;
+  readonly scaleVec?: readonly [number, number, number];
+  readonly paints?: readonly string[];
+  readonly mountTop?: number;
+  readonly riseY?: number;
+};
 
 export interface BlockPropEntry {
   readonly asset: string;
@@ -18,10 +33,13 @@ export interface BlockPropEntry {
 
 interface WorldScatterChunkIndex {
   readonly chunkSize: number;
+  readonly chunksPerAxis: number;
   readonly half: number;
   readonly byChunkWithMargin: ReadonlyMap<string, readonly BlockPropEntry[]>;
   readonly exactScattersByChunk: ReadonlyMap<string, readonly WorldScatterInstance[]>;
   readonly treeCentersByChunk: ReadonlyMap<string, readonly (readonly [number, number])[]>;
+  readonly poisByChunk: ReadonlyMap<number, readonly PlacedWorldProp[]>;
+  readonly villageByChunk: ReadonlyMap<number, readonly PlacedWorldProp[]>;
 }
 
 const INDEX_CACHE = new WeakMap<WorldProduct, WorldScatterChunkIndex>();
@@ -30,11 +48,29 @@ const INDEX_CACHE = new WeakMap<WorldProduct, WorldScatterChunkIndex>();
 export const isBlockStampedAsset = (growth: Growth, asset: string): boolean =>
   isTreeAsset(growth, asset) || resolveNaturalPropAsset(growth, asset) !== null;
 
-const pushMapList = <T>(map: Map<string, T[]>, key: string, item: T): void => {
+const pushMapList = <K, T>(map: Map<K, T[]>, key: K, item: T): void => {
   const list = map.get(key);
   if (list) list.push(item);
   else map.set(key, [item]);
 };
+
+export const placedStandingPose = (p: {
+  readonly treeDesign?: string;
+  readonly asset: string;
+  readonly position: readonly [number, number, number];
+  readonly facingDeg: number;
+  readonly scale: number;
+  readonly stretchX?: number;
+  readonly riseY?: number;
+}): PlacedWorldProp => ({
+  asset: p.asset,
+  ...(p.treeDesign ? { treeDesign: p.treeDesign } : {}),
+  position: p.position,
+  rotationY: (p.facingDeg * Math.PI) / 180,
+  scale: p.scale,
+  ...(p.stretchX ? { scaleVec: [p.scale * p.stretchX, p.scale, p.scale] as const } : {}),
+  ...(p.riseY ? { riseY: p.riseY } : {}),
+});
 
 interface IndexBuild {
   readonly product: WorldProduct;
@@ -63,6 +99,34 @@ const insertAcrossChunks = <T>(
   }
 };
 
+const chunksContaining = (point: number, hf: WorldHeightfield): readonly number[] => {
+  const half = hf.size * 0.5;
+  const approx = Math.floor((point + half) / hf.chunkSize);
+  const matches: number[] = [];
+  for (
+    let chunk = Math.max(0, approx - 1);
+    chunk <= Math.min(hf.chunksPerAxis - 1, approx + 1);
+    chunk += 1
+  ) {
+    const origin = -half + chunk * hf.chunkSize;
+    if (point >= origin && point < origin + hf.chunkSize) matches.push(chunk);
+  }
+  return matches;
+};
+
+const addStandingProp = (
+  groups: Map<number, PlacedWorldProp[]>,
+  hf: WorldHeightfield,
+  prop: PlacedWorldProp,
+): void => {
+  const [x, , z] = prop.position;
+  for (const cz of chunksContaining(z, hf)) {
+    for (const cx of chunksContaining(x, hf)) {
+      pushMapList(groups, cz * hf.chunksPerAxis + cx, prop);
+    }
+  }
+};
+
 /** Understory shade reach (m) of a block prop centre for ground flora. */
 const TREE_CENTER_PAD_M = 6;
 
@@ -87,8 +151,7 @@ const indexBlockPlacement = (
   );
   const [wx, wz] = [pos[0], pos[2]];
   const pad = TREE_CENTER_PAD_M;
-  const pt: readonly [number, number] = [wx, wz];
-  insertAcrossChunks(b, b.treeCentersByChunk, pt, wx - pad, wx + pad, wz - pad, wz + pad);
+  insertAcrossChunks(b, b.treeCentersByChunk, [wx, wz], wx - pad, wx + pad, wz - pad, wz + pad);
 };
 
 const buildWorldScatterIndex = (product: WorldProduct): WorldScatterChunkIndex => {
@@ -105,6 +168,8 @@ const buildWorldScatterIndex = (product: WorldProduct): WorldScatterChunkIndex =
     treeCentersByChunk: new Map(),
   };
   const exactScattersByChunk = new Map<string, WorldScatterInstance[]>();
+  const poisByChunk = new Map<number, PlacedWorldProp[]>();
+  const villageByChunk = new Map<number, PlacedWorldProp[]>();
   for (const s of product.scatters) {
     const cx = Math.floor((s.position[0] + half) / chunkSize);
     const cz = Math.floor((s.position[2] + half) / chunkSize);
@@ -112,19 +177,26 @@ const buildWorldScatterIndex = (product: WorldProduct): WorldScatterChunkIndex =
     indexBlockPlacement(b, s.asset, s.position, s.rotationY);
   }
   for (const p of product.pois) {
-    indexBlockPlacement(b, p.asset, p.position, (p.facingDeg * Math.PI) / 180, p.treeDesign);
+    const posed = placedStandingPose(p);
+    addStandingProp(poisByChunk, hf, posed);
+    indexBlockPlacement(b, p.asset, p.position, posed.rotationY, p.treeDesign);
   }
   for (const st of product.settlements) {
     for (const vp of st.village?.props ?? []) {
-      indexBlockPlacement(b, vp.asset, vp.position, (vp.facingDeg * Math.PI) / 180);
+      const posed = placedStandingPose(vp);
+      addStandingProp(villageByChunk, hf, posed);
+      indexBlockPlacement(b, vp.asset, vp.position, posed.rotationY);
     }
   }
   return {
     chunkSize,
+    chunksPerAxis,
     half,
     byChunkWithMargin: b.byChunkWithMargin,
     exactScattersByChunk,
     treeCentersByChunk: b.treeCentersByChunk,
+    poisByChunk,
+    villageByChunk,
   };
 };
 
@@ -148,6 +220,7 @@ const chunkCoordsForOrigin = (
 const EMPTY_BLOCK_PROPS: readonly BlockPropEntry[] = [];
 const EMPTY_SCATTERS: readonly WorldScatterInstance[] = [];
 const EMPTY_CENTERS: readonly (readonly [number, number])[] = [];
+const EMPTY_STANDING: readonly PlacedWorldProp[] = [];
 
 /** O(1) lookup of all block-stamped trees/shrubs/boulders/logs reaching chunk `[ox, oz]`. */
 export const getChunkBlockProps = (
@@ -180,4 +253,17 @@ export const getChunkTreeCentersIndexed = (
   const idx = getScatterIndex(product);
   const [cx, cz] = chunkCoordsForOrigin(idx, originX, originZ);
   return idx.treeCentersByChunk.get(`${cx}:${cz}`) ?? EMPTY_CENTERS;
+};
+
+/** O(1) lookup of authored POI and settlement props standing inside chunk `(cx, cz)`. */
+export const chunkStandingProps = (product: WorldProduct, cx: number, cz: number) => {
+  const idx = getScatterIndex(product);
+  if (cx < 0 || cz < 0 || cx >= idx.chunksPerAxis || cz >= idx.chunksPerAxis) {
+    return { pois: EMPTY_STANDING, village: EMPTY_STANDING };
+  }
+  const key = cz * idx.chunksPerAxis + cx;
+  return {
+    pois: idx.poisByChunk.get(key) ?? EMPTY_STANDING,
+    village: idx.villageByChunk.get(key) ?? EMPTY_STANDING,
+  };
 };

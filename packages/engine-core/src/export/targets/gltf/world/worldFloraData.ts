@@ -1,8 +1,7 @@
 import type { LandUseView } from '../../../../compiler/world/landUseView';
-import type { WorldLandUse, WorldProduct } from '../../../../compiler/world/contract';
+import type { WorldLandUse } from '../../../../compiler/world/contract';
 import { isFloraHardExcludedLandUse } from '../../../../compiler/world/landUse';
 import { worldBlockHash } from '../../../../math/blockHash';
-import { getChunkTreeCentersIndexed } from './worldTreeIndex';
 
 import type { FloraSpecies } from '../../../../compiler/world/flora/contract';
 export const pickSpecies = (species: readonly FloraSpecies[], u: number): FloraSpecies => {
@@ -29,13 +28,6 @@ const smoothVal2d = (wx: number, wz: number, scaleM: number, seed: number): numb
 export const patchFbm2d = (wx: number, wz: number, wavelengthM: number, seed: number): number =>
   smoothVal2d(wx, wz, wavelengthM, seed) * 0.65 +
   smoothVal2d(wx + 13.7, wz - 9.3, wavelengthM * 0.5, seed + 409) * 0.35;
-
-export const collectChunkTreeCenters = (
-  product: WorldProduct,
-  originX: number,
-  originZ: number,
-  _spanM: number,
-): readonly (readonly [number, number])[] => getChunkTreeCentersIndexed(product, originX, originZ);
 
 export const isUnderCanopyShade = (
   wx: number,

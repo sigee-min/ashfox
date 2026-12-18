@@ -1,7 +1,7 @@
-import { clamp01 } from '@ashfox/internal-contracts';
 import { canonicalJsonString } from '../../../../canonicalJson';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { radiusBounds, WorldBoundsIndex } from '../../../../compiler/world/spatialBins';
+import { distToSegment2d } from '../../../../compiler/world/village/contract';
 import type { GreedyMeshBuffers } from './worldBuffer';
 
 type ResolvedWaterBody = WorldProduct['water'][number];
@@ -31,24 +31,6 @@ interface WaterBodySpatialIndex {
 }
 
 const WATER_BODY_INDEX_CACHE = new WeakMap<WorldProduct, WaterBodySpatialIndex>();
-
-const distSqPointSeg2D = (
-  px: number,
-  pz: number,
-  ax: number,
-  az: number,
-  bx: number,
-  bz: number,
-): number => {
-  const dx = bx - ax;
-  const dz = bz - az;
-  const lenSq = dx * dx + dz * dz;
-  if (lenSq <= 1e-8) return (px - ax) * (px - ax) + (pz - az) * (pz - az);
-  const t = clamp01(((px - ax) * dx + (pz - az) * dz) / lenSq);
-  const qx = ax + dx * t;
-  const qz = az + dz * t;
-  return (px - qx) * (px - qx) + (pz - qz) * (pz - qz);
-};
 
 const waterLookKey = (w: ResolvedWaterBody): string => {
   const { id: _id, kind: _kind, preset: _preset, ...look } = w;
@@ -188,8 +170,8 @@ const featureDistance = (
     case 'river':
     case 'waterfall': {
       if (f.kind === 'river' ? marine >= 0.85 : !isCascade) return Infinity;
-      const d = distSqPointSeg2D(x, z, f.a[0], f.a[2], f.b[0], f.b[2]);
-      return d <= f.halfW * f.halfW ? d : Infinity;
+      const d = distToSegment2d([x, z], [f.a[0], f.a[2]], [f.b[0], f.b[2]]);
+      return d <= f.halfW ? d : Infinity;
     }
   }
 };

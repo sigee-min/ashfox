@@ -41,12 +41,8 @@ import {
 import { compileOpaqueCubeFaceOcclusion } from '../../../occlusion/cube';
 import type { GltfPrimitiveData } from '../contract';
 import { GltfBinaryWriter } from '../mesh/binary';
-import {
-  gltfNodeGeometryRotation,
-  primitiveDataForGltfNode,
-  transformPrimitiveByWorldMat4,
-} from '../mesh/transform';
-import { computeWorldMatrices, restTranslation } from '../scene';
+import { primitiveDataForGltfNode, transformPrimitiveByWorldMat4 } from '../mesh/transform';
+import { computeRestWorldMatrices } from '../scene';
 
 import { TERRAIN_TILE_PX } from './worldAtlasSpec';
 
@@ -154,15 +150,7 @@ const collectFlattenedPrimitives = (
 ): FlattenedPrim[] => {
   const ordered = collectVisibleNodes(doc);
   const unitScale = 1 / model.textureDensity;
-  const tMap = new Map<string, [number, number, number]>();
-  const rMap = new Map<string, [number, number, number]>();
-  const sMap = new Map<string, [number, number, number]>();
-  for (const node of ordered) {
-    tMap.set(node.id, restTranslation(doc, node, unitScale));
-    rMap.set(node.id, [...gltfNodeGeometryRotation(node)]);
-    sMap.set(node.id, [node.transform.scale[0], node.transform.scale[1], node.transform.scale[2]]);
-  }
-  const worldMap = computeWorldMatrices(ordered, tMap, rMap, sMap);
+  const worldMap = computeRestWorldMatrices(ordered, doc, unitScale);
   const texList: TextureAsset[] = [];
   const matByTex = new Map<string, number>();
   for (const id of Object.keys(model.textures).sort(compareText)) {

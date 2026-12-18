@@ -26,38 +26,17 @@ const emitSubWaterQuad = (grid: SubGrid, buf: GreedyMeshBuffers, w: SubWaterCell
   const z0 = grid.originZ + w.lz * grid.stepM;
   const x1 = x0 + grid.stepM;
   const z1 = z0 + grid.stepM;
+  const [u0, v0, u1, v1] = [
+    x0 / WATER_UV_METRES,
+    z0 / WATER_UV_METRES,
+    x1 / WATER_UV_METRES,
+    z1 / WATER_UV_METRES,
+  ];
   pushQuadFlat(
     buf,
-    x0,
-    w.wy,
-    z0,
-    x0,
-    w.wy,
-    z1,
-    x1,
-    w.wy,
-    z1,
-    x1,
-    w.wy,
-    z0,
-    0,
-    1,
-    0,
-    x0 / WATER_UV_METRES,
-    z0 / WATER_UV_METRES,
-    x0 / WATER_UV_METRES,
-    z1 / WATER_UV_METRES,
-    x1 / WATER_UV_METRES,
-    z1 / WATER_UV_METRES,
-    x1 / WATER_UV_METRES,
-    z0 / WATER_UV_METRES,
-    1,
-    1,
-    1,
-    1,
-    1,
-    1,
-    1,
+    [x0, w.wy, z0, x0, w.wy, z1, x1, w.wy, z1, x1, w.wy, z0],
+    [0, 1, 0],
+    [u0, v0, u0, v1, u1, v1, u1, v0],
   );
   buf.uv1?.push(0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05);
   const packedD = packWaterDepth(w.depth, 0);

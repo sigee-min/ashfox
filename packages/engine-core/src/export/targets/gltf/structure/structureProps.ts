@@ -13,12 +13,8 @@ import type { GltfPrimitiveData } from '../contract';
 import { compileQuantizedGltfPrimitive } from '../mesh/primitive';
 import { buildPropNode } from './propNode';
 import { multiplyMat4, trsMat4 } from '../../../../math/affine';
-import {
-  gltfNodeGeometryRotation,
-  primitiveDataForGltfNode,
-  transformPrimitiveByWorldMat4,
-} from '../mesh/transform';
-import { computeWorldMatrices, restTranslation } from '../scene';
+import { primitiveDataForGltfNode, transformPrimitiveByWorldMat4 } from '../mesh/transform';
+import { computeRestWorldMatrices } from '../scene';
 import { canonicalQuaternionFromEuler } from '../../../../model/transform';
 import type { BakedStaticPropPrimitive } from './structureAtlas';
 import { getModelMaterialIndex, type MaterialRegistry } from './structureMat';
@@ -106,15 +102,7 @@ const collectCustomModelPrimitives = (
   const orderedNodes = Object.values(doc.scene.nodes)
     .filter((n) => visible.has(n.id))
     .sort((a, b) => compareText(a.id, b.id));
-  const tMap = new Map<string, [number, number, number]>();
-  const rMap = new Map<string, [number, number, number]>();
-  const sMap = new Map<string, [number, number, number]>();
-  for (const n of orderedNodes) {
-    tMap.set(n.id, restTranslation(doc, n, GLTF_UNIT_SCALE));
-    rMap.set(n.id, [...gltfNodeGeometryRotation(n)]);
-    sMap.set(n.id, [...n.transform.scale]);
-  }
-  const worldMap = computeWorldMatrices(orderedNodes, tMap, rMap, sMap);
+  const worldMap = computeRestWorldMatrices(orderedNodes, doc, GLTF_UNIT_SCALE);
   const { texMetaByMat, ...maps } = buildCustomMaterialMaps(texRemap, ctx);
   const opts = {
     writer: ctx.writer,
@@ -186,15 +174,7 @@ const buildStaticPropContext = (
   texRemap: ReadonlyMap<string, string>,
   textures: Readonly<Record<string, TextureAsset>>,
 ) => {
-  const tMap = new Map<string, [number, number, number]>();
-  const rMap = new Map<string, [number, number, number]>();
-  const sMap = new Map<string, [number, number, number]>();
-  for (const n of orderedNodes) {
-    tMap.set(n.id, restTranslation(doc, n, GLTF_UNIT_SCALE));
-    rMap.set(n.id, [...gltfNodeGeometryRotation(n)]);
-    sMap.set(n.id, [n.transform.scale[0], n.transform.scale[1], n.transform.scale[2]]);
-  }
-  const worldMap = computeWorldMatrices(orderedNodes, tMap, rMap, sMap);
+  const worldMap = computeRestWorldMatrices(orderedNodes, doc, GLTF_UNIT_SCALE);
   const texList: TextureAsset[] = [];
   const matMap = new Map<string, number>();
   for (const [origId, remappedId] of texRemap) {

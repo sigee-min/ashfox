@@ -1,16 +1,7 @@
-import { clamp01, round2 } from '@ashfox/internal-contracts';
-import type {
-  WorldHeightfield,
-  WorldPlayableBounds,
-  WorldProduct,
-} from '../../../../compiler/world/contract';
-
-export const sampleGridIdx = (hf: WorldHeightfield, wx: number, wz: number): number => {
-  const half = hf.size * 0.5;
-  const gx = Math.max(0, Math.min(hf.gridSize - 1, Math.round((wx + half) / hf.cellSize)));
-  const gz = Math.max(0, Math.min(hf.gridSize - 1, Math.round((wz + half) / hf.cellSize)));
-  return gz * hf.gridSize + gx;
-};
+import { round2 } from '@ashfox/internal-contracts';
+import type { WorldPlayableBounds, WorldProduct } from '../../../../compiler/world/contract';
+import { distToSegment2d } from '../../../../compiler/world/village/contract';
+import { columnGridIndex } from './worldColumns';
 
 const pointInRotatedBox = (
   wx: number,
@@ -27,21 +18,6 @@ const pointInRotatedBox = (
   const lx = dx * cosR - dz * sinR;
   const lz = dx * sinR + dz * cosR;
   return Math.abs(lx) <= halfW && Math.abs(lz) <= halfD;
-};
-
-const distToSegment2D = (
-  wx: number,
-  wz: number,
-  ax: number,
-  az: number,
-  bx: number,
-  bz: number,
-): number => {
-  const [dx, dz] = [bx - ax, bz - az];
-  const lenSq = dx * dx + dz * dz;
-  if (lenSq <= 1e-6) return Math.hypot(wx - ax, wz - az);
-  const t = clamp01(((wx - ax) * dx + (wz - az) * dz) / lenSq);
-  return Math.hypot(wx - (ax + dx * t), wz - (az + dz * t));
 };
 
 const maxSettlementItemHeight = (
@@ -91,7 +67,7 @@ const maxSettlementFortHeight = (
 ): number => {
   let maxY = -Infinity;
   for (const w of f.wallSegments) {
-    if (distToSegment2D(wx, wz, w.start[0], w.start[1], w.end[0], w.end[1]) <= w.thickness + 0.5) {
+    if (distToSegment2d([wx, wz], w.start, w.end) <= w.thickness + 0.5) {
       maxY = Math.max(maxY, w.topY);
     }
   }
@@ -125,7 +101,7 @@ export const sampleSurfaceAndStructureAt = (
   wz: number,
 ): { readonly groundY: number; readonly waterY: number; readonly structY: number } => {
   const hf = product.heightfield;
-  const idx = sampleGridIdx(hf, wx, wz);
+  const idx = columnGridIndex(hf, wx, wz);
   const groundY = hf.heights[idx]!;
   const waterY = Math.max(hf.seaLevel, hf.waterLevel[idx]!);
   const structY = Math.max(
