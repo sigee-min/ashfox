@@ -54,6 +54,19 @@ export type DeepPartial<T> = {
 
 export type AshfoxSettingsOverride = DeepPartial<AshfoxSettings>;
 
+/** Formats any diagnostic value without invoking user-supplied conversion methods. */
+export const formatDiagnosticValue = (value: unknown): string => {
+  if (value === null || (typeof value !== 'object' && typeof value !== 'function')) {
+    return String(value);
+  }
+  if (typeof value === 'function') return '[function]';
+  try {
+    return Array.isArray(value) ? '[array]' : '[object]';
+  } catch {
+    return '[object]';
+  }
+};
+
 /** Closed fail-fast error raised when an external or workspace settings layer is invalid. */
 export class SettingsInputError extends Error {
   readonly code = 'settings.invalid' as const;
@@ -62,7 +75,9 @@ export class SettingsInputError extends Error {
   readonly actual: unknown;
 
   constructor(sourceLabel: string, pointer: string, expected: string, actual: unknown) {
-    super(`${sourceLabel}${pointer}: expected ${expected}, received ${String(actual)}`);
+    super(
+      `${sourceLabel}${pointer}: expected ${expected}, received ${formatDiagnosticValue(actual)}`,
+    );
     this.name = 'SettingsInputError';
     this.pointer = pointer;
     this.expected = expected;

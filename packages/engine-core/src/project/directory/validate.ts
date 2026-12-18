@@ -1,5 +1,6 @@
 import type { DirectoryExport } from './contract';
 import { SpriteInputError } from '../sprite/contract';
+import { formatDiagnosticValue } from '../../settings/contract';
 
 /** Throws a closed workspace configuration error with JSON pointer context. */
 export const failWorkspaceConfig = (pointer: string, expected: string, actual: unknown): never => {
@@ -8,7 +9,7 @@ export const failWorkspaceConfig = (pointer: string, expected: string, actual: u
     file: '.ashfoxworkspace',
     pointer,
     expected,
-    actual: String(actual),
+    actual: formatDiagnosticValue(actual),
   });
 };
 

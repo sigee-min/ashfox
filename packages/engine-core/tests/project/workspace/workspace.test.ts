@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   ASHFOX_PACKAGE_FORMAT,
   ASHFOX_PACKAGE_VERSION,
@@ -9,6 +11,9 @@ import {
   type WorkspaceFile,
   type WorkspaceManifest,
 } from '../../../src/project/workspace';
+import { readDirectoryWorkspace } from '../../../src/project/directory/read';
+import { SpriteInputError } from '../../../src/project/sprite/contract';
+import { SettingsInputError, resolveSettings, validateSettingsLayer } from '../../../src/settings';
 import { inputDiagnostic, workspacePackages } from '../../../src/project/workspace/contract';
 import type { WorkspaceReadResult } from '../../../src/project/workspace/diagnostic';
 import {
@@ -688,6 +693,89 @@ const resolveComp = (
   assert.notEqual(m2.value.closure.root.unit, m1.value.closure.root.unit);
   assert.deepEqual(m2.value.build, m1.value.build);
   assert.equal(prepareCompilationSnapshot(snapWs, { limits: { maxFiles: 1 } }).ok, false);
+}
+
+// 5. Typed settings and directory workspace diagnostics for malformed values.
+{
+  let conversions = 0;
+  const hostile = {
+    toString() {
+      conversions += 1;
+      throw new Error('toString must not run');
+    },
+    valueOf() {
+      conversions += 1;
+      throw new Error('valueOf must not run');
+    },
+    [Symbol.toPrimitive]() {
+      conversions += 1;
+      throw new Error('toPrimitive must not run');
+    },
+  };
+  const malformedLeaves: readonly unknown[] = [{ toString: 0 }, Object.create(null), hostile];
+  for (const leaf of malformedLeaves) {
+    const layer = { blocks: { tilePx: leaf } };
+    for (const run of [() => validateSettingsLayer(layer), () => resolveSettings(layer as never)]) {
+      assert.throws(run, (error: unknown) => {
+        assert.ok(error instanceof SettingsInputError);
+        assert.equal(error.code, 'settings.invalid');
+        assert.equal(error.pointer, '/blocks/tilePx');
+        assert.equal(error.actual, leaf);
+        assert.match(error.message, /\/blocks\/tilePx/);
+        return true;
+      });
+    }
+  }
+  assert.equal(conversions, 0);
+
+  assert.throws(
+    () => validateSettingsLayer({ blocks: { tilePx: 48 } }),
+    (error: unknown) => {
+      assert.ok(error instanceof SettingsInputError);
+      assert.equal(error.actual, 48);
+      assert.match(error.message, /\/blocks\/tilePx.*received 48/);
+      return true;
+    },
+  );
+
+  const validOverrides = {
+    blocks: { tilePx: 32 as const, noiseStrength: 0 },
+    water: { flowSpeed: 0 },
+  };
+  assert.equal(validateSettingsLayer(validOverrides).blocks?.tilePx, 32);
+  const resolvedSettings = resolveSettings(validOverrides);
+  assert.equal(resolvedSettings.blocks.tilePx, 32);
+  assert.equal(resolvedSettings.blocks.noiseStrength, 0);
+  assert.equal(resolvedSettings.water.flowSpeed, 0);
+
+  const showcaseConfig = JSON.parse(
+    fs.readFileSync(
+      path.resolve(__dirname, '../../../../../docs/showcase/.ashfoxworkspace'),
+      'utf8',
+    ),
+  ) as Record<string, unknown>;
+  const validWorkspace = readDirectoryWorkspace(
+    JSON.stringify({ ...showcaseConfig, settings: validOverrides }),
+  );
+  assert.equal(validWorkspace.settings?.blocks?.tilePx, 32);
+  assert.equal(validWorkspace.settings?.blocks?.noiseStrength, 0);
+  assert.equal(validWorkspace.settings?.water?.flowSpeed, 0);
+
+  for (const [patch, pointer] of [
+    [{ settings: { blocks: { tilePx: {} } } }, '/settings/blocks/tilePx'],
+    [{ settings: { blocks: { tilePx: { toString: 0 } } } }, '/settings/blocks/tilePx'],
+    [{ name: { toString: 0 } }, '/name'],
+  ] as const) {
+    assert.throws(
+      () => readDirectoryWorkspace(JSON.stringify({ ...showcaseConfig, ...patch })),
+      (error: unknown) => {
+        assert.ok(error instanceof SpriteInputError);
+        assert.equal(error.diagnostics[0]?.code, 'workspace.config');
+        assert.ok(error.diagnostics[0]?.message.includes(pointer));
+        return true;
+      },
+    );
+  }
 }
 
 console.log(
