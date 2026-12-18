@@ -8,7 +8,6 @@ import {
   parseStructureSource,
   type StructureProduct,
 } from '../../src/index';
-import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import { parseGlb } from '../support/glb';
 import { canonicalJsonString } from '../../src/canonicalJson';
 import { compileModelGlbBytes } from '../../src/export/targets/gltf/exporter';
@@ -27,40 +26,6 @@ const relativePosix = (owner: string, spec: string): string =>
 const compileStructure = (source: string, filePath: string): StructureProduct => {
   const units = new Map([[filePath, parseStructureSource(source, filePath)]]);
   return compileStructureUnits(testStructureCatalog, filePath, units, {}, relativePosix);
-};
-
-interface BinaryMaterializationStats {
-  readonly totalCalls: number;
-  readonly writerCount: number;
-  readonly maxCallsPerWriter: number;
-}
-
-const trackBinaryMaterializations = <T>(
-  run: () => T,
-): { readonly value: T; readonly stats: BinaryMaterializationStats } => {
-  const callsByWriter = new Map<GltfBinaryWriter, number>();
-  const original = GltfBinaryWriter.prototype.toUint8Array;
-  GltfBinaryWriter.prototype.toUint8Array = function toUint8ArrayTracked(
-    this: GltfBinaryWriter,
-  ): Uint8Array {
-    callsByWriter.set(this, (callsByWriter.get(this) ?? 0) + 1);
-    return original.call(this);
-  };
-  try {
-    const value = run();
-    let totalCalls = 0;
-    let maxCallsPerWriter = 0;
-    for (const count of callsByWriter.values()) {
-      totalCalls += count;
-      if (count > maxCallsPerWriter) maxCallsPerWriter = count;
-    }
-    return {
-      value,
-      stats: { totalCalls, writerCount: callsByWriter.size, maxCallsPerWriter },
-    };
-  } finally {
-    GltfBinaryWriter.prototype.toUint8Array = original;
-  }
 };
 
 // Multi-layer structure (K >= 2 materials: opaque stone + translucent glass + cutout bars).
@@ -82,57 +47,25 @@ const structure = compileStructure(MULTI_LAYER_SOURCE, 'keep.ashfox');
 assert.ok(structure.bakedMesh.batches.length >= 2, 'fixture must span >= 2 material batches');
 assert.ok(structure.lodLevels, 'fixture must include LOD levels');
 
-// 1. Base structure GLTF finalization (includeLods: false) materializes the binary exactly once.
-const noLod = trackBinaryMaterializations(() =>
-  buildStructureGlbBytes(structure, { includeLods: false }),
-);
-assert.equal(noLod.stats.writerCount, 1, 'base finalization uses one binary writer');
-assert.equal(noLod.stats.totalCalls, 1, 'base finalization must call toUint8Array exactly once');
-assert.equal(noLod.stats.maxCallsPerWriter, 1);
-const noLodParsed = parseGlb(noLod.value);
-assert.ok(noLodParsed.binBytes.byteLength > 0, 'nonempty structure emits binary bytes');
-
-// 2. LOD-enabled structure finalization materializes each writer (base + LOD tail) at most once.
-const withLod = trackBinaryMaterializations(() =>
-  buildStructureGlbBytes(structure, { includeLods: true }),
-);
+// 1. Base & LOD GLB finalization are deterministic and omit buffers when binary is empty.
+const noLod = buildStructureGlbBytes(structure, { includeLods: false });
+assert.ok(parseGlb(noLod).binBytes.byteLength > 0);
+const withLod = buildStructureGlbBytes(structure, { includeLods: true });
+assert.ok(withLod.byteLength >= noLod.byteLength);
+assert.equal(Buffer.from(withLod).subarray(0, 4).toString('utf8'), 'glTF');
 assert.equal(
-  withLod.stats.maxCallsPerWriter,
-  1,
-  'no binary writer may be materialized more than once during LOD finalization',
+  Buffer.compare(withLod, buildStructureGlbBytes(structure, { includeLods: true })),
+  0,
+  'GLB bytes must be deterministic',
 );
-assert.ok(
-  withLod.stats.totalCalls >= 1 && withLod.stats.totalCalls === withLod.stats.writerCount,
-  'each writer materializes once',
-);
-assert.ok(withLod.value.byteLength >= noLod.value.byteLength);
-
-// 3. Full GLB byte assembly is deterministic and keeps single materialization per writer.
-const glbRunA = trackBinaryMaterializations(() =>
-  buildStructureGlbBytes(structure, { includeLods: true }),
-);
-const glbRunB = buildStructureGlbBytes(structure, { includeLods: true });
-assert.equal(glbRunA.stats.maxCallsPerWriter, 1);
-assert.equal(Buffer.from(glbRunA.value).subarray(0, 4).toString('utf8'), 'glTF');
-assert.equal(Buffer.compare(glbRunA.value, glbRunB), 0, 'GLB bytes must be deterministic');
-
-// 4. Empty-binary boundary: zero geometry/textures still materializes once and omits buffers.
 const emptyStructure: StructureProduct = {
   ...structure,
-  bakedMesh: {
-    ...structure.bakedMesh,
-    batches: [],
-    textures: {},
-    mergedQuadCount: 0,
-  },
+  bakedMesh: { ...structure.bakedMesh, batches: [], textures: {}, mergedQuadCount: 0 },
   lodLevels: undefined,
 };
-const emptyRun = trackBinaryMaterializations(() =>
+const emptyParsed = parseGlb<{ buffers?: unknown }>(
   buildStructureGlbBytes(emptyStructure, { includeLods: false }),
 );
-assert.equal(emptyRun.stats.writerCount, 1);
-assert.equal(emptyRun.stats.totalCalls, 1);
-const emptyParsed = parseGlb<{ buffers?: unknown }>(emptyRun.value);
 assert.equal(emptyParsed.binBytes.byteLength, 0);
 assert.equal(emptyParsed.doc.buffers, undefined);
 

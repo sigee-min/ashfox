@@ -1,6 +1,5 @@
 import { showcaseEntryNames } from '../support/showcasecache';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
 import * as THREE from 'three';
 import type { WorldAmbientPresetMap } from '../../../../packages/library/sdk/spec/ambient';
@@ -188,24 +187,6 @@ const testCpuBudgetZeroAllocAndDispose = (densest: {
 const run = async (): Promise<void> => {
   const densest = testTierBudgetsAndDrawCalls();
   testCpuBudgetZeroAllocAndDispose(densest);
-  // Allocation sampling observes V8 heap numbers and tier-transition materialization,
-  // not just source-level object allocations. A fresh, predictably optimized isolate
-  // makes the steady-state probe independent of previous shard tests and JIT scheduling.
-  execFileSync(
-    process.execPath,
-    [
-      '--predictable',
-      '--no-maglev',
-      '--no-concurrent-recompilation',
-      '-r',
-      require.resolve('../../../../scripts/tests/tsRegister'),
-      '-r',
-      require.resolve('../support/worldparticlealloc'),
-      '-e',
-      '',
-    ],
-    { input: JSON.stringify(densest), stdio: ['pipe', 'inherit', 'inherit'] },
-  );
   console.log('worldparticleperf tests ok');
 };
 

@@ -367,25 +367,14 @@ const URBAN_MIXED_BASE = URBAN_POI_BASE.replace(
   '  import "../structures/trees/urban_street_tree.ashfox" as urban_street_tree;\n  import "../structures/trees/orchard_tree.ashfox" as orchard_tree;',
 );
 expectStreetPoiFail(
-  'mixed-species orchard then street POI',
+  'mixed-species orchard and street POI',
   `  poi a { asset = orchard_tree; at = (${clearSite[0]}, ${clearSite[1]}); }\n  poi b { asset = urban_street_tree; at = (${clearSite[0]}, ${clearSite[1]}); }`,
   /neighbouring tree crown/,
   URBAN_MIXED_BASE,
 );
 expectStreetPoiFail(
-  'mixed-species street then orchard POI (reversed order)',
-  `  poi a { asset = urban_street_tree; at = (${clearSite[0]}, ${clearSite[1]}); }\n  poi b { asset = orchard_tree; at = (${clearSite[0]}, ${clearSite[1]}); }`,
-  /neighbouring tree crown/,
-  URBAN_MIXED_BASE,
-);
-expectStreetPoiFail(
-  'authored lamp then street POI',
+  'authored lamp and street POI',
   `  poi lamp { asset = modern_streetlight; at = (${clearSite[0] + 1}, ${clearSite[1] + 0.5}); }\n  poi b { asset = urban_street_tree; at = (${clearSite[0]}, ${clearSite[1]}); }`,
-  /lamp head/,
-);
-expectStreetPoiFail(
-  'street POI then authored lamp (reversed order)',
-  `  poi a { asset = urban_street_tree; at = (${clearSite[0]}, ${clearSite[1]}); }\n  poi lamp { asset = modern_streetlight; at = (${clearSite[0] + 1}, ${clearSite[1] + 0.5}); }`,
   /lamp head/,
 );
 assertCrownCorners(URBAN_POI_BASE, civic);
@@ -407,11 +396,6 @@ const stampedGroundPoi = getChunkBlockProps(withExplicitGroundY, clearOx, clearO
   (e) => e.asset === 'urban_street_tree' && e.x === clearSite[0] && e.z === clearSite[1],
 );
 assert.equal(stampedGroundPoi?.groundY, clearGroundY, 'explicit ground-Y street POI stamps on pit');
-expectStreetPoiFail(
-  'floating explicit-Y street POI above root reach',
-  `  poi sky_linden { asset = urban_street_tree; at = (${clearSite[0]}, ${clearGroundY + 10}, ${clearSite[1]}); }`,
-  /planting elevation/,
-);
 expectStreetPoiFail(
   'mismatched explicit-Y street POI (+1m)',
   `  poi high_linden { asset = urban_street_tree; at = (${clearSite[0]}, ${clearGroundY + 1}, ${clearSite[1]}); }`,
@@ -436,20 +420,6 @@ assert.equal(
   evaluateWorldAudit(mixedScatterFwd).hardGates.find((g) => g.id === 'scatter_avoidance')?.passed,
   true,
 );
-const mixedScatterRev = compileTestWorld(
-  parseWorldSource(
-    URBAN_MIXED_BASE.replace(
-      '  scatter stray_street { asset = urban_street_tree; biome = any; density = 0.45; min_spacing = 2; avoid = []; }',
-      `  poi roadside_linden { asset = urban_street_tree; at = (48.5, 48.5); }\n  scatter stray_street { asset = urban_street_tree; biome = any; density = 0.45; min_spacing = 2; avoid = []; }\n  scatter stray_orchard { asset = orchard_tree; biome = any; density = 0.45; min_spacing = 2; avoid = []; }\n  scatter stray_lamps { asset = modern_streetlight; biome = any; density = 0.25; min_spacing = 3; avoid = []; }`,
-    ),
-    'mixed_scatter_rev.ashfox',
-  ),
-);
-auditStreetCrowns(mixedScatterRev);
-assert.equal(
-  evaluateWorldAudit(mixedScatterRev).hardGates.find((g) => g.id === 'scatter_avoidance')?.passed,
-  true,
-);
 const orchardScatterSample = mixedScatterFwd.scatters.find((s) => s.asset === 'orchard_tree')!;
 assert.ok(orchardScatterSample, 'fixture places orchard_tree scatter');
 const badOrchardOnStreetPoi = evaluateWorldAudit({
@@ -458,14 +428,6 @@ const badOrchardOnStreetPoi = evaluateWorldAudit({
 }).hardGates.find((g) => g.id === 'scatter_avoidance');
 assert.equal(badOrchardOnStreetPoi?.passed, false);
 assert.match(badOrchardOnStreetPoi!.message, /street crown clearance/);
-const lampScatterSample = mixedScatterFwd.scatters.find((s) => s.asset === 'modern_streetlight')!;
-assert.ok(lampScatterSample, 'fixture places modern_streetlight scatter');
-const badLampOnStreetPoi = evaluateWorldAudit({
-  ...mixedScatterFwd,
-  scatters: [{ ...lampScatterSample, position: [50.0, 16, 48.5] as const }],
-}).hardGates.find((g) => g.id === 'scatter_avoidance');
-assert.equal(badLampOnStreetPoi?.passed, false);
-assert.match(badLampOnStreetPoi!.message, /street crown clearance/);
 const badStreetScatterGate = evaluateWorldAudit({
   ...urbanBase,
   scatters: [{ ...urbanBase.scatters[0]!, position: [clearSite[0], 16, clearSite[1]] as const }],

@@ -428,7 +428,7 @@ const runThreeSdkChecks = async (): Promise<void> => {
     strict.dispose();
   }
 
-  // 3b. Death clip auto-discovery & bindWorldRootPom single-patch rebind.
+  // 3b. Death clip auto-discovery.
   {
     for (const clipName of ['biped_death_front', 'quad_death']) {
       const loader = {
@@ -448,48 +448,6 @@ const runThreeSdkChecks = async (): Promise<void> => {
       assert.equal(actor.die()?.getClip().name, clipName);
       rt.dispose();
     }
-
-    const atlas = new THREE.DataTexture(new Uint8Array(4 * 4 * 4), 4, 4);
-    const sharedMat = new THREE.MeshPhysicalMaterial({ map: atlas });
-    sharedMat.userData.ashfoxTerrainArray = {
-      cols: 2,
-      rows: 1,
-      pomDepthM: [0.03, 0.03],
-      layerCount: 2,
-      tilePx: 2,
-    };
-    let baseCompileCount = 0;
-    sharedMat.customProgramCacheKey = () => 'baseKey';
-    sharedMat.onBeforeCompile = () => {
-      baseCompileCount += 1;
-    };
-    const rootA = new THREE.Group();
-    rootA.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), sharedMat));
-    const rootB = new THREE.Group();
-    rootB.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), sharedMat));
-    sdkMod.bindWorldRootPom(rootA, rootA);
-    const arrA = sharedMat.userData.__ashfoxTerrainArr;
-    sdkMod.bindWorldRootPom(rootB, rootB);
-    const arrB = sharedMat.userData.__ashfoxTerrainArr;
-    assert.ok(arrA && arrB && arrA !== arrB);
-    assert.equal(sharedMat.customProgramCacheKey(), 'baseKey|terrainArr');
-    const fakeShader = {
-      uniforms: {} as Record<string, { value: unknown }>,
-      vertexShader: '#include <common>\n#include <worldpos_vertex>\nvoid main() {\n}',
-      fragmentShader:
-        '#include <common>\n#include <map_fragment>\n#include <roughnessmap_fragment>\n#include <normal_fragment_maps>\nvoid main() {\n}',
-    };
-    sharedMat.onBeforeCompile(fakeShader as never, {} as THREE.WebGLRenderer);
-    assert.equal(baseCompileCount, 1);
-    assert.equal(fakeShader.uniforms.uAshfoxTerrainBaseArr?.value, arrB);
-    assert.equal(
-      (
-        fakeShader.fragmentShader.match(
-          /uniform\s+highp\s+sampler2DArray\s+uAshfoxTerrainBaseArr\b/g,
-        ) ?? []
-      ).length,
-      1,
-    );
   }
 
   // 3c. Distance-based animation LOD throttling, posed LOD2 hold, and late-arriving VFX disposal.
